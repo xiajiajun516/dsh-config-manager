@@ -1342,21 +1342,27 @@ test('重打包（AUD-4）：收益行的两个保留计数同时非零时逐字
   const relGood = '--p--/sess-good/session.v4.jsonl.zstd';
   const good = multiFrameLog({ frames: 24, linesPerFrame: 160, seed: 21 });
   await ctx.fs.writeFile('sessions/' + relGood, good);
-  // ② 单帧约 4 MiB 高熵明文 → 首块自身就装不进标题窗口、又无帧可回退 ⇒ title-window（keptDegraded = 1）
+  // ② 单帧约 2.6 MB 高熵明文 → 首块自身就装不进标题窗口、又无帧可回退
+  //    ⇒ title-window（D9③「首块只剩 1 帧仍超」，不是减半路径；keptDegraded = 1）
   const relDegraded = '--p--/sess-degraded/session.v4.jsonl.zstd';
   const degraded = tokenLog({ frames: [{ lines: 45_000, tokenChars: 64 }], seed: 31 });
   await ctx.fs.writeFile('sessions/' + relDegraded, degraded);
-  // ③ 只有首帧 → header-only（keptNoGain = 1）
+  // ③④ 两份只有首帧的日志 → header-only（keptNoGain = **2**：与 keptDegraded 取值不同，
+  //    两个计数互换时整条文案必然不等，这正是要钉的「分类归属」）
+  const headerLine = (id: string) =>
+    Buffer.from(JSON.stringify({ type: 'session', version: 4, id, cwd: 'C:\\Users\\alice\\proj' }) + '\n', 'utf8');
   const relHeaderOnly = '--p--/sess-header-only/session.v4.jsonl.zstd';
-  const headerOnly = encodeZstdFrame(
-    Buffer.from(JSON.stringify({ type: 'session', version: 4, id: 'session-41', cwd: 'C:\\Users\\alice\\proj' }) + '\n', 'utf8'),
-  );
+  const headerOnly = encodeZstdFrame(headerLine('session-41'));
   await ctx.fs.writeFile('sessions/' + relHeaderOnly, headerOnly);
+  const relHeaderOnly2 = '--p--/sess-header-only-2/session.v4.jsonl.zstd';
+  const headerOnly2 = encodeZstdFrame(headerLine('session-42'));
+  await ctx.fs.writeFile('sessions/' + relHeaderOnly2, headerOnly2);
 
   const repackedGood = await repackSessionLogZstd(good);
   assert.equal(repackedGood.reason, undefined, '第一份必须真的被重打包，否则这条用例失去意义');
   assert.equal((await repackSessionLogZstd(degraded)).reason, 'title-window', '第二份应判 title-window');
   assert.equal((await repackSessionLogZstd(headerOnly)).reason, 'header-only', '第三份应判 header-only');
+  assert.equal((await repackSessionLogZstd(headerOnly2)).reason, 'header-only', '第四份应判 header-only');
 
   const section = await adapter.export(ctx, { includeSecrets: false, compressSessions: true });
   const before = repackedGood.bytesBefore;
@@ -1366,14 +1372,15 @@ test('重打包（AUD-4）：收益行的两个保留计数同时非零时逐字
     before,
     after,
     saved: before - after,
-    keptNoGain: 1,
+    keptNoGain: 2,
     keptDegraded: 1,
   });
-  // 逐字比整条成品文案（不比对半截子串）：占位符名拼错、两个计数写反、单位词丢失都会红
+  // 逐字比整条成品文案（不比对半截子串）：占位符名拼错、单位词丢失都会红；
+  // 两个计数取值不同（2 / 1），互换后整句必然不等 —— 分类写反同样会红
   assert.ok(
     section.warnings.some((warning) => warning === expected),
     `收益行必须逐字相等，期望: ${expected}；实际: ${section.warnings.join(' | ')}`,
   );
-  assert.ok(expected.includes('1 份压不动'), `压不动计数应为 1: ${expected}`);
+  assert.ok(expected.includes('2 份压不动'), `压不动计数应为 2: ${expected}`);
   assert.ok(expected.includes('1 份降级原样保留'), `降级计数应为 1: ${expected}`);
 });

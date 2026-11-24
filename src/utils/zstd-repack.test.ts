@@ -97,14 +97,23 @@ function plaintextOf(bytes: Buffer): Buffer {
  */
 function inflatingCodec(bytesPerFrame: number, headerFrameBytes: number): ZstdCodec {
   return codec({
+    // 闸门判定必须确定：能力位钉死 true，不跟随本机是否编入 zstd（AUD-1 残留）
+    available: () => true,
     decompress: (frame) => {
-      // 首帧按字节长度识别（它是唯一的小帧）：前缀扫描也会再解一次首帧，按调用序判断会错判
+      // 首帧按字节长度识别（它是唯一的小帧）：前缀扫描也会再解一次首帧，按调用序判断会错判。
+      // 这是**测试夹具技巧**，不进生产路径 —— 前提由 assertHeaderFrameLengthUnique 钉住。
       if (frame.length === headerFrameBytes) return decodeZstdFrame(frame);
       const plain = Buffer.alloc(bytesPerFrame, 0x20);
       plain[plain.length - 1] = 0x0a;
       return plain;
     },
   });
+}
+
+/** 夹具前提：容器里除首帧外没有别的帧与首帧**同长**（否则注入解码器会把数据帧当 header 解）。 */
+function assertHeaderFrameLengthUnique(input: Buffer, headerFrameBytes: number): void {
+  const sameLength = scanZstdFrames(input).frames.filter((range) => range.end - range.start === headerFrameBytes);
+  assert.equal(sameLength.length, 1, '注入解码器靠「帧长度 == 首帧长度」识别首帧，夹具必须保证该长度唯一');
 }
 
 function assertKept(result: RepackResult, input: Buffer, reason: RepackReason): void {
@@ -218,11 +227,15 @@ test('zstd-repack：decode-failed —— 解帧抛错时原样搬运', async () 
 });
 
 test('zstd-repack：too-large —— 输入恰好 64 MiB 时原样搬运', async () => {
+  // 64 MiB 是**尺寸闸门本身的输入下限**（不是缓冲爆炸的写法）：闸门按 input.length 判，
+  // 造小一点就测不到。前缀/pull 两条明文预算用例已经零大缓冲（走注入解码器）。
   const header = encodeZstdFrame(Buffer.from(HEADER_LINE, 'utf8'));
   const input = Buffer.concat([header, Buffer.alloc(REPACK_MAX_INPUT_BYTES - header.length)]);
   assert.equal(input.length, REPACK_MAX_INPUT_BYTES);
-  // 注入 codec：尺寸闸门先于任何解码，判据不许依赖本机 zstd 能力（AUD-1）。
-  assertKept(await repackSessionLogZstd(input, { zstd: codec() }), input, 'too-large');
+  // 注入 codec 并把能力位钉成 true：闸门顺序是 no-zstd 先于 too-large，
+  // 若跟随「本机是否编入 zstd」的能力位，无 zstd 机器上这条会先报 no-zstd（AUD-1 残留）。
+  // 完全 hermetic 不可达（fixture 自己要真 encodeZstdFrame 编出魔数），最小修 = 钉住闸门判定。
+  assertKept(await repackSessionLogZstd(input, { zstd: codec({ available: () => true }) }), input, 'too-large');
 });
 
 test('zstd-repack：plaintext-too-large（前缀预算）—— 源前 1 MiB 可解明文超预算时原样搬运', async () => {
@@ -232,6 +245,7 @@ test('zstd-repack：plaintext-too-large（前缀预算）—— 源前 1 MiB 可
   const input = container(plains);
   assert.ok(input.length < 64 * 1024, '包体必须很小，否则证明不了明文是注入出来的');
   const headerFrameBytes = scanZstdFrames(input).frames[0]?.end ?? 0;
+  assertHeaderFrameLengthUnique(input, headerFrameBytes);
   const result = await repackSessionLogZstd(input, { zstd: inflatingCodec(3 * 1024 * 1024, headerFrameBytes) });
   assertKept(result, input, 'plaintext-too-large');
   // 撞破的是「源前 1 MiB 能解出多少明文」的前缀预算：流式累加器还没到闸门。
@@ -246,6 +260,7 @@ test('zstd-repack：plaintext-too-large（pull 流式累加器）—— 逐帧�
   const input = container(Array.from({ length: 40 }, () => bigPlain));
   assert.ok(input.length < REPACK_MAX_INPUT_BYTES, '必须远小于 64 MiB 尺寸闸门');
   const headerFrameBytes = scanZstdFrames(input).frames[0]?.end ?? 0;
+  assertHeaderFrameLengthUnique(input, headerFrameBytes);
   const result = await repackSessionLogZstd(input, { zstd: inflatingCodec(8 * 1024 * 1024, headerFrameBytes) });
   assertKept(result, input, 'plaintext-too-large');
   // 前缀路径只解 1 帧（8 MiB）；累加器路径必然 > 256 MiB —— 用记账口径把两条成因分开
