@@ -7,6 +7,7 @@
  * 路径映射「选择本机路径」新增 `GET /path-browse`（只读列举一层目录，供导入向导弹窗）→ **83**；
  * 同一路径再加 `POST`（弹系统原生目录选择器，不改盘面）→ 仍是 **83** 条路由（该方法并入原声明）。
  * （`POST /sync/inventory` 曾把计数抬到 83，2026-10-18 按用户要求整项移除 → 回到 **82**。）
+ * 覆盖体检 `GET+POST /coverage-audit`（S5；一个 path 两方法仍只算一条声明）→ **83**。
  * `/sync/inventory` 移除后 `/sync/probe` 与 `/sync/download` 之间不再有端点，两者紧邻。
  *
  * 快照来源：2026-09-23 W1 动结构**之前**的 \`src/index.ts\` 的 \`routesList\`（67 条声明 /
@@ -77,6 +78,7 @@ const ROUTE_SNAPSHOT = [
   ['exact', 'GET+PUT', '/api/dsh-config-manager/backup-schedule'],
   ['exact', 'POST', '/api/dsh-config-manager/backup-schedule/run'],
   ['exact', 'POST', '/api/dsh-config-manager/consult'],
+  ['exact', 'GET+POST', '/api/dsh-config-manager/coverage-audit'],
   ['exact', 'GET', '/api/dsh-config-manager/crash'],
   ['exact', 'POST', '/api/dsh-config-manager/decrypt-archive'],
   ['exact', 'GET', '/api/dsh-config-manager/disk-usage'],
@@ -227,10 +229,10 @@ function declaredRoutes(): string[] {
   return rows.sort();
 }
 
-test('W1 parity：路由清单与预期快照逐条一致（82 条）', () => {
+test('W1 parity：路由清单与预期快照逐条一致（83 条）', () => {
   const expected = ROUTE_SNAPSHOT.map(([kind, methods, routePath]) => row(kind as string, (methods as string).split('+'), routePath as string)).sort();
   const actual = declaredRoutes();
-  assert.equal(expected.length, 82, '快照自身应为 82 条');
+  assert.equal(expected.length, 83, '快照自身应为 83 条');
   assert.deepEqual(actual, expected, 'kit 化/拆组后路由声明集合必须逐条不变');
 });
 
@@ -242,8 +244,8 @@ test('W1 parity 解析器自检：少一条 / 改一条 / 改方法都会被检�
   assert.notDeepEqual(dropped, expected, '少一条路由必须被判为不一致');
   const renamed = [...actual.slice(1), actual[0]!.replace(/\/[^/]+$/, '/__drifted__')];
   assert.notDeepEqual(renamed, expected, '路径漂移必须被判为不一致');
-  // 解析器必须真的解析到 85 条（否则上面的 deepEqual 可能是「两边都空」的假绿）
-  assert.equal(actual.length, 82, `解析到的路由数应为 82，实际 ${actual.length}`);
+  // 解析器必须真的解析到 83 条（否则上面的 deepEqual 可能是「两边都空」的假绿）
+  assert.equal(actual.length, 83, `解析到的路由数应为 83，实际 ${actual.length}`);
 });
 
 /** 单份源码里的真实路由声明数（与 declaredRoutes 同一解析口径）。 */
@@ -286,9 +288,9 @@ test('W1 parity：路由计数散文必须与真实声明数一致（routes-F5 �
   const indexSource = sources[0] as { file: string; text: string };
   const indexCount = countDeclarations(indexSource.text);
   const builtCount = actual - indexCount;
-  assert.equal(actual, 82, '真实声明总数应为 82');
+  assert.equal(actual, 83, '真实声明总数应为 83');
   assert.equal(indexCount, 7, 'src/index.ts 保留的声明应为 7');
-  assert.equal(builtCount, 75, 'buildRoutes 拆出的声明应为 75');
+  assert.equal(builtCount, 76, 'buildRoutes 拆出的声明应为 76');
 
   const claims: Array<{ file: string; label: string; stated: number; expected: number }> = [];
   const collect = (file: string, text: string, re: RegExp, label: string, expected: number): void => {
