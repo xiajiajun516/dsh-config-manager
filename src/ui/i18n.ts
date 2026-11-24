@@ -533,7 +533,6 @@ export const uiZh = {
   // 卡头常驻的动作与状态（S8：这张卡不折叠，读不到 ≠ 零条目）
   'coverageAudit.refresh': '重新体检',
   'coverageAudit.loading': '正在体检…',
-  'coverageAudit.loadFailed': '体检失败',
   'coverageAudit.error.unreadable': '读不到 DSH 主目录，这次体检没有结果',
   'coverageAudit.covered': '已覆盖',
   'coverageAudit.skipped': '已跳过',
@@ -1091,7 +1090,6 @@ export const uiEn: Record<UiTextKey, string> = {
   'coverageAudit.title': 'Coverage audit',
   'coverageAudit.refresh': 'Run audit again',
   'coverageAudit.loading': 'Running the audit…',
-  'coverageAudit.loadFailed': 'Audit failed',
   'coverageAudit.error.unreadable': 'The DSH home directory could not be read, so this audit has no result',
   'coverageAudit.covered': 'Covered',
   'coverageAudit.skipped': 'Skipped',

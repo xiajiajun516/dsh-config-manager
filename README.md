@@ -296,6 +296,8 @@ Open the **Export** flow panel (Home toolbar → "Export", or the Library footer
 - **Preview before export** — see what will be packaged (section count + estimated size, no secrets) before anything is written
 - **Custom file name & note** — name the ZIP yourself (auto-naming is the default) and attach an optional note that shows in the **Backup Files** list (the note travels with the self section when you sync/backup the config)
 
+**Files no section claims (`extras`):** anything at the top level of `$DSH_HOME` that no other section owns rides along in the export verbatim, under a section of its own that is off by default — so a backup does not silently lose files you put next to your config. On import nothing is overwritten by default: an existing file with identical content is skipped with a warning, a different one is left alone and reported, and the few boot-critical targets can only be written after you confirm them item by item. Files whose name looks like a credential are never written on either side, symlinks/junctions are recorded rather than copied, and anything dropped for size, budget or path length is named in the export warnings and in the package instead of disappearing quietly.
+
 ### 📥 Import (safe flow)
 
 - **Nothing is written before confirmation** — analyze & preview are zero-write
@@ -564,17 +566,17 @@ dsh-config-manager verify my-backup.zip  # check a single file by name
 dsh-config-manager verify C:/backups/dsh-config.zip   # ...or by path
 ```
 
-**`dcm audit` — is everything my config needs actually there?** `dcm` is the short alias of the same binary. It walks `$DSH_HOME` **read-only** and reports three buckets instead of a vague "looks fine": what it **covered**, what it **skipped** (with the reason — sensitive paths, caches, session logs, `node_modules`, other profiles, and symlinks/junctions, which are reported and **never followed**), and what it **could not read** at all (`EACCES` / `EPERM` becomes an unreadable entry, never an empty directory). It never reads file contents, so it stays cheap; if the entry/time budget is hit the report says `partial` and names what was not scanned rather than pretending the tree was fully walked.
+**`dcm audit` — is everything my config needs actually there?** `dcm` is the short alias of the same binary. It walks `$DSH_HOME` **read-only** and sorts every path it sees into **four** buckets instead of a vague "looks fine": **covered** (under a section's own root, claimed by that section), **skipped** (with the reason — sensitive paths, caches, session logs, `node_modules`, other profiles, and symlinks/junctions, which are reported and **never followed**), **unknown** (no section claims the path — possibly one of your own files, which the `extras` section would pack), and **dynamic** (inside the current profile, where attribution depends on that profile at runtime). Paths it cannot read at all become `skipped` entries with an `unreadable` reason (`EACCES` / `EPERM` never turns into an empty directory). It reads no file contents, so it stays cheap and every entry is marked content-unverified; if the entry/time/depth budget is hit the report says `partial` and names what was not scanned rather than pretending the tree was fully walked.
 
 ```bash
-dcm audit                                  # human-readable summary (covered / skipped / unknown + warnings)
+dcm audit                                  # human-readable summary (covered / skipped / unknown / dynamic + warnings)
 dcm audit --json                           # the report on stdout: paths relative, home folded to <dsh-home>
 dcm audit --json --absolute                # keep absolute paths on stdout (off by default on purpose)
 dcm audit --out report/audit.json          # the only form that writes anything
 dcm audit --out report/audit.json --deep   # also hash file contents → report/audit.json.hashes.json
 ```
 
-`dcm audit --compare a.json b.json` diffs two reports into four buckets — `added` / `removed` / `changed` / `unchanged` — and puts what it genuinely **cannot** decide under "unknowns": without `--deep` (or an export that already carries checksums) two files of the same size are indistinguishable, so the comparison says "no hash, cannot judge content" instead of calling them `changed`. Exit codes: `0` success (gaps still count as success — a report full of skips is still a valid answer), `1` usage / I/O error, `2` a report or hash sidecar that fails the strict schema.
+`dcm audit --compare a.json b.json` diffs two reports into four buckets — `added` / `removed` / `changed` / `unchanged` — and puts what it genuinely **cannot** decide under "unknowns". It reads the two reports plus their same-named `<report>.hashes.json` sidecars (written by `--deep`): a different size alone is enough to prove `changed`, but two files of the same size with no hash on either side are indistinguishable, so the comparison says "no hash, cannot judge content" instead of calling them `changed`. Exit codes: `0` success (gaps still count as success — a report full of skips is still a valid answer), `1` usage / I/O error, `2` a report or hash sidecar that fails the strict schema.
 
 **`backup` — backup even when DSH is down.** This is the offline counterpart of the GUI export: it packs the parts of `$DSH_HOME` that can be read **without the DSH runtime** (skills, agent presets, agent instructions, and the plugin’s own config) into a ZIP with the same structure as a GUI export (`manifest.json` + `integrity/checksums.json` + section directories), then immediately self-checks what it wrote with the same engine as `verify` — a backup command that never verified its own output would be worse than none.
 

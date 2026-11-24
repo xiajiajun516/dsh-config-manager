@@ -26,7 +26,7 @@
 |---|---|
 | 导出 ZIP 的顶层布局与文件命名 | `src/core/exporter.ts` |
 | `manifest.json` 的字段契约 | `src/schema/manifest.ts:27-44`、`src/schema/manifest.ts:65-123` |
-| 18 个分区的落盘形态与 section version | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（`payload.zipPath` / `payload.filePrefix`）、`src/schema/section-registry.ts` 的 `SECTION_DATA_VERSION` |
+| 19 个分区的落盘形态与 section version | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（`payload.zipPath` / `payload.filePrefix`）、`src/schema/section-registry.ts` 的 `SECTION_DATA_VERSION` |
 | `integrity/checksums.json` 的格式与校验语义 | `src/utils/hashing.ts:18-52`、`src/core/analyzer.ts:160-205` |
 | `security/secrets.enc` 的二进制布局与加密参数 | `src/security/encryption.ts:43-110` |
 | 整体加密容器 `DCA1` 的字节布局 | `src/security/encryption.ts:35-41`、`src/security/encryption.ts:203-232` |
@@ -87,6 +87,9 @@ bundle 是一个普通 ZIP。**顶层是扁平条目，不写显式目录条目*
 | `plugin-data/**` | 真实文件（递归） | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（`pluginData` 条目） |
 | `plugin-assets/**` | 真实文件（递归） | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（`pluginAssets` 条目） |
 | `attachments/**` | 真实文件（递归） | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（`attachments` 条目） |
+| `extras/**` | 真实文件（递归；**包内相对路径与 home 相对路径 1:1**，见 §3.2） | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（`extras` 条目） |
+| `meta/extras/symlinks.json` | JSON（**包内载体**，不是分区数据；不在任何 `filePrefix` 下） | `src/core/exporter.ts`（`section.metaFiles` → `meta/<sectionId>/<name>`）、`src/schema/coverage-map.ts` 的 `PACKAGE_META_PREFIX` |
+| `meta/extras/excluded.json` | JSON（同上：导出侧被预算剔除的清单） | 同上 |
 
 真实产物的条目集合示例（来自 §0.2 的运行结果，未加密、默认分区）：
 
@@ -334,10 +337,13 @@ crc32(空) = 0
 | `security.encrypted` | `boolean` | 必需 | 是否需要密码才能导入 | 必须是布尔 | `src/schema/manifest.ts` |
 | `security.encryption` | `EncryptionInfo \| null` | 必需（可为 `null`） | 加密参数元数据，见 §4 | 必须是对象或 `null` | `src/schema/manifest.ts` |
 | `foreign` | `ManifestForeignOrigin?` | 可选 | **外部来源迁移的溯源块**（仅由外部来源转换层写入；普通备份没有这个键）。含 `agent` / `locations` / `sourceVersion` / `projects` / `plugins[]` / `skipped[]` / `credentialRefs[]` —— **只放标识与计数，绝不放值**（凭据只有引用名；`skipped` 只有 `{code,count}`） | **绝不 error**：缺失=合法；非对象或内部字段类型不对=仅 **warning**，因此不阻止解析、不拒绝包 | `src/schema/types.ts`（ManifestForeignOrigin）、`src/schema/manifest.ts`（validateForeignOrigin）、`src/foreign/bundle.ts`（source→agent 映射） |
+| `extrasSkipped` | `{path: string, bytes: number, reason: string}[]?` | 可选 | **导出侧被预算剔除的 `extras` 条目清单**（只在非空时写）。`reason` 是机器码：`too-long` / `single-too-large` / `total-too-large` / `too-many-entries` / `ratio-too-high`。供导入侧在报告里点名「哪些文件没进包、为什么」，**不参与写盘决策** | **绝不 error**：缺失=合法（旧包）；非数组 / 行不是对象 / 字段类型不对=仅 **warning**（`path` 恒为 `'extrasSkipped'`，坏字段名以机器码进文案），不阻止解析、不拒绝包 | `src/schema/types.ts:79-83`、`src/schema/manifest.ts:118-152`（`validateExtrasSkipped`）、`src/core/exporter.ts:474-475`、`:545` |
 
 > **`sourceHome` 的语义**：DSH 的基础路径（`$DSH_HOME`）在不同设备上可能不同（`/opt/.../.dsh` vs Windows 盘符形态），而备份里的路径是绝对路径 —— 即使目标机把目录建出来，路径语义仍然错。因此导出时把基础路径随包带走，导入时若不同就**自动重定基**（只对位于导出机 home 之下、且落在段边界的路径生效；相对路径与不相关的绝对路径一律不动）。基础路径是机器身份、本机可精确得知，故比让用户手填自由前缀映射更安全可控；用户映射仍排在其后依次生效，可覆盖本规则。**schema 不声明该字段**：实现对它只做宽容读取（不校验类型），按本节 2.3 的约束强度原则（schema 不得比实现更严），不声明即为正确形态。
 
 > **`foreign` 的语义与「为何不进 schema 的 `properties`」**：它记录**来源溯源**（哪个外部 agent、实际读到哪些位置、扫过哪些项目根、带哪些插件元数据、哪几类内容被跳过、哪些凭据需要在目标机补录），**不参与任何写盘决策** —— 导入侧读它只为展示与事后审计。实现对它**只做 warning 级校验**（缺失合法；非对象或内部字段类型错仅告警、绝不拒绝包），按 §2.3 的约束强度原则，schema 一旦声明 `type: object` 就会在「`foreign` 是字符串」这类畸形输入上与实现**单侧漂移**（schema 拒收、实现接受），故**刻意不声明**（与 `sourceHome` 同款处置）。另外：导入**不回写** manifest，因此该块只存在于包内，不会被目标机沿用或传播。测试固定：`src/schema/manifest-schema.test.ts` 的 `F-01..F-04`（旧包合法 / 传入才写 / 合法通关 / 11 种畸形仅 warning 且 `parseManifest` 不抛）、`src/foreign/bundle-origin.test.ts` 的 `O-01..O-06`（映射逐字一致 / 无 origin 不写该键 / 两包 checksums 逐条相同 / 既有 Importer 可消费 / 假凭据不进 manifest 与 checksums / 真实转换层产物落盘）。
+
+> **`extrasSkipped` 为何同样不进 schema 的 `properties`**：判定规则与 `foreign` 完全一致 —— 缺失合法、畸形只 warning、绝不拒绝包。schema 的原则是「声明即必须与 `validateManifest` 同为拒绝」，把它声明成数组 + `required` 就会在「`extrasSkipped` 是字符串」这类输入上与实现单侧漂移。它只描述**导出侧为什么少带了文件**，导入侧读到它只用于在报告里点名（`ImportGapCode` 的 `extras-skipped`），不产生任何写盘动作。
 
 ### 2.3 未知字段的处理（manifest 层）
 
@@ -357,7 +363,7 @@ crc32(空) = 0
 win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | haiku | netbsd | other
 ```
 
-### 2.5 `sections` 的键集合（17 个，恒全量出现）
+### 2.5 `sections` 的键集合（19 个，恒全量出现）
 
 > **分区清单的唯一权威是 `SECTION_REGISTRY`（机器可读）**：`src/schema/section-registry.ts` 的
 > `SECTION_REGISTRY: Record<SectionId, SectionMeta>` 逐分区声明 id / 载荷形态 / 可移植性 / 同步可选 /
@@ -369,11 +375,11 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 
 `buildSectionFlags` 先为**全部已知分区**置 `false`，再把实际导出的置 `true`（`src/core/exporter.ts`）。所以：
 
-- `sections` 恒包含全部 **18 个键**（= `SECTION_IDS`；`SECTION_IDS.length === 18` 由 `src/schema/manifest-schema.test.ts` 的 S-02 断言），缺一不可：`settings, ui, providers, plugins, mcp, prompts, skills, agentPresets, agentInstructions, workspaces, pluginFiles, credentialsStatus, secrets, sessions, self, pluginData, pluginAssets, attachments`。
-- 这 18 个键要按**两种性质**分开读，否则极易误读为「只写 17 个键」（判据在注册表的 `payload.kind` 上）：
-  - **18 个真实数据分区 id**：上表里的 `settings, ui, providers, plugins, mcp, prompts, skills, agentPresets, agentInstructions, workspaces, pluginFiles, credentialsStatus, sessions, self, pluginData, pluginAssets, attachments`——即注册表中 `payload.kind !== 'none'` 的全部条目，每个都对应一个 adapter / ZIP 目录，可被置 `true` 或 `false`；
+- `sections` 恒包含全部 **19 个键**（= `SECTION_IDS`；`SECTION_IDS.length === 19` 由 `src/schema/manifest-schema.test.ts` 的 S-02 断言），缺一不可：`settings, ui, providers, plugins, mcp, prompts, skills, agentPresets, agentInstructions, workspaces, pluginFiles, credentialsStatus, secrets, sessions, self, pluginData, pluginAssets, attachments, extras`。
+- 这 19 个键要按**两种性质**分开读，否则极易误读为「只写 18 个键」（判据在注册表的 `payload.kind` 上）：
+  - **18 个真实数据分区 id**：上表里的 `settings, ui, providers, plugins, mcp, prompts, skills, agentPresets, agentInstructions, workspaces, pluginFiles, credentialsStatus, sessions, self, pluginData, pluginAssets, attachments, extras`——即注册表中 `payload.kind !== 'none'` 的全部条目，每个都对应一个 adapter / ZIP 目录，可被置 `true` 或 `false`；
   - **1 个状态位 `secrets`**：注册表里**唯一** `payload.kind === 'none'` 的条目——**不是数据分区**，全仓库没有它的 adapter（见 §3.2），因此它在 `sections` 里**恒为 `false`**（`src/core/exporter.ts`）。它出现在表里只为「键集合恒全量」这一条不变量，**不代表 bundle 含凭据**——是否含凭据由 `security.containsSecrets` / `security.encrypted` 承载（见 §4）。
-- **所以第三方 exporter 应当写满 18 个键**（17 个数据分区 + `secrets: false`）：本实现自己的导出端**永远**写满。需要留意校验强度——`validateManifest` 对 `sections` 只检查「值必须是布尔」与「键是否已知（未知键仅 warning）」（`src/schema/manifest.ts:97-104`），**并不强制 17 个键齐全**；但缺键会让接收端把该分区当作「未声明」，因此不建议依赖这种宽松。**取证**：`src/schema/manifest-schema.test.ts` 的 S-02 断言 `sections` 键集合等于 `SECTION_IDS` 且长度为 18（含 `secrets`）。
+- **所以第三方 exporter 应当写满 19 个键**（18 个数据分区 + `secrets: false`）：本实现自己的导出端**永远**写满。需要留意校验强度——`validateManifest` 对 `sections` 只检查「值必须是布尔」与「键是否已知（未知键仅 warning）」（`src/schema/manifest.ts:97-104`），**并不强制 18 个键齐全**；但缺键会让接收端把该分区当作「未声明」，因此不建议依赖这种宽松。**取证**：`src/schema/manifest-schema.test.ts` 的 S-02 断言 `sections` 键集合等于 `SECTION_IDS` 且长度为 19（含 `secrets`）。
 - **未知分区键可以存在**（仅 warning），但本实现的导出端**永不会**产生它们。
 
 > ### ⚠️ G-10：`sections.secrets` 语义澄清（**第三方必读，误读会直接导致安全判断错误**）
@@ -467,7 +473,7 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 
 ---
 
-## 3. 16 个数据分区（+ `secrets`）的语义
+## 3. 18 个数据分区（+ `secrets`）的语义
 
 ### 3.1 两类分区的落盘形态差异（**本规格最容易被误读的一点**）
 
@@ -481,6 +487,11 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 | 空分区 | 导出的 JSON 仍存在（内容为空结构） | 可能**一个条目都没有**（目录不存在即空）；导入侧不报错（`src/market/security.ts:141-150` 明写这是合法状态；§0.2 运行验证：`valid=true` 且零告警） |
 
 `relativePath` 语义：**相对该分区 baseDir**，不是相对 `$DSH_HOME`。归档条目名 = `SECTION_FILE_PREFIXES[section] + relativePath`（`src/core/backup-plan.ts:21-25`）。各分区 baseDir：`skills → skills`、`agentPresets → .agent-presets`、`agentInstructions → ''`（仅 `AGENTS.md` 单文件）、`pluginFiles`/`sessions`/`self → 各自目录`（`src/adapters/skills.ts`、`src/adapters/agent-presets.ts`、`src/adapters/agent-instructions.ts`、`src/adapters/self.ts`）。
+
+> **`extras` 是这条规则的唯一例外（也是它必须用 `meta/` 放载体的原因）**：它的 baseDir 是 `''`，但 `relativePath` **就是 home 相对路径本身**（1:1），归档条目名因此是 `extras/<home 相对路径>`。
+> 这带来一个结构性约束：包内元数据若写成 `extras/symlinks.json`，就会与用户 home 里真实存在的顶层 `symlinks.json` 撞成同名条目（谁覆盖谁取决于读侧去重顺序，两个方向都错）。
+> 所以 `extras` 的载体走 zip 根的 `meta/extras/symlinks.json` 与 `meta/extras/excluded.json`（`src/schema/coverage-map.ts` 的 `PACKAGE_META_PREFIX` + `src/core/exporter.ts:443-447`），
+> 用户的 `symlinks.json` / `excluded.json` 仍是普通单元、照常带走；写侧另有 `isExtrasCarrierRel` 拒绝把载体路径当用户文件写（`src/adapters/extras.ts:744`）。
 
 ### 3.2 分区总表
 
@@ -506,12 +517,21 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 | 16 | `pluginData` | 文件 | `plugin-data/` | 递归真实文件（**系统主目录**下第三方插件的数据目录；区域见 §3.3.1） | 1（内存） | **false** | deviceSpecific |
 | 17 | `pluginAssets` | 文件 | `plugin-assets/` | 递归真实文件（**系统主目录**下第三方插件的大体积文件） | 1（内存） | **false** | deviceSpecific |
 | 18 | `attachments` | 文件 | `attachments/` | 递归真实文件（**只含被选中会话引用过的**附件对象；孤儿对象不搬，见 §3.3.1） | 1（内存） | **false** | deviceSpecific |
+| 19 | `extras` | 文件 | `extras/` | 递归真实文件（**home 下未被任何其它分区认领的顶层条目**；`relativePath` 与 home 相对路径 1:1） | 1（内存） | **false** | deviceSpecific |
 
-> **计数说明（必须读，否则会数错）**：`SectionId` 共 **18** 个（`src/schema/types.ts:18-24`）。其中：
+> **第 19 行（`extras`）的契约要点**：
+> - **`applyOrder` 末位**：它只收「别的分区都不认领」的条目，必须排在所有分区之后扫描（`src/schema/section-registry.ts` 的 `extras` 条目：`applyOrder: 19`、`payload: {kind:'files', filePrefix:'extras/'}`、`syncOptIn:'off'`、`defaultIncluded:false`）。
+> - **收录面是排除法**：顶层条目不在其它分区的静态根 / `profiles` / `node_modules` 等结构性噪声里，且不是凭据形态（`isSensitiveHomeRel`）、通过严格路径规则，才归本分区（`src/adapters/extras.ts:71`）。
+> - **链接不进包**：符号链接与 junction 只记 `{path, target}` 进 `meta/extras/symlinks.json`，内容绝不复制（`src/adapters/extras.ts:203-232`）。
+> - **预算剔除必须可见**：单元原子剔除（一个顶层条目内任一文件超限则整块不带），逐条记进 `meta/extras/excluded.json` 并合并进 `manifest.extrasSkipped`（`src/core/exporter.ts:474-475`、`:545`）。
+> - **导入侧缺省不覆盖**：目标已存在时，内容相同则跳过（`sameContent`），否则不写；危险目标（启动关键文件、可执行面、带 `scripts` 的插件清单）必须**逐项确认**（`decidedBy:'item'`）后才写；敏感文件名任何决议都不写（`src/adapters/extras.ts:671-720`、`:772`）。
+
+> **计数说明（必须读，否则会数错）**：`SectionId` 共 **19** 个（`src/schema/types.ts`）。其中：
 > - `secrets` **没有 adapter**、没有 JSON 载荷、不参与 adapter 循环，其产物由 exporter 直接写（`src/core/exporter.ts`）。
 > - `sessions` 与 `attachments` 的 adapter 仅在 `includeSessions: true` 时挂载，且 `attachments` **必须排在 `sessions` 之后**（它的收集面由「本次选中的会话」决定，顺序反了会静默当成全量）（`src/adapters/index.ts`）。
+> - `extras` 的 adapter **无条件挂载且必须排在数组最后**：它只收「其它分区都不认领」的条目，扫描顺序就是 `createAdapters()` 的数组顺序，排在前面会让归属判定与收集顺序互相打脸（`src/adapters/index.ts`）。
 >
-> 因此仓库文档里「15 adapter」指的是：`createAdapters()` 在 `includeSessions` 缺省（false）+ `selfDir !== ''` 时的实际挂载数 = settings / ui / providers / plugins / mcp / prompts / skills / agentPresets / agentInstructions / workspaces / credentialsStatus / pluginFiles / self / pluginData / pluginAssets = **15**（`src/adapters/index.ts`）。`sessions` 与 `secrets` 都不在这 15 之内，但都在 §2.5 的 `sections` 键集合里（`pluginData` 与 `pluginAssets` 是同一个 adapter 类的两个实例）。
+> 因此仓库文档里「16 adapter」指的是：`createAdapters()` 在 `includeSessions` 缺省（false）+ `selfDir !== ''` 时的实际挂载数 = settings / ui / providers / plugins / mcp / prompts / skills / agentPresets / agentInstructions / workspaces / credentialsStatus / pluginFiles / self / pluginData / pluginAssets / extras = **16**（`src/adapters/index.ts`）。`sessions`、`attachments` 与 `secrets` 都不在这 16 之内（前两者只在 `includeSessions: true` 时挂载），但都在 §2.5 的 `sections` 键集合里（`pluginData` 与 `pluginAssets` 是同一个 adapter 类的两个实例）。
 
 取证（表内各列）：`src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（`payload.zipPath` / `payload.filePrefix`，即路径与前缀）、`src/adapters/index.ts:52-74`（挂载）、各 adapter 的 `defaultIncluded`/`portability` 字段（`src/adapters/*.ts`，例如 `src/adapters/plugins.ts`、`src/adapters/mcp.ts`、`src/adapters/credentials.ts`、`src/adapters/workspaces.ts`）。
 
@@ -564,7 +584,7 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 | 归档条目名（全部分区统一） | `name = SECTION_FILE_PREFIXES[sectionId] + relativePath` —— **纯字符串拼接，无归一化、无 `path.join`、无去重** | `src/core/exporter.ts` |
 | CLI 离线备份路径 | 同一公式，但**先过 `isPathSafe(zipName)`**，不安全则跳过该条目并计入 `excludedCount`（写侧唯一做条目名校验的地方） | `src/core/backup-plan.ts` 的 `collectBackupEntries`（`isPathSafe` 闸） |
 
-`SECTION_FILE_PREFIXES` 全部以 `/` 结尾：`custom/skills/`、`agents/presets/`、`custom/agent-instructions/`、`plugin-files/`、`sessions/`、`self/`、`attachments/`（`src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（各文件类条目的 `payload.filePrefix`））。
+`SECTION_FILE_PREFIXES` 全部以 `/` 结尾：`custom/skills/`、`agents/presets/`、`custom/agent-instructions/`、`plugin-files/`、`sessions/`、`self/`、`plugin-data/`、`plugin-assets/`、`attachments/`、`extras/`（`src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（各文件类条目的 `payload.filePrefix`））。
 
 > **`skills` 的第二种来源（issue #71 起）**：技能不一定落在 `$DSH_HOME/skills` 目录里——外壳的技能来自宿主技能服务（`@deepseek-ai/dsh-skill` 注册表，服务名 `skills`），本机实例即 `$DSH_HOME/skills` 目录**不存在**而技能来自 profile 的 bundle 插件。导出侧因此把服务里的技能**虚拟**成 `<name>/SKILL.md`，同样按 `custom/skills/<name>/SKILL.md` 落归档（`relativePath = <name>/SKILL.md`，即上面这条裁剪规则的结果）；**同名相对路径以磁盘原文优先**（服务只补磁盘没有的）。第三方 importer 不需要知道来源：ZIP 里就是普通文件条目，照 §3.3.1 B 的规则还原即可。
 

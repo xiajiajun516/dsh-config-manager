@@ -34,7 +34,8 @@
     "security.encryption 为对象时，其内部字段（algorithm/kdf/kdfParams/salt/iv/authTag/version）在解密阶段另有校验，见 x-expected-encryption-info。",
     "sections 中声明的未知分区键在实现里产生 warning（非 error）并被保留；导入层会丢弃其数据（规格 §7.2 / 缺口 G-01）。本 schema 不表达 warning 语义，故对未知键保持放行。",
     "schemaVersion 的「是否受支持」不属结构校验：实现按 isSupported/canImport 做版本协商（规格 §6），v>1 与 v<1 都硬失败。",
-    "已记录的实现缺口：validateManifest 用 `typeof enc !== 'object'` 判定 security.encryption（`src/schema/manifest.ts`），而 JavaScript 中数组的 typeof 也是 'object'，故数组被实现当作合法 encryption 接受。本 schema 按规格 §2.2/§4.4 只接受「对象或 null」，比实现更严——这是刻意的、已记录的落差，不是静默漂移。"
+    "已记录的实现缺口：validateManifest 用 `typeof enc !== 'object'` 判定 security.encryption（`src/schema/manifest.ts`），而 JavaScript 中数组的 typeof 也是 'object'，故数组被实现当作合法 encryption 接受。本 schema 按规格 §2.2/§4.4 只接受「对象或 null」，比实现更严——这是刻意的、已记录的落差，不是静默漂移。",
+    "extrasSkipped（可选，`{path, bytes, reason}[]`）记录导出侧被预算剔除的 extras 条目，本 schema 刻意不声明其类型与必需性：实现对它只做 warning 级宽容校验（缺失合法、畸形仅告警、绝不拒绝包），按「schema 不得比实现更严」的原则，声明即会与实现单侧漂移（规格 §2.2）。"
   ],
   "type": "object",
   "required": ["schemaVersion", "exporter", "source", "exportedAt", "sections", "security"],

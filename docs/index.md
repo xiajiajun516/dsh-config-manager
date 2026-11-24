@@ -26,6 +26,7 @@
 | 知道「为什么当初这么定」 | `docs/adr/` |
 | 判断「这能力能不能做 / 还欠什么」 | `docs/known-issues/` |
 | 找某条规则的真机证据、量化数据、复现脚本 | `docs/evidence/`（规则本身在 `AGENTS.md`） |
+| 看懂「体检四桶 / 未扫清单 / `extras` 打包边界」 | `docs/evidence/coverage-audit.md` |
 | 决定这次改动要不要写文档、写哪份 | `docs/contributing/doc-maintenance.md` |
 | 决定下一个版本号 | `docs/contributing/versioning.md` |
 | 处理 issue、wayfinder 地图、领域词表 | `docs/agents/` |

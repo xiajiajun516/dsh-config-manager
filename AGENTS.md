@@ -124,6 +124,7 @@
 - **附件只挂在会话行下，分区行本身不渲染**：导出请求按「哪些对话被勾选」推导附件白名单（`buildExportRequest`），孤儿对象永不入包；引用面缓存键 `mtime+size`（判据 → 同一份证据的 G5/G6 节）。
 - **导入前逐条比对六态**：事件行比对前 JSON 键排序 + `cwd` 值归一成 `<cwd>`（否则跨机必误判 diverged）；解不出 → `skipped`/`unreadable`，绝不猜 `new`，覆盖暴露必须报数。
 - **归档 / 置顶 / 工作区顺序都交给宿主**：两个集合按被选工作区的 `sessionIds` 收窄，缺字段的老包绝不做对应动作（不「对齐成空集」）；置顶必须倒序调用（宿主前插）且归档优先；无能力只告警（判据 → `docs/evidence/sessions-import-export.md` 置顶节）。
+- **`extras` 导入缺省不覆盖、危险目标须逐项确认、敏感文件名任何决议不写**：判据 → `docs/evidence/coverage-audit.md` §5–§6。
 
 ### Profile / 插件数据 / 打包
 - **DSH 没有「默认 / 下次启动 profile」状态**：只由启动参数决定，不写 `<dataDir>/next-profile`。
@@ -134,6 +135,7 @@
 - **`cordis.patch.yml` 的 `!!js` 方言读写只有 `src/utils/patch-yaml.ts` 一处**：「存在但解析不了」拒绝覆盖（ENOENT 才是空层）；pnpm 同树布局推导也只有一处，多候选对不上不猜。
 - **patch 写回必须 `forceQuotes: true`**：DSH 读端是 js-yaml 4.x，不加引号会把空串 / `True` / `007` 读成 null / 布尔 / 数字（实测 24 种 / 48 处）；它只保**值**，**键名另有一道写前检查**（空键名 / 4.x 会改判的键 ⇒ 该项不写），裸 `!!js` 仍无保护 → `docs/evidence/profiles-and-instances.md`。
 - **插件数据分区收录面**：只有内置来源表 + 已安装插件自述的 `dsh.dataDirs`（包内声明绝不构成写入授权）；`cache` 与 `excludeRel` 命中永不收录；区域被环境变量覆盖即报码跳过。
+- **`extras` 只收未被其它分区认领的 home 顶层条目（排除法）、链接不跟随、载体在 `meta/extras/`**：判据 → `docs/evidence/coverage-audit.md`。
 - **两个分区的根是系统主目录（`HostContext.osHomeDir`/`homeFs`），不是 `$DSH_HOME`**：I/O 一律 `fsForSection()`；缺 `homeFs` 显式报码，绝不退回 `ctx.fs`。
 - **离线 CLI 不收集 `pluginData`/`pluginAssets`**（显式 `--sections` 提示改用 GUI）；归属键只有 npm 包名，`pluginFiles` 无包名即不猜，注册表有而清单无不可勾。
 - **client bundle 是 cjs + `window.__ModuleLoader__.load`**：CSS Modules 只认 `.module.css`；`style` 只允许极小修补；宿主模块表里的包只能帧内惰取 + try/catch + 回落（`common/host-primitives.ts`）。

@@ -28,8 +28,9 @@ src/
 │               cache-cleaner（缓存自动清理：tmp 暂存 / exports 导出副本 / market cache+work，保留期可配）
 ├── schema/     领域类型 / Manifest / 版本判定（集中，CURRENT_SCHEMA_VERSION=1）
 ├── security/   secret-scanner / redaction / zip-security / integrity / encryption(scrypt+AES-256-GCM)
-├── adapters/   13 个真实配置适配器（settings/ui/providers/plugins/mcp/prompts/skills/
-│               agentPresets/workspaces/credentials/pluginFiles/sessions/self）
+├── adapters/   16 个真实配置适配器（settings/ui/providers/plugins/mcp/prompts/skills/
+│               agentPresets/agentInstructions/workspaces/credentialsStatus/pluginFiles/
+│               self/pluginData/pluginAssets/extras；含 sessions 时另加 sessions + attachments）
 ├── migrations/ schema 迁移链（registry + v1→v2 占位）
 ├── ui/         框架无关 UI 逻辑层（九步导入向导 / 冲突 / 路径映射 / 进度 / 报告）
 ├── client/     React 界面（settings.section 挂载，/api/dsh-config-manager/* 调 Host）
@@ -386,6 +387,29 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
 
 - **宿主路由只能经 `src/routes/kit.ts` 的 `registerRoutes()` 注册**（W1，约定级防线）：全仓唯一调用点是 `src/index.ts`（也是唯一 webServer 消费点），它逐条断言路由出自 `endpoint()`；**绕过它直接 `webServer.register(...)` 的旁路当前不存在，但未来新增第二个注册点会静默失去围栏覆盖**（route-fence 只覆盖现有注册路径）。新增注册路径时必须同时接上 `registerRoutes`，或补一条同等的结构守卫。
 
-- 15 adapter 见结构（`pluginData` / `pluginAssets` 是同一个 `PluginDataAdapter` 类的两个实例：第三方插件数据迁移；这两个分区是**唯一换根**的分区 —— 根 = 系统主目录，见 `core/backup.ts` 的 `OS_HOME_FILE_SECTIONS` / `fsForSection()` 与 `HostContext.osHomeDir` / `homeFs`）；`self`=插件自身配置（`$DSH_HOME/dsh-config-manager/` 下 `sync-*.json`/`market-config.json`/`ui-prefs.json` 白名单收，portable 默认包含；`dataDir` 在 `~/.dsh` 外不挂载）。
+- 16 adapter 见结构（`pluginData` / `pluginAssets` 是同一个 `PluginDataAdapter` 类的两个实例：第三方插件数据迁移；这两个分区是**唯一换根**的分区 —— 根 = 系统主目录，见 `core/backup.ts` 的 `OS_HOME_FILE_SECTIONS` / `fsForSection()` 与 `HostContext.osHomeDir` / `homeFs`）；`self`=插件自身配置（`$DSH_HOME/dsh-config-manager/` 下 `sync-*.json`/`market-config.json`/`ui-prefs.json` 白名单收，portable 默认包含；`dataDir` 在 `~/.dsh` 外不挂载）；`extras` 见下节 —— 它是**排除法**分区，必须最后挂载（`src/adapters/index.ts:84-86`），排在前面会让归属判定与收集顺序互相打脸。
 
 - 同步：`SyncEngine`+`Git/WebDavTransport`+`AutoSyncScheduler`(事件驱动,远端新快照才拉/本地改动才推)+`sync-selection`；**autosync 与 sync-selection 按通道(git/webdav)独立**(schema v2，v1→git)，调度器双通道各自排期。
+
+### `extras` 适配器（baseDir / 收录面 / 预算）与体检缓存
+
+| 项 | 值 | 判据 |
+| --- | --- | --- |
+| `baseDir` | `''`（home 根）；包内路径前缀 `extras/`，与 home 相对路径 **1:1** | `src/schema/section-registry.ts:426-446` |
+| 收录面 | **排除法**：home 顶层未被其它分区认领的条目 + 非 `isSensitiveHomeRel` + `pathRuleViolations` 零命中（严格路径规则只此分区用） | `src/adapters/extras.ts:71` |
+| 预算 | `EXTRAS_BUDGET` 四项全从 `DEFAULT_ZIP_SAFETY_LIMITS` 派生（10 000 条 / 500 MiB 总量 / 100 MiB 单条 / 比值 200）；单单元确认阈值 `EXTRAS_UNIT_CONFIRM` = 200 文件 · 50 MiB；单条 home 路径上限 259 字符 | `src/adapters/extras.ts:86`、`:98`、`:107`；`src/utils/zip.ts:41-47` |
+| 载体 | 包内 `meta/extras/symlinks.json`、`meta/extras/excluded.json`（**不进** `extras/`，否则与用户同名顶层文件撞车） | `src/core/extras-import-hooks.ts:24`；`src/schema/coverage-map.ts:263-276` |
+| 挂载顺序 | 必须最后（`createAdapters()` 末尾无条件 push；扫描顺序即数组顺序，只收未被归属的条目） | `src/adapters/index.ts:84-86` |
+
+- **`meta/<sectionId>/` 命名只有一处**：`ExportSection.metaFiles` 由 exporter 组装成
+  `${PACKAGE_META_PREFIX}${section.sectionId}/${meta.relativePath}`（`src/core/exporter.ts:443-447`；
+  `PACKAGE_META_PREFIX='meta/'` 在 `src/schema/coverage-map.ts:274`）⇒ 任何分区的载体都落 `meta/<分区 id>/`，
+  **不进**该分区的 `filePrefix`、也不参与单元划分；读侧按固定相对路径识别（不按 basename）。
+- **体检缓存 60 s**：`COVERAGE_AUDIT_CACHE_TTL_MS = 60_000`（`src/core/coverage-audit.ts:60`），
+  `createCoverageAuditCache()` 是闭包 TTL、命中返回同一对象（`:103`）；key = home + 档案名 +
+  `includeSessions` + 预算 + 其他档案名 + 顶层摘要（FNV-1a 折 `name|kind|mtimeMs|sizeBytes`，
+  符号链接只折 `name|symlink`，`:172`、`:197`）⇒ 顶层增删改会换 key，不必等 TTL。
+- **失效点两处**：导出包写出成功之后（`src/core/exporter.ts:553`）与导入执行收尾
+  （`src/core/analyzer.ts:1028`，仅当 `extrasGate.willWrite` 为真）。导入 `extras` 会改变 home
+  顶层的「已认领 / 未认领」分布，不失效会把旧结论继续返回；CLI 一次性进程固定 `cache:null`，不落跨进程缓存。
+

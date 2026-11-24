@@ -2,7 +2,7 @@
 
 这里记的是**当前架构下做不到**或**做了会出事故**的事，不是待办。写进来看的目的是：下一个 agent 不要在同一个方向重试三遍。
 
-- 最后核对：2026-11-15
+- 最后核对：2026-11-24
 
 ## 1. 凭据值无法回滚
 DSH 不回读已写入的凭据明文，插件也无法凭 ref 反查值。因此「导入/导出后把凭据恢复成原样」在值层面不可实现；
@@ -119,3 +119,14 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **本仓怎么规避**：写任何 patch 行之前，先判断该 id 是否已由 bundle 层提供 —— 是则只写**顶层 targeting 行**（`name` 必须与 bundle `insert` 成员里的 `name` 逐字一致，否则宿主按 `name mismatch` 整行丢弃）；写后自检发现同 id 重复，即降级成顶层 targeting 行并告警，不把重复行留在盘上。
 - **为什么不自己修宿主**：宿主以 asar 分发，属上游代码；而且即使把文案改准，重复行本身仍是非法状态 —— 本仓该做的是**不产出**重复行，并把可直接反馈上游的复现步骤留在 issue #144 里（上游当前没有公开 tracker）。
 - **修复落点（0.9.2）**：写侧改按**整条生效链**判定 id 是否已存在（bundle 层 + profile 层 + home 层，索引在 `core/patch-chain.ts`）；已存在只写顶层覆盖行，导入清单显示「覆盖已存在条目」并注明提供层；`applyPatchChanges` 另有一道降级兜底（insert + 已被别层提供 ⇒ 改写成覆盖行），覆盖 mcp / prompts / 插件激活行这三条写入者。**上游行为本身未变**：宿主仍是「首匹配校验 + 最后匹配写入」，报错文案照旧把原因说反 —— 本仓仍会撞上这条文案，只是本插件不再产出触发它的重复行。
+
+## 21. 体检与 `extras` 的边界
+
+> **类型：混合**（一部分是设计约束，一部分是平台行为判断）。以下每条都给判据位置；证据与实测数据 → `docs/evidence/coverage-audit.md`。
+
+- **`profiles/**` 不进单元，只列清单**：体检把 `profiles/<其他档案>` 记一行 `skipped/otherProfile` 并**不下钻**；当前档案的 `profiles/<name>` 只作为 `plugins` / `mcp` / `prompts` 等 profileScoped 分区的落点出现，本身**不产生 `extras` 单元**（`profiles` 在 extras 的排除表里）。所以报告里出现 `profiles/` 只说明「这里有一份档案目录」，不说明它的内容会被搬走。判据：`src/schema/coverage-map.ts:202`（`profiles` 分支）、`src/schema/coverage-map.ts:249-262`（排除表含 `profiles`）、`src/core/coverage-audit.ts` 的 `otherProfile` / profileScoped 处理。
+- **`settings.yaml` 的 `covered` 只到文件级，不能证明「没搬的配置也不存在」**：体检把整份 `settings.yaml` 归 `settings` 分区（静态根就是这一个文件），而导出侧只搬**已注册 namespace** 的记录（`pickRecord`）。因此「体检说 covered」不能推出「文件里每一项都被搬走」，也不能反证「没搬的那部分不存在」——那些 namespace 只是没被登记，不是被证明为空。判据：`src/schema/coverage-map.ts:66-73`、`src/adapters/settings.ts:181-190`。
+- **`--deep` 没有侧车时只能判「判不了」**：体检接口没有 `readFile`，`contentUnverified` 恒为 true；`--compare` 能证的只有「尺寸不同 ⇒ 一定变了」与「两侧摘要不同 ⇒ 一定变了」。同尺寸又没摘要 ⇒ `unknowns/no-hash`；至少一侧缺尺寸 ⇒ `unknowns/no-size`。侧车只在 `--out` 时落盘，`--deep` 不给 `--out` 时会明确说「本次没有出口，对比时不会有内容判定力」。判据：`src/core/coverage-audit.ts:36-49`、`src/cli/audit-compare.ts:110-170`、`src/cli/audit.ts:41`。
+- **「跳过原因」只有本页口径**：宿主按 `offset`/`limit` 切 `entries`，且不提供 `skipTotals`；视图模型的 `summarizeSkips(entries, {scope})` 缺省 `scope:'page'`，明细缺失时 13 行全部是「未知」而不是 0。任何「N 个文件因为 X 被跳过」的文案都必须带「仅当前页 / 仅本次报告」的限定——把一页的计数说成全量就是过度宣称。判据：`src/ui/coverage-audit-view.ts:374`、`:396`、`:258`；`src/routes/audit.ts` 的 `runCoverageAuditRoute`（分页只切 `entries`，`totals` / `buckets` / `sections` 恒为整份）。
+- **两份 `AuditFs` 实现共存**：宿主路由用 `src/routes/audit-fs.ts` 的 `createHostAuditFs`，CLI 用 `src/cli/audit-fs-node.ts` 的 `createNodeAuditFs`；唯一共享的是冻结接口 `AuditFs`（`readdir` + `stat`，**没有** `readFile`）。两份实现各自负责「`kind` 按 `lstat` 判」与「相对路径拒绝越界」，接口层不共享代码 ⇒ 语义漂移只能靠两边测试发现（`src/routes/audit.test.ts`、`src/cli/audit.test.ts`），改一处不要假设另一处跟着变。
+- **`dcm audit --profile` 的档案名从目录推导**：CLI 的「其他档案」名单 = `readdir(profiles/)` 中名字不等于 `--profile`（缺省 `web`）的目录；它不查询运行中的 DSH，也不读宿主的 `profileContext`。名字写错时整片 `profiles/<名字>` 会被当成当前档案继续下钻、真正的其他档案反被当 `otherProfile` 跳过；`profiles/` 读不出时它明确告警「无法识别其他档案」，不按「没有其他档案」处理。判据：`src/cli/audit.ts:408-421`、`src/cli/audit.ts:526`。
