@@ -14,7 +14,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ExtrasAdapter, isExtrasMemberRel, EXTRAS_BUDGET, EXTRAS_LINKS_REL, EXTRAS_UNIT_CONFIRM } from './extras.ts';
+import { ExtrasAdapter, isExtrasMemberRel, isExtrasSensitiveRel, EXTRAS_BUDGET, EXTRAS_LINKS_REL, EXTRAS_UNIT_CONFIRM } from './extras.ts';
 import type { ExtrasDirEntry, ExtrasIoPort } from './extras.ts';
 import { createAdapters } from './index.ts';
 import { makeContext, makeImportContext, sha256Hex } from './test-helpers.ts';
@@ -105,7 +105,7 @@ async function makeExtras(
   return { ctx, adapter: new ExtrasAdapter(io), io };
 }
 
-test('isExtrasMemberRel：只放行未归属顶层条目，凭据形态与结构性目录一律排除', () => {
+test('isExtrasMemberRel：只放行未归属顶层条目，结构性目录一律排除', () => {
   for (const rel of ['notes.txt', 'myapp/config.json', 'myapp/nested/deep.bin', 'README.md']) {
     assert.equal(isExtrasMemberRel(rel), true, `${rel} 应被收集`);
   }
@@ -121,9 +121,18 @@ test('isExtrasMemberRel：只放行未归属顶层条目，凭据形态与结构
   for (const rel of ['node_modules/pkg/index.js', '.git/config', 'cache/x', 'tmp/x', '.tmp/x']) {
     assert.equal(isExtrasMemberRel(rel), false, `${rel} 是结构性目录`);
   }
-  // 凭据形态（绝不以「未归属」为由整包带走）
+  // 凭据 / 私钥形态：**能被枚举（否则清单里看不见），但收集内核一律跳过并记 `sensitive`**。
+  // 判据分两层是刻意的 —— `isExtrasMemberRel` 管「能不能进包」，`isExtrasSensitiveRel` 管
+  // 「允许搬但内容绝不出门」，后者要能产出可见的跳过条目（S11 EX-10：`notes/id.pem` 曾静默进包）。
   for (const rel of ['.env', '.env.local', 'credentials.json', 'secrets.yaml', 'auth.json']) {
-    assert.equal(isExtrasMemberRel(rel), false, `${rel} 是敏感形态`);
+    assert.equal(isExtrasSensitiveRel(rel), true, `${rel} 是敏感形态`);
+  }
+  for (const rel of ['notes/id.pem', 'certs/server.key', 'store/client.p12', 'keys/app.keystore']) {
+    assert.equal(isExtrasSensitiveRel(rel), true, `${rel} 是嵌套私钥/证书形态`);
+    assert.equal(isExtrasMemberRel(rel), true, `${rel} 仍应被枚举（跳过原因要可见）`);
+  }
+  for (const rel of ['notes.txt', 'myapp/config.json']) {
+    assert.equal(isExtrasSensitiveRel(rel), false, `${rel} 不是敏感形态`);
   }
   // 载体的**包内**路径是 `meta/extras/symlinks.json`（不在 `extras/` 下），所以用户 home 里的
   // 顶层同名文件是**普通单元**，必须照常收集 —— 按 basename 排除会把它悄悄吞掉（§3b）。

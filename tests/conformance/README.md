@@ -238,7 +238,7 @@ import { rebuildBundle } from './tests/conformance/corpus.ts';
 | `EX-07` | partial/预算：体检 `partial:true` 时缺口清单不得声称「全部覆盖」 |
 | `EX-08` | 互操作（§3i ①③）：未知分区只告警、其余照常；无 extras 的旧包零 extras 告警 |
 | `EX-09` | **NOT VERIFIED（`test.skip`）**：旧版本读带 extras 的包 → 零计划项 + 恰好一条 `unsupportedSections` |
-| `EX-10` | **缺口登记（`test.skip`）**：嵌套私钥 `notes/id.pem` 收集侧未过滤（见 §3.4） |
+| `EX-10` | 嵌套私钥与证书形态**不进包**，且以 `reason:'sensitive'` 出现在跳过清单里（R-1 已修，见 §3.4） |
 
 ### 3.1 缺口状态（G-01…G-07）
 
@@ -317,7 +317,7 @@ import { rebuildBundle } from './tests/conformance/corpus.ts';
 | `EX-07` | 体检预算截断 ⇒ `partial:true` + `partialReason:'budget'` + `totals.unscanned` 非空；有跳过项的包**缺口清单非空且逐条点名**；干净包不产缺口（负向对照） | PASS |
 | `EX-08` | 未知分区只产**一条** `unsupportedSections` 告警且其余分区照常应用；读无 `extras` 的旧包 `warnings` 为空、零 extras 缺口 | PASS |
 | `EX-09` | 旧版本读带 `extras` 的包 ⇒ 零计划项 + 恰好一条 `unsupportedSections`（含 `extras`） | **NOT VERIFIED**（`test.skip`，见 §3.4） |
-| `EX-10` | 嵌套私钥 `notes/id.pem` **不进包**（收集侧也应按 `isSensitiveFileName` 过滤） | **FAIL**（缺口 R-1，`test.skip` 登记） |
+| `EX-10` | 嵌套私钥 `notes/id.pem` / `certs/server.key` **不进包**；`extrasSkipped` 与包内 `meta/extras/excluded.json` 都点名 `sensitive`；目标机盘面零残留 | **PASS**（R-1 已修） |
 
 **预算四类为什么只测两类**：`single-too-large`（>100 MiB / 文件）与 `total-too-large`（>500 MiB / 包）
 要在内存里造出上百 MiB 才可触发，代价远大于收益，因此本文件只覆盖**可廉价构造**的两类
@@ -342,14 +342,14 @@ import { rebuildBundle } from './tests/conformance/corpus.ts';
   `.env` 则被 `isSensitiveHomeRel` 在收集前剔除。因此**危险目标的语料必须注入**
   （`rebuildBundle` 的 `extraEntries`），不能指望从 home 导出 —— `EX-05` 就是这么做的。
 
-### 3.4 `extras` 缺口登记（`test.skip` 的两条）
+### 3.4 `extras` 缺口登记（`test.skip` 一条 + 一条已修）
 
 > 纪律同 §3.1：**登记**记录现状、不写 CHANGELOG；**修好**之后把 `test.skip` 改成正式断言，
 > 并做一次「故意回退 → 确认红灯」的变异验证。
 
 | 编号 | 缺口 | 证据 | 修好后 `EX-*` 应改成 |
 |---|---|---|---|
-| **R-1** | 收集侧只按 `isSensitiveHomeRel()` 过滤，**不认** `SENSITIVE_EXTENSIONS` ⇒ 嵌套私钥（`notes/id.pem`、`notes/key.p12`…）会进包；写回侧有独立判定，所以不会落盘，但「私钥不该离开源机」没守住 | 实测导出：`notes/id.pem` 出现在 `data.files`；`isExtrasMemberRel('notes/id.pem')===true`、`isSensitiveFileName('notes/id.pem')===true` | `EX-10`：断言 `files` 不含它，且它出现在 `excluded.json` / 告警里（**可见**，不静默） |
+| ~~**R-1**~~ **已修** | 收集侧原本只按 `isSensitiveHomeRel()` 过滤，**不认** `SENSITIVE_EXTENSIONS` ⇒ 嵌套私钥（`notes/id.pem`、`certs/server.key`）会进包。修法：判据分两层 —— `isExtrasMemberRel()` 管「能不能进包」、`isExtrasSensitiveRel()` 管「允许搬但内容绝不出门」（`isSensitiveHomeRel` ∪ `isSensitiveFileName`）；后者在收集内核里产出 `reason:'sensitive'` 的**可见**跳过项（不读、不 stat ⇒ `bytes` 恒 0），并另发一条 `adapter.sensitiveSkipped` 告警（不与预算类混报，免得有人以为调高上限就能带走私钥） | 出处：S11 实测 `isExtrasMemberRel('notes/id.pem')===true` 而 `isSensitiveFileName('notes/id.pem')===true` | `EX-10`：`files` 不含它、`extrasSkipped` 与 `excluded.json` 都点名 `sensitive`、目标机零残留 |
 | **R-2** | 「旧版本读带 extras 的包」不可构造：`src/core/analyzer.ts` 的 `knownIds = new Set<string>(SECTION_IDS)` 是编译期常量，不随 adapter 列表变化。去掉 extras adapter 的结果是**静默丢弃该分区**（比旧版本更糟），而不是告警 | `EX-09` 用例体内注明了所需注入点（`knownSectionIds?: readonly string[]` 或读侧版本闸门） | `EX-09`：`plan.items` 为空 + `unsupportedSections` 深等于 `['extras']` + 恰好一条告警 |
 
 

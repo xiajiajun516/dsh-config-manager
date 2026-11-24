@@ -546,3 +546,36 @@ W4（S5 端点/计数）、W5（S6 CLI、S7 客户端 API+视图模型）已落�
    - 宿主只回全量 `buckets` + **切片后**的 `entries`，没有 per-`skipCode` 的全量汇总。所以「跳过原因」分组只能是**本页**口径，视图模型用 `scope:'page'` + `scopeNoteKey` 逐层标注，禁止把「本页 3 个」说成「全机 3 个」。要全量明细得给宿主加 `skipTotals` 并动冻结 schema，S8 若确实需要再评估。
    - `src/cli/index.ts` 现 1472 行 / 上限 1478（余 6 行）。S6 已把 `pathExists`/`randomHex4` 下沉到 `src/cli/cli-fs.ts` 换取空间；再加命令前必须先搬，不许上调上限。
 9. **S7 的 `CoverageAuditRequest` 只带 `offset`/`limit`**：宿主 POST body 另支持 `includeSessions`，S8 需要时加一个可选字段即可，不必改宿主。
+
+## §3t S11 往返 conformance 交付与 R-1 修复（W6）
+
+`m3-conf` 交付 `tests/conformance/extras-roundtrip.test.ts`（736 行，8 PASS / 1 SKIP）与 README §3.3/§3.4，提交 `a3eb1155`。它把一个「能搬」的声明变成了**可反复跑的门禁**：字节等价、载体不撞名、跳过清单与包内容互补、永久不可写、危险目标逐项确认、幂等、partial 口径、互操作，八条各钉一件用户能感受到的事。
+
+### §3t.1 R-1：嵌套私钥曾静默进包（已修）
+
+S11 的 **EX-10** 抓到一个真泄漏：`isExtrasMemberRel('notes/id.pem') === true` 而 `isSensitiveFileName('notes/id.pem') === true` —— 收集侧只走 `isSensitiveHomeRel()`（`src/utils/paths.ts:208`，只认顶层凭据文件名与 `vault/` 段），管不到任意层级的 `*.pem`/`*.key`/`*.p12`/`*.pfx`/`*.keystore`。后果是最坏的组合：**私钥进了包、目标机又拒写**，两头不成，且在清单上完全看不见。
+
+修法（判据分两层，别合成一个）：
+
+1. `isExtrasMemberRel()` = 顶层未被认领 + 严格路径规则 —— 只回答「能不能进包」；
+2. `isExtrasSensitiveRel()` = 上面两条 + （`isSensitiveHomeRel` ∪ `isSensitiveFileName`）—— 回答「允许搬但内容绝不出门」；
+3. 收集内核在**单元分组之前**判第 2 层，命中就写一条 `reason:'sensitive'` 的跳过项并 `continue`：**不读、不 stat**，所以清单里的 `bytes` 恒 0（0 = 没量过，不是空文件，与 `too-long` 同口径）；
+4. 告警分两类发：预算类走 `adapter.fileSectionByteLimit`（「带不下」），敏感类走新键 `adapter.sensitiveSkipped`（「不许带」）。混报会让人以为私钥是因为体积才没进包，于是去调上限 —— 反向补救。
+
+为什么必须「可见」而不是静默剔除：`meta/extras/excluded.json` 是离线可查的排除清单；一条被悄悄吞掉的私钥，用户永远不知道它曾差点进包。
+
+`EX-03` 的互补断言随之改口径（走查全集必须包含敏感文件，且它落在跳过清单那一侧）；`README §3.4` 的 R-1 行标为已修并写明修法。
+
+### §3t.2 R-2：`§3i ②`（旧版本读新包）登记为**能力缺口**，不是缺陷
+
+`EX-09` 仍是 `test.skip`。`src/core/analyzer.ts` 的 `knownIds = new Set<string>(SECTION_IDS)` 是**编译期常量**，不随 adapter 列表变化 —— 「去掉 extras adapter」的结果是 extras 分区被正常解出却没人消费（**静默丢弃**，比旧版本更糟），而不是产 `unsupportedSections`。要在进程内构造「认识 18 个分区、不认识 extras 的读侧」，必须先有显式的 `knownSectionIds?: readonly string[]` 注入点或读侧版本闸门。本计划**不引入**该注入点：它会把「哪些分区是已知的」从编译期事实降成运行期参数，风险面比这一条断言大。缺口登记在 `tests/conformance/README.md §3.4 R-2`。
+
+### §3t.3 S11 附带查出的两处口径（已写进 README §3.3）
+
+- `APPLY_ORDER` 数组末位是 `self` 而非 `extras`（相位分层所致）；**注册表**里 `extras.applyOrder === 19` 才是末位，两个「末位」不是同一个东西。
+- 结构类 `kind:'Error'` 的缺口**没有 `path`**（计划期就没有 `target`），敏感类因为保留 `target.ref` 才有 `path`；断言「每个缺口都有路径」会错。
+- 预算四类只构造了 `too-many-entries` 与 `ratio-too-high`（`single-too-large` 与 `total-too-large` 的内存代价对 CI 不合理），四类共用同一份 `DEFAULT_ZIP_SAFETY_LIMITS` 派生，README 已写明「不装懂」。
+
+### §3t.4 验证
+
+`node --test tests/conformance/extras-roundtrip.test.ts` 9 pass / 0 fail / 1 skip；`node --test "tests/conformance/*.test.ts"` 31 pass / 0 fail；`src/adapters/extras.test.ts` + `src/core/engine-locale.test.ts` 30/0；targeted 回归 290/0/1 skip；`npm run typecheck` 0。全量 `npm test` 6292 例里 1 条 `workdir-lock` 失败，单跑绿 —— 与本次改动无关的负载抖动（同 §3r 记录过一次同类）。

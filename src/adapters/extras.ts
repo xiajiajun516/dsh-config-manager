@@ -64,15 +64,34 @@ function topSegment(rel: string): string {
 /**
  * 这条 home 相对路径是否允许作为 extras 成员。
  *
- * 三件事：顶层条目未被别的分区认领（含 `profiles/`）、不是凭据形态、**通过严格路径规则**
+ * 两件事：顶层条目未被别的分区认领（含 `profiles/`）、**通过严格路径规则**
  * （S13：Windows 保留名/尾点尾空格/ADS/8.3/超长 —— 只对这个分区生效，既有分区逐字节不变）。
  * 大小写折叠交给平台语义：登记表里的名字都是 DSH 自己创建的小写形态，原样比较即可。
+ *
+ * 敏感文件（凭据 / 私钥）**不在这里判** —— 见 `isExtrasSensitiveRel`。分开判的理由：这一层是
+ * 「能不能进包」的形态判据，那一层要产出**可见的跳过条目**（`reason:'sensitive'`），而
+ * `listRelPaths()` 的返回形状没有地方挂原因（计划 §3b「跳过项必须可见」）。
  */
 export function isExtrasMemberRel(rel: string): boolean {
   const top = topSegment(rel);
   if (!isExtrasEligibleTopLevel(top)) return false;
-  if (isSensitiveHomeRel(rel)) return false;
   return pathRuleViolations(rel).length === 0;
+}
+
+/**
+ * 这条 home 相对路径是否「允许搬、但内容绝不该离开源机」：凭据形态（`isSensitiveHomeRel`：
+ * `.env*` / `credentials*` / `secrets.*` / `auth.json` / `vault/`）+ 私钥证书形态
+ * （`isSensitiveFileName`：`*.pem`/`*.key`/`id_rsa`/`keystore` 一类，**任意层级**）。
+ *
+ * 为什么两个判据都要：前者只认顶层凭据文件名，管不到 `notes/id.pem` 这种嵌套私钥；后者是写侧
+ * 的唯一判据（`core/backup-plan.ts`），收集侧不跟它对齐就会「源机私钥进包、目标机拒写」——
+ * 那是最坏的组合：泄漏了、也没搬成，且清单上看不见。
+ */
+export function isExtrasSensitiveRel(rel: string): boolean {
+  const top = topSegment(rel);
+  if (!isExtrasEligibleTopLevel(top)) return false;
+  if (pathRuleViolations(rel).length > 0) return false;
+  return isSensitiveHomeRel(rel) || isSensitiveFileName(rel);
 }
 
 /* ---------------- 预算与阈值（唯一来源：读侧默认值） ---------------- */
@@ -112,7 +131,15 @@ export type ExtrasSkipReason =
   | 'single-too-large'
   | 'total-too-large'
   | 'too-many-entries'
-  | 'ratio-too-high';
+  | 'ratio-too-high'
+  /**
+   * 凭据形态 / 私钥 / 证书（`isSensitiveFileName` + `isSensitiveHomeRel` 命中）。
+   *
+   * 与预算类原因的区别：这一类**连 stat 都不做**（不摸 mtime、不量体积），所以清单里的 `bytes`
+   * 恒为 0 —— 0 在这里表示「没有量过」，不是「文件是空的」。判据来自 S11 的 EX-10：
+   * `notes/id.pem` 这类**嵌套**私钥不会被顶层排除规则挡住，必须由本分区自己拦。
+   */
+  | 'sensitive';
 
 /** `manifest.extrasSkipped` 的条目（`reason` 收窄成本分区的原因码） */
 export interface ExtrasSkipped extends ManifestExtrasSkipped {
@@ -398,6 +425,12 @@ export class ExtrasAdapter extends FileCollectionAdapter {
     const considered: string[] = [];
     for (const rel of listing.paths) {
       const relPath = this.relPathOf(rel);
+      // 敏感文件（凭据 / 私钥 / 证书）：**不进单元、不读、不 stat**，但必须可见 —— 记一条
+      // `reason:'sensitive'` 的跳过项（S11 EX-10：`notes/id.pem` 这类嵌套私钥曾静默进包）。
+      if (isExtrasSensitiveRel(rel)) {
+        skipped.push({ path: relPath, bytes: 0, reason: 'sensitive' });
+        continue;
+      }
       const unitId = this.unitIdOf(relPath);
       if (!unitAllowed(allow, `${this.id}:${unitId}`)) continue;
       let members = unitEntries.get(unitId);
@@ -486,15 +519,27 @@ export class ExtrasAdapter extends FileCollectionAdapter {
     // ④ 包内元数据：链接结构载体 + 排除清单（**不进 files、不产单元**，计划 §3b）
     const metaFiles = this.metaEntries(listing, skipped);
     if (entries.length === 0) warnings.push(msgOf(ctx)('adapter.dirEmpty', { type: this.displayName }));
-    if (skipped.length > 0) {
+    // 两类跳过原因分开报：预算类是「带不下」，敏感类是「不许带」。混在一条消息里会让人以为
+    // 私钥是因为体积才没进包，于是去调预算上限 —— 那是相反方向的补救。
+    const budgetSkipped = skipped.filter((s) => s.reason !== 'sensitive');
+    const sensitiveSkipped = skipped.filter((s) => s.reason === 'sensitive');
+    if (budgetSkipped.length > 0) {
       // 绝不静默：超限项必须在导出报告里可见（界面另有「超限 K」计数）
       warnings.push(msgOf(ctx)('adapter.fileSectionByteLimit', {
         type: this.displayName,
         limit: formatLimit(),
         kept: `${usedBytes} B`,
-        count: String(skipped.length),
-        detail: skipped.slice(0, 5).map((s) => `${s.path} (${s.reason})`).join(', ')
-          + (skipped.length > 5 ? ` (+ ${skipped.length - 5})` : ''),
+        count: String(budgetSkipped.length),
+        detail: budgetSkipped.slice(0, 5).map((s) => `${s.path} (${s.reason})`).join(', ')
+          + (budgetSkipped.length > 5 ? ` (+ ${budgetSkipped.length - 5})` : ''),
+      }));
+    }
+    if (sensitiveSkipped.length > 0) {
+      warnings.push(msgOf(ctx)('adapter.sensitiveSkipped', {
+        type: this.displayName,
+        count: String(sensitiveSkipped.length),
+        detail: sensitiveSkipped.slice(0, 5).map((s) => s.path).join(', ')
+          + (sensitiveSkipped.length > 5 ? ` (+ ${sensitiveSkipped.length - 5})` : ''),
       }));
     }
     warnings.push(...linkWarnings(msgOf(ctx), this.displayName, listing));

@@ -304,14 +304,20 @@ test('EX-03 跳过清单与包内容互补：too-long / too-many-entries / ratio
     `整个 bulk 单元（${BULK} 个成员）必须逐条登记 too-many-entries`,
   );
   // 互补：走查到的每个成员恰好落在「包内」或「跳过清单」其中一边，不漏也不重
-  const walked = ['notes/kept.md', longRel, ...Array.from({ length: BULK }, (_, i) => `bulk/f-${String(i).padStart(5, '0')}.bin`)];
+  const walked = [
+    'notes/kept.md', longRel, '.credentials.yaml',
+    ...Array.from({ length: BULK }, (_, i) => `bulk/f-${String(i).padStart(5, '0')}.bin`),
+  ];
   const union = new Set([...kept, ...skippedPaths]);
   assert.equal(union.size, kept.length + skippedPaths.length, '跳过清单与包内容不得有重叠');
   assert.deepEqual([...union].sort(), walked.sort(), '跳过清单 ∪ 包内容必须等于走查全集（不漏）');
-  // 敏感文件名：收集前就被排除，既不在包内、也不在跳过清单 —— 于是 `excluded.json` 看不到它
-  // （连带后果与缺口 R-1 见 tests/conformance/README.md §3.4）。
+  // 敏感文件名：不进包，但**必须可见** —— 记一条 `reason:'sensitive'`（R-1 修好后口径，见 README §3.4）
   assert.equal(kept.includes('.credentials.yaml'), false, '敏感文件绝不进包');
-  assert.equal(skippedPaths.includes('.credentials.yaml'), false, '敏感文件在预算记账之前就被剔除');
+  assert.equal(
+    skipped.find((row) => row.path === '.credentials.yaml')?.reason,
+    'sensitive',
+    '敏感文件要进跳过清单（不静默丢弃）',
+  );
   // 链接：只进载体，既不进包也不进跳过清单
   const carrierLinks = (section.metaFiles ?? []).find((meta) => meta.relativePath === 'symlinks.json');
   assert.ok(carrierLinks !== undefined, 'symlinks.json 载体必须存在');
@@ -709,22 +715,62 @@ test.skip('EX-09 旧版本读带 extras 的包 → 零计划项 + 恰好一条 u
    */
 });
 
-test.skip('EX-10 嵌套私钥（notes/id.pem）不得进包 —— 收集侧也应按 isSensitiveFileName 过滤', async () => {
+test('EX-10 嵌套私钥（notes/id.pem）不得进包 —— 收集侧也按 isSensitiveFileName 过滤且理由可见', async () => {
   /*
-   * 缺口（计划 §228「收集与写回各调一次 `isSensitiveFileName()`」，收集侧未实现）：
+   * 曾是缺口（计划 line 228「收集与写回各调一次 `isSensitiveFileName()`」）：
+   * 收集侧只走 `isSensitiveHomeRel()`（`src/utils/paths.ts:208`），它只认 home 顶层的凭据文件名，
+   * 管不到 `notes/id.pem` 这种**嵌套**私钥 ⇒ 私钥字节进包、目标机才拦，最坏的组合（泄漏了还没搬成）。
    *
-   * 实测（本文件 EX-03 的补充探针，2026-11-24）：
-   *   home 里有 `notes/id.pem` ⇒ `ExtrasAdapter.export()` 的 `data.files` **包含** `notes/id.pem`，
-   *   于是私钥字节进了备份包，直到导入侧才被判 `kind:'Error'` 拦住。
-   *
-   * 原因：收集侧的成员过滤是 `isExtrasMemberRel()` → `isSensitiveHomeRel()`（`src/utils/paths.ts:208`），
-   * 只覆盖 home 顶层的 `.credentials*` / `secrets.*` / `auth.json` / `.env*` 与 `vault/` 段，
-   * **不含** `SENSITIVE_EXTENSIONS`（`.pem/.key/.p12/.pfx/.keystore`）。写回侧有独立的
-   * `isSensitiveFileName()` 判定（`src/adapters/extras.ts` 的 `applyItem`），所以数据不会落盘 ——
-   * 但「私钥不该离开源机」这条在收集侧没被守住。
-   *
-   * 修好后本用例应改为：`files` 里没有 `notes/id.pem`，且它出现在 `excluded.json`/告警里（可见，不静默）。
+   * 现在收集侧对「能枚举但敏感」的成员产出 `reason:'sensitive'` 的跳过项：不读、不 stat，
+   * 所以在清单里 `bytes === 0`（0 = 没量过，不是空文件）。本用例钉四件事：
+   * ① 包内没有该文件；② `manifest.extrasSkipped` 点名并给 `sensitive`；
+   * ③ 包内 `meta/extras/excluded.json` 同样点名（可离线查阅）；④ 导出报告有一条敏感类告警；
+   * ⑤ 目标机盘面不出现该路径（写侧独立判定仍在，两层不互相依赖）。
    */
+  await withTmp(async (dir) => {
+    const src = await makeHome(SRC_HOME, {
+      'notes/a.md': '# a\n',
+      'notes/id.pem': '-----BEGIN PRIVATE KEY-----\nsecret\n',
+      'certs/server.key': 'secret-key',
+    });
+    const outPath = path.join(dir, 'extras-skip-sensitive.zip');
+    await exportBundle(src, outPath);
+
+    const listing = await listEntries(outPath);
+    assert.equal(
+      listing.some((name) => name.endsWith('notes/id.pem') || name.endsWith('certs/server.key')),
+      false,
+      `敏感文件不得进包（实际条目：${listing.join(', ')}）`,
+    );
+
+    const manifest = await readManifest(outPath);
+    const skipped = manifest.extrasSkipped ?? [];
+    for (const rel of ['notes/id.pem', 'certs/server.key']) {
+      const row = skipped.find((s) => s.path === rel);
+      assert.ok(row !== undefined, `${rel} 必须出现在 extrasSkipped 里（可见，不静默）`);
+      assert.equal(row?.reason, 'sensitive', `${rel} 的跳过原因必须是 sensitive`);
+      assert.equal(row?.bytes, 0, `${rel} 不 stat ⇒ 体积记 0（0 = 没量过）`);
+    }
+    const excluded = JSON.parse(await readEntryText(outPath, 'meta/extras/excluded.json')) as {
+      skipped: { path: string; reason: string }[];
+    };
+    assert.ok(
+      excluded.skipped.some((s) => s.path === 'notes/id.pem' && s.reason === 'sensitive'),
+      '包内排除清单也要点名（离线可查）',
+    );
+
+    // 正常文件照常搬运：敏感过滤不能把同目录的普通文件一起吞掉
+    assert.equal(await readEntryText(outPath, 'extras/notes/a.md'), '# a\n');
+
+    const dst = await makeHome(DST_HOME, {});
+    const { importer } = harnessFor(dst);
+    const plan = await importer.createImportPlan(outPath, DECISIONS);
+    const run = await importer.executeImportPlan(outPath, plan, { confirm: true });
+    assert.equal(run.ok, true);
+    const tree = await targetTree(dst);
+    assert.equal(tree.includes('notes/id.pem'), false, '目标机不得出现该私钥');
+    assert.equal(tree.includes('notes/a.md'), true, '普通文件要落地');
+  });
 });
 
 /* ------------------------------------------------------------------ 读字节（ZIP 内单条目） */
