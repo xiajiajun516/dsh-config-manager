@@ -4,11 +4,15 @@
 
 - 规格：`docs/contracts/bundle-format-v1.md`
 - 测试本体：`roundtrip.test.ts`（`node:test`，零依赖）
+- extras 往返：`extras-roundtrip.test.ts`（`node --test`，判据与缺口见 §3.3）
 - 语料构造器：`corpus.ts`（真实 Exporter 造包 → 字节级注入 → **重算 checksums**）
 
 ```bash
 # 只跑一致性套件
-node --test tests/conformance/roundtrip.test.ts
+node --test "tests/conformance/*.test.ts"
+
+# 只跑 extras 往返（S11 的验收命令）
+node --test tests/conformance/extras-roundtrip.test.ts
 
 # 全量回归（含本目录）
 npm test
@@ -225,6 +229,16 @@ import { rebuildBundle } from './tests/conformance/corpus.ts';
 | `INT-02` | 校验表**缺失** → 必须显式告警「全部条目未被校验」，不得静默通过（**H2 已修复**） |
 | `INT-03` | 校验表**为空**（`{}`）→ 同样必须显式告警（**H2 已修复**） |
 | `INT-04` | 回归：表存在且非空时语义不变（完整性照旧、未登记条目照旧只告警、不得误报 H2 告警） |
+| `EX-01` | extras 往返字节等价：中文名 / 空文件 / 0<n<1 MiB 二进制 + `manifest.sections.extras` + `applyOrder` 末位 |
+| `EX-02` | 载体不撞名：用户顶层 `symlinks.json` / `excluded.json` 是普通单元，元数据在 `meta/extras/` |
+| `EX-03` | 跳过清单与包内容互补：`too-long` / `too-many-entries` / `ratio-too-high` + 敏感名 + 链接 |
+| `EX-04` | 永久不可写：`kind:'Error'` 的计划项导入后目标盘面零变化 |
+| `EX-05` | 危险目标逐项确认：默认跳过零写入 → 逐项确认后写入 → 回滚删回原状 |
+| `EX-06` | 幂等：同包二次导入零写入（`contentHash` 判等），未裁决冲突由缺口清单点名 |
+| `EX-07` | partial/预算：体检 `partial:true` 时缺口清单不得声称「全部覆盖」 |
+| `EX-08` | 互操作（§3i ①③）：未知分区只告警、其余照常；无 extras 的旧包零 extras 告警 |
+| `EX-09` | **NOT VERIFIED（`test.skip`）**：旧版本读带 extras 的包 → 零计划项 + 恰好一条 `unsupportedSections` |
+| `EX-10` | **缺口登记（`test.skip`）**：嵌套私钥 `notes/id.pem` 收集侧未过滤（见 §3.4） |
 
 ### 3.1 缺口状态（G-01…G-07）
 
@@ -276,7 +290,6 @@ import { rebuildBundle } from './tests/conformance/corpus.ts';
 > 先确认「是修好了还是改坏了」，再更新断言（而不是放宽断言）。**
 
 ### 3.2 已知有损点（非缺口，规格 §7.3 明示）
-
 - **`prompts` 的 `systemPrompt` 形态**：源 namespace/patch 行里是字符串
   `systemPrompt: "…"`，导入落盘形态为对象 `{ persona: "…" }`。persona **文本**无损，
   但字段**形状**改变。`RT-01` 已注明。
@@ -285,6 +298,60 @@ import { rebuildBundle } from './tests/conformance/corpus.ts';
   **不写回**；`workspaces[]` 记录、`plugins.patch[].raw`、`providers.raw` 会随「整体搬运」落到
   目标（规格 §7.3 实测结论）。因此既**不要**声称「未知字段会被保留到目标」，也**不要**声称
   「一律被丢弃」。
+
+### 3.3 `extras` 往返（`extras-roundtrip.test.ts`，计划 S11）
+
+这一组只回答一个问题：**自建房的文件真的能搬过去，而且搬不动时不会假装成功**。
+所有用例都走真实 `Exporter` → 真实 ZIP → 真实 `createImportPlan` → 真实 `executeImportPlan`；
+唯一被替换的是 `ExtrasAdapter` 的**遍历端口**（生产是 `node:fs`，会去读不存在的 `/home/me`），
+换成 `memFsExtrasIo()` —— 这正是 `src/adapters/extras.ts` 已有的注入缝，不是 mock 业务逻辑。
+
+| 用例 | 它守的判据（一句话） | 结论 |
+|---|---|---|
+| `EX-01` | 导出→导入后每个未归属文件**逐字节相同**（中文名 / 空文件 / 64 KiB 二进制），`manifest.sections.extras===true`，`extras` 项晚于 `settings` 项执行 | PASS |
+| `EX-02` | 包内条目名**唯一**；用户自带的顶层 `symlinks.json` / `excluded.json` 在 `extras/<rel>` 原样搬运，载体在 `meta/extras/` 且**不落盘**（目标机不出现 `meta/`） | PASS |
+| `EX-03` | 走查全集 == 包内 ∪ 跳过清单（**不重不漏**）；`too-long` / `too-many-entries` 逐条登记；`ratio-too-high` 由打包闸门挡下并进 `manifest.extrasSkipped`；敏感文件名两边都不出现；链接只进 `meta/extras/symlinks.json` | PASS |
+| `EX-04` | `kind:'Error'` 的项导入后**目标盘面零变化**、结果里显式 `failed`、不触发回滚；缺口分别是 `unwritable` 与带 `skipCode:'sensitive'` 的 `sensitive` | PASS |
+| `EX-05` | 危险目标（`cordis.patch.yml` / `.env*` / 带 `scripts` 的 `plugins/*/package.json` / `settings.json`）默认 `Conflict+error` 且零写入；只有 `useImported + decidedBy:'item'` 才写；全局 `replace` **不算**逐项确认；写入后 `needsRestart`；回滚删回原状 | PASS |
+| `EX-06` | 同包二次导入全 `Skip`、零写入、`estimatedActions` 不含 `extras`；未裁决冲突由 `existing-target` 缺口点名（不静默成功）；覆盖后回滚还原**被覆盖的原字节** | PASS |
+| `EX-07` | 体检预算截断 ⇒ `partial:true` + `partialReason:'budget'` + `totals.unscanned` 非空；有跳过项的包**缺口清单非空且逐条点名**；干净包不产缺口（负向对照） | PASS |
+| `EX-08` | 未知分区只产**一条** `unsupportedSections` 告警且其余分区照常应用；读无 `extras` 的旧包 `warnings` 为空、零 extras 缺口 | PASS |
+| `EX-09` | 旧版本读带 `extras` 的包 ⇒ 零计划项 + 恰好一条 `unsupportedSections`（含 `extras`） | **NOT VERIFIED**（`test.skip`，见 §3.4） |
+| `EX-10` | 嵌套私钥 `notes/id.pem` **不进包**（收集侧也应按 `isSensitiveFileName` 过滤） | **FAIL**（缺口 R-1，`test.skip` 登记） |
+
+**预算四类为什么只测两类**：`single-too-large`（>100 MiB / 文件）与 `total-too-large`（>500 MiB / 包）
+要在内存里造出上百 MiB 才可触发，代价远大于收益，因此本文件只覆盖**可廉价构造**的两类
+（`too-many-entries`：一个单元 10 001 个空文件；`ratio-too-high`：1 MiB 全零 deflate 到 ~1 KiB）。
+另两类的判据由 `EXTRAS_BUDGET` 的**派生**保证（同一份 `DEFAULT_ZIP_SAFETY_LIMITS`，见
+`src/utils/zip.ts`），不是无人负责的空白。
+
+**几条实测口径**（写在这里，免得后来者把它当缺陷或反过来当承诺）：
+
+- **`APPLY_ORDER` 的末位是 `self`，不是 `extras`**：`APPLY_ORDER` 先按 `APPLY_PHASE` 分层
+  （`mcp` / `plugins` / `credentialsStatus` / `self` 被推后），`extras` 留在相位 0。
+  `extras.applyOrder === 19` 是**注册表末位**（`SECTION_IDS` 升序末项），`EX-01` 钉的是这个
+  以及「extras 晚于 settings」，不是数组末位。
+- **`kind:'Error'` 的缺口没有 `path`**：结构类错误在计划期就没有 `target`（连「写到哪」都不给），
+  缺口靠 `itemId` + 文案里的路径定位；敏感类错误**保留** `target.ref`，因此有 `path`。
+  `EX-04` 同时断言这两条。
+- **`ineffective` 只收 `status:'warning'`**：未裁决的冲突在计划期就被判成「不写」⇒ 执行记录是
+  `skipped`，**不进** `ineffective`。它的可见性由缺口清单的 `existing-target` 承担（`EX-06`）。
+  这不是「静默成功」，但也别指望 `ineffective` 覆盖它。
+- **`settings.json` 可收集，`.env` 不可**：`EXTRAS_EXCLUDED_TOP_LEVEL` 不含 `settings.json`
+  （所以它是真实的 extras 单元，同时又在 `BOOT_CRITICAL_RELS` 里 ⇒ 危险目标用例的天然语料）；
+  `.env` 则被 `isSensitiveHomeRel` 在收集前剔除。因此**危险目标的语料必须注入**
+  （`rebuildBundle` 的 `extraEntries`），不能指望从 home 导出 —— `EX-05` 就是这么做的。
+
+### 3.4 `extras` 缺口登记（`test.skip` 的两条）
+
+> 纪律同 §3.1：**登记**记录现状、不写 CHANGELOG；**修好**之后把 `test.skip` 改成正式断言，
+> 并做一次「故意回退 → 确认红灯」的变异验证。
+
+| 编号 | 缺口 | 证据 | 修好后 `EX-*` 应改成 |
+|---|---|---|---|
+| **R-1** | 收集侧只按 `isSensitiveHomeRel()` 过滤，**不认** `SENSITIVE_EXTENSIONS` ⇒ 嵌套私钥（`notes/id.pem`、`notes/key.p12`…）会进包；写回侧有独立判定，所以不会落盘，但「私钥不该离开源机」没守住 | 实测导出：`notes/id.pem` 出现在 `data.files`；`isExtrasMemberRel('notes/id.pem')===true`、`isSensitiveFileName('notes/id.pem')===true` | `EX-10`：断言 `files` 不含它，且它出现在 `excluded.json` / 告警里（**可见**，不静默） |
+| **R-2** | 「旧版本读带 extras 的包」不可构造：`src/core/analyzer.ts` 的 `knownIds = new Set<string>(SECTION_IDS)` 是编译期常量，不随 adapter 列表变化。去掉 extras adapter 的结果是**静默丢弃该分区**（比旧版本更糟），而不是告警 | `EX-09` 用例体内注明了所需注入点（`knownSectionIds?: readonly string[]` 或读侧版本闸门） | `EX-09`：`plan.items` 为空 + `unsupportedSections` 深等于 `['extras']` + 恰好一条告警 |
+
 
 ---
 
