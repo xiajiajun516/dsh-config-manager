@@ -91,7 +91,9 @@ export function ConflictList({ collector, t, onChanged }: ConflictListProps) {
   const [tick, setTick] = useState(0)
   const items = collector.viewItems()
   const unresolved = collector.unresolved().length
-  const hasConflicts = items.length > 0
+  // 批量按钮的作用面：`severity:'error'` 的危险目标永不进批量（计划 §3p.1 / R17-1）——
+  // 只有它们时按钮必须禁用，否则点了「全部使用备份」也没有任何一项被决策（静默空转）。
+  const batchable = collector.batchEligible.length > 0
 
   return (
     <div className={css.conflictList}>
@@ -104,7 +106,7 @@ export function ConflictList({ collector, t, onChanged }: ConflictListProps) {
         <Button
           variant="ghost"
           size="sm"
-          disabled={!hasConflicts}
+          disabled={!batchable}
           onClick={() => { resolveAll(collector, 'keepCurrent', setTick, onChanged) }}
         >
           {t('import.conflicts.keepCurrentAll')}
@@ -112,7 +114,7 @@ export function ConflictList({ collector, t, onChanged }: ConflictListProps) {
         <Button
           variant="ghost"
           size="sm"
-          disabled={!hasConflicts}
+          disabled={!batchable}
           onClick={() => { resolveAll(collector, 'useImported', setTick, onChanged) }}
         >
           {t('import.conflicts.useImportedAll')}
@@ -139,6 +141,7 @@ export function ConflictList({ collector, t, onChanged }: ConflictListProps) {
               <Chip>{item.adapter}</Chip>
               <span className={`${css.conflictId} ${css.mono}`} title={safeDescription}>{safeDescription}</span>
               {item.severity === 'error' && <span className={css.severityError}>{t('import.conflicts.severityError')}</span>}
+              {view.requiresPerItem === true && <Chip>{t('import.conflicts.perItemOnly')}</Chip>}
             </div>
             {detail !== null && (
               <div className={css.conflictDetail}>

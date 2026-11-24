@@ -134,6 +134,8 @@ export interface ConflictViewItem {
   currentSummary?: string;
   importedSummary?: string;
   resolution: ItemResolution | null;
+  /** 批量按钮不覆盖它（`severity:'error'` 的危险目标）：界面只许逐项确认（计划 §3p.1） */
+  requiresPerItem?: boolean;
 }
 
 /* ---------------- 路径映射（规范 §12） ---------------- */

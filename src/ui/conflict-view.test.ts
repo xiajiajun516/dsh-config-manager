@@ -81,6 +81,34 @@ test('conflict-view: resolveAll 支持 useImported 且结果可逐项覆写', ()
   assert.equal(c.hasUnresolved, false);
 });
 
+test('conflict-view: 危险目标（severity:error）不进批量，必须逐项确认', () => {
+  // R17-1 的 P0：一次「全部使用备份」不得整文件替换 cordis.patch.yml / 启动关键文件
+  const plan = makePlan({
+    items: [
+      makePlanItem({ id: 'extras:cordis.patch.yml', kind: 'Conflict', adapter: 'extras', severity: 'error', description: '启动补丁与目标不同' }),
+      makePlanItem({ id: 'settings:b', kind: 'Conflict', description: '设置 b 与目标不同' }),
+    ],
+  });
+  const c = new ConflictCollector(plan);
+  assert.equal(c.conflicts.length, 2);
+  assert.deepEqual(c.batchEligible.map((i) => i.id), ['settings:b']);
+
+  // 批量只作用于普通冲突；危险目标保持未决
+  assert.equal(c.resolveAll('useImported'), 1);
+  assert.equal(c.toResolutions()['settings:b'], 'useImported');
+  assert.equal(c.toResolutions()['extras:cordis.patch.yml'], undefined);
+  assert.equal(c.hasUnresolved, true);
+
+  // 逐项仍可选边（用户在 ConfirmDialog 里明确确认）
+  assert.equal(c.resolve('extras:cordis.patch.yml', 'useImported'), true);
+  assert.equal(c.toResolutions()['extras:cordis.patch.yml'], 'useImported');
+
+  // 视图必须能看出「这一行只许逐项确认」
+  const view = new ConflictCollector(plan).viewItems();
+  assert.equal(view.find((v) => v.item.id === 'extras:cordis.patch.yml')?.requiresPerItem, true);
+  assert.equal(view.find((v) => v.item.id === 'settings:b')?.requiresPerItem, false);
+});
+
 test('conflict-view: 批量决策与逐项决策结果一致（UI 语义回归）', () => {
   // 「全部保留当前配置」
   const keepAll = new ConflictCollector(conflictPlan());
