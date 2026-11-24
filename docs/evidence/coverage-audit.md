@@ -206,6 +206,27 @@ exporter 的组装点是 `src/core/exporter.ts:443-447`）。
 不可区分，报告必须说「判不了」。侧车里 `hashes` 可用数为 0 时，`--compare` 输出里的
 `hashes:{left:0,right:0}` 就是「本次对比没有内容判定力」的机器可读证据。
 
+> **`unchanged` 与 `unknowns` 不互斥**：同一条目可以既记在 `unchanged`（结构逐字段相同）又记在
+> `unknowns`（内容判不了）。上面的表描述的是**单条条目落在哪一桶**，不是「四个数组互不相交」。
+> 所以「`changed` 为 0」不等于「零差异风险」—— 判不了的部分要去 `unknowns` 里数；
+> 人类摘要的结论行也是这么写的：「没有可证差异（但 N 条内容判不了，见上）」。
+
+实测（2026-11-24，一次性探针，home 用 `.tmp/` 里的临时目录以免碰真实档案）：
+
+```bash
+mkdir -p .tmp/audit-probe-home && printf 'x' > .tmp/audit-probe-home/notes.txt
+node lib/cli/index.js audit --home .tmp/audit-probe-home                      # 结构体检：4 桶摘要 + 「sessions 未纳入」
+node lib/cli/index.js audit --home .tmp/audit-probe-home --out .tmp/a1.json --deep   # 同时落 a1.json 与 a1.json.hashes.json
+printf 'y' > .tmp/audit-probe-home/notes.txt                                   # 同尺寸改内容
+node lib/cli/index.js audit --home .tmp/audit-probe-home --out .tmp/a2.json --deep
+node lib/cli/index.js audit --compare .tmp/a1.json .tmp/a2.json                # changed 1，原因「sha256 不同（内容变了）」
+node lib/cli/index.js audit --home .tmp/audit-probe-home --out .tmp/a3.json    # 不带 --deep ⇒ 无侧车
+node lib/cli/index.js audit --compare .tmp/a1.json .tmp/a3.json --json         # unchanged 1 + unknown 1（code:"no-hash"）
+```
+
+观察到的边界：`notes.txt` 这类**未被任何分区认领**的顶层文件在结构体检里落 `unknown`
+（`extras` 是 `{dynamic}` 声明，没有静态根可判「已覆盖」），所以「`unknown` 非零」不等于出错。
+
 ## 8. 缓存与失效点（60 s）
 
 `COVERAGE_AUDIT_CACHE_TTL_MS = 60_000`（`src/core/coverage-audit.ts:60`）；`createCoverageAuditCache(ttlMs)`
