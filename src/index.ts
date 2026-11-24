@@ -189,7 +189,7 @@ import { createLogger, parseLogLevel, type Logger } from './utils/logger.ts'
 import { sessionActiveDenied, sessionActiveGateApplies } from './routes/recovery.ts'
 
 // P4：路由组共享的纯工具已下沉到 routes/route-support.ts —— 组文件不再反向 import 本文件。
-import { ROUTE_TIMEOUT_MS, credentialRef, decryptErrorText, executeRestorePlan, isControlledPath, makeRestoreExecutor, safeCredentialRef, syncPasswordRef, tryDecryptCredentials, withTimeout } from './routes/route-support.ts'
+import { ROUTE_TIMEOUT_MS, credentialRef, decryptErrorText, executeRestorePlan, isControlledPath, makeRestoreExecutor, safeCredentialRef, settleThenRemove, syncPasswordRef, tryDecryptCredentials, withTimeout } from './routes/route-support.ts'
 // per-profile 同步作用域：单一实现见 src/sync/sync-scope.ts
 import { syncScopeFor, type SyncScope } from './sync/sync-scope.ts'
 import { bootSyncScope, makeSyncCredentialViews } from './sync/sync-scope-boot.ts'
@@ -2873,6 +2873,8 @@ function makeRoutes(deps: RoutesDeps): {
         const runId = gate.runId
         // 临时明文 ZIP 的路径必须在 try **之外**声明：失败分支也要能清理（见 finally）。
         const plainZipPath = join(tmpDir, `export-plain-${randomBytes(4).toString('hex')}.zip`)
+        // 超时只是「不再等」，导出仍在后台跑；清理必须等它落地（见 finally 的 settleThenRemove）。
+        let exportDone: Promise<unknown> = Promise.resolve()
         try {
           // 先由 Exporter 产出标准明文 ZIP（含 manifest/checksums；若 includeSecrets 需要
           // 加密提供者来生成 secrets.enc —— 整体容器的外层加密再保护整个文件）。core 不感知外层容器。
@@ -2900,19 +2902,17 @@ function makeRoutes(deps: RoutesDeps): {
               })
             },
           })
-          const result = await withTimeout(
-            exporter.export({
-              includeSecrets, compressSessions: true,
-              only,
-              // 条目级选择：键存在才下发（空对象 = 未启用，与改造前完全一致）
-              ...(Object.keys(includeItems).length > 0 ? { includeItems } : {}),
-              // issue #39 Feature 1：会话按数量筛选（键存在才下发 = 现有行为不变）
-              ...(sessions !== undefined ? { sessions } : {}),
-              outPath: plainZipPath,
-            }),
-            ROUTE_TIMEOUT_MS,
-            msg('host.exportTimeout'),
-          )
+          const exportPromise = exporter.export({
+            includeSecrets, compressSessions: true,
+            only,
+            // 条目级选择：键存在才下发（空对象 = 未启用，与改造前完全一致）
+            ...(Object.keys(includeItems).length > 0 ? { includeItems } : {}),
+            // issue #39 Feature 1：会话按数量筛选（键存在才下发 = 现有行为不变）
+            ...(sessions !== undefined ? { sessions } : {}),
+            outPath: plainZipPath,
+          })
+          exportDone = exportPromise
+          const result = await withTimeout(exportPromise, ROUTE_TIMEOUT_MS, msg('host.exportTimeout'))
           // 若设置了密码 → 用外层容器加密整个明文 ZIP（AES-256-GCM，DCA1 容器）
           if (password !== undefined) {
             const plainZip = await fs.readFile(plainZipPath)
@@ -2944,8 +2944,8 @@ function makeRoutes(deps: RoutesDeps): {
         } finally {
           // 明文临时 ZIP 必须在这里清：失败分支（加密失败 / 磁盘满 / 超时）此前**不清理**，
           // 含全部非敏感配置的明文会留在 <dataDir>/tmp 直到 24h 缓存清理 —— 与「磁盘不残留明文备份」
-          // 的承诺不符。成功路径已 rename 或已原子写入，这里对不存在的路径是 no-op（force: true）。
-          await fs.rm(plainZipPath, { force: true }).catch(() => undefined)
+          // 的承诺不符。超时下后台导出还会写这份文件，所以要先等它落地再删（详见 settleThenRemove）。
+          await settleThenRemove(exportDone, plainZipPath)
           gate.release()
         }
     }),

@@ -25,7 +25,7 @@
 
 ### 安全不变量（不得破坏）
 - **agent 工具面 = `src/core/model-tools.ts` 的 9 个工具**：新增/改参先过 `docs/architecture/agent-tools.md` 准入清单并回填该文；`includeSecrets` 恒 false、密码只读 DSH 凭据槽、写操作必须「预览给 planId + 执行带回 + 锁内重比指纹」；永久禁区（会话/凭据/自更新/删除/发布/档案启停/恢复写）不得对 agent 放开。
-- **凭据值与密码绝不回读/落盘/落日志/回传浏览器**：`includeSecrets` 缺省 false；导出密钥是独立密文凭据载荷（不进 `sections`）；密码仅内存，明文 ZIP 用完即清。
+- **凭据值与密码绝不回读/落盘/落日志/回传浏览器**：`includeSecrets` 缺省 false；导出密钥是独立密文凭据载荷（不进 `sections`）；密码仅内存，明文 ZIP 用完即清；超时后必须先等后台导出落地再删（≤2 s 兜底），否则会被它的 rename 写回。
 - **凭据计划项：值的有无优先于本机状态**：有值一律 `MissingSecret` 写回，无值才按 `isCredentialConfigured` 跳过；同步侧值相同 → `Skip`；`createImportPlan` 必须收到 `decryptedCredentials`。
 - **同步凭据与加密密码**：凭据走 DSH credentials 槽位（`SYNC_CREDENTIAL_REF` 等），`passwordConfigured` 只是布尔；加密密码只存专用槽位，不勾选即删不留空，绝不进 `sync-*.json`/响应/日志/浏览器。
 - **日志全程脱敏**：`redactValue` 掩码；UI 渲染前错误与报告再过 `redact()`（`ErrorBanner.tsx`/`ReportView.tsx`）。
@@ -109,6 +109,7 @@
 
 ### 会话 / 导入导出 / 外部来源
 - **文件类分区的收集与「存在但读不出」**：走 `src/utils/recursive-walk.ts`（整棵跳过 `node_modules`，跳过项必须告警）；「存在但读不出」必须显式失败（ENOENT 才算没有）；宿主整文件快照只跳过，绝不写 `existed:false`/`hostFileRemove`。
+- **导入比对的「读不出」不等于「不存在」**：只有 ENOENT 可判 `Create`，其余 errno 一律 `Error` 且不带 target（判据 → `docs/evidence/sessions-import-export.md`）。
 - **会话日志改写与导出**：字节改写只在宿主侧；改写 header 必须连目录归位（搬不动就回滚）、索引用 `reindexSessionHeader`；会话只改写首帧 cwd，导出会话必须连带工作区。
 - **会话导出范围**：可见性由「包内实际带走的会话」驱动（每个 id 先试声明形态再试另一种命名）；白名单即权威、引擎绝不向下展开，但子代理必须连带父对话。
 - **会话日志导出重打包（`compressSessions`，缺省关）**：首帧逐字节搬运、其余按 4 MiB 明文块异步 L9 重编码；13 条降级一律原样搬运 + 告警；窗口按编码后字节 ≤983,040；导入侧 `identical`+无单边领先的 sessions 冲突改判 Skip（判据 → `docs/evidence/sessions-import-export.md`）。

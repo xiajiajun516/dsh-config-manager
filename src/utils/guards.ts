@@ -15,3 +15,9 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 export function isENOENT(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'ENOENT';
 }
+
+/** 取 errno 码（`EACCES` / `EPERM` / `EBUSY` / `EIO` …）：只在它确实是字符串时给出，否则 undefined。 */
+export function errnoCodeOf(err: unknown): string | undefined {
+  const code = typeof err === 'object' && err !== null ? (err as { code?: unknown }).code : undefined;
+  return typeof code === 'string' ? code : undefined;
+}

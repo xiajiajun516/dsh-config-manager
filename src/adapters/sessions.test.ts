@@ -8,7 +8,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { SessionsAdapter } from './sessions.ts';
-import { makeContext, makeImportContext } from './test-helpers.ts';
+import { makeContext, makeImportContext, MemSnapshotStore } from './test-helpers.ts';
+import { Importer } from '../core/importer.ts';
 import { projectKeyOf } from '../core/session-meta.ts';
 import { ZSTD_MAGIC, decodeZstdFrame, encodeZstdFrame, scanZstdFrames } from '../utils/zstd-frame.ts';
 import { SESSION_TITLE_WINDOW_BYTES, TITLE_WINDOW_LIMIT_BYTES, repackSessionLogZstd } from '../utils/zstd-repack.ts';
@@ -1448,4 +1449,49 @@ test('重打包（ADV-6）：降级原因与文件名进导出报告 —— 每 
     warnings.some((warning) => warning === expectedTitleWindow),
     `降级明细必须逐字相等，期望: ${expectedTitleWindow}；实际: ${warnings.join(' | ')}`,
   );
+});
+
+test('读失败（ADV-1 A-5）：会话日志读不出（EACCES）⇒ 计划项 Error，执行期零写入', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-adv1-import-'));
+  try {
+    const rel = '--proj--/session-adv1/session.v4.jsonl.zstd';
+    const packedLog = tokenLog({ frames: [{ lines: 200, tokenChars: 8 }, { lines: 200, tokenChars: 8 }], seed: 77 });
+    const source = makeContext('win32', 'C:\\Users\\fixture-adv1-src');
+    await source.fs.writeFile(`sessions/${rel}`, packedLog);
+    const zipPath = join(dir, 'pkg.zip');
+    await new Exporter({
+      ctx: source,
+      adapters: createAdapters({ namespaces: [], includeSessions: true }),
+      exporterVersion: 'test-adv1',
+    }).export({ includeSecrets: false, only: ['sessions'], outPath: zipPath });
+
+    const target = makeContext('win32', 'C:\\Users\\fixture-adv1-dst');
+    const localLog = tokenLog({ frames: [{ lines: 50, tokenChars: 8 }], seed: 78 });
+    await target.fs.writeFile(`sessions/${rel}`, localLog);
+    const realRead = target.fs.readFile.bind(target.fs);
+    target.fs.readFile = async (p: string) => {
+      // win32 下 path.join 给的是反斜杠，比较前统一成 posix（只让这一份日志读不出）。
+      if (p.replace(/[\\]/gu, '/').endsWith(rel)) throw Object.assign(new Error('EACCES: simulated'), { code: 'EACCES' });
+      return await realRead(p);
+    };
+
+    const importer = new Importer({
+      ctx: target,
+      adapters: createAdapters({ namespaces: [], includeSessions: true }),
+      snapshotStore: new MemSnapshotStore(),
+    });
+    const plan = await importer.createImportPlan(zipPath, { strategy: 'merge', resolutions: {}, pathMappings: [] });
+    const item = plan.items.find((i) => i.adapter === 'sessions');
+    assert.ok(item !== undefined, '包里应有会话项');
+    assert.equal(item.kind, 'Error');
+    assert.equal(item.target, undefined);
+
+    const result = await importer.executeImportPlan(zipPath, plan, { confirm: true });
+    const attempted = result.executed.find((e) => e.itemId === item.id);
+    // 读不出的项在结果里必须**可见**（failed），绝不静默当 Create 写进去
+    assert.equal(attempted?.status, 'failed', 'Error 项不得被当作可执行项');
+    assert.deepEqual(await realRead(`sessions/${rel}`), localLog, '本机日志必须逐字节不变');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

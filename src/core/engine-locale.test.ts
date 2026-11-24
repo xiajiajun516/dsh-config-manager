@@ -220,7 +220,7 @@ test('冻结基线的既有键 zh/en 取值逐字不变（硬约束①：目录�
 });
 
 /** t2 冻结的既有目录基线：key → sha256(zh + U+0000 + en) 前 8 位十六进制（只许追加，不许改既有行）。 */
-const BASELINE_KEY_COUNT = 377;
+const BASELINE_KEY_COUNT = 378;
 const BASELINE = `
 export.encryptionRequired=6f5d0604
 export.sectionFailed=2e6900c6
@@ -599,4 +599,5 @@ export.sessionsRepacked=0e2bb609
 export.sessionsRepackSkipped=332e677d
 import.sessionIdentical=ca8a015e
 export.sessionsRepackDegraded=57957544
+adapter.fileUnreadable=cc114566
 `

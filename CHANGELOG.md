@@ -54,6 +54,10 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   Opening the extras picker no longer stalls for seconds: directory enumeration and size accounting now run in parallel, and reopening reuses the result computed moments ago.
 - 导出完成后，报告顶部的「已包含 / 未包含 / 不含密钥 / 已脱敏」标签不再贴着面板左边框，与下方正文左缘对齐。
   After an export finishes, the "included / excluded / no secrets / redacted" badges at the top of the report no longer stick to the panel's left border — they line up with the body text below.
+- 导入时如果某个本机文件读不出来（被占用或没权限），不再把它当成「本机没有」直接覆盖，而是明确报出错误码并跳过写入。
+  When a local file cannot be read during an import (locked or permission denied), it is no longer treated as missing and overwritten: the item is reported with its error code and nothing is written.
+- 导出超时后不再在临时目录留下含明文的备份文件：清理会等后台任务真正结束再进行，最多等 2 秒。
+  A timed-out export no longer leaves a plaintext backup behind in the temp directory: cleanup waits for the background job to finish (up to 2 seconds) before deleting it.
 
 ## [0.12.0] - 2026-11-21
 

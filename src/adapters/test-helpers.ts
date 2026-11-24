@@ -26,6 +26,8 @@ export class MemFs implements FileSystemFacade {
   realpathDir?: FileSystemFacade['realpathDir'];
   /** 可选（只读预览）：目录体积上界。测试按需注入；缺省维持「宿主不支持」的旧行为（`link:` 体积按 0）。 */
   dirSizeBytes?: FileSystemFacade['dirSizeBytes'];
+  /** 可选：宿主只提供 `statInfo`（没有 `mtimeMs`）时的「体积 + 时间」探测。测试按需注入。 */
+  statInfo?: FileSystemFacade['statInfo'];
   readonly homeDir: string;
   constructor(homeDir: string) {
     this.homeDir = homeDir;
@@ -35,7 +37,9 @@ export class MemFs implements FileSystemFacade {
   }
   async readFile(relPath: string): Promise<Uint8Array> {
     const v = this.files.get(this.key(relPath));
-    if (v === undefined) throw new Error(`ENOENT: ${relPath}`);
+    // 与真实门面一致：缺失必须是 **ENOENT**（带 code），不是裸 Error ——
+    // 生产侧按 errno 区分「不存在」（可 Create）与「读不出」（必须拒绝覆盖）。
+    if (v === undefined) throw Object.assign(new Error(`ENOENT: ${relPath}`), { code: 'ENOENT' });
     return v;
   }
   async writeFile(relPath: string, data: Uint8Array): Promise<void> {

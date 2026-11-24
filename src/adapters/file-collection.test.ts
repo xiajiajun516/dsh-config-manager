@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { FileCollectionAdapter, MAX_FILE_SECTION_BYTES } from './file-collection.ts';
 import { SkillsAdapter } from './skills.ts';
 import { listFilesDetailed } from './link-report.ts';
-import { makeContext, MemFs, sha256Hex } from './test-helpers.ts';
+import { makeContext, makeImportContext, MemFs, sha256Hex } from './test-helpers.ts';
 import { AgentPresetsAdapter } from './agent-presets.ts';
 import { AgentInstructionsAdapter } from './agent-instructions.ts';
 import { SessionsAdapter } from './sessions.ts';
@@ -28,7 +28,9 @@ import { SelfAdapter } from './self.ts';
 import { makeMsg, zhMsg } from '../core/messages.ts';
 import { validateJsonSection } from './json-section.ts';
 import { defaultUnitId, unitsFromEntries, unitsFromFiles } from './units.ts';
-import type { FileEntry } from '../schema/types.ts';
+import { planItemWritesTarget } from '../core/backup.ts';
+import type { FileEntry, FilesSection } from '../schema/types.ts';
+import type { PlanItem } from '../core/types.ts';
 import type { MockHostContext } from './test-helpers.ts';
 
 /** 探针：与 skills 同构，但把闸门降到 `limit` 字节（生产代码不覆写 sectionByteLimit） */
@@ -422,3 +424,113 @@ test('unitsFromEntries：与 unitsFromFiles 对同一批文件给出逐项相同
   );
 });
 
+
+/* ------------------------------------------- 读失败口径（ADV-1：读不出 ≠ 不存在） */
+
+const UNREADABLE_HOME = 'C:\\Users\\fixture-unreadable';
+
+/** 让目标 fs 的 readFile 按给定 errno 失败（EACCES / EPERM / EBUSY / EIO）。 */
+function failingRead(ctx: MockHostContext, code: string): void {
+  ctx.fs.readFile = async () => {
+    throw Object.assign(new Error(`${code}: simulated`), { code });
+  };
+}
+
+function filesSectionOf(rel: string, data: Uint8Array): FilesSection {
+  return { version: 1, files: [{ relativePath: rel, data, contentHash: sha256Hex(data) }] };
+}
+
+test('读失败（ADV-1）：EACCES 判 Error、不带 target、写入闸门为 false —— 绝不当成「不存在」去覆盖', async () => {
+  const target = makeContext('win32', UNREADABLE_HOME);
+  const data = new TextEncoder().encode('包内的技能内容');
+  const section = filesSectionOf('bundle-a/SKILL.md', data);
+  failingRead(target, 'EACCES');
+
+  const items = await new SkillsAdapter().analyzeImport(section, makeImportContext(target, new Map()));
+  assert.equal(items.length, 1);
+  const item = items[0] as PlanItem;
+  assert.equal(item.kind, 'Error');
+  assert.equal(item.severity, 'error');
+  assert.equal(item.target, undefined, '读失败项不得带 target（否则执行期会覆盖）');
+  assert.ok(item.description.includes('EACCES'), '文案要带 errno 码：' + item.description);
+  assert.ok(item.description.includes('bundle-a/SKILL.md'), '文案要带相对路径：' + item.description);
+  assert.equal(planItemWritesTarget(item), false);
+});
+
+test('读失败（ADV-1）：EPERM / EBUSY / EIO 同样判 Error（只有 ENOENT 才允许继续判 Create）', async () => {
+  const data = new TextEncoder().encode('x');
+  const section = filesSectionOf('bundle-a/SKILL.md', data);
+  for (const code of ['EPERM', 'EBUSY', 'EIO']) {
+    const target = makeContext('win32', UNREADABLE_HOME);
+    failingRead(target, code);
+    const items = await new SkillsAdapter().analyzeImport(section, makeImportContext(target, new Map()));
+    const item = items[0] as PlanItem;
+    assert.equal(item.kind, 'Error', `${code} 必须判 Error`);
+    assert.equal(item.target, undefined, `${code} 不得带 target`);
+    assert.ok(item.description.includes(code), `${code} 要出现在文案里`);
+  }
+});
+
+test('读失败（ADV-1）：ENOENT 仍是 Create 带 target（既有语义不许变）', async () => {
+  const target = makeContext('win32', UNREADABLE_HOME);
+  const data = new TextEncoder().encode('x');
+  const items = await new SkillsAdapter().analyzeImport(
+    filesSectionOf('bundle-a/SKILL.md', data), makeImportContext(target, new Map()),
+  );
+  const item = items[0] as PlanItem;
+  assert.equal(item.kind, 'Create');
+  assert.equal(item.target?.ref, 'bundle-a/SKILL.md');
+  assert.equal(planItemWritesTarget(item), true);
+});
+
+test('读失败（ADV-1）：能读但内容不同仍是 Conflict（成功路径没被改坏）', async () => {
+  const target = makeContext('win32', UNREADABLE_HOME);
+  await target.fs.writeFile('skills/bundle-a/SKILL.md', new TextEncoder().encode('本机版本'));
+  const items = await new SkillsAdapter().analyzeImport(
+    filesSectionOf('bundle-a/SKILL.md', new TextEncoder().encode('包内版本')),
+    makeImportContext(target, new Map()),
+  );
+  const item = items[0] as PlanItem;
+  assert.equal(item.kind, 'Conflict');
+  assert.equal(planItemWritesTarget(item), false, '未裁决的 Conflict 不写');
+});
+
+test('读失败（ADV-1）：sessions 分区同样拒绝覆盖，applyItem 零写入', async () => {
+  const target = makeContext('win32', UNREADABLE_HOME);
+  const rel = '--p--/session-1/session.v4.jsonl';
+  const existing = new TextEncoder().encode('本机已有内容');
+  await target.fs.writeFile(`sessions/${rel}`, existing);
+  const before = await target.fs.readFile(`sessions/${rel}`);
+  const realRead = target.fs.readFile.bind(target.fs);
+  failingRead(target, 'EACCES');
+
+  const data = new TextEncoder().encode('包内内容');
+  const section = filesSectionOf(rel, data);
+  const adapter = new SessionsAdapter();
+  const ctx = makeImportContext(target, new Map([['sessions', section]]));
+  const items = await adapter.analyzeImport(section, ctx);
+
+  const item = items[0] as PlanItem;
+  assert.equal(item.kind, 'Error');
+  assert.equal(item.target, undefined);
+  assert.equal(planItemWritesTarget(item), false);
+
+  // 引擎真实写入路径：Error 项没有 target ⇒ applyItem 直接拒绝，盘面零变化
+  const applied = await adapter.applyItem(item, ctx);
+  assert.equal(applied.ok, false);
+  target.fs.readFile = realRead; // 验盘面时恢复真实读，避免读到注入的 errno
+  assert.deepEqual(await target.fs.readFile(`sessions/${rel}`), before);
+});
+
+test('读失败（ADV-1）：errno 取不到时文案回落到 EIO（不吞成「不存在」）', async () => {
+  const target = makeContext('win32', UNREADABLE_HOME);
+  target.fs.readFile = async () => {
+    throw new Error('boom'); // 无 code 的非 errno 错误
+  };
+  const items = await new SkillsAdapter().analyzeImport(
+    filesSectionOf('bundle-a/SKILL.md', new TextEncoder().encode('x')), makeImportContext(target, new Map()),
+  );
+  const item = items[0] as PlanItem;
+  assert.equal(item.kind, 'Error');
+  assert.ok(item.description.includes('EIO'), '无 errno 时用 EIO：' + item.description);
+});

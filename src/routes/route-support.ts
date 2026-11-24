@@ -137,6 +137,27 @@ export async function withTimeout<T>(promise: Promise<T>, ms: number, message: s
   }
 }
 
+/**
+ * 等后台任务落地再删临时明文文件（配合 `withTimeout` 使用）。
+ *
+ * 为什么必须等：超时只放弃等待、后台导出还在跑，它内部的「写 tmp → rename」会在
+ * 我们先删之后把文件**重新落回**（实测超时后 3 s 复活一个 304,508 B 的含明文包，
+ * 串行超时还会累积到 tmp 保留期）。
+ * 为什么要兜底：后台永远挂死时，不能把「超时」变成「永久等待」——`graceMs` 到点照删。
+ */
+export async function settleThenRemove(pending: Promise<unknown>, filePath: string, graceMs = 2000): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const grace = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, graceMs)
+  })
+  try {
+    await Promise.race([pending.catch(() => undefined), grace])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+  await fs.rm(filePath, { force: true }).catch(() => undefined)
+}
+
 /** Decrypt an encrypted backup's credentials (in-memory only; undefined when not applicable). */
 export async function tryDecryptCredentials(
   zipPath: string,

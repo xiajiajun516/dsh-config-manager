@@ -14,9 +14,11 @@
 import path from 'node:path';
 import { sha256Hex } from '../utils/hashing.ts';
 import { isReservedInternalRel, normalizePath } from '../utils/paths.ts';
+import { errnoCodeOf, isENOENT } from '../utils/guards.ts';
 import { msgOf, zhMsg } from '../core/messages.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import { linkWarnings, listFilesDetailed } from './link-report.ts';
+import { mapLimit } from '../utils/map-limit.ts';
 import type { RecursiveListing } from '../utils/recursive-walk.ts';
 import type { FilesSection, SectionId } from '../schema/types.ts';
 import type {
@@ -75,6 +77,18 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
   abstract readonly portability: Portability;
   /** 相对 homeDir 的基准目录（与 core/backup.ts FILE_BASES 一致） */
   abstract readonly baseDir: string;
+
+  /**
+   * 预览阶段 `stat` 的并发上限（只在 `mode === 'size'` 用；内容读取仍按原顺序串行）。
+   *
+   * 为什么需要：预览对**每个文件**都要一次 `statInfo`，此前是纯串行 —— Windows 上单次
+   * stat 常被 Defender 拦到 5–10 ms，会话树 400+ 文件、附件树数千对象就成了几秒的「加载慢」
+   * （用户实测报障）。`stat` 之间无依赖、也不占内存，是并发收益最高的那一段。
+   *
+   * 取值依据：实测同一批 20k 次 stat，串行 2356 ms / 16 路 908 ms / 24 路 841 ms —— 16 路已拿到
+   * 绝大部分收益，再往上对机械盘与网络盘反而更糟（磁盘队列拥塞）。也因此**不**做成配置项。
+   */
+  protected readonly previewStatConcurrency = 16;
 
   /**
    * 最小可拆单元的 id（相对 baseDir 的路径）。
@@ -223,6 +237,25 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
       considered.push(rel);
     }
 
+    // ①.5 预览（size 模式）先把候选文件的体积并发量一遍：`stat` 之间无依赖、也不占内存，
+    //      是这条链路上唯一能安全并发的 I/O。预算判定仍在 ② 里按**原顺序**逐单元累加 ——
+    //      顺序、剔除集合、告警文案与串行版逐项相同，差别只是「② 里一次次等待的 stat」提前做完了。
+    //      内容模式（真实导出）**不**预取：那会把整个分区的字节同时驻留内存，正是字节闸门要防的。
+    type StatPrefetch = { sizeBytes: number; mtimeMs: number | null };
+    const prefetched = mode === 'size' && considered.length > 1
+      ? new Map<string, StatPrefetch | null>(await mapLimit(considered, this.previewStatConcurrency, async (rel) => {
+          try {
+            const info = ctx.fs.statInfo !== undefined ? await ctx.fs.statInfo(rel) : null;
+            if (info !== null) return [rel, { sizeBytes: info.size, mtimeMs: info.mtimeMs }] as const;
+            const size = (await ctx.fs.statSize?.(rel)) ?? null;
+            return [rel, size === null ? null : { sizeBytes: size, mtimeMs: null }] as const;
+          } catch {
+            // 读不出（权限 / 瞬时占用 / 恰好消失）：交回 ② 的 readMember 走原有降级路径（含 ENOENT 语义）
+            return [rel, null] as const;
+          }
+        }))
+      : null;
+
     // ② 逐单元读取 + 累计字节闸门（审计 core-flow F-12 / sync#F-12）。超出 sectionByteLimit() 的
     //    单元**整块**不进备份（仓库语义：单元不可拆分 —— 宁可少带，不可半带）；一旦判定该单元放不下，
     //    它的剩余文件不再读盘（省 I/O，也不为「统计精确」多吃内存）。放不下的单元跳过后**继续尝试
@@ -236,7 +269,11 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
       const pending: { rel: string; entry: FilesSection['files'][number]; sizeBytes: number }[] = [];
       let unitBytes = 0;
       for (const member of unitEntries.get(unitId) ?? []) {
-        const read = await this.readMember(ctx, member.rel, mode, statTimes);
+        const pre = prefetched?.get(member.rel) ?? null;
+        const read = pre === null
+          ? await this.readMember(ctx, member.rel, mode, statTimes)
+          : { data: EMPTY_DATA, sizeBytes: pre.sizeBytes, contentHash: '' };
+        if (pre !== null && pre.mtimeMs !== null) statTimes.set(member.rel, pre.mtimeMs);
         unitBytes += read.sizeBytes;
         if (unitBytes > room) break;
         // 身份字节（issue #127）：`comparableContent` 定义的「参与哈希的身份内容」同时作为
@@ -383,7 +420,22 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
       let current: Uint8Array | null = null;
       try {
         current = await ctx.target.fs.readFile(path.join(this.baseDir, file.relativePath));
-      } catch {
+      } catch (error) {
+        // 为什么只放行 ENOENT：「读不出」不等于「不存在」。EACCES/EPERM/EBUSY/EIO 若也当成
+        // Create，执行期文件一旦可读就会整份覆盖 —— 用户既没看到冲突，也丢了本机独有的事件。
+        // Error 项不带 target，写入闸门（planItemWritesTarget）天然拦下，零写入无需另加判断。
+        if (!isENOENT(error)) {
+          items.push({
+            id, unitId, kind: 'Error', adapter: this.id,
+            description: msg('adapter.fileUnreadable', {
+              type: this.displayName,
+              path: file.relativePath,
+              code: errnoCodeOf(error) ?? 'EIO',
+            }),
+            severity: 'error',
+          });
+          continue;
+        }
         current = null;
       }
       if (current === null) {
