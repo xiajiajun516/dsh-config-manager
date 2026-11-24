@@ -490,6 +490,9 @@ dsh-config-manager verify [<file|path>] [--json]               # read-only check
                            [--data-dir <dir>]
 dsh-config-manager sessions list   [--home <dir>] [--json]     # list local sessions
 dsh-config-manager sessions doctor [--home <dir>] [--json]     # health check + advice
+dsh-config-manager audit [--json] [--out <path>] [--deep]      # read-only coverage check of the DSH home
+                         [--absolute] [--profile <name>] [--home <dir>]
+dsh-config-manager audit --compare <a.json> <b.json> [--json]  # diff two audit reports
 
 # Backup & migrate (only writes new files)
 dsh-config-manager backup [--sections <a,b,c>] [--out <path>]  # offline file-level backup
@@ -561,6 +564,18 @@ dsh-config-manager verify my-backup.zip  # check a single file by name
 dsh-config-manager verify C:/backups/dsh-config.zip   # ...or by path
 ```
 
+**`dcm audit` — is everything my config needs actually there?** `dcm` is the short alias of the same binary. It walks `$DSH_HOME` **read-only** and reports three buckets instead of a vague "looks fine": what it **covered**, what it **skipped** (with the reason — sensitive paths, caches, session logs, `node_modules`, other profiles, and symlinks/junctions, which are reported and **never followed**), and what it **could not read** at all (`EACCES` / `EPERM` becomes an unreadable entry, never an empty directory). It never reads file contents, so it stays cheap; if the entry/time budget is hit the report says `partial` and names what was not scanned rather than pretending the tree was fully walked.
+
+```bash
+dcm audit                                  # human-readable summary (covered / skipped / unknown + warnings)
+dcm audit --json                           # the report on stdout: paths relative, home folded to <dsh-home>
+dcm audit --json --absolute                # keep absolute paths on stdout (off by default on purpose)
+dcm audit --out report/audit.json          # the only form that writes anything
+dcm audit --out report/audit.json --deep   # also hash file contents → report/audit.json.hashes.json
+```
+
+`dcm audit --compare a.json b.json` diffs two reports into four buckets — `added` / `removed` / `changed` / `unchanged` — and puts what it genuinely **cannot** decide under "unknowns": without `--deep` (or an export that already carries checksums) two files of the same size are indistinguishable, so the comparison says "no hash, cannot judge content" instead of calling them `changed`. Exit codes: `0` success (gaps still count as success — a report full of skips is still a valid answer), `1` usage / I/O error, `2` a report or hash sidecar that fails the strict schema.
+
 **`backup` — backup even when DSH is down.** This is the offline counterpart of the GUI export: it packs the parts of `$DSH_HOME` that can be read **without the DSH runtime** (skills, agent presets, agent instructions, and the plugin’s own config) into a ZIP with the same structure as a GUI export (`manifest.json` + `integrity/checksums.json` + section directories), then immediately self-checks what it wrote with the same engine as `verify` — a backup command that never verified its own output would be worse than none.
 
 **Credential files never enter a backup.** `.credentials.*`, `.env`, `*.pem` and friends are excluded by an explicit blacklist, only whitelisted directories are walked (never the whole home directory), and symlinks are skipped rather than followed.
@@ -576,7 +591,7 @@ dsh-config-manager backup --out D:/rescue/config.zip      # explicit destination
 dsh-config-manager backup --sections skills,self          # narrow the scope
 ```
 
-`--sections` accepts `skills,agentPresets,agentInstructions,self,pluginFiles` (third-party plugin data — `pluginData` / `pluginAssets` — is **not** available to the offline CLI backup; naming it explicitly points you to the GUI export/import). `pluginFiles` is **opt-in** (as in the GUI): it copies third-party plugin files verbatim, and `dsh-ssh.json` holds plaintext host passwords — select it only when you have looked at what is in there.
+`--sections` accepts `skills,agentPresets,agentInstructions,self,pluginFiles` (third-party plugin data — `pluginData` / `pluginAssets` — is **not** available to the offline CLI backup; naming it explicitly points you to the GUI export/import). `pluginFiles` is **opt-in** (as in the GUI): it copies third-party plugin files verbatim, and `dsh-ssh.json` holds plaintext host passwords — select it only when you have looked at what is in there. The same rule covers `extras`: `dsh-config-manager backup --sections extras` is **refused** with a message that says the offline CLI cannot collect it and points at the GUI — it never quietly packs a smaller subset under that name.
 
 **A typical rescue flow** when DSH won't start: ① `dsh-config-manager reinstall` to bring the launcher back (plus any clean-up), ② if DSH reports a session-log error (`corrupt session log` / `duplicate JSONL session id`), run `dsh-config-manager sessions repair --fix` — it repairs the log layout offline, ③ `dsh web` to start DSH again, ④ re-add the plugin from the registry, and ⑤ pull a snapshot from the remote repo (or run `dsh-config-manager restore`) to bring your config back. The CLI works at every step regardless of DSH's health.
 

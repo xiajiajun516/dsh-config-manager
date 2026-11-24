@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { parseCli, resolveWebPaths, runCli, type CliIo } from './index.ts';
+import { parseAuditReport } from '../schema/audit-report.ts';
 
 async function withTmp<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-cm-cli-guards-'));
@@ -251,5 +252,95 @@ test('G-11 sessions repair（无 --fix）：预览不受写入门影响，SAFE M
     const code = await runCli(['sessions', 'repair', '--json'], io, { DSH_HOME: home });
     assert.equal(code, 0, 'dry-run 零写入，不受写入门影响');
     assert.doesNotMatch(out.join('\n'), /拒绝执行/);
+  });
+});
+
+/* ---------------------------------------------------------------- ⑥ audit：flag 白名单 + 只读分派 */
+
+test('G-12 audit 放行自己的参数（--json/--deep/--absolute/--out/--profile/--home/--compare）', () => {
+  const full = parseCli([
+    'audit',
+    '--json',
+    '--deep',
+    '--absolute',
+    '--out',
+    'r.json',
+    '--profile',
+    'api',
+    '--home',
+    '/tmp/h',
+  ]);
+  assert.ok(full.ok, '全套参数应放行: ' + (full.ok ? '' : full.error));
+  if (full.ok) {
+    assert.equal(full.options.command, 'audit');
+    assert.equal(full.options.json, true);
+    assert.equal(full.options.deep, true);
+    assert.equal(full.options.absolute, true);
+    assert.equal(full.options.out, 'r.json');
+    assert.equal(full.options.profile, 'api');
+    assert.equal(full.options.home, '/tmp/h');
+  }
+
+  const cmp = parseCli(['audit', '--compare', 'a.json', 'b.json', '--json']);
+  assert.ok(cmp.ok, '--compare 两个路径应放行: ' + (cmp.ok ? '' : cmp.error));
+  if (cmp.ok) {
+    assert.deepEqual(cmp.options.compare, ['a.json', 'b.json']);
+    assert.equal(cmp.options.json, true);
+  }
+});
+
+test('G-13 audit 的参数不得被别的命令借用（白名单是命令级的，不是全局开关）', () => {
+  for (const args of [
+    ['backup', '--deep'],
+    ['verify', '--absolute'],
+    ['restore', '--compare', 'a.json', 'b.json'],
+    ['snapshots', '--home', '/tmp/h'],
+    ['web', '--compare', 'a.json', 'b.json'],
+    ['sessions', 'list', '--deep'],
+  ]) {
+    assert.equal(parseCli(args).ok, false, '应拒绝: ' + args.join(' '));
+  }
+});
+
+test('G-14 audit 也不接受别人的参数；--compare 是两个只读路径，不许配写出口', () => {
+  for (const args of [
+    ['audit', '--sections', 'settings'],
+    ['audit', '--dry-run'],
+    ['audit', '--id', 'abc'],
+    ['audit', '--settings', '/s/settings.yaml'],
+    ['audit', '--compare', 'a.json'],
+    ['audit', '--compare', 'a.json', 'b.json', '--out', 'x.json'],
+    ['audit', '--compare', 'a.json', 'b.json', '--deep'],
+    ['audit', '--compare', 'a.json', 'b.json', '--absolute'],
+    ['audit', 'stray'],
+  ]) {
+    assert.equal(parseCli(args).ok, false, '应拒绝: ' + args.join(' '));
+  }
+});
+
+test('G-15 audit --help 走 help 路由；runCli 的 audit 分派零写入且 --json 过严格校验', async () => {
+  const help = parseCli(['audit', '--help']);
+  assert.ok(help.ok);
+  if (help.ok) {
+    assert.equal(help.options.command, 'help');
+    assert.equal(help.options.helpTopic, 'audit');
+  }
+
+  await withTmp(async (tmp) => {
+    const home = path.join(tmp, 'home');
+    await fs.mkdir(path.join(home, 'prompts'), { recursive: true });
+    await fs.writeFile(path.join(home, 'prompts', 'p.md'), 'hello', 'utf8');
+
+    const { io, out } = captureIo();
+    const code = await runCli(['audit', '--json'], io, { DSH_HOME: home });
+    assert.equal(code, 0, '只读体检应成功: ' + out.join('\n'));
+    const parsed = parseAuditReport(out.join('\n'));
+    assert.ok(parsed.ok, '--json 必须是一份能被 parseAuditReport 通过的完整报告');
+    if (parsed.ok) {
+      assert.equal(parsed.report.home, '<dsh-home>', '缺省必须折成占位，不回显绝对路径');
+      assert.equal(parsed.report.totals.entries > 0, true);
+    }
+    // 零写入：目录里只有我们自己放进去的那一份
+    assert.deepEqual(await fs.readdir(home), ['prompts']);
   });
 });

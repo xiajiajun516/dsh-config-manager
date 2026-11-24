@@ -88,6 +88,7 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
     title: '查看（不改本机配置）',
     rows: [
       { usage: 'snapshots', summary: '列出导入前快照', help: 'snapshots' },
+      { usage: 'audit [--json] [--out <path>] [--deep]', summary: '体检本机配置覆盖（只读）；可对比两份报告', help: 'audit' },
       { usage: 'verify [<file|path>]', summary: '只读自检备份 ZIP（无参 = 导出目录全部）', help: 'verify' },
       { usage: 'sessions list | doctor', summary: '列出本机会话 / 体检并给处置建议', help: 'sessions' },
     ],
@@ -258,6 +259,62 @@ export const COMMAND_HELP: readonly CommandHelp[] = [
       },
     ],
     examples: ['dcm verify', 'dcm verify --json', 'dcm verify D:/backups/dsh-config.zip'],
+  },
+  {
+    name: 'audit',
+    title: '只读体检本机配置覆盖',
+    usage: 'audit [--json] [--out <path>] [--deep] [--absolute]',
+    summary: '只读体检本机配置覆盖（缺省不读内容）；--compare 对比两份报告',
+    usageLines: [
+      'audit [--json] [--out <path>] [--deep] [--absolute] [--profile <name>] [--home <dir>]',
+      'audit --compare <a.json> <b.json> [--json]',
+    ],
+    description: [
+      '遍历 DSH home，按分区记「谁被覆盖、谁被跳过、谁不知道」；缺省一个字节都不写。',
+      '缺省不读文件内容（--deep 才读，用于算 SHA-256）；符号链接 / junction 只记一行、不跟随。',
+      '读不出的目录或文件如实记成 unreadable，绝不当空目录；预算触顶时报告标 partial 并列出未扫项。',
+      '--compare 只读两份 report/audit.json：四桶 added / removed / changed / unchanged，',
+      '同尺寸又两侧都没有摘要的条目进「未知」而不是 changed（要判内容就用 --deep 导出摘要侧车）。',
+    ],
+    sections: [
+      {
+        title: '选项',
+        entries: [
+          { flag: '--json', desc: '把完整报告打到 stdout（结构与 report/audit.json 一致；没有 --out 就只在内存里）' },
+          { flag: '--out <path>', desc: '写出报告 JSON（唯一会写文件的开关；父目录不存在会自动建）' },
+          { flag: '--deep', desc: '读文件内容算 SHA-256（慢）；摘要写 <out>.hashes.json，没有 --out 就不落盘' },
+          { flag: '--absolute', desc: '报告里的 home 给绝对路径（缺省折成 <dsh-home>，便于贴给别人）' },
+          { flag: '--compare <a> <b>', desc: '只读两份报告并对比，不体检本机' },
+          { flag: '--profile <name>', desc: '按哪个档案体检（缺省 web；profiles/<其他档案> 记 otherProfile 跳过）' },
+          { flag: '--home <dir>', desc: '被体检的 DSH home（缺省 $DSH_HOME，再缺省 ~/.dsh）' },
+          { flag: '-h, --help', desc: '显示本页' },
+        ],
+      },
+      {
+        title: '四桶',
+        entries: [
+          { flag: 'added', desc: '右侧报告有、左侧没有的路径' },
+          { flag: 'removed', desc: '左侧有、右侧没有的路径（计划旧称 missing）' },
+          { flag: 'changed', desc: '两侧都有且差异可证：结构字段、尺寸，或有摘要时的 SHA-256' },
+          { flag: 'unchanged', desc: '两侧都有且没有可证差异' },
+          { flag: '未知', desc: '同尺寸但两侧都没有摘要，不冒充 changed' },
+        ],
+      },
+      {
+        title: '退出码',
+        entries: [
+          { flag: '0', desc: '体检或对比成功（有跳过、有缺口也算成功）' },
+          { flag: '1', desc: '用法错误，或 home / 报告 / --out 读写失败' },
+          { flag: '2', desc: '报告或摘要侧车过不了严格校验（parseAuditReport）' },
+        ],
+      },
+    ],
+    examples: [
+      'dcm audit',
+      'dcm audit --json',
+      'dcm audit --out .tmp/audit.json --deep',
+      'dcm audit --compare a.json b.json --json',
+    ],
   },
   {
     name: 'backup',

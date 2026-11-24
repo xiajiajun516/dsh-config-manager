@@ -89,7 +89,7 @@ test('H-03 详情页：字段齐全、未知命令返回 null', () => {
 
 test('H-04 parseCli：<命令> --help 与 help <命令> 都带上主题', () => {
   // 不含 help：`dcm help --help` 视作裸 help（打速查页），单独在下面钉住
-  const commands = ['snapshots', 'restore', 'reinstall', 'recover-stale-lock', 'verify', 'backup', 'import', 'web', 'sessions'];
+  const commands = ['snapshots', 'restore', 'reinstall', 'recover-stale-lock', 'verify', 'backup', 'import', 'web', 'sessions', 'audit'];
   for (const command of commands) {
     const r = parseCli([command, '--help']);
     assert.ok(r.ok, command + ' --help 不应报错');
