@@ -1,0 +1,522 @@
+{
+  "slug": "2026-11-24-session-log-repack",
+  "phase": "REDTEAM-DONE",
+  "rounds": {
+    "redteam": 6,
+    "audit": 0,
+    "adversarial": 0
+  },
+  "findings": [
+    {
+      "id": "RT-1",
+      "phase": "redteam",
+      "round": 1,
+      "severity": "high",
+      "status": "superseded-by-RT2-1",
+      "fix": "原修法（覆写 comparableContent）被 RT2-1 推翻"
+    },
+    {
+      "id": "RT-2",
+      "phase": "redteam",
+      "round": 1,
+      "severity": "high",
+      "status": "accepted",
+      "fix": "A12 内存 target fs 隔离"
+    },
+    {
+      "id": "RT-3",
+      "phase": "redteam",
+      "round": 1,
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "D8 异步编码"
+    },
+    {
+      "id": "RT-4",
+      "phase": "redteam",
+      "round": 1,
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "双层闸门"
+    },
+    {
+      "id": "RT-5",
+      "phase": "redteam",
+      "round": 1,
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "DSH 行号修正"
+    },
+    {
+      "id": "RT-6",
+      "phase": "redteam",
+      "round": 1,
+      "severity": "medium",
+      "status": "accepted-with-alternative",
+      "fix": "D7 预览不动"
+    },
+    {
+      "id": "RT-7",
+      "phase": "redteam",
+      "round": 1,
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "ℹ fail 0 判据"
+    },
+    {
+      "id": "RT-8",
+      "phase": "redteam",
+      "round": 1,
+      "severity": "medium",
+      "status": "accepted-then-hardened",
+      "fix": "A8 在 rt2/rt3 两轮加固"
+    },
+    {
+      "id": "RT-9",
+      "phase": "redteam",
+      "round": 1,
+      "severity": "low",
+      "status": "accepted",
+      "fix": "同步调用点清单"
+    },
+    {
+      "id": "RT-10",
+      "phase": "redteam",
+      "round": 1,
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "0.13.0"
+    },
+    {
+      "id": "RT-11",
+      "phase": "redteam",
+      "round": 1,
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "bundle-format 契约 + conformance"
+    },
+    {
+      "id": "RT-12",
+      "phase": "redteam",
+      "round": 1,
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "降级矩阵补全"
+    },
+    {
+      "id": "RT-13",
+      "phase": "redteam",
+      "round": 1,
+      "severity": "low",
+      "status": "accepted",
+      "fix": "AGENTS ≤300 B"
+    },
+    {
+      "id": "RT-14",
+      "phase": "redteam",
+      "round": 1,
+      "severity": "low",
+      "status": "partially-accepted",
+      "fix": "备选 C/D"
+    },
+    {
+      "id": "RT-15",
+      "phase": "redteam",
+      "round": 1,
+      "severity": "low",
+      "status": "accepted",
+      "fix": "headerEqual"
+    },
+    {
+      "id": "RT2-1",
+      "phase": "redteam",
+      "round": 2,
+      "severity": "high",
+      "status": "accepted",
+      "fix": "禁止覆写 comparableContent（返回值即导出载荷）；改覆写 analyzeImport 二次判定"
+    },
+    {
+      "id": "RT2-2",
+      "phase": "redteam",
+      "round": 2,
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "只对 Conflict 解码的快路径"
+    },
+    {
+      "id": "RT2-3",
+      "phase": "redteam",
+      "round": 2,
+      "severity": "medium",
+      "status": "accepted-then-revised",
+      "fix": "framesOut 先改公式，rt3 再改区间断言"
+    },
+    {
+      "id": "RT2-4",
+      "phase": "redteam",
+      "round": 2,
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "A9 精确 conformance 文件"
+    },
+    {
+      "id": "RT2-5",
+      "phase": "redteam",
+      "round": 2,
+      "severity": "medium",
+      "status": "accepted-then-hardened",
+      "fix": "A8 退出码 1，rt3 再拆两条"
+    },
+    {
+      "id": "RT2-6",
+      "phase": "redteam",
+      "round": 2,
+      "severity": "low",
+      "status": "accepted",
+      "fix": "no-zstd 档"
+    },
+    {
+      "id": "RT2-7",
+      "phase": "redteam",
+      "round": 2,
+      "severity": "low",
+      "status": "accepted",
+      "fix": "strip-only 语法约束"
+    },
+    {
+      "id": "RT2-8",
+      "phase": "redteam",
+      "round": 2,
+      "severity": "low",
+      "status": "accepted",
+      "fix": "文案落 messages-core.ts"
+    },
+    {
+      "id": "RT2-9",
+      "phase": "redteam",
+      "round": 2,
+      "severity": "low",
+      "status": "accepted",
+      "fix": "D2 统计口径"
+    },
+    {
+      "id": "RT3-1",
+      "phase": "redteam",
+      "round": 3,
+      "severity": "high",
+      "status": "accepted",
+      "fix": "D9 首块自适应装进 1 MiB 标题窗口（SESSION_TITLE_SCAN_BYTES），装不进降级 title-window；A2 ⑤ 断言窗口内 ≥1 完整数据帧"
+    },
+    {
+      "id": "RT3-2",
+      "phase": "redteam",
+      "round": 3,
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "repackedEqual 用 WeakMap<ImportContext, number>；A2 ④ 改可观测计数器注入；A2 ⑨ 跨导入不累加"
+    },
+    {
+      "id": "RT3-3",
+      "phase": "redteam",
+      "round": 3,
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "D6 加 64 MiB 已解码预算（对齐 COMPARE_MAX_BYTES）；§8 成本行；A2 ⑥ 超预算保 Conflict"
+    },
+    {
+      "id": "RT3-4",
+      "phase": "redteam",
+      "round": 3,
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "A8 拆两条独立断言（test -d 与 ! grep 各自真跑）"
+    },
+    {
+      "id": "RT3-5",
+      "phase": "redteam",
+      "round": 3,
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "A5 改区间断言 + 打印 maxFrameDecoded"
+    },
+    {
+      "id": "RT3-6",
+      "phase": "redteam",
+      "round": 3,
+      "severity": "low",
+      "status": "accepted",
+      "fix": "64 MiB 边界统一 >=（§7 表 / 补充形态 / S1 常量三处）"
+    },
+    {
+      "id": "RT3-7",
+      "phase": "redteam",
+      "round": 3,
+      "severity": "low",
+      "status": "accepted",
+      "fix": "isSessionLogFileName(toPosixRel(rel).split('/').pop())；A2 ⑧ 子目录 relPath 用例"
+    },
+    {
+      "id": "RT3-8",
+      "phase": "redteam",
+      "round": 3,
+      "severity": "low",
+      "status": "accepted",
+      "fix": "用例数统一 ≥17，S1/A1/§7 引用同一口径"
+    },
+    {
+      "id": "RT3-9",
+      "phase": "redteam",
+      "round": 3,
+      "severity": "low",
+      "status": "superseded-by-RT4-1",
+      "fix": "原要求「断言字典 key」不可实现；A11 改为 msg() 现取文本全等比对"
+    },
+    {
+      "id": "RT4-1",
+      "phase": "redteam",
+      "round": 4,
+      "severity": "high",
+      "status": "superseded-by-rt5",
+      "fix": "A11 改 warnings.some(w => w === msg('export.sessionsRepacked', {...}))；不改 ExportReport 类型"
+    },
+    {
+      "id": "RT4-2",
+      "phase": "redteam",
+      "round": 4,
+      "severity": "high",
+      "status": "fixed",
+      "fix": "独立常量 COMPARE_MAX_DECODED_BYTES=64 MiB 明文（既有 COMPARE_MAX_BYTES 是压缩字节）；预算按 relativePath 字典序消耗，A2 ⑪ 顺序无关"
+    },
+    {
+      "id": "RT4-3",
+      "phase": "redteam",
+      "round": 4,
+      "severity": "high",
+      "status": "fixed",
+      "fix": "§7 增 foreign-imported-by-old-version；bundle-format-v1.md:85/:504 补三点说明；evidence 文档同步"
+    },
+    {
+      "id": "RT4-4",
+      "phase": "redteam",
+      "round": 4,
+      "severity": "high",
+      "status": "fixed",
+      "fix": "§1/§8 数字按队长独立复测重写：399 份 284,429,659→149,196,640（0.5245×），命中 397，明文 986,885,688，131,542 帧，27,945 ms"
+    },
+    {
+      "id": "RT4-5",
+      "phase": "redteam",
+      "round": 4,
+      "severity": "medium",
+      "status": "superseded-by-rt5",
+      "fix": "D9 前提改实测（首数据帧 776,405 B，本样本不触发减半）；A2 ⑤ 拆 ⑤a 真样本/⑤b 合成高熵；A5 定义 F=解压后最大单帧，上界改 +2"
+    },
+    {
+      "id": "RT4-6",
+      "phase": "redteam",
+      "round": 4,
+      "severity": "medium",
+      "status": "superseded-by-rt5",
+      "fix": "A5 增设 corpus 断言（corpusRatio ≤0.60、gained ≥0.99×files）；§1 并列单样本/全库/命中均值三组数字"
+    },
+    {
+      "id": "RT4-7",
+      "phase": "redteam",
+      "round": 4,
+      "severity": "medium",
+      "status": "fixed",
+      "fix": "SessionsAdapter 增可选 deps?: { onDecode?: () => void } 供 A2④ 计数"
+    },
+    {
+      "id": "RT4-8",
+      "phase": "redteam",
+      "round": 4,
+      "severity": "medium",
+      "status": "fixed",
+      "fix": "D7 写明 preview 是上界；A2 ⑫ 判据；不改 preview 实现（重压两遍成本不可接受）"
+    },
+    {
+      "id": "RT4-9",
+      "phase": "redteam",
+      "round": 4,
+      "severity": "medium",
+      "status": "superseded-by-rt5",
+      "fix": "删 A9 伪造输出（真实为 ERR_UNKNOWN_FILE_EXTENSION）；改为允许在 corpus.ts 追加重打包语料"
+    },
+    {
+      "id": "RT4-10",
+      "phase": "redteam",
+      "round": 4,
+      "severity": "low",
+      "status": "fixed",
+      "fix": "D4 补 src/index.ts:2987 fallback 不传开关；A8 ③ grep 判据（已核实两处调用）"
+    },
+    {
+      "id": "RT4-11",
+      "phase": "redteam",
+      "round": 4,
+      "severity": "low",
+      "status": "fixed",
+      "fix": "A1 改 N≥20 且按名点齐 20 条"
+    },
+    {
+      "id": "RT4-12",
+      "phase": "redteam",
+      "round": 4,
+      "severity": "low",
+      "status": "fixed",
+      "fix": "修计划正文外文词「身份 conteúdo」→「身份内容」"
+    },
+    {
+      "id": "RT5-1",
+      "severity": "high",
+      "status": "fixed",
+      "fix": "A11 用 zhMsg（无 msg 导出）+ expected !== 键名 + 无残留占位符 + warnings.some；删「语言切换自动跟随」",
+      "phase": "redteam",
+      "round": 5
+    },
+    {
+      "id": "RT5-2",
+      "severity": "high",
+      "status": "fixed",
+      "fix": "A2⑩ 改三态 verified===true||reason===\"unavailable\"；unavailable 记 NOT VERIFIED；禁 stub catalog",
+      "phase": "redteam",
+      "round": 5
+    },
+    {
+      "id": "RT5-3",
+      "severity": "high",
+      "status": "superseded-by-rt6",
+      "fix": "S5 作用域加 poc-corpus.mjs；脚本补 fail[]/process.exit(1)；A5 改判 exit=0（已实测 PASS exit=0，改阈值后 FAIL exit=1）",
+      "phase": "redteam",
+      "round": 5
+    },
+    {
+      "id": "RT5-4",
+      "severity": "medium",
+      "status": "fixed",
+      "fix": "D9 改「丢尾部帧重编」；首块剩 1 帧仍超阈值直接 title-window；A2 加 ⑤b 多小帧高熵 / ⑤c 单帧直接降级；§7 title-window 行同步",
+      "phase": "redteam",
+      "round": 5
+    },
+    {
+      "id": "RT5-5",
+      "severity": "medium",
+      "status": "superseded-by-rt6",
+      "fix": "A9 用例改写在 tests/conformance/roundtrip.test.ts，用 rebuildBundle({extraEntries})，不让 corpus.ts 承担用例语义",
+      "phase": "redteam",
+      "round": 5
+    },
+    {
+      "id": "RT5-6",
+      "severity": "low",
+      "status": "fixed",
+      "fix": "D6 写明 onDecode 寿命 = 一次 analyzeImport（进入即清零）；A2④ 用局部实例、A2⑨ 用 WeakMap",
+      "phase": "redteam",
+      "round": 5
+    },
+    {
+      "id": "RT5-7",
+      "severity": "low",
+      "status": "fixed",
+      "fix": "全篇实测数字标 @2026-11-24T19:05+01:00；A5 改 before=<measured>，断言只留比例",
+      "phase": "redteam",
+      "round": 5
+    },
+    {
+      "id": "RT5-8",
+      "severity": "low",
+      "status": "fixed",
+      "fix": "foreign-imported-by-old-version 移出 §7 表，改 §7.1 跨版本现象；表头限定 13 条 reason 分支",
+      "phase": "redteam",
+      "round": 5
+    },
+    {
+      "id": "RT6-1",
+      "severity": "medium",
+      "fix": "poc-corpus.mjs 样本不足改 SKIP + exit(0)；A5 写「含 SKIP 记 NOT VERIFIED 不记 PASS」。实测 PASS/exit0、SKIP/exit0、阈值 0.1 → FAIL/exit1",
+      "phase": "redteam",
+      "round": 6,
+      "status": "accepted"
+    },
+    {
+      "id": "RT6-2",
+      "severity": "low",
+      "fix": "D9 补第 5 个出口（4 次用尽仍超阈 ⇒ 整文件降级）+ 退回流 FIFO 原序、首块只取前 ceil(n/2) 帧",
+      "phase": "redteam",
+      "round": 6,
+      "status": "accepted"
+    },
+    {
+      "id": "RT6-3",
+      "severity": "medium",
+      "fix": "A9 前置：exportBaseline 加可选 sections，先 seed sessions/<rel> 日志再导出含 sessions 的 baseline，之后 rebuildBundle 才能同名覆盖",
+      "phase": "redteam",
+      "round": 6,
+      "status": "accepted"
+    },
+    {
+      "id": "RT6-4",
+      "severity": "low",
+      "fix": "A8③ 改行号区间判据（全部命中在 2905..2940 且 2960..3010 零命中），命中为零也算失败",
+      "phase": "redteam",
+      "round": 6,
+      "status": "accepted"
+    },
+    {
+      "id": "RT6-5",
+      "severity": "low",
+      "fix": "A11① 写明五个参数一律原始整数，同一组整数同时用于 msg() 与 section.counts，文案侧不做单位换算",
+      "phase": "redteam",
+      "round": 6,
+      "status": "accepted"
+    },
+    {
+      "id": "RT6-6",
+      "severity": "low",
+      "fix": "S4 明写必须改 bundle-format-v1.md:85/:504 两行措辞 + 新增一节；判据 grep -c \"重打包\" ≥ 2；§8 风险行补判据",
+      "phase": "redteam",
+      "round": 6,
+      "status": "accepted"
+    }
+  ],
+  "members": [
+    {
+      "name": "redteam-1",
+      "scope": [
+        "read-only"
+      ],
+      "status": "idle",
+      "rounds": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "name": "redteam-2",
+      "scope": [
+        "read-only"
+      ],
+      "status": "idle",
+      "rounds": [
+        4,
+        5,
+        6
+      ]
+    }
+  ],
+  "escalations": [],
+  "notes": [
+    "Round 1：BLOCK 15 条；Round 2：BLOCK 9 条（RT2-1 推翻 D6 修法）；Round 3：BLOCK 9 条（RT3-1 标题窗口是真 high）。",
+    "用户 m00453 追加授权：继续用红队攻击计划，最多再 3 轮（Round 4–6），由 redteam-2（全新上下文）执行；skill 的 3 轮上限被用户显式扩到 6。",
+    "Round 4：BLOCK 12 条（high 4 / medium 5 / low 3），全部已落 v5；RT4-4 的数字由队长用 docs/plans/poc-corpus.mjs 独立复测（399 份 / 284,429,659→149,196,640 / 0.5245× / 命中 397 / 明文 986,885,688 / 131,542 帧 / 27,945 ms），不采信成员自述。",
+    "Round 4 未做（skill 3 轮上限）。残留不确定性交给 AUDIT（A1–A12 逐条 PASS/FAIL）与 ADVERSARIAL（边界/超预算/中断/权限族）。",
+    "实测基线（POC，docs/plans/poc-preview.mjs）：before=9561800 after=4826631 ratio=0.5048 framesIn=5069 framesOut=8 headerEqual=true equal=true plainBytes=27966479。红队独立复现：after=4,855,225 ratio=0.5078 ms=319 maxFrameDecoded=473148。",
+    "队长自查两条（红队未提）：encodeZstdFrame 无 level 参数 ⇒ repack 自建异步编码器；conformance glob 因 README.md 失败 ⇒ A9 精确文件。",
+    "原始快照 refs/agent-checkpoints/20261124-003723-plan-session-log-repack-captain。",
+    "round5@2026-11-24T19:10+01:00 redteam-2 复查 round4：fixed 8 / superseded 4；新 RT5-1..8 全部 accepted 并落进 v6（含 D9 改丢帧重编、A9 落点改 roundtrip.test.ts、poc-corpus 补断言）。",
+    "round6@2026-11-24T19:20+01:00 redteam-2（第 6 轮，用户授权上限）：BLOCK 但无 high；RT6-1..6 全部 accepted 并落进 v7；红队纠正「A2⑩ 恒真」为误判（reason 只可能 4 值，后三者是失败模式）。日志 7 条必须让用户知道的残留风险。",
+    "redteam-done@2026-11-24T19:22+01:00 6 轮合计 59 条 findings，全部 accepted 或 superseded；计划 v7 待用户批准后进 EXECUTE。"
+  ]
+}
