@@ -1336,7 +1336,7 @@ test('重打包（A11）：导出报告 —— 收益行走已本地化成品文
   }
 });
 
-test('重打包（AUD-4）：收益行的两个保留计数同时非零时逐字正确（keptNoGain / keptDegraded 各自为 1）', async () => {
+test('重打包（AUD-4）：收益行的两个保留计数同时非零时逐字正确（keptNoGain=2 / keptDegraded=1）', async () => {
   const ctx = makeContext('win32', HOME);
   // ① 可压缩日志 → 真的重打包（repacked = 1）
   const relGood = '--p--/sess-good/session.v4.jsonl.zstd';

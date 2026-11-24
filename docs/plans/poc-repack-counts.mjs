@@ -23,6 +23,9 @@ const LOG_NAME = /^session(\.[A-Za-z0-9]+)*\.jsonl(\.zstd)?$/;
 
 /** @type {string[]} */
 const files = [];
+// 读不出/读不了的子树与单份日志都要计数：静默跳过会让「全库」低报，而取证脚本
+// 又必须给出一个能自证的覆盖率分母（跳过数为 0 才代表这一轮真的全覆盖）。
+let skippedDirs = 0;
 /** @param {string} dir */
 const walk = (dir) => {
   /** @type {import('node:fs').Dirent[]} */
@@ -30,6 +33,7 @@ const walk = (dir) => {
   try {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch {
+    skippedDirs += 1;
     return;
   }
   for (const entry of entries) {
@@ -55,8 +59,16 @@ let totalMs = 0;
 /** @type {Record<string, number>} */
 const reasons = {};
 
+let readFailed = 0;
 for (const file of files) {
-  const data = readFileSync(file);
+  /** @type {Buffer} */
+  let data;
+  try {
+    data = readFileSync(file);
+  } catch {
+    readFailed += 1;
+    continue;
+  }
   bytes += data.length;
   const startedAt = performance.now();
   const result = await repackSessionLogZstd(data);
@@ -87,6 +99,10 @@ console.error(
     `reasons={${shape}}`,
     `totalMs=${Math.round(totalMs)}`,
     `perFileMs=${Math.round(totalMs / files.length)}`,
+    `skippedDirs=${skippedDirs}`,
+    `readFailed=${readFailed}`,
     `root=${ROOT}`,
   ].join(' '),
 );
+if (skippedDirs > 0) console.error(`[poc-repack-counts] warn: ${skippedDirs} 个子目录不可读`);
+if (readFailed > 0) console.error(`[poc-repack-counts] warn: ${readFailed} 份日志读取失败`);
