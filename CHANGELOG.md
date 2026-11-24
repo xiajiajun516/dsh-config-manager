@@ -35,6 +35,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - 导入这类备份时，本机已经一致的会话不再被报成冲突，而是显示「已有同一份会话」并跳过写入。
   Importing such a backup no longer reports already-identical sessions as conflicts: they show as "the same session is already here" and nothing is written.
 
+- 新增只读命令 `dcm audit`：不启动面板也能看清哪些文件已被迁移带走、哪些被跳过（敏感/超大/链接/缓存等）以及哪些还没归属，并在被扫描预算截断时如实说明。
+  New read-only `dcm audit` command: see which files a migration would carry, which are skipped (sensitive, too large, links, caches…) and which are still unaccounted for — and it says so when a scan budget cut the run short.
+- 新增 `dcm audit --compare`：拿两台机器的体检报告直接对账，分「新增 / 移除 / 变更 / 未变」四桶，没有内容摘要时只报「判不了」而不冒充「没变」。
+  New `dcm audit --compare`: diff two machines' audit reports into added / removed / changed / unchanged, and says "cannot tell" instead of pretending "unchanged" when no content digest is available.
+
 ## [0.12.0] - 2026-11-21
 
 > **导出和导入都按「一条对话」来看它用到的附件，选择树能整组勾选**：备份只带走对话真正用过的图片与文件（本机 233 MB 里约 30% 是从未被引用的孤儿），附件挂在用到它的那条对话下并显示真实文件名，子代理会话与附件各归一组、能整组勾也能单条取消，勾子行会连带勾上父对话；导入侧同样按对话还原归属，并且在动手前就说清会覆盖掉本机多少条新消息。

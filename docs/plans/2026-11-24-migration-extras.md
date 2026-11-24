@@ -530,3 +530,19 @@ rounds.redteam = 20；findings 累计 138（R1–R20 全部 accept，其中 P0 3
    - (c) `/plan` 不加导出/导入互斥 —— 接受。纯读、不写 home，不存在撕裂读；plan→apply 的陈旧由 `planId` TTL + 锁内重比指纹负责。
    - (d) `/export`、`/export-preview`、`/execute` 的接线由 S4 完成 —— 接受；S5 因此**不再改入口**，只新增路由组与计数/版本文本。
 4. **新的表面风险**：`src/index.ts` 现在**正好等于上限（零余量）**。下一次动 `/export` 附近之前，先把 `API` 常量表与路由装配段下沉，否则必然再次触顶（tech-debt 候补，等 S5 完成后一并评估）。
+
+## §3s 执行期修正（W4/W5 交付后的口径裁钉）
+
+W4（S5 端点/计数）、W5（S6 CLI、S7 客户端 API+视图模型）已落地并全绿。三处「两个执行者各写一套」的口径在此钉死，S8/S9/S10 一律照此，不许再分叉。
+
+1. **compare 四桶的最终命名 = `added` / `removed` / `changed` / `unchanged`（+ `unknowns`）**。计划 §3c/§3d 早先写的 `missing` / `resized` 作废：`removed` 即旧称 `missing`，`resized` 归入 `changed` 并附 `sizeChanged:true`。视图模型（`src/ui/coverage-audit-view.ts`）对旧命名做宽松归一，但**输出只有这一套**。`clean` 的判据是 `differences === 0 && !unverifiable` —— 有「判不了」的条目时**不许**说「没有差异」。
+2. **`--deep` 的内容摘要落在侧车 `<报告>.hashes.json`**（顶层 `kind:'dcm-audit-hashes'`，含每条的 `relPath` + `sha256` + `sizeBytes` + `truncation`）。理由：`CoverageEntry` 在 `src/schema/audit-report.ts` 里冻结且 `parseAuditReport` 拒绝未知字段，报告本体必须保持 schema 纯净。`--compare` 自动读同名侧车；侧车坏了 → exit 2，绝不静默按「无摘要」降级。**这是 CLI 本地契约，不进 bundle 格式**；S10 只需在 README 与 `known-limits` 各写一句。
+3. **`--deep` 的取样范围 = 任何带 `sizeBytes` 的条目**（不再限定 `bucket === 'covered'`）。理由：体检会把没有分区归属的真实文件判成 `unknown` 桶，只哈希 covered 就永远判不出它的内容变化 —— 那正是「自建房搬不全」的核心场景。代价由 `DEEP_LIMITS`（20k 文件 / 256 MiB / 60 s，超限记 `truncation` 并在摘要行点名）兜住。
+4. **结构行不进 `unknowns`**：形如 `sessions` 这种 `covered` + `coverage:'partial'` 且没有 `sizeBytes` 的条目不是文件、没有内容可比，只做结构档比较（bucket/sectionId/skipCode/coverage）。把它报成「判不了内容」是噪音。
+5. **`backup --sections extras` 的拒绝不重复实现**：S3 的 `parseSectionsArg` 已交（`OFFLINE_EXCLUDED_SECTIONS` + `core.backupPlan.sectionNotOffline`，提示指向 GUI），S6 只补 README 说明。S10 复核时不要把它记成缺口。
+6. **`--absolute` 与 compare 的输入路径**：报告内 `home` 缺省折成 `<dsh-home>`（§3q.2），只有 `--absolute` 才输出绝对路径；`--compare --json` 的 `left.path` / `right.path` 是**用户自己给的输入路径原文**，不折行、不脱敏（不是本机探测结果）。
+7. **两份 `AuditFs` 实现共存**（宿主 `src/routes/audit-fs.ts` 用 `node:fs`、CLI `src/cli/audit-fs-node.ts` 用 `node:fs/promises`）：单一来源是冻结的**接口**而不是实现，两份的语义（链接优先判、读不出如实抛、单向围栏）各由自己的测试钉住。合并它们需要把 `FileSystemFacade` 扩出单层 `readdir` + `lstat`，属宿主能力变更，不在本计划内（tech-debt 候补）。
+8. **已接受的两个可见性缺口（不假装解决）**：
+   - 宿主只回全量 `buckets` + **切片后**的 `entries`，没有 per-`skipCode` 的全量汇总。所以「跳过原因」分组只能是**本页**口径，视图模型用 `scope:'page'` + `scopeNoteKey` 逐层标注，禁止把「本页 3 个」说成「全机 3 个」。要全量明细得给宿主加 `skipTotals` 并动冻结 schema，S8 若确实需要再评估。
+   - `src/cli/index.ts` 现 1472 行 / 上限 1478（余 6 行）。S6 已把 `pathExists`/`randomHex4` 下沉到 `src/cli/cli-fs.ts` 换取空间；再加命令前必须先搬，不许上调上限。
+9. **S7 的 `CoverageAuditRequest` 只带 `offset`/`limit`**：宿主 POST body 另支持 `includeSessions`，S8 需要时加一个可选字段即可，不必改宿主。
