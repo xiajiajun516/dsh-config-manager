@@ -544,6 +544,7 @@ export const uiZh = {
   'coverageAudit.contentUnverified': '{count} 个条目内容未校验（没有哈希可比）',
   'coverageAudit.group.buckets': '分类计数',
   'coverageAudit.group.skips': '跳过原因',
+  'coverageAudit.group.skipsPage': '跳过原因（仅当前页）',
   'coverageAudit.group.entries': '条目',
   // 空态分两种：没跑过体检 ≠ 跑过但确实零条目
   'coverageAudit.empty.notRun': '还没有跑过体检',
@@ -553,6 +554,8 @@ export const uiZh = {
   'coverageAudit.page.empty': '没有条目',
   'coverageAudit.page.prev': '上一页',
   'coverageAudit.page.next': '下一页',
+  // 条目级计数派生自宿主切过的一页 ⇒ 明细范围必须写在界面上（不许说成全机）
+  'coverageAudit.page.scopeNote': '以下条目级统计只覆盖当前页',
   // 跳过原因：SkipCode → 键，界面不渲染裸枚举（13 个全枚举）
   'coverageAudit.skip.sensitive': '敏感文件（不读内容）',
   'coverageAudit.skip.tooLarge': '文件过大',
@@ -1089,6 +1092,7 @@ export const uiEn: Record<UiTextKey, string> = {
   'coverageAudit.contentUnverified': '{count} {count, plural, entry|entries} not content-verified (no hash to compare)',
   'coverageAudit.group.buckets': 'Counts by bucket',
   'coverageAudit.group.skips': 'Skip reasons',
+  'coverageAudit.group.skipsPage': 'Skip reasons (current page only)',
   'coverageAudit.group.entries': 'Entries',
   'coverageAudit.empty.notRun': 'No audit has run yet',
   'coverageAudit.empty.noEntries': 'This audit found no entries',
@@ -1096,6 +1100,7 @@ export const uiEn: Record<UiTextKey, string> = {
   'coverageAudit.page.empty': 'No entries',
   'coverageAudit.page.prev': 'Previous page',
   'coverageAudit.page.next': 'Next page',
+  'coverageAudit.page.scopeNote': 'Entry-level counts below cover the current page only',
   'coverageAudit.skip.sensitive': 'Sensitive file (content not read)',
   'coverageAudit.skip.tooLarge': 'File too large',
   'coverageAudit.skip.budget': 'Scan budget exceeded',

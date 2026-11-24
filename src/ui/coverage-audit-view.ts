@@ -140,6 +140,14 @@ export interface AuditReportInput {
   }
   buckets?: Partial<Record<CoverageBucket, number>>
   entries?: readonly CoverageEntry[]
+  /**
+   * `entries` 是**全量**还是宿主按 `limit` 切出来的**一页**。
+   *
+   * 缺省 `'page'`：`POST /coverage-audit` 的 body 天生带 `offset`/`limit`，回来的 `entries` 就是切片。
+   * 把缺省设成 `'full'` 会让「本页 3 个敏感文件」被界面说成「全机 3 个」—— 那正是「两侧诚实」
+   * 要禁止的过度宣称。只有调用方确实拿到全量明细时才显式传 `'full'`。
+   */
+  entriesScope?: 'page' | 'full'
 }
 
 /* ---------------- 汇总：三桶 + dynamic + partial ---------------- */
@@ -176,6 +184,10 @@ export interface CoverageSummary {
   unownedEntries: CoverageCount
   /** 明细是否随报告一起回来（`entries` 字段存在 = true） */
   detailed: boolean
+  /** 条目级计数的统计范围（决定界面是否必须加「仅当前页」限定语） */
+  entriesScope: 'page' | 'full'
+  /** 需要提示「上面这些条目级计数只覆盖当前页」时的键；`full` 或没有明细时为 null */
+  scopeNoteKey: UiKey | null
   /**
    * 这份报告是否**不是完整事实**（任一条成立）：
    * 报告级 partial、有未扫描目录、有条目级部分覆盖、有内容未校验条目。
@@ -201,6 +213,7 @@ export function buildCoverageSummary(report: AuditReportInput | null | undefined
 
   const detailed = report?.entries !== undefined
   const entriesList = report?.entries
+  const entriesScope: 'page' | 'full' = report?.entriesScope === 'full' ? 'full' : 'page'
 
   const partialEntries = detailed
     ? countFrom((entriesList ?? []).filter((entry) => entry.coverage === 'partial').length)
@@ -241,6 +254,8 @@ export function buildCoverageSummary(report: AuditReportInput | null | undefined
     contentUnverifiedEntries,
     unownedEntries,
     detailed,
+    entriesScope,
+    scopeNoteKey: detailed && entriesScope === 'page' ? 'coverageAudit.page.scopeNote' : null,
     incomplete: report !== null && report !== undefined && notices.length > 0,
     notices,
   }
@@ -352,6 +367,11 @@ export interface CoverageSkipSummary {
   unattributed: CoverageCount
   /** 明细是否可用（`entries` 字段存在 = true）；false 时 `rows` 全为未知计数 */
   detailed: boolean
+  /**
+   * 统计范围：`page` = 只统计了回传的这一页（`POST /coverage-audit` 的默认情形），
+   * `full` = 调用方确实拿到了全量明细。界面按它决定标题是否带「仅当前页」。
+   */
+  scope: 'page' | 'full'
   titleKey: UiKey
 }
 
@@ -365,13 +385,22 @@ function unknownSkipRows(): CoverageSkipRow[] {
  *
  * `entries === undefined`（明细没回来）→ 13 行全 `known:false`：界面显示「未知」而不是「0 个敏感文件」。
  * `entries === []`（确实没有条目）→ 空数组：那才是真的「没有跳过项」。
+ *
+ * `opts.scope` 缺省 `'page'`：宿主回的 `entries` 是按 `offset`/`limit` 切的，把一页的计数
+ * 说成全量就是过度宣称。只有调用方真拿到全量时才传 `'full'`。
  */
-export function summarizeSkips(entries: readonly CoverageEntry[] | undefined): CoverageSkipSummary {
+export function summarizeSkips(
+  entries: readonly CoverageEntry[] | undefined,
+  opts: { scope?: 'page' | 'full' } = {},
+): CoverageSkipSummary {
+  const scope: 'page' | 'full' = opts.scope === 'full' ? 'full' : 'page'
   if (entries === undefined) {
     return {
       rows: unknownSkipRows(),
       unattributed: { ...UNKNOWN_COUNT },
       detailed: false,
+      scope,
+      // 明细缺失时计数全是未知，标题带「仅当前页」只会多一层噪音。
       titleKey: 'coverageAudit.group.skips',
     }
   }
@@ -399,7 +428,8 @@ export function summarizeSkips(entries: readonly CoverageEntry[] | undefined): C
     rows,
     unattributed: countFrom(unattributed),
     detailed: true,
-    titleKey: 'coverageAudit.group.skips',
+    scope,
+    titleKey: scope === 'full' ? 'coverageAudit.group.skips' : 'coverageAudit.group.skipsPage',
   }
 }
 

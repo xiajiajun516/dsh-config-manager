@@ -238,10 +238,12 @@ test('视图模型吐出的每一个键都能在字典里取到', () => {
     ...summary.buckets.map((row) => row.labelKey),
     summary.dynamic.labelKey,
     summary.partialReasonKey,
+    summary.scopeNoteKey,
     ...summary.notices,
     computePageSlice({ total: 1 }).rangeKey,
     computePageSlice({ total: 0 }).rangeKey,
     summarizeSkips([{ relPath: 'x', bucket: 'skipped', skipCode: 'cache' }]).titleKey,
+    summarizeSkips([{ relPath: 'x', bucket: 'skipped', skipCode: 'cache' }], { scope: 'full' }).titleKey,
     compare.titleKey,
     compare.unknowns.titleKey,
     ...compare.groups.map((group) => group.titleKey),
@@ -289,6 +291,39 @@ test('跳过原因：明细回来了但确实没有跳过项 → 空数组（真
   assert.deepEqual(summary.rows, []);
   assert.equal(summary.unattributed.count, 0);
   assert.equal(summary.unattributed.known, true);
+});
+
+test('统计范围：宿主切过的 entries 默认按「当前页」标注，全量必须显式声明', () => {
+  // 宿主回的 entries 是 offset/limit 切片 ⇒ 缺省不许冒充全量
+  const pageScoped = summarizeSkips([{ relPath: 'a', bucket: 'skipped', skipCode: 'cache' }]);
+  assert.equal(pageScoped.scope, 'page');
+  assert.equal(pageScoped.titleKey, 'coverageAudit.group.skipsPage');
+
+  const fullScoped = summarizeSkips([{ relPath: 'a', bucket: 'skipped', skipCode: 'cache' }], { scope: 'full' });
+  assert.equal(fullScoped.scope, 'full');
+  assert.equal(fullScoped.titleKey, 'coverageAudit.group.skips');
+
+  // 明细缺失时计数全未知，标题不带「仅当前页」的限定语
+  assert.equal(summarizeSkips(undefined).titleKey, 'coverageAudit.group.skips');
+});
+
+test('统计范围：条目级计数缺省标注「只覆盖当前页」，全量时不再提示', () => {
+  const report = {
+    totals: { entries: 2, bytes: 10, unscanned: [] },
+    buckets: { covered: 2, skipped: 0, unknown: 0, dynamic: 0 },
+    entries: [{ relPath: 'a', bucket: 'covered' as const, coverage: 'partial' as const }],
+  };
+
+  const pageScoped = buildCoverageSummary(report);
+  assert.equal(pageScoped.entriesScope, 'page');
+  assert.equal(pageScoped.scopeNoteKey, 'coverageAudit.page.scopeNote');
+
+  const fullScoped = buildCoverageSummary({ ...report, entriesScope: 'full' });
+  assert.equal(fullScoped.entriesScope, 'full');
+  assert.equal(fullScoped.scopeNoteKey, null);
+
+  // 没有明细 ⇒ 条目级计数全未知，不需要再补一条「只覆盖当前页」
+  assert.equal(buildCoverageSummary({ totals: report.totals, buckets: report.buckets }).scopeNoteKey, null);
 });
 
 /* ---------------- 条目行 ---------------- */
