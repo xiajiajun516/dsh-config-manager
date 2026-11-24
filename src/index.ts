@@ -72,8 +72,7 @@ import {
 } from './core/host-schedulers/market-cache.ts'
 import { isValidSnapshotId, planRestore } from './core/restore.ts'
 import { rollback as performRollback } from './core/rollback.ts'
-// 导出 / 导入互斥（计划 §3g / §3k.2）：判定在 core（export-import-lock.ts），这里只接 HTTP 形状。
-import { EXPORT_IMPORT_BUSY_CODE, exportImportBusyMessage, tryAcquireExportLock } from './core/export-import-lock.ts'
+import { beginExportRead, openExportRun } from './routes/export-gate.ts'
 // Phase 1 P0-1/P0-2：配置生命周期（自动快照 / 撤销 / 重做）与 P0-5 崩溃归因。
 // 监听工厂用真 fs.watch 注入（core 侧只依赖抽象，便于测试驱动时序）。
 import { BOOT_STATE_DIR_NAME, LEGACY_BOOT_STATE_DIR_NAME, adoptLegacyBootState, adviceFor, beginBoot, computeBootAlert, listCandidateLogs, markBootOk, readBootState, readCrashLogTail, writeBootState } from './core/crash-report.ts'
@@ -82,7 +81,7 @@ import { enterRescueMode, exitRescueMode, rescueAppliedInThisProcess, rescueMode
 import { auditBootSafety, type BootSafetyReport } from './core/boot-safety.ts'
 import { createRecoveryOrchestrator, type RecoveryExecutorFns, type RecoveryOrchestrator } from './core/recovery-orchestrator.ts'
 import { JournalStore } from './core/journal.ts'
-import { RunRegistry, type RunState } from './core/run-registry.ts'
+import { RunRegistry } from './core/run-registry.ts'
 import { registerModelTools } from './core/model-tools.ts'
 import { msgOf, zhMsg, type MsgFunc } from './core/messages.ts'
 import { readService } from './core/host-service.ts'
@@ -2869,24 +2868,9 @@ function makeRoutes(deps: RoutesDeps): {
           : `dsh-config-${formatDateOnly(new Date())}-${randomBytes(3).toString('hex')}.zip`
         const finalFileName = resolveNonCollidingExportName(desiredName, existingExportNames)
         const outPath = join(exportsDir, finalFileName)
-        // m1：执行开始注册 run（同 kind 已有进行中任务 → 409 拒绝，防止重复导出）
-        // 导出 / 导入互斥（计划 §3g / §3k.2）：同进程内一次只许一种。判定在 core，HTTP 形状在这里。
-        // 必须在 runs.register **之前**取锁 —— 否则导入持锁期这里会先登记一个 run 再 409，
-        // /progress 就会留一个永远不会 finish 的幽灵 running 导出。
-        const exportLock = tryAcquireExportLock('export')
-        if (!exportLock.ok) {
-          writeJson(res, 409, { error: exportImportBusyMessage(msg, 'export'), code: EXPORT_IMPORT_BUSY_CODE })
-          return
-        }
-        let run: RunState
-        try {
-          run = runs.register('export')
-        } catch (error) {
-          exportLock.release()
-          writeJson(res, 409, { error: error instanceof Error ? error.message : String(error) })
-          return
-        }
-        const runId = run.runId
+        const gate = openExportRun(res, msg, runs)
+        if (gate === null) return
+        const runId = gate.runId
         // 临时明文 ZIP 的路径必须在 try **之外**声明：失败分支也要能清理（见 finally）。
         const plainZipPath = join(tmpDir, `export-plain-${randomBytes(4).toString('hex')}.zip`)
         try {
@@ -2962,8 +2946,7 @@ function makeRoutes(deps: RoutesDeps): {
           // 含全部非敏感配置的明文会留在 <dataDir>/tmp 直到 24h 缓存清理 —— 与「磁盘不残留明文备份」
           // 的承诺不符。成功路径已 rename 或已原子写入，这里对不存在的路径是 no-op（force: true）。
           await fs.rm(plainZipPath, { force: true }).catch(() => undefined)
-          // 互斥锁必须无条件释放（成功 / 失败 / 超时 / 抛错同一条路径），否则一次异常就把导出永久锁死。
-          exportLock.release()
+          gate.release()
         }
     }),
     // ---------------------------------------------------- export-preview
@@ -2975,14 +2958,8 @@ function makeRoutes(deps: RoutesDeps): {
         const only = Array.isArray(body?.['only'])
           ? body['only'].filter((x): x is SectionId => typeof x === 'string' && (SECTION_IDS as readonly string[]).includes(x))
           : undefined
-        // 导出 / 导入互斥（计划 §3g）：预览与真导出同属「导出侧」，导入持锁期一律 409（不排队）。
-        // 取锁点放在 body 解析之后、任何读取之前：解析是纯函数式的（无副作用），
-        // 这样不必为它复制一份错误处理，也就没有「解析抛错 → 锁泄漏」的分支。
-        const previewLock = tryAcquireExportLock('export')
-        if (!previewLock.ok) {
-          writeJson(res, 409, { error: exportImportBusyMessage(msg, 'export'), code: EXPORT_IMPORT_BUSY_CODE })
-          return
-        }
+        const releasePreview = beginExportRead(res, msg)
+        if (releasePreview === null) return
         try {
           const selected = adapters
             .filter((a) => (only === undefined ? a.defaultIncluded : only.includes(a.id)))
@@ -3086,8 +3063,7 @@ function makeRoutes(deps: RoutesDeps): {
         } catch (error) {
           writeJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
         } finally {
-          // 预览同样必须无条件释放：它持有的是同一把导出侧锁。
-          previewLock.release()
+          releasePreview()
         }
     }),
     // ------------------------------------------------------------- analyze

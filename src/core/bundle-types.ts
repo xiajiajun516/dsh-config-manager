@@ -1,0 +1,48 @@
+/**
+ * 分析器（`analyzer.ts`）的纯类型：包、分区提取产出、分析产出。
+ *
+ * 为什么单独一份：`analyzer.ts` 撞体量棘轮（`tests/file-size-ratchet.test.ts`），
+ * 这些声明零运行时、零行为，搬出来只让那个文件少 30 行；没有第二份定义、也没有转发层，
+ * 使用者直接从本模块 import（`analyzer.ts` 不 re-export，避免出现「两个 import 路径」）。
+ */
+
+import type { Manifest, SectionId } from '../schema/types.ts';
+import type { ZipArchive } from '../utils/zip.ts';
+import type { PlanItem, SessionCompareSummary } from './types.ts';
+import type { ResolvedSessionFormats } from './session-analyze.ts';
+
+/** 已解包 + 已校验的导入包（`loadBundle` 的产出）。 */
+export interface Bundle {
+  archive: ZipArchive;
+  manifest: Manifest;
+  checksums: { ok: boolean; mismatches: string[]; missing: string[] };
+  unverifiedEntries: string[];
+  zipWarnings: string[];
+  /** G-06：schema 迁移链实际执行的步骤告警（`import.migrated`；CURRENT=MIN=1 时恒为空） */
+  migrationWarnings: string[];
+}
+
+/** 分区提取产出：数据 + 被跳过分区的原因分类（G-01/G-02/G-03/G-05） */
+export interface SectionExtraction {
+  sections: Map<SectionId, unknown>;
+  /** manifest 声明启用但本版本不认识的 id（不在 SECTION_IDS）→ 独立告警，不计入 missingSections */
+  unsupportedSections: string[];
+  /** 已知分区、但数据 version 高于本版本支持的 1 → 已跳过该分区（warning，不阻断） */
+  unsupportedVersions: { section: SectionId; version: number }[];
+  /** 提取期产生的分区级告警（未知分区汇总 + 版本过高被跳过） */
+  warnings: string[];
+}
+
+/** 包 + 提取结果 + 一次性分析事实（会话格式 / 会话比对 / 适配器计划项）。 */
+export interface AnalyzedBundle extends Bundle {
+  sections: Map<SectionId, unknown>;
+  unsupportedSections: string[];
+  unsupportedVersions: { section: SectionId; version: number }[];
+  sectionWarnings: string[];
+  /** 只算一次：分析、计划项标记、ImportAnalysis 三方共用同一份结果 */
+  sessionFormats: ResolvedSessionFormats | null;
+  /** P3：会话逐条比对（同样只跑一次，三方共用；本机读不到会话目录时为 null） */
+  sessionCompare: SessionCompareSummary | null;
+  adapterItems: PlanItem[];
+  adapterIssues: string[];
+}
