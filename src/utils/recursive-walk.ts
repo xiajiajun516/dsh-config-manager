@@ -23,8 +23,17 @@ export interface SkippedLink {
   /** homeDir 相对路径（链接本身，不是目标） */
   path: string;
   /** loop=指向已遍历目录（自引用/重复）；outside-home=目标越出 homeDir；
-   *  broken=断链；unreadable=目标既非文件也非目录（设备/FIFO 等）；too-deep=超过深度上限 */
-  reason: 'loop' | 'outside-home' | 'broken' | 'unreadable' | 'too-deep';
+   *  broken=断链；unreadable=目标既非文件也非目录（设备/FIFO 等）；too-deep=超过深度上限；
+   *  link=**按分区策略不跟随**（extras：链接只进 `extras/symlinks.json`，内容不带走） */
+  reason: 'loop' | 'outside-home' | 'broken' | 'unreadable' | 'too-deep' | 'link';
+  /**
+   * 链接目标（`readlink` 原样）。
+   *
+   * 只有自带 walker 的分区（extras）会填：它需要把链接**结构**写进包内载体
+   * （`extras/symlinks.json`），而理由码说明不了「指向哪里」。既有分区不填（缺省），
+   * 它们的报告文案与行为逐字不变。
+   */
+  target?: string;
 }
 
 /**

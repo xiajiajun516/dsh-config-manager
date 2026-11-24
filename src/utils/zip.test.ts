@@ -18,6 +18,7 @@ import {
   assertZipEntryCount,
   crc32,
   parseZip,
+  planZipWrite,
   writeZip,
   zipToBuffer,
 } from './zip.ts';
@@ -281,4 +282,79 @@ test('zip(t46): writeZip 拒绝不安全条目名，且不留残留文件（原�
   } finally {
     await fs.rm(tmp, { recursive: true, force: true })
   }
+})
+
+/* ---------------- 写侧预算复核（extras 计划 §3h / RT4-2） ---------------- */
+
+test('zip(S3): planZipWrite 剔除压缩比超 200 的单元，剔除后包仍可被 parseZip 读回', async () => {
+  // 2 MiB 全零 → deflate 后只剩几 KB，压缩比远超 maxRatio(200)，是读侧 accept() 必然拒绝的样本
+  const bomb = new Uint8Array(2 * 1024 * 1024)
+  const note = new TextEncoder().encode('hello extras')
+  const session = new TextEncoder().encode('{"session":1}')
+  const entries = [
+    { name: 'extras/bomb.bin', data: bomb },
+    { name: 'extras/notes.txt', data: note },
+    { name: 'sessions/s1.jsonl', data: session },
+  ]
+  const unitOf = (name: string): string | undefined => (name.startsWith('extras/') ? name : undefined)
+  const plan = await planZipWrite(entries, {}, unitOf)
+  assert.deepEqual(
+    plan.skipped.map((s) => [s.name, s.unit, s.reason]),
+    [['extras/bomb.bin', 'extras/bomb.bin', 'ratio-too-high']],
+    '超压缩比单元必须整块落 skipped，且原因是机器码',
+  )
+  assert.deepEqual(plan.kept.map((e) => e.name), ['extras/notes.txt', 'sessions/s1.jsonl'])
+  // 按 exporter 的口径把清单写进 manifest（剥掉 extras/ 前缀），包必须仍能被默认解析器读回
+  const manifest = {
+    schemaVersion: 1,
+    extrasSkipped: plan.skipped.map((s) => ({
+      path: s.name.slice('extras/'.length), bytes: s.bytes, reason: s.reason,
+    })),
+  }
+  const zip = zipToBuffer([
+    ...plan.kept,
+    { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest), 'utf8') },
+  ])
+  const archive = parseZip(zip)
+  assert.deepEqual(archive.names().sort(), ['extras/notes.txt', 'manifest.json', 'sessions/s1.jsonl'])
+  const readBack = JSON.parse(Buffer.from(await archive.readEntry('manifest.json')).toString('utf8')) as {
+    extrasSkipped: { path: string; reason: string }[]
+  }
+  assert.equal(readBack.extrasSkipped[0]?.path, 'bomb.bin')
+  assert.equal(readBack.extrasSkipped[0]?.reason, 'ratio-too-high')
+})
+
+test('zip(S3): 不受预算约束的条目永不剔除，但仍计入累计量（否则别的分区吃满上限后 extras 仍被塞进包）', async () => {
+  const bomb = new Uint8Array(2 * 1024 * 1024)
+  const note = new TextEncoder().encode('hello')
+  const entries = [
+    { name: 'sessions/bomb.jsonl', data: bomb },
+    { name: 'extras/note.txt', data: note },
+  ]
+  // 压缩后累计上限收紧到 1 字节：sessions 那条先把它吃满（但不被剔除），
+  // extras 单元随即因 compressed-total-too-large 被剔除。
+  const plan = await planZipWrite(entries, { maxCompressedBytes: 1 }, (name) =>
+    (name.startsWith('extras/') ? name : undefined))
+  assert.deepEqual(plan.kept.map((e) => e.name), ['sessions/bomb.jsonl'], '既有分区的条目一条都不许少')
+  assert.equal(plan.skipped.length, 1)
+  assert.equal(plan.skipped[0]?.reason, 'compressed-total-too-large')
+})
+
+test('zip(S3): 单文件超限与条目超限同样按单元剔除（单元原子）', async () => {
+  const small = new TextEncoder().encode('x')
+  const big = new TextEncoder().encode('0123456789')
+  const planSingle = await planZipWrite(
+    [{ name: 'extras/big.bin', data: big }, { name: 'extras/small.txt', data: small }],
+    { maxSingleBytes: 4 },
+    (name) => (name === 'extras/big.bin' || name === 'extras/small.txt' ? 'extras:unit' : undefined),
+  )
+  assert.equal(planSingle.skipped[0]?.reason, 'single-too-large')
+  assert.deepEqual(planSingle.kept, [], '单元内一条超限 ⇒ 整单元不进包')
+
+  const planCount = await planZipWrite(
+    [{ name: 'extras/a.txt', data: small }, { name: 'extras/b.txt', data: small }],
+    { maxEntries: 1 },
+    (name) => (name.startsWith('extras/') ? 'extras:unit' : undefined),
+  )
+  assert.equal(planCount.skipped[0]?.reason, 'too-many-entries')
 })

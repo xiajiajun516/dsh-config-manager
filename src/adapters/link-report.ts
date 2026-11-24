@@ -20,6 +20,8 @@ const REASON_KEY: Record<SkippedLink['reason'], string> = {
   broken: 'adapter.linkReason.broken',
   unreadable: 'adapter.linkReason.unreadable',
   'too-deep': 'adapter.linkReason.tooDeep',
+  // extras：按分区策略不跟随链接（内容不带走，结构进 extras/symlinks.json）
+  link: 'adapter.linkReason.link',
 }
 
 /** 单条原因下最多列出的路径数（其余折叠为计数，避免把报告撑爆） */

@@ -311,6 +311,124 @@ async function publishTmp(tmp: string, target: string): Promise<void> {
   }
 }
 
+/* ---------------- 写出侧体积复核（extras 计划 §3h / RT4-2） ---------------- */
+
+/** 写侧复核的跳过原因码（机器码；人不读这些串，界面/报告按码翻译）。 */
+export type ZipBudgetSkipReason =
+  | 'single-too-large'
+  | 'ratio-too-high'
+  | 'compressed-total-too-large'
+  | 'uncompressed-total-too-large'
+  | 'too-many-entries';
+
+/** 一个被写侧复核剔除的**预算单元**（单元原子：任一条超限则整单元不进包）。 */
+export interface ZipBudgetSkip {
+  /** 触发剔除的代表条目名（`name` 原样，调用方按需剥前缀） */
+  name: string;
+  /** 该条目所属的预算单元（`unitOf` 的返回值） */
+  unit: string;
+  /** 该单元原始字节合计 */
+  bytes: number;
+  /** 原因码 */
+  reason: ZipBudgetSkipReason;
+}
+
+/** `planZipWrite` 的产出 = 保留的条目 + 剔除清单 + 复核后的累计量。 */
+export interface ZipWritePlan {
+  kept: ZipWriteEntry[];
+  skipped: ZipBudgetSkip[];
+  /** 保留条目的解压后累计字节 */
+  bytes: number;
+  /** 保留条目的压缩数据累计字节 */
+  compressedBytes: number;
+}
+
+/** 条目 → 预算单元；返回 `undefined` 表示该条目**不受预算约束**（既有分区用这个形态）。 */
+export type ZipUnitOf = (name: string) => string | undefined;
+
+/**
+ * 写侧预算复核（计划 §3h / RT4-2）：把「默认解析器读不回」的单元在**组装 manifest / checksums
+ * 之前**剔掉，让包仍然可交付、可 `parseZip` 读回。
+ *
+ * 为什么需要一次额外的压缩度量：压缩比只有压完才知道，而 manifest 与 checksums 必须在写盘前定稿
+ * （读侧按 checksums 逐条校验，少一条就是坏包）。代价 = 被复核的条目压缩两遍（本函数度量一遍、
+ * `writeZip` 写一遍）；调用方**只在本包真的含 extras 条目时**才调用，既有分区零开销。
+ *
+ * 边界语义（三条，缺一条就会改坏既有行为）：
+ *  1) `unitOf(name) === undefined` 的条目**永不剔除**，但仍计入累计体积 / 条目数 —— 否则
+ *     「别的分区已经吃满 500 MiB」会被复核当成 0，再把 extras 塞进去凑出读不回的包；
+ *  2) 单元原子：单元内任一条超限 ⇒ 整单元剔除（与 `FileCollectionAdapter` 的字节闸门同口径）；
+ *  3) 上限只从 `DEFAULT_ZIP_SAFETY_LIMITS`（读侧唯一来源）派生，`limits` 只允许**收紧**。
+ */
+export async function planZipWrite(
+  entries: ZipWriteEntry[],
+  limits: ZipSafetyLimits = {},
+  unitOf: ZipUnitOf = () => undefined,
+): Promise<ZipWritePlan> {
+  const max = { ...DEFAULT_ZIP_SAFETY_LIMITS, ...limits };
+  interface Group { unit: string | undefined; items: ZipWriteEntry[]; sizes: number[]; compressed: number[]; bytes: number }
+  const groups: Group[] = [];
+  const byUnit = new Map<string, Group>();
+  for (const entry of entries) {
+    const unit = unitOf(entry.name);
+    if (unit === undefined) {
+      groups.push({ unit: undefined, items: [entry], sizes: [], compressed: [], bytes: 0 });
+      continue;
+    }
+    let group = byUnit.get(unit);
+    if (group === undefined) {
+      group = { unit, items: [], sizes: [], compressed: [], bytes: 0 };
+      byUnit.set(unit, group);
+      groups.push(group);
+    }
+    group.items.push(entry);
+  }
+  // 度量：逐条压缩只为拿 compressedSize，压缩结果**不留存**（否则整包驻留内存，退回到 t46 之前）
+  for (const group of groups) {
+    for (const item of group.items) {
+      const data = Buffer.isBuffer(item.data) ? item.data : Buffer.from(item.data);
+      group.sizes.push(data.length);
+      group.bytes += data.length;
+      group.compressed.push((await deflateRawAsync(data)).length);
+    }
+  }
+
+  const kept: ZipWriteEntry[] = [];
+  const skipped: ZipBudgetSkip[] = [];
+  let bytes = 0;
+  let compressedBytes = 0;
+  let count = 0;
+  for (const group of groups) {
+    const unitBytes = group.bytes;
+    const unitCompressed = group.compressed.reduce((sum, n) => sum + n, 0);
+    let reason: ZipBudgetSkipReason | null = null;
+    let index = 0;
+    if (group.unit !== undefined) {
+      for (let i = 0; i < group.items.length; i += 1) {
+        const size = group.sizes[i] ?? 0;
+        const compressed = group.compressed[i] ?? 0;
+        if (size > max.maxSingleBytes) { reason = 'single-too-large'; index = i; break; }
+        if (compressed > 0 && size / compressed > max.maxRatio) { reason = 'ratio-too-high'; index = i; break; }
+      }
+      if (reason === null) {
+        if (count + group.items.length > max.maxEntries) reason = 'too-many-entries';
+        else if (bytes + unitBytes > max.maxTotalBytes) reason = 'uncompressed-total-too-large';
+        else if (compressedBytes + unitCompressed > max.maxCompressedBytes) reason = 'compressed-total-too-large';
+      }
+    }
+    if (reason !== null && group.unit !== undefined) {
+      const sample = group.items[index] ?? group.items[0]!;
+      skipped.push({ name: sample.name, unit: group.unit, bytes: unitBytes, reason });
+      continue;
+    }
+    for (const item of group.items) kept.push(item);
+    bytes += unitBytes;
+    compressedBytes += unitCompressed;
+    count += group.items.length;
+  }
+  return { kept, skipped, bytes, compressedBytes };
+}
+
 /* ---------------- 读取 ---------------- */
 
 const EOCD_SIG = Buffer.from([0x50, 0x4b, 0x05, 0x06]);

@@ -5,7 +5,7 @@
  * HostContext 是 m3 定义、m5 实现的 DSH Service 门面（研究报告 §3.2 的叶子方法最小集），
  * 测试用内存 mock 即可驱动完整导出→导入往返。
  */
-import type { EncryptionInfo, Manifest, SectionId, WorkspaceRecord } from '../schema/types.ts';
+import type { EncryptionInfo, Manifest, ManifestExtrasSkipped, SectionId, WorkspaceRecord } from '../schema/types.ts';
 import type { TombstoneKind } from '../schema/tombstones.ts';
 import type { MutationLockPort } from '../utils/env-lock.ts';
 import type { RecursiveListing } from '../utils/recursive-walk.ts';
@@ -62,6 +62,23 @@ export interface ExportSection<T = unknown> {
   files?: { relativePath: string; data: Uint8Array }[];
   counts: Record<string, number>;
   warnings: string[];
+  /**
+   * 预算超限清单（`manifest.extrasSkipped` 的产出源；当前只有 extras 分区会给）。
+   *
+   * 为什么挂在 section 上而不是让 adapter 直接写 manifest：manifest 由 exporter 组装
+   * （`buildManifest`），adapter 拿不到它；section 是两者之间**已有**的那条数据通道，
+   * 多一条通道就等于多一处「谁说了算」。
+   */
+  extrasSkipped?: ManifestExtrasSkipped[];
+  /**
+   * 包内**元数据**条目（当前只有 extras 的 `symlinks.json` / `excluded.json`）。
+   *
+   * 为什么不塞进 `files`：`files` 的相对路径就是 home 相对路径，用户自己的顶层
+   * `symlinks.json` 与包内载体同名 —— 一旦混在 `files` 里，两者按构造就分不开
+   * （计划 §3b：元数据按**固定相对路径**识别，同名用户文件不得被遮蔽）。分开放之后，
+   * `files` 里出现的每一个名字都仍然是「用户文件」，元数据不参与单元、不参与导入。
+   */
+  metaFiles?: { relativePath: string; data: Uint8Array }[];
 }
 
 /**
@@ -106,6 +123,13 @@ export interface ExportUnit {
   fileCount?: number;
   /** 单元体积（字节；文件类 = 成员文件合计） */
   sizeBytes: number;
+  /**
+   * 超大单元标记（计划 §3o RT16-6）：adapter 侧给出的**可判定**判据，界面据此决定要不要弹确认框。
+   *
+   * 为什么不在 adapter 里弹窗：host 侧不碰界面；而「整棵顶层目录一次点击授权」这件事的确认属于
+   * 视图层（S8/S9）。这里只提供事实（文件数 + 体积），阈值判据留在产生它的 adapter 里。
+   */
+  needsConfirm?: { fileCount: number; sizeBytes: number };
   /** 原子组：必须与本单元同进同出的其它单元 id（如 pnpm-workspace.yaml ↔ patch 文件） */
   lockedWith?: string[];
   /**

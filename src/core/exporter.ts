@@ -17,7 +17,7 @@ import { buildManifest, CHECKSUMS_FILE, MANIFEST_FILE, EXPORTER_NAME } from '../
 import { SECTION_JSON_PATHS, SECTION_FILE_PREFIXES, isFileSection } from '../schema/config.ts';
 import { DEFAULT_SENSITIVE_RELS, refreshVault } from '../security/vault.ts';
 import { isSensitiveHomeRel } from '../utils/paths.ts';
-import { writeZip } from '../utils/zip.ts';
+import { planZipWrite, writeZip } from '../utils/zip.ts';
 import { formatDateOnly } from '../utils/time.ts';
 import { msgOf } from './messages.ts';
 import { sanitizeSectionData } from './section-sanitize.ts';
@@ -437,6 +437,11 @@ export class Exporter {
             count: String(droppedSensitive), sample: droppedSample,
           }));
         }
+        // 包内元数据（extras 的 symlinks.json / excluded.json）：与用户文件分开存放，
+        // 前缀仍由注册表决定 —— 于是 `extras/symlinks.json` 是载体，同名顶层用户文件照常是普通条目。
+        for (const meta of section.metaFiles ?? []) {
+          entries.push({ name: `${prefix}${meta.relativePath}`, data: meta.data });
+        }
         continue;
       }
       const jsonPath = SECTION_JSON_PATHS[section.sectionId];
@@ -446,6 +451,33 @@ export class Exporter {
         data: Buffer.from(stringifyJsonSafe(section.data, { space: 2 }), 'utf8'),
       });
     }
+
+    // 4a. extras 写侧体积复核（计划 §3h / RT4-2）：压缩比只有压完才知道，而 manifest 与 checksums
+    //     必须在写盘前定稿（读侧按 checksums 逐条校验，缺一条就是坏包）。所以在**生成 checksums 之前**
+    //     先度量一遍，把「默认解析器必然拒绝」的 extras 单元整块剔掉，清单交给 manifest.extrasSkipped。
+    //     既有分区（unitOf 返回 undefined）永不剔除，但仍然计入累计量（`planZipWrite` 的边界语义）。
+    //     代价：仅当本包含 extras 条目时，被复核条目压缩两遍（度量 + 写出）；其余分区零开销。
+    const extrasPrefix = SECTION_FILE_PREFIXES.extras ?? 'extras/';
+    // 包内元数据不是单元（计划 §3b）：预算复核不剔除它们，只让它们计入累计量
+    const extrasMetaNames = new Set(
+      (sections.find((s) => s.sectionId === 'extras')?.metaFiles ?? []).map((m) => `${extrasPrefix}${m.relativePath}`),
+    );
+    const extrasPlan = entries.some((e) => e.name.startsWith(extrasPrefix))
+      ? await planZipWrite(entries, {}, (name) => (
+        name.startsWith(extrasPrefix) && !extrasMetaNames.has(name) ? name : undefined))
+      : null;
+    if (extrasPlan !== null && extrasPlan.skipped.length > 0) {
+      entries.splice(0, entries.length, ...extrasPlan.kept);
+    }
+    // 预算跳过清单：收集侧（单文件/累计/条目/长路径）+ 写侧（压缩比）= 同一份 `manifest.extrasSkipped`
+    const extrasSkipped: NonNullable<Manifest['extrasSkipped']> = [
+      ...sections.flatMap((section) => section.extrasSkipped ?? []),
+      ...(extrasPlan?.skipped ?? []).map((skip) => ({
+        path: skip.name.slice(extrasPrefix.length),
+        bytes: skip.bytes,
+        reason: skip.reason,
+      })),
+    ];
 
     // secrets.enc：有加密提供者即生成。includeSecrets=true 时加密真实的凭据原文；
     // 只勾选加密（不导出密钥）时加密空内容占位，备份仍标记 encrypted（导入需密码），
@@ -508,6 +540,8 @@ export class Exporter {
       encryption,
       exportedAt: this.now().toISOString(),
     });
+    // 预算超限清单是「可缺省」字段（计划 §5）：为空即不写，旧包/无 extras 的包字节不变。
+    if (extrasSkipped.length > 0) manifest.extrasSkipped = extrasSkipped;
     entries.push({ name: MANIFEST_FILE, data: Buffer.from(stringifyJsonSafe(manifest, { space: 2 }), 'utf8') });
 
     // 7. 落盘
