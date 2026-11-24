@@ -8678,3 +8678,144 @@ button.profileRowMain:hover {
   justify-content: flex-end;
   padding-top: 8px;
 }
+
+/* ================================================================ §? 覆盖面体检卡（S8）
+ *
+ * 形态判据（计划 §3j / DESIGN.md:418-425）：**整卡不折叠**。卡头常驻标题、三桶计数、
+ * partial 标记与主操作；卡体直接展开，明细表交给 .tableScroll 限高内滚。
+ * 不套 Collapse 的另一个理由写在 DESIGN.md:424-425：折叠容器是 flex 项、自动最小尺寸
+ * = 内容高度，会把内滚明细从高度链里摘出去。 */
+.coverageCard {
+  /* 表格的 min-width 不许把卡撑宽（面板是窄列） */
+  min-width: 0;
+}
+
+/* 卡头：宽窗一行（标题 · 计数 · 徽章 · 刷新）；窄窗允许换行 —— 换行也不折叠 */
+.coverageHead {
+  flex-wrap: wrap;
+  row-gap: var(--cm-sp-2);
+}
+
+.coverageCounts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--cm-sp-4);
+}
+
+.coverageCount {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--cm-sp-2);
+}
+
+.coverageCountLabel {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+.coverageCountValue {
+  font-size: var(--cm-fs-meta);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--cm-text-1);
+}
+
+/* 「未知」不是数字：降一档字重与色阶，避免被当成 0 扫过去（视图模型 known:false 的口径） */
+.coverageCountValue[data-unknown] {
+  font-weight: 600;
+  color: var(--cm-text-3);
+}
+
+/* 合计行（条目 · 字节 · 运行时归属）：沿用 .cellMeta 的元信息口径，这里只补换行 */
+.coverageTotals {
+  flex-wrap: wrap;
+  row-gap: var(--cm-sp-1);
+  margin-bottom: var(--cm-sp-3);
+}
+
+.coverageDot {
+  color: var(--cm-text-3);
+}
+
+.coverageNotices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-1);
+  margin-bottom: var(--cm-sp-3);
+}
+
+.coverageSkipBlock {
+  margin-bottom: var(--cm-sp-4);
+}
+
+/* 跳过原因：只列出现过的码（按条数降序），窄卡里铺成自适应列，不做第二个长列表 */
+.coverageSkipList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: var(--cm-sp-2) var(--cm-sp-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coverageSkipRow {
+  display: flex;
+  align-items: baseline;
+  gap: var(--cm-sp-2);
+  min-width: 0;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-2);
+}
+
+.coverageSkipName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coverageSkipCount {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--cm-text-1);
+}
+
+/* 分页行：range 文案（aria-live 播报）+ 上一页 / 下一页（按钮节点稳定，焦点留在原按钮） */
+.coveragePageRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-sp-2);
+  margin-bottom: var(--cm-sp-2);
+}
+
+/* 条目表：窄窗横向滚动（不把列压成竖排字），路径列允许任意断行 */
+.coverageTable {
+  min-width: 360px;
+}
+
+.coveragePath {
+  word-break: break-all;
+}
+
+/* 单元格内的「跳过原因 + 部分覆盖 / 内容未校验」徽章成一行 */
+.coverageCellRow {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-sp-2);
+}
+
+/* 窄窗（≤420px）：三桶计数单列堆叠，明细表保持横向滚动（计划 §3j :298） */
+@media (max-width: 420px) {
+  .coverageHead {
+    align-items: flex-start;
+  }
+
+  .coverageCounts {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--cm-sp-1);
+  }
+}

@@ -33,6 +33,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
 import { toast } from '../common/toast-store.ts'
 import { runStore, type RecoveryStoreSlice } from '../run-store.ts'
 import type { CrashReport, IncidentApi, RescueStatus } from './incident-api.ts'
+import { CoverageAuditCard } from './CoverageAuditCard.tsx'
 import { IncompleteCopiesSection } from './IncompleteCopiesSection.tsx'
 import { SessionHealthCard } from './SessionHealthCard.tsx'
 import type { LayoutRecoveryApi } from './recovery-api.ts'
@@ -846,10 +847,15 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
         </Card>
       )}
 
-      {/* —— 诊断三块（缺省只展开磁盘占用；另两块缺省收起，摘要与开关留在标题行）——
+      {/* —— 诊断四块（磁盘占用与覆盖面体检常显；会话体检与回滚卡缺省收起，摘要与开关留在标题行）——
            磁盘占用与清理（m-disk-usage）：三条硬边界一字不动（候选集只有可重建区 + 显式勾选的过期导出；snapshots/sync 永不在候选集；
            界面数字由渲染行现算）—— 实现全在 DiskUsageCard 与 ui/disk-usage-view.ts 里。 */}
       <DiskUsageCard api={props.diskApi} />
+
+      {/* S8：覆盖面体检（只读）—— 紧跟磁盘占用：一张说「盘上有什么」，一张说「哪些会被带走」，
+           用户问「我的东西都带上了吗」时两条答案同屏。整卡**不折叠**（计划 §3j + DESIGN.md:418-425：
+           计数是结论、明细是证据，且折叠容器会把内滚明细从高度链里摘出去），故这里没有 FoldToggle。 */}
+      <CoverageAuditCard api={props.diskApi} />
 
       {/* T5：会话体检（只读）—— 与「我的对话去哪了」是同一件事，故与事故恢复同屏（卡内缺省收起） */}
       <SessionHealthCard recoveryApi={recoveryApi} t={t} copyT={props.copyT} diskApi={props.diskApi} />

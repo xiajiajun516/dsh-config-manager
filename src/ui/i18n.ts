@@ -530,6 +530,11 @@ export const uiZh = {
   // —— 覆盖面体检（S7：src/ui/coverage-audit-view.ts 的视图模型键）——
   // 三桶 + 运行时归属：dynamic 单列，绝不并进 unknown（「归属不明」与「运行时才算得出」是两件事）
   'coverageAudit.title': '覆盖面体检',
+  // 卡头常驻的动作与状态（S8：这张卡不折叠，读不到 ≠ 零条目）
+  'coverageAudit.refresh': '重新体检',
+  'coverageAudit.loading': '正在体检…',
+  'coverageAudit.loadFailed': '体检失败',
+  'coverageAudit.error.unreadable': '读不到 DSH 主目录，这次体检没有结果',
   'coverageAudit.covered': '已覆盖',
   'coverageAudit.skipped': '已跳过',
   'coverageAudit.unknown': '未知',
@@ -546,6 +551,9 @@ export const uiZh = {
   'coverageAudit.group.skips': '跳过原因',
   'coverageAudit.group.skipsPage': '跳过原因（仅当前页）',
   'coverageAudit.group.entries': '条目',
+  // 明细表列头（路径与分类；跳过原因列复用 group.skips，字节列复用 bytes）
+  'coverageAudit.col.path': '路径',
+  'coverageAudit.col.bucket': '分类',
   // 空态分两种：没跑过体检 ≠ 跑过但确实零条目
   'coverageAudit.empty.notRun': '还没有跑过体检',
   'coverageAudit.empty.noEntries': '这次体检没有任何条目',
@@ -570,6 +578,8 @@ export const uiZh = {
   'coverageAudit.skip.dotGit': '版本库元数据',
   'coverageAudit.skip.envOverride': '被环境变量覆盖',
   'coverageAudit.skip.sameContent': '内容与本机相同',
+  // 跳过条数对不上具体码时的那一档（视图模型 unattributed），不许悄悄丢掉
+  'coverageAudit.skip.unattributed': '未标注跳过原因',
   // 对比：四桶（新增/移除/变更/未变）+ 无哈希单列一组
   'coverageAudit.compare.title': '对比结果',
   'coverageAudit.compare.added': '新增',
@@ -1079,6 +1089,10 @@ export const uiEn: Record<UiTextKey, string> = {
   'run.restoreProgressLost': 'The restore task finished or exceeded its retention window; progress cannot be recovered',
   // — Coverage audit (S7; view-model keys of src/ui/coverage-audit-view.ts) —
   'coverageAudit.title': 'Coverage audit',
+  'coverageAudit.refresh': 'Run audit again',
+  'coverageAudit.loading': 'Running the audit…',
+  'coverageAudit.loadFailed': 'Audit failed',
+  'coverageAudit.error.unreadable': 'The DSH home directory could not be read, so this audit has no result',
   'coverageAudit.covered': 'Covered',
   'coverageAudit.skipped': 'Skipped',
   'coverageAudit.unknown': 'Unknown',
@@ -1094,6 +1108,8 @@ export const uiEn: Record<UiTextKey, string> = {
   'coverageAudit.group.skips': 'Skip reasons',
   'coverageAudit.group.skipsPage': 'Skip reasons (current page only)',
   'coverageAudit.group.entries': 'Entries',
+  'coverageAudit.col.path': 'Path',
+  'coverageAudit.col.bucket': 'Bucket',
   'coverageAudit.empty.notRun': 'No audit has run yet',
   'coverageAudit.empty.noEntries': 'This audit found no entries',
   'coverageAudit.page.range': 'Entries {from}–{to} of {total}',
@@ -1114,6 +1130,7 @@ export const uiEn: Record<UiTextKey, string> = {
   'coverageAudit.skip.dotGit': 'Version control metadata',
   'coverageAudit.skip.envOverride': 'Overridden by an environment variable',
   'coverageAudit.skip.sameContent': 'Content identical to this machine',
+  'coverageAudit.skip.unattributed': 'Skip reason not recorded',
   'coverageAudit.compare.title': 'Comparison',
   'coverageAudit.compare.added': 'Added',
   'coverageAudit.compare.removed': 'Removed',
