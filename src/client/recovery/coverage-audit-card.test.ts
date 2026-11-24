@@ -89,6 +89,10 @@ test('S8 装配顺序与分页口径：runCoverageAudit → summary → slice �
   // 跳过原因只能是本页口径
   assert.ok(CARD.includes("summarizeSkips(report?.entries, { scope: 'page' })"), '跳过原因统计必须声明 page 口径');
   assert.ok(CARD.includes("t(skips.titleKey)"), '跳过原因标题必须走视图模型给的键（含「仅当前页」）');
+  assert.ok(
+    CARD.includes('skips.rows.length > 0 || unattributed'),
+    '跳过原因块必须也在「只有未标注条数」时出现（否则整页无 skip code 时这块被吞掉）',
+  );
   assert.ok(CARD.includes("t(summary.scopeNoteKey)"), '条目级口径说明必须由视图模型给键并渲染');
 });
 

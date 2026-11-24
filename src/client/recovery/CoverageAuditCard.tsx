@@ -232,7 +232,9 @@ export function CoverageAuditCard({ api }: CoverageAuditCardProps) {
             </div>
           )}
 
-          {skips.rows.length > 0 && (
+          {/* 块的存在条件是「有明细或有未标注条数」：整页都无 skip code 时 unattributed 仍为真，
+              只判 rows.length 会把「跳过了但没记原因」整块吞掉（诚实性缺口）。 */}
+          {(skips.rows.length > 0 || unattributed) && (
             <div className={css.coverageSkipBlock}>
               <div className={css.groupLabel}>{t(skips.titleKey)}</div>
               <ul className={css.coverageSkipList}>
