@@ -84,6 +84,9 @@ interface ScanCache {
 }
 let scanCache: ScanCache | null = null;
 
+/** 预热只排期一次（见 `scheduleAttachmentRefWarmup`）：多档案/多实例共享同一进程时不叠加。 */
+let warmupScheduled = false;
+
 /**
  * 归属扫描的日志条数上限（预览富化用）。
  *
@@ -94,18 +97,31 @@ const ENRICH_MAX_LOGS = 2000;
 
 async function scanKeyOf(ctx: HostContext, logs: readonly string[]): Promise<string | null> {
   const mtime = ctx.fs.mtimeMs;
-  if (mtime === undefined) return null;
+  const statInfo = ctx.fs.statInfo;
+  /**
+   * 键的取法（同一份语义，两条通道）：`mtimeMs` 优先，缺它就退回 `statInfo` 的 `mtime+size`。
+   *
+   * 为什么必须有退路：宿主门面的 `mtimeMs` 是**可选**能力（types.ts 的 FileSystemFacade）。
+   * 它缺席时旧实现直接返回 `null` ⇒ 进程内 TTL 记忆与「mtime 未变就跳过解码」同时失效，
+   * 于是**每次**预览都要重新解压整库日志（本机实测 8.7 s，用户报障「历史对话分区加载慢」）。
+   * `statInfo` 是另一条可选能力，绝大多数宿主都有；两条都没有才真的没法算键。
+   */
+  if (mtime === undefined && statInfo === undefined) return null;
   const parts: string[] = [];
+  const keyOf = async (posix: string): Promise<string | null> => {
+    try {
+      if (statInfo !== undefined) {
+        const info = await statInfo.call(ctx.fs, posix);
+        return info === null ? null : `${posix}:${String(info.mtimeMs)}:${String(info.size)}`;
+      }
+      return `${posix}:${String(await mtime!.call(ctx.fs, posix))}`;
+    } catch {
+      return null;
+    }
+  };
   for (let i = 0; i < logs.length; i += READ_BATCH) {
     const batch = logs.slice(i, i + READ_BATCH);
-    const times = await Promise.all(batch.map(async (rel) => {
-      const posix = toPosixRel(rel);
-      try {
-        return `${posix}:${String(await mtime.call(ctx.fs, posix))}`;
-      } catch {
-        return null;
-      }
-    }));
+    const times = await Promise.all(batch.map(async (rel) => keyOf(toPosixRel(rel))));
     for (const part of times) {
       if (part === null) return null;
       parts.push(part);
@@ -117,6 +133,40 @@ async function scanKeyOf(ctx: HostContext, logs: readonly string[]): Promise<str
 /** 测试用：清空引用面缓存。生产失效只靠 mtime 键与 TTL，不靠这里。 */
 export function resetAttachmentsScanCache(): void {
   scanCache = null;
+}
+
+/**
+ * 挂载后在**后台**把引用面索引建好（一次会话库全扫），让用户第一次点开预览就走增量通道。
+ *
+ * 为什么需要：抽引用面必须整份解压日志（本机 301 MB / 42 万帧约 7–9 s，纯 CPU），
+ * 而这份索引恰恰是预览里最慢的一段 —— 用户第一次打开「历史对话」要等它。落盘缓存只保证
+ * **第二次**起变快，第一次仍要等；在挂载后空闲时先算一遍，就把这 7–9 s 挪到了用户看不见的地方。
+ *
+ * 四条纪律：
+ * 1. **延后 + 让路**：延迟 `delayMs`（缺省 10 s）才动手，避开插件挂载时的启动高峰；
+ *    `timer.unref()` 不让它拖住进程退出。
+ * 2. **只做一次**：进程内一个布尔锁；重复挂载（多档案/多实例）不叠加。
+ * 3. **绝不失败**：任何异常都吞掉（缓存只是加速，不是事实来源）；读不到日志就什么也不做。
+ * 4. **可关**：`DCM_DISABLE_PREVIEW_WARMUP=1` 直接不排期（测试与排查时用）。
+ */
+export function scheduleAttachmentRefWarmup(ctx: HostContext, delayMs = 10_000): void {
+  if (warmupScheduled) return;
+  warmupScheduled = true;
+  if (process.env['DCM_DISABLE_PREVIEW_WARMUP'] === '1') return;
+  const timer = setTimeout(() => {
+    void (async () => {
+      try {
+        const listing = await listFilesDetailed(ctx.fs, 'sessions');
+        const logs = listing.paths.filter((rel) => isSessionLogFileName(toPosixRel(rel).split('/').pop() ?? ''));
+        if (logs.length === 0 || logs.length > ENRICH_MAX_LOGS) return;
+        await loadRefIndex(ctx, logs);
+      } catch {
+        /* 预热失败不影响任何功能：预览仍会自己扫一遍 */
+      }
+    })();
+  }, delayMs);
+  // 不让排队中的预热拖住建进程退出（Node 与宿主都不该等它）
+  (timer as unknown as { unref?: () => void }).unref?.();
 }
 
 /**

@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AttachmentsAdapter, resetAttachmentsScanCache } from './attachments.ts';
+import { AttachmentsAdapter, resetAttachmentsScanCache, scheduleAttachmentRefWarmup } from './attachments.ts';
 import { makeContext } from './test-helpers.ts';
 import { ATTACHMENT_CACHE_REL } from './attachment-index-cache.ts';
 import { zhMsg } from '../core/messages.ts';
@@ -356,3 +356,50 @@ test('P1-9 拿不到 mtime ⇒ 不写缓存（不能靠猜的时间做失效键�
   assert.equal(await ctx.fs.exists(ATTACHMENT_CACHE_REL), false, '时间不可读时宁可不缓存');
 });
 
+
+test('P1-10 宿主没有 mtimeMs 时：用 statInfo 的 mtime+size 计算键 ⇒ 进程内记忆仍然生效', { skip: !CAPABLE }, async () => {
+  const ctx = await makeFixture();
+  const put = 'sessions/proj-1/sess-1/session.jsonl';
+  const put2 = 'sessions/proj-1/sess-2/session.jsonl';
+  // 模拟「门面只有 statInfo、没有 mtimeMs」的宿主：mtimeMs 从实例上抹掉
+  Object.defineProperty(ctx.fs, 'mtimeMs', { value: undefined, configurable: true });
+  const statInfo = async (rel: string): Promise<{ size: number; mtimeMs: number } | null> => {
+    const data = ctx.fs.files.get(`${ctx.fs.homeDir}/${rel}`) ?? ctx.fs.files.get(rel);
+    if (data === undefined) return null;
+    return { size: data.byteLength, mtimeMs: rel === put ? 1_000 : rel === put2 ? 2_000 : 5_000 };
+  };
+  ctx.fs.statInfo = statInfo;
+
+  let sessionReads = 0;
+  const realRead = ctx.fs.readFile.bind(ctx.fs);
+  ctx.fs.readFile = async (rel: string) => {
+    if (rel.startsWith('sessions/')) sessionReads += 1;
+    return realRead(rel);
+  };
+
+  const adapter = new AttachmentsAdapter();
+  await adapter.preview(ctx, { includeSecrets: false });
+  assert.equal(sessionReads, 2, '首轮如实读两份日志');
+  const afterFirst = sessionReads;
+  await adapter.preview(ctx, { includeSecrets: false });
+  assert.equal(sessionReads, afterFirst, '第二次预览必须命中记忆（旧实现这里会重扫整库，实测 8.7 s）');
+});
+
+test('P1-11 挂载预热：排期一次、后台建好索引 ⇒ 用户第一次预览就不必解压整库', { skip: !CAPABLE }, async () => {
+  const ctx = await makeFixture();
+  ctx.fs.setMtime('sessions/proj-1/sess-1/session.jsonl', 1_000);
+  ctx.fs.setMtime('sessions/proj-1/sess-2/session.jsonl', 2_000);
+  let sessionReads = 0;
+  const realRead = ctx.fs.readFile.bind(ctx.fs);
+  ctx.fs.readFile = async (rel: string) => {
+    if (rel.startsWith('sessions/')) sessionReads += 1;
+    return realRead(rel);
+  };
+  scheduleAttachmentRefWarmup(ctx, 0);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  const afterWarmup = sessionReads;
+  assert.equal(afterWarmup, 2, '预热把两份日志读了一遍');
+  const adapter = new AttachmentsAdapter();
+  await adapter.preview(ctx, { includeSecrets: false });
+  assert.equal(sessionReads, afterWarmup, '预热后再预览：一次日志字节都不读');
+});

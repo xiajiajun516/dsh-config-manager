@@ -412,4 +412,13 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
 - **失效点两处**：导出包写出成功之后（`src/core/exporter.ts:553`）与导入执行收尾
   （`src/core/analyzer.ts:1028`，仅当 `extrasGate.willWrite` 为真）。导入 `extras` 会改变 home
   顶层的「已认领 / 未认领」分布，不失效会把旧结论继续返回；CLI 一次性进程固定 `cache:null`，不落跨进程缓存。
+- **预览成本（只读路径）**：文件类分区的 `preview()` 共用 `collect()` 的 `mode:'size'` —— 单元分组后按
+  `previewStatConcurrency = 16`（`src/adapters/file-collection.ts:91`）并发 `statInfo`→`statSize` 预取，命中即用
+  `EMPTY_DATA` + `contentHash:''`，未命中才回 `readMember`；**内容模式不预取**（真实导出会把整分区字节驻留内存）。
+  实测 20k 次 stat：串行 2356 ms / 16 路 908 ms / 24 路 841 ms（16 路已拿到绝大部分收益）。
+- **附件引用面预热**：`scheduleAttachmentRefWarmup(ctx, 10_000)`（`src/adapters/attachments.ts`，由
+  `src/routes/index.ts` 的 `buildRoutes()` 触发）在启动 10 s 后用 `unref()` 定时器跑一次，
+  `DCM_DISABLE_PREVIEW_WARMUP=1` 可关；`scanKeyOf()` 走双通道（`mtimeMs` 优先，缺它退回 `statInfo` 的
+  `mtime+size`）⇒ 宿主不提供 `mtimeMs`（可选能力）时进程内记忆与 mtime 增量仍然成立。同机实测：附件冷 8680 → 660 ms、
+  暖 139 ms；extras 预览 7.4 → 1.7 s（另有 30 s `EXTRAS_PREVIEW_MEMO_MS` 记忆覆盖重复打开）。
 

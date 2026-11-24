@@ -233,8 +233,16 @@ const EXTRAS_STAT_CONCURRENCY = 24;
 /** 内容读取并发：比 stat 低一档，避免几万文件同时进内存/占句柄 */
 const EXTRAS_READ_CONCURRENCY = 8;
 
-/** 预览记忆 TTL（只读预览，真实落盘以 `export()` 为准；见 `preview()` 注释） */
-const EXTRAS_PREVIEW_MEMO_MS = 3_000;
+/**
+ * 预览记忆 TTL（只读预览，真实落盘以 `export()` 为准；见 `preview()` 注释）。
+ *
+ * 从 3 s 提到 30 s 的原因：一次预览要遍历整个 home（本机 56,863 个文件、约 1.7–2.9 s），
+ * 而用户在界面上「切页 / 关掉再打开 / 改别的分区勾选再看」的间隔普遍超过 3 s —— 记忆等于没生效，
+ * 每次回来看附加文件都要重新走一遍遍历。30 s 覆盖的是一次连续操作的全部停留时间，
+ * 又短到「用户改了磁盘上的东西再回来」时不会看到明显陈旧值（且 `export()` 永远现算并清空记忆，
+ * 真实导出前的体积判定绝不会命中这份记忆）。
+ */
+const EXTRAS_PREVIEW_MEMO_MS = 30_000;
 
 /** 只读预览里每个成员的载荷（与 `size` 模式同口径：不读内容 ⇒ 空载荷） */
 const EMPTY_BYTES = new Uint8Array(0);

@@ -599,9 +599,10 @@ test('预览记忆：超 TTL 自动失效（不把过期体积一直当现值）
   try {
     await adapter.preview(ctx, { includeSecrets: false });
     const calls = io.readdirCalls.length;
-    now += 3_001;
+    // TTL = 30 s（见 EXTRAS_PREVIEW_MEMO_MS 注释：3 s 时用户「切页再回来」基本必然过期）
+    now += 30_001;
     await adapter.preview(ctx, { includeSecrets: false });
-    assert.ok(io.readdirCalls.length > calls, '超过 3 s 必须重算');
+    assert.ok(io.readdirCalls.length > calls, '超过 TTL 必须重算');
   } finally {
     Date.now = clock;
   }

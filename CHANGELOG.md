@@ -50,6 +50,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 - 覆盖面体检不再因为「这台机器上的文件太多」直接报错：条目再多也能正常打开报告，界面照旧只显示一页并如实标出总条数与剩余条数。
   The coverage check no longer fails just because this machine has a lot of files: any number of entries now opens the report normally, still paginated, with the true total and how many are left.
+- 打开「历史对话」与「附件」分区不再要等近十秒：文件体积改为有界并发统计，附件引用面在启动后后台预热一次，首次打开由 8.7 秒降到 0.7 秒左右，之后即时。
+  Opening the Sessions and Attachments sections no longer takes the better part of ten seconds: file sizes are now measured with bounded concurrency and the attachment reference index is warmed once in the background after startup, taking the first open from 8.7s to about 0.7s and later opens down to instant.
 - 打开「附加文件」的选择器不再干等几秒：整棵目录的枚举与体积统计改为并行，重复打开时直接复用刚刚算过的结果。
   Opening the extras picker no longer stalls for seconds: directory enumeration and size accounting now run in parallel, and reopening reuses the result computed moments ago.
 - 导出完成后，报告顶部的「已包含 / 未包含 / 不含密钥 / 已脱敏」标签不再贴着面板左边框，与下方正文左缘对齐。
