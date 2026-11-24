@@ -119,7 +119,7 @@ test('离线分区清单：注册表所有分区都必须显式归类（可收�
 
 test('resolveFileTarget：文件类分区都有明确根（$DSH_HOME 内，或系统 home 根的那两个分区）', () => {
   // 文件本来就在 $DSH_HOME 根的分区：AGENTS.md / 插件自有文件白名单
-  const HOME_ROOT_SECTIONS: readonly SectionId[] = ['agentInstructions', 'pluginFiles'];
+  const HOME_ROOT_SECTIONS: readonly SectionId[] = ['agentInstructions', 'pluginFiles', 'extras'];
   // **系统 home 为根**的分区（第三方插件数据）：$DSH_HOME 之外的第二个根，见 backup.ts 的 fsForSection
   const OS_HOME_SECTIONS: readonly SectionId[] = ['pluginData', 'pluginAssets'];
   const ctx = {

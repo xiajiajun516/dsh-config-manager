@@ -446,6 +446,25 @@ test('校验：pluginFiles 分区拒绝（任意文件直通，禁止进入市�
   assert.match(res.errors.join(), /pluginFiles/);
 });
 
+test('校验：extras 分区拒绝（任意文件直通 + 无内容过滤，禁止进入市场）', () => {
+  const settingsJson = JSON.stringify({ version: 1, namespaces: {} });
+  const entries: ZipWriteEntry[] = [
+    { name: 'config/settings.json', data: Buffer.from(settingsJson) },
+    { name: 'extras/notes.txt', data: Buffer.from('arbitrary bytes') },
+  ];
+  const manifest = {
+    schemaVersion: 1, exporter: { name: 'X', version: '1' },
+    source: { dshVersion: '1', platform: 'linux', arch: 'x64' },
+    exportedAt: new Date().toISOString(), sections: { settings: true, extras: true },
+    security: { containsSecrets: false, encrypted: false, encryption: null },
+  };
+  entries.push({ name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest)) });
+  const zip = Buffer.from(zipToBuffer(entries));
+  const res = validateMarketItem('foo', makeItemManifest('foo', zip, ['settings', 'extras']), zip);
+  assert.equal(res.status, 'invalid');
+  assert.match(res.errors.join(), /extras/);
+});
+
 test('校验：self 分区拒绝（本地环境专属，禁止进入市场）', () => {
   const settingsJson = JSON.stringify({ version: 1, namespaces: {} });
   const entries: ZipWriteEntry[] = [

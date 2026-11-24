@@ -24,6 +24,7 @@ import { SessionsAdapter } from './sessions.ts';
 import { AttachmentsAdapter } from './attachments.ts';
 import { SelfAdapter } from './self.ts';
 import { PluginDataAdapter } from './plugin-data.ts';
+import { ExtrasAdapter } from './extras.ts';
 
 export interface AdapterRegistryOptions {
   /** settings namespace 清单（宿主从 settings.yaml 顶层 key 解析注入；缺省 [] → settings/ui/credentials 为空） */
@@ -80,6 +81,9 @@ export function createAdapters(options: AdapterRegistryOptions = {}): ConfigAdap
     // 顺序反了不会报错，只会静默把所有会话都当成「未收窄」的全集。
     adapters.push(new AttachmentsAdapter());
   }
+  // extras（附加文件）：**必须排最后** —— 计划 D9 的扫描顺序就是本数组顺序（core/exporter.ts:331），
+  // 它只收「未被其它分区归属」的条目，排在前面会让归属判定与收集顺序互相打脸。
+  adapters.push(new ExtrasAdapter());
   return adapters;
 }
 
@@ -101,6 +105,7 @@ export { CredentialsAdapter, defaultCredentialRefs } from './credentials.ts';
 export { PluginFilesAdapter, DEFAULT_PLUGIN_FILE_WHITELIST } from './plugin-files.ts';
 export { SessionsAdapter } from './sessions.ts';
 export { AttachmentsAdapter } from './attachments.ts';
+export { ExtrasAdapter, isExtrasMemberRel } from './extras.ts';
 export { SelfAdapter, SELF_CONFIG_FILES } from './self.ts';
 export { PluginDataAdapter, type PluginDataAdapterOptions, type PluginDataEntry } from './plugin-data.ts';
 export { FileCollectionAdapter } from './file-collection.ts';

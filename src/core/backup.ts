@@ -148,6 +148,9 @@ const FILE_BASES: Partial<Record<SectionId, string>> = {
   sessions: 'sessions',
   // P1：附件库（宿主 attachments 服务的存储根，$DSH_HOME 内）
   attachments: 'attachments',
+  // 附加文件：baseDir '' = home 根，ref 是**完整的 home 相对路径**
+  // （未被其它分区归属的顶层条目，如 notes/ 或 todo.md）
+  extras: '',
   self: 'dsh-config-manager',
 };
 
@@ -403,6 +406,7 @@ async function engineSnapshotEntry(ctx: HostContext, target: SnapshotTarget): Pr
     case 'pluginAssets':
     case 'sessions':
     case 'attachments':
+    case 'extras':
     case 'self': {
       // 门面按分区选：pluginData / pluginAssets 在系统 home 根（见 fsForSection 的说明）
       const fsFacade = fsForSection(ctx, target.adapter);

@@ -35,6 +35,19 @@ export {
   ImportNotConfirmedError, ImportFailedError,
 } from './types.ts';
 export type * from './types.ts';
+/* —— 覆盖审计报告（extras 计划 S1，§3k.1 冻结接口；parser 只做纯形状校验） —— */
+export {
+  parseAuditReport,
+  type AuditReport, type AuditSectionCoverage, type ParseAuditReportResult,
+} from '../schema/audit-report.ts';
+export type {
+  CoverageBucket, CoverageEntry, SkipCode,
+} from '../schema/coverage-map.ts';
+export {
+  runCoverageAudit, AUDIT_LIMITS, emptyBuckets, emptySections,
+  type AuditClock, type AuditFs, type AuditLimits,
+} from './coverage-audit.ts';
+
 
 /* —— 会话路径映射（issue #45：一条映射同时作用于 workspace.path 与会话首帧 cwd） —— */
 export { applyPathMapping, type PathMappingRule } from './path-mapping.ts';

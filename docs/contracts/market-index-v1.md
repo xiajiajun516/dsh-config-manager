@@ -128,12 +128,12 @@ dsh-config-market/
 
 ## 5. 分区（sections）全集与 config.zip 内部结构
 
-**合法分区 id 全集（18 个）**：
+**合法分区 id 全集（19 个）**：
 
 ```
 settings, ui, providers, plugins, mcp, prompts,
 skills, agentPresets, agentInstructions, workspaces, pluginFiles,
-credentialsStatus, secrets, sessions, self, pluginData, pluginAssets, attachments
+credentialsStatus, secrets, sessions, self, pluginData, pluginAssets, attachments, extras
 ```
 
 **config.zip 内部布局**（导出/备份格式 = 插件自身导出产物的格式）：
@@ -155,11 +155,12 @@ credentialsStatus, secrets, sessions, self, pluginData, pluginAssets, attachment
 | agentPresets | `agents/presets/`（目录） |
 | agentInstructions | `custom/agent-instructions/`（目录） |
 | pluginFiles | `plugin-files/`（目录）——**禁止进入市场条目**（任意文件直通，无内容过滤，最易泄漏 token/密钥文件，见下） |
+| extras | `extras/`（目录）——**禁止进入市场条目**（未被其它分区归属的任意 home 文件，逐字节原样、不做脱敏，见下） |
 | sessions | `sessions/`（目录）——**禁止进入市场条目**（历史会话含个人交互记录，见下） |
 | self | `self/`（目录）——**禁止进入市场条目**（本地环境专属：sync 通道 URL / WebDAV 地址 / 市场配置 / UI 偏好，见下） |
 | secrets | **禁止进入市场条目**（由内部 manifest 的 `security.containsSecrets` 拒绝，不在 `BANNED_MARKET_SECTIONS` 里，见 §7） |
 
-**禁止分区是两份清单，别混**：`BANNED_MARKET_SECTIONS`（`src/market/types.ts:40`）只有三个——`sessions`（历史会话，含个人交互记录与上下文）、`pluginFiles`（任意文件直通，无结构过滤，目录放啥带啥）、`self`（本地环境专属：sync 通道地址/WebDAV 主机等环境信息）；含任一条目直接 invalid / 拒绝发布，发布向导（prepare）与下载校验（validateMarketItem）两端强制。`secrets`（凭据）**不在**这张表里：它由内部 manifest 的 `security.containsSecrets` 单独拒绝（`src/market/security.ts:99`），且 `sections.secrets` 恒为 `false`、不具备安全语义。作者发布前需在导出时排除这四个分区。
+**禁止分区是两份清单，别混**：`BANNED_MARKET_SECTIONS`（`src/market/types.ts:41`）只有四个——`sessions`（历史会话，含个人交互记录与上下文）、`pluginFiles`（任意文件直通，无结构过滤，目录放啥带啥）、`extras`（附加文件：未被其它分区归属的 home 条目，逐字节原样、同样无内容过滤）、`self`（本地环境专属：sync 通道地址/WebDAV 主机等环境信息）；含任一条目直接 invalid / 拒绝发布，发布向导（prepare）与下载校验（validateMarketItem）两端强制。`secrets`（凭据）**不在**这张表里：它由内部 manifest 的 `security.containsSecrets` 单独拒绝（`src/market/security.ts:99`），且 `sections.secrets` 恒为 `false`、不具备安全语义。作者发布前需在导出时排除这五个分区。
 
 **内容级秘密扫描（纵深防御）**：发布向导除校验 `containsSecrets` 标记外，还会对 config.zip 内各分区**实际内容**做敏感扫描（复用 secret-scanner：字段名 + 值形状识别 api-key/token/password/SK- 形态；环境变量引用名豁免不误报）。扫描采用**宽松档**：占位符（`your-token`、`<token>`）、模板引用（`${VAR}` / `{{VAR}}` / `%VAR%` / `$VAR`）、代码表达式（`process.env.X`）与示例形态（`sk-your-*`、`Bearer example-*`、JWT 教学串）一律放行；只有值像**真实字面量凭据**（sk- 真实串 / ghp_ / AKIA / PEM / 完整 JWT，或字段名敏感且值为含数字/符号的混合长串）才拦截——即使导出标记被绕过，内容中残留的凭据也会被拦下。作者发布前应确认 providers/mcp/settings 等分区内容已脱敏（apiKey 请改为 env 引用名或 `${VAR}` 模板引用）。
 
@@ -194,12 +195,12 @@ credentialsStatus, secrets, sessions, self, pluginData, pluginAssets, attachment
 4. **zip 加固**：无 Zip Slip（`../`/绝对路径）、无 zip bomb、无恶意条目（解包安全）；
 5. **内部 manifest 可解析**且 `containsSecrets=true` → **拒绝**（市场永不携带秘密）；
 6. **内部完整性**：`integrity/checksums.json` 存在则校验全部文件摘要；
-7. **分区数据合法**：JSON 分区过结构校验（version=1 + 顶层形状），文件分区目录非空；并逐分区拒绝 `BANNED_MARKET_SECTIONS`（`sessions` / `pluginFiles` / `self`，`src/market/security.ts:130-132`）；
+7. **分区数据合法**：JSON 分区过结构校验（version=1 + 顶层形状），文件分区目录非空；并逐分区拒绝 `BANNED_MARKET_SECTIONS`（`sessions` / `pluginFiles` / `extras` / `self`，`src/market/security.ts:130-132`）；
 8. **L2↔L3 一致**：manifest.sections 与 zip 内部启用分区交集**非空**（空 → 拒绝）；
 
 **另有两条规则不在上面 8 步里，但同样强制**：
 
-- **禁止分区**（`sessions` / `pluginFiles` / `self`）：已在第 7 步内逐分区拒绝（清单 `src/market/types.ts:40`，判定 `src/market/security.ts:130-132`）；口径与「`secrets` 不在这张清单、由第 5 步的 `containsSecrets` 拒绝」见 §5。
+- **禁止分区**（`sessions` / `pluginFiles` / `extras` / `self`）：已在第 7 步内逐分区拒绝（清单 `src/market/types.ts:41`，判定 `src/market/security.ts:130-132`）；口径与「`secrets` 不在这张清单、由第 5 步的 `containsSecrets` 拒绝」见 §5。
 - **内容级秘密扫描（发布侧纵深防御，只在发布向导里，不在下载校验里）**：对 config.zip 内各分区实际内容做敏感扫描（字段名 + 值形状；宽松档：占位符 / 模板引用 / 代码表达式 / 示例形态放行），发现疑似**真实凭据**即拒绝发布——不依赖导出 `containsSecrets` 标记。
 
 辅以：`repo` 必须 `http(s)` 且无 userinfo（`git@`/`ssh://` 形态拒绝）；供应链警示对任何来源恒展示。
@@ -243,4 +244,4 @@ credentialsStatus, secrets, sessions, self, pluginData, pluginAssets, attachment
 5. 在插件 Market tab 「拉取最新」→ 验证条目出现、详情校验通过、逐分区批准导入成功；
 6. 建立 PR 收录约定（README 写清「如何提交条目」），按 §8 流程放行社区条目。
 
-**勿做**：❌ 提交任何含密钥/凭据的内容（市场硬性拒绝，含内容级扫描拦截）· ❌ 提交含禁止分区（sessions 历史会话 / pluginFiles 任意文件 / self 本地环境）的内容 · ❌ 使用非 http(s)/带 userinfo 的 repo 引用 · ❌ 在 index.json 引入白名单外字段（整体拒绝）· ❌ 依赖任何写回/凭据（官方仓库只读是架构不变量）。
+**勿做**：❌ 提交任何含密钥/凭据的内容（市场硬性拒绝，含内容级扫描拦截）· ❌ 提交含禁止分区（sessions 历史会话 / pluginFiles 任意文件 / extras 附加文件 / self 本地环境）的内容 · ❌ 使用非 http(s)/带 userinfo 的 repo 引用 · ❌ 在 index.json 引入白名单外字段（整体拒绝）· ❌ 依赖任何写回/凭据（官方仓库只读是架构不变量）。

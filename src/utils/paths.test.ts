@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { applyPrefixMappings, isPathInside, isSameOrChild, isSensitiveHomeRel } from './paths.ts';
+import { applyPrefixMappings, isPathInside, isSameOrChild, isPathSafe, isSensitiveHomeRel, pathRuleViolations } from './paths.ts';
 import type { PathMapping } from '../core/types.ts';
 
 /** 测试用映射（appliesTo 与语义无关，任选一个合法分区） */
@@ -107,5 +107,74 @@ test('审计 P2-1：isSensitiveHomeRel 认得出凭据形状（分区出包的�
   for (const rel of ['.mnemon/runtime/MEMORY.md', '.dsh-x/config.json', '.dsh-x/uploads/wall.mp4',
     '.dsh-x/credentials-backup.txt', '.dsh-x/my-credentials-notes.md', '.dsh-x/vaulted/config.json']) {
     assert.equal(isSensitiveHomeRel(rel), false, `不得误判：${rel}`);
+  }
+});
+
+/**
+ * extras 计划 S13：`isPathSafe(..., { strict: true })` 的完整规则表。
+ *
+ * 背景（§3o RT18-6）：全局收紧 `isPathSafe` 会误伤 Linux 合法名（`a:b`、`x. `、`X~1`），
+ * 因此严格规则**只对新分区 extras 生效**，缺省语义逐字节不变。本矩阵同时钉住
+ * 「严格规则认得出什么」与「宽松规则保持原样」两件事。
+ */
+test('S13：严格规则表逐条命中（保留名全表 / 尾点尾空格 / 空段 / ADS / 8.3 / 超长）', () => {
+  const mustReject: [string, string][] = [
+    ['CON', 'reserved-name'],
+    ['con.txt', 'reserved-name'],
+    ['CON.tar.gz', 'reserved-name'],
+    ['nested/PRN.log', 'reserved-name'],
+    ['AUX', 'reserved-name'],
+    ['NUL.json', 'reserved-name'],
+    ['CONIN$', 'reserved-name'],
+    ['CONOUT$.txt', 'reserved-name'],
+    ['COM0', 'reserved-name'],
+    ['com1.log', 'reserved-name'],
+    ['COM9', 'reserved-name'],
+    ['LPT0', 'reserved-name'],
+    ['lpt1.txt', 'reserved-name'],
+    ['x.', 'trailing-dot'],
+    ['dir./a.txt', 'trailing-dot'],
+    ['x ', 'trailing-space'],
+    ['dir /a.txt', 'trailing-space'],
+    ['a/./b', 'dot-segment'],
+    ['a//b', 'empty-segment'],
+    ['a/b/', 'empty-segment'],
+    ['notes.txt:stream', 'ads'],
+    ['C:notes.txt', 'ads'],
+    ['PROGRA~1', 'short-name'],
+    ['dir/NAME~12.txt', 'short-name'],
+    ['a'.repeat(300), 'too-long'],
+  ];
+  for (const [rel, rule] of mustReject) {
+    assert.equal(isPathSafe(rel, { strict: true }), false, `严格规则必须拒绝：${rel}`);
+    assert.ok(pathRuleViolations(rel).includes(rule as never), `${rel} 应命中 ${rule}，实际 ${pathRuleViolations(rel).join(',')}`);
+    // 宽松规则保持历史语义：只有真越界/绝对路径/NUL/盘符/UNC 才拒
+    assert.equal(isPathSafe(rel), true, `宽松语义不得因 S13 变化：${rel}`);
+  }
+  // 宽松规则本来就拒的形态，严格规则也给同一结论（并给出更细的规则名）
+  for (const rel of ['', '..', 'a/../b', '/etc/passwd', '\\\\srv\\share\\x', 'C:\\x', 'a\0b']) {
+    assert.equal(isPathSafe(rel), false, `宽松规则拒绝：${JSON.stringify(rel)}`);
+    assert.equal(isPathSafe(rel, { strict: true }), false, `严格规则同样拒绝：${JSON.stringify(rel)}`);
+    assert.ok(pathRuleViolations(rel).length > 0);
+  }
+});
+
+test('S13：严格规则放行普通文件路径（不误杀合法名）', () => {
+  for (const rel of [
+    'notes.txt', 'myapp/config.json', 'myapp/nested/deep.bin', 'README.md',
+    'dir.with.dots/file.name.json', '.hidden', 'a-b_c.txt', '中文/说明.md',
+    'x~.txt', 'x~abc.txt', 'con-artist.txt', 'nullable.md', 'console.log',
+  ]) {
+    assert.deepEqual(pathRuleViolations(rel), [], `不得误杀：${rel}`);
+    assert.equal(isPathSafe(rel, { strict: true }), true, `严格规则放行：${rel}`);
+  }
+});
+
+test('S13：默认参数 = 历史语义（调用点不传 strict 时行为逐字节不变）', () => {
+  // 用真实历史用例钉住：`a:b` / `x. ` / `X~1` 在缺省参数下仍然合法
+  for (const legacyLegal of ['a:b', 'x. ', 'X~1', 'CON', 'notes.txt.']) {
+    assert.equal(isPathSafe(legacyLegal), true, `缺省语义必须保持：${JSON.stringify(legacyLegal)}`);
+    assert.equal(isPathSafe(legacyLegal, {}), true);
+    assert.equal(isPathSafe(legacyLegal, { strict: false }), true);
   }
 });

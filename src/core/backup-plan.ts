@@ -70,15 +70,18 @@ export const OFFLINE_BACKUP_SECTIONS: readonly SectionId[] = [
 ] as const;
 
 /**
- * 离线 CLI **明确不收集**的分区（第三方插件数据）。
+ * 离线 CLI **明确不收集**的分区（第三方插件数据 / 附加文件）。
  *
  * 为什么不做：它的收集目标不是静态路径，而是「本机内置来源注册表 + 已安装插件自述声明」推导出来的
  * 区域（见 `core/plugin-data-registry.ts`），还要尊重环境变量覆盖判定 —— 这套判定住在 adapter 里
  * （走 HostContext 门面），而 CLI 的硬约束是**绝不 import DSH 门面**（peer 缺失也要能跑）。
  * 在这里手抄一份区域表会立刻与注册表漂移（正是本文件开头反复说的那类缺陷），所以选择**显式不适用**：
  * 用户显式 `--sections pluginData` 时给一条可执行的提示（改用 GUI 导出/导入），而不是静默不收。
+ *
+ * `extras` 同理：它的收集面是「哪些 home 顶层条目未被其它分区归属」，该判定要跑完所有文件类
+ * 分区的收集面（含 DSH 门面读值），离线侧无从得知 ⇒ 同样显式不适用。
  */
-export const OFFLINE_EXCLUDED_SECTIONS: readonly SectionId[] = ['pluginData', 'pluginAssets'] as const;
+export const OFFLINE_EXCLUDED_SECTIONS: readonly SectionId[] = ['pluginData', 'pluginAssets', 'extras'] as const;
 
 /**
  * 离线**无法**收集的分区（需要 DSH Service 门面读值/权威脱敏）。仅用于报告与参数校验，

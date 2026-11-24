@@ -21,7 +21,9 @@ export type SectionId =
   | 'credentialsStatus' | 'secrets' | 'sessions' | 'self'
   | 'pluginData' | 'pluginAssets'
   // P1（2026-11-21）：被会话引用过的附件（图片 / 文件对象），只带对话真正用到的
-  | 'attachments';
+  | 'attachments'
+  // 附加文件（2026-11-24）：未被其它分区归属的 home 顶层条目，仅显式勾选时携带
+  | 'extras';
 
 /** 加密备份的算法参数（非秘密：salt/iv/authTag 仅用于解密与完整性校验） */
 export interface EncryptionInfo {
@@ -70,6 +72,16 @@ export interface ManifestForeignOrigin {
   credentialRefs?: string[];
 }
 
+/**
+ * `manifest.extrasSkipped` 的单项：**路径 + 体积 + 原因（机器码）**，不含任何内容。
+ * 附加文件分区（extras）导出时被体积/条目预算挡下的条目落在这里，供缺口清单与结果页计数。
+ */
+export interface ManifestExtrasSkipped {
+  path: string;
+  bytes: number;
+  reason: string;
+}
+
 /** 每个导出 ZIP 根部的 manifest.json */
 export interface Manifest {
   schemaVersion: number;
@@ -92,6 +104,13 @@ export interface Manifest {
    * 宽容读取：缺省 = 旧包（合法）；存在但形状/字段类型不对 = 仅 warning（绝不因此拒绝导入）。
    */
   foreign?: ManifestForeignOrigin;
+  /**
+   * **附加文件（extras）被预算挡下的条目**（可选；旧包没有该字段）。
+   *
+   * 宽容读取：缺省 = 旧包（合法）；存在但形状/字段类型不对 = 仅 warning（绝不因此拒绝导入）。
+   * 只有路径、体积与机器码原因，**不含任何内容**。
+   */
+  extrasSkipped?: ManifestExtrasSkipped[];
   sections: Record<SectionId, boolean>;
   security: {
     containsSecrets: boolean;

@@ -52,6 +52,8 @@ const HISTORICAL_SECTION_IDS: readonly SectionId[] = [
   'pluginData', 'pluginAssets',
   // 2026-11-21 追加：会话附件（P1）——同样只在末尾追加，历史部分逐字未改。
   'attachments',
+  // 2026-11-24 追加：附加文件（未被其它分区归属的 home 顶层条目）——依旧只在末尾追加。
+  'extras',
 ];
 const HISTORICAL_JSON_PATHS: ReadonlyArray<readonly [SectionId, string]> = [
   ['settings', 'config/settings.json'],
@@ -73,16 +75,17 @@ const HISTORICAL_FILE_PREFIXES: ReadonlyArray<readonly [SectionId, string]> = [
   ['pluginData', 'plugin-data/'],
   ['pluginAssets', 'plugin-assets/'],
   ['attachments', 'attachments/'],
+  ['extras', 'extras/'],
 ];
 
 /* ---------------- 行为等价（顺序 + 内容） ---------------- */
 
 test('registry: SECTION_IDS 与历史数组逐项一致（顺序 = applyOrder 升序）', () => {
   assert.deepEqual([...SECTION_IDS], [...HISTORICAL_SECTION_IDS]);
-  assert.equal(SECTION_IDS.length, 18);
+  assert.equal(SECTION_IDS.length, 19);
   const orders = SECTION_IDS.map((id) => SECTION_REGISTRY[id].applyOrder);
   assert.deepEqual(orders, [...orders].sort((a, b) => a - b), 'applyOrder 必须与 SECTION_IDS 顺序一致');
-  assert.deepEqual(orders, Array.from({ length: 18 }, (_, i) => i + 1), 'applyOrder 连续且从 1 起');
+  assert.deepEqual(orders, Array.from({ length: 19 }, (_, i) => i + 1), 'applyOrder 连续且从 1 起');
 });
 
 test('registry: SECTION_JSON_PATHS / SECTION_FILE_PREFIXES 与历史字面量逐项一致（含键顺序）', () => {
@@ -231,6 +234,8 @@ const HISTORICAL_RISK_TIERS: Readonly<Record<string, SectionRiskTier>> = {
   pluginData: 'high', pluginAssets: 'high',
   // 会话附件（P1）：二进制内容不可审阅、且与具体会话耦合 → 与 sessions 同级 high
   attachments: 'high',
+  // 附加文件：目标路径不确定（任意未归属顶层条目）→ 与 pluginFiles 同级 high
+  extras: 'high',
 };
 
 test('registry: 每个分区都声明 riskTier，且与改造前的分级逐项一致（行为等价）', () => {

@@ -37,6 +37,7 @@ export const SECTION_LABEL_KEY: Record<SectionId, ConfigManagerKey> = {
   pluginData: 'section.pluginData',
   pluginAssets: 'section.pluginAssets',
   attachments: 'section.attachments',
+  extras: 'section.extras',
 }
 
 /** 单个分区的显示名（缺键回退到裸 id，避免渲染出 undefined）。 */

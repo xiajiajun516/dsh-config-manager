@@ -118,6 +118,36 @@ function isPluginSummaries(value: unknown): boolean {
     && typeof (v as Record<string, unknown>)['name'] === 'string');
 }
 
+/**
+ * `manifest.extrasSkipped`（附加文件被预算挡下的条目）的**宽容校验**。
+ *
+ * 与 `foreign` 同一条铁律：缺省 = 旧包（合法），形状不对也**绝不**成为拒绝一个包的理由，
+ * 只产出一条 `warning` 汇总（路径恒为 `extrasSkipped`），坏字段名以机器码列进文案参数。
+ */
+function validateExtrasSkipped(value: unknown): ManifestIssue[] {
+  const bad: string[] = [];
+  if (!Array.isArray(value)) {
+    bad.push('not-an-array');
+  } else {
+    value.forEach((item, index) => {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+        bad.push(String(index));
+        return;
+      }
+      const row = item as Record<string, unknown>;
+      if (typeof row['path'] !== 'string') bad.push(`${String(index)}.path`);
+      if (typeof row['bytes'] !== 'number') bad.push(`${String(index)}.bytes`);
+      if (typeof row['reason'] !== 'string') bad.push(`${String(index)}.reason`);
+    });
+  }
+  if (bad.length === 0) return [];
+  return [{
+    path: 'extrasSkipped',
+    message: schemaMsg('schema.sectionDataInvalid', { section: 'manifest.extrasSkipped', issues: bad.join(',') }),
+    severity: 'warning',
+  }];
+}
+
 /** 结构校验：字段类型 / sections 键集合 / security 形状 */
 export function validateManifest(m: unknown): ManifestIssue[] {
   const issues: ManifestIssue[] = [];
@@ -179,6 +209,8 @@ export function validateManifest(m: unknown): ManifestIssue[] {
 
   // foreign 是**外部来源包**的溯源块：缺省 = 旧包（合法）；形状/字段类型不对 = 仅 warning（绝不拒绝）。
   if (obj['foreign'] !== undefined) issues.push(...validateForeignOrigin(obj['foreign']));
+  // extrasSkipped 同属新增可选字段：缺省合法，畸形只 warning。
+  if (obj['extrasSkipped'] !== undefined) issues.push(...validateExtrasSkipped(obj['extrasSkipped']));
 
   return issues;
 }

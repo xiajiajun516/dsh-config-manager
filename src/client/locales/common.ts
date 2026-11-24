@@ -28,6 +28,7 @@ export const zh = {
   'section.pluginData': '插件数据目录',
   'section.pluginAssets': '插件大文件',
   'section.attachments': '会话附件',
+  'section.extras': '附加文件',
   // 视图切换
   'view.about': '关于',
   // 关于页「一键复制环境信息」片段（提 issue 用）：zh 保留双语标题（维护者可读），en 纯英文
@@ -87,6 +88,7 @@ export const en: Record<keyof typeof zh, string> = {
   'section.pluginData': 'Plugin data dirs',
   'section.pluginAssets': 'Plugin large files',
   'section.attachments': 'Session attachments',
+  'section.extras': 'Extra files',
   'view.about': 'About',
   'about.snippet.environment': '### Environment',
   'about.releaseNotes.rateLimited': 'GitHub API rate limit exceeded — please try again later, or view the release notes directly on GitHub.',

@@ -126,7 +126,7 @@ export function prepareMarketItem(input: MarketPrepareInput): MarketPrepareResul
   if (sections.length === 0) {
     throw new MarketPrepareError(marketMsg('market.prepare.zipNoSections'))
   }
-  // 6b. 市场条目禁止分区（BANNED_MARKET_SECTIONS：sessions 历史会话 / pluginFiles 任意文件 / self 本地环境）
+  // 6b. 市场条目禁止分区（BANNED_MARKET_SECTIONS：sessions 历史会话 / pluginFiles 任意文件 / extras 附加文件 / self 本地环境）
   const bannedHit = sections.filter((s) => BANNED_MARKET_SECTIONS.includes(s))
   if (bannedHit.length > 0) {
     throw new MarketPrepareError(
