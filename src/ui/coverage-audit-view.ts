@@ -455,16 +455,25 @@ export interface CoverageEntryRow {
 /**
  * 取当前页的条目行。
  *
- * 只切已随报告回来的 `entries`（首屏就是宿主按 `limit` 回的那一段）；`undefined` → 空数组
- * ——「明细没回来」由 `summarizeSkips(...).detailed === false` 表达，这里不重复编码。
+ * **必须分清 `entries` 是哪一种**：
+ * - `entriesScope: 'page'`（缺省）：宿主已经按 `offset`/`limit` 切好了，`entries[0]` 就是本页第一条
+ *   ⇒ 从 0 切。`POST /coverage-audit` 就是这个形状（`AUDIT_PAGE_LIMIT_DEFAULT` 直接进 SQL/循环）。
+ * - `entriesScope: 'full'`：`entries` 是全量明细 ⇒ 按 `slice.offset` 绝对切。
+ *
+ * 把「已经是本页」当全量再按绝对 offset 切一次，会在第 2 页起返回空数组 —— 那是最容易被误读成
+ * 「这一页没有条目」的假空态，所以缺省按宿主真实形状（`'page'`）来。
+ *
+ * `undefined` → 空数组：「明细没回来」由 `summarizeSkips(...).detailed === false` 表达。
  */
 export function buildEntryRows(
   entries: readonly CoverageEntry[] | undefined,
   slice: CoveragePageSlice,
+  opts: { entriesScope?: 'page' | 'full' } = {},
 ): CoverageEntryRow[] {
   if (entries === undefined) return []
-  const start = Math.min(slice.offset, entries.length)
-  const end = Math.min(start + slice.size, entries.length)
+  const full = opts.entriesScope === 'full'
+  const start = full ? Math.min(slice.offset, entries.length) : 0
+  const end = full ? Math.min(start + slice.size, entries.length) : Math.min(slice.size, entries.length)
   const rows: CoverageEntryRow[] = []
   for (let index = start; index < end; index += 1) {
     const entry = entries[index]

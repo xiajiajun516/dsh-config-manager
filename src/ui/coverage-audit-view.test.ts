@@ -328,19 +328,33 @@ test('统计范围：条目级计数缺省标注「只覆盖当前页」，全�
 
 /* ---------------- 条目行 ---------------- */
 
-test('条目行：按页切片，跳过原因走键，缺省值不编造 0', () => {
+test('条目行：全量明细按绝对偏移切页，跳过原因走键，缺省值不编造 0', () => {
   const entries: CoverageEntry[] = Array.from({ length: 5 }, (_, index) => ({
     relPath: `f${index}.ts`,
     bucket: 'covered',
   }));
   const slice = computePageSlice({ total: 5, limit: 2, offset: 2 });
-  const rows = buildEntryRows(entries, slice);
+  const rows = buildEntryRows(entries, slice, { entriesScope: 'full' });
   assert.deepEqual(rows.map((row) => row.relPath), ['f2.ts', 'f3.ts']);
   assert.equal(rows[0]?.bucketKey, 'coverageAudit.covered');
   assert.equal(rows[0]?.skipKey, null);
   assert.equal(rows[0]?.sizeBytes, null);
   assert.equal(rows[0]?.sectionId, null);
   assert.deepEqual(buildEntryRows(undefined, slice), []);
+});
+
+test('条目行：宿主已切好的一页不再按绝对偏移切（第 2 页起不许假空态）', () => {
+  // 宿主对 offset=400&limit=200 只会回那 200 条；entries[0] 就是本页第一条
+  const page: CoverageEntry[] = Array.from({ length: 200 }, (_, index) => ({
+    relPath: `p${index}.ts`,
+    bucket: 'skipped',
+    skipCode: 'cache',
+  }));
+  const slice = computePageSlice({ total: 1000, limit: 200, offset: 400 });
+  const rows = buildEntryRows(page, slice);
+  assert.equal(rows.length, 200, '把「已经是本页」当全量再切一次会返回 0 行，被误读成「这页没有条目」');
+  assert.equal(rows[0]?.relPath, 'p0.ts');
+  assert.equal(rows[0]?.skipKey, 'coverageAudit.skip.cache');
 });
 
 test('条目行：skipped 桶带 skipCode 时给键，partial/unverified 如实透传', () => {
