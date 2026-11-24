@@ -263,8 +263,8 @@ test('zstd-repack：plaintext-too-large（pull 流式累加器）—— 逐帧�
   assertHeaderFrameLengthUnique(input, headerFrameBytes);
   const result = await repackSessionLogZstd(input, { zstd: inflatingCodec(8 * 1024 * 1024, headerFrameBytes) });
   assertKept(result, input, 'plaintext-too-large');
-  // 前缀路径只解 1 帧（8 MiB）；累加器路径必然 > 256 MiB —— 用记账口径把两条成因分开
-  assert.ok(result.plaintextBytes > REPACK_MAX_PLAINTEXT_BYTES);
+  // 预算在解压**之前**生效：累加器正好用满 256 MiB 后拒绝下一帧（旧实现是解完再判、会超出预算）
+  assert.equal(result.plaintextBytes, REPACK_MAX_PLAINTEXT_BYTES);
   assert.equal(result.plaintextBytes % (8 * 1024 * 1024), 0);
 });
 
@@ -387,4 +387,76 @@ test('zstd-repack：降级不影响字节口径（bytesAfter 恒等于 data.leng
   const result = await repackSessionLogZstd(input, { zstd: codec({ available: () => false }) });
   assert.equal(result.bytesAfter, result.data.length);
   assert.equal(createHash('sha256').update(result.data).digest('hex'), hash);
+});
+
+/**
+ * 造一个「帧头谎报 FCS」的炸弹：header 帧 = 真实小帧，只把 Frame_Content_Size 改写成
+ * `claimed`（flag=3 ⇒ 8 字节），块体沿用真实帧的字节。解码器真跑会报帧不完整，
+ * 这正说明这类输入必须在**解码之前**被预算挡住（ADV-3）。
+ */
+function lyingFrame(plain: Buffer, claimed: bigint): Buffer {
+  const real = encodeZstdFrame(plain); // 真帧：magic(4) + FHD(1) + FCS(1) + blocks + checksum(4)
+  const header = Buffer.alloc(4 + 1 + 8);
+  header.writeUInt32LE(0xfd2fb528, 0);
+  header.writeUInt8(0xe4, 4); // FCS_flag=3, Single_Segment=1, Content_Checksum=1
+  header.writeBigUInt64LE(claimed, 5);
+  return Buffer.concat([header, real.subarray(6)]);
+}
+
+test('zstd-repack：解压炸弹（单帧谎报 4 GiB、输入约 100 KB）⇒ 解压前判超预算', async () => {
+  const bomb = lyingFrame(eventLine(0, 120), 4_022_902_712n);
+  const filler = Array.from({ length: 5_000 }, () => Buffer.from('{"i":0}\n', 'utf8'));
+  const input = Buffer.concat([
+    encodeZstdFrame(Buffer.from(HEADER_LINE, 'utf8')),
+    bomb,
+    ...filler.map((plain) => encodeZstdFrame(plain)),
+  ]);
+  assert.ok(input.length > 60_000 && input.length < 200_000, `输入体量应约 100 KB，实际 ${input.length}`);
+
+  const rssBefore = process.memoryUsage().rss;
+  const startedAt = Date.now();
+  const result = await repackSessionLogZstd(input);
+  const elapsedMs = Date.now() - startedAt;
+  const rssDelta = process.memoryUsage().rss - rssBefore;
+
+  assert.equal(result.reason, 'plaintext-too-large');
+  assert.equal(result.data, input, '降级必须原样搬运同一份字节');
+  assert.equal(result.plaintextBytes, 0, '预算在解压前就撞破 ⇒ 一条数据帧都没进账');
+  assert.ok(elapsedMs < 1_000, `解压预算必须前置，实际耗时 ${elapsedMs} ms（修前实测约 100 s）`);
+  assert.ok(
+    rssDelta < 16 * 1024 * 1024,
+    `RSS 增量必须 <16 MiB（修前会把 3.75 GiB 解进内存），实际 ${(rssDelta / 1024 / 1024).toFixed(1)} MiB`,
+  );
+  assert.ok(input.length > 4 * 1024, '输入远小于它声称的明文，才构成「小输入炸大内存」');
+  assert.ok(result.data.length < 4_022_902_712, '断言记录：声称的明文远大于输入与产出');
+});
+
+test('zstd-repack：剩余解压预算传给解码器（maxOutputLength），注入解码器也被兜住', async () => {
+  /** @type {number[]} */
+  const limits: number[] = [];
+  const plainFrames = Array.from({ length: 6 }, (_, index) => eventLine(index, 400));
+  const input = container(plainFrames);
+  const result = await repackSessionLogZstd(input, {
+    zstd: codec({
+      decompress: (frame, options) => {
+        limits.push(options?.maxOutputLength ?? -1);
+        return decodeZstdFrame(frame);
+      },
+    }),
+  });
+  assert.equal(result.reason, undefined);
+  // 首帧与第一条数据帧都按完整明文预算封顶（首帧不明文受标题窗口约束：窗口比的是编码后字节）；
+  // 之后按「剩余预算」逐帧递减 —— 额度都是解压**之前**给的。
+  // 注意同一次调用里还有第三条解码路径：round-trip 复核要解整包，按设计**不带**上限（先记 -1）。
+  const bounded = limits.filter((limit) => limit !== -1);
+  assert.ok(bounded.some((limit) => limit === REPACK_MAX_PLAINTEXT_BYTES), '必须有一帧拿到完整预算');
+  assert.ok(
+    bounded.some((limit) => limit < REPACK_MAX_PLAINTEXT_BYTES),
+    `剩余预算必须真的被扣减（实际：${bounded.join(', ')}）`,
+  );
+  assert.ok(
+    bounded.every((limit) => limit > 0 && limit <= REPACK_MAX_PLAINTEXT_BYTES),
+    '额度必须落在 (0, 明文预算] 内',
+  );
+  assert.ok(limits.includes(-1), 'round-trip 复核解整包，按设计不带单帧上限');
 });

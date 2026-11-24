@@ -100,9 +100,15 @@ export function isNoGainReason(reason: RepackReason): boolean {
  * 注入只为一件事：让 `no-zstd`/`too-large`/`plaintext-too-large`/`no-gain`/`roundtrip-mismatch`
  * 能在测试里确定性构造，而不是去改模块常量或依赖运行时环境。
  */
+/** 解码上限：交给解码器的 maxOutputLength，超限时 node:zlib 抛 ERR_BUFFER_TOO_LARGE。 */
+export interface ZstdDecodeOptions {
+  /** 单帧允许解出的最大字节数（解压预算必须在解压**之前**生效，见 ADV-3）。 */
+  maxOutputLength?: number;
+}
+
 export interface ZstdCodec {
   compress(data: Uint8Array): Promise<Uint8Array>;
-  decompress(frame: Uint8Array): Uint8Array;
+  decompress(frame: Uint8Array, options?: ZstdDecodeOptions): Uint8Array;
   available(): boolean;
 }
 
@@ -152,6 +158,36 @@ function toBuffer(bytes: Uint8Array): Buffer {
   return Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
+/**
+ * 读帧头里的 Frame_Content_Size（RFC 8878 §3.1.1.1.4）；读不出就返回 undefined。
+ *
+ * 用途只有一个：在解码**之前**判上界。流式帧可以不带 FCS，所以 undefined 不等于空帧。
+ */
+function readFrameContentSize(frame: Uint8Array): number | undefined {
+  const view = toBuffer(frame);
+  if (view.length < 5) return undefined;
+  const descriptor = view.readUInt8(4);
+  if ((descriptor & 0x08) !== 0) return undefined; // reserved bit 置位 = 非法帧，交给解码器报错
+  const sizeFlag = descriptor >> 6;
+  const singleSegment = (descriptor & 0x20) !== 0;
+  const dictFlag = descriptor & 0x03;
+  let offset = 5;
+  if (!singleSegment) offset += 1; // Window_Descriptor
+  offset += dictFlag === 3 ? 4 : dictFlag; // Dictionary_ID（3 ⇒ 4 字节）
+  const sizeBytes = sizeFlag === 0 ? (singleSegment ? 1 : 0) : sizeFlag === 1 ? 2 : sizeFlag === 2 ? 4 : 8;
+  if (sizeBytes === 0 || view.length < offset + sizeBytes) return undefined;
+  if (sizeBytes === 1) return view.readUInt8(offset);
+  if (sizeBytes === 2) return view.readUInt16LE(offset) + 256;
+  if (sizeBytes === 4) return view.readUInt32LE(offset);
+  const big = view.readBigUInt64LE(offset);
+  return big > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(big);
+}
+
+/** 解码器在 maxOutputLength 上溢时抛的错（node:zlib：ERR_BUFFER_TOO_LARGE）。 */
+function isBufferTooLarge(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ERR_BUFFER_TOO_LARGE';
+}
+
 const defaultZstdCodec: ZstdCodec = {
   async compress(data: Uint8Array): Promise<Uint8Array> {
     if (zstdCompressAsync === undefined) {
@@ -159,7 +195,12 @@ const defaultZstdCodec: ZstdCodec = {
     }
     return await zstdCompressAsync(toBuffer(data), ZSTD_OPTIONS);
   },
-  decompress(frame: Uint8Array): Uint8Array {
+  decompress(frame: Uint8Array, options?: ZstdDecodeOptions): Uint8Array {
+    const limit = options?.maxOutputLength;
+    if (limit !== undefined && typeof zlib.zstdDecompressSync === 'function') {
+      // 带上限时直接用 zlib：maxOutputLength 在分配**之前**生效，炸弹解不出整帧
+      return zlib.zstdDecompressSync(toBuffer(frame), { maxOutputLength: limit });
+    }
     return decodeZstdFrame(frame);
   },
   available(): boolean {
@@ -212,16 +253,16 @@ function isSingleHeaderLine(plain: Buffer): boolean {
 function plaintextPrefixBytes(
   ranges: readonly ZstdFrameRange[],
   codec: ZstdCodec,
-  decode: (range: ZstdFrameRange) => Buffer,
+  decode: (range: ZstdFrameRange, maxOutputLength?: number) => Buffer,
 ): number | 'budget' | undefined {
   let total = 0;
   for (const range of ranges) {
     if (range.end > SESSION_TITLE_WINDOW_BYTES) break;
     let plain: Buffer;
     try {
-      plain = decode(range);
-    } catch {
-      return undefined;
+      plain = decode(range, Math.max(1, REPACK_MAX_PLAINTEXT_BYTES - total));
+    } catch (error) {
+      return isBufferTooLarge(error) ? 'budget' : undefined;
     }
     total += plain.length;
     if (total > REPACK_MAX_PLAINTEXT_BYTES) return 'budget';
@@ -275,14 +316,21 @@ export async function repackSessionLogZstd(
   const headerFrameBytes = headerFrame.length;
   if (headerFrameBytes >= TITLE_WINDOW_LIMIT_BYTES) return kept('title-window');
 
-  const decodeRange = (range: ZstdFrameRange): Buffer =>
-    toBuffer(codec.decompress(input.subarray(range.start, range.end)));
+  const decodeRange = (range: ZstdFrameRange, maxOutputLength?: number): Buffer => {
+    const frame = input.subarray(range.start, range.end);
+    const plain = maxOutputLength === undefined ? codec.decompress(frame) : codec.decompress(frame, { maxOutputLength });
+    return toBuffer(plain);
+  };
 
+  // 首帧也按预算封顶：4 GiB 的谎报 FCS 同样要先挡住再解。注意这里判的是**明文预算**
+  // （不是标题窗口）—— 窗口比的是编码后字节，明文大小说明不了它装不装得进窗口。
+  const headerClaim = readFrameContentSize(headerFrame);
+  if (headerClaim !== undefined && headerClaim > REPACK_MAX_PLAINTEXT_BYTES) return kept('plaintext-too-large');
   let headerPlain: Buffer;
   try {
-    headerPlain = decodeRange(headerRange);
-  } catch {
-    return kept('decode-failed');
+    headerPlain = decodeRange(headerRange, REPACK_MAX_PLAINTEXT_BYTES);
+  } catch (error) {
+    return kept(isBufferTooLarge(error) ? 'plaintext-too-large' : 'decode-failed');
   }
   if (!isSingleHeaderLine(headerPlain)) return kept('header-not-single-line');
   if (ranges.length === 1) return kept('header-only');
@@ -303,11 +351,31 @@ export async function repackSessionLogZstd(
     const range = ranges[nextFrame];
     nextFrame += 1;
     if (range === undefined) return undefined;
+    // 解压预算必须在解压**之前**钉住：先按帧头 FCS 判上界，再把剩余额度交给解码器的
+    // maxOutputLength。否则「输入 100 KB、单帧声称 3.75 GiB」的炸弹会先把整帧解进内存，
+    // 之后才被判超预算（ADV-3：实测 100 s / 3.75 GiB）。
+    const remaining = REPACK_MAX_PLAINTEXT_BYTES - plaintextBytes;
+    const claimed = readFrameContentSize(input.subarray(range.start, range.end));
+    if (claimed !== undefined && claimed > remaining) {
+      blocks.length = 0;
+      pending.length = 0;
+      failure = 'plaintext-too-large';
+      return undefined;
+    }
     let plain: Buffer;
     try {
-      plain = decodeRange(range);
-    } catch {
-      failure = 'decode-failed';
+      plain = decodeRange(range, Math.max(1, remaining));
+    } catch (error) {
+      blocks.length = 0;
+      pending.length = 0;
+      failure = isBufferTooLarge(error) ? 'plaintext-too-large' : 'decode-failed';
+      return undefined;
+    }
+    if (plain.length > remaining) {
+      // 注入解码器可以无视 maxOutputLength：这里再兜一层，语义仍是「明文超预算」
+      blocks.length = 0;
+      pending.length = 0;
+      failure = 'plaintext-too-large';
       return undefined;
     }
     if (plain.length === 0 || plain[plain.length - 1] !== LINE_FEED) {

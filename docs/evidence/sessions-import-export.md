@@ -130,3 +130,4 @@
   - 聚合体积比（`poc-corpus.mjs` 自带最小实现的口径，证明「值不值得做」）：`[poc-corpus] PASS (corpusRatio=0.5245 <= 0.6, gained=413/415 >= 395)`，同一次输出里 `frameTotal=142136`、`totalMs=29666`。两套口径不可互换：生产模块多两道标题窗口闸门，所以按份分类里会有 `title-window` 降级。
   - 单份耗时只给**区间**，不给单点：空载时 `perFileMs=85`（上面那条输出）；有并发负载时同一份日志会明显变慢 —— 审计者同机复测真样本得 2.5–4.6 s/份。差异全在机器负载，别把任一数字当基准。
   - 代价换来的是「不可能把错包交出去」：任何编码误差、帧序错乱、checksum 差异都会在导出时变成整文件原样搬运，而不是坏包。**已知可优化点（本版未做，留档）**：首块已解出的明文可复用给前缀扫描，省掉一次前缀解码；但只削减 1 MiB 量级（<1% 总耗时），且要动 ⑤d 判据实现，收益不抵风险。
+  - **解压按预算上限截断（ADV-3）**：数据帧解码**之前**先读帧头 `Frame_Content_Size` 判上界，再以 `maxOutputLength = REPACK_MAX_PLAINTEXT_BYTES − 已解明文` 交给解码器；`ERR_BUFFER_TOO_LARGE` 如实落成既有的 `plaintext-too-large`（不新增 reason）。实测「单帧谎报 4 GiB、输入 105,150 B」：5 ms 返回、`plaintextBytes=0`、`data === input`；修前同形态会把 3.75 GiB 解进内存（约 100 s，即 `REPACK_MAX_INPUT_BYTES` 只挡输入体积、挡不住解压比）。若帧头不带 FCS（流式帧），上限只由解码器的 `maxOutputLength` 兜住，语义相同。
