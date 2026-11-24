@@ -30,8 +30,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
-- 导出会话日志时按 4 MiB 明文块重打包（首帧逐字节原样、其余重编码），同样的历史对话占的 ZIP 体积大约减半；压不动或形状不可判的日志原样保留并附一条告警。
-  Session logs are now repacked in 4 MiB plaintext blocks on export (header frame kept byte-identical, the rest re-encoded); the same history takes roughly half the ZIP size, and logs that cannot be shrunk or are not safely repackable are kept as-is with a warning.
+- 导出会话日志时按 4 MiB 明文块重打包（首帧逐字节原样、其余重编码），同样的历史对话占的 ZIP 体积大约减半；压不动或形状不可判的日志原样保留并附一条告警，降级的还会逐条说明原因并点名到具体文件。
+  Session logs are now repacked in 4 MiB plaintext blocks on export (header frame kept byte-identical, the rest re-encoded); the same history takes roughly half the ZIP size, and logs that cannot be shrunk or are not safely repackable are kept as-is with a warning — each degraded log is now named with its reason.
 - 导入这类备份时，本机已经一致的会话不再被报成冲突，而是显示「已有同一份会话」并跳过写入。
   Importing such a backup no longer reports already-identical sessions as conflicts: they show as "the same session is already here" and nothing is written.
 

@@ -1384,3 +1384,68 @@ test('重打包（AUD-4）：收益行的两个保留计数同时非零时逐字
   assert.ok(expected.includes('2 份压不动'), `压不动计数应为 2: ${expected}`);
   assert.ok(expected.includes('1 份降级原样保留'), `降级计数应为 1: ${expected}`);
 });
+
+test('重打包（ADV-6）：降级原因与文件名进导出报告 —— 每 reason 一条、收益行在前', async () => {
+  const ctx = makeContext('win32', HOME);
+  // ① 能压的 → 真的重打包（收益行必须有数）
+  const relGood = '--p--/sess-adv6-good/session.v4.jsonl.zstd';
+  const good = multiFrameLog({ frames: 24, linesPerFrame: 160, seed: 51 });
+  await ctx.fs.writeFile('sessions/' + relGood, good);
+  // ②③ 两份单帧高熵日志 → 同一 reason（title-window）×2，用来钉「按 count 降序」
+  const relTw1 = '--p--/sess-adv6-tw1/session.v4.jsonl.zstd';
+  const relTw2 = '--p--/sess-adv6-tw2/session.v4.jsonl.zstd';
+  const tw1 = tokenLog({ frames: [{ lines: 45_000, tokenChars: 64 }], seed: 52 });
+  const tw2 = tokenLog({ frames: [{ lines: 45_000, tokenChars: 64 }], seed: 53 });
+  await ctx.fs.writeFile('sessions/' + relTw1, tw1);
+  await ctx.fs.writeFile('sessions/' + relTw2, tw2);
+  // ④ 非 zstd → not-zstd（第二种 reason，count 只有 1，必须排在 title-window 之后）
+  const relNotZstd = '--p--/sess-adv6-plain/session.v4.jsonl.zstd';
+  const notZstd = bytes('{"type":"session","version":4,"id":"session-adv6-plain"}\n');
+  await ctx.fs.writeFile('sessions/' + relNotZstd, notZstd);
+  // ⑤ 只有首帧 → header-only，属「压不动」而非降级：不得产生降级明细（否则报告会把压不动说成降级）
+  const relHeaderOnly = '--p--/sess-adv6-header-only/session.v4.jsonl.zstd';
+  const headerOnly = encodeZstdFrame(Buffer.from(
+    JSON.stringify({ type: 'session', version: 4, id: 'session-adv6', cwd: 'C:\\Users\\alice\\proj' }) + '\n',
+    'utf8',
+  ));
+  await ctx.fs.writeFile('sessions/' + relHeaderOnly, headerOnly);
+
+  // 先钉住每份的 reason（否则后面的报告断言失去意义）
+  assert.equal((await repackSessionLogZstd(good)).reason, undefined, '第一份必须真的被重打包');
+  assert.equal((await repackSessionLogZstd(tw1)).reason, 'title-window');
+  assert.equal((await repackSessionLogZstd(tw2)).reason, 'title-window');
+  assert.equal((await repackSessionLogZstd(notZstd)).reason, 'not-zstd');
+  assert.equal((await repackSessionLogZstd(headerOnly)).reason, 'header-only');
+
+  const section = await adapter.export(ctx, { includeSecrets: false, compressSessions: true });
+  const warnings = section.warnings;
+  // ① 收益行仍是首条，且带真实数字（结论先给）
+  assert.match(warnings[0] ?? '', /^已重打包 1 个会话日志：\d+ 字节 → \d+ 字节/, `首条应为收益行，实际: ${warnings[0]}`);
+  // ② 每个 reason 一条，且点名到该 reason 的第一份文件（相对路径 posix 形式）
+  assert.ok(
+    warnings.some((warning) => warning.includes('title-window') && warning.includes(relTw1)),
+    `title-window 明细必须同时含 reason 与相对路径，实际: ${warnings.join(' | ')}`,
+  );
+  assert.ok(
+    warnings.some((warning) => warning.includes('not-zstd') && warning.includes(relNotZstd)),
+    `not-zstd 明细必须同时含 reason 与相对路径，实际: ${warnings.join(' | ')}`,
+  );
+  // ③ 两个不同 reason 按 count 降序：title-window(2) 在 not-zstd(1) 之前
+  const titleWindowAt = warnings.findIndex((warning) => warning.includes('title-window'));
+  const notZstdAt = warnings.findIndex((warning) => warning.includes('not-zstd'));
+  assert.ok(titleWindowAt >= 0 && notZstdAt >= 0, '两个降级 reason 都必须出现');
+  assert.ok(titleWindowAt < notZstdAt, `条数多的必须在前：title-window@${titleWindowAt} vs not-zstd@${notZstdAt}`);
+  // ④「压不动」不产生降级明细（no-gain / header-only 都不该出现在明细里）
+  assert.ok(!warnings.some((warning) => warning.includes('header-only')), 'header-only 属压不动，不该有降级明细');
+  assert.ok(!warnings.some((warning) => warning.includes('no-gain')), 'no-gain 属压不动，不该有降级明细');
+  // 逐字比成品文案（参数一律原始值：count 是 number）
+  const expectedTitleWindow = zhMsg('export.sessionsRepackDegraded', {
+    count: 2,
+    reason: 'title-window',
+    path: relTw1,
+  });
+  assert.ok(
+    warnings.some((warning) => warning === expectedTitleWindow),
+    `降级明细必须逐字相等，期望: ${expectedTitleWindow}；实际: ${warnings.join(' | ')}`,
+  );
+});

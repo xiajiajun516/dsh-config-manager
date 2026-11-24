@@ -219,8 +219,8 @@ test('冻结基线的既有键 zh/en 取值逐字不变（硬约束①：目录�
   assert.equal(Object.keys(en).length, Object.keys(zh).length, 'zh/en 键集必须相等');
 });
 
-/** t2 冻结的既有目录基线：key → sha256(zh + U+0000 + en) 前 8 位十六进制（375 键）。 */
-const BASELINE_KEY_COUNT = 375;
+/** t2 冻结的既有目录基线：key → sha256(zh + U+0000 + en) 前 8 位十六进制（只许追加，不许改既有行）。 */
+const BASELINE_KEY_COUNT = 377;
 const BASELINE = `
 export.encryptionRequired=6f5d0604
 export.sectionFailed=2e6900c6
@@ -418,6 +418,7 @@ adapter.depsDirsSkipped=43b54fc6
 adapter.depsDirFiles=31278d84
 adapter.depsDirFilesUnknown=56ed56d4
 adapter.fileSectionByteLimit=688de04a
+adapter.sensitiveSkipped=89d01947
 adapter.linkReason.loop=4e783716
 adapter.linkReason.outsideHome=64c3b9c2
 adapter.linkReason.broken=23ffb55e
@@ -597,4 +598,5 @@ market.invalid=7b4145b6
 export.sessionsRepacked=0e2bb609
 export.sessionsRepackSkipped=332e677d
 import.sessionIdentical=ca8a015e
+export.sessionsRepackDegraded=57957544
 `

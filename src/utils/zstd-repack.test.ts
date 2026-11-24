@@ -460,3 +460,100 @@ test('zstd-repack：剩余解压预算传给解码器（maxOutputLength），注
   );
   assert.ok(limits.includes(-1), 'round-trip 复核解整包，按设计不带单帧上限');
 });
+
+/**
+ * 造一帧「小窗口 + 谎报大 FCS」：FCS 字段 8 字节（FCS_flag=3）、Single_Segment=0、窗口描述符
+ * 0x38（windowLog 17 ⇒ 128 KiB 窗口，合法），块体全是 RLE 块（每 128 KiB 明文只占 4 字节）。
+ * 于是 46 字节的帧能解出 1 MiB 明文，却声称 `claimed` 字节。
+ *
+ * 这个形状才能区分解压前拦与解压后拦：与 ADV-3 的 `lyingFrame`（Single_Segment=1 ⇒ 窗口 4 GiB）
+ * 不同，解码器**不会**以 windowTooLarge 提前拒（ADV-7），所以只有「按 FCS 先判预算」的实现
+ * 才拦得住 —— 把预算挪到解压之后，reason 与耗时都会变。
+ */
+function rleFrameBigFcsSmallWindow(claimed: number, actualPlain: number, byte = 0x20): Buffer {
+  const blocks = Math.ceil(actualPlain / 131_072);
+  const frame = Buffer.alloc(4 + 1 + 1 + 8 + blocks * 4);
+  frame.writeUInt32LE(0xfd2fb528, 0);
+  frame.writeUInt8(0xc0, 4); // FCS_flag=3（8 字节 FCS），Single_Segment=0，带窗口描述符
+  frame.writeUInt8(0x38, 5); // windowLog 17 ⇒ 128 KiB
+  frame.writeBigUInt64LE(BigInt(claimed), 6);
+  let offset = 14;
+  let left = actualPlain;
+  for (let index = 0; index < blocks; index += 1) {
+    const size = Math.min(131_072, left);
+    left -= size;
+    const last = index === blocks - 1 ? 1 : 0;
+    const header = (last << 0) | (1 << 1) | (size << 3); // last_block | block_type=RLE | block_size
+    frame.writeUIntLE(header, offset, 3);
+    frame.writeUInt8(byte, offset + 3);
+    offset += 4;
+  }
+  return frame;
+}
+
+test('zstd-repack：小窗口 + 谎报 4 GiB 的 RLE 帧 ⇒ 解压前拦（ADV-7，RSS/耗时非空转）', async () => {
+  const evil = rleFrameBigFcsSmallWindow(4 * 1024 * 1024 * 1024, 1024 * 1024);
+  assert.equal(evil.length, 46, `构造必须真的小：46 B 帧解出 1 MiB，实际 ${evil.length} B`);
+  assert.equal(scanZstdFrames(evil).frames.length, 1, '帧必须能被 scanZstdFrames 认出来（否则先撞 decode-failed）');
+  const input = Buffer.concat([encodeZstdFrame(Buffer.from(HEADER_LINE, 'utf8')), evil]);
+
+  // 这个形状的关键后果：谎报的帧**绝不能**交给解码器。注入记录器把这一点钉成结构性断言，
+  // 不依赖计时抖动；耗时/RSS 再兜一层「先解压再判」的回归。
+  const decodedFrameBytes: number[] = [];
+  const rssBefore = process.memoryUsage().rss;
+  const startedAt = Date.now();
+  const result = await repackSessionLogZstd(input, {
+    zstd: codec({
+      decompress: (frame) => {
+        decodedFrameBytes.push(frame.length);
+        return decodeZstdFrame(frame);
+      },
+    }),
+  });
+  const elapsedMs = Date.now() - startedAt;
+  const rssDelta = process.memoryUsage().rss - rssBefore;
+
+  assert.equal(result.reason, 'plaintext-too-large');
+  assert.equal(result.data, input, '降级必须原样搬运同一份字节');
+  assert.equal(result.plaintextBytes, 0, '预算在解压前就撞破 ⇒ 一条数据帧都没进账');
+  assert.ok(
+    !decodedFrameBytes.includes(evil.length),
+    `谎报 4 GiB 的帧必须在解压前被拒，实际解码帧长：${decodedFrameBytes.join(', ')}`,
+  );
+  assert.ok(elapsedMs < 1_000, `解压预算必须前置，实际耗时 ${elapsedMs} ms`);
+  assert.ok(
+    rssDelta < 16 * 1024 * 1024,
+    `RSS 增量必须 <16 MiB（解出整帧会随 FCS 分配），实际 ${(rssDelta / 1024 / 1024).toFixed(1)} MiB`,
+  );
+});
+
+test('zstd-repack：小窗口 + 512 MiB 明文帧 ⇒ 预算前置，RSS 断言非空转（ADV-7）', async () => {
+  // 与上一条互补：上一形状（谎报 4 GiB / 实际 1 MiB）的解压会以尺寸不符失败，RSS 涨不起来；
+  // 这一条是**诚实的** 512 MiB 明文（16 KB 帧，4,096 个 RLE 块），越过 256 MiB 明文预算：
+  // 解压前拦 ⇒ RSS 不动；解压后拦 ⇒ 实测 RSS +1043 MiB / 487 ms（本机实测，见证据文档）。
+  const frame = rleFrameBigFcsSmallWindow(512 * 1024 * 1024, 512 * 1024 * 1024);
+  assert.ok(frame.length < 20_000, `帧体量应约 16 KB，实际 ${frame.length}`);
+  const input = Buffer.concat([encodeZstdFrame(Buffer.from(HEADER_LINE, 'utf8')), frame]);
+  const decodedFrameBytes: number[] = [];
+  const rssBefore = process.memoryUsage().rss;
+  const startedAt = Date.now();
+  const result = await repackSessionLogZstd(input, {
+    zstd: codec({
+      decompress: (frameBytes) => {
+        decodedFrameBytes.push(frameBytes.length);
+        return decodeZstdFrame(frameBytes);
+      },
+    }),
+  });
+  const elapsedMs = Date.now() - startedAt;
+  const rssDelta = process.memoryUsage().rss - rssBefore;
+
+  assert.equal(result.reason, 'plaintext-too-large');
+  assert.equal(result.data, input, '降级必须原样搬运同一份字节');
+  assert.ok(!decodedFrameBytes.includes(frame.length), '超标帧必须在解压前被拒，不得交给解码器');
+  assert.ok(elapsedMs < 1_000, `解压前拦应 <1 s（解压后拦实测 487 ms 且 RSS +1 GiB），实际 ${elapsedMs} ms`);
+  assert.ok(
+    rssDelta < 16 * 1024 * 1024,
+    `RSS 增量必须 <16 MiB（解压后拦实测 +1043 MiB），实际 ${(rssDelta / 1024 / 1024).toFixed(1)} MiB`,
+  );
+});

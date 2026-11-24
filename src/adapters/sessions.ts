@@ -19,7 +19,7 @@ import { toNativePath } from '../utils/paths.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { readLogHeaderFromBytes, type SessionLogHeader } from '../utils/session-log.ts';
 import { ZSTD_MAGIC, decodeZstdFrame, scanZstdFrames, zstdAvailable } from '../utils/zstd-frame.ts';
-import { isNoGainReason, repackSessionLogZstd } from '../utils/zstd-repack.ts';
+import { isNoGainReason, repackSessionLogZstd, type RepackReason } from '../utils/zstd-repack.ts';
 import { extractAttachmentIds } from '../utils/attachment-refs.ts';
 import { aggregateSessionRows, canonicalEventLines, compareEventStreams } from '../core/session-compare.ts';
 import type {
@@ -316,6 +316,9 @@ export class SessionsAdapter extends FileCollectionAdapter {
     let keptDegraded = 0;
     let bytesBefore = 0;
     let bytesAfter = 0;
+    // 降级明细：只收「降级」reason（`no-gain` 是压不动，不是降级）。按 reason 聚合，
+    // 记下该 reason 第一份日志的相对路径，供报告指名到文件（ADV-6）。
+    const degraded = new Map<RepackReason, { count: number; firstRel: string }>();
     for (const file of files) {
       const name = toPosixRel(file.relativePath).split('/').pop() ?? '';
       if (!isSessionLogFileName(name)) continue;
@@ -329,7 +332,15 @@ export class SessionsAdapter extends FileCollectionAdapter {
       }
       if (result.reason !== undefined) {
         if (isNoGainReason(result.reason)) keptNoGain += 1;
-        else keptDegraded += 1;
+        else {
+          keptDegraded += 1;
+          const reason = result.reason;
+          const prev = degraded.get(reason);
+          degraded.set(reason, {
+            count: (prev?.count ?? 0) + 1,
+            firstRel: prev?.firstRel ?? toPosixRel(file.relativePath),
+          });
+        }
         continue;
       }
       file.data = result.data;
@@ -338,6 +349,11 @@ export class SessionsAdapter extends FileCollectionAdapter {
       bytesBefore += result.bytesBefore;
       bytesAfter += result.bytesAfter;
     }
+    // 每个降级 reason 各一条（条数降序、同数按 reason 名升序 ⇒ 输出稳定），指名到一份文件。
+    // reason 直接给代码标识符：用户可拿它去搜文档，不为 13 条各造一句翻译。
+    const degradedRows = [...degraded.entries()].sort((left, right) => (
+      right[1].count - left[1].count || (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0)
+    ));
     if (repacked > 0) {
       // 六个参数都是原始整数（`MsgParams` 接受 number，插值侧自己字符串化）：AUD-5 的字面口径
       section.warnings.push(msg('export.sessionsRepacked', {
@@ -350,6 +366,14 @@ export class SessionsAdapter extends FileCollectionAdapter {
       }));
     } else if (keptNoGain + keptDegraded > 0) {
       section.warnings.push(msg('export.sessionsRepackSkipped'));
+    }
+    // 收益行在前、降级明细在后（ADV-6）：先给结论，再给「为什么、哪一份」
+    for (const [reason, detail] of degradedRows) {
+      section.warnings.push(msg('export.sessionsRepackDegraded', {
+        count: detail.count,
+        reason,
+        path: detail.firstRel,
+      }));
     }
     return section;
   }
