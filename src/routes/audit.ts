@@ -57,9 +57,6 @@ export const HOME_PLACEHOLDER = '<dsh-home>'
 /** 请求体上限：与「外部喂进来的巨型 JSON」同一个闸门（`src/utils/json.ts` 的 64 MiB） */
 export const AUDIT_MAX_BODY_BYTES = DEFAULT_MAX_JSON_BYTES
 
-/** 一份报告能交给客户端的总条目上限（§3d.4：超过即 `audit-too-large`，不偷偷截断） */
-export const AUDIT_MAX_REPORT_ENTRIES = 50_000
-
 /** 单页上限（与 `src/ui/types.ts` 的「宿主夹到 200」同一口径） */
 export const AUDIT_PAGE_LIMIT_MAX = 200
 
@@ -174,10 +171,10 @@ export async function runCoverageAuditRoute(
     return { status: 200, body: { ok: false, code: 'audit-unreadable' } }
   }
 
-  if (report.totals.entries > AUDIT_MAX_REPORT_ENTRIES) {
-    return { status: 413, body: { error: 'coverage audit report too large', code: 'audit-too-large' } }
-  }
   // 预算一开始就撞死、一条都没扫到：这份报告什么都说明不了，别让界面把它当成「全都覆盖了」。
+  // （注意这里**没有**「条目总数超上限就 413」的闸门：响应体只发一页 ≤ `AUDIT_PAGE_LIMIT_MAX`
+  //  条，总量再大也不会撑爆传输；而真机 home 有 5 万+ 未归属条目，按总量拒绝等于把功能
+  //  在「最需要它的机器上」直接关死 —— 实测 2026-11-24 用户报 `coverage audit report too large`。）
   if (report.partial && report.totals.entries === 0) {
     return { status: 200, body: { ok: false, code: 'audit-budget' } }
   }

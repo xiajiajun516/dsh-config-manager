@@ -566,3 +566,43 @@ test('启动关键文件（settings.yaml / cordis.patch.yml）写成功必须报
   assert.equal(result.needsRestart, true, '原样写启动关键文件后必须重启才生效');
   assert.equal(new TextDecoder().decode(await target.fs.readFile('settings.yaml')), 'a: 1\n');
 });
+
+test('预览记忆：TTL 内重复 preview 不再走盘，export 前主动清空（不拿旧体积下预算）', async () => {
+  const { ctx, adapter, io } = await makeExtras({ 'notes.txt': 'hello' });
+  const first = await adapter.preview(ctx, { includeSecrets: false });
+  const callsAfterFirst = io.readdirCalls.length;
+  assert.ok(callsAfterFirst > 0);
+
+  // 第二次：记忆命中 ⇒ 零 readdir（本机 56,863 个文件，这一下省掉整棵树）
+  const second = await adapter.preview(ctx, { includeSecrets: false });
+  assert.equal(io.readdirCalls.length, callsAfterFirst, 'TTL 内不应再遍历 home');
+  assert.deepEqual(second.items, first.items);
+
+  // 勾选面变了 ⇒ 键变 ⇒ 必须重算（否则窄集合的结果会被复用给宽集合）
+  await adapter.preview(ctx, { includeSecrets: false, includeItems: { extras: ['extras:notes.txt'] } });
+  assert.ok(io.readdirCalls.length > callsAfterFirst, 'includeItems 指纹进入记忆键');
+
+  // export 必须现算并清空记忆：预算是「这次要写盘」的账，不能踩上一次的缓存
+  const before = io.readdirCalls.length;
+  await adapter.export(ctx, { includeSecrets: false });
+  assert.ok(io.readdirCalls.length > before, 'export 一律现算');
+  const afterExport = io.readdirCalls.length;
+  await adapter.preview(ctx, { includeSecrets: false });
+  assert.ok(io.readdirCalls.length > afterExport, 'export 已清空记忆，下一次 preview 重新遍历');
+});
+
+test('预览记忆：超 TTL 自动失效（不把过期体积一直当现值）', async () => {
+  const { ctx, adapter, io } = await makeExtras({ 'notes.txt': 'hello' });
+  const clock = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
+  try {
+    await adapter.preview(ctx, { includeSecrets: false });
+    const calls = io.readdirCalls.length;
+    now += 3_001;
+    await adapter.preview(ctx, { includeSecrets: false });
+    assert.ok(io.readdirCalls.length > calls, '超过 3 s 必须重算');
+  } finally {
+    Date.now = clock;
+  }
+});

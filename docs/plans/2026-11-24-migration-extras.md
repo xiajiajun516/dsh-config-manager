@@ -579,3 +579,30 @@ S11 的 **EX-10** 抓到一个真泄漏：`isExtrasMemberRel('notes/id.pem') ===
 ### §3t.4 验证
 
 `node --test tests/conformance/extras-roundtrip.test.ts` 9 pass / 0 fail / 1 skip；`node --test "tests/conformance/*.test.ts"` 31 pass / 0 fail；`src/adapters/extras.test.ts` + `src/core/engine-locale.test.ts` 30/0；targeted 回归 290/0/1 skip；`npm run typecheck` 0。全量 `npm test` 6292 例里 1 条 `workdir-lock` 失败，单跑绿 —— 与本次改动无关的负载抖动（同 §3r 记录过一次同类）。
+
+## §3u 实机反馈修正（W7 之后：体检误报 413 + 附加文件预览慢）
+
+真机（本机 home：56,863 个未归属条目 / 492 MB）交付后立刻暴露两条，都属于「规格里写对了、实测口径不对」：
+
+### §3u.1 `coverage audit report too large`（P0，功能在真机上完全不可用）
+
+- **现象**：环境页的覆盖面体检固定显示「操作失败」，且在任何文件较多的机器上必然出现。
+- **根因**：`src/routes/audit.ts` 在回包前用 `report.totals.entries > 50_000` 直接 413（早期 §3d.4 的「不偷偷截断」被写成了「总数超限就拒绝」）。但**响应体本来就只发一页**（≤ `AUDIT_PAGE_LIMIT_MAX` = 200 条），总量再大也不会撑爆传输 —— 这是拿一个不会被发出去的体积去拒绝请求。
+- **修正**：删掉该闸门（常量 `AUDIT_MAX_REPORT_ENTRIES` 一并删除），`partial` / `partialReason` / `totals` 原样透传；「预算一条都没扫到」仍回 `ok:false` + `audit-budget`。用例由「超 50k → 413」改为「总数 5.6 万仍 200 + 只发一页 + totals 如实」。
+- **口径**：`audit-too-large` 从此只表示**请求体**超限（POST body > 64 MiB），不再表示报告太大；`src/ui/types.ts` 的注释同步改。
+
+### §3u.2 附加文件预览 7.4 s → 1.7 s（并加 3 s 记忆）
+
+实测拆解（本机，Windows）：`walkExtrasTree` 串行 `readdir` 递归 904 ms；56,863 个成员逐个串行 `stat` 约 6.6 s；合计约 7.4 s —— 而「选择要导出的内容」**每次打开**都会跑一遍预览（`/export-preview` 对每个分区调 `preview()`）。
+
+三处修正：
+
+1. **目录遍历按层并发**（`mapLimit(16)`，BFS 逐层推进）：904 → 184 ms；集合不变、出口排序，产物逐字节等价。
+2. **收集拆三段**：并行量体积（`stat`，24 路；实测 20k 次 2356 ms → 841 ms）→ **串行走预算**（纯算术，账目与顺序一字未改）→ 并行读取（8 路，仅 `content` 模式）。顺带修掉一处白付的 I/O：`size` 模式原本每个成员在 `sizeOf` 之后又进 `readMember` 再 `stat` 一次，现在直接用已量到的体积（载荷 `EMPTY_BYTES`、`contentHash:''`，与基类同口径）。
+3. **预览短 TTL 记忆（3 s）**：键 = `homeDir` + `includeItems` 指纹；`export()` 主动清空（导出前必现算，绝不拿旧体积下预算），TTL 到点即失效。关掉再打开选择器不再重付整棵树。
+
+结果：`preview` 1.66 s（56,863 files / 30 units / 492.4 MB），TTL 内为 0。
+
+### §3u.3 新增并发原语（`src/utils/map-limit.ts`）
+
+零依赖、保序、有界、全成功语义。放 `utils/` 而不是 `adapters/extras.ts` 里：目录遍历、体积统计、内容读取三处都要用，且它是**纯函数**（有独立 6 条护栏：保序 / 上限真的夹住 / 空输入不启 worker / 抛错必须整体拒绝 / 索引与输入对齐）。不引第三方 `p-limit`（仓库零新增依赖的既有约束）。

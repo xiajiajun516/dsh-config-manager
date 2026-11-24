@@ -537,8 +537,10 @@ export interface CoverageAuditRequest {
  * 这些是宿主以 HTTP 200 + `{ ok: false, code }` 回的形状：`audit-budget`（受扫描预算限制没跑完）
  * 与 `audit-unreadable`（连 home 都读不到）。两者都必须在界面上说清原因，绝不退化成空报告。
  *
- * 注意：`audit-too-large`（413）与 `audit-invalid`（500）是 **HTTP 错误**，由 `postJson` 经
+ * 注意：`audit-invalid`（500）与请求体超限的 `audit-too-large`（413）是 **HTTP 错误**，由 `postJson` 经
  * `readJson` 抛出 `ConfigManagerApiError`，走既有错误通道，不出现在这个联合里。
+ * （报告本身的条目数**不再**触发 413：2026-11-24 实测真机 home 有 5.6 万条未归属条目，
+ *  按总数拒绝会让功能在最需要它的机器上直接不可用，而响应体本来就只发一页。）
  */
 export type CoverageAuditFailureCode = 'audit-budget' | 'audit-unreadable';
 

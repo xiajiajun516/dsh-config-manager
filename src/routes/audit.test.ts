@@ -20,7 +20,6 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import {
   AUDIT_MAX_BODY_BYTES,
-  AUDIT_MAX_REPORT_ENTRIES,
   AUDIT_PAGE_LIMIT_MAX,
   COVERAGE_AUDIT_PATH,
   HOME_PLACEHOLDER,
@@ -32,6 +31,7 @@ import { routeSpecOf } from './kit.ts';
 import type { RoutesEnv } from './context.ts';
 import { parseAuditReport } from '../schema/audit-report.ts';
 import type { AuditReport } from '../schema/audit-report.ts';
+import { SECTION_IDS } from '../schema/section-registry.ts';
 import type { AuditFs, CoverageAuditCache } from '../core/coverage-audit.ts';
 
 /* --------------------------------------------------------------- 夹具 */
@@ -150,7 +150,8 @@ function craftReport(patch: Partial<AuditReport> = {}): AuditReport {
     partial: false,
     totals: { entries: 1, bytes: 10, unscanned: [] },
     buckets: { covered: 1, skipped: 0, unknown: 0, dynamic: 0 },
-    sections: {} as AuditReport['sections'],
+    // 契约要求「每个分区都有一行结论」（缺一行 = 不可对账），夹具按真实分区集合铺满
+    sections: Object.fromEntries(SECTION_IDS.map((id) => [id, { covered: false }])) as AuditReport['sections'],
     entries: [{ relPath: 'settings.yaml', bucket: 'covered', sizeBytes: 10, contentUnverified: true }],
     ...patch,
   };
@@ -306,15 +307,30 @@ test('预算一开始就撞死（一条都没扫到）：ok:false + audit-budget
   assert.deepEqual(result.body, { ok: false, code: 'audit-budget' });
 });
 
-test('报告条目超 50k：413 + audit-too-large（不偷偷截断）', async () => {
+test('条目总数远超单页上限：200 + 只发一页 + totals 如实（不再 413）', async () => {
+  // 真机现场（2026-11-24）：home 里 56,863 个未归属条目 ⇒ 旧实现按「总数 > 50k」回 413，
+  // 界面只显示「操作失败」，而响应体本来就只有一页 —— 这是拿一个不会被发出去的体积去拒绝请求。
+  const huge = 56_863;
+  const entries = Array.from({ length: 5 }, (_, i) => ({
+    relPath: `unknown-${i}.log`,
+    bucket: 'unknown' as const,
+    sizeBytes: 10,
+    contentUnverified: true,
+  }));
   const result = await runCoverageAuditRoute({
     homeDir: '/home',
     otherProfiles: [],
     fs: tinyHome(),
-    cache: stubCache(craftReport({ totals: { entries: AUDIT_MAX_REPORT_ENTRIES + 1, bytes: 0, unscanned: [] } })),
+    cache: stubCache(craftReport({
+      totals: { entries: huge, bytes: 1_000_000, unscanned: [] },
+      entries,
+    })),
   });
-  assert.equal(result.status, 413);
-  assert.deepEqual(result.body, { error: 'coverage audit report too large', code: 'audit-too-large' });
+  assert.equal(result.status, 200);
+  assert.ok(result.body.ok);
+  const report = (result.body as { report: AuditReport }).report;
+  assert.equal(report.totals.entries, huge, '总数必须如实回传，界面据此算「还剩多少」');
+  assert.equal(report.entries.length, Math.min(entries.length, AUDIT_PAGE_LIMIT_MAX), '响应体只发一页');
 });
 
 test('report 过不了契约：500 + audit-invalid（绝不把坏形状发给客户端）', async () => {

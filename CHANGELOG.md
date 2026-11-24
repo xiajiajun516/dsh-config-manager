@@ -46,6 +46,15 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - 导入结果页尾部新增「还有这些没到位」清单：需要重启才生效的插件、需要重填的凭据、需要手工安装的外部工具与插件、只做了部分覆盖或目标机已有同名内容的条目都逐条列出；有缺口时不再显示「全部完成，无需额外处理」。
   The import result page now ends with an "still outstanding" list naming what needs a restart, credentials to re-enter, external tools and plugins to install by hand, and items only partially covered or already present on this machine; when anything is outstanding, "All done — nothing else to handle" no longer appears.
 
+### 🐛 修复 · Fixed
+
+- 覆盖面体检不再因为「这台机器上的文件太多」直接报错：条目再多也能正常打开报告，界面照旧只显示一页并如实标出总条数与剩余条数。
+  The coverage check no longer fails just because this machine has a lot of files: any number of entries now opens the report normally, still paginated, with the true total and how many are left.
+- 打开「附加文件」的选择器不再干等几秒：整棵目录的枚举与体积统计改为并行，重复打开时直接复用刚刚算过的结果。
+  Opening the extras picker no longer stalls for seconds: directory enumeration and size accounting now run in parallel, and reopening reuses the result computed moments ago.
+- 导出完成后，报告顶部的「已包含 / 未包含 / 不含密钥 / 已脱敏」标签不再贴着面板左边框，与下方正文左缘对齐。
+  After an export finishes, the "included / excluded / no secrets / redacted" badges at the top of the report no longer stick to the panel's left border — they line up with the body text below.
+
 ## [0.12.0] - 2026-11-21
 
 > **导出和导入都按「一条对话」来看它用到的附件，选择树能整组勾选**：备份只带走对话真正用过的图片与文件（本机 233 MB 里约 30% 是从未被引用的孤儿），附件挂在用到它的那条对话下并显示真实文件名，子代理会话与附件各归一组、能整组勾也能单条取消，勾子行会连带勾上父对话；导入侧同样按对话还原归属，并且在动手前就说清会覆盖掉本机多少条新消息。

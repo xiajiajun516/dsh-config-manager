@@ -45,6 +45,7 @@ import type {
 } from '../core/types.ts';
 import type { FileEntry, FilesSection, ManifestExtrasSkipped } from '../schema/types.ts';
 import { sha256Hex } from '../utils/hashing.ts';
+import { mapLimit } from '../utils/map-limit.ts';
 import { msgOf } from '../core/messages.ts';
 import { engineMsg } from '../core/messages-core.ts';
 import { BOOT_CRITICAL_RELS } from '../core/boot-paths.ts';
@@ -223,6 +224,21 @@ export interface ExtrasWalkResult {
 /** 深度上限（与 `utils/recursive-walk.ts` 同量级；防病态深树把导出拖死） */
 const MAX_WALK_DEPTH = 64;
 
+/** 目录层内并发（Windows 上 16 路足以打满 readdir，再高收益递减且会撞句柄上限） */
+const EXTRAS_WALK_CONCURRENCY = 16;
+
+/** 体积测量并发：`stat` 是最贵的一步（本机实测 20k 次串行 2.36 s → 24 路 0.84 s） */
+const EXTRAS_STAT_CONCURRENCY = 24;
+
+/** 内容读取并发：比 stat 低一档，避免几万文件同时进内存/占句柄 */
+const EXTRAS_READ_CONCURRENCY = 8;
+
+/** 预览记忆 TTL（只读预览，真实落盘以 `export()` 为准；见 `preview()` 注释） */
+const EXTRAS_PREVIEW_MEMO_MS = 3_000;
+
+/** 只读预览里每个成员的载荷（与 `size` 模式同口径：不读内容 ⇒ 空载荷） */
+const EMPTY_BYTES = new Uint8Array(0);
+
 /**
  * 遍历 home，**遇到链接即停**。
  *
@@ -242,48 +258,60 @@ export async function walkExtrasTree(
   const skippedDepDirs: SkippedDepDir[] = [];
   const unreadableDirs: string[] = [];
 
-  const walk = async (rel: string, depth: number): Promise<void> => {
-    if (depth > MAX_WALK_DEPTH) {
-      unreadableDirs.push(rel);
-      return;
-    }
-    const abs = rel === '' ? homeDir : path.join(homeDir, rel);
-    let entries: ExtrasDirEntry[];
-    try {
-      entries = await io.readdir(abs);
-    } catch {
-      unreadableDirs.push(rel);
-      return;
-    }
-    for (const entry of entries) {
-      const childRel = rel === '' ? entry.name : `${rel}/${entry.name}`;
-      const top = topSegment(childRel);
-      // 顶层就筛掉：别的分区归属（含 profiles）、包内元数据名、结构性噪声目录
-      if (!isExtrasEligibleTopLevel(top)) continue;
-      if (EXTRA_DEP_DIR_NAMES.includes(entry.name)) {
-        skippedDepDirs.push({ path: childRel, files: null });
-        continue;
+  /**
+   * 按**层**推进（BFS），每层内部有界并发。
+   *
+   * 串行递归在 macOS/Linux 上还能忍，在 Windows 上不行：实测本机 home 树 56,863 个文件，
+   * 串行 `readdir` 递归要 904 ms；而「选择要导出的内容」每次打开都会跑一遍预览。
+   * 层内并发只改变**顺序**，不改变集合：`paths` 在出口处排序，因此产物逐字节等价。
+   */
+  const collectLevel = async (queue: readonly { rel: string; depth: number }[]): Promise<{ rel: string; depth: number }[]> => {
+    const nextLevel: { rel: string; depth: number }[] = [];
+    await mapLimit(queue, EXTRAS_WALK_CONCURRENCY, async (job) => {
+      if (job.depth > MAX_WALK_DEPTH) {
+        unreadableDirs.push(job.rel);
+        return;
       }
-      if (entry.kind === 'link') {
-        let target = '';
-        try {
-          target = await io.readlink(path.join(homeDir, childRel));
-        } catch {
-          // 读不到目标：仍然记一条（「这里有个链接，内容没带走」必须可见）
-          unreadableDirs.push(childRel);
+      const abs = job.rel === '' ? homeDir : path.join(homeDir, job.rel);
+      let entries: ExtrasDirEntry[];
+      try {
+        entries = await io.readdir(abs);
+      } catch {
+        unreadableDirs.push(job.rel);
+        return;
+      }
+      for (const entry of entries) {
+        const childRel = job.rel === '' ? entry.name : `${job.rel}/${entry.name}`;
+        const top = topSegment(childRel);
+        // 顶层就筛掉：别的分区归属（含 profiles）、包内元数据名、结构性噪声目录
+        if (!isExtrasEligibleTopLevel(top)) continue;
+        if (EXTRA_DEP_DIR_NAMES.includes(entry.name)) {
+          skippedDepDirs.push({ path: childRel, files: null });
+          continue;
         }
-        links.push({ path: childRel, target });
-        continue;
+        if (entry.kind === 'link') {
+          let target = '';
+          try {
+            target = await io.readlink(path.join(homeDir, childRel));
+          } catch {
+            // 读不到目标：仍然记一条（「这里有个链接，内容没带走」必须可见）
+            unreadableDirs.push(childRel);
+          }
+          links.push({ path: childRel, target });
+          continue;
+        }
+        if (entry.kind === 'file') {
+          paths.push(childRel);
+          continue;
+        }
+        nextLevel.push({ rel: childRel, depth: job.depth + 1 });
       }
-      if (entry.kind === 'file') {
-        paths.push(childRel);
-        continue;
-      }
-      await walk(childRel, depth + 1);
-    }
+    });
+    return nextLevel;
   };
 
-  await walk('', 0);
+  let level: { rel: string; depth: number }[] = [{ rel: '', depth: 0 }];
+  while (level.length > 0) level = await collectLevel(level);
   paths.sort();
   links.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return { paths, links, skippedDepDirs, unreadableDirs };
@@ -365,6 +393,8 @@ export class ExtrasAdapter extends FileCollectionAdapter {
    * skills/sessions 的既有行为随之漂移。
    */
   override async export(ctx: HostContext, options: ExportOptions): Promise<ExportSection<FilesSection>> {
+    // 导出前必须清掉预览记忆：预算与清单以本次现算为准，绝不拿旧体积决定包内容
+    this.previewMemo = null;
     const collected = await this.collectExtras(ctx, options, 'content');
     return {
       sectionId: this.id,
@@ -376,10 +406,33 @@ export class ExtrasAdapter extends FileCollectionAdapter {
     };
   }
 
-  /** 只读预览：与 `export()` **共用同一个内核**（`collectExtras`），只换读取模式 */
+  /** 只读预览的短 TTL 记忆（见 `preview()` 的注释）。键 = homeDir + includeItems 指纹。 */
+  private previewMemo: { key: string; at: number; value: SectionPreview<FilesSection> } | null = null;
+
+  /** 清空预览记忆（测试用；`export()` 也会自己清） */
+  clearPreviewMemo(): void {
+    this.previewMemo = null;
+  }
+
+  /**
+   * 只读预览：与 `export()` **共用同一个内核**（`collectExtras`），只换读取模式。
+   *
+   * 为什么要短 TTL 记忆（默认 3 s）：选择器每次打开都会对**每个分区**调一次 `preview()`，
+   * 而本分区要遍历整个 home（本机 56,863 个文件）。并行化后一次约 1.7 s，但用户「关掉再打开」
+   * 通常只隔一两秒，重复付同样的代价没有意义。三条边界：
+   *  1) 只记忆 `preview()`，`export()` 永远现算并**主动清空**记忆（导出前必有刷新，不会拿旧体积下预算）；
+   *  2) 键含 `includeItems` 指纹：勾选面变了就是另一份结果，不会把窄集合的结果复用给宽集合；
+   *  3) TTL 极短且不带磁盘监视：预览本来就只用于「看看会带什么」，真实落盘以 `export()` 为准。
+   */
   override async preview(ctx: HostContext, options: ExportOptions): Promise<SectionPreview<FilesSection>> {
+    const key = `${ctx.homeDir}\u0000${JSON.stringify(options.includeItems?.[this.id] ?? null)}`;
+    const now = Date.now();
+    const memo = this.previewMemo;
+    if (memo !== null && memo.key === key && now - memo.at <= EXTRAS_PREVIEW_MEMO_MS) {
+      return memo.value;
+    }
     const collected = await this.collectExtras(ctx, options, 'size');
-    return {
+    const value: SectionPreview<FilesSection> = {
       section: {
         sectionId: this.id,
         data: { version: 1, files: collected.entries },
@@ -392,6 +445,8 @@ export class ExtrasAdapter extends FileCollectionAdapter {
       items: this.markConfirm(unitsFromEntries(this.id, collected.sizes, (rel) => this.unitIdOf(rel))),
       ...(collected.statTimes.size > 0 ? { statTimes: collected.statTimes } : {}),
     };
+    this.previewMemo = { key, at: now, value };
+    return value;
   }
 
   /**
@@ -444,31 +499,46 @@ export class ExtrasAdapter extends FileCollectionAdapter {
     }
 
     // ② 预算复核 + 读取
+    //
+    // 拆成三段，只为了把 I/O 并行起来 —— **判定顺序与预算账目一字未改**：
+    //   A) 并行量体积（长路径先剔，不进 stat）；
+    //   B) 串行走预算（纯算术，零 I/O）；
+    //   C) 并行读留下来的成员（`size` 模式不读内容，体积已由 A 得到）。
+    // 之所以敢并行 A：预算的每个判断只依赖 `size` 与**顺序**，与 I/O 完成顺序无关。
     const homeChars = this.homeOf(ctx).length;
     let usedBytes = 0;
     let usedEntries = 0;
     const kept = new Map<string, { entry: FileEntry; sizeBytes: number }>();
+
+    /** A) 体积（并行）。`too-long` 在这一步判掉：超长路径连 stat 都不该做。 */
+    const candidates: { rel: string; relPath: string; unitId: string }[] = [];
     for (const unitId of unitOrder) {
-      const members = unitEntries.get(unitId) ?? [];
-      const unitKept: { rel: string; entry: FileEntry; sizeBytes: number }[] = [];
-      /** 本单元内已单独记过跳过原因的成员（长路径 / 单文件超限），单元整体剔除时不再重复记 */
-      const noted = new Set<string>();
-      /** 已量过的体积（单元被整块剔除时，跳过项仍要带真实 bytes，而不是 0） */
-      const measured = new Map<string, number>();
-      let unitBytes = 0;
-      let unitSkipped: ExtrasSkipReason | null = null;
-      for (const member of members) {
-        // 长路径（计划 §3o RT18-5）：`homeDir.length + 1 + rel.length` 超 Win32 MAX_PATH 判 too-long
+      for (const member of unitEntries.get(unitId) ?? []) {
         if (homeChars + 1 + member.relPath.length > EXTRAS_MAX_HOME_PATH_CHARS) {
           skipped.push({ path: member.relPath, bytes: 0, reason: 'too-long' });
-          noted.add(member.rel);
           continue;
         }
-        const size = await this.sizeOf(ctx, member.rel, mode, statTimes);
-        measured.set(member.rel, size);
+        candidates.push({ rel: member.rel, relPath: member.relPath, unitId });
+      }
+    }
+    const measured = new Map<string, number>();
+    await mapLimit(candidates, EXTRAS_STAT_CONCURRENCY, async (candidate) => {
+      measured.set(candidate.rel, await this.sizeOf(ctx, candidate.rel, mode, statTimes));
+    });
+
+    /** B) 预算（串行、按枚举顺序，账目与并行前逐一对应） */
+    const pendingReads: { rel: string; relPath: string; sizeBytes: number }[] = [];
+    for (const unitId of unitOrder) {
+      const members = unitEntries.get(unitId) ?? [];
+      let unitBytes = 0;
+      let unitSkipped: ExtrasSkipReason | null = null;
+      const unitKept: { rel: string; relPath: string; sizeBytes: number }[] = [];
+      for (const member of members) {
+        // 长路径已在 A 段记过跳过项，这里不再重复记
+        if (!measured.has(member.rel)) continue;
+        const size = measured.get(member.rel) as number;
         if (size > EXTRAS_BUDGET.maxSingleBytes) {
           skipped.push({ path: member.relPath, bytes: size, reason: 'single-too-large' });
-          noted.add(member.rel);
           continue;
         }
         if (usedEntries + unitKept.length + 1 > EXTRAS_BUDGET.maxEntries) {
@@ -479,33 +549,48 @@ export class ExtrasAdapter extends FileCollectionAdapter {
           unitSkipped = 'total-too-large';
           break;
         }
-        const read = await this.readMember(ctx, member.rel, mode, statTimes);
-        unitBytes += read.sizeBytes;
-        const identity = mode === 'content' ? this.comparableContent(member.relPath, read.data) : read.data;
-        unitKept.push({
-          rel: member.rel,
-          sizeBytes: read.sizeBytes,
-          entry: {
-            relativePath: member.relPath,
-            data: identity,
-            contentHash: mode === 'content'
-              ? (identity === read.data ? read.contentHash : sha256Hex(identity))
-              : read.contentHash,
-          },
-        });
+        unitKept.push({ rel: member.rel, relPath: member.relPath, sizeBytes: size });
+        unitBytes += size;
       }
       if (unitSkipped !== null) {
         // 单元原子：放不下就整块不进包（与基类字节闸门同口径）。
         // 注意**整单元**都要记进跳过清单 —— 只记「后面没读到的」会让已读进 unitKept 的成员凭空消失。
         for (const member of members) {
-          if (noted.has(member.rel)) continue;
-          skipped.push({ path: member.relPath, bytes: measured.get(member.rel) ?? 0, reason: unitSkipped });
+          if (!measured.has(member.rel)) continue;
+          skipped.push({ path: member.relPath, bytes: measured.get(member.rel) as number, reason: unitSkipped });
         }
         continue;
       }
       usedBytes += unitBytes;
       usedEntries += unitKept.length;
-      for (const k of unitKept) kept.set(k.rel, { entry: k.entry, sizeBytes: k.sizeBytes });
+      pendingReads.push(...unitKept);
+    }
+
+    /** C) 读取（并行）。`size` 模式不读内容：体积已量过，`contentHash` 按基类口径为空串。 */
+    if (mode === 'content') {
+      const read = new Map<string, { data: Uint8Array; sizeBytes: number; contentHash: string }>();
+      await mapLimit(pendingReads, EXTRAS_READ_CONCURRENCY, async (item) => {
+        read.set(item.rel, await this.readMember(ctx, item.rel, mode, statTimes));
+      });
+      for (const item of pendingReads) {
+        const got = read.get(item.rel);
+        if (got === undefined) continue;
+        const identity = this.comparableContent(item.relPath, got.data);
+        kept.set(item.rel, {
+          sizeBytes: got.sizeBytes,
+          entry: {
+            relativePath: item.relPath,
+            data: identity,
+            contentHash: identity === got.data ? got.contentHash : sha256Hex(identity),
+          },
+        });
+      }
+    } else {
+      for (const item of pendingReads) {
+        kept.set(item.rel, {
+          sizeBytes: item.sizeBytes,
+          entry: { relativePath: item.relPath, data: EMPTY_BYTES, contentHash: '' },        });
+      }
     }
 
     // ③ 按枚举顺序落盘（未触发预算时与基类顺序逐项一致）
