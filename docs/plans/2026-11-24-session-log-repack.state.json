@@ -1,8 +1,8 @@
 {
   "slug": "2026-11-24-session-log-repack",
-  "phase": "REDTEAM",
+  "phase": "REDTEAM-DONE",
   "rounds": {
-    "redteam": 7,
+    "redteam": 13,
     "audit": 0,
     "adversarial": 0
   },
@@ -478,6 +478,366 @@
       "phase": "redteam",
       "round": 6,
       "status": "accepted"
+    },
+    {
+      "id": "RT7-1",
+      "round": 7,
+      "severity": "high",
+      "problem": "src/index.ts 顶死体量棘轮 3796，加行即红；棘轮表与 tech-debt 不在写作用域",
+      "status": "fixed",
+      "resolution": "D4 同物理行 + §2 行数硬约束 + S4/A4 双判据"
+    },
+    {
+      "id": "RT7-2",
+      "round": 7,
+      "severity": "high",
+      "problem": "A2⑩ 把唯一可机器验证的「DSH 真读」设计成永远 unavailable",
+      "status": "fixed",
+      "resolution": "A2⑩ 拆 a/b；A5 增第③条 installAnchor 真 catalog 断言；§9 风险③ 改口径"
+    },
+    {
+      "id": "RT7-3",
+      "round": 7,
+      "severity": "high",
+      "problem": "A2⑤a 用本机绝对路径 + 只断言窗口算术、不断言标题读得出",
+      "status": "fixed",
+      "resolution": "⑤a 改 t.skip + NOT VERIFIED，并新增 readSessionTitleFromLog 结果断言"
+    },
+    {
+      "id": "RT7-4",
+      "round": 7,
+      "severity": "medium",
+      "problem": "repackedEqual 无出口（analyzeImport 只回 PlanItem[]，analyzer warnings 不在作用域）",
+      "status": "fixed",
+      "resolution": "新增只读访问器 repackedEqualCount(ctx)"
+    },
+    {
+      "id": "RT7-5",
+      "round": 7,
+      "severity": "medium",
+      "problem": "no-zstd / too-large / plaintext-too-large 无法 hermetic 构造",
+      "status": "fixed",
+      "resolution": "S1 增可选注入口 deps.zstd，A1 指明走注入"
+    },
+    {
+      "id": "RT7-6",
+      "round": 7,
+      "severity": "medium",
+      "problem": "D6 用同步解码与 D8 矛盾；同一日志一次导入最多全量解 4 次；预算判在解码后",
+      "status": "fixed",
+      "resolution": "D6 改异步逐块 await；预算 64→16 MiB；§8 风险行按 4 次重写"
+    },
+    {
+      "id": "RT7-7",
+      "round": 7,
+      "severity": "medium",
+      "problem": "contentHash 重算没有验收能发现漏做",
+      "status": "fixed",
+      "resolution": "A2 增⑬ contentHash === sha256Hex(data) 且 data ≠ 源盘字节；§8 加风险行"
+    },
+    {
+      "id": "RT7-8",
+      "round": 7,
+      "severity": "medium",
+      "problem": "生产代码 exporter.export 有 3 处，计划只写 1 处，漏 agent 工具导出",
+      "status": "fixed",
+      "resolution": "§2/D4 改 3 处；非目标点名；A8③ 追加另两处零命中"
+    },
+    {
+      "id": "RT7-9",
+      "round": 7,
+      "severity": "low",
+      "problem": "A5 对活文件写死绝对字节上限",
+      "status": "fixed",
+      "resolution": "删绝对上限，只留 N ≤ ceil(0.60×before) + after < before"
+    },
+    {
+      "id": "RT7-10",
+      "round": 7,
+      "severity": "low",
+      "problem": "corpus PASS 走 stderr；MIN_GAINED_FRACTION 0.99 余量窄",
+      "status": "fixed",
+      "resolution": "A5 判据改 2>&1 | grep -q；阈值降到 0.95"
+    },
+    {
+      "id": "RT7-11",
+      "round": 7,
+      "severity": "low",
+      "problem": "182B/776405/F 三处字节口径混淆，D9 阈值可能被读成明文比较",
+      "status": "fixed",
+      "resolution": "D2 统一口径；D9 阈值改写 headerFrameBytes + firstBlockEncodedBytes ≤ 983,040；§7 同步"
+    },
+    {
+      "id": "RT7-12",
+      "round": 7,
+      "severity": "low",
+      "problem": "Skip 若留 target，applyItem 无 kind 守卫可覆盖本机日志",
+      "status": "fixed",
+      "resolution": "D6 写明 target: undefined；A2① 增 planItemWritesTarget 负向断言"
+    },
+    {
+      "id": "RT7-13",
+      "round": 7,
+      "severity": "low",
+      "problem": "A3 只跑 typecheck，漏 typecheck:tests",
+      "status": "fixed",
+      "resolution": "A3 两条都要 0"
+    },
+    {
+      "id": "RT8-1",
+      "round": 8,
+      "severity": "high",
+      "problem": "A9 判据「现有 18 条全绿」写不写新用例都绿；tests/conformance/roundtrip.test.ts 不在任何写作用域",
+      "status": "fixed",
+      "resolution": "roundtrip.test.ts 进 S5 作用域；A9 改三条并列判据（grep -c \"^test(\" = 19 / grep -q 重打包包 × 原始 home / ℹ tests 19 pass 19）；端到端走 createImportPlan"
+    },
+    {
+      "id": "RT8-2",
+      "round": 8,
+      "severity": "high",
+      "problem": "D6 的第二套 16 MiB 明文预算连点名样本都装不下（0.6 份），与 P3 的 64 MiB 压缩预算差 ~12×，同一条会话同屏两个结论",
+      "status": "fixed",
+      "resolution": "D6 换落点：在 markSessionVerdicts（session-verdict-plan.ts:13，analyzer.ts:748 唯一调用点）里按 row.verdict==='identical' 改判 Conflict→Skip 并清 target；删除 analyzeImport 覆写 / 二次读盘 / COMPARE_MAX_DECODED_BYTES / repackedEqualCount / deps.onDecode"
+    },
+    {
+      "id": "RT8-3",
+      "round": 8,
+      "severity": "medium",
+      "problem": "A5③ 无条件断 equivalentToReadPath===true 会假红（viaChildren 跳过代际闸门；要求 header.version===catalog.currentVersion===installedVersion）",
+      "status": "fixed",
+      "resolution": "先比 catalog.currentVersion 与 header.version，不等则打印两者并记 NOT VERIFIED"
+    },
+    {
+      "id": "RT8-4",
+      "round": 8,
+      "severity": "medium",
+      "problem": "ctx.target.fs.readFile() 的异常会被 analyzer.ts:463-489 的整分区 try/catch 放大成该分区全部消失",
+      "status": "fixed",
+      "resolution": "随 D6 换落点整体消失（导入侧不再读盘）"
+    },
+    {
+      "id": "RT8-5",
+      "round": 8,
+      "severity": "medium",
+      "problem": "A5 对活日志要读两次会随机失败（样本恰是本工程活会话目录）",
+      "status": "fixed",
+      "resolution": "readFileSync 只读一次、全程同一 Buffer；打印 srcBytes/srcMtimeMs；变了记 NOT VERIFIED 且退出码 0"
+    },
+    {
+      "id": "RT8-6",
+      "round": 8,
+      "severity": "low",
+      "problem": "export.*/import.* 键应在 src/core/messages.ts，不是 messages-core.ts（后者要求 core. 前缀，而 registeredMessage 不校验前缀 ⇒ 违规键也能过断言）",
+      "status": "fixed",
+      "resolution": "S3 改落点 src/core/messages.ts，并新增第三条键 import.sessionIdentical"
+    },
+    {
+      "id": "RT8-7",
+      "round": 8,
+      "severity": "low",
+      "problem": "t.skip 不算失败 + A2⑤b 只断尺寸不断标题 + 减半可能让窗口覆盖明文量缩水",
+      "status": "fixed",
+      "resolution": "⑤b 在合成日志放 session/title 并断言 readSessionTitleFromLog 取到；新增 ⑤d 断减半后覆盖量不缩水"
+    },
+    {
+      "id": "RT8-8",
+      "round": 8,
+      "severity": "low",
+      "problem": "A1 点名「首帧超 4 MiB」却没写期望结果；§7 只描述「首块只含 1 帧」",
+      "status": "fixed",
+      "resolution": "§7 title-window 触发条件补「或 headerFrameBytes 自身 ≥ 983,040」；A2 ⑤c 加该用例并写死期望降级"
+    },
+    {
+      "id": "RT8-9",
+      "round": 8,
+      "severity": "medium",
+      "problem": "src/core/analyzer.ts 实测 1440 行、棘轮上限也是 1440（队长自查，红队未提）",
+      "status": "fixed",
+      "resolution": "S2 改 analyzer.ts:748 必须与现有实参同物理行；验收加 wc -l = 1440"
+    },
+    {
+      "id": "RT9-1",
+      "round": 9,
+      "severity": "high",
+      "problem": "A9 按字面必红：只在 source 写 sessions/<rel> 时目标侧判 Create、比对判 new（localSessionDir 要求目标侧 exists），改判两条前置都不成立",
+      "status": "fixed",
+      "resolution": "A9 步骤 1 改为同一份字节同时写进 source 与 target，并断言 dst.fs.exists(...) === true"
+    },
+    {
+      "id": "RT9-2",
+      "round": 9,
+      "severity": "medium",
+      "problem": "改判 Skip 后仍留 formatUnsupported：sessionFormatFactsFromPlan 只看该字段不看 kind，默认 abort ⇒ /plan 409 拒掉一个内容等价、一条都不写的包",
+      "status": "fixed",
+      "resolution": "D6 改判分支加 item.formatUnsupported = undefined；A2 ④d 断言该字段被清且 sessionFormatBlocksPlan(...) === false"
+    },
+    {
+      "id": "RT9-3",
+      "round": 9,
+      "severity": "medium",
+      "problem": "identical 是内容等价而非逐字节（容忍 bookkeeping 行差异、cwd 归一），升级成不写盘会让这类日志永久双侧不一致且失去 useImported 入口",
+      "status": "fixed",
+      "resolution": "改判条件加零解码守卫 row.packEvents === row.localEvents；cwd 归一明写为已接受（导出机≠本机）；A2 加 ④b 与 ④c"
+    },
+    {
+      "id": "RT9-4",
+      "round": 9,
+      "severity": "medium",
+      "problem": "A9 的 zstdBytes 没有来源：沿用 §5 绝对路径真样本会让 CI/他人机必红",
+      "status": "fixed",
+      "resolution": "A9 步骤 0 写明用 encodeZstdFrame 合成单行 header + 两条事件帧，并断言 readLogHeaderFromBytes(zstdBytes) !== null"
+    },
+    {
+      "id": "RT9-5",
+      "round": 9,
+      "severity": "low",
+      "problem": "analyzer.ts:747 还有第四处「不改 kind、不拦执行」注释要改，S2 作用域只写了 748 行",
+      "status": "fixed",
+      "resolution": "S2 作用域改「747 行注释 + 748 行实参，两处都不得新增行，wc -l 恒 1440」"
+    },
+    {
+      "id": "RT9-6",
+      "round": 9,
+      "severity": "low",
+      "problem": "改判条数没有出口（analyzer.ts:748 丢弃返回值、ImportPlan 无字段），用户看不到合计",
+      "status": "accepted",
+      "resolution": "接受「只有逐项文案、无合计」并写进 §8；加字段要改 ImportPlan 返回对象、动 analyzer.ts 行数与棘轮表，不在本计划范围"
+    },
+    {
+      "id": "RT10-1",
+      "round": 10,
+      "severity": "high",
+      "problem": "A9 是假绿：readLogHeaderFromBytes 返回 undefined 而非 null（!== null 恒真）；且 repack 原样返回输入时整条链走基类 Skip，改判分支从未执行而三条断言全过",
+      "status": "fixed",
+      "resolution": "步骤 0 改 assert.ok(h !== undefined && h.id === HEADER_ID)；新增 3b) sha256Hex(repackedBytes) !== sha256Hex(zstdBytes)；步骤 5 增 item.description === zhMsg(import.sessionIdentical)"
+    },
+    {
+      "id": "RT10-2",
+      "round": 10,
+      "severity": "medium",
+      "problem": "§8 称「既有两处各由自己预算约束」与代码相反：P3 预算只限制比对与 rows、不限制解码，每次导入仍全量解码约 1.0 GB",
+      "status": "fixed",
+      "resolution": "风险行改写为「预算是假约束」，写明 sessions.ts:552-569 先解码后判预算；提速需先判后解或按包内字节升序排 unit，属另开决策"
+    },
+    {
+      "id": "RT10-3",
+      "round": 10,
+      "severity": "low",
+      "problem": "改判条件没有 adapter 断言，只动会话项仅靠 unitId 形状碰巧成立",
+      "status": "fixed",
+      "resolution": "条件加 item.adapter === 'sessions'；A2 增 ①e（adapter: 'attachments' 的项即便 unitId 命中也不改判）"
+    },
+    {
+      "id": "RT10-4",
+      "round": 10,
+      "severity": "low",
+      "problem": "零解码守卫会吃掉「只差 bookkeeping 行」的项（≈8%），§2 的 23% 覆盖率偏乐观",
+      "status": "fixed",
+      "resolution": "§2 补注「实际略低于 23%」；§8 增一行说明代价与「宁可多问一次」的理由"
+    },
+    {
+      "id": "RT10-5",
+      "round": 10,
+      "severity": "low",
+      "problem": "D6 称返回值「供测试与调用方断言」，但 tsconfig noUnusedLocals 让生产调用点无法接收",
+      "status": "fixed",
+      "resolution": "改「仅供单测断言；生产调用点按设计丢弃」"
+    },
+    {
+      "id": "RT11-1",
+      "round": 11,
+      "severity": "medium",
+      "problem": "A9 合成 fixture 只钉了 headerLine 的换行，漏了 event 帧换行、文件名 SESSION_LOG_NAME_RE、header id 三条必红前提 ⇒ 端到端闸门假红且指向错的文件",
+      "status": "fixed",
+      "resolution": "A9 步骤 0 改字面量 fixture（HEADER_ID/line()/REL/三段 encodeZstdFrame），四条约束写在同一处；3b 前加「降级 vs 真改写」分开的断言"
+    },
+    {
+      "id": "RT11-2",
+      "round": 11,
+      "severity": "low",
+      "problem": "近似 8% 来自「最大 24 份里 2 份」的有偏抽样（n=24 区间约 1%-27%），被写成可引用事实",
+      "status": "fixed",
+      "resolution": "§2/§8 改「n=24 抽样 2 份，全库未实测」；「略低于 23%」改「低于 23%，幅度未测」"
+    },
+    {
+      "id": "RT11-3",
+      "round": 11,
+      "severity": "low",
+      "problem": "§8 提速建议点名 sessions.ts:540 与 :552-569，而 S2 作用域含整个 sessions.ts，仅靠散文拦不住越界改既有 P3 行为",
+      "status": "fixed",
+      "resolution": "S2 加「只碰 export 侧：禁止改 :540 的 sort() 与 :552-569 的解码/预算顺序」；A8 增 ④ 两条 grep 防越界判据"
+    },
+    {
+      "id": "RT12-1",
+      "round": 12,
+      "severity": "medium",
+      "problem": "A9 fixture 的 line() 返回 string，encodeZstdFrame 只收 Uint8Array ⇒ 用例在验证行为前先抛 ERR_INVALID_ARG_TYPE",
+      "status": "fixed",
+      "resolution": "line 改 Buffer.from(JSON.stringify(o) + \"\n\") 并就地注明原因"
+    },
+    {
+      "id": "RT12-2",
+      "round": 12,
+      "severity": "medium",
+      "problem": "A11 要求五个整数同时进 section.counts，而 COUNT_UNIT_KEY 不含这些键 ⇒ 报告渲染成 12 repacked / 9561800 before 半英文（P10-3 已修过的缺陷）",
+      "status": "fixed",
+      "resolution": "counts 保持 { files }，收益只走 warnings；A11 增 ⑤ assert.deepEqual(Object.keys(section.counts), [\"files\"])"
+    },
+    {
+      "id": "RT12-3",
+      "round": 12,
+      "severity": "medium",
+      "problem": "D8「累计明文 >256 MiB」未定作用域，可读成会话级累计 ⇒ 全库只覆盖前 1/4，报告看不出原因",
+      "status": "fixed",
+      "resolution": "D8 与 §8 改「单文件口径，跨文件不共享计数器」；写明 REPACK_MIN_BYTES 只是可调项、本计划不实现"
+    },
+    {
+      "id": "RT12-4",
+      "round": 12,
+      "severity": "low",
+      "problem": "A5 的 POC 脚本没要求 import 已交付的 zstd-repack.ts，执行者可能重组实现 ⇒ 绿灯不证明 S1",
+      "status": "fixed",
+      "resolution": "A5 钉死 import 真模块；把 zstdCompressSync / 自己切块列为反例"
+    },
+    {
+      "id": "RT12-5",
+      "round": 12,
+      "severity": "low",
+      "problem": "报告 kept 把 13 个 reason 合成一个数，用户分不出「压不动」与「降级」",
+      "status": "fixed",
+      "resolution": "D7 文案拆 M1 压不动（no-gain/header-only）/ M2 降级保留（其余 11 个 reason），不改字典键数"
+    },
+    {
+      "id": "RT13-1",
+      "round": 13,
+      "severity": "low",
+      "problem": "零解码守卫 packEvents === localEvents 是单元级求和，两份日志正负抵消时仍相等、守卫形同虚设",
+      "status": "fixed",
+      "resolution": "改用 (packAheadBy ?? 0) === 0 && (localAheadBy ?? 0) === 0：aggregate 对 aheadBy 非负累加且只 >0 才写字段 ⇒ 天然等价于每份严格相等；不扩作用域、不新增字段；§8 同步改写"
+    },
+    {
+      "id": "RT13-2",
+      "round": 13,
+      "severity": "low",
+      "problem": "import.sessionIdentical 若含占位符，A2 等值断言两边同时坏仍绿，用户看到裸 {path}",
+      "status": "fixed",
+      "resolution": "S3 加「三条模板一律不得含占位符」；A2 增 ⑭ 断言 description 无 {word}"
+    },
+    {
+      "id": "RT13-3",
+      "round": 13,
+      "severity": "low",
+      "problem": "A11 要求五个参数传原始整数 ⇒ 报告出现裸字节数，与同段 formatBytes 口径打架；且 A11 参数仍是 kept、与 RT12-5 拆出的两数不一致",
+      "status": "fixed",
+      "resolution": "保留整数、单位由字典文案承担；§8 记口径差；A11 ① 参数改六个（keptNoGain/keptDegraded）与 D7 对齐"
+    },
+    {
+      "id": "RT13-4",
+      "round": 13,
+      "severity": "low",
+      "problem": "预算外单元仍 Conflict，执行者可能放宽守卫或抬预算来「让报告好看」，把不写盘判定建立在被容忍的差异上",
+      "status": "fixed",
+      "resolution": "§8 增「守卫判据与两个预算不许为实现体感而放宽」；A2 增 ⑮ 反向断言（预算外单元必须仍是 Conflict 且无 sessionVerdict）"
     }
   ],
   "members": [
@@ -525,17 +885,5 @@
     }
   ],
   "escalations": [],
-  "notes": [
-    "Round 1：BLOCK 15 条；Round 2：BLOCK 9 条（RT2-1 推翻 D6 修法）；Round 3：BLOCK 9 条（RT3-1 标题窗口是真 high）。",
-    "用户 m00453 追加授权：继续用红队攻击计划，最多再 3 轮（Round 4–6），由 redteam-2（全新上下文）执行；skill 的 3 轮上限被用户显式扩到 6。",
-    "Round 4：BLOCK 12 条（high 4 / medium 5 / low 3），全部已落 v5；RT4-4 的数字由队长用 docs/plans/poc-corpus.mjs 独立复测（399 份 / 284,429,659→149,196,640 / 0.5245× / 命中 397 / 明文 986,885,688 / 131,542 帧 / 27,945 ms），不采信成员自述。",
-    "Round 4 未做（skill 3 轮上限）。残留不确定性交给 AUDIT（A1–A12 逐条 PASS/FAIL）与 ADVERSARIAL（边界/超预算/中断/权限族）。",
-    "实测基线（POC，docs/plans/poc-preview.mjs）：before=9561800 after=4826631 ratio=0.5048 framesIn=5069 framesOut=8 headerEqual=true equal=true plainBytes=27966479。红队独立复现：after=4,855,225 ratio=0.5078 ms=319 maxFrameDecoded=473148。",
-    "队长自查两条（红队未提）：encodeZstdFrame 无 level 参数 ⇒ repack 自建异步编码器；conformance glob 因 README.md 失败 ⇒ A9 精确文件。",
-    "原始快照 refs/agent-checkpoints/20261124-003723-plan-session-log-repack-captain。",
-    "round5@2026-11-24T19:10+01:00 redteam-2 复查 round4：fixed 8 / superseded 4；新 RT5-1..8 全部 accepted 并落进 v6（含 D9 改丢帧重编、A9 落点改 roundtrip.test.ts、poc-corpus 补断言）。",
-    "round6@2026-11-24T19:20+01:00 redteam-2（第 6 轮，用户授权上限）：BLOCK 但无 high；RT6-1..6 全部 accepted 并落进 v7；红队纠正「A2⑩ 恒真」为误判（reason 只可能 4 值，后三者是失败模式）。日志 7 条必须让用户知道的残留风险。",
-    "redteam-done@2026-11-24T19:22+01:00 6 轮合计 59 条 findings，全部 accepted 或 superseded；计划 v7 待用户批准后进 EXECUTE。",
-    "round7@2026-11-24T19:26+01:00 用户 m00755 授权「再最多 9 轮」；启动 redteam-3（全新上下文、未见过计划），轮次 7-15；收敛判据 = 连续 2 轮无 high 且无 medium 即提前停并报用户。"
-  ]
+  "notes": "Round 1：BLOCK 15 条；Round 2：BLOCK 9 条（RT2-1 推翻 D6 修法）；Round 3：BLOCK 9 条（RT3-1 标题窗口是真 high）。,用户 m00453 追加授权：继续用红队攻击计划，最多再 3 轮（Round 4–6），由 redteam-2（全新上下文）执行；skill 的 3 轮上限被用户显式扩到 6。,Round 4：BLOCK 12 条（high 4 / medium 5 / low 3），全部已落 v5；RT4-4 的数字由队长用 docs/plans/poc-corpus.mjs 独立复测（399 份 / 284,429,659→149,196,640 / 0.5245× / 命中 397 / 明文 986,885,688 / 131,542 帧 / 27,945 ms），不采信成员自述。,Round 4 未做（skill 3 轮上限）。残留不确定性交给 AUDIT（A1–A12 逐条 PASS/FAIL）与 ADVERSARIAL（边界/超预算/中断/权限族）。,实测基线（POC，docs/plans/poc-preview.mjs）：before=9561800 after=4826631 ratio=0.5048 framesIn=5069 framesOut=8 headerEqual=true equal=true plainBytes=27966479。红队独立复现：after=4,855,225 ratio=0.5078 ms=319 maxFrameDecoded=473148。,队长自查两条（红队未提）：encodeZstdFrame 无 level 参数 ⇒ repack 自建异步编码器；conformance glob 因 README.md 失败 ⇒ A9 精确文件。,原始快照 refs/agent-checkpoints/20261124-003723-plan-session-log-repack-captain。,round5@2026-11-24T19:10+01:00 redteam-2 复查 round4：fixed 8 / superseded 4；新 RT5-1..8 全部 accepted 并落进 v6（含 D9 改丢帧重编、A9 落点改 roundtrip.test.ts、poc-corpus 补断言）。,round6@2026-11-24T19:20+01:00 redteam-2（第 6 轮，用户授权上限）：BLOCK 但无 high；RT6-1..6 全部 accepted 并落进 v7；红队纠正「A2⑩ 恒真」为误判（reason 只可能 4 值，后三者是失败模式）。日志 7 条必须让用户知道的残留风险。,redteam-done@2026-11-24T19:22+01:00 6 轮合计 59 条 findings，全部 accepted 或 superseded；计划 v7 待用户批准后进 EXECUTE。,round7@2026-11-24T19:26+01:00 用户 m00755 授权「再最多 9 轮」；启动 redteam-3（全新上下文、未见过计划），轮次 7-15；收敛判据 = 连续 2 轮无 high 且无 medium 即提前停并报用户。,round7@2026-11-24T19:46+01:00 redteam-3 verdict=BLOCK，13 条（high 3/medium 5/low 5）全部 accept 并已落进计划 v8；红队独立复现 D1 并通过 installAnchor 真 catalog 得 verified:true/events:9423/equivalentToReadPath:true。已发复查请求进 round8。\nv9（round 8 后）：D6 从「analyzeImport 覆写 + 第二套解码预算」整体换为「markSessionVerdicts 计划期复用 P3 identical 结论」，导入侧零改动；analyzer.ts 与 index.ts 都压线棘轮，改调用点须同物理行。\nv10（round 9 后）：改判条件加 packEvents === localEvents 守卫、改判分支清 formatUnsupported、A9 补合成日志与 dst 预置；P3 预算（200 单元 / 64 MiB 压缩）覆盖全库约 23%，已写进 §2 硬约束与 §8 作为最大诚实边界。\nv11（round 10 后）：A9 从假绿改成能变红的端到端判据（3b 字节不等 + description 分支区分）；§8 纠正 P3 预算只限比对不限解码；改判条件加 adapter 守卫。\nv12（round 11 后）：A9 fixture 四条前提字面量化；§2/§8 的 8% 改为未实测口径；S2 加 export-only 限制 + A8④ 防越界。首次 high 归零。\nv13（round 12 后）：A9 fixture 改 Buffer；counts 保持 {files} + A11⑤；D8 闸门定为单文件口径；A5 钉死 import 真模块；D7 kept 拆两数。首次无 high。\nv14（round 13 = 收敛轮，verdict PASS）：守卫改 aheadBy 判零；S3 禁占位符 + A2⑭；A11 参数六个 + 单位口径进 §8；§8 + A2⑮ 钉死「不许放宽预算/守卫」。"
 }
