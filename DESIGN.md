@@ -554,6 +554,10 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
   （`exportCountsText`，未知键原样回退）。首行状态「备份已创建」用 `.reportHeadline` 保留
   （比区块标题高一级；结构化不能凭空丢掉这条状态）。`renderExportReport` 保留给非 UI 场合
   （文本报告 / `run-store` 记录），两者不是替代关系。
+- **导出报告的顶部徽章行不贴框**（2026-11-24）：`.reportView` 自身不带内边距（内边距由 `.reportBody` /
+  `.reportFooter` 各自补 8/12），徽章行若是卡片的**直接子级**就会贴着左边框（inset 仅 1px，即边框本身；
+  与 `.consultScroll` 评分维度行同一个成因）。`.reportView > .statRow` 补左右 12px，与正文 / 页脚左缘对齐；
+  导入分支的徽章行位于 `.reportBody` 内，子选择器保证不重复叠加。
 - **报告 / 错误文本块**（`ReportView`/`ErrorBanner`/`ErrorList`）：纯文本用 `<pre>` 呈现时
   **必须**同时给 `white-space: pre-wrap` + `overflow-wrap: anywhere`，并置于
   `.reportScroll`（限高 380px，与 `planScroll` 同规则）之内；报告卡内的该容器由

@@ -5151,6 +5151,16 @@ body {
   margin-bottom: 10px;
 }
 
+/* 导出摘要徽章行（「已包含 n / 未包含 n / 不含密钥 / n 项已脱敏」）：
+   徽章行是卡片的**直接子级**，而 `.reportView` 自身不带内边距（内边距由正文
+   `.reportBody` 与页脚 `.reportFooter` 各自补），于是徽章胶囊贴着卡片左边框
+   （inset 仅 1px，即边框本身；与 `.consultScroll` 评分维度行的已修点同因）。
+   左右补 12px，与正文 / 页脚的左缘对齐；上下仍由 `.statRow` 自己的 margin 控制。
+   只命中直接子级 —— 导入分支的徽章行在 `.reportBody` 之内，已有内边距，不得重复叠加。 */
+.reportView > .statRow {
+  padding: 0 12px;
+}
+
 .reportList {
   display: flex;
   flex-direction: column;
