@@ -27,6 +27,9 @@ import { UNVERIFIED_FILE_ENTRY_CODE } from '../security/integrity.ts';
 import { createSnapshot, fsForSection, planItemWritesTarget, resolveFileTarget, resolveFileTargetRel } from './backup.ts';
 import { isCredentialConfigured } from './credential-status.ts';
 import { rollback } from './rollback.ts';
+import { isRescueActiveSync } from './boot-rescue.ts';
+import { buildImportGaps, renderGapLines, type ExtrasSymlinksSnapshot } from './import-gaps.ts';
+import { clearCoverageAuditCache } from './coverage-audit.ts';
 import { compatibilityReasons, computeCompatibility } from './validator.ts';
 import { msgOf, type MsgFunc } from './messages.ts';
 import { applyItemResolution } from './conflict-decisions.ts';
@@ -217,6 +220,32 @@ function pruneVerifiedBundles(): void {
     if (oldestKey === undefined) break;
     verifiedBundles.delete(oldestKey);
   }
+}
+
+/**
+ * 包内 extras 链接载体（计划 §3q：载体一律在 `meta/extras/` 下）。
+ *
+ * 三处事实同源、但**不能互相 import**（core 不得依赖 adapters）：`src/adapters/extras.ts` 的
+ * `EXTRAS_META_PATHS` 给出裸名，`exporter` 按 `PACKAGE_META_PREFIX + sectionId + '/'` 组装，
+ * 这里读的是组装后的成品路径。
+ */
+const EXTRAS_SYMLINKS_REL = 'meta/extras/symlinks.json';
+
+/**
+ * 救援模式下 extras 写入的「拒写」结果（计划 §3p extras 写入门禁）。
+ *
+ * 语义边界：这次写**根本没发生**。
+ *  - 不记 'ok'：那会谎称已应用（用户重启后发现文件不在）。
+ *  - 不记 'failed'：`hardFailed` 会置 anyFailed，而 rollbackOnError 缺省 true ⇒ 一次「按策略拒写」
+ *    会把整笔导入回滚掉，等于用安全策略制造数据损失（与 kind==='Error' 预判阻断的既有口径同源）。
+ * 因此 status='warning'：用户逐条可见、进 warnings、不触发回滚、不中断后续条目。
+ */
+function refusalOutcome(
+  msg: MsgFunc,
+  item: PlanItem,
+): { executed: ExecutedItem; needsRestart: boolean; warning?: string } {
+  const reason = msg('core.import.extrasRefusedRescue', { path: item.target?.ref ?? item.id });
+  return { executed: { itemId: item.id, status: 'warning', message: reason }, needsRestart: false, warning: reason };
 }
 
 export class Analyzer {
@@ -943,6 +972,15 @@ export class Analyzer {
     const totalItems = APPLY_ORDER.reduce((sum, id) => sum + (byAdapter.get(id)?.length ?? 0), 0);
     let itemIndex = 0;
 
+    // 救援模式门禁（计划 §3p extras 写入）：救援激活期 DSH 只从救援目录启动，写 extras 既不会
+    // 生效、又会把用户主目录改脏 —— 一律拒写并给可读原因。判定复用 boot-rescue 的既有状态查询
+    // 与宿主同款 profile 缺省（不新建状态、不新增「救援写白名单」）。只在真有会写目标的 extras 项
+    // 时才读一次磁盘状态（10k 计划不为一个布尔值付 10k 次 stat）。
+    const rescueRefusesExtras = plan.items.some((i) => i.adapter === 'extras' && planItemWritesTarget(i))
+      && isRescueActiveSync({ homeDir: this.ctx.homeDir, profile: this.ctx.profile ?? 'web' });
+    // extras 是否真的碰过盘 —— 决定体检缓存是否需要失效（计划 D11 三处之一）
+    const extrasWillWrite = plan.items.some((i) => i.adapter === 'extras' && planItemWritesTarget(i));
+
     for (const adapterId of APPLY_ORDER) {
       const adapter = this.adapters.find((a) => a.id === adapterId);
       if (!adapter) continue;
@@ -964,7 +1002,9 @@ export class Analyzer {
         } catch {
           // 埋点回调失败不影响导入执行
         }
-        const outcome = await this.applyOne(adapter, item, importCtx);
+        const outcome = rescueRefusesExtras && item.adapter === 'extras' && item.kind !== 'Error' && planItemWritesTarget(item)
+          ? refusalOutcome(this.msg, item)
+          : await this.applyOne(adapter, item, importCtx);
         importCtx.signal = undefined;
         // m1 埋点：每完成一个计划项上报（真实进度；onItem 抛错不得中断导入）
         itemIndex += 1;
@@ -1051,6 +1091,11 @@ export class Analyzer {
       }
       if ((cancelled && cancelDecision === 'rollback') || (opts.rollbackOnError && anyFailed)) break;
     }
+
+    // extras 真的碰过盘 ⇒ 体检缓存必须失效（计划 D11 三处失效之一：导出成功、导入成功、extras 写入）。
+    // 放在执行循环之后而不是「只在成功分支」：失败 / 回滚路径同样已经把盘面写过一遍，
+    // 之后算出的覆盖率结论若不重算，就会拿写前的盘面回答写后的问题。
+    if (extrasWillWrite) clearCoverageAuditCache();
 
     // 全部分区收尾之后的一次性收尾（issue #45）：把会话登记进工作区要求会话文件已写盘且首帧已按
     // 映射改写/归位，而 workspaces 在 APPLY_ORDER 里排在 sessions 之前 —— 只能在所有分区收尾后再做。
@@ -1232,6 +1277,10 @@ export class Analyzer {
         ...(e.message === undefined ? {} : { message: e.message }),
       }));
 
+    // 缺口清单（计划 D5）：导入完成后还需要人做什么 —— 重启 / 手工补 / 被跳过的。
+    // 只在包内确有 extras 事实时追加（非 extras 导入零影响）。
+    warnings.push(...this.gapWarnings(bundle, plan));
+
     return {
       // 单项失败已如实记录在 executed；无未捕获异常即完成。
       // 保留分支恒 ok:false —— 这笔导入**没有完成**，只是用户选择了留下已应用部分。
@@ -1251,6 +1300,43 @@ export class Analyzer {
       ...(keptPartial ? { cancelled: true, keptPartial: true } : {}),
       ...(keptPartial && bootSafety !== null ? { bootSafety } : {}),
     };
+  }
+
+  /**
+   * 缺口清单（计划 D5 / §3p）：把「导入完成后还必须由人做什么」算出来，渲染成告警行追加到 warnings。
+   *
+   * 为什么挂在 warnings 而不新增 ImportResult 字段：`ImportResult` 是跨端契约（客户端渲染 +
+   * journal + 契约文档）——加字段要同步 types.ts / 客户端 / `docs/contracts/`，都超出 S4 的
+   * 作用域；而 warnings 本来就是「用户可见、非致命、不改变 ok」的既有通道，语义正好。
+   * 判定本身是纯函数（`import-gaps.ts`：不读盘、不 spawn、不 fetch），这里只喂入包内事实。
+   *
+   * 收窄条件：包内既没有 extras 计划项、也没有 manifest.extrasSkipped 时返回空数组
+   * ⇒ 非 extras 的导入逐字节不变（既有测试与既有报告形状零影响）。
+   */
+  private gapWarnings(bundle: Bundle, plan: ImportPlan): string[] {
+    const hasExtras = plan.items.some((i) => i.adapter === 'extras')
+      || (bundle.manifest.extrasSkipped?.length ?? 0) > 0
+      || bundle.archive.has(EXTRAS_SYMLINKS_REL);
+    if (!hasExtras) return [];
+    // symlinks 载体：缺 → undefined（包里没有链接信息）；在但解析不了 → null（读不出，绝不退化成「没有链接」）
+    let symlinks: ExtrasSymlinksSnapshot | null | undefined;
+    if (bundle.archive.has(EXTRAS_SYMLINKS_REL)) {
+      try {
+        symlinks = JSON.parse(Buffer.from(bundle.archive.readEntry(EXTRAS_SYMLINKS_REL)).toString('utf8')) as ExtrasSymlinksSnapshot;
+      } catch (err) {
+        this.ctx.log.warn(this.msg('core.gaps.skipped.unreadableSymlinks'));
+        this.ctx.log.warn(err instanceof Error ? err.message : String(err));
+        symlinks = null;
+      }
+    }
+    const gaps = buildImportGaps({
+      items: plan.items,
+      ...(bundle.manifest.foreign?.skipped !== undefined ? { manifestSkipped: bundle.manifest.foreign.skipped } : {}),
+      ...(bundle.manifest.extrasSkipped !== undefined ? { extrasSkipped: bundle.manifest.extrasSkipped } : {}),
+      ...(symlinks === undefined ? {} : { symlinks }),
+      msg: this.msg,
+    });
+    return renderGapLines(gaps);
   }
 
   /** 快照状态标记（M1）：成功→done / 失败回滚→rolled-back。元数据写失败只告警不抛错。 */

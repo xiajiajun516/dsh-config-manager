@@ -12,6 +12,10 @@ import type { RunState } from '../core/run-registry.ts'
 import { isIdleAutosyncRun } from '../core/run-registry.ts'
 import type { ImportPlan } from '../core/types.ts'
 import { DEFAULT_ROLLBACK_ON_ERROR } from '../core/import-defaults.ts'
+// 导出 / 导入互斥（计划 §3g / §3k.2）：判定在 core，这里只决定 HTTP 形状（409 + 机器码）。
+import {
+  EXPORT_IMPORT_BUSY_CODE, exportImportBusyMessage, tryAcquireExportLock,
+} from '../core/export-import-lock.ts'
 import { decryptErrorText, isControlledPath, tryDecryptCredentials, writeRequestBodyToFile } from './route-support.ts'
 import { resolveSessionFormatDisposition, sessionFormatAbortResponse } from './session-format.ts'
 import { ENCRYPTED_CONTAINER_CODE, SecurityError, decryptArchive, isArchiveBlob, readContainerKind, verifyEncryptedBlob } from '../security/index.ts'
@@ -214,10 +218,19 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
           ? opts['decryptPassword']
           : undefined
       // m1：执行开始注册 run（同 kind 已有进行中任务 → 409 拒绝，防止重复导入）
+      // 导出 / 导入互斥（计划 §3g / §3k.2）：判定在 core，HTTP 形状在这里。取锁必须在
+      // runs.register **之前** —— 否则导出持锁期这里会先登记一个 run 再 409，
+      // /progress 就留一个永不 finish 的幽灵 running 导入。
+      const importLock = tryAcquireExportLock('import')
+      if (!importLock.ok) {
+        writeJson(res, 409, { error: exportImportBusyMessage(msg, 'import'), code: EXPORT_IMPORT_BUSY_CODE })
+        return
+      }
       let run: RunState
       try {
         run = runs.register('import')
       } catch (error) {
+        importLock.release()
         writeJson(res, 409, { error: error instanceof Error ? error.message : String(error) })
         return
       }
@@ -338,6 +351,8 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
       } finally {
         runAbortControllers.delete(runId)
         runCancels.delete(runId)
+        // 互斥锁无条件释放（成功 / 失败 / 抛错同一条路径）：漏一次就把导出永久锁死。
+        importLock.release()
       }
     }, { deferredSnapshot: true })),
     // ------------------------------------------------------------ progress

@@ -388,6 +388,49 @@ export const zh = {
   'core.consult.migratabilityFailed': '可迁移性检查失败：dry-run 无法通过',
   'core.consult.conflicts': '有 {count} 处冲突需要你决定保留哪一边（下一步可逐个选择；默认不覆盖本机）',
   'core.consult.warnings': '另有 {count} 项需要留意（不影响导入能否成功）',
+
+  // ---------- extras 写入安全（计划 §3p.1 / §3e / RT18-5） ----------
+  'core.extras.sensitiveTarget': '敏感文件（凭据/密钥）永不原样写入：{path}',
+  'core.extras.dangerousTarget': '危险目标（影响启动或会被执行）：{path} —— 需逐项确认后才写入',
+  'core.extras.needsConfirm': '危险目标未获逐项确认，本次未写入：{path}',
+  'core.extras.existingSkipped': '目标机已有同名文件，按缺省（不覆盖）跳过：{path}',
+  'core.extras.sameContent': '内容与目标机一致，无需写入：{path}',
+  'core.extras.caseCollision': '同一目标在大小写不敏感文件系统上撞名（{path} 与 {other}），结构上不可写',
+  'core.extras.linkEscape': '包内链接指向 home 之外，结构上不可写：{path} → {target}',
+  'core.extras.writeDenied': '写入被拒绝（{code}）：{path}',
+  'core.extras.writeFailed': '写入失败（{code}）：{path}',
+  'core.extras.writeFailedUnknown': '写入失败（错误码未知）：{path}',
+
+  // ---------- 导入缺口清单（计划 D5 / §3b / §3e） ----------
+  'core.gaps.restart.plugin': '插件已随包落盘，需安装并重启 DSH 才生效：{name}',
+  'core.gaps.restart.mcp': 'MCP 配置已写入，需重启 DSH 才生效：{name}',
+  'core.gaps.restart.rawWrite': '按原样写入（绕过结构化通道），需重启 DSH 才生效：{path}',
+  'core.gaps.restart.needsInstall': '已复制到 {dir}/，需重新安装插件才生效：{path}',
+  'core.gaps.restart.partialCoverage': '结构化分区只覆盖了其中一部分，其余内容按原样搬入：{path}',
+  'core.gaps.manual.credentials': '需在本机手工重填凭据：{ref}',
+  'core.gaps.manual.externalDependency': '依赖外部 CLI / 插件，需手工安装：{name}',
+  'core.gaps.manual.profile': 'profile 内文件需人工处理（不随包迁移）：{path}',
+  'core.gaps.manual.executableSurface': '含可执行面（下次启动或安装时会被执行），默认不写，需逐条确认：{path}',
+  'core.gaps.skipped.budget': '因预算断言未随包带走：{code}（{count} 条）',
+  'core.gaps.skipped.extras': '因预算 / 超长未随包带走：{path}（{bytes} 字节，原因 {reason}）',
+  'core.gaps.skipped.sensitive': '敏感文件已剔除（凭据 / 密钥不随包）：{path}',
+  'core.gaps.skipped.symlink': '链接结构不还原（只记录目标，未重建）：{path} → {target}',
+  'core.gaps.skipped.existingTarget': '目标机已存在，未覆盖：{path}',
+  'core.gaps.skipped.existingTargetSized': '目标机已存在，未覆盖：{path}（{size} 字节，修改时间 {mtime}）',
+  'core.gaps.skipped.unreadableSymlinks': '包内链接载体（meta/extras/symlinks.json）读不出：链接结构未知，不当作「没有链接」',
+  'core.gaps.skipped.writeDenied': '写入被拒绝，目标未变：{path}',
+
+  // ---------- 导出 / 导入互斥（计划 §3g / §3k.2） ----------
+  'core.lock.busyImport': '导入正在进行，本次导出已拒绝（不会排队）：请等导入结束后重试',
+  'core.lock.busyExport': '导出正在进行，本次导入已拒绝（不会排队）：请等导出结束后重试',
+  'core.lock.busyGeneric': '另一项导出 / 导入正在进行，本次操作已拒绝：请稍后重试',
+
+  // ---------- 救援模式门禁（计划 §3p extras 写入） ----------
+  'core.import.extrasRefusedRescue': '救援模式处于激活状态：本次不写入 extras 文件（启动期会读它，写了也进不了生效路径），请先退出救援模式再导入：{path}',
+
+  // ---------- 回滚：剪掉本次创建的空目录（计划 §3o RT17-4） ----------
+  'core.rollback.pruneSkipped': '回滚时跳过一个本次创建的空目录（位于保留前缀内，归属不在本引擎）：{dir}',
+  'core.rollback.pruneFailed': '回滚时未能删除本次创建的空目录（文件已恢复，仅多一个空目录；可在确认内容后手工删除）：{dir}（{reason}）',
 };
 
 export const en: Record<keyof typeof zh, string> = {
@@ -753,6 +796,49 @@ export const en: Record<keyof typeof zh, string> = {
   'core.consult.migratabilityFailed': 'migratability check failed: the dry-run does not pass',
   'core.consult.conflicts': '{count} conflicts need your decision on which side to keep (you can decide each one in the next step; the local side is kept by default)',
   'core.consult.warnings': '{count} more items need attention (they do not affect whether the import succeeds)',
+
+  // ---------- extras write safety (plan §3p.1 / §3e / RT18-5) ----------
+  'core.extras.sensitiveTarget': 'sensitive file (credentials / keys) is never written verbatim: {path}',
+  'core.extras.dangerousTarget': 'dangerous target (affects startup or gets executed): {path} — needs per-item confirmation before writing',
+  'core.extras.needsConfirm': 'dangerous target has no per-item confirmation, so nothing was written: {path}',
+  'core.extras.existingSkipped': 'the target machine already has this file; skipped by default (no overwrite): {path}',
+  'core.extras.sameContent': 'content is identical to the target machine, nothing to write: {path}',
+  'core.extras.caseCollision': 'the same target collides on a case-insensitive filesystem ({path} and {other}); structurally unwritable',
+  'core.extras.linkEscape': 'the packaged link points outside home and is structurally unwritable: {path} → {target}',
+  'core.extras.writeDenied': 'write denied ({code}): {path}',
+  'core.extras.writeFailed': 'write failed ({code}): {path}',
+  'core.extras.writeFailedUnknown': 'write failed (unknown error code): {path}',
+
+  // ---------- import gap inventory (plan D5 / §3b / §3e) ----------
+  'core.gaps.restart.plugin': 'the plugin landed with the package; install it and restart DSH: {name}',
+  'core.gaps.restart.mcp': 'MCP configuration was written; restart DSH to take effect: {name}',
+  'core.gaps.restart.rawWrite': 'written verbatim (bypassing the structured channel); restart DSH to take effect: {path}',
+  'core.gaps.restart.needsInstall': 'copied into {dir}/; reinstall the plugin to take effect: {path}',
+  'core.gaps.restart.partialCoverage': 'the structured section covers only part of this file; the rest was copied verbatim: {path}',
+  'core.gaps.manual.credentials': 'credential must be re-entered on this machine: {ref}',
+  'core.gaps.manual.externalDependency': 'depends on an external CLI / plugin that must be installed manually: {name}',
+  'core.gaps.manual.profile': 'file inside a profile needs manual handling (not migrated with the package): {path}',
+  'core.gaps.manual.executableSurface': 'contains an executable surface (runs on next startup or install); not written by default, needs per-item confirmation: {path}',
+  'core.gaps.skipped.budget': 'left out by a budget assertion: {code} ({count} item(s))',
+  'core.gaps.skipped.extras': 'left out by budget / path length: {path} ({bytes} bytes, reason {reason})',
+  'core.gaps.skipped.sensitive': 'sensitive file excluded (credentials / keys never travel with the package): {path}',
+  'core.gaps.skipped.symlink': 'link structure is not restored (only the target was recorded, no link was recreated): {path} → {target}',
+  'core.gaps.skipped.existingTarget': 'already present on the target machine, not overwritten: {path}',
+  'core.gaps.skipped.existingTargetSized': 'already present on the target machine, not overwritten: {path} ({size} bytes, modified {mtime})',
+  'core.gaps.skipped.unreadableSymlinks': 'the packaged link inventory (meta/extras/symlinks.json) cannot be read: the link structure is unknown, not "no links"',
+  'core.gaps.skipped.writeDenied': 'write denied; the target is unchanged: {path}',
+
+  // ---------- export / import mutual exclusion (plan §3g / §3k.2) ----------
+  'core.lock.busyImport': 'an import is running, so this export was refused (no queueing): retry after the import finishes',
+  'core.lock.busyExport': 'an export is running, so this import was refused (no queueing): retry after the export finishes',
+  'core.lock.busyGeneric': 'another export / import is running, so this operation was refused: retry shortly',
+
+  // ---------- rescue-mode gate (plan §3p extras writes) ----------
+  'core.import.extrasRefusedRescue': 'rescue mode is active, so extras files are not written this run (startup reads them, so they would not take effect); leave rescue mode and import again: {path}',
+
+  // ---------- rollback: prune empty dirs this run created (plan §3o RT17-4) ----------
+  'core.rollback.pruneSkipped': 'rollback skipped an empty directory this run created (it sits under a reserved prefix owned elsewhere): {dir}',
+  'core.rollback.pruneFailed': 'rollback could not remove an empty directory this run created (the file was restored; one empty directory remains and can be deleted by hand after checking): {dir} ({reason})',
 };
 
 /** 显式语言取本目录文案（带 locale 形参的渲染函数用；不读全局语言运行时）。 */

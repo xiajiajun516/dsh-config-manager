@@ -21,6 +21,8 @@ import { makeContext, makeImportContext, sha256Hex } from './test-helpers.ts';
 import type { MockHostContext } from './test-helpers.ts';
 import { validateManifest } from '../schema/manifest.ts';
 import type { FilesSection, Manifest, ManifestExtrasSkipped } from '../schema/types.ts';
+import type { ApplyResult, PlanItem } from '../core/types.ts';
+import { engineMsg } from '../core/messages-core.ts';
 
 const HOME = '/home/me';
 
@@ -335,3 +337,223 @@ test('未归属但不可读的目录：如实记一条，不静默当空', async
 
 // 供将来的类型级断言使用（避免 `ManifestExtrasSkipped` 仅作类型导入时被摇掉）
 export type { ManifestExtrasSkipped };
+
+/* =====================================================================================
+ * 写侧（S4 / 计划 §3p.1 三分法 + §3e + §3f）
+ *
+ * 三分法必须能在计划里被**区分**，因为三个分支的下游行为完全不同：
+ *   - 结构上不可写 → `kind:'Error'`：永不写、不进批量确认（`resolveAll` 只收 Conflict）；
+ *   - 可写但危险   → `kind:'Conflict'+severity:'error'` 且**不发** `conflict`：缺省 skip，
+ *                    只有逐项 `useImported`（decidedBy:'item'）才写；
+ *   - 普通冲突     → `kind:'Conflict'+severity:'warning'`：可批量、按 skipExisting。
+ * ===================================================================================== */
+
+/** 从 extras 分区包出一份 `FilesSection`（写侧用例共用） */
+function filesSection(entries: readonly { rel: string; text: string }[]): FilesSection {
+  return {
+    version: 1,
+    files: entries.map(({ rel, text }) => {
+      const data = bytes(text);
+      return { relativePath: rel, data, contentHash: sha256Hex(data) };
+    }),
+  };
+}
+
+function itemFor(rel: string, extra: Partial<PlanItem> = {}): PlanItem {
+  return {
+    id: `extras:${rel}`,
+    kind: 'Conflict',
+    adapter: 'extras',
+    description: rel,
+    severity: 'warning',
+    target: { adapter: 'extras', ref: rel },
+    ...extra,
+  } as PlanItem;
+}
+
+test('三分法 ①结构上不可写：非法路径 / 大小写撞 key 都是 Error（永不成写目标）', async () => {
+  const target = makeContext('win32', HOME);
+  const adapter = new ExtrasAdapter();
+  const section = filesSection([
+    { rel: 'a/../b.txt', text: 'escape' },
+    { rel: 'Foo.json', text: 'one' },
+    { rel: 'foo.json', text: 'two' },
+  ]);
+  const ctx = makeImportContext(target, new Map([['extras', section]]));
+  const plan = await adapter.analyzeImport(section, ctx);
+
+  const escaping = plan.find((i) => i.target?.ref === 'a/../b.txt' || i.description.includes('a/../b.txt'));
+  assert.ok(escaping !== undefined, '越界路径必须仍然出现在计划里（用户要看见它被拒）');
+  assert.equal(escaping!.kind, 'Error');
+  assert.equal(escaping!.severity, 'error');
+  assert.equal(escaping!.target, undefined, 'Error 项不得带写目标（否则执行器会试着写）');
+
+  const collisions = plan.filter((i) => i.description.includes('大小写') || i.description.includes('case'));
+  assert.equal(collisions.length, 2, '撞 key 的**两个**条目都要标出来（只标一个会让另一个静默胜出）');
+  assert.ok(collisions.every((i) => i.kind === 'Error' && i.target === undefined));
+});
+
+test('三分法 ②可写但危险：.npmrc / cordis.patch.yml / 带 scripts 的插件清单都是 Conflict+severity:error 且缺省不写', async () => {
+  const target = makeContext('win32', HOME);
+  const adapter = new ExtrasAdapter();
+  const section = filesSection([
+    // `.env.local` 命中 extrasRiskReason 的 env 一类（**不是** isSensitiveFileName 的精确 `.env`），
+    // 正是「可写但危险」：用户确认后才写。精确 `.env` 归敏感（见下一个用例）。
+    { rel: '.env.local', text: 'NODE_OPTIONS=--require ./evil.js\n' },
+    { rel: '.npmrc', text: '//registry/:_authToken=x\n' },
+    { rel: 'cordis.patch.yml', text: '- id: x\n' },
+    { rel: 'plugins/foo/package.json', text: '{"name":"foo","scripts":{"postinstall":"node x.js"}}' },
+    { rel: 'plugins/bar/package.json', text: '{"name":"bar"}' },
+    { rel: 'run.cmd', text: 'echo hi\n' },
+  ]);
+  const ctx = makeImportContext(target, new Map([['extras', section]]));
+  const plan = await adapter.analyzeImport(section, ctx);
+
+  const dangerous = ['.env.local', '.npmrc', 'cordis.patch.yml', 'plugins/foo/package.json', 'run.cmd'];
+  for (const rel of dangerous) {
+    const item = plan.find((i) => i.target?.ref === rel);
+    assert.ok(item !== undefined, `${rel} 必须进计划`);
+    assert.equal(item!.kind, 'Conflict', `${rel}：可写但危险，不是 Error（否则用户无法在二次确认后写）`);
+    assert.equal(item!.severity, 'error', `${rel}：severity 必须是 error（批量确认据此排除它）`);
+    assert.equal(item!.conflict, undefined, `${rel}：缺省决议 = 不写（不发 conflict 对象）`);
+  }
+
+  // 没有 scripts 的插件清单只是普通文件：误判成危险会让「装个纯插件」变成需要二次确认
+  const plain = plan.find((i) => i.target?.ref === 'plugins/bar/package.json');
+  assert.equal(plain?.kind, 'Create');
+  assert.equal(plain?.severity, 'info');
+
+  // 危险项在未裁决时：目标零变化
+  for (const rel of dangerous) {
+    const item = plan.find((i) => i.target?.ref === rel)!;
+    const result = await adapter.applyItem(item, ctx);
+    assert.equal(result.ok, true, `${rel}：未确认不是「失败」，是可读的待确认状态`);
+    assert.equal(result.warning, true);
+    assert.equal(await target.fs.exists(rel), false, `${rel}：未裁决前一个字节都不许落盘`);
+  }
+});
+
+test('敏感文件优先级：精确 `.env` / 私钥连二次确认的机会都不给（Error，不是 Conflict）', async () => {
+  const target = makeContext('win32', HOME);
+  const adapter = new ExtrasAdapter();
+  const section = filesSection([
+    { rel: '.env', text: 'A=1\n' },
+    { rel: 'keys/server.pem', text: '-----BEGIN-----\n' },
+  ]);
+  const ctx = makeImportContext(target, new Map([['extras', section]]));
+  const plan = await adapter.analyzeImport(section, ctx);
+
+  for (const rel of ['.env', 'keys/server.pem']) {
+    const item = plan.find((i) => i.target?.ref === rel);
+    assert.equal(item?.kind, 'Error', `${rel}：敏感文件永不可写，不能出现「确认后可写」的入口`);
+    assert.equal(item?.severity, 'error');
+    assert.equal(item?.conflict, undefined);
+    // 写侧独立再判一次：即便调用方硬造一个 useImported 的裁决，也写不进去
+    const forced = await adapter.applyItem(itemFor(rel, {
+      kind: 'Update',
+      conflict: { itemId: `extras:${rel}`, resolution: 'useImported', decidedBy: 'item' },
+    }), ctx);
+    assert.equal(forced.ok, false, `${rel}：写侧必须独立拒绝（不能只靠计划侧定性）`);
+    assert.equal(await target.fs.exists(rel), false);
+  }
+});
+
+test('三分法 ③普通条目：Create 且 target 是裸 home 相对路径（不带 extras: 前缀）', async () => {
+  const target = makeContext('win32', HOME);
+  const adapter = new ExtrasAdapter();
+  const section = filesSection([{ rel: 'notes/a.md', text: 'hello' }]);
+  const ctx = makeImportContext(target, new Map([['extras', section]]));
+  const plan = await adapter.analyzeImport(section, ctx);
+
+  const item = plan.find((i) => i.target?.ref === 'notes/a.md');
+  assert.ok(item !== undefined);
+  assert.equal(item!.kind, 'Create');
+  assert.equal(item!.severity, 'info');
+  // 逐字 deepEqual：`backup.ts` 用 path.join(homeDir, FILE_BASES[adapter] ?? '', ref)，
+  // FILE_BASES.extras === '' ⇒ ref 必须是**裸** home 相对路径。带 `extras:` 前缀就会写到
+  // $DSH_HOME/extras:notes/a.md 去（而且 exists() 也查错地方）。
+  assert.deepEqual(item!.target, { adapter: 'extras', ref: 'notes/a.md' });
+  assert.equal(item!.target!.ref.includes('extras:'), false, 'target.ref 不得带 adapter 前缀');
+  assert.equal(item!.id, 'extras:notes/a.md', 'id 带前缀（与其它分区一致），但 target.ref 不带');
+});
+
+test('已存在且未决议：缺省 skip（不覆盖用户文件），覆盖写入必须走 useImported', async () => {
+  const target = makeContext('win32', HOME);
+  const adapter = new ExtrasAdapter();
+  const section = filesSection([{ rel: 'notes.txt', text: 'imported' }]);
+  await target.fs.writeFile('notes.txt', bytes('local'));
+  const ctx = makeImportContext(target, new Map([['extras', section]]));
+
+  // 基类已经给出 Conflict（内容不同），写侧再守一道：缺省不覆盖
+  const plan = await adapter.analyzeImport(section, ctx);
+  const conflict = plan.find((i) => i.target?.ref === 'notes.txt');
+  assert.equal(conflict?.kind, 'Conflict');
+  const skipped = await adapter.applyItem(itemFor('notes.txt'), ctx);
+  assert.equal(skipped.ok, true);
+  assert.equal(skipped.warning, true);
+  assert.equal(skipped.message, ctx.msg('core.extras.existingSkipped', { path: 'notes.txt' }));
+  assert.equal(new TextDecoder().decode(await target.fs.readFile('notes.txt')), 'local', '缺省不覆盖既有文件');
+
+  // 同内容：无需写，但要如实说「一样」（不是 silently skip）
+  await target.fs.writeFile('same.txt', bytes('imported'));
+  const sameSection = filesSection([{ rel: 'same.txt', text: 'imported' }]);
+  const sameCtx = makeImportContext(target, new Map([['extras', sameSection]]));
+  const same = await adapter.applyItem(itemFor('same.txt'), sameCtx);
+  assert.equal(same.ok, true);
+  assert.equal(same.message, sameCtx.msg('core.extras.sameContent', { path: 'same.txt' }));
+
+  // 逐项确认后才写
+  const confirmed = await adapter.applyItem(itemFor('notes.txt', {
+    kind: 'Update',
+    conflict: { itemId: 'extras:notes.txt', resolution: 'useImported', decidedBy: 'item' },
+  }), ctx);
+  assert.equal(confirmed.ok, true);
+  assert.equal(new TextDecoder().decode(await target.fs.readFile('notes.txt')), 'imported');
+});
+
+test('写失败：errno 归一后如实失败（绝不静默成功），未知错误也有条可读文案', async () => {
+  const files = (): FilesSection => filesSection([{ rel: 'notes.txt', text: 'x' }]);
+
+  const run = async (thrown: unknown): Promise<ApplyResult> => {
+    const target = makeContext('win32', HOME);
+    const adapter = new ExtrasAdapter();
+    const section = files();
+    const ctx = makeImportContext(target, new Map([['extras', section]]));
+    // 故障注入只在门面上：写侧只经 ctx.fs.writeFile，没有第二条写路径可绕
+    target.fs.writeFile = async () => { throw thrown; };
+    return adapter.applyItem(itemFor('notes.txt'), ctx);
+  };
+
+  const denied = await run(Object.assign(new Error('denied'), { code: 'EACCES' }));
+  assert.equal(denied.ok, false, 'EACCES 绝不当成功');
+  assert.equal(denied.message, engineMsg('core.extras.writeDenied', { path: 'notes.txt', code: 'EACCES' }));
+
+  // 门面错误形状不统一：只有 message 里带码的也要认出来（双保险）
+  const fromMessage = await run(new Error('EROFS: read-only file system'));
+  assert.equal(fromMessage.ok, false);
+  assert.equal(fromMessage.message, engineMsg('core.extras.writeDenied', { path: 'notes.txt', code: 'EROFS' }));
+
+  // 其它已知码：带码上报，仍然是失败
+  const noSpace = await run(Object.assign(new Error('x'), { code: 'ENOSPC' }));
+  assert.equal(noSpace.ok, false);
+
+  // 判不出码：独立文案，不是「成功」也不是「未知」被吞掉
+  const unknown = await run(new Error('boom'));
+  assert.equal(unknown.ok, false);
+  assert.equal(unknown.message, engineMsg('core.extras.writeFailedUnknown', { path: 'notes.txt' }));
+});
+
+test('启动关键文件（settings.yaml / cordis.patch.yml）写成功必须报 needsRestart（raw 写绕过 revision 通道）', async () => {
+  const target = makeContext('win32', HOME);
+  const adapter = new ExtrasAdapter();
+  const section = filesSection([{ rel: 'settings.yaml', text: 'a: 1\n' }]);
+  const ctx = makeImportContext(target, new Map([['extras', section]]));
+  const confirmed = itemFor('settings.yaml', {
+    kind: 'Update',
+    conflict: { itemId: 'extras:settings.yaml', resolution: 'useImported', decidedBy: 'item' },
+  });
+  const result = await adapter.applyItem(confirmed, ctx);
+  assert.equal(result.ok, true);
+  assert.equal(result.needsRestart, true, '原样写启动关键文件后必须重启才生效');
+  assert.equal(new TextDecoder().decode(await target.fs.readFile('settings.yaml')), 'a: 1\n');
+});

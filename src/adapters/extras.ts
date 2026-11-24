@@ -34,7 +34,9 @@
  */
 import { readdir, readlink } from 'node:fs/promises';
 import path from 'node:path';
-import { isSensitiveHomeRel, pathRuleViolations } from '../utils/paths.ts';
+import {
+  extrasRiskReason, isReservedInternalRel, isSensitiveHomeRel, normalizePath, normalizePathCollapsed, pathRuleViolations,
+} from '../utils/paths.ts';
 import { DEFAULT_ZIP_SAFETY_LIMITS } from '../utils/zip.ts';
 import { linkWarnings } from './link-report.ts';
 import type { RecursiveListing, SkippedDepDir, SkippedLink } from '../utils/recursive-walk.ts';
@@ -44,6 +46,10 @@ import type {
 import type { FileEntry, FilesSection, ManifestExtrasSkipped } from '../schema/types.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { msgOf } from '../core/messages.ts';
+import { engineMsg } from '../core/messages-core.ts';
+import { BOOT_CRITICAL_RELS } from '../core/boot-paths.ts';
+import { isSensitiveFileName } from '../core/backup-plan.ts';
+import { noteCreatedDirs } from '../core/rollback.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import { isExtrasEligibleTopLevel } from '../schema/coverage-map.ts';
 import { FileCollectionAdapter } from './file-collection.ts';
@@ -564,44 +570,283 @@ export class ExtrasAdapter extends FileCollectionAdapter {
   }
 
   /**
-   * 导入侧同一道围栏（S13）。
+   * 导入侧同一道围栏（S13），并按计划 §3p.1 做**三分法**：
    *
-   * 包内元数据（`symlinks.json` / `excluded.json`）**根本不在 `FilesSection.files` 里**（导出侧走
-   * `metaFiles`），所以这里不需要按名字剔除 —— 也不能剔除：顶层用户文件 `symlinks.json` 是普通单元，
-   * 按 basename 过滤会把它一起吞掉（计划 §3b）。
+   *  1) **结构上不可写** → `kind:'Error'`（永不写，也不占「需你决定」的名额）：
+   *     路径规则命中（越界 / 非法名 / 超长 / ADS / 保留名）、内部 control-plane 前缀、
+   *     敏感文件（凭据 / 密钥：任何决议都不该让它们原样落盘）、
+   *     大小写撞名（`Foo.json` 与 `foo.json` 在大小写不敏感的目标机上写同一个目标）。
+   *  2) **可写但危险** → `kind:'Conflict'` + `severity:'error'` + **不带** `conflict` 决议
+   *     （= 缺省不写，须逐项确认后才写）：启动关键文件（`BOOT_CRITICAL_RELS`）、
+   *     `.env*` / `.npmrc` / 私钥 / 可执行脚本 / `plugins/<name>/package.json`（含 `scripts`）。
+   *  3) **普通条目** → 沿用基类结论（`Create` / `Skip`（内容一致）/ `Conflict`（内容不同））。
+   *
+   * 包内元数据（`meta/extras/symlinks.json` / `excluded.json`）**根本不在 `FilesSection.files` 里**
+   * （导出侧走 `metaFiles`），所以这里不需要按名字剔除 —— 也不能剔除：顶层用户文件 `symlinks.json`
+   * 是普通单元，按 basename 过滤会把它一起吞掉（计划 §3b）。这里只做纵深防御：万一归档把
+   * `meta/extras/<name>` 塞进 files（旧包 / crafted 归档），按**固定路径**识别并拒绝，而不是按 basename。
    */
   override async analyzeImport(data: FilesSection, ctx: ImportContext): Promise<PlanItem[]> {
     const items = await super.analyzeImport(data, ctx);
     const byId = new Map(items.map((item) => [item.id, item]));
+    const fileByRel = new Map(data.files.map((file) => [file.relativePath, file]));
+    // 大小写折叠后的撞名分组：只有「两个以上条目落到同一目标」才算撞（Windows/macOS 缺省盘面）。
+    const collisions = new Map<string, string[]>();
+    for (const file of data.files) {
+      const folded = file.relativePath.toLowerCase();
+      const bucket = collisions.get(folded) ?? [];
+      bucket.push(file.relativePath);
+      collisions.set(folded, bucket);
+    }
+
     const out: PlanItem[] = [];
     for (const file of data.files) {
-      const item = byId.get(`${this.id}:${file.relativePath}`);
+      const rel = file.relativePath;
+      // 纵深防御：包内载体路径永不成项、永不写回目标机（§3q）
+      if (isExtrasCarrierRel(rel)) continue;
+      const item = byId.get(`${this.id}:${rel}`);
       if (item === undefined) continue;
-      const rule = pathRuleViolations(file.relativePath)[0];
-      if (rule === undefined) {
-        out.push(item);
+
+      const structural = structuralReason(rel, collisions.get(rel.toLowerCase()) ?? [rel]);
+      if (structural !== undefined) {
+        out.push({
+          ...item,
+          kind: 'Error',
+          severity: 'error',
+          target: undefined,
+          description: structural,
+        });
         continue;
       }
-      out.push({
-        ...item,
-        kind: 'Error',
-        severity: 'error',
-        target: undefined,
-        description: ctx.msg('adapter.extrasUnsafePath', { path: file.relativePath, rule }),
-      });
+
+      // 敏感文件（凭据 / 私钥，`isSensitiveFileName` 为全仓唯一判据）：**永不写**，
+      // 因此归第一类（Error）而不是「可写但危险」—— 后者会给界面一个「二次确认后可写」的
+      // 入口，而写侧永远拒绝，就成了点不动的按钮。`.env` 同时命中「敏感」与「危险」两张表，
+      // 这里按更严的那张判（敏感优先）。
+      if (isSensitiveFileName(rel)) {
+        out.push({
+          ...item,
+          kind: 'Error',
+          severity: 'error',
+          // 保留 target：Error 项永不被写（`planItemWritesTarget` 先按 kind 短路），
+          // 但缺口清单/界面要靠 ref 定位到是哪份文件被剔除了。
+          target: { adapter: this.id, ref: rel },
+          description: ctx.msg('core.extras.sensitiveTarget', { path: rel }),
+        });
+        continue;
+      }
+
+      if (isDangerousTarget(rel, fileByRel.get(rel)?.data)) {
+        out.push({
+          ...item,
+          kind: 'Conflict',
+          severity: 'error',
+          // 缺省决议 = 不写：只有逐项 useImported（decidedBy:'item'）才会走 applyItem 的写分支。
+          conflict: undefined,
+          target: { adapter: this.id, ref: rel },
+          description: ctx.msg('core.extras.dangerousTarget', { path: rel }),
+        });
+        continue;
+      }
+
+      // 普通条目：基类已给 Create / Skip / Conflict；这里只补齐「写目标」的形状，
+      // 并确保 ref 是**裸 home 相对路径**（不带 extras: 前缀 —— FILE_BASES.extras === ''）。
+      out.push(item.target === undefined ? item : { ...item, target: { adapter: this.id, ref: rel } });
     }
     return out;
   }
 
-  /** 纵深防御：即便调用方绕开计划直接执行某项，也不写命中严格规则的路径 */
+  /**
+   * 写侧（计划 §3e / §3p.1 / RT18-5）。
+   *
+   * 硬约束：
+   *  - 只经 `ctx.target.fs.writeFile(relPath, bytes)` 落盘（宿主门面内部是同目录 tmp + fsync + rename）；
+   *    绝不自己拼绝对路径、绝不自己 rename/fsync —— 否则「原子写」与「home 围栏」就出现第二份实现；
+   *  - 已存在目标**缺省不覆盖**（与 `skipExisting` 同口径）；`useImported` 才写；
+   *  - 幂等判据是 `contentHash`（重算包内字节，不信 `contentHash` 字段的自述），**不**用 size+mtimeMs
+   *    （`FileEntry` 根本不带 mtime，atomic-write 也不还原 mtime —— 用它判等就是必然误判）；
+   *  - errno 逐个归一（EACCES/EPERM/EBUSY/EROFS/ENOSPC/ENAMETOOLONG/EXDEV 各有文案），未知错误
+   *    **绝不**当成功；门面错误形状不统一 ⇒ 同时看 `code` 与 message 文本。
+   */
   override async applyItem(item: PlanItem, ctx: ImportContext): Promise<ApplyResult> {
+    const msg = ctx.msg;
     const ref = item.target?.ref;
-    const rule = ref === undefined ? 'empty' : pathRuleViolations(ref)[0];
-    if (rule !== undefined) {
-      return { ok: false, message: ctx.msg('adapter.extrasUnsafePath', { path: ref ?? '', rule }) };
+    if (ref === undefined || ref === '') return { ok: false, message: msg('adapter.missingTargetRef') };
+
+    // ① 结构围栏（纵深防御：即便调用方绕开计划直接执行某项）
+    const rule = pathRuleViolations(ref)[0];
+    if (rule !== undefined) return { ok: false, message: msg('adapter.extrasUnsafePath', { path: ref, rule }) };
+    const resolvedRel = normalizePath(path.join(this.baseDir, ref));
+    if (isReservedInternalRel(resolvedRel)) {
+      return { ok: false, message: msg('adapter.fileReserved', { path: ref }) };
     }
-    return super.applyItem(item, ctx);
+    if (isExtrasCarrierRel(ref)) return { ok: false, message: msg('adapter.fileReserved', { path: ref }) };
+
+    // ② 敏感文件：任何决议都不写（写侧独立判定；收集与打包侧各有同一道）
+    if (isSensitiveFileName(ref)) {
+      return { ok: false, message: msg('core.extras.sensitiveTarget', { path: ref }) };
+    }
+
+    const data = ctx.sections.get(this.id) as FilesSection | undefined;
+    const file = data?.files.find((f) => f.relativePath === ref);
+    if (file === undefined) return { ok: false, message: msg('adapter.dataMissingFile', { ref }) };
+    const imported = file.data;
+    // 幂等判据：重算包内字节的哈希（`FileEntry.contentHash` 是自述，归档不可信 ⇒ 只当参考）
+    const importedHash = sha256Hex(imported);
+
+    // ③ 危险目标：只有「逐项确认」的裁决才允许写（全局 replace 不得代替逐项确认）
+    if (isDangerousTarget(ref, imported) && !confirmedPerItem(item)) {
+      return { ok: true, warning: true, message: msg('core.extras.needsConfirm', { path: ref }) };
+    }
+
+    // ④ 已存在目标：内容一致 → 无需写；否则按决议（缺省不覆盖）
+    const exists = await ctx.target.fs.exists(resolvedRel);
+    if (exists) {
+      let current: Uint8Array | null = null;
+      try {
+        current = await ctx.target.fs.readFile(resolvedRel);
+      } catch {
+        current = null; // 读不出 ≠ 相同；下面按「不同」处理（保守）
+      }
+      if (current !== null && sha256Hex(current) === importedHash) {
+        return { ok: true, warning: true, message: msg('core.extras.sameContent', { path: ref }) };
+      }
+      if (!overwriteRequested(item)) {
+        return { ok: true, warning: true, message: msg('core.extras.existingSkipped', { path: ref }) };
+      }
+    }
+
+    // ⑤ 记录「本次写入会创建哪些目录」——回滚据此剪掉自己造的空目录（绝不动已有目录）
+    const createdDirs: string[] = [];
+    for (const dir of ancestorDirs(resolvedRel)) {
+      if (!(await safeExists(ctx, dir))) createdDirs.push(dir);
+    }
+
+    try {
+      await ctx.target.fs.writeFile(resolvedRel, imported);
+    } catch (err) {
+      return { ok: false, message: writeFailureMessage(ctx, ref, err) };
+    }
+    if (createdDirs.length > 0) noteCreatedDirs(createdDirs);
+
+    // ⑥ 启动关键文件按原样写 → 必须重启才生效（D4：raw 写绕过 revision 通道）
+    const needsRestart = RAW_RESTART_RELS.includes(resolvedRel);
+    return needsRestart ? { ok: true, needsRestart: true } : { ok: true };
   }
+}
+
+/* ---------------- 写侧判据（与 import-gaps / 计划 §3p.1 共用同一份表） ---------------- */
+
+/** 绕过结构化通道按原样写、且必须重启才生效的启动关键文件 */
+const RAW_RESTART_RELS: readonly string[] = ['settings.yaml', 'settings.json', 'cordis.patch.yml'];
+
+/** 包内载体路径（§3q：`meta/extras/<name>`）—— 永不成项、永不写回 */
+function isExtrasCarrierRel(rel: string): boolean {
+  const norm = normalizePathCollapsed(rel);
+  return norm.startsWith('meta/');
+}
+
+/**
+ * 结构上不可写的原因（已渲染文案）；可写返回 undefined。
+ *
+ * `siblings` = 大小写折叠后落到同一目标的全部条目：长度 > 1 即「撞 key」。
+ */
+function structuralReason(rel: string, siblings: readonly string[]): string | undefined {
+  const rule = pathRuleViolations(rel)[0];
+  if (rule !== undefined) return engineMsg('adapter.extrasUnsafePath', { path: rel, rule });
+  if (siblings.length > 1) {
+    const other = siblings.find((s) => s !== rel) ?? rel;
+    return engineMsg('core.extras.caseCollision', { path: rel, other });
+  }
+  return undefined;
+}
+
+/**
+ * 危险目标（§3p.1 第二类）：写了会改启动行为 / 会被执行。
+ *
+ * 三份来源合并：
+ *  1) `BOOT_CRITICAL_RELS`（core/boot-paths.ts，与启动自洽审计同一份清单）；
+ *  2) `extrasRiskReason()`（utils/paths.ts：`.env*` / `.npmrc` / 私钥 / 可执行脚本 / 插件清单路径）；
+ *  3) `plugins/<name>/package.json` **且内容含 `scripts`**（内容判定需要字节，只有这里能判）。
+ */
+function isDangerousTarget(rel: string, data: Uint8Array | undefined): boolean {
+  if (BOOT_CRITICAL_RELS.includes(rel)) return true;
+  const reason = extrasRiskReason(rel);
+  if (reason === null) return false;
+  if (reason !== 'plugin-manifest') return true;
+  return pluginManifestHasScripts(data);
+}
+
+/** `plugins/<name>/package.json` 是否声明了 `scripts`（解析失败按「有」处理：保守侧） */
+function pluginManifestHasScripts(data: Uint8Array | undefined): boolean {
+  if (data === undefined) return true;
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(data));
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return true;
+    const scripts = (parsed as Record<string, unknown>)['scripts'];
+    return scripts !== undefined && scripts !== null;
+  } catch {
+    return true; // 解不出结构 ⇒ 不能断言「没有 scripts」，按危险处理
+  }
+}
+
+/** 逐项确认（`decidedBy:'item'` = 用户在导入页对这一行点过「用导入值」） */
+function confirmedPerItem(item: PlanItem): boolean {
+  return item.conflict?.resolution === 'useImported' && item.conflict.decidedBy === 'item';
+}
+
+/** 覆盖许可：`useImported`（逐项或分区级都算，写回守卫另有更细的判据）或已改判 `Update` */
+function overwriteRequested(item: PlanItem): boolean {
+  return item.conflict?.resolution === 'useImported' || item.kind === 'Update';
+}
+
+/** 从最浅到最深的祖先目录（不含文件自身；不含 '.'；以 `/` 分隔的 home 相对路径） */
+function ancestorDirs(rel: string): string[] {
+  const segs = normalizePathCollapsed(rel).split('/').filter((s) => s !== '');
+  const out: string[] = [];
+  for (let i = 1; i < segs.length; i += 1) out.push(segs.slice(0, i).join('/'));
+  return out;
+}
+
+async function safeExists(ctx: ImportContext, rel: string): Promise<boolean> {
+  try {
+    return await ctx.target.fs.exists(rel);
+  } catch {
+    return true; // 判不了就当「已存在」：宁可少删一个目录，也不删别人的
+  }
+}
+
+/**
+ * 写失败文案（errno 归一）。
+ *
+ * 门面错误形状不统一（`Error` / `{ code }` / 字符串），所以 `.code` 与 message 双保险：
+ * 先看结构化 code，再在 message 里找 `EXXXX` 形态。两者都判不出 → 未知错误（**绝不当成功**）。
+ */
+function writeFailureMessage(ctx: ImportContext, rel: string, err: unknown): string {
+  const code = errnoOf(err);
+  if (code === undefined) return ctx.msg('core.extras.writeFailedUnknown', { path: rel });
+  const known = KNOWN_ERRNOS[code];
+  if (known === undefined) return ctx.msg('core.extras.writeFailed', { path: rel, code });
+  return ctx.msg('core.extras.writeDenied', { path: rel, code });
+}
+
+/** 已知 errno（有独立文案的那些；其余仍带码上报，不静默） */
+const KNOWN_ERRNOS: Readonly<Record<string, true>> = {
+  EACCES: true, EPERM: true, EBUSY: true, EROFS: true,
+  ENOSPC: true, ENAMETOOLONG: true, EXDEV: true,
+};
+
+function errnoOf(err: unknown): string | undefined {
+  if (err === null || err === undefined) return undefined;
+  if (typeof err === 'object') {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === 'string' && code !== '') return code;
+    const errno = (err as { errno?: unknown }).errno;
+    if (typeof errno === 'string' && errno !== '') return errno;
+  }
+  const text = err instanceof Error ? err.message : String(err);
+  const match = /\b([A-Z][A-Z0-9_]{2,})\b/.exec(text);
+  return match?.[1];
 }
 
 /** 预算的人类可读上限（告警行里用；纯数值格式化） */

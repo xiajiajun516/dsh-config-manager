@@ -23,6 +23,7 @@ import { formatDateOnly } from '../utils/time.ts';
 import { msgOf } from './messages.ts';
 import { sanitizeSectionData } from './section-sanitize.ts';
 import { engineMsg } from './messages-core.ts';
+import { clearCoverageAuditCache } from './coverage-audit.ts';
 import { declareBundledSessionsInWorkspaces, normalizeSessionLimit, sessionIdKey } from './session-select.ts';
 // issue #45 连带匹配的第二判据：工作区 path 的 cwd 目录键（DSH 的 sessionIds 覆盖率很低，见 coupleSessionWorkspaces）
 import { projectKeyOf } from './session-meta.ts';
@@ -547,6 +548,9 @@ export class Exporter {
     // 7. 落盘
     const outPath = options.outPath ?? defaultOutPath(this.now());
     await writeZip(outPath, entries);
+    // 体检缓存失效（计划 D11 三处之一）：导出会在 vault 刷新 / 快照落盘后改变盘面事实，
+    // 之前算出的覆盖率结论可能已过期 —— 成功写出包即失效一次，下一次查询重算。
+    clearCoverageAuditCache();
     const stat = await fs.stat(outPath);
 
     // 日志不泄值：只记分区与命中数量

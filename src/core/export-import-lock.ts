@@ -1,0 +1,122 @@
+/**
+ * 导出 / 导入互斥锁（计划 §3g / §3i / §3k.2）—— **进程内**单互斥，取一种行为：**拒绝，不排队**。
+ *
+ * 为什么必须互斥：两条链路都会改/读同一批文件的字节（导出读盘打包、导入写盘与快照）。真机上
+ * 「导入执行中顺手点导出」的后果不是慢一点，而是导出一个**半写状态**的包 —— 包是完整的 ZIP、
+ * manifest 也自洽，但其中若干文件是导入写了一部分的样子；这种包事后无从分辨（manifest 只说
+ * 含哪些分区），用户会拿它当「备份」。
+ *
+ * 为什么拒绝而不是排队：
+ *  1) 导入可能跑几分钟（插件安装 + 会话写入），排队会让导出请求挂在那里，HTTP 层（含代理）先超时，
+ *     用户看到的是超时而不是「正在导入」；
+ *  2) 排队会掩盖真实原因：用户点两次导出得到两个包时，无法判断哪个是「刚导完导入之后」的。
+ * 因此冲突一律 `busy`，由宿主翻译成 409 语义（HTTP 形状归路由层；本模块只做判定，可单测）。
+ *
+ * 严格性：**任何**第二次取得都拒绝，包括同 kind（两个并发导出也拒绝）。理由：导出本身没有
+ * 幂等键，两个并发导出会争同一个 `exports/<name>` 与临时明文 ZIP 路径，得到的失败比「busy」更难懂；
+ * 导入侧则更显然（两次快照 + 两次写盘交错，回滚顺序无法证明）。
+ *
+ * 进程内实现：状态放模块级变量 —— 同一进程的 HTTP 路由共享它（正是需要的），跨进程不需要
+ * （两个 DSH 实例各有自己的 home 与锁文件，且导入的跨进程互斥由已有的环境锁/运行登记负责）。
+ */
+import type { MsgFunc } from './msg-types.ts';
+
+/** 操作种类（判定与文案都按它区分：谁被谁挡住） */
+export type ExportImportKind = 'export' | 'import';
+
+/**
+ * 冲突的**机器码**（宿主把它放进 409 响应的 `code`，客户端按码换文案，不解析中文串）。
+ *
+ * 放在 core 而不是各路由文件里：导出侧（`src/index.ts`）与导入侧（`src/routes/import.ts`）
+ * 必须回同一个码 —— 两处各写一份字符串字面量，改一处就会漂。
+ */
+export const EXPORT_IMPORT_BUSY_CODE = 'export-import-busy';
+
+/** 冲突判据（唯一成功形状之外的返回值；`code` 固定为 `'busy'`） */
+export interface ExportImportBusy {
+  ok: false;
+  code: 'busy';
+  /** 当前持锁的那一项（用于「导入进行中，导出已拒绝」这类可读原因） */
+  holder: ExportImportKind;
+}
+
+export type ExportImportResult<T> = { ok: true; value: T } | ExportImportBusy;
+
+interface LockState {
+  holder: ExportImportKind;
+  /** 单调递增的取得序号（诊断用；也让「谁先谁后」在日志里可排序） */
+  seq: number;
+  at: number;
+}
+
+let state: LockState | null = null;
+let seqCounter = 0;
+
+/** 当前持锁方（无锁 → null）。只读，供路由层生成 409 文案与诊断。 */
+export function exportImportLockHolder(): ExportImportKind | null {
+  return state === null ? null : state.holder;
+}
+
+/** 是否正忙（单互斥：任一项持锁都算忙；`kind` 只为调用方表达意图，不改变判定） */
+export function isExportImportBusy(kind?: ExportImportKind): boolean {
+  if (state === null) return false;
+  return kind === undefined || kind === 'export' || kind === 'import';
+}
+
+/** 尝试取得锁（同步、无 IO）：成功返回 release，冲突返回 busy。 */
+export function tryAcquireExportLock(kind: ExportImportKind): { ok: true; release: () => void } | ExportImportBusy {
+  if (state !== null) return { ok: false, code: 'busy', holder: state.holder };
+  seqCounter += 1;
+  const mine: LockState = { holder: kind, seq: seqCounter, at: Date.now() };
+  state = mine;
+  let released = false;
+  return {
+    ok: true,
+    release: () => {
+      // 幂等：重复 release（如 finally + 显式调用）不得把别人的锁放掉
+      if (released) return;
+      released = true;
+      if (state === mine) state = null;
+    },
+  };
+}
+
+/**
+ * 持锁执行 `fn`（用户口径的 API）。
+ *
+ * 与 {@link tryAcquireExportLock} 的分工：`withExportLock` 适合「短、可包成一次 async 调用」的
+ * 临界区；HTTP 处理函数体很长且有多处 `return`/`throw`，用 tryAcquire + 既有 `finally` 释放更不容易
+ * 漏释放（少一层缩进，也让「锁只覆盖真正的工作段」在 diff 里一目了然）。
+ */
+export async function withExportLock<T>(kind: ExportImportKind, fn: () => Promise<T>): Promise<ExportImportResult<T>> {
+  const acquired = tryAcquireExportLock(kind);
+  if (!acquired.ok) return acquired;
+  try {
+    return { ok: true, value: await fn() };
+  } finally {
+    acquired.release();
+  }
+}
+
+/**
+ * 冲突文案（本地化；调用方决定 HTTP 状态码，本模块只管说人话）。
+ *
+ * `requested` = 被拒绝的那一项（只影响「持锁方未知」时的兜底措辞）：
+ * 持锁方可知时按**持锁方**说话 —— 「导入正在进行，本次导出已拒绝」，用户才知道该等谁。
+ */
+export function exportImportBusyMessage(msg: MsgFunc, requested?: ExportImportKind): string {
+  const holder = state?.holder;
+  if (holder === 'import') return msg('core.lock.busyImport');
+  if (holder === 'export') return msg('core.lock.busyExport');
+  return msg('core.lock.busyGeneric', requested === undefined ? {} : { kind: requested });
+}
+
+/**
+ * 测试专用：清空锁状态。
+ *
+ * 生产代码**不得**调用 —— 放掉一把别人持着的锁会让互斥失效（正是本模块存在的理由）。
+ * 只为「一个测试文件里多组用例」提供干净起点，与其它 `*ForTests` 钩子同风格。
+ */
+export function resetExportImportLockForTests(): void {
+  state = null;
+}

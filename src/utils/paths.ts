@@ -225,6 +225,58 @@ const SENSITIVE_HOME_BASENAMES: readonly RegExp[] = [
 ];
 
 /**
+ * extras 高风险目标的原因码（计划 §3p.1 第二类「可写但危险」）。
+ *
+ * 为什么放在 paths.ts 而不是适配器里：这条判据有两个消费者 —— 写侧（`ExtrasAdapter.applyItem`
+ * 兜底拒绝）与计划侧（`analyzeImport` 产出 `severity:'error'` 的 Conflict 项），而 `src/core/**`
+ * 不得反向 import `src/adapters/**`。放这里 = 两侧共用一份表，不会漂移。
+ *
+ * 边界：本函数**只判路径形态**，不判内容。`plugins/<name>/package.json` 是否含 `scripts` 由调用方读
+ * 字节后再定性（内容判定需要 IO，不属于纯路径判据）；启动关键文件（`BOOT_CRITICAL_RELS`）也由
+ * 调用方补判（那份清单在 core/boot-paths.ts，utils 层不得依赖 core）。
+ */
+export type ExtrasRiskReason =
+  /** `.env` / `.env.*`：可注入 NODE_OPTIONS / NODE_PATH / PATH */
+  | 'env'
+  /** `.npmrc`：可注入 registry / 认证 / 生命周期脚本行为 */
+  | 'npmrc'
+  /** `*.pem` / `*.key` / `*.keystore`：私钥与签名材料 */
+  | 'secret-key'
+  /** `plugins/<name>/package.json`：`scripts` 会在安装期执行（调用方读字节后定性） */
+  | 'plugin-manifest'
+  /** `*.bat` / `*.cmd` / `*.ps1` / `*.exe`：可执行文件 */
+  | 'executable-script';
+
+const EXTRAS_RISK_EXTENSIONS: readonly { suffix: string; reason: ExtrasRiskReason }[] = [
+  { suffix: '.pem', reason: 'secret-key' },
+  { suffix: '.key', reason: 'secret-key' },
+  { suffix: '.keystore', reason: 'secret-key' },
+  { suffix: '.bat', reason: 'executable-script' },
+  { suffix: '.cmd', reason: 'executable-script' },
+  { suffix: '.ps1', reason: 'executable-script' },
+  { suffix: '.exe', reason: 'executable-script' },
+];
+
+/** `plugins/<name>/package.json`（恰好三段：plugins 根下的直接子目录 → 该插件清单） */
+const PLUGIN_MANIFEST_RE = /^plugins\/[^/]+\/package\.json$/;
+
+/** 见 {@link ExtrasRiskReason}：命中返回原因码，否则 null（纯函数、只判路径形态） */
+export function extrasRiskReason(relPath: string): ExtrasRiskReason | null {
+  const norm = normalizePathCollapsed(relPath);
+  if (norm === '') return null;
+  const lower = norm.toLowerCase();
+  const segments = lower.split('/');
+  const base = segments[segments.length - 1] ?? '';
+  if (/^\.env(\..*)?$/.test(base)) return 'env';
+  if (base === '.npmrc') return 'npmrc';
+  for (const { suffix, reason } of EXTRAS_RISK_EXTENSIONS) {
+    if (base.endsWith(suffix)) return reason;
+  }
+  if (PLUGIN_MANIFEST_RE.test(lower)) return 'plugin-manifest';
+  return null;
+}
+
+/**
  * Windows 语义路径（盘符 "C:/"、"C:\\"；UNC 以两个斜杠或两个反斜杠开头）。
  *
  * 判据是**路径形状**而不是 process.platform：映射的来源可能是另一台机器导出的 Windows 路径
