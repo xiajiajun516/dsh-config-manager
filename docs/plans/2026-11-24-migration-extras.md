@@ -1,6 +1,6 @@
 # 迁移完整性闭环：覆盖体检 + 附加文件分区 + 缺口清单 + 目标机对账
 
-Status: proposed（redteam **15 轮已裁决**，findings 与处置见 §8 账本表；3 项待用户裁决 ESC-1/2/3，定义见 §9）
+Status: proposed（redteam **20 轮已裁决**：findings 138 条全 accept，P0 31 条；语义分界与波浪表见 §3p，逐轮账本见 §8；**4 项待用户裁决** ESC-1/2/3/4）
 Date: 2026-11-24
 Owner: lead（队长）
 Slug: 2026-11-24-migration-extras
@@ -18,7 +18,7 @@ Slug: 2026-11-24-migration-extras
 - 新增分区必须同步「4 个生产强制点 + 4 处测试夹具」（`section-registry.ts` 注释 §a 的权威清单）：`SectionId` 联合、注册表条目、`core/backup.ts` 的 `const unhandled: never` 穷尽 switch、`client/common/section-labels.ts` 的 `SECTION_LABEL_KEY`、`ui/export-flow.ts` 的 `CATEGORY_DESCRIPTIONS`；夹具 = `adapters/test-helpers.ts`、`sync/transport.test.ts`、`ui/test-helpers.ts`（两处）。`tsconfig.json` 只 include `src/**`，夹具也在 typecheck 内。
 - **另有 5 处手抄常量闸门**（不属于 tsc 强制点，但新增分区必红，必须同批改）：`src/schema/registry.test.ts`（`SECTION_IDS.length === 18`、`applyOrder` 连续且从 1 起、`HISTORICAL_SECTION_IDS`/`HISTORICAL_JSON_PATHS`/`HISTORICAL_FILE_PREFIXES`/`HISTORICAL_RISK_TIERS` 的 `deepEqual`）、`src/schema/manifest-schema.test.ts`（同款 18 与 K-04 副本一致性）、`docs/contracts/bundle-manifest.schema.json` 的 `x-section-ids`、`src/core/backup-plan.test.ts` 的 `HOME_ROOT_SECTIONS`。
 - 文件类分区必须在 `src/core/backup.ts` 的 `FILE_BASES` 补基准目录，否则**进程启动即抛错**（加载期自检）。
-- 路由只经 `endpoint()`；新增一条要同步 **6 个位置**：① `src/routes/kit.ts` 头注释 ② `src/routes/index.ts` 头注释 ③ `src/index.ts` 窗口守卫段 ④ `AGENTS.md` 计数叙述 ⑤ `docs/overview.md` 计数叙述 ⑥ `tests/route/route-parity.test.ts`（3 个断言：`expected.length`/`actual.length`/真实声明总数，均 82 → 83）。
+- 路由只经 `endpoint()`；新增一条会改到 **7 个位置**：① `src/routes/kit.ts` 头注释 ② `src/routes/index.ts` 头注释 ③ `src/index.ts` 窗口守卫段 ④ `AGENTS.md` 计数叙述 ⑤ `DEVELOPERS.md:385` 的「75 条 / 合计 82 条」⑥ `tests/route/route-parity.test.ts`（3 个断言）⑦ `tests/route/route-fence.test.ts:183/185/228`（`routes.length`/`paths.size` 75、声明数 82）。**不手抄清单**：落地后先跑 `npm test`，让红灯自己点名，逐处改到 76/83（`docs/overview.md` 不含计数，已从清单删除）。
 - 文案：`src/client/locales*`（`ConfigManagerKey`）与 `src/ui/i18n.ts`（`UiTextKey`）是两个目录，各补一处；`tests/i18n-hardcoded-guard.test.ts` 必须 0 命中。
 - ZIP 上限是硬边界：`src/utils/zip.ts:41-47` `maxEntries 10_000` / `maxTotalBytes 500 MiB` / `maxSingleBytes 100 MiB`；写出侧不得高于读侧默认值。
 - 写回前强制快照；冲突不默认覆盖；ZIP 视为不可信；Zip Slip 判定单一来源（`isPathSafe`）。
@@ -43,8 +43,8 @@ Slug: 2026-11-24-migration-extras
 与 `ExportUnit.id` / `PlanItem.unitId` / `includeItems` 同一套 id 规则（`src/adapters/units.ts`）。
 包内元数据（`extras/symlinks.json`、`extras/excluded.json`、`report/audit.json`、`manifest.json`、`checksums.json`）**不属于任何单元**：单一常量 `EXTRAS_META_BASENAMES` 放在 `src/schema/coverage-map.ts`，导出侧不为它们生成单元，导入侧按同一常量剔除 id（否则 `extras/symlinks.json` 会被当普通单元写回 `$DSH_HOME/symlinks.json`）。
 
-**D4 目标机默认 `skipExisting`，冲突逐条裁决；命中 `BOOT_CRITICAL_RELS` 升 `severity:'error'`，且批量确认的可判定集合必须排除它。**
-**语义同源路径留在 extras，但标「部分覆盖」并给显式选择**：`settings.yaml`/`settings.json`/`cordis.patch.yml`/`profiles/*/cordis.patch.yml` 在 `COVERAGE_ROOTS` 里标 `partiallyCoveredBy: 'settings' | 'plugins'`（结构化分区只覆盖已注册 namespace 与 patch 行，注释、未注册键、裸 `!!js` 不覆盖）。它们**仍是 extras 单元**，默认 `severity:'error'` 不自动覆盖，界面给「原样搬 / 跳过」逐条选择；导入结果同时产出一条 `partialCoverage` 缺口，说明哪部分没被结构化迁移。**不得**把它们判成 `covered` 就把未搬内容记成已覆盖。
+**D4 目标机默认 `skipExisting`，冲突逐条裁决；命中 `BOOT_CRITICAL_RELS` 或 extras 高风险表的项 `severity:'error'` 且**默认决议 = 跳过**，必须 `ConfirmDialog` 二次确认后才可 `useImported`（`planItemWritesTarget()` 只按 `kind` 判，所以「不写」由默认决议保证，而不是靠 `severity` 或 `kind:'Error'`——见 §3o RT17-1 与 §3p RT20-1）；批量确认的判定集合同时排除 `kind==='Error'` 与 `severity==='error'`。**
+**语义同源路径留在 extras，但标「部分覆盖」并给显式选择**：`settings.yaml`/`settings.json`/`cordis.patch.yml` 在 `COVERAGE_ROOTS` 里标 `partiallyCoveredBy: 'settings' | 'plugins'`（结构化分区只覆盖已注册 namespace 与 patch 行，注释、未注册键、裸 `!!js` 不覆盖）。它们**仍是 extras 单元**，默认不覆盖，界面给「原样搬（二次确认）/ 跳过」逐条选择；采纳后同时产出一条 `partialCoverage` 缺口 + 一条 `needsRestart`（raw 写绕过了 settings revision 通道）。**不得**把它们判成 `covered` 就把未搬内容记成已覆盖。`profiles/**` 不在此列（见 §3o RT16-2）。
 **落点**：`FILE_BASES.extras = ''`（home 根，与 `pluginFiles` 同形），同批把 `extras` 加进 `HOME_ROOT_SECTIONS`；写错会静默落到 `$DSH_HOME/extras/` 子目录。
 不选「默认覆盖」：extras 是用户自己都没归类过的文件。
 
@@ -84,7 +84,7 @@ extras 可用预算 = 读侧默认值减去其它分区实际占用：**解压�
 key = `homeDir + profile + 顶层 mtime 摘要`，TTL 60s；遍历预算**唯一来源 = §3h（`maxMs 30_000 / maxEntries 200_000 / maxDepth 8`）**，任一触顶即 `partial: true` + `partialReason` + 错误码 `audit-budget`，并逐条列 `totals.unscanned`，冷缓存同样有界。失效调用点写在三处：`src/core/exporter.ts` 导出成功后、`src/core/analyzer.ts` 的 `executeImportPlan()` 成功后、`src/routes/prefs.ts` 设置写入后。
 
 **D12 Windows 口径固定。**
-归一化 `/`（`src/utils/paths.ts:9-11`）、大小写不敏感平台折叠比较、8.3 短名不展开、junction 不跟随、盘符与 UNC 直接拒；写回走与恢复同一套 FS 门面。
+归一化 `/`（`src/utils/paths.ts:9-11`）、大小写不敏感平台折叠比较（**计划期做 `targetKey` 去重，不只口头口径**）、8.3 短名不展开、**不跟随 junction/符号链接**（自带 `lstat` 即停的 walker，不复用会跟随的 `src/utils/recursive-walk.ts:2`）、盘符与 UNC 直接拒；写回走与恢复同一套 FS 门面（`ctx.fs`，不自造绝对路径端口）。
 
 **假设**
 - `Assumption:` extras 被勾选时默认全选所有未归属单元，超限项按 D8 显式列出。
@@ -99,17 +99,18 @@ key = `homeDir + profile + 顶层 mtime 摘要`，TTL 60s；遍历预算**唯一
 | S1 | 覆盖地图 + 报告类型：根表 + 非文件类落点表 + 跳过表（含 `other-profile` 载体）+ `classifyPath()` + `AuditReport` 类型与其形状夹具 | `src/schema/coverage-map.ts`、`src/schema/coverage-map.test.ts`、`src/schema/audit-report.ts`、`src/schema/audit-report.test.ts` | S0 | 3.5h | `node --test src/schema/coverage-map.test.ts src/schema/audit-report.test.ts` 0，含「每分区有映射」「`.env`→unknown」「`profiles/x`→skipped/other-profile」；类型层不导入 `src/core/**` |
 | S2 | 体检引擎：`AuditFs`（fs **+ 可注入 clock/条目计数**）+ `runCoverageAudit()` + 预算三档 + TTL 缓存 + 「零字节读」「budget 触顶逐条」断言 | `src/core/coverage-audit.ts`、`src/core/coverage-audit.test.ts` | S1 | 4.5h | `node --test src/core/coverage-audit.test.ts` 0，含四桶/`partialReason`/`totals.unscanned`（注入 `now()` 使第 3 次调用超 30 s）/`readFile` spy 为 0/缓存命中 |
 | S3 | extras 适配器：单元枚举（排除 profiles）、includeItems、原样字节、链接写 `extras/symlinks.json`、预算对齐、`extrasSkipped` 产出；**写侧体积复核**改 `src/utils/zip.ts` | `src/adapters/extras.ts`、`src/adapters/extras.test.ts`、`src/adapters/index.ts`、`src/utils/zip.ts`、`src/utils/zip.test.ts` | S1,S2 | 6h | `node --test src/adapters/extras.test.ts src/utils/zip.test.ts` 0，含「>100 MiB 单文件进 skipped」「压缩比超 200 的单元落 `extrasSkipped` 且包仍可 `parseZip` 读回」「manifest 含 extrasSkipped 时 `validateManifest` 通过」「适配器在 `createAdapters()` 末位」 |
-| S4 | 写入安全 + 缺口接线：`isPathSafe` 复用与四类拒绝、`ExtrasIoPort`（含失败注入）、原子写与 `planId` TTL/指纹、`collectMigrationGaps()`、analyzer 挂 `gaps/skippedExisting`、跨分区同路径、导出/导入互斥判锁、缓存失效两处 | `src/utils/paths.ts`、`src/utils/paths.test.ts`、`src/security/security.test.ts`、`src/core/migration-gaps.ts`、`src/core/migration-gaps.test.ts`、`src/core/analyzer.ts`、`src/core/types.ts`、`src/core/import-gaps.test.ts`、`src/core/export-import-lock.test.ts`、`src/core/exporter.ts`、`src/routes/prefs.ts` | S0 | 7h | `node --test src/utils/paths.test.ts src/security/security.test.ts src/core/migration-gaps.test.ts src/core/import-gaps.test.ts src/core/export-import-lock.test.ts` 0 |
-| S5 | 端点 + 计数同步（6 个位置逐项）+ **版本四处同步（`package.json`/`package-lock.json`/`PLUGIN_VERSION`/`compat-matrix.md`）**；两层断言：core 判锁（S4 覆盖）+ 本条断 HTTP 形状（`/export` 与 `/export-preview` 在 `src/index.ts` 的 7 条里） | `src/routes/audit.ts`、`src/routes/audit.test.ts`、`src/routes/import.ts`、`src/routes/index.ts`、`src/routes/kit.ts`、`src/index.ts`、`package.json`、`package-lock.json`、`docs/contracts/compat-matrix.md`、`AGENTS.md`、`docs/overview.md`、`tests/route/route-parity.test.ts` | S2 | 4.5h | `node --test src/routes/audit.test.ts` 0；`node --test tests/route/route-parity.test.ts` 0；`node --test tests/packaging-contract.test.ts` 0；`node scripts/check-doc-versions.mjs` 0 |
+| S4 | 写入安全 + 缺口接线：`isPathSafe` 复用、**`PlanItem.target` 形状（`{adapter:'extras', ref:<裸 home 相对路径>}`）**、`targetKey` 折叠去重、原子写与 `planId` TTL/指纹、`collectMigrationGaps()`、analyzer 挂 `gaps/skippedExisting`、跨分区同路径单写者、导出/导入互斥判锁、救援激活期写入门禁、空目录剪枝、缓存失效两处 | `src/utils/paths.ts`、`src/utils/paths.test.ts`、`src/security/security.test.ts`、`src/core/migration-gaps.ts`、`src/core/migration-gaps.test.ts`、`src/core/analyzer.ts`、`src/core/types.ts`、`src/core/import-gaps.test.ts`、`src/core/export-import-lock.test.ts`、`src/core/rollback.ts`、`src/core/exporter.ts`、`src/routes/prefs.ts` | S0,S3 | 9h | `node --test src/utils/paths.test.ts src/security/security.test.ts src/core/migration-gaps.test.ts src/core/import-gaps.test.ts src/core/export-import-lock.test.ts` 0，含「`target.ref` 不含 `extras:` 前缀」「`Foo.json`+`foo.json` 撞 key 出 Error 项」「救援激活期拒写」「回滚后不残留新建空目录」 |
+| S5 | 端点 + 计数同步（7 处，靠 `npm test` 点名）+ **版本五处同步（`package.json`/`package-lock.json`/`PLUGIN_VERSION`/`docs/contracts/compat-matrix.md`/`docs/contributing/versioning.md:7`）**；两层断言：core 判锁（S4 覆盖）+ 本条断 HTTP 形状（含 409 `import-in-progress`） | `src/routes/audit.ts`、`src/routes/audit.test.ts`、`src/routes/import.ts`、`src/routes/index.ts`、`src/routes/kit.ts`、`src/index.ts`、`package.json`、`package-lock.json`、`docs/contracts/compat-matrix.md`、`docs/contributing/versioning.md`、`AGENTS.md`、`DEVELOPERS.md`、`tests/route/route-parity.test.ts`、`tests/route/route-fence.test.ts` | S2,S4 | 4.5h | `node --test src/routes/audit.test.ts tests/route/route-parity.test.ts tests/route/route-fence.test.ts src/core/export-import-lock.test.ts` 0；`node --test tests/packaging-contract.test.ts` 0；`node scripts/check-doc-versions.mjs` 0 |
 | S6 | CLI：`dcm audit`（`--json/--deep/--out/--absolute/--compare`）、flag 白名单、help 三列、`backup --sections extras` **明确拒绝并给可执行提示**（`OFFLINE_EXCLUDED_SECTIONS`）、命令级正反守卫、README 离线 CLI 章节 | `src/cli/index.ts`、`src/cli/help.ts`、`src/cli/audit.test.ts`、`src/cli/index-guards.test.ts`、`tests/cli/help.test.ts`、`README.md` | S2,S5 | 5.5h | `node --test src/cli/audit.test.ts src/cli/index-guards.test.ts` 0；`node --test tests/cli/help.test.ts` 0；`grep -q "dcm audit" README.md` 且 `grep -q "\-\-sections extras" README.md` 均 0 |
 | S7 | 客户端 API + 视图模型（三计数、空态） | `src/client/api.ts`、`src/client/common/routes.ts`、`src/client/common/client-route-parity.test.ts`、`src/ui/coverage-audit-view.ts`、`src/ui/coverage-audit-view.test.ts` | S0,S5 | 3h | `node --test src/client/common/client-route-parity.test.ts src/ui/coverage-audit-view.test.ts` 0 |
 | S8 | 诊断卡 + 跨页带入（内存态） | `src/client/recovery/CoverageAuditCard.tsx`、`src/client/recovery/RecoveryPanel.tsx`、`src/client/config-manager.module.css`、`src/client/run-store.ts`、`src/client/run-store.test.ts` | S7 | 4h | `node --test src/client/run-store.test.ts` 0；`npm run build` 0 |
 | S9 | 导出/导入界面：预勾选中、冲突、结果页缺口（`ReportView` 只加可选 props） | `src/client/export/ExportView.tsx`、`src/client/import/ImportWizardView.tsx`、`src/client/import/import-wizard-steps.tsx`、`src/client/common/ReportView.tsx` | S8 | 3h | `npm run build` 0；`node --test src/client/bundle-selfcontained.test.ts` 0（build 后） |
 | S10 | 契约与文档：bundle 格式两节、已知限制、分区口径、审查记录 | `docs/contracts/bundle-format-v1.md`、`docs/known-issues/known-limits.md`、`DEVELOPERS.md`、`docs/plans/2026-11-24-migration-extras.md` | S3,S4,S5 | 1.5h | `grep -q "extras/" docs/contracts/bundle-format-v1.md` 0 且 `grep -q "report/audit.json" docs/contracts/bundle-format-v1.md` 0 且 `grep -q "extrasSkipped" docs/contracts/bundle-manifest.schema.json` 0 |
 | S11 | 往返 conformance：GUI/CLI 清单一致、未知分区只告警、越界路径被拒 | `tests/conformance/extras-roundtrip.test.ts` | S3,S4,S6 | 3h | `node --test tests/conformance/extras-roundtrip.test.ts` 0 |
-| S12 | 批量确认排除：`ConflictCollector.resolveAll()` 跳过 `severity:'error'` 项 | `src/ui/conflict-view.ts`、`src/ui/conflict-view.test.ts` | S4 | 1.5h | `node --test src/ui/conflict-view.test.ts` 0，含「error 项不在批量集合」与「非 error 项仍在」两断言 |
+| S13 | 路径硬化（前置、独立提交）：`isPathSafe` 规则表 + 用例矩阵 + 既有分区等价 conformance；不合规则降为仅新分区启用 | `src/utils/paths.ts`、`src/utils/paths.test.ts`、`src/schema/config.ts`、`src/utils/zip.ts`、`src/utils/zip.test.ts`、`tests/conformance/paths-tightening.test.ts` | S1 | 3h | `node --test src/utils/paths.test.ts src/utils/zip.test.ts tests/conformance/paths-tightening.test.ts` 0，含「旧 bundle 收紧前后导出/导入等价」与保留名/尾点/尾空格/`.`/`~n` 矩阵 |
+| S12 | 批量确认排除：`ConflictCollector.resolveAll()` 同时跳过 `kind:'Error'` 与 `severity:'error'`（后者=须逐条二次确认，见 D4） | `src/ui/conflict-view.ts`、`src/ui/conflict-view.test.ts` | S4 | 1.5h | `node --test src/ui/conflict-view.test.ts` 0，含「Error 项不在批量集合」「severity=error 项不在批量集合」「普通 Conflict 仍在」三断言 |
 
-互斥已逐文件核对：共享文件集中在 S0/S1，`src/index.ts` 归 S5（含版本四处），S5 一次性完成计数变更（无中间红）。
+互斥已逐文件核对：共享文件集中在 S0/S1/S13（**同一个人串行**），`src/utils/paths.ts` 与 `src/utils/zip.ts` 的改动**只属 S13**，S3/S4 只消费其结果、不再改这两个文件；`src/index.ts` 归 S5（含版本五处），S5 一次性完成计数变更（无中间红）。
 
 ## 5. extras 分区元数据（S0 逐字段落地）
 
@@ -124,7 +125,7 @@ key = `homeDir + profile + 顶层 mtime 摘要`，TTL 60s；遍历预算**唯一
 | `portability` | `deviceSpecific` | 绝对路径/机器相关 |
 | `syncOptIn` | `'off'` | 不同步 |
 | `defaultIncluded` | `false` | 显式勾选 |
-| `configSnapshot` | `false` | 避免 1 GiB 级数据进快照预算（512 MiB/20k 上限） |
+| `configSnapshot` | `false` | **说明**：该字段当前无消费者（`src/schema/section-registry.ts:530-533` 原文「当前无消费者」），故它**不构成**任何快照保护；真实的 extras→快照开销见 §3o RT17-2（`createSnapshot` 逐文件整读并落 `blobs/`），保护手段是「Create 项用 `existed:false` 轻量条目 + 独立上限 + 报告记 `snapshot.skipped`」 |
 
 「扫描未归属顶层」不是 payload 语义，由 `src/adapters/extras.ts` 承担；`manifest.extrasSkipped` 与 `extras/symlinks.json` 均为新增、可缺省。
 
@@ -136,7 +137,8 @@ key = `homeDir + profile + 顶层 mtime 摘要`，TTL 60s；遍历预算**唯一
 - [ ] `node --test src/core/coverage-audit.test.ts` 退出码 0；断言四桶、`partial`、第二次调用命中缓存。
 - [ ] `node --test src/adapters/extras.test.ts` 退出码 0；断言前缀恒 `extras/`、字节相等、链接只在 `extras/symlinks.json`、`profiles/` 无单元、>`100 MiB` 进 `extrasSkipped`、含该字段的 manifest 通过 `validateManifest`。
 - [ ] `node --test src/utils/paths.test.ts src/security/security.test.ts src/core/migration-gaps.test.ts src/core/import-gaps.test.ts` 退出码 0；恶意路径 ≥20 条被拒且既有 Zip Slip 断言不变。
-- [ ] `src/core/import-gaps.test.ts` 断言：含 `cordis.patch.yml` 的 extras 计划项 `severity === 'error'` 且同时产出一条 `partialCoverage` 缺口；`extrasSkipped` 非空时结果 `gaps` 含对应条目。
+- [ ] `src/core/import-gaps.test.ts` 断言：含 `cordis.patch.yml` 的 extras 计划项 `severity === 'error'`、默认决议为 `skip`、未裁决时目标零变化，且同时产出一条 `partialCoverage` 缺口；`extrasSkipped` 非空时结果 `gaps` 含对应条目。
+- [ ] **两类拒绝的语义分界（§3p）**：结构上不可写（路径撞 key、越界、非法名）用 `kind:'Error'`；可写但危险（要害文件、可执行面）用 `severity:'error'` + 默认 `skip` + 二次确认。
 - [ ] `node --test src/ui/conflict-view.test.ts` 退出码 0；批量集合不含 `severity:'error'` 项。
 - [ ] `node --test src/core/backup-plan.test.ts` 退出码 0；`--sections extras` 返回可执行提示而非 `unknownSections` 硬失败（extras 在 `OFFLINE_EXCLUDED_SECTIONS`）。
 - [ ] `src/core/import-gaps.test.ts`（S4 拥有）断言：导出成功与 `executeImportPlan` 成功后缓存各失效一次（调用计数，不用时间猜）；该断言不进 S2 的测试文件。
@@ -145,7 +147,7 @@ key = `homeDir + profile + 顶层 mtime 摘要`，TTL 60s；遍历预算**唯一
 - [ ] `node --test src/ui/coverage-audit-view.test.ts` 退出码 0；断言「带走 N / 超限 K / 已存在 M」三计数与缺口为空时不渲染区块。
 - [ ] `node --test src/client/run-store.test.ts` 退出码 0；`pendingExportItems` 不在 `toPersistedState()` 输出中。
 - [ ] `npm run build` 退出码 0；随后 `node --test src/client/bundle-selfcontained.test.ts` 退出码 0。
-- [ ] `node --test tests/conformance/extras-roundtrip.test.ts` 退出码 0；GUI/CLI 清单逐字相同；**互操作三段**（§3g）：① 合成未知 id `x-future-section` ⇒ 只产 `import.unsupportedSections` warning 且其余分区照常应用；② extras 条目被旧式分析读到 ⇒ 零计划项零告警；③ 新版读无 extras 键的旧包 ⇒ `warnings` 为空。
+- [ ] `node --test tests/conformance/extras-roundtrip.test.ts` 退出码 0；GUI/CLI 清单逐字相同；**互操作三段**（§3g）：① 合成未知 id `x-future-section` ⇒ 只产 `import.unsupportedSections` warning 且其余分区照常应用；② 旧版本读带 extras 的包 ⇒ 零计划项 + **恰好一条** `import.unsupportedSections` 警告（含 `extras`，见 §3o RT16-3）；③ 新版读无 extras 键的旧包 ⇒ `warnings` 为空。
 - [ ] `node --test tests/i18n-hardcoded-guard.test.ts` 退出码 0。
 - [ ] `npm test` 退出码 0；`npm run smoke` 退出码 0。
 
@@ -227,7 +229,7 @@ key = `homeDir + profile + 顶层 mtime 摘要`，TTL 60s；遍历预算**唯一
 | **可执行面二次确认**：`cordis.patch.yml` 的 `!!js` 表达式（`src/utils/patch-yaml.ts:7-8`）、`.env` 的 `NODE_OPTIONS`/`NODE_PATH`/`PATH`、`plugins/*/package.json` 的 `scripts` 归为 `executableSurface`，原样搬须二次确认，文案注明「会在目标机下次启动/安装时执行」 | S1 常量、S4 判定、S9 文案 | `node --test src/core/import-gaps.test.ts` 断言：含 `!!js` 的 patch 文件产出一条 `executableSurface` 且默认不写 |
 | **路径围栏四类拒绝**：段含 `:`（ADS）、Windows 保留名（含带扩展名形态）、段尾空格或点、8.3 短名；写回前对最终绝对路径再 `isPathInside(abs, homeDir)`（`src/utils/paths.ts:33-42` 现有六条不够） | S4（GUI 与 CLI 同一条） | `node --test src/utils/paths.test.ts` 断言：`a:b`、`CON`、`con.txt`、`x. `、`X~1` 五类全部拒绝；`isPathInside` 在 realpath 两侧各自解析 |
 | **写侧失败四码**：`EACCES`/`EPERM`/`EBUSY`/`EROFS` 各有文案键；单条失败不中断整批，结果页逐条列出，终态不得「成功且零告警」 | S4 引擎、S9 结果页 | `node --test src/core/import-gaps.test.ts` 断言：只读目标产出一条 `writeDenied` 且其余项仍写入 |
-| **extras 专有高风险表（追加，不替代 `BOOT_CRITICAL_RELS`）**：`.env*`、`.npmrc`、`*.pem/.key/.keystore`、`cordis.patch.yml` 及 `profiles/*/cordis.patch.yml`、`plugins/*/package.json`（含 `scripts`）、`*.bat/.cmd/.ps1/.exe` | S1 常量、S4 判定 | `node --test src/schema/coverage-map.test.ts` 断言：`.npmrc` 与 `profiles/x/cordis.patch.yml` 均在表内；`src/core/boot-paths.ts:13-19` 的 5 项仍在判据里 |
+| **extras 专有高风险表（追加，不替代 `BOOT_CRITICAL_RELS`）**：`.env*`、`.npmrc`、`*.pem/.key/.keystore`、`cordis.patch.yml`、`plugins/*/package.json`（含 `scripts`）、`*.bat/.cmd/.ps1/.exe`；命中项 `severity:'error'` + 默认决议 `skip` + `ConfirmDialog` 二次确认 | S1 常量、S4 判定 | `node --test src/schema/coverage-map.test.ts` 断言：`.npmrc` 在表内、`cordis.patch.yml` 命中判 `severity:'error'`；`node --test src/core/import-gaps.test.ts` 断言未裁决时零写；`src/core/boot-paths.ts:13-19` 的 5 项仍在判据里。**`profiles/**` 不在本表也不产单元**（§3o RT16-2，服从 ESC-2） |
 | **撤销可断言**：导入后回滚，本次新建的 extras 文件必须消失、被覆盖的原文件字节还原（复用 `src/core/rollback.ts:94-108` 的 `!entry.existed` 分支） | S4 journal 记录、S11 conformance | `node --test tests/conformance/extras-roundtrip.test.ts` 断言：导入 → 回滚 → 新建文件数与字节全部复原 |
 | **S1 作用域纠正**（收口 RT4-10）：`src/schema/coverage-map.ts`、`src/schema/coverage-map.test.ts`、**`src/schema/audit-report.ts`**、**`src/schema/audit-report.test.ts`**；验收跑这两条测试 | S1 | `node --test src/schema/audit-report.test.ts` 退出码 0（形状校验 + 拒绝码） |
 
@@ -236,7 +238,7 @@ key = `homeDir + profile + 顶层 mtime 摘要`，TTL 60s；遍历预算**唯一
 | 约束 | 落点 | 验收（可运行） |
 |---|---|---|
 | **崩溃与断电**：extras 半写 + journal 非终态 ⇒ 进 `RECOVERY_REQUIRED` + SAFE MODE（`src/core/transaction-coordinator.ts:282` 既定语义），界面给可执行恢复入口；半截文件由快照回滚清理，并写进恢复台文案 | S4 journal、S8 卡片 | `node --test tests/conformance/extras-roundtrip.test.ts` 断言：写第 2 个文件时 kill → 目标机进入 `RECOVERY_REQUIRED`，恢复后台账里出现该 journal |
-| **幂等拆分**：`existingTarget` 分两态——`size+mtimeMs` 相同 ⇒ 静默 Skip（`sameContent` 仅在 `--deep` 下由摘要确认）；不同 ⇒ `kind:'Conflict'`，可逐条选「用包内版本覆盖」 | S4 判定 | `node --test src/core/import-gaps.test.ts` 断言：同内容 → Skip 且零写；不同内容 → Conflict；**失败后重跑同一包能补齐** |
+| **幂等拆分**：`existingTarget` 分两态——用**包内 `contentHash`** 比盘上重算哈希（`FileEntry` 无 mtime，`atomic-write` 不还原 mtime，故 mtime 不可作判据，见 §3o RT18-1）；相等 ⇒ `Skip`（`--deep` 时才标 `sameContent`）；不同 ⇒ `kind:'Conflict'` | S4 判定 | `node --test src/core/import-gaps.test.ts` 断言：导入后再次 `analyzeImport` 全部 `Skip`（收敛性）；不同内容 → Conflict；失败后重跑同一包能补齐 |
 | **取消两分支**：`cancel=rollback` ⇒ 本次新建 extras 全删；`cancel=keep` ⇒ 结果页逐条列「已写 N/M、半截 K 条」，终态 `ok:false` + `keptPartial:true` | S4、S9 | `node --test src/core/import-gaps.test.ts` 断言两条分支（复用 `src/core/analyzer.ts:1087-1108`、`src/core/types.ts:1096-1102` 的既有字段） |
 | ~~导出与导入互斥~~ | 已被 §3g（一律 409 不排队）与 §3i（两层断言）取代 | — | — |
 | ~~原子写~~ | 已被 §3g（`ExtrasIoPort` 注入）与 §3i（真实 tmpdir）取代 | — | — |
@@ -251,11 +253,11 @@ key = `homeDir + profile + 顶层 mtime 摘要`，TTL 60s；遍历预算**唯一
 | 崩溃恢复的「清理半截文件」可断言：journal 非终态 ⇒ `RECOVERY_REQUIRED` + SAFE MODE；恢复台列出该 journal 与半截路径；清理动作只由快照回滚或显式恢复执行 | S4（journal + 恢复台文案）、S8 | `node --test tests/conformance/extras-roundtrip.test.ts` 断言：桩在第 2 个文件写入时抛错 → 状态 `RECOVERY_REQUIRED`，恢复后台账含该 journal，且恢复执行后半截文件消失 |
 | 导出/导入互斥**只取一种行为**：导入持锁期 `/export` 与 `/export-preview` 一律 409 `import-in-progress`（不排队） | S4 锁、S5（`src/index.ts` 7 条之一） | `node --test src/core/export-import-lock.test.ts` 断言：持锁时两个入口都 409；释放后 200 |
 | `planId` TTL **120s**；`/execute` 在锁内重比目标机指纹，不符返回 `plan-stale`；`src/routes/import.ts` 与 `src/index.ts` 进 S5 作用域 | S4 缓存、S5 端点 | `node --test src/core/import-gaps.test.ts` 断言：过期或指纹变化 → `plan-stale`，零写入 |
-| 原子写：`applyItem` 走 `ExtrasIoPort` 的 temp+fsync+rename，rename 前不碰既有文件 | S3 | `node --test src/adapters/extras.test.ts` 断言：桩在第 N 字节失败 → 目标文件不存在或完整（长度+hash 对得上），无 `.tmp` 残留 |
-| **互操作两半**（替代 L148 的旧断言）：① 合成未知 id `x-future-section` ⇒ 只产 `import.unsupportedSections` warning，其余分区照常应用；② extras 包被旧式分析读到时零计划项零告警；③ 新版读无 extras 的旧包 ⇒ `warnings` 为空 | S11 conformance | `node --test tests/conformance/extras-roundtrip.test.ts` 三条断言 |
+| 原子写：`applyItem` 走 `ctx.fs.writeFile(relPath)`（内部 `atomicWriteFile`：同目录 tmp + fsync + rename），rename 前不碰既有文件 | S4 | `node --test src/core/import-gaps.test.ts` 断言：桩在第 N 字节失败 → 目标文件不存在或完整（长度+hash 对得上），无 `.tmp` 残留 |
+| **互操作两半**（替代 L148 的旧断言）：① 合成未知 id `x-future-section` ⇒ 只产 `import.unsupportedSections` warning，其余分区照常应用；② 旧版本读带 extras 的包 ⇒ 零计划项 + **恰好一条** `unsupportedSections` 警告（含 `extras`）；③ 新版读无 extras 的旧包 ⇒ `warnings` 为空 | S11 conformance | `node --test tests/conformance/extras-roundtrip.test.ts` 三条断言 |
 | **MINOR 判定落依据**：引用 `docs/contracts/compat-matrix.md:346` 规则 M7（插件自身新增分区/UI tab = minor）与 `:330-333` M5 不触发的原因（未知分区仅 warning、未知条目静默忽略，实测口径写进契约文档） | S10 | `grep -q "M7" docs/contracts/bundle-format-v1.md` 退出码 0 |
 | **修契约文档自身的版本行**：`docs/contracts/bundle-format-v1.md:9` 的「适用版本：`…@0.1.85`」改成「适用插件版本：`<当前版本>`」，并让 `scripts/check-doc-versions.mjs` 覆盖「适用版本」写法 | S10（脚本改动同属 S10） | `node scripts/check-doc-versions.mjs` 退出码 0；把版本行改错后该命令必须非 0（自测一次） |
-| **新公开资产的出口**：`parseAuditReport()` 与报告类型从 `src/core/index.ts` 导出；`docs/contracts/headless-consumption.md` 的导出位表与 `docs/contracts/README.md` 索引同步 | S10 | `node -e "import('./lib/index.js').then(m=>process.exit(String(typeof m.parseAuditReport)!=='function'?1:0))"` 退出码 0（构建后） |
+| **新公开资产的出口**：`parseAuditReport()` 与报告类型从 `src/core/index.ts`（手写 barrel，**已进 S1 作用域**）导出；`docs/contracts/headless-consumption.md` 的导出位表与 `docs/contracts/README.md` 索引同步 | S1、S10 | `node -e "import('./lib/core/index.js').then(m=>process.exit(String(typeof m.parseAuditReport)!=='function'?1:0))"` 退出码 0（构建后；`./lib/index.js` 无此导出，见 §3o RT19-4） |
 | **CLI 对外叙述**：README 的离线 CLI 章节进 S6 作用域，补 `dcm audit` 与 `--sections extras` 的拒绝说明；计划显式写明「contracts/ 无 CLI 命令表，故不进 contracts」 | S6 | `grep -q "audit" README.md` 且 `grep -q "extras" README.md` 退出码 0 |
 | **加规则走证据流程**：新增判据（extras 只保证文件到达、不保证生效；新增分区必须同步 registry 头注释清单）先写 `docs/evidence/` 对应域，再在 `AGENTS.md`「技术限制」补一行 + 计数叙述同步 | S10 | `node scripts/check-agents-budget.mjs` 退出码 0；`grep -c "^## 技术限制" AGENTS.md` 仍为 1 |
 
@@ -263,8 +265,8 @@ key = `homeDir + profile + 顶层 mtime 摘要`，TTL 60s；遍历预算**唯一
 
 | 约束 | 落点 | 验收（可运行） |
 |---|---|---|
-| **触顶要逐条表达**：预算改为 `maxMs 30_000` / `maxEntries 200_000` / `maxDepth 8`（依据：`src/client/home/HomePanel.tsx:259-261` 实测导出预览 12–30 s 遍历全部默认分区）；触顶后 `totals.unscanned` 列出未扫目录 + `partialReason:'budget'`，不得只给一句 `partial:true` | S2 引擎、S1 类型 | `node --test src/schema/audit-report.test.ts` 断言：桩 fs 在第 N 条抛 `audit-budget` 时 `totals.unscanned` 非空且含目录名 |
-| **体检不读字节**：条目 digest 只在 extras 侧由导出/写回时复用（`src/utils/hashing.ts:12-18` 的 `buildChecksums` 只算传入字节）；体检阶段只记 `mtime+size`；`--compare` 对「同尺寸」默认标 `contentUnverified`，只有 `--deep` 才读内容算出 `changed` | S2、S6 | `node --test src/schema/audit-report.test.ts` 断言：体检在桩 fs 上零 `readFile` 调用（spy 计数 0） |
+| **触顶要逐条表达**：预算改为 `maxMs 30_000` / `maxEntries 200_000` / `maxDepth 8`（依据：`src/client/home/HomePanel.tsx:259-261` 实测导出预览 12–30 s 遍历全部默认分区）；触顶后 `totals.unscanned` 列出未扫目录 + `partialReason:'budget'`，不得只给一句 `partial:true` | S2 引擎 | `node --test src/core/coverage-audit.test.ts` 断言：注入 `now()` 使超时 ⇒ `partialReason:'budget'` 且 `totals.unscanned` 非空（**不在** `audit-report.test.ts`，该文件归 S1 且无 fs 注入点，见 §3o RT19-5） |
+| **体检不读字节**：条目 digest 只在 extras 侧由导出/写回时复用（`src/utils/hashing.ts:12-18` 的 `buildChecksums` 只算传入字节）；体检阶段只记 `mtime+size`；`--compare` 对「同尺寸」默认标 `contentUnverified`，只有 `--deep` 才读内容算出 `changed` | S2、S6 | `node --test src/core/coverage-audit.test.ts` 断言：体检在桩 fs 上零 `readFile` 调用（spy 计数 0） |
 | **内存上限写死**：extras 走内存路径时总量 ≤ **100 MiB**、单文件 ≤ **50 MiB**；超限条目落 `skipCode:'too-large'` 并计数，绝不静默丢；导出后按 `process.memoryUsage().heapUsed` 断言峰值 | S3、D8 修订 | `node --test src/adapters/extras.test.ts` 断言：101 MiB 输入 → 有 `too-large` 计数且堆峰值 < 600 MiB |
 | **写侧体积复核**：`src/utils/zip.ts` 与其测试进 S3 作用域；写完复核 `compressedBytes` 与 `maxRatio 200`，超限则剔除该单元、写 `extrasSkipped`，包仍可交付 | S3 | `node --test src/utils/zip.test.ts` 断言：高压缩比输入产出 `extrasSkipped` 且 zip 可被 `parseZip` 读回 |
 | **清单分页渲染**（仓库无虚拟滚动，236 文件 grep 0 命中）：未归属清单与 `existingTarget` 每页 200 条、服务端 `offset` 续取；首屏渲染行数 ≤ 250 | S7、S9 | 组件测试断言：首次渲染 `rows.length <= 250`；`node --test src/ui/coverage-audit-view.test.ts` 覆盖分页切片 |
@@ -324,9 +326,9 @@ export interface AuditReport { schemaVersion: 1; createdAt: string; home: string
   entries: CoverageEntry[] }
 export function parseAuditReport(text: string): { ok: true; report: AuditReport } | { ok: false; code: 'audit-invalid' };
 
-// src/core/extras-io.ts（S3 产出，S4 消费）
-export interface ExtrasIoPort { writeFile(absPath: string, bytes: Uint8Array): Promise<void>;
-  fsync(absPath: string): Promise<void>; rename(from: string, to: string): Promise<void>; unlink(absPath: string): Promise<void> }
+// 故障注入口（仅供测试）：生产走既有 ctx.fs.writeFile + atomicWriteFile
+export interface ExtrasIoPort { writeFile(relPath: string, bytes: Uint8Array): Promise<void> }
+export interface ExtrasAtomicSeam { atomicWrite(absPath: string, bytes: Uint8Array): Promise<void> }
 ```
 
 ### §3k.2 重叠与归属修正
@@ -341,14 +343,9 @@ export interface ExtrasIoPort { writeFile(absPath: string, bytes: Uint8Array): P
 
 ### §3k.3 并行批次与成员（按 `agent-team-delivery` 派 5 人）
 
-| 批 | 成员 | 步骤 | 收口命令 |
-|---|---|---|---|
-| A | M0（**必须单人**，我或队长） | S0 + S1（含接口冻结） | `npm run typecheck && npm run typecheck:tests && node --test src/schema/*.test.ts src/core/backup-plan.test.ts src/market/market.test.ts` |
-| B | M1 读侧 / M2 写侧 | M1：S2→S5；M2：S4（S4←S3 需等 C 线 S3）→S12 | `node --test src/core/coverage-audit.test.ts src/routes/audit.test.ts src/core/import-gaps.test.ts src/core/export-import-lock.test.ts src/ui/conflict-view.test.ts && node --test tests/route/route-parity.test.ts` |
-| C | M3 包与 CLI | S3→S11；S6 | `node --test src/adapters/extras.test.ts src/utils/zip.test.ts tests/cli/help.test.ts src/cli/audit.test.ts` |
-| D | M4 前端 / M5 文档 | M4：S7→S8→S9；M5：S10（待 B/C 产出后） | `npm run build && node --test src/client/bundle-selfcontained.test.ts tests/conformance/extras-roundtrip.test.ts` + `node --test tests/i18n-hardcoded-guard.test.ts` |
+**本表已被 §3p 的波浪表取代**（原表 B/C 互锁：B 的 S5 等 C 的 S3，C 的 S6 等 B 的 S5）。保留此行只为说明演进，执行以 §3p 为准。
 
-只许单人做：S0、S1（接口冻结）、S10 的版本行与证据流程、任何跨 M1/M2/M3 的 `types.ts` 字段合并。**S4 必须等 S3 的 `ExtrasIoPort` 合入**（否则 M2 空等，可先做 `paths.ts`/锁模块）。
+只许单人做：S0、S1（接口冻结）、S13（`paths.ts`/`zip.ts` 全仓单源）、S10 的版本行与证据流程、任何跨 M1/M2/M3 的 `types.ts` 字段合并。
 
 ## §3l 第 14 轮修正（需求覆盖复检，对照用户原话）
 
@@ -373,8 +370,8 @@ R15 的三个 P0 都是「契约/归属未闭合」，本轮逐条钉死归属�
 | 阻塞项 | 冻结做法 | 归属 | 验收 |
 |---|---|---|---|
 | **B1 读侧端口** | `AuditFs` 只做 `readdir`/`stat`；时钟与条目计数由独立 `AuditClock` 注入、由引擎自增，**不由 fs 抛错**（否则预算断言跑不出） | S1 定签名、S2 实现 | `node --test src/core/coverage-audit.test.ts` 断言注入 `now()` 使超时 ⇒ `partialReason:'budget'` 且 `totals.unscanned` 非空 |
-| **B2 写侧端口** | `ExtrasIoPort` 由 **S3 产出**（`src/core/extras-io.ts`），S4 消费并做失败注入；S4←S3 依赖边已在 §2 | S3 / S4 | `node --test src/core/import-gaps.test.ts src/core/export-import-lock.test.ts` 各含一次注入失败用例 |
-| **B3 版本四处** | 版本同步只在 S5（S5 拥有 `src/index.ts` 与 parity 测试），S0 不碰 `src/index.ts` | S5 | `node --test tests/packaging-contract.test.ts` + `node scripts/check-doc-versions.mjs` 均 0 |
+| **B2 写侧端口** | 不再另造绝对路径端口：写盘复用 `ctx.fs.writeFile(relPath)`（家目录围栏 + `atomicWriteFile`），故障注入只做测试 seam `ExtrasIoPort.writeFile(relPath, bytes)`，且与 `FileSystemFacade` 同签名以免双源判据；`REF` 一律裸 home 相对路径 | S3 定 seam、S4 消费 | `node --test src/core/import-gaps.test.ts src/core/export-import-lock.test.ts` 各含一次注入失败用例 |
+| **B3 版本同步（口径=五处，见 §3p.4）** | 版本同步只在 S5（S5 拥有 `src/index.ts` 与 parity 测试），S0 不碰 `src/index.ts` | S5 | `node --test tests/packaging-contract.test.ts` + `node scripts/check-doc-versions.mjs` 均 0 |
 
 三条 P1 的处置：①「`planId` 指纹含文件内容摘要」→ 采 §3h 口径（只 `mtime+size`，`--deep` 才读内容），文档写明「同尺寸同 mtime 的改写可能漏判」；②「`unscanned` 只到目录粒度」→ 明确为目录名 + 该目录内未扫条目数；③「CLI 不提供 `--force-overwrite`」→ 保留，覆盖只走导入决议字段（GUI 与 CLI 同口径）。
 
@@ -386,6 +383,93 @@ R15 的三个 P0 都是「契约/归属未闭合」，本轮逐条钉死归属�
 | `S12`（批量排除 error）未在 §2 | 已在 §2 声明（S12 行存在，依赖 S4） | 落点明确即可，无需新步骤 |
 | 缺口类别缺少「跳转到对应分区」 | 不做 | 需要跨页导航，收益低于成本；结果页已给逐条路径 |
 | 批次 A 内 S0/S1 并行 | 保持单人串行 | S1 依赖 S0 的类型与字典，且同改 `src/schema/types.ts` |
+
+## §3o 第 16–19 轮修正（用户旅程 / 既有机制 / 字节保真 / 可执行性）
+
+四条独立红队（新上下文，只读）分域攻击，共 22 条全部 accept；以下是**改了哪些计划承诺**，逐条落到步骤或本文件其它章节。
+
+**P0（4 条，全部改写设计）**
+
+| 编号 | 事实 | 改法 |
+|---|---|---|
+| RT19-1 | extras 写侧从未规定 `PlanItem.target`：`src/core/backup.ts:236-237` 用 `path.join(homeDir, FILE_BASES[adapter] ?? '', ref)`，若 ref 带 `extras:` 前缀则真写到 `$DSH_HOME/extras:xxx`，快照/回滚也跟着记错路径（`rollback.ts:96-101` 的 `!entry.existed` 分支无条目可删） | **硬规定**：每个可写 extras 项 `target = { adapter: 'extras', ref: <裸 home 相对路径> }`，`FILE_BASES.extras = ''`；S3 断言 `resolveFileTarget(stub,'extras',ref)` 不含 `extras:`；S4 断言失败回滚后目录逐字节等于导入前 |
+| RT19-2 | 路由计数清单写错：`docs/overview.md` 无计数（虚项），而 `tests/route/route-fence.test.ts:183/185/228` 与 `DEVELOPERS.md:385` 三处实数漏列 —— `/coverage-audit` 落地即红，且修复文件不在任何人作用域 | 计数清单改 7 处并**不手抄**：落地后跑 `npm test` 让红灯点名；S5 作用域补 `tests/route/route-fence.test.ts` 与 `DEVELOPERS.md` |
+| RT18-1 | `FileEntry`（`src/schema/types.ts:337-341`）无 mtime，`atomic-write.ts` 不 `utimes` ⇒ 用 `size+mtimeMs` 做幂等永远不收敛：要么每轮重复 Conflict，要么退化成只比 size 把「同尺寸不同内容」判成零写 | 幂等判据改**包内 `contentHash` 比盘上重算哈希**；`FileEntry` 不强加 mtime；验收加「导入后再次 `analyzeImport` 全部 Skip」（对齐 `file-collection.ts:355-358` 的既有收敛契约） |
+| RT16-2 | `profiles/` 在 §2 L29「整棵不进单元」与 §6 L230「`profiles/*/cordis.patch.yml` 仍是单元」互相否定，S1/S3 必有一边红 | 统一为**只报告不产单元**（服从 ESC-2）；L230 的 profile patch 断言删除 |
+
+**P1（14 条）**
+
+| 编号 | 事实 | 改法 |
+|---|---|---|
+| RT17-1 | `planItemWritesTarget()`（`src/core/backup.ts:58-73`）只读 `kind`，`severity` 一次没读；`resolveAll()`（`src/ui/conflict-view.ts:35-42`）无过滤 ⇒ 一次「全部覆盖」就能整文件替换 `cordis.patch.yml` | **按 §3p 的语义分界**：要害项 `severity:'error'` + 默认决议 `skip` + 二次确认（不用 `kind:'Error'`，否则「逐条确认后原样搬」永远写不进）；`resolveAll` 同时排除 `kind:'Error'` 与 `severity:'error'`；D4/L140/L183/L214/L231 全部改同一口径 |
+| RT17-2 | 导入前快照把 extras 全量抄进 `snapshots/`（`analyzer.ts:858`），`blobs/` 用 uuid 不去重、`cache-cleaner.ts:14-15` 明确不回收 ⇒ N 次导入 N 份副本；`configSnapshot:false` 无消费者，挡不住任何东西 | Create 项改 `existed:false` 轻量条目（只记「不存在」，回滚按删除处理）；extras 进快照设独立上限并写 `snapshot.skipped`；删掉假的「快照预算」论证 |
+| RT17-3 | `executeImportPlan` 无救援态门禁；`exitRescueMode`（`boot-rescue.ts:735-758`）只校验备份存在就整文件覆盖 ⇒ 救援期导入的结果会被「退出救援」静默抹掉/反向污染 | S4 入口加 `isRescueActiveSync()` 门禁（同 `plugin-cli.ts:248` 判据），命中即拒写并给码；`exitRescueMode` 增 `target-changed` 分支（mtime/hash 与进入时不一致就拒绝覆盖） |
+| RT18-2 | 计划说要「不跟随链接」，但打算复用的 `src/utils/recursive-walk.ts:2` 明写「跟随 junction / 符号链接」，`zz-junction-link` 这类会被复制成真实目录并先撞上限 | extras **自带** `lstat` 即停的 walker，链接只进 `extras/symlinks.json`；断言「含 junction 的树里包内无 `extras/<link>/`」；目标机同名处已有真实目录时禁止逐文件 merge |
+| RT18-3 | 自造 `ExtrasIoPort{writeFile(absPath), fsync, rename}` 绕过 `src/index.ts:1485-1498` 的家目录围栏与 `atomicWriteFile`，跨卷 rename 会 `EXDEV`，且与 `atomic-write.ts:13-14`「Windows 不保证掉电持久」的诚实口径冲突 | 删掉绝对路径端口：写盘走 `ctx.fs.writeFile(relPath)`；故障注入 seam 只保留 `writeFile(relPath, bytes)`；文档写「进程崩溃原子、Windows 不保证掉电」 |
+| RT18-4 | `normalizePath` 不小写化、`isPathSafe` 放行 `.` 与空段 ⇒ 包内 `Foo.json` 与 `foo.json`、`a/./b` 与 `a/b` 可落同一 NTFS 目标，后者覆盖前者而报告写「已处理 2 条」 | 计划期建 `targetKey = foldCase(normalizePath(rel))`（仅 win32 折叠）并做唯一性断言，撞 key 出 `kind:'Error'`；验收加真实 tmpdir 的 `Foo.json`+`foo.json` 用例 |
+| RT18-6 | 四类拒绝改的是**全仓单源** `isPathSafe`（`src/utils/paths.ts:33-42`，被 `zip.ts:206/245/503`、`src/schema/config.ts:139/166`、`backup-plan.ts:312` 共用）⇒ Linux 上合法的 `a:b`/`x. `/`X~1` 会从「能恢复」变成「导出即抛」 | 拆成**独立前置步骤 S13**：先给完整规则表与用例矩阵（保留名全表含多扩展名、`CONIN$`/`COM0`、尾点尾空格、`~n`），既有分区跑「收紧前后同一 bundle 等价」conformance；不合规则降为仅对新分区启用 |
+| RT16-1 | `settings.yaml` 未进跨分区同路径判定：settings（`applyOrder:1`）写完后 extras（19）原样覆写，两条计划项都报成功 | D10 同路径集合补 `settings.yaml`/`settings.json` 及全部 `partiallyCoveredBy` 落点，**同一目标只许一个写者**；`import-gaps.test.ts` 加「两分区同选 → 目标字节等于结构化结果」 |
+| RT16-3 | 「extras 包被旧式分析读到零告警」与现行语义相反（`analyzer.ts:359-361/444-446` 一律 push `unsupportedSections` + warning） | 断言改「零计划项 + **恰好一条** `unsupportedSections` 警告」 |
+| RT16-4 | `needsRestart`（`analyzer.ts:760`）只由 `kind==='Install'`/mcp 推导；raw 写 `settings.yaml` 绕过 revision 通道 ⇒ 报成功但宿主仍持旧配置 | 每个 `partiallyCoveredBy` 的 raw 写项产一条 `needsRestart` 缺口（带路径）；S9 给重启 CTA；测试断言 `settings.yaml`/`cordis.patch.yml` 各一条 |
+| RT16-5 | 写侧只定义 4 个 errno 且假定门面错误带 `.code`（`plugin-files.ts:99-101` 明写形状不统一，`rollback-point.test.ts:2207` 实测含 `ELOOP/ENOTDIR/UNKNOWN`） | `writeDenied` 必带原始 message + 可选 code；补 `ENOSPC`/`EIO`/`ENOENT`/`ENAMETOOLONG` 文案与 `writeFailed` 兜底；断言「无 code / `UNKNOWN` 各产一条 `writeFailed`」 |
+| RT19-3 | 版本不是四处是**五处**：`scripts/check-doc-versions.mjs:30-34` 扫到 `docs/contributing/versioning.md:7`，S5 自己会红而该文件无人拥有 | S5 作用域补 `docs/contributing/versioning.md`；验收按脚本报错清单逐条改 |
+| RT19-4 | 公开出口写错：`src/index.ts` 无 `export * from './core/index.ts'`，入口是 `./lib/core/index.js`；且 `src/core/index.ts` 不在任何步骤作用域 | 命令改 `./lib/core/index.js`；`src/core/index.ts` 进 S1 作用域 |
+| RT19-6 | 分层断言的第二半缺席：S5 依赖只写 S2，验收无锁测试与 409 断言（`export-import-lock.test.ts` 与「409 `import-in-progress`」无人验） | S5 依赖补 S4，验收补锁测试与一条 409 HTTP 形状断言 |
+
+**P2（4 条）**
+
+| 编号 | 事实 | 改法 |
+|---|---|---|
+| RT18-5 | 长路径无预算：`paths.ts` 不处理 `\\?\`，全仓无 `ENAMETOOLONG`；四码表与 `maxDepth 8` 都管不到名字长度 | 计划期按 `homeDir.length + 1 + rel.length` 判 `too-long` 进 `extrasSkipped`；写侧补 `ENAMETOOLONG`/`ENOENT` 文案 |
+| RT16-6 | 一个 extras 单元 = 一次点击授权整棵顶层目录（`units.ts:24-28` 取首段，`ContentPicker.tsx:478-487` 只显示计数） | S9 对 >200 文件或 >50 MiB 的单元弹 `ConfirmDialog`（列文件数/体积/前 N 条路径）；视图模型加阈值断言 |
+| RT17-4 | 回滚只删文件不删目录（`rollback.ts:94-101`/`restore.ts:1073-1080`）⇒ 撤销后留空目录树、`restored` 仍报成功、下次体检把它算未归属 | 删除后按快照 ref 前缀向上剪「本次创建且 `readdir` 为空」的父目录（不越 home、不进已归属前缀）；断言「导入前不存在的顶层目录，回滚后也不存在」 |
+| RT16-2 余项 | 见上表 P0 | — |
+
+**本轮新增步骤**：`S13 路径硬化`（RT18-6，独立提交 + bundle 契约变更 + 既有分区等价 conformance），其余全部并入既有 S1/S3/S4/S5/S9/S11。
+
+**已核实无缺口（避免后续重复攻击）**：同步侧 `deviceSpecific` + `syncOptIn:'off'` 确实被 `src/index.ts:2175-2176` 与 `src/routes/sync.ts:1219` 挡住；`SYNC_ROOT_DIRS` 实为 `src/sync/git/git-transport.ts:1613 syncDirs()`；缓存「第四处」不存在（key 含顶层 mtime 摘要，`/restore` 与救援进出会自动换 key）；GUI/定时备份因 `defaultIncluded:false` 天然不含 extras。
+
+## §3p 第 20 轮结算（终局裁决的 3 条 P0 与波浪表；与前文冲突以本节为准）
+
+### §3p.1 三类拒绝的语义分界（RT20-1 的唯一答案）
+
+前文在 §3o 里把懂事文件写成 `kind:'Error'`、在 D4 里又要求「逐条确认后可原样搬」——两者互斥：`planItemWritesTarget()`（`src/core/backup.ts:58-73`）只认 `kind`，`Error` 永不写，于是「确认」永远无效。定死三分法，全文档按此口径：
+
+| 情形 | 建模 | 默认 | 界面 | 能否最终写 |
+|---|---|---|---|---|
+| 结构上不可写（包内路径撞 key、越 home、非法名、超长、symlink 出界） | `kind:'Error'` | 不写 | 只读行 + 原因码 | **否** |
+| 可写但危险（`BOOT_CRITICAL_RELS` 命中、`cordis.patch.yml`、`.env*`、`.npmrc`、`*.pem/.key/keystore`、`plugins/*/package.json` 含 `scripts`、`*.bat/.cmd/.ps1/.exe`） | `kind:'Conflict'` + `severity:'error'` | 决议 `skip` | `ConfirmDialog` 二次确认后才可 `useImported` | **是（逐条）** |
+| 普通冲突 | `kind:'Conflict'` + `severity:'warn'/'info'` | `skipExisting` | 列表可批量采纳 | 是 |
+
+`resolveAll()`（`src/ui/conflict-view.ts:35-42`）的批量集合 = `kind==='Conflict' && severity!=='error'`——`severity:'error'` 不进批量，必须逐条二次确认；`kind:'Error'` 根本不进集合。S12 的断言按这一句写。
+
+### §3p.2 波浪表（取代 §3k.3 原表，解除 B/C 互锁）
+
+| 波 | 成员 | 步骤 | 开工条件 | 收口命令 |
+|---|---|---|---|---|
+| W1 | M0（单人） | S0 → S1（含 §3k.1 接口冻结）→ S13 | — | `npm run typecheck && npm run typecheck:tests && node --test src/schema/*.test.ts src/utils/paths.test.ts src/utils/zip.test.ts src/core/backup-plan.test.ts src/market/market.test.ts tests/conformance/paths-tightening.test.ts` |
+| W2 | M1 / M3 | M1：S2；M3：S3 | W1 全绿 | `node --test src/core/coverage-audit.test.ts src/routes/audit.test.ts` / `node --test src/adapters/extras.test.ts src/utils/zip.test.ts` |
+| W3 | M2 / M5 | M2：S4 → S12；M5：S10 骨架（只写文档与版本行，验收留到 W6） | S3 合入（`ExtrasIoPort` 冻结） | `node --test src/core/import-gaps.test.ts src/core/export-import-lock.test.ts src/ui/conflict-view.test.ts && node --test tests/route/route-parity.test.ts` |
+| W4 | M1 | S5（含路由计数 7 处 + 版本五处） | S2、S4 合入 | `node --test src/routes/route-parity.test.ts tests/route/route-fence.test.ts && npm run typecheck` |
+| W5 | M3 / M4 | M3：S6；M4：S7 | S5 合入 | `node --test src/cli/audit.test.ts tests/cli/help.test.ts` / `node --test src/ui/coverage-audit-view.test.ts` |
+| W6 | M4 / M3 / M5 | M4：S8 → S9；M3：S11；M5：S10 收口 | S6、S7 合入 | `npm run build && node --test src/client/bundle-selfcontained.test.ts src/client/common/client-route-parity.test.ts tests/i18n-hardcoded-guard.test.ts tests/conformance/extras-roundtrip.test.ts` |
+| W7 | 队长（我） | 全量验收 + 抽帧审查 + 账本落定 | W1–W6 全绿 | `npm run typecheck && npm test && npm run build && npm run smoke` |
+
+依赖边校验（逐条可证）：S13←S1、S2←S1、S3←S1+S13、S4←S0,S3、S5←S2,S4、S6←S2,S5、S7←S0,S5、S8←S7、S9←S8、S10←S3,S4,S5、S11←S3,S4,S6、S12←S4。**无环**；同一波内成员作用域不相交（M1 只碰 `src/core/coverage-audit.ts`/`src/routes/audit.ts`，M2 只碰 `src/core/import-gaps.ts`/`export-import-lock.ts`/`rollback.ts`/`src/ui/conflict-view.ts`，M3 只碰 `src/adapters/extras.ts`/`src/core/extras-io.ts`/`src/cli/*`，M4 只碰 `src/client/**`/`src/ui/coverage-audit-view.ts`，M5 只碰 `docs/**`）。
+
+### §3p.3 R20 三条 P0 的处置
+
+| 编号 | 原判 | 处置 |
+|---|---|---|
+| RT20-1 `kind:'Error'` 与「确认后原样搬」互斥 | 真 P0 | 按 §3p.1 三分法定死；已同步改 D4、L140、L183、L214、L231、L256、S12、§3o 的 RT17-1 行 |
+| RT20-2 互操作②仍写「零告警」 | 真 P0 | 已改「零计划项 + 恰好一条 `unsupportedSections` 警告」 |
+| RT20-3 批次表未随 §3o 重切 | 真 P0 | 原表作废，改 §3p.2 波浪表；S13 归 M0/W1 |
+
+### §3p.4 状态
+
+rounds.redteam = 20；findings 累计 138（R1–R20 全部 accept，其中 P0 31 条）；phase = `AWAITING-DECISIONS`（4 个 ESC 待用户裁决，不阻塞开工的只有 ESC-4）。除 §3n 列出的四条已接受缺口外，无未处置发现。
+
+**口径覆盖声明**：前文凡写「版本四处同步」处（§3k 的 RT13-1 行、§3l 的 RT14-6 行、§3m 的 B3 行）一律读作**五处**——第五处是 `docs/contributing/versioning.md:7`，由 `scripts/check-doc-versions.mjs:30-34` 扫描（RT19-3）。同理凡写「6 处计数/5 处手抄常量」处以 §3o 的 RT19-2 行为准（7 处：`src/routes/kit.ts` 注释、`src/routes/index.ts` 注释、`src/index.ts` 窗口守卫段、`AGENTS.md`、`DEVELOPERS.md:385`、parity 的 3 个断言合一、`tests/route/route-fence.test.ts:183/185/228`）。
 
 ## §8 追加：Round 4
 
@@ -402,7 +486,7 @@ R15 的三个 P0 都是「契约/归属未闭合」，本轮逐条钉死归属�
 
 - Round 6（redteam）：RT4 重开 5 条解决 **2/5**（仍开放 RT4-2 压缩预算无断言、RT4-3 `covered` 语义、RT4-10 解析器落点）；RT5 解决 **8/10**（仍开放 RT5-3 S0 验收缺命令、RT5-8 compare 三桶残留）；新出 6 条 P0/P1（RT6-1…RT6-6）。
 - Round 7（安全边界）：6 条（P0 3）→ §3e；Round 8（失败/幂等/并发）：6 条（P0 2）→ §3f；Round 9（契约/版本/文档）：6 条（P1 6）→ §3g；Round 10（性能/规模）：6 条（P1 6）→ §3h；Round 11（验收可运行性）：6 条（P0 1）→ §3i。
-- 现账本口径：**rounds.redteam = 15，findings 累计 111 条，全 accept**；ESC 集中定义见 §3m.2 / §8 末条，ESC-1 `ZIP 上限 vs 全部带走`、ESC-2 `profiles/ 不搬`、ESC-3 `第三方插件生效需重启`、ESC-4 `machineState 是否进报告`。
+- 现账本口径：**rounds.redteam = 20，findings 累计 138 条，全 accept**；ESC 集中定义见 §3m.2 / §8 末条，ESC-1 `ZIP 上限 vs 全部带走`、ESC-2 `profiles/ 不搬`、ESC-3 `第三方插件生效需重启`、ESC-4 `machineState 是否进报告`。
 - 已按 §3d 回改全部 6 条 + 收口 3 条遗留：端点名改回真实的 `POST /api/dsh-config-manager/plan`（RT6-1）、「原样搬」改建模为 `kind:'Conflict'`（RT6-2）、S9 拥有导入向导源码（RT6-3）、分页加 `planId` 缓存与单次 analyze 断言（RT6-4）、POST body 64 MiB 上限（RT6-5）、S5←S1（RT6-6）、压缩预算断言（RT4-2）、`coverage` 字段表达部分覆盖（RT4-3）、`src/schema/audit-report.ts` 独立落点（RT4-10）。
-- Round 12–15（我第一轮之后续通知）：R12 i18n/UI/DESIGN 6 条 → §3j；R13 依赖图/并行度 6 条 → §3k；R14 需求覆盖复检 6 条 → §3l；R15 最终一致性 3 P0（B1/B2/B3）+ 3 P1 → §3m。账本 phase=`SIGN-OFF`。
-- **开工前置**：R15 的 B1/B2/B3 三条阻塞项必须先在 S0/S4 落地（`AuditFs` 契约、`ExtrasIoPort` 契约、版本四处归属），CLI 侧另需删除未注册 flag；§3i 的两条静态断言需真实现 `/plan` 才能转绿。执行顺序按 §3k.3 的批次 A→B→C→D，五成员切分见同节。
+- Round 12–15（我第一轮之后续通知）：R12 i18n/UI/DESIGN 6 条 → §3j；R13 依赖图/并行度 6 条 → §3k；R14 需求覆盖复检 6 条 → §3l；R15 最终一致性 3 P0（B1/B2/B3）+ 3 P1 → §3m。R16 用户旅程 6 条、R17 既有机制 4 条、R18 字节保真 6 条、R19 可执行性 6 条 → §3o；R20 终局裁决 3 P0 → §3p。账本 phase=`AWAITING-DECISIONS`。
+- **开工前置**：R15 的 B1/B2/B3 三条阻塞项必须先在 S0/S4 落地（`AuditFs` 契约、`ExtrasIoPort` 契约、版本五处归属），CLI 侧另需删除未注册 flag；§3i 的两条静态断言需真实现 `/plan` 才能转绿。执行顺序按 §3p.2 的波浪 W1→W7（W1 必须 M0 单人：S0→S1→S13）。

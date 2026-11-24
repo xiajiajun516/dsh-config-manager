@@ -1,7 +1,7 @@
 {
   "slug": "2026-11-24-migration-extras",
-  "phase": "SIGN-OFF",
-  "rounds": { "redteam": 15, "audit": 0, "adversarial": 0, "maxRounds": 15 },
+  "phase": "AWAITING-DECISIONS",
+  "rounds": { "redteam": 20, "audit": 0, "adversarial": 0, "maxRounds": 20 },
   "findings": {
     "r1": { "count": 20, "p0": 6, "status": "all-accepted" },
     "r2": { "count": 10, "p0": 2, "status": "all-accepted" },
@@ -17,9 +17,14 @@
     "r12": { "count": 6, "p0": 0, "status": "accepted-landed-3j" },
     "r13": { "count": 6, "p0": 1, "status": "accepted-landed-3k" },
     "r14": { "count": 6, "p0": 1, "status": "accepted-landed-3l" },
-    "r15": { "count": 6, "p0": 3, "ids": ["B1", "B2", "B3"], "status": "accepted-landed-3m" }
+    "r15": { "count": 6, "p0": 3, "ids": ["B1", "B2", "B3"], "status": "accepted-landed-3m" },
+    "r16": { "count": 6, "p0": 1, "ids": ["RT16-1", "RT16-2", "RT16-3", "RT16-4", "RT16-5", "RT16-6"], "status": "accepted-landed-3o" },
+    "r17": { "count": 4, "p0": 1, "ids": ["RT17-1", "RT17-2", "RT17-3", "RT17-4"], "status": "accepted-landed-3o" },
+    "r18": { "count": 6, "p0": 1, "ids": ["RT18-1", "RT18-2", "RT18-3", "RT18-4", "RT18-5", "RT18-6"], "status": "accepted-landed-3o" },
+    "r19": { "count": 6, "p0": 1, "ids": ["RT19-1", "RT19-2", "RT19-3", "RT19-4", "RT19-5", "RT19-6"], "status": "accepted-landed-3o" },
+    "r20": { "count": 3, "p0": 3, "ids": ["RT20-1", "RT20-2", "RT20-3"], "status": "accepted-landed-3p" }
   },
-  "findings_total": 111,
+  "findings_total": 138,
   "accepted_gaps": [
     "§3n-1 无「解析失败报告」的固定磁盘样本：改由 parseAuditReport 单测期望失败覆盖",
     "§3n-2 S12 已在 §2 声明（依赖 S4），无需新步骤",
@@ -37,12 +42,12 @@
     "390px 窄窗与 10k 条目分页的真实渲染未验（仓库无 .test.tsx）"
   ],
   "members": [
-    { "name": "M0", "status": "planned", "scope": "S0+S1", "note": "共享强制点（含 4 生产点/4 夹具/5 手抄常量/两套字典）+ 接口冻结；必须单人" },
-    { "name": "M1", "status": "planned", "scope": "S2→S5", "note": "读侧：体检引擎、适配器接线、端点与 6 处计数、版本四处" },
-    { "name": "M2", "status": "planned", "scope": "S4→S12", "note": "写侧：路径安全、ExtrasIoPort、缺口四类、锁、批量排除（等 S3 契约）" },
-    { "name": "M3", "status": "planned", "scope": "S3→S11, S6", "note": "包与 CLI：extras 适配器、zip 预算复核、dcm audit、往返 conformance" },
-    { "name": "M4", "status": "planned", "scope": "S7→S8→S9", "note": "前端：视图模型、体检卡（卡头常驻）、导出/导入界面" },
-    { "name": "M5", "status": "planned", "scope": "S10", "note": "文档与证据：bundle 格式、known-limits、AGENTS 一行判据、证据流程" }
+    { "name": "M0", "status": "planned", "scope": "W1: S0+S1+S13", "note": "共享强制点（4 生产点/4 夹具/7 处计数/两套字典）+ 接口冻结 + 路径硬化；必须单人" },
+    { "name": "M1", "status": "planned", "scope": "W2: S2 | W4: S5", "note": "读侧：体检引擎 → 端点/计数/版本五处；改 src/index.ts 一次性完成" },
+    { "name": "M2", "status": "planned", "scope": "W3: S4+S12", "note": "写侧：ExtrasIoPort 消费、缺口四类、锁、批量排除（S3 合入后开工）" },
+    { "name": "M3", "status": "planned", "scope": "W2: S3 | W5: S6 | W6: S11", "note": "包与 CLI：extras 适配器、dcm audit、往返 conformance" },
+    { "name": "M4", "status": "planned", "scope": "W5: S7 | W6: S8+S9", "note": "前端：视图模型 → 体检卡（卡头常驻）→ 导出/导入界面" },
+    { "name": "M5", "status": "planned", "scope": "W3 骨架 | W6 收口: S10", "note": "文档与证据：bundle 格式、known-limits、AGENTS 一行判据、证据流程" }
   ],
   "escalations": [
     { "id": "ESC-1", "topic": "全部带走 vs ZIP 读侧上限（500/200/100 MiB、10k）", "default": "上限内全带走 + extrasSkipped 计数", "status": "awaiting-user" },
@@ -53,8 +58,10 @@
   "notes": [
     "用户原话（m00308）：继续使用红队来攻击计划最多3次循环 —— 已跑 R4/R5/R6",
     "用户原话（m00391）：你继续使用红队来攻击计划最多9次循环 —— 已跑 R7…R15（共 15 轮）",
+    "用户原话（m00611）：继续使用红队来攻击计划最多20次循环 —— 已跑 R16…R20（累计 20 轮，findings 138）",
     "R14 降级采纳：GUI 对账只显示与包内 report/audit.json 的三/四桶计数摘要，逐条差异只在 dcm audit --compare",
     "R15 三条阻塞项已冻结归属（§3m），开工前先落 B1/B2/B3",
-    "下一步：交用户裁决 ESC-1..4 并按 §3k.3 派 5 名执行者（批次 A→B→C→D）"
+    "R20 定死 §3p.1 三分法（Error 永久拒写 / severity:error 需逐条二次确认 / 普通 Conflict 可批量）并重切 §3p.2 波浪表（W1–W7，依赖无环）",
+    "下一步：交用户裁决 ESC-1..4，然后按 §3p.2 从 W1 开工（M0 单人）"
   ]
 }
