@@ -8,6 +8,7 @@
  *    （ExportPort / ImportPort，宿主在 settings.section 挂载时把真实 Exporter/Importer 接入）。
  */
 import type { SectionId } from '../schema/types.ts';
+import type { AuditReport } from '../schema/audit-report.ts';
 import type { DiskUsageReport } from '../core/disk-usage.ts';
 import type {
   SessionHealthResponse,
@@ -512,4 +513,53 @@ export interface RecoveryPort {
   repairSession(unitId: string, apply: boolean, expect?: { size: number; mtimeMs: number }, allowLossy?: boolean): Promise<SessionRepairResult>;
   /** POST /recovery/sessions/rollback（T8）：按台账里的 repairId 回滚一次修复（客户端不传路径）。 */
   rollbackSessionRepair(repairId: string): Promise<SessionRepairRollbackResult>;
+}
+
+/* ---------------- 覆盖面体检（S7；按需触发，非首屏） ---------------- */
+
+/**
+ * `POST /coverage-audit` 的分页参数（body 传）。
+ *
+ * 为什么分页在 body 而不在 query：一份 10k 条目的体检报告有几百 KB，宿主只想回**一段**
+ * （首页 limit=200），续页页码属于「请求这次体检的哪一段」这一读语义，与 `/runs?scope=` 这类
+ * 纯过滤 query 不同；两者都在既有 `postJson` 通道内，不新增传输形态。
+ */
+export interface CoverageAuditRequest {
+  /** 续取偏移（缺省 0；宿主夹到 `[0, totals.entries]`） */
+  offset?: number;
+  /** 单页上限（缺省 200；宿主夹到 200 —— 与 §3b 的「摘要行 ≤200」同一口径） */
+  limit?: number;
+}
+
+/**
+ * 体检的业务失败码（报告不可信，但**不是传输故障**）。
+ *
+ * 这些是宿主以 HTTP 200 + `{ ok: false, code }` 回的形状：`audit-budget`（受扫描预算限制没跑完）
+ * 与 `audit-unreadable`（连 home 都读不到）。两者都必须在界面上说清原因，绝不退化成空报告。
+ *
+ * 注意：`audit-too-large`（413）与 `audit-invalid`（500）是 **HTTP 错误**，由 `postJson` 经
+ * `readJson` 抛出 `ConfigManagerApiError`，走既有错误通道，不出现在这个联合里。
+ */
+export type CoverageAuditFailureCode = 'audit-budget' | 'audit-unreadable';
+
+/**
+ * `POST /coverage-audit` 的响应。
+ *
+ * `ok:false` **不抛异常**：那是「这次体检没得出可信结论」这一正常结果，界面要显示原因
+ * （走 `coverageAudit.budget` 等字典键），而不是弹一条错误横幅。传输层失败（断网 / 非 2xx）
+ * 仍由 `postJson` → `ConfigManagerApiError` → `toActionableError` 这条既有通道处理。
+ */
+export type CoverageAuditResponse =
+  | { ok: true; report: AuditReport }
+  | { ok: false; code: CoverageAuditFailureCode; message?: string };
+
+/**
+ * 覆盖面体检端口（S7）。
+ *
+ * 只读：宿主侧 `core/coverage-audit.ts` 的 `AuditFs` 连 `readFile` 都没有，这份报告永远不会
+ * 修改任何文件。视图模型（`src/ui/coverage-audit-view.ts`）只消费返回的 `report`，
+ * 分页切片也由它计算 —— 端口不发第二次请求。
+ */
+export interface CoverageAuditPort {
+  runCoverageAudit(params?: CoverageAuditRequest): Promise<CoverageAuditResponse>;
 }

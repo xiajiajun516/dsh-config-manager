@@ -37,7 +37,7 @@ import type { ConsultReport } from '../core/migration-consult.ts';
 import type { Manifest, SectionId } from '../schema/types.ts';
 import type { BackupScheduleStatus, BackupRunResult, BackupScheduleDraft } from '../ui/backup-schedule.ts';
 import type { BackupFileMeta } from '../sync/backup-files.ts';
-import type { DiskUsageCleanupResult, PluginUpdateApplyResult, PluginUpdateCheckResult } from '../ui/types.ts';
+import type { CoverageAuditRequest, CoverageAuditResponse, DiskUsageCleanupResult, PluginUpdateApplyResult, PluginUpdateCheckResult } from '../ui/types.ts';
 import type { SessionExportProbe } from './session-export/session-export-view.ts';
 import type { ForeignSkip } from '../foreign/types.ts';
 import type { ForeignSourcesResponse as ForeignSourcesViewInput } from '../ui/foreign-view.ts';
@@ -872,6 +872,31 @@ export class ConfigManagerApi {
    */
   async cleanupDiskUsage(categories: Array<'tmp' | 'expired-exports'>): Promise<DiskUsageCleanupResult> {
     return postJson<DiskUsageCleanupResult>(CONFIG_MANAGER_API.diskUsageCleanup, { categories }, this.t);
+  }
+
+  // ------------------------------------------------- 覆盖面体检（S7）
+  /**
+   * CoverageAuditPort.runCoverageAudit：跑一次覆盖面体检（`POST /coverage-audit`）。
+   *
+   * 与 `/disk-usage` 同属**只读**体检：宿主侧 `core/coverage-audit.ts` 的 `AuditFs` 没有写入口，
+   * 这份报告永远不会修改任何文件。分页参数进 body（`offset`/`limit`）—— 条目可能上万条，
+   * 首页只回摘要 + 前 `limit` 条（§3b/§3d）；续页由调用方带新 offset 再来一次，
+   * 视图模型（`src/ui/coverage-audit-view.ts`）只计算「该请求哪一段」，自己不发请求。
+   *
+   * 业务失败（体检跑不完 / 报告不合法）以 `{ ok: false, code }` 回传而不是抛异常：
+   * 那是「这次体检没得出可信结论」这一正常结果，界面要显示原因而不是错误横幅。
+   * 传输层失败（断网 / 非 2xx）仍走 `postJson` → `ConfigManagerApiError` → `toActionableError`。
+   */
+  async runCoverageAudit(params: CoverageAuditRequest = {}): Promise<CoverageAuditResponse> {
+    return postJson<CoverageAuditResponse>(
+      CONFIG_MANAGER_API.coverageAudit,
+      {
+        ...(params.offset !== undefined ? { offset: params.offset } : {}),
+        ...(params.limit !== undefined ? { limit: params.limit } : {}),
+      },
+      this.t,
+      LONG_OPTS,
+    );
   }
 
   // ------------------------------------------------- 插件版本更新检查（关于 tab）

@@ -110,6 +110,14 @@ export const CONFIG_MANAGER_API = {
    * 导入向导「路径映射 → 选本机路径」弹窗的唯一数据源（浏览器拿不到真实目录树）。
    */
   pathBrowse: `${API_BASE}/path-browse`,
+  /**
+   * 覆盖面体检（S7）：`POST` 跑一次体检并回 `{ ok: true, report }`。
+   *
+   * 与 `/disk-usage` 同属只读体检（宿主侧 `core/coverage-audit.ts` 没有写入口，绝不修改文件），
+   * 但条目可能上万条 ⇒ 分页参数走 body（`offset`/`limit`），首页只回摘要 + 前 `limit` 条。
+   * 单 path 双方法（GET 取上次报告 / POST 跑一次）由宿主 handler 按 `req.method` 分发。
+   */
+  coverageAudit: `${API_BASE}/coverage-audit`,
 } as const;
 
 /** 远程同步路由族（git / webdav 通道、GitHub device flow、历史快照、自动同步、分区选择）。 */
