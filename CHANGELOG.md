@@ -28,6 +28,13 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+### 🆕 新增 · Added
+
+- 导出会话日志时按 4 MiB 明文块重打包（首帧逐字节原样、其余重编码），同样的历史对话占的 ZIP 体积大约减半；压不动或形状不可判的日志原样保留并附一条告警。
+  Session logs are now repacked in 4 MiB plaintext blocks on export (header frame kept byte-identical, the rest re-encoded); the same history takes roughly half the ZIP size, and logs that cannot be shrunk or are not safely repackable are kept as-is with a warning.
+- 导入这类备份时，本机已经一致的会话不再被报成冲突，而是显示「已有同一份会话」并跳过写入。
+  Importing such a backup no longer reports already-identical sessions as conflicts: they show as "the same session is already here" and nothing is written.
+
 ## [0.12.0] - 2026-11-21
 
 > **导出和导入都按「一条对话」来看它用到的附件，选择树能整组勾选**：备份只带走对话真正用过的图片与文件（本机 233 MB 里约 30% 是从未被引用的孤儿），附件挂在用到它的那条对话下并显示真实文件名，子代理会话与附件各归一组、能整组勾也能单条取消，勾子行会连带勾上父对话；导入侧同样按对话还原归属，并且在动手前就说清会覆盖掉本机多少条新消息。

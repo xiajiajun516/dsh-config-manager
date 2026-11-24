@@ -773,8 +773,8 @@ export class Analyzer {
       }
     }
 
-    // P3 的落点：把逐条比对结论标到**具体计划项**上（纯附加字段，不改 kind、不拦执行）。
-    markSessionVerdicts(planItems, analyzed.sessionCompare?.rows ?? []);
+    // P3 的落点：标比对结论；`identical`+无单边领先的 sessions 冲突项改判 Skip（D6，不写入）。
+    markSessionVerdicts(planItems, analyzed.sessionCompare?.rows ?? [], this.msg);
 
     // 凭据计划项（MissingSecret / Skip）的唯一生成点 —— 规则见 buildCredentialPlanItems 文档。
     await buildCredentialPlanItems(

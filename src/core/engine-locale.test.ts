@@ -6,7 +6,7 @@
  *  - 未知键回退键名，绝不抛错；{param} 插值缺参原样保留；
  *  - makeMsg / engineMsg 合并 registerMessageCatalog 注册的目录，**且只在既有目录未命中时生效**；
  *  - LANGUAGE_TTL_MS：函数源不调 invalidate 时最迟 TTL 后即为新语言；调了则当次即为新语言；
- *  - **既有 372 键的 zh/en 取值逐字不变**（硬约束①：目录只许追加）—— t2 冻结指纹，见文末常量。
+ *  - **t2 冻结的既有键 zh/en 取值逐字不变**（硬约束①：目录只许追加）—— 指纹基线见文末常量。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -192,9 +192,9 @@ test('t2 新增的 host.* 键：zh 逐字保留既有文案、en 非空且无 CJ
   assert.equal(dictValue(zhDict, 'host.syncTokenWriteFailed'), 'token 写入 DSH credentials 失败：{reason}（请在 DSH 凭据管理里配置 {ref} 后重试）');
 });
 
-/* ------------------------------------------------ 既有 372 键的冻结指纹 */
+/* ------------------------------------------------ 冻结的既有键指纹基线 */
 
-test('既有 372 键的 zh/en 取值逐字不变（硬约束①：目录只许追加）', () => {
+test('冻结基线的既有键 zh/en 取值逐字不变（硬约束①：目录只许追加）', () => {
   const lines = BASELINE.trim().split('\n');
   assert.equal(lines.length, BASELINE_KEY_COUNT, '冻结基线条目数不得变');
   const missing: string[] = [];
@@ -219,8 +219,8 @@ test('既有 372 键的 zh/en 取值逐字不变（硬约束①：目录只许�
   assert.equal(Object.keys(en).length, Object.keys(zh).length, 'zh/en 键集必须相等');
 });
 
-/** t2 冻结的既有目录基线：key → sha256(zh + U+0000 + en) 前 8 位十六进制（372 键）。 */
-const BASELINE_KEY_COUNT = 372;
+/** t2 冻结的既有目录基线：key → sha256(zh + U+0000 + en) 前 8 位十六进制（375 键）。 */
+const BASELINE_KEY_COUNT = 375;
 const BASELINE = `
 export.encryptionRequired=6f5d0604
 export.sectionFailed=2e6900c6
@@ -594,4 +594,7 @@ market.missingManifest=1b6d8abb
 market.missingZip=e5af4f3e
 market.zipTooLarge=e7e622e9
 market.invalid=7b4145b6
+export.sessionsRepacked=0e2bb609
+export.sessionsRepackSkipped=332e677d
+import.sessionIdentical=ca8a015e
 `

@@ -19,6 +19,7 @@ import { toNativePath } from '../utils/paths.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { readLogHeaderFromBytes, type SessionLogHeader } from '../utils/session-log.ts';
 import { ZSTD_MAGIC, decodeZstdFrame, scanZstdFrames, zstdAvailable } from '../utils/zstd-frame.ts';
+import { isNoGainReason, repackSessionLogZstd } from '../utils/zstd-repack.ts';
 import { extractAttachmentIds } from '../utils/attachment-refs.ts';
 import { aggregateSessionRows, canonicalEventLines, compareEventStreams } from '../core/session-compare.ts';
 import type {
@@ -282,7 +283,74 @@ export class SessionsAdapter extends FileCollectionAdapter {
    */
   override async export(ctx: HostContext, options: ExportOptions): Promise<ExportSection<FilesSection>> {
     const section = await super.export(ctx, options);
-    return await this.coupleSessionParents(ctx, section);
+    const coupled = await this.coupleSessionParents(ctx, section);
+    return await this.repackSessionLogs(ctx, options, coupled);
+  }
+
+  /**
+   * 导出收尾（重打包，`ExportOptions.compressSessions === true` 才生效）。
+   *
+   * 为什么在适配器收尾而不是在 Exporter 里做：日志字节到这里才刚被读出来，且必须**在**父对话
+   * 补齐之后 —— 连带补进来的父对话日志也要一起重打包，否则同一个包里一半大帧一半小帧。
+   *
+   * 三条不变量：
+   *  - 只动会话**日志**文件（`isSessionLogFileName`，与比对/标题同一套判据），其余文件逐字节不变；
+   *  - `contentHash` 必须跟着新字节重算 —— 它同时是包内身份与幂等判据（`analyzeImport` 比它）；
+   *  - 任何降级都不影响导出：整文件原样搬运 + 计数，收益与降级条数只进 `warnings`，
+   *    `counts.files` 口径不变（文件数按「导出了几份」，与体积无关）。
+   *
+   * 计数口径：`before`/`after`/`saved` 只统计**真的重打包了**的那些文件（逐份相加），被降级与
+   * 「压不动」的份数分别计数；一份都没重打包时只说一句「本次未能重打包」（不谎报 0 字节收益）。
+   */
+  private async repackSessionLogs(
+    ctx: HostContext,
+    options: ExportOptions,
+    section: ExportSection<FilesSection>,
+  ): Promise<ExportSection<FilesSection>> {
+    if (options.compressSessions !== true) return section;
+    const files = section.data.files;
+    if (!Array.isArray(files) || files.length === 0) return section;
+    const msg = msgOf(ctx);
+    let repacked = 0;
+    let keptNoGain = 0;
+    let keptDegraded = 0;
+    let bytesBefore = 0;
+    let bytesAfter = 0;
+    for (const file of files) {
+      const name = toPosixRel(file.relativePath).split('/').pop() ?? '';
+      if (!isSessionLogFileName(name)) continue;
+      let result;
+      try {
+        result = await repackSessionLogZstd(file.data);
+      } catch {
+        // 重打包自身出意外（理论上所有失败都已折成 reason）：按降级处理，绝不中断导出
+        keptDegraded += 1;
+        continue;
+      }
+      if (result.reason !== undefined) {
+        if (isNoGainReason(result.reason)) keptNoGain += 1;
+        else keptDegraded += 1;
+        continue;
+      }
+      file.data = result.data;
+      file.contentHash = sha256Hex(result.data);
+      repacked += 1;
+      bytesBefore += result.bytesBefore;
+      bytesAfter += result.bytesAfter;
+    }
+    if (repacked > 0) {
+      section.warnings.push(msg('export.sessionsRepacked', {
+        files: String(repacked),
+        before: String(bytesBefore),
+        after: String(bytesAfter),
+        saved: String(bytesBefore - bytesAfter),
+        keptNoGain: String(keptNoGain),
+        keptDegraded: String(keptDegraded),
+      }));
+    } else if (keptNoGain + keptDegraded > 0) {
+      section.warnings.push(msg('export.sessionsRepackSkipped'));
+    }
+    return section;
   }
 
   /** 一个会话单元的 header（取该单元第一份日志；读不出 → undefined，不猜）。 */

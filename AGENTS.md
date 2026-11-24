@@ -111,6 +111,7 @@
 - **文件类分区的收集与「存在但读不出」**：走 `src/utils/recursive-walk.ts`（整棵跳过 `node_modules`，跳过项必须告警）；「存在但读不出」必须显式失败（ENOENT 才算没有）；宿主整文件快照只跳过，绝不写 `existed:false`/`hostFileRemove`。
 - **会话日志改写与导出**：字节改写只在宿主侧；改写 header 必须连目录归位（搬不动就回滚）、索引用 `reindexSessionHeader`；会话只改写首帧 cwd，导出会话必须连带工作区。
 - **会话导出范围**：可见性由「包内实际带走的会话」驱动（每个 id 先试声明形态再试另一种命名）；白名单即权威、引擎绝不向下展开，但子代理必须连带父对话。
+- **会话日志导出重打包（`compressSessions`，缺省关）**：首帧逐字节搬运、其余按 4 MiB 明文块异步 L9 重编码；13 条降级一律原样搬运 + 告警；窗口按编码后字节 ≤983,040；导入侧 `identical`+无单边领先的 sessions 冲突改判 Skip（判据 → `docs/evidence/sessions-import-export.md`）。
 - **会话元数据与跳过项**：排序键先经 `sessionIdKey()` 归一化；journal `skipped` 只表示用户主动跳过（`warning`/`failed` 记 `attention`）；格式版本「单向兼容 + 静默跳过」，探针从 `installAnchor` 同树读，不拿 semver 猜。
 - **`readSessionMeta` 有 mtime 失效缓存**：任一 storage 文件读不到 mtime 就不缓存；测试用 `clearSessionMetaCache()`。
 - **v0 打包行不得当成 seq 空洞**：先展开跨度；形状不可判定 = 不透明（禁跨它下结论，计划 refuse）；未触及帧逐字节复用。

@@ -39,6 +39,21 @@ test('messages: 未知键回退 zh → 键名，绝不抛错', () => {
   assert.equal(makeMsg('en')('no.such.key'), 'no.such.key');
 });
 
+test('messages: 会话重打包三条文案（模板占位符与插值口径）', () => {
+  // 降级与「会话已一致」两条**不得含占位符**：interpolate 缺参保留原文，会把裸 {name} 甩给用户
+  assert.ok(!/\{\w+\}/.test(zhMsg('export.sessionsRepackSkipped')), 'export.sessionsRepackSkipped 不得含占位符');
+  assert.ok(!/\{\w+\}/.test(zhMsg('import.sessionIdentical')), 'import.sessionIdentical 不得含占位符');
+  assert.ok(!/\{\w+\}/.test(makeMsg('en')('import.sessionIdentical')), 'en import.sessionIdentical 不得含占位符');
+  // 收益行：六个整数参数，插值后不得留残留占位符（单位词由文案自带，不在这里做字节格式化）
+  const params = { files: '12', before: '9561800', after: '4832000', saved: '4729800', keptNoGain: '2', keptDegraded: '1' };
+  for (const lang of ['zh', 'en'] as const) {
+    const text = makeMsg(lang)('export.sessionsRepacked', params);
+    assert.ok(text !== 'export.sessionsRepacked', `${lang} 必须命名字典条目`);
+    assert.ok(!/\{\w+\}/.test(text), `${lang} 插值后不得残留占位符: ${text}`);
+    for (const v of Object.values(params)) assert.ok(text.includes(v), `${lang} 必须用上参数 ${v}: ${text}`);
+  }
+});
+
 test('i18n(ui): en 镜像覆盖 zh 全部键', () => {
   assert.deepEqual([...Object.keys(uiEn)].sort(), [...Object.keys(uiZh)].sort());
 });

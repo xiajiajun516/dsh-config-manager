@@ -206,7 +206,7 @@ export const name = 'config-manager'
 export const inject = ['settings', 'credentials']
 
 /** Plugin version, kept in sync with package.json ("version"). */
-export const PLUGIN_VERSION = '0.12.0'
+export const PLUGIN_VERSION = '0.13.0'
 
 /** Plugin own package name — excluded from its own exported plugins list. */
 const PLUGIN_NAME = 'dsh-config-manager'
@@ -2918,7 +2918,7 @@ function makeRoutes(deps: RoutesDeps): {
           })
           const result = await withTimeout(
             exporter.export({
-              includeSecrets,
+              includeSecrets, compressSessions: true,
               only,
               // 条目级选择：键存在才下发（空对象 = 未启用，与改造前完全一致）
               ...(Object.keys(includeItems).length > 0 ? { includeItems } : {}),

@@ -10,7 +10,21 @@ import assert from 'node:assert/strict';
 import { SessionsAdapter } from './sessions.ts';
 import { makeContext, makeImportContext } from './test-helpers.ts';
 import { projectKeyOf } from '../core/session-meta.ts';
-import { encodeZstdFrame } from '../utils/zstd-frame.ts';
+import { ZSTD_MAGIC, decodeZstdFrame, encodeZstdFrame, scanZstdFrames } from '../utils/zstd-frame.ts';
+import { SESSION_TITLE_WINDOW_BYTES, TITLE_WINDOW_LIMIT_BYTES, repackSessionLogZstd } from '../utils/zstd-repack.ts';
+import { sha256Hex } from '../utils/hashing.ts';
+import { clearSessionTitleCache, readSessionTitleFromLog } from '../core/session-title.ts';
+import { verifySessionLogBytes } from '../utils/session-verify.ts';
+import { parseZip } from '../utils/zip.ts';
+import { Exporter } from '../core/exporter.ts';
+import { createAdapters } from './index.ts';
+import { markSessionVerdicts } from '../core/session-verdict-plan.ts';
+import { zhMsg } from '../core/messages.ts';
+import type { PlanItem } from '../core/types.ts';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { SessionMoveResult } from '../core/types.ts';
 
 const HOME = 'C:\\Users\\alice';
@@ -833,4 +847,489 @@ test('P3：本机多出一份代际日志、份数对不上 → unreadable（不
   const section = packLogs([{ rel: '--p--/sess-1/session.jsonl.zstd', lines: shared }]);
   const summary = await adapter.compareSessions(ctx, section);
   assert.equal(summary?.rows[0]?.verdict, 'unreadable', '有日志没进比对就不能判 identical');
+});
+/* ---------------- 会话日志导出重打包（S2：导出侧开关 + 字节口径 + 标题窗口） ---------------- */
+
+/** 可控熵的事件行：每行带伪随机 token，保证「多帧合并后确实能压得更小」不是靠运气。 */
+function noisyTokens(count: number, seed: number): string[] {
+  let state = (seed * 2654435761) >>> 0 || 1;
+  const out: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    state ^= state << 13; state >>>= 0;
+    state ^= state >>> 17;
+    state ^= state << 5; state >>>= 0;
+    const a = ('00000000' + state.toString(16)).slice(-8);
+    const b = ('00000000' + ((state * 2654435761) >>> 0).toString(16)).slice(-8);
+    out.push(a + b);
+  }
+  return out;
+}
+
+/** 造一份「多帧」会话日志：首帧 = header 行，其后每帧一批带熵的 turn/step 事件。 */
+function multiFrameLog(options: { frames: number; linesPerFrame: number; seed: number; title?: string }): Uint8Array {
+  const header = JSON.stringify({ type: 'session', version: 4, id: 'session-' + options.seed, createdAt: 1, cwd: 'C:\\Users\\alice\\proj' }) + '\n';
+  const parts: Buffer[] = [encodeZstdFrame(Buffer.from(header, 'utf8'))];
+  const tokens = noisyTokens(options.frames * options.linesPerFrame + 1, options.seed);
+  let cursor = 0;
+  for (let frame = 0; frame < options.frames; frame += 1) {
+    const lines: string[] = [];
+    if (frame === 0 && options.title !== undefined) {
+      lines.push(JSON.stringify({ type: 'session/title', seq: 0, data: { title: options.title, messageSeqs: [], source: 'user' } }));
+    }
+    for (let i = 0; i < options.linesPerFrame; i += 1) {
+      const token = tokens[cursor] ?? '';
+      cursor += 1;
+      lines.push(JSON.stringify({ type: 'turn/step', seq: cursor, data: { token } }));
+    }
+    parts.push(encodeZstdFrame(Buffer.from(lines.join('\n') + '\n', 'utf8')));
+  }
+  return Buffer.concat(parts);
+}
+
+/** 容器 → 明文（scan + 逐帧解码拼接），用来验「一条事件都没丢」。 */
+function plaintextOf(bytes: Uint8Array): Buffer {
+  const frames = scanZstdFrames(bytes).frames;
+  return Buffer.concat(frames.map((frame) => decodeZstdFrame(Buffer.from(bytes).subarray(frame.start, frame.end))));
+}
+
+/** 首帧字节（DSH 的 assertZstdHeaderFrame 只认这一段逐字节相同）。 */
+function firstFrameOf(bytes: Uint8Array): Buffer {
+  const buffer = Buffer.from(bytes);
+  const head = scanZstdFrames(buffer).frames[0];
+  assert.ok(head !== undefined);
+  return buffer.subarray(head.start, head.end);
+}
+
+function findLog(section: { data: { files: { relativePath: string; data: Uint8Array; contentHash: string }[] } }, rel: string) {
+  const file = section.data.files.find((entry) => entry.relativePath === rel);
+  assert.ok(file !== undefined, `导出载荷里应带着 ${rel}`);
+  return file;
+}
+
+/** 逐帧声明行数与 token 长度的日志：token 越短、帧越小，跨帧合并越有压榨空间（实测 8/45 行最优）。 */
+function tokenLog(options: { frames: readonly { lines: number; tokenChars: number }[]; seed: number; title?: string }): Uint8Array {
+  let state = (options.seed * 2654435761) >>> 0 || 1;
+  const next = (): number => {
+    state ^= state << 13; state >>>= 0;
+    state ^= state >>> 17;
+    state ^= state << 5; state >>>= 0;
+    return state;
+  };
+  const hexOf = (length: number): string => {
+    let text = '';
+    while (text.length < length) text += ('00000000' + next().toString(16)).slice(-8);
+    return text.slice(0, length);
+  };
+  const header = JSON.stringify({ type: 'session', version: 4, id: 'session-' + options.seed, cwd: 'C:\\Users\\alice\\proj' }) + '\n';
+  const parts: Buffer[] = [encodeZstdFrame(Buffer.from(header, 'utf8'))];
+  let seq = 0;
+  for (const [index, frame] of options.frames.entries()) {
+    const lines: string[] = [];
+    if (index === 0 && options.title !== undefined) {
+      lines.push(JSON.stringify({ type: 'session/title', seq: 0, data: { title: options.title, messageSeqs: [], source: 'user' } }));
+    }
+    for (let i = 0; i < frame.lines; i += 1) {
+      lines.push(JSON.stringify({ type: 'turn/step', seq, time: seq * 3, data: { token: hexOf(frame.tokenChars) } }));
+      seq += 1;
+    }
+    parts.push(encodeZstdFrame(Buffer.from(lines.join('\n') + '\n', 'utf8')));
+  }
+  return Buffer.concat(parts);
+}
+
+/** 窗口明文 = 逐帧累加**完整落在 1 MiB 窗口内**的解码长度（与 D9⑤d 的覆盖量口径一致）。 */
+function windowPlaintext(bytes: Uint8Array): number {
+  const buffer = Buffer.from(bytes);
+  let total = 0;
+  for (const frame of scanZstdFrames(buffer).frames) {
+    if (frame.end > SESSION_TITLE_WINDOW_BYTES) break;
+    total += decodeZstdFrame(buffer.subarray(frame.start, frame.end)).length;
+  }
+  return total;
+}
+
+test('重打包（S2）：开关缺省 / 显式 false ⇒ 导出字节与源盘逐字节相同（同步快照、定时备份、agent 工具、离线 CLI 四条路径不变）', async () => {
+  const ctx = makeContext('win32', HOME);
+  const rel = '--p--/sess-1/session.v4.jsonl.zstd';
+  const source = multiFrameLog({ frames: 6, linesPerFrame: 120, seed: 7 });
+  await ctx.fs.writeFile('sessions/' + rel, source);
+
+  for (const options of [{ includeSecrets: false }, { includeSecrets: false, compressSessions: false }]) {
+    const section = await adapter.export(ctx, options);
+    const file = findLog(section, rel);
+    assert.equal(Buffer.compare(Buffer.from(file.data), Buffer.from(source)), 0, '不传开关时必须逐字节原样（A8 的四条路径共用同一条 export）');
+    assert.equal(file.contentHash, sha256Hex(source), '原样搬运时 contentHash 不得变');
+    assert.equal(section.warnings.some((warning) => warning.includes('重打包')), false, '没开开关就不该出现重打包告警');
+    assert.deepEqual(Object.keys(section.counts), ['files'], 'counts 只许有 files（D7）');
+  }
+});
+
+test('重打包（S2）：compressSessions=true ⇒ 首帧逐字节相同、包体变小、contentHash 跟随包内字节重算', async () => {
+  const ctx = makeContext('win32', HOME);
+  const rel = '--p--/sess-1/session.v4.jsonl.zstd';
+  const source = multiFrameLog({ frames: 24, linesPerFrame: 160, seed: 13 });
+  await ctx.fs.writeFile('sessions/' + rel, source);
+
+  const section = await adapter.export(ctx, { includeSecrets: false, compressSessions: true });
+  const file = findLog(section, rel);
+  const out = Buffer.from(file.data);
+
+  assert.equal(out.readUInt32LE(0), ZSTD_MAGIC, '包内日志必须仍是 zstd 容器');
+  assert.ok(out.length < source.length, `重打包后应变小（源 ${source.length} 字节，实际 ${out.length} 字节）`);
+  assert.ok(firstFrameOf(out).equals(firstFrameOf(source)), '首帧必须逐字节原样（DSH assertZstdHeaderFrame）');
+  assert.equal(file.contentHash, sha256Hex(out), 'contentHash 必须是包内字节的 sha256（导入侧靠它判一致）');
+  assert.notEqual(Buffer.compare(out, Buffer.from(source)), 0, '字节确实变了 —— 这正是不改判就会误判 Conflict 的原因（D6）');
+  assert.deepEqual(Object.keys(section.counts), ['files']);
+  assert.ok(
+    section.warnings.some((warning) => /已重打包 1 个会话日志：\d+ 字节 → \d+ 字节/.test(warning)),
+    `应有一条带真实整数的收益告警，实际: ${section.warnings.join(' | ')}`,
+  );
+});
+
+test('重打包（S2）：导出后标题事件仍在 DSH 只读的前 1 MiB 窗口内（D9）', async (t) => {
+  const title = '导出重打包后仍能读到标题';
+  const ctx = makeContext('win32', HOME);
+  const rel = '--p--/sess-title/session.v4.jsonl.zstd';
+  const source = multiFrameLog({ frames: 40, linesPerFrame: 200, seed: 17, title });
+  await ctx.fs.writeFile('sessions/' + rel, source);
+
+  const stats = await repackSessionLogZstd(source);
+  if (stats.reason === 'no-zstd') {
+    t.skip('本机 node 没有 zstd 能力，标题窗口无从验证');
+    return;
+  }
+  assert.equal(stats.reason, undefined, `这份日志应当能重打包，实际降级: ${stats.reason ?? '-'}`);
+  assert.ok(
+    stats.headerFrameBytes + stats.firstBlockEncodedBytes <= TITLE_WINDOW_LIMIT_BYTES,
+    `首帧 + 首块必须装进窗口（${stats.headerFrameBytes} + ${stats.firstBlockEncodedBytes} > ${TITLE_WINDOW_LIMIT_BYTES}）`,
+  );
+
+  const section = await adapter.export(ctx, { includeSecrets: false, compressSessions: true });
+  const file = findLog(section, rel);
+
+  // 真 fs 上验 DSH 读标题那条链路（readSessionTitleFromLog 只读前缀 1 MiB，不认 ctx.fs）
+  const root = await mkdtemp(join(tmpdir(), 'dcm-session-title-'));
+  try {
+    const dir = join(root, '--p--', 'sess-title');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'session.v4.jsonl.zstd'), Buffer.from(file.data));
+    clearSessionTitleCache();
+    assert.equal(await readSessionTitleFromLog(root, '--p--/sess-title'), title);
+  } finally {
+    clearSessionTitleCache();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('重打包（S2）：窗口装不下（单帧 4 MiB）⇒ 原样搬运并如实告警，不截断不丢事件', async (t) => {
+  const ctx = makeContext('win32', HOME);
+  const rel = '--p--/sess-big/session.v4.jsonl.zstd';
+  const header = JSON.stringify({ type: 'session', version: 4, id: 'sess-big', cwd: 'C:\\Users\\alice\\proj' }) + '\n';
+  // 单帧 4 MiB 高熵明文：首块只能是这一帧，编码后必然超出标题窗口
+  const oneFrame = Buffer.from(noisyTokens((4 * 1024 * 1024) / 16, 23).join('') + '\n', 'utf8');
+  const source = Buffer.concat([encodeZstdFrame(Buffer.from(header, 'utf8')), encodeZstdFrame(oneFrame)]);
+  await ctx.fs.writeFile('sessions/' + rel, source);
+
+  const section = await adapter.export(ctx, { includeSecrets: false, compressSessions: true });
+  const file = findLog(section, rel);
+  assert.equal(Buffer.compare(Buffer.from(file.data), Buffer.from(source)), 0, '降级必须原样搬运（不截断、不改造）');
+  assert.equal(plaintextOf(file.data).equals(plaintextOf(source)), true, '事件一条不丢');
+  assert.ok(
+    section.warnings.some((warning) => warning.includes('未能重打包')),
+    `降级要有可读告警，实际: ${section.warnings.join(' | ')}`,
+  );
+});
+
+test('重打包（S2）：首帧明文 > 4 MiB ⇒ 首帧编码后自身就超窗口，整文件降级（§7 第 3 条）', async (t) => {
+  const ctx = makeContext('win32', HOME);
+  const rel = '--p--/sess-header/session.v4.jsonl.zstd';
+  const bigTail = Buffer.from(noisyTokens((5 * 1024 * 1024) / 16, 29).join(''), 'utf8');
+  const headerPlain = Buffer.concat([Buffer.from('{"type":"session","version":4,"id":"sess-header","cwd":"C:\\\\w","blob":"', 'utf8'), bigTail, Buffer.from('"}\n', 'utf8')]);
+  const source = Buffer.concat([
+    encodeZstdFrame(headerPlain),
+    encodeZstdFrame(Buffer.from(events('turn', 40).join('\n') + '\n', 'utf8')),
+  ]);
+  await ctx.fs.writeFile('sessions/' + rel, source);
+
+  const stats = await repackSessionLogZstd(source);
+  if (stats.reason === 'no-zstd') {
+    t.skip('本机 node 没有 zstd 能力');
+    return;
+  }
+  assert.equal(stats.reason, 'title-window', `首帧自身超窗口只能降级，实际: ${stats.reason ?? '（成功重打包）'}`);
+
+  const section = await adapter.export(ctx, { includeSecrets: false, compressSessions: true });
+  const file = findLog(section, rel);
+  assert.ok(firstFrameOf(file.data).equals(firstFrameOf(source)), '降级时首帧仍逐字节原样（绝不切开首帧）');
+  assert.equal(Buffer.compare(Buffer.from(file.data), source), 0, '降级必须原样搬运');
+  assert.equal(plaintextOf(file.data).equals(plaintextOf(source)), true, '明文逐字节相同（含大首帧与事件行）');
+});
+
+test('重打包（S2）：覆盖量不缩水 —— 解出的明文与源盘逐字节一致（多帧 → 少帧）', async () => {
+  const ctx = makeContext('win32', HOME);
+  const rel = '--p--/sess-cover/session.v4.jsonl.zstd';
+  const source = multiFrameLog({ frames: 12, linesPerFrame: 90, seed: 31 });
+  await ctx.fs.writeFile('sessions/' + rel, source);
+
+  const section = await adapter.export(ctx, { includeSecrets: false, compressSessions: true });
+  const file = findLog(section, rel);
+  assert.equal(plaintextOf(file.data).equals(plaintextOf(source)), true);
+  assert.ok(scanZstdFrames(Buffer.from(file.data)).frames.length < scanZstdFrames(Buffer.from(source)).frames.length, '帧数应变少');
+});
+
+test('重打包（S2 真样本）：真实会话日志重打包后首帧相同、明文一致（无样本则跳过）', async (t) => {
+  const sample = process.env['DCM_SESSION_SAMPLE']
+    ?? 'C:/Users/yzbtdmz1/.dsh/sessions/--D-Projects-personal-dsh-config-manager--/session-c87e336f-32bc-4a2e-b589-52fc9a965ffe/session.v4.jsonl.zstd';
+  if (!existsSync(sample)) {
+    t.skip(`未找到真实会话样本（可设 DCM_SESSION_SAMPLE=${sample}）`);
+    return;
+  }
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(sample);
+  const stats = await repackSessionLogZstd(source);
+  if (stats.reason === 'no-zstd') {
+    t.skip('本机 node 没有 zstd 能力');
+    return;
+  }
+  assert.equal(stats.reason, undefined, `真样本应当能重打包，实际降级: ${stats.reason ?? '-'}`);
+  assert.ok(Buffer.from(stats.data).readUInt32LE(0) === ZSTD_MAGIC);
+  assert.ok(firstFrameOf(stats.data).equals(firstFrameOf(source)));
+  assert.equal(plaintextOf(stats.data).equals(plaintextOf(source)), true);
+  assert.ok(stats.bytesAfter < stats.bytesBefore, `真样本应变小（${stats.bytesBefore} → ${stats.bytesAfter}）`);
+
+  // D9：前 1 MiB 窗口里必须还有完整数据帧，且标题（DSH 只读前缀）读得回来
+  const windowFrames = scanZstdFrames(Buffer.from(stats.data)).frames.slice(1).filter((frame) => frame.end <= SESSION_TITLE_WINDOW_BYTES);
+  assert.ok(windowFrames.length >= 1, '前 1 MiB 窗口内至少要有一条完整数据帧，否则 DSH 读不到任何事件');
+  const parts = sample.replace(/\\/g, '/').split('/');
+  const unit = parts.slice(-3, -1).join('/');
+  const root = parts.slice(0, -3).join('/');
+  const sourceTitle = await readSessionTitleFromLog(root, unit);
+  assert.notEqual(sourceTitle, null, `真样本应当带标题（${unit}），否则这条链路无从比较`);
+  const titleRoot = await mkdtemp(join(tmpdir(), 'dcm-sample-title-'));
+  try {
+    const dir = join(titleRoot, '--p--', 'unit');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'session.v4.jsonl.zstd'), Buffer.from(stats.data));
+    clearSessionTitleCache();
+    assert.equal(await readSessionTitleFromLog(titleRoot, '--p--/unit'), sourceTitle, '重打包后标题必须仍读得回来');
+  } finally {
+    clearSessionTitleCache();
+    await rm(titleRoot, { recursive: true, force: true });
+  }
+});
+
+test('重打包（S2 D9②）：首块装不下就把尾部帧退回重编 —— 标题仍可读、覆盖量不缩水、体积仍变小', async (t) => {
+  const title = '减半后仍可读';
+  const source = tokenLog({
+    frames: [
+      { lines: 22000, tokenChars: 64 },
+      { lines: 12000, tokenChars: 64 },
+      ...Array.from({ length: 5000 }, () => ({ lines: 45, tokenChars: 8 })),
+    ],
+    seed: 2026,
+    title,
+  });
+
+  const stats = await repackSessionLogZstd(source);
+  if (stats.reason === 'no-zstd') {
+    t.skip('本机 node 没有 zstd 能力');
+    return;
+  }
+  assert.equal(stats.reason, undefined, `这份日志应当能重打包（D9② 会丢帧重编），实际降级: ${stats.reason ?? '-'}`);
+  assert.ok(
+    stats.headerFrameBytes + stats.firstBlockEncodedBytes <= TITLE_WINDOW_LIMIT_BYTES,
+    `首帧 + 首块必须装进窗口（${stats.headerFrameBytes} + ${stats.firstBlockEncodedBytes} > ${TITLE_WINDOW_LIMIT_BYTES}）`,
+  );
+
+  // 减半发生的结构性证据：首块只剩原始的第一条数据帧（不减半时它还会多装第 2 帧）
+  const sourceFrames = scanZstdFrames(Buffer.from(source)).frames;
+  const headerRange = sourceFrames[0];
+  const firstDataRange = sourceFrames[1];
+  assert.ok(headerRange !== undefined && firstDataRange !== undefined);
+  const sourceBuffer = Buffer.from(source);
+  const headerPlain = decodeZstdFrame(sourceBuffer.subarray(headerRange.start, headerRange.end)).length;
+  const firstDataPlain = decodeZstdFrame(sourceBuffer.subarray(firstDataRange.start, firstDataRange.end)).length;
+  assert.equal(
+    windowPlaintext(stats.data),
+    headerPlain + firstDataPlain,
+    '首块只应留下第一条数据帧（D9② 把其余帧按原序退回重编）',
+  );
+  assert.ok(windowPlaintext(stats.data) >= windowPlaintext(source), '覆盖量不得缩水（D9⑤d）');
+  assert.equal(plaintextOf(stats.data).equals(plaintextOf(source)), true, '事件一条不丢');
+  assert.ok(stats.bytesAfter < stats.bytesBefore, `重打包后仍应变小（${stats.bytesBefore} → ${stats.bytesAfter}）`);
+
+  const root = await mkdtemp(join(tmpdir(), 'dcm-halve-title-'));
+  try {
+    const dir = join(root, '--p--', 'unit');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'session.v4.jsonl.zstd'), Buffer.from(stats.data));
+    clearSessionTitleCache();
+    assert.equal(await readSessionTitleFromLog(root, '--p--/unit'), title, '丢帧重编后标题必须仍读得回来');
+  } finally {
+    clearSessionTitleCache();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('重打包（S2 D9⑤d）：丢帧重编后覆盖量会缩水 ⇒ 整文件降级 title-window，绝不牺牲标题可读', async (t) => {
+  const frames = Array.from({ length: 24 }, () => ({ lines: 4500, tokenChars: 64 }));
+  const source = tokenLog({ frames, seed: 404 });
+  const stats = await repackSessionLogZstd(source);
+  if (stats.reason === 'no-zstd') {
+    t.skip('本机 node 没有 zstd 能力');
+    return;
+  }
+
+  // 结构性前提：前 4 帧编码后装得进窗口（③④ 两路都不会降级），而源前缀覆盖量又大于这 4 帧明文 ⇒ 降级只能来自 ⑤d
+  const sourceBuffer = Buffer.from(source);
+  const ranges = scanZstdFrames(sourceBuffer).frames.slice(1, 5);
+  const firstFourEncoded = ranges.reduce((sum, range) => sum + (range.end - range.start), 0);
+  const firstFourPlain = ranges.reduce((sum, range) => sum + decodeZstdFrame(sourceBuffer.subarray(range.start, range.end)).length, 0);
+  assert.ok(firstFourEncoded <= TITLE_WINDOW_LIMIT_BYTES, `前提：前 4 帧编码后应装得进窗口（${firstFourEncoded} > ${TITLE_WINDOW_LIMIT_BYTES}）`);
+  assert.ok(windowPlaintext(source) > firstFourPlain, `前提：源前缀覆盖量（${windowPlaintext(source)}）应大于前 4 帧明文（${firstFourPlain}）`);
+
+  assert.equal(stats.reason, 'title-window', `覆盖量缩水只能整文件降级，实际: ${stats.reason ?? '（成功重打包）'}`);
+  assert.equal(Buffer.compare(Buffer.from(stats.data), sourceBuffer), 0, '降级必须原样搬运（不截断、不丢事件）');
+  assert.equal(plaintextOf(stats.data).equals(plaintextOf(source)), true);
+});
+
+test('重打包（S2）：比对预算外的单元保持 Conflict 且不带 sessionVerdict（不抬预算、不猜一致）', async () => {
+  const ctx = makeContext('win32', HOME);
+  const units = Array.from({ length: 201 }, (_, index) => '--p--/sess-' + String(index).padStart(3, '0'));
+  for (const [index, unit] of units.entries()) {
+    await ctx.fs.writeFile(`sessions/${unit}/session.v4.jsonl.zstd`, multiFrameLog({ frames: 1, linesPerFrame: 1, seed: index + 1 }));
+  }
+
+  const section = await adapter.export(ctx, { includeSecrets: false });
+  // 比对读的是「本机」：用一份**空** home 才能保证这些单元在本机不存在（verdict=new）。
+  // 拿同一个 ctx 当本机会让每个单元都命中自己 ⇒ 全判 identical，测不到「未比对」这条边界。
+  const localHome = makeContext('win32', `${HOME}-target`);
+  const compare = await adapter.compareSessions(localHome, section.data);
+  assert.ok(compare !== null);
+  assert.equal(compare.rows.length, 200, '比对预算 = 200 个单元');
+  assert.equal(compare.skipped, 1);
+  const excluded = units[units.length - 1] ?? '';
+  const included = units[0] ?? '';
+  assert.equal(compare.rows.some((row) => row.unitId === excluded), false, `${excluded} 超预算，不该有比对行`);
+
+  const itemOf = (unit: string): PlanItem => ({
+    id: 'sessions:' + unit,
+    unitId: unit,
+    kind: 'Conflict',
+    adapter: 'sessions',
+    description: 'conflict',
+    severity: 'warning',
+    conflict: { itemId: 'sessions:' + unit, resolution: 'review' },
+    target: { adapter: 'sessions', ref: unit + '/session.v4.jsonl.zstd' },
+  });
+  const items = [itemOf(excluded), itemOf(included)];
+  const flips = markSessionVerdicts(items, compare.rows, zhMsg);
+  assert.equal(flips, 0, 'verdict=new 不是 identical，一处都不该改判');
+  assert.equal(items[0]?.kind, 'Conflict');
+  assert.equal(items[0]?.sessionVerdict, undefined, '未比对的单元绝不能带结论');
+  assert.deepEqual(items[0]?.target, { adapter: 'sessions', ref: excluded + '/session.v4.jsonl.zstd' }, '未比对 ⇒ 目标保持原样（仍会被写入）');
+  assert.equal(items[1]?.kind, 'Conflict');
+  assert.equal(items[1]?.sessionVerdict?.verdict, 'new');
+});
+
+test('重打包（S2 复核门）：缺少可信 catalog ⇒ 如实记 unavailable，绝不宣称通过', async (t) => {
+  const source = multiFrameLog({ frames: 8, linesPerFrame: 120, seed: 71 });
+  const stats = await repackSessionLogZstd(source);
+  if (stats.reason === 'no-zstd') {
+    t.skip('本机 node 没有 zstd 能力');
+    return;
+  }
+  assert.equal(stats.reason, undefined);
+
+  const verdict = await verifySessionLogBytes(stats.data, { catalog: null });
+  assert.equal(verdict.verified, false);
+  assert.equal(verdict.reason, 'unavailable');
+  t.diagnostic('session-verify: unavailable（本机无可信 catalog，报告记 NOT VERIFIED）');
+});
+
+test('重打包（S2 D7）：预览仍是原始字节上界，且不带重打包收益告警', async () => {
+  const ctx = makeContext('win32', HOME);
+  const rels = ['--p--/sess-a', '--p--/sess-b', '--p--/sess-c'];
+  for (const [index, rel] of rels.entries()) {
+    await ctx.fs.writeFile(`sessions/${rel}/session.v4.jsonl.zstd`, multiFrameLog({ frames: 10, linesPerFrame: 100, seed: 90 + index }));
+  }
+  const total = (section: { data: { files: { data: Uint8Array }[] } }): number => section.data.files.reduce((sum, file) => sum + file.data.length, 0);
+
+  const preview = await adapter.preview(ctx, { includeSecrets: false });
+  const raw = await adapter.export(ctx, { includeSecrets: false });
+  const packed = await adapter.export(ctx, { includeSecrets: false, compressSessions: true });
+
+  assert.equal(preview.sizeBytes, total(raw), '预览 sizeBytes = 源盘字节合计（原始字节就是上界）');
+  assert.ok(preview.sizeBytes >= total(packed), '重打包只会更小');
+  assert.equal(
+    preview.section.warnings.some((warning) => warning.includes('重打包')),
+    false,
+    `预览不得出现重打包收益/降级告警，实际: ${preview.section.warnings.join(' | ')}`,
+  );
+});
+
+test('重打包（A11）：导出报告 —— 收益行走已本地化成品文案、counts 形状不变、包内日志 ≤ 源盘 0.60×', async () => {
+  const ctx = makeContext('win32', HOME);
+  // 2000 个小帧（每帧 5 行、8 位随机 token）= 真实日志的形状：逐帧压缩时帧头开销占大头，
+  // 合并成 4 MiB 块才有收益（实测 0.316×）。200×45 行那种「大帧」实测只有 0.84×，测不到收益路径。
+  const frames = Array.from({ length: 2000 }, () => ({ lines: 5, tokenChars: 8 }));
+  const source = tokenLog({ frames, seed: 77 });
+  const REL = 'proj-1/session-0001/session.v4.jsonl.zstd';
+  await ctx.fs.writeFile(`sessions/${REL}`, source);
+
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-a11-'));
+  const outPath = join(dir, 'out.zip');
+  try {
+    const exporter = new Exporter({
+      ctx,
+      adapters: createAdapters({ namespaces: [], includeSessions: true }),
+      exporterVersion: 'test-a11',
+      msg: zhMsg,
+    });
+    const { report, zipPath } = await exporter.export({
+      includeSecrets: false,
+      only: ['sessions'],
+      compressSessions: true,
+      outPath,
+    });
+
+    // 下面所有整数都从实测取值：源盘字节 + 包内真实载荷字节，不写死
+    const zip = parseZip(new Uint8Array(await readFile(zipPath)));
+    const entryName = `sessions/${REL}`;
+    assert.equal(zip.has(entryName), true, `包内没有会话日志条目，实际: ${zip.names().join(', ')}`);
+    const after = zip.readEntry(entryName).byteLength;
+    const before = source.byteLength;
+    const expected = zhMsg('export.sessionsRepacked', {
+      files: '1',
+      before: String(before),
+      after: String(after),
+      saved: String(before - after),
+      keptNoGain: '0',
+      keptDegraded: '0',
+    });
+
+    // ② 字典条目真的加进去了（未知键会回退成键名本身）
+    assert.notEqual(expected, 'export.sessionsRepacked');
+    // ③ 占位符全部插值（缺参会原样保留 `{name}`）
+    assert.equal(/\{\w+\}/.test(expected), false, `文案残留占位符: ${expected}`);
+    // ① 文案带的是同一组实测整数（不是格式化后的 MB，也不是写死值）
+    assert.ok(
+      expected.includes(String(before)) && expected.includes(String(after)),
+      `文案没带实测字节数: ${expected}`,
+    );
+    // ④ 报告里逐字出现这条成品文案（warnings 是已本地化 string[]，没有 key 通道）
+    assert.ok(
+      report.warnings.some((warning) => warning === expected),
+      `报告缺少重打包收益行，实际: ${report.warnings.join(' | ')}`,
+    );
+    // ⑤ 收益只走 warnings：counts 形状仍是 { files }
+    const session = report.included.find((entry) => entry.section === 'sessions');
+    assert.ok(session !== undefined, '报告里没有 sessions 分区');
+    assert.deepEqual(Object.keys(session.counts), ['files']);
+    // 体积：包内该会话条目 ≤ 源文件 0.60×，sizeBytes 取自实际 ZIP
+    assert.ok(after <= Math.floor(before * 0.6), `包内 ${after} B 超过源 ${before} B 的 0.60×`);
+    assert.equal(report.file.sizeBytes, (await stat(outPath)).size, 'sizeBytes 必须取自实际 ZIP');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

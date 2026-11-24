@@ -39,6 +39,10 @@ import { runSchemaMigration } from '../../src/core/analyzer.ts';
 import { zhMsg } from '../../src/core/messages.ts';
 import { isFileSection } from '../../src/schema/section-registry.ts';
 import { rebuildBundle, listEntries, readEntryText } from './corpus.ts';
+import { encodeZstdFrame } from '../../src/utils/zstd-frame.ts';
+import { readLogHeaderFromBytes } from '../../src/utils/session-log.ts';
+import { isSessionLogFileName } from '../../src/core/session-select.ts';
+import { repackSessionLogZstd } from '../../src/utils/zstd-repack.ts';
 import type { SectionId } from '../../src/schema/types.ts';
 
 /* ─────────────────────────── 语料常量 ─────────────────────────── */
@@ -112,15 +116,32 @@ async function seedSource(ctx: MockHostContext): Promise<void> {
 async function exportBaseline(
   src: MockHostContext,
   outPath: string,
-  opts: { encryption?: ReturnType<typeof createEncryptionProvider>; includeSecrets?: boolean } = {},
+  opts: {
+    encryption?: ReturnType<typeof createEncryptionProvider>;
+    includeSecrets?: boolean;
+    /** 分区清单（缺省 = 本文件的标准语料；用例需要额外分区时显式给出） */
+    sections?: readonly SectionId[];
+    /** 导出时是否重打包会话日志（缺省 false = 包内是原始逐帧字节） */
+    compressSessions?: boolean;
+  } = {},
 ): Promise<void> {
   await new Exporter({
     ctx: src,
-    adapters: createAdapters({ namespaces: NS }),
+    adapters: createAdapters({
+      namespaces: NS,
+      // sessions/attachments 是 defaultIncluded=false 的分区：只有用例显式点名它们时才挂上适配器
+      includeSessions: opts.sections?.includes('sessions') ?? false,
+    }),
     exporterVersion: '0.1.0-conformance',
     encryption: opts.encryption,
     now: FIXED_NOW,
-  }).export({ includeSecrets: opts.includeSecrets ?? false, only: FIXTURE_SECTIONS, outPath });
+  }).export({
+    includeSecrets: opts.includeSecrets ?? false,
+    only: opts.sections === undefined ? FIXTURE_SECTIONS : [...opts.sections],
+    // 缺省 = 导出原始字节（会话日志逐帧原样）；要测「重打包包」就导出后再换字节（见 RT-19）
+    ...(opts.compressSessions === true ? { compressSessions: true } : {}),
+    outPath,
+  });
 }
 
 /** 目标机（干净）：只注册 namespace，不写任何值 → 让导入走 Create 而非 MissingDependency */
@@ -130,10 +151,10 @@ function seedCleanTarget(): MockHostContext {
   return dst;
 }
 
-function makeImporter(dst: MockHostContext): Importer {
+function makeImporter(dst: MockHostContext, opts: { sessions?: boolean } = {}): Importer {
   return new Importer({
     ctx: dst,
-    adapters: createAdapters({ namespaces: NS }),
+    adapters: createAdapters({ namespaces: NS, includeSessions: opts.sessions ?? false }),
     snapshotStore: new MemSnapshotStore(),
   });
 }
@@ -1205,3 +1226,94 @@ test('FC-05 分区载荷 relativePath 必须非空（规格 §3.3.1 写侧硬约
   }
 });
 
+
+/**
+ * RT-19 重打包包 × 原始 home —— 端到端证明「字节不同、事件一致」在导入侧**不再是冲突**。
+ *
+ * 链路：真实 Exporter 导出（`compressSessions: true`）→ 取出包内会话日志 →
+ * 用真实 `repackSessionLogZstd` 重打包 → `rebuildBundle` 换条目 + 重算 checksums →
+ * 导入计划必须判 `Skip`（`import.sessionIdentical`）、零写入、无冲突。
+ *
+ * 为什么必须这么造：会话日志导出时默认**原样**（`compressSessions` 缺省 false），
+ * 所以「重打包包」只能靠导出后再换字节来构造；而 source 与 target 必须是**同一份事件**，
+ * 否则比对照样判 `new`（只写 source 会得到 `Create`，那是另一条路径）。
+ */
+test('RT-19 重打包包 × 原始 home：会话日志字节不同但事件逐条一致 ⇒ 判 Skip 且零写入', async () => {
+  await withTmp(async (dir) => {
+    const HEADER_ID = 'session-11111111-1111-4111-8111-111111111111';
+    const line = (value: unknown): Buffer => Buffer.from(`${JSON.stringify(value)}\n`, 'utf8');
+    const headerLine = line({ type: 'session', version: 4, id: HEADER_ID, cwd: 'C:/proj' });
+    const eventLines = [line({ type: 'session/title', seq: 1, time: 1, data: { title: 'T' } })];
+    // 150 条小帧：逐帧 L3 的帧头开销 + 跨帧共享字典，是重打包真正省字节的场景
+    // （3 帧以内 L9 反而可能比 L3 大 ⇒ 判 no-gain 降级，测不到改判）
+    for (let seq = 2; seq <= 151; seq += 1) {
+      eventLines.push(line({ type: 'message/user', seq, time: seq, data: { text: `conformance-${seq}` } }));
+    }
+    const zstdBytes = Buffer.concat([
+      encodeZstdFrame(headerLine),
+      ...eventLines.map((plain) => encodeZstdFrame(plain)),
+    ]);
+
+    // 四条硬约束（任何一条不满足，比对侧都不会进入「可解码 + identical」这条路）
+    for (const plain of [headerLine, ...eventLines]) {
+      assert.equal(plain[plain.length - 1], 0x0a, '每帧明文必须以 \\n 结尾（切块只落行边界）');
+    }
+    const LOG_NAME = 'session.v4.jsonl.zstd';
+    assert.equal(isSessionLogFileName(LOG_NAME), true, '文件名必须匹配 SESSION_LOG_NAME_RE');
+    assert.equal(readLogHeaderFromBytes(zstdBytes)?.id, HEADER_ID, 'header 必须含非空 id 且可解析');
+    const REL = `proj/${HEADER_ID}/${LOG_NAME}`;
+
+    // ① source 与 target 写同一份字节（同一个会话，事件完全一致）
+    const src = makeContext('win32', SRC_HOME);
+    await seedSource(src);
+    await src.fs.writeFile(path.join('sessions', REL), zstdBytes);
+    const dst = seedCleanTarget();
+    await dst.fs.writeFile(path.join('sessions', REL), zstdBytes);
+    assert.equal(await exists(dst, path.join('sessions', REL)), true);
+
+    // ② 真实导出（带 compressSessions，模拟用户手点导出）
+    const baseZip = path.join(dir, 'rt19-baseline.zip');
+    await exportBaseline(src, baseZip, { sections: [...FIXTURE_SECTIONS, 'sessions'] });
+    assert.ok(
+      (await listEntries(baseZip)).includes(`sessions/${REL}`),
+      `导出包内必须带该会话日志，实际条目=${JSON.stringify(await listEntries(baseZip))}`,
+    );
+
+    // ③ 取出包内字节 → 真实重打包 → 换条目并重算 checksums
+    const archived = parseZip(await fs.readFile(baseZip)).readEntry(`sessions/${REL}`);
+    const repack = await repackSessionLogZstd(archived);
+    assert.equal(repack.reason, undefined, '多帧小日志必须真的被重打包（降级就证明不了改判）');
+    const repackedBytes = repack.data;
+    assert.notEqual(
+      sha256Hex(repackedBytes),
+      sha256Hex(zstdBytes),
+      '重打包后哈希必须变化——否则这条用例退化成「原样同字节」，测不到改判',
+    );
+    assert.equal(
+      Buffer.from(repackedBytes.subarray(0, 8)).equals(Buffer.from(zstdBytes.subarray(0, 8))),
+      true,
+      '首帧必须逐字节原样（DSH assertZstdHeaderFrame 只认首帧）',
+    );
+
+    const outZip = path.join(dir, 'rt19-repacked.zip');
+    await rebuildBundle(baseZip, outZip, {
+      extraEntries: [{ name: `sessions/${REL}`, data: repackedBytes }],
+    });
+
+    // ④ 导入计划：同一份事件 + 字节不同 ⇒ Skip（这是 D6 的唯一导入侧行为变化）
+    const importer = makeImporter(dst, { sessions: true });
+    const plan = await importer.createImportPlan(outZip, { strategy: 'merge', resolutions: {}, pathMappings: [] });
+    const sessionItems = plan.items.filter((item) => item.adapter === 'sessions');
+    assert.equal(sessionItems.length, 1, `必须恰好一个会话计划项，实际=${JSON.stringify(plan.items.map((i) => [i.adapter, i.kind]))}`);
+    const item = sessionItems[0];
+    assert.ok(item !== undefined);
+    assert.equal(item.kind, 'Skip', '重打包包 + 本机同事件 ⇒ Skip，不得再判 Conflict');
+    assert.equal(item.description, zhMsg('import.sessionIdentical'), '文案必须是字典里的 import.sessionIdentical（不得硬编码）');
+    assert.equal(item.conflict, undefined, 'Skip 项不得携带冲突裁决载荷');
+    assert.equal(plan.estimatedActions['sessions'] ?? 0, 0, 'Skip 不计入 estimatedActions（分析的计数逻辑不许改）');
+
+    // 零写入：Dry Run 阶段目标盘一个字节都不变
+    const targetAfter = Buffer.from(await dst.fs.readFile(path.join('sessions', REL)));
+    assert.equal(targetAfter.equals(zstdBytes), true, 'createImportPlan 不得改写目标会话日志');
+  });
+});

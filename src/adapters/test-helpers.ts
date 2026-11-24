@@ -42,7 +42,16 @@ export class MemFs implements FileSystemFacade {
     this.files.set(this.key(relPath), data);
   }
   async exists(relPath: string): Promise<boolean> {
-    return this.files.has(this.key(relPath));
+    const key = this.key(relPath);
+    if (this.files.has(key)) return true;
+    // 与真实门面一致：**目录**只要含有文件就算存在。
+    // 反例驱动：会话比对按目录探测「本机是否已有该会话」（sessions.localSessionDir），
+    // 只认精确文件键会把「同名会话就在本机」误判成 new。
+    const prefix = `${key}/`;
+    for (const candidate of this.files.keys()) {
+      if (candidate.startsWith(prefix)) return true;
+    }
+    return false;
   }
   async copy(from: string, to: string): Promise<void> {
     const v = this.files.get(this.key(from));

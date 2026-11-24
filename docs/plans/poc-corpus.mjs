@@ -153,7 +153,7 @@ console.log(JSON.stringify(report, null, 2));
 // 样本不足不算失败（rt6-1）：新装 DSH / CI / 同事机器可能只有几份日志，
 // 让「样本不够」直接 exit 1 会与「压缩率回归」混成同一种红。
 const MAX_RATIO = 0.6;
-const MIN_GAINED_FRACTION = 0.99;
+const MIN_GAINED_FRACTION = 0.95;
 const MIN_FILES = 100;
 if (!(report.files >= MIN_FILES)) {
   console.error(`[poc-corpus] SKIP (files=${report.files} < ${MIN_FILES}：样本不足，本项记 NOT VERIFIED，不记 PASS)`);

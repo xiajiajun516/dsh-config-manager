@@ -82,7 +82,7 @@ bundle 是一个普通 ZIP。**顶层是扁平条目，不写显式目录条目*
 | `agents/presets/**` | 真实文件（递归） | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（`agentPresets` 条目） |
 | `custom/agent-instructions/**` | 真实文件 | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（`agentInstructions` 条目） |
 | `plugin-files/**` | 真实文件（递归） | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（`pluginFiles` 条目） |
-| `sessions/**` | 真实文件（递归） | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（`sessions` 条目） |
+| `sessions/**` | 真实文件（递归；会话日志可在导出时重打包，字节不等于源盘，见 §3.6） | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（`sessions` 条目） |
 | `self/**` | 真实文件 | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（`self` 条目） |
 | `plugin-data/**` | 真实文件（递归） | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（`pluginData` 条目） |
 | `plugin-assets/**` | 真实文件（递归） | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（`pluginAssets` 条目） |
@@ -501,7 +501,7 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 | 11 | `pluginFiles` | 文件 | `plugin-files/` | 递归真实文件 | 1（内存） | **false** | deviceSpecific |
 | 12 | `credentialsStatus` | JSON | `security/credentials.json` | `{version:1, credentials}` | 1 | true | deviceSpecific |
 | 13 | `secrets` | 二进制 | `security/secrets.enc` | 见 §4 | 由 blob 内 `version` 字节承载（当前 `1`） | 恒 false | — |
-| 14 | `sessions` | 文件 | `sessions/` | 递归真实文件 | 1（内存） | **false** | deviceSpecific |
+| 14 | `sessions` | 文件 | `sessions/` | 递归真实文件（会话日志可在导出时重打包，见 §3.6） | 1（内存） | **false** | deviceSpecific |
 | 15 | `self` | 文件 | `self/` | 白名单配置文件 | 1（内存） | true | portable |
 | 16 | `pluginData` | 文件 | `plugin-data/` | 递归真实文件（**系统主目录**下第三方插件的数据目录；区域见 §3.3.1） | 1（内存） | **false** | deviceSpecific |
 | 17 | `pluginAssets` | 文件 | `plugin-assets/` | 递归真实文件（**系统主目录**下第三方插件的大体积文件） | 1（内存） | **false** | deviceSpecific |
@@ -729,6 +729,18 @@ THROW 备份 schema v2（高于当前 1，需升级插件），无法导入（�
 **实现者注意（issue #35）**：`pnpmWorkspace` 与 `patchFiles` 必须**同进同出**。若只搬运 `pnpmWorkspace` 文本而目标机没有对应 patch 文件，目标机 pnpm 会拒绝**一切** `add`（`Failed to read patch file ... (os error 2)`）。本实现的导入端在写入 `pnpmWorkspace` 前，会剔除目标机无法满足的 `patchedDependencies` 条目（并在计划里给出 Warning 项），再写配置。
 
 > 这属于**市场通道的产品决策**，不是 bundle 格式本身的限制。第三方 exporter 若目标是市场分发，必须遵守；若只做本地备份/迁移，不需要。
+
+### 3.6 会话日志的字节形态（导出侧重打包，`data` 不保证等于源盘）
+
+前提：DSH 的会话日志是 zstd 多帧容器（`session.*.jsonl.zstd`），首帧是 header 行，之后每帧是以 `0x0A` 结尾的记录批次。DSH 读标题只读前缀 1 MiB，`assertZstdHeaderFrame` 只认首帧逐字节相同。
+
+本实现在**用户手点的导出**上做重打包（`compressSessions`，缺省关闭）：首帧逐字节原样搬运，其余帧按明文 4 MiB 切块后以 zstd level 9 + checksum 重编码。因此第三方实现者必须知道三条：
+
+1. **`contentHash` 的口径 = 包内 `data` 的 sha256**，不是源盘文件的 sha256。导入侧判「已一致」时也比包内字节的哈希（`src/adapters/file-collection.ts` 的 `analyzeImport`），所以两个实现只要都按「包内字节」算，结论一致。
+2. **`data` 不保证是源盘的逐帧原始分解**：帧数、每帧字节边界、压缩级别都可能不同；只有「首帧逐字节相同」与「解帧拼接后的明文逐字节相同」两条被保证。第三方**不得**假设帧数或帧边界与源盘一致（例如「一帧 = 一条事件」这类推断）。
+3. **老版本导入这样的包会判 Conflict**：字节不同 ⇒ 哈希不同 ⇒ 判「冲突」而不是「已一致」。本版起，「`identical` 且两侧都没有单边领先」的 `sessions` 冲突项改判为 `Skip`（不写入、展示 info 文案），所以导入结果与重打包前等价。第三方若用别的判等口径（例如直接比字节），会把这种包报成冲突。
+
+降级：任何一条不满足（非 zstd / 尾帧被截断 / 首帧非单行 / 解帧失败 / 单文件 ≥64 MiB / 单文件累计明文 >256 MiB / 记录边界不成立 / 标题窗口装不下 / 压不动 / round-trip 不等）都**原样搬运**该文件，并在导出 `warnings` 里记一条可读原因；导出绝不因此中断，也绝不截断日志。判据与实测见 `docs/evidence/sessions-import-export.md`。
 
 ---
 

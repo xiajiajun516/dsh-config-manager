@@ -48,6 +48,18 @@ export interface ExportOptions {
    * 文件名判据与排序见 `core/session-select.ts`（不写死文件名）。
    */
   sessions?: { limit?: number };
+  /**
+   * 会话日志重打包（**键缺省 / false = 现有行为**，字节与改造前逐字节相同）。
+   *
+   * 语义：开启后导出侧把每份会话日志的**首帧逐字节原样**保留、其余数据帧合并成 4 MiB 明文块重编码
+   * （zstd L9 + checksum），实测包体积降到约 0.5×；任何无法自证的形态整文件原样搬运并计数（导出
+   * 不中断），收益与降级条数写进该分区的 `warnings`。
+   *
+   * 谁开：只有用户手点的导出（宿主侧）传 `true`。同步快照、定时备份、agent 工具与离线 CLI 一律
+   * 不传 —— 它们的产物要与既有字节口径保持一致（判据见计划 A8）。导入侧对重打包包是透明的：事件
+   * 逐条一致，比对结论仍是 `identical`（展示上按 D6 改判 Skip）。
+   */
+  compressSessions?: boolean;
   /** 导出文件路径（缺省自动生成 dsh-config-<date>.zip） */
   outPath?: string;
   /** 导出备注（P0-④：host 写入 exports/.backup-notes.json，随 self 分区迁移；非敏感） */
@@ -867,10 +879,15 @@ export interface PlanItem {
    */
   formatUnsupported?: { version: number; target: number };
   /**
-   * P3：本项对应的会话单元**与本机同名会话的逐条比对结论**（只读展示，不改变 kind/conflict）。
+   * P3：本项对应的会话单元**与本机同名会话的逐条比对结论**（展示字段；唯一会动 kind 的场合见下）。
    *
    * 为什么必须下沉到计划项：用户勾选/取消的是计划项，而「这一条会把本机多出来的 40 条消息
    * 覆盖掉」这句话只有挂在这一项上才指认得清。缺失 = 未比对（本机没有同名会话 / 未跑比对）。
+   *
+   * 唯一例外（D6）：导出侧重打包过的会话日志「字节不同、事件逐条一致」，文件哈希判等必然判
+   * 冲突；此时 `verdict === 'identical'` 且两侧都没有单边领先的事件条数 → 该项被改判 `Skip`
+   * （不写入任何内容），description 换成 `import.sessionIdentical`。判定只在
+   * `session-verdict-plan.ts` 一处，且不碰 `Error` 项与其它分区。
    */
   sessionVerdict?: SessionVerdictFlag;
   conflict?: ConflictDecision;
