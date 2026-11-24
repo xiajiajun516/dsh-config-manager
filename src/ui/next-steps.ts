@@ -17,6 +17,7 @@
  */
 import type { SectionId } from '../schema/types.ts';
 import type { ImportPlan, ImportResult } from '../core/types.ts';
+import { hasOutstandingGaps } from './import-gaps-view.ts';
 
 /** 收尾清单（导入完成页的「下一步」模型）。 */
 export interface ImportNextSteps {
@@ -37,6 +38,15 @@ export interface ImportNextSteps {
   unresolved: { id: string; status: 'failed' | 'skipped'; message?: string }[];
   /** 是否有任何需要收尾的动作（无 → UI 可显示「全部完成」） */
   hasNextSteps: boolean;
+  /**
+   * 「全部完成，无需额外处理」这句话是否允许出现（计划 §3j：**有缺口就不许说**）。
+   *
+   * 收尾清单只认识 Install / MCP / 凭据 / 未解决这四类；extras 的危险目标、目标机已存在、
+   * 敏感剔除、profile 内文件、预算缺口都不在它的视野里 —— 那些由结果页的缺口面板逐条列出。
+   * 两处判据同源（`outstandingGapsView`）：缺口面板非空 ⇒ 这里必为 false，反之亦然。
+   * 宿主回报了 warnings 也不能说「零告警」。
+   */
+  doneAllowed: boolean;
 }
 
 /** 与 analyzer.createImportPlan 的 needsRestart 判定同一事实源（避免两处规则漂移）。
@@ -89,5 +99,6 @@ export function importNextSteps(plan: ImportPlan, result: ImportResult): ImportN
     unresolved,
     hasNextSteps:
       restartItems.length > 0 || sessionsRestart !== null || missingSecrets.length > 0 || unresolved.length > 0,
+    doneAllowed: !hasOutstandingGaps(plan) && result.warnings.length === 0,
   };
 }

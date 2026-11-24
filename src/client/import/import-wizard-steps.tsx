@@ -6,9 +6,17 @@
  * 行为与视觉保持不变（JSX 逐字搬运，仅参数化）。
  */
 import type { ChangeEvent, MutableRefObject } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ConflictCollector } from '../../ui/conflict-view.ts'
+import {
+  dangerConflicts,
+  defaultDangerResolutions,
+  pendingDangerAdoptions,
+  resolveDangerAdoptions,
+} from '../../ui/import-extras-view.ts'
+import type { DangerConflictView } from '../../ui/import-extras-view.ts'
 import { mergeSecretInput } from '../../ui/import-wizard.ts'
-import type { ImportAnalysis, PathMapping } from '../../core/types.ts'
+import type { ImportAnalysis, ImportPlan, PathMapping } from '../../core/types.ts'
 import type { ConsultReport } from '../../core/migration-consult.ts'
 import type { TranslateNS } from '../client-types.ts'
 import type { UiT } from '../../ui/i18n.ts'
@@ -30,9 +38,11 @@ import type { SessionCompareFacts } from '../../ui/session-compare-facts.ts'
 import { ProgressBar } from '../common/ProgressBar.tsx'
 import type { RunProgress } from '../common/progress-view.ts'
 import { ConflictList } from './ConflictList.tsx'
+import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
 import { PathMappingForm } from './PathMappingForm.tsx'
 import { ConsultCard } from '../consult/ConsultCard.tsx'
 import { browseLabelKey, consumePickedFile } from './import-file-select.ts'
+import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
 /**
  * 密钥补录表单（仅内存收集，值不外泄；onChange 写入 store 的仅内存字段）。
@@ -241,13 +251,59 @@ export function DecryptArchiveStep(props: {
 
 /** 冲突解决（phase=conflicts）。 */
 export function ConflictsStage(props: {
+  /** 当前导入计划（危险目标与缺省跳过都从计划项读，判据在 src/ui/import-extras-view.ts） */
+  plan: ImportPlan | null
   collector: ConflictCollector
   onChanged: () => void
   onBack: () => void
   onNext: () => void
   t: TranslateNS<'config-manager'>
 }) {
-  const { collector, onChanged, onBack, onNext, t } = props
+  const { plan, collector, onChanged, onBack, onNext, t } = props
+  /**
+   * 危险目标 = `Conflict` + `severity:'error'`：**缺省跳过**，改成写入必须逐项确认（§3p.1）。
+   * 这里在挂载时就把缺省决策显式落下 —— 冲突页的「下一步」以 `hasUnresolved` 为闸门，
+   * 留空会让用户被迫为每个危险项点一下才知道它被跳过了；而「什么都不做 = 安全的那一边」。
+   */
+  const dangerViews = dangerConflicts(plan)
+  useEffect(() => {
+    const defaults = defaultDangerResolutions(plan)
+    let applied = false
+    for (const [id, resolution] of Object.entries(defaults)) {
+      // 只补未决策的：用户已选「使用备份」（或上一轮回填）时不覆盖
+      if (collector.decisionOf(id) === null) {
+        collector.resolve(id, resolution)
+        applied = true
+      }
+    }
+    if (applied) onChanged()
+    // 只在进入本步时落缺省；之后用户的每次改动都由 ConflictList 自己上报
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /** 已在弹窗里放行过的危险项（避免「下一步」反复弹同一个窗） */
+  const confirmedRef = useRef<Set<string>>(new Set())
+  /** 待确认的危险写入（null = 弹窗未打开） */
+  const [adopting, setAdopting] = useState<DangerConflictView[] | null>(null)
+  /** 弹窗内逐条勾选（缺省全勾：用户是主动选了「使用备份」才走到这里的） */
+  const [checks, setChecks] = useState<Record<string, boolean>>({})
+
+  const handleNext = (): void => {
+    const pending = pendingDangerAdoptions(
+      dangerViews,
+      (id) => collector.decisionOf(id),
+      confirmedRef.current,
+    )
+    if (pending.length === 0) {
+      onNext()
+      return
+    }
+    setChecks(Object.fromEntries(pending.map((v) => [v.itemId, true])))
+    setAdopting(pending)
+  }
+
+  const bootCriticalCount = adopting?.filter((v) => v.bootCritical).length ?? 0
+
   return (
     <div className={css.viewBody}>
       <SectionTitle title={t('import.conflicts.title')} />
@@ -258,10 +314,50 @@ export function ConflictsStage(props: {
       />
       <div className={css.actionRow}>
         <Button variant="ghost" onClick={onBack}>{t('common.back')}</Button>
-        <Button variant="primary" disabled={collector.hasUnresolved} onClick={onNext}>
+        <Button variant="primary" disabled={collector.hasUnresolved} onClick={handleNext}>
           {t('common.next')}
         </Button>
       </div>
+
+      {/* 可执行面的二次确认（§3j）：逐条勾选，缺省全勾；danger 样式，取消不写任何东西 */}
+      <ConfirmDialog
+        open={adopting !== null}
+        danger
+        title={t('import.extras.danger.title', { count: String(adopting?.length ?? 0) })}
+        message={t('import.extras.danger.message', {
+          count: String(adopting?.length ?? 0),
+          bootCritical: String(bootCriticalCount),
+        })}
+        confirmLabel={t('import.extras.danger.confirm')}
+        cancelLabel={t('common.cancel')}
+        closeLabel={t('common.close')}
+        onCancel={() => { setAdopting(null) }}
+        onConfirm={() => {
+          if (adopting === null) return
+          const outcome = resolveDangerAdoptions(
+            adopting.map((v) => ({ itemId: v.itemId, checked: checks[v.itemId] !== false })),
+          )
+          for (const id of outcome.reverted) collector.resolve(id, 'keepCurrent')
+          for (const id of outcome.adopted) confirmedRef.current.add(id)
+          onChanged()
+          setAdopting(null)
+          onNext()
+        }}
+      >
+        <div className={css.checkboxRow}>
+          {adopting?.map((v) => (
+            <div key={v.itemId} className={css.reportProblemHead}>
+              <Checkbox
+                checked={checks[v.itemId] !== false}
+                onChange={(next) => { setChecks((prev) => ({ ...prev, [v.itemId]: next })) }}
+                label={v.path}
+              />
+              {v.bootCritical && <Badge kind="warn">{t('import.extras.danger.bootCritical')}</Badge>}
+              <span className={css.hint}>{redact(v.description)}</span>
+            </div>
+          ))}
+        </div>
+      </ConfirmDialog>
     </div>
   )
 }

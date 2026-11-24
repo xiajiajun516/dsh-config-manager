@@ -105,6 +105,16 @@ export const zh = {
   'import.paths.picker.denied': '没有读取这个目录的权限',
   'import.paths.picker.notAbsolute': '请填绝对路径（如 D:\\ 或 /）',
   'import.paths.picker.failed': '读取这个目录失败',
+
+  // —— extras 三分法（计划 §3p.1）：只读面与可执行面的二次确认 ——
+  'import.extras.readOnly.title': '这些不会被写入',
+  'import.extras.readOnly.hint': '结构上不可写、或整文件即秘密：本次导入只把它们列出来，不提供写入开关。',
+  'import.extras.readOnly.unwritable': '结构上不可写',
+  'import.extras.readOnly.sensitive': '敏感文件，任何决议都不写',
+  'import.extras.danger.title': '这 {count} 个文件会在目标机启动/安装时执行',
+  'import.extras.danger.message': '它们在备份里是可以被执行的（启动配置 / 脚本 / 钩子），所以缺省跳过。勾上的会写入目标机，没勾的保持原样；其中 {bootCritical} 个是启动关键文件。',
+  'import.extras.danger.bootCritical': '启动关键',
+  'import.extras.danger.confirm': '确认写入',
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -200,4 +210,13 @@ export const en: Record<keyof typeof zh, string> = {
   'import.paths.picker.denied': 'No permission to read this folder',
   'import.paths.picker.notAbsolute': 'Enter an absolute path (e.g. D:\\ or /)',
   'import.paths.picker.failed': 'Could not read this folder',
+
+  'import.extras.readOnly.title': 'These will not be written',
+  'import.extras.readOnly.hint': 'Structurally unwritable, or the whole file is a secret: this import only lists them and offers no write switch.',
+  'import.extras.readOnly.unwritable': 'Structurally unwritable',
+  'import.extras.readOnly.sensitive': 'Sensitive file — never written, whatever you decide',
+  'import.extras.danger.title': 'These {count} files run when the target starts or installs',
+  'import.extras.danger.message': 'They are executable on the target (startup config / scripts / hooks), so they are skipped by default. Checked ones are written; unchecked ones stay as they are. {bootCritical} of them are boot-critical files.',
+  'import.extras.danger.bootCritical': 'Boot-critical',
+  'import.extras.danger.confirm': 'Write them',
 };

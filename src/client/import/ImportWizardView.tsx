@@ -34,6 +34,7 @@ import {
 } from '../../ui/import-wizard.ts'
 import { compatibilityScoreKey } from '../common/compat-label.ts'
 import { pickerSummary, sectionsFromPlan, type Selection } from '../../ui/selection-model.ts'
+import { ImportGapsPanel, ReadOnlyPlanCard } from './import-gap-panels.tsx'
 import {
   sessionFormatSkippedItems,
   type SessionFormatDisposition,
@@ -94,9 +95,7 @@ function NextStepsCard({ plan, result, t }: {
       : null
   }
   const steps = importNextSteps(plan, result)
-  if (!steps.hasNextSteps) {
-    return <Banner kind="ok">{t('nextSteps.done')}</Banner>
-  }
+  if (!steps.hasNextSteps) return steps.doneAllowed ? <Banner kind="ok">{t('nextSteps.done')}</Banner> : null
   return (
     <Card className={css.card}>
       <div className={css.groupLabel}>{t('nextSteps.title')}</div>
@@ -134,7 +133,6 @@ function NextStepsCard({ plan, result, t }: {
 }
 
 /* ---------------- 步骤视图（t45：从 ImportWizardBody 抽出；JSX 逐字保留，仅参数化） ---------------- */
-
 /** 未选文件 / 已选待分析（step=select）：文件选择页。 */
 function CompatibilityStep(props: {
   analysis: ImportAnalysis
@@ -243,6 +241,7 @@ function ContentSelectStage(props: {
   selectionValue: Selection
   onSelectionChange: (next: Selection) => void
   error: string | null
+  readOnlyPlan: ImportPlan | null
   /** T1：会话格式处置（选择 / 事实 / 是否已被宿主按 abort 拦下 / 实际跳过的会话条数） */
   sessionFormatDisposition: SessionFormatDisposition
   onSessionFormatDispositionChange: (next: SessionFormatDisposition) => void
@@ -258,7 +257,7 @@ function ContentSelectStage(props: {
 }) {
   const {
     summary, rebaseNotices, isEncrypted, hasPlan, nothingSelected, selectionNodes, selectionValue, onSelectionChange,
-    error, onNext, onReset, apiT, t,
+    error, onNext, onReset, apiT, t, readOnlyPlan,
     sessionFormatDisposition, onSessionFormatDispositionChange, sessionFormatFacts, sessionFormatBlocked,
     sessionFormatSkipped, onRetryPlan,
   } = props
@@ -297,6 +296,7 @@ function ContentSelectStage(props: {
         </Banner>
       ))}
       {summary.needsRestart && <Banner kind="warn">{t('import.preview.restart')}</Banner>}
+      <ReadOnlyPlanCard plan={readOnlyPlan} t={t} />
       {error !== null && <ErrorBanner error={error} onRetry={onNext} t={apiT} />}
       {hasPlan && (
         <Card className={css.optionsCard}>
@@ -408,6 +408,7 @@ function ResultStep(props: {
         />
         {/* P0-①/P2-⑪：导入后收尾清单（重启生效项 / 补录凭据 / 失败可重试项），替代单行 needsRestart Banner */}
         <NextStepsCard plan={plan} result={result} t={t} />
+        <ImportGapsPanel plan={plan} t={apiT} />
         {/* P0-8：失败后同样给出重试入口（仅当确有可重试项，避免触发「没有可重试的项」）。
             下方操作栏的「重试」按钮已覆盖同一语义，这里让错误横幅也可直接重试。 */}
         {error !== null && (
@@ -584,6 +585,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         selectionValue={selectionValue}
         onSelectionChange={applyImportSelection}
         error={error}
+        readOnlyPlan={imp.plan}
         sessionFormatDisposition={sessionFormatDisposition}
         onSessionFormatDispositionChange={setSessionFormatDisposition}
         sessionFormatFacts={sessionFormatFacts}
@@ -629,6 +631,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
     return (
       <ConflictsStage
         collector={conflictCollector}
+        plan={imp.plan}
         onChanged={() => {
           // 逐项决策实时持久化（非敏感），切 tab/刷新后可由 plan + 决策重建 collector
           if (imp.conflictCollector !== null) {

@@ -83,6 +83,14 @@ export interface SelectionUnit {
    * 纯展示字段，不参与勾选/导出契约（契约只认 id）。缺省 = 该插件没有已知关联（不猜）。
    */
   relatedAreas?: readonly PluginAreaRef[]
+  /**
+   * 勾选这个单元 = 一次性授权一整棵树（宿主判定，只有 `extras` 的顶层目录单元会带）。
+   *
+   * 字段来自 `ExportUnit.needsConfirm`（`adapters/extras.ts` 的 `EXTRAS_UNIT_CONFIRM` 阈值），
+   * **原样透传**：选择模型不重算阈值，也不决定弹不弹窗 —— 那是 `ui/extras-confirm-view.ts`
+   * 的判定与 `ExportView` 的装配（计划 §3j / RT16-6）。缺省 = 勾它只是勾一个条目。
+   */
+  needsConfirm?: { fileCount: number; sizeBytes: number }
 }
 
 /** 一个分区及其可勾选单元；units 为空 = 本分区不可细分（UI 只给整体开关）。 */
@@ -218,6 +226,8 @@ export function sectionsFromPreview(
       ...(u.blank === true ? { blank: true } : {}),
       // 「按插件看」的树骨架（宿主下发的静态区域清单；缺省 = 该插件没有已知关联）
       ...(u.relatedAreas !== undefined && u.relatedAreas.length > 0 ? { relatedAreas: u.relatedAreas } : {}),
+      // 整树授权事实（`extras` 顶层目录；缺省 = 勾它只是勾一个条目）
+      ...(u.needsConfirm !== undefined ? { needsConfirm: u.needsConfirm } : {}),
     })),
   }))
 }

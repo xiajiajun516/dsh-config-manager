@@ -153,3 +153,35 @@ test('next-steps: 无收尾动作时 hasNextSteps=false（导入完成且无重�
   assert.equal(steps.unresolved.length, 0);
   assert.equal(steps.hasNextSteps, false, '全部完成 → 无需收尾');
 });
+/* ---------------- doneAllowed：「成功且零告警」的闸门（计划 §3j） ---------------- */
+
+test('doneAllowed: 无缺口、无告警时才允许说「全部完成」', () => {
+  const p = plan([planItem({ id: 'settings:c', kind: 'Update', adapter: 'settings' })]);
+  const steps = importNextSteps(p, result([{ itemId: 'settings:c', status: 'ok' }]));
+  assert.equal(steps.hasNextSteps, false);
+  assert.equal(steps.doneAllowed, true);
+});
+
+test('doneAllowed: 计划里有缺口（extras 危险目标 / 目标机已存在）⇒ false（哪怕收尾清单是空的）', () => {
+  const p = plan([
+    planItem({ id: 'settings:c', kind: 'Update', adapter: 'settings' }),
+    planItem({
+      id: 'extras:env',
+      kind: 'Conflict',
+      adapter: 'extras',
+      severity: 'error',
+      target: { adapter: 'extras', ref: '.env' },
+    }),
+  ]);
+  const steps = importNextSteps(p, result([{ itemId: 'settings:c', status: 'ok' }]));
+  assert.equal(steps.hasNextSteps, false, '收尾清单仍为空 —— 这正是过去说「全部完成」的场景');
+  assert.equal(steps.doneAllowed, false, '有缺口就不许说「无需额外处理」');
+});
+
+test('doneAllowed: 宿主回报了 warnings ⇒ false（零告警才能说全部完成）', () => {
+  const steps = importNextSteps(
+    plan([planItem({ id: 'settings:c', kind: 'Update', adapter: 'settings' })]),
+    { ...result([{ itemId: 'settings:c', status: 'ok' }]), warnings: ['core.extras.needsConfirm'] },
+  );
+  assert.equal(steps.doneAllowed, false);
+});

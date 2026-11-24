@@ -32,12 +32,19 @@ import {
   type Selection, type SelectionSection,
 } from '../../ui/selection-model.ts'
 import { formatBytes } from '../../ui/report.ts'
+import {
+  confirmBadgeOf,
+  newlyConfirmedUnits,
+  revertConfirmedSelection,
+} from '../../ui/extras-confirm-view.ts'
+import type { ExtrasConfirmPrompt } from '../../ui/extras-confirm-view.ts'
 import type { SectionId } from '../../schema/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { resolveFailedSections } from '../api.ts'
 import type { ConfigManagerApi, ExportPreviewResponse } from '../api.ts'
 import { runStore } from '../run-store.ts'
-import { Banner, Button, Card, Checkbox } from '../common/ui.tsx'
+import { Banner, Button, Card, Checkbox, Chip } from '../common/ui.tsx'
+import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
 import { ContentPicker } from '../common/ContentPicker.tsx'
 import { SectionComposition } from '../common/SectionComposition.tsx'
 import { sectionLabel, sectionLabeler } from '../common/section-labels.ts'
@@ -112,6 +119,15 @@ export function ExportView({ api, t }: ExportViewProps) {
   const [invFailed, setInvFailed] = useState<SectionId[]>([])
   /** 正在请求中的分区（防止同一分区被并发重复请求） */
   const invInFlight = useRef<Set<string>>(new Set())
+  /**
+   * 待确认的「整棵顶层目录」授权（计划 §3j / RT16-6）。
+   *
+   * 为什么在视图层拦：`extras` 的单元可能是**一整棵顶层目录**（适配器按 >200 文件 / >50 MiB
+   * 挂 `needsConfirm`），一次勾选就等于把它们全部导出。适配器只给事实、不弹窗（见
+   * `ExportUnit.needsConfirm` 的注释），弹窗属于视图层。这里保存「用户刚刚做出的那个选择」，
+   * 确认后按原样落库，取消则只退回本次要授权的单元（不动同期别的勾选变化）。
+   */
+  const [pendingConfirm, setPendingConfirm] = useState<{ next: Selection; prompt: ExtrasConfirmPrompt } | null>(null)
 
   /** 拉取指定分区的条目清单（已取过的不重复请求）。 */
   const fetchInventory = async (sections: SectionId[]): Promise<void> => {
@@ -279,6 +295,21 @@ export function ExportView({ api, t }: ExportViewProps) {
 
   /** 选择器变更：直接落库（不再有「切换模式」这一步）。 */
   const applyPicker = (next: Selection): void => {
+    /**
+     * 整棵顶层目录（`needsConfirm`）：先问一句再落库 —— 一次点击不该悄悄授权一整棵树。
+     * 判据在 `src/ui/extras-confirm-view.ts`（纯函数、已单测）：只认**本次新变选中**的单元，
+     * 已勾着的不会因为别处改动而反复弹窗。
+     */
+    const prompt = newlyConfirmedUnits(pickerNodes, pickerValue, next)
+    if (prompt !== null) {
+      setPendingConfirm({ next, prompt })
+      return
+    }
+    commitPicker(next)
+  }
+
+  /** 真正落库（确认后的那一步，也是没有整树单元的常规路径）。 */
+  const commitPicker = (next: Selection): void => {
     runStore.patch({ export: { selection: next.sections, excludedUnits: next.excluded } })
     // 新勾选的分区立即取清单，否则它只显示为「不可细分的整体开关」
     // 勾了会话就必须连带把工作区清单读出来（联动的数据源在它身上，没读到 = 联动空转）
@@ -501,6 +532,21 @@ export function ExportView({ api, t }: ExportViewProps) {
               busy={invLoading}
               pendingSections={invPending}
               failedSections={invFailed}
+              /* 整棵顶层目录（`needsConfirm`）在行内先亮明事实：勾选前就要看得见「这不是一个文件」，
+                 否则用户只能靠点下去后的弹窗才知道自己授权了多大一片（RT16-6）。 */
+              unitBadge={(section, unitId) => {
+                const unit = pickerNodes.find((n) => n.section === section)?.units.find((u) => u.id === unitId)
+                const fact = unit === undefined ? null : confirmBadgeOf(unit)
+                if (fact === null) return null
+                return (
+                  <Chip>
+                    {t('export.needsConfirm.badge', {
+                      files: String(fact.fileCount),
+                      size: formatBytes(fact.sizeBytes),
+                    })}
+                  </Chip>
+                )
+              }}
               /* 未勾选的分区同样可展开：展开时按需读它的清单（惰性 —— 不预读 sessions 这类大分区）。
                  会话分区还要顺带把工作区清单读出来（勾选联动的数据源在它身上，见 couplingInventorySections）。 */
               onRequestUnits={(id) => { void fetchInventory(couplingInventorySections([id])) }}
@@ -515,6 +561,42 @@ export function ExportView({ api, t }: ExportViewProps) {
           <Button variant="ghost" onClick={() => { setPickerOpen(false) }}>{t('common.close')}</Button>
         </Modal.Footer>
       </Modal>
+
+      {/* 整棵顶层目录的授权确认（RT16-6：>200 文件 / >50 MiB 的单元不允许「一次点击悄悄放行」）。
+          danger：这一步会把整棵目录的内容全部写进备份包；取消则只退回本次要授权的单元。 */}
+      <ConfirmDialog
+        open={pendingConfirm !== null}
+        danger
+        title={t('export.needsConfirm.title')}
+        message={pendingConfirm === null
+          ? ''
+          : t('export.needsConfirm.message', {
+            files: String(pendingConfirm.prompt.fileCount),
+            size: formatBytes(pendingConfirm.prompt.sizeBytes),
+            count: String(pendingConfirm.prompt.units.length),
+            list: pendingConfirm.prompt.units
+              .map((u) => t('export.needsConfirm.unitLine', {
+                label: redact(u.label),
+                files: String(u.fileCount),
+                size: formatBytes(u.sizeBytes),
+              }))
+              .join('\n'),
+          })}
+        confirmLabel={t('export.needsConfirm.confirm')}
+        cancelLabel={t('common.cancel')}
+        closeLabel={t('common.close')}
+        onCancel={() => {
+          if (pendingConfirm === null) return
+          // 取消 = 不授权这棵树，但保留用户同一次操作里别的勾选变化
+          commitPicker(revertConfirmedSelection(pendingConfirm.next, pendingConfirm.prompt))
+          setPendingConfirm(null)
+        }}
+        onConfirm={() => {
+          if (pendingConfirm === null) return
+          commitPicker(pendingConfirm.next)
+          setPendingConfirm(null)
+        }}
+      />
 
       {running && <ProgressBar event={progress} active t={api.t} />}
 
