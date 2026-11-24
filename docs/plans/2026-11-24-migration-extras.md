@@ -510,3 +510,23 @@ rounds.redteam = 20；findings 累计 138（R1–R20 全部 accept，其中 P0 3
 - **修正**：`src/schema/coverage-map.ts` 新增 `PACKAGE_META_PREFIX = 'meta/'`；`src/core/exporter.ts` 把 `ExportSection.metaFiles` 写成 zip 根的 `meta/<sectionId>/<name>`（不属任何分区前缀，故永不与用户内容同名，仍在 `integrity/checksums.json` 里逐条校验）；`isExtrasEligibleTopLevel()` 去掉 `EXTRAS_META_BASENAMES` 排除；`src/adapters/extras.ts` 的 `EXTRAS_LINKS_REL` / `EXTRAS_META_PATHS` 语义改为「包内 `meta/extras/` 下的相对名」。
 - **验收**：`node --test src/core/extras-package-meta.test.ts`（真实 `Exporter` 出包 + 真实 `parseZip` 读回）断言四条并存：条目名唯一、`extras/symlinks.json` 是用户字节、`meta/extras/symlinks.json` 是载体、两者都在 checksums 里；`node --test src/schema/coverage-map.test.ts` 钉住「顶层 `symlinks.json`/`excluded.json` 可收」。
 - **附带修掉的真缺陷（S3 落地后暴露）**：`ExtrasAdapter` 的遍历端口缺省是 node:fs（生产正确），但测试夹具用的是内存门面 ⇒ `new ExtrasAdapter()` 在单测里读真实磁盘上不存在的 `/home/me`，`tests/conformance/paths-tightening.test.ts` 的「extras 导出→导入字节等价」因此恒为空数组。修法：夹具新增 `memFsExtrasIo(fs)` 并让该用例注入；适配器契约（`ExtrasIoPort`）不变，生产侧仍走 node:fs（`FileSystemFacade` 只有 `listRecursive*` 且**跟随 junction**，正是 extras 禁止的语义，故不能改走门面）。
+
+### §3q.2 体检报告的 home 口径（裁决，S2 落地时暴露的 §6 冲突）
+
+`AuditReport.home` **保持被体检 home 的绝对路径**（引擎只产数据）：它同时是「溯源」与缓存 key 的输入，脱敏放在**接口/渲染层**。HTTP 响应把 home 折成 `<dsh-home>`（客户端不需要它，包内 `report/audit.json` 也按同一规则写），CLI 的 `audit --json` 只输出相对路径与 `<dsh-home>` 占位，`--absolute` 才给绝对路径。理由：引擎若自己脱敏，缓存 key 与 `--compare` 的跨机对账都会失真（两台机器永远不相等）。
+
+## §3r 执行期修正（W3 落地实测：体量棘轮 + 批量排除 + 偏差裁决）
+
+1. **体量棘轮回正**（我冷验证 `npm test` 抓到的真回归）：`a15692b` 让 `src/index.ts` 3820 > 3796、`src/core/analyzer.ts` 1526 > 1440 —— 两个文件在 S4 之前**已经顶格**（正好等于上限），所以 S4 的 24 / 86 行必须靠下沉消化。修法**不上调上限**（规则写明上调要写 tech-debt 并给拆解计划）：
+   - 新增 `src/routes/export-gate.ts`：`openExportRun(res,msg,runs)` → `{runId,release}|null`、`beginExportRead(res,msg)` → `release|null`；409 body、取锁在 `runs.register` 之前、register 抛错即放锁、release 必走 finally —— 四条语义逐字节不变，调用点压成两行。
+   - 新增 `src/core/extras-import-hooks.ts`：`extrasWriteGate` / `refusalOutcome`（`status:'warning'` 语义与理由原样）/ `extrasGapLines`（收窄条件 + symlinks 三态）；**不 import 任何 adapters**。
+   - 新增 `src/core/bundle-types.ts`：`Bundle` / `SectionExtraction` / `AnalyzedBundle` 纯类型下沉（零运行时）。
+   - 结果：`src/index.ts` 3796、`src/core/analyzer.ts` 1417。判据 `node --test tests/file-size-ratchet.test.ts`。
+2. **R17-1 落地（批量确认）**：`ConflictCollector.batchEligible` 排除 `severity === 'error'`，`resolveAll()` 只作用于它；`viewItems()` 增 `requiresPerItem`；`ConflictList` 的批量按钮改以 `batchable` 禁用，危险行显示「需逐项确认」Chip（i18n 追加 `import.conflicts.perItemOnly`）。判据 `node --test src/ui/conflict-view.test.ts`。
+   - **残留（记录，不假装已解决）**：`ImportDecisions` 只有 `resolutions` 表，core 的 `applyItemResolution` 对所有 `useImported` 一律标 `decidedBy:'item'` —— 因此「批量 vs 逐项」在**服务端不可区分**。强制点 = collector（不给批量机会）+ 适配器二次拒写（`applyItem` 仍要求 `decidedBy==='item'`）。要服务端强判，须给 `ImportDecisions` 增 `confirmedIds`（跨端契约变更，S9 前评估，不在本轮）。
+3. **S4 自报偏差的裁决**（四条全 accept）：
+   - (a) 缺口清单挂 `warnings` 而不新增 `ImportResult` 字段 —— 接受。`warnings` 是既有「用户可见、非致命、不改 ok」通道；新字段要动客户端 / journal / `docs/contracts/`，若 S9 的界面确实需要结构化分组再加。
+   - (b) 敏感文件归 `kind:'Error'` 而非 `Conflict`+`severity:'error'` —— 接受。写侧永远拒写，给「二次确认后可写」入口就是点不动的死按钮；`.env` 同时命中「敏感」与「危险」两表时取更严的一档。
+   - (c) `/plan` 不加导出/导入互斥 —— 接受。纯读、不写 home，不存在撕裂读；plan→apply 的陈旧由 `planId` TTL + 锁内重比指纹负责。
+   - (d) `/export`、`/export-preview`、`/execute` 的接线由 S4 完成 —— 接受；S5 因此**不再改入口**，只新增路由组与计数/版本文本。
+4. **新的表面风险**：`src/index.ts` 现在**正好等于上限（零余量）**。下一次动 `/export` 附近之前，先把 `API` 常量表与路由装配段下沉，否则必然再次触顶（tech-debt 候补，等 S5 完成后一并评估）。
