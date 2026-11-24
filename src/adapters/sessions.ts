@@ -339,13 +339,14 @@ export class SessionsAdapter extends FileCollectionAdapter {
       bytesAfter += result.bytesAfter;
     }
     if (repacked > 0) {
+      // 六个参数都是原始整数（`MsgParams` 接受 number，插值侧自己字符串化）：AUD-5 的字面口径
       section.warnings.push(msg('export.sessionsRepacked', {
-        files: String(repacked),
-        before: String(bytesBefore),
-        after: String(bytesAfter),
-        saved: String(bytesBefore - bytesAfter),
-        keptNoGain: String(keptNoGain),
-        keptDegraded: String(keptDegraded),
+        files: repacked,
+        before: bytesBefore,
+        after: bytesAfter,
+        saved: bytesBefore - bytesAfter,
+        keptNoGain,
+        keptDegraded,
       }));
     } else if (keptNoGain + keptDegraded > 0) {
       section.warnings.push(msg('export.sessionsRepackSkipped'));

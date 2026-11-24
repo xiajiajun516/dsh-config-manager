@@ -948,7 +948,9 @@ function windowPlaintext(bytes: Uint8Array): number {
   return total;
 }
 
-test('重打包（S2）：开关缺省 / 显式 false ⇒ 导出字节与源盘逐字节相同（同步快照、定时备份、agent 工具、离线 CLI 四条路径不变）', async () => {
+// 同步快照、定时备份、agent 工具、离线 CLI 四条路径零变化由 A8 的四条 grep 判据证（那些调用点都不传开关）；
+// 本用例只钉同一份 `export()` 在「缺省 / 显式 false」下的字节口径（AUD-6）。
+test('重打包（S2）：开关缺省 / 显式 false ⇒ 导出字节与源盘逐字节相同', async () => {
   const ctx = makeContext('win32', HOME);
   const rel = '--p--/sess-1/session.v4.jsonl.zstd';
   const source = multiFrameLog({ frames: 6, linesPerFrame: 120, seed: 7 });
@@ -957,7 +959,7 @@ test('重打包（S2）：开关缺省 / 显式 false ⇒ 导出字节与源盘�
   for (const options of [{ includeSecrets: false }, { includeSecrets: false, compressSessions: false }]) {
     const section = await adapter.export(ctx, options);
     const file = findLog(section, rel);
-    assert.equal(Buffer.compare(Buffer.from(file.data), Buffer.from(source)), 0, '不传开关时必须逐字节原样（A8 的四条路径共用同一条 export）');
+    assert.equal(Buffer.compare(Buffer.from(file.data), Buffer.from(source)), 0, '不传开关时必须逐字节原样（A8 的四条调用点共用同一条 export）');
     assert.equal(file.contentHash, sha256Hex(source), '原样搬运时 contentHash 不得变');
     assert.equal(section.warnings.some((warning) => warning.includes('重打包')), false, '没开开关就不该出现重打包告警');
     assert.deepEqual(Object.keys(section.counts), ['files'], 'counts 只许有 files（D7）');
@@ -1332,4 +1334,46 @@ test('重打包（A11）：导出报告 —— 收益行走已本地化成品文
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('重打包（AUD-4）：收益行的两个保留计数同时非零时逐字正确（keptNoGain / keptDegraded 各自为 1）', async () => {
+  const ctx = makeContext('win32', HOME);
+  // ① 可压缩日志 → 真的重打包（repacked = 1）
+  const relGood = '--p--/sess-good/session.v4.jsonl.zstd';
+  const good = multiFrameLog({ frames: 24, linesPerFrame: 160, seed: 21 });
+  await ctx.fs.writeFile('sessions/' + relGood, good);
+  // ② 单帧约 4 MiB 高熵明文 → 首块自身就装不进标题窗口、又无帧可回退 ⇒ title-window（keptDegraded = 1）
+  const relDegraded = '--p--/sess-degraded/session.v4.jsonl.zstd';
+  const degraded = tokenLog({ frames: [{ lines: 45_000, tokenChars: 64 }], seed: 31 });
+  await ctx.fs.writeFile('sessions/' + relDegraded, degraded);
+  // ③ 只有首帧 → header-only（keptNoGain = 1）
+  const relHeaderOnly = '--p--/sess-header-only/session.v4.jsonl.zstd';
+  const headerOnly = encodeZstdFrame(
+    Buffer.from(JSON.stringify({ type: 'session', version: 4, id: 'session-41', cwd: 'C:\\Users\\alice\\proj' }) + '\n', 'utf8'),
+  );
+  await ctx.fs.writeFile('sessions/' + relHeaderOnly, headerOnly);
+
+  const repackedGood = await repackSessionLogZstd(good);
+  assert.equal(repackedGood.reason, undefined, '第一份必须真的被重打包，否则这条用例失去意义');
+  assert.equal((await repackSessionLogZstd(degraded)).reason, 'title-window', '第二份应判 title-window');
+  assert.equal((await repackSessionLogZstd(headerOnly)).reason, 'header-only', '第三份应判 header-only');
+
+  const section = await adapter.export(ctx, { includeSecrets: false, compressSessions: true });
+  const before = repackedGood.bytesBefore;
+  const after = repackedGood.bytesAfter;
+  const expected = zhMsg('export.sessionsRepacked', {
+    files: 1,
+    before,
+    after,
+    saved: before - after,
+    keptNoGain: 1,
+    keptDegraded: 1,
+  });
+  // 逐字比整条成品文案（不比对半截子串）：占位符名拼错、两个计数写反、单位词丢失都会红
+  assert.ok(
+    section.warnings.some((warning) => warning === expected),
+    `收益行必须逐字相等，期望: ${expected}；实际: ${section.warnings.join(' | ')}`,
+  );
+  assert.ok(expected.includes('1 份压不动'), `压不动计数应为 1: ${expected}`);
+  assert.ok(expected.includes('1 份降级原样保留'), `降级计数应为 1: ${expected}`);
 });
