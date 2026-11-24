@@ -267,9 +267,12 @@ export function buildImportGaps(input: ImportGapsInput): ImportGaps {
       continue;
     }
     // 6) profile 内文件：随包走但不随迁移生效（DSH 只认本机 profile 目录）。
+    // `target` 上 `file` 与 `ref` 都是可选的：计划项带 `target` 但两个字段都没填是合法形状
+    // （结构类 Error 项就没有），所以两个访问都要兜住缺省 —— 缺 `ref` 时抛 TypeError 会把
+    // 整份「缺什么清单」变成一次崩溃，而那正是用户最需要看到清单的时刻。
     const profileRel = item.target?.file?.startsWith('profiles/') === true
       ? item.target.file
-      : (item.target?.ref.startsWith('profiles/') === true ? item.target.ref : undefined);
+      : (item.target?.ref?.startsWith('profiles/') === true ? item.target.ref : undefined);
     if (profileRel !== undefined) {
       needsManual.push({
         kind: 'needsManual', code: 'profile-manual', severity: 'info',

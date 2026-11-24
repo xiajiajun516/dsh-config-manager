@@ -59,6 +59,18 @@ test('needsManual：结构覆盖不足、可执行面、凭据、外部依赖、
   assert.equal(byCode.get('profile-manual')?.path, 'profiles/web/x.yml');
 });
 
+test('target 带 file/ref 缺失时不得抛错：缺什么清单本身不能成为崩溃点', () => {
+  // 回归：`item.target?.ref.startsWith(...)` 在 `target` 存在而 `ref` 缺失时抛 TypeError。
+  // 类型上 `SnapshotTarget.ref` 是必填，所以这里要断言的是**运行期**形状 —— 计划项由解析出的
+  // 计划 JSON 构造，`ref` 缺失的项照样会流进来（结构不可写类最常见），取值必须兜住缺省。
+  const broken = {
+    id: 'extras:broken', kind: 'Error', adapter: 'extras', severity: 'error',
+    description: '危险', target: { adapter: 'extras' },
+  } as unknown as PlanItem;
+  const gaps = buildImportGaps({ items: [broken] });
+  assert.equal(gaps.needsManual.some((g) => g.code === 'profile-manual'), false, '无 ref 时不应判成 profile 内文件');
+});
+
 test('skipped：敏感剔除以 skipCode:sensitive 进表，目标机已存在带体积与 mtime', () => {
   const gaps = buildImportGaps({
     items: [

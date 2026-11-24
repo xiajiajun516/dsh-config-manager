@@ -13,7 +13,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildImportGaps, flattenGaps } from '../core/import-gaps.ts'
 import type { PlanItem } from '../core/types.ts'
-import { buildImportGapsView, flattenGapsView, importGapsViewOf, isEmptyGapsView } from './import-gaps-view.ts'
+import { buildImportGapsView, flattenGapsView, importGapsViewOf, isEmptyGapsView, outstandingGapsView } from './import-gaps-view.ts'
+import { restartRequiredItems } from './next-steps.ts'
+import type { ImportPlan } from '../core/types.ts'
 
 function item(over: Partial<PlanItem> & { id: string }): PlanItem {
   return {
@@ -102,4 +104,26 @@ test('空计划 = 空缺口（调用方据此决定是否渲染面板）', () =>
   assert.equal(importGapsViewOf(undefined).needsRestart.length, 0)
   assert.equal(isEmptyGapsView(importGapsViewOf({ items: [] } as never)), true)
   assert.equal(isEmptyGapsView(buildImportGapsView({ items: corpus })), false)
+})
+
+test('结果页面板少报的两个码，必须由收尾清单逐条覆盖（否则就是少报）', () => {
+  // 契约：`outstandingGapsView()` 去掉 `plugin-install` / `mcp-restart` 的前提是
+  // `restartRequiredItems()` 把**同一批计划项**逐条列出来。这里不测「实现里写了哪两个码」，
+  // 而测「去重是否安全」：被去掉的项在收尾清单里一个不少、且不多。
+  const plan = {
+    id: 'plan-1',
+    items: [
+      item({ id: 'plugins:foo', kind: 'Install', adapter: 'plugins', description: '安装 foo' }),
+      item({ id: 'mcp:srv', kind: 'Update', adapter: 'mcp', description: '更新 srv' }),
+      item({ id: 'plugins:skipped', kind: 'Skip', adapter: 'plugins', description: '跳过' }),
+    ],
+  } as unknown as ImportPlan
+
+  const full = importGapsViewOf(plan)
+  const shown = outstandingGapsView(plan)
+  const dropped = full.needsRestart.filter((i) => !shown.needsRestart.some((s) => s.itemId === i.itemId))
+
+  assert.deepEqual(dropped.map((i) => i.code).sort(), ['mcp-restart', 'plugin-install'], '去重的只有这两类')
+  const restart = restartRequiredItems(plan).map((i) => i.id).sort()
+  assert.deepEqual(dropped.map((i) => i.itemId).sort(), restart, '被去掉的项必须与收尾清单逐条同集')
 })
