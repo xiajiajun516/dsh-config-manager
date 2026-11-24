@@ -1,10 +1,11 @@
 {
   "slug": "2026-11-24-session-log-repack",
-  "phase": "REDTEAM-DONE",
+  "phase": "SIGN-OFF",
   "rounds": {
     "redteam": 13,
-    "audit": 0,
-    "adversarial": 0
+    "audit": 3,
+    "adversarial": 3,
+    "executor": 5
   },
   "findings": [
     {
@@ -838,14 +839,148 @@
       "problem": "预算外单元仍 Conflict，执行者可能放宽守卫或抬预算来「让报告好看」，把不写盘判定建立在被容忍的差异上",
       "status": "fixed",
       "resolution": "§8 增「守卫判据与两个预算不许为实现体感而放宽」；A2 增 ⑮ 反向断言（预算外单元必须仍是 Conflict 且无 sessionVerdict）"
+    },
+    {
+      "id": "AUD-1",
+      "round": 1,
+      "severity": "medium",
+      "problem": "A1 要求三条降级走 deps.zstd 注入、不得靠 zstdAvailable()，实现里 too-large/plaintext-too-large 各踩一条；后者还分配 260 MiB 常驻",
+      "status": "fixed",
+      "resolution": "改注入 codec；too-large/前缀/pull 三条各自构造，零大缓冲（round 2 又补齐 available: () => true 钉死闸门判定）"
+    },
+    {
+      "id": "AUD-2",
+      "round": 1,
+      "severity": "medium",
+      "problem": "提交树 7978360 自身过不了 A4（index.ts 3820 / analyzer.ts 1526 超棘轮），执行者按 PASS 汇报",
+      "status": "accepted-as-debt",
+      "resolution": "归属既有（7978360^ 同值），并发提交 dcc3a0b 已回正 3796/1417；记入 SIGN-OFF，不声称该树全绿"
+    },
+    {
+      "id": "AUD-3",
+      "round": 1,
+      "severity": "low",
+      "problem": "pull() 内 256 MiB 明文闸无覆盖（唯一用例走前缀预算，reason 相同成因不同）",
+      "status": "fixed",
+      "resolution": "新增「40 条 ~600 KiB 帧 + 注入每帧膨胀 8 MiB」用例，plaintextBytes=264 MiB 由 pull 累加器越闸"
+    },
+    {
+      "id": "AUD-4",
+      "round": 1,
+      "severity": "low",
+      "problem": "混合计数告警（repacked>0 且 keptNoGain/keptDegraded>0）从未被断言",
+      "status": "fixed",
+      "resolution": "四份日志同导用例；keptNoGain=2 / keptDegraded=1 逐字比 zhMsg"
+    },
+    {
+      "id": "AUD-5",
+      "round": 1,
+      "severity": "low",
+      "problem": "A11① 要求传原始整数，实现统一 String(...)",
+      "status": "fixed",
+      "resolution": "六参改回 number；MsgParams 接受 number，渲染等价"
+    },
+    {
+      "id": "AUD-6",
+      "round": 1,
+      "severity": "low",
+      "problem": "sessions.test.ts:951 用例名声称证四条路径，实际只证缺省/false",
+      "status": "fixed",
+      "resolution": "用例名收窄，四条路径证据指向 A8 grep"
+    },
+    {
+      "id": "AUD-7",
+      "round": 1,
+      "severity": "low",
+      "problem": "计划自相矛盾：A2④b fixture 只写 packEvents/localEvents 而 D6 只看 aheadBy；A2⑤b 用「随机内容」数学上只能整文件降级",
+      "status": "fixed",
+      "resolution": "队长当场改计划：④b 改带 localAheadBy 并注明不看求和口径；⑤b 改可压缩内容"
+    },
+    {
+      "id": "AUD-8",
+      "round": 1,
+      "severity": "low",
+      "problem": "导出侧每份日志解压约 2 遍，代价未记录",
+      "status": "fixed",
+      "resolution": "证据文档新增实测段；复用优化留档（<1% 收益、要动 ⑤d 实现）"
+    },
+    {
+      "id": "AUD2-1",
+      "round": 2,
+      "severity": "low",
+      "problem": "AUD-4 用例注释过度承诺（两计数都是 1，互换抓不到）；帧尺寸描述错（4 MiB vs 实测 2.6 MB）",
+      "status": "fixed",
+      "resolution": "加第四份 header-only ⇒ keptNoGain=2；注释按实测订正"
+    },
+    {
+      "id": "AUD2-2",
+      "round": 2,
+      "severity": "medium",
+      "problem": "证据文档数字不可复现（403/10/37.2 s、641 ms/份），与仓库脚本输出对不上",
+      "status": "fixed",
+      "resolution": "新增 docs/plans/poc-repack-counts.mjs 复现器；证据只取脚本原样输出 + 采样条件 + 耗时区间"
+    },
+    {
+      "id": "AUD2-3",
+      "round": 2,
+      "severity": "low",
+      "problem": "inflatingCodec 用帧长识别首帧是隐式假设，未钉住",
+      "status": "fixed",
+      "resolution": "新增 assertHeaderFrameLengthUnique：除首帧外无同长帧"
+    },
+    {
+      "id": "AUD2-4",
+      "round": 2,
+      "severity": "low",
+      "problem": "too-large 用例仍真分配 64 MiB，需说明不是缓冲爆炸",
+      "status": "fixed",
+      "resolution": "注释写明 64 MiB 是尺寸闸门输入下限"
+    },
+    {
+      "id": "AUD3-1",
+      "round": 3,
+      "severity": "low",
+      "problem": "poc-repack-counts.mjs 的 walk() 静默吞子目录读错误 ⇒ 全库口径会低报仍 exit 0",
+      "status": "fixed",
+      "resolution": "加 skippedDirs 计数 + stderr 告警（不改退出码）"
+    },
+    {
+      "id": "AUD3-2",
+      "round": 3,
+      "severity": "low",
+      "problem": "同一脚本 readFileSync 在唯一 try 之外，单个日志读失败整轮崩且无计数",
+      "status": "fixed",
+      "resolution": "包 try 记 readFailed 并写进输出行"
+    },
+    {
+      "id": "AUD3-3",
+      "round": 3,
+      "severity": "low",
+      "problem": "用例标题仍写「各自为 1」，正文已断言 keptNoGain=2",
+      "status": "fixed",
+      "resolution": "标题改「keptNoGain=2 / keptDegraded=1」"
+    },
+    {
+      "id": "ADV-6",
+      "round": "adv2",
+      "severity": "medium",
+      "status": "fixed",
+      "problem": "降级 reason 与文件名在导出报告里完全不可见（只折成两个计数），ADV-4 的「改可见性」未落地",
+      "requiredFix": "按 reason 分组 push warning（新键 export.sessionsRepackDegraded，含 count/reason/首份相对路径），no-gain 不算降级；不改既有两条文案；补四条断言"
+    },
+    {
+      "id": "ADV-7",
+      "round": "adv2",
+      "severity": "low",
+      "status": "fixed",
+      "problem": "A1 的 RSS 断言空转：lyingFrame 被 windowTooLarge 4ms 拒掉，无上限实现也通过",
+      "requiredFix": "另加「小窗口(128KiB)+大 FCS(4GiB)+RLE 块体」形状用例，断言耗时/RSS/reason/字节相等"
     }
   ],
   "members": [
     {
       "name": "redteam-1",
-      "scope": [
-        "read-only"
-      ],
+      "role": "redteam",
       "status": "idle",
       "rounds": [
         1,
@@ -855,9 +990,7 @@
     },
     {
       "name": "redteam-2",
-      "scope": [
-        "read-only"
-      ],
+      "role": "redteam",
       "status": "idle",
       "rounds": [
         4,
@@ -867,10 +1000,8 @@
     },
     {
       "name": "redteam-3",
-      "scope": [
-        "read-only"
-      ],
-      "status": "running",
+      "role": "redteam",
+      "status": "idle",
       "rounds": [
         7,
         8,
@@ -878,12 +1009,48 @@
         10,
         11,
         12,
-        13,
-        14,
-        15
+        13
+      ]
+    },
+    {
+      "name": "executor-1",
+      "role": "executor",
+      "status": "running",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "commits": [
+        "7978360",
+        "99d7f7e",
+        "cc54f62"
+      ]
+    },
+    {
+      "name": "auditor-1",
+      "role": "auditor",
+      "status": "idle",
+      "rounds": [
+        1,
+        2,
+        3
+      ],
+      "verdicts": [
+        "BLOCK",
+        "BLOCK",
+        "PASS"
+      ]
+    },
+    {
+      "name": "adversary-1",
+      "role": "adversary",
+      "status": "running",
+      "rounds": [
+        1
       ]
     }
   ],
   "escalations": [],
-  "notes": "Round 1：BLOCK 15 条；Round 2：BLOCK 9 条（RT2-1 推翻 D6 修法）；Round 3：BLOCK 9 条（RT3-1 标题窗口是真 high）。,用户 m00453 追加授权：继续用红队攻击计划，最多再 3 轮（Round 4–6），由 redteam-2（全新上下文）执行；skill 的 3 轮上限被用户显式扩到 6。,Round 4：BLOCK 12 条（high 4 / medium 5 / low 3），全部已落 v5；RT4-4 的数字由队长用 docs/plans/poc-corpus.mjs 独立复测（399 份 / 284,429,659→149,196,640 / 0.5245× / 命中 397 / 明文 986,885,688 / 131,542 帧 / 27,945 ms），不采信成员自述。,Round 4 未做（skill 3 轮上限）。残留不确定性交给 AUDIT（A1–A12 逐条 PASS/FAIL）与 ADVERSARIAL（边界/超预算/中断/权限族）。,实测基线（POC，docs/plans/poc-preview.mjs）：before=9561800 after=4826631 ratio=0.5048 framesIn=5069 framesOut=8 headerEqual=true equal=true plainBytes=27966479。红队独立复现：after=4,855,225 ratio=0.5078 ms=319 maxFrameDecoded=473148。,队长自查两条（红队未提）：encodeZstdFrame 无 level 参数 ⇒ repack 自建异步编码器；conformance glob 因 README.md 失败 ⇒ A9 精确文件。,原始快照 refs/agent-checkpoints/20261124-003723-plan-session-log-repack-captain。,round5@2026-11-24T19:10+01:00 redteam-2 复查 round4：fixed 8 / superseded 4；新 RT5-1..8 全部 accepted 并落进 v6（含 D9 改丢帧重编、A9 落点改 roundtrip.test.ts、poc-corpus 补断言）。,round6@2026-11-24T19:20+01:00 redteam-2（第 6 轮，用户授权上限）：BLOCK 但无 high；RT6-1..6 全部 accepted 并落进 v7；红队纠正「A2⑩ 恒真」为误判（reason 只可能 4 值，后三者是失败模式）。日志 7 条必须让用户知道的残留风险。,redteam-done@2026-11-24T19:22+01:00 6 轮合计 59 条 findings，全部 accepted 或 superseded；计划 v7 待用户批准后进 EXECUTE。,round7@2026-11-24T19:26+01:00 用户 m00755 授权「再最多 9 轮」；启动 redteam-3（全新上下文、未见过计划），轮次 7-15；收敛判据 = 连续 2 轮无 high 且无 medium 即提前停并报用户。,round7@2026-11-24T19:46+01:00 redteam-3 verdict=BLOCK，13 条（high 3/medium 5/low 5）全部 accept 并已落进计划 v8；红队独立复现 D1 并通过 installAnchor 真 catalog 得 verified:true/events:9423/equivalentToReadPath:true。已发复查请求进 round8。\nv9（round 8 后）：D6 从「analyzeImport 覆写 + 第二套解码预算」整体换为「markSessionVerdicts 计划期复用 P3 identical 结论」，导入侧零改动；analyzer.ts 与 index.ts 都压线棘轮，改调用点须同物理行。\nv10（round 9 后）：改判条件加 packEvents === localEvents 守卫、改判分支清 formatUnsupported、A9 补合成日志与 dst 预置；P3 预算（200 单元 / 64 MiB 压缩）覆盖全库约 23%，已写进 §2 硬约束与 §8 作为最大诚实边界。\nv11（round 10 后）：A9 从假绿改成能变红的端到端判据（3b 字节不等 + description 分支区分）；§8 纠正 P3 预算只限比对不限解码；改判条件加 adapter 守卫。\nv12（round 11 后）：A9 fixture 四条前提字面量化；§2/§8 的 8% 改为未实测口径；S2 加 export-only 限制 + A8④ 防越界。首次 high 归零。\nv13（round 12 后）：A9 fixture 改 Buffer；counts 保持 {files} + A11⑤；D8 闸门定为单文件口径；A5 钉死 import 真模块；D7 kept 拆两数。首次无 high。\nv14（round 13 = 收敛轮，verdict PASS）：守卫改 aheadBy 判零；S3 禁占位符 + A2⑭；A11 参数六个 + 单位口径进 §8；§8 + A2⑮ 钉死「不许放宽预算/守卫」。"
+  "notes": "ADVERSARIAL round 1: adversary-1 BLOCK, 5 findings (ADV-1 EACCES-as-ENOENT = 既有 file-collection 缺陷, 上报单开; ADV-2 超时明文包复活 = 既有时序缺陷, 本功能加剧, 另开决策; ADV-3 压缩炸弹 = 本功能新代码, 已派 executor 修; ADV-4 高压缩比 title-window = 部分成立, 真实语料 r=3.45 只 8/416, 不改算法改可见性; ADV-5 reason 语义失真 = 记限制). §8 已追加 5 行. 现派 round 2 复查 ADV-3 修复 + 定点攻击 maxOutputLength 扣减. || ADVERSARIAL round 2: ADV-3 fixed（原始炸弹 3ms/76.1MB, 无FCS 4GiB 135ms/343MB, maxOutputLength 确认传给 decompress, FCS 少报仍 decode-failed）。ADV-1/2/5 复查确认不因本功能扩大（D6 改判要求 identical，unreadable 进不去）。新 ADV-6(medium, 可见性未落地)/ADV-7(low, RSS 断言空转) 已派 executor-1 修。 || ADVERSARIAL round 3: PASS, 无新 finding. ADV-6 fixed (真实 Exporter 报告逐条核对: 收益行未变/每 reason 一条/稳定排序/no-gain 与 header-only 不进明细/只降级时先结论后明细). ADV-7 fixed ((a) 去 FCS 预检 => 26pass/3fail; (b) 去 maxOutputLength => 28pass/1fail; 512MiB 诚实帧在 (a) 变红; RSS 断言不再空转, 解压后拦实测 +1043.3MB). 插值实测安全(函数替换单趟). 进入 SIGN-OFF: 队长冷验证 A1-A12."
 }
