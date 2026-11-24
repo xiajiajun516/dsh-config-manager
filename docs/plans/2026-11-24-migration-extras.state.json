@@ -180,7 +180,17 @@
   "unverified": [
     "所有 S0–S12 步骤一行实现都没写，§4 表内验收命令当前必然红",
     "§3l 的「不会带走」清单条目数与动作文案内容属人工冒烟（NOT VERIFIED）",
-    "390px 窄窗与 10k 条目分页的真实渲染未验（仓库无 .test.tsx）"
+    "390px 窄窗与 10k 条目分页的真实渲染未验（仓库无 .test.tsx）",
+    {
+      "id": "U-1",
+      "topic": "真机视觉",
+      "detail": "体检卡与缺口面板的窄窗堆叠、弹窗排版、长列表内滚只经源码守卫与 build，无浏览器截图证据（仓库无 .test.tsx/jsdom）。"
+    },
+    {
+      "id": "U-2",
+      "topic": "workdir-lock 抖动",
+      "detail": "全量 npm test 期间 src/utils/workdir-lock.test.ts 偶发 1 条失败，单跑 12/12 绿；与本次改动无关，需在低负载机器复跑确认。"
+    }
   ],
   "members": [
     {
@@ -213,28 +223,34 @@
     },
     {
       "name": "M3",
-      "status": "in-progress",
+      "status": "done",
       "scope": "W2: S3 | W5: S6 | W6: S11",
       "note": "包与 CLI：extras 适配器、dcm audit、往返 conformance",
       "delivered": [
         "S3 (d96a146)",
-        "S6 (c9397ac)"
+        "S6 (c9397ac)",
+        "S11 (a3eb1155)"
       ]
     },
     {
       "name": "M4",
-      "status": "in-progress",
+      "status": "done",
       "scope": "W5: S7 | W6: S8+S9",
       "note": "前端：视图模型 → 体检卡（卡头常驻）→ 导出/导入界面",
       "delivered": [
-        "S7 (52e8b75/e47df0f/4a71d95)"
+        "S7 (52e8b75/e47df0f/4a71d95)",
+        "S8 (2efcd528/9eeea672)",
+        "S9 (6559c931)"
       ]
     },
     {
       "name": "M5",
-      "status": "planned",
+      "status": "done",
       "scope": "W3 骨架 | W6 收口: S10",
-      "note": "文档与证据：bundle 格式、known-limits、AGENTS 一行判据、证据流程"
+      "note": "W3 骨架 | W6 收口: S10",
+      "delivered": [
+        "S10 (5cffefbe/6255a718)"
+      ]
     }
   ],
   "escalations": [
@@ -281,7 +297,22 @@
     "下一步：交用户裁决 ESC-1..4，然后按 §3p.2 从 W1 开工（M0 单人）",
     "W3 完成（S4+S12+R17-1+棘轮回正）；下一步 W4=M1 S5（体检端点 + 7 处计数 + 版本五处）",
     "W4+W5 完成：S5 端点 83 路由、S6 dcm audit、S7 视图模型；§3s 钉死 compare 四桶/侧车/取样范围/结构行口径",
-    "全量验证：typecheck 0 / npm test 6248 pass 0 fail（6250 例）/ build 0（cmd+Windows TEMP）/ bundle-selfcontained 1 pass / CSS guards 19 pass"
+    "全量验证：typecheck 0 / npm test 6248 pass 0 fail（6250 例）/ build 0（cmd+Windows TEMP）/ bundle-selfcontained 1 pass / CSS guards 19 pass",
+    {
+      "at": "2026-11-24",
+      "topic": "S11 门禁 + R-1 修复",
+      "detail": "tests/conformance/extras-roundtrip.test.ts 八条正式断言 + EX-09 缺口登记；R-1（嵌套私钥 notes/id.pem 收集侧未过滤）已修：判据分两层 isExtrasMemberRel / isExtrasSensitiveRel，命中记 reason:sensitive 的可见跳过项（不读不 stat，bytes 恒 0）+ 新增 adapter.sensitiveSkipped 告警（fa92dcf8）。"
+    },
+    {
+      "at": "2026-11-24",
+      "topic": "S9 界面闭环",
+      "detail": "导出勾选（整棵目录二次确认）→ 导入预览只读清单 / 危险项逐项确认 → 结果页三组缺口；核心判定在 src/ui/extras-confirm-view.ts / import-extras-view.ts / import-gaps-view.ts（含与 core 的 parity 测试）；同时修掉 src/core/import-gaps.ts 缺 ref 的 TypeError（43f60b1e）。"
+    },
+    {
+      "at": "2026-11-24",
+      "topic": "R-2 登记为能力缺口（不进本计划）",
+      "detail": "旧版本读带 extras 的包无法在进程内构造：analyzer 的 knownIds 是编译期常量。要测需注入 knownSectionIds 或读侧版本闸门 —— 把编译期事实降成运行期参数风险更大，EX-09 保持 test.skip，登记在 tests/conformance/README.md §3.4。"
+    }
   ],
   "fixes": [
     {
