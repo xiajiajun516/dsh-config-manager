@@ -1,8 +1,8 @@
 {
   "slug": "2026-11-24-session-log-repack",
-  "phase": "REDTEAM-DONE",
+  "phase": "REDTEAM",
   "rounds": {
-    "redteam": 6,
+    "redteam": 7,
     "audit": 0,
     "adversarial": 0
   },
@@ -504,6 +504,24 @@
         5,
         6
       ]
+    },
+    {
+      "name": "redteam-3",
+      "scope": [
+        "read-only"
+      ],
+      "status": "running",
+      "rounds": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ]
     }
   ],
   "escalations": [],
@@ -517,6 +535,7 @@
     "原始快照 refs/agent-checkpoints/20261124-003723-plan-session-log-repack-captain。",
     "round5@2026-11-24T19:10+01:00 redteam-2 复查 round4：fixed 8 / superseded 4；新 RT5-1..8 全部 accepted 并落进 v6（含 D9 改丢帧重编、A9 落点改 roundtrip.test.ts、poc-corpus 补断言）。",
     "round6@2026-11-24T19:20+01:00 redteam-2（第 6 轮，用户授权上限）：BLOCK 但无 high；RT6-1..6 全部 accepted 并落进 v7；红队纠正「A2⑩ 恒真」为误判（reason 只可能 4 值，后三者是失败模式）。日志 7 条必须让用户知道的残留风险。",
-    "redteam-done@2026-11-24T19:22+01:00 6 轮合计 59 条 findings，全部 accepted 或 superseded；计划 v7 待用户批准后进 EXECUTE。"
+    "redteam-done@2026-11-24T19:22+01:00 6 轮合计 59 条 findings，全部 accepted 或 superseded；计划 v7 待用户批准后进 EXECUTE。",
+    "round7@2026-11-24T19:26+01:00 用户 m00755 授权「再最多 9 轮」；启动 redteam-3（全新上下文、未见过计划），轮次 7-15；收敛判据 = 连续 2 轮无 high 且无 medium 即提前停并报用户。"
   ]
 }

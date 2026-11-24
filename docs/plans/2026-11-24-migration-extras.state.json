@@ -1,53 +1,60 @@
 {
   "slug": "2026-11-24-migration-extras",
-  "phase": "REDTEAM-DONE",
-  "rounds": { "redteam": 6, "audit": 0, "adversarial": 0, "maxRounds": 6 },
+  "phase": "SIGN-OFF",
+  "rounds": { "redteam": 15, "audit": 0, "adversarial": 0, "maxRounds": 15 },
   "findings": {
     "r1": { "count": 20, "p0": 6, "status": "all-accepted" },
     "r2": { "count": 10, "p0": 2, "status": "all-accepted" },
     "r3": { "count": 3, "p0": 0, "status": "all-accepted" },
-    "r4": { "count": 10, "p0": 2, "ids": ["RT4-1", "RT4-2", "RT4-3", "RT4-4", "RT4-5", "RT4-6", "RT4-7", "RT4-8", "RT4-9", "RT4-10"], "status": "rerun-in-r5" },
-    "r5": { "count": 10, "p0": 1, "ids": ["RT5-1", "RT5-2", "RT5-3", "RT5-4", "RT5-5", "RT5-6", "RT5-7", "RT5-8", "RT5-9", "RT5-10"], "status": "partially-resolved" },
-    "r6": { "count": 6, "p0": 2, "ids": ["RT6-1", "RT6-2", "RT6-3", "RT6-4", "RT6-5", "RT6-6"], "status": "accepted-fixed-unverified" }
+    "r4": { "count": 10, "p0": 2, "status": "all-accepted" },
+    "r5": { "count": 10, "p0": 1, "status": "all-accepted" },
+    "r6": { "count": 6, "p0": 2, "status": "all-accepted" },
+    "r7": { "count": 6, "p0": 3, "ids": ["RT7-1", "RT7-2", "RT7-3", "RT7-4", "RT7-5", "RT7-6"], "status": "accepted-landed-3e" },
+    "r8": { "count": 6, "p0": 2, "ids": ["RT8-1", "RT8-2", "RT8-3", "RT8-4", "RT8-5", "RT8-6"], "status": "accepted-landed-3f" },
+    "r9": { "count": 6, "p0": 0, "status": "accepted-landed-3g" },
+    "r10": { "count": 6, "p0": 0, "status": "accepted-landed-3h" },
+    "r11": { "count": 6, "p0": 1, "status": "accepted-landed-3i" },
+    "r12": { "count": 6, "p0": 0, "status": "accepted-landed-3j" },
+    "r13": { "count": 6, "p0": 1, "status": "accepted-landed-3k" },
+    "r14": { "count": 6, "p0": 1, "status": "accepted-landed-3l" },
+    "r15": { "count": 6, "p0": 3, "ids": ["B1", "B2", "B3"], "status": "accepted-landed-3m" }
   },
-  "resolved_at_r6": {
-    "r5_resolved": ["RT5-1", "RT5-2", "RT5-4", "RT5-5", "RT5-6", "RT5-7", "RT5-9", "RT5-10"],
-    "r5_still_open_before_fix": ["RT5-3", "RT5-8"],
-    "r4_still_open_before_fix": ["RT4-2", "RT4-3", "RT4-10"]
-  },
-  "fixes_in_r6": [
-    "§3d-1 端点纠正：真实为 POST /api/dsh-config-manager/plan（src/index.ts:280 窗口守卫 7 条之一），分页参数进 body，不新增路由",
-    "§3d-2 「原样搬」建模为 kind:'Conflict' + conflict.resolution（引擎只认 kind，不看 severity）",
-    "§3d-3 分页稳定性：服务端按 (zipPath,decisions) 缓存 + planId，断言整轮只触发 1 次 analyzeImport",
-    "§3d-4 POST /coverage-audit body ≤ 64 MiB、条目 ≤ 50k、错误码 audit-too-large、不写盘",
-    "§3d-5 S5←S1 依赖；S9 拥有 src/client/import/* 与 src/client/api.ts",
-    "§3d-6 S0 验收补 packaging-contract.test.ts 与 check-doc-versions.mjs；bundle-manifest.schema.json 描述改派生",
-    "§3d-7 --compare 四桶（含 changed），旧三桶表述作废",
-    "§3d-8 压缩预算断言：250 MiB 不可压缩内容闭环，不抛 compressedTotalExceeded",
-    "§3d-9 部分覆盖唯一表达 = entries[].coverage:'partial' + coveredBy/partiallyCoveredBy"
+  "findings_total": 111,
+  "accepted_gaps": [
+    "§3n-1 无「解析失败报告」的固定磁盘样本：改由 parseAuditReport 单测期望失败覆盖",
+    "§3n-2 S12 已在 §2 声明（依赖 S4），无需新步骤",
+    "§3n-3 不做「缺口类别 → 跳转对应分区」：跨页导航收益低于成本",
+    "§3n-4 批次 A 内 S0/S1 保持单人串行（同改 src/schema/types.ts）"
+  ],
+  "blockers_before_start": [
+    "B1 AuditFs 只做 readdir/stat，时钟与条目计数由 AuditClock 注入（S1 定签名、S2 实现）",
+    "B2 ExtrasIoPort 由 S3 产出 src/core/extras-io.ts，S4 消费并做失败注入（S4←S3）",
+    "B3 版本四处只在 S5 同步，S0 不碰 src/index.ts"
   ],
   "unverified": [
-    "§3d 九条修正本身未经第 7 轮复查（轮次上限）",
-    "全部 S0–S12 步骤一行实现都没写，验收命令当前必然红"
+    "所有 S0–S12 步骤一行实现都没写，§4 表内验收命令当前必然红",
+    "§3l 的「不会带走」清单条目数与动作文案内容属人工冒烟（NOT VERIFIED）",
+    "390px 窄窗与 10k 条目分页的真实渲染未验（仓库无 .test.tsx）"
   ],
   "members": [
-    { "name": "s0-shared", "status": "planned", "note": "含 4 生产点/4 夹具/5 手抄常量/版本四处同步/bundle-manifest.schema.json" },
-    { "name": "audit-core", "status": "planned", "note": "coverage-map + audit-report 解析器 + 体检引擎" },
-    { "name": "extras-adapter", "status": "planned", "note": "枚举/单元/元数据固定路径注入/数组末位" },
-    { "name": "import-safety", "status": "planned", "note": "isPathSafe 复用 + 缺口四类 + kind:'Conflict' 建模 + 分页引擎" },
-    { "name": "routes-cli", "status": "planned", "note": "/coverage-audit GET+POST + dcm audit(+--compare) + 6 处计数" },
-    { "name": "client-ui", "status": "planned", "note": "体检卡 + 对账文件选择器 + 分页裁决 + 结果页缺口" },
-    { "name": "conflict-bulk", "status": "planned", "note": "ConflictCollector.resolveAll 排除 error" },
-    { "name": "docs-conformance", "status": "planned", "note": "bundle-format 契约 + known-limits + conformance 往返" }
+    { "name": "M0", "status": "planned", "scope": "S0+S1", "note": "共享强制点（含 4 生产点/4 夹具/5 手抄常量/两套字典）+ 接口冻结；必须单人" },
+    { "name": "M1", "status": "planned", "scope": "S2→S5", "note": "读侧：体检引擎、适配器接线、端点与 6 处计数、版本四处" },
+    { "name": "M2", "status": "planned", "scope": "S4→S12", "note": "写侧：路径安全、ExtrasIoPort、缺口四类、锁、批量排除（等 S3 契约）" },
+    { "name": "M3", "status": "planned", "scope": "S3→S11, S6", "note": "包与 CLI：extras 适配器、zip 预算复核、dcm audit、往返 conformance" },
+    { "name": "M4", "status": "planned", "scope": "S7→S8→S9", "note": "前端：视图模型、体检卡（卡头常驻）、导出/导入界面" },
+    { "name": "M5", "status": "planned", "scope": "S10", "note": "文档与证据：bundle 格式、known-limits、AGENTS 一行判据、证据流程" }
   ],
   "escalations": [
     { "id": "ESC-1", "topic": "全部带走 vs ZIP 读侧上限（500/200/100 MiB、10k）", "default": "上限内全带走 + extrasSkipped 计数", "status": "awaiting-user" },
-    { "id": "ESC-2", "topic": "extras 是否进离线 CLI backup", "default": "不进，列入 OFFLINE_EXCLUDED_SECTIONS 并给提示", "status": "awaiting-user" },
-    { "id": "ESC-3", "topic": "profiles/ 整棵不搬 vs 用户「全部带走」", "default": "不进单元，报告+结果页列清单", "alternative": "白名单子路径带出（排除 node_modules/.tmp/.scratch/缓存）", "status": "awaiting-user" }
+    { "id": "ESC-2", "topic": "profiles/ 整棵不搬 vs 用户「全部带走」", "default": "不进单元，报告+结果页列清单", "alternative": "白名单子路径带出（排除 node_modules/.tmp/.scratch/缓存）", "status": "awaiting-user" },
+    { "id": "ESC-3", "topic": "第三方插件在目标机需重启才生效", "default": "结果页列「需重启」清单，不自动重启", "status": "awaiting-user" },
+    { "id": "ESC-4", "topic": "machineState（env/计划任务/外部 CLI 版本）是否进 report/audit.json", "default": "只进 S9 手工清单 + 文档，不进报告（避免只读端点 spawn 外部进程）", "alternative": "进报告：新增 MachineProbePort 归 S6，只由 CLI/后台调用", "status": "awaiting-user" }
   ],
   "notes": [
-    "用户原话（m00308）：继续使用红队来攻击计划最多3次循环 —— 已跑 Round 4/5/6 共三轮",
-    "Round 6 结论：RT4 重开 5 条解决 2/5，RT5 解决 8/10，新出 6 条 P0/P1 全部已按 §3d 回改",
-    "下一步：交用户裁决 ESC-1/2/3；批准后先跑 §3d 点名的 4 条 node --test 钉口径，再按 S0–S12 派成员"
+    "用户原话（m00308）：继续使用红队来攻击计划最多3次循环 —— 已跑 R4/R5/R6",
+    "用户原话（m00391）：你继续使用红队来攻击计划最多9次循环 —— 已跑 R7…R15（共 15 轮）",
+    "R14 降级采纳：GUI 对账只显示与包内 report/audit.json 的三/四桶计数摘要，逐条差异只在 dcm audit --compare",
+    "R15 三条阻塞项已冻结归属（§3m），开工前先落 B1/B2/B3",
+    "下一步：交用户裁决 ESC-1..4 并按 §3k.3 派 5 名执行者（批次 A→B→C→D）"
   ]
 }
