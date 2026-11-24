@@ -6,6 +6,7 @@ import { normalizePath } from '../utils/paths.ts';
 import { createLogger, type Logger } from '../utils/logger.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { zhMsg } from '../core/messages.ts';
+import type { ExtrasDirEntry, ExtrasIoPort } from './extras.ts';
 import { USER_PATCH_FILE } from '../core/patch-layers.ts';
 import type { PatchChainRead } from '../core/patch-chain.ts';
 import type {
@@ -25,7 +26,7 @@ export class MemFs implements FileSystemFacade {
   realpathDir?: FileSystemFacade['realpathDir'];
   /** 可选（只读预览）：目录体积上界。测试按需注入；缺省维持「宿主不支持」的旧行为（`link:` 体积按 0）。 */
   dirSizeBytes?: FileSystemFacade['dirSizeBytes'];
-  private readonly homeDir: string;
+  readonly homeDir: string;
   constructor(homeDir: string) {
     this.homeDir = homeDir;
   }
@@ -55,6 +56,7 @@ export class MemFs implements FileSystemFacade {
    * 测试用 mtime 表（key 与 files 同一规则）。**未登记的文件返回 null**，
    * 与真实门面「读不到时间」同语义 —— 让「把未知当最旧」这类缺陷在测试里必然暴露。
    */
+  linkTargets = new Map<string, string>();
   mtimes = new Map<string, number>();
   /** 测试助手：登记某文件的 mtime（null = 恢复为「读不到」） */
   setMtime(relPath: string, ms: number | null): void {
@@ -321,6 +323,57 @@ export class MockHostContext implements HostContext {
 
 export function makeContext(platform: string, homeDir: string, profile?: string): MockHostContext {
   return new MockHostContext(platform, homeDir, profile);
+}
+
+/**
+ * 把内存夹具的门面包装成 extras 的遍历端口（`ExtrasIoPort`）。
+ *
+ * 为什么需要：`FileSystemFacade` 只有 `listRecursive*`，而它**跟随 junction** —— 正是 extras
+ * 明令禁止的语义（§3o RT18-2），所以 extras 自带 lstat 即停的端口；生产实现是 node:fs，测试
+ * 必须注入内存实现，否则 `new ExtrasAdapter()` 会去读真实磁盘上并不存在的 `/home/me`。
+ */
+export function memFsExtrasIo(fs: MemFs): ExtrasIoPort {
+  const base = normalizePath(fs.homeDir);
+  const relOf = (abs: string): string => {
+    const full = normalizePath(abs);
+    if (full === base) return '';
+    return full.startsWith(`${base}/`) ? full.slice(base.length + 1) : full;
+  };
+  const children = (abs: string): ExtrasDirEntry[] => {
+    const dir = relOf(abs);
+    const prefix = dir === '' ? '' : `${dir}/`;
+    const byName = new Map<string, ExtrasDirEntry['kind']>();
+    for (const key of fs.files.keys()) {
+      if (!key.startsWith(`${base}/${prefix}`)) continue;
+      const rest = key.slice(`${base}/${prefix}`.length);
+      const [name, ...tail] = rest.split('/');
+      if (name === undefined || name === '') continue;
+      const kind = tail.length > 0 ? 'dir' : 'file';
+      const prev = byName.get(name);
+      if (prev !== 'dir') byName.set(name, kind);
+    }
+    for (const linkPath of fs.linkTargets.keys()) {
+      const full = normalizePath(linkPath);
+      if (!full.startsWith(`${base}/${prefix}`)) continue;
+      const rest = full.slice(`${base}/${prefix}`.length);
+      if (!rest.includes('/')) byName.set(rest, 'link');
+    }
+    return [...byName.entries()].map(([name, kind]) => ({ name, kind }));
+  };
+  return {
+    async readdir(absPath: string): Promise<ExtrasDirEntry[]> {
+      const dir = relOf(absPath);
+      const prefix = dir === '' ? `${base}/` : `${base}/${dir}/`;
+      const exists = dir === '' || [...fs.files.keys(), ...fs.linkTargets.keys()].some((k) => k.startsWith(prefix));
+      if (!exists) throw new Error(`ENOENT: ${absPath}`);
+      return children(absPath);
+    },
+    async readlink(absPath: string): Promise<string> {
+      const found = fs.linkTargets.get(normalizePath(absPath));
+      if (found === undefined) throw new Error(`EINVAL: ${absPath}`);
+      return found;
+    },
+  };
 }
 
 /** 构造最小合法 manifest（adapter 单测用；真实 manifest 由 exporter 生成） */

@@ -7,6 +7,7 @@ import {
   EXTRAS_EXCLUDED_TOP_LEVEL,
   EXTRAS_META_BASENAMES,
   PARTIALLY_COVERED_BY,
+  PACKAGE_META_PREFIX,
   classifyPath,
   hasStaticRoots,
   isExtrasEligibleTopLevel,
@@ -102,8 +103,11 @@ test('extras：排除表由静态根派生（profiles / 其它分区顶层 / 结
     assert.ok(isExtrasEligibleTopLevel(seg), `应允许 ${seg}`);
   }
   assert.deepEqual(EXTRAS_META_BASENAMES, ['symlinks.json', 'excluded.json']);
-  // 元数据文件名本身不是单元（即使在包内 extras/ 下也不允许当顶层单元）
-  assert.equal(isExtrasEligibleTopLevel('symlinks.json'), false);
+  // 载体在包内是 `meta/extras/symlinks.json`（不在 `extras/` 下），所以顶层同名文件是**用户文件**，
+  // 必须允许收集 —— 按 basename 排除会把它悄悄吞掉（§3b「同名用户文件不得被遮蔽」）。
+  assert.equal(isExtrasEligibleTopLevel('symlinks.json'), true);
+  assert.equal(isExtrasEligibleTopLevel('excluded.json'), true);
+  assert.equal(PACKAGE_META_PREFIX, 'meta/');
   assert.equal(isExtrasEligibleTopLevel(''), false);
 });
 

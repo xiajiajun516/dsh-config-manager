@@ -16,8 +16,9 @@ import assert from 'node:assert/strict';
 import { isPathSafe, pathRuleViolations } from '../../src/utils/paths.ts';
 import { SECTION_FILE_PREFIXES, SECTION_IDS, SECTION_JSON_PATHS, sectionMeta } from '../../src/schema/section-registry.ts';
 import { ExtrasAdapter } from '../../src/adapters/extras.ts';
-import { makeContext, makeImportContext, sha256Hex } from '../../src/adapters/test-helpers.ts';
+import { makeContext, makeImportContext, memFsExtrasIo, sha256Hex } from '../../src/adapters/test-helpers.ts';
 import type { FilesSection } from '../../src/schema/types.ts';
+import type { MemFs } from '../../src/adapters/test-helpers.ts';
 
 const HOME = '/home/me';
 
@@ -83,7 +84,7 @@ test('conformance：extras 合法条目导出→导入字节等价（原样，�
   await ctx.fs.writeFile('trailing.', bytes('dot'));
   await ctx.fs.writeFile('has:ads', bytes('ads'));
 
-  const adapter = new ExtrasAdapter();
+  const adapter = new ExtrasAdapter(memFsExtrasIo(ctx.fs as MemFs));
   const exported = await adapter.export(ctx, { includeSecrets: false });
   const section = exported.data as FilesSection;
   assert.deepEqual(section.files.map((f) => f.relativePath).sort(), Object.keys(payloads).sort());

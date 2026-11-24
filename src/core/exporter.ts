@@ -15,6 +15,7 @@ import { buildChecksums } from '../utils/hashing.ts';
 import { stringifyJsonSafe } from '../utils/json.ts';
 import { buildManifest, CHECKSUMS_FILE, MANIFEST_FILE, EXPORTER_NAME } from '../schema/manifest.ts';
 import { SECTION_JSON_PATHS, SECTION_FILE_PREFIXES, isFileSection } from '../schema/config.ts';
+import { PACKAGE_META_PREFIX } from '../schema/coverage-map.ts';
 import { DEFAULT_SENSITIVE_RELS, refreshVault } from '../security/vault.ts';
 import { isSensitiveHomeRel } from '../utils/paths.ts';
 import { planZipWrite, writeZip } from '../utils/zip.ts';
@@ -437,10 +438,12 @@ export class Exporter {
             count: String(droppedSensitive), sample: droppedSample,
           }));
         }
-        // 包内元数据（extras 的 symlinks.json / excluded.json）：与用户文件分开存放，
-        // 前缀仍由注册表决定 —— 于是 `extras/symlinks.json` 是载体，同名顶层用户文件照常是普通条目。
+        // 包内元数据（extras 的 symlinks.json / excluded.json）：**不**放进分区前缀，而是 zip 根
+        // `meta/<sectionId>/<name>`（见 `coverage-map.ts` 的 `PACKAGE_META_PREFIX`）。理由：extras 的
+        // 包内相对路径与 home 相对路径 1:1，若载体也落在 `extras/` 下，用户 home 里真有一个顶层
+        // `symlinks.json` 就会撞成同名 zip 条目。放在 `meta/` 下既不撞名，也仍被 checksums 逐条校验。
         for (const meta of section.metaFiles ?? []) {
-          entries.push({ name: `${prefix}${meta.relativePath}`, data: meta.data });
+          entries.push({ name: `${PACKAGE_META_PREFIX}${section.sectionId}/${meta.relativePath}`, data: meta.data });
         }
         continue;
       }
@@ -458,13 +461,10 @@ export class Exporter {
     //     既有分区（unitOf 返回 undefined）永不剔除，但仍然计入累计量（`planZipWrite` 的边界语义）。
     //     代价：仅当本包含 extras 条目时，被复核条目压缩两遍（度量 + 写出）；其余分区零开销。
     const extrasPrefix = SECTION_FILE_PREFIXES.extras ?? 'extras/';
-    // 包内元数据不是单元（计划 §3b）：预算复核不剔除它们，只让它们计入累计量
-    const extrasMetaNames = new Set(
-      (sections.find((s) => s.sectionId === 'extras')?.metaFiles ?? []).map((m) => `${extrasPrefix}${m.relativePath}`),
-    );
+    // 包内元数据不是单元：它们落在 `meta/` 下（`PACKAGE_META_PREFIX`），永不命中 `extrasPrefix`，
+    // 所以不需要额外排除；预算复核只按 extras 单元判。
     const extrasPlan = entries.some((e) => e.name.startsWith(extrasPrefix))
-      ? await planZipWrite(entries, {}, (name) => (
-        name.startsWith(extrasPrefix) && !extrasMetaNames.has(name) ? name : undefined))
+      ? await planZipWrite(entries, {}, (name) => (name.startsWith(extrasPrefix) ? name : undefined))
       : null;
     if (extrasPlan !== null && extrasPlan.skipped.length > 0) {
       entries.splice(0, entries.length, ...extrasPlan.kept);

@@ -123,10 +123,11 @@ test('isExtrasMemberRel：只放行未归属顶层条目，凭据形态与结构
   for (const rel of ['.env', '.env.local', 'credentials.json', 'secrets.yaml', 'auth.json']) {
     assert.equal(isExtrasMemberRel(rel), false, `${rel} 是敏感形态`);
   }
-  // 已知缺口（记录在回报里）：`isExtrasEligibleTopLevel()` 目前**按顶层名**排除
-  // `symlinks.json` / `excluded.json`（S1 常量，S3 不许改 coverage-map.ts），于是顶层用户
-  // 自己的同名文件本轮收不进来。导入侧不做同名过滤（见「导入」用例），所以不会被吞掉。
-  assert.equal(isExtrasMemberRel('symlinks.json'), false);
+  // 载体的**包内**路径是 `meta/extras/symlinks.json`（不在 `extras/` 下），所以用户 home 里的
+  // 顶层同名文件是**普通单元**，必须照常收集 —— 按 basename 排除会把它悄悄吞掉（§3b）。
+  for (const rel of ['symlinks.json', 'excluded.json']) {
+    assert.equal(isExtrasMemberRel(rel), true, `${rel} 是用户文件，不是载体`);
+  }
 });
 
 test('导出：裸 home 相对路径 + 字节原样，其它分区与 profiles 不进载荷', async () => {

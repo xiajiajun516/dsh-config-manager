@@ -14,15 +14,16 @@
  *     `profiles` + 结构性噪声目录）+ `isSensitiveHomeRel`（凭据/`.env` 一类，绝不因「未归属」
  *     就整包带走）。
  *  4) **不跟随链接**（计划 §3o RT18-2）：本分区自带 `lstat` 即停的 walker（`walkExtrasTree`），
- *     junction / 符号链接**只记进 `extras/symlinks.json`**，绝不把 `zz-junction-link` 复制成真实目录。
+ *     junction / 符号链接**只记进包内载体 `meta/extras/symlinks.json`**，绝不把 `zz-junction-link`
+ *     复制成真实目录。
  *     不复用 `utils/recursive-walk.ts` —— 它的头注释明写「跟随 junction / 符号链接」，那是既有分区
  *     的正确语义，却是本分区的错误语义。
  *
- * 包内元数据（`extras/symlinks.json`、`extras/excluded.json`）**不是单元**（计划 D3/§3b）：
- * 它们由本 adapter 直接注入 `ExportSection.files`（exporter 只拼前缀），`listUnits()` 过滤掉，
- * 导入侧 `analyzeImport()` 丢弃 —— 否则 `extras/symlinks.json` 会被当普通单元写回
- * `$DSH_HOME/symlinks.json`。顶层**用户文件** `symlinks.json` 仍是普通单元（判据是固定相对路径，
- * 不是 basename）。
+ * 包内元数据（`meta/extras/symlinks.json`、`meta/extras/excluded.json`）**不是单元**（计划 D3/§3b）：
+ * 它们走 `ExportSection.metaFiles`（`relativePath` 只在 `extras/` 语义内取值），由 exporter 组装成
+ * zip 根的 `meta/extras/<name>`，不产单元、也不进导入计划。落 `meta/` 而不是 `extras/` 是因为
+ * extras 的包内路径与 home 相对路径 1:1 —— 用户顶层 `symlinks.json` 会与载体撞成同名 zip 条目。
+ * 顶层**用户文件** `symlinks.json` 仍是普通单元（判据是固定相对路径，不是 basename）。
  *
  * 预算（计划 §3h「预算唯一来源」）：单文件 ≤ 100 MiB、本分区累计 ≤ 500 MiB、条目 ≤ 10 000、
  * 压缩比 ≤ 200 —— 数值一律从 `DEFAULT_ZIP_SAFETY_LIMITS` 派生（读侧默认值即预算），**不在这里
@@ -112,15 +113,21 @@ export interface ExtrasSkipped extends ManifestExtrasSkipped {
   reason: ExtrasSkipReason;
 }
 
-/** 包内链接结构载体（`extras/symlinks.json`）的**路径**（相对 `extras/` 前缀之后） */
+/**
+ * 包内链接结构载体的**包内相对路径**：`meta/extras/symlinks.json`（见 `PACKAGE_META_PREFIX`）。
+ *
+ * 为什么不落在 `extras/<name>`（S3 实测撞名）：extras 的包内相对路径与 home 相对路径是 1:1 的，
+ * 用户 home 里真有一个顶层 `symlinks.json` 时，载体与它就会撞成同名 zip 条目。`meta/` 不在任何
+ * 分区前缀下，于是「载体」与「用户内容」按构造不可能同名，且载体仍进 checksums 受校验。
+ */
 export const EXTRAS_LINKS_REL = 'symlinks.json';
-/** 包内排除清单（`extras/excluded.json`）的相对路径 */
+/** 包内排除清单的包内相对路径（`meta/extras/excluded.json`） */
 export const EXTRAS_EXCLUDED_REL = 'excluded.json';
 /**
  * 包内元数据的固定相对路径表（**按路径识别，不按 basename**）。
  *
- * 计划 §3b 的判据就是这一行：`extras/symlinks.json` 是载体，而顶层用户文件 `symlinks.json`
- * 是普通单元 —— 若按 basename 识别，用户那个文件会被当成载体悄悄吞掉。
+ * 判据是「`meta/extras/<name>` 这**一条固定路径**」，而顶层用户文件 `symlinks.json` 是普通单元
+ * —— 若按 basename 识别，用户那个文件会被当成载体悄悄吞掉（计划 §3b）。
  */
 export const EXTRAS_META_PATHS: readonly string[] = [EXTRAS_LINKS_REL, EXTRAS_EXCLUDED_REL];
 
@@ -172,7 +179,7 @@ export interface ExtrasLink {
 export interface ExtrasWalkResult {
   /** home 相对、`/` 分隔、已排序的普通文件路径 */
   paths: string[];
-  /** 跳过的链接（带 target）：只进 `extras/symlinks.json`，内容绝不复制 */
+  /** 跳过的链接（带 target）：只进包内载体 `meta/extras/symlinks.json`，内容绝不复制 */
   links: ExtrasLink[];
   /** 运行时依赖目录（`node_modules`）—— 整棵跳过并在报告里可见 */
   skippedDepDirs: SkippedDepDir[];
@@ -292,7 +299,7 @@ export class ExtrasAdapter extends FileCollectionAdapter {
    *
    * 覆写理由：基类缺省会对 `baseDir`（这里是 home 根）整目录递归，而 `utils/recursive-walk.ts`
    * **会跟随 junction / 符号链接** —— 对本分区是错的（§3o RT18-2）。这里换成本分区自带的
-   * `lstat` 即停 walker：链接只进 `links`（→ `extras/symlinks.json`），内容一个字节都不带走。
+   * `lstat` 即停 walker：链接只进 `links`（→ `meta/extras/symlinks.json`），内容一个字节都不带走。
    * 于是 `followedLinks` 恒为 0 且**精确**（不再是从 home 全量遍历里借来的上界）。
    */
   protected override async listRelPaths(_ctx: HostContext): Promise<RecursiveListing> {
@@ -512,9 +519,9 @@ export class ExtrasAdapter extends FileCollectionAdapter {
   /**
    * 包内元数据条目（固定相对路径 `symlinks.json` / `excluded.json`）。
    *
-   * **不进 `ExportSection.files`**：`files` 的名字就是用户文件的名字，顶层用户文件
-   * `symlinks.json` 与载体同名，混在一起按构造就分不开（计划 §3b 明确要求「同名用户文件不被遮蔽」）。
-   * 它们走 `metaFiles`，由 exporter 拼上 `extras/` 前缀，不产单元、也不进导入计划。
+   * **不进 `ExportSection.files`**：`files` 的名字就是用户文件的名字，若载体也落在 `extras/` 下，
+   * 顶层用户文件 `symlinks.json` 就会与它撞成同名 zip 条目（计划 §3b「同名用户文件不被遮蔽」）。
+   * 它们走 `metaFiles`，由 exporter 组装成 zip 根的 `meta/extras/<name>`，不产单元、也不进导入计划。
    */
   private metaEntries(listing: RecursiveListing, skipped: ExtrasSkipped[]): { relativePath: string; data: Uint8Array }[] {
     const links = {

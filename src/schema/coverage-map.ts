@@ -259,8 +259,22 @@ export const EXTRAS_EXCLUDED_TOP_LEVEL: readonly string[] = Object.freeze(
   ].filter((seg) => seg !== ''))].sort(),
 );
 
+/**
+ * 包内元数据目录（zip 根级，`meta/<sectionId>/<name>`）。
+ *
+ * 为什么不是 `extras/<name>`（RT20 收口后的修正，S3 回报暴露的真实冲突）：extras 的
+ * 包内相对路径与 home 相对路径是 1:1 的，于是「载体」`extras/symlinks.json` 与用户 home
+ * 里真的存在一个顶层 `symlinks.json` 会撞成同名 zip 条目 —— 谁覆盖谁取决于读侧去重顺序，
+ * 且两个方向都错。放到 zip 根的 `meta/` 下（不是任何分区的 filePrefix），用户内容永远
+ * 不会与载体同名，同时它仍在 `integrity/checksums.json` 里被逐条校验。
+ *
+ * 因此：`EXTRAS_META_BASENAMES` 只用于**识别包内载体**，**不**参与「顶层条目是否可收」
+ * 的判定（用户的 `symlinks.json` 是普通单元，照常带走）。
+ */
+export const PACKAGE_META_PREFIX = 'meta/' as const;
+
 /** 判断某个 home 相对路径的**顶层条目**是否允许作为 extras 单元（大小写按调用方决定：Windows 先折叠） */
 export function isExtrasEligibleTopLevel(topSegment: string): boolean {
   const seg = topSegment;
-  return seg !== '' && !EXTRAS_EXCLUDED_TOP_LEVEL.includes(seg) && !EXTRAS_META_BASENAMES.includes(seg);
+  return seg !== '' && !EXTRAS_EXCLUDED_TOP_LEVEL.includes(seg);
 }

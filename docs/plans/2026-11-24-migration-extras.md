@@ -471,6 +471,17 @@ rounds.redteam = 20；findings 累计 138（R1–R20 全部 accept，其中 P0 3
 
 **口径覆盖声明**：前文凡写「版本四处同步」处（§3k 的 RT13-1 行、§3l 的 RT14-6 行、§3m 的 B3 行）一律读作**五处**——第五处是 `docs/contributing/versioning.md:7`，由 `scripts/check-doc-versions.mjs:30-34` 扫描（RT19-3）。同理凡写「6 处计数/5 处手抄常量」处以 §3o 的 RT19-2 行为准（7 处：`src/routes/kit.ts` 注释、`src/routes/index.ts` 注释、`src/index.ts` 窗口守卫段、`AGENTS.md`、`DEVELOPERS.md:385`、parity 的 3 个断言合一、`tests/route/route-fence.test.ts:183/185/228`）。
 
+### §3p.5 用户裁决（2026-11-24，原话：「ESC 全按默认」）
+
+| ESC | 裁决 | 落地点 |
+|---|---|---|
+| ESC-1 | 上限内全带走 + `extrasSkipped` 计数 | S3（预算）、S4（`extrasSkipped` 缺口）、S6（CLI 输出） |
+| ESC-2 | `profiles/**` 不进单元，报告与结果页列清单 | S1（地图）、S8（结果页清单） |
+| ESC-3 | 需重启清单，不自动重启 | S4（`needsRestart` 缺口）、S9（CTA） |
+| ESC-4 | `machineState` 不进 `report/audit.json`，只进 S9 手工清单 + S10 文档 | S6/S9/S10 |
+
+裁决后 phase 由 `AWAITING-DECISIONS` 转 `EXECUTING`，按 §3p.2 从 W1 开工。
+
 ## §8 追加：Round 4
 
 - Round 4（redteam）：上轮遗留 5 条判定 **5/5 RESOLVED**；新出 10 条（RT4-1…RT4-10，P0 2 / P1 5 / P2 3），全部 accept，已落 §3b 与 D3/D4/D6/D8/D11。
@@ -490,3 +501,12 @@ rounds.redteam = 20；findings 累计 138（R1–R20 全部 accept，其中 P0 3
 - 已按 §3d 回改全部 6 条 + 收口 3 条遗留：端点名改回真实的 `POST /api/dsh-config-manager/plan`（RT6-1）、「原样搬」改建模为 `kind:'Conflict'`（RT6-2）、S9 拥有导入向导源码（RT6-3）、分页加 `planId` 缓存与单次 analyze 断言（RT6-4）、POST body 64 MiB 上限（RT6-5）、S5←S1（RT6-6）、压缩预算断言（RT4-2）、`coverage` 字段表达部分覆盖（RT4-3）、`src/schema/audit-report.ts` 独立落点（RT4-10）。
 - Round 12–15（我第一轮之后续通知）：R12 i18n/UI/DESIGN 6 条 → §3j；R13 依赖图/并行度 6 条 → §3k；R14 需求覆盖复检 6 条 → §3l；R15 最终一致性 3 P0（B1/B2/B3）+ 3 P1 → §3m。R16 用户旅程 6 条、R17 既有机制 4 条、R18 字节保真 6 条、R19 可执行性 6 条 → §3o；R20 终局裁决 3 P0 → §3p。账本 phase=`AWAITING-DECISIONS`。
 - **开工前置**：R15 的 B1/B2/B3 三条阻塞项必须先在 S0/S4 落地（`AuditFs` 契约、`ExtrasIoPort` 契约、版本五处归属），CLI 侧另需删除未注册 flag；§3i 的两条静态断言需真实现 `/plan` 才能转绿。执行顺序按 §3p.2 的波浪 W1→W7（W1 必须 M0 单人：S0→S1→S13）。
+
+## §3q 载体路径修正（S3 落地实测，全文档口径覆盖）
+
+**一句话**：本文所有把 `extras/symlinks.json` / `extras/excluded.json` 当作**载体路径**的表述，一律读作 `meta/extras/symlinks.json` / `meta/extras/excluded.json`；`EXTRAS_META_BASENAMES` 只用于识别包内载体，**不参与**「顶层条目是否可收」的判定。
+
+- **缺陷形状（S3 回报属实且更硬）**：extras 的包内相对路径与 home 相对路径是 1:1 的，载体若也落在 `extras/` 下，用户 home 里真存在一个顶层 `symlinks.json` 就会生成**同名 zip 条目** —— 谁覆盖谁取决于读侧去重顺序，两个方向都错（用户文件丢失，或载体被顶掉导致链接结构不还原）。RT5-7/§3b 的「按固定相对路径识别」只在「载体与用户文件不同名」时成立，原方案没满足这条前提。
+- **修正**：`src/schema/coverage-map.ts` 新增 `PACKAGE_META_PREFIX = 'meta/'`；`src/core/exporter.ts` 把 `ExportSection.metaFiles` 写成 zip 根的 `meta/<sectionId>/<name>`（不属任何分区前缀，故永不与用户内容同名，仍在 `integrity/checksums.json` 里逐条校验）；`isExtrasEligibleTopLevel()` 去掉 `EXTRAS_META_BASENAMES` 排除；`src/adapters/extras.ts` 的 `EXTRAS_LINKS_REL` / `EXTRAS_META_PATHS` 语义改为「包内 `meta/extras/` 下的相对名」。
+- **验收**：`node --test src/core/extras-package-meta.test.ts`（真实 `Exporter` 出包 + 真实 `parseZip` 读回）断言四条并存：条目名唯一、`extras/symlinks.json` 是用户字节、`meta/extras/symlinks.json` 是载体、两者都在 checksums 里；`node --test src/schema/coverage-map.test.ts` 钉住「顶层 `symlinks.json`/`excluded.json` 可收」。
+- **附带修掉的真缺陷（S3 落地后暴露）**：`ExtrasAdapter` 的遍历端口缺省是 node:fs（生产正确），但测试夹具用的是内存门面 ⇒ `new ExtrasAdapter()` 在单测里读真实磁盘上不存在的 `/home/me`，`tests/conformance/paths-tightening.test.ts` 的「extras 导出→导入字节等价」因此恒为空数组。修法：夹具新增 `memFsExtrasIo(fs)` 并让该用例注入；适配器契约（`ExtrasIoPort`）不变，生产侧仍走 node:fs（`FileSystemFacade` 只有 `listRecursive*` 且**跟随 junction**，正是 extras 禁止的语义，故不能改走门面）。
