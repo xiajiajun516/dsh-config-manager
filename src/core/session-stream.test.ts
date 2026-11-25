@@ -1,0 +1,214 @@
+/**
+ * 流式实现 vs 旧「物化」实现的**逐字段等价**（2026-11，P1）。
+ *
+ * 旧实现是 `sessions.ts` 里私有的两步：`decodeLogText(bytes)`（逐帧解压后用 '\n' 拼成
+ * 一个 string）→ `canonicalEventLines(text)`（切行 + canonical）。这里把它原样复刻成
+ * `legacyLines`，再用同一批 fixture 跑两条实现：
+ *  - 行序列逐元素相等（含空行丢弃、CRLF、末行无换行、非 zstd 明文、多帧拼接、撕裂帧）；
+ *  - `compareEventStreams` 与 `compareEventStreamsStreaming` 的结论逐字段相等
+ *    （verdict / packEvents / localEvents / packAheadBy / localAheadBy / divergedAt）。
+ *
+ * 另外钉住附件引用流的等价性：`iterateAttachmentIds` vs `extractAttachmentIds(text)`。
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  canonicalLinesFromPieces, iterateAttachmentIds, iterateCanonicalLines, iterateLogText, SessionLogDecodeError,
+} from './session-stream.ts';
+import { canonicalEventLines, compareEventStreams, compareEventStreamsStreaming } from './session-compare.ts';
+import { extractAttachmentIds } from '../utils/attachment-refs.ts';
+import { ZSTD_MAGIC, decodeZstdFrame, encodeZstdFrame, scanZstdFrames, zstdAvailable } from '../utils/zstd-frame.ts';
+
+/* ---------------- 旧实现的复刻（必须与 sessions.ts 的 decodeLogText 同形） ---------------- */
+
+function legacyDecodeLogText(bytes: Uint8Array): string | null {
+  const looksZstd = bytes.length >= 4
+    && bytes[0] === 0x28 && bytes[1] === 0xb5 && bytes[2] === 0x2f && bytes[3] === 0xfd
+    && ZSTD_MAGIC === 0xfd2fb528;
+  if (!looksZstd) return Buffer.from(bytes).toString('utf8');
+  if (!zstdAvailable()) return null;
+  let frames: { start: number; end: number }[];
+  try {
+    frames = scanZstdFrames(bytes).frames;
+  } catch {
+    return null;
+  }
+  if (frames.length === 0) return null;
+  const parts: string[] = [];
+  for (const frame of frames) {
+    try {
+      parts.push(decodeZstdFrame(bytes.subarray(frame.start, frame.end)).toString('utf8'));
+    } catch {
+      return null;
+    }
+  }
+  return parts.join('\n');
+}
+
+function legacyLines(bytes: Uint8Array): string[] | null {
+  const text = legacyDecodeLogText(bytes);
+  return text === null ? null : canonicalEventLines(text);
+}
+
+/* ---------------- 夹具构造 ---------------- */
+
+const zstdLog = (texts: readonly string[]): Uint8Array =>
+  Buffer.concat(texts.map((text) => encodeZstdFrame(Buffer.from(text, 'utf8'))));
+
+const plainLog = (text: string): Uint8Array => Buffer.from(text, 'utf8');
+
+const line = (n: number, extra = ''): string => JSON.stringify({ type: 'message', id: n, extra });
+
+const bookkeeping = (n: number): string => JSON.stringify({ type: 'session/end-seed', seq: n });
+
+/** 旧 → 新的行序列对照：解不出时两边都必须「解不出」（null ↔ SessionLogDecodeError）。 */
+function assertSameLines(bytes: Uint8Array, label: string): void {
+  const expected = legacyLines(bytes);
+  if (expected === null) {
+    assert.throws(() => [...iterateCanonicalLines(bytes)], SessionLogDecodeError, `${label}: 旧实现读不出，新实现也必须抛`);
+    return;
+  }
+  assert.deepEqual([...iterateCanonicalLines(bytes)], expected, `${label}: 行序列必须逐元素相等`);
+}
+
+type Pair = { label: string; pack: Uint8Array; local: Uint8Array };
+
+const FIXTURES: Pair[] = [
+  // 完全相同
+  { label: '相同：单帧三行', pack: zstdLog([`${line(1)}\n${line(2)}\n${line(3)}\n`]), local: zstdLog([`${line(1)}\n${line(2)}\n${line(3)}\n`]) },
+  { label: '相同：多帧', pack: zstdLog([`${line(1)}\n${line(2)}\n`, `${line(3)}\n`]), local: zstdLog([`${line(1)}\n${line(2)}\n`, `${line(3)}\n`]) },
+  { label: '相同：CRLF', pack: zstdLog([`${line(1)}\r\n${line(2)}\r\n`]), local: zstdLog([`${line(1)}\r\n${line(2)}\r\n`]) },
+  { label: '相同：末行无换行', pack: zstdLog([`${line(1)}\n${line(2)}`]), local: zstdLog([`${line(1)}\n${line(2)}`]) },
+  { label: '相同：含空行', pack: zstdLog([`${line(1)}\n\n${line(2)}\n`]), local: zstdLog([`${line(1)}\n\n${line(2)}\n`]) },
+  { label: '相同：非 zstd 明文', pack: plainLog(`${line(1)}\n${line(2)}\n`), local: plainLog(`${line(1)}\n${line(2)}\n`) },
+  { label: '相同：帧尾不带换行', pack: zstdLog([`${line(1)}\n`, line(2)]), local: zstdLog([`${line(1)}\n`, line(2)]) },
+  // 包多 / 本机多
+  { label: '包多 1 条', pack: zstdLog([`${line(1)}\n${line(2)}\n`]), local: zstdLog([`${line(1)}\n`]) },
+  { label: '包多 3 条', pack: zstdLog([`${line(1)}\n${line(2)}\n${line(3)}\n${line(4)}\n`]), local: zstdLog([`${line(1)}\n`]) },
+  { label: '本机多 1 条', pack: zstdLog([`${line(1)}\n`]), local: zstdLog([`${line(1)}\n${line(2)}\n`]) },
+  { label: '本机多 3 条', pack: zstdLog([`${line(1)}\n`]), local: zstdLog([`${line(1)}\n${line(2)}\n${line(3)}\n${line(4)}\n`]) },
+  // bookkeeping 后缀
+  { label: '本机多：全是 bookkeeping', pack: zstdLog([`${line(1)}\n`]), local: zstdLog([`${line(1)}\n${bookkeeping(2)}\n${bookkeeping(3)}\n`]) },
+  { label: '包多：全是 bookkeeping', pack: zstdLog([`${line(1)}\n${bookkeeping(2)}\n`]), local: zstdLog([`${line(1)}\n`]) },
+  { label: '本机多：bookkeeping + 内容', pack: zstdLog([`${line(1)}\n`]), local: zstdLog([`${line(1)}\n${bookkeeping(2)}\n${line(3)}\n`]) },
+  { label: '包多：session-log- 前缀', pack: zstdLog([`${line(1)}\n${JSON.stringify({ type: 'session-log-maintenance' })}\n`]), local: zstdLog([`${line(1)}\n`]) },
+  // 两侧都多 / diverged
+  { label: '两侧都多', pack: zstdLog([`${line(1)}\n${line(2)}\n`]), local: zstdLog([`${line(1)}\n${line(3)}\n`]) },
+  { label: '首行即分歧', pack: zstdLog([`${line(1)}\n`]), local: zstdLog([`${line(2)}\n`]) },
+  { label: '前缀相同后双方各 2 条', pack: zstdLog([`${line(1)}\n${line(2)}\n${line(3)}\n`]), local: zstdLog([`${line(1)}\n${line(2)}\n${line(4)}\n${line(5)}\n`]) },
+  // 空 / 只有空行
+  { label: '两侧都空（单帧空文本）', pack: zstdLog(['']), local: zstdLog(['']) },
+  { label: '两侧都空（零帧明文）', pack: plainLog(''), local: plainLog('') },
+  { label: '包侧只有空行', pack: zstdLog(['\n\n\n']), local: zstdLog(['']) },
+  { label: '一侧纯 bookkeeping', pack: zstdLog([`${bookkeeping(1)}\n`]), local: zstdLog(['']) },
+  // 明文 vs zstd 混搭
+  { label: '包明文 / 本机 zstd', pack: plainLog(`${line(1)}\n`), local: zstdLog([`${line(1)}\n`]) },
+  { label: '包 zstd / 本机明文', pack: zstdLog([`${line(1)}\n${line(2)}\n`]), local: plainLog(`${line(1)}\n${line(2)}\n`) },
+  // 帧边界上的换行语义
+  { label: '两帧都不带换行（join 插一个）', pack: zstdLog([line(1), line(2)]), local: zstdLog([line(1), line(2)]) },
+  { label: '中间帧为空（join 出双换行）', pack: zstdLog([`${line(1)}\n`, '', `${line(2)}\n`]), local: zstdLog([`${line(1)}\n`, '', `${line(2)}\n`]) },
+  { label: '四帧各一行', pack: zstdLog([`${line(1)}\n`, `${line(2)}\n`, `${line(3)}\n`, `${line(4)}\n`]), local: zstdLog([`${line(1)}\n`, `${line(2)}\n`, `${line(3)}\n`, `${line(4)}\n`]) },
+  // 非 JSON 行 / cwd 归一 / 键序
+  { label: '非 JSON 行按原文比', pack: zstdLog(['not json\n']), local: zstdLog(['not json\n']) },
+  { label: 'cwd 归一后相同', pack: zstdLog([`${JSON.stringify({ type: 'm', cwd: '/a/b' })}\n`]), local: zstdLog([`${JSON.stringify({ type: 'm', cwd: '/x/y' })}\n`]) },
+  { label: '键序不同仍相同', pack: zstdLog([`${JSON.stringify({ b: 1, a: 2 })}\n`]), local: zstdLog([`${JSON.stringify({ a: 2, b: 1 })}\n`]) },
+  { label: '尾随空格被 trim', pack: zstdLog(['{"a":1}  \n']), local: zstdLog(['{"a":1}\n']) },
+  // 多字节字符（分块解码边界）
+  { label: '多字节字符', pack: zstdLog([`${JSON.stringify({ t: '中文🙂' })}\n`]), local: zstdLog([`${JSON.stringify({ t: '中文🙂' })}\n`]) },
+  { label: '多字节 + 分歧', pack: zstdLog([`${JSON.stringify({ t: '甲' })}\n`]), local: zstdLog([`${JSON.stringify({ t: '乙' })}\n`]) },
+  // 长行（超过 1 MiB 分块）
+  { label: '长行 2.5 MiB', pack: zstdLog([`${JSON.stringify({ big: 'x'.repeat(2_500_000) })}\n`]), local: zstdLog([`${JSON.stringify({ big: 'x'.repeat(2_500_000) })}\n`]) },
+  // 更多组合（把固定夹具抬到 40 组以上）
+  { label: '包 2 行 / 本机 1 行且带 CRLF', pack: zstdLog([`${line(1)}\n${line(2)}\n`]), local: zstdLog([`${line(1)}\r\n`]) },
+  { label: '本机多 2 条且末行无换行', pack: zstdLog([`${line(1)}\n`]), local: zstdLog([`${line(1)}\n${line(2)}\n${line(3)}`]) },
+  { label: '包侧两帧中间夹空行', pack: zstdLog([`${line(1)}\n\n`, `${line(2)}\n`]), local: zstdLog([`${line(1)}\n${line(2)}\n`]) },
+  { label: '五帧全 bookkeeping', pack: zstdLog([bookkeeping(1) + '\n', bookkeeping(2) + '\n', bookkeeping(3) + '\n', bookkeeping(4) + '\n', bookkeeping(5) + '\n']), local: zstdLog(['']) },
+  { label: '长行分歧（2 MiB vs 2 MiB）', pack: zstdLog([JSON.stringify({ big: 'a'.repeat(2_000_000) })+'\n']), local: zstdLog([JSON.stringify({ big: 'b'.repeat(2_000_000) })+'\n']) },
+  // 解不出的三种
+  { label: '撕裂帧（尾部截断）', pack: zstdLog([`${line(1)}\n`]).subarray(0, zstdLog([`${line(1)}\n`]).length - 3), local: zstdLog([`${line(1)}\n`]) },
+  { label: '坏魔数', pack: Buffer.from([1, 2, 3, 4, 5]), local: zstdLog([`${line(1)}\n`]) },
+  { label: '包坏，本机好', pack: Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0xff, 0xff]), local: zstdLog(['']) },
+];
+
+test('行序列等价：固定夹具（' + String(FIXTURES.length) + ' 组）', () => {
+  for (const fixture of FIXTURES) {
+    assertSameLines(fixture.pack, fixture.label + ' / pack');
+    assertSameLines(fixture.local, fixture.label + ' / local');
+  }
+});
+
+test('compareEventStreams 与流式版逐字段等价：固定夹具', () => {
+  for (const fixture of FIXTURES) {
+    const packLines = legacyLines(fixture.pack);
+    const localLines = legacyLines(fixture.local);
+    if (packLines === null || localLines === null) {
+      // 任一侧读不出：调用方根本不会走到比对（由「unreadable / 未比对」分支处理），
+      // 这里只需保证新实现的读取侧同样抛错 —— 上一组断言已经覆盖。
+      continue;
+    }
+    assert.deepEqual(
+      compareEventStreamsStreaming(iterateCanonicalLines(fixture.pack), iterateCanonicalLines(fixture.local)),
+      compareEventStreams(packLines, localLines),
+      fixture.label,
+    );
+  }
+});
+
+test('compareEventStreams 与流式版逐字段等价：200 组随机序列', () => {
+  let seed = 0x5eed1234;
+  const rand = (): number => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x80000000;
+  };
+  const pick = <T,>(items: readonly T[]): T => items[Math.floor(rand() * items.length)]!;
+  const bodies = [
+    line(1), line(2), line(3), line(4), bookkeeping(9),
+    JSON.stringify({ type: 'session-log-maintenance' }),
+    JSON.stringify({ type: 'm', cwd: '/p/q' }),
+    'not json',
+  ];
+  const build = (count: number): string[] => {
+    const out: string[] = [];
+    for (let i = 0; i < count; i += 1) out.push(pick(bodies));
+    return out;
+  };
+  for (let round = 0; round < 200; round += 1) {
+    const packLines = build(Math.floor(rand() * 9));
+    const localLines = rand() < 0.5 ? [...packLines] : build(Math.floor(rand() * 9));
+    if (rand() < 0.3) packLines.push(bookkeeping(1), bookkeeping(2));
+    if (rand() < 0.3) localLines.push(bookkeeping(3));
+    const packBytes = zstdLog([packLines.map((text) => text + '\n').join('')]);
+    const localBytes = zstdLog([localLines.map((text) => text + '\n').join('')]);
+    assert.deepEqual([...iterateCanonicalLines(packBytes)], canonicalEventLines(legacyDecodeLogText(packBytes) ?? ''), `round ${round} / pack 行`);
+    assert.deepEqual([...iterateCanonicalLines(localBytes)], canonicalEventLines(legacyDecodeLogText(localBytes) ?? ''), `round ${round} / local 行`);
+    assert.deepEqual(
+      compareEventStreamsStreaming(iterateCanonicalLines(packBytes), iterateCanonicalLines(localBytes)),
+      compareEventStreams(canonicalEventLines(legacyDecodeLogText(packBytes) ?? ''), canonicalEventLines(legacyDecodeLogText(localBytes) ?? '')),
+      `round ${round} / diff`,
+    );
+  }
+});
+
+test('附件引用流式扫描与整份扫描等价（含跨块 id）', () => {
+  const hex = (n: number): string => String(n).padStart(64, '0').slice(-64);
+  const texts = [
+    '',
+    JSON.stringify({ attachmentId: `sha256:${hex(1)}`, mediaType: 'image/png' }),
+    `${JSON.stringify({ attachmentId: `sha256:${hex(2)}` })}\n${JSON.stringify({ attachmentId: `sha256:${hex(2)}` })}`,
+    'nothing here',
+    `x${JSON.stringify({ attachmentId: `sha256:${hex(3)}` })}y`,
+    JSON.stringify({ attachmentId: 'sha256:not-hex' }),
+  ];
+  for (const text of texts) {
+    const bytes = zstdLog([text]);
+    assert.deepEqual([...iterateAttachmentIds(bytes)].sort(), [...extractAttachmentIds(text)].sort(), text);
+  }
+  // 跨块：把 id 切成两块喂给 scanner 的等价路径 —— 用超大前缀把 id 顶到 1 MiB 块边界上
+  const big = 'p'.repeat(1024 * 1024 - 30) + JSON.stringify({ attachmentId: `sha256:${hex(4)}` });
+  assert.deepEqual([...iterateAttachmentIds(zstdLog([big]))], [`sha256:${hex(4)}`]);
+  // 分块切行入口本身：半行跨块必须被拼回
+  assert.deepEqual([...canonicalLinesFromPieces(['{"a":', '1}\n{"b":2}'])], ['{"a":1}', '{"b":2}']);
+  // iterateLogText 的帧边界语义：两帧拼起来 = join('\n')
+  assert.equal([...iterateLogText(zstdLog(['a', 'b']))].join(''), 'a\nb');
+});

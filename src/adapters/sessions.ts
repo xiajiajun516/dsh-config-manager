@@ -18,10 +18,9 @@ import { applyPathMapping } from '../core/path-mapping.ts';
 import { toNativePath } from '../utils/paths.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { readLogHeaderFromBytes, type SessionLogHeader } from '../utils/session-log.ts';
-import { ZSTD_MAGIC, decodeZstdFrame, scanZstdFrames, zstdAvailable } from '../utils/zstd-frame.ts';
 import { isNoGainReason, repackSessionLogZstd, type RepackReason } from '../utils/zstd-repack.ts';
-import { extractAttachmentIds } from '../utils/attachment-refs.ts';
-import { aggregateSessionRows, canonicalEventLines, compareEventStreams } from '../core/session-compare.ts';
+import { aggregateSessionRows, compareEventStreamsStreaming } from '../core/session-compare.ts';
+import { iterateCanonicalLines, scanLog } from '../core/session-stream.ts';
 import type {
   ApplyResult, ExportOptions, ExportSection, HostContext, ImportContext, PlanItem,
   SessionCompareRow, SessionCompareSummary,
@@ -52,35 +51,6 @@ const writtenSessionFiles = new WeakMap<ImportContext, number>();
  * → `anyFailed` → 在 `rollbackOnError=true`（向导默认、同步通道恒 true）下**整笔导入回滚**。
  * 与 `writtenSessionFiles` 同样以 ImportContext 为键：宿主每个进程只建一次 adapters。 */
 const writtenSessionUnits = new WeakMap<ImportContext, Set<string>>();
-
-/**
- * 会话日志字节 → 解码文本；解不出（缺 zstd 能力 / 容器损坏 / 帧撕裂）→ null（不猜）。
- *
- * 非 zstd 的明文日志（老代际）按 utf8 直接读：不认魔数就当明文，与附件扫描同一口径。
- */
-function decodeLogText(bytes: Uint8Array): string | null {
-  const looksZstd = bytes.length >= 4
-    && bytes[0] === 0x28 && bytes[1] === 0xb5 && bytes[2] === 0x2f && bytes[3] === 0xfd
-    && ZSTD_MAGIC === 0xfd2fb528;
-  if (!looksZstd) return Buffer.from(bytes).toString('utf8');
-  if (!zstdAvailable()) return null;
-  let frames: { start: number; end: number }[];
-  try {
-    frames = scanZstdFrames(bytes).frames;
-  } catch {
-    return null;
-  }
-  if (frames.length === 0) return null;
-  const parts: string[] = [];
-  for (const frame of frames) {
-    try {
-      parts.push(decodeZstdFrame(bytes.subarray(frame.start, frame.end)).toString('utf8'));
-    } catch {
-      return null;
-    }
-  }
-  return parts.join('\n');
-}
 
 /** 比对预算：条数 + 总字节（体检是分析阶段的附加只读动作，不许把导入前分析拖成分钟级）。 */
 const COMPARE_MAX_UNITS = 200;
@@ -638,17 +608,21 @@ export class SessionsAdapter extends FileCollectionAdapter {
     for (const unit of units) {
       const logs = (byUnit.get(unit) ?? []).slice()
         .sort((a, b) => a.relativePath.localeCompare(b.relativePath));
-      const packStreams: { name: string; lines: string[] }[] = [];
+      const packStreams: { name: string; bytes: Uint8Array }[] = [];
       let packEvents = 0;
-      // 引用统计与比对共用同一次解码：先解包内日志（预算判断在解码之后，避免「预算刚好用完」漏统计）
+      // 第一遍：数事件条数 + 收集附件引用（同一轮解码；解不出 ⇒ 整条日志作废，与旧实现同义）。
+      // 只留字节，不再留明文/行数组 —— 单条目 2 GiB 的包里那一份就是 7 GiB 的省。
       for (const log of logs) {
         bytes += log.data.byteLength;
-        const text = decodeLogText(log.data);
-        if (text === null) continue;
-        for (const id of extractAttachmentIds(text)) referenced.add(id);
-        const lines = canonicalEventLines(text);
-        packEvents += lines.length;
-        packStreams.push({ name: log.relativePath.split('/').pop() ?? '', lines });
+        let scanned: { events: number; attachmentIds: Set<string> };
+        try {
+          scanned = scanLog(log.data);
+        } catch {
+          continue;
+        }
+        for (const id of scanned.attachmentIds) referenced.add(id);
+        packEvents += scanned.events;
+        packStreams.push({ name: log.relativePath.split('/').pop() ?? '', bytes: log.data });
       }
       if (packStreams.length === 0) {
         // 解不出（容器损坏 / 缺 zstd 能力）：不比对，绝不谎报 new；但必须计入未比对，
@@ -687,7 +661,7 @@ export class SessionsAdapter extends FileCollectionAdapter {
         if (packStreams.length === localNames.length) {
           // 份数相同、名字不同（代际命名差异）⇒ 排序后一一对应，两侧内容都进比对
           const sortedPack = [...packStreams].sort((a, b) => a.name.localeCompare(b.name));
-          pairs = sortedPack.map((stream, index) => ({ name: localNames[index] ?? '', lines: stream.lines }));
+          pairs = sortedPack.map((stream, index) => ({ name: localNames[index] ?? '', bytes: stream.bytes }));
         } else {
           // 份数都对不上（本机多/少一份日志）：无从对应，绝不猜成「一致」
           rows.push({ unitId: unit, verdict: 'unreadable', packEvents, localEvents: 0 });
@@ -705,12 +679,13 @@ export class SessionsAdapter extends FileCollectionAdapter {
           break;
         }
         bytes += localBytes.byteLength;
-        const localText = decodeLogText(localBytes);
-        if (localText === null) {
+        // 第二遍：逐条比对。两侧都是迭代器 —— 只有「公共前缀 + 与差异条数相关」的状态驻留内存。
+        try {
+          diffs.push(compareEventStreamsStreaming(iterateCanonicalLines(pair.bytes), iterateCanonicalLines(localBytes)));
+        } catch {
           unreadable = true;
           break;
         }
-        diffs.push(compareEventStreams(pair.lines, canonicalEventLines(localText)));
       }
       if (unreadable) {
         rows.push({ unitId: unit, verdict: 'unreadable', packEvents, localEvents: 0 });

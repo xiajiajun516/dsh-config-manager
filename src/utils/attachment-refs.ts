@@ -150,6 +150,38 @@ export function extractAttachmentIds(text: string): Set<string> {
   return new Set(extractAttachmentRefs(text).keys());
 }
 
+/** 跨块保留的尾部窗口：锚点 + id 最长约 90 字符，1024 足够覆盖 `\s*` 的松散写法。 */
+const SCANNER_CARRY = 1024;
+
+/**
+ * 分块喂文本的 attachmentId 扫描器（2026-11，P1：不把整份明文拼成一个 string）。
+ *
+ * 与 {@link extractAttachmentIds} 同一判据（同一个锚点正则 + 同一个 `ID_SHAPE`），只是把
+ * 「整份文本」换成「每次 push 一块」：块尾保留 {@link SCANNER_CARRY} 个字符，保证跨块的
+ * 锚点不会被漏掉；已产出的 id 用 Set 去重，所以重叠窗口重复命中不会多算。
+ */
+export class AttachmentIdScanner {
+  private carry = '';
+  private readonly ids = new Set<string>();
+
+  push(text: string): void {
+    if (text === '') return;
+    const window = this.carry + text;
+    const re = new RegExp(ATTACHMENT_ID_ANCHOR.source, 'g');
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(window)) !== null) {
+      const id = match[1]!;
+      if (ID_SHAPE.test(id)) this.ids.add(id);
+    }
+    this.carry = window.length <= SCANNER_CARRY ? window : window.slice(-SCANNER_CARRY);
+  }
+
+  result(): Set<string> {
+    return new Set(this.ids);
+  }
+}
+
+
 /** 合法 attachmentId → 64 位十六进制（不合法返回 null，绝不猜）。 */
 export function hexOfAttachmentId(id: string): string | null {
   return ID_SHAPE.test(id) ? id.slice('sha256:'.length) : null;

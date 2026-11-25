@@ -116,6 +116,67 @@ export function compareEventStreams(pack: readonly string[], local: readonly str
   };
 }
 
+/**
+ * 与 {@link compareEventStreams} **逐字段等价**的流式版本（2026-11，P1）。
+ *
+ * 为什么需要：旧实现要求两条事件序列都已物化成数组（单条目 2 GiB 的日志 ≈ 7 GiB 行数组）。
+ * 这里用两个迭代器做单遍双指针：公共前缀逐条比，之后把各自剩余部分**只数数**（顺便判定
+ * 是否全是 bookkeeping），因此内存只与披露的差异条数无关、与总行数无关。
+ *
+ * 等价性由 `session-stream.test.ts` 的固定用例与 200 组随机序列钉住（含 bookkeeping 后缀、
+ * 两侧都多、空输入、分歧位置）。
+ */
+export function compareEventStreamsStreaming(
+  pack: Iterable<string>,
+  local: Iterable<string>,
+): EventStreamDiff {
+  const packIterator = pack[Symbol.iterator]();
+  const localIterator = local[Symbol.iterator]();
+  let matched = 0;
+  let packNext = packIterator.next();
+  let localNext = localIterator.next();
+  while (!packNext.done && !localNext.done && packNext.value === localNext.value) {
+    matched += 1;
+    packNext = packIterator.next();
+    localNext = localIterator.next();
+  }
+  let packRest = 0;
+  let packRestAllBookkeeping = true;
+  for (let step = packNext; !step.done; step = packIterator.next()) {
+    packRest += 1;
+    if (packRestAllBookkeeping && !isBookkeepingLine(step.value)) packRestAllBookkeeping = false;
+  }
+  let localRest = 0;
+  let localRestAllBookkeeping = true;
+  for (let step = localNext; !step.done; step = localIterator.next()) {
+    localRest += 1;
+    if (localRestAllBookkeeping && !isBookkeepingLine(step.value)) localRestAllBookkeeping = false;
+  }
+  const base = { packEvents: matched + packRest, localEvents: matched + localRest };
+  if (packRest === 0 && localRest === 0) {
+    return { verdict: 'identical', ...base, packAheadBy: 0, localAheadBy: 0 };
+  }
+  if (packRest === 0) {
+    if (localRestAllBookkeeping) {
+      return { verdict: 'identical', ...base, packAheadBy: 0, localAheadBy: 0 };
+    }
+    return { verdict: 'localAhead', ...base, packAheadBy: 0, localAheadBy: localRest };
+  }
+  if (localRest === 0) {
+    if (packRestAllBookkeeping) {
+      return { verdict: 'identical', ...base, packAheadBy: 0, localAheadBy: 0 };
+    }
+    return { verdict: 'packAhead', ...base, packAheadBy: packRest, localAheadBy: 0 };
+  }
+  return {
+    verdict: 'diverged',
+    ...base,
+    packAheadBy: packRest,
+    localAheadBy: localRest,
+    divergedAt: matched,
+  };
+}
+
 /** 同一单元内多份日志的严重度顺序：分叉 > 本机更新 > 包更新 > 一致。 */
 const VERDICT_RANK: Record<SessionVerdict, number> = {
   unreadable: 5,
