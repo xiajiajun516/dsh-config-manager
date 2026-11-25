@@ -1650,8 +1650,8 @@ test('P0-9: 持久化字段清单显式化（键集合断言 —— 新增字段
   ])
   assert.deepEqual(keys(p.sync.byChannel.git), [
     'autosync', 'autosyncEnabled', 'autosyncInterval', 'autosyncRealtime', 'deletePlugins', 'encrypt',
-    'includeSecrets', 'loadingSnapshots', 'selectedSnapshotId', 'sessionsInclude', 'sessionsLimit',
-    'snapshots', 'syncMode', 'syncSections',
+    'includeSecrets', 'installPlugins', 'loadingSnapshots', 'selectedSnapshotId', 'sessionsInclude',
+    'sessionsLimit', 'snapshots', 'syncMode', 'syncSections',
   ])
   assert.deepEqual(keys(p.market), [
     'category', 'conflictResolutions', 'detail', 'error', 'importResult', 'items', 'loadError',
@@ -1678,6 +1678,40 @@ test('P0-9: 持久化字段清单显式化（键集合断言 —— 新增字段
   assert.equal(p.snapshots.running, false)
   assert.equal(p.library.pendingZip, null, '一键导入请求恒不落盘（一次性瞬态剔除）')
   assert.equal(p.recovery.running, false)
+})
+
+test('install-plugins-persisted: 落盘白名单放行（关掉后跨刷新仍是关），旧载荷缺字段 = 开', () => {
+  const { storage, raw } = makeStorage()
+  // 1) 白名单：用户配置、非敏感 —— 不放行的话，关掉开关的用户刷新后会静默回到「装插件」
+  const first = new RunStore({ storage })
+  const channels = channelMapOf(() => defaultChannelSyncState())
+  channels.git = { ...defaultChannelSyncState(), installPlugins: false, deletePlugins: true }
+  first.patch({ sync: { byChannel: channels } })
+  const persisted = JSON.parse(raw() ?? '{}') as {
+    sync?: { byChannel?: { git?: Record<string, unknown> } }
+  }
+  assert.equal(persisted.sync?.byChannel?.git?.['installPlugins'], false, 'installPlugins 必须在落盘白名单里')
+  assert.equal(persisted.sync?.byChannel?.git?.['deletePlugins'], true, '同一切片的 deletePlugins 照常落盘')
+  assert.equal(new RunStore({ storage }).getSnapshot().sync.byChannel.git.installPlugins, false, '读回仍是关')
+
+  // 2) 旧载荷（升级前顶层 sync 形状）没有该字段 → 缺省**开**；同一份载荷里 deletePlugins 仍缺省关
+  storage.setItem(STATE_KEY, JSON.stringify({
+    v: 3,
+    export: {
+      mode: 'quick', selection: [], includeSecrets: false, encrypt: false, running: false,
+      progress: null, result: null, error: null, downloaded: false, runId: null,
+    },
+    import: {
+      step: 'select', zipPath: null, selectedFileName: null, containerEncrypted: false,
+      analysis: null, plan: null, result: null, rollbackOnError: true, errors: [],
+      phase: 'preview', conflictStrategy: 'merge', conflictResolutions: {}, pathMappings: [],
+      uploading: false, running: false, progress: null, error: null, runId: null,
+    },
+    sync: { syncMode: 'default', syncSections: [] },
+  }))
+  const migrated = new RunStore({ storage }).getSnapshot().sync.byChannel.git
+  assert.equal(migrated.installPlugins, true, '旧载荷缺字段 = 开（改造前恢复就尽力装/升级插件）')
+  assert.equal(migrated.deletePlugins, false, '同一份旧载荷里的删除开关仍缺省关 —— 两个方向的回落必须相反')
 })
 
 /* ----------------- 档案面板：进行中态随模块级单例跨挂载存活（真机 bug 回归） */

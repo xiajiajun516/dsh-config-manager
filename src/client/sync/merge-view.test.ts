@@ -208,7 +208,11 @@ test('merge-view: mergeResultView —— pendingConflicts 必须暴露出来（�
   const v = mergeResultView({
     ok: false,
     applied: ['settings'],
-    skipped: ['mcp'],
+    // 审计 AUD-D1-1：宿主 `ApplyReport.skipped` 是对象数组（SkippedApplyItem），不是分区 id 字符串
+    skipped: [
+      { itemId: 'plugin:foo', adapter: 'plugins', sectionId: 'plugins' },
+      { itemId: 'plugin:bar', adapter: 'plugins' },
+    ],
     warnings: ['w'],
     restoreId: '',
     rolledBack: true,
@@ -216,6 +220,14 @@ test('merge-view: mergeResultView —— pendingConflicts 必须暴露出来（�
     failed: [{ itemId: 'x' }],
     ineffective: [{ itemId: 'y', adapter: 'z' }],
   })!
+  assert.equal(v.skipped.length, 2, '对象型跳过项不得被归一滤掉（否则「跳过 N 项」恒 0）')
+  assert.deepEqual(
+    v.skipped.map((i) => i.itemId),
+    ['plugin:foo', 'plugin:bar'],
+    '逐项 itemId 必须保留，界面/报告才能说清跳过了什么',
+  )
+  assert.deepEqual(v.skipped[0]!.sectionId, 'plugins', '给了 sectionId 就带上')
+  assert.equal('sectionId' in v.skipped[1]!, false, '没给 sectionId 不得凭空补一个')
   assert.equal(v.restoreId, null, '空串 restoreId 不当作可回滚')
   assert.equal(v.rollbackFull, null, '旧宿主缺 rollbackFull 不得当成「完整」')
   assert.equal(v.hasPendingConflicts, true)

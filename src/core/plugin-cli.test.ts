@@ -196,6 +196,15 @@ test('installAnchorFromProfileContext：取宿主 profileContext.installAnchor�
 
 const CARRIER: DesktopCarrier = {
   cliPath: 'C:\\Apps\\DSH\\resources\\app.asar\\dsh\\node_modules\\@deepseek-ai\\dsh-desktop-host\\lib\\cli.js',
+  nodeArgs: [],
+  execPath: 'C:\\Apps\\DSH\\DeepSeek Harness.exe',
+  env: { ELECTRON_RUN_AS_NODE: '1' },
+};
+
+/** 新布局载体：`<resources>/app.asar/lib/desktop-cli.js` 需要 `--expose-internals`。 */
+const NEW_LAYOUT_CARRIER: DesktopCarrier = {
+  cliPath: 'C:\\Apps\\DSH\\resources\\app.asar\\lib\\desktop-cli.js',
+  nodeArgs: ['--expose-internals'],
   execPath: 'C:\\Apps\\DSH\\DeepSeek Harness.exe',
   env: { ELECTRON_RUN_AS_NODE: '1' },
 };
@@ -232,6 +241,19 @@ test('dshArgv：desktop 档案走桌面端 CLI 载体（普通 dsh CLI 对它硬
   assert.equal(argv.viaShell, false, 'exe 直接 spawn，不经 cmd.exe');
   assert.deepEqual(argv.env, { ELECTRON_RUN_AS_NODE: '1' });
   assert.equal(dshArgv('DESKTOP', CARRIER).file, CARRIER.execPath, '大小写不敏感（dsh CLI 同口径）');
+});
+
+test('dshArgv：desktop-cli-expose-internals —— 新布局的前置参数必须排在入口路径之前', () => {
+  const argv = dshArgv('desktop', NEW_LAYOUT_CARRIER);
+  assert.equal(argv.file, NEW_LAYOUT_CARRIER.execPath, '仍然用 Electron 主程序（Node 模式）启动载体');
+  assert.deepEqual(argv.args, ['--expose-internals', NEW_LAYOUT_CARRIER.cliPath], 'args = [...nodeArgs, cliPath]');
+  const exposeAt = argv.args.indexOf('--expose-internals');
+  const entryAt = argv.args.indexOf(NEW_LAYOUT_CARRIER.cliPath);
+  assert.ok(exposeAt >= 0, '必须带 --expose-internals');
+  assert.ok(entryAt >= 0, '必须带入口路径');
+  assert.ok(exposeAt < entryAt, '--expose-internals 必须在入口路径之前（放在后面会被当成 CLI 参数）');
+  assert.equal(argv.viaShell, false);
+  assert.deepEqual(argv.env, { ELECTRON_RUN_AS_NODE: '1' }, '两代布局都要 ELECTRON_RUN_AS_NODE=1');
 });
 
 test('dshArgv：非 desktop 档案 / 检测不到载体 → 落回通用路径（不改变既有行为）', () => {

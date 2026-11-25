@@ -309,3 +309,42 @@ test('loadSyncState: 非字符串 ancestorId（损坏/被篡改）→ 按「无�
     await fs.rm(tmp, { recursive: true, force: true });
   }
 });
+
+test('unlanded-state-roundtrip: unlandedSections 落盘 → 读回 → 缺席即空集（不提升 schemaVersion）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-state-unlanded-'));
+  try {
+    // 1) 写过 → 读回（重启后必须仍然生效：漏掉白名单就是「静默失效」）
+    const base: SyncState = {
+      schemaVersion: SYNC_STATE_SCHEMA_VERSION,
+      lastSyncAt: '2026-11-15T00:00:00.000Z',
+      sections: {},
+      ancestorId: '',
+      lastSnapshotId: 'snap-1',
+      unlandedSections: ['plugins', 'settings'] as SyncState['unlandedSections'],
+    };
+    await saveSyncState(tmp, base);
+    const raw = JSON.parse(await fs.readFile(path.join(tmp, SYNC_STATE_FILE), 'utf8')) as Record<string, unknown>;
+    assert.equal(raw['schemaVersion'], 3, '可选字段不得提升 schemaVersion');
+    assert.deepEqual(raw['unlandedSections'], ['plugins', 'settings'], '写盘必须显式带上该字段');
+    const back = await loadSyncState(tmp);
+    assert.deepEqual(back.unlandedSections, ['plugins', 'settings'], '读盘必须回填（否则重启后静默失效）');
+
+    // 2) 没写过（老文件）→ undefined，视同空集
+    await fs.writeFile(
+      path.join(tmp, SYNC_STATE_FILE),
+      JSON.stringify({ schemaVersion: 3, lastSyncAt: '', sections: {}, lastSnapshotId: '', ancestorId: '' }),
+      'utf8',
+    );
+    const legacy = await loadSyncState(tmp);
+    assert.equal(legacy.unlandedSections, undefined, '老文件读回 undefined（不是 []，也不是报错）');
+    assert.deepEqual(legacy.unlandedSections ?? [], [], '调用方视同空集');
+
+    // 3) 空数组落盘 → 读回时字段缺席（与「从未写过」同形，老读侧零感知）
+    await saveSyncState(tmp, { ...legacy, unlandedSections: [] });
+    const rawEmpty = JSON.parse(await fs.readFile(path.join(tmp, SYNC_STATE_FILE), 'utf8')) as Record<string, unknown>;
+    assert.equal('unlandedSections' in rawEmpty, false, '空集不写键');
+    assert.equal((await loadSyncState(tmp)).unlandedSections, undefined);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});

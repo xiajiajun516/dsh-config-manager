@@ -711,3 +711,103 @@ deviceId 不同；34 条快照历史里 `plugins/plugins.json` 被反复压小�
   headline 不插值 `sections`——该分支恒为空数组）。
 - 守卫：`src/sync/push-skip.test.ts`（缺省不扣 / 部分扣下 / 全扣下零副作用 / 未点名仍扣 / force 不扣 /
   预览同口径 / 读失败只扣点名且保留待裁决）。
+
+## 上一轮未落地的分区不再上行 + 恢复时安装开关（#152 / #154 / #155，2026-11-25 实测 + 变异验证）
+
+现场（issue #155）：恢复只装上一部分插件时，未生效项是**刻意非致命**的 `warning`，分区仍被整块记成 applied。没有任何地方
+记住「这一块没真的落地」⇒ 下一轮推送照旧把本机不完整状态推回远端：真机 `plugins` 21 个只装上 18 个，远端被压成 18，
+随后来回横跳。判定「哪些项没生效」的唯一来源是 `ImportIneffectiveItem.sectionId`（真分区 id）；`adapter` 是展示串
+（插件项取到 `'plugin'`，不是 `'plugins'`），`sectionId: 'plugin'` 全仓零命中。
+
+**三条探针结论**（Round 2/3，`audit-s3` 与 `audit-s3-r2` 记录）
+
+1. **整轮只因未落地被扣下，机器码必须是 `all-unlanded`**。修复前探针 `PROBE-P9` 把这种局面落进 `all-conflicted`，
+   界面于是说「仍待冲突裁决」—— 用户会去找一个并不存在的冲突。现在 `skipped` 按**唯一来源**分档：
+   `heldConflicted.length === 0 && heldUnlanded.length > 0 ⇒ 'all-unlanded'`，其余（真冲突、混合、纯点名）仍
+   `'all-conflicted'`（客户端只有两档文案）。用例 `unlanded-all: 整轮只因 unlanded 被扣下 ⇒ skipped:all-unlanded（不是 all-conflicted）`、
+   `all-unlanded-despite-named`；自动同步侧另落 `skipReason`，`all-unlanded` 与 `unlanded`（部分扣下）分开记。
+2. **纯未落地 + 另一分区确有改动 ⇒ 整轮 `ok:false`/`conflict:true`，零远端写入**。修复前探针
+   `PROBE-P10 {"ok":true,"remoteCount":2,"pluginsEqualsRemote":true}`：零待裁决冲突时也建出隔离快照并**上传**，
+   远端快照数变成 2、且远端 `plugins` 与上传后的本机状态一致。现在 `unlandedDroppedByUpload()` 在上传前比对「远端该分区 hash ≠ 本机基线」⇒ 整轮拒绝：
+   `{ ok:false, snapshotId:'', sections:[], conflict:true, message }`，不 upload、不改基线；审计复核 `remoteWrites:0`。
+   用例 `unlanded-only-not-isolated-strict`、`unlanded-dropped-preview-parity`。
+3. **预览与实推同一口径、同一句 message**。修复前守卫只在 `push` 里，`previewPush()` 仍报「将推送 N 个」（`AUD-S3R2-2`，
+   违反 #146 的不变量）。现在两条路径共用 `push-skip.ts` 的判定，预览与实推同排程、同 `message`；`unlanded-dropped-preview-parity`
+   在变异下（只加 push 不加预览）变红。
+
+**`heldConflicted` 与 `heldUnlanded` 必须分源**（`AUD-S3-1` / `AUD-S3R2-1`）
+
+`HeldSections{held, conflicted, unlanded, unlandedOnly}`、`PushTargets{targets, held, heldConflicted, heldUnlanded}`，
+其中 `held = 点名 ∪ conflicted ∪ unlanded` 只用于**减集**，`heldUnlanded = held ∩ unlanded`。三个消费方
+（`canIsolate` / `carryOverFromRemoteId` / `buildConflictIsolatedSnapshot({ held })`）只吃 `heldConflicted`，因为
+「远端有别人改过、等我裁决」与「本机上次没装完」是两件事：把并集直接喂进去，等于允许用一张隔离快照把未落地的
+本机状态**上传**（就是 `PROBE-P10` 那条）。这条边界有覆盖陷阱：`AUD-S3R2-1` 实测把三判据退回 `held` 后
+`unlanded-only-not-isolated` 仍然全绿 —— 真正挡枪的是上传前守卫，那条用例对判据零覆盖。因此补了
+`unlanded-only-not-isolated-strict: 守卫静默的局面里，唯一能拦住上传的是「隔离只认冲突类」这条判据`，
+它在变异下的红点是「`ok` 应为 `false`」，即未修时真会上传。
+
+**恢复时安装开关（`installPlugins`，缺省开）**
+
+- 缺省方向：`sync-engine.ts` 的 `this.installPlugins = opts.installPlugins !== false`（缺字段 ⇒ 开），客户端
+  `selection?.installPlugins ?? true`；旧 `sync-selection.json` 不会因为缺字段被读成 `false`。
+- 关掉只摘 npm 通道：`plugin-removals.ts` 的 `gatePluginInstalls()` 把插件分区的 `Install`/`Update` 改判 `Skip`
+  —— 用例 `install-switch-skips-npm` 断言 `install` 调用次数 **0**（探针原文见计划 §9），`install-switch-skips-npm-apply-items`
+  覆盖 apply-items 路径。
+- 仍然真写的东西：`patch:<lineId>`（`install-switch-keeps-patch-line`）、`plugins:pnpm-workspace`（`install-switch-keeps-pnpm-workspace`）；
+  bundlesOnly 项照样 `declareHostBundle` 写 `dsh.profile.bundles`，且**不**计入 `skipped`（`install-switch-declares-bundles-only`）。
+- `skipped` 的口径是「本轮未写入项的全集」（含 no-op，计划 D-7）；`install-switch-report-skipped` 钉住其形状
+  （`itemId`/`adapter`/`sectionId` 三字段，`sectionId` 必须是真分区 `'plugins'` 而非展示串 `'plugin'`）、
+  「跳过与 `ineffective` 互斥」以及「没装东西就不产生 `needsRestart`」。开关打开时安装成功即 `needsRestart` 为真，
+  开关关 + 零安装不得报重启 —— 判据单一来源 `planItemsNeedRestart()`（`analyzer.ts`），`install-switch-skips-npm-apply-items`
+  在变异下真红（`AUD-R4-1`：改前 gate 只改 items、种子仍按未 gate 的 Install 计数，假重启信号）。
+
+**变异验证记录**（照实记，未跑的组合不写）
+
+| 把哪条判据改回旧样 | 变红的用例 | 红点含义 |
+|---|---|---|
+| 三判据退回 `held`（隔离/继承吃并集） | `unlanded-only-not-isolated-strict` | `ok` 应为 `false` —— 未修时真会把未落地状态上传 |
+| 守卫只加在 `push`、不加在 `previewPush` | `unlanded-dropped-preview-parity` | 未修时预览仍报「将推送 N 个」 |
+| gate 只改 items、`needsRestart` 仍取未 gate 的 Install 计数 | `install-switch-skips-npm-apply-items` | 开关关 + 零安装仍发假重启信号 |
+
+对照：`unlanded-only-not-isolated` 在上述第一条变异下**不再**变红（它挡的是另一层），所以它不能单独作为该判据的守卫。
+
+## 分区选择请求的输入契约：两个插件开关只接受 boolean（ADV-4，2026-11-26）
+
+现场（`.tmp/adv1/install-switch-probe.mjs` 直连 `POST /sync/selection`）：`installPlugins` 传
+`"false"` / `null` / `0` / `{}` / `"yes"` / `[]` 六种非 boolean **全部 200 且落盘成 `true`**，响应体还**不含**这两个字段
+—— 调用方既没被告知输入非法，也无法自证落盘结果。同一路由是整体覆盖写，直连 API 只传 `{installPlugins:false}`
+会把 `deletePlugins`/`sections`/`sessionsLimit`/`encrypt` 一起重置。缺省方向是「开」，于是任何类型错都被读成「开」：
+这是「静默变开」，不是「静默变关」。
+
+**路由层（`src/routes/sync.ts`）**：两个开关只接受 JSON boolean；其余任何类型在**任何凭据写入与写盘之前**回 400，
+`{ error, code }` 带机器码。缺字段仍按各自缺省 —— 方向相反，所以解析**各写一份**助手，不共用。
+
+| 请求体 `installPlugins` | 状态码 | 落盘 | 响应回显 |
+|---|---|---|---|
+| 缺字段（旧客户端不传） | 200 | `true`（开，= 改造前行为） | `true` |
+| `true` | 200 | `true` | `true` |
+| `false` | 200 | `false` | `false` |
+| `"false"` / `"yes"` / `null` / `0` / `{}` / `[]` 及其它任何类型 | 400 `invalid-install-plugins` | **不写** | — |
+
+| 请求体 `deletePlugins` | 状态码 | 落盘 | 响应回显 |
+|---|---|---|---|
+| 缺字段（旧客户端不传） | 200 | `false`（关，破坏性开关不默认开） | `false` |
+| `true` | 200 | `true` | `true` |
+| `false` | 200 | `false` | `false` |
+| `"false"` / `"yes"` / `null` / `0` / `{}` / `[]` 及其它任何类型 | 400 `invalid-delete-plugins` | **不写** | — |
+
+响应体同时回显 `installPlugins` 与 `deletePlugins`（与落盘同值），调用方不必再发一次 GET 自证。守卫：
+`src/routes/sync.test.ts` 的 `selection-install-plugins-type-guard`（六种非法值 + 三个合法/缺省方向 + 400 后盘面未变）
+与 `selection-response-echo-switches`（响应两字段与落盘一致）。变异：把 400 分支去掉（非 boolean 按旧逻辑落盘）⇒
+`selection-install-plugins-type-guard` 变红。
+
+**文件层（`sync-selection.json`，`parseChannelSelection`）**：遇到非 boolean **静默按未设置处理**（落缺省），
+不按开/关猜 —— 文件可能是手工编辑或跨版本写入，猜方向等于替用户做决定；严格类型判定只在路由层。这条容错
+**不产生告警**：仓内没有现成的文件层 warning 通道，为它新造一条属于扩范围，所以成因只记录在本节（`"yes"` / `1`
+这类坏值读出来就是缺省值，界面看不出差别；怀疑时对 `sync-selection.json` 本身和路由层 400 反查）。
+
+**整体覆盖语义（既有契约，未改）**：`POST /sync/selection` 是**整体覆盖写** —— 请求体缺哪个字段，落盘就用该字段的
+缺省值（`mode` 缺省 default、`sections` 缺省空、`sessionsLimit` 归一化缺省、`encrypt`/`includeSecrets` 缺省关、
+两个插件开关按上表方向）。真实 UI 恒发全量（`buildSelectionRequest` 拼全字段），所以界面走不到这条；直连 API 只传
+单个字段会重置其余开关。本次只补文档，不改写语义。
+

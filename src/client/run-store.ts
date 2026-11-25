@@ -934,7 +934,7 @@ export function toPersistedState(state: StoreState): PersistedState {
     sessionsInclude: [...c.sessionsInclude], // 显式点名清单（非敏感；空 = 「最新 N 个」模式）
     encrypt: c.encrypt,
     includeSecrets: c.includeSecrets,
-    deletePlugins: c.deletePlugins, // issue 132：用户配置、非敏感，必须落盘
+    deletePlugins: c.deletePlugins, installPlugins: c.installPlugins, // issue 132/152：用户配置、非敏感，必须落盘（丢了 = 重启后静默翻转成缺省）
     selectedSnapshotId: c.selectedSnapshotId,
     // 快照列表按值复制，避免落盘对象与运行时切片共享可变数组
     snapshots: [...c.snapshots],
@@ -1571,6 +1571,7 @@ export class RunStore {
               encrypt: legacySync['encrypt'] === true,
               includeSecrets: legacySync['includeSecrets'] === true,
               deletePlugins: legacySync['deletePlugins'] === true, // 旧载荷无此字段 → 缺省关（破坏性操作必须显式开启）
+              installPlugins: legacySync['installPlugins'] !== false, // 与上一行**刻意相反**：缺字段 → 开（改造前恢复就尽力装/升级插件）
               selectedSnapshotId: typeof legacySync['selectedSnapshotId'] === 'string'
                 ? legacySync['selectedSnapshotId']
                 : '',

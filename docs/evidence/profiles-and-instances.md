@@ -11,6 +11,15 @@
 
 - **`desktop` 是 Electron 独占保留档案**：普通 CLI 对 `--profile desktop` 无条件拒绝（`rejectElectronProfile`），**唯一入口**是桌面端自带的 `@deepseek-ai/dsh-desktop-host/lib/cli.js`（`manageDesktopProfile: true`）→ 载体识别 `src/utils/desktop-carrier.ts`、接线 `core/plugin-cli.ts` 的 `dshArgv(profile)`（补 `ELECTRON_RUN_AS_NODE=1`；认不到则失败分类 `desktop-profile-reserved`）。「当前 DSH 版本」只能从 `profileContext.installAnchor` 取（`resolveDshVersion`），按磁盘猜必错。**启动 / 删除 / 改名一律以 `managedProfile` 拒绝**（`classifyShape` 会把 desktop 判成 web —— 只看形态会误放行启动）。安装失败提示里的 profile 必须与实际安装目标同源（`ctx.target.profile ?? resolveProcessProfileName()`）。
 
+## 桌面端载体有两种安装布局，判据两条必须同时满足（#151 / #153，源码 + issue 回报 argv）
+
+- **规则一句话**：宿主入口的**末段**必须是 `host.js` / `index.js`（`.js`/`.cjs`/`.mjs`）**且**父链里含 `app.asar` 或 `dsh-desktop-host` 段 —— 两条同时满足才认（`isDesktopHostEntry`）；认出来之后再探**同目录**的 `desktop-cli.js` → `cli.js`，都探不到才返回 `null`（回落普通 `dsh` CLI）。
+- 真机 argv（旧布局，`@deepseek-ai/dsh-desktop-host` 时代，issue #151 回报）：`process.argv[1]` = `resources/app/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/index.js`，同目录有 `cli.js`；载体 `nodeArgs` = `[]`（不前置参数）。
+- 真机 argv（新布局，DSH Desktop **2.0.24-next**，issue #151 回报）：`process.argv[1]` = `resources/app.asar/lib/host.js`，同目录有 `desktop-cli.js`；载体 `nodeArgs` = `['--expose-internals']`（`desktop-cli.js` 需要它，`cli.js` 不需要）。`app.asar` 内这一版已没有 `dsh/node_modules/@deepseek-ai/dsh-desktop-host` 那层路径。
+- 负例：`argv1` 是 `cli.js`（或 `desktop-cli.js`）而不是上面那两个入口文件 ⇒ **不认**、返回 `null`；`<tmp>/lib/host.js` 这种父链里既无 `app.asar` 也无 `dsh-desktop-host` 的路径同样返回 `null`（只看文件名会误伤普通 `dsh web`）。布局按**实际探到的入口**判，不按路径里有没有 `app.asar` 判：同一个 `app.asar` 位置若只探到 `cli.js`，仍给空 `nodeArgs`。
+- 未识别的后果不是静默降级：普通 `dsh` CLI 对 `--profile desktop` 恒报 `desktop-profile-reserved`（`core.pluginCli.desktopProfileReserved`），插件安装 / 升级 / 卸载全部失败 —— 桌面端「认不出载体」= 插件通道整体不可用（#153）。
+- 实现与用例：`src/utils/desktop-carrier.ts` 的 `isDesktopHostEntry` / `resolveDesktopCarrier`；`src/utils/desktop-carrier.test.ts` 的 `resolveDesktopCarrier：old-layout（dsh-desktop-host 主入口 + 同目录真实存在的 cli.js），nodeArgs 为空数组`（:36）、`resolveDesktopCarrier：new-layout（app.asar/lib/host.js + 同目录 desktop-cli.js）→ 前置参数含 --expose-internals`（:55）、`resolveDesktopCarrier：negative-non-host（<tmp>/lib/host.js 父链里既无 app.asar 也无 dsh-desktop-host）→ null`（:77）、`resolveDesktopCarrier：非桌面宿主 → null（不猜、不误伤普通 dsh web）`（:90，内含 `argv1 是 cli.js 而不是 index.js → 不认`）。
+
 ## 复制档案 `POST /profiles/copy`
 
 - **复制档案 `POST /profiles/copy`**：① 拷完必须 `relinkCopiedTree`（`promises.cp` 只照抄链接 → 副本指向源档案；**只重指向树内链接**，判链接用 `readdir(withFileTypes).isSymbolicLink()`）；② 整档案拷贝必须走 async fs（cpSync 卡住宿主 25 s）；③ `includeNodeModules=false` 时同时跳过 `node_modules` 与 `.dsh-module-fallback`，缺依赖进回执（`warnings: ['depsNotInstalled']` + `dsh plugin --profile <副本> install`），中途失败回滚目标目录。

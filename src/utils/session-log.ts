@@ -420,3 +420,46 @@ export async function rewriteSessionLogDir(dir: string, newCwd: string): Promise
   }
   return { ok: true, rewritten: done.map((entry) => entry.abs) };
 }
+
+/**
+ * 只读：从**磁盘上的会话日志文件**解出首帧 header（只读首帧窗口，绝不整文件入内存）。
+ *
+ * 与 {@link readLogHeaderFromBytes} 同一判定：解不出就 undefined，绝不猜。窗口按需放大
+ * （64 KiB → 4 MiB），超过上限同样不给结论。导入侧旁路条目（大日志落在临时文件里）靠它
+ * 拿 header，而不必把 2 GiB 日志读进内存。
+ */
+export async function readLogHeaderFromFile(absPath: string): Promise<SessionLogHeader | undefined> {
+  if (!zstdAvailable()) return undefined;
+  let handle: Awaited<ReturnType<typeof fs.open>>;
+  try {
+    handle = await fs.open(absPath, 'r');
+  } catch {
+    return undefined;
+  }
+  try {
+    const st = await handle.stat();
+    const size = st.size;
+    let window = Math.min(FIRST_FRAME_WINDOW_BYTES, size);
+    for (;;) {
+      const buf = Buffer.alloc(window);
+      const read = await handle.read(buf, 0, window, 0);
+      const slice = buf.subarray(0, read.bytesRead);
+      const header = readLogHeaderFromBytes(slice);
+      if (header !== undefined) return header;
+      // 首帧不完整才放大窗口；头部长得像坏数据（不是 zstd / 无帧）就到此为止
+      let scan: { frames: { start: number; end: number }[]; tornStart?: number };
+      try {
+        scan = scanZstdFrames(slice, 1);
+      } catch {
+        return undefined;
+      }
+      if (scan.frames.length > 0) return undefined;
+      if (window >= size || window >= MAX_FIRST_FRAME_WINDOW_BYTES) return undefined;
+      window = Math.min(window * 4, size, MAX_FIRST_FRAME_WINDOW_BYTES);
+    }
+  } catch {
+    return undefined;
+  } finally {
+    await handle.close().catch(() => {});
+  }
+}

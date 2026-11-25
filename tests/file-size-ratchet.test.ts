@@ -39,7 +39,10 @@ const CEILINGS: Record<string, number> = {
   'src/index.ts': 3796,
   // 2213 → 2209（2026-11-14，同步缺陷 P2）：待裁决的纯状态写入下沉到 src/sync/pending-merge.ts，
   // 引擎只留 3 行委托（recordPendingMerge / pendingMergeFor / writeMergeBaseline）。
-  'src/sync/sync-engine.ts': 2209,
+  // 2209 → 2237（2026-11-25，issue #155 / D-4）：未落地分区不得回推 —— 纯逻辑全部下沉到
+  // src/sync/unlanded.ts，引擎只留接线：推进/清除判定两处调用、skipped:'all-unlanded' 两个新分支
+  // （push 与 previewPush 各一处）+ 两处类型/文档注释；拆解计划见 tech-debt #26。
+  'src/sync/sync-engine.ts': 2237,
   // 2166 → 2221（2026-11-04）：恢复面板「写盘进行中」瞬态切片 + begin/endRecoveryWrite
   // （不落盘，PersistedRecoveryState 显式 Omit 'write'），是 tech-debt #7 的修法本体。
   // 2221 → 2226（2026-11-09，issue 131）：git 子目录前缀 gitSubdir 进 sync 切片 ——
@@ -57,7 +60,10 @@ const CEILINGS: Record<string, number> = {
   // analyzeBundle 拆成「临时目录生命周期 + 带旁路的一次分析」（外层 finally 清理 + 适配器守卫）。
   // 没有可外移的纯逻辑：临时目录生命周期必须贴住「一次 analyzeBundle 调用」，
   // 旁路表必须与 files[] 同一轮循环产出（外移就得把 archive/临时目录再传两层）。
-  'src/core/analyzer.ts': 1489,
+  // 1489 → 1500（2026-11-26，P3 会话日志旁路）：executeImportPlan 自己持有旁路临时目录
+  // （原先进 analyzeBundle 就被 finally 删掉，apply 阶段会读到不存在的文件），净 +11 行。
+  // 增量是「一次调用本身的生命周期」，没有可外移的纯逻辑；缩进变化不计行数。
+  'src/core/analyzer.ts': 1500,
   'src/client/sync/SyncPanel.tsx': 1590,
   // src/cli/actions.ts 不再登记：2026-11-13 审计修复把只读事实层与写入门下沉到
   // src/cli/control-state.ts / src/cli/write-gates.ts，本文件 1610 → 1355 行，已低于 1400 阈值。

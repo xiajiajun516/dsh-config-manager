@@ -1,53 +1,128 @@
 /**
- * 推送目标选择与「冲突扣下」语义（issue #146）的单一实现。
+ * 推送目标选择与「扣下」语义（issue #146 冲突 / issue #155 未落地）的单一实现。
  *
  * 为什么单独成模块：SyncEngine 已到体量棘轮上限，而这套语义是**纯决策** ——
  * 「这轮推哪些分区 / 哪些被扣下 / 待裁决留哪些」与 IO 无关，放这里能被单测直接钉住。
  *
- * 事故背景（真机）：冲突分区在合并阶段被有意跳过（绝不把冲突内容写进本地），
- * 但推送侧原本没有任何过滤，于是「本机版本」照样被导出并覆盖远端 —— plugins 被 30 → 28 → 26 一路压小。
+ * 事故背景（真机）：
+ *  - #146：冲突分区在合并阶段被有意跳过（绝不把冲突内容写进本地），但推送侧原本没有任何过滤，
+ *    于是「本机版本」照样被导出并覆盖远端 —— plugins 被 30 → 28 → 26 一路压小。
+ *  - #155：恢复只装上了一部分插件（未生效项是刻意非致命的 `warning`）时，分区仍被整块算成 applied，
+ *    下一轮推送把「已知不完整」的本机状态推回远端 —— 21 个插件的远端被压成 18，来回横跳。
+ *    判据与状态维护在 `unlanded.ts`；本模块只负责把它并进减集。
  *
- * 三条不变量：
+ * 四条不变量：
  *  1. 过滤只在一处发生（`resolvePushTargets`），push 与 previewPush 共用同一出口 ⇒ **同一份 opts 下**
- *     预览必等于实际。跨入口的口径差只可能来自「调用方传没传 skipSections」（`undefined` = 手动不扣磁盘，
- *     空数组 = 连磁盘待裁决一起扣），契约 §7.3 有调用方对照表 —— 别再把它读成无条件不变量；
- *  2. `force: true` 不扣任何分区（强推 = 用户明确要「用本机覆盖远端」）；
- *  3. 全被扣下 ⇒ 一个分区都不上行，基线与待裁决都不动（引擎返回 `skipped:'all-conflicted'`）。
+ *     预览必等于实际。跨入口的口径差只可能来自「调用方传没传 skipSections」（`undefined` = 手动不扣磁盘
+ *     待裁决，空数组 = 连磁盘待裁决一起扣），契约 §7.3 有调用方对照表 —— 别再把它读成无条件不变量；
+ *  2. **未落地（unlanded）是独立来源**：它不看 `skipSections` 传没传，也不看 `force` —— 手动推送、
+ *     强推、自动同步三种入口都要扣（用已知不完整的本机状态覆盖远端正是 #155 的伤害本身）；
+ *  3. `force: true` 清空的是**冲突类** held（`pendingMerge` 与调用方点名），不清 unlanded；
+ *  4. 全被扣下 ⇒ 一个分区都不上行，基线与待裁决都不动；原因分两种，绝不混说：
+ *     `skipped:'all-conflicted'`（还在等裁决）与 `skipped:'all-unlanded'`（上一轮没落地）。
  */
+import { registerMessageCatalog } from '../core/engine-locale.ts'
+import type { MsgFunc } from '../core/messages.ts'
 import type { ConfigAdapter } from '../core/types.ts'
 import type { SectionId } from '../schema/types.ts'
 import type { PendingMerge } from './sync-state.ts'
+// 只借类型（`verbatimModuleSyntax` ⇒ 编译期擦除，不与 sync-engine 形成运行时环）
+import type { SyncPushPreview, SyncPushReport } from './sync-engine.ts'
+
+/**
+ * 本轮要扣下（held）的分区，按**来源**分开记 —— 只为了在「整轮扣下」时说清为什么
+ * （用户据此决定该去裁决冲突，还是该重新合并让分区干净落地）。真正用于过滤的只有 `held`。
+ */
+export interface HeldSections {
+  /** 本轮必须扣下的分区 = 调用方点名 ∪ 磁盘待裁决 ∪ 未落地（三者求并集）——**只用于减集** */
+  held: ReadonlySet<SectionId>
+  /**
+   * 其中**冲突类**：磁盘 `pendingMerge.sections` —— 真正的「仍在等裁决」。
+   * 推送侧的隔离分支（沿用远端被扣分区）只许吃它（issue #155 审计 AUD-S3-1）；调用方点名的分区
+   * 属于「调用方自己的决定」，不是待裁决，所以不进这一格。
+   */
+  conflicted: ReadonlySet<SectionId>
+  /** 其中**未落地**（`unlandedSections`）：与冲突无关，永远扣下、永远不进隔离分支 */
+  unlanded: ReadonlySet<SectionId>
+  /** 未落地里不与冲突类重叠的部分（可观测性用；判定不要靠它反推） */
+  unlandedOnly: ReadonlySet<SectionId>
+  /**
+   * 其中**正在被写**（`applyingSections`，ADV-1）：只进「恒扣」集合 —— 与本轮 unlanded 同一条纪律
+   * （不进冲突/隔离/继承分支）。语义不同：unlanded 是「已尝试且没落地」，这是「正在写」。
+   */
+  applying: ReadonlySet<SectionId>
+  /**
+   * 状态读失败（`load` 抛错）。**必须**由调用方变成结构化错误码 + 一句文案：
+   * 曾经的降级（「读不到就只扣点名」）在 push 主链上从未生效 —— 引擎紧接着又 `await loadState()`
+   * 吃到同一个被记忆化的 reject，于是 push 抛裸 `SyntaxError` 而 preview 报 `ok:true`（ADV-5）。
+   */
+  stateReadFailed: boolean
+}
 
 /**
  * 本轮推送目标：真正上行的分区 + 被扣下（held）的分区 —— 两者互斥、合起来 = 全部候选。
- * 词汇统一：`held` = 仍在等裁决、本轮必须扣下的分区（对应引擎选项 `skipSections` 的入参语义）。
+ * 词汇统一：`held` = 本轮必须扣下的分区（对应引擎选项 `skipSections` 的入参语义）。
  */
 export interface PushTargets {
   targets: ConfigAdapter[]
   held: SectionId[]
+  /** `held` 里属于**冲突类**的分区（隔离分支只许吃它） */
+  heldConflicted: SectionId[]
+  /**
+   * `held` 里属于**恒扣**来源的分区 = `held ∩ (unlanded ∪ applying)`（不减点名/冲突：点名与 unlanded
+   * 重叠时它仍是「没落地」，整轮扣下的原因照旧是 unlanded —— 审计 AUD-S3-2）。
+   * applying 也在这里：它同样会被排除在上传之外，远端那份旧副本照样会消失，
+   * `unlandedDroppedByUpload` 是唯一防线（ADV-1；冲突类的隔离分支仍然只吃 `heldConflicted`）。
+   */
+  heldUnlanded: SectionId[]
 }
 
 /**
- * 本轮要扣下（held）的分区集合 = 调用方点名的分区 ∪ 磁盘上**仍在等裁决**的分区（`force` 时不扣：强推就是明确覆盖远端）。
- * 触发条件是「调用方传了 `skipSections`」而不是「传了非空数组」：自动同步本轮没判出新冲突时也必须
- * 传空数组 —— 磁盘上上一轮留下的待裁决照样要扣下（否则任何一轮别的分区有改动就把它推上去，#146 复发）。
- * 不传（`undefined`）= 手动推送：照旧不受历史待裁决影响。
- * 读不到状态 ⇒ 只扣点名的分区（不猜），但绝不因此放行点名要扣的那些。
+ * 本轮要扣下（held）的分区集合，三个来源各算各的：
+ *
+ * - **调用方点名**（`skipSections`）：传了就扣；`force` 时与磁盘待裁决一起让路（用户明确覆盖）。
+ * - **磁盘待裁决**（`pendingMerge.sections`）：只在「调用方传了 `skipSections`」且非 `force` 时并进来。
+ *   触发条件是「传没传」而不是「空不空」：自动同步本轮没判出新冲突时也必须传空数组 —— 磁盘上上一轮
+ *   留下的待裁决照样要扣下（否则任何一轮别的分区有改动就把它推上去，#146 复发）。不传（`undefined`）
+ *   = 手动推送：照旧不受历史待裁决影响（历史语义，不许改）；
+ * - **未落地**（`unlandedSections`，issue #155）：**永远**并进来 —— 传没传 `skipSections`、是不是
+ *   `force` 都不影响。它与冲突无关，是「本机状态已知不完整」的独立事实。
+ *
+ * 读不到状态 ⇒ 只扣点名的分区（不猜），但绝不因此放行点名要扣的那些。**同时**把「读失败」作为结构化
+ * 事实回传（`stateReadFailed`）：降级到这里就结束，调用方必须据此给出错误码 + 文案，别让它变回裸异常。
  */
 export async function resolveHeldSections(
   opts: { force?: boolean; skipSections?: readonly SectionId[] },
-  load?: () => Promise<{ pendingMerge?: PendingMerge }>,
-): Promise<ReadonlySet<SectionId>> {
-  if (opts.force === true || opts.skipSections === undefined) return new Set<SectionId>()
-  const held = new Set<SectionId>(opts.skipSections)
+  load?: () => Promise<{ pendingMerge?: PendingMerge; unlandedSections?: SectionId[]; applyingSections?: SectionId[] }>,
+): Promise<HeldSections> {
+  const forced = opts.force === true
+  // force = 用户明确覆盖：冲突类的两个来源（点名 + 磁盘待裁决）一起让路；unlanded 不在其中。
+  const named = forced ? new Set<SectionId>() : new Set<SectionId>(opts.skipSections ?? [])
+  const conflicted = new Set<SectionId>()
+  const unlanded = new Set<SectionId>()
+  const applying = new Set<SectionId>()
+  let stateReadFailed = false
   if (load !== undefined) {
     try {
-      for (const id of (await load()).pendingMerge?.sections ?? []) held.add(id)
+      const state = await load()
+      for (const id of state.unlandedSections ?? []) unlanded.add(id)
+      // ADV-1：正在写盘的分区是**恒扣**来源 —— 与本轮 unlanded 同一条纪律（force / 手动都不放行）。
+      for (const id of state.applyingSections ?? []) applying.add(id)
+      // force / 手动推送（undefined）不扣**磁盘待裁决** —— 语义只属于冲突这一类，别扩展到 unlanded。
+      if (!forced && opts.skipSections !== undefined) {
+        for (const id of state.pendingMerge?.sections ?? []) conflicted.add(id)
+      }
     } catch {
-      // 读不到就只扣点名分区
+      // 读不到就只扣点名分区（并把「读不到」交给调用方说清楚）
+      stateReadFailed = true
     }
   }
-  return held
+  const held = new Set<SectionId>([...named, ...conflicted, ...unlanded, ...applying])
+  const unlandedOnly = new Set<SectionId>()
+  for (const id of unlanded) {
+    if (!conflicted.has(id)) unlandedOnly.add(id)
+  }
+  return { held, conflicted, unlanded, unlandedOnly, applying, stateReadFailed }
 }
 
 /**
@@ -58,7 +133,7 @@ export function resolvePushTargets(
   portable: readonly ConfigAdapter[],
   optIn: readonly ConfigAdapter[],
   sections: readonly SectionId[] | undefined,
-  held: ReadonlySet<SectionId> | undefined,
+  held: HeldSections | undefined,
   onSkipNonPortable: (id: SectionId) => void,
 ): PushTargets {
   const all: ConfigAdapter[] = []
@@ -73,11 +148,39 @@ export function resolvePushTargets(
       else all.push(adapter)
     }
   }
-  if (held === undefined || held.size === 0) return { targets: all, held: [] }
+  const heldSet = held?.held
+  if (heldSet === undefined || heldSet.size === 0) return { targets: all, held: [], heldConflicted: [], heldUnlanded: [] }
+  const conflictedSet = held?.conflicted ?? new Set<SectionId>()
+  const unlandedSet = held?.unlanded ?? new Set<SectionId>()
+  // ADV-1：正在写的分区也是「恒扣」，同样必须进 heldUnlanded（否则上传会静默抹掉远端那份）。
+  const applyingSet = held?.applying ?? new Set<SectionId>()
+  const heldIds = all.filter((a) => heldSet.has(a.id)).map((a) => a.id)
   return {
-    targets: all.filter((a) => !held.has(a.id)),
-    held: all.filter((a) => held.has(a.id)).map((a) => a.id),
+    targets: all.filter((a) => !heldSet.has(a.id)),
+    held: heldIds,
+    heldConflicted: heldIds.filter((id) => conflictedSet.has(id)),
+    heldUnlanded: heldIds.filter((id) => unlandedSet.has(id) || applyingSet.has(id)),
   }
+}
+
+/**
+ * 未落地分区会不会因为这次上传而从远端消失（issue #155 审计 AUD-S3-1）。
+ *
+ * 上传的快照只装 `targets`：被扣下的分区不在里面 ⇒ 远端最新快照里**这些分区的旧副本会一起消失**。
+ * 冲突类 held 有隔离分支（沿用远端那份），未落地没有 —— 所以只要远端带着一个我们从未合并过的版本
+ * （远端 hash ≠ 本机基线），就必须整轮拒绝，宁可多 hold，绝不抹掉远端数据。
+ * 返回值为「会被抹掉」的分区（空 = 不拦）。
+ */
+export function unlandedDroppedByUpload(
+  heldUnlanded: readonly SectionId[],
+  remoteSectionHashes: Readonly<Partial<Record<SectionId, string>>>,
+  baseline: Readonly<Partial<Record<SectionId, { hash: string }>>>,
+): SectionId[] {
+  return heldUnlanded.filter((sid) => {
+    const remoteHash = remoteSectionHashes[sid]
+    if (remoteHash === undefined) return false
+    return remoteHash !== baseline[sid]?.hash
+  })
 }
 
 /**
@@ -100,3 +203,97 @@ export async function pendingMergeAfterPush(
     return undefined
   }
 }
+
+/** push / previewPush 各自的文案键（键在下面这个目录里，两个入口说法不同、分派规则相同）。 */
+export interface HeldReasonKeys {
+  conflicted: string
+  unlanded: string
+  named: string
+}
+
+export interface HeldReason {
+  skipped: 'all-conflicted' | 'all-unlanded'
+  message: string
+  warnings: string[]
+}
+
+export const HELD_REASON_KEYS: Record<'push' | 'preview', HeldReasonKeys> = {
+  push: { conflicted: 'sync.pushSkipConflicted', unlanded: 'sync.pushSkipUnlanded', named: 'sync.pushSkipNamed' },
+  preview: { conflicted: 'sync.pushAllConflicted', unlanded: 'sync.pushAllUnlanded', named: 'sync.pushAllNamed' },
+}
+
+/**
+ * 「整轮扣下」按**来源**分派的唯一实现（审计 AUD-S3R2-4/-5）：文案键 push 与 previewPush 各一套，
+ * 分派规则只此一份 —— 否则两个入口迟早在「混合局面列谁的分区」上再次分叉（issue #146「预览必等于实际」）。
+ *
+ * 规则：哪一侧非空就只说哪一侧，且 `sections` 只列自己那一侧（点名与冲突重叠时不许把对方写进别人的句子）；
+ * 两侧都空 ⇒ 纯点名（`skipSections` 命中全部候选），必须说「被点名跳过」，绝不许冒用「仍待裁决」。
+ */
+export function explainFullyHeld(
+  held: readonly SectionId[],
+  heldConflicted: readonly SectionId[],
+  heldUnlanded: readonly SectionId[],
+  keys: HeldReasonKeys,
+  msg: MsgFunc,
+): HeldReason {
+  const warnings: string[] = []
+  if (heldConflicted.length > 0) warnings.push(msg(keys.conflicted, { sections: heldConflicted.join(', ') }))
+  if (heldUnlanded.length > 0) warnings.push(msg(keys.unlanded, { sections: heldUnlanded.join(', ') }))
+  if (warnings.length === 0) warnings.push(msg(keys.named, { sections: held.join(', ') }))
+  // 只有「零冲突类」才报 all-unlanded；混合与纯点名沿用 all-conflicted（客户端只有这两档，见 sync-view）。
+  const skipped = heldConflicted.length === 0 && heldUnlanded.length > 0 ? 'all-unlanded' : 'all-conflicted'
+  return { skipped, message: warnings.join('; '), warnings }
+}
+
+/**
+ * 状态读不出的**结构化**错误码（ADV-5）：push 与 previewPush 必须同码同文案。
+ *
+ * 事故形态：`resolveHeldSections` 的 `catch{}` 承诺「读不到状态 ⇒ 只扣点名」，但引擎紧接着又
+ * `await loadState()` 吃到同一个被 `memoAsync` 记忆化的 reject —— 于是 push 抛裸 `SyntaxError`
+ * （fail-closed 只是碰巧：增量 0），同一个盘面下 preview 却报 `ok:true, skipped:null`。
+ * 修法：读失败在 `resolveHeldSections` 里变成 `stateReadFailed` 这一条**事实**，由调用方一次性
+ * 翻成同一个错误码 + 同一句文案（两边都零远端写入），绝不再抛裸异常、也绝不一边 ok 一边抛。
+ */
+export const STATE_READ_FAILED = 'state-read-failed'
+
+/** 两个入口共用的那一句文案（同键 ⇒ 逐字相同，测试逐字比对）。 */
+export function stateReadFailureMessage(msg: MsgFunc): string {
+  return msg('sync.pushStateReadFailed')
+}
+
+/** push 的结构化失败结果（零远端写入、零基线变化）。 */
+export function pushStateReadFailure(msg: MsgFunc): SyncPushReport {
+  const message = stateReadFailureMessage(msg)
+  return { ok: false, errorCode: STATE_READ_FAILED, snapshotId: '', sections: [], warnings: [message], message }
+}
+
+/** previewPush 的结构化失败结果：与 push 同码同文案，只多带它已有的两个回显字段。 */
+export function previewStateReadFailure(
+  msg: MsgFunc,
+  meta: { encrypted: boolean; credentialsIncluded: boolean },
+): SyncPushPreview {
+  return {
+    ok: false,
+    errorCode: STATE_READ_FAILED,
+    sections: [],
+    remoteSnapshotCount: 0,
+    encrypted: meta.encrypted,
+    credentialsIncluded: meta.credentialsIncluded,
+    message: stateReadFailureMessage(msg),
+  }
+}
+
+const zh = {
+  'sync.pushSkipNamed': '已跳过本轮推送：{sections} 由本轮调用方点名跳过（未上传、未改动基线）',
+  'sync.pushAllNamed': '没有可推送的分区：{sections} 由本轮调用方点名跳过（未上传、未改动基线）',
+  'sync.pushStateReadFailed': '读不到同步状态（sync-state.json 损坏或被截断）：本轮既不推送也不改动基线，请先修复或移走该文件再重试',
+}
+const en: Record<keyof typeof zh, string> = {
+  'sync.pushSkipNamed':
+    'Push skipped for this round: the caller named {sections} to be skipped (nothing uploaded, baseline untouched)',
+  'sync.pushAllNamed':
+    'Nothing to push: the caller named {sections} to be skipped (nothing uploaded, baseline untouched)',
+  'sync.pushStateReadFailed':
+    'The sync state could not be read (sync-state.json is corrupt or truncated): nothing is pushed and the baseline is left untouched — fix or move that file away, then retry',
+}
+registerMessageCatalog({ id: 'sync-push-skip', zh, en })

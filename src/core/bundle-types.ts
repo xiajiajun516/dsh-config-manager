@@ -51,6 +51,11 @@ export interface AnalyzedBundle extends Bundle {
   sessionFormats: ResolvedSessionFormats | null;
   /** P3：会话逐条比对（同样只跑一次，三方共用；本机读不到会话目录时为 null） */
   sessionCompare: SessionCompareSummary | null;
+  /**
+   * P3：落盘旁路表（相对路径 → 临时文件）。只在**本次分析**内有效 —— 执行路径必须让临时
+   * 目录活到 apply 结束（见 executeImportPlan 的 externalDir 生命周期）。
+   */
+  externalEntries?: ReadonlyMap<string, { path: string; size: number }>;
   adapterItems: PlanItem[];
   adapterIssues: string[];
 }

@@ -30,8 +30,8 @@ export function PushPreviewCard({ preview, t, uiT, sectionName }: {
   return (
     <div>
       <Banner kind="info">{view.headline}</Banner>
-      {/* all-conflicted 时引擎早退、根本没列远端（remoteSnapshotCount 恒 0）—— 当成「首次基线」会骗人 */}
-      {view.remoteSnapshotCount === 0 && !view.allConflicted && (
+      {/* heldReason 非空时引擎早退、根本没列远端（remoteSnapshotCount 恒 0）—— 当成「首次基线」会骗人 */}
+      {view.remoteSnapshotCount === 0 && view.heldReason === null && (
         <Banner kind="warn">{t('syncflow.pushFirstBaseline')}</Banner>
       )}
       {view.encryptedHint !== '' && <Banner kind="warn">{view.encryptedHint}</Banner>}

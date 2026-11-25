@@ -40,6 +40,7 @@ import {
 import { readFileChunked } from '../utils/fs-read-large.ts';
 import { applyItemResolution } from './conflict-decisions.ts';
 import { workspaceRootMappings } from './import-planning.ts';
+import { planItemsNeedRestart, toIneffectiveItems } from './analyzer-ineffective.ts';
 import {
   resolveSessionCompare, resolveSessionFormats, sessionCompareWarnings,
   sessionFormatWarnings,
@@ -478,6 +479,7 @@ export class Analyzer {
 
   private async analyzeBundleWith(bundle: Bundle, externalDir: string | null): Promise<AnalyzedBundle> {
     const extraction = await this.extractSections(bundle, externalDir);
+    const externalEntries = extraction.externalEntries;
     const { sections } = extraction;
     const { manifest } = bundle;
 
@@ -526,7 +528,7 @@ export class Analyzer {
     // 会话格式体检只跑一次：告警、计划项标记、ImportAnalysis 摘要共用（探针要解首帧，别重复跑）。
     const sessionFormats = resolveSessionFormats(sections, this.sessionFormatProbe, this.ctx.sessionFormatVersion);
     // P3：同名会话逐条比对（只读；包内日志要解码 → 走 sessions adapter 的字节能力）
-    const sessionCompare = await resolveSessionCompare(sections, this.adapters, this.ctx);
+    const sessionCompare = await resolveSessionCompare(sections, this.adapters, this.ctx, extraction.externalEntries);
 
     // SEC-05：会落盘的文件分区条目必须在校验表内（表外条目此前照样被原样写进目标目录）。
     // 阻断结果就在计划项自己身上（kind:'Error' + description），不另存一份名单（单一事实）。
@@ -549,6 +551,7 @@ export class Analyzer {
       ],
       sessionFormats,
       sessionCompare,
+      ...(externalEntries !== undefined && externalEntries.size > 0 ? { externalEntries } : {}),
       adapterItems,
       adapterIssues,
     };
@@ -798,7 +801,7 @@ export class Analyzer {
       .filter((i) => i.kind === 'MissingSecret')
       .map((i) => ({ ref: i.id.replace(/^secret:/, ''), required: true }));
 
-    const needsRestart = planItems.some((i) => i.kind === 'Install' || (i.adapter === 'mcp' && i.kind !== 'Skip' && i.kind !== 'Warning'));
+    const needsRestart = planItemsNeedRestart(planItems);
 
     const estimatedActions = {} as ImportPlan['estimatedActions'];
     for (const item of planItems) {
@@ -864,442 +867,451 @@ export class Analyzer {
     // 写盘入口一律 refresh：**不复用**跨请求缓存，绝不能拿「几分钟前校验过」的结果去改用户数据
     // （校验通过之后、真正写盘之前归档被换掉，是这条路径必须自己关掉的窗口）。
     const bundle = await this.loadBundle(zipPath, 'refresh');
-    const analyzed = await this.analyzeBundle(bundle);
-    applyMappingsToSections(analyzed.sections, plan.pathMappings, this.fileCollectionIds());
+    // P3：旁路临时文件必须活到「执行」结束 —— 计划里的 externalEntries 指向这里，
+    // 分析结束就删会让 applyItem 拿到不存在的路径（P2 的 execute 路径缺陷）。
+    const externalDir = bundle.archive.isFileBacked
+      ? await fs.mkdtemp(path.join(os.tmpdir(), `dcm-import-${randomBytes(6).toString('hex')}-`))
+      : null;
+    try {
+      const analyzed = await this.analyzeBundleWith(bundle, externalDir);
+      applyMappingsToSections(analyzed.sections, plan.pathMappings, this.fileCollectionIds());
 
-    // 10. 用户确认（安全阀：不确认绝不动数据）
-    if (opts.confirm !== true) {
-      throw new ImportNotConfirmedError(this.msg);
-    }
-
-    // 10b. 加密不变量：加密备份必须已成功解密（decryptedCredentials 由宿主用备份密码
-    // 解开 security/secrets.enc 后注入）。未解密（undefined）一律拒绝执行——
-    // 不允许把加密凭据静默降级为「缺凭据照常导入」，否则加密备份与普通备份无区别。
-    if (bundle.manifest.security.encrypted && opts.decryptedCredentials === undefined) {
-      throw new Error(this.msg('import.encryptedPasswordRequired'));
-    }
-
-    const importCtx: ImportContext = {
-      manifest: bundle.manifest,
-      targetPlatform: this.ctx.platform,
-      target: this.ctx,
-      sections: analyzed.sections,
-      pathMappings: plan.pathMappings,
-      resolutions: {},
-      secretInputs: opts.secretInputs ?? {},
-      decryptedCredentials: opts.decryptedCredentials,
-      log: this.ctx.log,
-      msg: this.msg,
-      onLog: opts.onLog,
-    };
-
-    // 11. 快照（强制：导入前必须先备份将被修改的目标）。
-    //     Phase 4：宿主注入 snapshotBinding 时，把 op-bound 元数据写入快照，并立即绑定 journal
-    //     （SNAPSHOT_CREATED），保证「快照 durable+verified 且 journal 已知」先于首个 mutation。
-    const snapshot = await createSnapshot({
-      ctx: this.ctx,
-      plan,
-      sourceZip: zipPath,
-      store: this.snapshotStore,
-      adapters: this.adapters,
-      operationId: opts.snapshotBinding?.operationId,
-      operationType: opts.snapshotBinding?.operationType,
-      environmentFingerprint: opts.snapshotBinding?.environmentFingerprint,
-      ownerInstanceId: opts.snapshotBinding?.ownerInstanceId,
-    });
-    if (opts.snapshotBinding !== undefined) {
-      await opts.snapshotBinding.bindSnapshot(snapshot.id);
-      // 首个 destructive side effect 前：SNAPSHOT_CREATED→APPLYING（在首个 applyOne 之前调 markApplying）
-      await opts.snapshotBinding.markApplying();
-    }
-
-    // P2-B（Phase 8）：逐计划项 WAL 预登记。将产生真实 side effect 的项在 apply 之前
-    // 记为 planned（文件类带 beforeFp），使 crash 中途可按「仍 planned ⇒ 未应用」保守判定；
-    // 非文件项 external=true（不可证明 → reconcile 恒 needs-attention，安全边界不放宽）。
-    const sb = opts.snapshotBinding;
-    const beforeFpByItem = new Map<string, string | null>();
-    if (sb?.recordStep !== undefined) {
-      for (const item of plan.items) {
-        if (!this.shouldJournalStep(item)) continue;
-        let rel: string | null = null;
-        let beforeFp: string | null = null;
-        if (Analyzer.fileRelFor(item, importCtx.target.profile) !== null) {
-          rel = Analyzer.fileRelFor(item, importCtx.target.profile) as string;
-          beforeFp = await this.fileFp(importCtx, item);
-        }
-        beforeFpByItem.set(item.id, beforeFp);
-        await sb.recordStep({
-          id: item.id,
-          adapter: item.adapter,
-          kind: item.kind,
-          ref: rel !== null ? resolveFileTarget(importCtx.target, item.adapter, item.target?.ref ?? '') : '',
-          external: rel === null,
-          status: 'planned',
-          beforeFp,
-          afterFp: null,
-        });
+      // 10. 用户确认（安全阀：不确认绝不动数据）
+      if (opts.confirm !== true) {
+        throw new ImportNotConfirmedError(this.msg);
       }
-    }
 
-    const executed: ExecutedItem[] = [];
-    const warnings: string[] = [...bundle.zipWarnings, ...bundle.migrationWarnings, ...analyzed.sectionWarnings];
-    warnings.push(...this.secretsPayloadWarnings(bundle.manifest, opts.decryptedCredentials));
-    let needsRestart = plan.needsRestart;
-    let anyFailed = false;
-    /** 用户终止已在**安全点**生效（项边界；当前项已完整结束）。 */
-    let cancelled = false;
-    /** 终止后用户的处置选择（null = 尚未询问）。 */
-    let cancelDecision: 'rollback' | 'keep' | null = null;
-    /** 保留分支已标记（决定快照状态与结果字段）。 */
-    let keptPartial = false;
-    let bootSafety: BootSafetyReport | null = null;
-
-    /**
-     * 安全点取消：只在**计划项边界**调用（当前项已完整 applyOne 结束）。
-     * 绝不中途 abort 单项 —— 那会把「半装插件 / 半写文件」留在盘上，正是本功能要避免的。
-     * 决策通道失败 / 抛错 → 一律按 rollback（安全侧），绝不把「已知结论」换成异常。
-     */
-    const requestCancel = async (): Promise<void> => {
-      cancelled = true;
-      try {
-        opts.onLog?.(this.msg('import.cancelRequested'));
-      } catch { /* 日志埋点失败不影响终止 */ }
-      let decision: 'rollback' | 'keep' = 'rollback';
-      try {
-        decision = (await opts.onCancelDecision?.()) ?? 'rollback';
-      } catch (err) {
-        this.ctx.log.warn(`终止决策通道失败，按安全侧默认回滚: ${err instanceof Error ? err.message : String(err)}`);
-        decision = 'rollback';
+      // 10b. 加密不变量：加密备份必须已成功解密（decryptedCredentials 由宿主用备份密码
+      // 解开 security/secrets.enc 后注入）。未解密（undefined）一律拒绝执行——
+      // 不允许把加密凭据静默降级为「缺凭据照常导入」，否则加密备份与普通备份无区别。
+      if (bundle.manifest.security.encrypted && opts.decryptedCredentials === undefined) {
+        throw new Error(this.msg('import.encryptedPasswordRequired'));
       }
-      cancelDecision = decision === 'keep' ? 'keep' : 'rollback';
-    };
 
-    // 12. 分阶段执行
-    const byAdapter = new Map<SectionId, PlanItem[]>();
-    for (const item of plan.items) {
-      const list = byAdapter.get(item.adapter) ?? [];
-      list.push(item);
-      byAdapter.set(item.adapter, list);
-    }
-    const totalItems = APPLY_ORDER.reduce((sum, id) => sum + (byAdapter.get(id)?.length ?? 0), 0);
-    let itemIndex = 0;
+      const importCtx: ImportContext = {
+        manifest: bundle.manifest,
+        targetPlatform: this.ctx.platform,
+        target: this.ctx,
+        sections: analyzed.sections,
+        ...(analyzed.externalEntries !== undefined ? { externalEntries: analyzed.externalEntries } : {}),
+        pathMappings: plan.pathMappings,
+        resolutions: {},
+        secretInputs: opts.secretInputs ?? {},
+        decryptedCredentials: opts.decryptedCredentials,
+        log: this.ctx.log,
+        msg: this.msg,
+        onLog: opts.onLog,
+      };
 
-    const extrasGate = extrasWriteGate(plan.items, this.ctx);
+      // 11. 快照（强制：导入前必须先备份将被修改的目标）。
+      //     Phase 4：宿主注入 snapshotBinding 时，把 op-bound 元数据写入快照，并立即绑定 journal
+      //     （SNAPSHOT_CREATED），保证「快照 durable+verified 且 journal 已知」先于首个 mutation。
+      const snapshot = await createSnapshot({
+        ctx: this.ctx,
+        plan,
+        sourceZip: zipPath,
+        store: this.snapshotStore,
+        adapters: this.adapters,
+        operationId: opts.snapshotBinding?.operationId,
+        operationType: opts.snapshotBinding?.operationType,
+        environmentFingerprint: opts.snapshotBinding?.environmentFingerprint,
+        ownerInstanceId: opts.snapshotBinding?.ownerInstanceId,
+      });
+      if (opts.snapshotBinding !== undefined) {
+        await opts.snapshotBinding.bindSnapshot(snapshot.id);
+        // 首个 destructive side effect 前：SNAPSHOT_CREATED→APPLYING（在首个 applyOne 之前调 markApplying）
+        await opts.snapshotBinding.markApplying();
+      }
 
-    for (const adapterId of APPLY_ORDER) {
-      const adapter = this.adapters.find((a) => a.id === adapterId);
-      if (!adapter) continue;
-      // 终止已在上一分区的边界生效：不再开新分区（已跑到这里的分区仍会做下方收尾）
-      if (cancelled) break;
-      for (const item of byAdapter.get(adapterId) ?? []) {
-        // 安全点：每项**开始之前**检查终止信号 —— 当前项要么完整跑完、要么根本没开始，
-        // 绝不留下半截项（半装插件 / 半写文件）。
-        if (!cancelled && opts.cancelSignal?.aborted === true) await requestCancel();
-        if (cancelled) break;
-        // 每项一个 AbortController：宿主可 abort「当前项」（用户跳过当前插件）→
-        // 该项子进程被杀、标记为 user-skipped；不影响后续项执行。
-        const controller = new AbortController();
-        importCtx.signal = controller.signal;
-        // m1 埋点：每开始一个计划项上报（UI 显示「正在执行项 X」/ 判定跳过按钮）
-        const startIndex = itemIndex + 1;
-        try {
-          opts.onItemStart?.({ adapter: item.adapter, index: startIndex, total: totalItems, detail: item.id });
-        } catch {
-          // 埋点回调失败不影响导入执行
-        }
-        const outcome = extrasGate.rescueRefuses && item.adapter === 'extras' && item.kind !== 'Error' && planItemWritesTarget(item)
-          ? refusalOutcome(this.msg, item)
-          : await this.applyOne(adapter, item, importCtx);
-        importCtx.signal = undefined;
-        // m1 埋点：每完成一个计划项上报（真实进度；onItem 抛错不得中断导入）
-        itemIndex += 1;
-        try {
-          opts.onItem?.({
-            adapter: item.adapter,
-            index: itemIndex,
-            total: totalItems,
-            status: outcome.executed.status,
-            detail: item.id,
-          });
-        } catch {
-          // 埋点回调失败不影响导入执行（进度是尽力而为）
-        }
-        executed.push(outcome.executed);
-        // P2-B（Phase 8）：逐项更新 journal step。文件类成功 → done + afterFp（reconcile 可判
-        // recovered）；失败/warning/跳过 → 无不可靠 afterFp（attention/skipped → 保守 needs-attention）。
-        if (sb?.recordStep !== undefined && beforeFpByItem.has(item.id)) {
-          const rel = Analyzer.fileRelFor(item, importCtx.target.profile);
-          let afterFp: string | null = null;
-          if (rel !== null && outcome.executed.status === 'ok') {
-            afterFp = await this.fileFp(importCtx, item);
+      // P2-B（Phase 8）：逐计划项 WAL 预登记。将产生真实 side effect 的项在 apply 之前
+      // 记为 planned（文件类带 beforeFp），使 crash 中途可按「仍 planned ⇒ 未应用」保守判定；
+      // 非文件项 external=true（不可证明 → reconcile 恒 needs-attention，安全边界不放宽）。
+      const sb = opts.snapshotBinding;
+      const beforeFpByItem = new Map<string, string | null>();
+      if (sb?.recordStep !== undefined) {
+        for (const item of plan.items) {
+          if (!this.shouldJournalStep(item)) continue;
+          let rel: string | null = null;
+          let beforeFp: string | null = null;
+          if (Analyzer.fileRelFor(item, importCtx.target.profile) !== null) {
+            rel = Analyzer.fileRelFor(item, importCtx.target.profile) as string;
+            beforeFp = await this.fileFp(importCtx, item);
           }
+          beforeFpByItem.set(item.id, beforeFp);
           await sb.recordStep({
             id: item.id,
             adapter: item.adapter,
             kind: item.kind,
             ref: rel !== null ? resolveFileTarget(importCtx.target, item.adapter, item.target?.ref ?? '') : '',
             external: rel === null,
-            // issue #35：'warning'（如插件安装失败但非致命 §34.17）此前被记为 'skipped'，
-            // 与「用户主动跳过」在持久层不可区分 —— 事后审计会得出「用户跳过了这些插件」的错误结论。
-            // 失败/警告都是**不可证明已应用** → 一律 attention；'skipped' 只留给真正的跳过。
-            status:
-              outcome.executed.status === 'ok'
-                ? 'done'
-                : outcome.executed.status === 'skipped'
-                  ? 'skipped'
-                  : 'attention',
-            beforeFp: beforeFpByItem.get(item.id) ?? null,
-            afterFp,
-            message: outcome.executed.message ?? null,
+            status: 'planned',
+            beforeFp,
+            afterFp: null,
           });
         }
-        // 仅硬失败计入 anyFailed（warning 属非致命：目标不可达等，不触发回滚，§34.17）。
-        // 「硬失败」= 真的尝试过写、并且失败了（applyOne/adapter 抛错、applyItem 返回 failed、写一半的
-        // 目标不可达）。执行前就被策略拦下的项（kind 'Error'：安全白名单 / SEC-05 未覆盖条目）**根本没
-        // 碰目标** —— 它连一个字节都没写，把它算成失败只会让 rollbackOnError（IE-02 缺省 true）在
-        // 「本来能导入的部分」上做一次整笔回滚，等于用安全策略制造数据损失；它也没留下半套状态可回滚。
-        // 因此这类预判阻断只记账（executed 里 status 'failed'，用户可见），不触发回滚、不中断后续条目。
-        const hardFailed = outcome.executed.status === 'failed' && item.kind !== 'Error';
-        if (hardFailed) anyFailed = true;
-        if (outcome.needsRestart) needsRestart = true;
-        if (outcome.warning) warnings.push(outcome.warning);
-        if (opts.rollbackOnError && hardFailed) break;
       }
-      // 分区收尾（issue #45 ④）：会话位置护栏等必须等本分区全部写完才做的动作。
-      // 「终止 + 回滚」例外：整笔马上要被回滚，再跑收尾纯属浪费且可能中途失败。
-      if (adapter.finalizeApply !== undefined && !(opts.rollbackOnError && anyFailed) && !(cancelled && cancelDecision === 'rollback')) {
-        let finalized: ApplyResult[] = [];
+
+      const executed: ExecutedItem[] = [];
+      const warnings: string[] = [...bundle.zipWarnings, ...bundle.migrationWarnings, ...analyzed.sectionWarnings];
+      warnings.push(...this.secretsPayloadWarnings(bundle.manifest, opts.decryptedCredentials));
+      let needsRestart = plan.needsRestart;
+      let anyFailed = false;
+      /** 用户终止已在**安全点**生效（项边界；当前项已完整结束）。 */
+      let cancelled = false;
+      /** 终止后用户的处置选择（null = 尚未询问）。 */
+      let cancelDecision: 'rollback' | 'keep' | null = null;
+      /** 保留分支已标记（决定快照状态与结果字段）。 */
+      let keptPartial = false;
+      let bootSafety: BootSafetyReport | null = null;
+
+      /**
+       * 安全点取消：只在**计划项边界**调用（当前项已完整 applyOne 结束）。
+       * 绝不中途 abort 单项 —— 那会把「半装插件 / 半写文件」留在盘上，正是本功能要避免的。
+       * 决策通道失败 / 抛错 → 一律按 rollback（安全侧），绝不把「已知结论」换成异常。
+       */
+      const requestCancel = async (): Promise<void> => {
+        cancelled = true;
         try {
-          finalized = await adapter.finalizeApply(importCtx);
-        } catch (error) {
-          // 收尾自身抛错 → 记非致命告警（绝不静默；也不把一个护栏失败升级成整体导入失败）
-          finalized = [{
-            ok: false,
-            warning: true,
-            message: `finalize ${adapterId}: ${error instanceof Error ? error.message : String(error)}`,
-          }];
+          opts.onLog?.(this.msg('import.cancelRequested'));
+        } catch { /* 日志埋点失败不影响终止 */ }
+        let decision: 'rollback' | 'keep' = 'rollback';
+        try {
+          decision = (await opts.onCancelDecision?.()) ?? 'rollback';
+        } catch (err) {
+          this.ctx.log.warn(`终止决策通道失败，按安全侧默认回滚: ${err instanceof Error ? err.message : String(err)}`);
+          decision = 'rollback';
         }
-        for (const result of finalized) {
-          const status: ExecutedItem['status'] = result.ok ? 'ok' : result.warning === true ? 'warning' : 'failed';
-          executed.push({
-            itemId: `${adapterId}:finalize`,
-            status,
-            ...(result.message !== undefined ? { message: result.message } : {}),
-          });
-          if (status === 'failed') anyFailed = true;
-          // 分区收尾也能宣布「需要重启」（会话写入即属此类：DSH 的会话列表在启动期读取，
-          // 不重启就看不到新导入的对话）。此前该字段只在逐项结果里被消费，收尾结果里的
-          // needsRestart 会被静默丢掉 —— 用户拿不到这条必需提示。
-          if (result.needsRestart === true) needsRestart = true;
-          if (status !== 'ok' && result.message !== undefined) warnings.push(result.message);
-        }
+        cancelDecision = decision === 'keep' ? 'keep' : 'rollback';
+      };
+
+      // 12. 分阶段执行
+      const byAdapter = new Map<SectionId, PlanItem[]>();
+      for (const item of plan.items) {
+        const list = byAdapter.get(item.adapter) ?? [];
+        list.push(item);
+        byAdapter.set(item.adapter, list);
       }
-      if ((cancelled && cancelDecision === 'rollback') || (opts.rollbackOnError && anyFailed)) break;
-    }
+      const totalItems = APPLY_ORDER.reduce((sum, id) => sum + (byAdapter.get(id)?.length ?? 0), 0);
+      let itemIndex = 0;
 
-    if (extrasGate.willWrite) clearCoverageAuditCache();
+      const extrasGate = extrasWriteGate(plan.items, this.ctx);
 
-    // 全部分区收尾之后的一次性收尾（issue #45）：把会话登记进工作区要求会话文件已写盘且首帧已按
-    // 映射改写/归位，而 workspaces 在 APPLY_ORDER 里排在 sessions 之前 —— 只能在所有分区收尾后再做。
-    // 「保留」分支**必须跑**这一段：有会话数据却没登记进工作区 = 用户看不到对话（issue #45 真机事故）。
-    if (!(opts.rollbackOnError && anyFailed) && !(cancelled && cancelDecision === 'rollback')) {
+      // issue #154：在「产生该项的那一层」记下真分区（插件项前缀是 plugin、真分区是 plugins）。
+      const sectionOfItem = new Map<string, SectionId>();
+
       for (const adapterId of APPLY_ORDER) {
         const adapter = this.adapters.find((a) => a.id === adapterId);
-        if (adapter?.finalizeImport === undefined) continue;
-        if ((byAdapter.get(adapterId)?.length ?? 0) === 0) continue;
-        let finalized: ApplyResult[] = [];
-        try {
-          finalized = await adapter.finalizeImport(importCtx);
-        } catch (error) {
-          finalized = [{
-            ok: false,
-            warning: true,
-            message: 'finalizeImport ' + adapterId + ': ' + (error instanceof Error ? error.message : String(error)),
-          }];
-        }
-        for (const result of finalized) {
-          const status: ExecutedItem['status'] = result.ok ? 'ok' : result.warning === true ? 'warning' : 'failed';
-          executed.push({
-            itemId: adapterId + ':finalizeImport',
-            status,
-            ...(result.message !== undefined ? { message: result.message } : {}),
-          });
-          if (status === 'failed') anyFailed = true;
-          if (status !== 'ok' && result.message !== undefined) warnings.push(result.message);
-        }
-      }
-    }
-
-    // 用户终止 + 选择「回滚」：与「失败整体回滚」复用同一条补偿路径（绝不新造第二份回滚）
-    if (cancelled && cancelDecision === 'rollback') {
-      const rolledBack = await this.rollbackApplied(snapshot, executed, warnings, plan, opts.snapshotBinding, 'cancelled')
-      return { ...rolledBack, cancelled: true, keptPartial: false }
-    }
-
-    /**
-     * 用户终止 + 选择「保留已应用项」：在安全点停下之后必须补齐三件事，否则「保留」就退化成
-     * 「把半成品丢给用户、DSH 起不来再让用户自己猜」：
-     *  ① 分区收尾（上方 finalizeApply / finalizeImport 已按条件跑完）；
-     *  ② journal 收敛：未执行项从 planned 显式改成 skipped —— journal 正常返回会被判
-     *     COMMITTED 并移出 active/（所以不会触发下次启动 SAFE MODE），但留着 planned 会让
-     *     事后审计读到「已提交」而盘面只应用了一部分，与审计 P0-3 是同一类「journal 与盘面不符」。
-     *     语义上沿用本仓库已钉死的 skipped = 「用户主动跳过」（issue #35），此处是用户主动放弃剩余项；
-     *  ③ 启动自洽审计：profile 插件清单里解析不到的包会让 DSH 下次启动直接失败。
-     *
-     * 快照**保持可用**（不标 done / 不标 rolled-back）——这是「保留」的可撤销承诺：
-     * 用户随时可以在「备份」页用这笔导入前快照手动回滚。
-     * 本分支**绝不允许抛错**：调用方处于正常返回路径上，抛错会把「已知结论：部分保留」换成
-     * 异常 → runJournaled 记 NEEDS_ATTENTION + SAFE MODE，正好是本功能要避免的结局。
-     */
-    if (cancelled && cancelDecision === 'keep') {
-      keptPartial = true;
-      const executedIds = new Set(executed.map((e) => e.itemId));
-      let abandoned = 0;
-      if (sb?.recordStep !== undefined) {
-        for (const item of plan.items) {
-          if (!beforeFpByItem.has(item.id) || executedIds.has(item.id)) continue;
-          abandoned += 1;
+        if (!adapter) continue;
+        // 终止已在上一分区的边界生效：不再开新分区（已跑到这里的分区仍会做下方收尾）
+        if (cancelled) break;
+        for (const item of byAdapter.get(adapterId) ?? []) {
+          // 安全点：每项**开始之前**检查终止信号 —— 当前项要么完整跑完、要么根本没开始，
+          // 绝不留下半截项（半装插件 / 半写文件）。
+          if (!cancelled && opts.cancelSignal?.aborted === true) await requestCancel();
+          if (cancelled) break;
+          // 每项一个 AbortController：宿主可 abort「当前项」（用户跳过当前插件）→
+          // 该项子进程被杀、标记为 user-skipped；不影响后续项执行。
+          const controller = new AbortController();
+          importCtx.signal = controller.signal;
+          // m1 埋点：每开始一个计划项上报（UI 显示「正在执行项 X」/ 判定跳过按钮）
+          const startIndex = itemIndex + 1;
           try {
+            opts.onItemStart?.({ adapter: item.adapter, index: startIndex, total: totalItems, detail: item.id });
+          } catch {
+            // 埋点回调失败不影响导入执行
+          }
+          const outcome = extrasGate.rescueRefuses && item.adapter === 'extras' && item.kind !== 'Error' && planItemWritesTarget(item)
+            ? refusalOutcome(this.msg, item)
+            : await this.applyOne(adapter, item, importCtx);
+          importCtx.signal = undefined;
+          // m1 埋点：每完成一个计划项上报（真实进度；onItem 抛错不得中断导入）
+          itemIndex += 1;
+          try {
+            opts.onItem?.({
+              adapter: item.adapter,
+              index: itemIndex,
+              total: totalItems,
+              status: outcome.executed.status,
+              detail: item.id,
+            });
+          } catch {
+            // 埋点回调失败不影响导入执行（进度是尽力而为）
+          }
+          executed.push(outcome.executed);
+          sectionOfItem.set(outcome.executed.itemId, adapterId);
+          // P2-B（Phase 8）：逐项更新 journal step。文件类成功 → done + afterFp（reconcile 可判
+          // recovered）；失败/warning/跳过 → 无不可靠 afterFp（attention/skipped → 保守 needs-attention）。
+          if (sb?.recordStep !== undefined && beforeFpByItem.has(item.id)) {
             const rel = Analyzer.fileRelFor(item, importCtx.target.profile);
+            let afterFp: string | null = null;
+            if (rel !== null && outcome.executed.status === 'ok') {
+              afterFp = await this.fileFp(importCtx, item);
+            }
             await sb.recordStep({
               id: item.id,
               adapter: item.adapter,
               kind: item.kind,
               ref: rel !== null ? resolveFileTarget(importCtx.target, item.adapter, item.target?.ref ?? '') : '',
               external: rel === null,
-              status: 'skipped',
+              // issue #35：'warning'（如插件安装失败但非致命 §34.17）此前被记为 'skipped'，
+              // 与「用户主动跳过」在持久层不可区分 —— 事后审计会得出「用户跳过了这些插件」的错误结论。
+              // 失败/警告都是**不可证明已应用** → 一律 attention；'skipped' 只留给真正的跳过。
+              status:
+                outcome.executed.status === 'ok'
+                  ? 'done'
+                  : outcome.executed.status === 'skipped'
+                    ? 'skipped'
+                    : 'attention',
               beforeFp: beforeFpByItem.get(item.id) ?? null,
-              afterFp: null,
-              message: this.msg('import.cancelKeptSkippedItem'),
+              afterFp,
+              message: outcome.executed.message ?? null,
             });
-          } catch (err) {
-            warnings.push(this.msg('import.cancelKeptJournalFailed', {
-              id: item.id,
-              reason: err instanceof Error ? err.message : String(err),
-            }));
+          }
+          // 仅硬失败计入 anyFailed（warning 属非致命：目标不可达等，不触发回滚，§34.17）。
+          // 「硬失败」= 真的尝试过写、并且失败了（applyOne/adapter 抛错、applyItem 返回 failed、写一半的
+          // 目标不可达）。执行前就被策略拦下的项（kind 'Error'：安全白名单 / SEC-05 未覆盖条目）**根本没
+          // 碰目标** —— 它连一个字节都没写，把它算成失败只会让 rollbackOnError（IE-02 缺省 true）在
+          // 「本来能导入的部分」上做一次整笔回滚，等于用安全策略制造数据损失；它也没留下半套状态可回滚。
+          // 因此这类预判阻断只记账（executed 里 status 'failed'，用户可见），不触发回滚、不中断后续条目。
+          const hardFailed = outcome.executed.status === 'failed' && item.kind !== 'Error';
+          if (hardFailed) anyFailed = true;
+          if (outcome.needsRestart) needsRestart = true;
+          if (outcome.warning) warnings.push(outcome.warning);
+          if (opts.rollbackOnError && hardFailed) break;
+        }
+        // 分区收尾（issue #45 ④）：会话位置护栏等必须等本分区全部写完才做的动作。
+        // 「终止 + 回滚」例外：整笔马上要被回滚，再跑收尾纯属浪费且可能中途失败。
+        if (adapter.finalizeApply !== undefined && !(opts.rollbackOnError && anyFailed) && !(cancelled && cancelDecision === 'rollback')) {
+          let finalized: ApplyResult[] = [];
+          try {
+            finalized = await adapter.finalizeApply(importCtx);
+          } catch (error) {
+            // 收尾自身抛错 → 记非致命告警（绝不静默；也不把一个护栏失败升级成整体导入失败）
+            finalized = [{
+              ok: false,
+              warning: true,
+              message: `finalize ${adapterId}: ${error instanceof Error ? error.message : String(error)}`,
+            }];
+          }
+          for (const result of finalized) {
+            const status: ExecutedItem['status'] = result.ok ? 'ok' : result.warning === true ? 'warning' : 'failed';
+            executed.push({
+              itemId: `${adapterId}:finalize`,
+              status,
+              ...(result.message !== undefined ? { message: result.message } : {}),
+              ...(result.category === undefined ? {} : { category: result.category }),
+            });
+            sectionOfItem.set(`${adapterId}:finalize`, adapterId);
+            if (status === 'failed') anyFailed = true;
+            // 分区收尾也能宣布「需要重启」（会话写入即属此类：DSH 的会话列表在启动期读取，
+            // 不重启就看不到新导入的对话）。此前该字段只在逐项结果里被消费，收尾结果里的
+            // needsRestart 会被静默丢掉 —— 用户拿不到这条必需提示。
+            if (result.needsRestart === true) needsRestart = true;
+            if (status !== 'ok' && result.message !== undefined) warnings.push(result.message);
+          }
+        }
+        if ((cancelled && cancelDecision === 'rollback') || (opts.rollbackOnError && anyFailed)) break;
+      }
+
+      if (extrasGate.willWrite) clearCoverageAuditCache();
+
+      // 全部分区收尾之后的一次性收尾（issue #45）：把会话登记进工作区要求会话文件已写盘且首帧已按
+      // 映射改写/归位，而 workspaces 在 APPLY_ORDER 里排在 sessions 之前 —— 只能在所有分区收尾后再做。
+      // 「保留」分支**必须跑**这一段：有会话数据却没登记进工作区 = 用户看不到对话（issue #45 真机事故）。
+      if (!(opts.rollbackOnError && anyFailed) && !(cancelled && cancelDecision === 'rollback')) {
+        for (const adapterId of APPLY_ORDER) {
+          const adapter = this.adapters.find((a) => a.id === adapterId);
+          if (adapter?.finalizeImport === undefined) continue;
+          if ((byAdapter.get(adapterId)?.length ?? 0) === 0) continue;
+          let finalized: ApplyResult[] = [];
+          try {
+            finalized = await adapter.finalizeImport(importCtx);
+          } catch (error) {
+            finalized = [{
+              ok: false,
+              warning: true,
+              message: 'finalizeImport ' + adapterId + ': ' + (error instanceof Error ? error.message : String(error)),
+            }];
+          }
+          for (const result of finalized) {
+            const status: ExecutedItem['status'] = result.ok ? 'ok' : result.warning === true ? 'warning' : 'failed';
+            executed.push({
+              itemId: adapterId + ':finalizeImport',
+              status,
+              ...(result.message !== undefined ? { message: result.message } : {}),
+              ...(result.category === undefined ? {} : { category: result.category }),
+            });
+            sectionOfItem.set(adapterId + ':finalizeImport', adapterId);
+            if (status === 'failed') anyFailed = true;
+            if (status !== 'ok' && result.message !== undefined) warnings.push(result.message);
           }
         }
       }
-      try {
-        opts.onLog?.(this.msg('import.cancelKept', { applied: String(executedIds.size), skipped: String(abandoned) }));
-      } catch { /* 日志埋点失败不影响终止结论 */ }
-      if (opts.bootSafetyAudit === undefined) {
-        warnings.push(this.msg('import.cancelKeptNoAudit', { reason: 'audit-not-injected' }));
-      } else {
+
+      // 用户终止 + 选择「回滚」：与「失败整体回滚」复用同一条补偿路径（绝不新造第二份回滚）
+      if (cancelled && cancelDecision === 'rollback') {
+        const rolledBack = await this.rollbackApplied(snapshot, executed, warnings, plan, opts.snapshotBinding, 'cancelled')
+        return { ...rolledBack, cancelled: true, keptPartial: false }
+      }
+
+      /**
+       * 用户终止 + 选择「保留已应用项」：在安全点停下之后必须补齐三件事，否则「保留」就退化成
+       * 「把半成品丢给用户、DSH 起不来再让用户自己猜」：
+       *  ① 分区收尾（上方 finalizeApply / finalizeImport 已按条件跑完）；
+       *  ② journal 收敛：未执行项从 planned 显式改成 skipped —— journal 正常返回会被判
+       *     COMMITTED 并移出 active/（所以不会触发下次启动 SAFE MODE），但留着 planned 会让
+       *     事后审计读到「已提交」而盘面只应用了一部分，与审计 P0-3 是同一类「journal 与盘面不符」。
+       *     语义上沿用本仓库已钉死的 skipped = 「用户主动跳过」（issue #35），此处是用户主动放弃剩余项；
+       *  ③ 启动自洽审计：profile 插件清单里解析不到的包会让 DSH 下次启动直接失败。
+       *
+       * 快照**保持可用**（不标 done / 不标 rolled-back）——这是「保留」的可撤销承诺：
+       * 用户随时可以在「备份」页用这笔导入前快照手动回滚。
+       * 本分支**绝不允许抛错**：调用方处于正常返回路径上，抛错会把「已知结论：部分保留」换成
+       * 异常 → runJournaled 记 NEEDS_ATTENTION + SAFE MODE，正好是本功能要避免的结局。
+       */
+      if (cancelled && cancelDecision === 'keep') {
+        keptPartial = true;
+        const executedIds = new Set(executed.map((e) => e.itemId));
+        let abandoned = 0;
+        if (sb?.recordStep !== undefined) {
+          for (const item of plan.items) {
+            if (!beforeFpByItem.has(item.id) || executedIds.has(item.id)) continue;
+            abandoned += 1;
+            try {
+              const rel = Analyzer.fileRelFor(item, importCtx.target.profile);
+              await sb.recordStep({
+                id: item.id,
+                adapter: item.adapter,
+                kind: item.kind,
+                ref: rel !== null ? resolveFileTarget(importCtx.target, item.adapter, item.target?.ref ?? '') : '',
+                external: rel === null,
+                status: 'skipped',
+                beforeFp: beforeFpByItem.get(item.id) ?? null,
+                afterFp: null,
+                message: this.msg('import.cancelKeptSkippedItem'),
+              });
+            } catch (err) {
+              warnings.push(this.msg('import.cancelKeptJournalFailed', {
+                id: item.id,
+                reason: err instanceof Error ? err.message : String(err),
+              }));
+            }
+          }
+        }
         try {
-          bootSafety = await opts.bootSafetyAudit();
-          for (const issue of bootSafety.issues) warnings.push(issue.detail);
-          if (bootSafety.unchecked.length > 0) {
-            warnings.push(this.msg('import.cancelKeptUnchecked', { items: bootSafety.unchecked.join(', ') }));
+          opts.onLog?.(this.msg('import.cancelKept', { applied: String(executedIds.size), skipped: String(abandoned) }));
+        } catch { /* 日志埋点失败不影响终止结论 */ }
+        if (opts.bootSafetyAudit === undefined) {
+          warnings.push(this.msg('import.cancelKeptNoAudit', { reason: 'audit-not-injected' }));
+        } else {
+          try {
+            bootSafety = await opts.bootSafetyAudit();
+            for (const issue of bootSafety.issues) warnings.push(issue.detail);
+            if (bootSafety.unchecked.length > 0) {
+              warnings.push(this.msg('import.cancelKeptUnchecked', { items: bootSafety.unchecked.join(', ') }));
+            }
+          } catch (err) {
+            bootSafety = null;
+            warnings.push(this.msg('import.cancelKeptNoAudit', { reason: err instanceof Error ? err.message : String(err) }));
+          }
+        }
+      }
+
+      // 失败整体回滚（rollbackOnError）：逆序补偿 + 诚实报告
+      if (opts.rollbackOnError && anyFailed) {
+        return await this.rollbackApplied(snapshot, executed, warnings, plan, opts.snapshotBinding, 'failed')
+      }
+
+      // 13. 校验（执行后：对最终数据再 validate；失败仅告警，不掩盖已完成项）
+      // 保留分支跳过：analyzed.sections 是整个包的数据，而盘上只有一部分，校验结论会系统性偏负
+      // （「该分区数据不完整」类告警）——那属于噪声，不是真问题。改由启动自洽审计报真实风险。
+      for (const adapter of keptPartial ? [] : this.adapters) {
+        const data = analyzed.sections.get(adapter.id);
+        if (data === undefined) continue;
+        try {
+          const v = await adapter.validate(data, this.msg);
+          for (const issue of v.issues) {
+            if (issue.severity === 'error') warnings.push(this.msg('import.postValidationIssue', { adapter: adapter.id, message: issue.message }));
           }
         } catch (err) {
-          bootSafety = null;
-          warnings.push(this.msg('import.cancelKeptNoAudit', { reason: err instanceof Error ? err.message : String(err) }));
+          warnings.push(this.msg('import.postValidationFailed', { adapter: adapter.id, reason: err instanceof Error ? err.message : String(err) }));
         }
       }
-    }
 
-    // 失败整体回滚（rollbackOnError）：逆序补偿 + 诚实报告
-    if (opts.rollbackOnError && anyFailed) {
-      return await this.rollbackApplied(snapshot, executed, warnings, plan, opts.snapshotBinding, 'failed')
-    }
+      // 14. 结果
+      // t14 / core-F2：与计划期、执行期共用同一个「值可用」判据（非空字符串）。修前用 Map.has()
+      // 会把「值为空串」算成已满足：没写进去的凭据既不报缺失，还被计入「从归档恢复」条数。
+      const missingSecrets = plan.missingSecrets
+        .filter((s) => !usableSecretValue(importCtx.decryptedCredentials, importCtx.secretInputs, s.ref))
+        .map((s) => s.ref);
+      // issue #39：从**加密归档内**解出并回填的条数（用户手工补录不计入）。只回传条数。
+      const credentialsRestored = plan.missingSecrets
+        .filter((s) => usableSecretValue(importCtx.decryptedCredentials, undefined, s.ref))
+        .length;
 
-    // 13. 校验（执行后：对最终数据再 validate；失败仅告警，不掩盖已完成项）
-    // 保留分支跳过：analyzed.sections 是整个包的数据，而盘上只有一部分，校验结论会系统性偏负
-    // （「该分区数据不完整」类告警）——那属于噪声，不是真问题。改由启动自洽审计报真实风险。
-    for (const adapter of keptPartial ? [] : this.adapters) {
-      const data = analyzed.sections.get(adapter.id);
-      if (data === undefined) continue;
+      // M1：导入成功 → 快照标记 done（元数据写失败只告警，不改变导入结论）。
+      // 保留分支**不标** done：这笔导入并没有完成，快照必须保持可用 —— 它是「保留」的可撤销承诺
+      // （用户可事后在「备份」页用它手动回滚）；标 done 会让它看起来像一笔正常完成的导入。
+      if (keptPartial) {
+        warnings.push(this.msg('import.cancelKeptSnapshotKept', { snapshotId: snapshot.id }));
+      } else {
+        await this.markSnapshotStatus(snapshot.id, 'done');
+      }
+
+      // F1 vault 回填：导出时敏感文件（.credentials.yaml 等）明文未进备份（includeSecrets=false
+      // 时镜像到 <dataDir>/vault），导入成功后从本机 vault 回填 $DSH_HOME；vault 缺失
+      // （跨机恢复 / 从未镜像过）记入警告提示用户重填。尽力而为：失败仅警告，不影响导入结论。
       try {
-        const v = await adapter.validate(data, this.msg);
-        for (const issue of v.issues) {
-          if (issue.severity === 'error') warnings.push(this.msg('import.postValidationIssue', { adapter: adapter.id, message: issue.message }));
+        const vaultDataDir = path.join(this.ctx.homeDir, 'dsh-config-manager');
+        const vault = await restoreVaultFiles(this.ctx.fs, vaultDataDir, this.ctx.homeDir, DEFAULT_SENSITIVE_RELS);
+        for (const rel of vault.restored) warnings.push(this.msg('import.vaultRestored', { rel }));
+        // issue #39：includeSecrets=true 时凭据走包内密文、**不**镜像明文 vault（见 exporter 4b），
+        // 目标机 vault 必然为空。值已随包回填（plan 里全部 ref 被 decryptedCredentials 满足）时
+        // 再提示「跨机恢复需人工重填」纯属误导 —— 换成如实说明。只有确实还缺 ref 时才保留原提示。
+        const satisfiedByArchive = credentialsRestored > 0 && missingSecrets.length === 0;
+        if (satisfiedByArchive && vault.missing.length > 0) {
+          warnings.push(this.msg('import.vaultCredentialsFromArchive', {
+            count: String(credentialsRestored),
+            rel: vault.missing.join(', '),
+          }));
+        } else {
+          for (const rel of vault.missing) warnings.push(this.msg('import.vaultMissing', { rel }));
+        }
+        for (const s of vault.skipped) {
+          // targetExists = 目标已有更新的凭据，属预期跳过，不打扰用户
+          if (s.reason !== 'targetExists') warnings.push(this.msg('import.vaultBackfillFailed', { rel: s.rel, reason: s.reason }));
         }
       } catch (err) {
-        warnings.push(this.msg('import.postValidationFailed', { adapter: adapter.id, reason: err instanceof Error ? err.message : String(err) }));
+        warnings.push(this.msg('import.vaultBackfillFailed', { rel: DEFAULT_SENSITIVE_RELS.join(', '), reason: err instanceof Error ? err.message : String(err) }));
       }
+
+      // issue #56 第二条线：把「未生效项」（status='warning'）结构化出来（纯投影在 analyzer-ineffective.ts）。
+      const ineffective = toIneffectiveItems(executed, sectionOfItem);
+
+      warnings.push(...extrasGapLines({ plan, manifest: bundle.manifest, archive: bundle.archive, msg: this.msg, log: this.ctx.log }));
+
+      return {
+        // 单项失败已如实记录在 executed；无未捕获异常即完成。
+        // 保留分支恒 ok:false —— 这笔导入**没有完成**，只是用户选择了留下已应用部分。
+        ok: !keptPartial,
+        executed,
+        needsRestart,
+        missingSecrets,
+        warnings,
+        rollback: null,
+        snapshotId: snapshot.id,
+        // 字段只增不改：没有未生效项时**不出现**（旧行为逐字节不变）
+        ...(ineffective.length > 0 ? { ineffective } : {}),
+        skippedTombstoned: plan.skippedTombstoned ?? [],
+        // issue #39 Feature 3：字段只增不改；未经归档恢复时省略（旧行为逐字节不变）
+        ...(credentialsRestored > 0 ? { credentialsRestored } : {}),
+        // 终止语义（字段只增不改）：保留分支额外带上启动自洽审计结论；未审计时**不出现**该字段
+        ...(keptPartial ? { cancelled: true, keptPartial: true } : {}),
+        ...(keptPartial && bootSafety !== null ? { bootSafety } : {}),
+      };
+    } finally {
+      if (externalDir !== null) await fs.rm(externalDir, { recursive: true, force: true });
     }
-
-    // 14. 结果
-    // t14 / core-F2：与计划期、执行期共用同一个「值可用」判据（非空字符串）。修前用 Map.has()
-    // 会把「值为空串」算成已满足：没写进去的凭据既不报缺失，还被计入「从归档恢复」条数。
-    const missingSecrets = plan.missingSecrets
-      .filter((s) => !usableSecretValue(importCtx.decryptedCredentials, importCtx.secretInputs, s.ref))
-      .map((s) => s.ref);
-    // issue #39：从**加密归档内**解出并回填的条数（用户手工补录不计入）。只回传条数。
-    const credentialsRestored = plan.missingSecrets
-      .filter((s) => usableSecretValue(importCtx.decryptedCredentials, undefined, s.ref))
-      .length;
-
-    // M1：导入成功 → 快照标记 done（元数据写失败只告警，不改变导入结论）。
-    // 保留分支**不标** done：这笔导入并没有完成，快照必须保持可用 —— 它是「保留」的可撤销承诺
-    // （用户可事后在「备份」页用它手动回滚）；标 done 会让它看起来像一笔正常完成的导入。
-    if (keptPartial) {
-      warnings.push(this.msg('import.cancelKeptSnapshotKept', { snapshotId: snapshot.id }));
-    } else {
-      await this.markSnapshotStatus(snapshot.id, 'done');
-    }
-
-    // F1 vault 回填：导出时敏感文件（.credentials.yaml 等）明文未进备份（includeSecrets=false
-    // 时镜像到 <dataDir>/vault），导入成功后从本机 vault 回填 $DSH_HOME；vault 缺失
-    // （跨机恢复 / 从未镜像过）记入警告提示用户重填。尽力而为：失败仅警告，不影响导入结论。
-    try {
-      const vaultDataDir = path.join(this.ctx.homeDir, 'dsh-config-manager');
-      const vault = await restoreVaultFiles(this.ctx.fs, vaultDataDir, this.ctx.homeDir, DEFAULT_SENSITIVE_RELS);
-      for (const rel of vault.restored) warnings.push(this.msg('import.vaultRestored', { rel }));
-      // issue #39：includeSecrets=true 时凭据走包内密文、**不**镜像明文 vault（见 exporter 4b），
-      // 目标机 vault 必然为空。值已随包回填（plan 里全部 ref 被 decryptedCredentials 满足）时
-      // 再提示「跨机恢复需人工重填」纯属误导 —— 换成如实说明。只有确实还缺 ref 时才保留原提示。
-      const satisfiedByArchive = credentialsRestored > 0 && missingSecrets.length === 0;
-      if (satisfiedByArchive && vault.missing.length > 0) {
-        warnings.push(this.msg('import.vaultCredentialsFromArchive', {
-          count: String(credentialsRestored),
-          rel: vault.missing.join(', '),
-        }));
-      } else {
-        for (const rel of vault.missing) warnings.push(this.msg('import.vaultMissing', { rel }));
-      }
-      for (const s of vault.skipped) {
-        // targetExists = 目标已有更新的凭据，属预期跳过，不打扰用户
-        if (s.reason !== 'targetExists') warnings.push(this.msg('import.vaultBackfillFailed', { rel: s.rel, reason: s.reason }));
-      }
-    } catch (err) {
-      warnings.push(this.msg('import.vaultBackfillFailed', { rel: DEFAULT_SENSITIVE_RELS.join(', '), reason: err instanceof Error ? err.message : String(err) }));
-    }
-
-    // issue #56 第二条线：把「未生效项」（status='warning'）从 warnings 里**结构化**出来。
-    // warning 是刻意的非致命语义（不触发回滚、不让 ok 变 false），但上层必须能说清
-    // 「这次哪些步骤没生效」——真机：插件安装失败（warning）排在凭据写入之前且中断了它，
-    // 用户看到的却是「同步完成」。
-    const ineffective = executed
-      .filter((e) => e.status === 'warning')
-      .map((e) => ({
-        itemId: e.itemId,
-        adapter: e.itemId.split(':')[0] ?? e.itemId,
-        ...(e.message === undefined ? {} : { message: e.message }),
-      }));
-
-    warnings.push(...extrasGapLines({ plan, manifest: bundle.manifest, archive: bundle.archive, msg: this.msg, log: this.ctx.log }));
-
-    return {
-      // 单项失败已如实记录在 executed；无未捕获异常即完成。
-      // 保留分支恒 ok:false —— 这笔导入**没有完成**，只是用户选择了留下已应用部分。
-      ok: !keptPartial,
-      executed,
-      needsRestart,
-      missingSecrets,
-      warnings,
-      rollback: null,
-      snapshotId: snapshot.id,
-      // 字段只增不改：没有未生效项时**不出现**（旧行为逐字节不变）
-      ...(ineffective.length > 0 ? { ineffective } : {}),
-      skippedTombstoned: plan.skippedTombstoned ?? [],
-      // issue #39 Feature 3：字段只增不改；未经归档恢复时省略（旧行为逐字节不变）
-      ...(credentialsRestored > 0 ? { credentialsRestored } : {}),
-      // 终止语义（字段只增不改）：保留分支额外带上启动自洽审计结论；未审计时**不出现**该字段
-      ...(keptPartial ? { cancelled: true, keptPartial: true } : {}),
-      ...(keptPartial && bootSafety !== null ? { bootSafety } : {}),
-    };
   }
 
   /** 快照状态标记（M1）：成功→done / 失败回滚→rolled-back。元数据写失败只告警不抛错。 */
@@ -1447,7 +1459,7 @@ export class Analyzer {
       const status = result.ok ? 'ok' : (result.warning === true ? 'warning' : 'failed');
       onLog?.(`${status === 'ok' ? '✓' : status === 'warning' ? '⚠' : '✗'} ${item.id}`);
       return {
-        executed: { itemId: item.id, status, message: result.message },
+        executed: { itemId: item.id, status, message: result.message, ...(result.category === undefined ? {} : { category: result.category }) },
         needsRestart: result.needsRestart === true,
         warning: result.warning === true ? `${item.id}: ${result.message ?? item.description}` : undefined,
       };

@@ -50,7 +50,7 @@ type SyncSettingsTab = 'content' | 'settings'
  * 勾选与开关**即时生效并持久化**（与导出选择器一致的弹窗语义），因此底部只有「完成」——
  * 没有「取消」（取消会让用户以为改动被丢弃）。
  */
-export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName, catalog, sections, sessionsLimit, sessionsInclude, deletePlugins, sessionNode, sessionPending, sessionFailed, busy, settings, pendingMerge, onToggleSection, onSessionsLimit, onSessionsInclude, onToggleDeletePlugins, onToggleAutosync, onUpdateAutosyncInterval, onUpdateAutosyncOptions, onToggleEncrypt, onToggleIncludeSecrets, onPatchSettings, onPersistEncryptPassword, onPersistDecryptPassword, onClearSavedPassword, onClose }: {
+export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName, catalog, sections, sessionsLimit, sessionsInclude, deletePlugins, installPlugins, sessionNode, sessionPending, sessionFailed, busy, settings, pendingMerge, onToggleSection, onSessionsLimit, onSessionsInclude, onTogglePluginSwitch, onToggleAutosync, onUpdateAutosyncInterval, onUpdateAutosyncOptions, onToggleEncrypt, onToggleIncludeSecrets, onPatchSettings, onPersistEncryptPassword, onPersistDecryptPassword, onClearSavedPassword, onClose }: {
   t: TranslateNS<'config-manager-sync'>
   /** ui 命名空间的翻译器（UiT）：分区描述与分组说明的**字典键**由它解析（英文界面零中文） */
   uiT: UiT
@@ -67,6 +67,8 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
   sessionsInclude: readonly string[]
   /** 跟随远端删除插件（issue 132；只在 plugins 分区被勾选时可操作） */
   deletePlugins: boolean
+  /** 恢复时安装/升级插件（issue 152；缺省开，关掉 = 只写配置、不碰插件环境） */
+  installPlugins: boolean
   /** 会话单元清单（未取到 / 读取失败 → undefined） */
   sessionNode: SelectionSection | undefined
   sessionPending: boolean
@@ -81,7 +83,7 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
   onSessionsLimit: (value: number) => void
   /** 点名结果（空数组 = 回到「最新 N 个」模式） */
   onSessionsInclude: (ids: string[]) => void
-  onToggleDeletePlugins: (next: boolean) => void
+  onTogglePluginSwitch: (key: 'deletePlugins' | 'installPlugins', next: boolean) => void
   /** 自动同步（2026-11-14 从通道卡搬进本弹窗；文案与倒计时仍由 AutosyncCard 派生） */
   onToggleAutosync: (enabled: boolean) => void
   onUpdateAutosyncInterval: (interval: AutosyncInterval) => void
@@ -117,6 +119,8 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
   const manualOnlyNames = manualOnlySections.map((id) => sectionName(id)).join(t('common.listSeparator'))
   /** 「跟随远端删除插件」开关的 id：标签文字点一下就拨动（行式布局里两者不在一个 label 内） */
   const deletePluginsId = useId()
+  /** 「恢复时安装/升级插件」（issue 152）：同一行式布局，同样需要 useId 让标签可点 */
+  const installPluginsId = useId()
 
   if (view === 'sessions') {
     return (
@@ -208,13 +212,26 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
                 </div>
                 <div className={css.settingsRow}>
                   <span className={css.settingsRowMain}>
+                    <label className={css.settingsRowLabel} htmlFor={installPluginsId} title={t('mode.installPluginsHint')}>{t('mode.installPlugins')}</label>
+                  </span>
+                  <span className={css.settingsRowControl}>
+                    <Switch
+                      id={installPluginsId}
+                      checked={installPlugins}
+                      onChange={(next) => onTogglePluginSwitch('installPlugins', next)}
+                      label={t('mode.installPlugins')}
+                    />
+                  </span>
+                </div>
+                <div className={css.settingsRow}>
+                  <span className={css.settingsRowMain}>
                     <label className={css.settingsRowLabel} htmlFor={deletePluginsId} title={t('mode.deletePluginsHint')}>{t('mode.deletePlugins')}</label>
                   </span>
                   <span className={css.settingsRowControl}>
                     <Switch
                       id={deletePluginsId}
                       checked={deletePlugins}
-                      onChange={onToggleDeletePlugins}
+                      onChange={(next) => onTogglePluginSwitch('deletePlugins', next)}
                       label={t('mode.deletePlugins')}
                     />
                   </span>

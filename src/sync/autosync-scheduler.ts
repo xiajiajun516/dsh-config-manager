@@ -66,6 +66,8 @@ import { readSyncConfigFor, isGitConfig, isWebDavConfig, isS3Config, isGistConfi
 import type { SyncConfig, SyncConfigIssue, SyncTransportType } from './sync-config.ts';
 import { readSyncHistory, appendAutosyncEntry, markAutosyncNotified } from './sync-history.ts';
 import { loadSyncState } from './sync-state.ts';
+// issue #155：未生效项的判据只有一处实现（`sectionId` 才是真分区 id，`adapter` 不是）
+import { ineffectiveSectionsOf } from './unlanded.ts';
 import { repeatHistorySignature } from './autosync-repeat.ts';
 import { classifyMergePlan } from './risk.ts';
 import type { AutosyncHistoryEntry } from './sync-history.ts';
@@ -275,6 +277,12 @@ export interface AutoSyncSchedulerOptions {
    * 读失败 → 空数组（判定退回「只看本轮冲突」的老口径），绝不因为读不到状态就 force。
    */
   readPendingMerge?: () => Promise<readonly SectionId[]>;
+  /**
+   * 读磁盘上「上一轮没完整落地」的分区（issue #155）。缺省读 `<syncDir>/sync-state.json` 的
+   * `unlandedSections`（与引擎 stateDir 同源）；测试注入内存实现，免碰真实文件。
+   * 读失败 → 空数组（本轮结论仍由 applyReport.ineffective 给出），绝不因为读不到就当成「全都落地了」再宣称成功。
+   */
+  readUnlandedSections?: () => Promise<readonly SectionId[]>;
 }
 
 export class AutoSyncScheduler {
@@ -322,6 +330,10 @@ export class AutoSyncScheduler {
   private readonly minTriggerGapMs: number;
   private readonly lockRetryBaseMs: number;
   private readonly readPendingMerge: () => Promise<readonly SectionId[]>;
+  /** issue #155：未落地相关的用户可见说明要走目录（引擎侧文案键同名）；缺省直接回 key。 */
+  private readonly msg: MsgFunc;
+  /** issue #155：磁盘上未落地的分区（与 readPendingMerge 同源、同样可注入） */
+  private readonly readUnlandedSections: () => Promise<readonly SectionId[]>;
   /** J 项：内存中缓存各通道的退避截止时间，供 trigger() 同步过滤后台轮询 */
   private readonly nextRetryAtMs = new Map<SyncTransportType, number>();
   /** J 项：因短暂环境锁阻塞（mutation-locked）而未落定的脏通道，待定时重试或下轮轮询补扫 */
@@ -343,6 +355,7 @@ export class AutoSyncScheduler {
 
   constructor(opts: AutoSyncSchedulerOptions) {
     this.syncDir = opts.syncDir;
+    this.msg = opts.msg;
     this.host = opts.host;
     this.makeSyncEngine = opts.makeSyncEngine;
     this.runs = opts.runs;
@@ -367,6 +380,13 @@ export class AutoSyncScheduler {
     this.readPendingMerge = opts.readPendingMerge ?? (async () => {
       try {
         return (await loadSyncState(this.syncDir)).pendingMerge?.sections ?? [];
+      } catch {
+        return [];
+      }
+    });
+    this.readUnlandedSections = opts.readUnlandedSections ?? (async () => {
+      try {
+        return (await loadSyncState(this.syncDir)).unlandedSections ?? [];
       } catch {
         return [];
       }
@@ -848,6 +868,9 @@ export class AutoSyncScheduler {
       // 「叶级冲突被扣下」都表现为一轮干净的成功。
       let downlinkWarnings: string[] = [];
       let heldLeafSections: SectionId[] = [];
+      // issue #155：本轮**没完整落地**的分区（来自 applyReport.ineffective 的真分区 id）。
+      // 终态必须显式反映它 —— 否则「本机状态已知不完整」会被记成一轮干净的成功。
+      let unlandedSections: SectionId[] = [];
 
       // Phase A: pull 合并（下载）—— 仅当远端有新快照才拉取（§3.2）。
       if (remoteNew) {
@@ -908,6 +931,8 @@ export class AutoSyncScheduler {
                 })).result as import('./sync-engine.ts').ApplyReport
               : await rawApply();
             appliedSections = applyReport.applied as SectionId[];
+            // issue #155：只认 sectionId（真分区 id）；`ineffective` 与 `skipped` 是两回事，后者是用户主动跳过。
+            unlandedSections = ineffectiveSectionsOf(applyReport.ineffective);
             downlinkWarnings = applyReport.warnings;
             heldLeafSections = [...new Set(applyReport.review.map((r) => r.sectionId as SectionId))];
             if (!applyReport.ok) {
@@ -1041,6 +1066,10 @@ export class AutoSyncScheduler {
           // 以前这里只看 ok/conflict，于是整轮被记成「上传·成功」—— 用户从此看不出有分区被扣下，
           // #146 的「显示成已推送」在自动同步路径原地复发。全扣下与部分扣下都必须落到台账。
           const allConflicted = pushReport.skipped === 'all-conflicted';
+          // issue #155：磁盘上「上一轮没落地」的分区与本轮重新合并仍未生效的分区都要算进来。
+          // 它们不是待裁决冲突 —— 跳因必须自己一档，否则用户会去找根本不存在的待裁决分区。
+          const unlandedHeld = [...new Set([...unlandedSections, ...(await this.readUnlandedSections())])];
+          const allUnlanded = pushReport.skipped === 'all-unlanded';
           const pushWarnings = pushReport.warnings ?? [];
           const skipReason = keptLocal
             ? ('conflict-kept-local' as const)
@@ -1048,7 +1077,11 @@ export class AutoSyncScheduler {
               ? ('conflict' as const)
               : allConflicted
                 ? ('all-conflicted' as const)
-                : undefined;
+                : allUnlanded
+                  ? ('all-unlanded' as const)
+                  : unlandedHeld.length > 0
+                    ? ('unlanded' as const)
+                    : undefined;
           const reportedConflicted = keptLocal
             ? keptLocalSections
             : partial
@@ -1066,13 +1099,25 @@ export class AutoSyncScheduler {
           // 界面上出现「跳过原因：冲突」「另有 N 个分区待确认」，而 conflictedSections 是空的。
           const heldDegraded = heldLeafSections.length > 0 || deferredSections.length > 0;
           // 引擎告警（分区导出失败 / 非 portable 跳过 / 扣下说明）同样要上屏：静默少推比失败更糟。
-          const allWarnings = [...downlinkWarnings, ...pushWarnings];
+          // issue #155：其它分区照推、只有未落地分区被扣时，引擎不会报 all-unlanded（它只判「整轮」），
+          // 所以这里自己补一条 —— 否则用户只看到 partial，却找不到任何解释。
+          const unlandedWarning = unlandedHeld.length > 0 && !allUnlanded
+            ? this.msg('sync.autosyncUnlandedHeld', { sections: unlandedHeld.join(', ') })
+            : undefined;
+          const allWarnings = [
+            ...downlinkWarnings,
+            ...pushWarnings,
+            ...(unlandedWarning !== undefined ? [unlandedWarning] : []),
+          ];
           // 引擎 push 回传的告警（provider namespace 未配置、目录为空…）是常规事实噪声，只上屏不降级；
           // 状态降级只认「有分区被扣下（叶级冲突 / 风险分级扣下）」与下行冲突 —— 否则每轮都变成 partial，用户就学不会 partial 的含义。
-          const degraded = downlinkWarnings.length > 0 || heldDegraded;
-          const finalPartial = partial || degraded || allConflicted;
+          // issue #155：未落地同样是一种「没全做完」—— 本机状态已知不完整，不能写成 success，
+          // 也不能借 'conflict'（那些分区没有待裁决）或 'warning'（它比告警更硬：基线故意没推进）。
+          const degraded = downlinkWarnings.length > 0 || heldDegraded || unlandedHeld.length > 0;
+          const finalPartial = partial || degraded || allConflicted || allUnlanded;
           // 一个分区都没上行 = 「成功但跳过」，不是「成功」也不是「失败」（#146 验收口径②）。
-          const finalStatus = allConflicted && appliedSections.length === 0
+          // #155：整轮只因「没落地」被扣下同样是 skipped，但跳因必须是 all-unlanded 而不是 all-conflicted。
+          const finalStatus = (allConflicted || allUnlanded) && appliedSections.length === 0
             ? ('skipped' as const)
             : finalPartial ? ('partial' as const) : ('success' as const);
           const finalSkipReason = skipReason
@@ -1149,16 +1194,27 @@ export class AutoSyncScheduler {
       // issue #136 / C组：纯下行的告警 / 风险扣下（deferredSections）/ 叶级冲突（heldLeafSections）同样算「没全做完」——
       // 终态不得写成 success，且被扣下分区必须落 pendingMerge（否则基线推进 + lastRemoteSections 保留会让被扣分区永不重提）。
       const heldOrDeferred = deferredSections.length > 0 || heldLeafSections.length > 0;
-      const degraded = downlinkWarnings.length > 0 || heldOrDeferred;
+      // issue #155：未落地分区（磁盘上一轮的 + 本轮重新合并仍未生效的）同样算「没全做完」：
+      // 本机状态已知不完整（基线故意没推进它们），终态不得写 success，更不得记成 'conflict'。
+      const unlandedHeld = [...new Set([...unlandedSections, ...(await this.readUnlandedSections())])];
+      const degraded = downlinkWarnings.length > 0 || heldOrDeferred || unlandedHeld.length > 0;
+      // issue #155：未落地不是「告警」也不是「待裁决」—— 给它自己的文案键，用户才知道要等干净落地。
+      const pullWarnings = unlandedHeld.length > 0
+        ? [...downlinkWarnings, this.msg('sync.autosyncUnlandedHeld', { sections: unlandedHeld.join(', ') })]
+        : downlinkWarnings;
       const pulledConflicted = [...new Set([...deferredSections, ...heldLeafSections])];
       const pullSkipReason = !degraded && appliedSections.length === 0
         ? ('unchanged' as const)
-        : heldOrDeferred ? ('conflict' as const) : degraded ? ('warning' as const) : undefined;
+        : heldOrDeferred
+          ? ('conflict' as const)
+          : unlandedHeld.length > 0
+            ? ('unlanded' as const)
+            : degraded ? ('warning' as const) : undefined;
       const result: AutosyncRunResult = {
         status: degraded ? 'partial' : 'success', direction: 'pull', appliedSections,
         ...(pullSkipReason !== undefined ? { skipReason: pullSkipReason } : {}),
         ...(pulledConflicted.length > 0 ? { conflictedSections: pulledConflicted } : {}),
-        ...(downlinkWarnings.length > 0 ? { warnings: downlinkWarnings } : {}),
+        ...(pullWarnings.length > 0 ? { warnings: pullWarnings } : {}),
         ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
         historyId, consecutiveFailures: 0,
       };
@@ -1166,7 +1222,7 @@ export class AutoSyncScheduler {
         direction: 'pull', status: degraded ? 'partial' : 'success', appliedSections,
         ...(pullSkipReason !== undefined ? { skipReason: pullSkipReason } : {}),
         ...(pulledConflicted.length > 0 ? { conflictedSections: pulledConflicted } : {}),
-        ...(downlinkWarnings.length > 0 ? { warnings: downlinkWarnings } : {}),
+        ...(pullWarnings.length > 0 ? { warnings: pullWarnings } : {}),
         ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
         createdAt: nowIso, failureCountAtRun: 0,
       });

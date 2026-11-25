@@ -65,6 +65,7 @@ function settings(overrides: Partial<SyncChannelSettings> = {}): SyncChannelSett
     encrypt: false,
     includeSecrets: false,
     deletePlugins: false,
+    installPlugins: true,
     encryptPassword: '',
     encryptPasswordConfirm: '',
     encryptPasswordSaved: false,
@@ -266,8 +267,9 @@ test('sync-settings-view: 通道回填 —— 无持久化 → 缺省值；密�
     sessionsInclude: [],
     encrypt: false,
     includeSecrets: false,
-    // 宿主没给 selection → 破坏性开关缺省关（issue #132）
+    // 宿主没给 selection → 破坏性开关缺省关（issue #132）；安装开关方向相反，缺省开（issue #152）
     deletePlugins: false,
+    installPlugins: true,
     encryptPasswordSaved: false,
     decryptPasswordSaved: false,
     autosyncEnabled: false,
@@ -318,6 +320,8 @@ test('sync-settings-view: 分区选择请求体 —— 未给出的字段沿用�
     includeSecrets: true,
     // issue #132：破坏性开关必须显式随请求体发出（缺省关）
     deletePlugins: false,
+    // issue #152：安装开关同样显式发出；缺省开
+    installPlugins: true,
   })
 
   const patched = buildSelectionRequest('git', current, { sections: ['settings'], encryptPassword: '', decryptPassword: 'D' })
@@ -332,6 +336,23 @@ test('sync-settings-view: 分区选择请求体 —— 未给出的字段沿用�
   // issue #132：开关只由 patch 携带；未给时沿用当前通道值，不会被静默关掉
   assert.equal(buildSelectionRequest('git', settings({ deletePlugins: true })).deletePlugins, true)
   assert.equal(buildSelectionRequest('git', current, { deletePlugins: true }).deletePlugins, true)
+})
+
+test('install-plugins-patch-merge: 只传 { installPlugins } 时其余字段（含 deletePlugins/sections/encrypt）保持不变', () => {
+  const current = settings({ syncSections: ['settings', 'plugins'], sessionsLimit: 7, encrypt: true, includeSecrets: true, deletePlugins: true, installPlugins: true })
+  const patched = buildSelectionRequest('git', current, { installPlugins: false })
+  assert.equal(patched.installPlugins, false, 'patch 点名的字段生效')
+  assert.equal(patched.deletePlugins, true, '另一条插件开关不受影响（两条方向相反、互不串）')
+  assert.deepEqual(patched.sections, ['settings', 'plugins'], '分区集合保持')
+  assert.equal(patched.sessionsLimit, 7, '会话上限保持')
+  assert.equal(patched.encrypt, true, '加密开关保持')
+  assert.equal(patched.includeSecrets, true, '导出密钥开关保持')
+  assert.equal(patched.mode, 'advanced')
+  assert.equal(patched.transport, 'git')
+  // 反向：patch 不带 installPlugins 时沿用当前值（不得把 undefined 落成 false）
+  assert.equal(buildSelectionRequest('git', current, { sections: ['settings'] }).installPlugins, true)
+  // 缺省 settings（未显式给）走 SyncChannelSettings 缺省开
+  assert.equal(buildSelectionRequest('webdav', settings()).installPlugins, true)
 })
 
 test('sync-settings-view: 保存防重入状态机 —— 在途期间的改动结束后补发，flush 优先待发', () => {

@@ -20,7 +20,7 @@ import type { SectionId } from '../schema/types.ts';
 test('writeSyncSelection + readSyncSelection：advanced 模式写入 → 读回字段一致（git 通道）', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-selection-rt-'));
   try {
-    await writeSyncSelection(dir, 'git', { schemaVersion: SYNC_SELECTION_SCHEMA_VERSION, mode: 'advanced', sections: ['settings', 'skills'], sessionsLimit: 5, sessionsInclude: [], encrypt: true, includeSecrets: true, deletePlugins: false });
+    await writeSyncSelection(dir, 'git', { schemaVersion: SYNC_SELECTION_SCHEMA_VERSION, mode: 'advanced', sections: ['settings', 'skills'], sessionsLimit: 5, sessionsInclude: [], encrypt: true, includeSecrets: true, deletePlugins: false, installPlugins: true });
     const sel = await readSyncSelection(dir, 'git');
     assert.equal(sel.mode, 'advanced');
     assert.deepEqual(sel.sections, ['settings', 'skills']);
@@ -86,12 +86,12 @@ test('readSyncSelection：非法 mode / 非字符串 sections 元素 → 过滤�
 
 test('effectiveSections：advanced + 非空 → 勾选分区；default / advanced 空勾选 → undefined（全量）', () => {
   assert.deepEqual(
-    effectiveSections({ schemaVersion: SYNC_SELECTION_SCHEMA_VERSION, mode: 'advanced', sections: ['settings', 'skills'], sessionsLimit: 5, sessionsInclude: [], encrypt: false, includeSecrets: false, deletePlugins: false }),
+    effectiveSections({ schemaVersion: SYNC_SELECTION_SCHEMA_VERSION, mode: 'advanced', sections: ['settings', 'skills'], sessionsLimit: 5, sessionsInclude: [], encrypt: false, includeSecrets: false, deletePlugins: false, installPlugins: true }),
     ['settings', 'skills'],
   );
   assert.equal(effectiveSections(defaultSyncSelection()), undefined, 'default 模式 = 全量推荐分区');
   assert.equal(
-    effectiveSections({ schemaVersion: SYNC_SELECTION_SCHEMA_VERSION, mode: 'advanced', sections: [], sessionsLimit: 5, sessionsInclude: [], encrypt: false, includeSecrets: false, deletePlugins: false }),
+    effectiveSections({ schemaVersion: SYNC_SELECTION_SCHEMA_VERSION, mode: 'advanced', sections: [], sessionsLimit: 5, sessionsInclude: [], encrypt: false, includeSecrets: false, deletePlugins: false, installPlugins: true }),
     undefined,
     'advanced 但未勾选 → 回退全量（避免自动同步卡死）',
   );
@@ -114,8 +114,8 @@ test('readSyncSelection：includeSecrets 但未 encrypt（持久化被篡改）�
 test('按通道独立：写 webdav 不影响 git，反之亦然', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-selection-perchannel-'));
   try {
-    await writeSyncSelection(dir, 'git', { schemaVersion: SYNC_SELECTION_SCHEMA_VERSION, mode: 'default', sections: [], sessionsLimit: 5, sessionsInclude: [], encrypt: false, includeSecrets: false, deletePlugins: false });
-    await writeSyncSelection(dir, 'webdav', { schemaVersion: SYNC_SELECTION_SCHEMA_VERSION, mode: 'advanced', sections: ['settings', 'skills'], sessionsLimit: 5, sessionsInclude: [], encrypt: true, includeSecrets: true, deletePlugins: false });
+    await writeSyncSelection(dir, 'git', { schemaVersion: SYNC_SELECTION_SCHEMA_VERSION, mode: 'default', sections: [], sessionsLimit: 5, sessionsInclude: [], encrypt: false, includeSecrets: false, deletePlugins: false, installPlugins: true });
+    await writeSyncSelection(dir, 'webdav', { schemaVersion: SYNC_SELECTION_SCHEMA_VERSION, mode: 'advanced', sections: ['settings', 'skills'], sessionsLimit: 5, sessionsInclude: [], encrypt: true, includeSecrets: true, deletePlugins: false, installPlugins: true });
     const git = await readSyncSelection(dir, 'git');
     assert.equal(git.mode, 'default', 'git 通道保持 default');
     const webdav = await readSyncSelection(dir, 'webdav');
@@ -231,7 +231,7 @@ test('sessionsLimit: 缺省 5、写盘读回一致、非法值回退缺省、超
 
     await writeSyncSelection(dir, 'git', {
       schemaVersion: SYNC_SELECTION_SCHEMA_VERSION, mode: 'advanced',
-      sections: ['settings', 'sessions'], sessionsLimit: 3, sessionsInclude: [], encrypt: false, includeSecrets: false, deletePlugins: false,
+      sections: ['settings', 'sessions'], sessionsLimit: 3, sessionsInclude: [], encrypt: false, includeSecrets: false, deletePlugins: false, installPlugins: true,
     });
     const sel = await readSyncSelection(dir, 'git');
     assert.equal(sel.sessionsLimit, 3, '写盘读回一致');
@@ -265,7 +265,7 @@ test('sessionsInclude: 缺省空数组、写盘读回一致、非法条目被丢
     const picks = ['sessions:--p--/a', 'sessions:--p--/b'];
     await writeSyncSelection(dir, 'git', {
       schemaVersion: SYNC_SELECTION_SCHEMA_VERSION, mode: 'advanced',
-      sections: ['sessions'], sessionsLimit: 5, sessionsInclude: picks, encrypt: false, includeSecrets: false, deletePlugins: false,
+      sections: ['sessions'], sessionsLimit: 5, sessionsInclude: picks, encrypt: false, includeSecrets: false, deletePlugins: false, installPlugins: true,
     });
     assert.deepEqual((await readSyncSelection(dir, 'git')).sessionsInclude, picks, '写盘读回一致');
 
@@ -319,8 +319,53 @@ test('deletePlugins: 缺省关、写盘读回一致、旧文件缺字段 = 关�
     await fs.writeFile(path.join(dir, SYNC_SELECTION_FILE), JSON.stringify(legacy), 'utf8');
     assert.equal((await readSyncSelection(dir, 'git')).deletePlugins, false);
     // 关回去也要落盘（重新保存表单 = 明确关掉）
-    await writeSyncSelection(dir, 'git', { ...defaultSyncSelection(), deletePlugins: false });
+    await writeSyncSelection(dir, 'git', { ...defaultSyncSelection(), deletePlugins: false, installPlugins: true });
     assert.equal((await readSyncSelection(dir, 'git')).deletePlugins, false);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('install-plugins-default-on: 恢复时安装/升级插件缺省开（与 deletePlugins 方向相反）', () => {
+  assert.equal(defaultSyncSelection().installPlugins, true, '装插件是改造前的既有行为，缺省必须开');
+  assert.equal(defaultSyncSelection().deletePlugins, false, '同一份缺省里两个开关方向必须相反');
+});
+
+test('install-plugins-roundtrip: 写盘 → 读回一致，与 deletePlugins 各归各位、互不影响', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-selection-inst-plugins-'));
+  try {
+    // 缺省组合：装开、删关
+    await writeSyncSelection(dir, 'git', { ...defaultSyncSelection(), installPlugins: true, deletePlugins: false });
+    let sel = await readSyncSelection(dir, 'git');
+    assert.equal(sel.installPlugins, true);
+    assert.equal(sel.deletePlugins, false);
+    // 反过来：装关、删开 —— 任一方向的写入都不得串到另一条
+    await writeSyncSelection(dir, 'git', { ...defaultSyncSelection(), installPlugins: false, deletePlugins: true });
+    sel = await readSyncSelection(dir, 'git');
+    assert.equal(sel.installPlugins, false, '关掉的安装开关必须读回 false（不得被 deletePlugins=true 带成 true）');
+    assert.equal(sel.deletePlugins, true);
+    // 落盘白名单必须显式写它（漏写 = 重启后静默恢复成「装插件」）
+    const raw = JSON.parse(await fs.readFile(path.join(dir, SYNC_SELECTION_FILE), 'utf8'));
+    assert.equal(raw.channels.git.installPlugins, false);
+    assert.equal(raw.channels.git.deletePlugins, true);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('install-plugins-legacy-file: 旧文件缺字段 ⇒ installPlugins=true，同一文件里的 deletePlugins 仍为 false', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-selection-inst-legacy-'));
+  try {
+    // 造一份「本版本之前」的选择文件：两个插件开关字段都不存在
+    const legacy = {
+      schemaVersion: SYNC_SELECTION_SCHEMA_VERSION,
+      channels: {
+        git: {
+          mode: 'advanced', sections: ['settings'], sessionsLimit: 5, sessionsInclude: [],
+          encrypt: false, includeSecrets: false,
+        },
+      },
+    };
+    await fs.writeFile(path.join(dir, SYNC_SELECTION_FILE), JSON.stringify(legacy), 'utf8');
+    const sel = await readSyncSelection(dir, 'git');
+    assert.equal(sel.installPlugins, true, '缺字段 = 旧文件 = 开（改造前恢复就尽力装/升级插件）');
+    assert.equal(sel.deletePlugins, false, '同一份旧文件里的删除开关仍是关 —— 两个方向的回落必须在同一用例里钉住');
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 

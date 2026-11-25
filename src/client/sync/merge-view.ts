@@ -335,7 +335,11 @@ export function hasApplicableSections(
 export interface MergeResultView {
   ok: boolean
   applied: string[]
-  skipped: string[]
+  /**
+   * 引擎跳过项（审计 AUD-D1-1）：与宿主 `ApplyReport.skipped` 同形（对象数组），
+   * 保留 `.length` 语义供「跳过 N 项」使用；不再用只留字符串的归一（那会把对象滤空）。
+   */
+  skipped: { itemId: string; adapter: string; sectionId?: string }[]
   warnings: string[]
   restoreId: string | null
   rolledBack: boolean
@@ -352,11 +356,24 @@ export interface MergeResultView {
 export function mergeResultView(result: MergeApplyResponse | null | undefined): MergeResultView | null {
   if (result === null || result === undefined) return null
   const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+  // 审计 AUD-D1-1：跳过项是**对象**（宿主 `SkippedApplyItem`），不能走 list() 的字符串筛选
+  // （那会把每条都滤掉 ⇒ 「跳过 N 项」恒 0）。只接受形状够用的对象，缺字段的丢弃、不抛错。
+  const skippedItems = (v: unknown): { itemId: string; adapter: string; sectionId?: string }[] => {
+    if (!Array.isArray(v)) return []
+    const out: { itemId: string; adapter: string; sectionId?: string }[] = []
+    for (const item of v) {
+      if (typeof item !== 'object' || item === null) continue
+      const { itemId, adapter, sectionId } = item as { itemId?: unknown; adapter?: unknown; sectionId?: unknown }
+      if (typeof itemId !== 'string' || itemId === '' || typeof adapter !== 'string') continue
+      out.push({ itemId, adapter, ...(typeof sectionId === 'string' ? { sectionId } : {}) })
+    }
+    return out
+  }
   const pending = list(result.pendingConflicts)
   return {
     ok: result.ok === true,
     applied: list(result.applied),
-    skipped: list(result.skipped),
+    skipped: skippedItems(result.skipped),
     warnings: list(result.warnings),
     restoreId: typeof result.restoreId === 'string' && result.restoreId !== '' ? result.restoreId : null,
     rolledBack: result.rolledBack === true,

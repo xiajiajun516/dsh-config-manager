@@ -66,7 +66,7 @@ import { formPatchFromStatus, markDirty, resetDirty } from './config-dirty.ts'
 import { clearedChannelFormFields, prepareClear, shouldDiscardSaveResult } from './config-clear-guard.ts'
 import {
   channelMapOf, channelStateMap, computeGithubLoginView, computeSyncButtons, defaultChannelSyncState,
-  githubPollMessage, isClientChannel, pushPreviewBlocked, pushReportView, readStoredChannel, sectionCountsOf,
+  githubPollMessage, isClientChannel, pushDoneToastKey, pushPreviewBlocked, pushReportView, readStoredChannel, sectionCountsOf,
   gistSessionsRiskKey,
   initialSyncSections, normalizeSessionsLimit, syncSectionOptions, writeStoredChannel, SYNC_CHANNEL_ORDER,
 } from './sync-view.ts'
@@ -136,6 +136,8 @@ interface SelectionPatch {
   includeSecrets?: boolean
   /** 跟随远端删除插件（issue 132；破坏性，缺省关） */
   deletePlugins?: boolean
+  /** 恢复时安装/升级插件（issue 152；缺省开，关掉 = 只写配置、不碰插件环境） */
+  installPlugins?: boolean
   /** 非空 = 写入本机凭据库（长期复用） */
   encryptPassword?: string
   decryptPassword?: string
@@ -915,16 +917,8 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
       if (report.ok) {
         // 输入框清空，但「已保存」标记保留 —— 密码在本机凭据库里，下次留空即用
         patchChannel({ encryptPassword: '', encryptPasswordConfirm: '' })
-        // M-19：推送终局回执（结果弹窗关闭后不再有任何痕迹）。
-        // issue 140：没新建快照时必须说「已跳过」，不能报「已推送」。
-        // issue 146：全被冲突扣下同样不是「推送完成」，必须换文案（否则用户以为远端已更新）
-        toast.ok(
-          report.skipped === 'unchanged'
-            ? t('toast.pushSkipped')
-            : report.skipped === 'all-conflicted'
-              ? t('toast.pushAllConflicted')
-              : t('toast.pushDone'),
-        )
+        // M-19：推送终局回执（弹窗关掉后不留痕迹）；M-19/140/146/152 的写法都在 pushDoneToastKey 里
+        toast.ok(t(pushDoneToastKey(report.skipped)))
         void loadSnapshots()
       } else {
         // 失败保留结果弹窗（K-15，含告警明细）；同时给出不依赖弹窗的回执
@@ -992,10 +986,14 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
     void saveSelection(channel, linked.selectionPatch)
   }
 
-  /** 「跟随远端删除插件」开关（issue 132；勾上 = 显式授权手动与自动都删，执行在宿主 applyMergePlan）。 */
-  const setDeletePlugins = (channel: SyncChannel, next: boolean): void => {
-    patchChannelOf(channel, { deletePlugins: next })
-    void saveSelection(channel, { deletePlugins: next })
+  /**
+   * 插件环境两个开关（132 跟随删除 / 152 安装升级；方向相反、各自缺省，补丁与落盘必须同源）。
+   * 132 的授权语义与 152 的「只写配置」语义都在宿主执行期，这里只负责把值存下去。
+   */
+  const setPluginSwitch = (channel: SyncChannel, key: 'deletePlugins' | 'installPlugins', next: boolean): void => {
+    const patch: SelectionPatch = key === 'deletePlugins' ? { deletePlugins: next } : { installPlugins: next }
+    patchChannelOf(channel, patch)
+    void saveSelection(channel, patch)
   }
 
   /** 当前通道导出密钥开关（持久化）。勾选时自动联动选中加密（密钥绝不明文进同步通道）。 */
@@ -1429,13 +1427,14 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
             sessionsLimit={chState.sessionsLimit}
             sessionsInclude={chState.sessionsInclude}
             deletePlugins={chState.deletePlugins}
+            installPlugins={chState.installPlugins}
             sessionNode={sessionPickerNode}
             sessionPending={sessionInvPending}
             sessionFailed={sessionInvFailedRef.current}
             onToggleSection={(id, checked) => { toggleSyncSection(state.channel, id, checked) }}
             onSessionsLimit={(value) => { setSessionsLimit(state.channel, value) }}
             onSessionsInclude={(ids) => { setSessionsInclude(state.channel, ids) }}
-            onToggleDeletePlugins={(next) => { setDeletePlugins(state.channel, next) }}
+            onTogglePluginSwitch={(key, next) => { setPluginSwitch(state.channel, key, next) }}
             busy={state.busy !== null}
             onToggleAutosync={(enabled) => { void toggleAutosync(state.channel, enabled) }}
             onUpdateAutosyncInterval={(interval) => { void updateAutosyncInterval(state.channel, interval) }}

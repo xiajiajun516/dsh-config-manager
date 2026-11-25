@@ -105,6 +105,29 @@ export interface SyncState {
    */
   pendingMerge?: PendingMerge;
   /**
+   * issue #155：**上一轮没完整落地**的分区（未生效项）。判据与写入规则见 `sync/unlanded.ts`。
+   *
+   * 语义：非空 ⇒ 这些分区的本机状态**已知不完整**（真机：plugins 里 21 个插件只装上 18 个）。
+   * 推送侧必须扣下它们的上行（`push-skip.ts` 的独立来源，`force` 也不清），基线也不许推进它们 ——
+   * 否则「不完整的本机」会覆盖远端（21 → 18，来回横跳）。
+   *
+   * 可选字段：老文件读回 `undefined` = 空集（没有任何扣留），**不提升 schemaVersion**。
+   */
+  unlandedSections?: SectionId[];
+  /**
+   * ADV-1（issue #155 的崩溃窗口）：**此刻正在被写**的分区 —— apply 动第一个字节**之前**落盘，
+   * apply 走完（记完未落地）再摘掉。判据与读写规则见 `sync/apply-accounting.ts`。
+   *
+   * 与 `unlandedSections` 是两件事，别合并：那个是「已尝试且没完整落地」，这个是「正在写」。
+   * 半落地本身要等 apply 结束（看未生效项）才知道，所以在知道之前唯一能说的就是「正在写」。
+   *
+   * 崩溃残留（进程被杀/断电 ⇒ 本字段没被摘掉）在读状态入口收敛成 `unlandedSections`：
+   * 于是下一轮推送必然扣下这些分区，半成品不会被当成本机正常改动上行。
+   *
+   * 可选字段：老文件读回 `undefined` = 没有正在进行的 apply，**不提升 schemaVersion**。
+   */
+  applyingSections?: SectionId[];
+  /**
    * issue #140：上一次**远端快照实际携带**的分区哈希（远端观测，不是本机观测）。
    *
    * 用途：拉取侧判定「远端最新快照的内容是否真的变了」——只比 id 时，任何一次新推送
@@ -246,6 +269,11 @@ export async function loadSyncState(dir: string, fsx: SnapshotFs = createSnapsho
   const fileVersion = typeof obj['schemaVersion'] === 'number' ? obj['schemaVersion'] : SYNC_STATE_SCHEMA_VERSION;
   const rawLastSnapshotId = typeof obj['lastSnapshotId'] === 'string' ? obj['lastSnapshotId'] : '';
   const rawAncestorId = typeof obj['ancestorId'] === 'string' ? obj['ancestorId'] : undefined;
+  // issue #155：未落地清单（可选字段）。缺席/空 = 没有任何扣留 ⇒ 不写这个键，旧文件读回形状逐键不变。
+  // 排序只在这里补一次（人工编辑过的文件可能乱序）：写入侧恒排序，比对/落盘才稳定。
+  const rawUnlanded = readStringArray(obj['unlandedSections']).sort() as SectionId[];
+  // ADV-1：正在写盘的分区（可选字段，同一套形状校验）—— 缺席/空 = 没有进行中的 apply。
+  const rawApplying = readStringArray(obj['applyingSections']).sort() as SectionId[];
   const state: SyncState = {
     schemaVersion: SYNC_STATE_SCHEMA_VERSION,
     lastSyncAt: obj['lastSyncAt'],
@@ -264,6 +292,9 @@ export async function loadSyncState(dir: string, fsx: SnapshotFs = createSnapsho
     ...(typeof obj['deviceName'] === 'string' && obj['deviceName'] !== '' ? { deviceName: obj['deviceName'] } : {}),
     // 基线纪律：同样「写过才回填」—— 缺席 = 无待裁决冲突（旧文件读回形状逐键不变）
     ...(readPendingMerge(obj['pendingMerge']) !== undefined ? { pendingMerge: readPendingMerge(obj['pendingMerge'])! } : {}),
+    // issue #155：未落地分区「写过才回填」—— 缺席 = 空集（视同没有任何扣留，绝不当作「全都不完整」）
+    ...(rawUnlanded.length > 0 ? { unlandedSections: rawUnlanded } : {}),
+    ...(rawApplying.length > 0 ? { applyingSections: rawApplying } : {}),
     // issue #140：远端观测同样「写过才回填」—— 缺席/空 = 未知（判定层回落 id 比较）
     ...(readSectionHashes(obj['lastRemoteSections']) !== undefined
       ? { lastRemoteSections: readSectionHashes(obj['lastRemoteSections'])! }
@@ -302,8 +333,19 @@ export async function resolveDeviceIdentity(
   return { id, name };
 }
 
+/** 可选清单字段的空集不写键：`[]` 与「从未写过」语义相同（都视同空集），盘上只保留一种形状。 */
+function withoutEmptyLists(state: SyncState): SyncState {
+  const payload: SyncState = { ...state };
+  if (payload.unlandedSections?.length === 0) delete payload.unlandedSections;
+  if (payload.applyingSections?.length === 0) delete payload.applyingSections;
+  return payload;
+}
+
 /** 保存同步状态（自动创建目录） */
 export async function saveSyncState(dir: string, state: SyncState, fsx: SnapshotFs = createSnapshotFs()): Promise<void> {
   await fsx.mkdir(dir);
-  await fsx.writeFile(joinFs(dir, SYNC_STATE_FILE), new TextEncoder().encode(stringifyJsonSafe(state, { space: 2 })));
+  // issue #155 / ADV-1：未落地清单与「正在写」清单都是**可选**字段，空集一律不写键 ——
+  // `"unlandedSections": []` 会让「已清空」与「从未写过（老文件）」在盘上长得不一样，
+  // 两者语义相同（都视同空集），文件里只保留一种形状（undefined 由 JSON.stringify 直接省略）。
+  await fsx.writeFile(joinFs(dir, SYNC_STATE_FILE), new TextEncoder().encode(stringifyJsonSafe(withoutEmptyLists(state), { space: 2 })));
 }

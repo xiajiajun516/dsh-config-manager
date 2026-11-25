@@ -3,6 +3,7 @@
  * m4 的 security/integrity.ts 可在此之上强化（本模块已实现规范 §18 全部语义）。
  */
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
 
 /**
  * 单次 `Hash.update` 的块大小。
@@ -87,4 +88,30 @@ export function verifyChecksums(
     }
   }
   return { ok: mismatches.length === 0 && missing.length === 0, mismatches, missing };
+}
+
+/**
+ * 计算磁盘文件的 SHA-256（分块读，内存占用 = 一块）。
+ *
+ * 为什么需要：导入比对要判「包内条目与本机文件是否同一份」。2 GiB 的会话日志/附件
+ * 若先 `readFile` 再哈希，等于把 2 GiB 常驻内存 —— 与整包不驻留的目标直接冲突。
+ */
+export async function sha256File(
+  filePath: string,
+  chunkBytes: number = SHA256_CHUNK_BYTES,
+): Promise<string> {
+  const size = Number.isSafeInteger(chunkBytes) && chunkBytes > 0 ? chunkBytes : SHA256_CHUNK_BYTES;
+  const hash = crypto.createHash('sha256');
+  const handle = await fs.open(filePath, 'r');
+  try {
+    for (;;) {
+      const buf = Buffer.allocUnsafe(size);
+      const { bytesRead } = await handle.read(buf, 0, size, null);
+      if (bytesRead === 0) break;
+      hash.update(buf.subarray(0, bytesRead));
+    }
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+  return hash.digest('hex');
 }

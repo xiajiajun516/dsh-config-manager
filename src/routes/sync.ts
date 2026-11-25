@@ -5,7 +5,7 @@
  * path/methods 就是唯一声明处；围栏、方法判定与顶层异常处理由 src/routes/kit.ts 在注册点统一提供。
  */
 
-import { endpoint, queryParam, requireJsonObject, readJsonBody, writeJson, writeMutationError } from './kit.ts'
+import { endpoint, queryParam, requireJsonObject, readJsonBody, writeJson, writeJsonError, writeMutationError } from './kit.ts'
 import { runWithMutationLock } from '../utils/env-lock.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
@@ -102,6 +102,29 @@ function describeWebDavSlot(cfg: SyncConfig, passwordConfigured: boolean): { use
     usernameConfigured: typeof cfg.webdav.username === 'string' && cfg.webdav.username !== '',
     passwordConfigured,
   }
+}
+
+/** 插件开关的请求体解析结果：ok=false = 类型非法（调用方回 400，绝不落盘）。 */
+type PluginSwitchInput = { ok: true; value: boolean } | { ok: false }
+
+/**
+ * `installPlugins` 的输入契约（issue #152 / ADV-4）：**只接受 boolean**。缺字段（旧客户端不传）⇒ 开
+ * （行为与改造前一模一样）；`true`/`false` ⇒ 原值；其它任何类型（`"false"` / `null` / `0` / `{}` / `"yes"` / `[]` …）
+ * ⇒ `ok:false`，调用方回 400 —— 绝不静默按开落盘（缺省方向是「开」，静默兜底就是「静默变开」）。
+ * 与 `parseDeletePluginsInput` 缺省方向刻意相反，故各写一份；**不得**合并成带 default 参数的助手
+ * （共用一个方向 = 把其中一条的语义钉错，同 `sync-selection.ts` 的 `parseChannelSelection` 注释）。
+ */
+function parseInstallPluginsInput(raw: unknown): PluginSwitchInput {
+  if (raw === undefined) return { ok: true, value: true }
+  if (raw === true || raw === false) return { ok: true, value: raw }
+  return { ok: false }
+}
+
+/** `deletePlugins` 的输入契约：同样**只接受 boolean**，但缺字段 ⇒ **关**（破坏性开关绝不默认开）；与上面各写一份。 */
+function parseDeletePluginsInput(raw: unknown): PluginSwitchInput {
+  if (raw === undefined) return { ok: true, value: false }
+  if (raw === true || raw === false) return { ok: true, value: raw }
+  return { ok: false }
 }
 
 export function syncRoutes(env: RoutesEnv): WebRoute[] {
@@ -1212,6 +1235,19 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
     endpoint({ path: '/api/dsh-config-manager/sync/selection', methods: ['POST'] }, async (req, res) => {
       const body = await requireJsonObject(req)
       try {
+        // issue #152 / ADV-4：两个插件开关只接受 boolean。非 boolean（"false"/null/0/{}/"yes"/[] …）⇒ 400，
+        // 绝不静默按缺省落盘；缺字段（旧客户端不传）仍按各自缺省：installPlugins=开、deletePlugins=关。
+        // 两条各用各的助手 —— 缺省方向相反，共用一个就是把其中一条的语义钉错。
+        const installPlugins = parseInstallPluginsInput(body['installPlugins'])
+        if (!installPlugins.ok) {
+          writeJsonError(res, 400, 'installPlugins must be a boolean when provided', 'invalid-install-plugins')
+          return
+        }
+        const deletePlugins = parseDeletePluginsInput(body['deletePlugins'])
+        if (!deletePlugins.ok) {
+          writeJsonError(res, 400, 'deletePlugins must be a boolean when provided', 'invalid-delete-plugins')
+          return
+        }
         // 按通道读写：git/webdav 各自的模式与分区勾选独立（缺省 git 兜底）
         const channel: SyncTransportType = parseSyncChannel(body['transport']) ?? 'git'
         const mode: SyncSelectionMode = body['mode'] === 'advanced' ? 'advanced' : 'default'
@@ -1238,9 +1274,10 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
           encrypt: body['encrypt'] === true,
           // 安全兜底：includeSecrets 必须同时 encrypt（密钥绝不明文进同步通道）
           includeSecrets: body['includeSecrets'] === true && body['encrypt'] === true,
-          // issue #132：跟随远端删除插件。缺省关；请求体非 true 一律按关处理
-          // （重新保存表单时收起开关 = 明确关掉，不留上一次的 true）
-          deletePlugins: body['deletePlugins'] === true,
+          // issue #132：跟随远端删除插件 —— 缺字段 ⇒ 关（收起开关 = 明确关掉，不留上一次的 true）。
+          // issue #152：恢复时安装/升级插件 —— 缺字段 ⇒ **开**（与改造前一致）。两条非 boolean 都在上面 400。
+          deletePlugins: deletePlugins.value,
+          installPlugins: installPlugins.value,
         }
         // 加密/解密密码持久化（用户要求：勾选即记住，取消勾选或主动删除才清）。
         // 值只写进 DSH credentials（绝不进 sync-selection.json / 日志 / 响应）；
@@ -1269,6 +1306,9 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
           sessionsLimit: next.sessionsLimit,
           encrypt: next.encrypt,
           includeSecrets: next.includeSecrets,
+          // 回显落盘结果（ADV-4）：两个插件开关的**实际**取值，调用方不必再发一次 GET 自证
+          deletePlugins: next.deletePlugins,
+          installPlugins: next.installPlugins,
           encryptPasswordConfigured,
           decryptPasswordConfigured,
         })

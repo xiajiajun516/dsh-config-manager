@@ -244,3 +244,60 @@ export function overwriteExposure(rows: readonly SessionCompareRow[]): { units: 
   }
   return { units, events };
 }
+
+/**
+ * 与 {@link compareEventStreamsStreaming} **逐字段等价**的异步版本（2026-11，P3）。
+ *
+ * 为什么需要：会话日志现在可以直接从**磁盘**流式解码（导入侧旁路文件、本机同名日志），
+ * 迭代器是异步的。判定逻辑与同步版完全一致 —— 公共前缀逐条比，其余只数数并判定 bookkeeping。
+ */
+export async function compareEventStreamsStreamingAsync(
+  pack: AsyncIterable<string>,
+  local: AsyncIterable<string>,
+): Promise<EventStreamDiff> {
+  const packIterator = pack[Symbol.asyncIterator]();
+  const localIterator = local[Symbol.asyncIterator]();
+  let matched = 0;
+  let packNext = await packIterator.next();
+  let localNext = await localIterator.next();
+  while (!packNext.done && !localNext.done && packNext.value === localNext.value) {
+    matched += 1;
+    packNext = await packIterator.next();
+    localNext = await localIterator.next();
+  }
+  let packRest = 0;
+  let packRestAllBookkeeping = true;
+  for (let step = packNext; !step.done; step = await packIterator.next()) {
+    packRest += 1;
+    if (packRestAllBookkeeping && !isBookkeepingLine(step.value)) packRestAllBookkeeping = false;
+  }
+  let localRest = 0;
+  let localRestAllBookkeeping = true;
+  for (let step = localNext; !step.done; step = await localIterator.next()) {
+    localRest += 1;
+    if (localRestAllBookkeeping && !isBookkeepingLine(step.value)) localRestAllBookkeeping = false;
+  }
+  const base = { packEvents: matched + packRest, localEvents: matched + localRest };
+  if (packRest === 0 && localRest === 0) {
+    return { verdict: 'identical', ...base, packAheadBy: 0, localAheadBy: 0 };
+  }
+  if (packRest === 0) {
+    if (localRestAllBookkeeping) {
+      return { verdict: 'identical', ...base, packAheadBy: 0, localAheadBy: 0 };
+    }
+    return { verdict: 'localAhead', ...base, packAheadBy: 0, localAheadBy: localRest };
+  }
+  if (localRest === 0) {
+    if (packRestAllBookkeeping) {
+      return { verdict: 'identical', ...base, packAheadBy: 0, localAheadBy: 0 };
+    }
+    return { verdict: 'packAhead', ...base, packAheadBy: packRest, localAheadBy: 0 };
+  }
+  return {
+    verdict: 'diverged',
+    ...base,
+    packAheadBy: packRest,
+    localAheadBy: localRest,
+    divergedAt: matched,
+  };
+}

@@ -43,6 +43,14 @@ export interface GranularMergeOutcome {
  */
 export interface GranularMergeHooks {
   deletePlugins?: boolean;
+  /**
+   * 恢复时安装/升级插件（issue #152；缺省 true = 既有行为）。
+   *
+   * 本钩子只承载「用户的授权状态」、**不改变任何分区内容**：合并阶段不看这个值，
+   * 也不据此判定冲突或删除；执行阶段才据此跳过 npm 安装/升级（gate 见
+   * `src/sync/plugin-removals.ts` 的 `gatePluginInstalls`）。
+   */
+  installPlugins?: boolean;
   /** 本插件的包名（空串 / 缺省 = 不知道，不排除任何条目）。 */
   selfPluginName?: string;
 }

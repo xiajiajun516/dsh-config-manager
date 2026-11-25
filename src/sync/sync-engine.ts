@@ -28,7 +28,8 @@ import { DEFAULT_ROLLBACK_ON_ERROR } from '../core/import-defaults.ts';
 // issue #91：只读预览与基线 hash 的口径判定（本地源插件在预览里不会被 npm pack）
 import type {
   ConfigAdapter, ExportOptions, ExportSection, GlobalConflictStrategy, HostContext,
-  ImportAnalysis, ImportPlan, ImportResult, PathMapping, PlanItem, PlanItemKind, RollbackReport, SecretScanner,
+  ImportAnalysis, ImportIneffectiveItem, ImportPlan, ImportResult, PathMapping, PlanItem, PlanItemKind,
+  RollbackReport, SecretScanner,
 } from '../core/types.ts';
 import { isFileSection } from '../schema/config.ts';
 import type { Platform, SectionData, SectionId } from '../schema/types.ts';
@@ -52,6 +53,8 @@ import {
 } from './plugin-removal-apply.ts';
 import type { PluginRemovalReportItem } from './plugin-removal-apply.ts';
 import type { PluginRemovalPlan } from './plugin-removals.ts';
+import { gatePluginInstalls, pluginInstallsLanded, projectApplyReport } from './plugin-removals.ts';
+import type { SkippedApplyItem } from './plugin-removals.ts';
 import { OPT_IN_SYNC_SECTIONS } from './sync-selection.ts';
 import {
   listRemoteSnapshotIndex, planSessionBookkeeping, remoteTombstonesOf, stripTombstonedSessionsInPlace,
@@ -66,7 +69,9 @@ import {
   writeMergeBaseline as persistMergeBaseline,
 } from './pending-merge.ts';
 import type { PendingMerge, SectionHashes, SyncState } from './sync-state.ts';
-import { pendingMergeAfterPush, resolveHeldSections, resolvePushTargets, type PushTargets } from './push-skip.ts';
+import { explainFullyHeld, HELD_REASON_KEYS, pendingMergeAfterPush, previewStateReadFailure, pushStateReadFailure, resolveHeldSections, resolvePushTargets, unlandedDroppedByUpload, type PushTargets } from './push-skip.ts';
+// ADV-1 / issue #155：apply 前预标记、结算后收窄、崩溃残留收敛（判据在 apply-accounting.ts 头注释）
+import { clearApplyingSections, convergeApplyingResidue, markApplyingSections, settleLandedSections } from './apply-accounting.ts';
 import { memoAsync } from '../utils/async-once.ts';
 import { hasLocalSectionChanges } from './local-changes.ts';
 // 写基线（祖先副本 + sync-state）的实现整体下沉，引擎只做环境透传（体量棘轮 + G-44 口径集中）
@@ -179,13 +184,13 @@ export interface SyncEngineOptions {
    */
   sections?: SectionId[];
   /**
-   * 跟随远端删除插件（issue #132）：祖先快照里有、远端快照里没有、本机未改过的插件 →
-   * 在本轮应用成功后执行 `dsh plugin remove`。
-   *
-   * 缺省 **false**（既有行为逐字不变）。只由宿主的持久化选择注入 —— 用户勾开关即授权，
-   * 手动合并与自动同步因此共享同一个判据（不再由调用点各自决定）。
+   * issue #132 / #152：两个插件环境开关，方向刻意相反、各自归一（不共用 `?? true/false` 助手）：
+   * - `deletePlugins` 跟随远端删除（缺省 **false**：破坏性动作必须显式授权，`dsh plugin remove`）；
+   * - `installPlugins` 恢复时安装/升级（缺省 **true**：延续改造前的现有行为，关 = 只写配置不碰插件）。
+   * 都只由宿主的持久化选择注入，手动合并与自动同步共享同一判据（不再由调用点各自决定）。
    */
   deletePlugins?: boolean;
+  installPlugins?: boolean;
   /**
    * 本插件自己的包名（跟随删除时**永不**碰它；'' = 不设防，只用于不关心自身的测试）。
    * 宿主注入 `PLUGIN_NAME`：删掉正在运行的宿主插件会让下一次启动直接缺功能。
@@ -297,10 +302,14 @@ export interface SyncPushReport {
    * 只是把基线指针**收养**到远端最新快照（`adoptedSnapshotId`），让下一轮判定有正确起点。
    * GUI / 报告必须显式区分它（「内容未变化，已跳过」），不能显示成「已推送 xx」。
    * issue #146：`all-conflicted` = 一个分区都没推（`ok:true` + `snapshotId:''`，远端与基线都没动），不是失败，但绝不能显示成「已推送」。
+   * issue #155：`all-unlanded` = 同一种「什么都没推」，但原因是**上一轮没完整落地**（本机状态已知不完整）
+   * 而不是「仍在等裁决」—— 两者必须分开报，否则用户会去找根本不存在的待裁决分区（`force` 也不解除这个）。
    */
-  skipped?: 'unchanged' | 'all-conflicted';
+  skipped?: 'unchanged' | 'all-conflicted' | 'all-unlanded';
   /** issue #140：`skipped='unchanged'` 时被收养的远端快照 id（= 本次报告里的 snapshotId） */
   adoptedSnapshotId?: string;
+  /** 结构化错误码（ADV-5）：`state-read-failed` = 读不到 sync-state.json；与 previewPush 同码同文案，绝不一边抛一边 ok */
+  errorCode?: string;
 }
 
 /** 差异报告中的单个变更项（PlanItem 摘要，不含敏感细节） */
@@ -343,8 +352,12 @@ export interface SyncPushPreview {
   encrypted: boolean;
   /** 本次推送是否真的会带上凭据载荷（.credentials.yaml 可读且非空；issue #38） */
   credentialsIncluded: boolean;
-  /** issue #146：与 push 同口径的终态（全被冲突扣下 ⇒ 预览也是「什么都没得推」，不是错误） */
-  skipped?: 'all-conflicted';
+  /**
+   * issue #146：与 push 同口径的终态（全被冲突扣下 ⇒ 预览也是「什么都没得推」，不是错误）；
+   * issue #155：`all-unlanded` = 全被「上一轮没落地」扣下（与待裁决无关，`force` 不解除）。
+   */
+  skipped?: 'all-conflicted' | 'all-unlanded';
+  errorCode?: string;
   message?: string;
 }
 
@@ -400,6 +413,10 @@ export interface ApplyReport {
   pluginRemovals?: PluginRemovalReportItem[];
   /** 删过插件 → 必须重启（与安装同语义；导入结果说不用也不能吞） */
   needsRestart?: boolean;
+  /** 本次应用**没有落地**的计划项（issue #154；Importer 报的 + 卸载失败的；空数组 = 明确「没有」） */
+  ineffective?: ImportIneffectiveItem[];
+  /** 引擎**主动跳过**的计划项（issue #154 / D-7；口径见 `projectApplyReport`）。 */
+  skipped?: SkippedApplyItem[];
 }
 
 /** 一条插件卸载结果（实现与 undo 编排见 ./plugin-removal-apply.ts；此处再导出保持既有导入面）。 */
@@ -464,7 +481,7 @@ export interface ApplyItemsReport {
    * （路由 / 历史 / 界面）必须靠这个字段才能把「部分成功」讲出来，而不是只报一句「同步完成」。
    * 真机：插件安装失败（warning）排在凭据写入之前，密钥因此没导进来，用户以为成功了。
    */
-  ineffective: { itemId: string; adapter: string; message?: string }[];
+  ineffective: ImportIneffectiveItem[];
   /** 透传 executeImportPlan 结果 */
   result: ImportResult | null;
   needsRestart?: boolean;
@@ -496,6 +513,12 @@ export type MergeResolution = { id: SectionId; action: 'keepLocal' | 'useRemote'
 
 /** applyMergeResolutions 报告：ApplyReport + 仍未裁决的冲突分区（非空 = 基线未推进）。 */
 export type ApplyMergeResolutionsReport = ApplyReport & { pendingConflicts: SectionId[] };
+
+// 空 ApplyReport 工厂（审计 AUD-S2-1）：`ineffective` / `skipped` 是**可选**字段，typecheck 拦不住新增的
+// 早返回漏掉它们（漏了会被界面读成「本机没这回事」）。所有「什么都没落地」的出口统一经这里组装。
+function emptyApplyReport(extra: Partial<ApplyReport> = {}): ApplyReport {
+  return { ok: true, applied: [], restoreId: '', rolledBack: false, review: [], warnings: [], ineffective: [], skipped: [], ...extra };
+}
 
 /**
  * 删除远端快照的结果（F3：显式删除路径此前对「本轮 blob GC 被放弃」完全静默）。
@@ -570,8 +593,9 @@ export class SyncEngine {
     remote: Partial<Record<SectionId, SectionData>>;
     ancestor: Partial<Record<SectionId, SectionData>>;
   } | null = null;
-  /** issue #132：跟随远端删除插件（缺省 false = 既有行为逐字不变） */
+  /** issue #132：跟随远端删除插件（缺省 false） */
   private readonly deletePlugins: boolean;
+  private readonly installPlugins: boolean;
   /** 本插件自己的包名（永不跟随删除；'' = 不设防） */
   private readonly selfPluginName: string;
   /** I 项：单轮自动同步作用域内的本地导出缓存（null = 停用，外部手动 API 不走缓存）。 */
@@ -622,6 +646,8 @@ export class SyncEngine {
     );
     this.retentionPolicyProvider = opts.retentionPolicy ?? (() => DEFAULT_RETENTION_POLICY);
     this.deletePlugins = opts.deletePlugins === true;
+    // issue #152：缺省**开**（`!== false`）—— 延续改造前的行为；与上一行方向相反是刻意的，不合并成助手。
+    this.installPlugins = opts.installPlugins !== false;
     this.selfPluginName = opts.selfPluginName ?? '';
   }
 
@@ -686,13 +712,16 @@ export class SyncEngine {
    * issue #146 的「扣下」判定一并解完（`push-skip.ts`）⇒ 过滤只有一处，push 与 previewPush 必然同口径。
    */
   private async pushTargets(
-    opts: SyncPushOptions, warnings: string[], load: () => Promise<{ pendingMerge?: PendingMerge }>,
-  ): Promise<PushTargets> {
+    opts: SyncPushOptions, warnings: string[], load: () => Promise<SyncState>,
+  ): Promise<PushTargets & { stateReadFailed: boolean }> {
+    const residue = await convergeApplyingResidue({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, load);
+    if (residue.warning !== undefined) warnings.push(residue.warning);
     const held = await resolveHeldSections(opts, load);
     // 两列表分开传是为了 sections 的「非 portable 警告跳过」，候选面仍是 candidateAdapters 的同一批。
-    return resolvePushTargets(this.portableAdapters(), this.optInAdapters(), opts.sections, held, (id) => {
+    const resolved = resolvePushTargets(this.portableAdapters(), this.optInAdapters(), opts.sections, held, (id) => {
       warnings.push(this.msg('sync.skipNonPortable', { section: id }));
     });
+    return { ...resolved, stateReadFailed: held.stateReadFailed }; // ADV-5：读失败只回传事实，文案在 push-skip.ts
   }
 
   /** 结构性断言：凭据/秘密分区绝不进入同步载荷（双保险，portable 过滤之上） */
@@ -822,7 +851,8 @@ export class SyncEngine {
       throw new Error(this.msg('sync.encryptRequiresPassword'));
     }
     const loadState = memoAsync(() => loadSyncState(this.stateDir, this.fsx, this.msg));
-    const { targets, held } = await this.pushTargets(opts, warnings, loadState);
+    const { targets, held, heldConflicted, heldUnlanded, stateReadFailed } = await this.pushTargets(opts, warnings, loadState);
+    if (stateReadFailed) return pushStateReadFailure(this.msg); // ADV-5：结构化失败，零远端写入（与 previewPush 同码同文案）
     // SYN-02：本轮只列一次远端 index（推进检测 + 继承会话删除墓碑共用；墓碑累积在最新快照里）
     const remoteIndex = await listRemoteSnapshotIndex(this.transport);
     const remoteTombstones = remoteIndex.reason === undefined ? remoteTombstonesOf(remoteIndex.metas) : [];
@@ -840,7 +870,9 @@ export class SyncEngine {
         msg: this.msg, warnings,
       });
       if (!pre.ok) {
-        const canIsolate = opts.skipSections !== undefined && held.length > 0 && !encrypt
+        // issue #155 审计 AUD-S3-1：隔离分支的前置只认**冲突类** held —— unlanded 与「待裁决」无关，
+        // 把它算进来会让「零待裁决冲突」也进隔离快照（真机上真的建出并上传了一张快照）。
+        const canIsolate = opts.skipSections !== undefined && heldConflicted.length > 0 && !encrypt
           && latestMeta !== undefined && stateBefore.pendingMerge?.remoteSnapshotId === latestMeta.id;
         if (!canIsolate) return { ok: false, snapshotId: '', sections: [], warnings, conflict: true, message: pre.message };
         carryOverFromRemoteId = latestMeta.id;
@@ -850,14 +882,19 @@ export class SyncEngine {
     }
     // 同理：即使 lastSnapshotId 已推进到最新混合快照，若远端仍带着被扣下的另一设备变更，仍须沿用远端被扣分区
     if (carryOverFromRemoteId === null && opts.force !== true && opts.skipSections !== undefined
-      && held.length > 0 && !encrypt && latestMeta !== undefined
-      && held.some((sid) => latestMeta.sections[sid] !== undefined && latestMeta.sections[sid] !== stateBefore.sections[sid]?.hash)) {
+      && heldConflicted.length > 0 && !encrypt && latestMeta !== undefined
+      && heldConflicted.some((sid) => latestMeta.sections[sid] !== undefined && latestMeta.sections[sid] !== stateBefore.sections[sid]?.hash)) {
       carryOverFromRemoteId = latestMeta.id;
     }
-    // issue #146：全被冲突扣下 ⇒ 一个分区都不上行。放在前置检测之后：远端已推进时「先同步远端」更该被报出来。
+    // issue #155/#146：整轮扣下必须说清原因，且按来源分派（审计 AUD-S3R2-4/-5）—— 分派规则在 push-skip.ts 里只有一份。
     if (targets.length === 0 && held.length > 0) {
-      const message = this.msg('sync.pushSkipConflicted', { sections: held.join(', ') });
-      return { ok: true, snapshotId: '', sections: [], warnings: [...warnings, message], message, skipped: 'all-conflicted' };
+      const reason = explainFullyHeld(held, heldConflicted, heldUnlanded, HELD_REASON_KEYS.push, this.msg);
+      return { ok: true, snapshotId: '', sections: [], warnings: [...warnings, ...reason.warnings], message: reason.message, skipped: reason.skipped };
+    }
+    // issue #155 AUD-S3-1④：快照只装 targets ⇒ 远端带着未落地分区、而本机没合并过它时，上传会抹掉远端那份 ⇒ 整轮拒绝。
+    const droppedByUpload = unlandedDroppedByUpload(heldUnlanded, latestMeta?.sections ?? {}, stateBefore.sections);
+    if (droppedByUpload.length > 0) {
+      return { ok: false, snapshotId: '', sections: [], warnings, conflict: true, message: this.msg('sync.pushSkipUnlandedDropped', { sections: droppedByUpload.join(', ') }) };
     }
     const plainSections: Partial<Record<SectionId, SectionData>> = {};
     for (const adapter of targets) {
@@ -892,7 +929,8 @@ export class SyncEngine {
     let ancestorRecordSections: Partial<Record<SectionId, SectionData>> | undefined;
     if (carryOverFromRemoteId !== null) {
       if (!hasLocalDirtyTarget(plainSections, stateBefore.sections)) {
-        const message = this.msg('sync.pushSkipConflicted', { sections: held.join(', ') });
+        // 进到这里必有冲突类 held（canIsolate / carryOver 的前置）⇒ 文案只列冲突类，别把 unlanded 说成待裁决。
+        const message = this.msg('sync.pushSkipConflicted', { sections: heldConflicted.join(', ') });
         return { ok: true, snapshotId: '', sections: [], warnings: [...warnings, message], message, skipped: 'all-conflicted' };
       }
       const remoteSnap = this.lastMergedRemoteSnapshot?.id === carryOverFromRemoteId
@@ -901,7 +939,7 @@ export class SyncEngine {
       const prevAncestor = stateBefore.ancestorId !== undefined && stateBefore.ancestorId !== '' && this.localSnapshotsDir !== undefined
         ? await tryLoadAncestor(this.localSnapshotsDir, stateBefore.ancestorId, this.fsx)
         : undefined;
-      const isolated = buildConflictIsolatedSnapshot({ held, plainSections, stateBefore, remoteSnap, prevAncestor });
+      const isolated = buildConflictIsolatedSnapshot({ held: heldConflicted, plainSections, stateBefore, remoteSnap, prevAncestor });
       if (!isolated.ok) {
         return {
           ok: false, snapshotId: '', sections: [], warnings, conflict: true,
@@ -1074,14 +1112,27 @@ export class SyncEngine {
         credentialsIncluded = false; // 读不到 = 不会带凭据；预览如实显示 false
       }
     }
-    // 预览最多读一次状态（扣下集合），不需要记忆化 —— 套 memoAsync 只会多一层空壳。
-    const { targets, held } = await this.pushTargets(opts, warnings, () => loadSyncState(this.stateDir, this.fsx, this.msg));
+    // 与 push 共用同一次状态读（memoAsync：只读一次 fs）—— 扣下集合与 dropped 守卫必须吃同一份 state。
+    const loadState = memoAsync(() => loadSyncState(this.stateDir, this.fsx, this.msg));
+    const { targets, held, heldConflicted, heldUnlanded, stateReadFailed } = await this.pushTargets(opts, warnings, loadState);
+    if (stateReadFailed) return previewStateReadFailure(this.msg, { encrypted, credentialsIncluded }); // ADV-5：与 push 同码同文案
+    const stateBefore = await loadState().catch(() => undefined);
     if (targets.length === 0) {
-      // issue #146：两种「空目标」必须分开说 —— 全被冲突扣下（不是错误：push 也回 ok:true + skipped）≠ 没有可同步分区。
-      if (held.length > 0) {
-        return { ok: true, sections: [], remoteSnapshotCount: 0, encrypted, credentialsIncluded, skipped: 'all-conflicted', message: this.msg('sync.pushAllConflicted', { sections: held.join(', ') }) };
+      // 全扣下：口径同 push（分派规则只有 push-skip.ts 一份）；`held` 为空 = 真没有可同步分区。
+      if (held.length === 0) {
+        return { ok: false, sections: [], remoteSnapshotCount: 0, encrypted, credentialsIncluded, message: this.msg('sync.noPortableSections') };
       }
-      return { ok: false, sections: [], remoteSnapshotCount: 0, encrypted, credentialsIncluded, message: this.msg('sync.noPortableSections') };
+      const reason = explainFullyHeld(held, heldConflicted, heldUnlanded, HELD_REASON_KEYS.preview, this.msg);
+      return { ok: true, sections: [], remoteSnapshotCount: 0, encrypted, credentialsIncluded, skipped: reason.skipped, message: reason.message };
+    }
+    // 远端 index 必须在分派前取：dropped 守卫要和 push 同口径 —— 预览说「将推 N 个」而实推整轮拒绝，
+    // 就是 push-skip.ts 的「预览必等于实际」被破坏（issue #146 复发；审计 AUD-S3R2-2）。
+    const remoteIndex = await listRemoteSnapshotIndex(this.transport);
+    const latestMeta = remoteIndex.reason === undefined ? remoteIndex.metas[remoteIndex.metas.length - 1] : undefined;
+    // 与 push 同一对入参、同一条文案键（AUD-S3-1④）：这次上传会不会抹掉远端那份未落地分区。
+    const droppedByUpload = unlandedDroppedByUpload(heldUnlanded, latestMeta?.sections ?? {}, stateBefore?.sections ?? {});
+    if (droppedByUpload.length > 0) {
+      return { ok: false, sections: [], remoteSnapshotCount: remoteIndex.metas.length, encrypted, credentialsIncluded, message: this.msg('sync.pushSkipUnlandedDropped', { sections: droppedByUpload.join(', ') }) };
     }
     const plainSections: Partial<Record<SectionId, SectionData>> = {};
     const counts: Partial<Record<SectionId, number>> = {};
@@ -1123,20 +1174,12 @@ export class SyncEngine {
     }
     this.assertNoForbiddenSections(plainSections as Record<string, unknown>);
 
-    // 基线对比（非加密）：sync-state.sections 存每分区 hash；缺基线分区 → 视为新增
-    let baselineHashes: Record<string, string> = {};
-    if (!encrypted) {
-      try {
-        const state = await loadSyncState(this.stateDir, this.fsx, this.msg);
-        // 基线条目是 SyncSectionState（{hash, updatedAt}），**不是**裸 hash 字符串。
-        // 这里曾把整个对象 as Record<string,string> 直接比对 ⇒ 对象 !== 字符串 恒真
-        // ⇒ 预览对**每一个**分区都报「有变化」，「N 个有变化」这句永远是「全都有变化」。
-        for (const [sid, rec] of Object.entries(state.sections)) {
-          if (rec !== undefined && typeof rec.hash === 'string') baselineHashes[sid] = rec.hash;
-        }
-      } catch {
-        baselineHashes = {};
-      }
+    // 基线对比（非加密）：sync-state.sections 存每分区 hash；缺基线分区 → 视为新增。
+    // 复用上面那一次状态读；基线条目是 SyncSectionState（{hash, updatedAt}），**不是**裸 hash 字符串 ——
+    // 曾把整个对象直接比对 ⇒ 对象 !== 字符串 恒真 ⇒ 预览对**每一个**分区都报「有变化」。
+    const baselineHashes: Record<string, string> = {};
+    for (const [sid, rec] of Object.entries(stateBefore?.sections ?? {})) {
+      if (rec !== undefined && typeof rec.hash === 'string') baselineHashes[sid] = rec.hash;
     }
     if (unpackedSections.size > 0) {
       // 如实说明：本次预览没有为本地源插件执行 npm pack，故这些分区的基线比对不可得
@@ -1152,14 +1195,8 @@ export class SyncEngine {
       return { section: id, count: counts[id] ?? 0, changed };
     });
 
-    let remoteSnapshotCount = 0;
-    try {
-      const metas = await this.transport.list();
-      remoteSnapshotCount = metas.length;
-    } catch {
-      // list 失败只影响展示（首次推送提示），不阻断预览
-    }
-    return { ok: true, sections, remoteSnapshotCount, encrypted, credentialsIncluded, message: warnings.length > 0 ? warnings.join('; ') : undefined };
+    // 快照数直接用分派前那次 list（同一份远端视图；list 失败已在 listRemoteSnapshotIndex 里回落成空列表）。
+    return { ok: true, sections, remoteSnapshotCount: remoteIndex.metas.length, encrypted, credentialsIncluded, message: warnings.length > 0 ? warnings.join('; ') : undefined };
   }
 
   /**
@@ -1607,7 +1644,7 @@ export class SyncEngine {
         if (portableIds.has(id as SectionId)) ancestorPortable[id as SectionId] = data as SectionData;
       }
     }
-    const plan = mergeSections(localSections, remotePortable, ancestorPortable, { deletePlugins: this.deletePlugins, selfPluginName: this.selfPluginName });
+    const plan = mergeSections(localSections, remotePortable, ancestorPortable, { deletePlugins: this.deletePlugins, installPlugins: this.installPlugins, selfPluginName: this.selfPluginName });
     // 结果**经返回值**交给调用方（previewMerge / applyMergeResolutions 都用这一份，不会二次下载）；
     // 这里只留两个进程内备忘：祖先可用性（预览要如实说明「为什么全是冲突」）与三方输入
     // （applyMergeResolutions 要把分区级裁决落回**整分区**数据）。
@@ -1687,7 +1724,7 @@ export class SyncEngine {
     const plan = await this.merge({ snapshotId: opts.snapshotId, password: opts.password, pathMappings: opts.pathMappings });
     const remoteSnapshotId = this.lastMergedRemoteSnapshotId;
     if (remoteSnapshotId === null) {
-      return { ok: true, applied: [], restoreId: '', rolledBack: false, review: [], warnings: [], pendingConflicts: [] };
+      return { ...emptyApplyReport(), pendingConflicts: [] };
     }
     const inputs = this.lastMergeInputs ?? { local: {}, remote: {}, ancestor: {} };
     const byId = new Map<SectionId, MergeResolution>();
@@ -1747,11 +1784,7 @@ export class SyncEngine {
           // 全部裁决完但无需写入任何分区（全部是本来就无变化的 'skip'）→ 基线可以推进到这一版
           : { advanceRemoteId: remoteSnapshotId },
       );
-      return {
-        ok: true, applied: [], restoreId: '', rolledBack: false, review: [],
-        warnings: hasPending ? [pendingMessage] : [],
-        pendingConflicts,
-      };
+      return { ...emptyApplyReport({ warnings: hasPending ? [pendingMessage] : [] }), pendingConflicts };
     }
 
     // 3) 有物可应用 → 复用 applyMergePlan 的既有执行路径（兜底快照 + 失败整体回滚 + 成功才记基线）
@@ -1914,7 +1947,8 @@ export class SyncEngine {
     const appliedIds: SectionId[] = apply.autoApply.map((r) => r.id);
     // 0) 空 autoApply：无物可应用，直接短路（不构造 ZIP、不调 Importer）
     if (appliedIds.length === 0) {
-      return { ok: true, applied: [], restoreId: '', rolledBack: false, review: [], warnings: [] };
+      // issue #154：早返回也带 `ineffective` / `skipped`（空数组 = 明确「没有」，不是缺字段）
+      return emptyApplyReport();
     }
     // 0'/1) issue #127：会话落地必须伴随工作区（口径见 apply-bundle.ts）；临时 ZIP 只装 autoApply 的 merged 载荷
     const bundle = await prepareApplyBundle({
@@ -1937,31 +1971,27 @@ export class SyncEngine {
     const zipPath = await this.snapshotToZip(tempSnapshot, this.pullSectionIds());
     try {
       // issue #136 B：两趟计划 + 待裁决面（判定与理由见 `planMergeApply` 的文档注释；不再兜底 replace）。
-      const { plan, heldReview, heldWarnings } = await planMergeApply({
+      const { plan: rawPlan, heldReview, heldWarnings } = await planMergeApply({
         zipPath,
         pathMappings: opts.pathMappings ?? this.lastMergedPathMappings,
         appliedIds,
         createImportPlan: (zip, decisions) => importer.createImportPlan(zip, decisions),
         heldConflictMessage: (count, sections) => this.msg('sync.mergeHeldConflicts', { count: String(count), sections: sections.join(', ') }),
       });
+      const plan = gatePluginInstalls(rawPlan, this.installPlugins); // issue #152 / D-6：开关关则摘掉 npm 安装项
       if (!plan.items.length) {
         // 没有可执行项 → 视为 ok 但空 applied
-        return { ok: true, applied: [], restoreId: '', rolledBack: false, review: [], warnings: [] };
+        return emptyApplyReport();
       }
       // 2) 兜底：先建快照（拿到 restoreId 给 UI 一键回滚用）
       const snap = await createMergeApplySnapshot({ ctx: this.ctx, plan, zipPath, storeDir: this.rollbackSnapshotsDir, adapters: this.adapters });
       if (!snap.ok) {
         const backupErr = snap.error;
-        return {
-          ok: false,
-          applied: [],
-          restoreId: '',
-          rolledBack: false,
-          review: [],
-          warnings: [this.msg('sync.preApplySnapshotFailed', { err: backupErr instanceof Error ? backupErr.message : String(backupErr) })],
-        };
+        return emptyApplyReport({ ok: false, warnings: [this.msg('sync.preApplySnapshotFailed', { err: backupErr instanceof Error ? backupErr.message : String(backupErr) })] });
       }
       const { store, snapshot } = snap;
+      // ADV-1：先记后写 —— 本轮要写的分区在动第一个字节前落盘（写盘失败即抛：窗口还在）
+      const applyingAdded = await markApplyingSections({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, appliedIds);
       // 3) 真正执行：rollbackOnError 取单一缺省 → 任一失败整体回滚；自动同步没有密码，
       // 恒不注入 decryptedCredentials（加密快照本就不进自动同步）。
       const result = await this.importer.executeImportPlan(zipPath, plan, {
@@ -1976,23 +2006,22 @@ export class SyncEngine {
       if (!result.ok) {
         this.roundExportCache?.clear();
         // 兜底回滚：把「是否完整」与失败项一并回传（绝不吞掉，也绝不把部分回滚说成整体回滚）
-        const rb = await rollbackForFailure(this.ctx, snapshot, store, this.adapters)
-        // 失败路径不再写 review-queue（§7.4）：历史 skipped/failed 标记由上层（路由/调度器）写入。
-        return {
-          ok: false,
-          applied: [],
-          restoreId: snapshot.id,
-          rolledBack: true,
-          review: [],
-          warnings: [...(result.warnings ?? []), ...rb.warnings],
-          rollbackFull: rb.full,
-        };
+        const rb = await rollbackForFailure(this.ctx, snapshot, store, this.adapters);
+        // ADV-1：只有回滚被证明完整才摘**本轮新增**的标记；否则留作残留（宁可多扣，不让未知状态上行）
+        if (rb.full) await clearApplyingSections({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, applyingAdded);
+        // 失败路径不再写 review-queue（§7.4）；整体回滚后什么都不算落地，故不转述 result.ineffective（空数组由工厂给）。
+        return emptyApplyReport({ ok: false, restoreId: snapshot.id, rolledBack: true, rollbackFull: rb.full, warnings: [...(result.warnings ?? []), ...rb.warnings] });
       }
       // 4') issue #132：跟随远端删除插件（手动与自动共享此路径），必须先于基线重导出 ——
       //     基线要记录「删完之后」的真实清单，否则祖先仍带着刚删的包、每轮重复提删除。
       // 4'') undo 线索：删掉的插件写进本次回滚快照，恢复计划据此反向重装；记不上只告警。
-      const pluginStep = await applyPluginRemovalStep({ appliedIds, plan: await this.pluginRemovalPlan(),
+      const removalPlan = await this.pluginRemovalPlan();
+      const pluginStep = await applyPluginRemovalStep({ appliedIds, plan: removalPlan,
         enabled: this.deletePlugins, uninstall: (name) => this.ctx.plugins.uninstall(name), msg: this.msg });
+      const projection = projectApplyReport({ executed: result.executed, items: plan.items, ineffective: result.ineffective,
+        removalPlan, removalResults: pluginStep.removals, msg: this.msg });
+      // 审计 AUD-D2-3：装/升级成功同样要重启（DSH 只在启动时装载插件），删过插件同理 —— 报告不能只说「已应用」
+      const restartNeeded = pluginStep.removals.length > 0 || pluginInstallsLanded(plan.items, result.executed);
       const undoWarnings = await recordPluginRemovalUndo({
         removals: pluginStep.removals, snapshotId: snapshot.id,
         record: store.recordPluginRemovals?.bind(store), msg: this.msg,
@@ -2003,7 +2032,8 @@ export class SyncEngine {
       //    会让下一轮 merge 判「本地也改了」+「远端也改了」→ both-modified 冲突 → 每轮重复冲突。
       // I 项：已写盘分区必须从本轮导出缓存失效，使后续基线重导出与推送读到最新状态；未写入分区继续复用。
       this.roundExportCache?.invalidate(pluginStep.removals.length > 0 ? [...appliedIds, 'plugins'] : appliedIds);
-      const landed = await this.exportAppliedSections(appliedIds);
+      // issue #155 / ADV-1：先记未落地（按未生效项收窄）**再**摘标记，最后只重导出真正落地的分区
+      const landed = await settleLandedSections({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, appliedIds, projection.ineffective, (ids) => this.exportAppliedSections(ids));
       if (landed === null) {
         // 重新导出失败 = 无法证明「基线 == 本机现状」→ **不推进基线**（远端指针保持原值，
         // 下一轮重新合并收敛）并明确告警；绝不写半个基线。
@@ -2013,8 +2043,10 @@ export class SyncEngine {
           restoreId: snapshot.id,
           rolledBack: false,
           review: heldReview,
-          warnings: [...(result.warnings ?? []), ...pluginStep.warnings, ...undoWarnings, ...heldWarnings, this.msg('sync.baselineRexportFailed', { sections: appliedIds.join(', ') })],
-          ...(pluginStep.removals.length === 0 ? {} : { pluginRemovals: pluginStep.removals, needsRestart: true }),
+          warnings: [...(result.warnings ?? []), ...pluginStep.warnings, ...undoWarnings, ...heldWarnings, ...projection.warnings, this.msg('sync.baselineRexportFailed', { sections: appliedIds.join(', ') })],
+          ...(restartNeeded ? { ...(pluginStep.removals.length === 0 ? {} : { pluginRemovals: pluginStep.removals }), needsRestart: true } : {}),
+          ineffective: projection.ineffective,
+          skipped: projection.skipped,
         };
       }
       const targetRemoteId = opts.remoteSnapshotId ?? this.lastMergedRemoteSnapshotId ?? '';
@@ -2034,9 +2066,10 @@ export class SyncEngine {
         restoreId: snapshot.id,
         rolledBack: false,
         review: heldReview,
-        warnings: [...(result.warnings ?? []), ...pluginStep.warnings, ...undoWarnings, ...heldWarnings],
-        // 删过插件必须重启（与安装同语义）：报告不能只说「已应用」
-        ...(pluginStep.removals.length === 0 ? {} : { pluginRemovals: pluginStep.removals, needsRestart: true }),
+        warnings: [...(result.warnings ?? []), ...pluginStep.warnings, ...undoWarnings, ...heldWarnings, ...projection.warnings],
+        ...(restartNeeded ? { ...(pluginStep.removals.length === 0 ? {} : { pluginRemovals: pluginStep.removals }), needsRestart: true } : {}),
+        ineffective: projection.ineffective,
+        skipped: projection.skipped,
       };
     } finally {
       try { await fs.rm(path.dirname(zipPath), { recursive: true, force: true }); } catch { /* noop */ }
@@ -2051,7 +2084,7 @@ export class SyncEngine {
    * 成功 recordBaseline / 失败 rollback），不构造中间 SyncApplyPlan。
    *
    * @param zipPath 会话级临时标准 ZIP（由 sync/sync 生成，包含采纳项的 merged payload）
-   * @param subPlan 子计划（仅含采纳项的 ImportPlan；globalStrategy/pathMappings/needsRestart 沿用会话 plan）
+   * @param subPlan 子计划（仅含采纳项的 ImportPlan；globalStrategy/pathMappings 沿用会话 plan，needsRestart 按安装开关同口径重算）
    * @param opts 执行选项（onItem 进度回调）
    * @returns ApplyItemsReport（ok/applied/restoreId/rolledBack/warnings/result）
    */
@@ -2087,6 +2120,7 @@ export class SyncEngine {
     if (!this.importer) {
       throw new Error(this.msg('sync.applyItemsNoImporter'));
     }
+    subPlan = gatePluginInstalls(subPlan, this.installPlugins); // issue #152 / D-6：一键同步路径同口径
     if (subPlan.items.length === 0) {
       return { ok: true, applied: [], restoreId: '', rolledBack: false, warnings: [], failed: [], ineffective: [], result: null };
     }
@@ -2117,6 +2151,9 @@ export class SyncEngine {
     }
 
     // 真正执行：Importer.executeImportPlan（confirm:true + rollbackOnError 取单一缺省 → 任一失败整体回滚）
+    // ADV-1：appliedIds 必须在**执行之前**算出来，好把本轮要写的分区先落盘（崩溃后收敛成未落地并被扣下）。
+    const appliedIds = [...new Set(subPlan.items.map((i) => i.adapter))];
+    const applyingAdded = await markApplyingSections({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, appliedIds);
     const result = await this.importer.executeImportPlan(zipPath, subPlan, {
       confirm: true,
       rollbackOnError: DEFAULT_ROLLBACK_ON_ERROR,
@@ -2131,6 +2168,7 @@ export class SyncEngine {
       // executeImportPlan 已内部回滚（rollbackOnError）；这里再显式 rollback 兜底（幂等），
       // 并把「是否完整」与失败项如实回传（改造前 noop + 硬编码 rolledBack:true 会掩盖半回滚）
       const rb = await rollbackForFailure(this.ctx, snapshot, store, this.adapters)
+      if (rb.full) await clearApplyingSections({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, applyingAdded); // ADV-1：回滚完整才摘（同上）
       return {
         ok: false,
         applied: [],
@@ -2147,8 +2185,8 @@ export class SyncEngine {
     // 成功：recordBaseline 更新祖先基线。
     // **基线以「实际落地的本地导出」为准（F-2，2026-10；一键同步路径同样适用）**——
     // 用计划/远端载荷记基线会因为 adapter 自增 revision 等本机字段而在下一轮造成假冲突。
-    const appliedIds = [...new Set(subPlan.items.map((i) => i.adapter))];
-    const landed = await this.exportAppliedSections(appliedIds);
+    // issue #155 / ADV-1：手动「一键同步」路径同样先记未落地（按未生效项收窄）、再记落地（与 pull 同口径）
+    const landed = await settleLandedSections({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, appliedIds, result.ineffective, (ids) => this.exportAppliedSections(ids));
     if (landed === null) {
       // 无法证明「基线 == 本机现状」→ 不推进基线（下一轮重新合并收敛）+ 明确告警，绝不写半个基线
       return {
@@ -2160,7 +2198,7 @@ export class SyncEngine {
         warnings: [...(result.warnings ?? []), this.msg('sync.baselineRexportFailed', { sections: appliedIds.join(', ') })],
         failed: [],
         ineffective: result.ineffective ?? [],
-        needsRestart: result.needsRestart,
+        ...(result.needsRestart ? { needsRestart: true } : {}),
         result,
       };
     }
@@ -2184,7 +2222,7 @@ export class SyncEngine {
       failed: [],
       // ok:true 也可以带着「未生效项」——这正是 issue #56 里被藏起来的那一半事实
       ineffective: result.ineffective ?? [],
-      needsRestart: result.needsRestart,
+      ...(result.needsRestart ? { needsRestart: true } : {}),
       result,
     };
   }

@@ -80,6 +80,8 @@ export function buildConflictIsolatedSnapshot(input: {
     }
   }
 
+  // 不再在这里剔扣下分区：`held` 与入参 `plainSections` 的键集按构造互斥（唯一过滤点是 push-skip.ts 的
+  // resolvePushTargets），循环恒空转；留着它 + 「修了 AUD-S3-1④」的注释只会让人以为这里还在兜底（审计 AUD-S3R2-6）。
   for (const [rawId, localData] of Object.entries(pushedSections)) {
     if (localData === undefined) continue;
     snapshotSections[rawId as SectionId] = localData;

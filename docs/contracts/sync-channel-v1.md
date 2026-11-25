@@ -262,8 +262,8 @@ git 通道在**同一次提交**里额外维护 `<subdir>/latest/`：当前最�
 | apply/合并**失败**（含整体回滚） | **不动** | 失败不是「部分成功」 |
 | apply/合并成功但**仍有未裁决冲突**（或用户 `action='skip'`） | **不动**，并写 `pendingMerge` | 未裁决冲突下一轮必须重新出现，绝不静默丢一侧改动 |
 | 全部裁决完且应用成功 | → 本次远端快照 id，清空 `pendingMerge` | |
-| push 有分区仍在等裁决（`skipSections` 扣下） | **只记已推分区**，被扣分区保持原 hash | 被扣分区不算「已同步」，下一轮照旧需要裁决；若此前远端已推进且 `pendingMerge.remoteSnapshotId === latest`，仅允许带 `skipSections` 且有非扣下本地改动时推上去：新快照原样保留远端已改动但未裁决/未修改的分区，本地仅推进已推分区 hash，祖先副本保留原未推送分区的共同祖先，`pendingMerge.remoteSnapshotId` 同步更新为新快照 id（保留原 `since`） |
-| push 全部分区都在等裁决（或仅被扣分区有本地改动） | **不动** | 返回 `{ ok:true, snapshotId:'', sections:[], skipped:'all-conflicted' }`：零远端写入、零基线变化、`pendingMerge` 原样（`since` 保留） |
+| push 有分区仍在等裁决、或上一轮未落地（unlanded，见 §7.3.1）（`skipSections` 扣下 ∪ 恒扣） | **只记已推分区**，被扣分区保持原 hash | 被扣分区不算「已同步」，下一轮照旧需要裁决；若此前远端已推进且 `pendingMerge.remoteSnapshotId === latest`，仅允许带 `skipSections` 且有非扣下本地改动时推上去：新快照原样保留远端已改动但未裁决/未修改的分区，本地仅推进已推分区 hash，祖先副本保留原未推送分区的共同祖先，`pendingMerge.remoteSnapshotId` 同步更新为新快照 id（保留原 `since`）。**未落地分区同样「不算已同步」，但原因不是待裁决**：不进隔离分支（隔离只吃冲突类），清空条件只有「本轮 applied 且本轮无未生效项」 |
+| push 全部分区都被扣下（待裁决 / 上一轮未落地（unlanded） / 仅被扣分区有本地改动） | **不动** | 返回 `{ ok:true, snapshotId:'', sections:[], skipped }`：`skipped` 按**唯一来源**分两档 —— 零冲突类且只有未落地 ⇒ `'all-unlanded'`；其余（待裁决、混合、纯点名）⇒ `'all-conflicted'`（客户端只有两档文案，这一档会被说成冲突）。零远端写入、零基线变化、`pendingMerge` 原样（`since` 保留） |
 
 - **基线以「实际落地的本地导出」为准**（不是 merged 载荷）：适配器写回时可能自增
   revision 这类派生字段（真机 settings 即如此），拿 merged 载荷记基线会让下一轮把「只有派生字段不同」
@@ -272,35 +272,73 @@ git 通道在**同一次提交**里额外维护 `<subdir>/latest/`：当前最�
 - `ancestor` 目录（本地祖先副本）是**可缺失**的：加密快照不发明文副本、副本会被裁剪 —— 缺失时退化为
   两方合并（所有双侧差异呈现为 `conflict`），**绝不上抛成整轮失败**。
 - `pendingMerge` 记录 `{ remoteSnapshotId, sections, since }`（同一远端快照上的连续待裁决保留首次时间）。
-- **推送目标必须减去待裁决分区**：`skipSections` **不传** = 不扣（手动推送照旧）；**传了（含空数组）就扣** ——
+- **推送目标必须减去待裁决分区与未落地分区**：`skipSections` **不传** = 不扣冲突类（手动推送照旧）；**传了（含空数组）就扣** ——
   实际扣下 = 点名分区 ∪ 磁盘上 `pendingMerge.sections`（自动同步本轮没判出新冲突时也必须传空数组，否则上一轮
-  留下的待裁决会在别的分区有改动时被推上去）。`force` 不扣。同一集合也用于 `previewPush()`（预览 = 实际）。
+  留下的待裁决会在别的分区有改动时被推上去）。`force` 只让**冲突类**让路（点名 + 磁盘待裁决），**不解除未落地**（§7.3.1）。
+  **未落地（`unlandedSections`）是独立来源、恒扣**：`skipSections` 传不传、是不是 `force` 都不影响 —— 三个来源的并集只由
+  `push-skip.ts` 的 `resolveHeldSections()` 算、只由 `resolvePushTargets()` 减（唯一过滤点）。同一集合也用于 `previewPush()`（预览 = 实际）。
   推送成功后 `pendingMerge` 只剔除**真正推上去**的分区（不在候选里的分区记录保留）。
-  `skipped:'all-conflicted'` 是**成功但什么都没做**，界面不得显示成「已推送」。
-  预览与 push 同口径：`previewPush()` 全被扣下时返回 `{ ok:true, skipped:'all-conflicted', sections:[] }`
+  `skipped:'all-conflicted'`/`'all-unlanded'` 都是**成功但什么都没做**，界面不得显示成「已推送」；两档的分派规则见 §7.3.1。
+  预览与 push 同口径：`previewPush()` 全被扣下时返回 `{ ok:true, skipped, sections:[] }`（`skipped` 与实推同档、`message` 同一句）
   （`ok:false` 只留给「没有任何可同步分区」），两种空目标文案不同。
   「同口径」只在**同一份 `opts`** 下成立；跨入口的差异全部来自调用方传没传 `skipSections`，四个生产入口：
 
-  | 入口 | 传参 | 与磁盘待裁决的关系 |
-  |---|---|---|
-  | 自动同步 Phase C（`autosync-scheduler.ts`） | 本轮 `heldUp` 分区 | 显式点名 ∪ 磁盘 |
-  | GUI 立即推送（`routes/sync.ts` 的 push） | `[]` | 读磁盘：没裁决过的分区一律不上行 |
-  | GUI 预览（`routes/sync.ts` 的 previewPush） | `[]` | 与上面的实推同集合 |
-  | agent `config_sync_push`（`core/model-tools.ts`） | `[]` | 同上（模型不掌握待裁决，不能替用户裁决） |
+  | 入口 | 传参 | 与磁盘待裁决的关系 | 与未落地（unlanded）的关系 |
+  |---|---|---|---|
+  | 自动同步 Phase C（`autosync-scheduler.ts`） | 本轮 `heldUp` 分区 | 显式点名 ∪ 磁盘 | 恒扣（本轮未生效项 ∪ 磁盘 `unlandedSections`） |
+  | GUI 立即推送（`routes/sync.ts` 的 push） | `[]` | 读磁盘：没裁决过的分区一律不上行 | 恒扣（与传参无关） |
+  | GUI 预览（`routes/sync.ts` 的 previewPush） | `[]` | 与上面的实推同集合 | 恒扣，且与实推同排程、同 `message` |
+  | agent `config_sync_push`（`core/model-tools.ts`） | `[]` | 同上（模型不掌握待裁决，不能替用户裁决） | 恒扣（模型也不掌握落地结论） |
 
-  `force:true` 恒不扣（强推 = 用户明确覆盖）；`skipped:'all-conflicted'` 在自动同步台账里必须落成
-  「成功但跳过 + 原因」，不得记成 `success`/`direction:'push'`。
+  `force:true` 只让**冲突类**恒不扣（强推 = 用户明确覆盖），未落地照样扣；`skipped:'all-conflicted'`/`'all-unlanded'` 在自动同步台账里必须落成
+  「成功但跳过 + 原因」，不得记成 `success`/`direction:'push'`（自动同步另有 `skipReason` 档：`all-unlanded` / `unlanded` 分开记）。
 - **`conflictPolicy='local'` 的触发条件是「本轮冲突 ∪ 磁盘 `pendingMerge.sections`」**：local 是用户的长期决定，
   只对本轮新冲突生效会让存量待裁决永远等一个不会再来的「本轮冲突」——既不推也不报错地空转（issue #146 F9）。
   存量被 force 消解时台账记 `skipReason='conflict-kept-local'` 并列出被覆盖的分区（`conflictedSections`），
   状态 `partial`（覆盖了远端就不是干净的成功）。首轮 / 远端有新快照两道高危闸不变：即使有存量也降级 `ask`（`forced=true`）。
+
+### 7.3.1 未落地分区（unlanded）
+
+issue #155：**部分应用不得回推**。上一轮恢复只装上了一部分插件时，未生效项是刻意非致命的 `warning`，分区仍被整块记成
+applied —— 若没有任何地方单独记住「这一块没真的落地」，下一轮推送就会把已知不完整的本机状态推回远端
+（真机：`plugins` 21 个只装上 18 个，远端被压成 18，来回横跳）。
+
+- **定义**：`SyncState.unlandedSections?: SectionId[]`（可选字段，**不升 `schemaVersion`**；缺字段 / 形状不符一律当空集）。
+  内容 = 上一轮 **applied 但仍有未生效项**的分区。判据只认 `ImportIneffectiveItem.sectionId`（真分区 id，
+  `unlanded.ts` 的 `ineffectiveSectionsOf`）：`adapter` 是展示串（插件项取到 `'plugin'`，不是 `'plugins'`），**绝不**用它派生分区；
+  用户主动 `skipped` 的项**不算**未生效 —— 用户的决定不是缺陷。
+- **写入时机**：apply / merge 之后由 `recordUnlandedAfterApply()` 落盘（只在集合变化时写；空集 ⇒ `delete state.unlandedSections`，
+  盘上不留 `[]`）。集合 =（上一轮 ∪ 本轮未生效）− 本轮**干净落地**的分区；「干净落地」= 本轮 applied **且** 本轮没有它的未生效项
+  （只按「应用了」清除是不够的：重新合并常带旧值，未生效项还在，清了下一轮立刻推不完整状态）。本轮没碰过的分区原样保留；
+  缺 `sectionId` 的未生效项属「不可归属」，按保守侧处理：本轮 applied 的分区全记未落地（下一轮干净落地即自动解除）。
+- **唯一过滤点**：`push-skip.ts` 的 `resolvePushTargets()`。`held = 点名 ∪ pendingMerge.sections ∪ unlanded`，
+  `targets =（portable ∪ 放行的可选项）− held`；push 与 `previewPush()` 共用它 ⇒ **同一份 `opts` 下预览必等于实际**。
+- **恒扣**：`skipSections` 传不传都扣（与冲突类不同），`force:true` 也**不解除**（强推同样不许用已知不完整的本机状态覆盖远端）。
+- **不参与的三件事**（审计 AUD-S3-1；这三个消费方只吃 `heldConflicted`）：
+
+  | 消费方 | 只吃 | 为什么 |
+  |---|---|---|
+  | `canIsolate`（能否进隔离快照） | `heldConflicted` | 把 unlanded 算进前置会让「零待裁决冲突」也建出并上传一张快照（真机发生过） |
+  | `carryOverFromRemoteId`（沿用远端被扣分区） | `heldConflicted` | unlanded 不是「远端有别人改过、等我裁决」，没有可沿用的对象 |
+  | `buildConflictIsolatedSnapshot({ held })` | `heldConflicted` | 隔离快照只沿用它认识的冲突分区 |
+
+- **清空条件**：只有「本轮 applied 且本轮无未生效项」。推送**不**解除（推送不改变落地事实）；基线也只推进
+  `applied − unlanded`（`landedAfterUnlanded`）—— 把未落地分区写进基线等于把不完整状态变成「正确起点」，永久化 #155。
+- **远端已有该分区新版本时整轮拒绝**（`sync.pushSkipUnlandedDropped`）：上传的快照只装 `targets`，被扣下的分区不在里面 ⇒
+  远端最新一份不再携带它们（旧快照仍在历史里，但保留策略会裁）。因此 `unlandedDroppedByUpload(heldUnlanded, latestMeta.sections, baseline)`
+  一旦发现「远端有该分区 hash 且 ≠ 本机基线」就整轮拒绝：`{ ok:false, snapshotId:'', sections:[], conflict:true, message }`，
+  零远端写入、基线不动；预览与实推**同一句 message**（审计 AUD-S3R2-2）。
+- **加密通道：这道守卫整体不生效（issue #158，尚未落地）**：加密快照的 manifest `sections` 恒空（`transport.ts`），
+  守卫拿不到远端 hash ⇒ 永不拦。此时唯一拦截是上面的「恒扣」与「隔离只认冲突类」。出口方案（`force` 豁免 / 独立状态位 /
+  加密不拦 + 告警 / 隔离轮优先）待在 #158 定案；**实现前不得声称这条守卫在加密通道生效**。
 
 ### 7.4 push 前置：远端推进检测与 `force`
 
 - 判据：本机已有基线（`lastSnapshotId !== ''`）且远端最新快照 id ≠ 基线 id → 默认**拒绝本次 push**：
   返回 `{ ok:false, snapshotId:'', sections:[], conflict:true, warnings, message }`（**不抛错**），
   零远端写入、基线字段零变化；界面据此引导「先同步远端」。
-- **例外（分区级冲突扣下推非冲突改动）**：调用方显式传入 `skipSections`、存在非空 `held` 分区、非加密通道、且 `state.pendingMerge?.remoteSnapshotId === latest`（说明该版远端快照已评估过并记录待裁决分区）时，允许把不冲突且本地确有改动的分区推上去，并在新快照中沿用该远端快照的被扣与远端已改写而本地未动之分区（若非扣下分区也发生双侧改动或远端为加密快照，仍按冲突拒绝）。
+- **例外（分区级冲突扣下推非冲突改动）**：调用方显式传入 `skipSections`、存在非空 `held` 分区、非加密通道、且 `state.pendingMerge?.remoteSnapshotId === latest`（说明该版远端快照已评估过并记录待裁决分区）时，允许把不冲突且本地确有改动的分区推上去，并在新快照中沿用该远端快照的被扣与远端已改写而本地未动之分区（若非扣下分区也发生双侧改动或远端为加密快照，仍按冲突拒绝）。**例外只对「冲突类」held 生效**：前置判据吃的是 `heldConflicted`（`pendingMerge.sections`），未落地（unlanded）既不是例外条件、也不进隔离快照（§7.3.1）。
+- **另一道前置（未落地分区会被上传抹掉）**：`unlandedDroppedByUpload` 一旦发现远端已有这些分区的新版本，同样返回 `{ ok:false, snapshotId:'', sections:[], conflict:true, message }`（不是「远端已推进」那句文案，也不借它）；加密通道下该守卫不生效，理由与出口见 §7.3.1。
 - 首次同步（无基线）与远端为空**不拦**；`list()` 读不到时**不把「读不到」当「没变」**：照常继续但如实告警。
 - `force: true` 是**显式覆盖意图**：跳过该检查直接推送（用户确认要覆盖远端时使用）。
 - 通道自身的条件写（§3 索引 `If-Match`）是**另一道**防线：两者互补，不互相替代。

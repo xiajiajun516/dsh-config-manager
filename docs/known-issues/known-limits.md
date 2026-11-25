@@ -130,3 +130,23 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **「跳过原因」只有本页口径**：宿主按 `offset`/`limit` 切 `entries`，且不提供 `skipTotals`；视图模型的 `summarizeSkips(entries, {scope})` 缺省 `scope:'page'`，明细缺失时 13 行全部是「未知」而不是 0。任何「N 个文件因为 X 被跳过」的文案都必须带「仅当前页 / 仅本次报告」的限定——把一页的计数说成全量就是过度宣称。判据：`src/ui/coverage-audit-view.ts:374`、`:396`、`:258`；`src/routes/audit.ts` 的 `runCoverageAuditRoute`（分页只切 `entries`，`totals` / `buckets` / `sections` 恒为整份）。
 - **两份 `AuditFs` 实现共存**：宿主路由用 `src/routes/audit-fs.ts` 的 `createHostAuditFs`，CLI 用 `src/cli/audit-fs-node.ts` 的 `createNodeAuditFs`；唯一共享的是冻结接口 `AuditFs`（`readdir` + `stat`，**没有** `readFile`）。两份实现各自负责「`kind` 按 `lstat` 判」与「相对路径拒绝越界」，接口层不共享代码 ⇒ 语义漂移只能靠两边测试发现（`src/routes/audit.test.ts`、`src/cli/audit.test.ts`），改一处不要假设另一处跟着变。
 - **`dcm audit --profile` 的档案名从目录推导**：CLI 的「其他档案」名单 = `readdir(profiles/)` 中名字不等于 `--profile`（缺省 `web`）的目录；它不查询运行中的 DSH，也不读宿主的 `profileContext`。名字写错时整片 `profiles/<名字>` 会被当成当前档案继续下钻、真正的其他档案反被当 `otherProfile` 跳过；`profiles/` 读不出时它明确告警「无法识别其他档案」，不按「没有其他档案」处理。判据：`src/cli/audit.ts:408-421`、`src/cli/audit.ts:526`。
+
+## 22. 新客户端 + 旧宿主：安装开关不生效（issue #152）
+
+> **类型：有意为之（跨版本兼容的取舍）**。开关的两半分居不同代码路径，版本不一致时它只能是装饰品。
+
+- **什么时候会遇到**：客户端界面（browser 半）与引擎（host 半）来自不同版本的插件 —— 升级只换了一半、或升级失败回滚后留下的组合。此时同步设置里能看到并切换「恢复时安装/升级插件（默认开启）」，但**引擎侧不认这个字段**。
+- **症状**：把开关关掉、跑恢复，插件照样被安装/升级；结果里也不会出现「因开关关闭而跳过」的项。反过来打开时行为与旧版完全一致，所以用户很难自己看出「开关没生效」。
+- **判据**：开关的生效面只有一处 —— 引擎构造期的 `installPlugins`（`sync-engine.ts` 的 `opts.installPlugins !== false`，缺字段回落**开**）与随后调用的 `gatePluginInstalls()`（`plugin-removals.ts`）。旧宿主半没有这段读取、也没有 gate，其 `Install`/`Update` 项照旧执行 ⇒ **行为等同默认开**，且提交给引擎的选择对象里那个字段被整条忽略。
+- **怎么绕过**：把插件升到同一版本并重启 DSH（宿主半重新加载后才会读新字段）；确认两处版本号一致再试。界面显示的「默认开启」不是状态回读，别拿它当证据。
+- **为什么不给旧宿主加兜底**：旧版本的代码已经发出去、无法回改；新版本能做的只有自己内部自洽（默认开 + 缺字段回落开 + 源码守卫 `plugin-switch-source-guard.test.ts` 钉住两半的键名）并把这条限制写明 —— 由旧半去「猜」新字段，猜错方向（把缺字段读成 `false`）会让所有用户突然不装插件。
+
+## 23. 纯点名导致整轮扣下时，机器码仍是 `all-conflicted`
+
+> **类型：有意为之（客户端只有两档文案）**。判定只剩两档，第三档要连同界面文案一起加，不能先放机器码。
+
+- **什么时候会遇到**：整轮推送只因**调用方点名**（`skipSections` 传入的分区）被扣下，既没有待裁决冲突、也没有上一轮未落地分区。**当前没有任何调用方能构造出这个局面**：自动同步传的是本轮 `heldUp`（非空就说明有冲突或叶级扣下）、GUI 立即推送 / 预览与 agent `config_sync_push` 都传 `[]`。
+- **症状（若将来出现）**：`skipped:'all-conflicted'`，界面 headline 用**冲突**措辞（「仍有分区待裁决」），而真实原因只是「这次被点名不推」。用户会去找一个不存在的冲突。
+- **判据**：`push-skip.ts` 的 `skipped` 只有两档 —— `heldConflicted.length === 0 && heldUnlanded.length > 0 ⇒ 'all-unlanded'`，其余（真冲突、混合、纯点名）一律 `'all-conflicted'`。**明细句是准的**：`explainFullyHeld()` 按来源分句，纯点名只出「点名」那句；不准的只有机器码与 headline 档位。
+- **将来怎么办**：要新增会点名的入口（界面「只推选中分区」、#156 的逃生门这类），必须**先**加第三档（如 `all-named`）＋ zh/en 两句文案＋headline 分支，再放开该入口；直接复用 `all-conflicted` 等于把「用户自己选的」说成「需要裁决」。
+- **守卫**：`unlanded-all` 与 `all-unlanded-despite-named` 钉住「纯点名不得被误报成 `all-unlanded`」，`explainFullyHeld` 的分派用例钉住明细句；第三档落地时这三处要一起扩。

@@ -3,6 +3,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,9 +16,13 @@ import { nullLogger } from '../utils/logger.ts';
 import { AutoSyncScheduler } from './autosync-scheduler.ts';
 import type { AutosyncConfig } from './autosync-config.ts';
 import type { AutosyncHistoryEntry } from './sync-history.ts';
-import { loadSyncState } from './sync-state.ts';
+import { hashSection, loadSyncState } from './sync-state.ts';
 import { SyncEngine } from './sync-engine.ts';
 import { computeSnapshotMeta, type SyncSnapshot, type SyncSnapshotMeta, type SyncTransport } from './transport.ts';
+import { buildConflictIsolatedSnapshot } from './partial-conflict-push.ts';
+import type { SyncState } from './sync-state.ts';
+import type { FileEntry, FilesSection, PluginsSection, SectionData, SectionId, SettingsSection } from '../schema/types.ts';
+import { CURRENT_SCHEMA_VERSION } from '../schema/versions.ts';
 
 class CountingMemTransport implements SyncTransport {
   readonly type = 'git' as const;
@@ -234,4 +239,121 @@ test('G 项(2)：仅冲突分区改动（无非冲突改动）→ 首轮落 pend
   assert.equal(blind.ok, false);
   assert.equal(blind.conflict, true);
   assert.equal(transport.uploadCount, uploadsBeforeBlind);
+});
+
+/* —— AUD-R4-2：`held` ∩ keys(`plainSections`) = ∅ 这条「按构造互斥」的前提，此前只有注释断言 ——
+ *
+ * 这里只钉**纯函数产物**，不改行为：
+ *  ① 键集互斥时：held 分区不进 pushedSections；在隔离快照里沿用**远端**版本
+ *     （不是本地值，也不等于「被抹掉」——设计意图见 partial-conflict-push.ts:8-9）。
+ *  ② 调用方违约（held 同时出现在 plainSections）时：代码仍以远端值为准 —— 守卫在
+ *     `partial-conflict-push.ts:67-70`（`heldSet.has(sid) → snapshotSections[远端] + delete pushedSections[sid]`）。
+ *     删掉那处 delete，② 立刻变红；① 不会红（它跑的是互斥输入，本来就踩不到那条分支）。
+ * 未钉住、也不改的一面：held 分区若**既不在 remoteSnap.sections、又被塞进 plainSections**，
+ * 代码不剔它（互斥只由调用方 `push-skip.ts` 的 `resolvePushTargets` 保证）。
+ */
+
+function settingsSection(theme: string): SettingsSection {
+  return { version: 1, namespaces: { general: { value: { theme }, revision: theme === 'base' ? 1 : 2, secrets: [] } } };
+}
+
+function fileEntry(relativePath: string, text: string): FileEntry {
+  const data = Buffer.from(text, 'utf8');
+  return { relativePath, data, contentHash: crypto.createHash('sha256').update(data).digest('hex') };
+}
+
+function filesSection(relativePath: string, text: string): FilesSection {
+  return { version: 1, files: [fileEntry(relativePath, text)] };
+}
+
+function pluginsSection(names: readonly string[]): PluginsSection {
+  const plugins: PluginsSection['plugins'] = names.map((name) => ({
+    name, version: '1.0.0', isBundle: false, inBundles: [], enabled: true,
+  }));
+  return { version: 1, plugins, patch: [] };
+}
+
+function mutexState(baseline: Partial<Record<SectionId, SectionData>>): SyncState {
+  const sections: SyncState['sections'] = {};
+  for (const [rawId, data] of Object.entries(baseline)) {
+    if (data === undefined) continue;
+    sections[rawId as SectionId] = { hash: hashSection(data), updatedAt: '2026-11-26T00:00:00.000Z' };
+  }
+  return { schemaVersion: CURRENT_SCHEMA_VERSION, lastSyncAt: '2026-11-26T00:00:00.000Z', sections, lastSnapshotId: 'snap-base' };
+}
+
+function mutexSnapshot(id: string, sections: Partial<Record<SectionId, SectionData>>): SyncSnapshot {
+  return {
+    id,
+    createdAt: '2026-11-26T00:00:00.000Z',
+    manifest: {
+      schemaVersion: CURRENT_SCHEMA_VERSION, dshVersion: 'test', platform: 'win32',
+      sectionIds: Object.keys(sections) as SectionId[], containsSecrets: false,
+    },
+    sections,
+  };
+}
+
+test('AUD-R4-2 conflict-isolated-mutex：held 与 plainSections 键集互斥时，隔离快照的 held 分区只取远端值、pushedSections 不含该键', () => {
+  const baseSettings = settingsSection('base');
+  const remoteSettings = settingsSection('remote-v2');
+  const baseAgent = filesSection('AGENTS.md', 'base rule\n');
+  const localAgent = filesSection('AGENTS.md', 'local clean change\n');
+
+  // 构造前提（唯一过滤点 = push-skip.ts 的 resolvePushTargets）：held ∩ keys(plainSections) = ∅
+  const held: SectionId[] = ['settings', 'mcp'];
+  const plainSections: Partial<Record<SectionId, SectionData>> = { agentInstructions: localAgent };
+  const plan = buildConflictIsolatedSnapshot({
+    held,
+    plainSections,
+    stateBefore: mutexState({ settings: baseSettings, agentInstructions: baseAgent }),
+    remoteSnap: mutexSnapshot('snap-remote', { settings: remoteSettings, agentInstructions: baseAgent }),
+    prevAncestor: mutexSnapshot('snap-base', { settings: baseSettings, agentInstructions: baseAgent }),
+  });
+  if (!plan.ok) assert.fail('互斥输入下必须可隔离推送（返回 ok:false 说明用例前置已失效）');
+
+  // ① held 分区绝不进本轮推送目标；在隔离快照里它取**远端**版本（不是本地值，也不能凭空造）
+  assert.equal('settings' in plan.pushedSections, false, 'held=settings 必须是 pushedSections 的删除态');
+  assert.deepEqual(plan.snapshotSections.settings, remoteSettings, 'held=settings 的隔离快照值必须沿用远端版本');
+  assert.equal('mcp' in plan.snapshotSections, false, '两侧都没有的 held 分区不得被凭空造进快照');
+  assert.equal('mcp' in plan.pushedSections, false);
+
+  // ② 互斥的另一半：plainSections 的键必须在 pushedSections，且快照里取本地值
+  assert.deepEqual(plan.pushedSections.agentInstructions, localAgent);
+  assert.deepEqual(plan.snapshotSections.agentInstructions, localAgent);
+
+  // ③ held 分区的共同祖先内容不被本地值替换（祖先副本只来自 prevAncestor）
+  assert.deepEqual(plan.ancestorSections.settings, baseSettings);
+
+  // ④ 全局不变式：pushedSections 的每个键都来自 plainSections，且没有一个是 held
+  for (const sid of Object.keys(plan.pushedSections) as SectionId[]) {
+    assert.equal(held.includes(sid), false, `pushedSections 不得含 held 分区 ${sid}`);
+    assert.ok(sid in plainSections, `pushedSections 的键 ${sid} 必须来自 plainSections`);
+  }
+});
+
+test('AUD-R4-2 conflict-isolated-mutex：调用方违约把 held 塞进 plainSections 时，代码仍以远端值为准（delete 守卫）', () => {
+  const basePlugins = pluginsSection(['base-plugin']);
+  const remotePlugins = pluginsSection(['only-remote']);
+  const localPlugins = pluginsSection(['only-local']);
+  const baseAgent = filesSection('AGENTS.md', 'base rule\n');
+  const localAgent = filesSection('AGENTS.md', 'local clean change\n');
+
+  const plan = buildConflictIsolatedSnapshot({
+    // 违约输入：held='plugins' 同时出现在 plainSections（真实调用方不会这样传）
+    held: ['plugins'],
+    plainSections: { plugins: localPlugins, agentInstructions: localAgent },
+    stateBefore: mutexState({ plugins: basePlugins, agentInstructions: baseAgent }),
+    remoteSnap: mutexSnapshot('snap-remote', { plugins: remotePlugins, agentInstructions: baseAgent }),
+  });
+  if (!plan.ok) assert.fail('held 分区在远端存在时，本地重叠输入仍必须可隔离推送');
+
+  // ① 远端存在的 held 分区：仍从 pushedSections 删掉（删掉 partial-conflict-push.ts:69 即红）
+  assert.equal('plugins' in plan.pushedSections, false, 'held=plugins 必须从 pushedSections 删除');
+  // ② 快照里该键取远端版本；本地冲突值绝不上行（第二轮回填 ln.85-88 会把它覆盖成本地值）
+  assert.deepEqual(plan.snapshotSections.plugins, remotePlugins, 'held=plugins 的隔离快照值必须沿用远端版本');
+  assert.notDeepEqual(plan.snapshotSections.plugins, localPlugins, 'held 分区的本地值绝不能进隔离快照');
+  // ③ 非 held 分区照常推进
+  assert.deepEqual(plan.pushedSections.agentInstructions, localAgent);
+  assert.deepEqual(plan.snapshotSections.agentInstructions, localAgent);
 });

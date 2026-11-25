@@ -192,6 +192,139 @@ test('t2 新增的 host.* 键：zh 逐字保留既有文案、en 非空且无 CJ
   assert.equal(dictValue(zhDict, 'host.syncTokenWriteFailed'), 'token 写入 DSH credentials 失败：{reason}（请在 DSH 凭据管理里配置 {ref} 后重试）');
 });
 
+/* ------------------------------- 领域模块追加目录（issue #154） */
+
+test('sync 域追加目录：插件环境未恢复的汇总句 zh 逐字、en 无 CJK（issue #154）', async () => {
+  // 领域文案按仓库既有做法由模块自己 registerMessageCatalog 追加（基础字典只许追加、且不在本任务写入范围）
+  await import('../sync/sync-engine.ts');
+  setEngineLocale('zh');
+  const params = { installs: 2, updates: 1, removes: 0 };
+  assert.equal(
+    engineMsg('sync.pluginEnvNotRestored', params),
+    '插件环境未恢复：2 个安装失败、1 个更新失败、0 个删除失败',
+    'zh 必须逐字保留（中文标点也不改）',
+  );
+  setEngineLocale('en');
+  const enText = engineMsg('sync.pluginEnvNotRestored', params);
+  assert.equal(
+    enText,
+    'The plugin environment was not restored: 2 install failure(s), 1 update failure(s), 0 removal failure(s)',
+    'en 必须与追加目录同口径',
+  );
+  assert.equal(
+    /[\u2E80-\u2EFF\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF01-\uFF60\uFFE0-\uFFE6]/u.test(enText),
+    false,
+    'en 值不得含 CJK',
+  );
+  setEngineLocale('zh');
+});
+
+test('sync 域追加目录：未落地分区的扣下/说明文案 zh 逐字、en 无 CJK（issue #155）', async () => {
+  // 未落地（unlanded）自成一类：既不是「待裁决冲突」也不是普通告警，文案必须能让用户分清。
+  await import('../sync/unlanded.ts');
+  setEngineLocale('zh');
+  assert.equal(
+    engineMsg('sync.pushSkipUnlanded', { sections: 'plugins' }),
+    '已跳过本轮推送：plugins 上一轮未完整落地（本机状态已知不完整，未上传、未改动基线）',
+    'zh 必须逐字保留（中文标点也不改）',
+  );
+  assert.equal(
+    engineMsg('sync.pushAllUnlanded', { sections: 'plugins' }),
+    '没有可推送的分区：plugins 上一轮未完整落地，本机状态已知不完整（强制推送不解除，需重新合并至干净落地）',
+  );
+  assert.equal(
+    engineMsg('sync.autosyncUnlandedHeld', { sections: 'plugins, settings' }),
+    '本轮未上行：plugins, settings 上一轮未完整落地（本机状态已知不完整，基线未推进，下次干净落地后自动解除）',
+  );
+  // 与既有冲突文案必须逐字不同 —— 否则用户会把「没落地」当成「还有待裁决分区」去找。
+  assert.notEqual(
+    engineMsg('sync.pushSkipUnlanded', { sections: 'plugins' }),
+    engineMsg('sync.pushSkipConflicted', { sections: 'plugins' }),
+  );
+  // 审计 AUD-S3-1④：远端带着未落地分区的新版本 ⇒ 整轮拒绝，这条也必须自成一档（不许借用冲突文案）。
+  assert.equal(
+    engineMsg('sync.pushSkipUnlandedDropped', { sections: 'plugins' }),
+    '本轮推送未执行：plugins 上一轮未完整落地，而远端已有这些分区的新版本（上传会抹掉远端那份；未上传、未改动基线。请重新合并至干净落地后再推）',
+  );
+  assert.notEqual(
+    engineMsg('sync.pushSkipUnlandedDropped', { sections: 'plugins' }),
+    engineMsg('sync.pushRemoteAdvanced', { remote: 'plugins', base: 'plugins' }),
+  );
+  setEngineLocale('en');
+  for (const key of ['sync.pushSkipUnlanded', 'sync.pushAllUnlanded', 'sync.autosyncUnlandedHeld', 'sync.pushSkipUnlandedDropped'] as const) {
+    const enText = engineMsg(key, { sections: 'plugins' });
+    assert.notEqual(enText, key, key + ' 必须有 en 值');
+    assert.equal(
+      /[\u2E80-\u2EFF\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF01-\uFF60\uFFE0-\uFFE6]/u.test(enText),
+      false,
+      key + ' 的 en 值不得含 CJK',
+    );
+  }
+  setEngineLocale('zh');
+});
+
+test('sync 域追加目录：bundle-declare 分句按条数出现、为 0 时整句不出现（AUD-S2-4）', async () => {
+  // 第四档只在该类别真出现时补一句，所以断言两件事：文案逐字 + 组成函数在 0 条时不带这句。
+  const { projectApplyReport } = await import('../sync/plugin-removals.ts');
+  setEngineLocale('zh');
+  assert.equal(
+    engineMsg('sync.pluginEnvNotRestoredOther', { other: 2 }),
+    '、另有 2 个 bundle 声明未生效',
+    'zh 第四档必须逐字保留（数字来自条目数，不写死）',
+  );
+  const withBundle = projectApplyReport({
+    items: [],
+    ineffective: [
+      { itemId: 'plugin:a', adapter: 'plugin', category: 'plugin-install', sectionId: 'plugins' },
+      { itemId: 'plugin:host', adapter: 'plugin', category: 'bundle-declare', sectionId: 'plugins' },
+      { itemId: 'plugin:host2', adapter: 'plugin', category: 'bundle-declare', sectionId: 'plugins' },
+    ],
+    msg: engineMsg,
+  });
+  assert.equal(withBundle.warnings.length, 1);
+  assert.equal(
+    withBundle.warnings[0],
+    '插件环境未恢复：1 个安装失败、0 个更新失败、0 个删除失败、另有 2 个 bundle 声明未生效',
+    '三项之和 + 另有 N 必须等于未生效项数',
+  );
+  const withoutBundle = projectApplyReport({
+    items: [],
+    ineffective: [{ itemId: 'plugin:a', adapter: 'plugin', category: 'plugin-install', sectionId: 'plugins' }],
+    msg: engineMsg,
+  });
+  assert.equal(
+    withoutBundle.warnings[0],
+    '插件环境未恢复：1 个安装失败、0 个更新失败、0 个删除失败',
+    '第四档为 0 时整句不出现（不写「另有 0 个」）',
+  );
+
+  setEngineLocale('en');
+  assert.equal(
+    engineMsg('sync.pluginEnvNotRestoredOther', { other: 2 }),
+    ', plus 2 bundle declaration(s) not applied',
+    'en 必须与追加目录同口径',
+  );
+  const enWith = projectApplyReport({
+    items: [],
+    ineffective: [
+      { itemId: 'plugin:a', adapter: 'plugin', category: 'plugin-install', sectionId: 'plugins' },
+      { itemId: 'plugin:host', adapter: 'plugin', category: 'bundle-declare', sectionId: 'plugins' },
+    ],
+    msg: engineMsg,
+  });
+  assert.equal(
+    enWith.warnings[0],
+    'The plugin environment was not restored: 1 install failure(s), 0 update failure(s), 0 removal failure(s), plus 1 bundle declaration(s) not applied',
+    'en 组合句必须同口径',
+  );
+  assert.equal(
+    /[\u2E80-\u2EFF\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF01-\uFF60\uFFE0-\uFFE6]/u.test(String(enWith.warnings[0])),
+    false,
+    'en 值不得含 CJK',
+  );
+  setEngineLocale('zh');
+});
+
 /* ------------------------------------------------ 冻结的既有键指纹基线 */
 
 test('冻结基线的既有键 zh/en 取值逐字不变（硬约束①：目录只许追加）', () => {
@@ -607,3 +740,43 @@ export.sessionsRepackDegraded=57957544
 adapter.fileUnreadable=cc114566
 import.externalEntryUnsupported=4e602ab6
 `
+// ============================================================================
+// ADV-1 / ADV-5 新增目录键（只追加，不改既有指纹基线）
+// ============================================================================
+
+test('sync 域追加目录：apply 中途中断的收敛提示与应用/状态读失败文案 zh 逐字、en 无 CJK（ADV-1 / ADV-5）', async () => {
+  // 这两个键分别落在 src/sync/apply-accounting.ts 与 src/sync/push-skip.ts 的追加目录里，
+  // import 即是注册（与 unlanded.ts 同一条纪律：目录归属在文件自身的 registerMessageCatalog 调用点）。
+  await import('../sync/apply-accounting.ts');
+  await import('../sync/push-skip.ts');
+  const cjk = /[\u2E80-\u2EFF\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF01-\uFF60\uFFE0-\uFFE6]/u;
+
+  setEngineLocale('zh');
+  assert.equal(
+    engineMsg('sync.applyingRecovered', { sections: 'plugins' }),
+    '上次同步应用中途中断：plugins 已被标记为「未落地」（本机状态可能不完整，其上行已扣下；重新合并至干净落地后自动解除）',
+    'zh 必须逐字保留，且分区名按入参落位',
+  );
+  assert.equal(
+    engineMsg('sync.pushStateReadFailed'),
+    '读不到同步状态（sync-state.json 损坏或被截断）：本轮既不推送也不改动基线，请先修复或移走该文件再重试',
+    'zh 必须逐字保留',
+  );
+
+  setEngineLocale('en');
+  const enRecovered = engineMsg('sync.applyingRecovered', { sections: 'plugins' });
+  const enReadFailed = engineMsg('sync.pushStateReadFailed');
+  assert.equal(
+    enRecovered,
+    'The previous sync apply was interrupted: plugins were marked as not fully landed (local state may be incomplete, so they are held from upload; it clears once they land cleanly again)',
+    'en 必须与追加目录同口径',
+  );
+  assert.equal(
+    enReadFailed,
+    'The sync state could not be read (sync-state.json is corrupt or truncated): nothing is pushed and the baseline is left untouched — fix or move that file away, then retry',
+    'en 必须与追加目录同口径',
+  );
+  assert.equal(cjk.test(enRecovered), false, 'en 的 applyingRecovered 不得含 CJK');
+  assert.equal(cjk.test(enReadFailed), false, 'en 的 pushStateReadFailed 不得含 CJK');
+  setEngineLocale('zh');
+});

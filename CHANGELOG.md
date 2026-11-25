@@ -50,6 +50,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   On import, extras entries that structurally cannot be written (key collisions, paths escaping the home directory, illegal names, out-of-bound links) are shown as a read-only list with no control at all; targets that change boot behavior or carry executable scripts (boot config, `.env`, keys, plugin manifests with scripts, bat/cmd/ps1/exe) are skipped by default and written only after per-item confirmation, while other conflicts still support batch decisions.
 - 导入结果页尾部新增「还有这些没到位」清单：需要重启才生效的插件、需要重填的凭据、需要手工安装的外部工具与插件、只做了部分覆盖或目标机已有同名内容的条目都逐条列出；有缺口时不再显示「全部完成，无需额外处理」。
   The import result page now ends with an "still outstanding" list naming what needs a restart, credentials to re-enter, external tools and plugins to install by hand, and items only partially covered or already present on this machine; when anything is outstanding, "All done — nothing else to handle" no longer appears.
+- 同步设置新增「恢复时安装/升级插件」（默认开启）：关掉后应用远端配置只写配置、不装插件，插件分区照常恢复，插件环境留给你之后自己装；开着时安装成功会提示需要重启 DSH 才生效。
+  Sync settings gain "install/upgrade plugins on restore" (on by default): switching it off writes the config without touching the plugin environment — the plugins section is still restored and you install the plugin environment yourself afterwards — while leaving it on says a DSH restart is still needed once the install succeeds.
 
 ### 🔧 变更 · Changed
 
@@ -62,6 +64,12 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- 恢复或同步后能看清「哪些项没生效」：插件安装、升级、卸载失败逐条列在结果里，每条带项名与原因，不再只留一句笼统的告警。
+  After a restore or sync you can see exactly which items did not take effect: failed plugin installs, upgrades and removals are listed one by one with the item and its reason instead of a single generic warning.
+- 桌面端 2.0.24-next 的新安装布局上，插件安装、升级与卸载恢复可用：以前认不出这种启动方式，操作会停在「desktop 是桌面端独占管理的保留档案，普通 dsh CLI 拒绝操作它」。
+  Plugin install, upgrade and uninstall work again on the newer desktop layout shipped with 2.0.24-next: that launch layout was not recognized, so the action stopped at "the desktop profile is managed exclusively by the Desktop application and the plain dsh CLI refuses to touch it".
+- 上一轮没落地完的分区不再被推回远端：上一轮已应用、但有插件项没生效的分区，这一轮推送会把它扣下；如果远端已经有这些分区的新版本，整轮推送直接停下并点名是哪些分区，不会覆盖别人刚推的那份。
+  Sections left unlanded by the previous round are no longer pushed back: a section that was applied but still has plugin items that did not take effect is held out of the next push, and when the remote already carries a newer version of those sections the whole push stops and names them instead of overwriting what someone else just pushed.
 - 覆盖面体检不再因为「这台机器上的文件太多」直接报错：条目再多也能正常打开报告，界面照旧只显示一页并如实标出总条数与剩余条数。
   The coverage check no longer fails just because this machine has a lot of files: any number of entries now opens the report normally, still paginated, with the true total and how many are left.
 - 打开「历史对话」与「附件」分区不再要等近十秒：文件体积改为有界并发统计，附件引用面在启动后后台预热一次，首次打开由 8.7 秒降到 0.7 秒左右，之后即时。

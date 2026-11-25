@@ -25,8 +25,9 @@ import type { WebDavRequestFn } from './webdav/webdav-transport.ts';
 import { createAdapters } from '../adapters/index.ts';
 import { makeContext, MemSnapshotStore } from '../adapters/test-helpers.ts';
 import { Importer } from '../core/importer.ts';
+import { engineMsg } from '../core/engine-locale.ts';
 import type { SectionId } from '../schema/types.ts';
-import type { SectionData, WorkspacesSection } from '../schema/types.ts';
+import type { PluginsSection, SectionData, WorkspacesSection } from '../schema/types.ts';
 import { AUTO_SYNC_OPT_IN_SECTION_IDS } from '../schema/section-registry.ts';
 import { Phase3Recovery, readSafeModeMarkerSync } from '../core/phase3-host.ts';
 import type { JournalRunContext } from '../core/phase3-host.ts';
@@ -1056,6 +1057,567 @@ test('applyMergePlan: 空 autoApply → 直接返回 ok:true 空报告（无 Imp
     assert.equal(report.ok, true);
     assert.equal(report.applied.length, 0);
     assert.equal(mock.executeCalls, 0, '空 autoApply 不应触发 Importer');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+/* ---------------- issue #154：合并应用报告里的未生效项（类别 + 真分区） ---------------- */
+
+/**
+ * 合并载荷：2 个本机没装过的插件（→ Install）+ 1 个本机旧版的插件（版本冲突，plugins 在 appliedIds 里
+ * 会在第二趟被分区裁决翻成 Update）。装/升各走 `plugin:` 通道，`ctx.plugins.failInstall` 会让它们全部失败。
+ */
+function pluginsPayloadForIssue154(): PluginsSection {
+  return {
+    version: 1,
+    plugins: [
+      { name: 'issue-154-fresh-a', version: '1.0.0', enabled: true, inBundles: [], isBundle: false },
+      { name: 'issue-154-fresh-b', version: '1.0.0', enabled: true, inBundles: [], isBundle: false },
+      { name: GONE_PLUGIN, version: '2.0.0', enabled: true, inBundles: [], isBundle: false },
+    ],
+    patch: [],
+  };
+}
+
+test('merge-apply-ineffective: 插件 2 安装失败 + 1 更新失败 → 未生效项带类别与真分区（issue #154）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-154-ineffective-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx); // 本机装着 GONE_PLUGIN@1.0.0，载荷里是 2.0.0 → 版本冲突
+    ctx.plugins.failInstall = true; // 模拟 pnpm ERESOLVE：三项都装不上（非致命 warning）
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp });
+    const apply: SyncApplyPlan = {
+      autoApply: [{ id: 'plugins', decision: 'useRemote', conflicts: [], merged: pluginsPayloadForIssue154() }],
+      review: [],
+      skipped: [],
+    };
+
+    const report = await engine.applyMergePlan(apply);
+
+    assert.equal(report.ok, true, '插件失败只是 warning，整轮仍 ok: ' + report.warnings.join(' | '));
+    assert.deepEqual(report.applied, ['plugins']);
+    const ineffective = report.ineffective ?? [];
+    assert.equal(ineffective.length, 3, '三项都该进未生效项: ' + JSON.stringify(ineffective));
+    assert.deepEqual(
+      ineffective.map((i) => i.itemId).sort(),
+      ['plugin:' + GONE_PLUGIN, 'plugin:issue-154-fresh-a', 'plugin:issue-154-fresh-b'].sort(),
+    );
+    const byId = new Map(ineffective.map((i) => [i.itemId, i]));
+    assert.equal(byId.get('plugin:issue-154-fresh-a')!.category, 'plugin-install', '安装失败 → plugin-install');
+    assert.equal(byId.get('plugin:issue-154-fresh-b')!.category, 'plugin-install', '安装失败 → plugin-install');
+    assert.equal(byId.get('plugin:' + GONE_PLUGIN)!.category, 'plugin-update', '升级失败 → plugin-update');
+    for (const item of ineffective) {
+      assert.equal(item.sectionId, 'plugins', item.itemId + ' 的 sectionId 必须是真分区 plugins（不是展示串 "plugin"）');
+      assert.equal(item.adapter, 'plugin', 'adapter 仍是展示用串，语义不变');
+    }
+    const counts = new Map<string, number>();
+    for (const item of ineffective) counts.set(item.category ?? '', (counts.get(item.category ?? '') ?? 0) + 1);
+    assert.deepEqual([...counts.entries()].sort(), [['plugin-install', 2], ['plugin-update', 1]], '类别分布必须是 2 安装 + 1 更新');
+    assert.equal((report.skipped ?? []).some((s) => s.sectionId === 'plugins'), false, '插件项是失败（warning），不是跳过');
+    assert.ok(
+      report.warnings.some((w) => w.includes('插件环境未恢复') && w.includes('2 个安装失败') && w.includes('1 个更新失败')),
+      '按类别分句的汇总必须出现: ' + report.warnings.join(' | '),
+    );
+    assert.equal(ctx.plugins.installed.has('issue-154-fresh-a'), false, '失败 = 本机没装（不做假落地）');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('merge-apply-ineffective-clean: 无失败 → ineffective/skipped 均为空数组，四个早返回同形（issue #154）', async () => {
+  // (a) 正常成功路径且没有任何未生效项
+  {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-154-clean-ok-'));
+    try {
+      const ctx = makeContext('win32', 'C:\\Users\\alice');
+      seedSource(ctx);
+      const transport = new MemSyncTransport();
+      const mock = new MockImporter();
+      mock.ok = true;
+      const engine = makeEngineWithMockImporter({ ctx, transport, stateDir: tmp, mockImporter: mock });
+      const apply: SyncApplyPlan = {
+        autoApply: [{
+          id: 'settings',
+          decision: 'useRemote',
+          conflicts: [],
+          merged: { version: 1, namespaces: { general: { value: { theme: 'light' }, revision: 5, secrets: [] } } },
+        }],
+        review: [],
+        skipped: [],
+      };
+      const report = await engine.applyMergePlan(apply);
+      assert.equal(report.ok, true, '成功的 ok 语义不变');
+      assert.deepEqual(report.applied, ['settings']);
+      assert.deepEqual(report.ineffective, [], '无失败 → ineffective 是空数组（不是 undefined）');
+      assert.deepEqual(report.skipped, [], '无跳过 → skipped 是空数组（不是 undefined）');
+      assert.deepEqual(report.warnings, [], '没有失败就不该多出汇总句');
+      assert.equal(mock.executeCalls, 1);
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  }
+
+  // (b) 早返回 1：空 autoApply
+  {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-154-clean-empty-'));
+    try {
+      const ctx = makeContext('win32', 'C:\\Users\\alice');
+      seedSource(ctx);
+      const transport = new MemSyncTransport();
+      const mock = new MockImporter();
+      const engine = makeEngineWithMockImporter({ ctx, transport, stateDir: tmp, mockImporter: mock });
+      const report = await engine.applyMergePlan({ autoApply: [], review: [], skipped: [] });
+      assert.equal(report.ok, true);
+      assert.deepEqual(report.ineffective, [], '空 autoApply 早返回也要带空 ineffective');
+      assert.deepEqual(report.skipped, [], '空 autoApply 早返回也要带空 skipped');
+      assert.equal(mock.executeCalls, 0);
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  }
+
+  // (c) 早返回 2：分析结果为 0 项（没有任何要写的）
+  {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-154-clean-noitems-'));
+    try {
+      const ctx = makeContext('win32', 'C:\\Users\\alice');
+      seedSource(ctx);
+      const transport = new MemSyncTransport();
+      const mock = new MockImporter();
+      mock.createPlanImpl = async () => ({ items: [] });
+      const engine = makeEngineWithMockImporter({ ctx, transport, stateDir: tmp, mockImporter: mock });
+      const apply: SyncApplyPlan = {
+        autoApply: [{
+          id: 'settings',
+          decision: 'useRemote',
+          conflicts: [],
+          merged: { version: 1, namespaces: { general: { value: { theme: 'light' }, revision: 5, secrets: [] } } },
+        }],
+        review: [],
+        skipped: [],
+      };
+      const report = await engine.applyMergePlan(apply);
+      assert.equal(report.ok, true);
+      assert.deepEqual(report.ineffective, [], '空 items 早返回也要带空 ineffective');
+      assert.deepEqual(report.skipped, [], '空 items 早返回也要带空 skipped');
+      assert.equal(mock.executeCalls, 0, '没有可执行项 → 不调用 Importer');
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  }
+
+  // (d) 早返回 3：兜底快照失败（snapshots 目录被一个同名文件占住）
+  {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-154-clean-nosnap-'));
+    try {
+      const ctx = makeContext('win32', 'C:\\Users\\alice');
+      seedSource(ctx);
+      await fs.writeFile(path.join(tmp, 'snapshots'), 'not a directory', 'utf8');
+      const transport = new MemSyncTransport();
+      const mock = new MockImporter();
+      const engine = makeEngineWithMockImporter({ ctx, transport, stateDir: tmp, mockImporter: mock });
+      const apply: SyncApplyPlan = {
+        autoApply: [{
+          id: 'settings',
+          decision: 'useRemote',
+          conflicts: [],
+          merged: { version: 1, namespaces: { general: { value: { theme: 'light' }, revision: 5, secrets: [] } } },
+        }],
+        review: [],
+        skipped: [],
+      };
+      const report = await engine.applyMergePlan(apply);
+      assert.equal(report.ok, false, '建不出快照 → 零写入失败');
+      assert.deepEqual(report.ineffective, [], '快照失败早返回也要带空 ineffective');
+      assert.deepEqual(report.skipped, [], '快照失败早返回也要带空 skipped');
+      assert.equal(mock.executeCalls, 0, '快照都建不出 → 一项都不执行');
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  }
+
+  // (e) 早返回 4：写回成功但重新导出失败（landed === null）
+  {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-154-clean-rexport-'));
+    try {
+      const ctx = makeContext('win32', 'C:\\Users\\alice');
+      seedSource(ctx);
+      const transport = new MemSyncTransport();
+      const mock = new MockImporter();
+      mock.ok = true;
+      const adapters = createAdapters({ namespaces: NS });
+      const settingsAdapter = adapters.find((a) => a.id === 'settings');
+      assert.ok(settingsAdapter !== undefined);
+      settingsAdapter.export = async () => {
+        throw new Error('boom');
+      };
+      const engine = makeEngine({
+        ctx, transport, stateDir: tmp,
+        extra: { adapters, importer: mock as unknown as Importer },
+      });
+      const apply: SyncApplyPlan = {
+        autoApply: [{
+          id: 'settings',
+          decision: 'useRemote',
+          conflicts: [],
+          merged: { version: 1, namespaces: { general: { value: { theme: 'light' }, revision: 5, secrets: [] } } },
+        }],
+        review: [],
+        skipped: [],
+      };
+      const report = await engine.applyMergePlan(apply);
+      assert.equal(report.ok, true, '写回成功仍报 ok（不因为基线证明不了就回滚）');
+      assert.ok(
+        report.warnings.some((w) => w.includes('重新导出本机分区失败')),
+        '必须如实说明基线没记: ' + report.warnings.join(' | '),
+      );
+      assert.deepEqual(report.ineffective, [], 'landed === null 早返回也要带空 ineffective');
+      assert.deepEqual(report.skipped, [], 'landed === null 早返回也要带空 skipped');
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  }
+});
+
+/* ---------------- issue #152：安装开关（installPlugins）落到行为上 ---------------- */
+
+/**
+ * 合并载荷：2 个本机没装过的插件 → 计划里就是两条 `Install`（都走 npm 安装通道）。
+ * 与 issue #154 的载荷不同：这里**不含**版本冲突项，避免第二趟分区裁决把 kind 翻成 Update。
+ */
+function pluginsPayloadForInstallSwitch(): PluginsSection {
+  return {
+    version: 1,
+    plugins: [
+      { name: 'switch-fresh-a', version: '1.0.0', enabled: true, inBundles: [], isBundle: false },
+      { name: 'switch-fresh-b', version: '1.0.0', enabled: true, inBundles: [], isBundle: false },
+    ],
+    patch: [],
+  };
+}
+
+/** 计数 spy：B1 的判据是 `plugins.install` 的**调用次数**（不是返回值，也不是本机清单）。 */
+function spyInstallCalls(ctx: ReturnType<typeof makeContext>): string[] {
+  const calls: string[] = [];
+  const real = ctx.plugins.install.bind(ctx.plugins);
+  ctx.plugins.install = async (pkg: string, spec?: string) => {
+    calls.push(pkg);
+    return await real(pkg, spec);
+  };
+  return calls;
+}
+
+test('install-switch-skips-npm: 开关关 → 两个 npm 安装项都不装（install 零调用），进 skipped、不进 ineffective（E1/B1/B6）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-152-skip-npm-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const installCalls = spyInstallCalls(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, extra: { installPlugins: false } });
+    const apply: SyncApplyPlan = {
+      autoApply: [{ id: 'plugins', decision: 'useRemote', conflicts: [], merged: pluginsPayloadForInstallSwitch() }],
+      review: [],
+      skipped: [],
+    };
+
+    const report = await engine.applyMergePlan(apply);
+
+    // B1：判据是调用次数 —— 只看返回值会把「没调」与「调了却说跳过」混为一谈
+    assert.equal(installCalls.length, 0, '开关关闭时 plugins.install 一次都不能调: ' + installCalls.join(','));
+    assert.equal(ctx.plugins.installed.has('switch-fresh-a'), false, '不做假落地（a）');
+    assert.equal(ctx.plugins.installed.has('switch-fresh-b'), false, '不做假落地（b）');
+    // B3①：每个被跳过的项都要能被用户看见
+    assert.deepEqual(
+      (report.skipped ?? []).map((s) => s.itemId).sort(),
+      ['plugin:switch-fresh-a', 'plugin:switch-fresh-b'],
+      '两个安装项都必须进 skipped: ' + JSON.stringify(report.skipped),
+    );
+    // B3②：它们是用户选择，不是「想做但没做成」
+    assert.deepEqual(report.ineffective ?? [], [], '跳过项不得进未生效项');
+    // B3④：也不该冒出「插件环境未恢复」的汇总句
+    assert.equal(
+      report.warnings.some((w) => w.includes('插件环境未恢复')),
+      false,
+      '跳过不是失败 → 不该有未生效汇总: ' + report.warnings.join(' | '),
+    );
+    assert.equal(report.ok, true, '开关关掉的整轮同步仍然成功');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('install-switch-declares-bundles-only: 开关关 → bundlesOnly 仍写 dsh.profile.bundles，且不在 skipped 里（E2/B2）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-152-bundles-only-'));
+  try {
+    const layerName = '@deepseek-ai/dsh-host-layer';
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    await ctx.fs.writeFile('profiles/web/package.json', new TextEncoder().encode(`${JSON.stringify({
+      name: 'dsh-profile-web',
+      private: true,
+      dependencies: {},
+      dsh: { profile: { bundles: ['@deepseek-ai/dsh-base'] } },
+    }, null, 2)}\n`));
+    const installCalls = spyInstallCalls(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, extra: { installPlugins: false } });
+    const payload: PluginsSection = {
+      version: 1,
+      plugins: [
+        { name: layerName, version: '', isBundle: true, inBundles: [layerName], enabled: true, bundlesOnly: true },
+        { name: 'switch-fresh-a', version: '1.0.0', enabled: true, inBundles: [], isBundle: false },
+      ],
+      patch: [],
+    };
+    const apply: SyncApplyPlan = {
+      autoApply: [{ id: 'plugins', decision: 'useRemote', conflicts: [], merged: payload }],
+      review: [],
+      skipped: [],
+    };
+
+    const report = await engine.applyMergePlan(apply);
+
+    // B2：bundlesOnly 走的是查清单 + 写 package.json，从不碰安装通道 → 不受开关影响
+    const written = JSON.parse(new TextDecoder().decode(await ctx.fs.readFile('profiles/web/package.json'))) as {
+      dsh: { profile: { bundles: string[] } };
+    };
+    assert.deepEqual(
+      written.dsh.profile.bundles,
+      ['@deepseek-ai/dsh-base', layerName],
+      '开关关闭时 bundle 声明仍要落地（只追加、原声明保序）',
+    );
+    const skipped = report.skipped ?? [];
+    assert.deepEqual(skipped.map((s) => s.itemId), ['plugin:switch-fresh-a'], '只有 npm 项是跳过: ' + JSON.stringify(skipped));
+    assert.equal(skipped.some((s) => s.itemId === `plugin:${layerName}`), false, 'bundle 声明项不得出现在 skipped');
+    assert.equal(installCalls.length, 0, 'npm 项仍被跳过（install 零调用）');
+    assert.deepEqual(report.ineffective ?? [], [], '声明成功 → 没有未生效项');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('install-switch-on-installs: 缺省（不传 installPlugins）→ 安装照旧发生、skipped 为空（E3/B4）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-152-on-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const installCalls = spyInstallCalls(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp });
+    const apply: SyncApplyPlan = {
+      autoApply: [{ id: 'plugins', decision: 'useRemote', conflicts: [], merged: pluginsPayloadForInstallSwitch() }],
+      review: [],
+      skipped: [],
+    };
+
+    const report = await engine.applyMergePlan(apply);
+
+    assert.deepEqual(installCalls.sort(), ['switch-fresh-a', 'switch-fresh-b'], '缺省开 → 两项都走安装通道');
+    assert.equal(ctx.plugins.installed.has('switch-fresh-a'), true, '缺省行为不变：真的装上');
+    assert.equal(ctx.plugins.installed.has('switch-fresh-b'), true);
+    assert.deepEqual(report.skipped ?? [], [], '装成功了就不是跳过');
+    assert.deepEqual(report.ineffective ?? [], [], '也没失败');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('install-switch-report-skipped: skipped 项形状逐字段对齐 SkippedApplyItem，且不产生 needsRestart 假信号（B3/B6）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-152-report-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    spyInstallCalls(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, extra: { installPlugins: false } });
+    const apply: SyncApplyPlan = {
+      autoApply: [{ id: 'plugins', decision: 'useRemote', conflicts: [], merged: pluginsPayloadForInstallSwitch() }],
+      review: [],
+      skipped: [],
+    };
+
+    const report = await engine.applyMergePlan(apply);
+    const skipped = report.skipped ?? [];
+    assert.equal(skipped.length, 2, '两个安装项都要被看见: ' + JSON.stringify(skipped));
+    for (const item of skipped) {
+      assert.deepEqual(Object.keys(item).sort(), ['adapter', 'itemId', 'sectionId'], '形状 = SkippedApplyItem（不多带字段）');
+      assert.match(item.itemId, /^plugin:/);
+      assert.equal(item.adapter, 'plugin', 'adapter 仍是展示串（与 ineffective 同口径）');
+      assert.equal(item.sectionId, 'plugins', 'sectionId 必须是真分区 plugins，不是展示串 "plugin"');
+    }
+    // B3③：没装东西 → 不需要重启；needsRestart 只该来自插件删除那侧
+    assert.equal(report.needsRestart, undefined, '跳过不得产生 needsRestart 假信号');
+    assert.deepEqual(report.ineffective ?? [], [], 'skipped 与 ineffective 互斥（B6 的正向用例）');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('install-switch-skips-npm-apply-items: applyItems 走真实计划时，开关关 + 零安装 ≠ 需要重启（AUD-R4-1）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-152-apply-items-'));
+  let previewZipDir = '';
+  try {
+    // 远端快照只带 plugins 分区：两枚本机没装过的插件。用真实 createImportPlan 产出计划，
+    // 而不是手搓 ImportPlan —— 这样「plan 里到底有没有 Install」由真实链路回答（证伪条件）。
+    const remote: SyncSnapshot = {
+      id: 'remote-plugin-install',
+      createdAt: '2026-08-16T12:00:00.000Z',
+      manifest: {
+        schemaVersion: 1, dshVersion: '1.2.3', platform: 'win32',
+        sectionIds: ['plugins'], containsSecrets: false,
+      },
+      sections: { plugins: pluginsPayloadForInstallSwitch() },
+    };
+    const transport = new MemSyncTransport();
+    transport.snapshots.set(remote.id, remote);
+    transport.metas.push(computeSnapshotMeta(remote));
+
+    const ctxOff = makeContext('win32', 'C:\\\\Users\\\\alice');
+    seedSource(ctxOff);
+    const offCalls = spyInstallCalls(ctxOff);
+    const engineOff = makeEngine({
+      ctx: ctxOff, transport, stateDir: path.join(tmp, 'off'), extra: { installPlugins: false },
+    });
+    const preview = await engineOff.preview();
+    assert.equal(preview.ok, true, '远端快照应能预览成功');
+    assert.ok(preview.plan !== null, 'preview 应产出真实计划');
+    previewZipDir = path.dirname(preview.zipPath);
+
+    // 证伪条件（审计 AUD-R4-1）：真实 createImportPlan 必须对插件安装项产出 kind:'Install'
+    const installItems = preview.plan!.items.filter((i) => i.id.startsWith('plugin:') && i.kind === 'Install');
+    assert.deepEqual(
+      installItems.map((i) => i.id).sort(),
+      ['plugin:switch-fresh-a', 'plugin:switch-fresh-b'],
+      '真实计划里必须有两条 plugin:* Install: '
+        + JSON.stringify(preview.plan!.items.map((i) => `${i.id}:${i.kind}`)),
+    );
+    assert.equal(preview.plan!.needsRestart, true, '计划种子：有 Install → needsRestart 为 true');
+
+    const offReport = await engineOff.applyItems(preview.zipPath, preview.plan!);
+    assert.equal(offCalls.length, 0, '开关关闭时 plugins.install 一次都不能调: ' + offCalls.join(','));
+    // 开关关 + 零安装 ≠ 需要重启：gated 子计划不能把计划里的旧种子漏进报告
+    assert.equal(
+      offReport.needsRestart, undefined,
+      '开关关 + 零安装 ≠ 需要重启：报告不得给出 needsRestart: ' + JSON.stringify(offReport),
+    );
+
+    // 对照：开关开（缺省）执行同一份计划 → 真的装两次，并如实要求重启
+    const ctxOn = makeContext('win32', 'C:\\\\Users\\\\alice');
+    seedSource(ctxOn);
+    const onCalls = spyInstallCalls(ctxOn);
+    const engineOn = makeEngine({ ctx: ctxOn, transport, stateDir: path.join(tmp, 'on') });
+    const onReport = await engineOn.applyItems(preview.zipPath, preview.plan!);
+    assert.deepEqual(onCalls.sort(), ['switch-fresh-a', 'switch-fresh-b'], '开关开 → 两项都走安装通道');
+    assert.equal(onReport.needsRestart, true, '装过插件 → 必须提示重启');
+  } finally {
+    if (previewZipDir !== '') await fs.rm(previewZipDir, { recursive: true, force: true });
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('install-switch-keeps-patch-line: 开关关 → patch:<lineId> 的 Update 仍写 cordis.patch.yml，且不在 skipped 里（AUD-D2-1）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-152-patch-line-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    // 本机已有同名行但内容不同 → 计划里是 Conflict，分区级 useRemote 后翻成 Update（既有 #136 B 口径）
+    ctx.patchFile.lines.set('audit-line', { lineId: 'audit-line', raw: { id: 'audit-line', value: 'local' } });
+    const installCalls = spyInstallCalls(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, extra: { installPlugins: false } });
+    const payload: PluginsSection = {
+      version: 1,
+      plugins: [],
+      patch: [{ file: 'cordis.patch.yml', lineId: 'audit-line', raw: { id: 'audit-line', value: 'remote' } }],
+    };
+    const apply: SyncApplyPlan = {
+      autoApply: [{ id: 'plugins', decision: 'useRemote', conflicts: [], merged: payload }],
+      review: [],
+      skipped: [],
+    };
+
+    const report = await engine.applyMergePlan(apply);
+
+    // 判据：配置文件**真的被写**（不是「不在 skipped」就算数）
+    assert.deepEqual(
+      ctx.patchFile.actions,
+      [{ file: 'cordis.patch.yml', lineId: 'audit-line', action: 'update' }],
+      '开关只管 npm 安装通道 → patch 行照常 update: ' + JSON.stringify(ctx.patchFile.actions),
+    );
+    assert.deepEqual(ctx.patchFile.lines.get('audit-line')?.raw, { id: 'audit-line', value: 'remote' }, '行内容必须是远端值');
+    assert.equal(
+      (report.skipped ?? []).some((s) => s.itemId === 'patch:audit-line'),
+      false,
+      'patch 项不是 npm 安装项，不得进 skipped: ' + JSON.stringify(report.skipped),
+    );
+    assert.deepEqual(report.ineffective ?? [], [], '写成功 → 没有未生效项');
+    assert.equal(installCalls.length, 0, 'npm 通道仍然零调用（B1 不许退）');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('install-switch-keeps-pnpm-workspace: 开关关 → plugins:pnpm-workspace 的 Update 仍写文件，且不在 skipped 里（AUD-D2-1）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-152-pnpm-ws-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    await ctx.fs.writeFile('profiles/web/pnpm-workspace.yaml', new TextEncoder().encode('onlyBuiltDependencies:\n  - esbuild\n'));
+    const installCalls = spyInstallCalls(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, extra: { installPlugins: false } });
+    const payload: PluginsSection = {
+      version: 1,
+      plugins: [],
+      patch: [],
+      pnpmWorkspace: 'onlyBuiltDependencies:\n  - sharp\n',
+    };
+    const apply: SyncApplyPlan = {
+      autoApply: [{ id: 'plugins', decision: 'useRemote', conflicts: [], merged: payload }],
+      review: [],
+      skipped: [],
+    };
+
+    const report = await engine.applyMergePlan(apply);
+
+    const written = new TextDecoder().decode(await ctx.fs.readFile('profiles/web/pnpm-workspace.yaml'));
+    assert.ok(written.includes('sharp'), 'pnpm-workspace.yaml 必须真的被写: ' + JSON.stringify(written));
+    assert.equal(
+      (report.skipped ?? []).some((s) => s.itemId === 'plugins:pnpm-workspace'),
+      false,
+      'pnpm-workspace 是配置写入，不得进 skipped: ' + JSON.stringify(report.skipped),
+    );
+    assert.deepEqual(report.ineffective ?? [], [], '写成功 → 没有未生效项');
+    assert.equal(installCalls.length, 0, 'npm 通道仍然零调用（B1 不许退）');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('needs-restart-after-install: 缺省开 + 装成功 → needsRestart 为真（不靠卸载也要提示重启）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-152-restart-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const installCalls = spyInstallCalls(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp });
+    const apply: SyncApplyPlan = {
+      autoApply: [{ id: 'plugins', decision: 'useRemote', conflicts: [], merged: pluginsPayloadForInstallSwitch() }],
+      review: [],
+      skipped: [],
+    };
+
+    const report = await engine.applyMergePlan(apply);
+
+    assert.equal(installCalls.length, 2, '前提：两项真的走了安装通道');
+    // DSH 只在启动时装载插件 → 装成功必须提示重启，否则界面是假承诺
+    assert.equal(report.needsRestart, true, '装成功 → needsRestart 必须为真');
+    assert.equal(report.pluginRemovals, undefined, '本轮没有删插件 → 不带 pluginRemovals（重启信号不冒充删除）');
+    assert.deepEqual(report.skipped ?? [], [], '装成功了就不是跳过');
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
@@ -2244,7 +2806,9 @@ test('issue #132 源码守卫：跟删只在 applyMergePlan 内执行，自动�
   );
   const engine = await fs.readFile(new URL('./sync-engine.ts', import.meta.url), 'utf8');
   const stepIdx = engine.indexOf('await applyPluginRemovalStep({');
-  const reexportIdx = engine.indexOf('exportAppliedSections(appliedIds)');
+  // 调用点带 issue #155 的 unlanded 减集（`exportAppliedSections(landedAfterUnlanded(...))`），
+  // 因此锚「applyMergePlan 里删除之后的第一次 re-export」，而不是某个固定入参形态。
+  const reexportIdx = stepIdx > 0 ? engine.indexOf('exportAppliedSections(', stepIdx) : -1;
   assert.ok(stepIdx > 0, 'applyMergePlan 内应有 applyPluginRemovalStep 调用');
   assert.ok(
     reexportIdx > stepIdx,
@@ -4059,6 +4623,489 @@ test('Group C(c): merge + applyMergePlan 保留远端分区哈希观测（lastRe
     const downloadsBefore = transport.calls.filter((c) => c === 'download').length;
     assert.equal(await engine.hasNewRemoteSnapshot(), false, '保留了 lastRemoteSections 后，同内容新快照不再触发下载合并');
     assert.equal(transport.calls.filter((c) => c === 'download').length, downloadsBefore);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+/* ---------------- issue #154：删除失败也进未生效项（category plugin-remove） ---------------- */
+
+test('plugin-removal-failures: 卸载抛错 → 进未生效项且类别为 plugin-remove；成功卸载仍写撤销记录', async () => {
+  // (a) 失败支：卸载抛错 → failedRemovals 命中 → 报告里以 plugin-remove 出现
+  {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-154-remove-fail-'));
+    try {
+      const { ctx, engine } = await arrangeRemoteDeletedPlugin({ tmp, engineExtra: { deletePlugins: true } });
+      ctx.plugins.failUninstall = true; // 模拟 CLI 拒绝：profile "desktop" is managed exclusively…
+      const plan = await engine.merge();
+      const report = await engine.applyMergePlan(applyPlanIncludingPlugins(plan));
+
+      assert.equal(report.ok, true, '删不掉仍是非致命 warning，整轮 ok: ' + report.warnings.join(' | '));
+      assert.equal(report.pluginRemovals?.[0]?.ok, false, '既有逐项删除报告形状不变（失败项仍可见）');
+      const removalItems = (report.ineffective ?? []).filter((i) => i.category === 'plugin-remove');
+      assert.equal(removalItems.length, 1, '失败卸载必须进未生效项: ' + JSON.stringify(report.ineffective));
+      assert.equal(removalItems[0]!.itemId, 'plugin-remove:' + GONE_PLUGIN);
+      assert.equal(removalItems[0]!.sectionId, 'plugins', '删除项的真分区是 plugins');
+      assert.equal(removalItems[0]!.adapter, 'plugin', 'adapter 仍是展示用串');
+      assert.match(removalItems[0]!.message ?? '', /desktop/, '原始原因要带给用户（据此判断是不是保留档案）');
+      assert.ok(
+        report.warnings.some((w) => w.includes('插件环境未恢复') && w.includes('0 个安装失败') && w.includes('1 个删除失败')),
+        '按类别分句的汇总必须出现: ' + report.warnings.join(' | '),
+      );
+      // 撤销记录只对成功卸载有意义：失败项不得写进回滚快照
+      const snap = JSON.parse(
+        await fs.readFile(path.join(tmp, 'snapshots', report.restoreId, 'snapshot.json'), 'utf8'),
+      ) as { pluginRemovals?: unknown[] };
+      assert.equal(snap.pluginRemovals, undefined, '失败卸载不得写撤销记录');
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  }
+
+  // (b) 成功支：行为逐字不变 —— 照删、报告 ok、撤销记录仍写、没有 plugin-remove 未生效项
+  {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-154-remove-ok-'));
+    try {
+      const { ctx, engine } = await arrangeRemoteDeletedPlugin({ tmp, engineExtra: { deletePlugins: true } });
+      const plan = await engine.merge();
+      const report = await engine.applyMergePlan(applyPlanIncludingPlugins(plan));
+
+      assert.equal(report.ok, true, report.warnings.join(' | '));
+      assert.equal(ctx.plugins.installed.has(GONE_PLUGIN), false, '成功路径照旧跟随远端删除');
+      assert.equal(report.pluginRemovals?.[0]?.ok, true);
+      assert.equal(
+        (report.ineffective ?? []).some((i) => i.category === 'plugin-remove'),
+        false,
+        '成功卸载不该出现在未生效项里',
+      );
+      const snap = JSON.parse(
+        await fs.readFile(path.join(tmp, 'snapshots', report.restoreId, 'snapshot.json'), 'utf8'),
+      ) as { pluginRemovals?: { name: string; version: string; target: string }[] };
+      assert.deepEqual(snap.pluginRemovals, [{
+        name: GONE_PLUGIN,
+        version: '1.0.0',
+        target: GONE_PLUGIN + '@1.0.0',
+      }], '成功卸载的撤销记录仍必须写');
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  }
+});
+
+// ── issue #155（D-4）：本轮没落地的分区绝不回推 ─────────────────────────────────
+const UNLANDED_PLUGIN_FAILURE = {
+  itemId: 'plugin:@acme/not-installed',
+  adapter: 'plugin',
+  message: 'install failed: registry timeout',
+  category: 'plugin-install',
+  sectionId: 'plugins' as SectionId,
+};
+
+async function arrangeUnlandedApply(tmp: string) {
+  const ctx = makeContext('win32', 'C:\\Users\\alice');
+  seedSource(ctx);
+  const transport = new MemSyncTransport();
+  const mock = new MockImporter();
+  mock.ok = true;
+  // 只让 plugins 分区「带着未生效项」落地：本机只装上了 18 个，远端有 21 个。
+  const defaultExecute = mock.executeImpl;
+  mock.executeImpl = async () => ({
+    ...(await defaultExecute() as Record<string, unknown>),
+    ineffective: [UNLANDED_PLUGIN_FAILURE],
+  });
+  const engine = makeEngineWithMockImporter({
+    ctx,
+    transport,
+    stateDir: tmp,
+    localSnapshotsDir: path.join(tmp, 'snapshots'),
+    mockImporter: mock,
+    extra: { deletePlugins: true },
+  });
+  const baseline = await engine.push({ snapshotId: 'sync-155-base' });
+  assert.equal(baseline.ok, true, '基线推送必须成功: ' + baseline.warnings.join(' | '));
+  const remote = mkRemoteWithoutPlugin('sync-155-remote', '2026-08-16T13:00:00.000Z');
+  transport.snapshots.set(remote.id, remote);
+  transport.metas.push(computeSnapshotMeta(remote));
+  const plan = await engine.merge();
+  return { ctx, transport, engine, mock, plan };
+}
+
+test('unlanded-not-applied: 有未生效项的分区必须落进 unlandedSections，下一次推送绝不把它带上远端', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-155-not-applied-'));
+  try {
+    const { transport, engine, plan } = await arrangeUnlandedApply(tmp);
+    const report = await engine.applyMergePlan(applyPlanIncludingPlugins(plan));
+    assert.equal(report.ok, true, 'apply 本身仍成功: ' + report.warnings.join(' | '));
+    assert.ok(report.applied.includes('plugins'), 'plugins 分区确实进了本轮 applied');
+    assert.deepEqual(
+      (report.ineffective ?? []).map((i) => i.sectionId),
+      ['plugins'],
+      '未生效项必须带真分区 id（sectionId，不是 adapter 的展示串 plugin）',
+    );
+
+    const state = await loadSyncState(tmp);
+    assert.deepEqual(state.unlandedSections, ['plugins'], '本轮没落地的分区必须持久化进 unlandedSections');
+
+    // 下一次推送：只剩这一个分区可推时，绝不写远端（否则就是本票的伤害本身）
+    const before = transport.snapshots.size;
+    const pushed = await engine.push({ snapshotId: 'sync-155-after', sections: ['plugins'], skipSections: [] });
+    assert.equal(transport.snapshots.size, before, 'unlanded 分区绝不写远端');
+    assert.ok(
+      pushed.skipped === 'all-unlanded' || pushed.conflict === true,
+      '必须被扣下（all-unlanded 或冲突拒绝）: ' + JSON.stringify({ ok: pushed.ok, skipped: pushed.skipped, conflict: pushed.conflict }),
+    );
+    const after = await loadSyncState(tmp);
+    assert.deepEqual(after.unlandedSections, ['plugins'], '推送不得清掉 unlanded（只有干净落地才清）');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('unlanded-baseline-kept: unlanded 分区不进 landed ⇒ 该分区基线保持上一轮值，其余照常推进', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-155-baseline-'));
+  try {
+    const { engine, plan } = await arrangeUnlandedApply(tmp);
+    // 把 plugins 的基线 hash 改成可辨识的哨兵：本轮若被推进就会被覆盖。
+    const seeded = await loadSyncState(tmp);
+    await saveSyncState(tmp, {
+      ...seeded,
+      sections: {
+        ...seeded.sections,
+        plugins: { hash: 'HASH_BEFORE_UNLANDED', updatedAt: '2026-01-01T00:00:00.000Z' },
+      },
+    });
+
+    const report = await engine.applyMergePlan(applyPlanIncludingPlugins(plan));
+    assert.equal(report.ok, true, report.warnings.join(' | '));
+
+    const state = await loadSyncState(tmp);
+    assert.equal(
+      state.sections['plugins']?.hash,
+      'HASH_BEFORE_UNLANDED',
+      'unlanded 分区不得推进基线（基线只记已落地分区，下一轮重新合并收敛）',
+    );
+    assert.notEqual(state.sections['settings']?.hash, undefined, '干净落地的分区照常推进基线');
+    assert.deepEqual(state.unlandedSections, ['plugins'], 'hold 与基线必须是同一份事实');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('unlanded-not-isolated: 只有 unlanded、没有待裁决冲突 ⇒ 仍走 conflict 拒绝，绝不进隔离快照', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-155-not-isolated-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, localSnapshotsDir: path.join(tmp, 'snapshots') });
+    const baseline = await engine.push({ snapshotId: 'sync-155-iso-base' });
+    assert.equal(baseline.ok, true, baseline.warnings.join(' | '));
+    // 远端被另一台机器推进 ⇒ push 的 base 预检必然失败，这才走到「能不能隔离」的判断点
+    const other = remoteSettingsSnapshot('sync-155-iso-other', 'light', 5);
+    other.manifest.deviceId = 'device-of-bob';
+    seedRemoteSnapshot(transport, other);
+    // 只有 unlanded，pendingMerge 故意留空
+    const seeded = await loadSyncState(tmp);
+    await saveSyncState(tmp, { ...seeded, unlandedSections: ['plugins'] as SectionId[] });
+
+    const beforeSize = transport.snapshots.size;
+    const report = await engine.push({ snapshotId: 'sync-155-iso-push', sections: ['plugins', 'settings'], skipSections: [] });
+    assert.equal(report.ok, false, '只有 unlanded 不是隔离快照的理由 ⇒ 必须拒绝');
+    assert.equal(report.conflict, true, '必须是冲突拒绝路径');
+    assert.equal(transport.snapshots.size, beforeSize, '零远端写入（不得建隔离快照）');
+
+    const state = await loadSyncState(tmp);
+    assert.equal(state.pendingMerge, undefined, '只有 unlanded 不得产生 pendingMerge / 隔离快照');
+    assert.deepEqual(state.unlandedSections, ['plugins'], '拒绝路径不得清 unlanded');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('unlanded-only-not-isolated: 零待裁决冲突时 unlanded 绝不把推送带进隔离快照（审计 AUD-S3-1 / 探针 P10）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-155-p10-'));
+  try {
+    const arrange = async (unlanded: SectionId[] | undefined) => {
+      const ctx = makeContext('win32', 'C:\\Users\\alice');
+      seedSource(ctx);
+      const transport = new MemSyncTransport();
+      const engine = makeEngine({ ctx, transport, stateDir: tmp, localSnapshotsDir: path.join(tmp, 'snapshots') });
+      // 远端已有另一台机器的快照（settings + plugins）。本机从未推送 ⇒ base 预检不会拦；
+      // 能拦住上传的只有「unlanded 不是隔离理由」这条判据 —— 正是审计探针 P10 的局面。
+      const other = mkRemoteWithoutPlugin('audit-p10-remote', '2026-08-16T13:00:00.000Z');
+      other.manifest.deviceId = 'device-of-bob';
+      seedRemoteSnapshot(transport, other);
+      const seeded = await loadSyncState(tmp);
+      // 关键：`lastRemoteSections` 记着远端这份内容（= 上次 merge 已评估过），所以隔离构造里
+      // settings 不算「远端变了」、plugins 才算「本机从未合并过的远端版本」—— 正是 P10 的局面。
+      await saveSyncState(tmp, {
+        ...seeded,
+        lastRemoteSections: computeSnapshotMeta(other).sections,
+        ...(unlanded === undefined ? {} : { unlandedSections: unlanded }),
+      });
+      return { transport, engine };
+    };
+
+    const withUnlanded = await arrange(['plugins']);
+    const beforeSize = withUnlanded.transport.snapshots.size;
+    const rejected = await withUnlanded.engine.push({ snapshotId: 'audit-p10-push', sections: ['plugins', 'settings'], skipSections: [] });
+    assert.equal(rejected.ok, false, '只有 unlanded 不得进隔离分支成功上行');
+    assert.equal(rejected.conflict, true, '必须走冲突拒绝路径（远端那份不许被抹掉）');
+    assert.equal(withUnlanded.transport.snapshots.size, beforeSize, '零远端写入：不得建隔离快照');
+    assert.deepEqual(rejected.sections, [], '被拒绝的一轮没有任何分区上行');
+    const state = await loadSyncState(tmp);
+    assert.equal(state.pendingMerge, undefined, '不得凭空造出待裁决');
+    assert.deepEqual(state.unlandedSections, ['plugins'], '拒绝路径不清 unlanded');
+
+    // 反向对照：同一局面去掉 unlandedSections ⇒ 正常推送成功（证明拒绝确实来自 unlanded，不是别的条件）
+    await fs.rm(path.join(tmp, 'snapshots'), { recursive: true, force: true });
+    await fs.rm(path.join(tmp, 'sync-state.json'), { force: true }).catch(() => undefined);
+    const clean = await arrange(undefined);
+    const okReport = await clean.engine.push({ snapshotId: 'audit-p10-ok', sections: ['plugins', 'settings'], skipSections: [] });
+    assert.equal(okReport.ok, true, '对照组必须能推：' + okReport.warnings.join(' | '));
+    assert.equal(clean.transport.snapshots.size, 2, '对照组远端快照 +1');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('all-unlanded-despite-named: 点名的分区与 unlanded 同轮被扣下时仍是 all-unlanded，不是 all-conflicted（审计 AUD-S3-2）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-155-named-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, localSnapshotsDir: path.join(tmp, 'snapshots') });
+    const seeded = await loadSyncState(tmp);
+    await saveSyncState(tmp, { ...seeded, unlandedSections: ['plugins'] as SectionId[] });
+
+    // 零待裁决冲突：settings 是调用方点名跳过，plugins 是没落地 ⇒ 整轮扣下的原因里没有任何「待裁决」
+    const report = await engine.push({ snapshotId: 'audit-p9-push', sections: ['plugins', 'settings'], skipSections: ['plugins', 'settings'] });
+    assert.equal(report.ok, true);
+    assert.equal(report.skipped, 'all-unlanded', '不得报成 all-conflicted：' + JSON.stringify({ skipped: report.skipped, message: report.message }));
+    assert.equal(report.snapshotId, '');
+    assert.equal(String(report.message ?? '').includes('冲突'), false, '零冲突的一轮不许说「仍待冲突裁决」');
+    assert.equal(String(report.message ?? '').includes('未完整落地'), true, '文案要说清是「上一轮没落地」');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('unlanded-no-remote-advanced: 远端不带该分区时 unlanded 不得把可推的一轮报成「远端已推进」', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-155-advanced-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, localSnapshotsDir: path.join(tmp, 'snapshots') });
+    const other = remoteSettingsSnapshot('audit-p5-remote', 'dark', 7);
+    other.manifest.deviceId = 'device-of-bob';
+    seedRemoteSnapshot(transport, other);
+    const seeded = await loadSyncState(tmp);
+    await saveSyncState(tmp, { ...seeded, unlandedSections: ['plugins'] as SectionId[] });
+
+    const report = await engine.push({ snapshotId: 'audit-p5-push', sections: ['settings'], skipSections: [] });
+    assert.notEqual(report.conflict, true, '远端没有 plugins 的版本可抹 ⇒ 不该走冲突/远端已推进拒绝');
+    assert.equal(report.ok, true, '能推就必须推：' + JSON.stringify({ ok: report.ok, message: report.message, warnings: report.warnings }));
+    assert.equal(String(report.message ?? '').includes('远端最新快照'), false, '不得借用 sync.pushRemoteAdvanced 文案');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('unlanded-only-not-isolated-strict: 守卫静默的局面里，唯一能拦住上传的是「隔离只认冲突类」这条判据（审计 AUD-S3R2-1）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-155-strict-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, localSnapshotsDir: path.join(tmp, 'snapshots') });
+    // 远端最新只有 settings：未落地的 plugins 根本不在里面 ⇒ dropped 守卫（AUD-S3-1④）整条静默，
+    // 于是「这轮能不能建隔离快照上行」只剩隔离分支自己那三处判据在守。把三判据退回 `held` 就会真的上传。
+    const other = remoteSettingsSnapshot('sync-155-strict-other', 'dark', 9);
+    other.manifest.deviceId = 'device-of-bob';
+    seedRemoteSnapshot(transport, other);
+    const seeded = await loadSyncState(tmp);
+    await saveSyncState(tmp, {
+      ...seeded,
+      // 基线停在别的快照 ⇒ 预检必然 ok:false，从而真的走到「能不能隔离」的判断点
+      lastSnapshotId: 'snap-old',
+      // 远端这份内容已评估过 ⇒ 隔离构造里 settings 不算「远端变了」，本地改动就能一路走到上传
+      lastRemoteSections: computeSnapshotMeta(other).sections,
+      // 待裁决只针对 sessions（本轮不在候选里）⇒ 磁盘上有 pendingMerge，而 heldConflicted 仍为空
+      pendingMerge: { remoteSnapshotId: other.id, sections: ['sessions'] as SectionId[], since: '2026-11-20T00:00:00.000Z' },
+      unlandedSections: ['plugins'] as SectionId[],
+    });
+
+    const before = transport.snapshots.size;
+    const report = await engine.push({ snapshotId: 'sync-155-strict-push', sections: ['plugins', 'settings'], skipSections: [] });
+    assert.equal(report.ok, false, '只有 unlanded + 与候选无关的待裁决 ⇒ 必须拒绝：' + JSON.stringify({ ok: report.ok, skipped: report.skipped, message: report.message }));
+    assert.equal(report.conflict, true, '必须走冲突拒绝路径（不是静默成功）');
+    assert.equal(report.snapshotId, '', '拒绝路径不得给快照 id');
+    assert.equal(transport.snapshots.size, before, '零远端写入：不得建隔离快照上传');
+    assert.deepEqual([...transport.snapshots.keys()], [other.id], '远端只该有别人那一份');
+    const state = await loadSyncState(tmp);
+    assert.deepEqual(state.pendingMerge?.sections, ['sessions'], '拒绝路径不动磁盘待裁决');
+    assert.deepEqual(state.unlandedSections, ['plugins'], '拒绝路径不清 unlanded');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('unlanded-dropped-preview-parity: 预览必须与实推同口径地拦下「上传会抹掉远端那份」（审计 AUD-S3R2-2）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-155-dropped-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, localSnapshotsDir: path.join(tmp, 'snapshots') });
+    // 远端带着 plugins（与基线不同值）＋ unlanded plugins ⇒ 这轮上传会把远端那份抹掉 ⇒ 两侧都必须整轮拒绝
+    const remote = mkRemoteWithoutPlugin('sync-155-dropped-remote', '2026-08-16T14:00:00.000Z');
+    seedRemoteSnapshot(transport, remote);
+    const seeded = await loadSyncState(tmp);
+    await saveSyncState(tmp, {
+      ...seeded,
+      lastSnapshotId: remote.id, // 预检放行 ⇒ 唯一的拦路者就是 dropped 守卫本身
+      sections: { plugins: { hash: 'R0-baseline', updatedAt: '2026-08-01T00:00:00.000Z' } },
+      unlandedSections: ['plugins'] as SectionId[],
+    });
+
+    const preview = await engine.previewPush({ sections: ['plugins', 'settings'], skipSections: [] });
+    assert.equal(preview.ok, false, '预览不能预告「将推 N 个」而实推整轮拒绝：' + JSON.stringify({ ok: preview.ok, sections: preview.sections, message: preview.message }));
+    assert.equal(preview.sections.length, 0, '拒绝路径不列分区');
+    assert.equal(preview.remoteSnapshotCount, 1, '预览仍如实报远端快照数');
+    assert.equal(String(preview.message ?? '').includes('plugins'), true, '文案要指出会被抹掉的分区');
+    assert.equal(String(preview.message ?? '').includes('未完整落地'), true, '文案要说清原因（同一条文案键）');
+
+    const before = transport.snapshots.size;
+    const pushed = await engine.push({ snapshotId: 'sync-155-dropped-push', sections: ['plugins', 'settings'], skipSections: [] });
+    assert.equal(pushed.ok, false, '实推必须同样拒绝');
+    assert.equal(pushed.conflict, true);
+    assert.equal(transport.snapshots.size, before, '零远端写入');
+    assert.equal(pushed.message, preview.message, '预览与实推必须说同一句（同一条文案键、同一对入参）');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+// ============================================================================
+// ADV-1「崩在记账之前」：**写第一个字节前**先把本轮要写的分区落盘成 held
+//
+// 原缺陷（对抗实测）：applyMergePlan / applyItems 都是「先执行 executeImportPlan，之后才
+// recordUnlandedAfterApply」；窗口内被 kill/断电 ⇒ 盘上 unlandedSections 为空、半落地无痕迹，
+// 下一次 push 把半成品当正常本地改动上行并推进基线。
+// 修法：applyingSections 预标记（apply 前写、成功/完整回滚后摘），读状态入口把残留收敛成 unlanded。
+// ============================================================================
+
+test('applying-sections-held-before-apply: apply 抛错（等价窗口内被 kill）后盘上留痕，下一次 push 先收敛成 unlanded 再整轮扣下（ADV-1）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-adv1-held-'));
+  const localDir = path.join(tmp, 'snapshots');
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const transport = new MemSyncTransport();
+    const mock = new MockImporter();
+    mock.ok = true;
+    // 等价制造「apply 已开始、记账未写」的窗口：真机上就是窗口内被 kill/断电。
+    mock.executeImpl = async () => {
+      throw new Error('killed in the middle of apply');
+    };
+    const engine = makeEngineWithMockImporter({
+      ctx, transport, stateDir: tmp, localSnapshotsDir: localDir, mockImporter: mock,
+    });
+    const apply: SyncApplyPlan = {
+      autoApply: [{
+        id: 'settings',
+        decision: 'useRemote',
+        conflicts: [],
+        merged: { version: 1, namespaces: { general: { value: { theme: 'light' }, revision: 5, secrets: [] } } },
+      }],
+      review: [],
+      skipped: [],
+    };
+    await assert.rejects(engine.applyMergePlan(apply), /killed in the middle of apply/, 'executeImportPlan 抛错必须原样上抛');
+
+    const crashed = await loadSyncState(tmp);
+    assert.deepEqual(crashed.applyingSections, ['settings'], '窗口内必须在盘上留痕（写第一个字节之前就已经写下）');
+    assert.equal(crashed.unlandedSections, undefined, '此刻还没走到记账那一步 ⇒ unlanded 为空 —— 这正是原始缺陷的样子');
+
+    const before = transport.snapshots.size;
+    const report = await engine.push({ snapshotId: 'adv1-after-crash', sections: ['settings'], skipSections: [] });
+    assert.equal(report.ok, true, '全扣下仍是 ok:true（零远端写入）：' + JSON.stringify(report.warnings));
+    assert.equal(report.skipped, 'all-unlanded', '半成品分区必须被扣下，不得当成正常本地改动上行');
+    assert.equal(report.snapshotId, '', '全扣下不给快照 id');
+    assert.equal(transport.snapshots.size, before, '零远端写入：半成品绝不上行');
+    assert.equal(
+      report.warnings.includes(engineMsg('sync.applyingRecovered', { sections: 'settings' })),
+      true,
+      '必须有一条能到用户眼前的提示（apply 报告 warnings / push heldWarnings 同一份）：' + JSON.stringify(report.warnings),
+    );
+
+    const recovered = await loadSyncState(tmp);
+    assert.equal(recovered.applyingSections, undefined, '收敛后必须清空 applyingSections');
+    assert.deepEqual(recovered.unlandedSections, ['settings'], '残留必须迁移成 unlandedSections（下一轮继续扣）');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('applying-sections-cleared-on-success: 成功落地后 applyingSections 清空、unlandedSections 只按未生效项收窄（ADV-1）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-adv1-cleared-'));
+  try {
+    const { mock, engine, plan } = await arrangeUnlandedApply(tmp);
+    // 探针：executeImportPlan 一开始就回读盘面 —— 证明预标记早于**任何**写入。
+    let seenDuringExecute: readonly SectionId[] | undefined;
+    const baseExecute = mock.executeImpl;
+    mock.executeImpl = async () => {
+      seenDuringExecute = (await loadSyncState(tmp)).applyingSections;
+      return await baseExecute();
+    };
+
+    const report = await engine.applyMergePlan(applyPlanIncludingPlugins(plan));
+    assert.equal(report.ok, true, 'apply 本身必须成功：' + JSON.stringify(report.warnings));
+    assert.deepEqual([...(seenDuringExecute ?? [])].sort(), ['plugins', 'settings'], 'executeImportPlan 开始时盘上已标记本轮要写的全部分区');
+    assert.deepEqual((report.ineffective ?? []).map((i) => i.sectionId), ['plugins'], 'plugins 带着未生效项落地（前提检查）');
+
+    const state = await loadSyncState(tmp);
+    assert.equal(state.applyingSections, undefined, '成功路径必须摘掉预标记（否则下一轮会把好分区也扣下）');
+    assert.deepEqual(state.unlandedSections, ['plugins'], '只有未生效的那个分区进 unlanded（按 ineffective 收窄，不是全扣）');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('applying-sections-not-isolated: 只有 applyingSections、零冲突 ⇒ 扣下并拒绝，绝不建隔离快照（ADV-1，照 unlanded-only-not-isolated-strict）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-adv1-not-isolated-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, localSnapshotsDir: path.join(tmp, 'snapshots') });
+    // 远端最新只有 settings：plugins 根本不在里面 ⇒ dropped 守卫整条静默，能拦住上传的只剩「隔离只认冲突类」这条判据。
+    const other = remoteSettingsSnapshot('adv1-not-isolated-other', 'dark', 9);
+    other.manifest.deviceId = 'device-of-bob';
+    seedRemoteSnapshot(transport, other);
+    const seeded = await loadSyncState(tmp);
+    await saveSyncState(tmp, {
+      ...seeded,
+      lastSnapshotId: 'snap-old', // 预检必然 ok:false ⇒ 真的走到「能不能隔离」的判断点
+      lastRemoteSections: computeSnapshotMeta(other).sections,
+      pendingMerge: { remoteSnapshotId: other.id, sections: ['sessions'] as SectionId[], since: '2026-11-20T00:00:00.000Z' },
+      applyingSections: ['plugins'] as SectionId[], // 只有「正在写 / 写在半路」，零冲突
+    });
+
+    const before = transport.snapshots.size;
+    const report = await engine.push({ snapshotId: 'adv1-not-isolated-push', sections: ['plugins', 'settings'], skipSections: [] });
+    assert.equal(report.ok, false, '只有 applyingSections + 与候选无关的待裁决 ⇒ 必须拒绝：' + JSON.stringify({ ok: report.ok, skipped: report.skipped, message: report.message }));
+    assert.equal(report.conflict, true, '必须走冲突拒绝路径（不是静默成功）');
+    assert.equal(report.snapshotId, '', '拒绝路径不得给快照 id');
+    assert.equal(transport.snapshots.size, before, '零远端写入：不得建隔离快照上传');
+    assert.deepEqual([...transport.snapshots.keys()], [other.id], '远端只该有别人那一份');
+
+    const state = await loadSyncState(tmp);
+    assert.deepEqual(state.pendingMerge?.sections, ['sessions'], '拒绝路径不动磁盘待裁决');
+    assert.equal(state.applyingSections, undefined, '读状态入口已把残留收敛（收敛只发生一次）');
+    assert.deepEqual(state.unlandedSections, ['plugins'], '残留迁移成 unlanded（不是清掉）');
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }

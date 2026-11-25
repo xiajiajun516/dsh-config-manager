@@ -1573,7 +1573,12 @@ export interface ConfigAdapter<TSection = unknown> {
    * 为什么放在适配器而不是 analyzer：解日志要 zstd 帧与首帧能力，那属于会话字节工具
    * （AGENTS.md 分层纪律：core 不 import 会话字节工具）。纯比对算法在 core/session-compare.ts。
    */
-  compareSessions?(ctx: HostContext, data: TSection): Promise<SessionCompareSummary | null>;
+  compareSessions?(
+    ctx: HostContext,
+    data: TSection,
+    /** P3：导入旁路表（大日志落在临时文件里）；缺省 = 全部读内存（老路径） */
+    externalEntries?: ReadonlyMap<string, { path: string; size: number }>,
+  ): Promise<SessionCompareSummary | null>;
 
   /** 分析导入数据与目标 DSH 的差异 → 计划项（纯计算，零写入） */
   analyzeImport(data: TSection, ctx: ImportContext): Promise<PlanItem[]>;

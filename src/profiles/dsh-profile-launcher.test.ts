@@ -15,12 +15,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
-  DshProfileLauncher, buildLaunchArgs, findCliEntryForShim, logTail, parseLaunchUrl, parseLaunches,
+  DshProfileLauncher, buildLaunchArgs, defaultResolveCli, findCliEntryForShim, logTail, parseLaunchUrl, parseLaunches,
   pickFreePortCandidates, resolveDirectCliRunner, serializeLaunches,
   type DshCliCommand, type DshProfileLauncherDeps,
 } from './dsh-profile-launcher.ts'
 import { DshProfileError } from './dsh-profile-manager.ts'
 import type { DshProfileLaunchRecord } from './dsh-profile-shared.ts'
+import type { DesktopCarrier } from '../utils/desktop-carrier.ts'
 
 const NODE_CLI: DshCliCommand = { command: 'C:/node/node.exe', prefixArgs: ['C:/dsh/lib/bin.js'], shell: false }
 
@@ -428,6 +429,77 @@ test('resolveDirectCliRunner：宿主是 Electron 时以 ELECTRON_RUN_AS_NODE=1 
     env: { ELECTRON_RUN_AS_NODE: '1' },
   })
   assert.deepEqual(resolveDirectCliRunner({ node: '24.13.0' }), { command: process.execPath })
+})
+
+test('launcher-prefix-args：defaultResolveCli 透传载体前置参数（新布局 --expose-internals 在前 / 旧布局只有入口）', () => {
+  // 新布局：<resources>/app.asar/lib/host.js + desktop-cli.js（需要 --expose-internals）
+  const newCarrier: DesktopCarrier = {
+    cliPath: join('Apps', 'DSH', 'resources', 'app.asar', 'lib', 'desktop-cli.js'),
+    nodeArgs: ['--expose-internals'],
+    execPath: join('Apps', 'DSH', 'DeepSeek Harness.exe'),
+    env: { ELECTRON_RUN_AS_NODE: '1' },
+  }
+  const fromCarrier = defaultResolveCli({
+    argv1: join('src', 'profiles', 'launcher.test.ts'), // 不是 dsh bin.js，跳过直启分支
+    findOnPath: () => null, // 模拟「只装了桌面端」的机器：PATH 上没有 dsh
+    resolveCarrier: () => newCarrier,
+  })
+  assert.notEqual(fromCarrier, null)
+  assert.deepEqual(fromCarrier?.prefixArgs, ['--expose-internals', newCarrier.cliPath], '前置参数必须在入口之前')
+  assert.equal(fromCarrier?.command, newCarrier.execPath)
+  assert.equal(fromCarrier?.shell, false)
+  assert.deepEqual(fromCarrier?.env, { ELECTRON_RUN_AS_NODE: '1' })
+
+  // 旧布局：nodeArgs 为空 → prefixArgs 就是 [入口]（与改动前逐字一致）
+  const oldCarrier: DesktopCarrier = {
+    cliPath: join('Apps', 'DSH', 'resources', 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js'),
+    nodeArgs: [],
+    execPath: join('Apps', 'DSH', 'DeepSeek Harness.exe'),
+    env: { ELECTRON_RUN_AS_NODE: '1' },
+  }
+  const legacy = defaultResolveCli({
+    argv1: join('src', 'profiles', 'launcher.test.ts'),
+    findOnPath: () => null,
+    resolveCarrier: () => oldCarrier,
+  })
+  assert.deepEqual(legacy?.prefixArgs, [oldCarrier.cliPath])
+  assert.equal(legacy?.command, oldCarrier.execPath)
+
+  // 连载体都没有 → null（调用方报 launcherUnavailable，不假装能启动）
+  assert.equal(
+    defaultResolveCli({ argv1: join('src', 'profiles', 'launcher.test.ts'), findOnPath: () => null, resolveCarrier: () => null }),
+    null,
+  )
+})
+
+test('launcher-prefix-args：只注入 argv1（不注入 resolveCarrier）也能认出新布局载体——载体判定必须吃同一个 argv1', () => {
+  // 真造一份新布局落盘：<tmp>/…/app.asar/lib/host.js + 同目录 desktop-cli.js。
+  // 这里**不**注入 resolveCarrier：默认实现若只读真实 process.argv[1]（= 测试文件路径），
+  // 载体就认不出来，本用例会红 —— 于是它钉住「探针 argv1 必须喂给载体判定」，不能靠遮罩变绿。
+  const root = mkdtempSync(join(tmpdir(), 'dsh-launcher-probe-'))
+  try {
+    const lib = join(root, 'app.asar', 'lib')
+    mkdirSync(lib, { recursive: true })
+    const host = join(lib, 'host.js')
+    writeFileSync(host, '// host entry\n')
+    writeFileSync(join(lib, 'desktop-cli.js'), '// desktop cli\n')
+
+    const resolved = defaultResolveCli({ argv1: host, findOnPath: () => null })
+    assert.notEqual(resolved, null, '只给 argv1 就该认出载体（默认实现必须把 argv1 传给 resolveDesktopCarrier）')
+    assert.deepEqual(resolved?.prefixArgs, ['--expose-internals', join(lib, 'desktop-cli.js')])
+    assert.equal(resolved?.command, process.execPath, '没给 execPath 时用本进程 Node')
+    assert.deepEqual(resolved?.env, { ELECTRON_RUN_AS_NODE: '1' })
+
+    // 反证：同一个文件放到没有宿主目录段的路径下 → 认不出（判据是目录段，不是文件名）
+    const plain = join(root, 'plain', 'lib')
+    mkdirSync(plain, { recursive: true })
+    const plainHost = join(plain, 'host.js')
+    writeFileSync(plainHost, '// host entry\n')
+    writeFileSync(join(plain, 'desktop-cli.js'), '// desktop cli\n')
+    assert.equal(defaultResolveCli({ argv1: plainHost, findOnPath: () => null }), null)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('launch：CLI 解析成「直启 bin.js」时，spawn 不得带 shell（中间 cmd 层 + detached 会丢 stdio）', async () => {

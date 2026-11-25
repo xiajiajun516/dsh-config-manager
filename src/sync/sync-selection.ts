@@ -61,6 +61,17 @@ export interface SyncSelection {
   /** 手动推送默认导出真实凭据值（安全：必须同时 encrypt；自动同步恒 false） */
   includeSecrets: boolean;
   /**
+   * 恢复时安装/升级插件（issue #152；缺省 **true** = 既有行为逐字不变）。
+   *
+   * 开 = 恢复（合并落地 / apply-items）按导入计划尽力 `dsh plugin install / update`，这就是
+   * 改造前的行为；关 = 恢复只写配置、不碰插件环境（本机插件保持现状，由用户自己装）。
+   *
+   * **方向与 deletePlugins 刻意相反**（D-5）：这条是「既有行为的延续」，缺字段的旧文件必须读成
+   * 开；那条是「破坏性动作」，缺字段的旧文件必须读成关。两条各自解析，绝不共用 `?? true/false`
+   * 一类助手 —— 共用一个方向助手等于把其中一条的语义钉错。
+   */
+  installPlugins: boolean;
+  /**
    * 跟随远端删除插件（issue #132；缺省 **false** = 既有行为逐字不变）。
    *
    * 打开后：祖先快照里有、远端快照里没有、且本机未改过的插件，手动合并与自动同步都会执行
@@ -115,6 +126,8 @@ export function defaultSyncSelection(): SyncSelection {
     sessionsInclude: [],
     encrypt: false,
     includeSecrets: false,
+    // 缺省开 = 维持现状（改造前恢复就尽力装/升级插件）；见 SyncSelection.installPlugins
+    installPlugins: true,
     deletePlugins: false,
   };
 }
@@ -164,6 +177,11 @@ function parseChannelSelection(obj: Record<string, unknown>): SyncSelection {
   sel.sessionsInclude = normalizeSessionsInclude(obj['sessionsInclude']);
   if (typeof obj['encrypt'] === 'boolean') sel.encrypt = obj['encrypt'];
   if (typeof obj['includeSecrets'] === 'boolean') sel.includeSecrets = obj['includeSecrets'];
+  // issue #152：缺字段 = 旧文件 = **开**（维持现状：改造前恢复就是尽力装/升级插件，
+  // 旧文件的用户期待「和以前一样」，不该因为本版本新增了开关就静默不装插件）。
+  // 与下面的 deletePlugins 方向刻意相反、各写一条 —— 无人共用的 `?? true/false` 助手会把其中一条钉错。
+  // 非 boolean 视为「未设置」而非用户意图：落上面的缺省（开），文件层不猜开/关（严格类型判定在路由层，见 docs/evidence/sync-channel.md）。
+  if (typeof obj['installPlugins'] === 'boolean') sel.installPlugins = obj['installPlugins'];
   // issue #132：缺字段 = 旧文件 = 关（绝不把「没这个字段」解释成「用户同意删插件」）
   if (typeof obj['deletePlugins'] === 'boolean') sel.deletePlugins = obj['deletePlugins'];
   // 安全兜底：持久化数据被篡改导致 includeSecrets 但未 encrypt → 强制关掉导出密钥
@@ -259,6 +277,8 @@ export async function writeSyncSelection(dir: string, channel: SyncTransportType
       includeSecrets: channels[ch].includeSecrets,
       // issue #132：落盘白名单漏写 = 用户勾了开关、重启后静默变回关（P0-3 的同一类错）
       deletePlugins: channels[ch].deletePlugins,
+      // issue #152：同一类错，但这条的丢字段后果更隐蔽 —— 关掉插件的用户会静默恢复成「装插件」
+      installPlugins: channels[ch].installPlugins,
     })),
   };
   const target = path.join(dir, SYNC_SELECTION_FILE);

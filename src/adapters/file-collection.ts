@@ -15,7 +15,8 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { sha256Hex } from '../utils/hashing.ts';
+import { sha256File, sha256Hex } from '../utils/hashing.ts';
+import { existsSync } from 'node:fs';
 import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
 import { isReservedInternalRel, normalizePath } from '../utils/paths.ts';
 import { errnoCodeOf, isENOENT } from '../utils/guards.ts';
@@ -32,6 +33,7 @@ import type {
 import { defaultUnitId, unitAllowed, unitsFromEntries, unitsFromFiles } from './units.ts';
 import { validateJsonSection } from './json-section.ts';
 import { sectionFileRoot } from '../core/backup.ts';
+import { homedir } from 'node:os';
 
 /**
  * 文件类分区导出的**单分区累计字节闸门**：分区内文件内容合计放不下的单元整块剔除（见 export()）。
@@ -384,6 +386,20 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
     return { data, sizeBytes: data.byteLength, contentHash: mode === 'content' ? sha256Hex(data) : '' };
   }
 
+  /**
+   * 本机同一条目的摘要：能定位真实文件就分块哈希（内存 = 一块），否则退回整读。
+   *
+   * 2 GiB 会话日志在旁路分支上必须走前者 —— 否则「比对」这一步就把峰值拉回 2 GiB。
+   */
+  private async digestLocal(target: ImportContext['target'], relativePath: string): Promise<string> {
+    const root = sectionFileRoot(this.id) === 'osHome'
+      ? (target.osHomeDir ?? homedir())
+      : target.homeDir;
+    const abs = path.join(root, this.baseDir, relativePath);
+    if (root !== '' && existsSync(abs)) return sha256File(abs);
+    return sha256Hex(await target.fs.readFile(path.join(this.baseDir, relativePath)));
+  }
+
   /** 单元清单（零 I/O：直接由 export 产物归并）。 */
   listUnits(section: ExportSection<FilesSection>): ExportUnit[] {
     // files 可能缺省（空分区 / 手写 section）：按空表处理，不抛错 —— 选择器对任何分区都会调 listUnits
@@ -457,7 +473,10 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
             description: msg('adapter.fileCreate', { type: this.displayName, path: file.relativePath }), severity: 'info',
             target: { adapter: this.id, ref: file.relativePath },
           });
-        } else if (localSize !== external.size || sha256Hex(await ctx.target.fs.readFile(path.join(this.baseDir, file.relativePath))) !== file.contentHash) {
+        } else if (
+          localSize !== external.size
+          || (await this.digestLocal(ctx.target, file.relativePath)) !== file.contentHash
+        ) {
           items.push({
             id, unitId, kind: 'Conflict', adapter: this.id,
             description: msg('adapter.fileDiff', { path: file.relativePath }), severity: 'warning',

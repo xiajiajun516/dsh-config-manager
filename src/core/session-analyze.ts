@@ -94,6 +94,7 @@ export async function resolveSessionCompare(
   sections: Map<SectionId, unknown>,
   adapters: readonly ConfigAdapter[],
   ctx: HostContext,
+  externalEntries?: ReadonlyMap<string, { path: string; size: number }>,
 ): Promise<SessionCompareSummary | null> {
   if (!sections.has('sessions')) return null;
   const data = sections.get('sessions') as { files?: unknown } | undefined;
@@ -104,7 +105,7 @@ export async function resolveSessionCompare(
   if (adapter?.compareSessions === undefined) return null;
   let summary: SessionCompareSummary | null;
   try {
-    summary = await adapter.compareSessions(ctx, data as never);
+    summary = await adapter.compareSessions(ctx, data as never, externalEntries);
   } catch {
     // 比对失败绝不拖垮分析，也绝不因此宣称「无差异」（本条静默）
     return null;

@@ -50,6 +50,11 @@ import { validateJsonSection } from './json-section.ts';
 export { USER_PATCH_FILE };
 
 /**
+ * 计划项 id 的 npm 安装/升级前缀（`plugin:<pkg>`）：adapter 分派与同步侧 gate 共用这一份字面量。
+ */
+export const PLUGIN_NPM_ITEM_PREFIX = 'plugin:';
+
+/**
  * 本地源插件打包钩子（由宿主注入，见 src/index.ts createAdapters）。
  * 返回打包结果（含字节与重写后的 spec）；不注入 = 不做本地源打包（保持旧行为）。
  */
@@ -382,6 +387,16 @@ type TargetBundleView =
   | { state: 'ok'; names: Set<string>; text: string }
   | { state: 'absent' }
   | { state: 'unreadable'; reason: string };
+
+/**
+ * `declareHostBundle` 声明失败的类别（issue #154 / AUD-S2-4）。
+ *
+ * 这类项**不进 npm 安装通道**，失败原因与「装不上」不同（清单缺失 / 读不出 / 形态坏 / 写失败），
+ * 所以单独一档：应用报告的汇总句按类别分句，三个插件分句之外单列一条，数字才对得上。
+ * 同值在 `src/sync/plugin-removals.ts` 出现（那里只计数、不 import 本文件 —— 分层方向是
+ * sync 依赖 core/schema/utils，实现层之间不互相 import）。
+ */
+export const BUNDLE_DECLARE_CATEGORY = 'bundle-declare';
 
 export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
   readonly id = 'plugins' as const;
@@ -738,12 +753,13 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
     const rel = `${PNPM_PROFILE_DIR(ctx.target.profile)}/package.json`;
     const view = await this.targetBundles(ctx);
     if (view.state === 'absent') {
-      return { ok: false, warning: true, message: msg('adapter.pluginHostBundleNoManifest', { name }) };
+      return { ok: false, warning: true, category: BUNDLE_DECLARE_CATEGORY, message: msg('adapter.pluginHostBundleNoManifest', { name }) };
     }
     if (view.state === 'unreadable') {
       return {
         ok: false,
         warning: true,
+        category: BUNDLE_DECLARE_CATEGORY,
         message: msg('adapter.pluginHostBundleManifestUnreadable', { name, reason: view.reason }),
       };
     }
@@ -755,6 +771,7 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
       return {
         ok: false,
         warning: true,
+        category: BUNDLE_DECLARE_CATEGORY,
         message: msg('adapter.pluginHostBundleManifestUnreadable', {
           name,
           reason: msg('adapter.pluginHostBundleBadShape'),
@@ -767,6 +784,7 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
       return {
         ok: false,
         warning: true,
+        category: BUNDLE_DECLARE_CATEGORY,
         message: msg('adapter.pluginHostBundleWriteFailed', { name, reason: err instanceof Error ? err.message : String(err) }),
       };
     }
@@ -1125,8 +1143,8 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
     // 最新版，无法精确锁定备份版本，故如实提示）。
     // 失败为非致命 warning（§34.17）：一个装不上的插件（npm 依赖冲突/网络不可达等）不得
     // 拖垮已成功导入的其余配置——与 workspaces 的「目标不可达 → warning」同款语义。
-    if (item.id.startsWith('plugin:')) {
-      const name = item.id.replace(/^plugin:/, '');
+    if (item.id.startsWith(PLUGIN_NPM_ITEM_PREFIX)) {
+      const name = item.id.slice(PLUGIN_NPM_ITEM_PREFIX.length);
       const data = ctx.sections.get('plugins') as PluginsSection | undefined;
       // issue #95：host 自带的层（源机只在 dsh.profile.bundles 声明、没有依赖声明）走「只声明」，
       // 绝不进 npm 安装通道（按裸包名装 = 把 dist-tag latest 的副本塞进 profile）。
@@ -1165,6 +1183,8 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
             ok: false,
             warning: true,
             needsRestart: true,
+            // issue #154：类别让上层能按类别分句（安装失败 / 更新失败），而不是数同质告警
+            category: item.kind === 'Update' ? 'plugin-update' : 'plugin-install',
             message: msg('adapter.pluginVersionMismatch', {
               name,
               expected,
@@ -1195,6 +1215,8 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
         return {
           ok: false,
           warning: true,
+          // issue #154：与上方版本不符分支同口径 —— 类别由「这一项到底想做什么」决定
+          category: item.kind === 'Update' ? 'plugin-update' : 'plugin-install',
           // 保留 warning（§34.17 非致命）：一个装不上的插件不得拖垮已成功导入的其余配置；
           // message 附可复制的手动安装命令（profile 解析与 M1 宿主一致）。
           message: (item.kind === 'Update' ? msg('adapter.pluginUpdateFailed', { name, msg: reason, profile: hintProfile }) : msg('adapter.pluginInstallFailed', { name, msg: reason, profile: hintProfile })),

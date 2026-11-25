@@ -71,6 +71,8 @@ function makeScheduler(opts: {
   detectLocalChange?: (engine: SyncEngine) => Promise<boolean>;
   /** issue #146 F9：磁盘上仍在等裁决的分区（缺省空 ⇒ 判定只看本轮冲突，且不碰真实 sync-state）。 */
   pendingMerge?: readonly SectionId[];
+  /** issue #155：磁盘上「上一轮没落地」的分区（缺省空 ⇒ 不碰真实 sync-state）。 */
+  unlanded?: readonly SectionId[];
 }) {
   const runs = new RunRegistry();
   const entries: AutosyncHistoryEntry[] = [...opts.history];
@@ -91,6 +93,7 @@ function makeScheduler(opts: {
     ...(opts.detectRemoteNew !== undefined ? { detectRemoteNew: opts.detectRemoteNew } : {}),
     ...(opts.detectLocalChange !== undefined ? { detectLocalChange: opts.detectLocalChange } : {}),
     readPendingMerge: async () => opts.pendingMerge ?? [],
+    readUnlandedSections: async () => opts.unlanded ?? [],
     // 测试不用真实定时器：不调 start()
   });
   return { scheduler, runs, getConfig: () => config, getEntries: () => entries };
@@ -2426,3 +2429,76 @@ test('J 项：local-change 撞短暂 mutation-locked 时安排补偿重试并丢
 });
 
 
+
+test('unlanded-skip-reason: 只因「上一轮没落地」被扣下 ⇒ 跳因自己一档，绝不记成 all-conflicted', async () => {
+  const cfg: AutosyncConfig = { enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0 };
+
+  // ① 整轮只因为 unlanded 被扣下：引擎回 skipped:'all-unlanded'，下行也没落地 → skipped + all-unlanded
+  const allUnlandedPush = async (): Promise<Partial<import('./sync-engine.ts').SyncPushReport>> => ({
+    ok: true, snapshotId: '', sections: [] as never,
+    skipped: 'all-unlanded',
+    warnings: ['没有可推送的分区：plugins 上一轮未完整落地'],
+    message: '没有可推送的分区：plugins 上一轮未完整落地',
+  });
+  const engine1 = {
+    merge: async (): Promise<MergePlan> => makeMergePlan([['plugins', 'useRemote']]),
+    applyMergePlan: async () => ({
+      ok: true, applied: [], restoreId: 'r1', rolledBack: false, review: [], warnings: [],
+      ineffective: [{ itemId: 'plugin:@acme/x', adapter: 'plugin', category: 'plugin-install', sectionId: 'plugins' as SectionId }],
+    }),
+    push: allUnlandedPush as never,
+  };
+  const a = makeScheduler({ cfg, engine: engine1, history: [], unlanded: ['plugins'] });
+  const allHeld = await a.scheduler.runOnce('git');
+  assert.equal(allHeld.status, 'skipped', '一个分区都没上行 = 成功但跳过');
+  assert.equal(allHeld.skipReason, 'all-unlanded', '必须有自己一档，用户才知道要等干净落地');
+  assert.notEqual(allHeld.skipReason, 'all-conflicted', '不得复用 all-conflicted：那些分区没有待裁决');
+  assert.equal(allHeld.conflictedSections, undefined, '不得把 unlanded 报成待裁决分区');
+  const entryAll = a.getEntries().at(-1);
+  assert.equal(entryAll?.skipReason, 'all-unlanded', '历史条目同口径');
+  assert.ok((allHeld.warnings ?? []).length > 0, '扣下说明必须上屏');
+
+  // ② 其它分区照推、只有 unlanded 被扣：partial + skipReason:'unlanded' + 专用文案键
+  const engine2 = {
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote']]),
+    applyMergePlan: async () => ({
+      ok: true, applied: ['settings'], restoreId: 'r1', rolledBack: false, review: [], warnings: [],
+      ineffective: [{ itemId: 'plugin:@acme/x', adapter: 'plugin', category: 'plugin-install', sectionId: 'plugins' as SectionId }],
+    }),
+    push: async () => ({ ok: true, snapshotId: 'snap-1', sections: ['settings'] as never, warnings: [] }),
+  };
+  const b = makeScheduler({ cfg, engine: engine2, history: [], unlanded: ['plugins'] });
+  const partial = await b.scheduler.runOnce('git');
+  assert.equal(partial.status, 'partial', '没全做完不得报 success: ' + JSON.stringify({ error: partial.error, warnings: partial.warnings }));
+  assert.equal(partial.skipReason, 'unlanded', '不是 conflict、不是 warning，是 unlanded');
+  assert.notEqual(partial.skipReason, 'all-conflicted');
+  assert.ok(
+    (partial.warnings ?? []).includes('sync.autosyncUnlandedHeld'),
+    '必须用专用文案键说清「为什么这个分区没上行」: ' + JSON.stringify(partial.warnings),
+  );
+  assert.equal(partial.conflictedSections, undefined, 'unlanded 不得出现在待处理分区里');
+  assert.ok(
+    b.getEntries().some((e) => e.skipReason === 'unlanded' && e.status === 'partial'),
+    '历史条目也要带 unlanded 跳因',
+  );
+
+  // ③ 纯下行（无本地改动可推）同样要反映 unlanded，并带自己的跳因与文案键
+  const engine3 = {
+    hasLocalChanges: async () => false,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote']]),
+    applyMergePlan: async () => ({
+      ok: true, applied: ['settings'], restoreId: 'r1', rolledBack: false, review: [], warnings: [],
+      ineffective: [{ itemId: 'plugin:@acme/x', adapter: 'plugin', category: 'plugin-install', sectionId: 'plugins' as SectionId }],
+    }),
+    push: async () => { throw new Error('纯下行不得 push'); },
+  };
+  const c = makeScheduler({ cfg, engine: engine3, history: [], unlanded: ['plugins'] });
+  const pullOnly = await c.scheduler.runOnce('git');
+  assert.equal(pullOnly.direction, 'pull');
+  assert.equal(pullOnly.status, 'partial', '下行有未落地 ⇒ partial（degraded 必须显式含 unlanded）');
+  assert.equal(pullOnly.skipReason, 'unlanded', '跳因不得复用 conflict / warning');
+  assert.ok(
+    (pullOnly.warnings ?? []).includes('sync.autosyncUnlandedHeld'),
+    '纯下行也要说清未落地: ' + JSON.stringify(pullOnly.warnings),
+  );
+});

@@ -271,7 +271,15 @@ test('client-F1 源码守卫：标签函数体不得含中文字面量；跳过�
   assert.ok(mapStart >= 0, 'skipReasonKey 必须存在（守卫需同步更新）');
   const mapEnd = src.indexOf('\n}', mapStart);
   const mapBody = src.slice(mapStart, mapEnd < 0 ? src.length : mapEnd);
-  for (const key of ['history.autosyncReasonConflict', 'history.autosyncReasonNoRemote', 'history.autosyncReasonNotConfigured', 'history.autosyncReasonNetwork']) {
+  for (const key of [
+    'history.autosyncReasonConflict',
+    'history.autosyncReasonNoRemote',
+    'history.autosyncReasonNotConfigured',
+    'history.autosyncReasonNetwork',
+    // 审计 AUD-D1-4：零推送两档也必须是字典键（此前守卫只钉四档，删掉新码仍绿）
+    'history.autosyncReasonAllConflicted',
+    'history.autosyncReasonAllUnlanded',
+  ]) {
     assert.ok(mapBody.includes("'" + key + "'"), 'skipReasonKey 必须映射字典键 ' + key);
   }
   const reasonStart = src.indexOf('export function describeSkipReason');
@@ -296,6 +304,9 @@ test('issue #79：skipReasonKey —— 新旧码都映射到字典键，未知�
   assert.equal(skipReasonKey('mutation-safe-mode'), 'history.autosyncReasonSafeMode');
   // issue #136：下行告警 ≠ 冲突 —— 两类降级各说各的，不能共用「冲突」文案
   assert.equal(skipReasonKey('warning'), 'history.autosyncReasonWarning');
+  // 零推送两档（146 / 152）：同样一个分区没推，但成因与处置方向相反，不得共用一档文案
+  assert.equal(skipReasonKey('all-conflicted'), 'history.autosyncReasonAllConflicted');
+  assert.equal(skipReasonKey('all-unlanded'), 'history.autosyncReasonAllUnlanded');
   assert.equal(skipReasonKey('future-code-from-newer-host'), null, '未知码不猜');
   assert.equal(skipReasonKey(undefined), null);
 });

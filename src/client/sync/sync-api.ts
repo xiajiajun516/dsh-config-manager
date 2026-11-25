@@ -182,6 +182,14 @@ export interface SyncSelectionPayload {
   /** 响应/状态回填：密码是否已保存在本机凭据库（只回布尔，绝不回值） */
   encryptPasswordConfigured?: boolean;
   decryptPasswordConfigured?: boolean;
+  /**
+   * 响应回显（ADV-4，2026-11）：两个插件开关**实际落盘**的取值，与请求同名同义。
+   * `POST /sync/selection` 只接受 boolean，非 boolean 一律 400（`invalid-install-plugins` /
+   * `invalid-delete-plugins`）；缺字段按各自缺省（`installPlugins` 开、`deletePlugins` 关）。
+   * 旧宿主不返回本字段 → undefined（界面按同一套缺省渲染）。
+   */
+  installPlugins?: boolean;
+  deletePlugins?: boolean;
 }
 
 /** webdav 通道状态字段（无任何 secret 值；password 只报 passwordConfigured 布尔） */
@@ -479,7 +487,15 @@ export interface ApplyItemsResponse {
    * `ok` 不会因它变 false，所以界面必须单独拿这个字段把「部分成功」讲出来。
    * 旧宿主不返回 → undefined（按「无未生效项」处理，不误报）。
    */
-  ineffective?: { itemId: string; adapter: string; message?: string }[];
+  ineffective?: {
+    itemId: string;
+    adapter: string;
+    message?: string;
+    /** 失败类别（issue #154）：`'plugin-install'` / `'plugin-update'` / `'plugin-remove'`；缺省 = 适配器没给 */
+    category?: string;
+    /** 该项真正所属的分区 id（插件项恒为 `'plugins'`；`adapter` 只是展示字符串） */
+    sectionId?: string;
+  }[];
   /**
    * 「整体回滚是否完整」（诚实性，2026-10）。`rolledBack=true` 只说「触发了整体回滚」，
    * 不代表每一项都补偿成功（典型：原本已存在的凭据值 DSH 不可回读 → 无法自动恢复）。
@@ -604,7 +620,13 @@ export interface MergeApplyPayload extends MergePreviewPayload {
 export interface MergeApplyResponse {
   ok: boolean;
   applied: string[];
-  skipped: string[];
+  /**
+   * 引擎跳过项（审计 AUD-D1-1）：宿主 `/sync/apply-merge` **整份透传** `ApplyReport`，
+   * 而 `ApplyReport.skipped` 是 `SkippedApplyItem[]`（对象）。此前这里声明成 `string[]`，
+   * 归一用只留字符串的筛选 ⇒ 对象被静默滤成空数组，「跳过 N 项」恒为 0。
+   * 形状与宿主 `SkippedApplyItem` 对齐：`itemId` + `adapter` 必有，`sectionId` 可缺（旧宿主/适配器没给）。
+   */
+  skipped?: { itemId: string; adapter: string; sectionId?: string }[];
   needsRestart?: boolean;
   warnings: string[];
   /** 执行前快照 id（界面一键回滚用） */
@@ -616,7 +638,14 @@ export interface MergeApplyResponse {
   /** 执行后仍待裁决的分区（下次同步仍会出现） */
   pendingConflicts: SectionId[];
   failed?: { itemId: string; message?: string }[];
-  ineffective?: { itemId: string; adapter: string; message?: string }[];
+  /** 未生效项（issue #154：带 category/sectionId，上层据此做分类汇总而不是「N 条同质告警」） */
+  ineffective?: {
+    itemId: string;
+    adapter: string;
+    message?: string;
+    category?: string;
+    sectionId?: string;
+  }[];
   historyWriteError?: string;
 }
 

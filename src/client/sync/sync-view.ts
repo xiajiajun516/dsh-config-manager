@@ -364,6 +364,11 @@ export interface ChannelSyncState {
    * 勾上即授权手动合并与自动同步都执行 `dsh plugin remove`。
    */
   deletePlugins: boolean
+  /**
+   * 恢复时安装/升级插件（issue 152；持久化开关，缺省**开**）。
+   * 关掉 = 应用远端时只写配置、不执行 `dsh plugin install / update`；方向与 deletePlugins 刻意相反。
+   */
+  installPlugins: boolean
   /** 加密密码输入框（仅内存；已保存的密码在 DSH 凭据库里，不回显） */
   encryptPassword: string
   /** 加密密码确认（仅内存） */
@@ -414,6 +419,7 @@ export function defaultChannelSyncState(): ChannelSyncState {
     encrypt: false,
     includeSecrets: false,
     deletePlugins: false,
+    installPlugins: true,
     encryptPassword: '',
     encryptPasswordConfirm: '',
     decryptPassword: '',
@@ -654,6 +660,16 @@ export function pushReportView(
       warnings: report.warnings,
     };
   }
+  // issue 152：全被「上一轮没落地」扣下 ⇒ 同样一个分区都没推；成因不是冲突，文案分开（别让用户去裁决冲突）。
+  if (report.skipped === 'all-unlanded') {
+    return {
+      kind: 'skipped',
+      headline: t('sync.pushAllUnlanded'),
+      sections: report.sections,
+      counts: countsBySection,
+      warnings: report.warnings,
+    };
+  }
   return {
     kind: 'ok',
     headline: t('sync.pushOk', { id: report.snapshotId }),
@@ -675,10 +691,12 @@ export interface PushPreviewView {
   /** 远端现有快照数（0 = 首次推送创建首个基线） */
   remoteSnapshotCount: number;
   /**
-   * 本轮没有可推送的分区（全被未裁决冲突扣下，issue #146）。
-   * 此分支下 remoteSnapshotCount 恒为 0（引擎早退，根本没去列远端）——**不能**把它当「首次基线」渲染。
+   * 本轮一个分区都推不了时的成因：`'conflicted'` = 有分区待冲突裁决（issue #146）；
+   * `'unlanded'` = 这些分区上一轮没完整落地、本机状态已知不完整（issue #152，force 不解除）。
+   * `null` = 正常预览。此分支下 remoteSnapshotCount 恒为 0（引擎早退，没去列远端）——
+   * **不能**把它当「首次基线」渲染。
    */
-  allConflicted: boolean;
+  heldReason: 'conflicted' | 'unlanded' | null;
   /** 加密快照提示（基线不可比） */
   encryptedHint: string;
   /** issue #38：本次推送将带上真实凭据值的提示（未带凭据时为空串） */
@@ -698,7 +716,30 @@ export interface PushPreviewView {
  * 用户显式勾 force（就算一样也新建）时扣下语义整体不生效，按钮必须放行。
  */
 export function pushPreviewBlocked(preview: Pick<SyncPushPreview, 'skipped'> | null, force: boolean): boolean {
+  // issue 152：unlanded 是引擎侧恒扣下（force 只覆盖冲突的「就算一样也新建」，不覆盖「本机状态不完整」）
+  if (preview?.skipped === 'all-unlanded') return true;
   return preview?.skipped === 'all-conflicted' && !force;
+}
+
+/** 推送终局回执的文案键（140/146/152：零推送必须说清成因，不能一律报「已推送」）。 */
+export function pushDoneToastKey(
+  skipped: SyncPushReport['skipped'],
+): 'toast.pushSkipped' | 'toast.pushAllConflicted' | 'toast.pushAllUnlanded' | 'toast.pushDone' {
+  switch (skipped) {
+    // 引擎只在「零推送」时才写 skipped；undefined = 真推了新快照
+    case undefined: return 'toast.pushDone';
+    case 'unchanged': return 'toast.pushSkipped';
+    case 'all-conflicted': return 'toast.pushAllConflicted';
+    case 'all-unlanded': return 'toast.pushAllUnlanded';
+    default: {
+      // 审计 AUD-D1-5：不再往「推送完成」兜底。类型层由上面的穷尽 switch 钉死（这里 skipped 已收窄成
+      // never），走到这里只可能是「宿主比本客户端新」返回了不认识的跳过码：此时宁可说「这次没推新的」，
+      // 也不报成功；也不抛错 —— 一次真实完成的推送不该因为文案分档未知就变成 JS 异常、连回执都丢掉。
+      const unknown: never = skipped;
+      void unknown;
+      return 'toast.pushSkipped';
+    }
+  }
 }
 
 /** push 预览 → 渲染模型（P0-②）：列分区 + 变更计数 + 远端基线提示。 */
@@ -707,7 +748,7 @@ export function pushPreviewView(preview: SyncPushPreview | null, t: UiT): PushPr
   if (!preview.ok) {
     return {
       ok: false, rows: [], changedCount: 0, remoteSnapshotCount: preview.remoteSnapshotCount,
-      allConflicted: false,
+      heldReason: null,
       encryptedHint: '', credentialsHint: '', hint: '', headline: '',
       error: preview.message ?? t('sync.pushFailed'),
     };
@@ -716,9 +757,18 @@ export function pushPreviewView(preview: SyncPushPreview | null, t: UiT): PushPr
     // issue #146：全被冲突扣下不是错误（与 push 同口径 ok:true）—— 说「没得推」而不是「将推送 0 个分区」
     return {
       ok: true, rows: [], changedCount: 0, remoteSnapshotCount: preview.remoteSnapshotCount,
-      allConflicted: true,
+      heldReason: 'conflicted',
       encryptedHint: '', credentialsHint: '', hint: preview.message ?? '',
       headline: t('sync.pushAllConflicted'), error: null,
+    };
+  }
+  if (preview.skipped === 'all-unlanded') {
+    // issue 152：同上无分区可推，但成因是「上一轮没落地」——必须与冲突分开说，否则用户会去翻不存在的冲突
+    return {
+      ok: true, rows: [], changedCount: 0, remoteSnapshotCount: preview.remoteSnapshotCount,
+      heldReason: 'unlanded',
+      encryptedHint: '', credentialsHint: '', hint: preview.message ?? '',
+      headline: t('sync.pushAllUnlanded'), error: null,
     };
   }
   const rows = preview.sections.map((s) => ({ section: s.section, count: s.count, changed: s.changed }));
@@ -728,7 +778,7 @@ export function pushPreviewView(preview: SyncPushPreview | null, t: UiT): PushPr
     rows,
     changedCount,
     remoteSnapshotCount: preview.remoteSnapshotCount,
-    allConflicted: false,
+    heldReason: null,
     encryptedHint: preview.encrypted ? t('sync.pushPreviewEncrypted') : '',
     credentialsHint: preview.credentialsIncluded ? t('sync.pushPreviewCredentials') : '',
     hint: preview.message ?? '',
@@ -1063,8 +1113,8 @@ export interface ApplyItemsView {
   headline: string;
   sections: string[];
   warnings: string[];
-  /** 未生效项（kind='partial' 时非空）：逐条展示「哪一步没写进去」 */
-  ineffective: { itemId: string; adapter: string; message?: string }[];
+  /** 未生效项（kind='partial' 时非空）：逐条展示「哪一步没写进去」；category/sectionId 供分类汇总（issue #154） */
+  ineffective: { itemId: string; adapter: string; message?: string; category?: string; sectionId?: string }[];
   restoreId: string;
   needsRestart: boolean;
   /**

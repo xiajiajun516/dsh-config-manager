@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createSharedDevices, makeRoot, readSkill, setNamespace, writeSkill } from './helpers.ts';
+import { SECTION_IDS } from '../../src/schema/section-registry.ts';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -85,16 +86,58 @@ test('契约 ①b：applyMergeResolutions 报告 = ApplyReport + pendingConflict
   try {
     const a = await setupConflict(root);
     const report = (await a.engine.applyMergeResolutions([{ id: 'settings', action: 'skip' }])) as unknown as Record<string, unknown>;
-    const allowed = new Set(['ok', 'applied', 'restoreId', 'rolledBack', 'review', 'warnings', 'rollbackFull', 'pendingConflicts', 'pluginRemovals']);
+    // issue #154 追加两个**恒存在**字段（六个 return 分支都写，无失败也给 `[]`）：同属冻结契约。
+    const allowed = new Set([
+      'ok', 'applied', 'restoreId', 'rolledBack', 'review', 'warnings',
+      'rollbackFull', 'pendingConflicts', 'pluginRemovals', 'ineffective', 'skipped',
+    ]);
     for (const key of Object.keys(report)) {
       assert.ok(allowed.has(key), 'applyMergeResolutions 出现未声明字段: ' + key);
     }
-    for (const required of ['ok', 'applied', 'restoreId', 'rolledBack', 'review', 'warnings', 'pendingConflicts']) {
+    for (const required of [
+      'ok', 'applied', 'restoreId', 'rolledBack', 'review', 'warnings',
+      'pendingConflicts', 'ineffective', 'skipped',
+    ]) {
       assert.ok(required in report, '缺少契约字段: ' + required);
     }
     assert.ok(Array.isArray(report['applied']));
     assert.ok(Array.isArray(report['pendingConflicts']));
     assert.ok(Array.isArray(report['warnings']));
+    // issue #154：未生效项必须逐项可定位（itemId/adapter），`sectionId` 出现时必须是注册表里的真分区
+    const ineffective = report['ineffective'];
+    assert.ok(Array.isArray(ineffective), 'ineffective 必须是数组');
+    for (const item of ineffective as Array<Record<string, unknown>>) {
+      assert.equal(typeof item['itemId'], 'string', '未生效项缺少 itemId');
+      assert.equal(typeof item['adapter'], 'string', '未生效项缺少 adapter');
+      if ('sectionId' in item) {
+        assert.ok(
+          (SECTION_IDS as readonly unknown[]).includes(item['sectionId']),
+          '未生效项 sectionId 不是合法分区 id: ' + String(item['sectionId']),
+        );
+      }
+      for (const key of Object.keys(item)) {
+        assert.ok(
+          ['itemId', 'adapter', 'message', 'category', 'sectionId'].includes(key),
+          '未生效项出现未声明字段: ' + key,
+        );
+      }
+    }
+    // issue #154：跳过项只承诺「引擎跳过的是哪一项、属于哪个分区」
+    const skipped = report['skipped'];
+    assert.ok(Array.isArray(skipped), 'skipped 必须是数组');
+    for (const item of skipped as Array<Record<string, unknown>>) {
+      assert.equal(typeof item['itemId'], 'string', '跳过项缺少 itemId');
+      assert.equal(typeof item['adapter'], 'string', '跳过项缺少 adapter');
+      if ('sectionId' in item) {
+        assert.ok(
+          (SECTION_IDS as readonly unknown[]).includes(item['sectionId']),
+          '跳过项 sectionId 不是合法分区 id: ' + String(item['sectionId']),
+        );
+      }
+      for (const key of Object.keys(item)) {
+        assert.ok(['itemId', 'adapter', 'sectionId'].includes(key), '跳过项出现未声明字段: ' + key);
+      }
+    }
     assert.equal(await readSkill(a, 'coding.md'), '# Coding by A\n');
   } finally {
     await fs.rm(root, { recursive: true, force: true });

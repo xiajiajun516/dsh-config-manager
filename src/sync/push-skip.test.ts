@@ -19,10 +19,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { SyncEngine } from './sync-engine.ts';
-import { pendingMergeAfterPush, resolveHeldSections } from './push-skip.ts';
+import { explainFullyHeld, HELD_REASON_KEYS, pendingMergeAfterPush, resolveHeldSections, unlandedDroppedByUpload } from './push-skip.ts';
+import { engineMsg, setEngineLocale } from '../core/engine-locale.ts';
 import { memoAsync } from '../utils/async-once.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
-import { loadSyncState, saveSyncState } from './sync-state.ts';
+import { loadSyncState, saveSyncState, SYNC_STATE_FILE } from './sync-state.ts';
 import type { SectionId } from '../schema/types.ts';
 import { computeSnapshotMeta } from './transport.ts';
 import type { SyncSnapshot, SyncSnapshotMeta, SyncTransport } from './transport.ts';
@@ -110,6 +111,12 @@ async function seedPendingMerge(tmp: string, sections: SectionId[], since: strin
     ...state,
     pendingMerge: { remoteSnapshotId: state.lastSnapshotId, sections, since },
   });
+}
+
+/** 直接改盘上的 unlandedSections（模拟「上一轮恢复只装上了一部分」）。 */
+async function seedUnlanded(tmp: string, sections: SectionId[]): Promise<void> {
+  const state = await loadSyncState(tmp);
+  await saveSyncState(tmp, { ...state, unlandedSections: sections });
 }
 
 test('#146 缺省不扣分区：push 仍把 portable 分区全量上行', async () => {
@@ -222,8 +229,8 @@ test('#146 预览与 push 同口径：扣下分区不出现在预览里；全扣
     assert.deepEqual(allHeld.sections, []);
     assert.equal(
       allHeld.message,
-      zhMsg('sync.pushAllConflicted', { sections: all.join(', ') }),
-      '全被冲突扣下必须有独立文案（点名被扣分区，裸 id 与其它引擎消息同口径）',
+      zhMsg('sync.pushAllNamed', { sections: all.join(', ') }),
+      '纯点名跳过必须有「被点名跳过」的独立文案（审计 AUD-S3R2-5：零冲突的一轮不许冒用「仍待裁决」）',
     );
 
     // 对照组：不是冲突扣下，而是「没有任何可同步分区」
@@ -259,9 +266,9 @@ test('#146 读不到状态时只扣点名分区，且绝不抹掉待裁决', asy
     throw new Error('state unreadable');
   };
   const held = await resolveHeldSections({ skipSections: ['plugins'] }, boom);
-  assert.deepEqual([...held], ['plugins'], '读失败只扣点名分区（不猜）');
-  assert.equal((await resolveHeldSections({}, boom)).size, 0, '没点名分区 ⇒ 不扣（手动推送照旧）');
-  assert.equal((await resolveHeldSections({ force: true, skipSections: ['plugins'] }, boom)).size, 0, 'force 不扣');
+  assert.deepEqual([...held.held], ['plugins'], '读失败只扣点名分区（不猜）');
+  assert.equal((await resolveHeldSections({}, boom)).held.size, 0, '没点名分区 ⇒ 不扣（手动推送照旧）');
+  assert.equal((await resolveHeldSections({ force: true, skipSections: ['plugins'] }, boom)).held.size, 0, 'force 不扣');
   assert.equal(
     await pendingMergeAfterPush(boom, ['plugins']),
     undefined,
@@ -298,7 +305,7 @@ test('#146 待裁决按「推上去的分区」剔除：不在候选里的分区
   assert.equal(kept?.since, '2026-11-14T00:00:00.000Z');
   assert.equal(await pendingMergeAfterPush(async () => state, ['plugins', 'sessions']), null, '全推上去才清空');
   const set = await resolveHeldSections({ skipSections: [] }, async () => state);
-  assert.deepEqual([...set], ['plugins', 'sessions'], '空数组 = 仍按磁盘待裁决扣');
+  assert.deepEqual([...set.held], ['plugins', 'sessions'], '空数组 = 仍按磁盘待裁决扣');
 });
 
 test('memoAsync：同一轮只读一次 sync-state（扣下集合与推送后待裁决必须看同一份）', async () => {
@@ -324,3 +331,202 @@ test('memoAsync：失败也被记忆化（同一轮不重试 ⇒ 两处看到同
   assert.equal(reads, 1, 'reject 必须被记住：重试就会看到另一份状态（两条路径各读一次）');
 });
 
+// ============================================================================
+// issue #155「部分应用不得回推」：**上一轮没完整落地**的分区是独立扣下来源
+// ============================================================================
+
+test('unlanded-held: 上一轮没落地的分区绝不上行（与冲突无关，推送也不清它）', async () => {
+  await withTmp(async (tmp) => {
+    const { transport, engine } = setup(tmp);
+    await seedUnlanded(tmp, ['plugins']);
+
+    const report = await engine.push({ snapshotId: 'snap-1', skipSections: [] });
+    assert.equal(report.ok, true, 'push 必须成功：' + JSON.stringify(report.warnings));
+    assert.equal(report.sections.includes('plugins'), false, '未落地分区绝不上行（#155 的伤害本身）');
+    assert.ok(report.sections.includes('settings'), '其余分区照推');
+    const uploaded = transport.snapshots.get('snap-1');
+    assert.ok(uploaded !== undefined);
+    assert.equal('plugins' in uploaded.sections, false, '上传载荷里绝不能出现未落地的 plugins');
+
+    // 推送不清 unlanded：清除只发生在「干净落地」（应用了且本轮无未生效项）
+    assert.deepEqual((await loadSyncState(tmp)).unlandedSections, ['plugins'], '推送不得清 unlanded');
+
+    // 扣下来源必须能分辨（否则「整轮扣下」只能猜成冲突）
+    const held = await resolveHeldSections({ skipSections: [] }, async () => ({ unlandedSections: ['plugins'] as SectionId[] }));
+    assert.deepEqual([...held.held], ['plugins']);
+    assert.deepEqual([...held.unlandedOnly], ['plugins'], '只因为 unlanded 扣下的分区要能单独报出来');
+    // 审计 AUD-S3-1：隔离分支只许吃 heldConflicted —— unlanded 绝不能出现在这一格。
+    assert.deepEqual([...held.conflicted], [], '零待裁决冲突 ⇒ conflicted 必须为空（unlanded 不算冲突）');
+  });
+});
+
+test('held-source-split: 隔离判据只认 conflicted，unlanded 只进减集（审计 AUD-S3-1）', async () => {
+  // 零冲突 + 只有 unlanded：held 非空（要扣），但 conflicted 必须空（不许进隔离分支）。
+  const unlandedOnly = await resolveHeldSections({ skipSections: [] }, async () => ({ unlandedSections: ['plugins'] as SectionId[] }));
+  assert.deepEqual([...unlandedOnly.held], ['plugins']);
+  assert.deepEqual([...unlandedOnly.conflicted], [], 'unlanded 不得被当成「待裁决冲突」');
+  // 有磁盘待裁决时它才是 conflicted；点名的分区不算冲突（调用方自己的决定）。
+  const withConflict = await resolveHeldSections(
+    { skipSections: ['settings'] },
+    async () => ({ pendingMerge: { remoteSnapshotId: 'snap-r', sections: ['plugins'], since: '2026-11-14T00:00:00.000Z' }, unlandedSections: ['sessions'] as SectionId[] }),
+  );
+  assert.deepEqual([...withConflict.conflicted], ['plugins'], 'conflicted 只装磁盘待裁决');
+  assert.deepEqual([...withConflict.held].sort(), ['plugins', 'sessions', 'settings'], '减集仍然是并集');
+  // 远端带着未落地分区、本机基线里没有它 ⇒ 上传会抹掉远端那份 ⇒ 必须拦住（返回被抹掉的分区）。
+  assert.deepEqual(unlandedDroppedByUpload(['plugins'], { plugins: 'R1' }, {}), ['plugins']);
+  assert.deepEqual(unlandedDroppedByUpload(['plugins'], { plugins: 'R1' }, { plugins: { hash: 'R1' } }), [], '远端与基线同值 ⇒ 没得抹');
+  assert.deepEqual(unlandedDroppedByUpload(['plugins'], {}, {}), [], '远端根本没有这个分区 ⇒ 不拦');
+});
+
+test('unlanded-force: force 清空冲突类 held，但 unlanded 分区仍被扣下', async () => {
+  await withTmp(async (tmp) => {
+    const { transport, engine } = setup(tmp);
+    await seedPendingMerge(tmp, ['settings'], '2026-11-14T00:00:00.000Z');
+    await seedUnlanded(tmp, ['plugins']);
+
+    const report = await engine.push({ snapshotId: 'snap-1', skipSections: [], force: true });
+    assert.equal(report.ok, true, 'push 必须成功：' + JSON.stringify(report.warnings));
+    assert.ok(report.sections.includes('settings'), 'force 照旧清空冲突类 held（用户明确覆盖）');
+    assert.equal(report.sections.includes('plugins'), false, 'unlanded 不被 force 清空：用已知不完整的本机状态覆盖远端正是本票的伤害');
+    const uploaded = transport.snapshots.get('snap-1');
+    assert.ok(uploaded !== undefined);
+    assert.equal('plugins' in uploaded.sections, false);
+
+    // 来源分离也直接钉住：pendingMerge 被 force 忽略、unlanded 不被忽略
+    const held = await resolveHeldSections({ force: true, skipSections: [] }, async () => ({
+      unlandedSections: ['plugins'] as SectionId[],
+      pendingMerge: { remoteSnapshotId: 'r1', sections: ['settings'] as SectionId[], since: '2026-11-14T00:00:00.000Z' },
+    }));
+    assert.deepEqual([...held.held], ['plugins'], 'force 后只剩 unlanded');
+    assert.deepEqual([...held.unlandedOnly], ['plugins']);
+    assert.deepEqual((await loadSyncState(tmp)).unlandedSections, ['plugins'], 'force 也不清磁盘上的 unlanded');
+  });
+});
+
+test('unlanded-manual: 手动推送（skipSections: []）扣 unlanded；undefined 的旧语义不变', async () => {
+  const load = async () => ({
+    unlandedSections: ['plugins'] as SectionId[],
+    pendingMerge: { remoteSnapshotId: 'r1', sections: ['settings'] as SectionId[], since: '2026-11-14T00:00:00.000Z' },
+  });
+
+  // 主断言：生产三个手动推送入口传的都是 []（空数组 = 连磁盘待裁决一起扣）
+  const heldEmpty = await resolveHeldSections({ skipSections: [] }, load);
+  assert.deepEqual([...heldEmpty.held].sort(), ['plugins', 'settings'], '[] ⇒ 磁盘待裁决 + unlanded 都扣');
+  assert.deepEqual([...heldEmpty.unlandedOnly], ['plugins'], 'unlanded 与冲突两类来源互不吞并');
+
+  // 旧语义：undefined = 手动推送不扣磁盘待裁决 —— 但 unlanded 是独立来源，照样扣
+  const heldUndefined = await resolveHeldSections({ skipSections: undefined }, load);
+  assert.deepEqual([...heldUndefined.held], ['plugins'], 'undefined 仍不扣 pendingMerge（历史语义），但 unlanded 照扣');
+
+  // 端到端：undefined 推送把 settings 推上去，plugins 仍被扣
+  await withTmp(async (tmp) => {
+    const { transport, engine } = setup(tmp);
+    await seedUnlanded(tmp, ['plugins']);
+    const report = await engine.push({ snapshotId: 'snap-1' });
+    assert.equal(report.ok, true, 'push 必须成功：' + JSON.stringify(report.warnings));
+    assert.ok(report.sections.includes('settings'), 'undefined 照旧不受历史待裁决影响');
+    assert.equal(report.sections.includes('plugins'), false, 'unlanded 与 skipSections 传没传无关');
+    const uploaded = transport.snapshots.get('snap-1');
+    assert.ok(uploaded !== undefined);
+    assert.equal('plugins' in uploaded.sections, false);
+  });
+});
+
+test('unlanded-all: 整轮只因 unlanded 被扣下 ⇒ skipped:all-unlanded（不是 all-conflicted）', async () => {
+  await withTmp(async (tmp) => {
+    const { transport, engine } = setup(tmp);
+    // 只放 plugins 一个分区，且它未落地 ⇒ 目标为空、held 全由 unlanded 组成
+    await seedUnlanded(tmp, ['plugins']);
+    const report = await engine.push({ snapshotId: 'snap-1', sections: ['plugins'], skipSections: [] });
+    assert.equal(report.ok, true);
+    assert.equal(report.skipped, 'all-unlanded', '跳因必须能与「仍在等裁决」区分');
+    assert.notEqual(report.skipped, 'all-conflicted', '不得复用 all-conflicted（用户会去找不存在的待裁决分区）');
+    assert.equal(report.snapshotId, '', '什么都没推时不得写快照 id');
+    assert.equal(transport.snapshots.size, 0, '零远端写入');
+    assert.ok(report.warnings.some((w) => w.includes('未完整落地')), '文案要说明原因是「上一轮没落地」：' + JSON.stringify(report.warnings));
+    assert.equal(report.warnings.some((w) => w.includes('待冲突裁决')), false, '不得复用冲突文案');
+    // 零基线变化
+    const state = await loadSyncState(tmp);
+    assert.equal(state.lastSnapshotId, '');
+    assert.deepEqual(state.unlandedSections, ['plugins'], '整轮扣下也不清 unlanded');
+
+    const preview = await engine.previewPush({ sections: ['plugins'], skipSections: [] });
+    assert.equal(preview.skipped, 'all-unlanded', '预览与实际同口径');
+    const previewMessage = preview.message ?? '';
+    assert.equal(previewMessage.includes('未完整落地'), true, '预览文案同样说清原因：' + previewMessage);
+  });
+});
+
+test('explainFullyHeld：按来源分派，每句只列自己那一侧（审计 AUD-S3R2-4/-5）', () => {
+  // 混合局面：冲突类 plugins + 未落地 settings ⇒ 两句分开说，冲突那句绝不许把 settings 写成「仍待裁决」
+  const mixed = explainFullyHeld(['plugins', 'settings'], ['plugins'], ['settings'], HELD_REASON_KEYS.push, zhMsg);
+  assert.deepEqual(mixed.warnings, [
+    zhMsg('sync.pushSkipConflicted', { sections: 'plugins' }),
+    zhMsg('sync.pushSkipUnlanded', { sections: 'settings' }),
+  ], '每一侧只说自己的分区（unlanded 不许混进「仍待裁决」，点名/冲突也不许混进「未完整落地」）');
+  assert.equal(mixed.skipped, 'all-conflicted', '混合局面沿用 all-conflicted（客户端只有两档）');
+  assert.equal(mixed.message, mixed.warnings.join('; '), 'message 与 warnings 同源，不许另写一套');
+
+  // 纯点名：零冲突零 unlanded ⇒ 必须说「被点名跳过」，绝不许冒用「仍待裁决」
+  const named = explainFullyHeld(['plugins', 'settings'], [], [], HELD_REASON_KEYS.preview, zhMsg);
+  assert.deepEqual(named.warnings, [zhMsg('sync.pushAllNamed', { sections: 'plugins, settings' })]);
+  assert.equal(named.skipped, 'all-conflicted', '跳过码沿用 all-conflicted：新增码会打破客户端穷尽 switch');
+  assert.equal(named.message.includes('裁决'), false, '零冲突的一轮不许说「仍待裁决」');
+
+  // 只有 unlanded：单句 + all-unlanded
+  const unlandedOnly = explainFullyHeld(['plugins'], [], ['plugins'], HELD_REASON_KEYS.push, zhMsg);
+  assert.deepEqual(unlandedOnly.warnings, [zhMsg('sync.pushSkipUnlanded', { sections: 'plugins' })]);
+  assert.equal(unlandedOnly.skipped, 'all-unlanded');
+
+  // 文案冻结（核心字典指纹只遍历 src/core/messages.ts，新键在 push-skip.ts 自己的目录里 ⇒ 逐字钉在这里）
+  assert.equal(
+    zhMsg('sync.pushSkipNamed', { sections: 'plugins' }),
+    '已跳过本轮推送：plugins 由本轮调用方点名跳过（未上传、未改动基线）',
+    'zh 逐字冻结',
+  );
+  try {
+    setEngineLocale('en');
+    for (const key of ['sync.pushSkipNamed', 'sync.pushAllNamed']) {
+      const text = engineMsg(key, { sections: 'plugins' });
+      assert.notEqual(text, key, '英文目录必须补齐（缺键会原样回显 key）: ' + key);
+      assert.equal(/[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]/.test(text), false, 'en 段零 CJK: ' + key);
+    }
+  } finally {
+    setEngineLocale('zh');
+  }
+});
+
+// ============================================================================
+// ADV-5：状态读不出（sync-state.json 被截断/损坏）时，预览与实推必须**同码同文案**且零远端写入。
+//
+// 原缺陷：push-skip.ts 的 catch 承诺「读不到状态 ⇒ 只扣点名」，但 push 主链又 await loadState()，
+// 吃到同一个被 memo 化的 reject ⇒ push 抛裸 SyntaxError，而 preview 报 ok:true（一边 ok 一边抛）。
+// ============================================================================
+
+test('state-read-failure-preview-parity: 状态读不出 ⇒ preview 与 push 同 ok/同错误码/同文案，两路都零远端写入（ADV-5）', async () => {
+  await withTmp(async (tmp) => {
+    const { transport, engine } = setup(tmp);
+    const first = await engine.push({ snapshotId: 'adv5-base' });
+    assert.equal(first.ok, true, '先建一份正常状态：' + JSON.stringify(first.warnings));
+    // 截断状态文件（真机形态：写到一半断电 / 磁盘满）
+    await fs.writeFile(path.join(tmp, SYNC_STATE_FILE), '{"lastSnapshotId":"trunc', 'utf8');
+    const before = transport.snapshots.size;
+    const callsBefore = transport.calls.length;
+
+    const preview = await engine.previewPush({ snapshotId: 'adv5-preview' });
+    const pushed = await engine.push({ snapshotId: 'adv5-push' });
+
+    assert.equal(preview.ok, false, 'preview 不得再报 ok:true：' + JSON.stringify(preview));
+    assert.equal(pushed.ok, false, 'push 不得抛裸异常，也不得报 ok:true：' + JSON.stringify(pushed));
+    assert.equal(preview.errorCode, 'state-read-failed', 'preview 必须给出结构化错误码');
+    assert.equal(pushed.errorCode, preview.errorCode, 'push 与 preview 必须同码');
+    assert.equal(preview.message, pushed.message, 'push 与 preview 必须同文案');
+    assert.equal(preview.message, engineMsg('sync.pushStateReadFailed'), '文案必须来自同一目录键');
+    assert.equal(preview.sections.length, 0, '失败路径不列分区');
+    assert.equal(pushed.sections.length, 0, '失败路径不列分区');
+    assert.equal((pushed.warnings ?? []).includes(pushed.message ?? ''), true, 'push 的 warnings 也要带上同一句');
+
+    assert.equal(transport.snapshots.size, before, '零远端写入');
+    assert.deepEqual(transport.calls.slice(callsBefore), [], '两路都不该碰远端（连 list 都不发）');
+  });
+});

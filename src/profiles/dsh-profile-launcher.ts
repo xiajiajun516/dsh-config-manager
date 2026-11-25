@@ -30,6 +30,7 @@ import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { atomicWriteFileSync } from '../utils/atomic-write.ts'
 import { resolveDesktopCarrier } from '../utils/desktop-carrier.ts'
+import type { DesktopCarrier } from '../utils/desktop-carrier.ts'
 import { isRecord } from '../utils/guards.ts'
 import { DshProfileError } from './dsh-profile-manager.ts'
 import { readTextSafe, sanitizeFilePart } from './dsh-profile-io.ts'
@@ -45,7 +46,12 @@ import {
 export interface DshCliCommand {
   /** 可执行文件（node.exe 或 dsh.cmd/dsh） */
   command: string
-  /** 固定前置参数（node 形态 = [bin.js 绝对路径]；包装脚本形态 = []） */
+  /**
+   * 固定前置参数，三种形态：
+   *  ① node 直启 = `[bin.js 绝对路径]`；
+   *  ② PATH 包装脚本 = `[]`；
+   *  ③ 桌面载体 = `[...nodeArgs, cliPath]`（新布局 `['--expose-internals', …/desktop-cli.js]`，旧布局 `[…/cli.js]`）。
+   */
   prefixArgs: string[]
   /** 是否经 shell（Windows 的 .cmd/.bat 在 Node ≥ 22 必须经 shell，否则 EINVAL） */
   shell: boolean
@@ -154,25 +160,45 @@ export function logTail(logText: string, lines = 12): string {
 }
 
 /**
+ * `defaultResolveCli` 的可注入探针（测试 / 隔离验证用；缺省全部走真实环境）。
+ * 与同文件的 `resolveDirectCliRunner(versions)` 同一手法：导出纯决策函数、副作用可换。
+ */
+export interface DshCliResolutionProbe {
+  /** 待判断的 argv[1]；缺省 `process.argv[1]`。 */
+  argv1?: string | undefined
+  /** PATH 查找；缺省 `findOnPath`（传 `() => null` 可屏蔽本机安装的 dsh）。 */
+  findOnPath?: (names: readonly string[]) => string | null
+  /** 桌面载体探测；缺省 `resolveDesktopCarrier({ argv1 })`（与上面的 `argv1` 同一个值，注入才可复现；传 `() => null` 表示当作没有载体）。 */
+  resolveCarrier?: () => DesktopCarrier | null
+}
+
+/**
  * 缺省 CLI 定位：宿主进程就是 dsh 启动的，`process.argv[1]` 即 `.../@deepseek-ai/dsh/lib/bin.js`。
  * 校验同目录两级上的 package.json 名字，避免把任意 bin.js 当成 dsh。
  * 推断不出来（如源码树 tsx 直启 / Electron）时回退 PATH 上的 dsh（.cmd 走 shell）。
  */
-export function defaultResolveCli(): DshCliCommand | null {
-  const argv1 = process.argv[1]
+export function defaultResolveCli(probe: DshCliResolutionProbe = {}): DshCliCommand | null {
+  const argv1 = probe.argv1 !== undefined ? probe.argv1 : process.argv[1]
   if (typeof argv1 === 'string' && argv1.endsWith('bin.js') && isDshBinPath(argv1)) {
     return { command: process.execPath, prefixArgs: [argv1], shell: false }
   }
-  const fromPath = findOnPath(['dsh.cmd', 'dsh.exe', 'dsh'])
+  const lookup = probe.findOnPath ?? findOnPath
+  const fromPath = lookup(['dsh.cmd', 'dsh.exe', 'dsh'])
   if (fromPath === null) {
     // Desktop 兜底：**只装了桌面端**的机器 PATH 上没有 dsh，此前一律 launcherUnavailable
-    // （功能直接不可用）。桌面端自带的 @deepseek-ai/dsh-desktop-host/lib/cli.js 本身就是一条
-    // 完整的普通 CLI（用桌面端内置 runtime + 内置 pnpm），可以拉起任意档案。
+    // （功能直接不可用）。桌面端自带的 CLI 载体本身就是一条完整的普通 CLI（用桌面端内置
+    // runtime + 内置 pnpm），可以拉起任意档案。
     // 顺序说明：PATH 上的 dsh 仍然优先 —— 各档案的 node_modules 就是那份 dsh 装的，
     // 用同一份启动最不容易踩版本混用。
-    const carrier = resolveDesktopCarrier()
+    // 载体判定必须吃同一个 `argv1`：否则只注入 `argv1` 的调用会读到真实的 `process.argv[1]`，
+    // 于是「测试变绿」只可能是因为另注入了 `resolveCarrier`，而不是载体判据本身对。
+    const resolveCarrier =
+      probe.resolveCarrier ??
+      (() => (probe.argv1 === undefined ? resolveDesktopCarrier() : resolveDesktopCarrier({ argv1: probe.argv1 })))
+    const carrier = resolveCarrier()
     if (carrier !== null) {
-      return { command: carrier.execPath, prefixArgs: [carrier.cliPath], shell: false, env: carrier.env }
+      // 前置参数由载体承载（新布局要 --expose-internals，旧布局为空）；这里只透传，不判断布局。
+      return { command: carrier.execPath, prefixArgs: [...carrier.nodeArgs, carrier.cliPath], shell: false, env: carrier.env }
     }
     return null
   }

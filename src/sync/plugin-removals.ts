@@ -26,7 +26,12 @@
  *
  * 纯函数、零 I/O：引擎调用它拿计划，UI 调用它拿「将删除」清单。
  */
-import type { LocalPluginTarball, PatchLine, PluginEntry, PluginsSection, PnpmPatchFile, SectionData } from '../schema/types.ts';
+import type { LocalPluginTarball, PatchLine, PluginEntry, PluginsSection, PnpmPatchFile, SectionData, SectionId } from '../schema/types.ts';
+import type { ExecutedItem, ImportIneffectiveItem, ImportPlan } from '../core/types.ts';
+import type { MsgFunc } from '../core/msg-types.ts';
+import { registerMessageCatalog } from '../core/engine-locale.ts';
+import { planItemsNeedRestart } from '../core/analyzer-ineffective.ts';
+import { PLUGIN_NPM_ITEM_PREFIX } from '../adapters/plugins.ts';
 import type { MergeConflict } from './merge.ts';
 import type { GranularMergeHooks, GranularMergeOutcome } from './workspace-merge.ts';
 import { isBundlesOnlyEntry } from '../core/plugin-cli.ts';
@@ -53,6 +58,20 @@ export interface PluginRemovalConflict {
   localVersion: string;
 }
 
+/**
+ * 一条「尝试卸载但失败」的记录（issue #154）。
+ *
+ * 计划期（`planPluginRemovals`）**永远不产生**它 —— 没执行前「会不会失败」不可知。
+ * 执行层拿到 `ok:false` 后回填进 `failedRemovals`，引擎再把它转成
+ * `ImportIneffectiveItem`（`category:'plugin-remove'`、`sectionId:'plugins'`），
+ * 于是「插件环境没恢复」成为可判定的结论，而不是埋在告警串里。
+ */
+export interface PluginRemovalFailure {
+  name: string;
+  /** 卸载失败的原因（宿主/CLI 的原始错误文本） */
+  message?: string;
+}
+
 export interface PluginRemovalPlan {
   /** 该执行 `dsh plugin remove` 的插件（顺序 = 祖先顺序，便于报告比对） */
   removals: PluginRemoval[];
@@ -60,6 +79,37 @@ export interface PluginRemovalPlan {
   conflicts: PluginRemovalConflict[];
   /** 考察过但不删的条目及原因 */
   kept: { name: string; reason: PluginRemovalKeptReason }[];
+  /**
+   * 尝试卸载但失败的项（缺省/空 = 没有失败，或还没执行）。
+   *
+   * 与 `removals` 的关系：这些条目**仍在 `removals` 里**（计划没变，是执行没成功）——
+   * 改计划会让「计划 = 预览」失真；失败是执行事实，故单独一条线记。
+   * 成功卸载的项**不会**出现在这里（撤销记录逻辑只看 `removals`，逐字不变）。
+   */
+  failedRemovals?: PluginRemovalFailure[];
+}
+
+/**
+ * 把执行层的卸载结果里**失败**的那些记进计划（成功项不记）。
+ *
+ * 为什么放在本模块而不是执行层：`sync/plugin-removal-apply.ts` 只负责跑命令并返回
+ * `{ name, ok, message }`，它不需要知道「未生效项」长什么样；把「哪些算失败」的判据
+ * 收在计划类型旁边，引擎与测试共用同一份语义，也就不会出现两处口径不一致。
+ *
+ * 追加语义：多次调用会累积（去重按 name，后到的 message 覆盖先到的同一条），
+ * 不改 `removals` / `conflicts` / `kept`。
+ */
+export function recordPluginRemovalFailures(
+  plan: PluginRemovalPlan,
+  results: readonly { name: string; ok: boolean; message?: string }[],
+): PluginRemovalPlan {
+  const failed = results.filter((r) => !r.ok && typeof r.name === 'string' && r.name !== '');
+  if (failed.length === 0) return plan;
+  const merged = new Map<string, PluginRemovalFailure>();
+  for (const f of plan.failedRemovals ?? []) merged.set(f.name, f);
+  for (const f of failed) merged.set(f.name, { name: f.name, ...(f.message === undefined ? {} : { message: f.message }) });
+  plan.failedRemovals = [...merged.values()];
+  return plan;
 }
 
 /**
@@ -291,4 +341,148 @@ export function mergePluginsSection(
   if (wsMerged === undefined || (wsMerged === null && !wsCarried)) delete next.pnpmWorkspace;
   else next.pnpmWorkspace = wsMerged;
   return { merged: next as SectionData, conflicts: [], mergePoints };
+}
+
+/* ------------------------------------------- issue #154：应用报告里的「没落地 / 跳过」 */
+
+/**
+ * 一个计划项是否走 **npm 安装/升级通道**（issue #152 / D-6 的唯一判据，审计 AUD-D2-1）。
+ *
+ * `plugin:<pkg>` 是 `PluginsAdapter.applyItem` 自己用来分派到安装分支的既有形状
+ * （`adapters/plugins.ts` 导出的 `PLUGIN_NPM_ITEM_PREFIX`），这里复用同一个常量、不另立第二套前缀判断。
+ * 插件分区里还有两种**非 npm** 的 `Update`，绝不能连带摘掉（它们是配置写入）：
+ * - `patch:<lineId>` → 写 `cordis.patch.yml` 的行（adapter 也按 `patch:` 前缀分派）；
+ * - `plugins:pnpm-workspace` → 写 `pnpm-workspace.yaml`；
+ * - `plugins:patch:<file>` → 写 profile 的 `patches/*.patch`（前缀带 s，天然不匹配）。
+ * `bundlesOnly` 项虽然也是 `plugin:<pkg>`，但它是 `Create`（只声明 `dsh.profile.bundles`），
+ * 不在 `Install` / `Update` 里 —— D-6 的硬边界由此同时成立。
+ */
+function isNpmInstallItem(item: ImportPlan['items'][number]): boolean {
+  return item.id.startsWith(PLUGIN_NPM_ITEM_PREFIX) && (item.kind === 'Install' || item.kind === 'Update');
+}
+
+/**
+ * 安装开关关闭时，把 **npm 安装/升级计划项**摘成 `Skip`（issue #152 / D-6）。
+ *
+ * 为什么在计划层摘、而不是在适配器里拦：`Skip` 是 `planItemWritesTarget()`（`core/backup.ts`）
+ * 既有的「不写目标」口径 —— 执行侧据此**不调 `applyItem`**（于是 `plugins.install` 一次都不会
+ * 被调），报告侧 `projectApplyReport()` 又把它记成 `ApplyReport.skipped`（用户选择，不是未生效，
+ * 也不产生重启信号）。`needsRestart` 用 `planItemsNeedRestart` 按**摘完之后的 items** 重算 ——
+ * 否则 `executeImportPlan` 会拿计划里的旧种子继续报「需要重启」（审计 AUD-R4-1）。
+ * 判据因此只有一处，两条执行路径（merge / applyItems）各接一行。
+ * 删除通道不归它管：那归 `deletePlugins`。
+ */
+export function gatePluginInstalls(plan: ImportPlan, installPlugins: boolean): ImportPlan {
+  if (installPlugins) return plan;
+  const items = plan.items.map((item) => (isNpmInstallItem(item) ? { ...item, kind: 'Skip' as const } : item));
+  return { ...plan, items, needsRestart: planItemsNeedRestart(items) };
+}
+
+/**
+ * 本轮是否**真的**装/升级成功了 npm 插件 —— 只有成功才该提示重启（审计 AUD-D2-3）。
+ *
+ * 用执行结果的 `ok` 而不是计划里的 `Install`：开关关闭（此时计划项已被摘成 `Skip`）、安装失败、
+ * 版本不符的 warning 都不算。`plugin:` 前缀保证不会把 patch 行 / pnpm-workspace 的写入算进来。
+ */
+export function pluginInstallsLanded(items: ImportPlan['items'], executed: ExecutedItem[] | undefined): boolean {
+  const npmIds = new Set(items.filter((item) => isNpmInstallItem(item)).map((item) => item.id));
+  return (executed ?? []).some((entry) => entry.status === 'ok' && npmIds.has(entry.itemId));
+}
+
+/**
+ * 报告里单个「引擎跳过项」（`ApplyReport.skipped` 的元素，issue #154 / D-7）。
+ *
+ * 与「未生效项」的区别：跳过不是失败、也不算「没落地」（例如安装开关关闭时的 npm 通道项、
+ * 未采纳的冲突、无值凭据）。`skippedByUser=true`（用户点了「跳过当前插件」）不进报告
+ * —— 那是用户的决定，不是引擎跳过的。
+ */
+export interface SkippedApplyItem {
+  itemId: string;
+  adapter: string;
+  sectionId?: SectionId;
+}
+
+// issue #154：未生效项按类别分句（逐项原因照旧，这条只说清规模）。
+// 第四档 `bundle-declare`（宿主自带层只声明、不进 npm 通道）来自 `src/adapters/plugins.ts` 的
+// `BUNDLE_DECLARE_CATEGORY`：同值两处；该常量未随适配器导出，这里保留本地副本。
+const BUNDLE_DECLARE_CATEGORY = 'bundle-declare';
+const zh = {
+  'sync.pluginEnvNotRestored': '插件环境未恢复：{installs} 个安装失败、{updates} 个更新失败、{removes} 个删除失败',
+  'sync.pluginEnvNotRestoredOther': '、另有 {other} 个 bundle 声明未生效',
+};
+const en: Record<keyof typeof zh, string> = {
+  'sync.pluginEnvNotRestored': 'The plugin environment was not restored: {installs} install failure(s), {updates} update failure(s), {removes} removal failure(s)',
+  'sync.pluginEnvNotRestoredOther': ', plus {other} bundle declaration(s) not applied',
+};
+registerMessageCatalog({ id: 'sync-plugin-apply-report', zh, en });
+
+export interface ApplyReportProjectionInput {
+  /** Importer 的逐项执行结果（引擎跳过项从这里来） */
+  executed?: readonly ExecutedItem[];
+  /** 本轮计划项：`sectionId` 只从这里取（`PlanItem.adapter` 是真分区），绝不从 itemId 前缀猜 */
+  items: readonly { id: string; adapter: SectionId }[];
+  /** Importer 已经报的未生效项（原样保留，只在其后追加卸载失败项） */
+  ineffective?: readonly ImportIneffectiveItem[];
+  /** 本轮卸载计划（undefined = 没有计划 / 读不到三方输入） */
+  removalPlan?: PluginRemovalPlan;
+  /** 执行层的逐项卸载结果（只有 `ok:false` 的进 failedRemovals） */
+  removalResults?: readonly { name: string; ok: boolean; message?: string }[];
+  msg: MsgFunc;
+}
+
+/**
+ * 把「未生效项」「引擎跳过项」「插件环境汇总句」算成一份报告字段（issue #154）。
+ *
+ * 为什么在这里而不在引擎里：口径（哪种类别、哪个真分区、什么算跳过）必须单点可测，
+ * 而 `sync-engine.ts` 受体量棘轮约束 —— 仓库既定解法就是下沉到领域模块。
+ */
+export function projectApplyReport(input: ApplyReportProjectionInput): {
+  ineffective: ImportIneffectiveItem[];
+  skipped: SkippedApplyItem[];
+  warnings: string[];
+} {
+  const failures = input.removalPlan === undefined
+    ? []
+    : recordPluginRemovalFailures(input.removalPlan, input.removalResults ?? []).failedRemovals ?? [];
+  const ineffective: ImportIneffectiveItem[] = [
+    ...(input.ineffective ?? []),
+    // itemId 用 `plugin-remove:<name>`（安装项是 `plugin:<name>`）：同一个包可能既有安装失败、
+    // 又有卸载失败，id 撞车会让「逐项可定位」失效；真分区由 sectionId 给出。
+    ...failures.map((f): ImportIneffectiveItem => ({
+      itemId: `plugin-remove:${f.name}`,
+      adapter: 'plugin',
+      ...(f.message === undefined ? {} : { message: f.message }),
+      category: 'plugin-remove',
+      sectionId: 'plugins',
+    })),
+  ];
+  const skipped: SkippedApplyItem[] = [];
+  const sectionOf = new Map(input.items.map((i) => [i.id, i.adapter] as const));
+  for (const e of input.executed ?? []) {
+    if (e.status !== 'skipped' || e.skippedByUser === true) continue;
+    const sectionId = sectionOf.get(e.itemId);
+    skipped.push({
+      itemId: e.itemId,
+      // 展示分类沿用既有 ineffective 口径（itemId 前缀）；真分区由 sectionId 单独给出
+      adapter: e.itemId.split(':')[0] ?? e.itemId,
+      ...(sectionId === undefined ? {} : { sectionId }),
+    });
+  }
+  const count = (category: string): number => ineffective.filter((i) => i.category === category).length;
+  const installs = count('plugin-install');
+  const updates = count('plugin-update');
+  const removes = count('plugin-remove');
+  // 第四档只在真出现时**追加**一句：为 0 时整句不出现（不写「0 个 bundle 声明」这种噪声）。
+  const others = count(BUNDLE_DECLARE_CATEGORY);
+  const pluginFailures = installs + updates + removes;
+  return {
+    ineffective,
+    skipped,
+    // 触发条件仍是「插件通道确实有失败」（纯声明失败不凑「0 个安装失败」，逐项 warning 已说明原因）；
+    // 一旦有，第四档按实际条数补在后面，于是句子里的数字与 `ineffective` 长度对得上。
+    warnings: pluginFailures === 0
+      ? []
+      : [input.msg('sync.pluginEnvNotRestored', { installs, updates, removes })
+        + (others === 0 ? '' : input.msg('sync.pluginEnvNotRestoredOther', { other: others }))],
+  };
 }

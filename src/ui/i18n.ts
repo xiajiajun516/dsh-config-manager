@@ -178,6 +178,8 @@ export const uiZh = {
   'sync.pushOk': '推送成功（快照 {id}）',
   'sync.pushSkipped': '内容未变化，已跳过（沿用远端快照 {id}）',
   'sync.pushAllConflicted': '未推送任何分区：还有分区待冲突裁决（远端与基线都未改动）',
+  // issue 152：成因不同（上一轮没落地、本机状态不完整）—— 与冲突分开表述，别让用户以为是冲突
+  'sync.pushAllUnlanded': '未推送任何分区：上一轮这些分区没落地，本机状态不完整（远端与基线都未改动；重新合并至干净落地后恢复推送）',
   'sync.conflictUnresolved': '冲突项 {id} 必须先选择解决方式（保留当前 / 使用导入）',
   'sync.pushPreviewHeadline': '将推送 {total} 个分区（{changed} 个有变化）',
   'sync.pushPreviewEncrypted': '加密快照：载荷将整体加密，各分区相对基线的变化不可比对。',
@@ -778,6 +780,7 @@ export const uiEn: Record<UiTextKey, string> = {
   'sync.pushOk': 'Push succeeded (snapshot {id})',
   'sync.pushSkipped': 'No content changes — skipped (reusing remote snapshot {id})',
   'sync.pushAllConflicted': 'Nothing pushed: some sections still await conflict resolution (remote and baseline untouched)',
+  'sync.pushAllUnlanded': 'Nothing pushed: these sections did not land last run, so the local state is incomplete (remote and baseline untouched; pushes resume after a clean merge)',
   'sync.conflictUnresolved': 'Conflict item {id} must be resolved first (keep current / use imported)',
   'sync.pushPreviewHeadline': 'Will push {total} {total, plural, section|sections} ({changed} changed)',
   'sync.pushPreviewEncrypted': 'Encrypted snapshot: the payload is encrypted as a whole; per-section changes vs the baseline cannot be compared.',

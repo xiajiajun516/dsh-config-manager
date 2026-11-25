@@ -17,10 +17,18 @@ import { projectKeyOf } from '../core/session-meta.ts';
 import { applyPathMapping } from '../core/path-mapping.ts';
 import { toNativePath } from '../utils/paths.ts';
 import { sha256Hex } from '../utils/hashing.ts';
-import { readLogHeaderFromBytes, type SessionLogHeader } from '../utils/session-log.ts';
+import { stat } from 'node:fs/promises';
+import { readLogHeaderFromBytes, readLogHeaderFromFile, type SessionLogHeader } from '../utils/session-log.ts';
 import { isNoGainReason, repackSessionLogZstd, type RepackReason } from '../utils/zstd-repack.ts';
-import { aggregateSessionRows, compareEventStreamsStreaming } from '../core/session-compare.ts';
-import { iterateCanonicalLines, scanLog } from '../core/session-stream.ts';
+import { aggregateSessionRows, compareEventStreamsStreamingAsync, type EventStreamDiff } from '../core/session-compare.ts';
+import { iterateCanonicalLines, iterateCanonicalLinesFromFile, scanLog, scanLogFromFile } from '../core/session-stream.ts';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
+/** 同步迭代器 → 异步迭代器（比对统一走异步版；内存路径不复制数据）。 */
+async function* asAsyncLines(lines: Iterable<string>): AsyncGenerator<string> {
+  yield* lines;
+}
 import type {
   ApplyResult, ExportOptions, ExportSection, HostContext, ImportContext, PlanItem,
   SessionCompareRow, SessionCompareSummary,
@@ -64,12 +72,11 @@ export class SessionsAdapter extends FileCollectionAdapter {
   readonly baseDir = 'sessions';
 
   /**
-   * 不接管落盘旁路（P2 起 analyzer 会把超大条目落到临时文件，只交给声明支持的分区）。
-   * 本适配器的分析要读**整份日志字节**（首帧 header、逐行比对、cwd），改成流式是另一件事；
-   * 声明 false ⇒ analyzer 对 sessions 分区保持内存路径（行为与 P2 之前完全一致），
-   * 不会把空 data 当内容写出去。
+   * 接管落盘旁路（P3）：>64 MiB 的会话日志由 analyzer 落到临时文件，这里**流式**读它 ——
+   * 首帧 header / 逐行比对 / 附件引用 / cwd 都有文件版本，绝不把 2 GiB 日志读进内存。
+   * 旁路缺失时（老路径、内存 fs、导出侧）逐字回落原来的字节路径。
    */
-  override readonly supportsExternalEntries: boolean = false;
+  override readonly supportsExternalEntries: boolean = true;
 
   /**
    * 单元 = `<projectKey>/<sessionId>`。
@@ -357,11 +364,16 @@ export class SessionsAdapter extends FileCollectionAdapter {
   }
 
   /** 一个会话单元的 header（取该单元第一份日志；读不出 → undefined，不猜）。 */
-  private firstUnitHeader(files: readonly FilesSection['files'][number][]): SessionLogHeader | undefined {
+  private async firstUnitHeader(
+    files: readonly FilesSection['files'][number][],
+    external?: ReadonlyMap<string, { path: string; size: number }>,
+  ): Promise<SessionLogHeader | undefined> {
     for (const file of files) {
       const name = toPosixRel(file.relativePath).split('/').pop() ?? '';
       if (!isSessionLogFileName(name)) continue;
-      const header = readLogHeaderFromBytes(file.data);
+      const ext = external?.get(toPosixRel(file.relativePath));
+      // 旁路只在表里真有这条时生效；否则逐字走原来的字节路径（绝不当空内容）
+      const header = ext !== undefined ? await readLogHeaderFromFile(ext.path) : readLogHeaderFromBytes(file.data);
       if (header !== undefined) return header;
     }
     return undefined;
@@ -452,7 +464,7 @@ export class SessionsAdapter extends FileCollectionAdapter {
     const present = new Set<string>();
     const headers = new Map<string, SessionLogHeader>();
     for (const [unit, members] of byUnit) {
-      const header = this.firstUnitHeader(members);
+      const header = await this.firstUnitHeader(members);
       if (header === undefined) continue;
       headers.set(unit, header);
       present.add(sessionIdKey(header.id ?? unit.split('/')[1] ?? ''));
@@ -500,7 +512,7 @@ export class SessionsAdapter extends FileCollectionAdapter {
       const unit = toPosixRel(this.unitIdOf(this.relPathOf(dirRel)));
       for (const file of loaded) files.push(file);
       byUnit.set(unit, loaded);
-      const header = this.firstUnitHeader(loaded);
+      const header = await this.firstUnitHeader(loaded);
       const bare = sessionIdKey(header?.id ?? unit.split('/')[1] ?? '');
       present.add(bare);
       addedParents.push(unit);
@@ -535,7 +547,7 @@ export class SessionsAdapter extends FileCollectionAdapter {
     const imported = new Set<string>();
     const headers = new Map<string, SessionLogHeader>();
     for (const [unit, files] of byUnit) {
-      const header = this.firstUnitHeader(files);
+      const header = await this.firstUnitHeader(files, ctx.externalEntries);
       if (header === undefined) continue;
       headers.set(unit, header);
       imported.add(sessionIdKey(header.id ?? unit.split('/')[1] ?? ''));
@@ -594,17 +606,21 @@ export class SessionsAdapter extends FileCollectionAdapter {
    * 预算：条数与字节双上限（超限的单元计入 skipped，报告必须写明「另有 N 条未比对」）。
    * 附件引用统计覆盖**全部**可解码单元（缺口数不能因预算被截断而少报）。
    */
-  async compareSessions(ctx: HostContext, data: FilesSection): Promise<SessionCompareSummary | null> {
+  async compareSessions(
+    ctx: HostContext,
+    data: FilesSection,
+    external?: ReadonlyMap<string, { path: string; size: number }>,
+  ): Promise<SessionCompareSummary | null> {
     const files = Array.isArray(data.files) ? data.files : [];
     if (files.length === 0) return null;
-    const byUnit = new Map<string, { relativePath: string; data: Uint8Array }[]>();
+    const byUnit = new Map<string, { relativePath: string; data: Uint8Array; external?: { path: string; size: number } }[]>();
     for (const file of files) {
       const rel = toPosixRel(file.relativePath);
       const name = rel.split('/').pop() ?? '';
       if (!isSessionLogFileName(name)) continue;
       const unit = toPosixRel(this.unitIdOf(rel));
       const list = byUnit.get(unit) ?? [];
-      list.push({ relativePath: rel, data: file.data });
+      list.push({ relativePath: rel, data: file.data, external: external?.get(rel) });
       byUnit.set(unit, list);
     }
     if (byUnit.size === 0) return null;
@@ -616,21 +632,27 @@ export class SessionsAdapter extends FileCollectionAdapter {
     for (const unit of units) {
       const logs = (byUnit.get(unit) ?? []).slice()
         .sort((a, b) => a.relativePath.localeCompare(b.relativePath));
-      const packStreams: { name: string; bytes: Uint8Array }[] = [];
+      const packStreams: { name: string; size: number; bytes?: Uint8Array; path?: string }[] = [];
       let packEvents = 0;
       // 第一遍：数事件条数 + 收集附件引用（同一轮解码；解不出 ⇒ 整条日志作废，与旧实现同义）。
       // 只留字节，不再留明文/行数组 —— 单条目 2 GiB 的包里那一份就是 7 GiB 的省。
       for (const log of logs) {
-        bytes += log.data.byteLength;
+        const size = log.external?.size ?? log.data.byteLength;
+        bytes += size;
         let scanned: { events: number; attachmentIds: Set<string> };
         try {
-          scanned = scanLog(log.data);
+          // 旁路条目落盘了：一遍流过临时文件收条数与附件 id（不物化明文）
+          scanned = log.external !== undefined ? await scanLogFromFile(log.external.path) : scanLog(log.data);
         } catch {
           continue;
         }
         for (const id of scanned.attachmentIds) referenced.add(id);
         packEvents += scanned.events;
-        packStreams.push({ name: log.relativePath.split('/').pop() ?? '', bytes: log.data });
+        packStreams.push({
+          name: log.relativePath.split('/').pop() ?? '',
+          size,
+          ...(log.external !== undefined ? { path: log.external.path } : { bytes: log.data }),
+        });
       }
       if (packStreams.length === 0) {
         // 解不出（容器损坏 / 缺 zstd 能力）：不比对，绝不谎报 new；但必须计入未比对，
@@ -669,27 +691,37 @@ export class SessionsAdapter extends FileCollectionAdapter {
         if (packStreams.length === localNames.length) {
           // 份数相同、名字不同（代际命名差异）⇒ 排序后一一对应，两侧内容都进比对
           const sortedPack = [...packStreams].sort((a, b) => a.name.localeCompare(b.name));
-          pairs = sortedPack.map((stream, index) => ({ name: localNames[index] ?? '', bytes: stream.bytes }));
+          pairs = sortedPack.map((stream, index) => (
+            { ...stream, name: localNames[index] ?? '' }
+          ));
         } else {
           // 份数都对不上（本机多/少一份日志）：无从对应，绝不猜成「一致」
           rows.push({ unitId: unit, verdict: 'unreadable', packEvents, localEvents: 0 });
           continue;
         }
       }
-      const diffs = [];
+      const diffs: EventStreamDiff[] = [];
       let unreadable = false;
       for (const pair of pairs) {
-        let localBytes: Uint8Array;
+        const localRel = localDir + '/' + pair.name;
         try {
-          localBytes = await ctx.fs.readFile(localDir + '/' + pair.name);
-        } catch {
-          unreadable = true;
-          break;
-        }
-        bytes += localBytes.byteLength;
-        // 第二遍：逐条比对。两侧都是迭代器 —— 只有「公共前缀 + 与差异条数相关」的状态驻留内存。
-        try {
-          diffs.push(compareEventStreamsStreaming(iterateCanonicalLines(pair.bytes), iterateCanonicalLines(localBytes)));
+          const localAbs = this.absoluteLogPath(ctx, localRel);
+          // 两侧都能落盘读时走文件流：2 GiB 日志的 public 前缀比对也不占内存
+          if (pair.path !== undefined && localAbs !== null) {
+            bytes += (await stat(localAbs)).size;
+            diffs.push(await compareEventStreamsStreamingAsync(
+              iterateCanonicalLinesFromFile(pair.path),
+              iterateCanonicalLinesFromFile(localAbs),
+            ));
+            continue;
+          }
+          const localBytes = await ctx.fs.readFile(localRel);
+          bytes += localBytes.byteLength;
+          // 第二遍：逐条比对。两侧都是迭代器 —— 只有「公共前缀 + 与差异条数相关」的状态驻留内存。
+          const packLines = pair.path !== undefined && pair.bytes === undefined
+            ? iterateCanonicalLinesFromFile(pair.path)
+            : asAsyncLines(iterateCanonicalLines(pair.bytes as Uint8Array));
+          diffs.push(await compareEventStreamsStreamingAsync(packLines, asAsyncLines(iterateCanonicalLines(localBytes))));
         } catch {
           unreadable = true;
           break;
@@ -707,6 +739,17 @@ export class SessionsAdapter extends FileCollectionAdapter {
       attachmentsReferenced: referenced.size,
       attachmentsMissing: [...referenced].sort(),
     };
+  }
+
+  /** 会话文件的绝对路径（只在 $DSH_HOME 真实存在时给出；内存 fs / 测试环境返回 null）。 */
+  private absoluteLogPath(ctx: HostContext, rel: string): string | null {
+    if (typeof ctx.homeDir !== 'string' || ctx.homeDir === '') return null;
+    try {
+      const abs = join(ctx.homeDir, rel);
+      return existsSync(abs) ? abs : null;
+    } catch {
+      return null;
+    }
   }
 
   override async applyItem(item: PlanItem, ctx: ImportContext): Promise<ApplyResult> {
@@ -781,8 +824,12 @@ export class SessionsAdapter extends FileCollectionAdapter {
       for (const file of files) {
         const name = toPosixRel(file.relativePath).split('/').pop() ?? '';
         if (!isSessionLogFileName(name)) continue;
+        const external = ctx.externalEntries?.get(toPosixRel(file.relativePath));
         try {
-          cwd = store.readLogCwd(file.data);
+          // 旁路条目没有内存字节：首帧 cwd 从临时文件读（仍只读首帧窗口）
+          cwd = external !== undefined
+            ? (await readLogHeaderFromFile(external.path))?.cwd
+            : store.readLogCwd(file.data);
         } catch {
           cwd = undefined;
         }

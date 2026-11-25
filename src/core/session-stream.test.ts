@@ -11,12 +11,16 @@
  * 另外钉住附件引用流的等价性：`iterateAttachmentIds` vs `extractAttachmentIds(text)`。
  */
 import test from 'node:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 
 import {
-  canonicalLinesFromPieces, iterateAttachmentIds, iterateCanonicalLines, iterateLogText, SessionLogDecodeError,
+  FILE_CHUNK_BYTES, canonicalLinesFromPieces, countCanonicalLines, countCanonicalLinesFromFile, iterateAttachmentIds,
+  iterateCanonicalLines, iterateCanonicalLinesFromFile, iterateLogText, scanLog, scanLogFromFile, SessionLogDecodeError,
 } from './session-stream.ts';
-import { canonicalEventLines, compareEventStreams, compareEventStreamsStreaming } from './session-compare.ts';
+import { canonicalEventLines, compareEventStreams, compareEventStreamsStreaming, compareEventStreamsStreamingAsync } from './session-compare.ts';
 import { extractAttachmentIds } from '../utils/attachment-refs.ts';
 import { ZSTD_MAGIC, decodeZstdFrame, encodeZstdFrame, scanZstdFrames, zstdAvailable } from '../utils/zstd-frame.ts';
 
@@ -212,3 +216,101 @@ test('附件引用流式扫描与整份扫描等价（含跨块 id）', () => {
   // iterateLogText 的帧边界语义：两帧拼起来 = join('\n')
   assert.equal([...iterateLogText(zstdLog(['a', 'b']))].join(''), 'a\nb');
 });
+
+/* ---------------- 文件版（P3）：与字节版逐字段等价 ---------------- */
+
+const withTempFile = async <T,>(bytes: Uint8Array, run: (filePath: string) => Promise<T>): Promise<T> => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-stream-test-'));
+  const filePath = join(dir, 'log.bin');
+  await writeFile(filePath, bytes);
+  try {
+    return await run(filePath);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+};
+
+/** 字节版读不出 → 文件版也必须读不出（同一 SessionLogDecodeError 语义）。 */
+async function assertSameLinesFromFile(bytes: Uint8Array, label: string): Promise<void> {
+  await withTempFile(bytes, async (filePath) => {
+    let expected: string[] | null = null;
+    try {
+      expected = [...iterateCanonicalLines(bytes)];
+    } catch (error) {
+      assert.ok(error instanceof SessionLogDecodeError, `${label}: 字节版应抛 SessionLogDecodeError`);
+    }
+    if (expected === null) {
+      const rows: string[] = [];
+      await assert.rejects(async () => {
+        for await (const text of iterateCanonicalLinesFromFile(filePath)) rows.push(text);
+      }, SessionLogDecodeError, `${label}: 文件版也必须抛`);
+      return;
+    }
+    const actual: string[] = [];
+    for await (const text of iterateCanonicalLinesFromFile(filePath)) actual.push(text);
+    assert.deepEqual(actual, expected, `${label}: 文件版行序列必须逐元素相等`);
+    // scanLog / countCanonicalLines 也必须字段相等
+    assert.deepEqual(await scanLogFromFile(filePath), scanLog(bytes), `${label}: scanLogFromFile 字段相等`);
+    assert.equal(await countCanonicalLinesFromFile(filePath), countCanonicalLines(bytes), `${label}: 行数相等`);
+  });
+}
+
+test('文件版与字节版逐字段等价：固定夹具（' + String(FIXTURES.length) + ' 组 × 两侧）', async () => {
+  for (const fixture of FIXTURES) {
+    await assertSameLinesFromFile(fixture.pack, fixture.label + ' / pack');
+    await assertSameLinesFromFile(fixture.local, fixture.label + ' / local');
+  }
+});
+
+test('文件版与字节版逐字段等价：200 组随机序列', async () => {
+  let seed = 0x1234abcd;
+  const rand = (): number => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x80000000;
+  };
+  const bodies = [line(1), line(2), bookkeeping(7), 'not json', JSON.stringify({ t: '中文' })];
+  for (let round = 0; round < 200; round += 1) {
+    const count = Math.floor(rand() * 7);
+    const texts: string[] = [];
+    for (let i = 0; i < count; i += 1) texts.push(bodies[Math.floor(rand() * bodies.length)]! + '\n');
+    // 帧切法也随机：一帧 / 多帧
+    const frames = rand() < 0.5 ? [texts.join('')] : [texts.slice(0, 1).join(''), texts.slice(1).join('')];
+    const bytes = zstdLog(frames.filter((text) => text !== '').length > 0 ? frames.filter((text) => text !== '') : ['']);
+    await assertSameLinesFromFile(bytes, `round ${round}`);
+  }
+});
+
+test('文件版帧边界：帧 > 块 / 帧 < 块 / 跨块半行 / 首帧单行', async () => {
+  const bigLine = JSON.stringify({ big: 'x'.repeat(FILE_CHUNK_BYTES + 1024) });
+  const cases: { label: string; bytes: Uint8Array }[] = [
+    { label: '首帧单行 + 数据帧', bytes: zstdLog(['{"type":"session","id":"x"}\n', `${line(1)}\n`]) },
+    { label: '单帧超过 4 MiB 块', bytes: zstdLog([`${bigLine}\n`]) },
+    { label: '多帧各小于块', bytes: zstdLog([`${line(1)}\n`, `${line(2)}\n`, `${line(3)}\n`]) },
+    { label: '跨块半行（多字节）', bytes: zstdLog([`${'中'.repeat(FILE_CHUNK_BYTES / 3)}尾\n`]) },
+  ];
+  for (const item of cases) await assertSameLinesFromFile(item.bytes, item.label);
+});
+
+test('compareEventStreamsStreamingAsync 与同步版逐字段等价', async () => {
+  for (const fixture of FIXTURES) {
+    let packBytes: Uint8Array;
+    let localBytes: Uint8Array;
+    try {
+      packBytes = fixture.pack;
+      localBytes = fixture.local;
+      const expected = compareEventStreamsStreaming(iterateCanonicalLines(packBytes), iterateCanonicalLines(localBytes));
+      const actual = await compareEventStreamsStreamingAsync(
+        asAsync(iterateCanonicalLines(packBytes)),
+        asAsync(iterateCanonicalLines(localBytes)),
+      );
+      assert.deepEqual(actual, expected, fixture.label);
+    } catch (error) {
+      assert.ok(error instanceof SessionLogDecodeError, `${fixture.label}: 只有解码失败可以中断`);
+    }
+  }
+});
+
+/** 同步迭代器 → 异步迭代器（比对两侧统一走异步版）。 */
+async function* asAsync(lines: Iterable<string>): AsyncGenerator<string> {
+  yield* lines;
+}
