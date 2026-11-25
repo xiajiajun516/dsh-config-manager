@@ -52,7 +52,12 @@ const CEILINGS: Record<string, number> = {
   'src/client/run-store.ts': 2144,
   // 1481 → 1440（2026-11-21，P1-P4）：分析期会话体检（格式探针 / 逐条比对 / 计划项标记）
   // 下沉到 src/core/session-analyze.ts，纯函数 + 显式入参。
-  'src/core/analyzer.ts': 1440,
+  // 1440 → 1489（2026-11-26，P2 导入内存）：整包不驻留 + 超大条目落盘旁路。+49 行全部是本轮
+  // 修法本体：文件后端分支与峰值复核（loadBundle）、条目落盘与旁路表/分区集合（extractSections）、
+  // analyzeBundle 拆成「临时目录生命周期 + 带旁路的一次分析」（外层 finally 清理 + 适配器守卫）。
+  // 没有可外移的纯逻辑：临时目录生命周期必须贴住「一次 analyzeBundle 调用」，
+  // 旁路表必须与 files[] 同一轮循环产出（外移就得把 archive/临时目录再传两层）。
+  'src/core/analyzer.ts': 1489,
   'src/client/sync/SyncPanel.tsx': 1590,
   // src/cli/actions.ts 不再登记：2026-11-13 审计修复把只读事实层与写入门下沉到
   // src/cli/control-state.ts / src/cli/write-gates.ts，本文件 1610 → 1355 行，已低于 1400 阈值。

@@ -7,7 +7,9 @@
  * Dry Run 保证：analyzeImport / createImportPlan 除读取 ZIP 字节外不做任何系统修改，
  * ZIP 以内存方式解析（不进磁盘），杜绝不可信输入在分析阶段落盘。
  */
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { sha256Hex } from '../utils/hashing.ts';
 import {
@@ -17,7 +19,7 @@ import { MANIFEST_FILE, parseManifest } from '../schema/manifest.ts';
 import {
   CURRENT_SCHEMA_VERSION, canImport, describeVersion, isSupported, isTooNew, needsMigration,
 } from '../schema/versions.ts';
-import { parseZip, type ZipArchive, type ZipSafetyLimits } from '../utils/zip.ts';
+import { openZipFile, parseZip, type ZipArchive, type ZipSafetyLimits } from '../utils/zip.ts';
 import type { BootSafetyReport } from './boot-safety.ts';
 import type { FilesSection, Manifest, SectionId } from '../schema/types.ts';
 import { loadTombstones } from '../schema/tombstones.ts';
@@ -31,7 +33,10 @@ import { extrasGapLines, extrasWriteGate, refusalOutcome } from './extras-import
 import { clearCoverageAuditCache } from './coverage-audit.ts';
 import { compatibilityReasons, computeCompatibility } from './validator.ts';
 import { msgOf, type MsgFunc } from './messages.ts';
-import { ResidentBudget, assertBundleMemory, type BundleMemoryBudget } from './bundle-memory.ts';
+import {
+  EXTERNAL_ENTRY_THRESHOLD, ResidentBudget, assertBundleMemory, assertBundlePeakBytes,
+  estimateStreamedImportPeakBytes, type BundleMemoryBudget,
+} from './bundle-memory.ts';
 import { readFileChunked } from '../utils/fs-read-large.ts';
 import { applyItemResolution } from './conflict-decisions.ts';
 import { workspaceRootMappings } from './import-planning.ts';
@@ -257,18 +262,29 @@ export class Analyzer {
     }
 
     // 1. 选 ZIP（存在性）
-    //    1a 先过内存闸门（只知包字节；声明解压量等 parse 后再判）：不够就在读盘**之前**拒绝，避免 OOM kill。
-    if (identity !== null) assertBundleMemory(identity.size, 0, 0, this.memoryBudget, this.msg, 'import');
-    let raw: Uint8Array;
-    try {
-      raw = await readFileChunked(zipPath);
-    } catch (err) {
-      throw new Error(this.msg('import.readFailed', { zip: zipPath, reason: err instanceof Error ? err.message : String(err) }));
+    //    1a 小包先过内存闸门（只知包字节）：不够就在读盘**之前**拒绝，避免 OOM kill。
+    //    1b 大包走**文件后端**（`openZipFile`）：整包不做 Buffer，改在 parse 后按「小条目 + 单条目」判。
+    const fileBacked = identity !== null && identity.size > EXTERNAL_ENTRY_THRESHOLD;
+    if (!fileBacked && identity !== null) assertBundleMemory(identity.size, 0, 0, this.memoryBudget, this.msg, 'import');
+    let raw: Uint8Array = Buffer.alloc(0);
+    if (!fileBacked) {
+      try {
+        raw = await readFileChunked(zipPath);
+      } catch (err) {
+        throw new Error(this.msg('import.readFailed', { zip: zipPath, reason: err instanceof Error ? err.message : String(err) }));
+      }
     }
-    // 2. 校验 ZIP（安全解析：条目名/数量/体积上限）
-    const archive = this.parseZipFn(raw, this.limits);
-    // 2b 声明解压量已知：真实峰值 = 包字节 + Σ解压（各条目声明的和），再判一次。
-    assertBundleMemory(raw.length, archive.declaredUncompressedTotal, archive.maxEntryUncompressed, this.memoryBudget, this.msg, 'import');
+    // 2. 校验 ZIP（安全解析：条目名/数量/体积上限）。两条后端共用 `parseCentralDirectory`，判据同一套。
+    const archive = fileBacked ? openZipFile(zipPath, this.limits) : this.parseZipFn(raw, this.limits);
+    // 2b 峰值复核：文件后端按 P2 口径（小条目 + 单条目解码），内存后端按整包 + 声明解压量。
+    if (fileBacked) {
+      assertBundlePeakBytes(
+        estimateStreamedImportPeakBytes(archive.entries().map((m) => m.uncompressedSize)),
+        this.memoryBudget, this.msg, 'import',
+      );
+    } else {
+      assertBundleMemory(raw.length, archive.declaredUncompressedTotal, archive.maxEntryUncompressed, this.memoryBudget, this.msg, 'import');
+    }
 
     // 3. manifest
     if (!archive.has(MANIFEST_FILE)) throw new Error(this.msg('import.noManifest'));
@@ -323,7 +339,7 @@ export class Analyzer {
 
   /* ---------------- 第 7 步：分区内容扫描/提取 ---------------- */
 
-  private extractSections(bundle: Bundle): SectionExtraction {
+  private async extractSections(bundle: Bundle, externalDir: string | null): Promise<SectionExtraction> {
     const { archive, manifest } = bundle;
     const sections = new Map<SectionId, unknown>();
     const unsupportedSections: string[] = [];
@@ -331,6 +347,13 @@ export class Analyzer {
     const warnings: string[] = [];
     const knownIds = new Set<string>(SECTION_IDS);
     const resident = new ResidentBudget(this.msg);
+    /** 落盘旁路表：只装「解压后 > 阈值」的条目（内容在临时文件里，`files[].data` 为空） */
+    const externalEntries = new Map<string, { path: string; size: number }>();
+    /** 哪些分区的条目进过旁路表（守卫用：适配器没声明 `supportsExternalEntries` 就硬失败） */
+    const externalSectionIds = new Set<SectionId>();
+    const entrySizes = new Map(archive.entries().map((m) => [m.name, m.uncompressedSize] as const));
+    /** 只有声明 supportsExternalEntries 的分区才落盘；其余保持内存路径（旧行为不变） */
+    const externalizable = new Set(this.adapters.filter((x) => x.supportsExternalEntries === true).map((x) => x.id));
     for (const [sectionId, enabled] of Object.entries(manifest.sections) as [string, boolean][]) {
       if (!enabled) continue;
       // G-01/G-02/G-03：manifest.sections 的键可能来自更新的 DSH（本版本不认识的分区）。
@@ -348,6 +371,18 @@ export class Analyzer {
           if (!name.startsWith(prefix) || name === prefix) continue;
           const rel = name.slice(prefix.length);
           if (rel === '' || rel.endsWith('/')) continue;
+          const declared = entrySizes.get(name) ?? 0;
+          // P2：解压后超过阈值的条目流式落盘（不在内存里留整条）。`files[].data` 置空 +
+          // 旁路表交给适配器；`contentHash` 用流式计算的结果（与内存路径同一个值）。
+          if (externalDir !== null && declared > EXTERNAL_ENTRY_THRESHOLD && externalizable.has(id)) {
+            const dest = path.join(externalDir, `${externalEntries.size}-${sha256Hex(name).slice(0, 12)}.bin`);
+            const { size, sha256 } = await archive.readEntryToFile(name, dest);
+            externalEntries.set(rel, { path: dest, size });
+            externalSectionIds.add(id);
+            resident.add(Math.min(size, EXTERNAL_ENTRY_THRESHOLD));
+            files.push({ relativePath: rel, data: new Uint8Array(0), contentHash: sha256 });
+            continue;
+          }
           const data = archive.readEntry(name);
           resident.add(data.length);
           files.push({ relativePath: rel, data, contentHash: sha256Hex(data) });
@@ -425,13 +460,35 @@ export class Analyzer {
     if (unsupportedSections.length > 0) {
       warnings.push(this.msg('import.unsupportedSections', { sections: unsupportedSections.join(', ') }));
     }
-    return { sections, unsupportedSections, unsupportedVersions, warnings };
+    return { sections, unsupportedSections, unsupportedVersions, warnings, externalEntries, externalSectionIds };
   }
 
   private async analyzeBundle(bundle: Bundle): Promise<AnalyzedBundle> {
-    const extraction = this.extractSections(bundle);
+    // P2：文件后端的归档没有整包 Buffer，但大条目要落盘 —— 临时目录**按调用**创建，
+    // 成功或失败都在 finally 里整体删除（旁路文件不得跨调用存活：`verifiedBundles` 会缓存 Bundle）。
+    const externalDir = bundle.archive.isFileBacked
+      ? await fs.mkdtemp(path.join(os.tmpdir(), `dcm-import-${randomBytes(6).toString('hex')}-`))
+      : null;
+    try {
+      return await this.analyzeBundleWith(bundle, externalDir);
+    } finally {
+      if (externalDir !== null) await fs.rm(externalDir, { recursive: true, force: true });
+    }
+  }
+
+  private async analyzeBundleWith(bundle: Bundle, externalDir: string | null): Promise<AnalyzedBundle> {
+    const extraction = await this.extractSections(bundle, externalDir);
     const { sections } = extraction;
     const { manifest } = bundle;
+
+    // 守卫：包里有落盘旁路条目，而目标适配器没声明 `supportsExternalEntries` ⇒ 硬失败。
+    // 绝不能静默把空 `data` 当内容写出去（那等于丢文件，且结果看起来「成功」）。
+    for (const id of extraction.externalSectionIds ?? []) {
+      const adapter = this.adapters.find((a) => a.id === id);
+      if (adapter?.supportsExternalEntries !== true) {
+        throw new Error(this.msg('import.externalEntryUnsupported', { section: id }));
+      }
+    }
 
     const importCtx: ImportContext = {
       manifest,
@@ -443,6 +500,9 @@ export class Analyzer {
       secretInputs: {},
       log: this.ctx.log,
       msg: this.msg,
+      ...(extraction.externalEntries !== undefined && extraction.externalEntries.size > 0
+        ? { externalEntries: extraction.externalEntries }
+        : {}),
     };
 
     const adapterItems: PlanItem[] = [];

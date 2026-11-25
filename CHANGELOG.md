@@ -28,6 +28,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+### 🔧 变更 · Changed
+
+- 大备份导入不再把整包解压进内存：超过 64 MiB 的条目改为流式解压并落临时文件，导入结束自动删除；单条目 2 GiB 包的导入内存峰值从约 10.5 GiB 降到数百 MiB 量级。
+  Large imports no longer hold the whole archive and its entries in memory: entries above 64 MiB are streamed to temporary files and removed when the import ends, so a bundle with one 2 GiB entry peaks at hundreds of MiB instead of ~10.5 GiB.
+
 ### 🆕 新增 · Added
 
 - 导出会话日志时按 4 MiB 明文块重打包（首帧逐字节原样、其余重编码），同样的历史对话占的 ZIP 体积大约减半；压不动或形状不可判的日志原样保留并附一条告警，降级的还会逐条说明原因并点名到具体文件。

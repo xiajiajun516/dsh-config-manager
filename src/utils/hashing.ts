@@ -39,6 +39,27 @@ export function buildChecksums(entries: { name: string; data: Uint8Array }[]): R
   return checksums;
 }
 
+/**
+ * 同一判据的「摘要已在手」版本：调用方（文件后端归档）能流式算出 SHA-256，
+ * 就不必为了校验把整条目再读成 Buffer —— 2 GiB 条目在这里会白占 2 GiB。
+ * 语义与 `verifyChecksums` 逐字等价（同样的 missing / mismatches / ok）。
+ */
+export function verifyChecksumsByDigest(
+  digests: ReadonlyMap<string, string>,
+  checksums: Record<string, string>,
+): ChecksumVerifyResult {
+  const mismatches: string[] = [];
+  const missing: string[] = [];
+  for (const [relPath, expected] of Object.entries(checksums)) {
+    const actual = digests.get(relPath);
+    if (actual === undefined) {
+      missing.push(relPath);
+      continue;
+    }
+    if (actual !== expected) mismatches.push(relPath);
+  }
+  return { ok: mismatches.length === 0 && missing.length === 0, mismatches, missing };
+}
 export interface ChecksumVerifyResult {
   ok: boolean;
   mismatches: string[];

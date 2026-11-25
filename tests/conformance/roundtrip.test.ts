@@ -1109,9 +1109,16 @@ function methodBody(src: string, signature: string): string | null {
  * 用例会把它套在 3 份**突变副本**上自证（突变必须被判违规），否则它只是装饰。 */
 function relativePathConsequenceViolations(src: string): string[] {
   const out: string[] = [];
-  const body = methodBody(src, 'async analyzeBundle(');
+  // 接线本体可以从 `analyzeBundle` 抽到 `analyzeBundleWith`（P2：临时目录 try/finally 包一层），
+  // 但两层都在同一文件内、且外层必须真的调用它 —— 否则守卫会变成「只要函数还在就算过」。
+  const outer = methodBody(src, 'async analyzeBundle(');
+  const body = methodBody(src, 'async analyzeBundleWith(') ?? outer;
   if (body === null) {
     return ['找不到 analyzeBundle 方法体（改名/移动即红灯）'];
+  }
+  if (methodBody(src, 'async analyzeBundleWith(') !== null && outer !== null
+    && !outer.includes('analyzeBundleWith(')) {
+    out.push('analyzeBundle 不再调用 analyzeBundleWith ⇒ 校验接线成了孤儿');
   }
   const iValidate = body.indexOf('adapter.validate(data, this.msg)');
   const iIssue = body.indexOf("adapterIssues.push(this.msg('import.adapterValidationIssue'");

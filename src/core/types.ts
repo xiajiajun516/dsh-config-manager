@@ -898,7 +898,21 @@ export interface PlanItem {
 
 /** applyItem 结果。warning=true 表示“未应用但属非致命”（如目标路径不可达/需人工映射），
  * 引擎记为警告、不触发失败回滚（§34.17 单项失败不拖垮整体）。 */
-export interface ApplyResult { ok: boolean; message?: string; needsRestart?: boolean; warning?: boolean; }
+export interface ApplyResult {
+  ok: boolean;
+  message?: string;
+  needsRestart?: boolean;
+  warning?: boolean;
+  /**
+   * 失败类别（issue #154 的结构化归因；**可选，缺省 = 适配器没给出类别，引擎不猜**）。
+   *
+   * 只有真正「尝试了但没生效」的分支才该带它，例如插件通道的
+   * `'plugin-install'` / `'plugin-update'`；其它 warning（目标不可达、需人工映射）
+   * 没有稳定类别，保持省略。引擎把它原样带到 `ExecutedItem.category` →
+   * `ImportIneffectiveItem.category`，供上层按类别分句，而不是让用户数同质告警。
+   */
+  category?: string;
+}
 
 /* ---------------- 三段式输入输出 ---------------- */
 
@@ -1082,6 +1096,8 @@ export interface ExecutedItem {
   /** 用户主动跳过（导入中点击「跳过当前插件」）：status 为 skipped 且此标记为 true。
    * 结果页据此区分「用户跳过」与「引擎跳过」，并提供重试入口。 */
   skippedByUser?: boolean;
+  /** 失败类别（透传自 `ApplyResult.category`；缺省 = 该项所属适配器没给出类别） */
+  category?: string;
 }
 
 /**
@@ -1104,6 +1120,22 @@ export interface ImportIneffectiveItem {
   adapter: string;
   /** 如实原因（已含可复制的手动修复提示） */
   message?: string;
+  /**
+   * 失败类别（issue #154）：插件通道用 `'plugin-install'` / `'plugin-update'` /
+   * `'plugin-remove'`；缺省 = 适配器没给出类别（不猜、不按 itemId 前缀推导）。
+   *
+   * 上层据此把「N 条同质告警」折成「N 个安装失败、N 个更新失败」，
+   * 并让「部分应用不得回推」有稳定判据（谁没落地、落的是哪一类）。
+   */
+  category?: string;
+  /**
+   * 该项**真正所属的分区 id**（issue #154）：插件项恒为 `'plugins'`。
+   *
+   * 必须与 `adapter` 分开：`adapter` 是展示字符串（插件项取到的是 `'plugin'`），
+   * 不能当分区 id 用（`plugin` 不是 `SectionId`）。这里取「当前正在执行的那个适配器」
+   * 的 `id`，不从 `itemId` 前缀猜。
+   */
+  sectionId?: SectionId;
 }
 
 export interface ImportResult {
@@ -1170,6 +1202,16 @@ export interface ImportContext {
   log: Logger;
   /** 消息翻译器（analyzer 注入；适配器用它生成计划项描述/校验/结果消息） */
   msg: MsgFunc;
+  /**
+   * 超大文件条目的**落盘旁路表**：ZIP 内相对路径 → 已解压到临时目录的文件。
+   *
+   * 只由 analyzer 在「文件后端 + 条目 > EXTERNAL_ENTRY_THRESHOLD」时注入；sync / export
+   * 永不经过它。适配器**必须**先声明 `supportsExternalEntries` 才能拿到它；拿到后
+   * `files[].data` 是空字节（内容在盘上），只能用 `path` 做流式比对 / `copyFile` 落盘。
+   * 临时文件的生命周期 = 一次 `analyzeImport` / `createImportPlan` / `executeImportPlan` 调用，
+   * 调用结束（含失败）由 analyzer 整体删除。
+   */
+  externalEntries?: ReadonlyMap<string, { path: string; size: number }>;
   /**
    * 执行日志回调（executeImportPlan 注入；适配器在发出子进程命令等动作时调用）。
    * 行文本只允许非敏感内容（命令/操作摘要），绝不写入密钥/密码/补录值；
@@ -1435,6 +1477,15 @@ export interface ConfigAdapter<TSection = unknown> {
    * （`corrupt session log … header id and cwd identify …`，issue #45 ④ 实测）。
    */
   readonly fileCollection?: boolean;
+
+  /**
+   * 可选：本适配器**理解** `ImportContext.externalEntries`（超大条目已落盘、`files[].data` 为空）。
+   *
+   * 为什么是显式开关而不是约定：analyzer 无法知道适配器会不会把空 `data` 当内容写出去
+   * （那等于静默丢文件）。因此只有打开它的适配器才会收到旁路表；包里有超大条目、而对应
+   * 适配器没打开 ⇒ analyzer **硬失败**（`import.externalEntryUnsupported`），绝不静默降级。
+   */
+  readonly supportsExternalEntries?: boolean;
 
   /** 读取当前 DSH 该类别配置 → 导出数据（无秘密值）。
    *  实现方应尊重 `options.includeItems?.[this.id]`（条目级选择，见 adapters/units.ts）。 */

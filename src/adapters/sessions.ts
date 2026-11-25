@@ -64,6 +64,14 @@ export class SessionsAdapter extends FileCollectionAdapter {
   readonly baseDir = 'sessions';
 
   /**
+   * 不接管落盘旁路（P2 起 analyzer 会把超大条目落到临时文件，只交给声明支持的分区）。
+   * 本适配器的分析要读**整份日志字节**（首帧 header、逐行比对、cwd），改成流式是另一件事；
+   * 声明 false ⇒ analyzer 对 sessions 分区保持内存路径（行为与 P2 之前完全一致），
+   * 不会把空 data 当内容写出去。
+   */
+  override readonly supportsExternalEntries: boolean = false;
+
+  /**
    * 单元 = `<projectKey>/<sessionId>`。
    *
    * 不能用基类默认的「首个路径段」——那会把**整个项目的所有会话**捆成一个单元，

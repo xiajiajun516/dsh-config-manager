@@ -111,6 +111,62 @@ export function assertBundleMemory(
 }
 
 /**
+ * 超大条目落盘阈值：解压后超过它的文件条目**流式落盘**，不整条驻留内存。
+ *
+ * 为什么是 64 MiB：与 `VERIFIED_CACHE_MAX_ARCHIVE_BYTES`（64 MiB）同量级 —— 小包/小文件仍走
+ * 内存路径（零临时文件、零落盘开销），只有真正会撑爆峰值的大条目才落盘。
+ */
+export const EXTERNAL_ENTRY_THRESHOLD = 64 * 1024 * 1024;
+
+/**
+ * 流式导入峰值（P2 口径，整包不驻留 + 大条目落盘之后）：
+ *   常驻 = 仍在内存里的小条目 + 单条目解码的压缩输入/输出并存 + 若干 I/O 块。
+ *
+ * 与旧口径的区别：旧口径把 `B`（整包字节）和**全部** ΣU 都算成常驻 —— P2 之后整包不再是
+ * Buffer、大条目也不再驻留，再按旧口径算就会把合法的 2 GiB 单条目包误拒（实测 F12 复现）。
+ * `EXTERNAL_ENTRY_THRESHOLD` 以上的条目按「落盘 + 一块流式缓冲」计，不再按解压体积计。
+ */
+export function estimateStreamedImportPeakBytes(entrySizes: Iterable<number>): number {
+  let small = 0;
+  let maxEntry = 0;
+  for (const size of entrySizes) {
+    if (!Number.isFinite(size) || size <= 0) continue;
+    if (size > maxEntry) maxEntry = size;
+    if (size <= EXTERNAL_ENTRY_THRESHOLD) small += size;
+  }
+  // 小条目解码时压缩输入与解压输出并存（×2）；大条目只剩一块流式缓冲（再计 4 块做 I/O 余量）。
+  return small + Math.min(maxEntry, EXTERNAL_ENTRY_THRESHOLD) * 2 + 4 * 64 * 1024 * 1024;
+}
+
+/**
+ * 导出峰值（P2 之后仍是「收集数据 + deflate 输出并存」）：
+ *   `已收集字节 + 最大单文件字节` —— `writeZip` 逐条 `deflateRawAsync`，压缩输出与原始条目同时驻留。
+ *
+ * 为什么不带 `BUNDLE_MEMORY_SINGLE_ENTRY_FACTOR`：那个 3.5 是**导入侧单条目解码**的拟合系数；
+ * 导出侧复用它会误拒合法导出（实测 2 GiB 单条目：估算 11264 MiB > 上限 9747 MiB）。
+ */
+export function estimateExportPeakBytes(collectedBytes: number, maxEntryBytes: number): number {
+  const collected = Number.isFinite(collectedBytes) && collectedBytes > 0 ? collectedBytes : 0;
+  const maxEntry = Number.isFinite(maxEntryBytes) && maxEntryBytes > 0 ? maxEntryBytes : 0;
+  return collected + maxEntry;
+}
+
+/** 判据 + 抛错（峰值已由调用方算好时用，例如导出侧与文件后端的导入侧）。 */
+export function assertBundlePeakBytes(
+  peakBytes: number,
+  budget: BundleMemoryBudget | undefined,
+  msg: MsgFunc,
+  kind: 'import' | 'export',
+): void {
+  const freeBytes = budget?.freeBytes ?? os.freemem();
+  const ratio = budget?.ratio ?? BUNDLE_MEMORY_HEADROOM_RATIO;
+  const limitBytes = Math.max(0, freeBytes) * ratio;
+  if (peakBytes > limitBytes) {
+    throw bundleMemoryError({ peakBytes, freeBytes, limitBytes, ratio }, msg, kind);
+  }
+}
+
+/**
  * 把 verdict 变成用户可读错误（分卷建议 + 三个数字，便于用户自己判断该缩多少）。
  */
 export function bundleMemoryError(verdict: BundleMemoryVerdict, msg: MsgFunc, kind: 'import' | 'export'): Error {

@@ -31,7 +31,15 @@ export interface SectionExtraction {
   unsupportedVersions: { section: SectionId; version: number }[];
   /** 提取期产生的分区级告警（未知分区汇总 + 版本过高被跳过） */
   warnings: string[];
+  /**
+   * P2 落盘旁路表：相对路径 → 临时文件（解压后 > 阈值的大条目，`files[].data` 为空）。
+   * 生命周期 = 一次 analyzeBundle 调用；调用结束（含失败）由 analyzer 删除临时目录。
+   */
+  externalEntries?: Map<string, { path: string; size: number }>;
+  /** 进过旁路表的分区 id（守卫：适配器必须声明 `supportsExternalEntries`） */
+  externalSectionIds?: Set<SectionId>;
 }
+
 
 /** 包 + 提取结果 + 一次性分析事实（会话格式 / 会话比对 / 适配器计划项）。 */
 export interface AnalyzedBundle extends Bundle {

@@ -189,3 +189,13 @@
   - 老包不变（同上脚本）：含**真实** `session.v4.jsonl.zstd`（518,383 B，来自本机 `~/.dsh/sessions`）的 5 条目包，DEFAULT 与 BUNDLE 读出的 `names()+sha256` 逐条相同，`analyzeImport` 结果（`JSON.stringify` 全等）与 `sectionsInZip=['settings','skills','sessions']` 一致；同一真实会话同源导出后再次 `createImportPlan` 判 `Skip`（「已一致」）、`estimatedSessions` 0、零写入。
 - **跨版本（已知限制）**：>256 MiB 的新包在旧版（≤0.13.0）会被拒——先 413，即便绕过上传闸仍撞读侧限额；老包在新版本照旧可用（体积本就落在两套限额内）。已写进 `docs/contracts/bundle-format-v1.md` §1.3。
 - **测试面**：`tests/bundle-limits-wiring.test.ts`（8）、`tests/route-timeout-parity.test.ts`（3）、`src/routes/import-upload-limit.test.ts`（2）、`src/core/bundle-memory.test.ts`（9）、`src/utils/zip.test.ts`（BUNDLE 常量/三道读闸/重读只计一次）、`src/utils/hashing.test.ts`（分块=一次性；`DCM_BIG_HASH=1` 门控 2 GiB+1）、`src/utils/fs-read-large.test.ts`（分块读等值/变大/变小/ENOENT）、`src/adapters/file-collection.test.ts`（2 GiB 三档边界）、`src/utils/zstd-repack.test.ts`（边界改为注入式，零大缓冲）、`tests/core/exporter.test.ts`（E-13 两分区合计超限 ⇒ 写盘前失败）。
+
+### P2：整包不驻留 + 超大条目落盘旁路（2026-11-26）
+
+- **动机（实测）**：单条目 2 GiB 的包，导入峰值 RSS 10 548.3 MiB = 整包 Buffer 2 GiB + 条目解压 2 GiB + 明文与行数组 ≈6.5 GiB（`decodeLogText` 一份 7 GiB 字符串 + `canonicalEventLines` 再产 7 GiB 数组）。P1（`dfdbd2a7`）先把会话比对改成流式（`src/core/session-stream.ts`：`iterateCanonicalLines` + `compareEventStreamsStreaming`），不再同时持有两份明文。
+- **P2 做法**（`perf(import): 整包不驻留 + 超大条目落盘旁路`）：
+  - `src/utils/zip.ts` 新增 `openZipFile(path)` —— 只读尾窗 EOCD + 中央目录，整包不进内存；`readEntryStream` / `readEntryToFile` / `readEntryDigest` 三个流式入口共用 `inflateEntry`（逐块 size/CRC/sha256，超 `maxSingleBytes` 立即抛）。内存后端与文件后端共用 `parseCentralDirectory` 与 `acceptMeta`，判据与文案同一套。
+  - `src/core/analyzer.ts`：`identity.size > EXTERNAL_ENTRY_THRESHOLD`（64 MiB）走文件后端；`extractSections` 把**声明解压 > 64 MiB 且分区适配器声明 `supportsExternalEntries`** 的条目 `readEntryToFile` 到 `tmpdir()/dcm-import-<rand>/`，`files[].data` 置空、`contentHash` 用流式结果，路径进 `ImportContext.externalEntries`。临时目录在 `analyzeBundle` 的 `finally` 里整体删除（成功/失败都删）。
+  - `file-collection.ts`：比对只看 `contentHash`（本机侧按尺寸短路，再算哈希），写盘用 `fs.copyFile`；宿主门面没有真实路径/复制失败时退回 `writeFile(await readFile(external))`。
+  - **会话分区不接管旁路**（`SessionsAdapter.supportsExternalEntries = false`）：它的分析要读整份日志字节（首帧 header、逐行比对、cwd），改成流式是另一件事；声明 false ⇒ 该分区保持 P1 的内存路径，绝不会把空 `data` 当内容写出去。守卫仍在：若某分区进了旁路而适配器没声明支持，`analyzeBundle` 直接报 `import.externalEntryUnsupported`（宁失败不丢文件）。
+- **峰值口径**：`estimateStreamedImportPeakBytes` = 小条目(< 阈值)总和 + `min(最大条目, 阈值) × 2` + 4×64 MiB 余量；导出侧 `estimateExportPeakBytes` = 已收集字节 + 最大单文件（deflate 输出同量级），**不再乘 3.5** —— F13 的 3.5 是「单条目解码时压缩输入+输出同时驻留」的导入口径，复用到导出会把合法的 2 GiB 单条目导出误拒（实测 11 264 MiB > 9 747 MiB 上限）。

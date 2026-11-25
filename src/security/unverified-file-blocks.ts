@@ -14,7 +14,7 @@
 import { SECTION_FILE_PREFIXES } from '../schema/config.ts';
 import { CHECKSUMS_FILE, MANIFEST_FILE } from '../schema/manifest.ts';
 import { parseJsonSafe } from '../utils/json.ts';
-import { verifyChecksums } from '../utils/hashing.ts';
+import { verifyChecksums, verifyChecksumsByDigest } from '../utils/hashing.ts';
 import type { ChecksumVerifyResult } from '../utils/hashing.ts';
 import { UNVERIFIED_FILE_ENTRY_CODE, UNVERIFIED_FILE_ENTRY_KEY, unverifiedEntries } from './integrity.ts';
 import type { SectionId } from '../schema/types.ts';
@@ -137,6 +137,8 @@ export interface IntegrityArchive {
   names(): string[];
   readEntryText(name: string): string;
   readEntryAsync(name: string): Promise<Uint8Array>;
+  /** 可选：文件后端能流式算摘要（P2）。有它时不必把条目整段读进内存。 */
+  readEntryDigest?(name: string): Promise<{ size: number; sha256: string }>;
 }
 
 export interface ArchiveIntegrityScan {
@@ -168,17 +170,31 @@ export async function scanArchiveIntegrity(archive: IntegrityArchive, text: MsgF
   if (table === null || Object.keys(table).length === 0) warnings.push(text('import.checksumsMissing'));
   let checksums: ChecksumVerifyResult = { ok: true, mismatches: [], missing: [] };
   if (table !== null && Object.keys(table).length > 0) {
-    const entries = new Map<string, Uint8Array>();
-    // 异步解压：这是全仓唯一逐条解压全部条目的地方（`inflateRawSync` 会整段阻塞事件循环）。
-    for (const name of names) {
-      if (name === MANIFEST_FILE || name === CHECKSUMS_FILE) continue;
-      try {
-        entries.set(name, await archive.readEntryAsync(name));
-      } catch {
-        entries.delete(name); // 损坏条目在完整性阶段即失败（最终体现为 missing）
+    // 文件后端优先用流式摘要（P2）：2 GiB 条目在完整性阶段也不再整段驻留。
+    if (typeof archive.readEntryDigest === 'function') {
+      const digests = new Map<string, string>();
+      for (const name of names) {
+        if (name === MANIFEST_FILE || name === CHECKSUMS_FILE) continue;
+        try {
+          digests.set(name, (await archive.readEntryDigest(name)).sha256);
+        } catch {
+          digests.delete(name); // 损坏条目在完整性阶段即失败（最终体现为 missing）
+        }
       }
+      checksums = verifyChecksumsByDigest(digests, table);
+    } else {
+      const entries = new Map<string, Uint8Array>();
+      // 异步解压：这是全仓唯一逐条解压全部条目的地方（`inflateRawSync` 会整段阻塞事件循环）。
+      for (const name of names) {
+        if (name === MANIFEST_FILE || name === CHECKSUMS_FILE) continue;
+        try {
+          entries.set(name, await archive.readEntryAsync(name));
+        } catch {
+          entries.delete(name); // 损坏条目在完整性阶段即失败（最终体现为 missing）
+        }
+      }
+      checksums = verifyChecksums(entries, table);
     }
-    checksums = verifyChecksums(entries, table);
   }
   // 反向覆盖只出条目名，文案统一由 analyzeImport 发一条（RV1-F11：同一事实不重复告警）。
   const unverified = scanUnverifiedEntries(names, table);

@@ -11,6 +11,9 @@
  * 放不下的单元**整块**剔除并写进告警（见 export()）。覆盖 skills / agentPresets / sessions；
  * agentInstructions（单文件 AGENTS.md）与 self（白名单配置小文件）各自覆写 export，不在本闸门射程内。
  */
+import fsSync from 'node:fs';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { sha256Hex } from '../utils/hashing.ts';
 import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
@@ -28,6 +31,7 @@ import type {
 } from '../core/types.ts';
 import { defaultUnitId, unitAllowed, unitsFromEntries, unitsFromFiles } from './units.ts';
 import { validateJsonSection } from './json-section.ts';
+import { sectionFileRoot } from '../core/backup.ts';
 
 /**
  * 文件类分区导出的**单分区累计字节闸门**：分区内文件内容合计放不下的单元整块剔除（见 export()）。
@@ -73,6 +77,13 @@ function formatBytes(bytes: number): string {
 export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSection> {
   /** 文件集合：`relativePath` 是身份而非配置 → 永不被导入时的前缀映射改写（见 ConfigAdapter.fileCollection） */
   readonly fileCollection = true;
+  /**
+   * P2：接受「超大条目落盘旁路」（`ImportContext.externalEntries`）。
+   *
+   * 文件类分区的身份就是字节（相对路径 + SHA-256）：比对可流式计算、写盘可 `copyFile`，
+   * 全程不需要把整条内容放进内存。JSON / patch 类分区要解析内容，拿不到字节就没法工作 ⇒ 保持关闭。
+   */
+  readonly supportsExternalEntries: boolean = true;
   abstract readonly id: SectionId;
   abstract readonly displayName: string;
   abstract readonly defaultIncluded: boolean;
@@ -419,6 +430,44 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
         });
         continue;
       }
+      // P2：超大条目已落盘（`file.data` 为空），比对改走盘上文件 —— 尺寸先判，
+      // 只有尺寸相等才读回本机文件算精确哈希（不相等已经能判 Conflict，不必花一次全量读）。
+      const external = ctx.externalEntries?.get(file.relativePath);
+      if (external !== undefined) {
+        let localSize: number | null = null;
+        try {
+          const probe = path.join(this.baseDir, file.relativePath);
+          localSize = ctx.target.fs.statSize !== undefined
+            ? await ctx.target.fs.statSize(probe)
+            : (await ctx.target.fs.readFile(probe)).byteLength;
+        } catch (error) {
+          if (!isENOENT(error)) {
+            items.push({
+              id, unitId, kind: 'Error', adapter: this.id,
+              description: msg('adapter.fileUnreadable', { type: this.displayName, path: file.relativePath, code: errnoCodeOf(error) ?? 'EIO' }),
+              severity: 'error',
+            });
+            continue;
+          }
+          localSize = null;
+        }
+        if (localSize === null) {
+          items.push({
+            id, unitId, kind: 'Create', adapter: this.id,
+            description: msg('adapter.fileCreate', { type: this.displayName, path: file.relativePath }), severity: 'info',
+            target: { adapter: this.id, ref: file.relativePath },
+          });
+        } else if (localSize !== external.size || sha256Hex(await ctx.target.fs.readFile(path.join(this.baseDir, file.relativePath))) !== file.contentHash) {
+          items.push({
+            id, unitId, kind: 'Conflict', adapter: this.id,
+            description: msg('adapter.fileDiff', { path: file.relativePath }), severity: 'warning',
+            target: { adapter: this.id, ref: file.relativePath },
+          });
+        } else {
+          items.push({ id, unitId, kind: 'Skip', adapter: this.id, description: msg('adapter.fileSame', { path: file.relativePath }), severity: 'info' });
+        }
+        continue;
+      }
       let current: Uint8Array | null = null;
       try {
         current = await ctx.target.fs.readFile(path.join(this.baseDir, file.relativePath));
@@ -477,6 +526,23 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
     const data = ctx.sections.get(this.id) as FilesSection | undefined;
     const file = data?.files.find((f) => f.relativePath === ref);
     if (!file) return { ok: false, message: msg('adapter.dataMissingFile', { ref }) };
+    const external = ctx.externalEntries?.get(ref);
+    if (external !== undefined) {
+      // P2：内容在临时文件里（`file.data` 为空）。宿主门面没有流式写口，因此优先用真实路径
+      // `copyFile`（不把整条读进内存）；拿不到真实路径或复制失败时退回 `writeFile`（行为与改造前一致）。
+      const root = sectionFileRoot(this.id) === 'osHome' ? (ctx.target.osHomeDir ?? os.homedir()) : ctx.target.homeDir;
+      const absolute = path.join(root, this.baseDir, ref);
+      if (fsSync.existsSync(root)) {
+        try {
+          await fs.copyFile(external.path, absolute);
+          return { ok: true };
+        } catch {
+          // 落到下面：门面写入（含测试用的内存 fs）
+        }
+      }
+      await ctx.target.fs.writeFile(path.join(this.baseDir, ref), await fs.readFile(external.path));
+      return { ok: true };
+    }
     await ctx.target.fs.writeFile(path.join(this.baseDir, ref), file.data);
     return { ok: true };
   }
