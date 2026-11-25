@@ -10,16 +10,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > the build fails fast if the section is missing, so you cannot forget to update it.
 >
 > **条目落位（按改动性质分组）**：新条目一律先写进 `## [Unreleased]`，并放进对应分组 ——
-> `### 🆕 新增 · Added` / `### 🔧 变更 · Changed` / `### 🔧 变更 · Changed
-
-- 备份整包上限从 256 MiB 提高到 2 GiB：一次导出就能覆盖更大的会话与附加文件，导入端按同一套限额接收；超出本机可用内存时会提前说明需要多少内存并建议分卷，而不是让导出跑到一半失败。
-  Whole-backup size limit is raised from 256 MiB to 2 GiB: one export now covers much larger sessions and extra files, and import accepts them on the same limits; when memory would not be enough, it says how much is needed and suggests splitting the export instead of failing halfway.
-- 大包与慢盘下的导出/导入等待上限从 5 分钟放宽到 15 分钟（客户端与宿主同值），分钟级的操作不再被界面提前判死。
-  The waiting limit for export/import under large bundles and slow disks is raised from 5 to 15 minutes (client and host kept identical), so minute-scale operations are no longer cut off early by the UI.
-- 会话日志重打包的单文件阈值提高到 512 MiB：更大的单条日志也能享受体积减半，仍然超出时照样原样保留、不丢数据。
-  The per-file threshold for session-log repacking is raised to 512 MiB, so larger single logs also get the size reduction; anything still over the limit is kept as-is with no data loss.
-
-### 🐛 修复 · Fixed`（`🗑️ 移除 · Removed` / `🔐 安全 · Security` 同理）；
+> `### 🆕 新增 · Added` / `### 🔧 变更 · Changed` / `### 🐛 修复 · Fixed`（`🗑️ 移除 · Removed` / `🔐 安全 · Security` 同理）；
 > 没有内容的分组**不写标题**。已发布的历史版本段保留当时写法，不回改。
 >
 > **一句话一条**：一条 = **一个用户能看懂的更新或修复**（中文一行 + 英文缩进续行），只写「现在能做什么 / 不再怎样」；
@@ -54,6 +45,15 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   On import, extras entries that structurally cannot be written (key collisions, paths escaping the home directory, illegal names, out-of-bound links) are shown as a read-only list with no control at all; targets that change boot behavior or carry executable scripts (boot config, `.env`, keys, plugin manifests with scripts, bat/cmd/ps1/exe) are skipped by default and written only after per-item confirmation, while other conflicts still support batch decisions.
 - 导入结果页尾部新增「还有这些没到位」清单：需要重启才生效的插件、需要重填的凭据、需要手工安装的外部工具与插件、只做了部分覆盖或目标机已有同名内容的条目都逐条列出；有缺口时不再显示「全部完成，无需额外处理」。
   The import result page now ends with an "still outstanding" list naming what needs a restart, credentials to re-enter, external tools and plugins to install by hand, and items only partially covered or already present on this machine; when anything is outstanding, "All done — nothing else to handle" no longer appears.
+
+### 🔧 变更 · Changed
+
+- 备份整包上限从 256 MiB 提高到 2 GiB：一次导出就能覆盖更大的会话与附加文件，导入端（界面、导入执行、agent 的导入计划/执行）按同一套限额接收；超出本机可用内存时会提前说明需要多少内存并建议分卷，而不是让导出跑到一半失败。
+  Whole-backup size limit is raised from 256 MiB to 2 GiB: one export now covers much larger sessions and extra files, and every import path accepts them on the same limits (UI, import execution, and the agent's import plan/apply); when memory would not be enough, it says how much is needed and suggests splitting the export instead of failing halfway.
+- 大包与慢盘下的等待上限从 5 分钟放宽到 15 分钟：导出两侧同值（宿主超时后仍等后台写到盘上再清理，不会留下半个文件）；导入由客户端兜底 15 分钟、宿主不设墙钟（可随时取消），只读的导入检查也给了 15 分钟。分钟级的操作不再被界面提前判死。
+  The waiting limit under large bundles and slow disks is raised from 5 to 15 minutes: export uses the same value on both sides (after a host-side timeout it still waits for the background write to land before cleaning up, so no half file is left behind); import is bounded by the client's 15 minutes while the host deliberately sets no wall clock (it stays cancellable), and the read-only import checks also get 15 minutes. Minute-scale operations are no longer cut off early by the UI.
+- 会话日志重打包的单文件阈值提高到 512 MiB：更大的单条日志也能享受体积减半，仍然超出时照样原样保留、不丢数据。
+  The per-file threshold for session-log repacking is raised to 512 MiB, so larger single logs also get the size reduction; anything still over the limit is kept as-is with no data loss.
 
 ### 🐛 修复 · Fixed
 

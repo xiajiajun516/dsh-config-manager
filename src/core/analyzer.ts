@@ -31,7 +31,8 @@ import { extrasGapLines, extrasWriteGate, refusalOutcome } from './extras-import
 import { clearCoverageAuditCache } from './coverage-audit.ts';
 import { compatibilityReasons, computeCompatibility } from './validator.ts';
 import { msgOf, type MsgFunc } from './messages.ts';
-import { bundleMemoryError, bundleMemoryVerdict, type BundleMemoryBudget } from './bundle-memory.ts';
+import { ResidentBudget, assertBundleMemory, type BundleMemoryBudget } from './bundle-memory.ts';
+import { readFileChunked } from '../utils/fs-read-large.ts';
 import { applyItemResolution } from './conflict-decisions.ts';
 import { workspaceRootMappings } from './import-planning.ts';
 import {
@@ -256,21 +257,18 @@ export class Analyzer {
     }
 
     // 1. 选 ZIP（存在性）
+    //    1a 先过内存闸门（只知包字节；声明解压量等 parse 后再判）：不够就在读盘**之前**拒绝，避免 OOM kill。
+    if (identity !== null) assertBundleMemory(identity.size, 0, this.memoryBudget, this.msg, 'import');
     let raw: Uint8Array;
-    //    1a 先过内存闸门：整包上限 2 GiB 时最坏驻留 ≈ 2 × 包字节（整包 Buffer + 解压数据），
-    //    空闲内存不够就必须在 readFile **之前**拒绝 —— 否则进程被 OOM kill，用户看不到任何错误。
-    //    stat 失败（identity === null）不在这里判：交给下面 readFile 给出它自己的精确错误。
-    if (identity !== null) {
-      const verdict = bundleMemoryVerdict(identity.size, this.memoryBudget);
-      if (verdict !== null) throw bundleMemoryError(verdict, this.msg, 'import');
-    }
     try {
-      raw = await fs.readFile(zipPath);
+      raw = await readFileChunked(zipPath);
     } catch (err) {
       throw new Error(this.msg('import.readFailed', { zip: zipPath, reason: err instanceof Error ? err.message : String(err) }));
     }
     // 2. 校验 ZIP（安全解析：条目名/数量/体积上限）
     const archive = this.parseZipFn(raw, this.limits);
+    // 2b 声明解压量已知：真实峰值 = 包字节 + Σ解压（各条目声明的和），再判一次。
+    assertBundleMemory(raw.length, archive.declaredUncompressedTotal, this.memoryBudget, this.msg, 'import');
 
     // 3. manifest
     if (!archive.has(MANIFEST_FILE)) throw new Error(this.msg('import.noManifest'));
@@ -332,6 +330,7 @@ export class Analyzer {
     const unsupportedVersions: { section: SectionId; version: number }[] = [];
     const warnings: string[] = [];
     const knownIds = new Set<string>(SECTION_IDS);
+    const resident = new ResidentBudget(this.msg);
     for (const [sectionId, enabled] of Object.entries(manifest.sections) as [string, boolean][]) {
       if (!enabled) continue;
       // G-01/G-02/G-03：manifest.sections 的键可能来自更新的 DSH（本版本不认识的分区）。
@@ -350,6 +349,7 @@ export class Analyzer {
           const rel = name.slice(prefix.length);
           if (rel === '' || rel.endsWith('/')) continue;
           const data = archive.readEntry(name);
+          resident.add(data.length);
           files.push({ relativePath: rel, data, contentHash: sha256Hex(data) });
         }
         sections.set(id, { version: 1, files });

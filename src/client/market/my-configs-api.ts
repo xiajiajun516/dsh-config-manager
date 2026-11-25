@@ -36,7 +36,7 @@ export type { DeleteResult, ListingStatusResponse, MyItemEntry, MyRepoForm, Uplo
 /** 「我的配置」端点常量：**唯一来源** = `common/routes.ts`（W4 单点化），此处重导出保持导入面。 */
 export { MY_CONFIGS_API };
 
-/** 「我的配置」请求选项（长操作 5 分钟；超时文案沿用缺省 `error.requestTimeout`（语境中立的通用超时，按秒插值））。 */
+/** 「我的配置」请求选项（长操作 15 分钟；超时文案沿用缺省 `error.requestTimeout`（语境中立的通用超时，按秒插值））。 */
 const MY_CONFIGS_OPTS: RequestOptions = { timeoutMs: LONG_REQUEST_TIMEOUT_MS };
 
 /* ---------------------------------------------------------------- 响应/请求类型 */

@@ -20,6 +20,7 @@ import { CHECKSUMS_FILE, MANIFEST_FILE } from '../../src/schema/manifest.ts';
 import { createSecretScanner } from '../../src/security/secret-scanner.ts';
 import { makeContext, type MockHostContext } from '../../src/adapters/test-helpers.ts';
 import type { Manifest } from '../../src/schema/types.ts';
+import type { ConfigAdapter, ExportSection } from '../../src/core/types.ts';
 
 const NS = ['general', 'theme', 'llm-deepseek', 'llm-pi-ai'];
 
@@ -589,3 +590,33 @@ test('E-10 导出记录 patch 行剥空路径：字段名命中与值形状命�
 });
 
 
+
+test('E-13 整包总量闸：两个分区各未超限、合计超限 ⇒ 写盘前硬失败（不静默剔 extras）', async () => {
+  await withTmp(async (dir) => {
+    const src = makeContext('win32', 'C:\\Users\\alice');
+    const stub = (id: 'skills' | 'agentPresets', size: number): ConfigAdapter => ({
+      id,
+      displayName: id,
+      defaultIncluded: true,
+      portability: 'portable',
+      async export(): Promise<ExportSection<unknown>> {
+        return {
+          sectionId: id,
+          data: { version: 1, files: [{ relativePath: `${id}/payload.bin`, data: Buffer.alloc(size, 7) }] },
+          counts: { files: 1 },
+          warnings: [],
+        };
+      },
+    }) as unknown as ConfigAdapter;
+    const zipPath = path.join(dir, 'too-big.zip');
+    // 两分区各 900 B（各自都低于 1500 的整包闸），合计 1800 B > 1500 ⇒ 必须拒绝
+    const exporter = new Exporter({
+      ctx: src,
+      adapters: [stub('skills', 900), stub('agentPresets', 900)],
+      now: () => new Date('2026-08-14T12:00:00.000Z'),
+      bundleLimits: { maxTotalBytes: 1500 },
+    } as never);
+    await assert.rejects(() => exporter.export({ includeSecrets: false, outPath: zipPath }), /超过整包上限|MiB|分卷/u);
+    await assert.rejects(() => fs.stat(zipPath), '被拒绝时不得留下半个包');
+  });
+});

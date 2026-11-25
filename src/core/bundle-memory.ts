@@ -1,25 +1,29 @@
 /**
  * 整包级内存预算闸门（导出收集 / 导入解析共用）。
  *
- * 为什么需要：整包上限抬到 2 GiB 后，最坏驻留 ≈ 包字节数 × 2 —— 整包一次性读入的 Buffer
- * （`fs.readFile` / `writeZip` 的 deflate 输入）加解压后的分区数据同时驻留。宿主进程没有
- * 内存配额，一次 2 GiB 包在空闲内存不足的机器上会被 OOM kill：用户拿不到任何错误，只看到
- * 「插件没了」。所以先算再干，超了给**可行动**的拒绝（分卷导出），不赌进程活着。
+ * 为什么需要：整包上限抬到 2 GiB 后，峰值驻留 = **包字节 + 解压后驻留字节**：
+ * 整包一次性读入的 Buffer（`readFileChunked` / `writeZip` 的 deflate 输入）加解压出来的分区数据。
+ * 宿主进程没有内存配额，一次大包在空闲内存不足的机器上会被 OOM kill：用户拿不到任何错误，
+ * 只看到「插件没了」。所以先算再干，超了给**可行动**的拒绝（分卷导出），不赌进程活着。
  *
  * 判据（`>` 语义，临界机不误杀）：`peak > freeBytes × ratio` ⇒ 拒绝。
  * ratio 缺省 0.6 —— 给宿主自身、Node 堆外分配和并发请求留 40%。
+ *
+ * 峰值口径（唯一来源）：`peak = 包字节 B + min(包内声明的解压总量 ΣU, maxTotalBytes)`。
+ * 为什么不是 `2 × B`：`maxRatio: 200` 是**条目级**闸 ⇒ ΣU 最多可达 200×B，
+ * 用 2×B 会低估两个数量级（实测：13 MB 包声明 2.25 GB 解压，2×B 只估 26 MB）。
+ * 为什么 `min(ΣU, maxTotalBytes)`：读侧不会接受超过 `maxTotalBytes` 的 ΣU（`accept` 的累计闸），
+ * 所以超过闸的那部分不可能真的同时驻留。
  *
  * 注入点只有一处口径：`BundleMemoryBudget` 由 Analyzer / Exporter 的构造选项透传，
  * 缺省读 `os.freemem()`；测试用极小 `freeBytes` 触发，无需真的吃掉 2 GiB 内存。
  */
 import os from 'node:os';
 import type { MsgFunc } from './messages.ts';
+import { BUNDLE_ZIP_LIMITS } from '../utils/zip.ts';
 
 /** 允许占用的空闲内存比例（缺省）。 */
 export const BUNDLE_MEMORY_HEADROOM_RATIO = 0.6;
-
-/** 峰值估算倍数：整包 Buffer + 解压数据常驻 ⇒ ≈ 2 × 包字节。 */
-export const BUNDLE_MEMORY_PEAK_FACTOR = 2;
 
 /** 内存预算注入点（缺省字段各自回落常量 / `os.freemem()`）。 */
 export interface BundleMemoryBudget {
@@ -31,7 +35,7 @@ export interface BundleMemoryBudget {
 
 /** 判据结果（超限时返回，供错误文案取数）。 */
 export interface BundleMemoryVerdict {
-  /** 估算峰值（bytes）= bundleBytes × BUNDLE_MEMORY_PEAK_FACTOR */
+  /** 估算峰值（bytes）= 包字节 + min(声明解压总量, maxTotalBytes) */
   peakBytes: number;
   /** 判据用的可用内存（bytes） */
   freeBytes: number;
@@ -41,9 +45,18 @@ export interface BundleMemoryVerdict {
   ratio: number;
 }
 
-/** 峰值估算（唯一口径；导出与导入两侧都走它）。 */
-export function estimateBundlePeakBytes(bundleBytes: number): number {
-  return (Number.isFinite(bundleBytes) && bundleBytes > 0 ? bundleBytes : 0) * BUNDLE_MEMORY_PEAK_FACTOR;
+/**
+ * 峰值估算（唯一口径；导出与导入两侧都走它）。
+ *
+ * @param bundleBytes 包字节数（导出侧 = 已收集分区数据的序列化字节数）
+ * @param declaredUncompressedTotal 包内中央目录声明的解压总量；导出侧传已驻留字节（其自身）
+ */
+export function estimateBundlePeakBytes(bundleBytes: number, declaredUncompressedTotal = 0): number {
+  const bundle = Number.isFinite(bundleBytes) && bundleBytes > 0 ? bundleBytes : 0;
+  const declared = Number.isFinite(declaredUncompressedTotal) && declaredUncompressedTotal > 0
+    ? declaredUncompressedTotal
+    : 0;
+  return bundle + Math.min(declared, BUNDLE_ZIP_LIMITS.maxTotalBytes as number);
 }
 
 /**
@@ -51,19 +64,34 @@ export function estimateBundlePeakBytes(bundleBytes: number): number {
  */
 export function bundleMemoryVerdict(
   bundleBytes: number,
+  declaredUncompressedTotal: number,
   budget: BundleMemoryBudget | undefined,
 ): BundleMemoryVerdict | null {
   const freeBytes = budget?.freeBytes ?? os.freemem();
   const ratio = budget?.ratio ?? BUNDLE_MEMORY_HEADROOM_RATIO;
-  const peakBytes = estimateBundlePeakBytes(bundleBytes);
+  const peakBytes = estimateBundlePeakBytes(bundleBytes, declaredUncompressedTotal);
   const limitBytes = Math.max(0, freeBytes) * ratio;
   return peakBytes > limitBytes ? { peakBytes, freeBytes, limitBytes, ratio } : null;
 }
 
 /**
- * 把 verdict 变成用户可读错误（分卷建议 + 三个数字，便于用户自己判断该缩多少）。
+ * 判据 + 抛错（Analyzer / Exporter 的单行调用点）。
  *
- * @param kind `import` 在解析前（包字节已知），`export` 在收集后（已驻留字节已知）。
+ * @param kind `import` 在解析前后（包字节 + 声明解压量已知），`export` 在收集后（已驻留字节已知）。
+ */
+export function assertBundleMemory(
+  bundleBytes: number,
+  declaredUncompressedTotal: number,
+  budget: BundleMemoryBudget | undefined,
+  msg: MsgFunc,
+  kind: 'import' | 'export',
+): void {
+  const verdict = bundleMemoryVerdict(bundleBytes, declaredUncompressedTotal, budget);
+  if (verdict !== null) throw bundleMemoryError(verdict, msg, kind);
+}
+
+/**
+ * 把 verdict 变成用户可读错误（分卷建议 + 三个数字，便于用户自己判断该缩多少）。
  */
 export function bundleMemoryError(verdict: BundleMemoryVerdict, msg: MsgFunc, kind: 'import' | 'export'): Error {
   const mib = (bytes: number): number => Math.max(1, Math.round(bytes / (1024 * 1024)));
@@ -73,6 +101,38 @@ export function bundleMemoryError(verdict: BundleMemoryVerdict, msg: MsgFunc, ki
     limit: mib(verdict.limitBytes),
     percent: Math.round(verdict.ratio * 100),
   }));
+}
+
+/**
+ * 解压期间的实际驻留复核（`extractSections` 每读一条调一次）。
+ *
+ * 为什么还要它：`declaredUncompressedTotal` 来自中央目录，是**声明值**；坏包可以少报。
+ * 累计到 `maxTotalBytes` 就立即停手并报「已读多少 / 上限多少」，不依赖声明是否诚实。
+ */
+export class ResidentBudget {
+  private used = 0;
+  private readonly msg: MsgFunc;
+  private readonly limitBytes: number;
+
+  /**
+   * @param msg 文案函数
+   * @param limitBytes 允许驻留的解压字节上限；缺省整包读侧上限（测试注入小值用）
+   */
+  constructor(msg: MsgFunc, limitBytes: number = BUNDLE_ZIP_LIMITS.maxTotalBytes as number) {
+    this.msg = msg;
+    this.limitBytes = limitBytes;
+  }
+
+  /** 记录一条已解压数据的字节数；超限抛 `import.readBudgetExceeded`（拒绝的那次不计入）。 */
+  add(bytes: number): void {
+    const delta = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
+    const next = this.used + delta;
+    if (next > this.limitBytes) {
+      const mib = (n: number): number => Math.max(1, Math.round(n / (1024 * 1024)));
+      throw new Error(this.msg('import.readBudgetExceeded', { read: mib(next), limit: mib(this.limitBytes) }));
+    }
+    this.used = next;
+  }
 }
 
 /**

@@ -43,7 +43,7 @@ export { MARKET_API };
 /* 便捷重导出：宿主/客户端共享的市场响应契约（供 UI 组件的纯渲染模型引用，避免散落） */
 export type { MarketItemDetail, MarketListItem };
 
-/** 市场请求选项（长操作 5 分钟；超时文案沿用缺省 `error.requestTimeout`（语境中立的通用超时，按秒插值））。 */
+/** 市场请求选项（长操作 15 分钟；超时文案沿用缺省 `error.requestTimeout`（语境中立的通用超时，按秒插值））。 */
 const MARKET_OPTS: RequestOptions = { timeoutMs: LONG_REQUEST_TIMEOUT_MS };
 
 /* ---------------------------------------------------------------- MarketApi */

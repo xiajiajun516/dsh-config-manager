@@ -20,7 +20,7 @@ import path from 'node:path';
 
 import {
   BUNDLE_MEMORY_HEADROOM_RATIO,
-  BUNDLE_MEMORY_PEAK_FACTOR,
+  ResidentBudget,
   bundleMemoryError,
   bundleMemoryVerdict,
   estimateBundlePeakBytes,
@@ -33,7 +33,7 @@ import { makeContext, MemSnapshotStore, sha256Hex } from '../adapters/test-helpe
 import { makeMsg } from './messages.ts';
 import { buildManifest } from '../schema/manifest.ts';
 import { buildChecksums } from '../utils/hashing.ts';
-import { parseZip, writeZip } from '../utils/zip.ts';
+import { BUNDLE_ZIP_LIMITS, parseZip, writeZip } from '../utils/zip.ts';
 import { SECTION_IDS } from '../schema/config.ts';
 import type { ConfigAdapter, ExportSection } from './types.ts';
 import type { SectionId } from '../schema/types.ts';
@@ -43,29 +43,39 @@ const MIB = 1024 * 1024;
 
 /* ---------------- ① 峰值口径 + 判据语义 ---------------- */
 
-test('bundle-memory: 峰值 = 包字节 × 2，非正/非有限输入按 0 处理', () => {
-  assert.equal(BUNDLE_MEMORY_PEAK_FACTOR, 2, '峰值倍数必须固定为 2（整包 Buffer + 解压数据）');
-  assert.equal(estimateBundlePeakBytes(1024), 2048);
-  assert.equal(estimateBundlePeakBytes(2 * 1024 * 1024 * 1024), 4 * 1024 * 1024 * 1024, '2 GiB 包 ⇒ 4 GiB 峰值');
+test('bundle-memory: 峰值 = 包字节 + min(声明解压量, maxTotalBytes)，非正/非有限输入按 0 处理', () => {
+  const cap = BUNDLE_ZIP_LIMITS.maxTotalBytes as number;
+  // 小包大解压：13 MB 包声明 2.25 GB 解压 —— 旧的 2×B 口径只估 26 MB（低估两个数量级）。
+  // 声明量超过读侧累计闸的部分不可能真的同时驻留 ⇒ 按 maxTotalBytes 截断到 2048 MiB。
+  assert.equal(estimateBundlePeakBytes(1024), 1024, '没有声明解压量时峰值就是包字节');
+  assert.equal(estimateBundlePeakBytes(13 * MIB, 2250 * MIB), 13 * MIB + cap);
+  assert.ok(estimateBundlePeakBytes(13 * MIB, 2250 * MIB) > 2 * (13 * MIB) * 78, '必须远大于旧的 2×B 口径');
+  assert.equal(estimateBundlePeakBytes(MIB, 200 * MIB), 201 * MIB, 'ratio ≈ 200 的包必须按真实声明估');
+  assert.equal(estimateBundlePeakBytes(MIB, 400 * 1024 * MIB), MIB + cap, '声明解压量按 maxTotalBytes 截断');
   assert.equal(estimateBundlePeakBytes(0), 0);
   assert.equal(estimateBundlePeakBytes(-5), 0);
   assert.equal(estimateBundlePeakBytes(Number.NaN), 0);
   assert.equal(estimateBundlePeakBytes(Number.POSITIVE_INFINITY), 0);
+  assert.equal(estimateBundlePeakBytes(MIB, -1), MIB);
+  assert.equal(estimateBundlePeakBytes(MIB, Number.NaN), MIB);
+  assert.equal(estimateBundlePeakBytes(MIB, Number.POSITIVE_INFINITY), MIB);
 });
 
 test('bundle-memory: 判据是 `>` 语义 —— 恰好等于上限不拒绝，多 1 字节即拒绝', () => {
   assert.equal(BUNDLE_MEMORY_HEADROOM_RATIO, 0.6, '缺省给宿主留 40%');
-  // freeBytes 1000、ratio 0.6 ⇒ 上限 600；peak = bundle × 2
-  assert.equal(bundleMemoryVerdict(300, { freeBytes: 1000 }), null, 'peak 600 == limit 600 ⇒ 通过');
-  const over = bundleMemoryVerdict(301, { freeBytes: 1000 });
+  // freeBytes 1000、ratio 0.6 ⇒ 上限 600；peak = bundle + declared
+  assert.equal(bundleMemoryVerdict(300, 300, { freeBytes: 1000 }), null, 'peak 600 == limit 600 ⇒ 通过');
+  const over = bundleMemoryVerdict(301, 301, { freeBytes: 1000 });
   assert.ok(over !== null, 'peak 602 > 600 ⇒ 拒绝');
   assert.equal(over?.peakBytes, 602);
   assert.equal(over?.limitBytes, 600);
   assert.equal(over?.ratio, 0.6);
+  // 小包大解压：包 10 字节但声明 1000 字节 ⇒ peak 1010 > 600，必须拒绝
+  assert.ok(bundleMemoryVerdict(10, 1000, { freeBytes: 1000 }) !== null, '声明解压量必须计入');
   // 0 字节包永不拒绝（即使 freeBytes = 0）
-  assert.equal(bundleMemoryVerdict(0, { freeBytes: 0 }), null);
+  assert.equal(bundleMemoryVerdict(0, 0, { freeBytes: 0 }), null);
   // 显式 ratio 覆盖缺省值
-  assert.ok(bundleMemoryVerdict(100, { freeBytes: 1000, ratio: 0.1 }) !== null, 'ratio 0.1 ⇒ 上限 100 < peak 200');
+  assert.ok(bundleMemoryVerdict(100, 100, { freeBytes: 1000, ratio: 0.1 }) !== null, 'ratio 0.1 ⇒ 上限 100 < peak 200');
 });
 
 /* ---------------- ② 缺省回落 os.freemem，正常量级不误报 ---------------- */
@@ -75,10 +85,10 @@ test('bundle-memory: 未注入预算时回落 os.freemem()，300 MiB 包在正�
   assert.ok(freeBytes > 0);
   // 300 MiB 包 ⇒ 600 MiB 峰值。若本机空闲内存连 1 GiB 都不到，这条断言无意义 —— 直接跳过语义检查。
   if (freeBytes > 1024 * MIB) {
-    assert.equal(bundleMemoryVerdict(300 * MIB, undefined), null, `空闲 ${Math.round(freeBytes / MIB)} MiB 不该拒绝 300 MiB 包`);
+    assert.equal(bundleMemoryVerdict(300 * MIB, 0, undefined), null, `空闲 ${Math.round(freeBytes / MIB)} MiB 不该拒绝 300 MiB 包`);
   }
-  // 上限之外一定拒绝（与机器无关的相对关系：peak = 2 × free > 0.6 × free）
-  assert.ok(bundleMemoryVerdict(freeBytes, undefined) !== null, '与空闲内存等大的包必然被拒（peak 是它的两倍）');
+  // 上限之外一定拒绝（与机器无关的相对关系：peak = free + free = 2 × free > 0.6 × free）
+  assert.ok(bundleMemoryVerdict(freeBytes, freeBytes, undefined) !== null, '与空闲内存等大的包必然被拒（peak 是它的两倍）');
 });
 
 /* ---------------- ③ 错误文案 ---------------- */
@@ -226,4 +236,80 @@ test('Exporter：收集后按驻留字节拒绝超限导出，预算充足时照
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
+});
+
+/* ---------------- ④b 声明解压量：从中央目录求和 + 解析后复核 ---------------- */
+
+/** 造一个「数据很小、中央目录声明的解压量很大」的 ZIP（parse 不解压，只读目录）。 */
+function craftDeclaredZip(zipPath: string, declaredBytes: number): Promise<void> {
+  const name = Buffer.from('custom/skills/big/declared.bin', 'utf8');
+  const data = Buffer.alloc(64, 7);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(20, 4);
+  local.writeUInt16LE(0, 8); // method 0 = store
+  local.writeUInt32LE(data.length, 18); // compressedSize
+  local.writeUInt32LE(declaredBytes, 22); // uncompressedSize（谎报）
+  local.writeUInt16LE(name.length, 26);
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt16LE(20, 4);
+  central.writeUInt16LE(20, 6);
+  central.writeUInt16LE(0, 10);
+  central.writeUInt32LE(data.length, 20);
+  central.writeUInt32LE(declaredBytes, 24);
+  central.writeUInt16LE(name.length, 28);
+  const cdOffset = local.length + name.length + data.length;
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(central.length + name.length, 12);
+  eocd.writeUInt32LE(cdOffset, 16);
+  return fs
+    .writeFile(zipPath, Buffer.concat([local, name, data, central, name, eocd]))
+    .then(() => undefined);
+}
+
+test('bundle-memory: declaredUncompressedTotal 从中央目录求和（不解压），解析后按真实声明复核', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-declared-'));
+  try {
+    const zipPath = path.join(tmp, 'declared.zip');
+    const declared = 64 * MIB;
+    await craftDeclaredZip(zipPath, declared);
+    const raw = await fs.readFile(zipPath);
+    const archive = parseZip(raw);
+    assert.equal(archive.declaredUncompressedTotal, declared, '声明解压量必须来自中央目录的 uncompressedSize 求和');
+    assert.ok(raw.length < MIB, '包本身很小（制造小包大解压）');
+
+    // 预算按「能装下包、装不下声明解压量」设定：B 通过、B + ΣU 拒绝
+    const memoryBudget = { freeBytes: 64 * MIB };
+    const make = (): Analyzer =>
+      new Analyzer({
+        ctx: makeContext('win32', 'C:\\Users\\alice'), // 只为取 msg；解析后立刻拒绝，不会碰 fs 布局
+        adapters: createAdapters(),
+        sessionFormatProbe: () => null,
+        snapshotStore: new MemSnapshotStore(),
+        msg: MSG,
+        memoryBudget,
+      } as never);
+    await assert.rejects(make().analyzeImport(zipPath), /分卷|MiB/u, '小包大解压必须在解析后立刻拒绝');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('bundle-memory: 读取期实际驻留复核（ResidentBudget）按已读字节递增并在超限时停止', () => {
+  const cap = BUNDLE_ZIP_LIMITS.maxTotalBytes as number;
+  const budget = new ResidentBudget(MSG, 1024);
+  budget.add(600);
+  budget.add(424); // 恰好 1024：不拒绝（`>` 语义）
+  assert.throws(() => budget.add(1), /MiB/u);
+  assert.throws(() => budget.add(1), /分卷/u, '超限文案必须给分卷建议');
+  budget.add(-100); // 负数按 0 处理
+  budget.add(Number.NaN);
+  // 缺省上限 = 整包读侧上限；只累加数字，不真的分配内存
+  const wide = new ResidentBudget(MSG);
+  wide.add(cap);
+  assert.throws(() => wide.add(1), /MiB/u);
 });

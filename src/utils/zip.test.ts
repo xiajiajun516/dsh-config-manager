@@ -14,6 +14,8 @@ import path from 'node:path';
 
 import {
   BUNDLE_MAX_BYTES,
+  BUNDLE_MAX_COMPRESSED_BYTES,
+  BUNDLE_MAX_TOTAL_BYTES,
   BUNDLE_ZIP_LIMITS,
   DEFAULT_ZIP_SAFETY_LIMITS,
   ZIP_MAX_WRITABLE_ENTRIES,
@@ -366,8 +368,10 @@ test('zip(S3): 单文件超限与条目超限同样按单元剔除（单元原�
 
 test('zip(bundle): BUNDLE_ZIP_LIMITS 三个体积上限都是 2 GiB，条目数与压缩比仍取 DEFAULT', () => {
   assert.equal(BUNDLE_MAX_BYTES, 2 * 1024 * 1024 * 1024);
-  assert.equal(BUNDLE_ZIP_LIMITS.maxTotalBytes, BUNDLE_MAX_BYTES);
-  assert.equal(BUNDLE_ZIP_LIMITS.maxCompressedBytes, BUNDLE_MAX_BYTES);
+  assert.equal(BUNDLE_ZIP_LIMITS.maxTotalBytes, BUNDLE_MAX_TOTAL_BYTES);
+  assert.equal(BUNDLE_MAX_TOTAL_BYTES, BUNDLE_MAX_BYTES + 64 * 1024 * 1024);
+  assert.equal(BUNDLE_ZIP_LIMITS.maxCompressedBytes, BUNDLE_MAX_COMPRESSED_BYTES);
+  assert.equal(BUNDLE_MAX_COMPRESSED_BYTES, BUNDLE_MAX_BYTES + 64 * 1024 * 1024);
   assert.equal(BUNDLE_ZIP_LIMITS.maxSingleBytes, BUNDLE_MAX_BYTES);
   // 三个体积上限都必须**高于** DEFAULT（改动前 500 / 200 / 100 MiB 会把 2 GiB 包拒在读侧）
   assert.ok(BUNDLE_MAX_BYTES > DEFAULT_ZIP_SAFETY_LIMITS.maxTotalBytes!);
@@ -420,4 +424,27 @@ test('zip(bundle): BUNDLE 不放宽压缩比 —— 2 MiB 全零条目仍按 zip
   // 中央目录阶段通过（压缩后只有几 KB，压缩总量远低于 2 GiB）
   const archive = parseZip(buf, BUNDLE_ZIP_LIMITS);
   assert.throws(() => archive.readEntry('zero.bin'), isZipSafetyErrorWith(/压缩比/), '压缩比 200 上限不得随体积放宽');
+});
+
+test('zip: 同一条目重读只计入一次解压总量（Analyzer 完整性校验 + extractSections 会读两遍）', () => {
+  // 400 KiB 一条、上限 500 KiB：若按「每次 readEntry 累加」，读第二遍就会误判超限。
+  const entries = [
+    { name: 's/a.bin', data: randomBytes(400 * 1024) },
+    { name: 's/b.bin', data: randomBytes(400 * 1024) },
+  ];
+  const archive = parseZip(zipToBuffer(entries), { maxTotalBytes: 500 * 1024 });
+  const first = archive.readEntry('s/a.bin');
+  const second = archive.readEntry('s/a.bin');
+  const third = archive.readEntry('s/a.bin');
+  assert.deepEqual(Buffer.from(second), Buffer.from(first), '同一条目每次读到的字节必须一致');
+  assert.deepEqual(Buffer.from(third), Buffer.from(first), '第三次读也不得漂移');
+  assert.throws(() => archive.readEntry('s/b.bin'), /解压总字节数超过上限/u, '另一条目再读必须仍计入');
+  // 逐条独立：三个条目 100 KiB、上限 250 KiB ⇒ 前两条过、第三条拒
+  const tight = parseZip(
+    zipToBuffer([{ name: 'x/1', data: randomBytes(100 * 1024) }, { name: 'x/2', data: randomBytes(100 * 1024) }, { name: 'x/3', data: randomBytes(100 * 1024) }]),
+    { maxTotalBytes: 250 * 1024 },
+  );
+  tight.readEntry('x/1');
+  tight.readEntry('x/2');
+  assert.throws(() => tight.readEntry('x/3'), /解压总字节数超过上限/u);
 });

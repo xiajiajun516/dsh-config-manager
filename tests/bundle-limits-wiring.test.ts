@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { BUNDLE_MAX_BYTES, BUNDLE_ZIP_LIMITS, DEFAULT_ZIP_SAFETY_LIMITS } from '../src/utils/zip.ts';
+import { BUNDLE_MAX_BYTES, BUNDLE_MAX_COMPRESSED_BYTES, BUNDLE_MAX_TOTAL_BYTES, BUNDLE_ZIP_LIMITS, DEFAULT_ZIP_SAFETY_LIMITS } from '../src/utils/zip.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 
@@ -36,8 +36,10 @@ test('bundle-limits: DEFAULT_ZIP_SAFETY_LIMITS 仍是 500 / 200 / 100 MiB（外�
   // BUNDLE 只放大三个体积上限，条目数与压缩比仍取 DEFAULT
   const merged = { ...DEFAULT_ZIP_SAFETY_LIMITS, ...BUNDLE_ZIP_LIMITS };
   assert.equal(BUNDLE_MAX_BYTES, 2 * 1024 * MIB);
-  assert.equal(merged.maxTotalBytes, 2 * 1024 * MIB);
-  assert.equal(merged.maxCompressedBytes, 2 * 1024 * MIB);
+  assert.equal(merged.maxTotalBytes, BUNDLE_MAX_TOTAL_BYTES);
+  assert.equal(BUNDLE_MAX_TOTAL_BYTES, 2 * 1024 * MIB + 64 * MIB, '解压累计留 64 MiB 余量（2 GiB 包还要装 manifest/checksums）');
+  assert.equal(merged.maxCompressedBytes, BUNDLE_MAX_COMPRESSED_BYTES);
+  assert.equal(BUNDLE_MAX_COMPRESSED_BYTES, 2 * 1024 * MIB + 64 * MIB, '压缩闸留 64 MiB 膨胀余量（2 GiB 随机包实测 +656 209 B）');
   assert.deepEqual(Object.keys(BUNDLE_ZIP_LIMITS).sort(), ['maxCompressedBytes', 'maxSingleBytes', 'maxTotalBytes']);
   assert.equal(merged.maxSingleBytes, 2 * 1024 * MIB);
   assert.equal(merged.maxEntries, 10_000);
@@ -65,7 +67,8 @@ test('bundle-limits: 注入点 ①Analyzer/Importer —— 备份包两个入口
 
 test('bundle-limits: 注入点 ②Exporter —— extras 预算复核用 BUNDLE 限额，否则 2 GiB 包的 extras 会被整块剔掉', () => {
   const exporter = read('src/core/exporter.ts');
-  assert.match(exporter, /planZipWrite\(entries, BUNDLE_ZIP_LIMITS,/, '计划阶段必须按本包读侧限额度量');
+  assert.match(exporter, /planZipWrite\(entries, this\.bundleLimits,/, '计划阶段必须按本包读侧限额度量');
+  assert.match(exporter, /this\.bundleLimits = opts\.bundleLimits \?\? BUNDLE_ZIP_LIMITS;/, '缺省必须是 BUNDLE_ZIP_LIMITS');
   assert.doesNotMatch(exporter, /planZipWrite\(entries, \{\},/, '空对象 = DEFAULT（500/200/100 MiB），会把大包 extras 误剔');
 });
 
@@ -103,4 +106,28 @@ test('bundle-limits 反证：市场包 / 外部来源 / 恢复校验 / 远端快
   // 同步引擎（:2454 的 importer）同样不传
   const index = read('src/index.ts');
   assert.match(index, /importer: makeImporter\(\),/, '同步引擎的 Importer 必须保持 DEFAULT');
+});
+
+/* ---------------- ④ 网关与 agent 工具面也必须走 BUNDLE ---------------- */
+
+test('bundle-limits: HTTP 执行端点与 agent 工具面都传 BUNDLE_ZIP_LIMITS（改成 DEFAULT 必须红）', () => {
+  const importRoute = read('src/routes/import.ts');
+  assert.match(importRoute, /makeImporter\(BUNDLE_ZIP_LIMITS\)\.executeImportPlan\(/, '执行端点必须按 2 GiB 读包');
+  assert.doesNotMatch(importRoute, /makeImporter\(\)\.executeImportPlan\(/, '执行端点不得退回复用 DEFAULT');
+
+  const modelTools = read('src/core/model-tools.ts');
+  const agentCalls = modelTools.match(/deps\.makeImporter\?\.\(([^)]*)\)/g) ?? [];
+  assert.deepEqual(agentCalls, ['deps.makeImporter?.(BUNDLE_ZIP_LIMITS)', 'deps.makeImporter?.(BUNDLE_ZIP_LIMITS)'],
+    'agent 的 import_plan / import_apply 必须按 2 GiB 读自家备份包（config_backup 写的就是它）');
+  const deps = read('src/routes/model-tools-deps.ts');
+  assert.match(deps, /makeImporter: \(limits\?: ZipSafetyLimits\) => Importer/, 'deps 类型必须透传 limits');
+});
+
+test('bundle-limits: extras 预算刻意保持 DEFAULT（第三方插件数据不随整包上限放大）', async () => {
+  const { EXTRAS_BUDGET } = await import('../src/adapters/extras.ts');
+  assert.equal(EXTRAS_BUDGET.maxSingleBytes, DEFAULT_ZIP_SAFETY_LIMITS.maxSingleBytes);
+  assert.equal(EXTRAS_BUDGET.maxTotalBytes, DEFAULT_ZIP_SAFETY_LIMITS.maxTotalBytes);
+  assert.equal(EXTRAS_BUDGET.maxEntries, DEFAULT_ZIP_SAFETY_LIMITS.maxEntries);
+  assert.equal(EXTRAS_BUDGET.maxRatio, DEFAULT_ZIP_SAFETY_LIMITS.maxRatio);
+  assert.notEqual(EXTRAS_BUDGET.maxTotalBytes, BUNDLE_ZIP_LIMITS.maxTotalBytes, 'extras 不得跟着放大到 2 GiB');
 });

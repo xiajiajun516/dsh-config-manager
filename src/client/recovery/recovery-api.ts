@@ -62,7 +62,7 @@ import { RECOVERY_API } from '../common/routes.ts';
 /** recovery 端点常量：**唯一来源** = `common/routes.ts`（W4 单点化），此处重导出保持导入面。 */
 export { RECOVERY_API };
 
-/** recovery 请求选项（长操作 5 分钟；超时文案沿用 `error.recoveryTimeout`，分钟插值）。 */
+/** recovery 请求选项（长操作 15 分钟；超时文案沿用 `error.recoveryTimeout`，分钟插值）。 */
 const RECOVERY_OPTS: RequestOptions = { timeoutMs: LONG_REQUEST_TIMEOUT_MS, timeoutKey: 'error.recoveryTimeout' };
 
 /**

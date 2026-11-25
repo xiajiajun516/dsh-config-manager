@@ -48,6 +48,25 @@ export const DEFAULT_ZIP_SAFETY_LIMITS: Required<ZipSafetyLimits> = {
 
 /** 整包上限：2 GiB（`BUNDLE_ZIP_LIMITS` 的单一事实源，也是各闸门注释里的引用点）。 */
 export const BUNDLE_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+/**
+ * 解压数据累计上限 = 2 GiB + 64 MiB。
+ *
+ * 为什么不是 2 GiB：整包上限说的是 **ZIP 文件字节数**，而解压总量 = 包内各条目明文之和。
+ * 一个 2 GiB 的包必然包含 payload 2 GiB **加上** manifest / checksums / 元数据，所以解压累计
+ * 一定略超 2 GiB（实测 2 GiB payload 包：payload 2 147 483 648 B + 元数据若干 KB）。
+ * 64 MiB 也给「多条目 + 元数据」的 2 GiB 包留足余量，同时仍然挡住真·解压炸弹（200× 上限
+ * 由 `maxRatio` 守，条目数由 `maxEntries` 守）。
+ */
+export const BUNDLE_MAX_TOTAL_BYTES = BUNDLE_MAX_BYTES + 64 * 1024 * 1024;
+/**
+ * 压缩数据累计上限 = 2 GiB + 64 MiB。
+ *
+ * 为什么不是 2 GiB：deflate 对**不可压缩**数据会略微膨胀（每 64 KiB 块 5 B + 头），实测
+ * 2 GiB 随机 payload 的单条目包 2 148 139 857 B（比明文多 656 209 B ≈ +0.03%）。把压缩闸也钉在
+ * 2 GiB 会让「2 GiB 的包」在 parse 阶段就被拒（`compressedTotalExceeded`），而解压侧闸才是
+ * 真正限制内存的那道。64 MiB 覆盖 2 GiB 级包的全部膨胀余量，仍能挡住「压缩流远大于声明」的怪包。
+ */
+export const BUNDLE_MAX_COMPRESSED_BYTES = BUNDLE_MAX_BYTES + 64 * 1024 * 1024;
 
 /**
  * 本插件**备份包**这条路径专用的 ZIP 限额（导出写侧 / 导入读侧 / 加密容器解锁共用）。
@@ -57,15 +76,15 @@ export const BUNDLE_MAX_BYTES = 2 * 1024 * 1024 * 1024;
  * CLI 审计都靠它守 500/200/100 MiB。把这些外部包一起放宽到 2 GiB 等于单方面扩大攻击面，
  * 而本插件自己的备份包是**用户自己的数据、由自己导出**，才有「整包 2 GiB」的需求。
  *
- * 三个值同步抬到 2 GiB 的理由（缺一条都会把 >256 MiB 的包判死）：
- *  - `maxTotalBytes`：解压后累计（会话 zstd/journal 解压后远大于压缩态）；
- *  - `maxCompressedBytes`：ZIP 内压缩数据累计 —— 2 GiB 包压完约 1 GiB，旧值 200 MiB 必拒；
+ * 三个值的取法（缺一条都会把 >256 MiB 的包判死）：
+ *  - `maxTotalBytes`：解压后累计 —— 2 GiB 包 = payload + 元数据，必然略超 2 GiB（留 64 MiB）；
+ *  - `maxCompressedBytes`：ZIP 内压缩数据累计 —— 旧值 200 MiB 必拒；2 GiB 级包再留 64 MiB 膨胀余量；
  *  - `maxSingleBytes`：单条目解压后上限 —— 单个大会话日志可超 100 MiB。
  * `maxEntries` / `maxRatio` **不动**（zip bomb 防护靠这两条，与体积上限无关）。
  */
 export const BUNDLE_ZIP_LIMITS: ZipSafetyLimits = {
-  maxTotalBytes: BUNDLE_MAX_BYTES,
-  maxCompressedBytes: BUNDLE_MAX_BYTES,
+  maxTotalBytes: BUNDLE_MAX_TOTAL_BYTES,
+  maxCompressedBytes: BUNDLE_MAX_COMPRESSED_BYTES,
   maxSingleBytes: BUNDLE_MAX_BYTES,
 };
 
@@ -457,6 +476,8 @@ export async function planZipWrite(
 /* ---------------- 读取 ---------------- */
 
 const EOCD_SIG = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
+/** 尾窗大小：EOCD（22 B）+ ZIP 注释上限（65535 B）。 */
+const EOCD_SCAN_BYTES = 22 + 65535;
 const LOCAL_SIG = 0x04034b50;
 const CENTRAL_SIG = 0x02014b50;
 /** Unix 文件类型掩码（中央目录 external attrs 的高 16 位） */
@@ -478,11 +499,26 @@ export class ZipArchive {
   private readonly metas: ZipEntryMeta[];
   readonly limits: Required<ZipSafetyLimits>;
   private totalUncompressed = 0;
+  /** 已计入 `totalUncompressed` 的条目名：同一 entry 被重读时**不再**累加（见 accept 的注释）。 */
+  private readonly countedEntries = new Set<string>();
 
   constructor(buf: Uint8Array, metas: ZipEntryMeta[], limits: Required<ZipSafetyLimits>) {
     this.buf = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
     this.metas = metas;
     this.limits = limits;
+  }
+
+  /**
+   * 中央目录声明的解压总量（**不读数据、不解压**）。
+   *
+   * 用途：内存峰值估算的真实口径是 `包字节 + Σ解压字节`，而 `maxRatio` 是**条目级**闸
+   * ⇒ Σ 可达 200×包字节。只有 parse 之后的这个值才能给出上界；调用方（Analyzer）在
+   * 解压任何条目之前用它做内存判据。
+   */
+  get declaredUncompressedTotal(): number {
+    let total = 0;
+    for (const meta of this.metas) total += meta.uncompressedSize;
+    return total;
   }
 
   names(): string[] {
@@ -576,9 +612,16 @@ export class ZipArchive {
       throw new ZipSafetyError(utilsMsg('utils.zip.crcMismatch', { name }));
     }
 
-    this.totalUncompressed += out.length;
-    if (this.totalUncompressed > this.limits.maxTotalBytes) {
-      throw new ZipSafetyError(utilsMsg('utils.zip.totalUncompressedExceeded'));
+    // 累计解压量按「**不同条目**的解压后总量」记账：同一 entry 被重读（Analyzer 的完整性校验
+    // 一遍 + extractSections 一遍）不应重复计入 —— 否则 `maxTotalBytes` 对整包导入的实际可用量
+    // 只剩一半（2 GiB 闸对 2 GiB 包 = 必拒，实测 2047 MiB 包在第二遍就超）。
+    // 重读本身的成本由 `maxRatio` 与调用次数（包内条目数）约束，不靠这条累计量兜。
+    if (!this.countedEntries.has(name)) {
+      this.countedEntries.add(name);
+      this.totalUncompressed += out.length;
+      if (this.totalUncompressed > this.limits.maxTotalBytes) {
+        throw new ZipSafetyError(utilsMsg('utils.zip.totalUncompressedExceeded'));
+      }
     }
     if (meta.compressedSize > 0) {
       const ratio = out.length / meta.compressedSize;
@@ -610,7 +653,12 @@ export function parseZip(buf: Uint8Array, limits: ZipSafetyLimits = {}): ZipArch
   const b = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
   if (b.length < 22) throw new ZipSafetyError(utilsMsg('utils.zip.tooSmall'));
 
-  const eocdIdx = b.lastIndexOf(EOCD_SIG);
+  // EOCD 只会出现在末尾 22 + 65535（注释上限）字节内，所以只扫尾窗 —— 这同时避开 Node 的
+  // `Buffer#lastIndexOf` 在 >2 GiB 缓冲上返回 int32 截断下标的问题：实测 2 GiB 包
+  // （2148139857 B）返回 -2146827461，`< 0` 被误判成「缺少中央目录结束记录」，整包读不回。
+  const eocdTail = b.subarray(Math.max(0, b.length - EOCD_SCAN_BYTES));
+  const eocdRel = eocdTail.lastIndexOf(EOCD_SIG);
+  const eocdIdx = eocdRel < 0 ? -1 : b.length - eocdTail.length + eocdRel;
   if (eocdIdx < 0 || eocdIdx + 22 > b.length) {
     throw new ZipSafetyError(utilsMsg('utils.zip.missingEocd'));
   }

@@ -808,7 +808,7 @@ export interface GithubCreateRepositoryResponse {
   repo: GithubRepositorySummary;
 }
 
-/** 同步请求选项（长操作 5 分钟；超时文案沿用 `error.syncTimeout`，分钟插值）。 */
+/** 同步请求选项（长操作 15 分钟；超时文案沿用 `error.syncTimeout`，分钟插值）。 */
 const SYNC_OPTS: RequestOptions = { timeoutMs: LONG_REQUEST_TIMEOUT_MS, timeoutKey: 'error.syncTimeout' };
 
 /** 远程同步浏览器半数据入口（备份与迁移页第 4 个 tab 的注入业务面） */
@@ -821,7 +821,7 @@ export class SyncApi {
   /** 读取同步状态（配置 / 凭据 / 上次同步时间 / 分区数 / 工作副本自检）。
    *
    * 两个与请求计时无关、只为调用场景服务的开关：
-   *  - `timeoutMs`：首页只拿它填一个指标段，等不起同步族默认的 5 分钟档；
+   *  - `timeoutMs`：首页只拿它填一个指标段，等不起同步族默认的 15 分钟档；
    *  - `workDirDetail`：只要「工作副本是否跟随地址」时传 false —— 宿主跳过 ahead / dirty /
    *    remoteSnapshots 那 5 条 git 子进程（Windows 每次约 80 ms，实测端点 730 ms → 170 ms）。
    *    同步页的 WorkDirCard 需要全量，保持缺省（true）。关掉时那三项由宿主如实回 null，

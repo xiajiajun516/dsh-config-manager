@@ -189,7 +189,7 @@ import { createLogger, parseLogLevel, type Logger } from './utils/logger.ts'
 import { sessionActiveDenied, sessionActiveGateApplies } from './routes/recovery.ts'
 
 // P4：路由组共享的纯工具已下沉到 routes/route-support.ts —— 组文件不再反向 import 本文件。
-import { ROUTE_TIMEOUT_MS, credentialRef, decryptErrorText, executeRestorePlan, isControlledPath, makeRestoreExecutor, safeCredentialRef, settleThenRemove, syncPasswordRef, tryDecryptCredentials, withTimeout } from './routes/route-support.ts'
+import { ROUTE_TIMEOUT_MS, credentialRef, decryptErrorText, executeRestorePlan, isControlledPath, makeRestoreExecutor, safeCredentialRef, settleThenRemove, syncPasswordRef, tryDecryptCredentials, withImportReadTimeout, withTimeout } from './routes/route-support.ts'
 // per-profile 同步作用域：单一实现见 src/sync/sync-scope.ts
 import { syncScopeFor, type SyncScope } from './sync/sync-scope.ts'
 import { bootSyncScope, makeSyncCredentialViews } from './sync/sync-scope-boot.ts'
@@ -3097,7 +3097,7 @@ function makeRoutes(deps: RoutesDeps): {
             writeJson(res, 400, { error: decryptErrorText(error, msg) })
             return
           }
-          writeJson(res, 200, await makeImporter(BUNDLE_ZIP_LIMITS).analyzeImport(zipPath, { decryptedCredentials }))
+          writeJson(res, 200, await withImportReadTimeout(makeImporter(BUNDLE_ZIP_LIMITS).analyzeImport(zipPath, { decryptedCredentials }), msg))
         } catch (error) {
           writeJson(res, 400, { error: error instanceof Error ? error.message : String(error) })
         }
@@ -3135,7 +3135,7 @@ function makeRoutes(deps: RoutesDeps): {
             writeJson(res, 400, { error: decryptErrorText(error, msg) })
             return
           }
-          const plan = await makeImporter(BUNDLE_ZIP_LIMITS).createImportPlan(zipPath, decisions, { decryptedCredentials })
+          const plan = await withImportReadTimeout(makeImporter(BUNDLE_ZIP_LIMITS).createImportPlan(zipPath, decisions, { decryptedCredentials }), msg)
           // T1：abort 处置下「本机读不了的会话」在**计划阶段**就阻断（零写入，HTTP 409 +
           // code=sessionFormatUnsupported）。放在补会话标题之前：阻断态既不需要标题，
           // 也不该为一个注定被拒的计划多读一次 storages。

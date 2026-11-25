@@ -289,7 +289,7 @@ export interface ReleaseNotesPromptSaveResponse {
 export { CONFIG_MANAGER_API };
 export { ConfigManagerApiError } from './common/http.ts';
 
-/** 长操作请求选项（5 分钟；超时文案走默认键 `error.requestTimeout`，导出族另有专属键）。 */
+/** 长操作请求选项（15 分钟 = LONG_REQUEST_TIMEOUT_MS；超时文案走默认键 `error.requestTimeout`，导出族另有专属键）。 */
 const LONG_OPTS: RequestOptions = { timeoutMs: LONG_REQUEST_TIMEOUT_MS };
 
 /** 插件自更新请求的超时：宿主侧安装上限 15 分钟，客户端留出余量（16 分钟）避免误报「请求超时」。 */
@@ -425,13 +425,13 @@ export class ConfigManagerApi {
 
   // ------------------------------------------------------------- export
   /** ExportPort.export：调用 Host 侧导出编排（core Exporter）。加密密码随请求体传输（仅内存）。
-   * 带 5 分钟超时（AbortController 在 common/http.ts）：宿主若卡死，客户端得到明确错误而不是永远停在进度条。 */
+   * 带 15 分钟超时（LONG_REQUEST_TIMEOUT_MS，AbortController 在 common/http.ts）：宿主若卡死，客户端得到明确错误而不是永远停在进度条。 */
   async export(options: ExportOptions): Promise<ExportResponse> {
     const body: ExportOptions & { password?: string } = {
       ...options,
       password: this.exportPassword ?? undefined,
     };
-    // 长操作（5 分钟）：超时文案沿用 error.exportTimeout（分钟插值），与改造前一致。
+    // 长操作（15 分钟）：超时文案沿用 error.exportTimeout（分钟插值），与改造前一致。
     return postJson<ExportResponse>(CONFIG_MANAGER_API.export, body, this.t, {
       timeoutMs: LONG_REQUEST_TIMEOUT_MS,
       timeoutKey: 'error.exportTimeout',
@@ -536,7 +536,7 @@ export class ConfigManagerApi {
   // ------------------------------------------------------------- import
   /** 上传用户选择的 ZIP 到 Host 受控临时目录，返回可引用的 zipPath（dsh-ssh 同款原始字节上传） */
   async upload(file: File): Promise<UploadResponse> {
-    // 上传大 ZIP 可能较慢：长操作档位（5 分钟）。
+    // 上传大 ZIP 可能较慢：长操作档位（15 分钟）。
     return requestJson<UploadResponse>(
       CONFIG_MANAGER_API.upload + query({ name: file.name }),
       { method: 'POST', body: file },

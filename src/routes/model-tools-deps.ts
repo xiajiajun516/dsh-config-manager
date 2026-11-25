@@ -17,6 +17,7 @@ import type { ModelToolsDeps } from '../core/model-tools.ts'
 import type { SectionId } from '../schema/types.ts'
 import type { SyncConfig, SyncTransportType } from '../sync/sync-config.ts'
 import type { SyncEngine } from '../sync/sync-engine.ts'
+import type { ZipSafetyLimits } from '../utils/zip.ts'
 
 export interface AgentToolDepsInput {
   host: HostContext
@@ -31,7 +32,7 @@ export interface AgentToolDepsInput {
   syncPasswordRef: (kind: 'ENCRYPT' | 'DECRYPT', channel: SyncTransportType) => string
   /** onlyAuto = true 时只放行「自动档」可选分区（agent 侧恒 true）。 */
   selectionOptInSections: (channel: SyncTransportType, onlyAuto?: boolean) => SectionId[]
-  makeImporter: () => Importer
+  makeImporter: (limits?: ZipSafetyLimits) => Importer
   roots: readonly string[]
   scanner?: SecretScanner
   exporterVersion?: string

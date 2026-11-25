@@ -138,9 +138,11 @@ manifest.json
 | HTTP 上传 ZIP（上传体硬上限） | 2 GiB | `src/routes/import.ts:37`（`MAX_UPLOAD_BYTES = BUNDLE_MAX_BYTES`），超限 413（`:115`）；请求体经 `writeRequestBodyToFile` 流式落盘，不整读内存 |
 | 市场条目 `config.zip` 字节上限 | 64 MiB（**仅市场通道**，普通导入不受此限） | `src/market/types.ts:30` |
 
-**本插件备份包专用限额（2026-11 起，读侧同样 2 GiB）**：GUI 导入/导出、`import` 执行、加密凭据解密（`tryDecryptCredentials`）与 CLI 的「解锁/列表加密备份」只对**本插件自己产出的备份包**使用 `BUNDLE_ZIP_LIMITS`（`src/utils/zip.ts`）：`maxTotalBytes` = `maxCompressedBytes` = `maxSingleBytes` = 2 GiB；`maxEntries`（10000）与 `maxRatio`（200）仍取上表的默认值，**压缩比与条目数两道防爆闸不放宽**。
+**本插件备份包专用限额（2026-11 起，读侧与写侧同一份）**：GUI 导入/导出、`import` 执行、agent 的 `config_import_plan/apply`、加密凭据解密（`tryDecryptCredentials`）与 CLI 的「解锁/列表加密备份」只对**本插件自己产出的备份包**使用 `BUNDLE_ZIP_LIMITS`（`src/utils/zip.ts`）：`maxSingleBytes` = 2 GiB（单条目）、`maxTotalBytes` = `maxCompressedBytes` = 2 GiB + 64 MiB；`maxEntries`（10000）与 `maxRatio`（200）仍取上表的默认值，**压缩比与条目数两道防爆闸不放宽**。
 
-> **为什么要动 `maxCompressedBytes` 这一条（最容易漏）**：200 MiB 是**压缩数据累计**上限，而 2 GiB 的备份包压后约 1 GiB —— 只抬解压侧会让「导出成功、导入必拒」。三条体积上限必须同值放大，否则这条路径是单向的。
+> **为什么要动 `maxCompressedBytes` 这一条（最容易漏）**：200 MiB 是**压缩数据累计**上限，而 2 GiB 的备份包压后约 1 GiB —— 只抬解压侧会让「导出成功、导入必拒」。三条体积上限都要放大，否则这条路径是单向的。
+>
+> **为什么解压/压缩累计各留 64 MiB 余量**：①解压累计 = payload + manifest/checksums 等元数据，一个 2 GiB 的包必然略超 2 GiB；②deflate 对**不可压缩**数据会膨胀（每 64 KiB 块 5 B + 头）：实测 2 GiB 随机 payload 的单条目包 2 148 139 857 B，比明文多 656 209 B（+0.03%）。把这两道钉成 2 GiB 会让「2 GiB 的包」在 parse 阶段就被自己拒掉。真正限制内存的是单条目闸（2 GiB）与解压累计闸（2 GiB + 64 MiB），膨胀余量不放宽任何一条。
 
 > **跨版本限制（已知）**：**旧版本（0.13.0 及更早）打开大于 256 MiB 的新包会被拒**——上传体超 256 MiB 先吃 413，即便绕过上传闸，读侧仍会撞 `MAX_FILE_SECTION_BYTES` / `DEFAULT_ZIP_SAFETY_LIMITS`（500/200/100 MiB）而整体拒绝。因此大包只保证在**同版本或更新版本**之间互通；**反向（老包 → 新版本）逐项兼容不变**：老包体积更小，仍落在两套限额之内，行为与改造前一致（验收见 `docs/evidence/sessions-import-export.md`）。需要跨版本搬运时按「分卷导出」处理：拆成多个各自 <256 MiB 的包，旧版本可逐个导入。
 

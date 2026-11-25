@@ -124,13 +124,21 @@ export function isControlledPath(target: string, roots: string[]): boolean {
  * 导出/导入执行超时（ms）。正常导出秒级完成，本上限只兜底「宿主卡死」场景，
  * 让客户端拿到明确错误而不是永远停在进度条。
  *
- * 2026-11 整包上限 256 MiB → 2 GiB 后改为 15 分钟：真机 300 MiB 包导出约 X 秒（见
- * docs/evidence/sessions-import-export.md），按线性外推 2 GiB 约 6 分钟量级；
- * 15 分钟留 ~2.5 倍余量，同时仍是「卡死」的可判定上限。**必须**与客户端
+ * 2026-11 整包上限 256 MiB → 2 GiB 后改为 15 分钟：真机 2 GiB 包导出 67–83 秒、导入
+ * 70–92 秒、300 MiB 约 9 秒（见 docs/evidence/sessions-import-export.md），15 分钟留
+ * ≈10 倍余量，同时仍是「卡死」的可判定上限。**必须**与客户端
  * `src/client/common/http.ts` 的 `LONG_REQUEST_TIMEOUT_MS` 保持同一值（tests/route-timeout-parity.test.ts 钉住），
  * 否则客户端先弃等、宿主还在写盘（ADV-2 时序）。
  */
 export const ROUTE_TIMEOUT_MS = 15 * 60 * 1000;
+
+/**
+ * 只读导入（/analyze、/plan）的宿主墙钟。导入**执行**不设宿主超时：它由 runId + /runs/cancel
+ * 驱动，加 withTimeout 只会重演 ADV-2 竞态（超时后引擎仍在写盘）。
+ */
+export function withImportReadTimeout<T>(pending: Promise<T>, msg: MsgFunc): Promise<T> {
+  return withTimeout(pending, ROUTE_TIMEOUT_MS, msg('host.importTimeout', { minutes: Math.round(ROUTE_TIMEOUT_MS / 60_000) }));
+}
 
 /** 带超时的 Promise：超时以明确错误拒绝（promise 自身由调用方负责，此处只计时）。 */
 export async function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {

@@ -157,20 +157,32 @@
   |---|---|---|---|---|
   | 1 | `src/adapters/file-collection.ts` 的 `MAX_FILE_SECTION_BYTES`（= `BUNDLE_MAX_BYTES`） | 256 MiB | 2 GiB | 导出侧**分区累计**（`sessions` 不覆写 `sectionByteLimit()`） |
   | 2 | `src/routes/import.ts` 的 `MAX_UPLOAD_BYTES` | 256 MiB | 2 GiB | 上传体硬上限（`413` 在 `content-length` 阶段；流式写入是第二道） |
-  | 3 | `DEFAULT_ZIP_SAFETY_LIMITS.maxTotalBytes` **读侧覆写** | 500 MiB | 2 GiB（仅备份包） | 解压后累计 |
-  | 4 | 同上 `maxCompressedBytes` | 200 MiB | 2 GiB（仅备份包） | **最易漏**：2 GiB 包压后约 1 GiB |
+  | 3 | `DEFAULT_ZIP_SAFETY_LIMITS.maxTotalBytes` **读侧覆写** | 500 MiB | 2 GiB + 64 MiB（仅备份包） | 解压后累计（含 manifest/checksums 元数据） |
+  | 4 | 同上 `maxCompressedBytes` | 200 MiB | 2 GiB + 64 MiB（仅备份包） | **最易漏**：2 GiB 包压后约 1 GiB；deflate 对不可压缩数据膨胀 +0.03% |
   | 5 | 同上 `maxSingleBytes` | 100 MiB | 2 GiB（仅备份包） | 单条目解压长度（`inflateRaw*` 的 `maxOutputLength`） |
   | 6 | `src/utils/zstd-repack.ts` 的 `REPACK_MAX_INPUT_BYTES` / `REPACK_MAX_PLAINTEXT_BYTES` | 64 / 256 MiB | 512 / 512 MiB | **单文件**闸门；越限仍原样搬运（不丢数据） |
   | 7 | `src/routes/route-support.ts` 的 `ROUTE_TIMEOUT_MS` + 客户端 `LONG_REQUEST_TIMEOUT_MS` | 5 min | 15 min（两侧同值） | 导出端点已有 `/progress` 轮询，只放宽兜底等待 |
 
-- **不全局放宽，只给备份包开一条 2 GiB 通道**：`DEFAULT_ZIP_SAFETY_LIMITS` 保持 500 / 200 / 100 MiB 不动（市场包、恢复包、外部来源、CLI 审计仍守原限）；新增 `BUNDLE_ZIP_LIMITS`（`maxTotalBytes` = `maxCompressedBytes` = `maxSingleBytes` = 2 GiB），只从四个注入点进入：`makeImporter(BUNDLE_ZIP_LIMITS)`（`analyzeImport` / `createImportPlan` / `executeImportPlan`）、`Exporter` 的 `planZipWrite(entries, BUNDLE_ZIP_LIMITS, …)`、`tryDecryptCredentials` 的 `parseZip(raw, BUNDLE_ZIP_LIMITS)`、CLI 解锁加密备份的 `parseZip(plain, BUNDLE_ZIP_LIMITS)`。`maxEntries`（10000）与 `maxRatio`（200）**不动**——防爆闸不放宽。
-- **为什么四条注入点缺一不可**：①Analyzer 不传 ⇒ 读回时按 DEFAULT 拒；②Exporter 的 extras 预算复核不传 ⇒ 2 GiB 包的 extras 单元被 `uncompressed-total-too-large` 整块剔掉（`writeZip` 本身没有总量闸，所以只有这一处会「悄悄少文件」）；③加密备份的凭据解密不传 ⇒ 加密包在导入第一步就 500；④CLI 不传 ⇒ 「GUI 导出、CLI 打不开」。接线由 `tests/bundle-limits-wiring.test.ts`（6 条源码级断言，含市场包 / consult / 恢复校验 / 同步引擎四条反证）钉住。
-- **内存预检的位置与判据**（`src/core/bundle-memory.ts`）：峰值 = 包字节数 × 2（整包 Buffer + 解压后分区数据同时驻留），阈值 = `os.freemem()` 的 60%。**导入**在 `Analyzer.loadBundle` 拿到 `archiveStamp()` 的 `size` 之后、`readFile` 之前判（拒绝时 `parseZip` 零调用 ⇒ 不做无谓的 2 GiB 读取）；**导出**在每个分区收集完后按已驻留字节增量判（第一个越限分区就让整个导出失败，不留半成品 ZIP）。`AnalyzerOptions/ImporterOptions/ExporterOptions.memoryBudget` 可注入 `{freeBytes, ratio}`，测试用小阈值即可触发，不必真吃 2 GiB。
+- **不全局放宽，只给备份包开一条 2 GiB 通道**：`DEFAULT_ZIP_SAFETY_LIMITS` 保持 500 / 200 / 100 MiB 不动（市场包、恢复包、外部来源、CLI 审计仍守原限）；新增 `BUNDLE_ZIP_LIMITS`（`maxSingleBytes` = 2 GiB；`maxTotalBytes` = `maxCompressedBytes` = 2 GiB + 64 MiB，理由见 §「余量」），只从五个注入点进入：`makeImporter(BUNDLE_ZIP_LIMITS)`（`analyzeImport` / `createImportPlan` / `executeImportPlan`）、`Exporter` 的 `planZipWrite(entries, BUNDLE_ZIP_LIMITS, …)`、`tryDecryptCredentials` 的 `parseZip(raw, BUNDLE_ZIP_LIMITS)`、CLI 解锁加密备份的 `parseZip(plain, BUNDLE_ZIP_LIMITS)`。`maxEntries`（10000）与 `maxRatio`（200）**不动**——防爆闸不放宽。
+- **为什么四条注入点缺一不可**：①Analyzer 不传 ⇒ 读回时按 DEFAULT 拒；②Exporter 的 extras 预算复核不传 ⇒ 2 GiB 包的 extras 单元被 `uncompressed-total-too-large` 整块剔掉（`writeZip` 本身没有总量闸，所以只有这一处会「悄悄少文件」）；③加密备份的凭据解密不传 ⇒ 加密包在导入第一步就 500；④CLI 不传 ⇒ 「GUI 导出、CLI 打不开」；⑤agent 工具面（`config_import_plan/apply`）不传 ⇒ GUI 能读的包 agent 读不回（实测 250 MiB 单条目包在 agent 面报 `Cannot create a Buffer larger than 104857600`）。接线由 `tests/bundle-limits-wiring.test.ts`（8 条源码级断言，含市场包 / consult / 恢复校验 / 同步引擎四条反证）钉住。
+- **内存预检的位置与判据**（`src/core/bundle-memory.ts`）：峰值 = **包字节 B + min(ΣU, maxTotalBytes)**（B = ZIP 文件字节；ΣU = 包内各条目声明的解压字节之和，直接从中央目录读、不解压），阈值 = `os.freemem()` 的 60%。旧口径 `2 × B` 在「小包大解压」上低估 86.9×（实测 13 MiB 包声明解压 2 254 857 830 B），已废弃。**导入**判两次：`archiveStamp()` 后、读盘前（只知 B，ΣU 取 0），以及 `parseZip` 之后（ΣU 已知）；读取时再用 `ResidentBudget` 逐条累加实际解压字节，越限立即停并报「已读 N MiB / 上限」。**导出**按已驻留分区字节增量判，超限在写盘前硬失败。`memoryBudget` 可注入 `{freeBytes, ratio}`，测试用小阈值即可触发。
+- **写侧整包总量闸**：导出在 `planZipWrite` 之后、`writeZip` 之前把各条目数据字节求和，超过 `BUNDLE_ZIP_LIMITS.maxTotalBytes` 直接报 `export.bundleTooLarge`（实际/上限/分卷建议），**不静默剔除**——否则会产出「自家导入必拒」的包（实测 13 MB 包解压 2 254 857 830 B 可写出、读不回）。
+- **ZIP 中央目录在 >2 GiB 缓冲上的 Node 陷阱**：`Buffer#lastIndexOf` 对 >2 GiB 缓冲返回 int32 截断下标（实测 2 GiB 包返回 -2146827461），`< 0` 被误判成「缺少中央目录结束记录」。`parseZip` 改为只在末尾 `22 + 65535` 字节的尾窗里找 EOCD（规范允许的最大注释长度），既修正判定又避免全量扫描。
+- **重读不重复计**：`ZipArchive.accept` 只对**首次出现**的条目名累加 `totalUncompressed` —— Analyzer 对同一批条目至少读两遍（完整性校验 + `extractSections`），按次数累加会让 2 GiB 额度实际只剩一半（实测 2047 MiB 包第二遍即超）。`maxRatio` 仍是条目级。
 - **实测（本机 Windows，Node 24.13.0）**：
   - 端到端 300 MiB（`.tmp/accept-e2e-300mib.mjs`，生产 `Exporter` → `writeZip` → 生产 `Importer`）：导出 8.77 s、包 300.09 MiB、导入 6.73 s、`valid` 且解出的 `custom/skills/big/payload.bin` 与源逐字节相同（sha256 相等）。
   - 同一份包的**反证**：`parseZip(raw)` 抛「ZIP 压缩数据总量超过上限」（闸 4）；只放宽总量的读侧仍抛「解压失败: Cannot create a Buffer larger than 104857600 bytes」（闸 5）；不传 `limits` 的 `Importer`（市场包 / 恢复校验口径）同样抛「压缩数据总量超过上限」。即：这个包**只有**备份包限额读得回来。
   - 单文件闸门真实边界（`.tmp/accept-compat-and-gates.mjs`）：恰好 512 MiB → `too-large`（0 ms、`data === input` 同一缓冲、RSS +0 MiB）；512 MiB − 1 → `torn-tail`（843 ms 扫描），证明边界是「≥」而非近似。
   - 内存预检：本机 `freemem` 16332 MiB ⇒ 上限 9799 MiB，300 MiB 包返回 `null`（不误报）；1 TiB 返回峰值 2 TB / 上限 9.8 GiB 的判定。
-  - 老包不变（同上脚本）：含**真实** `session.v4.jsonl.zstd`（518,383 B，来自本机 `~/.dsh/sessions`）的 5 条目包，DEFAULT 与 BUNDLE 读出的 `names()+sha256` 逐条相同，`analyzeImport` 结果（`JSON.stringify` 全等）与 `sectionsInZip=['settings','skills','sessions']` 一致。
+  - **真 2 GiB 整包（F12，100% 端到端）**：`DCM_E2E_MODE=single|multi`，生产 `Exporter` → `writeZip` → 生产 `Importer`，随机 payload（不可压缩），逐条目 sha256 复算：
+
+   | 用例 | 包字节 | 导出 | 导入 | 无损 | 峰值 RSS | 峰值磁盘 | DEFAULT 反证 |
+   |---|---|---|---|---|---|---|---|
+   | 单条目恰 2 GiB（`2147483648` B payload） | 2 148 139 858（2048.63 MiB） | 67.3 s | 70.0 s | ✅ 2 147 483 648 B 逐字节相同 | 10 548 MiB | 2 148 139 858 | parse/readEntry/analyzer 均「压缩数据总量超过上限」 |
+   | 8×256 MiB = 2 GiB | 2 148 141 115（2048.63 MiB） | 83.5 s | 92.1 s | ✅ 8/8 条目 sha256 相同 | 4 984 MiB | 2 148 141 115 | 同上 |
+   | 2047 MiB 退一步 | 2 147 092 218（2047.63 MiB） | 68.5 s | 23.5 s | ✅ 8/8 条目 sha256 相同 | 4 984 MiB | 2 147 092 218 | parse/analyzer 拒绝；只放宽总量的读侧仍撞单条目 100 MiB |
+
+   预检在这三个用例上均**未**触发（`freemem` 12 173–16 446 MiB ⇒ 上限 7 304–9 868 MiB，峰值估算 4 096–4 097 MiB），与「不误报」一致；15 分钟（900 s）相对最慢 92 s 是 ≈9.8 倍余量。
+  - 老包不变（同上脚本）：含**真实** `session.v4.jsonl.zstd`（518,383 B，来自本机 `~/.dsh/sessions`）的 5 条目包，DEFAULT 与 BUNDLE 读出的 `names()+sha256` 逐条相同，`analyzeImport` 结果（`JSON.stringify` 全等）与 `sectionsInZip=['settings','skills','sessions']` 一致；同一真实会话同源导出后再次 `createImportPlan` 判 `Skip`（「已一致」）、`estimatedSessions` 0、零写入。
 - **跨版本（已知限制）**：>256 MiB 的新包在旧版（≤0.13.0）会被拒——先 413，即便绕过上传闸仍撞读侧限额；老包在新版本照旧可用（体积本就落在两套限额内）。已写进 `docs/contracts/bundle-format-v1.md` §1.3。
-- **测试面**：`tests/bundle-limits-wiring.test.ts`（6）、`tests/route-timeout-parity.test.ts`（3）、`src/routes/import-upload-limit.test.ts`（2）、`src/core/bundle-memory.test.ts`（7）、`src/utils/zip.test.ts`（新增 3 条 BUNDLE 用例）、`src/adapters/file-collection.test.ts`（2 GiB 三档边界）、`src/utils/zstd-repack.test.ts`（边界改为注入式，零大缓冲）。
+- **测试面**：`tests/bundle-limits-wiring.test.ts`（8）、`tests/route-timeout-parity.test.ts`（3）、`src/routes/import-upload-limit.test.ts`（2）、`src/core/bundle-memory.test.ts`（9）、`src/utils/zip.test.ts`（BUNDLE 常量/三道读闸/重读只计一次）、`src/utils/hashing.test.ts`（分块=一次性；`DCM_BIG_HASH=1` 门控 2 GiB+1）、`src/utils/fs-read-large.test.ts`（分块读等值/变大/变小/ENOENT）、`src/adapters/file-collection.test.ts`（2 GiB 三档边界）、`src/utils/zstd-repack.test.ts`（边界改为注入式，零大缓冲）、`tests/core/exporter.test.ts`（E-13 两分区合计超限 ⇒ 写盘前失败）。

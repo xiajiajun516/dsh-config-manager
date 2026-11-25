@@ -4,8 +4,30 @@
  */
 import crypto from 'node:crypto';
 
-export function sha256Hex(data: Uint8Array | string): string {
-  return crypto.createHash('sha256').update(data).digest('hex');
+/**
+ * 单次 `Hash.update` 的块大小。
+ *
+ * 为什么必须分块：Node 的 `crypto.Hash.update` 单次入参上限是 **2^31−1 字节**
+ * （`update(2147483647)` ok，`update(2147483648)` → `ERR_OUT_OF_RANGE: data is too long`）。
+ * 整包上限抬到 2 GiB 后，单个附件/会话日志可以正好 2 GiB —— 一次 update 会在导出
+ * **算出 checksums 的那一步**抛错（实测 4 ms、0 字节写出）。64 MiB 只是「够小、少循环」，
+ * 与 zlib/`defalteRaw` 的输入上限无关（后者 2 GiB 输入本身没问题）。
+ */
+export const SHA256_CHUNK_BYTES = 64 * 1024 * 1024;
+
+/**
+ * 计算 SHA-256 十六进制摘要（分块喂入，支持 >2 GiB 输入）。
+ *
+ * @param chunkBytes 分块大小；测试注入小值来验证「分块逻辑本身」而不真吃 2 GiB。
+ */
+export function sha256Hex(data: Uint8Array | string, chunkBytes = SHA256_CHUNK_BYTES): string {
+  const bytes = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
+  const step = Number.isFinite(chunkBytes) && chunkBytes > 0 ? Math.floor(chunkBytes) : SHA256_CHUNK_BYTES;
+  const hash = crypto.createHash('sha256');
+  for (let off = 0; off < bytes.length; off += step) {
+    hash.update(bytes.subarray(off, Math.min(off + step, bytes.length)));
+  }
+  return hash.digest('hex');
 }
 
 /** 生成一组 ZIP 相对路径 → SHA-256 的校验表（路径必须为 ZIP 内正斜杠相对路径） */

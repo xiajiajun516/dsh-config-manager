@@ -18,8 +18,8 @@ import { SECTION_JSON_PATHS, SECTION_FILE_PREFIXES, isFileSection } from '../sch
 import { PACKAGE_META_PREFIX } from '../schema/coverage-map.ts';
 import { DEFAULT_SENSITIVE_RELS, refreshVault } from '../security/vault.ts';
 import { isSensitiveHomeRel } from '../utils/paths.ts';
-import { planZipWrite, writeZip, BUNDLE_ZIP_LIMITS } from '../utils/zip.ts';
-import { bundleMemoryError, bundleMemoryVerdict, sectionBytesOf, type BundleMemoryBudget } from './bundle-memory.ts';
+import { planZipWrite, writeZip, BUNDLE_ZIP_LIMITS, type ZipSafetyLimits } from '../utils/zip.ts';
+import { assertBundleMemory, sectionBytesOf, type BundleMemoryBudget } from './bundle-memory.ts';
 import { formatDateOnly } from '../utils/time.ts';
 import { msgOf } from './messages.ts';
 import { sanitizeSectionData } from './section-sanitize.ts';
@@ -62,6 +62,8 @@ export interface ExporterOptions {
   exporterVersion?: string;
   /** 整包内存预算闸门（缺省读 os.freemem()；测试注入小阈值，见 core/bundle-memory.ts） */
   memoryBudget?: BundleMemoryBudget;
+  /** 写侧整包限额（缺省 BUNDLE_ZIP_LIMITS；测试注入小值构造「两分区合计超限」） */
+  bundleLimits?: ZipSafetyLimits;
   now?: () => Date;
   /** 消息翻译器（缺省 ctx.msg ?? zh） */
   msg?: MsgFunc;
@@ -202,6 +204,7 @@ export class Exporter {
   private readonly onSection: ((info: SectionProgress) => void) | undefined;
   private readonly vaultDataDir: string;
   private readonly memoryBudget: BundleMemoryBudget | undefined;
+  private readonly bundleLimits: ZipSafetyLimits;
 
   constructor(opts: ExporterOptions) {
     this.ctx = opts.ctx;
@@ -214,6 +217,7 @@ export class Exporter {
     this.onSection = opts.onSection;
     this.vaultDataDir = opts.vaultDataDir ?? path.join(opts.ctx.homeDir, 'dsh-config-manager');
     this.memoryBudget = opts.memoryBudget;
+    this.bundleLimits = opts.bundleLimits ?? BUNDLE_ZIP_LIMITS;
   }
 
   /**
@@ -395,12 +399,9 @@ export class Exporter {
       sections.push({ ...section, data: sanitized });
       included.push({ section: adapter.id, counts: section.counts });
       warnings.push(...section.warnings);
-      // 3b. 内存闸门（整包上限 2 GiB 后最坏驻留 ≈ 2 × 已收集字节）：每收一个分区复核一次。
-      //     为什么在这里而不是只写在写盘前：写盘还多一倍（deflate 输入 + 输出），而分区是一个一个读进来的 ——
-      //     越早停手，越少把后续分区也拖进内存（超限幅度上界 = 最后一个分区）。
+      // 3b. 内存闸门：每收一个分区复核一次（写盘还要 deflate 输出，越早停手越少拖后续分区进内存）。
       residentBytes += sectionBytesOf(sanitized);
-      const memoryVerdict = bundleMemoryVerdict(residentBytes, this.memoryBudget);
-      if (memoryVerdict !== null) throw bundleMemoryError(memoryVerdict, this.msg, 'export');
+      assertBundleMemory(residentBytes, residentBytes, this.memoryBudget, this.msg, 'export');
     }
 
     // issue #45 ③（真机事故加固）：导出会话时让包**自洽** —— 把本次真正带走的会话 id 声明进所属工作区记录。
@@ -478,11 +479,21 @@ export class Exporter {
     // 包内元数据不是单元：它们落在 `meta/` 下（`PACKAGE_META_PREFIX`），永不命中 `extrasPrefix`，
     // 所以不需要额外排除；预算复核只按 extras 单元判。
     const extrasPlan = entries.some((e) => e.name.startsWith(extrasPrefix))
-      ? await planZipWrite(entries, BUNDLE_ZIP_LIMITS, (name) => (name.startsWith(extrasPrefix) ? name : undefined))
+      ? await planZipWrite(entries, this.bundleLimits, (name) => (name.startsWith(extrasPrefix) ? name : undefined))
       : null;
     if (extrasPlan !== null && extrasPlan.skipped.length > 0) {
       entries.splice(0, entries.length, ...extrasPlan.kept);
     }
+    // 4b. 写侧整包总量闸（t36 的第二半）：分区闸是 **per-adapter** 的，两分区各 1.9 GiB 合计 3.8 GiB 也放行；
+    //     而读侧 maxTotalBytes 只认 2 GiB ⇒ 不在这里硬失败，就会产出一个「自家导入必拒」的包。
+    //     不做静默剔除：宁可明确失败，也不给用户半个包。
+    const bundleTotalBytes = entries.reduce((sum, e) => sum + e.data.length, 0);
+    const bundleMaxTotal = this.bundleLimits.maxTotalBytes ?? (BUNDLE_ZIP_LIMITS.maxTotalBytes as number);
+    if (bundleTotalBytes > bundleMaxTotal) {
+      const mib = (n: number): number => Math.max(1, Math.round(n / (1024 * 1024)));
+      throw new Error(this.msg('export.bundleTooLarge', { actual: mib(bundleTotalBytes), limit: mib(bundleMaxTotal) }));
+    }
+
     // 预算跳过清单：收集侧（单文件/累计/条目/长路径）+ 写侧（压缩比）= 同一份 `manifest.extrasSkipped`
     const extrasSkipped: NonNullable<Manifest['extrasSkipped']> = [
       ...sections.flatMap((section) => section.extrasSkipped ?? []),

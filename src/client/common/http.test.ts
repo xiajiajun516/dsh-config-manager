@@ -169,7 +169,7 @@ test('http-08 超时：宿主不返回 → 抛出统一超时错误，且 fetch 
 
 test('http-09 超时：可用 timeoutKey 沿用请求族专属文案（分钟插值走该键的模板）', async () => {
   installFetch(hangingFetch);
-  // 用 50ms 触发（避免真等 5 分钟）：导出族模板按分钟插值，故这里应得到「1 分钟」。
+  // 用 50ms 触发（避免真等 15 分钟）：导出族模板按分钟插值，故这里应得到「1 分钟」。
   await assert.rejects(
     postJson('/api/export', {}, zhUiT, { timeoutMs: 50, timeoutKey: 'error.exportTimeout' }),
     (err: unknown) => {

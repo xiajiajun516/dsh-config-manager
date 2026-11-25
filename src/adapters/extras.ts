@@ -102,6 +102,11 @@ export function isExtrasSensitiveRel(rel: string): boolean {
  *
  * 不做成可配置：导出侧上限一旦比读侧宽，就会出现「导出成功却导不回」——那正是 t36 在条目数上
  * 已经堵掉的缺口。要放宽必须先改读侧默认值（`DEFAULT_ZIP_SAFETY_LIMITS`），而不是在这里飘一个数。
+ *
+ * 2026-11 整包上限抬到 2 GiB（BUNDLE_ZIP_LIMITS）后这里**刻意不变**：extras 是第三方插件数据，
+ * 既不受本插件控制、也不是用户点「备份」时的主要体积来源；跟着放大只会让「随手导出到一半失败」
+ * 的概率变高。它按默认 100 MiB/文件、500 MiB/总分区的保守预算继续走 DEFAULT（判据 →
+ * docs/evidence/sessions-import-export.md「整包上限 256 MiB → 2 GiB」）。
  */
 export const EXTRAS_BUDGET = {
   maxSingleBytes: DEFAULT_ZIP_SAFETY_LIMITS.maxSingleBytes,
@@ -397,7 +402,7 @@ export class ExtrasAdapter extends FileCollectionAdapter {
    * 导出：预算复核 + 包内元数据注入，其余（单元分组、includeItems、字节原样、哈希）与基类同口径。
    *
    * 为什么整段覆写而不是改基类：预算是**本分区独有**的（单文件 100 MiB / 累计 500 MiB / 条目 10k），
-   * 基类的 256 MiB 单分区闸门对既有分区仍在生效（一行不碰）；把两套阈值塞进基类会让
+   * 基类的 2 GiB 单分区闸门（BUNDLE_MAX_BYTES）对既有分区仍在生效（一行不碰）；把两套阈值塞进基类会让
    * skills/sessions 的既有行为随之漂移。
    */
   override async export(ctx: HostContext, options: ExportOptions): Promise<ExportSection<FilesSection>> {
