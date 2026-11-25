@@ -19,7 +19,7 @@ import { PACKAGE_META_PREFIX } from '../schema/coverage-map.ts';
 import { DEFAULT_SENSITIVE_RELS, refreshVault } from '../security/vault.ts';
 import { isSensitiveHomeRel } from '../utils/paths.ts';
 import { planZipWrite, writeZip, BUNDLE_ZIP_LIMITS, type ZipSafetyLimits } from '../utils/zip.ts';
-import { assertBundleMemory, sectionBytesOf, type BundleMemoryBudget } from './bundle-memory.ts';
+import { assertBundleMemory, maxSectionEntryBytes, sectionBytesOf, type BundleMemoryBudget } from './bundle-memory.ts';
 import { formatDateOnly } from '../utils/time.ts';
 import { msgOf } from './messages.ts';
 import { sanitizeSectionData } from './section-sanitize.ts';
@@ -341,6 +341,7 @@ export class Exporter {
     let sectionIndex = 0;
     /** 已驻留的分区数据字节（内存闸门用；只加不减，见 core/bundle-memory.ts） */
     let residentBytes = 0;
+    let maxEntryBytes = 0;
     for (const adapter of this.adapters) {
       if (!selected.includes(adapter.id)) continue;
       sectionIndex += 1;
@@ -401,7 +402,8 @@ export class Exporter {
       warnings.push(...section.warnings);
       // 3b. 内存闸门：每收一个分区复核一次（写盘还要 deflate 输出，越早停手越少拖后续分区进内存）。
       residentBytes += sectionBytesOf(sanitized);
-      assertBundleMemory(residentBytes, residentBytes, this.memoryBudget, this.msg, 'export');
+      maxEntryBytes = Math.max(maxEntryBytes, maxSectionEntryBytes(sanitized));
+      assertBundleMemory(residentBytes, residentBytes, maxEntryBytes, this.memoryBudget, this.msg, 'export');
     }
 
     // issue #45 ③（真机事故加固）：导出会话时让包**自洽** —— 把本次真正带走的会话 id 声明进所属工作区记录。

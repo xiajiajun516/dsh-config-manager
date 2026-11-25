@@ -258,7 +258,7 @@ export class Analyzer {
 
     // 1. 选 ZIP（存在性）
     //    1a 先过内存闸门（只知包字节；声明解压量等 parse 后再判）：不够就在读盘**之前**拒绝，避免 OOM kill。
-    if (identity !== null) assertBundleMemory(identity.size, 0, this.memoryBudget, this.msg, 'import');
+    if (identity !== null) assertBundleMemory(identity.size, 0, 0, this.memoryBudget, this.msg, 'import');
     let raw: Uint8Array;
     try {
       raw = await readFileChunked(zipPath);
@@ -268,7 +268,7 @@ export class Analyzer {
     // 2. 校验 ZIP（安全解析：条目名/数量/体积上限）
     const archive = this.parseZipFn(raw, this.limits);
     // 2b 声明解压量已知：真实峰值 = 包字节 + Σ解压（各条目声明的和），再判一次。
-    assertBundleMemory(raw.length, archive.declaredUncompressedTotal, this.memoryBudget, this.msg, 'import');
+    assertBundleMemory(raw.length, archive.declaredUncompressedTotal, archive.maxEntryUncompressed, this.memoryBudget, this.msg, 'import');
 
     // 3. manifest
     if (!archive.has(MANIFEST_FILE)) throw new Error(this.msg('import.noManifest'));

@@ -76,7 +76,8 @@ async function upload(declared: number): Promise<{ status: number; body: { error
     await route!.handler(fakeUpload(declared), res.res)
     return { status: res.status, body: JSON.parse(res.body || '{}') as { error?: string; sizeBytes?: number } }
   } finally {
-    await fs.rm(tmpDir, { recursive: true, force: true })
+    // Windows: 被 destroy 的写流可能还在关句柄（ENOTEMPTY/EPERM）⇒ 交给 rm 重试，别让清理把用例判红
+    await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   }
 }
 
@@ -128,6 +129,7 @@ test('upload 流式写入：越过上限的那一块立刻 destroy（不整读�
     })
     assert.ok(overSize <= 8 * CHUNK, `拒绝时落盘量 ${String(overSize)} 不得越过上限`)
   } finally {
-    await fs.rm(tmpDir, { recursive: true, force: true })
+    // Windows: 被 destroy 的写流可能还在关句柄（ENOTEMPTY/EPERM）⇒ 交给 rm 重试，别让清理把用例判红
+    await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   }
 });

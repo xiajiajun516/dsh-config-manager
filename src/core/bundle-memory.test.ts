@@ -24,6 +24,8 @@ import {
   bundleMemoryError,
   bundleMemoryVerdict,
   estimateBundlePeakBytes,
+  BUNDLE_MEMORY_SINGLE_ENTRY_FACTOR,
+  maxSectionEntryBytes,
   sectionBytesOf,
 } from './bundle-memory.ts';
 import { Analyzer } from './analyzer.ts';
@@ -64,18 +66,18 @@ test('bundle-memory: 峰值 = 包字节 + min(声明解压量, maxTotalBytes)，
 test('bundle-memory: 判据是 `>` 语义 —— 恰好等于上限不拒绝，多 1 字节即拒绝', () => {
   assert.equal(BUNDLE_MEMORY_HEADROOM_RATIO, 0.6, '缺省给宿主留 40%');
   // freeBytes 1000、ratio 0.6 ⇒ 上限 600；peak = bundle + declared
-  assert.equal(bundleMemoryVerdict(300, 300, { freeBytes: 1000 }), null, 'peak 600 == limit 600 ⇒ 通过');
-  const over = bundleMemoryVerdict(301, 301, { freeBytes: 1000 });
+  assert.equal(bundleMemoryVerdict(300, 300, 0, { freeBytes: 1000 }), null, 'peak 600 == limit 600 ⇒ 通过');
+  const over = bundleMemoryVerdict(301, 301, 0, { freeBytes: 1000 });
   assert.ok(over !== null, 'peak 602 > 600 ⇒ 拒绝');
   assert.equal(over?.peakBytes, 602);
   assert.equal(over?.limitBytes, 600);
   assert.equal(over?.ratio, 0.6);
   // 小包大解压：包 10 字节但声明 1000 字节 ⇒ peak 1010 > 600，必须拒绝
-  assert.ok(bundleMemoryVerdict(10, 1000, { freeBytes: 1000 }) !== null, '声明解压量必须计入');
+  assert.ok(bundleMemoryVerdict(10, 1000, 0, { freeBytes: 1000 }) !== null, '声明解压量必须计入');
   // 0 字节包永不拒绝（即使 freeBytes = 0）
-  assert.equal(bundleMemoryVerdict(0, 0, { freeBytes: 0 }), null);
+  assert.equal(bundleMemoryVerdict(0, 0, 0, { freeBytes: 0 }), null);
   // 显式 ratio 覆盖缺省值
-  assert.ok(bundleMemoryVerdict(100, 100, { freeBytes: 1000, ratio: 0.1 }) !== null, 'ratio 0.1 ⇒ 上限 100 < peak 200');
+  assert.ok(bundleMemoryVerdict(100, 100, 0, { freeBytes: 1000, ratio: 0.1 }) !== null, 'ratio 0.1 ⇒ 上限 100 < peak 200');
 });
 
 /* ---------------- ② 缺省回落 os.freemem，正常量级不误报 ---------------- */
@@ -85,10 +87,10 @@ test('bundle-memory: 未注入预算时回落 os.freemem()，300 MiB 包在正�
   assert.ok(freeBytes > 0);
   // 300 MiB 包 ⇒ 600 MiB 峰值。若本机空闲内存连 1 GiB 都不到，这条断言无意义 —— 直接跳过语义检查。
   if (freeBytes > 1024 * MIB) {
-    assert.equal(bundleMemoryVerdict(300 * MIB, 0, undefined), null, `空闲 ${Math.round(freeBytes / MIB)} MiB 不该拒绝 300 MiB 包`);
+    assert.equal(bundleMemoryVerdict(300 * MIB, 0, 0, undefined), null, `空闲 ${Math.round(freeBytes / MIB)} MiB 不该拒绝 300 MiB 包`);
   }
   // 上限之外一定拒绝（与机器无关的相对关系：peak = free + free = 2 × free > 0.6 × free）
-  assert.ok(bundleMemoryVerdict(freeBytes, freeBytes, undefined) !== null, '与空闲内存等大的包必然被拒（peak 是它的两倍）');
+  assert.ok(bundleMemoryVerdict(freeBytes, freeBytes, 0, undefined) !== null, '与空闲内存等大的包必然被拒（peak 是它的两倍）');
 });
 
 /* ---------------- ③ 错误文案 ---------------- */
@@ -107,6 +109,42 @@ test('bundle-memory: 超限错误给分卷建议与三个 MiB 数字（导入/�
   assert.match(exp.message, /减少导出范围/, '导出侧建议收窄范围');
   assert.doesNotMatch(exp.message, /\{\w+\}/);
   assert.notEqual(exp.message, imp.message, '两侧文案必须可区分（用户据此判断该缩哪里）');
+});
+
+/* ---------------- ⑤ 单条目项：实测 RSS 回归表 ---------------- */
+
+test('bundle-memory: 峰值估算必须 ≥ 三组真机实测 RSS（单条目项不能漏）', () => {
+  // 实测（生产 Exporter → writeZip → 生产 Importer，见 docs/evidence/sessions-import-export.md）：
+  //   单条目 2 GiB      B=2 148 139 858  ΣU=2 147 483 648  maxSingle=2 147 483 648  实测 10 548.3 MiB
+  //   8×256 MiB = 2 GiB B=2 148 141 115  ΣU=2 147 483 648  maxSingle=268 435 456    实测 4 983.7 MiB
+  //   2 047 MiB         B=2 147 092 218  ΣU=2 146 435 072  maxSingle=268 435 456    实测 4 983.7 MiB
+  const rows = [
+    { b: 2_148_139_858, sum: 2_147_483_648, maxSingle: 2_147_483_648, actual: 10_548.3 },
+    { b: 2_148_141_115, sum: 2_147_483_648, maxSingle: 268_435_456, actual: 4_983.7 },
+    { b: 2_147_092_218, sum: 2_146_435_072, maxSingle: 268_435_456, actual: 4_983.7 },
+  ];
+  assert.equal(BUNDLE_MEMORY_SINGLE_ENTRY_FACTOR, 3.5, '系数按三例拟合，改小会让单条目例低于实测');
+  for (const row of rows) {
+    const estimate = estimateBundlePeakBytes(row.b, row.sum, row.maxSingle) / MIB;
+    assert.ok(estimate >= row.actual, `estimate ${estimate.toFixed(1)} MiB 必须 ≥ 实测 ${row.actual} MiB`);
+  }
+});
+
+test('bundle-memory: 没有单条目信息时与旧公式等价（maxSingle = 0 不凭空变大）', () => {
+  const b = 13 * MIB;
+  assert.equal(estimateBundlePeakBytes(b, 2250 * MIB, 0), estimateBundlePeakBytes(b, 2250 * MIB));
+  assert.equal(estimateBundlePeakBytes(b, 2250 * MIB, 0), b + (BUNDLE_ZIP_LIMITS.maxTotalBytes as number), '仍然截断到 maxTotalBytes（2 GiB + 64 MiB）');
+  assert.equal(estimateBundlePeakBytes(b, 2250 * MIB, Number.NaN), estimateBundlePeakBytes(b, 2250 * MIB));
+  assert.equal(estimateBundlePeakBytes(b, 2250 * MIB, -1), estimateBundlePeakBytes(b, 2250 * MIB));
+});
+
+test('bundle-memory: maxSectionEntryBytes 取已收集数据的最大单文件（导出侧第三项）', () => {
+  assert.equal(maxSectionEntryBytes(null), 0);
+  assert.equal(maxSectionEntryBytes({ files: [] }), 0);
+  assert.equal(maxSectionEntryBytes({ files: [{ data: Buffer.alloc(10) }, { data: Buffer.alloc(40) }] }), 40);
+  assert.equal(maxSectionEntryBytes('text'), 0, '标量不参与');
+  const json = { version: 1, namespaces: { a: 'x'.repeat(100) } };
+  assert.equal(maxSectionEntryBytes(json), Buffer.byteLength(JSON.stringify(json), 'utf8'), 'JSON 分区整体视作一个条目');
 });
 
 /* ---------------- sectionBytesOf ---------------- */

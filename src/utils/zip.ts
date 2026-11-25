@@ -521,6 +521,19 @@ export class ZipArchive {
     return total;
   }
 
+  /**
+   * 中央目录里**最大单条目**的声明解压字节（不读数据、不解压）。
+   *
+   * 用途：单条目解码时压缩输入与解压输出同时驻留，实测 2 GiB 单条目导入的峰值 RSS 是
+   * `包字节 + Σ解压` 的 2.57×（8×256 MiB 只有 1.22×）⇒ 内存估算必须单列这一项，
+   * 见 `src/core/bundle-memory.ts` 的 `BUNDLE_MEMORY_SINGLE_ENTRY_FACTOR`。
+   */
+  get maxEntryUncompressed(): number {
+    let max = 0;
+    for (const meta of this.metas) if (meta.uncompressedSize > max) max = meta.uncompressedSize;
+    return max;
+  }
+
   names(): string[] {
     return this.metas.map((m) => m.name);
   }

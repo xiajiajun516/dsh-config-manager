@@ -11,7 +11,8 @@
  *
  * 峰值口径（唯一来源）：`peak = 包字节 B + min(包内声明的解压总量 ΣU, maxTotalBytes)`。
  * 为什么不是 `2 × B`：`maxRatio: 200` 是**条目级**闸 ⇒ ΣU 最多可达 200×B，
- * 用 2×B 会低估两个数量级（实测：13 MB 包声明 2.25 GB 解压，2×B 只估 26 MB）。
+ * 用 2×B 会低估两个数量级（实测：13 MB 包声明 2.25 GB 解压，2×B 只估 26 MB）；只算 B + ΣU 又会漏掉
+ * 单条目解码的额外驻留（实测单条目 2 GiB 是 B + ΣU 的 2.57×），故再加 `BUNDLE_MEMORY_SINGLE_ENTRY_FACTOR × maxSingle`。
  * 为什么 `min(ΣU, maxTotalBytes)`：读侧不会接受超过 `maxTotalBytes` 的 ΣU（`accept` 的累计闸），
  * 所以超过闸的那部分不可能真的同时驻留。
  *
@@ -25,6 +26,16 @@ import { BUNDLE_ZIP_LIMITS } from '../utils/zip.ts';
 /** 允许占用的空闲内存比例（缺省）。 */
 export const BUNDLE_MEMORY_HEADROOM_RATIO = 0.6;
 
+/**
+ * 单条目解码时的额外驻留系数（缺省）：`峰值 = 包字节 + Σ解压 + 3.5 × 最大单条目`。
+ *
+ * 为什么需要这一项：单条目解码时压缩输入与解压输出同时驻留，实测（2 GiB 整包三例，见
+ * docs/evidence/sessions-import-export.md）峰值 RSS 分别是 `包字节 + Σ解压` 的
+ * 2.57×（单条目 2 GiB）/ 1.22×（8×256 MiB）/ 1.22×（2047 MiB）。3.5 是按这三例拟合的
+ * **保守上界**，不是理论值；三例都必须 `estimate ≥ 实测`，不许把系数调小。
+ */
+export const BUNDLE_MEMORY_SINGLE_ENTRY_FACTOR = 3.5;
+
 /** 内存预算注入点（缺省字段各自回落常量 / `os.freemem()`）。 */
 export interface BundleMemoryBudget {
   /** 可用内存（bytes）；缺省 `os.freemem()`。测试注入小阈值用。 */
@@ -35,7 +46,7 @@ export interface BundleMemoryBudget {
 
 /** 判据结果（超限时返回，供错误文案取数）。 */
 export interface BundleMemoryVerdict {
-  /** 估算峰值（bytes）= 包字节 + min(声明解压总量, maxTotalBytes) */
+  /** 估算峰值（bytes）= 包字节 + min(声明解压总量, maxTotalBytes) + 3.5 × 最大单条目 */
   peakBytes: number;
   /** 判据用的可用内存（bytes） */
   freeBytes: number;
@@ -50,13 +61,20 @@ export interface BundleMemoryVerdict {
  *
  * @param bundleBytes 包字节数（导出侧 = 已收集分区数据的序列化字节数）
  * @param declaredUncompressedTotal 包内中央目录声明的解压总量；导出侧传已驻留字节（其自身）
+ * @param maxEntryUncompressed 最大单条目的声明解压字节；导出侧传已收集数据里最大的单文件。
+ *   单条目解码会让压缩输入与解压输出同时驻留，必须按 `BUNDLE_MEMORY_SINGLE_ENTRY_FACTOR` 计入。
  */
-export function estimateBundlePeakBytes(bundleBytes: number, declaredUncompressedTotal = 0): number {
+export function estimateBundlePeakBytes(
+  bundleBytes: number,
+  declaredUncompressedTotal = 0,
+  maxEntryUncompressed = 0,
+): number {
   const bundle = Number.isFinite(bundleBytes) && bundleBytes > 0 ? bundleBytes : 0;
   const declared = Number.isFinite(declaredUncompressedTotal) && declaredUncompressedTotal > 0
     ? declaredUncompressedTotal
     : 0;
-  return bundle + Math.min(declared, BUNDLE_ZIP_LIMITS.maxTotalBytes as number);
+  const maxEntry = Number.isFinite(maxEntryUncompressed) && maxEntryUncompressed > 0 ? maxEntryUncompressed : 0;
+  return bundle + Math.min(declared, BUNDLE_ZIP_LIMITS.maxTotalBytes as number) + BUNDLE_MEMORY_SINGLE_ENTRY_FACTOR * maxEntry;
 }
 
 /**
@@ -65,11 +83,12 @@ export function estimateBundlePeakBytes(bundleBytes: number, declaredUncompresse
 export function bundleMemoryVerdict(
   bundleBytes: number,
   declaredUncompressedTotal: number,
+  maxEntryUncompressed: number,
   budget: BundleMemoryBudget | undefined,
 ): BundleMemoryVerdict | null {
   const freeBytes = budget?.freeBytes ?? os.freemem();
   const ratio = budget?.ratio ?? BUNDLE_MEMORY_HEADROOM_RATIO;
-  const peakBytes = estimateBundlePeakBytes(bundleBytes, declaredUncompressedTotal);
+  const peakBytes = estimateBundlePeakBytes(bundleBytes, declaredUncompressedTotal, maxEntryUncompressed);
   const limitBytes = Math.max(0, freeBytes) * ratio;
   return peakBytes > limitBytes ? { peakBytes, freeBytes, limitBytes, ratio } : null;
 }
@@ -82,11 +101,12 @@ export function bundleMemoryVerdict(
 export function assertBundleMemory(
   bundleBytes: number,
   declaredUncompressedTotal: number,
+  maxEntryUncompressed: number,
   budget: BundleMemoryBudget | undefined,
   msg: MsgFunc,
   kind: 'import' | 'export',
 ): void {
-  const verdict = bundleMemoryVerdict(bundleBytes, declaredUncompressedTotal, budget);
+  const verdict = bundleMemoryVerdict(bundleBytes, declaredUncompressedTotal, maxEntryUncompressed, budget);
   if (verdict !== null) throw bundleMemoryError(verdict, msg, kind);
 }
 
@@ -141,6 +161,29 @@ export class ResidentBudget {
  * 文件分区读 `files[].data`（Uint8Array）；结构化分区按序列化后的 UTF-8 长度估 ——
  * 两者都只在**已经驻留**之后调用，所以这里只做加法，不再深拷贝。
  */
+/**
+ * 已收集分区里最大的单个文件字节数（导出侧内存估算的第三项）。
+ *
+ * 与 `sectionBytesOf` 同口径：文件类分区看 `files[].data`；JSON 分区整体视作一个条目。
+ */
+export function maxSectionEntryBytes(data: unknown): number {
+  if (data === null || typeof data !== 'object') return 0;
+  const files = (data as { files?: unknown }).files;
+  if (Array.isArray(files)) {
+    let max = 0;
+    for (const file of files) {
+      const buf = (file as { data?: unknown } | null)?.data;
+      if (buf instanceof Uint8Array && buf.length > max) max = buf.length;
+    }
+    return max;
+  }
+  try {
+    return Buffer.byteLength(JSON.stringify(data), 'utf8');
+  } catch {
+    return 0;
+  }
+}
+
 export function sectionBytesOf(data: unknown): number {
   if (data === null || typeof data !== 'object') return 0;
   const files = (data as { files?: unknown }).files;

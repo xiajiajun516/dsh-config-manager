@@ -448,3 +448,16 @@ test('zip: 同一条目重读只计入一次解压总量（Analyzer 完整性校
   tight.readEntry('x/2');
   assert.throws(() => tight.readEntry('x/3'), /解压总字节数超过上限/u);
 });
+
+test('zip: maxEntryUncompressed 只取最大条目，不解压', () => {
+  const buf = zipToBuffer([
+    { name: 's/a.bin', data: randomBytes(1000) },
+    { name: 's/b.bin', data: randomBytes(5000) },
+    { name: 's/c.bin', data: randomBytes(300) },
+  ]);
+  const archive = parseZip(buf, BUNDLE_ZIP_LIMITS);
+  assert.equal(archive.maxEntryUncompressed, 5000);
+  assert.equal(archive.declaredUncompressedTotal, 6300);
+  const empty = parseZip(zipToBuffer([]), BUNDLE_ZIP_LIMITS);
+  assert.equal(empty.maxEntryUncompressed, 0);
+});
