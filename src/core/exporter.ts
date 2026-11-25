@@ -18,7 +18,8 @@ import { SECTION_JSON_PATHS, SECTION_FILE_PREFIXES, isFileSection } from '../sch
 import { PACKAGE_META_PREFIX } from '../schema/coverage-map.ts';
 import { DEFAULT_SENSITIVE_RELS, refreshVault } from '../security/vault.ts';
 import { isSensitiveHomeRel } from '../utils/paths.ts';
-import { planZipWrite, writeZip } from '../utils/zip.ts';
+import { planZipWrite, writeZip, BUNDLE_ZIP_LIMITS } from '../utils/zip.ts';
+import { bundleMemoryError, bundleMemoryVerdict, sectionBytesOf, type BundleMemoryBudget } from './bundle-memory.ts';
 import { formatDateOnly } from '../utils/time.ts';
 import { msgOf } from './messages.ts';
 import { sanitizeSectionData } from './section-sanitize.ts';
@@ -59,6 +60,8 @@ export interface ExporterOptions {
   encryption?: EncryptionProvider | null;
   /** 插件自身版本（manifest.exporter.version） */
   exporterVersion?: string;
+  /** 整包内存预算闸门（缺省读 os.freemem()；测试注入小阈值，见 core/bundle-memory.ts） */
+  memoryBudget?: BundleMemoryBudget;
   now?: () => Date;
   /** 消息翻译器（缺省 ctx.msg ?? zh） */
   msg?: MsgFunc;
@@ -198,6 +201,7 @@ export class Exporter {
   private readonly msg: MsgFunc;
   private readonly onSection: ((info: SectionProgress) => void) | undefined;
   private readonly vaultDataDir: string;
+  private readonly memoryBudget: BundleMemoryBudget | undefined;
 
   constructor(opts: ExporterOptions) {
     this.ctx = opts.ctx;
@@ -209,6 +213,7 @@ export class Exporter {
     this.msg = opts.msg ?? msgOf(opts.ctx);
     this.onSection = opts.onSection;
     this.vaultDataDir = opts.vaultDataDir ?? path.join(opts.ctx.homeDir, 'dsh-config-manager');
+    this.memoryBudget = opts.memoryBudget;
   }
 
   /**
@@ -330,6 +335,8 @@ export class Exporter {
 
     // m1 埋点：每导出一个分区前上报真实进度（onSection 抛错不得中断导出）
     let sectionIndex = 0;
+    /** 已驻留的分区数据字节（内存闸门用；只加不减，见 core/bundle-memory.ts） */
+    let residentBytes = 0;
     for (const adapter of this.adapters) {
       if (!selected.includes(adapter.id)) continue;
       sectionIndex += 1;
@@ -388,6 +395,12 @@ export class Exporter {
       sections.push({ ...section, data: sanitized });
       included.push({ section: adapter.id, counts: section.counts });
       warnings.push(...section.warnings);
+      // 3b. 内存闸门（整包上限 2 GiB 后最坏驻留 ≈ 2 × 已收集字节）：每收一个分区复核一次。
+      //     为什么在这里而不是只写在写盘前：写盘还多一倍（deflate 输入 + 输出），而分区是一个一个读进来的 ——
+      //     越早停手，越少把后续分区也拖进内存（超限幅度上界 = 最后一个分区）。
+      residentBytes += sectionBytesOf(sanitized);
+      const memoryVerdict = bundleMemoryVerdict(residentBytes, this.memoryBudget);
+      if (memoryVerdict !== null) throw bundleMemoryError(memoryVerdict, this.msg, 'export');
     }
 
     // issue #45 ③（真机事故加固）：导出会话时让包**自洽** —— 把本次真正带走的会话 id 声明进所属工作区记录。
@@ -458,14 +471,14 @@ export class Exporter {
 
     // 4a. extras 写侧体积复核（计划 §3h / RT4-2）：压缩比只有压完才知道，而 manifest 与 checksums
     //     必须在写盘前定稿（读侧按 checksums 逐条校验，缺一条就是坏包）。所以在**生成 checksums 之前**
-    //     先度量一遍，把「默认解析器必然拒绝」的 extras 单元整块剔掉，清单交给 manifest.extrasSkipped。
+    //     先度量一遍，把「本包读侧限额（BUNDLE_ZIP_LIMITS）必然拒绝」的 extras 单元整块剔掉，清单交给 manifest.extrasSkipped。
     //     既有分区（unitOf 返回 undefined）永不剔除，但仍然计入累计量（`planZipWrite` 的边界语义）。
     //     代价：仅当本包含 extras 条目时，被复核条目压缩两遍（度量 + 写出）；其余分区零开销。
     const extrasPrefix = SECTION_FILE_PREFIXES.extras ?? 'extras/';
     // 包内元数据不是单元：它们落在 `meta/` 下（`PACKAGE_META_PREFIX`），永不命中 `extrasPrefix`，
     // 所以不需要额外排除；预算复核只按 extras 单元判。
     const extrasPlan = entries.some((e) => e.name.startsWith(extrasPrefix))
-      ? await planZipWrite(entries, {}, (name) => (name.startsWith(extrasPrefix) ? name : undefined))
+      ? await planZipWrite(entries, BUNDLE_ZIP_LIMITS, (name) => (name.startsWith(extrasPrefix) ? name : undefined))
       : null;
     if (extrasPlan !== null && extrasPlan.skipped.length > 0) {
       entries.splice(0, entries.length, ...extrasPlan.kept);

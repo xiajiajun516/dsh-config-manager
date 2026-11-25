@@ -109,6 +109,7 @@
 
 ### 会话 / 导入导出 / 外部来源
 - **文件类分区的收集与「存在但读不出」**：走 `src/utils/recursive-walk.ts`（整棵跳过 `node_modules`，跳过项必须告警）；「存在但读不出」必须显式失败（ENOENT 才算没有）；宿主整文件快照只跳过，绝不写 `existed:false`/`hostFileRemove`。
+- **整包 2 GiB 只开给备份包**：七道闸（分区累计 / 上传 / 解压总量·压缩量·单条目 / 重打包单文件 / 双侧超时）与内存预检判据 → `docs/evidence/sessions-import-export.md`「整包上限 256 MiB → 2 GiB」；市场包 / 恢复包 / 外部来源 / CLI 审计仍守 DEFAULT。
 - **导入比对的「读不出」不等于「不存在」**：只有 ENOENT 可判 `Create`，其余 errno 一律 `Error` 且不带 target（判据 → `docs/evidence/sessions-import-export.md`）。
 - **会话日志改写与导出**：字节改写只在宿主侧；改写 header 必须连目录归位（搬不动就回滚）、索引用 `reindexSessionHeader`；会话只改写首帧 cwd，导出会话必须连带工作区。
 - **会话导出范围**：可见性由「包内实际带走的会话」驱动（每个 id 先试声明形态再试另一种命名）；白名单即权威、引擎绝不向下展开，但子代理必须连带父对话。

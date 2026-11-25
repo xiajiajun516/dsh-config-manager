@@ -13,6 +13,7 @@
  */
 import path from 'node:path';
 import { sha256Hex } from '../utils/hashing.ts';
+import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
 import { isReservedInternalRel, normalizePath } from '../utils/paths.ts';
 import { errnoCodeOf, isENOENT } from '../utils/guards.ts';
 import { msgOf, zhMsg } from '../core/messages.ts';
@@ -31,23 +32,24 @@ import { validateJsonSection } from './json-section.ts';
 /**
  * 文件类分区导出的**单分区累计字节闸门**：分区内文件内容合计放不下的单元整块剔除（见 export()）。
  *
- * 取值依据（不是随手拍的数）：
- *  1) **对称性** —— 导入侧对上传的备份包有硬上限 256 MiB（MAX_UPLOAD_BYTES，src/index.ts 与
- *     src/routes/kit.ts 的上传路径）；导出侧此前**没有任何体积约束**，于是会出现「导出成功、
- *     传不回来」（审计 core-flow F-12 / sync#F-12）。取同一个 256 MiB 作**单分区**上限：
- *     任何单个分区都落在导入侧上传路径能收的范围内。
- *  2) **内存峰值** —— 导出时文件内容以完整 Uint8Array 驻留内存（ZIP 组装前全量在内存里），同步通道
- *     还要再写一份。闸门把「单分区常驻」钳在 256 MiB 以内（峰值 ≈ 上限 + 正在读的那个单元），
- *     不再是「会话附件多大就多吃多少」。
- *  3) **与既有同类上限同量级** —— MAX_MARKET_ZIP_BYTES = 64 MiB、DEFAULT_MAX_JSON_BYTES = 64 MiB、
- *     MAX_LOCAL_TARBALL_BYTES = 100 MiB、MAX_PATCH_FILE_BYTES = 2 MiB。文件类分区装的是**用户真实
- *     文件**，所以取「导入侧能收」的 256 MiB，而不是为省内存随意调小（那会平白少带用户数据）。
- *  4) **为什么按分区而不是按整包** —— 整包体积由用户勾选跨分区决定；闸门要能给出「哪些分区、哪些
- *     单元没进去」的可执行信息，落在分区/单元层才可解释。
+ * 取值 = `BUNDLE_MAX_BYTES`（2 GiB，`src/utils/zip.ts` 的单一事实源）。单分区不可能大于整包，
+ * 所以分区闸门与整包闸门同值 —— 用户要的是「整包 2 GiB」，若分区仍卡 256 MiB，sessions 这种
+ * 独占大头的分区永远进不去，整包上限就成了空话。
+ *
+ * 改造前取 256 MiB 的四条依据，逐条说明为何不再成立（不是顺手放宽）：
+ *  1) **对称性** —— 旧值与导入侧上传上限 256 MiB 对齐，避免「导出成功、传不回来」（审计 F-12）。
+ *     现在上传上限同步抬到 2 GiB（`routes/import.ts` 的 `MAX_UPLOAD_BYTES = BUNDLE_MAX_BYTES`），
+ *     对称性由「同一个常量」保证，而不是两个手抄的数字。
+ *  2) **内存峰值** —— 旧值把「单分区常驻」钳在 256 MiB。2 GiB 的固定数**不能**再当内存保护用
+ *     （不同机器空闲内存差一个数量级），改由运行期闸门判：`core/bundle-memory.ts` 按
+ *     「已收集字节 × 2 > 空闲内存 × 60%」明确拒绝并建议分卷。
+ *  3) **与同类上限同量级** —— 市场包 64 MiB / JSON 64 MiB / tarball 100 MiB 都是**外部输入**的
+ *     信任边界；本闸门管的是**用户自己的数据**，两者没有必须同量级的理由。
+ *  4) **按分区而不是按整包** —— 不变：超限信息必须能落到「哪个分区、哪些单元」才可执行。
  *
  * 超限时**绝不静默**：被整块剔除的单元清单进 ExportSection.warnings（导出报告可见）。
  */
-export const MAX_FILE_SECTION_BYTES = 256 * 1024 * 1024;
+export const MAX_FILE_SECTION_BYTES = BUNDLE_MAX_BYTES;
 
 /** 字节闸门告警里最多列出的单元数（其余折叠成 "(+ N)"，避免大分区把报告撑爆；与 link-report 同口径） */
 const MAX_UNITS_PER_GATE_WARNING = 5;
@@ -109,7 +111,7 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
   }
 
   /**
-   * 单分区累计字节上限（缺省 MAX_FILE_SECTION_BYTES = 256 MiB，见该常量注释）。
+   * 单分区累计字节上限（缺省 MAX_FILE_SECTION_BYTES = 2 GiB，见该常量注释）。
    *
    * 生产代码不覆写；留成受保护方法只为让测试能构造「超限」场景（真实阈值 256 MiB 无法在单测里
    * 造出来而不吃掉 256 MiB 内存）。若要给用户配置入口，应走 ExportOptions（src/core/types.ts），

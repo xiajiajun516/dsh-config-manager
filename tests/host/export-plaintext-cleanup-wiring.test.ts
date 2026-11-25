@@ -24,7 +24,11 @@ test('ADV-2 接线：export promise 提到变量、withTimeout 用它、finally 
   const block = exportBlock()
   assert.match(block, /const exportPromise = exporter\.export\(\{/u, '导出 promise 必须提成变量')
   assert.match(block, /exportDone = exportPromise/u, 'finally 需要拿到同一个 promise')
-  assert.match(block, /withTimeout\(exportPromise, ROUTE_TIMEOUT_MS, msg\('host\.exportTimeout'\)\)/u)
+  // 超时文案的分钟数由常量现算（2026-11 上限 5 → 15 分钟后文案不能写死，见 tests/route-timeout-parity.test.ts）
+  assert.match(
+    block,
+    /withTimeout\(exportPromise, ROUTE_TIMEOUT_MS, msg\('host\.exportTimeout', \{ minutes: Math\.round\(ROUTE_TIMEOUT_MS \/ 60_000\) \}\)\)/u,
+  )
   assert.match(block, /await settleThenRemove\(exportDone, plainZipPath\)/u)
   assert.doesNotMatch(block, /fs\.rm\(plainZipPath/u, '不许回到「超时立刻删」的旧写法')
 })

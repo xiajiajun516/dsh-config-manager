@@ -11,13 +11,14 @@
  *  ⑦ validate 的样板收敛：object 守卫并入共享骨架 validateJsonSection（走可选 objectMessageKey）后，
  *     5 个文件类分区的用户可见报错文案与改造前逐字相同（zh / en / 缺省三条路径）。
  *
- * 阈值：测试用探针把闸门降到几十~几百字节 —— 真实阈值 MAX_FILE_SECTION_BYTES = 256 MiB
+ * 阈值：测试用探针把闸门降到几十~几百字节 —— 真实阈值 MAX_FILE_SECTION_BYTES = 2 GiB
  * 无法在单测里构造而不吃掉 256 MiB 内存（这正是闸门要防的东西）。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { FileCollectionAdapter, MAX_FILE_SECTION_BYTES } from './file-collection.ts';
+import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
 import { SkillsAdapter } from './skills.ts';
 import { listFilesDetailed } from './link-report.ts';
 import { makeContext, makeImportContext, MemFs, sha256Hex } from './test-helpers.ts';
@@ -201,9 +202,9 @@ test('字节闸门：被剔除单元很多时告警只列前 5 个，剩余折�
 
 /* ---------------- 默认阈值 ---------------- */
 
-test('字节闸门：默认阈值 = 256 MiB（与导入侧上传硬上限对齐），且普通内容不触发', async () => {
-  assert.equal(MAX_FILE_SECTION_BYTES, 256 * 1024 * 1024);
-  assert.equal(MAX_FILE_SECTION_BYTES, 268435456);
+test('字节闸门：默认阈值 = 2 GiB（与整包上限同源），且普通内容不触发', async () => {
+  assert.equal(MAX_FILE_SECTION_BYTES, 2 * 1024 * 1024 * 1024);
+  assert.equal(MAX_FILE_SECTION_BYTES, 2147483648);
 
   const ctx = makeContext('win32', 'C:\\Users\\alice');
   await writeSized(ctx, 'skills/big/a.md', 2 * 1024 * 1024);   // 2 MiB：远低于阈值
@@ -533,4 +534,58 @@ test('读失败（ADV-1）：errno 取不到时文案回落到 EIO（不吞成�
   const item = items[0] as PlanItem;
   assert.equal(item.kind, 'Error');
   assert.ok(item.description.includes('EIO'), '无 errno 时用 EIO：' + item.description);
+});
+
+/* ---------------- 整包上限 2 GiB（2026-11）：闸门边界 ---------------- */
+
+const GIB = 1024 * 1024 * 1024;
+
+/**
+ * 闸门在 2 GiB 边界上的三档行为（不真读 2 GiB：内容只写 1 字节，体积由 `statInfo` 伪造）。
+ *
+ * 生产阈值是 `MAX_FILE_SECTION_BYTES = BUNDLE_MAX_BYTES = 2 GiB`；预览路径（size 模式）只 stat
+ * 不读内容，正是「预算判定不需要把字节驻留内存」的那条链路，所以用它驱动真实阈值。
+ */
+test('字节闸门（2 GiB）：恰好 2 GiB 通过 / 2 GiB+1 剔除 / 跨单元累加越界', async () => {
+  assert.equal(MAX_FILE_SECTION_BYTES, 2 * GIB, '生产闸门必须是 2 GiB');
+  assert.equal(MAX_FILE_SECTION_BYTES, BUNDLE_MAX_BYTES, '分区闸门与整包限额必须同源（同一常量）');
+
+  const build = async (sizes: Record<string, number>) => {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    for (const unit of Object.keys(sizes)) await writeSized(ctx, `skills/${unit}/f.md`, 1);
+    // 伪造体积：真实文件只有 1 字节，`statInfo` 报告 1 GiB 级大小 ⇒ 单测不吞内存
+    ctx.fs.statInfo = async (rel: string) => {
+      for (const [unit, size] of Object.entries(sizes)) {
+        if (rel === `skills/${unit}/f.md`) return { size, mtimeMs: 1_000 };
+      }
+      return null;
+    };
+    return ctx;
+  };
+
+  // ① 恰好 2 GiB：两个 1 GiB 单元全部入选，之后再无余量 ⇒ 第三个单元整块剔除
+  const exact = await new SkillsAdapter().preview(await build({ alpha: GIB, beta: GIB, gamma: 1 }), { includeSecrets: false });
+  assert.deepEqual(paths(exact.section).sort(), ['alpha/f.md', 'beta/f.md'], '恰好 2 GiB 必须全部保留');
+  assert.equal(exact.sizeBytes, 2 * GIB, '累计字节数必须正好 2 GiB');
+  assert.equal(exact.section.warnings.length, 1, '剔除必须留一条告警（绝不静默）');
+  assert.match(exact.section.warnings[0] ?? '', /gamma/, '告警必须点名被剔除的单元');
+
+  // ② 2 GiB + 1：单个单元越界 1 字节即整块剔除（单元不可拆分）
+  const overSingle = await new SkillsAdapter().preview(await build({ alpha: 2 * GIB + 1 }), { includeSecrets: false });
+  assert.deepEqual(paths(overSingle.section), [], '2 GiB + 1 字节的单元必须整块剔除');
+  assert.equal(overSingle.sizeBytes, 0);
+
+  // ②' 先放满 1 GiB，再来一个 1 GiB + 1 的单元：余量不足 ⇒ 后者剔除，已入选的不动
+  const overRest = await new SkillsAdapter().preview(await build({ alpha: GIB, beta: GIB + 1 }), { includeSecrets: false });
+  assert.deepEqual(paths(overRest.section), ['alpha/f.md'], '余量 1 GiB 装不下 1 GiB + 1 字节');
+  assert.equal(overRest.sizeBytes, GIB);
+
+  // ③ 跨单元累加：三个 0.75 GiB 单元，累计到 1.5 GiB 后第三个放不下（0.75 > 0.5 余量）
+  const cross = await new SkillsAdapter().preview(
+    await build({ alpha: 0.75 * GIB, beta: 0.75 * GIB, gamma: 0.75 * GIB }),
+    { includeSecrets: false },
+  );
+  assert.deepEqual(paths(cross.section).sort(), ['alpha/f.md', 'beta/f.md'], '累加到上限为止，第三个单元必须剔除');
+  assert.equal(cross.sizeBytes, 1.5 * GIB);
+  assert.match(cross.section.warnings[0] ?? '', /gamma/);
 });

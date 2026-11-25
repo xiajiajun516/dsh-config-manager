@@ -10,6 +10,7 @@
  */
 import type { ZipArchive, ZipSafetyLimits } from '../utils/zip.ts';
 import type { MsgFunc } from './messages.ts';
+import type { BundleMemoryBudget } from './bundle-memory.ts';
 import { Analyzer } from './analyzer.ts';
 import { DEFAULT_ROLLBACK_ON_ERROR } from './import-defaults.ts';
 
@@ -31,6 +32,8 @@ export interface ImporterOptions {
   adapters: ConfigAdapter[];
   snapshotStore: SnapshotStore;
   limits?: ZipSafetyLimits;
+  /** 整包内存预算闸门（透传给 Analyzer；缺省读 os.freemem()，见 core/bundle-memory.ts） */
+  memoryBudget?: BundleMemoryBudget;
   /** 依赖存在性检查器（缺省不检查） */
   dependencyChecker?: (command: string) => Promise<boolean>;
   /** m4 可注入强化版 ZIP 安全解析 */

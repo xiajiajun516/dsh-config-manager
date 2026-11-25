@@ -128,8 +128,8 @@ test('zstd-repack：常量与 DSH 标题窗口口径对齐（1 MiB − 64 KiB）
   assert.equal(TITLE_WINDOW_LIMIT_BYTES, SESSION_TITLE_SCAN_BYTES - 64 * 1024);
   assert.equal(REPACK_BLOCK_BYTES, 4 * 1024 * 1024);
   assert.equal(REPACK_LEVEL, 9);
-  assert.equal(REPACK_MAX_INPUT_BYTES, 64 * 1024 * 1024);
-  assert.equal(REPACK_MAX_PLAINTEXT_BYTES, 256 * 1024 * 1024);
+  assert.equal(REPACK_MAX_INPUT_BYTES, 512 * 1024 * 1024);
+  assert.equal(REPACK_MAX_PLAINTEXT_BYTES, 512 * 1024 * 1024);
   assert.equal(TITLE_WINDOW_ADJUST_LIMIT, 4);
   assert.equal(REPACK_REASONS.length, 13);
   assert.equal(new Set(REPACK_REASONS).size, 13);
@@ -226,46 +226,61 @@ test('zstd-repack：decode-failed —— 解帧抛错时原样搬运', async () 
   assertKept(result, input, 'decode-failed');
 });
 
-test('zstd-repack：too-large —— 输入恰好 64 MiB 时原样搬运', async () => {
-  // 64 MiB 是**尺寸闸门本身的输入下限**（不是缓冲爆炸的写法）：闸门按 input.length 判，
-  // 造小一点就测不到。前缀/pull 两条明文预算用例已经零大缓冲（走注入解码器）。
+test('zstd-repack：too-large —— 输入恰好等于尺寸闸门时原样搬运（闸门值可注入，零大缓冲）', async () => {
+  // 闸门按 input.length 判，所以边界必须「恰好等于」。生产闸门是 512 MiB，直接造 512 MiB
+  // 会让单测吃掉 1 GiB 内存；这里注入 4 KiB 闸门（RepackDeps.maxInputBytes）测同一条代码路径，
+  // 生产值由上面的常量钉子单独钉住。恒等式：闸门值 = 注入值。
+  const GATE = 4096;
   const header = encodeZstdFrame(Buffer.from(HEADER_LINE, 'utf8'));
-  const input = Buffer.concat([header, Buffer.alloc(REPACK_MAX_INPUT_BYTES - header.length)]);
-  assert.equal(input.length, REPACK_MAX_INPUT_BYTES);
+  const input = Buffer.concat([header, Buffer.alloc(GATE - header.length)]);
+  assert.equal(input.length, GATE);
   // 注入 codec 并把能力位钉成 true：闸门顺序是 no-zstd 先于 too-large，
   // 若跟随「本机是否编入 zstd」的能力位，无 zstd 机器上这条会先报 no-zstd（AUD-1 残留）。
   // 完全 hermetic 不可达（fixture 自己要真 encodeZstdFrame 编出魔数），最小修 = 钉住闸门判定。
-  assertKept(await repackSessionLogZstd(input, { zstd: codec({ available: () => true }) }), input, 'too-large');
+  assertKept(await repackSessionLogZstd(input, { zstd: codec({ available: () => true }), maxInputBytes: GATE }), input, 'too-large');
+  // 闸门内侧一格必须放行（否则「恰好等于也拒」会被误判成通过）
+  const smaller = input.subarray(0, GATE - 1);
+  assert.notEqual((await repackSessionLogZstd(smaller, { zstd: codec({ available: () => true }), maxInputBytes: GATE })).reason, 'too-large');
 });
 
 test('zstd-repack：plaintext-too-large（前缀预算）—— 源前 1 MiB 可解明文超预算时原样搬运', async () => {
   // 90 个极小帧（编码后几 KB 全落在 1 MiB 窗口内），注入解码器每帧膨胀到 3 MiB：
-  // 前缀扫描累计 270 MiB 越过闸门。不分配 256 MiB 真实缓冲（AUD-1）。
+  // 前缀扫描累计超过注入的 8 MiB 预算即降级。零大缓冲（AUD-1）：预算可注入（maxPlaintextBytes），
+  // 生产的 512 MiB 只体现在常量钉子上。
+  const BUDGET = 8 * 1024 * 1024;
   const plains = Array.from({ length: 90 }, () => Buffer.from('{"i":0}\n', 'utf8'));
   const input = container(plains);
   assert.ok(input.length < 64 * 1024, '包体必须很小，否则证明不了明文是注入出来的');
   const headerFrameBytes = scanZstdFrames(input).frames[0]?.end ?? 0;
   assertHeaderFrameLengthUnique(input, headerFrameBytes);
-  const result = await repackSessionLogZstd(input, { zstd: inflatingCodec(3 * 1024 * 1024, headerFrameBytes) });
+  const result = await repackSessionLogZstd(input, {
+    zstd: inflatingCodec(3 * 1024 * 1024, headerFrameBytes),
+    maxPlaintextBytes: BUDGET,
+  });
   assertKept(result, input, 'plaintext-too-large');
   // 撞破的是「源前 1 MiB 能解出多少明文」的前缀预算：流式累加器还没到闸门。
   // 不许把它报成 title-window：那会把「明文预算耗尽」误标成「标题窗口装不进」。
-  assert.ok(result.plaintextBytes < REPACK_MAX_PLAINTEXT_BYTES);
+  assert.ok(result.plaintextBytes < BUDGET);
 });
 
-test('zstd-repack：plaintext-too-large（pull 流式累加器）—— 逐帧膨胀越过 256 MiB 时原样搬运', async () => {
+test('zstd-repack：plaintext-too-large（pull 流式累加器）—— 逐帧膨胀用满明文预算后原样搬运', async () => {
   // 每条输入帧的编码都 ≥ ~600 KiB ⇒ 源前 1 MiB 只装得下 1 帧，前缀预算不会先撞破；
-  // 逐帧膨胀到 8 MiB 后由 pull() 的累加器在约 33 帧处越过 256 MiB（AUD-3）。
+  // 注入 16 MiB 明文预算、每帧膨胀 8 MiB：累加器用满两帧后拒绝第三帧（AUD-3）。
+  const BUDGET = 16 * 1024 * 1024;
+  const FRAME_PLAIN = 8 * 1024 * 1024;
   const bigPlain = Buffer.concat([pseudoRandom(600 * 1024 - 1), Buffer.from('\n')]);
   const input = container(Array.from({ length: 40 }, () => bigPlain));
-  assert.ok(input.length < REPACK_MAX_INPUT_BYTES, '必须远小于 64 MiB 尺寸闸门');
+  assert.ok(input.length < REPACK_MAX_INPUT_BYTES, '必须远小于 512 MiB 尺寸闸门');
   const headerFrameBytes = scanZstdFrames(input).frames[0]?.end ?? 0;
   assertHeaderFrameLengthUnique(input, headerFrameBytes);
-  const result = await repackSessionLogZstd(input, { zstd: inflatingCodec(8 * 1024 * 1024, headerFrameBytes) });
+  const result = await repackSessionLogZstd(input, {
+    zstd: inflatingCodec(FRAME_PLAIN, headerFrameBytes),
+    maxPlaintextBytes: BUDGET,
+  });
   assertKept(result, input, 'plaintext-too-large');
-  // 预算在解压**之前**生效：累加器正好用满 256 MiB 后拒绝下一帧（旧实现是解完再判、会超出预算）
-  assert.equal(result.plaintextBytes, REPACK_MAX_PLAINTEXT_BYTES);
-  assert.equal(result.plaintextBytes % (8 * 1024 * 1024), 0);
+  // 预算在解压**之前**生效：累加器正好用满 16 MiB 后拒绝下一帧（旧实现是解完再判、会超出预算）
+  assert.equal(result.plaintextBytes, BUDGET);
+  assert.equal(result.plaintextBytes % FRAME_PLAIN, 0);
 });
 
 test('zstd-repack：frame-not-on-record-boundary —— 数据帧不以换行结尾时原样搬运', async () => {
@@ -529,8 +544,10 @@ test('zstd-repack：小窗口 + 谎报 4 GiB 的 RLE 帧 ⇒ 解压前拦（ADV-
 
 test('zstd-repack：小窗口 + 512 MiB 明文帧 ⇒ 预算前置，RSS 断言非空转（ADV-7）', async () => {
   // 与上一条互补：上一形状（谎报 4 GiB / 实际 1 MiB）的解压会以尺寸不符失败，RSS 涨不起来；
-  // 这一条是**诚实的** 512 MiB 明文（16 KB 帧，4,096 个 RLE 块），越过 256 MiB 明文预算：
+  // 这一条是**诚实的** 512 MiB 明文（16 KB 帧，4,096 个 RLE 块）。生产预算 512 MiB 与帧声称值相等，
+  // 拦不住（要真解 512 MiB）；这里注入 256 MiB 预算复现「帧声称 > 预算 ⇒ 解压前拦」的原语义：
   // 解压前拦 ⇒ RSS 不动；解压后拦 ⇒ 实测 RSS +1043 MiB / 487 ms（本机实测，见证据文档）。
+  const BUDGET = 256 * 1024 * 1024;
   const frame = rleFrameBigFcsSmallWindow(512 * 1024 * 1024, 512 * 1024 * 1024);
   assert.ok(frame.length < 20_000, `帧体量应约 16 KB，实际 ${frame.length}`);
   const input = Buffer.concat([encodeZstdFrame(Buffer.from(HEADER_LINE, 'utf8')), frame]);
@@ -538,6 +555,7 @@ test('zstd-repack：小窗口 + 512 MiB 明文帧 ⇒ 预算前置，RSS 断言�
   const rssBefore = process.memoryUsage().rss;
   const startedAt = Date.now();
   const result = await repackSessionLogZstd(input, {
+    maxPlaintextBytes: BUDGET,
     zstd: codec({
       decompress: (frameBytes) => {
         decodedFrameBytes.push(frameBytes.length);

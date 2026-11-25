@@ -28,11 +28,22 @@ export const REPACK_BLOCK_BYTES = 4 * 1024 * 1024;
 /** zstd 压缩级别（DSH 自身用 3；导出是离线一次性动作，取 9 换体积）。 */
 export const REPACK_LEVEL = 9;
 
-/** 单文件输入闸门：达到这个体积就不重打包（解帧 + 重编码的峰值成本太高）。 */
-export const REPACK_MAX_INPUT_BYTES = 64 * 1024 * 1024;
+/**
+ * 单文件输入闸门：达到这个体积就不重打包（解帧 + 重编码的峰值成本太高）。
+ *
+ * 512 MiB（原 64 MiB）：整包上限抬到 2 GiB 后，单个大会话日志压缩态动辄上百 MB，
+ * 旧值会让这些日志**几乎全部**走「原样搬运」—— 包体积没省下来，用户以为开了压缩。
+ * 注意这是**单文件**闸门，不是整包闸门；越限仍然原样搬运（不丢数据），见 `kept('too-large')`。
+ */
+export const REPACK_MAX_INPUT_BYTES = 512 * 1024 * 1024;
 
-/** 单文件累计明文闸门（流式累计，跨文件不共享计数器：一个超大日志不连坐其他日志）。 */
-export const REPACK_MAX_PLAINTEXT_BYTES = 256 * 1024 * 1024;
+/**
+ * 单文件累计明文闸门（流式累计，跨文件不共享计数器：一个超大日志不连坐其他日志）。
+ *
+ * 512 MiB（原 256 MiB）：与输入闸门同值 —— 输入 512 MiB 的 zstd 日志解开后本来就可能超过 256 MiB，
+ * 两者不同值会让「输入放行、明文拒绝」变成一个必然踩中的半开闸门。越限同样原样搬运。
+ */
+export const REPACK_MAX_PLAINTEXT_BYTES = 512 * 1024 * 1024;
 
 /**
  * DSH 读会话标题时只读日志前缀 1 MiB（`src/core/session-title.ts` 的 `SESSION_TITLE_SCAN_BYTES`）。
@@ -115,6 +126,10 @@ export interface ZstdCodec {
 export interface RepackDeps {
   /** 缺省用 node:zlib（异步 compress + 同步单帧 decompress）。 */
   zstd?: ZstdCodec;
+  /** 测试注入用：覆盖 `REPACK_MAX_INPUT_BYTES`（生产不传 ⇒ 用常量）。 */
+  maxInputBytes?: number;
+  /** 测试注入用：覆盖 `REPACK_MAX_PLAINTEXT_BYTES`（生产不传 ⇒ 用常量）。 */
+  maxPlaintextBytes?: number;
 }
 
 /** 一次重打包的计量（全部是原始整数；`null` 语义一律不出现）。 */
@@ -254,18 +269,19 @@ function plaintextPrefixBytes(
   ranges: readonly ZstdFrameRange[],
   codec: ZstdCodec,
   decode: (range: ZstdFrameRange, maxOutputLength?: number) => Buffer,
+  budget: number,
 ): number | 'budget' | undefined {
   let total = 0;
   for (const range of ranges) {
     if (range.end > SESSION_TITLE_WINDOW_BYTES) break;
     let plain: Buffer;
     try {
-      plain = decode(range, Math.max(1, REPACK_MAX_PLAINTEXT_BYTES - total));
+      plain = decode(range, Math.max(1, budget - total));
     } catch (error) {
       return isBufferTooLarge(error) ? 'budget' : undefined;
     }
     total += plain.length;
-    if (total > REPACK_MAX_PLAINTEXT_BYTES) return 'budget';
+    if (total > budget) return 'budget';
   }
   return total;
 }
@@ -282,6 +298,9 @@ export async function repackSessionLogZstd(
 ): Promise<RepackResult> {
   const input = toBuffer(bytes);
   const codec = deps.zstd ?? defaultZstdCodec;
+  // 限额可注入（仅测试用）：生产一律走 512 MiB 常量，注入只为让边界用例零大缓冲。
+  const maxInput = deps.maxInputBytes ?? REPACK_MAX_INPUT_BYTES;
+  const maxPlaintext = deps.maxPlaintextBytes ?? REPACK_MAX_PLAINTEXT_BYTES;
 
   const kept = (reason: RepackReason, plaintextBytes: number = 0): RepackResult => ({
     data: input,
@@ -298,7 +317,7 @@ export async function repackSessionLogZstd(
   if (!codec.available()) return kept('no-zstd');
   if (input.length === 0) return kept('no-frames');
   if (input.length < 4 || input.readUInt32LE(0) !== ZSTD_MAGIC) return kept('not-zstd');
-  if (input.length >= REPACK_MAX_INPUT_BYTES) return kept('too-large');
+  if (input.length >= maxInput) return kept('too-large');
 
   let scan: ReturnType<typeof scanZstdFrames>;
   try {
@@ -325,10 +344,10 @@ export async function repackSessionLogZstd(
   // 首帧也按预算封顶：4 GiB 的谎报 FCS 同样要先挡住再解。注意这里判的是**明文预算**
   // （不是标题窗口）—— 窗口比的是编码后字节，明文大小说明不了它装不装得进窗口。
   const headerClaim = readFrameContentSize(headerFrame);
-  if (headerClaim !== undefined && headerClaim > REPACK_MAX_PLAINTEXT_BYTES) return kept('plaintext-too-large');
+  if (headerClaim !== undefined && headerClaim > maxPlaintext) return kept('plaintext-too-large');
   let headerPlain: Buffer;
   try {
-    headerPlain = decodeRange(headerRange, REPACK_MAX_PLAINTEXT_BYTES);
+    headerPlain = decodeRange(headerRange, maxPlaintext);
   } catch (error) {
     return kept(isBufferTooLarge(error) ? 'plaintext-too-large' : 'decode-failed');
   }
@@ -354,7 +373,7 @@ export async function repackSessionLogZstd(
     // 解压预算必须在解压**之前**钉住：先按帧头 FCS 判上界，再把剩余额度交给解码器的
     // maxOutputLength。否则「输入 100 KB、单帧声称 3.75 GiB」的炸弹会先把整帧解进内存，
     // 之后才被判超预算（ADV-3：实测 100 s / 3.75 GiB）。
-    const remaining = REPACK_MAX_PLAINTEXT_BYTES - plaintextBytes;
+    const remaining = maxPlaintext - plaintextBytes;
     const claimed = readFrameContentSize(input.subarray(range.start, range.end));
     if (claimed !== undefined && claimed > remaining) {
       blocks.length = 0;
@@ -383,7 +402,7 @@ export async function repackSessionLogZstd(
       return undefined;
     }
     plaintextBytes += plain.length;
-    if (plaintextBytes > REPACK_MAX_PLAINTEXT_BYTES) {
+    if (plaintextBytes > maxPlaintext) {
       // 单文件明文预算耗尽：释放已占用的块，整文件降级（跨文件不共享计数器）
       blocks.length = 0;
       pending.length = 0;
@@ -438,7 +457,7 @@ export async function repackSessionLogZstd(
     // D9⑤d：减半不能把「可读前缀」缩水 —— 重打包后窗口内能读到的明文，必须不少于原始文件
     // 前 1 MiB 里能解出的明文（否则标题/开头几回合的事件会掉出窗口）。不满足就整文件降级。
     const windowPlainBytes = headerPlain.length + first.reduce((sum, frame) => sum + frame.length, 0);
-    const prefixPlainBytes = plaintextPrefixBytes(ranges, codec, decodeRange);
+    const prefixPlainBytes = plaintextPrefixBytes(ranges, codec, decodeRange, maxPlaintext);
     if (prefixPlainBytes === undefined) return kept('decode-failed', plaintextBytes);
     if (prefixPlainBytes === 'budget') return kept('plaintext-too-large', plaintextBytes);
     if (windowPlainBytes < prefixPlainBytes) return kept('title-window', plaintextBytes);

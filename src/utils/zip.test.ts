@@ -7,11 +7,14 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 import {
+  BUNDLE_MAX_BYTES,
+  BUNDLE_ZIP_LIMITS,
   DEFAULT_ZIP_SAFETY_LIMITS,
   ZIP_MAX_WRITABLE_ENTRIES,
   ZipSafetyError,
@@ -358,3 +361,63 @@ test('zip(S3): 单文件超限与条目超限同样按单元剔除（单元原�
   )
   assert.equal(planCount.skipped[0]?.reason, 'too-many-entries')
 })
+
+/* ---------------- 备份包专用限额（BUNDLE_ZIP_LIMITS = 2 GiB，2026-11 整包上限扩容） ---------------- */
+
+test('zip(bundle): BUNDLE_ZIP_LIMITS 三个体积上限都是 2 GiB，条目数与压缩比仍取 DEFAULT', () => {
+  assert.equal(BUNDLE_MAX_BYTES, 2 * 1024 * 1024 * 1024);
+  assert.equal(BUNDLE_ZIP_LIMITS.maxTotalBytes, BUNDLE_MAX_BYTES);
+  assert.equal(BUNDLE_ZIP_LIMITS.maxCompressedBytes, BUNDLE_MAX_BYTES);
+  assert.equal(BUNDLE_ZIP_LIMITS.maxSingleBytes, BUNDLE_MAX_BYTES);
+  // 三个体积上限都必须**高于** DEFAULT（改动前 500 / 200 / 100 MiB 会把 2 GiB 包拒在读侧）
+  assert.ok(BUNDLE_MAX_BYTES > DEFAULT_ZIP_SAFETY_LIMITS.maxTotalBytes!);
+  assert.ok(BUNDLE_MAX_BYTES > DEFAULT_ZIP_SAFETY_LIMITS.maxCompressedBytes!);
+  assert.ok(BUNDLE_MAX_BYTES > DEFAULT_ZIP_SAFETY_LIMITS.maxSingleBytes!);
+  // zip bomb 防护不动：BUNDLE 不覆盖 maxEntries / maxRatio，合并后仍是 DEFAULT 的值
+  const merged = { ...DEFAULT_ZIP_SAFETY_LIMITS, ...BUNDLE_ZIP_LIMITS };
+  assert.equal(merged.maxEntries, 10_000);
+  assert.equal(merged.maxRatio, 200);
+  // DEFAULT 本身不得被这笔改动动过（市场包 / 恢复包 / 外部来源仍守原限）
+  assert.equal(DEFAULT_ZIP_SAFETY_LIMITS.maxTotalBytes, 500 * 1024 * 1024);
+  assert.equal(DEFAULT_ZIP_SAFETY_LIMITS.maxCompressedBytes, 200 * 1024 * 1024);
+  assert.equal(DEFAULT_ZIP_SAFETY_LIMITS.maxSingleBytes, 100 * 1024 * 1024);
+});
+
+test('zip(bundle): 读侧三个体积闸门都由 limits 决定 —— 小阈值逐条拒绝，BUNDLE_ZIP_LIMITS 全部放行', () => {
+  // 3 × 200 KiB 真随机块（crypto）：单条 200 KiB、累计 600 KiB、压缩后 ≈600 KiB（压缩比 ≈1，不撞 maxRatio）
+  const entries = [1, 2, 3].map((n) => ({ name: `d/${n}.bin`, data: randomBytes(200 * 1024) }));
+  const buf = zipToBuffer(entries);
+
+  // ① 单条目闸门（readEntry 的 maxOutputLength）
+  const single = parseZip(buf, { maxSingleBytes: 100 * 1024 });
+  assert.throws(() => single.readEntry('d/1.bin'), isZipSafetyErrorWith(/解压失败/), '单条目超限必须拒读');
+
+  // ② 累计解压闸门（跨条目累加；<= 通过、+1 字节越界即拒）
+  const exact = parseZip(buf, { maxTotalBytes: 400 * 1024 });
+  assert.equal(exact.readEntry('d/1.bin').length, 200 * 1024, '未越界的那一条必须先成功');
+  assert.equal(exact.readEntry('d/2.bin').length, 200 * 1024, '恰好等于上限必须通过（> 才拒）');
+  const total = parseZip(buf, { maxTotalBytes: 400 * 1024 - 1 });
+  assert.equal(total.readEntry('d/1.bin').length, 200 * 1024, '未越界的那一条必须先成功');
+  assert.throws(() => total.readEntry('d/2.bin'), isZipSafetyErrorWith(/解压总字节数超过上限/), '累加越界 1 字节必须拒绝');
+
+  // ③ 压缩总量闸门（中央目录阶段，先于任何解压）
+  assert.throws(
+    () => parseZip(buf, { maxCompressedBytes: 1024 }),
+    isZipSafetyErrorWith(/压缩数据总量超过上限/),
+    '压缩总量超限必须在 parseZip 阶段拒绝',
+  );
+
+  // BUNDLE：同样三条全部通过，且逐字节读回
+  const bundle = parseZip(buf, BUNDLE_ZIP_LIMITS);
+  assert.equal(bundle.names().length, 3);
+  let sum = 0;
+  for (const name of bundle.names()) sum += bundle.readEntry(name).length;
+  assert.equal(sum, 600 * 1024, 'BUNDLE 限额下累计 600 KiB 必须读得回');
+});
+
+test('zip(bundle): BUNDLE 不放宽压缩比 —— 2 MiB 全零条目仍按 zip bomb 拒绝', () => {
+  const buf = zipToBuffer([{ name: 'zero.bin', data: new Uint8Array(2 * 1024 * 1024) }]);
+  // 中央目录阶段通过（压缩后只有几 KB，压缩总量远低于 2 GiB）
+  const archive = parseZip(buf, BUNDLE_ZIP_LIMITS);
+  assert.throws(() => archive.readEntry('zero.bin'), isZipSafetyErrorWith(/压缩比/), '压缩比 200 上限不得随体积放宽');
+});

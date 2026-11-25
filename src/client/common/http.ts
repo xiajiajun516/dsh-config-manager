@@ -27,9 +27,9 @@
  *    （`keepAlive()` 每收到一块数据重置），用户交互阶段可 `pause()` / `resume()`；
  *    正文阶段的中止用 `mapTimeout(err)` 映射为统一超时错误。
  *
- * 超时档位（与宿主 `src/index.ts` 的 ROUTE_TIMEOUT_MS = 5 分钟对齐）：
+ * 超时档位（与宿主 `src/routes/route-support.ts` 的 ROUTE_TIMEOUT_MS = 15 分钟对齐）：
  *  - `REQUEST_TIMEOUT_MS`（30s）：纯元数据读写（status / 列表 / 偏好 / profile 记录）。
- *  - `LONG_REQUEST_TIMEOUT_MS`（5min）：可能跑分钟级的操作（导出/导入/恢复/同步/市场/备份）。
+ *  - `LONG_REQUEST_TIMEOUT_MS`（15min）：可能跑分钟级的操作（导出/导入/恢复/同步/市场/备份）。
  *  - `progress` 用 30s：宁可晚收敛也不误判 —— `pollRun` 的拒绝分支会走 `applyGone`
  *    （把 run 判为「已结束/不可恢复」并停止轮询），误报代价高于晚 30 秒收敛。
  *
@@ -42,8 +42,13 @@ import { API_BASE } from './routes.ts';
 /** 普通请求超时（ms）：纯元数据读写。 */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
-/** 长操作请求超时（ms）：与宿主 ROUTE_TIMEOUT_MS（5 分钟）对齐。 */
-export const LONG_REQUEST_TIMEOUT_MS = 5 * 60 * 1000;
+/**
+ * 长操作请求超时（ms）：与宿主 `src/routes/route-support.ts` 的 ROUTE_TIMEOUT_MS 对齐（同样 15 分钟）。
+ *
+ * 两侧必须同值：客户端先弃等 = 界面上「导出失败」，而宿主仍在写盘（ADV-2 时序风险）。
+ * `tests/route-timeout-parity.test.ts` 逐值钉住，为未来单边漂移兜底。
+ */
+export const LONG_REQUEST_TIMEOUT_MS = 15 * 60 * 1000;
 
 /** 流式正文的空闲超时（ms）：连续无数据超过该时长即中止（下载/附件导出）。 */
 export const STREAM_IDLE_TIMEOUT_MS = 60_000;

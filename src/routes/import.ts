@@ -18,6 +18,7 @@ import {
 } from '../core/export-import-lock.ts'
 import { decryptErrorText, isControlledPath, tryDecryptCredentials, writeRequestBodyToFile } from './route-support.ts'
 import { resolveSessionFormatDisposition, sessionFormatAbortResponse } from './session-format.ts'
+import { BUNDLE_MAX_BYTES, BUNDLE_ZIP_LIMITS } from '../utils/zip.ts'
 import { ENCRYPTED_CONTAINER_CODE, SecurityError, decryptArchive, isArchiveBlob, readContainerKind, verifyEncryptedBlob } from '../security/index.ts'
 import { redact } from '../security/redaction.ts'
 import { atomicWriteFile } from '../utils/atomic-write.ts'
@@ -26,8 +27,14 @@ import { createReadStream } from 'node:fs'
 import fs from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 
-/** Cap on raw upload bodies (staged to the controlled tmp dir). 原先在 index.ts，随路由一起迁入本组。 */
-const MAX_UPLOAD_BYTES = 256 * 1024 * 1024
+/**
+ * Cap on raw upload bodies (staged to the controlled tmp dir). 原先在 index.ts，随路由一起迁入本组。
+ *
+ * 与整包上限同一个常量（2 GiB，`utils/zip.ts` 的 `BUNDLE_MAX_BYTES`）：上传的是本插件自己的
+ * 备份包，放宽一侧就会「导出成功、传不回来」。写入是流式的（`writeRequestBodyToFile`：
+ * createWriteStream + 计数超限即 destroy），**不整读入内存**，所以 2 GiB 只受磁盘与时长约束。
+ */
+const MAX_UPLOAD_BYTES = BUNDLE_MAX_BYTES
 
 /** /decrypt-archive 写出的明文备份副本名前缀（全仓唯一创建点 = 本文件的 decrypt-archive 分支）。 */
 const DECRYPTED_PLAINTEXT_PREFIX = 'decrypted-'
@@ -261,7 +268,7 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
           // 解密失败（密码错误/篡改）：转用户可读错误，不落 run 账（未开始执行）
           throw new Error(decryptErrorText(error, msg))
         }
-        const result = await makeImporter().executeImportPlan(zipPath, plan, {
+        const result = await makeImporter(BUNDLE_ZIP_LIMITS).executeImportPlan(zipPath, plan, {
           confirm: opts['confirm'] === true,
           secretInputs:
             opts['secretInputs'] !== null && typeof opts['secretInputs'] === 'object'

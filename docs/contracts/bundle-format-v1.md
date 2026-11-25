@@ -135,8 +135,14 @@ manifest.json
 | JSON 嵌套深度 | 64 | `src/utils/json.ts:9` |
 | JSON 单文档字节 | 64 MiB | `src/utils/json.ts:10` |
 | HTTP JSON 请求体 | 4 MiB | `src/routes/kit.ts:120`（超限 `:129` → 400；`POST /execute` 的 plan 也在其中） |
-| HTTP 上传 ZIP | 256 MiB | `src/routes/import.ts:24`，超限 413（`:102-104`） |
+| HTTP 上传 ZIP（上传体硬上限） | 2 GiB | `src/routes/import.ts:37`（`MAX_UPLOAD_BYTES = BUNDLE_MAX_BYTES`），超限 413（`:115`）；请求体经 `writeRequestBodyToFile` 流式落盘，不整读内存 |
 | 市场条目 `config.zip` 字节上限 | 64 MiB（**仅市场通道**，普通导入不受此限） | `src/market/types.ts:30` |
+
+**本插件备份包专用限额（2026-11 起，读侧同样 2 GiB）**：GUI 导入/导出、`import` 执行、加密凭据解密（`tryDecryptCredentials`）与 CLI 的「解锁/列表加密备份」只对**本插件自己产出的备份包**使用 `BUNDLE_ZIP_LIMITS`（`src/utils/zip.ts`）：`maxTotalBytes` = `maxCompressedBytes` = `maxSingleBytes` = 2 GiB；`maxEntries`（10000）与 `maxRatio`（200）仍取上表的默认值，**压缩比与条目数两道防爆闸不放宽**。
+
+> **为什么要动 `maxCompressedBytes` 这一条（最容易漏）**：200 MiB 是**压缩数据累计**上限，而 2 GiB 的备份包压后约 1 GiB —— 只抬解压侧会让「导出成功、导入必拒」。三条体积上限必须同值放大，否则这条路径是单向的。
+
+> **跨版本限制（已知）**：**旧版本（0.13.0 及更早）打开大于 256 MiB 的新包会被拒**——上传体超 256 MiB 先吃 413，即便绕过上传闸，读侧仍会撞 `MAX_FILE_SECTION_BYTES` / `DEFAULT_ZIP_SAFETY_LIMITS`（500/200/100 MiB）而整体拒绝。因此大包只保证在**同版本或更新版本**之间互通；**反向（老包 → 新版本）逐项兼容不变**：老包体积更小，仍落在两套限额之内，行为与改造前一致（验收见 `docs/evidence/sessions-import-export.md`）。需要跨版本搬运时按「分卷导出」处理：拆成多个各自 <256 MiB 的包，旧版本可逐个导入。
 
 超出限额的后果是**抛错并整体拒绝**，不是部分导入（`src/utils/zip.ts` 的 `assertZipEntryCount` 与 `ZipArchive.readEntry`（超限即抛 `ZipSafetyError`）、`src/utils/zip.ts:231-239`）。
 
@@ -760,7 +766,7 @@ THROW 备份 schema v2（高于当前 1，需升级插件），无法导入（�
 2. **`data` 不保证是源盘的逐帧原始分解**：帧数、每帧字节边界、压缩级别都可能不同；只有「首帧逐字节相同」与「解帧拼接后的明文逐字节相同」两条被保证。第三方**不得**假设帧数或帧边界与源盘一致（例如「一帧 = 一条事件」这类推断）。
 3. **老版本导入这样的包会判 Conflict**：字节不同 ⇒ 哈希不同 ⇒ 判「冲突」而不是「已一致」。本版起，「`identical` 且两侧都没有单边领先」的 `sessions` 冲突项改判为 `Skip`（不写入、展示 info 文案），所以导入结果与重打包前等价。第三方若用别的判等口径（例如直接比字节），会把这种包报成冲突。
 
-降级：任何一条不满足（非 zstd / 尾帧被截断 / 首帧非单行 / 解帧失败 / 单文件 ≥64 MiB / 单文件累计明文 >256 MiB / 记录边界不成立 / 标题窗口装不下 / 压不动 / round-trip 不等）都**原样搬运**该文件，并在导出 `warnings` 里记一条可读原因；导出绝不因此中断，也绝不截断日志。判据与实测见 `docs/evidence/sessions-import-export.md`。
+降级：任何一条不满足（非 zstd / 尾帧被截断 / 首帧非单行 / 解帧失败 / 单文件 ≥512 MiB / 单文件累计明文 >512 MiB / 记录边界不成立 / 标题窗口装不下 / 压不动 / round-trip 不等）都**原样搬运**该文件，并在导出 `warnings` 里记一条可读原因；导出绝不因此中断，也绝不截断日志。判据与实测见 `docs/evidence/sessions-import-export.md`。
 
 ---
 

@@ -925,7 +925,7 @@ export async function unlockEncryptedBackup(
     return { ok: false, code: 'not-found', message: '导出目录里没有这个备份：' + fileName }
   }
   const { decryptArchive, verifyEncryptedBlob } = await import('../security/encryption.ts')
-  const { parseZip } = await import('../utils/zip.ts')
+  const { parseZip, BUNDLE_ZIP_LIMITS } = await import('../utils/zip.ts')
   try {
     const blob = await fsp.readFile(target)
     const verified = await verifyEncryptedBlob(blob, password)
@@ -948,7 +948,9 @@ export async function unlockEncryptedBackup(
       return { ok: false, code: 'unsupported', message: '容器参数缺失，无法解密。' }
     }
     const plain = await decryptArchive(blob, verified.info, verified.kdf, password)
-    const archive = parseZip(plain)
+    // 读的是**本插件自己的**加密备份包（整包上限 2 GiB）：用 BUNDLE_ZIP_LIMITS，
+    // 不能用外部来源 ZIP 的 DEFAULT_ZIP_SAFETY_LIMITS（否则 >256 MiB 的备份在这里「解不开」）。
+    const archive = parseZip(plain, BUNDLE_ZIP_LIMITS)
     const entries: Array<{ path: string; sizeBytes: number }> = []
     let totalBytes = 0
     for (const name of archive.names()) {

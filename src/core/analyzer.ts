@@ -31,6 +31,7 @@ import { extrasGapLines, extrasWriteGate, refusalOutcome } from './extras-import
 import { clearCoverageAuditCache } from './coverage-audit.ts';
 import { compatibilityReasons, computeCompatibility } from './validator.ts';
 import { msgOf, type MsgFunc } from './messages.ts';
+import { bundleMemoryError, bundleMemoryVerdict, type BundleMemoryBudget } from './bundle-memory.ts';
 import { applyItemResolution } from './conflict-decisions.ts';
 import { workspaceRootMappings } from './import-planning.ts';
 import {
@@ -104,6 +105,8 @@ export interface AnalyzerOptions {
   adapters: ConfigAdapter[];
   snapshotStore: SnapshotStore;
   limits?: ZipSafetyLimits;
+  /** 整包内存预算闸门（缺省读 os.freemem()；测试注入小阈值，见 core/bundle-memory.ts） */
+  memoryBudget?: BundleMemoryBudget;
   /** 依赖存在性检查器（缺省不检查；m5/宿主可注入 which 类实现） */
   dependencyChecker?: (command: string) => Promise<boolean>;
   /** m4 可注入强化版 ZIP 安全解析 */
@@ -193,6 +196,7 @@ export class Analyzer {
   private readonly adapters: ConfigAdapter[];
   private readonly snapshotStore: SnapshotStore;
   private readonly limits?: ZipSafetyLimits;
+  private readonly memoryBudget?: BundleMemoryBudget;
   private readonly dependencyChecker?: (command: string) => Promise<boolean>;
   private readonly parseZipFn: (buf: Uint8Array, limits?: ZipSafetyLimits) => ZipArchive;
   private readonly msg: MsgFunc;
@@ -214,6 +218,7 @@ export class Analyzer {
     this.adapters = opts.adapters;
     this.snapshotStore = opts.snapshotStore;
     this.limits = opts.limits;
+    this.memoryBudget = opts.memoryBudget;
     this.dependencyChecker = opts.dependencyChecker;
     // 默认回落 = core parseZip：**它本身就是最严解析器**（条目名/重复条目名/symlink/
     // 本地文件头越界/条目数与体积限额）。注入点只用于特殊限额或测试替身，
@@ -252,6 +257,13 @@ export class Analyzer {
 
     // 1. 选 ZIP（存在性）
     let raw: Uint8Array;
+    //    1a 先过内存闸门：整包上限 2 GiB 时最坏驻留 ≈ 2 × 包字节（整包 Buffer + 解压数据），
+    //    空闲内存不够就必须在 readFile **之前**拒绝 —— 否则进程被 OOM kill，用户看不到任何错误。
+    //    stat 失败（identity === null）不在这里判：交给下面 readFile 给出它自己的精确错误。
+    if (identity !== null) {
+      const verdict = bundleMemoryVerdict(identity.size, this.memoryBudget);
+      if (verdict !== null) throw bundleMemoryError(verdict, this.msg, 'import');
+    }
     try {
       raw = await fs.readFile(zipPath);
     } catch (err) {

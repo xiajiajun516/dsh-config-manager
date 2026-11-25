@@ -22,6 +22,7 @@ export type { MsgFunc, MsgParams } from './msg-types.ts';
 export const zh = {
   // ---------- 导出 ----------
   'export.encryptionRequired': '导出包含秘密需要注入 EncryptionProvider（m4 实现），拒绝明文导出秘密',
+  'export.memoryBudgetExceeded': '导出峰值内存约需 {peak} MiB（已收集数据的两倍），超过本机可用内存 {free} MiB 的 {percent}%（上限 {limit} MiB）：请减少导出范围（会话/附加文件）后重试。',
   'export.sectionFailed': '分区 {adapter} 导出失败: {reason}',
   'export.credentialsReadFailed': '读取凭据文件失败，跳过秘密导出: {reason}',
   'export.vaultRefreshed': '凭据明文未进入备份，已镜像到本机 vault（{count} 个文件，恢复时可回填）',
@@ -47,6 +48,7 @@ export const zh = {
   // ---------- 导入：ZIP 读入 / 完整性 / schema ----------
   'import.readFailed': '无法读取备份文件 "{zip}": {reason}',
   'import.noManifest': '备份缺少 manifest.json，不是有效的 DSH Config Manager 备份',
+  'import.memoryBudgetExceeded': '这个备份包需要约 {peak} MiB 内存（整包 + 解压数据同时驻留），超过本机可用内存 {free} MiB 的 {percent}%（上限 {limit} MiB）：请分卷导出后重试。',
   'import.manifestParseFailed': 'manifest.json 解析失败: {reason}',
   'import.integrityFailed': '备份完整性校验失败: {entries}',
   'import.schemaUnsupported': '备份 {version}，无法导入（当前支持 v1）',
@@ -203,7 +205,7 @@ export const zh = {
   'run.notFound': 'run {runId} not found（可能已过保留期被清理）',
 
   // ---------- 宿主（src/index.ts 门面与路由） ----------
-  'host.exportTimeout': '导出超时（5 分钟）：导出过程未完成，请重试；若反复超时请检查 profile 依赖状态',
+  'host.exportTimeout': '导出超时（{minutes} 分钟）：导出过程未完成，请重试；若反复超时请检查 profile 依赖状态',
   'host.syncPushTimeout': '同步推送超时（5 分钟）：请检查网络与仓库可达性后重试',
   'host.syncPullTimeout': '同步拉取超时（5 分钟）：请检查网络与仓库可达性后重试',
   'host.syncStatusTimeout': '同步状态读取超时（10 秒）：DSH 凭据服务或工作副本自检没有在预算内返回，请重试',
@@ -594,6 +596,7 @@ export const zh = {
 export const en: Record<keyof typeof zh, string> = {
   // ---------- export ----------
   'export.encryptionRequired': 'Encrypted export requires an EncryptionProvider (m4); refusing to export secrets in plaintext',
+  'export.memoryBudgetExceeded': 'Export would peak at about {peak} MiB (twice the collected data), over {percent}% of the {free} MiB of available memory (limit {limit} MiB): narrow the export (sessions/extra files) and retry.',
   'export.sectionFailed': 'Section {adapter} export failed: {reason}',
   'export.credentialsReadFailed': 'Failed to read the credentials file; secrets export skipped: {reason}',
   'export.vaultRefreshed': 'Credential plaintext did not enter the backup; mirrored to the local vault ({count} file(s), available for restore backfill)',
@@ -619,6 +622,7 @@ export const en: Record<keyof typeof zh, string> = {
   // ---------- import: ZIP / integrity / schema ----------
   'import.readFailed': 'Cannot read backup file "{zip}": {reason}',
   'import.noManifest': 'Backup is missing manifest.json — not a valid DSH Config Manager backup',
+  'import.memoryBudgetExceeded': 'This backup needs about {peak} MiB of memory (archive plus decompressed data resident), over {percent}% of the {free} MiB of available memory (limit {limit} MiB): export it in smaller parts and retry.',
   'import.manifestParseFailed': 'Failed to parse manifest.json: {reason}',
   'import.integrityFailed': 'Backup integrity check failed: {entries}',
   'import.schemaUnsupported': 'Backup {version} cannot be imported (current support: v1)',
@@ -775,7 +779,7 @@ export const en: Record<keyof typeof zh, string> = {
   'run.notFound': 'run {runId} not found (may have been pruned after the retention period)',
 
   // ---------- host (src/index.ts facades & routes) ----------
-  'host.exportTimeout': 'Export timed out (5 min): the export did not complete, please retry; if it keeps timing out, check the profile dependency state',
+  'host.exportTimeout': 'Export timed out ({minutes} min): the export did not complete, please retry; if it keeps timing out, check the profile dependency state',
   'host.syncPushTimeout': 'Sync push timed out (5 min): check network and repository reachability, then retry',
   'host.syncPullTimeout': 'Sync pull timed out (5 min): check network and repository reachability, then retry',
   'host.syncStatusTimeout': 'Sync status timed out (10 s): the DSH credential service or work-copy self-check did not return within budget; please retry',

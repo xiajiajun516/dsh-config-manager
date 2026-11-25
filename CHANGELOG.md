@@ -10,7 +10,16 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > the build fails fast if the section is missing, so you cannot forget to update it.
 >
 > **条目落位（按改动性质分组）**：新条目一律先写进 `## [Unreleased]`，并放进对应分组 ——
-> `### 🆕 新增 · Added` / `### 🔧 变更 · Changed` / `### 🐛 修复 · Fixed`（`🗑️ 移除 · Removed` / `🔐 安全 · Security` 同理）；
+> `### 🆕 新增 · Added` / `### 🔧 变更 · Changed` / `### 🔧 变更 · Changed
+
+- 备份整包上限从 256 MiB 提高到 2 GiB：一次导出就能覆盖更大的会话与附加文件，导入端按同一套限额接收；超出本机可用内存时会提前说明需要多少内存并建议分卷，而不是让导出跑到一半失败。
+  Whole-backup size limit is raised from 256 MiB to 2 GiB: one export now covers much larger sessions and extra files, and import accepts them on the same limits; when memory would not be enough, it says how much is needed and suggests splitting the export instead of failing halfway.
+- 大包与慢盘下的导出/导入等待上限从 5 分钟放宽到 15 分钟（客户端与宿主同值），分钟级的操作不再被界面提前判死。
+  The waiting limit for export/import under large bundles and slow disks is raised from 5 to 15 minutes (client and host kept identical), so minute-scale operations are no longer cut off early by the UI.
+- 会话日志重打包的单文件阈值提高到 512 MiB：更大的单条日志也能享受体积减半，仍然超出时照样原样保留、不丢数据。
+  The per-file threshold for session-log repacking is raised to 512 MiB, so larger single logs also get the size reduction; anything still over the limit is kept as-is with no data loss.
+
+### 🐛 修复 · Fixed`（`🗑️ 移除 · Removed` / `🔐 安全 · Security` 同理）；
 > 没有内容的分组**不写标题**。已发布的历史版本段保留当时写法，不回改。
 >
 > **一句话一条**：一条 = **一个用户能看懂的更新或修复**（中文一行 + 英文缩进续行），只写「现在能做什么 / 不再怎样」；

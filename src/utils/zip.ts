@@ -46,6 +46,29 @@ export const DEFAULT_ZIP_SAFETY_LIMITS: Required<ZipSafetyLimits> = {
   maxRatio: 200,
 };
 
+/** 整包上限：2 GiB（`BUNDLE_ZIP_LIMITS` 的单一事实源，也是各闸门注释里的引用点）。 */
+export const BUNDLE_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+
+/**
+ * 本插件**备份包**这条路径专用的 ZIP 限额（导出写侧 / 导入读侧 / 加密容器解锁共用）。
+ *
+ * 为什么另立一份而不是改 `DEFAULT_ZIP_SAFETY_LIMITS`：后者是「外部来源 ZIP」的读侧默认值 ——
+ * 市场包（`market/prepare.ts`、`market/security.ts`）、恢复包、外部来源合成（`consult-source.ts`）、
+ * CLI 审计都靠它守 500/200/100 MiB。把这些外部包一起放宽到 2 GiB 等于单方面扩大攻击面，
+ * 而本插件自己的备份包是**用户自己的数据、由自己导出**，才有「整包 2 GiB」的需求。
+ *
+ * 三个值同步抬到 2 GiB 的理由（缺一条都会把 >256 MiB 的包判死）：
+ *  - `maxTotalBytes`：解压后累计（会话 zstd/journal 解压后远大于压缩态）；
+ *  - `maxCompressedBytes`：ZIP 内压缩数据累计 —— 2 GiB 包压完约 1 GiB，旧值 200 MiB 必拒；
+ *  - `maxSingleBytes`：单条目解压后上限 —— 单个大会话日志可超 100 MiB。
+ * `maxEntries` / `maxRatio` **不动**（zip bomb 防护靠这两条，与体积上限无关）。
+ */
+export const BUNDLE_ZIP_LIMITS: ZipSafetyLimits = {
+  maxTotalBytes: BUNDLE_MAX_BYTES,
+  maxCompressedBytes: BUNDLE_MAX_BYTES,
+  maxSingleBytes: BUNDLE_MAX_BYTES,
+};
+
 export class ZipSafetyError extends Error {
   constructor(message: string) {
     super(message);
@@ -358,7 +381,9 @@ export type ZipUnitOf = (name: string) => string | undefined;
  *  1) `unitOf(name) === undefined` 的条目**永不剔除**，但仍计入累计体积 / 条目数 —— 否则
  *     「别的分区已经吃满 500 MiB」会被复核当成 0，再把 extras 塞进去凑出读不回的包；
  *  2) 单元原子：单元内任一条超限 ⇒ 整单元剔除（与 `FileCollectionAdapter` 的字节闸门同口径）；
- *  3) 上限只从 `DEFAULT_ZIP_SAFETY_LIMITS`（读侧唯一来源）派生，`limits` 只允许**收紧**。
+ *  3) 上限 = `DEFAULT_ZIP_SAFETY_LIMITS` 叠加调用方 `limits`（`...DEFAULT, ...limits` 覆盖式合并）：
+ *     读侧必须用**同一份** `limits` 才读得回 —— 本插件备份包传 `BUNDLE_ZIP_LIMITS`，
+ *     外部来源（市场包 / 恢复包 / 审计）保持 DEFAULT。
  */
 export async function planZipWrite(
   entries: ZipWriteEntry[],

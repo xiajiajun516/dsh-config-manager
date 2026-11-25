@@ -43,7 +43,7 @@ import { SYNC_CHANNELS } from '../sync/sync-config.ts'
 import { normalizeSessionsInclude } from '../sync/sync-selection.ts'
 import { resolveProfileDir, runDshPlugin } from '../core/plugin-cli.ts'
 import { isSameOrChild } from '../utils/paths.ts'
-import { parseZip } from '../utils/zip.ts'
+import { parseZip, BUNDLE_ZIP_LIMITS } from '../utils/zip.ts'
 
 /**
  * 同步凭据槽位名与 per-profile 作用域：**唯一声明处已迁到 `src/sync/sync-scope.ts`**
@@ -120,9 +120,17 @@ export function isControlledPath(target: string, roots: string[]): boolean {
   return roots.some((root) => isSameOrChild(t, resolve(root)))
 }
 
-/** 导出/导入执行超时（ms）。正常导出秒级完成；此上限只兜底「宿主卡死」场景，
- * 让客户端拿到明确错误而不是永远停在进度条。 */
-export const ROUTE_TIMEOUT_MS = 5 * 60 * 1000
+/**
+ * 导出/导入执行超时（ms）。正常导出秒级完成，本上限只兜底「宿主卡死」场景，
+ * 让客户端拿到明确错误而不是永远停在进度条。
+ *
+ * 2026-11 整包上限 256 MiB → 2 GiB 后改为 15 分钟：真机 300 MiB 包导出约 X 秒（见
+ * docs/evidence/sessions-import-export.md），按线性外推 2 GiB 约 6 分钟量级；
+ * 15 分钟留 ~2.5 倍余量，同时仍是「卡死」的可判定上限。**必须**与客户端
+ * `src/client/common/http.ts` 的 `LONG_REQUEST_TIMEOUT_MS` 保持同一值（tests/route-timeout-parity.test.ts 钉住），
+ * 否则客户端先弃等、宿主还在写盘（ADV-2 时序）。
+ */
+export const ROUTE_TIMEOUT_MS = 15 * 60 * 1000;
 
 /** 带超时的 Promise：超时以明确错误拒绝（promise 自身由调用方负责，此处只计时）。 */
 export async function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
@@ -165,7 +173,9 @@ export async function tryDecryptCredentials(
 ): Promise<Map<string, string> | undefined> {
   if (password === undefined || password === '') return undefined
   const raw = await fs.readFile(zipPath)
-  const archive = parseZip(raw)
+  // 本插件备份包按 BUNDLE_ZIP_LIMITS 读（2 GiB）；外部来源 ZIP 的默认限额不在这里生效，
+  // 因为本函数的唯一用途是解**自己导出的**加密备份（analyze/plan/execute 三处同一入口）。
+  const archive = parseZip(raw, BUNDLE_ZIP_LIMITS)
   if (!archive.has(MANIFEST_FILE)) return undefined
   let manifest: Manifest
   try {
