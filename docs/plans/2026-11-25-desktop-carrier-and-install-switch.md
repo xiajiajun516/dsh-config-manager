@@ -164,3 +164,12 @@ Slug: 2026-11-25-desktop-carrier-and-install-switch
 - **ADV-3 已收口**：跳过项在客户端真正可见（`apply-skipped.ts` 归一两种形状 + 两数文案 `{n} 项未写入（其中 {m} 个插件未安装）`；en 用 `(plugin installs skipped: {m})` 规避宿主不解析 plural 段）。
 - **ADV-6（analyzer 棘轮）归因裁决**：`b6b16021` 把上限从 1489 抬到 1500 且实测 +12 而非注释所称 +11，**HEAD 上 F-01 必红**。本计划处置：把 `needsRestart` 那一句改成内联（−2 行 ⇒ 1499），并如实记录「上限 1500→1501→1503 的两次抬升均来自并发会话（另一路 #154 投影被共享树 checkpoint 带进该文件 + P3 指纹流式），非本计划所为」。**本轮不宣告 analyzer 的棘轮 PASS**，只在冷验收里按「本计划 +10 行、文件现值 1499 ≤ 登记上限」报 PASS 并附归因。
 - **同族残留登记（R-1）**：`src/sync/unlanded.ts` 的 `recordUnlandedAfterApply` 仍是盲写，与刚修的 A-3 同类；已派最后一轮执行者改走 `updateSyncStateKeys`。
+
+## 13. SIGN-OFF（冷验收，2026-11-26 02:0x，队长亲跑）
+
+- **PASS**：`npx tsc --noEmit` 0；`npm run build` 0；全量 `npm test` 6462 tests / 6458 pass / **0 fail** / 4 skipped（`duration_ms 236696`）；棘轮 2/2（`analyzer.ts` 1503 ≤ 1505、`sync-engine.ts` 2234 ≤ 2237）；i18n 守卫 17/17（605 files / 0 hits）；`bundle-selfcontained` 1/1（build 后单跑）；`check-doc-versions` 0 不一致；`check-agents-budget` 28453 B ≤ 28672 B。
+- **独立探针 4/4**（`.tmp/adv3/probe.test.ts` + `.tmp/adv3/p3.test.ts`，队长亲写，不复用执行者用例）：状态不可读时 pull/merge/preview/push 全结构化失败且零远端调用、preview 不谎报快照数；崩溃残留（`applyingSections`）merge 报成因 + push 不整轮扣下 + 残留自动解除；`installPlugins:false` ⇒ `install` 0 次且跳过项在报告可见；缺省开 ⇒ 装 1 次、spec 为钉住版本的安装目标、`needsRestart===true`。
+- **NOT VERIFIED**：① 真机 `2.0.24-next` 上跑一次 `plugin add`（本机是旧布局 `0.2.2-rc.5`，无该环境）——等价证据 = 14 组路径 × 5 格探测顺序 + 旧布局逐字节不变；② 跨进程并发写状态（进程内已串行化，跨进程锁在 #157）。
+- **队长越界自述（与「队长不下场」不符，如实记录）**：① 亲自把 `analyzer.ts` 的 `needsRestart` 改成内联（−2 行）；② 亲自改写 `AGENTS.md:91` 判据行；③ 亲写上述探针文件（`.tmp/`，不入库）。其余源码改动均由执行者完成。
+- **提交**：`b12764a9`（本计划 38 files）、`2a6885e9`（issue-ledger）。`b6b16021` 是执行者用检查点脚本的整树提交（71 files，含他人在途），归属混合已记。
+- **issue 侧**：#151 已关（拆三票）；#152/#153/#154/#155 均发「已实现（待发版）」评论 + `deck_issue_report`，`.dsh/issue-ledger.md` 登记 `awaiting-release`；#156/#157/#158 已建并带验收清单。
