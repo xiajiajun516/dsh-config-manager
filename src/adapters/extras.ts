@@ -355,6 +355,9 @@ export class ExtrasAdapter extends FileCollectionAdapter {
   readonly portability = sectionMeta('extras').portability;
   /** home 根：extras 的成员本身就是 home 相对路径 */
   readonly baseDir = '';
+  // 旁路只交给「读整份字节做身份投影」的分区自己决定：extras 的收集要 comparableContent(data)
+  // 再算 contentHash，拿不到内存字节就只能猜 —— 因此**刻意不接管**，继续走自己的 DEFAULT 预算。
+  override readonly supportsExternalEntries: boolean = false;
 
   /**
    * 遍历端口。生产用 node:fs（`NODE_EXTRAS_IO`），测试注入内存实现 —— 这条缝让

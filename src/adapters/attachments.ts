@@ -22,6 +22,7 @@
 import { FileCollectionAdapter } from './file-collection.ts';
 import { listFilesDetailed } from './link-report.ts';
 import { msgOf } from '../core/messages.ts';
+import { iterateLogTextFromFile } from '../core/session-stream.ts';
 import './messages.ts';
 import { isSessionLogFileName, normalizeSessionLimit, sessionIdKey } from '../core/session-select.ts';
 import { attachmentIdOfRelPath, extractAttachmentRefs, type AttachmentRefMeta } from '../utils/attachment-refs.ts';
@@ -226,6 +227,29 @@ async function refsOfLog(ctx: HostContext, homeRel: string): Promise<Map<string,
   return refsOfLogBytes(bytes);
 }
 
+/** 日志文件（旁路临时文件）→ 引用附件：逐帧流式解析，不把整份日志读进内存。
+ *
+ * 与 refsOfLogBytes 的合并语义逐条对齐（同一附件保留首个非空声明）；解不开返回 null ——
+ * 调用方必须按「归属不可知」降级，绝不把一次失败当成「零引用」。
+ */
+async function refsOfLogFile(filePath: string): Promise<Map<string, AttachmentRefMeta> | null> {
+  const out = new Map<string, AttachmentRefMeta>();
+  try {
+    for await (const text of iterateLogTextFromFile(filePath)) {
+      for (const [id, meta] of extractAttachmentRefs(text)) {
+        const prev = out.get(id);
+        out.set(id, {
+          ...(prev?.mediaType !== undefined ? { mediaType: prev.mediaType } : meta.mediaType !== undefined ? { mediaType: meta.mediaType } : {}),
+          ...(prev?.bytes !== undefined ? { bytes: prev.bytes } : meta.bytes !== undefined ? { bytes: meta.bytes } : {}),
+          ...(prev?.name !== undefined ? { name: prev.name } : meta.name !== undefined ? { name: meta.name } : {}),
+        });
+      }
+    }
+  } catch {
+    return null;
+  }
+  return out;
+}
 /** 日志的相对路径 → 会话单元裸键（`<projectKey>/<sessionDir>`，与 sessions 单元的 id 同构）。 */
 function unitKeyOfLog(rel: string): string | null {
   const parts = toPosixRel(rel).split('/');
@@ -359,7 +383,7 @@ export class AttachmentsAdapter extends FileCollectionAdapter {
   override async analyzeImport(data: FilesSection, ctx: ImportContext): Promise<PlanItem[]> {
     const items = await super.analyzeImport(data, ctx);
     if (items.length === 0) return items;
-    const index = this.refsFromPackage(ctx);
+    const index = await this.refsFromPackage(ctx);
     if (index === null) return items;
     const prefix = this.id + ':';
     return items.map((item) => {
@@ -385,19 +409,19 @@ export class AttachmentsAdapter extends FileCollectionAdapter {
    * 返回 null = 归属不可知，调用方退回扁平：任一引用了附件的日志解不开（半份引用当不得完整），
    * 或日志条数超出预览上限。降级方向只能往「少嵌套」，绝不能往「少显示」。
    */
-  private refsFromPackage(ctx: ImportContext): AttachmentRefIndex | null {
+  private async refsFromPackage(ctx: ImportContext): Promise<AttachmentRefIndex | null> {
     const sessions = ctx.sections.get('sessions');
     if (!isFilesSection(sessions)) return null;
-    const logs: Array<{ key: string; data: Uint8Array }> = [];
+    const logs: Array<{ key: string; data: Uint8Array; external?: { path: string; size: number } }> = [];
     for (const file of sessions.files) {
       // 分区内相对路径不带 `sessions/` 前缀，补上再走 unitKeyOfLog —— 与导出侧（homeRel）同构。
       const key = unitKeyOfLog(`sessions/${toPosixRel(file.relativePath)}`);
-      if (key !== null) logs.push({ key, data: file.data });
+      if (key !== null) logs.push({ key, data: file.data, external: ctx.externalEntries?.get(toPosixRel(file.relativePath)) });
     }
     if (logs.length === 0 || logs.length > ENRICH_MAX_LOGS) return null;
     const index: AttachmentRefIndex = new Map();
     for (const log of logs) {
-      const refs = refsOfLogBytes(log.data);
+      const refs = log.external !== undefined ? await refsOfLogFile(log.external.path) : refsOfLogBytes(log.data);
       if (refs === null) return null;
       addRefs(index, log.key, refs);
     }

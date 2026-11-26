@@ -20,7 +20,7 @@ import path from 'node:path';
 
 import { openZipFile, parseZip, writeZip } from '../utils/zip.ts';
 import { sha256Hex } from '../utils/hashing.ts';
-import { estimateExportPeakBytes, estimateStreamedImportPeakBytes } from '../core/bundle-memory.ts';
+import { EXTERNAL_ENTRY_THRESHOLD, estimateExportPeakBytes, estimateStreamedImportPeakBytes } from '../core/bundle-memory.ts';
 import { SkillsAdapter } from './skills.ts';
 import { makeContext, makeImportContext } from './test-helpers.ts';
 import type { FileEntry } from '../schema/types.ts';
@@ -144,6 +144,29 @@ test('旁路条目：本机一致 ⇒ Skip / 不一致 ⇒ Conflict / 本机没�
     await adapter.applyItem(item, ctx);
     const written = await target.fs.readFile('skills/a.bin');
     assert.deepEqual(Buffer.from(written ?? new Uint8Array(0)), Buffer.from(bytes));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('旁路条目：目标位置拿不到真实路径且体积超大 ⇒ 硬失败（绝不整读进内存）', async () => {
+  const dir = await makeTempDir();
+  const bytes = Buffer.from('x');
+  try {
+    const ext = externalFile(dir, bytes);
+    const adapter = new SkillsAdapter();
+    const target = makeContext('linux', '/home/u');
+    const files = [bundleFile(new Uint8Array(0))];
+    // 声明尺寸超过阈值：真实文件只有 1 字节也无关 —— 闸门看的是旁路声明的 size。
+    const externalEntries = new Map([
+      ['a.bin', { path: ext, size: EXTERNAL_ENTRY_THRESHOLD + 1 }],
+    ]);
+    const ctx = makeImportContext(target, new Map([['skills', { version: 1, files }]]), { externalEntries });
+    const plan = await adapter.analyzeImport({ version: 1, files }, ctx);
+    await assert.rejects(
+      () => adapter.applyItem(plan[0]!, ctx),
+      /超大文件|流式写盘|MiB/u,
+    );
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

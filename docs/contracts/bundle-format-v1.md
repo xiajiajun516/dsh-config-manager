@@ -144,7 +144,7 @@ manifest.json
 >
 > **为什么解压/压缩累计各留 64 MiB 余量**：①解压累计 = payload + manifest/checksums 等元数据，一个 2 GiB 的包必然略超 2 GiB；②deflate 对**不可压缩**数据会膨胀（每 64 KiB 块 5 B + 头）：实测 2 GiB 随机 payload 的单条目包 2 148 139 857 B，比明文多 656 209 B（+0.03%）。把这两道钉成 2 GiB 会让「2 GiB 的包」在 parse 阶段就被自己拒掉。真正限制内存的是单条目闸（2 GiB）与解压累计闸（2 GiB + 64 MiB），膨胀余量不放宽任何一条。
 
-**导入的读取方式（2026-11 P2 起）**：读侧不再把整包读进内存 —— 包字节 > 64 MiB 时只读尾窗 EOCD 与中央目录（`openZipFile`），条目按需流式解压；**声明解压 > 64 MiB 的条目**会落到临时目录（`tmpdir()/dcm-import-<rand>/`，一次导入结束即整体删除），`files[].data` 为空、身份仍按 `contentHash` 比。这条旁路只对声明 `supportsExternalEntries` 的分区开放；当前是文件类分区（`skills` / `attachments` 等），**`sessions` 明确不接管**（它的首帧与逐行比对需要整份字节，行为与 P2 之前一致）。若某分区进了旁路而适配器未声明支持，导入直接失败（`import.externalEntryUnsupported`），不会把空内容当文件写入。
+**导入的读取方式（2026-11 P2 起）**：读侧不再把整包读进内存 —— 包字节 > 64 MiB 时只读尾窗 EOCD 与中央目录（`openZipFile`），条目按需流式解压；**声明解压 > 64 MiB 的条目**会落到临时目录（`tmpdir()/dcm-import-<rand>/`，一次导入结束即整体删除），`files[].data` 为空、身份仍按 `contentHash` 比。这条旁路只对声明 `supportsExternalEntries` 的分区开放；当前是文件类分区（`skills` / `attachments` 等）与会话分区（`sessions`，2026-11 P3 起）。会话日志的首帧读取、逐行比对、cwd 读取与写盘都按文件流处理（`readLogHeaderFromFile` / `iterateCanonicalLinesFromFile` / `scanLogFromFile`），不再把整份日志读进内存；**旁路存在但读不出文件内容时一律回落内存字节路径**（老包、内存后端、临时文件被外部清掉），绝不把空 `data` 当内容。若某分区进了旁路而适配器未声明支持，导入直接失败（`import.externalEntryUnsupported`），不会把空内容当文件写入。
 
 > **内存预检口径**：峰值 = `B + min(ΣU, maxTotalBytes) + 3.5 × maxSingle`（B = 包字节，ΣU = 中央目录声明的解压总量，maxSingle = 最大单条目声明解压字节），超过 `os.freemem()` 的 60% 即拒绝并建议分卷。`3.5` 是按三组真机实测拟合的**保守上界**（实测单条目 2 GiB 为 `B + ΣU` 的 2.57×、8×256 MiB 与 2047 MiB 为 1.22×），不是理论值；回归表见 `src/core/bundle-memory.test.ts`。
 

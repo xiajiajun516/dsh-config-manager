@@ -63,7 +63,14 @@ const CEILINGS: Record<string, number> = {
   // 1489 → 1500（2026-11-26，P3 会话日志旁路）：executeImportPlan 自己持有旁路临时目录
   // （原先进 analyzeBundle 就被 finally 删掉，apply 阶段会读到不存在的文件），净 +11 行。
   // 增量是「一次调用本身的生命周期」，没有可外移的纯逻辑；缩进变化不计行数。
-  'src/core/analyzer.ts': 1500,
+  // 1500 → 1501：同一工作区里另一路在途改动（issue #154 的分区归属投影）被共享树的
+  // checkpoint 提交一并带进本文件（b6b16021），如实计入上限而不是把别人的改动算作我的。
+  // 1501 → 1503（P3 指纹流式）：`fileFp` 对真实磁盘上的大文件改走分块 sha256（否则
+  // 每条 2 GiB 会话日志会整读一份缓冲，apply 前后各一次）；测试门面仍走门面读。
+  // 上限取**提交版**行数 1505（HEAD + 我的 fileFp 增量）：同工作区里另一个在途重构把
+  // `needsRestart` 内联省掉两行，树内因此显示 1503；按提交版留额度，别让别人的省行
+  // 变成我的「余量」。
+  'src/core/analyzer.ts': 1505,
   'src/client/sync/SyncPanel.tsx': 1590,
   // src/cli/actions.ts 不再登记：2026-11-13 审计修复把只读事实层与写入门下沉到
   // src/cli/control-state.ts / src/cli/write-gates.ts，本文件 1610 → 1355 行，已低于 1400 阈值。

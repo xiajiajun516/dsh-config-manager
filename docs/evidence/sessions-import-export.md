@@ -199,3 +199,21 @@
   - `file-collection.ts`：比对只看 `contentHash`（本机侧按尺寸短路，再算哈希），写盘用 `fs.copyFile`；宿主门面没有真实路径/复制失败时退回 `writeFile(await readFile(external))`。
   - **会话分区不接管旁路**（`SessionsAdapter.supportsExternalEntries = false`）：它的分析要读整份日志字节（首帧 header、逐行比对、cwd），改成流式是另一件事；声明 false ⇒ 该分区保持 P1 的内存路径，绝不会把空 `data` 当内容写出去。守卫仍在：若某分区进了旁路而适配器没声明支持，`analyzeBundle` 直接报 `import.externalEntryUnsupported`（宁失败不丢文件）。
 - **峰值口径**：`estimateStreamedImportPeakBytes` = 小条目(< 阈值)总和 + `min(最大条目, 阈值) × 2` + 4×64 MiB 余量；导出侧 `estimateExportPeakBytes` = 已收集字节 + 最大单文件（deflate 输出同量级），**不再乘 3.5** —— F13 的 3.5 是「单条目解码时压缩输入+输出同时驻留」的导入口径，复用到导出会把合法的 2 GiB 单条目导出误拒（实测 11 264 MiB > 9 747 MiB 上限）。
+
+### P3：会话日志也走落盘旁路（2026-11-26）
+
+- **为什么还要一轮**：P2 只把「适配器声明支持旁路」的分区搬出内存，会话分区当时声明 `false`（它的分析要读整份日志字节：首帧 header、逐行比对、cwd）。所以 2 GiB 单条目**会话日志**包仍走 `archive.readEntry()` ⇒ 条目解压 2 GiB + P1 后仍在的整包读取，实测导入峰值 8 451.9 MiB（`dfdbd2a7`，P1 后、P2 前）。用户真正要压的是这条路径。
+- **P3 做法**：
+  - `src/core/session-stream.ts` 加文件版：`iterateCanonicalLinesFromFile` / `scanLogFromFile` / `countCanonicalLinesFromFile`（4 MiB 块读 → 增量扫 zstd 帧 → 逐帧解压 → 增量 utf8 + 切行），与字节版逐字等价；`src/core/session-compare.ts` 的 `compareEventStreamsStreamingAsync` 与同步版逐字段等价；`src/utils/session-log.ts` 的 `readLogHeaderFromFile` 只读首帧（64 KiB 窗口起、按需 ×4 到 4 MiB）。
+  - `SessionsAdapter` 打开 `supportsExternalEntries = true`：首帧、`usedBytes`、`packStreams`、比对、cwd、写盘六处都改为「有旁路走文件流，没有就逐字回落内存路径」；写盘先 `mkdir -p` 再 `copyFile`，首帧 cwd 改写沿用既有 `rewriteSessionLogFile` 语义。
+  - **P2 遗留缺陷**：`executeImportPlan` 里 `analyzeBundle` 的 `finally` 会删临时目录，而 apply 阶段还要用 `externalEntries` ⇒ 旁路指向已删文件。P3 把临时目录生命周期提到 execute 体内（`try/finally` 包住 apply），并把 `analyzed.externalEntries` 传进 `ImportContext`。
+  - **旁路读不到内容 ⇒ 回落内存，绝不当空内容**：`extras` 声明 `false`（它的 `comparableContent` 需要内存字节，拿不到只能猜）；`attachments` 对 sessions 旁路日志改用 `refsOfLogFile` 逐帧扫描，解不开返回 null ⇒ 调用方按「归属不可知」降级。若某分区进了旁路而适配器没声明支持，`analyzeBundle` 直接报 `import.externalEntryUnsupported`。
+  - **写盘兜底加硬闸**：宿主门面拿不到真实路径时，小文件才允许 `writeFile(await readFile(...))`；超过 64 MiB 直接报 `import.externalWriteUnsupported`（含路径与 MiB），不再整份读进内存。
+- **实测（本机 Windows，Node 24.13.0，真 2 GiB 单条目会话日志夹具）**：
+  - 夹具：首帧一行 header（`{"id":…,"cwd":…,"version":4}\n`）+ 256 个 8 MiB 随机明文帧（每 1 KiB 插换行，deflate 压不动），路径 `sessions/<key>/session-<uuid>/session.v4.jsonl.zstd`，ZIP 条目 2 130 758 839 B。
+  - **identical（目标机已有同字节）**：`peakRssMiB 548.4`、`importMs 291 649`、计划项 `Skip`（「文件 … 已一致」）、`sessionCompare {rows: [], skipped: 1}`。
+  - **create（目标机没有，真写盘）**：`peakRssMiB 584.4`、`importMs 349 223`、`writtenBytes 2 130 758 839`、首帧之后逐字节相同（`sameTail true`）、`executed.ok true`。
+  - 同一夹具 96 MiB 冒烟：identical 461.5 MiB / create 461.6 MiB（两路径都随体积线性、不随整包放大）。
+  - **定位手法**：`NODE_OPTIONS=--require probe-big-read.cjs` 包住 `fs.readFile`/`fs.promises.readFile`，>256 MiB 打印栈；唯一命中 `readFile 2130758839 …dcm-import-…/0-….bin` ⇒ 指向 `file-collection` 的整读兜底。根因是 `copyFile` 前没建父目录 ⇒ ENOENT 触发兜底；补 `mkdir` 后峰值从 2 317.3 MiB 降到 584.4 MiB。
+  - **对比**：`big/payload` 单条目（P2，文件分区）355.6 MiB 未回升；8×256 multi 131.5 MiB；本轮会话路径 548.4 / 584.4 MiB，均 < 1 GiB。
+- **仍未压的部分**：整包仍会读 2 GiB（`openZipFile` 已避免，但 `analyzeImport` 对外仍是「先解析再分析」两步），所以 2 GiB 明细条目 + 2 GiB 包的最坏组合仍可能到 ~2.5 GiB；要再降需要把包解析也改成全程文件后端（P4 范围）。

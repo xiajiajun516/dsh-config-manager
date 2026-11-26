@@ -18,6 +18,7 @@ import path from 'node:path';
 import { sha256File, sha256Hex } from '../utils/hashing.ts';
 import { existsSync } from 'node:fs';
 import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
+import { EXTERNAL_ENTRY_THRESHOLD } from '../core/bundle-memory.ts';
 import { isReservedInternalRel, normalizePath } from '../utils/paths.ts';
 import { errnoCodeOf, isENOENT } from '../utils/guards.ts';
 import { msgOf, zhMsg } from '../core/messages.ts';
@@ -553,11 +554,18 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
       const absolute = path.join(root, this.baseDir, ref);
       if (fsSync.existsSync(root)) {
         try {
+          // 目标单元的父目录可能还不存在（新会话目录）—— copyFile 不会替你建，缺了会 ENOENT
+          await fs.mkdir(path.dirname(absolute), { recursive: true });
           await fs.copyFile(external.path, absolute);
           return { ok: true };
         } catch {
           // 落到下面：门面写入（含测试用的内存 fs）
         }
+      }
+      // 大条目绝不能整读进内存当兜底（2 GiB 缓冲 + Node readFile 的 2 GiB 硬上限）；
+      // 没有可用的真实写入口时明确失败，别把进程拖死、也别静默写坏。
+      if (external.size > EXTERNAL_ENTRY_THRESHOLD) {
+        throw new Error(msg('import.externalWriteUnsupported', { path: ref, size: String(Math.round(external.size / (1024 * 1024))) }));
       }
       await ctx.target.fs.writeFile(path.join(this.baseDir, ref), await fs.readFile(external.path));
       return { ok: true };

@@ -8,10 +8,11 @@
  * ZIP 以内存方式解析（不进磁盘），杜绝不可信输入在分析阶段落盘。
  */
 import { randomBytes } from 'node:crypto';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { sha256Hex } from '../utils/hashing.ts';
+import { sha256File, sha256Hex } from '../utils/hashing.ts';
 import {
   SECTION_FILE_PREFIXES, SECTION_IDS, SECTION_JSON_PATHS, isFileSection, validateSectionData,
 } from '../schema/config.ts';
@@ -1416,6 +1417,9 @@ export class Analyzer {
     const target = Analyzer.fileTargetFor(ctx, item);
     if (target === null) return null;
     try {
+      // 2 GiB 级回声文件不能整读进内存：Node 的 fs.readFile 本身还有 2 GiB 硬上限。
+      // 能落到真实磁盘就按 64 MiB 分块算摘要；测试门面 / 内存目标退回门面读。
+      if (fsSync.existsSync(target.abs)) return await sha256File(target.abs);
       return sha256Hex(await target.fs.readFile(target.abs));
     } catch {
       return null;
