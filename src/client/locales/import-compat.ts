@@ -16,6 +16,7 @@ export const zh = {
   'import.compatibility.score.partial': '部分兼容',
   'import.compatibility.score.unsupported': '不支持',
   'import.compatibility.sectionsTitle': '备份包含的分区',
+  'import.compatibility.planning': '正在生成导入计划：宿主要把整包逐分区比对一遍，大备份可能要几分钟，期间页面会没有反应，请不要重复点击。',
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -29,4 +30,5 @@ export const en: Record<keyof typeof zh, string> = {
   'import.compatibility.score.partial': 'Partial',
   'import.compatibility.score.unsupported': 'Unsupported',
   'import.compatibility.sectionsTitle': 'Sections in this backup',
+  'import.compatibility.planning': 'Building the import plan: the host compares every section of the whole package, which can take minutes for a large backup. The page will look unresponsive meanwhile — please do not click again.',
 };

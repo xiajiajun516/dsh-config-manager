@@ -166,6 +166,18 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
    * 本地 state（非持久化）：它描述的是「这一次 /plan 被拒了」，刷新后按当前选择重新请求即可。
    */
   const [sessionFormatBlocked, setSessionFormatBlocked] = useState(false)
+  /**
+   * 「生成导入计划」的 in-flight 信号（本地 state，不持久化）。
+   *
+   * 为什么必须有：兼容性页的「下一步」= 一次 `/plan`，它要跑全量 adapter 比对。
+   * 真机实测（470 MB 备份、9231 条目）该请求耗时 **104 秒**，期间宿主主线程被占满、
+   * 页面上的其它请求一起排队 —— 而此前这一步**没有任何忙碌态**：按钮不变、无 spinner、
+   * 无文案，用户看到的就是「点了没反应」，还会连点触发多份并发重活。
+   * `planningRef` 是同一事实的同步副本：连续点击时 state 尚未提交，
+   * 只靠 state 拦不住重入。
+   */
+  const [planning, setPlanning] = useState(false)
+  const planningRef = useRef(false)
   /** 当前处置（持久化在 run 切片里：切页签/刷新都必须保留用户的这个决定） */
   const sessionFormatDisposition: SessionFormatDisposition = imp.sessionFormatDisposition
   const setSessionFormatDisposition = (next: SessionFormatDisposition): void => {
@@ -403,6 +415,9 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
    * 用户改选 skip/guide 后再点同一按钮重试即可。
    */
   const goPreview = async (): Promise<void> => {
+    if (planningRef.current) return
+    planningRef.current = true
+    setPlanning(true)
     runStore.patch({ import: { error: null } })
     try {
       const plan = await wizard.confirmCompatibility()
@@ -433,6 +448,9 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
       }
       runStore.patch({ import: { error: err instanceof Error ? err.message : String(err) } })
       runStore.syncWizard()
+    } finally {
+      planningRef.current = false
+      setPlanning(false)
     }
   }
 
@@ -623,6 +641,8 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
     progress,
     error,
     uploading,
+    /** 「生成导入计划」的 in-flight（兼容性页按钮的 loading 源，见 goPreview） */
+    planning,
     running,
     rollbackOnError,
     conflictCollector,

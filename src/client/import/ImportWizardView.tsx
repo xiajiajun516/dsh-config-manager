@@ -137,12 +137,13 @@ function NextStepsCard({ plan, result, t }: {
 function CompatibilityStep(props: {
   analysis: ImportAnalysis
   error: string | null
+  busy: boolean
   onNext: () => void
   onReset: () => void
   apiT: UiT
   t: TranslateNS<'config-manager'>
 }) {
-  const { analysis, error, onNext, onReset, apiT, t } = props
+  const { analysis, error, busy, onNext, onReset, apiT, t } = props
   const level = compatibilityLevel(analysis.compatibility)
   const scoreKey = compatibilityScoreKey(level)
   /** 结构化原因 → 可渲染解释项（老宿主未回传 reasons → 空数组：不编原因，只显示评分） */
@@ -219,10 +220,11 @@ function CompatibilityStep(props: {
           ))}
         </div>
       </Card>
+      {busy && <Banner kind="info">{t('import.compatibility.planning')}</Banner>}
       {error !== null && <ErrorBanner error={error} onRetry={onNext} t={apiT} />}
       <div className={css.actionRow}>
-        <Button variant="ghost" onClick={onReset}>{t('import.select.reselect')}</Button>
-        <Button variant="primary" onClick={onNext}>{t('common.next')}</Button>
+        <Button variant="ghost" onClick={onReset} disabled={busy}>{t('import.select.reselect')}</Button>
+        <Button variant="primary" onClick={onNext} loading={busy}>{t('common.next')}</Button>
       </div>
     </div>
   )
@@ -463,6 +465,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
     onPickFile,
     cancelPick,
     goPreview,
+    planning,
     enterConflicts,
     finishConflicts,
     finishPathMapping,
@@ -539,6 +542,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
       <CompatibilityStep
         analysis={analysis}
         error={error}
+        busy={planning}
         onNext={() => { void goPreview() }}
         onReset={resetWizard}
         apiT={api.t}

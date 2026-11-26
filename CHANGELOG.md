@@ -79,6 +79,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   When a local file cannot be read during an import (locked or permission denied), it is no longer treated as missing and overwritten: the item is reported with its error code and nothing is written.
 - 导出超时后不再在临时目录留下含明文的备份文件：清理会等后台任务真正结束再进行，最多等 2 秒。
   A timed-out export no longer leaves a plaintext backup behind in the temp directory: cleanup waits for the background job to finish (up to 2 seconds) before deleting it.
+- 导入大备份时点「下一步」不再像卡死：这一步现在显示「正在生成导入计划」并锁住按钮、提示大备份可能要几分钟，重复点击也不会再并发发出多份请求。
+  Large backups no longer look frozen after clicking "Next": the step now shows "Building the import plan" with the button locked, warns that a big backup can take minutes, and repeated clicks no longer fire duplicate requests.
 
 ## [0.12.0] - 2026-11-21
 
