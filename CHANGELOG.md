@@ -28,11 +28,6 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
-### 🔧 变更 · Changed
-
-- 大备份导入不再把整包解压进内存：超过 64 MiB 的条目（含会话日志）改为流式解压并落临时文件，导入结束自动删除；单条目 2 GiB 的会话日志包导入峰值从约 8.5 GiB 降到 0.6 GiB 以内。
-  Large imports no longer hold the whole archive and its entries in memory: entries above 64 MiB — session logs included — are streamed to temporary files and removed when the import ends, so a bundle with one 2 GiB session log peaks below 0.6 GiB instead of ~8.5 GiB.
-
 ### 🆕 新增 · Added
 
 - 导出会话日志时按 4 MiB 明文块重打包（首帧逐字节原样、其余重编码），同样的历史对话占的 ZIP 体积大约减半；压不动或形状不可判的日志原样保留并附一条告警，降级的还会逐条说明原因并点名到具体文件。
@@ -61,6 +56,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   The waiting limit under large bundles and slow disks is raised from 5 to 15 minutes: export uses the same value on both sides (after a host-side timeout it still waits for the background write to land before cleaning up, so no half file is left behind); import is bounded by the client's 15 minutes while the host deliberately sets no wall clock (it stays cancellable), and the read-only import checks also get 15 minutes. Minute-scale operations are no longer cut off early by the UI.
 - 会话日志重打包的单文件阈值提高到 512 MiB：更大的单条日志也能享受体积减半，仍然超出时照样原样保留、不丢数据。
   The per-file threshold for session-log repacking is raised to 512 MiB, so larger single logs also get the size reduction; anything still over the limit is kept as-is with no data loss.
+- 大备份导入不再把整包解压进内存：超过 64 MiB 的条目（含会话日志）改为流式解压并落临时文件，导入结束自动删除；单条目 2 GiB 的会话日志包导入峰值从约 8.5 GiB 降到 0.6 GiB 以内。
+  Large imports no longer hold the whole archive and its entries in memory: entries above 64 MiB — session logs included — are streamed to temporary files and removed when the import ends, so a bundle with one 2 GiB session log peaks below 0.6 GiB instead of ~8.5 GiB.
 
 ### 🐛 修复 · Fixed
 
