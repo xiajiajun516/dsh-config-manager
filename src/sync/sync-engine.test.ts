@@ -5110,3 +5110,103 @@ test('applying-sections-not-isolated: 只有 applyingSections、零冲突 ⇒ �
     await fs.rm(tmp, { recursive: true, force: true });
   }
 });
+
+
+// ============================================================================
+// ADV2-B-1 / B-2：merge / pull / previewMerge 与 previewPush 在状态读不出时**同构**返回
+//
+// 原缺陷：push / previewPush 已结构化（ADV-5），但 merge() 仍抛裸异常（实测
+// \`Unterminated string in JSON at position 1218 (line 34 column 42)\`），pull() 更糟 —— 状态读不出
+// 还报 ok:true；preview 在读失败路径上还编造 remoteSnapshotCount: 0（把「没读过」当成「确知为空」）。
+// 三处都必须与 push 同形同码同文案，且**一次远端调用都不发**。
+// ============================================================================
+
+test('merge-state-read-structured: 状态读不出 ⇒ merge / previewMerge 结构化返回，零远端调用（ADV2-B-1）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-adv2-b1-merge-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, localSnapshotsDir: path.join(tmp, 'snapshots') });
+    const base = await engine.push({ snapshotId: 'adv2-merge-base' });
+    assert.equal(base.ok, true, '先建一份正常状态：' + JSON.stringify(base.warnings));
+    // 真机形态：写到一半断电 / 磁盘满 ⇒ 文件尾部被截断
+    await fs.writeFile(path.join(tmp, SYNC_STATE_FILE), '{"lastSnapshotId":"trunc', 'utf8');
+    const callsBefore = transport.calls.length;
+
+    const plan = await engine.merge();
+
+    assert.equal(plan.ok, false, 'merge 不得抛裸异常，也不得报成功：' + JSON.stringify(plan));
+    assert.equal(plan.errorCode, 'state-read-failed', '必须与 push 同一个错误码');
+    assert.equal(plan.message, engineMsg('sync.stateReadFailedRemedy'), '必须与 push 同一句文案');
+    assert.deepEqual(plan.sections, [], '失败路径不列分区（绝不当成「没有分区要合并」）');
+    assert.deepEqual(transport.calls.slice(callsBefore), [], '零远端调用（连 list 都不发）');
+
+    const preview = await engine.previewMerge();
+    assert.equal(preview.ok, false, 'previewMerge 同样不得把读失败翻成 ok:true：' + JSON.stringify(preview));
+    assert.equal(preview.errorCode, 'state-read-failed');
+    assert.equal(preview.message, plan.message, '预览与实合并必须同文案');
+    assert.deepEqual(preview.sections, []);
+    assert.equal(preview.reason, undefined, '读失败不是 remote-empty（那是「确知远端为空」）');
+    assert.deepEqual(transport.calls.slice(callsBefore), [], '两路都零远端调用');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('pull-state-read-structured: 状态读不出 ⇒ pull 结构化返回且 transport 零调用（ADV2-B-1）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-adv2-b1-pull-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, localSnapshotsDir: path.join(tmp, 'snapshots') });
+    const base = await engine.push({ snapshotId: 'adv2-pull-base' });
+    assert.equal(base.ok, true, '先建一份正常状态：' + JSON.stringify(base.warnings));
+    await fs.writeFile(path.join(tmp, SYNC_STATE_FILE), '{"lastSnapshotId":"trunc', 'utf8');
+    const callsBefore = transport.calls.length;
+
+    const report = await engine.pull();
+
+    assert.equal(report.ok, false, 'pull 不得在状态读不出时报 ok:true：' + JSON.stringify(report));
+    assert.equal(report.errorCode, 'state-read-failed', '与 push / merge 同一个错误码');
+    assert.equal(report.message, engineMsg('sync.stateReadFailedRemedy'), '与 push / merge 同一句文案');
+    assert.deepEqual(report.changes, [], '失败路径不编造差异');
+    assert.equal(report.needsReview, false, '失败路径不编造「需要裁决」');
+    assert.deepEqual(transport.calls.slice(callsBefore), [], 'transport 的 list/upload/download 一次都没被调');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('preview-state-read-no-fabricated-count: 读失败路径不编造 remoteSnapshotCount（ADV2-B-2）', async () => {
+  const broken = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-adv2-b2-broken-'));
+  const healthy = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-adv2-b2-empty-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: broken });
+    const base = await engine.push({ snapshotId: 'adv2-b2-base' });
+    assert.equal(base.ok, true, '先建一份正常状态：' + JSON.stringify(base.warnings));
+    await fs.writeFile(path.join(broken, SYNC_STATE_FILE), '{"lastSnapshotId":"trunc', 'utf8');
+
+    const preview = await engine.previewPush({ snapshotId: 'adv2-b2-preview' });
+    assert.equal(preview.ok, false, '读失败 ⇒ ok:false：' + JSON.stringify(preview));
+    assert.equal(preview.errorCode, 'state-read-failed');
+    assert.equal(
+      Object.hasOwn(preview, 'remoteSnapshotCount'),
+      false,
+      '读失败路径必须省略 remoteSnapshotCount（0 会被界面读成「确知远端为空」）: ' + JSON.stringify(preview),
+    );
+
+    // 既有「确知为空」路径行为不变：远端真的没有快照时仍然如实报 0
+    const known = makeEngine({ ctx, transport: new MemSyncTransport(), stateDir: healthy });
+    const emptyPreview = await known.previewPush({ snapshotId: 'adv2-b2-known-empty' });
+    assert.equal(emptyPreview.ok, true, '正常路径照旧：' + JSON.stringify(emptyPreview));
+    assert.equal(emptyPreview.remoteSnapshotCount, 0, '确知为空必须仍然报 0（这里不许跟着改成省略）');
+  } finally {
+    await fs.rm(broken, { recursive: true, force: true });
+    await fs.rm(healthy, { recursive: true, force: true });
+  }
+});

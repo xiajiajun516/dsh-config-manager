@@ -802,8 +802,6 @@ export class Analyzer {
       .filter((i) => i.kind === 'MissingSecret')
       .map((i) => ({ ref: i.id.replace(/^secret:/, ''), required: true }));
 
-    const needsRestart = planItemsNeedRestart(planItems);
-
     const estimatedActions = {} as ImportPlan['estimatedActions'];
     for (const item of planItems) {
       if (item.kind === 'Skip' || item.kind === 'Warning') continue;
@@ -818,7 +816,7 @@ export class Analyzer {
         ? { automaticMappings: [...rootMappings, ...(rebase === undefined ? [] : [rebase])] }
         : {}),
       missingSecrets,
-      needsRestart,
+      needsRestart: planItemsNeedRestart(planItems),
       estimatedActions,
       skippedTombstoned,
     };

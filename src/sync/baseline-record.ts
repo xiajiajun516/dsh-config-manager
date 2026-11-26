@@ -15,7 +15,7 @@
  * 与传入的 `sections`（本机观测，用来算 hasLocalChanges 的基线）是两个不同来源。
  * `push()` 传入刚上传的明文分区哈希；`merge() -> applyMergePlan()` 在非加密且指针前进时也必须传入
  * 本次合并所用远端快照的 `remoteSections`（而不是由 `landed` 本机观测推导，否则既违反 G-44，缺传又会
- * 触发下方指针变更分支 `delete state.lastRemoteSections` 导致退化回 id 比较）。
+ * 触发下方指针变更分支清掉 `lastRemoteSections` 导致退化回 id 比较）。
  * 早先的事故正是「一参两用」：拿本机 hash 当远端现状，判定就永远自洽、永远看不出远端真的变了。
  */
 import type { Platform, SectionData, SectionId } from '../schema/types.ts';
@@ -24,8 +24,10 @@ import { CURRENT_SCHEMA_VERSION } from '../schema/versions.ts';
 import { DEFAULT_ANCESTOR_KEEP, pruneAncestors, writeAncestor, writeEncryptedAncestor } from './ancestor.ts';
 import type { SnapshotFs } from './fs.ts';
 import { encryptSectionsPayload } from './snapshot-crypto.ts';
-import { hashSection, loadSyncState, saveSyncState } from './sync-state.ts';
-import type { PendingMerge, SectionHashes } from './sync-state.ts';
+import { hashSection } from './sync-state.ts';
+import { updateSyncStateKeys } from './state-writes.ts';
+import type { MutableStateKeys } from './state-writes.ts';
+import type { PendingMerge, SectionHashes, SyncSectionState } from './sync-state.ts';
 import type { SyncSnapshot } from './transport.ts';
 
 export interface RecordBaselineOptions {
@@ -111,31 +113,41 @@ export async function recordBaseline(input: RecordBaselineInput): Promise<void> 
   }
 
   // 2) 更新 sync-state：远端指针 + 本地祖先目录名 + 每分区 hash/updatedAt + lastSyncAt + transport
-  const state = await loadSyncState(env.stateDir, env.fsx, env.msg);
-  const previousPointer = state.lastSnapshotId;
-  state.lastSnapshotId = opts.remoteSnapshotId ?? snapshotId;
-  // issue #140（G-44）：远端观测只认调用方显式给出的「远端快照 sections」。
-  // 指针变了却拿不到观测 ⇒ 删除（下一轮判定回落 id 比较），绝不沿用上一份观测冒充现状。
-  if (opts.remoteSections !== undefined) {
-    if (Object.keys(opts.remoteSections).length > 0) state.lastRemoteSections = { ...opts.remoteSections };
-    else delete state.lastRemoteSections;
-  } else if (state.lastSnapshotId !== previousPointer) {
-    delete state.lastRemoteSections;
-  }
-  // preserveAncestor：祖先目录名一并保持不动（既不是 snapshotId，也不是 ''）
-  if (!preserveAncestor) state.ancestorId = writesAncestorCopy ? snapshotId : '';
-  state.lastSyncAt = ts;
-  state.transport = { type: env.transport.type, ref: env.transport.ref };
-  // 基线纪律：null = 清除（全部裁决完）；undefined = 不动该字段（既有调用方零感知）
-  if (opts.pendingMerge === null) delete state.pendingMerge;
-  else if (opts.pendingMerge !== undefined) state.pendingMerge = opts.pendingMerge;
-  // P1-5：只在调用方明确提供时覆盖（否则保留既有记录，绝不因某条路径不跟踪而清空）
-  if (opts.sessionUnits !== undefined) state.sessionUnits = [...opts.sessionUnits];
-  if (opts.deletedSessions !== undefined) state.deletedSessions = [...opts.deletedSessions];
+  //
+  //    写入走 `state-writes.ts` 的定向写（A-3 同族）：**链内重读**盘面后只覆盖本函数负责的键，
+  //    `sections` 只做**条目级 upsert** —— 本轮只观测到 `input.sections` 里那几个分区，
+  //    调用方（以及本函数开头）手里的快照都不是「整份基线现状」，拿它整份替换就会把另一股写者
+  //    这期间记下的分区基线抹掉（抹掉 = 那个分区下一轮退化成「无基线 → 整分区重算/冲突」）。
+  const entries: Partial<Record<SectionId, SyncSectionState>> = {};
   for (const [sid, data] of Object.entries(sections)) {
-    state.sections[sid as SectionId] = { hash: hashSection(data as SectionData), updatedAt: ts };
+    entries[sid as SectionId] = { hash: hashSection(data as SectionData), updatedAt: ts };
   }
-  await saveSyncState(env.stateDir, state, env.fsx);
+  await updateSyncStateKeys({ stateDir: env.stateDir, fsx: env.fsx, msg: env.msg }, (latest) => {
+    const previousPointer = latest.lastSnapshotId;
+    const nextPointer = opts.remoteSnapshotId ?? snapshotId;
+    const patch: MutableStateKeys = {
+      lastSnapshotId: nextPointer,
+      lastSyncAt: ts,
+      transport: { type: env.transport.type, ref: env.transport.ref },
+      sections: entries,
+    };
+    // issue #140（G-44）：远端观测只认调用方显式给出的「远端快照 sections」。
+    // 指针变了却拿不到观测 ⇒ 删除（下一轮判定回落 id 比较），绝不沿用上一份观测冒充现状。
+    if (opts.remoteSections !== undefined) {
+      patch.lastRemoteSections = Object.keys(opts.remoteSections).length > 0 ? { ...opts.remoteSections } : undefined;
+    } else if (nextPointer !== previousPointer) {
+      patch.lastRemoteSections = undefined;
+    }
+    // preserveAncestor：祖先目录名一并保持不动（既不是 snapshotId，也不是 ''）
+    if (!preserveAncestor) patch.ancestorId = writesAncestorCopy ? snapshotId : '';
+    // 基线纪律：null = 清除（全部裁决完）；undefined = 不动该字段（既有调用方零感知）
+    if (opts.pendingMerge === null) patch.pendingMerge = undefined;
+    else if (opts.pendingMerge !== undefined) patch.pendingMerge = opts.pendingMerge;
+    // P1-5：只在调用方明确提供时覆盖（否则保留既有记录，绝不因某条路径不跟踪而清空）
+    if (opts.sessionUnits !== undefined) patch.sessionUnits = [...opts.sessionUnits];
+    if (opts.deletedSessions !== undefined) patch.deletedSessions = [...opts.deletedSessions];
+    return patch;
+  });
 
   // 3) 裁剪祖先副本（最近 N 个）；preserveAncestor 时本轮没有新副本，不参与裁剪
   if (!preserveAncestor && env.localSnapshotsDir !== undefined) {

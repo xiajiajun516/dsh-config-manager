@@ -25,6 +25,7 @@ import {
   summarizeConfirmItems, useRemoteAll, type BulkDecision, type SyncConflictResolution,
 } from './sync-view.ts'
 import type { ApplyItemsResponse, SyncRollbackResponse } from './sync-api.ts'
+import { applySkippedNotice, applySkippedText } from './apply-skipped.ts'
 import type { TranslateNS } from '../client-types.ts'
 import type { SyncConfirmDecisions } from '../run-store.ts'
 import { compatibilityBadgeKind, compatibilityLevel, type CompatibilityLevel } from '../../ui/import-wizard.ts'
@@ -448,6 +449,12 @@ function ApplyResultCard({ result, busy, t, sectionName, onRollback }: ApplyResu
   const ok = result.ok;
   /** issue #56：未生效项（warning）= 非致命但确实没写进去（旧宿主无字段 → 空数组） */
   const ineffective = result.ineffective ?? [];
+  /**
+   * ADV-3：引擎跳过项。旧宿主回 `string[]`、新宿主回对象数组，形状归一只在
+   * `./apply-skipped.ts` 做一处；0 项 → null（整行不渲染）。两个数都真：
+   * `n` = 本轮未写入全集，`m` = 其中的 npm 插件项（`plugin:` 前缀）。
+   */
+  const skipped = applySkippedNotice(result.skipped);
   return (
     <>
       {/* R-05：成功分支已改走 Toast（见 runApply）；此处只保留失败 Banner ——
@@ -464,6 +471,11 @@ function ApplyResultCard({ result, busy, t, sectionName, onRollback }: ApplyResu
         <Banner kind="warn">{t('syncflow.importPartial', { n: String(ineffective.length) })}</Banner>
       )}
       {result.needsRestart && <Banner kind="warn">{t('syncflow.needsRestart')}</Banner>}
+      {/* ADV-3：N 项未写入（其中 M 个插件未安装）。一键同步把「恢复时安装插件」关掉时 npm 插件项
+          会被摘成 skip，此前这条路径完全无声 —— 用户会以为「全都恢复了」。归因只给 `plugin:` 前缀的项：
+          `skipped` 也收凭据同值 / 保留本机 / 会话裁决等非插件 skip，整句说「插件未安装」是错的。
+          0 项时整行不渲染。 */}
+      {skipped !== null && <Banner kind="info">{applySkippedText(skipped, t)}</Banner>}
       {/* 未生效项逐条列出（含可复制的手动修复命令，来自各 adapter 的 message） */}
       {ineffective.length > 0 && (
         <div>

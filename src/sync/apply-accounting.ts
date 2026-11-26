@@ -12,9 +12,9 @@
  *  2. **记完再摘**：`settleLandedSections` 先 `recordUnlandedAfterApply`（按未生效项收窄），
  *     **之后**才摘标记 —— 先摘再记账就重新打开「写完但没记账」的窗口（plugins 的 npm 安装
  *     就在这段里，别把它当成瞬间完成的几行代码）；
- *  3. **残留只收敛一次**：`convergeApplyingResidue` 在读状态入口（引擎的 `pushTargets` —— push 与
- *     previewPush 共用的唯一漏斗）把崩溃残留并进 `unlandedSections` 并清空标记，同一次给出可见告警。
- *     只此一处，别在第二个入口再写一份（两处各写必然分叉）。
+ *  3. **残留只收敛一次**：`convergeApplyingResidue` 是**唯一**实现，push / previewPush / pull /
+ *     merge / applyMergePlan 全部调它（引擎侧只剩 `convergeResidue` 一行转调，别在第二个入口再写一份）。
+ *     它先比基线：本机已与基线一致 ⇒ 残留**已真正落地**，直接丢弃（A-2）；证明不了才转未落地。
  *
  * 失败侧一律 fail-closed：回滚**未证明完整**（`rollbackFull:false`）时**不摘标记**，让它当残留收敛；
  * 抛错路径同理（标记留着 = 下一轮扣下这些分区，宁可多扣也不把「不知道写没写完」的状态推上去）。
@@ -25,7 +25,8 @@
  */
 import { registerMessageCatalog } from '../core/engine-locale.ts';
 import { isSectionId } from '../schema/section-registry.ts';
-import { loadSyncState, saveSyncState } from './sync-state.ts';
+import { hashSection } from './sync-state.ts';
+import { updateSyncStateKeys } from './state-writes.ts';
 import { landedAfterUnlanded, recordUnlandedAfterApply } from './unlanded.ts';
 import type { SyncState } from './sync-state.ts';
 import type { SnapshotFs } from './fs.ts';
@@ -48,9 +49,32 @@ export type ExportAppliedSections = (ids: readonly SectionId[]) => Promise<Recor
 
 /** 残留收敛的结论：`recovered` 空 = 没有崩溃残留（不影响任何判定）。 */
 export interface ApplyingConvergence {
+  /** 收敛掉的残留 = `dropped + unlanded`（排序后） */
   recovered: SectionId[]
+  /** 本机已与基线一致 ⇒ **已真正落地**，直接丢弃（A-2：这类残留不该再扣着分区） */
+  dropped: SectionId[]
+  /** 无法证明已落地 ⇒ 并入 `unlandedSections`（fail-closed） */
+  unlanded: SectionId[]
   /** 给用户看的告警行（只有真收敛了才有；调用方必须塞进报告） */
   warning?: string
+  /** A-5：状态写盘失败 ⇒ 判定只在内存生效、盘面未收敛（调用方仍必须给出结构化返回） */
+  writeFailed?: boolean
+  /** 收敛后（dryRun 下 = 「将会是」）的状态；读不到状态时 undefined */
+  state?: SyncState
+  /**
+   * ADV2-B-1：`load()` 读不到状态（sync-state.json 损坏/截断/schema 不认识）⇒ 判定权交给调用方：
+   * pull / merge / previewMerge 必须据此给出**结构化**返回（`state-read-failed`），
+   * 既不许在这里抛裸异常，也不许把「没读过」当成「确知为空」继续走远端调用。
+   */
+  stateReadFailed?: boolean
+}
+
+/** 残留收敛的可选开关。 */
+export interface ConvergeOptions {
+  /** 只判定、不写盘（preview / merge 这类零写入入口）；返回的 `state` 是内存里的收敛形态 */
+  dryRun?: boolean
+  /** 重新导出本机分区现状（判定「已真正落地」用）；缺省 ⇒ 证明不了 ⇒ 一律按未落地 */
+  exportApplied?: ExportAppliedSections
 }
 
 /**
@@ -75,13 +99,15 @@ function normalizeApplying(ids: readonly SectionId[]): SectionId[] {
 export async function markApplyingSections(deps: StateStoreDeps, sections: readonly SectionId[]): Promise<SectionId[]> {
   const add = normalizeApplying(sections);
   if (add.length === 0) return [];
-  const state = await loadSyncState(deps.stateDir, deps.fsx, deps.msg);
-  const prev = state.applyingSections ?? [];
-  const prevSet = new Set<string>(prev);
-  const added = add.filter((id) => !prevSet.has(id));
-  if (added.length === 0) return [];
-  state.applyingSections = [...new Set<string>([...prev, ...added])].sort() as SectionId[];
-  await saveSyncState(deps.stateDir, state, deps.fsx);
+  let added: SectionId[] = [];
+  // 定向更新：重读盘面后只改 `applyingSections`，别的写者刚落盘的键原样带走（A-3）
+  await updateSyncStateKeys(deps, (latest) => {
+    const prev = latest.applyingSections ?? [];
+    const prevSet = new Set<string>(prev);
+    added = add.filter((id) => !prevSet.has(id));
+    if (added.length === 0) return { applyingSections: prev.length === 0 ? undefined : prev };
+    return { applyingSections: [...new Set<string>([...prev, ...added])].sort() as SectionId[] };
+  });
   return added;
 }
 
@@ -98,14 +124,12 @@ export async function markApplyingSections(deps: StateStoreDeps, sections: reado
  */
 export async function clearApplyingSections(deps: StateStoreDeps, only: readonly SectionId[]): Promise<void> {
   try {
-    const state = await loadSyncState(deps.stateDir, deps.fsx, deps.msg);
-    const prev = state.applyingSections ?? [];
-    const drop = new Set<string>(only);
-    const next = prev.filter((id) => !drop.has(id));
-    if (next.length === prev.length) return;
-    if (next.length === 0) delete state.applyingSections;
-    else state.applyingSections = next;
-    await saveSyncState(deps.stateDir, state, deps.fsx);
+    await updateSyncStateKeys(deps, (latest) => {
+      const prev = latest.applyingSections ?? [];
+      const drop = new Set<string>(only);
+      const next = prev.filter((id) => !drop.has(id));
+      return { applyingSections: next.length === 0 ? undefined : next };
+    });
   } catch {
     // 见函数注释：留在盘上会由 `convergeApplyingResidue` 收敛，不改变本轮结论
   }
@@ -131,38 +155,130 @@ export async function settleLandedSections(
 }
 
 /**
- * 崩溃残留收敛（**唯一**入口）：`applyingSections` 非空 ⇒ 上次 apply 没走完 ——
- * 并进 `unlandedSections`、清空 `applyingSections`，于是下一轮推送必然扣下这些分区（fail-closed）。
+ * 逐个残留分区判「是否已经真正落地」：基线条目存在、且与本机现值同 hash ⇒ 已落地。
  *
- * 读不到状态（文件损坏 / 截断）⇒ 什么都不做、返回空：错误由调用方按**结构化结果**处理
- * （`resolveHeldSections` 的 `stateReadFailed`），这里绝不抢先抛一个裸异常把判定权拿走。
+ * 导出失败 / 缺基线条目一律按**未落地**（fail-closed）：证明不了就继续扣着，绝不猜。
+ * 只有残留非空时调用方才需要导出（`convergeApplyingResidue` 在空集上直接短路，不付导出成本）。
+ */
+async function classifyResidue(
+  residue: readonly SectionId[],
+  state: SyncState,
+  exportApplied: ExportAppliedSections | undefined,
+): Promise<{ dropped: SectionId[]; unlanded: SectionId[] }> {
+  let exported: Record<string, SectionData> | null = null;
+  if (exportApplied !== undefined) {
+    try {
+      exported = await exportApplied(residue);
+    } catch {
+      exported = null; // 导出失败 = 无法证明「基线 == 本机现状」
+    }
+  }
+  const dropped: SectionId[] = [];
+  const unlanded: SectionId[] = [];
+  for (const sid of residue) {
+    const baseline = state.sections[sid]?.hash;
+    const local = exported?.[sid];
+    if (baseline !== undefined && local !== undefined && hashSection(local) === baseline) dropped.push(sid);
+    else unlanded.push(sid);
+  }
+  return { dropped, unlanded };
+}
+
+/** 把「已落地丢弃」与「转未落地」分开讲清楚；写盘失败再补一句（A-5 的可见面）。 */
+function convergenceWarning(
+  deps: StateStoreDeps,
+  dropped: readonly SectionId[],
+  unlanded: readonly SectionId[],
+  writeFailed: boolean,
+): string | undefined {
+  const parts: string[] = [];
+  if (unlanded.length > 0) parts.push(deps.msg('sync.applyingRecovered', { sections: unlanded.join(', ') }));
+  if (dropped.length > 0) parts.push(deps.msg('sync.applyingRecoveredLanded', { sections: dropped.join(', ') }));
+  if (writeFailed) parts.push(deps.msg('sync.stateWriteFailed'));
+  return parts.length === 0 ? undefined : parts.join(' · ');
+}
+
+/**
+ * 崩溃残留收敛（**唯一**入口，五个读状态入口共用）：
+ *  - 残留分区本机已与基线一致 ⇒ **已真正落地**，直接丢弃（A-2：否则「重新合并到干净落地后自动解除」
+ *    永远不可达 —— 没人再写 `unlandedSections`，已落地的分区被永久扣死）；
+ *  - 证明不了 ⇒ 并进 `unlandedSections` 并清空标记（fail-closed），下一轮推送必然扣下它们。
+ *
+ * 写盘走 `updateSyncStateKeys`：**写前重读**、只覆盖自己那两个键（A-3，别抹掉并发写者的
+ * `pendingMerge` / `sections`），并在进程内串行链上执行。
+ *
+ * `dryRun` 只判定不写盘（A-4：preview 与 merge 是零写入入口）；返回值里的 `state` 仍是
+ * 「收敛后会是什么样」，好让预览与真实推送同口径。
+ *
+ * 读不到状态（文件损坏 / 截断）⇒ 返回空并 **`stateReadFailed:true`**：错误由调用方按
+ * **结构化结果**处理（`push-skip.ts` 的 `state-read-failed` 一族），这里绝不抢先抛一个裸异常
+ * 把判定权拿走，也绝不让调用方把「没读过」误当成「确知为空」。
+ * 写盘失败（A-5）⇒ 判定留在内存、`writeFailed:true` + 告警，**绝不裸抛**（EPERM 不得打断 push/preview）。
  */
 export async function convergeApplyingResidue(
   deps: StateStoreDeps,
   load: () => Promise<SyncState>,
+  opts: ConvergeOptions = {},
 ): Promise<ApplyingConvergence> {
   let state: SyncState;
   try {
     state = await load();
   } catch {
-    return { recovered: [] };
+    return { recovered: [], dropped: [], unlanded: [], stateReadFailed: true };
   }
   const residue = state.applyingSections ?? [];
-  if (residue.length === 0) return { recovered: [] };
-  const unlanded = [...new Set<string>([...(state.unlandedSections ?? []), ...residue])].sort() as SectionId[];
-  const next: SyncState = { ...state, unlandedSections: unlanded };
-  delete next.applyingSections;
-  await saveSyncState(deps.stateDir, next, deps.fsx);
-  return { recovered: residue, warning: deps.msg('sync.applyingRecovered', { sections: residue.join(', ') }) };
+  if (residue.length === 0) return { recovered: [], dropped: [], unlanded: [], state };
+
+  /** 在给定状态上算出「收敛后」的形态（不写盘、不改入参）。 */
+  const settle = async (base: SyncState, ids: readonly SectionId[]): Promise<{
+    cls: { dropped: SectionId[]; unlanded: SectionId[] };
+    next: SyncState;
+  }> => {
+    const cls = await classifyResidue(ids, base, opts.exportApplied);
+    const unlanded = [...new Set<string>([...(base.unlandedSections ?? []), ...cls.unlanded])].sort() as SectionId[];
+    const next: SyncState = { ...base, unlandedSections: unlanded };
+    delete next.applyingSections;
+    return { cls, next };
+  };
+
+  if (opts.dryRun === true) {
+    const { cls, next } = await settle(state, residue);
+    return { recovered: residue, ...cls, state: next, warning: convergenceWarning(deps, cls.dropped, cls.unlanded, false) };
+  }
+
+  let recovered: SectionId[] = residue;
+  let cls: { dropped: SectionId[]; unlanded: SectionId[] } = { dropped: [], unlanded: [] };
+  let written: SyncState;
+  try {
+    written = await updateSyncStateKeys(deps, async (latest) => {
+      recovered = latest.applyingSections ?? [];
+      const settled = await settle(latest, recovered);
+      cls = settled.cls;
+      return { applyingSections: undefined, unlandedSections: settled.next.unlandedSections };
+    });
+  } catch {
+    const settled = await settle(state, recovered);
+    return {
+      recovered, ...settled.cls, state: settled.next, writeFailed: true,
+      warning: convergenceWarning(deps, settled.cls.dropped, settled.cls.unlanded, true),
+    };
+  }
+  return { recovered, ...cls, state: written, warning: convergenceWarning(deps, cls.dropped, cls.unlanded, false) };
 }
 
 const zh = {
   // ADV-1：崩溃残留被收敛时必须让用户看见 —— 否则「本机为什么推不上去」无从解释
   'sync.applyingRecovered': '上次同步应用中途中断：{sections} 已被标记为「未落地」（本机状态可能不完整，其上行已扣下；重新合并至干净落地后自动解除）',
+  // A-2：残留经比对确认已落地 —— 同一句成因前缀，结论相反（解除而不是扣下）
+  'sync.applyingRecoveredLanded': '上次同步应用中途中断：{sections} 与基线逐字节一致（已真正落地），残留标记已解除，其上行不再扣下',
+  // A-5：写盘失败必须可见，但不得把 push/preview 变成裸异常
+  'sync.stateWriteFailed': '同步状态写入失败：本轮崩溃残留判定只在内存生效，盘面尚未收敛（下次读状态入口会再收敛一次）',
 };
 
 const en: Record<keyof typeof zh, string> = {
   'sync.applyingRecovered': 'The previous sync apply was interrupted: {sections} were marked as not fully landed (local state may be incomplete, so they are held from upload; it clears once they land cleanly again)',
+  'sync.applyingRecoveredLanded': 'The previous sync apply was interrupted: {sections} match the baseline byte for byte (they did land), so the residue is cleared instead of held from upload',
+  'sync.stateWriteFailed': 'Writing the sync state failed: this round\'s residue verdict only lives in memory and the state file is still unconverged (the next state read converges it again)',
 };
 
 registerMessageCatalog({ id: 'sync-apply-accounting', zh, en });

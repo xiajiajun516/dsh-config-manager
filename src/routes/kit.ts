@@ -186,9 +186,11 @@ export async function readJsonBody(req: IncomingMessage, maxBytes: number = MAX_
  * 的三行样板，响应体逐字相同）。
  */
 export async function requireJsonObject(req: IncomingMessage): Promise<Record<string, unknown>> {
-  const body = await readJsonBody(req)
-  if (body === undefined) throw new RouteError('invalid JSON body', 400)
-  return body
+  // 顶层必须是**普通对象**：readJsonBody 只排「非 object / null」，数组的 typeof 也是 'object' 能过那一层；
+  // 数组体在 `body['field']` 处等价于空对象 ⇒ 整份配置静默按缺省落盘（ADV2-C-1：selection 被重置、installPlugins 变开）。
+  const body: unknown = await readJsonBody(req)
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new RouteError('invalid JSON body', 400)
+  return body as Record<string, unknown>
 }
 
 /** URL query 取值（首个值，已解码）。 */

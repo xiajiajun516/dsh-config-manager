@@ -84,6 +84,8 @@ export interface MergePreview {
   /** 与 risk.ts 的 classifyMergePlan 同口径计数：auto = 可自动应用，review = 需人工，conflicts = 冲突，skipped = 跳过。 */
   summary: { auto: number; review: number; conflicts: number; skipped: number };
   message?: string;
+  /** ADV2-B-1：`state-read-failed` = 读不到 sync-state.json（零远端调用）；成功路径不出现该键。 */
+  errorCode?: string;
   reason?: 'remote-empty'; // 远端没有任何快照：首次同步的正常起点，不是故障（客户端据此给「先推送」引导，issue 116）
   /**
    * 本轮合并**将卸载**的插件（issue #132）：确认页必须单列出来，用户据此可以整轮取消。

@@ -62,8 +62,8 @@ import type {
   DshProfileCopyResult, DshProfileLaunchResult, DshProfileMeta, DshProfileRunningView, DshProfileTemplate,
 } from '../profiles/dsh-profile-shared.ts'
 import type { MarketListItem, MarketDownloadResult } from '../market/types.ts'
-import type { SyncPushReport, SyncPullReport, SyncPushPreview } from '../sync/sync-engine.ts'
-import type { SyncStartResponse } from './sync/sync-api.ts'
+// 推送/拉取报告与预览视图统一从 sync-api 取：预览的 remoteSnapshotCount 可缺（未知 ≠ 0，ADV2-B-2）
+import type { SyncPullReport, SyncPushPreviewView, SyncPushReport, SyncStartResponse } from './sync/sync-api.ts'
 import type { ChannelSyncState, SyncChannel } from './sync/sync-view.ts'
 import { channelMapOf, DEFAULT_SYNC_SESSIONS_LIMIT, defaultChannelSyncState } from './sync/sync-view.ts'
 import { isRecord } from '../utils/guards.ts'
@@ -163,7 +163,7 @@ export interface SyncStoreSlice {
   pushReport: SyncPushReport | null
   pullReport: SyncPullReport | null
   /** P0-②：push 前只读预览弹窗（preview 结果 + 打开状态；非敏感，切 tab/刷新不丢） */
-  pushPreview: { preview: SyncPushPreview | null; open: boolean }
+  pushPreview: { preview: SyncPushPreviewView | null; open: boolean }
   /** 一键同步差异确认会话（items 供 UI 逐项确认；宿主侧 30 分钟 TTL 内存登记） */
   confirmSession: SyncStartResponse | null
   /** 一键同步差异确认的逐项决策（adopted/resolution；非敏感，与 confirmSession 生命周期绑定——切 tab/刷新不丢，刷新后会话仍在可恢复决策） */

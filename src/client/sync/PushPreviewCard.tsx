@@ -10,16 +10,17 @@
  * 渲染模型仍来自 `./sync-view.ts` 的 `pushPreviewView`（纯函数、node 单测覆盖），本文件零逻辑。
  */
 import type { TranslateNS } from '../client-types.ts'
-import type { SyncPushPreview } from '../../sync/sync-engine.ts'
+import type { SyncPushPreviewView } from './sync-api.ts'
 import type { UiT } from '../../ui/i18n.ts'
 import type { SectionId } from '../../schema/types.ts'
 import { Banner, Card, Chip } from '../common/ui.tsx'
 import { pushPreviewView } from './sync-view.ts'
+import { remoteCountText, remoteCountTone } from './remote-count.ts'
 import css from '../config-manager.module.css'
 
 /** P0-②：push 预览内容（绑 src/ui/i18n.ts 的 UiT 文案；纯展示，无敏感字段）。 */
 export function PushPreviewCard({ preview, t, uiT, sectionName }: {
-  preview: SyncPushPreview | null
+  preview: SyncPushPreviewView | null
   t: TranslateNS<'config-manager-sync'>
   uiT: UiT
   sectionName: (id: SectionId) => string
@@ -27,12 +28,16 @@ export function PushPreviewCard({ preview, t, uiT, sectionName }: {
   const view = pushPreviewView(preview, uiT)
   if (view === null) return null
   if (view.error !== null) return <Banner kind="error">{view.error}</Banner>
+  // 远端快照数那一行的文案/档位全由 remote-count.ts 决定（渲染处不写分档 if）
+  const countText = remoteCountText(view.remoteSnapshotCount, t)
   return (
     <div>
       <Banner kind="info">{view.headline}</Banner>
-      {/* heldReason 非空时引擎早退、根本没列远端（remoteSnapshotCount 恒 0）—— 当成「首次基线」会骗人 */}
-      {view.remoteSnapshotCount === 0 && view.heldReason === null && (
-        <Banner kind="warn">{t('syncflow.pushFirstBaseline')}</Banner>
+      {/* 三档分开说（ADV2-B-2）：undefined = 远端快照数未知（引擎读不出远端时删了键），
+          0 = 确知为空/首次推送，正数 = 有几份。heldReason 非空时引擎早退、根本没列远端
+          （remoteSnapshotCount 恒 0）—— 那一档不当「首次基线」渲染 */}
+      {view.heldReason === null && countText !== null && (
+        <Banner kind={remoteCountTone(view.remoteSnapshotCount)}>{countText}</Banner>
       )}
       {view.encryptedHint !== '' && <Banner kind="warn">{view.encryptedHint}</Banner>}
       {view.credentialsHint !== '' && <Banner kind="warn">{view.credentialsHint}</Banner>}

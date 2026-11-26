@@ -42,7 +42,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import type { SyncPullReport, SyncPushPreview, SyncPushReport } from '../../sync/sync-engine.ts'
+import type { SyncPullReport, SyncPushReport } from '../../sync/sync-engine.ts'
 import type { SectionId } from '../../schema/types.ts'
 import { Badge, Banner, Button, Card, Checkbox, SectionTitle, Spinner } from '../common/ui.tsx'
 import { ErrorBanner } from '../common/ErrorBanner.tsx'
@@ -56,7 +56,7 @@ import { sectionLabeler } from '../common/section-labels.ts'
 import { runStore, toSyncStoreSlice, type SyncConfirmDecisions, type SyncStoreSlice } from '../run-store.ts'
 import type {
   AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, MergePreviewResponse, SyncApi,
-  SyncPushPayload, SyncStartResponse, SyncStatusResponse,
+  SyncPushPayload, SyncPushPreviewView, SyncStartResponse, SyncStatusResponse,
 } from './sync-api.ts'
 import { resolveSmartSync } from './sync-entry.ts'
 import { consumeMergeDecision } from './merge-request.ts'
@@ -117,8 +117,8 @@ export interface SyncPanelProps {
 
 /** P0-②：push 前预览弹窗的视图数据（持久化切片；非敏感，刷新后可恢复确认态） */
 export interface PushPreviewSlice {
-  /** 预览结果（null = 尚未取到 */ 
-  preview: SyncPushPreview | null
+  /** 预览结果（null = 尚未取到；`remoteSnapshotCount` 可缺 = 远端快照数未知） */
+  preview: SyncPushPreviewView | null
   /** 弹窗是否打开（预览完成后自动打开；确认/关闭后关闭） */
   open: boolean
 }

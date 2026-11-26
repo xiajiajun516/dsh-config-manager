@@ -16,14 +16,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Server } from 'node:http';
 
 import { syncRoutes } from './sync.ts';
 import { routeSpecOf, type WebRoute } from './kit.ts';
-import { readSyncSelection } from '../sync/sync-selection.ts';
+import { readSyncSelection, SYNC_SELECTION_FILE } from '../sync/sync-selection.ts';
 
 const BASE = '/api/dsh-config-manager/sync/selection';
 
@@ -239,6 +239,63 @@ test('selection-delete-plugins-type-guard：缺字段 ⇒ 关（破坏性开关�
       assert.equal(off.status, 200);
       assert.equal(off.body['deletePlugins'], false);
       assert.equal((await landed(dir)).deletePlugins, false);
+    });
+  });
+});
+
+// ------------------------------------------------- ADV2-C-1 回归：顶层 body 必须是 JSON 普通对象
+
+/** 四种**顶层**非普通对象形态（不是字段值）：数组 / JSON 字符串 / null / 数字。用原始文本发送，与线上字节一一对应。 */
+const NON_OBJECT_TOP_LEVEL: ReadonlyArray<readonly [string, string]> = [
+  ['[]', '[]'],
+  ['"[]"', '"[]"'],
+  ['null', 'null'],
+  ['123', '123'],
+];
+
+/** 原样发送 JSON 文本（`post()` 走 JSON.stringify，无法表达测试所需的精确顶层字节）。 */
+async function postRaw(base: string, rawBody: string): Promise<Posted> {
+  const res = await fetch(base, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: rawBody,
+  });
+  return { status: res.status, body: await res.json() as Record<string, unknown> };
+}
+
+test('selection-array-body-rejected：顶层 [] / "[]" / null / 123 ⇒ 400、盘面零写入、installPlugins 不翻 true', async () => {
+  await withTempDir(async (dir) => {
+    const calls: CredentialCalls = { set: 0, unset: 0 };
+    const route = routeOf(envWith(dir, calls));
+    await withServer(route, async (base) => {
+      // 先种成 installPlugins=false：数组体若被当成空对象，按缺省会静默翻成 true（ADV2-C-1 现场）
+      const seed = await post(base, { installPlugins: false });
+      assert.equal(seed.status, 200, '种子请求（合法 false）必须 200');
+      assert.equal((await landed(dir)).installPlugins, false, '种子必须真的落盘成 false');
+
+      const selectionFile = join(dir, SYNC_SELECTION_FILE);
+      const before = readFileSync(selectionFile);
+      for (const [label, raw] of NON_OBJECT_TOP_LEVEL) {
+        const res = await postRaw(base, raw);
+        assert.equal(res.status, 400, `顶层 ${label} 必须 400（不得被当成空对象按缺省落盘）`);
+        assert.deepEqual(
+          res.body,
+          { error: 'invalid JSON body' },
+          `顶层 ${label} 的错误形状必须与既有非对象路径逐字一致`,
+        );
+        assert.deepEqual(
+          readFileSync(selectionFile),
+          before,
+          `顶层 ${label} 被拒后 sync-selection.json 字节不得变化（盘面零写入）`,
+        );
+        assert.equal(
+          (await landed(dir)).installPlugins,
+          false,
+          `顶层 ${label} 被拒后 installPlugins 必须保持 false（拒不静默变开）`,
+        );
+      }
+      assert.equal(calls.set, 0, '被拒的请求不得写凭据');
+      assert.equal(calls.unset, 0, '被拒的请求不得清凭据');
     });
   });
 });

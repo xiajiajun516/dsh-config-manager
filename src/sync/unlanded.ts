@@ -22,7 +22,7 @@
  * `pending-merge.ts` 的分层理由）。引擎只留下「算一次、挡一次、基线少一行」的三处调用。
  */
 import { registerMessageCatalog } from '../core/engine-locale.ts';
-import { loadSyncState, saveSyncState } from './sync-state.ts';
+import { updateSyncStateKeys } from './state-writes.ts';
 import type { SyncState } from './sync-state.ts';
 import type { SnapshotFs } from './fs.ts';
 import type { MsgFunc } from '../core/messages.ts';
@@ -131,25 +131,25 @@ export function landedAfterUnlanded(applied: readonly SectionId[], unlanded: rea
  * 并发两轮互相覆盖的窗口）。空集 = 删除该字段：state 文件里不留 `"unlandedSections": []`，
  * 老读侧（不认识该字段）看到的形状与从未写过时一致。
  *
- * 并发窗口（已知、登记在案）：`loadSyncState` → `saveSyncState` 之间若有另一轮写 state，
- * 本轮会把对方的 `sections` 一起写回旧值。与 `recordPendingMerge` / `recordBaseline` 同一个
- * 既有模式（全仓 state 写入都没有 CAS），不在本票扩大改动面。
+ * **写盘只有一条路径**（R-1 / A-3 同族）：走 `state-writes.ts` 的 `updateSyncStateKeys` ——
+ * 进程内串行链 + **写前重读** + 只覆盖 `applyingSections` / `unlandedSections` 这两个键。
+ * 旧实现是「load 一份 → 改 → 整份 save」，结算期间别的写者刚落盘的 `pendingMerge` /
+ * `sections` / `lastSyncAt` 会被整份覆盖掉（对抗实测 PROBE-B-3-REMEDY 的同一类伤）。
+ * 纯计算仍留在 `nextUnlandedSections`，这里只负责读改写。
  */
 export async function recordUnlandedAfterApply(
   deps: UnlandedDeps,
   opts: { applied: readonly SectionId[]; ineffective?: readonly ImportIneffectiveItem[] | undefined },
 ): Promise<SectionId[]> {
-  const state = await loadSyncState(deps.stateDir, deps.fsx, deps.msg)
-  const prev = state.unlandedSections ?? []
-  const next = nextUnlandedSections(prev, opts.applied, opts.ineffective)
-  if (next.length === prev.length && next.every((id, i) => id === prev[i])) return next
-  if (next.length === 0) {
-    delete state.unlandedSections
-  } else {
-    state.unlandedSections = next
-  }
-  await saveSyncState(deps.stateDir, state, deps.fsx)
-  return next
+  let written: SectionId[] = [];
+  await updateSyncStateKeys(deps, (latest) => {
+    const prev = latest.unlandedSections ?? [];
+    const next = nextUnlandedSections(prev, opts.applied, opts.ineffective);
+    written = next;
+    if (next.length === prev.length && next.every((id, i) => id === prev[i])) return {}; // 没变 ⇒ 不写盘
+    return { unlandedSections: next.length === 0 ? undefined : next };
+  });
+  return written;
 }
 
 const zh = {

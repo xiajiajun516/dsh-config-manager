@@ -69,9 +69,9 @@ import {
   writeMergeBaseline as persistMergeBaseline,
 } from './pending-merge.ts';
 import type { PendingMerge, SectionHashes, SyncState } from './sync-state.ts';
-import { explainFullyHeld, HELD_REASON_KEYS, pendingMergeAfterPush, previewStateReadFailure, pushStateReadFailure, resolveHeldSections, resolvePushTargets, unlandedDroppedByUpload, type PushTargets } from './push-skip.ts';
+import { explainFullyHeld, HELD_REASON_KEYS, mergeStateReadFailure, pendingMergeAfterPush, previewMergeStateReadFailure, previewStateReadFailure, pullStateReadFailure, pushStateReadFailure, resolveHeldSections, resolvePushTargets, unlandedDroppedByUpload, type PushTargets } from './push-skip.ts';
 // ADV-1 / issue #155：apply 前预标记、结算后收窄、崩溃残留收敛（判据在 apply-accounting.ts 头注释）
-import { clearApplyingSections, convergeApplyingResidue, markApplyingSections, settleLandedSections } from './apply-accounting.ts';
+import { clearApplyingSections, convergeApplyingResidue, markApplyingSections, settleLandedSections, type ApplyingConvergence } from './apply-accounting.ts';
 import { memoAsync } from '../utils/async-once.ts';
 import { hasLocalSectionChanges } from './local-changes.ts';
 // 写基线（祖先副本 + sync-state）的实现整体下沉，引擎只做环境透传（体量棘轮 + G-44 口径集中）
@@ -86,7 +86,7 @@ import { engineMsg } from './messages.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import { tryLoadAncestor } from './ancestor.ts';
 import { appendCredentialPlanItems as appendCredentialPlanItemsAt } from './credential-plan.ts';
-import type { MergePlan, MergeSectionResult } from './merge.ts';
+import type { MergePlanReport, MergeSectionResult } from './merge.ts';
 import { merge as mergeSections } from './merge.ts';
 import { prepareApplyBundle } from './apply-bundle.ts';
 import { mergePreviewSectionView, previewCaliberDiffersFromExport } from './merge-preview-view.ts';
@@ -329,6 +329,8 @@ export interface SyncPullReport {
    * 插件 Install 不算 —— 插件安装随同步自动采用（product requirement）。 */
   needsReview: boolean;
   message?: string;
+  /** ADV2-B-1：`state-read-failed` = 读不到 sync-state.json（结构化返回，零远端调用、零基线变化）。 */
+  errorCode?: string;
 }
 
 /** P0-②：push 前只读预览 ——「将推送什么」的单分区摘要（不写远端、不落盘）。 */
@@ -417,6 +419,8 @@ export interface ApplyReport {
   ineffective?: ImportIneffectiveItem[];
   /** 引擎**主动跳过**的计划项（issue #154 / D-7；口径见 `projectApplyReport`）。 */
   skipped?: SkippedApplyItem[];
+  /** ADV2-B-1：`state-read-failed` = 读不到 sync-state.json（结构化返回，一次配置写入都没发生）。 */
+  errorCode?: string;
 }
 
 /** 一条插件卸载结果（实现与 undo 编排见 ./plugin-removal-apply.ts；此处再导出保持既有导入面）。 */
@@ -516,9 +520,7 @@ export type ApplyMergeResolutionsReport = ApplyReport & { pendingConflicts: Sect
 
 // 空 ApplyReport 工厂（审计 AUD-S2-1）：`ineffective` / `skipped` 是**可选**字段，typecheck 拦不住新增的
 // 早返回漏掉它们（漏了会被界面读成「本机没这回事」）。所有「什么都没落地」的出口统一经这里组装。
-function emptyApplyReport(extra: Partial<ApplyReport> = {}): ApplyReport {
-  return { ok: true, applied: [], restoreId: '', rolledBack: false, review: [], warnings: [], ineffective: [], skipped: [], ...extra };
-}
+function emptyApplyReport(extra: Partial<ApplyReport> = {}): ApplyReport { return { ok: true, applied: [], restoreId: '', rolledBack: false, review: [], warnings: [], ineffective: [], skipped: [], ...extra }; }
 
 /**
  * 删除远端快照的结果（F3：显式删除路径此前对「本轮 blob GC 被放弃」完全静默）。
@@ -707,21 +709,26 @@ export class SyncEngine {
     return this.adapters.filter((a) => this.optInSections.has(a.id));
   }
 
+  /** 崩溃残留收敛的唯一转调（实现全在 `apply-accounting.ts`；`dryRun` = preview/merge 的零写入路径）。 */
+  private convergeResidue(dryRun: boolean): Promise<ApplyingConvergence> {
+    return convergeApplyingResidue({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, () => loadSyncState(this.stateDir, this.fsx, this.msg), { dryRun, exportApplied: (ids) => this.exportAppliedSections(ids) });
+  }
+
   /**
    * push 候选 adapter：缺省 = portable 全量 + 放行的可选分区；显式 sections 只取命中项，非 portable 警告跳过。
    * issue #146 的「扣下」判定一并解完（`push-skip.ts`）⇒ 过滤只有一处，push 与 previewPush 必然同口径。
    */
   private async pushTargets(
-    opts: SyncPushOptions, warnings: string[], load: () => Promise<SyncState>,
+    opts: SyncPushOptions, warnings: string[], load: () => Promise<SyncState>, dryRun: boolean,
   ): Promise<PushTargets & { stateReadFailed: boolean }> {
-    const residue = await convergeApplyingResidue({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, load);
+    const residue = await this.convergeResidue(dryRun);
     if (residue.warning !== undefined) warnings.push(residue.warning);
-    const held = await resolveHeldSections(opts, load);
-    // 两列表分开传是为了 sections 的「非 portable 警告跳过」，候选面仍是 candidateAdapters 的同一批。
+    // 收敛结果（dryRun 下是「将会是」）就是扣下判定的输入：按旧盘面会把已丢弃的残留继续扣住（A-2）
+    const held = await resolveHeldSections(opts, load, residue.state);
     const resolved = resolvePushTargets(this.portableAdapters(), this.optInAdapters(), opts.sections, held, (id) => {
       warnings.push(this.msg('sync.skipNonPortable', { section: id }));
     });
-    return { ...resolved, stateReadFailed: held.stateReadFailed }; // ADV-5：读失败只回传事实，文案在 push-skip.ts
+    return { ...resolved, stateReadFailed: held.stateReadFailed || residue.stateReadFailed === true }; // ADV-5 / B-1：读失败只回传事实，文案在 push-skip.ts
   }
 
   /** 结构性断言：凭据/秘密分区绝不进入同步载荷（双保险，portable 过滤之上） */
@@ -829,13 +836,10 @@ export class SyncEngine {
 
   /**
    * push：导出 portable 分区 → 组装快照 → 本地散文件副本 → transport.upload → 更新 sync-state。
-   * 单项分区导出失败只告警跳过（§34.17），全部失败才整体失败。
-   * opts.sections：指定仅同步这些分区（高级/自定义模式）；缺省 = 全部 portable 推荐分区。
-   * opts.encrypt/password/includeSecrets：加密快照（含可选密钥导出）。
-   * 安全不变量：includeSecrets ⇒ encrypt（密钥绝不明文进入同步通道）；密码仅内存。
-   *
-   * 前置：**远端已被其它设备推进时默认拒绝写入**（见 assertRemoteNotAdvanced）—— 这一条在导出
-   * 之前执行，因为「本机这一版要不要推」是被远端状态决定的，先别做无谓的导出（plugins 还会 npm pack）。
+   * 单项分区导出失败只告警跳过（§34.17），全部失败才整体失败；includeSecrets ⇒ encrypt（密码仅内存）。
+   * opts：sections = 仅同步这些分区（缺省全部 portable）、encrypt/password/includeSecrets。前置：
+   * **远端已被其它设备推进时默认拒绝写入**（见 assertRemoteNotAdvanced）—— 它在导出之前执行，
+   * 因为「本机这一版要不要推」由远端状态决定，先别做无谓导出（plugins 还会 npm pack）。
    */
   async push(opts: SyncPushOptions = {}): Promise<SyncPushReport> {
     const warnings: string[] = [];
@@ -851,7 +855,7 @@ export class SyncEngine {
       throw new Error(this.msg('sync.encryptRequiresPassword'));
     }
     const loadState = memoAsync(() => loadSyncState(this.stateDir, this.fsx, this.msg));
-    const { targets, held, heldConflicted, heldUnlanded, stateReadFailed } = await this.pushTargets(opts, warnings, loadState);
+    const { targets, held, heldConflicted, heldUnlanded, stateReadFailed } = await this.pushTargets(opts, warnings, loadState, false);
     if (stateReadFailed) return pushStateReadFailure(this.msg); // ADV-5：结构化失败，零远端写入（与 previewPush 同码同文案）
     // SYN-02：本轮只列一次远端 index（推进检测 + 继承会话删除墓碑共用；墓碑累积在最新快照里）
     const remoteIndex = await listRemoteSnapshotIndex(this.transport);
@@ -859,10 +863,9 @@ export class SyncEngine {
     const latestMeta = remoteIndex.reason === undefined ? remoteIndex.metas[remoteIndex.metas.length - 1] : undefined;
     const stateBefore = await loadState();
     let carryOverFromRemoteId: string | null = null;
-    // 远端推进检测（判据与 0.4.1 自愈收养全在 push-precheck.ts）；冲突时**不抛错**、
-    // 不 upload、不记基线、不改 sync-state，只把文案回给调用方走 force 出口。
-    // G 项：若调用方显式传 skipSections、存在待裁决扣下分区、且该远端快照已被 merge() 评估进
-    // pendingMerge.remoteSnapshotId，则允许继续推导不冲突分区的局部推送。
+    // 远端推进检测（判据与 0.4.1 自愈收养全在 push-precheck.ts）：冲突时**不抛错**、不 upload、不记基线、
+    // 不改 sync-state，只把文案回给调用方走 force 出口。G 项：显式 skipSections + 存在待裁决扣下分区 +
+    // 该远端快照已被 merge() 评估进 pendingMerge.remoteSnapshotId ⇒ 允许继续推导不冲突分区的局部推送。
     if (opts.force !== true) {
       const pre = await resolvePushBase({
         stateDir: this.stateDir, fsx: this.fsx, localSnapshotsDir: this.localSnapshotsDir,
@@ -1086,12 +1089,10 @@ export class SyncEngine {
   }
 
   /**
-   * P0-②：push 前只读预览「将推送什么」—— 零写入、零远端变更：
-   *  - 导出目标 portable 分区（与 push 同口径：sections 过滤 + secret 剥离）；
-   *  - 逐分区相对上次基线（sync-state.sections hash）的 changed 标记；
-   *  - 远端现有快照数（list 只读；首次推送 = 0）。
-   * 加密快照（encrypt）时不再比较基线（密文不可比），sections 只带计数。
-   * 任何失败都不写任何内容；预览只是 push 的「确认前说明书」。
+   * P0-②：push 前只读预览「将推送什么」—— 零写入、零远端变更（崩溃残留只判定、不落盘）：
+   *  - 导出目标 portable 分区（与 push 同口径：sections 过滤 + secret 剥离），逐分区标 changed；
+   *  - 远端现有快照数（list 只读；首次推送 = 0）；加密快照不再比基线（密文不可比），只带计数。
+   * 任何失败都不写任何内容；预览只是 push 的「确认前说明书」—— 全扣下时也必须把崩溃成因带出来。
    */
   async previewPush(opts: SyncPushOptions = {}): Promise<SyncPushPreview> {
     const warnings: string[] = [];
@@ -1114,7 +1115,7 @@ export class SyncEngine {
     }
     // 与 push 共用同一次状态读（memoAsync：只读一次 fs）—— 扣下集合与 dropped 守卫必须吃同一份 state。
     const loadState = memoAsync(() => loadSyncState(this.stateDir, this.fsx, this.msg));
-    const { targets, held, heldConflicted, heldUnlanded, stateReadFailed } = await this.pushTargets(opts, warnings, loadState);
+    const { targets, held, heldConflicted, heldUnlanded, stateReadFailed } = await this.pushTargets(opts, warnings, loadState, true);
     if (stateReadFailed) return previewStateReadFailure(this.msg, { encrypted, credentialsIncluded }); // ADV-5：与 push 同码同文案
     const stateBefore = await loadState().catch(() => undefined);
     if (targets.length === 0) {
@@ -1123,7 +1124,7 @@ export class SyncEngine {
         return { ok: false, sections: [], remoteSnapshotCount: 0, encrypted, credentialsIncluded, message: this.msg('sync.noPortableSections') };
       }
       const reason = explainFullyHeld(held, heldConflicted, heldUnlanded, HELD_REASON_KEYS.preview, this.msg);
-      return { ok: true, sections: [], remoteSnapshotCount: 0, encrypted, credentialsIncluded, skipped: reason.skipped, message: reason.message };
+      return { ok: true, sections: [], remoteSnapshotCount: 0, encrypted, credentialsIncluded, skipped: reason.skipped, message: [...warnings, reason.message].join('; ') };
     }
     // 远端 index 必须在分派前取：dropped 守卫要和 push 同口径 —— 预览说「将推 N 个」而实推整轮拒绝，
     // 就是 push-skip.ts 的「预览必等于实际」被破坏（issue #146 复发；审计 AUD-S3R2-2）。
@@ -1298,17 +1299,21 @@ export class SyncEngine {
   }
 
   /**
-   * pull：拉取远端最新（或指定）快照 → 过滤 portable 分区 → 转临时标准 ZIP →
-   * 复用 Importer 预览流程（analyzeImport/createImportPlan）产出差异报告。
-   * 绝不直接写配置、绝不执行导入；执行由上层按用户确认后走 Importer.executeImportPlan。
+   * pull：拉取远端最新（或指定）快照 → 过滤 portable 分区 → 转临时标准 ZIP → 复用 Importer 预览流程
+   * （analyzeImport/createImportPlan）产出差异报告。绝不直接写配置、绝不执行导入；执行由上层确认后走
+   * executeImportPlan。崩溃残留在这里也收敛（真写），成因并进 message（pull 没有 warnings 通道）。
    */
   async pull(opts: SyncPullOptions = {}): Promise<SyncPullReport> {
     if (!this.importer) {
       throw new Error(this.msg('sync.missingImporter'));
     }
+    // A-1：pull 是默认路径（autosync 缺省关闭）—— 崩溃残留必须在这里收敛，成因随差异报告带出
+    const residue = await this.convergeResidue(false);
+    if (residue.stateReadFailed === true) return pullStateReadFailure(this.msg); // ADV2-B-1：零远端调用
+    const residueNote = residue.warning === undefined ? '' : ' · ' + residue.warning;
     const metas = await this.transport.list();
     if (metas.length === 0) {
-      return { ok: true, snapshotId: '', changes: [], needsReview: false, message: this.msg('sync.remoteEmpty') };
+      return { ok: true, snapshotId: '', changes: [], needsReview: false, message: this.msg('sync.remoteEmpty') + residueNote };
     }
     const targetId = opts.snapshotId ?? metas[metas.length - 1]!.id; // list 按 createdAt 升序 → 最新
     const snapshot = await this.transport.download(targetId);
@@ -1339,10 +1344,8 @@ export class SyncEngine {
         description: i.description,
         severity: i.severity,
       }));
-      const needsReview =
-        plan.items.some((i) =>
-          i.kind === 'Conflict' || i.kind === 'MissingSecret' || i.kind === 'MissingDependency'
-          || i.kind === 'Error')
+      const needsReview = plan.items.some((i) =>
+        i.kind === 'Conflict' || i.kind === 'MissingSecret' || i.kind === 'MissingDependency' || i.kind === 'Error')
         || analysis.pathIssues.length > 0;
       const baseMessage = changes.length === 0
         ? this.msg('sync.unchanged')
@@ -1351,10 +1354,10 @@ export class SyncEngine {
       const tombstoneNote = tombstoned.length === 0
         ? ''
         : ' · ' + this.msg('sync.sessionsTombstoned', { count: String(tombstoned.length) });
-      // 分析期告警（会话格式不可读、包内会话缺工作区…）必须随差异报告一起可见：
-      // 这条链路只回一个 message 字符串，没有独立 warnings 通道 —— 不并进来就是静默。
+      // 分析期告警（会话格式不可读、包内会话缺工作区…）必须随差异报告一起可见 —— 这条链路只回一个
+      // message，不并进来就是静默。
       const analysisNote = analysis.warnings.length === 0 ? '' : ' · ' + analysis.warnings.join(' · ');
-      const message = baseMessage + tombstoneNote + analysisNote;
+      const message = baseMessage + tombstoneNote + analysisNote + residueNote;
       return { ok: analysis.valid, snapshotId: targetId, changes, needsReview, message };
     } finally {
       await fs.rm(path.dirname(zipPath), { recursive: true, force: true });
@@ -1548,24 +1551,23 @@ export class SyncEngine {
   }
 
   /**
-   * 三方合并（不写本地配置、不执行导入）：local = 现场 export，remote = 下载的远端快照，
-   * ancestor = 本地祖先副本；副本缺失 → 退化为两方合并（整分区 conflict 交用户裁决）。
-   * 副作用只有进程内备忘（远端快照 id / sourceHome / 用户映射 / 祖先可用性 / plan / 三方输入），
-   * 供紧随其后的 previewMerge / applyMergePlan / applyMergeResolutions 复用：同一次调用只下载一次远端。
+   * 三方合并（不写本地配置、不执行导入）：local = 现场 export，remote = 下载的远端快照，ancestor = 本地
+   * 祖先副本（缺失 → 两方合并，整分区 conflict 交用户裁决）。副作用只有进程内备忘（远端快照 id /
+   * sourceHome / 用户映射 / 祖先可用性 / plan / 三方输入），供 previewMerge / applyMergePlan /
+   * applyMergeResolutions 复用（同一次调用只下载一次远端）。崩溃残留只做**零写入**判定，成因走 warnings。
    */
-  async merge(opts: { snapshotId?: string; password?: string; pathMappings?: PathMapping[] } = {}): Promise<MergePlan> {
+  async merge(opts: { snapshotId?: string; password?: string; pathMappings?: PathMapping[] } = {}): Promise<MergePlanReport> {
+    const residue = await this.convergeResidue(true);
+    if (residue.stateReadFailed === true) return mergeStateReadFailure(this.msg); // ADV2-B-1：远端调用之前
+    const residueWarnings = residue.warning === undefined ? {} : { warnings: [residue.warning] };
     const metas = await this.transport.list();
     if (metas.length === 0) {
-      this.lastMergedRemoteSnapshotId = null;
-      this.lastMergedRemoteSnapshot = null;
-      this.lastMergedRemoteSections = undefined;
-      this.lastMergedRemoteSourceHome = '';
-      this.lastMergedPathMappings = [];
       // 远端为空：清掉全部缓存（绝不把上一轮的输入留在内存里被后续调用误用）
-      this.lastMergeHadAncestor = false;
-      this.lastMergeInputs = null;
-      this.lastMergedRemoteEncrypted = false;
-      return { sections: [] };
+      this.lastMergedRemoteSnapshotId = null; this.lastMergedRemoteSnapshot = null;
+      this.lastMergedRemoteSections = undefined; this.lastMergedRemoteSourceHome = '';
+      this.lastMergedPathMappings = []; this.lastMergeHadAncestor = false;
+      this.lastMergeInputs = null; this.lastMergedRemoteEncrypted = false;
+      return { sections: [], ...residueWarnings };
     }
     const targetId = opts.snapshotId ?? metas[metas.length - 1]!.id;
     const remote = await this.transport.download(targetId);
@@ -1646,29 +1648,28 @@ export class SyncEngine {
     }
     const plan = mergeSections(localSections, remotePortable, ancestorPortable, { deletePlugins: this.deletePlugins, installPlugins: this.installPlugins, selfPluginName: this.selfPluginName });
     // 结果**经返回值**交给调用方（previewMerge / applyMergeResolutions 都用这一份，不会二次下载）；
-    // 这里只留两个进程内备忘：祖先可用性（预览要如实说明「为什么全是冲突」）与三方输入
-    // （applyMergeResolutions 要把分区级裁决落回**整分区**数据）。
+    // 这里只留两个进程内备忘：祖先可用性（预览要如实说明「为什么全是冲突」）与三方输入。
     this.lastMergeHadAncestor = ancestor !== undefined;
     this.lastMergeInputs = { local: localSections, remote: remotePortable, ancestor: ancestorPortable };
-    return plan;
+    return { ...plan, ...residueWarnings };
   }
 
   /**
    * 合并预览（只读、零写入）：把 merge() 的三方结果翻成界面可渲染的结构化视图。
-   *
-   * 与 merge() 的关系：**复用**同一次调用（同一实例上只下载一次远端快照、只 export 一次本地），
-   * 不改远端、不写 sync-state、不落祖先副本、不动本机配置。
-   *
-   * 安全：每侧预览文本都先过 redact() 再截断到 2 KiB（敏感值绝不回传浏览器）；原始值对象
-   * （对象 / 数组 / 字节数组）**绝不**上抛给调用方。
+   * **复用**同一次 merge()（同一实例只下载一次远端快照、只 export 一次本地），不改远端、不写
+   * sync-state、不落祖先副本、不动本机配置；崩溃残留成因走 message。每侧预览文本先过 redact()
+   * 再截断到 2 KiB，原始值对象**绝不**上抛给调用方。
    */
   async previewMerge(opts: { snapshotId?: string; password?: string; pathMappings?: PathMapping[] } = {}): Promise<MergePreview> {
     const plan = await this.merge(opts);
+    if (plan.ok === false) return previewMergeStateReadFailure(this.msg); // 旧 lastMerged* 不可信
+    // A-1：merge 的崩溃残留判定（零写入）必须随预览可见 —— 这里唯一的通道就是 message
+    const residueWarnings = plan.warnings ?? [];
     const summary = { auto: 0, review: 0, conflicts: 0, skipped: 0 };
     const snapshotId = this.lastMergedRemoteSnapshotId;
     if (snapshotId === null) {
       // merge() 已清掉全部缓存；这里如实报「远端无快照」（ok:false，而不是一个空成功）
-      return { ok: false, snapshotId: '', hasAncestor: false, sections: [], summary, reason: 'remote-empty', message: this.msg('sync.remoteEmpty') };
+      return { ok: false, snapshotId: '', hasAncestor: false, sections: [], summary, reason: 'remote-empty', message: [this.msg('sync.remoteEmpty'), ...residueWarnings].join('; ') };
     }
     const split = classifyMergePlan(plan, { firstSync: false });
     summary.auto = split.autoApply.length;
@@ -1686,6 +1687,7 @@ export class SyncEngine {
       sections: plan.sections.map(mergePreviewSectionView),
       summary,
       ...(removalView === undefined ? {} : removalView),
+      ...(residueWarnings.length === 0 ? {} : { message: residueWarnings.join('; ') }),
     };
   }
 
@@ -1722,6 +1724,7 @@ export class SyncEngine {
     }
     // 1) 先合并一次（一次下载）：plan / 三方输入留在实例缓存里，供本次裁决取整分区值
     const plan = await this.merge({ snapshotId: opts.snapshotId, password: opts.password, pathMappings: opts.pathMappings });
+    if (plan.ok === false) return { ...emptyApplyReport({ ok: false, ...(plan.errorCode === undefined ? {} : { errorCode: plan.errorCode }), warnings: plan.warnings ?? [] }), pendingConflicts: [] };
     const remoteSnapshotId = this.lastMergedRemoteSnapshotId;
     if (remoteSnapshotId === null) {
       return { ...emptyApplyReport(), pendingConflicts: [] };
@@ -1769,10 +1772,7 @@ export class SyncEngine {
 
     const applyPlan: SyncApplyPlan = { autoApply, review: [], skipped };
     const hasPending = pendingConflicts.length > 0;
-    const pendingMessage = this.msg('sync.mergePendingConflicts', {
-      count: String(pendingConflicts.length),
-      sections: pendingConflicts.join(', '),
-    });
+    const pendingMessage = this.msg('sync.mergePendingConflicts', { count: String(pendingConflicts.length), sections: pendingConflicts.join(', ') });
     const stateBefore = await loadSyncState(this.stateDir, this.fsx, this.msg);
 
     // 2) 无物可应用：只落基线纪律的状态（待裁决记录 / 清空 + 按需推进远端指针），
@@ -1900,16 +1900,13 @@ export class SyncEngine {
 
   /**
    * 应用自动应用计划：写本地（走 Importer.executeImportPlan 标准路径；应用前调 backup.createSnapshot 兜底）；
-   * 任一 auto 项失败 → 整体 rollback；成功后 recordBaseline 更新祖先基线。
-   * 返回 ApplyReport；不抛错到调用方（失败返回 ok:false + rolledBack:true）。
-   * 不再写 review-queue（§2.3/§7.4：待审语义改由同步历史 skipped 标记表达）。
-   *
-   * @param opts.snapshotBinding journal 绑定面（审计 P0-23）——由 runJournaled / runExternalIntent 的
-   *   ctx 透传。**自动同步路径必须传**：否则 ctx 里的 recordRollback 到不了引擎，applyMergePlan 内部
-   *   完成的整体回滚会被 executeImportPlan 正常返回，最终被记成 COMMITTED（已回滚却报成功）。
-   * @param opts.remoteSnapshotId 本次应用对应的**远端**快照 id（写进 sync-state.lastSnapshotId，P0-7）。
-   *   缺省 = 同一实例上最近一次 merge() 命中的远端快照（「自动同步 merge → applyMergePlan」的调用形态，
-   *   引擎实例由宿主每次运行新建）；都拿不到则写 ''（远端 id 未知，不冒充远端 id）。
+   * 任一 auto 项失败 → 整体 rollback；成功后 recordBaseline 更新祖先基线。不抛错：失败返回 ok:false +
+   * rolledBack:true；待审语义走同步历史 skipped（不再写 review-queue，§2.3/§7.4）。入口先收敛崩溃残留。
+   * @param opts.snapshotBinding journal 绑定面（审计 P0-23）——由 runJournaled / runExternalIntent 的 ctx
+   *   透传。**自动同步必须传**：否则 ctx 的 recordRollback 到不了引擎，内部整体回滚会被 executeImportPlan
+   *   正常返回、记成 COMMITTED（已回滚却报成功）。
+   * @param opts.remoteSnapshotId 本次应用对应的**远端**快照 id（写进 sync-state.lastSnapshotId，P0-7）；
+   *   缺省 = 本实例最近一次 merge() 命中的远端快照，都拿不到则写 ''（不冒充远端 id）。
    */
   async applyMergePlan(apply: SyncApplyPlan, opts: {
     remoteSnapshotId?: string;
@@ -1945,10 +1942,12 @@ export class SyncEngine {
     }
     const importer = this.importer;
     const appliedIds: SectionId[] = apply.autoApply.map((r) => r.id);
+    const residue = await this.convergeResidue(false); // A-1：入口先收敛上轮崩溃残留（真写），成因并进每条返回
+    const withResidue = (r: ApplyReport): ApplyReport => (residue.warning === undefined ? r : { ...r, warnings: [residue.warning, ...r.warnings] });
     // 0) 空 autoApply：无物可应用，直接短路（不构造 ZIP、不调 Importer）
     if (appliedIds.length === 0) {
       // issue #154：早返回也带 `ineffective` / `skipped`（空数组 = 明确「没有」，不是缺字段）
-      return emptyApplyReport();
+      return withResidue(emptyApplyReport());
     }
     // 0'/1) issue #127：会话落地必须伴随工作区（口径见 apply-bundle.ts）；临时 ZIP 只装 autoApply 的 merged 载荷
     const bundle = await prepareApplyBundle({
@@ -1981,19 +1980,18 @@ export class SyncEngine {
       const plan = gatePluginInstalls(rawPlan, this.installPlugins); // issue #152 / D-6：开关关则摘掉 npm 安装项
       if (!plan.items.length) {
         // 没有可执行项 → 视为 ok 但空 applied
-        return emptyApplyReport();
+        return withResidue(emptyApplyReport());
       }
       // 2) 兜底：先建快照（拿到 restoreId 给 UI 一键回滚用）
       const snap = await createMergeApplySnapshot({ ctx: this.ctx, plan, zipPath, storeDir: this.rollbackSnapshotsDir, adapters: this.adapters });
       if (!snap.ok) {
         const backupErr = snap.error;
-        return emptyApplyReport({ ok: false, warnings: [this.msg('sync.preApplySnapshotFailed', { err: backupErr instanceof Error ? backupErr.message : String(backupErr) })] });
+        return withResidue(emptyApplyReport({ ok: false, warnings: [this.msg('sync.preApplySnapshotFailed', { err: backupErr instanceof Error ? backupErr.message : String(backupErr) })] }));
       }
       const { store, snapshot } = snap;
       // ADV-1：先记后写 —— 本轮要写的分区在动第一个字节前落盘（写盘失败即抛：窗口还在）
       const applyingAdded = await markApplyingSections({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, appliedIds);
-      // 3) 真正执行：rollbackOnError 取单一缺省 → 任一失败整体回滚；自动同步没有密码，
-      // 恒不注入 decryptedCredentials（加密快照本就不进自动同步）。
+      // 3) 真正执行：rollbackOnError 取单一缺省 → 任一失败整体回滚；自动同步无密码，恒不注入凭据。
       const result = await this.importer.executeImportPlan(zipPath, plan, {
         confirm: true,
         rollbackOnError: DEFAULT_ROLLBACK_ON_ERROR,
@@ -2010,7 +2008,7 @@ export class SyncEngine {
         // ADV-1：只有回滚被证明完整才摘**本轮新增**的标记；否则留作残留（宁可多扣，不让未知状态上行）
         if (rb.full) await clearApplyingSections({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, applyingAdded);
         // 失败路径不再写 review-queue（§7.4）；整体回滚后什么都不算落地，故不转述 result.ineffective（空数组由工厂给）。
-        return emptyApplyReport({ ok: false, restoreId: snapshot.id, rolledBack: true, rollbackFull: rb.full, warnings: [...(result.warnings ?? []), ...rb.warnings] });
+        return withResidue(emptyApplyReport({ ok: false, restoreId: snapshot.id, rolledBack: true, rollbackFull: rb.full, warnings: [...(result.warnings ?? []), ...rb.warnings] }));
       }
       // 4') issue #132：跟随远端删除插件（手动与自动共享此路径），必须先于基线重导出 ——
       //     基线要记录「删完之后」的真实清单，否则祖先仍带着刚删的包、每轮重复提删除。
@@ -2026,10 +2024,9 @@ export class SyncEngine {
         removals: pluginStep.removals, snapshotId: snapshot.id,
         record: store.recordPluginRemovals?.bind(store), msg: this.msg,
       });
-      // 5) 全成功 → recordBaseline（更新祖先基线）。
-      //    **基线必须以「实际落地的本地导出」为准（F-2，2026-10）**：写回时 adapter 会自增本机侧字段
-      //    （如 settings.namespaces[*].revision），而 merged 携带的是**远端快照里的值**；用它记基线
-      //    会让下一轮 merge 判「本地也改了」+「远端也改了」→ both-modified 冲突 → 每轮重复冲突。
+      // 5) 全成功 → recordBaseline（更新祖先基线）。**基线必须以「实际落地的本地导出」为准（F-2，
+      //    2026-10）**：写回时 adapter 会自增本机侧字段（如 settings.namespaces[*].revision），用 merged
+      //    记录会带成远端值 → 下一轮 merge 判「本地与远端都改了」→ both-modified 冲突且每轮复现。
       // I 项：已写盘分区必须从本轮导出缓存失效，使后续基线重导出与推送读到最新状态；未写入分区继续复用。
       this.roundExportCache?.invalidate(pluginStep.removals.length > 0 ? [...appliedIds, 'plugins'] : appliedIds);
       // issue #155 / ADV-1：先记未落地（按未生效项收窄）**再**摘标记，最后只重导出真正落地的分区
@@ -2037,7 +2034,7 @@ export class SyncEngine {
       if (landed === null) {
         // 重新导出失败 = 无法证明「基线 == 本机现状」→ **不推进基线**（远端指针保持原值，
         // 下一轮重新合并收敛）并明确告警；绝不写半个基线。
-        return {
+        return withResidue({
           ok: true,
           applied: appliedIds,
           restoreId: snapshot.id,
@@ -2047,7 +2044,7 @@ export class SyncEngine {
           ...(restartNeeded ? { ...(pluginStep.removals.length === 0 ? {} : { pluginRemovals: pluginStep.removals }), needsRestart: true } : {}),
           ineffective: projection.ineffective,
           skipped: projection.skipped,
-        };
+        });
       }
       const targetRemoteId = opts.remoteSnapshotId ?? this.lastMergedRemoteSnapshotId ?? '';
       const sameMergeTarget = opts.remoteSnapshotId === undefined || opts.remoteSnapshotId === this.lastMergedRemoteSnapshotId;
@@ -2060,7 +2057,7 @@ export class SyncEngine {
         ...(opts.pendingMerge !== undefined ? { pendingMerge: opts.pendingMerge } : {}),
         ...(opts.ancestorPassword !== undefined ? { ancestorPassword: opts.ancestorPassword } : {}),
       });
-      return {
+      return withResidue({
         ok: true,
         applied: appliedIds,
         restoreId: snapshot.id,
@@ -2070,7 +2067,7 @@ export class SyncEngine {
         ...(restartNeeded ? { ...(pluginStep.removals.length === 0 ? {} : { pluginRemovals: pluginStep.removals }), needsRestart: true } : {}),
         ineffective: projection.ineffective,
         skipped: projection.skipped,
-      };
+      });
     } finally {
       try { await fs.rm(path.dirname(zipPath), { recursive: true, force: true }); } catch { /* noop */ }
     }

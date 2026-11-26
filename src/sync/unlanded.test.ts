@@ -24,6 +24,7 @@ import {
   unlandedSetOf,
 } from './unlanded.ts';
 import { loadSyncState, saveSyncState } from './sync-state.ts';
+import { updateSyncStateKeys } from './state-writes.ts';
 import { createSnapshotFs } from './fs.ts';
 import type { SectionId } from '../schema/types.ts';
 import type { ImportIneffectiveItem } from '../core/types.ts';
@@ -128,6 +129,53 @@ test('unlanded-旧文件与损坏形状：缺字段/非数组/含垃圾一律当
     raw['unlandedSections'] = 'plugins';
     await fs.writeFile(rawPath, JSON.stringify(raw), 'utf8');
     assert.equal((await loadSyncState(tmp)).unlandedSections, undefined, '非数组 ⇒ 视同空集（诊断字段绝不抛错）');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+
+// ============================================================================
+// R-1：unlanded 的写盘必须**定向**（链内重读 + 只覆盖 applyingSections/unlandedSections）
+//
+// 原缺陷：recordUnlandedAfterApply 是 load→save 盲写整份状态；结算期间另一写者刚落盘的字段
+// （pendingMerge / 基线 / 任何并发改动）会被它读到的旧快照整份覆盖 —— 与 A-3 同一类丢失更新。
+// 修法：所有写路径都走 state-writes.ts 的 updateSyncStateKeys（进程内串行 + 链内重读 + 只写这两键）。
+// ============================================================================
+
+test('unlanded-writes-are-targeted: 结算期间另一写者刚落盘，结算后两边都还在（R-1）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-unlanded-targeted-'));
+  try {
+    const deps = { stateDir: tmp, fsx: createSnapshotFs(), msg: zhMsg };
+    const seeded = await loadSyncState(tmp);
+    await saveSyncState(tmp, {
+      ...seeded,
+      pendingMerge: { remoteSnapshotId: 'snap-x', sections: ['sessions'] as SectionId[], since: '2026-11-20T00:00:00.000Z' },
+    });
+
+    // 另一写者抢在结算之前进入同一条串行链（真实对应：pending-merge / baseline 的落盘），
+    // 它的写会被门挡一下 —— 结算的写必须排在它后面、并且**只覆盖自己那两个键**。
+    let releaseWrite: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releaseWrite = resolve;
+    });
+    const otherWriter = updateSyncStateKeys(deps, async () => {
+      await gate;
+      return { applyingSections: ['settings'] as SectionId[] };
+    });
+
+    const written = recordUnlandedAfterApply(deps, {
+      applied: ['plugins'] as SectionId[],
+      ineffective: [pluginFailure('plugins')],
+    });
+    releaseWrite();
+    await otherWriter;
+    assert.deepEqual(await written, ['plugins']);
+
+    const after = await loadSyncState(tmp);
+    assert.deepEqual(after.unlandedSections, ['plugins'], '结算结论必须还在（盲写会被后落的写者整份覆盖）');
+    assert.deepEqual(after.applyingSections, ['settings'], '另一写者刚落盘的分区不得被结算覆盖');
+    assert.deepEqual(after.pendingMerge?.sections, ['sessions'], '待裁决不许被结算顺手抹掉');
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }

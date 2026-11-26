@@ -781,3 +781,38 @@ test('sync 域追加目录：apply 中途中断的收敛提示与应用/状态�
   assert.equal(cjk.test(enReadFailed), false, 'en 的 pushStateReadFailed 不得含 CJK');
   setEngineLocale('zh');
 });
+
+// adversarial-2 / A-2 + A-5：同一追加目录里新增的两句（已落地丢弃 / 状态写盘失败）也只钉不改既有基线
+test('sync 域追加目录：残留已落地丢弃与状态写盘失败文案 zh 逐字、en 无 CJK（A-2 / A-5）', async () => {
+  await import('../sync/apply-accounting.ts');
+  const cjk = /[\u2E80-\u2EFF\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF01-\uFF60\uFFE0-\uFFE6]/u;
+
+  setEngineLocale('zh');
+  assert.equal(
+    engineMsg('sync.applyingRecoveredLanded', { sections: 'settings' }),
+    '上次同步应用中途中断：settings 与基线逐字节一致（已真正落地），残留标记已解除，其上行不再扣下',
+    'zh 必须逐字保留，且分区名按入参落位',
+  );
+  assert.equal(
+    engineMsg('sync.stateWriteFailed'),
+    '同步状态写入失败：本轮崩溃残留判定只在内存生效，盘面尚未收敛（下次读状态入口会再收敛一次）',
+    'zh 必须逐字保留',
+  );
+
+  setEngineLocale('en');
+  const enLanded = engineMsg('sync.applyingRecoveredLanded', { sections: 'settings' });
+  const enWriteFailed = engineMsg('sync.stateWriteFailed');
+  assert.equal(
+    enLanded,
+    'The previous sync apply was interrupted: settings match the baseline byte for byte (they did land), so the residue is cleared instead of held from upload',
+    'en 必须与追加目录同口径',
+  );
+  assert.equal(
+    enWriteFailed,
+    "Writing the sync state failed: this round's residue verdict only lives in memory and the state file is still unconverged (the next state read converges it again)",
+    'en 必须与追加目录同口径',
+  );
+  assert.equal(cjk.test(enLanded), false, 'en 的 applyingRecoveredLanded 不得含 CJK');
+  assert.equal(cjk.test(enWriteFailed), false, 'en 的 stateWriteFailed 不得含 CJK');
+  setEngineLocale('zh');
+});

@@ -755,11 +755,22 @@ deviceId 不同；34 条快照历史里 `plugins/plugins.json` 被反复压小�
   覆盖 apply-items 路径。
 - 仍然真写的东西：`patch:<lineId>`（`install-switch-keeps-patch-line`）、`plugins:pnpm-workspace`（`install-switch-keeps-pnpm-workspace`）；
   bundlesOnly 项照样 `declareHostBundle` 写 `dsh.profile.bundles`，且**不**计入 `skipped`（`install-switch-declares-bundles-only`）。
-- `skipped` 的口径是「本轮未写入项的全集」（含 no-op，计划 D-7）；`install-switch-report-skipped` 钉住其形状
-  （`itemId`/`adapter`/`sectionId` 三字段，`sectionId` 必须是真分区 `'plugins'` 而非展示串 `'plugin'`）、
-  「跳过与 `ineffective` 互斥」以及「没装东西就不产生 `needsRestart`」。开关打开时安装成功即 `needsRestart` 为真，
-  开关关 + 零安装不得报重启 —— 判据单一来源 `planItemsNeedRestart()`（`analyzer.ts`），`install-switch-skips-npm-apply-items`
-  在变异下真红（`AUD-R4-1`：改前 gate 只改 items、种子仍按未 gate 的 Install 计数，假重启信号）。
+- `skipped` 的口径是「本轮未写入项的全集」（含 no-op，计划 D-7）。**两条应用路径的返回形状目前不同，别再当成同形**：
+  `applyMergePlan`（`/sync/apply-merge`）回 `SkippedApplyItem[]` —— `itemId`/`adapter`/`sectionId` 三字段，
+  `sectionId` 必须是真分区 `'plugins'` 而非展示串 `'plugin'`（`install-switch-report-skipped` 钉住）；
+  `applyItems`（`/sync/apply-items`）目前仍回 `string[]`（历史形状，元素直接是 itemId；宿主侧统一成对象数组留作后续 ——
+  `sync-engine.ts` 正卡在体量棘轮上限、零余量，所以本轮不在宿主侧动形状）。客户端不赌形状：
+  `src/client/sync/apply-skipped.ts` 的 `normalizeApplySkipped()` 一处归一两形（缺 `sectionId` 不补默认值）。
+  **归因只认 `plugin:` 前缀**：`Skip` 还来自凭据同值（`credential-plan.ts:37`）、保留本机
+  （`conflict-decisions.ts:21`）、会话裁决（`session-verdict-plan.ts:48`）等非插件来源，所以结果区显示两个数 ——
+  `n` = 未写入全集、`m` = 其中 id 带 `plugin:` 前缀的 npm 插件项（判据与宿主 `PLUGIN_NPM_ITEM_PREFIX` 同源，
+  不数 `sectionId`：旧形没有该字段）；`m > 0` 才说「其中 M 个插件未安装」，`m === 0` 只说「N 项未写入」，
+  `n === 0` 整行不渲染（`apply-skipped-visible-count` / `apply-skipped-no-section-default` /
+  `apply-skipped-copy` 钉住，含「`m === 0` 渲染串不得含『插件』」的反向断言；`ADV-3`）。
+- 同一份形状里另有两条判据仍然成立：「跳过与 `ineffective` 互斥」以及「没装东西就不产生 `needsRestart`」。
+  开关打开时安装成功即 `needsRestart` 为真，开关关 + 零安装不得报重启 —— 判据单一来源 `planItemsNeedRestart()`
+  （`analyzer.ts`），`install-switch-skips-npm-apply-items` 在变异下真红
+  （`AUD-R4-1`：改前 gate 只改 items、种子仍按未 gate 的 Install 计数，假重启信号）。
 
 **变异验证记录**（照实记，未跑的组合不写）
 

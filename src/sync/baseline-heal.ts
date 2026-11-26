@@ -17,8 +17,10 @@ import type { SectionId } from '../schema/types.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import { joinFs } from './fs.ts';
 import type { SnapshotFs } from './fs.ts';
-import { loadSyncState, resolveDeviceIdentity, saveSyncState } from './sync-state.ts';
-import type { SectionHashes } from './sync-state.ts';
+import { resolveDeviceIdentity } from './sync-state.ts';
+import { updateSyncStateKeys } from './state-writes.ts';
+import type { MutableStateKeys } from './state-writes.ts';
+import type { SectionHashes, SyncSectionState } from './sync-state.ts';
 import type { SyncSnapshotMeta } from './transport.ts';
 
 export interface AdoptOwnRemoteHeadOptions {
@@ -58,20 +60,28 @@ export async function adoptOwnRemoteHead(opts: AdoptOwnRemoteHeadOptions): Promi
   if (typeof remoteDevice !== 'string' || remoteDevice === '' || remoteDevice !== device.id) return null;
   const ancestorKnown = opts.localSnapshotsDir !== undefined
     && await opts.fsx.isDir(joinFs(opts.localSnapshotsDir, opts.remoteId));
-  const state = await loadSyncState(opts.stateDir, opts.fsx, opts.msg);
-  state.lastSnapshotId = opts.remoteId;
-  if (ancestorKnown) state.ancestorId = opts.remoteId;
+  // 收养：只覆盖本函数负责的四个键（lastSnapshotId / sections 条目 / lastRemoteSections / transport，
+  // 以及「本机真有副本」时的 ancestorId）——写前**链内重读**，其余键（pendingMerge / unlandedSections /
+  // applyingSections / lastSyncAt …）由重读结果原样带走。旧形状是「load 一份 → 整份 save」，
+  // 与并发的待裁决/未落地记账交错时会把它整条抹掉（→ 那两类的隔离在该轮全部失效）。
+  const remoteHashes: SectionHashes = { ...meta.sections };
+  const adopted: Partial<Record<SectionId, SyncSectionState>> = {};
   for (const [sid, hash] of Object.entries(meta.sections)) {
     if (typeof hash !== 'string' || hash === '') continue;
-    state.sections[sid as SectionId] = { hash, updatedAt: meta.createdAt };
+    adopted[sid as SectionId] = { hash, updatedAt: meta.createdAt };
   }
-  // issue #140（G-44）：被收养的快照自己就是「远端当前观测」——它的 sections 记进独立字段。
-  // 空对象（加密快照）⇒ 删除观测：判定层因此回落 id 比较，绝不拿 state.sections 顶上。
-  const remoteHashes: SectionHashes = { ...meta.sections };
-  if (Object.keys(remoteHashes).length > 0) state.lastRemoteSections = remoteHashes;
-  else delete state.lastRemoteSections;
-  state.transport = opts.transport;
-  await saveSyncState(opts.stateDir, state, opts.fsx);
+  await updateSyncStateKeys({ stateDir: opts.stateDir, fsx: opts.fsx, msg: opts.msg }, () => {
+    const patch: MutableStateKeys = {
+      lastSnapshotId: opts.remoteId,
+      sections: adopted,
+      // issue #140（G-44）：被收养的快照自己就是「远端当前观测」——它的 sections 记进独立字段。
+      // 空对象（加密快照）⇒ 删除观测：判定层因此回落 id 比较，绝不拿 state.sections 顶上。
+      lastRemoteSections: Object.keys(remoteHashes).length > 0 ? remoteHashes : undefined,
+      transport: opts.transport,
+    };
+    if (ancestorKnown) patch.ancestorId = opts.remoteId;
+    return patch;
+  });
   opts.warnings.push(opts.msg(ancestorKnown ? 'sync.pushBaselineAdopted' : 'sync.pushBaselineAdoptedNoAncestor', {
     remote: opts.remoteId,
     base: opts.base,

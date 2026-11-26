@@ -94,6 +94,16 @@ export interface MergePlan {
   sections: MergeSectionResult[];
 }
 
+/**
+ * `SyncEngine.merge()` 的返回形态（ADV2-B-1）。
+ *
+ * `ok` 只在**失败**时出现（成功时对象形状与 `MergePlan & {warnings?}` 逐字相同，既有断言不受影响）：
+ * 读不到 sync-state（损坏/截断/schema 不认识）⇒ `{ ok:false, errorCode:'state-read-failed', sections: [] }`，
+ * 且**一次远端调用都没发生**（`transport.list` 之前就返回）。调用方必须显式看 `ok === false`，
+ * 不许把空 `sections` 当成「远端没有分区」继续走。
+ */
+export type MergePlanReport = MergePlan & { ok?: boolean; errorCode?: string; message?: string; warnings?: string[] }
+
 /** 内部：三态分区 hash（缺则为 undefined）。 */
 interface TripleHashes {
   local?: string;

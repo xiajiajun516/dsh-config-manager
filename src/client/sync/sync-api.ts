@@ -56,6 +56,23 @@ export const SYNC_WEBDAV_CREDENTIAL_REF = 'DSH_CONFIG_MANAGER_SYNC_WEBDAV_PASSWO
  */
 export type SyncTransportType = HostSyncTransportType;
 
+/**
+ * 推送预览的**客户端视图**：`remoteSnapshotCount` 允许缺省。
+ *
+ * 引擎在「同步状态读不出」时返回结构化失败，并**故意**用
+ * `Reflect.deleteProperty(preview, 'remoteSnapshotCount')` 删掉这个键
+ * （`src/sync/push-skip.ts` 的 previewPush 失败分支）—— 那一刻它无法知道远端有几份快照。
+ * 宿主侧 `SyncPushPreview` 仍声明必填 `number`（引擎契约不动），所以诚实性只在消费端表达：
+ * `undefined` = **未知**，`0` = 确知为空（首次推送），正数 = 确知有几份。
+ * 缺键绝不能被读成 0 —— 否则「未知」又被渲染成「远端暂无快照：本次将创建首个同步基线」。
+ */
+export type SyncPushPreviewView = Omit<SyncPushPreview, 'remoteSnapshotCount'> & {
+  remoteSnapshotCount?: number;
+};
+
+// 推送/拉取报告：客户端内部统一从本文件取（run-store 换 import 源即可，不新增 import 行）。
+export type { SyncPullReport, SyncPushReport };
+
 /** GET /sync/status 响应：配置/凭据/上次同步的只读事实（无任何 secret 值） */
 export interface SyncStatusResponse {
   ok: boolean;
@@ -469,11 +486,35 @@ export interface SyncItemAdoption {
   resolution?: 'useRemote' | 'keepLocal';
 }
 
+/**
+ * `/sync/apply-items` 回传的「引擎跳过项」两形（ADV-3，2026-11）。
+ *
+ * - 旧宿主 = `string[]`（直接是 itemId）；
+ * - 新宿主 = 与 `/sync/apply-merge` 的 `SkippedApplyItem` 同形的对象数组。
+ *
+ * 现实是：`applyMergePlan` 已回对象数组，`applyItems` 仍是历史字符串形（宿主侧统一留作后续 ——
+ * `src/sync/sync-engine.ts` 正卡在体量棘轮上限）。客户端不赌形状，统一在
+ * `src/client/sync/apply-skipped.ts` 的 `normalizeApplySkipped()` 归一。
+ */
+export type ApplySkippedWire =
+  | string
+  | {
+      itemId: string;
+      /** 展示串（如 `'plugin'`）；客户端归一不使用（展示 key 不在提示行里） */
+      adapter?: string;
+      /** 真正所属分区 id（如 `'plugins'`）；可缺 —— 缺了客户端**不补默认值** */
+      sectionId?: string;
+    };
+
 /** POST /sync/apply-items 响应。 */
 export interface ApplyItemsResponse {
   ok: boolean;
   applied: string[];
-  skipped: string[];
+  /**
+   * 引擎本轮没写入的项（含 no-op）。两形兼容见 `ApplySkippedWire`；
+   * 旧宿主失败分支不回该字段 → 可选，缺省按「无跳过项」处理。
+   */
+  skipped?: ApplySkippedWire[];
   needsRestart: boolean;
   warnings: string[];
   /** 应用前快照 id（UI 一键回滚用） */
@@ -901,9 +942,14 @@ export class SyncApi {
     return postJson<SyncPushReport>(SYNC_API.push, payload, this.t, SYNC_OPTS);
   }
 
-  /** P0-②：push 前只读预览（「将推送什么」，零写入远端）——body.preview=true 触发 */
-  async pushPreview(payload: SyncPushPayload): Promise<SyncPushPreview> {
-    return postJson<SyncPushPreview>(SYNC_API.push, { ...payload, preview: true }, this.t, SYNC_OPTS);
+  /**
+   * P0-②：push 前只读预览（「将推送什么」，零写入远端）——body.preview=true 触发。
+   *
+   * 返回 `SyncPushPreviewView`（不是 engine 的 `SyncPushPreview`）：远端状态读不出时引擎会删掉
+   * `remoteSnapshotCount`，缺键必须保成 `undefined`（= 未知），不能被当成 0。
+   */
+  async pushPreview(payload: SyncPushPayload): Promise<SyncPushPreviewView> {
+    return postJson<SyncPushPreviewView>(SYNC_API.push, { ...payload, preview: true }, this.t, SYNC_OPTS);
   }
 
   /** 拉取差异预览：拉取远端最新快照 → 只读分析（绝不执行导入） */

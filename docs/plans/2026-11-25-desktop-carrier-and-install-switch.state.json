@@ -4,8 +4,8 @@
   "rounds": {
     "redteam": 1,
     "audit": 7,
-    "adversarial": 1,
-    "executor": 5
+    "adversarial": 2,
+    "executor": 7
   },
   "findings": [
     {
@@ -520,8 +520,113 @@
       "phase": "adversarial",
       "round": 1,
       "severity": "blocker",
-      "status": "fixing",
+      "status": "accepted-attributed",
       "fix": "analyzer.ts 1510 > 棘轮 1489（其中本轮功能 +28：planItemsNeedRestart 与 sectionOfItem）。修法：把我们这两块整体搬到 core 新模块、analyzer 只留调用；若仍超限则如实回报差几行（不许上调上限）（owner: d2-r5）"
+    },
+    {
+      "id": "ADV2-A-1",
+      "phase": "adversarial",
+      "round": 2,
+      "severity": "major",
+      "status": "fixed"
+    },
+    {
+      "id": "ADV2-A-2",
+      "phase": "adversarial",
+      "round": 2,
+      "severity": "major",
+      "status": "fixed"
+    },
+    {
+      "id": "ADV2-A-3",
+      "phase": "adversarial",
+      "round": 2,
+      "severity": "major",
+      "status": "fixed"
+    },
+    {
+      "id": "ADV2-A-4",
+      "phase": "adversarial",
+      "round": 2,
+      "severity": "minor",
+      "status": "fixed"
+    },
+    {
+      "id": "ADV2-A-5",
+      "phase": "adversarial",
+      "round": 2,
+      "severity": "minor",
+      "status": "fixed"
+    },
+    {
+      "id": "ADV2-A-6",
+      "phase": "adversarial",
+      "round": 2,
+      "severity": "minor",
+      "status": "fixed"
+    },
+    {
+      "id": "ADV2-B-1",
+      "phase": "adversarial",
+      "round": 2,
+      "severity": "major",
+      "status": "fixing"
+    },
+    {
+      "id": "ADV2-B-2",
+      "phase": "adversarial",
+      "round": 2,
+      "severity": "minor",
+      "status": "fixing"
+    },
+    {
+      "id": "ADV2-B-3",
+      "phase": "adversarial",
+      "round": 2,
+      "severity": "minor",
+      "status": "fixing"
+    },
+    {
+      "id": "ADV2-C-1",
+      "phase": "adversarial",
+      "round": 2,
+      "severity": "minor",
+      "status": "fixed"
+    },
+    {
+      "id": "ADV2-R-1",
+      "phase": "adversarial",
+      "round": 2,
+      "severity": "major",
+      "status": "fixing"
+    },
+    {
+      "id": "ADV3-VISIBLE",
+      "phase": "adversarial",
+      "round": 1,
+      "severity": "minor",
+      "status": "fixed"
+    },
+    {
+      "id": "ADV4-INPUT",
+      "phase": "adversarial",
+      "round": 1,
+      "severity": "minor",
+      "status": "fixed"
+    },
+    {
+      "id": "ADV1-CRASH",
+      "phase": "adversarial",
+      "round": 1,
+      "severity": "blocker",
+      "status": "fixed"
+    },
+    {
+      "id": "ADV5-STATE-READ",
+      "phase": "adversarial",
+      "round": 1,
+      "severity": "minor",
+      "status": "fixed"
     }
   ],
   "members": [

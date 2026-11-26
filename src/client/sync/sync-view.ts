@@ -13,7 +13,7 @@ import { DEFAULT_CATEGORIES } from '../../ui/export-flow.ts';
 import { EXPORT_GROUPS, type ExportGroup } from '../../ui/types.ts';
 import type {
   ApplyItemsResponse, AutosyncInterval, AutosyncStatusResponse, GithubPollResponse, SyncConfirmItem, SyncSelectionPayload,
-  SyncItemAdoption, SyncSectionInfo, SyncSnapshotLite, SyncStatusResponse,
+  SyncItemAdoption, SyncPushPreviewView, SyncSectionInfo, SyncSnapshotLite, SyncStatusResponse,
 } from './sync-api.ts';
 // 通道枚举与自动同步默认值的唯一声明处（**零依赖**，可被浏览器半运行时 import）：前后端同源不漂移。
 import {
@@ -688,8 +688,8 @@ export interface PushPreviewView {
   rows: { section: SectionId; count: number; changed: boolean }[];
   /** 变更分区数（要展示「新增/更新 N 个分区」） */
   changedCount: number;
-  /** 远端现有快照数（0 = 首次推送创建首个基线） */
-  remoteSnapshotCount: number;
+  /** 远端现有快照数：`undefined` = 未知（引擎读不出远端时删键），0 = 确知为空（首次推送） */
+  remoteSnapshotCount?: number;
   /**
    * 本轮一个分区都推不了时的成因：`'conflicted'` = 有分区待冲突裁决（issue #146）；
    * `'unlanded'` = 这些分区上一轮没完整落地、本机状态已知不完整（issue #152，force 不解除）。
@@ -742,8 +742,8 @@ export function pushDoneToastKey(
   }
 }
 
-/** push 预览 → 渲染模型（P0-②）：列分区 + 变更计数 + 远端基线提示。 */
-export function pushPreviewView(preview: SyncPushPreview | null, t: UiT): PushPreviewView | null {
+/** push 预览 → 渲染模型（P0-②）：列分区 + 变更计数 + 远端基线提示（count 可缺 = 未知，别折成 0）。 */
+export function pushPreviewView(preview: SyncPushPreviewView | null, t: UiT): PushPreviewView | null {
   if (preview === null) return null;
   if (!preview.ok) {
     return {

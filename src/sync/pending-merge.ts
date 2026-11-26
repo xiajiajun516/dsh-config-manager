@@ -5,7 +5,8 @@
  * 只是「基线纪律的纯状态写入」—— 不要 SyncApplyPlan、不构造临时 ZIP、不碰本机配置、不动祖先副本，
  * 与「没有应用任何分区」时的既有口径逐字一致。从 sync-engine 拆出（体量棘轮，只许下调）。
  */
-import { loadSyncState, saveSyncState } from './sync-state.ts';
+import { updateSyncStateKeys } from './state-writes.ts';
+import type { MutableStateKeys } from './state-writes.ts';
 import type { PendingMerge, SyncState } from './sync-state.ts';
 import type { SnapshotFs } from './fs.ts';
 import type { MsgFunc } from '../core/messages.ts';
@@ -52,15 +53,23 @@ export async function writeMergeBaseline(
   deps: PendingMergeDeps,
   opts: { pending?: PendingMerge; advanceRemoteId?: string },
   nowIso: string,
-): Promise<void> {
-  const state = await loadSyncState(deps.stateDir, deps.fsx, deps.msg);
-  if (opts.pending === undefined) delete state.pendingMerge;
-  else state.pendingMerge = opts.pending;
-  if (opts.advanceRemoteId !== undefined) {
-    state.lastSnapshotId = opts.advanceRemoteId;
-    state.lastSyncAt = nowIso;
-  }
-  await saveSyncState(deps.stateDir, state, deps.fsx);
+): Promise<SyncState> {
+  // 定向写（`state-writes.ts`）：写前**链内重读**，只覆盖 pendingMerge（+ 按需的远端指针）。
+  // `opts.pending.sections` 只是「本轮查出来的那部分」——并集基准必须是盘面现状
+  // （`pendingMergeFor` 再基于 `latest` 算一次），绝不拿调用方链外读到的那份旧集合写回：
+  // 那样会把另一股写者这期间记下的待裁决分区整条抹掉 = 该分区下一轮直接上行。
+  return updateSyncStateKeys(deps, (latest) => {
+    const patch: MutableStateKeys = {
+      pendingMerge: opts.pending === undefined
+        ? undefined // 全部裁决完 ⇒ 清空该字段（原语义逐字保留）
+        : pendingMergeFor(latest, opts.pending.remoteSnapshotId, opts.pending.sections, nowIso),
+    };
+    if (opts.advanceRemoteId !== undefined) {
+      patch.lastSnapshotId = opts.advanceRemoteId;
+      patch.lastSyncAt = nowIso;
+    }
+    return patch;
+  });
 }
 
 /**
@@ -78,8 +87,12 @@ export async function recordPendingMerge(
   nowIso: string,
 ): Promise<PendingMerge | null> {
   if (remoteSnapshotId === null || sections.length === 0) return null;
-  const stateBefore = await loadSyncState(deps.stateDir, deps.fsx, deps.msg);
-  const pending = pendingMergeFor(stateBefore, remoteSnapshotId, [...sections], nowIso);
-  await writeMergeBaseline(deps, { pending }, nowIso);
-  return pending;
+  // 不再「先 load 一份算 pending、再交给 writeMergeBaseline 写」：并集与 since 全部在写链内
+  // 基于重读的 `latest` 重算（见 writeMergeBaseline），返回值取**落盘后**的那份记录。
+  const written = await writeMergeBaseline(
+    deps,
+    { pending: { remoteSnapshotId, sections: [...sections], since: nowIso } },
+    nowIso,
+  );
+  return written.pendingMerge ?? null;
 }

@@ -72,7 +72,7 @@ import { repeatHistorySignature } from './autosync-repeat.ts';
 import { classifyMergePlan } from './risk.ts';
 import type { AutosyncHistoryEntry } from './sync-history.ts';
 import type { AutosyncConflictPolicy } from './autosync-config.ts';
-import type { MergePlan } from './merge.ts';
+import type { MergePlan, MergePlanReport } from './merge.ts';
 import type { SyncApplyPlan } from './risk.ts';
 import { SyncWatcher } from './sync-watcher.ts';
 import { buildWatchTargets } from './watch-scope.ts';
@@ -874,9 +874,11 @@ export class AutoSyncScheduler {
 
       // Phase A: pull 合并（下载）—— 仅当远端有新快照才拉取（§3.2）。
       if (remoteNew) {
-        let mergePlan: MergePlan;
+        let mergePlan: MergePlanReport;
         try {
           mergePlan = await engine.merge();
+          // ADV2-B-1：读不到状态是结构化失败（不是抛异常）—— 转成同一轮的 failed，绝不当成「没有分区要合并」
+          if (mergePlan.ok === false) throw new Error(mergePlan.message ?? engineMsg('sync.stateReadFailedRemedy'));
         } catch (err) {
           const error = err instanceof Error ? err.message : String(err);
           const result: AutosyncRunResult = {

@@ -130,7 +130,7 @@ Slug: 2026-11-25-desktop-carrier-and-install-switch
 - **Round 3（audit · S3 复验，`audit-s3-r2`）PASS-WITH-FIXES**：两个旧洞确认封住，但新出 3 major —— `AUD-S3R2-1`（AUD-S3-1 的修复**零覆盖**：把三判据退回 `held` 后 `unlanded-only-not-isolated` 仍绿，今天挡枪的是守卫）、`AUD-S3R2-2`（**预览与实推不同口径**：守卫只在 `push` 里，`previewPush` 仍报「将推送 N 个」，违反 issue #146 的不变量）、`AUD-S3R2-3`（守卫缺出口）。前两条本轮修（`s3-unlanded-r3`），第三条因跨 `sync-engine`+`autosync-scheduler`+客户端三个面，**另立票 #158**（已写四条待决事项与推荐：`force` 豁免 / 独立状态位 / 加密通道不拦+告警 / 隔离轮优先）。
 - **D1 六条修复已落**（`AUD-D1-1…5,9`）：客户端 `skipped` 形状对齐 `SkippedApplyItem[]`（原先 `string[]` 让跳过数恒 0）、`ApplyItemsReport.ineffective` 收窄成 `ImportIneffectiveItem[]`、新增两个开关的源码守卫（`plugin-switch-source-guard.test.ts`）、`pushDoneToastKey` 改穷尽 `switch` 且未知码不往成功兜底。复跑 238/238。
 - **D2 已落（行为面）**：选择**引擎计划层摘项**（`plugin-removals.ts` 的 `gatePluginInstalls`，把插件分区的 `Install`/`Update` 改成 `Skip`），而不是给适配器加上下文开关 —— 后者要动 `core/types.ts`+`analyzer.ts`+`importer.ts`，而 `analyzer.ts` 正好卡在棘轮上限 1440、`sync-engine.ts` 只剩 2 行。代价一句话：「被跳过」只能靠 `Skip` 语义表达，不能顺手改文案（与 `skippedByUser` 共用出口）。四条用例 `install-switch-skips-npm` / `-declares-bundles-only` / `-on-installs` / `install-switch-report-skipped` 全绿，`install` 调用次数 0 有探针原文。
-- **棘轮余量已归零**：`src/sync/sync-engine.ts` = 2237/2237、`src/core/analyzer.ts` = 1440/1440。后续任何 `+1` 行都会 F-01 变红 —— 下一批改动必须**先下沉再新增**（候选：`applyMergePlan` 的三处失败分支、`previewPush` 的可抽纯逻辑），不许改数字。
+- **棘轮余量已归零**：`src/sync/sync-engine.ts` = 2237/2237。后续任何 `+1` 行都会 F-01 变红 —— 下一批改动必须**先下沉再新增**（候选：`applyMergePlan` 的三处失败分支、`previewPush` 的可抽纯逻辑），不许改数字。（`src/core/analyzer.ts` 当时的 1440/1440 已被会话内他人在途改动改写：现 1499 行、登记上限由他人抬到 1503，见 §12 的归因说明。）
 - **D4 判据改判**见 §6 D4 的脚注：`category` → `ineffectiveCount`（死字段被删后 `category` 在该文件归零）。
 
 ## 10. 追加记录（Round 4：audit-r4 与收口）
@@ -150,3 +150,17 @@ Slug: 2026-11-25-desktop-carrier-and-install-switch
 - 三条 minor 已受理：ADV-3（`applyItems.skipped` 仍 `string[]` 且一键同步视图不显示跳过项，evidence 却写成两路同形）、ADV-4（`installPlugins` 非 boolean 静默按开落盘、响应不回显）、ADV-5（状态读不出时 push 抛裸 `SyntaxError` 而 preview 报 `ok:true`）。
 - ADV-2（加密通道守卫失明）与已知 #158 同源：AGENTS 判据行没写例外而契约写了，**二者取一**；本轮先在 AGENTS 行补例外，实现层 fail-closed 留给 #158。
 - 主路径实测通过的部分（可引用为正面证据）：载体 14 组路径 + 5 格探测顺序 + spawn 边界（`ELECTRON_RUN_AS_NODE` 不泄漏到普通 CLI、env 合并 88 键、`shell:false`）；unlanded 三局面 + `force` + 两种传参 + 全扣下 `all-unlanded`；开关三态 × 四入口 + 两条执行路径零安装/无假重启；i18n en 零 CJK。
+
+## 12. 追加记录（ADVERSARIAL 第 2 轮与后续修复）
+
+- **第 2 轮结论：仍不能发版**（块 A/B/C 均 PASS-WITH-FIXES）。新出 major 4 条全在「崩溃残留的收敛面」与「状态不可读」两处，属第 1 轮修法的二阶后果，不是回到原点：
+  - **ADV2-A-1（major）**：converge 只在 `pushTargets` ⇒ 只 pull / 只 merge 的用户永不收敛、零告警（默认 autosync 关闭）。
+  - **ADV2-A-2（major）**：残留把**已真正落地**的分区永久扣死（local == baseline 仍连推 3 次 `all-unlanded`）⇒ 文案承诺的「重新合并自动解除」在 local == remote 时不可达。
+  - **ADV2-A-3（major）**：converge 的 load→save 是盲写，抹掉并发写者刚落盘的 `pendingMerge`/`unlandedSections` ⇒ 可打破「未裁决冲突绝不上行」不变量。
+  - **ADV2-B-1（major）**：`merge()` 仍抛裸 `SyntaxError`、`pull()` 在状态不可读时仍 `ok:true`。
+  - minor：A-4（preview 会写盘）、A-5（写盘失败裸抛 `EPERM`）、A-6（全扣下 preview 丢 warnings）、B-2（preview 谎报 `remoteSnapshotCount: 0`）、B-3（补救文案「移走该文件」会连 `unlanded`/`pendingMerge` 一起丢）、C-1（顶层 body 为数组被 `requireJsonObject` 放行 ⇒ 200 + 整份覆盖写 + `installPlugins` 静默变开）。
+- **修法（已落）**：converge 提到五个入口共用（`sync-engine.ts` 唯一私有转调，`push` 真写 / `previewPush`/`merge` dryRun）；`classifyResidue` 用 `hashSection(local) === state.sections[sid].hash` 判「已落地即丢弃」，导出失败 fail-closed 全留；新建 `src/sync/state-writes.ts` 的 `updateSyncStateKeys`（链内重读 + 只覆盖 `applyingSections`/`unlandedSections`，删键只在点名时）+ `serializeStateWrite` 进程内串行；写盘失败降级为 warning（`errorCode` 保留给结构性失败）；全扣下 preview 把成因并进 `message`（`held.length === 0` 的「没有可同步分区」分支不动，保 #146 用例）。
+- **顶层 body 守卫收紧**：`requireJsonObject` 现在拒绝非普通对象（含数组），31 个调用点逐个核过，**无一依赖数组体**；顺带堵住 5 处同类静默写（`star-prompt`/`release-notes-prompt`/`ui-prefs`/`workdir-reset` 缺省 `relink`/`autosync`）。
+- **ADV-3 已收口**：跳过项在客户端真正可见（`apply-skipped.ts` 归一两种形状 + 两数文案 `{n} 项未写入（其中 {m} 个插件未安装）`；en 用 `(plugin installs skipped: {m})` 规避宿主不解析 plural 段）。
+- **ADV-6（analyzer 棘轮）归因裁决**：`b6b16021` 把上限从 1489 抬到 1500 且实测 +12 而非注释所称 +11，**HEAD 上 F-01 必红**。本计划处置：把 `needsRestart` 那一句改成内联（−2 行 ⇒ 1499），并如实记录「上限 1500→1501→1503 的两次抬升均来自并发会话（另一路 #154 投影被共享树 checkpoint 带进该文件 + P3 指纹流式），非本计划所为」。**本轮不宣告 analyzer 的棘轮 PASS**，只在冷验收里按「本计划 +10 行、文件现值 1499 ≤ 登记上限」报 PASS 并附归因。
+- **同族残留登记（R-1）**：`src/sync/unlanded.ts` 的 `recordUnlandedAfterApply` 仍是盲写，与刚修的 A-3 同类；已派最后一轮执行者改走 `updateSyncStateKeys`。

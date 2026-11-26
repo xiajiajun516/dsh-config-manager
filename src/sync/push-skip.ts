@@ -27,7 +27,9 @@ import type { ConfigAdapter } from '../core/types.ts'
 import type { SectionId } from '../schema/types.ts'
 import type { PendingMerge } from './sync-state.ts'
 // 只借类型（`verbatimModuleSyntax` ⇒ 编译期擦除，不与 sync-engine 形成运行时环）
-import type { SyncPushPreview, SyncPushReport } from './sync-engine.ts'
+import type { SyncPullReport, SyncPushPreview, SyncPushReport } from './sync-engine.ts'
+import type { MergePlanReport } from './merge.ts'
+import type { MergePreview } from './merge-preview-view.ts'
 
 /**
  * 本轮要扣下（held）的分区，按**来源**分开记 —— 只为了在「整轮扣下」时说清为什么
@@ -91,9 +93,13 @@ export interface PushTargets {
  * 读不到状态 ⇒ 只扣点名的分区（不猜），但绝不因此放行点名要扣的那些。**同时**把「读失败」作为结构化
  * 事实回传（`stateReadFailed`）：降级到这里就结束，调用方必须据此给出错误码 + 文案，别让它变回裸异常。
  */
+/** 扣下判定只要这三项（`SyncState` 的子集）：崩溃残留刚收敛出来的那份也能直接传进来，别为它再读一次盘 */
+export type HeldState = { pendingMerge?: PendingMerge; unlandedSections?: SectionId[]; applyingSections?: SectionId[] }
+
 export async function resolveHeldSections(
   opts: { force?: boolean; skipSections?: readonly SectionId[] },
-  load?: () => Promise<{ pendingMerge?: PendingMerge; unlandedSections?: SectionId[]; applyingSections?: SectionId[] }>,
+  load?: () => Promise<HeldState>,
+  known?: HeldState,
 ): Promise<HeldSections> {
   const forced = opts.force === true
   // force = 用户明确覆盖：冲突类的两个来源（点名 + 磁盘待裁决）一起让路；unlanded 不在其中。
@@ -102,9 +108,11 @@ export async function resolveHeldSections(
   const unlanded = new Set<SectionId>()
   const applying = new Set<SectionId>()
   let stateReadFailed = false
-  if (load !== undefined) {
+  // `known` 优先于 `load`：调用方已经把（收敛后的）状态拿在手上时，重读只会拿回更旧的盘面
+  const read = known === undefined ? load : () => Promise.resolve(known)
+  if (read !== undefined) {
     try {
-      const state = await load()
+      const state = await read()
       for (const id of state.unlandedSections ?? []) unlanded.add(id)
       // ADV-1：正在写盘的分区是**恒扣**来源 —— 与本轮 unlanded 同一条纪律（force / 手动都不放行）。
       for (const id of state.applyingSections ?? []) applying.add(id)
@@ -256,9 +264,9 @@ export function explainFullyHeld(
  */
 export const STATE_READ_FAILED = 'state-read-failed'
 
-/** 两个入口共用的那一句文案（同键 ⇒ 逐字相同，测试逐字比对）。 */
+/** 四个入口共用的那一句文案（同键 ⇒ 逐字相同，测试逐字比对）。 */
 export function stateReadFailureMessage(msg: MsgFunc): string {
-  return msg('sync.pushStateReadFailed')
+  return msg('sync.stateReadFailedRemedy')
 }
 
 /** push 的结构化失败结果（零远端写入、零基线变化）。 */
@@ -267,26 +275,63 @@ export function pushStateReadFailure(msg: MsgFunc): SyncPushReport {
   return { ok: false, errorCode: STATE_READ_FAILED, snapshotId: '', sections: [], warnings: [message], message }
 }
 
-/** previewPush 的结构化失败结果：与 push 同码同文案，只多带它已有的两个回显字段。 */
+/** pull 的结构化失败结果（ADV2-B-1）：与 push 同码同文案，零远端调用。 */
+export function pullStateReadFailure(msg: MsgFunc): SyncPullReport {
+  const message = stateReadFailureMessage(msg)
+  return { ok: false, errorCode: STATE_READ_FAILED, snapshotId: '', changes: [], needsReview: false, message }
+}
+
+/** merge 的结构化失败结果（ADV2-B-1）：`plan.ok === false`，调用方据此**不**进入远端流程。 */
+export function mergeStateReadFailure(msg: MsgFunc): MergePlanReport {
+  const message = stateReadFailureMessage(msg)
+  return { ok: false, errorCode: STATE_READ_FAILED, sections: [], warnings: [message], message }
+}
+
+/** previewMerge 的结构化失败结果：merge 的 `ok:false` 原样翻成预览视图（零分区、零计数）。 */
+export function previewMergeStateReadFailure(msg: MsgFunc): MergePreview {
+  return {
+    ok: false,
+    errorCode: STATE_READ_FAILED,
+    snapshotId: '',
+    hasAncestor: false,
+    sections: [],
+    summary: { auto: 0, review: 0, conflicts: 0, skipped: 0 },
+    message: stateReadFailureMessage(msg),
+  }
+}
+
+/**
+ * previewPush 的结构化失败结果：与 push 同码同文案，只多带它已有的两个回显字段。
+ *
+ * ADV2-B-2：**不写 `remoteSnapshotCount`**。读失败时「远端有几个快照」是**未知**，写 0 就是把
+ * 未知冒充成「确知为空」（界面会显示「首次推送」）。运行时省掉该键；类型上仍是 `number`，
+ * 因为客户端 `sync-view.ts` 把它当必填数字读（`src/client/**` 不在本票改动面）。
+ */
 export function previewStateReadFailure(
   msg: MsgFunc,
   meta: { encrypted: boolean; credentialsIncluded: boolean },
 ): SyncPushPreview {
-  return {
+  const preview: SyncPushPreview = {
     ok: false,
     errorCode: STATE_READ_FAILED,
     sections: [],
-    remoteSnapshotCount: 0,
+    remoteSnapshotCount: 0, // 占位：下一行在运行时删掉，序列化结果里没有这个键
     encrypted: meta.encrypted,
     credentialsIncluded: meta.credentialsIncluded,
     message: stateReadFailureMessage(msg),
   }
+  Reflect.deleteProperty(preview, 'remoteSnapshotCount')
+  return preview
 }
 
 const zh = {
   'sync.pushSkipNamed': '已跳过本轮推送：{sections} 由本轮调用方点名跳过（未上传、未改动基线）',
   'sync.pushAllNamed': '没有可推送的分区：{sections} 由本轮调用方点名跳过（未上传、未改动基线）',
+  // 冻结键（引擎指纹表钉住的历史文案）：运行时已不再使用，保留是因为改它会动已提交的逐字断言
   'sync.pushStateReadFailed': '读不到同步状态（sync-state.json 损坏或被截断）：本轮既不推送也不改动基线，请先修复或移走该文件再重试',
+  // ADV2-B-3：补救指引必须**不丢状态**。旧文案让人「移走该文件」，照做就把 unlandedSections /
+  // pendingMerge 一起丢掉（实测 PROBE-B-3-REMEDY：unlanded 的 plugins 立刻被上传）。
+  'sync.stateReadFailedRemedy': '读不到同步状态（sync-state.json 损坏或被截断）：本轮既不推送也不改动基线，也未发起任何远端调用。修复只动 applyingSections 这一个键：文件还能解析成 JSON 就只删掉该键，不要整份删除文件 —— unlandedSections 与 pendingMerge 会跟着一起丢；状态文件恢复可读后，下次成功同步会自动收敛残留标记',
 }
 const en: Record<keyof typeof zh, string> = {
   'sync.pushSkipNamed':
@@ -295,5 +340,7 @@ const en: Record<keyof typeof zh, string> = {
     'Nothing to push: the caller named {sections} to be skipped (nothing uploaded, baseline untouched)',
   'sync.pushStateReadFailed':
     'The sync state could not be read (sync-state.json is corrupt or truncated): nothing is pushed and the baseline is left untouched — fix or move that file away, then retry',
+  'sync.stateReadFailedRemedy':
+    'The sync state could not be read (sync-state.json is corrupt or truncated): nothing is pushed, the baseline is left untouched, and no remote call was made. Repair only the applyingSections key: if the file still parses as JSON, delete just that key and do not delete the whole file, which would also drop unlandedSections and pendingMerge. Once the state file is readable again, the next successful sync converges the residue marker automatically',
 }
 registerMessageCatalog({ id: 'sync-push-skip', zh, en })

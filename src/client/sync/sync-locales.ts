@@ -193,6 +193,9 @@ export const zh = {
   // issue #140：内容没变时缺省不新建快照；勾选 = 强制新建（与 agent 的 force 同义）
   'syncflow.pushForce': '内容未变化也新建快照（强制推送）',
   'syncflow.pushFirstBaseline': '远端暂无快照：本次将创建首个同步基线',
+  // ADV2-B-2：远端状态读不出时引擎删掉 remoteSnapshotCount（缺键 = 未知，不是 0）——
+  // 未知必须与「确知为空/首次推送」分开说，否则「不知道」被渲染成上面那句断言
+  'syncflow.pushRemoteCountUnknown': '远端快照数未知',
   'syncflow.remoteEmptyGuide': '远端还没有任何快照：这是首次同步，先点「推送到远端」把本机配置推上去（推送会创建第一个快照），之后才能拉取。',
   // 同步模式（默认快速导出 / 高级自定义导出）
   'mode.title': '同步分区',
@@ -382,6 +385,11 @@ export const zh = {
   'syncflow.importPartialToast': '部分成功：{n} 项未生效，请查看结果明细',
   'syncflow.importPartial': '部分成功：{n} 项未生效（其余已写入，未整体回滚）',
   'syncflow.ineffectiveItems': '未生效项',
+  // ADV-3：一键同步结果里的「未写入项」（apply-items 路径；宿主 `skipped` 的两形在客户端归一）。
+  // 两个数都真：{n} = 未写入全集（含凭据同值 / 保留本机 / 会话裁决等 skip），{m} = 其中的 npm 插件项。
+  // 只有 {m} 能为「插件未安装」这一归因作证，所以按 m>0 / m===0 分两条键；n===0 时整行不渲染。
+  'syncflow.applySkipped': '{n} 项未写入',
+  'syncflow.applySkippedPlugins': '{n} 项未写入（其中 {m} 个插件未安装）',
   'syncflow.compat.excellent': '兼容性：优秀',
   'syncflow.compat.good': '兼容性：良好（备份来自更旧的 DSH）',
   'syncflow.compat.partial': '兼容性：部分兼容（跨平台 / 分区缺失 / 版本超前，需人工确认）',
@@ -695,6 +703,9 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.pushConfirm': 'Push',
   'syncflow.pushForce': 'Create a new snapshot even when content is unchanged (force push)',
   'syncflow.pushFirstBaseline': 'No remote snapshots yet: this push creates the first sync baseline',
+  // ADV2-B-2: the engine deletes remoteSnapshotCount when the remote state is unreadable (missing key =
+  // unknown, not zero) — "unknown" must never be rendered as the first-baseline sentence above
+  'syncflow.pushRemoteCountUnknown': 'remote snapshot count unknown',
   'syncflow.remoteEmptyGuide': 'No remote snapshots yet: this is the first sync — click "Push to remote" to upload your local config (that push creates the first snapshot); pulling only works afterwards.',
   // Sync mode (default quick export / advanced custom export)
   'mode.title': 'Sync Sections',
@@ -871,6 +882,15 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.importPartialToast': 'Partly successful: {n} {n, plural, item did|items did} not take effect — check the result details',
   'syncflow.importPartial': 'Partly successful: {n} {n, plural, item did|items did} not take effect (the rest were written; nothing rolled back)',
   'syncflow.ineffectiveItems': 'Items that did not take effect',
+  // ADV-3: not-written items in the one-click sync result (apply-items path; the host `skipped` shape is
+  // normalized client-side). Both numbers are provable: {n} = every skip (credential-equal / kept-local /
+  // session-verdict …), {m} = the npm plugin ones. Only m>0 justifies "plugins not installed", hence two keys.
+  // 不用 `{n, plural, item|items}`：sync 命名空间由宿主 `ctx.locale.bind()` 解析，宿主 `translate()` 只替换
+  // `{name}`（README：registry does not add plural rules）⇒ plural 段会原样露出。
+  'syncflow.applySkipped': '{n} not written',
+  // `plugin installs skipped: {m}` 是**不带数**的复数形式：宿主不解析 plural 段，`{m} plugins` 在 m=1 时
+  // 会写成「1 plugins」。让名词留在冒号前、数字只当标签，句子对 1/2/N 都成立。
+  'syncflow.applySkippedPlugins': '{n} not written (plugin installs skipped: {m})',
   'syncflow.compat.excellent': 'Compatibility: excellent',
   'syncflow.compat.good': 'Compatibility: good (backup from an older DSH)',
   'syncflow.compat.partial': 'Compatibility: partial (cross-platform / missing sections / newer version — review)',

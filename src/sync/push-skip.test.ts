@@ -521,12 +521,81 @@ test('state-read-failure-preview-parity: 状态读不出 ⇒ preview 与 push �
     assert.equal(preview.errorCode, 'state-read-failed', 'preview 必须给出结构化错误码');
     assert.equal(pushed.errorCode, preview.errorCode, 'push 与 preview 必须同码');
     assert.equal(preview.message, pushed.message, 'push 与 preview 必须同文案');
-    assert.equal(preview.message, engineMsg('sync.pushStateReadFailed'), '文案必须来自同一目录键');
+    assert.equal(preview.message, engineMsg('sync.stateReadFailedRemedy'), '文案必须来自同一目录键');
     assert.equal(preview.sections.length, 0, '失败路径不列分区');
     assert.equal(pushed.sections.length, 0, '失败路径不列分区');
     assert.equal((pushed.warnings ?? []).includes(pushed.message ?? ''), true, 'push 的 warnings 也要带上同一句');
 
     assert.equal(transport.snapshots.size, before, '零远端写入');
     assert.deepEqual(transport.calls.slice(callsBefore), [], '两路都不该碰远端（连 list 都不发）');
+  });
+});
+
+
+// ============================================================================
+// ADV2-B-3：补救文案不许叫人「移走该文件」（实测 PROBE-B-3-REMEDY）
+//
+// 原缺陷：旧文案让人「移走该文件」；照做之后 unlanded 的 plugins 立刻被上传（整份状态一起丢，
+// unlandedSections 与 pendingMerge 全没了 ⇒ 未落地分区被当成正常本地改动上行）。
+// 新文案只动 applyingSections 这一个键：照做之后 unlanded 继续扣、pendingMerge 继续等裁决。
+// ============================================================================
+
+test('state-remedy-keeps-unlanded: 补救只动 applyingSections，照做后 unlanded 与 pendingMerge 都还在（ADV2-B-3）', async () => {
+  await withTmp(async (tmp) => {
+    const { transport, engine } = setup(tmp);
+    const seeded = await loadSyncState(tmp);
+    await saveSyncState(tmp, {
+      ...seeded,
+      applyingSections: ['plugins'] as SectionId[],
+      unlandedSections: ['plugins'] as SectionId[],
+      pendingMerge: { remoteSnapshotId: seeded.lastSnapshotId, sections: ['sessions'] as SectionId[], since: '2026-11-20T00:00:00.000Z' },
+    });
+
+    const banned = ['移走该文件', '移走', 'move the file', 'move that file away'];
+    const cjk = /[\u2E80-\u2EFF\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF01-\uFF60\uFFE0-\uFFE6]/u;
+
+    setEngineLocale('zh');
+    const zhText = engineMsg('sync.stateReadFailedRemedy');
+    assert.equal(
+      zhText,
+      '读不到同步状态（sync-state.json 损坏或被截断）：本轮既不推送也不改动基线，也未发起任何远端调用。修复只动 applyingSections 这一个键：文件还能解析成 JSON 就只删掉该键，不要整份删除文件 —— unlandedSections 与 pendingMerge 会跟着一起丢；状态文件恢复可读后，下次成功同步会自动收敛残留标记',
+      'zh 必须逐字保留（新补救文案）',
+    );
+    for (const phrase of banned) {
+      assert.equal(zhText.includes(phrase), false, 'zh 文案不得再出现旧补救: ' + phrase);
+    }
+    for (const keyName of ['applyingSections', 'unlandedSections', 'pendingMerge']) {
+      assert.equal(zhText.includes(keyName), true, 'zh 文案必须点名「只动哪个键」: ' + keyName);
+    }
+
+    setEngineLocale('en');
+    const enText = engineMsg('sync.stateReadFailedRemedy');
+    assert.equal(
+      enText,
+      'The sync state could not be read (sync-state.json is corrupt or truncated): nothing is pushed, the baseline is left untouched, and no remote call was made. Repair only the applyingSections key: if the file still parses as JSON, delete just that key and do not delete the whole file, which would also drop unlandedSections and pendingMerge. Once the state file is readable again, the next successful sync converges the residue marker automatically',
+      'en 必须同键同改',
+    );
+    assert.equal(cjk.test(enText), false, 'en 文案零 CJK');
+    for (const phrase of banned) {
+      assert.equal(enText.includes(phrase), false, 'en 文案不得再出现旧补救: ' + phrase);
+    }
+    setEngineLocale('zh');
+
+    // 行为侧：照新文案只删 applyingSections 这一个键（等价于用户用编辑器删掉该键）
+    const raw = JSON.parse(await fs.readFile(path.join(tmp, SYNC_STATE_FILE), 'utf8')) as Record<string, unknown>;
+    delete raw['applyingSections'];
+    await fs.writeFile(path.join(tmp, SYNC_STATE_FILE), JSON.stringify(raw), 'utf8');
+
+    const after = await loadSyncState(tmp);
+    assert.equal(after.applyingSections, undefined, '照做后残留标记消失');
+    assert.deepEqual(after.unlandedSections, ['plugins'], 'unlanded 必须还在（旧文案会把它一起丢掉）');
+    assert.deepEqual(after.pendingMerge?.sections, ['sessions'], 'pendingMerge 必须还在（旧文案会把它一起丢掉）');
+
+    const report = await engine.push({ snapshotId: 'adv2-b3-after-remedy' });
+    assert.equal(report.ok, true, '照做之后这一轮仍能正常推其余分区：' + JSON.stringify(report.warnings));
+    assert.equal(report.sections.includes('plugins'), false, '未落地的 plugins 必须继续被扣下（旧文案在这里会把它推上去）');
+    const uploaded = transport.snapshots.get('adv2-b3-after-remedy');
+    assert.ok(uploaded !== undefined, '其余分区照推');
+    assert.equal(Object.hasOwn(uploaded.sections, 'plugins'), false, '上传载荷里绝不许出现 plugins');
   });
 });
