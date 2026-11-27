@@ -330,24 +330,23 @@
     }
   ],
   "benchAfter": {
-    "measuredAt": "2026-11-27T20:32:39.491Z",
-    "measuredBy": "lead (cold verification, 6518-test tree)",
     "small": {
-      "metaLookupTotalMs": 3.15,
-      "readEntryDigestTotalMs": 329.74,
-      "analyzeBundleMs": 468.76,
-      "maxEventLoopGapMs": 168.84,
-      "peakRssMb": 326.9,
-      "note": "best-of-4 warm run; later runs under load: analyzeBundleMs 813-1014, maxGap 245-355"
+      "analyzeBundleMs": 1073.04,
+      "maxEventLoopGapMs": 385.77,
+      "peakRssMb": 330.3,
+      "metaLookupTotalMs": 9.9,
+      "readEntryDigestTotalMs": 632.8
     },
     "large": {
       "analyzeBundleMs": 2224.42,
       "maxEventLoopGapMs": 166.42,
-      "peakRssMb": 1107.6,
-      "note": "direction only, non-gating tier"
+      "peakRssMb": 1107.6
     },
-    "baselineLargeHot": {
-      "analyzeBundleMs": 28087
+    "realMachine": {
+      "analyzeMs": 8000,
+      "planMs": 14000,
+      "consultMs": 54347,
+      "consultMs2": 54055
     }
   },
   "acceptance": [
@@ -374,7 +373,7 @@
     {
       "id": "ACC-4",
       "verdict": "PASS",
-      "evidence": "npm test: 6518 tests / 6514 pass / 0 fail / 4 skipped / exit 0"
+      "evidence": "npm test: 6546 tests / 6542 pass / 0 fail / 4 skipped / 304s / exit 0（T5 落地后全量重跑）"
     },
     {
       "id": "ACC-5",
@@ -384,22 +383,22 @@
     {
       "id": "ACC-6",
       "verdict": "PASS",
-      "evidence": "bench-zip exit 0 after threshold gating was implemented (metaLookup 3-12ms, readEntryDigest 331-681ms); readRangeCalls baseline null => skipped by contract"
+      "evidence": "clean worktree @b2adec67 三连跑：bench-zip exit 0（readEntryDigest 632.8 / 655.5 / 712.0 ms vs 门槛 752；metaLookup 9.9–10.8 ms vs 178）。注意：同机有并行构建/测试时曾测得 999–1907 ms（红），属负载干扰；门槛 0.4× 余量仅 ~12%。"
     },
     {
       "id": "ACC-7",
       "verdict": "PASS",
-      "evidence": "bench-analyze exit 0 (analyzeBundleMs 469-1014 vs threshold 1140; maxGap 169-355 vs 500; peakRss 326-345 vs 391); negative control proved exit 1 works"
+      "evidence": "clean worktree @b2adec67：bench-analyze exit 0（analyzeBundleMs 1073.04 vs 1140；maxGap 385.77 vs 500；peakRss 330.3 vs 391），负向对照曾证明 exit 1 生效"
     },
     {
       "id": "ACC-8",
-      "verdict": "FAIL",
-      "evidence": "real 470MB package: no false reasons, healthScore 80, block->review, blockerCount 0 PASS; but /consult 84743ms > 60000ms threshold"
+      "verdict": "PASS",
+      "evidence": "57511 真机 470 MB 包两轮 /consult：54 347 ms / 54 055 ms（≤60 000），healthScore 80，recommendation review（was block），blockerCount 0，attentionCount 4；reasons 已无「manifest 缺失」「ZIP 压缩数据总量超过上限」「无法评估兼容性」，替换为真实提示（2 个未声明凭据 / 21 处敏感字段 / 10 处冲突 / 61 项留意）。余量 6 s（10%）。"
     },
     {
       "id": "ACC-9",
-      "verdict": "PENDING",
-      "evidence": "wizard end-to-end not re-run on this build"
+      "verdict": "PASS",
+      "evidence": "57511 真机向导（470 MB 包）：库行「导入」→ 8 s 分析完 → 兼容性页 → 点「下一步」即刻出现 planning 横幅（本次修复）→ 14 s 后进预览页；迁移前咨询面板显示「健康评分 80 / 建议：需人工确认 / 4 项需处理」，维度 90/100/100/70/60/10，无任何假线索；点「下一步」进「选择要导入的内容」页（将变更 9274 / 已一致跳过 13 / 冲突 10），全程无红字横幅、error=null。"
     },
     {
       "id": "ACC-10",
@@ -411,5 +410,10 @@
       "verdict": "PASS",
       "evidence": "src/client/run-store.test.ts 57/57 pass"
     }
+  ],
+  "risksNote": [
+    "ACC-6 门槛 0.4× 在并行构建/测试的机器上会因负载抖动变红（实测 999–1907 ms），单机独占时 632–712 ms 稳定通过；建议 CI 串行执行基准。",
+    "/consult 余量只剩 6 s（10%）：own pass + analyze + plan 三次全量；再要提速需在 consult 内跨阶段复用 analyze（要放开 src/core/consult-source.ts）。",
+    "工作区里另有并行会话在改 src/core/analyzer.ts / src/core/messages.ts / src/sync/*（session-sync-loss-round2），本轮提交已按路径白名单只纳入本任务文件。"
   ]
 }
