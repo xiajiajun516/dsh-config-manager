@@ -23,8 +23,9 @@ import { isNoGainReason, repackSessionLogZstd, type RepackReason } from '../util
 import { aggregateSessionRows, compareEventStreamsStreamingAsync, type EventStreamDiff } from '../core/session-compare.ts';
 import {
   CanonicalLineSplitter, iterateCanonicalLines, iterateCanonicalLinesFromFile, iterateLogText, iterateLogTextFromFile,
-  scanLog, scanLogFromFile,
+  scanLog, scanLogFromFile, SessionLogDecodeError,
 } from '../core/session-stream.ts';
+import { ZSTD_MAGIC, decodeZstdFrame, scanZstdFrames, zstdAvailable } from '../utils/zstd-frame.ts';
 import { AttachmentIdScanner } from '../utils/attachment-refs.ts';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -161,6 +162,233 @@ async function* scannedCanonicalLines(source: LogScanSource, tally: LogScanTally
 /** 只要摘要、不要行内容：把迭代器推到底（结构丢弃，不物化明文）。 */
 async function drainScan(lines: AsyncIterable<string>): Promise<void> {
   for await (const line of lines) void line;
+}
+
+/* ---------------- 摘要扫描的字节通路（T5-B） ----------------
+ *
+ * 实测（同一个 493 MB 包、453 份会话日志、183.6 MB 压缩 → 1 146 MB 明文）：
+ * 纯 zstd 解压 **3.3 s**，但把解压结果 `toString('utf8')` 造出字符串要 **7.0 s** —— 明文一大半的
+ * 时间只是「为了两个数字去造 1 亿字符的字符串」。摘要只需要两个判据：
+ *
+ *   1. 这一行 trim 之后是不是空的（= 事件条数）；
+ *   2. 这份日志引用了哪些 attachmentId。
+ *
+ * 两者都能直接在 UTF-8 字节上判：行判据用「ASCII 空白 + Unicode 空白序列表」的字节比较；id
+ * 判据先用 `"attachmentId"` 这个纯 ASCII 锚做字节预筛（合法 id 必然由该锚引导，见
+ * `src/utils/attachment-refs.ts:23`），只有命中处才把 ±窗口解成字符串交给同一个
+ * `AttachmentIdScanner`（判据正则一字未改，所以 id 集合逐项相同）。
+ */
+
+/** id 锚的 ASCII 字面量（`ATTACHMENT_ID_ANCHOR` 的前缀；`\s*` 只出现在锚之后）。 */
+const ATTACHMENT_ID_NEEDLE = Buffer.from('"attachmentId"', 'latin1');
+/** 命中点前后各取多少字节：锚之后到 id 结束约 90 字节，锚之前留出同一对象的字段。 */
+const ATTACHMENT_ID_WINDOW_BEFORE = 1024;
+const ATTACHMENT_ID_WINDOW_AFTER = 2048;
+
+/**
+ * 在 `at` 处开始的一个「空白单位」有多少字节；不是空白返回 0。
+ *
+ * 空白集 = `String.prototype.trim` 的那一套：ASCII 的 TAB/LF/VT/FF/CR/SP（LF 另行当行分隔符由
+ * 调用方处理）以及 U+00A0 / U+1680 / U+2000–U+200A / U+2028 / U+2029 / U+202F / U+205F /
+ * U+3000 / U+FEFF。只列真实存在的这三种长度（多字节空白最长 3 字节）。
+ */
+function whitespaceBytesAt(bytes: Uint8Array, at: number): number {
+  const byte = bytes[at] as number;
+  if (byte === 0x09 || byte === 0x0b || byte === 0x0c || byte === 0x0d || byte === 0x20) return 1;
+  const second = at + 1 < bytes.length ? (bytes[at + 1] as number) : -1;
+  const third = at + 2 < bytes.length ? (bytes[at + 2] as number) : -1;
+  if (byte === 0xc2) return second === 0xa0 ? 2 : 0; // U+00A0
+  if (byte === 0xe1) return second === 0x9a && third === 0x80 ? 3 : 0; // U+1680
+  if (byte === 0xe3) return second === 0x80 && third === 0x80 ? 3 : 0; // U+3000
+  if (byte === 0xef) return second === 0xbb && third === 0xbf ? 3 : 0; // U+FEFF
+  if (byte !== 0xe2) return 0;
+  if (second === 0x80 && third >= 0x80 && third <= 0x8a) return 3; // U+2000–U+200A
+  if (second === 0x80 && (third === 0xa8 || third === 0xa9 || third === 0xaf)) return 3; // U+2028/9、U+202F
+  if (second === 0x81 && third === 0x9f) return 3; // U+205F
+  return 0;
+}
+
+/** 数「trim 之后非空」的行（行判据与 `CanonicalLineSplitter` 逐字一致：CRLF 的左 CR 归空白）。 */
+function countNonEmptyLinesBytes(bytes: Uint8Array): number {
+  let lines = 0;
+  let start = 0;
+  for (;;) {
+    const newline = bytes.indexOf(0x0a, start);
+    const end = newline === -1 ? bytes.length : newline;
+    let cursor = start;
+    let hasContent = false;
+    while (cursor < end) {
+      const width = whitespaceBytesAt(bytes, cursor);
+      if (width === 0) {
+        hasContent = true;
+        break;
+      }
+      cursor += width;
+    }
+    if (hasContent) lines += 1;
+    if (newline === -1) return lines;
+    start = newline + 1;
+  }
+}
+
+/**
+ * 只解锚点附近窗口拿 attachmentId（判据仍是同一个 `AttachmentIdScanner`）。
+ *
+ * 每个窗口用独立扫描器再合并：跨窗口的 `carry` 会把「实际上不相邻」的两段文本拼在一起，
+ * 虽然要凑出合法 id 极难，但这里没有理由承担那个风险 —— 每个窗口自成一体就完全没有歧义。
+ */
+function attachmentIdsFromBytes(bytes: Uint8Array): Set<string> {
+  const ids = new Set<string>();
+  // 字节视图：Uint8Array 的 indexOf 只收数字，而锚是字节串 ⇒ 走 Buffer 的重载。
+  const view = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = view.indexOf(ATTACHMENT_ID_NEEDLE, 0);
+  while (at !== -1) {
+    const from = Math.max(0, at - ATTACHMENT_ID_WINDOW_BEFORE);
+    const to = Math.min(view.length, at + ATTACHMENT_ID_NEEDLE.length + ATTACHMENT_ID_WINDOW_AFTER);
+    const scanner = new AttachmentIdScanner();
+    scanner.push(view.subarray(from, to).toString('utf8'));
+    for (const id of scanner.result()) ids.add(id);
+    at = view.indexOf(ATTACHMENT_ID_NEEDLE, at + 1);
+  }
+  return ids;
+}
+
+/** 单字节换行（复刻 `iterateLogText` 的帧间 `'\n'`）。 */
+const NEWLINE_BYTE = Uint8Array.of(0x0a);
+
+/** 是否 zstd 日志（魔数按小端读，与 `src/core/session-stream.ts` 的 `isZstdLog` 同判据）。 */
+function isZstdLogBytes(bytes: Uint8Array): boolean {
+  if (bytes.length < 4) return false;
+  const magic = (((bytes[0] as number) | ((bytes[1] as number) << 8) | ((bytes[2] as number) << 16) | ((bytes[3] as number) << 24)) >>> 0);
+  return magic === ZSTD_MAGIC;
+}
+
+/**
+ * 日志字节 → 一段连续的明文（帧间补 `'\n'`，复刻 `iterateLogText(...).join('')` 的等价形态）。
+ *
+ * 为什么先拼成一段：行判据与 id 预筛都要跨块连续（半行、跨块的锚），而单份日志的明文本来
+ * 就是几 MB 量级（真实 470 份日志里最大一份 < 8 MB），拼一次换来的是**整段零分配**的字节扫描。
+ * 解不出的三种形态（无魔数以外的坏帧、零帧、帧解码抛错）与 `iterateLogText` 同样抛
+ * `SessionLogDecodeError`，由调用方决定「读不出」的处置。
+ */
+function decodeLogBytesJoined(bytes: Uint8Array): Uint8Array {
+  if (!isZstdLogBytes(bytes)) return bytes;
+  if (!zstdAvailable()) throw new SessionLogDecodeError();
+  let frames: { start: number; end: number }[];
+  try {
+    frames = scanZstdFrames(bytes).frames;
+  } catch {
+    throw new SessionLogDecodeError();
+  }
+  if (frames.length === 0) throw new SessionLogDecodeError();
+  const parts: Uint8Array[] = [];
+  for (let index = 0; index < frames.length; index += 1) {
+    const frame = frames[index] as { start: number; end: number };
+    let decoded: Uint8Array;
+    try {
+      decoded = decodeZstdFrame(bytes.subarray(frame.start, frame.end));
+    } catch {
+      throw new SessionLogDecodeError();
+    }
+    if (index > 0) parts.push(NEWLINE_BYTE);
+    if (decoded.length > 0) parts.push(decoded);
+  }
+  if (parts.length === 1) return parts[0] as Uint8Array;
+  return Buffer.concat(parts);
+}
+/**
+ * 数行器：切行规则与 `CanonicalLineSplitter` **逐字相同**，只是不产出规范行。
+ *
+ * 为什么需要：`scanPack` / `giveUp` 分支只要「事件条数」这一个数字，而规范化（深拷贝 + 键排序
+ * + stringify）比解码本身还贵（实测 353 MB / 358 k 行：只解码 7.4 s、加 JSON.parse 12.4 s、
+ * 再加规范化 21 s 起）。`canonicalEventLine(x) === '' ⇔ x.trim() === ''`，所以条数可以
+ * 不规范化直接数出来 —— 与 `push().length + flush()` 的计数口径完全一致。
+ */
+class NonEmptyLineCounter {
+  private carry = '';
+  private lines = 0;
+
+  /**
+   * 判一行（`[start, end)`，不含行分隔符）trim 之后是否非空。
+   *
+   * 不用 `slice().trim()`：353 MB / 358 k 行真实日志上，逐行分配临时字符串会把这条路径从
+   * 7.5 s 抬到 11.5–17 s（GC 主导）。ASCII 空白走码点比较、零分配；只有整行都是非 ASCII
+   * 时才回落到 `trim()` 兜底（NBSP / 全角空格等，真实日志里基本不出现）。
+   */
+  private countLine(start: number, end: number): void {
+    const text = this.carry;
+    for (let at = start; at < end; at += 1) {
+      const code = text.charCodeAt(at);
+      if (code > 0x7f) {
+        if (text.slice(start, end).trim() !== '') this.lines += 1;
+        return;
+      }
+      // 0x09 TAB / 0x0b VT / 0x0c FF / 0x0d CR / 0x20 SP —— 其余（含 0x0a 之外的可见字符）算内容。
+      if (code !== 9 && code !== 11 && code !== 12 && code !== 13 && code !== 32) {
+        this.lines += 1;
+        return;
+      }
+    }
+  }
+
+  /** 喂一块文本；CRLF 的左 CR 属于分隔符（与 `CanonicalLineSplitter` 同一判据）。 */
+  push(piece: string): void {
+    if (piece === '') return;
+    this.carry += piece;
+    let start = 0;
+    for (;;) {
+      const at = this.carry.indexOf('\n', start);
+      if (at === -1) break;
+      const end = at > start && this.carry.charCodeAt(at - 1) === 13 ? at - 1 : at;
+      this.countLine(start, end);
+      start = at + 1;
+    }
+    if (start > 0) this.carry = this.carry.slice(start);
+  }
+
+  /** 收尾：残行（末行无换行是最常见形态）同样按「非空才计一条」处理。 */
+  finish(): number {
+    this.countLine(0, this.carry.length);
+    this.carry = '';
+    return this.lines;
+  }
+}
+
+/**
+ * 只要摘要（事件条数 + 附件 id）、不要行内容，且**不做规范化**。
+ *
+ * 与 `scannedCanonicalLines` 的关系：解码、切行、附件扫描喂的原始片段、解不出时抛
+ * `SessionLogDecodeError` 的判据全部相同，只有「产不产规范行」这一处差别 —— 因此产出的事件
+ * 条数与附件 id 集合逐项相同（等价性由 `sessions.test.ts` 的随机对照用例钉住）。
+ */
+async function scanSummaryOnly(source: LogScanSource, tally: LogScanTally): Promise<void> {
+  // 内存字节（包内条目、比对一侧的本地日志）：走字节通路，不为两个数字造 GB 级字符串。
+  if (!('path' in source)) {
+    try {
+      const text = decodeLogBytesJoined(source.bytes);
+      tally.events = countNonEmptyLinesBytes(text);
+      for (const id of attachmentIdsFromBytes(text)) tally.attachmentIds.add(id);
+      return;
+    } catch (error) {
+      tally.decodeFailed = true;
+      throw error;
+    }
+  }
+  // 落盘旁路（>64 MiB 单份日志）：仍然流式读文件，半行 carry 留在计数器里，峰值与日志长度无关。
+  const counter = new NonEmptyLineCounter();
+  const scanner = new AttachmentIdScanner();
+  try {
+    for await (const piece of iterateLogTextFromFile(source.path)) {
+      scanner.push(piece);
+      counter.push(piece);
+    }
+  } catch (error) {
+    tally.decodeFailed = true;
+    throw error;
+  }
+  tally.events = counter.finish();
+  // 只在**迭代正常跑完**之后收附件 id：半途抛出的那一趟不完整，不能当成「零引用」。
+  for (const id of scanner.result()) tally.attachmentIds.add(id);
 }
 
 export class SessionsAdapter extends FileCollectionAdapter {
@@ -856,7 +1084,7 @@ export class SessionsAdapter extends FileCollectionAdapter {
       for (const log of logs) {
         const tally: LogScanTally = { events: 0, attachmentIds: new Set<string>(), decodeFailed: false };
         try {
-          await drainScan(scannedCanonicalLines(sourceOf(log), tally));
+          await scanSummaryOnly(sourceOf(log), tally);
         } catch {
           continue; // 解不出 ⇒ 整条日志作废（与改前 `scanLog` 的 catch 同义）
         }
@@ -1016,7 +1244,7 @@ export class SessionsAdapter extends FileCollectionAdapter {
         for (const rest of pairs.slice(stalledAt + 1)) {
           const tally: LogScanTally = { events: 0, attachmentIds: new Set<string>(), decodeFailed: false };
           try {
-            await drainScan(scannedCanonicalLines(rest.source, tally));
+            await scanSummaryOnly(rest.source, tally);
           } catch {
             continue; // 这条包内日志本身解不出：整条作废（不计条数、不计引用）
           }

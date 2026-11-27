@@ -21,6 +21,7 @@ import { parseZip } from '../utils/zip.ts';
 import { Exporter } from '../core/exporter.ts';
 import { createAdapters } from './index.ts';
 import { markSessionVerdicts } from '../core/session-verdict-plan.ts';
+import { scanLog } from '../core/session-stream.ts';
 import { zhMsg } from '../core/messages.ts';
 import type { PlanItem } from '../core/types.ts';
 import { existsSync } from 'node:fs';
@@ -1892,4 +1893,144 @@ test('F5：归位 + 改写都成功但索引刷新失败 → 必须出一条 war
   assert.match(failed[0]?.message ?? '', /索引刷新失败/u);
   assert.match(failed[0]?.message ?? '', /index is locked/u, '把真实原因带给用户');
   assert.equal(results.some((r) => r.ok === true && /首帧 cwd 已按路径映射改写/u.test(r.message ?? '')), true, '字节层面的成功仍照报');
+});
+
+/* ---------------- T5-B：摘要扫描（只数行）必须与规范行扫描逐项等价 ----------------
+ *
+ * `scanSummaryOnly` 是 compareSessions 里「不需要行内容」那条链（超预算 / `new` / 读不出的
+ * 日志）的替代实现：解码、切行、喂给附件扫描的原始片段都相同，唯一差别是不产规范行。
+ * 于是它必须与改前的 `scanLog(bytes)`（规范化后数行）在**事件条数**与**附件 id 集合**上
+ * 逐项相同 —— 口径一旦漂移，比对结论与「附件缺口」都会跟着错。下面用固定边界 + 随机对照钉住。
+ */
+
+/** 固定种子 PRNG（mulberry32）：随机对照必须可复现，失败能原样重放。 */
+function seeded(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 把明文打成单帧 zstd（测试里所有「日志字节」都由它或 framedLog 生成）。 */
+function zstdText(text: string, frames = 1): Uint8Array {
+  const bytes = Buffer.from(text, 'utf8');
+  const count = Math.max(1, Math.min(frames, Math.max(1, bytes.length)));
+  const parts: Buffer[] = [];
+  let cursor = 0;
+  for (let index = 1; index < count; index += 1) {
+    const cut = cursor + Math.floor((bytes.length - cursor) / (count - index + 1));
+    parts.push(bytes.subarray(cursor, cut));
+    cursor = cut;
+  }
+  parts.push(bytes.subarray(cursor));
+  return Buffer.concat(parts.map((part) => Buffer.from(encodeZstdFrame(part))));
+}
+
+const OTHER_ATTACHMENT_ID = 'sha256:' + 'b'.repeat(64);
+
+const SUMMARY_EQUIVALENCE_FIXED: { name: string; data: Uint8Array }[] = [
+  { name: '普通多行 + 末行有换行', data: zstdText(events('turn', 4).join('\n') + '\n') },
+  { name: '末行无换行', data: zstdText(events('turn', 3).join('\n')) },
+  { name: '多帧：帧切在行内', data: zstdText(events('turn', 9).join('\n') + '\n', 3) },
+  { name: 'CRLF 行尾（含空行）', data: zstdText('a\r\nb\r\n\r\nc\r\n') },
+  { name: '只有空白的行（ASCII）', data: zstdText(' \n\t\n\r\n   \n\u000b\u000c\n') },
+  { name: '只有空白的行（NBSP / 全角空格）', data: zstdText('\u00a0\n\u3000\n\u00a0 x\n') },
+  { name: '空文本单帧', data: zstdText('') },
+  { name: '跨帧切断多字节字符', data: (() => {
+    const bytes = Buffer.from('前🧪后\n二🧪行\n', 'utf8');
+    const emojiAt = bytes.indexOf(0xf0);
+    return Buffer.concat([
+      Buffer.from(encodeZstdFrame(bytes.subarray(0, emojiAt + 2))),
+      Buffer.from(encodeZstdFrame(bytes.subarray(emojiAt + 2))),
+    ]);
+  })() },
+  { name: '带附件引用（含重复 id）', data: zstdText([
+    attachmentLine(1, ATTACHMENT_ID),
+    attachmentLine(2, OTHER_ATTACHMENT_ID),
+    attachmentLine(3, ATTACHMENT_ID),
+    `前后都有 ${OTHER_ATTACHMENT_ID} 的行`,
+  ].join('\n') + '\n') },
+];
+
+const RANDOM_LINE_POOL: readonly string[] = [
+  JSON.stringify({ type: 'turn/start', seq: 1, data: { cwd: 'D:\\proj' } }),
+  JSON.stringify({ type: 'turn/end', seq: 2 }),
+  '中文事件行：继续往下',
+  '带 emoji 的一行 🧪🔬',
+  `{"type":"tool/call","data":{"attachmentId":"${ATTACHMENT_ID}"}}`,
+  `{"type":"tool/result","data":{"attachmentId":"${OTHER_ATTACHMENT_ID}"}}`,
+  `before ${ATTACHMENT_ID} after`,
+  '',
+  ' ',
+  '\t',
+  '\r',
+  '\u00a0',
+  '\u3000',
+  '   \t  ',
+];
+
+/** 随机日志：行内容、行数、行尾（LF/CRLF）、末行有无换行、帧数与切点（含切在多字节字符中间）都随机。 */
+function randomLog(rand: () => number): Uint8Array {
+  const lineCount = Math.floor(rand() * 12);
+  const eol = rand() < 0.3 ? '\r\n' : '\n';
+  const lines: string[] = [];
+  for (let index = 0; index < lineCount; index += 1) {
+    lines.push(RANDOM_LINE_POOL[Math.floor(rand() * RANDOM_LINE_POOL.length)] as string);
+  }
+  let text = lines.join(eol);
+  if (lineCount > 0 && rand() < 0.5) text += eol;
+  const bytes = Buffer.from(text, 'utf8');
+  const frameCount = 1 + Math.floor(rand() * 3);
+  const cuts: number[] = [];
+  for (let index = 1; index < frameCount; index += 1) cuts.push(Math.floor(rand() * (bytes.length + 1)));
+  cuts.sort((a, b) => a - b);
+  const parts: Buffer[] = [];
+  let cursor = 0;
+  for (const cut of cuts) {
+    parts.push(bytes.subarray(cursor, cut));
+    cursor = cut;
+  }
+  parts.push(bytes.subarray(cursor));
+  return Buffer.concat(parts.map((part) => Buffer.from(encodeZstdFrame(part))));
+}
+
+test('T5-B：摘要扫描（只数行）与规范行扫描逐项等价 —— 固定边界 + 随机对照', { skip: !zstdAvailable() }, async () => {
+  const rand = seeded(0x5eed);
+  const cases = [...SUMMARY_EQUIVALENCE_FIXED];
+  for (let index = 0; index < 40; index += 1) cases.push({ name: `随机 #${index}`, data: randomLog(rand) });
+
+  const section = {
+    version: 1 as const,
+    files: cases.map((one, index) => ({
+      relativePath: `--p--/s${index}/session.jsonl.zstd`,
+      data: one.data,
+      contentHash: 'h',
+    })),
+  };
+  // 本机没有任何同名会话目录 ⇒ 每个单元都走 `new` 分支（= scanPack = scanSummaryOnly）。
+  const ctx = makeContext('win32', HOME);
+  const importCtx = makeImportContext(ctx, new Map([['sessions', section]]));
+  await adapter.analyzeImport(section, importCtx);
+  const summary = await adapter.compareSessions(ctx, section);
+
+  for (let index = 0; index < cases.length; index += 1) {
+    const one = cases[index] as { name: string; data: Uint8Array };
+    const rel = `--p--/s${index}/session.jsonl.zstd`;
+    const oracle = scanLog(one.data); // 改前的串行口径：规范化后数行 + 扫附件 id
+    const entry = importCtx.sharedLogScan?.get(rel);
+    assert.ok(entry !== undefined, `${one.name}：比对那一趟必须写下摘要`);
+    assert.equal(entry.events, oracle.events, `${one.name}：事件条数必须与规范行扫描一致`);
+    assert.deepEqual(
+      [...entry.attachmentIds].sort(),
+      [...oracle.attachmentIds].sort(),
+      `${one.name}：附件 id 集合必须与规范行扫描一致`,
+    );
+    const row = summary?.rows.find((candidate) => candidate.unitId === `--p--/s${index}`);
+    assert.equal(row?.verdict, 'new', `${one.name}：本机无同名目录 ⇒ new`);
+    assert.equal(row?.packEvents, oracle.events, `${one.name}：行内 packEvents 必须来自同一次扫描`);
+  }
 });
