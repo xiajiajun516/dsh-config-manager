@@ -74,7 +74,6 @@ export const zh = {
   'import.conflicts.detailImported': '备份',
   'import.conflicts.empty': '无冲突项',
   'import.conflicts.unresolved': '还有 {count} 项未决策',
-  'import.conflicts.perItemOnly': '需逐项确认',
   'import.conflicts.keepCurrentAll': '全部保留当前配置',
   'import.conflicts.useImportedAll': '全部使用备份配置',
   'import.paths.title': '路径映射',
@@ -111,10 +110,6 @@ export const zh = {
   'import.extras.readOnly.hint': '结构上不可写、或整文件即秘密：本次导入只把它们列出来，不提供写入开关。',
   'import.extras.readOnly.unwritable': '结构上不可写',
   'import.extras.readOnly.sensitive': '敏感文件，任何决议都不写',
-  'import.extras.danger.title': '这 {count} 个文件会在目标机启动/安装时执行',
-  'import.extras.danger.message': '它们在备份里是可以被执行的（启动配置 / 脚本 / 钩子），所以缺省跳过。勾上的会写入目标机，没勾的保持原样；其中 {bootCritical} 个是启动关键文件。',
-  'import.extras.danger.bootCritical': '启动关键',
-  'import.extras.danger.confirm': '确认写入',
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -182,7 +177,6 @@ export const en: Record<keyof typeof zh, string> = {
   'import.conflicts.detailImported': 'Backup',
   'import.conflicts.empty': 'No conflicts',
   'import.conflicts.unresolved': '{count} {count, plural, item|items} unresolved',
-  'import.conflicts.perItemOnly': 'Confirm individually',
   'import.conflicts.keepCurrentAll': 'Keep all current',
   'import.conflicts.useImportedAll': 'Use all backup',
   'import.paths.title': 'Path Mapping',
@@ -215,8 +209,4 @@ export const en: Record<keyof typeof zh, string> = {
   'import.extras.readOnly.hint': 'Structurally unwritable, or the whole file is a secret: this import only lists them and offers no write switch.',
   'import.extras.readOnly.unwritable': 'Structurally unwritable',
   'import.extras.readOnly.sensitive': 'Sensitive file — never written, whatever you decide',
-  'import.extras.danger.title': 'These {count} files run when the target starts or installs',
-  'import.extras.danger.message': 'They are executable on the target (startup config / scripts / hooks), so they are skipped by default. Checked ones are written; unchecked ones stay as they are. {bootCritical} of them are boot-critical files.',
-  'import.extras.danger.bootCritical': 'Boot-critical',
-  'import.extras.danger.confirm': 'Write them',
 };

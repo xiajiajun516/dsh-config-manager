@@ -166,6 +166,14 @@ junction 曾被当成真实目录整棵复制，于是它先撞上条目数上�
 与 `applyItem` ③ 注释；`src/core/import-gaps.ts` 与 `src/ui/import-gaps-view.ts` 的第 2 分支都要求
 `adapter==='extras'` + `kind ∈ {Create, Update}` + `ref ∈ BOOT_CRITICAL_RELS`。
 
+**旧计划（升级前生成的 plan）由客户端归一**：`src/ui/import-extras-view.ts` 的
+`normalizeLegacyDangerItems()` 把 `adapter==='extras'` + `kind==='Conflict'` + `severity==='error'` 就地改成
+`Update` + `warning` + `conflict: undefined`（敏感文件名 `kind:'Error'` 不动），`src/ui/import-wizard.ts` 在
+`confirmCompatibility()` 与执行前重建计划两处套用。客户端那套逐项确认 UI（弹窗、`dangerConflicts`、
+`defaultDangerResolutions`、`pendingDangerAdoptions`、`resolveDangerAdoptions`、「需逐项确认」Chip）已随
+2026-11-27 的改动删除 —— 旧计划也不会再弹。`ConflictCollector.batchEligible` 仍排除 `severity:'error'`，
+但这一集合现在只剩「永不写」的敏感文件项与未知的旧数据。
+
 覆盖的测试（`node --test`）：`src/adapters/extras.test.ts`（三分法 ②：降级 warning + 直接落盘）、
 `src/core/import-gaps.test.ts`（needsManual 分组不再含 `executable-surface`）、
 `src/ui/import-gaps-view.test.ts`（core/视图 parity + 组内排序）、

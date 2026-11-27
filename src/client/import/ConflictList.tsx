@@ -141,7 +141,6 @@ export function ConflictList({ collector, t, onChanged }: ConflictListProps) {
               <Chip>{item.adapter}</Chip>
               <span className={`${css.conflictId} ${css.mono}`} title={safeDescription}>{safeDescription}</span>
               {item.severity === 'error' && <span className={css.severityError}>{t('import.conflicts.severityError')}</span>}
-              {view.requiresPerItem === true && <Chip>{t('import.conflicts.perItemOnly')}</Chip>}
             </div>
             {detail !== null && (
               <div className={css.conflictDetail}>

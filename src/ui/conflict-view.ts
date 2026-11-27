@@ -23,12 +23,11 @@ export class ConflictCollector {
   }
 
   /**
-   * 批量按钮的作用面：**排除 `severity === 'error'` 的危险目标**（计划 §3p.1）。
+   * 批量按钮的作用面：**排除 `severity === 'error'` 的项**（计划 §3p.1）。
    *
-   * 为什么排除：`severity:'error'` 的 Conflict 指的是「写下去会改启动行为 / 会被执行」的目标
-   * （`BOOT_CRITICAL_RELS`、`cordis.patch.yml`、`.env*`、可执行脚本、含 scripts 的插件清单）。
-   * 它们缺省不写，必须逐项在 ConfirmDialog 里确认；一旦进了批量集合，一次「全部覆盖」就能整文件
-   * 替换启动补丁 —— 这正是 R17-1 报的那条 P0。逐项 `resolve()` 不受影响。
+   * 为什么排除：`severity:'error'` 指的是写下去会改启动行为 / 会被执行的目标，以及敏感文件名。
+   * 危险目标从 2026-11-27 起在计划阶段就被降级成 `Update`/`warning`，因此这一集合实际只剩
+   * 「永不写」的敏感文件项与旧计划残留；两者都不该被一次「全部覆盖」波及。逐项 `resolve()` 不受影响。
    */
   get batchEligible(): PlanItem[] {
     return this.conflicts.filter((i) => i.severity !== 'error');

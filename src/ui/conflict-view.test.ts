@@ -81,8 +81,10 @@ test('conflict-view: resolveAll 支持 useImported 且结果可逐项覆写', ()
   assert.equal(c.hasUnresolved, false);
 });
 
-test('conflict-view: 危险目标（severity:error）不进批量，必须逐项确认', () => {
-  // R17-1 的 P0：一次「全部使用备份」不得整文件替换 cordis.patch.yml / 启动关键文件
+test('conflict-view: severity:error 项不进批量（旧计划的危险目标由归一函数处理）', () => {
+  // R17-1 的 P0：一次「全部使用备份」不得整文件替换 cordis.patch.yml / 启动关键文件。
+  // 2026-11-27 起宿主不再产出这类项（危险目标降级成 Update/warning），旧计划由
+  // normalizeLegacyDangerItems() 归一；这里钉住「万一还有 error 项，批量不碰它」。
   const plan = makePlan({
     items: [
       makePlanItem({ id: 'extras:cordis.patch.yml', kind: 'Conflict', adapter: 'extras', severity: 'error', description: '启动补丁与目标不同' }),

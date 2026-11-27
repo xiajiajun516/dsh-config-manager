@@ -635,7 +635,6 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
     return (
       <ConflictsStage
         collector={conflictCollector}
-        plan={imp.plan}
         onChanged={() => {
           // 逐项决策实时持久化（非敏感），切 tab/刷新后可由 plan + 决策重建 collector
           if (imp.conflictCollector !== null) {

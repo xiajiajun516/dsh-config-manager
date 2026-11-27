@@ -1,21 +1,18 @@
 /**
- * 导入预览页三分法视图的单测（计划 §3p.1 / §3j）。
+ * 导入预览页视图的单测（计划 §3p.1 / §3j）。
  *
  * 判据：
  *  - `kind:'Error'` 只进只读面，且不提供任何可写开关（本模块不返回可写载体）；
- *  - 危险目标 = `Conflict` + `severity:'error'` + 有 `target.ref`，缺省决策恒为 `keepCurrent`；
- *  - 启动关键文件（`BOOT_CRITICAL_RELS`）与普通可执行面在弹窗文案上必须分开；
- *  - 弹窗里的逐条勾选只影响**该条**：没勾的退回跳过，勾上的放行。
+ *  - 旧计划里 extras 的危险目标（`Conflict` + `severity:'error'`）由 `normalizeLegacyDangerItems()`
+ *    就地归一成普通覆盖项 —— 冲突页不再要求逐项确认（2026-11-27 用户裁决，宿主侧同步降级）；
+ *  - 归一只碰 extras 的危险目标：敏感文件名（`kind:'Error'`）与其它分区必须保持原样。
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  dangerConflicts,
-  defaultDangerResolutions,
-  pendingDangerAdoptions,
+  normalizeLegacyDangerItems,
   readOnlyItemText,
   readOnlyPlanItems,
-  resolveDangerAdoptions,
 } from './import-extras-view.ts'
 import type { ImportPlan, PlanItem } from '../core/types.ts'
 
@@ -47,6 +44,7 @@ const fixture = planOf([
   item({ id: 'e:normal', severity: 'info', target: { adapter: 'extras', ref: 'notes.md' } }),
   item({ id: 'e:no-ref', severity: 'error', target: { adapter: 'extras' } as unknown as PlanItem['target'] }),
   item({ id: 'c:create', kind: 'Create', target: { adapter: 'extras', ref: 'sub/app.conf' } }),
+  item({ id: 's:error', adapter: 'settings', severity: 'error' }),
 ])
 
 test('只读面：Error 项按「结构 / 敏感」分桶，非 extras 一律结构', () => {
@@ -64,51 +62,42 @@ test('只读面不随 Conflict / Create 变化（它们是可写面，不能混�
   assert.equal(views.some((v) => v.itemId === 'c:create'), false)
 })
 
-test('危险面：只收 Conflict + severity error + 有 ref', () => {
-  const views = dangerConflicts(fixture)
-  assert.deepEqual(views.map((v) => v.itemId), ['e:env', 'e:agents'])
-  assert.deepEqual(views.map((v) => v.path), ['.env', 'AGENTS.md'])
+test('旧计划归一：extras 的 Conflict+error 变 Update+warning，冲突决议被摘掉', () => {
+  const out = normalizeLegacyDangerItems(fixture)
+  const byId = new Map(out.items.map((i) => [i.id, i]))
+  for (const id of ['e:env', 'e:agents', 'e:no-ref']) {
+    const view = byId.get(id)!
+    assert.equal(view.kind, 'Update', id + ' 应改判覆盖')
+    assert.equal(view.severity, 'warning', id + ' 应只标警示')
+    assert.equal(view.conflict, undefined, id + ' 不应再带冲突决议')
+  }
+  // 描述与目标保留：归一不能把「为什么危险」抹掉
+  assert.equal(byId.get('e:env')!.description, 'dangerous')
+  assert.equal(byId.get('e:env')!.target?.ref, '.env')
 })
 
-test('启动关键文件与普通可执行面必须可区分（弹窗文案分叉）', () => {
-  const views = dangerConflicts(planOf([
-    item({ id: 'a', severity: 'error', target: { adapter: 'extras', ref: 'cordis.patch.yml' } }),
-    item({ id: 'b', severity: 'error', target: { adapter: 'extras', ref: 'tools/run.ps1' } }),
-  ]))
-  assert.equal(views[0]!.bootCritical, true)
-  assert.equal(views[1]!.bootCritical, false)
+test('归一只碰 extras 的危险目标：只读项、普通冲突、Create、其它分区原样', () => {
+  const out = normalizeLegacyDangerItems(fixture)
+  const byId = new Map(out.items.map((i) => [i.id, i]))
+  assert.deepEqual(byId.get('e:structure'), fixture.items[0])
+  assert.deepEqual(byId.get('e:sensitive'), fixture.items[1])
+  assert.deepEqual(byId.get('e:normal'), fixture.items[4])
+  assert.deepEqual(byId.get('c:create'), fixture.items[6])
+  assert.deepEqual(byId.get('s:error'), fixture.items[7])
 })
 
-test('缺省决策恒为「跳过」（用户什么都不做 = 安全的那一边）', () => {
-  const resolutions = defaultDangerResolutions(fixture)
-  assert.deepEqual(resolutions, { 'e:env': 'keepCurrent', 'e:agents': 'keepCurrent' })
-})
-
-test('待确认采纳：只挑「已选写入但还没在弹窗放行」的项', () => {
-  const views = dangerConflicts(fixture)
-  const resolutions: Record<string, string> = { 'e:env': 'useImported', 'e:agents': 'keepCurrent' }
-  const pending = pendingDangerAdoptions(views, (id) => resolutions[id] ?? null, new Set())
-  assert.deepEqual(pending.map((v) => v.itemId), ['e:env'])
-  // 放行过的不再反复问
-  assert.deepEqual(
-    pendingDangerAdoptions(views, (id) => resolutions[id] ?? null, new Set(['e:env'])),
-    [],
-  )
-})
-
-test('弹窗逐条勾选：没勾的退回跳过，勾上的放行', () => {
-  const outcome = resolveDangerAdoptions([
-    { itemId: 'e:env', checked: true },
-    { itemId: 'e:agents', checked: false },
-  ])
-  assert.deepEqual(outcome.adopted, ['e:env'])
-  assert.deepEqual(outcome.reverted, ['e:agents'])
+test('归一不就地改原计划，且二次调用无变化（幂等）', () => {
+  const out = normalizeLegacyDangerItems(fixture)
+  assert.notEqual(out, fixture)
+  assert.equal(fixture.items[2]!.kind, 'Conflict')
+  assert.equal(fixture.items[2]!.severity, 'error')
+  const again = normalizeLegacyDangerItems(out)
+  assert.deepEqual(again, out)
 })
 
 test('空计划/缺省 plan 不炸（结果页可能拿不到计划）', () => {
   assert.deepEqual(readOnlyPlanItems(null), [])
-  assert.deepEqual(dangerConflicts(undefined), [])
-  assert.deepEqual(defaultDangerResolutions(null), {})
+  assert.equal(normalizeLegacyDangerItems(null), null)
 })
 
 test('只读行的文本：有路径用路径，结构问题退回描述（渲染点只包一层 redact）', () => {

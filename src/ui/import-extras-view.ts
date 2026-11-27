@@ -5,20 +5,16 @@
  *  ① `kind:'Error'`：结构上不可写（撞 key / 越 home / 非法名 / 超长 / 链接出界）或敏感文件
  *     （私钥 / 凭据）。适配器在 `analyzeImport` 里已把它们标成 Error，执行侧也永不放行 ——
  *     界面上它们只能**被看见**，不提供任何可写入的开关。
- *  ② （历史兜底）`kind:'Conflict'` + `severity:'error'`：可写但危险（`BOOT_CRITICAL_RELS`、`cordis.patch.yml`、
- *     `.env*`、`.npmrc`、私钥、含 scripts 的插件清单、可执行脚本）。缺省**跳过**，改成写入必须
- *     逐项在 ConfirmDialog 里确认（`r17-view` 的批量面已由 `ConflictCollector.batchEligible` 排除）。
- *     **2026-11-27 起宿主不再产出这类项**：`src/adapters/extras.ts` 的 plan 侧把危险目标降级成
- *     `Update`/`Create` + `severity:'warning'`，写侧也没有第二道确认门。本模块的 `dangerConflicts()`
- *     因此在正常流程里恒为空；保留判定只为让升级前生成、仍留在持久化状态里的旧计划按原样逐项确认，
- *     不静默放行。新代码不要依赖它来拦危险目标。
+ *  ② （已移除）`kind:'Conflict'` + `severity:'error'` 的危险目标不再要求逐项确认：宿主 2026-11-27 起
+ *     把它们降级成 `Create`/`Update` + `severity:'warning'`（`core.extras.dangerousTargetNotice`），写侧
+ *     也没有第二道确认门。旧计划里残留的这类项由 `normalizeLegacyDangerItems()` 就地归一成覆盖项，
+ *     冲突页不会再弹「逐项确认」。
  *  ③ 其余冲突：目标机已有内容，可批量决策 —— 不在本模块的职责内（`ConflictList` 已覆盖）。
  *
- * 为什么分组判定放这里：组件只装配；「哪些项永不写 / 哪些必须逐项确认」是可单测的判定，
- * 且必须与 `src/core/import-gaps.ts` 的分组逐条一致（`import-extras-view.test.ts` 用 parity
+ * 为什么分组判定放这里：组件只装配；「哪些项永不写」「旧计划里的危险目标怎么归一」是可单测的
+ * 判定，且必须与 `src/core/import-gaps.ts` 的分组逐条一致（`import-extras-view.test.ts` 用 parity
  * 断言钉住 `(kind, code)` 序列）。
  */
-import { BOOT_CRITICAL_RELS } from '../core/boot-paths.ts'
 import type { ImportPlan, PlanItem } from '../core/types.ts'
 import type { SectionId } from '../schema/types.ts'
 
@@ -87,83 +83,32 @@ export function readOnlyPlanItems(plan: ImportPlan | null | undefined): ReadOnly
 }
 
 /* ----------------------------------------------------------------------------------
-   ② 危险冲突（Conflict + severity:'error'）—— 缺省跳过、逐项确认
+   ② 旧计划的危险目标 —— 直接按覆盖处理，不再逐项确认
    ---------------------------------------------------------------------------------- */
 
-/** 一个危险目标（缺省不写；改成写入需在 ConfirmDialog 里逐项采纳） */
-export interface DangerConflictView {
-  itemId: string
-  section: SectionId
-  /** 目标 home 相对路径（危险目标的判据就落在这条路径上） */
-  path: string
-  /** 宿主已本地化的原因文本（渲染前过 `redact()`） */
-  description: string
-  /**
-   * 是否启动关键文件（`BOOT_CRITICAL_RELS`：settings / cordis.patch / 凭据）。
-   * 弹窗文案据此分开说：「按原样写入、重启后生效」vs「下次启动或安装时会被执行」。
-   */
-  bootCritical: boolean
-}
-
-/** 计划里的危险目标（缺省跳过面）。 */
-export function dangerConflicts(plan: ImportPlan | null | undefined): DangerConflictView[] {
-  if (plan === null || plan === undefined) return []
-  const out: DangerConflictView[] = []
-  for (const item of plan.items) {
-    if (item.kind !== 'Conflict' || item.severity !== 'error') continue
-    const ref = item.target?.ref
-    if (ref === undefined || ref === '') continue
-    out.push({
-      itemId: item.id,
-      section: item.adapter,
-      path: ref,
-      description: item.description,
-      bootCritical: BOOT_CRITICAL_RELS.includes(ref),
-    })
-  }
-  return out
-}
-
 /**
- * 危险目标的缺省决策（**跳过**）。
+ * 把「升级前生成的计划」里 extras 的危险目标归一成普通覆盖项（纯函数，返回新对象，零 IO）。
  *
- * 为什么要显式落一条 `keepCurrent` 而不是「留空」：冲突页的「下一步」以 `hasUnresolved`
- * 为闸门，留空 = 用户必须为每个危险项点一下才知道它被跳过了；而计划 §3p.1 的口径是
- * 「缺省不写」（用户什么都不做 = 安全的那一边）。显式跳过同时让选择器 footer 的
- * 「将变更 N 项」与真正写入的项一致。
+ * 2026-11-27 起宿主不再产出 `Conflict` + `severity:'error'` 的 extras 项：`src/adapters/extras.ts`
+ * 已把危险目标降级成 `Create`/`Update` + `warning`，写侧也没有第二道确认门。但**旧计划**仍可能留在
+ * 持久化状态里（刷新前拿到的 plan、上一版插件写进 run-store 的副本），那批项会让冲突页要求逐项确认。
+ *
+ * 归一规则：`adapter==='extras'` 且 `kind==='Conflict'` 且 `severity==='error'` →
+ * `kind:'Update'`、`severity:'warning'`、`conflict: undefined` ⇒ 与宿主新口径一致：按备份内容覆盖。
+ *
+ * 敏感文件名（`kind:'Error'`）**不动**：那是「任何决议都不写」的只读项，不是危险目标。
  */
-export function defaultDangerResolutions(plan: ImportPlan | null | undefined): Record<string, 'keepCurrent'> {
-  const out: Record<string, 'keepCurrent'> = {}
-  for (const view of dangerConflicts(plan)) out[view.itemId] = 'keepCurrent'
-  return out
-}
-
-/** 待确认的采纳（用户已选「使用备份」但还没在弹窗里放行的危险项）。 */
-export function pendingDangerAdoptions(
-  views: readonly DangerConflictView[],
-  resolutionOf: (itemId: string) => string | null,
-  confirmed: ReadonlySet<string>,
-): DangerConflictView[] {
-  return views.filter((v) => resolutionOf(v.itemId) === 'useImported' && !confirmed.has(v.itemId))
-}
-
-/** 弹窗里逐条采纳的结果：勾上的保留写入、没勾的退回跳过（计划 §3j 的行内 Checkbox）。 */
-export interface DangerAdoption {
-  itemId: string
-  checked: boolean
-}
-
-export interface DangerAdoptionOutcome {
-  /** 放行的危险项（检测过的写入面） */
-  adopted: string[]
-  /** 退回跳过的危险项 */
-  reverted: string[]
-}
-
-/** 把弹窗里的勾选结果切成「放行 / 退回」两组（纯函数，组件据此调 `collector.resolve`）。 */
-export function resolveDangerAdoptions(adoptions: readonly DangerAdoption[]): DangerAdoptionOutcome {
-  const adopted: string[] = []
-  const reverted: string[] = []
-  for (const a of adoptions) (a.checked ? adopted : reverted).push(a.itemId)
-  return { adopted, reverted }
+export function normalizeLegacyDangerItems(plan: ImportPlan): ImportPlan;
+export function normalizeLegacyDangerItems(plan: null | undefined): null;
+export function normalizeLegacyDangerItems(plan: ImportPlan | null | undefined): ImportPlan | null;
+export function normalizeLegacyDangerItems(plan: ImportPlan | null | undefined): ImportPlan | null {
+  if (plan === null || plan === undefined) return null
+  let touched = false
+  const items = plan.items.map((item) => {
+    if (item.adapter !== 'extras') return item
+    if (item.kind !== 'Conflict' || item.severity !== 'error') return item
+    touched = true
+    return { ...item, kind: 'Update' as const, severity: 'warning' as const, conflict: undefined }
+  })
+  return touched ? { ...plan, items } : plan
 }
