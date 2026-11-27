@@ -536,7 +536,7 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 > - **收录面是排除法**：顶层条目不在其它分区的静态根 / `profiles` / `node_modules` 等结构性噪声里，且不是凭据形态（`isSensitiveHomeRel`）、通过严格路径规则，才归本分区（`src/adapters/extras.ts:71`）。
 > - **链接不进包**：符号链接与 junction 只记 `{path, target}` 进 `meta/extras/symlinks.json`，内容绝不复制（`src/adapters/extras.ts:203-232`）。
 > - **预算剔除必须可见**：单元原子剔除（一个顶层条目内任一文件超限则整块不带），逐条记进 `meta/extras/excluded.json` 并合并进 `manifest.extrasSkipped`（`src/core/exporter.ts:474-475`、`:545`）。
-> - **导入侧缺省不覆盖**：目标已存在时，内容相同则跳过（`sameContent`），否则不写；危险目标（启动关键文件、可执行面、带 `scripts` 的插件清单）必须**逐项确认**（`decidedBy:'item'`）后才写；敏感文件名任何决议都不写（`src/adapters/extras.ts:671-720`、`:772`）。
+> - **导入侧缺省不覆盖**：目标已存在、内容不同且未裁决时不写（`sameContent` 跳过 / `existingTargetSkipped` 告警）；**危险目标（启动关键文件、可执行面、带 `scripts` 的插件清单）不再要求逐项确认**（2026-11-27 起）：本机没有即 `Create`、本机不同即 `Update`，风险只写进 `severity:'warning'` 与描述，写侧没有第二道确认门；敏感文件名任何决议都不写（`src/adapters/extras.ts` 的 `analyzeImport` 危险目标分支与 `applyItem` ④）。
 
 > **计数说明（必须读，否则会数错）**：`SectionId` 共 **19** 个（`src/schema/types.ts`）。其中：
 > - `secrets` **没有 adapter**、没有 JSON 载荷、不参与 adapter 循环，其产物由 exporter 直接写（`src/core/exporter.ts`）。

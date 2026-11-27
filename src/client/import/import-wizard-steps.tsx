@@ -264,6 +264,10 @@ export function ConflictsStage(props: {
    * 危险目标 = `Conflict` + `severity:'error'`：**缺省跳过**，改成写入必须逐项确认（§3p.1）。
    * 这里在挂载时就把缺省决策显式落下 —— 冲突页的「下一步」以 `hasUnresolved` 为闸门，
    * 留空会让用户被迫为每个危险项点一下才知道它被跳过了；而「什么都不做 = 安全的那一边」。
+   *
+   * 2026-11-27 起宿主把它们降级成 `Update` + `warning`（`core.extras.dangerousTargetNotice`），
+   * 冲突页不再出现这些行 ⇒ `dangerViews` 通常为空。留着这套分支只为旧计划（升级前生成、
+   * 仍留在持久化状态里）还能照旧逐项确认。
    */
   const dangerViews = dangerConflicts(plan)
   useEffect(() => {

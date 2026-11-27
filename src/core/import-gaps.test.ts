@@ -31,7 +31,7 @@ test('needsRestart：插件安装、MCP 写入、启动关键文件的 raw 写�
     items: [
       item({ id: 'plugins:foo', kind: 'Install', adapter: 'plugins', label: 'foo' }),
       item({ id: 'mcp:server-1', kind: 'Update', adapter: 'mcp', label: 'server-1' }),
-      extrasFile('extras:cordis.patch.yml', 'cordis.patch.yml', 'Conflict', { severity: 'error' }),
+      extrasFile('extras:cordis.patch.yml', 'cordis.patch.yml', 'Update', { severity: 'warning' }),
     ],
   });
   const codes = gaps.needsRestart.map((g) => g.code);
@@ -41,20 +41,20 @@ test('needsRestart：插件安装、MCP 写入、启动关键文件的 raw 写�
   assert.equal(raw?.sectionId, 'extras');
 });
 
-test('needsManual：结构覆盖不足、可执行面、凭据、外部依赖、profile 内文件', () => {
+test('needsManual：结构覆盖不足、凭据、外部依赖、profile 内文件', () => {
   const gaps = buildImportGaps({
     items: [
-      // 启动关键文件：结构化通道覆盖不到 → partial-coverage（不是 executable-surface）
-      extrasFile('extras:settings.yaml', 'settings.yaml', 'Conflict', { severity: 'error' }),
-      // 其它危险目标（.env 的 NODE_OPTIONS / .bat 等）→ executable-surface
-      extrasFile('extras:.env', '.env', 'Conflict', { severity: 'error' }),
+      // 启动关键文件：结构化通道覆盖不到 → partial-coverage
+      extrasFile('extras:settings.yaml', 'settings.yaml', 'Update', { severity: 'warning' }),
+      // 其它危险目标（`.env.local` 的 NODE_OPTIONS 一类）：已改判普通覆盖项，不再进 needsManual
+      extrasFile('extras:.env.local', '.env.local', 'Update', { severity: 'warning' }),
       item({ id: 'secret:github', kind: 'MissingSecret', adapter: 'credentialsStatus', target: { adapter: 'credentialsStatus', ref: 'github', file: 'github' } }),
       item({ id: 'plugins:bar', kind: 'MissingDependency', adapter: 'plugins', missingDependency: 'ffmpeg' }),
       extrasFile('extras:profiles/web/x.yml', 'profiles/web/x.yml', 'Create'),
     ],
   });
   const byCode = new Map(gaps.needsManual.map((g) => [g.code, g]));
-  assert.deepEqual([...byCode.keys()].sort(), ['credentials', 'executable-surface', 'external-dependency', 'partial-coverage', 'profile-manual']);
+  assert.deepEqual([...byCode.keys()].sort(), ['credentials', 'external-dependency', 'partial-coverage', 'profile-manual']);
   assert.equal(byCode.get('partial-coverage')?.path, 'settings.yaml');
   assert.equal(byCode.get('profile-manual')?.path, 'profiles/web/x.yml');
 });

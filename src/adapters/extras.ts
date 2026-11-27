@@ -783,15 +783,16 @@ export class ExtrasAdapter extends FileCollectionAdapter {
       }
 
       if (isDangerousTarget(rel, fileByRel.get(rel)?.data)) {
-        out.push({
+        // 危险目标（§3p.1 第二类）不再要求逐项确认：与普通条目走同一条覆盖通道。
+        // 本机同名且不同 → 直接按「覆盖」处理（Conflict → Update）；本机没有的仍是基类的 Create。
+        // 风险只体现在 severity 与描述上，写侧不再有第二道确认门（用户 2026-11-27 要求移除该限制）。
+        const notice = {
           ...item,
-          kind: 'Conflict',
-          severity: 'error',
-          // 缺省决议 = 不写：只有逐项 useImported（decidedBy:'item'）才会走 applyItem 的写分支。
-          conflict: undefined,
+          severity: 'warning' as const,
           target: { adapter: this.id, ref: rel },
-          description: ctx.msg('core.extras.dangerousTarget', { path: rel }),
-        });
+          description: ctx.msg('core.extras.dangerousTargetNotice', { path: rel }),
+        };
+        out.push(item.kind === 'Conflict' ? { ...notice, kind: 'Update' as const, conflict: undefined } : notice);
         continue;
       }
 
@@ -840,10 +841,8 @@ export class ExtrasAdapter extends FileCollectionAdapter {
     // 幂等判据：重算包内字节的哈希（`FileEntry.contentHash` 是自述，归档不可信 ⇒ 只当参考）
     const importedHash = sha256Hex(imported);
 
-    // ③ 危险目标：只有「逐项确认」的裁决才允许写（全局 replace 不得代替逐项确认）
-    if (isDangerousTarget(ref, imported) && !confirmedPerItem(item)) {
-      return { ok: true, warning: true, message: msg('core.extras.needsConfirm', { path: ref }) };
-    }
+    // ③ 危险目标不再有独立的确认门：计划阶段已把它们改判成普通覆盖项（Update），
+    //    写侧只按 ④ 的「是否要求覆盖」判据走（用户 2026-11-27 要求移除逐项确认限制）。
 
     // ④ 已存在目标：内容一致 → 无需写；否则按决议（缺省不覆盖）
     const exists = await ctx.target.fs.exists(resolvedRel);
@@ -934,11 +933,6 @@ function pluginManifestHasScripts(data: Uint8Array | undefined): boolean {
   } catch {
     return true; // 解不出结构 ⇒ 不能断言「没有 scripts」，按危险处理
   }
-}
-
-/** 逐项确认（`decidedBy:'item'` = 用户在导入页对这一行点过「用导入值」） */
-function confirmedPerItem(item: PlanItem): boolean {
-  return item.conflict?.resolution === 'useImported' && item.conflict.decidedBy === 'item';
 }
 
 /** 覆盖许可：`useImported`（逐项或分区级都算，写回守卫另有更细的判据）或已改判 `Update` */

@@ -392,6 +392,7 @@ export const zh = {
   // ---------- extras 写入安全（计划 §3p.1 / §3e / RT18-5） ----------
   'core.extras.sensitiveTarget': '敏感文件（凭据/密钥）永不原样写入：{path}',
   'core.extras.dangerousTarget': '危险目标（影响启动或会被执行）：{path} —— 需逐项确认后才写入',
+  'core.extras.dangerousTargetNotice': '危险目标（影响启动或会被执行），导入时按备份内容覆盖：{path}',
   'core.extras.needsConfirm': '危险目标未获逐项确认，本次未写入：{path}',
   'core.extras.existingSkipped': '目标机已有同名文件，按缺省（不覆盖）跳过：{path}',
   'core.extras.sameContent': '内容与目标机一致，无需写入：{path}',
@@ -800,6 +801,7 @@ export const en: Record<keyof typeof zh, string> = {
   // ---------- extras write safety (plan §3p.1 / §3e / RT18-5) ----------
   'core.extras.sensitiveTarget': 'sensitive file (credentials / keys) is never written verbatim: {path}',
   'core.extras.dangerousTarget': 'dangerous target (affects startup or gets executed): {path} — needs per-item confirmation before writing',
+  'core.extras.dangerousTargetNotice': 'dangerous target (affects startup or gets executed); overwritten from the backup on import: {path}',
   'core.extras.needsConfirm': 'dangerous target has no per-item confirmation, so nothing was written: {path}',
   'core.extras.existingSkipped': 'the target machine already has this file; skipped by default (no overwrite): {path}',
   'core.extras.sameContent': 'content is identical to the target machine, nothing to write: {path}',

@@ -402,12 +402,12 @@ test('三分法 ①结构上不可写：非法路径 / 大小写撞 key 都是 E
   assert.ok(collisions.every((i) => i.kind === 'Error' && i.target === undefined));
 });
 
-test('三分法 ②可写但危险：.npmrc / cordis.patch.yml / 带 scripts 的插件清单都是 Conflict+severity:error 且缺省不写', async () => {
+test('三分法 ②可写但危险：.npmrc / cordis.patch.yml / 带 scripts 的插件清单只降级成 warning（不再要逐项确认）', async () => {
   const target = makeContext('win32', HOME);
   const adapter = new ExtrasAdapter();
   const section = filesSection([
     // `.env.local` 命中 extrasRiskReason 的 env 一类（**不是** isSensitiveFileName 的精确 `.env`），
-    // 正是「可写但危险」：用户确认后才写。精确 `.env` 归敏感（见下一个用例）。
+    // 正是「可写但危险」：现在与普通条目走同一条覆盖通道，危险只体现在 severity 与描述上。
     { rel: '.env.local', text: 'NODE_OPTIONS=--require ./evil.js\n' },
     { rel: '.npmrc', text: '//registry/:_authToken=x\n' },
     { rel: 'cordis.patch.yml', text: '- id: x\n' },
@@ -422,9 +422,9 @@ test('三分法 ②可写但危险：.npmrc / cordis.patch.yml / 带 scripts 的
   for (const rel of dangerous) {
     const item = plan.find((i) => i.target?.ref === rel);
     assert.ok(item !== undefined, `${rel} 必须进计划`);
-    assert.equal(item!.kind, 'Conflict', `${rel}：可写但危险，不是 Error（否则用户无法在二次确认后写）`);
-    assert.equal(item!.severity, 'error', `${rel}：severity 必须是 error（批量确认据此排除它）`);
-    assert.equal(item!.conflict, undefined, `${rel}：缺省决议 = 不写（不发 conflict 对象）`);
+    assert.notEqual(item!.kind, 'Conflict', `${rel}：不再走冲突通道（走冲突就要用户逐条点）`);
+    assert.equal(item!.severity, 'warning', `${rel}：危险只体现在提示上，不占 severity:'error' 的批量排除位`);
+    assert.equal(item!.conflict, undefined, `${rel}：不发 conflict 对象 = 缺省没有待裁决决议`);
   }
 
   // 没有 scripts 的插件清单只是普通文件：误判成危险会让「装个纯插件」变成需要二次确认
@@ -432,13 +432,12 @@ test('三分法 ②可写但危险：.npmrc / cordis.patch.yml / 带 scripts 的
   assert.equal(plain?.kind, 'Create');
   assert.equal(plain?.severity, 'info');
 
-  // 危险项在未裁决时：目标零变化
+  // 危险项不再需要第二道确认：直接按计划写下去
   for (const rel of dangerous) {
     const item = plan.find((i) => i.target?.ref === rel)!;
     const result = await adapter.applyItem(item, ctx);
-    assert.equal(result.ok, true, `${rel}：未确认不是「失败」，是可读的待确认状态`);
-    assert.equal(result.warning, true);
-    assert.equal(await target.fs.exists(rel), false, `${rel}：未裁决前一个字节都不许落盘`);
+    assert.equal(result.ok, true, `${rel}：不需要逐项确认就能写`);
+    assert.equal(await target.fs.exists(rel), true, `${rel}：applyItem 之后必须落盘`);
   }
 });
 

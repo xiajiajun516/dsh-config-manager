@@ -38,13 +38,13 @@ const corpus: PlanItem[] = [
   item({ id: 'e:sensitive', kind: 'Error', severity: 'error', target: { adapter: 'extras', ref: 'nested/secrets.yaml' } }),
   // 1c) 非 extras 的 Error：两边都不产缺口（敏感判定只有宿主能做）
   item({ id: 'c:error', adapter: 'providers', kind: 'Error', severity: 'error' }),
-  // 2) 危险目标：启动关键但非 raw write（.env / AGENTS.md）
-  item({ id: 'e:env', severity: 'error', target: { adapter: 'extras', ref: '.env' } }),
-  item({ id: 'e:agents', severity: 'error', target: { adapter: 'extras', ref: 'AGENTS.md' } }),
-  // 2b) 危险目标：启动关键且 raw write（cordis.patch.yml）
-  item({ id: 'e:cordis', severity: 'error', target: { adapter: 'extras', ref: 'cordis.patch.yml' } }),
-  // 2c) 可执行面（非启动关键）
-  item({ id: 'e:ps1', severity: 'error', target: { adapter: 'extras', ref: 'tools/run.ps1' } }),
+  // 2) 启动关键文件（.env / AGENTS.md）：已改判普通覆盖项（Update）⇒ 只产 raw-write
+  item({ id: 'e:env', kind: 'Update', severity: 'warning', target: { adapter: 'extras', ref: '.env' } }),
+  item({ id: 'e:agents', kind: 'Update', severity: 'warning', target: { adapter: 'extras', ref: 'AGENTS.md' } }),
+  // 2b) 启动关键且 raw write（cordis.patch.yml）⇒ raw-write + partial-coverage
+  item({ id: 'e:cordis', kind: 'Update', severity: 'warning', target: { adapter: 'extras', ref: 'cordis.patch.yml' } }),
+  // 2c) 非启动关键的危险目标：不再进缺口清单（用户 2026-11-27 要求移除逐项确认）
+  item({ id: 'e:ps1', kind: 'Update', severity: 'warning', target: { adapter: 'extras', ref: 'tools/run.ps1' } }),
   // 3) 普通冲突：目标机已存在且未覆盖
   item({ id: 'e:existing', severity: 'info', target: { adapter: 'extras', ref: 'notes/readme.md' } }),
   // 4) plugins/ 下写入：需重新安装
@@ -91,11 +91,11 @@ test('组内排序：error → warning → info，再按路径（与 core 同口
   const view = buildImportGapsView({
     items: [
       item({ id: 'a', severity: 'info', target: { adapter: 'extras', ref: 'z-notes.md' } }),
-      item({ id: 'b', severity: 'error', target: { adapter: 'extras', ref: 'b-run.ps1' } }),
-      item({ id: 'c', severity: 'error', target: { adapter: 'extras', ref: 'a-run.ps1' } }),
+      item({ id: 'b', kind: 'Update', severity: 'warning', target: { adapter: 'extras', ref: 'settings.yaml' } }),
+      item({ id: 'c', kind: 'Update', severity: 'warning', target: { adapter: 'extras', ref: 'cordis.patch.yml' } }),
     ],
   })
-  assert.deepEqual(view.needsManual.map((i) => i.path), ['a-run.ps1', 'b-run.ps1'])
+  assert.deepEqual(view.needsManual.map((i) => i.path), ['cordis.patch.yml', 'settings.yaml'])
   assert.deepEqual(view.skipped.map((i) => i.path), ['z-notes.md'])
 })
 

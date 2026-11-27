@@ -102,23 +102,20 @@ export function buildImportGapsView(input: { items: readonly PlanItem[] }): Impo
       continue
     }
 
-    // 2) 危险目标（§3p.1 第二类）：缺省不写 → 写下去就是启动/安装时执行。
-    if (isExtras && item.kind === 'Conflict' && item.severity === 'error' && ref !== undefined) {
-      if (BOOT_CRITICAL_REFS.includes(ref)) {
-        needsRestart.push({
-          kind: 'needsRestart', code: 'raw-write', severity: 'warning',
+    // 2) 启动关键文件：§3p.1 第二类已由适配器改判成普通覆盖项（Update），不再需要人逐条定；
+    //    仍要重启（裸写绕过 revision 通道），且结构化通道覆盖不到它的 revision。
+    if (isExtras && (item.kind === 'Create' || item.kind === 'Update') && ref !== undefined
+      && BOOT_CRITICAL_REFS.includes(ref)) {
+      needsRestart.push({
+        kind: 'needsRestart', code: 'raw-write', severity: 'warning',
+        path: ref, itemId: item.id, sectionId: item.adapter,
+      })
+      if (RAW_WRITE_RELS.includes(ref)) {
+        needsManual.push({
+          kind: 'needsManual', code: 'partial-coverage', severity: 'error',
           path: ref, itemId: item.id, sectionId: item.adapter,
         })
       }
-      needsManual.push(RAW_WRITE_RELS.includes(ref)
-        ? {
-          kind: 'needsManual', code: 'partial-coverage', severity: 'error',
-          path: ref, itemId: item.id, sectionId: item.adapter,
-        }
-        : {
-          kind: 'needsManual', code: 'executable-surface', severity: 'error',
-          path: ref, itemId: item.id, sectionId: item.adapter,
-        })
       continue
     }
 

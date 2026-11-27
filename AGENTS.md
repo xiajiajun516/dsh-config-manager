@@ -126,7 +126,7 @@
 - **附件只挂在会话行下，分区行本身不渲染**：导出请求按「哪些对话被勾选」推导附件白名单（`buildExportRequest`），孤儿对象永不入包；引用面缓存键 `mtime+size`（判据 → 同一份证据的 G5/G6 节）。
 - **导入前逐条比对六态**：事件行比对前 JSON 键排序 + `cwd` 值归一成 `<cwd>`（否则跨机必误判 diverged）；解不出 → `skipped`/`unreadable`，绝不猜 `new`，覆盖暴露必须报数。
 - **归档 / 置顶 / 工作区顺序都交给宿主**：两个集合按被选工作区的 `sessionIds` 收窄，缺字段的老包绝不做对应动作（不「对齐成空集」）；置顶必须倒序调用（宿主前插）且归档优先；无能力只告警（判据 → `docs/evidence/sessions-import-export.md` 置顶节）。
-- **`extras` 导入缺省不覆盖、危险目标须逐项确认、敏感文件名任何决议不写**：判据 → `docs/evidence/coverage-audit.md` §5–§6。
+- **`extras` 导入缺省不覆盖、危险目标只标 `warning`（2026-11-27 起不再逐项确认）、敏感文件名任何决议不写**：判据 → `docs/evidence/coverage-audit.md` §5–§6。
 
 ### Profile / 插件数据 / 打包
 - **DSH 没有「默认 / 下次启动 profile」状态**：只由启动参数决定，不写 `<dataDir>/next-profile`。

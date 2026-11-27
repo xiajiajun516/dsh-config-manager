@@ -147,6 +147,30 @@ junction 曾被当成真实目录整棵复制，于是它先撞上条目数上�
 `manifest.extrasSkipped` 的校验是**宽容**的：非数组 / 字段类型不对只产出一条 `warning`（`path` 恒为
 `'extrasSkipped'`），**绝不拒绝包**（`src/schema/manifest.ts:118-152`）。
 
+### 4.5 导入侧「危险目标」：只标 warning，不再逐项确认
+
+`extras` 的「危险目标」= 启动关键文件（`BOOT_CRITICAL_RELS`：`settings.yaml` / `settings.json` /
+`cordis.patch.yml` / `.env` / `AGENTS.md`）+ 可执行面（`extrasRiskReason()`：`.env*` / `.npmrc` / 私钥 /
+脚本 / 带 `scripts` 的插件清单）+ `plugins/<name>/package.json` 内含 `scripts`。
+
+| 阶段 | 2026-11-27 之前 | 现在 |
+|---|---|---|
+| 计划（`analyzeImport`） | 强制改写成 `kind:'Conflict'` + `severity:'error'` + `conflict:undefined` ⇒ 冲突页每行都带「需逐项确认」，批量按钮按 `severity!=='error'` 排除它们 | 保持基类的 `Create`/`Update`，只把 `severity` 降成 `'warning'`、描述换成 `core.extras.dangerousTargetNotice`；不发 `conflict` 对象 ⇒ 冲突页不出这些行 |
+| 写侧（`applyItem`） | 第二道门 `confirmedPerItem()`（要求 `conflict.resolution==='useImported'` 且 `decidedBy==='item'`），不满足即零写入 | 没有第二道门，只按既有 ④ 判据走：目标已存在、内容不同、又没要求覆盖 ⇒ 跳过并告警；其余照写 |
+| 缺口清单 | boot-critical → `raw-write` +（`RAW_WRITE_RELS` ? `partial-coverage` : `executable-surface`） | 只有 boot-critical 产 `raw-write`（`RAW_WRITE_RELS` 再多一条 `partial-coverage`）；`executable-surface` 不再产出 |
+
+依据：用户 2026-11-27 明确要求「移除导入过程中需要逐项确认的限制」。裁决口径是「风险已知、只做提示」——
+危险目标的字节按备份内容覆盖；导入前的强制快照与结果页回滚仍覆盖这批写入，所以不留不可逆面。
+
+判据是单一实现、两侧同构（parity 由测试钉住）：`src/adapters/extras.ts` 的 `analyzeImport` 危险目标分支
+与 `applyItem` ③ 注释；`src/core/import-gaps.ts` 与 `src/ui/import-gaps-view.ts` 的第 2 分支都要求
+`adapter==='extras'` + `kind ∈ {Create, Update}` + `ref ∈ BOOT_CRITICAL_RELS`。
+
+覆盖的测试（`node --test`）：`src/adapters/extras.test.ts`（三分法 ②：降级 warning + 直接落盘）、
+`src/core/import-gaps.test.ts`（needsManual 分组不再含 `executable-surface`）、
+`src/ui/import-gaps-view.test.ts`（core/视图 parity + 组内排序）、
+`tests/conformance/extras-roundtrip.test.ts` EX-05（默认写入、缺口码只留 raw-write/partial-coverage、回滚删回原状）。
+
 ## 5. `extras` 与 `pluginData` 的收录面差异（两个都叫「文件」，判据完全不同）
 
 | 维度 | `extras` | `pluginData` / `pluginAssets` |

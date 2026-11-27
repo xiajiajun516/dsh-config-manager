@@ -418,7 +418,7 @@ test('EX-04 永久不可写：kind=Error 的计划项在导入后目标盘面零
   });
 });
 
-test('EX-05 危险目标逐项确认：默认跳过零写入、逐项确认后写入、回滚删回原状', async () => {
+test('EX-05 危险目标不再逐项确认：默认按计划写入、缺口清单只留 raw-write / partial-coverage、回滚删回原状', async () => {
   await withTmp(async (dir) => {
     // 真实导出：settings.json 是「未归属顶层条目」且命中 BOOT_CRITICAL_RELS
     const src = await makeHome(SRC_HOME, { 'settings.json': '{"raw":"from-source"}\n', 'notes/a.md': '# a\n' });
@@ -440,27 +440,24 @@ test('EX-05 危险目标逐项确认：默认跳过零写入、逐项确认后�
     const dangerous = ['settings.json', 'cordis.patch.yml', 'plugins/risk-plugin/package.json', '.env.local'];
     const safe = ['notes/a.md', 'plugins/plain-plugin/package.json'];
 
-    // —— 未逐项确认：零写入 ——
+    // —— 不再需要逐项确认：危险项与普通条目走同一条覆盖通道 ——
     const dst = await makeHome(DST_HOME, {});
     const { importer } = harnessFor(dst);
     const plan = await importer.createImportPlan(zipPath, DECISIONS);
     for (const rel of dangerous) {
       const item = itemOf(plan.items, `extras:${rel}`);
-      assert.equal(item.kind, 'Conflict', `${rel} 必须是「可写但危险」的 Conflict`);
-      assert.equal(item.severity, 'error', `${rel} 必须带 error 严重度（缺省不写）`);
-      assert.equal(item.conflict, undefined, `${rel} 不得自带裁决（必须逐项确认）`);
+      assert.equal(item.kind, 'Create', `${rel} 目标机没有 ⇒ Create（不再走冲突通道）`);
+      assert.equal(item.severity, 'warning', `${rel} 危险只体现在严重度与描述上`);
+      assert.equal(item.conflict, undefined, `${rel} 不得自带待裁决决议`);
     }
     // 负向对照：同一个 plugins/ 下没有 scripts 的清单是普通条目 ⇒ 证明判据是 scripts 而不是路径
     assert.equal(itemOf(plan.items, 'extras:plugins/plain-plugin/package.json').kind, 'Create');
 
     const result = await importer.executeImportPlan(zipPath, plan, { confirm: true });
-    for (const rel of dangerous) {
-      assert.equal(await dst.fs.exists(rel), false, `${rel} 未确认时绝不写`);
+    for (const rel of [...dangerous, ...safe]) {
+      assert.equal(await dst.fs.exists(rel), true, `${rel} 必须写入（不需要逐项确认）`);
     }
-    for (const rel of safe) {
-      assert.equal(await dst.fs.exists(rel), true, `${rel} 是普通条目，必须写`);
-    }
-    assert.equal(result.needsRestart, false, '什么都没按原样写 ⇒ 不需要重启');
+    assert.equal(result.needsRestart, true, '按原样写了启动关键文件 ⇒ 必须提示重启');
 
     // 缺口清单：启动关键文件同时产 partial-coverage（结构化分区只盖住一部分）+ raw-write（需重启）
     const gaps = buildImportGaps({
@@ -472,31 +469,31 @@ test('EX-05 危险目标逐项确认：默认跳过零写入、逐项确认后�
     assert.deepEqual(rawWrite.sort(), ['cordis.patch.yml', 'settings.json']);
     const partialCoverage = gaps.needsManual.filter((gap) => gap.code === 'partial-coverage').map((gap) => gap.path);
     assert.deepEqual(partialCoverage.sort(), ['cordis.patch.yml', 'settings.json']);
-    const executable = gaps.needsManual.filter((gap) => gap.code === 'executable-surface').map((gap) => gap.path);
-    assert.deepEqual(executable.sort(), ['.env.local', 'plugins/risk-plugin/package.json']);
+    const executable = gaps.needsManual.filter((gap) => gap.code === 'executable-surface');
+    assert.equal(executable.length, 0, '危险目标改判普通覆盖项后不再产可执行面缺口（用户 2026-11-27 要求）');
 
     // —— 逐项确认：只写被点名的那两项 ——
     const dst2 = await makeHome(DST_HOME_2, {});
     const second = harnessFor(dst2);
+    // 危险项已不在冲突通道里：显式 useImported 也没有冲突对象可落（写就是写）
     const confirmed: ImportDecisions = {
       strategy: 'merge',
       resolutions: { 'extras:settings.json': 'useImported', 'extras:cordis.patch.yml': 'useImported' },
       pathMappings: [],
     };
     const plan2 = await second.importer.createImportPlan(zipPath, confirmed);
-    assert.equal(itemOf(plan2.items, 'extras:settings.json').kind, 'Update');
-    assert.equal(itemOf(plan2.items, 'extras:settings.json').conflict?.decidedBy, 'item');
-    assert.equal(itemOf(plan2.items, 'extras:.env.local').kind, 'Conflict', '没被点名的危险项仍然不写');
-    // 全局 replace 不得代替逐项确认（写回守卫只看 decidedBy:'item'）
+    assert.equal(itemOf(plan2.items, 'extras:settings.json').kind, 'Create', '危险项没有冲突对象 ⇒ 决议不改变形态');
+    assert.equal(itemOf(plan2.items, 'extras:settings.json').conflict?.decidedBy, undefined);
+    assert.equal(itemOf(plan2.items, 'extras:.env.local').kind, 'Create', '未被点名的危险项照常按计划写入');
+    // 全局 replace 也不改变它（危险项不在冲突通道里，策略无处作用）
     const replacePlan = await second.importer.createImportPlan(zipPath, { ...confirmed, strategy: 'replace', resolutions: {} });
-    assert.equal(itemOf(replacePlan.items, 'extras:settings.json').kind, 'Update');
-    assert.equal(itemOf(replacePlan.items, 'extras:settings.json').conflict?.decidedBy, undefined, 'replace 不是逐项确认');
+    assert.equal(itemOf(replacePlan.items, 'extras:settings.json').kind, 'Create');
 
     const result2 = await second.importer.executeImportPlan(zipPath, plan2, { confirm: true });
     assert.equal(decode(await dst2.fs.readFile('settings.json')), '{"raw":"from-source"}\n');
     assert.equal(decode(await dst2.fs.readFile('cordis.patch.yml')), '- id: injected\n');
     assert.equal(result2.needsRestart, true, '按原样写启动关键文件 ⇒ 必须提示重启');
-    assert.equal(await dst2.fs.exists('.env.local'), false, '未被点名的危险项仍然零写入');
+    assert.equal(await dst2.fs.exists('.env.local'), true, '未被点名的危险项也照常写入');
 
     // —— 回滚：本次新建的文件必须消失（回到导入前原状） ——
     const snapshotId = result2.snapshotId;

@@ -187,25 +187,20 @@ export function buildImportGaps(input: ImportGapsInput): ImportGaps {
       continue;
     }
 
-    // 2) 危险目标（§3p.1 第二类）：默认不写 → 人必须决定。
-    if (isExtras && item.kind === 'Conflict' && item.severity === 'error' && ref !== undefined) {
-      if (BOOT_CRITICAL_RELS.includes(ref)) {
-        // D4：启动关键文件按原样写（绕过 revision 通道）→ 需重启才生效。
-        needsRestart.push({
-          kind: 'needsRestart', code: 'raw-write', severity: 'warning',
-          text: msg('core.gaps.restart.rawWrite', { path: ref }), path: ref, itemId: item.id, sectionId: item.adapter,
-        });
-      }
-      // 结构化通道覆盖不到的 / 会在下次启动或安装时被执行的，都必须有人来定。
-      needsManual.push(isBootCriticalRawWrite(ref)
-        ? {
+    // 2) 启动关键文件：§3p.1 第二类已由适配器改判成普通覆盖项（`Update`），不再需要人逐条定；
+    //    仍要重启（裸写绕过 revision 通道），且结构化通道覆盖不到它的 revision。
+    if (isExtras && ref !== undefined && (item.kind === 'Create' || item.kind === 'Update')
+      && BOOT_CRITICAL_RELS.includes(ref)) {
+      needsRestart.push({
+        kind: 'needsRestart', code: 'raw-write', severity: 'warning',
+        text: msg('core.gaps.restart.rawWrite', { path: ref }), path: ref, itemId: item.id, sectionId: item.adapter,
+      });
+      if (isBootCriticalRawWrite(ref)) {
+        needsManual.push({
           kind: 'needsManual', code: 'partial-coverage', severity: 'error',
           text: msg('core.gaps.restart.partialCoverage', { path: ref }), path: ref, itemId: item.id, sectionId: item.adapter,
-        }
-        : {
-          kind: 'needsManual', code: 'executable-surface', severity: 'error',
-          text: msg('core.gaps.manual.executableSurface', { path: ref }), path: ref, itemId: item.id, sectionId: item.adapter,
         });
+      }
       continue;
     }
 

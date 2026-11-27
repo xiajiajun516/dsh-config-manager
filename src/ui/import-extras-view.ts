@@ -5,9 +5,13 @@
  *  ① `kind:'Error'`：结构上不可写（撞 key / 越 home / 非法名 / 超长 / 链接出界）或敏感文件
  *     （私钥 / 凭据）。适配器在 `analyzeImport` 里已把它们标成 Error，执行侧也永不放行 ——
  *     界面上它们只能**被看见**，不提供任何可写入的开关。
- *  ② `kind:'Conflict'` + `severity:'error'`：可写但危险（`BOOT_CRITICAL_RELS`、`cordis.patch.yml`、
+ *  ② （历史兜底）`kind:'Conflict'` + `severity:'error'`：可写但危险（`BOOT_CRITICAL_RELS`、`cordis.patch.yml`、
  *     `.env*`、`.npmrc`、私钥、含 scripts 的插件清单、可执行脚本）。缺省**跳过**，改成写入必须
  *     逐项在 ConfirmDialog 里确认（`r17-view` 的批量面已由 `ConflictCollector.batchEligible` 排除）。
+ *     **2026-11-27 起宿主不再产出这类项**：`src/adapters/extras.ts` 的 plan 侧把危险目标降级成
+ *     `Update`/`Create` + `severity:'warning'`，写侧也没有第二道确认门。本模块的 `dangerConflicts()`
+ *     因此在正常流程里恒为空；保留判定只为让升级前生成、仍留在持久化状态里的旧计划按原样逐项确认，
+ *     不静默放行。新代码不要依赖它来拦危险目标。
  *  ③ 其余冲突：目标机已有内容，可批量决策 —— 不在本模块的职责内（`ConflictList` 已覆盖）。
  *
  * 为什么分组判定放这里：组件只装配；「哪些项永不写 / 哪些必须逐项确认」是可单测的判定，
