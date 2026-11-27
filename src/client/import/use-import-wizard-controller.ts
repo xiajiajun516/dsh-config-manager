@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ConflictCollector } from '../../ui/conflict-view.ts'
+import { normalizeLegacyDangerItems } from '../../ui/import-extras-view.ts'
 import type { FlowPhase } from '../../ui/flow.ts'
 import { applicablePathIssues, importFlowFlags, importPreviewStageAfter, nextImportPhase, type ImportFlowInputs } from '../../ui/import-wizard.ts'
 import {
@@ -456,10 +457,13 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
 
   /** 进入 conflicts 阶段（先创建 collector） */
   const enterConflicts = (): void => {
-    // Phase 2：基于**裁剪后**的计划 —— 用户没勾的项不该把他拖进冲突解决
-    const plan = selectedPlan
+    // Phase 2：基于**裁剪后**的计划 —— 用户没勾的项不该把他拖进冲突解决。
+    // 旧计划（升级前生成的那份，可能还在持久化状态里）在这里就地归一：extras 的危险目标改判成
+    // 普通覆盖项。不归一的话，冲突页还会把这些行摆出来（逐项确认弹窗已随 2026-11-27 删除，
+    // 留下来只会是没法再走通的红字行）。见 src/ui/import-extras-view.ts 的同名函数。
+    const plan = normalizeLegacyDangerItems(selectedPlan)
     if (plan !== null && imp.conflictCollector === null) {
-      runStore.patch({ import: { conflictCollector: new ConflictCollector(plan) } })
+      runStore.patch({ import: { plan, conflictCollector: new ConflictCollector(plan) } })
     }
     setPhase('conflicts')
   }
