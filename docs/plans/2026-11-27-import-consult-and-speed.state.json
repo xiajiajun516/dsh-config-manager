@@ -1,0 +1,66 @@
+{
+  "slug": "2026-11-27-import-consult-and-speed",
+  "phase": "EXECUTE",
+  "rounds": { "redteam": 2, "audit": 0, "adversarial": 0 },
+  "decisions": [
+    { "id": "DEC-1", "topic": "咨询独立性", "choice": "A+B：保留独立解析，修限额并把解析失败拆成专属 issue", "by": "user" },
+    { "id": "DEC-2", "topic": "速度目标", "choice": "全面提速，含 zip 工具层与 analyzer 内部", "by": "user" },
+    { "id": "DEC-3", "topic": "改动深度", "choice": "允许改 src/utils/zip.ts 与 src/core/analyzer.ts 内部结构", "by": "user" },
+    { "id": "DEC-4", "topic": "T3 方案", "choice": "方案 B：integrity 移进 analyzeBundleWith 与 extract 合并，删掉 Bundle 缓存放行（RT-18）", "by": "lead" }
+  ],
+  "findings": [
+    { "id": "RT-1", "phase": "redteam", "severity": "blocker", "status": "accepted", "fix": "T0 修 run-store 棘轮；ACC-4 基线改 6467/1 fail；R-7 棘轮约束" },
+    { "id": "RT-2", "phase": "redteam", "severity": "blocker", "status": "accepted", "fix": "ACC-6 改仓库内脚本 + 固定 JSON 契约" },
+    { "id": "RT-3", "phase": "redteam", "severity": "blocker", "status": "accepted", "fix": "T1#1 文件后端 + 流式化；T1#3 读超时；ACC-7 peakRssMb" },
+    { "id": "RT-4", "phase": "redteam", "severity": "high", "status": "accepted", "fix": "分类反转：export-zip + remote-snapshot 走 BUNDLE；sync engine 改 BUNDLE；wiring 重写" },
+    { "id": "RT-5", "phase": "redteam", "severity": "high", "status": "accepted", "fix": "删 execute 的 integrity 复用；保持 refresh" },
+    { "id": "RT-6", "phase": "redteam", "severity": "high", "status": "accepted", "fix": "删 analysis 级复用" },
+    { "id": "RT-7", "phase": "redteam", "severity": "high", "status": "accepted", "fix": "T2#2 保留流式骨架，禁 inflateRaw* 整条" },
+    { "id": "RT-8", "phase": "redteam", "severity": "high", "status": "accepted", "fix": "遍数改 5 遍 + 1 次独立解析；ACC-7 分算法层/端到端" },
+    { "id": "RT-9", "phase": "redteam", "severity": "high", "status": "accepted", "fix": "ACC-3 换真实文件；新建测试写入任务单" },
+    { "id": "RT-10", "phase": "redteam", "severity": "medium", "status": "accepted", "fix": "删 T4 最小字段解析，改为复用规范行摘要" },
+    { "id": "RT-11", "phase": "redteam", "severity": "medium", "status": "accepted", "fix": "T4 增 ImportContext 共享字段" },
+    { "id": "RT-12", "phase": "redteam", "severity": "medium", "status": "accepted", "fix": "行号改 174-184" },
+    { "id": "RT-13", "phase": "redteam", "severity": "medium", "status": "accepted", "fix": "wiring 行号写全" },
+    { "id": "RT-14", "phase": "redteam", "severity": "medium", "status": "accepted", "fix": "新增 T6 + ACC-10" },
+    { "id": "RT-15", "phase": "redteam", "severity": "medium", "status": "accepted", "fix": "R-1 RSS 采样；R-3 fixture；R-4 wiring 用例" },
+    { "id": "RT-16", "phase": "redteam", "severity": "medium", "status": "accepted", "fix": "新建 consult.test.ts 合成包一致性用例" },
+    { "id": "RT-17", "phase": "redteam", "severity": "high", "status": "accepted", "fix": "T0 改 8 行→1 行 + 合并相邻，2144 硬底线" },
+    { "id": "RT-18", "phase": "redteam", "severity": "blocker", "status": "accepted", "fix": "T3 走方案 B（integrity 移进 analyzeBundleWith 合并），删 Bundle 缓存放行" },
+    { "id": "RT-19", "phase": "redteam", "severity": "high", "status": "accepted", "fix": "T4 作用域改 src/core/types.ts:1190" },
+    { "id": "RT-20", "phase": "redteam", "severity": "high", "status": "accepted", "fix": "T1 加 index.ts 零行余量硬约束（3796）" },
+    { "id": "RT-21", "phase": "redteam", "severity": "medium", "status": "accepted", "fix": "wiring 期望改 3 元素全 BUNDLE + 新增 routes/import.ts 断言 + 改消息文本" },
+    { "id": "RT-22", "phase": "redteam", "severity": "high", "status": "accepted", "fix": "ACC-6/7 退出码即判据 + 固定 JSON + 确定性 fixture；T2 补 DCM_BENCH 计数器；新增 T7" },
+    { "id": "RT-23", "phase": "redteam", "severity": "low", "status": "accepted", "fix": "改用 readEntryStream 逐块消费，不写 onChunk" },
+    { "id": "RT-24", "phase": "redteam", "severity": "medium", "status": "accepted", "fix": "AGENTS.md 追加到 :55 行末（124 B），不删行" }
+  ],
+  "members": [],
+  "benchBaseline": {
+    "fixtureSha256": "557fe95fd322be4784d46e9f593c961449e80854764b2d265b04521135721065",
+    "tier": "memory（17.77 MiB 包 / 9000 条目 / 解压 95.09 MiB，走 parseZip 内存后端）",
+    "entries": 9000,
+    "compressedTotalBytes": 17207163,
+    "metaLookupTotalMs": 445,
+    "readEntryDigestTotalMs": 1880,
+    "readRangeCalls": null,
+    "analyzeBundleMs": 2850,
+    "maxEventLoopGapMs": 977,
+    "peakRssMb": 391,
+    "samples": {
+      "metaLookupTotalMs": [447.26, 444.74, 272.57],
+      "readEntryDigestTotalMs": [1863.2, 1885.58, 2084.62],
+      "analyzeBundleMs": [2938.47, 2796.07, 2766.02],
+      "maxEventLoopGapMs": [977.21, 961.46, 958.12],
+      "peakRssMb": [391.1, 387.7, 392.2]
+    },
+    "measuredAt": "2026-11-27T02:44:33+01:00",
+    "measuredBy": "impl-t7-bench",
+    "nodeVersion": "v24.13.0",
+    "knownGaps": [
+      "readRangeCalls 待 T2 落地 DCM_BENCH 后补测",
+      "本档走内存后端（<64 MiB），未覆盖文件后端（>64 MiB）路径；真实 470 MB 包的 readEntryDigest 全量是另一条量级曲线",
+      "maxEventLoopGapMs 首版采样器漏报（51 ms），已修为停表前冲刷两个采样周期；51 ms 那版数字作废"
+    ]
+  },
+  "escalations": []
+}
