@@ -1552,16 +1552,8 @@ export class RunStore {
         decryptPassword: '',
         decryptRefs: [],
         archiveUnlocked: false,
-        conflictCollector: null,
-        skipRequested: false,
-        // 硬性：进行中状态与错误是「当场反馈」，绝不从存储恢复 ——
-        // 否则刷新/重启后确认页会顶着上一次失败的红字（真机现象：有 plan 的页面上写「尚未完成分析」），
-        // running/progress 还会让界面假装正在跑
-        uploading: false,
-        running: false,
-        progress: null,
-        error: null,
-        runId: null,
+        conflictCollector: null, skipRequested: false,
+        uploading: false, running: false, progress: null, error: null, runId: null, // 瞬态与错误绝不从存储恢复
       },
       sync: (() => {
         // 旧版持久化载荷（升级前顶层 syncMode 形状）→ 迁移为 git 通道的 byChannel 状态
