@@ -301,6 +301,32 @@ export class ImportWizard {
     };
   }
 
+  /**
+   * 用外部快照**补齐**内存态（刷新恢复 / 陈旧实例自愈）。
+   *
+   * 为什么需要：向导实例是内存对象，而界面显示的一切都来自 run-store 的持久化切片。
+   * 两者一旦不同步，页面就会自相矛盾 —— 明明列着「12 个分区 · 1224 个条目」，
+   * 点「确认导入」却撞上「尚未完成分析，请先选择备份文件」。真机触发过的三条分裂路径：
+   *   ① 刷新恢复的 hydrate 时序（UI 先渲染、实例后建）；
+   *   ② 宿主 run 丢失时 `reset()` 清空内存态，但 store 里仍有旧的 plan；
+   *   ③ 换包期间（reset 已执行、analyze 还在跑）store 尚未 mirror。
+   * 动作入口先 `adopt()` 一次，语义就是「用户看到的就是能执行的」。
+   *
+   * 只补空缺，绝不覆盖已有值：内存态永远优先 —— 新一次 analyze/plan 刚写进去的
+   * 结果不能被一份更旧的持久化快照盖回去。
+   */
+  adopt(snapshot: { zipPath?: string | null; analysis?: ImportAnalysis | null; plan?: ImportPlan | null }): void {
+    if (this.zipPath === null && snapshot.zipPath !== undefined && snapshot.zipPath !== null) {
+      this.zipPath = snapshot.zipPath;
+    }
+    if (this.analysis === null && snapshot.analysis !== undefined && snapshot.analysis !== null) {
+      this.analysis = snapshot.analysis;
+    }
+    if (this.plan === null && snapshot.plan !== undefined && snapshot.plan !== null) {
+      this.plan = snapshot.plan;
+    }
+  }
+
   get currentStep(): ImportStep {
     return this.step;
   }
@@ -343,6 +369,9 @@ export class ImportWizard {
   /** 步骤 1-2：选 ZIP → Analyzing → Compatibility（analyzeImport 零写入） */
   async selectZip(path: string): Promise<ImportAnalysis> {
     this.zipPath = path;
+    // 换了一份 ZIP = 上一份的分析结论作废：不清的话，analyze 失败时实例会停在
+    // 「zipPath 是新的、analysis 还是旧的」这种分裂态，后续动作拿旧结论当新包用。
+    this.analysis = null;
     this.step = 'analyzing';
     this.tracker.emit('validating');
     this.errors = [];

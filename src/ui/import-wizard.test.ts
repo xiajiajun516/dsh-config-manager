@@ -587,3 +587,54 @@ test('T1 guide：不改动选择与计划，只提供指引（写入行为与改
   assert.equal(sessionFormatSkippedItems(plan, selection).length, 0);
   assert.equal(buildSelectedPlan(plan, selection).items.length, 3, 'guide 下全部项照常导入');
 });
+
+/* ------------------------------------------------ 刷新恢复：看到的就是能执行的 */
+
+test('import-wizard: adopt 补齐实例后 confirmCompatibility 不再抛「尚未完成分析」', async () => {
+  const port = new MockImportPort();
+  const wiz = new ImportWizard({ port });
+  // 现场：页面（run-store）里有分析结论与计划，实例却是空的（刷新恢复时序 / 宿主 run 丢失后 reset）
+  const analysis = makeAnalysis();
+  const plan = makePlan();
+  assert.equal(wiz.snapshot().analysis, null, '前提：新建实例没有任何分析态');
+
+  wiz.adopt({ zipPath: 'C:\\backup\\dsh-config.zip', analysis, plan });
+  const snap = wiz.snapshot();
+  assert.equal(snap.zipPath, 'C:\\backup\\dsh-config.zip');
+  assert.equal(snap.analysis, analysis, 'analysis 被补齐');
+  assert.equal(snap.plan, plan, 'plan 被补齐');
+
+  // 补齐后不再撞前置检查（此处 createImportPlan 走 mock，断言的是「没抛 analysisIncomplete」）
+  const out = await wiz.confirmCompatibility();
+  assert.equal(out.items.length > 0, true);
+});
+
+test('import-wizard: adopt 只补空缺，不覆盖已有内存态', async () => {
+  const port = new MockImportPort();
+  const wiz = new ImportWizard({ port });
+  await wiz.selectZip('C:\\fresh.zip');
+  const before = wiz.snapshot();
+  const staleAnalysis = makeAnalysis({ compatibility: 'unsupported' });
+  const stalePlan = makePlan();
+
+  // 更旧的持久化快照（别处的 zipPath / 别的分析结论）不得盖回去
+  wiz.adopt({ zipPath: 'C:\\stale.zip', analysis: staleAnalysis, plan: stalePlan });
+  const after = wiz.snapshot();
+  assert.equal(after.zipPath, before.zipPath, '已有 zipPath 不被覆盖');
+  assert.equal(after.analysis, before.analysis, '已有 analysis 不被覆盖（内存态优先）');
+  assert.equal(after.plan, stalePlan, '空缺的 plan 仍然被补上（只补空缺 ≠ 只补高优先级）');
+});
+
+test('import-wizard: selectZip 换包时先作废旧 analysis（analyze 失败不留分裂态）', async () => {
+  const port = new MockImportPort();
+  const wiz = new ImportWizard({ port });
+  await wiz.selectZip('C:\\a.zip');
+  assert.notEqual(wiz.snapshot().analysis, null);
+
+  // 第二份包分析失败：zipPath 已是新的，analysis 必须回到 null（而不是留着上一份的结论）
+  port.analyzeError = new Error('boom');
+  await assert.rejects(() => wiz.selectZip('C:\\b.zip'));
+  const snap = wiz.snapshot();
+  assert.equal(snap.zipPath, 'C:\\b.zip');
+  assert.equal(snap.analysis, null, '上一份备份的结论不能当成新包的结论');
+});

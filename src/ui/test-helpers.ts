@@ -149,6 +149,8 @@ export class MockImportPort implements ImportPort {
   plan: ImportPlan;
   result: ImportResult;
   analyzeCalls = 0;
+  /** 分析失败注入（默认 null = 正常返回 analysis）；用于「换包后 analyze 失败」这类分裂态用例 */
+  analyzeError: Error | null = null;
   planCalls: ImportDecisions[] = [];
   /** 每次 createImportPlan 的附加参数（解密密码 / 会话格式处置；仅内存） */
   planOptsCalls: { decryptPassword?: string; sessionFormatDisposition?: SessionFormatDisposition }[] = [];
@@ -166,6 +168,7 @@ export class MockImportPort implements ImportPort {
 
   async analyzeImport(): Promise<ImportAnalysis> {
     this.analyzeCalls += 1;
+    if (this.analyzeError !== null) throw this.analyzeError;
     return this.analysis;
   }
   async createImportPlan(

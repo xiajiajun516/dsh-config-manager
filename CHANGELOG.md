@@ -81,6 +81,10 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   A timed-out export no longer leaves a plaintext backup behind in the temp directory: cleanup waits for the background job to finish (up to 2 seconds) before deleting it.
 - 导入大备份时点「下一步」不再像卡死：这一步现在显示「正在生成导入计划」并锁住按钮、提示大备份可能要几分钟，重复点击也不会再并发发出多份请求。
   Large backups no longer look frozen after clicking "Next": the step now shows "Building the import plan" with the button locked, warns that a big backup can take minutes, and repeated clicks no longer fire duplicate requests.
+- 导入流程里「操作失败」的提示不再跟着你一路走到确认页：换阶段就清掉，只保留当下这一步真实的失败；刷新页面后接着点「确认导入」也不会再被拦下说「尚未完成分析」。
+  An "operation failed" message from an earlier import step no longer follows you all the way to the confirm page — advancing a step clears it, so only a real failure of the current step shows; clicking "Confirm import" after refreshing the page is no longer rejected with "analysis not finished".
+- 换一份备份重新导入时，界面不再先摆着上一份备份的分区与条目：选好新文件就清空旧结果，上一份的分析与计划不会残留到新流程里。
+  Picking a different backup no longer leaves the previous backup's sections and items on screen: choosing a new file clears the old result, so the previous analysis and plan do not leak into the new run.
 
 ## [0.12.0] - 2026-11-21
 

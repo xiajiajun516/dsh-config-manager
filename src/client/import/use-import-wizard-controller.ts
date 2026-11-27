@@ -189,7 +189,11 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
   const sessionFormatFacts = sessionFormatFactsFromAnalysis(imp.analysis)
 
   const setPhase = (next: FlowPhase): void => {
-    runStore.patch({ import: { phase: next } })
+    // 阶段推进 = 上一阶段的失败已成过去，必须把 import.error 一起清掉。
+    // 不清的话，那条错误会跟着用户走过 conflicts / path-mapping / secrets，最后挂在确认页上
+    // ——真机现场：一个 plan 完好的确认页顶着「操作失败 尚未完成分析，请先选择备份文件」，
+    // 用户以为当前这份备份不能用（错误属于**已过去的那次动作**，不是页面状态）。
+    runStore.patch({ import: { phase: next, error: null } })
   }
 
   /* ---------- 阶段判定（纯逻辑在 src/ui/import-wizard.ts，node 可测） ---------- */
@@ -241,6 +245,11 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
     if (file === undefined) return
     const generation = pickGeneration.current
     const next = applyPickedFile(fileSelectModel(imp.selectedFileName, uploading), file)
+    // 换文件 = 上一份备份的一切作废（含 plan/analysis）：先清内存态并 mirror 到 store，
+    // 再开始上传。否则上传这几十秒里界面还挂着上一份备份的计划，而实例已经指向新文件
+    // —— 对着幽灵计划点「下一步」会得到「尚未完成分析」（同 pendingZip 那条路径）。
+    wizard.reset()
+    runStore.syncWizard()
     // 换文件：清空上一份备份的仅内存解密状态（密码/凭据覆盖清单/容器解锁）
     runStore.patch({
       import: {
@@ -318,6 +327,11 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
     pickGeneration.current += 1
     const generation = pickGeneration.current
     wizard.reset()
+    // reset() 只清内存态：不同步的话，store 里上一份备份的 step/zipPath/analysis/plan
+    // 会原样留着，界面上继续展示**上一份**备份的计划 —— 而实例已经被清空。用户对着这份
+    // 幽灵计划点「下一步 / 确认导入」就会撞上「尚未完成分析」。这里补一次 mirror，
+    // 让「展示的」与「能执行的」在换包的第一帧就一致（随后 selectZip 会再 mirror 新结果）。
+    runStore.syncWizard()
     runStore.patch({
       import: {
         phase: 'preview',
@@ -417,6 +431,10 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
    */
   const goPreview = async (): Promise<void> => {
     if (planningRef.current) return
+    // 自愈：界面上的 analysis/zipPath 来自 store（刷新恢复、换包窗口期都可能与实例不同步），
+    // 动作入口先把缺失的补进实例，否则会对着一个「有 plan、无 analysis」的实例抛
+    // 「尚未完成分析」，而用户眼前的页面明明已经分析完了。
+    wizard.adopt({ zipPath: imp.zipPath, analysis: imp.analysis, plan: imp.plan })
     planningRef.current = true
     setPlanning(true)
     runStore.patch({ import: { error: null } })
@@ -556,6 +574,10 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
 
   /** Confirm 执行：confirm=true（安全阀）+ 用户回滚策略 */
   const execute = async (opts?: { retry?: boolean }): Promise<void> => {
+    // 自愈（同 goPreview）：确认页的 plan/analysis 可能只存在于 store 里 —— 例如刷新后
+    // 实例按持久化快照重建失败、或宿主 run 丢失时 reset() 清过实例。先把 store 里
+    // 已有的补回去，再判前置条件，避免「页面有 1224 个条目却报尚未完成分析」。
+    wizard.adopt({ zipPath: imp.zipPath, analysis: imp.analysis, plan: imp.plan })
     runStore.patch({ import: { error: null, running: true, skipRequested: false } })
     // m3：请求进行期间经 /runs 发现 runId 并轮询 /progress（500ms）显示真实进度
     runStore.watchRunning('import', 500)

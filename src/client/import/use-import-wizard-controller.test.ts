@@ -127,3 +127,47 @@ test('P9-8 接线：onUnlockArchive 使用事务，且回滚同时写 wizard 与
   assert.match(src, /archiveUnlocked: false,[\s\S]{0,120}phase: 'decrypt-archive'/, '回滚必须把 phase 退回 decrypt-archive（与 archiveUnlocked 一致）')
   assert.match(src, /if \(outcome\.status === 'failed'\) \{/, '失败必须走可见错误（archiveUnlockError）')
 })
+
+/* -------------------------------------------- 导入页不许自相矛盾（真机回归） */
+
+/**
+ * 真机现场：一个 plan 完好的确认页顶着「操作失败 尚未完成分析，请先选择备份文件」。
+ * 两个独立缺陷叠加成这一幕：
+ *   ① `import.error` 从不随阶段推进清空 → 一次过去的失败跟着用户走过
+ *      conflicts / path-mapping / secrets，最后挂在确认页上；
+ *   ② 实例（内存）与 store（界面）会分裂 → 页面有分析结论、实例却是空的，
+ *      点「确认导入」撞 `import.analysisIncomplete`。
+ * 这里用源码断言锁住接线（纯函数测绿但没接线 = 白测，与文件头的既有约定一致）。
+ */
+test('回归：阶段推进必须顺带清空 import.error（陈旧错误不许跨阶段残留）', () => {
+  const src = fs.readFileSync(CONTROLLER, 'utf8')
+  assert.match(
+    src,
+    /runStore\.patch\(\{ import: \{ phase: next, error: null \} \}\)/,
+    'setPhase 必须一次写完 phase 与 error: null',
+  )
+})
+
+test('回归：动作入口用 store 快照补齐实例（goPreview / execute 各一次 adopt）', () => {
+  const src = fs.readFileSync(CONTROLLER, 'utf8')
+  const adoptCalls = src.match(/wizard\.adopt\(\{ zipPath: imp\.zipPath, analysis: imp\.analysis, plan: imp\.plan \}\)/g) ?? []
+  assert.equal(adoptCalls.length, 2, '「生成计划」与「确认导入」两个入口都要自愈')
+  // goPreview：adopt 必须在 planning 闸门之后、请求之前
+  assert.match(src, /if \(planningRef\.current\) return[\s\S]{0,300}?wizard\.adopt\(/, 'goPreview 先自愈再发请求')
+  // execute：adopt 必须在置 running 之前（否则失败一次就再也补不上）
+  assert.match(src, /const execute = async[\s\S]{0,400}?wizard\.adopt\([\s\S]{0,200}?running: true/, 'execute 先自愈再置 running')
+})
+
+test('回归：换包先 mirror —— reset() 之后必须立刻 syncWizard()', () => {
+  const lines = fs.readFileSync(CONTROLLER, 'utf8').split('\n')
+  const resetLines = lines.flatMap((line, i) => (line.includes('wizard.reset()') ? [i] : []))
+  assert.equal(resetLines.length >= 3, true, '至少三处 reset：换文件 / 产物库一键导入 / 重新选择')
+  for (const i of resetLines) {
+    const nearby = lines.slice(i + 1, i + 12).join('\n')
+    assert.match(
+      nearby,
+      /runStore\.syncWizard\(\)/,
+      `第 ${i + 1} 行 wizard.reset() 之后 12 行内没有 syncWizard：界面会继续展示上一份备份的计划`,
+    )
+  }
+})

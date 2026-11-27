@@ -306,8 +306,45 @@ test('m2-refresh: ImportWizard 从持久化快照 rehydrate（decisions 恢复�
   // secretInputs 不暴露于 snapshot，但 execute 时会以空补录值执行（刷新后要求重输）
 })
 
-test('m2-refresh: conflicts 阶段刷新后 ConflictCollector 由 plan + 决策重建', () => {
-  const plan = makePlan({
+test('m2-refresh: 刷新恢复时不带回「进行中」与上一次的错误（真机：确认页顶着失败红字）', () => {
+  const plan = makePlan()
+  const analysis = makeAnalysis()
+  const { storage } = makeStorage()
+  const first = new RunStore({ storage })
+  first.patch({
+    import: {
+      step: 'preview',
+      phase: 'confirm',
+      zipPath: '/tmp/x.zip',
+      analysis,
+      plan,
+      // 上一次失败的当场反馈 + 假装还在跑的瞬态字段
+      error: { kind: 'unknown', title: '操作失败', message: '尚未完成分析，请先选择备份文件' },
+      running: true,
+      uploading: true,
+      progress: { done: 3, total: 9 },
+      runId: 'run-1',
+    } as never,
+  })
+  // progress 走 saveSoon（500ms 合并）；再补一次不带 progress 的 patch 触发同步落盘，
+  // 让「含 progress 的完整状态」真的写进存储，验证恢复侧会清它
+  first.patch({ import: { phase: 'confirm' } })
+  assert.ok(storage.getItem(STATE_KEY)?.includes('"progress"'), '前提：progress 确实落过盘')
+
+  const restored = new RunStore({ storage }).getSnapshot().import
+  assert.equal(restored.error, null, '错误是当场反馈，刷新后不得残留（否则会挂在无关阶段上）')
+  assert.equal(restored.running, false, '刷新后不能假装还在跑')
+  assert.equal(restored.uploading, false)
+  assert.equal(restored.progress, null)
+  assert.equal(restored.runId, null)
+  // 该留的照样留下：计划与分析是「已经算出来的事实」，恢复即可继续
+  assert.deepEqual(restored.plan, plan)
+  assert.deepEqual(restored.analysis, analysis)
+  assert.equal(restored.step, 'preview')
+  assert.equal(restored.zipPath, '/tmp/x.zip')
+})
+
+test('m2-refresh: conflicts 阶段刷新后 ConflictCollector 由 plan + 决策重建', () => {  const plan = makePlan({
     items: [makePlanItem({ id: 'conf:1', kind: 'Conflict', description: '冲突项' })],
   })
   const { storage } = makeStorage()
