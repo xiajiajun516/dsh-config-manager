@@ -10,8 +10,9 @@ import { isENOENT } from '../utils/guards.ts'
 import { redact } from '../security/redaction.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
-import { isControlledPath } from './route-support.ts'
-import { buildLocalSnapshotSource, readExportZipSource } from '../core/consult-source.ts'
+import { isControlledPath, withImportReadTimeout } from './route-support.ts'
+import { BUNDLE_ZIP_LIMITS } from '../utils/zip.ts'
+import { buildLocalSnapshotSource, CONSULT_SOURCE_UNREADABLE_CODES, readExportZipSource } from '../core/consult-source.ts'
 import { FileSnapshotStore, verifySnapshot } from '../core/index.ts'
 import { computeConsultReport } from '../core/migration-consult.ts'
 import type { ConsultSourceData, ConsultSourceRef, MigratabilityResult } from '../core/migration-consult.ts'
@@ -19,9 +20,6 @@ import { isValidSnapshotId, planRestore } from '../core/restore.ts'
 import type { SectionId } from '../schema/types.ts'
 import fs from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-
-/** 受控区内「存在但读不了」的 fs 错误码（→ 400）。 */
-const CONSULT_UNREADABLE_CODES: readonly string[] = ['EACCES', 'EPERM', 'EISDIR', 'EBADF', 'EINVAL']
 
 /**
  * routes-R1（t47）：受控区**内**的读失败也必须结构化 —— 此前 fs 原文会原样回给浏览器
@@ -37,7 +35,7 @@ function consultSourceFailure(error: unknown): { status: number; body: { error: 
   if (isENOENT(error) || code === 'ENOTDIR') {
     return { status: 404, body: { error: 'consult source not found', code: 'consult-source-not-found' } }
   }
-  if (typeof code === 'string' && CONSULT_UNREADABLE_CODES.includes(code)) {
+  if (typeof code === 'string' && CONSULT_SOURCE_UNREADABLE_CODES.includes(code)) {
     return { status: 400, body: { error: 'consult source is not readable', code: 'consult-source-unreadable' } }
   }
   return { status: 500, body: { error: 'consult failed', code: 'consult-failed' } }
@@ -51,6 +49,7 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
     prepareSync,
     roots,
     snapshotsDir,
+    msg,
   } = env
   return [
     // ------------------------------------------------------ consult
@@ -79,7 +78,9 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
         const target = { targetDsh: host.dshVersion, targetPlatform: host.platform }
         const computeMigratability = async (zipPath: string): Promise<MigratabilityResult> => {
           try {
-            const importer = makeImporter()
+            // 咨询读的是**本插件自己的产物**（export-zip / remote-snapshot 都是 snapshot-zip 写的），
+            // 必须与写侧同一份限额；守 DEFAULT 会让 470 MB 的合法包在 analyze 阶段被拒。
+            const importer = makeImporter(BUNDLE_ZIP_LIMITS)
             const analysis = await importer.analyzeImport(zipPath)
             const plan = await importer.createImportPlan(zipPath, { strategy: 'merge', resolutions: {}, pathMappings: [] })
             return {
@@ -106,7 +107,7 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
             writeJson(res, 400, { error: 'id must reference a staged archive (export dir or upload staging area)' })
             return
           }
-          data = await readExportZipSource(ref, id, { computeMigratability })
+          data = await withImportReadTimeout(readExportZipSource(ref, id, { computeMigratability, limits: BUNDLE_ZIP_LIMITS }), msg)
         } else if (type === 'remote-snapshot') {
           // 用持久化 sync 配置构建引擎，下载快照 → 临时 ZIP → 读取（try/finally 清理）。
           //
@@ -131,7 +132,7 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
             return
           }
           try {
-            data = await readExportZipSource(ref, preview.zipPath, { computeMigratability })
+            data = await withImportReadTimeout(readExportZipSource(ref, preview.zipPath, { computeMigratability, limits: BUNDLE_ZIP_LIMITS }), msg)
           } finally {
             await fs.rm(dirname(preview.zipPath), { recursive: true, force: true }).catch(() => undefined)
           }

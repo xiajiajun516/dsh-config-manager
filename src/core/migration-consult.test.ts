@@ -49,6 +49,7 @@ function makeData(over: Partial<ConsultSourceData> = {}): ConsultSourceData {
     checksums: {},
     checksumIssues: [],
     zipSlipIssues: [],
+    zipParseFailure: null,
     encrypted: false,
     containsSecrets: false,
     sourceDsh: '0.1.54',

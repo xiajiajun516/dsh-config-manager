@@ -2450,7 +2450,7 @@ function makeRoutes(deps: RoutesDeps): {
       transport,
       stateDir: syncDir,
       adapters,
-      importer: makeImporter(),
+      importer: makeImporter(BUNDLE_ZIP_LIMITS),
       localSnapshotsDir: join(syncDir, 'snapshots'),
       zipDir: tmpDir,
       msg,

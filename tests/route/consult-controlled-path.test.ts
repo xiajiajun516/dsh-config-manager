@@ -22,6 +22,7 @@ const CONSULT_PATH = '/api/dsh-config-manager/consult'
 function stubEnv(roots: string[]): never {
   return {
     host: { dshVersion: '0.0.0-test', platform: 'win32', homeDir: '/nonexistent-home', profile: 'web' },
+    msg: (key: string) => key,
     makeImporter: () => ({
       analyzeImport: async () => ({ valid: false, sectionsInZip: [], errors: ['stub'] }),
       createImportPlan: async () => ({ items: [] }),

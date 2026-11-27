@@ -12,8 +12,8 @@ import path from 'node:path';
 import { Exporter } from './exporter.ts';
 import { createAdapters } from '../adapters/index.ts';
 import { makeContext } from '../adapters/test-helpers.ts';
-import { readExportZipSource, buildLocalSnapshotSource } from './consult-source.ts';
-import { writeZip } from '../utils/zip.ts';
+import { readExportZipSource, buildLocalSnapshotSource, CONSULT_SOURCE_ZIP_LIMITS } from './consult-source.ts';
+import { BUNDLE_ZIP_LIMITS, DEFAULT_ZIP_SAFETY_LIMITS, writeZip } from '../utils/zip.ts';
 import { buildManifest } from '../schema/manifest.ts';
 import { buildChecksums } from '../utils/hashing.ts';
 import type { SectionId } from '../schema/types.ts';
@@ -57,6 +57,12 @@ test('consult-source: 读取合法导出 ZIP → 归一化数据完整', async (
     assert.equal(data.manifestIssues.length, 0);
     assert.equal(data.checksumIssues.length, 0);
     assert.equal(data.zipSlipIssues.length, 0);
+    assert.equal(data.zipParseFailure, null);
+    // 文件分区只留摘要（不驻留内容）：470 MB 级别的包不能把整条 entry 读成 Buffer
+    for (const summary of data.sectionFiles.values()) {
+      assert.equal(typeof summary.bytes, 'number');
+      assert.equal(ArrayBuffer.isView(summary), false, 'sectionFiles 的值必须是摘要，不是条目内容');
+    }
     assert.ok(data.sections.has('settings'));
     assert.ok(data.sections.has('providers'));
     assert.equal(data.migratability?.ok, true);
@@ -103,15 +109,54 @@ test('consult-source: 敏感暴露面（含明文 secret 的源被检测）', as
   }
 });
 
-test('consult-source: 损坏 ZIP → zipSlipIssues 捕获，不抛错', async () => {
+test('consult-source: 损坏 ZIP → zipParseFailure 捕获（不冒充路径越界），不抛错', async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-cm-consult-bad-'));
   try {
     const badPath = path.join(tmp, 'bad.zip');
     await fs.writeFile(badPath, Buffer.from('not a zip'));
     const ref: ConsultSourceRef = { type: 'export-zip', id: badPath };
     const data = await readExportZipSource(ref, badPath);
-    assert.ok(data.zipSlipIssues.length > 0);
+    assert.ok(data.zipParseFailure !== null, '解析失败必须落进专属槽位');
+    assert.equal(data.zipSlipIssues.length, 0, '解析失败不得复用 zipSlipIssues（否则界面报「路径越界」假线索）');
     assert.equal(data.manifest, null);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('consult-source: 默认限额 = BUNDLE（自产包不按市场包口径拒读）', () => {
+  assert.equal(CONSULT_SOURCE_ZIP_LIMITS, BUNDLE_ZIP_LIMITS);
+  assert.equal(CONSULT_SOURCE_ZIP_LIMITS.maxCompressedBytes, BUNDLE_ZIP_LIMITS.maxCompressedBytes);
+  assert.ok(
+    (CONSULT_SOURCE_ZIP_LIMITS.maxCompressedBytes ?? 0) > (DEFAULT_ZIP_SAFETY_LIMITS.maxCompressedBytes ?? 0),
+    '默认限额必须大于 DEFAULT 的 200 MiB —— 470 MB 的合法包正是在这里被判死的',
+  );
+});
+
+test('consult-source: 限额不足只报「读不出」，同一份包在默认限额下正常读出', async () => {
+  const { zipPath, tmp } = await buildZip();
+  try {
+    const ref: ConsultSourceRef = { type: 'export-zip', id: zipPath };
+    // ① 用一个刻意收紧的 maxCompressedBytes 复现原故障机理（DEFAULT 对 470 MB 的包就是「太小」）
+    const tight = await readExportZipSource(ref, zipPath, { limits: { ...BUNDLE_ZIP_LIMITS, maxCompressedBytes: 64 } });
+    assert.ok(tight.zipParseFailure !== null, '限额不足必须报解析失败');
+    assert.equal(tight.zipSlipIssues.length, 0, '限额不足不是路径越界');
+    // ② 同一份包，默认限额（BUNDLE）→ 读成功
+    const normal = await readExportZipSource(ref, zipPath);
+    assert.equal(normal.zipParseFailure, null);
+    assert.ok(normal.manifest !== null);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('consult-source: 读超时 → zipParseFailure（有界，不无限等）', async () => {
+  const { zipPath, tmp } = await buildZip();
+  try {
+    const ref: ConsultSourceRef = { type: 'export-zip', id: zipPath };
+    const data = await readExportZipSource(ref, zipPath, { timeoutMs: 0 });
+    assert.ok(data.zipParseFailure !== null, '超时必须落进解析失败槽位');
+    assert.equal(data.zipSlipIssues.length, 0);
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }

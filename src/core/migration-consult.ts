@@ -73,16 +73,36 @@ export interface MigratabilityResult {
   errors: string[];
 }
 
+/**
+ * 文件类分区条目的**摘要**（内容不再驻留）。
+ *
+ * 为什么改摘要：咨询只评分、不写盘，`sectionFiles` 除本模块外没有消费方（评分只读 `sections`）；
+ * 旧实现把整条 entry 读成 `Uint8Array` 攒进 Map，470 MB 的包等于咨询期再驻留 470 MB。
+ * 敏感命中样例不在这里 —— 它们带路径与行号，进 `sensitiveHits`。
+ */
+export interface ConsultSectionFileSummary {
+  /** 解压后字节数（读取时顺带量出，用于展示规模） */
+  bytes: number;
+}
+
 /** 归一化后的源数据（宿主按源类型读取填充；核心只做评分） */
 export interface ConsultSourceData {
   source: ConsultSourceRef;
   manifest: Manifest | null;
   manifestIssues: ManifestIssue[];
   sections: Map<SectionId, unknown>;
-  sectionFiles: Map<string, Uint8Array>;
+  sectionFiles: Map<string, ConsultSectionFileSummary>;
   checksums: Record<string, string> | null;
   checksumIssues: string[];
+  /** **真正的** Zip Slip（条目名越界）；解析/读取失败**不**进这里，见 `zipParseFailure` */
   zipSlipIssues: string[];
+  /**
+   * ZIP 解析/读取失败原因（null = 读成功）。
+   *
+   * 与 `zipSlipIssues` 分开的理由：两者曾共用一个槽位，于是「压缩数据总量超过上限」被渲染成
+   * 「ZIP 路径越界」，用户拿到的原因全是假的。这类失败必须报「无法读取备份包：<原因>」。
+   */
+  zipParseFailure: string | null;
   encrypted: boolean;
   containsSecrets: boolean;
   sourceDsh: string;
@@ -169,6 +189,7 @@ export const HARD_BLOCKER_CODES: ReadonlySet<string> = new Set([
   'integrity.noManifest',
   'integrity.checksumMismatch', // 条目内容与 checksum 不符：包被改过 / 损坏
   'integrity.zipSlip',          // 条目路径越界（安全拒绝）
+  'integrity.zipParseFailed',   // 包根本读不出来（超限 / 超时 / 损坏）：后续结论都没有依据
   'migratability.failed',       // dry-run 不通过 → 直接执行必然失败
   'migratability.error',
 ]);
@@ -213,7 +234,10 @@ export function scoreCompatibility(
   if (data.manifest === null) {
     compat = 'unsupported';
     score = 0;
-    issues.push({ severity: 'error', code: 'compatibility.noManifest', message: engineMsg('core.consult.compatNoManifest') });
+    // 读都读不出来时说「manifest 缺失」是假线索（manifest 可能好好的，是包没读进来）
+    issues.push(data.zipParseFailure !== null
+      ? { severity: 'error', code: 'compatibility.unparseable', message: engineMsg('core.consult.compatUnparseable') }
+      : { severity: 'error', code: 'compatibility.noManifest', message: engineMsg('core.consult.compatNoManifest') });
   } else {
     compat = computeCompatibility({
       sourceDsh: data.sourceDsh,
@@ -243,6 +267,13 @@ export function scoreCompatibility(
 export function scoreIntegrity(data: ConsultSourceData): HealthDimension {
   const issues: ConsultIssue[] = [];
   let score = 100;
+  // 读都读不出来 → 唯一原因就是它；此时 manifest / checksums 的缺席是**读不到**的后果，
+  // 不是包的问题，写进 issue 只会再长一条假线索。
+  if (data.zipParseFailure !== null) {
+    score = 0;
+    issues.push({ severity: 'error', code: 'integrity.zipParseFailed', message: engineMsg('core.consult.zipParseFailed', { detail: data.zipParseFailure }) });
+    return { id: 'integrity', score: clampScore(score), verdict: dimensionVerdict(issues), issues };
+  }
   if (data.manifest === null) {
     score = 0;
     issues.push({ severity: 'error', code: 'integrity.noManifest', message: engineMsg('core.consult.integrityNoManifest') });

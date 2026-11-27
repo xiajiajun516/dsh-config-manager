@@ -6,9 +6,13 @@
  * 改动前最容易漏的是 `maxCompressedBytes`（200 MiB）：2 GiB 包压后约 1 GiB，导出成功但导入必拒。
  *
  * 覆盖：
- *  ① 备份包四个注入点都真的传了 BUNDLE_ZIP_LIMITS；
+ *  ① 备份包各注入点都真的传了 BUNDLE_ZIP_LIMITS（含 consult 的读侧与判侧、SyncEngine 的 importer）；
  *  ② 市场包 / 外部来源 / 恢复包 / 审计这些**非本插件备份包**的读取点仍不传（⇒ DEFAULT）；
  *  ③ DEFAULT_ZIP_SAFETY_LIMITS 仍是 500 / 200 / 100 MiB（不得被顺手放宽）。
+ *
+ * 包族口径（2026-11 修正）：`export-zip` 与 `remote-snapshot` 都是本插件 `writeZip` 的产物 ⇒ BUNDLE；
+ * `local-snapshot` 根本不解析 ZIP。此前把 consult 算进「外部来源」是本末倒置：470 MB 的自产备份包
+ * 在 200 MiB 压缩量上限处被拒，还会被误报成「ZIP 路径越界」。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -48,18 +52,18 @@ test('bundle-limits: DEFAULT_ZIP_SAFETY_LIMITS 仍是 500 / 200 / 100 MiB（外�
 
 /* ---------------- ① 四个注入点 ---------------- */
 
-test('bundle-limits: 注入点 ①Analyzer/Importer —— 备份包两个入口都带 BUNDLE_ZIP_LIMITS，其余调用点不带', () => {
+test('bundle-limits: 注入点 ①Analyzer/Importer —— 三个自产包入口都带 BUNDLE_ZIP_LIMITS，外部来源不带', () => {
   const index = read('src/index.ts');
   const calls = (index.match(/makeImporter\((?:BUNDLE_ZIP_LIMITS)?\)/g) ?? []).sort();
   assert.deepEqual(
     calls,
-    ['makeImporter()', 'makeImporter(BUNDLE_ZIP_LIMITS)', 'makeImporter(BUNDLE_ZIP_LIMITS)'],
-    '备份包的 analyze / plan 必须传限额；同步引擎（importer: makeImporter()）不得传，否则外部来源被放宽到 2 GiB',
+    ['makeImporter(BUNDLE_ZIP_LIMITS)', 'makeImporter(BUNDLE_ZIP_LIMITS)', 'makeImporter(BUNDLE_ZIP_LIMITS)'],
+    '备份包的 analyze / plan / 同步引擎（importer: …）都必须传限额——远端快照也是本插件 writeZip 的产物，走同一个 Importer',
   );
-  // consult / market 的 dry-run 在各自文件里裸调（不带限额）——外部来源必须守 DEFAULT
-  for (const rel of ['src/routes/consult.ts', 'src/routes/market.ts']) {
-    assert.match(read(rel), /const importer = makeImporter\(\)/, rel + ' 的 dry-run 必须裸调 makeImporter()（⇒ DEFAULT 限额）');
-  }
+  // consult 的 dry-run 判的就是本插件产物（export-zip / remote-snapshot），必须与执行端点同限额；
+  // market 的 dry-run 仍然是外部来源，必须裸调（⇒ DEFAULT）
+  assert.match(read('src/routes/consult.ts'), /const importer = makeImporter\(BUNDLE_ZIP_LIMITS\)/, 'consult 的 dry-run 必须按 2 GiB 读自家备份包');
+  assert.match(read('src/routes/market.ts'), /const importer = makeImporter\(\)/, 'market 的 dry-run 必须裸调 makeImporter()（⇒ DEFAULT 限额）');
   // limits 必须真的进到 Importer 构造（否则传了也没用）
   assert.match(index, /new Importer\(\{[\s\S]{0,400}?\blimits,/, 'makeImporter 必须把 limits 透传给 Importer');
   assert.match(index, /import \{[^}]*BUNDLE_ZIP_LIMITS[^}]*\} from '\.\/utils\/zip\.ts'/, 'index.ts 必须从单一来源取常量');
@@ -86,7 +90,7 @@ test('bundle-limits: 注入点 ④CLI 审计 —— 解锁/列表加密备份也
 
 /* ---------------- ② 非备份包路径仍守 DEFAULT ---------------- */
 
-test('bundle-limits 反证：市场包 / 外部来源 / 恢复校验 / 远端快照 的读取点都**不传** BUNDLE 限额', () => {
+test('bundle-limits 反证：市场包 / 外部来源 / 恢复校验 的读取点都**不传** BUNDLE 限额', () => {
   // 市场包：自述解析与安全检查各一处
   for (const rel of ['src/market/prepare.ts', 'src/market/security.ts']) {
     const src = read(rel);
@@ -96,16 +100,15 @@ test('bundle-limits 反证：市场包 / 外部来源 / 恢复校验 / 远端快
   // 恢复包 / 备份校验
   const verify = read('src/core/backup-verify.ts');
   assert.doesNotMatch(verify, /BUNDLE_ZIP_LIMITS|BUNDLE_MAX_BYTES/, '恢复/校验路径必须继续守 DEFAULT');
-  // 外部来源（foreign）与 consult 分析
-  const consult = read('src/core/consult-source.ts');
-  assert.doesNotMatch(consult, /BUNDLE_ZIP_LIMITS|BUNDLE_MAX_BYTES/, 'consult 分析外部来源必须守 DEFAULT');
-  for (const rel of ['src/routes/consult.ts', 'src/routes/market.ts']) {
-    const src = read(rel);
-    assert.doesNotMatch(src, /makeImporter\(BUNDLE_ZIP_LIMITS\)/, rel + ' 的 dry-run 不得走 2 GiB 限额');
-  }
-  // 同步引擎（:2454 的 importer）同样不传
-  const index = read('src/index.ts');
-  assert.match(index, /importer: makeImporter\(\),/, '同步引擎的 Importer 必须保持 DEFAULT');
+  // 市场 dry-run 与同步引擎的另一条 market 通道
+  assert.doesNotMatch(read('src/routes/market.ts'), /makeImporter\(BUNDLE_ZIP_LIMITS\)/, 'market 的 dry-run 不得走 2 GiB 限额');
+  // consult 只对**自产包**放行：默认限额必须是 BUNDLE，但外部来源仍由调用方显式传 limits 收窄
+  const consultSource = read('src/core/consult-source.ts');
+  assert.match(consultSource, /CONSULT_SOURCE_ZIP_LIMITS[^=]*=\s*BUNDLE_ZIP_LIMITS/, 'consult 读取本插件自产包必须按 2 GiB');
+  // 路由的读侧与判侧必须同一限额（读侧放宽、判侧守 DEFAULT 会让 consult 与 plan 打架）
+  const consultRoute = read('src/routes/consult.ts');
+  assert.match(consultRoute, /limits: BUNDLE_ZIP_LIMITS/, 'consult 读包必须显式传 BUNDLE（与 makeImporter 同口径）');
+  assert.doesNotMatch(consultRoute, /readExportZipSource\(ref, id\)/, '裸调 = 落回模块缺省，改缺省时无人发现');
 });
 
 /* ---------------- ④ 网关与 agent 工具面也必须走 BUNDLE ---------------- */
@@ -114,6 +117,12 @@ test('bundle-limits: HTTP 执行端点与 agent 工具面都传 BUNDLE_ZIP_LIMIT
   const importRoute = read('src/routes/import.ts');
   assert.match(importRoute, /makeImporter\(BUNDLE_ZIP_LIMITS\)\.executeImportPlan\(/, '执行端点必须按 2 GiB 读包');
   assert.doesNotMatch(importRoute, /makeImporter\(\)\.executeImportPlan\(/, '执行端点不得退回复用 DEFAULT');
+
+  // consult 的 dry-run 判的也是备份包：与执行端点必须逐字同限额，否则「咨询说可以、导入说太大」
+  const importCalls = (read('src/routes/import.ts').match(/makeImporter\((?:BUNDLE_ZIP_LIMITS)?\)/g) ?? []).sort();
+  const consultCalls = (read('src/routes/consult.ts').match(/makeImporter\((?:BUNDLE_ZIP_LIMITS)?\)/g) ?? []).sort();
+  assert.deepEqual(consultCalls, ['makeImporter(BUNDLE_ZIP_LIMITS)'], 'consult 不得裸调（会是 DEFAULT）也不得多调');
+  assert.ok(importCalls.length > 0 && importCalls.every((c) => c === 'makeImporter(BUNDLE_ZIP_LIMITS)'), '执行端点不得出现裸调：' + importCalls.join(', '));
 
   const modelTools = read('src/core/model-tools.ts');
   const agentCalls = modelTools.match(/deps\.makeImporter\?\.\(([^)]*)\)/g) ?? [];
