@@ -630,5 +630,15 @@
       "形状 B（快照根祖先为 junction）：按 DEC-5 保留可读，读到 UNDER-LINK 内容（设计取舍，已写注释）"
     ],
     "note": "审计与对抗均到第 3 轮上限；最后两批机械修复由执行者按审计/对抗给出的 requiredFix 完成，队长用同一批最小复现亲自复验（输出见计划 §8）。"
+  },
+  "handoff": {
+    "commit": "66fc3807",
+    "knownGap": {
+      "what": "T1 的 analyzer 接线（sessionTornTailWarning 的调用与 sectionWarnings 注入）位于 src/core/analyzer.ts，该文件同时被另一会话的未提交重构（buildAnalysis 外提 + analyzeWithPlan）改写，按共享工作区纪律本提交不包含它。",
+      "consequence": "本提交的 HEAD 上 ⑥ 接线用例（经 Importer.analyzeImport 断言 warnings）会失败：HEAD 的 analyzer.ts 里 sessionTornTailWarning 出现 0 次（工作树 2 次）。",
+      "evidence": "git show HEAD:src/core/analyzer.ts | grep -c sessionTornTailWarning → 0；grep -c src/core/analyzer.ts → 2",
+      "howToClose": "待该会话提交 src/core/analyzer.ts 后，HEAD 自动含接线；核验命令：git show HEAD:src/core/analyzer.ts | grep -c sessionTornTailWarning 应为 2，且 node --test src/core/session-torn-warning.test.ts 全绿（16 条）。",
+      "owner": "另一会话（非本任务）"
+    }
   }
 }
