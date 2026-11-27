@@ -92,6 +92,19 @@ export class Importer {
   }
 
   /**
+   * 咨询专用融合入口：**一次**读包同时产出 analysis 与 plan（= analyzeImport + createImportPlan，
+   * 但只 loadBundle/analyzeBundle 一遍）。复用只发生在**这一次调用内** —— 它不构成跨请求缓存，
+   * 写盘入口 executeImportPlan 仍按 'refresh' 重读（门面语义不变）。
+   */
+  analyzeWithPlan(
+    zipPath: string,
+    decisions: ImportDecisions,
+    opts: { decryptedCredentials?: Map<string, string> } = {},
+  ): Promise<{ analysis: ImportAnalysis; plan: ImportPlan }> {
+    return this.analyzer.analyzeWithPlan(zipPath, decisions, opts);
+  }
+
+  /**
    * 步骤 9：Dry Run / Preview —— 合并用户冲突决策与路径映射，输出最终可执行计划（零写入）。
    * `opts.decryptedCredentials`（仅内存）= 宿主已用备份密码解开的凭据：**参与计划生成**，
    * 让「归档里有值」的凭据都进计划（否则它们永远不会被写回，见 Analyzer.createImportPlan）。

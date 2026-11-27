@@ -20,8 +20,7 @@ import {
 } from '../schema/versions.ts';
 import { openZipFile, parseZip, type ZipArchive, type ZipSafetyLimits } from '../utils/zip.ts';
 import type { BootSafetyReport } from './boot-safety.ts';
-import type { Manifest, SectionId } from '../schema/types.ts';
-import { loadTombstones } from '../schema/tombstones.ts';
+import type { FilesSection, Manifest, SectionId } from '../schema/types.ts';
 import { DEFAULT_SENSITIVE_RELS, restoreVaultFiles } from '../security/vault.ts';
 import { applyUnverifiedFileBlocks, unverifiedNoticeText } from '../security/unverified-file-blocks.ts';
 import { UNVERIFIED_FILE_ENTRY_CODE } from '../security/integrity.ts';
@@ -37,15 +36,15 @@ import {
   estimateStreamedImportPeakBytes, type BundleMemoryBudget,
 } from './bundle-memory.ts';
 import { readFileChunked } from '../utils/fs-read-large.ts';
-import { applyItemResolution } from './conflict-decisions.ts';
-import { workspaceRootMappings } from './import-planning.ts';
-import { planItemsNeedRestart, toIneffectiveItems } from './analyzer-ineffective.ts';
+// 计划装配（createImportPlan 的纯计算半边）外提：analyzeWithPlan 要在同一次 analyzeBundle 之后
+// 依次产出 analysis 与 plan，而本文件受 1400 行体量棘轮约束 —— 依赖方向单行：analyzer → analyzer-plan。
+import { buildPlanFromAnalyzed } from './analyzer-plan.ts';
+import { toIneffectiveItems } from './analyzer-ineffective.ts';
 import { extractSectionsMerged, readChecksumsTable } from './analyzer-integrity.ts';
 import {
   resolveSessionCompare, resolveSessionFormats, sessionCompareWarnings,
-  sessionFormatWarnings,
+  sessionFormatWarnings, sessionTornTailWarning,
 } from './session-analyze.ts';
-import { markSessionVerdicts } from './session-verdict-plan.ts';
 import type { AnalyzedBundle, Bundle } from './bundle-types.ts';
 import {
   ImportNotConfirmedError, ImportUserSkippedError, type ApplyResult, type ConfigAdapter,
@@ -403,6 +402,14 @@ export class Analyzer {
       extraction.unverified, adapterItems, this.fileCollectionIds(), this.extraEntryExemptSections, this.msg,
     );
 
+    // 包内会话日志末帧不完整（导出瞬间仍在追加 / 传输截断）时，读取侧会**静默**截到最后一个完整帧 ——
+    // 必须在点执行之前说出来。分区形状先窄化（库里存的是 `unknown`），形状不符就当作「没有可判定的分区」。
+    const rawSessions = sections.get('sessions');
+    const sessionsSection = typeof rawSessions === 'object' && rawSessions !== null
+      && Array.isArray((rawSessions as { files?: unknown }).files)
+      ? rawSessions as FilesSection : undefined;
+    const tornWarning = sessionTornTailWarning(sessionsSection, externalEntries, this.msg);
+
     return {
       ...bundle,
       // 完整性告警（表缺失/为空）仍排在 zipWarnings 最前：与「校验在读入阶段做」时的顺序逐字一致。
@@ -418,6 +425,7 @@ export class Analyzer {
         ...(sections.has('sessions') && !sections.has('workspaces') ? [this.msg('import.sessionsWithoutWorkspaces')] : []),
         ...sessionFormatWarnings(sessionFormats, this.msg),
         ...sessionCompareWarnings(sessionCompare, this.msg),
+        ...(tornWarning === null ? [] : [tornWarning]),
       ],
       sessionFormats,
       sessionCompare,
@@ -450,10 +458,50 @@ export class Analyzer {
     opts: { decryptedCredentials?: Map<string, string> } = {},
   ): Promise<ImportAnalysis> {
     const bundle = await this.loadBundle(zipPath, 'reuse');
-    const { manifest } = bundle;
     const analyzed = await this.analyzeBundle(bundle);
-
+    // FC-05 的接线记号：adapterIssues 一律记进 **errors**（不是 warnings、更不是静默）。
+    // 这一行被 tests/conformance/roundtrip.test.ts 的源码守卫逐字钉住，因此留在两个入口里，
+    // 由 buildAnalysis 接收，而不是搬进它内部。
     const errors = [...analyzed.adapterIssues];
+    return this.buildAnalysis(bundle, analyzed, opts, errors);
+  }
+
+  /**
+   * 咨询（迁移前评分）专用：**一次** loadBundle + **一次** analyzeBundle 同时产出 analysis 与 plan。
+   *
+   * 为什么要有它：`analyzeImport` 与 `createImportPlan` 各自全量读一遍包，在 470 MB 备份上各约
+   * 18 s，而两者读的是同一份字节 —— /consult 的 56 s 里有一半是这次重复。复用只发生在**本次调用内**，
+   * 绝不引入按 zipPath 的缓存（写盘入口 `executeImportPlan` 仍走 'refresh' 重读，门面语义不变）。
+   *
+   * ⚠️ 顺序不能反：`buildPlanFrom` 里的 `applyMappingsToSections` 会**原地改写** `analyzed.sections`，
+   * analysis 必须在映射之前算完 —— 否则报告里的路径/分区是映射后的样子（与单独 /analyze 不一致）。
+   */
+  async analyzeWithPlan(
+    zipPath: string,
+    decisions: ImportDecisions,
+    opts: { decryptedCredentials?: Map<string, string> } = {},
+  ): Promise<{ analysis: ImportAnalysis; plan: ImportPlan }> {
+    const bundle = await this.loadBundle(zipPath, 'reuse');
+    const analyzed = await this.analyzeBundle(bundle);
+    // 与 analyzeImport 同一道 FC-05 接线：先把 adapterIssues 记进 errors，再算报告。
+    const errors = [...analyzed.adapterIssues];
+    const analysis = await this.buildAnalysis(bundle, analyzed, opts, errors);
+    const plan = await this.buildPlanFrom(bundle, analyzed, decisions, opts);
+    return { analysis, plan };
+  }
+
+  /**
+   * analyzeImport 的主体：只依赖「已读好的 bundle + 已分析结果」，供上面两个入口共用。
+   * `errors` 由入口传入（FC-05 要求 adapterIssues 的并入点留在入口里）。
+   */
+  private async buildAnalysis(
+    bundle: Bundle,
+    analyzed: AnalyzedBundle,
+    opts: { decryptedCredentials?: Map<string, string> },
+    errors: string[],
+  ): Promise<ImportAnalysis> {
+    const { manifest } = bundle;
+
     // SEC-05：未覆盖条目（表外 + 校验表缺失时的全部文件分区条目）≠ 被篡改 —— 逐条 Error 已保证零写入，
     // 不再把整包判死。全仓只此一条 warning（RV1-F11：与 scanArchiveIntegrity 的 import.extraEntries 合并）；
     // 名单取**全部**未覆盖条目而非「被阻断」子集：豁免分区（历史包兼容）不阻断但仍必须被说出来。
@@ -609,86 +657,25 @@ export class Analyzer {
   ): Promise<ImportPlan> {
     const bundle = await this.loadBundle(zipPath, 'reuse');
     const analyzed = await this.analyzeBundle(bundle);
-    const { manifest } = bundle;
+    return this.buildPlanFrom(bundle, analyzed, decisions, opts);
+  }
 
-    // 跨机基础路径自动重定基（issue #45 用户补充）：导出机 DSH home ≠ 本机时，备份里位于导出机
-    // 基础路径之下的绝对路径（会话首帧 cwd / 工作区 path / mcp cwd…）一律改成「本机基础路径 +
-    // 同一后缀」。基础路径是机器身份、本机可精确得知，比让用户手填自由前缀映射更安全可控；
-    // 用户映射排在其后依次生效（可覆盖本规则），因此这是「默认更安全 + 仍可人工微调」。
-    // 只作用于结构化分区的路径叶值；文件集合分区（sessions 的 relativePath）永不被改写（见 applyMappingsToSections）。
-    const rebase = rebaseMapping(manifest.sourceHome, this.ctx.homeDir);
-    // P4「导入到 <目录>」：先按用户给的根目录推导每个工作区的落点（重名顺延、按目标平台清洗），
-    // 再拼基础路径重定基与用户映射。**顺序有语义**：applyPrefixMappings 顺序在已改写值上继续匹配，
-    // 段边界命中才生效 —— 根目录规则必须先于 home 重定基，否则工作区路径先被改成「本机 home + 后缀」，
-    // 根目录规则就再也匹配不上原始路径（等于静默失效）。用户手填映射仍在最前：被它命中的源路径不推导
-    // （见 workspaceRootMappings 的 isClaimed），因此「显式优先」不会被这条自动规则覆盖。
-    const rootMappings = workspaceRootMappings(
-      analyzed.sections, decisions.workspaceRoot, this.ctx.platform, decisions.pathMappings,
-    );
-    const baseMappings = rebase === undefined ? decisions.pathMappings : [rebase, ...decisions.pathMappings];
-    const effectiveMappings = rootMappings.length === 0 ? baseMappings : [...rootMappings, ...baseMappings];
-    // 先应用映射（PathMapper 先行：applyItem 拿到的已是映射后数据）
-    applyMappingsToSections(analyzed.sections, effectiveMappings, this.fileCollectionIds());
-
-    const items = analyzed.adapterItems.map((item) => applyItemResolution(item, decisions, this.msg));
-    const planMappings = mergePathMappings(items, effectiveMappings);
-
-    // F4 删除墓碑过滤：读取本地删除墓碑（<dataDir>/tombstones.json；缺失/损坏 → 空列表安全降级），
-    // 剔除命中墓碑的计划项（插件 / 技能 / 文件类条目 + 分区级墓碑整分区跳过）。
-    // 过滤是纯函数（applyTombstoneFilter），此处只负责加载数据并调用。
-    const tombstones = await loadTombstones(this.ctx.fs, path.join(this.ctx.homeDir, 'dsh-config-manager'));
-    const { items: planItems, skipped: skippedTombstoned } = applyTombstoneFilter(items, tombstones);
-
-    // 会话格式处置的落点：把「本机读不了」标到**具体计划项**上（unitId = projectKey/会话目录）。
-    // 标记是纯附加字段：不拦执行、不改变 kind/conflict —— 决策权交给 UI（中止 / 跳过 / 引导升级）。
-    const formats = analyzed.sessionFormats;
-    if (formats !== null && formats.unreadable.length > 0) {
-      const byUnit = new Map(formats.unreadable.map((unit) => [unit.unitId, unit.version]));
-      for (const item of planItems) {
-        // 键空间对齐的两个形态：探针的单元键来自分区内的相对路径（`projectKey/会话目录`），
-        // 而计划项（file-collection）的 unitId 带适配器前缀（`sessions:projectKey/会话目录`）。
-        // 只用其中一种会**静默失配**（真机：探针报 v4、计划项一条都不带标记），两种都试。
-        const version = sessionUnitVersion(byUnit, item.unitId ?? item.id);
-        if (version !== undefined) {
-          item.formatUnsupported = { version, target: formats.target };
-          // severity 只是展示语义（写盘项标 warning；Skip/Warning 等诊断项保持原样），
-          // 让同步确认页/报告把它显式标成「这条会被 DSH 跳过」，而不是与普通项混在一起。
-          if (item.kind === 'Create' || item.kind === 'Update' || item.kind === 'Conflict') item.severity = 'warning';
-        }
-      }
-    }
-
-    // P3 的落点：标比对结论；`identical`+无单边领先的 sessions 冲突项改判 Skip（D6，不写入）。
-    markSessionVerdicts(planItems, analyzed.sessionCompare?.rows ?? [], this.msg);
-
-    // 凭据计划项（MissingSecret / Skip）的唯一生成点 —— 规则见 buildCredentialPlanItems 文档。
-    await buildCredentialPlanItems(
-      planItems, analyzed.sections, opts.decryptedCredentials, this.msg,
-      (ref) => isCredentialConfigured(this.ctx, ref),
-    );
-
-    const missingSecrets = planItems
-      .filter((i) => i.kind === 'MissingSecret')
-      .map((i) => ({ ref: i.id.replace(/^secret:/, ''), required: true }));
-
-    const estimatedActions = {} as ImportPlan['estimatedActions'];
-    for (const item of planItems) {
-      if (item.kind === 'Skip' || item.kind === 'Warning') continue;
-      estimatedActions[item.adapter] = (estimatedActions[item.adapter] ?? 0) + 1;
-    }
-
-    return {
-      items: planItems,
-      globalStrategy: decisions.strategy,
-      pathMappings: planMappings,
-      ...((rootMappings.length > 0 || rebase !== undefined)
-        ? { automaticMappings: [...rootMappings, ...(rebase === undefined ? [] : [rebase])] }
-        : {}),
-      missingSecrets,
-      needsRestart: planItemsNeedRestart(planItems),
-      estimatedActions,
-      skippedTombstoned,
-    };
+  /**
+   * 计划装配：纯计算那半边已外提到 `./analyzer-plan.ts`（本文件受 1400 行体量棘轮约束），
+   * 这里只注入依赖。**顺序**：调用方必须先把 analysis 算完（见 analyzeWithPlan 的顺序说明）。
+   */
+  private buildPlanFrom(
+    bundle: Bundle,
+    analyzed: AnalyzedBundle,
+    decisions: ImportDecisions,
+    opts: { decryptedCredentials?: Map<string, string> },
+  ): Promise<ImportPlan> {
+    return buildPlanFromAnalyzed(bundle, analyzed, decisions, {
+      ctx: this.ctx,
+      msg: this.msg,
+      fileCollectionIds: this.fileCollectionIds(),
+      isCredentialConfigured: (ref) => isCredentialConfigured(this.ctx, ref),
+    }, opts.decryptedCredentials);
   }
 
   /* ---------------- 第 11-14 步：executeImportPlan（快照 → 执行 → 校验 → 结果/回滚） ---------------- */
@@ -1363,9 +1350,8 @@ export class Analyzer {
 // 墓碑过滤、journal 上报这些**纯计算**都搬去 `./import-planning.ts`（本文件 1824 → 约 1490 行）。
 // 依赖方向单行：analyzer → import-planning，后者绝不 import 本文件（避免第二个入口环）。
 import {
-  applyMappingsToSections, applyTombstoneFilter, buildCredentialPlanItems, detectPathIssues,
-  mergePathMappings, rebaseMapping, reportRollbackToJournal, runSchemaMigration,
-  sessionUnitVersion, usableSecretValue,
+  applyMappingsToSections, detectPathIssues, reportRollbackToJournal,
+  runSchemaMigration, usableSecretValue,
 } from './import-planning.ts';
 
 // 对外导入面保持不变（core/index.ts 与既有测试按 './analyzer.ts' 取这三个名字）。

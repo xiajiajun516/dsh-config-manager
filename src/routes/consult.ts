@@ -76,13 +76,35 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
           snapshotId: typeof snapshotId === 'string' ? snapshotId : undefined,
         }
         const target = { targetDsh: host.dshVersion, targetPlatform: host.platform }
+        /**
+         * 融合分析：**一次**读包同时产出 analysis 与 plan。
+         * 原先 analyzeImport + createImportPlan 各读一遍全量（470 MB 包 = 17–20 s + 17–21 s）；
+         * 咨询只关心「能不能迁、迁多少条」，同一份包读两遍纯属浪费，所以走融合入口。
+         */
+        const startFusedAnalysis = (zipPath: string) => {
+          // 咨询读的是**本插件自己的产物**（export-zip / remote-snapshot 都是 snapshot-zip 写的），
+          // 必须与写侧同一份限额；守 DEFAULT 会让 470 MB 的合法包在 analyze 阶段被拒。
+          const importer = makeImporter(BUNDLE_ZIP_LIMITS)
+          return importer.analyzeWithPlan(zipPath, { strategy: 'merge', resolutions: {}, pathMappings: [] })
+        }
+        type FusedAnalysis = ReturnType<typeof startFusedAnalysis>
+        // 同一次请求内的 memo：export-zip 分支在 readExportZipSource **之前**预热，回调里取到的是同一个
+        // promise（同一个包只启动一遍）。它随响应结束一起消失 —— 不是跨请求缓存，写盘入口仍按 refresh 重读。
+        const fusedByPath = new Map<string, FusedAnalysis>()
+        const fusedFor = (zipPath: string): FusedAnalysis => {
+          let pending = fusedByPath.get(zipPath)
+          if (pending === undefined) {
+            pending = startFusedAnalysis(zipPath)
+            // 预热之后可能先失败，而此时还没人 await：立刻挂一个空 handler，别让未处理拒绝冒到进程级。
+            // 真正的错误仍在下面 computeMigratability 的 catch 里按原语义返回（redact 后进诊断项）。
+            pending.catch(() => undefined)
+            fusedByPath.set(zipPath, pending)
+          }
+          return pending
+        }
         const computeMigratability = async (zipPath: string): Promise<MigratabilityResult> => {
           try {
-            // 咨询读的是**本插件自己的产物**（export-zip / remote-snapshot 都是 snapshot-zip 写的），
-            // 必须与写侧同一份限额；守 DEFAULT 会让 470 MB 的合法包在 analyze 阶段被拒。
-            const importer = makeImporter(BUNDLE_ZIP_LIMITS)
-            const analysis = await importer.analyzeImport(zipPath)
-            const plan = await importer.createImportPlan(zipPath, { strategy: 'merge', resolutions: {}, pathMappings: [] })
+            const { analysis, plan } = await fusedFor(zipPath)
             return {
               ok: analysis.valid,
               itemCount: plan.items.length,
@@ -107,6 +129,11 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
             writeJson(res, 400, { error: 'id must reference a staged archive (export dir or upload staging area)' })
             return
           }
+          // 这里是唯一能提前知道 zipPath 的地方：先把融合分析挂起来，让它的读包与下面 readExportZipSource
+          // 的读包**并发**（两遍都只读、各开自己的 fd，互不依赖；原来串行，两段各 16–20 s）。
+          // 背压仍由随后的那一次 withImportReadTimeout 统一兜住（融合分析在回调里才被 await，仍在 race 内），
+          // 所以这里不另开 deadline。
+          fusedFor(id)
           data = await withImportReadTimeout(readExportZipSource(ref, id, { computeMigratability, limits: BUNDLE_ZIP_LIMITS }), msg)
         } else if (type === 'remote-snapshot') {
           // 用持久化 sync 配置构建引擎，下载快照 → 临时 ZIP → 读取（try/finally 清理）。
@@ -132,6 +159,8 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
             return
           }
           try {
+            // 临时 ZIP 的路径要到 preview 之后才知道，无从提前预热：融合分析在回调里按需首次启动
+            // （同一次请求内仍然只读一遍），背压同在这一次 withImportReadTimeout 里。
             data = await withImportReadTimeout(readExportZipSource(ref, preview.zipPath, { computeMigratability, limits: BUNDLE_ZIP_LIMITS }), msg)
           } finally {
             await fs.rm(dirname(preview.zipPath), { recursive: true, force: true }).catch(() => undefined)

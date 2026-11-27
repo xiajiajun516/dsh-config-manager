@@ -33,6 +33,11 @@ function stubEnv(roots: string[]): never {
     makeImporter: () => ({
       analyzeImport: async () => ({ valid: false, sectionsInZip: [], errors: ['stub'] }),
       createImportPlan: async () => ({ items: [] }),
+      // 路由现在走融合入口（一次读包同时产出 analysis + plan）：桩必须同形，否则等于在测一个不存在的接口。
+      analyzeWithPlan: async () => ({
+        analysis: { valid: false, sectionsInZip: [], errors: ['stub'] },
+        plan: { items: [] },
+      }),
     }),
     makeSyncEngine: () => ({ preview: async () => ({ ok: false, zipPath: '', message: 'stub' }) }),
     prepareSync: async () => ({}),
