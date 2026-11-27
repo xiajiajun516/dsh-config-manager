@@ -21,6 +21,7 @@
  * READ-ONLY 磁盘边界：临时 ZIP 可写但必须净空（调用方负责 try/finally 清理）；
  * 配置 / 快照存储 / journal 零写。
  */
+import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { CHECKSUMS_FILE, MANIFEST_FILE, parseManifest, validateManifest, type ManifestIssue } from '../schema/manifest.ts';
 import { SECTION_JSON_PATHS, SECTION_FILE_PREFIXES, isFileSection } from '../schema/config.ts';
@@ -58,8 +59,14 @@ const MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
 const CHECKSUMS_MAX_BYTES = 32 * 1024 * 1024;
 const SECTION_JSON_MAX_BYTES = 64 * 1024 * 1024;
 
-/** 文件分区文本扫描的切片大小（按整行切，见 `ReadSession.scanTextByLine`）。 */
-const SCAN_SLAB_BYTES = 1024 * 1024;
+/**
+ * 文件分区文本扫描的切片大小（按整行切，见 `LineSlabber`）。
+ *
+ * 取 64 MiB（= `STREAM_CHUNK_BYTES`，一个 chunk 一片）：切小**更慢** —— `scanText` 的每次
+ * 调用都有实打实的固定成本，493 MB 的包实测 64 MiB/片 31.9 s，1 MiB/片 59.9 s（同一份字节、
+ * 同样命中 48 处）。切片只为「行号可还原」，不是为了省内存。
+ */
+const SCAN_SLAB_BYTES = 64 * 1024 * 1024;
 
 /** 探测文案模板用的哨兵条目名（见 `isUnsafeEntryName`）。 */
 const PROBE_ENTRY_NAME = '@@consult-probe@@';
@@ -103,6 +110,96 @@ function countNewlines(bytes: Buffer): number {
   let count = 0;
   for (let i = 0; i < bytes.length; i += 1) if (bytes[i] === 0x0a) count += 1;
   return count;
+}
+
+/** 二进制探测窗口（前 4 KiB 出现 NUL 即视为二进制，不按文本扫描）。 */
+const BINARY_SNIFF_BYTES = 4096;
+
+/**
+ * 是否二进制内容 —— 判据与导出侧的 `scanFileSectionText`（`src/core/exporter.ts:135`）**同一套**：
+ * 前 4 KiB 出现 NUL ⇒ 不是 UTF-8 文本 ⇒ 不做文本扫描。
+ *
+ * 为什么必须跳过：文本扫描对二进制无意义且必然误报，而代价是实打实的 —— 493 MB 的包里
+ * 单个 `dsh-runtimes/.../node.exe` 号称「一行」，`scanText` 在这条 90 MB 的「行」上正则
+ * 跑了 **20.8 s**（占整个 pass 的三分之一）。
+ */
+function isBinaryChunk(chunk: Buffer): boolean {
+  const n = Math.min(chunk.length, BINARY_SNIFF_BYTES);
+  for (let i = 0; i < n; i += 1) if (chunk[i] === 0) return true;
+  return false;
+}
+
+/**
+ * 把流式 chunk 切成**整行**切片（`SCAN_SLAB_BYTES` 粒度），回调 `(text, baseLine)`。
+ *
+ * 为什么按行切：`scanText` 的命中形如 `line:N`，跨块拼行会把行号算错；按 '\n' 切保证每片
+ * 都是完整行，绝对行号 = 累计已完成行数 + 片内行号。
+ *
+ * 为什么是独立的类而不是每条目内联：摘要与敏感扫描必须在**同一个** pass 里跑（见 `scanEntries`），
+ * 两条读取路径共用这一份切片逻辑，才不会有「一处修了行号、另一处没修」。
+ */
+class LineSlabber {
+  private parts: Buffer[] = [];
+  private size = 0;
+  private baseLine = 0;
+  private total = 0;
+  private stalled = false;
+  private readonly onSlab: (text: string, baseLine: number) => void;
+
+  constructor(onSlab: (text: string, baseLine: number) => void) {
+    this.onSlab = onSlab;
+  }
+
+  push(chunk: Buffer): void {
+    this.total += chunk.length;
+    this.parts.push(chunk);
+    this.size += chunk.length;
+    if (this.size >= SCAN_SLAB_BYTES && !this.stalled) this.drain();
+  }
+
+  /**
+   * 拼够一片就切：切片粒度固定为 `SCAN_SLAB_BYTES`，每条目最多一次 `Buffer.concat`。
+   *
+   * 两个都在这里踩过的坑，别再改回去：
+   *  - `Buffer.lastIndexOf` 是「从 0 扫到 byteOffset」，**必须**先在 `subarray` 窗口里查，
+   *    否则每片白扫 64 MiB（实测把 32 s 的 pass 变成 780 s CPU）；
+   *  - 窗口里找不到换行（超长单行 / 无换行的二进制）必须 `stalled` 并停手攒到 `flush()`，
+   *   否则把同一段原样塞回 `parts` 会**死循环**。
+   */
+  private drain(): void {
+    let buf: Buffer = this.parts.length === 1 ? this.parts[0]! : Buffer.concat(this.parts, this.size);
+    this.parts = [];
+    this.size = 0;
+    for (;;) {
+      if (buf.length < SCAN_SLAB_BYTES) break;
+      const cut = buf.subarray(0, SCAN_SLAB_BYTES).lastIndexOf(0x0a);
+      if (cut <= 0) {
+        this.stalled = true;
+        break;
+      }
+      const slab = buf.subarray(0, cut + 1);
+      this.onSlab(slab.toString('utf8'), this.baseLine);
+      this.baseLine += countNewlines(slab);
+      buf = buf.subarray(cut + 1);
+    }
+    if (buf.length > 0) {
+      this.parts.push(buf);
+      this.size = buf.length;
+    }
+  }
+
+  flush(): void {
+    if (this.size === 0) return;
+    const buf = this.parts.length === 1 ? this.parts[0]! : Buffer.concat(this.parts, this.size);
+    this.parts = [];
+    this.size = 0;
+    this.onSlab(buf.toString('utf8'), this.baseLine);
+    this.baseLine += countNewlines(buf);
+  }
+
+  get bytes(): number {
+    return this.total;
+  }
 }
 
 /**
@@ -162,14 +259,9 @@ class ReadSession {
     return this.archive.names();
   }
 
-  /** 中央目录声明的解压字节（内存判据用）。 */
-  declaredSizes(): number[] {
-    return this.archive.entries().map((m) => m.uncompressedSize);
-  }
-
-  /** 流式算条目摘要（不整条驻留）。 */
-  async digest(name: string): Promise<string> {
-    return (await this.bounded(this.archive.readEntryDigest(name))).sha256;
+  /** 中央目录声明的「条目名 → 解压字节」（内存判据与文件分区摘要共用，免二次解压）。 */
+  declaredSizeByName(): Map<string, number> {
+    return new Map(this.archive.entries().map((m) => [m.name, m.uncompressedSize]));
   }
 
   /** 流式消费一个条目（调用方保证 `onChunk` 不抛错，避免生产者半途被弃）。 */
@@ -202,28 +294,12 @@ class ReadSession {
   }
 
   /**
-   * 流式扫描一个条目的文本：按**整行**切片回调（`text` + 该片第一行的绝对行号）。
+   * 流式读取一个条目：每个 chunk 回调一次（不攒整条、不落盘）。
    *
-   * 为什么按行切：`scanText` 的命中形如 `line:N`，跨块拼行会把行号算错；按 '\n' 切保证每片
-   * 都是完整行，绝对行号 = 累计已完成行数 + 片内行号。
+   * 供一次 pass 里**同时**喂摘要与文本扫描（见 `scanEntries`）——那是本模块唯一的整包 pass。
    */
-  async scanTextByLine(name: string, onSlab: (text: string, baseLine: number) => void): Promise<number> {
-    let pending: Buffer<ArrayBufferLike> = Buffer.alloc(0);
-    let baseLine = 0;
-    let total = 0;
-    await this.consume(name, (chunk) => {
-      total += chunk.length;
-      pending = pending.length === 0 ? chunk : Buffer.concat([pending, chunk]);
-      if (pending.length < SCAN_SLAB_BYTES) return;
-      const cut = pending.lastIndexOf(0x0a);
-      if (cut < 0) return; // 单行超过切片：继续攒（单条目上限由 ZIP 读侧限额兜底）
-      const slab = pending.subarray(0, cut + 1);
-      pending = Buffer.from(pending.subarray(cut + 1));
-      onSlab(slab.toString('utf8'), baseLine);
-      baseLine += countNewlines(slab);
-    });
-    if (pending.length > 0) onSlab(pending.toString('utf8'), baseLine);
-    return total;
+  async stream(name: string, onChunk: (chunk: Buffer) => void): Promise<void> {
+    await this.consume(name, onChunk);
   }
 }
 
@@ -289,10 +365,18 @@ export async function readExportZipSource(
 
   const session = new ReadSession(archive, timeoutMs);
   try {
+    // 只读三步 + **一次**整包 pass：
+    //  - 4 manifest / 5 checksums 表原文 / 6 分区 JSON 与「文件分区有哪些条目」都只读少量条目；
+    //  - 7 摘要与文本扫描合并到同一次 inflate（`scanEntries`）。
+    // 为什么合并：整包 pass 的成本 = 解压 + 解码 + 逐行扫描，重复一次就是几十秒。旧实现先
+    // 单独算摘要、再单独数文件分区字节、再单独扫文本 —— 同一个 493 MB 包要读三遍（实测
+    // 6.2 s + 17.7 s + 34.2 s），而 analyze 的「提取 + 摘要同一次 inflate」只要 2.5 s。
     const manifest = await readManifest(session);
     const checksums = await readChecksums(session);
     const sections = await readSections(session, manifest.manifest);
-    const sensitiveHits = await scanSensitive(session, sections.sections, highEntropy);
+    const pass = await scanEntries(session, checksums.table, sections.fileNames, highEntropy);
+    const verdict = checksumVerdict(checksums, pass.digests);
+    const sensitiveHits = [...scanStructured(sections.sections, highEntropy), ...pass.sensitiveHits];
 
     // 6. 可迁移性（宿主注入；零写入）
     const migratability = opts.computeMigratability !== undefined
@@ -305,8 +389,8 @@ export async function readExportZipSource(
       manifestIssues: manifest.manifestIssues,
       sections: sections.sections,
       sectionFiles: sections.sectionFiles,
-      checksums: checksums.checksums,
-      checksumIssues: checksums.checksumIssues,
+      checksums: verdict.checksums,
+      checksumIssues: verdict.checksumIssues,
       zipSlipIssues: [],
       zipParseFailure: null,
       encrypted: manifest.manifest?.security.encrypted ?? false,
@@ -359,6 +443,9 @@ async function readManifest(session: ReadSession): Promise<{ manifest: Manifest 
   try {
     raw = await session.text(MANIFEST_FILE, MANIFEST_MAX_BYTES);
   } catch (err) {
+    // 总预算耗尽不是「manifest 坏了」：超时必须整体落到 zipParseFailure，否则又会伪装成
+    // 「manifest 缺失」这条假线索（T1 修的就是这个形状）。
+    if (session.expired()) throw err;
     return { manifest: null, manifestIssues: [{ path: '$', message: errorText(err), severity: 'error' }] };
   }
   try {
@@ -374,35 +461,40 @@ async function readManifest(session: ReadSession): Promise<{ manifest: Manifest 
 }
 
 /**
- * 3. checksums（捕获不匹配，不抛错）。
+ * 3. checksums：**只读表原文并解析**（不碰任何条目字节）。
  *
- * 摘要**流式**逐条算（`readEntryDigest`）：旧实现把包内每个条目都读成 Buffer 攒进
- * `Map<string, Uint8Array>`，470 MB 的包就是第二份 470 MB 常驻 —— 完整性校验只需要摘要。
+ * 摘要校验挪到 `scanEntries` 的同一次 pass 里做（`checksumVerdict` 再比对）——
+ * 旧实现为了算摘要把整包又解压了一遍（493 MB 包实测 6.2 s），而 analyze 早就
+ * 「提取 + 摘要同一次 inflate」了，咨询没有理由比它多读一遍。
  */
-async function readChecksums(session: ReadSession): Promise<{ checksums: Record<string, string> | null; checksumIssues: string[] }> {
-  const checksumIssues: string[] = [];
-  if (!session.has(CHECKSUMS_FILE)) return { checksums: null, checksumIssues };
+interface ChecksumsRead {
+  table: Record<string, string> | null;
+  issues: string[];
+}
+
+async function readChecksums(session: ReadSession): Promise<ChecksumsRead> {
+  const issues: string[] = [];
+  if (!session.has(CHECKSUMS_FILE)) return { table: null, issues };
   try {
-    const table = parseChecksumsTable(await session.text(CHECKSUMS_FILE, CHECKSUMS_MAX_BYTES));
-    const digests = new Map<string, string>();
-    for (const relPath of Object.keys(table)) {
-      if (!session.has(relPath)) continue; // 表里有、包里没有 → verifyChecksumsByDigest 报 missing
-      try {
-        digests.set(relPath, await session.digest(relPath));
-      } catch (err) {
-        // 坏条目（CRC / 尺寸 / 解不开）：摘要缺席 → 由 missing 报出，不让整包失败。
-        // 但总预算耗尽不是「坏条目」：那一条必须上抛，否则超时会被静默改写成「条目缺失」。
-        if (session.expired()) throw err;
-      }
-    }
-    const result = verifyChecksumsByDigest(digests, table);
-    for (const m of result.mismatches) checksumIssues.push(engineMsg('core.consult.hashMismatch', { name: m }));
-    for (const m of result.missing) checksumIssues.push(engineMsg('core.consult.entryMissing', { name: m }));
-    return { checksums: result.ok ? table : null, checksumIssues };
+    return { table: parseChecksumsTable(await session.text(CHECKSUMS_FILE, CHECKSUMS_MAX_BYTES)), issues };
   } catch (err) {
-    checksumIssues.push(errorText(err));
-    return { checksums: null, checksumIssues };
+    if (session.expired()) throw err;
+    issues.push(errorText(err));
+    return { table: null, issues };
   }
+}
+
+/** 摘要比对（`verifyChecksumsByDigest` 与 `verifyChecksums` 语义逐字等价，见 utils/hashing.ts） */
+function checksumVerdict(
+  read: ChecksumsRead,
+  digests: ReadonlyMap<string, string>,
+): { checksums: Record<string, string> | null; checksumIssues: string[] } {
+  if (read.table === null) return { checksums: null, checksumIssues: [...read.issues] };
+  const result = verifyChecksumsByDigest(digests, read.table);
+  const checksumIssues: string[] = [...read.issues];
+  for (const m of result.mismatches) checksumIssues.push(engineMsg('core.consult.hashMismatch', { name: m }));
+  for (const m of result.missing) checksumIssues.push(engineMsg('core.consult.entryMissing', { name: m }));
+  return { checksums: result.ok ? read.table : null, checksumIssues };
 }
 
 /** 4. 提取分区（捕获缺失/不可解析；文件分区只留摘要） */
@@ -413,23 +505,29 @@ async function readSections(
   sections: Map<SectionId, unknown>;
   sectionFiles: Map<string, ConsultSectionFileSummary>;
   missingSections: SectionId[];
+  /** 文件分区在包内的**全部**条目名（下一步一次 pass 要扫它们） */
+  fileNames: string[];
 }> {
   const sections = new Map<SectionId, unknown>();
   const sectionFiles = new Map<string, ConsultSectionFileSummary>();
   const missingSections: SectionId[] = [];
-  if (manifest === null) return { sections, sectionFiles, missingSections };
+  const fileNames: string[] = [];
+  if (manifest === null) return { sections, sectionFiles, missingSections, fileNames };
+  const names = session.names();
+  const declared = session.declaredSizeByName();
 
   for (const [sid, enabled] of Object.entries(manifest.sections) as [SectionId, boolean][]) {
     if (!enabled) continue;
     if (isFileSection(sid)) {
       const prefix = SECTION_FILE_PREFIXES[sid]!;
-      for (const name of session.names()) {
+      for (const name of names) {
         if (!name.startsWith(prefix) || name === prefix) continue;
         const rel = name.slice(prefix.length);
         if (rel === '' || rel.endsWith('/')) continue;
-        // 只留摘要：字节不再驻留（`sectionFiles` 除本模块外无消费方，评分只读 `sections`）
-        const bytes = await session.scanTextByLine(name, () => undefined);
-        sectionFiles.set(`${sid}/${rel}`, { bytes });
+        // 只留摘要：字节不再驻留，也不再为了「数一下多大」把整条解压一遍 ——
+        // 中央目录已经声明了 `uncompressedSize`，而这份摘要除本模块外无消费方（评分只读 `sections`）。
+        sectionFiles.set(`${sid}/${rel}`, { bytes: declared.get(name) ?? 0 });
+        fileNames.push(name);
       }
       sections.set(sid, { version: 1, files: [] });
       continue;
@@ -442,36 +540,88 @@ async function readSections(
     }
     try {
       sections.set(sid, parseJsonSafe(await session.text(jsonPath, SECTION_JSON_MAX_BYTES)));
-    } catch {
+    } catch (err) {
+      if (session.expired()) throw err;
       missingSections.push(sid);
     }
   }
-  return { sections, sectionFiles, missingSections };
+  return { sections, sectionFiles, missingSections, fileNames };
 }
 
-/** 5. 敏感暴露面（结构化分区 `scanAndRedact` + 文件分区流式 `scanText`） */
-async function scanSensitive(
+/**
+ * 5. **唯一的一次整包 pass**：摘要与文本扫描共用同一次 inflate。
+ *
+ * 每条目只解压一次，chunk 同时喂两件事：
+ *  - 在 checksums 表里的条目 → 增量 SHA-256（`verifyChecksumsByDigest` 用）；
+ *  - 文件分区条目 → `LineSlabber` 切整行 + `scanText`（绝对行号还原）。
+ *
+ * 语义与原「两条独立 pass」逐项等价：摘要对同一批字节、`scanText` 对同一批整行。
+ * 差别只有一个：坏条目在摘要侧的失败仍降级成「条目缺失」（不让整包失败），而文件分区条目
+ * 读不出来一律上抛 → `zipParseFailure`（旧实现里文件分区字节 pass 也是这么失败的）。
+ */
+async function scanEntries(
   session: ReadSession,
+  table: Record<string, string> | null,
+  fileNames: readonly string[],
+  highEntropy: boolean,
+): Promise<{ digests: Map<string, string>; sensitiveHits: ConsultSourceData['sensitiveHits'] }> {
+  const digests = new Map<string, string>();
+  const sensitiveHits: ConsultSourceData['sensitiveHits'] = [];
+  const scanTargets = new Set(fileNames);
+  const checksumTargets = new Set(table === null ? [] : Object.keys(table).filter((name) => session.has(name)));
+
+  for (const name of new Set([...checksumTargets, ...scanTargets])) {
+    const hash = checksumTargets.has(name) ? createHash('sha256') : null;
+    let sniffed = false;
+    let binary = false;
+    const slabber = scanTargets.has(name)
+      ? new LineSlabber((text, baseLine) => {
+        for (const h of scanText(text, { highEntropy })) {
+          const local = Number.parseInt(h.path.slice('line:'.length), 10);
+          sensitiveHits.push({ path: `${name}:line:${Number.isFinite(local) ? baseLine + local : baseLine + 1}`, field: h.field });
+        }
+      })
+      : null;
+    // 二进制条目不扫（判据与导出侧一致）：解压照做，摘要照算，只是不喂文本扫描。
+    const feed = (chunk: Buffer): void => {
+      if (slabber === null || binary) return;
+      if (!sniffed) {
+        sniffed = true;
+        if (isBinaryChunk(chunk)) {
+          binary = true;
+          return;
+        }
+      }
+      slabber.push(chunk);
+    };
+
+    try {
+      await session.stream(name, (chunk) => {
+        hash?.update(chunk);
+        feed(chunk);
+      });
+      slabber?.flush();
+      if (hash !== null) digests.set(name, hash.digest('hex'));
+    } catch (err) {
+      // 文件分区条目读不出来 = 包坏了（旧实现里同样整包失败）；只有「纯摘要条目」才降级成缺失。
+      if (slabber !== null) throw err;
+      // 坏条目（CRC / 尺寸 / 解不开）：摘要缺席 → 由 missing 报出，不让整包失败。
+      // 但总预算耗尽不是「坏条目」：那一条必须上抛，否则超时会被静默改写成「条目缺失」。
+      if (session.expired()) throw err;
+    }
+  }
+  return { digests, sensitiveHits };
+}
+
+/** 6. 结构化分区的敏感暴露面（文件分区已在 `scanEntries` 的同一次 pass 里扫过） */
+function scanStructured(
   sections: Map<SectionId, unknown>,
   highEntropy: boolean,
-): Promise<ConsultSourceData['sensitiveHits']> {
+): ConsultSourceData['sensitiveHits'] {
   const sensitiveHits: ConsultSourceData['sensitiveHits'] = [];
   for (const [sid, data] of sections) {
     const { hits } = scanAndRedact(data, { highEntropy });
     for (const h of hits) sensitiveHits.push({ path: `${sid}:${h.path}`, field: h.field });
-  }
-  for (const name of session.names()) {
-    const isFileEntry = Object.entries(SECTION_FILE_PREFIXES).some(
-      ([, prefix]) => prefix !== undefined && name.startsWith(prefix) && name !== prefix && !name.endsWith('/'),
-    );
-    if (!isFileEntry) continue;
-    await session.scanTextByLine(name, (text, baseLine) => {
-      for (const h of scanText(text, { highEntropy })) {
-        const local = Number.parseInt(h.path.slice('line:'.length), 10);
-        const abs = Number.isFinite(local) ? baseLine + local : baseLine + 1;
-        sensitiveHits.push({ path: `${name}:line:${abs}`, field: h.field });
-      }
-    });
   }
   return sensitiveHits;
 }

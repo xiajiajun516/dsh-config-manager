@@ -1,0 +1,15 @@
+{
+  "rows": [
+    {
+      "unitId": "--p--/s3",
+      "verdict": "identical",
+      "packEvents": 2,
+      "localEvents": 2
+    }
+  ],
+  "skipped": 0,
+  "attachmentsReferenced": 1,
+  "attachmentsMissing": [
+    "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+}

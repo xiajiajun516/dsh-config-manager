@@ -1213,6 +1213,18 @@ export interface ImportContext {
    */
   externalEntries?: ReadonlyMap<string, { path: string; size: number }>;
   /**
+   * 会话日志扫描摘要（跨适配器共享；**只放摘要，绝不缓存原始行文本**）。
+   *
+   * 键 = 分区内相对路径（`sessions` 分区 `files[].relativePath` 的 POSIX 形态，不带
+   * `sessions/` 前缀）；值 = 该日志的事件条数 + 被引用的 attachmentId 集合。
+   *
+   * 生产者只有 sessions（比对/统计那一趟解码顺手写入），消费者只读：命中时省掉一次
+   * 同日志解码，**未命中必须自己解**（没有共享数据 ≠ 这条日志没有引用）。
+   * 值里没有 mediaType/name 这类逐引用的元数据，所以需要真名/MIME 的消费者仍要自己解 ——
+   * 摘要是「省重复解码」的通道，不是「替代解析」的通道。
+   */
+  sharedLogScan?: Map<string, { events: number; attachmentIds: Set<string> }>;
+  /**
    * 执行日志回调（executeImportPlan 注入；适配器在发出子进程命令等动作时调用）。
    * 行文本只允许非敏感内容（命令/操作摘要），绝不写入密钥/密码/补录值；
    * Dry Run / 分析阶段未注入（undefined），调用方可空调用。

@@ -16,6 +16,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 
 import { FileCollectionAdapter, MAX_FILE_SECTION_BYTES } from './file-collection.ts';
 import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
@@ -30,6 +31,7 @@ import { makeMsg, zhMsg } from '../core/messages.ts';
 import { validateJsonSection } from './json-section.ts';
 import { defaultUnitId, unitsFromEntries, unitsFromFiles } from './units.ts';
 import { planItemWritesTarget } from '../core/backup.ts';
+import { normalizePath } from '../utils/paths.ts';
 import type { FileEntry, FilesSection } from '../schema/types.ts';
 import type { PlanItem } from '../core/types.ts';
 import type { MockHostContext } from './test-helpers.ts';
@@ -588,4 +590,179 @@ test('字节闸门（2 GiB）：恰好 2 GiB 通过 / 2 GiB+1 剔除 / 跨单元
   assert.deepEqual(paths(cross.section).sort(), ['alpha/f.md', 'beta/f.md'], '累加到上限为止，第三个单元必须剔除');
   assert.equal(cross.sizeBytes, 1.5 * GIB);
   assert.match(cross.section.warnings[0] ?? '', /gamma/);
+});
+
+/* ---------------- ⑨ analyzeImport 并发预读（T5）：保序 + 内存闸门 ---------------- */
+
+/**
+ * 预读探针 fs：记录起读顺序 / 完成顺序 / 起读瞬间的在飞数，并可用**微任务阶梯**制造确定的
+ * 乱序完成 —— 不用计时器，慢机器或 CI 高负载都不会翻转结论。
+ *
+ * `ladder(callIndex)` = 该次读返回前先 `await Promise.resolve()` 的次数：链越长完成越晚，
+ * 于是「越靠前的条目越晚完成」，完成顺序与输入顺序严格相反。
+ */
+class PrefetchProbeFs extends MemFs {
+  readonly starts: string[] = [];
+  readonly completions: string[] = [];
+  /** 每次读起手那一刻的在飞数（1 = 串行，>1 = 并发） */
+  readonly startLevels: number[] = [];
+  readonly failOn = new Map<string, string>();
+  inFlight = 0;
+  maxInFlight = 0;
+  ladder: (callIndex: number) => number = () => 0;
+
+  override async readFile(relPath: string): Promise<Uint8Array> {
+    const key = normalizePath(relPath);
+    const callIndex = this.starts.length;
+    this.starts.push(key);
+    this.startLevels.push(this.inFlight + 1);
+    this.inFlight += 1;
+    this.maxInFlight = Math.max(this.maxInFlight, this.inFlight);
+    try {
+      for (let i = this.ladder(callIndex); i > 0; i -= 1) await Promise.resolve();
+      const code = this.failOn.get(key);
+      if (code !== undefined) throw Object.assign(new Error(`${code}: simulated`), { code });
+      return await super.readFile(relPath);
+    } finally {
+      this.inFlight -= 1;
+      this.completions.push(key);
+    }
+  }
+}
+
+/** 预读探针：把并发预读的累计字节阈值降到 `prefetchBytes`（生产代码不覆写，同 sectionByteLimit） */
+class PrefetchAdapter extends ProbeAdapter {
+  private readonly prefetchBytes: number;
+  constructor(sectionLimit: number, prefetchBytes: number) {
+    super(sectionLimit);
+    this.prefetchBytes = prefetchBytes;
+  }
+  protected override analyzeReadPrefetchBytes(): number {
+    return this.prefetchBytes;
+  }
+}
+
+/** 造 `count` 条 `prefetch/f-NN.md`，每条 `bytesAt(i)` 字节（内容随条目变化，避免同字节误判） */
+function prefetchSection(count: number, bytesAt: (i: number) => number): FilesSection {
+  return {
+    version: 1,
+    files: Array.from({ length: count }, (_, i) => {
+      const data = new Uint8Array(bytesAt(i)).fill(i % 251);
+      return { relativePath: `prefetch/f-${String(i).padStart(2, '0')}.md`, data, contentHash: sha256Hex(data) };
+    }),
+  };
+}
+
+/** 按 `modeOf(i)` 预置本机状态：same=同字节、diff=不同字节、missing=不写（ENOENT） */
+async function seedLocalFiles(
+  target: MockHostContext,
+  section: FilesSection,
+  modeOf: (i: number) => 'same' | 'diff' | 'missing',
+): Promise<void> {
+  for (let i = 0; i < section.files.length; i += 1) {
+    const file = section.files[i] as FileEntry;
+    const mode = modeOf(i);
+    if (mode === 'missing') continue;
+    const data = mode === 'same' ? file.data : new TextEncoder().encode(`本机版本 ${i}`);
+    await target.fs.writeFile(path.join('skills', file.relativePath), data);
+  }
+}
+
+test('并发预读（T5）：读的完成顺序被打乱也不改变判定顺序（与串行版逐字一致）', async () => {
+  const COUNT = 20;
+  const section = prefetchSection(COUNT, (i) => 8 + i);
+  // 期望 kinds 只由「本机状态」决定：同字节 Skip / 不同字节 Conflict / 缺失 Create / EACCES Error
+  const expectedKinds = section.files.map((file, i) => {
+    if (file.relativePath === 'prefetch/f-07.md') return 'Error';
+    if (i % 4 === 2) return 'Create';
+    if (i % 4 === 0) return 'Skip';
+    return 'Conflict';
+  });
+
+  const run = async (ladder: (callIndex: number) => number) => {
+    const target = makeContext('win32', 'C:\\Users\\alice');
+    const fs = new PrefetchProbeFs(target.homeDir);
+    fs.ladder = ladder;
+    // 只有第 7 条读不出（errno 从预读槽位原样带回，不是被当成「不存在」）
+    fs.failOn.set('skills/prefetch/f-07.md', 'EACCES');
+    target.fs = fs;
+    await seedLocalFiles(target, section, (i) => (i % 4 === 2 ? 'missing' : i % 4 === 0 ? 'same' : 'diff'));
+    const items = await new ProbeAdapter(1024 * 1024).analyzeImport(section, makeImportContext(target, new Map()));
+    return { items, fs };
+  };
+
+  // ① 完成顺序严格倒序（越靠前完成越晚）② 完成顺序与输入顺序一致 ③ 不设阶梯（自然微任务顺序）
+  const reversed = await run((callIndex) => COUNT - callIndex);
+  const ascending = await run((callIndex) => callIndex);
+  const natural = await run(() => 0);
+
+  // 前提自检：倒序那轮必须真的乱序完成，否则这条用例什么也没验证到
+  assert.notDeepEqual(reversed.fs.completions, reversed.fs.starts, '倒序阶梯必须让完成顺序偏离起读顺序');
+  assert.deepEqual(ascending.fs.completions, ascending.fs.starts, '升序阶梯的完成顺序应与起读顺序一致');
+
+  // 核心断言：三次的判定结果逐项相同（顺序 + 内容），且顺序 = 原输入顺序
+  assert.deepEqual(reversed.items, natural.items, '乱序完成不得改变任何一项（顺序语义与串行版一致）');
+  assert.deepEqual(ascending.items, natural.items, '完成顺序不同但结果必须逐项相同');
+  assert.deepEqual(
+    natural.items.map((item) => item.id),
+    section.files.map((file) => `skills:${file.relativePath}`),
+    '计划项顺序必须与 data.files 的原顺序严格一致（归位按输入 index，不按完成先后）',
+  );
+  assert.deepEqual(natural.items.map((item) => item.kind), expectedKinds, '每一项的判定必须由本机状态决定');
+  assert.ok(
+    natural.items[7]?.description.includes('EACCES'),
+    'errno 必须从预读槽位原样带回：' + (natural.items[7]?.description ?? ''),
+  );
+
+  // 并发确实在用，且有上限（上限 = previewStatConcurrency = 16，见下一条用例的精确断言；
+  // 本用例有 1 条 EACCES 在读之前就失败、不占在飞名额，故峰值只会 ≤ 16）
+  assert.ok(
+    natural.fs.maxInFlight > 1 && natural.fs.maxInFlight <= 16,
+    `并发必须真的发生且不超过 16：实测峰值 ${natural.fs.maxInFlight}`,
+  );
+  assert.equal(natural.fs.starts.length, COUNT, '每条只读一次（预读不重复读）');
+});
+
+test('并发预读（T5）：累计字节超阈值后退回串行 —— 仍全部读完、顺序不变、不再并发', async () => {
+  const COUNT = 40;
+  const BYTES = 64;
+  const section = prefetchSection(COUNT, () => BYTES);
+  const CONCURRENCY = 16; // previewStatConcurrency
+  const expectedIds = section.files.map((file) => `skills:${file.relativePath}`);
+
+  const run = async (prefetchBytes: number) => {
+    const target = makeContext('win32', 'C:\\Users\\alice');
+    const fs = new PrefetchProbeFs(target.homeDir);
+    target.fs = fs;
+    // 全部与本机同字节 ⇒ 每条都应判 Skip（顺带证明「读到了」而不只是「没报错」）
+    await seedLocalFiles(target, section, () => 'same');
+    const items = await new PrefetchAdapter(1024 * 1024, prefetchBytes)
+      .analyzeImport(section, makeImportContext(target, new Map()));
+    return { items, fs };
+  };
+
+  // 阈值 64 B ≈ 一条：第一个窗口（16 × 64 B = 1024 B）就超阈值 ⇒ 第 16 条起退回串行
+  const limited = await run(64);
+  assert.deepEqual(limited.items.map((item) => item.id), expectedIds, '越阈值后顺序仍必须与原顺序一致');
+  assert.deepEqual(limited.items.map((item) => item.kind), section.files.map(() => 'Skip'), '越阈值不是放弃：每条都要读完并判定');
+  assert.equal(limited.fs.starts.length, COUNT, '每条读且只读一次（串行回退不重复读）');
+  assert.equal(limited.fs.maxInFlight, CONCURRENCY, '第一个窗口仍是并发（否则测的不是「回退」而是「一开始就串行」）');
+  assert.deepEqual(
+    limited.fs.startLevels.slice(CONCURRENCY),
+    section.files.slice(CONCURRENCY).map(() => 1),
+    '超出驻留预算后必须严格串行（每次起读时在飞数恒为 1）',
+  );
+  assert.deepEqual(
+    limited.fs.starts.slice(CONCURRENCY),
+    section.files.slice(CONCURRENCY).map((file) => `skills/${file.relativePath}`),
+    '串行回退段按原输入顺序逐条读',
+  );
+
+  // 对照组：同一批夹具、只把阈值放大到总量之上 ⇒ 不再回退（证明上面的串行是阈值触发的）
+  const unlimited = await run(1024 * 1024);
+  assert.deepEqual(unlimited.items, limited.items, '阈值只影响怎么读，不影响判定结果');
+  assert.ok(
+    unlimited.fs.startLevels.slice(CONCURRENCY).some((level) => level > 1),
+    '阈值足够时后面的批次仍在并发（对照组成立）',
+  );
 });

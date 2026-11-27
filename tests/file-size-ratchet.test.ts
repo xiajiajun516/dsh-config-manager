@@ -70,7 +70,10 @@ const CEILINGS: Record<string, number> = {
   // 上限取**提交版**行数 1505（HEAD + 我的 fileFp 增量）：同工作区里另一个在途重构把
   // `needsRestart` 内联省掉两行，树内因此显示 1503；按提交版留额度，别让别人的省行
   // 变成我的「余量」。
-  'src/core/analyzer.ts': 1505,
+  // analyzer.ts 不再登记（2026-11-27，T3 方案 B）：完整性扫描从 loadBundle 迁进
+  // analyzeBundleWith 并与分区提取合并成一次 inflate（新模组 core/analyzer-integrity.ts），
+  // 1505 → 1368 行，已低于 1400 阈值 —— 按 F-02 的口径出表；要它重新受棘轮约束，
+  // 得等它再涨回 1400 以上并同轮登记新上限。
   'src/client/sync/SyncPanel.tsx': 1590,
   // src/cli/actions.ts 不再登记：2026-11-13 审计修复把只读事实层与写入门下沉到
   // src/cli/control-state.ts / src/cli/write-gates.ts，本文件 1610 → 1355 行，已低于 1400 阈值。
@@ -89,6 +92,17 @@ function lineCount(path: string): number {
   if (text.length > 0 && !text.endsWith('\n')) lines += 1;
   return lines;
 }
+
+/**
+ * 退场名单：曾受棘轮约束、因拆分降到 1400 行以下而移出 CEILINGS 的文件。
+ * 它们不再需要天花板，但**必须继续证明自己没长回去** —— 否则「移出」就成了
+ * 一次性的免死金牌，棘轮的实际保护面被悄悄缩小。
+ * 任一项 >= 1400 时，把它按当前行数重新登记进 CEILINGS（而不是删掉这条断言）。
+ */
+const DEMOTED: Record<string, number> = {
+  'src/core/analyzer.ts': 1400,   // 2026-11-27 T3 方案 B：1505 → 1368
+  'src/cli/actions.ts': 1400,     // 2026-11-13 审计修复：1610 → 1357
+};
 
 test('F-01 巨型文件不得超过登记上限（棘轮只许下调）', () => {
   const offenders: string[] = [];
@@ -111,5 +125,23 @@ test('F-02 棘轮表本身有效（无重复路径、行数已到阈值才算）
   for (const rel of paths) {
     const lines = lineCount(join(repoRoot, rel));
     assert.ok(lines >= 1400, `${rel} 只有 ${lines} 行，已低于登记阈值，请从表中移除`);
+  }
+});
+
+test('F-03 退场名单仍须证明自己没长回去（移出天花板 ≠ 免死金牌）', () => {
+  const demoted = Object.keys(DEMOTED);
+  assert.equal(new Set(demoted).size, demoted.length, '退场名单有重复路径');
+  // 同一文件不许既在天花板表又在这张表：两处判定会互相打架（F-01 与 F-03 结论相反）。
+  const overlap = demoted.filter((rel) => rel in CEILINGS);
+  assert.deepEqual(overlap, [], `以下文件同时出现在 CEILINGS 与 DEMOTED：${overlap.join(', ')}`);
+  for (const rel of demoted) {
+    const abs = join(repoRoot, rel);
+    assert.ok(existsSync(abs), `退场名单登记的文件已不存在：${rel}（删了就把这条一起删掉）`);
+    const floor = DEMOTED[rel]!;
+    const lines = lineCount(abs);
+    assert.ok(
+      lines < floor,
+      `${rel} 已长回 ${lines} 行（>= ${floor}），请重新登记进 CEILINGS 并按当前行数设上限`,
+    );
   }
 });

@@ -7,11 +7,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AttachmentsAdapter, resetAttachmentsScanCache, scheduleAttachmentRefWarmup } from './attachments.ts';
-import { makeContext } from './test-helpers.ts';
+import { makeContext, MemSnapshotStore } from './test-helpers.ts';
+import { createAdapters } from './index.ts';
 import { ATTACHMENT_CACHE_REL } from './attachment-index-cache.ts';
 import { zhMsg } from '../core/messages.ts';
+import { Exporter } from '../core/exporter.ts';
+import { Importer } from '../core/importer.ts';
 import { encodeZstdFrame, zstdAvailable } from '../utils/zstd-frame.ts';
-import type { ImportContext } from '../core/types.ts';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ConfigAdapter, ImportContext } from '../core/types.ts';
 import type { FilesSection, SectionId } from '../schema/types.ts';
 
 const CAPABLE = zstdAvailable();
@@ -275,11 +281,15 @@ function filesSection(files: readonly { relativePath: string; data: Uint8Array }
 }
 
 /** 造一个导入上下文：只有 sections 里的 sessions 分区对附件适配器有意义。 */
-function importCtxOf(sessions: FilesSection | undefined): ImportContext {
+function importCtxOf(
+  sessions: FilesSection | undefined,
+  sharedLogScan?: Map<string, { events: number; attachmentIds: Set<string> }>,
+): ImportContext {
   const sections = new Map<SectionId, unknown>();
   if (sessions !== undefined) sections.set('sessions', sessions);
   return {
     sections,
+    ...(sharedLogScan === undefined ? {} : { sharedLogScan }),
     target: makeContext('linux', '/home/alice'),
     targetPlatform: 'linux',
     msg: zhMsg,
@@ -402,4 +412,148 @@ test('P1-11 挂载预热：排期一次、后台建好索引 ⇒ 用户第一次
   const adapter = new AttachmentsAdapter();
   await adapter.preview(ctx, { includeSecrets: false });
   assert.equal(sessionReads, afterWarmup, '预热后再预览：一次日志字节都不读');
+});
+
+/* ---------------- T4：消费会话扫描摘要（只读；未命中必须自己解） ---------------- */
+
+/** 有 zstd 魔数却解不开的日志字节（同 I-4）。 */
+const CORRUPT_LOG = Buffer.concat([Buffer.from([0x28, 0xb5, 0x2f, 0xfd]), Buffer.alloc(24, 0x41)]);
+
+/**
+ * 探针构造：好日志（真名引用）+ 坏日志。
+ *
+ * 为什么必须用**坏日志**当探针：摘要只有「条数 + 附件 id」，没有 mediaType/name，所以
+ * 命中零引用摘要与「解出来是空表」在计划项上完全等价 —— 只有拿一条**解不开**的日志，
+ * 才能把「走了共享值」与「自己解了一遍」区分开（后者会让整批归属不可知）。
+ */
+function sharedProbeSessions(): FilesSection {
+  return filesSection([
+    { relativePath: 'proj-1/sess-1/session.jsonl', data: logFrameNamed(ID_A, 'P-01-after.png') },
+    { relativePath: 'proj-1/sess-2/session.jsonl', data: CORRUPT_LOG },
+  ]);
+}
+
+test('T4-1 导入：命中 sharedLogScan 且零引用 ⇒ 不再解这条日志，坏日志也不再拖垮整批归属', { skip: !CAPABLE }, async () => {
+  const adapter = new AttachmentsAdapter();
+  const pkg = filesSection([{ relativePath: 'v1/objects/aa/' + hex('a'), data: Buffer.from('A') }]);
+  // 摘要声称这条坏日志「解得出、零引用」—— 只有真的用了共享值，才不会去解那份坏字节
+  const shared = new Map([['proj-1/sess-2/session.jsonl', { events: 1, attachmentIds: new Set<string>() }]]);
+  const items = await adapter.analyzeImport(pkg, importCtxOf(sharedProbeSessions(), shared));
+  assert.equal(items[0]?.label, 'P-01-after.png', '命中摘要后，好日志的真名/归属照常算出来');
+  assert.deepEqual(items[0]?.parentUnitIds, ['sessions:proj-1/sess-1']);
+  assert.equal(items[0]?.detail, 'sha256:aaaaaaaa…');
+});
+
+test('T4-2 导入：未命中 sharedLogScan ⇒ 仍自己解（坏日志照旧降级退回扁平）', { skip: !CAPABLE }, async () => {
+  const adapter = new AttachmentsAdapter();
+  const pkg = filesSection([{ relativePath: 'v1/objects/aa/' + hex('a'), data: Buffer.from('A') }]);
+  // 同一份分区、同样有一条坏日志，但共享表里**没有它** ⇒ 必须自己解，解不出就整批不认
+  const items = await adapter.analyzeImport(pkg, importCtxOf(sharedProbeSessions(), new Map()));
+  assert.equal(items[0]?.label, undefined, '没有共享数据 ≠ 没有引用：仍要自己解，且不编造名字');
+  assert.equal(items[0]?.parentUnitIds, undefined, '自己解到坏日志 ⇒ 归属不可知，退回扁平');
+});
+
+test('T4-3 导入：摘要里有引用也仍要自己解（真名/MIME 不在摘要里）', { skip: !CAPABLE }, async () => {
+  const adapter = new AttachmentsAdapter();
+  const pkg = filesSection([{ relativePath: 'v1/objects/aa/' + hex('a'), data: Buffer.from('A') }]);
+  // 摘要说这条日志引用了 ID_A：拿它当「已解析」会让 ID_A 挂到 sess-2 上并丢掉真名。
+  // 正确行为是**照样自己解**（解不开 ⇒ 整批退回扁平），所以这里必然拿不到 label。
+  const shared = new Map([['proj-1/sess-2/session.jsonl', { events: 1, attachmentIds: new Set([ID_A]) }]]);
+  const items = await adapter.analyzeImport(pkg, importCtxOf(sharedProbeSessions(), shared));
+  assert.equal(items[0]?.label, undefined, '摘要不含 mediaType/name，绝不能拿它替代解码');
+  assert.equal(items[0]?.parentUnitIds, undefined, '不能把摘要里的 id 直接当成归属结论');
+});
+
+test('T4-4 导入：共享表里有别的日志的摘要 ⇒ 本条照旧自己解（键 = 分区内相对路径）', { skip: !CAPABLE }, async () => {
+  const adapter = new AttachmentsAdapter();
+  const pkg = filesSection([{ relativePath: 'v1/objects/aa/' + hex('a'), data: Buffer.from('A') }]);
+  // 键错位（前缀多带 sessions/）⇒ 未命中，行为必须与「没有共享表」逐字相同
+  const shared = new Map([['sessions/proj-1/sess-2/session.jsonl', { events: 1, attachmentIds: new Set<string>() }]]);
+  const items = await adapter.analyzeImport(pkg, importCtxOf(sharedProbeSessions(), shared));
+  assert.equal(items[0]?.parentUnitIds, undefined, '键对不上就是未命中，不许猜成命中');
+});
+
+/* ---------------- T4-5：生产顺序（analyzer 全链路）真的命中同一趟解码的摘要 ---------------- */
+
+/**
+ * 为什么必须走全链路：摘要命中与「解出来是空表」在计划项上完全等价（见 T4-1），所以在适配器层
+ * 手工塞一张 Map 只能证明消费者会读，**证明不了生产顺序里它真的读到了**。这条用例跑真实 zip +
+ * 真实 host 门面的 `createImportPlan`：analyzer 先比对（生产者在 sessions.compareSessions 里写
+ * 摘要），再跑适配器循环（attachments 消费）。
+ *
+ * 探针 = 只把 attachments 看到的那份**消费侧副本**里的「零引用日志」换成坏字节：
+ *  - 命中摘要 ⇒ 这条日志被跳过，坏字节永不被解码 ⇒ 好日志的真名/归属照常算出；
+ *  - 未命中（例如把 analyzer 里的调用顺序改回去）⇒ 必须自己解 ⇒ 解不开 ⇒ 整批归属不可知，
+ *    计划项退化成扁平（label / parentUnitIds 均 undefined）。
+ * 包本身是完好的（坏字节只存在于消费侧视图里），所以「包内日志本来就坏了」这种替代解释被排除。
+ */
+test('T4-5 生产顺序：analyzer 全链路里 attachments 真的命中 sessions 摘要（未命中则会自己解并退化）', { skip: !CAPABLE }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-t4-prod-'));
+  try {
+    resetAttachmentsScanCache();
+    const ZERO_REF_REL = 'proj-1/sess-2/session.jsonl';
+    const goodLog = logFrameNamed(ID_A, 'P-01-after.png');
+    // 零引用但**有事件**的日志（`logFrame([])` 只有空行 ⇒ events 0，测不出条数对不对）
+    const zeroRefLog = encodeZstdFrame(Buffer.from(
+      JSON.stringify({ seq: 0, type: 'message', data: { type: 'text', text: 'hi' } }) + '\n',
+      'utf8',
+    ));
+
+    // 包源头：sess-1 引用 ID_A 且带真名；sess-2 解得出但零引用（探针就是把它在消费侧弄坏）
+    const source = makeContext('linux', '/home/src');
+    await source.fs.writeFile('sessions/proj-1/sess-1/session.jsonl', goodLog);
+    await source.fs.writeFile(`sessions/${ZERO_REF_REL}`, zeroRefLog);
+    await source.fs.writeFile('attachments/v1/objects/aa/' + hex('a'), Buffer.from('A'));
+    const zipPath = join(dir, 'pkg.zip');
+    await new Exporter({
+      ctx: source,
+      adapters: createAdapters({ namespaces: [], includeSessions: true }),
+      exporterVersion: 'test-t4-production',
+    }).export({ includeSecrets: false, only: ['sessions', 'attachments'], outPath: zipPath });
+
+    // 目标机：同名会话就在本机（比对走 identical），附件库为空
+    const target = makeContext('linux', '/home/dst');
+    await target.fs.writeFile('sessions/proj-1/sess-1/session.jsonl', goodLog);
+    await target.fs.writeFile(`sessions/${ZERO_REF_REL}`, zeroRefLog);
+
+    let seen: { events: number; ids: number } | null = null;
+    const adapters = createAdapters({ namespaces: [], includeSessions: true });
+    const index = adapters.findIndex((adapter) => adapter.id === 'attachments');
+    assert.ok(index >= 0, '适配器表里必须有 attachments');
+    const real = adapters[index] as ConfigAdapter;
+    const spy = Object.create(real) as ConfigAdapter;
+    spy.analyzeImport = async (data, ctx) => {
+      const summary = ctx.sharedLogScan?.get(ZERO_REF_REL);
+      seen = summary === undefined ? null : { events: summary.events, ids: summary.attachmentIds.size };
+      // 只改「消费侧看到的那份分区副本」：零引用日志换坏字节。命中摘要就不会碰它。
+      const sections = new Map(ctx.sections);
+      const sessions = sections.get('sessions') as FilesSection | undefined;
+      if (sessions !== undefined) {
+        sections.set('sessions', {
+          ...sessions,
+          files: sessions.files.map((file) => (
+            file.relativePath === ZERO_REF_REL ? { ...file, data: CORRUPT_LOG } : file
+          )),
+        });
+      }
+      return await real.analyzeImport(data, { ...ctx, sections });
+    };
+    adapters[index] = spy;
+
+    const importer = new Importer({ ctx: target, adapters, snapshotStore: new MemSnapshotStore() });
+    const plan = await importer.createImportPlan(zipPath, { strategy: 'merge', resolutions: {}, pathMappings: [] });
+    const item = plan.items.find((candidate) => candidate.adapter === 'attachments');
+    assert.ok(item !== undefined, '包里应有附件项');
+    // 一个三元组同时钉住三件事，任一退化都会在 diff 里原形毕露：
+    //   hit    = 生产者写摘要的时点（必须在适配器循环之前）+ 消费者拿到的就是它
+    //   label  = 好日志的真名（命中摘要 ⇒ 零引用的坏日志不被解码 ⇒ 整批归属仍可算）
+    //   parents = 归属本身（未命中会退化成扁平 = 空数组）
+    assert.deepEqual(
+      { hit: seen, label: item.label, parents: item.parentUnitIds },
+      { hit: { events: 1, ids: 0 }, label: 'P-01-after.png', parents: ['sessions:proj-1/sess-1'] },
+      '生产顺序必须命中：分析器先比对（写摘要）再跑适配器（读摘要）；未命中则会自己解坏字节并退化成扁平',
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

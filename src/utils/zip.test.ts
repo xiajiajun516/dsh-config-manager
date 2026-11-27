@@ -7,10 +7,11 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 import {
   BUNDLE_MAX_BYTES,
@@ -18,12 +19,16 @@ import {
   BUNDLE_MAX_TOTAL_BYTES,
   BUNDLE_ZIP_LIMITS,
   DEFAULT_ZIP_SAFETY_LIMITS,
+  DCM_BENCH,
   ZIP_MAX_WRITABLE_ENTRIES,
   ZipSafetyError,
   assertZipEntryCount,
+  benchCounters,
   crc32,
+  openZipFile,
   parseZip,
   planZipWrite,
+  resetBenchCounters,
   writeZip,
   zipToBuffer,
 } from './zip.ts';
@@ -37,6 +42,10 @@ interface RawEntry {
   externalAttrs?: number;
   /** 覆盖本地文件头偏移（越界样本用） */
   localOffsetOverride?: number;
+  /** 本地文件头里写多少字节的 extra 字段（T2 合并读的余量回落样本用；默认 0） */
+  localExtraBytes?: number;
+  /** 压缩方法（默认 0=store；8=deflate，用于造损坏的 deflate 段） */
+  method?: number;
 }
 
 /**
@@ -53,19 +62,20 @@ function buildRawZip(entries: RawEntry[], opts: { eocdEntryCount?: number } = {}
   for (const e of entries) {
     const nameBuf = Buffer.from(e.name, 'utf8');
     const data = Buffer.from(e.data);
+    const extra = Buffer.alloc(e.localExtraBytes ?? 0);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
     local.writeUInt16LE(0x0800, 6);
-    local.writeUInt16LE(0, 8); // store（样本不需要压缩）
+    local.writeUInt16LE(e.method ?? 0, 8); // 默认 store（样本不需要压缩）
     local.writeUInt32LE(crc32(data), 14);
     local.writeUInt32LE(data.length, 18);
     local.writeUInt32LE(data.length, 22);
     local.writeUInt16LE(nameBuf.length, 26);
-    local.writeUInt16LE(0, 28);
-    locals.push(local, nameBuf, data);
+    local.writeUInt16LE(extra.length, 28);
+    locals.push(local, nameBuf, extra, data);
     offsets.push(offset);
-    offset += 30 + nameBuf.length + data.length;
+    offset += 30 + nameBuf.length + extra.length + data.length;
   }
   const cdOffset = offset;
   for (let i = 0; i < entries.length; i++) {
@@ -77,7 +87,7 @@ function buildRawZip(entries: RawEntry[], opts: { eocdEntryCount?: number } = {}
     cen.writeUInt16LE(20, 4);
     cen.writeUInt16LE(20, 6);
     cen.writeUInt16LE(0x0800, 8);
-    cen.writeUInt16LE(0, 10); // store
+    cen.writeUInt16LE(e.method ?? 0, 10); // 默认 store
     cen.writeUInt32LE(crc32(data), 16);
     cen.writeUInt32LE(data.length, 20);
     cen.writeUInt32LE(data.length, 24);
@@ -461,3 +471,238 @@ test('zip: maxEntryUncompressed 只取最大条目，不解压', () => {
   const empty = parseZip(zipToBuffer([]), BUNDLE_ZIP_LIMITS);
   assert.equal(empty.maxEntryUncompressed, 0);
 });
+
+/* ---------------- T2：Map 索引 / 内置 CRC32 / 合并读 / 基准计数 ---------------- */
+
+/**
+ * 表驱动 CRC32 的参考实现 —— 与 `zip.ts` 里「内置 `zlib.crc32` 缺失时的回落实现」
+ * 逐字符同一算法，用作对拍基准（回落分支在 Node 24 上不会被走到，只能这样钉住等价性）。
+ */
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32Reference(data: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < data.length; i++) crc = CRC_TABLE[(crc ^ data[i]!) & 0xff]! ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+const sha256Of = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');
+
+test('zip(T2): crc32 三方对拍 —— 导出的 crc32 = 表驱动参考实现 = zlib.crc32（空/单字节/随机/跨 64 KiB 边界）', () => {
+  const nativeCrc32 = typeof zlib.crc32 === 'function' ? zlib.crc32 : null;
+  const cases: Array<{ label: string; data: Uint8Array }> = [
+    { label: '空 buffer', data: new Uint8Array(0) },
+    { label: '单字节 0x00', data: Uint8Array.of(0x00) },
+    { label: '单字节 0x41', data: Uint8Array.of(0x41) },
+    { label: '单字节 0xff', data: Uint8Array.of(0xff) },
+    { label: '随机 4096 B', data: randomBytes(4096) },
+    { label: '随机 64 KiB - 1（边界下侧）', data: randomBytes(64 * 1024 - 1) },
+    { label: '随机 64 KiB（恰好边界）', data: randomBytes(64 * 1024) },
+    { label: '随机 64 KiB + 17（跨边界）', data: randomBytes(64 * 1024 + 17) },
+  ];
+  for (const { label, data } of cases) {
+    const expected = crc32Reference(data);
+    assert.equal(crc32(data), expected, `${label}：导出的 crc32 必须与表驱动参考实现逐值一致`);
+    assert.equal(crc32(data), expected, `${label}：重复调用不得漂移（不得有隐藏状态）`);
+    // 空 buffer 的 CRC 恒为 0（ZIP 里空条目的声明值就是它）
+    if (data.length === 0) assert.equal(expected, 0, '空 buffer 的 CRC32 必须是 0');
+    if (nativeCrc32 !== null) {
+      assert.equal(nativeCrc32(data) >>> 0, expected, `${label}：zlib.crc32 必须与表驱动实现一致`);
+    }
+  }
+
+  // 增量形式（流式解压的逐块累积）与整段形式必须等价：这是 readEntryDigest 走 CRC 的路径
+  const big = randomBytes(200_000);
+  if (nativeCrc32 !== null) {
+    let incremental = 0;
+    for (let off = 0; off < big.length; off += 64 * 1024) {
+      incremental = nativeCrc32(big.subarray(off, off + 64 * 1024), incremental) >>> 0;
+    }
+    assert.equal(incremental, crc32Reference(big), '按 64 KiB 分块增量累积必须等于整段 CRC32');
+  }
+});
+
+test('zip(T2): names()/entries() 顺序 = 中央目录顺序（Map 索引不得重排，下游按顺序装配）', async () => {
+  // 故意用「非字典序」的名字顺序：一旦有人把 Map 换成排序或按桶遍历，这里立刻红。
+  const order = ['zz-last.txt', 'aa/first.txt', 'mm.json', 'aa/a.txt'];
+  const buf = zipToBuffer(order.map((name) => ({ name, data: Buffer.from(name) })));
+  const archive = parseZip(buf);
+  assert.deepEqual(archive.names(), order, 'names() 必须逐字等于中央目录顺序');
+  assert.deepEqual(archive.entries().map((e) => e.name), order, 'entries() 必须同序');
+  for (const name of order) assert.equal(archive.has(name), true);
+
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-t2-order-'));
+  try {
+    const zipPath = path.join(dir, 'order.zip');
+    await writeZip(zipPath, order.map((name) => ({ name, data: Buffer.from(name) })));
+    const file = openZipFile(zipPath);
+    assert.deepEqual(file.names(), order, '文件后端必须同序');
+    assert.deepEqual(file.entries(), archive.entries(), '两个后端的元数据必须逐项相等');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('zip(T2): 基准计数器由 DCM_BENCH=1 门控，未设置时零副作用；DCM_BENCH 导出与 benchCounters 同源', () => {
+  const buf = zipToBuffer([
+    { name: 'a.txt', data: Buffer.from('aaaa') },
+    { name: 'b.txt', data: Buffer.from('bbbb') },
+  ]);
+  const archive = parseZip(buf);
+  const hadFlag = process.env['DCM_BENCH'];
+  delete process.env['DCM_BENCH'];
+  try {
+    resetBenchCounters();
+    archive.has('a.txt');
+    archive.has('missing.txt');
+    archive.readEntry('a.txt');
+    assert.deepEqual(benchCounters(), { readRangeCalls: 0, metaLookups: 0 }, '未设置 DCM_BENCH 时计数点不得递增');
+
+    process.env['DCM_BENCH'] = '1';
+    resetBenchCounters();
+    assert.equal(archive.has('a.txt'), true);
+    assert.equal(archive.has('missing.txt'), false);
+    archive.readEntry('a.txt'); // 内部的 metaOf 也算一次查找
+    const counted = benchCounters();
+    assert.equal(counted.metaLookups, 3, 'has()×2 + readEntry 的 metaOf = 3 次查找');
+    assert.equal(counted.readRangeCalls, 0, '内存后端是 subarray，不产生 readRange 计数');
+    // 脚本走的是 DCM_BENCH 这个导出名，必须与 benchCounters() 同源（getter，不是快照）
+    assert.equal(DCM_BENCH.readRangeCalls, counted.readRangeCalls);
+    assert.equal(DCM_BENCH.metaLookups, counted.metaLookups);
+
+    resetBenchCounters();
+    assert.deepEqual(benchCounters(), { readRangeCalls: 0, metaLookups: 0 }, 'resetBenchCounters 必须清零');
+  } finally {
+    if (hadFlag === undefined) delete process.env['DCM_BENCH'];
+    else process.env['DCM_BENCH'] = hadFlag;
+    resetBenchCounters();
+  }
+});
+
+test('zip(T2): 文件后端每条目只读一次（头 30 B 与压缩段已合并），并与内存后端逐字节一致', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-t2-merge-'));
+  const hadFlag = process.env['DCM_BENCH'];
+  try {
+    const zipPath = path.join(dir, 'merge.zip');
+    const entries = [
+      { name: 'one.txt', data: Buffer.from('hello') },
+      { name: 'dir/zero.bin', data: new Uint8Array(0) },
+      { name: 'dir/big.bin', data: randomBytes(300 * 1024) },
+    ];
+    await writeZip(zipPath, entries);
+    const file = openZipFile(zipPath);
+    const memory = parseZip(await fs.readFile(zipPath));
+    assert.deepEqual(file.names(), memory.names(), '两个后端的条目顺序必须一致');
+
+    process.env['DCM_BENCH'] = '1';
+    resetBenchCounters();
+    for (const name of file.names()) {
+      assert.deepEqual(Buffer.from(file.readEntry(name)), Buffer.from(memory.readEntry(name)), `${name} 必须逐字节一致`);
+    }
+    assert.equal(
+      benchCounters().readRangeCalls,
+      entries.length,
+      '每条目恰好一次 readRange（合并读）；改动前是 2×条目数（头一次 + 压缩段一次）',
+    );
+  } finally {
+    if (hadFlag === undefined) delete process.env['DCM_BENCH'];
+    else process.env['DCM_BENCH'] = hadFlag;
+    resetBenchCounters();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('zip(T2): 本地 extra 字段超过探测余量时退回精确第二读，字节不变', async () => {
+  // 探测余量 1 KiB ⇒ 4 KiB 的 extra 字段必然走回落分支（内存后端读到文件尾，永不回落，
+  // 所以这条只能用文件后端验）。
+  const data = randomBytes(4096);
+  const raw = buildRawZip([
+    { name: 'huge-extra.txt', data, localExtraBytes: 4096 },
+    { name: 'plain.txt', data: Buffer.from('tail') },
+  ]);
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-t2-extra-'));
+  const hadFlag = process.env['DCM_BENCH'];
+  try {
+    const zipPath = path.join(dir, 'extra.zip');
+    await fs.writeFile(zipPath, raw);
+    const file = openZipFile(zipPath);
+    assert.deepEqual(Buffer.from(file.readEntry('huge-extra.txt')), Buffer.from(data), '回落读必须逐字节一致');
+    assert.deepEqual(Buffer.from(file.readEntry('plain.txt')), Buffer.from('tail'));
+
+    process.env['DCM_BENCH'] = '1';
+    resetBenchCounters();
+    file.readEntry('huge-extra.txt');
+    assert.equal(benchCounters().readRangeCalls, 2, '余量不够 ⇒ 一次探测读 + 一次精确读');
+    resetBenchCounters();
+    file.readEntry('plain.txt');
+    assert.equal(benchCounters().readRangeCalls, 1, '余量够 ⇒ 只有一次合并读');
+  } finally {
+    if (hadFlag === undefined) delete process.env['DCM_BENCH'];
+    else process.env['DCM_BENCH'] = hadFlag;
+    resetBenchCounters();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('zip(T2): 流式三入口在小 chunkBytes（多块 + 跨 await）下与 readEntry 逐字节等价', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-t2-stream-'));
+  try {
+    const zipPath = path.join(dir, 'stream.zip');
+    const payload = randomBytes(300 * 1024); // 不可压缩 ⇒ 压缩段也大，chunkBytes 一小就是多块
+    await writeZip(zipPath, [{ name: 'p.bin', data: payload }]);
+    const file = openZipFile(zipPath);
+    const expected = Buffer.from(payload);
+    assert.deepEqual(Buffer.from(file.readEntry('p.bin')), expected, '同步路径基线');
+
+    const digest = await file.readEntryDigest('p.bin', 7 * 1024);
+    assert.equal(digest.size, expected.length, 'readEntryDigest 的字节数');
+    assert.equal(digest.sha256, sha256Of(expected), 'readEntryDigest 的摘要必须与整条字节一致');
+
+    const chunks: Buffer[] = [];
+    for await (const chunk of file.readEntryStream('p.bin', 5 * 1024)) chunks.push(Buffer.from(chunk));
+    assert.deepEqual(Buffer.concat(chunks), expected, 'readEntryStream 拼接必须逐字节一致');
+
+    const outPath = path.join(dir, 'out.bin');
+    const written = await file.readEntryToFile('p.bin', outPath, 3 * 1024);
+    assert.equal(written.size, expected.length);
+    assert.equal(written.sha256, sha256Of(expected));
+    assert.deepEqual(await fs.readFile(outPath), expected, 'readEntryToFile 落盘必须逐字节一致');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('zip(T2): 读失败后租约 fd 不残留（后续读照常，且计数照实）', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-t2-lease-'));
+  const hadFlag = process.env['DCM_BENCH'];
+  try {
+    const zipPath = path.join(dir, 'lease.zip');
+    // 坏条目：声明 deflate 但字节不是 deflate 流 ⇒ 解压失败（走流式的错误路径）
+    const bad = buildRawZip([{ name: 'bad.bin', data: Buffer.from([0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), method: 8 }]);
+    await fs.writeFile(zipPath, bad);
+    const broken = openZipFile(zipPath);
+    await assert.rejects(() => broken.readEntryDigest('bad.bin'), isZipSafetyErrorWith(/解压失败/), '损坏的 deflate 段必须报解压失败');
+
+    const goodPath = path.join(dir, 'good.zip');
+    await writeZip(goodPath, [{ name: 'ok.txt', data: Buffer.from('still works') }]);
+    const file = openZipFile(goodPath);
+    process.env['DCM_BENCH'] = '1';
+    resetBenchCounters();
+    assert.deepEqual(Buffer.from(file.readEntry('ok.txt')), Buffer.from('still works'), '失败之后的下一次读必须正常');
+    assert.equal(benchCounters().readRangeCalls, 1, '一次合并读，计数不串');
+  } finally {
+    if (hadFlag === undefined) delete process.env['DCM_BENCH'];
+    else process.env['DCM_BENCH'] = hadFlag;
+    resetBenchCounters();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+

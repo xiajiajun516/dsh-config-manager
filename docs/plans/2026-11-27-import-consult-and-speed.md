@@ -173,11 +173,11 @@ reasons: ["无法评估兼容性：manifest 缺失", "manifest 缺失，无法�
 | ACC-0 | `wc -l src/client/run-store.ts` + `node --test tests/file-size-ratchet.test.ts` | 输出 `2144`；exit 0 |
 | ACC-1 | `npm run typecheck` | exit 0 |
 | ACC-2 | `node --test tests/bundle-limits-wiring.test.ts tests/core/consult-source.test.ts tests/core/migration-consult.test.ts tests/routes/consult.test.ts` | 全 pass |
-| ACC-3 | `node --test src/utils/zip.test.ts src/core/analyzer-cache.test.ts src/core/analyzer-integrity.test.ts src/adapters/sessions.test.ts src/adapters/attachments.test.ts src/adapters/file-collection.test.ts tests/conformance/` | 全 pass |
+| ACC-3 | `node --test src/utils/zip.test.ts src/core/analyzer-cache.test.ts src/core/analyzer-integrity.test.ts src/adapters/sessions.test.ts src/adapters/attachments.test.ts src/adapters/file-collection.test.ts "tests/conformance/*.test.ts"` | 全 pass |
 | ACC-4 | `npm test` | **0 fail**（当前基线 6467 tests / 6462 pass / **1 fail** / 4 skipped；T0 后回到 0 fail） |
 | ACC-5 | `npm run build`（`export TEMP='D:\Projects\personal\dsh-config-manager\.tmp\buildtmp' TMP=$TEMP`） | exit 0 |
-| ACC-6 | `node scripts/bench-zip.mjs` | **exit 0 即达标**；输出一行 JSON（见下） |
-| ACC-7 | `node scripts/bench-analyze.mjs` | **exit 0 即达标**；输出一行 JSON |
+| ACC-6 | `DCM_BENCH=1 node scripts/bench-zip.mjs`（**small 档判定**） | **exit 0 即达标**；输出一行 JSON（见下） |
+| ACC-7 | `DCM_BENCH=1 node scripts/bench-analyze.mjs`（**small 档判定**） | **exit 0 即达标**；输出一行 JSON |
 | ACC-8 | 57511 真机：470 MB 包「导入」→ 等 `/plan` → 预览页 | 咨询卡片**无「建议：阻止执行」「manifest 缺失」「ZIP 路径越界」**；健康评分 ≥ 60；`/consult` ≤ 60 s |
 | ACC-9 | 同上，向导点完 | 确认页无红字，`/execute` 完成 |
 | ACC-10 | `node scripts/check-agents-budget.mjs` | exit 0（T6 后） |
@@ -197,6 +197,7 @@ reasons: ["无法评估兼容性：manifest 缺失", "manifest 缺失，无法�
 - **退出码即判据**：全项达标 exit 0；否则 exit 1 并打印 `measured / baseline / threshold` 三元组。
 - **fixture 用脚本内 `writeZip` 确定性生成**（固定条目数、固定压缩率、固定内容），`fixtureSha256` 随包生成并打印；这样任何机器都能复现基线。仓库外 470 MB 包只作 `--zip <path>` 补充验证，其结果标 NOT VERIFIED（他人不可复现）。
 - 门槛（**基线由 T7 实测回填，不得沿用本文数字**）：`metaLookupTotalMs`、`readEntryDigestTotalMs`、`readRangeCalls`、`analyzeBundleMs`、`maxEventLoopGapMs`、`peakRssMb` 六项都以「≤ 改前基线 × 0.4」为达标线（`maxEventLoopGapMs` 为目标绝对值 ≤ 500 ms）；T7 跑完把六个基线值写进 `state.json` 的 `benchBaseline`，之后成员不得修改。
+- **档位分工（T7 实测后追加，2026-11-27）**：`--tier small`（17.77 MiB / 9000 条目 / 内存后端 / sha `557fe95f…`）波动 ≤ ±6%，**六项门槛只在 small 档判定，exit code 由它决定**；`--tier large`（103.03 MiB / 解压 841 MiB / 文件后端 / sha `dc914e7c…`）实测同参数两次 `metaLookupTotalMs` 634→338（−47%）、`readEntryDigestTotalMs` 7613→6097（−20%），且 `analyzeBundleMs` 冷缓存 74 423 ms vs 热缓存 28 087 ms（2.65×）——**large 档只作方向性证据写进报告，不作 exit code 判据**，判定时统一用「落盘后单独起进程、连续两次取第二次」的协议。
 - `readRangeCalls` 由 T2 的 `DCM_BENCH` 门控计数器提供；T7 写脚本时若该导出尚不存在，先输出 `null` 并在 T2 完成后补测。
 
 ## 5. 风险与触发条件

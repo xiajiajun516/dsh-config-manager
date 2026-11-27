@@ -21,6 +21,7 @@ import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
 import { EXTERNAL_ENTRY_THRESHOLD } from '../core/bundle-memory.ts';
 import { isReservedInternalRel, normalizePath } from '../utils/paths.ts';
 import { errnoCodeOf, isENOENT } from '../utils/guards.ts';
+import { isRetryableLockCode } from '../utils/atomic-write.ts';
 import { msgOf, zhMsg } from '../core/messages.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import { linkWarnings, listFilesDetailed } from './link-report.ts';
@@ -75,6 +76,44 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+}
+
+/**
+ * `analyzeImport` 并发预读的**累计驻留字节上限**：超过即停止预读，剩余条目退回串行读。
+ *
+ * 为什么需要：并发只该加速「读」，不该把整份分区同时钉在内存里。串行版的峰值是单条
+ * （读完即判定即丢），无上限的并发读则可能一次驻留整个分区（分区闸门是 2 GiB）。
+ *
+ * 取值依据（32 MiB）：
+ *  - 峰值增量 ≈ 本预算 + 一个并发窗口（≤ `previewStatConcurrency` = 16 条）；与 2 GiB 分区上限
+ *    差两个数量级，又远大于「几千条 KB 级配置」的常规分区 —— 常见分区一路走并发，拿满收益；
+ *  - 32 MiB / 16 ≈ 单条 2 MiB：平均条目一旦超过 2 MiB（会话日志、附件对象、大旁路文件），
+ *    第一个窗口就会越阈值 ⇒ 后面的条目自动退回串行，正是「大条目并发读会顶高 RSS」的场景；
+ *  - 取 2 的幂，便于按「窗口 × 单条」心算；测试用探针把它压到几十字节即可覆盖越阈值分支。
+ *
+ * 生产代码不覆写；测试走保护方法 `analyzeReadPrefetchBytes()` 降阈值（同 `sectionByteLimit()`）。
+ */
+const ANALYZE_READ_PREFETCH_BYTES = 32 * 1024 * 1024;
+
+/** 单条本机读的结局：`readFile` 的两种结局收成一个值（字节 / 异常对象原样保留）。 */
+type LocalRead = { kind: 'data'; data: Uint8Array } | { kind: 'error'; error: unknown };
+
+/** 预读槽位：`defer` = 内存闸门已触发，留给判定循环按需单条串行读（读完即丢）。 */
+type LocalReadSlot = LocalRead | { kind: 'defer' };
+
+/**
+ * 读一条本机文件，把异常收成值。
+ *
+ * 为什么不让它抛：预读走 `mapLimit`（全成功语义：任一项抛错整批拒绝），而这里的错误是**数据**
+ * —— ENOENT 判 Create、其余 errno 判 Error，错误对象必须原样带给判定循环（`isENOENT` /
+ * `errnoCodeOf` 读的都是它的 `code`）。
+ */
+async function readLocalEntry(fs: ImportContext['target']['fs'], relPath: string): Promise<LocalRead> {
+  try {
+    return { kind: 'data', data: await fs.readFile(relPath) };
+  } catch (error) {
+    return { kind: 'error', error };
+  }
 }
 
 export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSection> {
@@ -133,6 +172,16 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
    */
   protected sectionByteLimit(): number {
     return MAX_FILE_SECTION_BYTES;
+  }
+
+  /**
+   * `analyzeImport` 并发预读的累计驻留字节上限（超过即退回串行读）。
+   *
+   * 生产代码不覆写；留成受保护方法只为让测试能构造「越阈值」场景 —— 真实 32 MiB 在单测里
+   * 要么吃掉内存、要么得伪造体积，都不如直接把阈值压到几十字节（同 `sectionByteLimit()` 的理由）。
+   */
+  protected analyzeReadPrefetchBytes(): number {
+    return ANALYZE_READ_PREFETCH_BYTES;
   }
 
   /**
@@ -429,10 +478,58 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
     return data;
   }
 
+  /**
+   * 有界并发预读本机文件（**只做读**，不做任何判定、不产出任何计划项）。
+   *
+   * 并发度复用 `previewStatConcurrency`（16）：读之间无依赖，与预览的 `stat` 是同一类 I/O 洪峰
+   * （实测 20k 次串行 2356 ms / 16 路 908 ms，见该字段注释），所以不另造第二个上限数字。
+   *
+   * 三条硬约束：
+   *  1. **保序**：`返回[i]` 恒对应 `relPaths[i]` —— `mapLimit` 本身保序，槽位又按 index 归位；
+   *     完成的先后不参与任何判定，冲突/创建/Skip 的顺序与串行版逐字相同。
+   *  2. **内存有界**：每批（= 一个并发窗口）读完后把字节计入驻留量；一旦超过
+   *     `analyzeReadPrefetchBytes()` 就停止预读，剩余条目返回 `defer`，由判定循环单条串行读
+   *     （读完即丢）。越阈值既不失败、也不放成无上限并发。
+   *  3. **不吞异常**：单条读的失败也是一条数据（`error` 槽位），交给判定循环按 errno 分流。
+   */
+  private async prefetchLocalEntries(relPaths: readonly string[], ctx: ImportContext): Promise<LocalReadSlot[]> {
+    const out: LocalReadSlot[] = [];
+    if (relPaths.length === 0) return out;
+    const concurrency = Math.max(1, Math.trunc(this.previewStatConcurrency) || 1);
+    const budget = this.analyzeReadPrefetchBytes();
+    let retained = 0;
+    for (let start = 0; start < relPaths.length; start += concurrency) {
+      const batch = relPaths.slice(start, start + concurrency);
+      const reads = await mapLimit(batch, concurrency, (rel) => readLocalEntry(ctx.target.fs, rel));
+      for (const read of reads) {
+        out.push(read);
+        if (read.kind === 'data') retained += read.data.byteLength;
+      }
+      if (retained > budget) break;
+    }
+    // 预算耗尽：剩余条目不再预读，标记为 defer 交给判定循环按需单条读（那里读完即丢）。
+    while (out.length < relPaths.length) out.push({ kind: 'defer' });
+    return out;
+  }
+
   async analyzeImport(data: FilesSection, ctx: ImportContext): Promise<PlanItem[]> {
     const msg = ctx.msg;
     const items: PlanItem[] = [];
-    for (const file of data.files) {
+    // 第一步：按 data.files 的原顺序定出「哪些条目要读本机文件」（内部保留路径 / 旁路条目都不读）。
+    // 这份决定**只算一次**：判定循环按同一个数组推进 readCursor，两处各算一遍就会错位。
+    const readPathOf = data.files.map((file) => {
+      if (isReservedInternalRel(normalizePath(path.join(this.baseDir, file.relativePath)))) return null;
+      if (ctx.externalEntries?.get(file.relativePath) !== undefined) return null;
+      return path.join(this.baseDir, file.relativePath);
+    });
+    // 第二步：有界并发预读。并发只改变「读」的耗时，不改变判定的顺序（见 prefetchLocalEntries）。
+    const prefetched: Array<LocalReadSlot | null> = await this.prefetchLocalEntries(
+      readPathOf.filter((rel): rel is string => rel !== null),
+      ctx,
+    );
+    let readCursor = 0;
+    for (let index = 0; index < data.files.length; index += 1) {
+      const file = data.files[index] as FilesSection['files'][number];
       const id = `${this.id}:${file.relativePath}`;
       // Phase 2：声明最小可拆单元（与 listUnits 同一套 unitIdOf 规则）。
       // 计划项是逐文件的，但选择器要按「一个技能 bundle / 一次会话」勾选，两端因此对齐。
@@ -488,26 +585,37 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
         }
         continue;
       }
+      // 按原输入顺序消费预读槽位：`prefetched[readCursor]` 与当前条目一一对应（保序见
+      // prefetchLocalEntries）。用后置 null 释放该槽位，让驻留量随循环下降 —— 峰值只剩
+      // 「尚未消费的预读窗口」，而不是整份预读结果。
+      const slot = readCursor;
+      readCursor += 1;
+      const prefetchedEntry = prefetched[slot] ?? { kind: 'defer' as const };
+      prefetched[slot] = null;
+      // `defer` = 预读因内存闸门提前收手：这里单条串行读，读完即丢（同一条读取路径）。
+      const read = prefetchedEntry.kind === 'defer'
+        ? await readLocalEntry(ctx.target.fs, readPathOf[index] ?? path.join(this.baseDir, file.relativePath))
+        : prefetchedEntry;
       let current: Uint8Array | null = null;
-      try {
-        current = await ctx.target.fs.readFile(path.join(this.baseDir, file.relativePath));
-      } catch (error) {
+      if (read.kind === 'error') {
         // 为什么只放行 ENOENT：「读不出」不等于「不存在」。EACCES/EPERM/EBUSY/EIO 若也当成
         // Create，执行期文件一旦可读就会整份覆盖 —— 用户既没看到冲突，也丢了本机独有的事件。
         // Error 项不带 target，写入闸门（planItemWritesTarget）天然拦下，零写入无需另加判断。
-        if (!isENOENT(error)) {
+        if (!isENOENT(read.error)) {
           items.push({
             id, unitId, kind: 'Error', adapter: this.id,
             description: msg('adapter.fileUnreadable', {
               type: this.displayName,
               path: file.relativePath,
-              code: errnoCodeOf(error) ?? 'EIO',
+              code: errnoCodeOf(read.error) ?? 'EIO',
             }),
             severity: 'error',
           });
           continue;
         }
         current = null;
+      } else {
+        current = read.data;
       }
       if (current === null) {
         items.push({
@@ -556,7 +664,17 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
         try {
           // 目标单元的父目录可能还不存在（新会话目录）—— copyFile 不会替你建，缺了会 ENOENT
           await fs.mkdir(path.dirname(absolute), { recursive: true });
-          await fs.copyFile(external.path, absolute);
+          // 先复制到同目录 tmp 再 rename：直接 copyFile 到目标会让**正在读这份日志**的宿主
+          // 看到半截文件（大日志尤其明显，写入要几百毫秒），也就是一次非原子覆盖。rename 在
+          // 同卷上是原子的：目标要么旧完整、要么新完整，中间态不存在。
+          const tmp = `${absolute}.cm-import-${process.pid}-${Date.now().toString(36)}.tmp`;
+          try {
+            await fs.copyFile(external.path, tmp);
+            await fs.rename(tmp, absolute);
+          } catch (err) {
+            await fs.rm(tmp, { force: true }).catch(() => undefined);
+            throw err;
+          }
           return { ok: true };
         } catch {
           // 落到下面：门面写入（含测试用的内存 fs）
@@ -567,11 +685,32 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
       if (external.size > EXTERNAL_ENTRY_THRESHOLD) {
         throw new Error(msg('import.externalWriteUnsupported', { path: ref, size: String(Math.round(external.size / (1024 * 1024))) }));
       }
-      await ctx.target.fs.writeFile(path.join(this.baseDir, ref), await fs.readFile(external.path));
+      await this.writeThroughFacade(ctx, path.join(this.baseDir, ref), await fs.readFile(external.path));
       return { ok: true };
     }
-    await ctx.target.fs.writeFile(path.join(this.baseDir, ref), file.data);
+    await this.writeThroughFacade(ctx, path.join(this.baseDir, ref), file.data);
     return { ok: true };
+  }
+
+  /**
+   * 经宿主门面写一个文件，并把「目标被占用」翻译成用户能动作的文案。
+   *
+   * 为什么单独包一层：门面写是「同目录 tmp + rename」，而 Windows 上目标只要有**任何打开的
+   * 句柄**，rename 就恒返 EPERM，重试也用尽。此时真实原因是「DSH 正在用这份日志」，用户要做的
+   * 是关掉 DSH 再重试；把裸 EPERM 抛上去只能得到一句 operation not permitted，还会在
+   * `rollbackOnError=true` 下把整笔导入回滚掉。所以这里显式识别占用码并给出可动作的文案。
+   */
+  private async writeThroughFacade(ctx: ImportContext, relPath: string, data: Uint8Array): Promise<void> {
+    try {
+      await ctx.target.fs.writeFile(relPath, data);
+    } catch (err) {
+      const code = errnoCodeOf(err);
+      if (isRetryableLockCode(code)) {
+        const reason = code ?? (err instanceof Error ? err.message : String(err));
+        throw new Error(ctx.msg('adapter.targetFileBusy', { path: relPath, reason }));
+      }
+      throw err;
+    }
   }
 
   /**

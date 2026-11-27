@@ -15,8 +15,14 @@ import type { ResolvedSessionFormats } from './session-analyze.ts';
 export interface Bundle {
   archive: ZipArchive;
   manifest: Manifest;
-  checksums: { ok: boolean; mismatches: string[]; missing: string[] };
-  unverifiedEntries: string[];
+  /**
+   * `integrity/checksums.json` 原文（null = 表缺失/不可解析）。
+   *
+   * T3 方案 B 起这里只放**表**，不再放「校验通过否」：逐条 SHA-256 比对与分区提取合并成一次
+   * inflate（`core/analyzer-integrity.ts`），因此完整性结论与 `unverifiedEntries` 只在
+   * `AnalyzedBundle` 上存在 —— 缓存下来的 Bundle 也无法自称「已校验」。
+   */
+  checksums: Record<string, string> | null;
   zipWarnings: string[];
   /** G-06：schema 迁移链实际执行的步骤告警（`import.migrated`；CURRENT=MIN=1 时恒为空） */
   migrationWarnings: string[];
@@ -43,6 +49,8 @@ export interface SectionExtraction {
 
 /** 包 + 提取结果 + 一次性分析事实（会话格式 / 会话比对 / 适配器计划项）。 */
 export interface AnalyzedBundle extends Bundle {
+  /** 表外条目（反向覆盖）—— SEC-05 阻断与「未登记进校验表」告警的唯一输入 */
+  unverifiedEntries: string[];
   sections: Map<SectionId, unknown>;
   unsupportedSections: string[];
   unsupportedVersions: { section: SectionId; version: number }[];

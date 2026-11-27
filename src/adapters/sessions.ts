@@ -18,10 +18,14 @@ import { applyPathMapping } from '../core/path-mapping.ts';
 import { toNativePath } from '../utils/paths.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { stat } from 'node:fs/promises';
-import { readLogHeaderFromBytes, readLogHeaderFromFile, type SessionLogHeader } from '../utils/session-log.ts';
+import { readLogHeaderFromBytes, readLogHeaderFromFile, readSessionLogShapeFromBytes, type SessionLogHeader } from '../utils/session-log.ts';
 import { isNoGainReason, repackSessionLogZstd, type RepackReason } from '../utils/zstd-repack.ts';
 import { aggregateSessionRows, compareEventStreamsStreamingAsync, type EventStreamDiff } from '../core/session-compare.ts';
-import { iterateCanonicalLines, iterateCanonicalLinesFromFile, scanLog, scanLogFromFile } from '../core/session-stream.ts';
+import {
+  CanonicalLineSplitter, iterateCanonicalLines, iterateCanonicalLinesFromFile, iterateLogText, iterateLogTextFromFile,
+  scanLog, scanLogFromFile,
+} from '../core/session-stream.ts';
+import { AttachmentIdScanner } from '../utils/attachment-refs.ts';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -33,7 +37,7 @@ import type {
   ApplyResult, ExportOptions, ExportSection, HostContext, ImportContext, PlanItem,
   SessionCompareRow, SessionCompareSummary,
 } from '../core/types.ts';
-import type { FilesSection } from '../schema/types.ts';
+import type { FileEntry, FilesSection } from '../schema/types.ts';
 import { toPosixRel } from './units.ts';
 
 /** 逐批并发 stat 的批大小：会话树可能有上千个日志文件，一次性开满 Promise 会打爆 libuv 线程池 */
@@ -63,6 +67,101 @@ const writtenSessionUnits = new WeakMap<ImportContext, Set<string>>();
 /** 比对预算：条数 + 总字节（体检是分析阶段的附加只读动作，不许把导入前分析拖成分钟级）。 */
 const COMPARE_MAX_UNITS = 200;
 const COMPARE_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * 撕裂尾重试：导出瞬间那次追加通常几十毫秒就收尾（120 + 240 + 360 ms 三轮）。
+ * 重试后仍撕裂才把该会话整单元剔除 —— 宁可本次少带一个会话，也不把残帧搬给另一台机器。
+ */
+const TORN_TAIL_RETRIES = 3;
+const TORN_TAIL_RETRY_DELAY_MS = 120;
+
+/**
+ * 单条会话日志的扫描摘要（形状 = `ImportContext.sharedLogScan` 的值）。
+ *
+ * 为什么只留这一份形状：事件条数与附件 id 是**两个消费者都要、且与日志长度无关**的全部事实。
+ * 摘要之外不留行数组、不留明文 —— 任何一份中间产物都会跟 2 GiB 日志同量级。
+ */
+interface LogScanSummary {
+  events: number;
+  attachmentIds: Set<string>;
+}
+
+/** 扫描累加器：摘要 + 「这条日志解不出」标记（= 整条作废，与 `scanLog` 的 catch 同义）。 */
+interface LogScanTally extends LogScanSummary {
+  decodeFailed: boolean;
+}
+
+/** 日志来源：旁路落盘的文件（>64 MiB 走这条）或内存里的字节。 */
+type LogScanSource = { bytes: Uint8Array } | { path: string };
+
+/**
+ * `ImportContext.sharedLogScan` 与 `compareSessions` 之间的桥。
+ *
+ * 为什么需要桥：`compareSessions` 的签名是适配器契约里的 `(ctx: HostContext, data, external)`，
+ * 手里没有 ImportContext，写不进 `ctx.sharedLogScan`。两者拿到的 `sessions` 分区对象是同一份
+ * （analyzer 从同一张 `sections` 里取），所以拿分区对象当弱键：不跨导入串味，也不阻止回收。
+ *
+ * 桥要支撑两种调用顺序（analyzer 把比对排在适配器循环之前，实验/宿主也可能反过来）：
+ * 谁先来谁建表，后到的复用同一张 —— 见 `sharedScanFor`。
+ */
+const sharedScanBySection = new WeakMap<object, Map<string, LogScanSummary>>();
+
+/** 取该 sessions 分区对象对应的共享摘要表（没有就建）：`compareSessions` 与 `analyzeImport` 共用。 */
+function sharedScanFor(section: object): Map<string, LogScanSummary> {
+  const existing = sharedScanBySection.get(section);
+  if (existing !== undefined) return existing;
+  const created = new Map<string, LogScanSummary>();
+  sharedScanBySection.set(section, created);
+  return created;
+}
+
+/**
+ * 一趟解码、两个消费者：产出规范事件行（交给比对），同时把事件条数与附件 id 记进 `tally`。
+ *
+ * 为什么能合并：`scanLog` 与 `iterateCanonicalLines*` 的差别只是「要不要把行交出去」——
+ * 解码、切行、规范化用的是同一份实现。先扫一遍再比对一遍，等于把同一份 zstd 明文
+ * 与同一批规范化行算两次（实测那条链 20.71 s，zstd 本身只占 2.0 s）。
+ *
+ * 两条与旧实现严格对齐的口径：
+ *  - 附件扫描喂的是**原始文本片段**（`scanner.push(piece)`），不是规范化后的行：规范化会
+ *    重排 JSON 键，`"attachmentId":"sha256:…"` 的邻接关系随之改变，喂规范行会漂移命中；
+ *  - 空行丢弃、残行补一条，事件计数与 `scanLog` 逐条相同（`push().length` + `flush()`）。
+ *
+ * 只把**解码**失败标成 `decodeFailed`：`canonicalEventLine` 对解析不了的行回落原文、绝不抛，
+ * 所以这里抛出来的一定是容器问题（缺 zstd 能力 / 帧损坏），调用方据此区分「包内日志坏了」
+ * 与「本机日志读不出」。
+ */
+async function* scannedCanonicalLines(source: LogScanSource, tally: LogScanTally): AsyncGenerator<string> {
+  const splitter = new CanonicalLineSplitter();
+  const scanner = new AttachmentIdScanner();
+  const pieces = 'path' in source
+    ? iterateLogTextFromFile(source.path)
+    : asAsyncLines(iterateLogText(source.bytes));
+  try {
+    for await (const piece of pieces) {
+      scanner.push(piece);
+      const lines = splitter.push(piece);
+      if (lines.length === 0) continue;
+      tally.events += lines.length;
+      yield* lines;
+    }
+    const rest = splitter.flush();
+    if (rest !== null) {
+      tally.events += 1;
+      yield rest;
+    }
+  } catch (error) {
+    tally.decodeFailed = true;
+    throw error;
+  }
+  // 只在**迭代正常跑完**之后收附件 id：半途抛出的那一趟不完整，不能当成「零引用」。
+  for (const id of scanner.result()) tally.attachmentIds.add(id);
+}
+
+/** 只要摘要、不要行内容：把迭代器推到底（结构丢弃，不物化明文）。 */
+async function drainScan(lines: AsyncIterable<string>): Promise<void> {
+  for await (const line of lines) void line;
+}
 
 export class SessionsAdapter extends FileCollectionAdapter {
   readonly id = 'sessions' as const;
@@ -269,7 +368,104 @@ export class SessionsAdapter extends FileCollectionAdapter {
   override async export(ctx: HostContext, options: ExportOptions): Promise<ExportSection<FilesSection>> {
     const section = await super.export(ctx, options);
     const coupled = await this.coupleSessionParents(ctx, section);
-    return await this.repackSessionLogs(ctx, options, coupled);
+    const intact = await this.guardTornSessionLogs(ctx, coupled);
+    return await this.repackSessionLogs(ctx, options, intact);
+  }
+
+  /**
+   * 导出前的最后一道完整性闸门：会话日志**末帧撕裂**（导出瞬间仍在追加）。
+   *
+   * 为什么要加这道闸：本仓库的读取侧（`frameBuffersFromFile` / `scanZstdFrames`）对「末帧未
+   * 完结」的语义是**静默截到最后一个完整帧**，于是残字节会被原样打进快照并判定成功；接收侧
+   * 宿主的「自愈」又会把残帧整帧丢掉 —— 那一帧里的事件在**两台机器上都永久消失**，而两侧
+   * 报告都是成功。撕裂检测能力本来就有（`readSessionLogShapeFromBytes` → `torn-tail`），只是
+   * 同步链路从不调用它。
+   *
+   * 处置：先就地重读同一路径（写入收尾通常几十毫秒），拿到完整字节就替换并如实说明；
+   * 重试后仍撕裂则把该会话**整单元**踢出本次导出并告警 —— 宁缺不残：少一个会话是用户看得见
+   * 的缺，少一帧消息是沉默的错。
+   *
+   * 与 preview 的关系：`preview` 只读 stat、不读字节，看不到这个竞态；因此这道闸只加在导出
+   * 收尾（与 `compressSessions` 同一位置、同一口径），`collect` 的单元选择口径不变。
+   */
+  private async guardTornSessionLogs(
+    ctx: HostContext,
+    section: ExportSection<FilesSection>,
+  ): Promise<ExportSection<FilesSection>> {
+    const files = section.data.files;
+    if (!Array.isArray(files) || files.length === 0) return section;
+    const msg = msgOf(ctx);
+    const unitOf = (rel: string): string => toPosixRel(rel).split('/').slice(0, 2).join('/');
+    const tornTail = (data: Uint8Array): boolean => {
+      try {
+        const shape = readSessionLogShapeFromBytes(data);
+        return shape.ok === false && shape.reason === 'torn-tail';
+      } catch {
+        // 判不出来就当没撕裂：这里只处理「确知撕裂」，其余交给 decode 失败与校验层
+        return false;
+      }
+    };
+
+    let pending = files.filter((file) => {
+      const name = toPosixRel(file.relativePath).split('/').pop() ?? '';
+      return isSessionLogFileName(name) && tornTail(file.data);
+    });
+    if (pending.length === 0) return section;
+
+    // 重读同一路径：写入收尾后字节会变长，必须以新字节替换（contentHash 同步重算，
+    // 它同时是包内身份与导入侧幂等判据）。
+    const recovered = new Map<string, Uint8Array>();
+    for (let attempt = 1; attempt <= TORN_TAIL_RETRIES && pending.length > 0; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, TORN_TAIL_RETRY_DELAY_MS * attempt));
+      const still: FileEntry[] = [];
+      for (const file of pending) {
+        try {
+          // 重读必须走**盘上路径**（`sessions/<相对路径>`）：section 里的 relativePath 已经剥掉
+          // baseDir 前缀，直接拿它读会 ENOENT，把「能救回来」误判成「仍撕裂」。
+          const fresh = await ctx.fs.readFile(`${this.baseDir}/${file.relativePath}`);
+          if (!tornTail(fresh)) {
+            recovered.set(file.relativePath, fresh);
+            continue;
+          }
+        } catch {
+          // 重读失败（导出途中被删/被锁）：仍按撕裂处理，绝不把残字节当完整字节搬走
+        }
+        still.push(file);
+      }
+      pending = still;
+    }
+    for (const file of files) {
+      const fresh = recovered.get(file.relativePath);
+      if (fresh === undefined) continue;
+      file.data = fresh;
+      file.contentHash = sha256Hex(fresh);
+    }
+
+    const warnings = [...section.warnings];
+    if (recovered.size > 0) {
+      warnings.push(
+        msg('export.sessionsTornTailRecovered', {
+          units: new Set([...recovered.keys()].map(unitOf)).size,
+        }),
+      );
+    }
+    if (pending.length === 0) return { ...section, warnings };
+
+    const dropped = new Set(pending.map((file) => unitOf(file.relativePath)));
+    const kept = files.filter((file) => !dropped.has(unitOf(file.relativePath)));
+    warnings.push(
+      msg('export.sessionsTornTailDropped', {
+        retries: TORN_TAIL_RETRIES,
+        units: dropped.size,
+        sample: [...dropped][0] ?? '',
+      }),
+    );
+    return {
+      ...section,
+      data: { ...section.data, files: kept },
+      counts: { ...section.counts, files: kept.length },
+      warnings,
+    };
   }
 
   /**
@@ -606,6 +802,14 @@ export class SessionsAdapter extends FileCollectionAdapter {
    * 预算：条数与字节双上限（超限的单元计入 skipped，报告必须写明「另有 N 条未比对」）。
    * 附件引用统计覆盖**全部**可解码单元（缺口数不能因预算被截断而少报）。
    */
+  override async analyzeImport(data: FilesSection, ctx: ImportContext): Promise<PlanItem[]> {
+    // 把本次导入的共享摘要表挂到两处：分区对象上（弱键，比对阶段只有 HostContext 也能拿到），
+    // 以及 `ctx.sharedLogScan`（真正的消费者 attachments 从这里读，它在适配器循环里排我之后）。
+    // 这里零 I/O —— 比对先跑时采纳它建好并填满的表，后跑时建一张空表由比对填。
+    ctx.sharedLogScan = sharedScanFor(data);
+    return super.analyzeImport(data, ctx);
+  }
+
   async compareSessions(
     ctx: HostContext,
     data: FilesSection,
@@ -625,48 +829,92 @@ export class SessionsAdapter extends FileCollectionAdapter {
     }
     if (byUnit.size === 0) return null;
     const units = [...byUnit.keys()].sort();
+    // 建/取同一张表：`analyzeImport` 若不在这之前跑过，这里建，之后它采纳（见 sharedScanFor）。
+    // 有表就写（生产顺序恒有）；写入的值只有摘要，不含行文本。
+    const shared = sharedScanFor(data);
     const referenced = new Set<string>();
     const rows: SessionCompareRow[] = [];
     let skipped = 0;
     let bytes = 0;
+
+    /** 包内日志来源（旁路文件优先，与改前 `log.external !== undefined` 同一判据）。 */
+    const sourceOf = (log: { data: Uint8Array; external?: { path: string } }): LogScanSource => (
+      log.external !== undefined ? { path: log.external.path } : { bytes: log.data }
+    );
+
+    /**
+     * 只扫不比：单元需要「包内事件数 + 可解码条数」时用（new / unreadable / 超预算）。
+     *
+     * 扫到的摘要照样并进 `referenced` 与共享表 —— 附件缺口统计必须覆盖**全部**可解码单元，
+     * 不能因为「本机目录不存在」「本机多一份日志」或「预算超限」就少报。
+     */
+    const scanPack = async (
+      logs: readonly { relativePath: string; data: Uint8Array; external?: { path: string; size: number } }[],
+    ): Promise<{ events: number; decodable: number }> => {
+      let events = 0;
+      let decodable = 0;
+      for (const log of logs) {
+        const tally: LogScanTally = { events: 0, attachmentIds: new Set<string>(), decodeFailed: false };
+        try {
+          await drainScan(scannedCanonicalLines(sourceOf(log), tally));
+        } catch {
+          continue; // 解不出 ⇒ 整条日志作废（与改前 `scanLog` 的 catch 同义）
+        }
+        decodable += 1;
+        events += tally.events;
+        for (const id of tally.attachmentIds) referenced.add(id);
+        shared.set(toPosixRel(log.relativePath), { events: tally.events, attachmentIds: tally.attachmentIds });
+      }
+      return { events, decodable };
+    };
+
     for (const unit of units) {
       const logs = (byUnit.get(unit) ?? []).slice()
         .sort((a, b) => a.relativePath.localeCompare(b.relativePath));
-      const packStreams: { name: string; size: number; bytes?: Uint8Array; path?: string }[] = [];
-      let packEvents = 0;
-      // 第一遍：数事件条数 + 收集附件引用（同一轮解码；解不出 ⇒ 整条日志作废，与旧实现同义）。
-      // 只留字节，不再留明文/行数组 —— 单条目 2 GiB 的包里那一份就是 7 GiB 的省。
-      for (const log of logs) {
-        const size = log.external?.size ?? log.data.byteLength;
-        bytes += size;
-        let scanned: { events: number; attachmentIds: Set<string> };
-        try {
-          // 旁路条目落盘了：一遍流过临时文件收条数与附件 id（不物化明文）
-          scanned = log.external !== undefined ? await scanLogFromFile(log.external.path) : scanLog(log.data);
-        } catch {
-          continue;
-        }
-        for (const id of scanned.attachmentIds) referenced.add(id);
-        packEvents += scanned.events;
-        packStreams.push({
-          name: log.relativePath.split('/').pop() ?? '',
-          size,
-          ...(log.external !== undefined ? { path: log.external.path } : { bytes: log.data }),
-        });
-      }
-      if (packStreams.length === 0) {
-        // 解不出（容器损坏 / 缺 zstd 能力）：不比对，绝不谎报 new；但必须计入未比对，
-        // 否则报告会静默少一条会话（「没结论」与「比对过且一致」必须分开）。
-        skipped += 1;
-        continue;
-      }
+      const bytesBeforeUnit = bytes;
+      // 包内字节先记账（旁路条目记落盘大小），本地字节留到真正读时再加 —— 记账时点与改前
+      // 一致，预算判据才不会前后移动。
+      for (const log of logs) bytes += log.external?.size ?? log.data.byteLength;
       if (rows.length >= COMPARE_MAX_UNITS || bytes > COMPARE_MAX_BYTES) {
+        // 超预算单元不比对，但**照扫**：附件缺口数不能因预算被截断而少报。
+        await scanPack(logs);
         skipped += 1;
         continue;
       }
+
+      /** 拿不到比对结果时收尾：一条都解不出记「未比对」，否则如实给 new / unreadable。 */
+      const giveUp = async (verdict: 'new' | 'unreadable'): Promise<void> => {
+        const scanned = await scanPack(logs);
+        if (scanned.decodable === 0) {
+          // 解不出（容器损坏 / 缺 zstd 能力）：不比对，绝不谎报 new；但必须计入未比对，
+          // 否则报告会静默少一条会话（「没结论」与「比对过且一致」必须分开）。
+          skipped += 1;
+          return;
+        }
+        rows.push({ unitId: unit, verdict, packEvents: scanned.events, localEvents: 0 });
+      };
+
+      // 包内日志末尾帧撕裂（导出瞬间仍在追加的残字节）：比对只能看到完整帧，被截掉的那一帧
+      // 会被当成「不存在」，于是给出 identical / packAhead 这类**假的一致**结论。整单元如实判
+      // unreadable —— 「读不出可比对内容」与「比对过且一致」必须分开，后者会让人放心覆盖。
+      const tornPack = logs.some((log) => {
+        if (log.external !== undefined) return false;
+        try {
+          const shape = readSessionLogShapeFromBytes(log.data);
+          return shape.ok === false && shape.reason === 'torn-tail';
+        } catch {
+          // 判不出来就走正常比对路径：只有「确知撕裂」才拒绝比对
+          return false;
+        }
+      });
+      if (tornPack) {
+        await giveUp('unreadable');
+        continue;
+      }
+
       const localDir = await this.localSessionDir(ctx, unit);
       if (localDir === null) {
-        rows.push({ unitId: unit, verdict: 'new', packEvents, localEvents: 0 });
+        await giveUp('new');
         continue;
       }
       let localNames: string[];
@@ -676,61 +924,111 @@ export class SessionsAdapter extends FileCollectionAdapter {
           .filter((name) => isSessionLogFileName(name))
           .sort();
       } catch {
-        rows.push({ unitId: unit, verdict: 'unreadable', packEvents, localEvents: 0 });
+        await giveUp('unreadable');
         continue;
       }
       if (localNames.length === 0) {
         // 目录在、却没有会话日志：不是「新增」，也不是「一致」——如实说读不出可比对内容
-        rows.push({ unitId: unit, verdict: 'unreadable', packEvents, localEvents: 0 });
+        await giveUp('unreadable');
         continue;
       }
-      let pairs = packStreams.filter((stream) => localNames.includes(stream.name));
+      const packLogs = logs.map((log) => ({
+        name: log.relativePath.split('/').pop() ?? '',
+        relativePath: log.relativePath,
+        source: sourceOf(log),
+      }));
+      let pairs = packLogs.filter((stream) => localNames.includes(stream.name));
       // 未配对的本地日志（本机多出一份代际日志）**必须参与判定**：只比同名文件会把
       // 「本机整份日志都是新增」误判成 identical / packAhead，从而少报覆盖风险。
-      if (pairs.length < packStreams.length || pairs.length < localNames.length) {
-        if (packStreams.length === localNames.length) {
+      if (pairs.length < packLogs.length || pairs.length < localNames.length) {
+        if (packLogs.length === localNames.length) {
           // 份数相同、名字不同（代际命名差异）⇒ 排序后一一对应，两侧内容都进比对
-          const sortedPack = [...packStreams].sort((a, b) => a.name.localeCompare(b.name));
-          pairs = sortedPack.map((stream, index) => (
-            { ...stream, name: localNames[index] ?? '' }
-          ));
+          const sortedPack = [...packLogs].sort((a, b) => a.name.localeCompare(b.name));
+          pairs = sortedPack.map((stream, index) => ({ ...stream, name: localNames[index] ?? '' }));
         } else {
           // 份数都对不上（本机多/少一份日志）：无从对应，绝不猜成「一致」
-          rows.push({ unitId: unit, verdict: 'unreadable', packEvents, localEvents: 0 });
+          await giveUp('unreadable');
           continue;
         }
       }
+
+      const totals: LogScanTally = { events: 0, attachmentIds: new Set<string>(), decodeFailed: false };
       const diffs: EventStreamDiff[] = [];
-      let unreadable = false;
-      for (const pair of pairs) {
+      let localError = false;
+      let packFailed = false;
+      let stalledAt = 0;
+      for (; stalledAt < pairs.length; stalledAt += 1) {
+        const pair = pairs[stalledAt]!;
+        const tally: LogScanTally = { events: 0, attachmentIds: new Set<string>(), decodeFailed: false };
+        // 包装一遍就是「第二遍不再解码」：这一趟既产出比对用的规范行，又顺手把第一遍
+        // 要的条数/附件 id 算出来（同一份明文、同一批规范化行，只算一次）。
+        const packLines = scannedCanonicalLines(pair.source, tally);
         const localRel = localDir + '/' + pair.name;
+        let diff: EventStreamDiff | undefined;
         try {
           const localAbs = this.absoluteLogPath(ctx, localRel);
-          // 两侧都能落盘读时走文件流：2 GiB 日志的 public 前缀比对也不占内存
-          if (pair.path !== undefined && localAbs !== null) {
+          // 两侧都能落盘读时走文件流：2 GiB 日志的公共前缀比对也不占内存
+          if ('path' in pair.source && localAbs !== null) {
             bytes += (await stat(localAbs)).size;
-            diffs.push(await compareEventStreamsStreamingAsync(
-              iterateCanonicalLinesFromFile(pair.path),
-              iterateCanonicalLinesFromFile(localAbs),
-            ));
-            continue;
+            diff = await compareEventStreamsStreamingAsync(packLines, iterateCanonicalLinesFromFile(localAbs));
+          } else {
+            const localBytes = await ctx.fs.readFile(localRel);
+            bytes += localBytes.byteLength;
+            diff = await compareEventStreamsStreamingAsync(packLines, asAsyncLines(iterateCanonicalLines(localBytes)));
           }
-          const localBytes = await ctx.fs.readFile(localRel);
-          bytes += localBytes.byteLength;
-          // 第二遍：逐条比对。两侧都是迭代器 —— 只有「公共前缀 + 与差异条数相关」的状态驻留内存。
-          const packLines = pair.path !== undefined && pair.bytes === undefined
-            ? iterateCanonicalLinesFromFile(pair.path)
-            : asAsyncLines(iterateCanonicalLines(pair.bytes as Uint8Array));
-          diffs.push(await compareEventStreamsStreamingAsync(packLines, asAsyncLines(iterateCanonicalLines(localBytes))));
         } catch {
-          unreadable = true;
-          break;
+          if (tally.decodeFailed) {
+            // 包内日志解不出 ⇒ 配对与统计都要按「可解码子集」重算，退回改前的实现（见下）
+            packFailed = true;
+            break;
+          }
+          // 本机侧读不出：只影响 verdict。改前扫描与比对是两趟，本机出错时包侧的条数与
+          // 引用一个都不会少 —— 这里补扫到底，保持同一口径。
+          localError = true;
+          try {
+            await drainScan(packLines);
+          } catch {
+            packFailed = true;
+          }
         }
+        if (!packFailed && !tally.decodeFailed) {
+          totals.events += tally.events;
+          for (const id of tally.attachmentIds) totals.attachmentIds.add(id);
+          shared.set(toPosixRel(pair.relativePath), { events: tally.events, attachmentIds: tally.attachmentIds });
+        }
+        if (packFailed || localError) break;
+        if (diff !== undefined) diffs.push(diff);
       }
-      if (unreadable) {
-        rows.push({ unitId: unit, verdict: 'unreadable', packEvents, localEvents: 0 });
+
+      if (packFailed) {
+        // 快速路径把配对算在「全部待比对日志」上；包内有日志解不出时，改前的配对基数是
+        // 解出来的子集。两者可能给出不同结论 —— 与其把两套语义揉进一个循环，不如整单元
+        // 退回改前的实现：这条路径只在损坏的包上触发，代价是重扫一遍，换来逐字相同的输出。
+        bytes = bytesBeforeUnit;
+        const legacy = await this.compareUnitLegacy(ctx, unit, logs, referenced);
+        bytes += legacy.bytes;
+        if (legacy.row === undefined) skipped += 1;
+        else rows.push(legacy.row);
         continue;
       }
+      if (localError) {
+        // 已比过的那几条已进 totals；剩下的包内日志只补摘要（不再比对）。
+        for (const rest of pairs.slice(stalledAt + 1)) {
+          const tally: LogScanTally = { events: 0, attachmentIds: new Set<string>(), decodeFailed: false };
+          try {
+            await drainScan(scannedCanonicalLines(rest.source, tally));
+          } catch {
+            continue; // 这条包内日志本身解不出：整条作废（不计条数、不计引用）
+          }
+          totals.events += tally.events;
+          for (const id of tally.attachmentIds) totals.attachmentIds.add(id);
+          shared.set(toPosixRel(rest.relativePath), { events: tally.events, attachmentIds: tally.attachmentIds });
+        }
+        for (const id of totals.attachmentIds) referenced.add(id);
+        rows.push({ unitId: unit, verdict: 'unreadable', packEvents: totals.events, localEvents: 0 });
+        continue;
+      }
+      for (const id of totals.attachmentIds) referenced.add(id);
       rows.push(aggregateSessionRows(unit, diffs));
     }
     return {
@@ -739,6 +1037,106 @@ export class SessionsAdapter extends FileCollectionAdapter {
       attachmentsReferenced: referenced.size,
       attachmentsMissing: [...referenced].sort(),
     };
+  }
+
+  /**
+   * 改前的逐单元实现，**逐字保留**，只在「包内日志解不出」时兜底。
+   *
+   * 为什么留着它：旧语义是「解不出的日志整条作废，配对与统计都按可解码子集重算」，而快速
+   * 路径的配对是按**全部**待比对日志算的 —— 损坏的包上两者会分叉。这条路径极少触发，
+   * 与其把两套配对语义揉在一起，不如整单元退回这里，换来与改前逐字相同的输出。
+   *
+   * 预算判据不在这里重复：调用方（快速路径）已经用一个相同口径的 `bytes`（包内字节已进账、
+   * 本地字节都没进账）过过闸，所以这里能走到就说明该单元没超预算。
+   */
+  private async compareUnitLegacy(
+    ctx: HostContext,
+    unit: string,
+    logs: readonly { relativePath: string; data: Uint8Array; external?: { path: string; size: number } }[],
+    referenced: Set<string>,
+  ): Promise<{ bytes: number; row?: SessionCompareRow }> {
+    let bytes = 0;
+    const packStreams: { name: string; size: number; bytes?: Uint8Array; path?: string }[] = [];
+    let packEvents = 0;
+    // 第一遍：数事件条数 + 收集附件引用（同一轮解码；解不出 ⇒ 整条日志作废）。
+    for (const log of logs) {
+      const size = log.external?.size ?? log.data.byteLength;
+      bytes += size;
+      let scanned: { events: number; attachmentIds: Set<string> };
+      try {
+        // 旁路条目落盘了：一遍流过临时文件收条数与附件 id（不物化明文）
+        scanned = log.external !== undefined ? await scanLogFromFile(log.external.path) : scanLog(log.data);
+      } catch {
+        continue;
+      }
+      for (const id of scanned.attachmentIds) referenced.add(id);
+      packEvents += scanned.events;
+      packStreams.push({
+        name: log.relativePath.split('/').pop() ?? '',
+        size,
+        ...(log.external !== undefined ? { path: log.external.path } : { bytes: log.data }),
+      });
+    }
+    if (packStreams.length === 0) return { bytes };
+    const localDir = await this.localSessionDir(ctx, unit);
+    if (localDir === null) return { bytes, row: { unitId: unit, verdict: 'new', packEvents, localEvents: 0 } };
+    let localNames: string[];
+    try {
+      localNames = (await listFilesDetailed(ctx.fs, localDir)).paths
+        .map((entry) => entry.split(/[\\/]/).pop() ?? '')
+        .filter((name) => isSessionLogFileName(name))
+        .sort();
+    } catch {
+      return { bytes, row: { unitId: unit, verdict: 'unreadable', packEvents, localEvents: 0 } };
+    }
+    if (localNames.length === 0) {
+      // 目录在、却没有会话日志：不是「新增」，也不是「一致」——如实说读不出可比对内容
+      return { bytes, row: { unitId: unit, verdict: 'unreadable', packEvents, localEvents: 0 } };
+    }
+    let pairs = packStreams.filter((stream) => localNames.includes(stream.name));
+    // 未配对的本地日志（本机多出一份代际日志）**必须参与判定**：只比同名文件会把
+    // 「本机整份日志都是新增」误判成 identical / packAhead，从而少报覆盖风险。
+    if (pairs.length < packStreams.length || pairs.length < localNames.length) {
+      if (packStreams.length === localNames.length) {
+        // 份数相同、名字不同（代际命名差异）⇒ 排序后一一对应，两侧内容都进比对
+        const sortedPack = [...packStreams].sort((a, b) => a.name.localeCompare(b.name));
+        pairs = sortedPack.map((stream, index) => (
+          { ...stream, name: localNames[index] ?? '' }
+        ));
+      } else {
+        // 份数都对不上（本机多/少一份日志）：无从对应，绝不猜成「一致」
+        return { bytes, row: { unitId: unit, verdict: 'unreadable', packEvents, localEvents: 0 } };
+      }
+    }
+    const diffs: EventStreamDiff[] = [];
+    let unreadable = false;
+    for (const pair of pairs) {
+      const localRel = localDir + '/' + pair.name;
+      try {
+        const localAbs = this.absoluteLogPath(ctx, localRel);
+        // 两侧都能落盘读时走文件流：2 GiB 日志的 public 前缀比对也不占内存
+        if (pair.path !== undefined && localAbs !== null) {
+          bytes += (await stat(localAbs)).size;
+          diffs.push(await compareEventStreamsStreamingAsync(
+            iterateCanonicalLinesFromFile(pair.path),
+            iterateCanonicalLinesFromFile(localAbs),
+          ));
+          continue;
+        }
+        const localBytes = await ctx.fs.readFile(localRel);
+        bytes += localBytes.byteLength;
+        // 第二遍：逐条比对。两侧都是迭代器 —— 只有「公共前缀 + 与差异条数相关」的状态驻留内存。
+        const packLines = pair.path !== undefined && pair.bytes === undefined
+          ? iterateCanonicalLinesFromFile(pair.path)
+          : asAsyncLines(iterateCanonicalLines(pair.bytes as Uint8Array));
+        diffs.push(await compareEventStreamsStreamingAsync(packLines, asAsyncLines(iterateCanonicalLines(localBytes))));
+      } catch {
+        unreadable = true;
+        break;
+      }
+    }
+    if (unreadable) return { bytes, row: { unitId: unit, verdict: 'unreadable', packEvents, localEvents: 0 } };
+    return { bytes, row: aggregateSessionRows(unit, diffs) };
   }
 
   /** 会话文件的绝对路径（只在 $DSH_HOME 真实存在时给出；内存 fs / 测试环境返回 null）。 */
@@ -878,12 +1276,16 @@ export class SessionsAdapter extends FileCollectionAdapter {
             continue;
           }
         }
-        // 注册表内存里可能仍是旧 cwd（改写后 attachSession 会拿旧值校验）→ 尽力刷新，失败不谎报
+        // 注册表内存里可能仍是旧 cwd（改写后 attachSession 会拿旧值校验）→ 尽力刷新，但失败
+        // **必须说出来**：索引没刷新时列表里仍是旧路径，用户会以为会话没搬/丢了。这是一条
+        // warning（会话字节已经正确落盘并归位），不是硬失败 —— 绝不能因为索引没刷成就把整笔
+        // 导入回滚掉。
         if (reindex !== undefined) {
           try {
             await reindex.call(store, sessionDir);
-          } catch {
-            // 尽力而为：不影响已完成的改写与归位
+          } catch (err) {
+            const reason = err instanceof Error ? err.message : String(err);
+            results.push({ ok: false, warning: true, message: ctx.msg('import.sessionReindexFailed', { unit, reason }) });
           }
         }
         results.push({ ok: true, message: ctx.msg('import.sessionRewritten', { unit, from: cwd, to: mappedNative, key: expectedMapped }) });

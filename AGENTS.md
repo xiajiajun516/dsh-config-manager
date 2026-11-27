@@ -52,7 +52,7 @@
 - **宿主服务与方法抽取**：抽出方法必须 bind 回服务对象；「查看」进右侧栏需 `sidebarRightTabs.register` + 正文位 `sidebar.right.pane.tab`（key = 实现 id）各注册一次；服务惰取、补试幂等、形态不符不注册。
 - **对外契约 → `docs/contracts/`**：改格式行为必须同步文档并重跑 `tests/conformance/`。
 - **client bundle 护栏**：`src/utils/bundle-scan.ts` + `src/client/bundle-selfcontained.test.ts`，必须 Build 之后单独跑（CI 独立步骤）。
-- **只读预览与导出同口径**：共用 `collect()`；无内容形态不交给 exporter/importer/快照；收窄收集面必须覆写 `listRelPaths()`；归档缓存只在只读入口读，`executeImportPlan` 一律 refresh。
+- **只读预览与导出同口径**：共用 `collect()`；无内容形态不交给 exporter/importer/快照；收窄收集面必须覆写 `listRelPaths()`；归档缓存只在只读入口读，`executeImportPlan` 一律 refresh；咨询按包族取限额：本插件产物含同步快照 = BUNDLE_ZIP_LIMITS，市场/恢复/外部来源 = DEFAULT。
 - **更新检查与自更新**：检查只读、绝不自动安装；`POST /update-apply` 过 mutation gate、钉精确版本、非 registry 与 desktop 档案带码拒绝；成功后必须重启、绝不自动重启。
 - **兼容性评分必须能解释自己**：`compatibilityReasons()` 单一事实源、口径冻结；界面只做「原因→字典键」，禁渲染裸枚举。
 

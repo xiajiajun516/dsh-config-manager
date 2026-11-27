@@ -412,15 +412,22 @@ export class AttachmentsAdapter extends FileCollectionAdapter {
   private async refsFromPackage(ctx: ImportContext): Promise<AttachmentRefIndex | null> {
     const sessions = ctx.sections.get('sessions');
     if (!isFilesSection(sessions)) return null;
-    const logs: Array<{ key: string; data: Uint8Array; external?: { path: string; size: number } }> = [];
+    const logs: Array<{ key: string; rel: string; data: Uint8Array; external?: { path: string; size: number } }> = [];
     for (const file of sessions.files) {
       // 分区内相对路径不带 `sessions/` 前缀，补上再走 unitKeyOfLog —— 与导出侧（homeRel）同构。
-      const key = unitKeyOfLog(`sessions/${toPosixRel(file.relativePath)}`);
-      if (key !== null) logs.push({ key, data: file.data, external: ctx.externalEntries?.get(toPosixRel(file.relativePath)) });
+      const rel = toPosixRel(file.relativePath);
+      const key = unitKeyOfLog(`sessions/${rel}`);
+      if (key !== null) logs.push({ key, rel, data: file.data, external: ctx.externalEntries?.get(rel) });
     }
     if (logs.length === 0 || logs.length > ENRICH_MAX_LOGS) return null;
     const index: AttachmentRefIndex = new Map();
     for (const log of logs) {
+      // 命中会话扫描摘要、且摘要说这条日志**零引用** ⇒ 结果与「解出来得到空表」逐字相同，
+      // 不必再解一遍（同一份日志在一次分析里被第三遍解码，实测 6.28 s）。
+      // 只在「零引用」时短路：摘要里没有每个引用的 mediaType/name，有引用时仍要自己解，
+      // 否则导入树上的真名会退化成 sha 短哈希。未命中 / 没有摘要一律照旧解码 ——
+      // 没有共享数据 ≠ 这条日志没有引用。
+      if (ctx.sharedLogScan?.get(log.rel)?.attachmentIds.size === 0) continue;
       const refs = log.external !== undefined ? await refsOfLogFile(log.external.path) : refsOfLogBytes(log.data);
       if (refs === null) return null;
       addRefs(index, log.key, refs);

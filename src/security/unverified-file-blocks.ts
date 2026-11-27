@@ -10,12 +10,13 @@
  *
  * 本模块**不**反向依赖 `src/core/*` 的值：只声明用到的字段结构（`PlanItem` 结构可赋值），
  * 消息翻译走注入的 `MsgFunc`，因此不与 core 形成环。
+ *
+ * 归档完整性扫描（`scanArchiveIntegrity`）**已迁出**：T3 方案 B 把它与分区提取合并成一次 inflate，
+ * 落在 `src/core/analyzer-integrity.ts`。这里保留的反向覆盖判定（`scanUnverifiedEntries`）仍是
+ * 「哪些条目没被校验表覆盖」的唯一实现 —— 告警、阻断、合并扫描三方共用它，不许分叉。
  */
 import { SECTION_FILE_PREFIXES } from '../schema/config.ts';
 import { CHECKSUMS_FILE, MANIFEST_FILE } from '../schema/manifest.ts';
-import { parseJsonSafe } from '../utils/json.ts';
-import { verifyChecksums, verifyChecksumsByDigest } from '../utils/hashing.ts';
-import type { ChecksumVerifyResult } from '../utils/hashing.ts';
 import { UNVERIFIED_FILE_ENTRY_CODE, UNVERIFIED_FILE_ENTRY_KEY, unverifiedEntries } from './integrity.ts';
 import type { SectionId } from '../schema/types.ts';
 import type { MsgFunc } from '../core/msg-types.ts';
@@ -130,79 +131,3 @@ export function applyUnverifiedFileBlocks(
   }
   return blocked;
 }
-
-/** ZIP 归档读取子集（结构子集：`ZipArchive` 可赋值）；本模块不 import core 的 ZIP 解析。 */
-export interface IntegrityArchive {
-  has(name: string): boolean;
-  names(): string[];
-  readEntryText(name: string): string;
-  readEntryAsync(name: string): Promise<Uint8Array>;
-  /** 可选：文件后端能流式算摘要（P2）。有它时不必把条目整段读进内存。 */
-  readEntryDigest?(name: string): Promise<{ size: number; sha256: string }>;
-}
-
-export interface ArchiveIntegrityScan {
-  checksums: ChecksumVerifyResult;
-  /** 表外条目（反向覆盖）；校验表缺失/为空时 = 文件分区前缀下的全部条目（见 scanUnverifiedEntries） */
-  unverified: string[];
-  /** 要挂进 zipWarnings 的文案（目前只有「校验表缺失」；反向覆盖文案由 analyzeImport 统一发一条） */
-  warnings: string[];
-  /** 完整性不符时的错误文案；undefined = 通过（调用方自己 throw，文案由注入的 msg 决定） */
-  failure?: string;
-}
-
-/**
- * 归档完整性扫描：正向（表内每条必须存在且 SHA-256 一致）+ 反向（ZIP 有、表里没登记）。
- *
- * 正向用 `utils/hashing.ts` 的 `verifyChecksums` —— 与 `import-planning.ts` 里的同名判据逐字等价，
- * 是同一份语义的规范实现，此处不再复制第二遍。
- * 判定却必须与导入阻断共用（`scanUnverifiedEntries` / `unverifiedEntries`），否则「告警说的表外条目」
- * 与「真正被拦下的条目」会分叉。
- */
-export async function scanArchiveIntegrity(archive: IntegrityArchive, text: MsgFunc): Promise<ArchiveIntegrityScan> {
-  const warnings: string[] = [];
-  const names = archive.names();
-  // 校验表缺失或为空：全部条目都处于「未登记 ⇒ 未被校验」，两种形态对用户是同一件事，共用一条告警。
-  // 此时 checksums 恒 ok（没有可正向校验的声明），防线全靠下一行 scanUnverifiedEntries 的 fail-closed。
-  const table = archive.has(CHECKSUMS_FILE)
-    ? (parseJsonSafe(archive.readEntryText(CHECKSUMS_FILE)) as Record<string, string>)
-    : null;
-  if (table === null || Object.keys(table).length === 0) warnings.push(text('import.checksumsMissing'));
-  let checksums: ChecksumVerifyResult = { ok: true, mismatches: [], missing: [] };
-  if (table !== null && Object.keys(table).length > 0) {
-    // 文件后端优先用流式摘要（P2）：2 GiB 条目在完整性阶段也不再整段驻留。
-    if (typeof archive.readEntryDigest === 'function') {
-      const digests = new Map<string, string>();
-      for (const name of names) {
-        if (name === MANIFEST_FILE || name === CHECKSUMS_FILE) continue;
-        try {
-          digests.set(name, (await archive.readEntryDigest(name)).sha256);
-        } catch {
-          digests.delete(name); // 损坏条目在完整性阶段即失败（最终体现为 missing）
-        }
-      }
-      checksums = verifyChecksumsByDigest(digests, table);
-    } else {
-      const entries = new Map<string, Uint8Array>();
-      // 异步解压：这是全仓唯一逐条解压全部条目的地方（`inflateRawSync` 会整段阻塞事件循环）。
-      for (const name of names) {
-        if (name === MANIFEST_FILE || name === CHECKSUMS_FILE) continue;
-        try {
-          entries.set(name, await archive.readEntryAsync(name));
-        } catch {
-          entries.delete(name); // 损坏条目在完整性阶段即失败（最终体现为 missing）
-        }
-      }
-      checksums = verifyChecksums(entries, table);
-    }
-  }
-  // 反向覆盖只出条目名，文案统一由 analyzeImport 发一条（RV1-F11：同一事实不重复告警）。
-  const unverified = scanUnverifiedEntries(names, table);
-  const failure = checksums.ok
-    ? undefined
-    : text('import.integrityFailed', {
-      entries: [...checksums.mismatches, ...checksums.missing].map((m) => `"${m}"`).join(', '),
-    });
-  return { checksums, unverified, warnings, ...(failure !== undefined ? { failure } : {}) };
-}
-

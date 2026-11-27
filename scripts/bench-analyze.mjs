@@ -23,6 +23,12 @@
  * `fileBacked` 报告 `analyzeImport` 实际用的后端（`ZipArchive.isFileBacked` 的运行时读数）：
  * 包体 > 64 MiB ⇒ 文件后端（`loadBundle` 里 `identity.size > EXTERNAL_ENTRY_THRESHOLD`）。
  * 失败：stdout 打印 `{"error":"…"}` 并以 1 退出。临时文件写在 os.tmpdir()，退出前删除。
+ *
+ * **退出码即判据（ACC-7）**：默认 small 档真有判定 —— `analyzeBundleMs` / `maxEventLoopGapMs` /
+ * `peakRssMb` 全项达标 exit 0、任一项未达标 exit 1，未达标项逐条往 stderr 写
+ * `字段: measured=… baseline=… threshold=…`。`--tier large` 与 `--zip` 是非判定档位，恒 exit 0
+ * （large 档单跑实测 74.4 s、同机 warm 重跑 28.1 s，噪声足以让 CI 随机红；
+ * 门槛与理由只在 `scripts/bench-thresholds.mjs` 一处）。
  */
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -33,6 +39,7 @@ import { createAdapters } from '../src/adapters/index.ts';
 import { makeContext, MemSnapshotStore } from '../src/adapters/test-helpers.ts';
 import { BUNDLE_ZIP_LIMITS, openZipFile, ZipArchive } from '../src/utils/zip.ts';
 import { buildFixture, FIXTURE_ENTRY_COUNT, parseArgs, sha256OfFile } from './bench-fixture.mjs';
+import { gate } from './bench-thresholds.mjs';
 
 /** 输出字段顺序（与计划的基线表一致，改动即破坏回填）。 */
 const OUTPUT_FIELDS = [
@@ -162,7 +169,9 @@ async function main() {
     result.entries = entries;
 
     // HostContext mock：照抄 tests/core/importer.test.ts 的构造方式（真实 adapters + 内存宿主）。
-    const homeDir = path.join(workDir ?? tmpdir(), 'bench-home');
+    // 外部包模式下也要一个**我们自己的**临时目录当 home：否则 home 会落到 os.tmpdir() 根上且退出前删不掉。
+    if (workDir === null) workDir = await mkdtemp(path.join(tmpdir(), 'dcm-bench-analyze-'));
+    const homeDir = path.join(workDir, 'bench-home');
     await mkdir(homeDir, { recursive: true });
     const host = makeContext('win32', homeDir);
     const adapters = createAdapters({ namespaces: NS });
@@ -205,8 +214,17 @@ async function main() {
     );
 
     const ordered = Object.fromEntries(OUTPUT_FIELDS.map((key) => [key, result[key]]));
-    emit(ordered, 0);
-    return 0;
+    // 退出码即判据：只有「默认 small 档且非外部包」才判定；large / external 恒 0（口径见 bench-thresholds.mjs）。
+    const code = gate(
+      {
+        label: args.zip !== undefined ? 'external' : args.tier,
+        gating: args.zip === undefined && args.tier === 'small',
+        log: logInfo,
+      },
+      ordered,
+    );
+    emit(ordered, code);
+    return code;
   } finally {
     if (workDir !== null) await rm(workDir, { recursive: true, force: true });
   }

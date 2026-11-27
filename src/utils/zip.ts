@@ -98,7 +98,21 @@ export class ZipSafetyError extends Error {
   }
 }
 
-/* ---------------- CRC32（表驱动） ---------------- */
+/* ---------------- CRC32（优先 Node 内置，缺失回落表驱动） ---------------- */
+
+type Crc32Fn = (data: Uint8Array, value?: number) => number;
+
+/**
+ * Node 内置的 `zlib.crc32`（Node ≥ 22.2 才有，可传上一段的返回值做增量）。
+ *
+ * 为什么要它：导入的完整性校验要对**整包解压量**算 CRC。实测 95 MiB 明文，
+ * 表驱动 421 ms / 内置 18 ms —— 单这一项就占掉解压遍四分之一的时间。
+ *
+ * 为什么仍保留表驱动：`engines` 只保证 ^22.19，运行时仍可能是裁剪过 `zlib` 的构建；
+ * 校验和不能因为「拿不到更快实现」而消失，所以探测不到就回落。两条实现逐字节等价，
+ * 由 `zip.test.ts` 的对拍用例钉住（空 buffer / 单字节 / 随机字节 / 跨 64 KiB 边界）。
+ */
+const nativeCrc32: Crc32Fn | null = typeof zlib.crc32 === 'function' ? zlib.crc32 : null;
 
 let crcTable: Uint32Array | null = null;
 function getCrcTable(): Uint32Array {
@@ -116,6 +130,7 @@ function getCrcTable(): Uint32Array {
 }
 
 export function crc32(data: Uint8Array): number {
+  if (nativeCrc32 !== null) return nativeCrc32(data) >>> 0;
   const table = getCrcTable();
   let crc = 0xffffffff;
   for (let i = 0; i < data.length; i++) {
@@ -499,11 +514,32 @@ export const ZIP_MAX_WRITABLE_ENTRIES = 0xffff;
 /** 流式解压的 I/O 块大小（与单条目上限无关，只决定一次驻留多少字节）。 */
 export const STREAM_CHUNK_BYTES = 64 * 1024 * 1024;
 
-/** 增量 CRC32（与 `crc32()` 共用同一张表），供流式解压逐块累积。 */
+/**
+ * 本地文件头的探测余量：本地头长度 = 30 + nameLen + extraLen，后两项要先读到头才知道。
+ *
+ * 合并读（`rawBytes`）一次取回「头 + 压缩段」，所以给 name/extra 留一段上界：实测各类
+ * 写包工具（Info-ZIP / Go archive/zip / 本模块 writeZip）name ≤ 255、extra ≤ 64；
+ * 1024 覆盖绝大多数包。超过它只影响快慢 —— 会退回一次精确第二读，结果不变。
+ */
+const LOCAL_HEAD_PROBE_BYTES = 1024;
+
+/**
+ * 增量 CRC32（与 `crc32()` 同一套实现选择：内置 `zlib.crc32` 优先，缺失回落表驱动）。
+ *
+ * 两条路径的状态表示不同 —— 内置的 `value` 参数吃的是**已经 xor 过**的上一次返回值，
+ * 表驱动维护的是**未 xor** 的原始状态 —— 所以各留一个字段，只走其中一条。
+ */
 class Crc32Stream {
+  /** 原生路径：上一段的返回值（可直接作为下一次的 `value`）。 */
+  private nativeCrc = 0;
+  /** 表驱动路径：原始状态（未 xor）。 */
   private crc = 0xffffffff;
 
   update(data: Uint8Array): void {
+    if (nativeCrc32 !== null) {
+      this.nativeCrc = nativeCrc32(data, this.nativeCrc) >>> 0;
+      return;
+    }
     const table = getCrcTable();
     let crc = this.crc;
     for (let i = 0; i < data.length; i++) {
@@ -513,6 +549,7 @@ class Crc32Stream {
   }
 
   digest(): number {
+    if (nativeCrc32 !== null) return this.nativeCrc;
     return (this.crc ^ 0xffffffff) >>> 0;
   }
 }
@@ -581,9 +618,64 @@ class AsyncChunkQueue {
   }
 }
 
-/** 内存 ZIP 归档：构造时校验全部条目名与上限；读取时逐条解压 + CRC/尺寸/比预算校验 */
+/* ---------------- 基准计数（ACC-6 唯一数据源） ---------------- */
+
+/**
+ * 计数开关：`DCM_BENCH=1` 时开。
+ *
+ * 为什么每次现读 env 而不是模块加载时取一次：模块加载器的缓存会让「先 import 再设 env」
+ * 的进程拿不到开关（zip.test.ts 两种态都要验）；`process.env` 取值是一次内存查表，
+ * 在 syscall 量级的读路径上完全淹没在噪声里。
+ *
+ * 未设置时计数点**不递增、不分配**（只有一次 env 读取）。
+ */
+function benchOn(): boolean {
+  return process.env['DCM_BENCH'] === '1';
+}
+
+/** `readRange` 的真实 I/O 次数（仅文件后端；内存后端是 subarray，不产生系统调用）。 */
+let readRangeCalls = 0;
+/** 按名字查元数据的次数（`has()` + `metaOf()`）。 */
+let metaLookups = 0;
+
+/** 读当前计数（ACC-6 的唯一数据源）。 */
+export function benchCounters(): { readRangeCalls: number; metaLookups: number } {
+  return { readRangeCalls, metaLookups };
+}
+
+/** 清零计数（每轮基准开始前调用）。 */
+export function resetBenchCounters(): void {
+  readRangeCalls = 0;
+  metaLookups = 0;
+}
+
+/**
+ * `scripts/bench-zip.mjs` 的探测口：该脚本只认 `DCM_BENCH` 这一个导出名
+ * （number / 返回 number 的函数 / 带 `readRangeCalls` 的对象三选一），不认 `benchCounters()`。
+ *
+ * getter 形式是为了让脚本读到**当前值**而不是模块加载时的快照。模块级只分配这一个
+ * 常量对象，热路径上不分配。
+ */
+export const DCM_BENCH = {
+  get readRangeCalls(): number {
+    return readRangeCalls;
+  },
+  get metaLookups(): number {
+    return metaLookups;
+  },
+};
+
+/** ZIP 归档：构造时校验全部条目名与上限；读取时逐条解压 + CRC/尺寸/比预算校验 */
 export class ZipArchive {
-  private readonly buf: Buffer;  private readonly metas: ZipEntryMeta[];
+  private readonly buf: Buffer;
+  /**
+   * 名字 → 元数据（**唯一**数据源）：`has()` / `metaOf()` 走 O(1)，不再线性扫描。
+   *
+   * 顺序 = Map 插入序 = 中央目录序，`names()` / `entries()` 的输出顺序由它决定。下游
+   * （analyzer 的文件分区装配、`safeExtract` 的落盘顺序、conformance 的清单比对）依赖
+   * 这个顺序逐字不变 ⇒ 只能按中央目录顺序 `set`，不得排序、不得换成 Set+索引两套结构。
+   */
+  private readonly metaByName: Map<string, ZipEntryMeta>;
   readonly limits: Required<ZipSafetyLimits>;
   private totalUncompressed = 0;
   /** 已计入 `totalUncompressed` 的条目名：同一 entry 被重读时**不再**累加（见 accept 的注释）。 */
@@ -596,9 +688,25 @@ export class ZipArchive {
    */
   private readonly source?: { filePath: string; byteLength: number };
 
-  constructor(buf: Uint8Array, metas: ZipEntryMeta[], limits: Required<ZipSafetyLimits>, source?: { filePath: string; byteLength: number }) {
+  /**
+   * 句柄租约（仅文件后端）：`acquireFd()` 惰性打开并计数，最后一个 `releaseFd()` 把关闭
+   * 排到下一个宏任务 —— 期间任何新的租用都复用同一个 fd。
+   *
+   * 为什么需要：Windows 上每次 `openSync`+`closeSync` 实测 ≈100 µs（Defender 的打开扫描），
+   * 9000 条目 × 2 次 ≈ 1.8 s，比解压本身还贵。为什么不是「一直持有」：fd 会随对象寿命
+   * 泄漏（归档对象可能被直接丢弃）。排到宏任务 ⇒ 最迟一轮事件循环后关闭：同步批量循环
+   * 只 open 一次，异步流式在 await 间隙也不会关掉又重开，而不读时不会长期占着句柄。
+   *
+   * 每个 `acquireFd()` 都必须配一次 `try/finally` 里的 `releaseFd()`（见 readRange /
+   * compressedChunks）—— 这是「不泄漏」的唯一保证，不靠 GC。
+   */
+  private leaseFd: number | null = null;
+  private leaseDepth = 0;
+  private leaseClose: ReturnType<typeof setImmediate> | null = null;
+
+  constructor(buf: Uint8Array, metaByName: Map<string, ZipEntryMeta>, limits: Required<ZipSafetyLimits>, source?: { filePath: string; byteLength: number }) {
     this.buf = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
-    this.metas = metas;
+    this.metaByName = metaByName;
     this.limits = limits;
     if (source !== undefined) this.source = source;
   }
@@ -613,25 +721,64 @@ export class ZipArchive {
     return this.source !== undefined;
   }
 
-  /** 读取归档内的一段原始字节（内存后端 subarray；文件后端按需 pread，不整包驻留）。 */
+  /** 取得（必要时打开）租约 fd；每次都必须配一次 `releaseFd()`。 */
+  private acquireFd(): number {
+    if (this.leaseFd === null) this.leaseFd = fsSync.openSync(this.source!.filePath, 'r');
+    this.leaseDepth += 1;
+    return this.leaseFd;
+  }
+
+  /** 归还租约 fd：最后一个归还不立刻关，排到下一个宏任务（批量读只 open 一次，且不会漏关）。 */
+  private releaseFd(): void {
+    this.leaseDepth -= 1;
+    // 还有租用者，或已经排了关闭 —— 都不用再排（排着的那次会在它自己那一刻复核深度）。
+    if (this.leaseDepth > 0 || this.leaseClose !== null) return;
+    const pending = setImmediate(() => {
+      this.leaseClose = null;
+      if (this.leaseDepth > 0 || this.leaseFd === null) return;
+      const fd = this.leaseFd;
+      this.leaseFd = null;
+      fsSync.closeSync(fd);
+    });
+    // 别让「一个待关闭的 fd」把进程退出拖住：真到进程退出，fd 由 OS 回收。
+    pending.unref();
+    this.leaseClose = pending;
+  }
+
+  /**
+   * 读取归档内的一段原始字节（内存后端 subarray；文件后端按需 pread，不整包驻留）。
+   *
+   * 每批**真实 I/O** 记进基准计数器（`DCM_BENCH=1` 时）：ACC-6 的 `readRangeCalls` 与
+   * 「open/close 次数是否下降」都以它为准。内存后端是 subarray、不产生系统调用，故不计数。
+   */
   private readRange(offset: number, length: number): Buffer {
     if (this.source === undefined) return this.buf.subarray(offset, offset + length);
-    const fd = fsSync.openSync(this.source.filePath, 'r');
+    if (benchOn()) readRangeCalls += 1;
+    const fd = this.acquireFd();
     try {
-      const out = Buffer.allocUnsafe(length);
-      let got = 0;
-      while (got < length) {
-        // 单次 `read` 的 length 必须是 int32 正数：2 GiB 压缩段（不可压缩数据）会越过 2^31-1
-        // ⇒ 按 STREAM_CHUNK_BYTES 切块，否则报 `length is out of range ... Received -2146...`。
-        const want = Math.min(length - got, STREAM_CHUNK_BYTES);
-        const n = fsSync.readSync(fd, out, got, want, offset + got);
-        if (n <= 0) break;
-        got += n;
-      }
-      return got === length ? out : out.subarray(0, got);
+      return this.readAt(fd, offset, length);
     } finally {
-      fsSync.closeSync(fd);
+      this.releaseFd();
     }
+  }
+
+  /**
+   * 精确 pread：读满 `length` 或到 EOF（返回值可能短于请求，由调用方按长度判定）。
+   *
+   * 单次 `read` 的 length 必须是 int32 正数：2 GiB 压缩段（不可压缩数据）会越过 2^31-1
+   * ⇒ 按 STREAM_CHUNK_BYTES 切块，否则报 `length is out of range ... Received -2146...`。
+   * 返回的 Buffer 是新分配的（不复用调用方的缓冲），可以安全交给下游异步消费。
+   */
+  private readAt(fd: number, offset: number, length: number): Buffer {
+    const out = Buffer.allocUnsafe(length);
+    let got = 0;
+    while (got < length) {
+      const want = Math.min(length - got, STREAM_CHUNK_BYTES);
+      const n = fsSync.readSync(fd, out, got, want, offset + got);
+      if (n <= 0) break;
+      got += n;
+    }
+    return got === length ? out : out.subarray(0, got);
   }
 
   /**
@@ -643,7 +790,7 @@ export class ZipArchive {
    */
   get declaredUncompressedTotal(): number {
     let total = 0;
-    for (const meta of this.metas) total += meta.uncompressedSize;
+    for (const meta of this.metaByName.values()) total += meta.uncompressedSize;
     return total;
   }
 
@@ -656,20 +803,23 @@ export class ZipArchive {
    */
   get maxEntryUncompressed(): number {
     let max = 0;
-    for (const meta of this.metas) if (meta.uncompressedSize > max) max = meta.uncompressedSize;
+    for (const meta of this.metaByName.values()) if (meta.uncompressedSize > max) max = meta.uncompressedSize;
     return max;
   }
 
+  /** 条目名列表（**顺序 = 中央目录序**，有调用方按它装配分区/落盘，不得重排）。 */
   names(): string[] {
-    return this.metas.map((m) => m.name);
+    return [...this.metaByName.keys()];
   }
 
+  /** 条目元数据副本列表（**顺序 = 中央目录序**；返回浅拷贝，调用方改动不回灌）。 */
   entries(): ZipEntryMeta[] {
-    return this.metas.map((m) => ({ ...m }));
+    return [...this.metaByName.values()].map((m) => ({ ...m }));
   }
 
   has(name: string): boolean {
-    return this.metas.some((m) => m.name === name);
+    if (benchOn()) metaLookups += 1;
+    return this.metaByName.has(name);
   }
 
   /** 读取并解压单条目（带 CRC32 / 尺寸 / 体积预算 / 压缩比校验） */
@@ -721,25 +871,40 @@ export class ZipArchive {
 
   /** 条目元数据查找（不存在 → 抛错）。解压前后的判据由调用方共享。 */
   private metaOf(name: string): ZipEntryMeta {
-    const meta = this.metas.find((m) => m.name === name);
-    if (!meta) throw new ZipSafetyError(utilsMsg('utils.zip.entryMissing', { name }));
+    if (benchOn()) metaLookups += 1;
+    const meta = this.metaByName.get(name);
+    if (meta === undefined) throw new ZipSafetyError(utilsMsg('utils.zip.entryMissing', { name }));
     return meta;
   }
 
-  /** 本地文件头校验 + 定位压缩字节区间（越界 → 抛错）。 */
+  /**
+   * 本地文件头校验 + 取回压缩字节（文件后端**一次 pread** 取回「头 + 压缩段」）。
+   *
+   * 为什么合并：原来头 30 B 与压缩段各走一次 `readRange` = 每条目两次 open + 两次 pread。
+   * 合并后 9000 条目少掉 9000 次系统调用（本机实测 open/close ≈100 µs/次）。
+   *
+   * 头长度 = 30 + nameLen + extraLen，后两项要先读到头才知道 ⇒ 一次 span 读里给它们留
+   * `LOCAL_HEAD_PROBE_BYTES` 余量；余量不够（extra 字段异常大）时退回一次精确第二读，
+   * 结果不受影响。span 收窄到文件末尾，所以末尾条目也只读一次。
+   */
   private rawBytes(name: string, meta: ZipEntryMeta): Buffer {
     const lhOffset = meta.localOffset;
-    const lh = this.readRange(lhOffset, 30);
-    if (lh.length < 30 || lh.readUInt32LE(0) !== LOCAL_SIG) {
+    const dataBytes = meta.compressedSize;
+    const span = Math.max(0, Math.min(30 + LOCAL_HEAD_PROBE_BYTES + dataBytes, this.byteLength - lhOffset));
+    const blob = this.readRange(lhOffset, span);
+    if (blob.length < 30 || blob.readUInt32LE(0) !== LOCAL_SIG) {
       throw new ZipSafetyError(utilsMsg('utils.zip.localHeaderCorrupt', { name }));
     }
-    const nameLen = lh.readUInt16LE(26);
-    const extraLen = lh.readUInt16LE(28);
+    const nameLen = blob.readUInt16LE(26);
+    const extraLen = blob.readUInt16LE(28);
     const dataStart = lhOffset + 30 + nameLen + extraLen;
-    if (dataStart + meta.compressedSize > this.byteLength) {
+    if (dataStart + dataBytes > this.byteLength) {
       throw new ZipSafetyError(utilsMsg('utils.zip.dataOutOfRange', { name }));
     }
-    return this.readRange(dataStart, meta.compressedSize);
+    const rel = 30 + nameLen + extraLen;
+    if (rel + dataBytes <= blob.length) return blob.subarray(rel, rel + dataBytes);
+    // 兜底：name+extra 超过探测余量（罕见写法）。先判越界再读，语义与合并路径完全一致。
+    return this.readRange(dataStart, dataBytes);
   }
 
   /** 压缩字节区间起点与长度（流式读取用；与 `rawBytes` 同一套本地文件头校验）。 */
@@ -791,7 +956,7 @@ export class ZipArchive {
     return out;
   }
 
-  /** 压缩字节流（文件后端按需 pread；内存后端按块切）。 */
+  /** 压缩字节流（文件后端走租约 fd 的 pread；内存后端按块切）。 */
   private async *compressedChunks(meta: ZipEntryMeta, start: number, length: number, chunkBytes: number): AsyncGenerator<Buffer> {
     if (this.source === undefined) {
       for (let off = 0; off < length; off += chunkBytes) {
@@ -799,20 +964,23 @@ export class ZipArchive {
       }
       return;
     }
-    const handle = await fs.open(this.source.filePath, 'r');
+    const fd = this.acquireFd();
     try {
-      const buf = Buffer.allocUnsafe(chunkBytes);
       let off = 0;
       while (off < length) {
-        const want = Math.min(chunkBytes, length - off);
-        const { bytesRead } = await handle.read(buf, 0, want, start + off);
-        if (bytesRead <= 0) throw new ZipSafetyError(utilsMsg('utils.zip.dataOutOfRange', { name: meta.name }));
-        off += bytesRead;
-        // 必须交出独立副本：`buf` 在下一轮会被覆写，而下游（Readable.from / inflate）是异步消费的。
-        yield Buffer.from(buf.subarray(0, bytesRead));
+        // 按剩余量分配：原来每条目恒 `Buffer.allocUnsafe(chunkBytes)`（默认 64 MiB），
+        // 9000 个小条目就是 9000 次 64 MiB 分配 —— `readEntryDigest` 总耗时的大头之一。
+        const buf = this.readAt(fd, start + off, Math.min(chunkBytes, length - off));
+        if (buf.length <= 0) throw new ZipSafetyError(utilsMsg('utils.zip.dataOutOfRange', { name: meta.name }));
+        off += buf.length;
+        // 盘上读走 readSync（与 readRange 同一口径，省掉每条目一次异步 open）；仅靠微任务
+        // 推进的话，2 GiB 条目会把事件循环整段占住 ⇒ 多块条目在块间让出一个宏任务。
+        // 单块条目（绝大多数）不付这次配额。
+        if (off < length) await new Promise<void>((resolve) => { setImmediate(resolve); });
+        yield buf;
       }
     } finally {
-      await handle.close();
+      this.releaseFd();
     }
   }
 
@@ -821,6 +989,13 @@ export class ZipArchive {
    *
    * 为什么不复用 `readEntryAsync`：后者把整条解压结果放进一个 Buffer（`maxOutputLength`），
    * 2 GiB 条目就是 2 GiB 常驻 —— 这正是要压掉的峰值来源。
+   *
+   * 为什么是**每条目一个** inflate 实例、而不是跨条目复用一个：Node 24 的 zlib 流没有
+   * `reset()`，`end()` 之后再 `write()` 直接抛 `ERR_STREAM_WRITE_AFTER_END`（本机实测）；
+   * 参见 `docs/evidence/` 里 T2 的记录。可省的常数不在这里，而在三个地方：
+   * ①压缩段走租约 fd（每条目一次 open、块缓冲按剩余量分配，不再恒 64 MiB）；
+   * ②CRC32 走内置 `zlib.crc32`（95 MiB：421 ms → 18 ms）；③`onChunk` 在解压线程池
+   * 交付的块上直接累加，不额外拷贝。
    *
    * `chunkBytes` 只是 I/O 块大小，与 `maxSingleBytes`（单条目总量上限）无关：
    * 输出累计超过上限即中止，绝不为「先把整条解出来再比」而放大内存。
@@ -953,8 +1128,8 @@ export function parseZip(buf: Uint8Array, limits: ZipSafetyLimits = {}): ZipArch
   }
 
   const cd = b.subarray(cdOffset, cdOffset + cdSize);
-  const metas = parseCentralDirectory(cd, totalEntries, merged, b.length);
-  return new ZipArchive(b, metas, merged);
+  const metaByName = parseCentralDirectory(cd, totalEntries, merged, b.length);
+  return new ZipArchive(b, metaByName, merged);
 }
 
 /**
@@ -968,10 +1143,16 @@ function parseCentralDirectory(
   totalEntries: number,
   merged: Required<ZipSafetyLimits>,
   sizeLimit: number,
-): ZipEntryMeta[] {
-  const metas: ZipEntryMeta[] = [];
-  /** 已见条目名：重复条目会让「按名读取」产生歧义（读取到哪一个取决于遍历顺序） */
-  const seenNames = new Set<string>();
+): Map<string, ZipEntryMeta> {
+  /**
+   * 名字 → 元数据。**插入序即中央目录序**：`names()` / `entries()` 的输出顺序由它决定，
+   * 所以只能按遍历顺序 `set`。
+   *
+   * 用 Map 同时解决三件事（原来是数组 + 一个 seenNames Set）：
+   * ①`has()`/`metaOf()` 从 O(n) 线性扫描变 O(1)（9000 条目 × 9000 次查找曾要 445 ms）；
+   * ②重复条目名判定不再需要第二个集合；③顺序由结构本身保证，不依赖「数组和索引同步维护」。
+   */
+  const metas = new Map<string, ZipEntryMeta>();
   let pos = 0;
   let compressedTotal = 0;
   for (let i = 0; i < totalEntries; i++) {
@@ -991,8 +1172,7 @@ function parseCentralDirectory(
     if (!isPathSafe(name)) throw new ZipSafetyError(utilsMsg('utils.zip.unsafeEntryName', { name }));
     // —— 以下三项原属 security/zip-security.ts 的 parseZipHardened，现并入默认解析器 ——
     // （默认值即最严：未注入 parseZipOverride 的调用方不再拿到「弱版」）
-    if (seenNames.has(name)) throw new ZipSafetyError(utilsMsg('utils.zip.duplicateEntryName', { name }));
-    seenNames.add(name);
+    if (metas.has(name)) throw new ZipSafetyError(utilsMsg('utils.zip.duplicateEntryName', { name }));
     if (((externalAttrs >>> 16) & S_IFMT) === S_IFLNK) {
       throw new ZipSafetyError(utilsMsg('utils.zip.symlinkEntryRejected', { name }));
     }
@@ -1004,7 +1184,7 @@ function parseCentralDirectory(
     if (compressedTotal > merged.maxCompressedBytes) {
       throw new ZipSafetyError(utilsMsg('utils.zip.compressedTotalExceeded'));
     }
-    metas.push({
+    metas.set(name, {
       name,
       method,
       compressedSize: compSize,
@@ -1060,8 +1240,8 @@ export function openZipFile(filePath: string, limits: ZipSafetyLimits = {}): Zip
       throw new ZipSafetyError(utilsMsg('utils.zip.entryCountReadExceeded', { count: totalEntries, max: merged.maxEntries }));
     }
     const cd = readAt(cdOffset, cdSize);
-    const metas = parseCentralDirectory(cd, totalEntries, merged, size);
-    return new ZipArchive(Buffer.alloc(0), metas, merged, { filePath, byteLength: size });
+    const metaByName = parseCentralDirectory(cd, totalEntries, merged, size);
+    return new ZipArchive(Buffer.alloc(0), metaByName, merged, { filePath, byteLength: size });
   } finally {
     fsSync.closeSync(fd);
   }

@@ -217,3 +217,101 @@
   - **定位手法**：`NODE_OPTIONS=--require probe-big-read.cjs` 包住 `fs.readFile`/`fs.promises.readFile`，>256 MiB 打印栈；唯一命中 `readFile 2130758839 …dcm-import-…/0-….bin` ⇒ 指向 `file-collection` 的整读兜底。根因是 `copyFile` 前没建父目录 ⇒ ENOENT 触发兜底；补 `mkdir` 后峰值从 2 317.3 MiB 降到 584.4 MiB。
   - **对比**：`big/payload` 单条目（P2，文件分区）355.6 MiB 未回升；8×256 multi 131.5 MiB；本轮会话路径 548.4 / 584.4 MiB，均 < 1 GiB。
 - **仍未压的部分**：整包仍会读 2 GiB（`openZipFile` 已避免，但 `analyzeImport` 对外仍是「先解析再分析」两步），所以 2 GiB 明细条目 + 2 GiB 包的最坏组合仍可能到 ~2.5 GiB；要再降需要把包解析也改成全程文件后端（P4 范围）。
+
+## 迁移前咨询误判合法大备份 + 导入慢的五遍整包分析（2026-11-27）
+
+### 咨询：630 ms 早退，三条理由全是假线索
+
+- **修前返回体**（470 MB / 493,356,952 B 的**自产合法包**，`POST /consult {type:'export-zip'}`，**630 ms** 就返回）：
+
+  ```json
+  {
+    "healthScore": 51,
+    "verdict": "critical",
+    "recommendation": "block",
+    "blockerCount": 3,
+    "recommendationReasons": [
+      "无法评估兼容性：manifest 缺失",
+      "manifest 缺失，无法校验结构完整性",
+      "ZIP 路径越界：ZIP 压缩数据总量超过上限"
+    ]
+  }
+  ```
+
+- 三条理由的 issue code 依次是 `compatibility.noManifest` / `integrity.noManifest` / `integrity.zipSlip`，全部落在 `HARD_BLOCKER_CODES`（`src/core/migration-consult.ts:185-198`）⇒ 结论只能是 `block`。**630 ms 本身就是证据**：它没跑 `analyzeImport` / `createImportPlan`，在解析阶段就返回了。
+- **六环节因果链**：
+  1. `src/core/consult-source.ts`（修前 `:38`）用 `fs.readFile(zipPath)` 把 493 MB 整包读进内存；
+  2. `parseZipHardened(raw)` **不传 limits** ⇒ 落回 `DEFAULT_ZIP_SAFETY_LIMITS`（`src/utils/zip.ts:44-50`，`maxCompressedBytes = 200 MiB`）；
+  3. 读中央目录时压缩总量 468.1 MiB > 200 MiB ⇒ 抛 `utils.zip.compressedTotalExceeded`（`src/utils/zip.ts:1183-1184`）；
+  4. 该错误被塞进 **`zipSlipIssues` 槽位**复用（那槽位本是给「条目路径越界」用的）⇒ 界面显示成「路径越界」；`manifest` 与 `migratability` 都留 `null`；
+  5. 真正跑分析的那步（`computeMigratability`：`analyzeImport` + `createImportPlan`）排在解析之后 ⇒ **一次都没执行**；
+  6. 兼容性 / 完整性两个维度按「manifest 缺失」各判 0 分，再加一条被误读的解析失败 ⇒ 51 分 / critical / 3 个硬阻断。
+- 一句话共性：**容量类错误占用了内容类错误的槽位**。「路径越界」「包被改过」是内容判定，与「包太大、限额太小」完全两回事；混用槽位后，用户拿到的每条理由都是假的。
+- **同源第二入口**：同步确认页对 `remote-snapshot` 发起同一条咨询（`src/client/import/use-import-wizard-controller.ts` 与 sync 视图都走 `/consult`）；远端快照同样是本插件 `writeZip` 产物，而读取侧的同步引擎 `makeImporter()`（`src/index.ts:2453`）也守 DEFAULT —— 同一类包在两个入口上都会早退。
+- **修法三条，缺一不可**：
+  - **限额按包族取**：`export-zip` / `remote-snapshot` 是本插件自己的产物 ⇒ `BUNDLE_ZIP_LIMITS`；市场包 / 恢复包 / 外部来源仍守 `DEFAULT_ZIP_SAFETY_LIMITS`。读侧与写侧必须是**同一份**限额 —— `src/core/consult-source.ts` 的 `CONSULT_SOURCE_ZIP_LIMITS`（= `BUNDLE_ZIP_LIMITS`）是这条的唯一来源；`src/index.ts:2453` 的同步引擎一并改 BUNDLE（该文件 3796 行是棘轮上限，本次改动**零行增删**）。
+  - **失败语义拆槽**：解析 / 读取失败进专属字段 `zipParseFailure`，code `integrity.zipParseFailed`（「无法读取备份包：{detail}」）；`zipSlipIssues` 只装**真正的**条目名越界。包读不出来时兼容性维度也不再冒充「manifest 缺失」，改报 `compatibility.unparseable`（「无法评估兼容性：备份包无法读取」）—— 少一条假线索、多一条真原因。
+  - **读法换后端**：整包 `readFile` 改 `openZipFile`（只读尾窗 EOCD + 中央目录，包不进内存，`src/core/consult-source.ts:275`）+ 有界分块读，并给这一步 10 分钟读上限（`CONSULT_SOURCE_READ_TIMEOUT_MS`）。取 10 分钟是刻意的：它先于路由侧 15 分钟的 `ROUTE_TIMEOUT_MS`（`src/routes/route-support.ts:133`、`:139-141`）到期，用户拿到的才是「读包超时」这个具体原因，而不是笼统的导入超时。
+- **回归（真实文件，不 mock ZIP 读侧）**：`tests/route/consult-consistency.test.ts` 2 条 —— ① 同一份真实备份包，`/consult` 不再报 `noManifest` / `zipSlip` / `zipParseFailed`，`blockerCount === 0`，且咨询 fork 出的 dry-run 与直接调 `/plan` 的 itemCount / 冲突数**逐项相等**；② 反证：一份声明压缩量 205 MiB（随机内容，deflate 压不动）的合法包，`openZipFile(zipPath, DEFAULT_ZIP_SAFETY_LIMITS)` 必须抛（200 MiB 闸），而咨询读得出、且不报路径越界。
+
+### 导入慢：一遍 ≈82 s，一次向导跑五遍 + 一次独立整包解析
+
+- **单次 `analyzeBundle` 分项实测**（470 MB 档：493,356,952 B / 9231 条目 / 解压 723,397,400 B）：
+
+  | 阶段 | 位置（本次改动前） | 实测 |
+  |---|---|---|
+  | 完整性 digest 全量遍 | `src/security/unverified-file-blocks.ts:174-184` 的 `readEntryDigest` 流式分支 | **47.14 s**（9229 条，每条一次 `createInflateRaw` + `pipeline`，固定开销 ≈4.4 ms/条） |
+  | extractSections 同步遍 | `src/core/analyzer.ts:372-391` | **6.92–11.22 s**（同步 inflate + `sha256Hex`，期间不让出事件循环） |
+  | 会话第一遍解码 | `src/adapters/sessions.ts:645` → `src/core/session-stream.ts:134-144` 的 `scanLog`（行切分 + 附件 id 扫描，**无 `JSON.parse`**） | **20.71 s**（其中 zstd 2.0 s） |
+  | attachments 第三遍解码 | `src/adapters/attachments.ts:424` 的 `refsOfLogBytes` | **6.28 s** |
+  | 会话格式探针 | `src/core/session-analyze.ts` | **0.81 s** |
+  | **合计** | | **≈82 s / 遍** |
+
+- **一遍向导 = 5 次 `analyzeBundle` + 1 次独立整包解析**：
+
+  | # | 触发 | 位置（现行；括号内为改动前行号） |
+  |---|---|---|
+  | 1 | 选包后 analyze | `src/ui/import-wizard.ts:369-395` 的 `selectZip`（`analyzeImport` 在 `:379`） |
+  | 2 | 兼容性页点下一步 | `src/ui/import-wizard.ts:409-421` 的 `confirmCompatibility`（`createImportPlan` 在 `:417`） |
+  | 3+4 | 进预览页时 consult 内部再跑 analyze + plan | `src/routes/consult.ts:84-85`（改前 `:83-84`）← `src/client/import/use-import-wizard-controller.ts:397-418`，与第 2 步**串行** |
+  | 5 | 点「确认导入」 | `src/core/analyzer.ts:733` 的 `loadBundle(zipPath, 'refresh')`（改前 `:868`；写盘入口一律 refresh，不许复用旧校验结论） |
+  | 附 | consult 自己的整包解析 | 改前 `src/core/consult-source.ts:38` + `:107-148`；改后 `openZipFile` 文件后端 |
+
+- **同一次 `analyzeBundle` 内的放大因子**：条目查找 `has()` 走 `metas.some(...)` 线性扫描，9231 次 ≈270.6 ms；`crc32` 是 JS 逐字节查表（≈1.32 s/遍）；`readRange` 每条目两次 `openSync` + `closeSync` ⇒ 18,462 次/遍。
+
+### 修后：small 档对照与结构变化
+
+- **small 档 fixture**（确定性生成，`scripts/bench-fixture.mjs`）：9000 条目 / 17.77 MiB 包 / 95.09 MiB 解压 / sha `557fe95f…`；同机同一轮会话。
+
+  | 指标 | 修前 | 修后 | 修后 ÷ 修前 |
+  |---|---|---|---|
+  | `metaLookupTotalMs` | 445 | 3.15 | 0.0071× |
+  | `readEntryDigestTotalMs` | 1880 | 329.74 | 0.175× |
+  | `analyzeBundleMs` | 2850 | 468.76–515.94 | 0.164–0.181× |
+  | `maxEventLoopGapMs` | 977 | 168.84–195.41 | 0.173–0.200× |
+  | `peakRssMb` | 391 | 326.9–334.2 | 0.836–0.855× |
+
+- **结构变化比数字更重要**：
+  - 完整性校验从 `loadBundle` 下沉到 `src/core/analyzer-integrity.ts`，与分区提取**合并成一次 inflate**：`readEntryDigest` 调用次数 **8998 → 0**，被读超过一次的条目 **9001 → 3**；`analyzeImport` 打点 **4341.2 ms → 1324.68 ms**；`src/core/analyzer.ts` 1503 → 1368 行（棘轮上限不升）。
+  - 条目查找从线性扫描改索引（`metaLookupTotalMs` 445 → 3.15）；`crc32` 改走 Node 内置 `zlib.crc32`（缺失时回落查表实现）；`readRange` 合并读 + fd 租约复用，open/close 从 **800 次降到 1 次**（流式路径 400 → 1）。
+  - 会话日志第二遍解码复用第一遍的规范行摘要（`ImportContext.sharedLogScan`）；attachments 优先读共享摘要；file-collection 的串行读改 **16 路并发（`previewStatConcurrency`）+ 32 MiB 预读预算（`ANALYZE_READ_PREFETCH_BYTES`）**，越预算的条目自动退回串行（`src/adapters/file-collection.ts:95`、`:145`）。
+
+### 踩坑：DEFAULT 限额被吞成「备份完整性校验失败」
+
+- bench 脚本最初构造 `Importer` 时**没传 `limits`** ⇒ Analyzer 落回 DEFAULT（500 MiB 解压总量）。large 档 fixture 声明解压 841 MiB，扫到 **60% 处**抛 `utils.zip.totalUncompressedExceeded`（`src/utils/zip.ts:940-942`：累计量在**逐条读**时记账，不是开包时预检）。
+- 这个限额错误落进了完整性扫描的逐条 `catch { digests.delete(name) }`（当时在 `src/security/unverified-file-blocks.ts:174-184`；合并后同口径逻辑在 `src/core/analyzer-integrity.ts:329-339`）：条目只是「读不出来」，于是被判成「校验表里对不上」⇒ 最终 `import.integrityFailed`「备份完整性校验失败: …」。**默认限额被报成了「包被篡改 / 损坏」。**
+- 与咨询那个 bug 是**同一类**：容量类错误被伪装成内容类错误。两条启示：
+  - 基准脚本必须**照生产构造对象**：`limits: BUNDLE_ZIP_LIMITS` 与 `src/index.ts:2453` 一致，否则量到的不是生产行为，还会顺带报出一个假的「包损坏」。这条已写成注释钉在脚本里（`scripts/bench-analyze.mjs:169-177`）。
+  - 「读不出 ⇒ 记 missing、继续扫完」是刻意的（要把全部不符一次报全），但它也意味着**限额错误仍排在完整性结论之后**：`src/core/analyzer-integrity.ts:391-394` 先抛 `import.integrityFailed`，`:474-475` 才轮到 `firstReadFailure`。所以「拍对 limits」是目前唯一的挡法，别把这条当成已修；要根治得给读取失败分类，让容量类错误优先冒出。
+
+### 未实测（不许当结论）
+
+- 470 MB 真实包的**改后端到端耗时**：修前那 630 ms 是「解析阶段就结束」的路径，不代表正常分析；改后同一包走完 analyze / plan / execute 的秒数**没有测**。
+- large 档（103.03 MiB 包 / 841 MiB 解压）的**改后**六项指标：**没有跑**，本文不给数字。large 档本来也不作 exit code 判据，只作方向性证据。
+- small 档数字取自同机单轮会话；跨机绝对时间不可比，只做同档修前 / 修后对照。
+
+### 复现
+
+- 咨询一致性：`node --test tests/route/consult-consistency.test.ts`（2 条；第 ② 条约 5 s、峰值 ≈700 MiB）。
+- 基准：`node scripts/bench-zip.mjs`、`node scripts/bench-analyze.mjs`（stdout 恰好一行 JSON；失败打 `{"error":…}` 并 exit 1）—— **退出码即判据**，只认 small 档；`--tier large` 与 `--zip <path>` 只作方向性证据。
+- 合并扫描与提取：`node --test src/core/analyzer-integrity.test.ts src/core/analyzer-cache.test.ts`。

@@ -1,0 +1,20 @@
+{
+  "rows": [
+    {
+      "unitId": "--a--/a1",
+      "verdict": "localAhead",
+      "packEvents": 5,
+      "localEvents": 6,
+      "localAheadBy": 1
+    },
+    {
+      "unitId": "--z--/b1",
+      "verdict": "identical",
+      "packEvents": 1,
+      "localEvents": 1
+    }
+  ],
+  "skipped": 0,
+  "attachmentsReferenced": 0,
+  "attachmentsMissing": []
+}

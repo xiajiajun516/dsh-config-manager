@@ -30,7 +30,7 @@ import { makeContext, MemSnapshotStore } from '../../src/adapters/test-helpers.t
 import { BUNDLE_ZIP_LIMITS, DEFAULT_ZIP_SAFETY_LIMITS, openZipFile, writeZip } from '../../src/utils/zip.ts'
 import { buildManifest } from '../../src/schema/manifest.ts'
 import { buildChecksums } from '../../src/utils/hashing.ts'
-import type { SectionId } from '../../src/schema/types.ts'
+import { buildSectionFlags } from '../../src/core/backup-plan.ts'
 
 const CONSULT_PATH = '/api/dsh-config-manager/consult'
 const NS = ['general', 'llm-deepseek']
@@ -162,11 +162,9 @@ test('ACC-3：同一真实备份包，/consult 的结论与 /plan 一致（不�
 test('回归：声明的压缩总量 > 200 MiB（DEFAULT 上限）的合法包，咨询读得出来且不报路径越界', async () => {
   await withTmp(async (dir) => {
     const MIB = 1024 * 1024;
-    const sectionFlags = {} as Record<SectionId, boolean>;
-    for (const sid of ['settings', 'ui', 'providers', 'plugins', 'mcp', 'prompts', 'skills', 'agentPresets', 'agentInstructions', 'workspaces', 'pluginFiles', 'credentialsStatus', 'secrets', 'sessions', 'self']) {
-      sectionFlags[sid] = false;
-    }
-    sectionFlags.settings = true;
+    // 分区布尔表用注册表派生的 `buildSectionFlags`（与真实导出同一份实现）：只声明 settings，
+    // 其余全 false。手抄 15 项清单既会出现字符串索引（TS7053），也会在新增分区时悄悄漏掉。
+    const sectionFlags = buildSectionFlags(['settings']);
     const manifest = buildManifest({
       exporterVersion: '0.1.54',
       dshVersion: '0.1.54',

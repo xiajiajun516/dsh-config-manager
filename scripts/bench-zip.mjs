@@ -16,6 +16,11 @@
  *
  * 输出契约（不可改）：stdout 恰好一行 JSON，字段固定；本脚本不测的字段一律 null。
  * 失败：stdout 打印 `{"error":"…"}` 并以 1 退出。临时文件写在 os.tmpdir()，退出前删除。
+ *
+ * **退出码即判据（ACC-6）**：默认 small 档真有判定 —— 全项达标 exit 0、任一项未达标 exit 1，
+ * 未达标项逐条往 stderr 写 `字段: measured=… baseline=… threshold=…`。`--tier large` 与 `--zip`
+ * 是非判定档位，恒 exit 0（同参数两次运行实测差 −47 %/−20 %，噪声足以让 CI 随机红；
+ * 门槛与理由只在 `scripts/bench-thresholds.mjs` 一处）。
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -23,6 +28,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { BUNDLE_ZIP_LIMITS, openZipFile } from '../src/utils/zip.ts';
 import { buildFixture, parseArgs, sha256OfFile } from './bench-fixture.mjs';
+import { gate } from './bench-thresholds.mjs';
 
 /** 输出字段顺序（与计划的基线表一致，改动即破坏回填）。 */
 const OUTPUT_FIELDS = [
@@ -150,8 +156,17 @@ async function main() {
     );
 
     const ordered = Object.fromEntries(OUTPUT_FIELDS.map((key) => [key, result[key]]));
-    emit(ordered, 0);
-    return 0;
+    // 退出码即判据：只有「默认 small 档且非外部包」才判定；large / external 恒 0（口径见 bench-thresholds.mjs）。
+    const code = gate(
+      {
+        label: args.zip !== undefined ? 'external' : args.tier,
+        gating: args.zip === undefined && args.tier === 'small',
+        log: logInfo,
+      },
+      ordered,
+    );
+    emit(ordered, code);
+    return code;
   } finally {
     if (workDir !== null) await rm(workDir, { recursive: true, force: true });
   }

@@ -11,11 +11,12 @@ import { SessionsAdapter } from './sessions.ts';
 import { makeContext, makeImportContext, MemSnapshotStore } from './test-helpers.ts';
 import { Importer } from '../core/importer.ts';
 import { projectKeyOf } from '../core/session-meta.ts';
-import { ZSTD_MAGIC, decodeZstdFrame, encodeZstdFrame, scanZstdFrames } from '../utils/zstd-frame.ts';
+import { ZSTD_MAGIC, decodeZstdFrame, encodeZstdFrame, scanZstdFrames, zstdAvailable } from '../utils/zstd-frame.ts';
 import { SESSION_TITLE_WINDOW_BYTES, TITLE_WINDOW_LIMIT_BYTES, repackSessionLogZstd } from '../utils/zstd-repack.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { clearSessionTitleCache, readSessionTitleFromLog } from '../core/session-title.ts';
 import { verifySessionLogBytes } from '../utils/session-verify.ts';
+import { readSessionLogShapeFromBytes } from '../utils/session-log.ts';
 import { parseZip } from '../utils/zip.ts';
 import { Exporter } from '../core/exporter.ts';
 import { createAdapters } from './index.ts';
@@ -25,7 +26,7 @@ import type { PlanItem } from '../core/types.ts';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { SessionMoveResult } from '../core/types.ts';
 
 const HOME = 'C:\\Users\\alice';
@@ -1494,4 +1495,401 @@ test('读失败（ADV-1 A-5）：会话日志读不出（EACCES）⇒ 计划项 
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+/* ---------------- T4：比对输出冻结 fixture（改前录制、改后逐字比对） ---------------- */
+
+/**
+ * T4 的硬约束是**比对输出零漂移**（计划 §T4 细则 3 / R-3），所以先把改前实现的输出录成
+ * fixture，改完再逐字 `deepEqual` 回来。
+ *
+ * 录法（只在改实现**之前**跑一次）：
+ *   `DCM_RECORD_FIXTURE=1 node --test src/adapters/sessions.test.ts`
+ *   ⇒ 每个场景写一份 `tests/fixtures/session-compare/<场景>.json`（相对仓库根，`node --test` 的 cwd）。
+ * 之后不设这个变量，同一个入口就变成断言：观测值与 fixture 深度相等，任何字段漂移都会失败。
+ *
+ * 为什么 fixture 里没有绝对路径：`compareSessions` 的输出只有分区内相对键（`unitId` / 附件
+ * id 列表 / 计数），本机目录与旁路文件路径都只影响判定、不进结果 —— 这正是它可以跨机冻结的前提。
+ */
+const COMPARE_FIXTURE_DIR = 'tests/fixtures/session-compare';
+
+interface CompareScenario {
+  name: string;
+  /** 包内日志（`relativePath` 相对 sessions 分区根） */
+  pack: { rel: string; data: Uint8Array }[];
+  /** 本机日志（相对 `sessions/` 的完整路径） */
+  local?: { rel: string; data: Uint8Array }[];
+  /** true ⇒ 包内日志另落一份真实临时文件并作为旁路条目传入（走「两侧都是文件流」分支） */
+  sidecar?: boolean;
+}
+
+function cmpLine(type: string, seq: number, data: Record<string, unknown> = {}): string {
+  return JSON.stringify({ type, seq, data });
+}
+
+const TURN = (seq: number, text = 'same'): string => cmpLine('turn/step', seq, { text });
+const BOOKKEEPING = (seq: number): string => JSON.stringify({ type: 'session-log-frame', seq });
+
+/** 多帧 zstd 日志：解码侧在帧间补 `\n`，所以除末帧外不再补（与真实 DSH 日志同形）。 */
+function framedLog(lines: string[], frames = 1): Uint8Array {
+  const per = Math.max(1, Math.ceil(lines.length / Math.max(1, frames)));
+  const parts: Buffer[] = [];
+  for (let index = 0; index < lines.length; index += per) {
+    const chunk = lines.slice(index, index + per);
+    const isLast = index + per >= lines.length;
+    const text = isLast ? chunk.join('\n') + '\n' : chunk.join('\n');
+    parts.push(Buffer.from(encodeZstdFrame(Buffer.from(text, 'utf8'))));
+  }
+  return Buffer.concat(parts);
+}
+
+/** 有 zstd 魔数却解不开的字节（本机/包内「读不出」的真实形状）。 */
+const BROKEN_ZSTD = new Uint8Array([0x28, 0xb5, 0x2f, 0xfd, 1, 2, 3, 4, 5]);
+
+const ATTACHMENT_ID = 'sha256:' + 'a'.repeat(64);
+
+function attachmentLine(seq: number, id: string, name?: string): string {
+  return JSON.stringify({
+    type: 'message',
+    seq,
+    data: { image: { attachmentId: id, mediaType: 'image/png', bytes: 10, ...(name === undefined ? {} : { name }) } },
+  });
+}
+
+const COMPARE_SCENARIOS: CompareScenario[] = [
+  {
+    // 逐条一致（两份日志帧数不同：帧切法不得影响结论）
+    name: 'identical-multiframe',
+    pack: [{ rel: '--p--/s1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2), TURN(3), TURN(4)], 2) }],
+    local: [{ rel: '--p--/s1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2), TURN(3), TURN(4)], 3) }],
+  },
+  {
+    // 本机是包的前缀 ⇒ packAhead（导入后多 2 条）
+    name: 'pack-ahead',
+    pack: [{ rel: '--p--/s1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2), TURN(3), TURN(4), TURN(5)]) }],
+    local: [{ rel: '--p--/s1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2), TURN(3)]) }],
+  },
+  {
+    // 包是本机的前缀 ⇒ localAhead（导入会覆盖掉本机多出的 2 条，必须报数）
+    name: 'local-ahead',
+    pack: [{ rel: '--p--/s1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2)]) }],
+    local: [{ rel: '--p--/s1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2), TURN(3), TURN(4)]) }],
+  },
+  {
+    // 前缀之后两边都有内容 ⇒ diverged + 分叉点
+    name: 'diverged',
+    pack: [{ rel: '--p--/s1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2), TURN(3), cmpLine('turn/pack', 4)]) }],
+    local: [{
+      rel: '--p--/s1/session.jsonl.zstd',
+      data: framedLog([TURN(1), TURN(2), TURN(3), cmpLine('turn/local', 4)]),
+    }],
+  },
+  {
+    // 只差 bookkeeping 事件 ⇒ 仍判 identical（且两侧都要 drain 到底）
+    name: 'bookkeeping-tail-identical',
+    pack: [{
+      rel: '--p--/s1/session.jsonl.zstd',
+      data: framedLog([TURN(1), TURN(2), TURN(3), BOOKKEEPING(7), BOOKKEEPING(8)]),
+    }],
+    local: [{ rel: '--p--/s1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2), TURN(3)]) }],
+  },
+  {
+    // 本机没有同名会话目录 ⇒ new（不是 identical，也不是 unreadable）
+    name: 'new-no-local',
+    pack: [{ rel: '--p--/s2/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2)]) }],
+  },
+  {
+    // 本机日志有 zstd 魔数却解不开 ⇒ unreadable
+    name: 'unreadable-local-corrupt',
+    pack: [{ rel: '--p--/s1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2)]) }],
+    local: [{ rel: '--p--/s1/session.jsonl.zstd', data: BROKEN_ZSTD }],
+  },
+  {
+    // 本机目录在、只有 session.lock ⇒ unreadable（不是 new）
+    name: 'unreadable-empty-dir',
+    pack: [{ rel: '--p--/s1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2)]) }],
+    local: [{ rel: '--p--/s1/session.lock', data: new Uint8Array([1]) }],
+  },
+  {
+    // 包内日志解不开 ⇒ 该单元不比对（skipped=1），绝不猜成 new
+    name: 'pack-undecodable-skipped',
+    pack: [{ rel: '--p--/s1/session.jsonl.zstd', data: BROKEN_ZSTD }],
+    local: [{ rel: '--p--/s1/session.jsonl.zstd', data: framedLog([TURN(1)]) }],
+  },
+  {
+    // 份数相同、名字不同（代际命名差异）⇒ 排序后一一对应，内容照比
+    name: 'zip-name-mismatch',
+    pack: [{ rel: '--p--/s1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2), TURN(3)]) }],
+    local: [{ rel: '--p--/s1/session.v3.jsonl.zstd', data: framedLog([TURN(1), TURN(2), TURN(3)]) }],
+  },
+  {
+    // 份数对不上（本机多一份代际日志）⇒ unreadable，不许只比同名那份
+    name: 'count-mismatch-unreadable',
+    pack: [{ rel: '--p--/s1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2)]) }],
+    local: [
+      { rel: '--p--/s1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2)]) },
+      { rel: '--p--/s1/session.v3.jsonl.zstd', data: framedLog([TURN(1), TURN(2), TURN(3)]) },
+    ],
+  },
+  {
+    // 附件引用：identity 相同、包内引用的对象在本机缺失 ⇒ 计入 referenced 与 missing
+    name: 'attachments-referenced',
+    pack: [{
+      rel: '--p--/s3/session.jsonl.zstd',
+      data: framedLog([TURN(1), attachmentLine(2, ATTACHMENT_ID, 'P-01-after.png')]),
+    }],
+    local: [{ rel: '--p--/s3/session.jsonl.zstd', data: framedLog([TURN(1), attachmentLine(2, ATTACHMENT_ID, 'P-01-after.png')]) }],
+  },
+  {
+    // 多单元 + 一个单元两份日志：行序按 unit 排序、每单元内按文件名排序
+    name: 'multi-unit-multi-log',
+    pack: [
+      { rel: '--z--/b1/session.jsonl.zstd', data: framedLog([TURN(1)]) },
+      { rel: '--a--/a1/session.v3.jsonl.zstd', data: framedLog([TURN(1), TURN(2)]) },
+      { rel: '--a--/a1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2), TURN(3)]) },
+    ],
+    local: [
+      { rel: '--a--/a1/session.v3.jsonl.zstd', data: framedLog([TURN(1), TURN(2)]) },
+      { rel: '--a--/a1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2), TURN(3), TURN(4)]) },
+      { rel: '--z--/b1/session.jsonl.zstd', data: framedLog([TURN(1)]) },
+    ],
+  },
+  {
+    // 分区里没有会话日志（只有别的东西）⇒ 不产出比对结论（null）
+    name: 'empty-section',
+    pack: [{ rel: '--p--/s1/notes.txt', data: Buffer.from('x') }],
+  },
+  {
+    // 旁路条目：包内日志落真实临时文件、本机日志也落真实盘 ⇒ 两侧都走文件流
+    name: 'sidecar-file-streams',
+    sidecar: true,
+    pack: [{ rel: '--p--/s4/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2), TURN(3), TURN(4)], 2) }],
+    local: [{ rel: '--p--/s4/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2), TURN(3), TURN(4)]) }],
+  },
+  {
+    // 包内**部分**日志解不开：配对基数必须按可解码子集重算（好日志先比完才发现坏日志，
+    // 那条已算出的 diff 也不能带进结论）。这条钉的是「整单元退化到改前实现」那条兜底。
+    name: 'pack-partially-undecodable',
+    pack: [
+      { rel: '--p--/s5/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2)]) },
+      { rel: '--p--/s5/session.v3.jsonl.zstd', data: BROKEN_ZSTD },
+    ],
+    local: [
+      { rel: '--p--/s5/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2)]) },
+      { rel: '--p--/s5/session.v3.jsonl.zstd', data: framedLog([TURN(1), TURN(2)]) },
+    ],
+  },
+  {
+    // 预算：>200 个单元时后面的单元不比对，但附件引用统计**仍要覆盖全部可解码单元**
+    // （缺口数不能因预算被截断而少报）。s200 / s201 各带一个独占 id，一旦漏扫就会少报。
+    name: 'budget-units-skipped',
+    pack: Array.from({ length: 202 }, (_, index) => ({
+      rel: `--p--/s${String(index).padStart(3, '0')}/session.jsonl.zstd`,
+      data: framedLog([TURN(1), attachmentLine(2, index < 200 ? ATTACHMENT_ID : 'sha256:' + (index === 200 ? 'b' : 'c').repeat(64))]),
+    })),
+  },
+];
+
+async function runCompareScenario(scenario: CompareScenario): Promise<unknown> {
+  const home = scenario.sidecar === true ? await mkdtemp(join(tmpdir(), 'dcm-compare-')) : HOME;
+  const ctx = makeContext('win32', home);
+  try {
+    for (const entry of scenario.local ?? []) {
+      await ctx.fs.writeFile('sessions/' + entry.rel, entry.data);
+      if (scenario.sidecar === true) {
+        const abs = join(home, 'sessions', ...entry.rel.split('/'));
+        await mkdir(dirname(abs), { recursive: true });
+        await writeFile(abs, entry.data);
+      }
+    }
+    const section = {
+      version: 1 as const,
+      files: scenario.pack.map((entry) => ({ relativePath: entry.rel, data: entry.data, contentHash: 'h' })),
+    };
+    let external: Map<string, { path: string; size: number }> | undefined;
+    if (scenario.sidecar === true) {
+      external = new Map();
+      for (const [index, entry] of scenario.pack.entries()) {
+        const abs = join(home, 'sidecar-' + String(index) + '.zstd');
+        await writeFile(abs, entry.data);
+        external.set(entry.rel, { path: abs, size: entry.data.byteLength });
+      }
+    }
+    const summary = await adapter.compareSessions(ctx, section, external);
+    // JSON 往返 = 断言口径（输出全是普通对象/数组/字符串/数字；Set 不在这条链上）
+    return JSON.parse(JSON.stringify(summary)) as unknown;
+  } finally {
+    if (scenario.sidecar === true) await rm(home, { recursive: true, force: true });
+  }
+}
+
+test('T4 fixture：compareSessions 输出与改前录制逐字一致', { skip: !zstdAvailable() }, async (t) => {
+  for (const scenario of COMPARE_SCENARIOS) {
+    await t.test(scenario.name, async () => {
+      const observed = await runCompareScenario(scenario);
+      const filePath = join(COMPARE_FIXTURE_DIR, scenario.name + '.json');
+      if (process.env['DCM_RECORD_FIXTURE'] === '1') {
+        await mkdir(COMPARE_FIXTURE_DIR, { recursive: true });
+        await writeFile(filePath, JSON.stringify(observed, null, 2) + '\n', 'utf8');
+        return;
+      }
+      let expected: unknown;
+      try {
+        expected = JSON.parse(await readFile(filePath, 'utf8')) as unknown;
+      } catch {
+        assert.fail(`缺少 fixture ${filePath}：先用 DCM_RECORD_FIXTURE=1 在改前录制`);
+      }
+      assert.deepEqual(observed, expected, `${scenario.name} 的比对输出与改前不一致（T4 零漂移约束）`);
+    });
+  }
+});
+
+/* ---------------- T4：共享扫描摘要（生产者一侧） ---------------- */
+
+test('T4：比对阶段把规范行摘要写进 ImportContext.sharedLogScan', { skip: !zstdAvailable() }, async () => {
+  const ctx = makeContext('win32', HOME);
+  const section = {
+    version: 1 as const,
+    files: [{
+      relativePath: '--p--/s1/session.jsonl.zstd',
+      data: framedLog([TURN(1), attachmentLine(2, ATTACHMENT_ID)]),
+      contentHash: 'h',
+    }],
+  };
+  const importCtx = makeImportContext(ctx, new Map([['sessions', section]]));
+  // 生产者只在比对阶段写摘要：analyzeImport 只登记空表（零 I/O，不扫任何日志）
+  await adapter.analyzeImport(section, importCtx);
+  assert.equal(importCtx.sharedLogScan?.size, 0, 'analyzeImport 不得顺手扫日志（它只负责登记共享表）');
+  await adapter.compareSessions(ctx, section);
+  const entry = importCtx.sharedLogScan?.get('--p--/s1/session.jsonl.zstd');
+  assert.ok(entry !== undefined, '比对那一趟必须把摘要写进共享表（键 = 分区内相对路径）');
+  assert.equal(entry.events, 2, '摘要里的事件条数 = 规范行条数（与 packEvents 同一个数）');
+  assert.deepEqual([...entry.attachmentIds], [ATTACHMENT_ID], '摘要里只放附件 id，不放行文本');
+});
+
+test('T4：共享摘要与 packEvents / attachmentsMissing 同源（一趟解码两个消费者）', { skip: !zstdAvailable() }, async () => {
+  const ctx = makeContext('win32', HOME);
+  const section = {
+    version: 1 as const,
+    files: [
+      { relativePath: '--p--/s1/session.jsonl.zstd', data: framedLog([TURN(1), TURN(2), attachmentLine(3, ATTACHMENT_ID)]), contentHash: 'h' },
+      { relativePath: '--p--/s2/session.jsonl.zstd', data: framedLog([TURN(1)]), contentHash: 'h' },
+    ],
+  };
+  const importCtx = makeImportContext(ctx, new Map([['sessions', section]]));
+  await adapter.analyzeImport(section, importCtx);
+  const summary = await adapter.compareSessions(ctx, section);
+  const s1 = importCtx.sharedLogScan?.get('--p--/s1/session.jsonl.zstd');
+  const s2 = importCtx.sharedLogScan?.get('--p--/s2/session.jsonl.zstd');
+  assert.equal(s1?.events, 3);
+  assert.equal(s2?.events, 1);
+  const row = summary?.rows.find((entry) => entry.unitId === '--p--/s1');
+  assert.equal(row?.packEvents, s1?.events, 'row 的事件数必须来自同一次扫描（不许各算一遍）');
+  assert.deepEqual(summary?.attachmentsMissing, [ATTACHMENT_ID]);
+});
+
+/* ---------------- 阶段 B（审计 F1）：末帧撕裂不得静默搬进快照 ----------------
+ *
+ * 真机形态：导出瞬间会话仍在追加，最后一份日志的末帧只写了一半。读取侧对「末帧未完结」的
+ * 语义是**静默截到最后一个完整帧**（src/core/session-stream.ts:237-239），于是残字节被原样
+ * 打进快照并判成功；接收侧宿主的「自愈」再把残帧整帧丢掉 —— 那一帧里的事件两台机器都没了，
+ * 而两侧报告都是成功。下面两条分别钉住导出侧（剔除/替换）与比对侧（判 unreadable）。
+ */
+
+/** 完整日志的一半末帧（模拟「正在追加」）：末帧只留下 zstd 头 + 若干字节。 */
+function tornTail(full: Uint8Array, dropBytes = 40): Uint8Array {
+  return full.subarray(0, full.length - dropBytes);
+}
+
+test('F1：导出时末帧撕裂且重读仍撕裂 → 该会话整单元剔除 + 告警给出重试次数与单元', { skip: !zstdAvailable() }, async () => {
+  const ctx = makeContext('win32', HOME);
+  const complete = framedLog([...events('turn', 3)], 2);
+  const torn = tornTail(complete);
+  // 先确认夹具真的是「撕裂尾」，否则后面的断言测不到东西
+  const shape = readSessionLogShapeFromBytes(torn);
+  assert.equal(shape.ok, false);
+  assert.equal((shape as { reason?: string }).reason, 'torn-tail', '夹具必须真的是撕裂尾');
+
+  await ctx.fs.writeFile('sessions/--p--/s1/session.jsonl.zstd', torn);
+  await ctx.fs.writeFile('sessions/--p--/s2/session.jsonl.zstd', complete);
+
+  const section = await adapter.export(ctx, { includeSecrets: false, sessions: {} });
+  assert.deepEqual(relPaths(section), ['--p--/s2/session.jsonl.zstd'], '撕裂单元不得进入快照（宁缺不残）');
+  assert.equal(section.counts.files, 1, 'counts.files 必须跟着实际带走的文件数走');
+  const dropped = section.warnings.find((line) => line.includes('--p--/s1'));
+  assert.ok(dropped !== undefined, '必须点名被剔除的会话，不许静默少一条');
+  assert.ok(dropped!.includes('3'), '告警必须写出重试次数');
+});
+
+test('F1：导出瞬间撕裂但重读拿到完整字节 → 用新字节替换、按新字节重算 contentHash、并如实告警', { skip: !zstdAvailable() }, async () => {
+  const ctx = makeContext('win32', HOME);
+  const complete = framedLog([...events('turn', 3)], 2);
+  const torn = tornTail(complete);
+  await ctx.fs.writeFile('sessions/--p--/s1/session.jsonl.zstd', torn);
+
+  // 第一次读（collect 里）给残字节，之后（重试）给完整字节：正是在飞写入收尾的真实形状
+  const readFile = ctx.fs.readFile.bind(ctx.fs);
+  let firstRead = true;
+  (ctx.fs as { readFile: (rel: string) => Promise<Uint8Array> }).readFile = async (rel: string) => {
+    if (rel.endsWith('s1/session.jsonl.zstd') && firstRead) {
+      firstRead = false;
+      return torn;
+    }
+    return await readFile(rel);
+  };
+  await ctx.fs.writeFile('sessions/--p--/s1/session.jsonl.zstd', complete);
+
+  const section = await adapter.export(ctx, { includeSecrets: false, sessions: {} });
+  const file = section.data.files.find((entry) => entry.relativePath === '--p--/s1/session.jsonl.zstd');
+  assert.ok(file !== undefined, '重读收到完整字节 → 会话必须留在快照里');
+  assert.deepEqual(Buffer.from(file!.data), Buffer.from(complete), '搬走的必须是完整字节，不许留残帧');
+  assert.equal(file!.contentHash, sha256Hex(complete), 'contentHash 必须按新字节重算（它是导入侧幂等判据）');
+  assert.ok(section.warnings.some((line) => line.includes('内容无损')), '替换过就必须说一句，不许悄悄改字节');
+});
+
+test('F1：包内日志末帧撕裂 → 比对判 unreadable，绝不报 identical / packAhead 这种假一致', { skip: !zstdAvailable() }, async () => {
+  const ctx = makeContext('win32', HOME);
+  dirAware(ctx);
+  const lines = events('turn', 3);
+  await writeLocal(ctx, '--p--', 'sess-1', 'session.jsonl.zstd', lines);
+  const complete = framedLog(lines, 2);
+  const tornSection = {
+    version: 1 as const,
+    files: [{ relativePath: '--p--/sess-1/session.jsonl.zstd', data: tornTail(complete), contentHash: 'h' }],
+  };
+  const tornSummary = await adapter.compareSessions(ctx, tornSection);
+  const tornRow = tornSummary?.rows.find((row) => row.unitId === '--p--/sess-1');
+  assert.equal(tornRow?.verdict, 'unreadable', '撕裂包不能给出可比对结论');
+
+  // 对照：同样的本机字节、包内换成完整字节 → 正常判 identical（证明上一条不是恒 unreadable）
+  const okSection = {
+    version: 1 as const,
+    files: [{ relativePath: '--p--/sess-1/session.jsonl.zstd', data: complete, contentHash: 'h' }],
+  };
+  const okSummary = await adapter.compareSessions(ctx, okSection);
+  assert.equal(okSummary?.rows.find((row) => row.unitId === '--p--/sess-1')?.verdict, 'identical');
+});
+
+/* ---------------- 阶段 B（审计 F5）：索引刷新失败不再静默 ---------------- */
+
+test('F5：归位 + 改写都成功但索引刷新失败 → 必须出一条 warning（字节已正确落盘，不许假装全好，也不许整笔回滚）', async () => {
+  const dst = makeContext('win32', 'C:\\Users\\bob');
+  const calls = ctxWithLayout(dst, { cwd: 'D:\\Ghost\\proj' });
+  let reindexed = 0;
+  (dst.sessions as Record<string, unknown>).reindexSessionHeader = async (): Promise<void> => {
+    reindexed += 1;
+    throw new Error('index is locked');
+  };
+  const ctx = makeImportContext(dst, new Map([['sessions', layoutSection('D:\\Ghost\\proj', projectKeyOf('D:\\Ghost\\proj'))]]));
+  ctx.pathMappings = [{ oldPrefix: 'D:\\Ghost', newPrefix: 'C:\\Users\\bob\\work', appliesTo: [] }];
+  const results = await adapter.finalizeApply(ctx);
+
+  assert.equal(reindexed, 1, '索引刷新必须真的被调用过');
+  assert.deepEqual(calls.rewrites, [['--D-Ghost-proj--/session-a', 'C:\\Users\\bob\\work\\proj']], '首帧照常改写');
+  const failed = results.filter((r) => r.ok === false);
+  assert.equal(failed.length, 1, '恰好一条失败结果，不许吞掉');
+  assert.equal(failed[0]?.warning, true, '是 warning 不是硬失败（硬失败会触发整笔导入回滚）');
+  assert.match(failed[0]?.message ?? '', /索引刷新失败/u);
+  assert.match(failed[0]?.message ?? '', /index is locked/u, '把真实原因带给用户');
+  assert.equal(results.some((r) => r.ok === true && /首帧 cwd 已按路径映射改写/u.test(r.message ?? '')), true, '字节层面的成功仍照报');
 });

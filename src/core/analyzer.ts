@@ -13,19 +13,17 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { sha256File, sha256Hex } from '../utils/hashing.ts';
-import {
-  SECTION_FILE_PREFIXES, SECTION_IDS, SECTION_JSON_PATHS, isFileSection, validateSectionData,
-} from '../schema/config.ts';
+import { SECTION_IDS, isFileSection } from '../schema/config.ts';
 import { MANIFEST_FILE, parseManifest } from '../schema/manifest.ts';
 import {
   CURRENT_SCHEMA_VERSION, canImport, describeVersion, isSupported, isTooNew, needsMigration,
 } from '../schema/versions.ts';
 import { openZipFile, parseZip, type ZipArchive, type ZipSafetyLimits } from '../utils/zip.ts';
 import type { BootSafetyReport } from './boot-safety.ts';
-import type { FilesSection, Manifest, SectionId } from '../schema/types.ts';
+import type { Manifest, SectionId } from '../schema/types.ts';
 import { loadTombstones } from '../schema/tombstones.ts';
 import { DEFAULT_SENSITIVE_RELS, restoreVaultFiles } from '../security/vault.ts';
-import { applyUnverifiedFileBlocks, scanArchiveIntegrity, unverifiedNoticeText } from '../security/unverified-file-blocks.ts';
+import { applyUnverifiedFileBlocks, unverifiedNoticeText } from '../security/unverified-file-blocks.ts';
 import { UNVERIFIED_FILE_ENTRY_CODE } from '../security/integrity.ts';
 import { createSnapshot, fsForSection, planItemWritesTarget, resolveFileTarget, resolveFileTargetRel } from './backup.ts';
 import { isCredentialConfigured } from './credential-status.ts';
@@ -35,19 +33,20 @@ import { clearCoverageAuditCache } from './coverage-audit.ts';
 import { compatibilityReasons, computeCompatibility } from './validator.ts';
 import { msgOf, type MsgFunc } from './messages.ts';
 import {
-  EXTERNAL_ENTRY_THRESHOLD, ResidentBudget, assertBundleMemory, assertBundlePeakBytes,
+  EXTERNAL_ENTRY_THRESHOLD, assertBundleMemory, assertBundlePeakBytes,
   estimateStreamedImportPeakBytes, type BundleMemoryBudget,
 } from './bundle-memory.ts';
 import { readFileChunked } from '../utils/fs-read-large.ts';
 import { applyItemResolution } from './conflict-decisions.ts';
 import { workspaceRootMappings } from './import-planning.ts';
 import { planItemsNeedRestart, toIneffectiveItems } from './analyzer-ineffective.ts';
+import { extractSectionsMerged, readChecksumsTable } from './analyzer-integrity.ts';
 import {
   resolveSessionCompare, resolveSessionFormats, sessionCompareWarnings,
   sessionFormatWarnings,
 } from './session-analyze.ts';
 import { markSessionVerdicts } from './session-verdict-plan.ts';
-import type { AnalyzedBundle, Bundle, SectionExtraction } from './bundle-types.ts';
+import type { AnalyzedBundle, Bundle } from './bundle-types.ts';
 import {
   ImportNotConfirmedError, ImportUserSkippedError, type ApplyResult, type ConfigAdapter,
   type ExecutedItem, type HostContext, type ImportAnalysis, type ImportContext,
@@ -83,24 +82,6 @@ export const APPLY_ORDER: readonly SectionId[] = [...SECTION_IDS].sort(
 
 /** ZIP 内可执行文件扩展名黑名单（§19.6：只警告，本插件不执行任何脚本） */
 const EXECUTABLE_EXTENSIONS = new Set(['.exe', '.bat', '.cmd', '.sh', '.ps1', '.dll', '.so', '.dylib', '.bin', '.jar']);
-
-/** 文件分区「ZIP 前缀 → 分区 id」（t14 / core-F3 反向核对用；长前缀优先，避免前缀重叠误判）。 */
-const FILE_SECTION_PREFIX_ENTRIES: readonly (readonly [SectionId, string])[] = (
-  Object.entries(SECTION_FILE_PREFIXES) as [SectionId, string][]
-).slice().sort((a, b) => b[1].length - a[1].length);
-
-/**
- * JSON 分区「ZIP 内路径 → 分区 id」（t41 / R1 反向核对用；只取确有 JSON 载荷的分区）。
- *
- * 与 FILE_SECTION_PREFIX_ENTRIES 是**两个互不相交的命名空间**：文件分区走前缀匹配
- * （custom/skills/…），JSON 分区走**整条路径精确命中**（config/settings.json、custom/prompts.json…），
- * 因此扩核不会把文件条目误判成 JSON 载荷（t16 的 check-prefix-overlap.mjs 已静态证实零重叠）。
- */
-const JSON_SECTION_PATH_ENTRIES: readonly (readonly [SectionId, string])[] = Object.entries(
-  SECTION_JSON_PATHS as Record<string, string | undefined>,
-)
-  .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== '')
-  .map(([id, jsonPath]) => [id as SectionId, jsonPath] as const);
 
 /** 已知外部依赖（MCP command 检测用，§15） */
 const KNOWN_DEPENDENCIES = new Set([
@@ -297,12 +278,10 @@ export class Analyzer {
       throw new Error(this.msg('import.manifestParseFailed', { reason: err instanceof Error ? err.message : String(err) }));
     }
 
-    // 4. 完整性（checksums.json 逐一 SHA-256）+ 4b 反向覆盖（表外条目）：判据下沉在 security 侧。
+    // 4. 校验表：逐条解压比对已下沉到 analyzeBundleWith（与分区提取共用一次 inflate，见
+    //    core/analyzer-integrity.ts）；此处只读表原文，不在读入阶段整包解压一遍。
     const zipWarnings: string[] = [];
-    const integrity = await scanArchiveIntegrity(archive, this.msg);
-    if (integrity.failure !== undefined) throw new Error(integrity.failure);
-    zipWarnings.push(...integrity.warnings);
-    const { checksums, unverified } = integrity;
+    const checksums = readChecksumsTable(archive);
 
     // 5. schema 版本判定（集中）：过新（isTooNew）或过旧（低于 MIN_SUPPORTED）→ 一律硬失败（行为不变）
     if (isTooNew(manifest.schemaVersion) || !isSupported(manifest.schemaVersion)) {
@@ -328,7 +307,7 @@ export class Analyzer {
       }
     }
 
-    const bundle: Bundle = { archive, manifest, checksums, unverifiedEntries: unverified, zipWarnings, migrationWarnings };
+    const bundle: Bundle = { archive, manifest, checksums, zipWarnings, migrationWarnings };
     // 身份读得到才入实例缓存（与跨请求缓存同一判据：不拿未知身份签结果）。
     if (identity !== null) this.bundleCache.set(zipPath, { stamp: identity.stamp, bundle });
     // 写入跨请求缓存：execute（refresh）也写 —— 它刚做过完整校验，这份结果对后续只读入口同样有效。
@@ -337,132 +316,6 @@ export class Analyzer {
       pruneVerifiedBundles();
     }
     return bundle;
-  }
-
-  /* ---------------- 第 7 步：分区内容扫描/提取 ---------------- */
-
-  private async extractSections(bundle: Bundle, externalDir: string | null): Promise<SectionExtraction> {
-    const { archive, manifest } = bundle;
-    const sections = new Map<SectionId, unknown>();
-    const unsupportedSections: string[] = [];
-    const unsupportedVersions: { section: SectionId; version: number }[] = [];
-    const warnings: string[] = [];
-    const knownIds = new Set<string>(SECTION_IDS);
-    const resident = new ResidentBudget(this.msg);
-    /** 落盘旁路表：只装「解压后 > 阈值」的条目（内容在临时文件里，`files[].data` 为空） */
-    const externalEntries = new Map<string, { path: string; size: number }>();
-    /** 哪些分区的条目进过旁路表（守卫用：适配器没声明 `supportsExternalEntries` 就硬失败） */
-    const externalSectionIds = new Set<SectionId>();
-    const entrySizes = new Map(archive.entries().map((m) => [m.name, m.uncompressedSize] as const));
-    /** 只有声明 supportsExternalEntries 的分区才落盘；其余保持内存路径（旧行为不变） */
-    const externalizable = new Set(this.adapters.filter((x) => x.supportsExternalEntries === true).map((x) => x.id));
-    for (const [sectionId, enabled] of Object.entries(manifest.sections) as [string, boolean][]) {
-      if (!enabled) continue;
-      // G-01/G-02/G-03：manifest.sections 的键可能来自更新的 DSH（本版本不认识的分区）。
-      // 未知分区单独收集 → 由本函数产出独立告警；**绝不**再落进 missingSections
-      // （此前会被误报成「备份声明了但缺少的分区: X」——而文件其实就在 ZIP 里）。
-      if (!knownIds.has(sectionId)) {
-        unsupportedSections.push(sectionId);
-        continue;
-      }
-      const id = sectionId as SectionId;
-      if (isFileSection(id)) {
-        const prefix = SECTION_FILE_PREFIXES[id]!;
-        const files: FilesSection['files'] = [];
-        for (const name of archive.names()) {
-          if (!name.startsWith(prefix) || name === prefix) continue;
-          const rel = name.slice(prefix.length);
-          if (rel === '' || rel.endsWith('/')) continue;
-          const declared = entrySizes.get(name) ?? 0;
-          // P2：解压后超过阈值的条目流式落盘（不在内存里留整条）。`files[].data` 置空 +
-          // 旁路表交给适配器；`contentHash` 用流式计算的结果（与内存路径同一个值）。
-          if (externalDir !== null && declared > EXTERNAL_ENTRY_THRESHOLD && externalizable.has(id)) {
-            const dest = path.join(externalDir, `${externalEntries.size}-${sha256Hex(name).slice(0, 12)}.bin`);
-            const { size, sha256 } = await archive.readEntryToFile(name, dest);
-            externalEntries.set(rel, { path: dest, size });
-            externalSectionIds.add(id);
-            resident.add(Math.min(size, EXTERNAL_ENTRY_THRESHOLD));
-            files.push({ relativePath: rel, data: new Uint8Array(0), contentHash: sha256 });
-            continue;
-          }
-          const data = archive.readEntry(name);
-          resident.add(data.length);
-          files.push({ relativePath: rel, data, contentHash: sha256Hex(data) });
-        }
-        sections.set(id, { version: 1, files });
-        continue;
-      }
-      const jsonPath = SECTION_JSON_PATHS[id];
-      if (jsonPath === undefined) continue; // secrets 分区无 JSON 文件
-      if (!archive.has(jsonPath)) continue; // 声明包含但文件缺失 → 由调用方记 missingSections
-      let data: unknown;
-      try {
-        data = archive.readEntryJson(jsonPath);
-      } catch (err) {
-        throw new Error(this.msg('import.sectionParseFailed', { section: id, reason: err instanceof Error ? err.message : String(err) }));
-      }
-      // G-05：分区数据 version 高于本版本支持的 1 → 跳过该分区（warning，不阻断整个 bundle）。
-      // 判定前置在此（不改 schema/config.ts 的校验语义）：只有「数字且 > 1」才跳过；
-      // version < 1、非数字或缺失仍交由 validateSectionData 记硬错误（数据损坏语义不变）。
-      const rawVersion = (data !== null && typeof data === 'object')
-        ? (data as Record<string, unknown>)['version']
-        : undefined;
-      if (typeof rawVersion === 'number' && rawVersion > 1) {
-        unsupportedVersions.push({ section: id, version: rawVersion });
-        warnings.push(this.msg('import.unsupportedSectionVersion', { section: id, version: String(rawVersion) }));
-        continue;
-      }
-      const issues = validateSectionData(id, data);
-      const errors = issues.filter((i) => i.severity === 'error');
-      if (errors.length > 0) {
-        throw new Error(this.msg('import.sectionInvalid', { section: id, issues: errors.map((e) => e.message).join('; ') }));
-      }
-      sections.set(id, data);
-    }
-    // t14 / core-F3：反向核对 —— 包内**实际带着**某个文件分区的条目、而 manifest.sections 没把它
-    // 声明为包含时，这些条目会被整段忽略。修前只按清单迭代，「包里有内容却没人说」= 静默忽略，
-    // 用户以为备份内容都导进去了。与 extraEntries（未登记进校验表）同风格：告警可见、不阻断导入。
-    const declaredFileSections = new Set<string>();
-    const declaredJsonSections = new Set<string>();
-    for (const [sectionId, on] of Object.entries(manifest.sections) as [string, boolean][]) {
-      if (!on) continue;
-      if (SECTION_FILE_PREFIXES[sectionId as SectionId] !== undefined) declaredFileSections.add(sectionId);
-      if (SECTION_JSON_PATHS[sectionId as SectionId] !== undefined) declaredJsonSections.add(sectionId);
-    }
-    const undeclaredContent = new Map<SectionId, string[]>();
-    for (const name of archive.names()) {
-      if (name === '' || name.endsWith('/')) continue; // 目录标记条目不算内容
-      const hit = FILE_SECTION_PREFIX_ENTRIES.find(
-        ([id, prefix]) => !declaredFileSections.has(id) && name.startsWith(prefix),
-      );
-      if (hit === undefined) continue;
-      const sample = undeclaredContent.get(hit[0]) ?? [];
-      if (sample.length < 3) sample.push(name); // 每条分区最多列 3 个示例条目，避免超长告警
-      undeclaredContent.set(hit[0], sample);
-    }
-    // t41 / R1：**JSON 载荷**方向同样要反向核对。修前只闭了「文件分区」半边，于是
-    // custom/prompts.json（prompts=false）、config/settings.json（settings=false）这类包
-    // 既不导入也零告警 —— 与文件条目同一条「包里有内容却没人说」的静默忽略路径。
-    // JSON 路径按**整条命中**判定（archive.has），与文件前缀匹配互不干扰。
-    for (const [sectionId, jsonPath] of JSON_SECTION_PATH_ENTRIES) {
-      if (declaredJsonSections.has(sectionId)) continue; // 已声明 → 不冤枉
-      if (!archive.has(jsonPath)) continue; // 包内没有该载荷 → 不误报
-      const sample = undeclaredContent.get(sectionId) ?? [];
-      if (sample.length < 3) sample.push(jsonPath);
-      undeclaredContent.set(sectionId, sample);
-    }
-    if (undeclaredContent.size > 0) {
-      const ids = [...undeclaredContent.keys()];
-      warnings.push(this.msg('import.undeclaredSectionContent', {
-        sections: ids.join(', '),
-        entries: ids.flatMap((id) => undeclaredContent.get(id) ?? []).map((name) => '"' + name + '"').join(', '),
-      }));
-    }
-    // 未知分区汇总告警（放在版本告警之后：一条消息列出全部被跳过的未知分区）
-    if (unsupportedSections.length > 0) {
-      warnings.push(this.msg('import.unsupportedSections', { sections: unsupportedSections.join(', ') }));
-    }
-    return { sections, unsupportedSections, unsupportedVersions, warnings, externalEntries, externalSectionIds };
   }
 
   private async analyzeBundle(bundle: Bundle): Promise<AnalyzedBundle> {
@@ -479,7 +332,16 @@ export class Analyzer {
   }
 
   private async analyzeBundleWith(bundle: Bundle, externalDir: string | null): Promise<AnalyzedBundle> {
-    const extraction = await this.extractSections(bundle, externalDir);
+    // 第 7 步 = 分区提取 + 完整性校验**同一次 inflate**（T3 方案 B，实现在 analyzer-integrity.ts）：
+    // 每条目只解压一次，同时产出「驻留 Buffer / 落盘文件」与「SHA-256 摘要」。
+    const extraction = await extractSectionsMerged({
+      archive: bundle.archive,
+      manifest: bundle.manifest,
+      checksums: bundle.checksums,
+      externalDir,
+      externalizable: new Set(this.adapters.filter((a) => a.supportsExternalEntries === true).map((a) => a.id)),
+      msg: this.msg,
+    });
     const externalEntries = extraction.externalEntries;
     const { sections } = extraction;
     const { manifest } = bundle;
@@ -508,6 +370,15 @@ export class Analyzer {
         : {}),
     };
 
+    // 会话格式体检只跑一次：告警、计划项标记、ImportAnalysis 摘要共用（探针要解首帧，别重复跑）。
+    const sessionFormats = resolveSessionFormats(sections, this.sessionFormatProbe, this.ctx.sessionFormatVersion);
+    // P3：同名会话逐条比对（只读；包内日志要解码 → 走 sessions adapter 的字节能力）。
+    // 必须排在适配器循环**之前**：它顺带产出「每份包内日志的事件条数 + 附件 id 摘要」
+    // （`ImportContext.sharedLogScan`），attachments 适配器在循环里复用这份摘要，不再把同一批
+    // 日志解码第二遍（实测那条重复解码链 6.28 s）。先后不影响任何字段：比对摘要在计划项阶段
+    // 才被读（markSessionVerdicts），计划项也不反过来影响比对。
+    const sessionCompare = await resolveSessionCompare(sections, this.adapters, this.ctx, extraction.externalEntries);
+
     const adapterItems: PlanItem[] = [];
     const adapterIssues: string[] = [];
     for (const adapter of this.adapters) {
@@ -526,19 +397,17 @@ export class Analyzer {
       }
     }
 
-    // 会话格式体检只跑一次：告警、计划项标记、ImportAnalysis 摘要共用（探针要解首帧，别重复跑）。
-    const sessionFormats = resolveSessionFormats(sections, this.sessionFormatProbe, this.ctx.sessionFormatVersion);
-    // P3：同名会话逐条比对（只读；包内日志要解码 → 走 sessions adapter 的字节能力）
-    const sessionCompare = await resolveSessionCompare(sections, this.adapters, this.ctx, extraction.externalEntries);
-
     // SEC-05：会落盘的文件分区条目必须在校验表内（表外条目此前照样被原样写进目标目录）。
     // 阻断结果就在计划项自己身上（kind:'Error' + description），不另存一份名单（单一事实）。
     applyUnverifiedFileBlocks(
-      bundle.unverifiedEntries, adapterItems, this.fileCollectionIds(), this.extraEntryExemptSections, this.msg,
+      extraction.unverified, adapterItems, this.fileCollectionIds(), this.extraEntryExemptSections, this.msg,
     );
 
     return {
       ...bundle,
+      // 完整性告警（表缺失/为空）仍排在 zipWarnings 最前：与「校验在读入阶段做」时的顺序逐字一致。
+      zipWarnings: [...extraction.integrityWarnings, ...bundle.zipWarnings],
+      unverifiedEntries: extraction.unverified,
       sections,
       unsupportedSections: extraction.unsupportedSections,
       unsupportedVersions: extraction.unsupportedVersions,
@@ -581,7 +450,7 @@ export class Analyzer {
     opts: { decryptedCredentials?: Map<string, string> } = {},
   ): Promise<ImportAnalysis> {
     const bundle = await this.loadBundle(zipPath, 'reuse');
-    const { manifest, zipWarnings } = bundle;
+    const { manifest } = bundle;
     const analyzed = await this.analyzeBundle(bundle);
 
     const errors = [...analyzed.adapterIssues];
@@ -591,7 +460,7 @@ export class Analyzer {
     const blockedCount = analyzed.adapterItems.filter((i) => i.detail === UNVERIFIED_FILE_ENTRY_CODE).length;
     const unverifiedNotice = analyzed.unverifiedEntries.length > 0
       ? [unverifiedNoticeText(this.msg, analyzed.unverifiedEntries, blockedCount)] : [];
-    const warnings = [...zipWarnings, ...bundle.migrationWarnings, ...analyzed.sectionWarnings, ...unverifiedNotice];
+    const warnings = [...analyzed.zipWarnings, ...bundle.migrationWarnings, ...analyzed.sectionWarnings, ...unverifiedNotice];
     warnings.push(...this.secretsPayloadWarnings(manifest, opts.decryptedCredentials));
     if (!canImport(manifest.schemaVersion)) {
       errors.push(this.msg('import.versionUnsupported', { version: describeVersion(manifest.schemaVersion) }));
@@ -951,7 +820,7 @@ export class Analyzer {
       }
 
       const executed: ExecutedItem[] = [];
-      const warnings: string[] = [...bundle.zipWarnings, ...bundle.migrationWarnings, ...analyzed.sectionWarnings];
+      const warnings: string[] = [...analyzed.zipWarnings, ...bundle.migrationWarnings, ...analyzed.sectionWarnings];
       warnings.push(...this.secretsPayloadWarnings(bundle.manifest, opts.decryptedCredentials));
       let needsRestart = plan.needsRestart;
       let anyFailed = false;

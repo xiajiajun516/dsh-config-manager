@@ -1,0 +1,16 @@
+{
+  "rows": [
+    {
+      "unitId": "--p--/s1",
+      "verdict": "diverged",
+      "packEvents": 4,
+      "localEvents": 4,
+      "packAheadBy": 1,
+      "localAheadBy": 1,
+      "divergedAt": 3
+    }
+  ],
+  "skipped": 0,
+  "attachmentsReferenced": 0,
+  "attachmentsMissing": []
+}

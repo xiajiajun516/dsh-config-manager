@@ -58,9 +58,23 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   The per-file threshold for session-log repacking is raised to 512 MiB, so larger single logs also get the size reduction; anything still over the limit is kept as-is with no data loss.
 - 大备份导入不再把整包解压进内存：超过 64 MiB 的条目（含会话日志）改为流式解压并落临时文件，导入结束自动删除；单条目 2 GiB 的会话日志包导入峰值从约 8.5 GiB 降到 0.6 GiB 以内。
   Large imports no longer hold the whole archive and its entries in memory: entries above 64 MiB — session logs included — are streamed to temporary files and removed when the import ends, so a bundle with one 2 GiB session log peaks below 0.6 GiB instead of ~8.5 GiB.
+- 导入大备份明显更快：逐分区比对不再把整包重复解压一遍，条目查找也从逐条线性扫描改成索引，导入期间最长的那次界面卡顿从接近 1 秒降到 0.2 秒左右。
+  Importing a large backup is noticeably faster: per-section comparison no longer re-inflates the whole archive and entry lookup uses an index instead of a linear scan, cutting the longest UI stall during an import from just under a second to around 0.2s.
 
 ### 🐛 修复 · Fixed
 
+- 导出时如果某条会话日志正被写入（末尾一帧还没写完），不再把半截日志装进备份：先重读几轮拿完整字节，仍拿不到就这一次不带该会话并说明是哪几条 —— 宁可这次不带，也不带半截让别人导入后永久缺一段对话。
+  When a session log is still being appended to (its last frame unfinished), export no longer packs the truncated log: it re-reads a few times to get the complete bytes, and if that still fails it leaves those sessions out of this export and names them — better to carry nothing than to carry half a log and leave a permanent hole on the other machine.
+- 导入检查遇到包里末尾被截断的会话日志时，不再判成「内容一致」或「远端更新」，而是明确标成读不出来。
+  The import check no longer calls a truncated session log identical or ahead: it reports it as unreadable instead.
+- 会话分区只能整边落地时（同一会话在两台机器都追加过），报告写明这次按哪一侧落地、另一侧的多少个会话共多少条消息没有进来，不再显示成「已同步，两边一致」。
+  When a sessions section can only land one whole side (the same conversation was appended on both machines), the report now states which side landed and how many conversations and messages from the other side did not make it, instead of presenting the sync as complete and consistent.
+- Windows 上 DSH 正在使用会话日志导致写入失败时，重试窗口从几十毫秒放宽到约 3.8 秒，失败时明确说「文件被占用，关掉后重试」，不再只抛 operation not permitted 并连带整笔导入回滚。
+  When Windows holds a session log open and the write fails, retries now span about 3.8 seconds instead of tens of milliseconds, and the failure says the file is in use and to retry after closing it, instead of surfacing a bare operation-not-permitted and rolling the whole import back.
+- 导入超大条目时改为先写临时文件再原子替换，中途失败不会留下写坏的目标文件。
+  Very large imported entries are now written to a temporary file and moved into place, so a failure halfway never leaves a corrupted target file.
+- 会话归位或改写成功但列表索引没刷新时，结果里会明确说明「重启 DSH 后才会更新」，不再一声不响。
+  When a session moved or was rewritten successfully but its listing index could not be refreshed, the result now says a DSH restart is needed for it to show up, instead of staying silent.
 - 恢复或同步后能看清「哪些项没生效」：插件安装、升级、卸载失败逐条列在结果里，每条带项名与原因，不再只留一句笼统的告警。
   After a restore or sync you can see exactly which items did not take effect: failed plugin installs, upgrades and removals are listed one by one with the item and its reason instead of a single generic warning.
 - 桌面端 2.0.24-next 的新安装布局上，插件安装、升级与卸载恢复可用：以前认不出这种启动方式，操作会停在「desktop 是桌面端独占管理的保留档案，普通 dsh CLI 拒绝操作它」。
@@ -85,6 +99,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   An "operation failed" message from an earlier import step no longer follows you all the way to the confirm page — advancing a step clears it, so only a real failure of the current step shows; clicking "Confirm import" after refreshing the page is no longer rejected with "analysis not finished".
 - 换一份备份重新导入时，界面不再先摆着上一份备份的分区与条目：选好新文件就清空旧结果，上一份的分析与计划不会残留到新流程里。
   Picking a different backup no longer leaves the previous backup's sections and items on screen: choosing a new file clears the old result, so the previous analysis and plan do not leak into the new run.
+- 迁移前咨询不再把本插件自己导出的大备份误判成「阻止执行」：以前会给出「manifest 缺失」「ZIP 路径越界」这类假理由，把一份完好的备份说成损坏。
+  The pre-migration consult no longer blocks a large backup this plugin exported itself: it used to report a perfectly good backup as damaged, citing misleading reasons such as "manifest missing" or "path escapes the ZIP".
 
 ## [0.12.0] - 2026-11-21
 
