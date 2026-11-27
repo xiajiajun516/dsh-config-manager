@@ -164,7 +164,9 @@ function fsyncDirSyncSafe(p: string): void {
   }
 }
 
-function isRetryableLockCode(code: string | undefined): boolean {
+/** 「目标被占用」类 errno：rename 遇到它们值得退避重试，也是上层识别「文件正被别的进程使用」的判据。
+ *  导出给适配器层用（同一份判据只允许一处）。 */
+export function isRetryableLockCode(code: string | undefined): boolean {
   return code === 'EPERM' || code === 'EBUSY' || code === 'EACCES' || code === 'EEXIST' || code === 'ENOTEMPTY';
 }
 
@@ -417,4 +419,18 @@ function busyWait(ms: number): void {
   } catch {
     /* SharedArrayBuffer 不可用时退化为无退避（少见） */
   }
+}
+
+/**
+ * 宿主门面写盘的统一入口：会话日志给更长的有界退避。
+ *
+ * DSH 自身会长期持有会话日志句柄（Windows 上是硬占用，rename 返 EPERM），默认 3×25 ms 的
+ * 退避在真机上几乎必然用尽 —— 而写失败会把整个文件判成 Error，进而在 rollbackOnError=true
+ * 下**回滚整笔导入**。sessions/ 前缀因此给 6 轮 60→1920 ms（合计约 3.8 s）；失败文案仍如实
+ * 说「被占用」，绝不伪装成功。判定只认路径里的 sessions/ 段，不看扩展名（.jsonl.zstd /
+ * .jsonl / .json 都可能是会话日志）。
+ */
+export async function writeHostFile(target: string, relPath: string, data: Uint8Array): Promise<void> {
+  const sessionLog = /(^|[\\/])sessions[\\/]/.test(relPath);
+  await atomicWriteFile(target, data, sessionLog ? { retries: 6, retryDelayMs: 60 } : {});
 }

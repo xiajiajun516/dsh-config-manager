@@ -44,6 +44,10 @@ export const zh = {
   'export.sessionsWithoutWorkspaces': '本机没有任何工作区记录，会话只能单独导出：目标机上这些对话可能不会出现在工作区里（会话可见的前提是有一条工作区指向它的 cwd）',
   'export.sessionsWorkspacesUnreadable': '读不到本机工作区记录，无法确认会话归属：会话已单独导出，目标机上可能显示不出来',
   'export.sessionsLimitNoMtime': '无法读取会话日志的修改时间，无法判定哪个更新：已改为全量导出会话（不按数量筛选）',
+  'export.sessionsTornTailDropped':
+    '会话日志末尾帧被截断（导出瞬间仍在写入），重试 {retries} 次仍不完整：本次不带这 {units} 个会话（首个：{sample}）。宁缺不残——带上它，接收侧会把残帧整帧丢掉，那一帧里的事件会永久消失',
+  'export.sessionsTornTailRecovered':
+    '会话日志末尾帧在读取瞬间被截断（导出时仍在追加），重读后已拿到完整字节：{units} 个会话内容无损，无需处理',
   'export.fileSectionSecrets': '文件类分区 {section} 中检测到疑似凭据: {path}',
 
   // ---------- 导入：ZIP 读入 / 完整性 / schema ----------
@@ -113,6 +117,10 @@ export const zh = {
   'import.sessionRewritten': '会话 {unit}：首帧 cwd 已按路径映射改写 {from} → {to}，并把会话目录归位到 {key}',
   'import.sessionRewriteFailed': '会话 {unit}：首帧 cwd 改写失败（{reason}），会话文件与会话目录保持原样',
   'import.sessionRewriteRolledBack': '会话 {unit}：首帧已改写但目录未能归位（{reason}），已把首帧改回原值（避免下次启动报 corrupt session log）',
+  'import.sessionReindexFailed':
+    '会话 {unit} 的日志已改写/归位，但宿主会话索引刷新失败（{reason}）：列表里仍显示旧路径，重启 DSH 后才会更新',
+  'sync.sessionsSidePickDiscard':
+    '会话分区按「{kept}」整侧落地：另一侧的 {units} 个会话单元没有参与逐事件合并，其中 {discardedEvents} 条事件（含首帧）被丢弃（首个：{sample}）',
   'import.sessionRewriteRollbackFailed': '会话 {unit}：首帧已改写、目录未能归位（{reason}），且回滚失败 —— 请手动检查该会话目录（否则下次启动 DSH 会报 corrupt session log）',
   'import.vaultBackfillFailed': 'vault 凭据回填失败（不影响导入结果）: {reason}',
   'import.vaultCredentialsFromArchive': '凭据已从备份包内的密文回填（{count} 项）；本机 vault 无 {rel} 镜像属预期（导出时凭据走加密归档，不镜像明文）',
@@ -277,6 +285,8 @@ export const zh = {
   'adapter.credStatusReadFailed': '凭据 {ref} 状态读取失败: {reason}',
   'adapter.settingsNsReadFailed': '设置 namespace {name} 读取失败: {reason}',
   'adapter.dirEmpty': '{type} 目录为空或不存在',
+  'adapter.targetFileBusy':
+    '目标文件被其它进程占用（{reason}）：多为 DSH 正在使用该会话日志。请关闭 DSH 后重试，本次未写入任何字节（{path}）',
   'adapter.linksFollowed': '{type} 分区：已跟随 {count} 个链接目录收集内容（导入时按普通目录还原，链接结构不会重建）',
   'adapter.linksSkipped': '{type} 分区：{count} 个链接被跳过，其内容**未进备份** —— {detail}',
   'adapter.dirsUnreadable': '{type} 分区：{count} 个目录读取失败（权限/竞态），其内容**未进备份** —— {detail}',
@@ -623,6 +633,10 @@ export const en: Record<keyof typeof zh, string> = {
   'export.sessionsWithoutWorkspaces': 'This machine has no workspace record at all, so the sessions were exported on their own: they may not appear under any workspace on the target machine (a session only shows up when a workspace points at its cwd)',
   'export.sessionsWorkspacesUnreadable': 'Could not read the workspace records on this machine, so the owning workspaces are unknown: the sessions were exported on their own and may not show up on the target machine',
   'export.sessionsLimitNoMtime': 'Session log modification times are unavailable, so recency cannot be determined: exporting all sessions instead (no count filter)',
+  'export.sessionsTornTailDropped':
+    'A session log ends with a truncated frame (the file was still being written while exporting) and stayed incomplete after {retries} retries: these {units} sessions are left out of this export (first: {sample}). Better absent than crippled -- the receiving side drops the partial frame entirely, so the events it holds would be lost for good',
+  'export.sessionsTornTailRecovered':
+    'A session log ended with a truncated frame at read time (it was still being appended) and the complete bytes were obtained on re-read: {units} sessions are intact, nothing to do',
   'export.fileSectionSecrets': 'Suspected credential detected in file section {section}: {path}',
 
   // ---------- import: ZIP / integrity / schema ----------
@@ -692,6 +706,10 @@ export const en: Record<keyof typeof zh, string> = {
   'import.sessionRewritten': 'Session {unit}: first-frame cwd rewritten by the path mapping {from} -> {to}, and the session directory relocated to {key}',
   'import.sessionRewriteFailed': 'Session {unit}: first-frame cwd rewrite failed ({reason}); session files and directory left untouched',
   'import.sessionRewriteRolledBack': 'Session {unit}: the first frame was rewritten but the directory could not be relocated ({reason}); the first frame was rolled back to its original value (avoids a corrupt session log on the next start)',
+  'import.sessionReindexFailed':
+    'The log of session {unit} was rewritten/relocated, but refreshing the host session index failed ({reason}): the list still shows the old path and only updates after a DSH restart',
+  'sync.sessionsSidePickDiscard':
+    'The sessions section landed as the whole "{kept}" side: {units} session units from the other side were not merged event by event, so {discardedEvents} events (header included) were discarded (first: {sample})',
   'import.sessionRewriteRollbackFailed': 'Session {unit}: first frame rewritten, directory not relocated ({reason}), and the rollback FAILED -- inspect that session directory manually (DSH will otherwise fail to start with a corrupt session log)',
   'import.vaultBackfillFailed': 'Vault credential backfill failed (import result unaffected): {reason}',
   'import.vaultCredentialsFromArchive': 'Credential values were restored from the encrypted payload in the backup ({count}); the local vault has no {rel} mirror, which is expected (the export carried credentials in the encrypted archive instead of mirroring plaintext)',
@@ -856,6 +874,8 @@ export const en: Record<keyof typeof zh, string> = {
   'adapter.credStatusReadFailed': 'Credential {ref} status read failed: {reason}',
   'adapter.settingsNsReadFailed': 'settings namespace {name} read failed: {reason}',
   'adapter.dirEmpty': '{type} directory is empty or missing',
+  'adapter.targetFileBusy':
+    'The target file is held by another process ({reason}): usually DSH is using that session log. Close DSH and retry; no bytes were written this time ({path})',
   'adapter.linksFollowed': '{type}: followed {count} linked directories (restored as plain directories on import; link structure is not recreated)',
   'adapter.linksSkipped': '{type}: {count} links skipped and their content is NOT in this backup — {detail}',
   'adapter.dirsUnreadable': '{type}: {count} director(ies) could not be read (permissions/race) and their content is NOT in this backup — {detail}',

@@ -56,6 +56,7 @@ import type { PluginRemovalPlan } from './plugin-removals.ts';
 import { gatePluginInstalls, pluginInstallsLanded, projectApplyReport } from './plugin-removals.ts';
 import type { SkippedApplyItem } from './plugin-removals.ts';
 import { OPT_IN_SYNC_SECTIONS } from './sync-selection.ts';
+import { sessionSideOf, sessionSidePickNote } from './session-side-pick.ts';
 import {
   listRemoteSnapshotIndex, planSessionBookkeeping, remoteTombstonesOf, stripTombstonedSessionsInPlace,
 } from './session-tombstones.ts';
@@ -1809,11 +1810,9 @@ export class SyncEngine {
       // 失败已整体回滚：基线未动、本机配置没变 → 不写 pendingMerge（冲突下一轮照旧出现）
       return { ...report, pendingConflicts };
     }
-    return {
-      ...report,
-      warnings: hasPending ? [...report.warnings, pendingMessage] : report.warnings,
-      pendingConflicts,
-    };
+    const note = sessionSidePickNote(sessionSideOf(autoApply), inputs.local['sessions'], inputs.remote['sessions'], this.msg);
+    const extra = [note, hasPending ? pendingMessage : null].filter((row): row is string => row !== null);
+    return { ...report, warnings: [...report.warnings, ...extra], pendingConflicts };
   }
 
   /** P2（2026-11-14 真机事故）：自动同步撞冲突时把分区落成待裁决；实现与为什么见 pending-merge.ts。 */

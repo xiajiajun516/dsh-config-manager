@@ -190,3 +190,54 @@ test('峰值估算：落盘条目只算「一条峰值」，导出侧不加单�
   assert.equal(estimateExportPeakBytes(1000, 400), 1400);
   assert.equal(estimateExportPeakBytes(1000, 0), 1000);
 });
+
+/* ---------------- 阶段 B（审计 F3 / F4）：写回原子性与占用文案 ---------------- */
+
+test('F4：旁路条目写盘走「同目录 tmp + rename」，不留残片、内容逐字节正确', async () => {
+  const dir = await makeTempDir();
+  const bytes = Buffer.alloc(300_000, 7);
+  try {
+    const home = path.join(dir, 'home');
+    await fs.mkdir(home, { recursive: true });
+    const ext = externalFile(dir, bytes);
+    const adapter = new SkillsAdapter();
+    // 目标根用**真实目录**：只有 homeDir 真的存在，applyItem 才走 copyFile 这条旁路
+    const target = makeContext('win32', home);
+    const files = [bundleFile(bytes)];
+    const externalEntries = new Map([['a.bin', { path: ext, size: bytes.length }]]);
+    const ctx = makeImportContext(target, new Map([['skills', { version: 1, files }]]), { externalEntries });
+    const plan = await adapter.analyzeImport({ version: 1, files }, ctx);
+    await adapter.applyItem(plan[0]!, ctx);
+
+    const written = await fs.readFile(path.join(home, 'skills', 'a.bin'));
+    assert.deepEqual(written, bytes, '写出的必须是完整字节');
+    const leftovers = (await fs.readdir(path.join(home, 'skills'))).filter((name) => name.includes('.cm-import-'));
+    assert.deepEqual(leftovers, [], 'tmp 必须被 rename 掉，不许把半截文件留在目录里');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('F3：目标被占用（Windows EPERM）→ 报「被占用」而不是裸 errno，且不写坏原文件', async () => {
+  const dir = await makeTempDir();
+  try {
+    const bytes = Buffer.from('payload');
+    const adapter = new SkillsAdapter();
+    const target = makeContext('win32', '/home/u');
+    const files = [{ relativePath: 'a.bin', data: bytes, contentHash: sha256Hex(bytes) }];
+    const ctx = makeImportContext(target, new Map([['skills', { version: 1, files }]]));
+    const plan = await adapter.analyzeImport({ version: 1, files }, ctx);
+
+    const err = Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    (target.fs as { writeFile: (rel: string, data: Uint8Array) => Promise<void> }).writeFile = async () => {
+      throw err;
+    };
+    await assert.rejects(
+      () => adapter.applyItem(plan[0]!, ctx),
+      /占用/u,
+      '占用必须翻译成用户能动作的文案（关掉 DSH 再重试），不许只抛 operation not permitted',
+    );
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

@@ -128,7 +128,7 @@ import { projectKeyOf, sessionIdKey } from './core/session-select.ts'
 import { PROJECT_KEY_RE, readLogCwdFromBytes, rewriteSessionLogDir } from './utils/session-log.ts'
 import { probeSessionFormats, resolveSessionFormatVersion } from './utils/session-format.ts'
 import { describePatchYamlError, dumpPatchDocument, loadPatchDocument } from './utils/patch-yaml.ts'
-import { atomicCopyFile, atomicWriteFile } from './utils/atomic-write.ts'
+import { atomicCopyFile, atomicWriteFile, writeHostFile } from './utils/atomic-write.ts'
 import { removeTree } from './utils/remove-tree.ts'
 import { isENOENT } from './utils/guards.ts'
 import { EnvironmentLockManager, runWithMutationLock, type MutationLockContext, type MutationLockPort } from './utils/env-lock.ts'
@@ -1493,8 +1493,7 @@ export class DshFileSystemFacade implements FileSystemFacade {
   }
 
   async writeFile(relPath: string, data: Uint8Array): Promise<void> {
-    // 原子写（Phase 1）：同目录 tmp + fsync + rename，覆盖所有经 HostContext.fs 的配置写
-    await atomicWriteFile(this.abs(relPath), data)
+    await writeHostFile(this.abs(relPath), relPath, data)
   }
 
   async exists(relPath: string): Promise<boolean> {
