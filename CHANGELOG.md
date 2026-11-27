@@ -101,6 +101,12 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   Picking a different backup no longer leaves the previous backup's sections and items on screen: choosing a new file clears the old result, so the previous analysis and plan do not leak into the new run.
 - 迁移前咨询不再把本插件自己导出的大备份误判成「阻止执行」：以前会给出「manifest 缺失」「ZIP 路径越界」这类假理由，把一份完好的备份说成损坏。
   The pre-migration consult no longer blocks a large backup this plugin exported itself: it used to report a perfectly good backup as damaged, citing misleading reasons such as "manifest missing" or "path escapes the ZIP".
+- 导入检查遇到包里末尾帧被截断的会话日志时，会明确告诉你是哪些会话单元、共几个文件受了影响，以及有多少条日志因超限或帧头读不出而没能检查；不再默认这些日志是完整的就照着比对。
+  The import check now names the conversations whose session logs end with an unfinished frame, how many files are affected, and how many logs could not be checked because they were over the size limit or had an unreadable frame header — it no longer assumes such logs are complete and compares them as if they were.
+- 读回快照时，「清单说有内容、盘上却读成空」现在直接报错并点出是哪个分区：目录被删空、只剩占位文件、读目录被系统拒绝，都不再被当成「这个分区本来就没有内容」而静默跳过。
+  Reading a snapshot now fails loudly and names the section when the manifest declares content but the disk reads empty: a cleared directory, a directory holding only the placeholder file, or a denied directory read is no longer treated as "this section has nothing" and skipped in silence.
+- 快照里出现符号链接时拒绝读取并说明是哪一层（快照根、分区根，或中间目录被换成链接），避免把快照之外的文件当成同步内容读进来。
+  Snapshots containing symbolic links are now refused with the layer named (snapshot root, section root, or an intermediate directory swapped for a link), so files outside the snapshot can no longer be read in as sync content.
 
 ## [0.12.0] - 2026-11-21
 
