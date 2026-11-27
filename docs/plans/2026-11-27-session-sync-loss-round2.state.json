@@ -617,7 +617,7 @@
       "cmd": "npm test",
       "expect": "新失败为 0（基线 6525 pass / 0 fail / 4 skipped；已知偶发按 R3 隔离重跑取证）",
       "status": "PASS",
-      "measured": "npm test 6576 tests / 6572 pass / 0 fail / 4 skipped，273 s；无新失败，两条已知偶发本轮均未出现"
+      "measured": "HEAD 954e19e2 全量 npm test：6576 tests / 6572 pass / 0 fail / 4 skipped / 275977 ms；两条已知偶发本轮未出现"
     }
   ],
   "auditCloseout": "第 1 轮三名审计全 PASS；第 2 轮 audit-layout-hash FAIL（AL-7 断言恒真 major + AL-8 顺序无守护 + AL-9 gitkeep 盘面无专测）；第 3 轮 FAIL（AL-8 观测面仍不够 + 根级自检文案说不清层）。三条 requiredFix 已由原执行者修完并附变异证据，队长按同批判据复验；audit 轮次达上限，不开第 4 轮。",
@@ -638,7 +638,10 @@
       "consequence": "本提交的 HEAD 上 ⑥ 接线用例（经 Importer.analyzeImport 断言 warnings）会失败：HEAD 的 analyzer.ts 里 sessionTornTailWarning 出现 0 次（工作树 2 次）。",
       "evidence": "git show HEAD:src/core/analyzer.ts | grep -c sessionTornTailWarning → 0；grep -c src/core/analyzer.ts → 2",
       "howToClose": "待该会话提交 src/core/analyzer.ts 后，HEAD 自动含接线；核验命令：git show HEAD:src/core/analyzer.ts | grep -c sessionTornTailWarning 应为 2，且 node --test src/core/session-torn-warning.test.ts 全绿（16 条）。",
-      "owner": "另一会话（非本任务）"
+      "owner": "另一会话（非本任务）",
+      "closedBy": "954e19e2（另一会话提交 src/core/analyzer.ts，本提交的接线随之进入 HEAD）",
+      "status": "CLOSED",
+      "verifiedOn": "HEAD 954e19e2：git show HEAD:src/core/analyzer.ts | grep -c sessionTornTailWarning = 2；node --test src/core/session-torn-warning.test.ts = 16 pass；npm test 6576/6572/0/4"
     }
   }
 }
