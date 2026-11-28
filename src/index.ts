@@ -178,7 +178,7 @@ import { parseGitHubRepoUrl } from './market/repo-url.ts'
 import { StarCache } from './market/star-cache.ts'
 import { createConfiguredSecretScanner, type ConfiguredSecretPatterns } from './security/secret-scanner.ts'
 import { createTtlAsyncCache } from './utils/ttl-cache.ts'
-import { isFileSection, SECTION_IDS } from './schema/config.ts'; import { riskTierOf } from './sync/risk.ts'; import { isAutoSyncEligible, type SectionRiskTier } from './sync/auto-apply-sections.ts'  // 体量棘轮（3796）只剩 1 行余量：新 import 一律并入本行，别新起一行
+import { isFileSection, SECTION_IDS } from './schema/config.ts'; import { buildSyncSectionCatalog } from './schema/section-catalog.ts'; import { type SectionRiskTier } from './sync/auto-apply-sections.ts'  // 体量棘轮（3796）只剩 1 行余量：新 import 一律并入本行，别新起一行
 import { stringifyJsonSafe } from './utils/json.ts'
 import type { SectionId } from './schema/types.ts'
 import { isSameOrChild } from './utils/paths.ts'
@@ -205,7 +205,7 @@ export const name = 'config-manager'
 export const inject = ['settings', 'credentials']
 
 /** Plugin version, kept in sync with package.json ("version"). */
-export const PLUGIN_VERSION = '0.13.0'
+export const PLUGIN_VERSION = '0.14.0'
 
 /** Plugin own package name — excluded from its own exported plugins list. */
 const PLUGIN_NAME = 'dsh-config-manager'
@@ -2171,9 +2171,7 @@ function makeRoutes(deps: RoutesDeps): {
   /** 可同步分区目录（status 回填 UI「同步分区」勾选列表）。
    *  只含 portable + 显式可选项（OPT_IN_SYNC_SECTIONS，当前 mcp / workspaces / sessions）——
    *  后者是 deviceSpecific，UI 必须显示设备相关徽章，且只有用户主动勾选才进同步通道。 */
-  const syncSectionCatalog = adapters
-    .filter((a) => a.portability === 'portable' || OPT_IN_SYNC_SECTIONS.includes(a.id))
-    .map((a) => ({ id: a.id, displayName: a.displayName, portability: a.portability, defaultIncluded: a.defaultIncluded, riskTier: riskTierOf(a.id) ?? 'high', autoSyncEligible: isAutoSyncEligible(a.id) }))
+  const syncSectionCatalog = buildSyncSectionCatalog(adapters)
 
   // limits 由调用方决定：备份包传 BUNDLE_ZIP_LIMITS（2 GiB），市场包 / 外部来源 dry-run 不传 ⇒ DEFAULT
   const makeImporter = (limits?: ZipSafetyLimits): Importer => new Importer({

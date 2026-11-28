@@ -132,9 +132,10 @@ test('A3：push 带附件白名单 → 新机器 pull/preview 看到 1 条 → a
     assert.equal(await bob.fs.exists(OBJ_HOME), false, 'pull 只读：目标 home 此时还不该有该对象');
 
     // ③ 三方合并面：bob 本机库为空（白名单为空 ⇒ files: []），远端 1 条 ⇒ 该分区必有决策。
-    //    分类结果不钉具体值：本机空库曾被判 useRemote（本趟实测），T4 在飞的 adapter 形态变更前曾判
-    //    conflict —— 两条分支都只会落地远端文件，且 D6「内容寻址分区按 relativePath 并集」仍未落地
-    //    （merge 侧无该分支，也不在 T2 写作用域），所以这里只钉「有决策」。
+    //    D6 已落地（`merge.ts` 的 ⓠ 内容寻址分支）：attachments 按 relativePath 逐文件并集，不传播删除、
+    //    不看祖先；本机空集并上远端 1 条恰等于远端 ⇒ 按 `hashSection(merged) === h.remote` 判 useRemote。
+    //    这里仍只钉「有决策 + 落地」而不钉死分类：将来并集改成报 merge 也照样落地同一份文件，
+    //    钉死分类只会让测试跟实现的内部分类对账打架。
     const merged = await engineB.merge({ snapshotId: 'sync-att' });
     const attachSection = merged.sections.find((s) => s.id === 'attachments');
     assert.ok(attachSection !== undefined, 'merge 结果必须含 attachments 分区');
