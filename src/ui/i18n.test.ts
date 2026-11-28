@@ -201,6 +201,10 @@ test('i18n-08 英文字典不留 (s)/(ies) 括号式复数（今日起由 plural
 // 回落链（2026-11-28，审计 A3-1）：线上两本字典键集相等（554=554），上面 8 条用的全是「目标字典里真实存在」
 // 的键 ⇒ `dict 缺键 / fallback 有键`、`zh 侧 fallback === undefined` 这两个中间态从未被制造。
 // 这里临时从 uiEn 摘掉一个两本字典都有的键，finally 必恢复：不新增导出、不改生产代码。
+// ⚠ 同步窗口约束（A3 复查）：窗口内禁 await / 禁 async、禁把 delete 提到 hook 或模块顶层 —— 安全性依赖
+// 「同步执行 + 文件级进程隔离」；一旦窗口内 yield，--test-isolation=none（或将来本文件加 {concurrency:true}）
+// 就会读到缺键，i18n-08 只静默少扫一个键（只降覆盖、不报错）。断言 4 兼钉「finally 已恢复」；断言 2 是
+// 记录性断言、非承重（窗口里 uiEn 也缺该键，两种变异都不红），别以为它守住了 zh 侧方向。
 test('i18n-09 回落链：en 缺键回落 zh、zh 侧不回落到 en、双缺回落键名', () => {
   const key = 'commonClose';
   const saved = uiEn[key];
