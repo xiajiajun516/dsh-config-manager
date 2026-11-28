@@ -30,4 +30,23 @@ test('access-mode: isAccessModeCode 只认三码', () => {
   for (const value of ['loopback', '', null, undefined, 0, {}, []]) {
     assert.equal(isAccessModeCode(value), false, `${JSON.stringify(value) ?? String(value)} → false`);
   }
+
+  // 守的是「**不多认**」，不是「认得」：
+  // 上面只证明三码命中、垃圾串不命中，扔一个「长得像的第四个码」进去仍然全绿。
+  // 这里逐个候选从 `isAccessModeCode` 出口观测 —— `ACCESS_MODE_CODES` 是私有常量（未导出），
+  // 没法在文件内直接读长度/成员，只能靠「四个候选 → true/false/false/false」把它的边界钉住。
+  // 谁往那个数组里加第四个码（如 'admin-bypass'），这条立刻变红：客户端按这三码换文案，
+  // 多认一个码等于把新语义静默塞进既有 UI 分支。
+  const candidates = [
+    ['loopback-only', true],
+    ['untrusted-authority', true],
+    ['browser-session', true],
+    ['admin-bypass', false],
+    // 大小写也是契约的一部分：宿主与浏览器必须认得同一串字面量
+    ['LOOPBACK-ONLY', false],
+  ] as const;
+  for (const [value, expected] of candidates) {
+    assert.equal(isAccessModeCode(value), expected, `${value} → ${expected}`);
+  }
+  assert.equal(isAccessModeCode('admin-bypass'), false, '第四个码不得被认成访问方式拒绝');
 });

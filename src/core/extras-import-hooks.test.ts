@@ -129,6 +129,29 @@ test('extras: 无 extras 时返回空数组且不告警', () => {
   assert.equal(messages.length, 0, '非 extras 导入不得新增告警');
 });
 
+test('extras: 只有 extrasSkipped 也出告警（逐条 path/bytes/reason）', () => {
+  const { log, messages } = logSpy();
+  const lines = extrasGapLines({
+    plan: emptyPlan(), // 没有任何 extras 计划项
+    manifest: {
+      extrasSkipped: [{ path: '/home/u/notes.txt', bytes: 4096, reason: 'overlong' }],
+    } as Manifest,
+    archive: archiveOf({}), // 包里也没有链接载体：唯一线索就是 extrasSkipped
+    msg,
+    log,
+  });
+
+  // 「包没带走」不只由计划项体现：只有 extrasSkipped 时也必须有且仅有一行。
+  // 期望串按实现真实结构拼（容器 `因预算 / 超长未随包带走：{path}（{bytes} 字节，原因 {reason}）`，
+  // bytes 由实现转成字符串），逐字比对才能同时钉住「恰好 1 行」与「三个字段都在」。
+  assert.deepEqual(
+    lines,
+    [msg('core.gaps.skipped.extras', { path: '/home/u/notes.txt', bytes: '4096', reason: 'overlong' })],
+    '只有 extrasSkipped 也必须出告警，且恰好一行',
+  );
+  assert.equal(messages.length, 0, '这是信息性缺口，不是 warn');
+});
+
 test('extras: symlinks 载体损坏 → 两条 warn 且按 null 继续', () => {
   const { log, messages } = logSpy();
   const broken = '{ not json';

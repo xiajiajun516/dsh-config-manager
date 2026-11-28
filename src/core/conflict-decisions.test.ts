@@ -83,4 +83,31 @@ test('conflict: 决议与策略的映射表', () => {
   assert.equal(skipped.kind, 'Skip');
   assert.equal(skipped.severity, 'info');
   assert.ok(skipped.detail?.includes(msg('import.conflictSkipExisting')), `实际：${skipped.detail ?? ''}`);
+
+  // 决议优先于策略：**同时**给逐项决议与全局策略时，决议必须赢（策略只在无决议时兜底）。
+  // 上面每条用例都只给其中一项，所以把策略分支挪到决议分支之前仍然全绿 —— 这两条才钉住顺序。
+  const keptOverReplace = applyItemResolution(
+    item,
+    decisions({ strategy: 'replace', resolutions: { [item.id]: 'keepCurrent' } }),
+    msg,
+  );
+  assert.equal(keptOverReplace.kind, 'Skip', 'keepCurrent 不得被 replace 策略抢走');
+  assert.ok(
+    keptOverReplace.detail?.includes(msg('import.conflictKeepCurrent')),
+    `实际：${keptOverReplace.detail ?? ''}`,
+  );
+  assert.equal(
+    keptOverReplace.detail?.includes(msg('import.conflictReplace')),
+    false,
+    '被决议接管后不得再叠加策略文案（否则报告两种结论并存）',
+  );
+
+  const importedOverSkip = applyItemResolution(
+    item,
+    decisions({ strategy: 'skipExisting', resolutions: { [item.id]: 'useImported' } }),
+    msg,
+  );
+  assert.equal(importedOverSkip.kind, 'Update', 'useImported 不得被 skipExisting 策略抢走');
+  assert.equal(importedOverSkip.conflict?.decidedBy, 'item', '来源必须记为逐项决策');
+  assert.deepEqual(importedOverSkip.conflict, { itemId: item.id, resolution: 'useImported', decidedBy: 'item' });
 });
