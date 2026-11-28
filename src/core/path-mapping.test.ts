@@ -34,7 +34,7 @@ test('path-mapping: 规则按声明序链式应用且反斜杠归一', () => {
 
 test('path-mapping: 部分段命中不算映射', () => {
   // 段边界：'/app/x' 的字符串前缀是 '/a'，但 '/a' 不是一个完整段 → 不改写。
-  // 段边界判定本体在 src/utils/paths.ts（另有 src/utils/paths.test.ts:60 覆盖该行为），
+  // 段边界判定本体在 src/utils/paths.ts（另有 src/utils/paths.test.ts:60-61 覆盖该行为），
   // 本用例从 applyPathMapping 出口钉住它，防止上游把段边界判成 startsWith。
   assert.equal(
     applyPathMapping('/app/x', [{ oldPrefix: '/a', newPrefix: '/z' }]),
