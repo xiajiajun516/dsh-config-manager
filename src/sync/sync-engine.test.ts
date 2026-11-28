@@ -4226,6 +4226,31 @@ function applyPlanIncludingPlugins(plan: Awaited<ReturnType<SyncEngine['merge']>
   };
 }
 
+test('需求 2 / FE-4：整轮失败时绝不执行破坏性插件删除（uninstall 零调用）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-apply-no-removal-'));
+  try {
+    const { ctx, engine, mock } = await arrangeRemoteDeletedPlugin({ tmp, engineExtra: { deletePlugins: true } });
+    const plan = await engine.merge();
+    // 整轮结构上失败：整体回滚、executed 为空 ⇒ 本轮一个分区都没证明落地
+    mock.executeImpl = async () => ({
+      ok: false,
+      executed: [],
+      needsRestart: false,
+      missingSecrets: [],
+      warnings: [],
+      rollback: { full: true, restored: [], failed: [] },
+      snapshotId: null,
+    });
+    const report = await engine.applyMergePlan(applyPlanIncludingPlugins(plan), { rollbackOnError: false });
+    assert.equal(report.ok, false, '整轮失败必须如实报失败：' + report.warnings.join(' | '));
+    assert.equal(ctx.plugins.lastUninstalled, undefined, '失败轮次绝不卸载插件（uninstall 零调用）');
+    assert.equal(ctx.plugins.installed.has(GONE_PLUGIN), true, '本机插件必须原样留着');
+    assert.deepEqual(report.pluginRemovals, undefined, '失败轮次报告不得列删除项');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
 test('issue #132: 开关开 + 祖先有远端无 → 卸载插件，报告给出重装目标', async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-132-remove-'));
   try {
@@ -5208,5 +5233,221 @@ test('preview-state-read-no-fabricated-count: 读失败路径不编造 remoteSna
   } finally {
     await fs.rm(broken, { recursive: true, force: true });
     await fs.rm(healthy, { recursive: true, force: true });
+  }
+});
+
+/*
+ * 需求 2（rollbackOnError:false）：引擎级接线 —— 判据 / 报告 / 基线 / 上行 四件事一次钉住。
+ *
+ * 关键前提：`analyzer.ts` 的正常出口是 `ok: !keptPartial`，硬失败只在 `rollbackOnError` 为真时
+ * 才把 `ok` 改写成 false（那里会整体回滚）。所以关闭回滚后**返回体仍是 `ok:true`**，引擎必须自己
+ * 从 `executed` 派生「这一轮有分区写坏了」——否则部分落地永远不触发，基线照旧推进（本票要修的伤）。
+ *
+ * 故意让 mock 报 `ok:true`：若引擎错误地按 `!result.ok` 判 partial，本用例会红。
+ */
+test('需求 2：rollbackOnError:false + 一个分区写坏 ⇒ ok:false、applied 只剩干净分区、unlanded 落盘且不进上行', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-apply-partial-'));
+  const localDir = path.join(tmp, 'snapshots');
+  try {
+    const ctx = makeContext('win32', 'C:\\\\Users\\\\alice');
+    seedSource(ctx);
+    await ctx.fs.writeFile('skills/coding.md', Buffer.from('# old\n', 'utf8'));
+    const transport = new MemSyncTransport();
+    const mock = new MockImporter();
+    // 计划侧：两个分区各一项，kind 都不是 'Error'（预判阻断项不算「真失败」）
+    mock.createPlanImpl = async () => ({
+      items: [
+        { id: 'settings:a', kind: 'Update', adapter: 'settings', description: 'settings', severity: 'info' },
+        { id: 'skills:coding.md', kind: 'Update', adapter: 'skills', target: { adapter: 'skills', ref: 'coding.md' }, description: 'skills', severity: 'info' },
+      ],
+      globalStrategy: 'merge',
+      pathMappings: [],
+      missingSecrets: [],
+      needsRestart: false,
+      estimatedActions: { settings: 1, skills: 1 } as Record<string, number>,
+    });
+    // 执行侧：settings 落地、skills 的 applyItem 抛错 —— 但 ok 仍是 true（真实 analyzer 的行为）
+    mock.executeImpl = async () => ({
+      ok: true,
+      executed: [
+        { itemId: 'settings:a', status: 'ok' },
+        { itemId: 'skills:coding.md', status: 'failed', message: 'applyItem threw: EACCES' },
+      ],
+      executedSectionIds: new Map([['settings:a', 'settings'], ['skills:coding.md', 'skills']]),
+      needsRestart: false,
+      missingSecrets: [],
+      warnings: [],
+      rollback: null,
+      snapshotId: null,
+    });
+    const engine = makeEngineWithMockImporter({
+      ctx, transport, stateDir: tmp, localSnapshotsDir: localDir, mockImporter: mock,
+    });
+    // 基线哨兵：partial 轮次一个字节都不许动（撞了就说明 recordBaseline 被误调）
+    const initial = await loadSyncState(tmp);
+    await saveSyncState(tmp, {
+      ...initial,
+      lastSnapshotId: 'sync-sentinel',
+      sections: {
+        settings: { hash: 'HASH_SETTINGS_BEFORE', updatedAt: '2026-01-01T00:00:00.000Z' },
+        skills: { hash: 'HASH_SKILLS_BEFORE', updatedAt: '2026-01-01T00:00:00.000Z' },
+      },
+    });
+    const apply: SyncApplyPlan = {
+      autoApply: [
+        {
+          id: 'settings',
+          decision: 'useRemote',
+          conflicts: [],
+          merged: { version: 1, namespaces: { general: { value: { theme: 'light' }, revision: 5, secrets: [] } } },
+        },
+        {
+          id: 'skills',
+          decision: 'useRemote',
+          conflicts: [],
+          merged: {
+            version: 1,
+            files: [{ relativePath: 'coding.md', data: new TextEncoder().encode('# new\n'), contentHash: '' }],
+          } as unknown as SectionData,
+        },
+      ],
+      review: [],
+      skipped: [],
+    };
+
+    const report = await engine.applyMergePlan(apply, { rollbackOnError: false });
+
+    // ① 判据与报告：ok 由 executed 派生，applied 只留干净分区，unlanded 上报
+    assert.equal(report.ok, false, '有分区写坏 ⇒ ok:false（不得因为 analyzer 的 ok:true 而冒充成功）');
+    assert.deepEqual(report.applied, ['settings'], '只有干净落地的分区可以上行');
+    assert.deepEqual(report.unlandedSections, ['skills'], '写坏的分区必须进报告（与写盘同一份）');
+    assert.deepEqual(
+      (report.ineffective ?? []).map((i) => [i.itemId, i.sectionId]),
+      [['skills:coding.md', 'skills']],
+      '报告只说可归属的失败项（供界面按分区展示）',
+    );
+    assert.equal(report.rolledBack, false, '提出部分落地 ≠ 整体回滚');
+    assert.notEqual(report.restoreId, '', 'restoreId 仍要给（可一键回滚到执行前）');
+    assert.equal(report.review.length, 0, '分区级裁决把叶级差异都裁掉了，待裁决面为空');
+
+    // ② 基线不动：lastSnapshotId 与 sections 哈希逐字保持哨兵值
+    const state = await loadSyncState(tmp);
+    assert.equal(state.lastSnapshotId, 'sync-sentinel', 'partial 轮次绝不推进基线');
+    assert.equal(state.sections['settings']?.hash, 'HASH_SETTINGS_BEFORE');
+    assert.equal(state.sections['skills']?.hash, 'HASH_SKILLS_BEFORE');
+    assert.deepEqual(state.unlandedSections, ['skills'], '落盘与报告必须是同一次计算');
+    // 干净落地分区必须被摘（FE-1 裁决：一半摘、一半留）
+    assert.equal(state.applyingSections?.includes('settings'), false, '干净落地分区应摘标记');
+    // 未落地分区必须保留（失败侧只许摘已证明落地的）
+    assert.ok(state.applyingSections?.includes('skills'), '未落地分区应保留标记');
+
+    // ③ 上行集合：未落地分区绝不进本轮推送目标（force 也不解除）
+    const preview = await engine.previewPush({});
+    const targets = preview.sections.map((s) => s.section);
+    assert.ok(targets.includes('settings'), '干净分区照旧可上行：' + targets.join(','));
+    assert.equal(targets.includes('skills'), false, '未落地分区绝不进上行集合：' + targets.join(','));
+    // ④ restoreId 必须指向「申请前」真正落盘的那份回滚快照（不是编造的字符串）
+    const snapDirs = await fs.readdir(path.join(tmp, 'snapshots'));
+    assert.ok(snapDirs.includes(report.restoreId), 'restoreId 必须是申请前的快照 id：' + snapDirs.join(','));
+    // ⑤ 反向断言：精确失败路径（知道哪一块脏）不得冒用「结果不可证」那条告警
+    assert.equal(
+      report.warnings.some((w) => w.includes('本轮应用结果不可证')),
+      false,
+      '精确失败路径不得出现 unproven 告警：' + JSON.stringify(report.warnings),
+    );
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+/*
+ * fail-closed 的引擎级接线：`ok:false` 但**没有任何可归属的失败项** = 整体回滚 / 取消+保留
+ * （真实 analyzer 的 `cancelled` 出口）。此时证不出哪一块脏 ⇒ 本轮一个都不许上行、既有扣留一个
+ * 都不许清除，并且必须给一条和「部分成功」区分得开的告警（用户看到的 ok:false 不等于「部分落地」）。
+ */
+test('需求 2 fail-closed：ok:false 且无可归属失败 ⇒ applied 为空、全部分区记 unlanded、带可区分告警', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-apply-unproven-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\\\Users\\\\alice');
+    seedSource(ctx);
+    await ctx.fs.writeFile('skills/coding.md', Buffer.from('# old\n', 'utf8'));
+    const mock = new MockImporter();
+    mock.createPlanImpl = async () => ({
+      items: [
+        { id: 'settings:a', kind: 'Update', adapter: 'settings', description: 'settings', severity: 'info' },
+        { id: 'skills:coding.md', kind: 'Update', adapter: 'skills', target: { adapter: 'skills', ref: 'coding.md' }, description: 'skills', severity: 'info' },
+      ],
+      globalStrategy: 'merge',
+      pathMappings: [],
+      missingSecrets: [],
+      needsRestart: false,
+      estimatedActions: { settings: 1, skills: 1 } as Record<string, number>,
+    });
+    // settings 写成功了、随后整轮回滚/取消保留 —— executed 里没有任何 status:'failed'
+    mock.executeImpl = async () => ({
+      ok: false,
+      executed: [{ itemId: 'settings:a', status: 'ok' }],
+      executedSectionIds: new Map([['settings:a', 'settings']]),
+      needsRestart: false,
+      missingSecrets: [],
+      warnings: [],
+      rollback: null,
+      snapshotId: null,
+    });
+    const engine = makeEngineWithMockImporter({ ctx, transport: new MemSyncTransport(), stateDir: tmp, mockImporter: mock });
+    const initial = await loadSyncState(tmp);
+    await saveSyncState(tmp, {
+      ...initial,
+      lastSnapshotId: 'sync-sentinel',
+      sections: { settings: { hash: 'HASH_SETTINGS_BEFORE', updatedAt: '2026-01-01T00:00:00.000Z' } },
+    });
+    const plan: SyncApplyPlan = {
+      autoApply: [
+        { id: 'settings', decision: 'useRemote', conflicts: [], merged: { version: 1, namespaces: { general: { value: { theme: 'light' }, revision: 5, secrets: [] } } } },
+        {
+          id: 'skills',
+          decision: 'useRemote',
+          conflicts: [],
+          merged: { version: 1, files: [{ relativePath: 'coding.md', data: new TextEncoder().encode('# new\n'), contentHash: '' }] } as unknown as SectionData,
+        },
+      ],
+      review: [],
+      skipped: [],
+    };
+
+    const report = await engine.applyMergePlan(plan, { rollbackOnError: false });
+
+    assert.equal(report.ok, false, '结构上失败 ⇒ ok:false');
+    assert.deepEqual(report.applied, [], '不知道写了什么 ⇒ 一个分区都不许算「已落地」');
+    assert.deepEqual(report.unlandedSections, ['settings', 'skills'], '本轮 applied 全扣（宁可多扣，不许推错）');
+    assert.ok(
+      report.warnings.some((w) => w.includes('全部记为未落地')),
+      '必须带可区分的告警（不能只靠 ok:false 让用户以为是「部分成功」）：' + JSON.stringify(report.warnings),
+    );
+    const state = await loadSyncState(tmp);
+    assert.equal(state.lastSnapshotId, 'sync-sentinel', '证不出落地 ⇒ 绝不推进基线');
+    assert.equal(state.sections['settings']?.hash, 'HASH_SETTINGS_BEFORE');
+    assert.deepEqual(state.unlandedSections, ['settings', 'skills']);
+    // ④ restoreId 指向申请前真正落盘的那份回滚快照
+    assert.notEqual(report.restoreId, '', 'restoreId 必须给出（可一键回滚）');
+    const snapDirs = await fs.readdir(path.join(tmp, 'snapshots'));
+    assert.ok(snapDirs.includes(report.restoreId), 'restoreId 必须等于申请前的快照 id：' + snapDirs.join(','));
+    // ⑤ 扣留面完整：unlanded 里的**每一个**分区都不在推送目标里（不只 skills）
+    const preview = await engine.previewPush({});
+    assert.equal(preview.ok, true, '预览必须真的跑通（ok:false 时 sections 恒空，扣留断言就成了假绿）');
+    const targets = preview.sections.map((s) => s.section);
+    assert.equal((report.unlandedSections ?? []).length, 2, '本轮两个分区都必须被扣住（扣留面不许漏）');
+    for (const held of report.unlandedSections ?? []) {
+      assert.equal(targets.includes(held), false, `未落地分区 ${held} 绝不进上行集合：` + targets.join(','));
+    }
+    // ⑥ 占位项不得污染报告
+    assert.deepEqual(report.ineffective ?? [], [], '不可归属的占位项绝不进报告');
+    assert.equal(
+      (report.ineffective ?? []).some((i) => i.adapter === 'apply'),
+      false,
+      '占位项的 adapter 不得泄漏到报告',
+    );
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
   }
 });

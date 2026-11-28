@@ -63,6 +63,16 @@ export interface ClassifyOptions {
    * high 在类型层面就被排除 —— 那不是「配置项」，是安全边界。
    */
   maxAutoTier?: 'low' | 'medium';
+  /**
+   * 「自动应用分区白名单」（用户在界面上逐条勾选的，缺省 undefined = 不看白名单）。
+   *
+   * 给了就**只看这份名单**：名单内的分区自动应用（medium 也放行），名单外的一律进 review；
+   * `maxAutoTier` 在这种情况下不再参与判断 —— 逐条勾选是比「等级阈值」更强的用户意图。
+   * 未注册分区仍在前面「先过注册表」那道被拦成 review，白名单放不行它。
+   *
+   * 缺省 undefined 时行为与引入本字段前**逐字一致**（只看 maxAutoTier）。
+   */
+  autoApplySections?: readonly SectionId[];
 }
 
 /** 风险等级序（用于「等级 ≤ 阈值」比较；high 永不满足自动应用，因为阈值上限就是 medium）。 */
@@ -83,12 +93,17 @@ export interface SyncApplyPlan {
 /**
  * 按风险等级 + firstSync 标志将 MergePlan 分流到三组。
  * 纯函数：相同输入 → 相同输出；不读 fs、不发网络。
+ *
+ * 判定顺序（前者优先，命中即 continue）：skip → conflict → firstSync →
+ * **autoApplySections 白名单**（给了就压过等级阈值）→ maxAutoTier 等级阈值。
  */
 export function classifyMergePlan(plan: MergePlan, opts: ClassifyOptions): SyncApplyPlan {
   const autoApply: MergeSectionResult[] = [];
   const review: MergeSectionResult[] = [];
   const skipped: MergeSectionResult[] = [];
   const maxAutoTier = opts.maxAutoTier ?? 'low';
+  // undefined（缺省）⇒ null = 完全不看白名单，走原来的等级分流（回归红线：旧行为逐字不变）
+  const autoApplySections = opts.autoApplySections === undefined ? null : new Set(opts.autoApplySections);
   for (const r of plan.sections) {
     // 跳过：决策为 skip（远端缺且本地未改 / 完全无变化）
     if (r.decision === 'skip') {
@@ -109,6 +124,15 @@ export function classifyMergePlan(plan: MergePlan, opts: ClassifyOptions): SyncA
     const tier = riskTierOf(r.id);
     if (tier === undefined) {
       review.push(r);
+      continue;
+    }
+    // 白名单优先于等级阈值：给了名单就只看名单（名单内 → 自动应用，其余 → 待审）
+    if (autoApplySections !== null) {
+      if (autoApplySections.has(r.id)) {
+        autoApply.push(r);
+      } else {
+        review.push(r);
+      }
       continue;
     }
     if (tierWithinAutoApply(tier, maxAutoTier)) {

@@ -175,8 +175,8 @@ export interface SyncStoreSlice {
   loadError: string | null
 }
 
-/** 同步视图的进行中操作标记（与 SyncUiState.busy 同形状；无 busy 时为空闲）。 */
-export type SyncBusyState = 'sync' | 'push' | 'pull' | 'rollback' | null
+/** 同步视图的进行中操作标记（与 SyncUiState.busy 同形状；`retry` = 只有「未落地重试」在飞，语义上**不是**一键同步；无 busy 时为空闲）。 */
+export type SyncBusyState = 'sync' | 'push' | 'pull' | 'rollback' | 'retry' | null
 
 /**
  * 一键同步差异确认的单条决策（非敏感；resolution 仅在 Conflict 项已解决时存在）。

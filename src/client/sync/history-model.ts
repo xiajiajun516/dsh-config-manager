@@ -105,6 +105,14 @@ export function skipReasonKey(reason: string | undefined): SyncKey | null {
     case 'all-conflicted': return 'history.autosyncReasonAllConflicted';
     // issue 152：全被「上一轮没落地」扣下 —— 同样零上传，但处置方向是「重新合并至干净落地」，不是裁决冲突
     case 'all-unlanded': return 'history.autosyncReasonAllUnlanded';
+    // 审计 AC2-5：宿主 scheduler 已写 skipReason:'unlanded'（本轮有分区没落地 ⇒ 扣下不上行），
+    // 此前没有映射 ⇒ 界面把真实原因渲染成「未知」。与 'all-unlanded'（上一轮遗留）不是同一件事。
+    case 'unlanded': return 'history.autosyncReasonUnlanded';
+    // FC-1：宿主真回传的两类「没真跑」原因（`autosync-scheduler.ts:733/736`，`routes/sync.ts:1288`
+    // 的注释也写明「前端据此说清『未开启』『已在跑』」）。此前无映射 ⇒ toast 落到「未知」、历史行露裸码。
+    // `disabled` 尤其常见：未落地行的「立即重试」**不要求**自动同步已开启，那正是它的典型落点。
+    case 'disabled': return 'history.autosyncReasonDisabled';
+    case 'running': return 'history.autosyncReasonRunning';
     // issue：宿主此前把分类锁判定（LOCKED/STALE/UNKNOWN/SAFE MODE）一律落成 'mutation-locked'，
     // 客户端只能写一句「被占用或残留」——真机上 locks 目录是空的，这句把排查方向带偏（用户实测反馈）。
     // 现在宿主按 lockSkipToken() 分档发 token，一类一个文案 + 一个处置方向；旧 token 仍认。

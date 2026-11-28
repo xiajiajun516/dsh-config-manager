@@ -47,6 +47,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   The import result page now ends with an "still outstanding" list naming what needs a restart, credentials to re-enter, external tools and plugins to install by hand, and items only partially covered or already present on this machine; when anything is outstanding, "All done — nothing else to handle" no longer appears.
 - 同步设置新增「恢复时安装/升级插件」（默认开启）：关掉后应用远端配置只写配置、不装插件，插件分区照常恢复，插件环境留给你之后自己装；开着时安装成功会提示需要重启 DSH 才生效。
   Sync settings gain "install/upgrade plugins on restore" (on by default): switching it off writes the config without touching the plugin environment — the plugins section is still restored and you install the plugin environment yourself afterwards — while leaving it on says a DSH restart is still needed once the install succeeds.
+- 同步设置新增「失败时整体回滚」（默认开启）：关掉后自动同步里某个分区写入失败不再让整轮白做 —— 只有失败的分区整块记为「未落地」（不推进基线、绝不上行，下次同步自动重试），其余分区照常落地并推送；通道卡上会写「N 个分区未落地 · 查看」，可就地点「立即重试一次」。手动「一键同步」不受这个开关影响，仍是整笔回滚。
+  Sync settings gain "Roll back on failure" (on by default): switching it off stops one failed section from making the whole automatic run a write-off — only the failed sections are recorded as not landed (the baseline does not advance and they are never pushed, and the next sync retries them), while the rest land and push normally; the channel card then shows "N sections not landed · View" with a one-click "Retry once now". A manual one-click sync is unaffected and still rolls the whole run back.
 
 ### 🔧 变更 · Changed
 
@@ -60,6 +62,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   Large imports no longer hold the whole archive and its entries in memory: entries above 64 MiB — session logs included — are streamed to temporary files and removed when the import ends, so a bundle with one 2 GiB session log peaks below 0.6 GiB instead of ~8.5 GiB.
 - 导入大备份明显更快：逐分区比对不再把整包重复解压一遍，条目查找也从逐条线性扫描改成索引，导入期间最长的那次界面卡顿从接近 1 秒降到 0.2 秒左右。
   Importing a large backup is noticeably faster: per-section comparison no longer re-inflates the whole archive and entry lookup uses an index instead of a linear scan, cutting the longest UI stall during an import from just under a second to around 0.2s.
+- 自动应用的范围不再只有「仅低风险分区 / 含 plugins 与 mcp」两档：改成点开「自动应用分区」逐个分区勾选，每行标着低风险或中风险，没在「同步内容」里放行的分区置灰点不了并说明要先勾它，全选与全不选一键到位；一个都不勾就等于远端改动一律停下等你手动合并，还没设置过白名单时仍按原来的风险等级自动应用。
+  Auto-apply scope is no longer a two-option dropdown ("low-risk sections only" / "include plugins and MCP"): opening "Auto-apply sections" now lets you check sections one by one — each row carries its low or medium risk label, sections not allowed under "Sync content" are greyed out and say to check that section first, and select-all / select-none are one click. Checking nothing means every remote change waits for you to merge by hand, and until you save a whitelist the old risk tier still decides.
 
 ### 🐛 修复 · Fixed
 

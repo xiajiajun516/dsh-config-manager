@@ -259,7 +259,7 @@ git 通道在**同一次提交**里额外维护 `<subdir>/latest/`：当前最�
 |---|---|---|
 | push 成功 | → 本次快照 id | 同时写 `ancestorId`（未加密时）与各分区 hash |
 | push 被前置检查拒绝 | **不动** | 不 upload、不改 `sections`/`lastSyncAt` |
-| apply/合并**失败**（含整体回滚） | **不动** | 失败不是「部分成功」 |
+| apply/合并**失败**（含整体回滚；含关闭「失败时整体回滚」后的分区级部分落地） | **不动** | 失败不是「部分成功」。唯一例外见 §7.3.1「第二个来源」：干净分区照常落地并随本轮上行按上一条「push 成功」只记自己的 hash，失败分区整块未落地，**远端指针本身仍不动** |
 | apply/合并成功但**仍有未裁决冲突**（或用户 `action='skip'`） | **不动**，并写 `pendingMerge` | 未裁决冲突下一轮必须重新出现，绝不静默丢一侧改动 |
 | 全部裁决完且应用成功 | → 本次远端快照 id，清空 `pendingMerge` | |
 | push 有分区仍在等裁决、或上一轮未落地（unlanded，见 §7.3.1）（`skipSections` 扣下 ∪ 恒扣） | **只记已推分区**，被扣分区保持原 hash | 被扣分区不算「已同步」，下一轮照旧需要裁决；若此前远端已推进且 `pendingMerge.remoteSnapshotId === latest`，仅允许带 `skipSections` 且有非扣下本地改动时推上去：新快照原样保留远端已改动但未裁决/未修改的分区，本地仅推进已推分区 hash，祖先副本保留原未推送分区的共同祖先，`pendingMerge.remoteSnapshotId` 同步更新为新快照 id（保留原 `since`）。**未落地分区同样「不算已同步」，但原因不是待裁决**：不进隔离分支（隔离只吃冲突类），清空条件只有「本轮 applied 且本轮无未生效项」 |
@@ -307,6 +307,12 @@ applied —— 若没有任何地方单独记住「这一块没真的落地」�
   内容 = 上一轮 **applied 但仍有未生效项**的分区。判据只认 `ImportIneffectiveItem.sectionId`（真分区 id，
   `unlanded.ts` 的 `ineffectiveSectionsOf`）：`adapter` 是展示串（插件项取到 `'plugin'`，不是 `'plugins'`），**绝不**用它派生分区；
   用户主动 `skipped` 的项**不算**未生效 —— 用户的决定不是缺陷。
+- **第二个来源：关闭「失败时整体回滚」后的写入失败**（自动同步设置项，per channel，缺省**开** = 本节描述之外的既有行为逐字不变）。
+  关闭后，本轮「写了又失败」的项由引擎合成未生效项（`partial-apply.ts` 的 `failedAsIneffective()`：只收能映射到真分区的项，
+  映射不到的按 `hasUnattributedIneffective` 走保守侧），失败分区因此整块进 unlanded；**同轮干净落地的分区照常写盘；如有可推改动则照常上行**，
+  但本轮 apply **不推进基线**（`settled.landed === null` 直接返回，`recordBaseline` 不被调用，与 §7.3「重新导出失败不推进基线」同一条出口），
+  上行侧仍按 §7.3 只记**真正推上去**的分区 hash、被扣分区保持原 hash。报告侧：部分落地时 `ok:false` 但 `applied` 非空、
+  并带 `unlandedSections`（调用方据此区分「整笔失败」与「部分落地」，不得只看 `ok`）。手动「一键同步」不受这个开关影响（恒 `rollbackOnError: true`，整笔回滚）。
 - **写入时机**：apply / merge 之后由 `recordUnlandedAfterApply()` 落盘（只在集合变化时写；空集 ⇒ `delete state.unlandedSections`，
   盘上不留 `[]`）。集合 =（上一轮 ∪ 本轮未生效）− 本轮**干净落地**的分区；「干净落地」= 本轮 applied **且** 本轮没有它的未生效项
   （只按「应用了」清除是不够的：重新合并常带旧值，未生效项还在，清了下一轮立刻推不完整状态）。本轮没碰过的分区原样保留；
@@ -331,6 +337,10 @@ applied —— 若没有任何地方单独记住「这一块没真的落地」�
 - **加密通道：这道守卫整体不生效（issue #158，尚未落地）**：加密快照的 manifest `sections` 恒空（`transport.ts`），
   守卫拿不到远端 hash ⇒ 永不拦。此时唯一拦截是上面的「恒扣」与「隔离只认冲突类」。出口方案（`force` 豁免 / 独立状态位 /
   加密不拦 + 告警 / 隔离轮优先）待在 #158 定案；**实现前不得声称这条守卫在加密通道生效**。
+- **`unlandedSections` 是设备级状态，与通道无关**：它落在 `sync-state.json`，回答的是「**本机**哪些分区没落地」——而各通道同步的是
+  同一批本机文件 ⇒ **任一通道的界面展示的都是同一份清单**，切换通道看到相同内容不是数据错位，也不得据此判定某通道自身的落地失败。
+  实现上 `buildAutosyncStatusByChannel()` 读一次状态文件（`readUnlandedSections()`）后给每个通道回填同一份；界面只在当前通道卡上渲染。
+  按通道拆分只有在「落地状态本身按通道记账」时才成立，当前不成立。
 
 ### 7.4 push 前置：远端推进检测与 `force`
 

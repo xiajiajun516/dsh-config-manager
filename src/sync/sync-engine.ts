@@ -73,6 +73,7 @@ import type { PendingMerge, SectionHashes, SyncState } from './sync-state.ts';
 import { explainFullyHeld, HELD_REASON_KEYS, mergeStateReadFailure, pendingMergeAfterPush, previewMergeStateReadFailure, previewStateReadFailure, pullStateReadFailure, pushStateReadFailure, resolveHeldSections, resolvePushTargets, unlandedDroppedByUpload, type PushTargets } from './push-skip.ts';
 // ADV-1 / issue #155：apply 前预标记、结算后收窄、崩溃残留收敛（判据在 apply-accounting.ts 头注释）
 import { clearApplyingSections, convergeApplyingResidue, markApplyingSections, settleLandedSections, type ApplyingConvergence } from './apply-accounting.ts';
+import { settleApplyOutcome } from './partial-apply.ts';
 import { memoAsync } from '../utils/async-once.ts';
 import { hasLocalSectionChanges } from './local-changes.ts';
 // 写基线（祖先副本 + sync-state）的实现整体下沉，引擎只做环境透传（体量棘轮 + G-44 口径集中）
@@ -420,6 +421,7 @@ export interface ApplyReport {
   ineffective?: ImportIneffectiveItem[];
   /** 引擎**主动跳过**的计划项（issue #154 / D-7；口径见 `projectApplyReport`）。 */
   skipped?: SkippedApplyItem[];
+  unlandedSections?: SectionId[]; // 需求 2：本轮没完整落地的分区（缺省不出现 = 没有；与落盘 unlandedSections 同一次计算）
   /** ADV2-B-1：`state-read-failed` = 读不到 sync-state.json（结构化返回，一次配置写入都没发生）。 */
   errorCode?: string;
 }
@@ -1925,6 +1927,7 @@ export class SyncEngine {
      * applyMergeResolutions 在**仍有未裁决冲突**时必须传 true：共同基线仍是「本机与远端都认可的上一版」。
      */
     preserveAncestor?: boolean;
+    rollbackOnError?: boolean; // 需求 2：缺省 true = 既有行为逐字不变；false ⇒ 分区级部分落地（见 partial-apply.ts）
     /**
      * 待裁决冲突记录（基线纪律）：null = 清除（全部裁决完）；缺省 = 不动该字段。
      * 与 recordBaseline 同语义，随本次成功的基线写入**同一次落盘**（原子，不留中间态）。
@@ -1941,6 +1944,7 @@ export class SyncEngine {
     }
     const importer = this.importer;
     const appliedIds: SectionId[] = apply.autoApply.map((r) => r.id);
+    const rollbackOnError = opts.rollbackOnError ?? DEFAULT_ROLLBACK_ON_ERROR; // 需求 2：缺省归一化一次，执行期/失败守卫/partial 判定共用
     const residue = await this.convergeResidue(false); // A-1：入口先收敛上轮崩溃残留（真写），成因并进每条返回
     const withResidue = (r: ApplyReport): ApplyReport => (residue.warning === undefined ? r : { ...r, warnings: [residue.warning, ...r.warnings] });
     // 0) 空 autoApply：无物可应用，直接短路（不构造 ZIP、不调 Importer）
@@ -1993,14 +1997,14 @@ export class SyncEngine {
       // 3) 真正执行：rollbackOnError 取单一缺省 → 任一失败整体回滚；自动同步无密码，恒不注入凭据。
       const result = await this.importer.executeImportPlan(zipPath, plan, {
         confirm: true,
-        rollbackOnError: DEFAULT_ROLLBACK_ON_ERROR,
+        rollbackOnError,
         secretInputs: undefined,
         decryptedCredentials: undefined,
         // 审计 P0-23：把 journal 绑定面透传给引擎（自动同步路径由 autosync-scheduler 提供），
         // 使 fn 内部的整体回滚能经 recordRollback 上报 → 终态 ROLLED_BACK 而非 COMMITTED。
         snapshotBinding: opts.snapshotBinding,
       });
-      if (!result.ok) {
+      if (!result.ok && rollbackOnError) {
         this.roundExportCache?.clear();
         // 兜底回滚：把「是否完整」与失败项一并回传（绝不吞掉，也绝不把部分回滚说成整体回滚）
         const rb = await rollbackForFailure(this.ctx, snapshot, store, this.adapters);
@@ -2009,12 +2013,12 @@ export class SyncEngine {
         // 失败路径不再写 review-queue（§7.4）；整体回滚后什么都不算落地，故不转述 result.ineffective（空数组由工厂给）。
         return withResidue(emptyApplyReport({ ok: false, restoreId: snapshot.id, rolledBack: true, rollbackFull: rb.full, warnings: [...(result.warnings ?? []), ...rb.warnings] }));
       }
-      // 4') issue #132：跟随远端删除插件（手动与自动共享此路径），必须先于基线重导出 ——
-      //     基线要记录「删完之后」的真实清单，否则祖先仍带着刚删的包、每轮重复提删除。
+      // 4') issue #132：跟随远端删除插件（手动与自动共享此路径），必须先于基线重导出（基线要记录「删完之后」的真实清单）。
       // 4'') undo 线索：删掉的插件写进本次回滚快照，恢复计划据此反向重装；记不上只告警。
+      // FE-4：失败轮次（走到这里只可能是关掉回滚）不做破坏性步骤，插件删除留待下一轮 merge 重新规划。
       const removalPlan = await this.pluginRemovalPlan();
       const pluginStep = await applyPluginRemovalStep({ appliedIds, plan: removalPlan,
-        enabled: this.deletePlugins, uninstall: (name) => this.ctx.plugins.uninstall(name), msg: this.msg });
+        enabled: this.deletePlugins && result.ok, uninstall: (name) => this.ctx.plugins.uninstall(name), msg: this.msg });
       const projection = projectApplyReport({ executed: result.executed, items: plan.items, ineffective: result.ineffective,
         removalPlan, removalResults: pluginStep.removals, msg: this.msg });
       // 审计 AUD-D2-3：装/升级成功同样要重启（DSH 只在启动时装载插件），删过插件同理 —— 报告不能只说「已应用」
@@ -2028,28 +2032,28 @@ export class SyncEngine {
       //    记录会带成远端值 → 下一轮 merge 判「本地与远端都改了」→ both-modified 冲突且每轮复现。
       // I 项：已写盘分区必须从本轮导出缓存失效，使后续基线重导出与推送读到最新状态；未写入分区继续复用。
       this.roundExportCache?.invalidate(pluginStep.removals.length > 0 ? [...appliedIds, 'plugins'] : appliedIds);
-      // issue #155 / ADV-1：先记未落地（按未生效项收窄）**再**摘标记，最后只重导出真正落地的分区
-      const landed = await settleLandedSections({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, appliedIds, projection.ineffective, (ids) => this.exportAppliedSections(ids));
-      if (landed === null) {
-        // 重新导出失败 = 无法证明「基线 == 本机现状」→ **不推进基线**（远端指针保持原值，
-        // 下一轮重新合并收敛）并明确告警；绝不写半个基线。
+      // issue #155 / ADV-1 + 需求 2：先记未落地**再**摘标记，最后只重导出干净落地的分区；判定/结算/报告字段全在 partial-apply.ts
+      const settled = await settleApplyOutcome({ deps: { stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, applied: appliedIds, plan, result, ineffective: projection.ineffective, partialEnabled: !rollbackOnError, exportApplied: (ids) => this.exportAppliedSections(ids) });
+      if (settled.landed === null || settled.partial) {
+        // 重新导出失败 = 证明不了「基线 == 本机现状」，或本轮部分落地/不可证 → **不推进基线**，绝不写半个基线
         return withResidue({
-          ok: true,
-          applied: appliedIds,
+          ok: !settled.partial,
+          applied: settled.applied,
           restoreId: snapshot.id,
           rolledBack: false,
           review: heldReview,
-          warnings: [...(result.warnings ?? []), ...pluginStep.warnings, ...undoWarnings, ...heldWarnings, ...projection.warnings, this.msg('sync.baselineRexportFailed', { sections: appliedIds.join(', ') })],
+          warnings: [...(result.warnings ?? []), ...pluginStep.warnings, ...undoWarnings, ...heldWarnings, ...projection.warnings, ...(settled.warnings ?? []), ...(settled.landed === null ? [this.msg('sync.baselineRexportFailed', { sections: appliedIds.join(', ') })] : [])],
           ...(restartNeeded ? { ...(pluginStep.removals.length === 0 ? {} : { pluginRemovals: pluginStep.removals }), needsRestart: true } : {}),
-          ineffective: projection.ineffective,
+          ineffective: settled.ineffective,
           skipped: projection.skipped,
+          ...(settled.unlanded !== undefined ? { unlandedSections: settled.unlanded } : {}),
         });
       }
       const targetRemoteId = opts.remoteSnapshotId ?? this.lastMergedRemoteSnapshotId ?? '';
       const sameMergeTarget = opts.remoteSnapshotId === undefined || opts.remoteSnapshotId === this.lastMergedRemoteSnapshotId;
       const resolvedRemoteSections = opts.remoteSections
         ?? (opts.preserveAncestor !== true && sameMergeTarget ? this.lastMergedRemoteSections : undefined);
-      await this.recordBaseline(tempSnapshot.id, landed, undefined, {
+      await this.recordBaseline(tempSnapshot.id, settled.landed, undefined, {
         remoteSnapshotId: targetRemoteId,
         ...(resolvedRemoteSections !== undefined ? { remoteSections: resolvedRemoteSections } : {}),
         ...(opts.preserveAncestor !== undefined ? { preserveAncestor: opts.preserveAncestor } : {}),

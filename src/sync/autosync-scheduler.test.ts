@@ -15,6 +15,7 @@ import {
   AutoSyncScheduler, intervalToMs, shouldTriggerStartupRun, buildAutoApplyPlan,
   resolveConflictPushPolicy,
 } from './autosync-scheduler.ts';
+import { computeNextRetryIso } from './autosync-backoff.ts';
 import { RunRegistry, isIdleAutosyncRun } from '../core/run-registry.ts';
 import { nullLogger, createLogger } from '../utils/logger.ts';
 import type { LogSink } from '../utils/logger.ts';
@@ -34,6 +35,8 @@ import type { SyncConfig, SyncTransportType } from './sync-config.ts';
 import { SYNC_CONFIG_FILE } from './sync-config.ts';
 import { SYNC_CHANNELS } from './sync-config.ts';
 import { syncIsConfigured } from './autosync-scheduler.ts';
+import { SECTION_IDS } from '../schema/section-registry.ts';
+import { autoApplyCandidates } from './auto-apply-sections.ts';
 
 test('intervalToMs: 间隔换算正确', () => {
   assert.equal(intervalToMs('5m'), 5 * 60 * 1000);
@@ -1001,6 +1004,430 @@ test('runOnce(#136)：只有下行告警、没有叶级冲突 → partial(warnin
   const entry = getEntries().find((e) => e.status === 'partial');
   assert.equal(entry?.skipReason, 'warning', '历史同样记 warning（重启后仍能看懂）');
   assert.equal(entry?.conflictedSections, undefined);
+});
+
+// ---------- 需求 2（S2）：rollbackOnError=false → 部分落地不中断，失败分区扣下、其余照常上行 ----------
+
+test('S2-T1: rollbackOnError=false + 部分落地 → partial，其余分区照常 push，失败信息进 result 与历史', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 1,
+    rollbackOnError: false,
+  };
+  const pushCalls: string[] = [];
+  const applyOpts: Array<{ rollbackOnError?: boolean } | undefined> = [];
+  const engine = {
+    hasLocalChanges: async () => true,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote'], ['plugins', 'useRemote']]),
+    applyMergePlan: async (_plan: unknown, opts?: { rollbackOnError?: boolean }) => {
+      applyOpts.push(opts);
+      return {
+        ok: false, applied: ['settings'] as never, restoreId: 'r1', rolledBack: false,
+        review: [], warnings: ['boom'],
+        unlandedSections: ['plugins'] as never,
+      };
+    },
+    push: async () => {
+      pushCalls.push('push');
+      return { ok: true, snapshotId: 'snap-partial', sections: ['settings'] as never, warnings: [] };
+    },
+  };
+  const { scheduler, getConfig, getEntries } = makeScheduler({ cfg, engine, history: [] });
+  const result = await scheduler.runOnce('git');
+
+  assert.equal(applyOpts[0]?.rollbackOnError, false, 'rollbackOnError 必须透传到引擎（false = 分区级部分落地）');
+  assert.equal(result.status, 'partial', '部分落地是失败信号，不得写 success');
+  assert.equal(result.consecutiveFailures, 2, '连续失败计数必须递增（cfg 1 → 2）');
+  assert.equal(result.error, 'boom', '失败信息必须进结果（UI 据此显示原因）');
+  assert.deepEqual(result.appliedSections, ['settings'], '干净落地的分区照常上报');
+  assert.equal(pushCalls.length, 1, '部分落地不中断：上行必须真的发生');
+  assert.equal(result.pushedSnapshotId, 'snap-partial');
+  assert.equal(getConfig().consecutiveFailures, 2, '落盘配置同样递增');
+  assert.equal(getConfig().lastRunStatus, 'partial');
+  assert.equal(getConfig().lastRunMessage, 'boom');
+  assert.equal(getEntries().length, 1, '全轮只允许一条历史（partial 不额外写一条失败记录）');
+  assert.equal(getEntries()[0]?.status, 'partial');
+  assert.equal(getEntries()[0]?.error, 'boom');
+  assert.equal(getEntries()[0]?.failureCountAtRun, 2);
+});
+
+test('S2-T2: 一个分区都没落地 → 仍按 failed 收尾，绝不 push', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 1,
+    rollbackOnError: false,
+  };
+  const pushCalls: string[] = [];
+  const engine = {
+    hasLocalChanges: async () => true,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['plugins', 'useRemote']]),
+    applyMergePlan: async () => ({
+      ok: false, applied: [] as never, restoreId: 'r1', rolledBack: false,
+      review: [], warnings: ['boom'],
+      unlandedSections: ['plugins'] as never,
+    }),
+    push: async () => {
+      pushCalls.push('push');
+      return { ok: true, snapshotId: 'x', sections: [] as never, warnings: [] };
+    },
+  };
+  const { scheduler, getConfig, getEntries } = makeScheduler({ cfg, engine, history: [] });
+  const result = await scheduler.runOnce('git');
+
+  assert.equal(result.status, 'failed', '零分区落地 = 什么都没写，不能报成功并上行');
+  assert.equal(result.consecutiveFailures, 2);
+  assert.equal(result.error, 'boom');
+  assert.equal(pushCalls.length, 0, '下行全失败时不得上行');
+  assert.equal(getConfig().consecutiveFailures, 2);
+  assert.equal(getEntries().length, 1, '仍只写一条 failed 历史');
+  assert.equal(getEntries()[0]?.status, 'failed');
+  assert.equal(getEntries()[0]?.failureCountAtRun, 2);
+});
+
+test('S2-T3: 缺省 rollbackOnError（undefined）→ 与改造前逐字一致：failed + 整体回滚 + 不 push', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0,
+  };
+  const pushCalls: string[] = [];
+  const applyOpts: Array<{ rollbackOnError?: boolean } | undefined> = [];
+  const engine = {
+    hasLocalChanges: async () => true,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote']]),
+    applyMergePlan: async (_plan: unknown, opts?: { rollbackOnError?: boolean }) => {
+      applyOpts.push(opts);
+      return { ok: false, applied: [] as never, restoreId: 'r1', rolledBack: true, review: [], warnings: ['boom'] };
+    },
+    push: async () => {
+      pushCalls.push('push');
+      return { ok: true, snapshotId: 'x', sections: [] as never, warnings: [] };
+    },
+  };
+  const { scheduler, getEntries } = makeScheduler({ cfg, engine, history: [] });
+  const result = await scheduler.runOnce('git');
+
+  assert.equal(applyOpts[0]?.rollbackOnError, true, '缺省必须显式传 true = 整体回滚（旧行为）');
+  assert.equal(result.status, 'failed');
+  assert.equal(result.consecutiveFailures, 1);
+  assert.equal(result.error, 'boom');
+  assert.equal(pushCalls.length, 0, '整体回滚后绝不 push');
+  assert.equal(getEntries().length, 1);
+  assert.equal(getEntries()[0]?.status, 'failed');
+  assert.equal(getEntries()[0]?.failureCountAtRun, 1);
+});
+
+test('S2-T4: cfg.autoApplySections 白名单透传给 classifyMergePlan（名单外分区进 review，不写本地）', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0,
+    autoApplySections: ['settings'],
+  };
+  const appliedIds: string[][] = [];
+  const engine = {
+    hasLocalChanges: async () => true,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote'], ['plugins', 'useRemote']]),
+    applyMergePlan: async (plan: { autoApply: Array<{ id: string }> }) => {
+      appliedIds.push(plan.autoApply.map((s) => s.id));
+      return { ok: true, applied: ['settings'] as never, restoreId: 'r1', rolledBack: false, review: [], warnings: [] };
+    },
+    push: async () => ({ ok: true, snapshotId: 'snap-whitelist', sections: ['settings'] as never, warnings: [] }),
+  };
+  const { scheduler, getEntries } = makeScheduler({ cfg, engine, history: [] });
+  await scheduler.runOnce('git');
+
+  assert.deepEqual(appliedIds[0], ['settings'], '白名单只放行 settings；plugins 必须进 review 而不是自动写本地');
+  const entry = getEntries().at(-1);
+  assert.ok(entry?.conflictedSections?.includes('plugins'), '名单外分区要作为待确认项可见');
+});
+
+test('S2-T5: partial 后 push 撞上远端推进 → 仍为 partial、计数递增、两条原因都在（绝不退成 skipped）', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 1,
+    realtime: false, rollbackOnError: false,
+  };
+  const engine = {
+    hasLocalChanges: async () => true,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote'], ['plugins', 'useRemote']]),
+    applyMergePlan: async () => ({
+      ok: false, applied: ['settings'] as never, restoreId: 'r1', rolledBack: false,
+      review: [], warnings: ['boom'], unlandedSections: ['plugins'] as never,
+    }),
+    push: async () => ({
+      ok: false, conflict: true, message: 'remote moved', snapshotId: '', sections: [] as never, warnings: [],
+    }),
+  };
+  const { scheduler, getConfig, getEntries } = makeScheduler({ cfg, engine, history: [] });
+  const result = await scheduler.runOnce('git');
+
+  assert.notEqual(result.status, 'skipped', '有分区写失败时不得把这一轮报成 skipped');
+  assert.equal(result.status, 'partial');
+  assert.equal(result.consecutiveFailures, 2, 'push 冲突不得把 apply 失败的计数归零');
+  assert.equal(result.error, 'boom; remote moved', '两条原因都要留下（apply 写失败在前，引擎冲突说明在后）');
+  assert.equal(getEntries().length, 1);
+  const entry = getEntries()[0];
+  assert.equal(entry?.status, 'partial');
+  assert.equal(entry?.error, 'boom; remote moved');
+  assert.equal(entry?.failureCountAtRun, 2);
+  assert.equal(getConfig().consecutiveFailures, 2, '落盘计数同样递增（退避与通知据此触发）');
+  assert.equal(getConfig().lastRunStatus, 'partial');
+  // AS2-1：写失败不是待裁决冲突 —— 跳因必须是 unlanded，且不计入「待确认分区」计数。
+  assert.equal(result.skipReason, 'unlanded', '跳因不得落 conflict：写失败的分区没有待裁决项');
+  assert.equal(getConfig().lastRunSkipReason, 'unlanded', '落盘跳因同口径');
+  assert.equal(getConfig().lastRunSkipCount, undefined, 'unlanded 不是冲突，不得写待确认计数');
+  assert.equal(result.conflictedSections, undefined, '未落地分区不得进待处理分区');
+  assert.ok(
+    (result.warnings ?? []).includes('sync.autosyncUnlandedHeld'),
+    '必须说清被扣下的是哪些分区: ' + JSON.stringify(result.warnings),
+  );
+  assert.ok(
+    (entry?.warnings ?? []).includes('sync.autosyncUnlandedHeld'),
+    '历史条目同口径',
+  );
+  assert.equal(
+    getConfig().lastRunNextRetryAt,
+    computeNextRetryIso(1_000_000_000_000, 30 * 60_000, 2),
+    'CF=2 的退避时间必须算出来（partial 也进退避）',
+  );
+});
+
+test('S2-T6: 纯硬失败只带 ineffective 行级原因 → applyError 取 sectionId + message，不退化成通用常量', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0,
+    rollbackOnError: false,
+  };
+  const engine = {
+    hasLocalChanges: async () => true,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote'], ['plugins', 'useRemote']]),
+    applyMergePlan: async () => ({
+      ok: false, applied: ['settings'] as never, restoreId: 'r1', rolledBack: false,
+      review: [], warnings: [], unlandedSections: ['plugins'] as never,
+      ineffective: [{ itemId: 'plugins:install:demo', adapter: 'plugins', sectionId: 'plugins', message: 'boom' }] as never,
+    }),
+    push: async () => ({ ok: true, snapshotId: 'snap-ineffective', sections: ['settings'] as never, warnings: [] }),
+  };
+  const { scheduler, getEntries } = makeScheduler({ cfg, engine, history: [] });
+  const result = await scheduler.runOnce('git');
+
+  assert.equal(result.status, 'partial');
+  assert.equal(result.error, 'plugins: boom', '失败原因必须带分区与原始 message，不能是通用常量');
+  assert.equal(getEntries()[0]?.error, 'plugins: boom', '历史里同样能看到分区级原因');
+  assert.equal(getEntries()[0]?.status, 'partial');
+});
+
+test('S2-T7: 无本地改动 + 部分落地 → pull-only 收尾仍是 partial，失败信息进历史且不上行', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0,
+    realtime: false, rollbackOnError: false,
+  };
+  const pushCalls: string[] = [];
+  const engine = {
+    hasLocalChanges: async () => false,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote'], ['plugins', 'useRemote']]),
+    applyMergePlan: async () => ({
+      ok: false, applied: ['settings'] as never, restoreId: 'r1', rolledBack: false,
+      review: [], warnings: [], unlandedSections: ['plugins'] as never,
+      ineffective: [{ itemId: 'plugins:install:demo', adapter: 'plugins', sectionId: 'plugins', message: 'boom' }] as never,
+    }),
+    push: async () => {
+      pushCalls.push('push');
+      return { ok: true, snapshotId: 'x', sections: [] as never, warnings: [] };
+    },
+  };
+  const { scheduler, getConfig, getEntries } = makeScheduler({ cfg, engine, history: [] });
+  const result = await scheduler.runOnce('git');
+
+  assert.equal(result.status, 'partial', '有分区写失败时 pull-only 收尾不得写 success');
+  assert.equal(result.consecutiveFailures, 1);
+  assert.equal(result.error, 'plugins: boom');
+  assert.equal(getConfig().lastRunStatus, 'partial');
+  assert.equal(getEntries().length, 1, '全轮只写一条历史');
+  assert.equal(getEntries()[0]?.status, 'partial');
+  assert.ok(getEntries()[0]?.error, '历史必须带失败原因');
+  assert.equal(pushCalls.length, 0, '本地无改动时不上行');
+});
+
+test('S2-T8: pull-only 的 partial 同步排退避（lastRunNextRetryAt = computeNextRetryIso(now, 基准, 1)）', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0,
+    realtime: false, rollbackOnError: false,
+  };
+  const engine = {
+    hasLocalChanges: async () => false,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote'], ['plugins', 'useRemote']]),
+    applyMergePlan: async () => ({
+      ok: false, applied: ['settings'] as never, restoreId: 'r1', rolledBack: false,
+      review: [], warnings: ['boom'], unlandedSections: ['plugins'] as never,
+    }),
+    push: async () => ({ ok: true, snapshotId: 'x', sections: [] as never, warnings: [] }),
+  };
+  const { scheduler, getConfig } = makeScheduler({ cfg, engine, history: [] });
+  const result = await scheduler.runOnce('git');
+
+  assert.equal(result.status, 'partial');
+  // makeScheduler 的 now 固定为 1_000_000_000_000；realtime:false ⇒ 基准 = interval(30m)。
+  const expected = computeNextRetryIso(1_000_000_000_000, 30 * 60_000, 1);
+  assert.equal(getConfig().lastRunNextRetryAt, expected, 'partial 也必须写退避时间（否则按正常间隔无限重跑）');
+});
+
+test('S2-T9: partial 后 push 成功 → 未落地分区不上行、跳因落 unlanded、历史一条、退避照排', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 1,
+    realtime: false, rollbackOnError: false,
+  };
+  const pushCalls: Array<{ skipSections?: readonly SectionId[] }> = [];
+  const engine = {
+    hasLocalChanges: async () => true,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote'], ['plugins', 'useRemote']]),
+    applyMergePlan: async () => ({
+      ok: false, applied: ['settings'] as never, restoreId: 'r1', rolledBack: false,
+      review: [], warnings: [], unlandedSections: ['plugins'] as never,
+      ineffective: [{ itemId: 'plugins:install:demo', adapter: 'plugins', sectionId: 'plugins', message: 'boom' }] as never,
+    }),
+    push: async (opts?: { skipSections?: readonly SectionId[] }) => {
+      pushCalls.push(opts ?? {});
+      return { ok: true, snapshotId: 'snap-partial', sections: ['settings'] as never, warnings: [] };
+    },
+  };
+  const { scheduler, getConfig, getEntries } = makeScheduler({ cfg, engine, history: [] });
+  const result = await scheduler.runOnce('git');
+
+  assert.equal(result.status, 'partial', '有分区写失败时上行成功也不得报 success');
+  assert.equal(result.skipReason, 'unlanded', '跳因必须是 unlanded（写失败不是待裁决冲突）');
+  assert.equal(result.consecutiveFailures, 2);
+  assert.equal(result.error, 'plugins: boom');
+  assert.deepEqual(result.appliedSections, ['settings'], '只有干净落地的分区进 appliedSections');
+  assert.equal(pushCalls.length, 1, '其余分区照常上行（push 必须真被调用）');
+  assert.deepEqual(
+    pushCalls[0]?.skipSections, ['plugins'],
+    '未落地分区必须由调度器自己再扣一道（AS2-7 第二道锁）',
+  );
+  assert.equal(getEntries().length, 1, '全轮只写一条历史');
+  assert.equal(getEntries()[0]?.status, 'partial');
+  assert.equal(getEntries()[0]?.skipReason, 'unlanded');
+  assert.equal(getEntries()[0]?.failureCountAtRun, 2);
+  assert.equal(getConfig().lastRunStatus, 'partial');
+  assert.equal(getConfig().lastRunSkipReason, 'unlanded');
+  assert.equal(getConfig().lastRunSkipCount, undefined);
+  assert.equal(
+    getConfig().lastRunNextRetryAt,
+    computeNextRetryIso(1_000_000_000_000, 30 * 60_000, 2),
+    'partial + push 成功同样要排退避',
+  );
+});
+
+test('S2-T10: 多项失败原因有长度上限，超出时整项丢弃（绝不切半个项）并标出项数（AS2-4）', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0,
+    rollbackOnError: false,
+  };
+  const long = (i: number): string => `boom-${i}-${'x'.repeat(180)}`;
+  const engine = {
+    hasLocalChanges: async () => true,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote'], ['plugins', 'useRemote']]),
+    applyMergePlan: async () => ({
+      ok: false, applied: ['settings'] as never, restoreId: 'r1', rolledBack: false,
+      review: [], warnings: [], unlandedSections: ['plugins'] as never,
+      ineffective: Array.from({ length: 12 }, (_, i) => ({
+        itemId: `plugins:install:demo-${i}`, adapter: 'plugins', sectionId: 'plugins', message: long(i),
+      })) as never,
+    }),
+    push: async () => ({ ok: true, snapshotId: 'snap-bounded', sections: ['settings'] as never, warnings: [] }),
+  };
+  const { scheduler, getEntries } = makeScheduler({ cfg, engine, history: [] });
+  const result = await scheduler.runOnce('git');
+
+  const error = result.error ?? '';
+  assert.equal(result.status, 'partial');
+  assert.ok(error.length > 0, '错误串不得为空');
+  assert.ok(error.length <= 800, `错误串上限含标记（实测 ${error.length} 字符）`);
+  assert.match(error, /\(\+\d+\)$/, '截断后必须标出未能完整保留的项数: ' + error.slice(-24));
+  assert.ok(error.startsWith('plugins: boom-0-'), '整项保留：首个原因必须完整在场');
+  assert.equal(getEntries()[0]?.error, error, '历史里同一份有界错误串');
+});
+
+test('S2-FS1a: 单条原因自身超 800 → 保留前缀而不是退化成裸标记（FS-1）', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0,
+    rollbackOnError: false,
+  };
+  // 插件适配器失败常带 npm/子进程 stderr，单条越 800 并不罕见。
+  const giant = `boom ${'y'.repeat(1900)}`;
+  const engine = {
+    hasLocalChanges: async () => true,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote'], ['plugins', 'useRemote']]),
+    applyMergePlan: async () => ({
+      ok: false, applied: ['settings'] as never, restoreId: 'r1', rolledBack: false,
+      review: [], warnings: [], unlandedSections: ['plugins'] as never,
+      ineffective: [{ itemId: 'plugins:install:demo', adapter: 'plugins', sectionId: 'plugins', message: giant }] as never,
+    }),
+    push: async () => ({ ok: true, snapshotId: 'snap-giant', sections: ['settings'] as never, warnings: [] }),
+  };
+  const { scheduler, getEntries } = makeScheduler({ cfg, engine, history: [] });
+  const result = await scheduler.runOnce('git');
+
+  const error = result.error ?? '';
+  assert.equal(result.status, 'partial');
+  assert.ok(error.length <= 800, `上限含标记（实测 ${error.length} 字符）`);
+  assert.ok(error.startsWith('plugins: boom yyy'), '首项超长必须保留原因前缀: ' + error.slice(0, 24));
+  assert.ok(error.length > 700, '不能只留几个字符就收工: ' + error.length);
+  assert.match(error, /\(\+1\)$/, '只有这一项且它未完整保留');
+  assert.equal(getEntries()[0]?.error, error);
+});
+
+test('S2-FS1b: emoji 原因按码点截断，绝不产生孤立代理对（FS-1）', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0,
+    rollbackOnError: false,
+  };
+  // 每个 emoji 占 2 个 UTF-16 单元：600 个 = 1200 单元，必然触发截断。
+  const giant = `🎉${'🔥'.repeat(600)}`;
+  const engine = {
+    hasLocalChanges: async () => true,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote'], ['plugins', 'useRemote']]),
+    applyMergePlan: async () => ({
+      ok: false, applied: ['settings'] as never, restoreId: 'r1', rolledBack: false,
+      review: [], warnings: [], unlandedSections: ['plugins'] as never,
+      ineffective: [{ itemId: 'plugins:install:demo', adapter: 'plugins', sectionId: 'plugins', message: giant }] as never,
+    }),
+    push: async () => ({ ok: true, snapshotId: 'snap-emoji', sections: ['settings'] as never, warnings: [] }),
+  };
+  const { scheduler } = makeScheduler({ cfg, engine, history: [] });
+  const result = await scheduler.runOnce('git');
+
+  const error = result.error ?? '';
+  assert.equal(result.status, 'partial');
+  assert.ok(error.length <= 800, `上限含标记（实测 ${error.length} 字符）`);
+  // 先剔除合法的代理对，若仍剩下代理单元即为孤立代理对（截断切坏了）。
+  const stripped = error.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '');
+  assert.equal(/[\uD800-\uDFFF]/.test(stripped), false, '不得出现孤立代理对');
+  assert.ok(error.includes('🎉'), '首个 emoji 必须完整保留');
+  assert.match(error, /\(\+1\)$/);
+});
+
+test('S2-T11: 契约外形状 ok:true + unlandedSections → 不得按 success 上行（AS2-5 防御不变式）', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0,
+    realtime: false, rollbackOnError: false,
+  };
+  const pushCalls: Array<{ skipSections?: readonly SectionId[] }> = [];
+  const engine = {
+    hasLocalChanges: async () => true,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote'], ['plugins', 'useRemote']]),
+    // 引擎当前不会产出该形状（unlanded 只随 ok:false 出现）；契约漂移时必须按失败信号处理。
+    applyMergePlan: async () => ({
+      ok: true, applied: ['settings'] as never, restoreId: 'r1', rolledBack: false,
+      review: [], warnings: [], unlandedSections: ['plugins'] as never,
+    }),
+    push: async (opts?: { skipSections?: readonly SectionId[] }) => {
+      pushCalls.push(opts ?? {});
+      return { ok: true, snapshotId: 'snap-contract', sections: ['settings'] as never, warnings: [] };
+    },
+  };
+  const { scheduler, getConfig, getEntries } = makeScheduler({ cfg, engine, history: [] });
+  const result = await scheduler.runOnce('git');
+
+  assert.equal(result.status, 'partial', 'ok:true 但带 unlandedSections 不得报 success');
+  assert.equal(result.skipReason, 'unlanded');
+  assert.ok(result.consecutiveFailures > 0, '该形状必须算失败信号（计数递增）');
+  assert.deepEqual(pushCalls[0]?.skipSections, ['plugins'], '未落地分区同样要扣下');
+  assert.equal(getEntries().length, 1);
+  assert.equal(getConfig().lastRunStatus, 'partial');
 });
 
 test('start(): 定时器触发后自动重排下一次（周期性后台同步）', async () => {
@@ -2501,4 +2928,229 @@ test('unlanded-skip-reason: 只因「上一轮没落地」被扣下 ⇒ 跳因�
     (pullOnly.warnings ?? []).includes('sync.autosyncUnlandedHeld'),
     '纯下行也要说清未落地: ' + JSON.stringify(pullOnly.warnings),
   );
+});
+
+
+// ───────────────────────── 计划 §11 对抗场景（仓库级） ─────────────────────────
+
+test('X-1 · 空值白名单 autoApplySections=[] ⇒ 零本地写入、零上行、不累计失败', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0,
+    autoApplySections: [],
+  };
+  let applyCalls = 0;
+  let pushCalls = 0;
+  const engine = {
+    hasLocalChanges: async () => false,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote'], ['plugins', 'useRemote']]),
+    applyMergePlan: async () => {
+      applyCalls++;
+      return { ok: true, applied: ['settings'] as never, restoreId: 'r1', rolledBack: false, review: [], warnings: [] };
+    },
+    push: async () => {
+      pushCalls++;
+      return { ok: true, snapshotId: 'snap-x1', sections: [] as never, warnings: [] };
+    },
+    recordPendingMerge: async () => null,
+  };
+  const { scheduler, getConfig, getEntries } = makeScheduler({ cfg, engine, history: [] });
+  const result = await scheduler.runOnce('git');
+
+  // 零应用 + 零失败 ⇒ skipped（不是 partial）：本轮什么都没写、也没失败，
+  // 报 partial 会让「按策略扣下」看起来像写坏了。跳因保持 'conflict'（review 里确实都是待人工确认）。
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.skipReason, 'conflict');
+  // 白名单为空 ⇒ 没有任何分区可自动应用 ⇒ 引擎写路径一次都不许被调（零本地写入、基线不变）。
+  assert.equal(applyCalls, 0);
+  assert.equal(pushCalls, 0);
+  assert.deepEqual(result.appliedSections, []);
+  assert.deepEqual(result.conflictedSections, ['settings', 'plugins']);
+  // 不是 failed：连续失败计数不增（cfg 原本就是 0）。
+  assert.equal(result.consecutiveFailures, 0);
+  assert.equal(getConfig().consecutiveFailures, 0);
+  assert.equal(getConfig().lastRunStatus, 'skipped');
+  // 全轮只写一条历史。
+  const entries = getEntries();
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.status, 'skipped');
+  assert.equal(entries[0]?.skipReason, 'conflict');
+  assert.equal(entries[0]?.failureCountAtRun, 0);
+  assert.deepEqual(entries[0]?.appliedSections, []);
+});
+
+test('X-2 · 满值白名单 ≡ autoApplyTier=medium（白名单优先于 tier）', async () => {
+  const allCandidates = autoApplyCandidates(SECTION_IDS).map((c) => c.id);
+  assert.equal(allCandidates.length, 10, '候选面本身变了就得重估这条等价性');
+  const planIds = allCandidates.map((id) => [id, 'useRemote'] as [string, MergeSectionResult['decision']]);
+  const capture = async (tier?: AutosyncConfig['autoApplyTier']) => {
+    const cfg: AutosyncConfig = {
+      enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0,
+      autoApplySections: [...allCandidates],
+      ...(tier !== undefined ? { autoApplyTier: tier } : {}),
+    };
+    let seen: { auto: string[]; review: string[] } = { auto: [], review: [] };
+    const engine = {
+      hasLocalChanges: async () => false,
+      merge: async (): Promise<MergePlan> => makeMergePlan(planIds),
+      applyMergePlan: async (plan: unknown) => {
+        const p = plan as { autoApply: Array<{ id: string }>; review: Array<{ id: string }> };
+        seen = { auto: p.autoApply.map((s) => s.id), review: p.review.map((s) => s.id) };
+        return { ok: true, applied: p.autoApply.map((s) => s.id) as never, restoreId: 'r1', rolledBack: false, review: [], warnings: [] };
+      },
+      push: async () => ({ ok: true, snapshotId: 'snap-x2', sections: [] as never, warnings: [] }),
+    };
+    const { scheduler } = makeScheduler({ cfg, engine, history: [] });
+    await scheduler.runOnce('git');
+    return seen;
+  };
+  const dflt = await capture(undefined);
+  const medium = await capture('medium');
+  // 满值白名单 ⇒ 候选全部进 autoApply，review 为空（与 tier 无关）。
+  assert.deepEqual([...dflt.auto].sort(), [...allCandidates].sort());
+  assert.deepEqual(dflt.review, []);
+  // 白名单优先于 tier：缺省 tier 与显式 medium 必须逐项相同。
+  assert.deepEqual([...dflt.auto].sort(), [...medium.auto].sort());
+  assert.deepEqual([...dflt.review].sort(), [...medium.review].sort());
+});
+
+test('X-7 · 并发重入 ⇒ 只跑一轮，第二次 skipped 且零副作用', async () => {
+  const cfg: AutosyncConfig = { enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0 };
+  let release: () => void = () => {};
+  const gate = new Promise<void>((res) => { release = res; });
+  let mergeCalls = 0;
+  let applyCalls = 0;
+  let pushCalls = 0;
+  const engine = {
+    hasLocalChanges: async () => false,
+    merge: async (): Promise<MergePlan> => {
+      mergeCalls++;
+      await gate;
+      return makeMergePlan([['settings', 'useRemote']]);
+    },
+    applyMergePlan: async () => {
+      applyCalls++;
+      return { ok: true, applied: ['settings'] as never, restoreId: 'r1', rolledBack: false, review: [], warnings: [] };
+    },
+    push: async () => {
+      pushCalls++;
+      return { ok: true, snapshotId: 'snap-x7', sections: [] as never, warnings: [] };
+    },
+  };
+  const { scheduler, getEntries } = makeScheduler({ cfg, engine, history: [] });
+  const first = scheduler.runOnce('git');
+  const second = await scheduler.runOnce('git');
+  assert.equal(getEntries().length, 0, '第二轮不得写历史（此时第一轮还没结束）');
+  release();
+  const firstResult = await first;
+
+  assert.equal(firstResult.status, 'success');
+  assert.deepEqual(firstResult.appliedSections, ['settings']);
+  // 「判 + 置位」在 runOnce 的同一同步段、任何 await 之前 ⇒ 并发调用直接被挡成 running，
+  // 不进 runOnceInternal，因此也不会生成一个不写历史的悬空 historyId。
+  assert.equal(second.status, 'skipped');
+  assert.equal(second.direction, 'none');
+  assert.equal(second.skipReason, 'running');
+  assert.equal(second.historyId, '');
+  assert.equal(second.consecutiveFailures, 0);
+  // 第二轮一个引擎写路径都没进：不 merge（mergeCalls 仍是 1）、不 apply、不 push。
+  assert.equal(mergeCalls, 1);
+  assert.equal(applyCalls, 1);
+  assert.equal(pushCalls, 0);
+  // 整轮只有第一轮那一条历史。
+  const entries = getEntries();
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.status, 'success');
+});
+
+test('X-8 · apply 期间改写盘上配置 ⇒ 本轮按旧值、下一轮按新值（每轮开头重读）', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0,
+    autoApplySections: ['settings'],
+  };
+  const plans: Array<{ auto: string[]; review: string[] }> = [];
+  let getCfg: () => AutosyncConfig = () => cfg;
+  const engine = {
+    hasLocalChanges: async () => false,
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote'], ['plugins', 'useRemote']]),
+    applyMergePlan: async (plan: unknown) => {
+      const p = plan as { autoApply: Array<{ id: string }>; review: Array<{ id: string }> };
+      plans.push({ auto: p.autoApply.map((s) => s.id), review: p.review.map((s) => s.id) });
+      if (plans.length === 1) getCfg().autoApplySections = ['plugins']; // apply 执行期间盘上配置被外部改写
+      return { ok: true, applied: p.autoApply.map((s) => s.id) as never, restoreId: 'r1', rolledBack: false, review: [], warnings: [] };
+    },
+    push: async () => ({ ok: true, snapshotId: 'snap-x8', sections: [] as never, warnings: [] }),
+  };
+  const made = makeScheduler({ cfg, engine, history: [] });
+  getCfg = made.getConfig;
+  const r1 = await made.scheduler.runOnce('git');
+  const r2 = await made.scheduler.runOnce('git');
+
+  // 本轮用的是开跑那一刻读到的配置（['settings']），改写只影响下一轮。
+  assert.deepEqual(plans[0]?.auto, ['settings']);
+  assert.deepEqual(plans[0]?.review, ['plugins']);
+  assert.deepEqual(r1.appliedSections, ['settings']);
+  assert.deepEqual(plans[1]?.auto, ['plugins']);
+  assert.deepEqual(plans[1]?.review, ['settings']);
+  assert.deepEqual(r2.appliedSections, ['plugins']);
+  assert.deepEqual(made.getConfig().autoApplySections, ['plugins']);
+});
+
+test('X-17 · 开关回切：partial 后拨回整体回滚 ⇒ failed，unlanded 不被清空、不上行', async () => {
+  const cfg: AutosyncConfig = {
+    enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0,
+    rollbackOnError: false,
+  };
+  const applyOpts: Array<{ rollbackOnError?: boolean } | undefined> = [];
+  let pushCalls = 0;
+  let round = 1;
+  const engine = {
+    hasLocalChanges: async () => false,
+    merge: async (): Promise<MergePlan> => (round === 3
+      ? makeMergePlan([['settings', 'useRemote']])
+      : makeMergePlan([['settings', 'useRemote'], ['plugins', 'useRemote']])),
+    applyMergePlan: async (_plan: unknown, opts?: { rollbackOnError?: boolean }) => {
+      applyOpts.push(opts);
+      if (round === 1) {
+        return { ok: false, applied: ['settings'] as never, restoreId: 'r1', rolledBack: false, review: [], warnings: ['boom'], unlandedSections: ['plugins'] as never };
+      }
+      if (round === 2) {
+        return { ok: false, applied: [] as never, restoreId: 'r2', rolledBack: true, review: [], warnings: ['boom2'] };
+      }
+      return { ok: true, applied: ['settings'] as never, restoreId: 'r3', rolledBack: false, review: [], warnings: [] };
+    },
+    push: async () => {
+      pushCalls++;
+      return { ok: true, snapshotId: 'snap-x17', sections: [] as never, warnings: [] };
+    },
+    recordPendingMerge: async () => null,
+  };
+  const unlandedStore: SectionId[] = ['plugins']; // 盘上「未落地」状态：调度器只读，清理归引擎
+  const { scheduler, getConfig, getEntries } = makeScheduler({ cfg, engine, history: [], unlanded: unlandedStore });
+  const r1 = await scheduler.runOnce('git');
+  round = 2;
+  getConfig().rollbackOnError = true; // 外部把「失败时整体回滚」拨回开启
+  const r2 = await scheduler.runOnce('git');
+  round = 3;
+  const r3 = await scheduler.runOnce('git');
+
+  // 第一轮：partial，只有 settings 落地，plugins 记未落地。
+  // （也钉住「zeroApply 判据没把有应用的轮次顺手改成 skipped」：applied 非空 ⇒ 仍 partial。）
+  assert.equal(r1.status, 'partial');
+  assert.deepEqual(r1.appliedSections, ['settings']);
+  assert.equal(applyOpts[0]?.rollbackOnError, false);
+  // 拨回后：整体回滚语义恢复（rolledBack:true ⇒ applied 为空、状态 failed），且不上行。
+  assert.equal(applyOpts[1]?.rollbackOnError, true);
+  assert.equal(r2.status, 'failed');
+  assert.equal(r2.error, 'boom2');
+  assert.equal(r2.consecutiveFailures, 2);
+  assert.equal(pushCalls, 0);
+  // unlanded 不被开关回切清空：第三轮仍然读到 ['plugins']，且跳因是 unlanded、不是 conflict。
+  assert.deepEqual(unlandedStore, ['plugins']);
+  assert.equal(r3.status, 'partial');
+  assert.equal(r3.skipReason, 'unlanded');
+  assert.deepEqual(r3.warnings, ['sync.autosyncUnlandedHeld']);
+  assert.deepEqual(r3.appliedSections, ['settings']);
+  assert.deepEqual(getEntries().map((e) => e.status), ['partial', 'failed', 'partial']);
+  assert.equal(getConfig().lastRunStatus, 'partial');
+  assert.equal(getConfig().lastRunSkipReason, 'unlanded');
 });

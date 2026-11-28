@@ -112,11 +112,8 @@ test('apply-skipped-copy: 两条分支逐字、en 零 CJK 无 plural、m=0 不�
   // ---- m === 0：只说「未写入」----
   assert.equal(syncZh['syncflow.applySkipped'], '{n} 项未写入');
   assert.equal(syncEn['syncflow.applySkipped'], '{n} not written');
-  // en 不得用 `{n, plural, item|items}`：宿主 translate 只替换 `{name}`，plural 段会原样露出。
-  for (const key of ['syncflow.applySkipped', 'syncflow.applySkippedPlugins'] as const) {
-    assert.doesNotMatch(syncEn[key], /\{\w+,\s*plural,/, `en 文案 ${key} 不得含 plural 段（宿主不解析）`);
-    assert.doesNotMatch(syncEn[key], /[\u4e00-\u9fff]/, `en 文案 ${key} 不得含 CJK`);
-  }
+  // plural 段与 en 的 CJK 已上收为**全命名空间**守卫：`sync-locales.test.ts` 的 AC2-1 两条
+  // （审计 AC2-1：只钉这两个键的旧写法在这两键没有 plural 之后就是空转，留着会给人「有人守着」的错觉）。
 
   // ---- 走宿主同一条插值路径渲染 ----
   const withPlugins = applySkippedNotice(['plugin:a', 'patch:b']);

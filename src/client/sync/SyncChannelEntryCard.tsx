@@ -3,18 +3,22 @@
  *
  * 约定：只接收「渲染所需的数据 + 回调」；React 状态、副作用与网络调用仍由
  * SyncPanel 持有（单一状态源）；可测纯逻辑在 src/ui/sync-settings-view.ts。
+ * 唯一例外是**纯展示的展开态**：它不跨渲染段共享、不触发副作用、不参与任何判定，
+ * 由本组件自己持有才不必给壳层再添一对 state/props（棘轮 0 余量）。
  */
+import { useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import { Badge, Button, Card } from '../common/ui.tsx'
 import { ExpandChevron } from '../common/Icon.tsx'
+import type { SectionId } from '../../schema/types.ts'
 import type { SyncStatusResponse } from './sync-api.ts'
 import type { SyncChannel } from './sync-view.ts'
 import { formatSyncStatusTimestamp, formatSyncUrlPreview, workdirStateKey, workdirStateBadgeKind } from '../../ui/sync-settings-view.ts'
-import { channelAutosyncBadgeView, needsGitToken, SYNC_CHANNEL_LABEL_KEY } from './sync-view.ts'
+import { channelAutosyncBadgeView, needsGitToken, SYNC_CHANNEL_LABEL_KEY, unlandedReasonText } from './sync-view.ts'
 import css from '../config-manager.module.css'
 
 /** 同步通道入口卡：通道名（标题）+ 配置状态 + 状态事实行 + 打开配置弹窗 + 断开该通道配置。 */
-export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repoUrl, webdavUrl, s3Endpoint, gistId, onOpen, onClear, onReviewMerge, onOpenAutosync, expanded, contentId, onToggleExpanded }: {
+export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repoUrl, webdavUrl, s3Endpoint, gistId, onOpen, onClear, onRunSync, onRetryUnlanded, busy, onOpenAutosync, expanded, contentId, onToggleExpanded, unlanded }: {
   t: TranslateNS<'config-manager-sync'>
   channel: SyncChannel
   statusInfo: SyncStatusResponse | null
@@ -28,8 +32,15 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
   onOpen: () => void
   /** 请求断开该通道（未配置时按钮不渲染）；确认与执行由壳层负责（本卡不发请求） */
   onClear: () => void
-  /** H 项：有待裁决冲突时直达合并裁决视图 */
-  onReviewMerge?: () => void
+  /** H 项：有待裁决冲突时直达合并裁决视图（壳层 = `runSyncSmart`；本卡不发请求） */
+  onRunSync?: () => void
+  /**
+   * 未落地分区重试（AC-4）：壳层 = `api.autosyncRun` —— 真跑一轮自动同步，按 `rollbackOnError`
+   * 语义分区落地。**不能**复用手动合并确认（`applyItems` 恒整体回滚），否则关掉回滚时失败分区永远补不上。
+   */
+  onRetryUnlanded?: () => void
+  /** 壳层唯一的忙态：重试请求在飞时按钮 disabled，本卡不自持第二套 busy */
+  busy?: boolean
   /** H 项：自动同步失败时打开通道的设置弹窗并定位「设置」页签 */
   onOpenAutosync?: () => void
   /**
@@ -40,6 +51,13 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
   /** 折叠体的 id（与 aria-controls 配对；由调用方给 Collapse 同一个 id） */
   contentId?: string
   onToggleExpanded?: () => void
+  /**
+   * 「未落地分区」那一行要的宿主数据：`sync-state.json` 是本机一份、与通道无关
+   * （route-support.ts 把同一份清单塞进四个通道的响应），四张卡同时挂「同一件事」会读成
+   * 「每条通道各自没落地」。所以壳层只对当前激活通道给 `show: true`。
+   * `sectionName` 走「同步内容」页同一取词口径 —— 分区名要给人看，不渲染裸 `SectionId`。
+   */
+  unlanded?: { show: boolean; sectionName: (id: SectionId) => string; retrying?: boolean }
 }) {
   // issue #79：工作副本状态（git 专属）。只在**需要人管**的状态（仍指旧地址 / 读不出）挂徽章 ——
   // 「尚未创建」是首次同步前的正常态，不值得占一个徽章位；完整事实在展开区的「工作副本」卡里。
@@ -47,6 +65,17 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
   const workdirKind = workdirStateBadgeKind(workdirKey)
   const showWorkdirBadge = workdirKind === 'warn'
   const autosyncView = channelAutosyncBadgeView(channel, statusInfo)
+  /**
+   * 未落地分区（2026-11-28）：部分落地失败时，失败分区整块没写进本机、也绝不上行（基线不推进、
+   * 下次重试）。这是「本轮结果」而不是设置，所以只在这张卡的徽章行下留**一处**入口
+   * （计划 §4.7：不另开首页/历史入口）。展开状态是本卡的纯展示状态。
+   */
+  const unlandedSections = statusInfo?.autosyncByChannel?.[channel]?.unlandedSections ?? []
+  const [unlandedOpen, setUnlandedOpen] = useState(false)
+  /** AC-1：本轮失败原因（宿主 `lastRunMessage`，仅 failed/partial 有值；已在小函数里过 redact） */
+  const unlandedReason = unlanded?.show === true ? unlandedReasonText(statusInfo, channel) : null
+  /** 分区名解析：拿不到取词器才退回 id（不让 undefined 把整行抹掉） */
+  const sectionLabel = (id: SectionId): string => (unlanded === undefined ? id : unlanded.sectionName(id))
   /** 事实行里的「当前远端」预览：按通道取那个真正标识远端的字段（gist 用 id，没有 URL） */
   const previewRemote = channel === 'webdav'
     ? webdavUrl
@@ -113,6 +142,46 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
           <Badge key={idx} kind={b.kind}>{t(b.key, b.params)}</Badge>
         ))}
       </div>
+      {/* 未落地分区（2026-11-28）：默认只给一行汇总，点开才列名字 —— 正常态不占版面，
+          但一旦出现就必须在用户看得到的地方（不是埋进设置弹窗的日志里）。重试由壳层发请求
+          （`api.autosyncRun` 真跑一轮自动同步），本卡不发请求、也不自行清 unlanded。 */}
+      {unlanded?.show === true && unlandedSections.length > 0 && (
+        <div className={css.statRow} style={{ marginTop: 8 }}>
+          <Button variant="ghost" size="sm" onClick={() => { setUnlandedOpen((v) => !v) }}>
+            {t('channel.unlanded', {
+              n: String(unlandedSections.length),
+              action: unlandedOpen ? t('channel.unlandedClose') : t('channel.unlandedOpen'),
+            })}
+          </Button>
+          {unlandedOpen && onRetryUnlanded !== undefined && (
+            // AC2-4：重试有自己的进行态（壳层 `busy:'retry'`）—— 不能让「一键同步」按钮替它转圈，
+            // 那颗按钮此刻只是 disabled（`computeSyncButtons` 的 idle 判据），文案也不再被改写成「同步中」。
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy === true}
+              loading={unlanded.retrying === true}
+              onClick={onRetryUnlanded}
+            >
+              {t('channel.unlandedRetry')}
+            </Button>
+          )}
+        </div>
+      )}
+      {unlandedOpen && unlandedSections.length > 0 && (
+        <>
+          {/* AC-1：先说「本轮为什么没落地」，再列分区名 —— 只给一串名字，用户看不出这次为什么失败。
+              语义是本轮**整体**原因（宿主 `lastRunMessage`），不是每个分区的专属原因；原因为空不渲染。 */}
+          {unlandedReason !== null && (
+            <div className={`${css.hint} ${css.warnText}`}>{t('channel.unlandedReason', { reason: unlandedReason })}</div>
+          )}
+          <div className={`${css.hint} ${css.warnText}`}>
+            {t('channel.unlandedDetail', {
+              sections: unlandedSections.map((id) => sectionLabel(id)).join(t('common.listSeparator')),
+            })}
+          </div>
+        </>
+      )}
       {/* 远端地址（Workbench：给硬事实）。
           配置状态只由上面那排徽章表达：同一张卡里用「徽章 + 事实行」两处说同一件事，
           用户得比对两遍才知道是不是同一状态。 */}
@@ -138,8 +207,8 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
         <Button variant="danger" onClick={onClear}>
           {t('channel.clear')}
         </Button>
-        {autosyncView.showMergeAction && onReviewMerge !== undefined && (
-          <Button variant="ghost" onClick={onReviewMerge}>
+        {autosyncView.showMergeAction && onRunSync !== undefined && (
+          <Button variant="ghost" onClick={onRunSync}>
             {t('channel.resolveConflict')}
           </Button>
         )}

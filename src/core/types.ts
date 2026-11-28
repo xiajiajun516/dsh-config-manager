@@ -1183,6 +1183,15 @@ export interface ImportResult {
     prunedBundles: { name: string; reason: string }[];
     unchecked: string[];
   };
+  /**
+   * 本轮 executed 的 `itemId` → 分区 id（含 `<adapter>:finalize` / `:finalizeImport` 这类收尾项）。
+   * 缺省 = 老结果无此信息（调用方按「映射不到」的保守侧处理）。
+   *
+   * 为什么必须由 analyzer 透出：收尾项不在 `plan.items` 里，只按计划建表必然把它们判成
+   * 「无法归属」⇒ 整轮 applied 全记未落地；按 itemId 前缀反推分区会误判（`plugins:install:xxx`）。
+   * 字段只增不改：旧调用方忽略即可。
+   */
+  executedSectionIds?: ReadonlyMap<string, SectionId>;
 }
 
 /* ---------------- 导入上下文（传给 adapter.analyzeImport / applyItem） ---------------- */

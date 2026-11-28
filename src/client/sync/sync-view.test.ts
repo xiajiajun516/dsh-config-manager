@@ -15,6 +15,8 @@ import {
   githubPollMessage, initialSyncSections, isManualOnlySyncSection, kindLabel, manualSyncOnlySectionIds, normalizeSessionsLimit, privateRepoHint,
   pullReportView, pushReportView, presetById, presetIdForUrl, readStoredChannel, recommendedSyncSections,
   severityLabel, summarizePullChanges, syncSectionGroups, syncSectionOptions, WEBDAV_PRESETS, writeStoredChannel,
+  autoApplyEffectiveIds, autoApplyHiddenPicked, autoApplyOptionState, autoApplyScopeSummary, autoApplySelectableIds, autoApplyVisibleOptions,
+  unlandedReasonText, isAutosyncUnavailable, failureDetailSuffix,
 } from './sync-view.ts'
 import {
   DEFAULT_AUTOSYNC_AUTO_APPLY_TIER,
@@ -621,6 +623,10 @@ test('E3：客户端 autosyncEffectiveOptions 回落默认值必须与宿主 DEF
     realtime: false,
     autoApplyTier: 'low',
     conflictPolicy: 'local',
+    // 2026-11-28：白名单「未设置」必须与「空集」区分开 —— 缺字段原样是 undefined，绝不当 []；
+    // 回滚开关缺省 true（= 既有行为，宿主侧同一缺省）。
+    autoApplySections: undefined,
+    rollbackOnError: true,
   });
 });
 
@@ -699,3 +705,174 @@ test('K 项：isManualOnlySyncSection / manualSyncOnlySectionIds 从注册表派
   assert.match(syncEn['mode.sectionManualOnly'] ?? '', /manual/i);
   assert.doesNotMatch(syncEn['mode.manualOnlyAutosyncWarn'] ?? '', /[\u4e00-\u9fff]/);
 });
+
+/* ---------------------------------------------------------------- 自动应用分区（2026-11-28） */
+
+/**
+ * 候选面样例：riskTier / autoSyncEligible 全部由宿主给（客户端只透传）。
+ * 三档都写进来，才能测出「过滤规则只在 autoApplyOptionState 里」（红队 F-19）：
+ * skills = high 且宿主**不给** autoSyncEligible（不候选），sessions = 显式 false（manual-only）。
+ */
+const AUTO_APPLY_INFO: SyncSectionInfo[] = [
+  { id: 'settings', displayName: 'Settings', portability: 'portable', defaultIncluded: true, riskTier: 'low', autoSyncEligible: true },
+  { id: 'providers', displayName: 'Providers', portability: 'portable', defaultIncluded: true, riskTier: 'medium', autoSyncEligible: true },
+  { id: 'skills', displayName: 'Skills', portability: 'portable', defaultIncluded: true, riskTier: 'high' },
+  { id: 'sessions', displayName: 'Sessions', portability: 'deviceSpecific', defaultIncluded: false, autoSyncEligible: false },
+]
+
+test('A6：syncSectionOptions 原样透传 riskTier / autoSyncEligible（缺字段不造值）', () => {
+  const opts = syncSectionOptions(AUTO_APPLY_INFO, zhUiT)
+  assert.equal(opts[0]?.riskTier, 'low')
+  assert.equal(opts[0]?.autoSyncEligible, true)
+  assert.equal(opts[1]?.riskTier, 'medium')
+  assert.equal(opts[2]?.riskTier, 'high')
+  assert.equal('autoSyncEligible' in (opts[2] ?? {}), false, '宿主没给就是 undefined，绝不补 false/true')
+  assert.equal(opts[3]?.autoSyncEligible, false)
+  // 旧宿主：两个字段都没有 ⇒ 两个键都不出现（读取侧一律 === true 收窄）
+  const legacy = syncSectionOptions(SYNC_CATALOG, zhUiT)
+  assert.equal('riskTier' in (legacy[0] ?? {}), false)
+  assert.equal('autoSyncEligible' in (legacy[0] ?? {}), false)
+})
+
+test('A6：autoApplyOptionState 三态 —— 不可候选 hidden / 未勾同步内容 disabled / 两者都满足 selectable', () => {
+  const opts = syncSectionOptions(AUTO_APPLY_INFO, zhUiT)
+  const [settings, providers, skills, sessions] = opts
+  const allSelected: SectionId[] = ['settings', 'providers', 'skills', 'sessions']
+  assert.equal(autoApplyOptionState(settings!, allSelected), 'selectable')
+  assert.equal(autoApplyOptionState(skills!, allSelected), 'hidden', 'high 风险（宿主不给 autoSyncEligible）⇒ 不候选')
+  assert.equal(autoApplyOptionState(sessions!, allSelected), 'hidden', 'manual-only 显式 false ⇒ 不候选')
+  assert.equal(autoApplyOptionState(providers!, ['settings', 'skills']), 'disabled', '没在「同步内容」放行 ⇒ 置灰')
+  // 旧宿主缺字段 = 不候选（绝不放行）
+  assert.equal(autoApplyOptionState({ id: 'settings' }, ['settings']), 'hidden')
+  assert.deepEqual(autoApplySelectableIds(opts, ['settings', 'providers']), ['settings', 'providers'])
+  assert.deepEqual(autoApplySelectableIds(opts, ['skills']), [], '不候选的分区勾了「同步内容」也不进全选')
+  // 选择器渲染的行只由这一处给出（红队 F-19：组件里不得另写一份过滤）
+  assert.deepEqual(autoApplyVisibleOptions(opts, ['settings']).map((o) => o.id), ['settings', 'providers'],
+    'disabled 仍要渲染（置灰），只有 hidden 消失')
+})
+
+test('A6：autoApplyScopeSummary —— 「N / M 个分区」，M 只数「同步内容已放行且可候选」的分区', () => {
+  const opts = syncSectionOptions(AUTO_APPLY_INFO, zhUiT)
+  const allSelected: SectionId[] = ['settings', 'providers', 'skills', 'sessions']
+  // 白名单已存在 = 权威：生效数只数白名单 ∩ selectable
+  assert.equal(autoApplyScopeSummary(opts, allSelected, ['settings', 'providers'], 'medium', syncZhText), '2 / 2 个分区')
+  assert.equal(
+    autoApplyScopeSummary(opts, ['settings', 'sessions'], ['settings'], 'medium', syncZhText),
+    '1 / 1 个分区',
+    '未勾「同步内容」的分区（disabled）既不进分子也不进分母（审计 F-3②）',
+  )
+  assert.equal(
+    autoApplyScopeSummary(opts, ['skills', 'sessions'], undefined, 'medium', syncZhText),
+    '0 / 0 个分区',
+    '不候选的分区（hidden）既不进 N 也不进 M',
+  )
+  assert.equal(autoApplyScopeSummary(opts, allSelected, ['settings', 'providers'], 'medium', syncEnText), '2 / 2 sections')
+  assert.match(syncEn['autosync.autoApplySummary'] ?? '', /\{n\} \/ \{total\}/)
+})
+
+test('A6：autoApplyScopeSummary —— 白名单未设置时按 autoApplyTier 现算（审计 F-3①，硬编码风险阈值 = low ⇒ 只有 low 档）', () => {
+  const opts = syncSectionOptions(AUTO_APPLY_INFO, zhUiT)
+  const allSelected: SectionId[] = ['settings', 'providers', 'skills', 'sessions']
+  // AUTO_APPLY_INFO 的 settings = low、providers = medium；tier='low' 只能带上 low
+  assert.equal(autoApplyScopeSummary(opts, allSelected, undefined, 'low', syncZhText), '1 / 2 个分区')
+  assert.deepEqual(autoApplyEffectiveIds(opts, allSelected, undefined, 'low'), ['settings'])
+  assert.equal(autoApplyScopeSummary(opts, allSelected, undefined, 'medium', syncZhText), '2 / 2 个分区')
+  assert.deepEqual(autoApplyEffectiveIds(opts, allSelected, undefined, 'medium'), ['settings', 'providers'])
+  // 宿主没给 riskTier 的老快照：不敢猜档位 ⇒ 一律不生效（宁少不多）
+  const legacy = syncSectionOptions(SYNC_CATALOG, zhUiT)
+  assert.deepEqual(autoApplyEffectiveIds(legacy, ['settings', 'providers'], undefined, 'medium'), [])
+})
+
+test('A6：autoApplyEffectiveIds —— 白名单里已从「同步内容」取消勾选的分区不会被悄悄应用（审计 F-3②）', () => {
+  const opts = syncSectionOptions(AUTO_APPLY_INFO, zhUiT)
+  assert.deepEqual(
+    autoApplyEffectiveIds(opts, ['settings'], ['settings', 'providers'], 'medium'),
+    ['settings'],
+    'providers 仍在白名单，但这次没同步它 ⇒ 本次不自动应用',
+  )
+  assert.deepEqual(autoApplyEffectiveIds(opts, ['settings', 'providers'], [], 'medium'), [], '[] = 一个都不自动')
+})
+
+test('AC2-2：autoApplyHiddenPicked —— 白名单里当前不在候选面的分区必须被列出来（否则看不见也取消不掉）', () => {
+  const opts = syncSectionOptions(AUTO_APPLY_INFO, zhUiT)
+  // AUTO_APPLY_INFO：settings=low+eligible / providers=medium+eligible / skills=high（宿主不给 eligible）/ sessions=manual-only
+  assert.deepEqual(
+    autoApplyHiddenPicked(opts, ['settings', 'providers', 'skills', 'sessions'], ['settings', 'skills', 'sessions']),
+    ['skills', 'sessions'],
+    'high 风险与 manual-only 的存量必须单独披露（它们永远进不了候选行）',
+  )
+  assert.deepEqual(autoApplyHiddenPicked(opts, ['settings'], ['settings']), [], '候选面里的分区不算 hidden')
+  assert.deepEqual(autoApplyHiddenPicked(opts, ['settings'], ['mcp']), ['mcp'],
+    'catalog 里根本没有的 id 也算「不在候选面」——宿主版本差异不能让存量彻底消失')
+  assert.deepEqual(autoApplyHiddenPicked(opts, ['settings'], undefined), [], '从未设置白名单 ⇒ 没有 hidden 存量')
+  // 旧宿主（整个目录都不给 riskTier / autoSyncEligible）时白名单不会一行都渲染不出来
+  const legacy = syncSectionOptions(
+    AUTO_APPLY_INFO.map(({ id }) => ({ id, displayName: id, portability: 'portable', defaultIncluded: true }) satisfies SyncSectionInfo),
+    zhUiT,
+  )
+  assert.deepEqual(autoApplyHiddenPicked(legacy, ['settings'], ['settings']), ['settings'])
+})
+
+test('AC2-4：重试的进行态不能借「一键同步」的 busy —— retry 期间主按钮只 disabled、不 loading', () => {
+  const retrying = computeSyncButtons('retry', true, zhUiT)
+  assert.equal(retrying.canPush, false, 'retry 在飞时其它写操作必须关掉（与 sync 同档）')
+  assert.equal(retrying.canPull, false)
+  assert.equal(retrying.pushLabel, zhUiT('sync.pushLabel'), '主按钮文案不得被改成「同步中」—— 转圈属于重试那颗按钮')
+  assert.equal(computeSyncButtons('sync', true, zhUiT).pushLabel, zhUiT('sync.syncing'), '对照：真·一键同步仍然显示同步中')
+})
+
+test('A6：autosyncEffectiveOptions 透传白名单与回滚开关（[] ≠ undefined）', () => {
+  const unset = autosyncEffectiveOptions(autosyncStatus())
+  assert.equal(unset.autoApplySections, undefined, '从没设置过 ⇒ undefined（宿主仍按 tier 分流）')
+  assert.equal(unset.rollbackOnError, true, '缺省开启整体回滚（= 既有行为）')
+  const explicit = autosyncEffectiveOptions(autosyncStatus({ autoApplySections: [], rollbackOnError: false }))
+  assert.deepEqual(explicit.autoApplySections, [], '[] = 一个都不自动，必须与 undefined 分开')
+  assert.equal(explicit.rollbackOnError, false)
+})
+
+
+/* ------------------ AC-1：未落地展开区的「本轮原因」（只认本轮 + 渲染前脱敏） */
+
+test('AC-1：unlandedReasonText —— 仅 failed/partial 的**本轮**原因可见，且渲染前已脱敏', () => {
+  const withChannel = (overrides: Partial<AutosyncStatusResponse>): SyncStatusResponse =>
+    ({ autosyncByChannel: { git: autosyncStatus(overrides) } } as unknown as SyncStatusResponse)
+
+  assert.equal(unlandedReasonText(null, 'git'), null, '状态未加载 → 不渲染原因行')
+  assert.equal(
+    unlandedReasonText(withChannel({ lastRunStatus: 'success', lastRunMessage: '十天前: 认证失败' }), 'git'),
+    null,
+    '成功的轮次不得把残留旧错误说成本轮原因',
+  )
+  assert.equal(unlandedReasonText(withChannel({ lastRunStatus: 'failed' }), 'git'), null, '无原因文本 → 不渲染（不得写成「原因：无」）')
+  assert.equal(unlandedReasonText(withChannel({ lastRunStatus: 'partial' }), 'git'), null, 'partial 但没有原因文本 → 不渲染')
+  assert.equal(unlandedReasonText(withChannel({ lastRunStatus: 'failed', lastRunMessage: '' }), 'git'), null, '空串不是原因')
+
+  // 宿主 lastRunFailureMessage 已放宽：partial && consecutiveFailures>0 也回传原因 ⇒ 本函数必须放行 partial
+  const partial = unlandedReasonText(withChannel({ lastRunStatus: 'partial', lastRunMessage: 'providers 写入失败' }), 'git')
+  assert.equal(partial, 'providers 写入失败')
+
+  // 仓库铁律：UI 渲染错误原文前一律 redact()
+  const leaked = unlandedReasonText(withChannel({ lastRunStatus: 'failed', lastRunMessage: '推送失败 password=hunter2' }), 'git')
+  assert.equal(leaked, '推送失败 password=***REDACTED***')
+  assert.equal(unlandedReasonText(withChannel({ lastRunStatus: 'failed', lastRunMessage: 'x' }), 'webdav'), null, '只认本通道')
+})
+
+
+/* ------------------ AC-4：宿主没装调度器（503）与失败明细的可见文案 */
+
+test('AC-4：isAutosyncUnavailable / failureDetailSuffix —— 503 走专用文案，裸原因码不铺给用户', () => {
+  assert.equal(isAutosyncUnavailable({ code: 'autosync-unavailable' }), true)
+  assert.equal(isAutosyncUnavailable(new Error('x')), false)
+  assert.equal(isAutosyncUnavailable(null), false, 'null/undefined 不得抛')
+  assert.equal(isAutosyncUnavailable('autosync-unavailable'), false, '只认结构化 code，不按字符串猜')
+
+  // 裸码（含 503 的原因码）不渲染：界面只回字典文案
+  assert.equal(failureDetailSuffix('autosync-unavailable', '：'), '')
+  assert.equal(failureDetailSuffix('index-conflict', '：'), '')
+  // 有自然语言原文 → 分隔符 + 脱敏后原文
+  assert.equal(failureDetailSuffix(new Error('token=abc'), '：'), '：token=***REDACTED***')
+  assert.equal(failureDetailSuffix('磁盘配额不足', '：'), '：磁盘配额不足')
+  assert.equal(failureDetailSuffix('', '：'), '', '空串不留孤立分隔符')
+  assert.equal(failureDetailSuffix(undefined, '：'), '')
+  assert.equal(failureDetailSuffix(42, '：'), '', '非 Error/非字符串一律不渲染')
+})

@@ -299,3 +299,117 @@ test('selection-array-body-rejected：顶层 [] / "[]" / null / 123 ⇒ 400、�
     });
   });
 });
+
+/* ------------------------------------------------------------------ 自动同步「立即跑一轮」 */
+
+/**
+ * `POST /sync/autosync/run` = unlanded（未落地）分区 / 失败分区的**唯一正确重试入口**。
+ *
+ * 为什么要专门钉这几条：手动一键同步（runSyncSmart → applyItems）恒开整体回滚，关掉
+ * `rollbackOnError` 后靠部分落地的分区走它永远整批回滚 —— 重试入口自己把功能架空。
+ * 所以这条路由必须真的走 `scheduler.runOnce`（同一把 running 门 / 同一份配置），而不是
+ * 另起一条近似路径；通道也必须按 body 透传，不能被硬编码成 git。
+ *
+ * 另两条不可让的语义：
+ *  ① 没有调度器 ⇒ 503 + 机器码，**绝不静默 200**（前端会把 200 当「跑过一轮」，而未落地
+ *     分区一条都没动 —— 最难查的假成功）；
+ *  ② `skipped`（disabled / running）是**合法结论**，照 200 原样回传，由界面说清原因。
+ */
+const RUN_BASE = '/api/dsh-config-manager/sync/autosync/run';
+
+type RunCall = { channel: string; reason: string | undefined };
+
+/** 取 `sync/autosync/run` 一条路由；`scheduler` 可注入替身（缺省 = 不装配调度器）。 */
+function runRouteOf(syncDir: string, calls: RunCall[], result?: Record<string, unknown>): WebRoute {
+  const env: Record<string, unknown> = {
+    syncDir,
+    credentials: {
+      describe: async () => ({ configured: false }),
+      set: async () => { /* 本组不碰凭据 */ },
+      unset: async () => { /* 本组不碰凭据 */ },
+    },
+    selectionCache: {},
+    syncPasswordConfigured: async () => false,
+    syncSectionCatalog: [],
+    withMutationGate: (_op: string, handler: unknown) => handler,
+  };
+  if (result !== undefined) {
+    env['scheduler'] = {
+      // 与宿主同形：runOnce(channel, opts) → AutosyncRunResult
+      runOnce: async (channel: string, opts: { reason?: string }) => {
+        calls.push({ channel, reason: opts.reason });
+        return result;
+      },
+      reload: async () => { /* 本路由不 reload */ },
+    };
+  }
+  const found = syncRoutes(env as never).find((r) => routeSpecOf(r)?.path === RUN_BASE);
+  assert.ok(found !== undefined, '必须能找到 sync/autosync/run 路由');
+  return found;
+}
+
+async function withServerAt(route: WebRoute, path: string, fn: (base: string) => Promise<void>): Promise<void> {
+  const server: Server = http.createServer((req, res) => { void route.handler(req, res); });
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', () => resolve()); });
+  const addr = server.address();
+  const port = typeof addr === 'object' && addr !== null ? addr.port : 0;
+  try {
+    await fn('http://127.0.0.1:' + String(port) + path);
+  } finally {
+    await new Promise<void>((resolve) => { server.close(() => resolve()); });
+  }
+}
+
+test('autosync-run-route：body.transport 透传给 runOnce（webdav 不许被硬编码成 git），200 + 结果原样回传', async () => {
+  await withTempDir(async (dir) => {
+    const calls: RunCall[] = [];
+    const result = {
+      status: 'success', direction: 'both', historyId: 'h-1', consecutiveFailures: 0,
+      pushedSnapshotId: 'snap-push', pulledSnapshotId: 'snap-pull',
+    };
+    await withServerAt(runRouteOf(dir, calls, result), RUN_BASE, async (base) => {
+      const res = await post(base, { transport: 'webdav' });
+      assert.equal(res.status, 200, '跑成功必须 200');
+      assert.deepEqual(calls, [{ channel: 'webdav', reason: 'unlanded-retry' }],
+        '必须按 body.transport 通道调 runOnce，且 reason 是 unlanded-retry（日志可区分触发来源）');
+      assert.deepEqual(res.body, result, '本轮结论必须原样回传（前端据此判断「已落地 / 仍未落地」）');
+    });
+  });
+});
+
+test('autosync-run-route：没有 scheduler ⇒ 503 + autosync-unavailable（绝不静默 200 假成功）', async () => {
+  await withTempDir(async (dir) => {
+    const calls: RunCall[] = [];
+    await withServerAt(runRouteOf(dir, calls), RUN_BASE, async (base) => {
+      const res = await post(base, { transport: 'git' });
+      assert.equal(res.status, 503, '调度器缺失必须 503（200 会被前端读成「跑过一轮」）');
+      assert.equal(res.body['code'], 'autosync-unavailable');
+      assert.equal(calls.length, 0, '没有调度器时不得有任何运行记录');
+    });
+  });
+});
+
+test('autosync-run-route：缺 transport ⇒ git；skipped(disabled) 原样 200（合法结论，不是错误）', async () => {
+  await withTempDir(async (dir) => {
+    const calls: RunCall[] = [];
+    const result = { status: 'skipped', direction: 'none', skipReason: 'disabled', historyId: '', consecutiveFailures: 0 };
+    await withServerAt(runRouteOf(dir, calls, result), RUN_BASE, async (base) => {
+      const res = await post(base, {});
+      assert.equal(res.status, 200, '通道未开启是合法结论，不得回 4xx/5xx');
+      assert.deepEqual(calls, [{ channel: 'git', reason: 'unlanded-retry' }], '缺 transport 时缺省 git');
+      assert.deepEqual(res.body, result, 'skipReason 必须回传给界面（用户要能看懂「为什么没跑」）');
+    });
+  });
+});
+
+test('autosync-run-route：非法 transport 静默落 git（与 POST /sync/autosync 逐字同口径，不回 400）', async () => {
+  await withTempDir(async (dir) => {
+    const calls: RunCall[] = [];
+    const result = { status: 'success', direction: 'both', historyId: 'h-2', consecutiveFailures: 0 };
+    await withServerAt(runRouteOf(dir, calls, result), RUN_BASE, async (base) => {
+      const res = await post(base, { transport: 'bogus' });
+      assert.equal(res.status, 200, '未识别通道按 git 处理（相邻路由同口径）；改 400 会制造两套语义');
+      assert.deepEqual(calls, [{ channel: 'git', reason: 'unlanded-retry' }], '非法值必须落 git，不是别的通道');
+    });
+  });
+});

@@ -46,6 +46,7 @@ import { GitHubApiError } from '../market/github-repos.ts'
 import type { SectionId } from '../schema/types.ts'
 import { redact } from '../security/redaction.ts'
 import { shouldRunOnEnable, readAutosyncConfig, writeAutosyncConfig, clampRemoteCheckMs, clearLastRunResult } from '../sync/autosync-config.ts'
+import { normalizeAutoApplySections } from '../sync/auto-apply-sections.ts'
 import { isValidExportFileName } from '../sync/backup-files.ts'
 import { DeviceFlowStore } from '../sync/github-auth.ts'
 import { channelOf, clearSyncChannel, isWebDavConfig, listCloudConfiguredProviders, parseSyncChannel, readFullSyncConfig, writeSyncConfig, gistChannelView, s3ChannelView, cloudSecretRef, S3_COMPAT_PROVIDERS, GIST_PROVIDER } from '../sync/sync-config.ts'
@@ -1204,6 +1205,16 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
         if (body['autoApplyTier'] === 'low' || body['autoApplyTier'] === 'medium') {
           cfg.autoApplyTier = body['autoApplyTier']
         }
+        // 自动应用分区白名单：**只接受数组**（元素在 normalize 里按候选面收窄：未注册 / high /
+        // manual-only 一律剔除，手改 body 也塞不进危险分区）。非数组（含 null / 字符串 / 对象）
+        // 一律忽略 —— 缺字段的旧客户端语义不变。
+        if (Array.isArray(body['autoApplySections'])) {
+          cfg.autoApplySections = normalizeAutoApplySections(body['autoApplySections'])
+        }
+        // 失败回滚开关：只接受 boolean（"false" / 0 / null 之类一律忽略，绝不按假值静默落盘）
+        if (typeof body['rollbackOnError'] === 'boolean') {
+          cfg.rollbackOnError = body['rollbackOnError']
+        }
         // 冲突策略：ask = 保留冲突待人工裁决；local = 保留本机并推上去（缺省）
         if (body['conflictPolicy'] === 'ask' || body['conflictPolicy'] === 'local') {
           cfg.conflictPolicy = body['conflictPolicy']
@@ -1224,6 +1235,49 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
           if (runNow) void scheduler.runOnce(channel, { reason: 'enable-toggle' }).catch(() => { /* 结果已落状态 */ })
         }
         writeJson(res, 200, await buildAutosyncStatus(syncDir, channel))
+      } catch (error) {
+        writeSyncRouteError(res, error)
+      }
+    }),
+    // ------------------------------------------------------ sync/autosync/run
+    // 「立即跑一轮自动同步」= unlanded（未落地）分区 / 失败分区的**唯一正确重试入口**。
+    //
+    // 为什么不能用手动一键同步（runSyncSmart → applyItems）顶替：手动路径是「合并 → 逐项确认 →
+    // 手动 apply」，而手动 applyItems 恒开整体回滚语义；关掉 rollbackOnError 后靠部分落地的分区，
+    // 走手动路径每轮都被整批回滚 ⇒ 永远不可能成功，刚放开的功能被自己的重试入口架空。
+    //
+    // 语义与定时轮**完全同一份**：同一个 scheduler.runOnce（同一把 running 门、同一份按通道配置、
+    // 同一个 rollbackOnError 读取点），只把 reason 换成 'unlanded-retry' —— 排障时能从日志区分
+    // 「定时兜底」与「用户点重试」。runOnce 自己把结论写进 sync-autosync.json / sync-history.json，
+    // 本 POST 不额外写盘。
+    //
+    // **这一轮可能耗时数十秒**（网络 + 三方合并 + 写盘），客户端必须用长超时，绝不能套 8 s 的
+    // 快速失败档（那只适用于只读状态查询）；客户端上限 300 s 覆盖 runOnce 的 pendingTriggers 补跑链。
+    //
+    // **为什么不过 withMutationGate**：本路由自己不写盘 —— 写盘全部发生在 scheduler 内部，runOnce
+    // 已用 `withMutationLock(this.mutationLock, { op:'autosync', target: channel, isBlocked: this.isBlocked })`
+    // 持 GLOBAL 锁（isBlocked 接 host.safeModeIsBlocked()：SAFE MODE 生效时回 skipped 并照常写历史），
+    // 且 this.running 时直接返回 skipped/running。再套一层 gate 只会在「gate 挡住但定时轮照跑」处
+    // 制造错位；journal 不覆盖同样属设计（定时轮也不 journal）。
+    // 与那些**自己写盘**的写路由分工不同：push（:484）/ apply-items（:1021）/ rollback（:1365）/
+    // apply-merge（:1416）必须过 gate，因为它们各自持有写盘逻辑。
+    endpoint({ path: '/api/dsh-config-manager/sync/autosync/run', methods: ['POST'] }, async (req, res) => {
+      try {
+        const body = await requireJsonObject(req)
+        // 与 POST /sync/autosync **逐字同口径**：body.transport 指定通道；未识别值（缺省 / 非法字符串 /
+        // null / 数字）一律按 git 处理 —— 改回 400 会让两条相邻路由出现两套 transport 语义，
+        // 而唯一调用方是本站 UI，只会发合法通道；排障脚本发垃圾值的收益不为负。
+        const channel: SyncTransportType = parseSyncChannel(body['transport']) ?? 'git'
+        // 没有调度器（老宿主 / 独立 CLI / 调度未装配）⇒ 明说不可用。绝不静默 200：
+        // 前端会把 200 当「跑过一轮」，而未落地分区一条都没动 —— 这是最难查的那种假成功。
+        if (!scheduler) {
+          writeJsonError(res, 503, 'autosync scheduler is not available', 'autosync-unavailable')
+          return
+        }
+        // 通道被关 / 已有轮在跑都由 runOnce 自己回 skipped（skipReason = 'disabled' / 'running'）：
+        // 那是**合法结论**，照 200 回传，前端据此说清「未开启」「已在跑」，不必猜。
+        const result = await scheduler.runOnce(channel, { reason: 'unlanded-retry' })
+        writeJson(res, 200, result)
       } catch (error) {
         writeSyncRouteError(res, error)
       }

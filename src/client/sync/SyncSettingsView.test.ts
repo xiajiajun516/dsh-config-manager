@@ -235,3 +235,88 @@ test('K 项：仅手动同步分区（sessions/workspaces）勾选时在内容�
   assert.match(settingsDialog, /manualSyncOnlySectionIds\(sections\)/)
   assert.match(settingsDialog, /t\('mode\.manualOnlyAutosyncWarn'/, '内容页与设置页开启自动同步时必须渲染排除警告')
 })
+
+test('审计 F-5/F-8/F-12：picker 只对 selectable 渲染勾选态、open=false 不挂 Portal、写盘期间 busy', () => {
+  const picker = readSource(fileURLToPath(new URL('./AutoApplyPickerDialog.tsx', import.meta.url)))
+  assert.match(picker, /const checked = state === 'selectable' && draft\.includes\(option\.id\)/,
+    '置灰行（未在「同步内容」放行）不得显示成已勾选 —— 勾了也不会生效')
+  assert.match(picker, /autoApplyStaleNote/, '仍留在白名单的置灰行必须明说「已选但本次不会生效」')
+  assert.match(picker, /if \(!open\) return null/, 'open=false 必须不渲染（否则父级 effect 兜底前那一帧会漏出 Portal）')
+  assert.match(picker, /busy=\{pending\}/, '写盘期间 Modal 必须 busy（Esc/遮罩不再关闭）')
+  assert.match(picker, /loading=\{pending\}/, '写盘期间「完成」必须 loading + disabled')
+  assert.doesNotMatch(picker, /<Dialog\.Portal/, '不得另建 Portal（宿主 overlay 会把它遮成隐形弹窗）')
+})
+
+test('审计 F-6/F-11：未落地清单只给激活通道，展开态是函数式更新的纯展示状态', () => {
+  const card = readSource(fileURLToPath(new URL('./SyncChannelEntryCard.tsx', import.meta.url)))
+  assert.match(viewSource, /unlanded=\{\{ show: channel === state\.channel/,
+    '一份设备级 unlanded 状态只能给当前激活通道渲染（不得复制到四张卡）')
+  assert.match(card, /unlanded\?\.show === true/, '卡片必须按传入的 show 决定是否渲染')
+  assert.match(card, /setUnlandedOpen\(\(v\) => !v\)/, '展开态切换必须函数式更新（不依赖闭包里的旧值）')
+  assert.match(card, /const \[unlandedOpen, setUnlandedOpen\] = useState\(false\)/, '展开态是本组件的纯展示状态')
+})
+
+test('审计 AC-4：未落地重试走宿主自动同步端点，不复用手动合并确认（applyItems 恒整体回滚）', () => {
+  const card = readSource(fileURLToPath(new URL('./SyncChannelEntryCard.tsx', import.meta.url)))
+  assert.match(viewSource, /const retryUnlanded = async \(channel: SyncChannel\)/, '重试必须有独立处理器')
+  assert.match(viewSource, /await api\.autosyncRun\(channel\)/, '重试必须打 /sync/autosync/run（真跑一轮自动同步）')
+  assert.match(viewSource, /onRetryUnlanded=\{\(\) => \{ void retryUnlanded\(channel\) \}\}/, '卡片重试必须接这个处理器')
+  assert.match(viewSource, /busy=\{busy\}/, '调用期间复用壳层既有 busy（禁发第二套请求，也不用另造「请求中」标志）')
+  assert.match(viewSource, /const missing = isAutosyncUnavailable\(err\)/, '503（宿主未装配调度器）必须单独判定，不按字符串猜')
+  assert.match(viewSource, /t\(missing \? 'toast\.autosyncRunUnavailable' : 'toast\.autosyncRunFailed'\)/, '失败（含 503 autosync-unavailable）必须有可见回执，且各走各的字典文案')
+  assert.match(viewSource, /failureDetailSuffix\(res\.error, t\('common\.labelSeparator'\)\)/, '失败明细经纯函数：裸原因码不渲染、原文先过 redact()')
+  assert.match(viewSource, /await loadStatus\(\)/, '成功后按既有路径刷新状态，让 unlanded 行与徽章同步更新')
+  assert.match(card, /unlandedOpen && onRetryUnlanded !== undefined/, '重试按钮只挂在未落地展开区')
+  assert.match(card, /disabled=\{busy === true\}/, '请求在飞时按钮 disabled')
+  assert.doesNotMatch(card, /unlandedOpen && onRunSync !== undefined/, '重试不得再回落 runSyncSmart 的手动路径')
+  assert.match(viewSource, /onRunSync=\{\(\) => \{ void runSyncSmart\(channel\) \}\}/, '「一键同步」主按钮仍走 runSyncSmart')
+})
+
+test('审计 AC2-2/AC2-4/AC2-5：隐藏存量必须可见、重试自带进行态、跳过原因不再静默', () => {
+  const picker = readSource(fileURLToPath(new URL('./AutoApplyPickerDialog.tsx', import.meta.url)))
+  const card = readSource(fileURLToPath(new URL('./SyncChannelEntryCard.tsx', import.meta.url)))
+  // AC2-2：旧宿主（无 riskTier）+ 白名单 ['plugins'] 时，候选行一行都渲染不出来 —— 存量必须另有一行只读披露
+  assert.match(picker, /autoApplyHiddenPicked\(catalog, selectedSyncSections, autoApplySections\)/,
+    '白名单里不在候选面的分区必须经纯函数算出来（不得在组件里再写一份过滤）')
+  assert.match(picker, /t\('autosync\.autoApplyHiddenPicked'/, '必须有「这些分区当前不会自动应用」的只读披露行')
+  assert.match(picker, /autosync\.autoApplyNoRiskTier/, '空态要分清「旧宿主没给风险等级」与「真的没有候选」')
+  assert.match(picker, /onSave\(\[\.\.\.draft\]\)/, '保存时白名单原样回存 —— 剔除 hidden 项是宿主 normalizeAutoApplySections 的职责')
+  // AC2-4：重试的进行态独立于「一键同步」
+  assert.match(viewSource, /busy: 'sync' \| 'push' \| 'pull' \| 'rollback' \| 'retry' \| null/,
+    "壳层 busy 必须有独立的 'retry' 档")
+  assert.match(viewSource, /patch\(\{ busy: 'retry' \}\)/, '重试必须占用 retry 档（不再借 sync）')
+  assert.match(viewSource, /loading=\{state\.busy === 'sync'\}/,
+    '主按钮只在真·一键同步时 loading —— 重试时它只该 disabled')
+  assert.match(viewSource, /retrying: state\.busy === 'retry'/, 'retry 进行态必须显式传给卡片')
+  assert.match(card, /loading=\{unlanded\.retrying === true\}/, '重试按钮自己转圈')
+  // AC2-5：skipped 不再是零回执
+  assert.match(viewSource, /if \(res\.status === 'skipped'\) toast\.info\(/, 'skipped（running / disabled / 未配置）必须有可见回执')
+  assert.match(viewSource, /skipReasonKey\(res\.skipReason\) \?\? 'history\.autosyncReasonUnknown'/,
+    '跳过原因一律经 skipReasonKey 取字典键（未知码才回落「未知」）')
+  // FC-1：宿主真回传的 running / disabled 必须有映射，否则上面那条「未知」兜底就成了常态
+  const historyLogic = readSource(fileURLToPath(new URL('./history-model.ts', import.meta.url)))
+  assert.match(historyLogic, /case 'disabled': return 'history\.autosyncReasonDisabled'/,
+    'disabled（自动同步未开启）必须映射 —— 这是未落地重试最常见的落点')
+  assert.match(historyLogic, /case 'running': return 'history\.autosyncReasonRunning'/,
+    'running（上一轮还在跑）必须映射')
+  // FC-3：全选不得重置草稿（否则悄悄删掉 hidden/disabled 的存量）
+  assert.match(picker, /setDraft\(\(prev\) => \[\.\.\.new Set\(\[\.\.\.selectable, \.\.\.prev\]\)\]\)/,
+    '全选 = 并集，不能把看不见的存量从白名单里顺手删掉')
+  // FC-2：空态判据要覆盖「给了 riskTier 却没给 autoSyncEligible」的宿主
+  assert.match(picker, /o\.riskTier === undefined \|\| o\.autoSyncEligible === undefined/,
+    '缺风险数据 = riskTier 或 autoSyncEligible 任一缺失（只看 riskTier 会给出错误处方）')
+})
+
+test('审计 AC-1：未落地展开区先给「本轮原因」行，空原因不渲染，且文本经 redact()', () => {
+  const card = readSource(fileURLToPath(new URL('./SyncChannelEntryCard.tsx', import.meta.url)))
+  const logic = readSource(fileURLToPath(new URL('./sync-view.ts', import.meta.url)))
+  assert.match(card, /const unlandedReason = unlanded\?\.show === true \? unlandedReasonText\(statusInfo, channel\) : null/,
+    '原因只对激活通道取，且走纯函数（不在此处拼原始字符串）')
+  assert.match(card, /\{unlandedReason !== null && \(/, '空原因不渲染这一行（不得渲染成「原因：无」）')
+  assert.match(card, /t\('channel\.unlandedReason', \{ reason: unlandedReason \}\)/, '原因行取字典键，参数是本轮原因')
+  assert.match(logic, /return message === undefined \|\| message === '' \? null : redact\(message\)/, '渲染前必须过 redact()')
+  assert.ok(
+    card.indexOf("channel.unlandedReason") < card.indexOf("channel.unlandedDetail"),
+    '原因行必须在分区名那一行之前',
+  )
+})

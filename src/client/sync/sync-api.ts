@@ -33,6 +33,8 @@ import type { SyncTransportType as HostSyncTransportType } from '../../sync/sync
 import type { CloudGistChannelView, CloudS3ChannelView } from '../../sync/sync-config.ts';
 import type { PathMapping, PlanItemKind, SessionFormatDisposition } from '../../core/types.ts';
 import type { SectionId } from '../../schema/types.ts';
+// 风险等级只在类型位置出现（type-only ⇒ 打包时擦除，不会把注册表实现带进浏览器产物）
+import type { SectionRiskTier } from '../../schema/section-registry.ts';
 import type { ConsultReport } from '../../core/migration-consult.ts';
 import { getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/http.ts';
 import { CONFIG_MANAGER_API, SYNC_API } from '../common/routes.ts';
@@ -258,6 +260,16 @@ export interface SyncSectionInfo {
   displayName: string;
   portability: 'portable' | 'deviceSpecific' | 'platformSpecific';
   defaultIncluded: boolean;
+  /**
+   * 风险等级（host 注册表派生）。可选：旧宿主不返回该字段 ⇒ undefined，
+   * 读取侧必须 `?? 'high'` 或先判存在，绝不按 low 处理。
+   */
+  riskTier?: SectionRiskTier;
+  /**
+   * 能否出现在「自动应用分区」候选面（host 判定：非 manual-only 且非 high）。
+   * 可选：旧宿主不返回 ⇒ undefined，读取侧用 `=== true` 收窄（缺字段 = 不候选）。
+   */
+  autoSyncEligible?: boolean;
 }
 
 /** push 请求体（token 可选：非空则 Host 先写入 DSH credentials 再使用）。
@@ -716,6 +728,15 @@ export interface AutosyncStatusResponse {
   autoApplyTier?: AutosyncAutoApplyTier;
   /** 双侧都改时的策略（缺省 local：保留本机并推上去） */
   conflictPolicy?: AutosyncConflictPolicy;
+  /**
+   * 自动应用分区白名单：缺省 undefined = 仍按 `autoApplyTier` 的等级分流（旧行为）；
+   * `[]` = 一个都不自动应用（两者语义不同，别把空数组当缺省）。
+   */
+  autoApplySections?: SectionId[];
+  /** 自动应用失败是否整体回滚（缺省 true = 既有行为） */
+  rollbackOnError?: boolean;
+  /** 尚未落地到本机的分区（host 读 sync-state.json；读不到 = 空数组） */
+  unlandedSections?: SectionId[];
   lastRunAt?: string;
   lastCheckStatus?: 'upToDate' | AutosyncRunStatus;
   lastSyncAt?: string;
@@ -737,6 +758,28 @@ export interface AutosyncStatusResponse {
   lastRunNextRetryAt?: string;
 }
 
+/**
+ * POST /sync/autosync/run 响应：**这一轮的结论**（与宿主 runOnce 的返回值同形）。
+ *
+ * 客户端**自己声明**这份最小视图，绝不 import 宿主 `src/sync/autosync-scheduler.ts`：
+ * 那个模块拖着 node:fs / 子进程 / 定时器，一旦被浏览器 bundle 摸到就炸（跨端铁律）。
+ * 字段名与宿主 `AutosyncRunResult` 逐字对齐，只省掉界面用不到的诊断字段。
+ */
+export interface AutosyncRunResult {
+  status: AutosyncRunStatus;
+  direction: 'pull' | 'push' | 'both' | 'none';
+  /** skipped 的结构化原因码：'disabled' = 通道未开启、'running' = 已有轮在跑，其余见字典 */
+  skipReason?: string;
+  pushedSnapshotId?: string;
+  pulledSnapshotId?: string;
+  /** 本轮同步历史条目 id（空串 = 没产生条目，例如 disabled 跳过） */
+  historyId: string;
+  /** 本轮结束后的连续失败计数（0 = 健康） */
+  consecutiveFailures: number;
+  /** 失败/部分失败的原因原文（宿主已脱敏） */
+  error?: string;
+}
+
 /** POST /sync/autosync 请求体（transport 指定目标通道；git/webdav 各自独立）。 */
 export interface AutosyncUpdatePayload {
   /** 目标通道（git/webdav 各自独立的开关/间隔/状态；缺省 git） */
@@ -750,6 +793,10 @@ export interface AutosyncUpdatePayload {
   remoteCheckMs?: number;
   /** 自动应用等级（缺省 medium） */
   autoApplyTier?: AutosyncAutoApplyTier;
+  /** 自动应用分区白名单（缺省省略 = 仍按 autoApplyTier 分流；`[]` = 一个都不自动） */
+  autoApplySections?: SectionId[];
+  /** 自动应用失败是否整体回滚（缺省 true） */
+  rollbackOnError?: boolean;
   /** 冲突策略（缺省 local） */
   conflictPolicy?: AutosyncConflictPolicy;
 }
@@ -1054,6 +1101,26 @@ export class SyncApi {
   /** 自动同步配置更新（POST /sync/autosync；payload.transport 指定目标通道）。 */
   async autosyncUpdate(payload: AutosyncUpdatePayload): Promise<AutosyncStatusResponse> {
     return postJson<AutosyncStatusResponse>(SYNC_API.autosync, payload, this.t, SYNC_OPTS);
+  }
+
+  /**
+   * 立即运行一轮自动同步（POST /sync/autosync/run）：unlanded / 失败分区的重试入口。
+   *
+   * 与定时轮**同一份实现**（宿主 `scheduler.runOnce`），因此保留该通道的 `rollbackOnError`
+   * 语义 —— 关掉回滚后部分落地的分区，只有走这条路才能补上剩下的部分。手动一键同步
+   * （`runSyncSmart` → `applyItems`）恒开整体回滚，对它们永远是「整批回滚」，重试必然无效。
+   *
+   * 超时 300 s 是刻意的：**服务端同步等待一整轮**（内部单轮上限 120 s，还会按 pendingTriggers
+   * 串行补跑 —— 一条请求可能等于 N 轮），所以上限必须高于单轮；套同步族的 8 s 快速失败档只会
+   * 得到一堆「超时但实际成功」的假失败。**超时只代表本次请求没等到回执**：宿主可能仍在写盘，
+   * 再点一次会得到 skipped/running —— 那是「还在跑」，不是「坏了」。
+   * **不改 SYNC_OPTS**：只读查询仍靠那份短档。
+   *
+   * `status: 'skipped'` 不是失败：`skipReason: 'disabled'` = 通道未开启、`'running'` = 已有轮在跑，
+   * 调用方按结论展示即可（宿主把这两种都当合法结论回 200）。
+   */
+  async autosyncRun(transport: SyncTransportType = 'git'): Promise<AutosyncRunResult> {
+    return postJson<AutosyncRunResult>(SYNC_API.autosyncRun, { transport }, this.t, { ...SYNC_OPTS, timeoutMs: 300_000 });
   }
 
   /** 保存同步分区选择（POST /sync/selection）：模式 + 勾选分区持久化到 Host。

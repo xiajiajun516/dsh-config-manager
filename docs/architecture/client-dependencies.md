@@ -1,7 +1,7 @@
 # Client 半（src/client）构建依赖清单 — 给 p3 的输入
 
 > ⚠️ **一次性交接输入，不是当前规范**（2026-10 复核）：§1/§2 记录的依赖与 tsconfig 变更**均已落地**，现状看 `package.json` / `tsconfig.json`；
-> §3 的「13 条路由契约」是当时的计划清单，**现已作废**（实际路由见 `docs/architecture/*.md` 与 `tests/route/route-parity.test.ts` 的快照，合计 82 条）；§4 的绑定表仍是理解 `src/ui/` ↔ `src/client/` 分工的快捷索引。
+> §3 的「13 条路由契约」是当时的计划清单，**现已作废**（实际路由见 `docs/architecture/*.md` 与 `tests/route/route-parity.test.ts` 的快照，合计 84 条）；§4 的绑定表仍是理解 `src/ui/` ↔ `src/client/` 分工的快捷索引。
 > 保留本文件是因为 `src/client/client-types.ts`、`src/client/api.ts` 与 `docs/archive/2026-08-19-about-tab-design.md` 有注释指过来。**不要在这里新增内容。**
 >
 > 本文件由 p1（client 半）产出，只描述 `src/client/**` 需要的依赖与 tsconfig 变更；
@@ -68,7 +68,7 @@ client 需要：
 
 ## 3. Host 半 `/api/dsh-config-manager/*` 路由契约（**已作废，仅留一条仍有效的约定**）
 
-本节当时列了 13 条路由的计划契约，**现在全部过时**：实际路由合计 82 条（宿主 `src/index.ts` 7 条 + `src/routes/*.ts` 75 条），由 `tests/route/route-parity.test.ts` 的快照钉住；按功能分组的现状说明在 `docs/architecture/` 与 `docs/architecture/client-ui.md`。
+本节当时列了 13 条路由的计划契约，**现在全部过时**：实际路由合计 84 条（宿主 `src/index.ts` 7 条 + `src/routes/*.ts` 77 条），由 `tests/route/route-parity.test.ts` 的快照钉住；按功能分组的现状说明在 `docs/architecture/` 与 `docs/architecture/client-ui.md`。
 
 仍有效的一条约定（客户端据此分流错误，而不是当「备份损坏」）：**未解锁的整体加密容器（DCA1）** 在 `/analyze`、`/plan`、`/execute` 上一律返回 `400 { code: 'encrypted-container' }`，与 mutation gate 的 `mutation-locked` 同一约定；形态判定实现只有 `src/security/container-kind.ts` 一份。
 

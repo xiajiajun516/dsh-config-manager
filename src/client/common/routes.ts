@@ -139,6 +139,8 @@ export const SYNC_API = {
   applyItems: `${API_BASE}/sync/apply-items`,
   cancel: `${API_BASE}/sync/cancel`,
   autosync: `${API_BASE}/sync/autosync`,
+  /** 「立即跑一轮自动同步」（unlanded 重试的唯一正确入口；长耗时，客户端须用长超时）。 */
+  autosyncRun: `${API_BASE}/sync/autosync/run`,
   selection: `${API_BASE}/sync/selection`,
   config: `${API_BASE}/sync/config`,
   uiPrefs: `${API_BASE}/sync/ui-prefs`,

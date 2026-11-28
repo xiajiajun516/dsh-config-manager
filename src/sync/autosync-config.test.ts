@@ -12,6 +12,7 @@ import {
   readAutosyncConfig, writeAutosyncConfig, readAllAutosyncConfigs, AUTOSYNC_CONFIG_FILE,
   AUTOSYNC_CONFIG_SCHEMA_VERSION, DEFAULT_AUTOSYNC_INTERVAL,
   DEFAULT_STARTUP_MIN_INTERVAL_MS, lastRunFailureMessage, clearLastRunResult, shouldRunOnEnable,
+  defaultAutosyncConfig, type AutosyncConfig,
 } from './autosync-config.ts';
 
 test('writeAutosyncConfig + readAutosyncConfig：写入 → 读回字段一致（git 通道）', async () => {
@@ -149,24 +150,25 @@ test('v1 迁移：顶层单通道字段 → git 通道（webdav 缺省）', asyn
 });
 /* ------------------------------------------------- issue #105：旧运行结果不得被当成结论 */
 
-test('lastRunFailureMessage：只有 failed 才回传错误原文（issue #105）', () => {
+test('lastRunFailureMessage：只有「失败轮」才回传错误原文（failed，或 partial 且已记账失败）', () => {
   // failed + 有原文 → 原样回传
   assert.equal(
-    lastRunFailureMessage({ lastRunStatus: 'failed', lastRunMessage: 'git pull 失败: 认证失败' }),
+    lastRunFailureMessage({ lastRunStatus: 'failed', lastRunMessage: 'git pull 失败: 认证失败', consecutiveFailures: 1 }),
     'git pull 失败: 认证失败',
   );
-  // 其余状态一律 undefined —— 这正是「卡片挂着十天前旧错误」的根因
+  // 其余状态一律 undefined —— 这正是「卡片挂着十天前旧错误」的根因。
+  // 注意 partial 用计数 0：**等外部变化**的 partial 不算失败轮（算失败的 partial 由下面的专测覆盖）。
   for (const status of ['success', 'skipped', 'partial'] as const) {
     assert.equal(
-      lastRunFailureMessage({ lastRunStatus: status, lastRunMessage: '上一轮认证失败' }),
+      lastRunFailureMessage({ lastRunStatus: status, lastRunMessage: '上一轮认证失败', consecutiveFailures: 0 }),
       undefined,
-      `${status} 不得回传上一轮的旧错误`,
+      `${status}（非失败轮）不得回传上一轮的旧错误`,
     );
   }
   // 空串 / 缺字段 / 从未运行 → 都不得渲染
-  assert.equal(lastRunFailureMessage({ lastRunStatus: 'failed', lastRunMessage: '' }), undefined);
-  assert.equal(lastRunFailureMessage({ lastRunStatus: 'failed' }), undefined);
-  assert.equal(lastRunFailureMessage({}), undefined);
+  assert.equal(lastRunFailureMessage({ lastRunStatus: 'failed', lastRunMessage: '', consecutiveFailures: 2 }), undefined);
+  assert.equal(lastRunFailureMessage({ lastRunStatus: 'failed', consecutiveFailures: 2 }), undefined);
+  assert.equal(lastRunFailureMessage({ consecutiveFailures: 0 }), undefined);
 });
 
 test('clearLastRunResult：配置变更清空上一轮结论，但保留「上次跑过什么」（issue #105）', async () => {
@@ -254,4 +256,128 @@ test('Group B(c): 缺少 lastSuccessAt 的旧 v1/v2 sync-autosync.json 读入不
     assert.equal(roundtrip.lastCheckStatus, 'upToDate');
     assert.equal(roundtrip.lastSyncAt, '2026-11-10T10:00:00.000Z');
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+// ── 自动应用分区白名单 / 失败回滚开关（S0 契约层）────────────────────────────────
+// 这一组守住两条高危契约：
+//   ① `[]`（一个都不自动）与「键不存在」（按 autoApplyTier 分流）必须可区分，空数组不许被吞成 undefined；
+//   ② 盘面写坏（形状非法 / null）只能 fail-closed 成 `[]`，绝不退回 tier —— 否则「本想收紧」的手写
+//      配置会被反过来放宽成缺省 medium（plugins / mcp 反被自动落盘）。
+
+/** 落一份 v2 盘面（测试辅助：直接写文件以模拟手改 / 旧版本留下的坏值）。 */
+async function writeRawChannels(dir: string, git: AutosyncConfig | Record<string, unknown>): Promise<void> {
+  await fs.writeFile(
+    path.join(dir, AUTOSYNC_CONFIG_FILE),
+    JSON.stringify({
+      schemaVersion: AUTOSYNC_CONFIG_SCHEMA_VERSION,
+      channels: { git, webdav: defaultAutosyncConfig() },
+    }),
+    'utf8',
+  );
+}
+
+async function readRawGit(dir: string): Promise<Record<string, unknown>> {
+  const raw = JSON.parse(await fs.readFile(path.join(dir, AUTOSYNC_CONFIG_FILE), 'utf8')) as {
+    channels: Record<string, Record<string, unknown>>;
+  };
+  return raw.channels['git'] ?? {};
+}
+
+test('autoApplySections：写 [] → 盘面留 "autoApplySections": [] → 读回 []（不被吞成 undefined）', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-autosync-wl-empty-'));
+  try {
+    await writeAutosyncConfig(dir, 'git', { ...defaultAutosyncConfig(), autoApplySections: [] });
+    const text = await fs.readFile(path.join(dir, AUTOSYNC_CONFIG_FILE), 'utf8');
+    assert.ok(text.includes('"autoApplySections": []'), `盘面必须写出空数组字面量，实际盘面：\n${text}`);
+    const cfg = await readAutosyncConfig(dir, 'git');
+    assert.deepEqual(cfg.autoApplySections, [], '空数组是「一个都不自动」的显式表态，读回不得是 undefined');
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('autoApplySections：写 [\'plugins\'] → 读回 [\'plugins\']（逐条点名往返）', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-autosync-wl-one-'));
+  try {
+    await writeAutosyncConfig(dir, 'git', { ...defaultAutosyncConfig(), autoApplySections: ['plugins'] });
+    const raw = await readRawGit(dir);
+    assert.deepEqual(raw['autoApplySections'], ['plugins']);
+    const cfg = await readAutosyncConfig(dir, 'git');
+    assert.deepEqual(cfg.autoApplySections, ['plugins']);
+    // 名字被点名 ≠ 等级被放宽：autoApplyTier 仍按缺省落盘，旧客户端读到的语义不变
+    assert.equal(cfg.autoApplyTier, 'medium');
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('rollbackOnError：false 必须落盘并读回 false；未设置时盘面写缺省 true', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-autosync-rollback-'));
+  try {
+    await writeAutosyncConfig(dir, 'git', { ...defaultAutosyncConfig(), rollbackOnError: false });
+    assert.equal((await readRawGit(dir))['rollbackOnError'], false, 'false 不许被 ?? true 抹掉');
+    assert.equal((await readAutosyncConfig(dir, 'git')).rollbackOnError, false);
+
+    // 未设置 → 盘面恒写 true（缺省 = 既有行为），读回也是 true，消费侧不必再猜
+    await writeAutosyncConfig(dir, 'git', defaultAutosyncConfig());
+    assert.equal((await readRawGit(dir))['rollbackOnError'], true, '缺省必须落 true');
+    assert.equal((await readAutosyncConfig(dir, 'git')).rollbackOnError, true);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('F-1 回归：盘面 autoApplySections 形状非法（"settings"）→ 读回 []，且再写回仍是 []', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-autosync-wl-bad-'));
+  try {
+    // 用户本想收紧（"settings" 是个字符串），若退回 tier 缺省 medium，plugins / mcp 反而会被自动落盘
+    await writeRawChannels(dir, { ...defaultAutosyncConfig(), autoApplySections: 'settings' });
+    const cfg = await readAutosyncConfig(dir, 'git');
+    assert.equal(cfg.autoApplyTier, 'medium', '前提：盘面 tier 仍是 medium —— 正因如此，退回 tier 才会放宽');
+    assert.deepEqual(cfg.autoApplySections, [], '键存在而形状非法 ⇒ fail-closed 成「一个都不自动」');
+
+    // 再写回一次：收敛后的 [] 必须留在盘面上（不会又被丢掉变回「没设置过」）
+    await writeAutosyncConfig(dir, 'git', cfg);
+    const raw = await readRawGit(dir);
+    assert.deepEqual(raw['autoApplySections'], []);
+    assert.deepEqual((await readAutosyncConfig(dir, 'git')).autoApplySections, []);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('F-1 回归：盘面 autoApplySections 为 null（JSON 合法值）→ 读回 []', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-autosync-wl-null-'));
+  try {
+    await writeRawChannels(dir, { ...defaultAutosyncConfig(), autoApplySections: null });
+    const cfg = await readAutosyncConfig(dir, 'git');
+    assert.deepEqual(cfg.autoApplySections, [], 'null 是「键存在但非法」，与键不存在是两种语义');
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('autoApplySections：键不存在 ⇒ undefined（旧配置仍按 autoApplyTier 分流，兼容语义不许改）', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-autosync-wl-absent-'));
+  try {
+    await writeRawChannels(dir, defaultAutosyncConfig());
+    const cfg = await readAutosyncConfig(dir, 'git');
+    assert.equal(cfg.autoApplySections, undefined, '从没表过态 ⇒ 不得凭空造出 []');
+    assert.equal(cfg.autoApplyTier, 'medium');
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('lastRunFailureMessage：partial + consecutiveFailures>0 ⇒ 回传本轮失败原因（关掉回滚后失败信息不许消失）', () => {
+  // 现场：rollbackOnError=false ⇒ 有分区没落地 ⇒ 调度器记 partial 并 +1；若此处只认 'failed'，
+  // 用户看到「部分落地」却拿不到任何原因，重试也无从下手。
+  const message = lastRunFailureMessage({
+    lastRunStatus: 'partial', lastRunMessage: 'plugins: boom', consecutiveFailures: 2,
+  });
+  assert.equal(message, 'plugins: boom');
+});
+
+test('lastRunFailureMessage：partial + consecutiveFailures=0 ⇒ undefined（等外部变化的轮次不算失败轮）', () => {
+  // 计数为 0 的 partial 是「远端有新东西 / 待裁决」这类正常轮次：不打扰用户，沿用改造前行为。
+  const message = lastRunFailureMessage({
+    lastRunStatus: 'partial', lastRunMessage: 'settings: waiting', consecutiveFailures: 0,
+  });
+  assert.equal(message, undefined);
+});
+
+test('lastRunFailureMessage：success 带陈旧计数也不回传文案（放宽判据不得变成「什么都显示」）', () => {
+  // 成功轮 + 尚未清零的计数（理论上不该出现）也必须闭嘴：判据钉在状态上，不钉在计数上。
+  const message = lastRunFailureMessage({
+    lastRunStatus: 'success', lastRunMessage: 'ten days ago', consecutiveFailures: 3,
+  });
+  assert.equal(message, undefined);
 });

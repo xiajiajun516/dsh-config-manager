@@ -41,6 +41,7 @@ import { DEFAULT_AUTOSYNC_AUTO_APPLY_TIER, DEFAULT_AUTOSYNC_CONFLICT_POLICY, DEF
 import type { AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, AutosyncRunStatus } from '../sync/autosync-config.ts'
 import { SYNC_CHANNELS } from '../sync/sync-config.ts'
 import { normalizeSessionsInclude } from '../sync/sync-selection.ts'
+import { loadSyncState } from '../sync/sync-state.ts'
 import { resolveProfileDir, runDshPlugin } from '../core/plugin-cli.ts'
 import { isSameOrChild } from '../utils/paths.ts'
 import { parseZip, BUNDLE_ZIP_LIMITS } from '../utils/zip.ts'
@@ -491,6 +492,22 @@ export function isAutosyncInterval(v: unknown): v is AutosyncInterval {
   return v === '5m' || v === '15m' || v === '30m' || v === '60m' || v === '6h' || v === '12h' || v === '24h'
 }
 
+/**
+ * 状态回填用的「未落地分区」（`sync-state.json` 的 `unlandedSections`）。
+ *
+ * 只读 + 失败即空：status 是高频只读端点，状态文件缺失/损坏绝不能让整张卡片失败；
+ * 也刻意不打印 —— 读不到是常态，日志留给调度器。读坏与「没有」在这里同义（都不上徽章）。
+ * 判据与调度器默认实现同源：`loadSyncState(...).unlandedSections ?? []`（S2 可抽成公共函数）。
+ */
+async function readUnlandedSections(dir: string): Promise<SectionId[]> {
+  try {
+    const state = await loadSyncState(dir)
+    return [...(state.unlandedSections ?? [])]
+  } catch {
+    return []
+  }
+}
+
 /** 自动同步状态响应（GET /sync/autosync 与 POST 回填；读盘计算 elapsedMs）。 */
 export async function buildAutosyncStatus(dir: string, channel: SyncTransportType): Promise<AutosyncStatusResponse> {
   const cfg = await readAutosyncConfig(dir, channel)
@@ -499,6 +516,7 @@ export async function buildAutosyncStatus(dir: string, channel: SyncTransportTyp
     : Math.max(0, Date.now() - Date.parse(cfg.lastRunAt))
   // issue #105：只有本轮真的失败才回传错误原文（success/skipped/partial 不得带上一轮的旧错误）
   const failureMessage = lastRunFailureMessage(cfg)
+  const unlandedSections = await readUnlandedSections(dir)
   return {
     enabled: cfg.enabled,
     interval: cfg.interval,
@@ -507,6 +525,10 @@ export async function buildAutosyncStatus(dir: string, channel: SyncTransportTyp
     remoteCheckMs: cfg.remoteCheckMs ?? DEFAULT_AUTOSYNC_REMOTE_CHECK_MS,
     autoApplyTier: cfg.autoApplyTier ?? DEFAULT_AUTOSYNC_AUTO_APPLY_TIER,
     conflictPolicy: cfg.conflictPolicy ?? DEFAULT_AUTOSYNC_CONFLICT_POLICY,
+    // 自动应用白名单（undefined = 仍按 autoApplyTier 分流）/ 失败回滚开关 / 未落地分区
+    autoApplySections: cfg.autoApplySections,
+    rollbackOnError: cfg.rollbackOnError ?? true,
+    unlandedSections,
     ...(cfg.lastRunAt !== undefined ? { lastRunAt: cfg.lastRunAt } : {}),
     ...(cfg.lastCheckStatus !== undefined ? { lastCheckStatus: cfg.lastCheckStatus } : {}),
     ...(cfg.lastSyncAt !== undefined ? { lastSyncAt: cfg.lastSyncAt } : {}),
@@ -525,6 +547,8 @@ export async function buildAutosyncStatus(dir: string, channel: SyncTransportTyp
 /** 全部通道的自动同步状态（status 路由一次返回；UI 按当前 tab 取对应通道）。 */
 export async function buildAutosyncStatusByChannel(dir: string): Promise<Record<SyncTransportType, AutosyncStatusResponse>> {
   const all = await readAllAutosyncConfigs(dir)
+  // 未落地分区与通道无关（同一份 sync-state.json）→ 整个响应只读一次
+  const unlandedSections = await readUnlandedSections(dir)
   const build = async (channel: SyncTransportType): Promise<AutosyncStatusResponse> => {
     const cfg = all[channel]
     const elapsedMs = cfg.lastRunAt === undefined || cfg.lastRunAt === ''
@@ -539,6 +563,9 @@ export async function buildAutosyncStatusByChannel(dir: string): Promise<Record<
       remoteCheckMs: cfg.remoteCheckMs ?? DEFAULT_AUTOSYNC_REMOTE_CHECK_MS,
       autoApplyTier: cfg.autoApplyTier ?? DEFAULT_AUTOSYNC_AUTO_APPLY_TIER,
       conflictPolicy: cfg.conflictPolicy ?? DEFAULT_AUTOSYNC_CONFLICT_POLICY,
+      autoApplySections: cfg.autoApplySections,
+      rollbackOnError: cfg.rollbackOnError ?? true,
+      unlandedSections,
       ...(cfg.lastRunAt !== undefined ? { lastRunAt: cfg.lastRunAt } : {}),
       ...(cfg.lastCheckStatus !== undefined ? { lastCheckStatus: cfg.lastCheckStatus } : {}),
       ...(cfg.lastSyncAt !== undefined ? { lastSyncAt: cfg.lastSyncAt } : {}),
@@ -570,6 +597,16 @@ export interface AutosyncStatusResponse {
   autoApplyTier: AutosyncAutoApplyTier
   /** 双侧都改时的策略（缺省 local：保留本机并推上去） */
   conflictPolicy: AutosyncConflictPolicy
+  /**
+   * 自动应用分区白名单（逐条点名）。
+   *
+   * 缺省 undefined = 仍按 `autoApplyTier` 的等级分流（旧行为）；`[]` = 一个都不自动应用。
+   */
+  autoApplySections?: SectionId[]
+  /** 自动应用失败是否整体回滚（缺省 true = 既有行为） */
+  rollbackOnError?: boolean
+  /** 尚未落地到本机的分区（`sync-state.json` 的 unlandedSections；读不到 = []） */
+  unlandedSections?: SectionId[]
   lastRunAt?: string
   lastCheckStatus?: 'upToDate' | AutosyncRunStatus
   lastSyncAt?: string

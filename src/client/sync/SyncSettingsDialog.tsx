@@ -35,10 +35,11 @@ import {
 } from '../../ui/sync-settings-view.ts'
 import type { SyncChannelSettingsPatch } from '../../ui/sync-settings-view.ts'
 import type { UiT } from '../../ui/i18n.ts'
-import { DEFAULT_SYNC_SESSIONS_LIMIT, isManualOnlySyncSection, manualSyncOnlySectionIds, syncSectionGroups } from './sync-view.ts'
+import { DEFAULT_SYNC_SESSIONS_LIMIT, autosyncEffectiveOptions, isManualOnlySyncSection, manualSyncOnlySectionIds, syncSectionGroups } from './sync-view.ts'
 import type { ChannelSyncState, SyncSectionOption } from './sync-view.ts'
 import { SyncSecuritySection } from './SyncSecuritySection.tsx'
 import { AutosyncCard } from './AutosyncCard.tsx'
+import { AutoApplyPickerDialog } from './AutoApplyPickerDialog.tsx'
 import type { AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval } from './sync-api.ts'
 import css from '../config-manager.module.css'
 
@@ -87,7 +88,8 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
   /** 自动同步（2026-11-14 从通道卡搬进本弹窗；文案与倒计时仍由 AutosyncCard 派生） */
   onToggleAutosync: (enabled: boolean) => void
   onUpdateAutosyncInterval: (interval: AutosyncInterval) => void
-  onUpdateAutosyncOptions: (patch: { realtime?: boolean; autoApplyTier?: AutosyncAutoApplyTier; conflictPolicy?: AutosyncConflictPolicy }) => void
+  /** 返回 `true` = 已写盘（picker 只在成功后退回上一层，失败留在本层内联报错） */
+  onUpdateAutosyncOptions: (patch: { realtime?: boolean; autoApplyTier?: AutosyncAutoApplyTier; conflictPolicy?: AutosyncConflictPolicy; autoApplySections?: SectionId[]; rollbackOnError?: boolean }) => Promise<boolean>
   onToggleEncrypt: (next: boolean) => void
   onToggleIncludeSecrets: (next: boolean) => void
   onPatchSettings: (patch: SyncChannelSettingsPatch) => void
@@ -98,8 +100,8 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
 }) {
   /** 页签（关闭即复位到「同步内容」= 用户的心智入口） */
   const [tab, setTab] = useState<SyncSettingsTab>('content')
-  /** 内容页内的两个视图：分区目录 / 会话逐项勾选（同一 Modal，不嵌套第二个遮罩） */
-  const [view, setView] = useState<'sections' | 'sessions'>('sections')
+  /** 内容页内的三个视图：分区目录 / 会话逐项勾选 / 自动应用分区（同一 Modal，不嵌套第二个遮罩） */
+  const [view, setView] = useState<'sections' | 'sessions' | 'autoApply'>('sections')
   useEffect(() => {
     if (!open) {
       setTab('content')
@@ -122,13 +124,40 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
   /** 「恢复时安装/升级插件」（issue 152）：同一行式布局，同样需要 useId 让标签可点 */
   const installPluginsId = useId()
 
+  // 自动应用分区（2026-11-28）：白名单取代了原来的「按风险等级两档」下拉。
+  // `autoApplySections === undefined` = 还没设置过（宿主仍按 autoApplyTier 分流）；界面按「若现在
+  // 保存当前候选面会生效的集合」显示摘要，picker 里另有一行明说这件事 —— 绝不把 undefined 当 `[]`
+  // （前者=宿主按风险等级自动，后者=一个都不自动，两种语义不能合并）。
+  const autoApplyView = autosyncEffectiveOptions(settings.autosync)
+
+  if (view === 'autoApply') {
+    return (
+      <AutoApplyPickerDialog
+        t={t}
+        sectionName={sectionName}
+        catalog={catalog}
+        selectedSyncSections={sections}
+        open={open}
+        autoApplySections={autoApplyView.autoApplySections}
+        autoApplyTier={autoApplyView.autoApplyTier}
+        onSave={async (next) => {
+          const ok = await onUpdateAutosyncOptions({ autoApplySections: next })
+          // 只有真的写盘成功才退回上一层：失败留在 picker 里内联报错（不静默吞掉）
+          if (ok) setView('sections')
+          return ok
+        }}
+        onCancel={() => { setView('sections') }}
+      />
+    )
+  }
+
   if (view === 'sessions') {
     return (
-      <Modal open={open} onClose={onClose} title={t('mode.sessionsPickTitle')} wide>
+      <Modal open={open} onClose={() => { setView('sections') }} title={t('mode.sessionsPickTitle')} wide>
         <Modal.Header
           title={t('mode.sessionsPickTitle')}
           closeLabel={t('common.close')}
-          onClose={onClose}
+          onClose={() => { setView('sections') }}
         />
         <Modal.Body scroll style={{ maxHeight: '66vh' }}>
           {sessionFailed && <span className={css.hint}>{cmT('picker.unitsUnavailable')}</span>}
@@ -185,6 +214,9 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
               settings={settings}
               busy={busy}
               {...(pendingMerge === undefined ? {} : { pendingMerge })}
+              autoApplyOptions={catalog}
+              selectedSyncSections={sections}
+              onOpenAutoApply={() => { setView('autoApply') }}
               onToggleAutosync={onToggleAutosync}
               onUpdateInterval={onUpdateAutosyncInterval}
               onUpdateOptions={onUpdateAutosyncOptions}

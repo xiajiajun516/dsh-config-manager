@@ -42,6 +42,9 @@ const CEILINGS: Record<string, number> = {
   // 2209 → 2237（2026-11-25，issue #155 / D-4）：未落地分区不得回推 —— 纯逻辑全部下沉到
   // src/sync/unlanded.ts，引擎只留接线：推进/清除判定两处调用、skipped:'all-unlanded' 两个新分支
   // （push 与 previewPush 各一处）+ 两处类型/文档注释；拆解计划见 tech-debt #26。
+  // 2233 → 2237（2026-11-28，需求 2 / 分区级部分落地）：相对 HEAD 只 +4 —— rollbackOnError 归一化 1 行、
+  // settleApplyOutcome 接线（替掉原 settleLandedSections 调用）1 行、早返回条件带 settled.partial 与
+  // unlandedSections 透出 1 行、失败分支守卫改用归一化值 1 行；判定/结算/报告字段全在 src/sync/partial-apply.ts。
   'src/sync/sync-engine.ts': 2237,
   // 2166 → 2221（2026-11-04）：恢复面板「写盘进行中」瞬态切片 + begin/endRecoveryWrite
   // （不落盘，PersistedRecoveryState 显式 Omit 'write'），是 tech-debt #7 的修法本体。

@@ -47,3 +47,45 @@ test('buildAutosyncStatus：回传最近检查组（lastRunAt/lastCheckStatus）
   assert.equal(byChannel.webdav.lastRunStatus, undefined)
   assert.equal(byChannel.webdav.lastCheckStatus, undefined)
 })
+
+test('buildAutosyncStatus 与 buildAutosyncStatusByChannel：autoApplySections / rollbackOnError / unlandedSections 三字段逐字一致', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-route-support-wl-'))
+  t.after(async () => { await fs.rm(dir, { recursive: true, force: true }) })
+
+  const cfg: AutosyncConfig = {
+    enabled: true,
+    interval: '30m',
+    startupMinIntervalMs: 300_000,
+    consecutiveFailures: 0,
+    autoApplySections: ['plugins', 'settings'],
+    rollbackOnError: false,
+  }
+  await writeAutosyncConfig(dir, 'git', cfg)
+  // unlandedSections 来自 sync-state.json（与通道无关：同一份状态文件喂给两份 builder）
+  await fs.writeFile(
+    path.join(dir, 'sync-state.json'),
+    JSON.stringify({ schemaVersion: 3, lastSyncAt: '', sections: {}, unlandedSections: ['sessions', 'settings'] }),
+    'utf8',
+  )
+
+  const byChannel = await buildAutosyncStatusByChannel(dir)
+
+  // 逐通道比：单通道 builder 与聚合 builder 必须给出同一个值（同一份 cfg 的两条代码路径）
+  for (const channel of ['git', 'webdav'] as const) {
+    const fromSingle = await buildAutosyncStatus(dir, channel)
+    const fromBatch = byChannel[channel]
+    assert.deepEqual(fromBatch.autoApplySections, fromSingle.autoApplySections, `${channel}：白名单两处取值必须一致`)
+    assert.equal(fromBatch.rollbackOnError, fromSingle.rollbackOnError, `${channel}：回滚开关两处取值必须一致`)
+    assert.deepEqual(fromBatch.unlandedSections, fromSingle.unlandedSections, `${channel}：未落地分区两处取值必须一致`)
+  }
+
+  // 具体值也钉住：逐条点名原样回传、false 不被 ?? true 抹掉、未落地清单非空（否则上面的相等是「两边都空」）
+  const single = await buildAutosyncStatus(dir, 'git')
+  assert.deepEqual(single.autoApplySections, ['plugins', 'settings'])
+  assert.equal(single.rollbackOnError, false)
+  assert.deepEqual(single.unlandedSections, ['sessions', 'settings'])
+  assert.deepEqual(byChannel.git.unlandedSections, ['sessions', 'settings'])
+  assert.deepEqual(byChannel.webdav.unlandedSections, ['sessions', 'settings'], '未落地清单与通道无关')
+  assert.deepEqual(byChannel.webdav.autoApplySections, undefined, '未配置的通道不得凭空长出白名单')
+  assert.equal(byChannel.webdav.rollbackOnError, true, '未配置的通道回滚开关取缺省 true')
+})

@@ -160,3 +160,86 @@ test('summarizeApplyPlan：计数正确', () => {
   assert.equal(sum.skippedCount, 1);
   assert.equal(sum.totalCount, 4);
 });
+
+/* --------------------------------------- 自动应用分区白名单（autoApplySections） */
+
+test('classifyMergePlan：给了白名单 ⇒ 等级阈值不再生效（medium 在名单内也自动应用）', () => {
+  const plan: MergePlan = { sections: [
+    sec('settings', 'useRemote', { version: 1, namespaces: {} }),
+    sec('plugins', 'keepLocal', { version: 1, plugins: [], patch: [] }),
+    sec('mcp', 'useRemote', { version: 1, servers: [] }),
+  ]};
+  // maxAutoTier='low' 本来会把 plugins/mcp 推进 review；白名单把它们点名放行
+  const out = classifyMergePlan(plan, { firstSync: false, maxAutoTier: 'low', autoApplySections: ['settings', 'plugins', 'mcp'] });
+  assert.equal(out.autoApply.length, 3, '名单内的 medium 也自动应用');
+  assert.equal(out.review.length, 0);
+  assert.deepEqual(out.autoApply.map((r) => r.id), ['settings', 'plugins', 'mcp']);
+});
+
+test('classifyMergePlan：白名单外的分区一律进 review（连 low 也不放行）', () => {
+  const plan: MergePlan = { sections: [
+    sec('settings', 'useRemote', { version: 1, namespaces: {} }),
+    sec('plugins', 'keepLocal', { version: 1, plugins: [], patch: [] }),
+  ]};
+  const out = classifyMergePlan(plan, { firstSync: false, maxAutoTier: 'medium', autoApplySections: ['plugins'] });
+  assert.deepEqual(out.autoApply.map((r) => r.id), ['plugins'], '名单外 = 待审，即便 low 且 tier 阈值够高');
+  assert.deepEqual(out.review.map((r) => r.id), ['settings']);
+});
+
+test('classifyMergePlan：白名单为 []（用户显式清空）⇒ 全部待审', () => {
+  const plan: MergePlan = { sections: [
+    sec('settings', 'useRemote', { version: 1, namespaces: {} }),
+    sec('mcp', 'useRemote', { version: 1, servers: [] }),
+  ]};
+  const out = classifyMergePlan(plan, { firstSync: false, maxAutoTier: 'medium', autoApplySections: [] });
+  assert.equal(out.autoApply.length, 0);
+  assert.equal(out.review.length, 2);
+});
+
+test('classifyMergePlan：白名单不能放行未注册分区（注册表那道闸在前）', () => {
+  const plan: MergePlan = { sections: [
+    sec('ghost' as MergeSectionResult['id'], 'useRemote', { version: 1, namespaces: {} }),
+    sec('settings', 'useRemote', { version: 1, namespaces: {} }),
+  ]};
+  const out = classifyMergePlan(plan, {
+    firstSync: false,
+    autoApplySections: ['ghost' as SectionId, 'settings'],
+  });
+  assert.deepEqual(out.autoApply.map((r) => r.id), ['settings']);
+  assert.deepEqual(out.review.map((r) => r.id), ['ghost']);
+});
+
+test('classifyMergePlan：白名单不改 skip/conflict/firstSync 的优先级', () => {
+  const plan: MergePlan = { sections: [
+    sec('settings', 'skip'),
+    sec('plugins', 'conflict', undefined, [{ path: 'general', kind: 'key' }]),
+    sec('mcp', 'useRemote', { version: 1, servers: [] }),
+  ]};
+  const opts = { firstSync: false as const, autoApplySections: ['settings', 'plugins', 'mcp'] as const };
+  const out = classifyMergePlan(plan, opts);
+  assert.deepEqual(out.skipped.map((r) => r.id), ['settings'], 'skip 仍进 skipped');
+  assert.deepEqual(out.review.map((r) => r.id), ['plugins'], '双向冲突仍待审');
+  assert.deepEqual(out.autoApply.map((r) => r.id), ['mcp']);
+  // firstSync=true 仍压过白名单
+  const first = classifyMergePlan(plan, { ...opts, firstSync: true });
+  assert.equal(first.autoApply.length, 0);
+});
+
+test('classifyMergePlan：autoApplySections 缺省（undefined）⇒ 分流与引入白名单前逐字一致', () => {
+  const plan: MergePlan = { sections: [
+    sec('settings', 'useRemote', { version: 1, namespaces: {} }),
+    sec('plugins', 'keepLocal', { version: 1, plugins: [], patch: [] }),
+    sec('mcp', 'useRemote', { version: 1, servers: [] }),
+  ]};
+  for (const maxAutoTier of ['low', 'medium'] as const) {
+    assert.deepEqual(
+      classifyMergePlan(plan, { firstSync: false, maxAutoTier }),
+      classifyMergePlan(plan, { firstSync: false, maxAutoTier, autoApplySections: undefined }),
+      `maxAutoTier=${maxAutoTier}：undefined 必须等价于不传`,
+    );
+  }
+  // 缺省阈值（low）下只有 settings 自动应用
+  const out = classifyMergePlan(plan, { firstSync: false });
+  assert.deepEqual(out.autoApply.map((r) => r.id), ['settings']);
+  assert.deepEqual(out.review.map((r) => r.id), ['plugins', 'mcp']);
+});

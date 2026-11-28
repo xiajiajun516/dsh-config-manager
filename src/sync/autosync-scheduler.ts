@@ -116,6 +116,59 @@ export function shouldTriggerStartupRun(
   return nowMs - lastMs >= startupMinIntervalMs;
 }
 
+/**
+ * 审计 AS2-4：自动同步的失败原因会进持久化台账（`lastRunMessage`）、历史条目、通知与界面，
+ * 必须自带长度上限 —— 一轮里几十个分区都失败时，未截断的多项拼接会把台账写成一篇日志。
+ * 上限是**整条字符串**（含截断标记）的硬上限，UTF-16 长度计。
+ */
+const APPLY_ERROR_MAX_CHARS = 800;
+
+/**
+ * 按码点截断到给定 UTF-16 长度预算内：`for...of` 迭代码点，绝不切出孤立代理对（审计 FS-1）。
+ * 用 `slice` 直接切会让 emoji/生僻字变成半个代理对，落进台账后 JSON 转义成 `\ud83c` 之类垃圾。
+ */
+function truncateToBudget(text: string, budget: number): string {
+  let out = '';
+  let used = 0;
+  for (const ch of text) {
+    if (used + ch.length > budget) break;
+    out += ch;
+    used += ch.length;
+  }
+  return out;
+}
+
+/**
+ * 把多项失败原因拼成一条有界字符串：优先**整项保留**，绝不切半个项（审计 FS-2）；
+ * 唯一例外是首项自身就超限 —— 此时必须保留它的前缀，否则台账里只剩一个 `(+N)`、诊断信息全丢（审计 FS-1）。
+ *
+ * `(+N)` = **未能完整保留的项数**（整项被丢弃的 + 被截断的那一项），也计入 800 上限；
+ * 标记用本地化无关的 ASCII：本文件不在字典写域内（禁改 `src/sync/messages.ts` 等目录文件），
+ * 而 `src/**` 的中文字面量会被 i18n 守卫判成缺陷。
+ */
+function joinReasonsBounded(parts: readonly string[]): string {
+  const items = parts.filter((p) => p.length > 0);
+  const joined = items.join('; ');
+  if (joined.length <= APPLY_ERROR_MAX_CHARS) return joined;
+  // 最坏情况标记（所有项都没能完整保留）先预留出来，保证「内容 + 标记」整体不越界。
+  const budget = Math.max(0, APPLY_ERROR_MAX_CHARS - `(+${items.length})`.length);
+  const kept: string[] = [];
+  let used = 0;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i] as string;
+    const cost = (kept.length > 0 ? 2 : 0) + item.length;
+    if (used + cost <= budget) {
+      kept.push(item);
+      used += cost;
+      continue;
+    }
+    const marker = `(+${items.length - i})`;
+    if (kept.length > 0) return `${kept.join('; ')}${marker}`;
+    return `${truncateToBudget(item, budget)}${marker}`;
+  }
+  return kept.join('; ');
+}
+
 /** runOnce 执行结果 */
 export interface AutosyncRunResult {
   status: 'success' | 'skipped' | 'failed' | 'partial';
@@ -186,7 +239,7 @@ export function resolveConflictPushPolicy(args: {
 export interface AutosyncRunOptions {
   /** true = 启动触发轮次（支持先下行合并，再在无越权冲突策略保护下推送离线本地改动）。 */
   startup?: boolean;
-  /** 触发来源：interval / remote-poll / local-change / manual / startup / enable-toggle。 */
+  /** 触发来源：interval / remote-poll / local-change / manual / startup / enable-toggle / unlanded-retry。 */
   reason?: string;
 }
 
@@ -399,6 +452,15 @@ export class AutoSyncScheduler {
    * SYN-05：额外允许 forced（本轮 ask 是被强制的）。该字段不在 sync-history.ts 的
    * AutosyncHistoryEntry 里（那是另一个模块的公开契约，本轮不扩），但读写两侧都按普通对象
    * 原样透传（readSyncHistory 逐条 cast），所以运行时可稳定往返；界面按「字段有无」渲染。
+   */
+  /**
+   * 写一条自动同步历史。
+   *
+   * 去重（`repeatHistorySignature` 命中）时**只刷新「上次运行」、不追加历史**，因此
+   * `entry.failureCountAtRun` 的语义是「**首次观察到该结论时**的连续失败计数」——
+   * 同一结论连续出现时台账里的数字停在首轮，而 `lastRun.consecutiveFailures` 会继续涨，
+   * 于是界面可能显示「历史：失败 1 次 / 状态：连续失败 2 次」。这是有意的：历史记的是
+   * 这一条结论何时第一次成立，不是每轮都复写一遍（审计 FS-3：语义注释，不改行为）。
    */
   private async appendHistory(
     channel: SyncTransportType,
@@ -683,7 +745,21 @@ export class AutoSyncScheduler {
    * @param opts.startup - true 表示启动触发（支持先合并下行，再按冲突策略保护上行离线本地改动）
    */
   async runOnce(channel: SyncTransportType, opts: AutosyncRunOptions = {}): Promise<AutosyncRunResult> {
-    const result = await this.runOnceInternal(channel, opts);
+    // 互斥的「判 + 置位」必须在**同一个同步段**里，且位于任何 await 之前：此前判据在
+    // `await readConfig()` 之前、置位在其后，两个并发调用（最典型是 POST /sync/autosync/run 连点两次）
+    // 都能越过守卫，第二个最后被 runs.register 的冲突兜住 —— 拿到 skipReason='conflict'
+    // 与一个**不会写历史**的 historyId。复位放进 finally，覆盖 readConfig 抛错、
+    // !cfg.enabled 早返回与所有失败分支。
+    if (this.running) {
+      return { status: 'skipped', direction: 'none', skipReason: 'running', historyId: '', consecutiveFailures: 0 };
+    }
+    this.running = true;
+    let result: AutosyncRunResult;
+    try {
+      result = await this.runOnceInternal(channel, opts);
+    } finally {
+      this.running = false;
+    }
     // 收尾后补跑：运行期到达的触发（watcher 连续保存 / 远端轮询 / 定时器到期）不会丢。
     // 放在内部实现之外（而不是 finally 里）是为了让锁与 run 账**完全释放之后**才开始下一轮。
     // 逐通道排空：多个通道同时排队时都要补跑（单槽时代只有最后那个能活下来）。
@@ -701,13 +777,13 @@ export class AutoSyncScheduler {
   }
 
   private async runOnceInternal(channel: SyncTransportType, opts: AutosyncRunOptions = {}): Promise<AutosyncRunResult> {
-    if (this.running) return { status: 'skipped', direction: 'none', skipReason: 'running', historyId: '', consecutiveFailures: 0 };
+    // 并发互斥由 runOnce 的同步段负责（判 + 置位在首个 await 之前）：这里不能再判 `this.running`，
+    // runOnce 已经置位，重复判断会把每一轮都挡掉。
     const cfg = await this.readConfig(channel);
     if (!cfg.enabled) {
       return { status: 'skipped', direction: 'none', skipReason: 'disabled', historyId: '', consecutiveFailures: cfg.consecutiveFailures };
     }
 
-    this.running = true;
     this.lastRunAtMs.set(channel, this.now().getTime());
     // 本轮会写本机配置（apply）→ 暂停监听，别把自己的写入当成「用户改了配置」（否则自激循环）。
     this.watcher?.suspend();
@@ -720,7 +796,6 @@ export class AutoSyncScheduler {
       const run = this.runs.register('autosync');
       runId = run.runId;
     } catch {
-      this.running = false;
       return { status: 'skipped', direction: 'none', skipReason: 'conflict', historyId, consecutiveFailures: cfg.consecutiveFailures };
     }
 
@@ -760,7 +835,6 @@ export class AutoSyncScheduler {
     });
     if (preflight.kind === 'skip') {
       if (preflightLocalCheck) this.clearDirtyRetry(channel);
-      this.running = false;
       this.watcher?.resume();
       // 空转轮（什么都没传）打上 idle：运行中心据此不为它留卡片（见 core/run-registry 的 isIdleAutosyncRun）。
       finishRun(preflight.result.skipReason === 'upToDate' ? { idle: true } : {});
@@ -779,7 +853,6 @@ export class AutoSyncScheduler {
         try { await this.mutationLock.reclaimProvableStaleLock?.() } catch { /* 预检失败不改变既有路径 */ }
         const lk = await withMutationLock(this.mutationLock, { op: 'autosync', target: channel, isBlocked: this.isBlocked });
         if (lk.context === null) {
-          this.running = false;
           this.watcher?.resume();
           const skipReason = lockSkipToken(lk.reason);
           if (hasPendingLocalDirty && isTransientLockSkipReason(skipReason)) {
@@ -816,7 +889,6 @@ export class AutoSyncScheduler {
       } catch {
         // issue #31 D：acquire 本身抛错（锁目录 IO/权限）也是「被挡」，同样必须留历史 ——
         // 否则用户在历史面板只会看到「自动同步不再更新」，而没有任何一条解释。
-        this.running = false;
         this.watcher?.resume();
         const skipReason = lockSkipToken('unavailable');
         if (hasPendingLocalDirty && isTransientLockSkipReason(skipReason)) {
@@ -871,6 +943,10 @@ export class AutoSyncScheduler {
       // issue #155：本轮**没完整落地**的分区（来自 applyReport.ineffective 的真分区 id）。
       // 终态必须显式反映它 —— 否则「本机状态已知不完整」会被记成一轮干净的成功。
       let unlandedSections: SectionId[] = [];
+      // 需求 2（rollbackOnError=false）：本轮下行有项写失败 → 失败信号必须带到两条收尾路径
+      // （有本地改动 / 纯下行），否则「部分落地」会被记成一轮干净的成功。
+      let applyFailed = false;
+      let applyError = '';
 
       // Phase A: pull 合并（下载）—— 仅当远端有新快照才拉取（§3.2）。
       if (remoteNew) {
@@ -910,6 +986,8 @@ export class AutoSyncScheduler {
           const apply = classifyMergePlan(mergePlan, {
             firstSync: false,
             maxAutoTier: cfg.autoApplyTier ?? DEFAULT_AUTOSYNC_AUTO_APPLY_TIER,
+            // 需求 1：白名单优先于等级阈值。undefined 时不传 —— 旧路径（只按 tier）逐字不变。
+            ...(cfg.autoApplySections !== undefined ? { autoApplySections: cfg.autoApplySections } : {}),
           });
           // 待审项（medium/high：决策明确但不该自动应用）必须可见 —— 进历史 conflictedSections，
           // 绝不静默丢弃；真正的冲突已在上方记入 conflictedSections。
@@ -924,7 +1002,11 @@ export class AutoSyncScheduler {
               // 审计 P0-23（真实调用方提供绑定）：把 intent journal 的绑定面透传下去，使
               // applyMergePlan 内部的整体回滚经 recordRollback 上报 → 终态 ROLLED_BACK 而非 COMMITTED。
               // 无 phase3Recovery（无锁环境/测试）时不传绑定，行为与改造前逐字一致。
-              ctx !== undefined ? { snapshotBinding: ctx } : {},
+              // 需求 2：缺省 true = 整体回滚（旧行为逐字不变）；false ⇒ 分区级部分落地。
+              {
+                ...(ctx !== undefined ? { snapshotBinding: ctx } : {}),
+                rollbackOnError: cfg.rollbackOnError ?? true,
+              },
             );
             const applyReport = (this.phase3Recovery !== undefined && this.lockCtxForJournal !== null)
               ? (await this.phase3Recovery.runExternalIntent({
@@ -937,8 +1019,38 @@ export class AutoSyncScheduler {
             unlandedSections = ineffectiveSectionsOf(applyReport.ineffective);
             downlinkWarnings = applyReport.warnings;
             heldLeafSections = [...new Set(applyReport.review.map((r) => r.sectionId as SectionId))];
-            if (!applyReport.ok) {
-              const error = applyReport.warnings.join('; ') || engineMsg('sync.autosyncApplyMergeFailed');
+            // 需求 2：部分落地 = 本轮开关允许分区级落地（rollbackOnError=false）+ 有分区写了又失败
+            // （unlanded 非空）+ 仍有分区干净落地。开关本身必须进判据：只认引擎字段等于把调度语义
+            // 寄托在引擎的实现巧合上（审计 F-4）；一个分区都没落地时仍按 failed 收尾
+            // （否则「什么都没写却报成功并上行」）。
+            const partialEnabled = (cfg.rollbackOnError ?? true) === false;
+            const reportedUnlanded = applyReport.unlandedSections ?? [];
+            const partialApply = partialEnabled
+              && !applyReport.ok
+              && reportedUnlanded.length > 0
+              && appliedSections.length > 0;
+            // 审计 AS2-5：契约外形状 `ok:true + unlandedSections` 不得被静默放过。引擎当前只在
+            // ok:false 时带 unlandedSections（这里是防御，不是正常路径）：一旦契约漂移，该形状会
+            // 直接走成功分支并照常上行 —— 恰好是「未落地分区绝不上行」的反面。
+            const contractViolation = applyReport.ok && reportedUnlanded.length > 0;
+            if (!applyReport.ok || contractViolation) {
+              applyFailed = true;
+              // 审计 AS2-3：硬失败的原始原因在 ineffective 的行级 message 里，warnings 不含它
+              // （analyzer 的硬失败只置 anyFailed，不 push warning）；两段都要留 —— 只取一段会让
+              // 「既有硬失败又有告警」的那一轮丢掉一半事实（旧版纯硬失败还会退化成通用常量）。
+              const failedReasons = (applyReport.ineffective ?? [])
+                .filter((item) => typeof item.message === 'string' && item.message.length > 0)
+                .map((item) => `${item.sectionId ?? item.adapter}: ${item.message as string}`);
+              // 审计 AS2-4：去重后再拼，且整串有上限（超长时标出被截掉的项数）。
+              const merged = joinReasonsBounded([...new Set([...failedReasons, ...applyReport.warnings])]);
+              // 审计 FS-4：文案一律走注入缝（`this.msg`），与调度器内其它消息同源；
+              // 模块级 `engineMsg` 只用于构造期之前（实例还不存在）的那几处。
+              applyError = merged.length > 0 ? merged : this.msg('sync.autosyncApplyMergeFailed');
+              // 以引擎给的同一份为准（`ineffectiveSectionsOf` 是兜底，防引擎未带该字段）
+              unlandedSections = reportedUnlanded.length > 0 ? [...reportedUnlanded] : unlandedSections;
+            }
+            if (!applyReport.ok && !partialApply) {
+              const error = applyError;
               const result: AutosyncRunResult = {
                 status: 'failed', direction: 'pull', error, historyId,
                 consecutiveFailures: cfg.consecutiveFailures + 1,
@@ -989,11 +1101,15 @@ export class AutoSyncScheduler {
           // 先落盘待裁决：引擎推送成功时只在**已有记录**上保留 since，本轮首次判出的冲突要靠这里写下来。
           const pendingRecorded = heldUp.length > 0;
           if (pendingRecorded) await this.recordPendingMerge(engine, heldUp);
+          // 审计 AS2-7：未落地分区由调度器自己再扣一道 —— 引擎侧虽然恒扣 unlanded，
+          // 但 `force` 会清空 `heldUp`（用户明确「本机覆盖远端」），那一道就只剩这里；
+          // 两道同口径才能保证「未落地分区绝不上行」不依赖引擎实现细节（force 也不解除）。
+          const pushSkipSections = [...new Set([...heldUp, ...unlandedSections])];
           // Phase C: 完整双向 → engine.push() 上传。P0-A：外部 push 包 intent journal。
           const rawPush = async () => engine.push({
             ...(forcePush ? { force: true } : {}),
             // 空数组也传：本轮没判出新冲突时，磁盘上上一轮留下的待裁决仍要扣下（issue #146）。
-            skipSections: heldUp,
+            skipSections: pushSkipSections,
           });
           const pushReport = (this.phase3Recovery !== undefined && this.lockCtxForJournal !== null)
             ? (await this.phase3Recovery.runExternalIntent({
@@ -1010,31 +1126,50 @@ export class AutoSyncScheduler {
             // 不因上行受阻就把下行的事实抹掉。
             const blockedConflicted = [...new Set([...conflictedSections, ...deferredSections, ...heldLeafSections])];
             const blockedDegraded = downlinkWarnings.length > 0 || heldLeafSections.length > 0 || deferredSections.length > 0;
+            // 审计必修 1：Phase B 已部分落地后 push 撞上远端推进 —— 这不是「无事可做」，而是
+            // 「有分区写失败 + 上行被挡」：status 不得低于 partial、连续失败计数必须涨、两条原因
+            // 都要留下（apply 的写失败原因 + 引擎的冲突说明），否则真失败会被打成 skipped 且计数归零。
+            // 审计 AS2-1：跳因必须落到 unlanded，不能落 conflict —— 写失败的那批分区没有待裁决项，
+            // 记成 conflict 会把用户送去一个点不出东西的裁决入口（权威清单仍是 /sync/status 的 unlandedSections）。
+            const conflictStatus = blockedConflicted.length > 0 || blockedDegraded || applyFailed
+              ? ('partial' as const)
+              : ('skipped' as const);
+            const conflictSkipReason = applyFailed ? 'unlanded' : 'conflict';
+            const conflictError = applyFailed ? [applyError, message].filter(Boolean).join('; ') : message;
+            const conflictFailureCount = applyFailed ? cfg.consecutiveFailures + 1 : 0;
+            // 同一条「未落地」也要在这里说清：本轮 + 磁盘上存量未落地分区（与 push 成功尾同一句文案）。
+            const conflictUnlanded = applyFailed
+              ? [...new Set([...unlandedSections, ...(await this.readUnlandedSections())])]
+              : [];
+            const conflictWarnings = conflictUnlanded.length > 0
+              ? [...downlinkWarnings, this.msg('sync.autosyncUnlandedHeld', { sections: conflictUnlanded.join(', ') })]
+              : downlinkWarnings;
             const conflictResult: AutosyncRunResult = {
-              status: blockedConflicted.length > 0 || blockedDegraded ? 'partial' : 'skipped',
+              status: conflictStatus,
               direction: appliedSections.length ? 'both' : 'push',
-              skipReason: 'conflict', error: message, historyId,
+              skipReason: conflictSkipReason, error: conflictError, historyId,
               appliedSections,
               ...(blockedConflicted.length > 0 ? { conflictedSections: blockedConflicted } : {}),
-              ...(downlinkWarnings.length > 0 ? { warnings: downlinkWarnings } : {}),
+              ...(conflictWarnings.length > 0 ? { warnings: conflictWarnings } : {}),
               ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
-              consecutiveFailures: 0,
+              consecutiveFailures: conflictFailureCount,
               ...forcedMark,
             };
             await this.appendHistory(channel, {
               direction: appliedSections.length ? 'both' : 'push', status: conflictResult.status,
-              skipReason: 'conflict', error: message,
+              skipReason: conflictSkipReason, error: conflictError,
               appliedSections,
               ...(blockedConflicted.length > 0 ? { conflictedSections: blockedConflicted } : {}),
-              ...(downlinkWarnings.length > 0 ? { warnings: downlinkWarnings } : {}),
+              ...(conflictWarnings.length > 0 ? { warnings: conflictWarnings } : {}),
               ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
-              createdAt: nowIso, failureCountAtRun: 0,
+              createdAt: nowIso, failureCountAtRun: conflictFailureCount,
               ...forcedMark,
             });
             // 冲突分区落成待裁决（P2）：首页与同步页据此给出裁决入口。推送前已写过就不再写一次
             // （重复写会按 lastMergedRemoteSnapshotId 重算 since，抹掉首次判出冲突的时间）。
             if (!pendingRecorded) await this.recordPendingMerge(engine, blockedConflicted);
             await this.writeFinalConfig(cfg, conflictResult, nowIso, historyId, channel);
+            if (applyFailed) this.maybeNotify(cfg.consecutiveFailures + 1, historyId, nowIso, channel);
             return conflictResult;
           }
           if (!pushReport.ok) {
@@ -1127,7 +1262,8 @@ export class AutoSyncScheduler {
           // 扣下的叶级冲突 / 风险扣下所在分区也要出现在「待处理分区」里（与分区级冲突合并去重）
           const finalConflicted = [...new Set([...reportedConflicted, ...deferredSections, ...heldLeafSections])];
           const result: AutosyncRunResult = {
-            status: finalStatus,
+            // 需求 2：部分落地 = 失败信号 —— 终态不得写 success（连续失败计数同时递增）。
+            status: applyFailed ? ('partial' as const) : finalStatus,
             direction: appliedSections.length ? 'both' : 'push',
             appliedSections, historyId,
             // issue #146：全扣下时 snapshotId 为空 —— 绝不写空 id（界面会当成「推了某份快照」）。
@@ -1136,22 +1272,26 @@ export class AutoSyncScheduler {
             ...(finalConflicted.length > 0 ? { conflictedSections: finalConflicted } : {}),
             ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
             ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
-            consecutiveFailures: 0,
+            consecutiveFailures: applyFailed ? cfg.consecutiveFailures + 1 : 0,
+            ...(applyFailed ? { error: applyError } : {}),
             ...forcedMark,
           };
           await this.appendHistory(channel, {
             direction: appliedSections.length ? 'both' : 'push',
-            status: finalStatus,
+            status: applyFailed ? ('partial' as const) : finalStatus,
             appliedSections,
             ...(pushReport.snapshotId !== '' ? { pushedSnapshotId: pushReport.snapshotId } : {}),
             ...(finalSkipReason !== undefined || adoptedReason !== undefined ? { skipReason: finalSkipReason ?? adoptedReason } : {}),
             ...(finalConflicted.length > 0 ? { conflictedSections: finalConflicted } : {}),
             ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
             ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
-            createdAt: nowIso, failureCountAtRun: 0,
+            createdAt: nowIso, failureCountAtRun: applyFailed ? cfg.consecutiveFailures + 1 : 0,
+            ...(applyFailed ? { error: applyError } : {}),
             ...forcedMark,
           });
           await this.writeFinalConfig(cfg, result, nowIso, historyId, channel);
+          // 需求 2：连续失败计数涨了就该按同一门槛通知（与其它 failed 收尾一致）。
+          if (applyFailed) this.maybeNotify(cfg.consecutiveFailures + 1, historyId, nowIso, channel);
           return result;
         } catch (err) {
           const error = err instanceof Error ? err.message : String(err);
@@ -1172,6 +1312,8 @@ export class AutoSyncScheduler {
       }
 
       // 本轮下行被冲突挡下、且没有可上行内容（本地无改动）→ 如实 skipped/conflict。
+      // 这里看不到 `applyFailed`：`conflictedSections` 非空时 Phase B 整段被跳过（见上方 `if (conflictedSections.length === 0)`），
+      // 所以「写失败 + 分区冲突」不可能同时出现在这一条收尾上。
       if (conflictedSections.length > 0) {
         // issue #136 / C组：被扣下的叶级冲突与风险分级扣下分区也一并落 pendingMerge，与分区级冲突同列。
         const skipConflicted = [...new Set([...conflictedSections, ...deferredSections, ...heldLeafSections])];
@@ -1212,24 +1354,33 @@ export class AutoSyncScheduler {
           : unlandedHeld.length > 0
             ? ('unlanded' as const)
             : degraded ? ('warning' as const) : undefined;
+      // 零应用 + 零失败不许报 `partial`：白名单为空 / 全部按策略扣下时，本轮什么都没写、也没失败，
+      // 报 partial 会让「按策略扣下」看起来像写坏了。跳因保持 `conflict`（review 里确实都是待人工确认），
+      // 也不新增 skipReason 码（新增要连带动 client 字典与 skipReasonKey，本票不收这份成本）。
+      // 边界：只降级「本来会报 partial」的轮次（degraded 为真）；applied 非空时仍是 partial
+      // （例如 unlanded 扣留了一个分区），而无变化轮沿用既有 success(pull,unchanged) 契约。
+      const zeroAppliedPartial = degraded && appliedSections.length === 0 && !applyFailed;
       const result: AutosyncRunResult = {
-        status: degraded ? 'partial' : 'success', direction: 'pull', appliedSections,
+        status: zeroAppliedPartial ? 'skipped' : degraded || applyFailed ? 'partial' : 'success', direction: 'pull', appliedSections,
         ...(pullSkipReason !== undefined ? { skipReason: pullSkipReason } : {}),
         ...(pulledConflicted.length > 0 ? { conflictedSections: pulledConflicted } : {}),
         ...(pullWarnings.length > 0 ? { warnings: pullWarnings } : {}),
         ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
-        historyId, consecutiveFailures: 0,
+        historyId, consecutiveFailures: applyFailed ? cfg.consecutiveFailures + 1 : 0,
+        ...(applyFailed ? { error: applyError } : {}),
       };
       await this.appendHistory(channel, {
-        direction: 'pull', status: degraded ? 'partial' : 'success', appliedSections,
+        direction: 'pull', status: zeroAppliedPartial ? 'skipped' : degraded || applyFailed ? 'partial' : 'success', appliedSections,
         ...(pullSkipReason !== undefined ? { skipReason: pullSkipReason } : {}),
         ...(pulledConflicted.length > 0 ? { conflictedSections: pulledConflicted } : {}),
         ...(pullWarnings.length > 0 ? { warnings: pullWarnings } : {}),
         ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
-        createdAt: nowIso, failureCountAtRun: 0,
+        createdAt: nowIso, failureCountAtRun: applyFailed ? cfg.consecutiveFailures + 1 : 0,
+        ...(applyFailed ? { error: applyError } : {}),
       });
       if (pulledConflicted.length > 0) await this.recordPendingMerge(engine, pulledConflicted);
       await this.writeFinalConfig(cfg, result, nowIso, historyId, channel);
+      if (applyFailed) this.maybeNotify(cfg.consecutiveFailures + 1, historyId, nowIso, channel);
       return result;
       };
       return typeof (engine as Partial<SyncEngine>).withRoundExportCache === 'function'
@@ -1249,7 +1400,6 @@ export class AutoSyncScheduler {
       this.maybeNotify(cfg.consecutiveFailures + 1, historyId, nowIso, channel);
       return result;
     } finally {
-      this.running = false;
       this.watcher?.resume();
       // 收尾 RunRegistry：不 finish 会让 autosync 的 running 记录滞留，期间任何再次 runOnce
       // 都会 register('autosync') → RunConflictError → 永远 skip(conflict)，后台同步就此停摆。
@@ -1448,9 +1598,12 @@ export class AutoSyncScheduler {
       ? undefined
       : result.conflictedSections.length;
     const isRealSuccess = result.status === 'success' && result.skipReason !== 'upToDate';
+    // 需求 2：partial 也是失败信号（连续失败计数已递增），退避与定时器必须跟着走，
+    // 否则部分失败会按正常间隔无限重跑、永远不进入退避。
+    const failedRun = result.status === 'failed' || (result.status === 'partial' && result.consecutiveFailures > 0);
     const lastSuccessAt = isRealSuccess ? nowIso : base.lastSuccessAt;
     let nextRetryIso: string | undefined;
-    if (result.status === 'failed' && result.consecutiveFailures > 0) {
+    if (failedRun && result.consecutiveFailures > 0) {
       const nowMs = Date.parse(nowIso);
       const isRealtime = base.realtime ?? DEFAULT_AUTOSYNC_REALTIME;
       const pollMs = clampRemoteCheckMs(base.remoteCheckMs ?? DEFAULT_AUTOSYNC_REMOTE_CHECK_MS);
@@ -1479,7 +1632,7 @@ export class AutoSyncScheduler {
     };
     if (nextRetryIso === undefined) delete updated.lastRunNextRetryAt;
     await this.writeConfig(channel, updated);
-    if (result.status === 'failed' && !this.stopped && this.remoteTimers.has(channel)) {
+    if (failedRun && !this.stopped && this.remoteTimers.has(channel)) {
       this.scheduleRemoteChannelTimer(channel);
     }
   }

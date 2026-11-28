@@ -7,7 +7,9 @@
  */
 import type { PlanItem, PlanItemKind } from '../../core/types.ts';
 import type { SectionId } from '../../schema/types.ts';
-import { sectionMetaOf } from '../../schema/section-registry.ts';
+import { sectionMetaOf, type SectionRiskTier } from '../../schema/section-registry.ts';
+// 渲染前脱敏（仓库铁律：UI 展示错误 / 报告原文前一律过 redact()，本文件也不例外）
+import { redact } from '../../security/redaction.ts';
 import type { PullChange, SyncPullReport, SyncPushPreview, SyncPushReport } from '../../sync/sync-engine.ts';
 import { DEFAULT_CATEGORIES } from '../../ui/export-flow.ts';
 import { EXPORT_GROUPS, type ExportGroup } from '../../ui/types.ts';
@@ -72,6 +74,16 @@ export interface SyncSectionOption {
   portability: 'portable' | 'deviceSpecific' | 'platformSpecific';
   /** 是否为推荐分区（defaultIncluded=true；默认模式全选、高级模式初始勾选） */
   defaultIncluded: boolean;
+  /**
+   * host 注册表派生的风险等级（原样透传；**客户端不复刻风险规则**，只用它渲染徽章）。
+   * 可选：旧宿主不返回 ⇒ undefined —— 读取侧绝不按 low 处理（徽章就不出现）。
+   */
+  riskTier?: SectionRiskTier;
+  /**
+   * 能否出现在「自动应用分区」候选面（host 判定：非 manual-only 且非 high）。
+   * 可选：旧宿主不返回 ⇒ undefined —— 读取侧一律 `=== true` 收窄，缺字段 = 不候选。
+   */
+  autoSyncEligible?: boolean;
 }
 
 /** host 目录（SyncSectionInfo[]）→ UI 勾选项（保留 id 顺序）。
@@ -89,6 +101,9 @@ export function syncSectionOptions(info: readonly SyncSectionInfo[], t: UiT): Sy
       group: cat?.group ?? 'general',
       portability: s.portability,
       defaultIncluded: s.defaultIncluded,
+      // 风险等级与候选面**原样透传**（规则只在宿主，客户端不复刻；见 auto-apply-sections.ts 的文件头）
+      ...(s.riskTier === undefined ? {} : { riskTier: s.riskTier }),
+      ...(s.autoSyncEligible === undefined ? {} : { autoSyncEligible: s.autoSyncEligible }),
     };
   });
 }
@@ -536,7 +551,7 @@ export interface SyncButtons {
  * - 活动通道远端地址未就绪（remoteReady=false）→ 禁用（无从同步）；
  * - busy 时按钮文案切换为「正在推送/拉取…」（配 Spinner）。
  */
-export function computeSyncButtons(busy: 'sync' | 'push' | 'pull' | 'apply' | 'rollback' | null, remoteReady: boolean, t: UiT): SyncButtons {
+export function computeSyncButtons(busy: 'sync' | 'push' | 'pull' | 'apply' | 'rollback' | 'retry' | null, remoteReady: boolean, t: UiT): SyncButtons {
   const idle = busy === null;
   const enabled = idle && remoteReady;
   return {
@@ -1244,6 +1259,39 @@ export function autosyncFailureMessage(
   const message = status.lastRunMessage
   return message === undefined || message === '' ? null : message
 }
+
+/**
+ * 未落地分区展开区的「本轮原因」（AC-1）。与 autosyncFailureMessage 同一道渲染层守门，但把 partial 也放进来：
+ * 宿主 lastRunFailureMessage 在 `partial && consecutiveFailures > 0` 时同样回传原因，而 unlanded 行正需要它。
+ * 语义是**本轮**原因，不是每个分区的专属原因；原文可能含远端地址内嵌凭据，渲染前必须过 redact()。
+ */
+export function unlandedReasonText(statusInfo: SyncStatusResponse | null, channel: SyncChannel): string | null {
+  const autosync = statusInfo?.autosyncByChannel?.[channel]
+  if (autosync === undefined) return null
+  if (autosync.lastRunStatus !== 'failed' && autosync.lastRunStatus !== 'partial') return null
+  const message = autosync.lastRunMessage
+  return message === undefined || message === '' ? null : redact(message)
+}
+
+/**
+ * 自动同步一轮失败时，UI 该不该把它当成「宿主没装调度器」（503 `autosync-unavailable`）。
+ * 走结构判定而不是 import `ConfigManagerApiError`：本文件是纯渲染模型，不依赖 HTTP 实现。
+ */
+export function isAutosyncUnavailable(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'autosync-unavailable'
+}
+
+/**
+ * 错误明细后缀：`''` 或「分隔符 + 脱敏原文」。
+ * 裸原因码（`^[a-z][a-z0-9._-]*$`，如 `autosync-unavailable`）**不渲染**：界面只回字典文案，
+ * 绝不把裸枚举铺给用户；有自然语言原文时才附在标题后面，且先过 redact()。
+ */
+export function failureDetailSuffix(raw: unknown, separator: string): string {
+  const rawText = raw instanceof Error ? raw.message : typeof raw === 'string' ? raw : ''
+  const text = rawText.trim()
+  if (text === '' || /^[a-z][a-z0-9._-]*$/.test(text)) return ''
+  return separator + redact(text)
+}
 /** 自动同步状态行的可读文案（未运行 / 仅检查无变化 / 上次真实同步状态 / 连续失败计数）。 */
 export function autosyncStatusText(status: AutosyncStatusResponse, t: UiT): string {
   // P0-2：最近一次「真实同步结论」可能早于最近一次 upToDate 检查时间 —— 状态徽章只引用
@@ -1290,13 +1338,150 @@ export function autosyncLastCheckText(
 
 /** E3：界面展示的自动同步策略默认值直接复用跨端唯一常量，禁止写死第二份。 */
 export function autosyncEffectiveOptions(
-  autosync: Pick<AutosyncStatusResponse, 'realtime' | 'autoApplyTier' | 'conflictPolicy'> | null | undefined,
-): { realtime: boolean; autoApplyTier: AutosyncAutoApplyTier; conflictPolicy: AutosyncConflictPolicy } {
+  autosync: Pick<
+    AutosyncStatusResponse,
+    'realtime' | 'autoApplyTier' | 'conflictPolicy' | 'autoApplySections' | 'rollbackOnError'
+  > | null | undefined,
+): {
+  realtime: boolean;
+  autoApplyTier: AutosyncAutoApplyTier;
+  conflictPolicy: AutosyncConflictPolicy;
+  /**
+   * 自动应用分区白名单：`undefined` = 从未设置（宿主仍按 autoApplyTier 分流，绝不当成 `[]`）；
+   * `[]` = 用户显式选择一个都不自动应用。两种语义必须区分（见 sync/auto-apply-sections.ts）。
+   */
+  autoApplySections: SectionId[] | undefined;
+  /** 应用失败是否整体回滚（缺省 true = 既有行为，宿主侧同一缺省） */
+  rollbackOnError: boolean;
+} {
   return {
     realtime: autosync?.realtime ?? DEFAULT_AUTOSYNC_REALTIME,
     autoApplyTier: autosync?.autoApplyTier ?? DEFAULT_AUTOSYNC_AUTO_APPLY_TIER,
     conflictPolicy: autosync?.conflictPolicy ?? DEFAULT_AUTOSYNC_CONFLICT_POLICY,
+    autoApplySections: autosync?.autoApplySections,
+    rollbackOnError: autosync?.rollbackOnError ?? true,
   };
+}
+
+/** 「自动应用分区」选择器里某一行的三态。 */
+export type AutoApplyOptionState = 'selectable' | 'disabled' | 'hidden';
+
+/**
+ * 某分区在「自动应用分区」选择器里的状态（**picker 的过滤规则只在这里**，红队 F-19：
+ * 组件里内联 `.filter(...)` 会让 A6 测不到过滤规则，也会让「哪些能自动」出现第二份判据）。
+ *
+ * - `autoSyncEligible !== true` ⇒ `'hidden'`：host 判定为 manual-only / high 风险，或旧宿主没给
+ *   该字段 —— 缺字段一律当「不候选」，绝不因为「不知道」而放行；
+ * - 未在「同步内容」勾选集合 ⇒ `'disabled'`：这个分区根本不会随同步走动，先勾内容才有意义；
+ * - 否则 `'selectable'`。
+ */
+export function autoApplyOptionState(
+  option: Pick<SyncSectionOption, 'id' | 'autoSyncEligible'>,
+  selectedSyncSections: readonly SectionId[],
+): AutoApplyOptionState {
+  if (option.autoSyncEligible !== true) return 'hidden';
+  return selectedSyncSections.includes(option.id) ? 'selectable' : 'disabled';
+}
+
+/**
+ * 选择器要渲染的那些行（= 非 hidden，保留 catalog 顺序）。
+ * 组件里**不得**另写一份过滤条件（红队 F-19）：过滤规则只经 `autoApplyOptionState`，
+ * 这样 A6 一条断言就能证明「哪些分区会出现在候选面」。
+ */
+export function autoApplyVisibleOptions(
+  options: readonly SyncSectionOption[],
+  selectedSyncSections: readonly SectionId[],
+): SyncSectionOption[] {
+  return options.filter((o) => autoApplyOptionState(o, selectedSyncSections) !== 'hidden');
+}
+
+/**
+ * 白名单里有、但**当前不可见/不生效**的分区（审计 AC2-2：旧宿主不给 `riskTier`，或分区是 high /
+ * manual-only 时，这些 id 在 picker 里一行都渲染不出来 —— 用户既看不见也取消不掉）。
+ *
+ * 判定与 picker 用的是同一个 `autoApplyOptionState`；catalog 里根本没有该 id（宿主版本差异）也一并算
+ * 「不在候选面」。**只读展示**：保存时照旧把 draft 原样回存，剔除是宿主 `normalizeAutoApplySections`
+ * 的职责，客户端不得自行改写白名单。
+ */
+export function autoApplyHiddenPicked(
+  options: readonly SyncSectionOption[],
+  selectedSyncSections: readonly SectionId[],
+  autoApplySections: readonly SectionId[] | undefined,
+): SectionId[] {
+  if (autoApplySections === undefined) return [];
+  return autoApplySections.filter((id) => {
+    const option = options.find((o) => o.id === id);
+    return option === undefined || autoApplyOptionState(option, selectedSyncSections) === 'hidden';
+  });
+}
+
+/** 选择器里可被「全选」勾上的分区（= 非 hidden 且已在同步内容勾选，保留 catalog 顺序）。 */
+export function autoApplySelectableIds(
+  options: readonly SyncSectionOption[],
+  selectedSyncSections: readonly SectionId[],
+): SectionId[] {
+  return options
+    .filter((o) => autoApplyOptionState(o, selectedSyncSections) === 'selectable')
+    .map((o) => o.id);
+}
+
+/**
+ * 风险等级序号 —— **本文件内联**，绝不 `import` `src/sync/risk.ts`。
+ *
+ * 跨端铁律：client 运行时 import 宿主模块会把整条依赖链（fs / 子进程 / 适配器）打进
+ * bundle，插件加载直接失败。这里只需要「比大小」的三档序号；**哪个分区是几档**仍只有
+ * 宿主注册表一处来源，客户端只读 `riskTier` 的透传值。
+ */
+const RISK_TIER_RANK: Readonly<Record<SectionRiskTier, number>> = { low: 0, medium: 1, high: 2 };
+
+/** `autoApplyTier` 阈值序号（与宿主 `tierWithinAutoApply` 同口径：`rank(分区) <= rank(阈值)`） */
+const AUTO_APPLY_TIER_RANK: Readonly<Record<AutosyncAutoApplyTier, number>> = { low: 0, medium: 1 };
+
+/**
+ * 「下一次自动应用真正会生效」的分区集合 —— 摘要、picker 草稿、壳层展示都只经这一处算。
+ *
+ * - 白名单已存在（含 `[]`）：宿主 `classifyMergePlan` 里名单**压过**等级阈值 ⇒ 生效集合 =
+ *   名单 ∩ `selectable`。名单里已被「同步内容」取消的分区永不进本轮计划，不算生效；但这里
+ *   **既不剔除也不改写名单** —— 取消某个分区不该顺手清空白名单，那是越界的写。
+ * - 白名单 `undefined`（从未设置）：宿主仍按 `autoApplyTier` 分流 ⇒ 必须**按 tier 现算**。
+ *   `autoApplyTier:'low'` 的存量配置若被界面报成「全都能自动」，用户既看不出差异（tier 下拉
+ *   已删）也改不回去。`riskTier` 缺失（旧宿主）⇒ 不猜，按「不会自动」处理。
+ */
+export function autoApplyEffectiveIds(
+  options: readonly SyncSectionOption[],
+  selectedSyncSections: readonly SectionId[],
+  autoApplySections: readonly SectionId[] | undefined,
+  autoApplyTier: AutosyncAutoApplyTier,
+): SectionId[] {
+  const selectable = options.filter((o) => autoApplyOptionState(o, selectedSyncSections) === 'selectable');
+  if (autoApplySections !== undefined) {
+    return selectable.filter((o) => autoApplySections.includes(o.id)).map((o) => o.id);
+  }
+  return selectable
+    .filter((o) => o.riskTier !== undefined && RISK_TIER_RANK[o.riskTier] <= AUTO_APPLY_TIER_RANK[autoApplyTier])
+    .map((o) => o.id);
+}
+
+/**
+ * 「N / M 个分区」摘要。
+ *
+ * N = `autoApplyEffectiveIds` 的长度（真正会生效的）；M = `selectable` 个数 —— 分母只数
+ * 「会出现且勾得上」的行。`disabled`（未在同步内容启用）既不进分子也不进分母，否则会报出
+ * 「9 / 10」而第 10 个永远不会生效。
+ *
+ * `t` 是 sync 命名空间的取词器（缺省 = 当前语言的 zh/en 字典）—— 与本文件既有的
+ * `applyItemsReportView(report, t, syncText)` 一致：跨端纯函数只碰 sync 字典，不碰 ui 字典。
+ */
+export function autoApplyScopeSummary(
+  options: readonly SyncSectionOption[],
+  selected: readonly SectionId[],
+  autoApplySections: readonly SectionId[] | undefined,
+  autoApplyTier: AutosyncAutoApplyTier,
+  t: SyncTextFn = defaultSyncText,
+): string {
+  const total = options.filter((o) => autoApplyOptionState(o, selected) === 'selectable').length;
+  const effective = autoApplyEffectiveIds(options, selected, autoApplySections, autoApplyTier).length;
+  return t('autosync.autoApplySummary', { n: String(effective), total: String(total) });
 }
 
 /**

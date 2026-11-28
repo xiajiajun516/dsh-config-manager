@@ -19,6 +19,8 @@ import path from 'node:path';
 
 import { channelMap } from './sync-config.ts';
 import type { SyncTransportType } from './sync-config.ts';
+import { normalizeAutoApplySections } from './auto-apply-sections.ts';
+import type { SectionId } from '../schema/types.ts';
 import { parseJsonSafe, stringifyJsonSafe } from '../utils/json.ts';
 import { atomicWriteFile } from '../utils/atomic-write.ts';
 import {
@@ -83,6 +85,23 @@ export interface AutosyncConfig {
   remoteCheckMs?: number;
   /** 自动应用的最高风险等级（缺省 medium） */
   autoApplyTier?: AutosyncAutoApplyTier;
+  /**
+   * 自动应用分区白名单（逐条点名；**缺省 undefined = 沿用 `autoApplyTier` 的等级分流，
+   * 旧行为逐字不变**）。
+   *
+   * - `undefined`：不看名单，按 `autoApplyTier` 分流（升级前 / 未表态）
+   * - `[]`：一个都不自动应用（比 `tier='low'` 更严的「全部待审」，是用户的显式选择）
+   * - 非空数组：只有名单内的分区自动应用，`autoApplyTier` 不再参与判断
+   *
+   * 读取层已按候选面收窄（high / manual-only / 未注册分区一律剔除，见 auto-apply-sections.ts）。
+   */
+  autoApplySections?: SectionId[];
+  /**
+   * 自动应用失败时是否整体回滚（**缺省 true = 既有行为逐字不变**）。
+   *
+   * false ⇒ 允许分区级部分落地：失败分区保留待审，其余分区照常落盘（见 partial-apply）。
+   */
+  rollbackOnError?: boolean;
   /** 双侧都改时的自动裁决策略（缺省 local：保留本机并推上去） */
   conflictPolicy?: AutosyncConflictPolicy;
   /** 连续失败计数（真实失败轮递增，真实成功/非空轮清零；upToDate 与 mutation-locked 绝不清零） */
@@ -159,6 +178,14 @@ function parseV1Channel(obj: Record<string, unknown>): AutosyncConfig {
   if (typeof obj['realtime'] === 'boolean') cfg.realtime = obj['realtime'];
   if (typeof obj['remoteCheckMs'] === 'number') cfg.remoteCheckMs = clampRemoteCheckMs(obj['remoteCheckMs']);
   if (obj['autoApplyTier'] === 'low' || obj['autoApplyTier'] === 'medium') cfg.autoApplyTier = obj['autoApplyTier'];
+  // 白名单分两种「没有」：键**不存在** = 用户没表过态（保持 undefined ⇒ 按 autoApplyTier 跑，旧配置兼容）；
+  // 键**存在**但形状非法（字符串 / null / 对象 / 数字）= 用户表过态而写坏了 ⇒ fail-closed 成 `[]`
+  // （一个都不自动），绝不退回 autoApplyTier —— 否则「本想收紧」的手写配置会被反过来放宽成缺省 medium。
+  if ('autoApplySections' in obj) {
+    cfg.autoApplySections = normalizeAutoApplySections(obj['autoApplySections']) ?? [];
+  }
+  // 回滚开关：非法值丢弃（缺字段 → undefined ⇒ 消费侧按 true 处理，既有行为不变）
+  if (typeof obj['rollbackOnError'] === 'boolean') cfg.rollbackOnError = obj['rollbackOnError'];
   if (obj['conflictPolicy'] === 'ask' || obj['conflictPolicy'] === 'local') {
     cfg.conflictPolicy = obj['conflictPolicy'];
   }
@@ -256,15 +283,26 @@ export async function writeAutosyncConfig(dir: string, channel: SyncTransportTyp
 /**
  * 可展示的「本轮失败原因」（issue #105）。
  *
- * 判据只有一条：**本轮状态真的是 failed**，才允许把 lastRunMessage 当成错误文案回传。
+ * 判据：**本轮是「失败轮」** —— `lastRunStatus === 'failed'`，或 `lastRunStatus === 'partial'` 且
+ * `consecutiveFailures > 0`（两者同权，理由见下），才允许把 lastRunMessage 当成错误文案回传。
  * 此前状态路由无条件回传 lastRunMessage，而 POST /sync/autosync 又会把读到的旧配置原样
  * 写回 —— 于是「十天前那次失败的错误原文」会被一次纯粹改间隔的保存坐实，卡片上继续挂着
  * 早已不成立的错误，用户据此去查一个不存在的故障（真机现场：认证已修好，界面仍报认证失败）。
  *
  * 返回 undefined = 界面不得渲染任何 lastRunMessage 单元格。
+ *
+ * **partial 属本轮结论，不属陈旧文案，故与 failed 同权**：调度器把「有分区没落地」记成 partial
+ * 并把连续失败 +1，失败原因就在 lastRunMessage 里。判据若仍只认 'failed'，关掉 rollbackOnError
+ * 的用户会看到「部分落地」却拿不到任何原因 —— 失败信息被自己的状态机藏起来，重试也永远找不到
+ * 该修什么。consecutiveFailures === 0 的 partial 是「等外部变化」的正常轮次，维持现状不打扰。
  */
-export function lastRunFailureMessage(cfg: Pick<AutosyncConfig, 'lastRunStatus' | 'lastRunMessage'>): string | undefined {
-  if (cfg.lastRunStatus !== 'failed') return undefined;
+export function lastRunFailureMessage(
+  cfg: Pick<AutosyncConfig, 'lastRunStatus' | 'lastRunMessage' | 'consecutiveFailures'>,
+): string | undefined {
+  // 「失败轮」= failed，或「partial 且本轮已记账为失败」（计数为 0 的 partial 不是失败轮）
+  const failedRound = cfg.lastRunStatus === 'failed'
+    || (cfg.lastRunStatus === 'partial' && cfg.consecutiveFailures > 0);
+  if (!failedRound) return undefined;
   const message = cfg.lastRunMessage;
   return message === undefined || message === '' ? undefined : message;
 }
@@ -320,6 +358,10 @@ function toChannelPayload(cfg: AutosyncConfig): Record<string, unknown> {
     realtime: cfg.realtime ?? DEFAULT_AUTOSYNC_REALTIME,
     remoteCheckMs: clampRemoteCheckMs(cfg.remoteCheckMs ?? DEFAULT_AUTOSYNC_REMOTE_CHECK_MS),
     autoApplyTier: cfg.autoApplyTier ?? DEFAULT_AUTOSYNC_AUTO_APPLY_TIER,
+    // 白名单只有「用户表态过」才落盘：undefined 写不出 JSON（写 null 会把语义变成「清空」）
+    ...(cfg.autoApplySections !== undefined ? { autoApplySections: cfg.autoApplySections } : {}),
+    // 回滚开关缺省值是 true（既有行为），所以恒落盘，读回来不必再猜
+    rollbackOnError: cfg.rollbackOnError ?? true,
     conflictPolicy: cfg.conflictPolicy ?? DEFAULT_AUTOSYNC_CONFLICT_POLICY,
   };
   if (cfg.lastRunAt !== undefined && cfg.lastRunAt !== '') payload['lastRunAt'] = cfg.lastRunAt;
