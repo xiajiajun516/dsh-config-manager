@@ -163,7 +163,7 @@ test('extras: symlinks 载体损坏 → 两条 warn 且按 null 继续', () => {
 test('extras: willWrite 由计划项决定（无 extras / 有可写项）', (t) => {
   const homeDir = tmpHome(t);
 
-  // 没有可写项：即使 homeDir 不存在也不读盘、不抛（profile 缺省 + 全函数性）
+  // 无写入项 → 短路，不进入救援判定（计划 A2-3）。本用例只钉返回值，不声称是否读盘
   const none = extrasWriteGate([], { homeDir: path.join(homeDir, 'does-not-exist') });
   assert.deepEqual(none, { willWrite: false, rescueRefuses: false });
 
@@ -178,6 +178,14 @@ test('extras: 救援激活时 rescueRefuses 为 true', async (t) => {
 
   const gate = extrasWriteGate([writableExtrasItem()], { homeDir });
   assert.deepEqual(gate, { willWrite: true, rescueRefuses: true });
+
+  // 短路契约：救援激活 home 上没有可写项 → rescueRefuses 必须为 false。
+  // （一旦有人把 `willWrite &&` 删掉，这里立刻变红：否则全量拒写会连带报告出假的「救援拒写」。）
+  assert.deepEqual(
+    extrasWriteGate([], { homeDir }),
+    { willWrite: false, rescueRefuses: false },
+    '无写入项时短路，不得因救援激活而 rescueRefuses=true',
+  );
 });
 
 /* ---------------------------------------------------------------- 拒写结果 */
@@ -202,6 +210,11 @@ test('extras: 拒写记为 warning 且不触发回滚', () => {
 
 /* ---------------------------------------------------------------- 落盘判据 */
 
+/**
+ * kind 矩阵的判据本体在 `backup.planItemWritesTarget()`；同一口径已被
+ * `src/adapters/file-collection.test.ts:460,486,498,519` 与 `src/core/session-verdict-plan.test.ts:101` 钉过。
+ * 本用例只守 extras 视角的调用契约（计划 A2-6 要求），不是唯一判据所在。
+ */
 test('extras: 计划项是否落盘只看 planItemWritesTarget', () => {
   const base = writableExtrasItem();
   assert.equal(planItemWritesTarget(base), true, 'Create → 会写');
