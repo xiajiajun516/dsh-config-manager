@@ -21,7 +21,7 @@ import path from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
 
 import { SyncEngine } from './sync-engine.ts';
-import { loadSyncState } from './sync-state.ts';
+import { loadSyncState, saveSyncState } from './sync-state.ts';
 import type { SyncSnapshot, SyncSnapshotMeta, SyncTransport } from './transport.ts';
 import { computeSnapshotMeta } from './transport.ts';
 import { createAdapters } from '../adapters/index.ts';
@@ -281,5 +281,77 @@ test('ADV-12：本机基线也没有、远端清单也空 ⇒ 不拦（首次同
   } finally {
     await fs.rm(firstDir, { recursive: true, force: true });
     await fs.rm(stateDir, { recursive: true, force: true });
+  }
+});
+
+/**
+ * ADV-14（low，可用性）：守卫不能把「走隔离的推送」也一起拦掉。
+ *
+ * 事实链：`buildConflictIsolatedSnapshot`（`partial-conflict-push.ts`）对 `localData === undefined` 的分区
+ * **沿用远端副本**，而导出失败的分区必不在 `plainSections` 里 ⇒ 隔离快照照样带着远端那份 ⇒ 上传不会抹掉它。
+ * 所以有 carryOver 时不拦：否则用户一有未裁决冲突，连其它分区的改动都推不上去，autosync 会每轮记 failed。
+ */
+test('ADV-14：有未裁决冲突走隔离推送时，导出失败的分区沿用远端副本 ⇒ 不拦（其它改动照常上行）', async () => {
+  const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-adv14-'));
+  const bobState = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-adv14-bobstate-'));
+  resetAttachmentsScanCache();
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\frank');
+    await ctx.fs.writeFile(LOG_REL, logBytes([ID_A]));
+    ctx.fs.setMtime(LOG_REL, 1000);
+    await ctx.fs.writeFile(OBJ(HEX_A), Buffer.from('A', 'utf8'));
+    const transport = new MemSyncTransport();
+    const engine = engineOf(ctx, transport, stateDir);
+
+    // ① 本机首推（附件入包），基线就位
+    const first = await engine.push({ snapshotId: 'adv14-1' });
+    assert.equal(first.ok, true, `首推必须成功：${first.message ?? ''}`);
+    assert.equal(first.snapshotId, 'adv14-1');
+
+    // ② 对端推进：会话字节与首推那份不同（否则 diffSnapshotContent 判 same-content ⇒ 不建新快照、基线指针不落后，
+    //    本用例就走不到隔离），并带着同一份附件
+    const bobCtx = makeContext('win32', 'C:\\Users\\bobdee');
+    await bobCtx.fs.writeFile(LOG_REL, logBytes([ID_A, ID_A]));
+    bobCtx.fs.setMtime(LOG_REL, 1000);
+    await bobCtx.fs.writeFile(OBJ(HEX_A), Buffer.from('A', 'utf8'));
+    const bobPush = await engineOf(bobCtx, transport, bobState).push({ snapshotId: 'adv14-remote' });
+    assert.equal(bobPush.ok, true, `对端推送必须成功：${bobPush.message ?? ''}`);
+    assert.equal(bobPush.snapshotId, 'adv14-remote', '对端必须真的建了新快照（不是 same-content 收养）');
+    const remoteSnap = transport.snapshots.get('adv14-remote');
+    assert.deepEqual(shippedFiles(remoteSnap), [SHIPPED(HEX_A)], '对端快照必须带着附件（否则本用例证明不了「沿用」）');
+
+    // ③ 本机挂上待裁决（ui 冲突，指针指向对端快照），同时制造本机真改动（另一个会话没碰的分区）+ 附件读不出
+    const before = await loadSyncState(stateDir);
+    await saveSyncState(stateDir, {
+      ...before,
+      pendingMerge: { remoteSnapshotId: 'adv14-remote', sections: ['ui'], since: '2026-08-16T00:00:00.000Z' },
+    });
+    await ctx.fs.writeFile('skills/notes.md', Buffer.from('# notes', 'utf8'));
+    const broken = breakAttachmentsListing(ctx);
+    const metasBefore = transport.metas.length;
+
+    const report = await engine.push({ snapshotId: 'adv14-isolated', skipSections: ['ui'] });
+    assert.equal(report.ok, true, `走隔离时不得被「导出失败」整轮拒掉：${report.message ?? ''}`);
+    assert.ok(broken.calls() > 0, '附件必须真的读不出（否则本用例没走到守卫）');
+    assert.ok(transport.metas.length > metasBefore, '必须真的上传了新快照');
+    const pushed = transport.snapshots.get('adv14-isolated');
+    assert.ok(pushed !== undefined, '快照必须已发布');
+    assert.ok(
+      pushed.manifest.sectionIds.includes('attachments'),
+      `隔离快照必须沿用远端那份附件（sectionIds = ${pushed.manifest.sectionIds.join(',')}）`,
+    );
+    assert.deepEqual(shippedFiles(pushed), [SHIPPED(HEX_A)], '沿用 = 远端那份原件，不是空集合');
+
+    // ④ 反向：同样的读不出，但没有 carryOver（清掉待裁决、基线与远端已对齐）⇒ 守卫照旧拦
+    const aligned = await loadSyncState(stateDir);
+    await saveSyncState(stateDir, { ...aligned, pendingMerge: undefined });
+    const metasBefore2 = transport.metas.length;
+    const blocked = await engine.push({ skipSections: ['ui'] });
+    assert.equal(blocked.ok, false, '没有 carryOver 时远端带着附件 + 本轮读不出 ⇒ 必须仍然拒绝');
+    assert.equal(transport.metas.length, metasBefore2, '拒绝时零远端写入');
+    assert.ok((blocked.message ?? '').includes('attachments'), `文案必须点名分区：${blocked.message ?? '(空)'}`);
+  } finally {
+    await fs.rm(stateDir, { recursive: true, force: true });
+    await fs.rm(bobState, { recursive: true, force: true });
   }
 });

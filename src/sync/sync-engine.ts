@@ -928,8 +928,8 @@ export class SyncEngine {
     const { sections: plainSections, warnings: exportWarnings, failed } = await this.sectionExport()
       .pushSections(targets, { includeSecrets, sessions: opts.sessions });
     warnings.push(...exportWarnings);
-    // ADV-12：导出失败 ≠ 分区没了 —— 远端带着它时，上传一份不含它的快照 = 删掉对端的备份 ⇒ 整轮拒绝
-    const exportDropped = exportFailedDroppedByUpload(failed, latestMeta?.sections ?? {}, stateBefore.sections);
+    // ADV-12：导出失败 ≠ 分区没了 ⇒ 远端带着它就整轮拒绝；ADV-14：走隔离时不拦 —— buildConflictIsolatedSnapshot 对该分区沿用远端副本，上传不会抹掉它
+    const exportDropped = carryOverFromRemoteId === null ? exportFailedDroppedByUpload(failed, latestMeta?.sections ?? {}, stateBefore.sections) : [];
     if (exportDropped.length > 0) {
       return { ok: false, snapshotId: '', sections: [], warnings, message: this.msg('sync.pushExportFailedDropped', { sections: exportDropped.join(', ') }) };
     }
