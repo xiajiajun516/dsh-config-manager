@@ -10,6 +10,7 @@
 | `0004-rollback-point-fork-archive.md` | 回退 = fork + 归档；回滚点 = 两态 + 内容寻址台账 |
 | `0005-safe-mode-fail-closed.md` | SAFE MODE fail-closed，解除判据只有一份 |
 | `0006-restore-auto-resume.md` | 恢复崩溃后续跑：逐项可证才续，三入口不跨续 |
+| `0007-architecture-decision-standard.md` | 架构裁决：抽象准入五问；过度设计与过度简化对称否决 |
 
 ## 加一条
 
