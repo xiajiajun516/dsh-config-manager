@@ -42,7 +42,8 @@ import { renderCommandHelp, renderOverview } from './help.ts';
 import { parseCliAudit, runAuditCommand } from './audit.ts';
 import { pathExists, randomHex4 } from './cli-fs.ts';
 import { checkWriteGates, collectVerifyResults, readRunningInstances, SAFE_MODE_REFUSAL_CODE } from './actions.ts';
-import { Phase3Recovery, readSafeModeMarkerSync, safeModeMarkerPath } from '../core/phase3-host.ts';
+import { classifySafeMode } from './write-gates.ts';
+import { Phase3Recovery, safeModeMarkerPath } from '../core/phase3-host.ts';
 import {
   verifyBackupZip, type BackupVerifyResult, type BackupVerifyVerdict,
 } from '../core/backup-verify.ts';
@@ -512,20 +513,20 @@ export function resolveRecoverLocksDir(
  * Phase 3 SAFE MODE 门：任一候选控制面根下存在 durable 标记 → 返回错误文案（调用方必须拒绝执行）。
  * 返回 null = 明确未阻断。
  * fail-closed：标记无法读取 / 无法判定（'unknown'）一律拒绝 —— 「读不到就放行」正是审计 P0-11 的静默旁路。
+ *
+ * 判据只来自 `write-gates.ts` 的 `classifySafeMode`（门的判据必须唯一），本函数只负责双语文案；
+ * marker 路径仍由这里 `safeModeMarkerPath(root)` 现算（分类器只回 root，不回拼好的字符串）。
  */
 export function checkSafeModeBlocked(roots: readonly string[]): string | null {
-  if (roots.length === 0) {
+  const safe = classifySafeMode(roots);
+  if (safe.state === 'no-roots') {
     return '无法确定插件数据目录（控制面根），出于安全考虑拒绝执行 / cannot determine the plugin data root; refusing to run';
   }
-  for (const root of roots) {
-    const marker = safeModeMarkerPath(root);
-    const state = readSafeModeMarkerSync(root);
-    if (state === 'blocked') {
-      return `存在未恢复的配置 transaction（SAFE MODE 激活，标记：${marker}）。destructive 操作被阻断：请先用恢复流程处理（GUI 恢复 / 显式 recover）后再重试。`;
-    }
-    if (state === 'unknown') {
-      return `无法读取 SAFE MODE 标记（${marker}）或无法判定其状态，无法确认是否安全，已拒绝执行 / cannot read or determine the SAFE MODE marker; refusing to run.`;
-    }
+  if (safe.state === 'blocked') {
+    return `存在未恢复的配置 transaction（SAFE MODE 激活，标记：${safeModeMarkerPath(safe.root)}）。destructive 操作被阻断：请先用恢复流程处理（GUI 恢复 / 显式 recover）后再重试。`;
+  }
+  if (safe.state === 'unknown') {
+    return `无法读取 SAFE MODE 标记（${safeModeMarkerPath(safe.root)}）或无法判定其状态，无法确认是否安全，已拒绝执行 / cannot read or determine the SAFE MODE marker; refusing to run.`;
   }
   return null;
 }

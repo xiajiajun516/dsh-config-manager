@@ -7,6 +7,7 @@
 import fssync from 'node:fs'
 import path from 'node:path'
 
+import { safeModeMarkerPath } from '../core/phase3-host.ts'
 import { OWNERSHIP_FILE } from '../utils/env-lock.ts'
 import { readLockState, readRunningInstances, readSafeMode } from './control-state.ts'
 
@@ -52,6 +53,40 @@ export interface WriteGateRefusal {
 export type WriteGateOutcome = { ok: true } | WriteGateRefusal
 
 /**
+ * SAFE MODE 三分判定的**唯一来源**（改前 `index.ts` 的 `checkSafeModeBlocked` 与 `actions.ts` 的
+ * `checkSafeModeBlockedLocal` 各手写一份遍历，同一判据两份实现 = 修一处漏一处）。
+ *
+ * 为什么只回 `root`、不回拼好的 marker 字符串：三处消费方的文案**各不相同**（index 双语拒绝文案、
+ * actions 重装结果、本文件的 `reason`），marker 路径必须由各自 `safeModeMarkerPath(root)` 现算 ——
+ * 返回拼好的字符串会逼其中两处接受第三处的措辞（行为变化），也会让路径脱离 core 的单点派生
+ * （CLI 的 P0-11-07 源码守卫正是钉这条）。
+ */
+export type SafeModeClassification =
+  | { state: 'no-roots' }
+  | { state: 'clear' }
+  | { state: 'blocked'; root: string }
+  | { state: 'unknown'; root: string }
+
+/**
+ * 判定顺序（**与改前三处手写实现逐字一致**，行为必须逐字节等价）：
+ *  ① 空根 → `no-roots`（拒绝文案由调用方各自给，三处措辞不同）；
+ *  ② **按根序取首个非 clear**：命中的根是 blocked 就判 blocked、是 unknown 就判 unknown，`root` 即该根。
+ *     这就是改前 index/actions 两个 `for (const root of roots)` 循环的语义 —— 先出现的根赢；
+ *     `[unknownRoot, blockedRoot]` 因此判 `unknown`（标记路径不许从「读不出」跳到「被阻断」）。
+ *     刻意**不**做「unknown 全局优先」：那会让 `[blockedRoot, unknownRoot]` 的结论从 blocked 翻成
+ *     unknown，用户看到的标记路径换人，属行为变化；
+ *  ③ 全部 clear → `clear`。
+ */
+export function classifySafeMode(controlRoots: readonly string[]): SafeModeClassification {
+  if (controlRoots.length === 0) return { state: 'no-roots' }
+  for (const report of readSafeMode(controlRoots)) {
+    if (report.state === 'blocked') return { state: 'blocked', root: report.root }
+    if (report.state === 'unknown') return { state: 'unknown', root: report.root }
+  }
+  return { state: 'clear' }
+}
+
+/**
  * 从控制面候选根派生**环境锁目录**（`<root>/locks`）。
  *
  * 为什么由根派生而不是让每个调用点多传一个参数：`checkWriteGates` 的 `locksDir` 是**可选**的，
@@ -81,20 +116,19 @@ export async function checkWriteGates(
   controlRoots: readonly string[],
   options: { needsDshStopped: boolean; locksDir?: string } = { needsDshStopped: true },
 ): Promise<WriteGateOutcome> {
-  for (const report of readSafeMode(controlRoots)) {
-    if (report.state === 'blocked') {
-      return {
-        ok: false,
-        code: 'safe-mode',
-        reason: 'SAFE MODE 已激活（存在未结案的配置 transaction）：先处理恢复事项再改磁盘。标记：' + report.marker,
-      }
+  const safe = classifySafeMode(controlRoots)
+  if (safe.state === 'blocked') {
+    return {
+      ok: false,
+      code: 'safe-mode',
+      reason: 'SAFE MODE 已激活（存在未结案的配置 transaction）：先处理恢复事项再改磁盘。标记：' + safeModeMarkerPath(safe.root),
     }
-    if (report.state === 'unknown') {
-      return {
-        ok: false,
-        code: 'safe-mode',
-        reason: 'SAFE MODE 标记无法判定（按最保守口径处理）：先人工核对标记文件。路径：' + report.marker,
-      }
+  }
+  if (safe.state === 'unknown') {
+    return {
+      ok: false,
+      code: 'safe-mode',
+      reason: 'SAFE MODE 标记无法判定（按最保守口径处理）：先人工核对标记文件。路径：' + safeModeMarkerPath(safe.root),
     }
   }
   /**
