@@ -180,6 +180,36 @@ function isFilesSectionData(data: SectionData | undefined): data is FilesSection
   return obj.version === 1 && Array.isArray(obj.files);
 }
 
+/**
+ * `files[]` 的**条目级**形态：每个元素都必须能被 `hashSection` 与精细合并安全解引用。
+ *
+ * 为什么需要它（审计 AUD-S5）：`isFilesSectionData` 只判 `version===1 && Array.isArray(files)`，
+ * 而 `hashSection` 会逐项解引用 `f.relativePath` / `f.data`（sync-state.ts:181-185）。于是
+ * `files:[null]`、`files:[{}]`、`files:[1]`、`files:[{relativePath:'a'}]`、`files:[{relativePath:'a',data:null}]`
+ * 这类条目虽然「分区形态合法」，却会在 `merge()` 计算哈希时就抛 TypeError —— 整轮合并异常，
+ * 与 D6「远端载荷不可信，畸形值必须变冲突」相反（异常点还早于任何闸门，冲突语义根本走不到）。
+ *
+ * `data` 允许 string：`sha256Hex` 本身就接受 `Uint8Array | string`，收紧成只认字节会让既有的
+ * 字符串夹具从「能哈希」变成「整分区冲突」，属于行为回归。
+ */
+function isWellFormedFileEntry(entry: unknown): boolean {
+  if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return false;
+  const e = entry as { relativePath?: unknown; data?: unknown };
+  if (typeof e.relativePath !== 'string') return false;
+  return typeof e.data === 'string' || e.data instanceof Uint8Array;
+}
+
+/**
+ * 分区是否「带 files 数组」但条目级畸形。`files` 不是数组（例如 `files:'x'`）不算：那种形态
+ * 不是 files 分区，交给 ⓪ 形状闸门按 reason:'section' 处理，且它本来就不会让 `hashSection` 抛。
+ */
+function hasMalformedFiles(data: SectionData | undefined): boolean {
+  if (data === null || typeof data !== 'object') return false;
+  const files = (data as { files?: unknown }).files;
+  if (!Array.isArray(files)) return false;
+  return !files.every(isWellFormedFileEntry);
+}
+
 function bytesEqual(a: Uint8Array | undefined, b: Uint8Array | undefined): boolean {
   if (a === undefined || b === undefined) return a === b;
   if (a.length !== b.length) return false;
@@ -385,16 +415,23 @@ function mergeSectionTriple(
   if (CONTENT_ADDRESSED_SECTIONS.has(id)) {
     // 1) 双侧字节相同（= 路径集合相同且逐文件字节相同；hashSection 不含 contentHash / 顺序）→ skip
     if (h.local === h.remote) return { id, decision: 'skip', conflicts: [] };
+    // 1b) 双缺 ⇒ skip，不进形态闸门。它与 1) 在当前实现下等价（两侧都缺 ⇒ h.local === h.remote ===
+    //     undefined），但那是**隐式**保护：形态闸门 `isFilesSectionData(lData ?? rData)` 对「两侧都缺」
+    //     判 false，一旦哪天 1) 的判据放宽（例如改成只比在场侧），双缺会立刻变成 reason:'section'
+    //     的整分区冲突。这里显式写出来，让「双缺不是冲突」由本行承担，不依赖上一行的巧合。
+    if (lData === undefined && rData === undefined) return { id, decision: 'skip', conflicts: [] };
     /**
      * 分区形态不对 → 整分区冲突（与 ③ 的 reason:'section' 同形）。
      *
-     * 事实核对（审计 AUD-S1/补充 2，实测而非推断）：畸形载荷**不会**抛 TypeError。
-     * `mergeFilesSectionGranular` 只做 `for (const f of section.files)` + `f.relativePath` 取键，
-     * `files: 'x'` 会按**字符**迭代出一条 `undefined → undefined` 的假条目，随后因两侧都取不到
-     * 真字节而被整体跳过 —— 于是并集结果退化成「合法的那一侧」。后果是畸形侧被**静默采纳**：
-     * 本机缺 + 远端畸形 ⇒ 报 useRemote 把畸形数据当合法载荷带进合并计划（等到下游
-     * file-collection 的 validate 才失败，报错点离故障点很远）；两侧都在时则悄悄丢掉畸形侧。
-     * 形态闸门因此必须显式存在，且**单侧在场时也要过**。
+     * 事实核对（审计 AUD-S1 / 补充 2 / AUD-S5，实测而非推断）：这里要区分两种畸形，**别一概说「不抛」**。
+     *  - 分区级畸形 `{version:2,files:'x'}`：**不抛**。`mergeFilesSectionGranular` 走
+     *    `for (const f of section.files)`，字符串被按**字符**迭代出一条 `undefined → undefined` 的假条目，
+     *    随后因两侧都取不到真字节被整体跳过 ⇒ 并集退化成「合法的那一侧」，畸形侧被**静默采纳**
+     *    （本机缺 + 远端畸形 ⇒ useRemote 把畸形当合法载荷带进计划，直到下游 file-collection 才报错）。
+     *  - 条目级畸形 `files:[null] / [{}] / [1] / [{relativePath:'a'}] / [{relativePath:'a',data:null}]`：
+     *    **会抛** —— 但异常点在 `merge()` 的 `computeHashes`（→ `hashSection` 逐项解引用），
+     *    比本函数早得多。所以条目级校验落在 `merge()` 入口（`hasMalformedFiles`），在这里加
+     *    `isFilesSectionData` 拦不住它；本闸门只负责分区级形态。
      */
     const shapeConflict = (): MergeSectionResult => ({
       id,
@@ -544,10 +581,37 @@ export function merge(
   const r = remote as Record<string, SectionData>;
   const a = ancestor as Record<string, SectionData> | undefined;
   const ids = unionSectionIds(l, r, a);
-  const hashes = computeHashes(l, r, a, ids);
+  // AUD-S5：条目级畸形必须在**计算哈希之前**拦下 —— hashSection 会逐项解引用 files[]
+  // （sync-state.ts:181-185），畸形条目会让整轮合并抛 TypeError，冲突语义根本走不到。
+  // 祖先侧畸形视为「无祖先」（本地缓存坏了不该阻塞同步，与 tryLoadAncestor 的降级一致）。
+  const aClean: Record<string, SectionData> | undefined = a === undefined
+    ? undefined
+    : Object.fromEntries(Object.entries(a).filter(([, data]) => !hasMalformedFiles(data)));
+  const malformed = new Set<SectionId>();
+  for (const id of ids) {
+    if (hasMalformedFiles(l[id]) || hasMalformedFiles(r[id])) malformed.add(id);
+  }
+  const hashes = computeHashes(l, r, aClean, ids.filter((id) => !malformed.has(id)));
   const results: MergeSectionResult[] = [];
   for (const id of ids) {
-    results.push(mergeSectionTriple(id, l[id], r[id], a ? a[id] : undefined, hashes.get(id)!, hooks));
+    if (malformed.has(id)) {
+      // 与 ⓪ 形状闸门同形：整分区冲突，且**不静默采纳任何一侧**（本机畸形同样不能 keepLocal）
+      results.push({
+        id,
+        decision: 'conflict',
+        conflicts: [{
+          path: '$',
+          kind: 'key',
+          reason: 'section',
+          autoMergeAttempted: false,
+          local: l[id],
+          remote: r[id],
+          ancestor: aClean !== undefined ? aClean[id] : undefined,
+        }],
+      });
+      continue;
+    }
+    results.push(mergeSectionTriple(id, l[id], r[id], aClean !== undefined ? aClean[id] : undefined, hashes.get(id)!, hooks));
   }
   return { sections: results };
 }

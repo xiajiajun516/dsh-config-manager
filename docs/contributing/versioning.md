@@ -1,8 +1,10 @@
 # 版本管理规范（Semantic Versioning 2.0.0）
 
 > 这份文档是**版本号怎么定**的唯一权威：三数字语义、预发布命名、历史版本保留、发布前检查、版本变更判断模板。
-> 不重复的内容：发版命令与 CI 阶段表 → `DEVELOPERS.md`；CHANGELOG 体例 → skill `changelog-writing`；
-> 四处数字与活文档声明由 `tests/packaging-contract.test.ts` 的 `V-1` 与 `scripts/check-doc-versions.mjs` 机械钉住。
+> 不重复的内容：发版命令与 CI 阶段表 → `DEVELOPERS.md`；CHANGELOG 体例 → skill `changelog-writing`。
+> 「版本号一致」= **四处数字**（`package.json` 的 `version`、`src/index.ts` 的 `PLUGIN_VERSION`、`package-lock.json` 根 `version` 与 `packages[""].version`）+ **两处声明行**（`docs/contracts/compat-matrix.md` 顶部、本文件顶部）。
+> 四处数字由 `tests/packaging-contract.test.ts` 的 `V-1` 钉住（`npm version` 不会改 `PLUGIN_VERSION`）；两处声明行由 `scripts/check-doc-versions.mjs` 扫各文档顶部的插件版本声明行钉住 —— 只改四处数字、漏改声明行会让那条脚本报不一致。
+> 同一条判据在执行计划里的对应项：`docs/plans/2026-11-28-sync-attachments.md` §6 的 A18。
 
 - 适用插件版本：`dsh-config-manager@0.14.0`（`package.json:3`；与 `src/index.ts` 的 `export const PLUGIN_VERSION`、`package-lock.json` 根 version、`packages[""].version` 四处一致）
 - 本规范自版本切换点起生效；切换点与理由见 §9。取证时间 2026-10-27（npm registry / `gh release list` / `git tag` / 提交信息实查）。

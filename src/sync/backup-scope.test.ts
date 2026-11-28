@@ -20,7 +20,8 @@
  *        只钉 `src/index.ts` 挡不住「第三个文件用别的写法重建同一并集」（审计 AUD-U4 指出），
  *        所以另加两条全仓判据：① src 下全部 .ts（排除 *.test.ts、*.d.ts、src/client/**）
  *        里**同一处表达式**同时含两侧条件（最小间距 ≤ `UNION_WINDOW` 字符）的文件必须只有
- *        `src/schema/section-catalog.ts` 一个；② catalog 的取值必须逐项等于真实 adapter 列表上的
+ *        `src/schema/section-catalog.ts` 一个 —— 判「表达式」而不是判「文本」，所以先剥注释
+ *        （审计 AUD-U8：注释里抄一段并集不该红）；② catalog 的取值必须逐项等于真实 adapter 列表上的
  *        「portable ∪ 显式可选项」并集 —— 换个写法蒙过 ① 也改不动出厂口径。
  *
  * 本文件只读源码与临时目录，不改任何被测实现。
@@ -156,10 +157,10 @@ function matchingLines(source: string, needle: string): string[] {
 
 /**
  * 「同一处表达式」的字符窗口。实测：`src/schema/section-catalog.ts` 两侧条件相距 30 字符；
- * `src/sync/sync-engine.ts` 最接近的一对相隔 1261（`:672` 的 opt-in 过滤与 `:704` 的 portable 过滤
- * 是两件不同的事），`src/schema/section-registry.ts` 相隔 10272（其中一侧还只是注释提到）。
- * 200 对合规文件留 6 倍余量、对无关用法留 6 倍余量；单行写 / 拆行写 / 先落两个局部变量再 `portable || optIn`
- * 三种重建写法实测间距 30 / 52 / 78，都在窗内。
+ * 光比字符距离不够：`src/schema/section-registry.ts` 的 `PORTABLE_SECTION_IDS`（`:513`）与
+ * `OPT_IN_SYNC_SECTION_IDS`（`:522`）剥掉注释后只隔一百多字符，但它们是**两个不同的派生集合**，
+ * 没有任何一处把两者并起来 —— 纯距离会把它误判成「第二份实现」。所以判据收紧成
+ * 「同一处**表达式**」：两侧条件之间不跨语句边界，或先落两个标识符再用 `||` 并起来。
  */
 const UNION_WINDOW = 200;
 /** 左侧条件：可同步判定。 */
@@ -180,14 +181,76 @@ function occurrences(haystack: string, needle: string): number[] {
   return found;
 }
 
-/** 两侧条件的最短字符间距；缺任一侧 ⇒ `null`（该文件根本没在做这个并集）。 */
-function unionGap(source: string): number | null {
-  const portable = occurrences(source, PORTABLE_NEEDLE);
-  const optIn = OPT_IN_NEEDLES.flatMap((needle) => occurrences(source, needle));
-  if (portable.length === 0 || optIn.length === 0) return null;
-  let gap = Number.POSITIVE_INFINITY;
-  for (const left of portable) for (const right of optIn) gap = Math.min(gap, Math.abs(left - right));
-  return gap;
+/**
+ * 注释剥除（审计 AUD-U8）：先去掉注释再数两侧条件，否则有人在文档注释里抄一句并集也会红，
+ * 与文件头宣称的「同一处**表达式**」不符。
+ *
+ * 只剥「行首 / 空白之后」开头的注释，所以 `https://…` 这种「冒号 + 双斜线」不会被误剥；
+ * 反过来，字符串里恰好含「空格 + 双斜线」的行会被截到双斜线之前 —— 那是宁可**漏报**的方向
+ * （真写的重建表达式一定落在代码里，不会被截掉），不制造误报。
+ */
+const BLOCK_COMMENT = /(^|[ \t])\/\*[\s\S]*?\*\//gm;
+const LINE_COMMENT = /(^|[ \t])\/\/[^\n]*/gm;
+
+/** 去掉块注释与行注释（块注释先剥，行注释才不会把已剥内容再当代码看）。 */
+function stripComments(source: string): string {
+  return source.replace(BLOCK_COMMENT, '$1').replace(LINE_COMMENT, '$1');
+}
+
+/** 语句边界：两侧条件之间出现这些字符，就不再算「同一处表达式」。 */
+const STATEMENT_BOUNDARY = /[;{}]/;
+
+/** 两侧条件是否落在同一处表达式里（中间不跨语句边界）。 */
+function sameExpression(code: string, left: number, right: number): boolean {
+  const lo = Math.min(left, right);
+  const hi = Math.max(left, right);
+  return !STATEMENT_BOUNDARY.test(code.slice(lo + 1, hi));
+}
+
+/** 把标识符名转成可安全嵌进正则的形式（`$` 在正则里是锚点）。 */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** `||` 两侧的标识符对：把判定拆成两个名字再并起来也认（`isPortable(a) || isOptIn(a)`）。 */
+const OR_PAIR = /([A-Za-z_$][\w$]*)\s*(?:\([^()]*\))?\s*\|\|\s*([A-Za-z_$][\w$]*)/g;
+
+/** 标识符的定义片段（`const`/`let`/`var`/`function` 起，到第一个分号为止）；找不到 ⇒ `null`。 */
+function definitionOf(code: string, name: string): string | null {
+  const pattern = new RegExp(`(?:const|let|var|function)\\s+${escapeRegExp(name)}\\b[\\s\\S]{0,400}?;`);
+  const found = pattern.exec(code);
+  return found === null ? null : found[0];
+}
+
+/** 该文件有没有用 `||` 把「portable 判定」与「显式可选项判定」并成一条规则。 */
+function unionsViaIdentifiers(code: string): boolean {
+  const hasPortable = (text: string): boolean => text.includes(PORTABLE_NEEDLE);
+  const hasOptIn = (text: string): boolean => OPT_IN_NEEDLES.some((needle) => text.includes(needle));
+  for (const match of code.matchAll(OR_PAIR)) {
+    const [, leftName, rightName] = match;
+    if (leftName === undefined || rightName === undefined) continue;
+    const left = definitionOf(code, leftName);
+    const right = definitionOf(code, rightName);
+    if (left === null || right === null) continue;
+    if ((hasPortable(left) && hasOptIn(right)) || (hasOptIn(left) && hasPortable(right))) return true;
+  }
+  return false;
+}
+
+/**
+ * 该文件是否在同一处表达式里重建了「portable ∪ 显式可选项」并集。注释先剥掉（审计 AUD-U8），
+ * 剩下两种形态都算：①一处（可跨行）的 `portable || optIn`；②先落两个标识符，再用 `||` 并起来。
+ */
+function rebuildsUnion(source: string): boolean {
+  const code = stripComments(source);
+  const portable = occurrences(code, PORTABLE_NEEDLE);
+  const optIn = OPT_IN_NEEDLES.flatMap((needle) => occurrences(code, needle));
+  for (const left of portable) {
+    for (const right of optIn) {
+      if (Math.abs(left - right) <= UNION_WINDOW && sameExpression(code, left, right)) return true;
+    }
+  }
+  return unionsViaIdentifiers(code);
 }
 
 /**
@@ -206,8 +269,7 @@ function scanUnionRebuilders(): string[] {
         continue;
       }
       if (!entry.name.endsWith('.ts') || entry.name.endsWith('.test.ts') || entry.name.endsWith('.d.ts')) continue;
-      const gap = unionGap(readSource(childRel));
-      if (gap !== null && gap <= UNION_WINDOW) rebuilt.push(childRel);
+      if (rebuildsUnion(readSource(childRel))) rebuilt.push(childRel);
     }
   };
   walk(path.join(repoRoot, 'src'), 'src');
@@ -248,7 +310,7 @@ test('守卫：目录口径只有一份 —— src/index.ts 不得内联，全�
     [CATALOG_SOURCE],
     '全仓只许一个文件在同一处表达式里重建「portable ∪ 显式可选项」并集，实测命中 ' +
       `${rebuilt.length} 个：${rebuilt.join(', ') || '(无)'}（判据：src/**/*.ts 排除 *.test.ts / *.d.ts / src/client/**，` +
-      `两侧条件间距 ≤ ${UNION_WINDOW} 字符）`,
+      `两侧条件落在同一处表达式：中间不跨语句边界（间距 ≤ ${UNION_WINDOW} 字符），或先落两个标识符再用 || 并起来）`,
   );
 });
 

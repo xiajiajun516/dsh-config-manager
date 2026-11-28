@@ -274,3 +274,92 @@ test('A11：双侧都是空分区但被显式声明 ⇒ skip（空集不是删�
   assert.equal(res.decision, 'skip');
   assert.deepEqual(res.conflicts, []);
 });
+
+/**
+ * AUD-E6：双缺（本机与远端都没有该分区）必须是 skip，**绝不能**掉进形态闸门变成 reason:'section'
+ * 的整分区冲突。
+ *
+ * 形态闸门 `isFilesSectionData(lData ?? rData)` 对「两侧都缺」判 false，所以 ⓠ 里专门有一行
+ * `if (lData === undefined && rData === undefined) return skip`。当前实现下那一行与「双侧字节相同 ⇒
+ * skip」等价（两侧都缺 ⇒ computeHashes 两侧都是 undefined ⇒ h.local === h.remote），因此行为级测试
+ * 无法分辨是哪一行生效 —— 它钉住的是**契约**（双缺 ⇒ skip、无冲突、不进 autoApply），而不是行号。
+ * 这也是它存在的意义：让「双缺不是冲突」由显式分支承担，不依赖上一行的巧合。
+ */
+test('A11（AUD-E6）：三方都没有 attachments ⇒ 结果里不凭空造出该分区，更没有冲突', () => {
+  const res = merge({}, {});
+  assert.deepEqual(res.sections, [], '三个快照都空 ⇒ 无分区行（无行 = 无决策，不是冲突）');
+  const { autoApply, skipped } = split(res.sections);
+  assert.deepEqual([...autoApply, ...skipped], []);
+});
+
+test('A11（AUD-E6）：祖先带着 attachments（id 因此进并集）、两侧都缺 ⇒ skip，不是 conflict', () => {
+  // 这是「双缺形态真正走进 ⓠ」的唯一可达路径：id 由祖先带入 unionSectionIds，而 lData/rData 都缺。
+  const ancestor = att(['a-1']);
+  const res = section(merge({}, {}, { attachments: ancestor }));
+  assert.equal(res.decision, 'skip', '双缺 ⇒ skip；形态闸门只该看在场侧，不该判 section 冲突');
+  // 冲突列表为空是这条判据的核心（形态闸门误判时这里会是 reason:'section' 的那一条）。
+  assert.equal(res.conflicts.length, 0);
+  assert.deepEqual(res.conflicts, []);
+  assert.equal(res.merged, undefined, 'skip 不带 merged（引擎在 merged 判定之前就分流 skip）');
+  const { autoApply } = split([res]);
+  assert.deepEqual(autoApply, [], 'skip 不进 autoApply');
+});
+
+/**
+ * AUD-S5：**条目级**畸形的 5 种实测形态（审计探针只 import 本仓 merge.ts）。
+ *
+ * 这些值在分区层面看着合法（`version===1 && Array.isArray(files)`），所以 ⓪ 形状闸门与 ⓠ 的
+ * `isFilesSectionData` 都放行；真正炸的是 `merge()` 入口的 `computeHashes → hashSection`，
+ * 它逐项解引用 `f.relativePath` / `f.data`（sync-state.ts:181-185）⇒ TypeError ⇒ **整轮合并异常**，
+ * 与 D6「远端载荷不可信，畸形值必须变冲突」相反。修法是在算哈希之前做条目级校验（merge.ts
+ * 的 `hasMalformedFiles`），这里逐条钉住。
+ */
+const MALFORMED_ENTRY_CASES: Array<{ label: string; files: unknown[] }> = [
+  { label: 'files:[null]', files: [null] },
+  { label: 'files:[{}]', files: [{}] },
+  { label: 'files:[1]', files: [1] },
+  { label: "files:[{relativePath:'a'}]（缺 data）", files: [{ relativePath: 'a' }] },
+  { label: "files:[{relativePath:'a',data:null}]", files: [{ relativePath: 'a', data: null }] },
+];
+
+for (const malformed of MALFORMED_ENTRY_CASES) {
+  test(`A11（AUD-S5）：远端条目级畸形 ${malformed.label} ⇒ conflict(reason=section)，绝不抛`, () => {
+    const bad = { version: 1, files: malformed.files } as unknown as SectionData;
+    // 本机侧合法：若没有条目级闸门，这里会先抛 TypeError（不抛本身就是断言）
+    const res = section(merge({ attachments: att(['ok-1']) }, { attachments: bad }));
+    assert.equal(res.decision, 'conflict');
+    assert.equal(res.merged, undefined, '不得把畸形侧原样带进合并计划');
+    assert.equal(res.conflicts.length, 1);
+    assert.equal(res.conflicts[0]!.reason, 'section');
+    assert.equal(res.conflicts[0]!.autoMergeAttempted, false);
+    assert.equal(res.conflicts[0]!.path, '$');
+    assert.deepEqual((res.conflicts[0]!.remote as { files: unknown[] }).files, malformed.files, '冲突里带原始远端值供裁决');
+  });
+}
+
+test('A11（AUD-S5）：本机条目级畸形、远端正常 ⇒ 也是 conflict，不是 useRemote', () => {
+  const bad = { version: 1, files: [{ relativePath: 'a', data: null }] } as unknown as SectionData;
+  const res = section(merge({ attachments: bad }, { attachments: att(['remote-1']) }));
+  assert.equal(res.decision, 'conflict', '本机畸形同样不能静默采用（含 useRemote/keepLocal）');
+  assert.equal(res.conflicts[0]!.reason, 'section');
+  assert.equal(res.conflicts[0]!.autoMergeAttempted, false);
+});
+
+test('A11（AUD-S5）：双侧同畸形 ⇒ 一条 conflict，且不抛', () => {
+  const bad = { version: 1, files: [null] } as unknown as SectionData;
+  const res = section(merge({ attachments: bad }, { attachments: bad }));
+  assert.equal(res.decision, 'conflict');
+  assert.equal(res.conflicts[0]!.reason, 'section');
+});
+
+test('A11（AUD-S5）：祖先侧条目级畸形 ⇒ 当「无祖先」降级，不抛也不整分区冲突', () => {
+  const badAncestor = { version: 1, files: [{ relativePath: 'a' }] } as unknown as SectionData;
+  const res = section(
+    merge({ attachments: att(['l-1']) }, { attachments: att(['r-1']) }, { attachments: badAncestor }),
+  );
+  // 两侧都合法 ⇒ 走并集语义；祖先被降级成 undefined，但不影响并集
+  assert.equal(res.decision, 'merge');
+  assert.deepEqual(pathsOf(res.merged), [objectPath('l-1'), objectPath('r-1')].sort());
+});
+
+
