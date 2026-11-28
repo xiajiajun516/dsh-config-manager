@@ -298,11 +298,11 @@ executedSectionIds?: ReadonlyMap<string, SectionId>;
 | 项 | 结果 | 证据 |
 |---|---|---|
 | typecheck | **PASS** exit 0 | `npm run typecheck` |
-| 全量测试 | **PASS** 6666 例 / 6662 pass / **0 fail** / 4 skipped / 231 s | `npm test` |
+| 全量测试 | **PASS** 6666 例 / 6662 pass / **0 fail** / 4 skipped | 主工作区一次、隔离 worktree @ `28f9446f` 复验一次，两次同结果 |
 | i18n 守卫 | **PASS** 17/17（`i18n-08` 的 `syncflow.bulkHint` 已按「数字当标签」改写） | `node --test tests/i18n-hardcoded-guard.test.ts` |
-| 路由守卫 | **PASS** route-fence + route-parity 全绿（77 + 7 = 84 六处一致） | 同上批 |
-| build | **NOT VERIFIED**（外因） | `src/ui/test-helpers.ts:169` TS2416：并发会话在途改动把 `ImportPort.analyzeImport` 改成 `Promise<ImportAnalysisWithExecutables>`，mock 未跟上；本票文件清单不含 `src/ui/**` |
-| 棘轮 F-03 | **NOT VERIFIED**（外因） | `src/core/analyzer.ts` 工作区 1403 行 / HEAD 1392 行 = 并发会话在途；本票对该文件的唯一改动（`:1191 executedSectionIds`）已于 `47a6eaa5` 入库 |
+| 路由守卫 | **PASS** route-fence + route-parity 12/12（77 + 7 = 84 六处一致） | 同上批 |
+| build | **PASS** exit 0（隔离 worktree @ `28f9446f`） | 主工作区曾 exit 2：`src/ui/test-helpers.ts:169` TS2416 来自并发会话在途改动（`ImportPort.analyzeImport` → `Promise<ImportAnalysisWithExecutables>`），本票 48 文件不含 `src/ui/**`；worktree 复跑成功，产物 `lib/client.d.ts` 472 kB |
+| 棘轮 + bundle | **PASS** 4/4（同一 worktree） | 主工作区 `F-03` 曾红（`src/core/analyzer.ts` 工作区 1403 行 = 并发会话在途，HEAD 1392 行）；worktree 里棘轮 3/3、build 之后 `bundle-selfcontained` 1/1 |
 | 视觉 | **NOT VERIFIED** | 本机无浏览器实机；picker 弹窗、回滚开关行、unlanded 汇总/明细、en 文案变长后的窄卡换行均未实机看 |
 
 ### 两条对抗发现（已修）

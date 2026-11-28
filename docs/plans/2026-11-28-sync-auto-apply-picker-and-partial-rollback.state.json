@@ -795,7 +795,8 @@
     "AE2-1 已由队长核实：HEAD types.ts 缺 executedSectionIds，HEAD analyzer.ts:1191 有 ⇒ 本票必须提交 types.ts 且在隔离 worktree 复验 typecheck。",
     "AE2-6 rejected：CHANGELOG.md:50 与 :65 已有本票两条（diff 4 0）。",
     "SIGN-OFF：全量 test 6666/6662/0 fail；typecheck 0；build 与 F-03 被并发会话在途改动阻断（已逐条留证），不并入本票结论。",
-    "提交策略：显式 add 本票 48 个文件，排除并发会话的 src/core/analyzer.ts、src/ui/types.ts、src/ui/test-helpers.ts 与两份他人 plan 文件。"
+    "提交策略：显式 add 本票 48 个文件，排除并发会话的 src/core/analyzer.ts、src/ui/types.ts、src/ui/test-helpers.ts 与两份他人 plan 文件。",
+    "SIGN-OFF 终态：隔离 worktree @ 28f9446f 上 build exit 0 + 全量 test 6666/6662/0 fail + 棘轮与 bundle 4/4。主工作区的 build/棘轮 红皆可归因于并发会话在飞改动，已逐条留证。"
   ],
   "checkpoint": "refs/agent-checkpoints/20261128-000949-plan-captain",
   "adversarialFindings": [
@@ -829,32 +830,44 @@
       "fail": 0,
       "skipped": 4,
       "durationMs": 231552,
-      "note": "含 i18n-08 修复后的 syncflow.bulkHint；此前一次 6655 例曾有 1 fail（i18n-08），已修"
+      "note": "含 i18n-08 修复后的 syncflow.bulkHint；此前一次 6655 例曾有 1 fail（i18n-08），已修",
+      "worktreeRerun": {
+        "command": "npm test（隔离 worktree @ 28f9446f，node_modules junction）",
+        "tests": 6666,
+        "pass": 6662,
+        "fail": 0,
+        "skipped": 4,
+        "note": "与主工作区结果一致；worktree 只含本票 commit，不含并发会话在飞改动"
+      }
     },
     "build": {
       "command": "TEMP/TMP=<winpath>/.tmp/buildtmp npm run build",
-      "exit": 2,
-      "status": "NOT VERIFIED",
-      "blocker": "src/ui/test-helpers.ts(169,9) TS2416 —— 并发会话在途改动（src/ui/types.ts 的 ImportPort.analyzeImport 改为 Promise<ImportAnalysisWithExecutables>，mock 未跟上），与本票 48 个文件无关",
-      "evidence": [
-        "git diff src/ui/types.ts 显示新增 import type { ImportAnalysisWithExecutables } from ../core/executable-entries.ts",
-        "本票文件清单不含 src/ui/**",
-        "同批 typecheck（tsc --noEmit）在对方改动落盘前为 exit 0"
-      ]
+      "exit": 0,
+      "status": "PASS",
+      "where": "隔离 worktree（HEAD = 28f9446f，node_modules 走 junction）",
+      "note": "产物 lib/client.d.ts 472 kB / Build complete in 1.5 s",
+      "mainWorktreeBlocker": "主工作区 build exit 2，唯一错误 src/ui/test-helpers.ts(169,9) TS2416 —— 并发会话在途改动把 ImportPort.analyzeImport 改成 Promise<ImportAnalysisWithExecutables>，mock 未跟上；本票 48 文件不含 src/ui/**，隔离 worktree 复验证明与本票无关"
     },
     "guards": {
-      "command": "node --test tests/file-size-ratchet.test.ts tests/i18n-hardcoded-guard.test.ts tests/route/route-fence.test.ts tests/route/route-parity.test.ts",
-      "tests": 32,
-      "pass": 31,
-      "fail": 1,
-      "failing": "F-03 退场名单仍须证明自己没长回去",
-      "blocker": "src/core/analyzer.ts 工作区 1403 行（HEAD 1392），是并发会话在途改动（git status 显示该文件 M 且不在本票清单）；本票对 analyzer 的唯一改动（:1191 executedSectionIds）已于 47a6eaa5 入库",
-      "note": "i18n guard 17/17、route-fence 与 route-parity 全绿"
+      "worktree": {
+        "command": "node --test tests/file-size-ratchet.test.ts src/client/bundle-selfcontained.test.ts",
+        "tests": 4,
+        "pass": 4,
+        "fail": 0,
+        "note": "棘轮 3/3（含 F-03：HEAD 里 analyzer 1392 行，未长回）+ build 之后的 bundle 自包含 1/1"
+      },
+      "mainWorktree": {
+        "command": "node --test tests/i18n-hardcoded-guard.test.ts tests/route/route-fence.test.ts tests/route/route-parity.test.ts",
+        "tests": 29,
+        "pass": 29,
+        "fail": 0,
+        "note": "i18n 17/17、route-fence + route-parity 12/12（77 + 7 = 84 六处一致）"
+      },
+      "transientFailure": "主工作区棘轮 F-03 曾红（src/core/analyzer.ts 工作区 1403 行 = 并发会话在途，HEAD 1392 行）；隔离 worktree 里绿"
     },
     "notVerified": [
       "视觉验收（本机无浏览器实机）：picker 弹窗、回滚开关行、unlanded 汇总与明细、en 文案变长后的窄卡换行",
-      "npm run build 与 build 之后的 bundle-selfcontained（被并发会话在途改动阻断）",
-      "真机点按「立即同步一次」端到端（回环端点已用 http 实测 200 + runOnce 收到 reason）"
+      "真机点按「立即同步一次」端到端（回环端点已用 http 实测 200 + runOnce 收到 {channel,reason}）"
     ]
   }
 }
