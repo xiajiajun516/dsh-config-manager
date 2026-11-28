@@ -76,14 +76,14 @@
 
 ## 4. 设计决策
 
-### D1 唯一派生点：`withCompanions(planned)`，**六处**必须经它
+### D1 唯一派生点：`withCompanions(planned)`，**五处接入 + 一处显式不派生**
 
 新增 `src/sync/companion-sections.ts`（零依赖纯函数）：`sessions ⇒ attachments`（单向），并导出 `CONTENT_ADDRESSED_SECTIONS`、`isCompanionSection(id)`、`attachmentWhitelist(sessionsSection)`（见 D2）。
 
-1. `candidateAdapters()`（`sync-engine.ts:705`）⇒ 覆盖 `pullSectionIds`、`hasLocalChanges`、preview、`applyMergePlan` 的 `baseIds`。
+1. `candidateAdapters()`（`sync-engine.ts:705`）⇒ 覆盖 `pullSectionIds`、`hasLocalChanges`、preview（`baseIds` 不在此列，见第 4 条：显式不派生）。
 2. `pushTargets()`（`:724`）。
 3. `resolvePushTargets` 的允许集合（`push-skip.ts:152`）：显式 `sections` 只裁剪**非伴随**分区；未命中的伴随 id 不得走 `onSkipNonPortable`。
-4. `applyMergePlan` 的 `baseIds`。
+4. `applyMergePlan` 的 `baseIds` —— **显式不派生**（AUD-E3：`buildSnapshotZip` 会重建 manifest，该字段从不被读取，因此按 `appliedIds` 原样传；本轮口径以此为准）。
 5. `exportAppliedSections`（`:1854`）：`ids` 含 `attachments` 时必须走 D2 白名单再导出，禁止裸 `adapter.export(ctx, {includeSecrets:false})`（否则 `classifyResidue` 恒判 `unlanded` ⇒ 附件永久被扣，settle 还把整库 hash 写进基线）。
 6. **`merge()` 的本地侧（`:1629-1640`）**：同样必须走 D2 白名单，禁止裸导出 —— 否则预览/合并用的是**整库**附件，与 push 上报的子集载荷不是同一份字节（体积显示失真、白名单口径在两处相反、无硬上限下每次预览把整库读进内存做 granular 合并）。
 
@@ -165,7 +165,7 @@
 | id | 目标 | 写作用域 | 依赖 | 验收 |
 |---|---|---|---|---|
 | T1 | 派生纯函数 + 内容寻址集合 + 白名单函数 + 不变量断言 + `buildSyncSectionCatalog(adapters)` 抽取 | `src/sync/companion-sections.ts`(新)、`src/sync/companion-sections.test.ts`(新)、`src/schema/section-catalog.ts`(新) | — | A5 |
-| T2 | 六处接入（含 `merge()` 本地侧、`exportAppliedSections`）+ 轮内缓存键覆盖跨分区读取 | `src/sync/sync-engine.ts`、`src/sync/push-skip.ts`、`src/sync/round-export-cache.ts`、`src/sync/sync-attachments-localchanges.test.ts`(新)、`src/sync/sync-attachments-roundtrip.test.ts`(新)、`src/sync/sync-attachments-cachekey.test.ts`(新)、`src/sync/sync-attachments-pushtargets.test.ts`(新) | T1 | A3、A4、A21、A22 |
+| T2 | 五处接入（含 `merge()` 本地侧、`exportAppliedSections`）+ 轮内缓存键覆盖跨分区读取 | `src/sync/sync-engine.ts`、`src/sync/push-skip.ts`、`src/sync/round-export-cache.ts`、`src/sync/sync-attachments-localchanges.test.ts`(新)、`src/sync/sync-attachments-roundtrip.test.ts`(新)、`src/sync/sync-attachments-cachekey.test.ts`(新)、`src/sync/sync-attachments-pushtargets.test.ts`(新) | T1 | A3、A4、A21、A22 |
 | T3 | 会话单元解析可复用（行为不变） | `src/adapters/session-units.ts`(新)、`src/adapters/sessions.ts`、`src/adapters/sessions-units.test.ts`(新) | — | A6 |
 | T4 | 附件适配器：显式白名单、体积统计/告警、`droppedUnits`（按路径） | `src/adapters/attachments.ts`、`src/adapters/attachments-companion.test.ts`(新)、`src/sync/sync-attachments-whitelist.test.ts`(新) | T3 | A7、A10 |
 | T5 | `ExportSection.droppedUnits` 类型 + 客户端 api 类型 | `src/core/types.ts`、`src/client/api.ts` | T4 | A7 |
@@ -314,6 +314,24 @@
 - `hasMalformedFiles` 对任何「带 `files` 数组」的分区生效；当前 registry 里只有 files kind 分区拥有 `files`，若将来 JSON 分区引入同名字段会被误判。
 - `PORTABLE_SECTION_IDS` 与 `OPT_IN_SYNC_SECTION_IDS` 是两个派生集合而非并集，守卫不再对它们的「相邻」报红是正确行为；`PORTABLE_SECTION_IDS` 今天只在桶里转出，将来接入收集面时应补一条「registry portable 集合 = adapters 里 `portability==='portable'` 的 id 集合」守卫。
 - `baselineSessions` 只在内存（`sync-engine.ts:623`），重启后首轮 `hasLocalChanges` 退回全量口径；当前不可达（auto 档只 `mcp`），若将来把 `sessions` 放进 auto 档，必须同时把基线口径持久化进 sync-state。
+
+### 9.2 对抗测试（第 1 轮，6 条 + 1 文档项，全部 accept）
+
+对抗测试由 `adversarial-attachments` 新上下文执行（只读，19 个探针在 `.tmp/adv/` 内构造后删净）。判定 BLOCK，6 条 findings 全部 accept 并修复，提交 `7ccc9d6d`。
+
+| id | 严重度 | 问题 | 裁决 | 落实 |
+|---|---|---|---|---|
+| ADV-1 | medium | 引用面索引按 `mtime+size` 采信 ⇒ 等长改写会话日志后 push 仍带旧对象，远端会话引用悬空且零告警 | accept | `section-export.ts` 载荷自洽复核：`reconcileRefs` 从即将入包的那份 sessions 分区重算引用集，差集合并白名单后**强制重导一次**（`exportOnce` 第 4 参 `force`）+ `correctRefIndex` 校准持久索引；`sync.attachmentsRef{Expanded,Missing,Unreadable}` 三条告警 |
+| ADV-2 | medium | 附件根目录列举抛 EACCES 被当空目录 ⇒ 空分区覆盖远端，文案把「读不出」说成「空」 | accept | `file-collection.ts` 列举 catch 判 errno：仅 ENOENT 算空，其余抛 `adapter.dirUnreadable` 走既有 `sync.sectionFailed`，失败分区不进 `sections`（`sessions`/`skills`/`self` 同口径收紧） |
+| ADV-3 | low | `previewPush` 不合并分区 warnings，闸门剔除时预览 `count:0`/`message:null` | accept | `sectionWarningsText()` + 引擎七处接入；导出失败的分区也保留一行（`changed:false`） |
+| ADV-4 | low | 内联快照读回（无 `.blobs.json`）不逐文件校验，等长篡改可读回 | accept | `layout.ts` 内联分支对内容寻址分区用 `attachmentIdOfRelPath` 取路径 hex 与 `sha256Hex(data)` 比对，不符抛 `sync.layoutAttachmentHashMismatch` |
+| ADV-5 | low | `refsToSection` 不校验 `relativePath` 穿越 | accept | `isSafeRelPath` 下沉 `blob-store.ts`，读 blob 前校验，不合格抛 `sync.blobRefPathUnsafe` |
+| ADV-6 | info | 双侧同字节畸形恒判 conflict（不该让人点「确认」） | accept | `merge.ts` 先 `deepEqual(l[id], r[id])` ⇒ `skip`，不同才 conflict |
+| ADV-7 | info | D1 写「六处接入」，实际五处——`applyMergePlan` 的 `baseIds` 是显式不派生 | accept | D1 标题、第 4 条、T2 行统一改为「五处接入 + 一处显式不派生」 |
+
+同轮额外修掉一个对抗测试之外的真缺陷：`refsOfLogBytes()` 的明文分支不可达（`scanZstdFrames` 对非 zstd 抛 `invalid frame magic`，一律返回 `null` ⇒ 明文日志被判「读不出」并退回整库）。修法是把「无 zstd 魔数 ⇒ 按明文」判定挪到 `scanZstdFrames` 之前。
+
+对抗测试自报 NOT VERIFIED（不在本轮能力面内）：单对象 >2 GiB 的真实闸门（已用压低 `sectionByteLimit()` 走同一路径）、`zstdAvailable()===false` 的文案键、git 通道 sparse 运行时、真机 339 份日志/230 MB 的慢路径、各通道上传失败形态。
 
 ## 10. 待裁决
 

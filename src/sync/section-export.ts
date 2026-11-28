@@ -29,6 +29,8 @@ import { toPosixRel } from '../adapters/units.ts';
 import { attachmentIdOfRelPath } from '../utils/attachment-refs.ts';
 import type { AttachmentRefMeta } from '../utils/attachment-refs.ts';
 import { CONTENT_ADDRESSED_SECTIONS, attachmentWhitelist, isCompanionSection } from './companion-sections.ts';
+import { createHash } from 'node:crypto';
+
 import type { RoundExportCache } from './round-export-cache.ts';
 
 /** 可选分区（sessions）的导出参数：显式勾选清单优先于「最新 N 个」。 */
@@ -152,32 +154,22 @@ export class SectionExporter {
     const logs = filesOfSection(source?.data);
     if (logs === null || logs.files.length === 0) return section;
     const carried = carriedRefIds(section.data);
+    // ADV-10：先按**内容** digest 查有界记忆 —— 同一份 sessions 载荷在「预览 + 推送」、多轮轮询里
+    // 会被反复复核，逐份解压会把「索引命中」变成每轮全量解压（120 日志 × 300 帧实测 0.56–0.68 s/轮）。
+    const probeKey = refProbeKey(logs);
+    const cachedProbe = refProbeGet(probeKey);
+    const probe = cachedProbe ?? collectRefUnits(logs);
+    if (cachedProbe === null) refProbeSet(probeKey, probe);
     /** 引用到了、但本次载荷里没有的对象 → 引用它的会话单元（用于扩白名单）。 */
     const missing = new Map<string, string[]>();
-    const proofs: LogRefProof[] = [];
-    let unreadable = 0;
-    for (const file of logs.files) {
-      const rel = toPosixRel(file.relativePath);
-      const refs = refsOfLogBytes(file.data);
-      if (refs === null) {
-        unreadable += 1;
-        continue;
-      }
-      proofs.push({ posix: `sessions/${rel}`, refs });
-      const unit = sessionUnitIdOf(rel);
-      for (const id of refs.keys()) {
-        if (carried.has(id)) continue;
-        const units = missing.get(id) ?? [];
-        if (!units.includes(unit)) units.push(unit);
-        missing.set(id, units);
-      }
-    }
+    for (const [id, units] of probe.refUnits) if (!carried.has(id)) missing.set(id, [...units]);
     const extra: string[] = [];
-    if (unreadable > 0) extra.push(this.env.msg('sync.attachmentsRefUnreadable', { count: String(unreadable) }));
+    if (probe.unreadable > 0) extra.push(this.env.msg('sync.attachmentsRefUnreadable', { count: String(probe.unreadable) }));
     if (missing.size === 0) {
       return extra.length === 0 ? section : { ...section, warnings: [...section.warnings, ...extra] };
     }
-    await this.correctRefIndex(proofs);
+    // 命中记忆 ⇒ 字节与上次一字不差，索引已按同一份事实校准过，不必再扫一遍（ADV-10）
+    if (cachedProbe === null) await this.correctRefIndex(probe.proofs);
     const expanded = [...whitelist];
     for (const units of missing.values()) {
       for (const unit of units) if (!expanded.includes(unit)) expanded.push(unit);
@@ -192,10 +184,16 @@ export class SectionExporter {
       true,
     );
     const retryCarried = carriedRefIds(retry.data);
-    const added = [...missing.keys()].filter((id) => retryCarried.has(id)).length;
+    const stillIds = [...missing.keys()].filter((id) => !retryCarried.has(id));
+    const added = missing.size - stillIds.length;
     if (added > 0) extra.push(this.env.msg('sync.attachmentsRefExpanded', { count: String(added) }));
-    const still = [...missing.keys()].filter((id) => !retryCarried.has(id)).length;
-    if (still > 0) extra.push(this.env.msg('sync.attachmentsRefMissing', { count: String(still) }));
+    // ADV-9：重导后仍没带出要分两种 —— 被闸门整单元剔除的是「这次带不动」，不是「不在本机」，
+    // 两句同时在报告里会自相矛盾（审计实测：16 B 对象 + 10 B 上限 ⇒ 「整块未进备份」与「不在本机」并存）。
+    const excludedIds = droppedRefIds(retry);
+    const excluded = stillIds.filter((id) => excludedIds.has(id)).length;
+    if (excluded > 0) extra.push(this.env.msg('sync.attachmentsRefExcluded', { count: String(excluded) }));
+    const absent = stillIds.length - excluded;
+    if (absent > 0) extra.push(this.env.msg('sync.attachmentsRefMissing', { count: String(absent) }));
     return { ...retry, warnings: [...retry.warnings, ...extra] };
   }
 
@@ -472,4 +470,107 @@ async function logStatOf(ctx: HostContext, posix: string): Promise<{ mtimeMs: nu
   } catch {
     return null;
   }
+}
+
+/** ADV-10：引用面记忆的容量（预览、推送、两条基线比对并发时最多同时活四份）。 */
+const REF_PROBE_CACHE_LIMIT = 4;
+/** 键前缀：解析口径一变必须换版本，否则旧值会冒充新语义。 */
+const REF_PROBE_CACHE_VERSION = 'refs-v1';
+/** 附件单元 id 的形状（`droppedUnits[].unitId` 的附件口径就是它）。 */
+const ATTACHMENT_UNIT_ID_SHAPE = /^sha256:[a-f0-9]{64}$/;
+
+interface RefProbe {
+  /** 对象 id → 引用它的会话单元（**载体无关**：与本次带了谁无关，才能跨调用复用）。 */
+  refUnits: Map<string, string[]>;
+  /** 解不出引用面的日志份数（帧损坏）。 */
+  unreadable: number;
+  /** 逐份日志的引用面（只有真正解压过才有；命中记忆时为空数组，正好用来跳过索引校准）。 */
+  proofs: LogRefProof[];
+}
+
+const refProbeCache = new Map<string, RefProbe>();
+let refProbeDecodes = 0;
+
+/**
+ * 键 = sessions 载荷**内容**的 sha256（带版本前缀）。
+ *
+ * 为什么不是 mtime/size：ADV-1 的全部教训就在这 —— 「时间与大小都没变、内容却变了」正是索引失效的
+ * 充要条件，用同一把尺子当缓存键只会把同一个 bug 复制到这一层。流式 update，不拼大数组。
+ */
+function refProbeKey(logs: FilesSection): string {
+  const hash = createHash('sha256');
+  hash.update(REF_PROBE_CACHE_VERSION);
+  for (const file of logs.files) {
+    hash.update('\u0000');
+    hash.update(toPosixRel(file.relativePath));
+    hash.update('\u0000');
+    hash.update(file.data);
+  }
+  return hash.digest('hex');
+}
+
+function refProbeGet(key: string): RefProbe | null {
+  const hit = refProbeCache.get(key);
+  if (hit === undefined) return null;
+  refProbeCache.delete(key); // LRU：命中即挪到队尾
+  refProbeCache.set(key, hit);
+  return hit;
+}
+
+function refProbeSet(key: string, probe: RefProbe): void {
+  refProbeCache.delete(key);
+  refProbeCache.set(key, probe);
+  while (refProbeCache.size > REF_PROBE_CACHE_LIMIT) {
+    const oldest = refProbeCache.keys().next().value;
+    if (oldest === undefined) break;
+    refProbeCache.delete(oldest);
+  }
+}
+
+/** 测试用：清空引用面记忆（模块级状态，跨用例会互相干扰）。 */
+export function resetRefProbeCache(): void {
+  refProbeCache.clear();
+}
+
+/** 测试用：本进程内累计解压过的日志份数（ADV-10 的计数探针，不用时间做判据）。 */
+export function refProbeDecodeCount(): number {
+  return refProbeDecodes;
+}
+
+/** 逐份日志求引用面 → 「对象 id → 引用它的会话单元」，顺带收集索引校准用的证据。 */
+function collectRefUnits(logs: FilesSection): RefProbe {
+  const refUnits = new Map<string, string[]>();
+  const proofs: LogRefProof[] = [];
+  let unreadable = 0;
+  for (const file of logs.files) {
+    const rel = toPosixRel(file.relativePath);
+    refProbeDecodes += 1;
+    const refs = refsOfLogBytes(file.data);
+    if (refs === null) {
+      // 解不出（帧损坏）⇒ 不扩集、不当零引用，只计数告警
+      unreadable += 1;
+      continue;
+    }
+    proofs.push({ posix: `sessions/${rel}`, refs });
+    const unit = sessionUnitIdOf(rel);
+    for (const id of refs.keys()) {
+      const units = refUnits.get(id) ?? [];
+      if (!units.includes(unit)) units.push(unit);
+      refUnits.set(id, units);
+    }
+  }
+  return { refUnits, unreadable, proofs };
+}
+
+/** 本趟导出被单分区闸门**整单元**剔除的附件对象 id（ADV-9：剔除 ≠ 不在本机）。 */
+function droppedRefIds(section: ExportSection): Set<string> {
+  const ids = new Set<string>();
+  for (const unit of section.droppedUnits ?? []) {
+    for (const rel of unit.paths ?? []) {
+      const id = attachmentIdOfRelPath(rel);
+      if (id !== null) ids.add(id);
+    }
+    if (ATTACHMENT_UNIT_ID_SHAPE.test(unit.unitId)) ids.add(unit.unitId);
+  }
+  return ids;
 }

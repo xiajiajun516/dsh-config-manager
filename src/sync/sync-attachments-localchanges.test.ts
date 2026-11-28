@@ -10,6 +10,8 @@
  *  ③ 本机删掉一个被引用对象 ⇒ `hasLocalChanges() === true`；再 push 后 `false`，且该对象**不进**
  *     `droppedUnits`（它不是被闸门丢下的，而是本机已经没有了 —— 报告若把它们混在一起，用户会以为
  *     有东西没同步上去）；
+ *  ⑤ ADV-8：某分区**读不出**（如列举 EACCES）⇒ `hasLocalChanges() === true` —— 「读不出」不是「没变化」，
+ *     否则基线永远补不上、自动同步永不自愈；恢复后仍能推回。
  *  ④ 探针（§5 硬要求 1 / 红队 RT-3 下游）：**一次 push 中 sessions 的 `export` 调用计数 == 1**
  *     —— 附件白名单必须直接吃「即将入包的那一份 sessions 产物」，不许为拿白名单再导一次。
  */
@@ -267,4 +269,55 @@ test('AUD-E1：localSections / appliedSections 里 sessions 只导一次', async
     [`v1/${HEX_A}`],
     '白名单与入包 sessions 同源：仍恰好带被引用对象',
   );
+});
+
+test('ADV-8：分区读不出 ⇒ hasLocalChanges 为 true（读不出 ≠ 没变化），恢复后能推回', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-t2-adv8-'));
+  resetAttachmentsScanCache();
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    await ctx.fs.writeFile(LOG_REL, logBytes([ID_A]));
+    ctx.fs.setMtime(LOG_REL, 1000);
+    await ctx.fs.writeFile(OBJ(HEX_A), Buffer.from('A', 'utf8'));
+
+    const adapters = createAdapters({ namespaces: NS, includeSessions: true });
+    const attachments = adapters.find((a) => a.id === 'attachments');
+    assert.ok(attachments !== undefined, 'includeSessions: true 必须带 attachments 适配器');
+    const engine = new SyncEngine({
+      ctx,
+      transport: new MemSyncTransport(),
+      stateDir: tmp,
+      adapters,
+      importer: new Importer({ ctx, adapters, snapshotStore: new MemSnapshotStore() }),
+      now: () => new Date('2026-08-16T12:00:00.000Z'),
+      optInSections: ['sessions'] satisfies SectionId[],
+    } as ConstructorParameters<typeof SyncEngine>[0]);
+
+    // 先正常推一次：附件分区进了基线，同盘面此时应当「没改动」
+    const first = await engine.push({ snapshotId: 'adv8-1', sessions: {} });
+    assert.equal(first.ok, true, '首次 push 必须成功');
+    assert.equal(await engine.hasLocalChanges(), false, '基线一致时先确认 false（否则下面的 true 不说明问题）');
+
+    // 模拟列举 EACCES：该分区这一轮读不出（旧实现 catch 里 `continue` ⇒ 恒 false ⇒ 自动同步永不自愈）
+    const original = attachments.export.bind(attachments);
+    (attachments as unknown as { export: unknown }).export = async (): Promise<never> => {
+      throw new Error('EACCES: attachments');
+    };
+    try {
+      assert.equal(
+        await engine.hasLocalChanges(),
+        true,
+        '读不出必须报「有改动」，不能把不确定说成没变化（否则恢复权限后远端永远缺这个分区）',
+      );
+    } finally {
+      (attachments as unknown as { export: unknown }).export = original;
+    }
+
+    // 恢复后：盘面确实没变 ⇒ false；且仍能正常推回（不必等用户手动重来）
+    assert.equal(await engine.hasLocalChanges(), false, '恢复后回到 false');
+    const back = await engine.push({ snapshotId: 'adv8-2', sessions: {} });
+    assert.equal(back.ok, true, '恢复后仍可推送');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
 });

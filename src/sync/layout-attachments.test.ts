@@ -227,24 +227,28 @@ test('A8：删掉 1 个 blob ⇒ 读回硬失败（不会静默丢掉那个附�
   }
 });
 
-test('A8：两个错误码在 layout.ts 源码里都是活字面量（且 zh/en 目录都有）', async () => {
+test('A8：三个错误码在 layout.ts 源码里都是活字面量（且 zh/en 目录都有）', async () => {
   const here = import.meta.dirname ?? path.dirname(fileURLToPath(import.meta.url));
   const src = await fs.readFile(path.join(here, 'layout.ts'), 'utf8');
-  for (const code of ['sync.layoutAttachmentHashMismatch', 'sync.layoutBlobRefsNoSink']) {
+  for (const code of ['sync.layoutAttachmentHashMismatch', 'sync.layoutAttachmentHashMismatchInline', 'sync.layoutBlobRefsNoSink']) {
     assert.match(src, new RegExp(`engineMsg\\('${code.replace(/\./g, '\\.')}'`), `${code} 必须是 layout.ts 里真实抛出的字面量`);
   }
+  const params = { section: 'attachments', path: 'v1/file-objects/aa', hash: 'aa', actual: 'bb', size: '3' };
   setEngineLocale('zh');
-  const zh = engineMsg('sync.layoutAttachmentHashMismatch', {
-    section: 'attachments', path: 'v1/file-objects/aa', hash: 'aa', actual: 'bb', size: '3',
-  });
+  const zh = engineMsg('sync.layoutAttachmentHashMismatch', params);
   assert.match(zh, /逐文件 contentHash 校验不符/, 'zh 文案必须说明是逐文件校验');
   assert.equal(zh.includes('{'), false, 'zh 占位符必须全部落位');
+  // ADV-11：内联那条是独立增量，zh 必须讲「路径里的 sha256」（它没有 blob 仓可提）
+  const inlineZh = engineMsg('sync.layoutAttachmentHashMismatchInline', params);
+  assert.match(inlineZh, /路径内声明的 sha256/, '内联 zh 文案必须把判据说清（路径内声明的 sha256 与字节不符）');
+  assert.equal(inlineZh.includes('{'), false, '内联 zh 占位符必须全部落位');
   setEngineLocale('en');
-  const en = engineMsg('sync.layoutAttachmentHashMismatch', {
-    section: 'attachments', path: 'v1/file-objects/aa', hash: 'aa', actual: 'bb', size: '3',
-  });
+  const en = engineMsg('sync.layoutAttachmentHashMismatch', params);
   assert.equal(/[\u4E00-\u9FFF]/u.test(en), false, 'en 不得含 CJK');
   assert.equal(en.includes('{'), false, 'en 占位符必须全部落位');
+  const inlineEn = engineMsg('sync.layoutAttachmentHashMismatchInline', params);
+  assert.equal(/[\u4E00-\u9FFF]/u.test(inlineEn), false, '内联 en 不得含 CJK');
+  assert.equal(inlineEn.includes('{'), false, '内联 en 占位符必须全部落位');
   setEngineLocale('zh');
 });
 
@@ -271,14 +275,14 @@ test('A8（ADV-4）：内联读回（无 .blobs.json）等长篡改 1 个对象 
         assert.ok(err instanceof Error);
         assert.equal(
           err.message,
-          engineMsg('sync.layoutAttachmentHashMismatch', {
+          engineMsg('sync.layoutAttachmentHashMismatchInline', {
             section: 'attachments',
             path: objectPath(orig),
             hash: sha256Hex(orig),
             actual: sha256Hex(tampered),
             size: String(tampered.length),
           }),
-          '内联读回也必须逐文件定位（路径内嵌的 sha 就是这个对象的身份）',
+          '内联读回必须逐文件定位（路径内嵌的 sha 就是这个对象的身份），且走内联专属文案',
         );
         return true;
       },
@@ -286,6 +290,31 @@ test('A8（ADV-4）：内联读回（无 .blobs.json）等长篡改 1 个对象 
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
+});
+
+test('A8（ADV-11）：内联与外置各用一条文案 —— 内联口径不得出现 blob/外置仓字样', () => {
+  const params = {
+    section: 'attachments',
+    path: objectPath(bytesOf('image-bytes-1')),
+    hash: sha256Hex(bytesOf('image-bytes-1')),
+    actual: sha256Hex(bytesOf('image-bytes-X')),
+    size: '13',
+  };
+  const external = engineMsg('sync.layoutAttachmentHashMismatch', params);
+  const inline = engineMsg('sync.layoutAttachmentHashMismatchInline', params);
+
+  // 两条码都真在目录里（缺键时 engineMsg 回退成键名，这条会先红）
+  assert.notEqual(external, 'sync.layoutAttachmentHashMismatch');
+  assert.notEqual(inline, 'sync.layoutAttachmentHashMismatchInline');
+  assert.notEqual(inline, external, '内联不得复用外置文案：内联快照里根本没有外置仓可谈');
+
+  // 逐条可证：外置那条讲「外置 blob / 引用」，内联这条不许提这两个概念
+  assert.match(external, /blob|外置/);
+  assert.doesNotMatch(inline, /blob|外置|Blob|external/i);
+  assert.match(inline, /sha256/);
+  // 占位符全部落位（不留 {xxx}）
+  assert.doesNotMatch(inline, /\{[a-z]+\}/);
+  assert.match(inline, new RegExp(params.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 });
 
 test('A8（ADV-5）：.blobs.json 里 relativePath 穿越 ⇒ 读回 fail-closed（专用码，不落到损坏码）', async () => {

@@ -1,10 +1,10 @@
 {
   "slug": "2026-11-28-sync-attachments",
-  "phase": "AUDIT",
+  "phase": "ADVERSARIAL",
   "rounds": {
     "redteam": 9,
-    "audit": 1,
-    "adversarial": 0
+    "audit": 3,
+    "adversarial": 1
   },
   "plan": "docs/plans/2026-11-28-sync-attachments.md",
   "planVersion": 11,
@@ -393,35 +393,267 @@
       "status": "accepted",
       "fix": "resolvePushTargets 断言移入 T2 的 A22（新 pushtargets.test.ts）"
     },
-    { "id": "AUD-U1", "phase": "audit", "severity": "medium", "status": "accepted", "fix": "A16 改逐文件 for 循环（多文件形式对缺失路径静默 exit 0）；计划已改" },
-    { "id": "AUD-U2", "phase": "audit", "severity": "low", "status": "accepted", "fix": "impl-t4 补 sectionByteLimit()===BUNDLE_MAX_BYTES 断言" },
-    { "id": "AUD-U3", "phase": "audit", "severity": "low", "status": "accepted", "fix": "paths 定为契约+诊断字段，不新增 UI；D4 补句" },
-    { "id": "AUD-U4", "phase": "audit", "severity": "low", "status": "accepted", "fix": "impl-t9 把目录口径守卫扩到全仓非测试文件（合规文件数=1）" },
-    { "id": "AUD-U5", "phase": "audit", "severity": "low", "status": "accepted", "fix": "「不阻断」写成结构性判据：pushPreviewBlocked 不读体积" },
-    { "id": "AUD-U6", "phase": "audit", "severity": "low", "status": "accepted", "fix": "build 需 Windows 形式 TEMP（工具链既有问题），A18 写明" },
-    { "id": "AUD-S1", "phase": "audit", "severity": "medium", "status": "accepted", "fix": "impl-t6：ⓠ 缺侧前补形态校验 ⇒ conflict(section)；补两用例" },
-    { "id": "AUD-S2", "phase": "audit", "severity": "low", "status": "accepted", "fix": "impl-t6：写 blob 前校验 contentHash===sha256Hex(data)" },
-    { "id": "AUD-S3", "phase": "audit", "severity": "low", "status": "accepted", "fix": "impl-t3：sessionUnitIdsOfSection 删除或重命名，不留死导出" },
-    { "id": "AUD-S4", "phase": "audit", "severity": "low", "status": "accepted", "fix": "已知成本记入 §7；本次不做摘要缓存" },
-    { "id": "AUD-E1", "phase": "audit", "severity": "medium", "status": "accepted", "fix": "impl-t2：localSections/appliedSections 复用 sessionsSource + 计数断言" },
-    { "id": "AUD-E2", "phase": "audit", "severity": "medium", "status": "accepted", "fix": "impl-t2：hasLocalChanges 走同一会话选项 + A4 补 limit 场景" },
-    { "id": "AUD-E3", "phase": "audit", "severity": "low", "status": "accepted", "fix": "impl-t2：baseIds 派生删除或让声明被消费（二选一）" },
-    { "id": "AUD-E4", "phase": "audit", "severity": "low", "status": "accepted", "fix": "impl-t2：A4 加第二会话 + 独占对象断言" },
-    { "id": "AUD-E5", "phase": "audit", "severity": "low", "status": "accepted", "fix": "impl-t2：删强转与过期注释" }
+    {
+      "id": "AUD-U1",
+      "phase": "audit",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "A16 改逐文件 for 循环（多文件形式对缺失路径静默 exit 0）；计划已改"
+    },
+    {
+      "id": "AUD-U2",
+      "phase": "audit",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "impl-t4 补 sectionByteLimit()===BUNDLE_MAX_BYTES 断言"
+    },
+    {
+      "id": "AUD-U3",
+      "phase": "audit",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "paths 定为契约+诊断字段，不新增 UI；D4 补句"
+    },
+    {
+      "id": "AUD-U4",
+      "phase": "audit",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "impl-t9 把目录口径守卫扩到全仓非测试文件（合规文件数=1）"
+    },
+    {
+      "id": "AUD-U5",
+      "phase": "audit",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "「不阻断」写成结构性判据：pushPreviewBlocked 不读体积"
+    },
+    {
+      "id": "AUD-U6",
+      "phase": "audit",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "build 需 Windows 形式 TEMP（工具链既有问题），A18 写明"
+    },
+    {
+      "id": "AUD-S1",
+      "phase": "audit",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "impl-t6：ⓠ 缺侧前补形态校验 ⇒ conflict(section)；补两用例"
+    },
+    {
+      "id": "AUD-S2",
+      "phase": "audit",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "impl-t6：写 blob 前校验 contentHash===sha256Hex(data)"
+    },
+    {
+      "id": "AUD-S3",
+      "phase": "audit",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "impl-t3：sessionUnitIdsOfSection 删除或重命名，不留死导出"
+    },
+    {
+      "id": "AUD-S4",
+      "phase": "audit",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "已知成本记入 §7；本次不做摘要缓存"
+    },
+    {
+      "id": "AUD-E1",
+      "phase": "audit",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "impl-t2：localSections/appliedSections 复用 sessionsSource + 计数断言"
+    },
+    {
+      "id": "AUD-E2",
+      "phase": "audit",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "impl-t2：hasLocalChanges 走同一会话选项 + A4 补 limit 场景"
+    },
+    {
+      "id": "AUD-E3",
+      "phase": "audit",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "impl-t2：baseIds 派生删除或让声明被消费（二选一）"
+    },
+    {
+      "id": "AUD-E4",
+      "phase": "audit",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "impl-t2：A4 加第二会话 + 独占对象断言"
+    },
+    {
+      "id": "AUD-E5",
+      "phase": "audit",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "impl-t2：删强转与过期注释"
+    },
+    {
+      "id": "AUD-U7",
+      "phase": "audit",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "§6 A16 补第⑥条结构性判据；versioning.md 统一「四处数字+两处声明行」"
+    },
+    {
+      "id": "AUD-U8",
+      "phase": "audit",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "守卫先剥注释 + sameExpression + 标识符并集，误报转绿、真重建仍红"
+    },
+    {
+      "id": "AUD-E6",
+      "phase": "audit",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "merge 加「双缺⇒skip」显式分支 + 两条用例"
+    },
+    {
+      "id": "AUD-S5",
+      "phase": "audit",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "merge 入口前置条目级校验，畸形⇒conflict(section)，祖先畸形降级无祖先"
+    },
+    {
+      "id": "ADV-1",
+      "phase": "adversarial",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "section-export 载荷自洽复核 + 一次强制重导 + 索引校准"
+    },
+    {
+      "id": "ADV-2",
+      "phase": "adversarial",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "file-collection 列举仅 ENOENT 算空，其余 fail-closed（adapter.dirUnreadable）"
+    },
+    {
+      "id": "ADV-3",
+      "phase": "adversarial",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "previewPush 合并分区 warnings；失败分区保留行"
+    },
+    {
+      "id": "ADV-4",
+      "phase": "adversarial",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "内联快照读回对内容寻址分区逐文件校验"
+    },
+    {
+      "id": "ADV-5",
+      "phase": "adversarial",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "refsToSection 校验 relativePath（sync.blobRefPathUnsafe）"
+    },
+    {
+      "id": "ADV-6",
+      "phase": "adversarial",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "双侧同字节畸形 => skip；不同才 conflict"
+    },
+    {
+      "id": "ADV-7",
+      "phase": "adversarial",
+      "severity": "info",
+      "status": "accepted",
+      "fix": "计划 D1 口径修正为「五处接入 + baseIds 显式不派生」"
+    }
   ],
   "members": [
-    { "name": "impl-t3", "scope": ["src/adapters/session-units.ts", "src/adapters/session-units.test.ts", "src/adapters/sessions.ts"], "status": "done", "commit": "be753b33" },
-    { "name": "impl-t1", "scope": ["src/schema/section-catalog.ts", "src/sync/companion-sections.ts", "src/sync/companion-sections.test.ts"], "status": "done", "commit": "d06d81f4" },
-    { "name": "impl-t4", "scope": ["src/adapters/attachments.ts", "src/adapters/file-collection.ts", "src/core/messages.ts"], "status": "done", "commit": "f1600edf" },
-    { "name": "impl-t2", "scope": ["src/sync/sync-engine.ts", "src/sync/section-export.ts", "src/sync/push-skip.ts", "src/sync/round-export-cache.ts", "src/sync/merge-preview-view.ts"], "status": "done", "commit": "efe7e522+515ed94b+ce5856c5" },
-    { "name": "impl-t5", "scope": ["src/core/types.ts"], "status": "done", "commit": "2278c236" },
-    { "name": "impl-t6", "scope": ["src/sync/layout.ts", "src/sync/blob-store.ts", "src/sync/merge.ts", "src/sync/baseline-record.ts"], "status": "done", "commit": "515666e5" },
-    { "name": "impl-t7", "scope": ["src/sync/gist/gist-transport.ts", "docs/contracts/sync-channel-v1.md"], "status": "done", "commit": "bd39a4da" },
-    { "name": "impl-t8", "scope": ["src/client/sync/**"], "status": "done", "commit": "960438bd+3ae27289" },
-    { "name": "impl-t9", "scope": ["src/index.ts", "docs/**", "CHANGELOG.md", "package.json"], "status": "done", "commit": "fbbfc855" },
-    { "name": "audit-engine", "scope": ["T1", "T2", "T5"], "status": "done" },
-    { "name": "audit-storage", "scope": ["T3", "T6", "T7"], "status": "done" },
-    { "name": "audit-ui-docs", "scope": ["T4", "T8", "T9"], "status": "done" }
+    {
+      "name": "impl-t1",
+      "scope": [
+        "src/sync/companion-sections.ts",
+        "src/schema/section-catalog.ts"
+      ],
+      "status": "done"
+    },
+    {
+      "name": "impl-t2",
+      "scope": [
+        "src/sync/section-export.ts",
+        "src/sync/sync-engine.ts",
+        "src/sync/push-skip.ts",
+        "src/sync/round-export-cache.ts"
+      ],
+      "status": "done"
+    },
+    {
+      "name": "impl-t3",
+      "scope": [
+        "src/adapters/session-units.ts",
+        "src/adapters/sessions.ts"
+      ],
+      "status": "done"
+    },
+    {
+      "name": "impl-t4",
+      "scope": [
+        "src/adapters/attachments.ts",
+        "src/adapters/file-collection.ts"
+      ],
+      "status": "done"
+    },
+    {
+      "name": "impl-t5",
+      "scope": [
+        "src/core/types.ts",
+        "src/sync/sync-engine.ts"
+      ],
+      "status": "done"
+    },
+    {
+      "name": "impl-t6",
+      "scope": [
+        "src/sync/merge.ts",
+        "src/sync/blob-store.ts",
+        "src/sync/layout.ts",
+        "src/sync/baseline-record.ts"
+      ],
+      "status": "done"
+    },
+    {
+      "name": "impl-t7",
+      "scope": [
+        "src/sync/gist/gist-transport.ts",
+        "docs/contracts/sync-channel-v1.md"
+      ],
+      "status": "done"
+    },
+    {
+      "name": "impl-t8",
+      "scope": [
+        "src/client/sync/**"
+      ],
+      "status": "done"
+    },
+    {
+      "name": "impl-t9",
+      "scope": [
+        "docs/",
+        "CHANGELOG.md",
+        "src/index.ts",
+        "src/sync/backup-scope.test.ts"
+      ],
+      "status": "done"
+    }
   ],
   "escalations": [
     {

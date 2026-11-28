@@ -21,6 +21,8 @@ import path from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
 
 import { SyncEngine } from './sync-engine.ts';
+import { SectionExporter, refProbeDecodeCount, resetRefProbeCache } from './section-export.ts';
+import { defaultSecretScanner } from '../core/exporter.ts';
 import type { SyncSnapshot, SyncSnapshotMeta, SyncTransport } from './transport.ts';
 import { computeSnapshotMeta } from './transport.ts';
 import { createAdapters } from '../adapters/index.ts';
@@ -285,6 +287,94 @@ test('ADV-3：分区导出失败时预览要留一行并写明原因', async () 
       true,
       '预览必须写明失败原因：' + String(preview.message),
     );
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('ADV-9：被闸门剔除的引用对象报「本次未随包带出」，不报「不在本机」', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-t2-adv9-excluded-'));
+  resetAttachmentsScanCache();
+  resetRefProbeCache();
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    await ctx.fs.writeFile(LOG_REL, logBytes([ID_A]));
+    ctx.fs.setMtime(LOG_REL, 1000);
+    // 对象**就在本机**，只是 16 字节 > 10 字节额度 ⇒ 被闸门整单元剔除
+    await ctx.fs.writeFile(OBJ(HEX_A), Buffer.alloc(16, 0x61));
+    ctx.fs.setMtime(OBJ(HEX_A), 2000);
+    const adapters = createAdapters({ namespaces: NS, includeSessions: true })
+      .map((a) => (a.id === 'attachments' ? new TinyAttachments() : a));
+    const { engine } = makeRig(ctx, tmp, adapters);
+
+    const report = await engine.push({ snapshotId: 'adv9-1', sessions: {} });
+    const text = report.warnings.join(' | ');
+    assert.equal(report.ok, true, '被剔除不是错误，推送照常完成');
+    assert.equal(text.includes('体积/闸门原因'), true, '必须说明「是这次带不动」：' + text);
+    assert.equal(text.includes('个被引用对象不在本机'), false, '对象就在本机，不能说它不在：' + text);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('ADV-9：对象真不在本机时仍报「不在本机」，不误报成剔除', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-t2-adv9-missing-'));
+  resetAttachmentsScanCache();
+  resetRefProbeCache();
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    await ctx.fs.writeFile(LOG_REL, logBytes([ID_C]));
+    ctx.fs.setMtime(LOG_REL, 1000);
+    // 故意不写 C 的对象
+    const adapters = createAdapters({ namespaces: NS, includeSessions: true });
+    const { engine } = makeRig(ctx, tmp, adapters);
+
+    const report = await engine.push({ snapshotId: 'adv9-2', sessions: {} });
+    const text = report.warnings.join(' | ');
+    assert.equal(text.includes('个被引用对象不在本机'), true, '必须报「不在本机」：' + text);
+    assert.equal(text.includes('体积/闸门原因'), false, '没有任何剔除，不得凭空说「带不动」：' + text);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('ADV-10：同一份 sessions 载荷只解压一次；内容变一个字节必须重解', async () => {
+  resetAttachmentsScanCache();
+  resetRefProbeCache();
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-t2-adv10-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    await ctx.fs.writeFile(LOG_REL, logBytes([ID_A]));
+    ctx.fs.setMtime(LOG_REL, 1000);
+    await ctx.fs.writeFile(OBJ(HEX_A), Buffer.from('A', 'utf8'));
+    const adapters = createAdapters({ namespaces: NS, includeSessions: true });
+    const sessions = adapters.find((a) => a.id === 'sessions');
+    const attachments = adapters.find((a) => a.id === 'attachments');
+    assert.ok(sessions !== undefined && attachments !== undefined);
+    const sessionsSection = await sessions.export(ctx, { includeSecrets: false });
+    const exporter = new SectionExporter({
+      ctx,
+      adapters,
+      scanner: defaultSecretScanner(),
+      cache: null,
+      msg: (key: string) => key,
+    });
+    const call = () => exporter.forTarget(attachments, { includeSecrets: false }, sessionsSection, false);
+
+    const base = refProbeDecodeCount();
+    await call();
+    const afterFirst = refProbeDecodeCount();
+    assert.ok(afterFirst - base >= 1, '首次复核必须真解压；实测 delta=' + (afterFirst - base));
+
+    await call();
+    assert.equal(refProbeDecodeCount(), afterFirst, '第二次同一份载荷必须零解压（内容 digest 命中）');
+
+    const files = (sessionsSection.data as FilesSection).files;
+    const first = files[0];
+    assert.ok(first !== undefined, 'sessions 载荷里必须有日志');
+    files[0] = { relativePath: first.relativePath, contentHash: first.contentHash, data: logBytes([ID_C]) };
+    await call();
+    assert.equal(refProbeDecodeCount(), afterFirst + 1, '内容变一个字节 ⇒ 必须重解（不许拿旧记忆冒充）');
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }

@@ -42,6 +42,7 @@ export const zh = {
   'sync.layoutFileSectionDirMissing': '快照缺少文件分区目录 {prefix}（{section}）',
   'sync.layoutFileSectionHashMismatch': '快照声明文件分区 {prefix}（{section}）有内容，但读成空分区或读回内容与声明的 sectionHashes 不符（疑似远端目录或外置引用被删）',
   'sync.layoutAttachmentHashMismatch': '{section} 分区读回时逐文件 contentHash 校验不符（{path}：声明 {hash}，实得 {actual}，{size} 字节）：外置 blob 与快照里的引用不一致，拒绝把错误字节写进同步载荷',
+  'sync.layoutAttachmentHashMismatchInline': '{section} 分区的内联载荷里，文件 {path} 的字节与其路径内声明的 sha256 不符（声明 {hash}，实得 {actual}，{size} 字节）：内联快照的路径哈希就是该对象的身份，字节被改写即视为损坏，拒绝读进同步载荷',
   'sync.layoutSymlinkUnsupported': '快照文件分区 {prefix} 里含有符号链接 {path}：链接可能指向快照之外的文件，拒绝把它读进同步载荷',
   'sync.layoutSymlinkUnsupportedRoot': '快照根目录 {prefix} 是链接（符号链接/junction）：可能指向另一份快照，拒绝读取',
   // ---------- 内容寻址 blob 仓 ----------
@@ -116,7 +117,8 @@ export const zh = {
   // ---------- 附件载荷自洽（ADV-1：引用面索引按 mtime+size 采信，看不见等长改写） ----------
   'sync.attachmentsRefExpanded': '附件引用面按会话实际字节复核：补带 {count} 个被引用对象（引用索引此前按 mtime+size 采信了旧日志）',
   'sync.attachmentsRefMissing': '{count} 个被引用对象不在本机，本次未能随包带出（推送照常继续）',
-  'sync.attachmentsRefUnreadable': '{count} 份会话日志读不出引用面，未做载荷自洽复核（这几条会话引用的附件可能没跟上）'
+  'sync.attachmentsRefUnreadable': '{count} 份会话日志读不出引用面，未做载荷自洽复核（这几条会话引用的附件可能没跟上）',
+  'sync.attachmentsRefExcluded': '{count} 个被引用对象因体积/闸门原因本次未随包带出（不是不在本机；调大单分区上限或清理大对象后可重试）'
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -141,6 +143,7 @@ export const en: Record<keyof typeof zh, string> = {
   'sync.layoutFileSectionDirMissing': 'Snapshot is missing the file section directory {prefix} ({section})',
   'sync.layoutFileSectionHashMismatch': 'The snapshot declares content for the file section {prefix} ({section}), but it read back as an empty section or its content does not match the declared sectionHashes (the remote directory or the external reference was probably deleted)',
   'sync.layoutAttachmentHashMismatch': 'Section {section} failed its per-file contentHash check when read back ({path}: declared {hash}, got {actual}, {size} bytes): the external blob does not match the reference recorded in the snapshot, refusing to write the wrong bytes into the sync payload',
+  'sync.layoutAttachmentHashMismatchInline': 'Inlined payload of section {section}: file {path} has bytes that do not match the sha256 declared in its own path (declared {hash}, got {actual}, {size} bytes): for an inlined snapshot that path hash is the object identity, so rewritten bytes mean corruption — refusing to read it into the sync payload',
   'sync.layoutSymlinkUnsupported': 'The snapshot file section {prefix} contains a symbolic link {path}: it may point at files outside the snapshot, so it is refused from being read into the sync payload',
   'sync.layoutSymlinkUnsupportedRoot': 'The snapshot root directory {prefix} is a link (symlink/junction): it may point to another snapshot, so reading is refused',
   'sync.blobMissing': 'The blob for {path} is missing ({hash}): the remote store is incomplete, refusing to degrade to an empty section',
@@ -201,7 +204,8 @@ export const en: Record<keyof typeof zh, string> = {
   'sync.gistAttachmentsUnsupported': 'This gist channel cannot carry the attachments section: each gist snapshot is a single JSON document with a 512 MiB parse limit, and binary payloads are base64-encoded (another 33%). A push containing attachments is rejected here instead of being trimmed or half-written; use the git / webdav / s3 channel to sync snapshots with attachments.',
   'sync.attachmentsRefExpanded': 'Attachment references were re-checked against the actual session bytes: {count} referenced object(s) added to the payload (the reference index had trusted an unchanged mtime+size)',
   'sync.attachmentsRefMissing': '{count} referenced object(s) are not on this machine and were left out of the payload (the push continues)',
-  'sync.attachmentsRefUnreadable': 'Could not read the reference set of {count} session log(s), so the payload self-check was skipped for them (attachments referenced there may be missing)'
+  'sync.attachmentsRefUnreadable': 'Could not read the reference set of {count} session log(s), so the payload self-check was skipped for them (attachments referenced there may be missing)',
+  'sync.attachmentsRefExcluded': '{count} referenced object(s) were left out of this payload by the size gate (they ARE on this machine; raise the per-section limit or clean up big objects and retry)'
 };
 
 registerMessageCatalog({ id: 'sync-domain', zh, en });

@@ -392,7 +392,9 @@ export async function readSnapshotFromDir(
         const declaredHex = id.slice('sha256:'.length);
         const actual = sha256Hex(file.data);
         if (declaredHex !== actual) {
-          throw new Error(engineMsg('sync.layoutAttachmentHashMismatch', {
+          // ADV-11：内联场景没有 blob 仓，不能复用外置那条文案（「外置 blob 与引用不一致」
+          // 在这里是假陈述）—— 单开一条内联码，措辞只讲「路径里的 sha256 与字节不符」。
+          throw new Error(engineMsg('sync.layoutAttachmentHashMismatchInline', {
             section: sid,
             path: file.relativePath,
             hash: declaredHex,
