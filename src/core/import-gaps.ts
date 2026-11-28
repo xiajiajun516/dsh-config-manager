@@ -14,7 +14,7 @@
  *
  * 分层：只依赖 `schema/**` 的**类型**与 `core` 内的纯判据模块；零 `@deepseek-ai` 依赖。
  */
-import { BOOT_CRITICAL_RELS } from './boot-paths.ts';
+import { isBootCriticalRel, isRawRestartRel } from './boot-paths.ts';
 import { isSensitiveFileName } from './backup-plan.ts';
 import { engineMsg } from './messages-core.ts';
 import type { MsgFunc } from './messages.ts';
@@ -124,9 +124,6 @@ export interface ImportGapsInput {
 /** 会写目标、且落在 `plugins/` 下 → 内容复制了但插件仍需安装 */
 const NEEDS_INSTALL_PREFIX = 'plugins/';
 
-/** 绕过结构化通道按原样写、且必须重启才生效的启动关键文件（D4：settings/cordis.patch 走 raw 写） */
-const RAW_WRITE_RELS: readonly string[] = ['settings.yaml', 'settings.json', 'cordis.patch.yml'];
-
 function severityRank(severity: ImportGap['severity']): number {
   return severity === 'error' ? 0 : severity === 'warning' ? 1 : 2;
 }
@@ -140,8 +137,19 @@ function sortGroup(gaps: ImportGap[]): ImportGap[] {
   });
 }
 
-function isBootCriticalRawWrite(rel: string): boolean {
-  return RAW_WRITE_RELS.includes(rel);
+/**
+ * 这一项是否真的会写目标（只有真写了才允许报「按原样写入 / 需重启」）。
+ *
+ * 口径（写侧同款，两处都只认同一条判据）：`Create` 一定写；`Conflict`/`Update` 只有在
+ * **人对这一项**选过 `useImported`（`decidedBy:'item'`）时才写 —— 全局 `strategy:'replace'`
+ * 产出的 `Update` 不带 `conflict`，`adapters/extras.ts` 的 `overwriteRequested()` 会拒写。
+ *
+ * 为什么按计划项而不是执行结果判：本函数在**分析期**就被调用（`extrasGapLines` 把缺口清单
+ * 追加进 warnings），那时还没有 `executed`；结果页用的是 `ui/import-gaps-view.ts` 的镜像实现。
+ * 两边同一条口径 ⇒ 计划期的「需注意」与结果页的「没写」不会互相打脸。
+ */
+function grantsWrite(item: PlanItem): boolean {
+  return item.conflict?.resolution === 'useImported' && item.conflict?.decidedBy === 'item';
 }
 
 /**
@@ -187,21 +195,44 @@ export function buildImportGaps(input: ImportGapsInput): ImportGaps {
       continue;
     }
 
-    // 2) 启动关键文件：§3p.1 第二类已由适配器改判成普通覆盖项（`Update`），不再需要人逐条定；
-    //    仍要重启（裸写绕过 revision 通道），且结构化通道覆盖不到它的 revision。
-    if (isExtras && ref !== undefined && (item.kind === 'Create' || item.kind === 'Update')
-      && BOOT_CRITICAL_RELS.includes(ref)) {
-      needsRestart.push({
-        kind: 'needsRestart', code: 'raw-write', severity: 'warning',
-        text: msg('core.gaps.restart.rawWrite', { path: ref }), path: ref, itemId: item.id, sectionId: item.adapter,
-      });
-      if (isBootCriticalRawWrite(ref)) {
-        needsManual.push({
-          kind: 'needsManual', code: 'partial-coverage', severity: 'error',
-          text: msg('core.gaps.restart.partialCoverage', { path: ref }), path: ref, itemId: item.id, sectionId: item.adapter,
-        });
+    // 2) 可执行面 / 启动关键（§3p.1 第二类）：
+    //    a. 危险目标的**冲突**项（`severity:'error'`，本机已有且不同）；
+    //    b. 启动关键的 `Create` / `Update`。
+    //    只有**真的会写**的项才允许进 `needsRestart`（raw-write）与 `partial-coverage`：
+    //    写都没发生却报「按原样写入需重启」，就是用户可见的假话（H3；2026-11-28 对抗复现）。
+    //    没写的项一律改报一条人工项，指回决策页逐项选择。
+    if (isExtras && ref !== undefined) {
+      const dangerousConflict = item.kind === 'Conflict' && item.severity === 'error';
+      const bootCritical = isBootCriticalRel(ref);
+      const bootWriting = bootCritical && (item.kind === 'Create' || item.kind === 'Update');
+      if (dangerousConflict || bootWriting) {
+        if (item.kind === 'Create' || grantsWrite(item)) {
+          if (bootCritical) {
+            needsRestart.push({
+              kind: 'needsRestart', code: 'raw-write', severity: 'warning',
+              text: msg('core.gaps.restart.rawWrite', { path: ref }), path: ref, itemId: item.id, sectionId: item.adapter,
+            });
+          }
+          if (isRawRestartRel(ref)) {
+            needsManual.push({
+              kind: 'needsManual', code: 'partial-coverage', severity: 'error',
+              text: msg('core.gaps.restart.partialCoverage', { path: ref }), path: ref, itemId: item.id, sectionId: item.adapter,
+            });
+          }
+        } else {
+          // 未获逐项确认 = 盘面一个字节都没动：危险目标按「需逐条定」呈现，启动关键的再加一句
+          // 「未写入」口径（`Update` 来自全局 replace，本来就没有可决策项，文案仍指回逐项决策，
+          // 不另造第三套措辞）。
+          needsManual.push({
+            kind: 'needsManual', code: 'executable-surface', severity: 'error',
+            text: bootCritical
+              ? msg('core.gaps.manual.executableSurfaceUnconfirmed', { path: ref })
+              : msg('core.gaps.manual.executableSurface', { path: ref }),
+            path: ref, itemId: item.id, sectionId: item.adapter,
+          });
+        }
+        continue;
       }
-      continue;
     }
 
     // 3) 普通冲突：目标机已有内容且未覆盖（§3b：逐条带 path + sizeBytes/mtimeMs）。

@@ -26,6 +26,7 @@
  *  - 本文件不 import 任何 node 模块（纯浏览器 bundle）。
  */
 
+import type { ImportAnalysisPortResult } from '../core/executable-entries.ts';
 import type { ImportAnalysis, ImportDecisions, ImportPlan, ImportResult } from '../core/types.ts';
 import type { ExportOptions, ExportReport, ExportUnit } from '../core/types.ts';
 import type { RestorePlan, RestoreReport, SnapshotMeta } from '../core/restore.ts';
@@ -552,8 +553,8 @@ export class ConfigManagerApi {
    * `analysis.credentials`（仅 ref 名）一并回传（issue #39 Feature 2）——
    * 客户端不必自己解析 .credentials.yaml。不传 = refs 为空数组。
    */
-  async analyzeImport(zipPath: string, opts: { decryptPassword?: string } = {}): Promise<ImportAnalysis> {
-    return postJson<ImportAnalysis>(
+  async analyzeImport(zipPath: string, opts: { decryptPassword?: string } = {}): Promise<ImportAnalysisPortResult> {
+    return postJson<ImportAnalysisPortResult>(
       CONFIG_MANAGER_API.analyze,
       {
         zipPath,

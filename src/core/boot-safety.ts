@@ -161,6 +161,11 @@ export async function auditBootSafety(deps: BootSafetyDeps): Promise<BootSafetyR
   let prunedBundles: { name: string; reason: string }[] = []
 
   const profileRels = profileCriticalRels(deps.profile)
+  // 这里刻意**不折叠大小写**：本审计的口径是「这些 rel 是否真的逐字存在/可解析」，
+  // 比的是盘面字节与清单原文；折叠会把 `Settings.JSON` 当成 `settings.json` 的一份副本，
+  // 反而掩盖「大小写不同的同义文件同时存在」这件事本身。
+  // 「某 rel 是否属启动关键目标」的判定统一走 `boot-paths.ts` 的 `isBootCriticalRel()`
+  // （大小写折叠、宁严勿宽），两者用途不同，别合并（H1，2026-11-28）。
   const allRels = [...BOOT_CRITICAL_RELS, ...profileRels]
 
   // ---------- ① 插件清单：解析不到的 bundle 必须剔除（唯一自动修正项） ----------

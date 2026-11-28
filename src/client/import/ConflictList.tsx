@@ -9,6 +9,15 @@
  *   改为切分后 prefix / current / imported 各自成行、长值自动换行（见 splitConflictDetail）；
  * - 批量决策按钮置于列表顶部工具行。
  *
+ * 分组（2026-11-28，计划 §4-A4 / §1-D3/D5）：
+ * - 列表此前是计划项顺序的平铺流：几十项里要自己找「这条属于哪个分区」，而需逐项确认的
+ *   可执行面（脚本 / 启动配置 / 带 scripts 的插件清单）混在中间，既不显眼也没有自己的操作位。
+ * - 现按分区聚合（定序见 `src/ui/conflict-groups.ts`：applyOrder 分区 → unknown → danger 固定最后），
+ *   组头 = 分区名 + 计数 + 折叠开关，**默认全部展开**；可执行面组标题「包含可执行文件」。
+ * - 危险组的组内批量只作用于本组（`collector.resolveMany`），顶部整批显式带
+ *   `{ includePerItem: true }` 才覆盖危险项 —— 两档作用面文案各自带范围，避免读成同一个动作。
+ * - 其它分区组不给组内批量按钮：5 组 ×2 个按钮会成为噪声，逐项选边才是这些分区的主路径。
+ *
  * 注意：不提供 "Review（稍后决定）" 选项——Review 会被收集器计为
  * unresolved，导致「下一步」永远禁用（死路）。要么决策，要么不进入本步。
  *
@@ -22,10 +31,16 @@
  */
 import { useState } from 'react'
 import { ConflictCollector } from '../../ui/conflict-view.ts'
+import { groupConflictViews, pendingConflictCount } from '../../ui/conflict-groups.ts'
+import type { ConflictGroupKey } from '../../ui/conflict-groups.ts'
 import type { ItemResolution } from '../../core/types.ts'
 import type { TranslateNS } from '../client-types.ts'
+import { BOOT_CRITICAL_RELS } from '../../core/boot-paths.ts'
 import { redact } from '../../security/redaction.ts'
 import { Banner, Button, Chip } from '../common/ui.tsx'
+import { Collapse } from '../common/Motion.tsx'
+import { ExpandChevron } from '../common/Icon.tsx'
+import { sectionLabel } from '../common/section-labels.ts'
 import css from '../config-manager.module.css'
 
 export interface ConflictListProps {
@@ -74,39 +89,66 @@ function splitConflictDetail(detail: string): { prefix: string | null; current: 
 }
 
 /** 批量决策全部冲突项（keepCurrent / useImported；下沉到 ConflictCollector.resolveAll 纯函数，
- *  组件只做装配 + tick/onChanged 通知；与逐项逻辑一致地更新 UI） */
+ *  组件只做装配 + tick/onChanged 通知；与逐项逻辑一致地更新 UI）。
+ *
+ *  `includePerItem: true` 让整批**也**覆盖需逐项确认的危险目标（用户 2026-11-28 拍板：危险目标
+ *  自本日起恢复为可决策项，顶部「全部使用备份」在用户明确点击时一并写入，写出的仍是逐项决议
+ *  `decidedBy:'item'`，不走 `strategy:'replace'` 的隐式放行）。 */
 function resolveAll(
   collector: ConflictCollector,
   resolution: Extract<ItemResolution, 'keepCurrent' | 'useImported'>,
   setTick: (fn: (v: number) => number) => void,
   onChanged: () => void,
 ): void {
-  collector.resolveAll(resolution)
+  collector.resolveAll(resolution, { includePerItem: true })
   setTick((v) => v + 1)
   onChanged()
+}
+
+/** 组内批量：只作用于给定 id（`ConflictCollector.resolveMany` 返回实际决策数，未知 id 忽略） */
+function resolveGroup(
+  collector: ConflictCollector,
+  ids: readonly string[],
+  resolution: Extract<ItemResolution, 'keepCurrent' | 'useImported'>,
+  setTick: (fn: (v: number) => number) => void,
+  onChanged: () => void,
+): void {
+  collector.resolveMany(ids, resolution)
+  setTick((v) => v + 1)
+  onChanged()
+}
+
+/** 组头显示名：danger / unknown 走专用字典键，其余分区走单一映射 `sectionLabel`（UI-08） */
+function groupTitle(key: ConflictGroupKey, t: TranslateNS<'config-manager'>): string {
+  if (key === 'danger') return t('import.conflicts.group.danger')
+  if (key === 'unknown') return t('import.conflicts.group.unknown')
+  return sectionLabel(key, t)
 }
 
 /** 冲突项决策列表（选边卡片） */
 export function ConflictList({ collector, t, onChanged }: ConflictListProps) {
   const [tick, setTick] = useState(0)
+  // 折叠态按分组键记录：**默认展开**（缺省 = 展开，只有显式收起才写入 true），所以新增分区
+  // 不会因为漏配初值而默认收起。危险组同样可折叠——它固定最后，不该是不可动的特殊块。
+  const [collapsed, setCollapsed] = useState<Partial<Record<ConflictGroupKey, boolean>>>({})
   const items = collector.viewItems()
   const unresolved = collector.unresolved().length
-  // 批量按钮的作用面：`severity:'error'` 的危险目标永不进批量（计划 §3p.1 / R17-1）——
-  // 只有它们时按钮必须禁用，否则点了「全部使用备份」也没有任何一项被决策（静默空转）。
-  const batchable = collector.batchEligible.length > 0
+  const groups = groupConflictViews(items)
 
   return (
     <div className={css.conflictList}>
       {unresolved > 0 && <Banner kind="warn">{t('import.conflicts.unresolved', { count: String(unresolved) })}</Banner>}
 
-      {/* 批量决策按钮（无冲突项时禁用；均为次操作——覆盖性决策不诱导，逐项选边为主）。
+      {/* 整批决策按钮（无冲突项时禁用；均为次操作——覆盖性决策不诱导，逐项选边为主）。
           同一行左对齐、不换行（设计稿 T-02c ④；用户 2026-11-14 明确要求）：两条整批决策是并列的
-          同一档动作，横排成一组；折行会让第二条变成视觉上的次级项。 */}
+          同一档动作，横排成一组；折行会让第二条变成视觉上的次级项。
+          作用面 = 全部冲突项（含危险目标），故禁用判据只看「有没有项」——旧 `batchEligible`
+          判据会让「只剩危险项」时按钮灰掉，而危险项恰恰最需要这两个按钮。 */}
       <div className={css.conflictBulk}>
         <Button
           variant="ghost"
           size="sm"
-          disabled={!batchable}
+          disabled={items.length === 0}
           onClick={() => { resolveAll(collector, 'keepCurrent', setTick, onChanged) }}
         >
           {t('import.conflicts.keepCurrentAll')}
@@ -114,70 +156,131 @@ export function ConflictList({ collector, t, onChanged }: ConflictListProps) {
         <Button
           variant="ghost"
           size="sm"
-          disabled={!batchable}
+          disabled={items.length === 0}
           onClick={() => { resolveAll(collector, 'useImported', setTick, onChanged) }}
         >
           {t('import.conflicts.useImportedAll')}
         </Button>
       </div>
 
-      {items.map((view) => {
-        const item = view.item
-        /**
-         * 安全不变量（AGENTS.md UI 硬性规则 7 / DESIGN.md §7）：**展示文本渲染前必须过 redact()**。
-         * 冲突项的 description / detail 由宿主按计划项拼装，可能含**未脱敏的本地明文配置值**
-         * （实测：MCP 的 env / headers 会被原样回传，如 env.MCP_TOKEN、headers.Authorization；
-         * detail 由 settings/providers/mcp/workspaces 适配器拼接、analyzeImport 结果直接回传浏览器，
-         * 全仓没有 plan 级脱敏）—— UI 是最后一道闸门，这里必须自己兜住。
-         */
-        const safeDescription = redact(item.description)
-        // 先整体脱敏再切分：切分只依赖 `current=` / ` imported=` 字面标记，脱敏只替换值，互不干扰
-        const detail = item.detail !== undefined && item.detail !== ''
-          ? splitConflictDetail(redact(item.detail))
-          : null
+      {groups.map((group) => {
+        const open = collapsed[group.key] !== true
+        const bodyId = `conflict-group-${group.key}`
+        // 组内未决数（口径 = collector.unresolved）：收起后仍要能看出这组还有几项没定 ——
+        // 组头是本组唯一的常驻摘要（DESIGN.md §6「收起后仍读得懂的摘要」），逐项的行在折叠体里。
+        const pending = pendingConflictCount(group.items)
         return (
-          <div key={item.id} className={css.conflictItem}>
-            <div className={css.conflictHead}>
-              <Chip>{item.adapter}</Chip>
-              <span className={`${css.conflictId} ${css.mono}`} title={safeDescription}>{safeDescription}</span>
-              {item.severity === 'error' && <span className={css.severityError}>{t('import.conflicts.severityError')}</span>}
-            </div>
-            {detail !== null && (
-              <div className={css.conflictDetail}>
-                {detail.prefix !== null && <div className={css.conflictPrefix}>{detail.prefix}</div>}
-                <div className={css.conflictLine}>
-                  <span className={css.conflictLineLabel}>{t('import.conflicts.detailCurrent')}</span>
-                  <span className={css.conflictLineValue}>{detail.current}</span>
-                </div>
-                {detail.imported !== null && (
-                  <div className={css.conflictLine}>
-                    <span className={css.conflictLineLabel}>{t('import.conflicts.detailImported')}</span>
-                    <span className={css.conflictLineValue}>{detail.imported}</span>
-                  </div>
+          <section
+            key={group.key}
+            className={group.danger ? `${css.conflictGroup} ${css.conflictGroupDanger}` : css.conflictGroup}
+          >
+            <div className={css.conflictGroupHead}>
+              <button
+                type="button"
+                className={css.conflictGroupToggle}
+                aria-expanded={open}
+                aria-controls={bodyId}
+                onClick={() => { setCollapsed((prev) => ({ ...prev, [group.key]: open })) }}
+              >
+                <ExpandChevron open={open} size={14} />
+                <span className={css.conflictGroupTitle}>{groupTitle(group.key, t)}</span>
+                <span className={css.conflictGroupCount}>{group.items.length}</span>
+                {pending > 0 && (
+                  <span className={css.conflictGroupPending}>{t('import.conflicts.group.pending', { count: String(pending) })}</span>
                 )}
-              </div>
-            )}
-            <div className={css.conflictChoices} role="radiogroup" aria-label={safeDescription}>
-              {RESOLUTION_OPTIONS.map((opt) => {
-                const selected = view.resolution === opt.value
-                return (
-                  <label key={opt.value} className={css.choiceCard} data-selected={selected ? '' : undefined}>
-                    <input
-                      type="radio"
-                      name={`conflict-${item.id}`}
-                      checked={selected}
-                      onChange={() => {
-                        collector.resolve(item.id, opt.value)
-                        setTick((v) => v + 1)
-                        onChanged()
-                      }}
-                    />
-                    <span className={css.choiceTitle}>{t(opt.key as 'import.conflicts.keepCurrent' | 'import.conflicts.useImported')}</span>
-                  </label>
-                )
-              })}
+              </button>
+              {group.danger && (
+                <div className={css.conflictGroupBulk}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      resolveGroup(collector, group.items.map((v) => v.item.id), 'keepCurrent', setTick, onChanged)
+                    }}
+                  >
+                    {t('import.conflicts.group.keepCurrentAll')}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      resolveGroup(collector, group.items.map((v) => v.item.id), 'useImported', setTick, onChanged)
+                    }}
+                  >
+                    {t('import.conflicts.group.useImportedAll')}
+                  </Button>
+                </div>
+              )}
             </div>
-          </div>
+            <Collapse open={open} id={bodyId}>
+              <div className={css.conflictGroupBody}>
+                {group.items.map((view) => {
+                  const item = view.item
+                  /**
+                   * 安全不变量（AGENTS.md UI 硬性规则 7 / DESIGN.md §7）：**展示文本渲染前必须过 redact()**。
+                   * 冲突项的 description / detail 由宿主按计划项拼装，可能含**未脱敏的本地明文配置值**
+                   * （实测：MCP 的 env / headers 会被原样回传，如 env.MCP_TOKEN、headers.Authorization；
+                   * detail 由 settings/providers/mcp/workspaces 适配器拼接、analyzeImport 结果直接回传浏览器，
+                   * 全仓没有 plan 级脱敏）—— UI 是最后一道闸门，这里必须自己兜住。
+                   */
+                  const safeDescription = redact(item.description)
+                  // 先整体脱敏再切分：切分只依赖 `current=` / ` imported=` 字面标记，脱敏只替换值，互不干扰
+                  const detail = item.detail !== undefined && item.detail !== ''
+                    ? splitConflictDetail(redact(item.detail))
+                    : null
+                  // 启动关键：写它会改变下次启动行为（boot-critical 启动配置）。只在危险组里标。
+                  const bootCritical = group.danger
+                    && item.target?.ref !== undefined
+                    && BOOT_CRITICAL_RELS.includes(item.target.ref)
+                  return (
+                    <div key={item.id} className={css.conflictItem}>
+                      <div className={css.conflictHead}>
+                        <Chip>{item.adapter}</Chip>
+                        <span className={`${css.conflictId} ${css.mono}`} title={safeDescription}>{safeDescription}</span>
+                        {item.severity === 'error' && <span className={css.severityError}>{t('import.conflicts.severityError')}</span>}
+                        {bootCritical && <span className={css.conflictBoot}>{t('import.extras.danger.bootCritical')}</span>}
+                      </div>
+                      {detail !== null && (
+                        <div className={css.conflictDetail}>
+                          {detail.prefix !== null && <div className={css.conflictPrefix}>{detail.prefix}</div>}
+                          <div className={css.conflictLine}>
+                            <span className={css.conflictLineLabel}>{t('import.conflicts.detailCurrent')}</span>
+                            <span className={css.conflictLineValue}>{detail.current}</span>
+                          </div>
+                          {detail.imported !== null && (
+                            <div className={css.conflictLine}>
+                              <span className={css.conflictLineLabel}>{t('import.conflicts.detailImported')}</span>
+                              <span className={css.conflictLineValue}>{detail.imported}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      <div className={css.conflictChoices} role="radiogroup" aria-label={safeDescription}>
+                        {RESOLUTION_OPTIONS.map((opt) => {
+                          const selected = view.resolution === opt.value
+                          return (
+                            <label key={opt.value} className={css.choiceCard} data-selected={selected ? '' : undefined}>
+                              <input
+                                type="radio"
+                                name={`conflict-${item.id}`}
+                                checked={selected}
+                                onChange={() => {
+                                  collector.resolve(item.id, opt.value)
+                                  setTick((v) => v + 1)
+                                  onChanged()
+                                }}
+                              />
+                              <span className={css.choiceTitle}>{t(opt.key as 'import.conflicts.keepCurrent' | 'import.conflicts.useImported')}</span>
+                            </label>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </Collapse>
+          </section>
         )
       })}
       {items.length === 0 && <div className={css.empty}>{t('import.conflicts.empty')}</div>}

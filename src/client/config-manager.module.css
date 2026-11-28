@@ -4741,6 +4741,102 @@ body {
   flex: none;
 }
 
+/* —— 决策页分组（T3，2026-11-28）——
+   为什么分组成块而不是给平铺列表加分隔线：一次导入几十条冲突时，用户真正要判断的是「这个
+   分区整体怎么办」，而平铺流把分区信息压成一个 Chip，读一屏也建立不起分区边界。分组后组头
+   = 分区名 + 计数 + 折叠开关；可执行面单独成组并固定最后（定序见 `src/ui/conflict-groups.ts`）。
+   折叠体 padding 挂在内层 `.conflictGroupBody`：Collapse 的 0fr 收缩靠 `.collapseInner` 裁剪，
+   padding 若落在 Collapse 元素上，收起态仍会留一条 12px 空带。 */
+.conflictGroup {
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-1);
+  overflow: hidden;
+}
+
+/* 危险组（可执行面）用与冲突卡片同族的 warn 描边：它是需要人逐项看的那一组。 */
+.conflictGroupDanger {
+  border-color: color-mix(in srgb, var(--cm-warn) 35%, transparent);
+}
+
+.conflictGroupHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+/* 标题即开关：整行可点（命中面 = 组头文字区）；组内批量按钮留在同一行右侧，不参与折叠。 */
+.conflictGroupToggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cm-text-1);
+  font-size: var(--cm-fs-base);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.conflictGroupToggle:hover {
+  color: var(--cm-accent);
+}
+
+.conflictGroupTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 计数与标题同行：折叠后这是该组唯一可见的量化信息。 */
+.conflictGroupCount {
+  flex: none;
+  color: var(--cm-text-3);
+  font-size: var(--cm-fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 组内未决数（0 时不渲染）：用 warn 色把「这组还有事没做完」从计数里分出来。 */
+.conflictGroupPending {
+  flex: none;
+  color: var(--cm-warn-label);
+  font-size: var(--cm-fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.conflictGroupBulk {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.conflictGroupBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 12px;
+}
+
+/* 启动关键徽章：与「错误」并列但不抢红色（错误 = 待决策；它 = 该决策的后果）。 */
+.conflictBoot {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--cm-warn) 45%, transparent);
+  border-radius: var(--cm-r-pill);
+  color: var(--cm-warn-label);
+  font-size: var(--cm-fs-meta);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
 .conflictItem {
   border: 1px solid color-mix(in srgb, var(--cm-warn) 35%, transparent);
   border-radius: var(--cm-r-3);
@@ -5798,6 +5894,78 @@ body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 0;
+}
+
+/* —— 分析页「备份包含可执行文件」清单（T2）——
+   为什么整块限高内滚：实测 114 个条目的备份会把这一块撑成三屏，把下方的路径映射/密钥/冲突
+   全挤到首屏之外。标题行本身承载那句安全说明，所以**折叠态**下用户仍然看得到
+   「本插件不会执行它」——安全文案不允许只活在折叠体里（DESIGN §7 KEEP 类）。 */
+.executablesBlock {
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-1);
+}
+
+/* 标题即开关：整行可点，命中面比单独一个 chevron 大得多（清单本体是长路径，不是导航）。 */
+.executablesHead {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-sp-2);
+  width: 100%;
+  padding: var(--cm-sp-2) var(--cm-sp-3);
+  border: 0;
+  background: none;
+  color: var(--cm-text-2);
+  font-size: var(--cm-fs-meta);
+  text-align: left;
+  cursor: pointer;
+}
+
+.executablesHead:hover {
+  color: var(--cm-text-1);
+}
+
+.executablesTitle {
+  font-weight: 600;
+}
+
+/* 总数与标题同行：折叠时唯一可见的量化信息（展开后各组另有小计数）。 */
+.executablesCount {
+  color: var(--cm-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.executablesScroll {
+  overflow: auto;
+  max-height: 220px;
+  padding: 0 var(--cm-sp-3) var(--cm-sp-3);
+}
+
+.executablesGroup {
+  margin-top: var(--cm-sp-3);
+}
+
+.executablesGroup:first-child {
+  margin-top: 0;
+}
+
+.executablesGroupHead {
+  display: flex;
+  align-items: baseline;
+  gap: var(--cm-sp-2);
+  color: var(--cm-text-3);
+  font-size: var(--cm-fs-meta);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* 组内只列路径（等宽在 .mono 上），长路径折行而不是横向撑出滚动条 ——
+   这一块的横向滚动条会和纵向滚动条互相挤占，长 node_modules 路径实测必然触发。 */
+.executablesPath {
+  padding-left: var(--cm-sp-3);
+  color: var(--cm-text-2);
+  font-size: var(--cm-fs-table);
+  overflow-wrap: anywhere;
 }
 
 /* ================================================================ §10-13 过渡页样式（逐页重建时替换/细化） */

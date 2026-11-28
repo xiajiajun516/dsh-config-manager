@@ -81,10 +81,10 @@ test('conflict-view: resolveAll 支持 useImported 且结果可逐项覆写', ()
   assert.equal(c.hasUnresolved, false);
 });
 
-test('conflict-view: severity:error 项不进批量（旧计划的危险目标由归一函数处理）', () => {
-  // R17-1 的 P0：一次「全部使用备份」不得整文件替换 cordis.patch.yml / 启动关键文件。
-  // 2026-11-27 起宿主不再产出这类项（危险目标降级成 Update/warning），旧计划由
-  // normalizeLegacyDangerItems() 归一；这里钉住「万一还有 error 项，批量不碰它」。
+test('conflict-view: severity:error 项默认不进批量，includePerItem 才覆盖（2026-11-28 拍板）', () => {
+  // R17-1 的 P0：一次「全部使用备份」不得**默认**整文件替换 cordis.patch.yml / 启动关键文件。
+  // 2026-11-28 起危险目标重新是可决策的 Conflict（决策页单独成组、逐项选边）：
+  // 默认批量仍只作用普通冲突；顶部「全部…」按钮显式传 includePerItem:true 才连危险目标一起决策。
   const plan = makePlan({
     items: [
       makePlanItem({ id: 'extras:cordis.patch.yml', kind: 'Conflict', adapter: 'extras', severity: 'error', description: '启动补丁与目标不同' }),
@@ -95,20 +95,41 @@ test('conflict-view: severity:error 项不进批量（旧计划的危险目标�
   assert.equal(c.conflicts.length, 2);
   assert.deepEqual(c.batchEligible.map((i) => i.id), ['settings:b']);
 
-  // 批量只作用于普通冲突；危险目标保持未决
+  // 默认作用面只含普通冲突；危险目标保持未决
   assert.equal(c.resolveAll('useImported'), 1);
   assert.equal(c.toResolutions()['settings:b'], 'useImported');
   assert.equal(c.toResolutions()['extras:cordis.patch.yml'], undefined);
   assert.equal(c.hasUnresolved, true);
 
-  // 逐项仍可选边（用户在 ConfirmDialog 里明确确认）
-  assert.equal(c.resolve('extras:cordis.patch.yml', 'useImported'), true);
-  assert.equal(c.toResolutions()['extras:cordis.patch.yml'], 'useImported');
+  // 显式 includePerItem：全部冲突项一次决策（写入仍按逐项 resolution）
+  const all = new ConflictCollector(plan);
+  assert.equal(all.resolveAll('useImported', { includePerItem: true }), 2);
+  assert.equal(all.toResolutions()['extras:cordis.patch.yml'], 'useImported');
+  assert.equal(all.hasUnresolved, false);
 
-  // 视图必须能看出「这一行只许逐项确认」
+  // 视图仍标记「这一行需单独确认」（决策页据此分到 danger 组）
   const view = new ConflictCollector(plan).viewItems();
   assert.equal(view.find((v) => v.item.id === 'extras:cordis.patch.yml')?.requiresPerItem, true);
   assert.equal(view.find((v) => v.item.id === 'settings:b')?.requiresPerItem, false);
+});
+
+test('conflict-view: resolveMany 只作用给定 id（组内批量），未知/重复 id 不计', () => {
+  const c = new ConflictCollector(conflictPlan());
+  assert.equal(c.resolveMany(['settings:a', 'nope', 'settings:a'], 'useImported'), 1, '未知与重复 id 不计入');
+  assert.equal(c.decisionOf('settings:a'), 'useImported');
+  assert.equal(c.decisionOf('settings:b'), null, '未点名的项不动');
+
+  // 危险组组内批量：只作用本组，普通分区保持未决
+  const mixed = new ConflictCollector(makePlan({
+    items: [
+      makePlanItem({ id: 'extras:cordis.patch.yml', kind: 'Conflict', adapter: 'extras', severity: 'error', description: '启动补丁不同' }),
+      makePlanItem({ id: 'extras:run.sh', kind: 'Conflict', adapter: 'extras', severity: 'error', description: '脚本不同' }),
+      makePlanItem({ id: 'settings:b', kind: 'Conflict', description: '设置 b 与目标不同' }),
+    ],
+  }));
+  assert.equal(mixed.resolveMany(['extras:cordis.patch.yml', 'extras:run.sh'], 'keepCurrent'), 2);
+  assert.deepEqual(mixed.toResolutions(), { 'extras:cordis.patch.yml': 'keepCurrent', 'extras:run.sh': 'keepCurrent' });
+  assert.equal(mixed.hasUnresolved, true);
 });
 
 test('conflict-view: 批量决策与逐项决策结果一致（UI 语义回归）', () => {

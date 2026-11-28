@@ -40,6 +40,12 @@ import { readFileChunked } from '../utils/fs-read-large.ts';
 // 依次产出 analysis 与 plan，而本文件受 1400 行体量棘轮约束 —— 依赖方向单行：analyzer → analyzer-plan。
 import { buildPlanFromAnalyzed } from './analyzer-plan.ts';
 import { toIneffectiveItems } from './analyzer-ineffective.ts';
+// 可执行文件清单（§19.6）：扩展名表与分区归属的单一来源，规则与理由见该模块文件头。
+import {
+  executableEntriesOf,
+  type ImportAnalysisWithExecutables,
+  type ImportResultWithExecutables,
+} from './executable-entries.ts';
 import { extractSectionsMerged, readChecksumsTable } from './analyzer-integrity.ts';
 import type { EntryByteTap } from './analyzer-integrity.ts';
 import { createConsultTextScan } from './consult-text-scan.ts';
@@ -80,9 +86,6 @@ const APPLY_PHASE: Partial<Record<SectionId, 0 | 1 | 2 | 3>> = {
 export const APPLY_ORDER: readonly SectionId[] = [...SECTION_IDS].sort(
   (a, b) => (APPLY_PHASE[a] ?? 0) - (APPLY_PHASE[b] ?? 0),
 );
-
-/** ZIP 内可执行文件扩展名黑名单（§19.6：只警告，本插件不执行任何脚本） */
-const EXECUTABLE_EXTENSIONS = new Set(['.exe', '.bat', '.cmd', '.sh', '.ps1', '.dll', '.so', '.dylib', '.bin', '.jar']);
 
 /** 已知外部依赖（MCP command 检测用，§15） */
 const KNOWN_DEPENDENCIES = new Set([
@@ -300,13 +303,8 @@ export class Analyzer {
       migrationWarnings.push(...migrated.warnings);
     }
 
-    // 6. 扫描：可执行文件条目 → 警告（不执行）
-    for (const name of archive.names()) {
-      const ext = name.slice(name.lastIndexOf('.')).toLowerCase();
-      if (EXECUTABLE_EXTENSIONS.has(ext)) {
-        zipWarnings.push(this.msg('import.executableWarning', { name }));
-      }
-    }
+    // 6. 可执行文件条目（§19.6）**不再逐条生成警告文案**：改由 core/executable-entries.ts 收集成
+    //    结构化清单（界面默认折叠、按分区分组），一包 100+ 个 node.exe 因此只占一行标题。
 
     const bundle: Bundle = { archive, manifest, checksums, zipWarnings, migrationWarnings };
     // 身份读得到才入实例缓存（与跨请求缓存同一判据：不拿未知身份签结果）。
@@ -465,7 +463,7 @@ export class Analyzer {
   async analyzeImport(
     zipPath: string,
     opts: { decryptedCredentials?: Map<string, string> } = {},
-  ): Promise<ImportAnalysis> {
+  ): Promise<ImportAnalysisWithExecutables> {
     const bundle = await this.loadBundle(zipPath, 'reuse');
     const analyzed = await this.analyzeBundle(bundle);
     // FC-05 的接线记号：adapterIssues 一律记进 **errors**（不是 warnings、更不是静默）。
@@ -532,8 +530,10 @@ export class Analyzer {
     analyzed: AnalyzedBundle,
     opts: { decryptedCredentials?: Map<string, string> },
     errors: string[],
-  ): Promise<ImportAnalysis> {
+  ): Promise<ImportAnalysisWithExecutables> {
     const { manifest } = bundle;
+    // 可执行文件清单（§19.6）：与 warnings 同源，但只作为结构化字段回传（不逐条生成整句）。
+    const executableEntries = executableEntriesOf(bundle.archive.names());
 
     // SEC-05：未覆盖条目（表外 + 校验表缺失时的全部文件分区条目）≠ 被篡改 —— 逐条 Error 已保证零写入，
     // 不再把整包判死。全仓只此一条 warning（RV1-F11：与 scanArchiveIntegrity 的 import.extraEntries 合并）；
@@ -632,6 +632,7 @@ export class Analyzer {
       valid: errors.length === 0,
       errors,
       warnings,
+      executableEntries,
       compatibility,
       compatibilityReasons: compatReasons,
       source: {
@@ -751,7 +752,7 @@ export class Analyzer {
        */
       bootSafetyAudit?: () => Promise<BootSafetyReport>;
     } = {},
-  ): Promise<ImportResult> {
+  ): Promise<ImportResultWithExecutables> {
     // 写盘入口一律 refresh：**不复用**跨请求缓存，绝不能拿「几分钟前校验过」的结果去改用户数据
     // （校验通过之后、真正写盘之前归档被换掉，是这条路径必须自己关掉的窗口）。
     const bundle = await this.loadBundle(zipPath, 'refresh');
@@ -842,6 +843,8 @@ export class Analyzer {
       const executed: ExecutedItem[] = [];
       const warnings: string[] = [...analyzed.zipWarnings, ...bundle.migrationWarnings, ...analyzed.sectionWarnings];
       warnings.push(...this.secretsPayloadWarnings(bundle.manifest, opts.decryptedCredentials));
+      // 可执行文件清单（§19.6）：与 /analyze 同口径；回滚/未确认分支不产出该字段 ⇒ 类型里可选。
+      const executableEntries = executableEntriesOf(analyzed.archive.names());
       let needsRestart = plan.needsRestart;
       let anyFailed = false;
       /** 用户终止已在**安全点**生效（项边界；当前项已完整结束）。 */
@@ -982,7 +985,7 @@ export class Analyzer {
             }];
           }
           for (const result of finalized) {
-            const status: ExecutedItem['status'] = result.ok ? 'ok' : result.warning === true ? 'warning' : 'failed';
+            const status: ExecutedItem['status'] = result.warning === true ? 'warning' : (result.ok ? 'ok' : 'failed');
             executed.push({
               itemId: `${adapterId}:finalize`,
               status,
@@ -1022,7 +1025,7 @@ export class Analyzer {
             }];
           }
           for (const result of finalized) {
-            const status: ExecutedItem['status'] = result.ok ? 'ok' : result.warning === true ? 'warning' : 'failed';
+            const status: ExecutedItem['status'] = result.warning === true ? 'warning' : (result.ok ? 'ok' : 'failed');
             executed.push({
               itemId: adapterId + ':finalizeImport',
               status,
@@ -1186,6 +1189,7 @@ export class Analyzer {
         needsRestart,
         missingSecrets,
         warnings,
+        executableEntries,
         rollback: null,
         snapshotId: snapshot.id,
         executedSectionIds: sectionOfItem, // 需求 2：executed 的 itemId → 分区（含 finalize 项）；引擎据此判「哪块写了又失败」
@@ -1348,7 +1352,10 @@ export class Analyzer {
     onLog?.(`▶ ${item.id}`);
     try {
       const result: ApplyResult = await adapter.applyItem(item, ctx);
-      const status = result.ok ? 'ok' : (result.warning === true ? 'warning' : 'failed');
+      // `warning` 先判。不变量：`ok:true + warning:true` = 目标**未按备份写入或只写了一部分**（危险目标
+      // 未获逐项确认 / 缺省跳过已有文件 / 密钥字段保留本机）；先看 `ok` 会把它记成已应用（H3）。
+      // 适配器若**已完整写入**，备注只放 `message`，不要置 `warning`（否则会进「未生效」名单，B-01）。
+      const status = result.warning === true ? 'warning' : (result.ok ? 'ok' : 'failed');
       onLog?.(`${status === 'ok' ? '✓' : status === 'warning' ? '⚠' : '✗'} ${item.id}`);
       return {
         executed: { itemId: item.id, status, message: result.message, ...(result.category === undefined ? {} : { category: result.category }) },

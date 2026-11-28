@@ -38,6 +38,7 @@ import { Button, Card, Checkbox, SectionTitle } from '../common/ui.tsx'
 import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
 import { toast } from '../common/toast-store.ts'
 import { redact } from '../../security/redaction.ts'
+import { beginFlight, isInFlight, useFlightDetail } from '../in-flight.ts'
 import { githubPollMessage } from '../sync/sync-view.ts'
 import { readDisclaimerDismissed, writeDisclaimerDismissed } from './disclaimer.ts'
 import type { DisclaimerKey } from './disclaimer.ts'
@@ -134,8 +135,14 @@ export function MyConfigsView({
   const listingPollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** 删除确认弹窗目标条目 id（受控：MarketPanel 经 runStore 持有，切 tab/刷新不丢；null = 无确认中的删除） */
   const confirmDeleteId = myConfirmDeleteId
-  /** 正在删除的条目 id（行级 spinner + 防重复点击） */
-  const [deletingId, setDeletingId] = useState<string | null>(null)
+  /**
+   * 正在删除的条目 id（行级 spinner + 防重复点击）。
+   *
+   * 走 `in-flight` 而不是本地 `useState`：切页 = 卸载整棵页面，`/me/delete` 仍会在宿主侧跑完
+   * （同步删索引 + 文件，已收录还会提下架 PR）。本地态一丢，切回来 spinner 消失、闸门失效，
+   * 用户再点同一行就是第二份删除请求。载荷（条目 id）让重挂载后的行级 spinner 落回同一条目。
+   */
+  const deletingId = useFlightDetail('market.delete')
   /** 装回本地状态（受控：切片来自 runStore；瞬态 importing 本地重建） */
   const [install, setInstall] = useState<MyInstallState | null>(() => restoreMyInstall(myInstall))
   /** 最近一次 install 全量（commitInstall 读最新值，避免闭包过期） */
@@ -569,9 +576,11 @@ export function MyConfigsView({
 
   /** 删除：调 /me/delete（同步删本地索引+文件；已收录自动后台提下架 PR）→ 刷新列表 */
   const runDelete = async (entry: MyItemEntry): Promise<void> => {
-    if (deletingId !== null) return
-    setDeletingId(entry.id)
+    // 闸门同步读跨挂载 store：本地 state 在切页卸载后就没了，挡不住「切回来再点一次」
+    if (isInFlight('market.delete')) return
     onMyConfirmDeleteChange(null)
+    // 载荷 = 条目 id：重挂载后行级 spinner / 禁用仍落回同一条目
+    const endDelete = beginFlight('market.delete', entry.id)
     try {
       const result = await meApi.meDelete(entry.id)
       if (result.ok) {
@@ -590,7 +599,8 @@ export function MyConfigsView({
       // R-14：删除请求失败 → 全局 Toast
       toast.error(redact(err instanceof Error ? err.message : String(err)))
     } finally {
-      setDeletingId(null)
+      // 无条件收尾（不夹在挂载守卫里）：离页那次也必须把在途标记放掉，否则切回来永远转圈
+      endDelete()
     }
   }
 

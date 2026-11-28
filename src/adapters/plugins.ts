@@ -1265,6 +1265,14 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
     ]);
     // 一次写入可能同时命中多件事（被降级 + 保留/清空了密钥字段），**必须并列报**：
     // 早退会让 #136 A 的安全告警静默消失，用户以为导入已经覆盖了密钥值。
+    //
+    // 三类备注各自的**落盘事实**（决定要不要置 `warning`；判据见 `core/analyzer.ts` 的 applyOne）：
+    //  · `downgraded` → 门面把 insert 改写成顶层覆盖行，**已写成功**（issue #144），只是形状变了；
+    //  · `cleared`    → 逐项确认后清掉密钥字段，**已写成功**（用户要的就是这个结果）；
+    //  · `kept`       → 密钥字段保留本机明文，**只写了一部分**（这一行没按备份写全）。
+    // 因此只有 `kept` 走 `warning:true`（= 未生效）；前两者只把备注放 `message`。把
+    // `downgraded` / `cleared` 并回 warning 会把「已写成功」显示成「未生效」（同步页 Badge、
+    // 结果页 problems、市场复核 okCount 都会少算）—— 别为了「多报一句」把语义并回去。
     const notes: string[] = [];
     if (outcome.downgraded.length > 0) {
       // issue #144 兜底：门面发现该 id 已被别的层提供、把 insert 降级成覆盖行 → 说明实际写了哪种形状
@@ -1278,7 +1286,13 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
     if (guard.cleared.length > 0) {
       notes.push(msg('adapter.patchSecretsCleared', { ref: item.id, paths: guard.cleared.join(', ') }));
     }
-    if (notes.length > 0) return { ok: true, warning: true, needsRestart: true, message: notes.join(msg('adapter.patchNotesJoin')) };
+    if (notes.length > 0) {
+      const message = notes.join(msg('adapter.patchNotesJoin'));
+      // 不变量（analyzer.applyOne）：`ok:true + warning:true` = 目标未按备份写入或只写了一部分。
+      return guard.kept.length > 0
+        ? { ok: true, warning: true, needsRestart: true, message }
+        : { ok: true, needsRestart: true, message };
+    }
     return { ok: true, needsRestart: true, message: msg('adapter.patchWritten', { ref }) };
   }
 

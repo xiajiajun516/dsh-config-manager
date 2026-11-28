@@ -3,17 +3,13 @@
  *
  * 判据：
  *  - `kind:'Error'` 只进只读面，且不提供任何可写开关（本模块不返回可写载体）；
- *  - 旧计划里 extras 的危险目标（`Conflict` + `severity:'error'`）由 `normalizeLegacyDangerItems()`
- *    就地归一成普通覆盖项 —— 冲突页不再要求逐项确认（2026-11-27 用户裁决，宿主侧同步降级）；
- *  - 归一只碰 extras 的危险目标：敏感文件名（`kind:'Error'`）与其它分区必须保持原样。
+ *  - 危险目标（`Conflict` + `severity:'error'`）**留在可写面**：本模块不降级、不改判，
+ *    由决策页单独成组逐项选边（2026-11-28 恢复；降级函数 `normalizeLegacyDangerItems()` 已删）；
+ *  - 敏感文件名（`kind:'Error'`）与其它分区必须原样通过。
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  normalizeLegacyDangerItems,
-  readOnlyItemText,
-  readOnlyPlanItems,
-} from './import-extras-view.ts'
+import { readOnlyItemText, readOnlyPlanItems } from './import-extras-view.ts'
 import type { ImportPlan, PlanItem } from '../core/types.ts'
 
 function item(over: Partial<PlanItem> & { id: string }): PlanItem {
@@ -56,48 +52,19 @@ test('只读面：Error 项按「结构 / 敏感」分桶，非 extras 一律结
   assert.equal(views[1]!.path, '.ssh/id_rsa')
 })
 
-test('只读面不随 Conflict / Create 变化（它们是可写面，不能混进来）', () => {
+test('只读面不随 Conflict / Create 变化（危险目标留在可写面，不混进来）', () => {
   const views = readOnlyPlanItems(fixture)
   assert.equal(views.some((v) => v.itemId === 'e:env'), false)
   assert.equal(views.some((v) => v.itemId === 'c:create'), false)
-})
-
-test('旧计划归一：extras 的 Conflict+error 变 Update+warning，冲突决议被摘掉', () => {
-  const out = normalizeLegacyDangerItems(fixture)
-  const byId = new Map(out.items.map((i) => [i.id, i]))
-  for (const id of ['e:env', 'e:agents', 'e:no-ref']) {
-    const view = byId.get(id)!
-    assert.equal(view.kind, 'Update', id + ' 应改判覆盖')
-    assert.equal(view.severity, 'warning', id + ' 应只标警示')
-    assert.equal(view.conflict, undefined, id + ' 不应再带冲突决议')
-  }
-  // 描述与目标保留：归一不能把「为什么危险」抹掉
-  assert.equal(byId.get('e:env')!.description, 'dangerous')
-  assert.equal(byId.get('e:env')!.target?.ref, '.env')
-})
-
-test('归一只碰 extras 的危险目标：只读项、普通冲突、Create、其它分区原样', () => {
-  const out = normalizeLegacyDangerItems(fixture)
-  const byId = new Map(out.items.map((i) => [i.id, i]))
-  assert.deepEqual(byId.get('e:structure'), fixture.items[0])
-  assert.deepEqual(byId.get('e:sensitive'), fixture.items[1])
-  assert.deepEqual(byId.get('e:normal'), fixture.items[4])
-  assert.deepEqual(byId.get('c:create'), fixture.items[6])
-  assert.deepEqual(byId.get('s:error'), fixture.items[7])
-})
-
-test('归一不就地改原计划，且二次调用无变化（幂等）', () => {
-  const out = normalizeLegacyDangerItems(fixture)
-  assert.notEqual(out, fixture)
-  assert.equal(fixture.items[2]!.kind, 'Conflict')
-  assert.equal(fixture.items[2]!.severity, 'error')
-  const again = normalizeLegacyDangerItems(out)
-  assert.deepEqual(again, out)
+  // 危险目标仍是可决策的 Conflict（severity:'error'），本模块不改写计划项
+  const danger = fixture.items.find((i) => i.id === 'e:env')!
+  assert.equal(danger.kind, 'Conflict')
+  assert.equal(danger.severity, 'error')
 })
 
 test('空计划/缺省 plan 不炸（结果页可能拿不到计划）', () => {
   assert.deepEqual(readOnlyPlanItems(null), [])
-  assert.equal(normalizeLegacyDangerItems(null), null)
+  assert.deepEqual(readOnlyPlanItems(undefined), [])
 })
 
 test('只读行的文本：有路径用路径，结构问题退回描述（渲染点只包一层 redact）', () => {

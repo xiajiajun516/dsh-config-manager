@@ -249,8 +249,9 @@ export function ConflictsStage(props: {
 }) {
   const { collector, onChanged, onBack, onNext, t } = props
   /**
-   * 危险目标不再逐项确认（2026-11-27）：宿主把 extras 的危险目标降级成 `Update`/`warning`，
-   * 旧计划里的同类项由 `normalizeLegacyDangerItems()` 归一，所以这里只剩普通冲突。
+   * 危险目标自 2026-11-28 起重新是可决策项：宿主把 extras 的危险目标标成 `Conflict`/`error`，
+   * 本步按分区折叠成组、可执行面单独成组固定最后，逐项选边或点顶部整批。降级归一那层桥已删，
+   * 旧计划里的降级项按普通覆盖项留着（写侧只认逐项 useImported，见 `src/adapters/extras.ts`）。
    * 「下一步」的闸门仍是 `hasUnresolved`：没决策的冲突项不能跳过。
    */
   return (

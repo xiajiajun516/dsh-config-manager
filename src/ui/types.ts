@@ -15,6 +15,7 @@ import type {
   SessionRepairResult,
   SessionRepairRollbackResult,
 } from './session-inventory-view.ts';
+import type { ImportAnalysisPortResult } from '../core/executable-entries.ts';
 import type {
   ImportAnalysis, ImportDecisions, ImportPlan, ImportResult,
   ItemResolution, PathIssue, PlanItem, Portability, SessionFormatDisposition,
@@ -135,7 +136,11 @@ export interface ConflictViewItem {
   currentSummary?: string;
   importedSummary?: string;
   resolution: ItemResolution | null;
-  /** 批量按钮不覆盖它（`severity:'error'` 的危险目标）：界面只许逐项确认（计划 §3p.1） */
+  /**
+   * 需逐项确认（`severity:'error'`：可执行面危险目标 / 敏感文件名）。
+   * 决策页据此把这些项归到「包含可执行文件」组并固定排最后：行内逐项选边，
+   * 组内批量只能显式点击（`ConflictCollector.resolveMany`），全局批量需 `includePerItem`。
+   */
   requiresPerItem?: boolean;
 }
 
@@ -175,8 +180,9 @@ export interface ImportPort {
   /**
    * 零写入分析。`opts.decryptPassword`（仅内存，可选）：提供即让宿主解开 secrets.enc，
    * 把 `analysis.credentials`（仅 ref 名，issue #39 Feature 2）一并回传。
+   * 返回值多带一份 `executableEntries`（可执行文件清单，结构化；旧结果缺该字段 ⇒ 界面按空清单处理）。
    */
-  analyzeImport(zipPath: string, opts?: { decryptPassword?: string }): Promise<ImportAnalysis>;
+  analyzeImport(zipPath: string, opts?: { decryptPassword?: string }): Promise<ImportAnalysisPortResult>;
   /**
    * 生成导入计划（Dry Run，零写入）。`opts.decryptPassword`（仅内存，可选）：加密备份必须传，
    * 宿主据此解开 secrets.enc 让**归档里带值的凭据**都进计划——否则这些值永远不会被写回

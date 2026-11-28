@@ -32,6 +32,7 @@ import {
  */
 import { describeSkipReason } from '../sync/history-model.ts'
 import { runStore } from '../run-store.ts'
+import { beginFlight, isInFlight, useFlight } from '../in-flight.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { Badge, Banner, Button, Card, StatusDot, Switch } from '../common/ui.tsx'
@@ -70,7 +71,12 @@ export function BackupScheduleCard({ api, t, syncT, onBackupDone }: BackupSchedu
   const enabledSwitchId = useId()
   const [saved, setSaved] = useState<BackupScheduleStatus | null>(null)
   const [saving, setSaving] = useState(false)
-  const [running, setRunning] = useState(false)
+  /**
+   * 「立即备份」的在途态：跨挂载保留（`in-flight`），刷新即清。
+   * 备份是宿主写操作、跑几秒到几十秒，切页会重建整棵页面 —— 本地 state 一消失，
+   * 用户切回来就能对这同一份任务再点一次。
+   */
+  const running = useFlight('schedule.backup')
   const [lastRun, setLastRun] = useState<BackupScheduleStatus['lastRunStatus'] | undefined>(undefined)
   const [lastRunDetail, setLastRunDetail] = useState<string | null>(null)
   const [draftError, setDraftError] = useState<string | null>(null)
@@ -156,8 +162,8 @@ export function BackupScheduleCard({ api, t, syncT, onBackupDone }: BackupSchedu
   }
 
   const runNow = (): void => {
-    if (running || saving) return
-    setRunning(true)
+    if (isInFlight('schedule.backup') || saving) return
+    const endBackup = beginFlight('schedule.backup')
     setDraftError(null)
     api.runBackupNow().then(
       (res) => {
@@ -171,16 +177,18 @@ export function BackupScheduleCard({ api, t, syncT, onBackupDone }: BackupSchedu
                 ? describeSkipReason(res.run.skipReason, syncT)
                 : formatRunTime(res.schedule.lastRunAt),
           )
-          setRunning(false)
         }
+        // 结果通知不看挂载态：备份常在用户离页后才结束，走全局 Toast 才看得见
         onBackupDone?.()
       },
       (err) => {
-        if (!mountedRef.current) return
-        setRunning(false)
+        // 失败同样不看挂载态：离页那次静默掉，用户只会以为备份成功了
         toast.error(redactErrorText(err))
       },
-    )
+    ).finally(() => {
+      // 无条件收尾：夹在 mountedRef 里会让离页那次把「进行中」永久留在按钮上
+      endBackup()
+    })
   }
 
   const dirty = backupDraftDirty({ ...draft, retention: retentionDraft }, saved)

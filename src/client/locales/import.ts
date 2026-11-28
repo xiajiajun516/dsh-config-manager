@@ -24,6 +24,10 @@ export const zh = {
   'import.compatibility.score': '兼容性评分：{score}',
   // 评分口径（W3 R-4）：只列真正参与评分的四类原因；路径与密钥是独立徽章，不进评分。
   'import.compatibility.hint': '评分只看备份格式、DSH 版本方向、平台与包内缺失分区，不阻断导入；具体原因见下方逐条说明。',
+  // —— 分析页「备份包含可执行文件」清单（默认折叠，标题同行给总数，展开后按分区分组） ——
+  'import.executableEntries.title': '备份包含可执行文件，本插件不会执行它',
+  'import.executableEntries.count': '（{count} 个）',
+  'import.executableEntries.unknownSection': '未归属分区',
   'import.preview.title': '导入预览',
   'import.preview.willChange': '将变更 {count} 项',
   'import.preview.unchanged': '已一致跳过 {count} 项',
@@ -76,6 +80,13 @@ export const zh = {
   'import.conflicts.unresolved': '还有 {count} 项未决策',
   'import.conflicts.keepCurrentAll': '全部保留当前配置',
   'import.conflicts.useImportedAll': '全部使用备份配置',
+  // 分组（2026-11-28）：决策页按分区聚合、可折叠；可执行面单独成组并固定最后。
+  // danger 组的组内批量与顶部整批是两档作用面，文案必须各自带上范围，否则会被读成同一个动作。
+  'import.conflicts.group.danger': '包含可执行文件',
+  'import.conflicts.group.unknown': '其它分区',
+  'import.conflicts.group.keepCurrentAll': '本组全部保留当前',
+  'import.conflicts.group.useImportedAll': '本组全部使用备份',
+  'import.conflicts.group.pending': '{count} 项未决',
   'import.paths.title': '路径映射',
   'import.paths.hint': '备份中的绝对路径在目标机器可能不存在，请为每条路径指定新位置（留空将跳过该路径）。',
   'import.paths.root': '导入到（可选）',
@@ -110,6 +121,8 @@ export const zh = {
   'import.extras.readOnly.hint': '结构上不可写、或整文件即秘密：本次导入只把它们列出来，不提供写入开关。',
   'import.extras.readOnly.unwritable': '结构上不可写',
   'import.extras.readOnly.sensitive': '敏感文件，任何决议都不写',
+  // 启动关键徽章（2026-11-28 恢复）：危险组里标出「写它会改变下次启动行为」的那几项。
+  'import.extras.danger.bootCritical': '启动关键',
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -129,6 +142,9 @@ export const en: Record<keyof typeof zh, string> = {
   'import.compatibility.title': 'Compatibility',
   'import.compatibility.score': 'Compatibility score: {score}',
   'import.compatibility.hint': 'The score only reflects the backup schema, DSH version direction, platform and sections missing from the package. It never blocks the import — see the reasons below.',
+  'import.executableEntries.title': 'The backup contains executable files; this plugin will not run them',
+  'import.executableEntries.count': '({count} files)',
+  'import.executableEntries.unknownSection': 'Unassigned section',
   'import.preview.title': 'Import Preview',
   'import.preview.willChange': '{count} {count, plural, item|items} will change',
   'import.preview.unchanged': '{count} {count, plural, item|items} already identical (skipped)',
@@ -179,6 +195,11 @@ export const en: Record<keyof typeof zh, string> = {
   'import.conflicts.unresolved': '{count} {count, plural, item|items} unresolved',
   'import.conflicts.keepCurrentAll': 'Keep all current',
   'import.conflicts.useImportedAll': 'Use all backup',
+  'import.conflicts.group.danger': 'Includes executable files',
+  'import.conflicts.group.unknown': 'Other sections',
+  'import.conflicts.group.keepCurrentAll': 'Keep current in group',
+  'import.conflicts.group.useImportedAll': 'Use backup in group',
+  'import.conflicts.group.pending': '{count} undecided',
   'import.paths.title': 'Path Mapping',
   'import.paths.hint': 'Absolute paths in the backup may not exist on this machine. Map each path to a new location (leave blank to skip).',
   'import.paths.root': 'Import into (optional)',
@@ -209,4 +230,5 @@ export const en: Record<keyof typeof zh, string> = {
   'import.extras.readOnly.hint': 'Structurally unwritable, or the whole file is a secret: this import only lists them and offers no write switch.',
   'import.extras.readOnly.unwritable': 'Structurally unwritable',
   'import.extras.readOnly.sensitive': 'Sensitive file — never written, whatever you decide',
+  'import.extras.danger.bootCritical': 'Boot-critical',
 };

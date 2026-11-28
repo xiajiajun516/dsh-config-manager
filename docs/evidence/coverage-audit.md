@@ -147,37 +147,62 @@ junction 曾被当成真实目录整棵复制，于是它先撞上条目数上�
 `manifest.extrasSkipped` 的校验是**宽容**的：非数组 / 字段类型不对只产出一条 `warning`（`path` 恒为
 `'extrasSkipped'`），**绝不拒绝包**（`src/schema/manifest.ts:118-152`）。
 
-### 4.5 导入侧「危险目标」：只标 warning，不再逐项确认
+### 4.5 导入侧「危险目标」：恢复逐项决策（决策页独立分组）
 
 `extras` 的「危险目标」= 启动关键文件（`BOOT_CRITICAL_RELS`：`settings.yaml` / `settings.json` /
-`cordis.patch.yml` / `.env` / `AGENTS.md`）+ 可执行面（`extrasRiskReason()`：`.env*` / `.npmrc` / 私钥 /
-脚本 / 带 `scripts` 的插件清单）+ `plugins/<name>/package.json` 内含 `scripts`。
+`cordis.patch.yml` / `AGENTS.md`）+ 可执行面（`extrasRiskReason()`：`.env*` / `.npmrc` / 私钥扩展名 /
+可执行脚本 / 带 `scripts` 的插件清单）+ `plugins/<name>/package.json` 内含 `scripts`。
 
-| 阶段 | 2026-11-27 之前 | 现在 |
+**判定按大小写折叠**（2026-11-28）：`isBootCriticalRel()`（`src/core/boot-paths.ts`）先折叠 `\`/`./`/`..`
+再 `toLowerCase()` 比较，`Settings.JSON` 视同 `settings.json`、`AGENTS.MD` 视同 `AGENTS.md`。理由是落盘语义：
+Windows/macOS 的默认文件系统大小写不敏感，备份里的 `Settings.JSON` 写下去就是 `settings.json` 本体，
+拿全小写清单做大小写敏感比较会把它判成「普通文件」而放行覆盖（对抗复现：`extras/Settings.JSON` →
+`severity:'warning'`、无 `core.extras.dangerousTarget`、`applyItem` 直接写）。取向是**保守**：宁可多给一次
+逐项决策，不可少给。反面例外只有一处 —— `src/core/boot-safety.ts` 的启动自洽审计要按**真实文件名**读盘，
+仍用 `BOOT_CRITICAL_RELS.includes()` 逐字比较（折叠会去读一个不存在的名字）。
+
+但**真正进决策页这一组的成员比这窄**：`.env` 与私钥扩展名（`.pem` / `.key` / `.keystore`）在
+`analyzeImport` 里**先一步**被 `isSensitiveFileName` 判成 `kind:'Error'`（只读错误、任何决议都不写）——
+它们连 `conflicts` 都进不来，根本到不了决策页。因此实际会置 `requiresPerItem` 的只有：启动配置
+（`.env` 除外）、`.env.local` 一类**带后缀**的环境文件、`.npmrc`、bat/cmd/ps1/exe、含 `scripts` 的插件清单。
+
+2026-11-27 曾把这些目标降级成「只标 `warning`、不再逐项确认」；用户 2026-11-28 明确要求把
+「包含可执行文件」这一档的决策**加回来**，并让它单独成组、放在决策页最后。现在的口径：
+
+| 阶段 | 2026-11-27 → 11-28（降级期） | 现在（2026-11-28 起） |
 |---|---|---|
-| 计划（`analyzeImport`） | 强制改写成 `kind:'Conflict'` + `severity:'error'` + `conflict:undefined` ⇒ 冲突页每行都带「需逐项确认」，批量按钮按 `severity!=='error'` 排除它们 | 保持基类的 `Create`/`Update`，只把 `severity` 降成 `'warning'`、描述换成 `core.extras.dangerousTargetNotice`；不发 `conflict` 对象 ⇒ 冲突页不出这些行 |
-| 写侧（`applyItem`） | 第二道门 `confirmedPerItem()`（要求 `conflict.resolution==='useImported'` 且 `decidedBy==='item'`），不满足即零写入 | 没有第二道门，只按既有 ④ 判据走：目标已存在、内容不同、又没要求覆盖 ⇒ 跳过并告警；其余照写 |
-| 缺口清单 | boot-critical → `raw-write` +（`RAW_WRITE_RELS` ? `partial-coverage` : `executable-surface`） | 只有 boot-critical 产 `raw-write`（`RAW_WRITE_RELS` 再多一条 `partial-coverage`）；`executable-surface` 不再产出 |
+| 计划（`analyzeImport`） | 保持基类的 `Create`/`Update`，只把 `severity` 降成 `'warning'`、描述换成 `core.extras.dangerousTargetNotice`；不发 `conflict` 对象 | **本机没有 ⇒ 仍是 `Create`**（没有第二条边可选，不需要决策）；**本机已有且不同 ⇒ `kind:'Conflict'` + `severity:'error'`**，描述用 `core.extras.dangerousTarget`（点名是哪份文件），`target:{adapter:'extras',ref}` 保留；计划阶段不带决议，等用户选 |
+| 写侧（`applyItem`） | 没有第二道门，`kind:'Update'` 也算覆盖许可 ⇒ 全局 `strategy:'replace'` 会静默写掉 boot-critical 文件 | `overwriteRequested()` **只认逐项决议**：`resolution === 'useImported' && decidedBy === 'item'`（与 `adapters/plugins.ts` 同口径）；危险目标覆盖已存在文件而未逐项确认时回 `core.extras.needsConfirm` 且**不写**。`strategy:'replace'` 产出的 `Update` 没有 `conflict` 对象、分区级决议是 `decidedBy:'section'` ⇒ 两者都不放行（`src/core/conflict-decisions.ts`） |
+| 缺口清单 | 只有 boot-critical 产 `raw-write`（`RAW_WRITE_RELS` 再多一条 `partial-coverage`）；`executable-surface` 不再产出 | 判「真会写」只看计划项：`Create`，或 `conflict:{resolution:'useImported', decidedBy:'item'}`。**会写**的 boot-critical ⇒ `raw-write` +（`isRawRestartRel` ? `partial-coverage` : 无）；**不会写**的一律只报一条 `needsManual`/`executable-surface`（启动关键用 `core.gaps.manual.executableSurfaceUnconfirmed`：「危险目标未写入，需在决策页逐项选择」），既不宣称已按原样写入、也不宣称需重启（H3：适配器拒写时回 `{ok:true, warning:true}`，结果项记 `status:'warning'` 而不是 `'ok'`） |
 
-依据：用户 2026-11-27 明确要求「移除导入过程中需要逐项确认的限制」。裁决口径是「风险已知、只做提示」——
-危险目标的字节按备份内容覆盖；导入前的强制快照与结果页回滚仍覆盖这批写入，所以不留不可逆面。
+界面（`src/client/import/ConflictList.tsx` + `src/ui/conflict-groups.ts`）：决策页按分区聚合、**默认全部展开**、
+组头 = 分区名（单一映射 `common/section-labels.ts`）+ 计数 + 折叠开关；顺序 = `SECTION_IDS`（applyOrder）→
+`unknown` → `danger` 固定最后。危险组标题「包含可执行文件」，每项保留「保留当前 / 使用备份」两侧、
+`severity:'error'` 错误徽章与「启动关键」徽章（`import.extras.danger.bootCritical`，仅 boot-critical 文件），
+组头另有**只作用于本组**的两个批量按钮（`ConflictCollector.resolveMany`）。顶部两个整批按钮改为
+`resolveAll(res, { includePerItem: true })`：用户明确点击时一并覆盖危险项，写出的仍是逐项决议
+（`decidedBy:'item'`），不走 `strategy:'replace'` 的隐式放行。其它分区组不给组内批量按钮。
 
-判据是单一实现、两侧同构（parity 由测试钉住）：`src/adapters/extras.ts` 的 `analyzeImport` 危险目标分支
-与 `applyItem` ③ 注释；`src/core/import-gaps.ts` 与 `src/ui/import-gaps-view.ts` 的第 2 分支都要求
-`adapter==='extras'` + `kind ∈ {Create, Update}` + `ref ∈ BOOT_CRITICAL_RELS`。
+判据是单一实现、两侧同构（parity 由测试钉住）：`src/adapters/extras.ts` 的 `analyzeImport` 危险目标分支、
+`applyItem` ③/④ 与 `overwriteRequested`；`src/core/import-gaps.ts` 与 `src/ui/import-gaps-view.ts` 的可执行面
+分支都要求 `adapter==='extras'` + `ref` 存在 +（`kind==='Conflict' && severity==='error'`，或启动关键的
+`Create`/`Update`），而「会写」只有两种：`kind==='Create'`，或 `conflict` 是逐项 `useImported`（`decidedBy:'item'`）。
+两个引擎**不**读执行结果（分析期就被 `extras-import-hooks.ts` 调用、结果页又只有客户端镜像），所以口径按
+计划项判定 —— 这与写侧 `overwriteRequested` 是同一判据，不引入第三份真相。
 
-**旧计划（升级前生成的 plan）由客户端归一**：`src/ui/import-extras-view.ts` 的
-`normalizeLegacyDangerItems()` 把 `adapter==='extras'` + `kind==='Conflict'` + `severity==='error'` 就地改成
-`Update` + `warning` + `conflict: undefined`（敏感文件名 `kind:'Error'` 不动），`src/ui/import-wizard.ts` 在
-`confirmCompatibility()` 与执行前重建计划两处套用。客户端那套逐项确认 UI（弹窗、`dangerConflicts`、
-`defaultDangerResolutions`、`pendingDangerAdoptions`、`resolveDangerAdoptions`、「需逐项确认」Chip）已随
-2026-11-27 的改动删除 —— 旧计划也不会再弹。`ConflictCollector.batchEligible` 仍排除 `severity:'error'`，
-但这一集合现在只剩「永不写」的敏感文件项与未知的旧数据。
+**旧计划（升级前生成的 plan）不再归一**：`normalizeLegacyDangerItems()` 及三处调用已删。旧
+sessionStorage 计划里被降级成 `Update` + `warning` 的危险项**不反向升级**，按普通覆盖项保留 ——
+写侧只认逐项 `useImported`，所以它们会得到「危险目标未获逐项确认，本次未写入」，**重新生成计划**
+（重扫备份）后才会变成可决策的 `Conflict`。这是有意的取舍：旧计划没有 `conflict` 对象，凭描述字符串
+反推哪一项该升级等于把「界面文案」当判据。
 
-覆盖的测试（`node --test`）：`src/adapters/extras.test.ts`（三分法 ②：降级 warning + 直接落盘）、
-`src/core/import-gaps.test.ts`（needsManual 分组不再含 `executable-surface`）、
-`src/ui/import-gaps-view.test.ts`（core/视图 parity + 组内排序）、
-`tests/conformance/extras-roundtrip.test.ts` EX-05（默认写入、缺口码只留 raw-write/partial-coverage、回滚删回原状）。
+覆盖的测试（`node --test`）：`src/core/boot-paths.test.ts`（大小写/路径折叠判定与 `README` 里的表逐条对位）、
+`src/adapters/extras.test.ts`（三分法 ② 本机无/有两侧形态；写侧闸门「未逐项 useImported 一律不写、`decidedBy:'section'`
+与 replace 的 Update 都不算许可」；`extras/Settings.JSON` 对 `settings.json` 必须 error + dangerousTarget）、
+`src/core/import-gaps.test.ts`（未确认 ⇒ 只出 `executable-surface`；逐项确认后才出 `raw-write` / `partial-coverage`）、
+`src/ui/import-gaps-view.test.ts`（view/core parity，含上述两种形状）、`src/ui/conflict-groups.test.ts`（分组定序）、
+`src/ui/conflict-view.test.ts`（`includePerItem` / `resolveMany`）、
+`tests/conformance/extras-roundtrip.test.ts` EX-05（空目标机照常写、已存在时 replace 零写入且结果项 `status:'warning'`、缺口码、回滚复原）。
 
 ## 5. `extras` 与 `pluginData` 的收录面差异（两个都叫「文件」，判据完全不同）
 

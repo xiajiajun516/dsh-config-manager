@@ -24,7 +24,6 @@ import {
 import { EXECUTING_STAGE, IMPORT_STAGES, ProgressTracker } from './progress.ts';
 import { formatActionableError, toActionableError } from './errors.ts';
 import { liveUiT, type UiT } from './i18n.ts';
-import { normalizeLegacyDangerItems } from './import-extras-view.ts';
 import { nextFlowPhase, type FlowPhase } from './flow.ts';
 import { DEFAULT_ROLLBACK_ON_ERROR } from '../core/import-defaults.ts';
 
@@ -411,11 +410,7 @@ export class ImportWizard {
     if (this.analysis === null || this.zipPath === null) {
       throw new Error(this.t('import.analysisIncomplete'));
     }
-    // 旧计划（上一版插件生成、仍留在持久化状态里）里的危险目标就地归一成覆盖项，
-    // 否则冲突页会要求逐项确认（宿主 2026-11-27 起不再产出这类项）。
-    this.plan = normalizeLegacyDangerItems(
-      await this.port.createImportPlan(this.resolvedZipPath(), this.decisions, this.planOpts()),
-    );
+    this.plan = await this.port.createImportPlan(this.resolvedZipPath(), this.decisions, this.planOpts());
     this.step = 'preview';
     return this.plan;
   }
@@ -535,9 +530,9 @@ export class ImportWizard {
     try {
       // 用最终决策重建计划（与预览逻辑一致，保证 Dry Run 与真实导入一致）
       const rebuilt = await this.port.createImportPlan(this.resolvedZipPath(), this.decisions, this.planOpts());
-      // 归一放在 planFilter 之后：filter 只删项，但仍以「最终要执行的那份计划」为准，
-      // 旧计划里的危险目标不会在执行前一刻又变回逐项确认项。
-      this.plan = normalizeLegacyDangerItems(opts.planFilter !== undefined ? opts.planFilter(rebuilt) : rebuilt);
+      // planFilter 只删项：仍以「最终要执行的那份计划」为准（危险目标的可决策性由适配器
+      // 产出的 Conflict 携带，本层不再改写计划项）
+      this.plan = opts.planFilter !== undefined ? opts.planFilter(rebuilt) : rebuilt;
       // executeImportPlan 是一个单次 HTTP 请求：Host 端串行跑完全部计划项
       // （插件安装为 npm 串行，耗时最长）。请求期间没有任何中间进度事件可
       // 回传——旧实现把 restoring-settings / restoring-plugins /

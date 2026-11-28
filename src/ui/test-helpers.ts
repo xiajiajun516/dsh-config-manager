@@ -3,6 +3,7 @@
  * 仅供 src/ui/*.test.ts 使用，不参与生产构建语义。
  */
 import type { Manifest } from '../schema/types.ts';
+import type { ExecutableEntry, ImportAnalysisPortResult } from '../core/executable-entries.ts';
 import type {
   ExportReport, ImportAnalysis, ImportDecisions, ImportPlan, ImportResult,
   PlanItem, RollbackReport, SessionFormatDisposition,
@@ -149,6 +150,8 @@ export class MockImportPort implements ImportPort {
   plan: ImportPlan;
   result: ImportResult;
   analyzeCalls = 0;
+  /** 可执行文件清单（analyzeImport 返回 `analysis` + 本清单；默认空） */
+  executableEntries: ExecutableEntry[] = [];
   /** 分析失败注入（默认 null = 正常返回 analysis）；用于「换包后 analyze 失败」这类分裂态用例 */
   analyzeError: Error | null = null;
   planCalls: ImportDecisions[] = [];
@@ -166,10 +169,11 @@ export class MockImportPort implements ImportPort {
     this.result = opts.result ?? makeImportResult();
   }
 
-  async analyzeImport(): Promise<ImportAnalysis> {
+  async analyzeImport(): Promise<ImportAnalysisPortResult> {
     this.analyzeCalls += 1;
     if (this.analyzeError !== null) throw this.analyzeError;
-    return this.analysis;
+    // 可执行文件清单（默认空：既有夹具语义不变；需要折叠块的用例往 executableEntries 里塞）
+    return { ...this.analysis, executableEntries: this.executableEntries };
   }
   async createImportPlan(
     _zip: string,

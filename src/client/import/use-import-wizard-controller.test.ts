@@ -152,10 +152,39 @@ test('回归：动作入口用 store 快照补齐实例（goPreview / execute �
   const src = fs.readFileSync(CONTROLLER, 'utf8')
   const adoptCalls = src.match(/wizard\.adopt\(\{ zipPath: imp\.zipPath, analysis: imp\.analysis, plan: imp\.plan \}\)/g) ?? []
   assert.equal(adoptCalls.length, 2, '「生成计划」与「确认导入」两个入口都要自愈')
-  // goPreview：adopt 必须在 planning 闸门之后、请求之前
-  assert.match(src, /if \(planningRef\.current\) return[\s\S]{0,300}?wizard\.adopt\(/, 'goPreview 先自愈再发请求')
+  // goPreview：adopt 必须在 planning 闸门之后、请求之前（闸门读的是跨挂载 store，不是本地 state）
+  assert.match(src, /if \(isInFlight\('import\.plan'\)\) return[\s\S]{0,300}?wizard\.adopt\(/, 'goPreview 先自愈再发请求')
   // execute：adopt 必须在置 running 之前（否则失败一次就再也补不上）
   assert.match(src, /const execute = async[\s\S]{0,400}?wizard\.adopt\([\s\S]{0,200}?running: true/, 'execute 先自愈再置 running')
+})
+
+/* ------------------------------------------------ 在途态跨挂载（T1） */
+
+/**
+ * 切页会以 `key={panel}` 重建整棵页面，而 `/plan`、`/unlock`、`/consult` 在宿主侧照跑。
+ * 这三条 busy 必须来自 `in-flight` 模块（跨挂载保留、刷新即清），不能是本地 `useState`：
+ * 本地态一随卸载消失，用户切回来看到「还没点」，再点一次就是第二份重活。
+ * 同时锁住：闸门与界面显示同源（`isInFlight` 读同一份 store，不留 ref 副本），
+ * 且三条收尾都无条件执行（夹在 `cancelled`/挂载守卫里会让按钮永远转圈）。
+ */
+test('planning / unlocking / consultLoading 走 in-flight，不再来自本地 useState', () => {
+  const src = fs.readFileSync(CONTROLLER, 'utf8')
+  assert.match(src, /const planning = useFlight\('import\.plan'\)/)
+  assert.match(src, /const unlocking = useFlight\('import\.unlock'\)/)
+  assert.match(src, /const consultLoading = useFlight\('import\.consult'\)/)
+  assert.doesNotMatch(src, /setPlanning\b|planningRef/, '不许留第二份真相（state + ref 双写）')
+  assert.doesNotMatch(src, /setUnlocking\(|setConsultLoading\(/, '这两个 setter 已无消费者')
+  // 重入防线：同步读 store，连续点击时 state 尚未提交也拦得住
+  assert.match(src, /if \(isInFlight\('import\.plan'\)\) return/, '防重入仍在')
+  assert.match(src, /if \(imp\.zipPath === null\) return[\s\S]{0,400}?beginFlight\('import\.unlock'\)/, '解锁先过前置再进在途态')
+  assert.equal(
+    (src.match(/endPlan\(\)|endUnlock\(\)|endConsult\(\)/g) ?? []).length,
+    3,
+    'beginFlight 的 end 必须全部落在 finally 里（各一次）',
+  )
+  // 非请求态保持本地：预览子页与会话格式门禁不跨挂载（F18）
+  assert.match(src, /const \[previewStage, setPreviewStage\] = useState<'consult' \| 'select'>\('consult'\)/)
+  assert.match(src, /const \[sessionFormatBlocked, setSessionFormatBlocked\] = useState\(false\)/)
 })
 
 test('回归：换包先 mirror —— reset() 之后必须立刻 syncWizard()', () => {

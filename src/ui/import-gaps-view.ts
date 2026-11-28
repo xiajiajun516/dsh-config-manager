@@ -18,7 +18,7 @@
  * 由宿主在分析阶段就渲染进 `analysis.warnings`（`core/extras-import-hooks.ts` 的
  * `extrasGapLines`），本模块不重复也不猜。
  */
-import { BOOT_CRITICAL_RELS as BOOT_CRITICAL_REFS } from '../core/boot-paths.ts'
+import { isBootCriticalRel, isRawRestartRel } from '../core/boot-paths.ts'
 import type { ImportGapCode, ImportGapKind } from '../core/import-gaps.ts'
 import type { UiTextKey } from './i18n.ts'
 import type { ImportPlan, PlanItem } from '../core/types.ts'
@@ -44,10 +44,17 @@ export interface ImportGapsView {
   skipped: ImportGapViewItem[]
 }
 
-/** 与 `core/import-gaps.ts` 的私有常量同值（parity 测试钉住；两边都改才会一起绿）。 */
-const RAW_WRITE_RELS: readonly string[] = ['settings.yaml', 'settings.json', 'cordis.patch.yml']
 /** 与 `core/import-gaps.ts` 的 `NEEDS_INSTALL_PREFIX` 同值。 */
 const NEEDS_INSTALL_PREFIX = 'plugins/'
+
+/**
+ * 与 `core/import-gaps.ts` 的 `grantsWrite()` 同口径：**只有逐项认过 `useImported`
+ * （`decidedBy:'item'`）才算写许可**。`strategy:'replace'` 产出的 `Update` 不带 `conflict`，
+ * 写侧（`adapters/extras.ts` 的 `overwriteRequested`）会拒写 —— 结果页不能替它宣布「已写入」。
+ */
+function grantsWrite(item: PlanItem): boolean {
+  return item.conflict?.resolution === 'useImported' && item.conflict?.decidedBy === 'item'
+}
 
 function severityRank(severity: ImportGapViewItem['severity']): number {
   return severity === 'error' ? 0 : severity === 'warning' ? 1 : 2
@@ -102,21 +109,34 @@ export function buildImportGapsView(input: { items: readonly PlanItem[] }): Impo
       continue
     }
 
-    // 2) 启动关键文件：§3p.1 第二类已由适配器改判成普通覆盖项（Update），不再需要人逐条定；
-    //    仍要重启（裸写绕过 revision 通道），且结构化通道覆盖不到它的 revision。
-    if (isExtras && (item.kind === 'Create' || item.kind === 'Update') && ref !== undefined
-      && BOOT_CRITICAL_REFS.includes(ref)) {
-      needsRestart.push({
-        kind: 'needsRestart', code: 'raw-write', severity: 'warning',
-        path: ref, itemId: item.id, sectionId: item.adapter,
-      })
-      if (RAW_WRITE_RELS.includes(ref)) {
-        needsManual.push({
-          kind: 'needsManual', code: 'partial-coverage', severity: 'error',
-          path: ref, itemId: item.id, sectionId: item.adapter,
-        })
+    // 2) 可执行面 / 启动关键（§3p.1 第二类）：与 core 的 2a/2b 同口径 ——
+    //    只有**真的会写**的项才报 raw-write / partial-coverage；没写的项报一条人工项。
+    if (isExtras && ref !== undefined) {
+      const dangerousConflict = item.kind === 'Conflict' && item.severity === 'error'
+      const bootCritical = isBootCriticalRel(ref)
+      const bootWriting = bootCritical && (item.kind === 'Create' || item.kind === 'Update')
+      if (dangerousConflict || bootWriting) {
+        if (item.kind === 'Create' || grantsWrite(item)) {
+          if (bootCritical) {
+            needsRestart.push({
+              kind: 'needsRestart', code: 'raw-write', severity: 'warning',
+              path: ref, itemId: item.id, sectionId: item.adapter,
+            })
+          }
+          if (isRawRestartRel(ref)) {
+            needsManual.push({
+              kind: 'needsManual', code: 'partial-coverage', severity: 'error',
+              path: ref, itemId: item.id, sectionId: item.adapter,
+            })
+          }
+        } else {
+          needsManual.push({
+            kind: 'needsManual', code: 'executable-surface', severity: 'error',
+            path: ref, itemId: item.id, sectionId: item.adapter,
+          })
+        }
+        continue
       }
-      continue
     }
 
     // 3) 普通冲突：目标机已有内容且未覆盖。

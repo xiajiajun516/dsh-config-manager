@@ -18,7 +18,8 @@ import { ExtrasAdapter, isExtrasMemberRel, isExtrasSensitiveRel, EXTRAS_BUDGET, 
 import type { ExtrasDirEntry, ExtrasIoPort } from './extras.ts';
 import { createAdapters } from './index.ts';
 import { makeContext, makeImportContext, sha256Hex } from './test-helpers.ts';
-import type { MockHostContext } from './test-helpers.ts';
+import type { MemFs, MockHostContext } from './test-helpers.ts';
+import { normalizePath } from '../utils/paths.ts';
 import { validateManifest } from '../schema/manifest.ts';
 import type { FilesSection, Manifest, ManifestExtrasSkipped } from '../schema/types.ts';
 import type { ApplyResult, PlanItem } from '../core/types.ts';
@@ -352,8 +353,9 @@ export type { ManifestExtrasSkipped };
  *
  * 三分法必须能在计划里被**区分**，因为三个分支的下游行为完全不同：
  *   - 结构上不可写 → `kind:'Error'`：永不写、不进批量确认（`resolveAll` 只收 Conflict）；
- *   - 可写但危险   → `kind:'Conflict'+severity:'error'` 且**不发** `conflict`：缺省 skip，
- *                    只有逐项 `useImported`（decidedBy:'item'）才写；
+ *   - 可写但危险   → 本机没有 = baseline `Create`（照常写）；本机已有不同内容 = `Conflict'+severity:'error'`
+ *                    且**不发** `conflict`：缺省不写（回 `core.extras.needsConfirm`），只有逐项
+ *                    `useImported`（decidedBy:'item'）才写；全局 `strategy:'replace'` 的 Update 不算许可；
  *   - 普通冲突     → `kind:'Conflict'+severity:'warning'`：可批量、按 skipExisting。
  * ===================================================================================== */
 
@@ -402,42 +404,90 @@ test('三分法 ①结构上不可写：非法路径 / 大小写撞 key 都是 E
   assert.ok(collisions.every((i) => i.kind === 'Error' && i.target === undefined));
 });
 
-test('三分法 ②可写但危险：.npmrc / cordis.patch.yml / 带 scripts 的插件清单只降级成 warning（不再要逐项确认）', async () => {
+test('三分法 ②可写但危险：本机没有就是 Create（照常写）；本机已有不同内容才升为需要选边的 Conflict/error', async () => {
   const target = makeContext('win32', HOME);
   const adapter = new ExtrasAdapter();
-  const section = filesSection([
-    // `.env.local` 命中 extrasRiskReason 的 env 一类（**不是** isSensitiveFileName 的精确 `.env`），
-    // 正是「可写但危险」：现在与普通条目走同一条覆盖通道，危险只体现在 severity 与描述上。
+  const files = [
+    // `.env.local` 命中 extrasRiskReason 的 env 一类（**不是** isSensitiveFileName 的精确 `.env`）
     { rel: '.env.local', text: 'NODE_OPTIONS=--require ./evil.js\n' },
     { rel: '.npmrc', text: '//registry/:_authToken=x\n' },
     { rel: 'cordis.patch.yml', text: '- id: x\n' },
     { rel: 'plugins/foo/package.json', text: '{"name":"foo","scripts":{"postinstall":"node x.js"}}' },
     { rel: 'plugins/bar/package.json', text: '{"name":"bar"}' },
     { rel: 'run.cmd', text: 'echo hi\n' },
-  ]);
-  const ctx = makeImportContext(target, new Map([['extras', section]]));
-  const plan = await adapter.analyzeImport(section, ctx);
-
+  ];
+  const section = filesSection(files);
   const dangerous = ['.env.local', '.npmrc', 'cordis.patch.yml', 'plugins/foo/package.json', 'run.cmd'];
+
+  // ① 本机没有 ⇒ 没有第二条边可选：保持基线的 Create（缺省即写），不制造「先确认才写」的空动作
+  //    （2026-11-28 计划 §1-D1：危险目标只在**会覆盖已有文件**时才需要逐项许可）
+  const emptyCtx = makeImportContext(target, new Map([['extras', section]]));
+  const emptyPlan = await adapter.analyzeImport(section, emptyCtx);
+  for (const rel of dangerous) {
+    const item = emptyPlan.find((i) => i.target?.ref === rel);
+    assert.equal(item?.kind, 'Create', `${rel}：本机没有就不该变成 Conflict`);
+    assert.equal(item?.severity, 'info');
+    assert.equal(item?.conflict, undefined);
+  }
+  const created = await adapter.applyItem(emptyPlan.find((i) => i.target?.ref === 'run.cmd')!, emptyCtx);
+  assert.equal(created.ok, true, 'Create 的危险目标无需决策即可写入（没有可选的边）');
+  assert.equal(await target.fs.exists('run.cmd'), true);
+
+  // ② 本机已有且内容不同 ⇒ Conflict + severity:'error'，描述点名「影响启动或会被执行」
+  const occupied = makeContext('win32', HOME);
+  for (const { rel } of files) await occupied.fs.writeFile(rel, bytes('local\n'));
+  const ctx = makeImportContext(occupied, new Map([['extras', section]]));
+  const plan = await adapter.analyzeImport(section, ctx);
   for (const rel of dangerous) {
     const item = plan.find((i) => i.target?.ref === rel);
-    assert.ok(item !== undefined, `${rel} 必须进计划`);
-    assert.notEqual(item!.kind, 'Conflict', `${rel}：不再走冲突通道（走冲突就要用户逐条点）`);
-    assert.equal(item!.severity, 'warning', `${rel}：危险只体现在提示上，不占 severity:'error' 的批量排除位`);
-    assert.equal(item!.conflict, undefined, `${rel}：不发 conflict 对象 = 缺省没有待裁决决议`);
+    assert.equal(item?.kind, 'Conflict', `${rel}：覆盖本机已存在的危险文件必须让人选边`);
+    assert.equal(item?.severity, 'error', `${rel}：占 severity:'error'（顶部整批需显式 includePerItem 才覆盖）`);
+    assert.equal(item?.description, ctx.msg('core.extras.dangerousTarget', { path: rel }), `${rel}：文案必须点名是哪份文件`);
+    assert.deepEqual(item?.target, { adapter: 'extras', ref: rel });
+    assert.equal(item?.conflict, undefined, `${rel}：计划阶段不带决议，等用户选`);
   }
 
-  // 没有 scripts 的插件清单只是普通文件：误判成危险会让「装个纯插件」变成需要二次确认
+  // 没有 scripts 的插件清单只是普通文件：误判成危险会让「装个纯插件」变成需要逐项确认
   const plain = plan.find((i) => i.target?.ref === 'plugins/bar/package.json');
-  assert.equal(plain?.kind, 'Create');
-  assert.equal(plain?.severity, 'info');
+  assert.equal(plain?.severity, 'warning', '普通冲突不进危险组，也不占 error 位');
+});
 
-  // 危险项不再需要第二道确认：直接按计划写下去
-  for (const rel of dangerous) {
-    const item = plan.find((i) => i.target?.ref === rel)!;
-    const result = await adapter.applyItem(item, ctx);
-    assert.equal(result.ok, true, `${rel}：不需要逐项确认就能写`);
-    assert.equal(await target.fs.exists(rel), true, `${rel}：applyItem 之后必须落盘`);
+test('危险目标写侧闸门：未逐项 useImported 一律不写（全局 replace 产出的 Update 也不算许可）', async () => {
+  const target = makeContext('win32', HOME);
+  const adapter = new ExtrasAdapter();
+  const importedText: Record<string, string> = {
+    'run.cmd': 'echo imported\n',
+    'cordis.patch.yml': '- id: imported\n',
+  };
+  const section = filesSection(Object.entries(importedText).map(([rel, text]) => ({ rel, text })));
+  for (const rel of Object.keys(importedText)) await target.fs.writeFile(rel, bytes('local\n'));
+  const ctx = makeImportContext(target, new Map([['extras', section]]));
+  const plan = await adapter.analyzeImport(section, ctx);
+  assert.deepEqual(plan.map((i) => i.severity), ['error', 'error'], '前置：两项都必须是要选边的危险目标');
+
+  for (const rel of Object.keys(importedText)) {
+    // ① 计划原样（conflict 未定）⇒ 不写，回「未逐项确认」而不是假装成功
+    const undecided = await adapter.applyItem(itemFor(rel, { severity: 'error' }), ctx);
+    assert.equal(undecided.ok, true);
+    assert.equal(undecided.warning, true);
+    assert.equal(undecided.message, ctx.msg('core.extras.needsConfirm', { path: rel }));
+    assert.equal(new TextDecoder().decode(await target.fs.readFile(rel)), 'local\n', `${rel}：未确认不得改动`);
+
+    // ② 全局 strategy:'replace' 产出的 Update（core/conflict-decisions.ts：无 conflict 对象）
+    //    过去被 overwriteRequested 的 `kind === 'Update'` 分支放行 ⇒ 静默写掉 boot-critical 文件
+    const replaced = await adapter.applyItem(itemFor(rel, { kind: 'Update', severity: 'info' }), ctx);
+    assert.equal(replaced.ok, true);
+    assert.equal(replaced.message, ctx.msg('core.extras.needsConfirm', { path: rel }));
+    assert.equal(new TextDecoder().decode(await target.fs.readFile(rel)), 'local\n', `${rel}：replace 不得隐式放行`);
+
+    // ③ 逐项 useImported（decidedBy:'item'）才写
+    const confirmed = await adapter.applyItem(itemFor(rel, {
+      kind: 'Update',
+      conflict: { itemId: `extras:${rel}`, resolution: 'useImported', decidedBy: 'item' },
+    }), ctx);
+    assert.equal(confirmed.ok, true);
+    assert.equal(confirmed.warning, undefined);
+    assert.equal(new TextDecoder().decode(await target.fs.readFile(rel)), importedText[rel]);
   }
 });
 
@@ -605,4 +655,99 @@ test('预览记忆：超 TTL 自动失效（不把过期体积一直当现值）
   } finally {
     Date.now = clock;
   }
+});
+
+/* ------------------------------------- H1/H2：大小写折叠 + 写侧只认逐项决议（2026-11-28） */
+
+/**
+ * 把 MemFs 包成 Windows/macOS 的「大小写不敏感」语义（H1 回归必需）。
+ *
+ * 为什么需要：`MemFs` 是精确字符串键（大小写敏感），而 NTFS/APFS 上 `Settings.JSON` 与
+ * `settings.json` 是**同一个文件**（写入沿用已有名字，`readdir` 的名字也不变）。不模拟这一点，
+ * `extras/Settings.JSON` 用例在测试里会退化成「目标不存在 ⇒ Create」，根本走不到危险目标闸门 ——
+ * 那正是 H1 得以潜伏的原因。
+ */
+function makeCaseInsensitive(fs: MemFs): void {
+  const resolve = (p: string): string => {
+    const key = normalizePath(p.startsWith(fs.homeDir) ? p : `${fs.homeDir}/${p}`);
+    if (fs.files.has(key)) return key;
+    const lower = key.toLowerCase();
+    for (const candidate of fs.files.keys()) {
+      if (candidate.toLowerCase() === lower) return candidate;
+    }
+    return key;
+  };
+  const readFile = fs.readFile.bind(fs);
+  const writeFile = fs.writeFile.bind(fs);
+  fs.readFile = async (p: string) => readFile(resolve(p));
+  fs.writeFile = async (p: string, data: Uint8Array) => writeFile(resolve(p), data);
+  fs.exists = async (p: string) => {
+    const key = resolve(p);
+    if (fs.files.has(key)) return true;
+    const prefix = `${key}/`.toLowerCase();
+    return [...fs.files.keys()].some((candidate) => candidate.toLowerCase().startsWith(prefix));
+  };
+}
+
+test('H1 大小写变体不得绕过危险目标识别：extras/Settings.JSON 覆盖本机 settings.json 必须逐项确认', async () => {
+  const target = makeContext('win32', HOME);
+  makeCaseInsensitive(target.fs);
+  const adapter = new ExtrasAdapter();
+  const section = filesSection([{ rel: 'Settings.JSON', text: '{"imported":true}\n' }]);
+  await target.fs.writeFile('settings.json', bytes('{"local":true}\n'));
+  const ctx = makeImportContext(target, new Map([['extras', section]]));
+
+  const plan = await adapter.analyzeImport(section, ctx);
+  const item = plan.find((i) => i.target?.ref === 'Settings.JSON');
+  assert.ok(item !== undefined, '前置：包内条目必须参与比对');
+  assert.equal(item!.kind, 'Conflict', '本机已有同义文件 ⇒ 必须让人选边');
+  assert.equal(item!.severity, 'error', '折叠后是启动关键文件，占 error 位（H1：此前被判成普通 warning）');
+  assert.equal(item!.description, ctx.msg('core.extras.dangerousTarget', { path: 'Settings.JSON' }));
+  assert.equal(item!.conflict, undefined, '计划阶段不带决议');
+
+  // 未逐项决议 ⇒ 盘面一个字节都不动，且如实回「未获确认」（不是 ok 的假成功）
+  const undecided = await adapter.applyItem(item!, ctx);
+  assert.equal(undecided.ok, true);
+  assert.equal(undecided.warning, true);
+  assert.equal(undecided.message, ctx.msg('core.extras.needsConfirm', { path: 'Settings.JSON' }));
+  assert.equal(new TextDecoder().decode(await target.fs.readFile('settings.json')), '{"local":true}\n');
+  assert.equal(await target.fs.exists('Settings.JSON'), true, '折叠后仍是同一份文件');
+
+  // 逐项 useImported（decidedBy:'item'）才写；needsRestart 同样按折叠口径判定
+  const confirmed = await adapter.applyItem(itemFor('Settings.JSON', {
+    kind: 'Update',
+    conflict: { itemId: 'extras:Settings.JSON', resolution: 'useImported', decidedBy: 'item' },
+  }), ctx);
+  assert.equal(confirmed.ok, true);
+  assert.equal(confirmed.warning, undefined);
+  assert.equal(confirmed.needsRestart, true, 'settings.json 属裸写三件套 ⇒ 需重启');
+  assert.equal(new TextDecoder().decode(await target.fs.readFile('settings.json')), '{"imported":true}\n');
+  assert.equal(await target.fs.exists('Settings.JSON'), true, '写入沿用已有文件名（NTFS 语义）');
+});
+
+test('H2 写侧只认逐项决议：decidedBy:section 的 useImported 不写，逐项的才写', async () => {
+  const target = makeContext('win32', HOME);
+  makeCaseInsensitive(target.fs);
+  const adapter = new ExtrasAdapter();
+  const section = filesSection([{ rel: 'settings.json', text: '{"imported":true}\n' }]);
+  await target.fs.writeFile('settings.json', bytes('{"local":true}\n'));
+  const ctx = makeImportContext(target, new Map([['extras', section]]));
+
+  // 分区级决议（同步侧的 decidedBy:'section'）：plugins 侧一直不放行，extras 侧此前放行 ⇒ 与 H1 叠加即静默覆盖
+  const sectionLevel = await adapter.applyItem(itemFor('settings.json', {
+    kind: 'Update',
+    conflict: { itemId: 'extras:settings.json', resolution: 'useImported', decidedBy: 'section' },
+  }), ctx);
+  assert.equal(sectionLevel.ok, true);
+  assert.equal(sectionLevel.warning, true);
+  assert.equal(sectionLevel.message, ctx.msg('core.extras.needsConfirm', { path: 'settings.json' }));
+  assert.equal(new TextDecoder().decode(await target.fs.readFile('settings.json')), '{"local":true}\n', '分区级决议不得写盘');
+
+  const itemLevel = await adapter.applyItem(itemFor('settings.json', {
+    kind: 'Update',
+    conflict: { itemId: 'extras:settings.json', resolution: 'useImported', decidedBy: 'item' },
+  }), ctx);
+  assert.equal(itemLevel.ok, true);
+  assert.equal(itemLevel.warning, undefined);
+  assert.equal(new TextDecoder().decode(await target.fs.readFile('settings.json')), '{"imported":true}\n');
 });

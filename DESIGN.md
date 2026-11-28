@@ -441,10 +441,12 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
   且形变让「状态变了」这件事被看见。**不满足判据的一律不套形变** —— 静态图标套形变是**纯亏**：
   要多打一份 vanilla `lucide` 数据，却永远不触发形变（§9 反模式 #13）。
 
-  **当前全部落点（两对图标；折叠展开/收起 8 处 + 复制 2 处）**：
+  **当前全部落点（两对图标；折叠展开/收起 10 处 + 复制 2 处）**：
   ① **折叠展开/收起 chevron**（同一对 chevron-right ↔ chevron-down）：`ContentPicker` 分区行 + 分组行、
   `RestorePlanView` 分组头（无动作分组，默认折叠）+ 行内差异展开、`ArtifactRow` 产物行、
-  `SyncChannelEntryCard` 通道卡、`ChatEntryView` 聊天内回退入口，以及 `FoldToggle`（`common/ui.tsx`；
+  `SyncChannelEntryCard` 通道卡、`ChatEntryView` 聊天内回退入口、`ConflictList` 决策分组头
+  （分组名 + 计数 + 组内批量留在标题行，行体进 `Collapse`）、`ExecutableEntriesBlock` 只读清单头
+  （导入预览页「包含可执行文件」清单，标题 + 计数留在 head 按钮、行体进 `Collapse`），以及 `FoldToggle`（`common/ui.tsx`；
   调用点 = 磁盘占用 / 会话体检 / 救援模式 / 工作区 + 会话回滚）。实测 θ 恒为 90°、lnSigma = 0。
   `RestorePlanView` 两处此前是**手写文本符号 ▸/▾**（§9 反模式 #9 的最后残留），已一并收归形变层。
   ② **复制 → 已复制**（2 处：`OverviewPanel` 的备份目录行与活动行，经 `common/CopyButton.tsx`）：
@@ -1249,6 +1251,18 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
     成功/跳过/警告/失败）并提供 `.logFilterButton`「只看问题」（警告+失败+进行中）。
     组件在 `import/ImportLogPanel.tsx`；两条脱敏登记点随之指向该文件
     （`plan-text-redaction.test.ts` 的 `import-log-*`）。
+  - **兼容性页·可执行文件清单（T2，2026-11）**：分析包内可执行条目（`.exe/.bat/.cmd/.sh/.ps1/
+    .dll/.so/.dylib/.bin/.jar`）不再逐条进 `analysis.warnings`（114 个条目的备份会把这一页撑成
+    三屏，且同一句话逐条重复）。改为结构化 `executableEntries`（`core/executable-entries.ts`：
+    扩展名与分区归属的单一来源，`zip-security` 的解压拦截同源）+ 一个**默认折叠**的块
+    （`import/ExecutableEntriesBlock.tsx`）：标题行 = 那句安全说明 + `（N 个）`，整行是 button
+    （`aria-expanded`/`aria-controls`，命中面大于单个 chevron）；展开后按分区 applyOrder 分组
+    （`sectionLabeler`，未归属组用独立字典键），组头带小计数，组内**只列路径**（`.mono` +
+    `redact()`，脱敏登记点 `import-executable-entries`）。样式只用既有档位：
+    `.executablesBlock`（1px `--cm-line-1` 框 + `--cm-r-3` + `--cm-surface-1`）、
+    `.executablesHead`、`.executablesScroll`（**限高内滚 220px**，与 `*Scroll` 同族，禁止撑长整页）、
+    `.executablesGroup(-Head)`、`.executablesPath`（`overflow-wrap: anywhere`，长 node_modules
+    路径不撑横向滚动条）。**安全文案留在标题行、不搬进折叠体**（§7 KEEP 类不允许藏在收起态之后）。
   - **结果页布局纪律（用户报告「导入完成后没有完成按钮」）**：结果正文（报告卡 + 收尾清单）
     独占一个滚动区 `.resultScroll`（`flex: 1 1 auto; min-height: 0; overflow-y: auto`），
     收尾操作栏 `.resultFooter`（`flex: none`）固定在底部。**不得**把报告卡与操作按钮放在同一个

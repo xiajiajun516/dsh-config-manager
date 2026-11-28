@@ -536,7 +536,7 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 > - **收录面是排除法**：顶层条目不在其它分区的静态根 / `profiles` / `node_modules` 等结构性噪声里，且不是凭据形态（`isSensitiveHomeRel`）、通过严格路径规则，才归本分区（`src/adapters/extras.ts:71`）。
 > - **链接不进包**：符号链接与 junction 只记 `{path, target}` 进 `meta/extras/symlinks.json`，内容绝不复制（`src/adapters/extras.ts:203-232`）。
 > - **预算剔除必须可见**：单元原子剔除（一个顶层条目内任一文件超限则整块不带），逐条记进 `meta/extras/excluded.json` 并合并进 `manifest.extrasSkipped`（`src/core/exporter.ts:474-475`、`:545`）。
-> - **导入侧缺省不覆盖**：目标已存在、内容不同且未裁决时不写（`sameContent` 跳过 / `existingTargetSkipped` 告警）；**危险目标（启动关键文件、可执行面、带 `scripts` 的插件清单）不再要求逐项确认**（2026-11-27 起）：本机没有即 `Create`、本机不同即 `Update`，风险只写进 `severity:'warning'` 与描述，写侧没有第二道确认门；敏感文件名任何决议都不写（`src/adapters/extras.ts` 的 `analyzeImport` 危险目标分支与 `applyItem` ④）。
+> - **导入侧缺省不覆盖**：目标已存在、内容不同且未裁决时不写（`sameContent` 跳过 / `existingTargetSkipped` 告警）；**危险目标（启动关键文件、可执行面、带 `scripts` 的插件清单）恢复逐项决策**（2026-11-28 起）：本机没有即 `Create`（没有第二条边可选，不需要决策），本机已有且不同即 `Conflict` + `severity:'error'`（描述点名「影响启动或会被执行」），决策页把它单独成组固定最后、逐项选边或点整批；写侧只认**逐项 `useImported`**（`conflict.resolution`），全局 `strategy:'replace'` / 计划项 `kind:'Update'` 一律不算许可，命中时回 `core.extras.needsConfirm` 且不写；敏感文件名任何决议都不写（`src/adapters/extras.ts` 的 `analyzeImport` 危险目标分支、`applyItem` ③/④ 与 `overwriteRequested`）。
 
 > **计数说明（必须读，否则会数错）**：`SectionId` 共 **19** 个（`src/schema/types.ts`）。其中：
 > - `secrets` **没有 adapter**、没有 JSON 载荷、不参与 adapter 循环，其产物由 exporter 直接写（`src/core/exporter.ts`）。
@@ -1245,7 +1245,7 @@ errors   = []
 | **表缺失或为空** → 整段完整性逻辑跳过，改为产出**独立告警** `import.checksumsMissing`（`备份未提供完整性校验表，全部条目未被校验`） | `src/core/analyzer.ts` 的 `loadBundle`（表缺失/为空 → `import.checksumsMissing`）；一致性测试 `INT-02` / `INT-03`（`tests/conformance/roundtrip.test.ts:945-1006`） |
 | 目录条目（尾随 `/`）被排除在「多余条目」判定之外 | `src/core/analyzer.ts` 的 `loadBundle`（`!name.endsWith('/')` 排除目录条目） |
 | **自检路径**（`backup-verify`）也会把它列为 warning（不是 error） | `src/core/backup-verify.ts:265-272` |
-| 只有扩展名命中可执行黑名单时才产生一条 warning | `src/core/analyzer.ts` 的 `loadBundle`（`EXECUTABLE_EXTENSIONS` 扫描 → `import.executableWarning`）、`src/core/analyzer.ts` 的 `EXECUTABLE_EXTENSIONS` 扫描（见 `loadBundle`） |
+| ~~只有扩展名命中可执行黑名单时才产生一条 warning~~ → **2026-11（T2）起不再进 `warnings`**：命中仍被识别，但改为**结构化字段** `executableEntries: { section, path }[]`（界面默认折叠、按分区分组；`import.executableWarning` 键保留但不再产出） | `src/core/executable-entries.ts`（扩展名表 + 分区归属的**单一来源**，解压侧 `src/security/zip-security.ts` 同源）、`src/core/analyzer.ts` 的 `buildAnalysis` / `executeImportPlan` |
 
 即：**checksums 的校验方向是单向的**（保证表内条目未被篡改，`src/utils/hashing.ts:42-51`）——当前工作区**额外**做了一次反向「未登记条目」计数告警，但**不把它变成 error**，也**不拒绝**这类条目。第三方不应假定「ZIP 内没有多余内容」是被保证的。
 

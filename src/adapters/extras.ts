@@ -48,7 +48,7 @@ import { sha256Hex } from '../utils/hashing.ts';
 import { mapLimit } from '../utils/map-limit.ts';
 import { msgOf } from '../core/messages.ts';
 import { engineMsg } from '../core/messages-core.ts';
-import { BOOT_CRITICAL_RELS } from '../core/boot-paths.ts';
+import { isBootCriticalRel, isRawRestartRel } from '../core/boot-paths.ts';
 import { isSensitiveFileName } from '../core/backup-plan.ts';
 import { noteCreatedDirs } from '../core/rollback.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
@@ -783,16 +783,22 @@ export class ExtrasAdapter extends FileCollectionAdapter {
       }
 
       if (isDangerousTarget(rel, fileByRel.get(rel)?.data)) {
-        // 危险目标（§3p.1 第二类）不再要求逐项确认：与普通条目走同一条覆盖通道。
-        // 本机同名且不同 → 直接按「覆盖」处理（Conflict → Update）；本机没有的仍是基类的 Create。
-        // 风险只体现在 severity 与描述上，写侧不再有第二道确认门（用户 2026-11-27 要求移除该限制）。
-        const notice = {
+        // 危险目标（§3p.1 第二类）：写了会改启动行为 / 会被执行。
+        // 2026-11-28 起**恢复为可决策项**：本机同名时保持基线的 `Conflict` 并升成
+        // `severity:'error'`，描述换成「需逐项确认」口径 —— 决策页把它单独成组
+        // （「包含可执行文件」）逐项选边；写侧仍要求 `conflict.resolution === 'useImported'`
+        // （见 `overwriteRequested` / `applyItem` ③），不靠 `strategy:'replace'` 隐式放行。
+        // 本机不存在 = 基线 `Create`（没有可选边，直接写；可见性由可执行条目清单负责）。
+        if (item.kind !== 'Conflict') {
+          out.push(item);
+          continue;
+        }
+        out.push({
           ...item,
-          severity: 'warning' as const,
+          severity: 'error',
           target: { adapter: this.id, ref: rel },
-          description: ctx.msg('core.extras.dangerousTargetNotice', { path: rel }),
-        };
-        out.push(item.kind === 'Conflict' ? { ...notice, kind: 'Update' as const, conflict: undefined } : notice);
+          description: ctx.msg('core.extras.dangerousTarget', { path: rel }),
+        });
         continue;
       }
 
@@ -810,6 +816,8 @@ export class ExtrasAdapter extends FileCollectionAdapter {
    *  - 只经 `ctx.target.fs.writeFile(relPath, bytes)` 落盘（宿主门面内部是同目录 tmp + fsync + rename）；
    *    绝不自己拼绝对路径、绝不自己 rename/fsync —— 否则「原子写」与「home 围栏」就出现第二份实现；
    *  - 已存在目标**缺省不覆盖**（与 `skipExisting` 同口径）；`useImported` 才写；
+   *  - 危险目标（`isDangerousTarget`）覆盖已存在文件时还要**逐项 `useImported`**：
+   *    全局 `replace` / `Update` 一律不算许可（`needsConfirm` 文案回给界面）；
    *  - 幂等判据是 `contentHash`（重算包内字节，不信 `contentHash` 字段的自述），**不**用 size+mtimeMs
    *    （`FileEntry` 根本不带 mtime，atomic-write 也不还原 mtime —— 用它判等就是必然误判）；
    *  - errno 逐个归一（EACCES/EPERM/EBUSY/EROFS/ENOSPC/ENAMETOOLONG/EXDEV 各有文案），未知错误
@@ -841,8 +849,11 @@ export class ExtrasAdapter extends FileCollectionAdapter {
     // 幂等判据：重算包内字节的哈希（`FileEntry.contentHash` 是自述，归档不可信 ⇒ 只当参考）
     const importedHash = sha256Hex(imported);
 
-    // ③ 危险目标不再有独立的确认门：计划阶段已把它们改判成普通覆盖项（Update），
-    //    写侧只按 ④ 的「是否要求覆盖」判据走（用户 2026-11-27 要求移除逐项确认限制）。
+    // ③ 危险目标（会改启动行为 / 会被执行）：**只在确有覆盖许可时写**。
+    //    许可 = 本项 `conflict.resolution === 'useImported'`（逐项选边，或顶栏/组内批量写成的逐项
+    //    resolution；用户 2026-11-28 拍板）。`strategy:'replace'` 产出的 `Update` **不算**许可 ——
+    //    否则一次全局覆盖就把 boot-critical 文件静默写掉。本机不存在时走 ④「不存在」分支直接写
+    //    （Create 没有可选边）；本机一致时走 sameContent。判据放在 ④ 内、`exists` 为真之后。
 
     // ④ 已存在目标：内容一致 → 无需写；否则按决议（缺省不覆盖）
     const exists = await ctx.target.fs.exists(resolvedRel);
@@ -854,7 +865,15 @@ export class ExtrasAdapter extends FileCollectionAdapter {
         current = null; // 读不出 ≠ 相同；下面按「不同」处理（保守）
       }
       if (current !== null && sha256Hex(current) === importedHash) {
-        return { ok: true, warning: true, message: msg('core.extras.sameContent', { path: ref }) };
+        // 目标已经与备份逐字节一致 ⇒ 这是**真 ok**（无需任何后续动作），不带 `warning`：
+        // 执行侧按 `warning` 判「未生效」（analyzer 的 status 口径），带 warning 会把
+        // 「本来就是对的」显示成「没写成功」，反过来制造假告警。
+        return { ok: true, message: msg('core.extras.sameContent', { path: ref }) };
+      }
+      if (isDangerousTarget(ref, imported) && !overwriteRequested(item)) {
+        // 危险目标未获逐项确认：不写，也不退化成「普通跳过」文案（用户要能看出为什么没写）。
+        // `warning:true` 让执行侧记成 'warning'（不是 'ok'）—— 盘面一个字节都没动。
+        return { ok: true, warning: true, message: msg('core.extras.needsConfirm', { path: ref }) };
       }
       if (!overwriteRequested(item)) {
         return { ok: true, warning: true, message: msg('core.extras.existingSkipped', { path: ref }) };
@@ -874,16 +893,15 @@ export class ExtrasAdapter extends FileCollectionAdapter {
     }
     if (createdDirs.length > 0) noteCreatedDirs(createdDirs);
 
-    // ⑥ 启动关键文件按原样写 → 必须重启才生效（D4：raw 写绕过 revision 通道）
-    const needsRestart = RAW_RESTART_RELS.includes(resolvedRel);
+    // ⑥ 启动关键文件按原样写 → 必须重启才生效（D4：raw 写绕过 revision 通道）。
+    //    判定走 boot-paths 的折叠 API：`Settings.JSON` 在目标机上就是 `settings.json`，
+    //    按大小写敏感比较会漏掉这条「需重启」提示。
+    const needsRestart = isRawRestartRel(resolvedRel);
     return needsRestart ? { ok: true, needsRestart: true } : { ok: true };
   }
 }
 
-/* ---------------- 写侧判据（与 import-gaps / 计划 §3p.1 共用同一份表） ---------------- */
-
-/** 绕过结构化通道按原样写、且必须重启才生效的启动关键文件 */
-const RAW_RESTART_RELS: readonly string[] = ['settings.yaml', 'settings.json', 'cordis.patch.yml'];
+/* ---------------- 写侧判据（与 import-gaps / 计划 §3p.1 共用 boot-paths 的同一份表） ---------------- */
 
 /** 包内载体路径（§3q：`meta/extras/<name>`）—— 永不成项、永不写回 */
 function isExtrasCarrierRel(rel: string): boolean {
@@ -913,9 +931,14 @@ function structuralReason(rel: string, siblings: readonly string[]): string | un
  *  1) `BOOT_CRITICAL_RELS`（core/boot-paths.ts，与启动自洽审计同一份清单）；
  *  2) `extrasRiskReason()`（utils/paths.ts：`.env*` / `.npmrc` / 私钥 / 可执行脚本 / 插件清单路径）；
  *  3) `plugins/<name>/package.json` **且内容含 `scripts`**（内容判定需要字节，只有这里能判）。
+ *
+ * 边界：等价写法（尾点 / 尾空格 / 8.3 短名 / `::$DATA` / `./` / `../` / 双斜杠）由
+ * `pathRuleViolations` 与 `structuralReason` 兜底，本函数只判**已规范写法**的语义危险。
  */
 function isDangerousTarget(rel: string, data: Uint8Array | undefined): boolean {
-  if (BOOT_CRITICAL_RELS.includes(rel)) return true;
+  // 大小写/路径折叠判定（`Settings.JSON` = `settings.json`）：Windows/macOS 落盘同一目标，
+  // 折叠是保守侧 —— 宁多一次决策，不少一次（判据 → boot-paths.ts 的 `isBootCriticalRel`）。
+  if (isBootCriticalRel(rel)) return true;
   const reason = extrasRiskReason(rel);
   if (reason === null) return false;
   if (reason !== 'plugin-manifest') return true;
@@ -935,9 +958,21 @@ function pluginManifestHasScripts(data: Uint8Array | undefined): boolean {
   }
 }
 
-/** 覆盖许可：`useImported`（逐项或分区级都算，写回守卫另有更细的判据）或已改判 `Update` */
+/**
+ * 覆盖许可：**只认逐项 `useImported`，且来源必须是逐项决策**（`decidedBy:'item'`）。
+ *
+ * 为什么不再认 `kind === 'Update'`：全局 `strategy:'replace'` 会把每个 Conflict 改判成
+ * `Update` 并**不写** `conflict`（`core/conflict-decisions.ts`），认它等于让一次全局覆盖
+ * 静默写掉 boot-critical 文件（D2）。旧 sessionStorage 计划里被降级的 `Update+warning`
+ * 危险项因此也退回「未获逐项确认」——重新生成计划即可拿到可决策的 Conflict。
+ *
+ * 为什么要 `decidedBy:'item'`：同步侧的分区级裁决会注入 `resolution:'useImported'` 并标
+ * `decidedBy:'section'`（`sync/merge-apply-plan.ts`），那是「这个分区要不要应用」而不是
+ * 「这个人确认过这一行」。缺字段（旧计划）同样按未确认处理 —— 与 `adapters/plugins.ts`
+ * 第 1256-1259 行的写回守卫同一口径（防御纵深：两个分区各守一道）。
+ */
 function overwriteRequested(item: PlanItem): boolean {
-  return item.conflict?.resolution === 'useImported' || item.kind === 'Update';
+  return item.conflict?.resolution === 'useImported' && item.conflict?.decidedBy === 'item';
 }
 
 /** 从最浅到最深的祖先目录（不含文件自身；不含 '.'；以 `/` 分隔的 home 相对路径） */

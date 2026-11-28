@@ -38,13 +38,16 @@ const corpus: PlanItem[] = [
   item({ id: 'e:sensitive', kind: 'Error', severity: 'error', target: { adapter: 'extras', ref: 'nested/secrets.yaml' } }),
   // 1c) 非 extras 的 Error：两边都不产缺口（敏感判定只有宿主能做）
   item({ id: 'c:error', adapter: 'providers', kind: 'Error', severity: 'error' }),
-  // 2) 启动关键文件（.env / AGENTS.md）：已改判普通覆盖项（Update）⇒ 只产 raw-write
-  item({ id: 'e:env', kind: 'Update', severity: 'warning', target: { adapter: 'extras', ref: '.env' } }),
-  item({ id: 'e:agents', kind: 'Update', severity: 'warning', target: { adapter: 'extras', ref: 'AGENTS.md' } }),
+  // 2) 启动关键文件（.env / AGENTS.md）：逐项 useImported 才真写 ⇒ 只产 raw-write
+  item({ id: 'e:env', kind: 'Update', severity: 'info', target: { adapter: 'extras', ref: '.env' }, conflict: { itemId: 'e:env', resolution: 'useImported', decidedBy: 'item' } }),
+  item({ id: 'e:agents', kind: 'Update', severity: 'info', target: { adapter: 'extras', ref: 'AGENTS.md' }, conflict: { itemId: 'e:agents', resolution: 'useImported', decidedBy: 'item' } }),
   // 2b) 启动关键且 raw write（cordis.patch.yml）⇒ raw-write + partial-coverage
-  item({ id: 'e:cordis', kind: 'Update', severity: 'warning', target: { adapter: 'extras', ref: 'cordis.patch.yml' } }),
-  // 2c) 非启动关键的危险目标：不再进缺口清单（用户 2026-11-27 要求移除逐项确认）
-  item({ id: 'e:ps1', kind: 'Update', severity: 'warning', target: { adapter: 'extras', ref: 'tools/run.ps1' } }),
+  item({ id: 'e:cordis', kind: 'Update', severity: 'info', target: { adapter: 'extras', ref: 'cordis.patch.yml' }, conflict: { itemId: 'e:cordis', resolution: 'useImported', decidedBy: 'item' } }),
+  // 2c) 没获逐项确认（replace 的 Update / 危险目标冲突）⇒ 只有 executable-surface，不报写入与重启
+  item({ id: 'e:cordis-undecided', kind: 'Update', severity: 'info', target: { adapter: 'extras', ref: 'cordis.patch.yml' } }),
+  item({ id: 'e:runsh', kind: 'Conflict', severity: 'error', target: { adapter: 'extras', ref: 'run.sh' } }),
+  // 2d) 非启动关键的危险目标：Create（本机没有 ⇒ 照常写），不进缺口清单
+  item({ id: 'e:ps1', kind: 'Create', severity: 'info', target: { adapter: 'extras', ref: 'tools/run.ps1' } }),
   // 3) 普通冲突：目标机已存在且未覆盖
   item({ id: 'e:existing', severity: 'info', target: { adapter: 'extras', ref: 'notes/readme.md' } }),
   // 4) plugins/ 下写入：需重新安装
@@ -82,9 +85,17 @@ test('parity：分组归属一致（不是只在展平后偶然相等）', () =>
 })
 
 test('同一路径既需重启又需人工时两侧都产两条（不合并）', () => {
-  const view = buildImportGapsView({ items: [corpus[5]!] }) // cordis.patch.yml
+  const cordis = corpus.find((i) => i.id === 'e:cordis')! // cordis.patch.yml + 逐项决议
+  const view = buildImportGapsView({ items: [cordis] })
   assert.deepEqual(view.needsRestart.map((i) => i.code), ['raw-write'])
   assert.deepEqual(view.needsManual.map((i) => i.code), ['partial-coverage'])
+})
+
+test('未获逐项确认：同一路径只产一条 executable-surface（不谎称已写入 / 不含重启）', () => {
+  const undecided = corpus.find((i) => i.id === 'e:cordis-undecided')!
+  const view = buildImportGapsView({ items: [undecided] })
+  assert.deepEqual(view.needsRestart, [], '没写就不该宣布需重启')
+  assert.deepEqual(view.needsManual.map((i) => [i.code, i.severity]), [['executable-surface', 'error']])
 })
 
 test('组内排序：error → warning → info，再按路径（与 core 同口径）', () => {

@@ -26,12 +26,16 @@ function item(partial: Partial<PlanItem> & { kind: PlanItemKind; id: string; ada
 const extrasFile = (id: string, ref: string, kind: PlanItemKind, extra: Partial<PlanItem> = {}): PlanItem =>
   item({ id, kind, adapter: 'extras', target: { adapter: 'extras', ref }, ...extra });
 
-test('needsRestart：插件安装、MCP 写入、启动关键文件的 raw 写各一条', () => {
+test('needsRestart：插件安装、MCP 写入、启动关键文件的逐项裸写各一条', () => {
   const gaps = buildImportGaps({
     items: [
       item({ id: 'plugins:foo', kind: 'Install', adapter: 'plugins', label: 'foo' }),
       item({ id: 'mcp:server-1', kind: 'Update', adapter: 'mcp', label: 'server-1' }),
-      extrasFile('extras:cordis.patch.yml', 'cordis.patch.yml', 'Update', { severity: 'warning' }),
+      // 逐项 useImported（decidedBy:'item'）才是真会写；没有决议的 Update 不报重启（见下一条用例）
+      extrasFile('extras:cordis.patch.yml', 'cordis.patch.yml', 'Update', {
+        severity: 'info',
+        conflict: { itemId: 'extras:cordis.patch.yml', resolution: 'useImported', decidedBy: 'item' },
+      }),
     ],
   });
   const codes = gaps.needsRestart.map((g) => g.code);
@@ -44,9 +48,12 @@ test('needsRestart：插件安装、MCP 写入、启动关键文件的 raw 写�
 test('needsManual：结构覆盖不足、凭据、外部依赖、profile 内文件', () => {
   const gaps = buildImportGaps({
     items: [
-      // 启动关键文件：结构化通道覆盖不到 → partial-coverage
-      extrasFile('extras:settings.yaml', 'settings.yaml', 'Update', { severity: 'warning' }),
-      // 其它危险目标（`.env.local` 的 NODE_OPTIONS 一类）：已改判普通覆盖项，不再进 needsManual
+      // 启动关键文件：逐项确认后按原样写 ⇒ 结构化通道覆盖不到 → partial-coverage
+      extrasFile('extras:settings.yaml', 'settings.yaml', 'Update', {
+        severity: 'info',
+        conflict: { itemId: 'extras:settings.yaml', resolution: 'useImported', decidedBy: 'item' },
+      }),
+      // 旧计划里被降级成 Update/warning 的危险目标：不由缺口清单二次定性
       extrasFile('extras:.env.local', '.env.local', 'Update', { severity: 'warning' }),
       item({ id: 'secret:github', kind: 'MissingSecret', adapter: 'credentialsStatus', target: { adapter: 'credentialsStatus', ref: 'github', file: 'github' } }),
       item({ id: 'plugins:bar', kind: 'MissingDependency', adapter: 'plugins', missingDependency: 'ffmpeg' }),
@@ -57,6 +64,52 @@ test('needsManual：结构覆盖不足、凭据、外部依赖、profile 内文�
   assert.deepEqual([...byCode.keys()].sort(), ['credentials', 'external-dependency', 'partial-coverage', 'profile-manual']);
   assert.equal(byCode.get('partial-coverage')?.path, 'settings.yaml');
   assert.equal(byCode.get('profile-manual')?.path, 'profiles/web/x.yml');
+});
+
+test('needsManual：危险目标的冲突项进「需逐条定」；未获逐项确认的一律不报 raw-write/partial-coverage', () => {
+  // 2026-11-28 H3：适配器对危险目标**没写**时回 `{ok:true, warning:true}`。缺口清单不能替它
+  // 宣布「已按原样写入 / 需重启」——那是用户可见的假话。这里判「真会写」只看计划项：
+  // Create（本机没有 ⇒ 照常写）或 `conflict:{resolution:'useImported', decidedBy:'item'}`。
+  const gaps = buildImportGaps({
+    items: [
+      extrasFile('extras:run.sh', 'run.sh', 'Conflict', { severity: 'error' }),
+      extrasFile('extras:cordis.patch.yml', 'cordis.patch.yml', 'Conflict', { severity: 'error' }),
+      // replace 产出的 Update 不带 conflict ⇒ 同样「不会写」
+      extrasFile('extras:settings.yaml', 'settings.yaml', 'Update', { severity: 'info' }),
+    ],
+  });
+  const manual = new Map(gaps.needsManual.map((g) => [g.path, g]));
+  assert.equal(manual.get('run.sh')?.code, 'executable-surface');
+  assert.equal(manual.get('run.sh')?.severity, 'error');
+  assert.match(manual.get('run.sh')?.text ?? '', /run\.sh/, '文案必须点名是哪份文件');
+  assert.equal(manual.get('cordis.patch.yml')?.code, 'executable-surface');
+  assert.match(manual.get('cordis.patch.yml')?.text ?? '', /未写入/, '必须说清没写，而不是「按原样写入」');
+  assert.equal(manual.get('settings.yaml')?.code, 'executable-surface');
+  assert.match(manual.get('settings.yaml')?.text ?? '', /未写入/);
+  assert.equal(gaps.needsRestart.length, 0, '没写就不该宣布需重启');
+  assert.equal(gaps.skipped.length, 0, '可决策项不是「目标已存在所以跳过」');
+});
+
+test('needsManual：逐项 useImported 之后才出现 raw-write + partial-coverage（H3 正例）', () => {
+  const gaps = buildImportGaps({
+    items: [
+      extrasFile('extras:cordis.patch.yml', 'cordis.patch.yml', 'Update', {
+        severity: 'info',
+        conflict: { itemId: 'extras:cordis.patch.yml', resolution: 'useImported', decidedBy: 'item' },
+      }),
+      // 分区级决议不算许可（与写侧 overwriteRequested 同口径）
+      extrasFile('extras:settings.yaml', 'settings.yaml', 'Update', {
+        severity: 'info',
+        conflict: { itemId: 'extras:settings.yaml', resolution: 'useImported', decidedBy: 'section' },
+      }),
+    ],
+  });
+  assert.deepEqual(gaps.needsRestart.map((g) => [g.code, g.path]), [['raw-write', 'cordis.patch.yml']]);
+  assert.deepEqual(gaps.needsManual.map((g) => [g.code, g.path]), [
+    ['partial-coverage', 'cordis.patch.yml'],
+    // 分区级决议 = 不会写 ⇒ 与 replace 的 Update 同路：只报「需逐项选择」，不报部分覆盖
+    ['executable-surface', 'settings.yaml'],
+  ]);
 });
 
 test('target 带 file/ref 缺失时不得抛错：缺什么清单本身不能成为崩溃点', () => {

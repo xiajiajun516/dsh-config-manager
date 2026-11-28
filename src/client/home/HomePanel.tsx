@@ -35,6 +35,7 @@ import type { TranslateNS } from '../client-types.ts'
 import type { ConfigManagerKey } from '../locales.ts'
 import { redact } from '../../security/redaction.ts'
 import { runStore } from '../run-store.ts'
+import { beginFlight, isInFlight, useFlight } from '../in-flight.ts'
 import { requestMergeDecision } from '../sync/merge-request.ts'
 import type { ArtifactKind } from '../../ui/artifact-view.ts'
 import { toast } from '../common/toast-store.ts'
@@ -177,7 +178,12 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
    *  围栏对全部路由同一口径，一条被访问面拒绝就说明整页都在围栏外；其余失败（超时/连带 500）
    *  只是连带现象，此时横幅必须换成解释 + 下一步，绝不能再给一个点了也没用的「重试」。 */
   const [loadError, setLoadError] = useState<{ count: number; message: string; accessMode: boolean } | null>(null)
-  const [backupRunning, setBackupRunning] = useState(false)
+  /**
+   * 「立即备份」的在途态：跨挂载保留（`in-flight`），刷新即清。
+   * 备份是宿主写操作且要跑几秒到几十秒，而切页会以 `key={panel}` 重建整棵页面 ——
+   * 本地 state 一消失，用户切回来看到的就是一颗可点的「立即备份」。
+   */
+  const backupRunning = useFlight('home.backup')
   /** 卸载后不再 setState（异步回调竞态防护） */
   const aliveRef = useRef(true)
   useEffect(() => () => { aliveRef.current = false }, [])
@@ -272,11 +278,13 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
   /** 立即备份（宿主 RunRegistry 防重；反馈后刷新指标）。
    *  反馈走全局 Toast：备份耗时较长，用户点完很可能已切到别的页面，
    *  写入本组件 state 会随卸载一起丢失（以前就是被 aliveRef 竞态静默吞掉的）。
+   *  在途态走 `in-flight`（跨挂载保留）：切走再回来按钮仍显示进行中且不可点；
+   *  `finally` 无条件收尾 —— 夹在 aliveRef 里会让离页那次永远不放手。
    *  issue #43：宿主对 skipped / failed 也回 200 + ok:true，凭「有没有抛异常」判成败会把
    *  「定时备份未启用 → 一个备份文件都没产出」读成「备份完成」——提示通道一律由 run.status 决定。 */
   const runBackupNow = async (): Promise<void> => {
-    if (backupRunning) return
-    setBackupRunning(true)
+    if (isInFlight('home.backup')) return
+    const endBackup = beginFlight('home.backup')
     try {
       const { run } = await api.runBackupNow()
       const outcome = backupRunOutcome(run)
@@ -291,7 +299,7 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
     } catch (err) {
       toast.error(redact(err instanceof Error ? err.message : String(err)))
     } finally {
-      if (aliveRef.current) setBackupRunning(false)
+      endBackup()
     }
   }
 

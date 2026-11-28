@@ -43,6 +43,7 @@ import { CopyButton } from '../common/CopyButton.tsx'
 import { SkeletonList } from '../common/Skeleton.tsx'
 import { ErrorBanner } from '../common/ErrorBanner.tsx'
 import { redact } from '../../security/redaction.ts'
+import { beginFlight, isInFlight, useFlight } from '../in-flight.ts'
 import { sectionLabeler } from '../common/section-labels.ts'
 import css from '../config-manager.module.css'
 
@@ -115,7 +116,13 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
-  const [importing, setImporting] = useState(false)
+  /**
+   * 产包（`POST /foreign-import`）的在途态：**宿主写**（读外部 agent 目录 + 落一份 ZIP 到受控临时区），
+   * 可能跑几十秒。切页会重建整棵面板，本地 state 一消失就能对同一份来源再点一次产包；
+   * 所以走 `in-flight`（跨挂载保留、刷新即清）。结果经 `onReady` 写进 runStore，
+   * 离页后到达也照样把导入向导接上——这正是「不能消失」的那一环。
+   */
+  const importing = useFlight('import.foreign')
   /**
    * 上一次导入失败（#134）：**带机器码**而不是一句 message。
    *
@@ -184,8 +191,8 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
 
   /** 产包 → 交给既有导入向导。 */
   const runImport = async (): Promise<void> => {
-    if (selected === null) return
-    setImporting(true)
+    if (selected === null || isInFlight('import.foreign')) return
+    const endImport = beginFlight('import.foreign')
     setImportFailure(null)
     setProduced(null)
     setPreviewReset(false)
@@ -198,7 +205,7 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
       // 码 → 字典文案（同一本 UiT 字典）；翻不出才回落后端 message（绝不吞掉原因）
       setImportFailure(foreignImportFailure(err, uiT))
     } finally {
-      setImporting(false)
+      endImport()
     }
   }
 

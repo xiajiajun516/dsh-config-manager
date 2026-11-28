@@ -1259,8 +1259,9 @@ test('#136/A 守卫：显式逐行确认（decidedBy: item）才允许真的写�
   const applied = await new PluginsAdapter().applyItem(confirmed, makeImportContext(dst, new Map([['plugins', data]])));
 
   assert.equal(applied.ok, true);
-  assert.equal(applied.warning, true, '写空是显式行为，报告仍要可见');
-  assert.ok(applied.message?.includes('raw.config.apiKey'), `告警应带字段路径: ${applied.message}`);
+  // B-01：清空是本行显式确认后的**已写成功**结果，只报备注，不置 warning（否则会被算成「未生效」）
+  assert.notEqual(applied.warning, true, '写空已按确认落地，不算「未生效」');
+  assert.ok(applied.message?.includes('raw.config.apiKey'), `确认事实仍要进报告: ${applied.message}`);
   assert.equal(
     (dst.patchFile.lines.get('line-a')?.raw as { config: { apiKey: string } }).config.apiKey,
     '',
@@ -1491,3 +1492,72 @@ test('#144 链有读不出来的层 ⇒ 计划里有 patch-chain:partial 告警�
   assert.ok(String(partial?.description).includes('missing-bundle'), '要说清哪层读不出来')
 })
 
+
+/* ---------------- B-01 回归：三类 patch 备注按「是否真写全」分档 ---------------- */
+
+/**
+ * `ok:true + warning:true` 在分析器里的含义是「目标未按备份写入，或只写了一部分」
+ * （`src/core/analyzer.ts` 的 `applyOne`）。三类备注的落盘事实并不相同：
+ *  - `downgraded`：门面把 insert 改写成顶层覆盖行 → **已写成功**，只是形状变了；
+ *  - `cleared`：逐项确认后清掉密钥字段 → **已写成功**（用户要的就是这个结果）；
+ *  - `kept`：密钥字段保留本机明文 → **只写了一部分**，这一行没按备份写全。
+ *
+ * 上一轮把三类并成 `warning:true`，于是「已应用」被同步页 Badge、结果页 problems、
+ * 市场复核 okCount 统统算成「未生效」。这里逐档钉死，防止下一次「多报一句」把语义并回去。
+ */
+test('B-01 downgraded（已改写成覆盖行）⇒ ok:true，不带 warning', async () => {
+  const dst = makeContext('linux', '/home/bob', 'web')
+  dst.patchFile.lines.set('line-a', {
+    lineId: 'line-a',
+    raw: { id: 'line-a', config: { baseURL: 'https://old.example' } },
+  })
+  // 门面发现该 id 已被别的层提供：本次写入只能降级成覆盖行
+  dst.patchFile.downgrade = ['line-a']
+  const data = redactedSection('line-a', { id: 'line-a', config: { baseURL: 'https://new.example' } })
+  const applied = await new PluginsAdapter().applyItem(patchItem('line-a'), makeImportContext(dst, new Map([['plugins', data]])))
+
+  assert.equal(applied.ok, true)
+  assert.notEqual(applied.warning, true, '降级只是形状变了：写成功就不许报「未生效」')
+  assert.equal(applied.needsRestart, true)
+  assert.match(String(applied.message), /覆盖行/, `备注仍必须报出来: ${applied.message}`)
+  assert.equal(dst.patchFile.actions.at(-1)?.lineId, 'line-a', '前提：这次确实写了本机 patch 层')
+})
+
+test('B-01 cleared（逐项确认后清掉密钥字段）⇒ ok:true，不带 warning', async () => {
+  const localSecret = 'sk-LOCAL-CLEARED'
+  const dst = makeContext('linux', '/home/bob', 'web')
+  dst.patchFile.lines.set('line-a', {
+    lineId: 'line-a',
+    raw: { id: 'line-a', config: { apiKey: localSecret } },
+  })
+  const data = redactedSection('line-a', { id: 'line-a', config: { apiKey: '' } }, ['raw.config.apiKey'])
+  const applied = await new PluginsAdapter().applyItem(
+    // 逐项确认（decidedBy:'item'）才允许清空本机明文
+    patchItem('line-a', { conflict: { itemId: 'patch:line-a', resolution: 'useImported', decidedBy: 'item' } }),
+    makeImportContext(dst, new Map([['plugins', data]])),
+  )
+
+  assert.equal(applied.ok, true)
+  assert.notEqual(applied.warning, true, '清空是用户逐项确认的结果：写成功就不许报「未生效」')
+  assert.match(String(applied.message), /已按备份写入/, `备注仍必须报出来: ${applied.message}`)
+  assert.match(String(applied.message), /raw\.config\.apiKey/)
+  assert.ok(!String(applied.message).includes(localSecret), '备注不得带本机密钥值')
+})
+
+test('B-01 kept（密钥字段保留本机明文）⇒ ok:true 且 warning:true（只写了一部分）', async () => {
+  const localSecret = 'sk-LOCAL-KEPT'
+  const dst = makeContext('linux', '/home/bob', 'web')
+  dst.patchFile.lines.set('line-a', {
+    lineId: 'line-a',
+    raw: { id: 'line-a', config: { apiKey: localSecret } },
+  })
+  const data = redactedSection('line-a', { id: 'line-a', config: { apiKey: '' } }, ['raw.config.apiKey'])
+  // 未逐项确认 ⇒ 守卫保留本机明文：这一行没按备份写全，必须仍算「未生效」
+  const applied = await new PluginsAdapter().applyItem(patchItem('line-a'), makeImportContext(dst, new Map([['plugins', data]])))
+
+  assert.equal(applied.ok, true)
+  assert.equal(applied.warning, true, '保留本机明文 = 只写了一部分，必须仍是 warning')
+  assert.equal(applied.needsRestart, true)
+  assert.match(String(applied.message), /保留本机原有内容/, `必须报出保留事实: ${applied.message}`)
+  assert.ok(!String(applied.message).includes(localSecret), '告警不得带本机密钥值')
+})

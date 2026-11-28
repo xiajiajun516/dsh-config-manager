@@ -33,7 +33,7 @@ export interface MyConfigsListProps {
   summary: MyItemsSummary
   /** 装回本地状态（仅用于装回按钮的禁用判定） */
   install: MyInstallState | null
-  /** 正在删除的条目 id（行级防重复点击） */
+  /** 正在删除的条目 id（跨挂载：`in-flight` 载荷；行级 spinner + 防重复点击） */
   deletingId: string | null
   /** 刷新列表 */
   onRefresh: () => void
@@ -95,10 +95,13 @@ export function MyConfigsList({
                   {badge.kind === 'warn' && badge.prUrl !== undefined && badge.prUrl !== '' && (
                     <Button href={badge.prUrl}>{t('myconfigs.item.openPr')}</Button>
                   )}
-                  {/* 删除：danger 按钮 → 弹窗二次确认（ConfirmDialog；不可恢复，已收录自动提交下架 PR） */}
+                  {/* 删除：danger 按钮 → 弹窗二次确认（ConfirmDialog；不可恢复，已收录自动提交下架 PR）
+                      deletingId 来自 `in-flight` 的载荷（跨挂载）：行级 spinner 落在被删的那一行，
+                      其余行在删除期间一并禁用（闸门在容器侧，点别的行也不会有第二份请求）。 */}
                   <Button
                     variant="danger"
                     disabled={deletingId !== null}
+                    loading={deletingId === view.id}
                     onClick={() => { onChangeDeleteConfirm(view.id) }}
                   >
                     {t('myconfigs.delete.run')}

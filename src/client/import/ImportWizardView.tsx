@@ -65,6 +65,7 @@ import {
 } from './import-wizard-steps.tsx'
 import { useImportWizardController } from './use-import-wizard-controller.ts'
 import { ImportLogPanel } from './ImportLogPanel.tsx'
+import { ExecutableEntriesBlock } from './ExecutableEntriesBlock.tsx'
 import css from '../config-manager.module.css'
 export interface ImportWizardViewProps {
   api: ConfigManagerApi
@@ -166,6 +167,8 @@ function CompatibilityStep(props: {
           {analysis.warnings.map((w, i) => <div key={i}>{redact(w)}</div>)}
         </Banner>
       )}
+      {/* 可执行文件清单（T2）：warnings 不再逐条重复那句说明，改由本块折叠呈现总数 + 分区明细 */}
+      <ExecutableEntriesBlock analysis={analysis} t={t} />
       {/* 来源与判定依据（2026-09）：把「为什么是这个评分」摊开 —— 此前只有一档总分，
           用户看到「部分兼容」也不知道该处理什么。source/target 与 reasons 由 core 同源回传；
           reasons 里的平台/版本字符串来自**包内**，渲染前必须过 redact()（B1 教训）。 */}

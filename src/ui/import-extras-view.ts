@@ -5,15 +5,21 @@
  *  ① `kind:'Error'`：结构上不可写（撞 key / 越 home / 非法名 / 超长 / 链接出界）或敏感文件
  *     （私钥 / 凭据）。适配器在 `analyzeImport` 里已把它们标成 Error，执行侧也永不放行 ——
  *     界面上它们只能**被看见**，不提供任何可写入的开关。
- *  ② （已移除）`kind:'Conflict'` + `severity:'error'` 的危险目标不再要求逐项确认：宿主 2026-11-27 起
- *     把它们降级成 `Create`/`Update` + `severity:'warning'`（`core.extras.dangerousTargetNotice`），写侧
- *     也没有第二道确认门。旧计划里残留的这类项由 `normalizeLegacyDangerItems()` 就地归一成覆盖项，
- *     冲突页不会再弹「逐项确认」。
+ *  ② 危险目标（写了会改启动行为 / 会被执行）：`kind:'Conflict'` + `severity:'error'`，**可决策** ——
+ *     决策页把它们单独成组（`conflict-groups.ts` 的 `danger` 组，标题「包含可执行文件」）放在最后，
+ *     行内逐项选「保留当前 / 使用备份」；组内与顶部的批量按钮都由**用户显式点击**才写成逐项
+ *     resolution（`decidedBy:'item'`），不靠 `strategy:'replace'` 隐式放行。本模块不参与这一类，
+ *     只由适配器定性 + `ConflictList` 渲染。
  *  ③ 其余冲突：目标机已有内容，可批量决策 —— 不在本模块的职责内（`ConflictList` 已覆盖）。
  *
- * 为什么分组判定放这里：组件只装配；「哪些项永不写」「旧计划里的危险目标怎么归一」是可单测的
- * 判定，且必须与 `src/core/import-gaps.ts` 的分组逐条一致（`import-extras-view.test.ts` 用 parity
- * 断言钉住 `(kind, code)` 序列）。
+ * 旧计划兼容（2026-11-28）：上一版（2026-11-27）把危险目标降级成 `Update` + `warning` 并写进
+ * 持久化状态；本模块**不反向升级**（认不出、也不该猜「当初是不是危险目标」）。那批项留在计划里当
+ * 普通覆盖项，但写侧现在只认逐项 `useImported`（`adapters/extras.ts` 的 `overwriteRequested`），
+ * 因此它们会得到「未获逐项确认，本次未写入」而不是被静默覆盖 —— 重新生成一次计划即可拿到可决策项。
+ *
+ * 为什么分组判定放这里：组件只装配；「哪些项永不写」是可单测的判定，且必须与
+ * `src/core/import-gaps.ts` 的分组逐条一致（`import-extras-view.test.ts` 用 parity 断言钉住
+ * `(kind, code)` 序列）。
  */
 import type { ImportPlan, PlanItem } from '../core/types.ts'
 import type { SectionId } from '../schema/types.ts'
@@ -80,35 +86,4 @@ export function readOnlyPlanItems(plan: ImportPlan | null | undefined): ReadOnly
     })
   }
   return out
-}
-
-/* ----------------------------------------------------------------------------------
-   ② 旧计划的危险目标 —— 直接按覆盖处理，不再逐项确认
-   ---------------------------------------------------------------------------------- */
-
-/**
- * 把「升级前生成的计划」里 extras 的危险目标归一成普通覆盖项（纯函数，返回新对象，零 IO）。
- *
- * 2026-11-27 起宿主不再产出 `Conflict` + `severity:'error'` 的 extras 项：`src/adapters/extras.ts`
- * 已把危险目标降级成 `Create`/`Update` + `warning`，写侧也没有第二道确认门。但**旧计划**仍可能留在
- * 持久化状态里（刷新前拿到的 plan、上一版插件写进 run-store 的副本），那批项会让冲突页要求逐项确认。
- *
- * 归一规则：`adapter==='extras'` 且 `kind==='Conflict'` 且 `severity==='error'` →
- * `kind:'Update'`、`severity:'warning'`、`conflict: undefined` ⇒ 与宿主新口径一致：按备份内容覆盖。
- *
- * 敏感文件名（`kind:'Error'`）**不动**：那是「任何决议都不写」的只读项，不是危险目标。
- */
-export function normalizeLegacyDangerItems(plan: ImportPlan): ImportPlan;
-export function normalizeLegacyDangerItems(plan: null | undefined): null;
-export function normalizeLegacyDangerItems(plan: ImportPlan | null | undefined): ImportPlan | null;
-export function normalizeLegacyDangerItems(plan: ImportPlan | null | undefined): ImportPlan | null {
-  if (plan === null || plan === undefined) return null
-  let touched = false
-  const items = plan.items.map((item) => {
-    if (item.adapter !== 'extras') return item
-    if (item.kind !== 'Conflict' || item.severity !== 'error') return item
-    touched = true
-    return { ...item, kind: 'Update' as const, severity: 'warning' as const, conflict: undefined }
-  })
-  return touched ? { ...plan, items } : plan
 }

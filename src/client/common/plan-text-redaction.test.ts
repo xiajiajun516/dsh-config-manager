@@ -84,6 +84,14 @@ const RENDER_POINTS: RenderPoint[] = [
     why: '分析告警（含 ZIP 条目名等攻击者可控字符串）',
   },
   {
+    // T2：可执行文件清单从 warnings 提升为结构化块后，路径仍然是包内条目名（攻击者可控）
+    id: 'import-executable-entries',
+    file: 'src/client/import/ExecutableEntriesBlock.tsx',
+    redacted: R('>{redact(entry.path)}</div>'),
+    bare: R('>{entry.path}</div>'),
+    why: '可执行条目路径（ZIP 条目名，来自备份包内）',
+  },
+  {
     id: 'import-log-item-line',
     file: 'src/client/import/ImportLogPanel.tsx',
     redacted: R('className={css.logLine} data-level={entry.level}>{redact(logEntryTitle(entry))}</div>'),

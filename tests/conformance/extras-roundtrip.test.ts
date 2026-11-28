@@ -418,7 +418,7 @@ test('EX-04 永久不可写：kind=Error 的计划项在导入后目标盘面零
   });
 });
 
-test('EX-05 危险目标不再逐项确认：默认按计划写入、缺口清单只留 raw-write / partial-coverage、回滚删回原状', async () => {
+test('EX-05 危险目标恢复逐项决策：空目标机照常写；已存在则进可执行面缺口，全局 replace 不得写', async () => {
   await withTmp(async (dir) => {
     // 真实导出：settings.json 是「未归属顶层条目」且命中 BOOT_CRITICAL_RELS
     const src = await makeHome(SRC_HOME, { 'settings.json': '{"raw":"from-source"}\n', 'notes/a.md': '# a\n' });
@@ -440,14 +440,14 @@ test('EX-05 危险目标不再逐项确认：默认按计划写入、缺口清�
     const dangerous = ['settings.json', 'cordis.patch.yml', 'plugins/risk-plugin/package.json', '.env.local'];
     const safe = ['notes/a.md', 'plugins/plain-plugin/package.json'];
 
-    // —— 不再需要逐项确认：危险项与普通条目走同一条覆盖通道 ——
+    // —— ① 空目标机：没有第二条边可选 ⇒ 保持 Create，不需要决策就写 ——
     const dst = await makeHome(DST_HOME, {});
     const { importer } = harnessFor(dst);
     const plan = await importer.createImportPlan(zipPath, DECISIONS);
     for (const rel of dangerous) {
       const item = itemOf(plan.items, `extras:${rel}`);
-      assert.equal(item.kind, 'Create', `${rel} 目标机没有 ⇒ Create（不再走冲突通道）`);
-      assert.equal(item.severity, 'warning', `${rel} 危险只体现在严重度与描述上`);
+      assert.equal(item.kind, 'Create', `${rel} 目标机没有 ⇒ Create（无可选边）`);
+      assert.equal(item.severity, 'info', `${rel} 不是需要选边的冲突`);
       assert.equal(item.conflict, undefined, `${rel} 不得自带待裁决决议`);
     }
     // 负向对照：同一个 plugins/ 下没有 scripts 的清单是普通条目 ⇒ 证明判据是 scripts 而不是路径
@@ -455,55 +455,136 @@ test('EX-05 危险目标不再逐项确认：默认按计划写入、缺口清�
 
     const result = await importer.executeImportPlan(zipPath, plan, { confirm: true });
     for (const rel of [...dangerous, ...safe]) {
-      assert.equal(await dst.fs.exists(rel), true, `${rel} 必须写入（不需要逐项确认）`);
+      assert.equal(await dst.fs.exists(rel), true, `${rel} 必须写入（Create 不需要逐项确认）`);
     }
     assert.equal(result.needsRestart, true, '按原样写了启动关键文件 ⇒ 必须提示重启');
 
-    // 缺口清单：启动关键文件同时产 partial-coverage（结构化分区只盖住一部分）+ raw-write（需重启）
-    const gaps = buildImportGaps({
+    // 缺口清单（空目标机）：只有启动关键的 raw-write / partial-coverage，没有可执行面冲突
+    const gapsEmpty = buildImportGaps({
       items: plan.items,
       extrasSkipped: (await readManifest(zipPath)).extrasSkipped,
       symlinks: await carrierOf(zipPath, 'symlinks.json'),
     });
-    const rawWrite = gaps.needsRestart.filter((gap) => gap.code === 'raw-write').map((gap) => gap.path);
-    assert.deepEqual(rawWrite.sort(), ['cordis.patch.yml', 'settings.json']);
-    const partialCoverage = gaps.needsManual.filter((gap) => gap.code === 'partial-coverage').map((gap) => gap.path);
-    assert.deepEqual(partialCoverage.sort(), ['cordis.patch.yml', 'settings.json']);
-    const executable = gaps.needsManual.filter((gap) => gap.code === 'executable-surface');
-    assert.equal(executable.length, 0, '危险目标改判普通覆盖项后不再产可执行面缺口（用户 2026-11-27 要求）');
+    assert.deepEqual(
+      gapsEmpty.needsRestart.filter((gap) => gap.code === 'raw-write').map((gap) => gap.path).sort(),
+      ['cordis.patch.yml', 'settings.json'],
+    );
+    assert.deepEqual(
+      gapsEmpty.needsManual.filter((gap) => gap.code === 'partial-coverage').map((gap) => gap.path).sort(),
+      ['cordis.patch.yml', 'settings.json'],
+    );
+    assert.equal(
+      gapsEmpty.needsManual.filter((gap) => gap.code === 'executable-surface').length,
+      0,
+      '空目标机没有可执行面冲突（没东西可覆盖）',
+    );
 
-    // —— 逐项确认：只写被点名的那两项 ——
-    const dst2 = await makeHome(DST_HOME_2, {});
+    // —— ② 目标机已有不同内容：危险项升为 Conflict/error；全局 replace 不得写 ——
+    const localFiles: Record<string, string> = {
+      'settings.json': '{"raw":"local"}\n',
+      'cordis.patch.yml': '- id: local\n',
+      'plugins/risk-plugin/package.json': '{"name":"risk-plugin"}\n',
+      '.env.local': 'TOKEN=local\n',
+      'notes/a.md': '# local\n',
+    };
+    const dst2 = await makeHome(DST_HOME_2, localFiles);
     const second = harnessFor(dst2);
-    // 危险项已不在冲突通道里：显式 useImported 也没有冲突对象可落（写就是写）
-    const confirmed: ImportDecisions = {
+    const beforeTree = await targetTree(dst2);
+
+    const plan2 = await second.importer.createImportPlan(zipPath, DECISIONS);
+    for (const rel of dangerous) {
+      const item = itemOf(plan2.items, `extras:${rel}`);
+      assert.equal(item.kind, 'Conflict', `${rel} 覆盖本机已存在的危险文件 ⇒ 必须让人选边`);
+      assert.equal(item.severity, 'error', `${rel} 占 severity:'error'（顶部整批需显式 includePerItem）`);
+      assert.match(item.description, /危险目标|dangerous target/, `${rel} 描述要点名危险`);
+      assert.ok(item.description.includes(rel), `${rel} 描述要点名具体文件`);
+      assert.equal(item.conflict, undefined, `${rel} 计划阶段不带决议`);
+    }
+
+    // 全局 replace：Conflict 被压平成 Update（无 conflict 对象）——extras 写侧只认逐项 useImported，
+    // 因此这里**一个字节都不该变**（旧实现靠 overwriteRequested 的 kind==='Update' 分支静默写掉）
+    const replacePlan = await second.importer.createImportPlan(zipPath, { ...DECISIONS, strategy: 'replace', resolutions: {} });
+    assert.equal(itemOf(replacePlan.items, 'extras:settings.json').kind, 'Update');
+    assert.equal(itemOf(replacePlan.items, 'extras:settings.json').conflict, undefined);
+    const replaceRun = await second.importer.executeImportPlan(zipPath, replacePlan, { confirm: true });
+    assert.equal(replaceRun.ok, true);
+    assert.deepEqual(
+      (await targetTree(dst2)).filter((rel) => !beforeTree.includes(rel)),
+      ['plugins/plain-plugin/package.json'],
+      'replace 只应新增本机没有的项，已存在的 extras 文件一个都不许改写',
+    );
+    for (const rel of Object.keys(localFiles)) {
+      assert.equal(decode(await dst2.fs.readFile(rel)), localFiles[rel], `${rel} 内容必须原样`);
+    }
+    // H3：适配器拒写时回 `{ok:true, warning:true}`；结果里必须是 'warning'，不能显示成「已应用」。
+    // 旧判定先看 `ok` ⇒ 这些项记 'ok'，与「一个字节都没变」直接矛盾。
+    const refusedIds = dangerous.map((rel) => `extras:${rel}`);
+    for (const id of refusedIds) {
+      const row = replaceRun.executed.find((e) => e.itemId === id);
+      assert.equal(row?.status, 'warning', `${id}：没写入就不许记成 ok（H3）`);
+    }
+    assert.equal(
+      replaceRun.executed.some((row) => refusedIds.includes(row.itemId) && row.status === 'ok'),
+      false,
+      '拒写项不得出现在 status:ok 里',
+    );
+    const beforePerItemTree = await targetTree(dst2);
+
+    // 缺口清单（按未决议的计划算）：启动关键与可执行面的冲突一律「未写入、需逐项选择」——
+    // 不许报 raw-write / partial-coverage（那两句会宣称「已按原样写入 / 需重启」，是用户可见的假话 H3）
+    const gaps = buildImportGaps({
+      items: plan2.items,
+      extrasSkipped: (await readManifest(zipPath)).extrasSkipped,
+      symlinks: await carrierOf(zipPath, 'symlinks.json'),
+    });
+    assert.deepEqual(
+      gaps.needsManual.filter((gap) => gap.code === 'executable-surface').map((gap) => gap.path).sort(),
+      ['.env.local', 'cordis.patch.yml', 'plugins/risk-plugin/package.json', 'settings.json'],
+      '未获逐项确认的条目都要进「需逐条定」',
+    );
+    assert.deepEqual(
+      gaps.needsManual.filter((gap) => gap.code === 'partial-coverage'),
+      [],
+      '没写就不许报「部分覆盖」',
+    );
+    assert.deepEqual(
+      gaps.needsRestart.filter((gap) => gap.code === 'raw-write'),
+      [],
+      '没写就不许宣布需重启',
+    );
+
+    // —— ③ 逐项 useImported：只写被点名的项，未点名的普通冲突保持本机 ——
+    const perItem: ImportDecisions = {
       strategy: 'merge',
-      resolutions: { 'extras:settings.json': 'useImported', 'extras:cordis.patch.yml': 'useImported' },
+      resolutions: {
+        'extras:settings.json': 'useImported',
+        'extras:cordis.patch.yml': 'useImported',
+        'extras:.env.local': 'useImported',
+        'extras:plugins/risk-plugin/package.json': 'useImported',
+        'extras:notes/a.md': 'keepCurrent',
+      },
       pathMappings: [],
     };
-    const plan2 = await second.importer.createImportPlan(zipPath, confirmed);
-    assert.equal(itemOf(plan2.items, 'extras:settings.json').kind, 'Create', '危险项没有冲突对象 ⇒ 决议不改变形态');
-    assert.equal(itemOf(plan2.items, 'extras:settings.json').conflict?.decidedBy, undefined);
-    assert.equal(itemOf(plan2.items, 'extras:.env.local').kind, 'Create', '未被点名的危险项照常按计划写入');
-    // 全局 replace 也不改变它（危险项不在冲突通道里，策略无处作用）
-    const replacePlan = await second.importer.createImportPlan(zipPath, { ...confirmed, strategy: 'replace', resolutions: {} });
-    assert.equal(itemOf(replacePlan.items, 'extras:settings.json').kind, 'Create');
-
-    const result2 = await second.importer.executeImportPlan(zipPath, plan2, { confirm: true });
+    const plan3 = await second.importer.createImportPlan(zipPath, perItem);
+    assert.equal(itemOf(plan3.items, 'extras:settings.json').conflict?.decidedBy, 'item', '逐项决议由 item 记名');
+    const result3 = await second.importer.executeImportPlan(zipPath, plan3, { confirm: true });
     assert.equal(decode(await dst2.fs.readFile('settings.json')), '{"raw":"from-source"}\n');
     assert.equal(decode(await dst2.fs.readFile('cordis.patch.yml')), '- id: injected\n');
-    assert.equal(result2.needsRestart, true, '按原样写启动关键文件 ⇒ 必须提示重启');
-    assert.equal(await dst2.fs.exists('.env.local'), true, '未被点名的危险项也照常写入');
+    assert.equal(decode(await dst2.fs.readFile('.env.local')), 'TOKEN=1\n');
+    assert.equal(decode(await dst2.fs.readFile('plugins/risk-plugin/package.json')), riskManifest);
+    assert.equal(decode(await dst2.fs.readFile('notes/a.md')), '# local\n', 'keepCurrent 的项保持本机内容');
+    assert.equal(result3.needsRestart, true, '按原样写启动关键文件 ⇒ 必须提示重启');
 
-    // —— 回滚：本次新建的文件必须消失（回到导入前原状） ——
-    const snapshotId = result2.snapshotId;
+    // —— ④ 回滚：盘面回到导入前（被改写的内容复原、本次新建的删除） ——
+    const snapshotId = result3.snapshotId;
     if (snapshotId === null) assert.fail('执行必须留下快照（回滚的锚点）');
     const snapshot = await second.store.load(snapshotId);
     const report = await rollback({ ctx: dst2, snapshot, store: second.store, adapters: second.adapters });
     assert.equal(report.full, true, `回滚必须完整（失败：${JSON.stringify(report.failed)}）`);
-    assert.equal(await dst2.fs.exists('settings.json'), false, '回滚必须删掉本次新建的 settings.json');
-    assert.equal(await dst2.fs.exists('cordis.patch.yml'), false, '回滚必须删掉本次新建的 cordis.patch.yml');
-    assert.deepEqual(await targetTree(dst2), [], '回滚后目标盘面必须回到导入前的空态');
+    assert.deepEqual(await targetTree(dst2), beforePerItemTree, '回滚后目标盘面必须回到本次执行前');
+    for (const rel of Object.keys(localFiles)) {
+      assert.equal(decode(await dst2.fs.readFile(rel)), localFiles[rel], `回滚必须复原 ${rel} 的本机内容`);
+    }
   });
 });
 
