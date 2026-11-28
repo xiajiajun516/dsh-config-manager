@@ -26,6 +26,7 @@ import type { MsgFunc } from '../core/messages.ts'
 import type { ConfigAdapter } from '../core/types.ts'
 import type { SectionId } from '../schema/types.ts'
 import type { PendingMerge } from './sync-state.ts'
+import { isCompanionSection, withCompanions } from './companion-sections.ts'
 // 只借类型（`verbatimModuleSyntax` ⇒ 编译期擦除，不与 sync-engine 形成运行时环）
 import type { SyncPullReport, SyncPushPreview, SyncPushReport } from './sync-engine.ts'
 import type { MergePlanReport } from './merge.ts'
@@ -143,18 +144,31 @@ export function resolvePushTargets(
   sections: readonly SectionId[] | undefined,
   held: HeldSections | undefined,
   onSkipNonPortable: (id: SectionId) => void,
+  companions: readonly ConfigAdapter[] = [],
 ): PushTargets {
+  // 伴随分区（attachments）的唯一入口在 `companions`：它既不在 portable 也不在 optIn 里
+  // （`portability: 'deviceSpecific'`，且永不进 `OPT_IN_SYNC_SECTIONS`），只能由 `withCompanions` 派生。
+  const pool = new Map<SectionId, ConfigAdapter>(portable.map((a) => [a.id, a] as const))
+  for (const a of optIn) pool.set(a.id, a)
+  for (const a of companions) pool.set(a.id, a)
+  // 显式 sections 只裁剪**非伴随**分区：伴随 id 先从请求里剔除（它不参与用户勾选，也绝不因此告警），
+  // 是否出现完全由派生决定（`withCompanions` 看 sessions 在不在请求里）。
+  const explicit = sections === undefined || sections.length === 0
+    ? undefined
+    : sections.filter((id) => !isCompanionSection(id))
+  const allowedIds = withCompanions(explicit ?? [...portable, ...optIn].map((a) => a.id))
   const all: ConfigAdapter[] = []
-  if (sections === undefined || sections.length === 0) {
-    all.push(...portable, ...optIn)
-  } else {
-    const byId = new Map(portable.map((a) => [a.id, a] as const))
-    for (const a of optIn) byId.set(a.id, a)
-    for (const id of sections) {
-      const adapter = byId.get(id)
-      if (adapter === undefined) onSkipNonPortable(id)
-      else all.push(adapter)
+  const seen = new Set<SectionId>()
+  for (const id of allowedIds) {
+    const adapter = pool.get(id)
+    if (adapter === undefined) {
+      // 缺省分支的 id 全部来自池本身 ⇒ 只可能是显式请求里的未知分区。
+      if (explicit !== undefined) onSkipNonPortable(id)
+      continue
     }
+    if (seen.has(id)) continue
+    seen.add(id)
+    all.push(adapter)
   }
   const heldSet = held?.held
   if (heldSet === undefined || heldSet.size === 0) return { targets: all, held: [], heldConflicted: [], heldUnlanded: [] }
@@ -162,9 +176,16 @@ export function resolvePushTargets(
   const unlandedSet = held?.unlanded ?? new Set<SectionId>()
   // ADV-1：正在写的分区也是「恒扣」，同样必须进 heldUnlanded（否则上传会静默抹掉远端那份）。
   const applyingSet = held?.applying ?? new Set<SectionId>()
-  const heldIds = all.filter((a) => heldSet.has(a.id)).map((a) => a.id)
+  // 伴随分区跟着**来源**一起扣：来源被扣下时不导出伴随分区，否则「会话没推、附件却照推」会让载荷里
+  // 只剩一个空的分区（远端那份随之消失）。判据不硬编码来源 id：把幸存的非伴随 id 再派生一次，
+  // 派生不出来的伴随分区就不该上行。
+  const survivors = all.filter((a) => !heldSet.has(a.id))
+  const derivedFromSurvivors = new Set(withCompanions(survivors.filter((a) => !isCompanionSection(a.id)).map((a) => a.id)))
+  const targets = survivors.filter((a) => !isCompanionSection(a.id) || derivedFromSurvivors.has(a.id))
+  const keptIds = new Set(targets.map((a) => a.id))
+  const heldIds = all.filter((a) => !keptIds.has(a.id)).map((a) => a.id)
   return {
-    targets: all.filter((a) => !heldSet.has(a.id)),
+    targets,
     held: heldIds,
     heldConflicted: heldIds.filter((id) => conflictedSet.has(id)),
     heldUnlanded: heldIds.filter((id) => unlandedSet.has(id) || applyingSet.has(id)),

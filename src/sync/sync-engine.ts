@@ -32,7 +32,9 @@ import type {
   RollbackReport, SecretScanner,
 } from '../core/types.ts';
 import { isFileSection } from '../schema/config.ts';
-import type { Platform, SectionData, SectionId } from '../schema/types.ts';
+import type { FilesSection, Platform, SectionData, SectionId } from '../schema/types.ts';
+// D1/D2：伴随分区的唯一派生入口与附件白名单（计划 2026-11-28-sync-attachments；本文件不得再写第二套规则）
+import { attachmentWhitelist, isCompanionSection, withCompanions } from './companion-sections.ts';
 import { CURRENT_SCHEMA_VERSION } from '../schema/versions.ts';
 import { buildSnapshotZip } from './snapshot-zip.ts';
 import { buildConflictIsolatedSnapshot, hasLocalDirtyTarget } from './partial-conflict-push.ts';
@@ -619,6 +621,56 @@ export class SyncEngine {
       : adapter.export(this.ctx, opts);
   }
 
+  /**
+   * 本机 sessions 导出产物 = 伴随分区（attachments）白名单的**唯一**来源（D2）。
+   *
+   * `fresh` = 绕开单轮缓存：基线/落地结算要的是本机此刻的字节，吃到写盘前的缓存会把基线记成旧内容。
+   * 拿不到（adapter 缺失 / 导出抛错）返回 `null`，由调用方解释成「白名单为空」——少带对象，
+   * 绝不因此把整轮同步变成硬失败，也绝不退回「整库导出」。
+   */
+  private async localSessionsExport(fresh = false): Promise<ExportSection | null> {
+    const sessions = this.adapters.find((a) => a.id === 'sessions');
+    if (sessions === undefined) return null;
+    try {
+      return fresh
+        ? await sessions.export(this.ctx, { includeSecrets: false })
+        : await this.exportSectionCached(sessions, { includeSecrets: false });
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * 单个分区的导出（唯一入口）：伴随分区必须按 D2 白名单导出，绝不允许裸 `adapter.export`。
+   *
+   * `sessionsExport` 三种取值（同源纪律，审计看这个）：
+   *  - 具体产物：调用方**刚刚**导出的那一份（push 循环里 sessions 先于 attachments 产出）；
+   *  - `null`：本轮确定没有 sessions 产物（被扣下 / 未选中 / 导出失败）⇒ 白名单为空（0 对象）；
+   *  - `undefined`：调用方没有同源产物可传（settle / merge / hasLocalChanges）⇒ 这里按 `fresh`
+   *    的口径自己导一次，绝不第二次导出「另一个 opts 的 sessions」来凑白名单。
+   */
+  private async exportSectionForTarget(
+    adapter: ConfigAdapter,
+    opts: ExportOptions,
+    sessionsExport?: ExportSection | null,
+    fresh = false,
+  ): Promise<ExportSection> {
+    const run = (target: ConfigAdapter, targetOpts: ExportOptions): Promise<ExportSection> => (
+      fresh ? target.export(this.ctx, targetOpts) : this.exportSectionCached(target, targetOpts)
+    );
+    if (!isCompanionSection(adapter.id)) return run(adapter, opts);
+    const source = sessionsExport === undefined ? await this.localSessionsExport(fresh) : sessionsExport;
+    // 白名单的输入必须是**已经入包的那一份** sessions 产物（形状不合法 ⇒ `[]`，不抛）
+    const whitelist = source === null ? [] : attachmentWhitelist(source.data as unknown as FilesSection);
+    const includeItems: Partial<Record<SectionId, string[]>> = { ...(opts.includeItems ?? {}), sessions: whitelist };
+    return run(adapter, { ...opts, includeItems });
+  }
+
+  /** 伴随分区 adapter（当前只有 attachments；由 `isCompanionSection` 判定，不看 portability）。 */
+  private companionAdapters(): ConfigAdapter[] {
+    return this.adapters.filter((a) => isCompanionSection(a.id));
+  }
+
   constructor(opts: SyncEngineOptions) {
     if (opts.ctx === null || typeof opts.ctx !== 'object') throw new Error(zhMsg('sync.missingCtx'));
     if (opts.transport === null || typeof opts.transport !== 'object'
@@ -703,7 +755,20 @@ export class SyncEngine {
    * 漏掉一处就出现「推上去了、拉下来静默没有」或「有改动却判成无变化」（#146 的候选面纪律）。
    */
   private candidateAdapters(): ConfigAdapter[] {
-    return [...this.portableAdapters(), ...this.optInAdapters()];
+    // 键盘入口：D1 —— 「会进载荷的分区」必须经 `withCompanions` 派生（sessions ⇒ attachments），
+    // 否则 hasLocalChanges / pullSectionIds / pull / preview / merge 会各自漏掉伴随分区（六处接入之一）。
+    const base = [...this.portableAdapters(), ...this.optInAdapters()];
+    if (base.length === 0) return base;
+    const byId = new Map(this.adapters.map((a) => [a.id, a] as const));
+    const out: ConfigAdapter[] = [];
+    const seen = new Set<SectionId>();
+    for (const id of withCompanions(base.map((a) => a.id))) {
+      const adapter = byId.get(id);
+      if (adapter === undefined || seen.has(id)) continue;
+      seen.add(id);
+      out.push(adapter);
+    }
+    return out;
   }
 
   /** 本次显式放行的「可选分区」adapter（空集 = 一个都不放行；顺序跟随 adapters） */
@@ -728,9 +793,13 @@ export class SyncEngine {
     if (residue.warning !== undefined) warnings.push(residue.warning);
     // 收敛结果（dryRun 下是「将会是」）就是扣下判定的输入：按旧盘面会把已丢弃的残留继续扣住（A-2）
     const held = await resolveHeldSections(opts, load, residue.state);
-    const resolved = resolvePushTargets(this.portableAdapters(), this.optInAdapters(), opts.sections, held, (id) => {
-      warnings.push(this.msg('sync.skipNonPortable', { section: id }));
-    });
+    // D1 第二处接入：允许集合与派生同源 —— 伴随分区只能从 `companions` 进来（既不在 portable
+    // 也不在 optIn 里），显式 sections 里的伴随 id 由 `resolvePushTargets` 剔除后重新派生。
+    const resolved = resolvePushTargets(
+      this.portableAdapters(), this.optInAdapters(), opts.sections, held,
+      (id) => { warnings.push(this.msg('sync.skipNonPortable', { section: id })); },
+      this.companionAdapters(),
+    );
     return { ...resolved, stateReadFailed: held.stateReadFailed || residue.stateReadFailed === true }; // ADV-5 / B-1：读失败只回传事实，文案在 push-skip.ts
   }
 
@@ -903,18 +972,31 @@ export class SyncEngine {
       return { ok: false, snapshotId: '', sections: [], warnings, conflict: true, message: this.msg('sync.pushSkipUnlandedDropped', { sections: droppedByUpload.join(', ') }) };
     }
     const plainSections: Partial<Record<SectionId, SectionData>> = {};
-    for (const adapter of targets) {
+    // D1/D2 第三处接入：伴随分区必须排在来源之后（attachments 的白名单要拿**同一轮**的 sessions 产物）。
+    // 稳定排序只把伴随项压到末尾，其余分区相对顺序不变。
+    const ordered = [...targets].sort(
+      (a, b) => Number(isCompanionSection(a.id)) - Number(isCompanionSection(b.id)),
+    );
+    // 循环局部保存 sessions 产物 ⇒ 附件直接吃这份字节，**不再为拿白名单导一次 sessions**
+    // （§5 硬要求 1；sessions 的 export 调用计数恒为 1）。
+    let sessionsExport: ExportSection | null = null;
+    for (const adapter of ordered) {
       let section: ExportSection;
       try {
-        section = await this.exportSectionCached(adapter, {
-          includeSecrets,
-          // 可选分区（sessions）：显式勾选清单 > 「最新 N 个」上限（其余分区零变化）
-          ...this.sessionExportOptions(adapter.id, opts.sessions),
-        });
+        section = await this.exportSectionForTarget(
+          adapter,
+          {
+            includeSecrets,
+            // 可选分区（sessions）：显式勾选清单 > 「最新 N 个」上限（其余分区零变化）
+            ...this.sessionExportOptions(adapter.id, opts.sessions),
+          },
+          isCompanionSection(adapter.id) ? sessionsExport : undefined,
+        );
       } catch (err) {
         warnings.push(this.msg('sync.sectionFailed', { adapter: adapter.id, reason: err instanceof Error ? err.message : String(err) }));
         continue;
       }
+      if (adapter.id === 'sessions') sessionsExport = section;
       warnings.push(...section.warnings);
       // includeSecrets=true：凭据值保留（随后整体加密）；否则过 SecretScanner 剥离（默认安全）
       // issue #136 C：与 exporter 同走 `sanitizeSectionData`（脱敏 + 归属标注一次完成），
@@ -1507,7 +1589,7 @@ export class SyncEngine {
       adapters: this.candidateAdapters(),
       ctx: this.ctx,
       scanner: this.scanner,
-      exportSection: (a) => this.exportSectionCached(a, { includeSecrets: false }),
+      exportSection: (a) => this.exportSectionForTarget(a, { includeSecrets: false }),
     });
   }
 
@@ -1628,10 +1710,13 @@ export class SyncEngine {
     // 本地当前：现场 export（含 secret 剥离），与 push 同口径
     const localSections: Partial<Record<SectionId, SectionData>> = {};
     const localIds = this.pullSectionIds();
+    // D1 第六处接入：伴随分区的白名单只能来自本机 sessions 产物（一次导出，不裸导整库）
+    const needLocalSessions = this.adapters.some((a) => localIds.has(a.id) && (a.id === 'sessions' || isCompanionSection(a.id)));
+    const localSessionsSource = needLocalSessions ? await this.localSessionsExport() : null;
     for (const adapter of this.adapters.filter((a) => localIds.has(a.id))) {
       let section: ExportSection;
       try {
-        section = await this.exportSectionCached(adapter, { includeSecrets: false });
+        section = await this.exportSectionForTarget(adapter, { includeSecrets: false }, localSessionsSource);
       } catch {
         continue;
       }
@@ -1852,12 +1937,23 @@ export class SyncEngine {
    * 任一分区导出失败 → 返回 null（调用方**不推进基线**并明确告警）：绝不写半个基线。
    */
   private async exportAppliedSections(ids: readonly SectionId[]): Promise<Record<string, SectionData> | null> {
-    const wanted = new Set<string>(ids);
+    const wanted = new Set<SectionId>(ids);
     const out: Record<string, SectionData> = {};
+    // D1 第五处接入：含伴随分区时必须按 D2 白名单导出。`fresh = true` 走裸导出（不吃单轮缓存）：
+    // 这里要的是**写盘之后**的本机字节，吃到写盘前的缓存会把基线记成旧内容（下一轮假冲突）。
+    // 白名单来源同样只导一次 sessions —— 它是否写进 `out` 只看 `ids` 有没有点它。
+    const needSessionsSource = this.adapters.some((a) => wanted.has(a.id) && (a.id === 'sessions' || isCompanionSection(a.id)));
+    const sessionsSource = needSessionsSource ? await this.localSessionsExport(true) : null;
+    if (needSessionsSource && sessionsSource === null) return null;
     for (const adapter of this.adapters) {
       if (!wanted.has(adapter.id)) continue;
       try {
-        const section = await adapter.export(this.ctx, { includeSecrets: false });
+        const section = await this.exportSectionForTarget(
+          adapter,
+          { includeSecrets: false },
+          sessionsSource,
+          true,
+        );
         out[adapter.id] = (isFileSection(adapter.id)
           ? section.data
           : sanitizeSectionData(adapter, this.scanner, section.data).sanitized) as SectionData;
@@ -1944,6 +2040,9 @@ export class SyncEngine {
     }
     const importer = this.importer;
     const appliedIds: SectionId[] = apply.autoApply.map((r) => r.id);
+    // D1-④：baseIds 与其它入口同一套派生（sessions ⇒ attachments）。伴随分区由来源派生，
+    // 不进 `appliedIds`（那是「本次真落地的分区」，由 plan 决定）；它只影响临时快照的装载面。
+    const baseIds = withCompanions(appliedIds);
     const rollbackOnError = opts.rollbackOnError ?? DEFAULT_ROLLBACK_ON_ERROR; // 需求 2：缺省归一化一次，执行期/失败守卫/partial 判定共用
     const residue = await this.convergeResidue(false); // A-1：入口先收敛上轮崩溃残留（真写），成因并进每条返回
     const withResidue = (r: ApplyReport): ApplyReport => (residue.warning === undefined ? r : { ...r, warnings: [residue.warning, ...r.warnings] });
@@ -1955,7 +2054,7 @@ export class SyncEngine {
     // 0'/1) issue #127：会话落地必须伴随工作区（口径见 apply-bundle.ts）；临时 ZIP 只装 autoApply 的 merged 载荷
     const bundle = await prepareApplyBundle({
       autoApply: apply.autoApply,
-      baseIds: appliedIds,
+      baseIds,
       pullAllowsWorkspaces: this.pullSectionIds().has('workspaces'),
       planEntries: [...apply.review, ...apply.skipped],
       remote: this.lastMergeInputs?.remote['workspaces'],
