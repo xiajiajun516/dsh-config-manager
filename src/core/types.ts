@@ -75,6 +75,25 @@ export interface ExportSection<T = unknown> {
   counts: Record<string, number>;
   warnings: string[];
   /**
+   * 单分区字节闸门**整单元**剔除的清单（计划 §4 D4 / RT-53；缺省 = 本趟没有剔除）。
+   *
+   * 为什么要有结构化字段而不是只靠 `warnings`：告警文案把单元名折叠成 "(+ N)"
+   * （`MAX_UNITS_PER_GATE_WARNING`），机器侧（SSE 进度、同步报告）读 warnings 拿不到完整清单，
+   * 用户也就没法知道「到底哪个单元没进包」。
+   *
+   * **单元定义因分区而异**（`unitIdOf` 的口径不同，`paths` 的填法随之不同）：
+   *  - attachments：单元 = **一个对象 id**（`sha256:<hex>`）。同一 id 可能折叠多条 relativePath
+   *    （`v1/file-objects/<sha>` 与 `v1/files/<sha>/<name>`，字节还不同），因此必须填 `paths`
+   *    列出该单元被剔除的**全部**路径 —— 只给 unitId，用户没法定位要清理的文件。
+   *  - sessions：单元 = **一整个 `<projectKey>/<sessionDir>`**（一个会话的全部日志一起走）。按路径
+   *    展开会炸成几百条，因此只填 `unitId`、不填 `paths`。
+   *  - 其余分区按各自 `unitIdOf` 的语义，只填 `unitId`（单元 id 本身就是路径前缀，再抄成员没有新信息）。
+   *
+   * 不变量：**有剔除 ⇒ 该次导出不得是「成功且零告警」** —— `warnings` 里必须同时有
+   * `adapter.fileSectionByteLimit` 那一条（产出点见 `src/adapters/file-collection.ts` 的 `collect()`）。
+   */
+  droppedUnits?: { unitId: string; paths?: string[] }[];
+  /**
    * 预算超限清单（`manifest.extrasSkipped` 的产出源；当前只有 extras 分区会给）。
    *
    * 为什么挂在 section 上而不是让 adapter 直接写 manifest：manifest 由 exporter 组装

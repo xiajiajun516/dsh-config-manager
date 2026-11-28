@@ -345,6 +345,15 @@ export interface SyncPushPreviewSection {
   count: number;
   /** 相对上次基线（sync-state）是否变化：true = 本次会更新该分区；false = 与基线一致 */
   changed: boolean;
+  /**
+   * 该分区本趟载荷的体积（字节；**可选**，缺省 = 未知，读取侧按「未知」处理而不是 0）。
+   *
+   * 口径：**预览的条目数与体积 = 附件白名单集合，不是全库** —— 与 push 实际上传的是同一份字节
+   * （白名单由 sessions 实际入包单元派生，见 `src/sync/companion-sections.ts` 的
+   * `attachmentWhitelist()`；计划 §4 D2/D4）。超阈值（附件单对象 > 100 MiB、总量 > 500 MiB）
+   * **只告警不阻断**，数值进预览文案，不改变推送是否发生。
+   */
+  sizeBytes?: number;
 }
 
 /** P0-②：push 前预览结果（零写入）。 */
