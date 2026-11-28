@@ -303,3 +303,14 @@ test('companionCountsOf：宿主没回传 / 形状不合法 ⇒ undefined（界�
     { selected: 0, union: 3 },
   );
 });
+
+test('兜底：计划里没有 sessions 行可挂时，非冲突也留独立行，且文案挂在它自己那行', () => {
+  // 异本快照里只有伴随分区（或对照组被剔除）：挂不上又不出行 ⇒ 用户既看不到「本轮写几个」，
+  // 还会看到列表空态却仍能点「执行合并」。
+  const rows = mergeSectionRows(
+    preview([section('attachments', 'useRemote', { companionCounts: { selected: 2, union: 0 } })]),
+    { t },
+  );
+  assert.deepEqual(rows.map((row) => row.id), ['attachments'], '没有 sessions 行时必须留一条可见行');
+  assert.equal(rows[0]?.subline, '随所选会话写入 2 个', '文案挂到它自己那行，不能丢');
+});

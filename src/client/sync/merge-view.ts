@@ -353,20 +353,28 @@ function allSectionRows(preview: Pick<MergePreviewResponse, 'sections'> | null |
  * - 非冲突 ⇒ **不出独立可勾行**，信息挂在 sessions 行的 `subline` / `mark` 上（组件只渲染字段）；
  * - 冲突   ⇒ 必须留一条独立可裁决行，否则用户没有地方裁决它。
  * 过滤只依据分流结果（不传 t 也生效），所以「行里没有它」是稳定的；只有文案取决于 t。
+ *
+ * 唯一例外（信息不可丢的兜底）：计划里**没有 sessions 行**可挂时（异本快照里只有伴随分区，
+ * 或对照组被剔除）非冲突也留独立行 —— 挂不上又不出行，用户就既看不到「本轮写几个」也不知道
+ * 有东西会写；而隐藏它还会让列表显示空态却仍可点「执行合并」，比多一行更难理解。
  */
 export function mergeSectionRows(
   preview: Pick<MergePreviewResponse, 'sections'> | null | undefined,
   opts: MergeSectionRowOptions = {},
 ): MergeSectionRow[] {
   const split = mergePlanSplit(preview)
-  const companionVisible = split.pendingConflicts.includes(COMPANION_SECTION_ID)
-  const rows = allSectionRows(preview).filter((row) => row.id !== COMPANION_SECTION_ID || companionVisible)
+  const all = allSectionRows(preview)
+  const hasParent = all.some((row) => row.id === COMPANION_PARENT_ID)
+  const companionVisible = split.pendingConflicts.includes(COMPANION_SECTION_ID) || !hasParent
+  const rows = all.filter((row) => row.id !== COMPANION_SECTION_ID || companionVisible)
   const { t } = opts
   if (t === undefined) return rows
   const confirm = companionConfirm({ split, counts: opts.companionCounts ?? companionCountsOf(preview), t })
   if (confirm.subline === '' && confirm.mark === '') return rows
+  // 正常的挂点 = sessions 行；没有 sessions 行时挂到它自己那一行上（否则文案无处显示）
+  const hostId = hasParent ? COMPANION_PARENT_ID : COMPANION_SECTION_ID
   return rows.map((row) => {
-    if (row.id !== COMPANION_PARENT_ID) return row
+    if (row.id !== hostId) return row
     return {
       ...row,
       ...(confirm.subline === '' ? {} : { subline: confirm.subline }),
