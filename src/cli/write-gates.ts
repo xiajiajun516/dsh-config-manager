@@ -68,20 +68,29 @@ export type SafeModeClassification =
   | { state: 'unknown'; root: string }
 
 /**
- * 判定顺序（**与改前三处手写实现逐字一致**，行为必须逐字节等价）：
+ * 判定顺序（**惰性**，与改前三处手写 `for (const root of roots)` 循环同语义）：
  *  ① 空根 → `no-roots`（拒绝文案由调用方各自给，三处措辞不同）；
- *  ② **按根序取首个非 clear**：命中的根是 blocked 就判 blocked、是 unknown 就判 unknown，`root` 即该根。
- *     这就是改前 index/actions 两个 `for (const root of roots)` 循环的语义 —— 先出现的根赢；
+ *  ② **按根序一次只看一个根**：命中首个非 clear 立刻返回，`root` 即该根。
  *     `[unknownRoot, blockedRoot]` 因此判 `unknown`（标记路径不许从「读不出」跳到「被阻断」）。
  *     刻意**不**做「unknown 全局优先」：那会让 `[blockedRoot, unknownRoot]` 的结论从 blocked 翻成
- *     unknown，用户看到的标记路径换人，属行为变化；
+ *     unknown，用户看到的标记路径换人；
  *  ③ 全部 clear → `clear`。
+ *
+ * **可证的惰性**（这条不是措辞，是被断言钉住的实现约束）：`readSafeMode` 是 `controlRoots.map(…)`，
+ * 一次传多个根就等于在判定前先摸遍**全部**根。所以这里必须按根逐个调用 ——
+ * **首个非 clear 之后不再触碰后续根**。否则改前的两条行为都会丢：
+ *  - `[blockedRoot, <脏根>]` 改前返回拒绝文案、永不读后者；急性版本会 `path.join(undefined)` 抛 TypeError；
+ *  - `[blockedRoot, <死不回应的 UNC 根>]` 改前毫秒级短路；急性版本要先等那个根超时才开口拒绝。
+ * 可观测形态 = `write-gates.test.ts` 的「惰性」用例（`[blockedRoot, undefined]` 不抛且判 blocked）。
+ * 注意 `[clearRoot, <脏根>]` 仍会抛 —— 改前也会摸到它，这是等价而非放宽。
  */
 export function classifySafeMode(controlRoots: readonly string[]): SafeModeClassification {
   if (controlRoots.length === 0) return { state: 'no-roots' }
-  for (const report of readSafeMode(controlRoots)) {
-    if (report.state === 'blocked') return { state: 'blocked', root: report.root }
-    if (report.state === 'unknown') return { state: 'unknown', root: report.root }
+  for (const root of controlRoots) {
+    const report = readSafeMode([root])[0]
+    if (report === undefined) continue
+    if (report.state === 'blocked') return { state: 'blocked', root }
+    if (report.state === 'unknown') return { state: 'unknown', root }
   }
   return { state: 'clear' }
 }

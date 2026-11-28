@@ -121,6 +121,31 @@ test('classifySafeMode: 混合根取首个非 clear（[unknown, blocked] → unk
   })
 })
 
+test('惰性：首个非 clear 之后不再触碰后续根（脏根不崩、死根不挂）', async () => {
+  await withTmp(async (tmp) => {
+    const blockedRoot = path.join(tmp, 'blocked-root')
+    await seedBlockedRoot(blockedRoot)
+    // 脏根（undefined / null / 数字 / 对象同理）：改前的循环命中 blocked 就 return，永远不会读到它。
+    // 一旦有人改回「一次 readSafeMode(controlRoots)」（内部是 map，判定前先算 safeModeMarkerPath ⇒ path.join），
+    // 这里会抛 TypeError: The "path" argument must be of type string —— 这条断言就是惰性的可观测形态。
+    assert.deepEqual(
+      classifySafeMode([blockedRoot, undefined as unknown as string]),
+      { state: 'blocked', root: blockedRoot },
+      '首个非 clear 之后不得再触碰后续根（脏根必须摸不到）',
+    )
+
+    // 反向：clear 之后**确实**会继续摸下一个根（证明上面的「不抛」不是靠 try/catch 吞错换来的）。
+    // 改前也抛（它的 for 循环会把第二个根读到），所以这是等价而非放宽。
+    const cleanRoot = path.join(tmp, 'clean-root')
+    await fs.mkdir(cleanRoot, { recursive: true })
+    assert.throws(
+      () => classifySafeMode([cleanRoot, undefined as unknown as string]),
+      TypeError,
+      'clear 之后的根仍必须被读到（改前同）',
+    )
+  })
+})
+
 test('文案逐字：index 的 checkSafeModeBlocked 三条拒绝文案不许变', async () => {
   await withTmp(async (tmp) => {
     const blockedRoot = path.join(tmp, 'blocked-root')
