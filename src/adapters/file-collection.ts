@@ -313,8 +313,19 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
     let listing: RecursiveListing = { paths: [], skippedLinks: [], skippedDepDirs: [], followedLinks: 0, unreadableDirs: [] };
     try {
       listing = await this.listRelPaths(ctx);
-    } catch {
-      // 目录不存在视为空
+    } catch (err) {
+      // ADV-2：**只有 ENOENT 才是「空目录」**（目录真的不存在 = 本机没有该分区的数据）。
+      // 其余 errno（EACCES / EPERM / EIO …）意味着「存在但读不出」——把它当空列表的后果是
+      // 该分区以 files=0 进包：推送侧会把这当成「本机删光了」，用空分区覆盖远端（审计实测：
+      // 一次 EACCES 就把远端唯一对象抹掉），且文案还谎报「共 0 个」。这里直接抛出，交给既有的
+      // 分区失败通道（`sync.sectionFailed` / `export.sectionFailed`）——那条路已经保证失败分区
+      // 不进入载荷、不进 `sectionIds`，远端一个字节都不会被写。
+      if (!isENOENT(err)) {
+        throw new Error(msgOf(ctx)('adapter.dirUnreadable', {
+          type: this.displayName,
+          code: errnoCodeOf(err) ?? 'EIO',
+        }));
+      }
     }
     const rels = listing.paths;
     // 单元级预筛选（issue #39 Feature 1：sessions 的「最新 N 个」）

@@ -22,6 +22,23 @@ import { sha256Hex } from '../utils/hashing.ts';
 import { engineMsg } from './messages.ts';
 
 /**
+ * 文件相对路径安全检查：拒绝空/'.'/'..'、绝对路径、Windows 盘符、反斜杠、
+ * 含 '..' 或 '.' 片段（防穿越快照根目录）。
+ *
+ * 为什么定义在这里而不是 layout：`refsToSection` 的读路径也要用它（审计 ADV-5），
+ * 而 layout 依赖本模块，反向 import 会成环。layout 仍原样 `export { isSafeRelPath }`，
+ * 既有调用点与 `layout.test.ts` 的 import 不变。
+ */
+export function isSafeRelPath(rel: string): boolean {
+  if (rel === '' || rel === '.' || rel === '..') return false;
+  if (rel.startsWith('/') || /^[A-Za-z]:[\\/]/.test(rel)) return false;
+  if (rel.includes('\\')) return false;
+  const parts = rel.split('/');
+  if (parts.some((p) => p === '' || p === '.' || p === '..')) return false;
+  return true;
+}
+
+/**
  * 走内容寻址外置的分区。
  *
  * 放 sessions 与 attachments：两者的身份**就是内容本身**（会话日志按字节、附件按 `sha256` 命名），
@@ -139,6 +156,17 @@ export async function refsToSection(
 ): Promise<FilesSection> {
   const files: FilesSection['files'] = [];
   for (const ref of refs.blobRefs) {
+    // ADV-5：`.blobs.json` 与 blob 仓同样是**不可信输入**（远端快照一律不可信）。写路径早有
+    // isSafeRelPath 预校验（layout 写前扫全部 relativePath），读路径此前直接透传：一份自洽的
+    // 引用（blobHash 与 sectionHashes 全对）可以带 `../etc/passwd`，取回后被拼到 baseDir
+    // 写成快照之外的文件。这里 fail-closed，且用专用码 —— 默认码会把「恶意引用」说成
+    // 「仓损坏」，排查方向完全不同。
+    if (!isSafeRelPath(ref.relativePath)) {
+      throw new Error(engineMsg('sync.blobRefPathUnsafe', {
+        path: ref.relativePath,
+        hash: ref.blobHash,
+      }));
+    }
     const data = await sink.get(ref.blobHash);
     if (data === null) {
       throw new Error(engineMsg('sync.blobMissing', { hash: ref.blobHash, path: ref.relativePath }));

@@ -18,11 +18,14 @@ import assert from 'node:assert/strict';
 import {
   ATTACHMENT_WARN_UNIT_BYTES,
   AttachmentsAdapter,
+  refsOfLogBytes,
   resetAttachmentsScanCache,
 } from './attachments.ts';
 import { SessionsAdapter } from './sessions.ts';
 import { MAX_FILE_SECTION_BYTES } from './file-collection.ts';
 import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
+import { SectionExporter } from '../sync/section-export.ts';
+import { defaultSecretScanner } from '../core/exporter.ts';
 import { makeContext, type MockHostContext } from './test-helpers.ts';
 import { zhMsg } from '../core/messages.ts';
 import { encodeZstdFrame, zstdAvailable } from '../utils/zstd-frame.ts';
@@ -371,4 +374,120 @@ test('引用面缓存按 home 隔离：两套 home 的同名同 mtime 日志不�
     outB.warnings.includes(zhMsg('export.attachmentsReferenced', { count: '1', total: '1', missing: '0' })),
     '命中数必须是第二套 home 自己的 1 个，不是第一套的',
   );
+});
+
+/* ---------------- ADV-2：目录「读不出」不等于「空库」 ---------------- */
+
+/** 让 `listRecursive(dir)` 抛带 errno 码的错误（只影响点名目录） */
+function breakListing(ctx: MockHostContext, dir: string, code: string): void {
+  const real = ctx.fs.listRecursive.bind(ctx.fs);
+  Object.defineProperty(ctx.fs, 'listRecursive', {
+    configurable: true,
+    value: async (target: string): Promise<string[]> => {
+      if (target.replace(/\\/g, '/').replace(/\/+$/, '') === dir) {
+        throw Object.assign(new Error(`${code}: simulated`), { code });
+      }
+      return real(target);
+    },
+  });
+}
+
+/**
+ * 审计 ADV-2（medium）：附件根 `listRecursive('attachments')` 抛 EACCES 时曾被当成空目录 ⇒
+ * 导出产出 `files: []`，推送侧把这当成「本机附件全删了」并用空分区覆盖远端；文案还谎报
+ * 「本机库共 0 个 / 目录为空或不存在」。
+ *
+ * 修法（基类 `file-collection.ts` 的列举 catch）：ENOENT = 真空；其余 errno = 抛错，走既有的
+ * `sync.sectionFailed` 通道 —— 那条路保证失败分区**不进载荷**，远端一个字节都不会被写。
+ * 这里用真编排器 `SectionExporter.pushSections` 断言，不是桩。
+ */
+test('ADV-2-①：attachments 根读不出（EACCES）⇒ 分区导出失败，空分区绝不上传', async () => {
+  resetAttachmentsScanCache();
+  const ctx = makeContext('linux', '/home/alice');
+  await ctx.fs.writeFile(`attachments/${REL_A}`, Buffer.from('A'));
+  breakListing(ctx, 'attachments', 'EACCES');
+
+  // ① 适配器层：导出必须失败，且文案说「读不出（EACCES）」而不是「共 0 个」
+  await assert.rejects(
+    () => new AttachmentsAdapter().export(ctx, { includeSecrets: false }),
+    (err: unknown) => {
+      const message = err instanceof Error ? err.message : String(err);
+      assert.match(message, /读不出/, '文案必须说「读不出」，不得把读不出说成空');
+      assert.match(message, /EACCES/, '必须给出 errno 码');
+      assert.match(message, /Attachments/, '必须点名分区');
+      return true;
+    },
+  );
+
+  // ② 编排器层：失败分区不在 sections 里（≠「files 为空的分区」）⇒ 远端不会被空分区覆盖
+  const exporter = new SectionExporter({
+    ctx,
+    adapters: [new AttachmentsAdapter()],
+    scanner: defaultSecretScanner(),
+    cache: null,
+    msg: zhMsg,
+  });
+  const pushed = await exporter.pushSections([new AttachmentsAdapter()], { includeSecrets: false });
+  assert.equal(pushed.sections.attachments, undefined, '失败分区必须整块缺席，不能以空 files 顶替');
+  assert.ok(
+    hasKey(pushed.warnings, 'sync.sectionFailed'),
+    '必须走既有分区失败通道（sync.sectionFailed）',
+  );
+  assert.ok(
+    pushed.warnings.every((w) => !w.includes('目录为空')),
+    '不允许再谎报「目录为空或不存在」',
+  );
+});
+
+test('ADV-2-②：ENOENT 仍是「空库」——正常导出、零错误', async () => {
+  resetAttachmentsScanCache();
+  const ctx = makeContext('linux', '/home/alice');
+  breakListing(ctx, 'attachments', 'ENOENT');
+  const out = await new AttachmentsAdapter().export(ctx, {
+    includeSecrets: false,
+    includeItems: { sessions: [] },
+  });
+  assert.deepEqual(out.data.files, [], 'ENOENT = 本机没有附件库');
+  assert.ok(out.warnings.includes(zhMsg('adapter.dirEmpty', { type: 'Attachments' })), '空目录告警照旧');
+  assert.ok(!out.warnings.some((w) => w.includes('读不出')), 'ENOENT 不该触发「读不出」');
+});
+
+/* ---------------- ADV-3：refsOfLogBytes 的「历史明文层级」必须真的可达 ---------------- */
+
+/**
+ * 缺陷（impl-t2 修 ADV-1 时实测）：`scanZstdFrames` 对**非空、非 zstd** 的输入直接抛
+ * `invalid frame magic`，`refsOfLogBytes` 第一层 `catch` 就 `return null` —— 于是「没有魔数 ⇒
+ * 按文本抽」的分支只有**空字节**走得到。任何历史明文会话日志都被判「读不出」⇒ 引用面降级整库
+ * （对象不丢，但载荷虚高，还会多一条 `sync.attachmentsRefUnreadable` 告警）。
+ *
+ * 修法：魔数判定挪到帧扫描**之前**（`hasZstdMagic` 判 `28 B5 2F FD`），不改 `scanZstdFrames`
+ * 自身的抛错契约。三条判据：明文有引用 ⇒ 1 条；明文无引用 ⇒ 空 Map（都不是 null）；
+ * 真帧仍走帧扫描（不被明文判定误伤）。
+ */
+const PLAIN_LINE = (attachmentId: string): Uint8Array =>
+  Buffer.from(JSON.stringify({
+    seq: 0,
+    type: 'message',
+    data: { type: 'image', attachment: { attachmentId, mediaType: 'image/png', bytes: 10 } },
+  }) + '\n', 'utf8');
+
+test('ADV-3-①：明文日志含 1 条引用 ⇒ 抽出 1 条（不是 null）', () => {
+  const refs = refsOfLogBytes(PLAIN_LINE(ID_A));
+  assert.notEqual(refs, null, '明文日志不是「读不出」');
+  assert.deepEqual([...refs!.keys()], [ID_A], '必须按文本抽出那条引用');
+  assert.equal(refs!.get(ID_A)?.mediaType, 'image/png', 'meta 也要跟着抽出来');
+  assert.equal(refs!.get(ID_A)?.bytes, 10);
+});
+
+test('ADV-3-②：明文日志不含引用 ⇒ 空 Map（不是 null）', () => {
+  const bytes = Buffer.from(JSON.stringify({ seq: 0, type: 'note', data: { text: 'hello' } }), 'utf8');
+  const refs = refsOfLogBytes(bytes);
+  assert.notEqual(refs, null, '「没有引用」不等于「读不出」');
+  assert.equal(refs!.size, 0);
+});
+
+test('ADV-3-③：真 zstd 帧仍走帧扫描（没被明文判定误伤）', () => {
+  const refs = refsOfLogBytes(logFrame([ID_A, ID_B]));
+  assert.notEqual(refs, null);
+  assert.deepEqual([...refs!.keys()].sort(), [ID_A, ID_B].sort(), '两帧里的引用都要抽到');
 });

@@ -48,6 +48,7 @@ export const zh = {
   'sync.blobMissing': '内容的 blob 缺失（{hash}，{path}）：远端仓不完整，拒绝降级为空分区',
   'sync.blobCorrupt': '内容的 blob 校验不符（{path}：期望 {hash}，实得 {actual}，{size} 字节）：远端仓已损坏，拒绝写回错误内容',
   'sync.blobContentHashMismatch': '分区内文件 {path} 声明 contentHash 为 {hash}，但字节实际哈希是 {actual}：contentHash 就是 blob 的键，写着错键会在读回时必然自证失败，拒绝写入',
+  'sync.blobRefPathUnsafe': '外置引用里的文件相对路径不安全（{path}，blob {hash}）：快照与 blob 仓一律视为不可信输入，绝对路径、反斜杠或含 .. 的路径会把取回的字节写到快照目录之外，拒绝读取',
   'sync.webdav.blobHashInvalid': '内容哈希形状非法，拒绝写入 blob 仓: {hash}',
   // ---------- 按档案分作用域（sync-scope） ----------
   'sync.scopeDirCreateFailed': '无法创建档案同步目录 {dir}：{reason}',
@@ -111,7 +112,11 @@ export const zh = {
   'sync.git.probeReadOnlyHint': '只验证了「能读」：推送还需要写权限（细粒度 PAT 的 Contents: Read and write；SSH 部署密钥需勾 Allow write access）。',
   'sync.git.cloneAuthFailed': '读不到这个仓库（HTTP 401/403）：当前凭据对它没有读权限。细粒度 PAT 只勾 Administration 不够，必须勾 Contents: Read and write；classic PAT 需要 repo 域。',
   // ---------- gist 通道的附件能力边界（计划 2026-11-28 §4 D3：不裁剪，写前直接拒绝） ----------
-  'sync.gistAttachmentsUnsupported': '这个 gist 通道装不下附件分区（attachments）：gist 里每份快照就是一个 JSON 文件，解析上限 512 MiB，二进制还按 base64 再放大 33%。含附件的推送在这里直接拒绝 —— 不裁剪、不写半份快照；要同步带附件的快照请改用 git / webdav / s3 通道。'
+  'sync.gistAttachmentsUnsupported': '这个 gist 通道装不下附件分区（attachments）：gist 里每份快照就是一个 JSON 文件，解析上限 512 MiB，二进制还按 base64 再放大 33%。含附件的推送在这里直接拒绝 —— 不裁剪、不写半份快照；要同步带附件的快照请改用 git / webdav / s3 通道。',
+  // ---------- 附件载荷自洽（ADV-1：引用面索引按 mtime+size 采信，看不见等长改写） ----------
+  'sync.attachmentsRefExpanded': '附件引用面按会话实际字节复核：补带 {count} 个被引用对象（引用索引此前按 mtime+size 采信了旧日志）',
+  'sync.attachmentsRefMissing': '{count} 个被引用对象不在本机，本次未能随包带出（推送照常继续）',
+  'sync.attachmentsRefUnreadable': '{count} 份会话日志读不出引用面，未做载荷自洽复核（这几条会话引用的附件可能没跟上）'
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -141,6 +146,7 @@ export const en: Record<keyof typeof zh, string> = {
   'sync.blobMissing': 'The blob for {path} is missing ({hash}): the remote store is incomplete, refusing to degrade to an empty section',
   'sync.blobCorrupt': 'The blob for {path} failed its hash check (expected {hash}, got {actual}, {size} bytes): the remote store is corrupted, refusing to write back wrong content',
   'sync.blobContentHashMismatch': 'File {path} declares contentHash {hash}, but its bytes actually hash to {actual}: the contentHash is the blob key, so writing it as declared would fail the read-back self-check — refusing to write',
+  'sync.blobRefPathUnsafe': 'Foreign blob reference carries an unsafe relative path ({path}, blob {hash}): snapshots and blob stores are untrusted input, so an absolute path, backslash or .. segment would write the fetched bytes outside the snapshot directory — refusing to read',
   'sync.webdav.blobHashInvalid': 'Malformed content hash; refusing to write to the blob store: {hash}',
   'sync.scopeDirCreateFailed': 'Cannot create the profile sync directory {dir}: {reason}',
   'sync.scopeAdoptFailed': 'Failed to adopt {file}: {reason}',
@@ -192,7 +198,10 @@ export const en: Record<keyof typeof zh, string> = {
   'sync.git.probeOk': 'Connection OK (remote reachable, credentials accepted)',
   'sync.git.probeReadOnlyHint': 'Only read access was verified: pushing also needs write access (Contents: Read and write for a fine-grained PAT; Allow write access for an SSH deploy key).',
   'sync.git.cloneAuthFailed': 'Cannot read this repository (HTTP 401/403): the current credential has no read access to it. A fine-grained PAT needs Contents: Read and write — Administration alone is not enough; a classic PAT needs the repo scope.',
-  'sync.gistAttachmentsUnsupported': 'This gist channel cannot carry the attachments section: each gist snapshot is a single JSON document with a 512 MiB parse limit, and binary payloads are base64-encoded (another 33%). A push containing attachments is rejected here instead of being trimmed or half-written; use the git / webdav / s3 channel to sync snapshots with attachments.'
+  'sync.gistAttachmentsUnsupported': 'This gist channel cannot carry the attachments section: each gist snapshot is a single JSON document with a 512 MiB parse limit, and binary payloads are base64-encoded (another 33%). A push containing attachments is rejected here instead of being trimmed or half-written; use the git / webdav / s3 channel to sync snapshots with attachments.',
+  'sync.attachmentsRefExpanded': 'Attachment references were re-checked against the actual session bytes: {count} referenced object(s) added to the payload (the reference index had trusted an unchanged mtime+size)',
+  'sync.attachmentsRefMissing': '{count} referenced object(s) are not on this machine and were left out of the payload (the push continues)',
+  'sync.attachmentsRefUnreadable': 'Could not read the reference set of {count} session log(s), so the payload self-check was skipped for them (attachments referenced there may be missing)'
 };
 
 registerMessageCatalog({ id: 'sync-domain', zh, en });

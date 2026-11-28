@@ -296,6 +296,25 @@
 
 同轮另记三条（不单独派活，随上述修复处理）：①`merge-attachments.test.ts` 的「本机缺」用例缺祖先，RT-33 核心场景无回归（随 AUD-S1 一并补）；②`merge.ts` 关于畸形载荷「会抛 TypeError」的注释与实测不符（改成事实）；③`attachments.ts` 的 `scanCache` 为进程级单例，需核实键是否含 home 维度（随 AUD-U2 一并核实）。
 
+## 9.1 审计第 2/3 轮（复查与收口）
+
+第 2 轮：三名审计者在原上下文复查第 1 轮修复，并各自重跑验收与反证。`audit-engine` 判 PASS（E1–E5 逐条关闭），`audit-ui-docs` 与 `audit-storage` 各带新 findings（下表和表二）。第 3 轮只做收口确认，三家全部 PASS、无新增 finding。
+
+| id | 严重度 | 问题 | 裁决 | 落实 |
+|---|---|---|---|---|
+| AUD-U7 | low | 台账声称 AUD-U5 的落实是「§6 A16 补一句判据」，但 §6 A16 里没有这句 ⇒ 台账与产物不一致；另 `versioning.md` 的「四处数字」与 A18 的「五处」指代不同 | accept | §6 A16 补第 ⑥ 条（结构性判据 + 两条可执行形态）；`versioning.md` 统一成「四处数字 + 两处声明行」并与 A18 互指 |
+| AUD-U8 | low | 并集守卫按原始文本窗口判定，注释里抄公式也算命中，与文件头宣称的「同一处表达式」不符 | accept | `stripComments()` + `sameExpression()`（不跨 `;{}`）+ 标识符 `\|\|` 并集，判据收紧成「表达式」；副本实测三种真实重建写法仍红、纯注释文件转绿 |
+| AUD-E6 | low | 一次不可复现的整批失败（`A16-③-④` 期望 `keepLocal` 得 `conflict`），双缺分支当前被 `h.local===h.remote` 隐式挡住 | accept（显式化） | `merge.ts` 加「双缺 ⇒ skip」显式分支 + 两条用例（三方都无 / 祖先带入 id 但两侧都缺） |
+| AUD-S5 | medium | 条目级畸形（`files:[null]`、`files:[{}]`、`files:[1]`、缺 `data`、`data:null`）在 `computeHashes` 阶段抛 TypeError，早于任何形态闸门 ⇒ 每次同步整轮失败 | accept | `merge()` 入口前置换算：`isWellFormedFileEntry` / `hasMalformedFiles`；祖先侧畸形降级「无祖先」，local/remote 命中者不进 `hashSection`，直接 `conflict(path:'$', kind:'key', reason:'section', autoMergeAttempted:false)`；A11 21 → 29 条 |
+
+非阻塞观察（记录，不在本轮改）：
+
+- 条目级畸形校验覆盖**所有** files 形态分区（抛点在 `hashSection`，按分区豁免会留同一颗雷）；`sessions` 条目级畸形也从「整轮异常」变成该分区 `conflict/section`，行为已由探针确认，但尚无专用回归用例。
+- `isWellFormedFileEntry` 接受 `data` 为 string：`sha256Hex` 本身接受 `Uint8Array | string`（`src/utils/hashing.ts:24-25`），收紧成只认字节会把既有字符串夹具从「能哈希」变成整分区冲突；`FileEntry.data` 的契约类型仍是 `Uint8Array`。
+- `hasMalformedFiles` 对任何「带 `files` 数组」的分区生效；当前 registry 里只有 files kind 分区拥有 `files`，若将来 JSON 分区引入同名字段会被误判。
+- `PORTABLE_SECTION_IDS` 与 `OPT_IN_SYNC_SECTION_IDS` 是两个派生集合而非并集，守卫不再对它们的「相邻」报红是正确行为；`PORTABLE_SECTION_IDS` 今天只在桶里转出，将来接入收集面时应补一条「registry portable 集合 = adapters 里 `portability==='portable'` 的 id 集合」守卫。
+- `baselineSessions` 只在内存（`sync-engine.ts:623`），重启后首轮 `hasLocalChanges` 退回全量口径；当前不可达（auto 档只 `mcp`），若将来把 `sessions` 放进 auto 档，必须同时把基线口径持久化进 sync-state。
+
 ## 10. 待裁决
 
 无（用户已授权红队 9 轮上限）。

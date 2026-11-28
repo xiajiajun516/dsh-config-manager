@@ -290,6 +290,8 @@ export const zh = {
   'adapter.credStatusReadFailed': '凭据 {ref} 状态读取失败: {reason}',
   'adapter.settingsNsReadFailed': '设置 namespace {name} 读取失败: {reason}',
   'adapter.dirEmpty': '{type} 目录为空或不存在',
+  'adapter.dirUnreadable':
+    '{type} 目录读不出（{code}）：本次不导出该分区 —— 读不出不等于空，绝不用空列表覆盖远端；请修好权限或磁盘后重试',
   'adapter.targetFileBusy':
     '目标文件被其它进程占用（{reason}）：多为 DSH 正在使用该会话日志。请关闭 DSH 后重试，本次未写入任何字节（{path}）',
   'adapter.linksFollowed': '{type} 分区：已跟随 {count} 个链接目录收集内容（导入时按普通目录还原，链接结构不会重建）',
@@ -884,6 +886,8 @@ export const en: Record<keyof typeof zh, string> = {
   'adapter.credStatusReadFailed': 'Credential {ref} status read failed: {reason}',
   'adapter.settingsNsReadFailed': 'settings namespace {name} read failed: {reason}',
   'adapter.dirEmpty': '{type} directory is empty or missing',
+  'adapter.dirUnreadable':
+    '{type} directory cannot be read ({code}): this section is skipped for this round — unreadable is not empty, and an empty listing must never overwrite the remote; fix permissions or disk and retry',
   'adapter.targetFileBusy':
     'The target file is held by another process ({reason}): usually DSH is using that session log. Close DSH and retry; no bytes were written this time ({path})',
   'adapter.linksFollowed': '{type}: followed {count} linked directories (restored as plain directories on import; link structure is not recreated)',

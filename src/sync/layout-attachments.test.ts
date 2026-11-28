@@ -248,6 +248,79 @@ test('A8：两个错误码在 layout.ts 源码里都是活字面量（且 zh/en 
   setEngineLocale('zh');
 });
 
+test('A8（ADV-4）：内联读回（无 .blobs.json）等长篡改 1 个对象 ⇒ 逐文件校验硬失败', async () => {
+  const dir = await tmpDir('layout-att-inline-tamper');
+  try {
+    const fsx = createSnapshotFs();
+    // 不传 blobs ⇒ 内联写文件；祖先副本与引擎的本地散文件副本走的正是这条（远端三通道恒外置）
+    await writeSnapshotToDir(attachmentsSnapshot(), dir, fsx);
+    assert.equal(
+      await fsx.exists(path.join(dir, blobRefsFile('attachments'))),
+      false,
+      '内联形态不该出现引用文件（否则测的是外置那条路）',
+    );
+
+    const orig = bytesOf('image-bytes-1');
+    const tampered = bytesOf('image-bytes-X'); // 与 orig 等长
+    assert.equal(tampered.length, orig.length, '必须等长：长度一变分区哈希也会变，逐文件判定就被掩盖了');
+    await fs.writeFile(path.join(dir, 'attachments', objectPath(orig)), tampered);
+
+    await assert.rejects(
+      () => readSnapshotFromDir(dir, fsx),
+      (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.equal(
+          err.message,
+          engineMsg('sync.layoutAttachmentHashMismatch', {
+            section: 'attachments',
+            path: objectPath(orig),
+            hash: sha256Hex(orig),
+            actual: sha256Hex(tampered),
+            size: String(tampered.length),
+          }),
+          '内联读回也必须逐文件定位（路径内嵌的 sha 就是这个对象的身份）',
+        );
+        return true;
+      },
+    );
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('A8（ADV-5）：.blobs.json 里 relativePath 穿越 ⇒ 读回 fail-closed（专用码，不落到损坏码）', async () => {
+  const dir = await tmpDir('layout-att-ref-traversal');
+  try {
+    const fsx = createSnapshotFs();
+    const sink = new MemBlobSink();
+    await writeSnapshotToDir(attachmentsSnapshot(), dir, fsx, { blobs: sink, sections: BLOB_SECTIONS });
+    const refs = await readRefs(dir);
+    const victim = refs.blobRefs[0]!;
+    // 只改路径、不动 blobHash/sizeBytes ⇒ 引用与字节仍然自洽（哈希自证会通过），
+    // 唯一能拦下它的就是路径检查；这正是不做路径校验时字典外写到 baseDir 之外的形态。
+    const poisoned: RawRefs = {
+      version: 1,
+      blobRefs: [{ ...victim, relativePath: '../etc/passwd' }, ...refs.blobRefs.slice(1)],
+    };
+    await fs.writeFile(path.join(dir, blobRefsFile('attachments')), JSON.stringify(poisoned, null, 2));
+
+    await assert.rejects(
+      () => readSnapshotFromDir(dir, fsx, { blobs: sink }),
+      (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.equal(
+          err.message,
+          engineMsg('sync.blobRefPathUnsafe', { path: '../etc/passwd', hash: victim.blobHash }),
+          '穿越路径必须报专用码（说成 blob 损坏会把排查方向带偏）',
+        );
+        return true;
+      },
+    );
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('A8（AUD-S2）：写侧 contentHash 与字节不符 ⇒ 写入即硬失败，零 blob 零引用文件', async () => {
   const dir = await tmpDir('layout-att-write-hash');
   try {

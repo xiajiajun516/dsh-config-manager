@@ -8,16 +8,27 @@
  *  ② 白名单不许**二次导出** sessions：push 循环里 sessions 先于 attachments 产出，产物顺着参数传下来；
  *    没有同源产物可传的入口（settle / merge / hasLocalChanges）在这里自己导**一次**。
  *
- * 边界：只依赖 `src/core/**` 的纯函数与类型、`src/schema/**`、以及本目录的两个纯模块
- * （`companion-sections.ts` 的派生/白名单、`round-export-cache.ts` 的单轮缓存）。不 import `src/index.ts`，
- * 不碰 client 端，也不持有引擎状态 —— 引擎只把当下环境（ctx/adapters/scanner/缓存/文案）交进来。
+ * ③ 载荷自洽（ADV-1）：sessions 载荷真正引用的附件对象必须都在附件载荷里。引用面索引按
+ *   `mtime + size` 采信缓存，等长改写看不出来 —— 这里用**即将入包的那份字节**复核一次，并在
+ *   必要时只重导一次（见 `reconcileRefs`）。
+ *
+ * 边界：只依赖 `src/core/**` 的纯函数与类型、`src/schema/**`、本目录的两个纯模块
+ * （`companion-sections.ts` 的派生/白名单、`round-export-cache.ts` 的单轮缓存），以及
+ * `src/adapters/**` 里**纯解析/纯索引**的三件（`refsOfLogBytes`、附件引用索引、会话单元 id）。
+ * 不 import `src/index.ts`，不碰 client 端，也不持有引擎状态 —— 引擎只把当下环境交进来。
  */
 import type { ConfigAdapter, ExportOptions, ExportSection, HostContext, SecretScanner } from '../core/types.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import { sanitizeSectionData } from '../core/section-sanitize.ts';
 import { isFileSection } from '../schema/config.ts';
 import type { FilesSection, SectionData, SectionId } from '../schema/types.ts';
-import { attachmentWhitelist, isCompanionSection } from './companion-sections.ts';
+import { refsOfLogBytes, resetAttachmentsScanCache } from '../adapters/attachments.ts';
+import { loadAttachmentRefCache, saveAttachmentRefCache } from '../adapters/attachment-index-cache.ts';
+import { sessionUnitIdOf } from '../adapters/session-units.ts';
+import { toPosixRel } from '../adapters/units.ts';
+import { attachmentIdOfRelPath } from '../utils/attachment-refs.ts';
+import type { AttachmentRefMeta } from '../utils/attachment-refs.ts';
+import { CONTENT_ADDRESSED_SECTIONS, attachmentWhitelist, isCompanionSection } from './companion-sections.ts';
 import type { RoundExportCache } from './round-export-cache.ts';
 
 /** 可选分区（sessions）的导出参数：显式勾选清单优先于「最新 N 个」。 */
@@ -112,7 +123,102 @@ export class SectionExporter {
     // 白名单的输入必须是**已经入包的那一份** sessions 产物（形状不合法 ⇒ `[]`，不抛）
     const whitelist = source === null ? [] : attachmentWhitelist(source.data as unknown as FilesSection);
     const includeItems: Partial<Record<SectionId, string[]>> = { ...(opts.includeItems ?? {}), sessions: whitelist };
-    return this.exportOnce(adapter, { ...opts, includeItems }, fresh);
+    const section = await this.exportOnce(adapter, { ...opts, includeItems }, fresh);
+    // ADV-1：内容寻址分区要复核「载荷自洽」（引用面索引看不见等长改写）
+    if (!CONTENT_ADDRESSED_SECTIONS.has(adapter.id)) return section;
+    return this.reconcileRefs(adapter, opts, source, section, whitelist, fresh);
+  }
+
+  /**
+   * 载荷自洽（ADV-1）：sessions 载荷真正引用的对象必须都在附件载荷里。
+   *
+   * 为什么需要这一层：引用面索引（`src/adapters/attachments.ts` 的 `scanRefIndex`）按
+   * `mtime + size` 采信缓存条目 —— 等长改写同一份日志（时间与大小都不变）在它眼里「没变」，
+   * 于是推出去的快照里会话引用了 X、附件载荷却没带 X（悬空引用），而且零告警。
+   *
+   * 口径（三条，都是「宁可多带、不可静默少带」）：
+   *  ① 引用集只从**即将入包的那份字节**算（`refsOfLogBytes`），不二次导出 sessions；
+   *  ② 解不出引用面的日志（帧损坏 ⇒ `null`）**不扩集、只告警** —— 绝不当成「零引用」；
+   *  ③ 差集并进白名单后**只重导一次**（防死循环）；扩集后仍缺 = 对象不在本机 ⇒ 告警但不阻断推送。
+   */
+  private async reconcileRefs(
+    adapter: ConfigAdapter,
+    opts: ExportOptions,
+    source: ExportSection | null,
+    section: ExportSection,
+    whitelist: readonly string[],
+    fresh: boolean,
+  ): Promise<ExportSection> {
+    const logs = filesOfSection(source?.data);
+    if (logs === null || logs.files.length === 0) return section;
+    const carried = carriedRefIds(section.data);
+    /** 引用到了、但本次载荷里没有的对象 → 引用它的会话单元（用于扩白名单）。 */
+    const missing = new Map<string, string[]>();
+    const proofs: LogRefProof[] = [];
+    let unreadable = 0;
+    for (const file of logs.files) {
+      const rel = toPosixRel(file.relativePath);
+      const refs = refsOfLogBytes(file.data);
+      if (refs === null) {
+        unreadable += 1;
+        continue;
+      }
+      proofs.push({ posix: `sessions/${rel}`, refs });
+      const unit = sessionUnitIdOf(rel);
+      for (const id of refs.keys()) {
+        if (carried.has(id)) continue;
+        const units = missing.get(id) ?? [];
+        if (!units.includes(unit)) units.push(unit);
+        missing.set(id, units);
+      }
+    }
+    const extra: string[] = [];
+    if (unreadable > 0) extra.push(this.env.msg('sync.attachmentsRefUnreadable', { count: String(unreadable) }));
+    if (missing.size === 0) {
+      return extra.length === 0 ? section : { ...section, warnings: [...section.warnings, ...extra] };
+    }
+    await this.correctRefIndex(proofs);
+    const expanded = [...whitelist];
+    for (const units of missing.values()) {
+      for (const unit of units) if (!expanded.includes(unit)) expanded.push(unit);
+    }
+    const retry = await this.exportOnce(
+      adapter,
+      { ...opts, includeItems: { ...(opts.includeItems ?? {}), sessions: expanded } },
+      fresh,
+      // 必须 `force`：白名单是**单元级**的，扩集后常常与原来一模一样（引用的就是同一个会话单元），
+      // 而引用索引与单轮缓存按「同一组参数」采信旧结果 —— 不强制重导就会拿回旧载荷，
+      // 把「索引看不见的等长改写」误报成「对象不在本机」。
+      true,
+    );
+    const retryCarried = carriedRefIds(retry.data);
+    const added = [...missing.keys()].filter((id) => retryCarried.has(id)).length;
+    if (added > 0) extra.push(this.env.msg('sync.attachmentsRefExpanded', { count: String(added) }));
+    const still = [...missing.keys()].filter((id) => !retryCarried.has(id)).length;
+    if (still > 0) extra.push(this.env.msg('sync.attachmentsRefMissing', { count: String(still) }));
+    return { ...retry, warnings: [...retry.warnings, ...extra] };
+  }
+
+  /**
+   * 用载荷字节校准持久化引用索引（ADV-1 的写入侧）。
+   *
+   * 索引条目是 `posix 路径 → mtime + size → 引用了谁`；同一份日志「时间与大小都没变、内容却变了」
+   * 时它答错。这里把这一批日志的真实引用面按**当前 stat** 写回（缓存自己的契约就是「键相等才采信」，
+   * 我们只是把值换成事实），再丢掉进程内那份按同一把键采信的记忆 —— 否则本次重导仍读旧表。
+   */
+  private async correctRefIndex(proofs: readonly LogRefProof[]): Promise<void> {
+    if (proofs.length > 0) {
+      const merged = new Map(await loadAttachmentRefCache(this.env.ctx));
+      let touched = false;
+      for (const proof of proofs) {
+        const stat = await logStatOf(this.env.ctx, proof.posix);
+        if (stat === null) continue;
+        merged.set(proof.posix, { ...stat, refs: Object.fromEntries(proof.refs) });
+        touched = true;
+      }
+      if (touched) await saveAttachmentRefCache(this.env.ctx, merged);
+    }
+    resetAttachmentsScanCache();
   }
 
   /**
@@ -267,11 +373,12 @@ export class SectionExporter {
    * （手动 API 路径 `cache === null` 时尤其明显）；`appliedSections` 的两次还都是 `fresh`，
    * 单轮缓存按设计旁路，同样吸收不了。实例寿命 = 一次入口调用，故复用不会跨轮吃到旧字节。
    */
-  private exportOnce(adapter: ConfigAdapter, opts: ExportOptions, fresh: boolean): Promise<ExportSection> {
-    const key = `${fresh ? 'fresh' : 'cached'}\u0001${adapter.id}\u0001${JSON.stringify(opts)}`;
+  private exportOnce(adapter: ConfigAdapter, opts: ExportOptions, fresh: boolean, force = false): Promise<ExportSection> {
+    const key = `${force ? 'force' : fresh ? 'fresh' : 'cached'}\u0001${adapter.id}\u0001${JSON.stringify(opts)}`;
     const hit = this.reused.get(key);
     if (hit !== undefined) return Promise.resolve(hit);
-    const run = fresh || this.env.cache === null
+    // `force` = 连单轮缓存一起旁路：调用方刚用事实校准过引用索引，要的就是重算后的载荷。
+    const run = force || fresh || this.env.cache === null
       ? adapter.export(this.env.ctx, opts)
       : this.env.cache.getOrExport(adapter, this.env.ctx, opts);
     return run.then((section) => {
@@ -301,5 +408,68 @@ export function sectionPayloadBytes(sectionId: SectionId, data: SectionData): nu
     return Buffer.byteLength(JSON.stringify(data ?? null), 'utf8');
   } catch {
     return 0;
+  }
+}
+
+/**
+ * 一组分区告警 → 一行展示文案（`'; '` 分隔，与 push 报告同一风格）。
+ *
+ * 空集返回 `undefined`，**不是** `''`：预览侧把 `message` 直接当 `hint` 渲染，
+ * 空串会被界面当成「有话说」从而多出一条空提示（ADV-3：空就是没有告警）。
+ */
+export function sectionWarningsText(warnings: readonly string[]): string | undefined {
+  const kept = warnings.filter((w) => typeof w === 'string' && w.length > 0);
+  return kept.length === 0 ? undefined : kept.join('; ');
+}
+
+/** 一份入包日志的引用面（`posix` = home 相对路径，与索引的键同构）。 */
+interface LogRefProof {
+  posix: string;
+  refs: Map<string, AttachmentRefMeta>;
+}
+
+/** 分区载荷窄化：只认真正的 files 分区，别的形态一律当「没有」（不猜）。 */
+function filesOfSection(data: unknown): FilesSection | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const files = (data as { files?: unknown }).files;
+  return Array.isArray(files) ? (data as FilesSection) : null;
+}
+
+/** 已入包的附件对象 id 集合（路径里那段 64 位 hex 反推；不是附件对象就没有 id）。 */
+function carriedRefIds(data: unknown): Set<string> {
+  const out = new Set<string>();
+  for (const file of filesOfSection(data)?.files ?? []) {
+    const id = attachmentIdOfRelPath(file.relativePath);
+    if (id !== null) out.add(id);
+  }
+  return out;
+}
+
+/**
+ * 日志的缓存失效键（`mtime + size`，与 `src/adapters/attachments.ts` 的 `statOfLog` **同口径**）。
+ *
+ * 口径必须逐字一致：校准写入的条目要在下一次扫描里被当作「同一条」命中，否则等于白写。
+ * 两条门面能力都缺 / 读不到 → `null` = 该条不落缓存（下一次照常整份解码，答案不会错）。
+ */
+async function logStatOf(ctx: HostContext, posix: string): Promise<{ mtimeMs: number; size: number } | null> {
+  const info = ctx.fs.statInfo;
+  if (info !== undefined) {
+    try {
+      const got = await info.call(ctx.fs, posix);
+      return got === null ? null : { mtimeMs: got.mtimeMs, size: got.size };
+    } catch {
+      return null;
+    }
+  }
+  const mtimeMs = ctx.fs.mtimeMs;
+  const statSize = ctx.fs.statSize;
+  if (mtimeMs === undefined || statSize === undefined) return null;
+  try {
+    const time = await mtimeMs.call(ctx.fs, posix);
+    const size = await statSize.call(ctx.fs, posix);
+    if (time === null || size === null) return null;
+    return { mtimeMs: time, size };
+  } catch {
+    return null;
   }
 }

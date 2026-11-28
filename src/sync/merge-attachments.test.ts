@@ -337,6 +337,29 @@ for (const malformed of MALFORMED_ENTRY_CASES) {
   });
 }
 
+/**
+ * AUD-S5 收口：`hasMalformedFiles` 对**全部** files 分区生效（不只 content-addressed）。这两条钉住
+ * `sessions`（真实形态 `--p--/<unit>/<file>`，且 `data:null`）：若将来有人把入口闸门收窄成只查
+ * `CONTENT_ADDRESSED_SECTIONS`，它们会先红 —— 而那种收窄会让 sessions 的畸形条目重新在
+ * `computeHashes → hashSection` 里抛成整轮异常。
+ */
+test('A11（AUD-S5）：sessions 条目级畸形（data:null）⇒ conflict(section)，不抛', () => {
+  const good = { version: 1, files: [{ relativePath: '--p--/s/f', data: bytesOf('one'), contentHash: sha256Hex(bytesOf('one')) }] };
+  const bad = { version: 1, files: [{ relativePath: '--p--/s/f', data: null }] } as unknown as SectionData;
+  const res = section(merge({ sessions: good } as Record<string, SectionData>, { sessions: bad }), 'sessions');
+  assert.equal(res.decision, 'conflict');
+  assert.equal(res.conflicts[0]!.reason, 'section');
+  assert.equal(res.conflicts[0]!.autoMergeAttempted, false);
+});
+
+test('A11（AUD-S5）：sessions 条目级畸形（files:[null]）⇒ conflict(section)，不抛', () => {
+  const good = { version: 1, files: [{ relativePath: '--p--/s/f', data: bytesOf('two'), contentHash: sha256Hex(bytesOf('two')) }] };
+  const bad = { version: 1, files: [null] } as unknown as SectionData;
+  const res = section(merge({ sessions: good } as Record<string, SectionData>, { sessions: bad }), 'sessions');
+  assert.equal(res.decision, 'conflict');
+  assert.equal(res.conflicts[0]!.reason, 'section');
+});
+
 test('A11（AUD-S5）：本机条目级畸形、远端正常 ⇒ 也是 conflict，不是 useRemote', () => {
   const bad = { version: 1, files: [{ relativePath: 'a', data: null }] } as unknown as SectionData;
   const res = section(merge({ attachments: bad }, { attachments: att(['remote-1']) }));
@@ -345,11 +368,22 @@ test('A11（AUD-S5）：本机条目级畸形、远端正常 ⇒ 也是 conflict
   assert.equal(res.conflicts[0]!.autoMergeAttempted, false);
 });
 
-test('A11（AUD-S5）：双侧同畸形 ⇒ 一条 conflict，且不抛', () => {
+test('A11（ADV-6）：双侧同畸形 ⇒ skip（同一份坏数据不该永久占住待裁决面）', () => {
   const bad = { version: 1, files: [null] } as unknown as SectionData;
   const res = section(merge({ attachments: bad }, { attachments: bad }));
-  assert.equal(res.decision, 'conflict');
+  assert.equal(res.decision, 'skip', '两侧字节相同 ⇒ 无事可做（conflict 只会给用户一个无解选项）');
+  assert.equal(res.conflicts.length, 0);
+  assert.equal(res.merged, undefined, 'skip 不带 merged（引擎 split 先分流 skip，见 sync-engine.ts:1830-1836）');
+});
+
+test('A11（ADV-6）：双侧畸形但内容不同 ⇒ 仍 conflict(section)', () => {
+  const one = { version: 1, files: [null] } as unknown as SectionData;
+  const two = { version: 1, files: [{ relativePath: 'a' }] } as unknown as SectionData;
+  const res = section(merge({ attachments: one }, { attachments: two }));
+  assert.equal(res.decision, 'conflict', '两侧不同 ⇒ 必须由人裁决，不能猜');
+  assert.equal(res.conflicts.length, 1);
   assert.equal(res.conflicts[0]!.reason, 'section');
+  assert.equal(res.conflicts[0]!.autoMergeAttempted, false);
 });
 
 test('A11（AUD-S5）：祖先侧条目级畸形 ⇒ 当「无祖先」降级，不抛也不整分区冲突', () => {

@@ -233,6 +233,16 @@ export function scheduleAttachmentRefWarmup(ctx: HostContext, delayMs = 10_000):
  */
 export function refsOfLogBytes(bytes: Uint8Array): Map<string, AttachmentRefMeta> | null {
   const out = new Map<string, AttachmentRefMeta>();
+  // 「有没有 zstd 魔数」必须**先判**、再决定走哪条解析：`scanZstdFrames` 对非空、非 zstd 的
+  // 输入直接抛 `invalid frame magic`（它别处也吃这个契约，不改），于是下面那层 catch 会把
+  // 任何历史明文的会话日志判成「读不出」⇒ 引用面整库降级（不丢对象但载荷虚高，还多一条
+  // `sync.attachmentsRefUnreadable` 告警）。魔数在 = 交帧扫描；不在 = 明文层级，直接按文本抽。
+  if (!hasZstdMagic(bytes)) {
+    for (const [id, meta] of extractAttachmentRefs(Buffer.from(bytes).toString('utf8'))) {
+      out.set(id, { ...meta });
+    }
+    return out;
+  }
   let scan: ReturnType<typeof scanZstdFrames>;
   try {
     scan = scanZstdFrames(bytes);
@@ -243,12 +253,7 @@ export function refsOfLogBytes(bytes: Uint8Array): Map<string, AttachmentRefMeta
   if (frames.length === 0) {
     // 有 zstd 魔数却一帧都切不出来 = 日志损坏。**不能**当成「零引用」：
     // 那会让一次坏日志静默缩小备份范围（用户看到「成功」而图片没进包）。
-    if (hasZstdMagic(bytes)) return null;
-    // 非 zstd 会话日志（历史明文层级）：直接按文本抽，不用解压。
-    for (const [id, meta] of extractAttachmentRefs(Buffer.from(bytes).toString('utf8'))) {
-      out.set(id, { ...meta });
-    }
-    return out;
+    return null;
   }
   for (const frame of frames) {
     try {

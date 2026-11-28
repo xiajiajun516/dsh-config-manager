@@ -189,8 +189,11 @@ function isFilesSectionData(data: SectionData | undefined): data is FilesSection
  * 这类条目虽然「分区形态合法」，却会在 `merge()` 计算哈希时就抛 TypeError —— 整轮合并异常，
  * 与 D6「远端载荷不可信，畸形值必须变冲突」相反（异常点还早于任何闸门，冲突语义根本走不到）。
  *
- * `data` 允许 string：`sha256Hex` 本身就接受 `Uint8Array | string`，收紧成只认字节会让既有的
- * 字符串夹具从「能哈希」变成「整分区冲突」，属于行为回归。
+ * `data` 允许 string：`sha256Hex(data: Uint8Array | string, …)` 本来就吃字符串
+ * （src/utils/hashing.ts:24-25 会把它按 utf8 转字节）。契约类型 `FileEntry.data` 仍是
+ * `Uint8Array`（src/schema/types.ts:356-360），所以这里的 string 容忍**只服务**测试夹具与
+ * 历史载荷，不是放宽生产契约；收紧成只认字节反而会把既有字符串夹具从「能哈希」变成
+ * 「整分区冲突」，属行为回归。
  */
 function isWellFormedFileEntry(entry: unknown): boolean {
   if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return false;
@@ -595,6 +598,13 @@ export function merge(
   const results: MergeSectionResult[] = [];
   for (const id of ids) {
     if (malformed.has(id)) {
+      // ADV-6：两侧是**同一份**畸形字节 ⇒ skip。否则同一份坏数据永久挂在待裁决面，
+      // 用户没有任何可勾的选项能收敛（conflict 只能挑一侧，而两侧一模一样）。
+      // 畸形载荷算不了 hashSection（那正是 AUD-S5 的抛点），因此这里直接按原始对象判等。
+      if (r[id] !== undefined && deepEqual(l[id], r[id])) {
+        results.push({ id, decision: 'skip', conflicts: [] });
+        continue;
+      }
       // 与 ⓪ 形状闸门同形：整分区冲突，且**不静默采纳任何一侧**（本机畸形同样不能 keepLocal）
       results.push({
         id,

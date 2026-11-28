@@ -766,3 +766,51 @@ test('并发预读（T5）：累计字节超阈值后退回串行 —— 仍全�
     '阈值足够时后面的批次仍在并发（对照组成立）',
   );
 });
+
+/* ---------------- ⑧ 列举失败：只有 ENOENT 才是「空目录」（ADV-2） ---------------- */
+
+/** 让 `listRecursive(dir)` 抛带 errno 码的错误（模拟「存在但读不出」/「真的不存在」） */
+function breakListing(ctx: MockHostContext, dir: string, code: string): void {
+  const real = ctx.fs.listRecursive.bind(ctx.fs);
+  Object.defineProperty(ctx.fs, 'listRecursive', {
+    configurable: true,
+    value: async (target: string): Promise<string[]> => {
+      if (target.replace(/\\/g, '/').replace(/\/+$/, '') === dir) {
+        throw Object.assign(new Error(`${code}: simulated`), { code });
+      }
+      return real(target);
+    },
+  });
+}
+
+/**
+ * 审计 ADV-2（medium）：`catch {}` 把「读不出」当成「空目录」。
+ *
+ * 后果不是少带文件，而是**用空分区覆盖远端**：files=0 进包 ⇒ 目标机按「本机删光了」处理。
+ * 所以判据只有一条：ENOENT（真的不存在）= 空；其余 errno = 该分区导出失败（由既有
+ * `sync.sectionFailed` 通道兜住，失败分区不进载荷）。这条同时保护 sessions 等所有文件类分区。
+ */
+test('ADV-2-⑧：列举抛 EACCES 必须失败（不得当作空分区），ENOENT 才是空目录', async () => {
+  // EACCES：导出必须抛错，且文案说「读不出」+ 给出 errno 码与分区名
+  const denied = makeContext('linux', '/home/alice');
+  await writeSized(denied, 'skills/alpha/a.txt', 4);
+  breakListing(denied, 'skills', 'EACCES');
+  await assert.rejects(
+    () => new ProbeAdapter(1024).export(denied, { includeSecrets: false }),
+    (err: unknown) => {
+      const message = err instanceof Error ? err.message : String(err);
+      assert.match(message, /读不出/, '文案必须说「读不出」，不得说成「空」');
+      assert.match(message, /EACCES/, '必须带上 errno 码（这不是一句泛泛的「失败」）');
+      assert.match(message, /Skills/, '必须点名分区');
+      return true;
+    },
+  );
+
+  // ENOENT：本机真的没有该分区 ⇒ 仍然是「空库」正常路径（零错误、只报空目录）
+  const missing = makeContext('linux', '/home/alice');
+  breakListing(missing, 'skills', 'ENOENT');
+  const out = await new ProbeAdapter(1024).export(missing, { includeSecrets: false });
+  assert.deepEqual(paths(out), [], 'ENOENT 仍是空分区');
+  assert.ok(out.warnings.includes(zhMsg('adapter.dirEmpty', { type: 'Skills' })), '空目录告警照旧');
+  assert.ok(!out.warnings.some((w) => w.includes('读不出')), 'ENOENT 不该触发「读不出」');
+});

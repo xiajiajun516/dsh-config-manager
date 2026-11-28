@@ -16,9 +16,10 @@ import {
 import type { FilesSection, SectionData, SectionId } from '../schema/types.ts';
 import { createSnapshotFs, joinFs } from './fs.ts';
 import type { SnapshotFs } from './fs.ts';
-import { BLOB_SECTIONS, isBlobRefsSection, refsToSection, sectionToBlobRefs } from './blob-store.ts';
+import { BLOB_SECTIONS, isBlobRefsSection, isSafeRelPath, refsToSection, sectionToBlobRefs } from './blob-store.ts';
 import type { BlobRefMismatchInfo, BlobSink } from './blob-store.ts';
 import { CONTENT_ADDRESSED_SECTIONS } from './companion-sections.ts';
+import { attachmentIdOfRelPath } from '../utils/attachment-refs.ts';
 import { hashSection } from './sync-state.ts';
 import type { SyncSnapshot } from './transport.ts';
 import { isEncryptedSections } from './transport.ts';
@@ -86,17 +87,10 @@ const LAYOUT_SECTION_IDS: readonly SectionId[] = [
 ];
 
 /**
- * 文件相对路径安全检查：拒绝空/'.'/'..'、绝对路径、Windows 盘符、反斜杠、
- * 含 '..' 或 '.' 片段（防穿越快照根目录）。
+ * 文件相对路径安全检查：实现已下沉到 blob-store（读路径 `refsToSection` 也要用，放在这里
+ * 会成环 —— 见 blob-store 的同名函数注释）。这里原样再导出，既有调用点与测试 import 不变。
  */
-export function isSafeRelPath(rel: string): boolean {
-  if (rel === '' || rel === '.' || rel === '..') return false;
-  if (rel.startsWith('/') || /^[A-Za-z]:[\\/]/.test(rel)) return false;
-  if (rel.includes('\\')) return false;
-  const parts = rel.split('/');
-  if (parts.some((p) => p === '' || p === '.' || p === '..')) return false;
-  return true;
-}
+export { isSafeRelPath };
 
 /**
  * 递归列出 dir 下的全部文件（相对 dir 的正斜杠路径，字典序）；目录不存在 → []。
@@ -377,12 +371,44 @@ export async function readSnapshotFromDir(
       files.push({ relativePath: rel, data, contentHash: sha256Hex(data) });
     }
     const loaded: FilesSection = { version: 1, files };
-    // ADV-1：只在「读回 0 个文件、但声明哈希不是空分区哈希」这一种不一致上硬失败。
+    const declaredHash = manifest.sectionHashes[sid as SectionId];
+    // ADV-4：**内联**（快照里没有 .blobs.json）读回同样必须自证 —— 此前只在「读回 0 个文件、
+    // 声明非空」时比哈希，等长篡改（`AAAA` → `BBBB`）会被静默当成新内容读进来。可达面是
+    // 祖先副本（ancestor.ts:99 的 readSnapshotFromDir）与引擎的本地散文件副本
+    // （sync-engine.ts:1060）；远端三通道对 attachments 恒外置，走上面 refsToSection 那条。
+    if (
+      CONTENT_ADDRESSED_SECTIONS.has(sid as SectionId) &&
+      declaredHash !== undefined &&
+      declaredHash !== hashSection(loaded)
+    ) {
+      // 分区级不符已确证；能逐文件定位就报逐文件（RT-25 同款可区分性要求）：附件路径里必有一段
+      // 64 位 hex（宿主布局 `v1/objects|file-objects|files/<2>/<sha>…`，见 attachmentIdOfRelPath），
+      // 那段 hex 就是该对象的身份，与字节实算哈希不符即说明这个对象的字节被改写。
+      // 局限（诚实标注）：路径不带 hex 的异形/历史载荷定位不到具体文件，退回 section 级码，
+      // 不编造 path。
+      for (const file of files) {
+        const id = attachmentIdOfRelPath(file.relativePath);
+        if (id === null) continue;
+        const declaredHex = id.slice('sha256:'.length);
+        const actual = sha256Hex(file.data);
+        if (declaredHex !== actual) {
+          throw new Error(engineMsg('sync.layoutAttachmentHashMismatch', {
+            section: sid,
+            path: file.relativePath,
+            hash: declaredHex,
+            actual,
+            size: String(file.data.byteLength),
+          }));
+        }
+      }
+      throw new Error(engineMsg('sync.layoutFileSectionHashMismatch', { prefix, section: sid }));
+    }
+    // ADV-1：非内容寻址分区只在「读回 0 个文件、但声明哈希不是空分区哈希」这一种不一致上硬失败。
     // 文件数非 0 时**不做**逐字节比对：同步仓的 .gitattributes / core.autocrlf 不在本插件
     // 控制内，文本文件经 git 检出可能被改写 EOL，哈希必然不符，把合法快照判死会让所有
     // pull 失败（审计 AL-1）。而「0 条 + 声明非空」不可能由 EOL 改写解释，只可能是目录被
     // 删/被清空/readdir 被拒/写到一半中断留下的半成品快照。
-    const declaredHash = manifest.sectionHashes[sid as SectionId];
+    // （内容寻址分区（attachments）的逐文件判定在上一段，已把「有文件但字节被改」覆盖掉。）
     if (
       loaded.files.length === 0 &&
       declaredHash !== undefined &&

@@ -39,7 +39,7 @@ import { CURRENT_SCHEMA_VERSION } from '../schema/versions.ts';
 import { buildSnapshotZip } from './snapshot-zip.ts';
 import { buildConflictIsolatedSnapshot, hasLocalDirtyTarget } from './partial-conflict-push.ts';
 import { RoundExportCache } from './round-export-cache.ts';
-import { SectionExporter, sectionPayloadBytes, type SessionsExportOption } from './section-export.ts';
+import { SectionExporter, sectionPayloadBytes, sectionWarningsText, type SessionsExportOption } from './section-export.ts';
 import { createSnapshotFs, joinFs } from './fs.ts';
 import type { SnapshotFs } from './fs.ts';
 import { writeSnapshotToDir } from './layout.ts';
@@ -1146,6 +1146,8 @@ export class SyncEngine {
       return { ok: false, sections: [], remoteSnapshotCount: remoteIndex.metas.length, encrypted, credentialsIncluded, message: this.msg('sync.pushSkipUnlandedDropped', { sections: droppedByUpload.join(', ') }) };
     }
     const plainSections: Partial<Record<SectionId, SectionData>> = {};
+    /** ADV-3：导出失败的分区也要占一行（否则决策面上整行消失，用户看不出「它没被推」） */
+    const failed = new Set<SectionId>();
     const counts: Partial<Record<SectionId, number>> = {};
     /** D4：逐分区体积 = 本趟真正入包的载荷字节（附件 = 白名单集合，不是整库） */
     const sizes: Partial<Record<SectionId, number>> = {};
@@ -1164,12 +1166,9 @@ export class SyncEngine {
       };
       let section: ExportSection;
       try {
-        // issue #91：**非文件类**分区优先走 adapter.preview()。只读预览必须零进程副作用，而
-        // plugins 的 export() 会对每个 `link:`/`file:` 插件真的跑一次 `npm pack`
-        // （真机 2 GB 本地源插件 = 297 s；这段时间全局写锁被该请求占满 ⇒ 界面上所有写操作静默 423）。
-        // 为什么文件类分区**不能**走 preview()：其预览产物是「无内容」形态（条目 data 为空、
-        // contentHash 为空串），既不能与基线 hash 比对，也不能进 assertNoForbiddenSections
-        // —— 那会让预览谎报「每个文件分区都变了」。
+        // issue #91：**非文件类**走 adapter.preview()（预览须零进程副作用：plugins 的 export() 对每个
+        // `link:`/`file:` 插件真跑 npm pack，真机 2 GB = 297 s 且占满全局写锁 ⇒ 其它写操作静默 423）。
+        // 文件类**不能**走它：产物是无内容形态（data/contentHash 为空），既不能比基线也过不了脱敏断言 ⇒ 会谎报「都变了」。
         const summary = !isFileSection(adapter.id) && adapter.preview !== undefined
           ? await adapter.preview(this.ctx, exportOptions)
           : undefined;
@@ -1181,9 +1180,11 @@ export class SyncEngine {
         }
       } catch (err) {
         warnings.push(this.msg('sync.sectionFailed', { adapter: adapter.id, reason: err instanceof Error ? err.message : String(err) }));
+        failed.add(adapter.id);
         continue;
       }
       if (adapter.id === 'sessions') sessionsExport = section;
+      warnings.push(...section.warnings);
       const data = isFileSection(adapter.id) || includeSecrets
         ? section.data
         : sanitizeSectionData(adapter, this.scanner, section.data).sanitized;
@@ -1193,13 +1194,11 @@ export class SyncEngine {
       sizes[adapter.id] = sectionPayloadBytes(adapter.id, data as SectionData);
     }
     if (Object.keys(plainSections).length === 0) {
-      return { ok: false, sections: [], remoteSnapshotCount: 0, encrypted, credentialsIncluded, message: this.msg('sync.noPortableSections') };
+      return { ok: false, sections: [], remoteSnapshotCount: 0, encrypted, credentialsIncluded, message: failed.size > 0 ? [this.msg('sync.noPortableSections'), ...warnings].join('; ') : this.msg('sync.noPortableSections') };
     }
     this.assertNoForbiddenSections(plainSections as Record<string, unknown>);
 
-    // 基线对比（非加密）：sync-state.sections 存每分区 hash；缺基线分区 → 视为新增。
-    // 复用上面那一次状态读；基线条目是 SyncSectionState（{hash, updatedAt}），**不是**裸 hash 字符串 ——
-    // 曾把整个对象直接比对 ⇒ 对象 !== 字符串 恒真 ⇒ 预览对**每一个**分区都报「有变化」。
+    // 基线对比（复用上面那次状态读）：条目是 {hash, updatedAt} 不是裸 hash —— 直接比对象会恒真、对每个分区都报有变化。
     const baselineHashes: Record<string, string> = {};
     for (const [sid, rec] of Object.entries(stateBefore?.sections ?? {})) {
       if (rec !== undefined && typeof rec.hash === 'string') baselineHashes[sid] = rec.hash;
@@ -1217,9 +1216,10 @@ export class SyncEngine {
         || baselineHashes[id] !== hashSection(plainSections[id] as SectionData);
       return { section: id, count: counts[id] ?? 0, changed, sizeBytes: sizes[id] ?? 0 };
     });
+    for (const id of failed) sections.push({ section: id, count: 0, changed: false, sizeBytes: 0 });
 
     // 快照数直接用分派前那次 list（同一份远端视图；list 失败已在 listRemoteSnapshotIndex 里回落成空列表）。
-    return { ok: true, sections, remoteSnapshotCount: remoteIndex.metas.length, encrypted, credentialsIncluded, message: warnings.length > 0 ? warnings.join('; ') : undefined };
+    return { ok: true, sections, remoteSnapshotCount: remoteIndex.metas.length, encrypted, credentialsIncluded, message: sectionWarningsText(warnings) };
   }
 
   /**
