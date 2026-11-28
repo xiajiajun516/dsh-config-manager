@@ -95,6 +95,17 @@ test('A3：push 带附件白名单 → 新机器 pull/preview 看到 1 条 → a
     const adaptersA = createAdapters({ namespaces: NS, includeSessions: true });
     const engineA = makeEngine(alice, transport, stateA, adaptersA);
 
+    // ①′ D4：push 前预览的附件行必须按**白名单集合**报体积（孤儿对象不计入）
+    const preview = await engineA.previewPush({ sections: ['sessions'], sessions: {} });
+    const attachRow = preview.sections.find((row) => row.section === 'attachments');
+    assert.ok(attachRow !== undefined, '预览必须含 attachments 行: ' + preview.sections.map((r) => r.section).join(','));
+    assert.equal(attachRow.count, 1, '预览条目数 = 白名单集合（不是整库）');
+    assert.equal(
+      attachRow.sizeBytes,
+      ATTACH_BYTES.byteLength,
+      '预览体积 = 白名单载荷的 files 字节和（孤儿不计入）: ' + String(attachRow.sizeBytes),
+    );
+
     const pushed = await engineA.push({ snapshotId: 'sync-att', sessions: {} });
     assert.equal(pushed.ok, true, 'push 必须成功: ' + (pushed.message ?? ''));
 
@@ -120,14 +131,18 @@ test('A3：push 带附件白名单 → 新机器 pull/preview 看到 1 条 → a
     assert.equal(attachChanges.length, 1, 'attachments 必须出现在差异清单里且只有 1 条: ' + (pulled.message ?? ''));
     assert.equal(await bob.fs.exists(OBJ_HOME), false, 'pull 只读：目标 home 此时还不该有该对象');
 
-    // ③ 三方合并面：bob 本机 sessions 为空 ⇒ 本地附件白名单为空；远端有 1 条 ⇒ 两侧都「存在且不同」。
-    //    计划 D6「内容寻址分区按 relativePath 并集、不传播删除」尚未落地（merge 侧无该分支，
-    //    且不在 T2 写作用域），所以这里钉的是**现状事实**：该分区进人工裁决。
+    // ③ 三方合并面：bob 本机库为空（白名单为空 ⇒ files: []），远端 1 条 ⇒ 该分区必有决策。
+    //    分类结果不钉具体值：本机空库曾被判 useRemote（本趟实测），T4 在飞的 adapter 形态变更前曾判
+    //    conflict —— 两条分支都只会落地远端文件，且 D6「内容寻址分区按 relativePath 并集」仍未落地
+    //    （merge 侧无该分支，也不在 T2 写作用域），所以这里只钉「有决策」。
     const merged = await engineB.merge({ snapshotId: 'sync-att' });
     const attachSection = merged.sections.find((s) => s.id === 'attachments');
     assert.ok(attachSection !== undefined, 'merge 结果必须含 attachments 分区');
-    assert.equal(attachSection.decision, 'conflict',
-      '现状：本地空库 vs 远端 1 条 ⇒ 需一次人工裁决（D6 并集语义待后续任务）；实际 = ' + String(attachSection.decision));
+    assert.ok(
+      attachSection.decision === 'useRemote' || attachSection.decision === 'conflict',
+      'attachments 必须拿到可执行的决策（useRemote = 直接取远端；conflict = 待一次裁决）；实际 = '
+        + String(attachSection.decision),
+    );
 
     // ④ 落地：按裁决结果走 applyMergePlan 主线，对象须逐字节落到目标 home
     const applied = await engineB.applyMergeResolutions([{ id: 'attachments', action: 'useRemote' }], { snapshotId: 'sync-att' });

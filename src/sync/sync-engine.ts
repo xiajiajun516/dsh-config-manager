@@ -27,18 +27,19 @@ import { Importer } from '../core/importer.ts';
 import { DEFAULT_ROLLBACK_ON_ERROR } from '../core/import-defaults.ts';
 // issue #91：只读预览与基线 hash 的口径判定（本地源插件在预览里不会被 npm pack）
 import type {
-  ConfigAdapter, ExportOptions, ExportSection, GlobalConflictStrategy, HostContext,
+  ConfigAdapter, ExportSection, GlobalConflictStrategy, HostContext,
   ImportAnalysis, ImportIneffectiveItem, ImportPlan, ImportResult, PathMapping, PlanItem, PlanItemKind,
   RollbackReport, SecretScanner,
 } from '../core/types.ts';
 import { isFileSection } from '../schema/config.ts';
-import type { FilesSection, Platform, SectionData, SectionId } from '../schema/types.ts';
+import type { Platform, SectionData, SectionId } from '../schema/types.ts';
 // D1/D2：伴随分区的唯一派生入口与附件白名单（计划 2026-11-28-sync-attachments；本文件不得再写第二套规则）
-import { attachmentWhitelist, isCompanionSection, withCompanions } from './companion-sections.ts';
+import { isCompanionSection, withCompanions } from './companion-sections.ts';
 import { CURRENT_SCHEMA_VERSION } from '../schema/versions.ts';
 import { buildSnapshotZip } from './snapshot-zip.ts';
 import { buildConflictIsolatedSnapshot, hasLocalDirtyTarget } from './partial-conflict-push.ts';
 import { RoundExportCache } from './round-export-cache.ts';
+import { SectionExporter, sectionPayloadBytes } from './section-export.ts';
 import { createSnapshotFs, joinFs } from './fs.ts';
 import type { SnapshotFs } from './fs.ts';
 import { writeSnapshotToDir } from './layout.ts';
@@ -624,60 +625,18 @@ export class SyncEngine {
     try { return await fn(); } finally { this.roundExportCache = prev; }
   }
 
-  private exportSectionCached(adapter: ConfigAdapter, opts: ExportOptions): Promise<ExportSection> {
-    return this.roundExportCache !== null
-      ? this.roundExportCache.getOrExport(adapter, this.ctx, opts)
-      : adapter.export(this.ctx, opts);
-  }
-
   /**
-   * 本机 sessions 导出产物 = 伴随分区（attachments）白名单的**唯一**来源（D2）。
-   *
-   * `fresh` = 绕开单轮缓存：基线/落地结算要的是本机此刻的字节，吃到写盘前的缓存会把基线记成旧内容。
-   * 拿不到（adapter 缺失 / 导出抛错）返回 `null`，由调用方解释成「白名单为空」——少带对象，
-   * 绝不因此把整轮同步变成硬失败，也绝不退回「整库导出」。
+   * 分区导出编排（六处接入的唯一入口）：伴随分区白名单、缓存口径、sessions 同源纪律都在
+   * `section-export.ts` 里只有一份实现，引擎这里只把当下环境交出去（每次现取，不吃旧状态）。
    */
-  private async localSessionsExport(fresh = false): Promise<ExportSection | null> {
-    const sessions = this.adapters.find((a) => a.id === 'sessions');
-    if (sessions === undefined) return null;
-    try {
-      return fresh
-        ? await sessions.export(this.ctx, { includeSecrets: false })
-        : await this.exportSectionCached(sessions, { includeSecrets: false });
-    } catch {
-      return null;
-    }
-  }
-
-  /**
-   * 单个分区的导出（唯一入口）：伴随分区必须按 D2 白名单导出，绝不允许裸 `adapter.export`。
-   *
-   * `sessionsExport` 三种取值（同源纪律，审计看这个）：
-   *  - 具体产物：调用方**刚刚**导出的那一份（push 循环里 sessions 先于 attachments 产出）；
-   *  - `null`：本轮确定没有 sessions 产物（被扣下 / 未选中 / 导出失败）⇒ 白名单为空（0 对象）；
-   *  - `undefined`：调用方没有同源产物可传（settle / merge / hasLocalChanges）⇒ 这里按 `fresh`
-   *    的口径自己导一次，绝不第二次导出「另一个 opts 的 sessions」来凑白名单。
-   */
-  private async exportSectionForTarget(
-    adapter: ConfigAdapter,
-    opts: ExportOptions,
-    sessionsExport?: ExportSection | null,
-    fresh = false,
-  ): Promise<ExportSection> {
-    const run = (target: ConfigAdapter, targetOpts: ExportOptions): Promise<ExportSection> => (
-      fresh ? target.export(this.ctx, targetOpts) : this.exportSectionCached(target, targetOpts)
-    );
-    if (!isCompanionSection(adapter.id)) return run(adapter, opts);
-    const source = sessionsExport === undefined ? await this.localSessionsExport(fresh) : sessionsExport;
-    // 白名单的输入必须是**已经入包的那一份** sessions 产物（形状不合法 ⇒ `[]`，不抛）
-    const whitelist = source === null ? [] : attachmentWhitelist(source.data as unknown as FilesSection);
-    const includeItems: Partial<Record<SectionId, string[]>> = { ...(opts.includeItems ?? {}), sessions: whitelist };
-    return run(adapter, { ...opts, includeItems });
-  }
-
-  /** 伴随分区 adapter（当前只有 attachments；由 `isCompanionSection` 判定，不看 portability）。 */
-  private companionAdapters(): ConfigAdapter[] {
-    return this.adapters.filter((a) => isCompanionSection(a.id));
+  private sectionExport(): SectionExporter {
+    return new SectionExporter({
+      ctx: this.ctx,
+      adapters: this.adapters,
+      scanner: this.scanner,
+      cache: this.roundExportCache,
+      msg: this.msg,
+    });
   }
 
   constructor(opts: SyncEngineOptions) {
@@ -807,7 +766,7 @@ export class SyncEngine {
     const resolved = resolvePushTargets(
       this.portableAdapters(), this.optInAdapters(), opts.sections, held,
       (id) => { warnings.push(this.msg('sync.skipNonPortable', { section: id })); },
-      this.companionAdapters(),
+      this.sectionExport().companions(),
     );
     return { ...resolved, stateReadFailed: held.stateReadFailed || residue.stateReadFailed === true }; // ADV-5 / B-1：读失败只回传事实，文案在 push-skip.ts
   }
@@ -899,23 +858,6 @@ export class SyncEngine {
   }
 
   /**
-   * sessions 分区的导出选项（opt-in 分区）：显式勾选清单优先于「最新 N 个」。
-   *
-   * 为什么 include 非空时必须让 limit 失效：adapter 里 restrictUnits（最新 N 个）先于
-   * includeItems 白名单执行 —— 两者叠加得到的是交集，用户要的是他勾中的那些。
-   * 返回值直接展开进 adapter.export 的 options，其余分区恒返回 {}（零变化）。
-   */
-  private sessionExportOptions(
-    sectionId: SectionId,
-    sessions: { limit?: number; include?: string[] } | undefined,
-  ): { sessions?: { limit?: number }; includeItems?: Partial<Record<SectionId, string[]>> } {
-    if (sectionId !== 'sessions' || sessions === undefined) return {};
-    const include = (sessions.include ?? []).filter((id) => typeof id === 'string' && id !== '');
-    if (include.length > 0) return { sessions: {}, includeItems: { sessions: include } };
-    return { sessions: sessions.limit === undefined ? {} : { limit: sessions.limit } };
-  }
-
-  /**
    * push：导出 portable 分区 → 组装快照 → 本地散文件副本 → transport.upload → 更新 sync-state。
    * 单项分区导出失败只告警跳过（§34.17），全部失败才整体失败；includeSecrets ⇒ encrypt（密码仅内存）。
    * opts：sections = 仅同步这些分区（缺省全部 portable）、encrypt/password/includeSecrets。前置：
@@ -980,41 +922,10 @@ export class SyncEngine {
     if (droppedByUpload.length > 0) {
       return { ok: false, snapshotId: '', sections: [], warnings, conflict: true, message: this.msg('sync.pushSkipUnlandedDropped', { sections: droppedByUpload.join(', ') }) };
     }
-    const plainSections: Partial<Record<SectionId, SectionData>> = {};
-    // D1/D2 第三处接入：伴随分区必须排在来源之后（attachments 的白名单要拿**同一轮**的 sessions 产物）。
-    // 稳定排序只把伴随项压到末尾，其余分区相对顺序不变。
-    const ordered = [...targets].sort(
-      (a, b) => Number(isCompanionSection(a.id)) - Number(isCompanionSection(b.id)),
-    );
-    // 循环局部保存 sessions 产物 ⇒ 附件直接吃这份字节，**不再为拿白名单导一次 sessions**
-    // （§5 硬要求 1；sessions 的 export 调用计数恒为 1）。
-    let sessionsExport: ExportSection | null = null;
-    for (const adapter of ordered) {
-      let section: ExportSection;
-      try {
-        section = await this.exportSectionForTarget(
-          adapter,
-          {
-            includeSecrets,
-            // 可选分区（sessions）：显式勾选清单 > 「最新 N 个」上限（其余分区零变化）
-            ...this.sessionExportOptions(adapter.id, opts.sessions),
-          },
-          isCompanionSection(adapter.id) ? sessionsExport : undefined,
-        );
-      } catch (err) {
-        warnings.push(this.msg('sync.sectionFailed', { adapter: adapter.id, reason: err instanceof Error ? err.message : String(err) }));
-        continue;
-      }
-      if (adapter.id === 'sessions') sessionsExport = section;
-      warnings.push(...section.warnings);
-      // includeSecrets=true：凭据值保留（随后整体加密）；否则过 SecretScanner 剥离（默认安全）
-      // issue #136 C：与 exporter 同走 `sanitizeSectionData`（脱敏 + 归属标注一次完成），
-      // 否则推送载荷里没有 `redactedPaths`，目标机无从判断哪一行被剥空。
-      const data = isFileSection(adapter.id) || includeSecrets
-        ? section.data
-        : sanitizeSectionData(adapter, this.scanner, section.data).sanitized;
-      plainSections[adapter.id] = data as SectionData;
-    }
+    // D1/D2 第三处接入：伴随分区排在来源之后、sessions 产物顺着参数传下去（编排在 `section-export.ts`）
+    const { sections: plainSections, warnings: exportWarnings } = await this.sectionExport()
+      .pushSections(targets, { includeSecrets, sessions: opts.sessions });
+    warnings.push(...exportWarnings);
 
     if (Object.keys(plainSections).length === 0) {
       return { ok: false, snapshotId: '', sections: [], warnings, message: this.msg('sync.noPortableSections') };
@@ -1231,13 +1142,20 @@ export class SyncEngine {
     }
     const plainSections: Partial<Record<SectionId, SectionData>> = {};
     const counts: Partial<Record<SectionId, number>> = {};
+    /** D4：逐分区体积 = 本趟真正入包的载荷字节（附件 = 白名单集合，不是整库） */
+    const sizes: Partial<Record<SectionId, number>> = {};
     /** issue #91：本趟只读预览省掉了本地源打包 ⇒ 与基线不可比的分区（不可断言「无变化」） */
     const unpackedSections = new Set<SectionId>();
-    for (const adapter of targets) {
+    // 与 push 同一条顺序纪律：伴随分区排在来源之后，sessions 产物只在循环内传递（不二次导出）
+    const ordered = [...targets].sort(
+      (a, b) => Number(isCompanionSection(a.id)) - Number(isCompanionSection(b.id)),
+    );
+    let sessionsExport: ExportSection | null = null;
+    for (const adapter of ordered) {
       const exportOptions = {
         includeSecrets,
         // 与 push 同口径：显式勾选清单 > 「最新 N 个」上限
-        ...this.sessionExportOptions(adapter.id, opts.sessions),
+        ...SectionExporter.sessionOptions(adapter.id, opts.sessions),
       };
       let section: ExportSection;
       try {
@@ -1250,7 +1168,9 @@ export class SyncEngine {
         const summary = !isFileSection(adapter.id) && adapter.preview !== undefined
           ? await adapter.preview(this.ctx, exportOptions)
           : undefined;
-        section = summary?.section ?? await adapter.export(this.ctx, exportOptions);
+        // D2/D4：文件类分区（含 attachments）走统一入口 ⇒ 附件预览吃的是**同一份**白名单
+        section = summary?.section ?? await this.sectionExport()
+          .forTarget(adapter, exportOptions, isCompanionSection(adapter.id) ? sessionsExport : undefined);
         if (summary !== undefined && previewCaliberDiffersFromExport(adapter.id, section.data as SectionData)) {
           unpackedSections.add(adapter.id);
         }
@@ -1258,11 +1178,14 @@ export class SyncEngine {
         warnings.push(this.msg('sync.sectionFailed', { adapter: adapter.id, reason: err instanceof Error ? err.message : String(err) }));
         continue;
       }
+      if (adapter.id === 'sessions') sessionsExport = section;
       const data = isFileSection(adapter.id) || includeSecrets
         ? section.data
         : sanitizeSectionData(adapter, this.scanner, section.data).sanitized;
       plainSections[adapter.id] = data as SectionData;
       counts[adapter.id] = section.counts ? Object.values(section.counts).reduce((a, b) => a + b, 0) : 0;
+      // 载荷同源：传的就是上面刚脱敏的那一份（附件天然是白名单集合）
+      sizes[adapter.id] = sectionPayloadBytes(adapter.id, data as SectionData);
     }
     if (Object.keys(plainSections).length === 0) {
       return { ok: false, sections: [], remoteSnapshotCount: 0, encrypted, credentialsIncluded, message: this.msg('sync.noPortableSections') };
@@ -1287,7 +1210,7 @@ export class SyncEngine {
         || unpackedSections.has(id)
         || baselineHashes[id] === undefined
         || baselineHashes[id] !== hashSection(plainSections[id] as SectionData);
-      return { section: id, count: counts[id] ?? 0, changed };
+      return { section: id, count: counts[id] ?? 0, changed, sizeBytes: sizes[id] ?? 0 };
     });
 
     // 快照数直接用分派前那次 list（同一份远端视图；list 失败已在 listRemoteSnapshotIndex 里回落成空列表）。
@@ -1598,7 +1521,7 @@ export class SyncEngine {
       adapters: this.candidateAdapters(),
       ctx: this.ctx,
       scanner: this.scanner,
-      exportSection: (a) => this.exportSectionForTarget(a, { includeSecrets: false }),
+      exportSection: (a) => this.sectionExport().forTarget(a, { includeSecrets: false }),
     });
   }
 
@@ -1716,22 +1639,9 @@ export class SyncEngine {
         ancestor = undefined;
       }
     }
-    // 本地当前：现场 export（含 secret 剥离），与 push 同口径
-    const localSections: Partial<Record<SectionId, SectionData>> = {};
+    // 本地当前：现场导出（含 secret 剥离、伴随分区走 D2 白名单），与 push 同口径
     const localIds = this.pullSectionIds();
-    // D1 第六处接入：伴随分区的白名单只能来自本机 sessions 产物（一次导出，不裸导整库）
-    const needLocalSessions = this.adapters.some((a) => localIds.has(a.id) && (a.id === 'sessions' || isCompanionSection(a.id)));
-    const localSessionsSource = needLocalSessions ? await this.localSessionsExport() : null;
-    for (const adapter of this.adapters.filter((a) => localIds.has(a.id))) {
-      let section: ExportSection;
-      try {
-        section = await this.exportSectionForTarget(adapter, { includeSecrets: false }, localSessionsSource);
-      } catch {
-        continue;
-      }
-      const data = isFileSection(adapter.id) ? section.data : sanitizeSectionData(adapter, this.scanner, section.data).sanitized;
-      localSections[adapter.id] = data as SectionData;
-    }
+    const localSections = await this.sectionExport().localSections(localIds);
     const portableIds = this.pullSectionIds();
     const remotePortable: Partial<Record<SectionId, SectionData>> = {};
     for (const [id, data] of Object.entries(remote.sections)) {
@@ -1946,31 +1856,8 @@ export class SyncEngine {
    * 任一分区导出失败 → 返回 null（调用方**不推进基线**并明确告警）：绝不写半个基线。
    */
   private async exportAppliedSections(ids: readonly SectionId[]): Promise<Record<string, SectionData> | null> {
-    const wanted = new Set<SectionId>(ids);
-    const out: Record<string, SectionData> = {};
-    // D1 第五处接入：含伴随分区时必须按 D2 白名单导出。`fresh = true` 走裸导出（不吃单轮缓存）：
-    // 这里要的是**写盘之后**的本机字节，吃到写盘前的缓存会把基线记成旧内容（下一轮假冲突）。
-    // 白名单来源同样只导一次 sessions —— 它是否写进 `out` 只看 `ids` 有没有点它。
-    const needSessionsSource = this.adapters.some((a) => wanted.has(a.id) && (a.id === 'sessions' || isCompanionSection(a.id)));
-    const sessionsSource = needSessionsSource ? await this.localSessionsExport(true) : null;
-    if (needSessionsSource && sessionsSource === null) return null;
-    for (const adapter of this.adapters) {
-      if (!wanted.has(adapter.id)) continue;
-      try {
-        const section = await this.exportSectionForTarget(
-          adapter,
-          { includeSecrets: false },
-          sessionsSource,
-          true,
-        );
-        out[adapter.id] = (isFileSection(adapter.id)
-          ? section.data
-          : sanitizeSectionData(adapter, this.scanner, section.data).sanitized) as SectionData;
-      } catch {
-        return null;
-      }
-    }
-    return out;
+    // 白名单同源（附件不二次导出 sessions）、fresh 口径、失败即 null —— 全在 section-export.ts
+    return this.sectionExport().appliedSections(ids);
   }
 
   /**
