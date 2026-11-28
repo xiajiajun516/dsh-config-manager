@@ -197,3 +197,29 @@ test('i18n-08 英文字典不留 (s)/(ies) 括号式复数（今日起由 plural
   }
   assert.deepEqual(offenders, [], '括号式复数会让 1 渲染成 "1 file(s)"；改用 {n, plural, file|files}');
 });
+
+// 回落链（2026-11-28，审计 A3-1）：线上两本字典键集相等（554=554），上面 8 条用的全是「目标字典里真实存在」
+// 的键 ⇒ `dict 缺键 / fallback 有键`、`zh 侧 fallback === undefined` 这两个中间态从未被制造。
+// 这里临时从 uiEn 摘掉一个两本字典都有的键，finally 必恢复：不新增导出、不改生产代码。
+test('i18n-09 回落链：en 缺键回落 zh、zh 侧不回落到 en、双缺回落键名', () => {
+  const key = 'commonClose';
+  const saved = uiEn[key];
+  const enView: Partial<Record<typeof key, string>> = uiEn;
+  try {
+    delete enView[key];
+    assert.equal(key in uiEn, false, '前置：uiEn 上的该键确实被临时摘掉了');
+    // 1) en 侧 dict 缺键 → 回落 zh（是中文，不是键名、也不是空英文）
+    assert.equal(makeUiT('en')(key), uiZh[key], 'en 侧 dict 缺键必须回落 zh 文案');
+    // 2) zh 侧 fallback 恒为 undefined → 只读 uiZh，绝不回落到 en
+    assert.equal(makeUiT('zh')(key), uiZh[key], 'zh 侧不得回落到 en 字典');
+  } finally {
+    enView[key] = saved;
+  }
+  // 4) dict 命中优先于 fallback：恢复后 en 必须读回英文，而不是 zh
+  assert.notEqual(saved, uiZh[key], '前置：该键 en / zh 不同文，命中方向才可分辨');
+  assert.equal(makeUiT('en')(key), saved, 'en 侧 dict 命中必须优先于 zh 回落');
+  // 3) 两本字典都缺 → 回落键名本身（`?? key` 不得丢）
+  const missing = '__i18n_no_such_key__' as never;
+  assert.equal(makeUiT('zh')(missing), '__i18n_no_such_key__', '双缺时 zh 侧必须回落键名');
+  assert.equal(makeUiT('en')(missing), '__i18n_no_such_key__', '双缺时 en 侧必须回落键名');
+});
