@@ -108,7 +108,9 @@ export const zh = {
   // ---------- git 通道连通性探针（cloud-sync 借鉴项 ②，补齐四通道） ----------
   'sync.git.probeOk': '连接正常（远端可达、凭据可用）',
   'sync.git.probeReadOnlyHint': '只验证了「能读」：推送还需要写权限（细粒度 PAT 的 Contents: Read and write；SSH 部署密钥需勾 Allow write access）。',
-  'sync.git.cloneAuthFailed': '读不到这个仓库（HTTP 401/403）：当前凭据对它没有读权限。细粒度 PAT 只勾 Administration 不够，必须勾 Contents: Read and write；classic PAT 需要 repo 域。'
+  'sync.git.cloneAuthFailed': '读不到这个仓库（HTTP 401/403）：当前凭据对它没有读权限。细粒度 PAT 只勾 Administration 不够，必须勾 Contents: Read and write；classic PAT 需要 repo 域。',
+  // ---------- gist 通道的附件能力边界（计划 2026-11-28 §4 D3：不裁剪，写前直接拒绝） ----------
+  'sync.gistAttachmentsUnsupported': '这个 gist 通道装不下附件分区（attachments）：gist 里每份快照就是一个 JSON 文件，解析上限 512 MiB，二进制还按 base64 再放大 33%。含附件的推送在这里直接拒绝 —— 不裁剪、不写半份快照；要同步带附件的快照请改用 git / webdav / s3 通道。'
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -187,7 +189,8 @@ export const en: Record<keyof typeof zh, string> = {
   'sync.deviceNameFallback': 'Unnamed device',
   'sync.git.probeOk': 'Connection OK (remote reachable, credentials accepted)',
   'sync.git.probeReadOnlyHint': 'Only read access was verified: pushing also needs write access (Contents: Read and write for a fine-grained PAT; Allow write access for an SSH deploy key).',
-  'sync.git.cloneAuthFailed': 'Cannot read this repository (HTTP 401/403): the current credential has no read access to it. A fine-grained PAT needs Contents: Read and write — Administration alone is not enough; a classic PAT needs the repo scope.'
+  'sync.git.cloneAuthFailed': 'Cannot read this repository (HTTP 401/403): the current credential has no read access to it. A fine-grained PAT needs Contents: Read and write — Administration alone is not enough; a classic PAT needs the repo scope.',
+  'sync.gistAttachmentsUnsupported': 'This gist channel cannot carry the attachments section: each gist snapshot is a single JSON document with a 512 MiB parse limit, and binary payloads are base64-encoded (another 33%). A push containing attachments is rejected here instead of being trimmed or half-written; use the git / webdav / s3 channel to sync snapshots with attachments.'
 };
 
 registerMessageCatalog({ id: 'sync-domain', zh, en });

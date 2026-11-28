@@ -23,6 +23,11 @@
  * **不做 blob 外置**（与 S3/WebDAV 通道的差别，刻意为之）：gist 一次 GET 就把**全部文件内容**
  * 吐回来、单文件内容超限会被截断、且文件数有上限 —— 把会话逐文件外置到 gist 会同时撞上这三条；
  * 本通道定位是「配置类分区的低门槛远端」。会话这类大分区请走 git / webdav / s3 通道。
+ *
+ * **附件分区（attachments）物理装不下**（计划 2026-11-28 §4 D3）：一份快照就是一个 JSON 文件，
+ * 解析上限 512 MiB、二进制还要按 base64 再放大 33% ⇒ `upload()` 在**任何远端读写之前**拒绝，
+ * 机器码 `GIST_ATTACHMENTS_UNSUPPORTED_CODE`、文案键 `sync.gistAttachmentsUnsupported`。
+ * **不静默裁剪**：裁掉附件继续推 = 远端多一份「看起来成功、实际缺东西」的快照。
  */
 import { requestOnce } from '../../utils/proxy.ts';
 import type { RawResponse } from '../../utils/proxy.ts';
@@ -31,11 +36,12 @@ import type { MsgFunc } from '../../core/msg-types.ts';
 import { deserializeSnapshot, serializeSnapshot } from '../snapshot-json.ts';
 import {
   classifyHttpStatus, classifyNetworkErrorText, computeSnapshotMeta, DEFAULT_SYNC_TIMEOUT_MS,
-  sectionsEqual, SyncTransportError, withSyncRetry,
+  isEncryptedSections, sectionsEqual, SyncTransportError, withSyncRetry,
 } from '../transport.ts';
 import type {
   SyncProbeResult, SyncRetryOptions, SyncSnapshot, SyncSnapshotMeta, SyncTransport, SyncTransportErrorOptions,
 } from '../transport.ts';
+import { engineMsg } from '../messages.ts';
 import { gistMsg } from './messages.ts';
 import { composeMsg } from '../s3/messages.ts';
 
@@ -59,6 +65,34 @@ const MAX_INDEX_WRITE_ATTEMPTS = 3;
 const DEFAULT_INDEX_CONFLICT_RETRY_DELAY_MS = 200;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const REDACTED = '[REDACTED]';
+
+/**
+ * 含附件推送的稳定**机器码**（计划 2026-11-28 §4 D3）。
+ *
+ * 为什么是「能力边界」而不是「故障」：gist 的远端布局是**扁平单文件**（每份快照 = 一整个
+ * JSON 文件，见文首「不做 blob 外置」），装不下附件分区 —— 与凭据错、网络断这类可修复的
+ * 故障不同，它换一次配置就好（改走 git / webdav / s3）。上层（路由 / UI）据此按中性提示
+ * 渲染，而不是提示「重试」。同族先例 = `PROBE_UNSUPPORTED_CODE`（`../transport.ts`）。
+ *
+ * 用户文案键 = `sync.gistAttachmentsUnsupported`（落在 `src/sync/messages.ts`，engineMsg 口径）。
+ */
+export const GIST_ATTACHMENTS_UNSUPPORTED_CODE = 'attachments-unsupported';
+
+/**
+ * 该快照是否**声明**了附件分区（计划 2026-11-28 §4 D3 / D5）。
+ *
+ * 两处都看，缺一不可：
+ * - 明文快照：判据是 `sections.attachments` 是否存在；
+ * - 加密快照：`sections` 整份是密文（`EncryptedSections`），但 `manifest.sectionIds` 是**明文
+ *   分区清单**（`SyncEngine.push` 由明文 sections 的键派生，加密也保留）⇒ 密文也判得出来。
+ *
+ * 宁可把「清单里有、实际是空分区」的载荷也挡在写前：gist 上多写一份**装不下的**快照，
+ * 用户拿到的是一份读不回来的远端历史，比一次明确的拒绝糟得多（D3 明令禁止静默裁剪）。
+ */
+function declaresAttachments(snapshot: SyncSnapshot): boolean {
+  if (snapshot.manifest.sectionIds.includes('attachments')) return true;
+  return !isEncryptedSections(snapshot.sections) && snapshot.sections.attachments !== undefined;
+}
 
 /**
  * **gist 通道不做条件写**（issue #110，2026-10 实测）：`PATCH /gists/{id}` 对**任何**条件请求头
@@ -248,6 +282,32 @@ export class GistTransport implements SyncTransport {
   }
 
   /**
+   * 含附件 ⇒ 在**写任何远端内容之前**拒绝（计划 2026-11-28 §4 D3）。
+   *
+   * 为什么不「把附件裁掉继续推」（D3 明令禁止静默裁剪）：gist 一份快照就是一个 JSON 文件
+   * （二进制按 base64 再放大 33%），带附件的载荷要么超单文件/解析上限，要么被 GitHub 截断成
+   * 半份 —— 两种都会在远端留下「看起来成功、实际缺东西」的快照。同步的成功必须能被读回证明，
+   * 所以这里直接失败：零远端请求、零 PATCH、不写半截索引。
+   *
+   * 文案解析是三层：宿主 msg（认得就用）→ **sync 域目录**（键在这里，engineMsg 口径）→
+   * gist 本地目录。中间那层必须显式给：构造期组的是「宿主 → gist 本地目录」，而这个键只在
+   * sync 域目录里，宿主没注入 msg 时会回落成裸键名 —— 可这条错误**必须**在报告里显示成人话
+   * （路由 `writeSyncRouteError` 把 message 原样放进响应体）。
+   *
+   * kind='client'：请求本身（把装不下的载荷推给 gist）不成立，重试无意义；
+   * retryable=false 与「网络抖一下」显式分开，避免调度器把能力边界当瞬时故障反复重试。
+   */
+  private assertAttachmentsSupported(snapshot: SyncSnapshot): void {
+    if (!declaresAttachments(snapshot)) return;
+    const text = composeMsg(this.o.msg, engineMsg)('sync.gistAttachmentsUnsupported');
+    throw new GistTransportError(text, {
+      kind: 'client',
+      code: GIST_ATTACHMENTS_UNSUPPORTED_CODE,
+      retryable: false,
+    });
+  }
+
+  /**
    * 上传快照（同 id 覆盖，幂等友好）；内容未变时零 PATCH 直接返回远端 meta。
    *
    * 本通道没有条件写（文首 issue #110），所以用**写后复核**顶住最危险的一类覆盖：
@@ -261,6 +321,10 @@ export class GistTransport implements SyncTransport {
    * git / webdav / s3（索引写是条件写）。
    */
   async upload(snapshot: SyncSnapshot): Promise<SyncSnapshotMeta> {
+    // 能力边界先判（计划 2026-11-28 §4 D3）：gist 的扁平单文件布局装不下附件分区。
+    // 顺序刻意排在 id 校验与 token 读取之前 —— 装不下的载荷不该走到任何写入准备，
+    // 失败点越靠前，「零远端写入 / 零部分提交」越能被测试与审计直接观测。
+    this.assertAttachmentsSupported(snapshot);
     this.assertSafeId(snapshot.id);
     const token = await this.tokenOnce();
     const meta = computeSnapshotMeta(snapshot);

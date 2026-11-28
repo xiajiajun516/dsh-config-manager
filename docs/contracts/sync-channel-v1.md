@@ -80,7 +80,16 @@ git 通道在**同一次提交**里额外维护 `<subdir>/latest/`：当前最�
 
 > **gist 通道刻意不做外置**：GitHub Gist 一次 GET 返回**全部文件内容**、单文件内容超限会被**截断**、文件数有上限 —— 三条都会撞上「逐文件外置大分区」的做法。因此 gist 定位是「**配置类分区的低门槛远端**」，会话这类大分区请走 git / webdav / s3（能力边界登记于 `known-gaps.md` **G-34**）。
 
-**载荷形态**：走外置的分区（当前只有 `sessions`）在快照里不再是
+> **gist 也物理装不下附件分区（`attachments`，同属 G-34）**：gist 里每份快照就是**一个 JSON 文件**，
+> 读回解析上限 `MAX_OWN_PAYLOAD_JSON_BYTES = 512 MiB`（`src/utils/json.ts`），二进制还要按 `$bin`
+> 走 base64 再放大 **+33%**（`src/sync/snapshot-json.ts` 的 `encodeFileData()`）—— 附件（对话里的图片、
+> 文件对象）很容易把单文件顶到上限。因此 **含附件的 push 必须显式失败**：`upload()` 在发出任何请求之前抛
+> `SyncTransportError`（`kind='client'`、`retryable=false`、机器码 `GIST_ATTACHMENTS_UNSUPPORTED_CODE`
+> = `attachments-unsupported`、用户文案键 `sync.gistAttachmentsUnsupported`）。**绝不静默裁剪**：
+> 裁掉附件继续推 = 远端多一份「看起来成功、实际缺东西」的快照；也**没有部分写入**（零请求、零 PATCH、
+> 不建半截提交）。判据同时看 `manifest.sectionIds` 与明文 `sections.attachments` 两条（加密快照只靠 manifest）。
+
+**载荷形态**：走外置的分区（当前 `sessions` 与 `attachments`）在快照里不再是
 `{ version: 1, files: [{ relativePath, data }] }`，而是引用形态：
 
 ```json
@@ -97,7 +106,14 @@ git 通道在**同一次提交**里额外维护 `<subdir>/latest/`：当前最�
    （静默降级会让用户看到「同步成功但对话没了」）；
 3. `sectionHashes` / 索引里的 `sections` hash 一律按**明文分区**计算（不是引用形态），
    这样拉取侧不解仓也能比较变更；
-4. 加密快照**永不外置**（整份 `sections` 是密文，没有可拆的文件分区）。
+4. 加密快照**永不外置**（整份 `sections` 是密文，没有可拆的文件分区）；
+5. **逐文件 `contentHash` 校验必须硬失败**：走外置的分区（当前 `sessions` 与 `attachments`）读回时，
+   引用里的 `blobHash` **就是**该文件的 `contentHash`，取回字节后逐文件比对；任一文件不符 ⇒ 整轮读快照
+   **硬失败**，`attachments` 分区的错误码是 `sync.layoutAttachmentHashMismatch`（文案键同名，
+   带 `{section}` / `{path}` / `{hash}` / `{actual}` / `{size}` 五个参数；实现锚点
+   `src/sync/layout.ts` 的 `refsOptionsFor()` 与 `src/sync/blob-store.ts` 的 `refsToSection()`）。
+   它与 section 级 `sync.layoutFileSectionHashMismatch` 是**两个不同故障面**：「某几个 blob 的字节被改」
+   与「整个分区被删空 / 声明哈希不符」——用户侧必须能分开看，不得合并成一句。
 
 **并发写入（通道实现必须遵守）**：快照索引（`index.json` / `<prefix>/index.json` / gist 索引文件）是读改写形态，
 通道**必须**用条件写（WebDAV / S3 的 `If-Match`，索引本不存在则 `If-None-Match: *`；服务端不实现 `If-\*` 时见 §7.5——
@@ -120,9 +136,25 @@ git 通道在**同一次提交**里额外维护 `<subdir>/latest/`：当前最�
 - 任一引用文件/快照读不出来 → **本轮直接放弃**（宁可留垃圾，不可删在用的）；
 - 失败只记日志，不影响删除快照本身的结果。
 
-> ⚠️ **跨版本不兼容（登记于 `known-gaps.md` G-19）**：本格式不做协议协商。旧版插件读到
-> `<section>.blobs.json` / `blobRefs` 认不出来 —— git 通道会因 `missingFileDir='empty'`
-> 降级成空分区（丢内容但不崩），WebDAV 通道会得到空分区。**同步通道两端应使用同一插件版本**。
+> ⚠️ **跨版本不兼容（登记于 `known-gaps.md` G-19）**：本格式不做协议协商，**同步通道两端应使用同一插件版本**。
+> 附件分区（`attachments`）上线后，「旧客户端会怎样」不能再用一句「静默忽略」概括；按当前实现口径分条写清：
+>
+> - **读回不看调用方想要哪些分区**：`readSnapshotFromDir()` 的选项只有 `missingFileDir` 与 `blobs`，
+>   **没有 `sections` 白名单**（`src/sync/layout.ts` 的函数签名），它按 `manifest.sectionHashes` 声明的
+>   **全部分区**逐个读回；`opts.sections` 只出现在写侧（决定哪些分区落成引用形态）。
+> - **认识 `attachments`、也认识外置引用的旧客户端**：会把该分区的**全部 blob 下载并逐文件校验**；
+>   任一 blob 缺失（`sync.blobMissing`）或字节不符（`sync.layoutAttachmentHashMismatch`）⇒
+>   **整轮读快照硬失败**，没有「这个分区我不要、跳过它」的分支（`readSnapshotFromDir()` 的外置引用分支
+>   与 `refsOptionsFor()`；git 通道把 `blobs: this.blobSink(fsx)` 交给**同一条**读回路径，缺 blob 一样硬失败）。
+>   目录缺失那条老降级（`missingFileDir='empty'`）只对**未声明内容**的空分区成立：manifest 一旦声明了该分区，
+>   `assertSectionHash()` 就让「降级成空分区」变成硬失败 —— 「认不出来 ⇒ 丢内容但不崩」只成立于没有声明哈希校验的极老实现。
+> - **更老的客户端**（分区注册表里还没有 `attachments`）：manifest 一声明该分区就撞
+>   `sync.layoutManifestSectionUnsupported`（同一函数开头的分区白名单校验），同样不是静默忽略。
+> - **「静默忽略」只发生在落地阶段**：整份快照下载完成之后，引擎才用 `pullSectionIds()` 过滤本次要走的分区
+>   （唯一落地调用点是 `snapshotToZip(tempSnapshot, this.pullSectionIds())`）—— 此时的表现是
+>   「不写本机、也不删本机」，而不是「读的时候假装没看见」。
+> - **落后设备与最新设备之间附件不同步**：落后设备的后续 push 不含 `attachments`，按「缺失非删除」的口径
+>   不会删掉新设备上的附件；本格式**不强制全设备升级**，代价就是这条不对称。
 
 ## 4. 会话删除墓碑（`deletedSessions`）
 
@@ -199,7 +231,7 @@ git 通道在**同一次提交**里额外维护 `<subdir>/latest/`：当前最�
 3. **读侧丢弃手写密钥字段**：即使有人把 secret / token 直接写进 `sync-cloud-config.json`，读侧也一律**丢弃**（绝不回读、绝不回传）。
 4. **加解密密码同族**：`syncPasswordRef('ENCRYPT'|'DECRYPT', 's3'|'gist')` → `DSH_CONFIG_MANAGER_SYNC_{ENCRYPT|DECRYPT}_PASSWORD_{S3|GIST}`，值只在进程内存 / DSH 凭据槽位，**永不落盘**。
 5. **断开通道即清槽位**：`/sync/config` 的 clear 分支 unset 该通道的密钥槽位（s3 → 五家全清）与加解密密码槽位，并关 autosync。
-6. **gist 不做内容寻址外置**（§3 的例外）：会话这类大分区请走 git / webdav / s3（能力边界见 `known-gaps.md` G-34）。
+6. **gist 不做内容寻址外置、也不收附件**（§3 的例外）：会话这类大分区请走 git / webdav / s3；含 `attachments` 的 push 直接失败（`sync.gistAttachmentsUnsupported`，能力边界见 `known-gaps.md` G-34）。
 
 ## 7. 三方合并与冲突裁决（应用侧契约）
 
@@ -359,6 +391,7 @@ applied —— 若没有任何地方单独记住「这一块没真的落地」�
 |---|---|---|---|---|
 | 索引条件写（`If-Match` / `If-None-Match`） | 不适用：git 通道的并发保护来自**快进/非快进语义**（工作副本侧 `pull/fetch` + `push`；`push` 被远端拒绝（`! [rejected] ... (fetch first)`）→ `SyncTransportError(kind='conflict')`），**不是** ETag 条件写 | ✅（服务端支持时） | ⚠️ **分方言**：AWS/MinIO/COS/Kodo ✅（412/409 视为冲突）；**阿里云 OSS ❌ 无 If-\***（400 InvalidArgument 0017-00000245），首推改 `x-oss-forbid-overwrite`（409 FileAlreadyExists，语义等价），索引已存在则写前 HEAD 复核 ETag —— 非原子；且该头在**开启/暂停版本控制**的 Bucket 上无效（首推保护降级为无条件写）—— 残余窗口如实登记在 ADR-0003 | ❌ **弱 ETag 不做 `If-Match`**：无条件 PATCH + **写后复核重做 ≤3 轮**，仍冲突抛 `index-conflict` |
 | 大分区内容寻址外置（§3） | ✅ | ✅ | ✅ | ❌（刻意不做，G-34） |
+| 同步附件分区（`attachments`，§3） | ✅ | ✅ | ✅ | ❌ 含附件 push 显式失败 `sync.gistAttachmentsUnsupported`（G-34；不裁剪、零部分写入） |
 | 加密快照 | ✅ | ✅ | ✅ | ✅（但不外置） |
 | 远端推进检测（§7.4） | ✅ | ✅ | ✅ | ✅（依赖 `list` 能读全索引） |
 
