@@ -145,9 +145,11 @@ test('文案逐字：index 的 checkSafeModeBlocked 三条拒绝文案不许变'
   })
 })
 
-test('文案逐字：actions 的 runDshReinstall 两条 SAFE MODE 拒绝文案不许变（且一条命令都不执行）', async () => {
+test('文案逐字：actions 的 runDshReinstall 三条 SAFE MODE 拒绝文案不许变（且一条命令都不执行）', async () => {
   await withTmp(async (tmp) => {
+    let execCalls = 0
     const exec = async (): Promise<string> => {
+      execCalls += 1
       throw new Error('SAFE MODE 门必须在此之前拒绝：不得执行任何命令')
     }
     const blockedRoot = path.join(tmp, 'blocked-root')
@@ -164,6 +166,16 @@ test('文案逐字：actions 的 runDshReinstall 两条 SAFE MODE 拒绝文案�
     assert.equal(unknown.ok, false)
     assert.equal(unknown.code, 'safe-mode')
     assert.equal(unknown.message, 'SAFE MODE 标记无法判定（按最保守口径处理）：先人工核对标记文件。')
+
+    // 空根的文案是**单语**版（与 index 的双语版不同句式），改前没有任何断言钉住它；
+    // 本轮把分支条件从 `controlRoots.length === 0` 换成 `safe.state === 'no-roots'`，必须逐字钉住。
+    const noRoots = await runDshReinstall({ ...rescuePathsFor(tmp, unknownRoot), controlRoots: [] }, ['program'], '0.1.0', exec)
+    assert.equal(noRoots.ok, false)
+    assert.equal(noRoots.code, 'safe-mode')
+    assert.equal(noRoots.message, '无法确定插件数据目录（控制面根），出于安全考虑拒绝执行。')
+    assert.equal(noRoots.executed, undefined, '空根拒绝时同样不得有任何已执行步骤')
+
+    assert.equal(execCalls, 0, '三条拒绝路径合计一条命令都不许执行')
   })
 })
 
