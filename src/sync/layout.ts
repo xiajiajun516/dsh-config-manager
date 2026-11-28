@@ -17,7 +17,8 @@ import type { FilesSection, SectionData, SectionId } from '../schema/types.ts';
 import { createSnapshotFs, joinFs } from './fs.ts';
 import type { SnapshotFs } from './fs.ts';
 import { BLOB_SECTIONS, isBlobRefsSection, refsToSection, sectionToBlobRefs } from './blob-store.ts';
-import type { BlobSink } from './blob-store.ts';
+import type { BlobRefMismatchInfo, BlobSink } from './blob-store.ts';
+import { CONTENT_ADDRESSED_SECTIONS } from './companion-sections.ts';
 import { hashSection } from './sync-state.ts';
 import type { SyncSnapshot } from './transport.ts';
 import { isEncryptedSections } from './transport.ts';
@@ -46,7 +47,7 @@ export function blobRefsFile(sid: SectionId): string {
 export interface SnapshotBlobOptions {
   /** blob 仓（通道实现：git = 仓库内 blobs/ 目录；webdav = 远端集合） */
   blobs?: BlobSink;
-  /** 允许外置的分区（缺省 BLOB_SECTIONS = sessions） */
+  /** 允许外置的分区（缺省 BLOB_SECTIONS = sessions + attachments） */
   sections?: readonly SectionId[];
 }
 export const SNAPSHOT_KEEP_CONTENT = 'DSH Config Manager sync placeholder (keep empty section dir)';
@@ -308,6 +309,30 @@ export async function readSnapshotFromDir(
   // realPath 不可用 ⇒ 退回单段 isSymbolicLink 行为（向后兼容，不崩、不静默改变语义）。
   const rootReal = await fsx.realPath?.(dir);
 
+  /**
+   * 内容寻址分区（attachments）的**逐文件**校验（计划 D3）。
+   *
+   * 引用里的 `blobHash` 就是该文件的 `contentHash`（`sectionToBlobRefs` 写的就是它），所以
+   * 「取回的字节 sha256 是否等于引用」在这个分区上等价于「逐文件 contentHash 比对」。
+   *
+   * 为什么必须在这里给错误码、不能只靠下游的 section 级 `assertSectionHash`（审计 RT-25）：
+   * `refsToSection` 的自证**先于** `assertSectionHash` 执行，一旦逐文件不符它就抛错返回，
+   * section 级检查根本到不了；若这里不换成 `sync.layoutAttachmentHashMismatch`，这个新错误码
+   * 永远不会出现在任何真实路径上（= 死代码），而「某几个 blob 的字节被改」与「整个分区被删空」
+   * 是两种不同的远端故障，用户侧必须能分开看。
+   */
+  const refsOptionsFor = (sid: SectionId) => (CONTENT_ADDRESSED_SECTIONS.has(sid)
+    ? {
+      mismatchError: (info: BlobRefMismatchInfo) => new Error(engineMsg('sync.layoutAttachmentHashMismatch', {
+        section: sid,
+        path: info.path,
+        hash: info.hash,
+        actual: info.actualHash,
+        size: String(info.sizeBytes),
+      })),
+    }
+    : {});
+
   // 文件类分区
   for (const [sid, prefix] of Object.entries(SECTION_FILE_PREFIXES)) {
     if (!(sid in manifest.sectionHashes)) continue;
@@ -321,7 +346,7 @@ export async function readSnapshotFromDir(
       if (opts.blobs === undefined) {
         throw new Error(engineMsg('sync.layoutBlobRefsNoSink', { section: sid }));
       }
-      const loaded = await refsToSection(parsedRefs, opts.blobs);
+      const loaded = await refsToSection(parsedRefs, opts.blobs, refsOptionsFor(sid as SectionId));
       assertSectionHash(sid as SectionId, loaded, prefix);
       sections[sid as SectionId] = loaded;
       continue;

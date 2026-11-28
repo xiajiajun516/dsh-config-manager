@@ -24,11 +24,14 @@ import { engineMsg } from './messages.ts';
 /**
  * 走内容寻址外置的分区。
  *
- * 只放 sessions：它单文件可达数十 MB、且连续两次 push 的绝大多数会话字节完全相同，
- * 去重收益最大。skills / pluginFiles 这类分区的条目小且改动频繁，外置只会增加
- * 往返次数而无实际收益（故**不**放进来自动生效）。
+ * 放 sessions 与 attachments：两者的身份**就是内容本身**（会话日志按字节、附件按 `sha256` 命名），
+ * 单对象可达数十 MB，且连续两次 push 的绝大多数字节完全相同 ⇒ 去重收益最大。
+ * attachments 的键天然是内容哈希（`sha256:<hex>` 去前缀即 blob 键），外置后同一张图片在多次快照间
+ * 只占一份字节；加密快照仍不外置（明文进单一密文载荷，见各通道 externalize 的加密短路）。
+ * skills / pluginFiles 这类分区的条目小且改动频繁，外置只会增加往返次数而无实际收益
+ * （故**不**放进来自动生效）。
  */
-export const BLOB_SECTIONS: readonly SectionId[] = ['sessions'];
+export const BLOB_SECTIONS: readonly SectionId[] = ['sessions', 'attachments'];
 
 /** 单个外置文件的引用。 */
 export interface BlobRef {
@@ -85,13 +88,43 @@ export async function sectionToBlobRefs(section: FilesSection, sink: BlobSink): 
   return { version: 1, blobRefs };
 }
 
+/** 引用自证失败时报什么错。 */
+export interface BlobRefMismatchInfo {
+  /** 引用里声明的哈希（= blob 键 = 分区内的 contentHash） */
+  hash: string;
+  /** 分区内相对路径 */
+  path: string;
+  /** 取回字节的真实 sha256 */
+  actualHash: string;
+  /** 取回字节的字节数 */
+  sizeBytes: number;
+}
+
+/** `refsToSection` 的可选项。 */
+export interface RefsToSectionOptions {
+  /**
+   * 引用自证（sha256 / 字节数）不符时的错误工厂；缺省 `sync.blobCorrupt`。
+   *
+   * 为什么要能换：`attachments` 分区的逐文件校验必须在**读回阶段**给出自己的错误码
+   * （`sync.layoutAttachmentHashMismatch`），而这个自证发生在本函数里、早于 layout 的
+   * section 级 `sectionHashes` 检查。错误码要是由调用方给不了，分区专属的错误码就永远到不了
+   * 用户眼前（成了死代码，审计 RT-25 的原始诉求）。缺省值保持既有语义：sessions 等分区仍报
+   * `sync.blobCorrupt`。
+   */
+  mismatchError?: (info: BlobRefMismatchInfo) => Error;
+}
+
 /**
  * 外置引用形态 → FilesSection（逐个取回字节）。
  *
  * 任一 blob 取不到 → **抛错**：那说明远端仓被清理坏/被手工删过。静默降级成空分区会
  * 让「同步成功但对话没了」重演（issue #45 的老问题形态），必须硬失败。
  */
-export async function refsToSection(refs: BlobRefsSection, sink: BlobSink): Promise<FilesSection> {
+export async function refsToSection(
+  refs: BlobRefsSection,
+  sink: BlobSink,
+  opts: RefsToSectionOptions = {},
+): Promise<FilesSection> {
   const files: FilesSection['files'] = [];
   for (const ref of refs.blobRefs) {
     const data = await sink.get(ref.blobHash);
@@ -104,6 +137,13 @@ export async function refsToSection(refs: BlobRefsSection, sink: BlobSink): Prom
     // 而「静默损坏」比「硬失败」更糟 —— 用户看不到任何错误，只发现对话内容变了。
     const actualHash = sha256Hex(data);
     if (actualHash !== ref.blobHash || (ref.sizeBytes !== undefined && data.byteLength !== ref.sizeBytes)) {
+      const info: BlobRefMismatchInfo = {
+        hash: ref.blobHash,
+        path: ref.relativePath,
+        actualHash,
+        sizeBytes: data.byteLength,
+      };
+      if (opts.mismatchError !== undefined) throw opts.mismatchError(info);
       throw new Error(engineMsg('sync.blobCorrupt', {
         hash: ref.blobHash,
         path: ref.relativePath,

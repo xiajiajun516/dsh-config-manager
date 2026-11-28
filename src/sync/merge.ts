@@ -30,6 +30,7 @@
  * 文件级（FilesSection 内的 relativePath）才是真正的删除语义，那里按 modify/delete 判冲突。
  */
 import type { FilesSection, SectionData, SectionId } from '../schema/types.ts';
+import { CONTENT_ADDRESSED_SECTIONS } from './companion-sections.ts';
 import { hashSection } from './sync-state.ts';
 import { mergeBytesThreeWay, mergeJsonValues, type TextMergeConflict } from './text-merge.ts';
 import { mergePluginsSection } from './plugin-removals.ts';
@@ -223,6 +224,22 @@ function countMergePoints(local: unknown, remote: unknown, merged: unknown): num
 }
 
 /**
+ * FilesSection 精细合并的可选项。
+ */
+export interface GranularFilesMergeOptions {
+  /**
+   * 禁止三方合并（内容寻址分区 attachments 用，计划 D6）：同一 relativePath 的两份不同字节
+   * **直接判冲突**，绝不调 `mergeBytesThreeWay`。
+   *
+   * 为什么不是「先尝试合并、失败再冲突」：attachments 的 relativePath 里嵌着 sha256，同一路径
+   * 出现**两份不同字节**本身就说明其中一份已损坏（或有人在远端手改过）。行级三方合并只会把
+   * 「损坏」缝合成一份看起来正常的新字节，而附件是不可重建的原始素材（图片/PDF/录音），
+   * 静默缝合比硬失败危险得多。故为真时连尝试都不做，`autoMergeAttempted` 如实报 false。
+   */
+  noThreeWay?: boolean;
+}
+
+/**
  * FilesSection 精细合并：按 relativePath 逐文件三方合并。
  *  - 双侧都改且内容不同 → 先尝试行级三方合并（文本/JSON）；成功并入，失败留冲突（reason 如实）；
  *  - 只有一侧改 → 采纳改动侧；
@@ -233,6 +250,7 @@ function mergeFilesSectionGranular(
   local: FilesSection,
   remote: FilesSection,
   ancestor: FilesSection | undefined,
+  opts: GranularFilesMergeOptions = {},
 ): { merged: FilesSection; conflicts: MergeConflict[]; mergePoints: number } {
   const lMap = new Map<string, Uint8Array>();
   for (const f of local.files) lMap.set(f.relativePath, f.data);
@@ -254,6 +272,19 @@ function mergeFilesSectionGranular(
     const a = aMap.get(path);
     if (l !== undefined && r !== undefined) {
       if (bytesEqual(l, r)) { push(path, l); continue; }
+      // 禁三方合并（计划 D6）：同路径两份不同字节直接判冲突，绝不缝合（见 GranularFilesMergeOptions）
+      if (opts.noThreeWay === true) {
+        conflicts.push({
+          path,
+          kind: 'file',
+          reason: 'binary',
+          autoMergeAttempted: false,
+          local: l,
+          remote: r,
+          ancestor: a,
+        });
+        continue;
+      }
       const lChanged = a === undefined || !bytesEqual(l, a);
       const rChanged = a === undefined || !bytesEqual(r, a);
       if (lChanged && rChanged) {
@@ -340,6 +371,47 @@ function mergeSectionTriple(
       decision: 'conflict',
       conflicts: [{ path: '$', kind: 'key', reason: 'format', autoMergeAttempted: false, local: lData, remote: rData, ancestor: aData }],
     };
+  }
+  // ⓠ 内容寻址分区（计划 D3/D6）：attachments 的载荷键就是内容本身（relativePath 里嵌 sha256），
+  //    因此语义只有一条 —— **按 relativePath 逐文件并集**：不参与三方合并、不传播删除
+  //    （缺侧按空集，缺失不是删除语义）、祖先不参与。
+  //    位置必须在 ⓪ 形状闸门之后、①/② 之前：①/② 是「远端缺 ⇒ 冲突 / 本地缺 ⇒ useRemote」的
+  //    非对称语义，与并集语义相反；③' 的 granular 钩子只登记 workspaces/plugins，落到后面的
+  //    files 分支又会先撞 ③ 的 no-ancestor 闸门（attachments 常态无祖先）⇒ 首轮同步就整分区冲突。
+  if (CONTENT_ADDRESSED_SECTIONS.has(id)) {
+    // 1) 双侧字节相同（= 路径集合相同且逐文件字节相同；hashSection 不含 contentHash / 顺序）→ skip
+    if (h.local === h.remote) return { id, decision: 'skip', conflicts: [] };
+    // 2) 两侧都在：先过形态闸门（远端载荷不可信，{version:2,files:'x'} 会让逐文件并集抛 TypeError），
+    //    再按 relativePath 并集；同路径两份不同字节直接冲突（noThreeWay，见 GranularFilesMergeOptions）
+    if (lData !== undefined && rData !== undefined) {
+      if (!isFilesSectionData(lData) || !isFilesSectionData(rData)) {
+        return {
+          id,
+          decision: 'conflict',
+          conflicts: [{
+            path: '$',
+            kind: 'key',
+            reason: 'section',
+            autoMergeAttempted: false,
+            local: lData,
+            remote: rData,
+            ancestor: undefined,
+          }],
+        };
+      }
+      const { merged, conflicts, mergePoints } = mergeFilesSectionGranular(lData, rData, undefined, { noThreeWay: true });
+      if (conflicts.length > 0) return { id, decision: 'conflict', conflicts };
+      // 并集结果与某一侧逐字相同 → 如实报是哪一侧赢了（与 ③ 同口径，不谎称「合并」）
+      const mh = hashSection(merged);
+      if (mh === h.remote) return { id, decision: 'useRemote', merged, conflicts: [] };
+      if (mh === h.local) return { id, decision: 'keepLocal', merged, conflicts: [] };
+      return { id, decision: 'merge', merged, conflicts: [], autoMerged: mergePoints };
+    }
+    // 3) 一侧缺 → 缺侧按空集：本机有就 keepLocal、远端有就 useRemote。
+    //    四种返回都必须带 merged —— 引擎把「decision !== 'conflict' 但 merged 为 undefined」当
+    //    pendingConflict（应用面丢掉这一侧），于是「本机有、远端缺」会静默丢附件。
+    if (lData !== undefined) return { id, decision: 'keepLocal', merged: lData as SectionData, conflicts: [] };
+    return { id, decision: 'useRemote', merged: rData as SectionData, conflicts: [] };
   }
   // ① 远端无该分区：本地未改 → 无变化；本地改了 → 冲突（不准把本地改动当垃圾丢掉）
   if (rData === undefined && lData !== undefined) {

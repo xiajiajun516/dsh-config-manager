@@ -41,6 +41,7 @@ export const zh = {
   'sync.layoutBlobRefsNoSink': '快照的 {section} 分区是内容寻址外置形态，但当前通道未提供 blob 仓',
   'sync.layoutFileSectionDirMissing': '快照缺少文件分区目录 {prefix}（{section}）',
   'sync.layoutFileSectionHashMismatch': '快照声明文件分区 {prefix}（{section}）有内容，但读成空分区或读回内容与声明的 sectionHashes 不符（疑似远端目录或外置引用被删）',
+  'sync.layoutAttachmentHashMismatch': '{section} 分区读回时逐文件 contentHash 校验不符（{path}：声明 {hash}，实得 {actual}，{size} 字节）：外置 blob 与快照里的引用不一致，拒绝把错误字节写进同步载荷',
   'sync.layoutSymlinkUnsupported': '快照文件分区 {prefix} 里含有符号链接 {path}：链接可能指向快照之外的文件，拒绝把它读进同步载荷',
   'sync.layoutSymlinkUnsupportedRoot': '快照根目录 {prefix} 是链接（符号链接/junction）：可能指向另一份快照，拒绝读取',
   // ---------- 内容寻址 blob 仓 ----------
@@ -131,6 +132,7 @@ export const en: Record<keyof typeof zh, string> = {
   'sync.layoutBlobRefsNoSink': 'Section {section} of the snapshot uses content-addressed external form, but the current channel provides no blob store',
   'sync.layoutFileSectionDirMissing': 'Snapshot is missing the file section directory {prefix} ({section})',
   'sync.layoutFileSectionHashMismatch': 'The snapshot declares content for the file section {prefix} ({section}), but it read back as an empty section or its content does not match the declared sectionHashes (the remote directory or the external reference was probably deleted)',
+  'sync.layoutAttachmentHashMismatch': 'Section {section} failed its per-file contentHash check when read back ({path}: declared {hash}, got {actual}, {size} bytes): the external blob does not match the reference recorded in the snapshot, refusing to write the wrong bytes into the sync payload',
   'sync.layoutSymlinkUnsupported': 'The snapshot file section {prefix} contains a symbolic link {path}: it may point at files outside the snapshot, so it is refused from being read into the sync payload',
   'sync.layoutSymlinkUnsupportedRoot': 'The snapshot root directory {prefix} is a link (symlink/junction): it may point to another snapshot, so reading is refused',
   'sync.blobMissing': 'The blob for {path} is missing ({hash}): the remote store is incomplete, refusing to degrade to an empty section',

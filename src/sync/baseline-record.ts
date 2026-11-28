@@ -81,6 +81,26 @@ export interface RecordBaselineInput {
   env: RecordBaselineEnv;
 }
 
+/**
+ * 从分区表里剥掉一个分区（返回新对象，绝不改入参）。
+ *
+ * attachments 是内容寻址伴随分区：它的「基线」是 `sync-state.sections.attachments.hash`
+ * （本函数末尾按**未剥离**的 `sections` 逐分区 upsert 写），但**祖先副本里绝不能留它** ——
+ * 三方合并对 attachments 没有祖先语义（merge.ts 的 ⓠ 段固定传 `ancestor=undefined`），
+ * 留着只会让下一次 merge 读到一份「看起来有祖先」的目录，并把最大的分区在本地复制一份。
+ */
+function omitSection(
+  sections: Partial<Record<SectionId, SectionData>>,
+  drop: SectionId,
+): Partial<Record<SectionId, SectionData>> {
+  const out: Partial<Record<SectionId, SectionData>> = {};
+  for (const [sid, data] of Object.entries(sections)) {
+    if (sid === drop) continue;
+    out[sid as SectionId] = data as SectionData;
+  }
+  return out;
+}
+
 export async function recordBaseline(input: RecordBaselineInput): Promise<void> {
   const { snapshotId, sections, env } = input;
   const opts = input.opts ?? {};
@@ -89,6 +109,10 @@ export async function recordBaseline(input: RecordBaselineInput): Promise<void> 
   const ancestorPassword = opts.ancestorPassword;
   const encryptedAncestor = ancestorPassword !== undefined && ancestorPassword !== '';
   const writesAncestorCopy = !preserveAncestor && env.localSnapshotsDir !== undefined && opts.writeAncestor !== false;
+  // 祖先副本的分区表**唯一取值点**（计划 D6）：attachments 恒被剥离。
+  // manifest.sectionIds / 密文载荷 / 明文散文件三处都只读这一个变量 —— 分开算必然出现
+  // 「manifest 说没这个分区、目录里却留了字节」的半剥离形态。
+  const ancestorSections = omitSection(opts.ancestorSections ?? sections, 'attachments');
 
   // 1) 写本地祖先副本（如有 localSnapshotsDir）。
   //    ancestorPassword 提供 → 落**密文**祖先副本（issue #107：加密通道也能做三方合并）；
@@ -98,17 +122,17 @@ export async function recordBaseline(input: RecordBaselineInput): Promise<void> 
       schemaVersion: CURRENT_SCHEMA_VERSION,
       dshVersion: env.dshVersion,
       platform: env.platform,
-      sectionIds: Object.keys(sections) as SectionId[],
+      sectionIds: Object.keys(ancestorSections) as SectionId[],
       containsSecrets: false,
       // 记录触发通道（git/webdav），供同步历史展示「由哪个通道触发」
       transport: env.transport.type,
       ...(encryptedAncestor ? { encrypted: true } : {}),
     };
     if (encryptedAncestor) {
-      const encryptedSections = await encryptSectionsPayload(opts.ancestorSections ?? sections, ancestorPassword);
+      const encryptedSections = await encryptSectionsPayload(ancestorSections, ancestorPassword);
       await writeEncryptedAncestor(env.localSnapshotsDir, { id: snapshotId, createdAt: ts, manifest, sections: encryptedSections }, env.fsx);
     } else {
-      await writeAncestor(env.localSnapshotsDir, { id: snapshotId, createdAt: ts, manifest, sections: opts.ancestorSections ?? sections }, env.fsx);
+      await writeAncestor(env.localSnapshotsDir, { id: snapshotId, createdAt: ts, manifest, sections: ancestorSections }, env.fsx);
     }
   }
 
