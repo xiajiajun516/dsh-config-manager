@@ -49,8 +49,8 @@ export function SyncSecuritySection({ t, settings, onToggleEncrypt, onToggleIncl
         <div className={css.settingsGroupHead}>
           <span className={css.settingsGroupTitle} title={t('mode.securityHint')}>{t('mode.security')}</span>
         </div>
-        {/* 加密备份独占一行：与下面两个密码框、导出密钥同构（标签左 / 开关右），
-            开关的名字贴在它自己那一行 —— 段头的右角只留给「这一段的状态」，不挂控件。 */}
+        {/* 加密备份独占一行：与紧随其后的导出密钥、以及在它之下展开的两个密码框同构
+            （标签左 / 控件右）—— 段头的右角只留给「这一段的状态」，不挂控件。 */}
         <div className={css.settingsRow}>
           <span className={css.settingsRowMain}>
             <label className={css.settingsRowLabel} htmlFor={encryptId} title={t('mode.encryptHint')}>{t('mode.encrypt')}</label>
@@ -58,6 +58,16 @@ export function SyncSecuritySection({ t, settings, onToggleEncrypt, onToggleIncl
           <span className={css.settingsRowControl}>
             {/* 弹性开关（2026-11-14）：单一布尔、拨动即落库 */}
             <Switch id={encryptId} checked={settings.encrypt} onChange={onToggleEncrypt} label={t('mode.encrypt')} />
+          </span>
+        </div>
+        {/* 2026-11-28 用户要求「同类控件放到一起」：本段两个开关相邻（加密备份 / 导出密钥），
+            密码输入排在它们之后 —— 段的语义（给远端加密）不变，变的只是控件分组。 */}
+        <div className={css.settingsRow}>
+          <span className={css.settingsRowMain}>
+            <label className={css.settingsRowLabel} htmlFor={includeSecretsId} title={t('mode.includeSecretsHint')}>{t('mode.includeSecrets')}</label>
+          </span>
+          <span className={css.settingsRowControl}>
+            <Switch id={includeSecretsId} checked={settings.includeSecrets} onChange={onToggleIncludeSecrets} label={t('mode.includeSecrets')} />
           </span>
         </div>
         {settings.encrypt && (
@@ -97,8 +107,8 @@ export function SyncSecuritySection({ t, settings, onToggleEncrypt, onToggleIncl
                 />
               </span>
             </div>
-            {/* 数据丢失后果贴在它真正发生的那个开关下面（且只在确有已保存密码时出现）。
-                原先写在密码输入区里：用户在「改密码」的位置读到「取消勾选会删密码」，位置与决定对不上。 */}
+            {/* 数据丢失后果（「取消勾选会删密码」）留在密码块末尾：两个开关已按控件类型收在段首，
+                这条提示夹在两个开关之间会把它们拆开 —— 它挂在加密输入区，读到密码的人同样读到后果。 */}
             {settings.encryptPasswordSaved && (
               <span className={css.hint + ' ' + css.warnText + ' ' + css.settingsNote}>{t('mode.passwordClearNotice')}</span>
             )}
@@ -116,14 +126,6 @@ export function SyncSecuritySection({ t, settings, onToggleEncrypt, onToggleIncl
             )}
           </>
         )}
-        <div className={css.settingsRow}>
-          <span className={css.settingsRowMain}>
-            <label className={css.settingsRowLabel} htmlFor={includeSecretsId} title={t('mode.includeSecretsHint')}>{t('mode.includeSecrets')}</label>
-          </span>
-          <span className={css.settingsRowControl}>
-            <Switch id={includeSecretsId} checked={settings.includeSecrets} onChange={onToggleIncludeSecrets} label={t('mode.includeSecrets')} />
-          </span>
-        </div>
       </div>
       {/* 读方向（拉取加密快照）自成一段，但同页 —— 它们服务同一份加密快照，分开在两页
           会让用户以为要用两个密码。段头右侧的「已保存到本机」只说这一段的存储状态。 */}

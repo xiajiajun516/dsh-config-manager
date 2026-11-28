@@ -179,21 +179,9 @@ export function AutosyncCard({ t, uiT, settings, busy, pendingMerge, autoApplyOp
               这一行里存在的是一段纯文字（2026-11-14 用户要求移除全部 ⓘ 后不再有按钮），
               用 <span> 就不会把指针在标签区域的点击转发给右侧控件。控件的无障碍名
               不靠标签：Select 自带 ariaLabel、Switch 自带 label。 */}
-          <div className={css.settingsRow}>
-            <span className={css.settingsRowMain}>
-              <span className={css.settingsRowLabel} title={t('autosync.intervalHint')}>{t('autosync.interval')}</span>
-            </span>
-            <span className={css.settingsRowControl}>
-              <Select
-                className={css.settingsSelect}
-                value={settings.autosyncInterval}
-                disabled={busy}
-                ariaLabel={t('autosync.interval')}
-                onChange={(next) => { onUpdateInterval(next as AutosyncInterval) }}
-                options={AUTOSYNC_INTERVAL_OPTIONS.map((iv) => ({ value: iv, label: intervalLabel(iv, t) }))}
-              />
-            </span>
-          </div>
+          {/* 2026-11-28 用户要求「同类控件放到一起」：本段五行按控件类型分块 ——
+              开关（即时同步 / 失败回滚）→ 下拉（间隔 / 冲突策略）→ 按钮（自动应用分区）。
+              段序不变、段头不挂控件以外的内容：分的只是控件类型，不是功能语义。 */}
           <div className={css.settingsRow}>
             <span className={css.settingsRowMain}>
               <label className={css.settingsRowLabel} htmlFor={realtimeId} title={t('autosync.realtimeHint')}>{t('autosync.realtime')}</label>
@@ -206,18 +194,6 @@ export function AutosyncCard({ t, uiT, settings, busy, pendingMerge, autoApplyOp
                 label={t('autosync.realtime')}
                 onChange={(next) => { onUpdateOptions({ realtime: next }) }}
               />
-            </span>
-          </div>
-          <div className={css.settingsRow}>
-            <span className={css.settingsRowMain}>
-              <span className={css.settingsRowLabel} title={t('autosync.autoApplyScopeHint')}>{t('autosync.autoApplyScope')}</span>
-            </span>
-            <span className={css.settingsRowControl}>
-              {/* 只读摘要 + 按钮（2026-11-28）：原来这里是「低风险 / 中风险」两档下拉，说不出
-                  「到底哪些分区会自己被应用」。摘要给出「N / M 个分区」，点开逐条勾选。 */}
-              <Button size="sm" disabled={busy} onClick={onOpenAutoApply}>
-                {autoApplyScopeSummary(autoApplyOptions, selectedSyncSections, autoApplySections, autoApplyTier, t)}
-              </Button>
             </span>
           </div>
           <div className={css.settingsRow}>
@@ -238,6 +214,21 @@ export function AutosyncCard({ t, uiT, settings, busy, pendingMerge, autoApplyOp
               常驻说明文字不占版面，悬停仍可读到（DESIGN.md §7：说明只有 title 与「此刻必须看到」两种承载体）。 */}
           <div className={css.settingsRow}>
             <span className={css.settingsRowMain}>
+              <span className={css.settingsRowLabel} title={t('autosync.intervalHint')}>{t('autosync.interval')}</span>
+            </span>
+            <span className={css.settingsRowControl}>
+              <Select
+                className={css.settingsSelect}
+                value={settings.autosyncInterval}
+                disabled={busy}
+                ariaLabel={t('autosync.interval')}
+                onChange={(next) => { onUpdateInterval(next as AutosyncInterval) }}
+                options={AUTOSYNC_INTERVAL_OPTIONS.map((iv) => ({ value: iv, label: intervalLabel(iv, t) }))}
+              />
+            </span>
+          </div>
+          <div className={css.settingsRow}>
+            <span className={css.settingsRowMain}>
               <span className={css.settingsRowLabel} title={t('autosync.conflictPolicyHint')}>{t('autosync.conflictPolicy')}</span>
             </span>
             <span className={css.settingsRowControl}>
@@ -252,6 +243,18 @@ export function AutosyncCard({ t, uiT, settings, busy, pendingMerge, autoApplyOp
                   { value: 'ask', label: t('autosync.conflictAsk') },
                 ]}
               />
+            </span>
+          </div>
+          <div className={css.settingsRow}>
+            <span className={css.settingsRowMain}>
+              <span className={css.settingsRowLabel} title={t('autosync.autoApplyScopeHint')}>{t('autosync.autoApplyScope')}</span>
+            </span>
+            <span className={css.settingsRowControl}>
+              {/* 只读摘要 + 按钮（2026-11-28）：原来这里是「低风险 / 中风险」两档下拉，说不出
+                  「到底哪些分区会自己被应用」。摘要给出「N / M 个分区」，点开逐条勾选。 */}
+              <Button size="sm" disabled={busy} onClick={onOpenAutoApply}>
+                {autoApplyScopeSummary(autoApplyOptions, selectedSyncSections, autoApplySections, autoApplyTier, t)}
+              </Button>
             </span>
           </div>
           <div className={css.statRow}>
