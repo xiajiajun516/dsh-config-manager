@@ -227,3 +227,14 @@ reasons: ["无法评估兼容性：manifest 缺失", "manifest 缺失，无法�
 ## 7. 账本
 
 `docs/plans/2026-11-27-import-consult-and-speed.state.json` —— 每次阶段流转、裁决、轮次递增都要写。
+
+## 8. 追加轮次（2026-11-28）：consult 降到 40 秒以下
+
+用户追加目标（m02163）：「放开 consult-source.ts 做「consult 内跨阶段复用」，把 54 s 压到 40 s 以内」。
+
+| 轮 | 做法 | 结果 | 提交 |
+|---|---|---|---|
+| T8 | `analyzeImport`/`createImportPlan` 共用 `buildAnalysis`/`buildPlanFrom`，新增 `analyzeWithPlan`；consult 让融合分析与自有解析并发 | 预热 35.4 s；**孤立 39.4–42.2 s（跨线）**。并发无效：`readAt` 是 `fsSync.readSync`，两遍都是主线程 JS ⇒ 墙钟相加 | `954e19e2` |
+| T9 | 三段计时定位：文本扫描 10.4 s（52%）+ inflate 等待 8.9 s（44%）+ SHA-256 0.35 s；把「analyzer 解压当口」的同一份字节喂 `EntryByteTap`、把 `digests` 暴露给 consult，删掉 consult 的第二遍整包读 | **孤立 29.0–30.2 s**（队长亲测 29 001 / 28 561；成员 30 219 / 29 558 / 29 027），报告 6 个判定字段与 21 处敏感命中逐字不变 | `47a6eaa5` |
+
+等价性前提：tap 覆盖面 = `plan.fileTargets` = manifest 声明的文件分区，`SECTION_FILE_PREFIXES` 十个前缀互不为前缀；将来新增嵌套前缀须重证。
