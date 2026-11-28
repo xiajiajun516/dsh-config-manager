@@ -47,6 +47,7 @@ export const zh = {
   // ---------- 内容寻址 blob 仓 ----------
   'sync.blobMissing': '内容的 blob 缺失（{hash}，{path}）：远端仓不完整，拒绝降级为空分区',
   'sync.blobCorrupt': '内容的 blob 校验不符（{path}：期望 {hash}，实得 {actual}，{size} 字节）：远端仓已损坏，拒绝写回错误内容',
+  'sync.blobContentHashMismatch': '分区内文件 {path} 声明 contentHash 为 {hash}，但字节实际哈希是 {actual}：contentHash 就是 blob 的键，写着错键会在读回时必然自证失败，拒绝写入',
   'sync.webdav.blobHashInvalid': '内容哈希形状非法，拒绝写入 blob 仓: {hash}',
   // ---------- 按档案分作用域（sync-scope） ----------
   'sync.scopeDirCreateFailed': '无法创建档案同步目录 {dir}：{reason}',
@@ -139,6 +140,7 @@ export const en: Record<keyof typeof zh, string> = {
   'sync.layoutSymlinkUnsupportedRoot': 'The snapshot root directory {prefix} is a link (symlink/junction): it may point to another snapshot, so reading is refused',
   'sync.blobMissing': 'The blob for {path} is missing ({hash}): the remote store is incomplete, refusing to degrade to an empty section',
   'sync.blobCorrupt': 'The blob for {path} failed its hash check (expected {hash}, got {actual}, {size} bytes): the remote store is corrupted, refusing to write back wrong content',
+  'sync.blobContentHashMismatch': 'File {path} declares contentHash {hash}, but its bytes actually hash to {actual}: the contentHash is the blob key, so writing it as declared would fail the read-back self-check — refusing to write',
   'sync.webdav.blobHashInvalid': 'Malformed content hash; refusing to write to the blob store: {hash}',
   'sync.scopeDirCreateFailed': 'Cannot create the profile sync directory {dir}: {reason}',
   'sync.scopeAdoptFailed': 'Failed to adopt {file}: {reason}',

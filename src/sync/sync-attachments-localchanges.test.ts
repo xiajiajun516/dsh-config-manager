@@ -21,11 +21,13 @@ import path from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
 
 import { SyncEngine } from './sync-engine.ts';
+import { SectionExporter } from './section-export.ts';
 import type { SyncSnapshot, SyncSnapshotMeta, SyncTransport } from './transport.ts';
 import { computeSnapshotMeta } from './transport.ts';
 import { createAdapters } from '../adapters/index.ts';
 import { resetAttachmentsScanCache } from '../adapters/attachments.ts';
 import { makeContext, MemSnapshotStore } from '../adapters/test-helpers.ts';
+import { defaultSecretScanner } from '../core/exporter.ts';
 import { Importer } from '../core/importer.ts';
 import type { ConfigAdapter, ExportOptions, ExportSection, HostContext } from '../core/types.ts';
 import type { FilesSection, SectionId } from '../schema/types.ts';
@@ -60,11 +62,16 @@ const hex = (seed: string): string => seed.repeat(64).slice(0, 64);
 const HEX_A = hex('a');
 const HEX_B = hex('b');
 const HEX_ORPHAN = hex('c');
+const HEX_C = hex('d');
 const ID_A = `sha256:${HEX_A}`;
 const ID_B = `sha256:${HEX_B}`;
+const ID_C = `sha256:${HEX_C}`;
 
 const UNIT = '--proj--/session-a';
 const LOG_REL = `sessions/${UNIT}/session.jsonl.zstd`;
+/** 第二个会话（只用于「按勾选裁剪」的用例：它的独占对象不得进包）。 */
+const UNIT_B = '--proj--/session-b';
+const LOG_B = `sessions/${UNIT_B}/session.jsonl.zstd`;
 /** home 相对路径（落盘位置）。 */
 const OBJ = (h: string): string => `attachments/v1/${h}`;
 /** 导出产物里的相对路径（相对 attachments 根目录）。 */
@@ -102,14 +109,9 @@ function filesOf(section: ExportSection<FilesSection>): string[] {
   return section.data.files.map((f) => f.relativePath);
 }
 
-/** `droppedUnits` 目前由适配器侧给出（类型面在 T5 尚未并入 `ExportSection`），结构化读取。 */
+/** `droppedUnits` 是 `ExportSection` 的正式字段（types.ts 的 D4 注释），直接按类型读，不再强转。 */
 function droppedIds(section: ExportSection<FilesSection>): string[] {
-  const bag = section as unknown as {
-    droppedUnits?: { id?: string; unitId?: string; relativePath?: string; paths?: string[] }[];
-  };
-  return (bag.droppedUnits ?? []).flatMap((unit) =>
-    [unit.id, unit.unitId, unit.relativePath, ...(unit.paths ?? [])].filter((value): value is string => typeof value === 'string'),
-  );
+  return (section.droppedUnits ?? []).flatMap((unit) => [unit.unitId, ...(unit.paths ?? [])]);
 }
 
 test('A4：附件载荷只带被引用对象；孤儿不进载荷、不进基线；白名单不二次导出 sessions', async () => {
@@ -192,7 +194,77 @@ test('A4：附件载荷只带被引用对象；孤儿不进载荷、不进基线
       '本机已删的对象不进 droppedUnits（它不是被闸门丢下的）',
     );
     assert.equal(await engine.hasLocalChanges(), false, 'push 后重新收敛为「无改动」');
+
+    // ④ AUD-E4 + AUD-E2：再加一条会话（独占对象 C），只把 session-a 勾进推送。
+    //    ① 白名单必须真的按「被勾中的会话集合」裁剪 —— 删掉白名单就是整库（C 会混进来）；
+    //    ② 受限推送之后 `hasLocalChanges()` 必须同参比对 —— 否则基线是子集、比对是全量 ⇒ 永远「有改动」。
+    await ctx.fs.writeFile(LOG_B, logBytes([ID_C]));
+    ctx.fs.setMtime(LOG_B, 3000);
+    await ctx.fs.writeFile(OBJ(HEX_C), Buffer.from('C', 'utf8'));
+    const beforeScoped = sessionsProbe.calls();
+    const scoped = await engine.push({ snapshotId: 'sync-att-4', sessions: { include: [`sessions:${UNIT}`] } });
+    assert.equal(scoped.ok, true, '受限推送必须成功');
+    assert.equal(sessionsProbe.calls() - beforeScoped, 1, '探针：受限推送同样只导一次 sessions');
+    const scopedAttach = attachProbe.sections.at(-1);
+    assert.ok(scopedAttach !== undefined);
+    assert.deepEqual(filesOf(scopedAttach), [SHIPPED(HEX_B)], '只带被勾中会话（session-a）引用的 B');
+    assert.equal(
+      filesOf(scopedAttach).some((rel) => rel.includes(HEX_C)),
+      false,
+      '未勾选会话（session-b）独占的对象 C 不得进包 —— 白名单按会话集合裁剪',
+    );
+    assert.equal(await engine.hasLocalChanges(), false, '受限推送后同参比对必须收敛为「无改动」（AUD-E2）');
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
+});
+
+/**
+ * AUD-E1：`localSections` / `appliedSections` 里 sessions 只能导**一次**。
+ *
+ * 这两个入口点开 `sessions` 与 `attachments` 时，sessions 会被请求两次（一次入包、一次算白名单）；
+ * `appliedSections` 的两次还都是 `fresh`（单轮缓存按设计旁路）⇒ 不复用就是每次多导一遍全量会话日志。
+ * 这里直接用编排器（`SectionExporter`）断言：导入次数就是审计看的那条。
+ */
+test('AUD-E1：localSections / appliedSections 里 sessions 只导一次', async () => {
+  resetAttachmentsScanCache();
+  const ctx = makeContext('win32', 'C:\\Users\\carol');
+  await ctx.fs.writeFile(LOG_REL, logBytes([ID_A]));
+  ctx.fs.setMtime(LOG_REL, 1000);
+  await ctx.fs.writeFile(OBJ(HEX_A), Buffer.from('A', 'utf8'));
+
+  const adapters = createAdapters({ namespaces: NS, includeSessions: true });
+  const sessions = adapters.find((a) => a.id === 'sessions');
+  assert.ok(sessions !== undefined);
+  const probe = instrument<FilesSection>(sessions as ConfigAdapter<FilesSection>);
+  const exporter = new SectionExporter({
+    ctx,
+    adapters,
+    scanner: defaultSecretScanner(),
+    cache: null,
+    msg: (key) => key,
+  });
+  const ids: SectionId[] = ['sessions', 'attachments'];
+
+  const local = await exporter.localSections(new Set(ids));
+  assert.equal(probe.calls(), 1, 'localSections：sessions 只导一次（入包 + 白名单复用同一份）');
+  assert.ok(local.sections.attachments !== undefined, '伴随分区仍按白名单导出');
+  assert.equal(local.sections.sessions !== undefined, true, 'sessions 本身也在 sections 里');
+
+  const applied = await exporter.appliedSections(ids);
+  assert.equal(probe.calls(), 2, 'appliedSections：fresh 也复用 —— 本轮只多了 1 次，不是 2 次');
+  assert.ok(applied !== null, '落地后重导必须成功');
+  assert.ok(applied.attachments !== undefined, '伴随分区仍在 out 里');
+
+  // AUD-E2 交叉：带上受限选项后仍只导一次，且「入包的 sessions」与「白名单来源」是同一份口径
+  const scopedLocal = await exporter.localSections(new Set(ids), { include: [`sessions:${UNIT}`] });
+  assert.equal(probe.calls(), 3, '受限选项下 sessions 仍只导一次（白名单来源与自身同参复用）');
+  const scopedSessions = scopedLocal.sections.sessions as FilesSection | undefined;
+  assert.equal(scopedSessions?.files.length, 1, 'sessions 自身按 include 收窄，不是全量');
+  const scopedAttach = scopedLocal.sections.attachments as FilesSection | undefined;
+  assert.deepEqual(
+    (scopedAttach?.files ?? []).map((file) => file.relativePath),
+    [`v1/${HEX_A}`],
+    '白名单与入包 sessions 同源：仍恰好带被引用对象',
+  );
 });

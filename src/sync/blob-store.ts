@@ -79,9 +79,21 @@ export interface BlobSink {
 export async function sectionToBlobRefs(section: FilesSection, sink: BlobSink): Promise<BlobRefsSection> {
   const blobRefs: BlobRef[] = [];
   for (const file of section.files) {
-    const hash = file.contentHash !== undefined && file.contentHash !== ''
-      ? file.contentHash
-      : sha256Hex(file.data);
+    const actualHash = sha256Hex(file.data);
+    const declared = file.contentHash;
+    // 声明的 contentHash **就是** blob 的键，因此必须在写入前与字节比对（审计 AUD-S2）。
+    // 不比对的话有两条真实故障路径：① 键与字节不符 ⇒ 本次写进去的 blob 在**读回时必然自证失败**
+    // （refsToSection 报 blobCorrupt / layoutAttachmentHashMismatch），报错点离故障点隔着整个网络往返；
+    // ② 同一份内容挂在不同键下 ⇒ 内容寻址的去重与 GC 判据同时失真。所以这里是硬失败而不是纠正：
+    // 声明错了就说明上游算哈希的地方有 bug，替它改键只会把 bug 藏起来。
+    if (declared !== undefined && declared !== '' && declared !== actualHash) {
+      throw new Error(engineMsg('sync.blobContentHashMismatch', {
+        path: file.relativePath,
+        hash: declared,
+        actual: actualHash,
+      }));
+    }
+    const hash = declared !== undefined && declared !== '' ? declared : actualHash;
     await sink.put(hash, file.data);
     blobRefs.push({ relativePath: file.relativePath, blobHash: hash, sizeBytes: file.data.byteLength });
   }

@@ -97,6 +97,20 @@ test('A11：本机缺分区 + 远端有 ⇒ useRemote，merged 是完整远端�
   assert.deepEqual(pathsOf(res.merged), pathsOf(remote));
 });
 
+test('A11（补充 1 / RT-33）：本机缺、远端与祖先**都有** ⇒ useRemote，共享对象一个不丢', () => {
+  const remote = att(['kept-1', 'kept-2']);
+  const ancestor = att(['kept-1', 'kept-2']);
+  const res = section(merge({}, { attachments: remote }, { attachments: ancestor }));
+  assert.equal(res.decision, 'useRemote', '本机缺 ≠ 删除：远端与祖先都有时必须原样取远端');
+  assert.deepEqual(res.conflicts, []);
+  assert.deepEqual(pathsOf(res.merged), pathsOf(remote), 'merged 必须是完整远端分区（不是空集）');
+  assert.equal(
+    pathsOf(res.merged).includes(objectPath('kept-1')),
+    true,
+    'RT-33：祖先与远端都有的对象不得因为本机缺分区而丢',
+  );
+});
+
 test('A11：稳态 —— 祖先有分区、本机新增 1 个对象、远端缺 ⇒ 仍 keepLocal（不是 skip）', () => {
   const ancestor = att(['old']);
   const local = att(['old', 'new-one']);
@@ -210,6 +224,33 @@ test('A11：远端 attachments 形态畸形（{version:2,files:"x"}）⇒ confli
   assert.equal(res.conflicts[0]!.path, '$');
   assert.equal(res.conflicts[0]!.autoMergeAttempted, false);
   assert.equal(res.conflicts[0]!.ancestor, undefined, 'ⓠ 的形态冲突不带祖先（attachments 无祖先语义）');
+});
+
+test('A11（AUD-S1）：本机缺 + 远端畸形 + 祖先在 ⇒ conflict(reason=section)，不得原样 useRemote', () => {
+  const remote = { version: 2, files: 'x' } as unknown as SectionData;
+  const res = section(merge({}, { attachments: remote }, { attachments: att(['anc-object']) }));
+  assert.equal(res.decision, 'conflict', '单侧在场也必须过形态闸门');
+  assert.equal(res.merged, undefined, '不得把畸形数据当 merged 带进合并计划（否则下游才失败）');
+  assert.equal(res.conflicts.length, 1);
+  assert.equal(res.conflicts[0]!.reason, 'section');
+  assert.equal(res.conflicts[0]!.path, '$');
+  assert.equal(res.conflicts[0]!.kind, 'key');
+  assert.equal(res.conflicts[0]!.autoMergeAttempted, false);
+  assert.equal(res.conflicts[0]!.local, undefined);
+  assert.equal(res.conflicts[0]!.remote, remote, '冲突必须留下畸形载荷原件，供 UI 展示/排查');
+  assert.equal(res.conflicts[0]!.ancestor, undefined);
+});
+
+test('A11（AUD-S1）：本机畸形 + 远端缺 ⇒ conflict(reason=section)，不得原样 keepLocal', () => {
+  const local = { version: 1, files: {} } as unknown as SectionData;
+  const res = section(merge({ attachments: local }, {}));
+  assert.equal(res.decision, 'conflict', '单侧在场也必须过形态闸门');
+  assert.equal(res.merged, undefined, '不得把畸形数据当 merged 带进合并计划（否则下游才失败）');
+  assert.equal(res.conflicts[0]!.reason, 'section');
+  assert.equal(res.conflicts[0]!.path, '$');
+  assert.equal(res.conflicts[0]!.autoMergeAttempted, false);
+  assert.equal(res.conflicts[0]!.local, local);
+  assert.equal(res.conflicts[0]!.remote, undefined);
 });
 
 test('A11：非内容寻址分区回归 —— workspaces 形态互换仍报 conflict(reason=section)（:374-380 未被删除）', () => {

@@ -247,3 +247,43 @@ test('A8：两个错误码在 layout.ts 源码里都是活字面量（且 zh/en 
   assert.equal(en.includes('{'), false, 'en 占位符必须全部落位');
   setEngineLocale('zh');
 });
+
+test('A8（AUD-S2）：写侧 contentHash 与字节不符 ⇒ 写入即硬失败，零 blob 零引用文件', async () => {
+  const dir = await tmpDir('layout-att-write-hash');
+  try {
+    const fsx = createSnapshotFs();
+    const sink = new MemBlobSink();
+    const data = bytesOf('real-bytes');
+    const declared = 'deadbeef'.repeat(8);
+    const snap: PlainSnapshot = {
+      ...attachmentsSnapshot(),
+      sections: {
+        attachments: {
+          version: 1,
+          files: [{ relativePath: objectPath(data), data, contentHash: declared }],
+        },
+      },
+    };
+    await assert.rejects(
+      () => writeSnapshotToDir(snap, dir, fsx, { blobs: sink, sections: BLOB_SECTIONS }),
+      (err: unknown) => {
+        assert.ok(err instanceof Error);
+        // 逐字比对：错误必须是新码，且带齐 path/hash/actual 三个要素
+        assert.equal(
+          err.message,
+          engineMsg('sync.blobContentHashMismatch', {
+            path: objectPath(data),
+            hash: declared,
+            actual: sha256Hex(data),
+          }),
+          'contentHash 与字节不符必须在写入前失败（错键会让读回必然自证失败）',
+        );
+        return true;
+      },
+    );
+    assert.equal(sink.blobs.size, 0, '校验在 put 之前 ⇒ 畸形容器里一个 blob 都不该有');
+    assert.equal(await fsx.exists(path.join(dir, blobRefsFile('attachments'))), false, '零引用文件：失败不得留半份外置描述');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

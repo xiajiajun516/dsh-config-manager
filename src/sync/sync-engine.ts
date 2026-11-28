@@ -39,7 +39,7 @@ import { CURRENT_SCHEMA_VERSION } from '../schema/versions.ts';
 import { buildSnapshotZip } from './snapshot-zip.ts';
 import { buildConflictIsolatedSnapshot, hasLocalDirtyTarget } from './partial-conflict-push.ts';
 import { RoundExportCache } from './round-export-cache.ts';
-import { SectionExporter, sectionPayloadBytes } from './section-export.ts';
+import { SectionExporter, sectionPayloadBytes, type SessionsExportOption } from './section-export.ts';
 import { createSnapshotFs, joinFs } from './fs.ts';
 import type { SnapshotFs } from './fs.ts';
 import { writeSnapshotToDir } from './layout.ts';
@@ -619,6 +619,8 @@ export class SyncEngine {
   private readonly selfPluginName: string;
   /** I 项：单轮自动同步作用域内的本地导出缓存（null = 停用，外部手动 API 不走缓存）。 */
   private roundExportCache: RoundExportCache | null = null;
+  /** 最近一次基线记下时用的 sessions 导出参数（AUD-E2）：比对必须同参，否则受限推送后永远「有改动」。 */
+  private baselineSessions: SessionsExportOption | undefined = undefined;
 
   /** I 项：在给定单轮缓存作用域内执行 `fn`（自动清理）。 */
   async withRoundExportCache<T>(fn: () => Promise<T>, cache = new RoundExportCache()): Promise<T> {
@@ -933,6 +935,7 @@ export class SyncEngine {
       return { ok: false, snapshotId: '', sections: [], warnings, message: this.msg('sync.noPortableSections') };
     }
     this.assertNoForbiddenSections(plainSections as Record<string, unknown>);
+    this.baselineSessions = opts.sessions; // AUD-E2：基线口径随载荷走，比对时同参
 
     let pushedLocalSections: Partial<Record<SectionId, SectionData>> = plainSections;
     let snapshotPlainSections: Partial<Record<SectionId, SectionData>> = plainSections;
@@ -1518,12 +1521,13 @@ export class SyncEngine {
    */
   async hasLocalChanges(): Promise<boolean> {
     const state = await loadSyncState(this.stateDir, this.fsx, this.msg);
+    const exporter = this.sectionExport(); // 同一实例：sessions 既当分区又当白名单来源，否则会导两遍（AUD-E1）
     return hasLocalSectionChanges({
       state,
       adapters: this.candidateAdapters(),
       ctx: this.ctx,
       scanner: this.scanner,
-      exportSection: (a) => this.sectionExport().forTarget(a, { includeSecrets: false }),
+      exportSection: (a) => exporter.forBaseline(a, this.baselineSessions),
     });
   }
 
@@ -1859,7 +1863,7 @@ export class SyncEngine {
    */
   private async exportAppliedSections(ids: readonly SectionId[]): Promise<Record<string, SectionData> | null> {
     // 白名单同源（附件不二次导出 sessions）、fresh 口径、失败即 null —— 全在 section-export.ts
-    return this.sectionExport().appliedSections(ids);
+    return this.sectionExport().appliedSections(ids, this.baselineSessions);
   }
 
   /**
@@ -1938,9 +1942,8 @@ export class SyncEngine {
     }
     const importer = this.importer;
     const appliedIds: SectionId[] = apply.autoApply.map((r) => r.id);
-    // D1-④：baseIds 与其它入口同一套派生（sessions ⇒ attachments）。伴随分区由来源派生，
-    // 不进 `appliedIds`（那是「本次真落地的分区」，由 plan 决定）；它只影响临时快照的装载面。
-    const baseIds = withCompanions(appliedIds);
+    // AUD-E3：`baseIds` 只服务 `companionWorkspaces` 判定 —— 临时快照的 manifest 由 `buildSnapshotZip` 按
+    // `pullSectionIds()` 的数据重造，`prepareApplyBundle` 的 `sectionIds` 从不被读 ⇒ 这里不做派生（否则是假防护）。
     const rollbackOnError = opts.rollbackOnError ?? DEFAULT_ROLLBACK_ON_ERROR; // 需求 2：缺省归一化一次，执行期/失败守卫/partial 判定共用
     const residue = await this.convergeResidue(false); // A-1：入口先收敛上轮崩溃残留（真写），成因并进每条返回
     const withResidue = (r: ApplyReport): ApplyReport => (residue.warning === undefined ? r : { ...r, warnings: [residue.warning, ...r.warnings] });
@@ -1952,7 +1955,7 @@ export class SyncEngine {
     // 0'/1) issue #127：会话落地必须伴随工作区（口径见 apply-bundle.ts）；临时 ZIP 只装 autoApply 的 merged 载荷
     const bundle = await prepareApplyBundle({
       autoApply: apply.autoApply,
-      baseIds,
+      baseIds: appliedIds,
       pullAllowsWorkspaces: this.pullSectionIds().has('workspaces'),
       planEntries: [...apply.review, ...apply.skipped],
       remote: this.lastMergeInputs?.remote['workspaces'],

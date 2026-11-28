@@ -41,6 +41,8 @@ export interface SectionExportEnv {
 export class SectionExporter {
   /** 引擎交给编排器的当下环境（每次调用现取）。 */
   private readonly env: SectionExportEnv;
+  /** 同一次编排内的导出复用（AUD-E1；实例寿命 = 一次入口调用，故不会跨轮）。 */
+  private readonly reused = new Map<string, ExportSection>();
 
   constructor(env: SectionExportEnv) {
     this.env = env;
@@ -75,13 +77,15 @@ export class SectionExporter {
    * 拿不到（adapter 缺失 / 导出抛错）返回 `null`，由调用方解释成「白名单为空」——少带对象，
    * 绝不因此把整轮同步变成硬失败，也绝不退回「整库导出」。
    */
-  async localSessions(fresh = false): Promise<ExportSection | null> {
-    const sessions = this.env.adapters.find((a) => a.id === 'sessions');
-    if (sessions === undefined) return null;
+  async localSessions(fresh = false, sessions?: SessionsExportOption): Promise<ExportSection | null> {
+    const adapter = this.env.adapters.find((a) => a.id === 'sessions');
+    if (adapter === undefined) return null;
+    // 与「即将入包的那一份」**同参**（AUD-E2）：`limit` / `include` 必须一起带上。否则受限推送的基线
+    // 只是一份子集，比对时却拿全量 sessions 的引用面 ⇒ sessions 字节与附件白名单都和基线不同源，
+    // 每轮轮询都判「有改动」并真推一次（违反「同一份字节」硬规则）。
+    const opts: ExportOptions = { includeSecrets: false, ...SectionExporter.sessionOptions('sessions', sessions) };
     try {
-      return fresh
-        ? await sessions.export(this.env.ctx, { includeSecrets: false })
-        : await this.cached(sessions, { includeSecrets: false });
+      return await this.exportOnce(adapter, opts, fresh);
     } catch {
       return null;
     }
@@ -101,16 +105,31 @@ export class SectionExporter {
     opts: ExportOptions,
     sessionsExport?: ExportSection | null,
     fresh = false,
+    sessions?: SessionsExportOption,
   ): Promise<ExportSection> {
-    const run = (target: ConfigAdapter, targetOpts: ExportOptions): Promise<ExportSection> => (
-      fresh ? target.export(this.env.ctx, targetOpts) : this.cached(target, targetOpts)
-    );
-    if (!isCompanionSection(adapter.id)) return run(adapter, opts);
-    const source = sessionsExport === undefined ? await this.localSessions(fresh) : sessionsExport;
+    if (!isCompanionSection(adapter.id)) return this.exportOnce(adapter, opts, fresh);
+    const source = sessionsExport === undefined ? await this.localSessions(fresh, sessions) : sessionsExport;
     // 白名单的输入必须是**已经入包的那一份** sessions 产物（形状不合法 ⇒ `[]`，不抛）
     const whitelist = source === null ? [] : attachmentWhitelist(source.data as unknown as FilesSection);
     const includeItems: Partial<Record<SectionId, string[]>> = { ...(opts.includeItems ?? {}), sessions: whitelist };
-    return run(adapter, { ...opts, includeItems });
+    return this.exportOnce(adapter, { ...opts, includeItems }, fresh);
+  }
+
+  /**
+   * `hasLocalChanges()` 口径：与**最近一次基线**同参导出（AUD-E2）。
+   *
+   * 基线可能来自受限推送（`sessions.limit` / `include`）—— 比对时若用全量 sessions 的引用面，
+   * 附件白名单与 sessions 字节都会和基线不同源，于是永远「有改动」。这里把当时那份选项一起带上，
+   * 白名单来源（`localSessions`）与 sessions 自身的导出因此吃到同一组参数。
+   */
+  forBaseline(adapter: ConfigAdapter, sessions?: SessionsExportOption): Promise<ExportSection> {
+    return this.forTarget(
+      adapter,
+      { includeSecrets: false, ...SectionExporter.sessionOptions(adapter.id, sessions) },
+      undefined,
+      false,
+      sessions,
+    );
   }
 
   /**
@@ -165,7 +184,7 @@ export class SectionExporter {
    * 伴随分区的白名单只能来自本机 sessions 产物（D2），所以点到了 sessions 或伴随分区时先导一次；
    * 单项失败照旧跳过（两方/三方合并会把缺失侧当「无」）。
    */
-  async localSections(ids: ReadonlySet<SectionId>): Promise<{
+  async localSections(ids: ReadonlySet<SectionId>, sessions?: SessionsExportOption): Promise<{
     sections: Partial<Record<SectionId, SectionData>>;
     /**
      * 本机被单分区字节闸门**整单元剔除**的条目数（`ExportSection.droppedUnits` 的长度，按分区）。
@@ -178,11 +197,20 @@ export class SectionExporter {
     const dropped: Partial<Record<SectionId, number>> = {};
     // D1 第六处接入：伴随分区的白名单只能来自本机 sessions 产物（一次导出，不裸导整库）
     const needSessions = this.env.adapters.some((a) => ids.has(a.id) && (a.id === 'sessions' || isCompanionSection(a.id)));
-    const sessionsSource = needSessions ? await this.localSessions() : null;
+    const sessionsSource = needSessions ? await this.localSessions(false, sessions) : null;
     for (const adapter of this.env.adapters.filter((a) => ids.has(a.id))) {
       let section: ExportSection;
       try {
-        section = await this.forTarget(adapter, { includeSecrets: false }, sessionsSource);
+        // AUD-E1：`sessionsSource` 就是「这一份」——点开 sessions 时它经 `exportOnce` 复用，绝不再导第二次
+        // AUD-E2：sessions 自身的导出同样带该次选项 —— 否则它与白名单来源是**两份不同口径**的 sessions
+        //（一份受限、一份全量），既多导一次，又让「本地侧字节」与「白名单」不同源。
+        section = await this.forTarget(
+          adapter,
+          { includeSecrets: false, ...SectionExporter.sessionOptions(adapter.id, sessions) },
+          sessionsSource,
+          false,
+          sessions,
+        );
       } catch {
         continue;
       }
@@ -203,17 +231,24 @@ export class SectionExporter {
    * 记成旧内容（下一轮假冲突）。含伴随分区时同样按 D2 白名单导出，白名单来源只导一次 sessions。
    * 任一分区导出失败 → 返回 null（调用方**不推进基线**并明确告警）：绝不写半个基线。
    */
-  async appliedSections(ids: readonly SectionId[]): Promise<Record<string, SectionData> | null> {
+  async appliedSections(ids: readonly SectionId[], sessions?: SessionsExportOption): Promise<Record<string, SectionData> | null> {
     const wanted = new Set<SectionId>(ids);
     const out: Record<string, SectionData> = {};
     // D1 第五处接入：含伴随分区时必须按 D2 白名单导出；`sessions` 是否写进 `out` 只看 `ids` 有没有点它。
     const needSessions = this.env.adapters.some((a) => wanted.has(a.id) && (a.id === 'sessions' || isCompanionSection(a.id)));
-    const sessionsSource = needSessions ? await this.localSessions(true) : null;
+    // AUD-E1：两次请求（入包 + 白名单）都 fresh，靠 `exportOnce` 的实例内复用得 1 次 —— 缓存吸收不了 fresh。
+    const sessionsSource = needSessions ? await this.localSessions(true, sessions) : null;
     if (needSessions && sessionsSource === null) return null;
     for (const adapter of this.env.adapters) {
       if (!wanted.has(adapter.id)) continue;
       try {
-        const section = await this.forTarget(adapter, { includeSecrets: false }, sessionsSource, true);
+        const section = await this.forTarget(
+          adapter,
+          { includeSecrets: false, ...SectionExporter.sessionOptions(adapter.id, sessions) },
+          sessionsSource,
+          true,
+          sessions,
+        );
         out[adapter.id] = (isFileSection(adapter.id)
           ? section.data
           : sanitizeSectionData(adapter, this.env.scanner, section.data).sanitized) as SectionData;
@@ -224,11 +259,25 @@ export class SectionExporter {
     return out;
   }
 
-  /** 带单轮缓存的导出（唯一缓存入口；`includeSecrets` 由缓存自己旁路）。 */
-  private cached(adapter: ConfigAdapter, opts: ExportOptions): Promise<ExportSection> {
-    return this.env.cache !== null
-      ? this.env.cache.getOrExport(adapter, this.env.ctx, opts)
-      : adapter.export(this.env.ctx, opts);
+  /**
+   * 唯一导出入口：同一次编排内按「分区 + 参数字面量 + `fresh`」复用（AUD-E1）。
+   *
+   * 为什么必须复用：sessions 既是**一个分区**、又是**白名单来源** —— 点开 sessions 与伴随分区时，
+   * 同一份 sessions 会被请求两次（一次入包、一次算白名单）。不复用就是每次多导一遍全量会话日志
+   * （手动 API 路径 `cache === null` 时尤其明显）；`appliedSections` 的两次还都是 `fresh`，
+   * 单轮缓存按设计旁路，同样吸收不了。实例寿命 = 一次入口调用，故复用不会跨轮吃到旧字节。
+   */
+  private exportOnce(adapter: ConfigAdapter, opts: ExportOptions, fresh: boolean): Promise<ExportSection> {
+    const key = `${fresh ? 'fresh' : 'cached'}\u0001${adapter.id}\u0001${JSON.stringify(opts)}`;
+    const hit = this.reused.get(key);
+    if (hit !== undefined) return Promise.resolve(hit);
+    const run = fresh || this.env.cache === null
+      ? adapter.export(this.env.ctx, opts)
+      : this.env.cache.getOrExport(adapter, this.env.ctx, opts);
+    return run.then((section) => {
+      this.reused.set(key, section);
+      return section;
+    });
   }
 }
 

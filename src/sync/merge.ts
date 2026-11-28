@@ -170,7 +170,11 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 }
 
 /** 与 sync-state 的判定保持一致（鸭子类型）：{ version: 1, files: [...] }。 */
-function isFilesSectionData(data: SectionData): data is FilesSection {
+/**
+ * FilesSection 的鸭子类型判定。参数允许 undefined：ⓠ 段要判「单侧在场时的那一侧」，
+ * 而调用点手里是 `SectionData | undefined`（缺侧），在这里收口比在调用点造死分支干净。
+ */
+function isFilesSectionData(data: SectionData | undefined): data is FilesSection {
   if (data === null || typeof data !== 'object') return false;
   const obj = data as { version?: unknown; files?: unknown };
   return obj.version === 1 && Array.isArray(obj.files);
@@ -381,24 +385,34 @@ function mergeSectionTriple(
   if (CONTENT_ADDRESSED_SECTIONS.has(id)) {
     // 1) 双侧字节相同（= 路径集合相同且逐文件字节相同；hashSection 不含 contentHash / 顺序）→ skip
     if (h.local === h.remote) return { id, decision: 'skip', conflicts: [] };
-    // 2) 两侧都在：先过形态闸门（远端载荷不可信，{version:2,files:'x'} 会让逐文件并集抛 TypeError），
-    //    再按 relativePath 并集；同路径两份不同字节直接冲突（noThreeWay，见 GranularFilesMergeOptions）
+    /**
+     * 分区形态不对 → 整分区冲突（与 ③ 的 reason:'section' 同形）。
+     *
+     * 事实核对（审计 AUD-S1/补充 2，实测而非推断）：畸形载荷**不会**抛 TypeError。
+     * `mergeFilesSectionGranular` 只做 `for (const f of section.files)` + `f.relativePath` 取键，
+     * `files: 'x'` 会按**字符**迭代出一条 `undefined → undefined` 的假条目，随后因两侧都取不到
+     * 真字节而被整体跳过 —— 于是并集结果退化成「合法的那一侧」。后果是畸形侧被**静默采纳**：
+     * 本机缺 + 远端畸形 ⇒ 报 useRemote 把畸形数据当合法载荷带进合并计划（等到下游
+     * file-collection 的 validate 才失败，报错点离故障点很远）；两侧都在时则悄悄丢掉畸形侧。
+     * 形态闸门因此必须显式存在，且**单侧在场时也要过**。
+     */
+    const shapeConflict = (): MergeSectionResult => ({
+      id,
+      decision: 'conflict',
+      conflicts: [{
+        path: '$',
+        kind: 'key',
+        reason: 'section',
+        autoMergeAttempted: false,
+        local: lData,
+        remote: rData,
+        ancestor: undefined,
+      }],
+    });
+    // 2) 两侧都在：先过形态闸门，再按 relativePath 并集；
+    //    同路径两份不同字节直接冲突（noThreeWay，见 GranularFilesMergeOptions）
     if (lData !== undefined && rData !== undefined) {
-      if (!isFilesSectionData(lData) || !isFilesSectionData(rData)) {
-        return {
-          id,
-          decision: 'conflict',
-          conflicts: [{
-            path: '$',
-            kind: 'key',
-            reason: 'section',
-            autoMergeAttempted: false,
-            local: lData,
-            remote: rData,
-            ancestor: undefined,
-          }],
-        };
-      }
+      if (!isFilesSectionData(lData) || !isFilesSectionData(rData)) return shapeConflict();
       const { merged, conflicts, mergePoints } = mergeFilesSectionGranular(lData, rData, undefined, { noThreeWay: true });
       if (conflicts.length > 0) return { id, decision: 'conflict', conflicts };
       // 并集结果与某一侧逐字相同 → 如实报是哪一侧赢了（与 ③ 同口径，不谎称「合并」）
@@ -408,6 +422,9 @@ function mergeSectionTriple(
       return { id, decision: 'merge', merged, conflicts: [], autoMerged: mergePoints };
     }
     // 3) 一侧缺 → 缺侧按空集：本机有就 keepLocal、远端有就 useRemote。
+    //    但「在场的那一侧」同样要过形态闸门（审计 AUD-S1）：否则「本机缺 + 远端畸形」会得到
+    //    useRemote 且 merged 就是畸形数据，把坏载荷当成合法结果一路带到应用阶段。
+    if (!isFilesSectionData(lData ?? rData)) return shapeConflict();
     //    四种返回都必须带 merged —— 引擎把「decision !== 'conflict' 但 merged 为 undefined」当
     //    pendingConflict（应用面丢掉这一侧），于是「本机有、远端缺」会静默丢附件。
     if (lData !== undefined) return { id, decision: 'keepLocal', merged: lData as SectionData, conflicts: [] };
