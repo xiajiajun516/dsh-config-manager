@@ -16,6 +16,7 @@ import { WebDavTransport, WebDavTransportError } from './webdav-transport.ts'
 import type { WebDavRequestFn, WebDavResponse, WebDavTransportOptions } from './webdav-transport.ts'
 import type { SyncSnapshot } from '../transport.ts'
 import { zhMsg } from '../../core/messages.ts'
+import { sha256Hex } from '../../utils/hashing.ts'
 
 const BASE = 'https://dav.example.com/dav/config'
 const COL = BASE + '/dsh-config-manager'
@@ -24,8 +25,13 @@ const INDEX_URL = COL + '/index.json'
 const BLOBS_INDEX_URL = COL + '/blobs-index.json'
 const SNAPSHOT_URL = COL + '/snap-001.json'
 const TEST_PASSWORD = 'super-secret-password-9876'
-const OLD_HASH = 'a'.repeat(64)
-const NEW_HASH = 'b'.repeat(64)
+// 夹具里的 contentHash 必须是**真哈希**：写侧 sectionToBlobRefs 会拿它当 blob 键并与字节核对
+// （声明与字节不符 ⇒ sync.blobContentHashMismatch）。真实载荷里 contentHash 恒等于 sha256(data)
+// （file-collection 的 content-mode 导出），夹具照此取真值才能代表生产形态。
+const ONE = new TextEncoder().encode('one')
+const TWO = new TextEncoder().encode('two')
+const OLD_HASH = sha256Hex(ONE)
+const NEW_HASH = sha256Hex(TWO)
 
 interface MockCall { method: string; url: string; headers?: Record<string, string>; body?: string }
 
@@ -79,8 +85,8 @@ function sessionsSnapshot(): SyncSnapshot {
       sessions: {
         version: 1,
         files: [
-          { relativePath: 's1.jsonl', data: new TextEncoder().encode('one'), contentHash: OLD_HASH },
-          { relativePath: 's2.jsonl', data: new TextEncoder().encode('two'), contentHash: NEW_HASH },
+          { relativePath: 's1.jsonl', data: ONE, contentHash: OLD_HASH },
+          { relativePath: 's2.jsonl', data: TWO, contentHash: NEW_HASH },
         ],
       },
     },
