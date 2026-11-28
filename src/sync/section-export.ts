@@ -247,9 +247,11 @@ export class SectionExporter {
   async pushSections(
     targets: readonly ConfigAdapter[],
     opts: { includeSecrets: boolean; sessions?: SessionsExportOption },
-  ): Promise<{ sections: Partial<Record<SectionId, SectionData>>; warnings: string[] }> {
+  ): Promise<{ sections: Partial<Record<SectionId, SectionData>>; warnings: string[]; failed: SectionId[] }> {
     const sections: Partial<Record<SectionId, SectionData>> = {};
     const warnings: string[] = [];
+    /** ADV-12：本轮**导不出**的分区（读不出≠该分区没了；调用方据此判断上传会不会抹掉远端那份）。 */
+    const failed: SectionId[] = [];
     const ordered = [...targets].sort(
       (a, b) => Number(isCompanionSection(a.id)) - Number(isCompanionSection(b.id)),
     );
@@ -263,6 +265,7 @@ export class SectionExporter {
           isCompanionSection(adapter.id) ? sessionsExport : undefined,
         );
       } catch (err) {
+        failed.push(adapter.id);
         warnings.push(this.env.msg('sync.sectionFailed', {
           adapter: adapter.id,
           reason: err instanceof Error ? err.message : String(err),
@@ -279,7 +282,7 @@ export class SectionExporter {
         : sanitizeSectionData(adapter, this.env.scanner, section.data).sanitized;
       sections[adapter.id] = data as SectionData;
     }
-    return { sections, warnings };
+    return { sections, warnings, failed };
   }
 
   /**

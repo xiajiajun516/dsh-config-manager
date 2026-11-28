@@ -222,6 +222,28 @@ export function unlandedDroppedByUpload(
 }
 
 /**
+ * 导出失败的分区会不会因为这次上传而从远端消失（对抗测试第 3 轮 ADV-12）。
+ *
+ * 与 `unlandedDroppedByUpload` 同族、同一口径：**失败 ≠ 该分区没了**。本轮读不出/导不出某个分区时，
+ * 载荷里就没有它；一旦远端最新快照里正好带着它，再上传一份不含它的快照 = 删掉对端那份备份。
+ * 所以判据是「远端或本机基线有没有」：任一有 ⇒ 必须整轮拒绝（零远端写入、基线不动），修好权限后重试即可。
+ * 两边都没有（比如首次推送）⇒ 不拦 —— 那时候上传不含它，本来就没有可抹掉的东西。
+ *
+ * 为什么要看本机基线：加密快照的远端分区清单不可见（`transport.ts` 里恒空），只问远端等于在加密通道上
+ * 让这条守卫形同虚设；本机基线在加密/明文两种通道上都记着「上一轮推上去过哪些分区」。
+ * 返回值为「会被抹掉」的分区（空 = 不拦）。
+ */
+export function exportFailedDroppedByUpload(
+  failed: readonly SectionId[],
+  remoteSectionHashes: Readonly<Partial<Record<SectionId, unknown>>>,
+  baselineSectionHashes: Readonly<Partial<Record<SectionId, unknown>>> = {},
+): SectionId[] {
+  return failed.filter(
+    (sid) => remoteSectionHashes[sid] !== undefined || baselineSectionHashes[sid] !== undefined,
+  )
+}
+
+/**
  * 推送成功后的待裁决：只剔除**真正推上去**的分区（其余 sections 与 since 原样保留）。
  * 按 `pushed` 剔除而不是按「被扣下的分区」剔除：本轮不在候选里的分区（如未放行的可选分区）
  * 根本没推上去，它的待裁决必须留下，否则等于静默丢记录。

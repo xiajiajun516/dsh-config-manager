@@ -118,7 +118,9 @@ export const zh = {
   'sync.attachmentsRefExpanded': '附件引用面按会话实际字节复核：补带 {count} 个被引用对象（引用索引此前按 mtime+size 采信了旧日志）',
   'sync.attachmentsRefMissing': '{count} 个被引用对象不在本机，本次未能随包带出（推送照常继续）',
   'sync.attachmentsRefUnreadable': '{count} 份会话日志读不出引用面，未做载荷自洽复核（这几条会话引用的附件可能没跟上）',
-  'sync.attachmentsRefExcluded': '{count} 个被引用对象因体积/闸门原因本次未随包带出（不是不在本机；调大单分区上限或清理大对象后可重试）'
+  'sync.attachmentsRefExcluded': '{count} 个被引用对象因体积/闸门原因本次未随包带出（不是不在本机；调大单分区上限或清理大对象后可重试）',
+  // ---------- 导出失败 vs 远端已有（ADV-12：失败≠分区没了，上传会抹掉对端那份） ----------
+  'sync.pushExportFailedDropped': '这些分区本轮读不出/导不出（{sections}），而远端当前快照或本机基线里带着它们：再上传一份不含它们的快照等于删掉对端的备份，因此本轮拒绝推送（零远端写入、基线未变）。修好权限/磁盘后重试即可。'
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -205,7 +207,8 @@ export const en: Record<keyof typeof zh, string> = {
   'sync.attachmentsRefExpanded': 'Attachment references were re-checked against the actual session bytes: {count} referenced object(s) added to the payload (the reference index had trusted an unchanged mtime+size)',
   'sync.attachmentsRefMissing': '{count} referenced object(s) are not on this machine and were left out of the payload (the push continues)',
   'sync.attachmentsRefUnreadable': 'Could not read the reference set of {count} session log(s), so the payload self-check was skipped for them (attachments referenced there may be missing)',
-  'sync.attachmentsRefExcluded': '{count} referenced object(s) were left out of this payload by the size gate (they ARE on this machine; raise the per-section limit or clean up big objects and retry)'
+  'sync.attachmentsRefExcluded': '{count} referenced object(s) were left out of this payload by the size gate (they ARE on this machine; raise the per-section limit or clean up big objects and retry)',
+  'sync.pushExportFailedDropped': 'These sections could not be read/exported in this round ({sections}), while the latest remote snapshot or the local baseline carries them: uploading a snapshot without them would delete the other side\u2019s backup, so this push is rejected (no remote write, baseline unchanged). Encrypted snapshots hide their section list from the remote side, which is why the local baseline counts too. Fix the permissions/disk and retry.'
 };
 
 registerMessageCatalog({ id: 'sync-domain', zh, en });

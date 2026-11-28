@@ -225,6 +225,8 @@
 | 冲突无裁决入口 | 附件判冲突但行被隐藏 | D7 冲突必须成行 + A16-② |
 | 摘要数字大于可见行数 | 附件不单列 | D7 计数口径 = 引擎全量 + 固定文案（不重算、不另算一套） |
 | 定时备份维持旧状（不带会话/附件） | 用户用定时备份迁移 | 文档与 CHANGELOG 明确「本次只覆盖远程同步」 |
+| 引用面复核的 digest 读盘成本（ADV-10 残余） | 附件库大（真机 230 MB）且用户连续预览/推送 | 键按内容算、命中即跳解压；同一份载荷重复导出只付一次哈希读盘；不做进一步分片 |
+| 失败分区每轮重试（ADV-8 的代价） | 目录长期不可读（EACCES / 磁盘故障） | `hasLocalChanges` 返回 true 是「不确定」的诚实表达；push 侧该分区单独告警、不阻断其它分区，恢复后自愈 |
 | 每轮本地变化检测重算被引用附件字节（AUD-S4） | 附件库大且平台走默认 60 s 兜底轮 | 已知成本：引用面有 60 s TTL，字节哈希不在其内；若实测明显拖慢，再补 `(path,mtime,size)` 摘要缓存（不在本次范围） |
 
 ## 8. 红队裁决记录
@@ -332,6 +334,34 @@
 同轮额外修掉一个对抗测试之外的真缺陷：`refsOfLogBytes()` 的明文分支不可达（`scanZstdFrames` 对非 zstd 抛 `invalid frame magic`，一律返回 `null` ⇒ 明文日志被判「读不出」并退回整库）。修法是把「无 zstd 魔数 ⇒ 按明文」判定挪到 `scanZstdFrames` 之前。
 
 对抗测试自报 NOT VERIFIED（不在本轮能力面内）：单对象 >2 GiB 的真实闸门（已用压低 `sectionByteLimit()` 走同一路径）、`zstdAvailable()===false` 的文案键、git 通道 sparse 运行时、真机 339 份日志/230 MB 的慢路径、各通道上传失败形态。
+
+### 9.3 对抗测试（第 2 轮复查，4 条全部 accept 并修复）
+
+第 2 轮判定 **PASS**（第 1 轮 6 条全部真关闭：每条都用原构造复现，并反向验证「改坏则变红」），同时新提 3 条 low + 2 条 info，已全部处理，提交 `f5331ebe`。
+
+| id | 严重度 | 问题 | 裁决 | 落实 |
+|---|---|---|---|---|
+| ADV-8 | low | 导出失败时基线不前进、比对又跳过失败分区 ⇒ 恢复后 `hasLocalChanges` 仍 false，远端永远缺该分区 | accept | `local-changes.ts:41-42` catch 改 `return true`（读不出 ≠ 没变化）；用例 `sync-attachments-localchanges.test.ts:274` 覆盖 正常 → EACCES → 恢复 三段 |
+| ADV-9 | low | 复核层把「被闸门剔除」误报成「不在本机」，同一份告警自相矛盾 | accept | `droppedRefIds()` 把 `droppedUnits[].paths` 折成 id 集合，先发 `RefExcluded` 再发 `RefMissing`；两条用例分别构造「被剔除」与「真缺」 |
+| ADV-10 | low | 复核层每轮全量解压日志（合成 120×300 帧实测 557–675 ms，真机外推 ≈2 s/轮），抵消持久索引的意义 | accept | 内容 digest 键（`sha256('refs-v1' + 逐份路径与字节)`，不含 mtime/size）+ 4 槽 LRU；命中即跳过解压与索引校准；用例用解压计数（第二次增量 0、改一字节增量 1），不用耗时 |
+| ADV-11 | info | 内联读回复用外置文案（内联没有 blob 仓，措辞不成立） | accept | 新增 `sync.layoutAttachmentHashMismatchInline`；用例断言两条码互不复用、内联文案不含 blob/外置字样 |
+
+第 2 轮另留两条 info 已一并了结：ADV-7 的计划措辞（D1 第 1 条括注「`baseIds` 不在此列」）与本轮 ADV-11 同批修掉。
+
+**残余成本（写进风险表）**：digest 是对**整份 sessions 载荷**算的，一次预览/推送仍会为算键读一遍载荷字节（不复制、不拼接）；同一份载荷重复导出才真正省掉解压。
+
+### 9.4 对抗测试（第 3 轮，末轮）—— 回归引入的新阻塞项与修法
+
+第 3 轮复查判定 **BLOCK**：第 2 轮的 ADV-8/9/10/11 与 ADV-7 全部真关闭（含反向风险核对），但 ADV-8 的修法把一条既存缺口变成**必然路径**，因此新增 ADV-12（medium）与 ADV-13（low）。两条均已修复。
+
+| id | 严重度 | 问题 | 裁决 | 落实 |
+|---|---|---|---|---|
+| ADV-12 | medium | ADV-8 让 `hasLocalChanges` 在导出失败时返回 true ⇒ 自动同步每轮都会 `push`，而 push 从不拦「候选分区导出失败」⇒ 失败窗口内的第一次推送会发布一份**不含该分区**的快照（远端的旧快照被挤掉），且基线未推进、无任何状态记住「远端已缺这个分区」⇒ 恢复后 `hasLocalChanges=false`，永不再补推 | accept | `pushSections()` 返回 `failed: SectionId[]`；`push-skip.ts` 新增 `exportFailedDroppedByUpload(failed, remote, baseline)`；`push()` 在**任何 upload 之前**整轮拒绝（`ok:false` + `sync.pushExportFailedDropped`，零远端写入、基线不动）。判据同时看**远端分区清单与本机基线**——加密快照的远端清单在 `transport.ts` 里恒空，只问远端会让这条守卫在加密通道形同虚设 |
+| ADV-13 | low | `import.sessionAttachmentsMissing` 把「源机推送时该分区读不出」说成「多半是导出时未勾选会话附件分区」，归因指向错误补救动作 | accept | 文案改中性：可能是未勾选、也可能是该轮读不出，并指向源机的推送报告（zh/en 同步） |
+
+**边界（如实记录）**：①加密通道 + 全新机器首次推送（两边都没有该分区痕迹）按首次同步语义放行，与不加密时一致；②既有 `unlandedDroppedByUpload` 的同一加密盲区（#158）不在本轮范围，未动；③`force: true` 不解除这条拒绝（force 是覆盖语义，不是删远端数据）。
+
+**用例**（新文件 `src/sync/sync-attachments-export-failed.test.ts`，4 条）：远端带着而本轮导不出 ⇒ 拒绝且零上传/基线不动/恢复后自愈并补回；首次推送就导不出 ⇒ 放行（不阻断初次同步）；加密形态（远端清单空、基线有）⇒ 仍拒绝；两边都没有 ⇒ 不拦。守卫反向验证过：把判定改成恒 `[]` 时用例①变红、抽掉基线实参时用例③变红。
 
 ## 10. 待裁决
 

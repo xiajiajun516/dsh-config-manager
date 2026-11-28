@@ -73,7 +73,7 @@ import {
   writeMergeBaseline as persistMergeBaseline,
 } from './pending-merge.ts';
 import type { PendingMerge, SectionHashes, SyncState } from './sync-state.ts';
-import { explainFullyHeld, HELD_REASON_KEYS, mergeStateReadFailure, pendingMergeAfterPush, previewMergeStateReadFailure, previewStateReadFailure, pullStateReadFailure, pushStateReadFailure, resolveHeldSections, resolvePushTargets, unlandedDroppedByUpload, type PushTargets } from './push-skip.ts';
+import { explainFullyHeld, exportFailedDroppedByUpload, HELD_REASON_KEYS, mergeStateReadFailure, pendingMergeAfterPush, previewMergeStateReadFailure, previewStateReadFailure, pullStateReadFailure, pushStateReadFailure, resolveHeldSections, resolvePushTargets, unlandedDroppedByUpload, type PushTargets } from './push-skip.ts';
 // ADV-1 / issue #155：apply 前预标记、结算后收窄、崩溃残留收敛（判据在 apply-accounting.ts 头注释）
 import { clearApplyingSections, convergeApplyingResidue, markApplyingSections, settleLandedSections, type ApplyingConvergence } from './apply-accounting.ts';
 import { settleApplyOutcome } from './partial-apply.ts';
@@ -890,9 +890,8 @@ export class SyncEngine {
     const latestMeta = remoteIndex.reason === undefined ? remoteIndex.metas[remoteIndex.metas.length - 1] : undefined;
     const stateBefore = await loadState();
     let carryOverFromRemoteId: string | null = null;
-    // 远端推进检测（判据与 0.4.1 自愈收养全在 push-precheck.ts）：冲突时**不抛错**、不 upload、不记基线、
-    // 不改 sync-state，只把文案回给调用方走 force 出口。G 项：显式 skipSections + 存在待裁决扣下分区 +
-    // 该远端快照已被 merge() 评估进 pendingMerge.remoteSnapshotId ⇒ 允许继续推导不冲突分区的局部推送。
+    // 远端推进检测（判据与 0.4.1 自愈收养在 push-precheck.ts）：冲突时不抛错/不 upload/不记基线/不改 state；
+    // G 项：显式 skipSections + 待裁决扣下分区 + 该快照已进 pendingMerge.remoteSnapshotId ⇒ 允许局部推送。
     if (opts.force !== true) {
       const pre = await resolvePushBase({
         stateDir: this.stateDir, fsx: this.fsx, localSnapshotsDir: this.localSnapshotsDir,
@@ -900,8 +899,7 @@ export class SyncEngine {
         msg: this.msg, warnings,
       });
       if (!pre.ok) {
-        // issue #155 审计 AUD-S3-1：隔离分支的前置只认**冲突类** held —— unlanded 与「待裁决」无关，
-        // 把它算进来会让「零待裁决冲突」也进隔离快照（真机上真的建出并上传了一张快照）。
+        // issue #155 AUD-S3-1：隔离前置只认冲突类 held（算进 unlanded 会让「零待裁决」也隔离并上传）
         const canIsolate = opts.skipSections !== undefined && heldConflicted.length > 0 && !encrypt
           && latestMeta !== undefined && stateBefore.pendingMerge?.remoteSnapshotId === latestMeta.id;
         if (!canIsolate) return { ok: false, snapshotId: '', sections: [], warnings, conflict: true, message: pre.message };
@@ -927,9 +925,14 @@ export class SyncEngine {
       return { ok: false, snapshotId: '', sections: [], warnings, conflict: true, message: this.msg('sync.pushSkipUnlandedDropped', { sections: droppedByUpload.join(', ') }) };
     }
     // D1/D2 第三处接入：伴随分区排在来源之后、sessions 产物顺着参数传下去（编排在 `section-export.ts`）
-    const { sections: plainSections, warnings: exportWarnings } = await this.sectionExport()
+    const { sections: plainSections, warnings: exportWarnings, failed } = await this.sectionExport()
       .pushSections(targets, { includeSecrets, sessions: opts.sessions });
     warnings.push(...exportWarnings);
+    // ADV-12：导出失败 ≠ 分区没了 —— 远端带着它时，上传一份不含它的快照 = 删掉对端的备份 ⇒ 整轮拒绝
+    const exportDropped = exportFailedDroppedByUpload(failed, latestMeta?.sections ?? {}, stateBefore.sections);
+    if (exportDropped.length > 0) {
+      return { ok: false, snapshotId: '', sections: [], warnings, message: this.msg('sync.pushExportFailedDropped', { sections: exportDropped.join(', ') }) };
+    }
 
     if (Object.keys(plainSections).length === 0) {
       return { ok: false, snapshotId: '', sections: [], warnings, message: this.msg('sync.noPortableSections') };
@@ -970,8 +973,7 @@ export class SyncEngine {
     if (encrypt) {
       sections = await encryptSectionsPayload(snapshotPlainSections, opts.password!);
     }
-    // issue #38：勾选「导出密钥」→ 读取 .credentials.yaml 并加密为独立凭据载荷随快照上行。
-    // includeSecrets ⇒ encrypt（上方已强制），故凭据载荷永远是密文；读不到/为空则只告警。
+    // issue #38：勾选导出密钥 ⇒ .credentials.yaml 加密为独立载荷上行（includeSecrets ⇒ encrypt，恒密文；读不到只告警）
     const credentials = includeSecrets
       ? await this.buildCredentialsPayload(opts.password!, warnings)
       : undefined;
@@ -991,11 +993,9 @@ export class SyncEngine {
 
     // issue #146：待裁决只剔除**真正推上去**的分区（导出失败/不在候选里的分区一律保留）。
     const pendingAfterPush = await pendingMergeAfterPush(loadState, pushedSections);
-    // issue #140：内容没变就**不新建快照**（不 upload、不建目录、不裁剪），只收养远端最新指针。
-    // 判据只有一处实现（content-diff.ts）：远端最新快照实际携带的分区哈希 vs 本次导出。
-    // - force:true = 用户明确要求「就算一样也新建」（覆盖语义），跳过本判定；
-    // - 加密快照的 sections 恒空（transport.ts）⇒ 判定 unknown ⇒ 维持既有行为，不新增下载/解密；
-    // - 本轮新发现会话删除墓碑时不跳过：墓碑只随新快照的 manifest 传播，跳过等于丢掉删除。
+    // issue #140：内容没变就不新建快照（不 upload/不建目录），只收养远端最新指针；判据只在 content-diff.ts。
+    // - force:true = 明确要求「一样也新建」⇒ 跳过；加密快照 sections 恒空 ⇒ unknown ⇒ 维持既有行为；
+    // - 本轮新发现会话墓碑时不跳过：墓碑只随新快照 manifest 传播，跳过等于丢掉删除。
     if (!encrypted && opts.force !== true && bookkeeping.deletedNow.length === 0) {
       const latest = remoteIndex.metas[remoteIndex.metas.length - 1];
       const diff = diffSnapshotContent(latest, undefined, hashSections(snapshotPlainSections));

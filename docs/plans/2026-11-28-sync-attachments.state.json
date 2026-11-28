@@ -4,7 +4,7 @@
   "rounds": {
     "redteam": 9,
     "audit": 3,
-    "adversarial": 1
+    "adversarial": 3
   },
   "plan": "docs/plans/2026-11-28-sync-attachments.md",
   "planVersion": 11,
@@ -574,6 +574,48 @@
       "severity": "info",
       "status": "accepted",
       "fix": "计划 D1 口径修正为「五处接入 + baseIds 显式不派生」"
+    },
+    {
+      "id": "ADV-8",
+      "phase": "adversarial",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "local-changes catch 改 return true（读不出≠没变化）+ 三段用例"
+    },
+    {
+      "id": "ADV-9",
+      "phase": "adversarial",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "droppedRefIds 折 id，RefExcluded/RefMissing 分开报"
+    },
+    {
+      "id": "ADV-10",
+      "phase": "adversarial",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "内容 digest 键 + 4 槽 LRU，命中跳过解压与索引校准"
+    },
+    {
+      "id": "ADV-11",
+      "phase": "adversarial",
+      "severity": "info",
+      "status": "accepted",
+      "fix": "新增 layoutAttachmentHashMismatchInline，内联与外置文案分离"
+    },
+    {
+      "id": "ADV-12",
+      "phase": "adversarial",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "pushSections 返回 failed；push 层整轮拒绝（远端清单 ∪ 本机基线双判据）+ 4 条用例"
+    },
+    {
+      "id": "ADV-13",
+      "phase": "adversarial",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "import.sessionAttachmentsMissing 归因改中性（zh/en）"
     }
   ],
   "members": [
