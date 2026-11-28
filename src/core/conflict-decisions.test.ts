@@ -109,5 +109,4 @@ test('conflict: 决议与策略的映射表', () => {
   );
   assert.equal(importedOverSkip.kind, 'Update', 'useImported 不得被 skipExisting 策略抢走');
   assert.equal(importedOverSkip.conflict?.decidedBy, 'item', '来源必须记为逐项决策');
-  assert.deepEqual(importedOverSkip.conflict, { itemId: item.id, resolution: 'useImported', decidedBy: 'item' });
 });

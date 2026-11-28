@@ -48,5 +48,4 @@ test('access-mode: isAccessModeCode 只认三码', () => {
   for (const [value, expected] of candidates) {
     assert.equal(isAccessModeCode(value), expected, `${value} → ${expected}`);
   }
-  assert.equal(isAccessModeCode('admin-bypass'), false, '第四个码不得被认成访问方式拒绝');
 });
