@@ -1205,11 +1205,11 @@ const PLURAL_SEGMENT = /\{(\w+),\s*plural,\s*([^{}|]*)\|([^{}]*)\}/g;
 
 /** 构造 翻译函数（zh 源 / en 镜像；缺 key 回退）。 */
 export function makeUiT(lang: 'zh' | 'en'): UiT {
-  const dict = lang === 'en' ? uiEn : uiZh;
-  const fallback = lang === 'en' ? uiZh : undefined;
+  const dict: Partial<Record<UiTextKey, string>> = lang === 'en' ? uiEn : uiZh;
+  const fallback: Partial<Record<UiTextKey, string>> | undefined =
+    lang === 'en' ? uiZh : undefined;
   return (key, params) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const template = (dict as any)[key] ?? (fallback as any)?.[key] ?? key;
+    const template = dict[key] ?? fallback?.[key] ?? key;
     if (params === undefined) return template;
     return String(template)
       .replace(PLURAL_SEGMENT, (match, k: string, one: string, other: string) => {
