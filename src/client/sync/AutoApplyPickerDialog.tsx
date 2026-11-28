@@ -1,10 +1,14 @@
 /**
  * 「自动应用分区」选择器（2026-11-28）。
  *
- * 为什么不是独立 Modal：它由 `SyncSettingsDialog` 作为**同层视图**（`view === 'autoApply'`）
- * 渲染 —— 同一次交互再叠一层 Radix 遮罩会和宿主 overlay 互相打架（弹窗被遮成隐形、`body`
- * 的 pointer-events 还会残留失效）。照 `sessions` 视图的既有做法：同一个 Modal 里换内容，
- * 且 Esc / 遮罩 / X 一律「回上一层」，与 sections 之外的另一级视图同一套语义。
+ * 只产出内容（`Modal.Body` + `Modal.Footer`），**不自渲染 Modal**：它由 `SyncSettingsDialog` 作为
+ * **同层视图**（`view === 'autoApply'`）塞进那一个 Modal 里。两条纪律都来自实测：
+ *  - 不叠第二层 Radix 遮罩：同一次交互再叠一层会和宿主 overlay 互相打架（弹窗被遮成隐形、
+ *    `body` 的 pointer-events 还会残留失效）；
+ *  - 不换掉外层 Modal：视图切换若把根元素从 `<Modal>` 换成别的组件，Radix 的 Portal / 遮罩 /
+ *    卡片会整棵 unmount → remount，遮罩淡入与卡片入场动画各重播一次 —— 用户看到的就是
+ *    「先把设置弹窗关掉、再开一个新的」（2026-11-28 反馈）。Esc / 遮罩 / X 一律「回上一层」，
+ *    写盘期间的进行态经 `onPendingChange` 交给外壳，由外壳 Modal 的 busy 封住关闭途径。
  *
  * 语义（白名单一旦存在即权威）：
  *  - 不出现：`autoSyncEligible !== true` 的分区 —— 那是宿主判定的「不候选」（manual-only /
@@ -58,10 +62,12 @@ export interface AutoApplyPickerDialogProps {
   onSave: (next: SectionId[]) => Promise<boolean>
   /** 取消：不写盘 */
   onCancel: () => void
+  /** 写盘进行态上报：外壳 Modal 据此 busy（本组件不自渲染 Modal，见文件头） */
+  onPendingChange: (pending: boolean) => void
 }
 
 export function AutoApplyPickerDialog({
-  t, open, sectionName, catalog, selectedSyncSections, autoApplySections, autoApplyTier, onSave, onCancel,
+  t, open, sectionName, catalog, selectedSyncSections, autoApplySections, autoApplyTier, onSave, onCancel, onPendingChange,
 }: AutoApplyPickerDialogProps): JSX.Element | null {
   const selectable = autoApplySelectableIds(catalog, selectedSyncSections)
   const [draft, setDraft] = useState<readonly SectionId[]>(autoApplySections ?? selectable)
@@ -82,35 +88,31 @@ export function AutoApplyPickerDialog({
   const toggle = (id: SectionId, checked: boolean): void => {
     setDraft((prev) => (checked ? [...prev.filter((x) => x !== id), id] : prev.filter((x) => x !== id)))
   }
-  /** 提交：pending 期间 Modal（busy）连 Esc/遮罩一起封住；失败留在本层内联报错。 */
+  /** 提交：pending 期间外壳 Modal（busy）连 Esc/遮罩一起封住；失败留在本层内联报错。 */
   const submit = async (): Promise<void> => {
     setPending(true)
+    onPendingChange(true)
     setFailed(false)
     const ok = await onSave([...draft])
     setPending(false)
+    onPendingChange(false)
     if (!ok) setFailed(true)
   }
-  // 关闭态不渲染任何东西（父级 effect 复位只是兜底，不该由它决定本层是否挂出 Portal）
+  // 关闭态不渲染任何东西（父级 effect 复位只是兜底，不该由它决定本层是否挂出内容）
   if (!open) return null
+  // 不自渲染 Modal：外壳（SyncSettingsDialog）已有一个，这里只给它的 Body + Footer（见文件头）
   return (
-    <Modal open={open} onClose={onCancel} title={t('autosync.autoApplyPickerTitle')} wide busy={pending}>
-      <Modal.Header title={t('autosync.autoApplyPickerTitle')} closeLabel={t('common.close')} onClose={onCancel} />
+    <>
       <Modal.Body scroll style={{ maxHeight: '66vh' }}>
         <div className={css.settingsPage}>
           <div className={css.settingsGroup}>
             <div className={css.settingsGroupHead}>
-              {/* 摘要按**草稿 + 当前 tier** 现算：与外壳那颗按钮同一套判据（autoApplyEffectiveIds） */}
+              {/* 摘要按**草稿 + 当前 tier** 现算：与外壳那颗按钮同一套判据（autoApplyEffectiveIds）。
+                  它是这一屏唯一的说明：白名单的范围由勾选本身表达，常驻解释文字一律不写。 */}
               <span className={css.settingsGroupTitle}>
                 {autoApplyScopeSummary(catalog, selectedSyncSections, draft, autoApplyTier, t)}
               </span>
             </div>
-            <span className={css.hint}>{t('autosync.autoApplyScopeHint')}</span>
-            {/* 白名单未设置时，说明必须具体到当前 tier：low 档按「完成」等于放宽范围，medium 档等价 */}
-            {autoApplySections === undefined && (
-              <span className={css.hint}>
-                {autoApplyTier === 'low' ? t('autosync.autoApplyUnsetNoteLow') : t('autosync.autoApplyUnsetNote')}
-              </span>
-            )}
             {failed && <span className={css.warnText}>{t('toast.autosyncUpdateFailed')}</span>}
             {visible.length === 0 && (
               <span className={css.hint}>
@@ -175,6 +177,6 @@ export function AutoApplyPickerDialog({
           {t('autosync.autoApplyDone')}
         </Button>
       </Modal.Footer>
-    </Modal>
+    </>
   )
 }

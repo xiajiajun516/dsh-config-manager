@@ -306,8 +306,6 @@ export const zh = {
   'autosync.autoApplyRiskLow': '低风险',
   'autosync.autoApplyRiskMedium': '中风险',
   'autosync.autoApplyDisabledHint': '先在「同步内容」勾选该分区',
-  'autosync.autoApplyUnsetNote': '还没保存白名单：当前按风险等级「中及以下」自动应用。「完成」会把它固化成同范围的显式白名单。',
-  'autosync.autoApplyUnsetNoteLow': '还没保存白名单：当前只自动应用「低风险」分区。「完成」会把中风险的 plugins / mcp 等也纳入自动应用 —— 范围会放宽。',
   'autosync.autoApplyStaleNote': '已选，但当前不会生效（未在「同步内容」中启用）',
   'autosync.autoApplyEmpty': '没有可自动应用的分区：先在「同步内容」里勾选分区。',
   // 审计 AC2-2：白名单里有、但当前不在候选面（旧宿主不给 riskTier / high / manual-only）—— 只读披露，不给勾选框
@@ -847,8 +845,6 @@ export const en: Record<keyof typeof zh, string> = {
   'autosync.autoApplyRiskLow': 'Low risk',
   'autosync.autoApplyRiskMedium': 'Medium risk',
   'autosync.autoApplyDisabledHint': 'Check this section under "Sync content" first',
-  'autosync.autoApplyUnsetNote': 'No whitelist saved yet: auto-apply follows the risk tier (medium and below). "Done" turns this selection into an explicit whitelist with the same scope.',
-  'autosync.autoApplyUnsetNoteLow': 'No whitelist saved yet: only low-risk sections are auto-applied right now. "Done" also pulls medium-risk ones (plugins, mcp, ...) into auto-apply, which widens the scope.',
   'autosync.autoApplyStaleNote': 'Selected, but not effective now (not enabled under sync content)',
   'autosync.autoApplyEmpty': 'No section can be auto-applied: check sections under "Sync content" first.',
   'autosync.autoApplyHiddenPicked': 'In the whitelist but not auto-applied right now: {n} · {sections} (the host reports no risk tier for them, they may not auto-apply, or they are no longer in this machine’s section list)',

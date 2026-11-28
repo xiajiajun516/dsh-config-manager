@@ -1,0 +1,111 @@
+{
+  "slug": "2026-11-28-code-quality-debt",
+  "phase": "SIGNED-OFF",
+  "rounds": { "redteam": 3, "audit": 4, "adversarial": 1 },
+  "baseline": {
+    "typecheck": { "status": "PASS", "detail": "exit 0, no diagnostics, ~11.7s" },
+    "test": { "status": "PASS", "detail": "tests 6655 / pass 6651 / fail 0 / skipped 4, 269.6s" },
+    "verdict": "基线全绿"
+  },
+  "workspace": {
+    "measured_0252": "他人 29 项未提交（src/client/**、src/core/analyzer.ts 等），我的写作用域全空",
+    "measured_0310": "他人 36~37 项（含未跟踪 src/ui/conflict-groups.ts / .test.ts）",
+    "measured_0327": "他人 45 项；我的 12 个文件 git status 计数 0",
+    "measured_0355": "他人 45 项；我 13 次提交涉及 12 个文件，全部干净",
+    "note": "同树第二会话持续推进；本轮 13 个提交全部按显式文件名 add，逐次 git show --stat 核对无夹带"
+  },
+  "commits": [
+    { "id": "S1", "sha": "b6763165", "detail": "5 个测试文件 +478/-0；仅新增测试，生产代码 0 改动" },
+    { "id": "S2", "sha": "a150bc69", "detail": "4 文件 +262/-33（write-gates +47/-13、index +12/-11、actions +9/-9、write-gates.test +194）" },
+    { "id": "S4", "sha": "9aa1272c", "detail": "tech-debt.md +1/-1" },
+    { "id": "S3", "sha": "9ae0dedf", "detail": "src/ui/i18n.ts +4/-4" },
+    { "id": "S3-fix", "sha": "ebe8d93f", "detail": "i18n.test +26（i18n-09 回落链，审计 A3-1）" },
+    { "id": "S2/S4-fix", "sha": "e814bca3", "detail": "write-gates.test +14/-1、tech-debt +1/-1（A2-4/A2-5）" },
+    { "id": "S3-note", "sha": "0fa39438", "detail": "i18n.test +4（同步窗口约束注释）" },
+    { "id": "S1-fix", "sha": "31b8522f", "detail": "extras.test +14/-1、path-mapping.test +11（A1-1..A1-4）" },
+    { "id": "S1-nit", "sha": "131d9a77", "detail": "path-mapping.test +1/-1（:60 → :60-61）" },
+    { "id": "S2-adv", "sha": "9bdbd644", "detail": "write-gates +23/-7、write-gates.test +25（ADV-2 惰性）" },
+    { "id": "S3-adv", "sha": "8eec4258", "detail": "i18n.test +21（i18n-10 复数 Number 语义）" },
+    { "id": "S1-adv", "sha": "2566461b", "detail": "access-mode.test +19、conflict-decisions.test +27、extras.test +23（断言强度）" },
+    { "id": "S1-dedup", "sha": "5eafac86", "detail": "access-mode.test -1、conflict-decisions.test -1（A1-5 去重）" }
+  ],
+  "audits": [
+    { "id": "audit-1", "scope": "S1 首版", "verdict": "PASS", "evidence": "13/13；13 条标题逐字各一次；47 runs / 40 变异 / 36 捕获", "findings": [
+      { "id": "A1-1", "severity": "minor", "status": "fixed" }, { "id": "A1-2", "severity": "minor", "status": "fixed" },
+      { "id": "A1-3", "severity": "minor", "status": "fixed" }, { "id": "A1-4", "severity": "minor", "status": "fixed" }
+    ] },
+    { "id": "audit-2", "scope": "S2+S4", "verdict": "PASS", "evidence": "B1 43/B2 127/B3 exit 1/B4 8/B5 typecheck×2+build exit 0/B6 8 条文案字节级 + 11 例运行时全 SAME/B7 5；棘轮 3 pass、index.ts 1473≤1478；agents 预算 28631/28672", "findings": [
+      { "id": "A2-1", "severity": "major", "status": "fixed-in-plan" },
+      { "id": "A2-2", "severity": "info", "status": "reversed-by-adversarial", "what": "原判「急性全读与惰性结论相同、无新抛出路径」被 ADV-2 证伪 ⇒ 9bdbd644 改回逐根惰性" },
+      { "id": "A2-3", "severity": "minor", "status": "deferred" },
+      { "id": "A2-4", "severity": "minor", "status": "fixed" },
+      { "id": "A2-5", "severity": "major", "status": "fixed" },
+      { "id": "A2-6", "severity": "info", "status": "no-action" }
+    ] },
+    { "id": "audit-3", "scope": "S3", "verdict": "PASS", "evidence": "6648/6648 新旧输出一致；uiZh/uiEn 各 554 键键集相同", "findings": [
+      { "id": "A3-1", "severity": "minor", "status": "fixed" }, { "id": "A3-2", "severity": "info", "status": "no-action" },
+      { "id": "A3-3", "severity": "info", "status": "deferred" }, { "id": "A3-4", "severity": "info", "status": "deferred" }
+    ] },
+    { "id": "audit-2-recheck", "scope": "e814bca3", "verdict": "PASS" },
+    { "id": "audit-3-recheck", "scope": "ebe8d93f", "verdict": "PASS" },
+    { "id": "audit-1-recheck", "scope": "31b8522f", "verdict": "PASS", "findings": [{ "id": "A1R-1", "severity": "nit", "status": "fixed" }] },
+    { "id": "audit-3-recheck-2", "scope": "0fa39438", "verdict": "PASS" },
+    { "id": "audit-2-recheck-2", "scope": "9bdbd644", "verdict": "PASS", "evidence": "43 组根序新旧逐字节等价（index 43/43、classify 43/43、checkWriteGates 18/18）；fs 探针：脏根 0 触碰、死 UNC 0.2 ms/0 触碰（急性 7 次）；eager 变异只红惰性那条", "findings": [
+      { "id": "A4-1", "severity": "info", "status": "accepted-as-is", "what": "report===undefined 的 continue 是「跳过该根」；今天不可达（map 恒长度 1）" },
+      { "id": "A4-2", "severity": "info", "status": "residual-risk", "what": "doctor 急性多根读取的「全根齐全」契约无仓库内断言（web.test.ts:1020 用 safeMode: [] 桩）" }
+    ] },
+    { "id": "audit-3-recheck-3", "scope": "8eec4258", "verdict": "PASS", "evidence": "只 i18n-10 红（1.5/-1.5/'1.5' 三条承重）；两条数学等价改写 10/10 绿 ⇒ 未过度钉住；parseFloat 变体存活", "findings": [
+      { "id": "A3-5", "severity": "info", "status": "accepted", "what": "form.trim() 无断言覆盖（模板段无空白）" },
+      { "id": "A3-6", "severity": "info", "status": "accepted", "what": "parseFloat 变体存活；要锁需加 '1 file' 用例" },
+      { "id": "A3-7", "severity": "info", "status": "residual-risk", "what": "宽松字符串口径（'1.0'/' 1 '）只写在测试注释里，生产侧无注释" }
+    ] },
+    { "id": "audit-1-recheck-2", "scope": "2566461b", "verdict": "PASS", "evidence": "M1/M2/M3 各只红目标用例且 baseline 全绿；M4 证明 bytes:'4096' 未钉参数类型（改 number 仍绿）", "findings": [
+      { "id": "A1-5", "severity": "minor", "status": "fixed", "what": "access-mode.test:51 与 :44、conflict-decisions.test:112 与 :62 重复事实 → 5eafac86 各删一条，删后 M1/M2 仍各只红目标" }
+    ] }
+  ],
+  "adversarial": {
+    "agent": "adversarial-1",
+    "families": 8,
+    "verdicts": { "OK": 6, "BREAKS": 1, "SUSPECT": 2, "NOT VERIFIED": 1 },
+    "breaks": [{ "id": "ADV-2", "status": "fixed", "what": "急性 readSafeMode(controlRoots)：脏根抛 TypeError（改前返回拒绝文案）、死 UNC 根 21057 ms（改前 2 ms）", "fix": "9bdbd644" }],
+    "suspects": [
+      { "id": "ADV-7", "status": "fixed", "what": "S1 断言强度四条变异存活 ⇒ 2566461b + 8eec4258" },
+      { "id": "ADV-8", "status": "out-of-scope", "what": "既有：src/core 下 4 个 spawn-only harness import 即写盘/exit(2)，且随 npm 包发布（files 含 src）" }
+    ],
+    "not_verified": [{ "id": "ADV-3", "why": "Windows 提权令牌 + 所有者身份下 chmod 000 / icacls deny 都不产生读失败；只验到结构不可读 → unknown" }]
+  },
+  "changes": [
+    { "id": "C1", "step": "S1", "status": "signed-off", "owner": "impl-core-tests", "verdict": "PASS；5 文件 15 条；审计 2 轮 + 对抗 1 轮" },
+    { "id": "C2", "step": "S2", "status": "signed-off", "owner": "impl-safe-mode", "verdict": "PASS；审计 3 轮（A2-2 被对抗证伪后改回惰性）" },
+    { "id": "C3", "step": "S3", "status": "signed-off", "owner": "impl-i18n-types", "verdict": "PASS；62048 组新旧差分零差异" },
+    { "id": "D", "step": "S4", "status": "signed-off", "owner": "impl-safe-mode", "verdict": "PASS（#25 未关闭，只追加阻断说明）" }
+  ],
+  "deviations": [
+    { "id": "DV-1", "source": "impl-safe-mode", "what": "判定顺序为「按根序首个非 clear」而非 brief 的「unknown 全局优先」", "captain_ruling": "采纳执行者，测试两向钉住" },
+    { "id": "DV-2", "source": "impl-core-tests", "what": "A2-6 的「adapter 非 extras → false」按函数事实拆开", "captain_ruling": "采纳，计划措辞更正" },
+    { "id": "DV-3", "source": "impl-safe-mode", "what": "D1「不含已完成」子项原本 FAIL（文档改前已含该字样）", "captain_ruling": "判据收窄为追加段 + 状态列" },
+    { "id": "DV-4", "source": "impl-core-tests", "what": "注释指针只有一处（path-mapping.test.ts:37）", "captain_ruling": "采纳实测" },
+    { "id": "DV-5", "source": "impl-i18n-types", "what": "「2.5 承重」前提不成立（parseInt('2.5')=2 仍落 other）", "captain_ruling": "保留作口径钉，报告如实写" }
+  ],
+  "captain_verification": {
+    "commit": "5eafac86",
+    "worktree": ".tmp/verify/wt（detached 5eafac86 + node_modules junction；不含他人未提交 WIP；验证后已 worktree remove 并删 junction）",
+    "typecheck": "exit 0",
+    "typecheck_tests": "exit 0",
+    "npm_test": "tests 6692 / pass 6688 / fail 0 / skipped 4 / duration 216.7 s / exit 0",
+    "build": "exit 0（TEMP/TMP = .tmp/buildtmp）",
+    "bundle_selfcontained": "tests 1 / pass 1 / fail 0"
+  },
+  "members": [
+    { "name": "impl-core-tests", "scope": ["src/core/*.test.ts ×5"], "status": "done" },
+    { "name": "impl-safe-mode", "scope": ["src/cli/{write-gates,index,actions}.ts", "src/cli/write-gates.test.ts", "docs/known-issues/tech-debt.md"], "status": "done" },
+    { "name": "impl-i18n-types", "scope": ["src/ui/i18n.{ts,test.ts}"], "status": "done" },
+    { "name": "audit-1", "scope": ["read-only S1"], "status": "done" },
+    { "name": "audit-2", "scope": ["read-only S2+S4"], "status": "done" },
+    { "name": "audit-3", "scope": ["read-only S3"], "status": "done" },
+    { "name": "adversarial-1", "scope": ["read-only 四笔改动"], "status": "done" },
+    { "name": "redteam-1", "scope": ["read-only plan"], "status": "done" }
+  ],
+  "escalations": [],
+  "next": "已签收：交付按项报告 + 收尾三行（已验证 / 未验证 / 基线差异）"
+}

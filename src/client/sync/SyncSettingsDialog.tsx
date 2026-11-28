@@ -18,8 +18,11 @@
  * 约定同其余渲染段（t42）：只接收「渲染所需的数据 + 回调」；React 状态、副作用与网络调用
  * 仍在 SyncPanel（单一状态源），可测纯逻辑在 src/ui/sync-settings-view.ts。
  *
- * P0-3：逐会话勾选仍是**同一个 Modal 内的视图切换**（不嵌套第二个 Modal —— 双 overlay 会与
- * 宿主遮罩互相打架，关闭语义也会变得含糊），会话清单复用 ContentPicker。
+ * P0-3：逐会话勾选与自动应用分区仍是**同一个 Modal 内的视图切换**（不嵌套第二个 Modal —— 双 overlay
+ * 会与宿主遮罩互相打架，关闭语义也会变得含糊），会话清单复用 ContentPicker。
+ * 2026-11-28 补充：这两个子视图的内容组件**不得自带 Modal** —— 视图切换时若根元素从 `<Modal>` 换成
+ * 别的组件，Radix 会整棵重挂并重播遮罩/卡片入场动画，观感是「先关掉设置弹窗、再开一个」（用户反馈
+ * 「打开自动应用分区时闪一下」）。子视图只产出 `Modal.Body` + `Modal.Footer`。
  */
 import { useEffect, useId, useState } from 'react'
 import type { ChangeEvent } from 'react'
@@ -102,10 +105,13 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
   const [tab, setTab] = useState<SyncSettingsTab>('content')
   /** 内容页内的三个视图：分区目录 / 会话逐项勾选 / 自动应用分区（同一 Modal，不嵌套第二个遮罩） */
   const [view, setView] = useState<'sections' | 'sessions' | 'autoApply'>('sections')
+  /** 自动应用分区写盘在途（picker 上报）：外壳 Modal 据此 busy，Esc / 遮罩不再关闭 */
+  const [autoApplyPending, setAutoApplyPending] = useState(false)
   useEffect(() => {
     if (!open) {
       setTab('content')
       setView('sections')
+      setAutoApplyPending(false)
       return
     }
     if (initialTab !== undefined) setTab(initialTab)
@@ -126,38 +132,52 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
 
   // 自动应用分区（2026-11-28）：白名单取代了原来的「按风险等级两档」下拉。
   // `autoApplySections === undefined` = 还没设置过（宿主仍按 autoApplyTier 分流）；界面按「若现在
-  // 保存当前候选面会生效的集合」显示摘要，picker 里另有一行明说这件事 —— 绝不把 undefined 当 `[]`
+  // 保存当前候选面会生效的集合」显示摘要 —— 绝不把 undefined 当 `[]`
   // （前者=宿主按风险等级自动，后者=一个都不自动，两种语义不能合并）。
   const autoApplyView = autosyncEffectiveOptions(settings.autosync)
 
+  /**
+   * 回上一层（sections 之外的两级视图：Esc / 遮罩 / X / 「取消」一律回上一层，不直接关整个弹窗）。
+   *
+   * 三个视图共用**同一个** Modal（2026-11-28 用户反馈：点「自动应用分区」会先关掉设置弹窗再开一个，
+   * 中间闪一下）。根因是视图各自渲染 Modal：切换时根元素类型变了 ⇒ Radix 的 Portal / 遮罩 / 卡片
+   * 整棵 unmount → remount，遮罩淡入与卡片入场动画各重播一次。**每个分支的根元素必须仍是 `<Modal>`**
+   * （同一个组件类型才会被 React 复用），内容组件只许产出 `Modal.Body` / `Modal.Footer`。
+   */
+  const back = (): void => { setView('sections') }
+
   if (view === 'autoApply') {
     return (
-      <AutoApplyPickerDialog
-        t={t}
-        sectionName={sectionName}
-        catalog={catalog}
-        selectedSyncSections={sections}
-        open={open}
-        autoApplySections={autoApplyView.autoApplySections}
-        autoApplyTier={autoApplyView.autoApplyTier}
-        onSave={async (next) => {
-          const ok = await onUpdateAutosyncOptions({ autoApplySections: next })
-          // 只有真的写盘成功才退回上一层：失败留在 picker 里内联报错（不静默吞掉）
-          if (ok) setView('sections')
-          return ok
-        }}
-        onCancel={() => { setView('sections') }}
-      />
+      <Modal open={open} onClose={back} title={t('autosync.autoApplyPickerTitle')} wide busy={autoApplyPending}>
+        <Modal.Header title={t('autosync.autoApplyPickerTitle')} closeLabel={t('common.close')} onClose={back} />
+        <AutoApplyPickerDialog
+          t={t}
+          sectionName={sectionName}
+          catalog={catalog}
+          selectedSyncSections={sections}
+          open={open}
+          autoApplySections={autoApplyView.autoApplySections}
+          autoApplyTier={autoApplyView.autoApplyTier}
+          onPendingChange={setAutoApplyPending}
+          onSave={async (next) => {
+            const ok = await onUpdateAutosyncOptions({ autoApplySections: next })
+            // 只有真的写盘成功才退回上一层：失败留在 picker 里内联报错（不静默吞掉）
+            if (ok) back()
+            return ok
+          }}
+          onCancel={back}
+        />
+      </Modal>
     )
   }
 
   if (view === 'sessions') {
     return (
-      <Modal open={open} onClose={() => { setView('sections') }} title={t('mode.sessionsPickTitle')} wide>
+      <Modal open={open} onClose={back} title={t('mode.sessionsPickTitle')} wide>
         <Modal.Header
           title={t('mode.sessionsPickTitle')}
           closeLabel={t('common.close')}
-          onClose={() => { setView('sections') }}
+          onClose={back}
         />
         <Modal.Body scroll style={{ maxHeight: '66vh' }}>
           {sessionFailed && <span className={css.hint}>{cmT('picker.unitsUnavailable')}</span>}
@@ -177,7 +197,7 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
           )}
         </Modal.Body>
         <Modal.Footer>
-          <Button onClick={() => { setView('sections') }}>{t('mode.pickerBack')}</Button>
+          <Button onClick={back}>{t('mode.pickerBack')}</Button>
           <Button variant="primary" onClick={onClose}>{t('mode.pickerDone')}</Button>
         </Modal.Footer>
       </Modal>

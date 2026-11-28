@@ -70,9 +70,13 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   Auto-apply scope is no longer a two-option dropdown ("low-risk sections only" / "include plugins and MCP"): opening "Auto-apply sections" now lets you check sections one by one — each row carries its low or medium risk label, sections not allowed under "Sync content" are greyed out and say to check that section first, and select-all / select-none are one click. Checking nothing means every remote change waits for you to merge by hand, and until you save a whitelist the old risk tier still decides.
 - 导入的「预览与决策」不再把所有冲突平铺成一长列：按所属分区分组，每组可折叠（默认展开），组头带该组条数、有未决项时再标出未决数，危险组（会改启动行为或带可执行脚本的目标）另有两个一键按钮「本组全部保留当前 / 本组全部使用备份」；「包含可执行文件」单独成组排在最后。
   The import preview-and-decide step no longer flattens every conflict into one long column: items are grouped by their section, each group can be collapsed (expanded by default), each group header carries the group's item count and, while anything is still undecided, the undecided count; the risky group (targets that change boot behavior or carry executable scripts) also carries two one-click buttons, "Keep current in group" and "Use backup in group", and "Includes executable files" stays its own group at the end.
+- 同步设置里的常驻解释文字收掉：「失败时整体回滚」那一段整块说明与「自动应用分区」里的两段白名单说明不再占版面，界面只留能改变决定的部分；手动「一键同步」始终整体回滚这条边界改为悬停在开关标签上可读，自动应用分区弹窗只保留一句范围摘要与每行的状态。
+  Standing explainer paragraphs in sync settings are gone: the block under "Roll back on failure" and the two whitelist paragraphs inside "Auto-apply sections" no longer take up space, so only what changes a decision stays on screen; the "manual sync always rolls back as a whole" boundary is now readable by hovering the switch label, and the auto-apply dialog keeps just one scope summary plus each row's state.
 
 ### 🐛 修复 · Fixed
 
+- 点「自动应用分区」不再先关掉设置弹窗再开一个新的：分区目录、会话逐项勾选与自动应用分区现在共用同一个弹窗，切换只换内容，遮罩与卡片的入场动画不再重播，也就不再闪一下。
+  Opening "Auto-apply sections" no longer closes the settings dialog and opens another one: the section list, per-session picking and auto-apply now share a single dialog, so switching only swaps its content — the overlay and card no longer replay their entrance animation, and the flicker is gone.
 - 备份里大小写写法不同的启动配置文件（例如 `Settings.JSON`）不再被当作普通文件直接覆盖：它落到本机就是同一份启动配置，照常进决策页要求逐项选「保留当前 / 使用备份」。
   A boot config file whose name differs only in letter case (say `Settings.JSON`) is no longer treated as an ordinary file and overwritten outright: on this machine it lands as the same boot config, so it still goes to the decision page and asks keep-current or use-backup item by item.
 - 导入时没有真正写入的条目不再显示成「已应用」：结果里标为告警，缺口清单只说「未写入，需在决策页逐项选择」，不再声称已按原样写入或需要重启。

@@ -1,0 +1,18 @@
+{
+  "slug": "2026-11-28-sync-attachments",
+  "phase": "REDTEAM",
+  "rounds": { "redteam": 0, "audit": 0, "adversarial": 0 },
+  "plan": "docs/plans/2026-11-28-sync-attachments.md",
+  "issue": 159,
+  "discuss": {
+    "scope": "sync + scheduled-backup（离线 CLI 不动）",
+    "size": "不设硬上限；>100MiB/单元 或 >500MiB/次 告警；预览显体积"
+  },
+  "findings": [],
+  "members": [],
+  "escalations": [],
+  "notes": [
+    "issue #159 已回复（comment 7243651962），标签 enhancement+needs-info+sync+backup，未进台账（needs-info 不记账）",
+    "老客户端读含 attachments 的 manifest 会抛 layoutManifestSectionUnsupported → 破契约点，MINOR 0.14.0"
+  ]
+}

@@ -234,8 +234,8 @@ export function AutosyncCard({ t, uiT, settings, busy, pendingMerge, autoApplyOp
               />
             </span>
           </div>
-          {/* AC2-3：开关本身只影响自动同步一轮；手动「一键同步」始终整体回滚 —— 这条边界必须写在可见位置上 */}
-          <span className={css.hint}>{t('autosync.rollbackOnErrorHint')}</span>
+          {/* AC2-3 的边界（手动「一键同步」始终整体回滚）挂在上面那个开关标签的 `title` 里：
+              常驻说明文字不占版面，悬停仍可读到（DESIGN.md §7：说明只有 title 与「此刻必须看到」两种承载体）。 */}
           <div className={css.settingsRow}>
             <span className={css.settingsRowMain}>
               <span className={css.settingsRowLabel} title={t('autosync.conflictPolicyHint')}>{t('autosync.conflictPolicy')}</span>
