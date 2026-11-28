@@ -14,9 +14,10 @@
  *   可执行面（脚本 / 启动配置 / 带 scripts 的插件清单）混在中间，既不显眼也没有自己的操作位。
  * - 现按分区聚合（定序见 `src/ui/conflict-groups.ts`：applyOrder 分区 → unknown → danger 固定最后），
  *   组头 = 分区名 + 计数 + 折叠开关，**默认全部展开**；可执行面组标题「包含可执行文件」。
- * - 危险组的组内批量只作用于本组（`collector.resolveMany`），顶部整批显式带
- *   `{ includePerItem: true }` 才覆盖危险项 —— 两档作用面文案各自带范围，避免读成同一个动作。
- * - 其它分区组不给组内批量按钮：5 组 ×2 个按钮会成为噪声，逐项选边才是这些分区的主路径。
+ * - 每个分区组头都带「本组全部保留当前配置 / 本组全部使用备份配置」两枚按钮，只作用于本组
+ *   （`collector.resolveMany`，写出的仍是逐项决议）；顶部整批显式带 `{ includePerItem: true }`
+ *   才覆盖危险项 —— 两档作用面文案各自带范围，避免读成同一个动作。危险组不再特判。
+ * - 组头一行：折叠开关（标题 + 计数 + 未决数）在左，组内批量在右、不换行；标题超宽省略。
  *
  * 注意：不提供 "Review（稍后决定）" 选项——Review 会被收集器计为
  * unresolved，导致「下一步」永远禁用（死路）。要么决策，要么不进入本步。
@@ -189,28 +190,28 @@ export function ConflictList({ collector, t, onChanged }: ConflictListProps) {
                   <span className={css.conflictGroupPending}>{t('import.conflicts.group.pending', { count: String(pending) })}</span>
                 )}
               </button>
-              {group.danger && (
-                <div className={css.conflictGroupBulk}>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      resolveGroup(collector, group.items.map((v) => v.item.id), 'keepCurrent', setTick, onChanged)
-                    }}
-                  >
-                    {t('import.conflicts.group.keepCurrentAll')}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      resolveGroup(collector, group.items.map((v) => v.item.id), 'useImported', setTick, onChanged)
-                    }}
-                  >
-                    {t('import.conflicts.group.useImportedAll')}
-                  </Button>
-                </div>
-              )}
+              {/* 组内批量：每个分区组都有，只作用于本组（危险组不再特判）。
+                  按钮是折叠开关的兄弟节点 —— 放在 button 内部会让点击连带折叠。 */}
+              <div className={css.conflictGroupBulk}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    resolveGroup(collector, group.items.map((v) => v.item.id), 'keepCurrent', setTick, onChanged)
+                  }}
+                >
+                  {t('import.conflicts.group.keepCurrentAll')}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    resolveGroup(collector, group.items.map((v) => v.item.id), 'useImported', setTick, onChanged)
+                  }}
+                >
+                  {t('import.conflicts.group.useImportedAll')}
+                </Button>
+              </div>
             </div>
             <Collapse open={open} id={bodyId}>
               <div className={css.conflictGroupBody}>

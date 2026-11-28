@@ -81,11 +81,11 @@ export const zh = {
   'import.conflicts.keepCurrentAll': '全部保留当前配置',
   'import.conflicts.useImportedAll': '全部使用备份配置',
   // 分组（2026-11-28）：决策页按分区聚合、可折叠；可执行面单独成组并固定最后。
-  // danger 组的组内批量与顶部整批是两档作用面，文案必须各自带上范围，否则会被读成同一个动作。
+  // 每个分区组都有组内批量，与顶部整批是两档作用面，文案必须各自带上范围，否则会被读成同一个动作。
   'import.conflicts.group.danger': '包含可执行文件',
   'import.conflicts.group.unknown': '其它分区',
-  'import.conflicts.group.keepCurrentAll': '本组全部保留当前',
-  'import.conflicts.group.useImportedAll': '本组全部使用备份',
+  'import.conflicts.group.keepCurrentAll': '本组全部保留当前配置',
+  'import.conflicts.group.useImportedAll': '本组全部使用备份配置',
   'import.conflicts.group.pending': '{count} 项未决',
   'import.paths.title': '路径映射',
   'import.paths.hint': '备份中的绝对路径在目标机器可能不存在，请为每条路径指定新位置（留空将跳过该路径）。',
@@ -197,8 +197,8 @@ export const en: Record<keyof typeof zh, string> = {
   'import.conflicts.useImportedAll': 'Use all backup',
   'import.conflicts.group.danger': 'Includes executable files',
   'import.conflicts.group.unknown': 'Other sections',
-  'import.conflicts.group.keepCurrentAll': 'Keep current in group',
-  'import.conflicts.group.useImportedAll': 'Use backup in group',
+  'import.conflicts.group.keepCurrentAll': 'Keep all current in group',
+  'import.conflicts.group.useImportedAll': 'Use backup for all in group',
   'import.conflicts.group.pending': '{count} undecided',
   'import.paths.title': 'Path Mapping',
   'import.paths.hint': 'Absolute paths in the backup may not exist on this machine. Map each path to a new location (leave blank to skip).',

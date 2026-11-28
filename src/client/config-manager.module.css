@@ -4761,6 +4761,7 @@ body {
 
 .conflictGroupHead {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
@@ -4789,6 +4790,7 @@ body {
 }
 
 .conflictGroupTitle {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4813,8 +4815,10 @@ body {
 .conflictGroupBulk {
   display: flex;
   flex: none;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
 }
 
 .conflictGroupBody {

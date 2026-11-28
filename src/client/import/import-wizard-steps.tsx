@@ -406,12 +406,11 @@ export function SessionFormatDispositionField(props: {
 }
 
 /**
- * 会话逐条比对（P3）的确认页摘要 —— 只回答一句：**这次导入会覆盖掉本机多少新内容**。
- *
- * 为什么不做成「每条会话一行」的清单：确认页要让人一眼做决定，明细在下方内容选择器里
- * （每条会话项已带 verdict 标记）。这里只摆数字：比对了多少、几态各多少、会覆盖多少、
- * 包内缺哪些附件。facts=null（旧包/未选会话/适配器不提供）时**整块不渲染** ——
- * 「没比过」绝不能显示成「全部一致」。
+ * 会话逐条比对（P3）的确认页告警 —— 只保留会改变决定的告警：**这次导入会覆盖掉本机多少新内容**、
+ * 包内缺哪些附件、本机有几条读不出来。数字摘要与口径说明（比对了多少、几态各多少、抽查范围、
+ * 「导入以备份包为准」）不再展示 —— 明细在下方内容选择器里（每条会话项已带 verdict 标记）。
+ * facts=null（旧包/未选会话/适配器不提供）时**整块不渲染**；三条告警都不成立时同样返回 null
+ * （不留空 Card）——「没比过」绝不能显示成「全部一致」。
  */
 export function SessionCompareField(props: {
   facts: SessionCompareFacts | null
@@ -421,21 +420,14 @@ export function SessionCompareField(props: {
   if (facts === null || facts.compared === 0) return null
   const { counts, overwrite } = facts
   const missing = facts.attachmentsMissing
+  const overwrites = overwrite.units > 0
+  const missingAttachments = missing.length > 0
+  const unreadable = counts.unreadable > 0
+  if (!overwrites && !missingAttachments && !unreadable) return null
   return (
-    <Card className={css.optionsCard}>
-      <div className={css.groupLabel}>{t('import.sessionCompare.title')}</div>
-      <div className={css.hint}>
-        {t('import.sessionCompare.summary', {
-          compared: String(facts.compared),
-          identical: String(counts.identical),
-          packAhead: String(counts.packAhead),
-          localAhead: String(counts.localAhead),
-          diverged: String(counts.diverged),
-          fresh: String(counts.fresh),
-        })}
-      </div>
+    <>
       {/* 这句是本功能存在的理由：数字必须具体到「几条会话、几条消息」 */}
-      {overwrite.units > 0 && (
+      {overwrites && (
         <Banner kind="warn">
           {t('import.sessionCompare.overwrite', {
             units: String(overwrite.units),
@@ -443,7 +435,7 @@ export function SessionCompareField(props: {
           })}
         </Banner>
       )}
-      {missing.length > 0 && (
+      {missingAttachments && (
         <Banner kind="warn">
           {t('import.sessionCompare.attachmentsMissing', {
             count: String(missing.length),
@@ -451,18 +443,12 @@ export function SessionCompareField(props: {
           })}
         </Banner>
       )}
-      {counts.unreadable > 0 && (
+      {unreadable && (
         <div className={css.hint}>
           {t('import.sessionCompare.unreadable', { count: String(counts.unreadable) })}
         </div>
       )}
-      {facts.skipped > 0 && (
-        <div className={css.hint}>
-          {t('import.sessionCompare.sampled', { compared: String(facts.compared), skipped: String(facts.skipped) })}
-        </div>
-      )}
-      <div className={css.hint}>{t('import.sessionCompare.hint')}</div>
-    </Card>
+    </>
   )
 }
 
