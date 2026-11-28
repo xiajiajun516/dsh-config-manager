@@ -20,9 +20,9 @@
  *  - 不按 `pickLatestSessionUnits` 之类的预算反推：那份预算漏父链、也会带上被 2 GiB 闸门
  *    整单元剔除的会话；「实际入包」只能由导出产物本身证明。
  *
- * 零 node 依赖（只借 `adapters/units.ts` 的路径归一化），宿主两半都可 import。
+ * 零 node 依赖（只借 `adapters/session-units.ts` 的单元 id 规则），宿主两半都可 import。
  */
-import { toPosixRel } from '../adapters/units.ts';
+import { sessionUnitIdsOf } from '../adapters/session-units.ts';
 import type { FilesSection, SectionId } from '../schema/types.ts';
 
 /**
@@ -59,18 +59,15 @@ export function withCompanions(sectionIds: readonly SectionId[]): SectionId[] {
 }
 
 /**
- * 会话单元 id = `<projectKey>/<sessionDir>`，与 `src/adapters/sessions.ts:415-418` 的
- * `unitIdOf` 同一规则：前两段是身份，其余（jsonl / 附件 / 索引）属于同一单元。
+ * 会话单元 id 规则 = `<projectKey>/<sessionDir>`，实现只有一份：
+ * `src/adapters/session-units.ts` 的 `sessionUnitIdOf` / `sessionUnitIdsOf`
+ * （`SessionsAdapter.unitIdOf` 现在也转调它）。这里**不**再写第二份镜像 ——
+ * 两套规则一旦分叉就是「包里有会话、白名单却少一个单元」的静默缺附件。
  *
- * 为什么不能取首段：那会把同一项目的所有会话捆成一个单元；也不能取全部段：那会把一次会话
- * 的文件拆散。规则只有一条，稍后由 T3 抽到 `src/adapters/session-units.ts` 共用。
+ * 本函数额外承担的一件事是「不可信形状过滤」：快照里的分区数据来自远端/旧包，
+ * `files[].relativePath` 可能不是字符串。共享模块按类型契约直接读该字段，
+ * 守卫放在调用侧，命中即当该条目不存在（不抛）。
  */
-function sessionUnitIdOf(relativePath: string): string {
-  const normalized = toPosixRel(relativePath);
-  const parts = normalized.split('/');
-  if (parts.length < 2) return normalized;
-  return `${parts[0] ?? ''}/${parts[1] ?? ''}`;
-}
 
 /**
  * 附件白名单 = 即将入包的 sessions 分区里**实际存在的会话单元 id**（去重，按首次出现顺序）。
@@ -91,15 +88,11 @@ export function attachmentWhitelist(sessionsSection: FilesSection): string[] {
   if (typeof raw !== 'object' || raw === null) return [];
   const files = (raw as { files?: unknown }).files;
   if (!Array.isArray(files)) return [];
-  const units: string[] = [];
-  const seen = new Set<string>();
+  const relPaths: string[] = [];
   for (const entry of files as unknown[]) {
     const relativePath = (entry as { relativePath?: unknown } | null | undefined)?.relativePath;
     if (typeof relativePath !== 'string' || relativePath === '') continue;
-    const unitId = sessionUnitIdOf(relativePath);
-    if (unitId === '' || seen.has(unitId)) continue;
-    seen.add(unitId);
-    units.push(unitId);
+    relPaths.push(relativePath);
   }
-  return units;
+  return sessionUnitIdsOf(relPaths);
 }
