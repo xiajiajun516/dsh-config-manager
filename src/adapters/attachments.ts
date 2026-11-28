@@ -116,6 +116,23 @@ interface ScanCache {
 }
 let scanCache: ScanCache | null = null;
 
+/**
+ * 宿主 fs 门面的进程内身份（WeakMap 自增号）。
+ *
+ * 为什么缓存键除了 `homeDir` 还要它：同一个 `homeDir` 字符串可以配不同门面（单测的内存 fs、
+ * 宿主按分区给出的不同视图），而不同档案也可能出现同一段文本形态。把门面身份并进键，命中就只
+ * 发生在「确实是同一份物理存储」时 —— 缓存是加速器，宁可少命中，绝不能答错人。
+ */
+const fsIdentities = new WeakMap<object, number>();
+let nextFsIdentity = 0;
+function identityOf(fs: object): number {
+  const known = fsIdentities.get(fs);
+  if (known !== undefined) return known;
+  nextFsIdentity += 1;
+  fsIdentities.set(fs, nextFsIdentity);
+  return nextFsIdentity;
+}
+
 /** 预热只排期一次（见 `scheduleAttachmentRefWarmup`）：多档案/多实例共享同一进程时不叠加。 */
 let warmupScheduled = false;
 
@@ -137,6 +154,12 @@ async function scanKeyOf(ctx: HostContext, logs: readonly string[]): Promise<str
    * 它缺席时旧实现直接返回 `null` ⇒ 进程内 TTL 记忆与「mtime 未变就跳过解码」同时失效，
    * 于是**每次**预览都要重新解压整库日志（本机实测 8.7 s，用户报障「历史对话分区加载慢」）。
    * `statInfo` 是另一条可选能力，绝大多数宿主都有；两条都没有才真的没法算键。
+   *
+   * 键里**必须**带 home 维度：`logs` 是 home 相对路径，`scanCache` 却是进程级单例 ——
+   * 两套 home 下同名日志的「相对路径 + mtime + size」可以逐项相同（复制档案后尤其常见），
+   * 只按相对路径拼键会让第二个 home 直接复用第一个 home 的索引，把「谁引用哪个附件」答成
+   * 别人的（引用面会因此整分区空掉）。落盘缓存不受影响：它在 home 内的
+   * `dsh-config-manager/cache/` 下，天然按 home 隔离。
    */
   if (mtime === undefined && statInfo === undefined) return null;
   const parts: string[] = [];
@@ -159,7 +182,7 @@ async function scanKeyOf(ctx: HostContext, logs: readonly string[]): Promise<str
       parts.push(part);
     }
   }
-  return parts.join('|');
+  return `${ctx.homeDir}\u0000${String(identityOf(ctx.fs))}\u0000${parts.join('|')}`;
 }
 
 /** 测试用：清空引用面缓存。生产失效只靠 mtime 键与 TTL，不靠这里。 */

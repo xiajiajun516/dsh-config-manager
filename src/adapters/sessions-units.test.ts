@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 import * as sessionsModule from './sessions.ts';
 import { SessionsAdapter } from './sessions.ts';
 import {
-  normalizeSessionRelPath, sessionUnitIdOf, sessionUnitIdsOf, sessionUnitIdsOfSection,
+  normalizeSessionRelPath, sessionUnitIdOf, sessionUnitIdsOf,
 } from './session-units.ts';
 import { makeContext } from './test-helpers.ts';
 
@@ -104,29 +104,25 @@ test('③/④ 行为冻结：任意形状下新模块逐字等于 SessionsAdapte
   }
 });
 
-test('从分区数据反推单元（FilesSection 形状）：去重、保序、同一规则、坏形状不抛错', () => {
-  const section = {
-    version: 1 as const,
-    files: [
-      { relativePath: '--p--/sess-1/session.jsonl.zstd' },
-      { relativePath: '--p--\\sess-1\\attachments/blob.bin' }, // 同单元、另一分隔符 → 不得重复
-      { relativePath: '--p--/sess-2/session.jsonl.zstd' },
-      { relativePath: 'loose.jsonl' },
-    ],
-  };
-  assert.deepEqual(sessionUnitIdsOfSection(section), ['--p--/sess-1', '--p--/sess-2', 'loose.jsonl']);
+test('路径清单 → 单元（去重、保序、与单文件同源）', () => {
+  const relPaths = [
+    '--p--/sess-1/session.jsonl.zstd',
+    '--p--\\sess-1\\attachments/blob.bin', // 同单元、另一分隔符 → 不得重复
+    '--p--/sess-2/session.jsonl.zstd',
+    'loose.jsonl',
+    '',
+  ];
+  assert.deepEqual(sessionUnitIdsOf(relPaths), ['--p--/sess-1', '--p--/sess-2', 'loose.jsonl', '']);
 
   // 与单文件解析同源：逐个对账，禁止两套规则
-  for (const entry of section.files) {
-    assert.equal(probe.unitOf(entry.relativePath), sessionUnitIdOf(entry.relativePath));
+  for (const relPath of relPaths) {
+    assert.equal(probe.unitOf(relPath), sessionUnitIdOf(relPath));
   }
 
-  // 不可信形状 → 空数组（不猜、不抛错；降级由调用方决定）
-  assert.deepEqual(sessionUnitIdsOfSection(undefined), []);
-  assert.deepEqual(sessionUnitIdsOfSection(null), []);
-  assert.deepEqual(sessionUnitIdsOfSection({}), []);
-  assert.deepEqual(sessionUnitIdsOfSection({ files: [] }), []);
+  // 空清单 → 空数组（生产侧 `attachmentWhitelist` 的「没有会话」路径）
   assert.deepEqual(sessionUnitIdsOf([]), []);
+  // 顺序 = 首次出现，不排序
+  assert.deepEqual(sessionUnitIdsOf(['b/x/f', 'a/y/f', 'b/x/g']), ['b/x', 'a/y']);
 });
 
 test('⑤ sessions.ts 既有导出不受影响：import 仍在，真实调用仍按同一单元口径', async () => {

@@ -21,6 +21,8 @@ import {
   resetAttachmentsScanCache,
 } from './attachments.ts';
 import { SessionsAdapter } from './sessions.ts';
+import { MAX_FILE_SECTION_BYTES } from './file-collection.ts';
+import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
 import { makeContext, type MockHostContext } from './test-helpers.ts';
 import { zhMsg } from '../core/messages.ts';
 import { encodeZstdFrame, zstdAvailable } from '../utils/zstd-frame.ts';
@@ -302,5 +304,71 @@ test('A7-⑦：导出通道（不只预览）同样产出体积告警（阈值�
   );
   assert.ok(
     out.warnings.includes(zhMsg('export.attachmentsLargeTotal', { total: '20 B', limit: '12 B' })),
+  );
+});
+
+/**
+ * 生产闸门值 = 2 GiB，且与 `BUNDLE_MAX_BYTES` 同一来源（`file-collection.ts:60`）。
+ *
+ * 为什么要单钉一条：A7-⑤ 用子类把闸门压到 16 B，证明的是「剔除时怎么记 paths」；它证不了
+ * 「生产阈值本身还是 2 GiB」。少了这条，谁把 `sectionByteLimit()` 顺手改小都不会有人发现。
+ */
+class LimitProbe extends AttachmentsAdapter {
+  realLimit(): number {
+    return this.sectionByteLimit();
+  }
+}
+
+test('AUD-U2：生产闸门值 = BUNDLE_MAX_BYTES = 2 GiB（机制层用例压低的那档只是测试替身）', () => {
+  const limit = new LimitProbe().realLimit();
+  assert.equal(limit, BUNDLE_MAX_BYTES, '必须与 bundling 侧的整包上限同源');
+  assert.equal(limit, MAX_FILE_SECTION_BYTES, '必须就是基类暴露给子类的那个数');
+  assert.equal(limit, 2 * 1024 * 1024 * 1024, '真值 2 GiB（2147483648），不是 2×10^9');
+});
+
+/**
+ * 引用面缓存（`scanCache`）是**进程级单例**，键必须含 home 维度。
+ *
+ * 反例场景（档案复制后极易出现）：两套 home 下同名会话日志的 relativePath / mtime / size 完全
+ * 相同 ⇒ 键若只由相对路径拼成，第二套 home 会直接复用第一套的索引，把「谁引用哪个附件」答成
+ * 别人的（落盘缓存不受影响：它在 home 内的 `dsh-config-manager/cache/` 下，天然隔离）。
+ */
+test('引用面缓存按 home 隔离：两套 home 的同名同 mtime 日志不得串用索引', { skip: !CAPABLE }, async () => {
+  resetAttachmentsScanCache();
+  const ctxA = makeContext('linux', '/home/alice');
+  const ctxB = makeContext('linux', '/home/bob');
+  const logRel = 'sessions/proj/s1/session.jsonl';
+  const REL_B_ALT = `v1/objects/bb/${hex('b')}`;
+  const MTIME = 1_700_000_000_000;
+
+  // 两套 home 的同名日志：只有「引用了哪个附件对象」不同 —— 字节数相同（两个 id 都是 71 字符）
+  await ctxA.fs.writeFile(`attachments/${REL_A}`, Buffer.from('A'));
+  await ctxA.fs.writeFile(logRel, logFrame([ID_A]));
+  ctxA.fs.setMtime(logRel, MTIME);
+  await ctxB.fs.writeFile(`attachments/${REL_B_ALT}`, Buffer.from('B'));
+  await ctxB.fs.writeFile(logRel, logFrame([ID_B]));
+  ctxB.fs.setMtime(logRel, MTIME);
+
+  // 先证夹具本身「键的全部原料」逐项相同，否则下面的断言没有区分力
+  assert.equal(
+    (await ctxA.fs.readFile(logRel)).byteLength,
+    (await ctxB.fs.readFile(logRel)).byteLength,
+    '两条日志体积必须相同',
+  );
+  assert.equal(await ctxA.fs.mtimeMs(logRel), await ctxB.fs.mtimeMs(logRel), '两条日志 mtime 必须相同');
+
+  const options = { includeSecrets: false, includeItems: { sessions: ['sessions:proj/s1'] } };
+  const outA = await new AttachmentsAdapter().export(ctxA, options);
+  const outB = await new AttachmentsAdapter().export(ctxB, options);
+
+  assert.deepEqual(outA.data.files.map((file) => file.relativePath), [REL_A], '第一套 home 只带自己的对象');
+  assert.deepEqual(
+    outB.data.files.map((file) => file.relativePath),
+    [REL_B_ALT],
+    '第二套 home 必须自己解日志；复用第一套的索引会让它一条都留不下（引用的 id 对不上）',
+  );
+  assert.ok(
+    outB.warnings.includes(zhMsg('export.attachmentsReferenced', { count: '1', total: '1', missing: '0' })),
+    '命中数必须是第二套 home 自己的 1 个，不是第一套的',
   );
 });

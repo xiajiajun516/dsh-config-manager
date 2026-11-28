@@ -9,14 +9,21 @@
  * 所以规则只留这一份，适配器与白名单都调它。
  *
  * 规则（与 `SessionsAdapter.unitIdOf` **逐字一致**，纯函数、零 I/O）：
- *  1. 先把反斜杠归一成 `/`（Windows 盘上 relativePath 可能是 `a\b\c`）；
+ *  1. 先把反斜杠归一成 `/`（Windows 盘上 relativePath 可能是 `a\\b\\c`）；
  *  2. 段数 ≥ 2 → 取前两段；否则**原样返回归一化后的整串**（浅路径不是会话目录，但也不抛错：
  *     调用方按单元 id 聚合时它自成一个单元）。
  *
- * 注意与 `core/session-select.ts` 的 `sessionUnitIdOf` **不是**同一条规则，勿混用：那个函数的
- * 语义是「这段路径算不算一个会话目录」（段数不足或存在空段 → `null`，用于丢掉噪声文件）；
- * 本模块的语义是「这个文件归到哪个单元」（恒返回字符串，用于聚合与白名单）。会话数量筛选走前者，
- * 导出/附件白名单走后者。
+ * 只给「单个路径」与「路径清单」两级，**不提供「分区数据 → 单元列表」的包装**：形状守卫必须
+ * 留在调用侧（`sync/companion-sections.ts` 的 `attachmentWhitelist` 逐条判
+ * `typeof relativePath === 'string'`）。远端/旧包的载荷不可信，共享模块按类型契约直接读
+ * `file.relativePath` 会把「不可信数据」变成「崩溃点」。
+ *
+ * 三处同名/近名实现，勿混用：
+ *  - `core/session-select.ts` 的 `sessionUnitIdOf`：段数 < 2 或存在空段 → `null`，判「这段
+ *    路径算不算一个会话目录」（用于丢噪声文件）；
+ *  - `sync/session-tombstones.ts` 的 `sessionUnitIdOfPath` / `sessionUnitIdsOfSection`：
+ *    带 `sessions:` 前缀、< 2 段**丢弃**、还要求载荷 `version === 1`，用于墓碑对账；
+ *  - 本模块：恒返回字符串、**不带**分区前缀、浅路径保留，用于聚合与附件白名单。
  */
 import { toPosixRel } from './units.ts';
 
@@ -43,8 +50,10 @@ export function sessionUnitIdOf(relPath: string): string {
 /**
  * 相对路径清单 → 会话单元 id 列表（**按首次出现顺序去重**）。
  *
- * 输入可以是真实盘面清单（导出侧）也可以是包里声明的路径（导入/白名单侧）：每个文件都必须
- * 归到某个单元，因此这里不做「是不是会话日志」的过滤 —— 那是 `core/session-select.ts` 的职责。
+ * 入参是纯字符串清单（`string[]`），形状守卫由调用方做完再交进来 —— 生产侧唯一消费者是
+ * `src/sync/companion-sections.ts` 的 `attachmentWhitelist`（它逐条判 `typeof ... === 'string'`）。
+ * 输入可以是真实盘面清单（导出侧）也可以是包里声明的路径（导入/白名单侧）：每个文件都必须归到
+ * 某个单元，因此这里不做「是不是会话日志」的过滤 —— 那是 `core/session-select.ts` 的职责。
  */
 export function sessionUnitIdsOf(relPaths: readonly string[]): string[] {
   const units: string[] = [];
@@ -56,26 +65,4 @@ export function sessionUnitIdsOf(relPaths: readonly string[]): string[] {
     units.push(unit);
   }
   return units;
-}
-
-/**
- * `FilesSection`（及任何 `{ files: [{ relativePath }] }` 形状）的最小结构要求。
- *
- * 只声明白名单真正读的字段：附件白名单的入参可能是快照里的分区数据（远端/旧包，不可信），
- * 不该为了拿路径而要求 `data` / `contentHash` 齐全。
- */
-export interface SessionSectionPaths {
-  readonly files?: readonly { readonly relativePath: string }[];
-}
-
-/**
- * 分区数据 → 会话单元 id 列表（同一个 `sessionUnitIdOf`，不另立规则）。
- *
- * 形状不符（没有 `files` 数组）→ 空数组，绝不抛错：远端载荷不可信，白名单侧按「零单元」处理，
- * 由调用方决定降级（计划 §3 D2 的「退回整库 + 告警」由上层做，不在这里猜）。
- */
-export function sessionUnitIdsOfSection(section: SessionSectionPaths | null | undefined): string[] {
-  const files = section?.files;
-  if (!Array.isArray(files)) return [];
-  return sessionUnitIdsOf(files.map((file) => file.relativePath));
 }
