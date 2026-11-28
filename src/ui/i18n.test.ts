@@ -227,3 +227,24 @@ test('i18n-09 回落链：en 缺键回落 zh、zh 侧不回落到 en、双缺回
   assert.equal(makeUiT('zh')(missing), '__i18n_no_such_key__', '双缺时 zh 侧必须回落键名');
   assert.equal(makeUiT('en')(missing), '__i18n_no_such_key__', '双缺时 en 侧必须回落键名');
 });
+
+// 单复数按 Number 语义判定、不是 parseInt（2026-11-28，对抗测试）：i18n-06/07 只喂整数
+// （1/2/0/-1/'1'/'n/a'），而 parseInt('1.5') === 1 ⇒ 把 `const n = Number(value)` 换成
+// `parseInt(String(value), 10)` 后既有 9 条全绿。1.5 / -1.5 是承重断言（parseInt 会把它们
+// 误判成单数）；2.5、'1.5'、'1.0'、' 1 ' 钉住 Number 的既有口径（前后空白与尾零点不影响取形）。
+test('i18n-10 复数按 Number 语义判定（1.5 不落单数；parseInt 会错判）', () => {
+  // 非整数一律落 other：parseInt('1.5')=1、parseInt('-1.5')=-1 ⇒ 会误取 one
+  assert.equal(enT('report.unit.files', { n: 1.5 }), 'files', '1.5 必须是复数（parseInt 会误判成单数）');
+  assert.equal(
+    enT('report.unit.files', { n: -1.5 }),
+    'files',
+    '-1.5 绝对值不是 1，必须是复数（parseInt("-1.5") = -1 会误判成单数）',
+  );
+  assert.equal(enT('report.unit.files', { n: 2.5 }), 'files', '2.5 必须是复数');
+  assert.equal(enT('report.unit.files', { n: '1.5' }), 'files', '字符串形态同样走 Number 而非 parseInt');
+  // Math.abs(Number(v)) === 1 取 one：尾零点与前后空白都不改变数值
+  assert.equal(enT('report.unit.files', { n: 1 }), 'file', '数字 1 取单数');
+  assert.equal(enT('report.unit.files', { n: -1 }), 'file', '数字 -1 绝对值是 1，取单数');
+  assert.equal(enT('report.unit.files', { n: '1.0' }), 'file', "Number('1.0') === 1，取单数");
+  assert.equal(enT('report.unit.files', { n: ' 1 ' }), 'file', "Number(' 1 ') === 1，取单数");
+});
