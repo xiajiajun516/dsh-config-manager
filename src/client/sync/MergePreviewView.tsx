@@ -28,7 +28,7 @@ import { ErrorBanner } from '../common/ErrorBanner.tsx'
 import { redact } from '../../security/redaction.ts'
 import type { MergeApplyResponse, MergePreviewResponse, SyncApi } from './sync-api.ts'
 import {
-  mergeDecisionCounts, mergeResultView, mergeSectionRows, mergeSummaryItems,
+  companionConfirm, companionCountsOf, mergeDecisionCounts, mergePlanSplit, mergeResultView, mergeSectionRows, mergeSummaryItems,
   needsNoAncestorNotice,
 } from './merge-view.ts'
 import type { MergeBulkAction, MergeResolutionAction, MergeResolutionDraft } from './merge-view.ts'
@@ -76,9 +76,14 @@ export function MergePreviewView({
   api, t, preview, draft, result, loading, rollingBack, error, busy = false,
   sectionName, onReload, onAction, onBulk, onRollback, showTitle = true,
 }: MergePreviewViewProps) {
-  const rows = mergeSectionRows(preview)
+  // 渲染行带副行/徽章：伴随分区（内容寻址分区）非冲突时不出独立行，信息挂 sessions 行 —— 语义
+  // 全在 merge-view.ts 的 companionConfirm 里，本文件只渲染 row.subline / row.mark，既不知道
+  // 哪个分区是伴随分区，也不认识它的名字（同目录的源码级守卫按字面量钉住这件事）
+  const rows = mergeSectionRows(preview, { t })
   const summary = mergeSummaryItems(preview)
   const counts = mergeDecisionCounts(preview, draft)
+  // 摘要级标记与行内副行同源（同一个纯函数判定），此处只决定「要不要上一条横幅」
+  const companion = companionConfirm({ split: mergePlanSplit(preview), counts: companionCountsOf(preview), t })
   const anyMerged = rows.some((row) => row.canUseMerged)
   const resultView = mergeResultView(result)
 
@@ -100,6 +105,9 @@ export function MergePreviewView({
           </div>
         ))}
       </div>
+
+      {/* 伴随分区待裁决：摘要级标记（与 sessions 行徽章、独立可裁决行三处指向同一件事） */}
+      {companion.banner !== '' && <Banner kind="warn">{companion.banner}</Banner>}
 
       {preview !== null && needsNoAncestorNotice(preview) && <Banner kind="warn">{t('merge.noAncestor')}</Banner>}
 
@@ -155,6 +163,7 @@ export function MergePreviewView({
                   <div className={css.mergeSectionHead}>
                     <span className={css.mergeSectionName}>{sectionName(row.id)}</span>
                     <Badge kind={row.tone}>{t(row.decisionKey)}</Badge>
+                    {row.mark !== undefined && <Badge kind="warn">{row.mark}</Badge>}
                     <span className={css.statusSpacer} />
                     {row.conflictCount > 0 && (
                       <span className={css.mergeMeta}>{t('merge.conflictCount', { n: String(row.conflictCount) })}</span>
@@ -162,6 +171,7 @@ export function MergePreviewView({
                     {row.autoMerged !== null && row.autoMerged > 0 && (
                       <span className={css.mergeMeta}>{t('merge.autoMergedCount', { n: String(row.autoMerged) })}</span>
                     )}
+                    {row.subline !== undefined && <span className={css.mergeMeta}>{row.subline}</span>}
                   </div>
 
                   <div className={css.mergeActions} role="group" aria-label={sectionName(row.id)}>

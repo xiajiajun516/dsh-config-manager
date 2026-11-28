@@ -613,6 +613,27 @@ export interface MergePreviewConflict {
   ancestorPreview: string;
 }
 
+/**
+ * 伴随分区（内容寻址分区，当前只有附件）的对象计数 —— **可选前向字段**。
+ *
+ * 为什么不复用 `autoMerged`：那个数是「自动合并并入的变更点个数」，附件要报的是
+ * 「这次会往本机写几个对象」，两者口径不同，混用等于编数字。而且写进去的对象分成两路：
+ * 随所选会话带入的（`selected`）与并集从对端带进来、本机会话并不引用的（`union`）——
+ * 计划 D7 要求这两句分开报，且 `union` 为 0 时不出现。
+ *
+ * 每个字段缺省 = 未知：界面此时只说状态、不编数字（见 `merge-view.ts` 的 `companionCountsOf`）。
+ */
+export interface MergePreviewCompanionCounts {
+  /** 随所选会话写入的对象数（本机会话白名单内的引用） */
+  selected: number;
+  /** 并集带入的对端对象数（不被本机会话引用） */
+  union: number;
+  /** 被剔除 / 未入包的对象数（可选；缺省时界面不报这一句） */
+  dropped?: number;
+  /** 载荷体积（字节，可选） */
+  sizeBytes?: number;
+}
+
 /** 单个分区的合并预览。 */
 export interface MergePreviewSection {
   id: SectionId;
@@ -621,6 +642,8 @@ export interface MergePreviewSection {
   autoMerged?: number;
   conflictCount: number;
   conflicts: MergePreviewConflict[];
+  /** 伴随分区的对象计数（宿主当前不回传 ⇒ 缺省；界面只说状态，不编数字） */
+  companionCounts?: MergePreviewCompanionCounts;
 }
 
 /** 预览摘要（可自动应用 / 待裁决 / 冲突条目 / 无变化）。 */

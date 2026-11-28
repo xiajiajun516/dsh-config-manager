@@ -158,7 +158,8 @@ export function MergeModal({
     }
   }
 
-  const rows = mergeSectionRows(preview)
+  // 传 t 才拿得到副行/徽章（伴随分区非冲突时不出独立行，信息挂 sessions 行 —— 判定在 merge-view.ts）
+  const rows = mergeSectionRows(preview, { t })
   const counts = mergeDecisionCounts(preview, draft)
   // issue #106：门控必须把裁决草稿算进来，否则「0 可自动应用 + 全是冲突」时裁决完也点不动
   const applicable = hasApplicableSections(preview, draft)

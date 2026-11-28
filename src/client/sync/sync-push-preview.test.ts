@@ -29,8 +29,8 @@ test('pushPreviewView: ok 预览 → 分区行 + 变更计数 + 远端快照数�
   const view = pushPreviewView(okPreview(), t);
   assert.ok(view !== null && view.ok);
   assert.equal(view.rows.length, 2);
-  assert.deepEqual(view.rows[0], { section: 'settings', count: 12, changed: true });
-  assert.deepEqual(view.rows[1], { section: 'prompts', count: 0, changed: false });
+  assert.deepEqual(view.rows[0], { section: 'settings', count: 12, changed: true, sizeBytes: null, sizeText: '' });
+  assert.deepEqual(view.rows[1], { section: 'prompts', count: 0, changed: false, sizeBytes: null, sizeText: '' });
   assert.equal(view.changedCount, 1, '只有一个分区有变化');
   assert.equal(view.remoteSnapshotCount, 3);
   assert.equal(view.error, null);

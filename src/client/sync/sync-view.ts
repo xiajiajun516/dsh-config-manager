@@ -12,6 +12,7 @@ import { sectionMetaOf, type SectionRiskTier } from '../../schema/section-regist
 import { redact } from '../../security/redaction.ts';
 import type { PullChange, SyncPullReport, SyncPushPreview, SyncPushReport } from '../../sync/sync-engine.ts';
 import { DEFAULT_CATEGORIES } from '../../ui/export-flow.ts';
+import { formatBytes } from '../../ui/report.ts';
 import { EXPORT_GROUPS, type ExportGroup } from '../../ui/types.ts';
 import type {
   ApplyItemsResponse, AutosyncInterval, AutosyncStatusResponse, GithubPollResponse, SyncConfirmItem, SyncSelectionPayload,
@@ -696,11 +697,38 @@ export function pushReportView(
 
 /* ------------------------------------------------ P0-② push 前只读预览渲染模型 */
 
+/**
+ * 体积可见阈值（字节）—— 单分区 / 合计。
+ *
+ * 权威常量在 `src/adapters/attachments.ts`（`ATTACHMENT_WARN_UNIT_BYTES` / `ATTACHMENT_WARN_TOTAL_BYTES`），
+ * 但那个模块必带 node fs ⇒ 客户端只能镜像数值。漂移由
+ * `sync-push-preview-size.test.ts` 直接 import adapter 常量逐值比对钉住（改了忘同步 = 测试红）。
+ * 语义与 T4 的导出侧告警一致：**只告警不阻断**（大附件照推，用户自己决定要不要先清理）。
+ */
+export const PUSH_PREVIEW_WARN_UNIT_BYTES = 100 * 1024 * 1024;
+export const PUSH_PREVIEW_WARN_TOTAL_BYTES = 500 * 1024 * 1024;
+
+/** 推送预览的分区行（体积口径 = 引擎算的**白名单载荷**字节，不是全库）。 */
+export interface PushPreviewRow {
+  /** 分区 id 来自宿主 SyncPushPreviewSection.section（SectionId）——写 string 会让渲染侧被迫转型 */
+  section: SectionId;
+  count: number;
+  changed: boolean;
+  /** 载荷字节；`null` = 宿主没给（老宿主 / 该分区算不出）—— **不是 0** */
+  sizeBytes: number | null;
+  /**
+   * 人类可读体积；`sizeBytes` 为 `null` 时为 ''（界面什么都不显示）。
+   *
+   * 空载荷是 **0 而不是「未知」**：引擎对每个分区恒给 `sizeBytes`（`sizes[id] ?? 0`），
+   * 所以「空分区」必须显示 `0 B`，「缺字段」才不显示 —— 两者不能混成一句「未知」。
+   */
+  sizeText: string;
+}
+
 export interface PushPreviewView {
   ok: boolean;
-  /** 将推送的分区行（含计数 + 是否相对基线有变化） */
-  /** 分区 id 来自宿主 SyncPushPreviewSection.section（SectionId）——写 string 会让渲染侧被迫转型 */
-  rows: { section: SectionId; count: number; changed: boolean }[];
+  /** 将推送的分区行（含计数 + 是否相对基线有变化 + 载荷体积） */
+  rows: PushPreviewRow[];
   /** 变更分区数（要展示「新增/更新 N 个分区」） */
   changedCount: number;
   /** 远端现有快照数：`undefined` = 未知（引擎读不出远端时删键），0 = 确知为空（首次推送） */
@@ -722,6 +750,13 @@ export interface PushPreviewView {
    * 响应体里，用户看到的分区数会静静变少。
    */
   hint: string;
+  /**
+   * 体积超阈值的可见告警（单分区 > 100 MiB / 合计 > 500 MiB；空数组 = 无告警）。
+   *
+   * 与 `hint` 分开：`hint` 是引擎随响应回的原文（分区导出失败、issue #91 未打包），
+   * 这里是客户端按字节数自己判的 —— 混进同一串会让「哪句是引擎说的」不成立。
+   */
+  sizeWarn: string[];
   headline: string;
   error: string | null;
 }
@@ -757,6 +792,39 @@ export function pushDoneToastKey(
   }
 }
 
+/**
+ * 体积告警（只读模型，**绝不阻断**推送）。
+ *
+ * 口径限制（issue #91）：非文件类分区的预览产物不打包，引擎给的 `sizeBytes` 只是文件类分区
+ * 的真实字节 + 其余分区的近似值 ⇒ 文案统一按「预览未打包 / 实际可能更大」措辞，
+ * **不承诺精确包体积**（同理不写「包体积」这种会被读成整包大小的词）。
+ *
+ * 合计只在「所有分区都报了字节」时判定：老宿主缺一两个分区的字节时合计只是下限，
+ * 拿它跟阈值比会把「至少超了」说成「合计超了」—— 宁可不报，也不报错。
+ */
+function pushSizeWarnings(rows: readonly PushPreviewRow[], t: UiT): string[] {
+  const warns: string[] = [];
+  for (const row of rows) {
+    if (row.sizeBytes !== null && row.sizeBytes > PUSH_PREVIEW_WARN_UNIT_BYTES) {
+      warns.push(t('sync.pushPreviewSizeUnit', {
+        section: row.section,
+        size: formatBytes(row.sizeBytes),
+        limit: formatBytes(PUSH_PREVIEW_WARN_UNIT_BYTES),
+      }));
+    }
+  }
+  if (rows.every((row) => row.sizeBytes !== null)) {
+    const total = rows.reduce((n, row) => n + (row.sizeBytes ?? 0), 0);
+    if (total > PUSH_PREVIEW_WARN_TOTAL_BYTES) {
+      warns.push(t('sync.pushPreviewSizeTotal', {
+        total: formatBytes(total),
+        limit: formatBytes(PUSH_PREVIEW_WARN_TOTAL_BYTES),
+      }));
+    }
+  }
+  return warns;
+}
+
 /** push 预览 → 渲染模型（P0-②）：列分区 + 变更计数 + 远端基线提示（count 可缺 = 未知，别折成 0）。 */
 export function pushPreviewView(preview: SyncPushPreviewView | null, t: UiT): PushPreviewView | null {
   if (preview === null) return null;
@@ -764,7 +832,7 @@ export function pushPreviewView(preview: SyncPushPreviewView | null, t: UiT): Pu
     return {
       ok: false, rows: [], changedCount: 0, remoteSnapshotCount: preview.remoteSnapshotCount,
       heldReason: null,
-      encryptedHint: '', credentialsHint: '', hint: '', headline: '',
+      encryptedHint: '', credentialsHint: '', hint: '', sizeWarn: [], headline: '',
       error: preview.message ?? t('sync.pushFailed'),
     };
   }
@@ -773,7 +841,7 @@ export function pushPreviewView(preview: SyncPushPreviewView | null, t: UiT): Pu
     return {
       ok: true, rows: [], changedCount: 0, remoteSnapshotCount: preview.remoteSnapshotCount,
       heldReason: 'conflicted',
-      encryptedHint: '', credentialsHint: '', hint: preview.message ?? '',
+      encryptedHint: '', credentialsHint: '', hint: preview.message ?? '', sizeWarn: [],
       headline: t('sync.pushAllConflicted'), error: null,
     };
   }
@@ -782,11 +850,21 @@ export function pushPreviewView(preview: SyncPushPreviewView | null, t: UiT): Pu
     return {
       ok: true, rows: [], changedCount: 0, remoteSnapshotCount: preview.remoteSnapshotCount,
       heldReason: 'unlanded',
-      encryptedHint: '', credentialsHint: '', hint: preview.message ?? '',
+      encryptedHint: '', credentialsHint: '', hint: preview.message ?? '', sizeWarn: [],
       headline: t('sync.pushAllUnlanded'), error: null,
     };
   }
-  const rows = preview.sections.map((s) => ({ section: s.section, count: s.count, changed: s.changed }));
+  const rows: PushPreviewRow[] = preview.sections.map((s) => {
+    // 缺字段 = 未知（null），不是 0：把「宿主没给」折成「0 B」等于替它编了个体积
+    const sizeBytes = typeof s.sizeBytes === 'number' && Number.isFinite(s.sizeBytes) && s.sizeBytes >= 0 ? s.sizeBytes : null;
+    return {
+      section: s.section,
+      count: s.count,
+      changed: s.changed,
+      sizeBytes,
+      sizeText: sizeBytes === null ? '' : formatBytes(sizeBytes),
+    };
+  });
   const changedCount = preview.sections.filter((s) => s.changed).length;
   return {
     ok: true,
@@ -797,6 +875,7 @@ export function pushPreviewView(preview: SyncPushPreviewView | null, t: UiT): Pu
     encryptedHint: preview.encrypted ? t('sync.pushPreviewEncrypted') : '',
     credentialsHint: preview.credentialsIncluded ? t('sync.pushPreviewCredentials') : '',
     hint: preview.message ?? '',
+    sizeWarn: pushSizeWarnings(rows, t),
     headline: t('sync.pushPreviewHeadline', {
       total: String(preview.sections.length),
       changed: String(changedCount),

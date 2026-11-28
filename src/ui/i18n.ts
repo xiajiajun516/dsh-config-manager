@@ -184,6 +184,10 @@ export const uiZh = {
   'sync.pushPreviewHeadline': '将推送 {total} 个分区（{changed} 个有变化）',
   'sync.pushPreviewEncrypted': '加密快照：载荷将整体加密，各分区相对基线的变化不可比对。',
   'sync.pushPreviewCredentials': '本次推送包含真实凭据值（已随载荷整体加密；远端只见密文）。',
+  // 体积可见告警（与 T4 的导出侧 export.attachmentsLarge* 同阈值、同「只告警不阻断」口径，
+  // 但这里是**推送预览**路径，文案必须自述「预览未打包」这一已知偏低口径，不承诺精确包体积）
+  'sync.pushPreviewSizeUnit': '分区 {section} 的预览载荷 {size}，超过单分区可见阈值 {limit}。',
+  'sync.pushPreviewSizeTotal': '本轮预览载荷合计 {total}，超过合计可见阈值 {limit}：非文件类分区的预览未打包，实际推送体积会更大。',
   'sync.pullFailed': '拉取失败',
   'sync.pullOk': '远端快照 {id} 差异预览：共 {count} 项变更',
   'sync.pullEmpty': '远端快照与本地一致（无变更）',
@@ -785,6 +789,8 @@ export const uiEn: Record<UiTextKey, string> = {
   'sync.pushPreviewHeadline': 'Will push {total} {total, plural, section|sections} ({changed} changed)',
   'sync.pushPreviewEncrypted': 'Encrypted snapshot: the payload is encrypted as a whole; per-section changes vs the baseline cannot be compared.',
   'sync.pushPreviewCredentials': 'This push includes real credential values (encrypted with the payload; the remote only ever sees ciphertext).',
+  'sync.pushPreviewSizeUnit': 'Section {section} previews at {size}, over the {limit} per-section visibility threshold.',
+  'sync.pushPreviewSizeTotal': 'This round previews {total} in total, over the {limit} visibility threshold: non-file sections are not packed for preview, so the pushed size will be larger.',
   'sync.pullFailed': 'Pull failed',
   'sync.pullOk': 'Remote snapshot {id} diff preview: {count} {count, plural, change|changes}',
   'sync.pullEmpty': 'Remote snapshot matches local (no changes)',

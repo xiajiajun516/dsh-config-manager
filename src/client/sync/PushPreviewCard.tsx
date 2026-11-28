@@ -44,6 +44,9 @@ export function PushPreviewCard({ preview, t, uiT, sectionName }: {
       {/* 引擎告警（分区导出失败已跳过 / 本地源插件未打包 ⇒ 该分区不做「无变化」断言，issue #91）：
           如实上屏 —— 否则预览的分区数会静静地少，或者某个分区永远显示「有变化」而无解释 */}
       {view.hint !== '' && <Banner kind="warn">{view.hint}</Banner>}
+      {/* 体积超阈值（单分区 > 100 MiB / 合计 > 500 MiB）只告警不阻断：大附件照推，用户自己决定要不要先清理。
+          文案由 sync-view.ts 的 pushSizeWarnings 出，渲染处不写分档 if */}
+      {view.sizeWarn.map((warn) => <Banner key={warn} kind="warn">{warn}</Banner>)}
       <Card className={css.card}>
         <div className={css.groupLabel}>{t('syncflow.pushPreviewSections')}</div>
         <div className={css.planScroll}>
@@ -52,6 +55,8 @@ export function PushPreviewCard({ preview, t, uiT, sectionName }: {
               <li key={row.section}>
                 <Chip>{row.changed ? t('syncflow.pushChanged') : t('syncflow.pushUnchanged')}</Chip>
                 {' '}{sectionName(row.section)} · {row.count}
+                {/* 载荷体积：空载荷是 0 B（引擎恒给字节数），宿主没给才不显示 —— 两种都别写成「未知」 */}
+                {row.sizeText !== '' && <> · {row.sizeText}</>}
               </li>
             ))}
           </ul>

@@ -2,7 +2,8 @@
  * 远程合并裁决（T-ui-merge）—— **纯渲染/裁决模型**。
  *
  * 为什么单独一个文件：仓库纪律要求「React 无组件框架 ⇒ 逻辑提炼到可 node 测的纯函数」，
- * 组件（MergePreviewView.tsx）只做装配。本文件除 type-only 引用与 redact 外零依赖：
+ * 组件（MergePreviewView.tsx）只做装配。本文件只依赖三个**客户端安全**的纯模块
+ * （`security/redaction.ts` 的 redact、`ui/report.ts` 的 formatBytes、`sync-locales.ts` 的键类型）：
  * 既能直接在 node:test 里跑，也不会把宿主 node 模块带进浏览器 bundle。
  *
  * 契约来源（两条新路由，见 src/routes/sync.ts）：
@@ -19,8 +20,9 @@
  *   冲突明细行只做展示（path + reason + 三列预览），动作按钮挂在分区行上。
  */
 import { redact } from '../../security/redaction.ts'
+import { formatBytes } from '../../ui/report.ts'
 import type { SyncKey } from './sync-locales.ts'
-import type { MergeApplyResponse, MergePreviewResponse, MergePreviewSection } from './sync-api.ts'
+import type { MergeApplyResponse, MergePreviewCompanionCounts, MergePreviewResponse, MergePreviewSection } from './sync-api.ts'
 
 /** 分区级合并决策（与 src/sync/merge.ts 的 MergeDecision + 'conflict' 同口径）。 */
 export type MergeDecision = 'useRemote' | 'keepLocal' | 'merge' | 'skip' | 'conflict'
@@ -133,6 +135,16 @@ export interface MergeSectionRow {
   conflicts: MergeConflictRow[]
   /** 裁决单 id = 分区 id（分区级裁决，无复合 id） */
   resolutionId: string
+  /**
+   * 副行文本（挂在 sessions 行下面的一句话，用来承载**不单独出行的伴随分区**信息）。
+   *
+   * 为什么是一个字符串字段：计划 D7 冻结「伴随分区（内容寻址分区）非冲突时不出独立可勾行，
+   * 信息挂 sessions 行副行」，而组件不许知道哪个分区是伴随分区 —— 语义全在本文件的纯函数里，
+   * 组件只 `{row.subline}` 原样渲染。源码守卫 `merge-attachments-rowguard.test.ts` 钉住这点。
+   */
+  subline?: string
+  /** 行徽章文本（待裁决的伴随分区在 sessions 行上的可见标记；'' / 缺省 = 无徽章） */
+  mark?: string
 }
 
 /**
@@ -146,8 +158,168 @@ function sectionCanUseMerged(decision: MergeDecision): boolean {
   return decision === 'merge'
 }
 
-/** 分区列表 → 渲染行（含冲突行）。sections 为 host 回传原样，顺序保持不变。 */
-export function mergeSectionRows(preview: Pick<MergePreviewResponse, 'sections'> | null | undefined): MergeSectionRow[] {
+/* ------------------------------------------------------------------ *
+ * 伴随分区（内容寻址分区）的确认面
+ * ------------------------------------------------------------------ */
+
+/**
+ * 伴随分区的分区 id —— 权威在 `src/sync/companion-sections.ts` 的 `CONTENT_ADDRESSED_SECTIONS`。
+ *
+ * 客户端**不** import 那份值：它经 `../adapters/session-units.ts` 间接拉宿主侧模块，进浏览器
+ * bundle 就破了「`src/client/**` 只碰零依赖模块」。这里镜像一个字符串 id，镜像错了由
+ * `merge-attachments-rowguard.test.ts` 的行守卫当场抓住（行数/副行断言会全红）。
+ */
+export const COMPANION_SECTION_ID = 'attachments'
+
+/** 伴随分区的宿主分区（内容寻址分区只能随 sessions 入包 —— 见 companion-sections.ts 的 withCompanions）。 */
+const COMPANION_PARENT_ID = 'sessions'
+
+/**
+ * 引擎（applyMerge 无裁决分支）的三分流，客户端侧镜像。
+ *
+ * 为什么客户端要自己算一遍：`/sync/merge-preview` 只回 `sections` + `summary`，不回
+ * `autoApply / skipped / pendingConflicts` 这三个数组，而确认面必须知道「这个分区本轮会被写 /
+ * 不会被写 / 还要人裁决」。三个集合**互斥且穷尽**：
+ *   decision === 'skip'                     → skipped
+ *   decision === 'conflict' 或没有 merged    → pendingConflicts
+ *   其余（useRemote / keepLocal / merge）    → autoApply
+ * 「有没有 merged 载荷」在 wire 上看不见（宿主只投影 decision），但 `src/sync/merge.ts` 的
+ * 内容寻址分支保证：conflict / skip ⇔ 无 merged，useRemote / keepLocal / merge ⇔ 有 merged。
+ * 所以按 decision 判定与引擎逐条等价；不认识的 decision 由 `normalizeDecision` fail-closed
+ * 归到 conflict（进待裁决，不会被当成「会写入」）。
+ */
+export interface MergePlanSplit {
+  /** 本轮合并计划里的分区 id（宿主顺序） */
+  sections: string[]
+  /** 无需裁决即写入的分区 id */
+  autoApply: string[]
+  /** 本轮不会写任何东西的分区 id（两侧同字节 / 合并结果与本地一致） */
+  skipped: string[]
+  /** 待裁决的分区 id */
+  pendingConflicts: string[]
+}
+
+/** 预览 → 引擎同构三分流。 */
+export function mergePlanSplit(preview: Pick<MergePreviewResponse, 'sections'> | null | undefined): MergePlanSplit {
+  const split: MergePlanSplit = { sections: [], autoApply: [], skipped: [], pendingConflicts: [] }
+  for (const section of preview?.sections ?? []) {
+    const decision = normalizeDecision(section.decision)
+    split.sections.push(section.id)
+    if (decision === 'skip') split.skipped.push(section.id)
+    else if (decision === 'conflict') split.pendingConflicts.push(section.id)
+    else split.autoApply.push(section.id)
+  }
+  return split
+}
+
+/** 伴随分区的对象计数（宿主回传才有；缺省 = 未知 ⇒ 只说状态、不编数字）。 */
+export type CompanionCounts = MergePreviewCompanionCounts
+
+/**
+ * 伴随分区的确认态。
+ *
+ * - `write`  ：本轮会写（在 autoApply 里）；
+ * - `idle`   ：本轮无写入（在 skipped 里：两侧同字节 / 合并结果与本地一致）；
+ * - `absent` ：本轮计划里根本没有它（两侧都没这个分区）；
+ * - `pending`：待裁决（在 pendingConflicts 里）。
+ */
+export type CompanionConfirmState = 'write' | 'idle' | 'absent' | 'pending'
+
+/** 确认面渲染模型：**全部文案与可见性只由 `companionConfirm` 判定**，组件不再写 if。 */
+export interface CompanionConfirm {
+  state: CompanionConfirmState
+  /** sessions 行副行文本（'' = 不显示副行） */
+  subline: string
+  /** sessions 行徽章文本（'' = 无徽章） */
+  mark: string
+  /** 摘要区的可见标记（'' = 不显示；目前只有「待裁决」需要摘要级标记） */
+  banner: string
+  /** 是否要在分区列表里留一条**独立可裁决行**（只有 pending 为 true） */
+  needsDecisionRow: boolean
+}
+
+/** 取文案的最小接口（本地声明，纯函数不依赖 .tsx 侧的 Translate 类型；参数型只能逆变收窄）。 */
+export type MergeText = (key: SyncKey, params?: Record<string, string | number>) => string
+
+/**
+ * 从预览里取伴随分区的对象计数。宿主未回传 / 形状不合法 ⇒ `undefined`（界面只说状态）。
+ *
+ * 为什么允许 `undefined`：`mergePreviewSectionView` 目前只投影 id/decision/autoMerged/
+ * conflictCount/conflicts，不投影对象计数（引擎侧算得出、wire 上还没有）。界面宁可少说一句
+ * 「随所选会话写入 N 个」，也不拿 `autoMerged`（变更点数）冒充对象数 —— 两者口径不同。
+ */
+export function companionCountsOf(
+  preview: Pick<MergePreviewResponse, 'sections'> | null | undefined,
+): CompanionCounts | undefined {
+  const section = (preview?.sections ?? []).find((s) => s.id === COMPANION_SECTION_ID)
+  const counts = section?.companionCounts
+  if (counts === undefined) return undefined
+  const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
+  if (!ok(counts.selected) || !ok(counts.union)) return undefined
+  return counts
+}
+
+/**
+ * 伴随分区的 write 副行：**两句分开报数**（计划 D7）。
+ *
+ * 「随所选会话写入 N 个」+「并集带入对端 M 个（不被本机会话引用）」——
+ * M 只在 >0 时出现（对端并集为空时说「带入 0 个」纯噪音），N + M 才是一次写的对象总数。
+ * 计数缺失时只报状态（`merge.companion.write`），绝不编数字。
+ */
+function companionWriteSubline(counts: CompanionCounts | undefined, t: MergeText): string {
+  if (counts === undefined) return t('merge.companion.write')
+  const parts = [t('merge.companion.writeSelected', { n: String(counts.selected) })]
+  if (counts.union > 0) parts.push(t('merge.companion.writeUnion', { m: String(counts.union) }))
+  const dropped = counts.dropped
+  if (typeof dropped === 'number' && dropped > 0) parts.push(t('merge.companion.writeDropped', { d: String(dropped) }))
+  const size = counts.sizeBytes
+  if (typeof size === 'number' && size > 0) parts.push(t('merge.companion.writeSize', { size: formatBytes(size) }))
+  return parts.join(t('common.labelSeparator'))
+}
+
+/**
+ * **三态判定的唯一实现**（计划 D7 / A16-③）：分流 + 计数 → 确认面文案与可见性。
+ *
+ * 所有「要不要单独出行 / 副行说什么 / 摘要要不要标记」都必须经过这里；组件里再写一遍 if
+ * 就等于第二个事实源，两边迟早互相矛盾。四档里 `absent` 只在「本轮计划没有这个分区」时出现，
+ * 它与 `idle`（在计划里、但本轮不写）必须分开说：一个是「没参与」，一个是「参与但无需写入」。
+ */
+export function companionConfirm(input: {
+  split: Pick<MergePlanSplit, 'sections' | 'autoApply' | 'skipped' | 'pendingConflicts'>
+  counts?: CompanionCounts | undefined
+  t: MergeText
+}): CompanionConfirm {
+  const { split, counts, t } = input
+  const id = COMPANION_SECTION_ID
+  const silent = { subline: '', mark: '', banner: '', needsDecisionRow: false } as const
+  if (!split.sections.includes(id)) return { ...silent, state: 'absent', subline: t('merge.companion.absent') }
+  if (split.pendingConflicts.includes(id)) {
+    // 待裁决：**不**把裁决藏进 sessions 副行（藏进去等于不让用户裁决）——独立出行，
+    // 同时给 sessions 行一个徽章、给摘要区一条横幅，三处指向同一行。
+    const mark = t('merge.companion.pending')
+    return { state: 'pending', subline: '', mark, banner: mark, needsDecisionRow: true }
+  }
+  if (split.skipped.includes(id)) return { ...silent, state: 'idle', subline: t('merge.companion.idle') }
+  if (split.autoApply.includes(id)) return { ...silent, state: 'write', subline: companionWriteSubline(counts, t) }
+  // mergePlanSplit 是穷尽映射，走到这里只可能是空 sections（已被上面 absent 拦掉）
+  return { ...silent, state: 'absent', subline: t('merge.companion.absent') }
+}
+
+/** 渲染行的可选输入（缺 t = 不产出文案，行内其它字段与以前完全一致）。 */
+export interface MergeSectionRowOptions {
+  /** 文案取用；不传则不出副行/徽章（纯几何镜像仍可用） */
+  t?: MergeText
+  /** 伴随分区对象计数；缺省回落到预览自带的 `companionCounts` */
+  companionCounts?: CompanionCounts | undefined
+}
+
+/**
+ * 全量行（**含**非冲突的伴随分区行）—— 计数 / 批量裁决 / 「能不能执行」判据用，**不用于渲染**。
+ *
+ * 为什么不共用渲染入口：把非冲突的伴随分区从可勾行里拿掉之后，若连同这三个函数也拿掉，
+ * 批量「全部采用本机 / 远端」就不覆盖它了（名不副实），`applicable` 也会少算一个真会落盘的分区。
+ */
+function allSectionRows(preview: Pick<MergePreviewResponse, 'sections'> | null | undefined): MergeSectionRow[] {
   const sections = preview?.sections ?? []
   return sections.map((section: MergePreviewSection) => {
     const decision = normalizeDecision(section.decision)
@@ -170,6 +342,35 @@ export function mergeSectionRows(preview: Pick<MergePreviewResponse, 'sections'>
       canUseMerged: sectionCanUseMerged(decision),
       conflicts,
       resolutionId: section.id,
+    }
+  })
+}
+
+/**
+ * 分区列表 → **渲染行**（含冲突行）。sections 为 host 回传原样，顺序保持不变。
+ *
+ * 伴随分区（内容寻址分区）的可见性（计划 D7）：
+ * - 非冲突 ⇒ **不出独立可勾行**，信息挂在 sessions 行的 `subline` / `mark` 上（组件只渲染字段）；
+ * - 冲突   ⇒ 必须留一条独立可裁决行，否则用户没有地方裁决它。
+ * 过滤只依据分流结果（不传 t 也生效），所以「行里没有它」是稳定的；只有文案取决于 t。
+ */
+export function mergeSectionRows(
+  preview: Pick<MergePreviewResponse, 'sections'> | null | undefined,
+  opts: MergeSectionRowOptions = {},
+): MergeSectionRow[] {
+  const split = mergePlanSplit(preview)
+  const companionVisible = split.pendingConflicts.includes(COMPANION_SECTION_ID)
+  const rows = allSectionRows(preview).filter((row) => row.id !== COMPANION_SECTION_ID || companionVisible)
+  const { t } = opts
+  if (t === undefined) return rows
+  const confirm = companionConfirm({ split, counts: opts.companionCounts ?? companionCountsOf(preview), t })
+  if (confirm.subline === '' && confirm.mark === '') return rows
+  return rows.map((row) => {
+    if (row.id !== COMPANION_PARENT_ID) return row
+    return {
+      ...row,
+      ...(confirm.subline === '' ? {} : { subline: confirm.subline }),
+      ...(confirm.mark === '' ? {} : { mark: confirm.mark }),
     }
   })
 }
@@ -227,7 +428,8 @@ export function applyBulkResolution(
   bulk: MergeBulkAction,
 ): MergeResolutionDraft {
   let next: MergeResolutionDraft = { ...draft }
-  for (const row of mergeSectionRows(preview)) {
+  // 批量「全部…」覆盖**全量**分区（含不出行的伴随分区）：否则按钮写着「全部」却漏掉一个真会落盘的分区
+  for (const row of allSectionRows(preview)) {
     if (bulk === 'leavePending') {
       // 需要裁决的分区**移出草稿**（不是写 skip）：不进请求体 = 本次不应用、下次仍出现
       if (row.needsDecision) {
@@ -279,7 +481,8 @@ export function mergeDecisionCounts(
   let decided = 0
   let conflictItems = 0
   let applicable = 0
-  for (const row of mergeSectionRows(preview)) {
+  // 数字按**全量**分区算：不出行的伴随分区照样会落盘，少算一个就成了谎报
+  for (const row of allSectionRows(preview)) {
     const action = draft[row.resolutionId]
     if (!row.needsDecision) {
       // 无变化的分区不会有任何写入；其余（自动应用 / 显式结论）都会落盘
@@ -324,7 +527,7 @@ export function hasApplicableSections(
   preview: Pick<MergePreviewResponse, 'sections'> | null | undefined,
   draft: MergeResolutionDraft = {},
 ): boolean {
-  return mergeSectionRows(preview).some((row) => (
+  return allSectionRows(preview).some((row) => (
     row.needsDecision
       ? decisionWillApply(row, draft[row.resolutionId])
       : row.decision !== 'skip' || decisionWillApply(row, draft[row.resolutionId])
