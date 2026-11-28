@@ -19,7 +19,7 @@
  * 失败方向：会话日志读不出来 / zstd 解不开 ⇒ **退回整库 + 明确告警**（keep=null）。
  * 宁可多带 233 MB，也不静默交出一个「备份成功但图片全丢」的包。
  */
-import { FileCollectionAdapter } from './file-collection.ts';
+import { FileCollectionAdapter, formatBytes } from './file-collection.ts';
 import { listFilesDetailed } from './link-report.ts';
 import { msgOf } from '../core/messages.ts';
 import { iterateLogTextFromFile } from '../core/session-stream.ts';
@@ -32,12 +32,43 @@ import {
   saveAttachmentRefCache,
   type AttachmentRefCache,
 } from './attachment-index-cache.ts';
-import type { ExportOptions, ExportUnit, HostContext, ImportContext, PlanItem } from '../core/types.ts';
+import type {
+  ExportOptions,
+  ExportSection,
+  ExportUnit,
+  HostContext,
+  ImportContext,
+  PlanItem,
+  SectionPreview,
+} from '../core/types.ts';
 import type { FilesSection } from '../schema/types.ts';
 import { toPosixRel } from './units.ts';
 
 /** 逐批并发读日志的批大小：会话库可能有上千个日志，一次性开满会打爆 libuv 线程池。 */
 const READ_BATCH = 8;
+
+/**
+ * 单对象体积**可见性**阈值（计划 §4 D4：不设硬上限，只加可见性）。
+ *
+ * 为什么是 100 MiB：附件库里绝大多数是几十 KB 的截图，单个对象破 100 MiB 只可能是视频/大压缩包，
+ * 它会让整包体积与导出耗时明显跳一档，用户值得提前知道。
+ * 为什么不设硬闸：附件是「会话引用过的用户数据」，静默丢掉一个 200 MiB 的视频比慢更糟 ——
+ * 这里只保证「慢」是可知的。
+ */
+export const ATTACHMENT_WARN_UNIT_BYTES = 100 * 1024 * 1024;
+
+/** 附件总量可见性阈值（同 D4：只可见、不阻断）。500 MiB ≈ 常规附件库的 2 倍，超过即提示收窄范围。 */
+export const ATTACHMENT_WARN_TOTAL_BYTES = 500 * 1024 * 1024;
+
+/** 体积告警里最多列出的对象数（与闸门告警 `MAX_UNITS_PER_GATE_WARNING` 同口径，避免把报告撑爆）。 */
+const MAX_OVER_UNITS_SHOWN = 5;
+
+/** `FilesSection.files` 的字节合计（`data` 已是入包字节，零额外 I/O）。 */
+function totalFileBytes(files: readonly { data: Uint8Array }[]): number {
+  let total = 0;
+  for (const file of files) total += file.data.byteLength;
+  return total;
+}
 
 /**
  * 附件单元的短展示名：`sha256:abcd1234…`。
@@ -366,6 +397,78 @@ export class AttachmentsAdapter extends FileCollectionAdapter {
   /** 单元 = 一个附件对象（路径里那段 64 位 hex 反推出的 attachmentId）。 */
   protected override unitIdOf(relativePath: string): string {
     return attachmentIdOfRelPath(toPosixRel(relativePath)) ?? toPosixRel(relativePath);
+  }
+
+  /**
+   * 附件单元的剔除清单必须带**全部** relativePath（`ExportSection.droppedUnits[].paths`，计划 §4 D4）。
+   *
+   * 为什么只有这里要填：同一 `sha256:<hex>` 在附件库里可能折叠多条相对路径
+   * （`v1/file-objects/<sha>` 与 `v1/files/<sha>/<name>`，字节还不同），单元 id 反推不出成员；
+   * 会话/技能这类单元 id 本身就是路径前缀，再抄一遍成员没有新信息。
+   */
+  protected override droppedUnitPaths(_unitId: string, relPaths: readonly string[]): string[] {
+    return [...relPaths];
+  }
+
+  /** 单对象体积可见性阈值（生产不覆写；测试用子类压低，同 `sectionByteLimit()` 的理由）。 */
+  protected attachmentWarnUnitBytes(): number {
+    return ATTACHMENT_WARN_UNIT_BYTES;
+  }
+
+  /** 附件总量可见性阈值（同上）。 */
+  protected attachmentWarnTotalBytes(): number {
+    return ATTACHMENT_WARN_TOTAL_BYTES;
+  }
+
+  /**
+   * 体积可见性告警（D4：**不设硬上限，只让体积可见**）。
+   *
+   * 统计口径 = **将入包**的对象（`units` 来自导出产物本身），不扫全库：库里还有大量本轮不进包的
+   * 孤儿对象（没有任何会话引用），把它们算进来只会让告警失真。
+   */
+  private sizeWarnings(ctx: HostContext, units: readonly ExportUnit[], totalBytes: number): string[] {
+    const msg = msgOf(ctx);
+    const out: string[] = [];
+    const unitLimit = this.attachmentWarnUnitBytes();
+    const over = units
+      .filter((unit) => unit.sizeBytes > unitLimit)
+      .sort((a, b) => b.sizeBytes - a.sizeBytes);
+    if (over.length > 0) {
+      const shown = over
+        .slice(0, MAX_OVER_UNITS_SHOWN)
+        .map((unit) => `${unit.label} (${formatBytes(unit.sizeBytes)})`);
+      const rest = over.length - shown.length;
+      out.push(msg('export.attachmentsLargeUnit', {
+        count: String(over.length),
+        limit: formatBytes(unitLimit),
+        max: formatBytes(over[0]?.sizeBytes ?? 0),
+        detail: (rest > 0 ? [...shown, `(+ ${rest})`] : shown).join(', '),
+      }));
+    }
+    const totalLimit = this.attachmentWarnTotalBytes();
+    if (totalBytes > totalLimit) {
+      out.push(msg('export.attachmentsLargeTotal', {
+        total: formatBytes(totalBytes),
+        limit: formatBytes(totalLimit),
+      }));
+    }
+    return out;
+  }
+
+  /** 导出：补体积可见性告警（`super.export` 的单元与字节数就是入包口径，不重复读盘）。 */
+  override async export(ctx: HostContext, options: ExportOptions): Promise<ExportSection<FilesSection>> {
+    const section = await super.export(ctx, options);
+    const extra = this.sizeWarnings(ctx, this.listUnits(section), totalFileBytes(section.data.files ?? []));
+    if (extra.length === 0) return section;
+    return { ...section, warnings: [...section.warnings, ...extra] };
+  }
+
+  /** 预览：告警必须与导出逐字相同 —— 预览说的「会带多大」就是用户勾选的依据。 */
+  override async preview(ctx: HostContext, options: ExportOptions): Promise<SectionPreview<FilesSection>> {
+    const view = await super.preview(ctx, options);
+    const extra = this.sizeWarnings(ctx, view.items, view.sizeBytes);
+    if (extra.length === 0) return view;
+    return { ...view, section: { ...view.section, warnings: [...view.section.warnings, ...extra] } };
   }
 
   /**

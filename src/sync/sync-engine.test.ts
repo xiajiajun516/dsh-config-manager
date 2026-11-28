@@ -316,7 +316,9 @@ test('push: 可选分区 sessions —— 无选项时跳过并告警；带 limit
       optInSections: ['sessions'],
     } as ConstructorParameters<typeof SyncEngine>[0]);
     const limited = await optInEngine.push({ snapshotId: 'sync-sessions-b', sections: ['sessions'], sessions: { limit: 1 } });
-    assert.deepEqual(limited.sections, ['sessions']);
+    // 伴随分区契约（计划 D1）：sessions 入包 ⇒ attachments 由 `withCompanions` 追加到**末尾**；
+    // 这里按排序比较，不依赖复现顺序。
+    assert.deepEqual([...limited.sections].sort(), ['attachments', 'sessions']);
     const uploaded = transport.snapshots.get('sync-sessions-b')!;
     const files = (plainSections(uploaded.sections)['sessions'] as { files: { relativePath: string }[] }).files;
     assert.deepEqual(files.map((f) => f.relativePath), ['--p--/new/session.jsonl.zstd']);
@@ -351,7 +353,8 @@ test('P0-3: sessions.include 显式点名优先于 limit（只带我勾中的对
       sections: ['sessions'],
       sessions: { limit: 0, include: ['sessions:--p--/a'] },
     });
-    assert.deepEqual(picked.sections, ['sessions']);
+    // 同上：attachments 由 `withCompanions` 追加在末尾，按排序比较
+    assert.deepEqual([...picked.sections].sort(), ['attachments', 'sessions']);
     const files = (plainSections(transport.snapshots.get('sync-include')!.sections)['sessions'] as { files: { relativePath: string }[] }).files;
     assert.deepEqual(files.map((f) => f.relativePath), ['--p--/a/session.jsonl.zstd'], '只带被点名的对话');
 
@@ -388,7 +391,8 @@ test('pull: 可选分区 sessions —— 未开启则远端会话不进计划；
       optInSections: ['sessions'],
     } as ConstructorParameters<typeof SyncEngine>[0]);
     const pushed = await srcEngine.push({ snapshotId: 'sync-sessions-pull', sections: ['sessions'], sessions: { limit: 1 } });
-    assert.deepEqual(pushed.sections, ['sessions']);
+    // 源机快照：sessions + 派生出来的 attachments（`withCompanions` 追加在末尾）
+    assert.deepEqual([...pushed.sections].sort(), ['attachments', 'sessions']);
 
     // 目标机：默认（未开启可选分区）→ 远端会话分区不得出现在差异计划里
     const dstCtx = makeContext('win32', 'C:\\Users\\bob');
@@ -3307,6 +3311,9 @@ test('issue #78: mcp 为可选分区 —— 未放行则跳过并告警；放行
       snapshotId: 'sync-mcp-on', sections: ['mcp', 'sessions'], sessions: { limit: 1 },
     });
     assert.deepEqual(pushed.sections, ['mcp'], '只放行 mcp：sessions 即使被勾选也必须挡下');
+    // D8 边界：伴随分区按「真正进载荷的来源」派生 —— 池里只有 mcp（无 sessions）时不得出现 attachments，
+    // 否则载荷会多出一个空附件段，看起来像「放行 mcp 连带放大了附件面」。
+    assert.equal(pushed.sections.includes('attachments'), false, 'D8：mcp-only 不得派生 attachments');
     const servers = (plainSections(transport.snapshots.get('sync-mcp-on')!.sections)['mcp'] as {
       servers: { serverName: string }[];
     }).servers;
@@ -3361,7 +3368,8 @@ test('issue #78: 拉取侧 —— 只放行 mcp 时，远端快照里的 session
       now, optInSections: ['mcp', 'sessions'],
     } as ConstructorParameters<typeof SyncEngine>[0]);
     const pushed = await srcEngine.push({ snapshotId: 'sync-both', sections: ['mcp', 'sessions'], sessions: { limit: 1 } });
-    assert.deepEqual(pushed.sections.sort(), ['mcp', 'sessions'], '源机快照必须两者都在');
+    // 源机放行了 mcp + sessions ⇒ attachments 随 sessions 派生（`withCompanions` 追加在末尾，故先排序）
+    assert.deepEqual([...pushed.sections].sort(), ['attachments', 'mcp', 'sessions'], '源机快照：两者 + 派生附件都在');
 
     // 目标机：只放行 mcp（选择里没勾 sessions）→ sessions 不得出现在差异计划里
     const dstCtx = makeContext('win32', 'C:\\Users\\bob');
@@ -3375,6 +3383,8 @@ test('issue #78: 拉取侧 —— 只放行 mcp 时，远端快照里的 session
     const ids = report.changes.map((c) => c.adapter);
     assert.ok(ids.includes('mcp'), '放行的 mcp 必须在计划里: ' + ids.join(','));
     assert.ok(!ids.includes('sessions'), '未放行的 sessions 绝不能被 mcp 连带放行: ' + ids.join(','));
+    // D8 边界：池里只有 mcp（无 sessions）⇒ 伴生的 attachments 也不得出现在差异计划里
+    assert.ok(!ids.includes('attachments'), 'D8：池里没有 sessions 时附件不得被派生进计划: ' + ids.join(','));
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }

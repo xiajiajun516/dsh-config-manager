@@ -71,8 +71,13 @@ const MAX_UNITS_PER_GATE_WARNING = 5;
  */
 const EMPTY_DATA = new Uint8Array(0);
 
-/** 告警文案里的体积（人类可读；纯数值格式化，不含用户可见散文） */
-function formatBytes(bytes: number): string {
+/**
+ * 告警文案里的体积（人类可读；纯数值格式化，不含用户可见散文）。
+ *
+ * 导出给子类：attachments 的体积可见性告警（`export.attachmentsLargeUnit/Total`）必须与这里
+ * 同一套单位口径，否则同一份导出报告里会出现 "120.0 MiB" 与 "122880 KiB" 两种说法。
+ */
+export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
@@ -114,6 +119,29 @@ async function readLocalEntry(fs: ImportContext['target']['fs'], relPath: string
   } catch (error) {
     return { kind: 'error', error };
   }
+}
+
+/**
+ * 单分区字节闸门剔除的单元（`ExportSection.droppedUnits` 的元素，计划 §4 D4 / RT-53）。
+ *
+ * `paths` 只在「单元 id 反推不出成员清单」时才填 —— attachments 是唯一这样的分区：同一
+ * `sha256:<hex>` 在附件库里可能折叠 `v1/file-objects/<sha>` 与 `v1/files/<sha>/<name>` 两条
+ * 相对路径（字节还不同）。会话/技能这类单元 id 本身就是路径前缀，再抄一遍成员没有新信息。
+ */
+export interface DroppedUnit {
+  unitId: string;
+  paths?: string[];
+}
+
+/**
+ * 把闸门剔除清单挂到分区产出上（空清单原样返回，不产出空数组字段）。
+ *
+ * 为什么要有结构化字段而不是只靠告警：告警文案把单元名折叠成 "(+ N)"（`MAX_UNITS_PER_GATE_WARNING`），
+ * 机器侧（SSE 进度、同步报告）读 warnings 拿不到完整清单，用户也就没法知道「到底哪个单元没进包」。
+ */
+function withDroppedUnits<T extends object>(section: T, dropped: readonly DroppedUnit[]): T {
+  if (dropped.length === 0) return section;
+  return { ...section, droppedUnits: [...dropped] } as T;
 }
 
 export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSection> {
@@ -175,6 +203,16 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
   }
 
   /**
+   * 闸门整块剔除某单元时要写进 `droppedUnits[].paths` 的相对路径（缺省 undefined = 不填）。
+   *
+   * 钩子而不是在基类硬算：只有子类知道「单元 id ↔ 成员路径」的口径（attachments 是附件库布局，
+   * 会话/技能是路径前缀）。`relPaths` 是闸门判定时**已经分好组**的成员，零额外 I/O、零额外枚举。
+   */
+  protected droppedUnitPaths(_unitId: string, _relPaths: readonly string[]): string[] | undefined {
+    return undefined;
+  }
+
+  /**
    * `analyzeImport` 并发预读的累计驻留字节上限（超过即退回串行读）。
    *
    * 生产代码不覆写；留成受保护方法只为让测试能构造「越阈值」场景 —— 真实 32 MiB 在单测里
@@ -207,12 +245,12 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
 
   async export(ctx: HostContext, options: ExportOptions): Promise<ExportSection<FilesSection>> {
     const collected = await this.collect(ctx, options, 'content');
-    return {
+    return withDroppedUnits<ExportSection<FilesSection>>({
       sectionId: this.id,
       data: { version: 1, files: collected.entries },
       counts: { files: collected.entries.length },
       warnings: collected.warnings,
-    };
+    }, collected.droppedUnits);
   }
 
   /**
@@ -225,12 +263,12 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
   async preview(ctx: HostContext, options: ExportOptions): Promise<SectionPreview<FilesSection>> {
     const collected = await this.collect(ctx, options, 'size');
     return {
-      section: {
+      section: withDroppedUnits<ExportSection<FilesSection>>({
         sectionId: this.id,
         data: { version: 1, files: collected.entries },
         counts: { files: collected.entries.length },
         warnings: collected.warnings,
-      },
+      }, collected.droppedUnits),
       sizeBytes: collected.totalBytes,
       items: unitsFromEntries(this.id, collected.sizes, (rel) => this.unitIdOf(rel)),
       // 本趟 stat 顺带取到的时间（宿主有 statInfo 时才有）：调用方据此省掉第二趟逐文件 stat。
@@ -259,6 +297,8 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
     sizes: { relativePath: string; sizeBytes: number }[];
     totalBytes: number;
     warnings: string[];
+    /** 被闸门整块剔除的单元（`paths` 由 `droppedUnitPaths()` 决定；空 = 本趟没有剔除） */
+    droppedUnits: DroppedUnit[];
     /** size 模式 + 宿主实现 statInfo 时：本趟真正 stat 过的文件（homeDir 相对路径 → mtime） */
     statTimes: Map<string, number>;
   }> {
@@ -327,7 +367,7 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
     //    后面的单元**：一个巨型会话不该把它之后的所有内容一起带走（后面的小单元仍可能入选）。
     const limit = this.sectionByteLimit();
     let usedBytes = 0;
-    const droppedUnits: string[] = [];
+    const droppedUnits: DroppedUnit[] = [];
     const keptByRel = new Map<string, { entry: FilesSection['files'][number]; sizeBytes: number }>();
     for (const unitId of unitOrder) {
       const room = limit - usedBytes;
@@ -360,7 +400,10 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
         });
       }
       if (unitBytes > room) {
-        droppedUnits.push(unitId);
+        // 剔除粒度是**整单元**：`paths` 取该单元分组时的全部成员（不是「读到 break 为止」的那部分），
+        // 否则报告只会列出前半截文件，用户按它清理会漏。
+        const paths = this.droppedUnitPaths(unitId, (unitEntries.get(unitId) ?? []).map((member) => member.relPath));
+        droppedUnits.push(paths === undefined ? { unitId } : { unitId, paths });
         continue;
       }
       usedBytes += unitBytes;
@@ -375,7 +418,7 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
     }
     // 绝不静默：被整块剔除的单元写进告警（导出报告可见），并给出上限与实际保留量
     if (droppedUnits.length > 0) {
-      const shown = droppedUnits.slice(0, MAX_UNITS_PER_GATE_WARNING);
+      const shown = droppedUnits.slice(0, MAX_UNITS_PER_GATE_WARNING).map((unit) => unit.unitId);
       const rest = droppedUnits.length - shown.length;
       warnings.push(msgOf(ctx)('adapter.fileSectionByteLimit', {
         type: this.displayName,
@@ -387,7 +430,7 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
     }
     if (rels.length === 0) warnings.push(msgOf(ctx)('adapter.dirEmpty', { type: this.displayName }));
     warnings.push(...linkWarnings(msgOf(ctx), this.displayName, listing));
-    return { entries: files, sizes, totalBytes: usedBytes, warnings, statTimes };
+    return { entries: files, sizes, totalBytes: usedBytes, warnings, droppedUnits, statTimes };
   }
 
   /**

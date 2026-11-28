@@ -1,0 +1,306 @@
+/**
+ * attachments 的「伴随会话 / 体积可见性 / 剔除粒度」测试（计划 2026-11-28-sync-attachments，A7）。
+ *
+ * 三条判据各自独立，且都只能靠真夹具证明：
+ *  ① 白名单语义：`includeItems.sessions` 是**会话单元清单**（不是布尔）—— 空数组 ⇒ 0 对象 + 显式
+ *     告警；显式清单 ⇒ 只带「本机存在 ∩ 被清单里会话引用」的对象（「并集带入对端对象」是 T6 合并层
+ *     的语义，不该在这里实现）。
+ *  ② 体积只做**可见性**（D4）：> 100 MiB 单对象、> 500 MiB 总量各一条告警，绝不因此剔除。
+ *     体积一律由 `statInfo` 伪造、夹具只存 1 字节 —— 真造 120 MiB 会让单测吃满内存。
+ *  ③ 剔除粒度（D4 / RT-53）：2 GiB 闸门整单元剔除时 `droppedUnits[].paths` 必须列出该单元的
+ *     **全部** relativePath（同一 `sha256` 会折叠 `v1/file-objects/<sha>` 与
+ *     `v1/files/<sha>/<name>` 两条路径，两条都要有）；会话这类「单元 id 即路径前缀」的分区只填
+ *     unitId，`paths` 保持 undefined。
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  ATTACHMENT_WARN_UNIT_BYTES,
+  AttachmentsAdapter,
+  resetAttachmentsScanCache,
+} from './attachments.ts';
+import { SessionsAdapter } from './sessions.ts';
+import { makeContext, type MockHostContext } from './test-helpers.ts';
+import { zhMsg } from '../core/messages.ts';
+import { encodeZstdFrame, zstdAvailable } from '../utils/zstd-frame.ts';
+import type { ExportSection } from '../core/types.ts';
+import type { FilesSection } from '../schema/types.ts';
+
+const CAPABLE = zstdAvailable();
+const MiB = 1024 * 1024;
+const hex = (ch: string): string => ch.repeat(64);
+const ID_A = 'sha256:' + hex('a');
+const ID_B = 'sha256:' + hex('b');
+const ID_MISSING = 'sha256:' + hex('d');
+
+const REL_A = `v1/objects/aa/${hex('a')}`;
+const REL_B = `v1/objects/bb/${hex('b')}`;
+
+/**
+ * 会话日志（真实 zstd 帧，形状 = DSH 事件里的附件引用）。
+ *
+ * 为什么必须是真帧：`scanZstdFrames` 对非 zstd 字节直接抛 `invalid frame magic`，
+ * `refsOfLogBytes` 因此判「解不开」→ 整库降级。明文日志在这条链路上**不可用**（代码事实优先于
+ * 「假日志只要含 attachmentId 就够」的想当然）。
+ */
+function logFrame(ids: readonly string[], filler = 0): Uint8Array {
+  const events = ids.map((id, i) => JSON.stringify({
+    seq: i,
+    type: 'message',
+    data: { type: 'image', attachment: { attachmentId: id, mediaType: 'image/png', bytes: 10 } },
+  }));
+  const tail = filler > 0 ? JSON.stringify({ seq: ids.length, type: 'note', data: { text: 'x'.repeat(filler) } }) : null;
+  const lines = tail === null ? events : [...events, tail];
+  return encodeZstdFrame(Buffer.from(lines.join('\n') + '\n', 'utf8'));
+}
+
+/** 伪造体积（只给点名的路径；其余返回 null ⇒ 调用方退回真实 stat）。 */
+function withSizes(ctx: MockHostContext, sizes: Readonly<Record<string, number>>): void {
+  Object.defineProperty(ctx.fs, 'statInfo', {
+    configurable: true,
+    value: async (rel: string): Promise<{ size: number; mtimeMs: number } | null> => {
+      const size = sizes[rel];
+      return size === undefined ? null : { size, mtimeMs: 1000 };
+    },
+  });
+}
+
+/**
+ * `ExportSection.droppedUnits` 的读取口。
+ *
+ * 类型由 T5 加进 `src/core/types.ts`；落地前这里只能断言（**T5 落地后删掉这个 helper，直接用
+ * `section.droppedUnits`**）。单点收敛，避免把断言散在每个用例里。
+ */
+interface DroppedUnitShape {
+  unitId: string;
+  paths?: string[];
+}
+function droppedOf(section: ExportSection<FilesSection>): DroppedUnitShape[] {
+  return (section as unknown as { droppedUnits?: DroppedUnitShape[] }).droppedUnits ?? [];
+}
+
+/** 告警里是否有某条键的文案（按键的固定前缀取，参数值另断）。 */
+function hasKey(warnings: readonly string[], key: Parameters<typeof zhMsg>[0]): boolean {
+  const prefix = zhMsg(key).split('{')[0] ?? zhMsg(key);
+  return warnings.some((w) => w.startsWith(prefix));
+}
+
+/** 一台「库里有 A/B + 两个会话各引一条」的基本夹具。 */
+async function baseFixture(): Promise<MockHostContext> {
+  resetAttachmentsScanCache();
+  const ctx = makeContext('linux', '/home/alice');
+  await ctx.fs.writeFile(`attachments/${REL_A}`, Buffer.from('A'));
+  await ctx.fs.writeFile(`attachments/${REL_B}`, Buffer.from('BB'));
+  await ctx.fs.writeFile('sessions/proj/s1/session.jsonl', logFrame([ID_A, ID_MISSING]));
+  await ctx.fs.writeFile('sessions/proj/s2/session.jsonl', logFrame([ID_B]));
+  return ctx;
+}
+
+test('A7-①：includeItems.sessions 为空数组 ⇒ 0 个对象 + 显式告警（语义不变）', { skip: !CAPABLE }, async () => {
+  const ctx = await baseFixture();
+  const out = await new AttachmentsAdapter().export(ctx, {
+    includeSecrets: false,
+    includeItems: { sessions: [] },
+  });
+
+  assert.equal(out.data.files.length, 0, '空数组 = 一条都不带（与基类 allow 语义一致）');
+  assert.ok(
+    out.warnings.includes(zhMsg('export.attachmentsNoSessions')),
+    '必须显式说明「没选会话所以不带附件」，不能静默交一个空分区',
+  );
+});
+
+test('A7-②：显式白名单只带「本机存在 ∩ 被清单会话引用」的对象', { skip: !CAPABLE }, async () => {
+  const ctx = await baseFixture();
+  const out = await new AttachmentsAdapter().export(ctx, {
+    includeSecrets: false,
+    includeItems: { sessions: ['sessions:proj/s1'] },
+  });
+
+  assert.deepEqual(
+    out.data.files.map((file) => file.relativePath),
+    [REL_A],
+    's2 引用的 B 不在白名单 ⇒ 不进包；被引用但本机已没有的 D 也进不了包',
+  );
+  assert.ok(
+    out.warnings.includes(zhMsg('export.attachmentsReferenced', { count: '1', total: '2', missing: '1' })),
+    '命中数 / 库内总数 / 已被删掉的引用数必须如实报',
+  );
+  assert.ok(
+    !hasKey(out.warnings, 'export.attachmentsAllSessions'),
+    '显式白名单下不得再说「按全部会话收集」',
+  );
+});
+
+test('A7-③：单个对象 > 100 MiB ⇒ 一条体积告警，且照常进包', { skip: !CAPABLE }, async () => {
+  resetAttachmentsScanCache();
+  const ctx = makeContext('linux', '/home/alice');
+  const big = `v1/files/aa/${hex('a')}/video.mp4`;
+  const small = REL_B;
+  await ctx.fs.writeFile(`attachments/${big}`, Buffer.from('x'));
+  await ctx.fs.writeFile(`attachments/${small}`, Buffer.from('y'));
+  await ctx.fs.writeFile('sessions/proj/s1/session.jsonl', logFrame([ID_A, ID_B]));
+  withSizes(ctx, {
+    [`attachments/${big}`]: ATTACHMENT_WARN_UNIT_BYTES + 20 * MiB,
+    [`attachments/${small}`]: 1024,
+  });
+
+  const view = await new AttachmentsAdapter().preview(ctx, { includeSecrets: false });
+
+  assert.deepEqual(
+    view.section.warnings.filter((w) => hasKey([w], 'export.attachmentsLargeUnit')),
+    [zhMsg('export.attachmentsLargeUnit', {
+      count: '1',
+      limit: '100.0 MiB',
+      max: '120.0 MiB',
+      detail: `${ID_A} (120.0 MiB)`,
+    })],
+    '单对象体积只报事实（阈值 / 实际最大 / 点名），不改收集结果',
+  );
+  assert.equal(
+    hasKey(view.section.warnings, 'export.attachmentsLargeTotal'),
+    false,
+    '总量没超阈值就不该出总量告警',
+  );
+  assert.equal(
+    view.items.find((unit) => unit.label === ID_A)?.sizeBytes,
+    ATTACHMENT_WARN_UNIT_BYTES + 20 * MiB,
+    '超过可见性阈值不等于剔除：该单元照样在预览清单里',
+  );
+});
+
+test('A7-④：附件总量 > 500 MiB ⇒ 一条总量告警，且没有单对象告警', { skip: !CAPABLE }, async () => {
+  resetAttachmentsScanCache();
+  const ctx = makeContext('linux', '/home/alice');
+  const ids: string[] = [];
+  const sizes: Record<string, number> = {};
+  for (let i = 0; i < 6; i += 1) {
+    const ch = 'abcdef'[i] ?? 'a';
+    const id = `sha256:${ch.repeat(64)}`;
+    const rel = `v1/objects/${ch}${ch}/${ch.repeat(64)}`;
+    ids.push(id);
+    sizes[`attachments/${rel}`] = 90 * MiB;
+    await ctx.fs.writeFile(`attachments/${rel}`, Buffer.from('z'));
+  }
+  await ctx.fs.writeFile('sessions/proj/s1/session.jsonl', logFrame(ids));
+  withSizes(ctx, sizes);
+
+  const view = await new AttachmentsAdapter().preview(ctx, {
+    includeSecrets: false,
+    includeItems: { sessions: ['sessions:proj/s1'] },
+  });
+
+  assert.equal(view.items.length, 6, '可见性告警绝不剔除对象');
+  assert.deepEqual(
+    view.section.warnings.filter((w) => hasKey([w], 'export.attachmentsLargeTotal')),
+    [zhMsg('export.attachmentsLargeTotal', { total: '540.0 MiB', limit: '500.0 MiB' })],
+    // 走 preview 是因为这里必须用**真阈值**（100 MiB / 500 MiB）：导出侧读的是真实字节，
+    // 造不出 540 MiB；预览侧体积来自 `statInfo`，可以只伪造数字。导出通道的告警接线由 A7-⑦ 覆盖。
+  );
+  assert.equal(
+    hasKey(view.section.warnings, 'export.attachmentsLargeUnit'),
+    false,
+    '每个对象 90 MiB < 100 MiB ⇒ 不该出单对象告警',
+  );
+});
+
+test('A7-⑤：超过字节闸门的单元 ⇒ droppedUnits 带该单元全部 relativePath', { skip: !CAPABLE }, async () => {
+  /** 闸门压到 16 B（真实 2 GiB 无法在单测里造出来；同 `sectionByteLimit()` 的测试惯例）。 */
+  class TinyGate extends AttachmentsAdapter {
+    protected override sectionByteLimit(): number {
+      return 16;
+    }
+  }
+  resetAttachmentsScanCache();
+  const ctx = makeContext('linux', '/home/alice');
+  // 同一个 attachmentId 折叠两条路径（字节还不同）：8 + 10 = 18 B > 16 B ⇒ 整单元剔除
+  const foldObject = `v1/file-objects/aa/${hex('a')}`;
+  const foldNamed = `v1/files/aa/${hex('a')}/pic.png`;
+  await ctx.fs.writeFile(`attachments/${foldObject}`, Buffer.from('file-obj'));
+  await ctx.fs.writeFile(`attachments/${foldNamed}`, Buffer.from('0123456789'));
+  await ctx.fs.writeFile(`attachments/${REL_B}`, Buffer.from('seven!!'));
+  await ctx.fs.writeFile('sessions/proj/s1/session.jsonl', logFrame([ID_A, ID_B]));
+
+  const out = await new TinyGate().export(ctx, {
+    includeSecrets: false,
+    includeItems: { sessions: ['sessions:proj/s1'] },
+  });
+
+  assert.deepEqual(out.data.files.map((file) => file.relativePath), [REL_B], '被剔除单元的一个字节都不进包');
+  const dropped = droppedOf(out);
+  assert.deepEqual(
+    dropped,
+    [{ unitId: ID_A, paths: [foldObject, foldNamed] }],
+    'paths 必须是该单元**全部** relativePath（读到 break 为止的前半截不算）',
+  );
+  assert.ok(
+    out.warnings.includes(zhMsg('adapter.fileSectionByteLimit', {
+      type: 'Attachments',
+      limit: '16 B',
+      kept: '7 B',
+      count: '1',
+      detail: ID_A,
+    })),
+    '剔除必须有告警；结构化清单只是补充，不替代文案',
+  );
+});
+
+test('A7-⑥：sessions 这类「单元 id 即路径前缀」的分区只填 unitId，paths 保持 undefined', async () => {
+  /** 会话闸门压到 64 B：big 日志（> 64 B）整单元剔除，small 留。 */
+  class TinySessions extends SessionsAdapter {
+    protected override sectionByteLimit(): number {
+      return 64;
+    }
+  }
+  const ctx = makeContext('linux', '/home/alice');
+  await ctx.fs.writeFile('sessions/proj/small/session.jsonl', Buffer.from('{"seq":0}\n'));
+  await ctx.fs.writeFile('sessions/proj/big/session.jsonl', Buffer.from('{"seq":0}\n' + 'x'.repeat(200)));
+
+  const out = await new TinySessions().export(ctx, { includeSecrets: false });
+
+  const dropped = droppedOf(out);
+  assert.deepEqual(
+    dropped.map((unit) => unit.unitId),
+    ['proj/big'],
+    '剔除的是整单元（会话目录），不是单个日志文件',
+  );
+  assert.equal(dropped[0]?.paths, undefined, '单元 id 即路径前缀 ⇒ 不重复抄成员清单');
+  assert.deepEqual(out.data.files.map((file) => file.relativePath), ['proj/small/session.jsonl']);
+});
+
+test('A7-⑦：导出通道（不只预览）同样产出体积告警（阈值可注入）', { skip: !CAPABLE }, async () => {
+  /** 阈值压到 8 B / 12 B：真实 100 MiB / 500 MiB 同样无法在单测里造出来。 */
+  class TinyWarn extends AttachmentsAdapter {
+    protected override attachmentWarnUnitBytes(): number {
+      return 8;
+    }
+
+    protected override attachmentWarnTotalBytes(): number {
+      return 12;
+    }
+  }
+  resetAttachmentsScanCache();
+  const ctx = makeContext('linux', '/home/alice');
+  await ctx.fs.writeFile(`attachments/${REL_A}`, Buffer.from('0123456789'));
+  await ctx.fs.writeFile(`attachments/${REL_B}`, Buffer.from('0123456789'));
+  await ctx.fs.writeFile('sessions/proj/s1/session.jsonl', logFrame([ID_A, ID_B]));
+
+  const out = await new TinyWarn().export(ctx, {
+    includeSecrets: false,
+    includeItems: { sessions: ['sessions:proj/s1'] },
+  });
+
+  assert.equal(out.data.files.length, 2, '体积告警只报告，不剔除');
+  assert.ok(
+    out.warnings.includes(zhMsg('export.attachmentsLargeUnit', {
+      count: '2',
+      limit: '8 B',
+      max: '10 B',
+      detail: `${ID_A} (10 B), ${ID_B} (10 B)`,
+    })),
+  );
+  assert.ok(
+    out.warnings.includes(zhMsg('export.attachmentsLargeTotal', { total: '20 B', limit: '12 B' })),
+  );
+});

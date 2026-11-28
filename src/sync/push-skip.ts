@@ -156,10 +156,10 @@ export function resolvePushTargets(
   const explicit = sections === undefined || sections.length === 0
     ? undefined
     : sections.filter((id) => !isCompanionSection(id))
-  const allowedIds = withCompanions(explicit ?? [...portable, ...optIn].map((a) => a.id))
+  const requested = explicit ?? [...portable, ...optIn].map((a) => a.id)
   const all: ConfigAdapter[] = []
   const seen = new Set<SectionId>()
-  for (const id of allowedIds) {
+  for (const id of requested) {
     const adapter = pool.get(id)
     if (adapter === undefined) {
       // 缺省分支的 id 全部来自池本身 ⇒ 只可能是显式请求里的未知分区。
@@ -167,6 +167,15 @@ export function resolvePushTargets(
       continue
     }
     if (seen.has(id)) continue
+    seen.add(id)
+    all.push(adapter)
+  }
+  // 伴随分区按**真正解析出来的**来源派生，而不是按请求字面量：请求里点名了 sessions 但池里没有它
+  // （未放行 / 不可移植）⇒ 会话不进载荷，附件也就不许跟着进（D8 边界：mcp-only 时不得派生 attachments）。
+  for (const id of withCompanions(all.map((a) => a.id))) {
+    if (!isCompanionSection(id) || seen.has(id)) continue
+    const adapter = pool.get(id)
+    if (adapter === undefined) continue
     seen.add(id)
     all.push(adapter)
   }
