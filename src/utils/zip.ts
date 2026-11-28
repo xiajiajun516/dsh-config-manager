@@ -1045,8 +1045,18 @@ export class ZipArchive {
     return { size, sha256: hash.digest('hex') };
   }
 
-  /** 流式解压到文件（`pipeline` 语义），返回落盘字节数与 SHA-256。 */
-  async readEntryToFile(name: string, destPath: string, chunkBytes = STREAM_CHUNK_BYTES): Promise<{ size: number; sha256: string }> {
+  /**
+   * 流式解压到文件（`pipeline` 语义），返回落盘字节数与 SHA-256。
+   *
+   * `onChunk` 是同一次解压的旁路消费者（导出大条目同时喂给文本扫描用），在写盘之后
+   * 逐块调用；它不改变返回值，也不额外 inflate 一遍。
+   */
+  async readEntryToFile(
+    name: string,
+    destPath: string,
+    chunkBytes = STREAM_CHUNK_BYTES,
+    onChunk?: (chunk: Buffer) => void,
+  ): Promise<{ size: number; sha256: string }> {
     const handle = await fs.open(destPath, 'w');
     try {
       return await this.inflateEntry(
@@ -1057,6 +1067,7 @@ export class ZipArchive {
             const { bytesWritten } = await handle.write(chunk, off, chunk.length - off);
             off += bytesWritten;
           }
+          onChunk?.(chunk);
         },
         chunkBytes,
       );

@@ -30,9 +30,11 @@ import { parseChecksumsTable } from '../security/integrity.ts';
 import { verifyChecksumsByDigest } from '../utils/hashing.ts';
 import { parseJsonSafe } from '../utils/json.ts';
 import { utilsMsg } from '../utils/messages-utils.ts';
-import { scanAndRedact, scanText } from '../security/secret-scanner.ts';
+import { scanAndRedact } from '../security/secret-scanner.ts';
 import { assertBundlePeakBytes, estimateStreamedImportPeakBytes, type BundleMemoryBudget } from './bundle-memory.ts';
 import type { Manifest, SectionId } from '../schema/types.ts';
+import type { SensitiveHit } from './types.ts';
+import { createConsultTextScan } from './consult-text-scan.ts';
 import type { ConsultSectionFileSummary, ConsultSourceData, ConsultSourceRef, MigratabilityResult } from './migration-consult.ts';
 import { engineMsg } from './messages-core.ts';
 
@@ -58,15 +60,6 @@ export const CONSULT_SOURCE_READ_TIMEOUT_MS = 10 * 60_000;
 const MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
 const CHECKSUMS_MAX_BYTES = 32 * 1024 * 1024;
 const SECTION_JSON_MAX_BYTES = 64 * 1024 * 1024;
-
-/**
- * 文件分区文本扫描的切片大小（按整行切，见 `LineSlabber`）。
- *
- * 取 64 MiB（= `STREAM_CHUNK_BYTES`，一个 chunk 一片）：切小**更慢** —— `scanText` 的每次
- * 调用都有实打实的固定成本，493 MB 的包实测 64 MiB/片 31.9 s，1 MiB/片 59.9 s（同一份字节、
- * 同样命中 48 处）。切片只为「行号可还原」，不是为了省内存。
- */
-const SCAN_SLAB_BYTES = 64 * 1024 * 1024;
 
 /** 探测文案模板用的哨兵条目名（见 `isUnsafeEntryName`）。 */
 const PROBE_ENTRY_NAME = '@@consult-probe@@';
@@ -97,110 +90,33 @@ export interface ConsultSourceReaderOptions {
   /** 读取总时长上限毫秒（缺省 `CONSULT_SOURCE_READ_TIMEOUT_MS`） */
   timeoutMs?: number;
   /**
+   * 融合分析（`Importer.analyzeForConsult`）交出的「同一次 pass 副产物」。
+   *
+   * 给了它就跳过 statSync / openZipFile / 峰值复核 / 整包扫描 —— 那几样融合分析刚做过，同一份
+   * 字节不再读第二遍。**不给就是今天的行为**（独立调用、用例、融合失败的回退路径）。
+   */
+  preloaded?: ConsultPreloadedPass;
+  /**
    * 整包内存预算闸门（缺省读 `os.freemem()`）。与 Analyzer / Exporter 同一注入点：
    * 测试给小 `freeBytes` 触发，不必真的吃掉几个 GiB。
    */
   memoryBudget?: BundleMemoryBudget;
 }
 
+/**
+ * 融合分析的副产物：已打开的归档 + 同一次 pass 算出的条目摘要与文本命中。
+ *
+ * `archive` 是那次分析打开的归档：本函数用它继续读 manifest / 校验表 / 分区 JSON，**不重新打开**
+ * 整包。文件后端的 fd 按需租用、读完自动排到下一轮宏任务关闭 —— 没有需要调用方收尾的句柄。
+ * `digests` 与 `checksums.json` 同集（`verifyChecksumsByDigest` 只遍历表里的键，超集无副作用）。
+ */
+export interface ConsultPreloadedPass {
+  archive: ZipArchive;
+  digests: ReadonlyMap<string, string>;
+  sensitiveHits: SensitiveHit[];
+}
+
 /* ---------------- 有界读会话 ---------------- */
-
-/** Buffer 里 '\n' 的个数（= 已完成的行数，用于跨切片还原绝对行号）。 */
-function countNewlines(bytes: Buffer): number {
-  let count = 0;
-  for (let i = 0; i < bytes.length; i += 1) if (bytes[i] === 0x0a) count += 1;
-  return count;
-}
-
-/** 二进制探测窗口（前 4 KiB 出现 NUL 即视为二进制，不按文本扫描）。 */
-const BINARY_SNIFF_BYTES = 4096;
-
-/**
- * 是否二进制内容 —— 判据与导出侧的 `scanFileSectionText`（`src/core/exporter.ts:135`）**同一套**：
- * 前 4 KiB 出现 NUL ⇒ 不是 UTF-8 文本 ⇒ 不做文本扫描。
- *
- * 为什么必须跳过：文本扫描对二进制无意义且必然误报，而代价是实打实的 —— 493 MB 的包里
- * 单个 `dsh-runtimes/.../node.exe` 号称「一行」，`scanText` 在这条 90 MB 的「行」上正则
- * 跑了 **20.8 s**（占整个 pass 的三分之一）。
- */
-function isBinaryChunk(chunk: Buffer): boolean {
-  const n = Math.min(chunk.length, BINARY_SNIFF_BYTES);
-  for (let i = 0; i < n; i += 1) if (chunk[i] === 0) return true;
-  return false;
-}
-
-/**
- * 把流式 chunk 切成**整行**切片（`SCAN_SLAB_BYTES` 粒度），回调 `(text, baseLine)`。
- *
- * 为什么按行切：`scanText` 的命中形如 `line:N`，跨块拼行会把行号算错；按 '\n' 切保证每片
- * 都是完整行，绝对行号 = 累计已完成行数 + 片内行号。
- *
- * 为什么是独立的类而不是每条目内联：摘要与敏感扫描必须在**同一个** pass 里跑（见 `scanEntries`），
- * 两条读取路径共用这一份切片逻辑，才不会有「一处修了行号、另一处没修」。
- */
-class LineSlabber {
-  private parts: Buffer[] = [];
-  private size = 0;
-  private baseLine = 0;
-  private total = 0;
-  private stalled = false;
-  private readonly onSlab: (text: string, baseLine: number) => void;
-
-  constructor(onSlab: (text: string, baseLine: number) => void) {
-    this.onSlab = onSlab;
-  }
-
-  push(chunk: Buffer): void {
-    this.total += chunk.length;
-    this.parts.push(chunk);
-    this.size += chunk.length;
-    if (this.size >= SCAN_SLAB_BYTES && !this.stalled) this.drain();
-  }
-
-  /**
-   * 拼够一片就切：切片粒度固定为 `SCAN_SLAB_BYTES`，每条目最多一次 `Buffer.concat`。
-   *
-   * 两个都在这里踩过的坑，别再改回去：
-   *  - `Buffer.lastIndexOf` 是「从 0 扫到 byteOffset」，**必须**先在 `subarray` 窗口里查，
-   *    否则每片白扫 64 MiB（实测把 32 s 的 pass 变成 780 s CPU）；
-   *  - 窗口里找不到换行（超长单行 / 无换行的二进制）必须 `stalled` 并停手攒到 `flush()`，
-   *   否则把同一段原样塞回 `parts` 会**死循环**。
-   */
-  private drain(): void {
-    let buf: Buffer = this.parts.length === 1 ? this.parts[0]! : Buffer.concat(this.parts, this.size);
-    this.parts = [];
-    this.size = 0;
-    for (;;) {
-      if (buf.length < SCAN_SLAB_BYTES) break;
-      const cut = buf.subarray(0, SCAN_SLAB_BYTES).lastIndexOf(0x0a);
-      if (cut <= 0) {
-        this.stalled = true;
-        break;
-      }
-      const slab = buf.subarray(0, cut + 1);
-      this.onSlab(slab.toString('utf8'), this.baseLine);
-      this.baseLine += countNewlines(slab);
-      buf = buf.subarray(cut + 1);
-    }
-    if (buf.length > 0) {
-      this.parts.push(buf);
-      this.size = buf.length;
-    }
-  }
-
-  flush(): void {
-    if (this.size === 0) return;
-    const buf = this.parts.length === 1 ? this.parts[0]! : Buffer.concat(this.parts, this.size);
-    this.parts = [];
-    this.size = 0;
-    this.onSlab(buf.toString('utf8'), this.baseLine);
-    this.baseLine += countNewlines(buf);
-  }
-
-  get bytes(): number {
-    return this.total;
-  }
-}
 
 /**
  * 一次咨询的 ZIP 读取会话：所有条目读取都挂同一个 deadline。
@@ -340,28 +256,36 @@ export async function readExportZipSource(
 
   // 1. 源形态先行：目录在 Windows 上能过 open，只会在解析阶段变成「不是合法的 ZIP 文件（体积过小）」
   //    这种误导文案；形态不符必须按 fs 语义上抛（路由 → 400 / 404）。
-  if (!statSync(zipPath).isFile()) {
-    throw Object.assign(new Error('EISDIR: illegal operation on a directory'), { code: 'EISDIR' });
-  }
-
-  // 2. 安全解析 ZIP：只读 EOCD + 中央目录，整包不进内存（条目名 / 重复名 / symlink /
-  //    localOffset 越界 / 条目数 / 压缩总量 —— 判据与内存后端完全一致，同一份 parseCentralDirectory）
+  //
+  //    融合分析（`analyzeForConsult`）已经把包打开并读过一遍时，这几步整段跳过：同一份字节不再
+  //    open 第二次、也不再复核一次峰值 —— 那正是「两遍变一遍」要省掉的那一遍。
+  const preloaded = opts.preloaded;
   let archive: ZipArchive;
-  try {
-    archive = openZipFile(zipPath, limits);
-  } catch (err) {
-    // 源不可用（不存在 / 读不了）不是包的问题：原样上抛，交给路由给 404 / 400
-    if (isConsultSourceUnreadable(err)) throw err;
-    return emptySource(ref, isUnsafeEntryName(err) ? [errorText(err)] : [], isUnsafeEntryName(err) ? null : errorText(err));
-  }
+  if (preloaded !== undefined) {
+    archive = preloaded.archive;
+  } else {
+    if (!statSync(zipPath).isFile()) {
+      throw Object.assign(new Error('EISDIR: illegal operation on a directory'), { code: 'EISDIR' });
+    }
 
-  // 2. 峰值复核（文件后端口径，与 Analyzer.loadBundle 同一套判据）：不够就在解压任何条目之前拒绝
-  assertBundlePeakBytes(
-    estimateStreamedImportPeakBytes(archive.entries().map((m) => m.uncompressedSize)),
-    opts.memoryBudget,
-    engineMsg,
-    'import',
-  );
+    // 2. 安全解析 ZIP：只读 EOCD + 中央目录，整包不进内存（条目名 / 重复名 / symlink /
+    //    localOffset 越界 / 条目数 / 压缩总量 —— 判据与内存后端完全一致，同一份 parseCentralDirectory）
+    try {
+      archive = openZipFile(zipPath, limits);
+    } catch (err) {
+      // 源不可用（不存在 / 读不了）不是包的问题：原样上抛，交给路由给 404 / 400
+      if (isConsultSourceUnreadable(err)) throw err;
+      return emptySource(ref, isUnsafeEntryName(err) ? [errorText(err)] : [], isUnsafeEntryName(err) ? null : errorText(err));
+    }
+
+    // 2. 峰值复核（文件后端口径，与 Analyzer.loadBundle 同一套判据）：不够就在解压任何条目之前拒绝
+    assertBundlePeakBytes(
+      estimateStreamedImportPeakBytes(archive.entries().map((m) => m.uncompressedSize)),
+      opts.memoryBudget,
+      engineMsg,
+      'import',
+    );
+  }
 
   const session = new ReadSession(archive, timeoutMs);
   try {
@@ -374,7 +298,10 @@ export async function readExportZipSource(
     const manifest = await readManifest(session);
     const checksums = await readChecksums(session);
     const sections = await readSections(session, manifest.manifest);
-    const pass = await scanEntries(session, checksums.table, sections.fileNames, highEntropy);
+    // 摘要与文本扫描：融合分析已经交出同一次 pass 的副产物时直接用，绝不重读第二遍整包。
+    const pass = preloaded !== undefined
+      ? { digests: preloaded.digests, sensitiveHits: preloaded.sensitiveHits }
+      : await scanEntries(session, checksums.table, sections.fileNames, highEntropy);
     const verdict = checksumVerdict(checksums, pass.digests);
     const sensitiveHits = [...scanStructured(sections.sections, highEntropy), ...pass.sensitiveHits];
 
@@ -553,11 +480,15 @@ async function readSections(
  *
  * 每条目只解压一次，chunk 同时喂两件事：
  *  - 在 checksums 表里的条目 → 增量 SHA-256（`verifyChecksumsByDigest` 用）；
- *  - 文件分区条目 → `LineSlabber` 切整行 + `scanText`（绝对行号还原）。
+ *  - 文件分区条目 → `createConsultTextScan` 的 sink（切整行 + `scanText`，绝对行号还原）。
  *
- * 语义与原「两条独立 pass」逐项等价：摘要对同一批字节、`scanText` 对同一批整行。
- * 差别只有一个：坏条目在摘要侧的失败仍降级成「条目缺失」（不让整包失败），而文件分区条目
- * 读不出来一律上抛 → `zipParseFailure`（旧实现里文件分区字节 pass 也是这么失败的）。
+ * 这条 pass 只在「没有融合分析副产物」时才会跑 —— 独立调用 `readExportZipSource`（用例、CLI）
+ * 与融合失败的回退路径。正常咨询由 `analyzeForConsult` 的 tap 在同一份 inflate 上做完同样的事，
+ * 这里就不再重读整包。
+ *
+ * 语义与原「两条独立 pass」逐项等价：摘要对同一批字节、`scanText` 对同一批整行。差别只有一个：
+ * 坏条目在摘要侧的失败仍降级成「条目缺失」（不让整包失败），而文件分区条目读不出来一律上抛 →
+ * `zipParseFailure`（旧实现里文件分区字节 pass 也是这么失败的）。
  */
 async function scanEntries(
   session: ReadSession,
@@ -566,51 +497,51 @@ async function scanEntries(
   highEntropy: boolean,
 ): Promise<{ digests: Map<string, string>; sensitiveHits: ConsultSourceData['sensitiveHits'] }> {
   const digests = new Map<string, string>();
-  const sensitiveHits: ConsultSourceData['sensitiveHits'] = [];
+  const scan = createConsultTextScan(highEntropy);
   const scanTargets = new Set(fileNames);
   const checksumTargets = new Set(table === null ? [] : Object.keys(table).filter((name) => session.has(name)));
+  // 计时门控（与 `src/utils/zip.ts` 的 DCM_BENCH 同一开关）：未设置时不分配、不取时钟。
+  // 文本扫描那一段由 `createConsultTextScan` 自己报（`scan.report()`），这里只管读与摘要。
+  const bench = process.env['DCM_BENCH'] === '1' ? { wallMs: 0, hashMs: 0, bytes: 0, entries: 0 } : null;
+  const startedAt = bench === null ? 0 : performance.now();
 
   for (const name of new Set([...checksumTargets, ...scanTargets])) {
     const hash = checksumTargets.has(name) ? createHash('sha256') : null;
-    let sniffed = false;
-    let binary = false;
-    const slabber = scanTargets.has(name)
-      ? new LineSlabber((text, baseLine) => {
-        for (const h of scanText(text, { highEntropy })) {
-          const local = Number.parseInt(h.path.slice('line:'.length), 10);
-          sensitiveHits.push({ path: `${name}:line:${Number.isFinite(local) ? baseLine + local : baseLine + 1}`, field: h.field });
-        }
-      })
-      : null;
-    // 二进制条目不扫（判据与导出侧一致）：解压照做，摘要照算，只是不喂文本扫描。
-    const feed = (chunk: Buffer): void => {
-      if (slabber === null || binary) return;
-      if (!sniffed) {
-        sniffed = true;
-        if (isBinaryChunk(chunk)) {
-          binary = true;
-          return;
-        }
-      }
-      slabber.push(chunk);
-    };
-
+    // 二进制条目不扫（判据与导出侧一致，在 sink 内部按首块 NUL 探测）：解压照做，摘要照算。
+    const sink = scanTargets.has(name) ? scan.begin(name) : null;
     try {
       await session.stream(name, (chunk) => {
+        if (bench === null) {
+          hash?.update(chunk);
+          sink?.push(chunk);
+          return;
+        }
+        bench.bytes += chunk.length;
+        const hashStart = performance.now();
         hash?.update(chunk);
-        feed(chunk);
+        bench.hashMs += performance.now() - hashStart;
+        sink?.push(chunk);
       });
-      slabber?.flush();
+      if (bench !== null) bench.entries += 1;
+      sink?.end();
       if (hash !== null) digests.set(name, hash.digest('hex'));
     } catch (err) {
       // 文件分区条目读不出来 = 包坏了（旧实现里同样整包失败）；只有「纯摘要条目」才降级成缺失。
-      if (slabber !== null) throw err;
+      if (sink !== null) throw err;
       // 坏条目（CRC / 尺寸 / 解不开）：摘要缺席 → 由 missing 报出，不让整包失败。
       // 但总预算耗尽不是「坏条目」：那一条必须上抛，否则超时会被静默改写成「条目缺失」。
       if (session.expired()) throw err;
     }
   }
-  return { digests, sensitiveHits };
+  if (bench !== null) {
+    bench.wallMs = performance.now() - startedAt;
+    console.error(
+      `[dcm-bench] consult.scanEntries wall=${bench.wallMs.toFixed(0)}ms hash=${bench.hashMs.toFixed(0)}ms`
+      + ` bytes=${bench.bytes} entries=${bench.entries}`,
+    );
+    scan.report();
+  }
+  return { digests, sensitiveHits: scan.hits };
 }
 
 /** 6. 结构化分区的敏感暴露面（文件分区已在 `scanEntries` 的同一次 pass 里扫过） */

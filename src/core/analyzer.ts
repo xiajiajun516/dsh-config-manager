@@ -41,11 +41,13 @@ import { readFileChunked } from '../utils/fs-read-large.ts';
 import { buildPlanFromAnalyzed } from './analyzer-plan.ts';
 import { toIneffectiveItems } from './analyzer-ineffective.ts';
 import { extractSectionsMerged, readChecksumsTable } from './analyzer-integrity.ts';
+import type { EntryByteTap } from './analyzer-integrity.ts';
+import { createConsultTextScan } from './consult-text-scan.ts';
 import {
   resolveSessionCompare, resolveSessionFormats, sessionCompareWarnings,
   sessionFormatWarnings, sessionTornTailWarning,
 } from './session-analyze.ts';
-import type { AnalyzedBundle, Bundle } from './bundle-types.ts';
+import type { AnalyzedBundle, Bundle, ConsultAnalysisBundle } from './bundle-types.ts';
 import {
   ImportNotConfirmedError, ImportUserSkippedError, type ApplyResult, type ConfigAdapter,
   type ExecutedItem, type HostContext, type ImportAnalysis, type ImportContext,
@@ -317,20 +319,24 @@ export class Analyzer {
     return bundle;
   }
 
-  private async analyzeBundle(bundle: Bundle): Promise<AnalyzedBundle> {
+  private async analyzeBundle(bundle: Bundle, tap: EntryByteTap | null = null): Promise<AnalyzedBundle> {
     // P2：文件后端的归档没有整包 Buffer，但大条目要落盘 —— 临时目录**按调用**创建，
     // 成功或失败都在 finally 里整体删除（旁路文件不得跨调用存活：`verifiedBundles` 会缓存 Bundle）。
     const externalDir = bundle.archive.isFileBacked
       ? await fs.mkdtemp(path.join(os.tmpdir(), `dcm-import-${randomBytes(6).toString('hex')}-`))
       : null;
     try {
-      return await this.analyzeBundleWith(bundle, externalDir);
+      return await this.analyzeBundleWith(bundle, externalDir, tap);
     } finally {
       if (externalDir !== null) await fs.rm(externalDir, { recursive: true, force: true });
     }
   }
 
-  private async analyzeBundleWith(bundle: Bundle, externalDir: string | null): Promise<AnalyzedBundle> {
+  private async analyzeBundleWith(
+    bundle: Bundle,
+    externalDir: string | null,
+    tap: EntryByteTap | null = null,
+  ): Promise<AnalyzedBundle> {
     // 第 7 步 = 分区提取 + 完整性校验**同一次 inflate**（T3 方案 B，实现在 analyzer-integrity.ts）：
     // 每条目只解压一次，同时产出「驻留 Buffer / 落盘文件」与「SHA-256 摘要」。
     const extraction = await extractSectionsMerged({
@@ -340,6 +346,7 @@ export class Analyzer {
       externalDir,
       externalizable: new Set(this.adapters.filter((a) => a.supportsExternalEntries === true).map((a) => a.id)),
       msg: this.msg,
+      tap,
     });
     const externalEntries = extraction.externalEntries;
     const { sections } = extraction;
@@ -432,6 +439,8 @@ export class Analyzer {
       ...(externalEntries !== undefined && externalEntries.size > 0 ? { externalEntries } : {}),
       adapterItems,
       adapterIssues,
+      // 同一次 inflate 里顺手算出的摘要（咨询侧直接消费，不再自己读第二遍整包）。
+      digests: extraction.digests,
     };
   }
 
@@ -488,6 +497,30 @@ export class Analyzer {
     const analysis = await this.buildAnalysis(bundle, analyzed, opts, errors);
     const plan = await this.buildPlanFrom(bundle, analyzed, decisions, opts);
     return { analysis, plan };
+  }
+
+  /**
+   * 咨询（/consult）专用：一次 `loadBundle + analyzeBundle` 同时产出 analysis、plan 与「同一次
+   * pass 的副产物」（条目摘要 + 文件分区文本命中）。三样共用同一次整包读取 —— 两遍变一遍就在这。
+   *
+   * `pass.archive` 交给调用方继续读 manifest / 校验表 / 分区 JSON（不必关：文件后端的 fd 是
+   * 按需租用、读完自动释放）；其余语义与 `analyzeWithPlan` 完全一致（同一 decisions、同一
+   * buildAnalysis → buildPlanFrom 顺序）。
+   */
+  async analyzeForConsult(
+    zipPath: string,
+    decisions: ImportDecisions,
+    opts: { decryptedCredentials?: Map<string, string>; highEntropy?: boolean } = {},
+  ): Promise<ConsultAnalysisBundle> {
+    const bundle = await this.loadBundle(zipPath, 'reuse');
+    const scan = createConsultTextScan(opts.highEntropy ?? true);
+    const analyzed = await this.analyzeBundle(bundle, scan);
+    // 与 analyzeImport 同一道 FC-05 接线：先把 adapterIssues 记进 errors，再算报告。
+    const errors = [...analyzed.adapterIssues];
+    const analysis = await this.buildAnalysis(bundle, analyzed, opts, errors);
+    const plan = await this.buildPlanFrom(bundle, analyzed, decisions, opts);
+    scan.report();
+    return { analysis, plan, pass: { archive: bundle.archive, digests: analyzed.digests, sensitiveHits: scan.hits } };
   }
 
   /**
@@ -1155,6 +1188,7 @@ export class Analyzer {
         warnings,
         rollback: null,
         snapshotId: snapshot.id,
+        executedSectionIds: sectionOfItem, // 需求 2：executed 的 itemId → 分区（含 finalize 项）；引擎据此判「哪块写了又失败」
         // 字段只增不改：没有未生效项时**不出现**（旧行为逐字节不变）
         ...(ineffective.length > 0 ? { ineffective } : {}),
         skippedTombstoned: plan.skippedTombstoned ?? [],

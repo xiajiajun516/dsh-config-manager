@@ -63,6 +63,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- 迁移前咨询不再把整包读两遍：470 MB 备份上耗时从 39–42 秒降到 29–30 秒，结论与理由逐项不变。
+  Consult before migrating no longer reads the entire bundle twice: on a 470 MB backup it drops from 39–42 s to 29–30 s, with identical verdict and reasons.
 - 导出时如果某条会话日志正被写入（末尾一帧还没写完），不再把半截日志装进备份：先重读几轮拿完整字节，仍拿不到就这一次不带该会话并说明是哪几条 —— 宁可这次不带，也不带半截让别人导入后永久缺一段对话。
   When a session log is still being appended to (its last frame unfinished), export no longer packs the truncated log: it re-reads a few times to get the complete bytes, and if that still fails it leaves those sessions out of this export and names them — better to carry nothing than to carry half a log and leave a permanent hole on the other machine.
 - 导入检查遇到包里末尾被截断的会话日志时，不再判成「内容一致」或「远端更新」，而是明确标成读不出来。

@@ -40,6 +40,7 @@ import { sha256Hex, verifyChecksumsByDigest } from '../utils/hashing.ts';
 import type { ChecksumVerifyResult } from '../utils/hashing.ts';
 import { parseJsonSafe } from '../utils/json.ts';
 import type { ZipArchive, ZipEntryMeta } from '../utils/zip.ts';
+import { STREAM_CHUNK_BYTES } from '../utils/zip.ts';
 import { EXTERNAL_ENTRY_THRESHOLD, ResidentBudget } from './bundle-memory.ts';
 import type { SectionExtraction } from './bundle-types.ts';
 import type { MsgFunc } from './msg-types.ts';
@@ -109,6 +110,23 @@ export function readChecksumsTable(archive: ChecksumsSource): Record<string, str
   return parseJsonSafe(archive.readEntryText(CHECKSUMS_FILE)) as Record<string, string> | null;
 }
 
+/**
+ * 文件分区条目字节的**旁路消费者**（第二消费者，仍只有一次 inflate）。
+ *
+ * 为什么需要：咨询要逐行扫文件分区的文本，分析要算摘要 / 落地大条目；两个各自读一遍包，墙钟
+ * 就是相加（493 MB 的包实测 16 s + 19.6 s）。这里让读出方在解压当口把字节再喂一份，判据
+ * 「扫哪些条目」仍由 `plan.fileTargets` 决定 —— 与咨询侧原来的扫描面同一份。
+ */
+export interface EntryByteSink {
+  push(chunk: Uint8Array): void;
+  end(): void;
+}
+
+export interface EntryByteTap {
+  /** 为一条文件分区条目开 sink；返回 null = 这条不关心（仍走同一次 inflate）。 */
+  begin(name: string, uncompressedSize: number): EntryByteSink | null;
+}
+
 export interface MergedExtractionInput {
   archive: ZipArchive;
   manifest: Manifest;
@@ -123,6 +141,8 @@ export interface MergedExtractionInput {
   yieldEvery?: number;
   /** 同步 inflate 的字节上限（缺省 `SYNC_INFLATE_MAX`；测试可调 0 强制走流式路径） */
   syncInflateMax?: number;
+  /** 文件分区条目字节的旁路消费者（缺省 null = 只做提取与校验） */
+  tap?: EntryByteTap | null;
 }
 
 /** 合并扫描的产出：分区提取结果 + 完整性结论 + 反向覆盖名单。 */
@@ -133,6 +153,13 @@ export interface MergedExtraction extends SectionExtraction {
   unverified: string[];
   /** 完整性告警（目前只有「校验表缺失」）；调用方拼在 `zipWarnings` **最前**，与旧顺序一致 */
   integrityWarnings: string[];
+  /**
+   * 本次扫描已算出的 SHA-256（条目名 → 十六进制；未做正向校验时为空）。
+   *
+   * 为什么要露出来：摘要是在同一次 inflate 里顺手算的（`inflateEntry` 无条件算），咨询侧若
+   * 再自己算一遍就是白读第二遍整包。
+   */
+  digests: ReadonlyMap<string, string>;
 }
 
 /** 文件分区提取目标（前缀互不相交 ⇒ 一个条目最多一个目标）。 */
@@ -273,7 +300,8 @@ function planScan(
  * 只服务**大条目**（> `SYNC_INFLATE_MAX`）：小条目走同步 `readEntry` 快 6 倍（实测见该常量）。
  * 为什么按声明大小预分配：块数组 + `Buffer.concat` 会瞬时占 2× 条目字节；`inflateEntry` 的
  * `acceptMeta` 会强制「实际 == 声明」，所以正常条目正好一次分配、零拷贝收尾。
- * 为什么不复用 `readEntryToFile` 的 onChunk：它不对外暴露（RT-23）。
+ * 为什么不复用 `readEntryToFile` 的 onChunk：那条路要落盘，`collectEntry` 不落盘（旁路消费者
+ * 走 `MergedExtractionInput.tap`，与这里的两条读取路径平级）。
  */
 async function collectEntry(archive: ZipArchive, name: string, declared: number): Promise<Uint8Array> {
   let buf = Buffer.allocUnsafe(declared > 0 ? declared : INITIAL_COLLECT_BYTES);
@@ -343,9 +371,14 @@ export async function extractSectionsMerged(input: MergedExtractionInput): Promi
     // 结构文件不参与正向校验（旧 scanArchiveIntegrity 的口径：manifest 与校验表自身不入表）
     if (name === MANIFEST_FILE || name === CHECKSUMS_FILE) continue;
     const target = plan.fileTargets.get(name);
+    // 旁路消费者只对文件分区条目开口（与咨询侧原来的扫描面同一份判据）；json / digest-only
+    // 条目不会被喂，所以这里不能放宽成「所有条目」。
+    const tapSink = target !== undefined && input.tap != null ? input.tap.begin(name, meta.uncompressedSize) : null;
     if (target?.externalPath !== undefined) {
       const dest = target.externalPath;
-      const written = await readOrRecord(name, () => archive.readEntryToFile(name, dest));
+      const written = await readOrRecord(name, () => archive.readEntryToFile(
+        name, dest, STREAM_CHUNK_BYTES, tapSink === null ? undefined : (chunk) => { tapSink.push(chunk); },
+      ));
       if (written !== undefined) {
         externalEntries.set(target.rel, { path: dest, size: written.size });
         externalSectionIds.add(target.section);
@@ -369,6 +402,7 @@ export async function extractSectionsMerged(input: MergedExtractionInput): Promi
         if (target !== undefined) {
           resident.add(bytes.length);
           pushFile(target.section, { relativePath: target.rel, data: bytes, contentHash: sha });
+          tapSink?.push(bytes);
         }
       }
       if (sync) syncBytes += meta.uncompressedSize;
@@ -376,6 +410,9 @@ export async function extractSectionsMerged(input: MergedExtractionInput): Promi
       const digest = await readOrRecord(name, () => archive.readEntryDigest(name));
       if (digest !== undefined) digests.set(name, digest.sha256);
     }
+    // 不管读出成败都要收尾：`end()` 把最后一段不够一片的行刷出去，读失败也保持 sink 干净
+    // （那种情况上层会因完整性/首读失败整体抛出，融合路径退回「咨询自己读」的老路）。
+    tapSink?.end();
     processed += 1;
     // T3#5：每 64 条**或**累计 8 MiB 同步解压就让出一次（`setImmediate` 走 macrotask，
     // 定时器/IO 都能插进来）；两条判据都保留 —— 小条目靠条数，大条目靠字节数。
@@ -485,5 +522,6 @@ export async function extractSectionsMerged(input: MergedExtractionInput): Promi
     // 反向覆盖只出条目名，文案统一由 analyzeImport 发一条（RV1-F11：同一事实不重复告警）。
     unverified: scanUnverifiedEntries(plan.names, checksums),
     integrityWarnings: verifying ? [] : [msg('import.checksumsMissing')],
+    digests,
   };
 }

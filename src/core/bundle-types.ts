@@ -8,7 +8,9 @@
 
 import type { Manifest, SectionId } from '../schema/types.ts';
 import type { ZipArchive } from '../utils/zip.ts';
-import type { PlanItem, SessionCompareSummary } from './types.ts';
+import type {
+  ImportAnalysis, ImportPlan, PlanItem, SensitiveHit, SessionCompareSummary,
+} from './types.ts';
 import type { ResolvedSessionFormats } from './session-analyze.ts';
 
 /** 已解包 + 已校验的导入包（`loadBundle` 的产出）。 */
@@ -66,4 +68,30 @@ export interface AnalyzedBundle extends Bundle {
   externalEntries?: ReadonlyMap<string, { path: string; size: number }>;
   adapterItems: PlanItem[];
   adapterIssues: string[];
+  /**
+   * 本次扫描顺带算出的条目 SHA-256（条目名 → 十六进制；未做正向校验时为空表）。
+   *
+   * 为什么挂在分析结果上：摘要本来就在 `inflateEntry` 里无条件算（`analyzer-integrity.ts`），
+   * 咨询侧再自己算一遍等于把整包白读第二遍。除咨询外的入口都不看它。
+   */
+  digests: ReadonlyMap<string, string>;
+}
+
+/**
+ * 咨询专用：一次 `loadBundle + analyzeBundle` 同时产出报告与计划，并交出「同一次 pass 的副产物」。
+ *
+ * `pass.archive` 是融合分析打开的那个归档：咨询侧用它再读 manifest / 校验表 / 分区 JSON，
+ * **不再重新打开整包**。文件后端的 fd 是按需租用的（一段读结束就排到下一轮宏任务关闭），
+ * 没有「谁打开谁关闭」这回事。
+ */
+export interface ConsultAnalysisBundle {
+  analysis: ImportAnalysis;
+  plan: ImportPlan;
+  pass: {
+    archive: ZipArchive;
+    /** 与 `checksums.json` 同集的摘要（`verifyChecksumsByDigest` 对超集无副作用） */
+    digests: ReadonlyMap<string, string>;
+    /** 文件分区文本扫描的命中（`path` 形如 `${name}:line:N`） */
+    sensitiveHits: SensitiveHit[];
+  };
 }
