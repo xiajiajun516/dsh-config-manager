@@ -1,9 +1,9 @@
 {
   "slug": "2026-11-28-sync-attachments",
-  "phase": "EXECUTE",
+  "phase": "AUDIT",
   "rounds": {
     "redteam": 9,
-    "audit": 0,
+    "audit": 1,
     "adversarial": 0
   },
   "plan": "docs/plans/2026-11-28-sync-attachments.md",
@@ -392,9 +392,37 @@
       "severity": "medium",
       "status": "accepted",
       "fix": "resolvePushTargets 断言移入 T2 的 A22（新 pushtargets.test.ts）"
-    }
+    },
+    { "id": "AUD-U1", "phase": "audit", "severity": "medium", "status": "accepted", "fix": "A16 改逐文件 for 循环（多文件形式对缺失路径静默 exit 0）；计划已改" },
+    { "id": "AUD-U2", "phase": "audit", "severity": "low", "status": "accepted", "fix": "impl-t4 补 sectionByteLimit()===BUNDLE_MAX_BYTES 断言" },
+    { "id": "AUD-U3", "phase": "audit", "severity": "low", "status": "accepted", "fix": "paths 定为契约+诊断字段，不新增 UI；D4 补句" },
+    { "id": "AUD-U4", "phase": "audit", "severity": "low", "status": "accepted", "fix": "impl-t9 把目录口径守卫扩到全仓非测试文件（合规文件数=1）" },
+    { "id": "AUD-U5", "phase": "audit", "severity": "low", "status": "accepted", "fix": "「不阻断」写成结构性判据：pushPreviewBlocked 不读体积" },
+    { "id": "AUD-U6", "phase": "audit", "severity": "low", "status": "accepted", "fix": "build 需 Windows 形式 TEMP（工具链既有问题），A18 写明" },
+    { "id": "AUD-S1", "phase": "audit", "severity": "medium", "status": "accepted", "fix": "impl-t6：ⓠ 缺侧前补形态校验 ⇒ conflict(section)；补两用例" },
+    { "id": "AUD-S2", "phase": "audit", "severity": "low", "status": "accepted", "fix": "impl-t6：写 blob 前校验 contentHash===sha256Hex(data)" },
+    { "id": "AUD-S3", "phase": "audit", "severity": "low", "status": "accepted", "fix": "impl-t3：sessionUnitIdsOfSection 删除或重命名，不留死导出" },
+    { "id": "AUD-S4", "phase": "audit", "severity": "low", "status": "accepted", "fix": "已知成本记入 §7；本次不做摘要缓存" },
+    { "id": "AUD-E1", "phase": "audit", "severity": "medium", "status": "accepted", "fix": "impl-t2：localSections/appliedSections 复用 sessionsSource + 计数断言" },
+    { "id": "AUD-E2", "phase": "audit", "severity": "medium", "status": "accepted", "fix": "impl-t2：hasLocalChanges 走同一会话选项 + A4 补 limit 场景" },
+    { "id": "AUD-E3", "phase": "audit", "severity": "low", "status": "accepted", "fix": "impl-t2：baseIds 派生删除或让声明被消费（二选一）" },
+    { "id": "AUD-E4", "phase": "audit", "severity": "low", "status": "accepted", "fix": "impl-t2：A4 加第二会话 + 独占对象断言" },
+    { "id": "AUD-E5", "phase": "audit", "severity": "low", "status": "accepted", "fix": "impl-t2：删强转与过期注释" }
   ],
-  "members": [],
+  "members": [
+    { "name": "impl-t3", "scope": ["src/adapters/session-units.ts", "src/adapters/session-units.test.ts", "src/adapters/sessions.ts"], "status": "done", "commit": "be753b33" },
+    { "name": "impl-t1", "scope": ["src/schema/section-catalog.ts", "src/sync/companion-sections.ts", "src/sync/companion-sections.test.ts"], "status": "done", "commit": "d06d81f4" },
+    { "name": "impl-t4", "scope": ["src/adapters/attachments.ts", "src/adapters/file-collection.ts", "src/core/messages.ts"], "status": "done", "commit": "f1600edf" },
+    { "name": "impl-t2", "scope": ["src/sync/sync-engine.ts", "src/sync/section-export.ts", "src/sync/push-skip.ts", "src/sync/round-export-cache.ts", "src/sync/merge-preview-view.ts"], "status": "done", "commit": "efe7e522+515ed94b+ce5856c5" },
+    { "name": "impl-t5", "scope": ["src/core/types.ts"], "status": "done", "commit": "2278c236" },
+    { "name": "impl-t6", "scope": ["src/sync/layout.ts", "src/sync/blob-store.ts", "src/sync/merge.ts", "src/sync/baseline-record.ts"], "status": "done", "commit": "515666e5" },
+    { "name": "impl-t7", "scope": ["src/sync/gist/gist-transport.ts", "docs/contracts/sync-channel-v1.md"], "status": "done", "commit": "bd39a4da" },
+    { "name": "impl-t8", "scope": ["src/client/sync/**"], "status": "done", "commit": "960438bd+3ae27289" },
+    { "name": "impl-t9", "scope": ["src/index.ts", "docs/**", "CHANGELOG.md", "package.json"], "status": "done", "commit": "fbbfc855" },
+    { "name": "audit-engine", "scope": ["T1", "T2", "T5"], "status": "done" },
+    { "name": "audit-storage", "scope": ["T3", "T6", "T7"], "status": "done" },
+    { "name": "audit-ui-docs", "scope": ["T4", "T8", "T9"], "status": "done" }
+  ],
   "escalations": [
     {
       "at": "2026-11-28T19:58Z",
@@ -414,6 +442,8 @@
     "v8：RT-41..RT-43 并入；ⓠ 顺序固定为 skip→形态→缺侧→granular",
     "v9：第 7 轮 PASS-WITH-FIXES 的 RT-46..RT-49 全部并入",
     "v10：第 8 轮 PASS-WITH-FIXES 的 RT-50..RT-54 并入；§5 增派活硬要求（白名单同源导出、T6 依赖 T2 顺序）",
-    "v11：红队 9 轮用尽（用户 m00263 授权），最后 2 条机械改法落盘；phase → EXECUTE"
+    "v11：红队 9 轮用尽（用户 m00263 授权），最后 2 条机械改法落盘；phase → EXECUTE",
+    "EXECUTE 完成：T1–T9 全部落地，提交 be753b33/d06d81f4/f1600edf/efe7e522/2278c236/515ed94b/515666e5/bd39a4da/960438bd/3ae27289/ce5856c5/fbbfc855，版本 0.14.0，npm test 6858 条 0 fail，phase → AUDIT",
+    "审计第 1 轮：按域派三名只读审计者（audit-engine=T1/T2/T5、audit-storage=T3/T6/T7、audit-ui-docs=T4/T8/T9），要求逐条验收带命令输出、做一次「改坏则变红」反证、结束时工作树为空"
   ]
 }

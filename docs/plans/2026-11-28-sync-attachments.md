@@ -110,6 +110,8 @@
 
 ### D4 体积：不设硬上限，只加可见性 + 结构化剔除
 
+- **`droppedUnits[].paths` 的用途**：契约 + 诊断（审计 AUD-U3）。浏览器侧只拿数量（`section-export.ts` 把 `droppedUnits.length` 折成数字），`paths` 供宿主侧诊断与后续 UI 使用；因此告警文案里被剔除的对象以内容 id（`attachmentId`）指名，不承诺文件名。
+
 - `MAX_FILE_SECTION_BYTES`（2 GiB/单元）不动（内存保护）。
 - `ATTACHMENT_WARN_UNIT_BYTES = 100 MiB`、`ATTACHMENT_WARN_TOTAL_BYTES = 500 MiB`，命中写 `warnings`。
 - `ExportSection` 增加可选 `droppedUnits?: { unitId: string; paths?: string[] }[]`（RT-53）——闸门的剔除粒度是**单元**（`file-collection.ts:362-365` 的 `droppedUnits.push(unitId)`），而单元定义分区各异：attachments 的单元 = 一个对象 id（`attachments.ts:366-369`，同一 id 可折叠 ≥2 条 relativePath，`attachment-refs.test.ts:93-96`）、sessions 的单元 = 一整个 `<project>/<sessionDir>`（`sessions.ts:415-418`）。
@@ -198,10 +200,10 @@
 | A13 | `node --test src/sync/sync-attachments-settle.test.ts` | 退出 0；夹具含孤儿对象；`applyingSections:['attachments']` 且本机与基线一致 ⇒ 判 `dropped`（非 `unlanded`）；settle 后 `hasLocalChanges() === false` 且基线 hash 等于白名单载荷 hash |
 | A14 | `node --test src/sync/sync-attachments-idempotent.test.ts` | 退出 0；push 两次第二次 `sections` 无变化；push → 会话墓碑 → push ⇒ 其独占对象不再入包；`applyingSections:['attachments']` 残留收敛后 `hasLocalChanges() === false`；limit 与全量两种口径下 `hashSection(载荷) === baseline`；**同轮顺序**：先 `hasLocalChanges()`（无白名单）再 push（带白名单）⇒ 载荷等于白名单集合（RT-34） |
 | A15 | `node --test src/sync/gist/gist-attachments-unsupported.test.ts` | 退出 0；含附件 push 抛 `sync.gistAttachmentsUnsupported` 且报告可见，无部分写入 |
-| A16 | `node --test src/client/sync/sync-push-preview-size.test.ts src/client/sync/merge-attachments-rowguard.test.ts` | 两份文件都必须存在（缺一份 exit 1；`npm test` 的通配对缺失文件是静默的）；①非冲突时附件不出可勾行（`mergeSectionRows()` 产出里无 attachments 行，且 `MergeModal.tsx`/`MergePreviewView.tsx` 无 `attachments`／「附件」字面量——由 `merge-attachments-rowguard.test.ts` 源码级守卫，本仓无 DOM 环境）；②conflict 时出现可裁决行且提交的 `resolutions` 含 `attachments` 条目；③三态由同一纯函数判定：`autoApply` 含 attachments ⇒「写入」（并分报「随所选会话 N 个 / 并集带入对端 M 个（不被本机会话引用）」，M 仅在 >0 时出现）；`skipped` 含 attachments 或 `plan.sections` 无 attachments ⇒「本轮无需写入 / 本轮未参与」；`pendingConflicts` 含 attachments ⇒「附件待裁决」且 sessions 行与摘要都有可见标记并可落到该行；摘要数字沿用引擎全量口径（不重算）；夹具至少三条：两侧同字节、本轮无 sessions、本机 0 条目 + 远端有对象；④预览体积/条目 == push 上报集合（白名单）而非全库；⑤**不放大**：本机白名单 0 条目 + 远端 3 个对象 ⇒ merge 得 `useRemote`（写 3 个）、随后一次 push 的 `attachments` 条目数为 **0**，报告 N=0/M=3（RT-38/RT-42/RT-49） |
+| A16 | `for f in src/client/sync/sync-push-preview-size.test.ts src/client/sync/merge-attachments-rowguard.test.ts; do node --test "$f" \|\| exit 1; done` | 逐文件跑：**多文件形式**的 `node --test a b` 对缺失路径静默跳过并退出 0（AUD-U1 实测），只有单文件形式才会 `Could not find …` + exit 1；①非冲突时附件不出可勾行（`mergeSectionRows()` 产出里无 attachments 行，且 `MergeModal.tsx`/`MergePreviewView.tsx` 无 `attachments`／「附件」字面量——由 `merge-attachments-rowguard.test.ts` 源码级守卫，本仓无 DOM 环境）；②conflict 时出现可裁决行且提交的 `resolutions` 含 `attachments` 条目；③三态由同一纯函数判定：`autoApply` 含 attachments ⇒「写入」（并分报「随所选会话 N 个 / 并集带入对端 M 个（不被本机会话引用）」，M 仅在 >0 时出现）；`skipped` 含 attachments 或 `plan.sections` 无 attachments ⇒「本轮无需写入 / 本轮未参与」；`pendingConflicts` 含 attachments ⇒「附件待裁决」且 sessions 行与摘要都有可见标记并可落到该行；摘要数字沿用引擎全量口径（不重算）；夹具至少三条：两侧同字节、本轮无 sessions、本机 0 条目 + 远端有对象；④预览体积/条目 == push 上报集合（白名单）而非全库；⑤**不放大**：本机白名单 0 条目 + 远端 3 个对象 ⇒ merge 得 `useRemote`（写 3 个）、随后一次 push 的 `attachments` 条目数为 **0**，报告 N=0/M=3（RT-38/RT-42/RT-49） |
 | A21 | `node --test src/sync/sync-attachments-cachekey.test.ts` | 退出 0；同一 `RoundExportCache` 实例内先以无 `includeItems` 导出 attachments、再以 `includeItems.sessions=[X]` 导出 ⇒ 两次 `files.length` 不同；反向顺序同样；**`invalidate` 仍生效**：带 `includeItems.sessions=[X]` 导出后用 `adapter.export` 调用计数探针，`invalidate(['attachments'])` 后再导出 ⇒ 计数 +1（键以 `${id}\u0001` 开头）（RT-34/RT-39） |
 | A17 | `node --test tests/i18n-hardcoded-guard.test.ts` | 退出 0（zh/en 文案齐全） |
-| A18 | `node scripts/check-doc-versions.mjs && npm run build` | 均退出 0（四处版本号一致 = 0.14.0、bundle 可构建） |
+| A18 | `node scripts/check-doc-versions.mjs && npm run build` | 均退出 0（**五处**版本号一致 = 0.14.0：`package.json:3`、`src/index.ts` 的 `PLUGIN_VERSION`、`package-lock.json` 根与 `packages[""]`、`docs/contracts/compat-matrix.md`、`docs/contributing/versioning.md`；构建需 `TEMP` 用 Windows 形式路径，见 AUD-U6） |
 | A19 | `test "$(grep -c attachments src/sync/sync-selection.ts)" = "0"` | 退出 0（选择面零新增；`grep -c` 零命中退出码为 1，不能直接用） |
 | A20 | `grep -q "gistAttachmentsUnsupported" docs/contracts/sync-channel-v1.md && grep -q "layoutAttachmentHashMismatch" docs/contracts/sync-channel-v1.md && grep -q "G-19" docs/contracts/sync-channel-v1.md && grep -q "0.14.0" docs/contracts/compat-matrix.md` | 退出 0（只 grep 单词 `attachments` 会被「当前只有 sessions」这类反面表述蹭过；这里钉新增的唯一符号） |
 
@@ -223,6 +225,7 @@
 | 冲突无裁决入口 | 附件判冲突但行被隐藏 | D7 冲突必须成行 + A16-② |
 | 摘要数字大于可见行数 | 附件不单列 | D7 计数口径 = 引擎全量 + 固定文案（不重算、不另算一套） |
 | 定时备份维持旧状（不带会话/附件） | 用户用定时备份迁移 | 文档与 CHANGELOG 明确「本次只覆盖远程同步」 |
+| 每轮本地变化检测重算被引用附件字节（AUD-S4） | 附件库大且平台走默认 60 s 兜底轮 | 已知成本：引用面有 60 s TTL，字节哈希不在其内；若实测明显拖慢，再补 `(path,mtime,size)` 摘要缓存（不在本次范围） |
 
 ## 8. 红队裁决记录
 
@@ -269,6 +272,30 @@
   - RT-56：A5 里 `resolvePushTargets` 的断言落在 T2 的 `src/sync/push-skip.ts`，而 T2 依赖 T1、T1 验收即 A5 ⇒ 死锁或双写 ⇒ A5 只留纯函数断言，该行为断言移入 T2 的 **A22**（新文件 `src/sync/sync-attachments-pushtargets.test.ts`，T2 写作用域）。
 - 第 9 轮后：上限用尽，两条改法均为机械替换且已落盘；红队未复查 v11。
 
-## 9. 待裁决
+## 9. 审计裁决记录（第 1 轮，三名只读审计者）
+
+审计分工：`audit-engine`（T1/T2/T5）、`audit-storage`（T3/T6/T7）、`audit-ui-docs`（T4/T8/T9）。三家均判定「验收通过、无 BLOCK」，共 14 条 findings；每条都要求做一次「改坏则变红」反证，三家均已完成并在结束时把工作树还原为空。
+
+| id | 严重度 | 问题 | 裁决 | 落实 |
+|---|---|---|---|---|
+| AUD-U1 | medium | A16 原命令是多文件形式 `node --test a b`，缺失路径被静默跳过并退出 0（实测），判据证明不了「两份文件都真跑过」 | accept | 已改 §6 A16 为逐文件 `for f in …; do node --test "$f" \|\| exit 1; done` |
+| AUD-U2 | low | 「超 2 GiB 单元 ⇒ `droppedUnits` 带全部路径」只有 `TinyGate` 机制层证据，真实闸门值无断言 | accept | 派回 impl-t4：补 `sectionByteLimit() === BUNDLE_MAX_BYTES` 断言 |
+| AUD-U3 | low | `droppedUnits[].paths` 无生产消费者（浏览器侧只拿数量） | accept（降级） | 不新增 UI；D4 明确该字段为「契约 + 诊断」用途，告警文案说明对象是内容 id 而非文件名（见 D4 补句） |
+| AUD-U4 | low | 目录口径守卫只扫 `src/index.ts`，不防第三处重建同一并集 | accept | 派回 impl-t9：扩到全仓非测试文件，合规文件数必须 = 1 |
+| AUD-U5 | low | 「体积不阻断」只有纯函数层证据，无装配层断言 | accept（记为结构性判据） | §6 A16 补一句判据：阻断函数 `pushPreviewBlocked` 不读体积字段；不做装配层用例 |
+| AUD-U6 | low | `npm run build` 对 `TEMP` 路径形式敏感：默认 `%TEMP%` 与 MSYS `/d/...` 都稳定 `TS5033 … Access is denied`，只有 Windows 形式路径才绿 | accept（环境事实） | §6 A18 写明用 Windows 形式 `TEMP`；不改代码 |
+| AUD-S1 | medium | `ⓠ` 单侧缺分支绕过形态闸门：本机缺 + 远端畸形得到 `useRemote` 并携带畸形 `merged`，违反「值形状不对绝不原样采用」，失败被推迟到下游 validate | accept | 派回 impl-t6：缺侧前补形态校验 ⇒ `conflict(path:'$', kind:'key', reason:'section')` + 两条用例 |
+| AUD-S2 | low | 写外置仓时信任分区自带 `contentHash` 作 blob key，不与字节比对 | accept | 派回 impl-t6：写入前 `sha256Hex(data)` 校验 + 单测 |
+| AUD-S3 | low | `sessionUnitIdsOfSection` 与 `sync/session-tombstones.ts` 同名不同义，且新函数无生产调用者 | accept | 派回 impl-t3：删除或重命名（二者择一，不留死导出） |
+| AUD-S4 | low | 每轮 `hasLocalChanges` 重算全部候选分区与被引用附件字节，无摘要缓存 | accept（已知成本） | 记入 §7 风险表；本轮不做缓存（附件层已有引用面 60 s TTL，字节哈希不在其内） |
+| AUD-E1 | medium | `localSections()` / `appliedSections()` 把 sessions 导出两次（`appliedSections` 恒 2，手动 merge/apply 无缓存吸收） | accept | 派回 impl-t2：同参复用 `sessionsSource` + 计数断言 |
+| AUD-E2 | medium（latent） | `hasLocalChanges` 的附件白名单来自不受限 sessions 导出，push 白名单来自受限产物 ⇒ `sessions:{limit:N}` 后恒「有改动」；当前不可达（自动档只 mcp） | accept | 派回 impl-t2：选项透传 + A4 补 `limit` 场景 |
+| AUD-E3 | low | `applyMergePlan` 的 `baseIds = withCompanions(appliedIds)` 只进 manifest 声明，而 `buildSnapshotZip` 重建 manifest ⇒ 从不被读取 | accept | 派回 impl-t2：删派生改注释，或让声明真被消费（二选一） |
+| AUD-E4 | low | A4 单会话夹具：删掉白名单后仍绿，证明不了「按会话集合裁剪」 | accept | 派回 impl-t2：加第二会话 + 独占对象断言 |
+| AUD-E5 | low | A4 测试文件仍写「类型面尚未并入」并强转，`src/core/types.ts:95` 早已并入 | accept | 派回 impl-t2：删强转与过期注释 |
+
+同轮另记三条（不单独派活，随上述修复处理）：①`merge-attachments.test.ts` 的「本机缺」用例缺祖先，RT-33 核心场景无回归（随 AUD-S1 一并补）；②`merge.ts` 关于畸形载荷「会抛 TypeError」的注释与实测不符（改成事实）；③`attachments.ts` 的 `scanCache` 为进程级单例，需核实键是否含 home 维度（随 AUD-U2 一并核实）。
+
+## 10. 待裁决
 
 无（用户已授权红队 9 轮上限）。
