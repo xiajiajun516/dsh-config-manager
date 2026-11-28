@@ -842,6 +842,15 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
     实测暗色下 `--dsw-alias-bg-base`=#151517 而面板底色=#2c2c2e，铺底色会在导航条两侧
     形成一条比面板更暗的通栏色块（亮色下两者同为 #fff 才看不出来）。页签分组感由
     `.navStrip` 自身的 `bg-layer-2` 底色 + 描边承担。
+  - **面板级表面只能铺面板色（`.taskPanel` 是 `.shellNav` 的同一条坑，2026-11-28 用户反馈）**：
+    宿主设置面板底色 = `--dsw-alias-bg-layer-2`（暗色 #2c2c2e；亮色 = #fff），而 layer-1 暗色是
+    #232324（**深一档**）、bg-base 是 #151517。流程面板覆盖整个 `.shellContent`，铺 layer-1 就变成
+    一条比面板更深的通栏暗带 —— 用户看到的正是「深色模式下很多页面有更深的背景色」。现取
+    `--cm-surface-2`（面板色）：卡片与页面同色、靠 `border-l1` 分界，与宿主原生
+    `settings-card-fill`（= layer-2）+ 卡描边同一口径，也与四个主页面的现状一致。
+    该底色**必须不透明**（底下的页面不卸载，透明会露出下层页面）。
+    **深色「井」不清除**：`.logScroll/.diffScroll/.reportScroll` 等 `bg-base` 滚动区是**卡内局部**，
+    宿主自己也这么做（`TaskManagerPage` / `ToolRow` / `FilesBody`），与页面级表面是两件事。
 - Dialog：`.dialogMask/.dialogCard(.dialogWide)/.dialogHeaderRow/.dialogHeader/.dialogBody(.dialogBodyScroll)
   / .dialogFooter`，遮罩点击/Esc/取消三途径关闭，busy 禁闭，focus trap，焦点还原。
   - **标题行缩进（UI-10）**：`.dialogHeader` 原本是**独立块级标题行**（自带 `padding: 12px 16px 0`），

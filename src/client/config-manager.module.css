@@ -544,6 +544,11 @@ body {
   flex-direction: column;
 }
 
+/* 底色 = **面板色**（`--cm-surface-2` = `--dsw-alias-bg-layer-2`），与 `.shellNav` 同一条坑：
+   暗色下 layer-1 = #232324 而宿主设置面板 = #2c2c2e，铺 layer-1 会让整块内容区比周围深一档
+   （2026-11-28 用户反馈「很多页面有更深的背景色」）。卡片与面板同色、靠 `border-l1` 分界，
+   与宿主原生 `settings-card-fill`（= layer-2）+ 卡描边同口径。
+   必须是**不透明**色：底下的页面不卸载（见 TaskShell 头注释），透明会露出下层页面。 */
 .taskPanel {
   position: absolute;
   inset: 0;
@@ -551,7 +556,7 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--cm-surface-2);
   animation: taskPanelIn var(--cm-motion-base) var(--cm-motion-ease-out);
 }
 

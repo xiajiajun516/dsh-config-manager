@@ -79,6 +79,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- 深色主题下导入、导出、恢复、市场这些流程页不再比设置面板更暗一档：页面底色改用 DSH 原生的面板色，卡片靠描边分界，与四个主页面和原生设置页一致。
+  In the dark theme, flow pages (import, export, restore, marketplace and so on) are no longer one shade darker than the settings panel: the page surface now uses DSH's native panel color, cards are separated by their border, and the pages match both the four main pages and native settings screens.
 - 点「自动应用分区」不再先关掉设置弹窗再开一个新的：分区目录、会话逐项勾选与自动应用分区现在共用同一个弹窗，切换只换内容，遮罩与卡片的入场动画不再重播，也就不再闪一下。
   Opening "Auto-apply sections" no longer closes the settings dialog and opens another one: the section list, per-session picking and auto-apply now share a single dialog, so switching only swaps its content — the overlay and card no longer replay their entrance animation, and the flicker is gone.
 - 备份里大小写写法不同的启动配置文件（例如 `Settings.JSON`）不再被当作普通文件直接覆盖：它落到本机就是同一份启动配置，照常进决策页要求逐项选「保留当前 / 使用备份」。
