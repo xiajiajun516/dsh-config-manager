@@ -40,6 +40,7 @@ import type {
 } from '../core/types.ts';
 import type { FileEntry, FilesSection } from '../schema/types.ts';
 import { toPosixRel } from './units.ts';
+import { sessionUnitIdOf } from './session-units.ts';
 
 /** 逐批并发 stat 的批大小：会话树可能有上千个日志文件，一次性开满 Promise 会打爆 libuv 线程池 */
 const MTIME_BATCH = 16;
@@ -413,8 +414,7 @@ export class SessionsAdapter extends FileCollectionAdapter {
    * （jsonl / 附件 / 索引必须同进同出）。
    */
   protected override unitIdOf(relativePath: string): string {
-    const parts = toPosixRel(relativePath).split('/');
-    return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : toPosixRel(relativePath);
+    return sessionUnitIdOf(relativePath);
   }
 
   /**

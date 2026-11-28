@@ -1,146 +1,274 @@
 # 远程同步默认随历史会话携带附件对象（写死，无开关）
 
-- 日期：2026-11-28
+- 日期：2026-11-28（v5：红队第 3 轮 6 条裁决后修订；用户授权红队上限提到 9 轮）
 - slug：`2026-11-28-sync-attachments`
-- 状态：PLAN（待红队）
+- 状态：PLAN v5（待红队第 4 轮）
 - 关联 issue：[#159](https://github.com/xiajiajun516/dsh-config-manager/issues/159)
 
-## 1. 用户原始需求（原文）
+## 1. 用户需求
+
+原文（m00074）：
 
 > /plan-captain  我需要你为远程同步适配导出附件对象本身的功能, 默认伴随历史会话导出写死在代码, 顺便你回复一下这个issue: https://github.com/xiajiajun516/dsh-config-manager/issues/159
 
-DISCUSS 已定两项产品取舍（用户明确选择）：
+范围修正（m00211，用户原话）：
 
-| 问题 | 用户选择 |
+> 定时备份不要做, 只需要做远程同步
+
+轮次上限（m00263，用户原话）：
+
+> 我需要红队继续第4轮审查, 最多9轮审查
+
+| 项 | 结论 |
 |---|---|
-| 范围 | **同步 + 定时备份**；离线 CLI 备份不动 |
-| 体积 | **不设硬上限**；超阈值告警 + 预览显体积；不静默截断 |
+| 范围 | **只改远程同步**（手动 push、一键同步、pull、preview、merge/apply、中断收敛）；**定时备份不改**，离线 CLI 不改 |
+| 体积 | **不设硬上限**；单对象 >100 MiB 或单次 >500 MiB 告警；预览显体积；不静默截断 |
+| 审查 | 红队最多 9 轮，到上限仍 BLOCK 才升级给用户 |
 
 ## 2. 目标 / 非目标
 
 **目标**
 
-1. 远程同步（手动 push、一键同步、自动同步、pull）在同步历史会话时，**自动**携带这些会话真正引用过的附件对象字节，不需要用户勾任何东西，也没有开关可关。
-2. 定时备份默认包含历史会话与它们引用的附件（现状两者都不带）。
-3. 预览与报告显示附件体积；单对象 >100 MB 或单次 >500 MB 时告警（不截断）。
-4. 目标机导入后，会话里 `attachmentId` 引用能落到真实文件，模型不再因缺文件报错。
+1. 携带历史会话时**自动**携带这些会话真正引用过的附件字节；无用户开关，`SyncSelection` 不新增字段，同步分区清单（catalog）不出现 `attachments`。
+2. 目标机 pull/apply 后 `attachmentId` 引用落到真实文件且字节一致（sha256 相同），**一键同步主路径**同样成立（不靠额外勾选）。
+3. 预览与报告显示附件体积与**白名单集合**的条目数；超阈值告警；被闸门剔除给结构化清单。
+4. 通道物理不支持（gist）或闸门剔除时**明确失败/结构化告警**，绝不「成功且零告警但少了文件」。
+5. 冲突可裁决：附件分区一旦判冲突，必须在界面上有可点的裁决入口。
 
-**非目标**
+**非目标 / 能力边界**
 
-- 不带孤儿附件（无任何会话引用）；只有被引用对象才走（沿用既有判据，见 §3）。
-- 不改离线 CLI 备份的分区面（`OFFLINE_UNAVAILABLE_SECTIONS` 里的 `attachments` 保持）。
-- 不给 UI 增加「是否同步附件」的开关；不改 `SyncSelection` schema。
-- 不改附件判据本身（`"attachmentId":"sha256:<hex>"`）与 zstd 扫描实现。
-- 不做附件的文本级三方合并（附件按二进制处理，冲突走既有 binary 规则）。
+- **定时备份不改**：`src/sync/backup-scheduler.ts`、`src/core/exporter.ts` 不在改动面；定时备份维持「不带会话、不带附件」，另行处理。
+- 不带孤儿附件；沿用既有判据 `"attachmentId":"sha256:<hex>"`。
+- 离线 CLI 备份分区面不变（`OFFLINE_UNAVAILABLE_SECTIONS` 保持含 `attachments`）。
+- **自动同步不含附件**：`AUTO_SYNC_OPT_IN_SECTIONS` 只有 `mcp`，会话从不自动同步 ⇒ 派生永不触发（`src/sync/sync-selection.ts:108`、`src/index.ts:2356-2359`）。既有边界，写进文档，不扩面。
+- 不做附件文本级三方合并；合并语义见 D6（按 relativePath 并集）。
+- bundle 导入页的 `adoptions` 口径不动（`src/client/sync/sync-api.ts:483` 属导出包导入，不在同步链路）。
 
-## 3. 现状证据（全部来自本仓库代码）
+## 3. 现状证据（本仓库代码；★ = 第 2/3 轮新增核实）
 
 | 事实 | 证据 |
 |---|---|
-| attachments 分区为设备专属、同步不认领、默认不导出 | `src/schema/section-registry.ts:411-424`（`portability:'deviceSpecific'`、`syncOptIn:'off'`、`defaultIncluded:false`） |
-| 同步 catalog 只收 portable + 可选分区 | `src/index.ts:2174-2176`；`src/sync/sync-selection.ts:99`（`OPT_IN_SYNC_SECTIONS = ['mcp','workspaces','sessions']`） |
-| PUT 选择塞 `attachments` → 400 | `src/routes/sync.ts:1309-1318` |
-| pull/export/plan 三处用 `pullSectionIds()` 转临时 ZIP | `src/sync/sync-engine.ts:696-698`、`:1330-1331`、`:1390-1391`、`:1538-1539` |
-| 快照布局的分区白名单从注册表派生 | `src/sync/layout.ts:14`、`:82`（`LAYOUT_SECTION_IDS` 逐项同序派生）；文件类分区按 `SECTION_FILE_PREFIXES` 写目录（`:215-233`） |
-| 外置 blob 只对 `BLOB_SECTIONS`（缺省 `sessions`）生效 | `src/sync/layout.ts:49`、`:213-219`；`src/sync/blob-store.ts` |
-| 老客户端读含未知分区的 manifest 会**硬失败** | `src/sync/layout.ts:288-292`（`sync.layoutManifestSectionUnsupported`） |
-| 附件适配器只带被引用对象，且**不复刻** sessions 的 `limit` | `src/adapters/attachments.ts`（头注释与 `loadRefIndex`；告警「按全部会话收集，未按最新 N 个收窄」） |
-| 会话「最新 N 个」由 `restrictUnits` + `groupSessionUnits` + `pickLatestSessionUnits` 决定 | `src/adapters/sessions.ts:422-459`；`listAllUnitIds`（`:461+`） |
-| 文件类分区有单单元 2 GiB 闸门，超限整单元剔除并告警 | `src/adapters/file-collection.ts:60`、`:324-330`（`MAX_FILE_SECTION_BYTES = BUNDLE_MAX_BYTES = 2 GiB`） |
-| 定时备份调导出时不传 only/会话 | `src/sync/backup-scheduler.ts:285-288`；`src/core/exporter.ts:277-302`（`sessions`、`attachments` 的 `defaultIncluded=false`） |
-| 导出会话必连带工作区 | `src/core/exporter.ts:240-271` |
-| 同步预览已有会话体积读数 | `src/client/sync/SyncPanel.tsx:460`（`sessionInv.sizeBytes`） |
+| attachments：设备专属、同步不认领、默认不导出、**风险档 high（与 sessions 同档）** | `src/schema/section-registry.ts:411-425`；实测分档：`sessions=high`、`attachments=high` |
+| 同步 catalog 只收 portable + 可选分区 | `src/index.ts:2174-2176`；`src/sync/sync-selection.ts:99`（`['mcp','workspaces','sessions']`） |
+| 分区集合由**四条独立路径**产生 | `sync-engine.ts:681-686`（`portableAdapters`）、`:696-698` `pullSectionIds`、`:705-707` `candidateAdapters`、`:724-735` `pushTargets` → `push-skip.ts:140-172` |
+| ★**第五条路径**：`exportAppliedSections` 不接导出选项、按整库导出（中断收敛与 settle 用） | `sync-engine.ts:1854-1869`；消费者 `:717`、`:2036`、`:2189`；比对方 `apply-accounting.ts:163-184` |
+| ★**第六条路径**：`merge()` 的**本地侧**裸导出，同样无白名单（预览集合 = 全库） | `sync-engine.ts:1629-1640`（`exportSectionCached(adapter, { includeSecrets: false })`）；`:1652` `mergeSections(localSections, ...)` |
+| 显式 `sections` 路径会丢弃非 portable+optIn 的 id | `push-skip.ts:152-160`；UI 高级模式确实发 `sections`（`src/client/sync/sync-api.test.ts:450-453`） |
+| `hasLocalChanges` 用**不带**会话选项的导出比字节 | `sync-engine.ts:1503-1512`；对照 push 侧 `:847-926` 带 `sessionExportOptions`（`:830-838`）；缓存键含 opts（`round-export-cache.ts:27-37`） |
+| attachments **已登记**在 layout 已知分区集合 | `layout.ts:82-85`；`:288-292` 只在 `!includes(sid)` 时抛 |
+| ★读回**不看 `opts.sections`**，只看 manifest 是否声明 + `<sid>.blobs.json` 是否存在 ⇒ 旧客户端会读回并**下载校验全部附件 blob** | `layout.ts:312-327`；`git/git-transport.ts:671-676`；`opts.sections` 仅在写盘侧 `:213-218` 用 |
+| ★`h.ancestor` 由**祖先 payload** 计算，不是从 state 哈希推 | `merge.ts:130-138`（`ancestor[id] !== undefined ? hashSection(ancestor[id]) : undefined`） |
+| 分区缺失 ≠ 删除：有祖先时 `skip`，无祖先时 `no-ancestor` 冲突，早于 granular 钩子 | `merge.ts:344-361`、`:383`、`:395-401` |
+| ★一键同步**未点名的分区**不是一律跳过：`decision==='skip'` ⇒ skipped；conflict 或 `merged===undefined` ⇒ pendingConflicts；否则进 `autoApply` | `sync-engine.ts:1736-1750`；草稿初始为 `{}`（`src/client/sync/merge-view.ts:196-208`） |
+| ★合并摘要按**全部分区**计数，与可见行数无关 | `src/client/sync/merge-view.ts:184-194` `mergeSummaryItems` 读 `preview.summary` |
+| ★同一 attachmentId 可对应**多个 relativePath**（`v1/file-objects/<sha>` 与 `v1/files/<sha>/<name>`），字节不同；`v1/tmp/*` 无 id | `src/utils/attachment-refs.ts:190-209`；`src/adapters/attachments.ts:366-369`；`attachment-refs.test.ts:93-96` |
+| 会话「最新 N 个」在 sessions 适配器内；导出会向上补父对话 | `src/adapters/sessions.ts:422-459`、`:586-599` |
+| 2 GiB 闸门按单元整块剔除，只留字符串告警 | `file-collection.ts:60`、`:324-330`、`:360-387`；`src/core/types.ts:70-84`（无 `droppedUnits`） |
+| 读回只对「0 文件分区」校验 section 哈希；非零文件不逐字节比对 | `layout.ts:280-285`、`:355-367` |
+| 文件条目已带 per-file `contentHash` | `file-collection.ts:208-216`、`:344-360` |
+| ★祖先 payload 在 `recordBaseline` 组装（`opts.ancestorSections ?? sections`），manifest `sectionIds` 同处取键 | `baseline-record.ts:96-113`；`partial-conflict-push.ts:98-102` |
+| ★`stripTombstonedSessionsInPlace` 只服务快照路径（pull/download/preview/merge 远端），写入侧三条路径手上没有 snapshot | 调用点 `sync-engine.ts:1326/1389/1535/1596`；push `:847-926`、settle `:2189`、`exportAppliedSections` `:1854-1869` |
+| 祖先副本全量散文件、保留 10 份；加密快照不写散文件 | `ancestor.ts:126-134`、`:16`、`:165-179`；`layout.ts:161-175` |
+| gist 刻意不外置，单文件序列化，读回 512 MiB 上限 | `gist/gist-transport.ts:23-24`、`:280`、`:651`；`snapshot-json.ts:120-121`；`src/utils/json.ts:24` |
+| 墓碑只剥 sessions 分区 | `session-tombstones.ts:201-210` |
+| 预览行只有 count/changed，无字节数 | `src/client/api.ts:153`；`sync-push-preview.test.ts:17-20` |
+| 一键同步确认面批量按钮覆盖「全部确认项」、只排除 Error | `AGENTS.md` 同步节；`sync-view.isBulkDecidable` |
 
 ## 4. 设计决策
 
-### D1 用「声明式伴随分区」而不是把 attachments 改成 portable
+### D1 唯一派生点：`withCompanions(planned)`，**六处**必须经它
 
-注册表为 attachments 增加 `syncCompanionOf: 'sessions'`。引擎在计算本轮同步分区集合时，若集合含 `sessions`，就把 attachments 派生进来；`SyncSelection`、PUT 校验、UI 勾选面都不出现 `attachments`。
+新增 `src/sync/companion-sections.ts`（零依赖纯函数）：`sessions ⇒ attachments`（单向），并导出 `CONTENT_ADDRESSED_SECTIONS`、`isCompanionSection(id)`、`attachmentWhitelist(sessionsSection)`（见 D2）。
 
-理由：改成 `portable` 会让它出现在同步分区清单里，用户可取消勾选 —— 与「写死」冲突；而派生逻辑放在引擎里又会被下一处调用点漏掉，所以让注册表当唯一事实源。
+1. `candidateAdapters()`（`sync-engine.ts:705`）⇒ 覆盖 `pullSectionIds`、`hasLocalChanges`、preview、`applyMergePlan` 的 `baseIds`。
+2. `pushTargets()`（`:724`）。
+3. `resolvePushTargets` 的允许集合（`push-skip.ts:152`）：显式 `sections` 只裁剪**非伴随**分区；未命中的伴随 id 不得走 `onSkipNonPortable`。
+4. `applyMergePlan` 的 `baseIds`。
+5. `exportAppliedSections`（`:1854`）：`ids` 含 `attachments` 时必须走 D2 白名单再导出，禁止裸 `adapter.export(ctx, {includeSecrets:false})`（否则 `classifyResidue` 恒判 `unlanded` ⇒ 附件永久被扣，settle 还把整库 hash 写进基线）。
+6. **`merge()` 的本地侧（`:1629-1640`）**：同样必须走 D2 白名单，禁止裸导出 —— 否则预览/合并用的是**整库**附件，与 push 上报的子集载荷不是同一份字节（体积显示失真、白名单口径在两处相反、无硬上限下每次预览把整库读进内存做 granular 合并）。
 
-`Assumption`：`syncCompanionOf` 只允许指向同为「会话派生物」的分区，暂只填 `sessions`。`Reason`：本轮只有一个伴随分区，避免过度抽象。
+7. **轮内导出缓存键必须覆盖跨分区读取**（`src/sync/round-export-cache.ts:17-22`）：`optionsKeyOf` 现在只取 `opts.includeItems?.[adapter.id]`，而 attachments 读的是 `includeItems.sessions`（`attachments.ts:448`）⇒ 缓存键恒为空串，同轮「无白名单导出」（`hasLocalChanges :1503-1512`、settle）与「带白名单导出」（push `:847-926`、`merge()` 本地侧）互相串用，先跑哪个决定整轮载荷。改法：键的**精确形状**（RT-39）固定为 `\`${adapter.id}\u0001\`` + 按 `SectionId` 排序的 `id=items.join('\u0000')` 列表 + `\`|${sessions.limit}\``——`adapter.id` 段必须在最前、分隔符沿用 `\u0001`，否则 `invalidate(ids)` 的 `${id}\u0001` 前缀匹配（`round-export-cache.ts:40-48`）删不到键，「落盘后失效」这条不变量只在无 `includeItems` 的那条键上偶然成立；`includeSecrets` 恒绕过（`:28-30`）在建键之前，不得移动。分区 ≤20，拼接成本可忽略，且不新增 `ConfigAdapter` 字段（避免再引入一张需要维护的声明表）。
 
-### D2 会话集合口径必须与 sessions 完全一致
+契约语义：**「伴随分区由 sessions 派生，不参与用户勾选、不可单独关闭；显式 sections 只裁剪非伴随分区。」**
 
-新增 `src/adapters/session-units.ts`，把 `groupSessionUnits` / `pickLatestSessionUnits` / mtime 归一这套逻辑从 `sessions.ts` 收敛成可复用函数，签名形如：
+### D2 附件白名单 = sessions **实际入包单元**
 
-```ts
-export async function resolveSessionUnitIds(ctx: HostContext, options: ExportOptions): Promise<{ ids: Set<string> | null; warnings: string[] }>
-```
+派生函数签名固定为 **`attachmentWhitelist(sessionsSection: FilesSection): string[]`** —— 输入是 sessions 分区的导出产物，不是 snapshot：
 
-`null` 表示「不筛选 = 全部会话」。`sessions.ts` 改为调用它（行为不变，测试钉住），sync-engine 与定时备份在导出前算一次，作为 `includeItems.sessions` 传给 attachments。
+1. 快照路径（pull/download/preview/merge 远端）：调用方先 `stripTombstonedSessionsInPlace(snapshot)`，再取 `snapshot.sections.sessions` 传入。
+2. 写入路径（push、settle、`exportAppliedSections`、`merge()` 本地侧）：这三处**没有 snapshot 对象**，直接传本机 sessions 导出产物（本机日志里已无墓碑会话，语义等价）。
 
-理由：attachments 现在只认「全库或显式白名单」，不给白名单就会把没同步的会话的附件一起带走；而 `limit` 的解析在 sessions 适配器内部，引擎拿不到结果。
+函数内部步骤：sessions 导出（含 `coupleSessionParents` 父链扩展、含 2 GiB 闸门剔除结果）→ 从 `files[].relativePath` 反推 unitId（前两段 `<projectKey>/<sessionDir>`）⇒ `actualSessionUnits` → 作为 `includeItems.sessions` 导出 attachments。禁止在 sessions 导出**之前**用 `pickLatestSessionUnits` 预算白名单（漏父链、带上被闸门剔除的会话）。
 
-### D3 非加密快照把 attachments 加进 `BLOB_SECTIONS`
+### D3 通道能力与读回校验
 
-附件本体走内容寻址外置（git 仓库 `blobs/`、WebDAV 集合、S3 前缀），快照目录只写 `<section>.blobs.json`。加密快照保持「永不外置」（既有不变量），附件整体进密文。
+- 非加密快照：`BLOB_SECTIONS` 增加 `attachments`（git/WebDAV/S3 三个 blob 消费者已就绪）。
+- 加密快照：保持不外置；附件明文进单一密文载荷，内存峰值按「明文 + 密文」两份计，超预算沿用既有整包失败语义。
+- **gist 物理不支持附件**（单文件 + 512 MiB 解析上限 + base64 +33%）：含附件的 push 明确失败并给稳定错误码 `sync.gistAttachmentsUnsupported`；**不静默裁剪**。契约 G-34 补附件条款。
+- **读回逐文件校验**：attachments 分区读回逐文件比对 `contentHash`（sha256），不一致硬失败（新码 `sync.layoutAttachmentHashMismatch`）。理由：section 级 `assertSectionHash` 只覆盖 manifest 声明值，`refsToSection` 取回字节与 ref 声明 contentHash 之间没有其它绑定；`layout.ts:355-367` 对非零文件分区本就不逐字节比对。
+- **可区分性要求**：用例须同时把 manifest `sectionHashes` 改写成「按 ref 声明哈希重算」的值，否则会先撞 section 级 `layoutFileSectionHashMismatch`，新码成死代码。
 
-理由：附件是二进制大块，混进 ZIP/JSON 会撞 `MAX_OWN_PAYLOAD_JSON_BYTES` 与通道大小限制；而外置机制已为 sessions 验证过。
+### D4 体积：不设硬上限，只加可见性 + 结构化剔除
 
-### D4 体积策略：不设硬上限，只加可见性
+- `MAX_FILE_SECTION_BYTES`（2 GiB/单元）不动（内存保护）。
+- `ATTACHMENT_WARN_UNIT_BYTES = 100 MiB`、`ATTACHMENT_WARN_TOTAL_BYTES = 500 MiB`，命中写 `warnings`。
+- `ExportSection` 增加可选 `droppedUnits?: { unitId: string; paths?: string[] }[]`（RT-53）——闸门的剔除粒度是**单元**（`file-collection.ts:362-365` 的 `droppedUnits.push(unitId)`），而单元定义分区各异：attachments 的单元 = 一个对象 id（`attachments.ts:366-369`，同一 id 可折叠 ≥2 条 relativePath，`attachment-refs.test.ts:93-96`）、sessions 的单元 = 一整个 `<project>/<sessionDir>`（`sessions.ts:415-418`）。
+  - attachments 填 `paths`（该单元被剔除的全部 relativePath）；其余分区只填 `unitId`、不填 `paths`（sessions 按路径展开会炸成几百条）。
+  - 字段注释里必须写明这条分区差异（`src/core/types.ts:70-84`）。
+  - 有剔除 ⇒ 该次导出不得是「成功且零告警」。
+- push 预览行新增 `sizeBytes`；**预览的条目数与体积 = 白名单集合，不是全库**（与 D1-⑥ 同一份字节）。
+- 超阈值只告警不阻断；数值进预览文案。
 
-- 保留基线闸门 `MAX_FILE_SECTION_BYTES`（2 GiB / 单元）不动 —— 它是内存保护，不是产品开关。
-- 新增常量 `ATTACHMENT_WARN_UNIT_BYTES = 100 MiB`、`ATTACHMENT_WARN_TOTAL_BYTES = 500 MiB`，超阈值写入 `ExportSection.warnings`（新 engine 文案键，zh/en 双份）。
-- 同步预览、push 报告、定时备份报告显示「附件 N 个 / X MB」。
+### D5 兼容与升级（按代码事实写）
 
-### D5 老客户端兼容：显式声明为破契约点
+1. 旧客户端会**读回并校验** attachments（含下载全部附件 blob）—— 读回不看 `opts.sections`（`layout.ts:312-327`）。旧设备拉取成本与流量随附件体积线性增长。
+2. 任一 blob 缺失/损坏 ⇒ 旧客户端**整轮读快照硬失败**（`layoutBlobRefsNoSink` / blob 读取错误，无降级）。写进 `docs/contracts/sync-channel-v1.md` G-19 新增子条。
+3. 「静默忽略」只发生在 `pullSectionIds` 过滤之后的**落地**阶段（不写本机、不删本机）。
+4. 落后设备后续 push 的快照不含 attachments：按「缺失非删除」处理（D6 规则），不会删掉新设备上的附件。
+5. **不强制全设备升级**；文档写清「落后设备与最新设备之间附件不同步」。
+6. 版本 MINOR：0.13.0 → **0.14.0**。
 
-0.13.0 的读端遇到 manifest 里未登记的分区会抛 `sync.layoutManifestSectionUnsupported`。因此：
+### D6 合并与祖先：早返回块（盯住 merge.ts 的真实控制流）+ 内容寻址分区禁三方合并
 
-- 本改动按 MINOR 发版（0.13.0 → **0.14.0**），`docs/contracts/sync-channel-v1.md` 增一节说明「含 attachments 的快照需要 0.14.0+ 才能读，旧版会明确失败而不是静默少带」。
-- CHANGELOG 写清「先升级全部设备再同步会话」。
-- 不改 0.13.x 的容错行为（不可能改已发出的版本）。
+**落点必须钉在早返回块**（RT-36）：`merge.ts` 里 `①`（`:345-361` 远端缺该分区）与 `②`（`:363-367` 本机缺该分区）**都在 granular 钩子 `③'`（`:383`）之前返回**；attachments 没注册 `GRANULAR_MERGES[id]`，两侧都在时会先撞 `:395` 的 `h.ancestor === undefined ⇒ no-ancestor 冲突`，永远到不了 `:406` 的 `mergeFilesSectionGranular`。所以 v6 写的「granular 分支路径集合 = local ∪ remote」「远端缺 ⇒ keepLocal」**都是不存在的语义**（祖先剥离后 `h.ancestor` 恒 undefined ⇒ `①` 必判 `no-ancestor` 冲突 ⇒ 进 `pendingConflicts` ⇒ 被 `collectHeldSections` 恒扣）。
 
-`Assumption`：接受「旧版读新快照硬失败」。`Reason`：静默少带附件正是 issue #159 的症状；明确失败比静默更可控，且失败信息可定位。
+- 在 `merge.ts` 的**形状闸门（`:343`）之后、`①`（`:345`）之前**插一段 `ⓠ 内容寻址分区`：`if (CONTENT_ADDRESSED_SECTIONS.has(id))`。**四条顺序固定**（RT-41：顺序错会绕过既有闸门）——
+  1. `if (h.local === h.remote) return { id, decision:'skip', conflicts:[] }`（字节相同不得判「写一次」，否则每轮重写整份分区、`summary.auto` 每轮 +1）。**判据定义**（RT-46）：`h.local === h.remote` 等价于「路径集合相同且每个路径字节相同」（`sync-state.ts:180-187`：files 分区哈希 = 排序后的 `relativePath\0sha256(data)` 串接，**不含 `contentHash`、不含条目顺序**）。声明哈希与字节的一致性不归 merge 管，只由读回校验（`layoutAttachmentHashMismatch`，D3）拦——两处互不替代。
+  2. 两侧都在时先过形态：`if (!isFilesSectionData(local) || !isFilesSectionData(remote)) return { id, decision:'conflict', conflicts:[{path:'$', kind:'key', reason:'section', autoMergeAttempted:false, local, remote, ancestor: undefined}] }`（与 `:374-380` 同型；远端载荷来自不可信输入，`{version:2,files:'x'}` 这类值到 `mergeFilesSectionGranular` 的 `for (const f of remote.files)` 会抛 `TypeError`，把「冲突」变成「整轮异常」）。**既有 `:374-380` 必须保留**（RT-47）：`ⓠ` 只作用于 `CONTENT_ADDRESSED_SECTIONS`，而 `:374-380` 是其余全部分区的唯一形态保护——远端 JSON 分区完全可能是 `{version:1, files:[…]}` 形状（`isFilesSectionData` 是鸭子类型），删掉不会有测试变红，`workspaces`/`plugins` 一类分区就会被整分区采纳。对 attachments 而言它是不可达兜底（同型、不冲突）。
+  3. 一侧缺 ⇒ `local !== undefined && remote === undefined ⇒ { decision:'keepLocal', merged: local }`；`local === undefined && remote !== undefined ⇒ { decision:'useRemote', merged: remote }`（缺侧按空集，祖先不参与）。
+  4. 两侧都在且过了 2 ⇒ `mergeFilesSectionGranular(local, remote, undefined, { noThreeWay: true })`，再按 `:412-417` 的 `mh === h.remote / h.local` 反推 `useRemote`/`keepLocal`，否则 `merge`；`conflicts.length > 0` ⇒ `conflict`。
+- **返回对象硬要求**（RT-43/RT-48）：四种返回都带 `{ id, decision, merged, conflicts }` —— `keepLocal`/`useRemote`/`merge` 缺 `merged` 会被 `sync-engine.ts:1746` 一律当 `pendingConflicts`（等于白改）。`autoMerged` **取 `mergeFilesSectionGranular` 返回的 `mergePoints`**（口径 = 并入的路径数，与 files 现有语义一致：`:263` 三方成功 +1、`:279`/`:280` 单侧改 +1、`:287`/`:294` 纯新增 +1、`:256` 相同不计；`noThreeWay` 下恰等于「本机独有路径数 + 对端独有路径数」），`decision==='merge'` 时显式给（0 也给，先例 `:417`）。**不要另立「相对两侧新增」口径**：内容寻址并集里每条路径都至少出现在一侧，那样定义恒为 0。D7 的 `N + M` 必须与它同源：`N + M === autoMerged`（同一份 `merged.files` 与白名单/对侧集合算差集）。`autoMerged` 不直接展示（附件不单列行），只作 N/M 的一致性内核对。
+- **禁止「删除传播」**（RT-33）：`ⓠ` 把 ancestor 传 `undefined`，于是 `:286`/`:293` 的 `aExists && bytesEqual(…, a) ⇒ continue` 因 `aExists=false` 自然不命中。v7 不再依赖「改 granular 的删除分支」——那两行单独改没有任何效果（`ⓠ` 已经绕开它们）。
+- **内容寻址分区禁三方合并**（RT-37）：`mergeFilesSectionGranular` 增第 4 参 `opts?: { noThreeWay?: boolean }`；为真时同一 `relativePath` 的两份字节**直接判冲突**（`kind:'file'`、`reason:'binary'`、`autoMergeAttempted:false`），不调 `mergeBytesThreeWay`。理由：路径里嵌着 sha256，三方合并出来的字节与该 sha 不匹配，却被当有效对象推出（`attachments.ts` 的 `attachmentIdOfRelPath` 仍把它解析成同一 id）⇒「同 id 同字节」前提被自己打破，第三台设备拿到真字节后每轮冲突。
+- **合并口径 = 按 relativePath 的逐文件并集**（`merge.ts:232-250`）。**id 只用于引用面索引与展示，绝不用于去重或折叠**：同一 id 下 `v1/file-objects/<sha>` 与 `v1/files/<sha>/<name>` 是两份字节。`v1/tmp/*` 这类无 id 对象同样按路径处理（不特殊化）。
+- **为什么必须这样（可达性）**：A 机缺 P ⇒ A 推的快照不含 P（写侧整分区替换 `sync-engine.ts:905-925`，`attachments.ts:488-492` 的 `keep` 只收 `present ∩ referenced`）⇒ B 机 `l=P, r=∅, a=P` ⇒ 旧语义跟随删除 ⇒ B 点一次确认就删掉 P，且 merge 路径不分类、界面零告警（`blob-store.ts:120-130` 的 GC 只清 git blob 引用，救不了别机工作目录）。
+- **祖先副本不写附件，但基线必须留**（RT-35/RT-40）：`recordBaseline` 同时写祖先副本 `sections/manifest`（`baseline-record.ts:96-113`、密文 `:108`、明文 `:111`）与基线哈希 `entries[sid].hash`（`:121-124`）。写成**唯一取值点** `const ancestorSections = omit(opts.ancestorSections ?? sections, 'attachments')`——`manifest.sectionIds`（`:101`）与密文/明文两条分支都只读这一个变量；`state.sections` 仍按**未剥离**的 `sections` 逐分区 upsert。理由：`partial-conflict-push.ts:98-102` 会显式传含附件的 `ancestorSections`（`sync-engine.ts:955-957`/`:1002`/`:1079` 传给 `recordBaseline`），若先剥 `sections` 再 `??`，这条路径会绕过剥离；而 state 侧剥离会让 attachments 基线消失 ⇒ `classifyResidue`（`apply-accounting.ts:163-185`）判 unlanded、`local-changes.ts:22-46` 恒「有本地改动」，RT-16 原地复发。理由（为何剥祖先）：`snapshots/` 常驻 10 份全量明文副本且永不进磁盘清理候选。
 
-## 5. 执行清单
+### D7 确认面：非冲突不单行，**冲突必须可裁决**
 
-写作用域互不重叠；同一路径同一时间只有一个成员写。
+- **按代码事实写清「为什么不单行也不丢」**（RT-27/第 4 轮补充）：merge 路径**不过 `classifyMergePlan`**（`sync-engine.ts:1739-1776` 只按 plan/resolutions 建 `autoApply`），`review` 只影响 `preview()` 的 `summary`（`:1678 summary.auto = split.autoApply.length`）——所以不能写「attachments 与 sessions 同为 high ⇒ 都进 review」。可写的机制事实有两条：①`res===undefined` 时 `decision==='skip'` 进 `skipped`、`conflict || merged===undefined` 进 `pendingConflicts`、**其余进 `autoApply`**（`:1742-1748`）；②`autoApply` 直接喂 `applyMergePlan` → `prepareApplyBundle({autoApply})`（`:1946`/`:1957`）⇒ merged 非空即落盘。
+- **非冲突**（`decision ∈ {merge,useRemote,keepLocal}` 且有 `merged`）：不给附件单独出可勾行，作为 sessions 行的副行显示条目数/体积/剔除；用户点 sessions 一次，附件随该次提交落地（依据即上一条机制事实，不是界面承诺）。
+- **冲突**（`decision==='conflict'` 或 `merged===undefined`）：必须出现**可点的裁决行**（不隐藏在 sessions 副行里）。否则引擎把它放进 `pendingConflicts`，而界面上没有入口，用户只看到「待裁决 1」却点不到任何东西。
+- **计数口径（已定）**：保留引擎全量口径，`mergeSummaryItems` **不重算**——`preview.summary` 的 auto/review/conflicts 由宿主对全部分区计算（`:1678`）。禁止客户端另算一套数字。
+- **文案必须由纯函数产出并挂在行对象上**（RT-51）：行对象增 `subline?: string`（`MergeSectionRow`），JSX 只渲染该字段，**不得在 .tsx 里按分区名或 `attachments` 字面量分支**。仓库没有 DOM 测试环境（`package.json:84` 只跑 `node --test`；devDeps 无 jsdom/react-test-renderer；先例 `src/client/chat/rollback-entry-view.test.ts:1067` 已按源码级断言处理）。因此另加源码级守卫 `src/client/sync/merge-attachments-rowguard.test.ts`：断言 `MergeModal.tsx` / `MergePreviewView.tsx` 里不出现 `attachments` 与「附件」字面量（与 `bundle-selfcontained.test.ts`、`css-token-guard.test.ts` 同型），并注明「无 DOM 环境，只能源码级」。
+- **「随所选会话」与「并集带入」必须分开报数**（RT-42/RT-49）：本机白名单只由本机所选会话的引用面推导，但对端可能带来本机会话没引用的对象（并集语义下这是有意的：对象按路径并集，删不掉才是对的方向）。文案两句：「随所选会话写入 N 个；并集带入对端 M 个（不被本机会话引用）」，M 只在 >0 时出现。`N`/`M` 由同一纯函数算，且满足 `N + M === autoMerged`；禁止 JSX 里另写 `if`。**并集带入对象的处置必须写清**（RT-49）：①不进本轮 push 白名单（白名单由 `includeItems.sessions` 派生，`attachments.ts:448/488-492` 只收 `referenced ∩ present`，`present` 但不被引用者永不上行）；②不清磁盘（对象库由本机 GC 按引用回收）；③会计入兜底快照体积（`core/backup.ts:489-569` 覆盖 apply plan 命中的分区，`snapshots/` 不进磁盘清理候选）。第二态「白名单 0 条目」并不等于「无行」：0 条目仍是一份 `{version:1,files:[]}` 的真实分区（`file-collection.ts:208-216` 恒返回该形状）⇒ 有行、按 ①/③ 判。
+- 不新增开关、不新增 `SyncSelection` 字段。
+
+### D8 自动同步边界不变
+
+`AUTO_SYNC_OPT_IN_SECTIONS` 只 `mcp` ⇒ 自动同步永不携带附件；不因「写死」而扩面。
+
+## 5. 执行清单（写作用域互不重叠；同一路径同时只一人写）
 
 | id | 目标 | 写作用域 | 依赖 | 验收 |
 |---|---|---|---|---|
-| S1 | 注册表加 `syncCompanionOf:'sessions'`（attachments），导出派生表 | `src/schema/section-registry.ts`、`src/schema/config.ts` | — | `A5` |
-| S2 | 抽出会话单元解析可复用函数，sessions 改调用（行为不变） | `src/adapters/session-units.ts`、`src/adapters/sessions.ts` | — | `A6` |
-| S3 | attachments 适配器接受显式会话白名单 + 体积统计/告警 | `src/adapters/attachments.ts` | S2 | `A7` |
-| S4 | 快照布局：attachments 进 `BLOB_SECTIONS`；manifest 派生布尔表 | `src/sync/blob-store.ts`、`src/sync/layout.ts` | S1 | `A5`、`A8` |
-| S5 | 引擎：伴随分区派生、附件白名单注入、pull 侧认领、体积告警上行 | `src/sync/sync-engine.ts` | S1、S3、S4 | `A3` |
-| S6 | 定时备份默认带会话 + 引用附件 | `src/sync/backup-scheduler.ts` | S5 | `A9` |
-| S7 | 同步/备份界面显示附件体积与阈值告警（zh/en 文案） | `src/client/sync/**`、`src/ui/**`（字典） | S5 | `A10` |
-| S8 | 测试：端到端字节一致、limit 一致性、外置与加密、阈值、旧快照硬失败 | `src/sync/*.test.ts`、`src/adapters/*.test.ts`、`src/sync/backup-scheduler.test.ts` | S1–S6 | `A2`、`A3` |
-| S9 | 文档与发版口径：契约增节、证据补条、CHANGELOG、四处版本号 | `docs/**`、`CHANGELOG.md`、`package.json`、`package-lock.json`、`src/index.ts` | S5、S6 | `A11`、`A12` |
+| T1 | 派生纯函数 + 内容寻址集合 + 白名单函数 + 不变量断言 + `buildSyncSectionCatalog(adapters)` 抽取 | `src/sync/companion-sections.ts`(新)、`src/sync/companion-sections.test.ts`(新)、`src/schema/section-catalog.ts`(新) | — | A5 |
+| T2 | 六处接入（含 `merge()` 本地侧、`exportAppliedSections`）+ 轮内缓存键覆盖跨分区读取 | `src/sync/sync-engine.ts`、`src/sync/push-skip.ts`、`src/sync/round-export-cache.ts`、`src/sync/sync-attachments-localchanges.test.ts`(新)、`src/sync/sync-attachments-roundtrip.test.ts`(新)、`src/sync/sync-attachments-cachekey.test.ts`(新)、`src/sync/sync-attachments-pushtargets.test.ts`(新) | T1 | A3、A4、A21、A22 |
+| T3 | 会话单元解析可复用（行为不变） | `src/adapters/session-units.ts`(新)、`src/adapters/sessions.ts`、`src/adapters/sessions-units.test.ts`(新) | — | A6 |
+| T4 | 附件适配器：显式白名单、体积统计/告警、`droppedUnits`（按路径） | `src/adapters/attachments.ts`、`src/adapters/attachments-companion.test.ts`(新)、`src/sync/sync-attachments-whitelist.test.ts`(新) | T3 | A7、A10 |
+| T5 | `ExportSection.droppedUnits` 类型 + 客户端 api 类型 | `src/core/types.ts`、`src/client/api.ts` | T4 | A7 |
+| T6 | 外置 blob + 读回逐文件校验 + 前置合并规则 + 祖先剥离 + 中断收敛 | `src/sync/layout.ts`、`src/sync/blob-store.ts`、`src/sync/merge.ts`、`src/sync/baseline-record.ts`、`src/sync/ancestor.ts`、`src/sync/layout-attachments.test.ts`(新)、`src/sync/merge-attachments.test.ts`(新)、`src/sync/ancestor-attachments.test.ts`(新)、`src/sync/sync-attachments-settle.test.ts`(新)、`src/sync/sync-attachments-idempotent.test.ts`(新) | T1、T2 | A8、A11、A12、A13、A14 |
+| T7 | gist 明确失败 + 错误码 + 契约条款 | `src/sync/gist/gist-transport.ts`、`src/sync/gist/gist-attachments-unsupported.test.ts`(新)、`docs/contracts/sync-channel-v1.md` | T6 | A15、A20 |
+| T8 | 预览/摘要/确认面（`subline` 字段、冲突行、体积、zh/en 文案、源码级守卫） | `src/client/sync/**`（含 `merge-view.ts`、`MergeModal.tsx`、`MergePreviewView.tsx`）、`src/client/sync/sync-push-preview-size.test.ts`(新)、`src/client/sync/merge-attachments-rowguard.test.ts`(新)、`src/ui/**`（字典） | T2、T4、T5 | A16、A17 |
+| T9 | 文档、CHANGELOG、四处版本号、范围外守卫用例 | `docs/**`（除 T7 的契约）、`CHANGELOG.md`、`package.json`、`package-lock.json`、`src/index.ts`（仅改为调用 `buildSyncSectionCatalog`）、`src/sync/backup-scope.test.ts`(新) | T1–T8 | A9、A18、A19 |
 
-预计时长（草案，可调）：S1–S4 各 0.5 h，S5 2 h，S6 0.5 h，S7 1 h，S8 1.5 h，S9 0.5 h；里程碑 = S5 合并后可跑端到端用例。
+草案时长：T1 0.5 h、T3 0.5 h、T4 1.5 h、T6 2.5 h、T2 2.5 h、T5 0.3 h、T7 1 h、T8 2 h、T9 0.5 h；里程碑 = T2+T4 完成后可跑端到端用例（A3）。
 
-## 6. 验收（命令 + 预期）
+**派活硬要求（来自红队第 8 轮的下游风险，写进 brief）**：
+
+1. **白名单的输入必须是「即将入包的那一份 sessions `SectionData`」**，不许为拿白名单再导一次 sessions。`push()`（`sync-engine.ts:847-926`）每个 adapter 各自 `exportSectionCached`，sessions 产物只活在循环局部；二次导出会因缓存键（`round-export-cache.ts:17-22` 含 `sessions.limit` 与全部分区 `includeItems`）在不同 opts 下给出第二份字节 ⇒「入包的会话」与「白名单的会话」再次分叉（RT-3 复发）。审计用「`export` 调用计数 == 1」的探针用例查。
+2. **T6 的 `sync-attachments-settle.test.ts`（A13）与 `sync-attachments-idempotent.test.ts`（A14）必须在 T2 的 A3/A4 绿之后才写**：它们断言的基线语义依赖 `exportAppliedSections` 已改走白名单（`sync-engine.ts:1854-1869`）。并行时会按旧的整库导出写期望值 ⇒ 本地绿、合并后红。
+
+## 6. 验收（命令 + 预期；**凡新增行为，点名文件必须是本任务新建的**）
 
 | id | 命令 | 预期 |
 |---|---|---|
 | A1 | `npm run typecheck` | 退出 0，无 `error TS` |
 | A2 | `npm test` | 退出 0，`fail 0` |
-| A3 | `node --test src/sync/sync-engine.test.ts` | 退出 0；新增用例「attachments 随 sessions 入快照」与「目标机读回字节一致」出现并 PASS |
-| A4 | `npm run build` | 退出 0，生成 client bundle |
-| A5 | `node -e "import('./src/schema/section-registry.ts').then(m=>{const a=m.SECTION_REGISTRY.attachments;if(a.syncCompanionOf!=='sessions')throw new Error('no companion');const b=require('./src/sync/blob-store.ts'); })"`（落地时改用仓库既有测试入口断言） | 退出 0；`BLOB_SECTIONS` 含 `attachments` |
-| A6 | `node --test src/adapters/sessions.test.ts` | 退出 0（重构后既有用例不改语义） |
-| A7 | `node --test src/adapters/attachments.test.ts` | 退出 0；显式白名单下只带命中对象；空数组零对象 + 告警；阈值命中产生 warning |
-| A8 | `node --test src/sync/layout.test.ts` | 退出 0；含 attachments 的目录布局往返一致；manifest 未登记分区仍抛 `layoutManifestSectionUnsupported` |
-| A9 | `node --test src/sync/backup-scheduler.test.ts` | 退出 0；定时备份产物 `included` 含 `sessions` 与 `attachments` |
-| A10 | `node --test tests/i18n-hardcoded-guard.test.ts` | 退出 0（新增文案全进字典） |
-| A11 | `node scripts/check-doc-versions.mjs` | 退出 0（四处版本号一致） |
-| A12 | `git diff --stat` + 人读 | 无新增用户开关：`SyncSelection` 未加字段、`src/client/sync/**` 无 attachments 勾选框 |
+| A3 | `node --test src/sync/sync-attachments-roundtrip.test.ts` | 退出 0；push 1 会话 + 其引用附件 → 新 stateDir pull/preview → plan 含 attachments 项且条目数 == 1 → `applyMergePlan` 后目标 home 该对象存在且 sha256 相同；夹具含 ≥1 个孤儿对象，断言 push 载荷不含它 |
+| A4 | `node --test src/sync/sync-attachments-localchanges.test.ts` | 退出 0；夹具含 ≥1 个**当前无会话引用**的附件对象；push 后同盘面 `hasLocalChanges() === false`；新增一个被引用附件后 `=== true`；且 `adapter.export` 的 `files.length` < 库内对象总数（证明走白名单而非整库）；**本机删除一个被引用对象后 `hasLocalChanges() === true`（缺对象不能被当成「无改动」），再 push 后 `=== false` 且该对象不进 `droppedUnits`**（RT-33） |
+| A5 | `node --test src/sync/companion-sections.test.ts` | 退出 0；`{}→{}`、`{sessions}→{sessions,attachments}`、`{settings}→{settings}`；`buildSyncSectionCatalog(createAdapters()).map(s=>s.id)` 不含 `attachments`（真适配器列表调用抽出的纯函数；旧的 `syncSectionCatalog` 是 `src/index.ts:2174-2176` 的函数内 const、无导出，拿注入夹具断言恒绿）；`OPT_IN_SYNC_SECTION_IDS` 与 `AUTO_SYNC_OPT_IN_SECTIONS` 均不含 `attachments`；（`resolvePushTargets` 的行为断言移到 T2 的 A22，不在此文件）；`attachmentWhitelist` 对同一盘面的「snapshot 剥墓碑后」与「直接 sessions 导出」两种入参返回同一 `actualSessionUnits` |
+| A6 | `node --test src/adapters/sessions-units.test.ts` | 退出 0（重构不改语义） |
+| A7 | `node --test src/adapters/attachments-companion.test.ts` | 退出 0；空 `includeItems.sessions` ⇒ 0 对象 + 告警；显式白名单只带命中对象；>100 MiB 单对象与 >500 MiB 总量各产生 warning；超 2 GiB 单元产生 `droppedUnits` 且 attachments 条目的 `paths` 含该单元全部 relativePath（同一 id 两路径都要出现）；同文件另断言 sessions 场景的 `droppedUnits[i].paths === undefined` |
+| A8 | `node --test src/sync/layout-attachments.test.ts` | 退出 0；`BLOB_SECTIONS` 含 `attachments`；3 文件往返逐文件 `contentHash` 相同；**改写 sectionHashes 后再篡改 1 个 blob 字节** ⇒ `sync.layoutAttachmentHashMismatch`；`blobs:undefined` ⇒ `sync.layoutBlobRefsNoSink`；读回**不传** `sections` 时 `sections.attachments` 仍存在；删除 1 个 blob ⇒ 读回抛错；两个新错误码字面量 `sync.layoutAttachmentHashMismatch`/`sync.layoutBlobRefsNoSink` 与 `src/sync/layout.ts` 源码中的一致 |
+| A9 | `node --test src/sync/backup-scope.test.ts` | 退出 0（RT-50）：`new Exporter({…}).export({only:['sessions']})` 的 `report.included` 不含 `attachments`；定时备份入口 `runOnce` 产出的 `sections` 不含 `attachments`。**不用 `git diff HEAD`** —— 仓库规则要求完成前 checkpoint 提交，提交后该判据恒绿 |
+| A10 | `node --test src/sync/sync-attachments-whitelist.test.ts` | 退出 0；25 会话夹具（3 墓碑、1 个因 2 GiB 闸门整单元剔除、这 4 个各引 1 个独占对象、其余 21 共引 2 个对象）：①实际入包单元 21；②attachments 条目 6；③4 个独占对象不在包内；④无 `export.attachmentsLimitIgnored` / `export.attachmentsAllSessions` 告警 |
+| A11 | `node --test src/sync/merge-attachments.test.ts` | 退出 0；同一 id 两路径各缺一份 ⇒ 合并后两份都在；远端缺分区 + 本机有 ⇒ `decision === 'keepLocal'` 且 `merged` 含全部本地对象（不是 `conflict`/`no-ancestor`）；本机缺分区 + 远端有 ⇒ `useRemote`；**稳态**：祖先有该分区（人工构造）、本机新增 1 个对象、远端缺 ⇒ 仍 `keepLocal` 且合并结果含新对象；混版本回归：老设备用无 attachments 快照覆盖远端后新设备 merge 无冲突项；**不传播删除**：本机缺 P（祖先与远端都有）⇒ 结果仍含 P；远端缺 P（祖先与本机都有）⇒ 结果仍含 P；**禁三方合并**：同 `relativePath` 两份不同字节（文本内容、可被三方合并）⇒ `decision === 'conflict'` 且 `merged === undefined`，`conflicts[0].reason === 'binary'` 且 `autoMergeAttempted === false`；**两侧字节相同** ⇒ `decision === 'skip'` 且不进 `autoApply`；**字节相同但改写某文件 `contentHash`** ⇒ merge 层仍 `skip`（预期），同一条载荷在读回层抛 `layoutAttachmentHashMismatch`；**非内容寻址分区回归**：远端 `workspaces` 伪造成 `{version:1,files:[]}` ⇒ `conflict`/`reason:'section'`（删掉 `:374-380` 时此条变红）；**畸形远端载荷** `{version:2,files:'x'}` ⇒ `conflict`/`reason:'section`（不抛异常）；**返回字段**：`keepLocal`/`useRemote`/`merge` 都带 `merged`，`merge` 时 `typeof autoMerged === 'number'`；**N+M 同源**：本机 1 个独有 + 对端 2 个独有 ⇒ `autoMerged === 3` 且 `N + M === 3`（RT-33/RT-36/RT-37/RT-41/RT-43/RT-46/RT-47/RT-48） |
+| A12 | `node --test src/sync/ancestor-attachments.test.ts` | 退出 0；`recordBaseline` 后祖先目录无 attachments 散文件、manifest `sectionIds` 不含 `attachments`；加密分支同样；`partial-conflict-push` 路径**注入含 attachments 的 `ancestorSections`**后同样（剥的是 `opts.ancestorSections ?? sections`，不是只剥 `sections`）；**同时** `loadSyncState().sections.attachments.hash` 存在且等于本次载荷 `hashSection`（剥离不得误伤基线）（RT-35/RT-40） |
+| A13 | `node --test src/sync/sync-attachments-settle.test.ts` | 退出 0；夹具含孤儿对象；`applyingSections:['attachments']` 且本机与基线一致 ⇒ 判 `dropped`（非 `unlanded`）；settle 后 `hasLocalChanges() === false` 且基线 hash 等于白名单载荷 hash |
+| A14 | `node --test src/sync/sync-attachments-idempotent.test.ts` | 退出 0；push 两次第二次 `sections` 无变化；push → 会话墓碑 → push ⇒ 其独占对象不再入包；`applyingSections:['attachments']` 残留收敛后 `hasLocalChanges() === false`；limit 与全量两种口径下 `hashSection(载荷) === baseline`；**同轮顺序**：先 `hasLocalChanges()`（无白名单）再 push（带白名单）⇒ 载荷等于白名单集合（RT-34） |
+| A15 | `node --test src/sync/gist/gist-attachments-unsupported.test.ts` | 退出 0；含附件 push 抛 `sync.gistAttachmentsUnsupported` 且报告可见，无部分写入 |
+| A16 | `node --test src/client/sync/sync-push-preview-size.test.ts src/client/sync/merge-attachments-rowguard.test.ts` | 两份文件都必须存在（缺一份 exit 1；`npm test` 的通配对缺失文件是静默的）；①非冲突时附件不出可勾行（`mergeSectionRows()` 产出里无 attachments 行，且 `MergeModal.tsx`/`MergePreviewView.tsx` 无 `attachments`／「附件」字面量——由 `merge-attachments-rowguard.test.ts` 源码级守卫，本仓无 DOM 环境）；②conflict 时出现可裁决行且提交的 `resolutions` 含 `attachments` 条目；③三态由同一纯函数判定：`autoApply` 含 attachments ⇒「写入」（并分报「随所选会话 N 个 / 并集带入对端 M 个（不被本机会话引用）」，M 仅在 >0 时出现）；`skipped` 含 attachments 或 `plan.sections` 无 attachments ⇒「本轮无需写入 / 本轮未参与」；`pendingConflicts` 含 attachments ⇒「附件待裁决」且 sessions 行与摘要都有可见标记并可落到该行；摘要数字沿用引擎全量口径（不重算）；夹具至少三条：两侧同字节、本轮无 sessions、本机 0 条目 + 远端有对象；④预览体积/条目 == push 上报集合（白名单）而非全库；⑤**不放大**：本机白名单 0 条目 + 远端 3 个对象 ⇒ merge 得 `useRemote`（写 3 个）、随后一次 push 的 `attachments` 条目数为 **0**，报告 N=0/M=3（RT-38/RT-42/RT-49） |
+| A21 | `node --test src/sync/sync-attachments-cachekey.test.ts` | 退出 0；同一 `RoundExportCache` 实例内先以无 `includeItems` 导出 attachments、再以 `includeItems.sessions=[X]` 导出 ⇒ 两次 `files.length` 不同；反向顺序同样；**`invalidate` 仍生效**：带 `includeItems.sessions=[X]` 导出后用 `adapter.export` 调用计数探针，`invalidate(['attachments'])` 后再导出 ⇒ 计数 +1（键以 `${id}\u0001` 开头）（RT-34/RT-39） |
+| A17 | `node --test tests/i18n-hardcoded-guard.test.ts` | 退出 0（zh/en 文案齐全） |
+| A18 | `node scripts/check-doc-versions.mjs && npm run build` | 均退出 0（四处版本号一致 = 0.14.0、bundle 可构建） |
+| A19 | `test "$(grep -c attachments src/sync/sync-selection.ts)" = "0"` | 退出 0（选择面零新增；`grep -c` 零命中退出码为 1，不能直接用） |
+| A20 | `grep -q "gistAttachmentsUnsupported" docs/contracts/sync-channel-v1.md && grep -q "layoutAttachmentHashMismatch" docs/contracts/sync-channel-v1.md && grep -q "G-19" docs/contracts/sync-channel-v1.md && grep -q "0.14.0" docs/contracts/compat-matrix.md` | 退出 0（只 grep 单词 `attachments` 会被「当前只有 sessions」这类反面表述蹭过；这里钉新增的唯一符号） |
+
+| A22 | `node --test src/sync/sync-attachments-pushtargets.test.ts` | 退出 0；显式 `sections:["sessions"]` 经 `resolvePushTargets` ⇒ 结果含 `attachments` 且**不**调用 `onSkipNonPortable`；显式 `sections:["sessions","attachments"]` 同样含且不告警；显式 `sections:["settings"]` ⇒ 不含 attachments（旧行为不变）；`sections` 缺省（portable 全量）⇒ 不含 attachments（D8：自动/默认档不带）。行为断言归 T2 作用域的 `src/sync/push-skip.ts`（RT-56） |
 
 ## 7. 风险（触发条件 → 动作）
 
 | 风险 | 触发条件 | 动作 |
 |---|---|---|
-| 旧客户端硬失败 | 出现 0.13.x 设备拉含 attachments 的快照 | 保留明确错误信息；文档与 CHANGELOG 写明「全部设备先升级」；不做自动降级 |
-| 加密快照体积暴涨 | 加密通道 + 数百 MB 附件 | 预览显体积 + 500 MB 阈值告警；超阈值仍允许，靠用户判断 |
-| 附件引用面与同步会话集合不一致 | `resolveSessionUnitIds` 与 sessions 实际导出单元不同（例如 sessions 因 2 GiB 闸门剔除了某单元） | sessions 导出报告里被剔除的单元必须自动从附件白名单里扣掉；实现方式：附件白名单取「sessions 实际入包单元」而不是「计划单元」 |
-| 上传耗时/超时 | 单次附件总量大 | 沿用通道既有超时与重试；若实测超时，记入 `docs/known-issues/known-limits.md` 并给告警文案，不加新开关 |
-| blob 仓缺对象 | 目标机 pull 时 blob 缺失 | 沿用现有「硬失败不降级」；错误信息指明分区与 hash |
-| 定时备份体积突变 | 用户升级后第一次自动备份 | 报告里显式列出 sessions/attachments 体积；CHANGELOG 提示首次备份会明显变大 |
+| 首次同步体积/耗时暴涨 | 附件多且大 | 预览显白名单体积 + 500 MiB 告警；不新增开关；实测超时记入 `docs/known-issues/known-limits.md` |
+| 合并内存峰值 | 整库附件参与 granular 合并 | D1-⑥ 强制白名单；A4 用 `files.length < 库内总数` 兜住回归 |
+| 闸门剔除造成引用悬空 | 单附件 > 2 GiB | `droppedUnits`（按路径）进报告 + 告警；文案指明对象 |
+| gist 用户撞墙 | gist 通道 + 附件 | 稳定错误码 + 契约条款；提示改用 git/WebDAV/S3 |
+| 加密快照内存峰值 | 加密 + 大附件 | 沿用既有整包失败语义（可见错误，不半截写） |
+| 旧客户端流量与硬失败 | 混合版本 | 契约 G-19 子条写明；不强制升级 |
+| 附件永久被扣 | 中断残留收敛口径不一致 | D1-⑤ + A13/A14 双验收 |
+| 附件对象被逐机传染删除 | 某台设备附件库不全，另一台点一次确认 | D6 纯并集（跳过跟随删除分支）+ A11 两条不传播删除用例 |
+| 轮内缓存键串用（白名单失效 / 基线比错对象） | 同轮先跑 `hasLocalChanges` 或先跑 push | D1-⑦ 键覆盖全部分区 `includeItems` + A14 顺序 + A21 可区分性 |
+| 冲突无裁决入口 | 附件判冲突但行被隐藏 | D7 冲突必须成行 + A16-② |
+| 摘要数字大于可见行数 | 附件不单列 | D7 计数口径 = 引擎全量 + 固定文案（不重算、不另算一套） |
+| 定时备份维持旧状（不带会话/附件） | 用户用定时备份迁移 | 文档与 CHANGELOG 明确「本次只覆盖远程同步」 |
 
-## 8. 待裁决
+## 8. 红队裁决记录
 
-无（§1 两项已由用户拍板）。
+- 第 1 轮 15 条（RT-1..RT-15）全部 `accept`。
+- 第 2 轮 11 条（RT-16..RT-26）全部 `accept`：RT-16→D1-⑤/A13；RT-17→D6 前置规则/A11；RT-18→D6 按路径并集/A11；RT-19→剥离点入 `recordBaseline`/A12；RT-20/21→验收改专用新文件；RT-22→A19；RT-23→A10；RT-24→A14；RT-25→D3 可区分性/A8；RT-26→D5 重写/A8。
+- 第 3 轮 6 条（RT-27..RT-32）裁决：
+  - RT-27 `partially-accepted`：反驳「未点名即不落地」——引擎对未点名分区按自身结论进 `autoApply`（`sync-engine.ts:1736-1750`）；接受真问题：冲突分区必须有可点入口（→D7-冲突行）、摘要计数按可见行（→D7-计数口径）+ A16。
+  - RT-28 `rejected-with-simplification`：反驳前提——`h.ancestor` 由祖先 payload 计算（`merge.ts:137`），D6 剥离后恒 `undefined`；但其「去掉门槛」作为**简化**接受（→D6 无条件规则）+ A11 稳态用例。
+  - RT-29 `accept`：D1 扩到六处，点名 `merge()` 本地侧（`:1629-1640`）；预览体积/条目必须等于白名单集合 + A16-④。
+  - RT-30 `accept`：A4/A13 夹具加孤儿对象，断言 `files.length < 库内总数`。
+  - RT-31 `accept`：A9 改 `git diff HEAD --stat`。
+  - RT-32 `accept`：D2 签名改为输入 `FilesSection`；写明快照路径先剥墓碑、写入路径直接传导出产物；A5 加两入参同产物断言。
+- 第 4 轮 3 条（RT-33..RT-35）全部 `accept`，并采纳红队对我两问的回答：
+  - RT-33 → D6「内容寻址分区不做删除传播」采用合并层**纯并集**（不采用写侧并集：要读远端分区、多一层一致性问题）+ A11 两条 + A4 缺对象判定。
+  - RT-34 → D1-⑦ 缓存键覆盖全部分区 `includeItems`（不新增 `ConfigAdapter.readsIncludeItems`，避免多一张需维护的声明表）+ A14 顺序断言 + A21 新用例。
+  - RT-35 → D6 剥离只作用于祖先副本、`state.sections` 按未剥离 map upsert + A12 两条基线断言。
+  - 第 4 轮同时撤回 RT-27 的「未点名分区不落地」，并指出 merge 路径不过 `classifyMergePlan` ⇒ D7 措辞已改为机制事实（`sync-engine.ts:1742-1748` + `:1946/:1957`）。
+  - 摘要口径取红队给的第一选项：**不重算**，保留引擎全量数字 + 一句可证文案。
+- 第 5 轮 5 条（RT-36..RT-40）全部 `accept`：
+  - RT-36（high，推翻 v6 的落点）：①/② 早返回在 granular 钩子之前，attachments 无 `GRANULAR_MERGES` 登记 ⇒ 两侧都在时必撞 `no-ancestor`。D6 改为在形状闸门（`:343`）后、①（`:345`）前插 `ⓠ 内容寻址分区` 三分支；并撤回「改 granular 删除分支」的写法（`ⓠ` 已绕开）。A11 的 keepLocal 断言改严格（不是 `!== 'conflict'`）。
+  - RT-37（high）：三方合并会产出与路径 sha 不匹配的字节 ⇒ `mergeFilesSectionGranular` 增 `{ noThreeWay?: boolean }`，同路径不同字节直接 `conflict`/`reason:'binary'`。A11 增该用例。
+  - RT-38（medium）：固定文案在三支上为假 ⇒ D7 改为三态由同一纯函数判定 + 第三态必须可见可跳转。A16-③ 改分支断言。
+  - RT-39（low）：缓存键段序写死（`adapter.id` 在最前、`\u0001` 分隔）否则 `invalidate` 前缀失效。A21 增 invalidate 计数探针。
+  - RT-40（low）：剥离唯一取值点 = `omit(opts.ancestorSections ?? sections,'attachments')`，否则 `partial-conflict-push` 绕过。A12 增注入用例。
+- 第 6 轮 3 条（RT-41..RT-43）全部 `accept`：
+  - RT-41（high）：`ⓠ` 位置正确但内部顺序会绕过两道既有闸门 ⇒ D6 写成四条固定顺序（先 `h.local===h.remote ⇒ skip`，再形态闸门 `reason:'section'`，再缺侧，最后 granular）。A11 增「两侧同字节 ⇒ skip 不进 autoApply」「畸形载荷 ⇒ conflict 不抛异常」。
+  - RT-42（medium）：0 条目仍是一份真实分区（`file-collection.ts:208-216`）⇒ D7 第二态改成「`skipped` 含 attachments 或 `plan.sections` 无 attachments」，并把「随所选会话 N 个 / 并集带入对端 M 个」拆成两句分别报数；A16 夹具补三条。
+  - RT-43（low）：`keepLocal/useRemote/merge` 必须带 `merged`（否则 `:1746` 恒进 pendingConflicts），`merge` 补 `autoMerged`；A11 增断言。
+- 第 7 轮判定 `PASS-WITH-FIXES`，4 条 medium 全部 `accept`，v9 落实：
+  - RT-46：`h.local===h.remote` 判据写死为「路径集合 + 逐文件字节」（`sync-state.ts:180-187`，不含 `contentHash`/顺序）；声明哈希与字节的一致性只由读回校验负责，两处互不替代。A11 增「改写 contentHash ⇒ merge 仍 skip、读回抛错」。
+  - RT-47：明确**保留** `:374-380`（域 = 非内容寻址分区，对 attachments 是不可达兜底），A11 增 workspaces 伪造回归。
+  - RT-48：`autoMerged` 口径改为 `mergePoints`（= 并入路径数；`noThreeWay` 下 = 本机独有 + 对端独有），并要求 `N + M === autoMerged` 同源；A11 增断言。
+  - RT-49：并集带入对象的三条处置（不进 push 白名单 / 不清磁盘 / 计入兜底快照体积）写进 D7；文案 M 带「不被本机会话引用」且仅 >0 出现；A16 增「不放大」断言（白名单 0 + 远端 3 ⇒ push 0 条）。
+
+- 第 8 轮判定 `PASS-WITH-FIXES`，5 条全部 `accept`，v10 落实：
+  - RT-50：A9 从 `git diff HEAD --stat` 改成行为用例 `src/sync/backup-scope.test.ts`（`Exporter.export({only:["sessions"]})` 的 `report.included` 不含 attachments；`runOnce` 产出的 `sections` 不含）——原判据在仓库要求的 checkpoint 提交后恒绿。
+  - RT-51：本仓无 DOM 测试环境（`package.json:84` 只跑 `node --test`；先例 `src/client/chat/rollback-entry-view.test.ts:1067`）⇒ D7 增 `MergeSectionRow.subline?: string`，JSX 只渲染该字段，正确性由纯函数用例 + `merge-attachments-rowguard.test.ts` 源码守卫（字面量不得出现在 `MergeModal.tsx`/`MergePreviewView.tsx`）证明。
+  - RT-52：`syncSectionCatalog` 原为 `src/index.ts:2174-2176` 的函数内 const、无导出 ⇒ 抽 `buildSyncSectionCatalog(adapters)` 到 `src/schema/section-catalog.ts`（T1），`src/index.ts` 只改为调用（T9）；A5 用 `createAdapters()` 的真适配器列表断言，不再用注入夹具凑绿。
+  - RT-53：`droppedUnits` 改 `{ unitId: string; paths?: string[] }[]`——attachments 填 `paths`（同一 id 的多条 relativePath 都要出现）、其余分区不填；A7 加两条断言。
+  - RT-54：A20 钉 `gistAttachmentsUnsupported`/`layoutAttachmentHashMismatch`/`G-19` 三个新增符号（只 grep 单词 `attachments` 会被反面表述蹭过）；A8 加「错误码字面量与 `src/sync/layout.ts` 一致」。
+  - 同轮两条下游风险已写进 §5 派活硬要求（白名单同源导出、T6 用例依赖 T2 顺序）。
+- 第 9 轮（上限轮）判定 `BLOCK`，2 条 medium 全部 `accept`，v11 落实：
+  - RT-55：A16 命令原本只点名 `sync-push-preview-size.test.ts`，守卫文件不写也退出 0（`npm test` 的通配对缺失文件静默）⇒ 命令同时点名两份文件，预期首句要求「两份都必须存在」。
+  - RT-56：A5 里 `resolvePushTargets` 的断言落在 T2 的 `src/sync/push-skip.ts`，而 T2 依赖 T1、T1 验收即 A5 ⇒ 死锁或双写 ⇒ A5 只留纯函数断言，该行为断言移入 T2 的 **A22**（新文件 `src/sync/sync-attachments-pushtargets.test.ts`，T2 写作用域）。
+- 第 9 轮后：上限用尽，两条改法均为机械替换且已落盘；红队未复查 v11。
+
+## 9. 待裁决
+
+无（用户已授权红队 9 轮上限）。

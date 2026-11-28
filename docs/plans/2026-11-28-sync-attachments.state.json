@@ -1,18 +1,419 @@
 {
   "slug": "2026-11-28-sync-attachments",
-  "phase": "REDTEAM",
-  "rounds": { "redteam": 0, "audit": 0, "adversarial": 0 },
+  "phase": "EXECUTE",
+  "rounds": {
+    "redteam": 9,
+    "audit": 0,
+    "adversarial": 0
+  },
   "plan": "docs/plans/2026-11-28-sync-attachments.md",
+  "planVersion": 11,
   "issue": 159,
   "discuss": {
-    "scope": "sync + scheduled-backup（离线 CLI 不动）",
-    "size": "不设硬上限；>100MiB/单元 或 >500MiB/次 告警；预览显体积"
+    "scope": "只看远程同步（m00211 收窄；定时备份与离线 CLI 不动）",
+    "size": "不设硬上限；>100MiB/单元 或 >500MiB/次 告警；预览显体积",
+    "roundsCap": "redteam ≤ 9（用户 m00263 授权）"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "RT-1",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "D1 单一派生纯函数 withCompanions()，接入含 push-skip.ts + 其测试进 T1/T2"
+    },
+    {
+      "id": "RT-2",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "hasLocalChanges 与 push 共用导出选项；验收 A4 钉住「同一份字节」"
+    },
+    {
+      "id": "RT-3",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "D2 顺序写死：strip 墓碑 → sessions 导出（含父链/闸门）→ 反推实际 unitId → attachments"
+    },
+    {
+      "id": "RT-4",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "§3 更正：attachments 已在 LAYOUT_SECTION_IDS 内，旧客户端不抛未登记错误"
+    },
+    {
+      "id": "RT-5",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "D3：gist 含附件 push 明确失败 sync.gistAttachmentsUnsupported + 契约 G-34 + A15"
+    },
+    {
+      "id": "RT-6",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "范围收窄后作废（定时备份不做），仅保留「范围外零改动」判据 A9"
+    },
+    {
+      "id": "RT-7",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "D3 读回逐文件 contentHash 校验 + sync.layoutAttachmentHashMismatch + A8"
+    },
+    {
+      "id": "RT-8",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "验收全部换成能判错的命令"
+    },
+    {
+      "id": "RT-9",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "A3 端到端：push→pull/preview→plan 含 attachments→apply 后 sha256 相同"
+    },
+    {
+      "id": "RT-10",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "D2 第 1 步 strip 墓碑；墓碑会话的附件不入包（A10 夹具覆盖）"
+    },
+    {
+      "id": "RT-11",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "D6 前置合并规则 + 祖先不写附件；A11/A12"
+    },
+    {
+      "id": "RT-12",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "D3 加密路径明文+密文双份内存口径；风险表列整包失败"
+    },
+    {
+      "id": "RT-13",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "§2 与 D8 写明自动同步不含附件"
+    },
+    {
+      "id": "RT-14",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "D4 + T8：push 预览行新增 sizeBytes；A16"
+    },
+    {
+      "id": "RT-15",
+      "phase": "redteam",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "D4 droppedUnits 结构化剔除清单 + 禁止「成功且零告警」"
+    },
+    {
+      "id": "RT-16",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "D1 第 5 处 exportAppliedSections 走同一派生；A13 收敛判 dropped + settle 后 hasLocalChanges=false"
+    },
+    {
+      "id": "RT-17",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "D6 内容寻址分区前置规则（merge.ts:344 之前、缺侧按空集、禁 no-ancestor）；A11 三用例"
+    },
+    {
+      "id": "RT-18",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "D6 合并改「按 relativePath 并集」，id 只做引用面索引；A11 同 id 两路径用例"
+    },
+    {
+      "id": "RT-19",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "D6 剥离点移入 recordBaseline（明文+密文两支 + 重算 sectionIds）；T6 写作用域加 baseline-record.ts；A12"
+    },
+    {
+      "id": "RT-20",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "A3/A4 改用本任务新建专用测试文件，不再用 --test-name-pattern"
+    },
+    {
+      "id": "RT-21",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "A6/A7/A8/A11/A12/A15/A16 全部改名为新文件（sessions-units / attachments-companion / layout-attachments / merge-attachments / ancestor-attachments / gist-attachments-unsupported / sync-push-preview-size）"
+    },
+    {
+      "id": "RT-22",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "A19 改 test \"$(grep -c ...)\" = \"0\"；不变量钉进 A5 的 catalog/OPT_IN/AUTO_SYNC 断言"
+    },
+    {
+      "id": "RT-23",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "A10 专用夹具（25 会话/3 墓碑/1 闸门剔除/独占对象）+ 四条可判错断言，迁到 sync-attachments-whitelist.test.ts"
+    },
+    {
+      "id": "RT-24",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "A14 新增 sync-attachments-idempotent.test.ts 四条断言"
+    },
+    {
+      "id": "RT-25",
+      "phase": "redteam",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "D3 加「可区分性要求」：先改写 sectionHashes 再篡改 blob；A8 按此构造"
+    },
+    {
+      "id": "RT-26",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "D5 重写为三句（会下载校验 / 缺 blob 整轮硬失败 / 静默忽略只在落地）；契约 G-19 子条；A8 读回级用例"
+    },
+    {
+      "id": "RT-27",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "partially-accepted",
+      "fix": "D7 补 payload 口径：未点名分区在 merged 非空时确实会进 autoApply（sync-engine.ts:1736-1750），故「永不被采纳」不成立；真问题是 ①冲突分区无裁决入口（行被隐藏）②summary 按全部分区计数，与可见行数不符。D7 改为「非冲突不单行、冲突必须暴露」+ summary 只统计可见行 + A16 三断言"
+    },
+    {
+      "id": "RT-28",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "rejected-with-simplification",
+      "fix": "证据反驳：h.ancestor 由祖先 payload 计算（merge.ts:137 hashSection(ancestor[id])），D6 剥离后 attachments 永远无祖先；折衷接受「去掉 ancestor 门槛」作为简化"
+    },
+    {
+      "id": "RT-29",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "D1 扩到六处，点名 merge() 本地侧（sync-engine.ts:1634 exportSectionCached 裸导出）；预览体积/条目必须等于白名单集合；A16 加断言"
+    },
+    {
+      "id": "RT-30",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "A4/A13 夹具必须含孤儿附件对象，并断言白名单 files.length < 库内总数"
+    },
+    {
+      "id": "RT-31",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "A9 改 git diff HEAD --stat（git diff 不含 staged，门禁恒绿）"
+    },
+    {
+      "id": "RT-32",
+      "phase": "redteam",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "D2 白名单函数签名改为「输入 sessions FilesSection」；写入路径无 snapshot 可剥；A14 加两入参同产物用例"
+    },
+    {
+      "id": "RT-33",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "D6 内容寻址分区纯并集（跳过跟随删除分支）+ A11 两条 + A4 缺对象判定"
+    },
+    {
+      "id": "RT-34",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "D1-⑦ 缓存键覆盖全部分区 includeItems + A14 顺序 + A21"
+    },
+    {
+      "id": "RT-35",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "D6 剥离只作用祖先副本、state.sections 按未剥离 map upsert + A12 两条"
+    },
+    {
+      "id": "RT-36",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "D6 落点改早返回块 ⓠ（形状闸门后、①前）三分支；撤回改 granular 删除分支；A11 严格化"
+    },
+    {
+      "id": "RT-37",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "granular 增 noThreeWay，同路径不同字节直接 conflict/binary；A11 增用例"
+    },
+    {
+      "id": "RT-38",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "D7 三态文案同一纯函数 + 第三态可见可跳转；A16-③ 分支断言"
+    },
+    {
+      "id": "RT-39",
+      "phase": "redteam",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "D1-⑦ 键段序写死（adapter.id 前置 \u0001 分隔）；A21 invalidate 探针"
+    },
+    {
+      "id": "RT-40",
+      "phase": "redteam",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "剥离唯一取值点 omit(opts.ancestorSections ?? sections)；A12 注入用例"
+    },
+    {
+      "id": "RT-41",
+      "phase": "redteam",
+      "severity": "high",
+      "status": "accepted",
+      "fix": "D6 ⓠ 四步固定顺序（skip 相等→形态闸门→缺侧→granular）+ A11 两断言"
+    },
+    {
+      "id": "RT-42",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "D7 第二态=skipped 或 plan 无该分区；N/M 分报；A16 三夹具"
+    },
+    {
+      "id": "RT-43",
+      "phase": "redteam",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "ⓠ 四态均带 merged、merge 补 autoMerged；A11 断言"
+    },
+    {
+      "id": "RT-46",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "h.local===h.remote 判据定义 + 缺口归读回校验；A11 contentHash 用例"
+    },
+    {
+      "id": "RT-47",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "保留 :374-380（域=非内容寻址）；A11 workspaces 回归"
+    },
+    {
+      "id": "RT-48",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "autoMerged=mergePoints；N+M===autoMerged 同源；A11 断言"
+    },
+    {
+      "id": "RT-49",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "并集带入对象三条处置 + 文案 M + A16 不放大断言"
+    },
+    {
+      "id": "RT-50",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "A9 改行为用例 src/sync/backup-scope.test.ts（git diff HEAD 提交后恒绿）"
+    },
+    {
+      "id": "RT-51",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "D7 subline 纯函数 + .tsx 字面量源码守卫（无 DOM 环境）"
+    },
+    {
+      "id": "RT-52",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "抽 buildSyncSectionCatalog(adapters) 到 src/schema/section-catalog.ts；A5 用 createAdapters()"
+    },
+    {
+      "id": "RT-53",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "droppedUnits 改 {unitId, paths?}[]；attachments 填 paths、sessions 不填；A7 两断言"
+    },
+    {
+      "id": "RT-54",
+      "phase": "redteam",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "A20 钉 gistAttachmentsUnsupported/layoutAttachmentHashMismatch/G-19；A8 断码字面量"
+    },
+    {
+      "id": "RT-55",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "A16 命令点名两份测试文件"
+    },
+    {
+      "id": "RT-56",
+      "phase": "redteam",
+      "severity": "medium",
+      "status": "accepted",
+      "fix": "resolvePushTargets 断言移入 T2 的 A22（新 pushtargets.test.ts）"
+    }
+  ],
   "members": [],
-  "escalations": [],
+  "escalations": [
+    {
+      "at": "2026-11-28T19:58Z",
+      "reason": "红队第 3 轮仍 BLOCK；用户裁决：继续第 4 轮，上限提到 9 轮",
+      "resolvedBy": "m00263"
+    }
+  ],
   "notes": [
     "issue #159 已回复（comment 7243651962），标签 enhancement+needs-info+sync+backup，未进台账（needs-info 不记账）",
-    "老客户端读含 attachments 的 manifest 会抛 layoutManifestSectionUnsupported → 破契约点，MINOR 0.14.0"
+    "第 3 轮前新增两条代码事实：sessions 与 attachments 同为 riskTier=high（D7 确认面随 sessions 一行）；apply-bundle 只装 autoApply 中 merged 非空的分区（keepLocal/useRemote/merge 都带 merged）",
+    "v4 验收 20 条，其中 13 条点名本任务新建的测试文件（规避 node --test 零命中仍绿的假绿）",
+    "第 3 轮（RT-27..RT-32）达 n=3 上限且仍有未解决项 ⇒ 按 plan-captain 规则停在此处，交用户裁决，不自行判「差不多了」",
+    "红队第 3 轮实际核实与我方核验的差异：RT-27 的「未点名即不落地」不成立（引擎对未点名分区按自身结论 push 进 autoApply）；RT-28 的前提（祖先含 attachments）在 D6 下不可能成立",
+    "v5 已并入 RT-27..RT-32 的裁决（含 2 条证据反驳）",
+    "v6：RT-33/34/35 并入；D7 措辞改为机制事实（merge 不过 classifyMergePlan）；摘要口径=不重算+固定文案",
+    "v7：RT-36..RT-40 并入；D6 落点=merge.ts 早返回块 ⓠ（①/② 之前）+ 禁三方合并",
+    "v8：RT-41..RT-43 并入；ⓠ 顺序固定为 skip→形态→缺侧→granular",
+    "v9：第 7 轮 PASS-WITH-FIXES 的 RT-46..RT-49 全部并入",
+    "v10：第 8 轮 PASS-WITH-FIXES 的 RT-50..RT-54 并入；§5 增派活硬要求（白名单同源导出、T6 依赖 T2 顺序）",
+    "v11：红队 9 轮用尽（用户 m00263 授权），最后 2 条机械改法落盘；phase → EXECUTE"
   ]
 }
