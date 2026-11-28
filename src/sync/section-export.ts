@@ -165,8 +165,17 @@ export class SectionExporter {
    * 伴随分区的白名单只能来自本机 sessions 产物（D2），所以点到了 sessions 或伴随分区时先导一次；
    * 单项失败照旧跳过（两方/三方合并会把缺失侧当「无」）。
    */
-  async localSections(ids: ReadonlySet<SectionId>): Promise<Partial<Record<SectionId, SectionData>>> {
+  async localSections(ids: ReadonlySet<SectionId>): Promise<{
+    sections: Partial<Record<SectionId, SectionData>>;
+    /**
+     * 本机被单分区字节闸门**整单元剔除**的条目数（`ExportSection.droppedUnits` 的长度，按分区）。
+     * 合并预览要如实报「本机有 N 个对象没能入包」，这份数是唯一来源：载荷里已经看不到它们，
+     * 事后从 `sections` 反推不出来。未剔除的分区不出现该键。
+     */
+    dropped: Partial<Record<SectionId, number>>;
+  }> {
     const sections: Partial<Record<SectionId, SectionData>> = {};
+    const dropped: Partial<Record<SectionId, number>> = {};
     // D1 第六处接入：伴随分区的白名单只能来自本机 sessions 产物（一次导出，不裸导整库）
     const needSessions = this.env.adapters.some((a) => ids.has(a.id) && (a.id === 'sessions' || isCompanionSection(a.id)));
     const sessionsSource = needSessions ? await this.localSessions() : null;
@@ -180,8 +189,10 @@ export class SectionExporter {
       sections[adapter.id] = (isFileSection(adapter.id)
         ? section.data
         : sanitizeSectionData(adapter, this.env.scanner, section.data).sanitized) as SectionData;
+      const droppedCount = section.droppedUnits?.length ?? 0;
+      if (droppedCount > 0) dropped[adapter.id] = droppedCount;
     }
-    return sections;
+    return { sections, dropped };
   }
 
   /**

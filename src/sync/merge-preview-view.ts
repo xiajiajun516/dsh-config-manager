@@ -6,12 +6,103 @@
  * 也让引擎只管编排。类型经 sync-engine 再导出，既有导入方（model-tools 等）无需改动。
  */
 import { isLocalPluginSpec } from '../core/local-plugin-pack.ts';
-import type { SectionData, SectionId } from '../schema/types.ts';
+import type { FilesSection, SectionData, SectionId } from '../schema/types.ts';
+import { CONTENT_ADDRESSED_SECTIONS } from './companion-sections.ts';
 import type { MergeConflictReason, MergeSectionResult } from './merge.ts';
 import { previewTextOf } from './merge-preview-text.ts';
+import { sectionPayloadBytes } from './section-export.ts';
+
+/**
+ * 伴随分区的对象计数（计划 D7 / A16-③ 的宿主侧生产者）。
+ *
+ * 字段与客户端 `src/client/sync/sync-api.ts` 的 `MergePreviewCompanionCounts` **逐字一致**
+ * （`selected` / `union` / `dropped?` / `sizeBytes?`）：客户端已声明为前向可选字段，
+ * 宿主这里补齐生产者，界面才能把「随所选会话 N 个」与「并集带入对端 M 个」分开报。
+ *
+ * 每个数都只用**已有中间量**（merge() 的三方输入 + merge 结果 + 本机导出的闸门剔除清单），
+ * 绝不为它再导一次 sessions/attachments（那会把「一次 push/merge 只导一次 sessions」的探针打歪）。
+ */
+export interface MergePreviewCompanionCountsView {
+  /** 随所选会话写入的对象数（本机会话白名单内的引用，且不是「两侧已有同字节」的对象） */
+  selected: number;
+  /** 并集带入的对端对象数（不被本机会话引用） */
+  union: number;
+  /** 被本机单分区字节闸门整单元剔除的对象数（0 = 确定没有剔除） */
+  dropped: number;
+  /** 本机白名单载荷的字节数（0 = 本趟没有载荷） */
+  sizeBytes: number;
+}
+
+/** 产伴随计数所需的 merge() 三方输入（引擎的 `lastMergeInputs`，只读借用，不复制）。 */
+export interface MergePreviewCompanionInputs {
+  local: Partial<Record<SectionId, SectionData>>;
+  remote: Partial<Record<SectionId, SectionData>>;
+  /** 按分区统计的闸门剔除条目数（`SectionExporter.localSections()` 的 `dropped`） */
+  dropped?: Partial<Record<SectionId, number>>;
+}
+
+/** `data` 当成 FilesSection 读出的「相对路径 → 字节」表；形态不符（JSON 分区 / 空）返回 undefined。 */
+function filesOf(data: SectionData | undefined): Map<string, Uint8Array> | undefined {
+  const files = (data as FilesSection | undefined)?.files;
+  if (!Array.isArray(files)) return undefined;
+  const out = new Map<string, Uint8Array>();
+  for (const file of files) {
+    if (typeof file?.relativePath !== 'string') continue;
+    out.set(file.relativePath, file.data ?? new Uint8Array());
+  }
+  return out;
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i += 1) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * 内容寻址分区（当前只有 `attachments`）的对象计数；其余分区与「不知道」一律 `undefined`。
+ *
+ * 口径（与 merge.ts 的 `mergeFilesSectionGranular` 逐条对齐，**不重算合并**，只对已有并集结果分类）：
+ *  - 并集 = `result.merged.files`（这就是本轮会写进本机的对象集合）；
+ *  - `union` = 并集里**本机没有**的条目 —— 只能是并集从对端带进来的（本机会话不引用它们）；
+ *  - `selected` = 并集里本机**有**的条目，但排除「两侧同字节」的那部分：那种条目本机已有、不是变更点
+ *    （`mergeFilesSectionGranular` 对它们 `mergePoints` 不计），算进 `selected` 就变成了「会多写一份」；
+ *  - 于是 `selected + union` = 本轮并集的对象数；内容寻址分区合并时**恒无祖先**
+ *    （`merge.ts` 传 `undefined` 祖先），逐路径都是变更点 ⇒ 该和与 `autoMerged`（`mergePoints` 口径）
+ *    相等。决策不是 'merge'（useRemote / keepLocal）时 `autoMerged` 缺省，两个分项照报。
+ */
+function companionCountsOf(
+  result: MergeSectionResult,
+  inputs: MergePreviewCompanionInputs | null,
+): MergePreviewCompanionCountsView | undefined {
+  if (!CONTENT_ADDRESSED_SECTIONS.has(result.id)) return undefined; // 只对伴随分区产出，别给所有分区都塞一遍
+  const merged = filesOf(result.merged);
+  // 冲突（无 merged）或形态不符 ⇒ 这一趟不会有任何对象落地，但也**不知道**有几个：报 undefined 而非 0
+  if (merged === undefined || inputs === null) return undefined;
+  const localData = inputs.local[result.id];
+  const local = filesOf(localData);
+  const remote = filesOf(inputs.remote[result.id]);
+  let selected = 0;
+  let union = 0;
+  for (const [relativePath, data] of merged) {
+    if (local === undefined || !local.has(relativePath)) { union += 1; continue; }
+    const remoteData = remote?.get(relativePath);
+    if (remoteData !== undefined && sameBytes(remoteData, data)) continue; // 两侧同字节：本机已有，不是变更点
+    selected += 1;
+  }
+  return {
+    selected,
+    union,
+    dropped: inputs.dropped?.[result.id] ?? 0,
+    sizeBytes: sectionPayloadBytes(result.id, localData ?? ({ version: 1, files: [] } as FilesSection)),
+  };
+}
 
 /** plan 的单个分区结果 → 预览视图（三侧都只回传可读文本，绝不回传原始值）。 */
-export function mergePreviewSectionView(result: MergeSectionResult): MergePreviewSectionView {
+export function mergePreviewSectionView(
+  result: MergeSectionResult,
+  inputs: MergePreviewCompanionInputs | null = null,
+): MergePreviewSectionView {
   const conflicts: MergePreviewConflictView[] = result.conflicts.map((c) => ({
     path: c.path,
     kind: c.kind,
@@ -20,12 +111,14 @@ export function mergePreviewSectionView(result: MergeSectionResult): MergePrevie
     remotePreview: previewTextOf(c.remote),
     ancestorPreview: previewTextOf(c.ancestor),
   }));
+  const counts = companionCountsOf(result, inputs);
   return {
     id: result.id,
     decision: result.decision,
     ...(result.autoMerged !== undefined ? { autoMerged: result.autoMerged } : {}),
     conflictCount: result.conflicts.length,
     conflicts,
+    ...(counts !== undefined ? { companionCounts: counts } : {}),
   };
 }
 
@@ -70,6 +163,11 @@ export interface MergePreviewSectionView {
   autoMerged?: number;
   conflictCount: number;
   conflicts: MergePreviewConflictView[];
+  /**
+   * 伴随分区的对象计数（仅 `CONTENT_ADDRESSED_SECTIONS` 才有；冲突或缺载荷时缺省 = 未知）。
+   * 字段见 `MergePreviewCompanionCountsView`，与客户端 `MergePreviewCompanionCounts` 逐字一致。
+   */
+  companionCounts?: MergePreviewCompanionCountsView;
 }
 
 /** previewMerge 结果（只读、零写入）。 */

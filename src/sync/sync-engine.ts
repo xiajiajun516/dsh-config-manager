@@ -609,6 +609,8 @@ export class SyncEngine {
     local: Partial<Record<SectionId, SectionData>>;
     remote: Partial<Record<SectionId, SectionData>>;
     ancestor: Partial<Record<SectionId, SectionData>>;
+    /** 本机侧被单分区字节闸门剔除的条目数（按分区）—— 合并预览的「本机 N 个没入包」只有这份来源。 */
+    dropped: Partial<Record<SectionId, number>>;
   } | null = null;
   /** issue #132：跟随远端删除插件（缺省 false） */
   private readonly deletePlugins: boolean;
@@ -1641,7 +1643,7 @@ export class SyncEngine {
     }
     // 本地当前：现场导出（含 secret 剥离、伴随分区走 D2 白名单），与 push 同口径
     const localIds = this.pullSectionIds();
-    const localSections = await this.sectionExport().localSections(localIds);
+    const { sections: localSections, dropped: localDropped } = await this.sectionExport().localSections(localIds);
     const portableIds = this.pullSectionIds();
     const remotePortable: Partial<Record<SectionId, SectionData>> = {};
     for (const [id, data] of Object.entries(remote.sections)) {
@@ -1657,7 +1659,7 @@ export class SyncEngine {
     // 结果**经返回值**交给调用方（previewMerge / applyMergeResolutions 都用这一份，不会二次下载）；
     // 这里只留两个进程内备忘：祖先可用性（预览要如实说明「为什么全是冲突」）与三方输入。
     this.lastMergeHadAncestor = ancestor !== undefined;
-    this.lastMergeInputs = { local: localSections, remote: remotePortable, ancestor: ancestorPortable };
+    this.lastMergeInputs = { local: localSections, remote: remotePortable, ancestor: ancestorPortable, dropped: localDropped };
     return { ...plan, ...residueWarnings };
   }
 
@@ -1691,7 +1693,7 @@ export class SyncEngine {
       ok: true,
       snapshotId,
       hasAncestor: this.lastMergeHadAncestor,
-      sections: plan.sections.map(mergePreviewSectionView),
+      sections: plan.sections.map((section) => mergePreviewSectionView(section, this.lastMergeInputs)),
       summary,
       ...(removalView === undefined ? {} : removalView),
       ...(residueWarnings.length === 0 ? {} : { message: residueWarnings.join('; ') }),
@@ -1736,7 +1738,7 @@ export class SyncEngine {
     if (remoteSnapshotId === null) {
       return { ...emptyApplyReport(), pendingConflicts: [] };
     }
-    const inputs = this.lastMergeInputs ?? { local: {}, remote: {}, ancestor: {} };
+    const inputs = this.lastMergeInputs ?? { local: {}, remote: {}, ancestor: {}, dropped: {} };
     const byId = new Map<SectionId, MergeResolution>();
     for (const r of resolutions) byId.set(r.id, r);
 
