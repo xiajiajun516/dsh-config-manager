@@ -6,7 +6,3 @@
 
 | issue | 症状 | 状态 | 修复提交 | 更新 |
 |---|---|---|---|---|
-| #152 | 恢复时「装/升级插件」缺对等开关（已实现 installPlugins，缺 field 回落开） | awaiting-release | b6b16021 / b12764a9 | 2026-11-26 |
-| #153 | Desktop 2.0.24-next 载体探测失效（app.asar/lib/host.js + desktop-cli.js） | awaiting-release | b6b16021 / b12764a9 | 2026-11-26 |
-| #154 | 部分应用未生效项不可见（ApplyReport.ineffective / category） | awaiting-release | b6b16021 / b12764a9 | 2026-11-26 |
-| #155 | 部分应用会回推覆盖远端（unlanded 不得上行 + 崩溃窗口预标记） | awaiting-release | b6b16021 / b12764a9 | 2026-11-26 |
