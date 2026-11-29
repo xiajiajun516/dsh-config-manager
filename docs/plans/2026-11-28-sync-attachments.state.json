@@ -1,6 +1,6 @@
 {
   "slug": "2026-11-28-sync-attachments",
-  "phase": "ADVERSARIAL",
+  "phase": "SIGNED_OFF",
   "rounds": {
     "redteam": 9,
     "audit": 3,
@@ -616,6 +616,34 @@
       "severity": "low",
       "status": "accepted",
       "fix": "import.sessionAttachmentsMissing 归因改中性（zh/en）"
+    },
+    {
+      "id": "ADV-14",
+      "phase": "adversarial",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "守卫只在 carryOverFromRemoteId===null 时生效；隔离快照沿用远端副本，新增第 5 条用例（026ec637）"
+    },
+    {
+      "id": "ADV-15",
+      "phase": "adversarial",
+      "severity": "low",
+      "status": "deferred",
+      "fix": "held/conflicted 分区在远端副本==基线时被整体丢弃、零告警：既有冲突/未落地语义（#158 同族），本轮不改，登记为后续"
+    },
+    {
+      "id": "ADV-16",
+      "phase": "adversarial",
+      "severity": "info",
+      "status": "deferred",
+      "fix": "分区永久读不出没有安全逃生口；窄化推送会删远端该分区。登记为后续"
+    },
+    {
+      "id": "ADV-17",
+      "phase": "adversarial",
+      "severity": "info",
+      "status": "deferred",
+      "fix": "unlandedDroppedByUpload 无隔离例外，与 exportFailedDroppedByUpload 口径不一致，待与 #158 收口"
     }
   ],
   "members": [
@@ -719,5 +747,19 @@
     "v11：红队 9 轮用尽（用户 m00263 授权），最后 2 条机械改法落盘；phase → EXECUTE",
     "EXECUTE 完成：T1–T9 全部落地，提交 be753b33/d06d81f4/f1600edf/efe7e522/2278c236/515ed94b/515666e5/bd39a4da/960438bd/3ae27289/ce5856c5/fbbfc855，版本 0.14.0，npm test 6858 条 0 fail，phase → AUDIT",
     "审计第 1 轮：按域派三名只读审计者（audit-engine=T1/T2/T5、audit-storage=T3/T6/T7、audit-ui-docs=T4/T8/T9），要求逐条验收带命令输出、做一次「改坏则变红」反证、结束时工作树为空"
-  ]
+  ],
+  "signoff": {
+    "at": "2026-11-28T23:59:19.848Z",
+    "result": "PASS WITH FOLLOW-UPS",
+    "acceptanceA1toA22": "all PASS (cold verification, HEAD 026ec637)",
+    "notVerified": [
+      "真机 EACCES/ACL 权限位",
+      "git/webdav/s3 真实通道失败轮不发布",
+      "autosync 端到端退避排期",
+      "zstdAvailable()===false 文案键",
+      "单对象 >2GiB 真值闸门（已用压低 sectionByteLimit 走同一路径）",
+      "git 通道 sparse 运行时",
+      "真机 339 份日志/230MB 慢路径"
+    ]
+  }
 }

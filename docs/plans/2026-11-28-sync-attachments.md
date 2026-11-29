@@ -363,6 +363,21 @@
 
 **用例**（新文件 `src/sync/sync-attachments-export-failed.test.ts`，4 条）：远端带着而本轮导不出 ⇒ 拒绝且零上传/基线不动/恢复后自愈并补回；首次推送就导不出 ⇒ 放行（不阻断初次同步）；加密形态（远端清单空、基线有）⇒ 仍拒绝；两边都没有 ⇒ 不拦。守卫反向验证过：把判定改成恒 `[]` 时用例①变红、抽掉基线实参时用例③变红。
 
+### 9.5 对抗测试第 4 次（补验同一轮 finding，非新一轮攻击）
+
+补验判定 **PASS**：ADV-12 与 ADV-13 均真关闭（原始五步构造、加密形态、首推即失败、`force` 行为逐条实测，并反向验证「改坏则变红」）。补验同时照出一条**本守卫自己的可用性回归** ADV-14，已修（提交 `026ec637`）。
+
+| id | 严重度 | 问题 | 裁决 | 落实 |
+|---|---|---|---|---|
+| ADV-14 | low | ADV-12 的守卫位置早于隔离/沿用逻辑 ⇒ 有未裁决冲突要走隔离推送时，本可安全的推送也被整轮拒（`buildConflictIsolatedSnapshot` 对导出失败的分区沿用远端副本，上传不会抹掉它）；autosync 连续失败退避到 1 h | accept | `sync-engine.ts:931-935` 只在 `carryOverFromRemoteId === null` 时判 `exportFailedDroppedByUpload`；新增第 5 条用例（有 carryOver ⇒ `ok:true` 且最终快照 `sectionIds` 含 attachments、`shippedFiles` 为远端原件；无 carryOver ⇒ 仍 `ok:false`）。`sync-engine.ts` 仍 2237 行 |
+
+补验另留三条 follow-up（**不在本轮修改面**，见 §7 风险表）：
+
+- **ADV-15 low（既有同类面）**：held/conflicted 分区在「远端副本 == 基线」时被整体丢弃、零告警——`push({skipSections:['attachments']})` 会让远端最新快照从此不含该分区。属既有冲突/未落地语义（#158 同族），本轮新增不变量只是把它照得更亮，未改。
+- **ADV-16 info**：某分区**永久**读不出时没有安全逃生口——用户只剩「修权限」或「窄化推送（会删远端该分区）」两条路。
+- **口径不一致**：`unlandedDroppedByUpload` 没有隔离例外，比 `exportFailedDroppedByUpload` 更严（要求 hash 变化）；两条同族守卫口径不统一，待与 #158 一并收口。
+- **观察（不改判）**：ENOENT（目录在、对象没了）仍按「本机确实是空」上传，有两条告警、不静默；瞬时挂载丢失去若表现成 ENOENT，仍可能覆盖远端那份。
+
 ## 10. 待裁决
 
-无（用户已授权红队 9 轮上限）。
+无（用户已授权红队 9 轮上限；ADV-15/16 与口径不一致已登记为后续工作，不阻塞本次交付）。
