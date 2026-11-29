@@ -381,3 +381,46 @@
 ## 10. 待裁决
 
 无（用户已授权红队 9 轮上限；ADV-15/16 与口径不一致已登记为后续工作，不阻塞本次交付）。
+
+## 11. 后续收口：ADV-15 / ADV-16（用户 2026-11-29 明确要求继续做）
+
+### 11.1 目标
+
+把「快照只装本轮载荷 ⇒ 远端最新快照里那些分区的旧副本一起消失」这条**结构性缺口**从「拒绝」改成「优先沿用、沿不了才拒」，使：
+- **ADV-15**：held / conflicted / unlanded / 导出失败的分区不再被静默丢弃 —— 远端最新快照继续带着它们（沿用远端副本），基线不推进。
+- **ADV-16**：分区永久读不出时有了安全逃生口 —— 其它分区照推、远端那份被沿用而不是被删；只有「远端那份与我们有未知差异且读不出（加密通道）」才仍然整轮拒绝，并在文案里给出下一步。
+
+### 11.2 设计（D9）
+
+1. **沿用点只有一个**：`push()` 在 `snapshotPlainSections` 定型后、加密与上传之前，对「本轮不在载荷里、但远端最新快照带着」的分区，把**远端副本原样**填进快照。填充集合 = `held ∪ failed`（`skipped` 的显式窄化除外，见第 3 条）。
+2. **沿不了才拒**：远端快照加密时无法取明文副本 ⇒ 保持既有 `sync.pushSkipUnlandedDropped` / `sync.pushExportFailedDropped` 整轮拒绝；明文远端沿用成功 ⇒ 两条守卫不再触发（它们只在无法沿用时判定）。ADV-12 的「别删远端」目标由沿用直接满足，比拒绝更可用。
+3. **窄化仍是显式破坏**：`opts.sections` 收窄导致远端分区不再出现在新快照里 —— 这是用户明确意图，**不沿用**，但必须如实报数：报告与预览新增 `droppedRemoteSections`，文案写明「远端最新快照将不再包含这些分区（旧快照仍在历史里）」。GUI 预览要能看见。
+4. **沿用不等于合并**：沿用分区的基线**不推进**（`state.sections[sid]` 不动），下一轮仍按原判据 held，绝不把远端版本冒充本机版本。
+5. **成本**：只在「有 held/failed 且远端带着它」时多下载一次远端快照（`lastMergedRemoteSnapshot` 命中则 0 次）。
+
+### 11.3 新契约字段
+
+| 位置 | 字段 | 语义 |
+|---|---|---|
+| `SyncPushReport` | `preservedRemoteSections?: SectionId[]` | 本轮沿用了远端副本的分区（缺省 = 无） |
+| `SyncPushReport` | `droppedRemoteSections?: SectionId[]` | 因显式窄化将不再出现在远端最新快照的分区（旧快照仍是历史） |
+| `SyncPushPreviewSection` | `preserved?: boolean` | 该行不来自本轮导出，而是沿用远端副本 |
+| `SyncPushPreview` | `droppedRemoteSections?: SectionId[]` | 同报告口径 |
+
+### 11.4 步骤与验收
+
+| 步 | 目标 | 写作用域 | 依赖 | 验收 | 状态（2026-11-29） |
+|---|---|---|---|---|---|
+| A1 | 引擎：沿用逻辑 + 两条守卫改判 + 两个报告字段 | `src/sync/sync-engine.ts`、`src/sync/push-skip.ts`、`src/sync/messages.ts`、`src/core/messages.ts` | — | 新用例 `src/sync/sync-attachments-preserve.test.ts`：held 明文 ⇒ `preservedRemoteSections` 含该分区且快照 `sectionIds` 含它、基线不动；held 加密远端 ⇒ 仍 `ok:false`；导出失败明文 ⇒ 沿用且 `ok:true`；`opts.sections` 窄化 ⇒ `droppedRemoteSections` 列出被丢的分区 | ✅ 已落实。沿用逻辑落在 `src/sync/preserve-remote.ts`（引擎只留调用），`sync-attachments-preserve.test.ts` 7 条全绿；`node --test src/sync/*.test.ts` → **953 条 / 953 pass / 0 fail**（24.4 s） |
+| A2 | 预览：`preserved` 行 + `droppedRemoteSections` | `src/sync/sync-engine.ts`（previewPush）、`src/sync/sync-preview-assembly.ts`（若存在） | A1 | `src/sync/sync-push-preview-preserve.test.ts`：预览行 `preserved:true`、`sizeBytes` 为 0/缺省、`changed:false`，且预览与 push 报告口径一致 | ✅ 已落实。`sync-push-preview-preserve.test.ts` 3 条（含「窄化报数与 push 报告逐字一致」「清单不可见时预览同样整轮拒绝」），随上面 953 条全绿 |
+| A3 | GUI：沿用行与「将丢远端分区」提示 | `src/client/sync/**`、`src/client/sync/sync-locales.ts` | A2 | `src/client/sync/sync-push-preserve-view.test.ts` + 行守卫 `node --test`；`npm test` 全绿 | ✅ 已落实。`sync-push-preserve-view.test.ts` 8 条 + `node --test src/client/sync/*.test.ts` → **294 条 / 294 pass / 0 fail**（4.6 s）；`npm test` → **6920 条 / 6916 pass / 4 skipped / 0 fail**（267.8 s） |
+| A4 | 文档与版本 | `CHANGELOG.md`、`docs/contracts/sync-channel-v1.md`、版本五处 | A1–A3 | `node scripts/check-doc-versions.mjs` 0 不一致；契约新增 G-35（沿用不删除）与 G-36（窄化必须报数） | ✅ 已落实（文档）：CHANGELOG 一条 + 契约 §7.3.1/§7.4/§7.5/§7.7 + 证据库一节。`check-doc-versions.mjs` → 0 不一致。**版本号不升**：0.14.0 尚未发布，本轮并入同一条目 |
+
+### 11.5 风险
+
+| 风险 | 触发条件 | 触发后做什么 |
+|---|---|---|
+| 沿用把远端旧副本「洗白」成新快照内容 | 远端分区内容与本机意图不同 | 基线不推进 + 文案明示「本轮沿用远端副本」，下轮仍 held；A1 用例断言 `state.sections[sid].hash` 不变 |
+| 多一次远端下载拖慢推送 | 每轮都有 held 分区 | 只在「有 held/failed 且远端带着」时下载，`lastMergedRemoteSnapshot` 命中即 0 次；A1 断言下载次数 ≤1 |
+| 加密远端仍拒绝 ⇒ 用户以为「永久卡死」 | 加密 + 读不出 + 远端有 | 文案给出两条可行路（修权限重试 / 关闭加密后合并且沿用），A1 断言文案含两条出路。**现状（2026-11-29 已落实）**：硬拒绝分支在既有键后追加 `sync.pushPreserveRemedy`，沿用失败另有 `sync.pushPreserveFailed`（自带 ① 修好读权限重试 ② 关闭加密后重试），A1 用例断言两条出路都在 |
+| `sync-engine.ts` 棘轮零余量 | 新增逻辑超行 | 沿用逻辑进 `src/sync/preserve-remote.ts` 新模块，引擎只留调用与判据 |

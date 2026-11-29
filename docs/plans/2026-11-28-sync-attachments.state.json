@@ -628,15 +628,15 @@
       "id": "ADV-15",
       "phase": "adversarial",
       "severity": "low",
-      "status": "deferred",
-      "fix": "held/conflicted 分区在远端副本==基线时被整体丢弃、零告警：既有冲突/未落地语义（#158 同族），本轮不改，登记为后续"
+      "status": "implemented",
+      "fix": "已实现：沿用远端副本（preserve-remote.ts），heldUnlanded∪failed 且远端明文带着 ⇒ 填远端副本、基线不动；明文沿用成功不再整轮拒绝"
     },
     {
       "id": "ADV-16",
       "phase": "adversarial",
       "severity": "info",
-      "status": "deferred",
-      "fix": "分区永久读不出没有安全逃生口；窄化推送会删远端该分区。登记为后续"
+      "status": "implemented",
+      "fix": "已实现：逃生口=沿用远端副本，其它分区照推；沿不了（加密/清单不可见）才拒且文案给两条出路；窄化比对 droppedRemoteSections 报数"
     },
     {
       "id": "ADV-17",
@@ -644,6 +644,27 @@
       "severity": "info",
       "status": "deferred",
       "fix": "unlandedDroppedByUpload 无隔离例外，与 exportFailedDroppedByUpload 口径不一致，待与 #158 收口"
+    },
+    {
+      "id": "ADV-18",
+      "phase": "adversarial",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "隔离路径带外来 sessions ⇒ 会话台账本轮扣下（不写 sessionUnits、不产墓碑），不整轮拒绝"
+    },
+    {
+      "id": "ADV-19",
+      "phase": "adversarial",
+      "severity": "low",
+      "status": "accepted",
+      "fix": "skipped=unchanged 照报沿用字段，措辞改为「本轮未上传，远端那份原样保留」"
+    },
+    {
+      "id": "ADV-20",
+      "phase": "adversarial",
+      "severity": "info",
+      "status": "accepted",
+      "fix": "force + 清单不可见 ⇒ 明确告警「强制覆盖将丢弃远端分区内容」"
     }
   ],
   "members": [
@@ -750,7 +771,7 @@
   ],
   "signoff": {
     "at": "2026-11-28T23:59:19.848Z",
-    "result": "PASS WITH FOLLOW-UPS",
+    "result": "PASS (ADV-15/16 追加收口后)",
     "acceptanceA1toA22": "all PASS (cold verification, HEAD 026ec637)",
     "notVerified": [
       "真机 EACCES/ACL 权限位",
@@ -760,6 +781,14 @@
       "单对象 >2GiB 真值闸门（已用压低 sectionByteLimit 走同一路径）",
       "git 通道 sparse 运行时",
       "真机 339 份日志/230MB 慢路径"
-    ]
+    ],
+    "followupRound": {
+      "at": "2026-11-29T01:46:14.048Z",
+      "decisions": "ADV-18/19/20 全部 accept 并修复",
+      "verification": "对抗测试补验第 2 批 PASS；lead 冷验证 typecheck 0 / npm test 6923·6919 pass·0 fail / build 1995ms / smoke 12/12 / doc-versions 0"
+    }
+  },
+  "followups": {
+    "ADV-17": "unlandedDroppedByUpload 与 exportFailedDroppedByUpload 口径不一致（#158 族）"
   }
 }

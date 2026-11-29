@@ -73,7 +73,9 @@ import {
   writeMergeBaseline as persistMergeBaseline,
 } from './pending-merge.ts';
 import type { PendingMerge, SectionHashes, SyncState } from './sync-state.ts';
-import { explainFullyHeld, exportFailedDroppedByUpload, HELD_REASON_KEYS, mergeStateReadFailure, pendingMergeAfterPush, previewMergeStateReadFailure, previewStateReadFailure, pullStateReadFailure, pushStateReadFailure, resolveHeldSections, resolvePushTargets, unlandedDroppedByUpload, type PushTargets } from './push-skip.ts';
+import { explainFullyHeld, HELD_REASON_KEYS, mergeStateReadFailure, pendingMergeAfterPush, previewMergeStateReadFailure, previewStateReadFailure, pullStateReadFailure, pushStateReadFailure, resolveHeldSections, resolvePushTargets, type PushTargets } from './push-skip.ts';
+// ADV-15/ADV-16（计划 2026-11-28 §11）：held ∪ failed 且远端带着的分区**沿用远端副本**，不再整轮拒绝；判据与填充全在那边（体量棘轮）
+import { droppedRemoteSections, preserveRemoteSections, preservableFromRemote, pushStructuralFacts, remoteDropGuard, remoteSectionIds, sessionLedgerFacts, type DroppedRemoteSectionsField, type PreservedFlagField, type PreservedRemoteSectionsField } from './preserve-remote.ts';
 // ADV-1 / issue #155：apply 前预标记、结算后收窄、崩溃残留收敛（判据在 apply-accounting.ts 头注释）
 import { clearApplyingSections, convergeApplyingResidue, markApplyingSections, settleLandedSections, type ApplyingConvergence } from './apply-accounting.ts';
 import { settleApplyOutcome } from './partial-apply.ts';
@@ -277,7 +279,7 @@ export interface SyncPullOptions {
   pathMappings?: PathMapping[];
 }
 
-export interface SyncPushReport {
+export interface SyncPushReport extends PreservedRemoteSectionsField, DroppedRemoteSectionsField {
   ok: boolean;
   snapshotId: string;
   /** 实际进入同步的 portable 分区 */
@@ -339,7 +341,7 @@ export interface SyncPullReport {
 }
 
 /** P0-②：push 前只读预览 ——「将推送什么」的单分区摘要（不写远端、不落盘）。 */
-export interface SyncPushPreviewSection {
+export interface SyncPushPreviewSection extends PreservedFlagField {
   /** 分区 id（将进入快照的 portable 分区） */
   section: SectionId;
   /** 分区内条目计数（adapter.export 的 counts 聚合；无计数时为 0） */
@@ -358,7 +360,7 @@ export interface SyncPushPreviewSection {
 }
 
 /** P0-②：push 前预览结果（零写入）。 */
-export interface SyncPushPreview {
+export interface SyncPushPreview extends DroppedRemoteSectionsField {
   ok: boolean;
   /** 将推送的分区清单（含计数与变化标记） */
   sections: SyncPushPreviewSection[];
@@ -870,8 +872,7 @@ export class SyncEngine {
    */
   async push(opts: SyncPushOptions = {}): Promise<SyncPushReport> {
     const warnings: string[] = [];
-    /** 0.4.1：本次推送前收养的「本机自己推的」远端快照（非空 ⇒ 上次推送被打断过，已在报告里如实回传） */
-    let adopted: string | undefined;
+    let adopted: string | undefined; // 0.4.1：本次推送前收养的「本机自己推的」远端快照（非空 ⇒ 上次推送被打断过；字段说明见 SyncPushReport.adoptedBase）
     const includeSecrets = opts.includeSecrets ?? false;
     const encrypt = opts.encrypt ?? false;
     // 安全不变量：导出密钥必须加密；加密必须给密码（密码绝不落盘）
@@ -919,24 +920,18 @@ export class SyncEngine {
       const reason = explainFullyHeld(held, heldConflicted, heldUnlanded, HELD_REASON_KEYS.push, this.msg);
       return { ok: true, snapshotId: '', sections: [], warnings: [...warnings, ...reason.warnings], message: reason.message, skipped: reason.skipped };
     }
-    // issue #155 AUD-S3-1④：快照只装 targets ⇒ 远端带着未落地分区、而本机没合并过它时，上传会抹掉远端那份 ⇒ 整轮拒绝。
-    const droppedByUpload = unlandedDroppedByUpload(heldUnlanded, latestMeta?.sections ?? {}, stateBefore.sections);
-    if (droppedByUpload.length > 0) {
-      return { ok: false, snapshotId: '', sections: [], warnings, conflict: true, message: this.msg('sync.pushSkipUnlandedDropped', { sections: droppedByUpload.join(', ') }) };
-    }
+    // issue #155 AUD-S3-1④ / ADV-15：快照只装 targets ⇒ 远端带着未落地分区时上传会抹掉远端那份 —— 有明文副本可沿用的不再整轮拒绝（见下方 preserve），沿不了的才拒。
+    const unlandedGuard = remoteDropGuard({ reason: 'unlanded', blocked: heldUnlanded, remoteHashes: latestMeta?.sections ?? {}, baseline: stateBefore.sections, latestMeta, msg: this.msg });
+    if (unlandedGuard.message !== undefined) return { ok: false, snapshotId: '', sections: [], warnings, conflict: true, message: unlandedGuard.message };
     // D1/D2 第三处接入：伴随分区排在来源之后、sessions 产物顺着参数传下去（编排在 `section-export.ts`）
     const { sections: plainSections, warnings: exportWarnings, failed } = await this.sectionExport()
       .pushSections(targets, { includeSecrets, sessions: opts.sessions });
     warnings.push(...exportWarnings);
-    // ADV-12：导出失败 ≠ 分区没了 ⇒ 远端带着它就整轮拒绝；ADV-14：走隔离时不拦 —— buildConflictIsolatedSnapshot 对该分区沿用远端副本，上传不会抹掉它
-    const exportDropped = carryOverFromRemoteId === null ? exportFailedDroppedByUpload(failed, latestMeta?.sections ?? {}, stateBefore.sections) : [];
-    if (exportDropped.length > 0) {
-      return { ok: false, snapshotId: '', sections: [], warnings, message: this.msg('sync.pushExportFailedDropped', { sections: exportDropped.join(', ') }) };
-    }
+    // ADV-12 / ADV-16：导出失败 ≠ 分区没了 ⇒ 远端带着它时沿用远端副本（计划 §11），沿不了才整轮拒绝。ADV-14：走隔离时不拦 —— buildConflictIsolatedSnapshot 已沿用该分区。
+    const exportGuard = carryOverFromRemoteId === null ? remoteDropGuard({ reason: 'export-failed', blocked: failed, remoteHashes: latestMeta?.sections ?? {}, baseline: stateBefore.sections, latestMeta, msg: this.msg }) : undefined;
+    if (exportGuard?.message !== undefined) return { ok: false, snapshotId: '', sections: [], warnings, message: exportGuard.message };
 
-    if (Object.keys(plainSections).length === 0) {
-      return { ok: false, snapshotId: '', sections: [], warnings, message: this.msg('sync.noPortableSections') };
-    }
+    if (Object.keys(plainSections).length === 0) return { ok: false, snapshotId: '', sections: [], warnings, message: this.msg('sync.noPortableSections') };
     this.assertNoForbiddenSections(plainSections as Record<string, unknown>);
     this.baselineSessions = opts.sessions; // AUD-E2：基线口径随载荷走，比对时同参
 
@@ -967,6 +962,17 @@ export class SyncEngine {
       ancestorRecordSections = isolated.ancestorSections;
     }
 
+    // ADV-15/ADV-16（计划 §11）：held ∪ failed 且远端带着明文副本 ⇒ 沿用远端副本（isolated 之后、加密与 upload 之前；至多 1 次 download，上一轮 merge 的同一份直接复用）。基线不动、不进 pushedSections。
+    const preserve = await preserveRemoteSections({
+      snapshotSections: snapshotPlainSections, candidates: [...heldUnlanded, ...failed], blocked: [...held, ...failed], guarded: [...unlandedGuard.soft, ...(exportGuard?.soft ?? [])], latestMeta,
+      cached: this.lastMergedRemoteSnapshot, narrowed: opts.sections !== undefined, download: (id) => this.transport.download(id), msg: this.msg,
+    });
+    if (preserve.message !== undefined) return { ok: false, snapshotId: '', sections: [], warnings, conflict: true, message: preserve.message };
+    snapshotPlainSections = preserve.sections; warnings.push(...preserve.warnings);
+    // ADV-18/ADV-20（复验纵深项）：载荷里的 sessions 不是本机导出 ⇒ 台账扣下（见下方 ledger）；force 覆盖清单不可见的远端时明说风险
+    const structural = pushStructuralFacts({ snapshotSections: snapshotPlainSections, localSections: pushedLocalSections, force: opts.force === true, latestMeta, msg: this.msg });
+    warnings.push(...structural.warnings);
+
     // 加密：整个明文 sections 载荷加密为密文（manifest 只存非秘密参数）
     let sections: SyncSnapshot['sections'] = snapshotPlainSections;
     const encrypted = encrypt;
@@ -983,13 +989,9 @@ export class SyncEngine {
     const pushedSections = Object.keys(pushedLocalSections) as SectionId[];
     const snapshotSectionIds = Object.keys(snapshotPlainSections) as SectionId[];
     const bookkeeping = await this.computeSessionBookkeeping(targets, snapshotPlainSections, remoteTombstones);
-    const sessionBookkeeping = bookkeeping.tracked ? { sessionUnits: bookkeeping.sessionUnits, deletedSessions: bookkeeping.tombstones } : {};
-    if (bookkeeping.deletedNow.length > 0) {
-      warnings.push(this.msg('sync.sessionDeletionsRecorded', { count: String(bookkeeping.deletedNow.length) }));
-    }
-    if (bookkeeping.inherited > 0) {
-      warnings.push(this.msg('sync.sessionTombstonesInherited', { count: String(bookkeeping.inherited) }));
-    }
+    // ADV-18：载荷带着外来的 sessions 副本（隔离路径带远端新版）⇒ 台账与墓碑**整体扣下**，只按本机口径推进
+    const ledger = sessionLedgerFacts({ ...bookkeeping, foreignSessions: structural.foreignSessions, msg: this.msg });
+    const sessionBookkeeping = ledger.sessionBookkeeping; warnings.push(...ledger.warnings);
 
     // issue #146：待裁决只剔除**真正推上去**的分区（导出失败/不在候选里的分区一律保留）。
     const pendingAfterPush = await pendingMergeAfterPush(loadState, pushedSections);
@@ -1010,21 +1012,14 @@ export class SyncEngine {
           ...sessionBookkeeping,
         });
         return {
-          ok: true,
-          snapshotId: latest.id,
-          sections: pushedSections,
-          warnings,
-          skipped: 'unchanged',
-          adoptedSnapshotId: latest.id,
-          // 0.4.1 的基线收养是独立事实：本轮可能刚收养了「本机上次被打断的推送」，
-          // 紧接着又判定内容一致 —— 两件事都要如实回报（否则面板看不到基线自己动过）。
-          ...(adopted !== undefined ? { adoptedBase: adopted } : {}),
+          ok: true, snapshotId: latest.id, sections: pushedSections, warnings, skipped: 'unchanged', adoptedSnapshotId: latest.id,
+          // 0.4.1 的基线收养是独立事实：本轮可能刚收养了「本机上次被打断的推送」，紧接着又判定内容一致 —— 两件事都要如实回报（否则面板看不到基线自己动过）。
+          ...(adopted !== undefined ? { adoptedBase: adopted } : {}), ...preserve.report,
         };
       }
     }
 
-    // ⑥ 设备身份（cloud-sync 借鉴项 ⑥）：首次生成后持久化在 sync-state.json（已有则纯读），
-    // 随 manifest 上行 → 别的设备在历史列表里能看到「这份快照是哪台机器推的」。
+    // ⑥ 设备身份（cloud-sync 借鉴项 ⑥）：首次生成后持久化在 sync-state.json（已有则纯读），随 manifest 上行 → 别的设备在历史列表里能看到「这份快照是哪台机器推的」。
     const device = await resolveDeviceIdentity(this.stateDir, os.hostname(), this.fsx, this.msg);
 
     const nowIso = this.now().toISOString();
@@ -1043,8 +1038,8 @@ export class SyncEngine {
         // issue #45：记录导出机 DSH home → 跨机拉取时由 Importer 自动重定基
         // （工作区 path + 会话首帧 cwd 一并改写；缺字段的旧快照不猜，行为不变）
         ...(this.ctx.homeDir !== '' ? { sourceHome: this.ctx.homeDir } : {}),
-        // P1-5：累积墓碑随每份快照传播（拉取侧据此不让旧快照复活已删除的对话）
-        ...(bookkeeping.tombstones.length > 0 ? { deletedSessions: bookkeeping.tombstones } : {}),
+        // P1-5：累积墓碑随每份快照传播（拉取侧据此不让旧快照复活已删除的对话）；ADV-18：台账扣下时墓碑同扣
+        ...(sessionBookkeeping.deletedSessions !== undefined && sessionBookkeeping.deletedSessions.length > 0 ? { deletedSessions: sessionBookkeeping.deletedSessions } : {}),
         // ⑥：产生该快照的设备身份（历史列表展示「哪台机器推的」；旧读侧忽略未知字段）
         deviceId: device.id,
         deviceName: device.name,
@@ -1094,7 +1089,7 @@ export class SyncEngine {
       snapshotId: id,
       sections: pushedSections,
       warnings,
-      ...(adopted !== undefined ? { adoptedBase: adopted } : {}),
+      ...(adopted !== undefined ? { adoptedBase: adopted } : {}), ...preserve.report,
     };
   }
 
@@ -1140,11 +1135,9 @@ export class SyncEngine {
     // 就是 push-skip.ts 的「预览必等于实际」被破坏（issue #146 复发；审计 AUD-S3R2-2）。
     const remoteIndex = await listRemoteSnapshotIndex(this.transport);
     const latestMeta = remoteIndex.reason === undefined ? remoteIndex.metas[remoteIndex.metas.length - 1] : undefined;
-    // 与 push 同一对入参、同一条文案键（AUD-S3-1④）：这次上传会不会抹掉远端那份未落地分区。
-    const droppedByUpload = unlandedDroppedByUpload(heldUnlanded, latestMeta?.sections ?? {}, stateBefore?.sections ?? {});
-    if (droppedByUpload.length > 0) {
-      return { ok: false, sections: [], remoteSnapshotCount: remoteIndex.metas.length, encrypted, credentialsIncluded, message: this.msg('sync.pushSkipUnlandedDropped', { sections: droppedByUpload.join(', ') }) };
-    }
+    // 与 push 同一处判据、同一套文案（AUD-S3-1④ / ADV-15）：远端有明文副本的分区改为沿用，沿不了的才拒。
+    const unlandedGuard = remoteDropGuard({ reason: 'unlanded', blocked: heldUnlanded, remoteHashes: latestMeta?.sections ?? {}, baseline: stateBefore?.sections ?? {}, latestMeta, msg: this.msg });
+    if (unlandedGuard.message !== undefined) return { ok: false, sections: [], remoteSnapshotCount: remoteIndex.metas.length, encrypted, credentialsIncluded, message: unlandedGuard.message };
     const plainSections: Partial<Record<SectionId, SectionData>> = {};
     /** ADV-3：导出失败的分区也要占一行（否则决策面上整行消失，用户看不出「它没被推」） */
     const failed = new Set<SectionId>();
@@ -1193,9 +1186,7 @@ export class SyncEngine {
       // 载荷同源：传的就是上面刚脱敏的那一份（附件天然是白名单集合）
       sizes[adapter.id] = sectionPayloadBytes(adapter.id, data as SectionData);
     }
-    if (Object.keys(plainSections).length === 0) {
-      return { ok: false, sections: [], remoteSnapshotCount: 0, encrypted, credentialsIncluded, message: failed.size > 0 ? [this.msg('sync.noPortableSections'), ...warnings].join('; ') : this.msg('sync.noPortableSections') };
-    }
+    if (Object.keys(plainSections).length === 0) return { ok: false, sections: [], remoteSnapshotCount: 0, encrypted, credentialsIncluded, message: failed.size > 0 ? [this.msg('sync.noPortableSections'), ...warnings].join('; ') : this.msg('sync.noPortableSections') };
     this.assertNoForbiddenSections(plainSections as Record<string, unknown>);
 
     // 基线对比（复用上面那次状态读）：条目是 {hash, updatedAt} 不是裸 hash —— 直接比对象会恒真、对每个分区都报有变化。
@@ -1209,17 +1200,19 @@ export class SyncEngine {
     }
     const sections: SyncPushPreviewSection[] = Object.keys(plainSections).map((sid) => {
       const id = sid as SectionId;
-      const changed = encrypted
-        // issue #91：只读预览省掉了本地源打包 ⇒ 产物与基线不同口径，**绝不**据此断言「无变化」
-        || unpackedSections.has(id)
-        || baselineHashes[id] === undefined
-        || baselineHashes[id] !== hashSection(plainSections[id] as SectionData);
+      // issue #91：只读预览省掉本地源打包 ⇒ 这些分区与基线不同口径，**绝不**据此断言「无变化」
+      const changed = encrypted || unpackedSections.has(id) || baselineHashes[id] === undefined || baselineHashes[id] !== hashSection(plainSections[id] as SectionData);
       return { section: id, count: counts[id] ?? 0, changed, sizeBytes: sizes[id] ?? 0 };
     });
-    for (const id of failed) sections.push({ section: id, count: 0, changed: false, sizeBytes: 0 });
+    // ADV-15/ADV-16（计划 §11）：heldUnlanded ∪ failed 里远端带明文副本的那些 ⇒ push 会沿用远端副本、行标 preserved（缺省 sizeBytes 保持 0）。
+    const preservedSet = new Set<SectionId>([...heldUnlanded, ...failed].filter((sid) => preservableFromRemote(sid, latestMeta)));
+    for (const id of failed) sections.push({ section: id, count: 0, changed: false, sizeBytes: 0, ...(preservedSet.has(id) ? { preserved: true } : {}) });
+    for (const id of held) if (preservedSet.has(id) && !failed.has(id)) sections.push({ section: id, count: 0, changed: false, sizeBytes: 0, preserved: true });
+    // opts.sections 显式窄化把远端分区挤出新快照 ⇒ 不沿用但必须报数（计划 §11.3）。只给结构化字段：预览面的文案归 UI（同一事实不在 message 里再说一遍），文本只随 push 报告的 warnings 走（非 GUI 调用者只看得到 warnings）。
+    const droppedRemote = droppedRemoteSections({ remote: remoteSectionIds(latestMeta), payload: new Set(Object.keys(plainSections) as SectionId[]), preserved: [...preservedSet], blocked: new Set<SectionId>([...held, ...failed]), narrowed: opts.sections !== undefined });
 
     // 快照数直接用分派前那次 list（同一份远端视图；list 失败已在 listRemoteSnapshotIndex 里回落成空列表）。
-    return { ok: true, sections, remoteSnapshotCount: remoteIndex.metas.length, encrypted, credentialsIncluded, message: sectionWarningsText(warnings) };
+    return { ok: true, sections, remoteSnapshotCount: remoteIndex.metas.length, encrypted, credentialsIncluded, ...(droppedRemote.length > 0 ? { droppedRemoteSections: droppedRemote } : {}), message: sectionWarningsText(warnings) };
   }
 
   /**
@@ -1258,7 +1251,6 @@ export class SyncEngine {
       }),
     };
   }
-
 
   /**
    * 裁剪远端快照：调用 transport.list() 获取全部快照（按 createdAt 升序），

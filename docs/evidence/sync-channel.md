@@ -822,3 +822,91 @@ deviceId 不同；34 条快照历史里 `plugins/plugins.json` 被反复压小�
 两个插件开关按上表方向）。真实 UI 恒发全量（`buildSelectionRequest` 拼全字段），所以界面走不到这条；直连 API 只传
 单个字段会重置其余开关。本次只补文档，不改写语义。
 
+## 推送沿用远端副本：为什么 `sessions` 必须排除（ADV-15 / ADV-16，2026-11-29）
+
+**现场**：`push()` 上传的快照只装本轮**导出成功**的分区。某分区这轮读不出（EACCES、磁盘满、体积闸门）或被扣下
+（未裁决冲突 / 未落地 / 显式 skip）时，上传一份不含它的快照就等于删掉远端那份备份。既有两道守卫
+（`sync.pushSkipUnlandedDropped` / `sync.pushExportFailedDropped`）对此一律**整轮拒绝**：安全，但一处读权限坏掉就让
+自动同步永久卡死（计划 §11.1 的成因叙述；本轮**没有**在真机上复现这条链路，见文末限制）。
+
+本轮把这条缺口改成三档：**能沿用就沿用**（远端带着明文副本 ⇒ 填回快照，G-35）→ **沿不了才拒**（密文 / 明文取不到 ⇒
+保持整轮拒绝 + 两条出路）→ **显式窄化照旧不沿用，但必须报数**（G-36）。契约条款见
+`docs/contracts/sync-channel-v1.md` §7.3.1、§7.4、§7.5、§7.7。
+
+### 判据一：远端那份「看得见」与「取得到明文」是不是同一件事
+
+| 远端快照形态 | `manifest.sectionIds` | `meta.sections` | 结果 |
+|---|---|---|---|
+| 明文快照，带着该分区 | 含 | 含（有 hash 与内容） | ✅ 沿用远端原样副本 |
+| 明文快照，没有该分区 | 不含 | 不含 | 放行：没有可丢的东西（首推不拦） |
+| 密文快照 | **含**（推送侧对密文也写清单） | 空对象 | ❌ 沿不了 ⇒ 整轮拒绝 `sync.pushPreserveFailed` |
+
+所以明文判据**只认 `meta.sections` 的键**（由 `computeSnapshotMeta` 在明文载荷上算出），**刻意不看 `manifest.sectionIds`**。
+拿清单当判据会认为「远端有明文副本」，然后下载到密文 —— 这正是 ADV-12 的第二条回归用例
+（`src/sync/sync-attachments-preserve.test.ts` 的 `ADV-16：导不出 + 远端清单不可见 ⇒ 仍然整轮拒绝（不靠 manifest.sectionIds 猜明文）`）。
+
+「看不见」不等于「没有」：清单写着而明文取不到的分区，被上传抹掉的风险与「远端有明文副本」完全一样，只是补不回来 ⇒ 退回
+整轮拒绝。仅当**本机基线也带着该分区**时才算进来（基线是「这台机器曾经推过或拉过它」的证据；全新机器的首次同步不该被拦）。
+
+### 判据二：哪些缺席原因才允许沿用
+
+| 分区这轮为什么不在载荷里 | 进沿用候选 | 理由 |
+|---|---|---|
+| 未落地 `heldUnlanded`（含正在应用） | ✅ | 缺席是**事故**，补回远端副本正是目的 |
+| 导不出 `failed` | ✅ | 同上 |
+| 显式 `skipSections` | ❌（只进窄化报数的 `blocked`） | 缺席是用户**有意**的 |
+| `pendingMerge.sections` 待裁决 | ❌ | 塞回远端副本会违反 §7.3「未裁决分区绝不上行」 |
+| `sessions` | ❌ **恒排除** | 见下节：台账会把对端单元误判成本机删除 |
+
+**`sessions` 为什么是安全不变量**：会话簿记把 `sessionUnits` 写成「本机这轮实际读出的单元集」
+（`computeSessionBookkeeping` → `planSessionBookkeeping`），`nextSessionTombstones(previousUnits, localUnits)` 随后按
+「上次推过、本机这次没有」判**本机删除**。一旦把对端的 sessions 副本当成本轮推送载荷记进台账，下一轮就会把对端独有的单元判成
+本机删除 ⇒ 墓碑上行 ⇒ 别的设备删掉那些对话。宁可让 `sessions` 继续走整轮拒绝（修权限即可），也不碰这条台账；实现上用
+`PRESERVE_EXCLUDED = new Set(['sessions'])` 而不是逐处 `!== 'sessions'`，避免这条判据被顺手改掉。
+
+### 沿用 ≠ 合并：基线不动、`pushedSections` 不含
+
+| 事实 | 实现处的唯一判据 |
+|---|---|
+| 快照里带着该分区 | `snapshotSectionIds = Object.keys(snapshotPlainSections)`（含沿用的） |
+| 本机基线**不**推进该分区 hash | `recordBaseline(id, pushedLocalSections, …)` 的入参是「本机真推」那批 |
+| 报告 `sections` 不含它 | `pushedSections = Object.keys(pushedLocalSections)` |
+| 下一轮仍会被当「本机有改动」 | 基线 hash 未变 ⇒ `hasLocalChanges` 仍为真 ⇒ 修好后照常真推 |
+| 沿用的副本可能仍是远端那一版（≠ 本机基线） | 文档与报告都必须这么讲，不得声称「已同步」 |
+
+填充纪律：只写快照里还没有的键（本机这一轮导出的分区永远优先）；填不上、且该分区在软集（`guarded`）里 ⇒ 整轮拒绝，
+绝不把「少了一块」的快照落进远端历史。成本：只有真有待填分区才下载，**至多 1 次**，上一轮 merge 的同一份
+（`cached.id === latestMeta.id`）直接复用。
+
+### 实测数字（2026-11-29，本机，Windows）
+
+| 命令 | 结果 |
+|---|---|
+| `node --test src/sync/*.test.ts` | **953** tests / 953 pass / 0 fail / 0 skipped（24.4 s，exit 0） |
+| `node --test src/client/sync/*.test.ts` | **294** / 294 pass / 0 fail（4.6 s，exit 0） |
+| `npm test` | **6920** / 6916 pass / **4 skipped** / 0 fail（267.8 s，exit 0） |
+
+新增用例（全部在上述数字内）：
+
+| 文件 | 条数 | 钉住什么 |
+|---|---|---|
+| `src/sync/sync-attachments-preserve.test.ts` | 7 | held + 明文 ⇒ 沿用且基线不动；held + 加密 ⇒ 整轮拒绝 + 两条出路；EACCES + 明文 ⇒ 沿用；EACCES + 清单不可见 ⇒ 仍拒；`opts.sections` 窄化 ⇒ `droppedRemoteSections` + 报数文案；远端没有该分区 ⇒ 不沿用不告警（首推不被阻断）；一次推送**至多 1 次** download |
+| `src/sync/sync-push-preview-preserve.test.ts` | 3 | 预览行 `preserved:true` / `changed:false` / `sizeBytes:0` 与 push 报告同一份事实；窄化报数与 push 报告**逐字一致**；清单不可见时预览同样整轮拒绝（不留「预览能过、push 被拒」的错位） |
+| `src/client/sync/sync-push-preserve-view.test.ts` | 8 | 沿用行不报体积、不算本轮改动、走独立徽章键且优先于 `changed`；窄化提示念显示名并说清「历史快照仍在」；缺省回落裸 id；空字段提示恒空；三个早退分支都带空 hint；zh/en 字典齐备；组件只渲染字段、不写文案 |
+
+**变异（预期，本轮未实跑）**：把 `preservableFromRemote()` 的判据从 `meta.sections[sid] !== undefined` 换成
+`manifest.sectionIds.includes(sid)` ⇒ 「清单不可见 ⇒ 仍拒（不靠 manifest.sectionIds 猜明文）」应变红（会认为密文远端可取明文，
+随后下载到密文）；把 `pushedSections = Object.keys(pushedLocalSections)` 换成快照键 ⇒ 首条用例的
+`report.sections.includes('attachments') === false` 应变红（沿用被当成真推）。只删 `manifest.encrypted === true` 那行**不会**让用例变红
+（密文快照的 `meta.sections` 本就为空，`meta.sections[sid] !== undefined` 已经拦住）—— 这也是「判据只认明文 hash 表」的好处。
+
+### 限制与缺口（诚实登记）
+
+1. **无真机**：没有真实 WebDAV / S3 / git 远端，也没有在真机上制造「读权限坏掉」的完整链路；上述用例跑的是
+   temp home + fake transport（注入 `listRecursive` 抛 EACCES）。真机上「修好权限后下一轮照常推过去」的时序**未验证**。
+2. **界面未真机验证**：客户端只有纯函数与渲染契约测试（行状态键、体积口径、文案归属），没在真实界面点开推送预览核对视觉。
+3. **`sessions` 排除缺独立用例**：目前只有 `PRESERVE_EXCLUDED` 与 `src/sync/preserve-remote.ts` 的文件头纪律，没有一条
+   断言 `preservableFromRemote('sessions', meta) === false` 的用例。建议补一条纯函数用例（本轮任务只改文档，未加测试）。
+4. **4 skipped 未逐条核对**：全量套件里那 4 条是既有环境条件跳过（外部来源目录缺失 / 能力探测一类），与本节改动无关，
+   但本节没有逐条点名。
+

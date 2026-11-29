@@ -67,10 +67,25 @@ export type SyncTransportType = HostSyncTransportType;
  * 宿主侧 `SyncPushPreview` 仍声明必填 `number`（引擎契约不动），所以诚实性只在消费端表达：
  * `undefined` = **未知**，`0` = 确知为空（首次推送），正数 = 确知有几份。
  * 缺键绝不能被读成 0 —— 否则「未知」又被渲染成「远端暂无快照：本次将创建首个同步基线」。
+ *
+ * 计划 §11.3 的沿用 / 窄化两个字段不在这里复制声明，而是随引擎 `extends` 原样带过来（口径只有一份）：
+ *  - `sections[i].preserved?: boolean`（`SyncPushPreviewSection extends PreservedFlagField`）：
+ *    该行不是本轮导出的字节，而是沿用远端最新快照的原样副本 ⇒ 无本轮体积、且不算本轮改动；
+ *  - `droppedRemoteSections?: SectionId[]`（`extends DroppedRemoteSectionsField`）：显式窄化把这些
+ *    分区挤出了本轮载荷 ⇒ 它们这次不会出现在远端**最新**快照里（历史快照仍在）。
  */
-export type SyncPushPreviewView = Omit<SyncPushPreview, 'remoteSnapshotCount'> & {
+export type SyncPushPreviewView = Omit<SyncPushPreview, 'remoteSnapshotCount' | 'sections'> & {
   remoteSnapshotCount?: number;
+  sections: SyncPushPreviewSectionView[];
 };
+
+/**
+ * 预览分区行（镜像 `SyncPushPreview['sections'][number]`，计划 §11.3 的两个字段随引擎 `extends` 而来）：
+ *  - `preserved?: boolean`：这一行不是本轮导出的字节，而是**沿用远端最新快照的原样副本**
+ *    ⇒ 没有本轮体积可报，也不许被渲染成本轮改动（`changed` 恒 false）；
+ *  - 其余（`section` / `count` / `changed` / `sizeBytes`）与引擎逐字一致。
+ */
+export type SyncPushPreviewSectionView = SyncPushPreview['sections'][number];
 
 // 推送/拉取报告：客户端内部统一从本文件取（run-store 换 import 源即可，不新增 import 行）。
 export type { SyncPullReport, SyncPushReport };

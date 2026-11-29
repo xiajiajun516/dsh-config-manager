@@ -573,6 +573,10 @@ export const zh = {
   'mode.securityHint': '这一段管两件事：加密备份把同步快照上密码，导出密钥把本机真实凭据一起放进加密快照。两者都需要加密开启；密码与凭据都存本机凭据库，不进同步文件、日志或备份。',
   'mode.passwordHint': '两个框填一致才会保存；失焦即落库，之后留空表示沿用已保存的密码。取消勾选「加密备份」会删掉已存密码。',
   'mode.pluginsGroupHint': '这一段的设置只作用于「插件」分区：远端已删、本机没改过的插件会被卸载，失败逐项提示、其余同步照常完成。',
+  // ADV-15 / ADV-16（计划 §11.3）：沿用远端副本的行，与「这次不进远端最新快照」的分区（提示，不是错误）
+  'syncflow.pushPreserved': '沿用远端',
+  'syncflow.pushDroppedRemote': '这些分区这次不会出现在远端最新快照里：{sections}。历史快照仍然保留它们；要把它们继续带在新快照里，请重新勾选后再推送。',
+  'syncflow.listSeparator': '、',
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -1109,6 +1113,10 @@ export const en: Record<keyof typeof zh, string> = {
   'mode.securityHint': 'This section covers two things: encrypted backups seal the snapshot with a password, and "export secrets" puts the real credential values into that encrypted snapshot. Both require encryption; the password and credentials stay in the local credential store and never enter sync files, logs or backups.',
   'mode.passwordHint': 'Saved only when both fields match; saving happens on blur, and an empty field later means reuse what is saved. Turning encryption off deletes the saved password.',
   'mode.pluginsGroupHint': 'These settings apply only to the "plugins" section: plugins deleted on the remote and untouched locally get uninstalled; failures are listed per item and the rest of the sync still completes.',
+  // ADV-15 / ADV-16: the row that reuses the remote copy, and the sections that will not reach the latest snapshot
+  'syncflow.pushPreserved': 'Reused from remote',
+  'syncflow.pushDroppedRemote': 'These sections will not be in the latest remote snapshot this time: {sections}. Historical snapshots still keep them; to carry them forward, select them again and push.',
+  'syncflow.listSeparator': ', ',
 };
 
 /** 字典键联合（注册处 compile-time 校验） */

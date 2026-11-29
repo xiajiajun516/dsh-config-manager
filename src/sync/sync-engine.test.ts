@@ -4857,7 +4857,7 @@ test('unlanded-not-isolated: 只有 unlanded、没有待裁决冲突 ⇒ 仍走 
   }
 });
 
-test('unlanded-only-not-isolated: 零待裁决冲突时 unlanded 绝不把推送带进隔离快照（审计 AUD-S3-1 / 探针 P10）', async () => {
+test('unlanded-only-not-isolated: 零待裁决冲突时 unlanded 绝不把推送带进隔离快照，且沿用远端那份（审计 AUD-S3-1 / 探针 P10，ADV-15/16）', async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-155-p10-'));
   try {
     const arrange = async (unlanded: SectionId[] | undefined) => {
@@ -4883,14 +4883,24 @@ test('unlanded-only-not-isolated: 零待裁决冲突时 unlanded 绝不把推送
 
     const withUnlanded = await arrange(['plugins']);
     const beforeSize = withUnlanded.transport.snapshots.size;
-    const rejected = await withUnlanded.engine.push({ snapshotId: 'audit-p10-push', sections: ['plugins', 'settings'], skipSections: [] });
-    assert.equal(rejected.ok, false, '只有 unlanded 不得进隔离分支成功上行');
-    assert.equal(rejected.conflict, true, '必须走冲突拒绝路径（远端那份不许被抹掉）');
-    assert.equal(withUnlanded.transport.snapshots.size, beforeSize, '零远端写入：不得建隔离快照');
-    assert.deepEqual(rejected.sections, [], '被拒绝的一轮没有任何分区上行');
+    const carried = await withUnlanded.engine.push({ snapshotId: 'audit-p10-push', sections: ['plugins', 'settings'], skipSections: [] });
+    // ADV-15/ADV-16 收口后：远端带着 plugins 的**明文副本** ⇒ 把它原样填进本轮快照，不再整轮拒绝。
+    // 「绝不进隔离分支」这条仍然成立：没有 pendingMerge、没有祖先副本，plugins 也**不计入真推**。
+    assert.equal(carried.ok, true, '远端有明文副本 ⇒ 沿用而不是拒绝：' + (carried.message ?? ''));
+    assert.equal(carried.conflict, undefined, '沿用不是冲突分支');
+    assert.equal(withUnlanded.transport.snapshots.size, beforeSize + 1, '恰好发布一份新快照');
+    assert.deepEqual(carried.sections, ['settings'], '被扣下的 plugins 不计入「本轮真推」');
+    assert.deepEqual(carried.preservedRemoteSections, ['plugins'], '报告必须点名沿用的分区');
+    const uploaded = withUnlanded.transport.snapshots.get('audit-p10-push');
+    assert.ok(uploaded !== undefined, '快照必须已发布');
+    assert.deepEqual(
+      (uploaded.sections as Partial<Record<SectionId, SectionData>>)['plugins'],
+      { version: 1, plugins: [], patch: [] },
+      '快照里是远端那份原件（不是本机版本、也不是空）',
+    );
     const state = await loadSyncState(tmp);
     assert.equal(state.pendingMerge, undefined, '不得凭空造出待裁决');
-    assert.deepEqual(state.unlandedSections, ['plugins'], '拒绝路径不清 unlanded');
+    assert.deepEqual(state.unlandedSections, ['plugins'], '沿用路径不清 unlanded');
 
     // 反向对照：同一局面去掉 unlandedSections ⇒ 正常推送成功（证明拒绝确实来自 unlanded，不是别的条件）
     await fs.rm(path.join(tmp, 'snapshots'), { recursive: true, force: true });
@@ -4987,7 +4997,7 @@ test('unlanded-only-not-isolated-strict: 守卫静默的局面里，唯一能拦
   }
 });
 
-test('unlanded-dropped-preview-parity: 预览必须与实推同口径地拦下「上传会抹掉远端那份」（审计 AUD-S3R2-2）', async () => {
+test('unlanded-dropped-preview-parity: 预览与实推同口径地保住「远端那份」（沿用而非抹掉）（审计 AUD-S3R2-2，ADV-15/16）', async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-155-dropped-'));
   try {
     const ctx = makeContext('win32', 'C:\\Users\\alice');
@@ -5006,18 +5016,30 @@ test('unlanded-dropped-preview-parity: 预览必须与实推同口径地拦下�
     });
 
     const preview = await engine.previewPush({ sections: ['plugins', 'settings'], skipSections: [] });
-    assert.equal(preview.ok, false, '预览不能预告「将推 N 个」而实推整轮拒绝：' + JSON.stringify({ ok: preview.ok, sections: preview.sections, message: preview.message }));
-    assert.equal(preview.sections.length, 0, '拒绝路径不列分区');
+    // ADV-15/ADV-16：远端有明文副本 ⇒ 预览不再预告拒绝，而是如实标「这一行沿用远端那份」
+    assert.equal(preview.ok, true, '预览不能与实推分叉：' + JSON.stringify({ ok: preview.ok, sections: preview.sections, message: preview.message }));
+    const pluginRow = preview.sections.find((s) => s.section === 'plugins');
+    assert.ok(pluginRow !== undefined, '沿用分区必须在预览里出现');
+    assert.equal(pluginRow.preserved, true, '预览必须标出沿用');
+    assert.equal(pluginRow.changed, false, '沿用不是本机改动');
+    assert.equal(pluginRow.sizeBytes ?? 0, 0, '本轮没真读、没真推 ⇒ 体积只能缺省或 0');
     assert.equal(preview.remoteSnapshotCount, 1, '预览仍如实报远端快照数');
-    assert.equal(String(preview.message ?? '').includes('plugins'), true, '文案要指出会被抹掉的分区');
-    assert.equal(String(preview.message ?? '').includes('未完整落地'), true, '文案要说清原因（同一条文案键）');
 
     const before = transport.snapshots.size;
     const pushed = await engine.push({ snapshotId: 'sync-155-dropped-push', sections: ['plugins', 'settings'], skipSections: [] });
-    assert.equal(pushed.ok, false, '实推必须同样拒绝');
-    assert.equal(pushed.conflict, true);
-    assert.equal(transport.snapshots.size, before, '零远端写入');
-    assert.equal(pushed.message, preview.message, '预览与实推必须说同一句（同一条文案键、同一对入参）');
+    assert.equal(pushed.ok, true, '实推同口径放行：' + (pushed.message ?? ''));
+    assert.equal(pushed.conflict, undefined, '沿用不是冲突分支');
+    assert.equal(transport.snapshots.size, before + 1, '发布一份新快照');
+    assert.deepEqual(
+      preview.sections.filter((s) => s.preserved === true).map((s) => s.section),
+      pushed.preservedRemoteSections,
+      '预览的 preserved 行与实推报告逐字一致（同一条判据）',
+    );
+    assert.deepEqual(
+      (transport.snapshots.get('sync-155-dropped-push')?.sections as Partial<Record<SectionId, SectionData>> | undefined)?.['plugins'],
+      { version: 1, plugins: [], patch: [] },
+      '快照里带着远端那份 plugins（本机这个分区被扣下，绝不用本机版本顶替）',
+    );
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }

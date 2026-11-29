@@ -714,6 +714,14 @@ export interface PushPreviewRow {
   section: SectionId;
   count: number;
   changed: boolean;
+  /**
+   * 本轮**沿用远端最新快照的原样副本**（引擎 `preserved:true`，计划 §11.3 / ADV-15）。
+   *
+   * 这一行不是本轮导出的字节 ⇒ 体积一律不报（`sizeBytes`/`sizeText` 为空），`changed` 恒 false
+   * （旧宿主就算给了 `changed:true` 也不采信：那描述的是远端旧副本，不是本机这一轮改了什么）。
+   * 只在为 true 时出键：普通行没有这个字段，既有「行对象精确相等」的断言才不会被无谓打破。
+   */
+  preserved?: boolean;
   /** 载荷字节；`null` = 宿主没给（老宿主 / 该分区算不出）—— **不是 0** */
   sizeBytes: number | null;
   /**
@@ -751,6 +759,14 @@ export interface PushPreviewView {
    */
   hint: string;
   /**
+   * 显式窄化把远端最新快照里的分区挤出了本轮载荷（引擎 `droppedRemoteSections`，计划 §11.3 / ADV-16）：
+   * 非空串 = 这些分区这次不会出现在远端**最新**快照里（历史快照仍在）；空串 = 没有这件事（不占版面）。
+   *
+   * 与 `hint` 分开：`hint` 是引擎随响应回的原文（裸分区 id、与其它告警同串），这里是客户端按结构化字段 +
+   * 分区显示名单独生成的**提示**（不是错误：推送照样进行，只是远端的「最新版」少几块）。
+   */
+  remoteDropHint: string;
+  /**
    * 体积超阈值的可见告警（单分区 > 100 MiB / 合计 > 500 MiB；空数组 = 无告警）。
    *
    * 与 `hint` 分开：`hint` 是引擎随响应回的原文（分区导出失败、issue #91 未打包），
@@ -769,6 +785,19 @@ export function pushPreviewBlocked(preview: Pick<SyncPushPreview, 'skipped'> | n
   // issue 152：unlanded 是引擎侧恒扣下（force 只覆盖冲突的「就算一样也新建」，不覆盖「本机状态不完整」）
   if (preview?.skipped === 'all-unlanded') return true;
   return preview?.skipped === 'all-conflicted' && !force;
+}
+
+/**
+ * 预览行状态徽章的文案键：沿用 > 有改动 > 无改动。
+ *
+ * 沿用行必须单独一句（而不是「无改动」）：它描述的不是「本机这一轮没改」，而是「这一行不是本轮导出的
+ * 字节，快照里用的是远端那份」—— 用「无改动」会把来源吞掉，用户会以为远端那份是本机这次传上去的。
+ */
+export function pushRowStatusKey(
+  row: Pick<PushPreviewRow, 'changed' | 'preserved'>,
+): 'syncflow.pushChanged' | 'syncflow.pushUnchanged' | 'syncflow.pushPreserved' {
+  if (row.preserved === true) return 'syncflow.pushPreserved';
+  return row.changed ? 'syncflow.pushChanged' : 'syncflow.pushUnchanged';
 }
 
 /** 推送终局回执的文案键（140/146/152：零推送必须说清成因，不能一律报「已推送」）。 */
@@ -801,10 +830,14 @@ export function pushDoneToastKey(
  *
  * 合计只在「所有分区都报了字节」时判定：老宿主缺一两个分区的字节时合计只是下限，
  * 拿它跟阈值比会把「至少超了」说成「合计超了」—— 宁可不报，也不报错。
+ *
+ * 沿用远端副本的行（`preserved`）不是本轮入包的字节：既不参与单分区判定，也不参与「都报了字节」的
+ * 前提（它按 0 计），否则一个沿用行就能把整条合计告警压掉。
  */
 function pushSizeWarnings(rows: readonly PushPreviewRow[], t: UiT): string[] {
   const warns: string[] = [];
-  for (const row of rows) {
+  const carried = rows.filter((row) => row.preserved !== true);
+  for (const row of carried) {
     if (row.sizeBytes !== null && row.sizeBytes > PUSH_PREVIEW_WARN_UNIT_BYTES) {
       warns.push(t('sync.pushPreviewSizeUnit', {
         section: row.section,
@@ -813,8 +846,8 @@ function pushSizeWarnings(rows: readonly PushPreviewRow[], t: UiT): string[] {
       }));
     }
   }
-  if (rows.every((row) => row.sizeBytes !== null)) {
-    const total = rows.reduce((n, row) => n + (row.sizeBytes ?? 0), 0);
+  if (carried.every((row) => row.sizeBytes !== null)) {
+    const total = carried.reduce((n, row) => n + (row.sizeBytes ?? 0), 0);
     if (total > PUSH_PREVIEW_WARN_TOTAL_BYTES) {
       warns.push(t('sync.pushPreviewSizeTotal', {
         total: formatBytes(total),
@@ -825,23 +858,53 @@ function pushSizeWarnings(rows: readonly PushPreviewRow[], t: UiT): string[] {
   return warns;
 }
 
+/** `pushPreviewView` 的可选注入（都可不传：缺省 = 裸 id + 当前语言的 sync 字典，与 `applyItemsReportView` 同口径）。 */
+export interface PushPreviewOptions {
+  /** 分区 id → 用户看到的显示名（窄化告警要念得出「设置」，而不是 `settings`） */
+  sectionName?: (id: SectionId) => string;
+  /** sync 命名空间取词器（组件注入自己的 t；缺省 = 按当前语言取 sync 目录） */
+  syncText?: SyncTextFn;
+}
+
+/**
+ * 「这些分区这次不进远端最新快照」的提示（ADV-16 / 计划 §11.3）。
+ *
+ * 为什么单开一句而不并进 `hint`：`hint` 是引擎原文（裸分区 id，和导出失败等告警挤在一串里）；这一条
+ * 由结构化字段 `droppedRemoteSections` 生成 —— 分区名可读，且语气是「提示」不是「错误」（推送照常进行）。
+ */
+function pushDroppedRemoteHint(
+  dropped: readonly SectionId[] | undefined,
+  syncText: SyncTextFn,
+  sectionName: (id: SectionId) => string,
+): string {
+  if (dropped === undefined || dropped.length === 0) return '';
+  // 显示名缺失就回落裸 id：宁可难看，也不能让「这次会丢分区」这条事实整条消失
+  const names = dropped.map((id) => sectionName(id) || String(id));
+  return syncText('syncflow.pushDroppedRemote', { sections: names.join(syncText('syncflow.listSeparator')) });
+}
+
 /** push 预览 → 渲染模型（P0-②）：列分区 + 变更计数 + 远端基线提示（count 可缺 = 未知，别折成 0）。 */
-export function pushPreviewView(preview: SyncPushPreviewView | null, t: UiT): PushPreviewView | null {
+export function pushPreviewView(
+  preview: SyncPushPreviewView | null,
+  t: UiT,
+  options: PushPreviewOptions = {},
+): PushPreviewView | null {
   if (preview === null) return null;
   if (!preview.ok) {
     return {
       ok: false, rows: [], changedCount: 0, remoteSnapshotCount: preview.remoteSnapshotCount,
       heldReason: null,
-      encryptedHint: '', credentialsHint: '', hint: '', sizeWarn: [], headline: '',
+      encryptedHint: '', credentialsHint: '', hint: '', remoteDropHint: '', sizeWarn: [], headline: '',
       error: preview.message ?? t('sync.pushFailed'),
     };
   }
   if (preview.skipped === 'all-conflicted') {
     // issue #146：全被冲突扣下不是错误（与 push 同口径 ok:true）—— 说「没得推」而不是「将推送 0 个分区」
+    // 这两个早退分支引擎不会带 droppedRemoteSections（没有推送计划可窄化）⇒ 提示恒为空
     return {
       ok: true, rows: [], changedCount: 0, remoteSnapshotCount: preview.remoteSnapshotCount,
       heldReason: 'conflicted',
-      encryptedHint: '', credentialsHint: '', hint: preview.message ?? '', sizeWarn: [],
+      encryptedHint: '', credentialsHint: '', hint: preview.message ?? '', remoteDropHint: '', sizeWarn: [],
       headline: t('sync.pushAllConflicted'), error: null,
     };
   }
@@ -850,22 +913,31 @@ export function pushPreviewView(preview: SyncPushPreviewView | null, t: UiT): Pu
     return {
       ok: true, rows: [], changedCount: 0, remoteSnapshotCount: preview.remoteSnapshotCount,
       heldReason: 'unlanded',
-      encryptedHint: '', credentialsHint: '', hint: preview.message ?? '', sizeWarn: [],
+      encryptedHint: '', credentialsHint: '', hint: preview.message ?? '', remoteDropHint: '', sizeWarn: [],
       headline: t('sync.pushAllUnlanded'), error: null,
     };
   }
+  const syncText = options.syncText ?? defaultSyncText;
+  const sectionName = options.sectionName ?? ((id: SectionId) => String(id));
   const rows: PushPreviewRow[] = preview.sections.map((s) => {
-    // 缺字段 = 未知（null），不是 0：把「宿主没给」折成「0 B」等于替它编了个体积
-    const sizeBytes = typeof s.sizeBytes === 'number' && Number.isFinite(s.sizeBytes) && s.sizeBytes >= 0 ? s.sizeBytes : null;
+    const preserved = s.preserved === true;
+    // 缺字段 = 未知（null），不是 0：把「宿主没给」折成「0 B」等于替它编了个体积。
+    // 沿用行（preserved）不是本轮导出的字节：引擎那 0 是占位，报「0 B」会被读成「这一行是空的」。
+    const sizeBytes = !preserved && typeof s.sizeBytes === 'number' && Number.isFinite(s.sizeBytes) && s.sizeBytes >= 0
+      ? s.sizeBytes
+      : null;
     return {
       section: s.section,
       count: s.count,
-      changed: s.changed,
+      // 沿用行恒不算本轮改动：它描述的是远端旧副本，旧宿主给了 changed:true 也不采信
+      changed: preserved ? false : s.changed,
+      ...(preserved ? { preserved: true } : {}),
       sizeBytes,
       sizeText: sizeBytes === null ? '' : formatBytes(sizeBytes),
     };
   });
-  const changedCount = preview.sections.filter((s) => s.changed).length;
+  // 变更数按渲染行算：与「行上那个徽章」同一份数据（沿用行已在上面被钉成 changed:false）
+  const changedCount = rows.filter((row) => row.changed).length;
   return {
     ok: true,
     rows,
@@ -875,6 +947,7 @@ export function pushPreviewView(preview: SyncPushPreviewView | null, t: UiT): Pu
     encryptedHint: preview.encrypted ? t('sync.pushPreviewEncrypted') : '',
     credentialsHint: preview.credentialsIncluded ? t('sync.pushPreviewCredentials') : '',
     hint: preview.message ?? '',
+    remoteDropHint: pushDroppedRemoteHint(preview.droppedRemoteSections, syncText, sectionName),
     sizeWarn: pushSizeWarnings(rows, t),
     headline: t('sync.pushPreviewHeadline', {
       total: String(preview.sections.length),

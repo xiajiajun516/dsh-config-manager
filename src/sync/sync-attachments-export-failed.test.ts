@@ -124,7 +124,7 @@ function shippedFiles(snapshot: SyncSnapshot | undefined): string[] {
   return section === undefined ? [] : section.files.map((f) => f.relativePath);
 }
 
-test('ADV-12：远端带着 attachments 而本轮导不出 ⇒ 整轮拒绝（零远端写入、基线不动），修好后再补推', async () => {
+test('ADV-12 / ADV-16：远端带着 attachments 而本轮导不出 ⇒ 沿用远端副本（不再整轮拒绝），修好后再补推', async () => {
   const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-adv12-'));
   resetAttachmentsScanCache();
   try {
@@ -153,13 +153,18 @@ test('ADV-12：远端带着 attachments 而本轮导不出 ⇒ 整轮拒绝（�
     // ADV-8：读不出 ≠ 没变化 ⇒ 自动同步这一轮会真的发起 push
     assert.equal(await engine.hasLocalChanges(), true, '读不出附件时必须报「有改动」，否则永不自愈');
 
-    const blocked = await engine.push({ snapshotId: 'adv12-2' });
-    assert.equal(blocked.ok, false, '远端带着该分区 + 本轮导不出 ⇒ 必须整轮拒绝');
-    assert.equal(blocked.snapshotId, '', '拒绝时不得返回快照 id');
-    assert.equal(transport.metas.length, metasAfterFirst, '零远端写入：不得发布任何快照');
-    assert.equal((await loadSyncState(stateDir)).sections.attachments?.hash, hashAfterFirst, '基线不得被推进');
-    assert.ok((blocked.message ?? '').includes('attachments'), `文案必须点名分区：${blocked.message ?? '(空)'}`);
-    assert.ok((blocked.message ?? '').includes('拒绝推送'), `文案必须说清拒绝：${blocked.message ?? '(空)'}`);
+    const preserved = await engine.push({ snapshotId: 'adv12-2' });
+    assert.equal(preserved.ok, true, 'ADV-16：远端有明文副本 ⇒ 沿用远端那份，不再整轮拒绝');
+    assert.deepEqual(preserved.preservedRemoteSections, ['attachments'], '报告必须点名沿用的分区');
+    assert.equal(transport.metas.length, metasAfterFirst + 1, '沿用也要发布一份新快照（不是零写入）');
+    const carried = transport.snapshots.get('adv12-2');
+    assert.equal(carried?.manifest.sectionIds.includes('attachments'), true, '沿用分区必须在快照里（否则这次上传就把它抹掉了）');
+    assert.deepEqual(shippedFiles(carried), [SHIPPED(HEX_A)], '沿用远端那份（本机这轮读不到 B，不许假装推上去）');
+    assert.equal((await loadSyncState(stateDir)).sections.attachments?.hash, hashAfterFirst, '沿用不推进基线');
+    assert.ok(
+      (preserved.warnings ?? []).some((w) => w.includes('attachments') && w.includes('原样保留')),
+      `文案必须说清「沿用远端副本」：${JSON.stringify(preserved.warnings)}`,
+    );
     assert.ok(broken.calls() > 0, '失败必须真的来自附件目录列举');
 
     // 修好权限：新增的被引用附件让载荷与基线不同 ⇒ 有改动，再推能把 A、B 都补回
@@ -342,14 +347,21 @@ test('ADV-14：有未裁决冲突走隔离推送时，导出失败的分区沿�
     );
     assert.deepEqual(shippedFiles(pushed), [SHIPPED(HEX_A)], '沿用 = 远端那份原件，不是空集合');
 
-    // ④ 反向：同样的读不出，但没有 carryOver（清掉待裁决、基线与远端已对齐）⇒ 守卫照旧拦
+    // ④ 反向（ADV-16 收口后的新语义）：没有 carryOver 时**不再整轮拒绝** —— 远端最新快照带着明文副本
+    //    ⇒ 沿用那份；与 ③ 的差别只是「这次不是隔离推送」，结论必须相同（否则用户只能靠冲突才能推上去）。
     const aligned = await loadSyncState(stateDir);
     await saveSyncState(stateDir, { ...aligned, pendingMerge: undefined });
+    const hashBefore = (await loadSyncState(stateDir)).sections.attachments?.hash;
+    await ctx.fs.writeFile('skills/more.md', Buffer.from('# more', 'utf8'));
     const metasBefore2 = transport.metas.length;
-    const blocked = await engine.push({ skipSections: ['ui'] });
-    assert.equal(blocked.ok, false, '没有 carryOver 时远端带着附件 + 本轮读不出 ⇒ 必须仍然拒绝');
-    assert.equal(transport.metas.length, metasBefore2, '拒绝时零远端写入');
-    assert.ok((blocked.message ?? '').includes('attachments'), `文案必须点名分区：${blocked.message ?? '(空)'}`);
+    const carried = await engine.push({ skipSections: ['ui'] });
+    assert.equal(carried.ok, true, `远端有明文副本 ⇒ 沿用而不是拒绝：${carried.message ?? ''}`);
+    assert.deepEqual(carried.preservedRemoteSections, ['attachments'], '必须点名沿用的分区');
+    assert.equal(transport.metas.length, metasBefore2 + 1, '恰好发布一份新快照');
+    const carriedSnap = transport.snapshots.get(carried.snapshotId);
+    assert.equal(carriedSnap?.manifest.sectionIds.includes('attachments'), true, '沿用分区必须在快照里');
+    assert.deepEqual(shippedFiles(carriedSnap), [SHIPPED(HEX_A)], '沿用 = 远端那份原件，不是空集合');
+    assert.equal((await loadSyncState(stateDir)).sections.attachments?.hash, hashBefore, '沿用不推进基线');
   } finally {
     await fs.rm(stateDir, { recursive: true, force: true });
     await fs.rm(bobState, { recursive: true, force: true });

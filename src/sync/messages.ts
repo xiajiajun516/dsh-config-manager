@@ -120,7 +120,15 @@ export const zh = {
   'sync.attachmentsRefUnreadable': '{count} 份会话日志读不出引用面，未做载荷自洽复核（这几条会话引用的附件可能没跟上）',
   'sync.attachmentsRefExcluded': '{count} 个被引用对象因体积/闸门原因本次未随包带出（不是不在本机；调大单分区上限或清理大对象后可重试）',
   // ---------- 导出失败 vs 远端已有（ADV-12：失败≠分区没了，上传会抹掉对端那份） ----------
-  'sync.pushExportFailedDropped': '这些分区本轮读不出/导不出（{sections}），而远端当前快照或本机基线里带着它们：再上传一份不含它们的快照等于删掉对端的备份，因此本轮拒绝推送（零远端写入、基线未变）。修好权限/磁盘后重试即可。'
+  'sync.pushExportFailedDropped': '这些分区本轮读不出/导不出（{sections}），而远端当前快照或本机基线里带着它们：再上传一份不含它们的快照等于删掉对端的备份，因此本轮拒绝推送（零远端写入、基线未变）。修好权限/磁盘后重试即可。',
+  // ---------- 沿用远端副本（ADV-15/ADV-16 收口，计划 2026-11-28 §11：能沿用就不整轮拒绝） ----------
+  'sync.pushPreservedRemoteSections': '这些分区本轮没能推上去（{sections}）：远端最新快照里那份原样保留，本轮没有被抹掉；本机基线也没动（修好后下一轮仍会照常推它们）。',
+  'sync.pushDroppedRemoteSections': '本轮载荷不含远端最新快照里的 {count} 个分区（{sections}）：上传后远端最新快照将不再包含它们（旧快照仍在历史里，需要时可以从历史拉回）。',
+  'sync.pushPreserveRemedy': '这里沿不了远端副本：① 修好读权限/磁盘后重试；② 若远端最新快照是加密的（分区清单不可见、取不到明文），关闭加密后重试。',
+  'sync.pushPreserveFailed': '这些分区本轮要沿用远端副本（{sections}），但取不到它的明文（远端快照读不出，或载荷是密文）：再上传一份不含它的快照等于删掉对端那份备份，因此本轮拒绝推送（零远端写入、基线未变）。① 修好读权限后重试；② 关闭加密后重试。',
+  // ---------- 结构性防线（ADV-18/ADV-20 复验收口：外来 sessions 副本 / force 覆盖看不见的远端） ----------
+  'sync.pushForeignSessionsLedgerSkipped': '本轮快照里的会话副本不是本机导出（隔离推送沿用了远端更新的会话）：会话台账本轮不推进（不写会话单元、不产生删除墓碑），否则下一轮会把对端独有的对话判成本机删除、上行墓碑后别的设备会真的删掉它们。快照照常上传，远端那份内容不受影响；sessions 恢复正常导出（或合并到位）后，下一轮会自动补齐台账。',
+  'sync.pushForceOverEncryptedRemote': 'force 强制覆盖：远端最新快照是加密的（分区清单不可见），本轮看不到它带着哪些分区 —— 强制覆盖会把其中那些分区的内容一并从最新快照丢弃（旧快照仍在历史里，需要时可以从历史拉回）。'
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -208,7 +216,13 @@ export const en: Record<keyof typeof zh, string> = {
   'sync.attachmentsRefMissing': '{count} referenced object(s) are not on this machine and were left out of the payload (the push continues)',
   'sync.attachmentsRefUnreadable': 'Could not read the reference set of {count} session log(s), so the payload self-check was skipped for them (attachments referenced there may be missing)',
   'sync.attachmentsRefExcluded': '{count} referenced object(s) were left out of this payload by the size gate (they ARE on this machine; raise the per-section limit or clean up big objects and retry)',
-  'sync.pushExportFailedDropped': 'These sections could not be read/exported in this round ({sections}), while the latest remote snapshot or the local baseline carries them: uploading a snapshot without them would delete the other side\u2019s backup, so this push is rejected (no remote write, baseline unchanged). Encrypted snapshots hide their section list from the remote side, which is why the local baseline counts too. Fix the permissions/disk and retry.'
+  'sync.pushExportFailedDropped': 'These sections could not be read/exported in this round ({sections}), while the latest remote snapshot or the local baseline carries them: uploading a snapshot without them would delete the other side\u2019s backup, so this push is rejected (no remote write, baseline unchanged). Encrypted snapshots hide their section list from the remote side, which is why the local baseline counts too. Fix the permissions/disk and retry.',
+  'sync.pushPreservedRemoteSections': 'These sections could not be pushed in this round ({sections}): the copy in the latest remote snapshot is kept byte-identical and is not erased by this round, and the local baseline is untouched (they are still pushed normally once the problem is fixed).',
+  'sync.pushDroppedRemoteSections': 'This payload no longer carries {count} section(s) that the latest remote snapshot has ({sections}): the new latest remote snapshot will not include them anymore (the old snapshots stay in the history and can still be pulled).',
+  'sync.pushPreserveRemedy': 'The remote copy cannot be reused here: (1) fix the read permission/disk and retry; (2) if the latest remote snapshot is encrypted (its section list is invisible and the plaintext is unavailable), disable encryption and retry.',
+  'sync.pushPreserveFailed': 'These sections were meant to reuse the remote copy in this round ({sections}), but its plaintext is unavailable (the remote snapshot cannot be read, or the payload is encrypted): uploading a snapshot without them would delete the other side\u2019s backup, so this push is rejected (no remote write, baseline unchanged). (1) fix the read permission and retry; (2) disable encryption and retry.',
+  'sync.pushForeignSessionsLedgerSkipped': 'The session copy in this snapshot is not this machine\u2019s export (the conflict-isolated push reused the newer remote sessions): the session ledger is not advanced in this round (no session units recorded, no deletion tombstones), otherwise the next round would treat the other side\u2019s conversations as deleted locally and push tombstones, which really deletes them on other devices. The snapshot itself is uploaded as usual and the remote copy is unaffected; once sessions export normally again (or the merge lands), the next round fills the ledger in.',
+  'sync.pushForceOverEncryptedRemote': 'force overwrite: the latest remote snapshot is encrypted (its section list is invisible), so this round cannot see which sections it carries \u2014 forcing will also drop the contents of those sections from the latest snapshot (the old snapshots stay in the history and can still be pulled).'
 };
 
 registerMessageCatalog({ id: 'sync-domain', zh, en });
