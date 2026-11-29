@@ -28,6 +28,12 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-11-29
+
+> **备份装得下、同步不误推、每处都看得清**：整包上限从 256 MiB 抬到 2 GiB，大包导入改流式解压（单条目 2 GiB 的会话包导入峰值从约 8.5 GiB 降到 0.6 GiB 以内），两端等待上限放宽到 15 分钟；同步会把对话真正用过的附件一起带到另一台机器，读不出或上一轮尚未落地的分区改为沿用远端最新副本而不是从远端删掉，并在通道卡上直接给出「未落地」入口与「立即重试」；新增只读 `dcm audit` 与 `dcm audit --compare`，迁移前后的取舍可对账。界面上常驻说明收掉、同步控件按类型归位，导入的冲突与可执行文件改为按分区、按组决策。
+>
+> **Theme**: Bigger backups, sync that never pushes back, and every step stated plainly: the whole-package limit rises from 256 MiB to 2 GiB and large imports stream to disk (a 2 GiB session log now peaks near 0.6 GiB instead of 8.5 GiB), with 15-minute waits on both sides; sync carries the attachments your conversations actually used, keeps the remote copy of sections it cannot read or that never landed instead of deleting them, and puts an "unlanded" entry with a one-click retry on the channel card; new read-only `dcm audit` and `dcm audit --compare` reconcile what a migration would take; standing explanation text is gone, sync controls are grouped by type, and import conflicts are decided by section and group.
+
 ### 🆕 新增 · Added
 
 - 导出会话日志时按 4 MiB 明文块重打包（首帧逐字节原样、其余重编码），同样的历史对话占的 ZIP 体积大约减半；压不动或形状不可判的日志原样保留并附一条告警，降级的还会逐条说明原因并点名到具体文件。
@@ -150,8 +156,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Backups carry only the attachments your conversations actually used, grouped under the conversation that used them and shown by real file name**: the export collects just the images and files referenced by the selected conversations instead of copying the whole store (roughly 30% of this machine's 233 MB is never-referenced leftovers), lists each attachment under its conversation with the original file name (P-01-after.png rather than image/png and a hash), takes the attachments along when you check a conversation, still lets you drop a single file, drops a shared attachment as soon as any one of its conversations is unchecked, and never includes orphans; the import check reports how many referenced attachments did not travel with the bundle. The first expansion scans the session logs (about 7 seconds here) and caches the result locally.
 - **对话行改成可展开：子代理会话与附件各归一组**：以前父对话下面把子代理和附件平铺混在一起，看不出层次；现在每条对话行前有展开/收起控件（默认收起），展开后先看到「子代理会话」组、再看到「附件」组，两组标题都缩进在对话行之下、看得出是从属于这条对话，两组各自还能展开与收起；搜索时自动展开到命中的那一行，不会出现「搜到了却看不见」。两组标题前各有一个勾选框：勾一下等于勾上该组全部条目，只勾了一部分时显示横线；在组里勾任何一条子行都会连带把父对话勾上（从附件组挑一张图，它所属的对话也一起带走），取消子行则不会反向取消父对话。
   **Each conversation row now expands into two labelled groups — subagent sessions and attachments**: previously subagents and attachments were flattened together under the parent conversation with no visible hierarchy; every conversation row now has an expand/collapse control (collapsed by default) that reveals a "subagent sessions" group and an "attachments" group, both indented one level under the conversation so the hierarchy is visible at a glance, each collapsible on its own, and searching auto-expands down to the matching row. Each group header carries its own checkbox that picks or clears everything in that group, showing a dash when only some are picked; checking any child row also checks the parent conversation — picking one image from the attachments group brings its conversation along — while unchecking a child never unchecks the parent.
-- **导入页的选择器和导出页一样按对话看附件**：恢复备份时附件也挂在用到它的那条对话下面，显示真实文件名，可整组勾选、也能单独取消；勾对话就会把它的附件一起带进来，「全选」同样不会再漏；没有任何对话认领的附件会单独列在「附件」分区里（以前它们默认会被导入却看不见，也就取消不掉）。同步功能当时不带附件（附件与这台机器上聊过什么绑定），跨机恢复后导入体检会如实报出缺了多少张 —— 这条限制自 0.14.0 起已被「同步带上被引用的附件」推翻。
-  **The import picker now groups attachments by conversation, just like the export picker**: when restoring a backup, each attachment is listed under the conversation that used it with its real file name, can be picked or cleared as a whole group, and arrives together with its conversation (select-all no longer drops them); attachments no conversation claims are listed on their own so they are neither invisible nor impossible to cancel. Sync deliberately left attachments out at the time (they are tied to what you talked about on this machine), so a cross-machine restore reports how many are missing — that limit was superseded in 0.14.0, when sync started carrying the referenced attachments.
+- **导入页的选择器和导出页一样按对话看附件**：恢复备份时附件也挂在用到它的那条对话下面，显示真实文件名，可整组勾选、也能单独取消；勾对话就会把它的附件一起带进来，「全选」同样不会再漏；没有任何对话认领的附件会单独列在「附件」分区里（以前它们默认会被导入却看不见，也就取消不掉）。同步功能当时不带附件（附件与这台机器上聊过什么绑定），跨机恢复后导入体检会如实报出缺了多少张 —— 这条限制自 0.13.0 起已被「同步带上被引用的附件」推翻。
+  **The import picker now groups attachments by conversation, just like the export picker**: when restoring a backup, each attachment is listed under the conversation that used it with its real file name, can be picked or cleared as a whole group, and arrives together with its conversation (select-all no longer drops them); attachments no conversation claims are listed on their own so they are neither invisible nor impossible to cancel. Sync deliberately left attachments out at the time (they are tied to what you talked about on this machine), so a cross-machine restore reports how many are missing — that limit was superseded in 0.13.0, when sync started carrying the referenced attachments.
 - **导入前逐条比对同名对话，先说清「会覆盖掉本机多少条新消息」**：体检把包内每条对话与本机同名对话逐事件比一遍，给出「一致 / 包内更新 / 本机更新 / 已分叉 / 本机没有 / 读不出」六态与各自的条数；会覆盖或分叉的会明确报出「几条对话、几条消息会被替换」，确认页也照此显示，并说明导入是以备份包为准的恢复而非追加合并。
   **Same-named conversations are now compared item by item before import, so you know how many newer local messages will be replaced**: the check compares every bundled conversation against its local counterpart event by event and reports identical / newer-in-bundle / newer-here / diverged / not-on-this-machine / unreadable with counts; anything that would be overwritten is called out with the number of conversations and messages, and the confirmation step repeats it while stating that import restores from the bundle rather than appending.
 - **归档、置顶与工作区显示顺序随备份一起恢复**：导出带上哪些对话在归档、哪些被置顶（保持「最近置顶在前」的顺序）、工作区按什么顺序排列，导入后按原样还原（同一对话既归档又置顶时以归档为准；宿主版本不支持对应能力时只告警，不影响其余导入）。
@@ -191,7 +197,6 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > **整个插件换过界面之后，救急台和迁移流程也补齐了**：离线救急台（`dcm web`）重排信息架构、换新色板并给出操作反馈，保留策略有了自己的位置；从别的 agent 迁移失败时能一键拿到转换提示词，命令面板（`⌘K`）直达回滚台账，长清单按批展开。同步这边，插件按名字逐条合并、还在等裁决的分区不再悄悄上行，导入插件配置也不再让插件自己的设置页报「配置已被覆盖」。
 >
 > **Theme**: after the interface overhaul, the rescue console and migration flows caught up — a restructured `dcm web` with a new palette and real feedback, retention in its own section, one-click prompt copy for foreign-import failures, direct rollback-ledger navigation from ⌘K, and incremental long lists. On the sync side, plugins merge entry by entry, sections awaiting decisions are never pushed silently, and an imported plugin config no longer makes its own settings page report an override.
-
 
 ### 🔧 变更 · Changed
 
@@ -1096,7 +1101,6 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **User-message images no longer disappear on DSH 0.2.1**: after upgrading DSH, any message you sent that carried an image showed only a grey "image cannot be displayed" line (assistant messages and file cards were fine); such messages now hand their text, images, file cards and references back to DSH's own rendering, matching the native bubble pixel for pixel, while the rewind button stays where it was. (issue #92)
 - **回退对话更少掉进「未分组」**：回退出的新会话会更可靠地挂回原工作区 —— 宿主一时读不到子会话的工作目录时，改用它从父对话继承的目录来判断，并自动重试一次；确实挂不上时，具体原因会写进本机的诊断日志，而不是只留界面上一句话、事后查不出为什么。
   **A rewound conversation is much less likely to land in "Ungrouped"**: the session a rewind creates now files back into its original workspace far more reliably - when the host cannot read the child session's directory it falls back to the directory inherited from the parent conversation and retries, and a real failure is written to a local diagnostic log instead of leaving only a one-line UI hint with no way to find out why.
-
 
 ## [0.1.76] - 2026-10-16
 
@@ -3067,7 +3071,6 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - 🔇 **Quieter console**: warn/error by default; `DSH_CONFIG_MANAGER_LOG_LEVEL=info` restores verbose output.
 - 🎨 **All 26 UI-audit items fixed**: wrapping + capped scroll for long reports, one canonical section-name map,
   tab overflow hints, accurate error banners, localized close-button labels.
-
 
 ## [0.1.61] - 2026-09-18
 
