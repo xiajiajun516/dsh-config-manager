@@ -22,6 +22,8 @@ import {
   type ImportProblem,
 } from '../../ui/report.ts'
 import type { ImportSectionStat } from '../../ui/types.ts'
+// 跨版本提示的判据在 `src/ui/export-flow.ts`（纯函数，node 可测）：组件只渲染结论。
+import { shouldShowCrossVersionHint } from '../../ui/export-flow.ts'
 import { redact } from '../../security/redaction.ts'
 import type { UiT } from '../../ui/i18n.ts'
 import { Badge, Button } from './ui.tsx'
@@ -52,15 +54,21 @@ function ExportSummary({ report, t }: { report: ExportReport; t: UiT }) {
   const included = report.included.length
   const excluded = report.excluded.length
   return (
-    <div className={css.statRow}>
-      <Badge kind="ok">{t('report.includedCount', { count: included })}</Badge>
-      {excluded > 0 && <Badge kind="warn">{t('report.excludedCount', { count: excluded })}</Badge>}
-      {report.security.containsSecrets && <Badge kind="warn">{t('report.badgeEncrypted')}</Badge>}
-      {!report.security.containsSecrets && <Badge kind="ok">{t('report.badgeNoSecrets')}</Badge>}
-      {report.security.redactedHits > 0 && (
-        <Badge kind="error">{t('report.badgeRedacted', { count: report.security.redactedHits })}</Badge>
-      )}
-    </div>
+    <>
+      <div className={css.statRow}>
+        <Badge kind="ok">{t('report.includedCount', { count: included })}</Badge>
+        {excluded > 0 && <Badge kind="warn">{t('report.excludedCount', { count: excluded })}</Badge>}
+        {report.security.containsSecrets && <Badge kind="warn">{t('report.badgeEncrypted')}</Badge>}
+        {!report.security.containsSecrets && <Badge kind="ok">{t('report.badgeNoSecrets')}</Badge>}
+        {report.security.redactedHits > 0 && (
+          <Badge kind="error">{t('report.badgeRedacted', { count: report.security.redactedHits })}</Badge>
+        )}
+      </div>
+      {/* 跨版本提示：带走了第三方插件数据/资源分区时，目标机没装对应插件就没人认领这些文件 */}
+      {shouldShowCrossVersionHint(report) ? (
+        <p className={css.hint}>{t('export.crossVersionHint')}</p>
+      ) : null}
+    </>
   )
 }
 

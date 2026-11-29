@@ -10,12 +10,18 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
 import { PluginDataAdapter } from './plugin-data.ts';
 import { makeContext, makeImportContext, sha256Hex } from './test-helpers.ts';
 import type { FileSystemFacade } from '../core/types.ts';
+import { claimedDshHomeTopLevels } from '../core/plugin-data-registry.ts';
+import { buildImportGaps } from '../core/import-gaps.ts';
 import type { PluginDataSource } from '../core/plugin-data-registry.ts';
 import type { FilesSection } from '../schema/types.ts';
+import type { PlanItem } from '../core/types.ts';
 
 const HOME = 'C:\\Users\\alice';
 const bytes = (s: string): Uint8Array => Buffer.from(s, 'utf8');
@@ -290,7 +296,7 @@ test('注入假来源：来源表可替换（测试与未来扩展都走同一�
   await ctx.fs.writeFile('.my-plugin/a.json', bytes('{}'));
   const fake: PluginDataSource[] = [{
     id: 'fake', packages: ['x'], evidence: 'fixture',
-    areas: [{ relPath: '.my-plugin', role: 'config' }],
+    areas: [{ root: 'osHome', relPath: '.my-plugin', role: 'config' }],
   }];
   const adapter = new PluginDataAdapter('pluginData', { sources: fake, env: {} });
   const out = await adapter.export(ctx, { includeSecrets: false });
@@ -349,3 +355,219 @@ test('审计 P2-7（并发回归）：同一 adapter 并发两路导出，区域
   assert.ok(!outB.warnings.some((w) => w.includes('凭据文件')), 'B 不得继承 A 的告警');
 });
 
+// ── A 方案 · dshHome 根（$DSH_HOME）与双 root 身份 ─────────────────────────────
+
+const dshSrc = (areas: PluginDataSource['areas']): PluginDataSource[] => [
+  { id: 'fixture-dsh', packages: ['fixture-dsh'], evidence: 'fixture', areas },
+];
+
+test('A 方案 · dshHome 根：包内 ref 带 @$/ 前缀，单元 id 不撞 osHome 同名区域', async () => {
+  const ctx = ctxFor(HOME);
+  await ctx.fs.writeFile('storages/schedule.json', bytes('{"v":2}'));
+  await ctx.fs.writeFile('dup/a.json', bytes('{"root":"os"}'));
+  const adapter = new PluginDataAdapter('pluginData', {
+    env: {},
+    sources: dshSrc([
+      { root: 'dshHome', relPath: 'storages', role: 'config' },
+      { root: 'dshHome', relPath: 'dup', role: 'config' },
+      { root: 'osHome', relPath: 'dup', role: 'config' },
+    ]),
+  });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files.map((f) => f.relativePath).sort(), ['@$/dup/a.json', '@$/storages/schedule.json', 'dup/a.json']);
+  assert.deepEqual(adapter.listUnits(out).map((u) => u.id).sort(), ['pluginData:@$dup', 'pluginData:@$storages', 'pluginData:dup']);
+});
+
+test('A 方案 · dshHome 根：敏感文件名（id_rsa / token.json / *.pem）不下行', async () => {
+  const ctx = ctxFor(HOME);
+  await ctx.fs.writeFile('plugin-data/p/ok.json', bytes('{}'));
+  await ctx.fs.writeFile('plugin-data/p/id_rsa', bytes('PRIVATE'));
+  await ctx.fs.writeFile('plugin-data/p/token.json', bytes('{"token":"x"}'));
+  await ctx.fs.writeFile('plugin-data/p/cert/server.pem', bytes('PEM'));
+  const adapter = new PluginDataAdapter('pluginData', {
+    env: {},
+    sources: dshSrc([{ root: 'dshHome', relPath: 'plugin-data/p', role: 'config' }]),
+  });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files.map((f) => f.relativePath), ['@$/plugin-data/p/ok.json']);
+  assert.ok(out.warnings.some((w) => w.includes('凭据文件')), '剔除必须留告警');
+});
+
+test('A 方案 · cache 挖洞：更浅的 config 区域不收子级 cache 目录', async () => {
+  const ctx = ctxFor(HOME);
+  await ctx.fs.writeFile('bot/state.json', bytes('{"bots":[]}'));
+  await ctx.fs.writeFile('bot/chat-index.sqlite', bytes('SQLITE'));
+  const adapter = new PluginDataAdapter('pluginData', {
+    env: {},
+    sources: dshSrc([
+      { root: 'dshHome', relPath: 'bot', role: 'config' },
+      { root: 'dshHome', relPath: 'bot/chat-index.sqlite', role: 'cache' },
+    ]),
+  });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files.map((f) => f.relativePath), ['@$/bot/state.json']);
+});
+
+test('A 方案 · 跨机导入：@$/ ref 在没有导出期状态的机器上照样放行', async () => {
+  const dst = ctxFor(HOME);
+  const adapter = new PluginDataAdapter('pluginData', {
+    env: {},
+    sources: dshSrc([{ root: 'dshHome', relPath: 'storages', role: 'config' }]),
+  });
+  const data: FilesSection = {
+    version: 1,
+    files: [{ relativePath: '@$/storages/schedule.json', data: bytes('{"v":2}'), contentHash: sha256Hex(bytes('{"v":2}')) }],
+  };
+  const sections = new Map<string, unknown>([['pluginData', data]]);
+  const items = await adapter.analyzeImport(data, makeImportContext(dst, sections));
+  assert.equal(items.length, 1);
+  assert.equal(items[0]!.kind, 'Create', `跨机必须放行，实际：${JSON.stringify(items)}`);
+  const r = await adapter.applyItem(items[0]!, makeImportContext(dst, sections));
+  assert.equal(r.ok, true);
+  assert.equal(Buffer.from(await dst.fs.readFile('storages/schedule.json')).toString(), '{"v":2}');
+});
+
+test('A 方案 · 目标存在但读不出：判 Skip 并说明，绝不静默', async () => {
+  const dst = ctxFor(HOME);
+  await dst.fs.writeFile('storages/schedule.json', bytes('{}'));
+  const inner = dst.fs;
+  dst.fs = new Proxy(inner, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop) as unknown;
+      // 先按方法名接手：内存 fs 没实现 listRecursiveDetailed 时 Reflect.get 是 undefined，
+      // 若先判 typeof 就会漏掉这次注入（这条用例就是为了钉住「读不出必须报 Skip」）。
+      if (prop === 'listRecursiveDetailed' || prop === 'listRecursive') {
+        return async (rel: string) => {
+          if (rel === 'storages') throw Object.assign(new Error('denied'), { code: 'EACCES' });
+          return (value as (p: string) => Promise<unknown>).call(target, rel);
+        };
+      }
+      if (typeof value !== 'function') return value;
+      return (value as (...a: unknown[]) => unknown).bind(target);
+    },
+  });
+  const adapter = new PluginDataAdapter('pluginData', {
+    env: {},
+    sources: dshSrc([{ root: 'dshHome', relPath: 'storages', role: 'config' }]),
+  });
+  const data: FilesSection = { version: 1, files: [{ relativePath: '@$/storages/schedule.json', data: bytes('{}'), contentHash: sha256Hex(bytes('{}')) }] };
+  const items = await adapter.analyzeImport(data, makeImportContext(dst, new Map([['pluginData', data]])));
+  assert.equal(items[0]!.kind, 'Skip');
+  assert.deepEqual(items[0]!.target, { adapter: 'pluginData', ref: '@$/storages/schedule.json' });
+  assert.ok(items[0]!.description.length > 0);
+  // Skip 永不写目标，但缺口清单要靠 target.ref 把它翻成一条可定位的 target-unreadable：
+  // 少了 target 这条告警就静默消失，用户只会觉得「目录没导出也没提示」。
+  const gaps = buildImportGaps({ items, msg: (key) => key });
+  assert.deepEqual(gaps.skipped.map((gap) => gap.code), ['target-unreadable']);
+  assert.equal(gaps.skipped[0]!.path, '@$/storages/schedule.json');
+  assert.equal(gaps.skipped[0]!.itemId, items[0]!.id);
+});
+
+test('A 方案 · analyzeImport 面对垃圾 ref 永不抛', async () => {
+  const dst = ctxFor(HOME);
+  const adapter = new PluginDataAdapter('pluginData', {
+    env: {},
+    sources: dshSrc([{ root: 'dshHome', relPath: 'storages', role: 'config' }]),
+  });
+  const bad = ['../../etc/passwd', '@$', '@$/', 'C:/x', '\\\\server\\share\\x', '@$/storages/../../x'];
+  const data: FilesSection = {
+    version: 1,
+    files: bad.map((p) => ({ relativePath: p, data: bytes('{}'), contentHash: sha256Hex(bytes('{}')) })),
+  };
+  const items = await adapter.analyzeImport(data, makeImportContext(dst, new Map([['pluginData', data]])));
+  assert.equal(items.length, bad.length);
+  assert.ok(items.every((i) => i.kind !== 'Create'), '垃圾 ref 一个都不许放行');
+});
+
+test('A 方案 · applyItem 拒绝伪造 ref（纵深防御）', async () => {
+  const dst = ctxFor(HOME);
+  const adapter = new PluginDataAdapter('pluginData', {
+    env: {},
+    sources: dshSrc([{ root: 'dshHome', relPath: 'storages', role: 'config' }]),
+  });
+  const sections = new Map<string, unknown>();
+  const r = await adapter.applyItem(
+    { id: 'x', kind: 'Create', adapter: 'pluginData', description: '', severity: 'info', target: { adapter: 'pluginData', ref: '@$/etc/passwd' } },
+    makeImportContext(dst, sections),
+  );
+  assert.equal(r.ok, false);
+  assert.equal(await dst.fs.exists('etc/passwd'), false);
+});
+
+test('A 方案 · 认领集：内置 dshHome 区域的首段目录可被 extras 让位', () => {
+  const tops = claimedDshHomeTopLevels();
+  assert.ok(tops.includes('storages'), `实际：${tops.join(',')}`);
+  assert.ok(tops.includes('bot'));
+  assert.ok(tops.every((t) => !t.includes('/')), '只返顶层段');
+});
+
+test('A 方案 · ds-bot 区域：DSH_HOME 不算覆盖，只有 DS_BOT_HOME 才跳过', async () => {
+  const ctx = ctxFor(HOME);
+  await ctx.fs.writeFile('bot/state.json', bytes('{"pid":1}'));
+  await ctx.fs.writeFile('bot/logs/run.log', bytes('noise'));
+
+  // 真机几乎都设了 DSH_HOME；该区域的根本来就是 $DSH_HOME ⇒ 不得因此整区域跳过（exec-s5 真机复现的缺陷）
+  const normal = new PluginDataAdapter('pluginData', { env: { DSH_HOME: 'D:\\elsewhere\\.dsh' } });
+  const kept = await normal.export(ctx, { includeSecrets: false });
+  const refs = kept.data.files.map((f) => f.relativePath);
+  assert.ok(refs.includes('@$/bot/state.json'), 'DSH_HOME 被设置不该挡住 $DSH_HOME 下的内置区域');
+  assert.ok(!refs.some((r) => r.includes('/logs/')), 'logs 必须被 excludeRel 剔掉');
+
+  // 真正会把工作区搬走的是 DS_BOT_HOME ⇒ 跳过并如实报出变量名
+  const moved = new PluginDataAdapter('pluginData', { env: { DS_BOT_HOME: 'D:\\bot-data' } });
+  const skipped = await moved.export(ctx, { includeSecrets: false });
+  assert.deepEqual(skipped.data.files.map((f) => f.relativePath).filter((r) => r.includes('bot/')), []);
+  assert.ok(skipped.warnings.some((w) => w.includes('DS_BOT_HOME')), '必须说明是哪个变量搬走了它');
+});
+
+test('AU-1：外部大条目按根内相对路径重映射后写入真实字节（不是空的 file.data）', async () => {
+  const ctx = ctxFor(HOME);
+  await ctx.fs.writeFile('bot/state.json', bytes('old'));
+  const adapter = new PluginDataAdapter('pluginData', { env: {} });
+  const content = bytes('x'.repeat(64 * 1024));
+  const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'dcm-au1-'));
+  const src = path.join(tmp, 'big.bin');
+  await fsp.writeFile(src, content);
+  try {
+    const ref = '@$/bot/state.json';
+    const sections = new Map([[adapter.id, {
+      files: [{ relativePath: ref, data: new Uint8Array(0), contentHash: sha256Hex(content) }],
+    }]]);
+    const importCtx = makeImportContext(ctx, sections, {
+      externalEntries: new Map([[ref, { path: src, size: content.length }]]),
+    });
+    const item = {
+      id: adapter.id + ':' + ref, adapter: adapter.id, kind: 'Conflict',
+      target: { adapter: adapter.id, ref },
+    } as unknown as PlanItem;
+    const r = await adapter.applyItem(item, importCtx);
+    assert.equal(r.ok, true, r.ok ? '' : ((r as { message?: string }).message ?? ''));
+    assert.deepEqual(await ctx.fs.readFile('bot/state.json'), content, '旁路临时文件的字节必须落到目标，不能是 0 字节');
+  } finally {
+    await fsp.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('AU-6：storages 下未认领的条目、锁文件与读不出的目录都必须留痕', async () => {
+  const ctx = ctxFor(HOME);
+  // 只影响 storages 顶层枚举（本分区的 listRelPaths 按区域走，不递归）
+  ctx.fs.listRecursiveDetailed = async () => ({
+    paths: ['storages/schedule.json', 'storages/mcp_connector.json.bak-20261024', 'storages/live.lock'],
+    skippedLinks: [], skippedDepDirs: [], followedLinks: 0,
+    unreadableDirs: ['storages/locked-dir'],
+  });
+  // 已声明的那几条必须先落盘：区域按声明枚举，缺文件会在读的时候 ENOENT
+  await ctx.fs.writeFile('storages/schedule.json', bytes('{}'));
+  await ctx.fs.writeFile('storages/dsh_prompt.json', bytes('{}'));
+  await ctx.fs.writeFile('storages/deep-ptc-project-cards.json', bytes('{}'));
+  // 枚举命中的路径也必须真实存在（readMember 会读）：这两条正是「未认领」与「锁文件」的样本
+  await ctx.fs.writeFile('storages/mcp_connector.json.bak-20261024', bytes('{}'));
+  await ctx.fs.writeFile('storages/live.lock', bytes(''));
+  const adapter = new PluginDataAdapter('pluginData', { env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  const joined = out.warnings.join('\n');
+  assert.match(joined, /mcp_connector\.json\.bak-20261024/, '未认领条目必须被点名（否则谁也导不出、用户也看不见）');
+  assert.match(joined, /1 个瞬时锁文件/, '锁文件走「跳过」而不是「未认领」');
+  assert.match(joined, /locked-dir/, '读不出的目录必须留痕，且不计入未认领');
+  assert.ok(!joined.includes('schedule.json'), '已认领的文件不得进未认领清单');
+});

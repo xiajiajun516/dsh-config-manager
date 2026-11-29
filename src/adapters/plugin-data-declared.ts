@@ -31,21 +31,35 @@ export function declaredProfileName(profile: string | undefined): string {
 }
 
 /** 扫描本机已安装插件自述的数据目录声明（零副作用；读不到的一律跳过）。 */
+/**
+ * 读本 profile 的 `dependencies` 键（C 的包白名单）。
+ *
+ * 与 `scanDeclaredDataSources` 同一份读取口径：只读本 profile 装的 manifest、读不到就是空；
+ * 上限与声明扫描同一个 `maxPackages`（异常 manifest 不放大读取成本）。
+ */
+export async function readProfileDependencies(
+  ctx: HostContext,
+  maxPackages: number = MAX_DECLARED_PACKAGES,
+): Promise<string[]> {
+  const base = 'profiles/' + declaredProfileName(ctx.profile);
+  try {
+    const raw = await ctx.fs.readFile(base + '/package.json');
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(raw));
+    const dep = (parsed as { dependencies?: unknown } | null)?.dependencies;
+    if (dep === null || typeof dep !== 'object') return [];
+    return Object.keys(dep as Record<string, unknown>).slice(0, maxPackages);
+  } catch {
+    return [];
+  }
+}
+
 export async function scanDeclaredDataSources(
   ctx: HostContext,
   maxPackages: number = MAX_DECLARED_PACKAGES,
 ): Promise<PluginDataSource[]> {
   const base = 'profiles/' + declaredProfileName(ctx.profile);
   const out: PluginDataSource[] = [];
-  let deps: string[] = [];
-  try {
-    const raw = await ctx.fs.readFile(base + '/package.json');
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(raw));
-    const dep = (parsed as { dependencies?: unknown } | null)?.dependencies;
-    if (dep !== null && typeof dep === 'object') deps = Object.keys(dep).slice(0, maxPackages);
-  } catch {
-    deps = [];
-  }
+  const deps = await readProfileDependencies(ctx, maxPackages);
   for (const name of deps) {
     try {
       const raw = await ctx.fs.readFile(base + '/node_modules/' + name + '/package.json');

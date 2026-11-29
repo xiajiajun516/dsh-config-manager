@@ -28,6 +28,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+### 🔧 变更 · Changed
+
+- 「第三方插件数据」认得更多真实位置了：插件的自述声明现在可以指向 DSH 自己的配置目录（`$DSH_HOME`）之内，DSH 的 `storages/` 与 ds-bot 的工作区会自动落到正确的分区，`$DSH_HOME/plugin-data/<包名>/` 也先留好了位置（DSH 目前还不往那里写）；同一个目录不会再被两个来源各收一份，`extras` 会给这些已被认领的顶层目录让位。跨版本提示：旧版本导入含这些新路径的备份包时，那部分插件数据不会恢复（见「已知限制」）。
+  "Third-party plugin data" now recognizes more real locations: a plugin's own declaration may point inside DSH's config directory (`$DSH_HOME`), DSH's `storages/` and ds-bot's workspace land in the right section automatically, and `$DSH_HOME/plugin-data/<package>/` is reserved up front (DSH does not write there yet). The same directory is never collected by two sources, and `extras` yields to those claimed top-level directories. Cross-version note: older versions will not restore that plugin data when importing a bundle that uses these new paths (see known limits).
+
 ## [0.13.0] - 2026-11-29
 
 > **备份装得下、同步不误推、每处都看得清**：整包上限从 256 MiB 抬到 2 GiB，大包导入改流式解压（单条目 2 GiB 的会话包导入峰值从约 8.5 GiB 降到 0.6 GiB 以内），两端等待上限放宽到 15 分钟；同步会把对话真正用过的附件一起带到另一台机器，读不出或上一轮尚未落地的分区改为沿用远端最新副本而不是从远端删掉，并在通道卡上直接给出「未落地」入口与「立即重试」；新增只读 `dcm audit` 与 `dcm audit --compare`，迁移前后的取舍可对账。界面上常驻说明收掉、同步控件按类型归位，导入的冲突与可执行文件改为按分区、按组决策。

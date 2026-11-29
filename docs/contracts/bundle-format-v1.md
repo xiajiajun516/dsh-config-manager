@@ -494,8 +494,8 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 | ZIP 内形态 | **单个 JSON 文件**，路径见 §1.1 | **真实文件 + 目录前缀**，无独立 JSON 文件 |
 | 内存表示 | 各自的 `XxxSection` 接口 | 统一为 `FilesSection`（`src/schema/types.ts` 的 `interface FilesSection`） |
 | ZIP 内是否落 `FilesSection` JSON | — | **不落**。`src/schema/types.ts` 的 `interface FilesSection`（文件类分区专用；ZIP 内不落此 JSON） 明写「ZIP 内不落此 JSON，见 exporter」；`src/core/exporter.ts` 对文件类分区直接按前缀写真实文件 |
-| `version` 字段在哪 | 在 JSON 文件内 | 在内存对象里（`{version:1, files}`，由 `FileCollectionAdapter` 在导出时构造：`src/adapters/file-collection.ts`）；**ZIP 内不存在**这个 JSON |
-| 导入侧重建 | 读 JSON → `validateSectionData` | 按前缀扫描条目 → 就地构造 `{version:1, files}`（`src/core/analyzer.ts` 的 `extractSections`（按前缀扫描 → `{version: 1, files}`）） |
+| `version` 字段在哪 | 在 JSON 文件内 | 在内存对象里（`{version:1, files}`，由 `FileCollectionAdapter` 在导出时构造：`src/adapters/file-collection.ts`）；**ZIP 内不存在**这个 JSON，因此包内也没有任何字节承载这个 `version` |
+| 导入侧重建 | 读 JSON → `validateSectionData` | 按前缀扫描条目 → 就地构造 `{version:1, files}`（`src/core/analyzer.ts` 的 `extractSections`（按前缀扫描 → `{version: 1, files}`））；重建值**恒为 1**，不读包内版本 —— 包内没有可读的版本 |
 | 空分区 | 导出的 JSON 仍存在（内容为空结构） | 可能**一个条目都没有**（目录不存在即空）；导入侧不报错（`src/market/security.ts:141-150` 明写这是合法状态；§0.2 运行验证：`valid=true` 且零告警） |
 
 `relativePath` 语义：**相对该分区 baseDir**，不是相对 `$DSH_HOME`。归档条目名 = `SECTION_FILE_PREFIXES[section] + relativePath`（`src/core/backup-plan.ts:21-25`）。各分区 baseDir：`skills → skills`、`agentPresets → .agent-presets`、`agentInstructions → ''`（仅 `AGENTS.md` 单文件）、`pluginFiles`/`sessions`/`self → 各自目录`（`src/adapters/skills.ts`、`src/adapters/agent-presets.ts`、`src/adapters/agent-instructions.ts`、`src/adapters/self.ts`）。
@@ -572,13 +572,15 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 
 **所有分区**（除文件类在 ZIP 内无 JSON 的情形）都要求 `version === 1`（`src/schema/versions.ts` 的 `sectionDataVersionIssue`（`version === 1` 判定））。但**校验强度按「低于 / 等于 / 高于 1」三档不同**，这一点极易误读：
 
+> 先说清适用范围：**文件类分区在包内没有 `version` 载体**（上一节：`version` 只存在于导出/导入两侧的内存对象里，值恒为 `1`），所以「读到更高版本」「版本缺失」这两种情形对它们**不可能发生**，下面这张三档表只对 **JSON 类分区**生效。
+
 | 载荷 `version` | 当前行为 | 取证 / 实测 |
 |---|---|---|
 | `=== 1` | 正常读取 | `src/schema/versions.ts` 的 `sectionDataVersionIssue` |
 | `> 1`（如 `2`） | **跳过该分区**（不读入、不产生计划项），记一条 warning：`分区 settings 的数据版本 2 高于本版本支持的 1（已跳过该分区）`；**整个 bundle 仍可导入**（`valid=true`），其余分区照常 | `src/core/analyzer.ts` 的 `extractSections`（`import.unsupportedSectionVersion` → 跳过该分区；判据 `typeof rawVersion === 'number' && rawVersion > 1` → `unsupportedVersions.push` + `warnings.push` + `continue`）；**§3.3.3 实测** |
 | `< 1`、非数字、缺失 | **error → 整个 bundle 无法导入**：`分区 settings 数据无效: 分区 settings 的 version 必须为 1（收到 {v}）` | `src/schema/versions.ts` 的 `sectionDataVersionIssue`（`version === 1` 判定）、`src/core/analyzer.ts` 的 `extractSections`（`validateSectionData` 失败 → 抛错中断）；§0.2 运行验证 |
 
-> ⚠️ **这是一个真实的不对称**：**过高**的分区版本被优雅跳过（前向兼容），**过低/缺失**的分区版本反而让整个 bundle 硬失败。第三方 exporter 必须写 `version: 1`；第三方 importer 若照抄「任何 `version != 1` 都硬失败」，会在「更高版本的分区」上比本实现**更严格**（拒绝整个 bundle，而本实现只跳过该分区）。
+> ⚠️ **这是一个真实的不对称**：**过高**的分区版本被优雅跳过（前向兼容），**过低/缺失**的分区版本反而让整个 bundle 硬失败。第三方 exporter 必须写 `version: 1`；第三方 importer 若照抄「任何 `version != 1` 都硬失败」，会在「更高版本的分区」上比本实现**更严格**（拒绝整个 bundle，而本实现只跳过该分区）。**文件类分区连 `version` 都不在包内**（§3.1），这套不对称对它们没有适用对象：它们既不参与「过高跳过」，也不会因为「缺失」硬失败。
 
 #### 3.3.1 文件类分区条目名的归一化规则（**S-2：本规格此前缺失的一节**）
 
@@ -1155,7 +1157,7 @@ unsupportedSections= ["keybindings"]                                        ← 
 | `workspaces` | ✅ **是**（条目级未知字段原样落到目标记录） | `applyItem` 直接把 `data.workspaces.find(...)` 的**整个记录对象**交给 `ctx.target.workspace.writeRecord(rec)`，无字段过滤 | `src/adapters/workspaces.ts:67-77` |
 | `credentialsStatus` | ❌ 否（**该分区根本不写条目字段**） | `analyzeImport` 恒返回 `[]`；`applyItem` 只做 `credentials.set(ref, value)`，`value` 来自 `secretInputs` / `decryptedCredentials`，**从不读分区载荷里的条目字段** | `src/adapters/credentials.ts:105-118`、`src/core/analyzer.ts` 的 `executeImportPlan`（凭据写入路径；`ensureMissingSecrets` 只读 `ref` 与 `configured`） |
 | `plugins.patch[].raw` | ✅ **是**（原样写回） | `applyPatchChanges(resolveWriteLayer(pl.file, ctx.target.profile), [{ lineId: ref, raw: pl.raw, action }])`，不做字段过滤。**唯一例外是脱敏剥空的叶子**：命中 `redactedPaths`（旧包缺省则按「导入为空 + 本机非空」保守判定）且本机同叶子非空的，写回守卫保留本机值并出 warning，见 §3.4 | `src/adapters/plugins.ts:661-664`、`src/core/patch-secret-guard.ts` |
-| 文件类 9 个（`skills` / `agentPresets` / `agentInstructions` / `pluginFiles` / `sessions` / `self` / `pluginData` / `pluginAssets` / `attachments`） | ⛔ **不适用**（无 JSON 载荷可注入） | ZIP 内没有这些分区的 JSON 文件；导入侧按前缀扫描真实条目**就地重建** `{version:1, files}`，任何「注入到 JSON 里的未知字段」根本没有承载位置 | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（各文件类条目的 `payload.filePrefix`）、`src/core/analyzer.ts` 的 `extractSections`（文件类分区就地重建 `{version: 1, files}`）、`src/core/exporter.ts` |
+| 文件类 9 个（`skills` / `agentPresets` / `agentInstructions` / `pluginFiles` / `sessions` / `self` / `pluginData` / `pluginAssets` / `attachments`） | ⛔ **不适用**（无 JSON 载荷可注入） | ZIP 内没有这些分区的 JSON 文件；导入侧按前缀扫描真实条目**就地重建** `{version:1, files}`（`version` 同样不在包内，由接收侧给出），任何「注入到 JSON 里的未知字段」根本没有承载位置 | `src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（各文件类条目的 `payload.filePrefix`）、`src/core/analyzer.ts` 的 `extractSections`（文件类分区就地重建 `{version: 1, files}`）、`src/core/exporter.ts` |
 
 **§7.3 实测命令与输出（S-3，可复现）**
 
@@ -1298,9 +1300,9 @@ errors   = []
 | 轴 | 字段 | 判定点 | 迁移能力 |
 |---|---|---|---|
 | bundle schema | `manifest.schemaVersion` | `src/core/analyzer.ts` 的 `loadBundle`（`isSupported` 判定） | **有**迁移链（`migrateToCurrent`） |
-| 分区载荷 | 每个分区 JSON 的 `version` | `src/schema/versions.ts` 的 `sectionDataVersionIssue`（`version === 1` 判定，精确 `=== 1`） | **没有**迁移链，直接 error |
+| 分区载荷 | 每个 **JSON 类**分区的 `version`（文件类分区在包内没有这个字段） | `src/schema/versions.ts` 的 `sectionDataVersionIssue`（`version === 1` 判定，精确 `=== 1`） | **没有**迁移链，直接 error |
 
-> ⚠️ 这意味着：未来若要演进**某个分区**的结构，实现者只有两条路——(a) 提升 `manifest.schemaVersion` 并在迁移步骤里改写该分区 JSON；或 (b) 保持 `version: 1` 并**只新增可选字段**（向后兼容的加法演进）。**推荐 (b)**：它是当前唯一被证明可用的路径。
+> ⚠️ 这意味着：未来若要演进**某个分区**的结构，实现者只有两条路——(a) 提升 `manifest.schemaVersion` 并在迁移步骤里改写该分区 JSON；或 (b) 保持 `version: 1` 并**只新增可选字段**（向后兼容的加法演进）。**推荐 (b)**：它是当前唯一被证明可用的路径。**文件类分区**没有包内 `version` 可演进（§3.1）：它们的「结构」就是文件与条目名，演进只能走 (a)，或只新增文件/条目而不改变既有条目的含义。
 >
 > **(a) 的当前工作区状态（勿沿用旧表述）**：迁移链**已经接入导入路径**——`analyzer.loadBundle` 在 `needsMigration(manifest.schemaVersion)` 为真时调用 `runSchemaMigration`（`src/core/analyzer.ts` 的 `needsMigration` 守卫分支（调用 `runSchemaMigration`），实现见 `src/core/analyzer.ts` 的 `runSchemaMigration`），迁移结果重新过 `validateManifest` 后才作为后续 manifest 使用。因此「迁移链只作用于文档、导入路径从不调用 `migrateToCurrent`」**不再成立**（该表述对应基线 `0.1.59`，见 §10 G-06 的「基线」列）。但**当前 `MIN_SUPPORTED_SCHEMA_VERSION = CURRENT_SCHEMA_VERSION = 1`**，`needsMigration` 恒假，所以这条路径在真实导入中**结构上仍不可达**（§10 G-07 仍成立）：接线已就绪，只是还没有可迁移的版本区间。
 

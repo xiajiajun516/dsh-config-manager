@@ -52,6 +52,7 @@ import { isBootCriticalRel, isRawRestartRel } from '../core/boot-paths.ts';
 import { isSensitiveFileName } from '../core/backup-plan.ts';
 import { noteCreatedDirs } from '../core/rollback.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
+import { claimedDshHomeTopLevels } from '../core/plugin-data-registry.ts';
 import { isExtrasEligibleTopLevel } from '../schema/coverage-map.ts';
 import { FileCollectionAdapter } from './file-collection.ts';
 import { defaultUnitId, unitAllowed, unitsFromEntries } from './units.ts';
@@ -366,9 +367,16 @@ export class ExtrasAdapter extends FileCollectionAdapter {
   /** 遍历端口（构造注入；缺省 = 生产实现 `NODE_EXTRAS_IO`） */
   private readonly io: ExtrasIoPort;
 
-  constructor(io: ExtrasIoPort = NODE_EXTRAS_IO) {
+  /** 已被 pluginData 认领的 DSH home 顶层段（A 方案）：extras 不重复收录，但必须留痕 */
+  private readonly claimedTopLevel: readonly string[] | ((ctx: HostContext) => readonly string[]);
+
+  constructor(
+    io: ExtrasIoPort = NODE_EXTRAS_IO,
+    options: { claimedTopLevel?: readonly string[] | ((ctx: HostContext) => readonly string[]) } = {},
+  ) {
     super();
     this.io = io;
+    this.claimedTopLevel = options.claimedTopLevel ?? claimedDshHomeTopLevels();
   }
 
   /**
@@ -489,13 +497,26 @@ export class ExtrasAdapter extends FileCollectionAdapter {
       // 目录不存在视为空（与基类同一条容错口径）
     }
     const allow = options.includeItems?.[this.id];
+    // 认领集可以按本机现算：`$DSH_HOME` 落在系统家目录里时，petty 顶层名与 `.dsh/xxx` 是同一块数据，
+    // 必须一并让位（审计 AU-4）；静态数组形态保留给不关心 ctx 的场景与旧调用点。
+    const claimedTopLevel = typeof this.claimedTopLevel === 'function'
+      ? this.claimedTopLevel(ctx)
+      : this.claimedTopLevel;
 
     // ① 单元分组（零 I/O：只看路径）
     const unitOrder: string[] = [];
     const unitEntries = new Map<string, { rel: string; relPath: string }[]>();
     const considered: string[] = [];
+    const yielded = new Set<string>();
     for (const rel of listing.paths) {
       const relPath = this.relPathOf(rel);
+      // A 方案：dshHome 侧的条目由 pluginData 认领（storages / bot / plugin-data/…）——
+      // 这里逐条让位并记名，绝不让「谁都不收」变成静默空洞。
+      const top = rel.includes('/') ? rel.slice(0, rel.indexOf('/')) : rel;
+      if (claimedTopLevel.includes(top)) {
+        yielded.add(top);
+        continue;
+      }
       // 敏感文件（凭据 / 私钥 / 证书）：**不进单元、不读、不 stat**，但必须可见 —— 记一条
       // `reason:'sensitive'` 的跳过项（S11 EX-10：`notes/id.pem` 这类嵌套私钥曾静默进包）。
       if (isExtrasSensitiveRel(rel)) {
@@ -512,6 +533,28 @@ export class ExtrasAdapter extends FileCollectionAdapter {
       }
       members.push({ rel, relPath });
       considered.push(rel);
+    }
+
+    if (yielded.size > 0) {
+      const names = [...yielded].sort();
+      warnings.push(engineMsg('adapter.extrasYielded', {
+        count: String(names.length),
+        sample: names.slice(0, 5).join(', '),
+      }));
+      // AU-5：聚合告警只说「有 N 个被认领」，用户看不到具体是谁认领的、也不确定对方这次
+      // 到底导没导。所以逐条补一句（最多 10 条）：
+      //  · 认领者本次也参与导出 → extrasYieldedUnclaimed（认领即归属，不重复收）
+      //  · 认领者本次没参与导出 → extrasClaimedUnavailable（更严重：这块数据这次谁都没导）
+      // 当前只有 pluginData 会认领 dshHome 侧顶层名（claimedDshHomeTopLevels 的来源就是它的
+      // 内置/声明/保留区），所以这里的 section 恒为 pluginData —— 不猜别的分区。
+      const pluginDataExported = options.includeItems === undefined
+        || options.includeItems.pluginData !== undefined;
+      for (const name of names.slice(0, 10)) {
+        warnings.push(engineMsg(pluginDataExported ? 'adapter.extrasYieldedUnclaimed' : 'adapter.extrasClaimedUnavailable', {
+          path: name,
+          section: 'pluginData',
+        }));
+      }
     }
 
     // ② 预算复核 + 读取

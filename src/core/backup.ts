@@ -6,6 +6,7 @@
  * 回滚时 existed=true 的条目如实标记「值需人工补录」。
  */
 import { engineMsg } from './messages-core.ts';
+import { splitRootRef } from './plugin-data-registry.ts';
 import fs from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -217,11 +218,20 @@ export function fsForSection(ctx: HostContext, adapter: SectionId): FileSystemFa
   return ctx.homeFs;
 }
 
-/** 解析文件类目标的绝对路径（引擎通用快照与回滚共用） */
+/**
+ * 解析文件类目标的绝对路径（引擎通用快照与回滚共用）。
+ *
+ * 必须与适配器共用同一份 ref 编解码（@$/ 前缀 = $DSH_HOME 内路径）：只按「系统 home 相对
+ * 路径」拼会把 @$/storages/x.json 解析成 <osHome>/@$/storages/x.json —— 那个路径必然不存在，
+ * 于是导入前快照记成 existed:false（既有文件一个字节都没备份）、失败回滚去删不存在的路径
+ * （真实文件留在导入后的新值上）。审计 AU-2 就是这个形状。
+ */
 export function resolveFileTarget(ctx: HostContext, adapter: SectionId, ref: string): string {
   // 系统 home 根的分区：整体换根（plugins 的两个 profile 特例与它们互不相干）
   if (sectionFileRoot(adapter) === 'osHome') {
-    return path.join(osHomeDirOf(ctx), FILE_BASES[adapter] ?? '', ref);
+    const parsed = splitRootRef(ref);
+    if (parsed !== null && parsed.root === 'dshHome') return path.join(ctx.homeDir, parsed.rel);
+    return path.join(osHomeDirOf(ctx), FILE_BASES[adapter] ?? '', parsed !== null ? parsed.rel : ref);
   }
   // plugins 分区的 pnpm-workspace.yaml：位于 profiles/<profile>/ 下（非 FILE_BASES 静态基准）
   if (adapter === 'plugins' && ref === 'pnpm-workspace.yaml') {
@@ -238,6 +248,26 @@ export function resolveFileTarget(ctx: HostContext, adapter: SectionId, ref: str
   }
   const base = FILE_BASES[adapter] ?? '';
   return path.join(ctx.homeDir, base, ref);
+}
+
+/**
+ * 文件类目标的「绝对路径 + 该用的门面 + 根内相对路径」。
+ *
+ * 门面必须跟着 ref 的根走，不能只看分区：同一分区里 @$/ 前缀落在 $DSH_HOME（门面 ctx.fs），
+ * 裸路径落在系统 home（门面 homeFs）。用错门面的后果是「读不到 → 静默降级」或「写错根」。
+ */
+export function resolveFileTargetWithFs(
+  ctx: HostContext, adapter: SectionId, ref: string,
+): { fs: FileSystemFacade; abs: string; rel: string } {
+  const parsed = sectionFileRoot(adapter) === 'osHome' ? splitRootRef(ref) : null;
+  if (parsed !== null && parsed.root === 'dshHome') {
+    return { fs: ctx.fs, abs: path.join(ctx.homeDir, parsed.rel), rel: parsed.rel };
+  }
+  return {
+    fs: fsForSection(ctx, adapter),
+    abs: resolveFileTarget(ctx, adapter, ref),
+    rel: parsed !== null ? parsed.rel : ref,
+  };
 }
 
 /**
@@ -408,9 +438,10 @@ async function engineSnapshotEntry(ctx: HostContext, target: SnapshotTarget): Pr
     case 'attachments':
     case 'extras':
     case 'self': {
-      // 门面按分区选：pluginData / pluginAssets 在系统 home 根（见 fsForSection 的说明）
-      const fsFacade = fsForSection(ctx, target.adapter);
-      const abs = resolveFileTarget(ctx, target.adapter, target.ref);
+      // 门面跟 ref 的根走（pluginData 的 @$/ 在 $DSH_HOME、裸路径在系统 home，见 resolveFileTargetWithFs）
+      const fileTarget = resolveFileTargetWithFs(ctx, target.adapter, target.ref);
+      const fsFacade = fileTarget.fs;
+      const abs = fileTarget.abs;
       if (!(await fsFacade.exists(abs))) {
         return { kind: 'file', adapter: target.adapter, ref: target.ref, before: null, existed: false };
       }
@@ -520,9 +551,9 @@ export async function createSnapshot(opts: CreateSnapshotOptions): Promise<Snaps
       const entry = await engineSnapshotEntry(ctx, target);
       // 文件字节：文件类条目在引擎快照里读出内容 → blobs
       if (entry.kind === 'file' && entry.copiedTo && entry.existed) {
-        const abs = resolveFileTarget(ctx, adapterId, target.ref);
+        const fileTarget = resolveFileTargetWithFs(ctx, adapterId, target.ref);
         // 与改动前**完全相同的读调用**，只是延后到被消费时执行（路径语义与异常传播不变）
-        lazyBlobSources.push({ blobPath: entry.copiedTo, read: () => fsForSection(ctx, adapterId).readFile(abs) });
+        lazyBlobSources.push({ blobPath: entry.copiedTo, read: () => fileTarget.fs.readFile(fileTarget.abs) });
       }
       entries.push(entry);
     }

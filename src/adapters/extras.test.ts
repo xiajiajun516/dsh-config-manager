@@ -751,3 +751,17 @@ test('H2 写侧只认逐项决议：decidedBy:section 的 useImported 不写，�
   assert.equal(itemLevel.warning, undefined);
   assert.equal(new TextDecoder().decode(await target.fs.readFile('settings.json')), '{"imported":true}\n');
 });
+
+test('A 方案 · extras 让位：已是 pluginData 认领的顶层条目不再收录，但要留一条可见告警', async () => {
+  const { ctx, adapter } = await makeExtras({
+    'notes.txt': 'keep',
+    'bot/state.json': '{"bots":[]}',
+    'plugin-data/pkg/a.json': '{}',
+  });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files.map((f) => f.relativePath), ['notes.txt']);
+  assert.ok(
+    out.warnings.some((w) => w.includes('认领')),
+    `让位必须留痕，实际：${JSON.stringify(out.warnings)}`,
+  );
+});

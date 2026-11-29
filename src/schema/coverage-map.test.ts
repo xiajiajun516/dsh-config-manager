@@ -128,3 +128,14 @@ test('分层：coverage-map 不 import src/core/**（类型层铁律）', () => 
     assert.ok(!spec.startsWith('node:'), `coverage-map 不得 import node 内建：${spec}`);
   }
 });
+
+test('A 方案 · 认领顶层段：与 pluginData 内置来源一致，且刻意不进 extras 排除表', async () => {
+  const { CLAIMED_DSH_HOME_TOP_LEVELS, EXTRAS_EXCLUDED_TOP_LEVEL } = await import('./coverage-map.ts');
+  const { claimedDshHomeTopLevels } = await import('../core/plugin-data-registry.ts');
+  assert.deepEqual([...CLAIMED_DSH_HOME_TOP_LEVELS].slice().sort(), claimedDshHomeTopLevels());
+  for (const top of CLAIMED_DSH_HOME_TOP_LEVELS) {
+    if (top === 'plugin-data' || top === 'bot') {
+      assert.equal(EXTRAS_EXCLUDED_TOP_LEVEL.includes(top), false, `${top} 必须留给 extras 报让位`);
+    }
+  }
+});

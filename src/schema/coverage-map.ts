@@ -246,6 +246,17 @@ function topSegmentOf(root: string): string {
  * `workspace.json` 归 workspaces，按计划 D3 不把半归属目录拆给 extras（partial 记录见
  * `PARTIALLY_COVERED_BY`）。
  */
+/**
+ * 已被 pluginData 内置来源认领的 DSH home 顶层段（A 方案）。
+ *
+ * **刻意不进** EXTRAS_EXCLUDED_TOP_LEVEL：extras 要先「看见」这些条目才能报
+ * adapter.extrasYielded（让位必须可见），由 adapter 的 claimedTopLevel 过滤完成。
+ *
+ * 与 src/core/plugin-data-registry.ts 的 claimedDshHomeTopLevels() 必须一致 ——
+ * 本文件属 schema 层、不得 import core，故此处是声明式副本，一致性由
+ * src/schema/coverage-map.test.ts 的对照用例钉住（不一致即红）。
+ */
+export const CLAIMED_DSH_HOME_TOP_LEVELS: readonly string[] = Object.freeze(['bot', 'plugin-data', 'storages']);
 export const EXTRAS_EXCLUDED_TOP_LEVEL: readonly string[] = Object.freeze(
   [...new Set([
     ...SECTION_IDS.flatMap((id) => staticRootsOf(id).map(topSegmentOf)),

@@ -55,6 +55,21 @@ export function failedSectionsFromResponse(
   return requested.filter((s) => !got.has(s))
 }
 
+/**
+ * 导出报告里是否该提示「跨机 / 跨版本没装插件」。
+ *
+ * 判据只看**本次真的带走了哪些分区**（`report.included` 的 `section`），**不看 `counts`**：
+ * 「带走了 pluginData 分区但一个文件都没收到」与「带走了 3 个文件」对用户是同一件风险 ——
+ * 目标机器没有对应插件时，这些文件谁都不认领。所以含该分区即提示，零文件也算。
+ *
+ * 纯函数（node 可测）：React 壳只负责渲染跨版本提示，判定留在这里。
+ */
+export function shouldShowCrossVersionHint(report: ExportReport): boolean {
+  return report.included.some(
+    (entry) => entry.section === 'pluginData' || entry.section === 'pluginAssets',
+  )
+}
+
 /** 勾选校验结果（结构化；文案由展示层 i18n 渲染，见 validateSelection）。 */
 export interface SelectionValidation {
   /** 全部为已知分区 */

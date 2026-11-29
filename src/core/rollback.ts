@@ -18,7 +18,7 @@
  * 跨进程 journal 恢复（`verify-recovery` / reconcile）不剪目录 —— 保守侧：多留一个空目录，
  * 绝不误删一个用户的目录。
  */
-import { fsForSection, resolveFileTarget } from './backup.ts';
+import { resolveFileTargetWithFs } from './backup.ts';
 import { isPatchLayerRel, USER_PATCH_FILE } from './patch-layers.ts';
 import { msgOf } from './messages.ts';
 import { normalizePathCollapsed } from '../utils/paths.ts';
@@ -176,9 +176,10 @@ async function compensateOne(
     }
     case 'file': {
       try {
-        // 门面按分区选（pluginData / pluginAssets 在系统 home 根；见 backup.ts 的 fsForSection）
-        const fsFacade = fsForSection(ctx, entry.adapter);
-        const abs = resolveFileTarget(ctx, entry.adapter, entry.ref);
+        // 门面跟 ref 的根走（pluginData 的 @$/ 前缀在 $DSH_HOME；见 backup.ts 的 resolveFileTargetWithFs）
+        const fileTarget = resolveFileTargetWithFs(ctx, entry.adapter, entry.ref);
+        const fsFacade = fileTarget.fs;
+        const abs = fileTarget.abs;
         if (entry.existed && entry.copiedTo && store) {
           const data = await store.readBlob(entry.snapshotId ?? '', entry.copiedTo);
           await fsFacade.writeFile(abs, data);
@@ -186,7 +187,7 @@ async function compensateOne(
           // 原文件不存在 → 删除导入写入的文件
           if (await fsFacade.exists(abs)) await fsFacade.remove(abs);
           // 再剪掉「本次写入创建、且已经空掉」的父目录（RT17-4：只删自己造的，已有目录绝不动）
-          await pruneCreatedDirs(fsFacade, entry.ref, ctx);
+          await pruneCreatedDirs(fsFacade, fileTarget.rel, ctx);
         }
         return null;
       } catch (err) {

@@ -187,6 +187,17 @@ export function buildImportGapsView(input: { items: readonly PlanItem[] }): Impo
       })
       continue
     }
+    // 5b) 第三方插件数据的目标位置读不出（计划 §3.4 三格表第三格）：与 core 的
+    //     `buildImportGaps` 同一条判据 —— 只认 pluginData/pluginAssets 的 `Skip` 且必须有
+    //     `target.ref`；非该分区或缺 `ref` 的形状不产缺口（后者没有可显示的路径）。
+    if ((item.adapter === 'pluginData' || item.adapter === 'pluginAssets')
+      && item.kind === 'Skip' && ref !== undefined && ref !== '') {
+      skipped.push({
+        kind: 'skipped', code: 'target-unreadable', severity: 'warning',
+        path: ref, itemId: item.id, sectionId: item.adapter,
+      })
+      continue
+    }
     // 6) profile 内文件：随包走但不随迁移生效。
     const profileRel = item.target?.file?.startsWith('profiles/') === true
       ? item.target.file
@@ -280,9 +291,10 @@ const GAP_CODE_KEYS: Record<ImportGapCode, UiTextKey> = {
   'unreadable-symlinks': 'importGaps.code.unreadableSymlinks',
   unwritable: 'importGaps.code.unwritable',
   'write-denied': 'importGaps.code.writeDenied',
+  'target-unreadable': 'importGaps.code.targetUnreadable',
 }
 
-/** 缺口码的文案键（穷尽 19 个码，新增码会在此编译失败）。 */
+/** 缺口码的文案键（穷尽 18 个码，新增码会在此编译失败）。 */
 export function gapCodeTextKey(code: ImportGapCode): UiTextKey {
   return GAP_CODE_KEYS[code]
 }

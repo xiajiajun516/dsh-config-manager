@@ -1,43 +1,63 @@
 /**
  * pluginData / pluginAssets 分区 adapter（第三方插件数据迁移）。
  *
- * 数据来源 = \`src/core/plugin-data-registry.ts\` 的来源注册表：内置已取证来源 + 已安装插件在
- * 自己 package.json 里声明的 \`dsh.dataDirs\`。每个「区域（area）」在备份里是**一个可勾选单元**，
- * 单元 id = 区域的 home 相对 POSIX 路径（如 \`.dsh-wallpaper-engine/uploads\`）——
+ * 数据来源 = `src/core/plugin-data-registry.ts` 的来源注册表：内置已取证来源 + 已安装插件在
+ * 自己 package.json 里声明的 `dsh.dataDirs`。每个「区域（area）」在备份里是**一个可勾选单元**，
+ * 单元 id = 区域的根内相对 POSIX 路径（如 `.dsh-wallpaper-engine/uploads`）——
  * 用户能在导出选择器里逐区域看到「几个文件 / 多大」，也能只带走配置、不带几百 MB 的上传壁纸。
  *
  * 为什么两个分区而不是一个：
- *  - \`pluginData\` = 配置与轻量状态；\`pluginAssets\` = 大体积用户数据（上传的壁纸、本地数据库）；
+ *  - `pluginData` = 配置与轻量状态；`pluginAssets` = 大体积用户数据（上传的壁纸、本地数据库）；
  *  - 「默认不勾选大资产」在既有 UI 选择模型里**只有分区级开关**这一条可靠通道（单元级只有
  *    「默认全选 + 稀疏排除」，没有「默认排除」的概念）—— 拆成两个分区后，「可见但默认不勾选」
- *    就是既有的 \`defaultIncluded=false\` 语义，不需要动共享选择模型，也不会与导入/市场两处选择语义打架。
+ *    就是既有的 `defaultIncluded=false` 语义，不需要动共享选择模型，也不会与导入/市场两处选择语义打架。
  *
- * 实现：继承 FileCollectionAdapter（baseDir = ''，即 home 根；与 agentInstructions 同一形态），
- * 复用它的单元分组 / 单分区字节闸门 / 预览-导出一致性 / 幂等哈希比对；只覆写三处：
- *  ① \`listRelPaths()\` —— 清单来自来源注册表（并如实记录被环境变量覆盖而跳过的区域）；
- *  ② \`unitIdOf()\` —— 单元 = 区域（最长前缀归属）；
- *  ③ \`analyzeImport() / applyItem()\` —— **写入路径白名单**（见下）。
+ * 两个根（2026-11 起）：区域自带 `root`
+ *  - `osHome`（缺省）= 系统主目录（`ctx.homeFs`，如 `~/.dsh-wallpaper-engine/uploads`）；
+ *  - `dshHome` = `$DSH_HOME`（`ctx.fs`，如 `storages/schedule.json`、`bot/state.json`、`plugin-data/<pkg>`）。
+ * 包内身份必须带根：osHome 的 ref 就是根内相对路径，dshHome 的 ref 是 `@$/` + 相对路径
+ * （`@$` 是保留前缀，声明层出现即整条丢弃）。**同一个 ref 只落一个根**，否则两边同名的
+ * `bot/` 会撞成一个单元。
  *
- * 安全不变量（本分区是全仓唯一「按 home 相对路径任意写」的分区，必须自己守住）：
- *  - **导入白名单**：只有「本机内置来源的区域」与「本机已安装插件声明的区域」之下的路径才允许写。
- *    恶意/损坏的包想把 \`.credentials.yaml\` 或 \`AGENTS.md\` 塞进来，在这里被判 Error（计划里可见，
- *    执行期不写）；applyItem 再查一遍（纵深防御），内层还有基类的 control-plane namespace 拒绝。
- *  - **缓存永不收录**：role === 'cache' 的区域不属于任何分区，导出时根本不进清单。
+ * 实现：继承 FileCollectionAdapter（baseDir = ''，与 agentInstructions 同一形态），
+ * 复用它的单元分组 / 单分区字节闸门 / 预览-导出一致性 / 幂等哈希比对；只覆写：
+ *  ① `listRelPaths()` —— 清单来自来源注册表（逐根换门面，并如实记录被环境变量覆盖 / 读不出的区域）；
+ *  ② `unitIdOf()` —— 单元 = 区域（按根 + 最长前缀归属）；
+ *  ③ `readMember()` —— 按根换门面读内容；
+ *  ④ `analyzeImport() / applyItem()` —— **写入路径白名单**（见下）。
+ *
+ * 安全不变量（本分区是全仓唯一「按相对路径任意写」的分区，必须自己守住）：
+ *  - **导入白名单**：只有「本机内置来源的区域」与「本机已安装插件声明的区域」之下的路径才允许写，
+ *    且必须按根匹配。恶意/损坏的包想把 `.credentials.yaml` 或 `AGENTS.md` 塞进来，在这里被判 Error
+ *    （计划里可见，执行期不写）；applyItem 再查一遍（纵深防御），内层还有基类的 control-plane
+ *    namespace 拒绝。**白名单不得依赖任何导出期状态**（那会让跨机恢复变成静默空写）。
+ *  - **缓存永不收录**：role === 'cache' 的区域不属于任何分区；更浅的 config 区域若覆盖了 cache
+ *    区域，cache 子路径按「洞」剔掉（否则声明 `macros` + `macros/cache` 时 cache 会跟着配置走）。
  *  - **环境变量覆盖即跳过**：区域声明的 env 存在且解析结果与默认位置不同 → 报码跳过，绝不猜新位置。
+ *  - **敏感文件永不进包**：`~/.credentials.yaml`、`secrets.json`、`~/.ssh/id_rsa`、`*.pem` 等按
+ *    路径判据与文件名判据两道剔掉（声明 `.dsh`/`.ssh`/`.config` 时这是唯一的防线）。
  *  - **不产生用户可见散文**：告警与计划项文案一律走消息目录（i18n 铁律）。
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { isSensitiveHomeRel, normalizePath } from '../utils/paths.ts';
+import { isReservedInternalRel, isSensitiveHomeRel, normalizePath } from '../utils/paths.ts';
+import { isSensitiveFileName } from '../core/backup-plan.ts';
+import { sha256Hex } from '../utils/hashing.ts';
+import { errnoCodeOf, isENOENT } from '../utils/guards.ts';
+import { EXTERNAL_ENTRY_THRESHOLD } from '../core/bundle-memory.ts';
 import { engineMsg } from './messages.ts';
 import { listFilesDetailed } from './link-report.ts';
 import type { RecursiveListing } from '../utils/recursive-walk.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import {
-  BUILTIN_PLUGIN_DATA_SOURCES, areaOfPath, areasForSection, isExcludedRel, normalizeHomeRel,
+  BUILTIN_PLUGIN_DATA_SOURCES, RESERVED_ROOT_MAX_ENTRIES, areaKey, areaOfPath, areasForSection, cacheHolesOf,
+  dshHomePrefixInOsHome, encodeRootRef, isExcludedRel, isUnderCacheHole, resolveDeclaredOverlaps,
+  reservedRootSources, splitRootRef,
 } from '../core/plugin-data-registry.ts';
-import { declaredProfileName, scanDeclaredDataSources } from './plugin-data-declared.ts';
-import type { PluginDataArea, PluginDataSource, PluginDataSection } from '../core/plugin-data-registry.ts';
+import { declaredProfileName, readProfileDependencies, scanDeclaredDataSources } from './plugin-data-declared.ts';
+import type {
+  PluginDataArea, PluginDataRoot, PluginDataSource, PluginDataSection,
+} from '../core/plugin-data-registry.ts';
 import { osHomeDirOf } from '../core/backup.ts';
 import { FileCollectionAdapter } from './file-collection.ts';
 import type { FilesSection } from '../schema/types.ts';
@@ -52,6 +72,9 @@ export type PluginDataEntry = { source: PluginDataSource; area: PluginDataArea }
 /** 声明来源缓存的 TTL（毫秒）：一次导出/导入/执行里会多次解析，逐次读 15+ 个 package.json 是净开销 */
 const DECLARED_TTL_MS = 5_000;
 
+/** 单条告警里最多列出的路径数（其余折叠为计数，避免把报告撑爆） */
+const MAX_LISTED_PATHS = 5;
+
 /**
  * 单次收集 / 分析调用的作用域：`listRelPaths()` 往里写区域表与告警，`unitIdOf()` 从里面读。
  *
@@ -64,7 +87,7 @@ const DECLARED_TTL_MS = 5_000;
 interface CollectScope {
   /** 本轮区域表；undefined = 尚未解析（或本次调用没走到 listRelPaths） */
   entries?: readonly PluginDataEntry[];
-  /** 本轮要并入返回值的告警（环境变量覆盖 / 凭据剔除 / 缺 home 门面） */
+  /** 本轮要并入返回值的告警（环境变量覆盖 / 凭据剔除 / 缺 home 门面 / 读不出 / 声明被覆盖） */
   warnings: string[];
 }
 
@@ -88,18 +111,25 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   readonly displayName: string;
   readonly defaultIncluded = false;
   readonly portability = 'deviceSpecific' as const;
-  /** home 根（相对路径 = home 相对路径，与 agentInstructions 同形） */
+  /** home 根（相对路径 = 根内相对路径，与 agentInstructions 同形） */
   readonly baseDir = '';
 
   private readonly builtin: readonly PluginDataSource[];
   private readonly declaredTtlMs: number;
   private readonly env: Readonly<Record<string, string | undefined>>;
   /**
-   * 自述声明缓存。**必须带 ctx 键**（homeDir + profile）：这台机器装了某插件，不代表另一台装了 ——
-   * 缓存若按实例共享，导入到「没装该插件」的目标机时会拿源机的声明去放行写入，
+   * 自述声明缓存。**必须带 ctx 键**（homeDir + profile + dshHomeDir）：这台机器装了某插件，
+   * 不代表另一台装了 —— 缓存若按实例共享，导入到「没装该插件」的目标机时会拿源机的声明去放行写入，
    * 白名单就变成了「谁先导入谁说了算」。
    */
-  private declaredMemo: { key: string; at: number; sources: PluginDataSource[] } | undefined;
+  private declaredMemo: {
+    key: string; at: number; sources: PluginDataSource[]; shadowed: { name: string; path: string }[];
+  } | undefined;
+  /**
+   * 预留根的本轮白名单与既收集集（只用于告警判定）：与 `allSources` 同一次调用写入，
+   * 不参与任何写入决策 —— 白名单始终现读，缓存只影响「越权目录」这条提示。
+   */
+  private reservedDeps: readonly string[] | undefined;
   /** 每次收集调用一份作用域（listRelPaths 写、unitIdOf 读）：绝不放实例字段，否则并发两路互相覆盖 */
   private readonly scope = new AsyncLocalStorage<CollectScope>();
   /**
@@ -120,6 +150,11 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     this.env = options.env ?? process.env;
   }
 
+  /** 区域对应的门面：osHome = 系统主目录门面；dshHome = 宿主 $DSH_HOME 门面（恒存在） */
+  private facadeOf(ctx: HostContext, root: PluginDataRoot): FileSystemFacade | undefined {
+    return root === 'dshHome' ? ctx.fs : ctx.homeFs;
+  }
+
   /** 本分区可收集区域（内置 + 自述声明） */
   private async allowedEntries(ctx: HostContext): Promise<readonly PluginDataEntry[]> {
     const sources = await this.allSources(ctx);
@@ -128,15 +163,68 @@ export class PluginDataAdapter extends FileCollectionAdapter {
 
   private async allSources(ctx: HostContext): Promise<readonly PluginDataSource[]> {
     const declared = await this.declaredSources(ctx);
-    return [...this.builtin, ...declared];
+    const reserved = await this.reservedSources(ctx);
+    return [...this.builtin, ...declared, ...reserved];
+  }
+
+  /**
+   * C 的读取侧：`$DSH_HOME/plugin-data/<pkg>/` = 磁盘上存在 ∩ 本 profile `dependencies`。
+   *
+   * 白名单取本 profile 装的 `package.json`（`$DSH_HOME` 是全局的，而安装是 per-profile，
+   * 用别的 profile 的清单会漏收或越权收）；逐个 `exists` 比列举更稳 —— 不受 pnpm 布局与链接
+   * 影响，也不遍历 `node_modules`（计划 D4）。目录不存在 = 空，DSH 未落地也不阻塞。
+   */
+  private async reservedSources(ctx: HostContext): Promise<PluginDataSource[]> {
+    const deps = await readProfileDependencies(ctx);
+    const present: string[] = [];
+    for (const name of deps) {
+      if (await ctx.fs.exists('plugin-data/' + name)) present.push(name);
+    }
+    this.reservedDeps = deps;
+    return reservedRootSources(present);
+  }
+
+  /**
+   * 预留根的诚实面：「磁盘上有、白名单没有」与「超过读取上限」必须在导出告警里可见，
+   * 否则这部分数据既没收进包、也不会出现在任何清单里（审计 AU-3 的形状）。
+   */
+  private async reservedWarnings(ctx: HostContext): Promise<string[]> {
+    const warnings: string[] = [];
+    const deps = this.reservedDeps ?? [];
+    let listing: string[];
+    try {
+      listing = await ctx.fs.listRecursive('plugin-data');
+    } catch {
+      return warnings; // 目录不存在 / 读不出：没有可报告的越权目录
+    }
+    if (listing.length > RESERVED_ROOT_MAX_ENTRIES) {
+      warnings.push(engineMsg('adapter.pluginDataReservedTruncated', { count: String(RESERVED_ROOT_MAX_ENTRIES) }));
+    }
+    const known = new Set(deps);
+    const unknown = new Set<string>();
+    for (const rel of listing.slice(0, RESERVED_ROOT_MAX_ENTRIES)) {
+      if (rel === '' || rel.includes('../')) continue;
+      // listRecursive 返回的是相对门面根的路径（含首段目录名），先剥掉它再取包名
+      const inner = rel.startsWith('plugin-data/') ? rel.slice('plugin-data/'.length) : rel;
+      if (inner === '') continue;
+      const seg = inner.split('/');
+      const name = seg[0]?.startsWith('@') === true ? seg[0] + '/' + (seg[1] ?? '') : (seg[0] ?? '');
+      if (name === '' || name.endsWith('/') || known.has(name)) continue;
+      unknown.add(name);
+    }
+    const names = [...unknown].slice(0, 10);
+    for (const name of names) {
+      warnings.push(engineMsg('adapter.pluginDataReservedUnknownPackage', { name }));
+    }
+    return warnings;
   }
 
   /**
    * 已安装插件的自述声明（dsh.dataDirs）—— 本方法只做**缓存**，扫描实现见 plugin-data-declared.ts。
    *
-   * 为什么缓存必须带 ctx 键（homeDir + profile）：DSH 的插件装在 \`profiles/<profile>/node_modules\`
-   * 下（pnpm 隔离布局），而「这台机器装了某插件」不代表另一台装了 —— 缓存若按实例共享，
-   * 导入到「没装该插件」的目标机时会拿源机的声明去放行写入，白名单就变成「谁先导入谁说了算」。
+   * 与内置来源的重叠在这里一次性消解（`resolveDeclaredOverlaps`）：内置可收集区域覆盖声明区域、
+   * 内置 cache 区域不覆盖（cache 不参与收集，覆盖会让声明的 config 区域凭空消失）。
+   * 被覆盖的包名进 `shadowed`，收集期如实报码（否则用户会以为「这插件没声明过」）。
    */
   private async declaredSources(ctx: HostContext): Promise<PluginDataSource[]> {
     const now = Date.now();
@@ -148,27 +236,102 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     ) {
       return this.declaredMemo.sources;
     }
-    const out = await scanDeclaredDataSources(ctx);
-    this.declaredMemo = { key: memoKey, at: now, sources: out };
+    const scanned = await scanDeclaredDataSources(ctx);
+    const prefix = dshHomePrefixInOsHome(osHomeDirOf(ctx), ctx.homeDir);
+    const resolved = resolveDeclaredOverlaps(this.builtin, scanned, prefix);
+    this.declaredMemo = {
+      key: memoKey, at: now, sources: resolved.kept,
+      shadowed: resolved.shadowed.map((s) => ({ name: s.pkg, path: s.path })),
+    };
+    return resolved.kept;
+  }
+
+  /**
+   * storages/ 的顶层枚举告警（审计 AU-6）。
+   *
+   * 为什么必须有：storages/ 整片被 extras 认领，而本来源只声明了其中 5 条 —— 其余条目
+   * （如 mcp_connector.json.bak-*）若不报，就谁也导不出、用户也看不见（静默丢弃）。
+   * 三条规则：读到的白名单外条目 → storagesUncovered（只列名字）；*.lock → storagesSkipped；
+   * 读不出的目录 → dirsUnreadable（连名字都没读到，不计入 uncovered）。
+   * 宿主没实现 listRecursiveDetailed 时静默返回：不猜、不假装是空目录。
+   */
+  private async storagesWarnings(ctx: HostContext): Promise<string[]> {
+    const listing = ctx.fs.listRecursiveDetailed;
+    if (listing === undefined) return [];
+    let result;
+    try {
+      result = await listing.call(ctx.fs, 'storages');
+    } catch (error) {
+      return [engineMsg('adapter.storagesUnreadable', { code: codeOf(error) })];
+    }
+    const out: string[] = [];
+    const prefix = 'storages/';
+    const entries = result.paths.filter((path) => path.startsWith(prefix));
+    const unreadable = result.unreadableDirs.filter((path) => path === prefix.slice(0, -1) || path.startsWith(prefix));
+    const sources = await this.allSources(ctx);
+    const declared = new Set<string>();
+    for (const source of sources) {
+      for (const area of source.areas) {
+        if (area.root !== 'dshHome' || !area.relPath.startsWith(prefix)) continue;
+        declared.add(area.relPath.slice(prefix.length).split('/')[0] ?? '');
+      }
+    }
+    const uncovered = new Set<string>();
+    const locks = new Set<string>();
+    for (const path of entries) {
+      const top = path.slice(prefix.length).split('/')[0] ?? '';
+      if (top === '' || declared.has(top)) continue;
+      if (top.startsWith('session_projcache')) continue;
+      if (top.endsWith('.lock')) { locks.add(top); continue; }
+      uncovered.add(top);
+    }
+    if (entries.length > STORAGES_LISTING_MAX_ENTRIES) {
+      out.push(engineMsg('adapter.storagesListingTruncated', {
+        count: String(entries.length),
+        limit: String(STORAGES_LISTING_MAX_ENTRIES),
+      }));
+    }
+    if (uncovered.size > 0) {
+      const names = [...uncovered].sort();
+      out.push(engineMsg('adapter.storagesUncovered', {
+        count: String(names.length),
+        sample: names.slice(0, MAX_LISTED_PATHS).join(', '),
+      }));
+    }
+    if (locks.size > 0) {
+      const names = [...locks].sort();
+      out.push(engineMsg('adapter.storagesSkipped', {
+        count: String(names.length),
+        sample: names.slice(0, MAX_LISTED_PATHS).join(', '),
+      }));
+    }
+    if (unreadable.length > 0) {
+      out.push(engineMsg('adapter.dirsUnreadable', {
+        type: 'storages',
+        count: String(unreadable.length),
+        detail: unreadable.slice(0, MAX_LISTED_PATHS).join(', '),
+      }));
+    }
     return out;
   }
 
   /**
    * 区域是否被环境变量覆盖（覆盖 → 返回变量名；未覆盖 / 未声明 → null）。
    *
-   * 判定口径：变量**存在且解析结果与默认位置不同**才算覆盖 —— 仅仅 \`DSH_WE_DATA_DIR=~/.dsh-wallpaper-engine\`
+   * 判定口径：变量**存在且解析结果与默认位置不同**才算覆盖 —— 仅仅 `DSH_WE_DATA_DIR=~/.dsh-wallpaper-engine`
    * 这种「设成同一个值」的写法不该让区域凭空消失（那会让用户以为「没有数据」）。
-   * 解析只做 \`~\` 展开与分隔符归一（不做 realpath：不读盘、不猜）。
+   * 解析只做 `~` 展开与分隔符归一（不做 realpath：不读盘、不猜）。
    */
   private envOverrideOf(ctx: HostContext, area: PluginDataArea): string | null {
     for (const name of area.envOverrides ?? []) {
       const raw = this.env[name];
       if (raw === undefined || raw.trim() === '') continue;
       const normalized = raw.trim().replace(/\\/g, '/').replace(/\/+$/, '');
-      // 默认位置以**系统 home** 为根（本分区的根；见 core/backup.ts 的 OS_HOME_FILE_SECTIONS）
-      const home = osHomeDirOf(ctx).replace(/\\/g, '/').replace(/\/+$/, '');
-      const expanded = normalized.startsWith('~/') ? home + normalized.slice(1) : normalized;
-      const defaultAbs = home + '/' + area.relPath;
+      // 默认位置以该区域的根为基准：osHome = 系统主目录，dshHome = $DSH_HOME
+      const base = (area.root === 'dshHome' ? ctx.homeDir : osHomeDirOf(ctx))
+        .replace(/\\/g, '/').replace(/\/+$/, '');
+      const expanded = normalized.startsWith('~/') ? base + normalized.slice(1) : normalized;
+      const defaultAbs = base + '/' + area.relPath;
       if (expanded !== defaultAbs) return name;
     }
     return null;
@@ -203,44 +366,70 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   }
 
   /**
-   * 清单枚举 = 来源注册表的区域（覆写基类的目录递归；baseDir='' 时基类实现会递归**整个 home**）。
+   * 清单枚举 = 来源注册表的区域（覆写基类的目录递归；baseDir='' 时基类实现会递归**整个根**）。
    *
    * **必须覆写**：home 根上递归会遍历 profiles/ sessions/ attachments/ 等全部内容（本机实测
    * 4000+ 文件 / 数百 MB），既慢又会把无关目录当成该分区的「可勾选单元」。
    */
   protected override async listRelPaths(ctx: HostContext): Promise<RecursiveListing> {
-    // 本分区的根是**系统 home**（~/.dsh-wallpaper-engine、~/.mnemon …），不是 $DSH_HOME ——
-    // 内容 I/O 一律走 homeFs；宿主没提供就什么都不收集，并如实报码（绝不退回 $DSH_HOME 去读错位置）。
-    const homeFs = ctx.homeFs;
     // 作用域按调用持有（审计 P2-7）：没人包住本次调用时（直接调 listRelPaths 的测试）退化成丢弃用的空壳，
     // 绝不写回实例字段 —— 那正是并发串台的根因。
     const scope: CollectScope = this.scope.getStore() ?? { warnings: [] };
-    if (homeFs === undefined) {
-      scope.entries = [];
-      scope.warnings = [engineMsg('adapter.pluginDataNoOsHome')];
-      return PluginDataAdapter.emptyListing();
-    }
     const entries = await this.allowedEntries(ctx);
     scope.entries = entries;
+    const sources = await this.allSources(ctx);
+    const holes = cacheHolesOf(sources);
     const warnings: string[] = [];
     const paths: string[] = [];
     const listing = PluginDataAdapter.emptyListing();
+    let noHomeWarned = false;
+    let sensitiveSkipped = 0;
+    let sensitiveSample = '';
+    let unreadableAreas = 0;
+    for (const w of await this.reservedWarnings(ctx)) warnings.push(w);
+    for (const w of await this.storagesWarnings(ctx)) warnings.push(w);
+    const unreadableSample: string[] = [];
+    for (const shadowed of (this.declaredMemo?.shadowed ?? []).slice(0, MAX_LISTED_PATHS)) {
+      warnings.push(engineMsg('adapter.pluginDataDeclaredShadowed', { name: shadowed.name, path: shadowed.path }));
+    }
     for (const entry of entries) {
-      const rel = entry.area.relPath;
-      const env = this.envOverrideOf(ctx, entry.area);
+      const { area } = entry;
+      const facade = this.facadeOf(ctx, area.root);
+      if (facade === undefined) {
+        // 旧宿主没有系统 home 门面：osHome 区域整块不可读（dshHome 走 ctx.fs，不受影响）
+        if (!noHomeWarned) {
+          warnings.push(engineMsg('adapter.pluginDataNoOsHome'));
+          noHomeWarned = true;
+        }
+        continue;
+      }
+      const rel = area.relPath;
+      const env = this.envOverrideOf(ctx, area);
       if (env !== null) {
         warnings.push(engineMsg('adapter.pluginDataEnvOverridden', { path: rel, env }));
         continue;
       }
-      if (await this.isRegularFile(homeFs, rel)) {
-        paths.push(rel);
+      if (isUnderCacheHole(area.root, rel, holes)) continue;
+      if (await this.isRegularFile(facade, rel)) {
+        if (this.isSensitiveRef(rel)) {
+          sensitiveSkipped += 1;
+          if (sensitiveSample === '') sensitiveSample = rel;
+          continue;
+        }
+        const ref = encodeRootRef(area.root, rel);
+        if (ref !== null) paths.push(ref);
         continue;
       }
       let sub: RecursiveListing;
       try {
-        sub = await listFilesDetailed(homeFs, rel);
-      } catch {
-        // 目录不存在 / 读不到 → 视为无内容（存在的空目录与缺失在这里同义：都没有文件可带）
+        sub = await listFilesDetailed(facade, rel);
+      } catch (err) {
+        // 区域目录存在但读不出：**不得静默当空**（那会让「清单完整」变成假象）
+        unreadableAreas += 1;
+        if (unreadableSample.length < MAX_LISTED_PATHS) {
+          unreadableSample.push(rel);
+          warnings.push(engineMsg('adapter.pluginDataListingUnavailable', { path: rel, code: codeOf(err) }));
+        }
         continue;
       }
       listing.skippedLinks.push(...sub.skippedLinks);
@@ -248,60 +437,69 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       listing.unreadableDirs.push(...sub.unreadableDirs);
       listing.followedLinks += sub.followedLinks;
       for (const p of sub.paths) {
-        if (isExcludedRel(entry.area, p)) continue;
-        paths.push(p);
+        if (isExcludedRel(area, p)) continue;
+        if (isUnderCacheHole(area.root, p, holes)) continue;
+        if (this.isSensitiveRef(p)) {
+          sensitiveSkipped += 1;
+          if (sensitiveSample === '') sensitiveSample = p;
+          continue;
+        }
+        const ref = encodeRootRef(area.root, p);
+        if (ref !== null) paths.push(ref);
       }
-    }
-    // 凭据文件永不进第三方数据分区（审计 P2-1 P0）：分区根是系统主目录，来源含插件自述声明，
-    // 声明 `.dsh` 就会把 ~/.dsh/.credentials.yaml 当配置带走 —— 收集侧先剔一次（打包侧还有同判据的兜底）。
-    const kept: string[] = [];
-    let sensitiveSkipped = 0;
-    let sensitiveSample = '';
-    for (const p of paths) {
-      if (!isSensitiveHomeRel(p)) {
-        kept.push(p);
-        continue;
-      }
-      sensitiveSkipped += 1;
-      if (sensitiveSample === '') sensitiveSample = p;
     }
     if (sensitiveSkipped > 0) {
       warnings.push(engineMsg('adapter.pluginDataSensitiveSkipped', {
         count: String(sensitiveSkipped), sample: sensitiveSample,
       }));
     }
-    listing.paths = kept;
+    listing.paths = paths;
     scope.warnings = warnings;
     return listing;
   }
 
   /**
-   * 单元 = 区域（最长前缀归属）。
-   *
-   * 用「本轮清单写入的区域表」而不是重新解析：listRelPaths 与本函数在同一次 collect 里成对调用，
-   * 重算会让两次解析结果不一致时出现「单元 id 不在清单里」（选择器勾不上）。测试/异常路径下
-   * \`active\` 可能是 undefined（例如直接调 listUnits），此时退回**内置来源**的最长前缀 —— 与清单口径同源。
+   * 敏感文件判据：路径形态（`.credentials.yaml` / `~/.ssh/...`）**或**文件名形态（`id_rsa`、
+   * `secrets.json`、`*.pem`）。两道都必须有 —— 声明 `.dsh` 时靠前者，声明 `.ssh` / 某个包目录时
+   * 靠后者（`<pkg>/id_rsa` 路径形态并不敏感）。
    */
-  protected override unitIdOf(relativePath: string): string {
-    // 区域表取自**本次调用**的作用域（AsyncLocalStorage）⇒ 并发两路各读各的（审计 P2-7）；
-    // 收集结束后才调用的 listUnits 由覆写先铺好作用域，仍走这一处判定。
-    const entries = this.scope.getStore()?.entries ?? areasForSection(this.builtin, this.id);
-    const hit = areaOfPath(entries, normalizePath(relativePath));
-    return hit === null ? normalizePath(relativePath) : hit.area.relPath;
+  private isSensitiveRef(rel: string): boolean {
+    if (isSensitiveHomeRel(rel) || isSensitiveFileName(rel)) return true;
+    const base = rel.slice(rel.lastIndexOf('/') + 1).toLowerCase();
+    return EXTRA_SENSITIVE_BASENAMES.includes(base);
   }
 
   /**
-   * 读一个成员文件：**换根到系统 home 门面**（基类的其余逻辑 —— 体积、哈希、字节闸门 —— 一字不动）。
+   * 单元 = 区域（按根 + 最长前缀归属）。
    *
-   * 能走到这里说明 listRelPaths 产出过条目（缺门面时它不产出任何路径），因此缺门面即**抛错**，
+   * 用「本轮清单写入的区域表」而不是重新解析：listRelPaths 与本函数在同一次 collect 里成对调用，
+   * 重算会让两次解析结果不一致时出现「单元 id 不在清单里」（选择器勾不上）。测试/异常路径下
+   * 作用域可能没有区域表（例如直接调 listUnits），此时退回**内置来源**的最长前缀 —— 与清单口径同源。
+   */
+  protected override unitIdOf(relativePath: string): string {
+    const entries = this.scope.getStore()?.entries ?? areasForSection(this.builtin, this.id);
+    const decoded = splitRootRef(relativePath);
+    if (decoded === null) return normalizePath(relativePath);
+    const hit = areaOfPath(entries, decoded.root, decoded.rel);
+    if (hit === null) return relativePath;
+    const id = areaKey(hit.area.root, hit.area.relPath);
+    return id === null ? relativePath : id;
+  }
+
+  /**
+   * 读一个成员文件：**按根换门面**（基类的其余逻辑 —— 体积、哈希、字节闸门 —— 一字不动）。
+   *
+   * 能走到这里说明 listRelPaths 产出过条目，因此解不出根 / 缺门面即**抛错**，
    * 不再造一个「空文件」出来（那会把缺通道伪装成空内容）。
    */
   protected override async readMember(
     ctx: HostContext, rel: string, mode: 'content' | 'size', statTimes?: Map<string, number>,
   ): Promise<{ data: Uint8Array; sizeBytes: number; contentHash: string }> {
-    const homeFs = ctx.homeFs;
-    if (homeFs === undefined) throw new Error(engineMsg('adapter.pluginDataNoOsHome'));
-    return super.readMember({ ...ctx, fs: homeFs }, rel, mode, statTimes);
+    const decoded = splitRootRef(rel);
+    if (decoded === null) throw new Error(engineMsg('adapter.pluginDataPathNotAllowed', { path: rel }));
+    const facade = this.facadeOf(ctx, decoded.root);
+    if (facade === undefined) throw new Error(engineMsg('adapter.pluginDataNoOsHome'));
+    return super.readMember({ ...ctx, fs: facade }, decoded.rel, mode, statTimes);
   }
 
   override async export(ctx: HostContext, options: ExportOptions): Promise<ExportSection<FilesSection>> {
@@ -337,60 +535,244 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     return this.scope.run({ entries, warnings: [] }, () => super.listUnits(section));
   }
 
+  /** 导入目标是否「存在但读不出」（按根 + 目录记忆化；只在白名单已通过后调用） */
+  private async targetUnreadable(
+    ctx: HostContext,
+    root: PluginDataRoot,
+    rel: string,
+    memo: Map<string, string | null>,
+  ): Promise<string | null> {
+    const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+    if (dir === '') return null;
+    const key = root + '|' + dir;
+    const cached = memo.get(key);
+    if (cached !== undefined) return cached;
+    const facade = this.facadeOf(ctx, root);
+    if (facade === undefined) {
+      memo.set(key, null);
+      return null;
+    }
+    // null = 可读（含「不存在」：不存在允许创建）；字符串 = 读不出的错误码
+    let code: string | null = null;
+    try {
+      if (await facade.exists(dir)) {
+        try {
+          await listFilesDetailed(facade, dir);
+        } catch (err) {
+          code = codeOf(err);
+        }
+      }
+    } catch (err) {
+      // exists 本身抛错 = 状态不确定；按「读不出」处理（宁可跳过也不盲写）
+      code = codeOf(err);
+    }
+    memo.set(key, code);
+    return code;
+  }
+
   /**
    * 导入分析 + **写入路径白名单**（本分区唯一的越界防线）。
    *
-   * 判据：路径必须是本机可解析的某个区域（内置来源，或已安装插件的自述声明）之下，且未被该区域
-   * 的 excludeRel 排除。不满足 → Error（计划里可见、执行期不写），绝不「尽力而为」地写出去。
+   * 判据：路径必须是本机可解析的某个区域（内置来源，或已安装插件的自述声明）之下、按 `(root, rel)`
+   * 精确匹配，且未被该区域的 excludeRel 排除、不在 cache 洞里、不是敏感文件。
+   * 不满足 → Error（计划里可见、执行期不写），绝不「尽力而为」地写出去。
+   *
+   * 三格决策（§3.4）：目标不存在 → 允许创建并写入；存在且目录可读 → 正常写；
+   * 存在但目录读不出 → 该项 Skip（`adapter.pluginDataTargetUnreadable`），其余照写。
+   * 判定不依赖任何导出期状态 —— 跨机恢复时本进程没有「上次列过什么」，白名单必须能独立重算。
    */
   override async analyzeImport(data: FilesSection, ctx: ImportContext): Promise<PlanItem[]> {
-    // 宿主没有系统 home 门面（旧宿主）→ 白名单为空 + 目标读也换不了根：**全部拒绝**并说明原因。
-    // 绝不退回 $DSH_HOME 的 ctx.fs 去比对/写入（那会落到错误位置）。
-    const homeFs = ctx.target.homeFs;
-    const entries = homeFs === undefined ? [] : await this.allowedEntries(ctx.target);
-    // 用**本机**白名单表铺作用域：基类逐文件调 unitIdOf 时就有确定口径。
-    // 旧代码读的是实例上「上次导出的残留区域表」，并发或首次导入时直接错位（审计 P2-7）；
-    // 而且被放行的路径必然落在某个本机区域内，区域 id 与导入后 listUnits 的口径一致。
-    const items = await this.scope.run(
-      { entries, warnings: [] },
-      () => super.analyzeImport(
-        data,
-        homeFs === undefined ? ctx : { ...ctx, target: { ...ctx.target, fs: homeFs } },
-      ),
-    );
-    return items.map((item) => {
-      const ref = item.target?.ref;
-      if (ref === undefined) return item;
-      const rel = normalizeHomeRel(ref);
-      if (rel !== null && areaOfPath(entries, rel) !== null && !isSensitiveHomeRel(rel)) return item;
-      return {
-        id: item.id,
-        ...(item.unitId !== undefined ? { unitId: item.unitId } : {}),
-        kind: 'Error',
-        adapter: this.id,
-        description: engineMsg(
-          homeFs === undefined ? 'adapter.pluginDataNoOsHome' : 'adapter.pluginDataPathNotAllowed',
-          { path: ref },
-        ),
-        severity: 'error',
-      };
+    const target = ctx.target;
+    const entries = await this.allowedEntries(target);
+    const sources = await this.allSources(target);
+    const holes = cacheHolesOf(sources);
+    const memo = new Map<string, string | null>();
+    // 用**本机**白名单表铺作用域：unitIdOf 在这里按 (根, 相对路径) 归区域，不读实例字段（审计 P2-7）。
+    return this.scope.run({ entries, warnings: [] }, async () => {
+      const out: PlanItem[] = [];
+      for (const file of data.files) {
+        const ref = file.relativePath;
+        const id = `${this.id}:${ref}`;
+        const unitId = `${this.id}:${this.unitIdOf(ref)}`;
+        const fail = (description: string): PlanItem => ({
+          id, unitId, kind: 'Error', adapter: this.id, description, severity: 'error',
+        });
+        const decoded = splitRootRef(ref);
+        if (decoded === null) {
+          out.push(fail(engineMsg('adapter.pluginDataPathNotAllowed', { path: ref })));
+          continue;
+        }
+        const facade = this.facadeOf(target, decoded.root);
+        // 旧宿主没有系统 home 门面：osHome 目标一律拒绝并说明（dshHome 走 ctx.fs，不受影响）
+        if (facade === undefined) {
+          out.push(fail(engineMsg('adapter.pluginDataNoOsHome')));
+          continue;
+        }
+        const area = areaOfPath(entries, decoded.root, decoded.rel);
+        if (
+          area === null
+          || isExcludedRel(area.area, decoded.rel)
+          || isUnderCacheHole(decoded.root, decoded.rel, holes)
+          || this.isSensitiveRef(decoded.rel)
+          || (decoded.root === 'dshHome' && isReservedInternalRel(normalizePath(decoded.rel)))
+        ) {
+          out.push(fail(engineMsg('adapter.pluginDataPathNotAllowed', { path: ref })));
+          continue;
+        }
+        // 三格决策的第一格：目标目录存在但读不出 → 该项 Skip（其余照写）
+        const unreadable = await this.targetUnreadable(target, decoded.root, decoded.rel, memo);
+        if (unreadable !== null) {
+          out.push({
+            id, unitId, kind: 'Skip', adapter: this.id,
+            description: engineMsg('adapter.pluginDataTargetUnreadable', { path: ref, code: unreadable }),
+            severity: 'warning',
+            // 带 target：Skip 永不写目标（planItemWritesTarget 对 Skip 恒 false），但缺口视图要靠
+            // target.ref 才能把这条「目录读不出、没写」变成可点击的 importGaps 行。
+            target: { adapter: this.id, ref },
+          });
+          continue;
+        }
+        const verdict = await this.decide(facade, decoded.rel, ref, file.contentHash, ctx);
+        out.push({
+          id, unitId, kind: verdict.kind, adapter: this.id,
+          description: verdict.description,
+          severity: verdict.kind === 'Error' ? 'error' : verdict.kind === 'Conflict' ? 'warning' : 'info',
+          ...(verdict.kind === 'Skip' ? {} : { target: { adapter: this.id, ref } }),
+        });
+      }
+      return out;
     });
+  }
+
+  /**
+   * 一条包内条目的本机比对结论（Create / Skip / Conflict / Error）。
+   *
+   * 为什么不用基类 \`analyzeImport\` 逐条判定（2026-11 E2E 实测）：基类把 \`relativePath\` 当「本机根内
+   * 相对路径」直接喂给 \`ctx.target.fs\`，而本分区的包内身份是**带根**的（dshHome 以 \`@$/\` 为前缀）——
+   * 把编码后的 ref 交给基类，读盘必然 ENOENT，所有条目都被判成 Create，目标机既有文件因此**不会**
+   * 被判冲突，一次导入就静默覆盖。所以这里按 (root, rel) 自己换门面判定，其余语义与基类逐条对齐：
+   * 读不出只放行 ENOENT → Create，其余 errno → Error（「读不出」≠「不存在」）。
+   */
+  private async decide(
+    facade: FileSystemFacade,
+    rel: string,
+    ref: string,
+    importedHash: string,
+    ctx: ImportContext,
+  ): Promise<{ kind: 'Create' | 'Skip' | 'Conflict' | 'Error'; description: string }> {
+    const msg = ctx.msg;
+    const external = ctx.externalEntries?.get(ref);
+    let local: Uint8Array | null = null;
+    try {
+      if (external !== undefined) {
+        const size = facade.statSize === undefined ? null : await facade.statSize(rel);
+        if (size === null) {
+          local = await facade.readFile(rel);
+          if (local.byteLength !== external.size) {
+            return { kind: 'Conflict', description: msg('adapter.fileDiff', { path: rel }) };
+          }
+        } else if (size !== external.size) {
+          // 体积已不等 ⇒ 判冲突，不必再读一份全量内容（同基类旁路分支的短路）
+          return { kind: 'Conflict', description: msg('adapter.fileDiff', { path: rel }) };
+        } else if (external.size > EXTERNAL_ENTRY_THRESHOLD) {
+          // 体积相等且超大：门面没有流式哈希口，整读会把峰值拉回条目大小 ⇒ 保守判冲突
+          // （冲突不默认覆盖，用户仍可逐项选「用导入覆盖」），绝不静默覆盖。
+          return { kind: 'Conflict', description: msg('adapter.fileDiff', { path: rel }) };
+        }
+      }
+      if (local === null) local = await facade.readFile(rel);
+    } catch (error) {
+      if (isENOENT(error)) {
+        return { kind: 'Create', description: msg('adapter.fileCreate', { type: this.displayName, path: rel }) };
+      }
+      return {
+        kind: 'Error',
+        description: msg('adapter.fileUnreadable', { type: this.displayName, path: rel, code: errnoCodeOf(error) ?? 'EIO' }),
+      };
+    }
+    if (sha256Hex(local) === importedHash) {
+      return { kind: 'Skip', description: msg('adapter.fileSame', { path: rel }) };
+    }
+    return { kind: 'Conflict', description: msg('adapter.fileDiff', { path: rel }) };
   }
 
   /** 应用前再查一遍白名单（纵深防御：plan 可能来自消费者手工构造/缓存反序列化） */
   override async applyItem(item: PlanItem, ctx: ImportContext): Promise<ApplyResult> {
-    const homeFs = ctx.target.homeFs;
-    if (homeFs === undefined) {
+    const target = item.target;
+    const ref = target?.ref;
+    if (target === undefined || ref === undefined) return super.applyItem(item, ctx);
+    const decoded = splitRootRef(ref);
+    if (decoded === null) {
+      return { ok: false, message: engineMsg('adapter.pluginDataPathNotAllowed', { path: ref }) };
+    }
+    const facade = this.facadeOf(ctx.target, decoded.root);
+    if (facade === undefined) {
       return { ok: false, message: engineMsg('adapter.pluginDataNoOsHome') };
     }
-    const ref = item.target?.ref;
-    if (ref !== undefined) {
-      const rel = normalizeHomeRel(ref);
-      const entries = await this.allowedEntries(ctx.target);
-      if (rel === null || areaOfPath(entries, rel) === null || isSensitiveHomeRel(rel)) {
-        return { ok: false, message: engineMsg('adapter.pluginDataPathNotAllowed', { path: ref }) };
-      }
+    const entries = await this.allowedEntries(ctx.target);
+    const sources = await this.allSources(ctx.target);
+    const area = areaOfPath(entries, decoded.root, decoded.rel);
+    if (
+      area === null
+      || isExcludedRel(area.area, decoded.rel)
+      || isUnderCacheHole(decoded.root, decoded.rel, cacheHolesOf(sources))
+      // AU-8：与 analyzeImport 同口径的纵深防御 —— dshHome 根的保留内部路径（sessions/ 等）
+      // 由 DSH 自己维护，即便有人手工构造 plan 也不许经本分区写回。
+      || (decoded.root === 'dshHome' && isReservedInternalRel(normalizePath(decoded.rel)))
+      || this.isSensitiveRef(decoded.rel)
+    ) {
+      return { ok: false, message: engineMsg('adapter.pluginDataPathNotAllowed', { path: ref }) };
     }
-    return super.applyItem(item, { ...ctx, target: { ...ctx.target, fs: homeFs } });
+    // 换门面 + 换回根内相对路径：基类的写入/比对逻辑一字不动。
+    // 分区载荷里的 relativePath 是**带根**的包内身份（`@$/` 前缀），而基类按 ref 在 files 里查表，
+    // 所以这里给它一份「只把这一个条目改写成根内相对路径」的临时视图。
+    const section = ctx.sections.get(this.id) as FilesSection | undefined;
+    const sections = new Map(ctx.sections);
+    if (section !== undefined) {
+      sections.set(this.id, {
+        ...section,
+        files: section.files.map((f) => (f.relativePath === ref ? { ...f, relativePath: decoded.rel } : f)),
+      });
+    }
+    // AU-1：外部大条目的旁路表键是**包内身份**（带根前缀），基类按「根内相对路径」查表 ⇒
+    // 这里把这一条重映射过去；否则基类取不到临时文件，会把空的 file.data 写成 0 字节文件
+    // 还报 ok:true（>64 MiB 的条目必然命中）。只搬这一个键，其余条目原样保留。
+    let externalEntries = ctx.externalEntries;
+    const externalEntry = ctx.externalEntries?.get(ref);
+    if (ctx.externalEntries !== undefined && externalEntry !== undefined) {
+      const remapped = new Map(ctx.externalEntries);
+      remapped.delete(ref);
+      remapped.set(decoded.rel, externalEntry);
+      externalEntries = remapped;
+    }
+    // 基类的大条目复制走 `osHomeDir`（它不看门面）：dshHome 根的条目必须把该根指回 $DSH_HOME，
+    // 否则会复制到系统 home 下的同名路径。
+    const osHomeDir = decoded.root === 'dshHome' ? ctx.target.homeDir : ctx.target.osHomeDir;
+    return super.applyItem(
+      { ...item, target: { ...target, adapter: target.adapter ?? this.id, ref: decoded.rel } },
+      { ...ctx, sections, externalEntries, target: { ...ctx.target, fs: facade, osHomeDir } },
+    );
   }
+}
+
+/**
+ * 插件自有区域里的「整文件即秘密」补充名单（共享黑名单只覆盖 DSH 自己的形状）。
+ *
+ * 第三方插件常把私钥 / 访问令牌直接落在数据目录里（`id_rsa`、`token.json`），
+ * 它们不属于任何分区的敏感路径清单，但同样绝不能进包 —— 按 basename 判定，防子目录绕过。
+ */
+const EXTRA_SENSITIVE_BASENAMES: readonly string[] = [
+  'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'token.json', 'tokens.json',
+  'credentials.json', '.netrc', '.npmrc', '.pypirc',
+];
+/** storages/ 顶层枚举的展示上限（超限只截提示里的名字，uncovered 计数仍精确） */
+const STORAGES_LISTING_MAX_ENTRIES = 500;
+
+/** 从任意异常里取一个可展示的错误码（errno code 优先，其次 message；绝不吞成空串） */
+function codeOf(err: unknown): string {
+  if (err instanceof Error) {
+    const code = (err as { code?: unknown }).code;
+    return typeof code === 'string' && code !== '' ? code : err.message;
+  }
+  return String(err);
 }

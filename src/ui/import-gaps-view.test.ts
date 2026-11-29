@@ -60,6 +60,9 @@ const corpus: PlanItem[] = [
   item({ id: 'd:dependency', kind: 'MissingDependency', adapter: 'plugins', severity: 'warning', label: 'pnpm' }),
   // 6) profile 内文件：随包走但不随迁移生效
   item({ id: 'c:profile', kind: 'Create', adapter: 'settings', target: { adapter: 'settings', ref: 'profiles/default/settings.yaml', file: 'profiles/default/settings.yaml' } }),
+  // 5b) 第三方插件数据目标读不出（§3.4 三格表第三格）：带 ref → 出缺口；缺 ref → 不出
+  item({ id: 'pd:unreadable', kind: 'Skip', adapter: 'pluginData', severity: 'warning', target: { adapter: 'pluginData', ref: 'dshHome/plugin-data/db.json' } }),
+  item({ id: 'pd:noref', kind: 'Skip', adapter: 'pluginData', severity: 'warning' }),
 ]
 
 function sequenceOf(items: { kind: string; code: string }[]): string[] {

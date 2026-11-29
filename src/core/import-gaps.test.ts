@@ -217,3 +217,39 @@ test('空输入：三组全空，isEmptyGaps 为真', () => {
   assert.equal(isEmptyGaps(gaps), true);
   assert.deepEqual(renderGapLines(gaps), []);
 });
+
+test('target-unreadable：pluginData/pluginAssets 的 Skip 出缺口，其余 Skip 与缺 ref 的 Skip 不出（§3.4 三格表）', () => {
+  const gaps = buildImportGaps({
+    // 用 stub msg 钉住字典键（真实字典是否已注册与本用例无关）
+    msg: (key) => key,
+    items: [
+      item({
+        id: 'pluginData:db', kind: 'Skip', adapter: 'pluginData', severity: 'warning',
+        target: { adapter: 'pluginData', ref: 'dshHome/plugin-data/db.json' },
+      }),
+      item({
+        id: 'pluginAssets:img', kind: 'Skip', adapter: 'pluginAssets', severity: 'warning',
+        target: { adapter: 'pluginAssets', ref: 'osHome/plugin-assets/img.bin' },
+      }),
+      // 非 pluginData/pluginAssets 的 Skip（mcp 的计划期跳过）不产缺口
+      item({ id: 'mcp:bar', kind: 'Skip', adapter: 'mcp', target: { adapter: 'mcp', ref: 'mcp/bar' } }),
+      // 该分区但计划项没带 target：没有可显示的路径，报出去只是指不到任何地方的告警
+      item({ id: 'pluginData:noref', kind: 'Skip', adapter: 'pluginData', severity: 'warning' }),
+      // 带 target 但没有 ref（旧形状）：同样不产缺口
+      item({ id: 'pluginData:emptyref', kind: 'Skip', adapter: 'pluginData', target: { adapter: 'pluginData', ref: '' } }),
+    ],
+  });
+
+  const flat = flattenGaps(gaps);
+  assert.deepEqual(flat.map((g) => g.itemId), ['pluginData:db', 'pluginAssets:img'], '只有带 ref 的 pluginData/pluginAssets Skip');
+  for (const gap of flat) {
+    assert.equal(gap.kind, 'skipped');
+    assert.equal(gap.code, 'target-unreadable');
+    assert.equal(gap.severity, 'warning', '可读性未知不是错误：该分区其余照写');
+    assert.equal(gap.text, 'core.gaps.skipped.targetUnreadable', '文案走字典，不在引擎里拼中文');
+    assert.equal(gap.sectionId, gap.itemId?.startsWith('pluginData:') === true ? 'pluginData' : 'pluginAssets');
+  }
+  assert.equal(flat[0]?.path, 'dshHome/plugin-data/db.json', 'path 就用 ref（缺口要能指回目标）');
+  assert.equal(flat[1]?.path, 'osHome/plugin-assets/img.bin');
+  assert.equal(flat.some((g) => g.itemId === 'mcp:bar'), false, 'mcp 的 Skip 仍走原路径（不产缺口）');
+});

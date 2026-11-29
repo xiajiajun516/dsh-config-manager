@@ -24,7 +24,9 @@ import type { FilesSection, Manifest, SectionId } from '../schema/types.ts';
 import { DEFAULT_SENSITIVE_RELS, restoreVaultFiles } from '../security/vault.ts';
 import { applyUnverifiedFileBlocks, unverifiedNoticeText } from '../security/unverified-file-blocks.ts';
 import { UNVERIFIED_FILE_ENTRY_CODE } from '../security/integrity.ts';
-import { createSnapshot, fsForSection, planItemWritesTarget, resolveFileTarget, resolveFileTargetRel } from './backup.ts';
+import {
+  createSnapshot, planItemWritesTarget, resolveFileTarget, resolveFileTargetRel, resolveFileTargetWithFs,
+} from './backup.ts';
 import { isCredentialConfigured } from './credential-status.ts';
 import { rollback } from './rollback.ts';
 import { extrasGapLines, extrasWriteGate, refusalOutcome } from './extras-import-hooks.ts';
@@ -1298,7 +1300,8 @@ export class Analyzer {
     const ref = item.target?.ref;
     if (ref === undefined || ref === '') return null;
     try {
-      return { fs: fsForSection(ctx.target, item.adapter), abs: resolveFileTarget(ctx.target, item.adapter, ref) };
+      const resolved = resolveFileTargetWithFs(ctx.target, item.adapter, ref);
+      return { fs: resolved.fs, abs: resolved.abs };
     } catch {
       return null;
     }

@@ -150,3 +150,14 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **判据**：`push-skip.ts` 的 `skipped` 只有两档 —— `heldConflicted.length === 0 && heldUnlanded.length > 0 ⇒ 'all-unlanded'`，其余（真冲突、混合、纯点名）一律 `'all-conflicted'`。**明细句是准的**：`explainFullyHeld()` 按来源分句，纯点名只出「点名」那句；不准的只有机器码与 headline 档位。
 - **将来怎么办**：要新增会点名的入口（界面「只推选中分区」、#156 的逃生门这类），必须**先**加第三档（如 `all-named`）＋ zh/en 两句文案＋headline 分支，再放开该入口；直接复用 `all-conflicted` 等于把「用户自己选的」说成「需要裁决」。
 - **守卫**：`unlanded-all` 与 `all-unlanded-despite-named` 钉住「纯点名不得被误报成 `all-unlanded`」，`explainFullyHeld` 的分派用例钉住明细句；第三档落地时这三处要一起扩。
+
+## 24. 0.13 无法恢复第三方插件数据（`dsh.dataDirs` 与 `$DSH_HOME` 内的插件数据）
+
+> **类型：有意为之（跨版本兼容的取舍）**。新增的路径形态只在新版被承认；旧版把它们逐条判成「路径不允许」，那批数据因此不落盘。
+
+- **什么时候会遇到**：用新版导出、用 **0.13** 导入一个含 `@$/…`（`$DSH_HOME` 内的插件数据）或 `plugin-data/<包名>/…` 条目的包。反过来（旧版导出、新版导入）没有这条限制。
+- **症状**：落到这些路径上的计划项**逐条判 Error**，报 `adapter.pluginDataPathNotAllowed`（路径不允许），执行期记 `failed` —— **不落盘**，也不触碰目标路径上已有的内容。同一分区里用普通主目录相对路径的条目在 0.13 仍按老规则处理，所以后果是**分区级**：那一批数据不恢复，而不是整包拒收。
+- **不是整包拒收（两处可证）**：Error 项不参与「任一失败即整体回滚」的判定 —— `src/core/analyzer.ts:967` 的 `hardFailed` 显式排除 `item.kind === 'Error'`；它也不会进启动快照/回滚范围 —— `src/core/backup.ts` 的 `planItemWritesTarget` 对 Error 返 `false`。包内其它分区照常导入。
+- **判据**：Error 项直接记 `failed` 且**不调用** `applyItem`（`src/core/analyzer.ts:1328-1331`，注释原文「硬失败项：如实记 failed，不调用 applyItem（也不写目标）」）；`@$` 形态的包内引用在本树有 7 处拒绝点（`src/adapters/plugin-data.ts` 导出读取 `:429`；导入 `analyzeImport` `:532`/`:538`/`:549`、`applyItem` `:636`/`:640`/`:654`，2026-11-29 按实际源码复核）。**旧版那一侧只能以计划记述为据**：跨版本后果写在 `docs/plans/2026-11-29-plugin-data-abc.md` 的 D16 / R17，0.13 的源码不在本工作树（本树是下一版的开发线），本次**未能**现场复跑 0.13 导入。
+- **怎么绕过**：把配置管理器升到与导出侧同一版本再导入；或先只恢复 `pluginData` / `pluginAssets` 之外的分区，插件数据让插件在本机重新生成本地版本。`dsh.dataDirs` 声明与 `$DSH_HOME/plugin-data/<包名>/` 预留根都**不改变**这一点：它们是「识别哪些目录算插件数据」的规则，不是「跨版本解码」。
+

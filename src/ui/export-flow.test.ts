@@ -3,7 +3,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ExportFlow, failedSectionsFromResponse, normalizeExportFileName } from './export-flow.ts';
+import { ExportFlow, failedSectionsFromResponse, normalizeExportFileName, shouldShowCrossVersionHint } from './export-flow.ts';
 import { makeUiT } from './i18n.ts';
 
 const enT = makeUiT('en');
@@ -106,4 +106,37 @@ test('export-flow: normalizeExportFileName 自动补全 .zip（无需手动输�
   assert.equal(normalizeExportFileName('a.ZIP'), 'a.ZIP', '已有 .zip（大小写不敏感）不重复追加');
   assert.equal(normalizeExportFileName('   '), '', '全空白 → 空串（宿主自动命名）');
   assert.equal(normalizeExportFileName(''), '', '空串 → 空串');
+});
+
+test('shouldShowCrossVersionHint: 含 pluginData 分区即提示（不看 counts）', () => {
+  assert.equal(
+    shouldShowCrossVersionHint(makeExportReport({ included: [{ section: 'pluginData', counts: {} }] })),
+    true,
+    '带走了 pluginData 分区但零文件也算 —— 目标机没装插件同样没人认领',
+  );
+  assert.equal(
+    shouldShowCrossVersionHint(makeExportReport({ included: [{ section: 'pluginAssets', counts: { assets: 4 } }] })),
+    true,
+    'pluginAssets 同属第三方插件数据面',
+  );
+});
+
+test('shouldShowCrossVersionHint: 只有普通分区不提示', () => {
+  assert.equal(
+    shouldShowCrossVersionHint(makeExportReport({ included: [{ section: 'settings', counts: { namespaces: 3 } }] })),
+    false,
+    'settings 不依赖目标机的插件安装状态',
+  );
+  assert.equal(shouldShowCrossVersionHint(makeExportReport({ included: [] })), false, '空报告不提示');
+});
+
+test('shouldShowCrossVersionHint: 与 excluded 无关（只看本次真的带走了什么）', () => {
+  assert.equal(
+    shouldShowCrossVersionHint(makeExportReport({
+      included: [{ section: 'pluginData', counts: { files: 1 } }],
+      excluded: ['pluginAssets'],
+    })),
+    true,
+    'pluginData 已带走即提示，excluded 里有 pluginAssets 不改变结论',
+  );
 });

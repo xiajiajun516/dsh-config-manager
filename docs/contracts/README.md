@@ -9,6 +9,7 @@
 | `sync-channel-v1.md` | 同步通道的索引/快照/能力矩阵 |
 | `market-index-v1.md` | 第三方市场仓库 `index.json` 的字段、校验规则与安全边界 |
 | `plugin-data-declaration.md` | 插件通过 `dsh.dataDirs` 自述数据目录的声明格式 |
+| `plugin-data-reserved-root.md` | `$DSH_HOME/plugin-data/<pkg>/` 预留根的目录形状、包名校验、身份与兼容边界（DSH 尚未落地） |
 | `headless-consumption.md` | 无 UI 消费契约：`/core` `/schema` `/client` 导出面与宿主注入要求 |
 | `compat-matrix.md` | DSH 版本兼容矩阵（host 服务 / client 包 / peer / engines）与升级风险 R1–R15、M1–M8 |
 

@@ -613,6 +613,7 @@ export const zh = {
   'core.phase3.resumeMissing': '续跑失败：找不到 active journal {opId}（可能已被恢复面板收敛）',
   'core.phase3.resumeTerminal': '续跑失败：journal {opId} 已处于终态 {state}',
   'core.phase3.resumeWrongType': '续跑失败：journal {opId} 的操作类型是 {actual}，本次要求 {expected}',
+  'core.gaps.skipped.targetUnreadable': '目标位置 {path} 存在但读不出来，本次跳过（该分区其余照写）',
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -1205,6 +1206,7 @@ export const en: Record<keyof typeof zh, string> = {
   'core.phase3.resumeMissing': 'Resume failed: active journal {opId} not found (it may have been settled from the recovery panel)',
   'core.phase3.resumeTerminal': 'Resume failed: journal {opId} is already in terminal state {state}',
   'core.phase3.resumeWrongType': 'Resume failed: journal {opId} has operation type {actual}, expected {expected}',
+  'core.gaps.skipped.targetUnreadable': 'The target {path} exists but cannot be read; skipped this time (the rest of that section is still written)',
 };
 
 /**

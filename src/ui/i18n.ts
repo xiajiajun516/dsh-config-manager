@@ -24,6 +24,7 @@ export const uiZh = {
   'export.excluded': '未包含',
   'export.unknownSection': '未知分区：{id}',
   'export.deviceSpecific': '{label} 为设备相关数据（{portability}），跨设备导入时可能不适用',
+  'export.crossVersionHint': '本次包含第三方插件数据 / 插件资源：目标机没装对应插件时，这些文件不会有插件来认领',
   // 报告
   'report.backupCreated': '备份已创建',
   'report.importComplete': '导入完成',
@@ -621,6 +622,7 @@ export const uiZh = {
   'importGaps.code.unreadableSymlinks': '链接清单读不出：链接结构未知',
   'importGaps.code.unwritable': '结构上不可写（撞键名 / 越界 / 非法名 / 超长）',
   'importGaps.code.writeDenied': '写入被系统拒绝',
+  'importGaps.code.targetUnreadable': '目标位置存在但读不出来，本次跳过',
   'importGaps.counted': '（{count} 项）',
 } as const;
 
@@ -638,6 +640,7 @@ export const uiEn: Record<UiTextKey, string> = {
   'export.excluded': 'Excluded',
   'export.unknownSection': 'Unknown section: {id}',
   'export.deviceSpecific': '{label} is device-specific ({portability}) and may not apply on another machine',
+  'export.crossVersionHint': 'This bundle carries third-party plugin data / assets: without the matching plugin installed on the target, nothing will claim those files',
   'report.backupCreated': 'Backup Created',
   'report.importComplete': 'Import Complete',
   'report.importFailed': 'Import Failed',
@@ -1191,6 +1194,7 @@ export const uiEn: Record<UiTextKey, string> = {
   'importGaps.code.unreadableSymlinks': 'Link manifest unreadable — link structure unknown',
   'importGaps.code.unwritable': 'Structurally unwritable (key clash / outside home / invalid name / too long)',
   'importGaps.code.writeDenied': 'The write was rejected by the system',
+  'importGaps.code.targetUnreadable': 'The target exists but cannot be read; skipped this time',
   'importGaps.counted': '({count} items)',
 };
 

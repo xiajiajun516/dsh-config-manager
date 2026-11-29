@@ -60,7 +60,9 @@ export type ImportGapCode =
   /** 计划期就判定为结构上不可写（撞 key / 越界 / 非法名 / 超长 / 链接出界） */
   | 'unwritable'
   /** 写侧失败（errno 归一后） */
-  | 'write-denied';
+  | 'write-denied'
+  /** 目标位置存在但读不出：本次跳过、该分区其余照写（三格表第三格，计划 §3.4） */
+  | 'target-unreadable';
 
 /** 一条缺口（**文案已渲染**：界面直接显示 `text`，分组与码用于排序/图标） */
 export interface ImportGap {
@@ -289,6 +291,20 @@ export function buildImportGaps(input: ImportGapsInput): ImportGaps {
         kind: 'needsManual', code: 'external-dependency', severity: 'warning',
         text: msg('core.gaps.manual.externalDependency', { name: item.missingDependency ?? item.label ?? item.id }),
         itemId: item.id, sectionId: item.adapter,
+      });
+      continue;
+    }
+    // 5b) 第三方插件数据的目标位置读不出（计划 §3.4 三格表第三格「存在但读不出 → 跳过」）：
+    //     适配器已判好 `Skip`，这里只把它翻译成「本次没带走」的缺口，不重新判可读性。
+    //     判据只看分区归属 + `target.ref`：非 pluginData/pluginAssets 的 `Skip`（如 mcp 的
+    //     计划期跳过）与缺 `ref` 的形状都不产缺口 —— 后者没有可显示的路径，报出去就是一条
+    //     指不到任何地方的告警。
+    if ((item.adapter === 'pluginData' || item.adapter === 'pluginAssets')
+      && item.kind === 'Skip' && ref !== undefined && ref !== '') {
+      skipped.push({
+        kind: 'skipped', code: 'target-unreadable', severity: 'warning',
+        text: msg('core.gaps.skipped.targetUnreadable', { path: ref }),
+        path: ref, itemId: item.id, sectionId: item.adapter,
       });
       continue;
     }
