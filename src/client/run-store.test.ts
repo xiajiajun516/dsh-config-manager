@@ -14,7 +14,7 @@
  *    RunState.result 回填 store 与控制器；无活跃 run 时如实提示不可恢复；
  *  - subscribe/notify 语义。
  */
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
@@ -705,33 +705,62 @@ test('m3-poll: 同一 kind 重复 watchRunning 不重复启动', async () => {
 })
 
 test('m3-poll: stop→start 不留孤儿发现链（审计 P8-1）', async () => {
-  let runsCalls = 0
-  const api = makeApi({
-    runs: async () => {
-      runsCalls += 1
-      return []
-    },
-  })
-  const store = new RunStore({ storage: null, pollIntervalMs: 5 })
-  store.exportFlow(api)
-  // 基线：一条链在 60ms 内的请求数
-  store.watchRunning('export', 5)
-  await sleep(60)
-  const oneChain = runsCalls
-  assert.ok(oneChain >= 3, `基线窗口内确实发生了轮询（实测 ${oneChain}）`)
-  // 取消后立刻重启（RecoveryPanel 被 423 拒绝后用户重试就是这条路径）：
-  // 只删标记不撤定时器时，旧链在集合重新 add 后复活，与新链并发 ⇒ 计数逼近链数倍数
-  store.stopRunWatch('export')
-  runsCalls = 0
-  store.watchRunning('export', 5)
-  store.stopRunWatch('export')
-  store.watchRunning('export', 5)
-  await sleep(60)
-  store.stopRunWatch('export')
-  assert.ok(
-    runsCalls <= Math.ceil(oneChain * 1.5),
-    `stop→start 不得叠加链（单链 ${oneChain} 次，实测 ${runsCalls} 次）`,
-  )
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    let runsCalls = 0
+    const api = makeApi({
+      runs: async () => {
+        runsCalls += 1
+        return []
+      },
+    })
+    const store = new RunStore({ storage: null, pollIntervalMs: 5 })
+    store.exportFlow(api)
+    // 判据不看「单位时间内的请求数」：Windows runner 上 5ms 定时器被压到 3× 以上，
+    // 用两个窗口的吞吐比做上限，正常链也会被判成叠加链（2026-11-29 #161 的 CI 即如此挂过：
+    // 基线窗口 4 次、第二轮 8 次）。改为**虚拟时钟**逐拍推进，结果与机器负载无关：
+    // 只删标记不撤定时器的实现会让旧链与新链同拍触发 ⇒ 每拍请求数翻倍。
+    const flush = async (): Promise<void> => {
+      for (let i = 0; i < 4; i++) await Promise.resolve()
+    }
+    const advance = async (steps: number): Promise<void> => {
+      for (let i = 0; i < steps; i++) {
+        mock.timers.tick(5)
+        await flush()
+      }
+    }
+
+    store.watchRunning('export', 5)
+    await advance(4)
+    const oneChain = runsCalls
+    assert.ok(oneChain >= 2, `首链确实在轮询（4 拍实测 ${oneChain} 次）`)
+
+    store.stopRunWatch('export')
+    await advance(4)
+    assert.equal(runsCalls, oneChain, `stop 后不得再发发现请求（又发了 ${runsCalls - oneChain} 次）`)
+
+    store.watchRunning('export', 5)
+    await advance(4)
+    const afterRestart = runsCalls - oneChain
+    assert.equal(afterRestart, oneChain, `重启后只有一条链（单链 ${oneChain} 次，实测 ${afterRestart} 次）`)
+
+    // 423 重试路径：挂起 timer 还在时 stop→start（只删标记的实现会让旧链复活）
+    for (let i = 0; i < 3; i++) {
+      store.stopRunWatch('export')
+      store.watchRunning('export', 5)
+    }
+    const beforeFlip = runsCalls
+    await advance(4)
+    const afterFlip = runsCalls - beforeFlip
+    assert.equal(afterFlip, oneChain, `stop→start 不得叠加链（单链 ${oneChain} 次，实测 ${afterFlip} 次）`)
+
+    store.stopRunWatch('export')
+    const frozen = runsCalls
+    await advance(4)
+    assert.equal(runsCalls, frozen, '收尾 stop 后必须彻底静止')
+  } finally {
+    mock.timers.reset()
+  }
 })
 
 /* ------------------------------------------------------------- 订阅语义 */
