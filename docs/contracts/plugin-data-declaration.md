@@ -52,15 +52,11 @@
         "path": ".my-plugin",
         "role": "config",
         "env": ["MY_PLUGIN_DATA_DIR"],
-        "exclude": ["cache", "downloads"]
+        "exclude": ["cache", "downloads", "user-media"]
       },
       {
         "path": ".my-plugin/user-media",
         "role": "assets"
-      },
-      {
-        "path": ".my-plugin/cache",
-        "role": "cache"
       }
     ]
   }
@@ -71,7 +67,11 @@
 
 - 第一条：`~/.my-plugin/` 是配置；如果用户用 `MY_PLUGIN_DATA_DIR` 指到别处，这条就跳过（不按默认路径乱读）；目录里的 `cache/`、`downloads/` 永远不收集。
 - 第二条：`~/.my-plugin/user-media/` 是用户自己的素材，进「资产」分区（体积大，默认不勾选）。
-- 第三条：`~/.my-plugin/cache/` 标明是缓存 —— 两个分区都不会收，纯粹告诉工具「这里可以忽略」。
+- `cache/` 不需要单独声明成一条区域 —— 它已经在第一条的 `exclude` 里，整段不收集。
+
+**父子区域不要重叠**：每一条 `path` 都会被**独立地整棵递归收集**，路径以系统主目录为基准，彼此之间不去重。所以「父目录声明一次、再把它的子目录按别的 `role` 声明一次」会让同一批文件被收两遍（一份进配置分区、一份进资产分区），`role` 反而失去意义。
+
+要换分类，就得在父区域用 `exclude` 把子目录挖掉，再单独声明它 —— 上面例子里 `user-media` 同时出现在父区域的 `exclude` 和第二条里，就是这个意思。同理，想让某个子目录被标成 `cache`，也要先在父区域 `exclude` 掉它；只写 `"role": "cache"` 而不挖洞，父区域照样会把它收进配置分区。
 
 ### 字段
 
@@ -201,6 +201,8 @@
 | `"@$bot"` | ❌ 丢弃这一条 | `@$` 是保留身份前缀 |
 | `".dsh-wallpaper-engine"`（已被内置收录） | ⚠️ 丢弃这一条并告警 | 内置优先，避免同一目录两个来源 |
 | `"a//b"` | ❌ 丢弃这一条 | 含空段 |
+| 父 `.my-plugin` 与子 `.my-plugin/user-media` 都声明（父未 `exclude` 掉它） | ⚠️ 同一文件被收两遍 | 每个 `path` 独立整棵递归，区域之间不去重 |
+| 子目录只想标成缓存：父区域没 `exclude` 它 | ❌ 不起作用 | `role: "cache"` 不负责从父区域里剔除 |
 | `path` 拼错但同一声明的其它条合法 | ⚠️ 当前**整条声明**都不识别 | 收集路径仍走旧包装（来源级），见 §3 |
 
 **自查命令（维护者本地）**：装好本插件 → 设置页导出 → 预览里的「第三方插件数据」；或 `dcm export` 看报告里的 `pluginData` 区域与告警（`pathInvalid` / `declaredShadowed` / `envOverridden` 等，不会静默）。
