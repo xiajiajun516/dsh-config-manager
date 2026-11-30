@@ -1,0 +1,121 @@
+/**
+ * 声明字段的实际效力（`include` / `backup` / `required` / 漂移台账 / 自查目录）。
+ *
+ * 这一套只验证「字段真正改变了行为」，字段解析的边界在 `src/core/plugin-data-registry.test.ts`，
+ * 纯函数口径在 `src/core/plugin-data-drift.test.ts`。
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { PluginDataAdapter } from './plugin-data.ts';
+import { makeContext } from './test-helpers.ts';
+import type { PluginDataSource } from '../core/plugin-data-registry.ts';
+
+const bytes = (s: string): Uint8Array => Buffer.from(s, 'utf8');
+const LEDGER_REL = 'plugin-data/dsh-config-manager/declarations.json';
+
+function ctxFor(home: string) {
+  const ctx = makeContext('win32', home);
+  ctx.osHomeDir = home;
+  ctx.homeFs = ctx.fs;
+  return ctx;
+}
+
+const source = (areas: PluginDataSource['areas']): PluginDataSource => ({
+  id: 'declared:dsh-fancy', packages: ['dsh-fancy'], evidence: 'documented', areas,
+});
+
+/** 声明来源 + 一条内置来源都没有的干净 home */
+function adapterWith(areas: PluginDataSource['areas']): PluginDataAdapter {
+  return new PluginDataAdapter('pluginData', { sources: [source(areas)], env: {} });
+}
+
+test('include：只带列出的子路径，同区域其它文件（含子目录）一律不收', async () => {
+  const ctx = ctxFor('C:\\Users\\alice');
+  const adapter = adapterWith([
+    { root: 'osHome', relPath: '.inc', role: 'config', includeRel: ['sub', 'one.txt'] },
+  ]);
+  await ctx.fs.writeFile('.inc/sub/a.txt', bytes('a'));
+  await ctx.fs.writeFile('.inc/one.txt', bytes('1'));
+  await ctx.fs.writeFile('.inc/other.txt', bytes('o'));
+  await ctx.fs.writeFile('.inc/sub2/b.txt', bytes('b'));
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files.map((f) => f.relativePath).sort(), ['.inc/one.txt', '.inc/sub/a.txt']);
+});
+
+test('backup:skip 与 kind=cache 都不进包，但声明照旧存在（不报错、不落盘）', async () => {
+  const ctx = ctxFor('C:\\Users\\alice');
+  const areas: PluginDataSource['areas'] = [
+    { root: 'osHome', relPath: '.skip', role: 'assets', backup: 'skip' },
+    { root: 'osHome', relPath: '.cache', role: 'cache' },
+    { root: 'osHome', relPath: '.take', role: 'assets' },
+  ];
+  await ctx.fs.writeFile('.skip/a.bin', bytes('s'));
+  await ctx.fs.writeFile('.cache/b.bin', bytes('c'));
+  await ctx.fs.writeFile('.take/c.bin', bytes('t'));
+  const config = new PluginDataAdapter('pluginData', { sources: [source(areas)], env: {} });
+  const assets = new PluginDataAdapter('pluginAssets', { sources: [source(areas)], env: {} });
+  const out = await config.export(ctx, { includeSecrets: false });
+  const assetsOut = await assets.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files, [], 'pluginData 里不该有 skip/cache');
+  assert.deepEqual(assetsOut.data.files.map((f) => f.relativePath), ['.take/c.bin']);
+});
+
+test('required：目录不在时如实告警（带上区域名），不静默略过', async () => {
+  const ctx = ctxFor('C:\\Users\\alice');
+  const adapter = adapterWith([
+    { root: 'osHome', relPath: '.req', role: 'config', required: true },
+    { root: 'osHome', relPath: '.opt', role: 'config' },
+  ]);
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.equal(out.data.files.length, 0);
+  assert.ok(out.warnings.some((w) => w.includes('.req')), '必须点名缺失的区域：' + JSON.stringify(out.warnings));
+  assert.ok(!out.warnings.some((w) => w.includes('.opt')), '没标 required 的缺目录不该吵');
+});
+
+test('漂移：第一次记台账，下次声明改名时按稳定 id 报「改名」而不是消失+新增', async () => {
+  const ctx = ctxFor('C:\\Users\\alice');
+  // 已安装插件：声明 .drift（id=main）
+  await ctx.fs.writeFile('profiles/web/package.json', bytes('{"dependencies":{"dsh-fancy":"1.0.0"}}'));
+  const declare = async (path: string): Promise<void> => {
+    await ctx.fs.writeFile(
+      'profiles/web/node_modules/dsh-fancy/package.json',
+      bytes(JSON.stringify({ name: 'dsh-fancy', dsh: { dataDirs: [{ path, id: 'main' }] } })),
+    );
+  };
+  await declare('.drift');
+  await ctx.fs.writeFile('.drift/x.txt', bytes('x'));
+
+  const first = new PluginDataAdapter('pluginData', { env: {} });
+  const out1 = await first.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out1.data.files.map((f) => f.relativePath), ['.drift/x.txt']);
+  assert.ok(!out1.warnings.some((w) => w.includes('dsh-fancy')), '第一次看到不算漂移');
+  const ledger = JSON.parse(new TextDecoder().decode(await ctx.fs.readFile(LEDGER_REL))) as {
+    packages: Record<string, { areas: { relPath: string; areaId?: string }[] }>;
+  };
+  const key = Object.keys(ledger.packages).find((k) => k.endsWith('|dsh-fancy'));
+  assert.ok(key !== undefined, '台账必须按 profile|包名 记账：' + JSON.stringify(Object.keys(ledger.packages)));
+  assert.deepEqual(ledger.packages[key]?.areas.map((a) => [a.relPath, a.areaId]), [['.drift', 'main']]);
+
+  // 改名：稳定 id 不变 ⇒ 只报「改名 1」
+  await declare('.drift-renamed');
+  await ctx.fs.writeFile('.drift-renamed/x.txt', bytes('x'));
+  const second = new PluginDataAdapter('pluginData', { env: {} });
+  const out2 = await second.export(ctx, { includeSecrets: false });
+  const drift = out2.warnings.find((w) => w.includes('dsh-fancy'));
+  assert.ok(drift !== undefined, '必须报漂移：' + JSON.stringify(out2.warnings));
+  assert.match(drift, /\.drift → \.drift-renamed/);
+});
+
+test('自查目录：本插件自己的声明台账永不被当成第三方数据收走', async () => {
+  const ctx = ctxFor('C:\\Users\\alice');
+  await ctx.fs.writeFile('profiles/web/package.json', bytes('{"dependencies":{"dsh-config-manager":"0.13.0"}}'));
+  await ctx.fs.writeFile(
+    'profiles/web/node_modules/dsh-config-manager/package.json',
+    bytes('{"name":"dsh-config-manager","dsh":{"dataDirs":[{"path":"plugin-data/dsh-config-manager"}]}}'),
+  );
+  await ctx.fs.writeFile(LEDGER_REL, bytes('{"version":1,"packages":{}}'));
+  const adapter = new PluginDataAdapter('pluginData', { env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files, [], '台账不能进包：' + JSON.stringify(out.data.files.map((f) => f.relativePath)));
+});

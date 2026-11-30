@@ -13,10 +13,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  BUILTIN_PLUGIN_DATA_SOURCES, areaKey, areaOfPath, areasForSection, cacheHolesOf, claimedDshHomeTopLevels,
-  dshHomePrefixInOsHome, dshHomeRelOfOsHomeRel, encodeRootRef, isExcludedRel, isUnderCacheHole,
-  normalizeHomeRel, parseDeclaredAreas, parseDeclaredDataDirs, relInArea, resolveDeclaredOverlaps,
-  reservedRootSources, sectionOfRole, splitRootRef,
+  BUILTIN_PLUGIN_DATA_SOURCES, areaBackup, areaKey, areaKind, areaOfPath, areaSection, areasForSection,
+  cacheHolesOf, claimedDshHomeTopLevels, dshHomePrefixInOsHome, dshHomeRelOfOsHomeRel, encodeRootRef,
+  isExcludedRel, isUnderCacheHole, isWithinAnyPrefix, normalizeHomeRel, parseDeclaredAreas,
+  parseDeclaredDataDirs, relInArea, resolveDeclaredOverlaps, reservedRootSources, sectionOfRole, splitRootRef,
 } from './plugin-data-registry.ts';
 import type { PluginDataArea, PluginDataSource } from './plugin-data-registry.ts';
 
@@ -435,4 +435,92 @@ test('AU-4：claimedDshHomeTopLevels 按本机前缀把 osHome 区域换算进 d
   assert.equal(BUILTIN_PLUGIN_DATA_SOURCES.some((s) => s.id === 'dsh-ops'), false,
     'dsh-ops 的 ~/.fastctx 是已移除组件的遗留态，2026-11-30 按 A 方案整条移除（见表头未收录说明）');
   assert.equal(claimedDshHomeTopLevels(undefined, null).includes('.dsh-any-background-data'), false, '未知前缀不换算');
+});
+
+test('parseDeclaredAreas：label 是纯显示名 —— 坏形状只丢 label，绝不丢区域', () => {
+  const parsed = parseDeclaredAreas('dsh-fake', {
+    dsh: { dataDirs: [
+      { path: '.fake', role: 'config', label: '  设置  ' },
+      { path: '.fake/media', role: 'assets', label: '' },
+      { path: '.fake/cache', role: 'cache', label: 'x'.repeat(41) },
+      { path: '.fake/tmp', label: 'a\nb' },
+      { path: '.fake/ok', label: 42 },
+    ] },
+  });
+  assert.equal(parsed.areas.length, 5, 'label 非法不影响区域本身（只有 path 非法才丢）');
+  assert.equal(parsed.areas[0]?.label, '设置', '两端空白裁掉');
+  assert.equal(parsed.areas[1]?.label, undefined, '空串 = 没写');
+  assert.equal(parsed.areas[2]?.label, undefined, '超过 40 字符按没写处理（不截断）');
+  assert.equal(parsed.areas[3]?.label, undefined, '含换行等控制字符按没写处理');
+  assert.equal(parsed.areas[4]?.label, undefined, '非字符串按没写处理');
+  // 身份只有 root + relPath：label 不参与 key
+  assert.deepEqual(parsed.areas.map((a) => a.relPath), ['.fake', '.fake/media', '.fake/cache', '.fake/tmp', '.fake/ok']);
+});
+
+test('内置来源：每个区域都有人话显示名（字典键，不把中文写进内核），且显示名不进身份', () => {
+  for (const source of BUILTIN_PLUGIN_DATA_SOURCES) {
+    const seen = new Map<string, string>();
+    for (const area of source.areas) {
+      const key = area.labelKey;
+      assert.equal(typeof key, 'string', `${source.id} / ${area.relPath} 必须有显示名字典键`);
+      assert.ok(key !== undefined && key.startsWith('pluginAreaLabel.'), `${source.id} 的显示名必须走字典（zh/en 各一份）`);
+      assert.equal(area.label, undefined, '内置来源不得写中文字面量（i18n 守卫会拦）');
+      const owner = seen.get(key ?? '');
+      if (owner !== undefined) {
+        // 同一份数据的两种载体（`x` 目录与 `x.json` 单文件）可以同名
+        const related = owner.startsWith(area.relPath + '.') || area.relPath.startsWith(owner + '.');
+        assert.ok(related, `${source.id}：不同区域不能共用同一个显示名（${key}）`);
+      }
+      seen.set(key ?? '', area.relPath);
+    }
+  }
+  // 身份只认 root + relPath：显示名不进 id
+  assert.equal(areaKey('osHome', '.x'), '.x');
+  assert.equal(areaKey('dshHome', 'bot'), '@$bot');
+});
+
+
+test('parseDeclaredAreas：id / kind / backup / include / required 各自的边界', () => {
+  const parsed = parseDeclaredAreas('dsh-fake', {
+    dsh: { dataDirs: [
+      { path: '.a', id: 'alpha', kind: 'cache' },
+      { path: '.b', id: 'beta', backup: 'skip', include: ['sub', 'b.txt', '/abs'] },
+      { path: '.c', id: 'beta' },
+      { path: '.d', id: 'Bad Id' },
+      { path: '.e', required: true, backup: 'yes' },
+      { path: '.f', kind: 'nonsense', role: 'assets' },
+    ] },
+  });
+  const byPath = (p: string) => parsed.areas.find((a) => a.relPath === p);
+  const alpha = byPath('.a');
+  assert.equal(alpha?.areaId, 'alpha');
+  assert.equal(alpha?.kind, 'cache', 'kind 与 role 正交：role 仍是原始分类');
+  assert.equal(alpha?.role, 'config');
+  assert.equal(areaKind(alpha!), 'cache');
+  assert.equal(areaBackup(alpha!), 'skip', 'kind=cache 的备份缺省是 skip');
+  assert.equal(areaSection(alpha!), null, 'cache 不进任何分区');
+
+  const beta = byPath('.b');
+  assert.equal(beta?.backup, 'skip');
+  assert.deepEqual(beta?.includeRel, ['sub', 'b.txt'], '非法 include 项照旧过滤');
+  assert.equal(areaBackup(beta!), 'skip');
+  assert.equal(areaSection(beta!), null, 'backup=skip 的区域不进任何分区');
+  assert.equal(areaSection({ ...beta!, backup: 'take' }), 'pluginData');
+
+  assert.deepEqual(parsed.dropped.map((d) => [d.path, d.reason]), [
+    ['.c', 'duplicate-id'],
+    ['.d', 'invalid-id'],
+  ]);
+  assert.equal(byPath('.e')?.required, true);
+  assert.equal(byPath('.e')?.backup, undefined, 'backup 只认 skip');
+  assert.equal(byPath('.f')?.kind, undefined, '未知 kind 不算 kind');
+  assert.equal(byPath('.f')?.role, 'assets', 'role 照旧生效');
+});
+
+test('isWithinAnyPrefix：空清单=全部命中，前缀按整段边界，自身不算命中', () => {
+  assert.equal(isWithinAnyPrefix('a/b/c.txt', []), true);
+  assert.equal(isWithinAnyPrefix('a/b/c.txt', ['a']), true);
+  assert.equal(isWithinAnyPrefix('a/b/c.txt', ['a/b']), true);
+  assert.equal(isWithinAnyPrefix('ab/c.txt', ['a']), false, '不是整段前缀就不算');
+  assert.equal(isWithinAnyPrefix('a', ['a/b']), false);
 });

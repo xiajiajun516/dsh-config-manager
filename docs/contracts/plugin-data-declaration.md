@@ -84,6 +84,11 @@
 | `role` | 否 | 这条是**什么数据**：`config`（配置与轻量状态，默认）/ `assets`（体积大的用户数据）/ `cache`（可再生产物，不收） | `"config"` |
 | `env` | 否 | 会**整体搬走**这个目录的**环境变量名**；变量设到别处时这条跳过并给原因 | `["MY_PLUGIN_DATA_DIR"]` |
 | `exclude` | 否 | 仅目录用：区域内的哪些子路径**永远不收**（相对该目录） | `["cache", "tmp", "downloads"]` |
+| `id` | 否 | 这条数据的**稳定身份**（`[a-z0-9][a-z0-9._-]{0,39}`，同一插件内唯一）。写了它，目录改名也不丢勾选状态；形状非法或重名会让**这一条**被丢弃并给原因 | `"wallpapers"` |
+| `kind` | 否 | `role` 的正式名（`config` / `assets` / `cache`），两个都写时以它为准 | `"cache"` |
+| `backup` | 否 | 这条数据**要不要随包带走**，与 `kind` 正交：`take` / `skip`。不写时 `cache` 默认 `skip`、其余默认 `take`；想让缓存也被带走就写 `take` | `"skip"` |
+| `include` | 否 | 只收这些**区域相对**子路径（前缀匹配），其余不收 —— 适合「一个大目录里只有一两个子目录值得备份」 | `["settings", "themes"]` |
+| `required` | 否 | 标了它，这条数据在本机**一个文件都没有**时会在导出报告里点名（否则「本来没配」和「文件丢了」长得一样） | `true` |
 
 ### 三条容易踩的坑
 
@@ -175,7 +180,7 @@
 
 | 入口 | 一条坏区域的影响 | 用途 |
 |---|---|---|
-| `parseDeclaredAreas(pkg, manifest)`（**新口径**） | **区域级**：只把该条放进 `dropped`（`reason`：`not-an-object` / `reserved-prefix` / `invalid-path`），其它区域照常返回；`dsh.dataDirs` 缺省 / 非数组 / 空数组 → 视为没声明 | 逐区域裁决，配合 §2.2 的重叠消解 |
+| `parseDeclaredAreas(pkg, manifest)`（**新口径**） | **区域级**：只把该条放进 `dropped`（`reason`：`not-an-object` / `reserved-prefix` / `invalid-path` / `invalid-id` / `duplicate-id`），其它区域照常返回；`dsh.dataDirs` 缺省 / 非数组 / 空数组 → 视为没声明 | 逐区域裁决，配合 §2.2 的重叠消解 |
 | `parseDeclaredDataDirs(pkg, manifest)`（**旧契约，冻结**） | **来源级**：`dropped` 非空 → 整条返回 `null`，该插件本次完全不被识别 | 历史签名，仍有调用方在用（`src/adapters/plugin-data-declared.ts` 的 `scanDeclaredDataSources`） |
 
 差别只在「一条坏区域是否连坐整条声明」。**当前收集路径仍走旧包装**，所以此刻的**实际行为是来源级**：写了一条非法 `path`，该插件本次整体不被识别（而不是只少一个区域）。
@@ -198,6 +203,12 @@
 | 你写的 | 结果 | 原因 |
 |---|---|---|
 | `".my-plugin"` | ✅ 生效（`config`） | 系统主目录相对路径 |
+| `".my-plugin"` + `id: "main"` | ✅ 生效；改名后勾选状态仍跟着走 | 稳定身份优先于路径 |
+| `".my-plugin"` + `backup: "skip"` | ✅ 保留声明但不进包 | 与 `kind` 正交 |
+| `".my-plugin"` + `include: ["settings"]` | ✅ 只带 `settings/` 下的文件 | 区域相对前缀 |
+| `".my-plugin"` + `required: true`（本机没有） | ⚠️ 照常导出，但报告里点名这条 | 不阻塞导出 |
+| `include` 写成绝对路径或含 `..` | ⚠️ 只丢这一项，其余照收 | 与 `exclude` 同口径过滤 |
+| `id` 形状非法 / 同一个插件里重复 | ❌ 丢弃**这一条**并给原因 | 身份是勾选状态的锚，不能静默改名 |
 | `".my-plugin"` + `role: "assets"` | ✅ 生效，进资产分区 | 角色合法 |
 | `".my-plugin"` + `role: "Cache"`（大小写错） | ⚠️ 生效但按 `config` | 不认识的角色静默回落 |
 | `"~/.my-plugin"` | ❌ 丢弃这一条 | 绝对路径不允许 |

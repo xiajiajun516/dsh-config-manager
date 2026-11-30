@@ -251,6 +251,7 @@ async function relatedAreasOf(ctx: HostContext): Promise<Map<string, PluginAreaR
             relPath: entry.area.relPath,
             role: entry.area.role === 'assets' ? 'assets' : 'config',
             ...(resolvedLabel(entry.area) !== undefined ? { label: resolvedLabel(entry.area) } : {}),
+            ...(entry.area.areaId !== undefined ? { areaId: entry.area.areaId } : {}),
             ...(declared ? { source: { packageName: pkg, profile } } : {}),
           });
         }

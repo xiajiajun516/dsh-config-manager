@@ -35,6 +35,9 @@ export type PluginDataSection = Extract<SectionId, 'pluginData' | 'pluginAssets'
  */
 export type PluginDataRole = 'config' | 'assets' | 'cache';
 
+/** 是否随包带走（与 role 正交：cache 也能选 take，config 也能选 skip） */
+export type PluginDataBackup = 'take' | 'skip';
+
 /**
  * 区域所在的根：
  *  - osHome：系统主目录（HostContext.osHomeDir / homeFs，现有内置来源都在这里）；
@@ -68,6 +71,25 @@ export interface PluginDataArea {
   readonly labelKey?: string;
   /** 声明方给的显示名（package.json 里的字面量，原样呈现：它的语言不可判定）。 */
   readonly label?: string;
+  /**
+   * 稳定身份（声明可选）：`[a-z0-9][a-z0-9._-]{0,39}`，同一来源内唯一。
+   *
+   * 给了它就进单元 id —— 目录改名不改变勾选状态；不给则回退到 `root + relPath`（改名即换身份）。
+   * 只用于界面与勾选，**绝不进包、不参与冲突判定**。
+   */
+  readonly areaId?: string;
+  /** 语义分类（`role` 的正式名；两者同义，新代码只读它）。 */
+  readonly kind?: PluginDataRole;
+  /**
+   * 是否随包带走（与 `kind` 正交）：
+   *  - take：收录（缺省；`kind === 'cache'` 时缺省 skip）；
+   *  - skip：不收录，但保留声明 —— 与 exclude 的区别是它描述「整块数据的性质」而不是子路径。
+   */
+  readonly backup?: PluginDataBackup;
+  /** 只收这些**区域相对**子路径（POSIX 前缀）；缺省整棵。用于「一个大目录里只有一两个子目录要带」。 */
+  readonly includeRel?: readonly string[];
+  /** 声明方要求「必须有」：目标不存在时给出告警，而不是静默略过。 */
+  readonly required?: boolean;
   /**
    * 会整体搬走本区域的环境变量名（任一存在即跳过本区域并报码）。
    *
@@ -222,6 +244,27 @@ export function sectionOfRole(role: PluginDataRole): PluginDataSection | null {
   return null;
 }
 
+/** 区域的语义分类：新字段 `kind` 优先，老字段 `role` 兜底（两者同义） */
+export function areaKind(area: PluginDataArea): PluginDataRole {
+  return area.kind ?? area.role;
+}
+
+/** 区域是否随包带走：显式 `backup` 优先，否则 cache 一律 skip、其余 take */
+export function areaBackup(area: PluginDataArea): PluginDataBackup {
+  if (area.backup !== undefined) return area.backup;
+  return areaKind(area) === 'cache' ? 'skip' : 'take';
+}
+
+/**
+ * 区域最终落到哪个分区（null = 不进包）。
+ *
+ * 这是 `kind` 与 `backup` 两个正交字段的唯一合流点：分类决定落哪个分区，backup 决定要不要。
+ */
+export function areaSection(area: PluginDataArea): PluginDataSection | null {
+  if (areaBackup(area) === 'skip') return null;
+  return sectionOfRole(areaKind(area));
+}
+
 /** 该分区要收集的区域清单（保序：来源顺序 → 区域内顺序） */
 export function areasForSection(
   sources: readonly PluginDataSource[],
@@ -230,7 +273,7 @@ export function areasForSection(
   const out: { source: PluginDataSource; area: PluginDataArea }[] = [];
   for (const source of sources) {
     for (const area of source.areas) {
-      if (sectionOfRole(area.role) === section) out.push({ source, area });
+      if (areaSection(area) === section) out.push({ source, area });
     }
   }
   return out;
@@ -667,8 +710,12 @@ function isNpmPackageName(name: string): boolean {
 /** 自述声明里被丢弃的一条区域（path 仅用于报告，可能是非字符串的原值） */
 export interface PluginDataDroppedArea {
   readonly path: string;
-  /** not-an-object：条目不是对象；reserved-prefix：path 以 dshHome 保留前缀 `@$` 开头；invalid-path：路径形状非法 */
-  readonly reason: 'not-an-object' | 'reserved-prefix' | 'invalid-path';
+  /**
+   * not-an-object：条目不是对象；reserved-prefix：path 以 dshHome 保留前缀 `@$` 开头；
+   * invalid-path：路径形状非法；invalid-id：声明了 id 但形状非法；
+   * duplicate-id：同一来源内 id 重复（保留先出现的）
+   */
+  readonly reason: 'not-an-object' | 'reserved-prefix' | 'invalid-path' | 'invalid-id' | 'duplicate-id';
 }
 
 /** 逐区域解析结果：areas 是合法区域（与 source.areas 同一数组），source 全非法时为 null */
@@ -706,6 +753,29 @@ function normalizeAreaLabel(value: unknown): string | undefined {
 }
 
 /**
+ * 归一化声明方的稳定身份：小写字母/数字开头，其余只允许小写字母、数字、`.`、`_`、`-`，
+ * 总长 1–40。
+ *
+ * 形状非法返回 null（调用方据此丢弃**整条区域**：身份是勾选状态的锚，静默改名会让用户
+ * 的勾选悄悄漂到另一块数据上）。
+ */
+export function normalizeAreaId(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (text === '' || text.length > 40) return null;
+  return /^[a-z0-9][a-z0-9._-]*$/.test(text) ? text : null;
+}
+
+/** rel 是否落在任一条 `prefixes` 之下（完整路径段边界；空清单 = 全部命中） */
+export function isWithinAnyPrefix(rel: string, prefixes: readonly string[]): boolean {
+  if (prefixes.length === 0) return true;
+  for (const prefix of prefixes) {
+    if (isRelWithin(rel, prefix)) return true;
+  }
+  return false;
+}
+
+/**
  * 解析一个已安装插件 package.json 里的自述声明（dsh.dataDirs），**逐区域**判定。
  *
  * 契约（对外文档见 docs/contracts/plugin-data-declaration.md）：
@@ -715,6 +785,9 @@ function normalizeAreaLabel(value: unknown): string | undefined {
  * 不再「一条坏声明作废整包」。形状不认识（manifest/dsh/dataDirs 不是对象或数组）仍返回
  * source: null 且 dropped 为空 —— 那是「没有声明」，不是「声明坏了」。
  * role 缺省 config（只认 assets/cache）；env/exclude 里的非字符串/非法项照旧过滤。
+ * 新字段（都可不写）：`id`（稳定身份，形状非法或同源重复 → 整条丢弃）、`kind`（同 role，
+ * 优先）、`backup`（take/skip，与 kind 正交）、`include`（只收这些子路径）、`required`
+ * （没有就在导出时告警）。
  * path 以 dshHome 保留前缀 `@$` 开头的区域整条丢弃（reason: 'reserved-prefix'），不剥前缀猜根。
  */
 export function parseDeclaredAreas(packageName: string, manifest: unknown): ParsedDeclaredAreas {
@@ -726,13 +799,17 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
   if (!Array.isArray(raw) || raw.length === 0) return empty;
   const areas: PluginDataArea[] = [];
   const dropped: PluginDataDroppedArea[] = [];
+  const usedIds = new Set<string>();
   for (let index = 0; index < raw.length; index += 1) {
     const item = raw[index];
     if (item === null || typeof item !== 'object') {
       dropped.push({ path: `(dataDirs[${index}])`, reason: 'not-an-object' });
       continue;
     }
-    const rec = item as { path?: unknown; role?: unknown; env?: unknown; exclude?: unknown; label?: unknown };
+    const rec = item as {
+      path?: unknown; role?: unknown; kind?: unknown; backup?: unknown; id?: unknown;
+      include?: unknown; required?: unknown; env?: unknown; exclude?: unknown; label?: unknown;
+    };
     // `@$` 是 dshHome 的保留前缀：自述声明一律相对 OS home，出现该前缀说明条目在试探编码空间，
     // 整条丢弃（不剥前缀、不猜根），避免与 dshHome 区域撞同一身份。
     if (typeof rec.path === 'string' && rec.path.trim().startsWith('@$')) {
@@ -746,6 +823,26 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
     }
     const role: PluginDataRole =
       rec.role === 'assets' ? 'assets' : rec.role === 'cache' ? 'cache' : 'config';
+    // kind 是 role 的正式名；两个都写时以 kind 为准（老插件 log 只需改一个字段）
+    const kind: PluginDataRole =
+      rec.kind === 'assets' ? 'assets'
+        : rec.kind === 'cache' ? 'cache'
+          : rec.kind === 'config' ? 'config'
+            : role;
+    const backup: PluginDataBackup = rec.backup === 'skip' ? 'skip' : 'take';
+    const areaId = rec.id === undefined ? null : normalizeAreaId(rec.id);
+    if (rec.id !== undefined && areaId === null) {
+      dropped.push({ path: relPath, reason: 'invalid-id' });
+      continue;
+    }
+    if (areaId !== null && usedIds.has(areaId)) {
+      dropped.push({ path: relPath, reason: 'duplicate-id' });
+      continue;
+    }
+    if (areaId !== null) usedIds.add(areaId);
+    const includes = Array.isArray(rec.include)
+      ? rec.include.map((e) => normalizeHomeRel(e)).filter((e): e is string => e !== null)
+      : [];
     const envOverrides = Array.isArray(rec.env)
       ? rec.env.filter((e): e is string => typeof e === 'string' && e !== '')
       : [];
@@ -758,6 +855,11 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
       root: 'osHome',
       relPath,
       role,
+      ...(kind !== role ? { kind } : {}),
+      ...(backup === 'skip' ? { backup } : {}),
+      ...(areaId !== null ? { areaId } : {}),
+      ...(includes.length > 0 ? { includeRel: includes } : {}),
+      ...(rec.required === true ? { required: true } : {}),
       ...(label !== undefined ? { label } : {}),
       ...(envOverrides.length > 0 ? { envOverrides } : {}),
       ...(excludes.length > 0 ? { excludeRel: excludes } : {}),

@@ -28,6 +28,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+### 🆕 新增 · Added
+
+- 插件作者现在可以给自己的每个数据目录起名、编号、只挑几个子目录备份、标成「必须有」，导出报告还会提示「这次的声明和上次不一样」（改了目录名也还是同一份数据）。
+  Plugin authors can now name each data directory, give it a stable id, back up only chosen subfolders, mark one as required, and the export report will say when a declaration changed since last time (a renamed folder is still the same data).
+
 ### 🔧 变更 · Changed
 
 - 「第三方插件数据」在导出选择里改成说人话：分区与目录都不再用「数据目录 / 大文件」这类泛称，内置插件与第三方声明都能有自己的名字（没起名的就显示路径，悬停补全路径与来源档案）；多条声明区域重叠时同一份文件只进包一次，不再可能产出一份自己都读不了的包。

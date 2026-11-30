@@ -50,11 +50,15 @@ import { listFilesDetailed } from './link-report.ts';
 import type { RecursiveListing } from '../utils/recursive-walk.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import {
-  BUILTIN_PLUGIN_DATA_SOURCES, RESERVED_ROOT_MAX_ENTRIES, areaKey, areaOfPath, areasForSection, cacheHolesOf,
-  dshHomePrefixInOsHome, encodeRootRef, isExcludedRel, isUnderCacheHole, resolveDeclaredOverlaps,
-  reservedRootSources, splitRootRef,
+  BUILTIN_PLUGIN_DATA_SOURCES, RESERVED_ROOT_MAX_ENTRIES, areaKey, areaOfPath, areasForSection,
+  cacheHolesOf, dshHomePrefixInOsHome, encodeRootRef, isExcludedRel, isUnderCacheHole, isWithinAnyPrefix,
+  resolveDeclaredOverlaps, reservedRootSources, splitRootRef,
 } from '../core/plugin-data-registry.ts';
 import { declaredProfileName, readProfileDependencies, scanDeclaredDataSources } from './plugin-data-declared.ts';
+import {
+  EMPTY_LEDGER, diffDeclarations, driftPaths, isEmptyDrift, ledgerKey, parseLedger, recordOf, withPackage,
+} from '../core/plugin-data-drift.ts';
+import type { DeclaredAreaRecord } from '../core/plugin-data-drift.ts';
 import type {
   PluginDataArea, PluginDataRoot, PluginDataSource, PluginDataSection,
 } from '../core/plugin-data-registry.ts';
@@ -74,6 +78,21 @@ const DECLARED_TTL_MS = 5_000;
 
 /** 单条告警里最多列出的路径数（其余折叠为计数，避免把报告撑爆） */
 const MAX_LISTED_PATHS = 5;
+
+/**
+ * 漂移台账的落盘位置：`$DSH_HOME/plugin-data/dsh-config-manager/declarations.json`。
+ *
+ * 放在预留根里是刻意的 —— 那里本来就是「插件自己的数据」的正式位置；本文件只记声明本身，
+ * 不含任何文件内容。`dsh-config-manager` 因此被排除在「第三方插件数据」的收集面之外。
+ */
+const DECLARATION_LEDGER_REL = 'plugin-data/dsh-config-manager/declarations.json';
+
+/** 本插件的包名：预留根里自己的目录永不被当作第三方插件数据收走 */
+const SELF_PACKAGES: readonly string[] = ['dsh-config-manager'];
+
+function isReservedSelfPackage(name: string): boolean {
+  return SELF_PACKAGES.includes(name);
+}
 
 /**
  * 单次收集 / 分析调用的作用域：`listRelPaths()` 往里写区域表与告警，`unitIdOf()` 从里面读。
@@ -130,6 +149,10 @@ export class PluginDataAdapter extends FileCollectionAdapter {
    * 不参与任何写入决策 —— 白名单始终现读，缓存只影响「越权目录」这条提示。
    */
   private reservedDeps: readonly string[] | undefined;
+  /** 本次扫描的漂移告警（在 declaredSources 里算出，由 collect 合并进导出告警） */
+  private driftWarnings: string[] = [];
+  /** 本次扫描的声明集合（key = profile|pkg），供 recordLedger 写回 */
+  private driftPending: ReadonlyMap<string, { name: string; areas: DeclaredAreaRecord[] }> | undefined;
   /** 每次收集调用一份作用域（listRelPaths 写、unitIdOf 读）：绝不放实例字段，否则并发两路互相覆盖 */
   private readonly scope = new AsyncLocalStorage<CollectScope>();
   /**
@@ -178,6 +201,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     const deps = await readProfileDependencies(ctx);
     const present: string[] = [];
     for (const name of deps) {
+      if (isReservedSelfPackage(name)) continue;
       if (await ctx.fs.exists('plugin-data/' + name)) present.push(name);
     }
     this.reservedDeps = deps;
@@ -237,13 +261,81 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       return this.declaredMemo.sources;
     }
     const scanned = await scanDeclaredDataSources(ctx);
+    // 自己的声明不参与第三方数据收集：`plugin-data/dsh-config-manager/` 是本插件的台账目录，
+    // 把它收进自己的包只会让每次导出都多带一份「上一轮导出的历史」
+    const external = scanned.filter((s) => !s.packages.some((name) => isReservedSelfPackage(name)));
     const prefix = dshHomePrefixInOsHome(osHomeDirOf(ctx), ctx.homeDir);
-    const resolved = resolveDeclaredOverlaps(this.builtin, scanned, prefix);
+    const resolved = resolveDeclaredOverlaps(this.builtin, external, prefix);
     this.declaredMemo = {
       key: memoKey, at: now, sources: resolved.kept,
       shadowed: resolved.shadowed.map((s) => ({ name: s.pkg, path: s.path })),
     };
+    await this.refreshDrift(ctx, external);
     return resolved.kept;
+  }
+
+  /**
+   * 漂移记账：比对「本次声明」与「上次声明」，把新增 / 消失 / 改名记进告警。
+   *
+   * 为什么在只读扫描里也要读一次台账：不做对比就只能看见「这一次有什么」，看不见
+   * 「上次有什么而现在没了」—— 那正是插件升级后数据静默脱管的那一段。
+   * 台账读不出 / 写坏 → 当作没有历史（只丢提示，不丢区域、不阻塞）。
+   */
+  private async refreshDrift(
+    ctx: HostContext,
+    scanned: readonly PluginDataSource[],
+  ): Promise<void> {
+    this.driftWarnings = [];
+    const pending = new Map<string, { name: string; areas: DeclaredAreaRecord[] }>();
+    if (scanned.length === 0) {
+      this.driftPending = pending;
+      return;
+    }
+    let ledger = EMPTY_LEDGER;
+    try {
+      const bytes = await ctx.fs.readFile(DECLARATION_LEDGER_REL);
+      ledger = parseLedger(JSON.parse(new TextDecoder().decode(bytes)) as unknown);
+    } catch {
+      ledger = EMPTY_LEDGER;
+    }
+    const profile = declaredProfileName(ctx.profile);
+    for (const source of scanned) {
+      const pkg = source.packages[0] ?? source.id;
+      const areas = source.areas.map(recordOf);
+      pending.set(ledgerKey(profile, pkg), { name: pkg, areas });
+      const drift = diffDeclarations(ledger.packages[ledgerKey(profile, pkg)]?.areas, areas);
+      if (isEmptyDrift(drift)) continue;
+      const parts: string[] = [];
+      if (drift.added.length > 0) parts.push(engineMsg('adapter.pluginDataDriftAdded', { count: String(drift.added.length) }));
+      if (drift.removed.length > 0) parts.push(engineMsg('adapter.pluginDataDriftRemoved', { count: String(drift.removed.length) }));
+      if (drift.moved.length > 0) parts.push(engineMsg('adapter.pluginDataDriftMoved', { count: String(drift.moved.length) }));
+      this.driftWarnings.push(engineMsg('adapter.pluginDataDeclaredDrift', {
+        name: pkg,
+        detail: parts.join(' / '),
+        sample: driftPaths(drift, MAX_LISTED_PATHS).join(', '),
+      }));
+    }
+    this.driftPending = pending;
+  }
+
+  /** 把本次声明写回台账（best-effort：写失败只影响下一次的「上次声明」，不影响本次收集） */
+  private async recordLedger(ctx: HostContext): Promise<void> {
+    const pending = this.driftPending;
+    if (pending === undefined || pending.size === 0) return;
+    let ledger = EMPTY_LEDGER;
+    try {
+      const bytes = await ctx.fs.readFile(DECLARATION_LEDGER_REL);
+      ledger = parseLedger(JSON.parse(new TextDecoder().decode(bytes)) as unknown);
+    } catch {
+      ledger = EMPTY_LEDGER;
+    }
+    const at = new Date().toISOString();
+    for (const [key, entry] of pending) ledger = withPackage(ledger, key, entry.areas, at);
+    try {
+      await ctx.fs.writeFile(DECLARATION_LEDGER_REL, new TextEncoder().encode(JSON.stringify(ledger)));
+    } catch {
+      // 台账是辅助状态：写不进（只读档案 / 权限）只丢下一次的对比，不阻断导出
+    }
   }
 
   /**
@@ -395,6 +487,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     let unreadableAreas = 0;
     for (const w of await this.reservedWarnings(ctx)) warnings.push(w);
     for (const w of await this.storagesWarnings(ctx)) warnings.push(w);
+    for (const w of this.driftWarnings) warnings.push(w);
     const unreadableSample: string[] = [];
     for (const shadowed of (this.declaredMemo?.shadowed ?? []).slice(0, MAX_LISTED_PATHS)) {
       warnings.push(engineMsg('adapter.pluginDataDeclaredShadowed', { name: shadowed.name, path: shadowed.path }));
@@ -417,14 +510,17 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         continue;
       }
       if (isUnderCacheHole(area.root, rel, holes)) continue;
+      // 这条区域本次真正收进了几个文件：required 的判据是「声明了却一个都没收到」
+      let areaPushed = 0;
       if (await this.isRegularFile(facade, rel)) {
         if (this.isSensitiveRef(rel)) {
           sensitiveSkipped += 1;
           if (sensitiveSample === '') sensitiveSample = rel;
           continue;
         }
+        // 文件本身就是区域根：`include` 描述的是「目录里的哪些子路径」，对单文件没有意义 ⇒ 不参与过滤
         const ref = encodeRootRef(area.root, rel);
-        if (ref !== null) pushUnique(ref);
+        if (ref !== null) { pushUnique(ref); areaPushed += 1; }
         continue;
       }
       let sub: RecursiveListing;
@@ -445,6 +541,10 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       listing.followedLinks += sub.followedLinks;
       for (const p of sub.paths) {
         if (isExcludedRel(area, p)) continue;
+        // `include` 是**区域相对**白名单，而 p 是 home 相对：先把区域前缀剥掉再比
+        // （不剥会让 `include: ['sub']` 永远命中不了，整片区域静默变空）
+        const inner = p === rel ? '' : p.startsWith(rel + '/') ? p.slice(rel.length + 1) : p;
+        if (!isWithinAnyPrefix(inner, area.includeRel ?? [])) continue;
         if (isUnderCacheHole(area.root, p, holes)) continue;
         if (this.isSensitiveRef(p)) {
           sensitiveSkipped += 1;
@@ -452,7 +552,12 @@ export class PluginDataAdapter extends FileCollectionAdapter {
           continue;
         }
         const ref = encodeRootRef(area.root, p);
-        if (ref !== null) pushUnique(ref);
+        if (ref !== null) { pushUnique(ref); areaPushed += 1; }
+      }
+      // required：声明方说「这块数据必须有」，目标机器上却一个文件都没有 —— 必须让用户看见，
+      // 否则「文件丢了」和「本来就没配」在报告里长得一模一样。
+      if (area.required === true && areaPushed === 0) {
+        warnings.push(engineMsg('adapter.pluginDataRequiredMissing', { name: area.label ?? rel }));
       }
     }
     // 同一份文件只能进包一次：父子区域重叠、两个来源声明同一路径时，包内重名条目会让
@@ -467,6 +572,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     }
     listing.paths = paths;
     scope.warnings = warnings;
+    // 台账写回放在收集末尾：只有这次真的走完了收集，才把「本次声明」记成下一次的「上次声明」
+    await this.recordLedger(ctx);
     return listing;
   }
 
@@ -494,7 +601,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     if (decoded === null) return normalizePath(relativePath);
     const hit = areaOfPath(entries, decoded.root, decoded.rel);
     if (hit === null) return relativePath;
-    const id = areaKey(hit.area.root, hit.area.relPath);
+    // 声明方给了稳定 id 就用它（目录改名不换单元身份）；否则回退到根 + 相对路径
+    const id = hit.area.areaId !== undefined ? 'id:' + hit.area.areaId : areaKey(hit.area.root, hit.area.relPath);
     return id === null ? relativePath : id;
   }
 
@@ -545,6 +653,20 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     const entries = this.unitsOf.get(section);
     if (entries === undefined) return super.listUnits(section);
     return this.scope.run({ entries, warnings: [] }, () => super.listUnits(section));
+  }
+
+  /**
+   * include 子路径白名单（写侧同口径）：`includeRel` 是**区域相对**前缀，空清单 = 全部允许。
+   *
+   * 区域本身就是一个文件时，白名单非空一律不放行 —— 文件没有「子路径」可匹配，
+   * 否则声明 `include` 的文件区域会变成「写什么都过」的后门。
+   */
+  private includeAllows(area: PluginDataArea, rel: string): boolean {
+    const includes = area.includeRel ?? [];
+    if (includes.length === 0) return true;
+    if (rel === area.relPath) return false;
+    const inner = rel.startsWith(area.relPath + '/') ? rel.slice(area.relPath.length + 1) : rel;
+    return isWithinAnyPrefix(inner, includes);
   }
 
   /** 导入目标是否「存在但读不出」（按根 + 目录记忆化；只在白名单已通过后调用） */
@@ -624,6 +746,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         if (
           area === null
           || isExcludedRel(area.area, decoded.rel)
+          || !this.includeAllows(area.area, decoded.rel)
           || isUnderCacheHole(decoded.root, decoded.rel, holes)
           || this.isSensitiveRef(decoded.rel)
           || (decoded.root === 'dshHome' && isReservedInternalRel(normalizePath(decoded.rel)))
@@ -727,6 +850,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     if (
       area === null
       || isExcludedRel(area.area, decoded.rel)
+      || !this.includeAllows(area.area, decoded.rel)
       || isUnderCacheHole(decoded.root, decoded.rel, cacheHolesOf(sources))
       // AU-8：与 analyzeImport 同口径的纵深防御 —— dshHome 根的保留内部路径（sessions/ 等）
       // 由 DSH 自己维护，即便有人手工构造 plan 也不许经本分区写回。

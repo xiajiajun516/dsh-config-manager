@@ -1390,3 +1390,20 @@ test('A6-4 取消一条对话 ⇒ 只被它引用的附件随之退出请求', (
   // ATT_A 仍被 sess-2 引用（共用），ATT_B 只属于 sess-1 ⇒ 只剩 ATT_A
   assert.deepEqual(buildExportRequest(sel, nodes).includeItems?.attachments, [ATT_A])
 });
+
+test('按插件看：声明给了稳定 id 时单元 id 用它（目录改名不换身份），否则回退 root+路径', () => {
+  const nodes = treeNodes()
+  nodes[0]!.units[0] = {
+    ...nodes[0]!.units[0]!,
+    relatedAreas: [
+      { section: 'pluginData', relPath: '.alpha/runtime', role: 'config', areaId: 'runtime' },
+      { section: 'pluginData', relPath: '.alpha/media', role: 'config' },
+      { section: 'pluginData', relPath: 'bot', role: 'config', root: 'dshHome' },
+    ],
+  }
+  const areas = pluginTree(nodes).entries.find((e) => e.name === 'alpha')!.areas
+  assert.equal(areas[0]!.unitId, 'pluginData:id:runtime')
+  assert.equal(areas[1]!.unitId, 'pluginData:.alpha/media', '没有 id 时回退到根 + 相对路径')
+  assert.equal(areas[2]!.unitId, 'pluginData:@$bot', 'dshHome 区域带根前缀，否则永远显示「不在本机」')
+  assert.equal(areas[0]!.label, '.alpha/runtime', '显示仍用路径：身份与文案分开')
+});

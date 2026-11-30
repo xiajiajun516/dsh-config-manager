@@ -1344,8 +1344,11 @@ const PLUGIN_UNIT_PREFIX = 'plugin:'
 
 /** 把一条区域引用投影成叶子（按该分区清单是否到货决定 present / unread / absent）。 */
 function areaLeaf(node: SelectionSection | undefined, ref: PluginAreaRef): PluginTreeLeaf {
-  // 单元 id 必须与适配器一致：dshHome 区域带 `@$` 前缀，少了它树里永远显示「不在本机」
-  const unitId = ref.section + ':' + (areaKey(ref.root ?? 'osHome', ref.relPath) ?? ref.relPath)
+  // 单元 id 必须与适配器一致：有稳定 id 用它（目录改名不换身份），否则 dshHome 区域带 `@$` 前缀，
+  // 少了它树里永远显示「不在本机」
+  const unitId = ref.section + ':' + (ref.areaId !== undefined
+    ? 'id:' + ref.areaId
+    : (areaKey(ref.root ?? 'osHome', ref.relPath) ?? ref.relPath))
   const kind: PluginLeafKind = ref.role === 'assets' ? 'assets' : 'config'
   const unit = node?.units.find((u) => u.id === unitId)
   if (unit === undefined) {
