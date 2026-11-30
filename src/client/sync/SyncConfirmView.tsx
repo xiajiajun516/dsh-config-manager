@@ -3,26 +3,27 @@
  *
  * 消费 POST /sync/sync 返回的 items[]，渲染分步向导（2026-11-30 起与导入向导同一样式：
  * 顶部步骤条 + 每步一屏，替代此前「一屏到底 + 底部咨询卡」）：
- * - 第 1 屏「逐项确认」：每项 Chip 适配器标签 + description + severity + 「采用远端」复选框；
- *   Conflict 项内联解决（用本地 / 用远端）；批量按钮作用于全部可决策项。
- * - 第 2 屏「迁移前检查」：远端快照的只读咨询报告（ConsultCard）独立成屏 —— 它此前被压在
- *   列表下方，用户看不到第 3 屏的「确认」就已经翻过去了。
- * - 第 3 屏「确认」：失败是否整体回滚的开关（缺省开=既有行为）+「确认导入」（apply-items）。
- * - 执行/完成由 phase 接管步骤条（见 src/ui/sync-confirm-stepper.ts，纯函数 + 单测）。
+ * - 第 1 屏「逐项确认」：**按分区聚合、可折叠**（与导入决策页 `ConflictList` 同一套分组口径，
+ *   见 src/ui/sync-confirm-groups.ts）；组头 = 分区名 + 计数 + 未决数 + 本组两枚批量按钮；
+ *   组内每项 = 类型 + severity + description + 「采用远端」复选框，Conflict 项内联解决。
+ * - 第 2 屏「确认」：失败是否整体回滚的开关（缺省开=既有行为）+「确认导入」（apply-items）。
+ * - 第 3/4 步「执行 / 完成」由 phase 接管步骤条（见 src/ui/sync-confirm-stepper.ts，纯函数 + 单测）。
+ *
+ * 这条流程**每一次**从远端合并都走（不再「首次走向导、之后走裁决弹窗」）：`SyncPanel` 的智能
+ * 分派只保留「已是最新」短路，需要落地时一律回到这里 —— 用户 2026-11-30 要求只有一套流程。
  *
  * 全部渲染模型来自 ./sync-view.ts 纯函数（node 单测覆盖），组件只做装配 + 交互状态。
  */
 import type { ReactNode } from 'react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { redact } from '../../security/redaction.ts'
 import { Badge, Banner, Button, Checkbox, Stepper } from '../common/ui.tsx'
 import { Modal } from '../common/Modal.tsx'
-import { Skeleton } from '../common/Skeleton.tsx'
+import { Collapse } from '../common/Motion.tsx'
+import { ExpandChevron } from '../common/Icon.tsx'
 import { toast } from '../common/toast-store.ts'
-import { ConsultCard } from '../consult/ConsultCard.tsx'
-import type { ConsultReport } from '../../core/migration-consult.ts'
-import type { SyncApi, SyncConfirmItem, SyncPushPayload } from './sync-api.ts'
+import type { SyncApi, SyncConfirmItem } from './sync-api.ts'
 import {
   buildAdoptions, confirmListSummary, hasBulkDecidable, isBulkDecidable, keepLocalAll, kindLabel, reviewItems, severityLabel,
   summarizeConfirmItems, useRemoteAll, type BulkDecision, type SyncConflictResolution,
@@ -35,6 +36,7 @@ import { compatibilityBadgeKind, compatibilityLevel, type CompatibilityLevel } f
 import {
   syncConfirmStepperModel, type SyncConfirmPhase, type SyncConfirmStage, type SyncConfirmStepKey,
 } from '../../ui/sync-confirm-stepper.ts'
+import { countBulkDecidable, groupSyncConfirmItems, type SyncConfirmGroupKey } from '../../ui/sync-confirm-groups.ts'
 import css from '../config-manager.module.css'
 
 /**
@@ -56,7 +58,6 @@ const SYNC_COMPAT_KEYS: Record<CompatibilityLevel, Parameters<TranslateNS<'confi
 function stepLabels(t: TranslateNS<'config-manager-sync'>): Record<SyncConfirmStepKey, string> {
   return {
     decide: t('syncflow.stage.decide'),
-    consult: t('syncflow.stage.consult'),
     confirm: t('syncflow.stage.confirm'),
     execute: t('syncflow.stage.execute'),
     result: t('syncflow.stage.result'),
@@ -67,8 +68,6 @@ export interface SyncConfirmViewProps {
   api: SyncApi
   /** 差异确认会话 id（apply-items / cancel 引用）。 */
   syncSessionId: string
-  /** 被拉取的远端快照 id。 */
-  snapshotId: string
   items: SyncConfirmItem[]
   needsReview: boolean
   /** 兼容性评级（可选展示）。 */
@@ -87,9 +86,7 @@ export interface SyncConfirmViewProps {
   onCancel: () => void
   /** 回滚成功后回调（清空 lastRestoreId）。 */
   onRollbackDone?: () => void
-  /** 当前通道的远端连接参数（供 consult 远端快照定位通道） */
-  remoteChannelBody?: SyncPushPayload
-  /** 分区可读名映射（避免直接渲染裸 SectionId） */
+  /** 分区可读名映射（避免直接渲染裸 SectionId；分组标题与失败项都走它） */
   sectionName?: (id: string) => string
 }
 
@@ -103,7 +100,7 @@ interface ItemState {
 }
 
 export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
-  const { api, syncSessionId, snapshotId, items, needsReview, compatibility, t, decisions, onDecisionsChange, rollbackOnError, onRollbackChange, onCancel, onRollbackDone, remoteChannelBody, sectionName } = props;
+  const { api, syncSessionId, items, needsReview, compatibility, t, decisions, onDecisionsChange, rollbackOnError, onRollbackChange, onCancel, onRollbackDone, sectionName } = props;
   // 逐项决策状态（受控：来自 props.decisions；null 时按 defaultAdopt 初始化；持久化决策覆盖同名项）
   const states = useMemo<Record<string, ItemState>>(() => {
     const base: Record<string, ItemState> = {};
@@ -122,20 +119,6 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
   /** 一键回滚的诚实结果：full=false 时留在界面列出未恢复项（绝不只弹一句「已回滚」） */
   const [rollbackResult, setRollbackResult] = useState<SyncRollbackResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** Phase 7 迁移前咨询：远端快照咨询报告（本地 state，非敏感） */
-  const [consultReport, setConsultReport] = useState<ConsultReport | null>(null);
-  const [consultLoading, setConsultLoading] = useState(false);
-
-  /** Phase 7 迁移前咨询：对远端快照生成咨询报告（只读，零写入）。失败静默。 */
-  useEffect(() => {
-    let cancelled = false;
-    setConsultLoading(true);
-    api.consult({ ...(remoteChannelBody ?? {}), type: 'remote-snapshot', id: snapshotId, snapshotId })
-      .then((report) => { if (!cancelled) setConsultReport(report); })
-      .catch(() => { if (!cancelled) setConsultReport(null); })
-      .finally(() => { if (!cancelled) setConsultLoading(false); });
-    return () => { cancelled = true; };
-  }, [snapshotId, api]);
 
   const summary = useMemo(() => summarizeConfirmItems(
     items.map((it) => ({ ...it, adopt: states[it.itemId]?.adopted ?? it.defaultAdopt })),
@@ -149,6 +132,16 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
   const bulkDecidable = useMemo(() => hasBulkDecidable(displayItems), [displayItems]);
   // 批量按钮实际会改到的项数（= 列表里的可决策项，Error 项除外）—— 直接标在按钮行尾，不另写一段说明
   const bulkCount = useMemo(() => displayItems.filter((it) => isBulkDecidable(it)).length, [displayItems]);
+  // 按分区聚合（与导入决策页同一套口径与排序）；组内保持计划项顺序
+  const groups = useMemo(() => groupSyncConfirmItems(displayItems), [displayItems]);
+  // 折叠态按分组键记录：缺省 = 展开（只有显式收起才写入 true），新增分区不会因漏配初值而默认收起
+  const [collapsed, setCollapsed] = useState<Partial<Record<SyncConfirmGroupKey, boolean>>>({});
+  /** 组头显示名：danger / unknown 走专用字典键，其余分区走 `sectionName`（UI 不渲染裸 SectionId）。 */
+  const groupTitle = (key: SyncConfirmGroupKey): string => {
+    if (key === 'danger') return t('syncflow.group.danger');
+    if (key === 'unknown') return t('syncflow.group.unknown');
+    return sectionName !== undefined ? sectionName(key) : key;
+  };
 
   const setAdopted = (itemId: string, adopted: boolean): void => {
     const existing: ItemState = states[itemId] ?? { adopted: false, resolution: undefined };
@@ -285,7 +278,7 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
 
   return (
     <>
-      {/* 步骤条（与导入向导同一个 Stepper 原语与同一外壳类）：5 步由 phase 推进 */}
+      {/* 步骤条（与导入向导同一个 Stepper 原语与同一外壳类）：4 步，执行/完成由 phase 推进 */}
       <div className={`${css.wizardStepperRow} ${css.wizardStepperBar}`}>
         <Stepper
           steps={stepper.steps.map((s) => ({ key: s.key, label: labels[s.key], state: s.state }))}
@@ -338,58 +331,103 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
               </span>
             </div>
 
-            {/* 逐项差异列表（仅需人工决策的项）；固定容器限高 + 内部滚动，防止整页被拉长。
-                全部自动采用时不留空滚动盒（此处空列表只说明「没有需要你决定的项」）。 */}
+            {/* 逐项差异列表（仅需人工决策的项）：**按分区聚合、可折叠**，与导入决策页同一个
+                `conflictGroup*` 外壳与同一套排序（见 src/ui/sync-confirm-groups.ts）。
+                固定容器限高 + 内部滚动，防止整页被拉长；全部自动采用时不留空滚动盒。 */}
             {displayItems.length > 0 && (
               <div className={css.confirmScroll}>
-                <div className={css.reportList}>
-                  {displayItems.map((it) => {
-                    const st = states[it.itemId] ?? { adopted: it.defaultAdopt };
-                    const isConflict = it.kind === 'Conflict';
-                    return (
-                      <div key={it.itemId} className={css.confirmItem}>
-                        {/* 首行 = 勾选 + 类型 + 级别 + 描述；冲突的解决方式另起一行 ——
-                            此前它们挤在同一个 flex 行里，描述被压成窄列、勾选框被撑高的冲突块顶到垂直居中。 */}
-                        <div className={css.confirmItemHead}>
-                          <Checkbox
-                            checked={st.adopted}
-                            disabled={busy}
-                            onChange={(checked) => { setAdopted(it.itemId, checked) }}
-                            label={kindLabel(it.kind, api.t)}
-                          />
-                          <Badge kind={it.severity === 'error' ? 'error' : it.severity === 'warning' ? 'warn' : 'info'}>
-                            {severityLabel(it.severity, api.t)}
-                          </Badge>
-                          {/* 同步差异项描述由宿主/引擎拼装，可能含本地配置值 → 渲染前过 redact（安全自查） */}
-                          <span className={css.confirmItemDesc}>{redact(it.description)}</span>
+                {groups.map((group) => {
+                  const open = collapsed[group.key] !== true;
+                  const bodyId = `sync-confirm-group-${group.key}`;
+                  // 组内可批量条数决定两枚按钮是否可用（危险组恒 0 —— 那类项只能逐项看）
+                  const groupBulk = countBulkDecidable(group, isBulkDecidable);
+                  // 组头常驻摘要：本组还有几项没被采纳（收起后仍要能看出）
+                  const unadopted = group.items.filter(
+                    (it) => !(states[it.itemId]?.adopted ?? it.defaultAdopt),
+                  ).length;
+                  return (
+                    <section
+                      key={group.key}
+                      className={group.danger ? `${css.conflictGroup} ${css.conflictGroupDanger}` : css.conflictGroup}
+                    >
+                      <div className={css.conflictGroupHead}>
+                        <button
+                          type="button"
+                          className={css.conflictGroupToggle}
+                          aria-expanded={open}
+                          aria-controls={bodyId}
+                          onClick={() => { setCollapsed((prev) => ({ ...prev, [group.key]: open })) }}
+                        >
+                          <ExpandChevron open={open} size={14} />
+                          <span className={css.conflictGroupTitle}>{groupTitle(group.key)}</span>
+                          <span className={css.conflictGroupCount}>{group.items.length}</span>
+                          {unadopted > 0 && (
+                            <span className={css.conflictGroupPending}>
+                              {t('syncflow.groupPending', { count: String(unadopted) })}
+                            </span>
+                          )}
+                        </button>
+                        {/* 组内批量：只作用于本组（危险组禁用）。按钮是折叠开关的兄弟节点 ——
+                            放进 button 内部会让点击连带折叠。 */}
+                        <div className={css.conflictGroupBulk}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={busy || groupBulk === 0}
+                            onClick={() => { applyBulkDecision(keepLocalAll(group.items)) }}
+                          >
+                            {t('syncflow.group.keepLocalAll')}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={busy || groupBulk === 0}
+                            onClick={() => { applyBulkDecision(useRemoteAll(group.items)) }}
+                          >
+                            {t('syncflow.group.useRemoteAll')}
+                          </Button>
                         </div>
-                        {isConflict && (
-                          <ConflictResolver
-                            item={it}
-                            resolution={st.resolution}
-                            busy={busy}
-                            t={t}
-                            onResolve={(r) => { setResolution(it.itemId, r) }}
-                          />
-                        )}
                       </div>
-                    );
-                  })}
-                </div>
+                      <Collapse open={open} id={bodyId}>
+                        <div className={css.conflictGroupBody}>
+                          {group.items.map((it) => {
+                            const st = states[it.itemId] ?? { adopted: it.defaultAdopt };
+                            const isConflict = it.kind === 'Conflict';
+                            return (
+                              <div key={it.itemId} className={css.confirmItem}>
+                                {/* 首行 = 勾选 + 类型 + 级别 + 描述；冲突的解决方式另起一行 ——
+                                    此前它们挤在同一个 flex 行里，描述被压成窄列、勾选框被撑高的冲突块顶到垂直居中。 */}
+                                <div className={css.confirmItemHead}>
+                                  <Checkbox
+                                    checked={st.adopted}
+                                    disabled={busy}
+                                    onChange={(checked) => { setAdopted(it.itemId, checked) }}
+                                    label={kindLabel(it.kind, api.t)}
+                                  />
+                                  <Badge kind={it.severity === 'error' ? 'error' : it.severity === 'warning' ? 'warn' : 'info'}>
+                                    {severityLabel(it.severity, api.t)}
+                                  </Badge>
+                                  {/* 同步差异项描述由宿主/引擎拼装，可能含本地配置值 → 渲染前过 redact（安全自查） */}
+                                  <span className={css.confirmItemDesc}>{redact(it.description)}</span>
+                                </div>
+                                {isConflict && (
+                                  <ConflictResolver
+                                    item={it}
+                                    resolution={st.resolution}
+                                    busy={busy}
+                                    t={t}
+                                    onResolve={(r) => { setResolution(it.itemId, r) }}
+                                  />
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </Collapse>
+                    </section>
+                  );
+                })}
               </div>
-            )}
-          </div>
-        )}
-
-        {stage === 'consult' && (
-          <div className={css.blockStack}>
-            {/* Phase 7 迁移前咨询（只读健康评分 + 建议）：独立成屏，与导入向导的咨询屏同位置。
-                拿不到报告（通道读不出 / 快照不含体检信息）时说明「可继续」，不挡路。 */}
-            <div className={css.hint}>{t('syncflow.consultHint')}</div>
-            {consultLoading && <Skeleton shape="line" count={5} label={api.t('consult.loading')} />}
-            {consultReport !== null && <ConsultCard report={consultReport} t={api.t} />}
-            {!consultLoading && consultReport === null && (
-              <Banner kind="info">{t('syncflow.consultUnavailable')}</Banner>
             )}
           </div>
         )}
@@ -448,24 +486,19 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
           <>
             {/* 分步导航（ghost）：primary 只留给当前屏真正的主操作 */}
             {stage === 'decide' && (
-              <Button variant="primary" disabled={busy || summary.adopted === 0} onClick={() => { setStage('consult') }}>
+              <Button variant="primary" disabled={busy || summary.adopted === 0} onClick={() => { setStage('confirm') }}>
                 {t('common.next')}
-              </Button>
-            )}
-            {stage === 'consult' && (
-              <Button variant="primary" disabled={busy} onClick={() => { setStage('confirm') }}>
-                {t('common.next')}
-              </Button>
-            )}
-            {stage !== 'decide' && (
-              <Button variant="ghost" disabled={busy} onClick={() => { setStage(stage === 'confirm' ? 'consult' : 'decide') }}>
-                {t('common.back')}
               </Button>
             )}
             {stage === 'confirm' && (
-              <Button variant="primary" loading={phase === 'applying'} disabled={busy || summary.adopted === 0} onClick={() => { void runApply() }}>
-                {t('syncflow.confirmImport')}
-              </Button>
+              <>
+                <Button variant="ghost" disabled={busy} onClick={() => { setStage('decide') }}>
+                  {t('common.back')}
+                </Button>
+                <Button variant="primary" loading={phase === 'applying'} disabled={busy || summary.adopted === 0} onClick={() => { void runApply() }}>
+                  {t('syncflow.confirmImport')}
+                </Button>
+              </>
             )}
             <Button disabled={busy} onClick={() => { void runCancel() }}>
               {t('syncflow.cancel')}

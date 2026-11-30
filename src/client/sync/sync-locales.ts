@@ -156,16 +156,18 @@ export const zh = {
   'syncflow.noSnapshots': '远端暂无快照',
   // ⑥ 设备身份：只有快照确实带 deviceName 时才追加
   'syncflow.snapshotDevice': '由 {device} 推送',
-  // 差异确认弹窗改成与导入向导一致的分步向导（2026-11-30）：步骤条标签 + 咨询屏
+  // 差异确认弹窗与导入向导同一套分步向导（2026-11-30）：逐项确认 → 确认 → 执行 → 完成
   'syncflow.stage.decide': '逐项确认',
-  'syncflow.stage.consult': '迁移前检查',
   'syncflow.stage.confirm': '确认',
   'syncflow.stage.execute': '执行',
   'syncflow.stage.result': '完成',
   'syncflow.stepper.label': '第 {current}/{total} 步：{label}',
-  'syncflow.consultTitle': '迁移前检查',
-  'syncflow.consultHint': '只读体检：不影响本次合并，仅供参考',
-  'syncflow.consultUnavailable': '迁移前检查暂不可用（可继续合并）',
+  // 逐项确认按分区聚合（与导入决策页 ConflictList 同一套口径）
+  'syncflow.group.danger': '需逐项确认（会进运行中的 DSH）',
+  'syncflow.group.unknown': '其它分区',
+  'syncflow.groupPending': '{count} 项未采纳',
+  'syncflow.group.keepLocalAll': '全部保留本机',
+  'syncflow.group.useRemoteAll': '全部用远端',
   // 失败是否整体回滚（与导入向导同一个开关；缺省开 = 既有行为）
   'syncflow.rollbackOnError': '任一项失败时整体回滚',
   'syncflow.rollbackOnErrorHint': '关掉后，已成功写入的分区会保留，失败项见结果里的明细',
@@ -740,16 +742,18 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.latestSnapshot': 'Latest snapshot',
   'syncflow.noSnapshots': 'No remote snapshots',
   'syncflow.snapshotDevice': 'Pushed by {device}',
-  // 差异确认弹窗改成与导入向导一致的分步向导（2026-11-30）：步骤条标签 + 咨询屏
+  // Same step-by-step wizard as the import page (2026-11-30): review → confirm → apply → done
   'syncflow.stage.decide': 'Per item',
-  'syncflow.stage.consult': 'Pre-merge check',
   'syncflow.stage.confirm': 'Confirm',
   'syncflow.stage.execute': 'Applying',
   'syncflow.stage.result': 'Done',
   'syncflow.stepper.label': 'Step {current} of {total}: {label}',
-  'syncflow.consultTitle': 'Pre-merge check',
-  'syncflow.consultHint': 'Read-only health check: it does not affect this merge',
-  'syncflow.consultUnavailable': 'Pre-merge check unavailable (you can continue)',
+  // Items are grouped by section (same grouping as the import decision list)
+  'syncflow.group.danger': 'Needs per-item review (touches the running DSH)',
+  'syncflow.group.unknown': 'Other sections',
+  'syncflow.groupPending': '{count} not adopted',
+  'syncflow.group.keepLocalAll': 'Keep all local',
+  'syncflow.group.useRemoteAll': 'Use all remote',
   // 失败是否整体回滚（与导入向导同一个开关；缺省开 = 既有行为）
   'syncflow.rollbackOnError': 'Roll back everything if any item fails',
   'syncflow.rollbackOnErrorHint': 'When off, sections already written are kept; failed items are listed in the result',

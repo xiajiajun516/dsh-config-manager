@@ -1212,14 +1212,22 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
     此前整条挤在一个 flex 行里，描述被压成窄列、勾选框被撑高的冲突块顶到垂直居中。
   - 判定与数字全部来自 `src/client/sync/sync-view.ts` 的纯函数（`reviewItems` / `isListedItem` /
     `confirmListSummary` / `hasBulkDecidable`），组件只装配。
-  - **改成分步向导（2026-11-30，与导入页同一套）**：弹窗内 5 步 —— 逐项确认 → 迁移前检查 →
-    确认 → 执行 → 完成，步骤条复用 `Stepper`（`.wizardStepperRow`）并叠 `.wizardStepperBar` 补
+  - **分步向导（2026-11-30，与导入页同一套）**：弹窗内 4 步 —— 逐项确认 → 确认 → 执行 →
+    完成，步骤条复用 `Stepper`（`.wizardStepperRow`）并叠 `.wizardStepperBar` 补
     卡片内边距（`.dialogCard` 无 padding，步骤条是 `Modal.Body` 的兄弟、固定在顶部不随正文滚走）。
-    步骤输入 = `ui/sync-confirm-stepper.ts` 的 `syncConfirmStepperModel({ stage, phase })`：前三步由
+    步骤输入 = `ui/sync-confirm-stepper.ts` 的 `syncConfirmStepperModel({ stage, phase })`：前两步由
     用户在屏上的 `stage` 决定，`applying` → 执行、`done`/`failed` → 完成（`phase` 接管），`cancelling`
-    停在用户所在屏不推进。**迁移前检查从页面底部卡片挪成独立一屏**（`ConsultCard` 原样复用，报告
-    拿不到时给一句「可继续合并」，不挡路）；**执行结果不再另开屏**，落在「确认」屏的结果区
-    （执行中刷新仍能看到失败明细与回滚入口）。
+    停在用户所在屏不推进。**这条流程对每一次「从远端合并到本机」都生效**（不再只在新机器第一次
+    出现：`SyncPanel.dispatchSmartSync` 的 `merge` 分支直接进向导，`MergeModal` 没有挂载入口了）。
+    **执行结果不另开屏**，落在「确认」屏的结果区（执行中刷新仍能看到失败明细与回滚入口）。
+    （第 2 步原为「迁移前检查」，2026-11-30 第二轮按用户要求整步移除：`ConsultCard` 不再嵌进这里。）
+  - **逐项确认按分区聚合**（与导入决策页 `ConflictList` 同一套口径）：分组来自
+    `ui/sync-confirm-groups.ts` 的 `groupSyncConfirmItems`（`SECTION_IDS` = applyOrder → unknown →
+    danger，空组不产出；`danger` = `severity === 'error'` 的不可批量项，固定排最后）。组头是折叠
+    按钮（`ExpandChevron` + `.conflictGroup*` 外壳，缺省展开、`<Collapse>` 收组体），组头右侧是
+    组内未采纳数（`syncflow.groupPending`）与两枚 `size="sm"` ghost「全部保留本机 / 全部用远端」
+    （组内没有可批量项时禁用）。**为什么分组**：十几项平铺时用户分不清哪条属于哪个分区、哪几条
+    能一起批量；导入决策页早就按分区聚合，两处同一件事两套读法。
   - **整体回滚开关落在确认屏**：`syncflow.rollbackOnError`（缺省开）—— 与导入向导 `ConfirmStage`
     的同一个 `Checkbox` 语义；关掉后服务端按分区部分落地，结果卡改说「已保留 N 个已写入分区」而
     不是「已整体回滚」。**失败项逐条列名**（`syncflow.importFailedItems` + `.warnList`，`itemId`

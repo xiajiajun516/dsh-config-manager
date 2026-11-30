@@ -41,8 +41,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   "Third-party plugin data" now recognizes more real locations: a plugin's own declaration may point inside DSH's config directory (`$DSH_HOME`), DSH's `storages/` and ds-bot's workspace land in the right section automatically, and `$DSH_HOME/plugin-data/<package>/` is reserved up front (DSH does not write there yet). The same directory is never collected by two sources, and `extras` yields to those claimed top-level directories. Cross-version note: older versions will not restore that plugin data when importing a bundle that uses these new paths (see known limits).
 - 插件数据的分类更准了：mnemon 的技能台账现在会跟着走，背景插件的壁纸、视频与字体按「资产」收录而不是「配置」，上传/下载到一半的临时文件不再进包。
   Plugin data is now classified more accurately: mnemon's skill ledger travels with your backup, the background plugin's wallpapers, videos and fonts count as assets rather than settings, and half-finished upload/download temp files are no longer packed.
-- 「从远端合并到本机」的确认弹窗改成了与导入页同一套分步向导：逐项确认 → 迁移前检查 → 确认 → 执行 → 完成，顶部有步骤条，迁移前检查从页面底部挪成独立一屏（拿不到结果时也照常往下走）。
-  The "merge from remote" confirmation is now the same step-by-step wizard as the import page: review items → pre-migration check → confirm → apply → done, with a step indicator on top; the pre-migration check moved from the bottom of the page into its own screen (and never blocks you when it cannot produce a report).
+- 「从远端合并到本机」现在**每次都**走同一套分步向导：逐项确认 → 确认 → 执行 → 完成，顶部有步骤条；逐项确认像导入页一样按分区归组、每组可折叠、可一次性「全部保留本机 / 全部用远端」，不再是一条条平铺的计划项清单。
+  "Merge from remote" now always runs through the same step-by-step wizard: review items → confirm → apply → done, with a step indicator on top; the review step groups items by section like the import page, each group collapses, and you can settle a whole group at once (keep all local / use all remote) instead of reading a flat list.
 
 ### 🐛 修复 · Fixed
 

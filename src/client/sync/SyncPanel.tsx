@@ -55,7 +55,7 @@ import { copyTextToClipboard } from '../common/clipboard.ts'
 import { sectionLabeler } from '../common/section-labels.ts'
 import { runStore, toSyncStoreSlice, type SyncConfirmDecisions, type SyncStoreSlice } from '../run-store.ts'
 import type {
-  AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, MergePreviewResponse, SyncApi,
+  AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, SyncApi,
   SyncPushPayload, SyncPushPreviewView, SyncStartResponse, SyncStatusResponse,
 } from './sync-api.ts'
 import { resolveSmartSync } from './sync-entry.ts'
@@ -101,7 +101,6 @@ import { UnreadableSnapshotsBanner } from './UnreadableSnapshotsBanner.tsx'
 import { SyncProbeRow } from './SyncProbeRow.tsx'
 import { PushPreviewCard } from './PushPreviewCard.tsx'
 import { PushReportSections } from './PushReportSections.tsx'
-import { MergeModal } from './MergeModal.tsx'
 import { SyncActivityBar } from './SyncActivityBar.tsx'
 import { deviceLabel } from './remote-device-view.ts'
 import { SyncConfirmView } from './SyncConfirmView.tsx'
@@ -342,11 +341,6 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   const [saveTick, setSaveTick] = useState(0)
   /** 待确认断开的通道（null = 未打开确认弹窗）——用户要求：配置过的通道必须能删掉 */
   const [clearTarget, setClearTarget] = useState<SyncChannel | null>(null)
-  /**
-   * 方案 A：一键同步自动分派命中合并路径时的**受控展开种子**。
-   * preview = 那一次只读请求的结果（视图不再二次拉远端快照）；signal 变化 = 重建视图（旧裁决作废）。
-   */
-  const [mergeSeed, setMergeSeed] = useState<{ channel: SyncChannel; preview: MergePreviewResponse } | null>(null)
   /** 一键同步阶段（null = 空闲）：'preview' 拉远端快照预览、'sync' 差异确认/导入；只驱动文案 */
   const [syncPhase, setSyncPhase] = useState<'preview' | 'sync' | null>(null)
   /** issue 140：确认弹窗里的「强制推送」（内容没变也新建快照）。只影响这一次推送，不持久化。 */
@@ -612,7 +606,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
       await loadStatus()
       // P2（2026-11-14 真机事故）：首页「待裁决」活动行用一次性信号把用户送到这里
       // （merge-request.ts；取走即清空）。首页只知道「有事要裁决」，怎么把裁决视图
-      // 拉起来只有这里知道 —— 一键同步 → /sync/merge-preview → MergeModal。
+      // 拉起来只有这里知道 —— 一键同步 → /sync/sync → SyncConfirmView（差异确认向导）。
       if (consumeMergeDecision() > 0) void runSyncSmart(stateRef.current.channel)
     })()
     // api 为注入单例（注册时创建），生命周期内稳定；仅挂载时加载一次
@@ -1118,10 +1112,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
       channelPayload: () => buildSyncChannelBody({ ...formOf(stateRef.current), channel }),
       decryptPassword: stateRef.current.byChannel[channel].decryptPassword,
     })
-    if (smart.kind === 'merge') {
-      setMergeSeed({ channel, preview: smart.preview })
-      return
-    }
+    if (smart.kind === 'merge') { setSyncPhase('sync'); await runSync(); return }
     if (smart.kind === 'upToDate') { toast.ok(t('syncflow.upToDate')); return }
     if (smart.error !== undefined) toast.error(t('merge.toast.previewFailed') + t('common.labelSeparator') + redact(smart.error))
     setSyncPhase('sync')
@@ -1536,21 +1527,6 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
               </Button>
             </Modal.Footer>
           </Modal>
-
-          {/* 方案 A：一键同步命中合并路径 → **弹窗内**裁决（页面不再内联）。
-              预览来自那一次 /sync/merge-preview（initialPreview，不二次请求）；
-              内容：.mergeScroll 限高内滚 + Modal.Body scroll —— 564×720 画布下不撑出宿主面板滚动条。 */}
-          <MergeModal
-            seed={mergeSeed}
-            onClose={() => { setMergeSeed(null) }}
-            api={api} t={t}
-            busy={state.busy !== null}
-            channelBody={(channel) => buildSyncChannelBody({ ...formOf(stateRef.current), channel })}
-            sectionName={(id) => sectionName(id as SectionId)}
-            decryptPasswordOf={(channel) => stateRef.current.byChannel[channel].decryptPassword}
-            onApplied={() => { void loadStatus() }}
-            onRolledBack={() => { void loadStatus() }}
-          />
           {/* 一键同步差异确认弹窗（Radix Modal；SyncConfirmView 内含取消/确认按钮） */}
           <Modal
             open={state.confirmSession !== null}
@@ -1569,7 +1545,6 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
               <SyncConfirmView
                 api={api}
                 syncSessionId={state.confirmSession.syncSessionId}
-                snapshotId={state.confirmSession.snapshotId}
                 items={state.confirmSession.items}
                 needsReview={state.confirmSession.needsReview}
                 compatibility={state.confirmSession.compatibility}
@@ -1579,7 +1554,6 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
                 rollbackOnError={state.rollbackOnError} onRollbackChange={(v) => { patch({ rollbackOnError: v }) }}
                 onCancel={cancelConfirm}
                 onRollbackDone={onRollbackApplied}
-                remoteChannelBody={buildSyncChannelBody(formOf(state))}
                 sectionName={(id) => sectionName(id as SectionId)}
               />
             )}

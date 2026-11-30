@@ -361,7 +361,7 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
    * P2（2026-11-14 真机事故）：待裁决行 → 同步页并直接拉起合并裁决。
    *
    * 首页只知道「有事等我裁决」（宿主的 pendingMerge → 徽章 pending），
-   * 怎么把裁决视图拉起来只有同步页知道（runSyncSmart → /sync/merge-preview → MergeModal）。
+   * 怎么把裁决视图拉起来只有同步页知道（runSyncSmart → /sync/sync → SyncConfirmView 差异确认向导）。
    * 所以首页只发一个一次性信号（requestMergeDecision），由同步页取走后清空 ——
    * 不进 run-store、不落盘，刷新不会凭空弹窗。
    */
