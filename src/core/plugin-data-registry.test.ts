@@ -92,7 +92,28 @@ test('角色 → 分区：config 进 pluginData，assets 进 pluginAssets，cach
   assert.ok(!config.includes('.dsh-wallpaper-engine/uploads'), '大资产不得出现在配置分区');
   assert.ok(assets.includes('.dsh-wallpaper-engine/uploads'));
   assert.ok(assets.includes('.mnemon/data'));
+  assert.ok(assets.includes('.mnemon/skills'), 'mnemon 的技能台账（ledger.json）是用户资产');
+  assert.ok(assets.includes('.dsh/.dsh-any-background-data'), '主题壁纸/视频/字体是用户资产，不是配置');
+  assert.ok(!config.includes('.dsh/.dsh-any-background-data'));
   assert.ok(![...config, ...assets].includes('.dsh-wallpaper-engine/cache'), '缓存永不进任何分区');
+});
+
+test('mnemon skills 与 any-background 临时文件的排除（含通配形态）', () => {
+  const skills = BUILTIN_PLUGIN_DATA_SOURCES.find((s) => s.id === 'mnemon')
+    ?.areas.find((a) => a.relPath === '.mnemon/skills');
+  assert.ok(skills, '必须收录 .mnemon/skills');
+  assert.ok(!isExcludedRel(skills, '.mnemon/skills/ledger.json'), '技能台账必须进包');
+  assert.ok(isExcludedRel(skills, '.mnemon/skills/market/cache/official.json'), '市场清单缓存排除');
+
+  const ab = BUILTIN_PLUGIN_DATA_SOURCES.find((s) => s.id === 'any-background')?.areas[0];
+  assert.ok(ab, '必须内置 any-background');
+  assert.equal(ab.role, 'assets');
+  assert.ok(!isExcludedRel(ab, '.dsh/.dsh-any-background-data/theme-config.json'));
+  assert.ok(!isExcludedRel(ab, '.dsh/.dsh-any-background-data/rotation/a.jpg'));
+  assert.ok(isExcludedRel(ab, '.dsh/.dsh-any-background-data/wallpaper.upload.tmp'), '上传中途文件排除');
+  assert.ok(isExcludedRel(ab, '.dsh/.dsh-any-background-data/video.download.tmp'), '下载中途文件排除');
+  assert.ok(isExcludedRel(ab, '.dsh/.dsh-any-background-data/sub/f.wallpaper.upload.tmp'), '通配按 basename 也命中');
+  assert.ok(!isExcludedRel(ab, '.dsh/.dsh-any-background-data/upload.tmp.bak'), '通配不吃后缀以外的内容');
 });
 
 test('最长前缀归属：uploads 下的文件归 uploads 区域，不是它祖先的配置区域', () => {

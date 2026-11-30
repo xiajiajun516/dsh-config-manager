@@ -137,6 +137,12 @@ export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
       { root: 'osHome', relPath: '.mnemon/runtime', role: 'config', envOverrides: ['MNEMON_DATA_DIR'] },
       { root: 'osHome', relPath: '.mnemon/data', role: 'assets', envOverrides: ['MNEMON_DATA_DIR'] },
       { root: 'osHome', relPath: '.mnemon/documents', role: 'assets', envOverrides: ['MNEMON_DATA_DIR'] },
+      // 本机实测：skills/ledger.json 存已安装技能、草稿、评审与版本轨迹（suggestions/drafts/reviews/
+      // versions/trajectories/installs），是用户资产；skills/market 只是官方市场清单缓存（可重建）⇒ 排除。
+      {
+        root: 'osHome', relPath: '.mnemon/skills', role: 'assets',
+        envOverrides: ['MNEMON_DATA_DIR'], excludeRel: ['market'],
+      },
     ],
   },
   {
@@ -147,11 +153,16 @@ export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
     areas: [{ root: 'osHome', relPath: '.fastctx', role: 'assets' }],
   },
   {
-    // README 明示：所有设置落 ~/.dsh/.dsh-any-background-data/（不是 localStorage）
+    // 源码实测（lib/index.js:318-345、551-555）：主题设置 theme-config.json、上传的壁纸 wallpaper.jpg、
+    // 视频 wallpaper.<ext>（≤2GB）、字体、轮换池 rotation/ —— 全是用户资产，不是配置。
+    // 两个 *.upload.tmp / *.download.tmp 是上传/下载中途的临时文件（可能半截且巨大）⇒ 排除。
     id: 'any-background',
     packages: ['dsh-any-background'],
     evidence: 'documented',
-    areas: [{ root: 'osHome', relPath: '.dsh/.dsh-any-background-data', role: 'config' }],
+    areas: [{
+      root: 'osHome', relPath: '.dsh/.dsh-any-background-data', role: 'assets',
+      excludeRel: ['*.upload.tmp', '*.download.tmp'],
+    }],
   },
   {
     // README 明示 ~/.opencode2dsh/adapter-status.json
@@ -409,9 +420,26 @@ export function isExcludedRel(area: PluginDataArea, rel: string): boolean {
     : rel.startsWith(area.relPath + '/') ? rel.slice(area.relPath.length + 1) : null;
   if (inner === null || inner === '') return false;
   for (const ex of area.excludeRel ?? []) {
+    // 通配形态（`*.upload.tmp`）：`*` 只吃一个路径段内的字符。不带 `/` 的模式同时按 basename 比对，
+    // 这样 `*.upload.tmp` 也能命中 `sub/wallpaper.upload.tmp`（上传中途文件的落点不受声明方控制）。
+    if (ex.includes('*')) {
+      if (globSegmentMatch(ex, inner)) return true;
+      if (!ex.includes('/') && globSegmentMatch(ex, inner.slice(inner.lastIndexOf('/') + 1))) return true;
+      continue;
+    }
     if (inner === ex || inner.startsWith(ex + '/')) return true;
   }
   return false;
+}
+
+/** 单段通配：`*` → 任意非 `/` 字符，其余字符按字面量（与路径判据一样区分大小写）。 */
+function globSegmentMatch(pattern: string, value: string): boolean {
+  let re = '^';
+  for (const ch of pattern) {
+    if (ch === '*') re += '[^/]*';
+    else re += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(re + '$').test(value);
 }
 
 /** rel 是否属于该区域（文件区域 = 精确相等；目录区域 = 精确相等或前缀） */

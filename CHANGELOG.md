@@ -32,6 +32,13 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 - 「第三方插件数据」认得更多真实位置了：插件的自述声明现在可以指向 DSH 自己的配置目录（`$DSH_HOME`）之内，DSH 的 `storages/` 与 ds-bot 的工作区会自动落到正确的分区，`$DSH_HOME/plugin-data/<包名>/` 也先留好了位置（DSH 目前还不往那里写）；同一个目录不会再被两个来源各收一份，`extras` 会给这些已被认领的顶层目录让位。跨版本提示：旧版本导入含这些新路径的备份包时，那部分插件数据不会恢复（见「已知限制」）。
   "Third-party plugin data" now recognizes more real locations: a plugin's own declaration may point inside DSH's config directory (`$DSH_HOME`), DSH's `storages/` and ds-bot's workspace land in the right section automatically, and `$DSH_HOME/plugin-data/<package>/` is reserved up front (DSH does not write there yet). The same directory is never collected by two sources, and `extras` yields to those claimed top-level directories. Cross-version note: older versions will not restore that plugin data when importing a bundle that uses these new paths (see known limits).
+- 插件数据的分类更准了：mnemon 的技能台账现在会跟着走，背景插件的壁纸、视频与字体按「资产」收录而不是「配置」，上传/下载到一半的临时文件不再进包。
+  Plugin data is now classified more accurately: mnemon's skill ledger travels with your backup, the background plugin's wallpapers, videos and fonts count as assets rather than settings, and half-finished upload/download temp files are no longer packed.
+
+### 🔐 安全 · Security
+
+- 插件数据里的令牌文件（如 `agent-token.txt`）不再进包：此前只挡得住 `token.json` 这类固定文件名，换个名字就会把令牌打进备份包。
+  Token files inside plugin data (such as `agent-token.txt`) are no longer packed: previously only fixed names like `token.json` were blocked, so a differently named token could end up in a backup bundle.
 
 ## [0.13.0] - 2026-11-29
 

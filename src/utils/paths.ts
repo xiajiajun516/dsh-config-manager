@@ -222,6 +222,10 @@ const SENSITIVE_HOME_BASENAMES: readonly RegExp[] = [
   /^secrets\.(ya?ml|json)$/,
   /^auth\.json$/,
   /^\.env(\..*)?$/,
+  // 令牌类：`agent-token.txt`（opencode2dsh 的 sidecar 令牌）、`tokens.json`、`my_token.yaml`、`a.token`。
+  // 前缀必须以分隔符收尾，否则 `tokenizer.json` 这类普通文件会被误判（真机：dsh-mnemon 的语料里就有）。
+  /^(.*[._-])?tokens?\.(txt|json|ya?ml|ini|conf|cfg)$/,
+  /\.token$/,
 ];
 
 /**

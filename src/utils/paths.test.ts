@@ -100,12 +100,16 @@ test('core-E1：越界判定只有一份实现，且 `..foo` 这种合法兄弟�
 test('审计 P2-1：isSensitiveHomeRel 认得出凭据形状（分区出包的单一判据）', () => {
   // 命中：vault 段 / 常见凭据文件名（大小写与分隔符不敏感）
   for (const rel of ['.mnemon/vault/key', '.mnemon/VAULT/key', '.mnemon/credentials.yaml', '.mnemon/CREDENTIALS.json',
-    '.mnemon/credentials', '.dsh-x/secrets.yaml', '.dsh-x/auth.json', '.dsh-x/.env', '.dsh-x/.env.local', '.dsh-x/.credentials.yml']) {
+    '.mnemon/credentials', '.dsh-x/secrets.yaml', '.dsh-x/auth.json', '.dsh-x/.env', '.dsh-x/.env.local', '.dsh-x/.credentials.yml',
+    // 令牌类（opencode2dsh 真机：~/.opencode2dsh/agent-token.txt 是 sidecar 令牌）
+    '.opencode2dsh/agent-token.txt', '.dsh-x/tokens.json', '.dsh-x/my_token.yaml', '.dsh-x/a.token', '.dsh-x/deep/AGENT-TOKEN.TXT']) {
     assert.equal(isSensitiveHomeRel(rel), true, `必须判敏感：${rel}`);
   }
   // 不命中：普通配置/资产/包含关键词但不是凭据名的文件
   for (const rel of ['.mnemon/runtime/MEMORY.md', '.dsh-x/config.json', '.dsh-x/uploads/wall.mp4',
-    '.dsh-x/credentials-backup.txt', '.dsh-x/my-credentials-notes.md', '.dsh-x/vaulted/config.json']) {
+    '.dsh-x/credentials-backup.txt', '.dsh-x/my-credentials-notes.md', '.dsh-x/vaulted/config.json',
+    // 前缀必须落在分隔符上：tokenizer / token-budget 这类不是令牌文件
+    '.dsh-x/tokenizer.json', '.dsh-x/token-budget.md', '.dsh-x/tokenizer.yaml']) {
     assert.equal(isSensitiveHomeRel(rel), false, `不得误判：${rel}`);
   }
 });

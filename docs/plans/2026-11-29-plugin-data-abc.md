@@ -1,7 +1,7 @@
 # A/B/C：第三方插件数据的三个来源（计划 / ADR）
 
 - 日期：2026-11-29
-- 修订：**v27**（v1–v26 见 §8 修订记录；v27 = 全量验证 + 对抗探针 + 签字，收口待用户拍板）
+- 修订：**v29**（v1–v28 见 §8 修订记录；v29 = 三处修正的全量复核与提交）
 - 队长：lead（本文件作者，不下场写实现）
 - 状态机：DISCUSS ✅ → PLAN ✅ → **REDTEAM 16/16** ✅（第 16 轮全量复核：block，仅 4 处文本一致性 → v22 修完；红队明示免开第 17 轮）（用户 m00825 把上限提到 **16**；D15 规定第 16 轮强制全量复核；第 10 轮起每轮只审上一轮改法）→ EXECUTE → AUDIT → ADVERSARIAL → SIGN-OFF
 
@@ -449,6 +449,8 @@ plugin-data/<pkg>/cache     role:'cache'
 
 | 版本 | 变更 |
 |---|---|
+| v29 | **三处修正的复核与提交**：全量 `npm test` → 6965 tests / 6961 pass / **0 fail** / 4 skipped / 222 s（**必须用系统 `TEMP`**）；`npm run build` PASS（`TEMP=TMP=.tmp/buildtmp`）；构建后 `src/client/bundle-selfcontained.test.ts` 1/1；`tsc -p tsconfig.json` 与 `-p tsconfig.tests.json` 干净；`src/adapters/units.test.ts` 的「按插件看」期望补上 `.mnemon/skills`（v28 的连带更新），11/11 通过。**环境教训**：① `unset TEMP TMP` 会让 Node 临时目录创建异常、把全量测试挂死在半途（20 分钟零输出），而设置成 MSYS 形态 `/d/...` 又会让 `tests/cli/lock-recover-dir.test.ts:66` 与 `src/foreign/qoder.test.ts:128` 因路径形态不符失败 —— 三条命令都只按 AGENTS.md 口径（`npm test` 用系统 `TEMP`，build/install 用 `.tmp/buildtmp`），别自己改；② 构建与全量测试**不要并发**（会互相拖死）。状态账本 `…abc.state.json` → version 29 / findings 116（AMEND-TOKEN / AMEND-MNEMON-SKILLS / AMEND-AB-ASSETS / AMEND-VERIFY） | 未做：dsh-ops 的 A/B 待用户选择；5 家插件 issue 待用户说「全开」 |
+| v28 | **收口后的三处修复（用户指令 m02082「按这 3 条修」）**：① **令牌形态拦截**：`src/utils/paths.ts` 的 `SENSITIVE_HOME_BASENAMES` 增 `/^(.*[._-])?tokens?\.(txt\|json\|ya?ml\|ini\|conf\|cfg)$/` 与 `/\.token$/` —— 覆盖 opencode2dsh 真机的 `~/.opencode2dsh/agent-token.txt`（源码 `lib/index.js:2081` 的 `tokenPath`），同时用「前缀必须落在分隔符」的写法避开 `tokenizer.json` 误伤；② **mnemon `skills` 收录**：`skills/ledger.json`（已安装技能 / 草稿 / 评审 / 版本轨迹，实读确认）作 `assets` 进包，`skills/market`（官方市场清单缓存）按 `excludeRel` 排除；③ **any-background 改判**：源码 `lib/index.js:318-345,551-555,1217` 证明该目录是 `theme-config.json` + 壁纸 + 视频（≤2GB）+ 字体 + `rotation/` 的用户资产 ⇒ `role` 由 `config` 改 `assets`，并给 `isExcludedRel` 加**单段通配**（`*` 不跨 `/`，无 `/` 的模式同时按 basename 比对）以排除 `*.upload.tmp` / `*.download.tmp`（上传下载中途可能半截且巨大）。测试：`paths.test.ts` 增 5 正 3 负、`plugin-data-registry.test.ts` 增通配与角色用例、`plugin-data.test.ts` 增「tmp 不入包 / ledger 入包 / 令牌不入包」端到端用例；文档：`docs/evidence/plugin-data-migration.md` 三行改 measured 并写源码行号、`CHANGELOG [Unreleased]` 增「变更 / 安全」两条 | 全量 `npm test` 与 `tsc` 结果见 v29 复核行；未做：dsh-ops 的 A/B 待用户选择 |
 | v27 | **验证、对抗、签字（SIGN-OFF）**：① 全量 `npm test` → **6963 tests / 6959 pass / 0 fail / 4 skipped / 237.6 s**（新增用例：root-resolution 4、packages 4、plugin-data +2、registry +1、extras 逐条告警、storages 三条）；② `npm run build` **PASS**（`TEMP=TMP=.tmp/buildtmp`，13.8 s），构建后 `src/client/bundle-selfcontained.test.ts` 1/1；③ 双 typecheck 干净；④ 棘轮：`src/core/analyzer.ts` 1368 → 1402（AU-2 修复本体）按测试要求重新登记 CEILINGS 并从 DEMOTED 移出，`tests/file-size-ratchet.test.ts` 3/3；⑤ 对抗探针 4/4（`.tmp/adversarial.test.ts`，不进仓库）：伪造 plan 的 `@$/sessions/*` 与 `@$/../escape` 均拒写、本机已有不同内容判 Conflict 且不写、同长不同内容的旁路条目仍判 Conflict；⑥ 版本零变更复核同 v25。**残余（已在本文登记）**：`storagesRootOverridden` 未做（需解析 patch 层，单列后续票）—— 其余 storages 三条留痕已实现 | `npm test` / `npm run build` / 探针日志见本次会话 |
 | v26 | **审计（audit-abc，104 用例）的 8 条 findings 全部落地**：
 ① **AU-2（blocker）**：带根 ref 的读写/快照/回滚不再落到系统 home —— 新增 `resolveFileTargetWithFs(ctx, adapter, ref)`（`src/core/backup.ts`，按 `sectionFileRoot` 决定是否解根：`@$/…` → `ctx.fs` + `$DSH_HOME/rel`，其余 → `fsForSection` + 原 `resolveFileTarget`），`engineSnapshotEntry` / `createSnapshot` 的 lazy blob / `src/core/rollback.ts` file 分支 / `src/core/analyzer.ts` 的 `fileTargetFor` 四处全改用它；新测试 `tests/core/plugin-data-root-resolution.test.ts` 4/4。

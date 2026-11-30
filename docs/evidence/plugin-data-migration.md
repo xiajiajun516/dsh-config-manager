@@ -7,10 +7,10 @@
 | 插件 | 数据目录 | 依据 | 取证 |
 |---|---|---|---|
 | `dsh-plugin-wallpaper-engine`（1270 star） | `~/.dsh-wallpaper-engine/`（`config.json`、`uploads/`、`cache/`、`bin/`） | README「配置与数据」表逐项明示；环境变量 `DSH_WE_DATA_DIR` / `DSH_WE_CACHE_DIR` / `DSH_WE_UPLOAD_DIR` | documented |
-| `dsh-mnemon`（542 star） | `~/.mnemon/{runtime,data,documents}/`；环境变量 `MNEMON_DATA_DIR` | 本机实测目录存在；包内 `globalRoot = process.env.MNEMON_DATA_DIR || "~/.mnemon"` | measured |
+| `dsh-mnemon`（542 star） | `~/.mnemon/{runtime,data,documents,skills}/`；环境变量 `MNEMON_DATA_DIR` | 本机实测目录存在；包内 `globalRoot = process.env.MNEMON_DATA_DIR || "~/.mnemon"`；`skills/ledger.json` 存已安装技能与草稿（2026-11-30 实读），`skills/market` 只是市场清单缓存 | measured |
 | `dsh-ops`（1517 star） | `~/.fastctx/` | README：默认不删 `~/.fastctx/` 持久状态（`--purge-fastctx` 才删） | documented |
-| `dsh-any-background`（44 star） | `~/.dsh/.dsh-any-background-data/` | README：设置落文件系统而非 localStorage | documented |
-| `@opencode2dsh/dsh-plugin`（196 star） | `~/.opencode2dsh/` | README：`~/.opencode2dsh/adapter-status.json` | documented |
+| `dsh-any-background`（44 star） | `~/.dsh/.dsh-any-background-data/` | 源码 `lib/index.js:318-345,551-555,1217`：`theme-config.json` + `wallpaper.jpg` + `wallpaper.<ext>`（≤2GB）+ 字体 + `rotation/`；上游称之为 store，内容是用户上传物 ⇒ 2026-11-30 由 `config` 改判 `assets`，并排除 `*.upload.tmp` / `*.download.tmp` | measured |
+| `@opencode2dsh/dsh-plugin`（196 star） | `~/.opencode2dsh/` | README：`~/.opencode2dsh/adapter-status.json`；源码 `lib/index.js:2078-2081`：`agent-config.json` 是配置、`agent-token.txt` 是 sidecar **令牌** ⇒ 令牌由 `isSensitiveHomeRel` 的令牌形态拦截（2026-11-30 新增） | measured |
 
 **有数据目录但刻意不收录**（凭据风险 —— 文件类分区的内容不进 SecretScanner 的剥离路径，带出去就是明文）：
 `@mars-sea/dsh-commandcode-provider`（389 star，`~/.commandcode/auth.json`）、`dsh-agy-link`（111 star，`~/.dsh/agy-accounts/pool.json` 为账号池）。

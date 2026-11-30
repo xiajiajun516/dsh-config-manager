@@ -1,6 +1,6 @@
 {
   "slug": "2026-11-29-plugin-data-abc",
-  "version": 28,
+  "version": 29,
   "phase": "SIGN-OFF",
   "rounds": {
     "redteam": 16,
@@ -919,6 +919,34 @@
       "severity": "info",
       "status": "closed",
       "fix": "full suite 6963/6959/0/4, build PASS, ADV 4/4"
+    },
+    {
+      "id": "AMEND-TOKEN",
+      "round": "amend",
+      "severity": "high",
+      "status": "fixed",
+      "fix": "SENSITIVE_HOME_BASENAMES 增令牌形态正则（前缀须落分隔符，避开 tokenizer.json）；覆盖 opencode2dsh 的 agent-token.txt"
+    },
+    {
+      "id": "AMEND-MNEMON-SKILLS",
+      "round": "amend",
+      "severity": "medium",
+      "status": "fixed",
+      "fix": "mnemon 增 areas .mnemon/skills（assets，excludeRel market）：技能台账进包、市场缓存不进"
+    },
+    {
+      "id": "AMEND-AB-ASSETS",
+      "round": "amend",
+      "severity": "medium",
+      "status": "fixed",
+      "fix": "any-background 角色 config→assets（theme-config/壁纸/字体/rotation 均为用户资产），isExcludedRel 支持单段通配，排除 *.upload.tmp / *.download.tmp"
+    },
+    {
+      "id": "AMEND-VERIFY",
+      "round": "amend",
+      "severity": "info",
+      "status": "closed",
+      "fix": "npm test 6965/6961/0/4（222s，系统 TEMP）、build PASS、bundle 守卫 1/1；教训：unset TEMP 会让 node 的临时目录创建异常并把全量测试挂死"
     }
   ],
   "members": [],
@@ -954,7 +982,7 @@
       "status": "pending"
     }
   ],
-  "updatedAt": "2026-11-29T22:03:22.213Z",
+  "updatedAt": "2026-11-30T19:20:00+01:00",
   "redteamVerdict": {
     "round": 3,
     "verdict": "block",

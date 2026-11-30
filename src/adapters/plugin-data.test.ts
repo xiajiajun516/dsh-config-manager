@@ -105,6 +105,33 @@ test('收录口径：配置分区只带配置，资产分区只带大资产，�
   }
 });
 
+test('any-background 的上传中途文件与 mnemon 的市场缓存不进包，技能台账进包', async () => {
+  const ctx = ctxFor(HOME);
+  await ctx.fs.writeFile('.dsh/.dsh-any-background-data/theme-config.json', bytes('{"theme":"dark"}'));
+  await ctx.fs.writeFile('.dsh/.dsh-any-background-data/wallpaper.jpg', bytes('img'));
+  await ctx.fs.writeFile('.dsh/.dsh-any-background-data/wallpaper.upload.tmp', bytes('half'));
+  await ctx.fs.writeFile('.mnemon/skills/ledger.json', bytes('{"installs":[]}'));
+  await ctx.fs.writeFile('.mnemon/skills/market/cache/official.json', bytes('{}'));
+
+  const assets = new PluginDataAdapter('pluginAssets', { env: {} });
+  const out = await assets.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files.map((f) => f.relativePath).sort(), [
+    '.dsh/.dsh-any-background-data/theme-config.json',
+    '.dsh/.dsh-any-background-data/wallpaper.jpg',
+    '.mnemon/skills/ledger.json',
+  ]);
+
+  // 令牌类文件名必须被敏感判据挡住（opencode2dsh 的 sidecar 令牌就叫 agent-token.txt）
+  await ctx.fs.writeFile('.opencode2dsh/agent-config.json', bytes('{}'));
+  await ctx.fs.writeFile('.opencode2dsh/agent-token.txt', bytes('secret'));
+  await ctx.fs.writeFile('.opencode2dsh/adapter-status.json', bytes('{}'));
+  const cfg = new PluginDataAdapter('pluginData', { env: {} });
+  const cfgOut = await cfg.export(ctx, { includeSecrets: false });
+  const cfgPaths = cfgOut.data.files.map((f) => f.relativePath);
+  assert.ok(cfgPaths.includes('.opencode2dsh/agent-config.json'));
+  assert.ok(!cfgPaths.some((p) => p.includes('agent-token.txt')), '令牌文件不得进包');
+});
+
 test('单元 = 区域：单元 id 就是区域路径，且预览与导出的体积同口径', async () => {
   const ctx = ctxFor(HOME);
   await seedHome(ctx);
