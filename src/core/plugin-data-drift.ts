@@ -55,8 +55,8 @@ export const EMPTY_DRIFT: DeclarationDrift = { added: [], removed: [], moved: []
 export function recordOf(area: PluginDataArea): DeclaredAreaRecord {
   return {
     relPath: area.relPath,
-    kind: area.kind ?? area.role,
-    backup: area.backup ?? ((area.kind ?? area.role) === 'cache' ? 'skip' : 'take'),
+    kind: area.role,
+    backup: area.backup ?? (area.role === 'cache' ? 'skip' : 'take'),
     ...(area.areaId !== undefined ? { areaId: area.areaId } : {}),
   };
 }

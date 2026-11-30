@@ -14,8 +14,8 @@
  *    就影响内置来源或整次导出；
  *  - 本函数**不缓存**（缓存策略由调用方决定：pluginData 有实例级 TTL 缓存，plugins 有模块级缓存）。
  */
-import { parseDeclaredDataDirs } from '../core/plugin-data-registry.ts';
-import type { PluginDataSource } from '../core/plugin-data-registry.ts';
+import { parseDeclaredAreas } from '../core/plugin-data-registry.ts';
+import type { PluginDataDroppedArea, PluginDataSource } from '../core/plugin-data-registry.ts';
 import type { HostContext } from '../core/types.ts';
 
 /** 单次扫描最多读取多少个已安装插件的 manifest（防御性上限：profile 依赖数量异常时不无限读） */
@@ -53,22 +53,43 @@ export async function readProfileDependencies(
   }
 }
 
+/** 一条被忽略的区域声明：包名 + 声明的原始 path + 机器原因码 */
+export interface DeclaredDrop {
+  readonly packageName: string;
+  readonly path: string;
+  readonly reason: PluginDataDroppedArea['reason'];
+}
+
+/** 扫描结果：可用来源 + 被忽略的逐区域明细（调用方负责把它变成告警文案） */
+export interface DeclaredScanResult {
+  readonly sources: PluginDataSource[];
+  readonly dropped: DeclaredDrop[];
+}
+
+/**
+ * 扫描本机已安装插件自述的数据目录声明（零副作用；读不到的一律跳过）。
+ *
+ * **逐区域**：某条区域写坏了只丢那一条，同一声明的其它区域照常返回，坏的那条进 dropped
+ * 让调用方点名（旧实现走 parseDeclaredDataDirs，一条坏声明作废整个插件的数据 —— 审计 A4）。
+ */
 export async function scanDeclaredDataSources(
   ctx: HostContext,
   maxPackages: number = MAX_DECLARED_PACKAGES,
-): Promise<PluginDataSource[]> {
+): Promise<DeclaredScanResult> {
   const base = 'profiles/' + declaredProfileName(ctx.profile);
-  const out: PluginDataSource[] = [];
+  const sources: PluginDataSource[] = [];
+  const dropped: DeclaredDrop[] = [];
   const deps = await readProfileDependencies(ctx, maxPackages);
   for (const name of deps) {
     try {
       const raw = await ctx.fs.readFile(base + '/node_modules/' + name + '/package.json');
       const manifest: unknown = JSON.parse(new TextDecoder().decode(raw));
-      const source = parseDeclaredDataDirs(name, manifest);
-      if (source !== null) out.push(source);
+      const parsed = parseDeclaredAreas(name, manifest);
+      if (parsed.source !== null) sources.push(parsed.source);
+      for (const d of parsed.dropped) dropped.push({ packageName: name, path: d.path, reason: d.reason });
     } catch {
       // 未安装 / 无 manifest → 无声明，跳过
     }
   }
-  return out;
+  return { sources, dropped };
 }

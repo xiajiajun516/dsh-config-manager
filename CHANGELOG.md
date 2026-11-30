@@ -46,6 +46,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- 插件写坏一条数据目录声明时，不再把这个插件的所有目录一起丢掉：只跳过写坏的那一条，同一声明的其它目录照常收集，导出报告会点名是哪条路径、因为什么被跳过。
+  A single malformed data-directory declaration no longer takes the whole plugin down with it: only that one entry is skipped, the rest of the declaration is still collected, and the export report names the path and the reason it was skipped.
 - 同步在「上一轮有分区没落地、而远端已有这些分区的新版本」时不再说谎：不再报成「仍在等冲突裁决」，自动同步也不再把它记成通道故障、不弹连接失败通知，而是单独说明「按设计扣下」；手动强制推送现在真的推得动（并明确告知哪些分区被覆盖），有冲突要走的隔离推送也不再被同一条守卫二次拦下。（issue #158）
   Sync no longer misreports the case where sections did not fully land last round while the remote already has newer copies: it is no longer described as "still waiting for conflict review", automatic sync no longer records it as a channel failure or raises a connection alert, and the reason is stated as a deliberate hold; a forced push now actually goes through (naming which sections get overwritten), and an isolating push that resolves conflicts is no longer blocked a second time by the same guard.
 - 手动「从远端合并到本机」不再一失败就整批回滚、也不再说不出哪项坏了：确认页上可以关掉「任一项失败时整体回滚」，关掉后已成功写入的分区会保留、失败的分区留到下一轮重试，失败项会逐条列出名称与原因，不再只有一句「导入失败」。

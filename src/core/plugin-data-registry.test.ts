@@ -13,7 +13,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  BUILTIN_PLUGIN_DATA_SOURCES, areaBackup, areaKey, areaKind, areaOfPath, areaSection, areasForSection,
+  BUILTIN_PLUGIN_DATA_SOURCES, areaBackup, areaKey, areaOfPath, areaSection, areasForSection,
   cacheHolesOf, claimedDshHomeTopLevels, dshHomePrefixInOsHome, dshHomeRelOfOsHomeRel, encodeRootRef,
   isExcludedRel, isUnderCacheHole, isWithinAnyPrefix, normalizeHomeRel, parseDeclaredAreas,
   parseDeclaredDataDirs, relInArea, resolveDeclaredOverlaps, reservedRootSources, sectionOfRole, splitRootRef,
@@ -480,10 +480,10 @@ test('内置来源：每个区域都有人话显示名（字典键，不把中�
 });
 
 
-test('parseDeclaredAreas：id / kind / backup / include / required 各自的边界', () => {
+test('parseDeclaredAreas：id / backup / include / required 各自的边界', () => {
   const parsed = parseDeclaredAreas('dsh-fake', {
     dsh: { dataDirs: [
-      { path: '.a', id: 'alpha', kind: 'cache' },
+      { path: '.a', id: 'alpha', role: 'cache' },
       { path: '.b', id: 'beta', backup: 'skip', include: ['sub', 'b.txt', '/abs'] },
       { path: '.c', id: 'beta' },
       { path: '.d', id: 'Bad Id' },
@@ -494,10 +494,8 @@ test('parseDeclaredAreas：id / kind / backup / include / required 各自的边�
   const byPath = (p: string) => parsed.areas.find((a) => a.relPath === p);
   const alpha = byPath('.a');
   assert.equal(alpha?.areaId, 'alpha');
-  assert.equal(alpha?.kind, 'cache', 'kind 与 role 正交：role 仍是原始分类');
-  assert.equal(alpha?.role, 'config');
-  assert.equal(areaKind(alpha!), 'cache');
-  assert.equal(areaBackup(alpha!), 'skip', 'kind=cache 的备份缺省是 skip');
+  assert.equal(alpha?.role, 'cache');
+  assert.equal(areaBackup(alpha!), 'skip', 'role=cache 的备份缺省是 skip');
   assert.equal(areaSection(alpha!), null, 'cache 不进任何分区');
 
   const beta = byPath('.b');
@@ -513,8 +511,8 @@ test('parseDeclaredAreas：id / kind / backup / include / required 各自的边�
   ]);
   assert.equal(byPath('.e')?.required, true);
   assert.equal(byPath('.e')?.backup, undefined, 'backup 只认 skip');
-  assert.equal(byPath('.f')?.kind, undefined, '未知 kind 不算 kind');
   assert.equal(byPath('.f')?.role, 'assets', 'role 照旧生效');
+  assert.equal(Object.hasOwn(byPath('.f') as object, 'kind'), false, 'kind 不是字段：写了也当未知字段忽略');
 });
 
 test('isWithinAnyPrefix：空清单=全部命中，前缀按整段边界，自身不算命中', () => {

@@ -60,7 +60,7 @@ import {
 } from '../core/plugin-data-drift.ts';
 import type { DeclaredAreaRecord } from '../core/plugin-data-drift.ts';
 import type {
-  PluginDataArea, PluginDataRoot, PluginDataSource, PluginDataSection,
+  PluginDataArea, PluginDataDroppedArea, PluginDataRoot, PluginDataSource, PluginDataSection,
 } from '../core/plugin-data-registry.ts';
 import { osHomeDirOf } from '../core/backup.ts';
 import { FileCollectionAdapter } from './file-collection.ts';
@@ -93,6 +93,20 @@ const SELF_PACKAGES: readonly string[] = ['dsh-config-manager'];
 function isReservedSelfPackage(name: string): boolean {
   return SELF_PACKAGES.includes(name);
 }
+
+/**
+ * 被忽略的区域声明原因 → 字典键。
+ *
+ * 界面只渲染人话（AGENTS.md：原因→字典键，禁渲染裸枚举）；这里加 `Record<union, …>` 的
+ * 完整形状约束，新增 reason 时漏配会当场类型错。
+ */
+const DROP_REASON_KEYS: Readonly<Record<PluginDataDroppedArea['reason'], string>> = {
+  'not-an-object': 'adapter.pluginDataDropReason.notAnObject',
+  'reserved-prefix': 'adapter.pluginDataDropReason.reservedPrefix',
+  'invalid-path': 'adapter.pluginDataDropReason.invalidPath',
+  'invalid-id': 'adapter.pluginDataDropReason.invalidId',
+  'duplicate-id': 'adapter.pluginDataDropReason.duplicateId',
+};
 
 /**
  * 单次收集 / 分析调用的作用域：`listRelPaths()` 往里写区域表与告警，`unitIdOf()` 从里面读。
@@ -151,6 +165,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   private reservedDeps: readonly string[] | undefined;
   /** 本次扫描的漂移告警（在 declaredSources 里算出，由 collect 合并进导出告警） */
   private driftWarnings: string[] = [];
+  /** 本次扫描被忽略的区域声明（逐条点名：包名 + 原始 path + 原因） */
+  private declarationWarnings: string[] = [];
   /** 本次扫描的声明集合（key = profile|pkg），供 recordLedger 写回 */
   private driftPending: ReadonlyMap<string, { name: string; areas: DeclaredAreaRecord[] }> | undefined;
   /** 每次收集调用一份作用域（listRelPaths 写、unitIdOf 读）：绝不放实例字段，否则并发两路互相覆盖 */
@@ -260,7 +276,13 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     ) {
       return this.declaredMemo.sources;
     }
-    const scanned = await scanDeclaredDataSources(ctx);
+    const { sources: scanned, dropped } = await scanDeclaredDataSources(ctx);
+    // 坏声明逐条点名（审计 A4）：只丢那一条区域，同一声明的其它区域照旧收集 ——
+    // 静默丢掉等于让用户以为「这个插件没有数据」，而它其实有一半数据在包外
+    this.declarationWarnings = dropped.slice(0, MAX_LISTED_PATHS).map((d) => engineMsg(
+      'adapter.pluginDataDeclarationDropped',
+      { name: d.packageName, path: d.path, reason: engineMsg(DROP_REASON_KEYS[d.reason]) },
+    ));
     // 自己的声明不参与第三方数据收集：`plugin-data/dsh-config-manager/` 是本插件的台账目录，
     // 把它收进自己的包只会让每次导出都多带一份「上一轮导出的历史」
     const external = scanned.filter((s) => !s.packages.some((name) => isReservedSelfPackage(name)));
@@ -488,6 +510,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     for (const w of await this.reservedWarnings(ctx)) warnings.push(w);
     for (const w of await this.storagesWarnings(ctx)) warnings.push(w);
     for (const w of this.driftWarnings) warnings.push(w);
+    for (const w of this.declarationWarnings) warnings.push(w);
     const unreadableSample: string[] = [];
     for (const shadowed of (this.declaredMemo?.shadowed ?? []).slice(0, MAX_LISTED_PATHS)) {
       warnings.push(engineMsg('adapter.pluginDataDeclaredShadowed', { name: shadowed.name, path: shadowed.path }));

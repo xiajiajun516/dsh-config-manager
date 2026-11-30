@@ -23,10 +23,10 @@ test('recordOf：kind 缺省取 role，backup 缺省按 kind 推导（cache → 
   assert.deepEqual(recordOf(area({ relPath: '.a', areaId: 'a' })), {
     relPath: '.a', kind: 'config', backup: 'take', areaId: 'a',
   });
-  assert.deepEqual(recordOf(area({ relPath: '.c', kind: 'cache' })), {
+  assert.deepEqual(recordOf(area({ relPath: '.c', role: 'cache' })), {
     relPath: '.c', kind: 'cache', backup: 'skip',
   });
-  assert.deepEqual(recordOf(area({ relPath: '.k', kind: 'config', backup: 'skip' })), {
+  assert.deepEqual(recordOf(area({ relPath: '.k', role: 'config', backup: 'skip' })), {
     relPath: '.k', kind: 'config', backup: 'skip',
   });
 });

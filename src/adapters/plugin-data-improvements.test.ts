@@ -43,7 +43,7 @@ test('include：只带列出的子路径，同区域其它文件（含子目录�
   assert.deepEqual(out.data.files.map((f) => f.relativePath).sort(), ['.inc/one.txt', '.inc/sub/a.txt']);
 });
 
-test('backup:skip 与 kind=cache 都不进包，但声明照旧存在（不报错、不落盘）', async () => {
+test('backup:skip 与 role=cache 都不进包，但声明照旧存在（不报错、不落盘）', async () => {
   const ctx = ctxFor('C:\\Users\\alice');
   const areas: PluginDataSource['areas'] = [
     { root: 'osHome', relPath: '.skip', role: 'assets', backup: 'skip' },
@@ -118,4 +118,31 @@ test('自查目录：本插件自己的声明台账永不被当成第三方数�
   const adapter = new PluginDataAdapter('pluginData', { env: {} });
   const out = await adapter.export(ctx, { includeSecrets: false });
   assert.deepEqual(out.data.files, [], '台账不能进包：' + JSON.stringify(out.data.files.map((f) => f.relativePath)));
+});
+
+test('坏声明逐条点名：一条区域 id 非法时，同一声明的其它区域照旧收集，并点名那一条', async () => {
+  const ctx = ctxFor('C:\\Users\\alice');
+  await ctx.fs.writeFile('profiles/web/package.json', bytes('{"dependencies":{"dsh-fancy":"1.0.0"}}'));
+  await ctx.fs.writeFile(
+    'profiles/web/node_modules/dsh-fancy/package.json',
+    bytes(JSON.stringify({
+      name: 'dsh-fancy',
+      dsh: {
+        dataDirs: [
+          { path: '.fancy/data', id: 'data' },
+          { path: '.fancy/bad', id: 'Bad Id' },
+        ],
+      },
+    })),
+  );
+  await ctx.fs.writeFile('.fancy/data/a.txt', bytes('a'));
+  await ctx.fs.writeFile('.fancy/bad/b.txt', bytes('b'));
+
+  const adapter = new PluginDataAdapter('pluginData', { env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files.map((f) => f.relativePath), ['.fancy/data/a.txt'],
+    '合法的那条必须照收：' + JSON.stringify(out.data.files.map((f) => f.relativePath)));
+  const hit = out.warnings.find((w) => w.includes('dsh-fancy') && w.includes('.fancy/bad'));
+  assert.ok(hit !== undefined, '被忽略的声明必须点名：' + JSON.stringify(out.warnings));
+  assert.ok(!hit.includes('invalid-id'), '原因是人话，不渲染裸枚举：' + hit);
 });

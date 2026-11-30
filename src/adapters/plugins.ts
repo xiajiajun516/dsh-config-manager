@@ -212,7 +212,7 @@ async function pluginDataSources(ctx: HostContext): Promise<readonly PluginDataS
   if (declaredSourcesMemo.key === key && now - declaredSourcesMemo.at < DECLARED_MEMO_TTL_MS) {
     return declaredSourcesMemo.sources;
   }
-  const sources = [...BUILTIN_PLUGIN_DATA_SOURCES, ...await scanDeclaredDataSources(ctx)];
+  const sources = [...BUILTIN_PLUGIN_DATA_SOURCES, ...(await scanDeclaredDataSources(ctx)).sources];
   declaredSourcesMemo.key = key;
   declaredSourcesMemo.at = now;
   declaredSourcesMemo.sources = sources;

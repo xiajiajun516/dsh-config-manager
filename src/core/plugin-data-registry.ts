@@ -78,11 +78,9 @@ export interface PluginDataArea {
    * 只用于界面与勾选，**绝不进包、不参与冲突判定**。
    */
   readonly areaId?: string;
-  /** 语义分类（`role` 的正式名；两者同义，新代码只读它）。 */
-  readonly kind?: PluginDataRole;
   /**
-   * 是否随包带走（与 `kind` 正交）：
-   *  - take：收录（缺省；`kind === 'cache'` 时缺省 skip）；
+   * 是否随包带走（与 `role` 正交）：
+   *  - take：收录（缺省；`role === 'cache'` 时缺省 skip）；
    *  - skip：不收录，但保留声明 —— 与 exclude 的区别是它描述「整块数据的性质」而不是子路径。
    */
   readonly backup?: PluginDataBackup;
@@ -244,25 +242,21 @@ export function sectionOfRole(role: PluginDataRole): PluginDataSection | null {
   return null;
 }
 
-/** 区域的语义分类：新字段 `kind` 优先，老字段 `role` 兜底（两者同义） */
-export function areaKind(area: PluginDataArea): PluginDataRole {
-  return area.kind ?? area.role;
-}
 
 /** 区域是否随包带走：显式 `backup` 优先，否则 cache 一律 skip、其余 take */
 export function areaBackup(area: PluginDataArea): PluginDataBackup {
   if (area.backup !== undefined) return area.backup;
-  return areaKind(area) === 'cache' ? 'skip' : 'take';
+  return area.role === 'cache' ? 'skip' : 'take';
 }
 
 /**
  * 区域最终落到哪个分区（null = 不进包）。
  *
- * 这是 `kind` 与 `backup` 两个正交字段的唯一合流点：分类决定落哪个分区，backup 决定要不要。
+ * 这是 `role` 与 `backup` 的唯一合流点：分类决定落哪个分区，backup 决定要不要。
  */
 export function areaSection(area: PluginDataArea): PluginDataSection | null {
   if (areaBackup(area) === 'skip') return null;
-  return sectionOfRole(areaKind(area));
+  return sectionOfRole(area.role);
 }
 
 /** 该分区要收集的区域清单（保序：来源顺序 → 区域内顺序） */
@@ -785,8 +779,8 @@ export function isWithinAnyPrefix(rel: string, prefixes: readonly string[]): boo
  * 不再「一条坏声明作废整包」。形状不认识（manifest/dsh/dataDirs 不是对象或数组）仍返回
  * source: null 且 dropped 为空 —— 那是「没有声明」，不是「声明坏了」。
  * role 缺省 config（只认 assets/cache）；env/exclude 里的非字符串/非法项照旧过滤。
- * 新字段（都可不写）：`id`（稳定身份，形状非法或同源重复 → 整条丢弃）、`kind`（同 role，
- * 优先）、`backup`（take/skip，与 kind 正交）、`include`（只收这些子路径）、`required`
+ * 新字段（都可不写）：`id`（稳定身份，形状非法或同源重复 → 整条丢弃）、`backup`（take/skip，
+ * 与 role 正交）、`include`（只收这些子路径）、`required`
  * （没有就在导出时告警）。
  * path 以 dshHome 保留前缀 `@$` 开头的区域整条丢弃（reason: 'reserved-prefix'），不剥前缀猜根。
  */
@@ -807,7 +801,7 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
       continue;
     }
     const rec = item as {
-      path?: unknown; role?: unknown; kind?: unknown; backup?: unknown; id?: unknown;
+      path?: unknown; role?: unknown; backup?: unknown; id?: unknown;
       include?: unknown; required?: unknown; env?: unknown; exclude?: unknown; label?: unknown;
     };
     // `@$` 是 dshHome 的保留前缀：自述声明一律相对 OS home，出现该前缀说明条目在试探编码空间，
@@ -823,12 +817,6 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
     }
     const role: PluginDataRole =
       rec.role === 'assets' ? 'assets' : rec.role === 'cache' ? 'cache' : 'config';
-    // kind 是 role 的正式名；两个都写时以 kind 为准（老插件 log 只需改一个字段）
-    const kind: PluginDataRole =
-      rec.kind === 'assets' ? 'assets'
-        : rec.kind === 'cache' ? 'cache'
-          : rec.kind === 'config' ? 'config'
-            : role;
     const backup: PluginDataBackup = rec.backup === 'skip' ? 'skip' : 'take';
     const areaId = rec.id === undefined ? null : normalizeAreaId(rec.id);
     if (rec.id !== undefined && areaId === null) {
@@ -855,7 +843,6 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
       root: 'osHome',
       relPath,
       role,
-      ...(kind !== role ? { kind } : {}),
       ...(backup === 'skip' ? { backup } : {}),
       ...(areaId !== null ? { areaId } : {}),
       ...(includes.length > 0 ? { includeRel: includes } : {}),
