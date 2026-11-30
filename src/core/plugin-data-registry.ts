@@ -95,6 +95,9 @@ export interface PluginDataSource {
  *  - dsh-better-sidebar（4175 star）：状态全在 DSH settings/storages，已被既有分区覆盖；
  *  - @mars-sea/dsh-commandcode-provider（389 star）：~/.commandcode/ 含 auth.json（凭据）；
  *  - dsh-agy-link（111 star）：~/.dsh/agy-accounts 为账号池（凭据）。
+ *  - dsh-ops：~/.fastctx/ 是已移除的 FastCtx 后台组件留下的遗留态，当前 dsh-ops 从不读写它
+ *    （README 只说「不删」，没有任何读写路径）⇒ 2026-11-30 按 A 方案整条移除，不留「后台采集一个
+ *    永远不会更新的目录」。若将来该插件重新启用 FastCtx，重新按实测加回。
  *
  * root 的历史：2026-11-29 之前所有内置区域都隐含「相对 OS home」；引入 root 后逐条显式标注
  * osHome，新增的 dshHome 来源（DSH 自身 storages、ds-bot、C 预留根）才与它们区分开。
@@ -144,13 +147,6 @@ export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
         envOverrides: ['MNEMON_DATA_DIR'], excludeRel: ['market'],
       },
     ],
-  },
-  {
-    // README 明示 ~/.fastctx/ 为持久状态（只有 --purge-fastctx 才删）
-    id: 'dsh-ops',
-    packages: ['dsh-ops'],
-    evidence: 'documented',
-    areas: [{ root: 'osHome', relPath: '.fastctx', role: 'assets' }],
   },
   {
     // 源码实测（lib/index.js:318-345、551-555）：主题设置 theme-config.json、上传的壁纸 wallpaper.jpg、

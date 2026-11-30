@@ -46,7 +46,7 @@ test('全局唯一来源：id 不重复，且每个来源都如实标注取证�
 });
 
 test('root：旧内置来源逐条标 osHome，dshHome 来源逐条标 dshHome', () => {
-  const legacy = new Set(['wallpaper-engine', 'mnemon', 'dsh-ops', 'any-background', 'opencode2dsh']);
+  const legacy = new Set(['wallpaper-engine', 'mnemon', 'any-background', 'opencode2dsh']);
   for (const source of BUILTIN_PLUGIN_DATA_SOURCES) {
     for (const area of source.areas) {
       assert.ok(area.root === 'osHome' || area.root === 'dshHome', `${source.id}/${area.relPath}`);
@@ -431,6 +431,8 @@ test('AU-4：claimedDshHomeTopLevels 按本机前缀把 osHome 区域换算进 d
   assert.ok(mapped.includes('storages'), 'dshHome 区域照旧保留');
 
   const same = claimedDshHomeTopLevels(undefined, '');
-  assert.ok(same.includes('.fastctx'), '两个根重合时 osHome 区域原样映射');
+  assert.ok(same.includes('.mnemon'), '两个根重合时 osHome 区域原样映射');
+  assert.equal(BUILTIN_PLUGIN_DATA_SOURCES.some((s) => s.id === 'dsh-ops'), false,
+    'dsh-ops 的 ~/.fastctx 是已移除组件的遗留态，2026-11-30 按 A 方案整条移除（见表头未收录说明）');
   assert.equal(claimedDshHomeTopLevels(undefined, null).includes('.dsh-any-background-data'), false, '未知前缀不换算');
 });

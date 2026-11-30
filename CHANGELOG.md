@@ -40,6 +40,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - 插件数据里的令牌文件（如 `agent-token.txt`）不再进包：此前只挡得住 `token.json` 这类固定文件名，换个名字就会把令牌打进备份包。
   Token files inside plugin data (such as `agent-token.txt`) are no longer packed: previously only fixed names like `token.json` were blocked, so a differently named token could end up in a backup bundle.
 
+### 🗑️ 移除 · Removed
+
+- 不再把 dsh-ops 的 `~/.fastctx/` 当作插件数据采集：那是它早期后台组件留下的旧目录，当前版本从不读写它，收进备份只会带上一份永不更新的旧数据。
+  `~/.fastctx/` is no longer collected as dsh-ops plugin data: it is a leftover from its earlier background component, the current version never reads or writes it, and packing it only carried a copy of stale data.
+
 ## [0.13.0] - 2026-11-29
 
 > **备份装得下、同步不误推、每处都看得清**：整包上限从 256 MiB 抬到 2 GiB，大包导入改流式解压（单条目 2 GiB 的会话包导入峰值从约 8.5 GiB 降到 0.6 GiB 以内），两端等待上限放宽到 15 分钟；同步会把对话真正用过的附件一起带到另一台机器，读不出或上一轮尚未落地的分区改为沿用远端最新副本而不是从远端删掉，并在通道卡上直接给出「未落地」入口与「立即重试」；新增只读 `dcm audit` 与 `dcm audit --compare`，迁移前后的取舍可对账。界面上常驻说明收掉、同步控件按类型归位，导入的冲突与可执行文件改为按分区、按组决策。

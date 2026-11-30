@@ -692,7 +692,7 @@ export interface HostContext {
    * **系统 home 的绝对路径**（宿主解析；缺省 = 进程 `homedir()`）。
    *
    * 为什么需要：一部分第三方插件把数据放在 **$DSH_HOME 之外**（`~/.dsh-wallpaper-engine/`、
-   * `~/.mnemon/`、`~/.fastctx/` …），而 `fs` 被**限制在 $DSH_HOME 内**（越界即抛
+   * `~/.mnemon/`、`~/.dsh/.dsh-any-background-data/` …），而 `fs` 被**限制在 $DSH_HOME 内**（越界即抛
    * `host.fsPathEscape`）。`pluginData` / `pluginAssets` 两个分区的 ref 因此以**系统 home 为根**
    * （见 `core/backup.ts` 的 `OS_HOME_FILE_SECTIONS`）。
    *
