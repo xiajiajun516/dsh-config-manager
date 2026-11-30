@@ -9,7 +9,7 @@
  *    空/缺省 = 不占版面；三个早退分支都要给出空串（组件无条件渲染该字段，缺字段会直接崩）；
  *  - 字典两侧齐备（zh 逐字 + en 镜像 + 列表分隔符），`{sections}` 占位符不得缺；
  *  - 组件只渲染字段：`PushPreviewCard.tsx` 里不得出现提示原文，也不得自己写行状态键字面量
- *    （出现就等于组件在自绘口径 —— 先例 `merge-attachments-rowguard.test.ts`）。
+ *    （出现就等于组件在自绘口径 —— 同一套路先在合并弹窗组件上用过，那份守卫已随组件于 2026-11-30 删除）。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -135,6 +135,7 @@ test('t42: 组件按职责物理拆分成独立文件（各自导出 + 主文件
   //     页面侧只多一个 mergeSeed 状态、一个 mergeApplying 状态与一个弹窗块。
   // 1560 不变（加载动画 + 合并弹窗重设计）：新增的在途活动条抽成 SyncActivityBar.tsx，
   //   裁决弹窗壳/状态/请求抽成 MergeModal.tsx（主文件只留一次挂载），主文件因此仍然回落。
+  //   （MergeModal/MergePreviewView 已于 2026-11-30 整体删除：从远端合并统一走 SyncConfirmView 向导。）
   // 1560 → 1600（真·自动同步：三项策略开关）。增量逐项都是**装配**，三个控件本身在 AutosyncCard.tsx：
   //   · updateAutosyncOptions：一次 api.autosyncUpdate + 两处 patchChannelOf（就地回填 autosync/interval/realtime）；
   //   · 卡片新增 onUpdateOptions 接线与 import 两个类型（realtime / 分档 / 冲突策略都是通道级状态）。

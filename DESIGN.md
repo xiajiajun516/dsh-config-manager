@@ -1212,16 +1212,24 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
     此前整条挤在一个 flex 行里，描述被压成窄列、勾选框被撑高的冲突块顶到垂直居中。
   - 判定与数字全部来自 `src/client/sync/sync-view.ts` 的纯函数（`reviewItems` / `isListedItem` /
     `confirmListSummary` / `hasBulkDecidable`），组件只装配。
-  - **分步向导（2026-11-30，与导入页同一套）**：弹窗内 4 步 —— 逐项确认 → 确认 → 执行 →
-    完成，步骤条复用 `Stepper`（`.wizardStepperRow`）并叠 `.wizardStepperBar` 补
-    卡片内边距（`.dialogCard` 无 padding，步骤条是 `Modal.Body` 的兄弟、固定在顶部不随正文滚走）。
+  - **整页承载（2026-11-30 第三轮，用户要求「和导出页面一样」）**：差异确认不再是弹窗 ——
+    由 `TaskShell` 的 `task.kind = 'sync-merge'` 面板承载（`SyncMergeTask` 只装配，会话/决策/开关
+    仍在 run-store 的 sync 切片）。因此**没有深色卡片底、没有 `85vh` 卡体、没有 `72vh` 正文盒**：
+    正文走 `.viewBody`（纵向 flex + 10px gap），滚动交给 `.taskBody` 整页滚，底部操作栏是
+    `.actionRow.resultFooter`（`flex:none` + 上边框，恒贴面板底部）。`.wizardStepperBar` 随弹窗一起删除
+    （那是给 `.dialogCard` 无内边距补的，页面里 `.taskBody` 已有边距）。
+  - **分步向导（2026-11-30，与导入页同一套）**：4 步 —— 逐项确认 → 确认 → 执行 → 完成，
+    步骤条复用 `Stepper`（`.wizardStepperRow`）。
     步骤输入 = `ui/sync-confirm-stepper.ts` 的 `syncConfirmStepperModel({ stage, phase })`：前两步由
     用户在屏上的 `stage` 决定，`applying` → 执行、`done`/`failed` → 完成（`phase` 接管），`cancelling`
     停在用户所在屏不推进。**这条流程对每一次「从远端合并到本机」都生效**（不再只在新机器第一次
     出现：`SyncPanel.dispatchSmartSync` 的 `merge` 分支直接进向导，`MergeModal` 没有挂载入口了）。
     **执行结果不另开屏**，落在「确认」屏的结果区（执行中刷新仍能看到失败明细与回滚入口）。
     （第 2 步原为「迁移前检查」，2026-11-30 第二轮按用户要求整步移除：`ConsultCard` 不再嵌进这里。）
-  - **逐项确认按分区聚合**（与导入决策页 `ConflictList` 同一套口径）：分组来自
+  - **逐项确认按分区聚合**（与导入决策页 `ConflictList` 同一套口径，**容器也是** `.conflictList`）：
+    分组容器必须用 `.conflictList`（`display:flex; column; gap:8px`、无边框无底色）—— 此前用
+    `.confirmScroll`，那个类同时带 `max-height:380px` + 边框 + `bg-base` 底色、且**没有 gap**，
+    于是「组与组贴在一起」+「黑底 + 限高」三条症状一起出现（用户 2026-11-30 报的就是这个）。分组来自
     `ui/sync-confirm-groups.ts` 的 `groupSyncConfirmItems`（`SECTION_IDS` = applyOrder → unknown →
     danger，空组不产出；`danger` = `severity === 'error'` 的不可批量项，固定排最后）。组头是折叠
     按钮（`ExpandChevron` + `.conflictGroup*` 外壳，缺省展开、`<Collapse>` 收组体），组头右侧是

@@ -62,3 +62,45 @@ test('SCV-7 迁移前检查整屏已移除（不再有 consult 屏 / ConsultCard
   assert.ok(!source.includes('ConsultCard'), '不再嵌入迁移前咨询卡');
   assert.ok(!source.includes('syncflow.consult'), '不再渲染 consult 文案键');
 });
+
+/* ---------------------------------------------------------------- 页面级承载（2026-11-30 第三轮） */
+
+/**
+ * 用户要求「完全移除面板的黑色背景和被限制的高度，就和导出页面一样」+「分区之间添加间距」。
+ * 这两条落到代码上是三件事，全部用源码守卫钉住：
+ *  - `SyncConfirmView` 不再被 Modal 包裹（黑底与 `maxHeight` 的来源），改用页面骨架 `viewBody` + `resultFooter`；
+ *  - 分区容器的类从 `.confirmScroll`（限高 380px + 边框 + `bg-base` 底色，且**没有** `gap`）换成
+ *    `.conflictList`（纵向 flex + 8px 间距、无边框无底色）—— 这正是「组与组没有间距」的根因；
+ *  - 面板由 `TaskShell` 页面承载（`task.kind = 'sync-merge'`），与导出/导入同一外壳。
+ */
+test('SCV-8 确认页不再被弹窗包裹：页面骨架 + 底部固定操作栏', () => {
+  assert.ok(!source.includes('<Modal'), '不得再渲染 Modal（黑底与 85vh 限高的来源）');
+  assert.ok(!source.includes('maxHeight'), '不得给正文写死高度上限');
+  assert.ok(source.includes('className={css.viewBody}'), '改用页面骨架 viewBody（与导出/导入同一套）');
+  assert.ok(source.includes('`${css.actionRow} ${css.resultFooter}`'), '底部操作栏固定在面板底部');
+});
+
+test('SCV-9 分区组之间间距来自 conflictList（不再用带底色与限高的 confirmScroll）', () => {
+  assert.ok(source.includes('className={css.conflictList}'), '分组容器换成 conflictList（flex + 8px gap）');
+  assert.ok(!source.includes('css.confirmScroll'), '不再用 confirmScroll（限高 380px + 边框 + 深色底 + 无 gap）');
+});
+
+test('SCV-10 同步页只负责开会话与开面板，不再自己挂弹窗', () => {
+  const panel = readFileSync(new URL('./SyncPanel.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(
+    panel.includes("runStore.patch({ task: { kind: 'sync-merge', origin: 'sync' } })"),
+    '/sync/sync 成功后必须开 sync-merge 任务面板',
+  );
+  // 同步页还有 push 预览弹窗（640px），所以只钉差异确认那一份的 820px 卡体
+  assert.ok(!panel.includes('min(820px'), '不得再留差异确认弹窗的 820px 卡体');
+  assert.ok(!panel.includes("import { SyncConfirmView }"), '同步页不再直接渲染确认页（改由任务面板装配）');
+});
+
+test('SCV-11 任务面板是页面级装配（数据仍住 run-store，组件不持有流程状态）', () => {
+  const task = readFileSync(new URL('./SyncMergeTask.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(task.includes('<SyncConfirmView'), '任务页装配既有确认页');
+  assert.ok(task.includes('runStore.getSnapshot().sync'), '会话/决策/开关都从 sync 切片读');
+  assert.ok(!/\buseState\(/.test(task), '不新增组件内流程状态（关页再回来决策不丢）');
+  assert.ok(!task.includes('useState }') && !task.includes('useState,'), '连 useState 都不导入');
+  assert.ok(task.includes('if (session === null) return null'), '会话已清时不渲染空页面');
+});

@@ -4716,15 +4716,6 @@ body {
   margin-bottom: 10px;
 }
 
-/* 弹窗内的步骤条容器（一键同步差异确认，2026-11-30）：`.dialogCard` 自身没有内边距，步骤条又是
-   `Modal.Body` 的**兄弟**（要跟着卡片顶部固定、不随正文内滚走），所以要自己补左右内边距，
-   口径与 `.dialogHeader` 的 `12px 16px 0` 对齐 —— 步骤条圆点与标题行首字同一竖线。
-   **必须排在 `.wizardStepperRow` 之后**：两者特异性相同（0,1,0），靠顺序覆盖 margin-bottom
-   （整页里步骤条与正文之间要 10px，弹窗里由 `.dialogBody` 的 padding-top 接住）。 */
-.wizardStepperBar {
-  padding: 12px 16px 0;
-  margin-bottom: 0;
-}
 
 /* 配置更改明细（ConflictList 的 .conflictDetail）与路径映射块都已经自带
    边框与内边距，这里补一点与上方描述之间的呼吸。 */

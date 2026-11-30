@@ -90,7 +90,7 @@ export type PanelId = 'home' | 'library' | 'sync' | 'environment'
  *
  * 判据：多阶段向导 → Task；单次决策 + 报告 → Modal（恢复/咨询/查看对比仍是弹窗）。
  */
-export type TaskKind = 'export' | 'import' | 'market' | 'runs' | 'history' | 'about'
+export type TaskKind = 'export' | 'import' | 'market' | 'runs' | 'history' | 'about' | 'sync-merge'
 
 export interface TaskState {
   kind: TaskKind

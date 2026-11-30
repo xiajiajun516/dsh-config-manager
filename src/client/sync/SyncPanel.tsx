@@ -27,7 +27,7 @@
  * - WebDAV 子 tab：url + username + password（密码写入 DSH credentials）+ 常见服务器预设；
  * - 私有仓库强制提示横幅（仅 git 子 tab 常驻）；
  * - 推送按钮 → SyncPushReport；拉取按钮 → SyncPullReport.changes 差异摘要；
- * - 一键同步主按钮：拉取 → 差异确认会话（SyncConfirmView 逐项确认）→ 确认导入
+ * - 一键同步主按钮：拉取 → 差异确认任务面板（SyncMergeTask / SyncConfirmView 逐项确认）→ 确认导入
  *   （apply-items）→ 执行结果 + 一键回滚（restoreId）；「选择历史快照」下拉；
  * - 自动同步设置（按通道）：总开关 + 间隔下拉 + 状态（上次运行 / 下次倒计时）；
  * - 状态行：凭据配置 + 上次同步时间 + 通道（来自 GET /sync/status，组件挂载时加载）。
@@ -103,7 +103,6 @@ import { PushPreviewCard } from './PushPreviewCard.tsx'
 import { PushReportSections } from './PushReportSections.tsx'
 import { SyncActivityBar } from './SyncActivityBar.tsx'
 import { deviceLabel } from './remote-device-view.ts'
-import { SyncConfirmView } from './SyncConfirmView.tsx'
 import css from '../config-manager.module.css'
 
 export interface SyncPanelProps {
@@ -197,7 +196,7 @@ interface SyncUiState {
    * 此字段只为满足 SyncStoreSlice 的结构契约（彻底删除需同步改 run-store.ts）。
    */
   pullReport: SyncPullReport | null
-  /** 一键同步差异确认会话（POST /sync/sync 结果；非空时渲染 SyncConfirmView） */
+  /** 一键同步差异确认会话（POST /sync/sync 结果；非空时开 `sync-merge` 任务面板） */
   confirmSession: SyncStartResponse | null
   /** 一键同步差异确认的逐项决策（adopted/resolution；与 confirmSession 生命周期绑定，切 tab/刷新不丢） */
   confirmDecisions: SyncConfirmDecisions | null
@@ -606,7 +605,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
       await loadStatus()
       // P2（2026-11-14 真机事故）：首页「待裁决」活动行用一次性信号把用户送到这里
       // （merge-request.ts；取走即清空）。首页只知道「有事要裁决」，怎么把裁决视图
-      // 拉起来只有这里知道 —— 一键同步 → /sync/sync → SyncConfirmView（差异确认向导）。
+      // 拉起来只有这里知道 —— 一键同步 → /sync/sync → sync-merge 任务面板（差异确认向导）。
       if (consumeMergeDecision() > 0) void runSyncSmart(stateRef.current.channel)
     })()
     // api 为注入单例（注册时创建），生命周期内稳定；仅挂载时加载一次
@@ -1056,6 +1055,9 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
         return
       }
       patch({ busy: null, confirmSession: session, confirmDecisions: null, token: '', webdavPassword: '' })
+      // 差异确认走**任务面板**（2026-11-30：用户要求「和导出页面一样」—— 弹窗是深色卡片 + 双击滚动，
+      // 页面级由 TaskShell 承载、整页滚动）。这里只开面板，数据已在上面的 patch 里就位。
+      runStore.patch({ task: { kind: 'sync-merge', origin: 'sync' } })
       patchChannel({ decryptPassword: '' })
       void loadSnapshots()
     } catch (err) {
@@ -1117,16 +1119,6 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
     if (smart.error !== undefined) toast.error(t('merge.toast.previewFailed') + t('common.labelSeparator') + redact(smart.error))
     setSyncPhase('sync')
     await runSync()
-  }
-
-  /** 用户取消差异确认：清除会话，复位到空闲。 */
-  const cancelConfirm = (): void => {
-    patch({ confirmSession: null, confirmDecisions: null })
-  }
-
-  /** 从 SyncConfirmView 透传的一键回滚完成信号。 */
-  const onRollbackApplied = (): void => {
-    patch({ lastRestoreId: null })
   }
 
   /* ------------------------------------------------ 通道子 tab 切换 */
@@ -1527,37 +1519,8 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
               </Button>
             </Modal.Footer>
           </Modal>
-          {/* 一键同步差异确认弹窗（Radix Modal；SyncConfirmView 内含取消/确认按钮） */}
-          <Modal
-            open={state.confirmSession !== null}
-            onClose={cancelConfirm}
-            title={t('syncflow.title')}
-            cardStyle={{ width: 'min(820px, 100%)', maxHeight: '85vh' }}
-            busy={state.busy === 'sync'}
-          >
-            <Modal.Header
-              title={t('syncflow.title')}
-              closeLabel={t('common.close')}
-              onClose={cancelConfirm}
-              closeDisabled={state.busy === 'sync'}
-            />
-            {state.confirmSession !== null && (
-              <SyncConfirmView
-                api={api}
-                syncSessionId={state.confirmSession.syncSessionId}
-                items={state.confirmSession.items}
-                needsReview={state.confirmSession.needsReview}
-                compatibility={state.confirmSession.compatibility}
-                t={t}
-                decisions={state.confirmDecisions}
-                onDecisionsChange={(d) => { patch({ confirmDecisions: d }) }}
-                rollbackOnError={state.rollbackOnError} onRollbackChange={(v) => { patch({ rollbackOnError: v }) }}
-                onCancel={cancelConfirm}
-                onRollbackDone={onRollbackApplied}
-                sectionName={(id) => sectionName(id as SectionId)}
-              />
-            )}
-          </Modal>
+          {/* 一键同步差异确认**不再是弹窗**（2026-11-30）：改由 `SyncMergeTask` 在任务面板里承载
+              （`task.kind = 'sync-merge'`，见 ConfigManagerSection）。这里只负责在 /sync/sync 成功后开面板。 */}
     </div>
   )
 }

@@ -40,6 +40,7 @@ import { ExportView } from './export/ExportView.tsx'
 import { ImportWizardView } from './import/ImportWizardView.tsx'
 import { ForeignImportView } from './import/ForeignImportView.tsx'
 import { SyncPanel } from './sync/SyncPanel.tsx'
+import { SyncMergeTask } from './sync/SyncMergeTask.tsx'
 import { MarketPanel } from './market/MarketPanel.tsx'
 import { AboutPanel } from './about/AboutPanel.tsx'
 import { EnvironmentPanel } from './environment/EnvironmentPanel.tsx'
@@ -627,6 +628,12 @@ const navLayoutResult = navWidths === null
             resetKey={activeTask.kind}
           >
             {activeTask.kind === 'export' && <ExportView api={api} t={t} />}
+            {/* 从远端合并到本机（2026-11-30）：差异确认向导从 Modal 搬到任务面板 —— 与导出/导入
+                同一外壳（标题 + ← 返回 + `.taskBody` 整页滚动），因此没有深色卡片底与高度上限。
+                面板只在 `origin === 'sync'` 时渲染（上面 activeTask 的过滤），切走即收起、切回还在。 */}
+            {activeTask.kind === 'sync-merge' && (
+              <SyncMergeTask api={syncApi} t={syncT} cmT={t} onClose={closeTask} />
+            )}
             {/* 导入与逛市场都是多阶段流程（§1），同样由本面板承载。
                 此前只渲染了 export / runs / history / about —— 从产物库点「导入」会开到**一个空面板**，
                 而导入其实在页面那条路径里跑（返回后正好看到它），两处状态分叉。 */}

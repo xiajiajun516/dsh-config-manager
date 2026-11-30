@@ -19,7 +19,6 @@ import { useMemo, useState } from 'react'
 
 import { redact } from '../../security/redaction.ts'
 import { Badge, Banner, Button, Checkbox, Stepper } from '../common/ui.tsx'
-import { Modal } from '../common/Modal.tsx'
 import { Collapse } from '../common/Motion.tsx'
 import { ExpandChevron } from '../common/Icon.tsx'
 import { toast } from '../common/toast-store.ts'
@@ -257,18 +256,14 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
 
   if (items.length === 0) {
     return (
-      <>
-        <Modal.Body scroll style={{ maxHeight: '72vh' }}>
-          <div className={css.blockStack}>
-            <Banner kind="ok">{t('syncflow.empty')}</Banner>
-          </div>
-        </Modal.Body>
-        <Modal.Footer>
+      <div className={css.viewBody}>
+        <Banner kind="ok">{t('syncflow.empty')}</Banner>
+        <div className={`${css.actionRow} ${css.resultFooter}`}>
           <Button disabled={busy} onClick={() => { void runCancel() }}>
             {t('common.close')}
           </Button>
-        </Modal.Footer>
-      </>
+        </div>
+      </div>
     );
   }
 
@@ -277,9 +272,10 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
   const settled = phase === 'done' || phase === 'failed';
 
   return (
-    <>
-      {/* 步骤条（与导入向导同一个 Stepper 原语与同一外壳类）：4 步，执行/完成由 phase 推进 */}
-      <div className={`${css.wizardStepperRow} ${css.wizardStepperBar}`}>
+    <div className={css.viewBody}>
+      {/* 步骤条（与导入向导同一个 Stepper 原语与同一外壳类）：4 步，执行/完成由 phase 推进。
+          页面级承载（`.viewBody`）不需要额外的内边距补偿 —— `.taskBody` 已经给了边距。 */}
+      <div className={css.wizardStepperRow}>
         <Stepper
           steps={stepper.steps.map((s) => ({ key: s.key, label: labels[s.key], state: s.state }))}
           ariaLabel={t('syncflow.stepper.label', {
@@ -289,11 +285,10 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
           })}
         />
       </div>
-      <Modal.Body scroll style={{ maxHeight: '72vh' }}>
-        {stage === 'decide' && (
-          <div className={css.blockStack}>
-            {/* 状态与计数一律徽章，不再先来一条整句 Banner：此前 Banner 与下面的徽章把「共 N 项差异」
-                在同一屏里说了两遍。映射用 src/ui 的纯函数（等级 + 语义色），文案走 sync 字典 —— 不在这里另写分级规则。 */}
+      {stage === 'decide' && (
+        <div className={css.blockStack}>
+          {/* 状态与计数一律徽章，不再先来一条整句 Banner：此前 Banner 与下面的徽章把「共 N 项差异」
+              在同一屏里说了两遍。映射用 src/ui 的纯函数（等级 + 语义色），文案走 sync 字典 —— 不在这里另写分级规则。 */}
             <div className={css.statRow}>
               {compatibility !== undefined && (
                 <Badge kind={compatibilityBadgeKind(compatibilityLevel(compatibility))}>
@@ -335,7 +330,7 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
                 `conflictGroup*` 外壳与同一套排序（见 src/ui/sync-confirm-groups.ts）。
                 固定容器限高 + 内部滚动，防止整页被拉长；全部自动采用时不留空滚动盒。 */}
             {displayItems.length > 0 && (
-              <div className={css.confirmScroll}>
+              <div className={css.conflictList}>
                 {groups.map((group) => {
                   const open = collapsed[group.key] !== true;
                   const bodyId = `sync-confirm-group-${group.key}`;
@@ -480,8 +475,7 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
             )}
           </div>
         )}
-      </Modal.Body>
-      <Modal.Footer>
+      <div className={`${css.actionRow} ${css.resultFooter}`}>
         {!settled && (
           <>
             {/* 分步导航（ghost）：primary 只留给当前屏真正的主操作 */}
@@ -510,8 +504,8 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
             {t('common.close')}
           </Button>
         )}
-      </Modal.Footer>
-    </>
+      </div>
+    </div>
   );
 }
 
