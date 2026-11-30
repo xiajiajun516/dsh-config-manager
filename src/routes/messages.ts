@@ -46,6 +46,8 @@ export const zh = {
   'route.syncApplySummary': '从远端合并：{count} 项{status}{ineffective}',
   'route.syncRollbackIncomplete': '（回滚未完成）',
   'route.syncRolledBack': '（已回滚）',
+  // 需求 2：关掉整体回滚后的落地事实（与「（已回滚）」互斥，绝不能混着说）
+  'route.syncKeptLanded': '（{count} 项已落地，其余未落地）',
   'route.syncIneffectiveSuffix': '（{count} 项未生效）',
   'route.syncApplyPartial': '同步应用部分成功：有项未生效（见告警明细）',
   'route.syncApplyFailed': '同步应用未完全成功',
@@ -88,6 +90,7 @@ export const en: Record<keyof typeof zh, string> = {
   'route.syncApplySummary': 'Merge from remote: {count} item(s){status}{ineffective}',
   'route.syncRollbackIncomplete': ' (rollback incomplete)',
   'route.syncRolledBack': ' (rolled back)',
+  'route.syncKeptLanded': ' ({count} item(s) landed, the rest held back)',
   'route.syncIneffectiveSuffix': ' ({count} item(s) had no effect)',
   'route.syncApplyPartial': 'Sync apply partially succeeded: some items had no effect (see the warning details)',
   'route.syncApplyFailed': 'Sync apply did not fully succeed',

@@ -1036,6 +1036,8 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
           return
         }
         const adoptions = Array.isArray(body['adoptions']) ? body['adoptions'] : []
+        // 需求 2：允许手动一键同步关掉整体回滚（缺省 true = 既有行为；false ⇒ 分区级部分落地）
+        const applyRollbackOnError = typeof body['rollbackOnError'] === 'boolean' ? body['rollbackOnError'] : true
         // 构造子计划（仅含采纳项）
         const byId = new Map<string, { adopt: boolean; resolution?: string }>()
         for (const a of adoptions as Array<Record<string, unknown>>) {
@@ -1096,11 +1098,15 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
             ...(session.credentials !== undefined ? { credentials: session.credentials } : {}),
             // issue #107 补漏：祖先副本密文 / 不落（见上面 ancestorOpts）
             ...ancestorOpts,
+            // 需求 2：关掉整体回滚 ⇒ 分区级部分落地（partial-apply.ts），干净落地的分区照常上行
+            rollbackOnError: applyRollbackOnError,
           })
         } finally {
           // 用完再清理临时 ZIP（此前在 applyItems 读取前就删除 → ENOENT：无法读取备份文件）
           await fs.rm(dirname(session.zipPath), { recursive: true, force: true }).catch(() => { /* 尽力清理临时 ZIP */ })
         }
+        // 需求 2：partial = 关了整体回滚且真有分区落地（applied 只含干净落地分区，未落地另列）
+        const partialLanded = report.partial === true
         const historyError = await tryAppendHistory({
           kind: 'sync-apply',
           result: report.ok ? 'success' : 'failed',
@@ -1112,17 +1118,21 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
           // 此前 ok:true 一律写「N 项」+ 无 error，用户在历史里看到的就是一次干净的成功。
           summary: msg('route.syncApplySummary', {
             count: Array.isArray(report.applied) ? report.applied.length : subItems.length,
-            status: report.rolledBack === true ? (report.rollbackFull === false ? msg('route.syncRollbackIncomplete') : msg('route.syncRolledBack')) : '',
+            // 需求 2：关掉整体回滚后「N 项已落地、其余未落地」必须说清，不能与整批回滚混为一谈
+            status: report.rolledBack === true
+              ? (report.rollbackFull === false ? msg('route.syncRollbackIncomplete') : msg('route.syncRolledBack'))
+              : partialLanded ? msg('route.syncKeptLanded', { count: report.applied.length }) : '',
             ineffective: report.ineffective.length > 0 ? msg('route.syncIneffectiveSuffix', { count: report.ineffective.length }) : '',
           }),
-          error: report.ok
-            ? (report.ineffective.length > 0 ? msg('route.syncApplyPartial') : undefined)
-            : msg('route.syncApplyFailed'),
+          error: partialLanded || (!report.ok && report.ineffective.length > 0)
+            ? msg('route.syncApplyPartial')
+            : report.ok ? undefined : msg('route.syncApplyFailed'),
         })
-        writeJson(res, 200, historyError === undefined ? {
+        // 两个分支只差 historyWriteError：响应体抽成一份，避免 partial 字段只补到一边
+        const applyResponse = {
           ok: report.ok,
           applied: report.applied,
-          skipped: subItems.map((i) => i.id),
+          skipped: report.skipped ?? [],
           needsRestart: report.needsRestart === true,
           warnings: report.warnings,
           restoreId: report.restoreId,
@@ -1132,22 +1142,12 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
           failed: report.failed,
           // issue #56：未生效项（warning）单独回传，界面据此把「成功」降级为「部分成功」
           ineffective: report.ineffective,
+          // 需求 2：部分落地事实（applied 只含干净落地分区、未落地分区另列），界面据此区分「整批回滚」
+          ...(partialLanded ? { partial: true } : {}),
+          ...(report.unlandedSections === undefined ? {} : { unlandedSections: report.unlandedSections }),
           result: report.result,
-        } : {
-          ok: report.ok,
-          applied: report.applied,
-          skipped: subItems.map((i) => i.id),
-          needsRestart: report.needsRestart === true,
-          warnings: report.warnings,
-          restoreId: report.restoreId,
-          rolledBack: report.rolledBack,
-          // 诚实性（2026-10）：整体回滚是否完整（false = 有项没恢复，失败项已并入 warnings）
-          ...(report.rollbackFull === undefined ? {} : { rollbackFull: report.rollbackFull }),
-          failed: report.failed,
-          ineffective: report.ineffective,
-          result: report.result,
-          historyWriteError: historyError,
-        })
+        }
+        writeJson(res, 200, historyError === undefined ? applyResponse : { ...applyResponse, historyWriteError: historyError })
       } catch (error) {
         writeSyncRouteError(res, error)
       }
@@ -1242,9 +1242,9 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
     // ------------------------------------------------------ sync/autosync/run
     // 「立即跑一轮自动同步」= unlanded（未落地）分区 / 失败分区的**唯一正确重试入口**。
     //
-    // 为什么不能用手动一键同步（runSyncSmart → applyItems）顶替：手动路径是「合并 → 逐项确认 →
-    // 手动 apply」，而手动 applyItems 恒开整体回滚语义；关掉 rollbackOnError 后靠部分落地的分区，
-    // 走手动路径每轮都被整批回滚 ⇒ 永远不可能成功，刚放开的功能被自己的重试入口架空。
+    // 与手动一键同步（runSyncSmart → applyItems）的分工：手动路径要人工逐项确认、只对那一份子计划
+    // 生效，整体回滚由确认屏的开关决定（缺省仍开）；这条是**无人值守**的补跑入口 —— 关掉回滚后
+    // 部分落地的分区、以及 unlanded（未落地）分区，靠它按通道配置补齐，不需要人再走一遍确认。
     //
     // 语义与定时轮**完全同一份**：同一个 scheduler.runOnce（同一把 running 门、同一份按通道配置、
     // 同一个 rollbackOnError 读取点），只把 reason 换成 'unlanded-retry' —— 排障时能从日志区分

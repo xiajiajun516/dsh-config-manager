@@ -77,7 +77,7 @@ import { conflictsIntoIsolatingRound, explainFullyHeld, HELD_REASON_KEYS, mergeS
 // ADV-15/ADV-16（计划 2026-11-28 §11）：held ∪ failed 且远端带着的分区**沿用远端副本**，不再整轮拒绝；判据与填充全在那边（体量棘轮）
 import { droppedRemoteSections, preserveRemoteSections, preservableFromRemote, pushStructuralFacts, remoteDropGuard, remoteSectionIds, sessionLedgerFacts, type DroppedRemoteSectionsField, type PreservedFlagField, type PreservedRemoteSectionsField } from './preserve-remote.ts';
 // ADV-1 / issue #155：apply 前预标记、结算后收窄、崩溃残留收敛（判据在 apply-accounting.ts 头注释）
-import { clearApplyingSections, convergeApplyingResidue, markApplyingSections, settleLandedSections, type ApplyingConvergence } from './apply-accounting.ts';
+import { clearApplyingSections, convergeApplyingResidue, markApplyingSections, type ApplyingConvergence } from './apply-accounting.ts';
 import { settleApplyOutcome } from './partial-apply.ts';
 import { memoAsync } from '../utils/async-once.ts';
 import { hasLocalSectionChanges } from './local-changes.ts';
@@ -311,6 +311,7 @@ export interface SyncPushReport extends PreservedRemoteSectionsField, DroppedRem
    * issue #146：`all-conflicted` = 一个分区都没推（`ok:true` + `snapshotId:''`，远端与基线都没动），不是失败，但绝不能显示成「已推送」。
    * issue #155：`all-unlanded` = 同一种「什么都没推」，但原因是**上一轮没完整落地**（本机状态已知不完整）
    * 而不是「仍在等裁决」—— 两者必须分开报，否则用户会去找根本不存在的待裁决分区（`force` 也不解除这个）。
+   * issue #158：`unlanded-dropped` = 本轮**按设计被拒**（未落地分区在远端已有新版本、本轮沿不到那份明文，上传会抹掉它）；不是冲突、也不是通道故障，故单开一档，出口判据 → `unlandedGuardExempt`。
    */
   skipped?: 'unchanged' | 'all-conflicted' | 'all-unlanded' | 'unlanded-dropped';
   /** issue #140：`skipped='unchanged'` 时被收养的远端快照 id（= 本次报告里的 snapshotId） */
@@ -372,7 +373,7 @@ export interface SyncPushPreview extends DroppedRemoteSectionsField {
   credentialsIncluded: boolean;
   /**
    * issue #146：与 push 同口径的终态（全被冲突扣下 ⇒ 预览也是「什么都没得推」，不是错误）；
-   * issue #155：`all-unlanded` = 全被「上一轮没落地」扣下（与待裁决无关，`force` 不解除）。
+   * issue #155：`all-unlanded` = 全被「上一轮没落地」扣下（与待裁决无关，`force` 不解除）；#158 `unlanded-dropped` = 未落地守卫本轮会拒绝（`force` / 隔离沿用轮不拦）。
    */
   skipped?: 'all-conflicted' | 'all-unlanded' | 'unlanded-dropped';
   errorCode?: string;
@@ -506,6 +507,13 @@ export interface ApplyItemsReport {
   /** 透传 executeImportPlan 结果 */
   result: ImportResult | null;
   needsRestart?: boolean;
+  /**
+   * 关掉整体回滚（`rollbackOnError:false`）且本轮**真的写了又失败**（需求 2）：`applied` 只含干净落地
+   * 的分区，其余进 `unlandedSections` 并**不推基线**。缺省 undefined = 整体回滚语义（改造前逐字不变）。
+   */
+  partial?: boolean;
+  /** 未落地分区（与 `partial` 同一次结算，只有 partial 时出现；同 ApplyReport.unlandedSections） */
+  unlandedSections?: SectionId[];
 }
 
 /** 同步通道结构性排除的敏感分区（即使 portable 判定有误也双保险拒绝；
@@ -891,7 +899,7 @@ export class SyncEngine {
     const latestMeta = remoteIndex.reason === undefined ? remoteIndex.metas[remoteIndex.metas.length - 1] : undefined;
     const stateBefore = await loadState();
     let carryOverFromRemoteId: string | null = null;
-    let precheckConflicted = false; // issue #158：前置闸门报冲突 = 隔离轮来源之一（判据在 push-skip）
+    let precheckConflicted = false;
     // 远端推进检测（判据与 0.4.1 自愈收养在 push-precheck.ts）：冲突时不抛错/不 upload/不记基线/不改 state；
     // G 项：显式 skipSections + 待裁决扣下分区 + 该快照已进 pendingMerge.remoteSnapshotId ⇒ 允许局部推送。
     if (opts.force !== true) {
@@ -902,7 +910,8 @@ export class SyncEngine {
       });
       if (pre.ok) adopted = pre.adopted;
       else {
-        precheckConflicted = true; // issue #155 AUD-S3-1/#158：隔离只认冲突类 held，判据在 push-skip（预览吃同一份）
+        // issue #155 AUD-S3-1：隔离只认冲突类 held；判据在 push-skip（预览吃同一份，否则预览说拦实推放行）
+        precheckConflicted = true;
         const isolating = conflictsIntoIsolatingRound({
           precheckConflicted, narrowed: opts.skipSections !== undefined, encrypted: encrypt,
           heldConflicted, latestMeta, pendingMergeRemoteId: stateBefore.pendingMerge?.remoteSnapshotId,
@@ -911,7 +920,7 @@ export class SyncEngine {
         carryOverFromRemoteId = latestMeta.id;
       }
     }
-    // 同理：即使 lastSnapshotId 已推进到最新混合快照，若远端仍带着被扣下的另一设备变更，仍须沿用远端被扣分区
+    // 同理：即使 lastSnapshotId 已推进到最新混合快照，若远端仍带着被扣下的另一设备变更，仍须沿用远端被扣分区。判据收敛在 push-skip 的一份实现里（#158），previewPush 也吃它，否则「预览说拦、实推放行」(#146 翻版)。
     if (carryOverFromRemoteId === null && opts.force !== true) {
       carryOverFromRemoteId = remoteCarryOverSnapshotId({ narrowed: opts.skipSections !== undefined, heldConflicted, encrypted: encrypt, latestMeta, baseline: stateBefore.sections }) ?? null;
     }
@@ -922,10 +931,12 @@ export class SyncEngine {
     }
     // issue #155 AUD-S3-1④ / ADV-15：快照只装 targets ⇒ 远端带着未落地分区时上传会抹掉远端那份 —— 有明文副本可沿用的不再整轮拒绝（见下方 preserve），沿不了的才拒。
     const unlandedGuard = remoteDropGuard({ reason: 'unlanded', blocked: heldUnlanded, remoteHashes: latestMeta?.sections ?? {}, baseline: stateBefore.sections, latestMeta, msg: this.msg });
-    // issue #158：拦之前先看两个出口（force / 沿用）—— 判据只有 unlandedGuardExempt 一份；按设计扣下用 ok:true（同类 all-unlanded），只有真丢弃才告警。
+    // issue #158：拦之前先看两个出口 —— force 与沿用（守卫照旧求值，`soft` 还要拿去 preserve）。
     if (unlandedGuard.message !== undefined && !unlandedGuardExempt({ force: opts.force, carriedOver: carryOverFromRemoteId !== null })) {
+      // 按设计扣下（同类 all-unlanded）：ok:true + snapshotId:'' 是仓库口径，也让手动推送走终局回执而非「推送失败」
       return { ok: true, snapshotId: '', sections: [], warnings, message: unlandedGuard.message, skipped: 'unlanded-dropped' };
     }
+    // 只有真的丢弃了才有损失可报（隔离轮里这些分区是被沿用上行的，写「丢弃」就是谎报）。
     if (unlandedGuard.message !== undefined && carryOverFromRemoteId === null) warnings.push(this.msg('sync.pushForceDroppedUnlanded', { sections: unlandedGuard.hard.join(', ') }));
     // D1/D2 第三处接入：伴随分区排在来源之后、sessions 产物顺着参数传下去（编排在 `section-export.ts`）
     const { sections: plainSections, warnings: exportWarnings, failed } = await this.sectionExport()
@@ -1141,7 +1152,10 @@ export class SyncEngine {
     const latestMeta = remoteIndex.reason === undefined ? remoteIndex.metas[remoteIndex.metas.length - 1] : undefined;
     // 与 push 同一处判据、同一套文案（AUD-S3-1④ / ADV-15）：远端有明文副本的分区改为沿用，沿不了的才拒。
     const unlandedGuard = remoteDropGuard({ reason: 'unlanded', blocked: heldUnlanded, remoteHashes: latestMeta?.sections ?? {}, baseline: stateBefore?.sections ?? {}, latestMeta, msg: this.msg });
-    // issue #158：出口与 push 同口径；预览只复刻「远端那份与基线分叉」一个沿用来源，残留差异只落在「硬扣下 + 隔离轮」= 仅 sessions（证据 → docs/evidence/sync-channel.md）。
+    // issue #158：出口与 push 同口径（force / 隔离沿用）—— 预览说「会拦」而实推放行同样是谎报（#146）。
+    // 预览只复刻「远端那份与基线分叉」这一个沿用来源：隔离轮那一路要求前置闸门报冲突，而预览不跑闸门。
+    // 残留差异只落在「硬扣下 + 隔离轮」这一种局面（明文下能被沿用的分区不会硬扣，硬扣只剩被排除沿用的 sessions），
+    // 判据写进 docs/evidence/sync-channel.md 的 #158 一节。
     const carriedOver = remoteCarryOverSnapshotId({ narrowed: opts.skipSections !== undefined, heldConflicted, encrypted, latestMeta, baseline: stateBefore?.sections ?? {} }) !== undefined;
     if (unlandedGuard.message !== undefined && !unlandedGuardExempt({ force: opts.force, carriedOver })) {
       return { ok: false, sections: [], remoteSnapshotCount: remoteIndex.metas.length, encrypted, credentialsIncluded, skipped: 'unlanded-dropped', message: unlandedGuard.message };
@@ -2079,14 +2093,10 @@ export class SyncEngine {
   /**
    * applyItems：按用户对差异项的逐项决策执行导入（§3.4/§5.3）。
    *
-   * 与 applyMergePlan 的区别：applyItems 接收「会话级临时 ZIP + 子计划」，
-   * 直接执行（backup.createSnapshot 兜底 → importer.executeImportPlan →
-   * 成功 recordBaseline / 失败 rollback），不构造中间 SyncApplyPlan。
-   *
-   * @param zipPath 会话级临时标准 ZIP（由 sync/sync 生成，包含采纳项的 merged payload）
-   * @param subPlan 子计划（仅含采纳项的 ImportPlan；globalStrategy/pathMappings 沿用会话 plan，needsRestart 按安装开关同口径重算）
-   * @param opts 执行选项（onItem 进度回调）
-   * @returns ApplyItemsReport（ok/applied/restoreId/rolledBack/warnings/result）
+   * 与 applyMergePlan 的区别：收「会话级临时 ZIP + 子计划」直接执行（快照兜底 → executeImportPlan →
+   * 成功 recordBaseline / 失败 rollback），不构造中间 SyncApplyPlan。**结算与 applyMergePlan 同一个
+   * 实现**（`settleApplyOutcome`）：`rollbackOnError` 缺省 true 时它内部直接转调 `settleLandedSections`，
+   * 因此缺省路径逐字不变；关掉才走分区级部分落地（partial-apply.ts）。
    */
   async applyItems(
     zipPath: string,
@@ -2095,135 +2105,102 @@ export class SyncEngine {
       onItem?: (info: PlanItemProgress) => void;
       /** Phase 4 生产 journal↔snapshot 绑定（deferred；透传给 Importer.executeImportPlan） */
       snapshotBinding?: TransactionSnapshotContext;
-      /**
-       * issue #38：快照凭据载荷解密出的 `Map<ref, value>`（由 preview() 交给会话保管，
-       * 仅内存）→ 透传为 executeImportPlan 的 decryptedCredentials，credentials adapter
-       * 据此 credentials.set(ref, value) 写回本机。缺省 = 无凭据可写。
-       */
+      /** issue #38：preview() 拆出的 ref→值（**仅内存**）→ 写回本机；缺省 = 无凭据可写 */
       credentials?: Map<string, string>;
-      /**
-       * P0-7：本次应用对应的**远端**快照 id（宿主应从同步会话的 SyncSession.snapshotId 透传）→
-       * sync-state.lastSnapshotId。缺省 ''：远端 id 未知就留空，绝不把本地随机快照 id 冒充成远端 id
-       * （那会让 hasNewRemoteSnapshot() 恒判「远端有新生」，每轮白跑 list + download + merge）。
-       */
+      /** P0-7：远端快照 id → sync-state.lastSnapshotId；'' = 未知（绝不拿本地随机 id 冒充） */
       remoteSnapshotId?: string;
-      /**
-       * issue #107 补漏：远端快照本身是加密快照时，本次基线对应的祖先副本也必须落**密文**。
-       * 提供密码 → 写密文祖先副本（下轮可三方合并）；不提供 → 由调用方传 `suppressAncestor`，
-       * **绝不落明文副本**（明文副本会违反「祖先副本只落密文」，也让加密通道的基线以明文散文件落盘）。
-       */
+      /** issue #107 补漏：加密快照的祖先副本只落**密文**；无密码由调用方传 `suppressAncestor`，绝不落明文 */
       ancestorPassword?: string;
-      /** 加密通道拿不到密码时：不落祖先副本，`ancestorId` 置 ''（下轮退回两方合并，绝不落明文） */
+      /** 加密通道拿不到密码时：不落祖先副本、`ancestorId` 置 ''（下轮退回两方合并） */
       suppressAncestor?: boolean;
+      /** 任一项失败是否整体回滚（缺省 true = 既有行为）。false ⇒ 分区级部分落地：干净落地的分区照常上行，失败项记未落地 */
+      rollbackOnError?: boolean;
     } = {},
   ): Promise<ApplyItemsReport> {
     if (!this.importer) {
       throw new Error(this.msg('sync.applyItemsNoImporter'));
     }
+    const rollbackOnError = opts.rollbackOnError ?? DEFAULT_ROLLBACK_ON_ERROR; // 需求 2：归一化一次，执行期/结算共用
     subPlan = gatePluginInstalls(subPlan, this.installPlugins); // issue #152 / D-6：一键同步路径同口径
     if (subPlan.items.length === 0) {
       return { ok: true, applied: [], restoreId: '', rolledBack: false, warnings: [], failed: [], ineffective: [], result: null };
     }
-
     // 兜底快照（拿到 restoreId 给 UI 一键回滚用）
     const store: SnapshotStore = new FileSnapshotStore({ dir: this.rollbackSnapshotsDir });
     let snapshot: Snapshot | undefined;
     try {
-      snapshot = await createSnapshot({
-        ctx: this.ctx,
-        plan: subPlan,
-        sourceZip: zipPath,
-        store,
-        adapters: this.adapters,
-      });
+      snapshot = await createSnapshot({ ctx: this.ctx, plan: subPlan, sourceZip: zipPath, store, adapters: this.adapters });
     } catch (backupErr) {
+      // 快照都没建成 ⇒ 一项都没执行，全部项都算失败（界面按硬失败处理）
+      const err = backupErr instanceof Error ? backupErr.message : String(backupErr);
       return {
-        ok: false,
-        applied: [],
-        restoreId: '',
-        rolledBack: false,
-        warnings: [this.msg('sync.preApplySnapshotFailed', { err: backupErr instanceof Error ? backupErr.message : String(backupErr) })],
+        ok: false, applied: [], restoreId: '', rolledBack: false, ineffective: [], result: null,
+        warnings: [this.msg('sync.preApplySnapshotFailed', { err })],
         failed: subPlan.items.map((i) => ({ itemId: i.id })),
-        // 快照都没建成 ⇒ 一项都没执行，全部项都未生效（与 failed 同源，界面按硬失败处理）
-        ineffective: [],
-        result: null,
       };
     }
-
-    // 真正执行：Importer.executeImportPlan（confirm:true + rollbackOnError 取单一缺省 → 任一失败整体回滚）
+    // 真正执行：rollbackOnError 归一化后的单一判定 → 失败守卫与结算共用。
     // ADV-1：appliedIds 必须在**执行之前**算出来，好把本轮要写的分区先落盘（崩溃后收敛成未落地并被扣下）。
     const appliedIds = [...new Set(subPlan.items.map((i) => i.adapter))];
     const applyingAdded = await markApplyingSections({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, appliedIds);
     const result = await this.importer.executeImportPlan(zipPath, subPlan, {
       confirm: true,
-      rollbackOnError: DEFAULT_ROLLBACK_ON_ERROR,
+      rollbackOnError,
       secretInputs: undefined,
-      // issue #38：快照凭据载荷解出的 ref→值（仅内存）→ credentials adapter 写回本机
-      decryptedCredentials: opts.credentials,
+      decryptedCredentials: opts.credentials, // issue #38：快照解出的 ref→值（仅内存）
       onItem: opts.onItem,
       snapshotBinding: opts.snapshotBinding,
     });
+    const failed = result.executed.filter((e) => e.status === 'failed').map((e) => ({ itemId: e.itemId, message: e.message }));
+    // 「未写入项」的口径（需求 2 顺带修正）：计划里显式 Skip + 执行时被跳过/未生效的项。
+    // **不是**「全部采纳项」—— 路由此前把 subItems 全量当 skipped 回传，结果区每次都虚报
+    // 「N 项未写入」（`apply-skipped.ts` 的语义就是「本轮未写入」，两处口径必须一致）。
+    const skipped = [...new Set([...subPlan.items.filter((i) => i.kind === 'Skip').map((i) => i.id), ...result.executed.filter((e) => e.status === 'skipped').map((e) => e.itemId)])];
 
-    if (!result.ok) {
-      // executeImportPlan 已内部回滚（rollbackOnError）；这里再显式 rollback 兜底（幂等），
-      // 并把「是否完整」与失败项如实回传（改造前 noop + 硬编码 rolledBack:true 会掩盖半回滚）
+    if (!result.ok && rollbackOnError) {
+      // executeImportPlan 已内部回滚；这里再显式 rollback 兜底（幂等），并把「是否完整」与失败项如实回传
+      // （改造前 noop + 硬编码 rolledBack:true 会掩盖半回滚）
       const rb = await rollbackForFailure(this.ctx, snapshot, store, this.adapters)
-      if (rb.full) await clearApplyingSections({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, applyingAdded); // ADV-1：回滚完整才摘（同上）
+      if (rb.full) await clearApplyingSections({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, applyingAdded); // ADV-1：回滚完整才摘
       return {
-        ok: false,
-        applied: [],
-        restoreId: snapshot.id,
-        rolledBack: true,
+        ok: false, applied: [], restoreId: snapshot.id, rolledBack: true, result, rollbackFull: rb.full,
         warnings: [...(result.warnings ?? []), ...rb.warnings],
-        failed: result.executed.filter((e) => e.status === 'failed').map((e) => ({ itemId: e.itemId, message: e.message })),
-        ineffective: result.ineffective ?? [],
-        result,
-        rollbackFull: rb.full,
+        failed, ineffective: result.ineffective ?? [],
       };
     }
 
-    // 成功：recordBaseline 更新祖先基线。
-    // **基线以「实际落地的本地导出」为准（F-2，2026-10；一键同步路径同样适用）**——
-    // 用计划/远端载荷记基线会因为 adapter 自增 revision 等本机字段而在下一轮造成假冲突。
-    // issue #155 / ADV-1：手动「一键同步」路径同样先记未落地（按未生效项收窄）、再记落地（与 pull 同口径）
-    const landed = await settleLandedSections({ stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, appliedIds, result.ineffective, (ids) => this.exportAppliedSections(ids));
-    if (landed === null) {
-      // 无法证明「基线 == 本机现状」→ 不推进基线（下一轮重新合并收敛）+ 明确告警，绝不写半个基线
+    // 成功 / 已关掉整体回滚：**与 applyMergePlan 同一处结算**（缺省档内部就是 settleLandedSections ——
+    // 既有行为不是「等价」而是同一个实现；只有关掉才可能 partial）。基线以「实际落地的本地导出」为准
+    // （F-2）：用计划/远端载荷记基线会因 adapter 自增 revision 造成下一轮假冲突。
+    const settled = await settleApplyOutcome({ deps: { stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, applied: appliedIds, plan: subPlan, result, ineffective: result.ineffective ?? [], partialEnabled: !rollbackOnError, exportApplied: (ids) => this.exportAppliedSections(ids) });
+    if (settled.landed === null || settled.partial) {
+      // 证不出「基线 == 本机现状」/ 本轮部分落地或不可证 → **不推进基线**（下一轮重新合并收敛），绝不写半个基线
       return {
-        ok: true,
-        applied: appliedIds,
-        skipped: subPlan.items.filter((i) => i.kind === 'Skip').map((i) => i.id),
-        restoreId: snapshot.id,
-        rolledBack: false,
-        warnings: [...(result.warnings ?? []), this.msg('sync.baselineRexportFailed', { sections: appliedIds.join(', ') })],
-        failed: [],
-        ineffective: result.ineffective ?? [],
+        ok: !settled.partial, applied: settled.applied, skipped, restoreId: snapshot.id, rolledBack: false, result,
+        warnings: [
+          ...(result.warnings ?? []),
+          ...(settled.warnings ?? []),
+          ...(settled.landed === null ? [this.msg('sync.baselineRexportFailed', { sections: appliedIds.join(', ') })] : []),
+        ],
+        failed, ineffective: settled.ineffective,
+        ...(settled.partial ? { partial: true } : {}),
+        ...(settled.unlanded !== undefined ? { unlandedSections: settled.unlanded } : {}),
         ...(result.needsRestart ? { needsRestart: true } : {}),
-        result,
       };
     }
-    const snapshotId = this.snapshotIdFn();
-    await this.recordBaseline(snapshotId, landed, undefined, {
+    await this.recordBaseline(this.snapshotIdFn(), settled.landed, undefined, {
       remoteSnapshotId: opts.remoteSnapshotId ?? '',
       // issue #107 补漏：加密通道绝不落明文祖先副本（有密码落密文；没密码干脆不落，下轮两方合并）
       ...(opts.suppressAncestor === true ? { writeAncestor: false } : {}),
-      ...(opts.ancestorPassword !== undefined && opts.ancestorPassword !== ''
-        ? { ancestorPassword: opts.ancestorPassword }
-        : {}),
+      ...(opts.ancestorPassword !== undefined && opts.ancestorPassword !== '' ? { ancestorPassword: opts.ancestorPassword } : {}),
     });
-
     return {
-      ok: true,
-      applied: appliedIds,
-      skipped: subPlan.items.filter((i) => i.kind === 'Skip').map((i) => i.id),
-      restoreId: snapshot.id,
-      rolledBack: false,
+      ok: true, applied: appliedIds, skipped, restoreId: snapshot.id, rolledBack: false, result,
       warnings: result.warnings ?? [],
       failed: [],
-      // ok:true 也可以带着「未生效项」——这正是 issue #56 里被藏起来的那一半事实
-      ineffective: result.ineffective ?? [],
+      // ok:true 也可以带着「未生效项」—— 这正是 issue #56 里被藏起来的那一半事实
+      ineffective: settled.ineffective,
       ...(result.needsRestart ? { needsRestart: true } : {}),
-      result,
     };
   }
 

@@ -168,6 +168,9 @@ export interface SyncStoreSlice {
   confirmSession: SyncStartResponse | null
   /** 一键同步差异确认的逐项决策（adopted/resolution；非敏感，与 confirmSession 生命周期绑定——切 tab/刷新不丢，刷新后会话仍在可恢复决策） */
   confirmDecisions: SyncConfirmDecisions | null
+  /** 失败是否整体回滚（缺省 true = 既有行为；非敏感、随切片持久化）：关掉后失败项之外**已干净落地的**
+   * 分区被保留（引擎 `settleApplyOutcome(partialEnabled)`），否则用户每轮都被整批回滚、永远同步不完。 */
+  rollbackOnError: boolean
   /** 最近一次一键同步执行结果（回滚入口） */
   lastRestoreId: string | null
   /** 已 redact 的错误文本 */
@@ -630,6 +633,7 @@ function defaultSyncState(): SyncStoreSlice {
     pushPreview: { preview: null, open: false },
     confirmSession: null,
     confirmDecisions: null,
+    rollbackOnError: true,
     lastRestoreId: null,
     error: null,
     loadError: null,
@@ -802,6 +806,7 @@ export function toSyncStoreSlice(s: SyncStoreSlice): SyncStoreSlice {
     pushPreview: s.pushPreview,
     confirmSession: s.confirmSession,
     confirmDecisions: s.confirmDecisions,
+    rollbackOnError: s.rollbackOnError,
     lastRestoreId: s.lastRestoreId,
     error: s.error,
     loadError: s.loadError,
@@ -906,18 +911,16 @@ import { redactPersistedValue } from './run-store-redact.ts'
 /**
  * 持久化投影（**默认拒绝、显式放行**）：只有下面**逐字段列出**的字段会落入 sessionStorage。
  *
- * 为什么改成显式清单（P0-9）：旧实现是「解构剔除已知敏感字段 + 其余 `...rest` 原样落盘」
- * —— 默认放行。任何人往 LiveState/切片加一个敏感字段都会静默落盘，而注释与 AGENTS.md
- * 却写着「未显式放行不会落盘」，评审时不会有人看这里。现在新增字段**默认不落盘**，
- * 要落盘必须在这张清单里显式加一行（run-store.test.ts 有清单断言兜底）。
+ * 为什么改成显式清单（P0-9）：旧实现是「剔除已知敏感字段 + 其余 `...rest` 原样落盘」——默认放行，
+ * 往切片加敏感字段会静默落盘（注释却写着「未显式放行不会落盘」，评审不会看这里）；现在新增字段
+ * **默认不落盘**，要落盘必须在这张清单里显式加一行（run-store.test.ts 有清单断言兜底）。
+ * 宿主下发的载荷（import 的 plan/analysis/result、snapshots.plan、sync.confirmSession、market.detail）
+ * 落盘前统一过 `redactPersistedValue()` —— 脱敏不再只是渲染路径的事。
  *
- * 同时：宿主下发的载荷（import 的 plan/analysis/result、snapshots.plan、sync.confirmSession、
- * market.detail）在落盘前统一过 `redactPersistedValue()` —— 脱敏不再只是渲染路径的事。
- *
- * 仅内存、绝不落盘：密码类（password/passwordConfirm/secretInputs/decryptPassword/
- * decryptRefs/archiveUnlocked/conflictCollector；同步 token/webdavPassword/加密与解密密码，
- * 以及宿主凭据库的「已保存」布尔投影）；导出结果与进度瞬态（result/downloaded/running/
- * progress/runId）；导入中的「跳过当前」标记；快照/恢复的 running 与「一键导入」请求。
+ * 仅内存、绝不落盘：密码类（password/passwordConfirm/secretInputs/decryptPassword/decryptRefs/
+ * archiveUnlocked/conflictCollector；同步 token/webdavPassword/加密与解密密码，以及宿主凭据库的
+ * 「已保存」布尔投影）；导出结果与进度瞬态（result/downloaded/running/progress/runId）；导入中的
+ * 「跳过当前」标记；快照/恢复的 running 与「一键导入」请求。
  */
 export function toPersistedState(state: StoreState): PersistedState {
   const exp = state.export
@@ -995,6 +998,7 @@ export function toPersistedState(state: StoreState): PersistedState {
       pushPreview: redactPersistedValue(sync.pushPreview),
       confirmSession: redactPersistedValue(sync.confirmSession),
       confirmDecisions: sync.confirmDecisions,
+      rollbackOnError: sync.rollbackOnError, // 布尔偏好（与导入向导同口径）：非敏感，不需掩码
       lastRestoreId: sync.lastRestoreId,
       error: sync.error,
       loadError: sync.loadError,
@@ -1594,6 +1598,7 @@ export class RunStore {
           // 异步请求进行中由宿主 /runs 等恢复，不依赖 UI 瞬态）
           busy: null,
           savingConfig: false,
+          rollbackOnError: parsed.sync.rollbackOnError !== false, // 旧载荷缺该键 ⇒ true（升级不改失败语义）
           // 每条通道都套同一套恢复规则（枚举遍历 → 加通道自动覆盖）：
           //  · 旧版顶层形状（升级前没有 byChannel）只归到 git 通道；
           //  · 密码类字段一律强制归零（持久化切片本来已剔除，这里是第二道锁）：

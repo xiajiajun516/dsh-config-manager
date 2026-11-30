@@ -156,6 +156,19 @@ export const zh = {
   'syncflow.noSnapshots': '远端暂无快照',
   // ⑥ 设备身份：只有快照确实带 deviceName 时才追加
   'syncflow.snapshotDevice': '由 {device} 推送',
+  // 差异确认弹窗改成与导入向导一致的分步向导（2026-11-30）：步骤条标签 + 咨询屏
+  'syncflow.stage.decide': '逐项确认',
+  'syncflow.stage.consult': '迁移前检查',
+  'syncflow.stage.confirm': '确认',
+  'syncflow.stage.execute': '执行',
+  'syncflow.stage.result': '完成',
+  'syncflow.stepper.label': '第 {current}/{total} 步：{label}',
+  'syncflow.consultTitle': '迁移前检查',
+  'syncflow.consultHint': '只读体检：不影响本次合并，仅供参考',
+  'syncflow.consultUnavailable': '迁移前检查暂不可用（可继续合并）',
+  // 失败是否整体回滚（与导入向导同一个开关；缺省开 = 既有行为）
+  'syncflow.rollbackOnError': '任一项失败时整体回滚',
+  'syncflow.rollbackOnErrorHint': '关掉后，已成功写入的分区会保留，失败项见结果里的明细',
   'syncflow.confirmImport': '确认导入',
   'syncflow.cancel': '取消',
   'syncflow.adoptRemote': '采用远端',
@@ -422,9 +435,15 @@ export const zh = {
   'common.loading': '加载中…',
   'common.infoHint': '查看说明',
   'common.cancel': '取消',
+  // 差异确认弹窗的分步导航（与导入向导同词）
+  'common.back': '上一步',
+  'common.next': '下一步',
   'syncflow.importPartialToast': '部分成功：{n} 项未生效，请查看结果明细',
   'syncflow.importPartial': '部分成功：{n} 项未生效（其余已写入，未整体回滚）',
   'syncflow.ineffectiveItems': '未生效项',
+  // 关掉整体回滚后的结果：先把「哪些分区留住了」说清，再逐个点出失败项（此前只显示「导入失败」）
+  'syncflow.importFailedItems': '失败项',
+  'syncflow.importKeptLanded': '已保留 {ok} 个已写入分区：{n} 项未落地（见下方失败项与未生效项）',
   // ADV-3：一键同步结果里的「未写入项」（apply-items 路径；宿主 `skipped` 的两形在客户端归一）。
   // 两个数都真：{n} = 未写入全集（含凭据同值 / 保留本机 / 会话裁决等 skip），{m} = 其中的 npm 插件项。
   // 只有 {m} 能为「插件未安装」这一归因作证，所以按 m>0 / m===0 分两条键；n===0 时整行不渲染。
@@ -721,6 +740,19 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.latestSnapshot': 'Latest snapshot',
   'syncflow.noSnapshots': 'No remote snapshots',
   'syncflow.snapshotDevice': 'Pushed by {device}',
+  // 差异确认弹窗改成与导入向导一致的分步向导（2026-11-30）：步骤条标签 + 咨询屏
+  'syncflow.stage.decide': 'Per item',
+  'syncflow.stage.consult': 'Pre-merge check',
+  'syncflow.stage.confirm': 'Confirm',
+  'syncflow.stage.execute': 'Applying',
+  'syncflow.stage.result': 'Done',
+  'syncflow.stepper.label': 'Step {current} of {total}: {label}',
+  'syncflow.consultTitle': 'Pre-merge check',
+  'syncflow.consultHint': 'Read-only health check: it does not affect this merge',
+  'syncflow.consultUnavailable': 'Pre-merge check unavailable (you can continue)',
+  // 失败是否整体回滚（与导入向导同一个开关；缺省开 = 既有行为）
+  'syncflow.rollbackOnError': 'Roll back everything if any item fails',
+  'syncflow.rollbackOnErrorHint': 'When off, sections already written are kept; failed items are listed in the result',
   'syncflow.confirmImport': 'Confirm import',
   'syncflow.cancel': 'Cancel',
   'syncflow.adoptRemote': 'Adopt remote',
@@ -963,9 +995,15 @@ export const en: Record<keyof typeof zh, string> = {
   'common.loading': 'Loading…',
   'common.infoHint': 'Show description',
   'common.cancel': 'Cancel',
+  // 差异确认弹窗的分步导航（与导入向导同词）
+  'common.back': 'Back',
+  'common.next': 'Next',
   'syncflow.importPartialToast': 'Partly successful: not applied: {n} — check the result details',
   'syncflow.importPartial': 'Partly successful: not applied: {n} (the rest were written; nothing rolled back)',
   'syncflow.ineffectiveItems': 'Items that did not take effect',
+  // 关掉整体回滚后的结果：先把「哪些分区留住了」说清，再逐个点出失败项（此前只显示「导入失败」）
+  'syncflow.importFailedItems': 'Failed items',
+  'syncflow.importKeptLanded': 'Written sections kept: {ok}. Not applied: {n} (see failed / ineffective items below).',
   // ADV-3: not-written items in the one-click sync result (apply-items path; the host `skipped` shape is
   // normalized client-side). Both numbers are provable: {n} = every skip (credential-equal / kept-local /
   // session-verdict …), {m} = the npm plugin ones. Only m>0 justifies "plugins not installed", hence two keys.

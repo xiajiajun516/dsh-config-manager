@@ -1212,6 +1212,19 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
     此前整条挤在一个 flex 行里，描述被压成窄列、勾选框被撑高的冲突块顶到垂直居中。
   - 判定与数字全部来自 `src/client/sync/sync-view.ts` 的纯函数（`reviewItems` / `isListedItem` /
     `confirmListSummary` / `hasBulkDecidable`），组件只装配。
+  - **改成分步向导（2026-11-30，与导入页同一套）**：弹窗内 5 步 —— 逐项确认 → 迁移前检查 →
+    确认 → 执行 → 完成，步骤条复用 `Stepper`（`.wizardStepperRow`）并叠 `.wizardStepperBar` 补
+    卡片内边距（`.dialogCard` 无 padding，步骤条是 `Modal.Body` 的兄弟、固定在顶部不随正文滚走）。
+    步骤输入 = `ui/sync-confirm-stepper.ts` 的 `syncConfirmStepperModel({ stage, phase })`：前三步由
+    用户在屏上的 `stage` 决定，`applying` → 执行、`done`/`failed` → 完成（`phase` 接管），`cancelling`
+    停在用户所在屏不推进。**迁移前检查从页面底部卡片挪成独立一屏**（`ConsultCard` 原样复用，报告
+    拿不到时给一句「可继续合并」，不挡路）；**执行结果不再另开屏**，落在「确认」屏的结果区
+    （执行中刷新仍能看到失败明细与回滚入口）。
+  - **整体回滚开关落在确认屏**：`syncflow.rollbackOnError`（缺省开）—— 与导入向导 `ConfirmStage`
+    的同一个 `Checkbox` 语义；关掉后服务端按分区部分落地，结果卡改说「已保留 N 个已写入分区」而
+    不是「已整体回滚」。**失败项逐条列名**（`syncflow.importFailedItems` + `.warnList`，`itemId`
+    经 `sectionName` 翻成分区名，`message` 渲染前过 `redact()`）：此前只有一句「导入失败」，
+    用户无法判断是哪个配置项坏了、要不要关掉回滚重试。
 - **路径映射**（`PathMappingForm`）：每条 issue 一块 `.pathRow`，**纵向**堆叠 ——
   「原路径」块（标题 + 等宽路径 + kind）在上、「新路径」块（标题 + input）在下，各自整宽。
   两个块内的标题用块级元素（`.fieldLabel` 无 display 时是行内元素，会与 input 挤同一行）；

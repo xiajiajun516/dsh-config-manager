@@ -194,22 +194,21 @@ interface SyncUiState {
   /** P0-②：push 前只读预览弹窗（preview 结果 + 打开状态；非敏感，切 tab/刷新不丢） */
   pushPreview: PushPreviewSlice
   /**
-   * 拉取报告（**仅作 run-store 切片的镜像字段**保留）：拉取的 UI 路径已整体移除
-   * （按钮 / runPull / pullView / 报告弹窗 / pullReportView import 全部删除），
-   * 此字段只为满足 SyncStoreSlice 的结构契约；彻底删除需同步改 run-store.ts（已报 lead）。
+   * 拉取报告（**仅作 run-store 切片的镜像字段**保留）：拉取的 UI 路径已整体移除，
+   * 此字段只为满足 SyncStoreSlice 的结构契约（彻底删除需同步改 run-store.ts）。
    */
   pullReport: SyncPullReport | null
   /** 一键同步差异确认会话（POST /sync/sync 结果；非空时渲染 SyncConfirmView） */
   confirmSession: SyncStartResponse | null
   /** 一键同步差异确认的逐项决策（adopted/resolution；与 confirmSession 生命周期绑定，切 tab/刷新不丢） */
   confirmDecisions: SyncConfirmDecisions | null
+  /** 失败是否整体回滚（缺省 true = 既有行为；非敏感，随切片持久化） */
+  rollbackOnError: boolean
   /** 最近一次一键同步执行结果（回滚入口） */
   lastRestoreId: string | null
   /**
-   * 动作失败文案（R-20 后**不再作为展示通道**）。
-   * 保留该字段仅因 run-store 的 SyncStoreSlice 结构契约要求（toSyncStoreSlice 读取它，
-   * 而 run-store.ts 不在本任务改动范围）；失败反馈已全部改走 Toast（见下方各 catch 分支），
-   * 因此不再写入消息，页面也没有对应渲染点。
+   * 动作失败文案（R-20 后**不再作为展示通道**，仅为满足 SyncStoreSlice 的结构契约保留；
+   * 失败反馈一律走 Toast，页面没有对应渲染点）。
    */
   error: string | null
   /** GitHub OAuth device flow 状态（flowId/userCode 仅内存，token 只存宿主） */
@@ -271,6 +270,7 @@ const initial: SyncUiState = {
   pushPreview: { preview: null, open: false },
   confirmSession: null,
   confirmDecisions: null,
+  rollbackOnError: true,
   lastRestoreId: null,
   error: null,
   github: initialGithub,
@@ -319,6 +319,7 @@ function initFromStore(): SyncUiState {
       pushPreview: s.pushPreview ?? { preview: null, open: false },
     confirmSession: s.confirmSession,
     confirmDecisions: s.confirmDecisions,
+    rollbackOnError: s.rollbackOnError,
     lastRestoreId: s.lastRestoreId,
     error: s.error,
     loadError: s.loadError,
@@ -1575,6 +1576,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
                 t={t}
                 decisions={state.confirmDecisions}
                 onDecisionsChange={(d) => { patch({ confirmDecisions: d }) }}
+                rollbackOnError={state.rollbackOnError} onRollbackChange={(v) => { patch({ rollbackOnError: v }) }}
                 onCancel={cancelConfirm}
                 onRollbackDone={onRollbackApplied}
                 remoteChannelBody={buildSyncChannelBody(formOf(state))}
@@ -1585,6 +1587,3 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
     </div>
   )
 }
-
-
-

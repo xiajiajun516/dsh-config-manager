@@ -1,19 +1,22 @@
 /**
  * 一键同步差异确认视图（方案 A §5 差异确认数据流）。
  *
- * 消费 POST /sync/sync 返回的 items[]，渲染逐项确认列表：
- * - 每项：Chip 适配器标签 + description + severity + 「采用远端」复选框（默认勾选，可取消）；
- * - Conflict 项：内联弹窗（用本地 / 用远端 / 跳过）；
- * - 底部：「确认导入」（apply-items）+「取消」（cancel）。
+ * 消费 POST /sync/sync 返回的 items[]，渲染分步向导（2026-11-30 起与导入向导同一样式：
+ * 顶部步骤条 + 每步一屏，替代此前「一屏到底 + 底部咨询卡」）：
+ * - 第 1 屏「逐项确认」：每项 Chip 适配器标签 + description + severity + 「采用远端」复选框；
+ *   Conflict 项内联解决（用本地 / 用远端）；批量按钮作用于全部可决策项。
+ * - 第 2 屏「迁移前检查」：远端快照的只读咨询报告（ConsultCard）独立成屏 —— 它此前被压在
+ *   列表下方，用户看不到第 3 屏的「确认」就已经翻过去了。
+ * - 第 3 屏「确认」：失败是否整体回滚的开关（缺省开=既有行为）+「确认导入」（apply-items）。
+ * - 执行/完成由 phase 接管步骤条（见 src/ui/sync-confirm-stepper.ts，纯函数 + 单测）。
  *
  * 全部渲染模型来自 ./sync-view.ts 纯函数（node 单测覆盖），组件只做装配 + 交互状态。
  */
-import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { redact } from '../../security/redaction.ts'
-import { Badge, Banner, Button, Checkbox } from '../common/ui.tsx'
+import { Badge, Banner, Button, Checkbox, Stepper } from '../common/ui.tsx'
 import { Modal } from '../common/Modal.tsx'
 import { Skeleton } from '../common/Skeleton.tsx'
 import { toast } from '../common/toast-store.ts'
@@ -29,6 +32,9 @@ import { applySkippedNotice, applySkippedText } from './apply-skipped.ts'
 import type { TranslateNS } from '../client-types.ts'
 import type { SyncConfirmDecisions } from '../run-store.ts'
 import { compatibilityBadgeKind, compatibilityLevel, type CompatibilityLevel } from '../../ui/import-wizard.ts'
+import {
+  syncConfirmStepperModel, type SyncConfirmPhase, type SyncConfirmStage, type SyncConfirmStepKey,
+} from '../../ui/sync-confirm-stepper.ts'
 import css from '../config-manager.module.css'
 
 /**
@@ -41,6 +47,20 @@ const SYNC_COMPAT_KEYS: Record<CompatibilityLevel, Parameters<TranslateNS<'confi
   good: 'syncflow.compat.good',
   partial: 'syncflow.compat.partial',
   unsupported: 'syncflow.compat.unsupported',
+}
+
+/**
+ * 步骤条标签（阶段 key → 文案）：与导入向导 `stageLabels` 同口径 ——
+ * 纯函数只给 key，字典查找留在装配层（`src/ui/` 不引 client 字典）。
+ */
+function stepLabels(t: TranslateNS<'config-manager-sync'>): Record<SyncConfirmStepKey, string> {
+  return {
+    decide: t('syncflow.stage.decide'),
+    consult: t('syncflow.stage.consult'),
+    confirm: t('syncflow.stage.confirm'),
+    execute: t('syncflow.stage.execute'),
+    result: t('syncflow.stage.result'),
+  };
 }
 
 export interface SyncConfirmViewProps {
@@ -59,6 +79,10 @@ export interface SyncConfirmViewProps {
   decisions: SyncConfirmDecisions | null
   /** 决策变更上抛（SyncSettingsView patch 镜像 runStore，切 tab/刷新不丢） */
   onDecisionsChange: (decisions: SyncConfirmDecisions) => void
+  /** 任一项失败时是否整体回滚（缺省 true = 既有行为，由 runStore 承载）。 */
+  rollbackOnError: boolean
+  /** 开关变更上抛（写回 runStore；与导入向导同一个语义）。 */
+  onRollbackChange: (rollbackOnError: boolean) => void
   /** 用户取消确认后回调（复位到空闲态）。 */
   onCancel: () => void
   /** 回滚成功后回调（清空 lastRestoreId）。 */
@@ -79,7 +103,7 @@ interface ItemState {
 }
 
 export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
-  const { api, syncSessionId, snapshotId, items, needsReview, compatibility, t, decisions, onDecisionsChange, onCancel, onRollbackDone, remoteChannelBody, sectionName } = props;
+  const { api, syncSessionId, snapshotId, items, needsReview, compatibility, t, decisions, onDecisionsChange, rollbackOnError, onRollbackChange, onCancel, onRollbackDone, remoteChannelBody, sectionName } = props;
   // 逐项决策状态（受控：来自 props.decisions；null 时按 defaultAdopt 初始化；持久化决策覆盖同名项）
   const states = useMemo<Record<string, ItemState>>(() => {
     const base: Record<string, ItemState> = {};
@@ -91,7 +115,9 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
     return base;
   }, [items, decisions]);
   // 执行阶段：'idle' | 'applying' | 'done' | 'failed' | 'cancelling'
-  const [phase, setPhase] = useState<'idle' | 'applying' | 'done' | 'failed' | 'cancelling'>('idle');
+  const [phase, setPhase] = useState<SyncConfirmPhase>('idle');
+  // 当前向导屏（decide → consult → confirm）；执行与完成由 phase 接管，屏本身不跟着跳
+  const [stage, setStage] = useState<SyncConfirmStage>('decide');
   const [applyResult, setApplyResult] = useState<ApplyItemsResponse | null>(null);
   /** 一键回滚的诚实结果：full=false 时留在界面列出未恢复项（绝不只弹一句「已回滚」） */
   const [rollbackResult, setRollbackResult] = useState<SyncRollbackResponse | null>(null);
@@ -169,7 +195,9 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
       const adoptions = buildAdoptions(items, adoptedMap, resolutions, api.t);
       // T1：一键同步的确认页尚无「中止 / 跳过 / 引导」三选一控件（服务端已支持三态校验），
       // 因此显式传 `guide`：不改变既有写入行为，也避免缺省 abort 把用户挡在门外。
-      const result = await api.applyItems({ syncSessionId, adoptions, sessionFormatDisposition: 'guide' });
+      // rollbackOnError 由确认屏的开关决定（缺省 true = 既有行为）：关掉后失败项之外已干净
+      // 落地的分区会被保留，否则用户每轮都被整批回滚、永远同步不完。
+      const result = await api.applyItems({ syncSessionId, adoptions, sessionFormatDisposition: 'guide', rollbackOnError });
       // issue #56 第二条线：有未生效项（warning）时**不得**判成 done/绿色成功。
       // 真机：插件安装失败（warning）排在凭据写入之前且中断了它，界面却弹绿 Toast
       // 「已导入 N 个分区」，用户以为同步成功，密钥没进来是完全看不见的。
@@ -231,6 +259,8 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
   };
 
   const busy = phase === 'applying' || phase === 'cancelling';
+  // 步骤条模型（纯函数）：执行/完成由 phase 接管，屏切换由 stage 决定
+  const stepper = useMemo(() => syncConfirmStepperModel({ stage, phase }), [stage, phase]);
 
   if (items.length === 0) {
     return (
@@ -249,133 +279,200 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
     );
   }
 
+  const labels = stepLabels(t);
+  const stageKey = stepper.steps[stepper.index]?.key ?? 'decide';
+  const settled = phase === 'done' || phase === 'failed';
+
   return (
     <>
+      {/* 步骤条（与导入向导同一个 Stepper 原语与同一外壳类）：5 步由 phase 推进 */}
+      <div className={`${css.wizardStepperRow} ${css.wizardStepperBar}`}>
+        <Stepper
+          steps={stepper.steps.map((s) => ({ key: s.key, label: labels[s.key], state: s.state }))}
+          ariaLabel={t('syncflow.stepper.label', {
+            current: String(stepper.index + 1),
+            total: String(stepper.steps.length),
+            label: labels[stageKey],
+          })}
+        />
+      </div>
       <Modal.Body scroll style={{ maxHeight: '72vh' }}>
-        <div className={css.blockStack}>
-          {/* 状态与计数一律徽章，不再先来一条整句 Banner：此前 Banner 与下面的徽章把「共 N 项差异」
-              在同一屏里说了两遍。映射用 src/ui 的纯函数（等级 + 语义色），文案走 sync 字典 —— 不在这里另写分级规则。 */}
-          <div className={css.statRow}>
-            {compatibility !== undefined && (
-              <Badge kind={compatibilityBadgeKind(compatibilityLevel(compatibility))}>
-                {t(SYNC_COMPAT_KEYS[compatibilityLevel(compatibility)])}
-              </Badge>
-            )}
-            {needsReview && <Badge kind="warn">{t('syncflow.needsReviewBadge')}</Badge>}
-            {/* 一个徽章给两个数字：本次会导入几项 / 差异几项（原来的「共 N 项差异」与此重复） */}
-            <Badge kind="ok">{t('syncflow.adoptRemote')} {summary.adopted}/{summary.total}</Badge>
-            {summary.error > 0 && <Badge kind="error">{severityLabel('error', api.t)} × {summary.error}</Badge>}
-            {summary.warning > 0 && <Badge kind="warn">{severityLabel('warning', api.t)} × {summary.warning}</Badge>}
-          </div>
-
-          {/* 列表图例（合成一行）：勾选框怎么读 + 列表为什么比全量短。两件事都在解释下面这张列表，
-              各占一段只会把列表推到更低处。autoCount=0 时后半句不显示（没有差集可交代）。 */}
-          <div className={css.hint}>
-            {t('syncflow.adoptHint')}
-            {listSummary.autoCount > 0 && (
-              <> · {t('syncflow.listScope', { review: String(listSummary.reviewCount), auto: String(listSummary.autoCount) })}</>
-            )}
-          </div>
-
-          {/* 批量决策（快捷方式，一律 ghost —— primary 只留给弹窗底部真正的主操作「确认导入」）。
-              作用范围标在按钮行尾：能批量决策几项、错误项为什么只能逐项处理。 */}
-          <div className={css.actionRow}>
-            <Button variant="ghost" disabled={busy || !bulkDecidable} onClick={() => { applyBulkDecision(keepLocalAll(items)) }}>
-              {t('syncflow.keepLocalAll')}
-            </Button>
-            <Button variant="ghost" disabled={busy || !bulkDecidable} onClick={() => { applyBulkDecision(useRemoteAll(items)) }}>
-              {t('syncflow.useRemoteAll')}
-            </Button>
-            <span className={css.hint}>
-              {t('syncflow.bulkHint', { n: String(bulkCount) })}
-              {summary.error > 0 && <> · {t('syncflow.bulkErrorNote')}</>}
-            </span>
-          </div>
-
-          {/* 逐项差异列表（仅需人工决策的项）；固定容器限高 + 内部滚动，防止整页被拉长 */}
-          <div className={css.confirmScroll}>
-            <div className={css.reportList}>
-              {displayItems.map((it) => {
-                const st = states[it.itemId] ?? { adopted: it.defaultAdopt };
-                const isConflict = it.kind === 'Conflict';
-                return (
-                  <div key={it.itemId} className={css.confirmItem}>
-                    {/* 首行 = 勾选 + 类型 + 级别 + 描述；冲突的解决方式另起一行 ——
-                        此前它们挤在同一个 flex 行里，描述被压成窄列、勾选框被撑高的冲突块顶到垂直居中。 */}
-                    <div className={css.confirmItemHead}>
-                      <Checkbox
-                        checked={st.adopted}
-                        disabled={busy}
-                        onChange={(checked) => { setAdopted(it.itemId, checked) }}
-                        label={kindLabel(it.kind, api.t)}
-                      />
-                      <Badge kind={it.severity === 'error' ? 'error' : it.severity === 'warning' ? 'warn' : 'info'}>
-                        {severityLabel(it.severity, api.t)}
-                      </Badge>
-                      {/* 同步差异项描述由宿主/引擎拼装，可能含本地配置值 → 渲染前过 redact（安全自查） */}
-                      <span className={css.confirmItemDesc}>{redact(it.description)}</span>
-                    </div>
-                    {isConflict && (
-                      <ConflictResolver
-                        item={it}
-                        resolution={st.resolution}
-                        busy={busy}
-                        t={t}
-                        onResolve={(r) => { setResolution(it.itemId, r) }}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Phase 7 迁移前咨询卡（只读健康评分 + 建议） */}
-          {consultLoading && <Skeleton shape="line" count={5} label={api.t('consult.loading')} />}
-          {consultReport !== null && <ConsultCard report={consultReport} t={api.t} />}
-
-          {error !== null && <Banner kind="error">{error}</Banner>}
-
-          {/* 执行结果 */}
-          {(phase === 'done' || phase === 'failed') && applyResult !== null && (
-            <ApplyResultCard result={applyResult} busy={busy} t={t} sectionName={sectionName} onRollback={runRollback} />
-          )}
-          {(phase === 'done' || phase === 'failed') && applyResult === null && rollbackResult !== null && rollbackResult.full === false && (
-            <>
-              {/* 诚实性（2026-10）：回滚未完成（full=false）时逐条列出未恢复项与人工提示，
-                  绝不用「已回滚」这一句话盖过去。完整回滚仍走 Toast（见 runRollback）。 */}
-              <Banner kind="error">
-                {t('syncflow.rollbackIncomplete', { n: String((rollbackResult.failed ?? []).length) })}
-              </Banner>
-              {(rollbackResult.failed ?? []).length > 0 && (
-                <div>
-                  <span className={css.fieldLabel}>{t('syncflow.rollbackFailedItems')}</span>
-                  <ul className={css.warnList}>
-                    {(rollbackResult.failed ?? []).map((f, i) => (
-                      <li key={i}>
-                        {redact(f.item)} —— {redact(f.reason)}
-                        {f.manualHint !== undefined && f.manualHint !== '' ? t('common.parens', { text: redact(f.manualHint) }) : ''}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+        {stage === 'decide' && (
+          <div className={css.blockStack}>
+            {/* 状态与计数一律徽章，不再先来一条整句 Banner：此前 Banner 与下面的徽章把「共 N 项差异」
+                在同一屏里说了两遍。映射用 src/ui 的纯函数（等级 + 语义色），文案走 sync 字典 —— 不在这里另写分级规则。 */}
+            <div className={css.statRow}>
+              {compatibility !== undefined && (
+                <Badge kind={compatibilityBadgeKind(compatibilityLevel(compatibility))}>
+                  {t(SYNC_COMPAT_KEYS[compatibilityLevel(compatibility)])}
+                </Badge>
               )}
-            </>
-          )}
-        </div>
+              {needsReview && <Badge kind="warn">{t('syncflow.needsReviewBadge')}</Badge>}
+              {/* 一个徽章给两个数字：本次会导入几项 / 差异几项（原来的「共 N 项差异」与此重复） */}
+              <Badge kind="ok">{t('syncflow.adoptRemote')} {summary.adopted}/{summary.total}</Badge>
+              {summary.error > 0 && <Badge kind="error">{severityLabel('error', api.t)} × {summary.error}</Badge>}
+              {summary.warning > 0 && <Badge kind="warn">{severityLabel('warning', api.t)} × {summary.warning}</Badge>}
+            </div>
+
+            {/* 列表图例（合成一行）：勾选框怎么读 + 列表为什么比全量短。两件事都在解释下面这张列表，
+                各占一段只会把列表推到更低处。autoCount=0 时后半句不显示（没有差集可交代）。 */}
+            <div className={css.hint}>
+              {t('syncflow.adoptHint')}
+              {listSummary.autoCount > 0 && (
+                <> · {t('syncflow.listScope', { review: String(listSummary.reviewCount), auto: String(listSummary.autoCount) })}</>
+              )}
+            </div>
+
+            {/* 批量决策（快捷方式，一律 ghost —— primary 只留给弹窗底部真正的主操作「确认导入」）。
+                作用范围标在按钮行尾：能批量决策几项、错误项为什么只能逐项处理。 */}
+            <div className={css.actionRow}>
+              <Button variant="ghost" disabled={busy || !bulkDecidable} onClick={() => { applyBulkDecision(keepLocalAll(items)) }}>
+                {t('syncflow.keepLocalAll')}
+              </Button>
+              <Button variant="ghost" disabled={busy || !bulkDecidable} onClick={() => { applyBulkDecision(useRemoteAll(items)) }}>
+                {t('syncflow.useRemoteAll')}
+              </Button>
+              <span className={css.hint}>
+                {t('syncflow.bulkHint', { n: String(bulkCount) })}
+                {summary.error > 0 && <> · {t('syncflow.bulkErrorNote')}</>}
+              </span>
+            </div>
+
+            {/* 逐项差异列表（仅需人工决策的项）；固定容器限高 + 内部滚动，防止整页被拉长。
+                全部自动采用时不留空滚动盒（此处空列表只说明「没有需要你决定的项」）。 */}
+            {displayItems.length > 0 && (
+              <div className={css.confirmScroll}>
+                <div className={css.reportList}>
+                  {displayItems.map((it) => {
+                    const st = states[it.itemId] ?? { adopted: it.defaultAdopt };
+                    const isConflict = it.kind === 'Conflict';
+                    return (
+                      <div key={it.itemId} className={css.confirmItem}>
+                        {/* 首行 = 勾选 + 类型 + 级别 + 描述；冲突的解决方式另起一行 ——
+                            此前它们挤在同一个 flex 行里，描述被压成窄列、勾选框被撑高的冲突块顶到垂直居中。 */}
+                        <div className={css.confirmItemHead}>
+                          <Checkbox
+                            checked={st.adopted}
+                            disabled={busy}
+                            onChange={(checked) => { setAdopted(it.itemId, checked) }}
+                            label={kindLabel(it.kind, api.t)}
+                          />
+                          <Badge kind={it.severity === 'error' ? 'error' : it.severity === 'warning' ? 'warn' : 'info'}>
+                            {severityLabel(it.severity, api.t)}
+                          </Badge>
+                          {/* 同步差异项描述由宿主/引擎拼装，可能含本地配置值 → 渲染前过 redact（安全自查） */}
+                          <span className={css.confirmItemDesc}>{redact(it.description)}</span>
+                        </div>
+                        {isConflict && (
+                          <ConflictResolver
+                            item={it}
+                            resolution={st.resolution}
+                            busy={busy}
+                            t={t}
+                            onResolve={(r) => { setResolution(it.itemId, r) }}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {stage === 'consult' && (
+          <div className={css.blockStack}>
+            {/* Phase 7 迁移前咨询（只读健康评分 + 建议）：独立成屏，与导入向导的咨询屏同位置。
+                拿不到报告（通道读不出 / 快照不含体检信息）时说明「可继续」，不挡路。 */}
+            <div className={css.hint}>{t('syncflow.consultHint')}</div>
+            {consultLoading && <Skeleton shape="line" count={5} label={api.t('consult.loading')} />}
+            {consultReport !== null && <ConsultCard report={consultReport} t={api.t} />}
+            {!consultLoading && consultReport === null && (
+              <Banner kind="info">{t('syncflow.consultUnavailable')}</Banner>
+            )}
+          </div>
+        )}
+
+        {stage === 'confirm' && (
+          <div className={css.blockStack}>
+            <div className={css.statRow}>
+              <Badge kind="ok">{t('syncflow.adoptRemote')} {summary.adopted}/{summary.total}</Badge>
+            </div>
+            {/* 失败是否整体回滚：与导入向导同一个开关、缺省同为开（既有行为）。
+                关掉后失败项之外已干净落地的分区会保留 —— 否则失败项每轮都把整批拖回去，
+                用户永远同步不完（真机现象）。 */}
+            <div>
+              <Checkbox
+                checked={rollbackOnError}
+                disabled={busy}
+                onChange={onRollbackChange}
+                label={t('syncflow.rollbackOnError')}
+              />
+              <div className={css.hint}>{t('syncflow.rollbackOnErrorHint')}</div>
+            </div>
+
+            {error !== null && <Banner kind="error">{error}</Banner>}
+
+            {/* 执行结果 */}
+            {settled && applyResult !== null && (
+              <ApplyResultCard result={applyResult} busy={busy} t={t} sectionName={sectionName} onRollback={runRollback} />
+            )}
+            {settled && applyResult === null && rollbackResult !== null && rollbackResult.full === false && (
+              <>
+                {/* 诚实性（2026-10）：回滚未完成（full=false）时逐条列出未恢复项与人工提示，
+                    绝不用「已回滚」这一句话盖过去。完整回滚仍走 Toast（见 runRollback）。 */}
+                <Banner kind="error">
+                  {t('syncflow.rollbackIncomplete', { n: String((rollbackResult.failed ?? []).length) })}
+                </Banner>
+                {(rollbackResult.failed ?? []).length > 0 && (
+                  <div>
+                    <span className={css.fieldLabel}>{t('syncflow.rollbackFailedItems')}</span>
+                    <ul className={css.warnList}>
+                      {(rollbackResult.failed ?? []).map((f, i) => (
+                        <li key={i}>
+                          {redact(f.item)} —— {redact(f.reason)}
+                          {f.manualHint !== undefined && f.manualHint !== '' ? t('common.parens', { text: redact(f.manualHint) }) : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </Modal.Body>
       <Modal.Footer>
-        {(phase === 'idle' || phase === 'applying' || phase === 'cancelling') && (
+        {!settled && (
           <>
-            <Button variant="primary" loading={phase === 'applying'} disabled={busy || summary.adopted === 0} onClick={() => { void runApply() }}>
-              {t('syncflow.confirmImport')}
-            </Button>
+            {/* 分步导航（ghost）：primary 只留给当前屏真正的主操作 */}
+            {stage === 'decide' && (
+              <Button variant="primary" disabled={busy || summary.adopted === 0} onClick={() => { setStage('consult') }}>
+                {t('common.next')}
+              </Button>
+            )}
+            {stage === 'consult' && (
+              <Button variant="primary" disabled={busy} onClick={() => { setStage('confirm') }}>
+                {t('common.next')}
+              </Button>
+            )}
+            {stage !== 'decide' && (
+              <Button variant="ghost" disabled={busy} onClick={() => { setStage(stage === 'confirm' ? 'consult' : 'decide') }}>
+                {t('common.back')}
+              </Button>
+            )}
+            {stage === 'confirm' && (
+              <Button variant="primary" loading={phase === 'applying'} disabled={busy || summary.adopted === 0} onClick={() => { void runApply() }}>
+                {t('syncflow.confirmImport')}
+              </Button>
+            )}
             <Button disabled={busy} onClick={() => { void runCancel() }}>
               {t('syncflow.cancel')}
             </Button>
           </>
         )}
-        {(phase === 'done' || phase === 'failed') && (
+        {settled && (
           <Button variant="primary" disabled={busy} onClick={() => { onCancel() }}>
             {t('common.close')}
           </Button>
@@ -449,6 +546,10 @@ function ApplyResultCard({ result, busy, t, sectionName, onRollback }: ApplyResu
   const ok = result.ok;
   /** issue #56：未生效项（warning）= 非致命但确实没写进去（旧宿主无字段 → 空数组） */
   const ineffective = result.ineffective ?? [];
+  /** 失败项（2026-11-30）：此前只显示一句「导入失败」，用户看不出是哪个配置项失败 —— 逐条点明 */
+  const failed = result.failed ?? [];
+  /** 关掉整体回滚且真的写过盘：已干净落地的分区被保留，未落地分区在 unlandedSections 里 */
+  const keptLanded = result.partial === true;
   /**
    * ADV-3：引擎跳过项。旧宿主回 `string[]`、新宿主回对象数组，形状归一只在
    * `./apply-skipped.ts` 做一处；0 项 → null（整行不渲染）。两个数都真：
@@ -464,7 +565,10 @@ function ApplyResultCard({ result, busy, t, sectionName, onRollback }: ApplyResu
         // 诚实性（2026-10）：rolledBack=true 但整体回滚未完成时，'syncflow.importFailed'
         //（文案断言「已整体回滚」）是错的 —— 换专用措辞，未恢复项见下方 warnings 列表。
         ? <Banner kind="error">{t('syncflow.importRollbackIncomplete')}</Banner>
-        : <Banner kind="error">{t('syncflow.importFailed')}</Banner>)}
+        : keptLanded
+          // 关掉整体回滚后的失败：不是「什么都没写」，也不是「已回滚」—— 说清留住了几个分区、几项没落地
+          ? <Banner kind="warn">{t('syncflow.importKeptLanded', { ok: String(result.applied.length), n: String((result.unlandedSections ?? failed.map((f) => f.itemId)).length) })}</Banner>
+          : <Banner kind="error">{t('syncflow.importFailed')}</Banner>)}
       {/* issue #56：部分成功必须**留在卡里**（Toast 会消失，而用户需要据此判断
           「我这次到底缺了什么、要不要回滚」）。措辞与事实同强度：不是失败，是 N 项没生效。 */}
       {ok && ineffective.length > 0 && (
@@ -476,6 +580,23 @@ function ApplyResultCard({ result, busy, t, sectionName, onRollback }: ApplyResu
           `skipped` 也收凭据同值 / 保留本机 / 会话裁决等非插件 skip，整句说「插件未安装」是错的。
           0 项时整行不渲染。 */}
       {skipped !== null && <Banner kind="info">{applySkippedText(skipped, t)}</Banner>}
+      {/* 失败项逐条列出（带引擎给的原始 message）：这是「哪个配置项没导入」的答案 */}
+      {failed.length > 0 && (
+        <div>
+          <span className={css.fieldLabel}>{t('syncflow.importFailedItems')}</span>
+          <ul className={css.warnList}>
+            {failed.map((f) => {
+              const name = sectionName !== undefined ? sectionName(f.itemId) : f.itemId;
+              return (
+                <li key={f.itemId}>
+                  {redact(name)}
+                  {f.message !== undefined && f.message !== '' ? t('common.parens', { text: redact(f.message) }) : ''}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       {/* 未生效项逐条列出（含可复制的手动修复命令，来自各 adapter 的 message） */}
       {ineffective.length > 0 && (
         <div>

@@ -30,15 +30,22 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
+- 「第三方插件数据」在导出选择里改成说人话：分区与目录都不再用「数据目录 / 大文件」这类泛称，内置插件与第三方声明都能有自己的名字（没起名的就显示路径，悬停补全路径与来源档案）；多条声明区域重叠时同一份文件只进包一次，不再可能产出一份自己都读不了的包。
+  Plugin data is stated plainly now: no more "data dir / large files" placeholders at the section or entry level — built-in plugins and third-party declarations can each have a real name (unnamed ones show their path, with path and origin profile on hover); when declared areas overlap, each file is packed only once, so a bundle can no longer be one this tool refuses to read.
 - 「第三方插件数据」认得更多真实位置了：插件的自述声明现在可以指向 DSH 自己的配置目录（`$DSH_HOME`）之内，DSH 的 `storages/` 与 ds-bot 的工作区会自动落到正确的分区，`$DSH_HOME/plugin-data/<包名>/` 也先留好了位置（DSH 目前还不往那里写）；同一个目录不会再被两个来源各收一份，`extras` 会给这些已被认领的顶层目录让位。跨版本提示：旧版本导入含这些新路径的备份包时，那部分插件数据不会恢复（见「已知限制」）。
   "Third-party plugin data" now recognizes more real locations: a plugin's own declaration may point inside DSH's config directory (`$DSH_HOME`), DSH's `storages/` and ds-bot's workspace land in the right section automatically, and `$DSH_HOME/plugin-data/<package>/` is reserved up front (DSH does not write there yet). The same directory is never collected by two sources, and `extras` yields to those claimed top-level directories. Cross-version note: older versions will not restore that plugin data when importing a bundle that uses these new paths (see known limits).
 - 插件数据的分类更准了：mnemon 的技能台账现在会跟着走，背景插件的壁纸、视频与字体按「资产」收录而不是「配置」，上传/下载到一半的临时文件不再进包。
   Plugin data is now classified more accurately: mnemon's skill ledger travels with your backup, the background plugin's wallpapers, videos and fonts count as assets rather than settings, and half-finished upload/download temp files are no longer packed.
+- 「从远端合并到本机」的确认弹窗改成了与导入页同一套分步向导：逐项确认 → 迁移前检查 → 确认 → 执行 → 完成，顶部有步骤条，迁移前检查从页面底部挪成独立一屏（拿不到结果时也照常往下走）。
+  The "merge from remote" confirmation is now the same step-by-step wizard as the import page: review items → pre-migration check → confirm → apply → done, with a step indicator on top; the pre-migration check moved from the bottom of the page into its own screen (and never blocks you when it cannot produce a report).
 
 ### 🐛 修复 · Fixed
 
 - 同步在「上一轮有分区没落地、而远端已有这些分区的新版本」时不再说谎：不再报成「仍在等冲突裁决」，自动同步也不再把它记成通道故障、不弹连接失败通知，而是单独说明「按设计扣下」；手动强制推送现在真的推得动（并明确告知哪些分区被覆盖），有冲突要走的隔离推送也不再被同一条守卫二次拦下。（issue #158）
   Sync no longer misreports the case where sections did not fully land last round while the remote already has newer copies: it is no longer described as "still waiting for conflict review", automatic sync no longer records it as a channel failure or raises a connection alert, and the reason is stated as a deliberate hold; a forced push now actually goes through (naming which sections get overwritten), and an isolating push that resolves conflicts is no longer blocked a second time by the same guard.
+- 手动「从远端合并到本机」不再一失败就整批回滚、也不再说不出哪项坏了：确认页上可以关掉「任一项失败时整体回滚」，关掉后已成功写入的分区会保留、失败的分区留到下一轮重试，失败项会逐条列出名称与原因，不再只有一句「导入失败」。
+  A manual "merge from remote" no longer rolls everything back on the first failure, and no longer hides which item broke: you can turn off "roll back entirely when any item fails" on the confirmation screen, so sections that applied cleanly are kept, failing sections wait for the next round, and every failed item is listed by name with its reason instead of a bare "import failed".
+
 ### 🔐 安全 · Security
 
 - 插件数据里的令牌文件（如 `agent-token.txt`）不再进包：此前只挡得住 `token.json` 这类固定文件名，换个名字就会把令牌打进备份包。

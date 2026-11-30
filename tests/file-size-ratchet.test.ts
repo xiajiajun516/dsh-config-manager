@@ -60,7 +60,12 @@ const CEILINGS: Record<string, number> = {
   // 是真缺陷的修复本体，不是新功能；拆解计划见 tech-debt #25。
   // 2245 → 2144（2026-11-21，P1-P4）：落盘前的值级脱敏（默认拒绝 + 引用/深度缓存）下沉到
   // src/client/run-store-redact.ts，导出面不变。
-  'src/client/run-store.ts': 2144,
+  // 2144 → 2149（2026-11-30，一键同步手动 apply 可取消整体回滚）：`SyncStoreSlice` 新增
+  // `rollbackOnError` 布尔偏好 —— 类型 1 行 + defaultSyncState 1 行 + toSyncStoreSlice 1 行
+  // + toPersistedState 白名单 1 行 + 旧载荷兜底 1 行（`!== false` ⇒ 缺字段回落 true，升级不改
+  // 失败语义），**无新逻辑**；同轮已压缩本文件 5 行既有注释抵消一部分。拆解计划同 tech-debt #24
+  // （sync 表单切片整体下沉），不另立条目。
+  'src/client/run-store.ts': 2149,
   // 1481 → 1440（2026-11-21，P1-P4）：分析期会话体检（格式探针 / 逐条比对 / 计划项标记）
   // 下沉到 src/core/session-analyze.ts，纯函数 + 显式入参。
   // 1440 → 1489（2026-11-26，P2 导入内存）：整包不驻留 + 超大条目落盘旁路。+49 行全部是本轮

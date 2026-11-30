@@ -1905,6 +1905,133 @@ test('applyItems: 空子计划 → 直接返回 ok:true（不调 Importer）', a
   }
 });
 
+test('applyItems: rollbackOnError:false → 干净落地的分区保留、失败项点名 + 记未落地、不推基线（手动同步可取消整体回滚）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-applyitems-partial-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const mock = new MockImporter();
+    // 真机形态（关掉回滚后 analyzer 的单向失败继续）：一个分区写成功、另一个写失败，整体 ok:false、未触发整体回滚
+    mock.executeImpl = async () => ({
+      ok: false,
+      executed: [
+        { itemId: 'settings:general-partial', status: 'ok' },
+        { itemId: 'mcp:srv-partial', status: 'failed', message: 'mcp boom' },
+      ],
+      needsRestart: false,
+      missingSecrets: [],
+      warnings: [],
+      rollback: null,
+      snapshotId: null,
+    });
+    const engine = makeEngineWithMockImporter({
+      ctx, transport: new MemSyncTransport(), stateDir: tmp, localSnapshotsDir: path.join(tmp, 'snapshots'), mockImporter: mock,
+    });
+    const zipPath = path.join(tmp, 'session.zip');
+    await fs.writeFile(zipPath, 'mock-zip-content');
+
+    const plan: ImportPlan = {
+      items: [
+        {
+          id: 'settings:general-partial', kind: 'Update', adapter: 'settings', description: 'settings', severity: 'info',
+          target: { adapter: 'settings', ref: 'general' },
+        },
+        {
+          id: 'mcp:srv-partial', kind: 'Update', adapter: 'mcp', description: 'mcp', severity: 'info',
+          target: { adapter: 'mcp', ref: 'srv' },
+        },
+      ],
+      globalStrategy: 'merge', pathMappings: [], missingSecrets: [], needsRestart: false,
+      estimatedActions: { settings: 1, mcp: 1 } as unknown as Record<SectionId, number>,
+    };
+
+    const report = await engine.applyItems(zipPath, plan, { rollbackOnError: false, remoteSnapshotId: 'sync-partial' });
+    assert.equal(report.ok, false, '有失败项 ⇒ 不得报成功（界面按需回滚/保留处理）');
+    assert.equal(report.partial, true, 'partial 标记：写过盘但没收干净');
+    assert.equal(report.rolledBack, false, '关掉整体回滚后不得再声称「已整体回滚」');
+    assert.deepEqual(report.failed.map((f) => f.itemId), ['mcp:srv-partial'], '失败项必须点名');
+    assert.equal(report.failed[0]?.message, 'mcp boom', '失败原因随报告回传（界面原样展示）');
+    assert.deepEqual(report.applied, ['settings'], '只保留干净落地的分区');
+    assert.deepEqual(report.unlandedSections, ['mcp'], '失败分区记未落地（不上行）');
+    assert.ok(report.ineffective.some((i) => i.itemId === 'mcp:srv-partial'), '失败项同时进 ineffective，结果卡两处都能列');
+    assert.equal(mock.executeCalls, 1);
+    const state = await loadSyncState(tmp);
+    assert.notEqual(state.lastSnapshotId, 'sync-partial', '部分落地不得推进基线（下一轮重新合并收敛）');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('applyItems: skipped 回的是「本轮未写入项」（计划 Skip + 执行时被跳过），不是全部采纳项', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-applyitems-skipped-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const mock = new MockImporter();
+    // 两项：一项写入、一项被 analyzer 判跳过；另有一项计划里就是 Skip
+    mock.executeImpl = async () => ({
+      ok: true,
+      executed: [
+        { itemId: 'settings:general-skip', status: 'ok' },
+        { itemId: 'settings:noop', status: 'skipped' },
+      ],
+      needsRestart: false,
+      missingSecrets: [],
+      warnings: [],
+      rollback: null,
+      snapshotId: null,
+    });
+    const engine = makeEngineWithMockImporter({
+      ctx, transport: new MemSyncTransport(), stateDir: tmp, mockImporter: mock,
+    });
+    const zipPath = path.join(tmp, 'session.zip');
+    await fs.writeFile(zipPath, 'mock-zip-content');
+
+    const plan: ImportPlan = {
+      items: [
+        {
+          id: 'settings:general-skip', kind: 'Update', adapter: 'settings', description: 'settings', severity: 'info',
+          target: { adapter: 'settings', ref: 'general' },
+        },
+        {
+          id: 'settings:noop', kind: 'Skip', adapter: 'settings', description: 'noop', severity: 'info',
+          target: { adapter: 'settings', ref: 'noop' },
+        },
+      ],
+      globalStrategy: 'merge', pathMappings: [], missingSecrets: [], needsRestart: false,
+      estimatedActions: { settings: 1 } as unknown as Record<SectionId, number>,
+    };
+
+    const report = await engine.applyItems(zipPath, plan);
+    assert.equal(report.ok, true);
+    assert.deepEqual(report.skipped, ['settings:noop'], '只报未写入项：计划 Skip 与执行 skipped 的并集（不是全部采纳项）');
+    assert.deepEqual(report.applied, ['settings'], '写入的分区照常计入 applied');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('applyItems: 缺省（rollbackOnError 未传）仍是整体回滚 —— 既有语义逐字不变', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-applyitems-default-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\Users\\alice');
+    seedSource(ctx);
+    const mock = new MockImporter();
+    mock.ok = false;
+    const engine = makeEngineWithMockImporter({
+      ctx, transport: new MemSyncTransport(), stateDir: tmp, mockImporter: mock,
+    });
+    const zipPath = path.join(tmp, 'session.zip');
+    await fs.writeFile(zipPath, 'mock-zip-content');
+    const report = await engine.applyItems(zipPath, makeImportPlan('default'));
+    assert.equal(report.ok, false);
+    assert.equal(report.rolledBack, true, '缺省 = true：整体回滚（改造前的唯一语义）');
+    assert.equal(report.partial, undefined, '缺省路径不出现 partial 标记');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
 // ─── t5：push 后远端快照裁剪（保留最新 MAX_REMOTE_SNAPSHOTS 个） ─────────────────
 
 /** 预置 n 个远端快照（id=remote-N，createdAt 递增） */

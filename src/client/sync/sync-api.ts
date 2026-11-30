@@ -502,6 +502,11 @@ export interface ApplyItemsPayload {
    * `abort`/`skip`/`guide` 三态校验）。缺省（不传）由宿主按插件配置项 → abort 决定。
    */
   sessionFormatDisposition?: SessionFormatDisposition;
+  /**
+   * 任一项失败时是否整体回滚（需求 2；缺省 true = 旧宿主行为）。
+   * false ⇒ 分区级部分落地：干净落地的分区照常上行，`applied` 只含它们、其余进 `unlandedSections`。
+   */
+  rollbackOnError?: boolean;
 }
 
 /** 单条采纳决策。 */
@@ -548,6 +553,13 @@ export interface ApplyItemsResponse {
   restoreId: string;
   /** 任一失败是否整体回滚 */
   rolledBack: boolean;
+  /**
+   * 需求 2：`rollbackOnError:false` 且本轮**真的写了又失败** —— `applied` 只含干净落地的分区，其余在
+   * `unlandedSections` 里、本轮不推基线。缺省 undefined = 整体回滚语义（旧宿主 / 未关回滚）。
+   */
+  partial?: boolean;
+  /** 未落地分区（只有 partial 时出现；与 `applied` 互补） */
+  unlandedSections?: string[];
   failed: { itemId: string; message?: string }[];
   /**
    * 未生效项（issue #56）：`status='warning'` 的计划项 —— 非致命但确实没写进去
@@ -1145,8 +1157,9 @@ export class SyncApi {
    * 立即运行一轮自动同步（POST /sync/autosync/run）：unlanded / 失败分区的重试入口。
    *
    * 与定时轮**同一份实现**（宿主 `scheduler.runOnce`），因此保留该通道的 `rollbackOnError`
-   * 语义 —— 关掉回滚后部分落地的分区，只有走这条路才能补上剩下的部分。手动一键同步
-   * （`runSyncSmart` → `applyItems`）恒开整体回滚，对它们永远是「整批回滚」，重试必然无效。
+   * 语义 —— 关掉回滚后部分落地的分区，走这条路能把剩下的部分补齐，且不需要人工重走一遍
+   * 「合并 → 逐项确认」。手动一键同步（`runSyncSmart` → `applyItems`）也能关掉整体回滚（确认屏
+   * 的开关，缺省仍开），但它要人工确认、且只对那一份子计划生效；无人值守的补跑用这条。
    *
    * 超时 300 s 是刻意的：**服务端同步等待一整轮**（内部单轮上限 120 s，还会按 pendingTriggers
    * 串行补跑 —— 一条请求可能等于 N 轮），所以上限必须高于单轮；套同步族的 8 s 快速失败档只会
