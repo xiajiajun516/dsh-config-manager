@@ -358,6 +358,9 @@ export const zh = {
   'history.autosyncReasonAllUnlanded': '上一轮这些分区没落地，本机状态不完整，本轮未上传（重新合并至干净落地后恢复推送）',
   // 审计 AC2-5：宿主已写 skipReason:'unlanded'（本轮有分区没落地就扣下不上行），此前落到「未知」
   'history.autosyncReasonUnlanded': '本轮有分区没落地：已扣下未上传，下次同步重试这些分区',
+  // issue #158：不能落成 'unlanded'（那句说的是「其它照推了、这批下次重试」）—— 这里整轮零上传，
+  // 成因是「远端已有这些分区的新版本、本轮沿不到那份明文」，必须重新合并至干净落地才能推。
+  'history.autosyncReasonUnlandedDropped': '本轮未推送：未落地分区在远端已有新版本，上传会抹掉远端那份（未改动远端与基线；重新合并至干净落地后再推）',
   'history.autosyncReasonDisabled': '自动同步未开启',
   'history.autosyncReasonRunning': '上一轮还在跑，稍后重试',
   'history.autosyncConflicted': '跳过冲突分区：{sections}',
@@ -397,6 +400,8 @@ export const zh = {
   'toast.pushAllConflicted': '未推送任何分区：还有分区待冲突裁决',
   // issue 152：目标分区全被「上一轮未完整落地」扣下 ⇒ 同样一个分区都没推，但成因与上一条不同
   'toast.pushAllUnlanded': '未推送任何分区：上一轮这些分区没落地',
+  // issue #158：整轮被未落地守卫拒绝（不是冲突、也不是通道故障）—— 回执必须点明「重合并后才能推」
+  'toast.pushUnlandedDropped': '未推送：未落地分区在远端已有新版本，上传会抹掉远端那份',
   'toast.syncStartFailed': '从远端合并失败',
   'toast.autosyncUpdateFailed': '自动同步设置更新失败',
   'toast.autosyncUpdated': '自动同步设置已更新',
@@ -904,6 +909,7 @@ export const en: Record<keyof typeof zh, string> = {
   'history.autosyncReasonAllConflicted': 'Sections are still waiting for conflict resolution, so nothing was uploaded this run',
   'history.autosyncReasonAllUnlanded': 'These sections did not land last run, so the local state is incomplete and nothing was uploaded this run (pushes resume after a clean merge)',
   'history.autosyncReasonUnlanded': 'Sections did not land this run: they were held back and are never pushed; the next sync retries them',
+  'history.autosyncReasonUnlandedDropped': 'Nothing pushed this run: the sections that did not land already have a newer version on the remote, so uploading would erase the remote copy (remote and baseline untouched; re-merge until they land cleanly, then push)',
   'history.autosyncReasonDisabled': 'Auto sync is off',
   'history.autosyncReasonRunning': 'A run is already in progress',
   'history.autosyncConflicted': 'Skipped conflict sections: {sections}',
@@ -938,6 +944,7 @@ export const en: Record<keyof typeof zh, string> = {
   'toast.pushSkipped': 'No content changes — skipped',
   'toast.pushAllConflicted': 'Nothing pushed: sections still await conflict resolution',
   'toast.pushAllUnlanded': 'Nothing pushed: these sections did not land last run',
+  'toast.pushUnlandedDropped': 'Nothing pushed: the sections that did not land already have a newer version on the remote, so uploading would erase it',
   'toast.syncStartFailed': 'Merge from remote failed',
   'toast.autosyncUpdateFailed': 'Failed to update auto-sync settings',
   'toast.autosyncUpdated': 'Auto-sync settings updated',

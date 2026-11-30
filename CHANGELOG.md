@@ -35,6 +35,10 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - 插件数据的分类更准了：mnemon 的技能台账现在会跟着走，背景插件的壁纸、视频与字体按「资产」收录而不是「配置」，上传/下载到一半的临时文件不再进包。
   Plugin data is now classified more accurately: mnemon's skill ledger travels with your backup, the background plugin's wallpapers, videos and fonts count as assets rather than settings, and half-finished upload/download temp files are no longer packed.
 
+### 🐛 修复 · Fixed
+
+- 同步在「上一轮有分区没落地、而远端已有这些分区的新版本」时不再说谎：不再报成「仍在等冲突裁决」，自动同步也不再把它记成通道故障、不弹连接失败通知，而是单独说明「按设计扣下」；手动强制推送现在真的推得动（并明确告知哪些分区被覆盖），有冲突要走的隔离推送也不再被同一条守卫二次拦下。（issue #158）
+  Sync no longer misreports the case where sections did not fully land last round while the remote already has newer copies: it is no longer described as "still waiting for conflict review", automatic sync no longer records it as a channel failure or raises a connection alert, and the reason is stated as a deliberate hold; a forced push now actually goes through (naming which sections get overwritten), and an isolating push that resolves conflicts is no longer blocked a second time by the same guard.
 ### 🔐 安全 · Security
 
 - 插件数据里的令牌文件（如 `agent-token.txt`）不再进包：此前只挡得住 `token.json` 这类固定文件名，换个名字就会把令牌打进备份包。

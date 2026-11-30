@@ -2930,6 +2930,65 @@ test('unlanded-skip-reason: 只因「上一轮没落地」被扣下 ⇒ 跳因�
   );
 });
 
+test('unlanded-dropped-skip-reason: 未落地守卫拒绝是「按设计扣下」，不得记成冲突或通道失败（issue #158）', async () => {
+  const cfg: AutosyncConfig = { enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0 };
+  // 引擎侧只回一件事：这轮被未落地守卫拒了（`skipped` 单开一档、`conflict` 不置位 —— 两条都是 #158 的契约）。
+  const guardReport = async (): Promise<Partial<import('./sync-engine.ts').SyncPushReport>> => ({
+    ok: true, snapshotId: '', sections: [] as never,
+    skipped: 'unlanded-dropped',
+    message: '本轮推送未执行：plugins 上一轮未完整落地，而远端已有这些分区的新版本',
+  });
+
+  // ① 零落地 ⇒ skipped + 自己的跳因；连续失败计数不涨、不发通知（不是同步通道坏了）。
+  let notified = 0;
+  const engine1 = {
+    merge: async (): Promise<MergePlan> => makeMergePlan([['plugins', 'useRemote']]),
+    applyMergePlan: async () => ({
+      ok: true, applied: [], restoreId: 'r1', rolledBack: false, review: [], warnings: [],
+      ineffective: [{ itemId: 'plugin:@acme/x', adapter: 'plugin', category: 'plugin-install', sectionId: 'plugins' as SectionId }],
+    }),
+    push: guardReport as never,
+    consecutiveFailures: () => notified++,
+  };
+  const a = makeScheduler({ cfg, engine: engine1, history: [], unlanded: ['plugins'] });
+  const held = await a.scheduler.runOnce('git');
+  assert.equal(held.status, 'skipped', '一个分区都没写也没上行 = 成功但跳过');
+  assert.equal(held.skipReason, 'unlanded-dropped', '必须自己一档：#158 的拒绝既不是冲突也不是故障');
+  assert.notEqual(held.skipReason, 'conflict');
+  assert.equal(held.conflictedSections, undefined, '不得把未落地分区报成待裁决（用户会去找一个点不出东西的入口）');
+  assert.equal(held.consecutiveFailures, 0, '按设计扣下不累计连续失败');
+  assert.equal(a.getConfig().consecutiveFailures, 0);
+  assert.ok(
+    (held.warnings ?? []).includes('sync.autosyncUnlandedHeld'),
+    '必须带上「哪些分区仍未落地」的说明：' + JSON.stringify(held.warnings),
+  );
+  const entryHeld = a.getEntries().at(-1);
+  assert.equal(entryHeld?.skipReason, 'unlanded-dropped', '台账同码（界面据它渲染原因，不渲染裸码）');
+  assert.equal(entryHeld?.status, 'skipped');
+
+  // ② Phase B 已部分落地 ⇒ partial（不是 skipped，也不是 failed）；跳因与台账同样单开一档。
+  const engine2 = {
+    merge: async (): Promise<MergePlan> => makeMergePlan([['settings', 'useRemote']]),
+    applyMergePlan: async () => ({
+      ok: true, applied: ['settings' as SectionId], restoreId: 'r1', rolledBack: false, review: [], warnings: [],
+      ineffective: [{ itemId: 'plugin:@acme/x', adapter: 'plugin', category: 'plugin-install', sectionId: 'plugins' as SectionId }],
+    }),
+    push: guardReport as never,
+  };
+  const b = makeScheduler({ cfg, engine: engine2, history: [], unlanded: ['plugins'] });
+  const partial = await b.scheduler.runOnce('git');
+  assert.equal(partial.status, 'partial', '写下去了一部分却被上行守卫挡下：' + JSON.stringify({ error: partial.error, warnings: partial.warnings }));
+  assert.equal(partial.skipReason, 'unlanded-dropped');
+  assert.deepEqual(partial.appliedSections, ['settings']);
+  assert.equal(partial.conflictedSections, undefined);
+  assert.equal(partial.consecutiveFailures, 0);
+  assert.ok(
+    b.getEntries().some((e) => e.skipReason === 'unlanded-dropped' && e.status === 'partial'),
+    '台账必须同时留下 partial 与这档跳因',
+  );
+  assert.equal(notified, 0, '不得因这条拒绝发「连接失败」类通知');
+});
+
 
 // ───────────────────────── 计划 §11 对抗场景（仓库级） ─────────────────────────
 

@@ -160,6 +160,8 @@ const zh = {
   'sync.autosyncUnlandedHeld': '本轮未上行：{sections} 上一轮未完整落地（本机状态已知不完整，基线未推进，下次干净落地后自动解除）',
   // 审计 AUD-S3-1④：远端带着未落地分区的新版本 ⇒ 这次上传会抹掉远端那份，整轮拒绝（不借用冲突/远端已推进文案）
   'sync.pushSkipUnlandedDropped': '本轮推送未执行：{sections} 上一轮未完整落地，而远端已有这些分区的新版本（上传会抹掉远端那份；未上传、未改动基线。请重新合并至干净落地后再推）',
+  // issue #158：`force:true` 是唯一「明知会覆盖也照推」的口径 —— 损失必须显式说出来，并指出可回退的路径
+  'sync.pushForceDroppedUnlanded': '强制覆盖：{sections} 上一轮未完整落地，本轮仍不上行，最新远端快照将不再包含它们（旧快照仍在远端历史里，需要时可从历史拉回）',
 };
 
 const en: Record<keyof typeof zh, string> = {
@@ -167,6 +169,7 @@ const en: Record<keyof typeof zh, string> = {
   'sync.pushAllUnlanded': 'Nothing to push: {sections} did not fully land last round, so the local state is known incomplete (force push does not clear it; re-merge until they land)',
   'sync.autosyncUnlandedHeld': 'Not uploaded this round: {sections} did not fully land last round (local state is known incomplete, baseline not advanced; clears automatically once they land cleanly)',
   'sync.pushSkipUnlandedDropped': 'Push did not run: {sections} did not fully land last round and the remote already holds a newer version of them (uploading would erase the remote copy; nothing uploaded, baseline untouched. Re-merge until they land cleanly, then push)',
+  'sync.pushForceDroppedUnlanded': 'Forced overwrite: {sections} did not fully land last round and are still not uploaded, so the latest remote snapshot will no longer include them (the older snapshots stay in the remote history and can still be pulled)',
 };
 
 registerMessageCatalog({ id: 'sync-unlanded', zh, en });

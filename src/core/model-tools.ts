@@ -618,7 +618,10 @@ export function createModelTools(deps: ModelToolsDeps) {
             // issue 152：全被「上一轮没落地」扣下同样是「零推送成功」，模型不得读成「已推送」
             : report.skipped === 'all-unlanded'
               ? { skipped: 'all-unlanded' as const }
-              : {}),
+              // issue #158：未落地守卫按设计拒绝 —— 不是冲突、也不是通道故障，模型必须拿到成因才不至于重试到底
+              : report.skipped === 'unlanded-dropped'
+                ? { skipped: 'unlanded-dropped' as const }
+                : {}),
         ...(report.message === undefined ? {} : { message: report.message }),
         ...(encrypt ? { passwordSource: stored === undefined ? 'argument' : 'stored' } : {}),
       }

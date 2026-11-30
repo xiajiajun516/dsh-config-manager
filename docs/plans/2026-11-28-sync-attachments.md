@@ -359,7 +359,7 @@
 | ADV-12 | medium | ADV-8 让 `hasLocalChanges` 在导出失败时返回 true ⇒ 自动同步每轮都会 `push`，而 push 从不拦「候选分区导出失败」⇒ 失败窗口内的第一次推送会发布一份**不含该分区**的快照（远端的旧快照被挤掉），且基线未推进、无任何状态记住「远端已缺这个分区」⇒ 恢复后 `hasLocalChanges=false`，永不再补推 | accept | `pushSections()` 返回 `failed: SectionId[]`；`push-skip.ts` 新增 `exportFailedDroppedByUpload(failed, remote, baseline)`；`push()` 在**任何 upload 之前**整轮拒绝（`ok:false` + `sync.pushExportFailedDropped`，零远端写入、基线不动）。判据同时看**远端分区清单与本机基线**——加密快照的远端清单在 `transport.ts` 里恒空，只问远端会让这条守卫在加密通道形同虚设 |
 | ADV-13 | low | `import.sessionAttachmentsMissing` 把「源机推送时该分区读不出」说成「多半是导出时未勾选会话附件分区」，归因指向错误补救动作 | accept | 文案改中性：可能是未勾选、也可能是该轮读不出，并指向源机的推送报告（zh/en 同步） |
 
-**边界（如实记录）**：①加密通道 + 全新机器首次推送（两边都没有该分区痕迹）按首次同步语义放行，与不加密时一致；②既有 `unlandedDroppedByUpload` 的同一加密盲区（#158）不在本轮范围，未动；③`force: true` 不解除这条拒绝（force 是覆盖语义，不是删远端数据）。
+**边界（如实记录）**：①加密通道 + 全新机器首次推送（两边都没有该分区痕迹）按首次同步语义放行，与不加密时一致；②既有 `unlandedDroppedByUpload` 的同一加密盲区当时不在本轮范围，未动 —— **已由 #158 收口**：加密快照仍整轮拒绝，但拒绝自成一档 `skipped:'unlanded-dropped'`（`conflict` 不置位）并另开 `force` 出口；③`force: true` 不解除**本守卫（导出失败）**的拒绝（force 是覆盖语义，不是删远端数据）—— #158 的未落地守卫才有 `force` 出口，两条不是同一条守卫。
 
 **用例**（新文件 `src/sync/sync-attachments-export-failed.test.ts`，4 条）：远端带着而本轮导不出 ⇒ 拒绝且零上传/基线不动/恢复后自愈并补回；首次推送就导不出 ⇒ 放行（不阻断初次同步）；加密形态（远端清单空、基线有）⇒ 仍拒绝；两边都没有 ⇒ 不拦。守卫反向验证过：把判定改成恒 `[]` 时用例①变红、抽掉基线实参时用例③变红。
 
@@ -373,9 +373,9 @@
 
 补验另留三条 follow-up（**不在本轮修改面**，见 §7 风险表）：
 
-- **ADV-15 low（既有同类面）**：held/conflicted 分区在「远端副本 == 基线」时被整体丢弃、零告警——`push({skipSections:['attachments']})` 会让远端最新快照从此不含该分区。属既有冲突/未落地语义（#158 同族），本轮新增不变量只是把它照得更亮，未改。
+- **ADV-15 low（既有同类面）**：held/conflicted 分区在「远端副本 == 基线」时被整体丢弃、零告警——`push({skipSections:['attachments']})` 会让远端最新快照从此不含该分区。属既有冲突/未落地语义（#158 同族），本轮新增不变量只是把它照得更亮，未改（#158 只给**未落地守卫**加出口与告警，这条冲突/点名语义的丢弃仍未改，留待后续票）。
 - **ADV-16 info**：某分区**永久**读不出时没有安全逃生口——用户只剩「修权限」或「窄化推送（会删远端该分区）」两条路。
-- **口径不一致**：`unlandedDroppedByUpload` 没有隔离例外，比 `exportFailedDroppedByUpload` 更严（要求 hash 变化）；两条同族守卫口径不统一，待与 #158 一并收口。
+- **口径不一致（已收口，#158）**：`unlandedDroppedByUpload` 此前没有隔离例外、比 `exportFailedDroppedByUpload` 更严；#158 后两条守卫的「隔离轮让路」与「`force` 出口」同口径（判据都在 `push-skip.ts` 的 `remoteCarryOverSnapshotId` / `unlandedGuardExempt`），差别只剩「未落地守卫要求远端 hash 变化」这一条本意。
 - **观察（不改判）**：ENOENT（目录在、对象没了）仍按「本机确实是空」上传，有两条告警、不静默；瞬时挂载丢失去若表现成 ENOENT，仍可能覆盖远端那份。
 
 ## 10. 待裁决

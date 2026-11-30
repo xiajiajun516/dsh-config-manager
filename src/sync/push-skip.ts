@@ -306,6 +306,77 @@ export function explainFullyHeld(
 }
 
 /**
+ * issue #158：本轮载荷会不会把远端当前那份原样带进来 —— 沿用官方计划 G-35 把「缺的从远端补齐」从会话分区
+ * 推广到全部可沿用分区（`preserveRemoteSections`），隔离轮（`buildConflictIsolatedSnapshot`）同样会把远端
+ * 快照里缺的分区整份填回，连带被扣下的未落地分区一起带进载荷。那种轮次里「上传抹掉远端那份」这个前提
+ * 不成立，守卫没有可拦的东西。
+ *
+ * 这是 `carryOverFromRemoteId` 的**两个来源之一**：另一个是隔离轮本身（`conflictsIntoIsolatingRound`，
+ * 前置闸门报冲突且 `pendingMerge` 正指向最新快照时，`buildConflictIsolatedSnapshot` 会把远端缺的分区整份
+ * 填回，未落地分区也在其中）。`push` 与 `previewPush` 都必须把两个来源按同一方式并起来，各写一段就是
+ * issue #146 的翻版 —— 预览说「会拦」、实推放行。
+ *
+ * 返回非空 = 这一轮该从这份远端快照沿用；`undefined` = 不看这一来源（另一来源见下）。
+ */
+export function remoteCarryOverSnapshotId(input: {
+  /** 显式窄化（`opts.sections`）是隔离轮的前置：没有它就没有「只推一部分、其余保持远端」的语义 */
+  narrowed: boolean
+  /** 被扣下的冲突类分区（`heldConflicted`） */
+  heldConflicted: readonly SectionId[]
+  encrypted: boolean
+  latestMeta: { id: string; sections: Readonly<Partial<Record<SectionId, string>>> } | undefined
+  /** 本机基线（`SyncState.sections`） */
+  baseline: Readonly<Partial<Record<SectionId, { hash: string }>>>
+}): string | undefined {
+  const meta = input.latestMeta
+  if (!input.narrowed || input.encrypted || meta === undefined) return undefined
+  if (input.heldConflicted.length === 0) return undefined
+  // 只看「远端那份与本机基线不同」：即便如此，基线推进到最新混合快照也不代表远端没有别人的变更 ——
+  // 只要远端带着被扣下分区的另一版，本轮就得把那份沿用进来，否则又退回「压小远端」。
+  const diverged = input.heldConflicted.some(
+    (sid) => meta.sections[sid] !== undefined && meta.sections[sid] !== input.baseline[sid]?.hash,
+  )
+  return diverged ? meta.id : undefined
+}
+
+/**
+ * issue #158：前置闸门报冲突时，本轮是否改走隔离轮（`carryOverFromRemoteId` 的第二个来源）。
+ *
+ * 判据只此一份 —— `push` 与 `previewPush` 都吃它。预览原来看不出这一路（它不跑前置闸门），于是
+ * 「`heldConflicted` 的远端 hash 恰好等于基线」时预览报「会被未落地守卫拦下」而实推走隔离轮放行，
+ * 与 issue #146 同一种谎报。预览现在用同一个 `resolvePushBase` 求 `precheckConflicted`，两处结论必然相同。
+ */
+export function conflictsIntoIsolatingRound(input: {
+  /** 前置闸门（`resolvePushBase`）是否报了冲突 —— 只有它报冲突才谈得上「改走隔离轮」 */
+  precheckConflicted: boolean
+  /** 显式窄化（`opts.sections`）；没有它就没有「只推一部分」的语义 */
+  narrowed: boolean
+  encrypted: boolean
+  heldConflicted: readonly SectionId[]
+  latestMeta: { id: string } | undefined
+  /** `stateBefore.pendingMerge?.remoteSnapshotId` */
+  pendingMergeRemoteId: string | undefined
+}): boolean {
+  // AUD-S3-1：只认冲突类 held（把 unlanded 算进来会让「零待裁决」也隔离并上传）
+  return input.precheckConflicted && input.narrowed && !input.encrypted && input.heldConflicted.length > 0
+    && input.latestMeta !== undefined && input.pendingMergeRemoteId === input.latestMeta.id
+}
+
+/**
+ * issue #158：未落地守卫（`remoteDropGuard({ reason: 'unlanded' })`）的两个出口。
+ *
+ *  1. `force: true` —— 用户明确要求「本机覆盖远端」；被覆盖的那份仍在远端历史快照里，可手动拉回，
+ *     且 `pushStructuralFacts` 已对不可读的远端（加密）显式告警（`sync.pushForceOverEncryptedRemote`）。
+ *  2. `carriedOver` —— 本轮载荷本来就把远端那份带进来了（隔离沿用），没有「被抹掉」可言。
+ *
+ * 除此之外一律拦（fail-closed）。**不能**拿「有冲突类分区」当出口：前置检测通过的那一轮并不走隔离，
+ * 载荷里照样没有未落地分区，按冲突放行等于把守卫悄悄关掉 —— 判据必须是「真的带进来了」。
+ */
+export function unlandedGuardExempt(input: { force: boolean | undefined; carriedOver: boolean }): boolean {
+  return input.force === true || input.carriedOver
+}
+
+/**
  * 状态读不出的**结构化**错误码（ADV-5）：push 与 previewPush 必须同码同文案。
  *
  * 事故形态：`resolveHeldSections` 的 `catch{}` 承诺「读不到状态 ⇒ 只扣点名」，但引擎紧接着又

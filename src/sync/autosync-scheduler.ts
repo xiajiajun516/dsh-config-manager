@@ -1207,6 +1207,9 @@ export class AutoSyncScheduler {
           // 它们不是待裁决冲突 —— 跳因必须自己一档，否则用户会去找根本不存在的待裁决分区。
           const unlandedHeld = [...new Set([...unlandedSections, ...(await this.readUnlandedSections())])];
           const allUnlanded = pushReport.skipped === 'all-unlanded';
+          // issue #158：未落地守卫的拒绝 = 远端已有这些分区的新版本、本轮沿不到那份明文 ⇒ 按设计整轮扣下。
+          // 它既不是待裁决冲突，也不是「其它分区照推、这批下次重试」的 unlanded，必须自己一档。
+          const unlandedDropped = pushReport.skipped === 'unlanded-dropped';
           const pushWarnings = pushReport.warnings ?? [];
           const skipReason = keptLocal
             ? ('conflict-kept-local' as const)
@@ -1216,6 +1219,8 @@ export class AutoSyncScheduler {
                 ? ('all-conflicted' as const)
                 : allUnlanded
                   ? ('all-unlanded' as const)
+                  : unlandedDropped
+                    ? ('unlanded-dropped' as const)
                   : unlandedHeld.length > 0
                     ? ('unlanded' as const)
                     : undefined;
@@ -1244,17 +1249,18 @@ export class AutoSyncScheduler {
           const allWarnings = [
             ...downlinkWarnings,
             ...pushWarnings,
+            ...(unlandedDropped && pushReport.message !== undefined ? [pushReport.message] : []),
             ...(unlandedWarning !== undefined ? [unlandedWarning] : []),
           ];
           // 引擎 push 回传的告警（provider namespace 未配置、目录为空…）是常规事实噪声，只上屏不降级；
           // 状态降级只认「有分区被扣下（叶级冲突 / 风险分级扣下）」与下行冲突 —— 否则每轮都变成 partial，用户就学不会 partial 的含义。
           // issue #155：未落地同样是一种「没全做完」—— 本机状态已知不完整，不能写成 success，
           // 也不能借 'conflict'（那些分区没有待裁决）或 'warning'（它比告警更硬：基线故意没推进）。
-          const degraded = downlinkWarnings.length > 0 || heldDegraded || unlandedHeld.length > 0;
-          const finalPartial = partial || degraded || allConflicted || allUnlanded;
+          const degraded = downlinkWarnings.length > 0 || heldDegraded || unlandedHeld.length > 0 || unlandedDropped;
+          const finalPartial = partial || degraded || allConflicted || allUnlanded || unlandedDropped;
           // 一个分区都没上行 = 「成功但跳过」，不是「成功」也不是「失败」（#146 验收口径②）。
           // #155：整轮只因「没落地」被扣下同样是 skipped，但跳因必须是 all-unlanded 而不是 all-conflicted。
-          const finalStatus = (allConflicted || allUnlanded) && appliedSections.length === 0
+          const finalStatus = (allConflicted || allUnlanded || unlandedDropped) && appliedSections.length === 0
             ? ('skipped' as const)
             : finalPartial ? ('partial' as const) : ('success' as const);
           const finalSkipReason = skipReason

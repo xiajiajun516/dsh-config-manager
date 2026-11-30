@@ -652,6 +652,17 @@ export function pushReportView(
   countsBySection: Readonly<Record<string, number>> = {},
 ): PushReportView | null {
   if (report === null) return null;
+  // issue #158：未落地守卫拒绝是「按设计扣下」，不是通道故障 —— 独立状态位决定它走 skipped 档，
+  // 不再借 `!ok` 落到 error（那会把「重新合并至干净落地即可」显示成「推送失败」）。
+  if (report.skipped === 'unlanded-dropped') {
+    return {
+      kind: 'skipped',
+      headline: report.message ?? t('sync.pushUnlandedDropped'),
+      sections: report.sections,
+      counts: countsBySection,
+      warnings: report.warnings,
+    };
+  }
   if (!report.ok) {
     return { kind: 'error', headline: report.message ?? t('sync.pushFailed'), sections: report.sections, counts: countsBySection, warnings: report.warnings };
   }
@@ -782,8 +793,11 @@ export interface PushPreviewView {
  * 用户显式勾 force（就算一样也新建）时扣下语义整体不生效，按钮必须放行。
  */
 export function pushPreviewBlocked(preview: Pick<SyncPushPreview, 'skipped'> | null, force: boolean): boolean {
-  // issue 152：unlanded 是引擎侧恒扣下（force 只覆盖冲突的「就算一样也新建」，不覆盖「本机状态不完整」）
+  // issue 152：`all-unlanded` 是引擎侧恒扣下 —— force 只覆盖「就算一样也新建」，不覆盖「本机状态不完整」。
+  // （issue #158 的守卫拒绝是另一档：它确实有 force 出口，见下一行。）
   if (preview?.skipped === 'all-unlanded') return true;
+  // issue #158：未落地守卫拒绝时 force **确实**能出口（用户明确覆盖远端）—— 与 all-conflicted 同一条放行规则。
+  if (preview?.skipped === 'unlanded-dropped') return !force;
   return preview?.skipped === 'all-conflicted' && !force;
 }
 
@@ -803,13 +817,15 @@ export function pushRowStatusKey(
 /** 推送终局回执的文案键（140/146/152：零推送必须说清成因，不能一律报「已推送」）。 */
 export function pushDoneToastKey(
   skipped: SyncPushReport['skipped'],
-): 'toast.pushSkipped' | 'toast.pushAllConflicted' | 'toast.pushAllUnlanded' | 'toast.pushDone' {
+): 'toast.pushSkipped' | 'toast.pushAllConflicted' | 'toast.pushAllUnlanded' | 'toast.pushUnlandedDropped' | 'toast.pushDone' {
   switch (skipped) {
     // 引擎只在「零推送」时才写 skipped；undefined = 真推了新快照
     case undefined: return 'toast.pushDone';
     case 'unchanged': return 'toast.pushSkipped';
     case 'all-conflicted': return 'toast.pushAllConflicted';
     case 'all-unlanded': return 'toast.pushAllUnlanded';
+    // issue #158：走的是「失败」通道（ok:false）但成因是按设计扣下 —— 回执必须说清成因，不能落「已推送」。
+    case 'unlanded-dropped': return 'toast.pushUnlandedDropped';
     default: {
       // 审计 AUD-D1-5：不再往「推送完成」兜底。类型层由上面的穷尽 switch 钉死（这里 skipped 已收窄成
       // never），走到这里只可能是「宿主比本客户端新」返回了不认识的跳过码：此时宁可说「这次没推新的」，
@@ -891,11 +907,13 @@ export function pushPreviewView(
 ): PushPreviewView | null {
   if (preview === null) return null;
   if (!preview.ok) {
+    const dropped = preview.skipped === 'unlanded-dropped';
     return {
       ok: false, rows: [], changedCount: 0, remoteSnapshotCount: preview.remoteSnapshotCount,
-      heldReason: null,
+      // issue #158：被扣下的是未落地分区（不是冲突）—— 处置方向仍是「重新合并至干净落地」，别让人去翻裁决项
+      heldReason: dropped ? 'unlanded' : null,
       encryptedHint: '', credentialsHint: '', hint: '', remoteDropHint: '', sizeWarn: [], headline: '',
-      error: preview.message ?? t('sync.pushFailed'),
+      error: preview.message ?? (dropped ? t('sync.pushUnlandedDropped') : t('sync.pushFailed')),
     };
   }
   if (preview.skipped === 'all-conflicted') {

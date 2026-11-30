@@ -5046,6 +5046,210 @@ test('unlanded-dropped-preview-parity: 预览与实推同口径地保住「远�
 });
 
 // ============================================================================
+// issue #158：未落地守卫（`sync.pushSkipUnlandedDropped`）缺出口
+//
+// 原缺陷：守卫一旦判「远端带着这批分区的新版本」就整轮拒绝，且返回 `conflict: true` ——
+// ① `force: true` 也拦（用户已明确要求「本机覆盖远端」）；② 隔离轮明明已经把远端那份带进载荷，仍被
+// 二次阻断；③ 状态位借 `conflict`，客户端与自动同步台账把它分派成「有冲突待裁决 / 通道故障」，把用户
+// 送去一个点不出东西的裁决入口。修法（判据 → `push-skip.ts` 的 `unlandedGuardExempt` /
+// `remoteCarryOverSnapshotId`）：守卫只在「本次载荷会让远端最新快照丢掉一份别处仍可重建的副本」时说不，
+// 其余情况要么由 force 显式承担（并告警），要么本轮本来就把远端那份带了进来。
+//
+// 加密通道那一项**不按票面「不拦 + 告警」改**：`remoteCarriesButUnreadable`（读 `manifest.sectionIds`）
+// 让守卫在加密通道也能判，降级为告警等于把「最新副本被抹掉」只留一行字；force 出口 + 
+// `sync.pushForceOverEncryptedRemote` 已经提供了披露与逃生路径。偏差记在票据正文里。
+// ============================================================================
+
+test('unlanded-guard-own-status: 未落地守卫拒绝必须自己一档（skipped:unlanded-dropped，不借 conflict）（issue #158）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-158-status-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\\\Users\\alice');
+    seedSource(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, localSnapshotsDir: path.join(tmp, 'snapshots') });
+    const password = 'pw-12345678';
+    // 加密通道是本轮唯一能真的把守卫打到 hard 的常态局面（明文远端的分区总能被沿用，守卫自然静默）：
+    // meta 里读不到分区清单，而 `manifest.sectionIds` 仍写着它 ⇒ `remoteCarriesButUnreadable` 判得出来。
+    const baseline = await engine.push({ snapshotId: '158-status-base', encrypt: true, password, sections: ['plugins', 'settings'], skipSections: [] });
+    assert.equal(baseline.ok, true, baseline.warnings.join(' | '));
+    const seeded = await loadSyncState(tmp);
+    await saveSyncState(tmp, { ...seeded, unlandedSections: ['plugins'] as SectionId[] });
+
+    const before = transport.snapshots.size;
+    const report = await engine.push({ snapshotId: '158-status-next', encrypt: true, password, sections: ['plugins', 'settings'], skipSections: [] });
+    // ok:true 不是「推成功」：snapshotId/sections 都为空 = 一个分区都没上行（与 all-unlanded 同一口径），
+    // 手动推送因此走终局回执而不是「推送失败」——那才是票面要修的谎报。
+    assert.equal(report.ok, true, '按设计扣下 = 成功但跳过，不是通道故障：' + (report.message ?? ''));
+    assert.deepEqual(report.sections, [], '一个分区都没上行');
+    assert.equal(report.conflict, undefined, '借 conflict 会把用户送去一个点不出东西的裁决入口（本票核心缺陷）');
+    assert.equal(report.skipped, 'unlanded-dropped', '必须是自己的状态位，客户端与台账才分得出档');
+    assert.equal(report.snapshotId, '', '拒绝路径不得给快照 id');
+    assert.equal(transport.snapshots.size, before, '零远端写入');
+    assert.ok(
+      (report.message ?? '').includes(engineMsg('sync.pushSkipUnlandedDropped', { sections: 'plugins' })),
+      '文案必须点名被扣分区并说清「远端的会被抹掉」：' + report.message,
+    );
+    const after = await loadSyncState(tmp);
+    assert.deepEqual(after.unlandedSections, ['plugins'], '拒绝路径不得清 unlanded（只有干净落地才清）');
+    assert.equal(after.lastSnapshotId, seeded.lastSnapshotId, '拒绝路径不得推进基线指针');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('unlanded-guard-force-exempt: force 是「明知会覆盖也照推」⇒ 不再整轮拒绝，但损失必须显式告警（issue #158）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-158-force-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\\\Users\\alice');
+    seedSource(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, localSnapshotsDir: path.join(tmp, 'snapshots') });
+    const password = 'pw-12345678';
+    const baseline = await engine.push({ snapshotId: '158-force-base', encrypt: true, password, sections: ['plugins', 'settings'], skipSections: [] });
+    assert.equal(baseline.ok, true, baseline.warnings.join(' | '));
+    const seeded = await loadSyncState(tmp);
+    await saveSyncState(tmp, { ...seeded, unlandedSections: ['plugins'] as SectionId[] });
+
+    const before = transport.snapshots.size;
+    const forced = await engine.push({
+      snapshotId: '158-force-next', encrypt: true, password,
+      sections: ['plugins', 'settings'], skipSections: [], force: true,
+    });
+    assert.equal(forced.ok, true, 'force 是明确覆盖 ⇒ 不得再被守卫整轮拒绝：' + (forced.message ?? ''));
+    assert.notEqual(forced.skipped, 'unlanded-dropped', '出口之后不该再报「被守卫拒绝」');
+    assert.equal(transport.snapshots.size, before + 1, 'force 轮必须真的发布一份新快照');
+    // 未落地的 plugins 仍不上行（#155 的不变量不变）⇒ 它在最新快照里消失这件事必须说出来，不能静默
+    assert.ok(
+      forced.warnings.includes(engineMsg('sync.pushForceDroppedUnlanded', { sections: 'plugins' })),
+      '必须点名「最新远端快照将不再包含 plugins」：' + JSON.stringify(forced.warnings),
+    );
+    assert.ok(
+      forced.warnings.includes(engineMsg('sync.pushForceOverEncryptedRemote')),
+      '加密远端被强制覆盖同样要有显式披露（这就是「加密通道不静默」的落点）',
+    );
+    const after = await loadSyncState(tmp);
+    assert.deepEqual(after.unlandedSections, ['plugins'], 'force 不清 unlanded（本机状态仍然不完整）');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('unlanded-guard-force-preserves-plain: force + 明文远端 ⇒ 未落地分区用远端那份填进新快照，绝不丢（issue #158）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-158-force-plain-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\\\Users\\\\alice');
+    seedSource(ctx);
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, localSnapshotsDir: path.join(tmp, 'snapshots') });
+    // 本机基线：settings + plugins（plugins 里有 seedSource 那个插件）
+    const baseline = await engine.push({ snapshotId: '158-fp-base', sections: ['plugins', 'settings'], skipSections: [] });
+    assert.equal(baseline.ok, true, baseline.warnings.join(' | '));
+    // 远端换成另一台机器推的快照：plugins 是空表（与本机基线不同）⇒ 守卫看得见「远端那份会被抹掉」
+    const other = mkRemoteWithoutPlugin('158-fp-other', '2026-08-16T13:00:00.000Z');
+    other.manifest.deviceId = 'device-of-bob';
+    seedRemoteSnapshot(transport, other);
+    const seeded = await loadSyncState(tmp);
+    await saveSyncState(tmp, {
+      ...seeded,
+      lastSnapshotId: 'snap-old',
+      lastRemoteSections: computeSnapshotMeta(other).sections,
+      unlandedSections: ['plugins'] as SectionId[],
+    });
+
+    const before = transport.snapshots.size;
+    const forced = await engine.push({
+      snapshotId: '158-fp-next', sections: ['plugins', 'settings'], skipSections: [], force: true,
+    });
+    assert.equal(forced.ok, true, 'force 不得被守卫整轮拒绝：' + (forced.message ?? ''));
+    assert.notEqual(forced.skipped, 'unlanded-dropped');
+    assert.equal(transport.snapshots.size, before + 1, 'force 轮必须真的发布一份新快照');
+    // 票据括号的实质：不是「载荷里换成远端那份」就该被当成覆盖，而是「快照里是远端那份、绝不是本机已知不完整那份」
+    assert.ok(
+      !forced.warnings.includes(engineMsg('sync.pushForceDroppedUnlanded', { sections: 'plugins' })),
+      '明文远端能沿用 ⇒ 不许报「丢弃」：' + JSON.stringify(forced.warnings),
+    );
+    const published = transport.snapshots.get('158-fp-next');
+    assert.ok(published !== undefined, '本轮快照必须已上传');
+    assert.deepEqual(
+      plainSections(published.sections)?.['plugins'],
+      { version: 1, plugins: [], patch: [] },
+      '未落地分区由远端那份填进来（沿用），不是本机不完整的那份、也不是空',
+    );
+    const after = await loadSyncState(tmp);
+    assert.deepEqual(after.unlandedSections, ['plugins'], '沿用不等于落地：unlanded 必须留着');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('unlanded-guard-skip-when-isolating: 隔离轮已把远端那份带进载荷 ⇒ 守卫不得二次阻断（issue #158）', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-158-isolate-'));
+  try {
+    const ctx = makeContext('win32', 'C:\\\\Users\\\\alice');
+    seedSource(ctx);
+    // 第三个分区必须是**可移植**且能在内存夹具里种出真实改动：mcp 是 platformSpecific（会被跳过 ⇒ targets 归零），
+    // agentInstructions 是 portable 单文件分区（$DSH_HOME/AGENTS.md），正好当「本轮真推的那一个」。
+    await ctx.fs.writeFile('AGENTS.md', Buffer.from('# 158 isolate fixture\n', 'utf8'));
+    const transport = new MemSyncTransport();
+    const engine = makeEngine({ ctx, transport, stateDir: tmp, localSnapshotsDir: path.join(tmp, 'snapshots') });
+    // 通过机制说明：明文通道下 plugins「可沿用」⇒ remoteDropGuard 的 hard 集合为空（G-35），守卫本来就不再拒；
+    // 这条用例钉的是「沿用 + 预览/实推同口径」，不是豁免分支本身（后者见 docs/evidence/sync-channel.md 的 #158 一节）。
+    // 远端最新快照带着 plugins（另一台机器推的），把 meta 侧的 plugins 观测抹掉 = 真机上「拿不到这份明文」
+    // 的唯一常态形态（加密通道读不到 sections）。快照体本身是明文：隔离轮正是靠它把这份带进载荷。
+    const other = mkRemoteWithoutPlugin('158-isolate-other', '2026-08-16T13:00:00.000Z');
+    other.manifest.deviceId = 'device-of-bob';
+    seedRemoteSnapshot(transport, other);
+    const otherMeta = transport.metas.find((m) => m.id === other.id);
+    assert.ok(otherMeta !== undefined, '远端 meta 必须已登记');
+    const otherSections = otherMeta.sections;
+    otherMeta.sections = { settings: otherSections['settings'] } as typeof otherSections; // plugins 读不到，settings 仍可判
+    const seeded = await loadSyncState(tmp);
+    await saveSyncState(tmp, {
+      ...seeded,
+      lastSnapshotId: 'snap-old', // 预检必然 ok:false ⇒ 真的走到「能不能隔离」的判断点
+      sections: {
+        settings: { hash: 'S0-baseline', updatedAt: '2026-08-01T00:00:00.000Z' },
+        agentInstructions: { hash: 'A0-baseline', updatedAt: '2026-08-01T00:00:00.000Z' },
+        plugins: { hash: 'P0-baseline', updatedAt: '2026-08-01T00:00:00.000Z' },
+      },
+      pendingMerge: { remoteSnapshotId: other.id, sections: ['settings'] as SectionId[], since: '2026-11-20T00:00:00.000Z' },
+      unlandedSections: ['plugins'] as SectionId[],
+    });
+
+    // 预览与实推同口径：两处都该看见「这一轮已经沿用了远端那份」，于是都不再预告拒绝
+    const params: { sections: SectionId[]; skipSections: SectionId[] } = { sections: ['plugins', 'settings', 'agentInstructions'], skipSections: ['settings'] };
+    const preview = await engine.previewPush({ ...params });
+    assert.equal(preview.ok, true, '预览不得与实推分叉（#146 的翻版）：' + JSON.stringify({ ok: preview.ok, skipped: preview.skipped, message: preview.message }));
+    assert.notEqual(preview.skipped, 'unlanded-dropped');
+
+    const before = transport.snapshots.size;
+    const report = await engine.push({ snapshotId: '158-isolate-push', ...params });
+    assert.equal(report.ok, true, '隔离轮已经把远端那份带进载荷 ⇒ 没有可拦的东西：' + (report.message ?? ''));
+    assert.equal(report.conflict, undefined, '不是冲突拒绝');
+    assert.notEqual(report.skipped, 'unlanded-dropped', '不得再报「被守卫拒绝」');
+    assert.equal(transport.snapshots.size, before + 1, '恰好多一份新快照');
+    assert.deepEqual(report.sections, ['agentInstructions'], '只有 agentInstructions 是本轮真推；被扣下的 plugins 不计入');
+    const published = transport.snapshots.get('158-isolate-push');
+    assert.ok(published !== undefined, '本轮快照必须已上传');
+    const uploaded = plainSections(published.sections);
+    assert.deepEqual(
+      uploaded?.['plugins'],
+      { version: 1, plugins: [], patch: [] },
+      '快照里的 plugins 是远端那份（沿用），不是本机不完整的那份、也不是空',
+    );
+    assert.deepEqual(
+      uploaded?.['settings'],
+      plainSections(other.sections)['settings'],
+      '被扣下的 settings 同样沿用远端那份（隔离轮的全部作用就在这里）',
+    );
+    const after = await loadSyncState(tmp);
+    assert.deepEqual(after.unlandedSections, ['plugins'], '沿用不等于落地：unlanded 必须留着');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+// ============================================================================
 // ADV-1「崩在记账之前」：**写第一个字节前**先把本轮要写的分区落盘成 held
 //
 // 原缺陷（对抗实测）：applyMergePlan / applyItems 都是「先执行 executeImportPlan，之后才

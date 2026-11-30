@@ -365,12 +365,26 @@ applied —— 若没有任何地方单独记住「这一块没真的落地」�
 - **远端已有该分区新版本时：能沿用就不拒，沿不了才整轮拒绝**（`sync.pushSkipUnlandedDropped`）：上传的快照只装 `targets`，
   被扣下的分区不在里面 ⇒ 远端最新一份不再携带它们（旧快照仍在历史里，但保留策略会裁）。因此
   `unlandedDroppedByUpload(heldUnlanded, latestMeta.sections, baseline)` 先找出「远端有该分区 hash 且 ≠ 本机基线」的那些：
-  其中**远端带着明文副本**的按 **G-35** 填回本轮快照（快照不再缺口，也就不必拒）；其余（密文快照、或清单写着而明文取不到）
-  才整轮拒绝 `{ ok:false, snapshotId:'', sections:[], conflict:true, message }`，零远端写入、基线不动；预览与实推**同一句 message**
-  （审计 AUD-S3R2-2；hard 分支的文案在既有键后追加 `sync.pushPreserveRemedy` 的两条出路）。
+  其中**远端带着明文副本**的按 **G-35** 填回本轮快照（快照不再缺口，也就不必拒）；沿不了的那些先看两个出口（issue #158），
+  都不成立才扣下：返回 `{ ok:true, snapshotId:'', sections:[], skipped:'unlanded-dropped', message }`，零远端写入、基线不动；
+  预览与实推**同一句 message**（审计 AUD-S3R2-2；hard 分支的文案在既有键后追加 `sync.pushPreserveRemedy` 的两条出路）。
+- **这条拒绝的两个出口（issue #158，判据只有 `unlandedGuardExempt` 一份）**：
+  1. `force:true` —— 显式覆盖意图（旧快照仍在远端历史里，可拉回）。可沿用的分区照 G-35 沿用；沿不了的**真的丢弃**，
+     故此时必须告警 `sync.pushForceDroppedUnlanded`（加密通道另有 `sync.pushForceOverEncryptedRemote`）。
+  2. **本轮载荷已把远端那份带进来**（`remoteCarryOverSnapshotId` 非 `undefined`，即 §7.4 的隔离/继承轮）——
+     隔离快照会把缺的分区整份从远端填回（含 `heldUnlanded`），没有东西会被抹掉，再拒就是重复阻断。
+     判据是「真的带进来了」，**不是**「有冲突类分区」：`conflictsIntoIsolatingRound()` 要求「前置闸门报冲突 + 显式窄化 +
+     非加密 + `heldConflicted` 非空 + `stateBefore.pendingMerge?.remoteSnapshotId === latest.id`」。另一来源是「远端那份与基线分叉」
+     （`remoteCarryOverSnapshotId()`）。两个来源在 push 里并成 `carryOverFromRemoteId`；预览只复刻后者 —— 残留差异仅限
+     「硬扣下 + 隔离轮」（明文下可沿用的分区不会硬扣，硬扣只剩下被排除沿用的 `sessions`），见证据库 #158 一节。
+- **扣下的状态位（issue #158）**：`skipped:'unlanded-dropped'` + `ok:true` + `snapshotId:''`，**`conflict` 不置位**。它是「按设计扣下」（与 `all-unlanded` 同一口径：一个分区都没上行 = 成功但跳过，不是故障），所以
+  既不能借待裁决冲突（`all-conflicted` 会把用户送去一个点不出东西的裁决入口），也不能落进 `ok:false`（手动推送的终局回执会变成「推送失败」、
+  自动同步会记 `failed` 并累加连续失败）。自动同步台账与界面同码 `skipReason='unlanded-dropped'`；`force` 与沿用成功的轮次根本不进这一档。
 - **加密通道（issue #158）不再「守卫永不拦」**：加密快照的明文 hash 表恒空（`transport.ts`）⇒ 沿用取不到明文 ⇒ 按上一行退回
   整轮拒绝（`sync.pushPreserveFailed`：修好读权限重试 / 关闭加密后重试）。只有「远端清单里根本没有该分区」才放行 —— 那时没有
-  可丢的东西。#158 里其余出口方案（独立状态位 / 隔离轮优先）未定案；**实现前不得声称「沿用远端副本」在加密通道可用**。
+  可丢的东西。#158 已定案：加密通道**维持整轮拒绝**（`remoteCarriesButUnreadable` 靠 `manifest.sectionIds` 在密文状态下也判得出），
+  不降级成「告警放行」；用户的显式覆盖走 §7.3.1 的 `force` 出口，代价以 `sync.pushForceDroppedUnlanded` /
+  `sync.pushForceOverEncryptedRemote` 两条告警如实披露。**不得声称「沿用远端副本」在加密通道可用**。
 - **`unlandedSections` 是设备级状态，与通道无关**：它落在 `sync-state.json`，回答的是「**本机**哪些分区没落地」——而各通道同步的是
   同一批本机文件 ⇒ **任一通道的界面展示的都是同一份清单**，切换通道看到相同内容不是数据错位，也不得据此判定某通道自身的落地失败。
   实现上 `buildAutosyncStatusByChannel()` 读一次状态文件（`readUnlandedSections()`）后给每个通道回填同一份；界面只在当前通道卡上渲染。
@@ -382,7 +396,7 @@ applied —— 若没有任何地方单独记住「这一块没真的落地」�
   返回 `{ ok:false, snapshotId:'', sections:[], conflict:true, warnings, message }`（**不抛错**），
   零远端写入、基线字段零变化；界面据此引导「先同步远端」。
 - **例外（分区级冲突扣下推非冲突改动）**：调用方显式传入 `skipSections`、存在非空 `held` 分区、非加密通道、且 `state.pendingMerge?.remoteSnapshotId === latest`（说明该版远端快照已评估过并记录待裁决分区）时，允许把不冲突且本地确有改动的分区推上去，并在新快照中沿用该远端快照的被扣与远端已改写而本地未动之分区（若非扣下分区也发生双侧改动或远端为加密快照，仍按冲突拒绝）。**例外只对「冲突类」held 生效**：前置判据吃的是 `heldConflicted`（`pendingMerge.sections`），未落地（unlanded）既不是例外条件、也不进隔离快照（§7.3.1）。
-- **另一道前置（未落地 / 导不出的分区会被上传抹掉）**：`unlandedDroppedByUpload` / `exportFailedDroppedByUpload` 一旦发现远端已有这些分区的新版本，先按 **G-35** 尝试沿用远端明文副本（沿用成功就不拒、快照不缺口）；沿不了的那些才返回 `{ ok:false, snapshotId:'', sections:[], conflict:true, message }`（不是「远端已推进」那句文案，也不借它）；加密通道恒落在「沿不了」一侧，理由与出口见 §7.3.1。**被点名 `skipSections` 与待裁决冲突分区不在沿用候选里**（G-35 第 2 条）。
+- **另一道前置（未落地 / 导不出的分区会被上传抹掉）**：`unlandedDroppedByUpload` / `exportFailedDroppedByUpload` 一旦发现远端已有这些分区的新版本，先按 **G-35** 尝试沿用远端明文副本（沿用成功就不拒、快照不缺口）；沿不了的那些才扣下 `{ ok:true, snapshotId:'', sections:[], skipped:'unlanded-dropped', message }`（#158 起单开一档、**不置 `conflict`**、零上传；不是「远端已推进」那句文案，也不借它）；两个出口（`force` / 本次载荷已沿用远端那份）与状态位口径见 §7.3.1；加密通道恒落在「沿不了」一侧。**被点名 `skipSections` 与待裁决冲突分区不在沿用候选里**（G-35 第 2 条）。
 - 首次同步（无基线）与远端为空**不拦**；`list()` 读不到时**不把「读不到」当「没变」**：照常继续但如实告警。
 - `force: true` 是**显式覆盖意图**：跳过该检查直接推送（用户确认要覆盖远端时使用）。
 - 通道自身的条件写（§3 索引 `If-Match`）是**另一道**防线：两者互补，不互相替代。
@@ -399,7 +413,8 @@ applied —— 若没有任何地方单独记住「这一块没真的落地」�
 | 远端推进检测（§7.4） | ✅ | ✅ | ✅ | ✅（依赖 `list` 能读全索引） |
 
 > 「沿用远端副本」（G-35）与「窄化报数」（G-36）都是**载荷层**能力，四个通道口径一致，与通道自身无关；
-> 唯一例外是**加密快照**（任一通道勾选加密即取不到明文 ⇒ 沿不了 ⇒ 退回整轮拒绝，§7.3.1）。
+> 唯一例外是**加密快照**（任一通道勾选加密即取不到明文 ⇒ 沿不了 ⇒ 退回整轮拒绝 `skipped:'unlanded-dropped'`，§7.3.1）；
+> 加密通道的出口只有 `force`（显式覆盖 + `sync.pushForceDroppedUnlanded` / `sync.pushForceOverEncryptedRemote` 两条告警），不走「沿用远端那份」。
 
 ### 7.6 push 失败时的写入面（有意如此）
 

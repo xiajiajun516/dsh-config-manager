@@ -73,7 +73,7 @@ import {
   writeMergeBaseline as persistMergeBaseline,
 } from './pending-merge.ts';
 import type { PendingMerge, SectionHashes, SyncState } from './sync-state.ts';
-import { explainFullyHeld, HELD_REASON_KEYS, mergeStateReadFailure, pendingMergeAfterPush, previewMergeStateReadFailure, previewStateReadFailure, pullStateReadFailure, pushStateReadFailure, resolveHeldSections, resolvePushTargets, type PushTargets } from './push-skip.ts';
+import { conflictsIntoIsolatingRound, explainFullyHeld, HELD_REASON_KEYS, mergeStateReadFailure, pendingMergeAfterPush, previewMergeStateReadFailure, previewStateReadFailure, pullStateReadFailure, pushStateReadFailure, remoteCarryOverSnapshotId, resolveHeldSections, resolvePushTargets, unlandedGuardExempt, type PushTargets } from './push-skip.ts';
 // ADV-15/ADV-16（计划 2026-11-28 §11）：held ∪ failed 且远端带着的分区**沿用远端副本**，不再整轮拒绝；判据与填充全在那边（体量棘轮）
 import { droppedRemoteSections, preserveRemoteSections, preservableFromRemote, pushStructuralFacts, remoteDropGuard, remoteSectionIds, sessionLedgerFacts, type DroppedRemoteSectionsField, type PreservedFlagField, type PreservedRemoteSectionsField } from './preserve-remote.ts';
 // ADV-1 / issue #155：apply 前预标记、结算后收窄、崩溃残留收敛（判据在 apply-accounting.ts 头注释）
@@ -312,7 +312,7 @@ export interface SyncPushReport extends PreservedRemoteSectionsField, DroppedRem
    * issue #155：`all-unlanded` = 同一种「什么都没推」，但原因是**上一轮没完整落地**（本机状态已知不完整）
    * 而不是「仍在等裁决」—— 两者必须分开报，否则用户会去找根本不存在的待裁决分区（`force` 也不解除这个）。
    */
-  skipped?: 'unchanged' | 'all-conflicted' | 'all-unlanded';
+  skipped?: 'unchanged' | 'all-conflicted' | 'all-unlanded' | 'unlanded-dropped';
   /** issue #140：`skipped='unchanged'` 时被收养的远端快照 id（= 本次报告里的 snapshotId） */
   adoptedSnapshotId?: string;
   /** 结构化错误码（ADV-5）：`state-read-failed` = 读不到 sync-state.json；与 previewPush 同码同文案，绝不一边抛一边 ok */
@@ -374,7 +374,7 @@ export interface SyncPushPreview extends DroppedRemoteSectionsField {
    * issue #146：与 push 同口径的终态（全被冲突扣下 ⇒ 预览也是「什么都没得推」，不是错误）；
    * issue #155：`all-unlanded` = 全被「上一轮没落地」扣下（与待裁决无关，`force` 不解除）。
    */
-  skipped?: 'all-conflicted' | 'all-unlanded';
+  skipped?: 'all-conflicted' | 'all-unlanded' | 'unlanded-dropped';
   errorCode?: string;
   message?: string;
 }
@@ -891,6 +891,7 @@ export class SyncEngine {
     const latestMeta = remoteIndex.reason === undefined ? remoteIndex.metas[remoteIndex.metas.length - 1] : undefined;
     const stateBefore = await loadState();
     let carryOverFromRemoteId: string | null = null;
+    let precheckConflicted = false; // issue #158：前置闸门报冲突 = 隔离轮来源之一（判据在 push-skip）
     // 远端推进检测（判据与 0.4.1 自愈收养在 push-precheck.ts）：冲突时不抛错/不 upload/不记基线/不改 state；
     // G 项：显式 skipSections + 待裁决扣下分区 + 该快照已进 pendingMerge.remoteSnapshotId ⇒ 允许局部推送。
     if (opts.force !== true) {
@@ -899,21 +900,20 @@ export class SyncEngine {
         index: remoteIndex, transport: { type: this.transport.type, ref: this.transportRef },
         msg: this.msg, warnings,
       });
-      if (!pre.ok) {
-        // issue #155 AUD-S3-1：隔离前置只认冲突类 held（算进 unlanded 会让「零待裁决」也隔离并上传）
-        const canIsolate = opts.skipSections !== undefined && heldConflicted.length > 0 && !encrypt
-          && latestMeta !== undefined && stateBefore.pendingMerge?.remoteSnapshotId === latestMeta.id;
-        if (!canIsolate) return { ok: false, snapshotId: '', sections: [], warnings, conflict: true, message: pre.message };
+      if (pre.ok) adopted = pre.adopted;
+      else {
+        precheckConflicted = true; // issue #155 AUD-S3-1/#158：隔离只认冲突类 held，判据在 push-skip（预览吃同一份）
+        const isolating = conflictsIntoIsolatingRound({
+          precheckConflicted, narrowed: opts.skipSections !== undefined, encrypted: encrypt,
+          heldConflicted, latestMeta, pendingMergeRemoteId: stateBefore.pendingMerge?.remoteSnapshotId,
+        });
+        if (!isolating || latestMeta === undefined) return { ok: false, snapshotId: '', sections: [], warnings, conflict: true, message: pre.message };
         carryOverFromRemoteId = latestMeta.id;
-      } else {
-        adopted = pre.adopted;
       }
     }
     // 同理：即使 lastSnapshotId 已推进到最新混合快照，若远端仍带着被扣下的另一设备变更，仍须沿用远端被扣分区
-    if (carryOverFromRemoteId === null && opts.force !== true && opts.skipSections !== undefined
-      && heldConflicted.length > 0 && !encrypt && latestMeta !== undefined
-      && heldConflicted.some((sid) => latestMeta.sections[sid] !== undefined && latestMeta.sections[sid] !== stateBefore.sections[sid]?.hash)) {
-      carryOverFromRemoteId = latestMeta.id;
+    if (carryOverFromRemoteId === null && opts.force !== true) {
+      carryOverFromRemoteId = remoteCarryOverSnapshotId({ narrowed: opts.skipSections !== undefined, heldConflicted, encrypted: encrypt, latestMeta, baseline: stateBefore.sections }) ?? null;
     }
     // issue #155/#146：整轮扣下必须说清原因，且按来源分派（审计 AUD-S3R2-4/-5）—— 分派规则在 push-skip.ts 里只有一份。
     if (targets.length === 0 && held.length > 0) {
@@ -922,7 +922,11 @@ export class SyncEngine {
     }
     // issue #155 AUD-S3-1④ / ADV-15：快照只装 targets ⇒ 远端带着未落地分区时上传会抹掉远端那份 —— 有明文副本可沿用的不再整轮拒绝（见下方 preserve），沿不了的才拒。
     const unlandedGuard = remoteDropGuard({ reason: 'unlanded', blocked: heldUnlanded, remoteHashes: latestMeta?.sections ?? {}, baseline: stateBefore.sections, latestMeta, msg: this.msg });
-    if (unlandedGuard.message !== undefined) return { ok: false, snapshotId: '', sections: [], warnings, conflict: true, message: unlandedGuard.message };
+    // issue #158：拦之前先看两个出口（force / 沿用）—— 判据只有 unlandedGuardExempt 一份；按设计扣下用 ok:true（同类 all-unlanded），只有真丢弃才告警。
+    if (unlandedGuard.message !== undefined && !unlandedGuardExempt({ force: opts.force, carriedOver: carryOverFromRemoteId !== null })) {
+      return { ok: true, snapshotId: '', sections: [], warnings, message: unlandedGuard.message, skipped: 'unlanded-dropped' };
+    }
+    if (unlandedGuard.message !== undefined && carryOverFromRemoteId === null) warnings.push(this.msg('sync.pushForceDroppedUnlanded', { sections: unlandedGuard.hard.join(', ') }));
     // D1/D2 第三处接入：伴随分区排在来源之后、sessions 产物顺着参数传下去（编排在 `section-export.ts`）
     const { sections: plainSections, warnings: exportWarnings, failed } = await this.sectionExport()
       .pushSections(targets, { includeSecrets, sessions: opts.sessions });
@@ -1137,7 +1141,11 @@ export class SyncEngine {
     const latestMeta = remoteIndex.reason === undefined ? remoteIndex.metas[remoteIndex.metas.length - 1] : undefined;
     // 与 push 同一处判据、同一套文案（AUD-S3-1④ / ADV-15）：远端有明文副本的分区改为沿用，沿不了的才拒。
     const unlandedGuard = remoteDropGuard({ reason: 'unlanded', blocked: heldUnlanded, remoteHashes: latestMeta?.sections ?? {}, baseline: stateBefore?.sections ?? {}, latestMeta, msg: this.msg });
-    if (unlandedGuard.message !== undefined) return { ok: false, sections: [], remoteSnapshotCount: remoteIndex.metas.length, encrypted, credentialsIncluded, message: unlandedGuard.message };
+    // issue #158：出口与 push 同口径；预览只复刻「远端那份与基线分叉」一个沿用来源，残留差异只落在「硬扣下 + 隔离轮」= 仅 sessions（证据 → docs/evidence/sync-channel.md）。
+    const carriedOver = remoteCarryOverSnapshotId({ narrowed: opts.skipSections !== undefined, heldConflicted, encrypted, latestMeta, baseline: stateBefore?.sections ?? {} }) !== undefined;
+    if (unlandedGuard.message !== undefined && !unlandedGuardExempt({ force: opts.force, carriedOver })) {
+      return { ok: false, sections: [], remoteSnapshotCount: remoteIndex.metas.length, encrypted, credentialsIncluded, skipped: 'unlanded-dropped', message: unlandedGuard.message };
+    }
     const plainSections: Partial<Record<SectionId, SectionData>> = {};
     /** ADV-3：导出失败的分区也要占一行（否则决策面上整行消失，用户看不出「它没被推」） */
     const failed = new Set<SectionId>();

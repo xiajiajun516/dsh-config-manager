@@ -108,6 +108,9 @@ export function skipReasonKey(reason: string | undefined): SyncKey | null {
     // 审计 AC2-5：宿主 scheduler 已写 skipReason:'unlanded'（本轮有分区没落地 ⇒ 扣下不上行），
     // 此前没有映射 ⇒ 界面把真实原因渲染成「未知」。与 'all-unlanded'（上一轮遗留）不是同一件事。
     case 'unlanded': return 'history.autosyncReasonUnlanded';
+    // issue #158：本轮被未落地守卫**按设计拒绝**（远端已有这些分区的新版本、本轮沿不到那份明文）。
+    // 与 'unlanded'（这批分区没落地但其它照推了）不是同一件事：这里整轮零上传，处置方向是「重新合并至干净落地」。
+    case 'unlanded-dropped': return 'history.autosyncReasonUnlandedDropped';
     // FC-1：宿主真回传的两类「没真跑」原因（`autosync-scheduler.ts:733/736`，`routes/sync.ts:1288`
     // 的注释也写明「前端据此说清『未开启』『已在跑』」）。此前无映射 ⇒ toast 落到「未知」、历史行露裸码。
     // `disabled` 尤其常见：未落地行的「立即重试」**不要求**自动同步已开启，那正是它的典型落点。

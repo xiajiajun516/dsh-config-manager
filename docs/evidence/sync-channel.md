@@ -728,12 +728,37 @@ deviceId 不同；34 条快照历史里 `plugins/plugins.json` 被反复压小�
    `all-unlanded-despite-named`；自动同步侧另落 `skipReason`，`all-unlanded` 与 `unlanded`（部分扣下）分开记。
 2. **纯未落地 + 另一分区确有改动 ⇒ 整轮 `ok:false`/`conflict:true`，零远端写入**。修复前探针
    `PROBE-P10 {"ok":true,"remoteCount":2,"pluginsEqualsRemote":true}`：零待裁决冲突时也建出隔离快照并**上传**，
-   远端快照数变成 2、且远端 `plugins` 与上传后的本机状态一致。现在 `unlandedDroppedByUpload()` 在上传前比对「远端该分区 hash ≠ 本机基线」⇒ 整轮拒绝：
+   远端快照数变成 2、且远端 `plugins` 与上传后的本机状态一致。当时 `unlandedDroppedByUpload()` 在上传前比对「远端该分区 hash ≠ 本机基线」⇒ 整轮拒绝：
    `{ ok:false, snapshotId:'', sections:[], conflict:true, message }`，不 upload、不改基线；审计复核 `remoteWrites:0`。
+   **#158（2026-11-30）改口径**：同一条守卫现在回 `ok:true` + `snapshotId:''` + `skipped:'unlanded-dropped'`、不置 `conflict`
+   （理由见下面第 4 条：`ok:false` 会把「按设计扣下」显示成「推送失败」/记成通道故障）。零上传与不动基线不变。
    用例 `unlanded-only-not-isolated-strict`、`unlanded-dropped-preview-parity`。
 3. **预览与实推同一口径、同一句 message**。修复前守卫只在 `push` 里，`previewPush()` 仍报「将推送 N 个」（`AUD-S3R2-2`，
    违反 #146 的不变量）。现在两条路径共用 `push-skip.ts` 的判定，预览与实推同排程、同 `message`；`unlanded-dropped-preview-parity`
    在变异下（只加 push 不加预览）变红。
+4. **未落地守卫需要两个出口与自己的状态位**（issue #158，2026-11-30 实测）。修复前 `if (unlandedGuard.message !== undefined) return { …, conflict:true }`
+   是**无条件**的：`force:true` 推不动、隔离轮（载荷已把远端那份带回来）也被再拦一次，而状态位借的是 `conflict`
+   ⇒ 界面上报「待冲突裁决」、自动同步记 `failed` 并累加连续失败。现在：`skipped:'unlanded-dropped'`（`conflict` 不置位），
+   出口判据只有 `unlandedGuardExempt({ force, carriedOver })` 一处，`carriedOver` 由 `remoteCarryOverSnapshotId()`
+   在 push 与 previewPush **共用**（`#146` 的「预览说拦、实推放行」）。三条用例：`unlanded-guard-own-status`、
+   `unlanded-guard-force-exempt`（并断言 `sync.pushForceDroppedUnlanded` 与 `sync.pushForceOverEncryptedRemote` 两条告警都在）、
+   `unlanded-guard-skip-when-isolating`、`unlanded-guard-force-preserves-plain`；调度器侧 `unlanded-dropped-skip-reason` 钉住
+   「skipped/partial + 同码 skipReason + 连续失败不涨 + 不发通知」。
+   **状态位为什么是 `ok:true`**：`snapshotId:''` + `sections:[]` 与 `all-unlanded` 完全同形（仓库口径：一个分区都没上行 = 成功但跳过）。
+   落成 `ok:false` 时实测副作用是：手动推送回执只显示「推送失败」（`SyncPanel` 的 `!ok` 分支），自动同步落 `failed` 并累加连续失败、
+   按门槛发通知 —— 三处都把「重新合并即可」说成「同步坏了」。
+4.1 **出口判据不能用 `heldConflicted.length > 0`**（同上实测）：前置检测通过的那一轮**不走隔离**，按冲突数放行等于把守卫悄悄关掉。
+   只有「真的把远端那份带进来了」（前缀失败 + `pendingMerge` 命中 + 有远端新副本）才算出口。
+4.2 **加密通道维持拒绝，不降级成告警**（票面方案被否）：`remoteCarriesButUnreadable` 靠 `manifest.sectionIds` 在密文状态下
+   仍判得出「远端清单里有、明文取不到」，降级会让「最新副本被抹掉」只剩一行字；用户的显式覆盖走 `force`，损失由两条告警披露。
+4.3 **出口判据的第二来源是隔离轮本身**（`conflictsIntoIsolatingRound`，与 `remoteCarryOverSnapshotId` 一起并成 `carryOverFromRemoteId`）：
+   前置闸门报冲突 + `pendingMerge` 指向最新快照时，`buildConflictIsolatedSnapshot` 会把远端缺的分区整份填回，未落地分区也在其中。
+   预览不跑前置闸门 ⇒ 只复刻「远端与基线分叉」这一个来源。残留差异只在「硬扣下 + 隔离轮」：明文下能沿用的分区不会硬扣
+   （G-35 走 preserve），硬扣只剩被 `PRESERVE_EXCLUDED` 排除的 `sessions`，而加密通道又进不了隔离轮 ⇒ 现实里不可达，
+   故不为预览增加一次前置闸门调用（每次打开面板都会多读一次状态）；`unlanded-guard-skip-when-isolating` 钉的是
+   「明文沿用 + 预览/实推同口径」，不是豁免分支本身。
+4.4 夹具坑：**`mcp` 是 `platformSpecific`**，拿它当「本轮真推的分区」会让 targets 归零、整轮走 `all-conflicted` 早退
+   （`分区 mcp 非可移植类型（或不存在），已跳过，不参与同步`）；隔离轮用例改用 portable 的 `agentInstructions`（`$DSH_HOME/AGENTS.md`）。
 
 **`heldConflicted` 与 `heldUnlanded` 必须分源**（`AUD-S3-1` / `AUD-S3R2-1`）
 
