@@ -104,3 +104,19 @@ test('SCV-11 任务面板是页面级装配（数据仍住 run-store，组件不
   assert.ok(!task.includes('useState }') && !task.includes('useState,'), '连 useState 都不导入');
   assert.ok(task.includes('if (session === null) return null'), '会话已清时不渲染空页面');
 });
+
+test('SCV-12 冲突项不再渲染差异正文与单选，解决方式由勾选派生', () => {
+  const view = source;
+  // 用户 2026-11-30：一项只留一行，勾选就是「保留当前 / 使用备份」
+  assert.ok(!view.includes('conflictDetail'), '不得再渲染当前/备份正文（.conflictDetail）');
+  assert.ok(!view.includes('diffScroll'), '不得再渲染冲突 diff（.diffScroll）');
+  assert.ok(!view.includes('type="radio"'), '不得再有逐项单选');
+  assert.ok(!view.includes('syncflow.conflictUse'), '单选的两个文案键不再被引用');
+  assert.ok(!view.includes('syncflow.conflictUnresolved'), '「未解决」校验随单选一起移除（勾选即已解决）');
+  // 服务端仍要 resolution：提交时按勾选派生，不读界面遗留状态
+  assert.ok(
+    view.includes("resolutions.set(it.itemId, adoptedMap.get(it.itemId) === true ? 'useRemote' : 'keepLocal')"),
+    '冲突项的 resolution 必须由 adopted 派生（勾上=用远端，不勾=保留本机）',
+  );
+  assert.ok(view.includes("if (it.kind !== 'Conflict') continue"), '只对冲突项派生 resolution');
+});

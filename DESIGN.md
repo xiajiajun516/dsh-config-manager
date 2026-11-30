@@ -1236,6 +1236,11 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
     组内未采纳数（`syncflow.groupPending`）与两枚 `size="sm"` ghost「全部保留本机 / 全部用远端」
     （组内没有可批量项时禁用）。**为什么分组**：十几项平铺时用户分不清哪条属于哪个分区、哪几条
     能一起批量；导入决策页早就按分区聚合，两处同一件事两套读法。
+  - **一项只留一行，勾选就是「保留当前 / 使用备份」**：行内容 = 勾选框 + 类型 + 级别 + 描述；冲突项
+    不再另起一块展示 `current=` / `imported=` 正文，也没有「保留当前 / 使用备份」两枚单选
+    （用户 2026-11-30 要求移除）。语义单一：勾上 = 用远端那份写本机，不勾 = 保留本机 —— 选择只由
+    勾选表达，服务端要的 `resolution` 在提交时按勾选派生（`useRemote` / `keepLocal`），不读界面
+    状态。此前一个决定挂在两套控件上，还让一屏只剩三条。
   - **整体回滚开关落在确认屏**：`syncflow.rollbackOnError`（缺省开）—— 与导入向导 `ConfirmStage`
     的同一个 `Checkbox` 语义；关掉后服务端按分区部分落地，结果卡改说「已保留 N 个已写入分区」而
     不是「已整体回滚」。**失败项逐条列名**（`syncflow.importFailedItems` + `.warnList`，`itemId`

@@ -208,20 +208,10 @@ const RENDER_POINTS: RenderPoint[] = [
     bare: R('<span className={css.confirmItemDesc}>{it.description}</span>'),
     why: '同步差异项描述（引擎/宿主拼装；2026-10-04 收紧为确认列表的 .confirmItemDesc 描述列）',
   },
-  {
-    id: 'sync-confirm-detail',
-    file: 'src/client/sync/SyncConfirmView.tsx',
-    redacted: R('<div className={css.conflictDetail}>{redact(item.detail)}</div>'),
-    bare: R('<div className={css.conflictDetail}>{item.detail}</div>'),
-    why: '同步差异项明细（含本地配置值）',
-  },
-  {
-    id: 'sync-confirm-diff',
-    file: 'src/client/sync/SyncConfirmView.tsx',
-    redacted: R('<pre className={css.diffScroll}>{redact(conflict.diff)}</pre>'),
-    bare: R('<pre className={css.diffScroll}>{conflict.diff}</pre>'),
-    why: '同步冲突 diff（本地 vs 远端配置全文）—— G-09 指出的漏网渲染点',
-  },
+  /* 2026-11-30：「冲突字段 + 两枚单选」整块从界面移除（勾选本身就是保留当前/使用备份的选择），
+     `sync-confirm-detail`（conflictDetail 的 item.detail）与 `sync-confirm-diff`（diffScroll 的
+     conflict.diff）两个渲染点随之消失 —— 登记项一并删除。若哪天重新展示这两段文本，必须连同
+     redact() 一起加回，并重新登记。 */
   /* ---------------- 内容选择器（G-01：label 与 detail 同待遇） ---------------- */
   {
     id: 'picker-unit-label-decl',

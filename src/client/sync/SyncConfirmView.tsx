@@ -147,11 +147,6 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
     onDecisionsChange({ ...(decisions ?? {}), [itemId]: { adopted, resolution: existing.resolution } });
   };
 
-  const setResolution = (itemId: string, resolution: ConflictResolution): void => {
-    const existing: ItemState = states[itemId] ?? { adopted: false, resolution: undefined };
-    onDecisionsChange({ ...(decisions ?? {}), [itemId]: { adopted: existing.adopted, resolution } });
-  };
-
   // 批量决策（作用于确认列表里的全部项：Conflict 项连带给出解决方式，其余项只改 adopt）
   const applyBulkDecision = (bulk: readonly BulkDecision[]): void => {
     if (bulk.length === 0) return;
@@ -164,14 +159,6 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
   };
 
   const runApply = async (): Promise<void> => {
-    // 校验冲突项必须已解决（与 buildAdoptions 的强制先解决一致）
-    const unresolved = items.find(
-      (it) => it.kind === 'Conflict' && (states[it.itemId]?.adopted === true) && states[it.itemId]?.resolution === undefined,
-    );
-    if (unresolved !== undefined) {
-      setError(t('syncflow.conflictUnresolved', { itemId: unresolved.itemId }));
-      return;
-    }
     setPhase('applying');
     setError(null);
     try {
@@ -179,10 +166,13 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
       for (const it of items) {
         adoptedMap.set(it.itemId, states[it.itemId]?.adopted ?? false);
       }
+      // 冲突项的解决方式**只由勾选决定**（2026-11-30）：勾上 = 用远端那份（useRemote），
+      // 不勾 = 保留本机（keepLocal）。界面上没有第二处开关，所以这里不读旧决议 —— 否则
+      // 用户取消勾选后仍会带着上一次的 useRemote 写盘。
       const resolutions = new Map<string, ConflictResolution>();
       for (const it of items) {
-        const res = states[it.itemId]?.resolution;
-        if (res !== undefined) resolutions.set(it.itemId, res);
+        if (it.kind !== 'Conflict') continue;
+        resolutions.set(it.itemId, adoptedMap.get(it.itemId) === true ? 'useRemote' : 'keepLocal');
       }
       const adoptions = buildAdoptions(items, adoptedMap, resolutions, api.t);
       // T1：一键同步的确认页尚无「中止 / 跳过 / 引导」三选一控件（服务端已支持三态校验），
@@ -387,11 +377,11 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
                         <div className={css.conflictGroupBody}>
                           {group.items.map((it) => {
                             const st = states[it.itemId] ?? { adopted: it.defaultAdopt };
-                            const isConflict = it.kind === 'Conflict';
                             return (
                               <div key={it.itemId} className={css.confirmItem}>
-                                {/* 首行 = 勾选 + 类型 + 级别 + 描述；冲突的解决方式另起一行 ——
-                                    此前它们挤在同一个 flex 行里，描述被压成窄列、勾选框被撑高的冲突块顶到垂直居中。 */}
+                                {/* 一行 = 勾选 + 类型 + 级别 + 描述。**勾选本身就是「保留当前 / 使用备份」的选择**：
+                                    勾上 = 用远端那份写本机，不勾 = 保留本机。此前每个冲突项下面还有一块
+                                    current/imported 正文与两枚单选，信息与勾选重复、把一屏挤到只剩三条（用户 2026-11-30 要求移除）。 */}
                                 <div className={css.confirmItemHead}>
                                   <Checkbox
                                     checked={st.adopted}
@@ -405,15 +395,6 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
                                   {/* 同步差异项描述由宿主/引擎拼装，可能含本地配置值 → 渲染前过 redact（安全自查） */}
                                   <span className={css.confirmItemDesc}>{redact(it.description)}</span>
                                 </div>
-                                {isConflict && (
-                                  <ConflictResolver
-                                    item={it}
-                                    resolution={st.resolution}
-                                    busy={busy}
-                                    t={t}
-                                    onResolve={(r) => { setResolution(it.itemId, r) }}
-                                  />
-                                )}
                               </div>
                             );
                           })}
@@ -504,56 +485,6 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
             {t('common.close')}
           </Button>
         )}
-      </div>
-    </div>
-  );
-}
-
-/* ---------------------------------------------------------------- 冲突内联解决 */
-
-interface ConflictResolverProps {
-  item: SyncConfirmItem
-  resolution?: ConflictResolution
-  busy: boolean
-  t: TranslateNS<'config-manager-sync'>
-  onResolve: (r: ConflictResolution) => void
-}
-
-function ConflictResolver({ item, resolution, busy, t, onResolve }: ConflictResolverProps): ReactNode {
-  const conflict = item.conflict;
-  const options: { value: ConflictResolution; label: string }[] = [
-    { value: 'keepLocal', label: t('syncflow.conflictUseLocal') },
-    { value: 'useRemote', label: t('syncflow.conflictUseRemote') },
-  ];
-  return (
-    <div className={css.conflictItem}>
-      {/* 变更详情（与导入恢复向导一致：如插件「当前 1.1 vs 备份 1.6」） */}
-      {item.detail !== undefined && item.detail !== '' && (
-        /* 原来是 <pre> + .conflictDetail：overflow-wrap 在 pre 上无效（同 UI-01/F-05），
-           长 JSON 会横向溢出被裁 —— 改用普通块元素，脱敏同样在渲染前完成。 */
-        <div className={css.conflictDetail}>{redact(item.detail)}</div>
-      )}
-      {conflict?.diff !== undefined && (
-        <details className={css.conflictDetail}>
-          <summary>{t('syncflow.diff')}</summary>
-          {/* diff 保留 <pre>（对齐语义有价值），容器 .diffScroll 自带横向滚动，不会裁切 */}
-          <pre className={css.diffScroll}>{redact(conflict.diff)}</pre>
-        </details>
-      )}
-      {/* 与导入恢复向导 ConflictList 相同的两项单选（保留当前 / 使用备份） */}
-      <div className={css.conflictOptions}>
-        {options.map((opt) => (
-          <label key={opt.value} className={css.radioLabel}>
-            <input
-              type="radio"
-              name={`sync-conflict-${item.itemId}`}
-              checked={resolution === opt.value}
-              disabled={busy}
-              onChange={() => { onResolve(opt.value) }}
-            />
-            <span>{opt.label}</span>
-          </label>
-        ))}
       </div>
     </div>
   );

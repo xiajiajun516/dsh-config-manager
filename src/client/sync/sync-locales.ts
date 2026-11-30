@@ -182,10 +182,8 @@ export const zh = {
   'syncflow.useRemoteAll': '全部使用备份配置',
   'syncflow.bulkHint': '批量作用于上面 {n} 项',
   'syncflow.bulkErrorNote': '错误项需逐项处理',
-  'syncflow.conflictUseLocal': '保留当前',
-  'syncflow.conflictUseRemote': '使用备份',
-  'syncflow.conflictUnresolved': '冲突项 {itemId} 尚未选择解决方式（保留当前 / 使用备份）',
-  'syncflow.diff': '差异',
+  /* 2026-11-30：逐项的「保留当前 / 使用备份」单选与差异正文已从确认页移除（勾选即选择），
+     这四个键随之失效，一并删除；将来若重新展示冲突明细，文案与 redact 一起加回。 */
   'syncflow.importDone': '已导入 {n} 个分区',
   'syncflow.importFailed': '导入失败（已整体回滚）',
   'syncflow.importedSections': '已写入',
@@ -768,10 +766,8 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.useRemoteAll': 'Use all backup',
   'syncflow.bulkHint': 'Bulk actions apply to all rows above ({n})',
   'syncflow.bulkErrorNote': 'error items need individual handling',
-  'syncflow.conflictUseLocal': 'Keep current',
-  'syncflow.conflictUseRemote': 'Use backup',
-  'syncflow.conflictUnresolved': 'Conflict item {itemId} has no resolution yet (keep current / use backup)',
-  'syncflow.diff': 'Diff',
+  /* 2026-11-30: the per-item keep/use-backup radios and the diff body are gone from the
+     confirmation screen (the checkbox is the choice); these four keys retired with them. */
   'syncflow.importDone': 'Imported sections: {n}',
   'syncflow.importFailed': 'Import failed (rolled back)',
   'syncflow.importedSections': 'Written',
