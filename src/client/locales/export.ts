@@ -59,8 +59,6 @@ export const zh = {
   // —— 「插件与扩展」组内嵌的插件树（插件 → 清单条目 / 数据目录 / 大文件）——
   'picker.pluginRoot': '插件',
   'picker.pluginLeafPlugin': '插件清单条目',
-  'picker.pluginLeafConfig': '数据目录（配置）',
-  'picker.pluginLeafAssets': '大文件（壁纸 / 数据库）',
   'picker.pluginAreaUnread': '未读取',
   'picker.pluginAreaAbsent': '无内容',
   'picker.bucketPlugins': '插件分区的其他条目（补丁行 / pnpm-workspace.yaml）',
@@ -155,8 +153,6 @@ export const en: Record<keyof typeof zh, string> = {
   // —— Plugin tree embedded in the Extensions group (plugin → list entry / data dirs / large files) ——
   'picker.pluginRoot': 'Plugins',
   'picker.pluginLeafPlugin': 'Plugin list entry',
-  'picker.pluginLeafConfig': 'Data dir (config)',
-  'picker.pluginLeafAssets': 'Large files (wallpapers / databases)',
   'picker.pluginAreaUnread': 'Not read yet',
   'picker.pluginAreaAbsent': 'No content',
   'picker.bucketPlugins': 'Other entries of the plugins section (patch lines / pnpm-workspace.yaml)',

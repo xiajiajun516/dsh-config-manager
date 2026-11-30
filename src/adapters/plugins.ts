@@ -38,7 +38,7 @@ import type {
   ImportContext, PlanItem, PluginAreaRef, SectionPreview, SensitiveHit, ValidationResult,
 } from '../core/types.ts';
 import { BUILTIN_PLUGIN_DATA_SOURCES, areasForSection } from '../core/plugin-data-registry.ts';
-import type { PluginDataSource } from '../core/plugin-data-registry.ts';
+import type { PluginDataArea, PluginDataSource } from '../core/plugin-data-registry.ts';
 import { declaredProfileName, scanDeclaredDataSources } from './plugin-data-declared.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import { validateJsonSection } from './json-section.ts';
@@ -228,20 +228,36 @@ async function pluginDataSources(ctx: HostContext): Promise<readonly PluginDataS
  *
  * 只产出「注册表说它应该在哪儿」，不代表磁盘上真有 —— 界面必须把两者分开渲染。
  */
+function resolvedLabel(area: PluginDataArea): string | undefined {
+  // 内置来源给字典键（跟随界面语言），声明方给字面量（原样呈现）
+  if (area.label !== undefined) return area.label;
+  return area.labelKey !== undefined ? engineMsg(area.labelKey) : undefined;
+}
+
 async function relatedAreasOf(ctx: HostContext): Promise<Map<string, PluginAreaRef[]>> {
   const sources = await pluginDataSources(ctx);
+  const profile = declaredProfileName(ctx.profile);
   const map = new Map<string, PluginAreaRef[]>();
   for (const source of sources) {
-    const refs: PluginAreaRef[] = [];
-    for (const section of ['pluginData', 'pluginAssets'] as const) {
-      for (const entry of areasForSection([source], section)) {
-        refs.push({ section, relPath: entry.area.relPath, role: entry.area.role === 'assets' ? 'assets' : 'config' });
-      }
-    }
-    if (refs.length === 0) continue;
+    // 内置来源是「工具自己知道的位置」，不属于任何档案；自述声明才带来源（档案 + 包名）
+    const declared = source.id.startsWith('declared:');
     for (const pkg of source.packages) {
+      const refs: PluginAreaRef[] = [];
+      for (const section of ['pluginData', 'pluginAssets'] as const) {
+        for (const entry of areasForSection([source], section)) {
+          refs.push({
+            section,
+            root: entry.area.root,
+            relPath: entry.area.relPath,
+            role: entry.area.role === 'assets' ? 'assets' : 'config',
+            ...(resolvedLabel(entry.area) !== undefined ? { label: resolvedLabel(entry.area) } : {}),
+            ...(declared ? { source: { packageName: pkg, profile } } : {}),
+          });
+        }
+      }
+      if (refs.length === 0) continue;
       const cur = map.get(pkg);
-      if (cur === undefined) map.set(pkg, [...refs]);
+      if (cur === undefined) map.set(pkg, refs);
       else cur.push(...refs);
     }
   }

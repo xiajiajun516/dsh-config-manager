@@ -228,12 +228,27 @@ export interface ExportUnit {
   relatedAreas?: readonly PluginAreaRef[];
 }
 
+/** 声明来源：这条区域是被「哪个档案里安装的插件」声明出来的（内置来源没有这个字段）。 */
+export interface PluginSourceRef {
+  readonly packageName: string;
+  readonly profile: string;
+}
+
 /** 插件数据区域引用（pluginData / pluginAssets；只读展示用，不参与勾选契约）。 */
 export interface PluginAreaRef {
   section: 'pluginData' | 'pluginAssets';
+  /** 区域所在的根（缺省按 osHome）：dshHome 区域的单元 id 必须带 `@$` 前缀，否则树里恒判 absent */
+  root?: 'osHome' | 'dshHome';
   /** home 相对 POSIX 路径 —— 就是该分区单元的 id 后缀（\`pluginData:.mnemon/runtime\` 的末段） */
   relPath: string;
   role: 'config' | 'assets';
+  /** 声明方给的显示名（缺省 = 没写）。展示用，绝不参与勾选/导出契约。 */
+  label?: string;
+  /**
+   * 这条区域来自哪份「已安装插件」的声明（档案名 + 包名）。**展示用**：数据本身在系统主目录、
+   * 与档案无关，换档案后同一份数据仍在这里；界面必须说清它属于哪个档案，别让用户以为当前档案在用它。
+   */
+  source?: PluginSourceRef;
 }
 
 export interface ValidationResult {

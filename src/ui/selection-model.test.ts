@@ -996,6 +996,32 @@ test('按插件看：注册表说有、磁盘上没有 = absent；分区没读 =
   assert.deepEqual(pluginEntryUnreadSections(alpha), ['pluginAssets'])
 })
 
+test('按插件看：区域显示名来自声明 label（缺省时只有 home 相对路径），搜索也命中显示名', () => {
+  const nodes = treeNodes()
+  nodes[0]!.units[0] = {
+    ...nodes[0]!.units[0]!,
+    relatedAreas: [
+      { section: 'pluginData', relPath: '.alpha/runtime', role: 'config', label: '运行设置',
+        source: { packageName: 'alpha', profile: 'web' } },
+      { section: 'pluginData', relPath: '.alpha/media', role: 'config' },
+    ],
+  }
+  const tree = pluginTree(nodes)
+  const alpha = tree.entries.find((e) => e.name === 'alpha')!
+  const areas = alpha.areas
+  assert.equal(areas[0]!.name, '运行设置', '显示名直出到叶子')
+  assert.equal(areas[0]!.label, '.alpha/runtime', 'label 仍是 home 相对路径：身份与文案分开')
+  assert.equal(areas[1]!.name, undefined, '没写 label 就不补文案（界面回落显示路径，不发明泛称）')
+  assert.deepEqual(areas.map((l) => l.unitId), ['pluginData:.alpha/runtime', 'pluginData:.alpha/media'],
+    '显示名不进单元 id')
+  assert.equal(filterPluginTree(tree, '运行设置').entries.length, 1, '搜索命中显示名')
+  assert.equal(filterPluginTree(tree, '.alpha/media').entries.length, 1, '搜索仍命中路径')
+  assert.equal(filterPluginTree(tree, '无关词').entries.length, 0)
+  assert.deepEqual(areas[0]!.source, { packageName: 'alpha', profile: 'web' },
+    '声明来源（档案 + 包名）随叶子上行：界面要能说清这份数据是哪个档案装的插件声明的')
+  assert.equal(areas[1]!.source, undefined, '内置来源没有 source，界面上不编一个档案名')
+})
+
 test('按插件看不猜归属：只有 pluginFiles（无包名信息）与补丁行进桶；遗留数据不单列（用户要求不看）', () => {
   const tree = pluginTree(treeNodes())
   const bySection = new Map(tree.buckets.map((b) => [b.section, b]))

@@ -159,12 +159,18 @@ test('plugins：「按插件看」的树骨架 —— 单元带上它声明的�
   const adapter = new PluginsAdapter();
 
   const previewed = await adapter.preview(ctx, { includeSecrets: false });
-  assert.deepEqual(previewed.items.find((u) => u.id === 'plugin:dsh-mnemon')?.relatedAreas, [
-    { section: 'pluginData', relPath: '.mnemon/runtime', role: 'config' },
-    { section: 'pluginAssets', relPath: '.mnemon/data', role: 'assets' },
-    { section: 'pluginAssets', relPath: '.mnemon/documents', role: 'assets' },
-    { section: 'pluginAssets', relPath: '.mnemon/skills', role: 'assets' },
+  const mnemon = previewed.items.find((u) => u.id === 'plugin:dsh-mnemon')?.relatedAreas ?? [];
+  assert.deepEqual(mnemon.map((r) => [r.section, r.relPath, r.role]), [
+    ['pluginData', '.mnemon/runtime', 'config'],
+    ['pluginAssets', '.mnemon/data', 'assets'],
+    ['pluginAssets', '.mnemon/documents', 'assets'],
+    ['pluginAssets', '.mnemon/skills', 'assets'],
   ]);
+  // 每一条都要能回答「哪个根 + 叫什么名字」：dshHome 区域少了 root 会在树里恒判 absent
+  for (const ref of mnemon) {
+    assert.equal(ref.root, 'osHome');
+    assert.equal(typeof ref.label, 'string', '内置来源必须给出当前语言的显示名');
+  }
   const we = previewed.items.find((u) => u.id === 'plugin:dsh-plugin-wallpaper-engine')?.relatedAreas ?? [];
   assert.deepEqual(we.map((r) => r.relPath), ['.dsh-wallpaper-engine', '.dsh-wallpaper-engine/uploads'],
     'cache 区域可再生产物、不属于任何分区，绝不进树');

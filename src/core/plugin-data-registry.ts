@@ -61,6 +61,14 @@ export interface PluginDataArea {
   readonly relPath: string;
   readonly role: PluginDataRole;
   /**
+   * 声明方给的**显示名**（如「壁纸设置」「用户上传」）。只影响界面文案，绝不进单元 id、
+   * 不参与冲突判定、不落进包 —— 身份永远只有 `root + relPath`。
+   */
+  /** 界面语言可切换：内置来源给字典键（adapter 侧解析成当前语言），绝不把中文写进内核。 */
+  readonly labelKey?: string;
+  /** 声明方给的显示名（package.json 里的字面量，原样呈现：它的语言不可判定）。 */
+  readonly label?: string;
+  /**
    * 会整体搬走本区域的环境变量名（任一存在即跳过本区域并报码）。
    *
    * 必须把「祖先区域的环境变量」也列进来：wallpaper-engine 的 DSH_WE_DATA_DIR 搬走的是整个
@@ -113,6 +121,7 @@ export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
         root: 'osHome',
         relPath: '.dsh-wallpaper-engine',
         role: 'config',
+        labelKey: 'pluginAreaLabel.wallpaperSettings',
         envOverrides: ['DSH_WE_DATA_DIR'],
         // cache = 抽帧/转码/缩略图（可再生产物）；uploads 进 assets；bin 由插件管理（按需下载的运行时）
         excludeRel: ['cache', 'uploads', 'bin'],
@@ -121,12 +130,14 @@ export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
         root: 'osHome',
         relPath: '.dsh-wallpaper-engine/uploads',
         role: 'assets',
+        labelKey: 'pluginAreaLabel.wallpaperUploads',
         envOverrides: ['DSH_WE_DATA_DIR', 'DSH_WE_UPLOAD_DIR'],
       },
       {
         root: 'osHome',
         relPath: '.dsh-wallpaper-engine/cache',
         role: 'cache',
+        labelKey: 'pluginAreaLabel.wallpaperCache',
         envOverrides: ['DSH_WE_DATA_DIR', 'DSH_WE_CACHE_DIR'],
       },
     ],
@@ -137,13 +148,13 @@ export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
     packages: ['dsh-mnemon'],
     evidence: 'measured',
     areas: [
-      { root: 'osHome', relPath: '.mnemon/runtime', role: 'config', envOverrides: ['MNEMON_DATA_DIR'] },
-      { root: 'osHome', relPath: '.mnemon/data', role: 'assets', envOverrides: ['MNEMON_DATA_DIR'] },
-      { root: 'osHome', relPath: '.mnemon/documents', role: 'assets', envOverrides: ['MNEMON_DATA_DIR'] },
+      { root: 'osHome', relPath: '.mnemon/runtime', role: 'config', labelKey: 'pluginAreaLabel.mnemonRuntime', envOverrides: ['MNEMON_DATA_DIR'] },
+      { root: 'osHome', relPath: '.mnemon/data', role: 'assets', labelKey: 'pluginAreaLabel.mnemonData', envOverrides: ['MNEMON_DATA_DIR'] },
+      { root: 'osHome', relPath: '.mnemon/documents', role: 'assets', labelKey: 'pluginAreaLabel.mnemonDocuments', envOverrides: ['MNEMON_DATA_DIR'] },
       // 本机实测：skills/ledger.json 存已安装技能、草稿、评审与版本轨迹（suggestions/drafts/reviews/
       // versions/trajectories/installs），是用户资产；skills/market 只是官方市场清单缓存（可重建）⇒ 排除。
       {
-        root: 'osHome', relPath: '.mnemon/skills', role: 'assets',
+        root: 'osHome', relPath: '.mnemon/skills', role: 'assets', labelKey: 'pluginAreaLabel.mnemonSkills',
         envOverrides: ['MNEMON_DATA_DIR'], excludeRel: ['market'],
       },
     ],
@@ -156,7 +167,7 @@ export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
     packages: ['dsh-any-background'],
     evidence: 'documented',
     areas: [{
-      root: 'osHome', relPath: '.dsh/.dsh-any-background-data', role: 'assets',
+      root: 'osHome', relPath: '.dsh/.dsh-any-background-data', role: 'assets', labelKey: 'pluginAreaLabel.anyBackground',
       excludeRel: ['*.upload.tmp', '*.download.tmp'],
     }],
   },
@@ -165,7 +176,7 @@ export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
     id: 'opencode2dsh',
     packages: ['@opencode2dsh/dsh-plugin'],
     evidence: 'documented',
-    areas: [{ root: 'osHome', relPath: '.opencode2dsh', role: 'config' }],
+    areas: [{ root: 'osHome', relPath: '.opencode2dsh', role: 'config', labelKey: 'pluginAreaLabel.opencode2dsh' }],
   },
   {
     // DSH 宿主自己的 storages/：三个单文件是配置类状态；会话工程缓存是可再生产物（只报告不收录）。
@@ -174,11 +185,11 @@ export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
     packages: [],
     evidence: 'measured',
     areas: [
-      { root: 'dshHome', relPath: 'storages/schedule.json', role: 'config' },
-      { root: 'dshHome', relPath: 'storages/dsh_prompt.json', role: 'config' },
-      { root: 'dshHome', relPath: 'storages/deep-ptc-project-cards.json', role: 'config' },
-      { root: 'dshHome', relPath: 'storages/session_projcache.json', role: 'cache' },
-      { root: 'dshHome', relPath: 'storages/session_projcache', role: 'cache' },
+      { root: 'dshHome', relPath: 'storages/schedule.json', role: 'config', labelKey: 'pluginAreaLabel.storagesSchedule' },
+      { root: 'dshHome', relPath: 'storages/dsh_prompt.json', role: 'config', labelKey: 'pluginAreaLabel.storagesPrompt' },
+      { root: 'dshHome', relPath: 'storages/deep-ptc-project-cards.json', role: 'config', labelKey: 'pluginAreaLabel.storagesProjectCards' },
+      { root: 'dshHome', relPath: 'storages/session_projcache.json', role: 'cache', labelKey: 'pluginAreaLabel.storagesProjCache' },
+      { root: 'dshHome', relPath: 'storages/session_projcache', role: 'cache', labelKey: 'pluginAreaLabel.storagesProjCache' },
     ],
   },
   {
@@ -195,10 +206,11 @@ export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
         root: 'dshHome',
         relPath: 'bot',
         role: 'config',
+        labelKey: 'pluginAreaLabel.botWorkspace',
         envOverrides: ['DS_BOT_HOME'],
         excludeRel: ['logs', 'state.lock'],
       },
-      { root: 'dshHome', relPath: 'bot/chat-index.sqlite', role: 'cache' },
+      { root: 'dshHome', relPath: 'bot/chat-index.sqlite', role: 'cache', labelKey: 'pluginAreaLabel.botChatIndex' },
     ],
   },
 ];
@@ -677,6 +689,22 @@ function describeDeclaredPath(value: unknown): string {
   }
 }
 
+/** 显示名的长度上限（界面一行放得下；超出按非法处理，不截断也不丢区域） */
+const MAX_AREA_LABEL_CHARS = 40;
+
+/**
+ * 归一化声明方的显示名：**只影响文案**，所以形状不合就当成「没写」—— 不丢区域、不猜修正。
+ * 拒绝：非字符串 / 空白 / 含控制字符（换行会把界面撑破）/ 超过 40 字符。
+ */
+function normalizeAreaLabel(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  if (text === '' || text.length > MAX_AREA_LABEL_CHARS) return undefined;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(text)) return undefined;
+  return text;
+}
+
 /**
  * 解析一个已安装插件 package.json 里的自述声明（dsh.dataDirs），**逐区域**判定。
  *
@@ -704,7 +732,7 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
       dropped.push({ path: `(dataDirs[${index}])`, reason: 'not-an-object' });
       continue;
     }
-    const rec = item as { path?: unknown; role?: unknown; env?: unknown; exclude?: unknown };
+    const rec = item as { path?: unknown; role?: unknown; env?: unknown; exclude?: unknown; label?: unknown };
     // `@$` 是 dshHome 的保留前缀：自述声明一律相对 OS home，出现该前缀说明条目在试探编码空间，
     // 整条丢弃（不剥前缀、不猜根），避免与 dshHome 区域撞同一身份。
     if (typeof rec.path === 'string' && rec.path.trim().startsWith('@$')) {
@@ -725,10 +753,12 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
       ? rec.exclude.map((e) => normalizeHomeRel(e)).filter((e): e is string => e !== null)
       : [];
     // 自述声明一律相对 OS home（A 类）；$DSH_HOME 内的声明由 D2a 重叠消解处理，不在这里改 root。
+    const label = normalizeAreaLabel(rec.label);
     areas.push({
       root: 'osHome',
       relPath,
       role,
+      ...(label !== undefined ? { label } : {}),
       ...(envOverrides.length > 0 ? { envOverrides } : {}),
       ...(excludes.length > 0 ? { excludeRel: excludes } : {}),
     });

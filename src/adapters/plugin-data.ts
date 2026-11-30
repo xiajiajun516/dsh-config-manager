@@ -385,6 +385,13 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     let noHomeWarned = false;
     let sensitiveSkipped = 0;
     let sensitiveSample = '';
+    let overlapSkipped = 0;
+    const seen = new Set<string>();
+    const pushUnique = (ref: string): void => {
+      if (seen.has(ref)) { overlapSkipped += 1; return; }
+      seen.add(ref);
+      paths.push(ref);
+    };
     let unreadableAreas = 0;
     for (const w of await this.reservedWarnings(ctx)) warnings.push(w);
     for (const w of await this.storagesWarnings(ctx)) warnings.push(w);
@@ -417,7 +424,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
           continue;
         }
         const ref = encodeRootRef(area.root, rel);
-        if (ref !== null) paths.push(ref);
+        if (ref !== null) pushUnique(ref);
         continue;
       }
       let sub: RecursiveListing;
@@ -445,8 +452,13 @@ export class PluginDataAdapter extends FileCollectionAdapter {
           continue;
         }
         const ref = encodeRootRef(area.root, p);
-        if (ref !== null) paths.push(ref);
+        if (ref !== null) pushUnique(ref);
       }
+    }
+    // 同一份文件只能进包一次：父子区域重叠、两个来源声明同一路径时，包内重名条目会让
+    // 读侧直接拒收（zip.ts 的 duplicateEntryName），备份通道会静默自毁 —— 这里先收口并留痕。
+    if (overlapSkipped > 0) {
+      warnings.push(engineMsg('adapter.pluginDataAreaOverlap', { count: String(overlapSkipped) }));
     }
     if (sensitiveSkipped > 0) {
       warnings.push(engineMsg('adapter.pluginDataSensitiveSkipped', {

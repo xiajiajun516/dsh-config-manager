@@ -31,7 +31,7 @@ import {
   toggleUnit, toggleUnitGroup,
   unitChecked, visibleUnits,
   applyChildUnitParentCoupling, applySessionAttachmentCoupling, childUnitsOf, nestedChildUnitIds, sessionChildUnits,
-  type PluginLeafKind, type Selection, type SelectionSection, type SelectionUnit, type SessionParentChange,
+  type PluginTreeLeaf, type Selection, type SelectionSection, type SelectionUnit, type SessionParentChange,
   type SessionWorkspaceCouplingFocus,
 } from '../../ui/selection-model.ts'
 import type { ExportGroup } from '../../ui/types.ts'
@@ -316,10 +316,15 @@ export function ContentPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingChecks, tree, nodes, value])
 
-  /** 叶子的种类文案（模型不出文案；i18n 铁律）。 */
-  const leafKindText = (kind: PluginLeafKind): string => (
-    kind === 'plugin' ? t('picker.pluginLeafPlugin')
-      : kind === 'config' ? t('picker.pluginLeafConfig') : t('picker.pluginLeafAssets')
+  /** 叶子的悬停说明：声明了显示名时把 home 相对路径补在后面（否则路径就看不到了）。 */
+  const leafTitle = (leaf: PluginTreeLeaf): string => (
+    leaf.kind === 'plugin' || leaf.name === undefined
+      ? redact(leaf.label)
+      : redact(leaf.name) + ' · ' + redact(leaf.label)
+  )
+  // 声明来源只为说清「这份数据属于哪个档案」：内置来源没有，别在界面上编一个
+  const leafOrigin = (leaf: PluginTreeLeaf): string => (
+    leaf.source === undefined ? '' : ' · ' + redact(leaf.source.profile)
   )
   /**
    * 桶的标题文案（无法归属到具体插件的整块分区 —— 不猜归属的结果必须显式说出来）。
@@ -608,8 +613,11 @@ export function ContentPicker({
             <Collapse open={open} id={bodyId}>
               <div className={css.pickerChildren}>
               {entry.leaves.map((leaf) => {
-                const kindText = leafKindText(leaf.kind)
-                const leafName = leaf.kind === 'plugin' ? kindText : kindText + ' · ' + redact(leaf.label)
+                // 区域叶子只说「名称」：声明方给了 label 就用它，没给就只显示 home 相对路径。
+                // 不再套「数据目录（配置）/ 大文件」这类泛称 —— 它们不携带任何信息，还会盖掉路径。
+                const leafName = leaf.kind === 'plugin'
+                  ? t('picker.pluginLeafPlugin')
+                  : redact(leaf.name ?? leaf.label)
                 if (leaf.state !== 'present') {
                   // 不可勾的两态：还没读 / 读了但没有内容（如实说明，绝不产生幽灵勾选）。
                   // **不给按钮**：展开插件（或一级区块）就是读取入口 —— 与其它分区行的惰性语义一致。
@@ -617,7 +625,7 @@ export function ContentPicker({
                     <div key={leaf.unitId} className={css.pickerUnit + ' ' + css.pickerUnitNested}>
                       <span className={css.pickerChevronSpacer} aria-hidden="true" />
                       <span className={css.categoryItem}>
-                        <span className={css.pickerUnitName} title={redact(leaf.label)}>{leafName}</span>
+                        <span className={css.pickerUnitName} title={leafTitle(leaf) + leafOrigin(leaf)}>{leafName}</span>
                         <span className={css.pickerCount}>
                           {leaf.state === 'unread' ? t('picker.pluginAreaUnread') : t('picker.pluginAreaAbsent')}
                         </span>
@@ -634,7 +642,7 @@ export function ContentPicker({
                       onChange={(checked) => { commit(toggleUnit(value, nodes, leaf.unitId, checked)) }}
                       label={
                         <span className={css.categoryItem}>
-                          <span className={css.pickerUnitName} title={redact(leaf.label)}>{leafName}</span>
+                          <span className={css.pickerUnitName} title={leafTitle(leaf) + leafOrigin(leaf)}>{leafName}</span>
                           {leaf.detail !== undefined && <span className={css.pickerUnitDetail}>{redact(leaf.detail)}</span>}
                           {leaf.sizeBytes > 0 && <span className={css.sectionSize + ' ' + css.mono}>{formatBytes(leaf.sizeBytes)}</span>}
                         </span>

@@ -15,7 +15,8 @@
  * 单元 id 由宿主侧 ConfigAdapter.listUnits() 产出，与导入侧 PlanItem.id 同一命名空间。
  */
 import type { SectionId } from '../schema/types.ts'
-import type { ImportPlan, PlanItem, PlanItemKind, PluginAreaRef, Portability } from '../core/types.ts'
+import type { ImportPlan, PlanItem, PlanItemKind, PluginAreaRef, PluginSourceRef, Portability } from '../core/types.ts'
+import { areaKey } from '../core/plugin-data-registry.ts'
 import type { ExportGroup } from './types.ts'
 // 运行时依赖：会话 id 归一化（零依赖纯函数，客户端 bundle 可安全内联）
 import { projectKeyOf, sessionIdKey } from '../core/session-select.ts'
@@ -1286,6 +1287,10 @@ export interface PluginTreeLeaf {
   unitId: string
   /** 宿主直出文本：插件包名 / 区域 home 相对路径 */
   label: string
+  /** 区域声明方给的显示名（只有带 label 的声明才有；界面优先用它，缺省回落到 label） */
+  name?: string
+  /** 这条区域由「哪个档案里装的插件」声明（内置来源没有）：换档案后同一份数据仍在原处 */
+  source?: PluginSourceRef
   /** 单元副标题（版本等；只有已读到清单时才有） */
   detail?: string
   sizeBytes: number
@@ -1339,18 +1344,24 @@ const PLUGIN_UNIT_PREFIX = 'plugin:'
 
 /** 把一条区域引用投影成叶子（按该分区清单是否到货决定 present / unread / absent）。 */
 function areaLeaf(node: SelectionSection | undefined, ref: PluginAreaRef): PluginTreeLeaf {
-  const unitId = ref.section + ':' + ref.relPath
+  // 单元 id 必须与适配器一致：dshHome 区域带 `@$` 前缀，少了它树里永远显示「不在本机」
+  const unitId = ref.section + ':' + (areaKey(ref.root ?? 'osHome', ref.relPath) ?? ref.relPath)
   const kind: PluginLeafKind = ref.role === 'assets' ? 'assets' : 'config'
   const unit = node?.units.find((u) => u.id === unitId)
   if (unit === undefined) {
     // 分区清单没读到 → unread（展开时才去读）；读到了却没有这个单元 → absent（注册表说有、盘上没有）
     return {
-      kind, section: ref.section, unitId, label: ref.relPath, sizeBytes: 0,
+      kind, section: ref.section, unitId, label: ref.relPath,
+      ...(ref.label !== undefined ? { name: ref.label } : {}),
+      ...(ref.source !== undefined ? { source: ref.source } : {}),
+      sizeBytes: 0,
       state: node === undefined || node.unitsUnread === true ? 'unread' : 'absent',
     }
   }
   return {
     kind, section: ref.section, unitId, label: ref.relPath,
+    ...(ref.label !== undefined ? { name: ref.label } : {}),
+    ...(ref.source !== undefined ? { source: ref.source } : {}),
     ...(unit.detail !== undefined ? { detail: unit.detail } : {}),
     sizeBytes: unit.sizeBytes,
     state: 'present',
@@ -1407,7 +1418,10 @@ export function filterPluginTree(tree: PluginTree, query: string): PluginTree {
   if (q === '') return tree
   const hit = (text: string): boolean => text.toLowerCase().includes(q)
   const entries = tree.entries
-    .map((e) => (hit(e.name) ? e : { ...e, leaves: e.leaves.filter((l) => hit(l.label) || hit(l.detail ?? '')) }))
+    .map((e) => (hit(e.name) ? e : {
+      ...e,
+      leaves: e.leaves.filter((l) => hit(l.label) || hit(l.name ?? '') || hit(l.detail ?? '')),
+    }))
     .filter((e) => hit(e.name) || e.leaves.length > 0)
   const buckets = tree.buckets
     .map((b) => ({ ...b, units: b.units.filter((u) => hit(u.label) || hit(u.detail ?? '')) }))
