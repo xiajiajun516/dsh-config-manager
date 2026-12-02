@@ -110,6 +110,8 @@ test('diff：单侧改动算 both（可收敛），双方都改才算 conflict',
     readBaseline: async () => ({ baseline: manifestWith(baseline), local }),
     observeRemote: async () => ({ remote: REMOTE_OK(manifestWith(remote)), encrypted: false }),
   })
+  // F4：preview 必须先 observe（cache-miss 不得自读远端绕过安全门）。
+  await sources.diff!.observe(null)
   const entries = await sources.diff!.preview(null)
   const byPath = new Map(entries.map((row) => [row.path, row.class]))
   assert.equal(byPath.get('x.json'), 'both', '只有远端改过：不是冲突，必须能自动收敛')
@@ -122,6 +124,7 @@ test('diff：远端缺失不并进「无差异」，坏 hash 与重复路径点�
     readBaseline: async () => ({ baseline: null, local }),
     observeRemote: async () => ({ remote: { status: 'missing' }, encrypted: false }),
   })
+  await missing.diff!.observe(null)
   await assert.rejects(
     () => missing.diff!.preview(null),
     (error: unknown) => {
@@ -138,6 +141,7 @@ test('diff：远端缺失不并进「无差异」，坏 hash 与重复路径点�
       encrypted: false,
     }),
   })
+  await badHash.diff!.observe(null)
   await assert.rejects(
     () => badHash.diff!.preview(null),
     (error: unknown) => {
@@ -151,12 +155,72 @@ test('diff：远端缺失不并进「无差异」，坏 hash 与重复路径点�
     readBaseline: async () => ({ baseline: null, local: [entry('a.json', 1), entry('a.json', 2)] }),
     observeRemote: async () => ({ remote: REMOTE_OK(manifestWith([])), encrypted: false }),
   })
+  await duplicated.diff!.observe(null)
   await assert.rejects(
     () => duplicated.diff!.preview(null),
     (error: unknown) => {
       expectSourceErrorCode(error, 'diff-duplicate-path')
       return true
     },
+  )
+})
+
+test('diff（F4）：cache-miss 的 preview 必须先 observe，绝不自读远端', async () => {
+  let reads = 0
+  const sources = createSyncV2Sources({
+    readBaseline: async () => {
+      reads += 1
+      return { baseline: null, local: [entry('a.json', 1)] }
+    },
+    observeRemote: async () => {
+      reads += 1
+      return { remote: REMOTE_OK(manifestWith([])), encrypted: false }
+    },
+  })
+  await assert.rejects(
+    () => sources.diff!.preview(null),
+    (error: unknown) => {
+      expectSourceErrorCode(error, 'diff-undetermined')
+      assert.match((error as SyncV2SourceError).message, /before observe/, '错误必须点名「没 observe」')
+      return true
+    },
+    'F4：绕过 observe 的 preview 必须拒，而不是自己读一遍远端（那会跳过安全门）',
+  )
+  assert.equal(reads, 0, 'F4：被拒的 preview 一次读入器都不许调')
+})
+
+test('diff（F8）：manifest.objects 坏形状报带码错误，不静默当成没有对象', async () => {
+  const broken = manifestWith([]) as ManifestV2 & { objects: unknown }
+  Object.defineProperty(broken, 'objects', { value: ['not-a-map'], enumerable: true })
+  const sources = createSyncV2Sources({
+    readBaseline: async () => ({ baseline: null, local: [entry('a.json', 1)] }),
+    observeRemote: async () => ({ remote: REMOTE_OK(broken as ManifestV2), encrypted: false }),
+  })
+  await sources.diff!.observe(null)
+  await assert.rejects(
+    () => sources.diff!.preview(null),
+    (error: unknown) => {
+      expectSourceErrorCode(error, 'diff-undetermined')
+      assert.match((error as SyncV2SourceError).message, /objects/, '错误必须说清坏的是 objects')
+      return true
+    },
+    'F8：objects 为数组时不得 Object.values 出一堆垃圾算成「远端有对象」',
+  )
+
+  const absent = manifestWith([])
+  Object.defineProperty(absent, 'objects', { value: undefined, enumerable: true })
+  const missingMap = createSyncV2Sources({
+    readBaseline: async () => ({ baseline: null, local: [] }),
+    observeRemote: async () => ({ remote: REMOTE_OK(absent), encrypted: false }),
+  })
+  await missingMap.diff!.observe(null)
+  await assert.rejects(
+    () => missingMap.diff!.preview(null),
+    (error: unknown) => {
+      expectSourceErrorCode(error, 'diff-undetermined')
+      return true
+    },
+    'F8：objects 缺失必须是带码错误，不是 TypeError',
   )
 })
 
@@ -317,6 +381,56 @@ test('versions：resolve 为 false 报 not-found，restore 返回别的版本即
   )
 })
 
+test('versions（F1）：restore 带写前条件，当前 hash 不符即拒写，绝不静默覆盖', async () => {
+  const writes: string[] = []
+  const sources = createSyncV2Sources({
+    resolveVersion: async () => true,
+    restoreVersion: async (path, hash) => {
+      writes.push(path + '@' + hash)
+      return { path, hash, action: 'restored', safetyCopy: null }
+    },
+    withMutationGate: async (_op, run) => run(),
+    readCurrentHashes: async () => ({ 'a.json': hashOf(2) }),
+  })
+
+  const ok = await sources.versions!.restore('a.json', hashOf(1), { current: hashOf(2) })
+  assert.equal(ok.action, 'restored', '条件成立时正常恢复')
+
+  await assert.rejects(
+    () => sources.versions!.restore('a.json', hashOf(1), { current: hashOf(3) }),
+    (error: unknown) => {
+      expectSourceErrorCode(error, 'version-precondition-failed')
+      return true
+    },
+    'F1：预览之后本机又改过（hash 不符）⇒ 拒写，不覆盖别人的改动',
+  )
+  await assert.rejects(
+    () => sources.versions!.restore('a.json', hashOf(1), { current: null }),
+    (error: unknown) => {
+      expectSourceErrorCode(error, 'version-precondition-failed')
+      return true
+    },
+    'F1：null = 要求当前不存在（撤销删除时重建），存在即拒',
+  )
+  assert.deepEqual(writes, ['a.json@' + hashOf(1)], 'F1：只有条件成立那一次真的落到 restoreVersion')
+
+  const blind = createSyncV2Sources({
+    resolveVersion: async () => true,
+    restoreVersion: async (path, hash) => ({ path, hash, action: 'restored', safetyCopy: null }),
+    withMutationGate: async (_op, run) => run(),
+    // 没有当前 hash 读入器 ⇒ 验不了条件
+  })
+  await assert.rejects(
+    () => blind.versions!.restore('a.json', hashOf(1), { current: null }),
+    (error: unknown) => {
+      expectSourceErrorCode(error, 'version-precondition-failed')
+      assert.match((error as SyncV2SourceError).message, /no current-hash reader/)
+      return true
+    },
+    'F1：验不了条件也必须拒写（fail-closed），不是「当作条件通过」',
+  )
+})
+
 /* -------------------------------------------------------------- 撤销 */
 
 function record(seq: number, path: string, before: number | null, after: number | null): ChangeRecord {
@@ -340,7 +454,7 @@ test('undo：真实账本 → restores 带字节、新建走 deletions、moved-o
     readCurrentHashes: async () => ({
       'a/modified.json': hashOf(2),
       'a/created.json': hashOf(3),
-      // a/removed.json 已经不在本机 ⇒ 撤销无法「恢复删除」，只能 skipped missing
+      // a/removed.json 的内容已不在本机 ⇒ 重建缺少字节，只能 skipped not-recreatable
       'a/moved-on.json': hashOf(99),
     }),
     readObjectBytes: async (path, hash) => (path === 'a/modified.json' ? bytesOf(1) : null),
@@ -358,10 +472,37 @@ test('undo：真实账本 → restores 带字节、新建走 deletions、moved-o
     plan!.skipped,
     [
       { path: 'a/moved-on.json', reason: 'moved-on' },
-      { path: 'a/removed.json', reason: 'missing' },
+      // F2：删除型事务现在走 if-none-exists 重建路径；这一版内容已不在本地 ⇒ 撤不了。
+      // 用 not-recreatable，不拿 missing（那会被读成「文件丢了」）。
+      { path: 'a/removed.json', reason: 'not-recreatable' },
     ],
-    '被后续改动过的进 moved-on，本机已无该对象的进 missing（按 path 升序）',
+    '被后续改动过的进 moved-on，重建不出内容的进 not-recreatable（按 path 升序）',
   )
+})
+
+test('undo（F2）：删除型事务可重建 —— expectedCurrentHash 为 null，内容在就给可执行 restore', async () => {
+  const sources = createSyncV2Sources({
+    readChangeRecords: async () => [record(1, 'a/removed.json', 4, null)],
+    readCurrentHashes: async () => ({}),
+    readObjectBytes: async (path, hash) => (hash === hashOf(4) ? bytesOf(4) : null),
+  })
+  const plan = await sources.undo!.plan('tx-1')
+  assert.deepEqual(plan!.skipped, [], '内容可读就该撤得了，不得进 skipped')
+  assert.deepEqual(
+    plan!.restores.map((row) => [row.path, row.expectedCurrentHash, [...(row.bytes ?? [])]]),
+    [['a/removed.json', null, [4, 4, 4]]],
+    'F2：重建的写前条件是 if-none-exists（null），绝不拿编出来的 hash 无条件写',
+  )
+
+  const raced = createSyncV2Sources({
+    readChangeRecords: async () => [record(1, 'a/removed.json', 4, null)],
+    // 预览之后该位置又长出别的内容 ⇒ 条件不成立，不覆盖。
+    readCurrentHashes: async () => ({ 'a/removed.json': hashOf(9) }),
+    readObjectBytes: async () => bytesOf(4),
+  })
+  const racedPlan = await raced.undo!.plan('tx-1')
+  assert.deepEqual(racedPlan!.restores, [], '当前已存在别的对象时不许重建')
+  assert.deepEqual(racedPlan!.skipped, [{ path: 'a/removed.json', reason: 'moved-on' }])
 })
 
 test('undo：同一路径多次写取最早 before / 最晚 after', async () => {
@@ -376,18 +517,25 @@ test('undo：同一路径多次写取最早 before / 最晚 after', async () => 
   assert.deepEqual([...(plan!.restores[0]!.bytes ?? [])], [1, 1, 1], '恢复目标是该 tx 之前的版本（最早一条的 before）')
 })
 
-test('undo：账本缺 afterHash 抛错，空账本 → null（端口报 not-found）', async () => {
+test('undo（F3）：坏 record 只让它自己进 skipped conflict，同 tx 其它路径照常可撤', async () => {
   const broken = createSyncV2Sources({
-    readChangeRecords: async () => [{ seq: 1, txId: 'tx-1', at: '2026-12-02T00:00:00.000Z', path: 'a.json', source: 'local' }],
-    readCurrentHashes: async () => ({}),
-    readObjectBytes: async () => null,
+    readChangeRecords: async () => [
+      { seq: 1, txId: 'tx-1', at: '2026-12-02T00:00:00.000Z', path: 'a.json', source: 'local' },
+      record(2, 'b.json', 1, 2),
+    ],
+    readCurrentHashes: async () => ({ 'b.json': hashOf(2) }),
+    readObjectBytes: async () => bytesOf(1),
   })
-  await assert.rejects(
-    () => broken.undo!.plan('tx-1'),
-    (error: unknown) => {
-      expectSourceErrorCode(error, 'undo-ledger-invalid')
-      return true
-    },
+  const plan = await broken.undo!.plan('tx-1')
+  assert.deepEqual(
+    plan!.skipped,
+    [{ path: 'a.json', reason: 'conflict' }],
+    'F3：坏 record 是「这一条说不清」，不是整本账本报废（更不是 missing）',
+  )
+  assert.deepEqual(
+    plan!.restores.map((row) => row.path),
+    ['b.json'],
+    'F3：一条坏记录不得连带吞掉同 tx 里可撤销的路径',
   )
 
   const engine = createSyncV2Engine({
@@ -428,19 +576,23 @@ test('装配：空输入不产出任何源，端口逐个报 capability-missing'
   }
 })
 
-test('装配：只给一半读入器时只有对应的源出现', async () => {
+test('装配：只给 resolveVersion 时 versions 源仍在（F9：读侧不被写门拦），restore 报 version-restore-unavailable', async () => {
   const bundle = createSyncV2Sources({
     readDeviceRecords: async () => [],
     countActiveDevices: async () => 0,
-    // 故意只给 resolveVersion、不给 restoreVersion / 门：恢复是写路径，缺门即整源不产出。
+    // 只给 resolveVersion、不给 restoreVersion / 门：读得到就得能读，写不得开无门通道。
     resolveVersion: async () => true,
   })
-  assert.deepEqual(Object.keys(bundle).sort(), ['devices'], '不完整的 versions 不得半残出现')
+  assert.deepEqual(Object.keys(bundle).sort(), ['devices', 'versions'], 'F9：resolve 独立于写门')
 
   const engine = createSyncV2Engine({ queue, ...bundle })
   assert.deepEqual(await engine.listDevices(), [], '有源的可以正常读（空是真实计数）')
   await assert.rejects(() => engine.restoreVersion('a.json', hashOf(1)), (error: unknown) => {
-    assert.equal((error as SyncV2EngineError).code, 'capability-missing')
+    // 源在，但写能力不在：不是 capability-missing（那是「整个源没有」）。端口把源错误包成
+    // `restore-aborted`，具体的 `version-restore-unavailable` 必须留在消息里可诊断。
+    assert.ok(error instanceof SyncV2EngineError, '端口必须给结构化错误')
+    assert.equal(error.code, 'restore-aborted')
+    assert.match(error.message, /version-restore-unavailable/, '具体原因不得被吞掉')
     return true
   })
 })

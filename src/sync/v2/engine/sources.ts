@@ -58,6 +58,8 @@ export type SyncV2SourceErrorCode =
   | 'device-record-invalid'
   | 'conflict-record-invalid'
   | 'version-record-invalid'
+  | 'version-precondition-failed'
+  | 'version-restore-unavailable'
   | 'undo-ledger-invalid';
 
 /** 适配层的显式失败：带码 + ASCII 细节，调用方不必解析 message。 */
@@ -147,7 +149,7 @@ export interface SyncV2SourceBundle {
   readonly diff?: SyncV2DiffSource;
   readonly devices?: SyncV2DeviceSource;
   readonly conflicts?: SyncV2ConflictSource;
-  readonly versions?: SyncV2VersionSource;
+  readonly versions?: SyncV2VersionSourceWithPrecondition;
   readonly undo?: SyncV2UndoSource;
 }
 
@@ -228,9 +230,19 @@ function indexObjects(
   return out;
 }
 
+/**
+ * manifest → 对象条目（**带码校验**，绝不把坏形状当成「没有对象」）。
+ *
+ * `Object.values(undefined)` 会抛 TypeError —— 那不是可诊断的失败；而 `objects` 是数组/字符串时
+ * `Object.values` 会交出一堆非条目。两种都必须在读入这一层变成带码错误（F8）。
+ */
 function manifestObjects(manifest: ManifestV2 | null): readonly ObjectEntry[] {
   if (manifest === null) return [];
-  return Object.values(manifest.objects);
+  const objects: unknown = manifest.objects;
+  if (typeof objects !== 'object' || objects === null || Array.isArray(objects)) {
+    throw new SyncV2SourceError('diff-undetermined', 'manifest.objects is not a path-keyed map');
+  }
+  return Object.values(objects) as readonly ObjectEntry[];
 }
 
 /**
@@ -275,16 +287,30 @@ export function computeDiffEntries(input: {
  * 撤销：账本 → 可执行 UndoPlan
  * ════════════════════════════════════════════════════════════════ */
 
-/** 同一路径在一个 tx 内被写多次时，撤销只回滚到**最早一条的 before**、校验**最晚一条的 after**。 */
-function collapseByPath(records: readonly ChangeRecord[]): Map<ObjectPath, { before?: ContentHash; after?: ContentHash; firstSeq: number; lastSeq: number }> {
-  const out = new Map<ObjectPath, { before?: ContentHash; after?: ContentHash; firstSeq: number; lastSeq: number }>();
+/**
+ * 同一路径在一个 tx 内被写多次时，撤销只回滚到**最早一条的 before**、校验**最晚一条的 after**。
+ *
+ * 坏 record（既无 `beforeHash` 也无 `afterHash`）不再让整份账本不可用：它按路径记进
+ * `conflicted`，由 `buildUndoPlan` 单独进 `skipped: 'conflict'`（F3）—— 一条坏记录不该
+ * 让同 tx 里其它可撤销的路径一起消失。
+ */
+function collapseByPath(records: readonly ChangeRecord[]): {
+  readonly facts: Map<ObjectPath, { before?: ContentHash; after?: ContentHash; firstSeq: number; lastSeq: number }>;
+  readonly conflicted: Set<ObjectPath>;
+} {
+  const facts = new Map<ObjectPath, { before?: ContentHash; after?: ContentHash; firstSeq: number; lastSeq: number }>();
+  const conflicted = new Set<ObjectPath>();
   for (const record of records) {
     if (typeof record.path !== 'string' || record.path === '') {
       throw new SyncV2SourceError('undo-ledger-invalid', 'change record without path');
     }
-    const current = out.get(record.path);
+    if (record.beforeHash === undefined && record.afterHash === undefined) {
+      conflicted.add(record.path);
+      continue;
+    }
+    const current = facts.get(record.path);
     if (current === undefined) {
-      out.set(record.path, {
+      facts.set(record.path, {
         ...(record.beforeHash === undefined ? {} : { before: record.beforeHash }),
         ...(record.afterHash === undefined ? {} : { after: record.afterHash }),
         firstSeq: record.seq,
@@ -303,21 +329,23 @@ function collapseByPath(records: readonly ChangeRecord[]): Map<ObjectPath, { bef
       else current.after = record.afterHash;
     }
   }
-  return out;
+  return { facts, conflicted };
 }
 
-/** 撤销一条路径时的判定（`moved-on` / `missing` 是契约里 `skipped` 的两个合法原因）。 */
+/** 撤销一条路径时的判定。 */
 export type UndoPathDecision =
   | { readonly kind: 'restore'; readonly path: ObjectPath; readonly expectedCurrentHash: ContentHash; readonly targetHash: ContentHash }
+  /** 重建一个被该 tx 删除的对象：契约里用 `expectedCurrentHash: null`（if-none-exists）表达。 */
+  | { readonly kind: 'recreate'; readonly path: ObjectPath; readonly targetHash: ContentHash }
   | { readonly kind: 'delete'; readonly path: ObjectPath; readonly expectedCurrentHash: ContentHash }
-  | { readonly kind: 'skip'; readonly path: ObjectPath; readonly reason: 'moved-on' | 'missing' };
+  | { readonly kind: 'skip'; readonly path: ObjectPath; readonly reason: 'moved-on' | 'missing' | 'not-recreatable' };
 
 /**
  * 单路径撤销判定（纯函数，无 IO）。
  *
  * 硬规则（契约 `UndoPlan` 注释）：当前 hash 必须仍等于该 tx 的 `afterHash`，否则不撤销。
- * `conflict` 这一档本函数**不产出**：它表示「账本自己说两边都改过」，而账本是单写者的，
- * 出现即数据损坏 —— 由 `undo-ledger-invalid` 抛错，绝不悄悄塞进 skipped 让用户以为只是没撤。
+ * 删除型事务（只有 `beforeHash`）走 `recreate`：写前条件写作 `expectedCurrentHash: null`，
+ * 即「要求该路径当前不存在」—— 该位置已经又长出别的内容时不覆盖，进 `moved-on`（F2）。
  */
 export function decideUndoPath(
   path: ObjectPath,
@@ -329,11 +357,9 @@ export function decideUndoPath(
     if (before === undefined) {
       throw new SyncV2SourceError('undo-ledger-invalid', `${path} has neither beforeHash nor afterHash`);
     }
-    // 该 tx 是**删除**（`ChangeRecord.source === 'delete'`，无 afterHash）。
-    // `UndoPlan` 的两张可执行表都以「当前 hash 必须等于 expectedCurrentHash」做写前条件，
-    // 而「当前不存在」没有任何 hash 能表达 ⇒ 契约里装不下「重建一个被删对象」。
-    // 于是诚实的答案是 skipped：不拿一个编出来的 hash 去无条件写（那会绕过条件写纪律）。
-    return { kind: 'skip', path, reason: currentHash === undefined ? 'missing' : 'moved-on' };
+    // 该 tx 是**删除**（`ChangeRecord.source === 'delete'`，无 afterHash），撤销 = 重建。
+    if (currentHash !== undefined) return { kind: 'skip', path, reason: 'moved-on' };
+    return { kind: 'recreate', path, targetHash: before };
   }
   if (currentHash === undefined) {
     return { kind: 'skip', path, reason: 'missing' };
@@ -351,8 +377,10 @@ export function decideUndoPath(
 /**
  * 账本 + 当前 hash + 内容读入器 → `UndoPlan`。
  *
- * `restores[].bytes` 缺失 = 内容已不在本地（例如被 GC），该路径进 `skipped: 'missing'`：
+ * `restores[].bytes` 缺失 = 内容已不在本地（例如被 GC），该路径进 `skipped`：
  * 给一个没有字节的 restore 是假的可执行面，界面上的「撤销」会变成静默失败。
+ * 原因按语义分开：普通回滚缺字节 = `missing`（目标内容不在本地）；重建缺字节 = `not-recreatable`
+ * （这一版本身没了，撤不了 —— 不是「文件丢了」）。
  */
 export async function buildUndoPlan(input: {
   readonly txId: string;
@@ -364,9 +392,14 @@ export async function buildUndoPlan(input: {
 
   const collapsed = collapseByPath(input.records);
   const plan: UndoPlan = { txId: input.txId, restores: [], deletions: [], skipped: [] };
+  const paths = [...new Set([...collapsed.facts.keys(), ...collapsed.conflicted])].sort();
 
-  for (const path of [...collapsed.keys()].sort()) {
-    const facts = collapsed.get(path) as { before?: ContentHash; after?: ContentHash };
+  for (const path of paths) {
+    if (collapsed.conflicted.has(path)) {
+      plan.skipped.push({ path, reason: 'conflict' });
+      continue;
+    }
+    const facts = collapsed.facts.get(path) as { before?: ContentHash; after?: ContentHash };
     const decision = decideUndoPath(path, facts, input.currentHashes[path]);
     if (decision.kind === 'skip') {
       plan.skipped.push({ path, reason: decision.reason });
@@ -378,12 +411,12 @@ export async function buildUndoPlan(input: {
     }
     const bytes = await input.readObjectBytes(path, decision.targetHash);
     if (bytes === null) {
-      plan.skipped.push({ path, reason: 'missing' });
+      plan.skipped.push({ path, reason: decision.kind === 'recreate' ? 'not-recreatable' : 'missing' });
       continue;
     }
     plan.restores.push({
       path,
-      expectedCurrentHash: decision.expectedCurrentHash,
+      expectedCurrentHash: decision.kind === 'recreate' ? null : decision.expectedCurrentHash,
       bytes,
     });
   }
@@ -520,20 +553,26 @@ function buildDiffSource(input: SyncV2SourcesInput): SyncV2DiffSource | undefine
 
     async preview(groupId) {
       const cached = observed.get(keyOf(groupId));
-      const entry = cached ?? { facts: await readBaseline(), remote: await observeRemote(groupId) };
-      if (cached === undefined) observed.set(keyOf(groupId), entry);
-      if (entry.remote.remote.status !== 'ok') {
+      if (cached === undefined) {
+        // F4：cache-miss **不得**自读远端。自读只看得懂 `status`，会把安全门（骤降/加密）整段
+        // 绕过去 —— 端口是 `observe` → 安全门 → `preview`，任何直接调 preview 的路径都必须先 observe。
+        throw new SyncV2SourceError(
+          'diff-undetermined',
+          `preview(${keyOf(groupId)}) called before observe`,
+        );
+      }
+      if (cached.remote.remote.status !== 'ok') {
         // `missing` / `corrupt` 不是「没有差异」：安全门已经在端口侧拦过一次，这里是第二道，
         // 防止有人绕开端口直接调 preview 时把「远端读不出」算成「没有远端对象」。
         throw new SyncV2SourceError(
           'diff-undetermined',
-          `remote status is ${entry.remote.remote.status}`,
+          `remote status is ${cached.remote.remote.status}`,
         );
       }
       return computeDiffEntries({
-        local: entry.facts.local,
-        remote: manifestObjects(entry.remote.remote.manifest),
-        baseline: entry.facts.baseline === null ? null : manifestObjects(entry.facts.baseline),
+        local: cached.facts.local,
+        remote: manifestObjects(cached.remote.remote.manifest),
+        baseline: cached.facts.baseline === null ? null : manifestObjects(cached.facts.baseline),
       });
     },
   };
@@ -572,12 +611,25 @@ function buildConflictSource(input: SyncV2SourcesInput): SyncV2ConflictSource | 
   };
 }
 
-function buildVersionSource(input: SyncV2SourcesInput): SyncV2VersionSource | undefined {
-  const { resolveVersion, restoreVersion, withMutationGate } = input;
-  // 恢复是写路径：没有门就没有 versions 源。少一个能力可以接受，开一条没门的写路径不行。
-  if (resolveVersion === undefined || restoreVersion === undefined || withMutationGate === undefined) {
-    return undefined;
-  }
+/**
+ * 版本源 + 撤销写前条件（F1）。
+ *
+ * 端口 `SyncV2VersionSource.restore(path, hash)` 是冻结的两参签名；第三参是**可选扩展**，
+ * 因此本类型仍可赋给端口（多一个可选参数不影响可赋值性），而撤销执行器能带着条件调用。
+ */
+export type SyncV2VersionSourceWithPrecondition = Omit<SyncV2VersionSource, 'restore'> & {
+  restore(
+    path: ObjectPath,
+    hash: ContentHash,
+    expected?: { readonly current: ContentHash | null },
+  ): Promise<SyncV2RestoreResult>;
+};
+
+function buildVersionSource(input: SyncV2SourcesInput): SyncV2VersionSourceWithPrecondition | undefined {
+  const { resolveVersion, restoreVersion, withMutationGate, readCurrentHashes } = input;
+  // F9：**读侧不该被写门拦**。只要有 `resolveVersion` 就有 versions 源；缺门/缺恢复器时
+  // `restore` 自己报 `version-restore-unavailable`，而不是让整个能力凭空消失。
+  if (resolveVersion === undefined) return undefined;
 
   return {
     async resolve(path, hash) {
@@ -587,8 +639,36 @@ function buildVersionSource(input: SyncV2SourcesInput): SyncV2VersionSource | un
       }
       return known;
     },
-    async restore(path, hash) {
+    /**
+     * 恢复某一版。第三参是可选的写前条件（F1）：`expected.current === null` 表示
+     * 「要求该路径当前不存在」（撤销一次删除时重建对象），否则要求当前 hash 精确等于它。
+     * 条件不满足即拒写 —— 绝不静默覆盖预览之后才发生的本机改动。
+     */
+    async restore(path, hash, expected) {
+      if (restoreVersion === undefined || withMutationGate === undefined) {
+        throw new SyncV2SourceError(
+          'version-restore-unavailable',
+          'restore requires restoreVersion and withMutationGate',
+        );
+      }
       return withMutationGate('sync-v2-restore-version', async () => {
+        if (expected !== undefined) {
+          if (readCurrentHashes === undefined) {
+            // 验不了条件就不写：这是 fail-closed，不是「条件通不过」。
+            throw new SyncV2SourceError(
+              'version-precondition-failed',
+              `cannot verify precondition for ${path}: no current-hash reader`,
+            );
+          }
+          const currentHashes = await readCurrentHashes();
+          const current = currentHashes[path] ?? null;
+          if (current !== expected.current) {
+            throw new SyncV2SourceError(
+              'version-precondition-failed',
+              `${path} expected ${expected.current ?? 'absent'}, found ${current ?? 'absent'}`,
+            );
+          }
+        }
         const result = await restoreVersion(path, hash);
         if (result.path !== path || result.hash !== hash) {
           // 恢复到了别的版本 = 比失败更坏：用户以为撤回了这一版。宁可抛。
