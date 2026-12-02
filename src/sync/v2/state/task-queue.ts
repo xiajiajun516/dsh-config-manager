@@ -30,7 +30,7 @@ import path from 'node:path';
 
 import { atomicWriteFile } from '../../../utils/atomic-write.ts';
 import { isENOENT } from '../../../utils/guards.ts';
-import type { SyncPhase, SyncTask, TaskQueue } from '../../contracts.ts';
+import type { SyncPhase, SyncTask, TaskQueue } from '../contracts.ts';
 
 /** 快照文件 schema 标识（与 v1 的 `dsh-sync-state` 区分，避免误读）。 */
 export const TASK_SNAPSHOT_SCHEMA = 'dsh-sync-tasks';

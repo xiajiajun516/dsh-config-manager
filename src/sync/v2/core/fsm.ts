@@ -154,7 +154,7 @@ export function startsNewRun(from: SyncPhase, to: SyncPhase): boolean {
  * 生成一次转移的执行计划（非法即抛）。
  *
  * `startsNewRun=true` 时，`resetFields` 给出必须清空的字段：上一轮的 `progress`（假百分比）
- * 与 `error`（旧失败原因）不得带进新任务——UI 只渲染持久化进度，带旧值就是假状态（R2）。
+ * 与 `error`（旧失败原因）不得带进新任务——UI 只渲染持久化进度，带旧值就是假状态。
  */
 export function planTransition(from: SyncPhase, to: SyncPhase): PhasePlan {
   assertTransition(from, to);
