@@ -47,6 +47,10 @@ function toReason(code: SealedErrorCode): SealedIntegrityReason {
       return 'aad-mismatch';
     case 'unsupported-format':
       return 'unsupported-format';
+    case 'object-too-large':
+      // 完整性复核遇到超限对象：它不能被按现有方式校验，归 malformed（非 ok），
+      // 不能因为「太大」就当作通过。
+      return 'malformed';
     default:
       return 'malformed';
   }

@@ -20,7 +20,7 @@
  * **不提供任何写回 v1 的函数**。v1 清单里没有逐对象 hash，因此无法从它推出 v2 的 `objects`；
  * 迁移必须重新扫描本机内容（由 WS-A 的扫描阶段完成），本文件不编造对象条目。
  */
-import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts';
+import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION, SYNC_V2_MAX_OBJECT_BYTES } from '../contracts.ts';
 import type { ContentHash, ManifestV2, ObjectEntry, ObjectPath, ProviderCapability } from '../contracts.ts';
 import { SECTION_IDS } from '../../../schema/section-registry.ts';
 import type { SectionId } from '../../../schema/types.ts';
@@ -42,7 +42,14 @@ export type ManifestCorruptReason =
   | 'path-invalid'
   | 'generation-invalid'
   | 'generation-chain-broken'
-  | 'unknown-section';
+  | 'unknown-section'
+  /**
+   * 写侧拒绝：序列化产物超过 `SYNC_V2_MAX_OBJECT_BYTES`。
+   *
+   * 只可能出现在 `serializeManifestV2`/`writeManifestV2`：清单比单个对象还大，
+   * 说明调用方塞进了不该进清单的东西（或对象上限被绕过），必须显式失败而不是写出去。
+   */
+  | 'object-too-large';
 
 /**
  * 读取结果三态。
@@ -357,7 +364,28 @@ function requireInteger(raw: unknown, where: string, min: number): number {
  * 数组不排序（顺序是语义，例如 `capabilitiesUsed` 的声明顺序）。
  */
 export function serializeManifestV2(manifest: ManifestV2): string {
-  return `${JSON.stringify(sortKeysDeep(manifest), null, 2)}\n`;
+  const text = `${JSON.stringify(sortKeysDeep(manifest), null, 2)}\n`;
+  // 清单本身也是「一个对象」：超过单对象上限说明调用方塞进了不该进清单的东西，
+  // 必须显式拒绝而不是把一份超限清单写进通道。按 UTF-8 字节计，不按字符数。
+  assertSerializedSizeWithinLimit(text);
+  return text;
+}
+
+/**
+ * 序列化产物的大小上限判定。
+ *
+ * 单独导出是为了让测试能直接钉住「超限即拒」这条分支与 detail 的字节数格式，
+ * 而不必在 CI 里真的造一份 64 MiB 的清单；`serializeManifestV2` 走的是同一个函数，
+ * 不存在「测试测的是另一套逻辑」。
+ */
+export function assertSerializedSizeWithinLimit(
+  text: string,
+  limit: number = SYNC_V2_MAX_OBJECT_BYTES,
+): void {
+  const bytes = Buffer.byteLength(text, 'utf8');
+  if (bytes > limit) {
+    throw new ManifestValidationError('object-too-large', `bytes=${bytes} limit=${limit}`);
+  }
 }
 
 function sortKeysDeep(value: unknown): unknown {

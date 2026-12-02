@@ -189,3 +189,13 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **为什么**：`SyncV2EngineOptions`（`src/sync/v2/engine/port.ts:128-137`）里只有 `queue` 必填，其余五个是可选注入源；`createSyncV2Engine` 对每个源走 `requireSource`（`:191`），六处调用点 `:213`(diff) `:326`/`:346`(devices) `:355`(conflicts) `:369`(versions) `:388`(undo) 缺则抛 `capability-missing`。原因是这五个源在 v2 里**没有实体**：`SyncGroup`（`src/sync/v2/coordinator/sync-group.ts:120-124`）只暴露 `run()`，没有 preview/diff；v1 的 `SyncState`（`src/sync/sync-state.ts:66-81`）字段里**没有任何设备标识**，没有设备注册表可适配；v2 没有版本存储与撤销账本。补它们等于新增功能（差异引擎 / 设备表 / 版本历史 / 撤销器），不是接线。
 - **判据**：`tests/sync-v2-engine-wiring.test.ts` 六条用例钉住「`queue` 有真源 → 空队列给空列表」与「`diff`/`devices`/`dashboardCounts` 缺源 → `capability-missing`」两端；路由侧 `src/routes/sync-v2.ts:126` 的 `STATUS_OF_REASON` 把非 `not-found` 的端口异常一律落 503，`runDataPlane`(`:278-300`) 显式注释「绝不把异常吞成空数据」。
 - **将来怎么办**：每个源实现后**只需**在 `src/index.ts` 的 `makeSyncV2Engine()`（`syncV2EngineSingleton` 那一处）给 `createSyncV2Engine({ ... })` 多传一个成员，路由与界面零改动 —— 端口的十个方法签名是冻结契约。落地顺序建议按用户感知排：`diff`（差异预览，用户最先问「这次会同步什么」）→ `devices` → `versions`/`undo` → `conflicts`。
+
+## 26. Sync 2.0 单对象上限 64 MiB，超限直接拒绝（v2 没有流式入口）
+
+> **类型：临时上限（v2.1 做流式后撤除）**。上限不是「尽量处理到 500 MB」，而是「超过就 fail-closed 报错」——被 OOM 杀掉的是整个 DSH 宿主，一次可诊断的拒绝远优于它。
+
+- **什么时候会遇到**：v2 加密通道里任何单个对象（分区载荷、附件、清单本身）明文超过 `SYNC_V2_MAX_OBJECT_BYTES`（`64 * 1024 * 1024`，`src/sync/v2/contracts.ts` 顶部常量）。
+- **症状**：`seal` / `open` / 清单序列化三个入口都报 `object-too-large`（加密侧 `SealedBlobError`，清单 `ManifestValidationError`），`detail` 只给机器可读的 `bytes=<实际> limit=<上限>`；**不产生任何密文或清单产物**，进程状态不受影响（紧接着的 1 MiB 对象仍可正常加解密）。`open` 侧阈值放宽到 2×（128 MiB）：先按 base64 字符数预检（防伪造超大密文撑爆内存），解码后再按真实字节数精确判定。
+- **为什么**：v2 的 `SnapshotCipher.seal` 与 provider 的 `read`/`write` 都以完整 `Uint8Array` 为界（`contracts.ts` 的 `RemoteObjectRef` 读写签名），整块进内存是结构性的；真流式要改这两处全量字节签名，属 MAJOR 契约变更，留到 v2.1。实测（`src/sync/v2/security/object-size-cap.test.ts`，`NODE_OPTIONS=--expose-gc`）：64 MiB 明文 seal 后留存 **85.45 MiB（1.34×）**，但 seal 期间的分配上界约 **405 MiB**（cipher 输出、两次 `Buffer.concat` 副本与 base64 字符串同时在世）；8 MiB 档留存 10.67 MiB（1.33×）。64 MiB 对应的瞬时峰值仍可接受，512 MiB 对象则要 ~3 GiB 瞬时内存。
+- **判据**：`object-size-cap.test.ts` 五条用例 —— 恰好 64 MiB 往返逐字节一致；64 MiB + 1 被拒且 `detail=bytes=67108865 limit=67108864`；拒绝后 1 MiB 仍成功；**反向自检** 65 MiB 调用后内存增量 < 8 MiB（证明上限检查发生在 `cipher.update` 之前，实测 0.01 MiB）；清单上限按 UTF-8 字节判定（`中文名` 3 字符 = 9 字节）。
+- **将来怎么办**：v2.1 若引入流式 `read`/`write`（改 `contracts.ts` 的 `RemoteObjectRef` 体积签名），撤掉这三个上限检查并改回「流式处理 + 分块校验」；在那之前不要为了「支持大文件」放宽常量。

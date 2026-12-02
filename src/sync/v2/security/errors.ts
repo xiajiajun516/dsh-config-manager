@@ -37,7 +37,14 @@ export type SealedErrorCode =
   /** 密钥环里没有任何可用密钥（尚未初始化）。 */
   | 'no-active-key'
   /** 完整性复核时对象确实不存在（区别于「存在但坏」）。 */
-  | 'missing-blob';
+  | 'missing-blob'
+  /**
+   * 对象超过 `SYNC_V2_MAX_OBJECT_BYTES`。
+   *
+   * 独立的成因而不是折进 `malformed`：这条拒绝是**策略**（v2 无流式入口，超限必须
+   * fail-closed，避免整读把宿主拖进 OOM），不是「封装坏了」，报告与 UI 需要区分。
+   */
+  | 'object-too-large';
 
 /**
  * 密封/密钥层错误。

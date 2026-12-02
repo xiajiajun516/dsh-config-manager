@@ -19,6 +19,7 @@
  * 密钥字节只在本模块内作为 `Uint8Array` 流转，不出现于错误消息、不落 JSON、不进日志。
  */
 import crypto from 'node:crypto';
+import { SYNC_V2_MAX_OBJECT_BYTES } from '../contracts.ts';
 import type { ContentHash, SealedBlob } from '../contracts.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
 import { SealedBlobError } from './errors.ts';
@@ -35,6 +36,49 @@ export const GCM_NONCE_BYTES = 12;
 export const GCM_TAG_BYTES = 16;
 /** nonce 唯一性台账缺省容量：4096 条足够覆盖一次大批量提交，且内存有界。 */
 export const NONCE_LEDGER_CAPACITY = 4096;
+
+/**
+ * 解密侧的密文字节上限。
+ *
+ * 放宽到明文上限的 2 倍：base64 本身膨胀 4/3，再留出 GCM tag 与编码余量；真正的
+ * 目的是「伪造一个超大 ciphertext 也撑不爆内存」，而不是精确卡在 64 MiB。合法的
+ * 64 MiB 明文解出约 64 MiB + 16B 密文，稳在界内；恶意 blob 最多让我们解码约
+ * 128 MiB 就会停在 `object-too-large`。
+ */
+const MAX_CIPHERTEXT_BYTES = SYNC_V2_MAX_OBJECT_BYTES * 2;
+/** 解码前的字符串长度预检（4/3 膨胀 + 对齐余量），避免先解 base64 再判大小。 */
+const MAX_CIPHERTEXT_B64_CHARS = Math.ceil(MAX_CIPHERTEXT_BYTES / 3) * 4 + 4;
+
+/**
+ * 加密前的硬上限。
+ *
+ * 必须在 `cipher.update` **之前**判：一旦先加密再判，整份明文副本（以及 cipher 输出）
+ * 已经分配出来了，拒绝也救不回内存峰值。detail 只放字节数与上限，便于报告定位。
+ */
+function assertSealInputWithinLimit(byteLength: number): void {
+  if (byteLength > SYNC_V2_MAX_OBJECT_BYTES) {
+    throw new SealedBlobError(
+      'object-too-large',
+      `bytes=${byteLength} limit=${SYNC_V2_MAX_OBJECT_BYTES}`,
+    );
+  }
+}
+
+/** 解密前的两道大小检查：先看 base64 字符数（不解码），再看解码后的字节数。 */
+/**
+ * open 侧的上限判定：先按 base64 字符数（不解码、不分配），解码后再按真实字节数。
+ *
+ * 导出仅供测试直接钉住两条分支；正常路径由 `parseSealedBlob` 在两处调用，
+ * 测试与实现走同一个函数，不存在「测的是另一套逻辑」。
+ */
+export function assertCiphertextWithinLimit(b64Chars: number, decodedBytes?: number): void {
+  if (b64Chars > MAX_CIPHERTEXT_B64_CHARS) {
+    throw new SealedBlobError('object-too-large', `base64Chars=${b64Chars} limit=${MAX_CIPHERTEXT_B64_CHARS}`);
+  }
+  if (decodedBytes !== undefined && decodedBytes > MAX_CIPHERTEXT_BYTES) {
+    throw new SealedBlobError('object-too-large', `bytes=${decodedBytes} limit=${MAX_CIPHERTEXT_BYTES}`);
+  }
+}
 
 /**
  * AAD 的规范前缀：`dcm-sync-sealed|v=1|path=`。
@@ -140,6 +184,7 @@ export function sealWithKey(
   options: SealOptions = {},
 ): SealedBlob {
   assertKeyMaterial(key);
+  assertSealInputWithinLimit(plaintext.byteLength);
   if (descriptor.keyId === '') {
     throw new SealedBlobError('key-invalid', 'keyId must not be empty');
   }
@@ -186,11 +231,14 @@ function parseSealedBlob(blob: SealedBlob): { nonce: Buffer; ciphertext: Buffer;
   if (parseSealedAad(blob.aad) === null) {
     throw new SealedBlobError('malformed', 'AAD prefix is not this implementation canonical form');
   }
+  // 先按字符串长度挡一次（不解码），再在解码后精确核对字节数：伪造的超大 base64 不能换取解码分配。
+  assertCiphertextWithinLimit(blob.ciphertext.length);
   const nonce = decodeBase64Strict(blob.nonce, 'nonce');
   if (nonce.byteLength !== GCM_NONCE_BYTES) {
     throw new SealedBlobError('malformed', `nonce length must be ${GCM_NONCE_BYTES} bytes`);
   }
   const sealed = decodeBase64Strict(blob.ciphertext, 'ciphertext');
+  assertCiphertextWithinLimit(blob.ciphertext.length, sealed.byteLength);
   if (sealed.byteLength < GCM_TAG_BYTES) {
     throw new SealedBlobError('malformed', 'ciphertext too short (missing GCM tag)');
   }
