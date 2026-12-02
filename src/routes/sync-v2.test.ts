@@ -26,6 +26,7 @@ import { routeSpecOf } from './kit.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { SyncV2NotFoundError } from '../ui/sync-v2/availability.ts'
+import { SYNC_V2_DIFF_CLASSES } from '../sync/v2/view-types.ts'
 import type { SyncV2EnginePort } from './sync-v2.ts'
 import type { SyncTask } from '../sync/v2/contracts.ts'
 
@@ -403,7 +404,7 @@ test('GET /dashboard：引擎抛错 → 503 state-unreadable（绝不降级成 0
 
 /* ---------------------------------------------------------------- 3. 差异 */
 
-test('POST /diff：未就绪 501；就绪时五类计数恒在', async () => {
+test('POST /diff：未就绪 501；就绪时六类计数恒在', async () => {
   const offline = await makeHarness()
   try {
     const route = routeByPath(syncV2Routes(offline.env), PATH_DIFF)
@@ -426,10 +427,34 @@ test('POST /diff：未就绪 501；就绪时五类计数恒在', async () => {
     assert.equal(answer.status, 200)
     const data = answer.body['data'] as { total: number; byClass: Record<string, number>; entries: unknown[] }
     assert.equal(data.total, 2)
-    assert.deepEqual(data.byClass, { 'local-only': 1, 'remote-only': 0, both: 0, new: 0, conflict: 1 })
+    assert.deepEqual(data.byClass, { 'local-only': 1, 'remote-only': 0, both: 0, new: 0, conflict: 1, unknown: 0 })
+    // 六键恒出现是语义，不是「缺键当 0」：键集必须与唯一权威 SYNC_V2_DIFF_CLASSES 逐个对上，
+    // 少一个键即失败（`unknown` 缺了就是「不知道」被抹成不存在 —— 那是撒谎，不是默认值）。
+    assert.deepEqual(Object.keys(data.byClass).sort(), [...SYNC_V2_DIFF_CLASSES].sort())
     assert.deepEqual((data.entries as Array<{ path: string }>).map((entry) => entry.path), ['a.json', 'b.json'])
   } finally {
     await online.cleanup()
+  }
+
+  // `unknown` 单列成桶：既不被 `conflicts` 吞掉，也不消失（R-04：「不知道」≠「有冲突」≠「无差异」）。
+  const withUnknown = await makeHarness(fakeEngine({
+    previewDiff: async () => [
+      { path: 'c.json', class: 'unknown' },
+      { path: 'd.json', class: 'conflict' },
+    ],
+  }))
+  try {
+    const route = routeByPath(syncV2Routes(withUnknown.env), PATH_DIFF)
+    const answer = await call(route, fakeRequest({ method: 'POST', body: '{}' }))
+    assert.equal(answer.status, 200)
+    const data = answer.body['data'] as { total: number; byClass: Record<string, number> }
+    assert.equal(data.total, 2)
+    assert.equal(data.byClass['unknown'], 1)
+    assert.equal(data.byClass['conflict'], 1)
+    assert.equal(data.byClass['local-only'], 0)
+    assert.equal(data.byClass['remote-only'], 0)
+  } finally {
+    await withUnknown.cleanup()
   }
 })
 

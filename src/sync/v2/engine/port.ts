@@ -156,7 +156,11 @@ export interface SyncV2Engine extends SyncV2EnginePort {
 // 实现
 // ─────────────────────────────────────────────────────────────
 
-const DIFF_CLASSES = new Set<SyncV2DiffEntry['class']>(['local-only', 'remote-only', 'both', 'new', 'conflict']);
+/**
+ * 差异类别白名单（唯一判据：缺一条合法 class 就会让差异源的结果变成 `diff-source-failed`）。
+ * `unknown` 只表示无法判定，不代表冲突：它在差异视图里单独成桶（`byClass.unknown`），绝不并进 `conflicts`。
+ */
+const DIFF_CLASSES = new Set<SyncV2DiffEntry['class']>(['local-only', 'remote-only', 'both', 'new', 'conflict', 'unknown']);
 const FAILED_TASK_STATES = new Set<SyncTask['state']>(['failed', 'dead']);
 
 function describeError(error: unknown): string {
@@ -245,6 +249,8 @@ export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
       if (!DIFF_CLASSES.has(entry.class)) {
         throw new SyncV2EngineError('diff-source-failed', `unknown class ${String(entry.class)}`);
       }
+      // `unknown` 与 `both` / `new` 一样走同一条 fall-through：合法、但不进本函数任何计数桶。
+      // 差异视图的 `byClass.unknown` 才是它的桶；并进 `conflicts` 会把「不知道」记成「有冲突」。
       if (entry.class === 'local-only') localOnly += 1;
       else if (entry.class === 'remote-only') remoteOnly += 1;
       else if (entry.class === 'conflict') conflicts += 1;
