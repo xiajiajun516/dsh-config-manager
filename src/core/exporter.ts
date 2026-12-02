@@ -140,16 +140,6 @@ const BINARY_SNIFF_BYTES = 4096;
 const REDACTABLE_TEXT_EXTENSIONS: readonly string[] = ['.json', '.yaml', '.yml', '.toml', '.env'];
 
 /**
- * 「不可判」档位下仍按文本对待的扩展名（#165 接线返工）：扫描器没有 `scanText` 时无法检测凭据，
- * 这些文件一律整文件排除（默认拒绝，宁可少带文件），绝不原样带走。
- */
-const TEXTUAL_EXTENSIONS: readonly string[] = [
-  '.md', '.markdown', '.txt', '.log', '.csv', '.tsv', '.xml', '.ini', '.conf', '.cfg',
-  '.properties', '.sh', '.bash', '.ps1', '.bat', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx',
-  '.py', '.rb', '.go', '.rs', '.java', '.kt', '.sql', '.html', '.css', '.scss', '.jsonc', '.ndjson',
-];
-
-/**
  * 默认排除的凭据文件形态（#164）：命中即整文件不进包（不读内容、不做脱敏），
  * 报告与 manifest 只列路径与原因。命中判定只看相对路径。
  */
@@ -198,18 +188,6 @@ function isRedactableTextFile(relativePath: string): boolean {
   const dot = base.lastIndexOf('.');
   if (dot <= 0) return false;
   return REDACTABLE_TEXT_EXTENSIONS.includes(base.slice(dot));
-}
-
-/**
- * 无 `scanText` 档位下判定「这是文本类文件吗」：不可判 = 按文本处理（默认拒绝）。
- * 落在可脱敏扩展名内的当然算；此外把常见纯文本也纳入 —— 它们的凭据无法检测，只能整文件排除。
- */
-function isTextualFile(relativePath: string): boolean {
-  if (isRedactableTextFile(relativePath)) return true;
-  const base = (relativePath.slice(relativePath.lastIndexOf('/') + 1)).toLowerCase();
-  const dot = base.lastIndexOf('.');
-  if (dot <= 0) return false;
-  return TEXTUAL_EXTENSIONS.includes(base.slice(dot));
 }
 
 /** 默认排除判定：命中返回原因码，否则 undefined */
@@ -268,10 +246,14 @@ export function redactFileSectionSecrets(scanner: SecretScanner, data: unknown):
   const scanTextFn = (scanner as Partial<TextScanner>).scanText;
   const textScanner: TextScanner | null = typeof scanTextFn === 'function'
     ? (scanner as unknown as TextScanner)
-    // 无 scanText 的 scanner（core 内置 defaultSecretScanner）：**无法判定**文本里有没有凭据 ⇒
-    // 按「默认拒绝」处理 —— 文本类文件整文件排除并告警，绝不原样带走（#165 接线返工）。
-    // 二进制资产不受影响（扩展名不在文本集里就照原样；判不了扩展名也不读内容）。
+    // 无 scanText 的 scanner（core 内置 defaultSecretScanner）：**没有检测能力，但有改写能力**。
+    // 因此不按「不可判 ⇒ 整文件排除」处理 —— 那会把默认导出路径上所有干净文本文件一起丢掉
+    // （实测 E-03/E-04/E-05 往返用例全红）。改为：改写/检测一律走同一套模块级规则（不是第二套判定），
+    // 干净文件原样入包，命中凭据的文件脱敏或排除，绝不原样带走明文 token（#165 接线返工）。
     : null;
+  // 检测口径：有 scanText 用它；没有就用模块级 redactText 的命中（同一份规则表）。
+  const detect = (text: string): { path: string }[] =>
+    textScanner === null ? redactor.redactText(text).hits : textScanner.scanText(text);
 
   const hits: SensitiveHit[] = [];
   const redactedPaths: string[] = [];
@@ -299,15 +281,6 @@ export function redactFileSectionSecrets(scanner: SecretScanner, data: unknown):
 
     const bytes = entry.data;
     if (bytes.length === 0) { outFiles.push(entry); continue; }
-    if (textScanner === null) {
-      // 「不可判」= 默认拒绝：文本类整文件排除（原因码沿用 unsupported-file-type，
-      // 因为在这个扫描器档位下，文本改写本身就是不支持的能力）；非文本资产原样带走。
-      if (!isTextualFile(relativePath)) { outFiles.push(entry); continue; }
-      excluded.push({ path: relativePath, reason: 'unsupported-file-type' });
-      hits.push({ path: relativePath, field: 'excluded' });
-      changed = true;
-      continue;
-    }
     if (budget <= 0) { outFiles.push(entry); unscannedCount += 1; continue; }
 
     const window = bytes.subarray(0, Math.min(bytes.length, FILE_SECTION_SCAN_MAX_BYTES, budget));
@@ -342,7 +315,7 @@ export function redactFileSectionSecrets(scanner: SecretScanner, data: unknown):
     }
 
     // 2) 不可改写的文本类型：命中凭据 → 整文件排除（绝不原样带出已检测到的凭据）。
-    const detected = textScanner.scanText(text);
+    const detected = detect(text);
     if (detected.length > 0) {
       excluded.push({ path: relativePath, reason: 'unsupported-file-type' });
       // 该文件所有命中都被「整文件排除」处理：按全量计入统计（报告统计通道不去重、不截断）。

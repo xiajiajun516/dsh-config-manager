@@ -335,7 +335,7 @@ test('G-09/#164 文件类分区扫描：技能文件里的凭据 → 告警 + �
   });
 });
 
-test('G-09 文件类分区扫描：二进制文件跳过（不产生误报）；无 scanText 的扫描器不扫（行为不变）', async () => {
+test('G-09/#165 文件类分区扫描：二进制文件跳过（不产生误报）；无 scanText 的扫描器也不放行凭据、干净文件仍入包', async () => {
   await withTmp(async (dir) => {
     // 1) 二进制（含 NUL）不按文本扫描
     const src = makeContext('linux', '/home/g09b');
@@ -359,16 +359,28 @@ test('G-09 文件类分区扫描：二进制文件跳过（不产生误报）；
     const archive = parseZip(await fs.readFile(zipPath));
     assert.deepEqual(Buffer.from(archive.readEntry('custom/skills/blob.png')), binary, '二进制文件字节无损');
 
-    // 2) 未注入 scanner（core 缺省字段名黑名单无 scanText）→ 文件类分区不扫，与修复前一致
+    // 2) 未注入 scanner（core 缺省字段名黑名单，无 scanText）：**不再静默放行**（#165 接线返工）。
+    //    检测改走同一套模块级规则 ⇒ 命中照常告警/计数，不可改写的 .md 整文件排除；干净文件仍原样入包。
     const src2 = makeContext('linux', '/home/g09c');
     await src2.fs.writeFile('skills/plain.md', Buffer.from('apiKey: "sk-live-no-scanner-111"\n', 'utf8'));
+    await src2.fs.writeFile('skills/clean.md', Buffer.from('# 一篇没有凭据的说明\n', 'utf8'));
     const zipPath2 = path.join(dir, 'dsh-config-g09c.zip');
     const noScanner = await new Exporter({
       ctx: src2, adapters, now: () => new Date('2026-08-14T12:00:00.000Z'),
     }).export({ includeSecrets: false, outPath: zipPath2 });
 
-    assert.equal(noScanner.report.security.redactedHits, 0, '缺省扫描器无 scanText → 文件类分区不计命中');
-    assert.ok(!noScanner.report.warnings.some((w) => w.includes('疑似凭据')));
+    assert.ok(noScanner.report.security.redactedHits >= 1, '缺省扫描器也要计入命中（不再静默放行）');
+    assert.ok(noScanner.report.security.containsSecrets, '命中即 containsSecrets=true');
+    const warn2 = noScanner.report.warnings.find((w) => w.includes('plain.md'));
+    assert.ok(warn2 !== undefined, `缺省扫描器必须告警，实际 ${JSON.stringify(noScanner.report.warnings)}`);
+    assert.ok(!warn2!.includes('sk-live-no-scanner-111'), '告警不得带凭据值');
+    const archive2 = parseZip(await fs.readFile(zipPath2));
+    assert.equal(archive2.has('custom/skills/plain.md'), false, '命中凭据且不可改写 → 整文件排除');
+    assert.equal(
+      archive2.readEntryText('custom/skills/clean.md'),
+      '# 一篇没有凭据的说明\n',
+      '干净文件仍然原样入包（默认拒绝不等于默认丢弃）',
+    );
   });
 });
 

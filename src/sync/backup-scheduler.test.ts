@@ -535,8 +535,8 @@ test('M1 定时备份：注入含 scanText 的 scanner → 文件类分区凭据
   }
 });
 
-/** M1 行为（向后兼容）：未注入 scanner → Exporter 落回 defaultSecretScanner()（无 scanText）→ 文件类分区零告警 */
-test('M1 定时备份：未注入 scanner → 文件类分区零告警、零命中（旧行为）', async () => {
+/** M1/#165 行为：未注入 scanner → Exporter 落回 defaultSecretScanner()（无 scanText），但检测走同一套模块级规则 ⇒ 照常告警 */
+test('M1 定时备份：未注入 scanner 也不放行文件类分区凭据（#165 返工）', async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-backup-sched-'));
   try {
     const cfg: BackupScheduleConfig = { enabled: true, interval: '24h', startupMinIntervalMs: 3600000, consecutiveFailures: 0 };
@@ -545,8 +545,12 @@ test('M1 定时备份：未注入 scanner → 文件类分区零告警、零命�
 
     const { result, report } = await runOnceCapturingReport(scheduler);
     assert.equal(result.status, 'success');
-    assert.equal(report.security.redactedHits, 0, '缺省扫描器无 scanText → 文件类分区不计命中（旧行为）');
-    assert.ok(!report.warnings.some((w) => w.includes('疑似凭据')), '未注入 scanner 时文件类分区不告警（旧行为）');
+    assert.ok(report.security.redactedHits >= 1, '缺省扫描器也要计入命中（不再静默放行）');
+    assert.equal(report.security.containsSecrets, true, '命中即 containsSecrets=true');
+    assert.ok(
+      report.warnings.some((w) => w.includes('plain.md') && !w.includes('sk-live-sched-noscan-7c1d')),
+      '缺省扫描器必须告警且不带值：' + JSON.stringify(report.warnings),
+    );
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }

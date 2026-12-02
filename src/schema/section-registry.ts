@@ -405,6 +405,10 @@ export const SECTION_REGISTRY: Record<SectionId, SectionMeta> = {
     portability: 'deviceSpecific',
     syncOptIn: 'off',
     defaultIncluded: false,
+    // 注意：这里的 defaultIncluded 只表示「GUI Quick Export 的推荐勾选」，与「全量导出 / 定时备份是否默认包含」
+    // 是两件事 —— 后者由 src/adapters/plugin-data.ts 的 defaultIncluded getter（按区域 role 推导）决定。
+    // 两者现在**故意不同**：翻 true 会让 GUI 推荐项自动勾上 pluginData，从而把非 memory 区域（壁纸/上传等）一起带走。
+    // 改任一处都要先看另一处（#163）。
     // 体量由用户数据主导（可能几百 MB），与 sessions 同理不进「配置状态」采集口径
     configSnapshot: false,
   },

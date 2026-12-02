@@ -2452,6 +2452,10 @@ function makeRoutes(deps: RoutesDeps): {
       zipDir: tmpDir,
       msg,
       ...(sections === undefined ? {} : { sections }),
+      // M1（G-09 接线）/ #165：同步引擎必须拿到**强化**扫描器 —— 不传就是 `defaultSecretScanner()`，
+      // 它没有 `scanText`，文件类分区会被整文件排除（或更早：静默不扫描 ⇒ 明文 token 推上远端）。
+      // 与 HTTP 导出路由 / config_backup / 定时备份共用同一个实例（见 secretScanner 构造处）。
+      ...(deps.scanner === undefined ? {} : { scanner: deps.scanner }),
       // issue #132/#152：两个插件环境开关（授权删 / 恢复时装，方向相反、缺省各自归一）；self 守卫防同步把自己删掉
       deletePlugins: selection.deletePlugins, installPlugins: selection.installPlugins, selfPluginName: PLUGIN_NPM_PACKAGE,
       ...(engineOpts.optInSections?.length ? { optInSections: engineOpts.optInSections } : {}),

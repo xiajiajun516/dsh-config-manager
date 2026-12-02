@@ -152,7 +152,7 @@ test('config_backup：导出真实 ZIP 到 exports 目录，返回非敏感摘�
 
 /* ---------------- M1（G-09）：config_backup 模型工具路径必须与 HTTP 导出路由同档扫描 ---------------- */
 
-test('M1 config_backup：注入含 scanText 的 scanner → 文件类分区凭据产生告警；未注入 → 不告警（旧行为）', async () => {
+test('M1 config_backup：注入含 scanText 的 scanner → 文件类分区凭据告警；未注入也照常告警（#165 返工）', async () => {
   // 1) 提供 scanner（与 HTTP 导出路由同一 createConfiguredSecretScanner 档位，含 scanText）：
   //    技能文件里的 sk-... 必须产生 export.fileSectionSecrets 告警 + 计入 redactedHits。
   const withScanner = await makeDeps({ scanner: createSecretScanner() })
@@ -177,8 +177,8 @@ test('M1 config_backup：注入含 scanText 的 scanner → 文件类分区凭�
     await fs.rm(withScanner.tmp, { recursive: true, force: true })
   }
 
-  // 2) 未注入 scanner（向后兼容缺省）→ Exporter 落回 defaultSecretScanner()（无 scanText）：
-  //    文件类分区不扫描、不告警，与修复前行为一致。
+  // 2) 未注入 scanner → Exporter 落回 defaultSecretScanner()（无 scanText）：#165 起检测走同一套
+  //    模块级规则，不再静默放行 —— 命中照常告警/计数（干净文件仍原样入包）。
   const noScanner = await makeDeps()
   try {
     await noScanner.ctx.fs.writeFile('skills/plain.md', Buffer.from('apiKey: "sk-live-m1-no-scanner-111"\n', 'utf8'))
@@ -186,8 +186,11 @@ test('M1 config_backup：注入含 scanText 的 scanner → 文件类分区凭�
       ok: boolean; redactedHits: number; warnings: string[]
     }
     assert.equal(out.ok, true)
-    assert.equal(out.redactedHits, 0, '缺省扫描器无 scanText → 文件类分区不计命中（旧行为）')
-    assert.ok(!out.warnings.some((w) => w.includes('疑似凭据')), '未注入 scanner 时文件类分区不告警（旧行为）')
+    assert.ok(out.redactedHits >= 1, '缺省扫描器也要计入命中（不再静默放行）')
+    assert.ok(
+      out.warnings.some((w) => w.includes('plain.md') && !w.includes('sk-live-m1-no-scanner-111')),
+      '缺省扫描器必须告警且不带值：' + JSON.stringify(out.warnings),
+    )
   } finally {
     await fs.rm(noScanner.tmp, { recursive: true, force: true })
   }

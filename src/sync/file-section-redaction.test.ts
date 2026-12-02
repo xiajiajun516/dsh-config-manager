@@ -21,6 +21,7 @@ import { hashSection, loadSyncState } from './sync-state.ts';
 import { createSnapshotFs } from './fs.ts';
 import { hasLocalSectionChanges } from './local-changes.ts';
 import { createSecretScanner } from '../security/secret-scanner.ts';
+import { defaultSecretScanner } from '../core/exporter.ts';
 import { makeContext } from '../adapters/test-helpers.ts';
 import { zhMsg } from '../core/messages.ts';
 import type { ConfigAdapter, ExportOptions, ExportSection, HostContext } from '../core/types.ts';
@@ -34,6 +35,8 @@ const API_KEY = 'sk-live-sync-4b1c9d7e2a';
 const OAUTH_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.sync-oauth-access-token.payload';
 const REFRESH_TOKEN = 'rt_sync_refresh_9d2c4b1a7e';
 const PLACEHOLDER = '<REDACTED:REENTER>';
+/** 值形状命中（厂商前缀 ghp_）；用于「不可判」档位的默认拒绝用例 */
+const GHP_TOKEN = 'ghp_abcdefghijklmnopqrstuvwxyz012345';
 
 const bytesOf = (text: string): Uint8Array => new Uint8Array(Buffer.from(text, 'utf8'));
 
@@ -220,4 +223,45 @@ test('#165 ②：includeSecrets（随后整体加密）时不额外脱敏，值�
   const { sections } = await exporter.pushSections([adapter], { includeSecrets: true });
   const text = Buffer.from(filesOf(sections.skills as SectionData)[0]!.data).toString('utf8');
   assert.ok(text.includes(API_KEY), '加密通道不在这里脱敏（整体加密由上层负责）');
+});
+
+test('#165 接线：SyncEngine 必须拿到强化 scanner（源码级守卫 —— 缺它就是 defaultSecretScanner）', async () => {
+  const source = await fs.readFile(path.resolve(import.meta.dirname, '..', 'index.ts'), 'utf8');
+  const start = source.indexOf('new SyncEngine({');
+  assert.ok(start > 0, 'src/index.ts 里必须有 new SyncEngine({ 构造点');
+  const block = source.slice(start, start + 2000);
+  assert.match(
+    block,
+    /scanner:\s*deps\.scanner/,
+    'SyncEngine 构造必须传 scanner：不传会落回没有 scanText 的 defaultSecretScanner，'
+    + '文件类分区要么静默不扫描、要么按「不可判」整文件排除 —— 都不是线上想要的档位',
+  );
+});
+
+test('#165 档位：defaultSecretScanner（无 scanText）也不放行凭据：json 脱敏、md 整文件排除、干净文件照旧上行', async () => {
+  const ctx = makeContext('win32', 'C:\\Users\\carol');
+  const adapter = fileAdapter('skills', [
+    fileEntry('configs/plugin.json', `{"apiKey":"${GHP_TOKEN}"}`),
+    fileEntry('docs/README.md', `token: ${GHP_TOKEN}\n`),
+    fileEntry('docs/clean.md', '# 没有凭据的说明\n'),
+  ]);
+  const exporter = new SectionExporter({ ctx, adapters: [adapter], scanner: defaultSecretScanner(), cache: null, msg: msgWithParams });
+  const { sections, fileSectionRedactions } = await exporter.pushSections([adapter], { includeSecrets: false });
+  const packed = filesOf(sections.skills as SectionData);
+  const allBytes = packed.map((f) => Buffer.from(f.data).toString('utf8')).join('\n');
+  assert.equal(allBytes.includes(GHP_TOKEN), false, '默认档位也不得把明文 token 带出去');
+  // 干净文件必须照旧上行：默认拒绝 ≠ 默认丢弃（否则默认导出路径会把所有文本文件都丢掉）
+  assert.ok(packed.some((f) => f.relativePath === 'docs/clean.md'), '干净文本文件仍然入包');
+  // .json 命中 → 脱敏后保留（可改写类型）；.md 命中 → 整文件排除（不可改写类型）
+  assert.deepEqual(
+    fileSectionRedactions.map((r) => [r.path, r.action, r.reason ?? '']),
+    [
+      ['configs/plugin.json', 'redacted', ''],
+      ['docs/README.md', 'excluded', 'unsupported-file-type'],
+    ],
+    '清单必须逐条说明怎么处理的',
+  );
+  const json = packed.find((f) => f.relativePath === 'configs/plugin.json');
+  assert.ok(json !== undefined, '不可判档位下 .json 仍要脱敏入包');
+  assert.equal(Buffer.from(json!.data).toString('utf8').includes(GHP_TOKEN), false, '落包字节不得含原值');
 });
