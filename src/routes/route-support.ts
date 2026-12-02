@@ -5,7 +5,8 @@
  * `src/routes/*.ts` 的组文件反向 import 组合根取值 —— 形成「入口 → routes → 组文件 → 入口」
  * 的运行时 import 环（13 文件 SCC）。把**不依赖组合根状态**的纯函数下沉到本模块后，
  * 依赖方向变成单向：`index.ts → routes/route-support.ts` 与 `routes/*.ts → route-support.ts`，
- * 组文件不再 import 组合根（`tests/architecture-boundaries.test.ts` 有对应断言）。
+ * 组文件不再 import 组合根（`.dependency-cruiser.cjs` 的 `no-circular` 与
+ * `dsh-package-placement` 有对应断言）。
  *
  * 新增约定：只放**纯函数 / 常量 / 小型执行器装配**，绝不放需要 ctx/host 装配时序的东西；
  * 本模块不得 import `../index.ts`（否则环又回来了）。

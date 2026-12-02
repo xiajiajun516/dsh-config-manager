@@ -92,7 +92,7 @@ rg -n "<改动的符号名|路由|错误码>" docs AGENTS.md DEVELOPERS.md DESIG
 | 重构类型 | 文档动作 |
 |---|---|
 | 模块搬家、函数拆合、文件改名（对外行为不变） | 不写新文档；改受影响文档里的路径；必跑 `check-doc-paths` |
-| 分层/依赖方向变化 | 同轮改 `docs/architecture/core.md` §2 与 `tests/architecture-boundaries.test.ts`，并在 `docs/adr/` 留一条 |
+| 分层/依赖方向变化 | 同轮改 `docs/architecture/core.md` §2 与 `.dependency-cruiser.cjs`，并在 `docs/adr/` 留一条 |
 | 对外行为变化（哪怕只是「顺手」） | 按 §4 当作功能变更处理，不能只写「重构」 |
 | 发现文档描述的行为其实是错的 | **以代码为准改文档**；若是当初的取舍，把「为什么」补进 ADR；若只是笔误，commit message 说明即可 |
 
@@ -130,16 +130,18 @@ rg -n "<改动的符号名|路由|错误码>" docs AGENTS.md DEVELOPERS.md DESIG
 
 | 时机 | 做什么 | 谁做 |
 |---|---|---|
-| 每次发版 | 两个文档守卫（CI 已接）+ CHANGELOG 顶部亮点段 | 自动化 + 发版者 |
+| 每次发版 | 四个文档守卫（CI 已接体例、路径、版本；外链在发版前跑）+ CHANGELOG 顶部亮点段 | 自动化 + 发版者 |
 | 每次真机事故/线上问题 | 先写 `docs/evidence/<域>.md` 证据，再回 `AGENTS.md` 补一行判据 | 当事人 |
 | 每季度，或「连续两次发现文档说法被代码证伪」 | 跑 §7.2 清单人工审一遍活文档 | 维护负责人 |
 
-### 7.1 能自动化的（只有这四类，不再增加）
+### 7.1 能自动化的（只有这六类，不再增加）
 
 - **路径存在性**：`node scripts/check-doc-paths.mjs`（反引号路径与相对链接；不含 docs/archive/、docs/evidence/ 与 known-gaps 台账等历史区）。
 - **索引可达性（两跳）**：同一个脚本的 `[doc-index]` 段——① 八个分区各自的 `README.md` 必须在 `docs/index.md` 的表格行/列表项出现；② 分区内每份 md 的裸文件名必须在所属分区 `README.md` 出现（`docs/archive/` 免第二跳，`docs/overview.md` 由 `index.md` 直连）。
 - **版本声明一致性**：`node scripts/check-doc-versions.mjs`（三处版本号 + 活文档里标注适用版本的句子）。
-- **行为锚点**：现有测试（`tests/route/`、`tests/architecture-boundaries.test.ts`、`tests/conformance/`、各 `*.test.ts`）。文档断言与测试冲突时，以测试为准改文档。
+- **体例**：`npm run docs:lint`（`markdownlint-cli2`，规则与豁免理由 → `docs/contributing/doc-quality.md`）。
+- **外链可达性**：`npm run docs:links`（`markdown-link-check`；网络抖动会让 PR 变红，故不进 CI 默认步骤，发版前跑）。
+- **行为锚点**：现有测试（`tests/route/`、`tests/conformance/`、各 `*.test.ts`）与架构护栏（`npm run arch:check` / `npm run arch:unused`）。文档断言与测试冲突时，以测试为准改文档。
 
 ### 7.2 必须人工判断的（季度清单；首次执行约 25 分钟，后续视改动范围而定）
 
@@ -177,7 +179,8 @@ rg -n "<改动的符号名|路由|错误码>" docs AGENTS.md DEVELOPERS.md DESIG
 ## 8. 明确不做
 
 - 不按固定模板重建 `docs/` 目录结构；目录服务于检索，不服务于整齐。
+- **不在八分区之外新建目录**：`docs/` 下只允许 `docs/index.md`、`docs/overview.md` 与八个分区目录。临时方案、竞品研究、过期设计稿一律进 `docs/archive/`（`YYYY-MM-DD-主题.md`）——游离目录既进不了两跳索引，也不受任何守卫覆盖，就是文档漂移的主源（2026-12-02 一次清掉 `plans`/`reviews`/`research`/`proposals`/`design` 五个）。
 - 不为每个源文件生成索引或说明（源码索引会立刻腐烂）。
-- 不引入文档生成器、frontmatter 校验、覆盖率指标等新系统。
+- 不引入文档生成器、frontmatter 校验、覆盖率指标等新系统（linter 不算：`markdownlint` 只判体例，不产出内容）。
 - 不把 `CHANGELOG.md` 当架构说明，不把 `docs/evidence/` 当规则清单。
 - 不在 `AGENTS.md` 里存证据（28 KiB 硬上限，只放判据与指针）。

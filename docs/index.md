@@ -15,6 +15,7 @@
 |---|---|
 | 30 秒认识这个仓库（用途、目录、常用命令、本机注意） | `docs/overview.md` |
 | 改代码前先弄清分层、路由清单、改哪里会炸 | `docs/architecture/core.md` |
+| 改分层护栏本身、加一条架构规则、看 baseline | `docs/architecture/architecture-guardrails.md` |
 | 改备份 / 导出 / 导入 / 恢复 / 加密 | `docs/architecture/backup-restore.md` + `docs/contracts/` |
 | 改同步通道、合并、自动同步 | `docs/architecture/sync.md` |
 | 改 agent 工具面 / 判断某能力该不该给模型 | `docs/architecture/agent-tools.md` |
@@ -28,6 +29,7 @@
 | 找某条规则的真机证据、量化数据、复现脚本 | `docs/evidence/`（规则本身在 `AGENTS.md`） |
 | 看懂「体检四桶 / 未扫清单 / `extras` 打包边界」 | `docs/evidence/coverage-audit.md` |
 | 决定这次改动要不要写文档、写哪份 | `docs/contributing/doc-maintenance.md` |
+| 文档质量四道门怎么跑、豁免为什么这么定 | `docs/contributing/doc-quality.md` |
 | 决定下一个版本号 | `docs/contributing/versioning.md` |
 | 处理 issue、wayfinder 地图、领域词表 | `docs/agents/` |
 | 查当时的审计与设计稿（**只读历史**） | `docs/archive/` |
@@ -85,9 +87,11 @@
 
 需要时按路径从 git 历史取回（`git log --diff-filter=D --oneline -- docs` 找删除提交）：阶段交接记录（原 handoff 目录 2 份，全部失效）、曝光与收录记录（原 seo 目录 3 份，与功能无关）、设计存档里 7 份零引用的过期稿（面板状态持久化、self 分区、生态清单、迁移咨询、会话日志压缩、会话格式处置、2026-09 UI 审计）。
 
+**2026-12-02 清理游离目录**：docs/plans（11 份计划 + 10 份 `.state.json` + 4 个 POC 脚本）、docs/reviews、docs/research、docs/proposals、docs/design 整目录删除 —— 它们从不在本页分区表内，因此不受两跳索引与路径守卫覆盖，是文档漂移的主要来源。删除前已处置两个硬依赖：① 被活文档引用的两份计划（2026-11-28-sync-attachments.md、2026-11-29-plugin-data-abc.md）移入 `docs/archive/`；② 三个被 `docs/evidence/sessions-import-export.md` 引用为复现命令的 POC 脚本迁到 `scripts/poc/`。
+
 ## 5. 守卫
 
-```
+```bash
 node scripts/check-doc-paths.mjs      # 路径漂移 + 分区 README 收录 + 本页收录
 node scripts/check-doc-versions.mjs   # 三处版本一致 + 活文档里的「适用/当前版本」声明
 node scripts/check-agents-budget.mjs  # AGENTS.md 预算与指针存在性

@@ -80,7 +80,7 @@ export const inject = ['settings', 'credentials']
 
 对已安装产物 `lib/client.js`（**1,046,404 字节 / 960,801 字符**）做 `require("…")` 字面量扫描，**外部 require 只有 4 个**：
 
-```
+```text
 react
 react-dom
 react/jsx-runtime
@@ -134,7 +134,7 @@ node:https   ← 仅出现在解释历史 bug 的注释文本里，不是真实�
 
 平台 seed 表（即 `require` 能直接命中的白名单）在 `$DSH_HOME/profiles/node_modules/@deepseek-ai/dsh-web-frontend/dist/assets/index-BKQ_L1z6.js` 中定义，共 9 项：
 
-```
+```text
 react, react/jsx-runtime, react-dom, react-dom/client,
 @deepseek-ai/cordis, @deepseek-ai/dsh-client-store,
 @deepseek-ai/dsh-client-ui-slots, @deepseek-ai/dsh-client-ui-primitives,

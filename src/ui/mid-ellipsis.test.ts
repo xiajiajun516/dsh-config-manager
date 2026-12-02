@@ -28,7 +28,7 @@ import { midEllipsis as fromHistoryModel } from '../client/sync/history-model.ts
 /** 定义点形状（函数声明 / 函数表达式赋值）；使用前必须剥注释，勿直接 indexOf 锚字符串。 */
 const DEFINITION_RE = /\b(?:export\s+)?(?:function|const|let|var)\s+midEllipsis\b/
 
-/** 与 tests/architecture-boundaries.test.ts 同款注释剥离（`http://` 里的 `//` 不误剥）。 */
+/** 源码扫描同款注释剥离（`http://` 里的 `//` 不误剥）。 */
 function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 }

@@ -30,6 +30,7 @@
   非测试 `process.platform` 分支此前只被 ubuntu 覆盖。**macOS 是观察期**（`experimental: true` +
   job 级 `continue-on-error`）：连续 1~2 次绿灯后删掉那一行即变硬门禁（不做长期「允许失败」）。详见 `DEVELOPERS.md`。
 - **`tests/**` 的类型检查是独立一条命令**（`tsconfig.tests.json`）：根 config 只 include `src/**`，历史上 228 个测试文件长期在类型检查之外（实测曾积压 43 条错误，已修完并接进 CI）。改动测试后请跑 `npm run typecheck:tests`。
+
 ## 构建与测试的 TEMP 口径：`TEMP`/`TMP` 只给 build / install，不给 test（2026-11-01 实测）
 
 - **build 必须在仓库内 TEMP 下跑**：`TEMP`/`TMP` 落在 `%TEMP%` 时 dts 阶段写盘被拒 —— `error TS5033: Could not write file 'C:/Users/<user>/AppData/Local/Temp/rolldown-plugin-dts-*/…': Access is denied` → `Error: tsgo process exited with code 2` → `Build failed with 1 error: [plugin rolldown-plugin-dts:generate]`；改指 `.tmp/buildtmp` 后 exit 0（`lib/client.js` 2.4 MB，1914 ms）。`prepare` = `npm run build`，所以 `npm ci --legacy-peer-deps` **也要**带同一重定向：依赖已装好但 install 仍以非 0 结束。

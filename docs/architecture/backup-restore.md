@@ -25,7 +25,7 @@
 1. **收集口径只有一份（GUI 侧）**：`FileCollectionAdapter.collect`（`src/adapters/file-collection.ts:174`）同时被 `export()`（`:129`）与 `preview()`（`:146`）调用；需要收窄收集面时覆写 `listRelPaths`（`:286`），已在 `src/adapters/agent-instructions.ts:42`、`src/adapters/plugin-data.ts:187`、`src/adapters/self.ts:146`、`src/adapters/skills.ts:183` 使用。
 2. **离线 CLI 备份是第二套收集器**：`collectBackupEntries`（`src/core/backup-plan.ts:289`）不走 `Exporter`，直接产出条目再配 `buildManifest` 与 `writeZip`（`src/cli/index.ts:1375`）。它与 GUI 共享 manifest/checksums 格式与分区语义，但收集代码独立——这是「离线进程没有 HostContext」的有意取舍，不是遗漏。
 3. **快照只有一份实现**：`createSnapshot`（`src/core/backup.ts:463`）；导入路径在 `src/core/analyzer.ts:927` 调用它，同步引擎复用同一函数。不存在「snapshot 引擎」与「backup 引擎」两套。
-4. **core 不反向依赖 sync**：保留策略的形状在 core 内声明（`src/core/backup.ts:542`），实现留在 `src/sync/retention-policy.ts`，由宿主注入；依赖方向由 `tests/architecture-boundaries.test.ts:47` 钉住。
+4. **core 不反向依赖 sync**：保留策略的形状在 core 内声明（`src/core/backup.ts:542`），实现留在 `src/sync/retention-policy.ts`，由宿主注入；依赖方向由 `.dependency-cruiser.cjs` 的 `core-layer` 规则钉住。
 
 ---
 

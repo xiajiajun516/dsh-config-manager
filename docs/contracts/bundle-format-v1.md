@@ -93,7 +93,7 @@ bundle 是一个普通 ZIP。**顶层是扁平条目，不写显式目录条目*
 
 真实产物的条目集合示例（来自 §0.2 的运行结果，未加密、默认分区）：
 
-```
+```text
 config/settings.json
 config/ui.json
 ai/providers.json
@@ -147,7 +147,7 @@ manifest.json
 **导入的读取方式（2026-11 P2 起）**：读侧不再把整包读进内存 —— 包字节 > 64 MiB 时只读尾窗 EOCD 与中央目录（`openZipFile`），条目按需流式解压；**声明解压 > 64 MiB 的条目**会落到临时目录（`tmpdir()/dcm-import-<rand>/`，一次导入结束即整体删除），`files[].data` 为空、身份仍按 `contentHash` 比。这条旁路只对声明 `supportsExternalEntries` 的分区开放；当前是文件类分区（`skills` / `attachments` 等）与会话分区（`sessions`，2026-11 P3 起）。会话日志的首帧读取、逐行比对、cwd 读取与写盘都按文件流处理（`readLogHeaderFromFile` / `iterateCanonicalLinesFromFile` / `scanLogFromFile`），不再把整份日志读进内存；**旁路存在但读不出文件内容时一律回落内存字节路径**（老包、内存后端、临时文件被外部清掉），绝不把空 `data` 当内容。若某分区进了旁路而适配器未声明支持，导入直接失败（`import.externalEntryUnsupported`），不会把空内容当文件写入。
 
 > **内存预检口径**：峰值 = `B + min(ΣU, maxTotalBytes) + 3.5 × maxSingle`（B = 包字节，ΣU = 中央目录声明的解压总量，maxSingle = 最大单条目声明解压字节），超过 `os.freemem()` 的 60% 即拒绝并建议分卷。`3.5` 是按三组真机实测拟合的**保守上界**（实测单条目 2 GiB 为 `B + ΣU` 的 2.57×、8×256 MiB 与 2047 MiB 为 1.22×），不是理论值；回归表见 `src/core/bundle-memory.test.ts`。
-
+>
 > **跨版本限制（已知）**：**旧版本（0.13.0 及更早）打开大于 256 MiB 的新包会被拒**——上传体超 256 MiB 先吃 413，即便绕过上传闸，读侧仍会撞 `MAX_FILE_SECTION_BYTES` / `DEFAULT_ZIP_SAFETY_LIMITS`（500/200/100 MiB）而整体拒绝。因此大包只保证在**同版本或更新版本**之间互通；**反向（老包 → 新版本）逐项兼容不变**：老包体积更小，仍落在两套限额之内，行为与改造前一致（验收见 `docs/evidence/sessions-import-export.md`）。需要跨版本搬运时按「分卷导出」处理：拆成多个各自 <256 MiB 的包，旧版本可逐个导入。
 
 超出限额的后果是**抛错并整体拒绝**，不是部分导入（`src/utils/zip.ts` 的 `assertZipEntryCount` 与 `ZipArchive.readEntry`（超限即抛 `ZipSafetyError`）、`src/utils/zip.ts:231-239`）。
@@ -255,7 +255,7 @@ manifest.json
 | 识别 | `isDirectory: name.endsWith('/')`（只看名字，不看 external attrs） | `src/utils/zip.ts` 的 `parseZip` 条目元数据（`isDirectory: name.endsWith('/')`）、`src/security/zip-security.ts` 的 `safeExtractHardened`（`meta.isDirectory` 跳过） |
 | `readEntry` | 目录条目**直接返回 0 字节**，不读本地头、不解压 | `src/utils/zip.ts` 的 `ZipArchive.readEntry`（目录条目返回 0 字节） |
 | 解压（`safeExtract`） | `if (meta.isDirectory) continue;` —— 跳过，不建目录、不写文件 | `src/utils/zip.ts` 的 `safeExtract`（同款跳过）、`src/security/zip-security.ts` 的 `safeExtractHardened`（同款 `if (meta.isDirectory) continue`） |
-| 分区提取 | `if (rel === '' \|\| rel.endsWith('/')) continue;` —— 文件类分区也跳过目录条目 | `src/core/analyzer.ts` 的 `extractSections`（`if (rel === '' || rel.endsWith('/')) continue;`） |
+| 分区提取 | `if (rel === '' \|\| rel.endsWith('/')) continue;` —— 文件类分区也跳过目录条目 | `src/core/analyzer.ts` 的 `extractSections`（`if (rel === '' \|\| rel.endsWith('/')) continue;`） |
 
 **实测**（§1.6 `S-2 C6` / `C7`）：往 ZIP 里加 `custom/skills/probe/dir-entry/`（0 字节）与 `custom/skills/`（0 字节）→ `analysis.valid=true`；skills 计划项为 `[]`；目标文件系统**没有**新增任何条目。
 
@@ -352,9 +352,9 @@ crc32(空) = 0
 | `extrasSkipped` | `{path: string, bytes: number, reason: string}[]?` | 可选 | **导出侧被预算剔除的 `extras` 条目清单**（只在非空时写）。`reason` 是机器码：`too-long` / `single-too-large` / `total-too-large` / `too-many-entries` / `ratio-too-high`。供导入侧在报告里点名「哪些文件没进包、为什么」，**不参与写盘决策** | **绝不 error**：缺失=合法（旧包）；非数组 / 行不是对象 / 字段类型不对=仅 **warning**（`path` 恒为 `'extrasSkipped'`，坏字段名以机器码进文案），不阻止解析、不拒绝包 | `src/schema/types.ts:79-83`、`src/schema/manifest.ts:118-152`（`validateExtrasSkipped`）、`src/core/exporter.ts:474-475`、`:545` |
 
 > **`sourceHome` 的语义**：DSH 的基础路径（`$DSH_HOME`）在不同设备上可能不同（`/opt/.../.dsh` vs Windows 盘符形态），而备份里的路径是绝对路径 —— 即使目标机把目录建出来，路径语义仍然错。因此导出时把基础路径随包带走，导入时若不同就**自动重定基**（只对位于导出机 home 之下、且落在段边界的路径生效；相对路径与不相关的绝对路径一律不动）。基础路径是机器身份、本机可精确得知，故比让用户手填自由前缀映射更安全可控；用户映射仍排在其后依次生效，可覆盖本规则。**schema 不声明该字段**：实现对它只做宽容读取（不校验类型），按本节 2.3 的约束强度原则（schema 不得比实现更严），不声明即为正确形态。
-
+>
 > **`foreign` 的语义与「为何不进 schema 的 `properties`」**：它记录**来源溯源**（哪个外部 agent、实际读到哪些位置、扫过哪些项目根、带哪些插件元数据、哪几类内容被跳过、哪些凭据需要在目标机补录），**不参与任何写盘决策** —— 导入侧读它只为展示与事后审计。实现对它**只做 warning 级校验**（缺失合法；非对象或内部字段类型错仅告警、绝不拒绝包），按 §2.3 的约束强度原则，schema 一旦声明 `type: object` 就会在「`foreign` 是字符串」这类畸形输入上与实现**单侧漂移**（schema 拒收、实现接受），故**刻意不声明**（与 `sourceHome` 同款处置）。另外：导入**不回写** manifest，因此该块只存在于包内，不会被目标机沿用或传播。测试固定：`src/schema/manifest-schema.test.ts` 的 `F-01..F-04`（旧包合法 / 传入才写 / 合法通关 / 11 种畸形仅 warning 且 `parseManifest` 不抛）、`src/foreign/bundle-origin.test.ts` 的 `O-01..O-06`（映射逐字一致 / 无 origin 不写该键 / 两包 checksums 逐条相同 / 既有 Importer 可消费 / 假凭据不进 manifest 与 checksums / 真实转换层产物落盘）。
-
+>
 > **`extrasSkipped` 为何同样不进 schema 的 `properties`**：判定规则与 `foreign` 完全一致 —— 缺失合法、畸形只 warning、绝不拒绝包。schema 的原则是「声明即必须与 `validateManifest` 同为拒绝」，把它声明成数组 + `required` 就会在「`extrasSkipped` 是字符串」这类输入上与实现单侧漂移。它只描述**导出侧为什么少带了文件**，导入侧读到它只用于在报告里点名（`ImportGapCode` 的 `extras-skipped`），不产生任何写盘动作。
 
 ### 2.3 未知字段的处理（manifest 层）
@@ -371,7 +371,7 @@ crc32(空) = 0
 
 `src/schema/types.ts:9-11`：
 
-```
+```text
 win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | haiku | netbsd | other
 ```
 
@@ -532,13 +532,15 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 | 19 | `extras` | 文件 | `extras/` | 递归真实文件（**home 下未被任何其它分区认领的顶层条目**；`relativePath` 与 home 相对路径 1:1） | 1（内存） | **false** | deviceSpecific |
 
 > **第 19 行（`extras`）的契约要点**：
+>
 > - **`applyOrder` 末位**：它只收「别的分区都不认领」的条目，必须排在所有分区之后扫描（`src/schema/section-registry.ts` 的 `extras` 条目：`applyOrder: 19`、`payload: {kind:'files', filePrefix:'extras/'}`、`syncOptIn:'off'`、`defaultIncluded:false`）。
 > - **收录面是排除法**：顶层条目不在其它分区的静态根 / `profiles` / `node_modules` 等结构性噪声里，且不是凭据形态（`isSensitiveHomeRel`）、通过严格路径规则，才归本分区（`src/adapters/extras.ts:71`）。
 > - **链接不进包**：符号链接与 junction 只记 `{path, target}` 进 `meta/extras/symlinks.json`，内容绝不复制（`src/adapters/extras.ts:203-232`）。
 > - **预算剔除必须可见**：单元原子剔除（一个顶层条目内任一文件超限则整块不带），逐条记进 `meta/extras/excluded.json` 并合并进 `manifest.extrasSkipped`（`src/core/exporter.ts:474-475`、`:545`）。
 > - **导入侧缺省不覆盖**：目标已存在、内容不同且未裁决时不写（`sameContent` 跳过 / `existingTargetSkipped` 告警）；**危险目标（启动关键文件、可执行面、带 `scripts` 的插件清单）恢复逐项决策**（2026-11-28 起）：本机没有即 `Create`（没有第二条边可选，不需要决策），本机已有且不同即 `Conflict` + `severity:'error'`（描述点名「影响启动或会被执行」），决策页把它单独成组固定最后、逐项选边或点整批；写侧只认**逐项 `useImported`**（`conflict.resolution`），全局 `strategy:'replace'` / 计划项 `kind:'Update'` 一律不算许可，命中时回 `core.extras.needsConfirm` 且不写；敏感文件名任何决议都不写（`src/adapters/extras.ts` 的 `analyzeImport` 危险目标分支、`applyItem` ③/④ 与 `overwriteRequested`）。
-
+>
 > **计数说明（必须读，否则会数错）**：`SectionId` 共 **19** 个（`src/schema/types.ts`）。其中：
+>
 > - `secrets` **没有 adapter**、没有 JSON 载荷、不参与 adapter 循环，其产物由 exporter 直接写（`src/core/exporter.ts`）。
 > - `sessions` 与 `attachments` 的 adapter 仅在 `includeSessions: true` 时挂载，且 `attachments` **必须排在 `sessions` 之后**（它的收集面由「本次选中的会话」决定，顺序反了会静默当成全量）（`src/adapters/index.ts`）。
 > - `extras` 的 adapter **无条件挂载且必须排在数组最后**：它只收「其它分区都不认领」的条目，扫描顺序就是 `createAdapters()` 的数组顺序，排在前面会让归属判定与收集顺序互相打脸（`src/adapters/index.ts`）。
@@ -601,7 +603,7 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 `SECTION_FILE_PREFIXES` 全部以 `/` 结尾：`custom/skills/`、`agents/presets/`、`custom/agent-instructions/`、`plugin-files/`、`sessions/`、`self/`、`plugin-data/`、`plugin-assets/`、`attachments/`、`extras/`（`src/schema/section-registry.ts` 的 `SECTION_REGISTRY`（各文件类条目的 `payload.filePrefix`））。
 
 > **`skills` 的第二种来源（issue #71 起）**：技能不一定落在 `$DSH_HOME/skills` 目录里——外壳的技能来自宿主技能服务（`@deepseek-ai/dsh-skill` 注册表，服务名 `skills`），本机实例即 `$DSH_HOME/skills` 目录**不存在**而技能来自 profile 的 bundle 插件。导出侧因此把服务里的技能**虚拟**成 `<name>/SKILL.md`，同样按 `custom/skills/<name>/SKILL.md` 落归档（`relativePath = <name>/SKILL.md`，即上面这条裁剪规则的结果）；**同名相对路径以磁盘原文优先**（服务只补磁盘没有的）。第三方 importer 不需要知道来源：ZIP 里就是普通文件条目，照 §3.3.1 B 的规则还原即可。
-
+>
 > **注意 `pluginFiles` 与 `self` 的 baseDir 不一致**：`pluginFiles` 的 `relativePath` 是**相对 home 根**（`baseDir = ''`），而 `self` 的 `relativePath` 是**相对 `dsh-config-manager`**（`baseDir = 'dsh-config-manager'`）。同一个「看起来像完整相对路径」的字符串在这两个分区里含义不同——这是第三方最容易搞错的一处（`src/core/backup.ts` 的 `FILE_BASES` 是权威表）。
 
 ##### B. 读侧如何还原 `relativePath` 与目标路径
@@ -610,7 +612,7 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 |---|---|---|
 | 1. 前缀匹配 | 遍历 ZIP 条目名，`name.startsWith(prefix)` 且 `name !== prefix` | `src/core/analyzer.ts` 的 `extractSections`（`name.startsWith(prefix) && name !== prefix`） |
 | 2. 裁剪前缀 | `rel = name.slice(prefix.length)` —— **纯 `slice`，不做任何归一化**（不去 `./`、不折叠 `//`、不转 `\`、不去尾随 `/`） | `src/core/analyzer.ts` 的 `extractSections`（`const rel = name.slice(prefix.length)`） |
-| 3. 跳过目录/空前缀 | `if (rel === '' \|\| rel.endsWith('/')) continue;` | `src/core/analyzer.ts` 的 `extractSections`（`if (rel === '' || rel.endsWith('/')) continue;`） |
+| 3. 跳过目录/空前缀 | `if (rel === '' \|\| rel.endsWith('/')) continue;` | `src/core/analyzer.ts` 的 `extractSections`（`if (rel === '' \|\| rel.endsWith('/')) continue;`） |
 | 4. 记录哈希 | `contentHash = sha256Hex(data)`；`FilesSection = {version:1, files:[{relativePath: rel, data, contentHash}]}` | `src/core/analyzer.ts` 的 `extractSections`（`files.push({ relativePath: rel, data, contentHash })`） |
 | 5. 计划项 id / ref | `id = '<section>:<relativePath>'`；`target.ref = relativePath`（**原样**，仍是未归一化的 `rel`） | `src/adapters/file-collection.ts`、`src/adapters/file-collection.ts:77`、`src/adapters/file-collection.ts` |
 | 6. 还原目标路径 | `path.join(baseDir, relativePath)` —— **由宿主 `node:path` 完成归一化**（折叠 `.`/`//`、按平台把 `\` 当分隔符） | `src/adapters/file-collection.ts` 的 `path.join(baseDir, relativePath)` 还原 |
@@ -793,7 +795,7 @@ THROW 备份 schema v2（高于当前 1，需升级插件），无法导入（�
 
 ### 4.2 `security/secrets.enc` 二进制布局
 
-```
+```text
 偏移   长度   内容
 0      4      magic "DSC1"（ASCII）
 4      1      version（当前 1）
@@ -863,7 +865,7 @@ KDF 参数值域校验（防 manifest 被篡改成超大 `N` 造成 DoS）：`N 
 
 ### 4.7 整体加密容器 `DCA1`
 
-```
+```text
 偏移   长度   内容
 0      4      magic "DCA1"（ASCII）
 4      1      version（当前 1）
@@ -942,7 +944,7 @@ if (!isFileSection(adapter.id)) {
 | 保守档（默认） | `literalValueOnly` 缺省 `false` | 值形状强信号命中 → 剥离；否则引用字段/env 名豁免；否则字段名敏感即剥离 |
 | 宽松档 | `literalValueOnly: true`（市场发布扫描用） | 值形状强信号命中 → 剥离；字段名敏感**且**值像真实字面量凭据才剥离 |
 
-字段名判定：规范化（小写、去 `_-. ` 与其它非字母数字）后做「精确命中 / 敏感后缀 / 敏感前缀」三级匹配（`src/security/secret-scanner.ts:178-188`）。名单见 `src/security/secret-scanner.ts:38-63`。值形状模式见 `src/security/secret-scanner.ts:67-75`（`sk-` / JWT / `AKIA` / GitHub PAT / PEM 私钥 / Bearer）。
+字段名判定：规范化（小写、去 `_-.` 与其它非字母数字）后做「精确命中 / 敏感后缀 / 敏感前缀」三级匹配（`src/security/secret-scanner.ts:178-188`）。名单见 `src/security/secret-scanner.ts:38-63`。值形状模式见 `src/security/secret-scanner.ts:67-75`（`sk-` / JWT / `AKIA` / GitHub PAT / PEM 私钥 / Bearer）。
 
 **豁免**（值是「名字」不是秘密，一律保留）：引用字段名（`apiKeyEnv` 等，`src/security/secret-scanner.ts:49-53`）、全大写环境变量名（`src/security/secret-scanner.ts:157-159`）、模板引用 `${VAR}`/`{{VAR}}`/`%VAR%`/`$VAR`（`src/security/secret-scanner.ts:164-176`）。
 
@@ -965,7 +967,7 @@ if (!isFileSection(adapter.id)) {
 
 | # | 边界 | 细节 | 取证 |
 |---|---|---|---|
-| 边界 1 | 文件类分区（`skills`/`agentPresets`/`agentInstructions`/`pluginFiles`/`sessions`/`self`）的内容**现在会计入**（G-09 已修复），但走的是**另一条通道**：`scanFileSectionText`（文本级扫描，**只报告不改写**），因此它们的命中**不产生内容剥离** | 导出器对文件类分区走 `else` 分支：`src/core/exporter.ts`（`scanFileSectionText` 调用与命中的累加都在该文件内） |
+| 边界 1 | 文件类分区（`skills`/`agentPresets`/`agentInstructions`/`pluginFiles`/`sessions`/`self`）的内容**现在会计入**（G-09 已修复），但走的是**另一条通道**：`scanFileSectionText`（文本级扫描，**只报告不改写**），因此它们的命中**不产生内容剥离** | 导出器对文件类分区走 `else` 分支：`src/core/exporter.ts`（`scanFileSectionText` 调用与命中的累加都在该文件内） | `src/core/exporter.ts` |
 | 边界 2 | 已经是空串的值不命中 | 剥离产物就是空串（`REDACTED_PLACEHOLDER = ''`），二次扫描时 `value === ''` 直接放行 → **重复导出同一份已被剥离的数据，计数会变成 0** | `src/security/secret-scanner.ts:31`、`src/security/secret-scanner.ts:265`、`src/core/exporter.ts`（缺省扫描器同款判断） |
 | 边界 3 | 非字符串值（数字/布尔/null/对象/数组本身）不计入 | `judgeFieldValue` 只对字符串叶值调用；`typeof v === 'string'` 才判 | `src/security/secret-scanner.ts:328-337` |
 | 边界 4 | `includeSecrets=true` 时，凭据原文进 `secrets.enc`（不经结构化扫描），该计数只反映**其余分区**的命中 | 凭据文件按字节读入并加密，从不经过 `scanAndRedact` | `src/core/exporter.ts` |
@@ -1048,7 +1050,7 @@ if (!isFileSection(adapter.id)) {
 
 **`isTooNew` 的用户可见后果**（§0.2 运行验证，`schemaVersion = 2`）：
 
-```
+```text
 THROW 备份 schema v2（高于当前 1，需升级插件），无法导入（当前支持 v1）
 ```
 
@@ -1141,7 +1143,7 @@ unsupportedSections= ["keybindings"]                                        ← 
 
 §0.2 运行验证（在 `config/settings.json` 注入 `x-future-section-key` 与 `namespaces.general['x-future-ns-key']`，然后真正执行导入）：
 
-```
+```json
 [A] plan item kinds=["settings:Create"]
 [A] 目标 general = {"theme":"dark"}      ← 未知字段未进入目标
 ```
@@ -1226,7 +1228,7 @@ result.ok = true   failed = 0
 
 §0.2 运行验证（往 ZIP 里加一个不在 checksums 表中的条目）：
 
-```
+```text
 [P9 多余条目未入 checksums] valid=true  errors=[]  warnings=["备份包含可执行文件 ..."]      ← 基线 0.1.59
 ```
 

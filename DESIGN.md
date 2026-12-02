@@ -69,6 +69,7 @@ v3 删掉了页面级那张绑定「隐式当前通道」的分区卡（它此�
 （v3 之前它们挂在页面级、绑定一个由「点某张卡的按钮」悄悄切换的隐式当前通道 —— 用户会以为四个通道共用一份设置）。
 
 ---
+
 - **流程任务层（Task Mode，2026-10）**：导出 / 导入 / 逛市场 / 发布市场是**多阶段流程**，
   活动 / 历史 / 关于是**只读视图**，它们统一由内容区上的全宽侧滑面板 `.taskPanel` 承载；
   面板只在 `panel === task.origin` 时渲染（切走收起、切回续做），状态住 `runStore.task` 且**不持久化**。
@@ -258,7 +259,7 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
 - **按压回弹（2026-11-04 用户要求）**：全部按钮与链接按钮按下时缩到 **96%**，松手用弹簧动画
   先放大到**略超原尺寸**再回 100%。实现 = `--cm-press-spring`（`linear(0, 0.26 22%, 0.62 42%, 0.88 58%,
   1.12 70%, 1.58 82%, 1.24 90%, 1.06 96%, 1 100%)`：中段过冲到 >1 再落回 1，所以回弹有「弹一下」的观感）
-  + `.section :is(button, [data-pressable])` 上的 transform 过渡；`:active` 用 `ease-out` 压到
+  - `.section :is(button, [data-pressable])` 上的 transform 过渡；`:active` 用 `ease-out` 压到
   `transform: scale(0.96)`（按下要跟手，不用弹簧）。**`transition-property` 必须写显式列表**
   （`background-color, color, transform`），**不得退回 `transition` 简写** —— 简写会整体顶掉列表，
   把 hover 变色一起冲掉。正文里的行内 `<a>`（报告/聊天的链接）**不加** `data-pressable`：
@@ -324,6 +325,7 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
 `.badge[data-kind]` 的同口径 tint —— 两条路径语义来自同一张映射表。
 
 ### Primitives（common/ui.tsx）
+
 - `Button`（primary/ghost/danger × sm/md；`href` 外链同款外观）。**`loading=true` 时由原语自动前置
   `Spinner`**（同时自动 `disabled` + `aria-busy`）—— 调用方只给普通文案；既然图标由原语给，
   同一个按钮上**不要**再手写一个 `<Spinner/>`（会得到两个转圈）。此前「有没有加载图标」取决于
@@ -361,7 +363,7 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
   可测的索引推导（初始高亮/移动/首尾）在 `src/ui/select-model.ts`（node 单测）；组件只装配。
   选中项**不用右侧对勾**（用户要求移除），改为「主色加粗 + 10% 主色底 + 左侧 2px 主色条」。
 - `Spinner`（13px 转圈 + 可选文案）。**环是 SVG 几何**（两个 `<circle>`：底环 30% 对比度的完整圆
-  + 25% 实色圆弧 `stroke-dasharray`，共用同一个 `@keyframes spin`）—— **不是**
+  - 25% 实色圆弧 `stroke-dasharray`，共用同一个 `@keyframes spin`）—— **不是**
   `border + border-radius: 50%`：13px 的盒子上 2px 边框占直径 15%，且只有 `border-top` 实色、
   其余三边仅 25% 不透明度，栅格化后视觉上只剩一条亮弧、形状读不出来（2026-09 用户实测反馈
   「加载的 icon 不是圆形」：像素测量显示形状**本来就是**近圆 20×19，问题在观感不在几何）。
@@ -425,7 +427,9 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
   折叠容器是 flex 项、其自动最小尺寸 = 内容高度，会把卡盒撑破并把内滚容器从高度链里摘出去。
 
 ### 第三方原语（2026-09 Visual Polish 引入，按 `DEVELOPERS.md` 「第三方 UI 库准入」评估落地）
+
 仅引入**无样式/行为级**原语，视觉仍 100% 走 `--dsw-*` token + 本文件规范，不引入第二套视觉体系：
+
 - **图标 = lucide-react**（`common/Icon.tsx`）：取代散落文本符号图标（跨平台字形/基线漂移）。
   统一尺寸（默认 14px）/ 描边（1.75）/ `currentColor` 继承父级语义色。
   **体积纪律**：从各图标独立模块路径 `lucide-react/dist/esm/icons/<name>.mjs` 导入
@@ -511,6 +515,7 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
   `docs/contracts/headless-consumption.md`。
 
 ### 数据展示
+
 - **数据表**：`.tableWrap > .tableScroll > .dataTable`；变体 `.tableFixed`（固定布局 +
   th 显式宽度 + 内容 ellipsis）、`.tableCompact`（padding 8px）。行 hover 高亮、
   `data-selected` 选中淡底、数字列 `.num` 右对齐等宽、次级列 `.dim`。
@@ -814,6 +819,7 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
 - **进度条**：`.progressTrack` 5px + 确定宽度过渡 / `.progressIndeterminate`。
 
 ### Shell 与 Overlays
+
 - Shell：`.shellNav/.navStrip/.navTab/.navMore/.navActions/.shellContent/.shellMain/.pagePad/.statusBar`；
   **v3**：状态栏在执行期显示「任务名 + `.statusProgress` 不定态细条」（本层只有在跑/没跑的布尔，
   真实百分比住宿主 `/progress`；**绝不编造百分比**）；SAFE MODE 横幅槽位用 `.bannerSlot` 类
@@ -869,7 +875,7 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
   - **行内动作的 pending 必须落到那一刻的按钮上（UI-25 变体，2026-10-24 产物库实测反馈）**：
     列表行里的动作（产物库行内「恢复 / 导入 / 拉取 / 下载 / 咨询 / 删除」）没有确认弹窗可挂 busy，
     所以反馈只能落在**被点的那颗按钮**：① 若它是行内主按钮 → 直接传 `Button loading`（自带 Spinner + disabled
-    + aria-busy，禁再手写）；② 若它藏在「⋯ 更多」里 → 菜单关闭后**把触发器换成 `Spinner` + 该动作的文案**
+    - aria-busy，禁再手写）；② 若它藏在「⋯ 更多」里 → 菜单关闭后**把触发器换成 `Spinner` + 该动作的文案**
     （用户得知道「在等哪一件事」），因为那时按钮已经不在屏上了；③ 同一行的其余入口一律 `disabled`
     （`MoreMenu` 的 `disabled` prop、按钮的 `disabled`），杜绝连点重复提交；④ pending 是**行粒度**的
     （`{key, capability}`），由壳层持有 —— 面板与动作组件是兄弟节点，组件内自存 busy 就是一个**读不到**的状态
@@ -981,9 +987,11 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
     `<Empty>`（`runs.empty`）承担，不得一并塞进 `title`。
 
 ### 远程合并弹窗（2026-10-21 重设计，替代页内联的旧裁决视图）
+
 结构层次（**四层，表面与间距逐层收窄，不靠颜色堆叠**）：概览指标 → 分区卡 → 冲突片 → 结果卡。
+
 - **概览指标块**：`.mergeOverview`（4 等分 grid，gap 8）+ `.mergeTile[data-tone='ok'|'info'|'warn'|'error']`
-  + `.mergeTileValue`（fs-title/600/tabular-nums）+ `.mergeTileLabel`（fs-meta）。
+  - `.mergeTileValue`（fs-title/600/tabular-nums）+ `.mergeTileLabel`（fs-meta）。
   **语义走 `data-tone` 而不是四个类名**（与 Badge/Banner 同一套四态词表）；着色只用
   `color-mix(in srgb, var(--cm-<tone>) 8%, transparent)` 底 + 40% 边框 —— 数字先被读到，颜色只做分级。
   概览是**决策依据**（可自动应用 / 待裁决 / 冲突 / 无变化），因此常驻在正文最上方，不折叠、不收进 `title`。
@@ -994,7 +1002,7 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
   抬一档明度（**不再用 `--dsw-alias-bg-layer-1`**：弹窗底色本就随主题变，叠宿主层色会脏）；
   `.mergeKind` 是字号 11 / 行高 1.5 的芯片（padding `0 6px` + 8% tint），只标注冲突类型。
 - **裁决片**：`.mergeActionActive` = ghost-active 配方（`--cm-ghost-active-fill/border`）+ `font-weight:600`
-  + 按内 `CheckIcon`（12px，包在 `.mergeIconLabel`）。**当前裁决必须同时有底色、描边与对勾**：
+  - 按内 `CheckIcon`（12px，包在 `.mergeIconLabel`）。**当前裁决必须同时有底色、描边与对勾**：
   只靠底色在暗色主题下几乎看不出差别。
 - **动作按可用性条件渲染，而不是「灰着不能点」**（2026-10-21）：分区行的「采用自动合并」只在
   该分区 `decision === 'merge'`（有 merged 载荷）时出现；批量的「全部采用自动合并」只在至少一个分区
@@ -1009,16 +1017,17 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
   「执行合并」primary 三件套**固定在 `Modal.Footer`**；正文里不再出现第二个执行按钮，也不放「关闭」。
   primary 的 disabled 只由「在途 / 预览未就绪 / `hasApplicableSections(preview) === false`」决定 ——
   **不再看草稿是否写了 skip**（草稿为空不代表无事可做：可自动合并的分区不需要用户裁决）。
-- **长列表在弹窗内滚动**：`.mergeScroll[data-fit='modal']`（padding 8 + `max-height: 46vh`）——
-  高度让位给概览与底栏，564×720 画布下都不撑出宿主面板滚动条。
-- **职责切分**：弹窗壳 / 状态 / 请求 → `MergeModal.tsx`；列表与视觉 → `MergePreviewView.tsx`（纯展示，
-  无请求无状态，便于单测与复用）。概览/分区/冲突的判定仍在 `merge-view.ts` 纯函数里。
+- **长列表在受控容器内滚动**：`.mergeScroll` 已并入「长列表限高内滚」组（见本文对应节）。
+  合并任务页整体**不走弹窗内滚** —— 滚动交给 `TaskShell` 的 `.taskBody` 整页滚（2026-11-30，见「一键同步差异确认」节）。
+- **职责切分**：任务页壳 / 状态 / 请求 → `SyncMergeTask.tsx`；分区组与逐项决策的展示 → `SyncConfirmView.tsx`
+  （纯展示，无请求无状态，便于单测与复用）。概览/分区/冲突的判定仍在 `merge-view.ts` 纯函数里。
 - **在途活动条**（`.syncActivity` + `.syncActivityTrack` + `.syncActivityLabel`，`SyncActivityBar.tsx`）：
   一键同步的触发按钮 `loading` **之外**，整张卡上再加一条不定态细条 + 阶段文案（先「正在检查远端变更」、
   确认要同步后转「正在同步」）。规则属 UI-25 的加强版：凡「点击后要等几秒才有第一个可见结果」的操作，
   **必须**在等待期间给出阶段文案，且不定态进度**不得**因 `prefers-reduced-motion` 被关掉（它是状态）。
 
 ### 布局行原语（2026-09 补：把「行」的语义与间距集中定义，禁止各处内联 margin）
+
 - `.actionRow`：通用操作行（flex + nowrap→wrap，`margin: 0 0 10px`）。
 - `.actionRowTop`：上方紧跟说明文案的操作行（同 `.actionRow` 但**上边距 10px**），
   用于「hint / 计数行之后才是按钮」的场景（同步页「配置同步通道」与「选择同步分区」）。
@@ -1053,6 +1062,7 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
   在并排容器里必须把该字段的 margin 归零（见 `.snapshotPickerRow .field`）。
 
 ### 表单宽度纪律（本轮修正的回归）
+
 `.input/.select` **不得**全局 `width:100%`：它们大量出现在行内 flex 容器里
 （市场筛选、同步快照下拉），全局满宽会让每个控件各占一整行。
 满宽只在**纵向**容器内按需生效：`.field > .input/.selectRoot { width:100% }`
@@ -1062,6 +1072,7 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
 （2 列 grid）+ `.marketFilterSearch`（跨列）+ `.marketFilterMeta`（元信息行）。
 
 ### 页面级模式
+
 - **Overview 控制中心**：状态条 → 动作工具栏（主操作 + 活动入口右对齐）→
   最近活动（**首页最后一个数据块**：吃掉剩余高度、列表自身内滚 —— 用户真机反馈「太空旷」后由 fit-content 272px 上限改为填充）。**备份位置与配额整组下线**（首页与设置弹窗都没有，2026-10-06 用户要求；备份目录仍可从产物库行读到的路径得知）
   （fit-content 上限 8 行内滚；成功=绿点降噪，失败/跳过=徽章）。
@@ -1164,7 +1175,7 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
   会被回退的文件列表（`.rollbackFileList` 内的 `.rollbackFileRow`）→ 可选的原因/告警；
   底部**恰好两颗**按钮（回退 / 取消）。说明行 `.previewSummary` **已下线**（删渲染）。
   - 文件行 = **可点的等宽路径**（`.rollbackFilePath` 是 `<button>`，内部 = 弱化目录 `.rollbackFileDir` + 基名）
-    + `+N`（`.rollbackAdded` 绿）/ `−M`（`.rollbackRemoved` 红）；**点文件名即打开该文件差异**（无独立「查看」按钮）。
+    - `+N`（`.rollbackAdded` 绿）/ `−M`（`.rollbackRemoved` 红）；**点文件名即打开该文件差异**（无独立「查看」按钮）。
   - 「查看」把该文件的差异开进 **DSH 右侧栏**（本插件注册自己的 tab 类型 `cm-rollback-diff`）；
     本客户端没有侧栏能力时降级为弹窗内展示（`.inlineDiffBox`）并说明为什么在这里看 —— 不出现空白面板、不假装打开过。
     **芯片（标签条上那颗标签）由我们自己画**：`sidebar.right.pane.tab.title`（keyed，key 同正文位）
@@ -1330,7 +1341,7 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
     （`import.confirm.warning` / `import.confirm.warningNoRollback`）—— 复选框可取消，
     取消后仍承诺「失败时整体回滚」是自相矛盾的文案。确认页同时给出一行
     「将导入 N 个分区 · M 个条目」（`picker.summaryImport`，与预览步选择器**同源**）
-    + 被取消项数（`import.excludedByUser`）：最后一道闸门必须能核对。
+    - 被取消项数（`import.excludedByUser`）：最后一道闸门必须能核对。
   - **路径映射页是中性提示（UI-18）**：留空 = 跳过该路径是合法操作且不拦截「下一步」，
     因此计数横幅用 `Banner kind="info"`（文案含「留空将跳过」），**不用 warn** ——
     黄色横幅在首屏会被读成「出错了」（§9 anti-pattern 3），与相邻「解决冲突」页的
@@ -1392,13 +1403,13 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
   ①**运行状态卡**（`.kvRow` 显示当前 profile；下接**在跑的实例**清单 —— 数据源是「台账 ∪ 心跳」的合并视图，
   所以手动 `dsh web` 起来的实例也在这里：每条 = 档案名 `.mono` + 「端口 N」（心跳没端口就省略）+ 来源标签
   （`当前实例` / `本插件启动` / `其他实例`）+ `打开`（`Button href` 新窗口，**只有本插件启动的才有带 token 的 URL**）
-+ `停止`（**当前实例禁用**：停自己会死在响应途中，tooltip 指向「关窗口」）；没有实例时一行 `.hint` 说明
+- `停止`（**当前实例禁用**：停自己会死在响应途中，tooltip 指向「关窗口」）；没有实例时一行 `.hint` 说明
   「点档案行的启动会另起一个独立实例」）；**没有实例 = 空态提示，绝不显示悬空的「下次启动」标记**
   （2026-09 移除：DSH 根本没有「默认 profile」状态，那个标记只会让用户以为切换成功了）；
   卡下是**启动/停止的反馈横幅**：非 web 形态被点「启动」→ `Banner kind="warn"` + 等宽终端命令
   `dsh --profile <name>` + 复制（**不静默失败**：发按钮却不告诉用户为什么不行最糟）；
   新实例就绪 → `Banner kind="ok"` + 「打开新实例」+ 复制带 token 的 URL；未就绪 → `Banner kind="warn"`
-  + 逐条告警 + 日志路径（`.kvRow` + `.mono`），绝不谎报成功；
+  - 逐条告警 + 日志路径（`.kvRow` + `.mono`），绝不谎报成功；
   ②**新建卡**（name `.input` + 模板 `.select` + primary 按钮，非空即内联 `.formError` 校验）；
   ③**列表**（`.listHeaderRow` = 标题（`title` = `profiles.list.hint`）+ 统计 + 刷新 —— 2026-10 迁移后
   **不再下接一行 `.hint`**；同一键仍保留在行内可点信息区的 `title=`（KEEP ⑥ 防截断全量提示）；
@@ -1439,7 +1450,7 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
   `src/cli/web/page.ts` 的 `STYLE` 常量里，由**服务端直出 HTML + 一段 sha256 钉住的内联脚本**（CSP `default-src 'none'`）。
   仍遵守本文件的精神与结构：
   - **颜色与阶梯色板（2026-11）**：13 个语义色 token（`--fg/--muted/--bg/--card/--surface/--line/--accent/--accent-hover/--on-accent/--ok/--warn/--bad/--scrim`）
-    + 2 个亮色专属圆角 token（`--radius: 8px` 卡片、`--radius-sm: 6px` 按钮与输入），暗色通过 `@media (prefers-color-scheme:dark)`
+    - 2 个亮色专属圆角 token（`--radius: 8px` 卡片、`--radius-sm: 6px` 按钮与输入），暗色通过 `@media (prefers-color-scheme:dark)`
     与 `:root[data-theme="dark"]` 两处逐字同源覆盖并由 `R3-02` 守卫（两套全项 AA ≥ 5.3:1）。
   - **设计与视觉刻度（迁移说明见 `docs/architecture/cli-rescue-console.md`）**：
     ① **自研阶梯色板 + 保留 Carbon 交互无障碍纪律**（2px `--accent` 焦点环、40px 按钮高度、无框底线输入框、句首自然表头、系统字体栈）与 Raycast 三阶底色思路；
@@ -1476,6 +1487,7 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
 | Modal | `.dialogTop`（+`dialogOutTop`） | `placement="top"` 的定位与退场；缺省仍居中，退出动画必须跟随定位类（否则关闭帧瞬移到屏幕中央） |
 
 纪律（本轮踩到过的，逐条都是返工换来的）：
+
 - `.marketListCard` 必须 `overflow: visible`，否则卡内 Select 弹层被裁；定高靠外层 `.marketListCardFill`。
 - `.factBox` 与 `.factGrid` 并联而非新包裹层；`.rollbackWarnings` 复用现成私有类，不新建 `.previewHintBox`。
 - 共享滚动容器（`.reportScroll`/`.consultScroll`）要「只留滚动」时，叠一枚屏私有类把描边/圆角/底色/限高逐项复位，不改共享规则本体；`.badge`/`.chip` 新增可选 `className` 只透传形态修饰类（方角、细描边），四态语义色仍由 `kind` 决定。
@@ -1588,8 +1600,8 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
 - **动作行的三颗图标 = DSH 原生的那三颗（2026-10-17 用户要求「复制 icon 和 icon 动画也使用 DSH 原生的」）**：经 `common/host-primitives.ts` 的 `hostIcon()`（**唯一出口**，闭集 `DshIconName`）取 `IconCopyOutlineRegular` / `IconCheckOutlineRegular` / `IconRefreshOutlineRegular`；拿不到（老宿主没有那份模块表 / 未来改名）一律回落本仓库的 `CopyStateIcon`（morphicons）与 `RefreshIcon`（lucide）——**绝不出现空白按钮**。宿主口径（ui-primitives 抽出）：三颗都是普通 `(props) => svg` 组件（`size` 缺省 16、`…OutlineRegular` = 1px 描边、`currentColor`）；宿主的复制反馈是 `IconCopyOutlineRegular → IconCheckOutlineRegular` 的**直接换图**（`.action svg` 没有任何 transition/animation）——宿主图标路径上**不播形变动画**，形变只留给回落路径的 `CopyStateIcon`。
 - **入口 = 只有图标（icon-only，2026-10-10 用户第二条要求）**：复用 `.chatActionBtn` 24px 无边框图标位 + `RefreshIcon`，与时间戳 / 复制图标同一行；**按钮内不得出现可见文字标签**，文案只走 `aria-label` / `title`。语义 = ghost（回退不是删除，不用 danger）；禁用原因走原生 `title`（`InfoHint` 的 Portal 钉在插件设置页根节点，聊天区不存在）。
 - **差距 ①② 已于 2026-10-15 收回**（生态既有做法：宿主模块表可以 `require` 到 ui-primitives，见下方那一条）：① 引用 / 技能 chip —— 正文交给宿主自己的 `projectUserText`（`openFile` / `openSkill` 在时可点开）；② 文件类型图标 —— 用宿主 `FileTypeIcon`，拿不到才回落 `.chatFileExt` 扩展名徽标。
-  **2026-10-17（用户要求「与 DSH 原生气泡完全一致」）：上一版登记的近似档全部收回** —— 圆角 `--cm-r-3`=8px（宿主 `--dsw-radius-xl`=**20px**，旧注释里的「14px」是错的）、动作行 24px（宿主 28px+delta）、时刻 11px（宿主次级 13px 档）、附件行 gap 4px（宿主 8px）、文件卡「小 chip」（宿主 240×64 卡）、`.chatBubble` 的 `display:flex` 列（宿主是**块**，flex 会把技能/引用 chip 挤成独立行）。现在这些位置**逐值消费宿主的同一条变量**：`--cm-r-chat` = `var(--dsw-radius-xl,20px)`、`--cm-r-act` = `var(--dsw-radius-sm,8px)`、`--cm-chat-action` = `calc(28px + var(--dsh-content-font-delta,0px))`、`--cm-chat-glyph` = `calc(15px + …)`、`--cm-chat-card-bg` = `var(--dsw-specific-input-major,transparent)`、`--cm-chat-hover-bg` = `var(--dsw-alias-interactive-bg-hover, …)`、`--cm-fs-second` = `var(--dsh-content-font-size-secondary,13px)`、文件卡 `240px / min-height 64px / padding 8px 12px / gap 10px`；**动作行的显现语义**也照抄宿主（`:is([data-chat-flow-kind=user],…):has(~ :is(…)) ⟹ 默认 `opacity:0`，`:hover`/`:focus-within` 才显）—— 即「后面还有用户消息的那几条默认收起，最后一条常亮」。
-  **仍未做（如实登记）**：③ 时间**文案**只显示时刻、不做宿主那种「今天 / 昨天」自动切换（需要宿主 `clock.*` 词典，我们没有）；④ rest 块的 `JsonBlock` 外观仍是我们的 `<details>`；⑤ 无宿主同款 tooltip；⑥ 崩溃降级只保留正文。宿主 `--dsw-radius-*` 档位（ui-theme 抽出）= xs 4 / sm 8 / md 12 / lg 16 / xl 20 —— 镜像 token 一律写宿主兜底值，宿主换档时自动跟随。
+  **2026-10-17（用户要求「与 DSH 原生气泡完全一致」）：上一版登记的近似档全部收回** —— 圆角 `--cm-r-3`=8px（宿主 `--dsw-radius-xl`=**20px**，旧注释里的「14px」是错的）、动作行 24px（宿主 28px+delta）、时刻 11px（宿主次级 13px 档）、附件行 gap 4px（宿主 8px）、文件卡「小 chip」（宿主 240×64 卡）、`.chatBubble` 的 `display:flex` 列（宿主是**块**，flex 会把技能/引用 chip 挤成独立行）。现在这些位置**逐值消费宿主的同一条变量**：`--cm-r-chat` = `var(--dsw-radius-xl,20px)`、`--cm-r-act` = `var(--dsw-radius-sm,8px)`、`--cm-chat-action` = `calc(28px + var(--dsh-content-font-delta,0px))`、`--cm-chat-glyph` = `calc(15px + …)`、`--cm-chat-card-bg` = `var(--dsw-specific-input-major,transparent)`、`--cm-chat-hover-bg` = `var(--dsw-alias-interactive-bg-hover, …)`、`--cm-fs-second` = `var(--dsh-content-font-size-secondary,13px)`、文件卡 `240px / min-height 64px / padding 8px 12px / gap 10px`；**动作行的显现语义**也照抄宿主（`:is([data-chat-flow-kind=user],…):has(~ :is(…)) ⟹ 默认`opacity:0`，`:hover`/`:focus-within` 才显）—— 即「后面还有用户消息的那几条默认收起，最后一条常亮」。
+  **仍未做（如实登记）**：③ 时间**文案**只显示时刻、不做宿主那种「今天 / 昨天」自动切换（需要宿主 `clock.*` 词典，我们没有）；④ rest 块的 `JsonBlock` 外观仍是我们的 `<details>`；⑤ 无宿主同款 tooltip；⑥ 崩溃降级只保留正文。宿主`--dsw-radius-*` 档位（ui-theme 抽出）= xs 4 / sm 8 / md 12 / lg 16 / xl 20 —— 镜像 token 一律写宿主兜底值，宿主换档时自动跟随。
 - **字号 / 行高 / 限宽跟随宿主的「内容字号」而不是我们的字号档（2026-10-17 修 issue #93，收回上一版登记的「正文 12.5px 近似档」）**：宿主 `.bubble` = `font-size: var(--dsh-content-font-size,14px)` + `line-height: calc(22px + var(--dsh-content-font-delta,0px))`，`.userStack` = `max-width: min(calc(var(--dsh-chat-content-width,748px) * .702), 82%)`（三处取值都是**从本机 `app.asar` 抽出的宿主产物**，见 `docs/known-issues/known-gaps.md` G-39 增量（七））。
   我们此前写死 `--cm-fs-base: 12.5px` + `line-height: 1.5` + `min(620px, 82%)` —— 那不是「近似」，而是**用户设置完全失效**：DSH 的「内容字号」（10–22）对用户自己发出的消息没有任何作用（真机 21px 下助手正文字形高 19px / 气泡 11px，比例 0.58），且换行位置与宿主不一致。
   `--cm-fs-meta` 11px 档仍在（扩展名徽标等我们自己的小字）；但**时刻 / 引用行 / 文件卡上屏文字已改成宿主的档**（`--cm-fs-second`、`--cm-fs-card`、12px 元信息），见上面 2026-10-17 那一条。护栏 = `src/client/chat/chat-entry-view.test.ts` 的两条：①「气泡字号/行高/限宽跟随宿主内容字号」；②「气泡与动作行逐值对齐宿主：圆角 xl(20px) / 内边距 10·16 / 动作行 28+delta / 文件卡 240·64」。
@@ -1650,6 +1662,7 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
 只服务一个灰点图标，而用户得先发现它才可能读到；原生 `title` 零实现、零守卫、浏览器自带可达性。
 
 **迁移台账（2026-11-14，71 处，逐键见 git 与 `docs/archive/2026-10-info-hint-migration.md` 的 t1–t15 历史）**：
+
 - 页面级副标题 → `SectionTitle.tooltip`：`section.description`（同步页 + 市场页）、`profiles.subtitle`、
   `merge.subtitle`、`rollback.desc`、`foreign.source.hint`、`import.{select,consult,decryptArchive,paths,secrets,
   compatibility,picker}.hint`；

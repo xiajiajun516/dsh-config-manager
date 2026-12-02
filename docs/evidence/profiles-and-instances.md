@@ -50,6 +50,7 @@
 - **真机往返实测（2026-11-13，本机 5 份真 patch 文件）**：`~/.dsh/cordis.patch.yml`、`plugins/dsh-purge/`、`profiles/{desktop,open-design,superagent}/` 各 217–3304 B（含 `!!js` 行与块标量），`dumpPatchDocument(loadPatchDocument(text))` 后用 4.3.2 读回，与原文件 4.x 读出的值 **0 差异**（5.x 侧同样 0 差异）；而**旧写路径**（不加 `forceQuotes`）在同一份 `plugins/dsh-purge/cordis.patch.yml` 上把 3 个空串写成 null（`[5].config.personaPrefix` / `[5].config.personaSuffix` / `[6].config.postPrompt`）—— 这就是 #135 的真机指纹，说明这类字段在真实 patch 里并不罕见。
 - **两条相邻缺口（修复前就存在，未在 #135 处理，别当成已修）**：① **键名不在 `forceQuotes` 覆盖范围**（已由 #137 的写前检查处理，见下节；此处保留作为历史实测）（js-yaml 5 只对值生效）：键名 `012` `0x10` `007` `.5` `TRUE` `~` 被 4.x 解析成数字/布尔/null 再被 JS 强制成字符串 ⇒ 键名变形（`012`→`12`、`0x10`→`16`、`~`→`null`）；空键名 dump 成 `: v`，4.x 直接 `incomplete explicit mapping pair`；普通标识符键名（插件名、config 字段名）不受影响。② **`!!js` 空源码**：`{__jsExpr: ''}` dump 成裸 `!!js`，5.x 读回 `""`、4.x 读回 `{__jsExpr: null}`（空表达式本身无意义，判为可接受）。
 - **历史坏数据不会自动修**：写侧修复只保证「下次被写就复原」，已写坏的字段仍是 `null`/`true`/`7`。判定与手工改法见 `docs/known-issues/known-limits.md` §18。
+
 ## 写回 patch 前必须检查键名能否被 js-yaml 4.x 读回（#137，2026-11-13 实测）
 
 - **规则一句话**：值由 `forceQuotes` 保成字符串（#135），**键名另需一道写前检查** —— 空键名与「会被 4.x 改判」的键一律不写，改成计划项 error 让用户看到，别写出一份「本机 5.x 读得通、DSH 4.x 读不通」的文件。
@@ -60,9 +61,11 @@
 - **接入面只有真正把用户数据当键写的两个适配器**：MCP（`env` / `headers` 的键名完全由用户配置决定，故守卫必须与真正写盘的 config 形状同源）、插件 patch 行（`config` 里用户自己写的字段）。**prompts 适配器有意不接**：它的键位固定（id/name/config/planMode/sections/name/text/systemPrompt/persona），用户数据进不去；给 Update 加守卫反而会被目标行里**既有**的坏键卡死正常更新。
 - **命中顺序**：先判「与本机一致 ⇒ Skip」（一致就不写盘，风险不归我们管），再判键名，最后才走 Create / Conflict —— 否则一份已经坏掉的本机文件会因为它的坏键把「无需写入」的同步永久卡住。
 - **未覆盖**：外部工具直接写出的坏键（我们没重写过的那份 YAML 照旧可能坏）、裸 `!!js` 空源码（`{__jsExpr: ''}` → `key: !!js`，4.x 读 `{__jsExpr: null}`）、历史已写坏的键名（不自动改，见 `docs/known-issues/known-limits.md` §18）。
+
 ## 同步导入装插件必须钉备份记录的精确版本
 
 - **同步导入装插件必须钉备份记录的精确版本**（issue #101，2026-10）：`dsh plugin add <裸包名>` 由 pnpm 解析，而 pnpm 会**尊重该 profile 里 `package.json` 已有的 spec** —— 源机写的是 `0.9.3` 这类精确 pin 时，远端已到 `0.9.5` 也照样「安装成功」，事务还会报「已触发更新（npm 最新版）」而版本一字未变。三条边界：① 安装目标只有一个决策点 `pluginInstallTarget(pkg, { version, spec, tarballPath })`（`src/core/plugin-cli.ts`），顺序 tarball → 非 registry spec 原样 → **具体 semver 走 `pkg@version`** → 其余 spec 走 `pkg@spec` → 都没有才裸名（旧备份兼容）；② 门面 `PluginsFacade.install(pkg, target)` 是**哑执行器**，绝不在内部二次推导，日志与实际 argv 必须同一个变量；③ 退出码不算数 —— 装完必须 `readInstalledVersion()` 回读 `node_modules/<pkg>/package.json` 与备份 `entry.version` 比对，不一致要标 warning 并给出可复制的 `dsh plugin --profile <p> add <pkg>@<version>`（精确 pin 的版本从 npm 撤版时只能明确失败，不能静默停旧版）。semver 判据复用 `src/core/validator.ts` 的 `isConcreteVersion()`（不得再添第 N 份 `SEMVER_RE`）。
+
 ## 读插件清单是纯读：对账（reconcileBundles）只属于安装写路径
 
 - **现象（issue #111，2026-10 真机）**：用户把某个插件关掉（从 `dsh.profile.bundles` 移除），此后**只要打开「设置 → 备份与迁移」**，`package.json` 里的 `dsh.profile.bundles` 就被改回全量，被关掉的插件下次启动照常挂载。报告者日志指向 `listInstalledPlugins()` 第一行调 `reconcileBundles(dir)`。
@@ -114,8 +117,6 @@
 - **为什么事务自检全绿**：patch 行项没有文件 `rel`，`analyzer` 按 `external: rel === null` 处理 ⇒ `beforeFp`/`afterFp` 恒 null，校验只能空过（既有可证限制，见 `docs/evidence/recovery-console.md` 的 external step 一节）。⇒ 这条写路径缺的不是指纹，而是**写后语义自检**（重读并断言「原本 insert 的 id 仍在 insert 里」）。
 - **未验证**：宿主是否接受裸名 `dsh-mcp-client` 解析到 `@deepseek-ai/dsh-mcp-client`（insert 路径读到的那段代码只对「带 id 的 insert」做校验，未读到 name 归一化逻辑）；报告者观察到的 7 处 `""` → `null` 归一化本机未复现。
 - **修复落点（2026-11-11，两提交）**：写回不再摊平 —— `src/core/patch-document.ts` 只按原文档的归属重排（insert 成员留在块里、`update` 不改归属），`applyPatchChanges` 落盘前做结构自检（`describePatchLayoutDrift`）与孤儿守卫（`unprovidedTopLevelIds`，见 #144 一节 —— 旧名 `promotedTopLevelIds` 只比 home/profile 两层，已删除），任一不过即零写入报码。MCP 写回同时补齐 `config.transport` 与 scoped 行名 `@deepseek-ai/dsh-mcp-client`，因此**不再依赖宿主对裸名的归一化**（上面那条未验证项对本插件已不构成风险）。
-
-
 
 ## 生效 patch 链里的「id 是否已存在」按整条链判定（#144，2026-11-15 实现落地）
 

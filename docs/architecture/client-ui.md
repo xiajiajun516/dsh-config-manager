@@ -136,7 +136,7 @@
   - `src/client/common/http-usage-guard.test.ts:28`：api 文件清单，禁裸 fetch / 本地 readJson。
   - `src/client/css-token-guard.test.ts`、`src/client/css-scale-guard.test.ts`：样式。
   - `tests/i18n-hardcoded-guard.test.ts`：文案。
-  - `tests/architecture-boundaries.test.ts:64-67`：分层（对 client 只禁 `node:`）。
+  - `.dependency-cruiser.cjs` 的 `client-no-node`：对 client 只禁 node 内置模块。
 - 页面级测试多为布局/文案断言，例 `src/client/recovery/recovery-panel-layout.test.ts`；它们证明不了交互正确性。
 - `src/client/bundle-selfcontained.test.ts` 必须 **build 之后单独跑**（`npm test` 时产物不存在会跳过）。
 - 判定口径：源码级断言证明「写法没漂移」，不证明「运行时行为正确」；交互正确性目前只能人工点。
@@ -149,7 +149,7 @@
 - 原生 `<select>` 违反 Select 唯一出口：`src/client/recovery/RollbackCard.tsx:767`。
 - inline style 绕过样式守卫：`src/client/market/MarketPanel.tsx:524` 裸用 `--dsw-alias-state-warn-primary`。
 - 同理 `src/client/about/ReleaseNotesDialog.tsx:264` 内联 `padding: '20px 0'` 不在间距档位内。
-- client/ui → core 的**值** import 无自动拦截：`tests/architecture-boundaries.test.ts:64-67` 对 client 只禁 `node:`。
+- client/ui → core 的**值** import 无自动拦截：`client-no-node` 对 client 只禁 node 内置模块。
 - 长写盘操作（会话修复/布局归位）只有组件内 busy `src/client/recovery/RecoveryPanel.tsx:671`，未进 run-store，切页会丢进行中视图。
 - 待验证：`src/ui/i18n.ts` 在途修改后 `src/core/engine-locale.test.ts` 的指纹断言是否仍绿（本文未运行测试）。
 

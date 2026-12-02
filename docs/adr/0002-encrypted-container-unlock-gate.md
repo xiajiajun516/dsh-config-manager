@@ -12,7 +12,7 @@
 
 1. 备份形态判定只有一份实现：`src/security/container-kind.ts` 的 `readContainerKind()`（只读前 4 字节，读不到回落 `'zip'`）。
 2. 三个入口 `/analyze`、`/plan`、`/execute` 在做任何解析之前先判形态；为 `'encrypted'` 时返回 **400 + `code:'encrypted-container'`**
-   + 解锁引导文案键 `import.encryptedContainerNeedsUnlock`，绝不进入解析/计划/执行。
+   - 解锁引导文案键 `import.encryptedContainerNeedsUnlock`，绝不进入解析/计划/执行。
 3. 机器码唯一来源 `src/utils/shared-constants.ts` 的 `ENCRYPTED_CONTAINER_CODE`；`container-kind.ts` 只 re-export，客户端也只按这个常量分派。
 4. 路由级回归测试：`tests/route/encrypted-container-gate.test.ts`（`/execute` 真 handler 400 且零写入；`/analyze`/`/plan` 源码窗口断言闸门顺序）。
 

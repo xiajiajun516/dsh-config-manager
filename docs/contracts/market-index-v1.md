@@ -19,6 +19,7 @@
 **插件侧的用户流程**：设置页 → Market tab → 浏览条目列表（搜索/类别过滤/来源徽章）→ 查看详情（下载 + 8 道安全校验 + dry-run 预览）→ 逐分区批准（高风险分区须显式勾选）→ 确认导入（自动快照可回滚）。另有「发布到市场」5 步向导，引导作者发布配置（本地校验 → 生成条目包 → 推自己仓库 → PR 收录）。
 
 **安全不变量（仓库必须配合，插件侧强制执行）**：
+
 - 市场通道**永不携带秘密**：任何声明 `containsSecrets=true` 的配置包会被拒绝；
 - 供应链警示恒展示：从市场下载的条目一律视为「未经官方审核的不可信输入」；
 - 条目必须通过 8 道校验（见 §7），任一失败即拒绝导入。
@@ -27,7 +28,7 @@
 
 ## 2. 仓库目录结构（必须严格遵循）
 
-```
+```bash
 dsh-config-market/
 ├── index.json                  # L1 市场目录（唯一必建文件）
 ├── README.md                   # 市场说明（可选，推荐）
@@ -130,7 +131,7 @@ dsh-config-market/
 
 **合法分区 id 全集（19 个）**：
 
-```
+```text
 settings, ui, providers, plugins, mcp, prompts,
 skills, agentPresets, agentInstructions, workspaces, pluginFiles,
 credentialsStatus, secrets, sessions, self, pluginData, pluginAssets, attachments, extras
@@ -220,16 +221,19 @@ credentialsStatus, secrets, sessions, self, pluginData, pluginAssets, attachment
 ## 9. 后续计划（Roadmap）
 
 **近期（阶段 3 增强，不阻塞搭建）**：
+
 - [ ] GitHub Actions CI 预检：PR 时自动跑插件同款 `validateMarketItem` 校验（zip 解析 + checksums + sections），非法引用 fail；
 - [ ] 收录申请表单/issue 模板预填（作者提交 id + repo，维护者人工收录）；
 - [ ] 条目仓库 workDir LRU 清理与配额（条目数量增长后防累积）。
 
 **中期**：
+
 - [ ] 官方精选/已验证徽章（index 增加 `verified` 字段扩展，schema v2 需与插件同步演进）；
 - [ ] 多市场 / 社区市场支持（插件底层已按 url-hash 支持多仓库，UI 开放多市场 tab 即可）；
 - [ ] 私有/鉴权市场（二期：git token credential helper，仍不走 userinfo 注入）。
 
 **长期**：
+
 - [ ] 条目热度/下载统计（需要配套计数服务或 Git 流量分析，影响市场 UI 排序）；
 - [ ] 配置包签名（作者 GPG/SSH 签名 manifest，提供比 checksum 更强的来源保证）。
 

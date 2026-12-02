@@ -2,7 +2,7 @@
 
 > **只登记「现在仍未关闭」的东西。** 已关闭条目的修复方式、取证与验证命令留在 git 历史，本文件只保留编号 + 一句话主题，保证别处的 `G-xx` 引用仍能对上：
 > `git show 6f2864b:docs/known-issues/known-gaps.md`（2026-10-28 精简前的完整版，235 KB）。取某条原文时按编号 grep 即可。
-
+>
 > - 编号**不复用**。看到别处引用 `G-xx` / `F-xx`，先查 §0 的状态，再决定去 git 历史还是看对应正式契约文档。
 > - 「已修复」= **当前仓库工作区**源码已无该缺陷，且有可复现的验证方式（测试或隔离安装）；npm 上已发布版本以 `npm view dsh-config-manager dist-tags.latest` 现查为准（刻意不写死版本号，写死会变成假陈述）。
 > - 行号是写作时读源码的快照，源码并行修改必然漂移；检索以**符号名 / 消息 key** 为主锚点。
@@ -27,7 +27,7 @@
 | G-34 | GitHub Gist 通道刻意不外置 blob（一次 GET 全量返回 / 单文件超限截断 / 文件数上限… | ⚠️ **刻意设计的能力边界，不是缺陷**（gist 定位 = 配置类分区的低门槛远端）；**界面提示已补（2026-10-08）**：gist 表单常驻 `cloud.gistLargeSectionHint`，且「通道=gist 且勾选 sessions」时出 `mode.gistSessionsWarn` 风险横幅（判定纯函数 `gistSessionsRiskKey`，护栏 `sync-view-v2.test.ts`） |
 | G-35 | 同步通道对远端 404 的可靠性假设：blob GC 只按索引条目收集引用 → ① 索引可读但陈旧（孤儿快照… | ⚠️ **未修复（已核实残余，非原任务引入）**：t42 已堵住 `delete()` 侧的「索引 404 真缺失」；`upload()` 侧仍待 **t66/t67**（登记时 pending）；根治需通道侧补列举原语（WebDAV PROPFIND / S3 ListObjectsV2），见 §3 |
 | G-36 | 值形状判定的大小写边界：auth-scheme `bearer` 原为大小写敏感（`bearer` / `BEARER` 明文进包且 re… | ⚠️ **部分修复（t72）**：`bearer` 已按 RFC 7235 / 6750 大小写不敏感剥离（含过剥控制）；厂商前缀**刻意保持敏感**、登记为已知边界（见本节 G-36） |
-| G-38 | 渲染点脱敏登记表（`src/client/common/plan-text-redaction.test.ts`）覆盖不到「上游已脱敏」型渲染点：RollbackCard 有 5 处宿主文本在… |
+| G-38 | 渲染点脱敏登记表（`src/client/common/plan-text-redaction.test.ts`）覆盖不到「上游已脱敏」型渲染点：RollbackCard 有 5 处宿主文本在… | ⚠️ **已登记未修**：登记表只覆盖本插件自绘文本的脱敏，宿主上游已脱敏的文本不在登记面内，故靠 `redact()` 兜底（见本节 §已知边界） |
 | G-39 | 聊天 user 消息渲染器被本插件接管：剩余已追认差距（技能 chip 与引用 chip 的可点开外观未做、… | ⚠️ **已知边界 / 有意承担**（缺省形态「每条用户消息一个」；「整回合」档仍可切；复核发现的 5 处复刻偏差已于 2026-10-10 按宿主修齐；**2026-10-10 三修**：入口 icon-only、两档**互斥**（per-message 档回合尾入口一次都不注册）、聊天预览弹窗改简洁版（含「点回退即确认」的有意替换），见本节） |
 
 ### 0.2 已关闭（逐条取证与修复史见 git 历史）
@@ -76,9 +76,10 @@
 | 项 | 内容 |
 |---|---|
 | 基线问题 | 分区文档 `version` 采用精确 `=== 1` 判定（`src/schema/versions.ts` 的 `sectionDataVersionIssue`（`version === 1` 判定））；任何已知分区 JSON 的 `version != 1` 会让**整个 bundle** 无法导入，而不是跳过该分区。 |
-| 修复位置 | `src/core/analyzer.ts` 的 `extractSections`（`import.unsupportedSectionVersion` 跳过该分区并收集 `unsupportedVersions`）`：只有「数字且 `> 1`」才**跳过该分区并告警**（消息键 `import.unsupportedSectionVersion）。 |
+| 修复位置 | `src/core/analyzer.ts` 的 `extractSections`（`import.unsupportedSectionVersion` 跳过该分区并收集 `unsupportedVersions`）`：只有「数字且`> 1`」才**跳过该分区并告警**（消息键`import.unsupportedSectionVersion）。 |
 | 验证方式 | `FC-03`（`version > 1` → 跳过 + 告警 + 不阻断 + 不进 `sectionsInZip` + 不产生计划项）；同测试的后半段钉住 `version < 1` / 非数字 / 缺失仍**硬失败**。 |
 | **仍未修复的不对称** | `version > 1` 跳过、`version < 1` / 非数字 / 缺失**硬失败整个 bundle**。这是**有意保留**的数据损坏语义，但对外部实现者是一个不对称契约，必须在 v2 设计时决策（规格 §3.3 已写明三档实测）。 |
+
 ### G-07 `needsMigration` / `describeVersion` 的「将迁移」分支不可达
 
 | 项 | 内容 |
@@ -87,6 +88,7 @@
 | **性质澄清** | 这**不是待修缺陷**，而是「当前版本区间」的**必然结果**。G-06 修复后接线已就绪，一旦上移 `CURRENT` 即会真实执行。 |
 | 验证方式 | `tests/schema-compat.test.ts:17-18`、`:154`（测试文件自身已注明该档位不可达）；`VER-03` 的源码守卫保证接线不会悄悄断掉。 |
 | 待办（随 v2） | 与 G-06 一并在发布 schema v2 前补端到端迁移测试。 |
+
 ### G-11 条目名侧不拒绝中段反斜杠（与 checksums 侧不一致）
 
 | 项 | 内容 |
@@ -96,6 +98,7 @@
 | 可利用性 | **有限**：`\` 不是 `..`，无法越出 baseDir 之外，且 L3 的 `isReservedInternalRel` 会在折叠后拦截保留命名空间。但它是**真实的行为不一致**，且会让跨平台幂等比对出错。 |
 | 验证方式 | 规格 §3.3.2 实测 C10（12 例条目名注入）。 |
 | 建议动作 | 在写侧与读侧统一拒绝中段 `\`（比现状更严格），并同步 `checksums` 侧规则；这属**格式行为变更**，需与版本策略一起决策。 |
+
 ### G-19 同步快照格式不做协议协商（内容寻址外置的跨版本后果）
 
 | 项 | 内容 |
@@ -105,6 +108,7 @@
 | 为什么有意不修 | 同步通道从设计起就不做协议协商（也没有版本握手字段）；引入协商要改远端格式 + 两端状态机，收益仅是「跨版本混用」这一非目标场景。 |
 | 缓解 | 两端插件版本应一致（与「本插件是 bundle 包、升级需重启 DSH」同一条运维约束）。 |
 | 验证方式 | `src/sync/blob-store.test.ts` 的 layout 集成用例（散文件布局只写引用文件）+ `src/sync/webdav/webdav-transport.test.ts`（旧格式快照仍按内联文件读回）。 |
+
 ### G-20 会话删除墓碑不代本机删除（只阻止复活）
 
 | 项 | 内容 |
@@ -114,6 +118,7 @@
 | 为什么有意不修 | 删除会话是**不可回滚**的破坏性动作（DSH 无回收站、快照回滚不覆盖会话字节）。把它做成同步的自动副作用，会在「对端误删 / 对端只是没勾选」时静默毁掉本机数据。当前实现把它降级为**信息**（墓碑在拉取报告里可见），把删除留给用户显式动作。 |
 | 若将来要做 | 需要：① 适配器侧的会话删除能力（宿主 `sessionPersistence` 支持 + 审计）；② 新的计划项种类 + 逐项确认 UI（不得并入自动应用）；③ 与「导入前强制快照」的可回滚语义对齐（会话字节当前不可回滚）。 |
 | 插件分区的例外（2026-11-10 裁决 + 实现，#132） | 本条**不覆盖** `plugins` 分区：维护者裁决支持「跟随远端删除插件」（开关默认关、开启后手动与自动同步都可删），**2026-11-10 已实现**。成立前提仍逐条满足：① 插件可回滚 —— 每次成功卸载把 `{name,version,target}` 写进当轮快照的 `pluginRemovals`，恢复时走新增的 `pluginInstall` 分支装回；② 删除逐项列在报告里（`ApplyReport.pluginRemovals`），开关关时降级为逐项 warning 而非静默跳过；③ 判据单一事实源 = `src/sync/plugin-removals.ts`。`sessions` 仍完全受本条约束。实现细节与守卫清单见 `docs/evidence/sync-channel.md`「跟随远端删除插件（issue #132）」。 |
+
 ### G-30 工作区 + 会话回滚（原「checkpoint 三态同点」在本批内整体改写：T1–T4 + t13）
 
 | 项 | 内容 |
@@ -128,6 +133,7 @@
 | 仍未做（如实登记） | ① **CLI 入口**（`dcm rollback list/preview/rewind`）本轮未做 —— 用户只授权 GUI；② **旧 `<dataDir>/checkpoints/` 目录不再被读取**（新目录名 `rollback-points/`），本插件**也不去删它** —— 升级后旧点不可见，要保留历史请自行备份该目录；③ 聊天入口形态**已更新（2026-10-10）**：缺省 = **每条用户消息一个**（接管宿主 `conversation.chat.node` 的 `user` 渲染器并复刻气泡，`priority -1`），本回合尾入口保留为「整回合」档与兜底；与宿主气泡的三条已确认差距、宿主升级错位风险与 class 组件例外登记在 **G-39**；④ **capture 侧「跳过了什么」已到用户可见层（t18 已落地，2026-10-10）**：t13 的 `payload.skippedCount` / `.skippedTruncated`、`summary.segments[].skippedCount` / `.truncated`、`preview.workspace.skippedCount` / `.truncated` 经 t18 接进视图 —— `rollback-view.ts` 的段级 / 预览行 `noticeKeys`（`rollback.row.notice.skipped` / `.truncated`、`rollback.preview.notice.*`）+ `rollbackPreviewWarnings()`（带出 `rollback.warn.trackDegraded`，detail = `workspace capture-truncated`），`RollbackCard.tsx` 渲染为 warn 徽章与行内提示；时间线「文件数」只算已收录文件。证据（真机引擎产出的截断点驱动视图层）= `.tmp/probe-t8-skip.ts`，fail=0。 |
 | 验证方式 | 引擎 `src/core/rollback-point.test.ts`（**30** 条：含 t13 的 R-21①–⑤ 捕获边界与 t14 的 R-22 / R-23 / R-23b / R-23c / R-24）；路由 `tests/route/recovery-rollback.test.ts`（**5** 条，真 http server：全子路径可达 + 未确认 409 零写入 + 历史留痕 / 404·405·400 / 503 + guidance / 保护点 409 / SAFE MODE 423）；判定层 `src/ui/rollback-view.test.ts`（**12** 条，含源码级「不得再有 config 第三态」断言）；客户端 `src/client/chat/rollback-entry-view.test.ts`、`src/client/common/client-route-parity.test.ts`（6 条端点双向对账）；全量 `npm test` + `typecheck` + `typecheck:tests` + `build`（bundle 自包含）+ i18n 守卫 + `route-parity`（**79** 条不变）全绿（t5 原始证据；t13/t14 之后引擎单测另跑 30/30）。 |
 | 已知限制 | 见 §4.1（T14-F3 / T14-F4）。 |
+
 ### G-32 SQLite 只读探测的写副作用与 `immutable` 前提（t9，2026-10）
 
 | 项 | 内容 |
@@ -139,6 +145,7 @@
 | 判负层次（同一处收口） | 非 SQLite 文本文件的**构造是「惰性成功」**（`new DatabaseSync(垃圾文本, {readOnly:true})` 不抛），**判负必须落在表探测处**：`sqlite.ts` 的签名判定（表 + 关键列，`PRAGMA table_info` 自适应）不符 → 关闭句柄返回 null，8 个来源的 `readFindings` 报 `shape-mismatch`（**不是** `open-failed`）。 |
 | 验证方式 | `src/foreign/sqlite.test.ts`（9 条）：direct / copy-WAL / immutable-干净 WAL 三组形态对「读一遍后的源目录」按**名字 + 大小 + mtime 逐字比较**，全部断言**零新增零改动**（干净 WAL 那条正是旧实现会红的用例）；另有 `copy-too-large` 用例断言「拒绝复制时也**绝不**就地打开」；8 个 SQLite 家族来源逐源注入垃圾库断言 `shape-mismatch`。 |
 | 关联 | trae 的 VS Code `state.vscdb` 走同一个 `openSqliteIfShape` → 自动获得零写入。`file-budget.test.ts` 的 fs 白名单已据此登记 `sqlite.ts`（它现在 import `node:fs`/`node:os`/`node:path`，复制路线必需）。 |
+
 ### G-34 GitHub Gist 通道**刻意不外置 blob**：大分区（会话）不适合走 gist
 
 | 项 | 内容 |
@@ -147,6 +154,7 @@
 | 定位 | gist 通道 = 「**配置类分区的低门槛远端**」（一个 token + 一个 `gistId` 即可用，适合本机没有 git 二进制 / 只有一个 GitHub 账号的用户）。**会话这类大分区请走 git / webdav / s3**。 |
 | 影响与现状 | ① 这是**能力边界不是缺陷**：不外置不会让 gist 通道坏掉，只是推送体积 / 文件数受 GitHub 限制，超限时的表现是**截断**（不是静默成功）。② **界面提示已补（2026-10-08）**：gist 表单常驻 `cloud.gistLargeSectionHint`（常量 `GIST_LARGE_SECTION_HINT_KEY`，`src/client/sync/sync-view.ts`；zh/en 在 `src/client/sync/sync-locales.ts`）。**仍未做**的是「勾了 `sessions` 就二次确认」这类更强阻断 —— 登记为待办，不改变本条「能力边界」的定性。 |
 | 验证方式 | `src/sync/gist/gist-transport.test.ts`（含 `truncated: true` 回落 `raw_url` 的用例）；`src/sync/blob-store.test.ts`（外置只在 transport 传了 BlobSink 时启用 —— gist 不传，引擎看到的仍是普通 `FilesSection`）。 |
+
 ### G-35 同步通道对**远端 404 的可靠性假设**：GC 把「读不到」当「没引用」（两种形态，**均不可恢复**）
 
 | 项 | 内容 |
@@ -160,6 +168,7 @@
 | 影响面 | **只在上述两条触发路径下发生**：正常 push / pull / 自动同步不会产生孤儿（索引与快照文件在同一次 `upload()` 里写完），形态 ② 需要一次假 404，因此触发概率低；但后果是**不可恢复的内容丢失**。与 G-19（跨版本把 blob 分区读成空）、G-20（墓碑不代本机删除）同属「同步通道的有损边界」，三条互不重叠。 |
 | 证据 | ① 残余的来源、代价与方案取舍：`outputs/bug-audit/sync-fix-n1/REPAIR-t42-report.md` §0「为什么不选 ②（GC 前枚举集合内全部快照文件）」+ §3 第 1 条。② **独立验证复现，修复树与 base 树逐字相同**（⇒ 既有行为、非 t42 引入）：`outputs/bug-audit/verify-sync-r2/attacks-FIXED.out.txt` 与 `attacks-BASE.out.txt` 的 `RESIDUAL/INFO A6`（WebDAV）与 `RESIDUAL/INFO A8b`（S3）两行，实测 `blob 还在=false 孤儿快照还在=true`；判定见 `outputs/bug-audit/verify-sync-r2/VERIFY-t44-report.md` §4 表（A6 / A8b）+ §7 O2。③ **形态 ② 与 fail-closed 对照**：`outputs/bug-audit/review-sync-t22/t22-attack.out.txt` 的 `观察 C3（索引说 ccc 存在、其文件却 404）` blobDEL 非空、`PASS C4`（引用者 GET 500 → blobDEL=[]）；同族打穿路径（`upload()`）见 `outputs/bug-audit/review-sync-t22/t22-upload.out.txt`；t22 的判定原文在团队任务 t22 的 output 字段（verdict = needs_revision）。 |
 | 验证方式 | 形态 ①：`node outputs/bug-audit/verify-sync-r2/VERIFY-t44-attacks.mjs`（构造「索引可读 + 孤儿快照在索引外 + blob 超保护窗」，两棵树对照即上一条证据的 `attacks-{FIXED,BASE}.out.txt`）。形态 ②：`node outputs/bug-audit/review-sync-t22/t22-counterexamples.mjs`（C3/C4 对照）；`upload()` 路径：`node outputs/bug-audit/review-sync-t22/t22-upload-residue.mjs`。 |
+
 ### G-36 值形状判定的**大小写边界**：`bearer` 已按 RFC 收口，厂商前缀按决策保留（t58-F1 / t72，2026-10-05）
 
 | 项 | 内容 |
@@ -167,11 +176,12 @@
 | 现象 | `src/security/secret-scanner.ts` 的 `SECRET_VALUE_PATTERNS` 全为大小写敏感正则。对脱敏面影响最大的是 `Bearer [A-Za-z0-9._~+/=-]{8,}`：**auth-scheme 名在 RFC 7235 / 6750 里是大小写不敏感的**，`Authorization: bearer <token>` / `BEARER <token>` 都是合法写法，但改动前既不命中值形状判定、也不被字段名通道兜住（键名不敏感时，如 MCP 的 `headers: {'X-Custom': 'bearer …'}`）⇒ **明文进包且完全不可见**（`refs=[]`、`skipped=[]`）。厂商前缀（`sk-` / `AKIA` / `ghp_` / `github_pat_`）的大小写变体（`SK-…` / `Sk-…` / `akia…` / `GHP_…` / `GITHUB_PAT_…`）同样不命中。 |
 | 归属（**非 t40 引入**） | 模式表在 `src/security/**`；t40（env/headers 值形状通道）只是**复用**同一条判定 —— 依据：`git diff --stat -- src/security/` 为空，且 BASE 与 FIXED 对同一输入的判定**逐字相同**（`sk-`→`openai-style-key` / `SK-`→`null`；`Bearer …`→`bearer-token` / `bearer`、`BEARER`→`null`；`ghp_…`→`github-token` / `GHP_…`→`null`；`AKIA…`→`aws-access-key` / `akia…`→`null`）。 |
 | 本轮处置（t72） | ① **`bearer` 收口**：新增 `bearer-token-anycase`（`bearer` 逐位大小写类；**不加 `i` flag**，否则 token 侧两个大小写 lookahead 会互相等价而失效）。为防英文散文过剥，token 需至少满足其一：含非字母字符 / 大小写混排 / 长度 ≥ 24 ⇒ `bearer credentials are required`、`BEARER HEADER NOT SET` 不命中。规范形态 `Bearer …` 仍由原条目命中（**命中名 `bearer-token` 与行为逐字不变**）。② **厂商前缀保持敏感**并按本条登记 + 在用例里**钉成事实**（`src/security/secret-scanner.test.ts` 的 `t72-d`）。 |
-| 为什么厂商前缀不一起改 `i` | 判定是**全仓共用**的单一事实源：日志脱敏（`src/utils/logger.ts`）、导出/导入的字段值扫描（core 的 `defaultSecretScanner`）、界面渲染前的 `redact()` 都吃它。给 `sk-` / `AKIA` / `ghp_` 加 `i` 会连带放宽这三条通道的**全部**判定（`sk-` 出现在普通文本里的概率远高于 `Bearer `），而收益有限（`SK-…` 不是真实厂商形态：OpenAI 恒为小写 `sk-`、AWS 恒为大写 `AKIA`、GitHub 恒为小写 `ghp_`）。**要收必须先单独决策**，不能顺手改。 |
+| 为什么厂商前缀不一起改 `i` | 判定是**全仓共用**的单一事实源：日志脱敏（`src/utils/logger.ts`）、导出/导入的字段值扫描（core 的 `defaultSecretScanner`）、界面渲染前的 `redact()` 都吃它。给 `sk-` / `AKIA` / `ghp_` 加 `i` 会连带放宽这三条通道的**全部**判定（`sk-` 出现在普通文本里的概率远高于 `Bearer`），而收益有限（`SK-…` 不是真实厂商形态：OpenAI 恒为小写 `sk-`、AWS 恒为大写 `AKIA`、GitHub 恒为小写 `ghp_`）。**要收必须先单独决策**，不能顺手改。 |
 | 已知残余（如实登记） | ① scheme 用非规范大小写**且** token 是 8–23 个**纯字母、单一大小写**时，`bearer-token-anycase` 不命中（例如 `bearer abcdefgh`）；规范 `Bearer abcdefgh` 不受此限（原条目只要求 8+ 字符）。② 大小写变体的厂商前缀（`SK-…` 等）**仍会明文进包** —— 这是本条登记的核心边界。③ **已订正（t78，2026-10-05）**：`src/security/redaction.ts` **不再有第二份独立实现**—— `REDACTION_VALUE_PATTERNS` 现**派生自** `secret-scanner.ts` 的 `SECRET_VALUE_PATTERNS`（同一份，仅补 `g` flag），界面/日志侧 `redact()` 路径**已跟随单一来源**；防漂移守卫 = `src/security/redaction.test.ts` 的 `t78-a`（结构）/ `t78-b`（行为）。**仍存的差异（如实保留，不得写成「已彻底一致」）**：显示层比 scanner **更宽** —— 示例/占位形态（`sk-your-key-here` / `Bearer example-token-here`）scanner **放行**、`redact()` **仍掩**；base 与现状同结果，属显示层**既有产品取舍**，由 `t78-f` 钉成 characterization（t83 后范围收窄）。 |
 | 影响面 | ② 的暴露面 = 「第三方 agent 配置 / 用户设置里恰好用大写前缀写密钥」，概率低但**一旦发生即明文落盘**；① 的暴露面更小（纯字母小写 token）。两者都用 `refs`/`skipped` 为空证明**不可见**（用户侧零提示）。 |
 | 验证方式 | `node --test src/security/secret-scanner.test.ts`（`t72-a` 大小写变体命中 / `t72-b` 规范形态不变 / `t72-c` 过剥控制 / `t72-d` 厂商前缀边界钉事实）；真实管道：`node --test src/foreign/mcp-value-shape.test.ts` 的 `t72-e`（env/headers/args 三通道零残留 + 引用名/码可见）。 |
 | 证据 | 来源 = `outputs/bug-audit/review-foreign-envhdr/REVIEW-t58-t40-report.md`（t58 的 payload 原文与谓词对照）+ `t58-verify-probe.mjs` / `t58-pipeline-check.mjs`；修复与本条登记 = t72。 |
+
 ### G-39 聊天 user 消息渲染器被本插件接管（2026-10-10：五处复刻已对齐 + 剩余差距 + abdicate 一次性 + bytes 缺失口径）
 
 | 项 | 内容 |
@@ -190,6 +200,7 @@
 | 有意例外：错误边界是 **class 组件** | React 18 只有 class 能声明 `getDerivedStateFromError` / `componentDidCatch` —— 这是本仓「函数组件 + hooks，无 class」规范的**唯一显式例外**（例外点只有 `ChatEntryErrorBoundary` 一处），已写进 `DESIGN.md` §6、`docs/evidence/recovery-console.md` 与 `AGENTS.md` 的开发规范行。**不得**据此类推引入其它 class 组件。 |
 | 开关与生效（**T2 已交付**） | 面板入口 = 「工作区与会话回滚」卡（`RollbackCard`）上的两档开关（`per-message` 缺省 / `turn`），写入只走 `writeChatEntryMode`（值真变才通知；storage 写失败则回读真实值 + 显示「这次切换没有生效」，**界面不停留在假状态**）。**同一页面内即时生效；跨标签页不即时**（无 `storage` 事件监听，见上一行）。**绕过 `writeChatEntryMode` 直接改 localStorage 只有下次加载生效**；偏好为 `turn` 时**一次都不注册**（宿主渲染器原样工作）。 |
 | 验证方式 | `src/client/chat/chat-entry-view.test.ts`（**31** 条：槽位常量与 priority -1 / pref 缺省·非法值·storage 缺失 / 热切换 / 登记三道门与抛错被吞 / steering 不接管 / 回合号与相位判定 / 按钮状态机六种禁用原因各自可证 / 回滚点列表每会话只读一次 / **附件有序投影与 compact 旗标** / 文件卡与体积 8 档 / **24h 补零时钟** / **会话线格式与引用摘要** / rest 兜底不丢块 / 错误边界降级 / zh+en 键集一致）。复核侧另有：t4 的 SlotCore 真机副本探针 `.tmp/r1-probe/slotcore.mjs` **10/10**（本文件由 qa 复跑复现）、t4 的 node 探针 `.tmp/r1-probe/probe.bundle.cjs` 与真浏览器 DOM 探针（t5 复核：**pass、0 findings、DOM 端到端 32/32**）。**NOT VERIFIED**：没有在**真实 DSH 聊天流**里的渲染与点击取证（本仓 React 无组件测试框架；探针是自建 harness）—— 见 §5。 |
+
 ### G-24 剩余未做项（M1 复核，2026-10-06）
 
 > 本轮（M1）落地清单与口径见 git 历史（2026-10-28 精简前版本）的「M1 落地」「M1 口径」两行。以下是**仍未做**的部分，逐条登记：
@@ -205,6 +216,7 @@
 | ⑦ | （后续建议，未实现）体检按**文件名**取「最新一份日志」，而官方 `resolveCurrentLog` 对 pre-v4 视为「没有当前日志」——建议把「本机 DSH 不直接读该代际（pre-v4，需迁移）」做成**可见告警**，否则体检会对 DSH 根本不会打开的代际下结论 | 💡 建议 |
 | ⑧ | **新增检测的 client 渲染未验证**（契约明确本轮不改渲染路径；新码会以英文 token 上屏） | ❌ 未做 |
 | ⑨ | **两条低危观察（只登记，不改代码）**：<br>· **空事件日志（仅 header）**当前返回 `verification-refused` 而非 `nothing-to-fix`（真机无此形状）。<br>· **`buildFramePlan` 的 `reliable` 兜底按构造不可达**（防御性代码）。<br>· 另两条**刻意更宽的检测判据**：结果缺 `surfaceOp="append"`、或仅有 `tool/call` 行而无内容块声明 —— 全语料 1201 份实测 **0 命中**（89,489 条 `tool/result` 中 381 条非 append，但同一次遍历里官方 pending 与实现判据的 dangling 计数 **2 vs 2、delta 0**；`tool/call` 的 callId **89110 条全部有内容块声明**），登记为已知差异，**改窄需先有真机证据** | ⚠️ 登记 |
+
 ### G-24 之后：M2 的三条非阻塞观察（2026-10-07，captain 裁决：O2 已修，O1/O3 登记不改）
 
 > 来源 = E4 第三方评审（`.tmp/m2/e4/E4.md`）在 verdict=pass 之外给出的观察。**O2 与「两侧诚实」直接冲突，当轮修复**；O1/O3 涉及刚通过 E3 探针与 E4 评审的写路径，**本轮只登记、不改代码**（改动会使既有验证结论失效，应单独走一轮修复+复验）。
@@ -216,6 +228,7 @@
 | O3 | 计划**不预演静止期门**（`busy` 只在 apply 侧判定）⇒ 预览的「将搬运 N 条」偏乐观；apply 侧如实记为 `busy` 且零写入（E3 探针 §1/§6 已覆盖 apply 侧） | ⚠️ **登记不改**：建议后续在计划里标注「N 条疑似活跃使用，应用时可能被拒」，或让计划也做一次只读静止期探测 |
 
 ---
+
 ### G-40 合并裁决只到**分区级**：一个分区里的多条冲突不能分别裁决
 
 | 项 | 内容 |
@@ -226,6 +239,7 @@
 | 为什么不做 | 文件类分区的「半文件」语义不存在（无法只采纳一个文件冲突的本地侧而把另一个文件冲突按远端合成出确定的 merged）；JSON 点号路径合成可行但与文件类语义不对称，需单独定义。 |
 | 建议 | 需要更细粒度时，按「一次只留一条冲突」拆轮（先整分区采用一侧 → 下一轮再处理剩余），或引入路径级裁决 + JSON 专属语义（文件类明确拒绝）。 |
 | 验证方式 | `node --test "tests/sync-merge/merge-resolution.test.ts"`（分区级四动作与基线纪律）；`node --test src/client/sync/merge-view.test.ts`（草稿/批量/请求体构造）；界面文案见 `src/client/sync/sync-locales.ts` 的 `merge.*`。 |
+
 ### G-41 文本合并是**行级**、不做行内字符级：同一行双方各改一半 → 整行冲突
 
 | 项 | 内容 |
@@ -234,6 +248,7 @@
 | 影响 | 只在「同一行被双方同时修改」时命中；用户需手工二选一，可能放下另一侧的一半改动（**不静默**：冲突可见且携带两侧原文）。 |
 | 边界 | 超过文本合并字节上限 / 二进制文件根本不尝试文本合并（分别以 `too-large` / `binary` 如实登记）。行级是**有意的保守取舍**：行内字符级合并的定位猜测风险更高。 |
 | 验证方式 | `node --test "tests/sync-merge/merge-granular.test.ts"`（不同行合并成功 / 同一行冲突 / CRLF 保留 / 二进制拒绝 / 数组拒绝）。 |
+
 ### G-42 gist 通道**无条件写**且不外置：索引并发保护弱于其余三条通道
 
 | 项 | 内容 |
@@ -242,6 +257,7 @@
 | 影响 | 丢失的是**索引条目**（快照文件本身仍在 gist 里），该快照从列表消失；gist 不外置 blob，故无 blob 连带损伤。 |
 | 现状 | 属已登记的**能力边界**（spec §7.5），不是遗漏；读不到/被截断时的保守行为见 G-34。**文本服务端事实与残余窗口的唯一权威是 `docs/known-issues/known-limits.md` 第 6 条**（平台行为、仓内不可证），本表只记「同步通道怎么应对」。 |
 | 验证方式 | `node --test src/sync/gist/*.test.ts`；spec §7.5 能力边界表。 |
+
 ### G-43 合并相关的新状态/新字段**不做协议协商**：旧版插件读到时的行为边界
 
 | 项 | 内容 |
@@ -250,6 +266,7 @@
 | 边界 | **同步通道两端应使用同一插件版本**（与 G-19 同一口径）；本格式不做版本协商。 |
 | 影响 | 混合版本不是数据损坏路径（未知字段忽略 + 冲突始终可见），但「逐项裁决 / 设备识别 / 跨机重定基」在旧侧不生效。 |
 | 验证方式 | `src/sync/sync-state.test.ts`（未知字段忽略与版本迁移）；`node --test "tests/sync-merge/contract.test.ts"`（字段集合闭集）。 |
+
 ### G-44 「保留本地」裁决的传播窗口：第三方设备的后续推送会被静默采用
 
 | 项 | 内容 |
@@ -259,6 +276,7 @@
 | 影响 | 用户显式裁决可能被后续同步覆盖（不是静默丢数据 —— 远端值成为新的本机值，但用户并不知道自己保留的值被换掉了）。只影响「保留本地」且**有多台设备继续推送**的场景。 |
 | 现状 | **本批有意不修**（拆接口超出本轮范围）。缓解（窗口内可选）：选「保留本地」后**立即 push 一次**（把本地值变成远端最新），或开启自动同步让本机版本尽快上行；在完成之前不要让第三方设备推同一分区。 |
 | 验证方式 | 源码路径：`src/sync/sync-engine.ts` 的 `applyMergeResolutions`（keepLocal → `merged = inputs.local[section.id]`）→ `applyMergePlan` → `recordBaseline`（按实际落地本地导出记基线）；三方判定见 `src/sync/merge.ts` 的「localHash == ancestorHash → useRemote」。复现思路：A 与 B 冲突 → A 选 keepLocal → 第三台设备 C 推送该分区新值 → A 再次 merge，决策应为 `useRemote` 且 `merged` = C 的值。 |
+
 ### G-45 `applyItems` 不消费 `pendingMerge`：一键同步不会清掉 apply-merge 留下的待裁决记录
 
 | 项 | 内容 |

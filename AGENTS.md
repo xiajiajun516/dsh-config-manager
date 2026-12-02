@@ -7,9 +7,10 @@
 ## Rules
 
 ### 通用（任何改动）
+- **架构与文档护栏**：`npm run check:all` 必须 0 违规；规则与基线 → `docs/architecture/architecture-guardrails.md`、`docs/contributing/doc-quality.md`。
 - **验证顺序**：`npm run typecheck` → `npm test` →（动 client/样式）`npm run build` →（大改）`npm run smoke`；`TEMP`/`TMP` 只给 build/install（→ `.tmp/buildtmp`，`prepare` 也算），`npm test` 用系统 `TEMP`（判据 → `docs/evidence/git-and-release.md`）；无 lint/format，typecheck 兜底。
 - **版本号按 SemVer 判定**：修复 = PATCH、兼容新增 = MINOR、破公开契约 = MAJOR；`0.1.z` 只放修复，功能进 MINOR；判据与历史保留 → `docs/contributing/versioning.md`。
-- **版本四处同步**：`package.json.version` ≡ `src/index.ts` 的 `PLUGIN_VERSION` ≡ `package-lock.json` 根 version 与 `packages[""].version` ≡ `docs/contracts/compat-matrix.md` 顶部版本声明行；`tests/packaging-contract.test.ts` 的 `V-1` 钉前三处，声明行由 `scripts/check-doc-versions.mjs` 钉住（`npm version` 不会改 `PLUGIN_VERSION`）。
+- **版本四处同步**：`package.json.version` ≡ `src/index.ts` 的 `PLUGIN_VERSION` ≡ `package-lock.json` 根 version 与 `packages[""].version` ≡ `docs/contracts/compat-matrix.md` 顶部版本声明行；`tests/packaging-contract.test.ts` 的 `V-1` 钉前三处，声明行由 `scripts/check-doc-versions.mjs` 钉住。
 - **发版**：打 `tag v* push` 后全自动（阶段表 → `DEVELOPERS.md`）；前置 = 发布前检查清单（`docs/contributing/versioning.md` §10）+ `CHANGELOG.md` 顶部亮点段；发布成功后按 `.dsh/issue-ledger.md` 的 `awaiting-release` 行回版本号并标 `fixed`。
 - **用户可见的功能/行为/修复同轮进 `CHANGELOG.md` 的 `## [Unreleased]`**（落位见 skill `changelog-writing`）。
 - **git**：工作副本 `origin` 每次跟随 `repoUrl`（含 `--push`，不一致即 `set-url`）；同一工作副本操作一律经 `GitTransport.withWorkdir()`；拉取只许 `fetch` + `merge --ff-only`，禁 `git pull`（坏 FETCH_HEAD ⇒ SAFE MODE）。
@@ -45,7 +46,7 @@
 - **真实认证边界 = kit 围栏**：回环直接放行；回环之外委托宿主 `connection.requestRejection`（Host/bind 地址 + Origin + dsh web 会话 cookie），拿不到委托（老宿主 / 独立 CLI）退回严格回环。
 - 推论：**不得把 DSH 会话认证单独当唯一判据，也不得写成「插件 API 无认证」**；经代理/隧道暴露仍须在注册点加认证（判据 → `docs/known-issues/known-limits.md` §7）。
 - **新增一条 API** = 组文件里加 `endpoint({ path, methods }, handler)`；组文件不得 import `../index.ts`，共享工具进 `src/routes/route-support.ts`。
-- **同一 path 只许一条 exact 路由**：一个方法一个 handler 不在注册点表达，靠 handler 内按 `req.method` 分发（真机 webServer 对重复 `(kind, path)` 直接抛错 ⇒ 插件启动失败，只在 `buildRoutes()` 的 `paths.size === routes.length` 断言里才暴露）；判据 → `docs/archive/2026-10-known-pitfalls.md`（迁移历史清理一节）。
+- **同一 path 只许一条 exact 路由**：一个方法一个 handler 不在注册点表达，靠 handler 内按 `req.method` 分发（真机 webServer 对重复 `(kind, path)` 直接抛错 ⇒ 插件启动失败）；判据 → `docs/archive/2026-10-known-pitfalls.md`（迁移历史清理一节）。
 - 业务逻辑放 `src/ui/`，React 壳只装配；新功能优先 `src/core/`，适配器与 UI 做薄壳。
 - `src/client/**` 不得 import node 模块；跨端共享只能进零依赖模块；`src/profiles/dsh-profile-io.ts` 绝不能被浏览器半 import。
 - **DI 走 Cordis fiber**：client 经 `ctx.slots.inject('settings.section')`；host 可选服务一律 `ctx.get()`，禁 `ctx.<svc>`。
@@ -105,7 +106,7 @@
 - **回退只能「fork + 归档」**：就地截断对运行中的 DSH 无效；fork 必走 `sessionController.fork`（落盘 + 归位），绝不直接 `SessionStore.fork`；归位 cwd 多源 + 重试 + 失败写诊断。
 - **客户端读回滚点要收尾后有界重试**：留点在收尾之后，即时查询可能是空（暂态）；窗口关且为空才能说「没有回滚点」，每次挂载只跑一轮。
 - **救援点（guard）不占自动点预算、用户不可删**，但有自己的两道上限（每会话 20 → 全局 50，超出淘汰最旧），不得写成「无上限」。
-- **目标侧真实路径围栏两侧必须同一坐标系**：home 尚不存在时也走「最近存在祖先 + 剩余段」投影，不得拿未解析字符串当基准，否则 macOS `/var→/private/var`、Windows 8.3/junction 会把合法恢复误判 `parent-escape`（`tests/core/restore.test.ts` R-09 复现）。
+- **目标侧真实路径围栏两侧必须同一坐标系**：home 尚不存在时也走「最近存在祖先 + 剩余段」投影，不得拿未解析字符串当基准，否则 macOS `/var→/private/var`、Windows 8.3/junction 会把合法恢复误判 `parent-escape`（`restore.test.ts` R-09）。
 
 ### 会话 / 导入导出 / 外部来源
 - **文件类分区的收集与「存在但读不出」**：走 `src/utils/recursive-walk.ts`（整棵跳过 `node_modules`，跳过项必须告警）；「存在但读不出」必须显式失败（ENOENT 才算没有）；宿主整文件快照只跳过，绝不写 `existed:false`/`hostFileRemove`。
@@ -135,7 +136,7 @@
 - **本插件是 bundle 包**：隔离实例挂载必须进 `dsh.profile.bundles`；读路径零写入，对账只在安装成功后。
 - **档案启动子进程必须直启入口文件**（`shell:false`，Electron 用 `ELECTRON_RUN_AS_NODE=1`）：Windows「cmd 包装 + `detached`」会吞孙进程 stdio ⇒ 日志恒空、抓不到 token URL；上限 30 秒。
 - **`cordis.patch.yml` 的 `!!js` 方言读写只有 `src/utils/patch-yaml.ts` 一处**：「存在但解析不了」拒绝覆盖（ENOENT 才是空层）；pnpm 同树布局推导也只有一处，多候选对不上不猜。
-- **patch 写回必须 `forceQuotes: true`**：DSH 读端是 js-yaml 4.x，不加引号会把空串 / `True` / `007` 读成 null / 布尔 / 数字（实测 24 种 / 48 处）；它只保**值**，**键名另有一道写前检查**（空键名 / 4.x 会改判的键 ⇒ 该项不写），裸 `!!js` 仍无保护 → `docs/evidence/profiles-and-instances.md`。
+- **patch 写回必须 `forceQuotes: true`**：DSH 读端是 js-yaml 4.x，不加引号会把空串 / `True` / `007` 读成 null / 布尔 / 数字；它只保**值**，**键名另有一道写前检查**（空键名 / 4.x 会改判的键 ⇒ 该项不写），裸 `!!js` 仍无保护 → `docs/evidence/profiles-and-instances.md`。
 - **插件数据分区收录面**：只有内置来源表 + 已安装插件自述的 `dsh.dataDirs`（包内声明绝不构成写入授权）；`cache` 与 `excludeRel` 命中永不收录；区域被环境变量覆盖即报码跳过。
 - **`extras` 只收未被其它分区认领的 home 顶层条目（排除法）、链接不跟随、载体在 `meta/extras/`**：判据 → `docs/evidence/coverage-audit.md`。
 - **两个分区的根是系统主目录（`HostContext.osHomeDir`/`homeFs`），不是 `$DSH_HOME`**：I/O 一律 `fsForSection()`；缺 `homeFs` 显式报码，绝不退回 `ctx.fs`。

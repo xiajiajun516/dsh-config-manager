@@ -23,7 +23,6 @@
 
 - **离线救急台（`dsh-config-manager web` / `dcm web`）**：① 服务端复用 `src/routes/kit.ts`（`endpoint()` + `registerRoutes`），页面服务端直出 HTML（零脚本零外链，CSP `default-src 'none'`），因此没有 client bundle 自包含问题；② **token 是这一层的边界**：kit 对无 Origin 头的请求放行，所以必须启动时生成 32 字节随机 token → 只打印到当前终端 → `/?token=…` 换 HttpOnly + SameSite=Strict 会话 cookie（**用过即废**），其余请求一律 403；③ **读路径只读、写路径有门**：GET 打开页面零写入，但**不是只读服务** —— 已有 **11 条 POST 写路由**（清单与行号见 `docs/archive/2026-10-known-pitfalls.md`「t93 容量腾挪」§2），`GET /healthz` 自报 `readOnly:false` + 由路由声明派生的 `writeRoutes`。真实边界 = 回环围栏（非回环 403）+ 一次性 token→HttpOnly 会话 cookie（**每个请求含写**都要 cookie，缺则 403）+ 方法白名单（405 走 HTML）；写动作各自过 CLI 同源的写入门（SAFE MODE → 残留锁 → DSH 未运行，fail-closed；`/reinstall/*` 另持 `runWithMutationLock`），磁盘清理只碰可重建缓存故不过 SAFE MODE 门、档案启停**刻意不过**那两道门（它正是「DSH 起不来」时的出口）。**绝不等于「插件 API 无认证」**；④ **判定不许重写**（与 CLI 共用 `src/cli/actions.ts`）。两个已修的坑（细节见 `docs/archive/2026-10-known-pitfalls.md`「t93 容量腾挪」§2）：心跳候选根必须与 SAFE MODE 同一套 `resolveControlRoots`；退出必须真退出（`close().finally(() => process.exit(0))`）。
 
-
 ## 工作区 + 会话回滚（2026-10-10：原「三态同点检查点」整体改写）
 
 - **两态、按回合自动留点（2026-10-10 起）**：引擎 = `src/core/rollback-point.ts`（**`src/core/rollback.ts` 是既有导入失败补偿引擎，与本功能无关，不得混用 / 改名**）。宿主在 `src/index.ts` 订阅 `session/event`，`turn/end` 时留点（边界 = 该回合 `turn/start` 的 seq − 1）；轮询回退（≤5s，日志 size/mtime 变化触发）也已实现但**拿不到回合边界** → 该点 `boundarySeq=null`、会话回退结构化 `no-boundary`（单测 R-18）。手动「拍点」表单与 `POST /recovery/checkpoints/capture` 已删除；**没有** config 第三态、**没有** `samePointVerdictOf`（`spreadMs` 只是两态 capturedAt 的跨度事实）。
@@ -156,6 +155,7 @@
 - **改法（本仓已落地）**: ① cwd 多源候选 —— 子会话（活 header → 落盘 `sessionPersistence.list()` header）+ 父会话（DSH 的 fork 逐字继承父 cwd：`dsh-api-session-controller` 的 `SessionCommandController.fork` 写 `meta.cwd = source.header.cwd`；同处 `agents.create` 的 meta 里就带着它）；② 归位失败自动**重试一次**（fork 刚落地时索引/持久化可能未就绪，属时序性失败；三档判定与 `attachSession` 幂等，重试零副作用）；③ 失败时把 `{at,parentId,childId,reason,detail}` 追加到 `<插件数据根>/logs/rewind-workspace-attach.jsonl`（桌面版拿不到宿主 stdout，旧实现只留界面一句 warning）。
 - **护栏**: `src/index.facade.test.ts` 新增 3 条 —— 活会话读不到但落盘 header 有 cwd ⇒ 仍归位；子会话 header 无 cwd 但父会话有 ⇒ 仍归位；两条都拿不到 ⇒ 如实返回 `workspace-attach-failed:cwd-unavailable` 且诊断文件落一行可查记录。
 - **仍未验证（如实）**: 修复后的**真机端到端**（需重启 DSH 载入新构建后再跑一次 `POST /recovery/fork-reconcile`，那 285 条应被收回去）；证据目前止于真机现场数据 + 单元测试。
+
 ## 回退 fork 必须走官方 sessionController.fork：底层 SessionStore.fork 造出的会话不落盘、没有 agent（2026-10-12 用户截图）
 
 - **症状**（用户 2026-10-12 截图）：回退之后想继续对话，界面报 `resume failed for session "session-1": SessionPersistenceNotFoundError: session "session-1" not found (gateway/internal)`。
@@ -179,6 +179,7 @@
   3. 正文位要先探形态（`ctx.slots.spec('sidebar.right.pane.tab')` 的 `kind === 'keyed'`）：0.1.x 没有这个槽位，硬注册会把 `slots.inject` 回调打挂。
 - **本插件落点**：地址 `dsh-resource://cm-rollback-diff/<pointId>/<encodeURIComponent(绝对路径)>`（id 与路径**都编码** ⇒ Windows 盘符/反斜杠不进地址正文）；类型与正文注册在 `src/client/index.ts`，纯逻辑 + 收窄在 `src/client/chat/rollback-diff-tab.ts`（bind 与形态探测都有单测）；拿不到侧栏能力时**降级为弹窗内展示**同一份差异并说明原因 —— 绝不假装打开过。
 - **未验证（如实）**：本机没有运行「带本次改动的构建」的实例（`~\.dsh\profiles\desktop` 装的是发布版 0.1.71，不含回滚族），所以「点查看 → 右侧栏真的出现标签页」**未经真机复核**；证据止于源码级契约核实 + 纯函数单测 + typecheck/全量测试/构建。
+
 ## 「崩溃前根本没写过」的残留永久占 SAFE MODE（2026-10-12，issue #87 源码核实）
 
 - **触发**：宿主被**强制结束**（TerminateProcess 级，非 Ctrl+C / 非优雅退出）后，下次启动常驻 SAFE MODE。真机残留 4 条（用户侧 `transactions/quarantine/`）全部 `snapshotId: null` ⇒「执行恢复」永远灰着，唯一出路是语义为「放弃」的那颗按钮。
@@ -221,6 +222,7 @@
 - **护栏**：`src/core/rollback-point.test.ts` 的 **R-05d**（6 回合 / 中间 3 回合各新建文件 / 从最后一回合直退第 2 回合；断言 ①中间回合新建路径被删且 `createdSkipped` 如实 ②目标点记录在案的路径写回且 `restored=1 verified=1` ③预览删除集 = 实际删除集逐条一致 ④拒删项出现在报告里且不在删除清单里）。
   **变异校验**：把预览的 `removals` 换回旧口径（`plan.all`）后 R-05d 立刻变红，失败信息正是上面那份「3 条 `.git` + 漏 8 条」的对照。
 - **未验证（如实）**：本机没有运行「带本次改动的构建」的实例（`~/.dsh/profiles/desktop/node_modules/dsh-config-manager` 是发布版，不含回滚族）⇒ **真机浏览器点击端到端未复验**；证据止于引擎/客户端判定两层测试 + 两个探针的真实磁盘数据 + typecheck / 全量测试 / 构建。
+
 ## 删除集的可证性：留点被预算截断时，「中间回合新建的文件」为什么一条都删不掉（2026-10-12 定性并修复）
 
 - **症状**（用户原话，第二例）：同一会话里点更早那条用户消息的「↺ 回退」，**只有选中那一回合涉及的文件被改回去**，中间那些回合产生的改动留在工作区里（最明显的是中间回合**新建**的文件，一个都没被删）。
@@ -331,7 +333,8 @@ Linux（web profile）同版本：index.json = **311,521,007 B**（50 条，单�
 **本机对照**：修前 `index.json` = 8,220,317 B / 44 条（同一数据结构在较小工作区里的规模）。
 
 **改法（已落地）**：v3 台账 = 小清单 `index.json`（只剩元数据 + 载荷哈希引用）+ `records/<id>.json`（单条完整记录）
-+ `payloads/<sha256>.json`（内容寻址的工作区载荷，未变化的工作区**只落一份**）；写一条 = 写一个记录文件 + 一个载荷
+
+- `payloads/<sha256>.json`（内容寻址的工作区载荷，未变化的工作区**只落一份**）；写一条 = 写一个记录文件 + 一个载荷
 （哈希相同则复用）+ 重写小清单；对象回收改为「扫清单 → 逐个读引用到的载荷 → 删无引用对象」，
 **峰值内存 ∝ 单份载荷 + 对象键集合，不再 ∝ 账本总字节**；旧 v2 单文件用**流式**切分迁移
 （`createReadStream` + 逐字符状态机逐个切出 records 元素；451 MiB 的文件整份 `readFile`+parse 必然再次 OOM），
@@ -438,6 +441,7 @@ checkpoint-rewind #24（未引用 git 对象被 gc）同样不适用（自管对
 与 `createdRefused` 成因 `walk-incomplete`（「本次不删除任何『留点后新建』的路径」）。
 
 **实测取证**（本机 `~/.dsh/dsh-config-manager/rollback-points/`，工作区分块 = `D:\Projects\personal\dsh-config-manager`）：
+
 - 最近 5 个自动点**全部**耗时 30.1–30.2 s（判据 = 载荷文件 mtime − 点创建时刻），即每个点都撞满
   `ROLLBACK_DEFAULT_CAPTURE_BUDGET_MS`（30 s）；最新点 `files=19297`（`maxFiles` 上限 20000）、
   `skippedCount=14360(list-capped)`（逐条名单上限 5000）、`bytes≈228 MB`（总量预算 512 MiB 未触）。
@@ -452,6 +456,7 @@ checkpoint-rewind #24（未引用 git 对象被 gc）同样不适用（自管对
 与「走查走完了、只是没读完」是两件事：后者的路径**全在 `walked` 里**，本来可以进证明名单。
 
 **修法**（两处判据必须成对改，缺第二处就是把老文件当新建删）：
+
 1. `listChunkFiles` 增回传 `walkAborted`（只在 `shouldStop` 早退时置真）；`captureWorkspace` 只据此置 `walkIncomplete`，
    读文件循环的 break 不再置它；
 2. 路径索引的写入条件从「`skippedTruncated`」推广为**覆盖自检**（`walked` 里有路径既不在 `files`、也不在
@@ -462,6 +467,7 @@ checkpoint-rewind #24（未引用 git 对象被 gc）同样不适用（自管对
 **护栏**（`src/core/rollback-point.test.ts`）：R-43（预算落在走查之后 ⇒ 不置 `walkIncomplete`、写路径索引、
 新建文件照常被删、没读到的老文件绝不被删）、R-44（走查被打断 ⇒ 仍报 `walk-incomplete`、全局一条都不删，
 且不写一份「看起来完整」的索引）；R-31 / R-36 / R-41 原样通过（超时 / 标志 ⇒ 拒删 / 回退期预算）。
+
 ## 大仓库捕获的根治：并发 I/O + 缺口优先 + 分子树拒删（2026-10-15）
 
 **真机取证**（本仓 = 34,35x 文件 / 581 MiB，临时库全量捕获，`captureBudgetMs` 放到 300 s）：
@@ -476,6 +482,7 @@ checkpoint-rewind #24（未引用 git 对象被 gc）同样不适用（自管对
 | 并发上限实验 | — | 16 与 32 worker 无差别（18.5 vs 18.9 s）⇒ 瓶颈是 libuv 默认 4 线程 + Windows 每文件写入，不是 JS 并发度 |
 
 **四个根因与修法**（缺任何一条都还是慢到截断）：
+
 1. **对象写用了强原子写**（`atomicWriteFile` = 同目录 tmp + fsync + rename，真机 4.7 ms/次）。内容寻址对象改成
    `writeFile(target, bytes, { flag: 'wx' })` **直接独占建最终名**：名字即内容哈希 ⇒ 并发幂等（EEXIST 即成功）、
    半截内容必被读取侧哈希校验拒绝；**不做 fsync**（回滚点是本地尽力快照，不为掉电持久性付每文件一次 fsync）。
@@ -492,8 +499,8 @@ checkpoint-rewind #24（未引用 git 对象被 gc）同样不适用（自管对
    而**回退只认该点自己记录在案的路径** ⇒ 早先的点永远缺尾部文件。现在解耦：**缓存已知（身份未变 + 对象在仓）的条目一律进记录、不占读预算**，
    `maxFiles` / `maxBytes` 只约束「这一回合新读进来的内容」。因此第二个点起记录就是全量（R-49 钉死）。
 
-
 **清单增量化（2026-10-15 深夜，用户问「工作区记录全部是不是磁盘开销太大」→ 选定「清单增量化」）**：
+
 - **账单（本机实测 705.9 MB）**：`objects` 511.7 MB / 25,631 份（内容寻址，633,542 条引用 ⇒ 去重 **24.7×**；朴素「每点一份全量」× 31 点 = 17.6 GiB）、
   `payloads` **179.3 MB / 25 份**（每点一份路径清单，平均 7.7 MB、最大 12.1 MB）、path-cache 6.8 MB、index+records 0.2 MB。
   结论：**贵的是每点的清单，不是内容** —— 内容已经去重，再改「只记改动」也省不掉那 512 MB（要能回退到任一历史点就得留着那份内容）。
@@ -512,6 +519,7 @@ checkpoint-rewind #24（未引用 git 对象被 gc）同样不适用（自管对
 - **仍未做**：对象仓打包（25,631 个小文件）；遗留 `checkpoints/` 56.9 MB（v3 已不读、需手工清）。
 
 **预览 / 回退的「把整个工作区读两遍」（2026-10-15 晚，用户报「点回退加载太慢」）**：
+
 - **症状与实测**：对 34,477 条记录的点调 `preview` —— 真机 **14.2 s**，其中约 13 s 全在「逐条 `fs.readFile` 当前内容 + 算 SHA-256」；`previewFileCounts`（行级 diff）只有 34 ms、`planCreatedRemovals` 1.1 s。回退执行同理：阶段 1 先把**每个**对象读出来校验（34k 对象 / 609 MiB），阶段 2 再读一遍当前内容判「是否已一致」——整个工作区读两遍。
 - **修法：身份快路径（预览与执行共用同一条判据）** `unchangedByIdentity`：路径身份（dev:ino:size:mtimeNs:ctimeNs:mode）命中**身份缓存**、且缓存里的 sha/bytes 与记录一致 ⇒ 内容就是留点那一刻那份 ⇒ **不读盘、不算哈希**；预览直接跳过，回退连对象都不读（它本来就不会被写）。身份含 mtimeNs/ctimeNs/ino，改内容必动它们（Windows 上 user 代码改不了 ctime）；**记录指纹被篡改时该判据必然不成立**（缓存 sha 是真算出来的）⇒ 仍走真读+哈希，护栏不退化。
   同时把预览的逐条判定（bigint `lstat`）并发化（16 路）：34k 条 lstat 从 ~4.4 s（串行）降到 ~1.5 s；行级 diff 仍在**顺序**阶段跑，列表顺序与共享预算保持完全确定。
@@ -535,8 +543,8 @@ checkpoint-rewind #24（未引用 git 对象被 gc）同样不适用（自管对
 **捕获竞态**：读完再 stat 一次身份；变了 ⇒ 不进前像（避免把最新内容当旧内容写回），只进 `unreadableFiles`
 —— 它本身是证明名单成员，因此绝不被当成「新建」删掉。
 
-
 **真机验收回执后的两条口径修正（2026-10-15 晚，独立验收会话的真机报告）**：
+
 - **降级口径收窄**：26 个真机点里，覆盖完整的那些（files=34,477、truncated=false）仍被标 capture-degraded，
   唯一成因是 skippedCount=10，而那 10 条全是**设计内**跳过（符号链接 / fixture 的 outside-link）。degraded 改为只看
   「真的缺内容」：`truncated || unreadableDirs || unreadableFiles`。**为什么能去掉 skippedCount**：文件数 / 总字节 / 单文件上限 /
@@ -578,6 +586,7 @@ checkpoint-rewind #24（未引用 git 对象被 gc）同样不适用（自管对
 
 **验证（headless Edge，直接跑仓库真实 CSS 的两种顺序）**：`msedge --headless=new --dump-dom`，宿主链复刻成
 `.panel/.panelBody/.dockPane/.tabBody`，侧栏 800px、视口 908px：
+
 - 修前顺序：`tabBody=800 pane=800 scroll=726`（726 = 80vh，底部空 74px）；
 - 修后顺序：`tabBody=800 pane=800 scroll=778`（778 = 800 − 文件头，刚好那一屏）。
 生成脚本 `/tmp` 级的探针页面留在 `.tmp/sidebar-height-probe.html`、`.tmp/gen2.cjs`（临时目录，不进仓库）。
@@ -593,13 +602,14 @@ fill 档不得再出现 `min(80vh, 800px)`、撑满档五个出口都经 `shell(
 用户问：「为什么最多只能加载 400 行？我需要能完整的加载」。
 
 **两条根因（互不相干）**：
+
 1. **渲染上限** `DIFF_ROW_CAP = 400`（`common/DiffTable.tsx`）：数据本身完整，只是画了前 400 行对。
    宿主侧早就有单文件体积门（回滚预览 `maxFileBytes = 1 MiB`、恢复计划 `maxSideBytes`），到渲染层的数据就是「要画的全部」；
    渲染层再砍一刀只会让同一份数据少半截，而用户没有任何办法看到剩下的。
 2. **算法预算** `DEFAULT_MAX_D = 400`（`utils/line-diff.ts`）：几千行文件里改几十处就可能超过 D=400 ⇒ 退化成
    「整块替换」（全删 + 全增）。提示文案本身没错，但它在**普通大文件**上频繁触发 ⇒ 用户读到的是一条假信号。
 
-**取证（真实数据，不是合成样例）**：从台账 `~/.dsh/dsh-config-manager/rollback-points/`（payloads/ 里 `files[].object` → 
+**取证（真实数据，不是合成样例）**：从台账 `~/.dsh/dsh-config-manager/rollback-points/`（payloads/ 里 `files[].object` →
 `objects/<sha256>`）取出同一文件 `src/core/rollback-point.ts` 的 6 个历史版本，直接跑 `diffLines`：
 
 | 版本对（行数） | maxD | degraded | +A/−R | 耗时 | RSS 增量 |
@@ -613,7 +623,7 @@ fill 档不得再出现 `min(80vh, 800px)`、撑满档五个出口都经 `shell(
 | 同上 | 8000 | false | +255/−2746 | 115 ms | +175 MB |
 
 ⇒ 真实数据的 D 多在 2000 以内；连「近乎整份重写」的那一对也只落在 **3000~4000**。
-**内存是 O(D²)·4B**（回溯逐轮留 V 快照；Int32Array 的底层 buffer 计入 **RSS/external 而非 heapUsed** —— 
+**内存是 O(D²)·4B**（回溯逐轮留 V 快照；Int32Array 的底层 buffer 计入 **RSS/external 而非 heapUsed** ——
 只看 `process.memoryUsage().heapUsed` 会误判成「只涨了几 MB」）。所以预算按「RSS ≤ 百 MB 量级」定：
 缺省 2000、回滚单文件按需查看 4000；再往上不该加预算，要换线性空间 Myers（分治求 middle snake）。
 
@@ -701,6 +711,7 @@ Electron 的 asar 报错、crashpad `not connected`。对照 09-30 / 10-01 / 10-
 而 tool-call 参数归属对 bash / 脚本 / 外部编辑器写的路径拿不到 —— 拿不准的归属用在破坏性写操作上比不隔离更危险。
 
 **修法（互相配合的三条）**：
+
 1. **写入归属台账**（`src/core/rollback-attribution.ts`）：`session/event` 的 `tool/call` 事件带
    `callId`/`name`/`arguments`（JSON 字符串）⇒ 对**写类工具白名单**（write / edit / ops_replace…）
    抽出 `file_path`/`path`，记「路径 → {sessionId, tool, callId, at, turn}」。落盘
@@ -727,6 +738,7 @@ Electron 的 asar 报错、crashpad `not connected`。对照 09-30 / 10-01 / 10-
 问题很明显：那等于**完全不撤销本会话的改动** —— 少了该撤销的那一半。
 
 **这一版 = 三方合并**，三方各自是什么：
+
 - `ours`   = 回滚点里记录的内容（= 本会话改动**之前**的版本，对象仓直取）；
 - `base`   = 目标点之后**最早**那份仍含该路径的中间版本（= 别的会话那个回合的点 ——
   回滚点是「回合开始前」拍的，所以它正好是共同祖先）；
@@ -741,6 +753,7 @@ Electron 的 asar 报错、crashpad `not connected`。对照 09-30 / 10-01 / 10-
    它不构成「删除不安全」的证明，也绝不因此声称合并正确。
 
 **引擎侧配套（`restoreWorkspace`）**：
+
 - `base` 找不到（没有中间点）/ 对方删了文件（theirs-missing）/ 二进制 / 降级 ⇒ `unavailable`：**不写**、如实计数；
 - **两道并发闸门**：needed 阶段一遍、前像暂存之后紧邻写入再一遍（`expectedCurrent` 哈希）——
   不符即放弃该条（绝不覆盖比我们更新的内容）；
@@ -762,6 +775,7 @@ Electron 的 asar 报错、crashpad `not connected`。对照 09-30 / 10-01 / 10-
 **症状**：同一项目里对话 A 给 README 加了「A对话」，对话 B 又加了「B对话」；回退对话 A 之后**两行都没了**。
 
 **现场数据（可复核，全部在当时的回滚点台账里）**：
+
 - 目标点 `rb-mvci8whe`（A 的回合 2，14:41:45）—— 它的内容 = 只有标题（A 改动之前）；
 - B 的回合点 `rb-mvci95u7`（14:41:57）—— 内容 = 含「A对话」（= 三方合并的共同祖先）；
 - 回退时自动留下的救援点 `rb-mvciamwz`（14:43:05）—— 内容 = **含「A对话」+「B对话」**（= 回退前的完整状态）；
@@ -771,6 +785,7 @@ Electron 的 asar 报错、crashpad `not connected`。对照 09-30 / 10-01 / 10-
 （归属为什么缺 B 那次写入：两种可能都存在 —— 写入工具不在白名单，或另一个 DSH 进程把单文件归属台账**整体覆盖写**。二者都不该、也无法被当作安全判据。）
 
 **四条修复**：
+
 1. **触发不再看归属**：只要目标点之后存在**别的会话的回合点**（那它就是共同祖先），就走三方合并；
 2. **base 必须有信息量**：`base === ours` 时它提供不了「本会话改了什么」⇒ 按「无祖先」处理（有旁证 ⇒ 不动它并报告；无旁证 ⇒ 退回旧口径整文件覆盖）。
    这一条是既有测试 R-25 抓出来的：guard 之后那个点的内容与目标点相同，拿它当 base 会让「回退到该点」变成「什么都不做」；
@@ -780,11 +795,13 @@ Electron 的 asar 报错、crashpad `not connected`。对照 09-30 / 10-01 / 10-
 **数据恢复**：救援点里就有回退前的完整字节 ⇒ 已原字节写回 `README.md`（恢复前的内容与 guard 内容都备份在 `.tmp/restore-*`）。
 
 **教训（可复用）**：
+
 - **旁证不能当安全判据的触发条件**：归属是"尽力而为"的旁证；判据必须落在**台账/快照本身**（点存在、内容可取证）。
 - **三方合并的 base 必须真的有信息量**：`base === ours` 的"祖先"等于没有祖先。
 - 回归测试要**按最终文件内容**断言，并且**刻意不给归属**（C-8 就是这么复现的）。
 
 **第二轮（同日稍后）：预览与执行不同口径 + 冲突判据过严**
+
 - 现场：README 已含两行描述，但台账里**没有新的 guard 点** ⇒ 用户看的是**回退预览**，并未真的执行回退。
 - 两个独立缺陷：① **预览与执行不同口径** —— 预览按「覆盖回 record 版本」算差异，而执行端先做三方合并，
   于是预览把对方那一行也标成「会被删」（用户据此以为还会丢别人的改动）；② **冲突判据过严** ——
@@ -798,6 +815,7 @@ Electron 的 asar 报错、crashpad `not connected`。对照 09-30 / 10-01 / 10-
   而他会据此对数据安全下结论。
 
 **第三轮：合并结论「等于现状」会让回退静默失效（同日发现）**
+
 - 真机形状：回退对话 B（目标点 = B 回合开始前，ours = 「标题+A对话」），当前磁盘 = 「标题+B对话」，
   而 base 取到了目标点**之后**另一份快照（15:14，内容已包含两个描述）⇒ `mergeThreeWay` 得出
   **clean 且结果 === theirs** ⇒ 旧实现把它当「无需改动」⇒ **预览报 0 个文件、执行返回 nothing-to-restore**，
@@ -826,6 +844,7 @@ JSON 起于 `buf.indexOf('{"files"}')`、文件数据基址 = `8 + headerSize`�
 内联字符串 + 组件 JSX）与 `…/dsh-client-ui-theme/lib/client.js`（`--dsw-radius-*` 等 token 真值）。
 
 **宿主真值（逐字，2026-10-17 抽出；DSH 桌面运行时 0.2.0-rc.2）**：
+
 - `.userRow{flex-direction:column;align-items:flex-end;gap:6px;display:flex}`
 - `.userStack{min-width:0;max-width:min(calc(var(--dsh-chat-content-width,748px) * .702), 82%);flex-direction:column;align-items:flex-end;gap:8px;display:flex}`
 - `.bubble{background:var(--dsw-specific-bubble);border-radius:var(--dsw-radius-xl);max-width:100%;font-size:var(--dsh-content-font-size,14px);line-height:calc(22px + var(--dsh-content-font-delta,0px));color:var(--dsw-alias-label-primary);white-space:pre-wrap;word-break:break-word;padding:10px 16px}`
@@ -865,7 +884,8 @@ ui-chat 的复制按钮 = `<Tooltip label><button class=action>{copied ? IconChe
 ESM 单测里没有 `require` ⇒ 恒回 null，因此**单测只能验回落路径**，真机路径证据是 app.asar 抽出的源码）。
 
 **遗留（如实登记，未做）**：① 时间只显示时刻，不做宿主那种「今天 / 昨天」自动切换（要宿主 `clock.*` 词典）；
-② rest 块仍是我们的 `<details>`（宿主是 JsonBlock）；③ 无宿主同款 tooltip；④ 崩溃降级只保留正文。
+② rest 块仍是我们的 `<details>`（宿主是 JsonBlock）；③ 无宿主同款 tooltip；④ 崩溃降级只保留正文
+
 ---
 
 ## 跨对话回退的三处真缺陷与修法（2026-10-18，对标 Claude Code checkpointing / OpenCode snapshots）
@@ -913,6 +933,7 @@ ESM 单测里没有 `require` ⇒ 恒回 null，因此**单测只能验回落路
 **崩溃/中断的事务性（2026-10-18 新增）**：`UndoStager` 此前把前像写成 `0.bin/1.bin…`，**没有索引、没有完成标记**；
 进程崩在写入中途后，`cleanupOrphanTempFiles` 会按「pid 已死」把整个 undo 目录**删掉** ⇒ 工作区留在半回退状态，
 无人知晓也无法恢复（任务明确禁止「留下未记录的部分修改」）。现在：
+
 - `src/core/rollback-undo-journal.ts`：`journal.jsonl`（路径 + 前像 bin + **after 镜像** + seq + at），先落 bin 再 append + fsync，
   全部写完才 `finish()` 落 `done`；
 - `cleanupOrphanTempFiles` 新增例外：**有 journal 却没有 done ⇒ 不删**（那还能救命）；判据与 journal 模块共用常量；
@@ -921,6 +942,7 @@ ESM 单测里没有 `require` ⇒ 恒回 null，因此**单测只能验回落路
 - 测试 `src/core/rollback-interrupted.test.ts` I-1/I-2/I-3（真实目录：清理不得删现场、落 done 后可清、只自证成立才写回）。
 
 **竞品对标（口径：【文】官方文档 /【码】源码 /【推】推断）**：
+
 - **Claude Code**【文】：每轮 prompt 前建 checkpoint；恢复三档（code / conversation / both）；**bash 改的文件、子代理编辑、
   外部与并发会话编辑、符号链接与硬链接路径都不（能）恢复**，并显式告警 `Restored the code, but skipped N files`；
   每会话留最近 100 个 checkpoint，快照随 retention sweep 默认约 30 天清理。闭源，**没有任何官方证据**表明它用 git/shadow repo。
@@ -943,15 +965,12 @@ X-10/T10-2/T11-1..2/X-12a..c，全部按**最终文件内容/字节**断言）�
 ④ 中断回退的**恢复入口目前只有引擎 API**，尚未接路由 / 界面（后续）；
 ⑤ 连续回退的第二刀依赖第一次回退留下的**救援点**（生产缺省会留；显式 `guardPolicy:'off'` 时没有）。
 
-
-
-
 ## home 尚不存在时，目标侧真实路径围栏会误判 `parent-escape`（2026-10-24，3-OS CI 暴露）
 
 **现象**：把 `main` 推到 GitHub（tag 发布只跑 publish job，main 才跑三系统矩阵）后，
 `windows-latest` 与 `macos-latest` 的 Test 步骤各挂 2 条，`ubuntu-latest` 全绿：
 
-```
+```text
 ✖ R-07 F5 幽灵会话：恢复后校验快照会话 vs 磁盘实际文件，报告失效归档（混合场景）
   Error: 路径越界: sessions/proj-a/s1/session.jsonl.zstd
     at assertPlanTargetsSafe (src/core/restore.ts:359:13)
@@ -961,6 +980,7 @@ X-10/T10-2/T11-1..2/X-12a..c，全部按**最终文件内容/字节**断言）�
 （没有 `seedCurrent`），即 `$DSH_HOME` 不存在；本机 `D:\Projects\...` 的临时目录没有链接，所以在本地全绿。
 
 **根因**（`src/core/restore.ts` 的 `createTargetSafetyChecker`）：两侧基准不在同一坐标系。
+
 - 目标侧：`projectedParentReal(dirname(target))` 会**向上找到第一个存在的祖先再 realpath**，把不存在的剩余段拼回去
   ⇒ 基准是「已解析的真实路径」。
 - home 侧：`rootReal = realpathOrNull(homeDir) ?? homeDir` —— home 不存在时 realpath 失败，
@@ -1009,5 +1029,3 @@ X-10/T10-2/T11-1..2/X-12a..c，全部按**最终文件内容/字节**断言）�
 实现上由两道闸守着：`recoverStaleLock({ require: 'provable' })` 的闸门**必须在 rename / quarantine 之前**（rename 之后才判「不可证」= 现场已被自己破坏），且 `isProvablyStale()` 内不得出现 `longExpired`、不得自带回收副作用。
 
 **复核锚点**：`src/utils/env-lock.test.ts` §11.7-a…g（确证死亡 / 长过期启发式被拒 / corrupt 被拒 / 新鲜心跳连进程探测都不做 / PID 复用 / 退出释放只删自己 / 孤儿心跳按新鲜度筛）；源码级守卫 `tests/route/lock-stale-message.test.ts` L5（acquire 侧仍绝不摘锁）+ L6（自动入口必须带 `require: 'provable'`、判据不得借用启发式、判定先于 rename）。
-
-

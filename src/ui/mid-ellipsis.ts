@@ -27,7 +27,7 @@
  *    （例如 `midEllipsis('abcdef', 2) === 'a…abcdef'`）；正常调用点传 20 / 26 / 52，不触及该退化区。
  *  - 计数按 UTF-16 码元：BMP 中文安全；代理对（emoji 等）在切点可能被切开。
  *
- * 纯函数：不 import node / React / `../client/*`（tests/architecture-boundaries.test.ts 的 ui 层规则）。
+ * 纯函数：不 import node / React / `../client/*`（`.dependency-cruiser.cjs` 的 ui 层规则）。
  */
 export function midEllipsis(s: string, max = 26): string {
   if (s.length <= max) return s

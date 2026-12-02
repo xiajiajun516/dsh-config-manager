@@ -38,6 +38,7 @@ const dir = JSON.parse(buf.toString('utf8'));       // { files: { ... } } 树
 typecheck / 构建 / 字号·间距守卫全绿。
 
 判据与修法：
+
 - **凡新增 `--cm-*` 定义行，都要能指出它引用的 `--dsw-*` 来自 411 个定义集里的哪一个**（差集为空才算通过）；
 - 语义别名优先（本仓 `--cm-info` 接到 `--cm-accent`，因为原生 Tag 的 info tone 用的就是 business 主色）；
 - 守卫 `css-token-guard.test.ts` 的受约束 token 表**不得**收录原生不存在的名字（本次已移除该条）。

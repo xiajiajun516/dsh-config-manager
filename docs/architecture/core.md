@@ -21,7 +21,7 @@
 
 ## 2. 分层与依赖方向（一部分有守卫）
 
-```
+```text
 client/ ──► ui/, core/, schema/                            （React 壳；禁 node:、禁裸 fetch）
 ui/     ──► core/, utils/, security/, schema/            （纯逻辑，可测）
 routes/ ──► core/, adapters/, security/, sync/, ...      （薄壳：解析请求 → 调引擎 → 写 JSON）
@@ -31,8 +31,8 @@ security/► node crypto, utils/                           （ZIP/加密/扫描�
 schema/ ──► 无运行时依赖（纯类型 + 常量）
 ```
 
-其中一部分是**可执行断言**、其余靠评审：`tests/architecture-boundaries.test.ts` 扫描源码 import 图，禁止 `core` 依赖 React/client、
-`migrations` 依赖 `core`、`ui` 依赖 react、`client` 依赖 `node:`（`:64-67` 对 client 只禁 `node:`）。
+其中一部分是**可执行断言**、其余靠评审：`.dependency-cruiser.cjs` 扫描依赖图，禁止 `core` 依赖 React/client、
+`migrations` 依赖 `core`、`ui` 依赖 react、`client` 依赖 node 内置模块（规则 `client-no-node`）。
 `@deepseek-ai/*` 不止限 `src/index.ts` 与 `src/client/`：`routes/route-support.ts → @deepseek-ai/dsh-credentials` 显式放行（`:105-107`），
 另有 `KNOWN_VIOLATIONS` 白名单 5 条（`:126-132`：`core/model-tools.ts` → `@deepseek-ai/cordis`、`@deepseek-ai/dsh-tools`、`../sync/sync-engine.ts`、
 `../sync/sync-config.ts`；`market/view.ts` → `../ui/i18n.ts`），新增放行必须写进表里并写理由。
@@ -110,4 +110,4 @@ workspaces、credentialsStatus、pluginFiles、pluginData、pluginAssets、self�
 本文只负责「代码现在是什么样」。下一份读哪份由 `docs/index.md` 总索引决定（模块行为、外部来源导入、客户端规范、决策、已知债、对外契约、证据各有落点）；
 视觉决策 → `DESIGN.md`；每条硬规则的证据 → `docs/evidence/`；规则本身 → `AGENTS.md`。
 
-最后核对：2026-10-28（当日 HEAD；迁移到 `docs/architecture/` 时逐条复核行号与守卫断言），核对方式 = 读 `tests/architecture-boundaries.test.ts` / `tests/file-size-ratchet.test.ts` / `tests/route/route-*.test.ts` 与源码 grep。
+最后核对：2026-10-28（当日 HEAD；迁移到 `docs/architecture/` 时逐条复核行号与守卫断言），核对方式 = 读 `.dependency-cruiser.cjs` / `tests/file-size-ratchet.test.ts` / `tests/route/route-*.test.ts` 与源码 grep。

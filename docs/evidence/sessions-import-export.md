@@ -100,6 +100,7 @@
 - **空 diffs ≠ 本机没有该会话**：`aggregateSessionRows([])` 返回 `unreadable`（没有可比数据就出不了结论）；`new` 只由「目录形态都探不到」这一条路径直接产出。
 - **引用面缓存必须可证伪**：键 = 每个日志的 `路径:mtime`，**任一条拿不到 mtime 就整批不缓存**，TTL 60 s（导出预览与真实导出各扫一遍 225 MB 日志的代价）；测试用 `resetAttachmentsScanCache()` 隔离，生产失效不依赖它。
 - **Error 项不降级：severity 只许改显示级别，不得撤销阻断**：`markSessionVerdicts`（`src/core/session-verdict-plan.ts`）的降级条件必须同时满足「`row.verdict` 是 `localAhead` 或 `diverged`」与「计划项 `kind !== 'Error'`」才置 `severity: 'warning'`。`kind==='Error'` 的项**一个字都不写** —— SEC-05 的红标正是「为什么不导」，被降成 warning 会让用户以为只是提醒，而 `sessionVerdict` 仍照写（展示事实与决定去留是两回事）。旧实现无条件覆盖 `severity`，连 `severity: 'error'` 的错误项也会被降级；`src/core/session-verdict-plan.test.ts` 的 P3-P1（`kind:'Error'` + `severity:'error'` + `localAhead` ⇒ 仍是 `'error'`）钉住它。
+
 ## 导出树里的跨分区子行，以及引用面为什么要落盘（G5，2026-11-21）
 
 - **跨分区子行只做展示，勾选仍走同一份 `excluded`**：附件单元带 `parentUnitIds: string[]`（完整单元 id，如 `sessions:<projectKey>/<sessionId>`），选择器按它把附件行渲染到会话行下面；`childUnitsOf()` / `nestedChildUnitIds()` 只读这份字段，**不引入第二套勾选状态** —— 勾会话时 `applySessionAttachmentCoupling()` 用同一个 `toggleUnit()` 把子附件同步成同一状态，导出侧照旧只收到 `includeItems`，所以「导出结果不变」是可验证的（不是靠文案保证）。两条边界：① 同一附件被多条会话引用时**在每处都出现**（`shared=each`），任一处取消即整条不带走；② 批量动作（`change` 缺省）**不联动** —— 一次「全选会话」静默带上几百 MB 附件是用户没同意的事。附件分区自己那一排会滤掉已嵌套的单元（同一对象列两次会被读成两份），并留一行「N 个附件已挂在各自会话行下面」。
@@ -114,7 +115,6 @@
 - **合计必须用同一份白名单算**：`ExportView` 的「本次将导出」用 `effectiveNodes`（attachments 单元按白名单过滤）与 `effectiveValue`（临时把 attachments 视作已选）喂给 `pickerSummary`。否则界面会拿整库 596 个 / 162 MB 去描述一个只带 12 张图的导出 —— 与 §「未读到的分区绝不显示 0」同一条诚实原则的两端。
 - **子代理缩进只展一层，父行缺失就留顶层**：`sessionChildUnits(nodes)` 用 `sessionIdOfUnit + sessionIdKey` 把子会话按 `parentSessionId` 挂到父行；父行不在清单（被搜索过滤 / 不属于本分区）或父即自身时**跳过索引**，子会话留在顶层 —— 收纳可视化的前提是不许让任何一行凭空消失。渲染深度上限 3（会话 → 子代理会话 → 附件），`depth > 0` 时不再向下找会话子行，父链成环也不会栈溢出（`A5-1` / `A5-2` 钉住索引与嵌套集合）。
 
-
 ## 会话日志导出重打包：收益、边界与「为什么 L9 有时比 L3 大」（2026-11-24）
 
 - **机制**：DSH 的 `session.*.jsonl.zstd` 是多帧 zstd 容器，首帧 = header 行（`assertZstdHeaderFrame` 只认它逐字节相同），其后每帧是以 `0x0A` 结尾的记录批次。导出侧只做一件事：**首帧逐字节搬运**，其余帧按**明文 4 MiB** 切块、以 zstd `level=9 + checksum` 重新编码（`src/utils/zstd-repack.ts`，异步 `promisify(zlib.zstdCompress)`；**不复用** `src/utils/zstd-frame.ts` 的同步 `encodeZstdFrame`，它没有 level 参数，同步版只出现在测试/脚本里）。切块只落在 `0x0A` 之后，全程 `Uint8Array` 字节操作，不经 UTF-8 字符串。
@@ -124,9 +124,9 @@
 - **减半会牺牲覆盖量，所以还有第二道闸（D9⑤d）**：丢帧重编后，首块的**明文覆盖量**可能小于源文件 1 MiB 前缀里能解出的明文量 —— 窗口里于是少掉原本能读到的标题/事件。判据：`headerPlain + 首块各帧明文 ≥ 源 1 MiB 前缀内完整帧的明文和`，不满足即整文件降级。实测两例：① 厂制「header 68 B + 一帧含标题的 3 MiB 高压缩帧 + 两帧各 2 MiB 随机」⇒ 首次首块 4 MiB 编码超窗口（1,481,607 B）、减半到只剩那一帧（949,726 B）后覆盖量 3,145,796 ≥ 源前缀 3,145,790，**通过**且标题读得回；② 64 帧 × 64 KiB 随机小帧 ⇒ 减半到 512 KiB 覆盖量 1,048,576 < 源前缀 2,359,296，**按 ⑤d 降级**。
 - **降级矩阵 13 条，全部原样搬运 + 一条告警，导出不中断**：`not-zstd`、`no-zstd`、`no-frames`、`torn-tail`、`header-not-single-line`、`header-only`、`decode-failed`、`too-large`（单文件 ≥64 MiB）、`title-window`、`plaintext-too-large`（**单文件**累计明文 >256 MiB，跨文件不共享计数器）、`frame-not-on-record-boundary`（数据帧明文不以 `0x0A` 结尾）、`no-gain`、`roundtrip-mismatch`。成功路径在返回前做**字节级 round-trip 校验**（输出解帧拼接的 sha256 == 输入完整帧拼接的 sha256，O(1) 内存），不等即整文件降级。
 - **导入侧因此必须改判（D6）**：字节变了 ⇒ `contentHash` 变了 ⇒ `analyzeImport` 的幂等判定（比包内字节的哈希）会把它判成 Conflict。判据不是「两侧总条数相等」（rt13-1 反例：日志 A 本机多 2、日志 B 包多 2，正负抵消骗过计数守卫），而是 `verdict === 'identical'` 且 `(packAheadBy ?? 0) === 0 && (localAheadBy ?? 0) === 0` —— `aggregateSessionRows` 只在 `> 0` 时写 aheadBy 字段，所以「字段缺失或为 0」天然等价「每份日志都没有单边领先」，且刻意容忍 bookkeeping 行差异。改判只发生在 `sessions` 分区的 `Conflict` 项，并清 `target`（`applyItem` 只判 `item.target?.ref`，不清就会被写入）。
-- **复现**：`node --test src/utils/zstd-repack.test.ts`（25 条，13 个 reason + 5 种输入形态 + 首帧逐字节 + 字节 round-trip）、`node --test src/adapters/sessions.test.ts`（开关缺省/开启、真样本、减半、覆盖量闸、预算外、复核门、预览上界）、`node docs/plans/poc-repack.mjs`（真样本端到端，打印 before/after/ratio/首帧相等）、`node docs/plans/poc-corpus.mjs`（全库语料聚合与失败分类）。
+- **复现**：`node --test src/utils/zstd-repack.test.ts`（25 条，13 个 reason + 5 种输入形态 + 首帧逐字节 + 字节 round-trip）、`node --test src/adapters/sessions.test.ts`（开关缺省/开启、真样本、减半、覆盖量闸、预算外、复核门、预览上界）、`node scripts/poc/poc-repack.mjs`（真样本端到端，打印 before/after/ratio/首帧相等）、`node scripts/poc/poc-corpus.mjs`（全库语料聚合与失败分类）。
 - **导出侧解压 ≈2×，这是 round-trip 校验的代价（实测；数字只取仓库脚本的输出）**：成功路径要解两遍明文 —— ① 为了给出「解帧拼接逐字节相等」这条唯一正确性判据，产出包被整份解一遍（`hashDecoded`，O(1) 内存累加 sha256）；② 为了 D9⑤d 的覆盖量基准，源文件前 1 MiB 里的完整帧还要再解一次（`plaintextPrefixBytes`，只覆盖前缀）；首帧另有一次单帧解码（校验 header 是单行）。也就是**每个字节的明文大约被解 2 次**。采样条件：同机（Windows / Node v24.13.0）、DSH 运行中、语料根 `~/.dsh/sessions`（415 份日志）、2026-11-24。
-  - 按份分类（**生产模块**口径，`node docs/plans/poc-repack-counts.mjs`）：`[poc-repack-counts] files=415 bytes=307261110 plain=1037472844 repacked=405 noGain=2 degraded=8 reasons={header-only:1,no-gain:1,title-window:8} totalMs=35231 perFileMs=85`。
+  - 按份分类（**生产模块**口径，`node scripts/poc/poc-repack-counts.mjs`）：`[poc-repack-counts] files=415 bytes=307261110 plain=1037472844 repacked=405 noGain=2 degraded=8 reasons={header-only:1,no-gain:1,title-window:8} totalMs=35231 perFileMs=85`。
   - 聚合体积比（`poc-corpus.mjs` 自带最小实现的口径，证明「值不值得做」）：`[poc-corpus] PASS (corpusRatio=0.5245 <= 0.6, gained=413/415 >= 395)`，同一次输出里 `frameTotal=142136`、`totalMs=29666`。两套口径不可互换：生产模块多两道标题窗口闸门，所以按份分类里会有 `title-window` 降级。
   - 单份耗时只给**区间**，不给单点：空载时 `perFileMs=85`（上面那条输出）；有并发负载时同一份日志会明显变慢 —— 审计者同机复测真样本得 2.5–4.6 s/份。差异全在机器负载，别把任一数字当基准。
   - 代价换来的是「不可能把错包交出去」：任何编码误差、帧序错乱、checksum 差异都会在导出时变成整文件原样搬运，而不是坏包。**已知可优化点（本版未做，留档）**：首块已解出的明文可复用给前缀扫描，省掉一次前缀解码；但只削减 1 MiB 量级（<1% 总耗时），且要动 ⑤d 判据实现，收益不抵风险。

@@ -14,6 +14,7 @@
 | `client-dependencies.md` | client 能 / 不能 import 什么（跨端边界与零依赖模块） |
 | `cli-rescue-console.md` | 离线救急台（`dcm web`）的页面结构、样式契约与状态口径 |
 | `agent-tools.md` | Agent 工具面（9 个 model tools）、三条硬边界（禁凭据上行/密码只读槽位/预览-执行同指纹）、永久不开放清单、新增工具准入 |
+| `architecture-guardrails.md` | 分层与循环依赖的护栏本身：dependency-cruiser 规则表与来源、knip 口径、baseline 维护、加规则的流程 |
 
 ## 加一条
 

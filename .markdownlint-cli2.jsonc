@@ -1,0 +1,29 @@
+{
+  // 文档结构守卫：只管「结构」，不管「排版审美」。
+  // 本仓库正文是中文长行 + 宽表格，列宽限制(80)在这里没有意义；
+  // 行长预算改由 `scripts/check-agents-budget.mjs` 按 AGENTS.md 的 ≤400 B/行 单独钉。
+  "config": {
+    // 列宽：中文按字符数算，80 列会把几乎所有表格与说明段判红，且与 AGENTS.md 的字节预算冲突。
+    "MD013": false,
+    // 行内 HTML：README 用 <picture>/<a> 做徽章，GUI 文档有意保留少量 HTML 锚点。
+    "MD033": false,
+    // 粗体当小标题：本仓库的既有体例（大量 `**小节名**：说明`），不是标题层级错误。
+    "MD036": false,
+    // 裸 URL 是本仓库证据文档的常态，包尖括号会截断句中文字
+    "MD034": false,
+    // 允许不同父节点下出现同名标题（各分区 README 常有「## 1. 收录口径」这类同构小节）。
+    "MD024": { "siblings_only": true },
+    // 首行必须是 h1：部分文件以「> 只读冻结」/「> 维护规则」引用块开头，属体例。
+    "MD041": false,
+    // 表格竖线两侧空格风格：本仓库既有表格混用紧凑(|a|b|)与宽松(| a | b |)两种，
+    // 统一它属排版重排、会改动上百行正文而不改变任何信息 —— 交给 Prettier 全场统一后再说。
+    "MD060": false
+  },
+  "globs": ["docs/**/*.md", "*.md"],
+  // docs/archive/ 是只读冻结区（见该目录 README）：正文不再改写，因此也不接受自动重排。
+  // 需要单独体检存档时：`npx markdownlint-cli2 "docs/archive/**/*.md" --config .markdownlint-cli2.jsonc`。
+  // AGENTS.md 不进本工具面：它有 ≤28 KiB 硬预算（scripts/check-agents-budget.mjs），
+  // markdownlint 的「标题后加空行」会把它挤爆（实测 +10 B 即超限）；它的排版由预算脚本单独钉。
+  // CHANGELOG.md 是历史记录（与 check-doc-paths 的既有豁免一致）：只追加、不重排旧条目。
+  "ignores": ["node_modules/**", "outputs/**", ".tmp/**", ".qa/**", "docs/archive/**", "AGENTS.md", "CHANGELOG.md"]
+}

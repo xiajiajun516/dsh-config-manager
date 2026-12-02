@@ -32,14 +32,14 @@ DSH is your AI assistant workbench — it holds your settings: model configs, pl
 
 **DSH Config Manager is its "moving service"**:
 
-```
+```text
 ┌──────────────┐   ① one-click    ┌─────────────────┐   ② one-click    ┌──────────────┐
 │  Machine A    │ ──── export ───► │ dsh-config.zip   │ ──── import ───► │  Machine B    │
 │  my config    │                  │   (one file)     │                  │  all restored │
 └──────────────┘                  └─────────────────┘                  └──────────────┘
 ```
 
-> ⚠️ **Security first**: no secrets (API Key / Token / Password) are exported by default. See [Security](#-security).
+> ⚠️ **Security first**: no secrets (API Key / Token / Password) are exported by default. See [Security](#security).
 
 ---
 
@@ -138,7 +138,7 @@ Several DSH plugins live in this space and they solve different problems — pic
 
 ### Export (pack it up)
 
-```
+```text
 Read your config → strip secrets (safe) → build manifest → compute checksums → pack into ZIP
 ```
 
@@ -146,7 +146,7 @@ Read your config → strip secrets (safe) → build manifest → compute checksu
 
 Every step confirms and backs up first — **it never modifies your config directly**:
 
-```
+```text
 Select ZIP → validate file → check integrity → check schema → compatibility check
     → scan contents → build import plan → migration consult (verdict + evidence)
     → choose what to import → per-item conflict decisions → path mapping / secrets re-entry
@@ -159,7 +159,7 @@ Select ZIP → validate file → check integrity → check schema → compatibil
 
 One **rollback point** is captured automatically **per turn** (its workspace state is the one from *before* that turn), so you can always go back to that moment:
 
-```
+```text
 Click "↺ rewind" on a user message → preview which files change and how many lines
     → confirm → a new branch conversation continues from that moment, the original is archived
     → rewound too far? the "rescue point" captured before the rewind can undo it
@@ -206,6 +206,7 @@ dsh plugin --profile web add dsh-config-manager@latest
 > After restarting DSH, **Settings → Backup & Migration → the About icon at the top right** shows the version you are actually running (and pops up the release notes whenever it changes).
 >
 > - Or disable the age gate entirely with a one-liner (adds `minimumReleaseAge: 0` at the top of the profile's `pnpm-workspace.yaml`):
+>
 >   ```powershell
 >   $f = "$env:USERPROFILE\.dsh\profiles\web\pnpm-workspace.yaml"
 >   $c = Get-Content $f -Raw
@@ -234,7 +235,7 @@ dsh plugin --profile web add dsh-config-manager@latest
 
 When installed from a git source, pnpm first runs this package's `prepare` script (= `npm run build`) inside that clone to produce `lib/` — **npm ships a prebuilt `lib/`, a git install builds it on the spot**. pnpm 11 blocks that script by default, so the install fails with `dsh: plugin command failed` and this in the log:
 
-```
+```text
 ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED  Failed to prepare git-hosted package ...
 The git-hosted package "dsh-config-manager@x.y.z" needs to execute build scripts
 but is not in the "allowBuilds" allowlist.
@@ -257,7 +258,7 @@ allowBuilds:
 
 > **Where things are**: there are only 4 top-level pages — **Home** (how this machine is doing, plus the four actions Back up now / Export / Import / Remote sync), **Library** (local snapshots / backup files / remote snapshots / marketplace configs — every "thing" lives in this one list), **Sync** (four channel cards: Git / WebDAV / object storage / Gist) and **Environment** (Profiles / Maintenance & Diagnostics). **Export, import, browse market and publish to market are flow panels**: open them from the Home toolbar or the Library footer, switch pages to collapse, switch back to continue. The four icons at the top right are the ⌘K command palette, activity, migration history and About.
 
-```
+```text
 Machine A (export)
   1. Open DSH → Settings → "Backup & Migration" → Home
   2. Click "Export" in the toolbar → the recommended sections are already ticked (change them via "Choose what to export")
@@ -293,6 +294,7 @@ Open the **Export** flow panel (Home toolbar → "Export", or the Library footer
 > Export is read-only — it writes no configuration. The file carries a manifest + per-section data + SHA-256 checksums and defaults to `dsh-config-<date>-<6 random chars>.zip` (a name clash increments instead of overwriting an existing backup).
 
 **Export extras:**
+
 - **Preview before export** — see what will be packaged (section count + estimated size, no secrets) before anything is written
 - **Custom file name & note** — name the ZIP yourself (auto-naming is the default) and attach an optional note that shows in the **Backup Files** list (the note travels with the self section when you sync/backup the config)
 
@@ -309,7 +311,7 @@ Open the **Export** flow panel (Home toolbar → "Export", or the Library footer
 
 Shown fully before importing:
 
-```
+```text
 ✓ 18 settings will be updated    ✓ 6 plugins already installed
 ⚠ 2 plugins need installation    ⚠ 3 secrets need re-entry
 ⚠ 1 path needs mapping           ⚠ 2 conflicts need attention
@@ -331,6 +333,7 @@ There are also two bulk buttons at the top of the list ("Keep all current" / "Us
 ### 🗺️ Path mapping
 
 `C:\Users\alice\projects` doesn't exist on the new machine? The plugin:
+
 1. Detects the dead absolute paths automatically
 2. Lets you pick new paths
 3. Supports **batch prefix mapping** (`C:\Users\alice\` → `/Users/bob/` in one shot)
@@ -445,6 +448,7 @@ Every import creates a **safety snapshot** first. If something feels off afterwa
 **GUI**: Library → switch the source filter to **"Local snapshots"** → the row's ⋯ menu → **"Restore"** → review the plan (dry-run, zero writes; a git-style line-by-line comparison) → confirm. The same menu offers "Inspect & compare / Migration consult / Pin / Delete", depending on what that row is.
 
 **Snapshot management:**
+
 - **Retention is visible** — how many snapshots are kept is up to your **retention policy** (Home → Scheduled backup card; the default keeps the newest **10**); the hint is shown in the list
 - **Pin important snapshots** — a pinned snapshot is exempt from auto-pruning and can only be deleted manually
 - **Manual delete** — remove any snapshot (danger, confirmed) when you no longer need that rollback point
@@ -703,7 +707,7 @@ Once the plugin is installed the tools appear automatically in every agent sessi
 
 ---
 
-## 🛡️ Security
+## Security
 
 - **The default backup contains no secret values** — a hard invariant, enforced at export
 - **Not exported by default**: API Keys / passwords / tokens / cookies / sessions / device unique ID / logs & cache / plugin binaries

@@ -12,7 +12,7 @@
 
 ## 目录结构（下移自 AGENTS.md §🗂️ 结构与分层）
 
-```
+```text
 src/cli/      离线 CLI（`dcm`）：snapshots/restore/reinstall/verify/backup/import/sessions/web；actions.ts=动作层 · help.ts=文案单一事实源 · web/=救急台
 src/index.ts  host 入口（apply() 装配 + 保留的 7 条路由）· src/routes/ kit.endpoint() 围栏 + 按域组文件（域组文件 + kit/route-support/context 等共享部分）
 src/core/     引擎（exporter/importer/restore/rollback/rollback-point/run-registry/plugin-cli），与 DSH 解耦（ConfigAdapter/HostContext + 内存 mock）
@@ -39,6 +39,7 @@ npm test                         # node --test src/**/*.test.ts tests/**/*.test.
 npm run smoke                    # 仅 core 冒烟
 npm run bundle                   # 仅重建 client bundle
 ```
+
 - 无 lint/format 脚本，只以 typecheck 兜底（历史 `eslint-disable` 是遗留）。
 - CSS Modules 由 tsdown+lightningcss 编译为内联注入，单文件 `lib/client.js` 自带样式（硬规则「新增样式只能在 `config-manager.module.css`」在 AGENTS.md §🎨）。
 

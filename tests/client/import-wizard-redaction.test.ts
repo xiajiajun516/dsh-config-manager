@@ -11,7 +11,7 @@
  *
  * 本仓库 React **无组件测试框架**（AGENTS.md：逻辑提炼到 `src/ui/` 保证可测），
  * 因此不渲染组件，沿用既有「源码级守卫」模式
- * （参考 tests/architecture-boundaries.test.ts 与 tests/core/exporter.test.ts 的 G-08 守卫）。
+ * （参考 tests/core/exporter.test.ts 的 G-08 守卫）。
  * 本守卫已做变异验证：把 `redact(w)` 改回 `w` → 红灯。
  */
 import test from 'node:test'

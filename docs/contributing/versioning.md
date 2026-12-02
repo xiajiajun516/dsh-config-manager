@@ -4,7 +4,7 @@
 > 不重复的内容：发版命令与 CI 阶段表 → `DEVELOPERS.md`；CHANGELOG 体例 → skill `changelog-writing`。
 > 「版本号一致」= **四处数字**（`package.json` 的 `version`、`src/index.ts` 的 `PLUGIN_VERSION`、`package-lock.json` 根 `version` 与 `packages[""].version`）+ **两处声明行**（`docs/contracts/compat-matrix.md` 顶部、本文件顶部）。
 > 四处数字由 `tests/packaging-contract.test.ts` 的 `V-1` 钉住（`npm version` 不会改 `PLUGIN_VERSION`）；两处声明行由 `scripts/check-doc-versions.mjs` 扫各文档顶部的插件版本声明行钉住 —— 只改四处数字、漏改声明行会让那条脚本报不一致。
-> 同一条判据在执行计划里的对应项：`docs/plans/2026-11-28-sync-attachments.md` §6 的 A18。
+> 同一条判据在执行计划里的对应项：`docs/archive/2026-11-28-sync-attachments.md` §6 的 A18。
 
 - 适用插件版本：`dsh-config-manager@0.13.0`（`package.json:3`；与 `src/index.ts` 的 `export const PLUGIN_VERSION`、`package-lock.json` 根 version、`packages[""].version` 四处一致）
 - 本规范自版本切换点起生效；切换点与理由见 §9。取证时间 2026-10-27（npm registry / `gh release list` / `git tag` / 提交信息实查）。
@@ -95,6 +95,7 @@ SemVer 2.0.0 §4 规定 `0.y.z` 期间任何东西都可能变，公开 API 不�
 ### 8.1 一处定义
 
 **已发布 = 四项同时成立**：
+
 1. tag `vX.Y.Z`（附注 tag，消息 `vX.Y.Z`）指向的提交里 `package.json.version` = `X.Y.Z`；
 2. npm 上存在 `X.Y.Z`；
 3. GitHub Release 的 tag 名为 `vX.Y.Z`；

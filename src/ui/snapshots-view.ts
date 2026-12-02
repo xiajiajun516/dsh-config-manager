@@ -9,7 +9,8 @@
  *  - 备份文件列表的搜索过滤、备注可读性判定；
  *  - 恢复计划是否含可执行动作（执行按钮的 disabled 判据）。
  *
- * 约束：不 import node 模块、不 import `../client/*`（架构边界 tests/architecture-boundaries.test.ts）、
+ * 约束：不 import node 模块、不 import `../client/*`（`.dependency-cruiser.cjs` 的
+ * `ui-no-framework-no-client` / `client-no-node`）、
  * 无 React 依赖；类型仅从 `../core/*` / `../sync/*` 以 type-only 方式取（运行时不加载）。
  */
 import { formatMinuteStamp } from '../utils/time.ts'

@@ -46,6 +46,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- 插件声明里写 `~/.xxx` 时不再被悄悄收成「家目录下名叫 `~` 的文件夹」：这种写法现在直接判为无效声明、点名跳过，只收真正写下的相对路径。
+  A declaration that writes `~/.xxx` is no longer silently collected as a folder literally named `~` inside your home directory: such a declaration is reported as invalid and skipped, so only paths you really meant get collected.
 - 插件写坏一条数据目录声明时，不再把这个插件的所有目录一起丢掉：只跳过写坏的那一条，同一声明的其它目录照常收集，导出报告会点名是哪条路径、因为什么被跳过。
   A single malformed data-directory declaration no longer takes the whole plugin down with it: only that one entry is skipped, the rest of the declaration is still collected, and the export report names the path and the reason it was skipped.
 - 同步在「上一轮有分区没落地、而远端已有这些分区的新版本」时不再说谎：不再报成「仍在等冲突裁决」，自动同步也不再把它记成通道故障、不弹连接失败通知，而是单独说明「按设计扣下」；手动强制推送现在真的推得动（并明确告知哪些分区被覆盖），有冲突要走的隔离推送也不再被同一条守卫二次拦下。（issue #158）
@@ -312,6 +314,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **"Read-only preview · zero writes" now sits right next to the heading**: on recovery, rewind, the session-layout plan and the foreign-import preview, one clause says that this step writes nothing until you confirm.
 - **同步分区直接标出默认参与状态**：「可移植 · 默认同步」与「平台相关 / 设备相关 · 默认不同步」，勾选前就知道哪些分区要自己动手才会同步。
   **Sync sections now state their default**: "Portable · synced by default" versus "Platform-dependent / Device-specific · off by default", so you can see which sections need a manual tick before you start ticking.
+
 ### 🗑️ 移除 · Removed
 
 - **同步通道配置弹窗去掉了「立即保存」按钮**：表单本来就是改完即存，按钮既改变不了结果也给不出新信息；现在关掉弹窗再进来，值还在，成功时标题行只闪过一枚「已保存」徽章。
@@ -629,6 +632,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Migration history now cleans itself up**: the history page lets you cap how many records to keep (default: the newest 1000; "unlimited" never auto-deletes), applies the cap right away, and prunes the oldest records as new ones are written.
 
 ### 🔧 变更 · Changed
+
 - **按钮按下有回弹了**：所有按钮（含链接形态的按钮）按下时缩到 96%，松手用弹簧动画先微微放大过原尺寸再落回 100%。
   **Buttons now spring back on press**: every button (link-styled ones included) dips to 96% while held, then overshoots slightly and settles at 100% with a spring.
 - **勾选框的勾是画出来的**：勾选时勾形用约三分之一秒沿从左下到右上的方向描出来，看得清笔尖的行程（此前一闪而过，几乎像凭空出现）。
@@ -1417,6 +1421,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > **早于**本条事件且指向 `source.kind === 'user'` 的 `user/message`）。现在标题行插在首条人类消息**之后**并引用它
 > （与真机日志同形：`{"seq":12,"messageSeqs":[7],"source":{"kind":"fallback"}}`）；整场没有人类消息时如实按
 > `session-empty` 跳过，而不是编一条指不到人的引用。
+>
 > - **复验口径（2026-10-08 本机真 codec）**：逐条跑 `verifySessionLogBytes`，v3 档用本机 CLI 档案树的
 >   `@deepseek-ai/dsh-session`、v4 档用桌面端 `app.asar` 内抽出的 `dsh-session-format-catalog` ——
 >   两代产物均 `verified` / `strong` / `equivalentToReadPath` 全 true（修前 v4 档 strict 档报
@@ -1439,6 +1444,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > otherwise every seq must be **earlier** than the event and cite a human `user/message`). The title row is now placed
 > after the first human message and cites it (same shape as real logs), and a session with no human message is skipped
 > as `session-empty` instead of fabricating an unresolvable reference.
+>
 > - **Verification (2026-10-08, real codec on this machine)**: every produced log was run through
 >   `verifySessionLogBytes` — v3 against the CLI profile tree's `@deepseek-ai/dsh-session`, v4 against the catalog
 >   extracted from the Desktop `app.asar` — `verified` / `strong` / `equivalentToReadPath` all true for both
@@ -1468,6 +1474,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > ZCode、Grok Build、OpenClaw、Pi、Kimi、Kilo Code、Qoder、ChatGPT、WorkBuddy、千问办公、Continue、Cline、
 > Goose、DSH V4、Zed、Crush、TeleAgent、Trae、Vibe、DSH。新增统一的会话 IR 层（解析 → 中间表示 → 合成 → 编码），
 > 每个来源只需写「读盘 + 转成草稿」两件事，不再各拼一遍 DSH 行格式。
+>
 > - **取证强度是类型上的必填字段**（`measured` / `fixture` / `documented`）——「只有文档落点却当成已验证列出」
 >   在类型层就不可能悄悄发生；来源列表与 CLI 摘要都会说明每个来源凭什么被列出来。本批 24 个多数是 `fixture`
 >   （夹具 + 单测端到端跑同一份布局，**真机未逐家验证**），如实标注、不美化。
@@ -1484,6 +1491,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > ChatGPT, WorkBuddy, Qwen Work, Continue, Cline, Goose, DSH V4, Zed, Crush, TeleAgent, Trae, Vibe, DSH.
 > A shared session IR layer (parse → intermediate form → synthesize → encode) means each source only implements
 > "read from disk + turn into a draft" instead of hand-assembling the DSH row format again.
+>
 > - **Evidence strength is a required, typed field** (`measured` / `fixture` / `documented`), so "listed as
 >   supported although only documented" cannot happen silently — the source list and the CLI summary both say
 >   what each source is listed on. Most of the 24 are `fixture` (fixture + unit test running the same layout,
@@ -1503,6 +1511,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > 通道枚举现在扩到四条（`git` / `webdav` / `s3` / `gist`），S3 一系覆盖 AWS S3、阿里云 OSS、腾讯云 COS、
 > MinIO 与七牛 Kodo，外加 GitHub Gist；签名与请求头**手写实现、零新增依赖**（AWS SigV4 与阿里云
 > `OSS4-HMAC-SHA256` 是两个不同方言）。界面上可直接选通道并填端点表单。
+>
 > - **走同一条同步引擎路径，不是旁路**：远端保留（GFS）、会话删除墓碑、内容寻址 blob 仓、「会话绝不悄悄下行」、
 >   「导出密钥必须同时加密」等既有不变量对新通道**一条不放宽**（已用替身 transport 走真引擎逐条验证）。
 > - **密钥只进 DSH 凭据槽位**：配置文件里只有非密字段（provider / endpoint / region / bucket / prefix）；
@@ -1516,6 +1525,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > covers AWS S3, Alibaba Cloud OSS, Tencent Cloud COS, MinIO and Qiniu Kodo, plus GitHub Gist. Signing and
 > request headers are **hand-written with zero new dependencies** (AWS SigV4 and Alibaba Cloud's
 > `OSS4-HMAC-SHA256` are two different dialects). The UI lets you pick the channel and fill in the endpoint form.
+>
 > - **Same sync engine path, not a bypass**: remote retention (GFS), session deletion tombstones, the
 >   content-addressed blob store, "sessions never travel down silently" and "exporting secrets requires
 >   encryption" are **not relaxed by a single one** for the new channels (verified by running the real engine
@@ -1532,6 +1542,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > **事故恢复新增「检查点」三态同点回滚**：会话游标 / 工作区文件块 / 插件自身配置三者各自留痕，并按同一
 > 时点判断「是否同点」；覆盖式恢复**只覆盖记录在案的路径、绝不删除** —— 检查点之后新建的文件原样保留，
 > 并列入 `leftovers` 回报。
+>
 > - 四道门：未确认不回滚（409 且磁盘一字未改）、保护点不可回滚、guard 记录不可删、会话分叉时拒绝覆盖。
 > - **记录不可成为写原语**：台账与校验和不符、或路径越界时，目标与越界路径都**不被写**。
 > - 如实边界：三态采集**非原子**（模块头已声明）；`capturedAt` 仅实例内单调，跨进程时间倒退会让「同点」
@@ -1541,6 +1552,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > the plugin's own configuration each leave a record, and "same point" is judged across all three. An
 > overwriting restore **only overwrites recorded paths and never deletes** — files created after the checkpoint
 > are kept verbatim and reported as `leftovers`.
+>
 > - Four gates: no restore without confirmation (409 with the disk untouched), protected points cannot be rolled
 >   back, guard records cannot be deleted, and a diverged session log refuses to be overwritten.
 > - **A record can never become a write primitive**: when the ledger disagrees with the checksum, or a path
@@ -1564,20 +1576,24 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > your configuration). The URL field stays: ssh remotes, local paths and unlisted repos are still typeable.
 
 > **面板里就能做「布局归位 / 重复 id 隔离」（只做能从字节证明的事）**
+>
 > - 会话体检里新增写入口：**布局归位**（会话目录与首帧 cwd 不一致时，把目录搬到 `projectKey(首帧 cwd)` 该在的位置）与 **重复 id 隔离**（同一 id 出现在两个 projectKey 是启动级故障；由你点名保留哪一份，其余移入 `.cm-repair-quarantine-*` 隔离目录，可人工找回，**不删除**）。
 > - 宿主走新增的 `POST /recovery/sessions/layout`（前缀 `/recovery` 下的子路由）：`apply!==true` 时**只读计划、零写入**；`apply===true` 时过 SAFE MODE + mutation lock，逐条门前置（无 `session.lock`、不在 30 s 静止期），**每次搬运后必须刷新会话索引，失败则把该条搬回原位并如实报 `rolledBack`**；宿主不提供刷新能力时**一条也不执行**（`reindex-unavailable`）。
 > - 与离线 `dcm sessions repair --fix` 的差异**如实写进文案**：面板是**在 DSH 运行时**执行（CLI 要求先停 DSH），且不暴露路径映射 ⇒ 只搬目录、**不改写首帧**；另加两道 CLI 没有的护栏 —— 未点名 keep 的重复项**拒绝执行**（CLI 只是跳过）、keep 必须指向已扫描副本（CLI 把 `--keep` 指错路径会隔离**所有**副本）。
 >
 > **Layout relocation and duplicate-id quarantine, now from the panel (only what the bytes can prove)**
+>
 > - The session check-up gains a write entry: **layout relocation** (move a unit back to the projectKey its first-frame cwd names) and **duplicate-id quarantine** (you pick which copy to keep; the rest go to a `.cm-repair-quarantine-*` directory that can be recovered by hand — nothing is deleted).
 > - The host side is a new `POST /recovery/sessions/layout` (a sub-route of the existing `/recovery` prefix): `apply!==true` is a **read-only plan with zero writes**; `apply===true` goes through SAFE MODE + the mutation lock, with per-item preconditions (no `session.lock`, not within the 30 s quiescence window) and **a mandatory index refresh after every move — if it fails the item is moved back and reported as `rolledBack`**; if the host cannot refresh the index, **nothing runs** (`reindex-unavailable`).
 > - The differences from the offline `dcm sessions repair --fix` are stated in the UI: the panel runs **while DSH is running** (the CLI asks you to stop it) and does not expose path mappings, so it only moves units and **never rewrites the first frame**. It also adds two guardrails the CLI lacks: a duplicate id without an explicit keep is **refused** (the CLI merely skips it), and keep must name a scanned copy (CLI's `--keep` with a wrong path quarantines **every** copy).
 
 > **复验门（真 codec）在离线场景也能拿到官方 catalog：asar 抽取成为候选锚**
+>
 > - 此前复验门的 catalog 只在「DSH 安装树 + 同级/嵌套 node_modules」两种布局里找；桌面端把 `@deepseek-ai/dsh-session` 放在 `app.asar` 内，于是离线 CLI / 救急台的复验恒 `unavailable`（**不是失败，但也不等于已验证**）。现在把 asar 抽取接成**候选锚**，且版本与 catalog 的候选规划共用同一条锚点链（安装锚 → 环境锚 → 运行时锚 → profiles 树），避免「版本从一个锚、catalog 从另一个锚」的自证。
 > - 读不出来仍然如实报 `unavailable`（`verify.verified=false`，不写成功台账）；抽出的目录是临时物，不改动安装树。
 >
 > **The verify gate (real codec) now reaches the official catalog offline, via an asar extraction anchor**
+>
 > - The gate used to look for the catalog only in the DSH install tree and its sibling/nested `node_modules`; the desktop build keeps `@deepseek-ai/dsh-session` inside `app.asar`, so offline CLI / rescue-console verification was always `unavailable` (not a failure — but not "verified" either). Asar extraction is now a **candidate anchor**, and version resolution and catalog planning share one anchor chain (install anchor → env anchor → runtime anchor → profiles tree) so they cannot certify each other from different anchors.
 > - If it still cannot be read, the result stays an honest `unavailable` (`verify.verified=false`, no success ledger), and the extracted tree is temporary — the installation is never modified.
 
@@ -1597,10 +1613,12 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > (there is a cap plus an active abort, pinned by a failable assertion).
 
 > **面板说明文案不再许诺做不到的事（会话体检那行描述）**
+>
 > - old 文案说「其余损坏类别仍只能走离线 CLI」，既漏掉了最严重的「会让 DSH 起不来」档，也不准确：离线 CLI 只做**隔离重复 id**与**归位错位目录**两类，容器/首帧读不出来、格式超前、未登记工作区、子代理缺父**离线也修不了**。现在逐档点名四档严重级（会让 DSH 起不来 / 会话读不出来 / 下次请求会失败 / 看不见），把应用内能力如实分成**两类**（零损失：重放重复行、可证明的合成收尾块；有损：序列空洞、不可解析行，**必须逐条显式确认、绝不批量**），并给出「其余类别」的三条真实出路（面板内已可做的布局归位 / 重复 id 隔离、离线 `dcm sessions repair --fix`、以及**本工具不修**需人工处置）。
 > - 离线救急台的页面正文也曾渲染字面 `\*\*`（导出页走 `esc()`，星号原样显示给用户）；该处去标记并写明原因，同时把「各页正文无字面 `\*\*`」的渲染级断言**扩到全部 12 个页面**（此前用例名说「各页」却只覆盖 7 页 —— 断言宽于覆盖同样是缺陷）。
 >
 > **The panel no longer promises what it cannot do (the session check-up description)**
+>
 > - The old line said "the remaining corruption classes are only reachable through the offline CLI". It missed the most severe level (would block DSH startup) and was also wrong: the offline CLI only quarantines duplicate ids and relocates misplaced directories — unreadable containers/first frames, future formats, unregistered workspaces and subagents without a parent **cannot be repaired offline either**. The text now names all four severity levels, splits the in-app ability honestly into **two classes** (lossless: replayed duplicate rows and provable synthetic closers; lossy: seq gaps and unparsable rows, each requiring explicit confirmation and never batched), and gives the three real destinations for everything else (the in-panel layout relocation / duplicate-id quarantine, the offline `dcm sessions repair --fix`, and **not repaired by this tool**).
 > - The offline rescue console also rendered literal `\*\*` in a page body (the export page banner goes through `esc()`, so the markers showed up verbatim); that site is de-marked with the reason recorded, and the render-level "no literal `\*\*` in any page body" assertion now covers **all 12 pages** (the case name claimed "every page" while only 7 were covered — an invariant asserted wider than its coverage is a defect too).
 
@@ -1644,15 +1662,18 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 >   `cwd` and the size assertion was always 0; the home shape now follows the host platform.
 
 > **导出/同步不再丢 `!!js`，pnpm 隔离安装也能识别会话格式版本（issue #75 / #74）**
+>
 > - **`cordis.patch.yml` 的 `!!js` 方言（issue #75，数据丢失级）**：`!!js` 是 DSH 的专用 YAML 标签（`JSON_SCHEMA` + `tag:yaml.org,2002:js`），而插件此前用缺省 schema 读它 —— 遇到 `!!js` 直接抛 unknown tag，被吞成空数组。后果不止「丢一条配置」：解析针对整份文档，**只要该层有一处 `!!js`，这一层全部 patch 行都会从导出 / 同步 / 预览里消失**；导入写回时更会把整份文件重写成「只剩本次导入的行」。现在读写统一走新的方言单一事实源（`raw` 的内存形态是 `{__jsExpr: <源码>}`，普通 JSON、写回还原成 `!!js`），并补两道护栏：**原文件存在却解析不了 / 读不到时拒绝覆盖**、解析失败上抛成可见告警（不再静默）；文件不存在仍按「本来就没有」处理。
 > - **pnpm 隔离安装的会话格式版本解析（issue #74）**：pnpm 全局安装 DSH 时 `installAnchor` 落在 `.pnpm` 存储段内，同级没有 `dsh-session`（`dsh` 的依赖里也没有它），旧的「同级 / 嵌套两种布局」必然落空 → 每次启动报 warn、导入与同步的「格式超前」体检整体跳过。现在会向上定位最近的 `.pnpm` 并按 `@deepseek-ai+dsh-session@*` 扫段（多版本取与本机 dsh 同版本者，判不准则不猜），失败时把**已尝试的路径**写进日志；同一份布局推导已收敛为单一实现（复验门与档案列表共用）。
 >
 > **No more lost `!!js` on export/sync; pnpm-isolated installs resolve the session format version (issues #75 / #74)**
+>
 > - **The `!!js` dialect of `cordis.patch.yml` (issue #75, data loss)**: `!!js` is DSH's own YAML tag (`JSON_SCHEMA` + `tag:yaml.org,2002:js`), but the plugin read the file with the default schema — hitting `!!js` threw an unknown-tag error that was swallowed into an empty array. The damage was bigger than one missing config: parsing covers the whole document, so **a single `!!js` anywhere made every patch row of that layer disappear from export / sync / preview**, and importing rewrote the file down to just the imported rows. Read and write now share one dialect source of truth (`raw` keeps the JSON-safe `{__jsExpr: <source>}` shape and is written back as `!!js`), plus two guard rails: **an existing file that cannot be parsed or read is never overwritten**, and parse failures surface as visible warnings instead of silence; a missing file still means "nothing there yet".
 > - **Session format version under a pnpm-isolated install (issue #74)**: with a global pnpm install the `installAnchor` sits inside a `.pnpm` store segment whose siblings have no `dsh-session` (and `dsh` does not depend on it), so the old two-layout lookup always missed → a startup warning on every boot and the import/sync "format ahead" check skipped entirely. The resolver now walks up to the nearest `.pnpm` and scans `@deepseek-ai+dsh-session@*` segments (preferring the version matching the local dsh; never guessing when ambiguous), and logs the paths it tried on failure. The same layout derivation is now a single implementation shared with the verify gate and the profile list.
 
 > **M1 会话修复引擎加固：拆掉一个会毁数据的陷阱 + 装上真 codec 复验门与只读检测**
 > 一条 v0 打包行的判据错误，让 1194 份真机会话日志里的 **407 份**被判成「需要损失性修复」；按该计划执行会丢弃 **865,098 / 876,680 行（98.7%）**。本轮修掉这个判据，并把「写前复验」「有损预览」「引用闭包」「只读检测」四道护栏补齐。
+>
 > - **packed 行假空洞（真机 407 例）**：v0 打包行（`text-chunks` / `reasoning-chunks` / `tool-call-chunks`）**没有 `seq` 成员**，一行按 `seq0` + payload 展开成 N 个事件（官方 `decodePackedRun`：`firstSeq = seq0`、`eventCount = payload.length`）。旧判据只读 `seq` → 打包行被当成「无 seq 行」跳过却保留上一个 `lastSeq`，于是打包行之后的第一条标量行被误判为 seq 空洞。真机：**lossy-required 407 / nothing-to-fix 787**；407 份**全部是 v0 代际**日志（`session.jsonl.zstd`，header `version:0`），v3/v4 零误判。复核脚本 `.tmp/probe-session-repair.mjs`。
 > - **判据分两层，不得混同**：(i) **形状不可判定**（缺 `seq0` / 载荷非数组 / 长度非安全整数 / `dt` 长度 ≠ len-1 / 带严格键集外成员 / 无 `seq0` 的未知非 packed 类型）→ 视为**不透明跨度**，禁止跨越它下连续性结论，计划 refuse；(ii) **形状可判定但 `seq0` 与运行计数不衔接** → 这是**真实 seq 空洞**，与标量行空洞同待遇（默认 refuse；显式 `allowLossy` 才在首个异常处截断）。把它当 opaque 会让同一种语义因前一行的物理编码不同而有两种待遇。
 > - **帧粒度规则**：`≤200 行/帧` 只约束**本次重编码**的帧；**未触及帧（帧内无被丢行且全部保留）必须逐字节复用**，即使它原本超过 200 行 —— 真机有 **226 个事件帧 >200 行、最大 8654 行**，那是 DSH 自己写出的形态，字节保真优先于自定上限。
@@ -1666,6 +1687,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 >
 > **M1 session-repair hardening: removing a data-destroying trap and adding a real-codec verify gate plus read-only detection**
 > One wrong judgement about a v0 packed row made **407 of 1194** real session logs look like "lossy repair required"; executing that plan discards **865,098 / 876,680 rows (98.7%)**. This round fixes the judgement and adds four guard rails: pre-write verification, lossy preview, reference closure, and read-only detection.
+>
 > - **Packed-row phantom gaps (407 real cases)**: v0 packed rows (`text-chunks` / `reasoning-chunks` / `tool-call-chunks`) carry **no `seq` member**; one row expands into N events via `seq0` + payload (official `decodePackedRun`: `firstSeq = seq0`, `eventCount = payload.length`). The old judgement read only `seq`, skipped packed rows while keeping the previous `lastSeq`, and therefore reported the first scalar row after a packed run as a seq gap. Real machine: **lossy-required 407 / nothing-to-fix 787**, and all 407 are **v0-generation** logs (`session.jsonl.zstd`, header `version:0`); v3/v4 have zero false positives. Probe: `.tmp/probe-session-repair.mjs`.
 > - **Two judgement layers, never conflated**: (i) **undecidable shape** (missing `seq0` / payload not an array / non-safe-integer length / `dt` length ≠ len-1 / extra members outside the strict key set / unknown non-packed type without `seq0`) → an **opaque span**; never draw a continuity conclusion across it, and refuse the plan; (ii) **decidable shape whose `seq0` does not line up with the running count** → a **real seq gap**, treated exactly like a scalar-row gap (refuse by default; truncate at the first anomaly only under explicit `allowLossy`). Treating (ii) as opaque would give one semantic two different verdicts depending on how the previous row happened to be encoded.
 > - **Frame granularity**: `≤200 rows/frame` constrains only frames **this run re-encodes**; **untouched frames (no dropped row inside, everything kept) must be reused byte-for-byte**, even when they were larger than 200 rows — the real machine has **226 event frames above 200 rows, the largest 8654 rows**, and those are shapes DSH itself wrote. Byte fidelity beats a self-imposed cap.
@@ -1879,12 +1901,14 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > Its catalog resolution cached by `plan.root` alone and judged equivalence the same way, so **the same input could produce different verdicts inside one process** (observed: equivalence flipped, and a v4 log on this machine was misjudged `decode-failed`, triggering a rollback). Every log-header-dependent decision is now re-run per that log's `headerVersion`, and equivalence is decided by `equivalentToReadPath`: `createRestore(strict+transformed)` is only reachable when `header.version` equals the current generation (v4 here), while pre-v4 goes through the migration chain — verifiable, but **not equivalent to the DSH read path**.
 
 > **面板三处「你看到的与实际不符」（含两条新护栏）**
+>
 > - **布局归位卡被挤成一行**：整卡外层误用 `.snapshotRow`（横向 flex 行）、小节标题误用 `.snapshotRowMain`（`flex:1` + `nowrap`）⇒ 标题、三行说明、按钮与计划摘要被排进同一行、文字被挤成竖排（用户截图）。改为 `.card` 容器 + `.groupLabel` 小节标题 + `.snapshotList`/`.reportScroll` 纵向列表 + `.actionRow` 按钮行。
 > - **渲染文案里的字面 `\*\*`**：面板是纯文本渲染（无 markdown 解析），`sessions.repair.*` 的四条 zh 文案与布局归位的 `refreshHint` 会把 `\*\*` 原样显示成星号（英文侧用的是大写强调，zh/en 也不对称）。全部去标记。
 > - **把「回滚失败」说成「已复原」**：布局归位的 `refreshHint` 原写「失败项已逐条回滚」，但失败项可能是 `rolledBack:false`（回滚自身失败）。改为「已逐条**尝试**回滚，回滚失败的项会单独标红（绝不显示为已复原）」。
 > - **两条新护栏**：`src/client/recovery/recovery-panel-layout.test.ts`（源码级断言小节外层必须是 `.card`、标题必须是 `.groupLabel`、行列表必须在 `.snapshotList` 里 —— 这类「容器类选错」类型检查/模型单测/bundle 护栏**都抓不到**）；`src/client/recovery/recovery-locales.test.ts` 的类级守卫（zh/en 任何值含 `\*\*` 即红，含变异验证：注入 → 红并点名键、还原 → 绿）。
 >
 > **Three "what you see ≠ what is true" fixes in the panel (plus two new guardrails)**
+>
 > - **The layout-relocation card was squeezed into one row**: the card wrapper wrongly used `.snapshotRow` (a horizontal flex row) and section titles used `.snapshotRowMain` (`flex:1` + `nowrap`), so the title, three hint lines, buttons and plan summary all landed on one line with vertical-wrapped text (user screenshot). Now: `.card` container, `.groupLabel` section headers, `.snapshotList`/`.reportScroll` vertical lists, `.actionRow` button rows.
 > - **Literal `\*\*` in rendered copy**: the panel renders plain text (no markdown), so four zh `sessions.repair.*` strings and the layout `refreshHint` showed asterisks verbatim (the English side used uppercase emphasis instead — also an asymmetry). All markers removed.
 > - **"Rollback failed" was reported as "restored"**: the layout `refreshHint` said failed items "were rolled back individually", but an item can be `rolledBack:false` (the rollback itself failed). It now says rollbacks are **attempted** per item and any failed rollback is flagged separately — never shown as restored.
@@ -1981,7 +2005,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   `safeModeStuck`/ `safeModeBlocked`，「结案但保护仍开着」时计入 `recoveryRequired` 并渲染**显式解除入口**
   （危险按钮 + 二次确认），不再是空面板。
 - 🚪 **补显式出口**：`POST /recovery/safe-mode/clear`（recovery prefix 路由下的子路径，不新增注册路由条目）
-  + `RecoveryPort.clearSafeMode`。与 `lock/recover` 同处置：**故意不过 withMutationGate**（要解开的正是
+  - `RecoveryPort.clearSafeMode`。与 `lock/recover` 同处置：**故意不过 withMutationGate**（要解开的正是
   挡住写操作的保护，走 gate 必然 423），但**绝不无条件清标记** —— 还有 NEEDS_ATTENTION / 非终态事务时拒绝
   （`reason: 'unresolved-incidents'`），幂等返回 `not-blocked`。
 - 🧪 测试：`tests/core/recovery-api.test.ts` 新增 4 例（dismiss 清标记 / 仍有未解决 incident 时保留 /
@@ -2195,8 +2219,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   `src/adapters/file-collection.test.ts`（+2：`statInfo` 优先且旧门面一次都不调；`statInfo` 返回 null 时退回 `statSize`）、
   `src/adapters/sessions.test.ts`（+2：给定预览时间时**绝不**发起第二趟 stat 且结果与逐文件路径一致；缺项不进 Map 不猜 0）。
 - 📉 顺带记录**剩余**成本（不是本次回归，未改）：`sessions` 预览实测 **1.14 s** = 真实遍历 324 ms（983 文件 / 517 MB）
-  + 体积 stat 64 ms + mtime 通道 9 ms + **DSH `parentRelations()` 与元数据 ≈ 0.7 s**（每次预览都重新取）。
+  - 体积 stat 64 ms + mtime 通道 9 ms + **DSH `parentRelations()` 与元数据 ≈ 0.7 s**（每次预览都重新取）。
   它在 `sessions` 显式放行时才发生（该分区 `defaultIncluded = false`），因此不影响总览页默认加载。
+
 ### ⬆️ 版本更新检查 / Update check
 
 - 🔍 **「关于」页新增插件更新检查**：`GET /update-check` 只读探测 npm 的 latest（`core/update-check.ts`），
@@ -2322,6 +2347,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   内嵌位图，保留原有 `role="img" aria-label`；16 / 30 / 36 / 48 四档 × 深浅双主题实况图校验通过。
   **The plugin icon is now a 36×36 frame-less SVG matching the official bundle convention** — contributed by
   @OMSociety in PR #66 (issue #61) and credited in both READMEs.
+
 ## [0.1.68] - 2026-09-30
 
 > 本轮把**性能、发版门禁、卫生**三件事一起收口：只读预览不再为了显示几个数字读完整棵会话树
@@ -2447,6 +2473,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   CLI 载体；PATH 上的 `dsh` 仍然优先（各档案的 `node_modules` 就是那份装的，避免版本混用）。
   **Profile page**: launch/delete/rename are refused for the reserved `desktop` profile with a clear reason,
   and the launcher falls back to the Desktop carrier when no `dsh` is on PATH.
+
 ## [0.1.66] - 2026-09-28
 
 > 本轮修两个上游回报的缺陷：**DSH 0.2.0 线不再被兼容闸静默跳过** —— 14 条 `@deepseek-ai/dsh-*` peer
@@ -2483,6 +2510,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Profile detection**: the Electron shell never passes `--profile`, so the plugin now resolves the running
   profile from the host-provided `profileContext` service first and only then falls back to argv and the
   `DSH_PROFILE` / `DSH_PROFILE_DIR` environment variables.
+
 ## [0.1.65] - 2026-09-27
 
 > 本轮两件大事：**档案终于能真正切换** —— 「启动 / 停止该档案的独立实例」取代了那个写进文件、
@@ -2905,7 +2933,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   ③ 点文件行展开**左右双栏逐行对照**（左 = 当前磁盘、右 = 快照内容，成对修改左红右绿，
   块头 `@@ -a,b +c,d @@`）。
 - 新内核：零依赖行级 diff `src/utils/line-diff.ts`（CRLF 归一 + 公共前后缀裁剪 + 超预算降级，保证耗时确定）
-  + `src/core/snapshot-diff.ts`（两级读取上限：列表阶段单侧 ≤256 KB / 总预算 8 MB / 最多 80 文件，
+  - `src/core/snapshot-diff.ts`（两级读取上限：列表阶段单侧 ≤256 KB / 总预算 8 MB / 最多 80 文件，
   详情阶段单侧 ≤1 MB / 6000 行 / 上下文 3 行；超限如实标 budget / truncated，而不是拖慢预览）。
 - 边界态都有说明：二进制 / 文件过大 / 不可读 / 快照内缺该文件 / 路径越界；两侧一致时显示
   「两侧内容一致，无逐行差异」；行号列宽按最宽行号分四档；hunks 由 `POST /snapshots/file-diff`
@@ -3175,6 +3203,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 ## [0.1.60] - 2026-09-18
 
 > 本版包含**两块互不重叠**的工作：
+>
 > 1. **issue 修复**（第一小节）——仓库中 8 条 open issue（#27–#37）的逐条修复，是本版的发布主题；
 > 2. **Phase 1 灾备基线**（第二小节）——由竞品源码审计驱动的能力补齐，**代码随本版发布但默认整体关闭**
 >    （两个开关均为 `false`，路由返回 503），不改变本版对外可见的行为。
@@ -3345,6 +3374,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   防止「注释承诺 > 实际防线」；守卫自身已按 LF 与 CRLF 双形态验证。
 - 上述缺陷各有对应回归测试（含确定性故障注入：`exportGate` 钉死 flush 竞态、
   `failExport` / `failApply` 注入采集与回放失败）。
+
 ## [v0.1.59] - 2026-09-13
 
 > 本版把两个**尚未发布**的版本合并为一次发布，因此只占一个版本号。它包含前后两轮工作：前半是**自驱的能力补齐轮次**，方向来自对同类工具（restic / kopia / Borg / rclone / Duplicati / Syncthing / chezmoi / yadm / mackup / VS Code / JetBrains）的能力对照与差距分析，落点选在「会真正丢东西」与「可靠性无法自证」两类问题上；后半是**格式规格化 + 全量缺陷修复**轮次，方向是把 bundle 格式从「实现细节」变成**可被第三方独立实现的对外契约**，并在此过程中把审计挖出的缺陷**真正修掉**（而非仅登记）。两轮均不针对任何新提交的 issue。

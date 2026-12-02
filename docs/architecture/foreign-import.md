@@ -32,7 +32,7 @@
 
 ## 3. 流水线（五段，各段只做一件事）
 
-```
+```text
 源目录/日志 --(read-<id>.ts)--> 原始数据 --(<id>.ts)--> TranscriptRecord[]
    --(session-source.ts)--> IR --(session-ir.ts 的 synthesizeDshRows)--> DSH 行
    --(claude-sessions.ts 的 encodeDshSessionLog)--> 字节 --(kernel.ts 的 collectSessionSections)--> sessions/workspaces 分区

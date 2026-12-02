@@ -19,8 +19,9 @@
  *
  * 分层：本文件依赖 node:http + `src/core/engine-locale.ts`（t6 起的引擎语言运行时：请求入口失效 +
  * 注册点断言文案）。WebRoute 刻意在本地结构化声明（与
- * @deepseek-ai/dsh-host-webserver 的同名接口结构等价），因为架构边界测试规定
- * @deepseek-ai/* 只能出现在 src/index.ts 与 src/client/（见 tests/architecture-boundaries.test.ts）。
+ * @deepseek-ai/dsh-host-webserver 的同名接口结构等价），因为架构护栏规定
+ * @deepseek-ai/* 只能出现在 src/index.ts 与 src/client/（见 `.dependency-cruiser.cjs`
+ * 的 `dsh-package-placement`）。
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { LOOPBACK_ONLY_CODE } from '../core/access-mode.ts'

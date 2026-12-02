@@ -1,0 +1,82 @@
+# 架构护栏（dependency-cruiser + knip）
+
+> 本文是架构约束的**证据与机制**载体。硬判据只有一行在 `AGENTS.md`「架构与路由」节，指向本文。
+> 规则与代码冲突时以代码为准，并当轮改本文件与那行判据。
+
+## 1 为什么换工具
+
+2026-08 的自研分层测试（本轮已删）用正则扫 import 语句判分层方向。它能挡住「A 直接 import B」，但看不见两件事：
+
+- **组合环**（A → B → C → A）：每条边单看都合法，合起来才是腐化。
+- **未用代码与未用依赖**：没有工具能回答「这个导出还有谁在用」。
+
+2026-12 起改用两个现成工具，判据从「自研正则的输出」变成「工具退出码」：
+
+| 能力 | 工具 | 入口 |
+|---|---|---|
+| 分层方向 + 循环依赖 | `dependency-cruiser@18` | `npm run arch:check` |
+| 未用文件 / 导出 / 依赖 | `knip@6` | `npm run arch:unused` |
+
+自研测试已删除。它守护的 6 条规则逐条落到 `.dependency-cruiser.cjs`，另有循环检测是新增能力（见 §3 对照表）。
+
+## 2 怎么跑
+
+```bash
+npm run arch:check    # 分层 + 循环，认 baseline，新增违规 exit 1
+npm run arch:unused   # 未用文件/导出/依赖，warn 级存量不阻塞
+npm run check:architecture   # 两者串起来
+```
+
+`arch:check` 用的是 `depcruise --config .dependency-cruiser.cjs src --ignore-known`：`--ignore-known` 读 `.dependency-cruiser-known-violations.json`，只对**新增**违规失败。
+
+## 3 规则表与来源
+
+规则文件 `.dependency-cruiser.cjs`，每条规则的 `comment` 写明理由。判据来源是 `AGENTS.md`「架构与路由」节 + `docs/architecture/core.md`。
+
+| 规则名 | 约束 | 对应旧测试规则 |
+|---|---|---|
+| `no-circular` | 全仓禁运行时循环依赖 | 无（新增） |
+| `core-layer` | `src/core/` 只许 core 自身 + schema/utils/security/migrations + js-yaml | `core` allow 白名单 |
+| `migrations-layer` | `src/migrations/` 只许自身 + schema/utils，**禁 core** | `migrations` allow 白名单 |
+| `ui-no-framework-no-client` | `src/ui/` 禁 react/react-dom/`src/client/` | `ui` forbid |
+| `client-no-node` | `src/client/` 禁 node 内置与 node 专属裸包 | `client` forbid + `NODE_ONLY_PACKAGES` |
+| `impl-layers-no-ui-no-react` | adapters/sync/market/foreign 禁 react/client/ui | 四个 forbid 规则合并 |
+| `dsh-package-placement` | `@deepseek-ai/*` 只许 `src/index.ts`、`src/client/`、`routes/route-support.ts`、`core/model-tools.ts` | `DSH_PACKAGE_ALLOWED` + `KNOWN_VIOLATIONS` |
+
+旧测试的例外表 `KNOWN_VIOLATIONS`（5 条）在新规则里已变成显式 `pathNot` 例外（`core/model-tools.ts`、`market/view.ts`），不再需要单独的例外清单：例外写在规则里，看得见「为谁开的口子」。
+
+### 3.1 两个必须知道的实现细节
+
+**为什么 `parser: 'swc'`**：dependency-cruiser 支持的 typescript 区间是 `<7.0 || >=7.1`，本仓库装的是 `7.0.2`（当时的 latest），用默认 tsc 解析器会直接报 `missing-typescript-transpiler`。swc 解析同一批 `.ts/.tsx`，模块图与规则不变。
+
+**为什么规则里写 `dependencyTypesNot: ['core']` 而不是枚举 `node:*`**：swc 把 node 内置模块记成**裸名**（`path`、`fs/promises`），不记成 `node:path`。只用 `pathNot` 会把 326 条内置 import 全判成违规。`dependencyTypes` 仍正确标成 `core`，所以「允许 node 内置」的规则统一用它放行。
+
+**为什么测试文件不进图**：`exclude` 里有 `\.test\.tsx?$`。测试与实现同目录且用 `node:test`，纳入后「client 不碰 node」立刻变成必然违规——规则守护的是发布产物里的模块，不是测试夹具。
+
+## 4 baseline 怎么维护
+
+`.dependency-cruiser-known-violations.json` 是官方 baseline 格式，当前登记 227 条循环依赖（存量）。
+
+- **只降不升**：新增环直接让 `arch:check` 失败，不许靠 `--ignore-known` 蒙过去。
+- 修掉一批环之后重生成：`npx depcruise src --config .dependency-cruiser.cjs --output-type baseline > .dependency-cruiser-known-violations.json`。重生成必须让文件**变小**，变大说明这一轮引入了新环，先修再重生成。
+- 文件变化要进 PR 说明，写清「消掉哪几条、还剩多少」。
+
+## 5 加一条规则的流程
+
+1. 先在 `docs/evidence/` 或本文补证据：这条约束挡住的是什么真实腐化，有没有量化。
+2. 回 `AGENTS.md` 对应域补**一行**判据 + 指向本文的指针（不另起小节）。
+3. 再改 `.dependency-cruiser.cjs` 或 `knip.json`，`comment` 写理由。
+4. 跑 `npm run check:architecture`；存量违规进 baseline 并在 PR 里报数。
+5. 若新规则会挡住既有代码，先修代码，不许为了过门把 `pathNot` 写成宽前缀。
+
+## 6 knip 的口径
+
+`knip.json` 只把 `files` / `dependencies` / `devDependencies` / `unlisted` / `binaries` / `unresolved` 定成 `error`；`exports` / `types` / `duplicates` 是 `warn`。
+
+理由：未用导出是存量技术债（132 个导出 + 49 个导出类型），一刀切成 error 会让门禁从第一天就是红的，最后大家学会绕过门禁。处理方向是逐步删导出，不是关规则。
+
+`entry` 里除了常规入口，必须列**运行时用 `spawn` 拉起的子进程入口**（`src/core/phase3-child-crash.ts` 等四个）。这些文件没有任何静态 `import` 指向它们，不列进 `entry` 就会被判成未用文件。
+
+## 7 与 CI 的关系
+
+`.github/actions/verify/action.yml` 的 LADDER 里跑 `check:architecture`。`tests/ci-workflow-contract.test.ts` 逐字钉住 LADDER 的顺序，改步骤必须同改那个测试的常量。

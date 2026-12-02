@@ -28,6 +28,7 @@
   ③ **逐会话点名**：`sync-selection.json` 的 `sessionsInclude`（非空时**优先于** `sessionsLimit`；空 = 回到「最新 N 个」）。引擎用 `sessionExportOptions` 保证「显式勾选 > 数量上限」——adapter 里 `restrictUnits` 先于 `includeItems` 执行，两者叠加是**交集**（会退化成「最新 N 个里我勾中的那几个」），所以 include 非空时**不施加数量限制**。UI 复用导出侧的 `ContentPicker`（`SyncSectionPickerDialog` 内切换视图，**不嵌套第二个 Modal**），清单来自 `/export-preview`（`SyncApi.exportPreview`），勾选模型在 `ui/sync-settings-view.ts`（`initialSessionPicks`/`sessionPickerSelection`/`pickedSessionIds`）——组件里不得再实现「sessions 显式放行」判定（t42 守卫会红；判定走 `needsSessionInventory`）。
   ④ **内容寻址 blob 仓**（`src/sync/blob-store.ts`）：`sessions` 在**通道侧**外置为 `blobs/<sha256>` + 引用形态（散文件 `<section>.blobs.json` / WebDAV 载荷 `blobRefs`），**只有 transport 传了 BlobSink 才启用**（引擎/导出/导入看到的仍是普通 FilesSection）。命中已有哈希 = 零传输。**读回缺 blob 必须硬失败**（绝不降级为空分区）；**加密快照永不外置**；`sectionHashes` 一律按明文分区算（拉取侧不解仓也能比较变更）。GC：保护窗 10 分钟 + 「任一引用文件读不出来就放弃本轮」。这两条线**不做协议协商**（旧版读新版会把 sessions 当缺失分区）→ 登记为 `known-gaps.md` **G-19**。
   ⑤ **会话删除墓碑**（`src/sync/session-tombstones.ts`）：push 时「`sync-state.sessionUnits`（上次实际带走）− `adapter.listAllUnitIds(ctx)`（本机现存全量）」= 本次新删，累积成 `manifest.deletedSessions` 随每份快照传播（上限 5000；本机又出现实体则**撤销**墓碑）。**三情形一律不动既有记录**：本次没推 sessions / 适配器不支持全量枚举 / 本机枚举为空或失败（把「读不到」当「全删」会一次性标错几百条）。pull/preview/merge 按墓碑把命中的会话单元从**将要导入的载荷**里剔除（整目录，`relativePath` 前两段），**不删除本机数据**（删除是不可回滚的用户动作）→ 登记为 **G-20**。剔除必须可见（`sync.sessionsTombstoned` / `sync.sessionDeletionsRecorded`，绝不静默）。
+
 ## 同步写路径：索引条件写 + 机器专属路径不进快照（2026-10，借鉴 dsh-cloud-sync）
 
 - **索引写入必须是条件写（If-Match / If-None-Match）**：WebDAV 的本文档描述的三条通道里，
@@ -68,7 +69,6 @@
 - **验证状态**：以上三条的**单测**覆盖见 `src/sync/webdav|s3|gist` 与 `src/sync/sync-state` 的用例；
   **未对真实 WebDAV / S3 / Gist 端点做端到端验证**（本批无真实凭据）—— 条件写在服务端不支持时是退化为无条件写，
   因此「真实服务端是否回 ETag / 是否按 412 拒绝」仍属未验证项。
-
 
 ## S3 兼容系签名：OSS4 授权头必须照官方 SDK 逐字序列化（issue #109，2026-10）
 
@@ -148,9 +148,11 @@
 - **回归测试**：`src/sync/sync-engine.test.ts`「P0-7 + issue #107: 加密快照 push 落密文祖先副本 →
   无密码时降级两方合并、带密码恢复三方合并」（断言祖先目录只有两个文件、载荷不含明文、带密码时判 `useRemote`）。
 - **未验证**：没有真实远端两机端到端跑过（本机单测覆盖 push → `previewMerge()` 全链）。
+
 ## 自动同步「真·自动」：两条即时通道 + 策略默认值（2026-10）
 
 **规则（硬）**：
+
 1. **监听范围只能覆盖「可同步分区的落盘路径」，绝不含自写路径**：`sync-state.json` / `sync-history.json` /
    `sync-autosync.json` / `backup-schedule.json` 与 `sessions/` 一律不监听 —— 前者会让每轮同步写回自己的状态、
    立刻再触发下一轮（自激）；后者是 GB 级日志且会话恒为 `manual` 档，监听它既无意义又会拖垮宿主。
@@ -172,6 +174,7 @@
    `'remote'` 档**刻意不存在** —— 它等价于让远端整体覆盖本机，会绕过风险分级。
 
 **证据 / 实测**：
+
 - `src/sync/watch-scope.test.ts`（6 项）：14 个目标逐条存在、`profiles/<p>` 的 `patches/` 递归、`file` 目标只监听父目录非递归；
   负例断言**绝不**监听 `''` / `sessions` / `profiles` 根 / 四个 `sync-*.json`。
 - `src/sync/sync-watcher.test.ts`（8 项）：去抖只排一枚定时器、`*.tmp-*` 与 `node_modules`/`.git` 噪声被过滤、
@@ -185,7 +188,6 @@
   `suspend` 期间零触发；**静默窗口内的写入不丢**（窗口内无回调，窗口结束立即补跑一次）。
 - **未做真机端到端验证**：未在真实 git/webdav 远端上跑「保存 → 立即推送」的完整链路（本轮无远端凭据）；
   「监听 → 触发一轮」之外的下行/上行结论仍来自单测与夹具（假 transport / 假 watchFactory）。
-
 
 ## 并发驱动同一个同步工作副本 → `git pull` 自己 fatal → durable SAFE MODE
 
@@ -205,10 +207,10 @@ incident 行 = `autosync-push / 需要人工处理`，而 `transactions/active/*
 直接 `die("Cannot fast-forward to multiple branches.")`（exit 128）。
 复现实验（`.tmp/ffrepro`，本地 bare 远端 + 5 个进程同时 `git pull --ff-only`）：
 5/5 全部 exit 128 且同一条 fatal，`FETCH_HEAD` 留下 5 行相同 SHA；顺序 pull（1/2/3 次）恒为 1 行
-⇒ 是并发写坏，不是累积。同一实验里 `git fetch -q origin +refs/heads/main:refs/remotes/origin/main`
-+ `git merge --ff-only -q origin/main` 在 5 并发下 **5/5 成功**、无 fatal（不读 `FETCH_HEAD` 就绕开污染面）。
+⇒ 是并发写坏，不是累积。同一实验里 `git fetch -q origin +refs/heads/main:refs/remotes/origin/main`，`git merge --ff-only -q origin/main` 在 5 并发下 **5/5 成功**、无 fatal（不读 `FETCH_HEAD` 就绕开污染面）。
 
 **是谁在并发**（代码事实）：
+
 - 自动同步整轮持 `withMutationLock`，但 `POST /sync/snapshots-list`（以及 `/sync/pull`、
   `/sync/download`、`/sync/sync`、`/sync/merge-preview`）**不带任何锁**，各自 `makeSyncEngine()`
   后直接 `transport.list()`/`download()` → `pullFromRemote()`；GUI 打开或刷新同步页就会触发。
@@ -222,9 +224,10 @@ incident 行 = `autosync-push / 需要人工处理`，而 `transactions/active/*
 用户所有会改配置的操作被阻断，只能人工处理。
 
 **修复（本次）**：
+
 1. `src/utils/workdir-lock.ts`（原在 `src/sync/git/`，market 也要用 ⇒ 移入 `src/utils/`，锁名 `dshcm-workdir-<hash>.lock`）：工作副本级互斥锁 = `os.tmpdir()` 下按目录绝对路径哈希命名的
    `open('wx')` 文件锁（不写进工作副本：clone 前也能先锁住、不脏 `git status`）+ 进程内 Promise 链
-   + 陈旧锁按 mtime 回收（缺省 15 min；等待上限缺省 5 min）。
+   - 陈旧锁按 mtime 回收（缺省 15 min；等待上限缺省 5 min）。
 2. `GitTransport` 加 `private withWorkdir()`（`workdirLockDepth` 可重入），包住
    `list/upload/download/delete/inspectWorkDir/rebuildWorkDir` 六个工作副本入口；
    `ensureRepo/pullFromRemote/adoptRemoteHistory` 假定已持锁（避免嵌套死锁）。
@@ -240,6 +243,7 @@ incident 行 = `autosync-push / 需要人工处理`，而 `transactions/active/*
    `isMissingRemoteRefError`/`parseCurrentBranch`），sync 与 market 共用。
 
 **证据 / 实测**：
+
 - `src/utils/workdir-lock.test.ts`（6 项）：同目录并发串行（maxActive=1）、不同目录并行、等锁超时抛
   `WorkdirLockError` 且**不删别人的锁**、陈旧锁回收、fn 抛错后锁必释放、`path.resolve` 归一后共用一把锁。
 - `src/sync/git/git-transport.test.ts` 新增 3 项：命令序列里**不再出现 `pull`**（显式 fetch + merge）、
@@ -249,6 +253,7 @@ incident 行 = `autosync-push / 需要人工处理`，而 `transactions/active/*
 **market 通道同样受影响（本次一并修）**：`src/market/reader.ts` / `src/market/git-file-writer.ts` 驱动
 自己的市场工作副本，原先也是 `git pull --ff-only`；它不经过 intent journal，失败不会升级成 SAFE MODE，
 但会直接表现为「市场打不开 / 上传失败」。现在两条路径共用**同一把**工作副本锁与**同一套** fetch/merge 参数：
+
 - `src/utils/git-fast-forward.test.ts`（5 项）：fetch/merge 参数逐字、带斜杠分支名、两种 missing-ref 措辞、
   detached HEAD 解析为空串。
 - `src/market/market.test.ts` 新增「reader：并发读取同一个工作副本 → git 调用不重叠」（3 个并发 `readIndex`，
@@ -292,7 +297,6 @@ self 分区 hash 每轮都变 ⇒ 永远 dirty ⇒ 每次远端轮询都真推�
 **未做**：远端仓库里已积累的 ~325 个「只差 lastRunAt」的历史快照没有自动清理（留给用户决定）；
 本次修复需要重建 `lib/` 并重启 DSH 才在真机生效。
 
-
 ## 只读端点也会无界挂起：`/sync/status` 300 秒不回 ⇒ 首页永久骨架（2026-10 真机）
 
 **规则判据（已回写 `AGENTS.md` §1）**：只读端点同样必须「有界返回」—— 碰不可控依赖（DSH credentials
@@ -315,6 +319,7 @@ LONG_REQUEST_TIMEOUT_MS = 5 min`）⇒ 一个点挂住 = 整页骨架 5 分钟�
 （`overviewHealth` 对 null 不降级 ⇒ 界面上看不出任何异常）。
 
 **修复两半**（缺一不可）：
+
 1. 服务端：`src/routes/sync.ts` 把 handler 取值体抽成 `collectSyncStatus()`，用
    `withTimeout(collectSyncStatus(), SYNC_STATUS_BUDGET_MS = 10_000, msg('host.syncStatusTimeout'))` 包住；
    预算耗尽 → **503**，其余异常仍 500。这是**对任何挂起形态都成立**的围栏 —— 挂在哪一层无法在宿主
@@ -334,7 +339,6 @@ LONG_REQUEST_TIMEOUT_MS = 5 min`）⇒ 一个点挂住 = 整页骨架 5 分钟�
 `sync.ts` 里 5 处 `credentials.describe`，且 `cloudChannelViews`/`selectionViewByChannel`/
 `syncCredentialsByChannelView` 内部各再调一次）；本次修复不依赖定位到它。真机是否因此恢复健康，
 需要重建 `lib/` 并重启 DSH 后由用户确认。
-
 
 ## 死进程残留的工作副本锁把 `/sync/status` 拖成 10 s 超时（2026-10-27 真机，第三轮）
 
@@ -370,7 +374,7 @@ LONG_REQUEST_TIMEOUT_MS = 5 min`）⇒ 一个点挂住 = 整页骨架 5 分钟�
 3. 只读自检单独用 1.5 s 上限（`INSPECT_WORKDIR_LOCK_TIMEOUT_MS`），写路径仍用 300 s（该等）；拿不到锁 →
    `sync.git.workdirBusy`（`kind:'conflict'`、`retryable`），经宿主既有 `{ error }` 通道回到界面。
    另加一次性清扫 `pruneDeadWorkdirLocksOnce()`：只删「pid 确定已死」或「pid 被复用 + 声明的工作目录已不存在
-   + 已过 staleMs」的残留锁（本机实测一条测试残留锁的 pid 9704 已被 `NoiseCancelingEngine.exe` 复用）。
+   - 已过 staleMs」的残留锁（本机实测一条测试残留锁的 pid 9704 已被 `NoiseCancelingEngine.exe` 复用）。
 
 **验证**：`node --test src/utils/workdir-lock.test.ts` 10 pass（新增：死 pid 立即回收 / 链上排队计入超时且不执行 fn /
 一次性清扫只清死锁）；`node --test src/sync/git/git-transport.test.ts` 53 pass（新增：活锁持有时 1793 ms 返回
@@ -409,6 +413,7 @@ Windows 上每次进程创建固定 ~77–99 ms。
 凭据 `describe` 是**纯内存**（`dsh-credentials-local` 只查 `Map.get` + 启动环境表 `Map.get`）。
 
 **修法（两条，一起上）**：
+
 1. **按需 detail**：`GET /sync/status?detail=0` 跳过 ahead / dirty / remoteSnapshots 那 5 条命令（7 → 2 条）。
    只有同步页的 `WorkDirCard` 渲染这三项；首页与产物库只要「工作副本是否跟随配置地址」。缺省仍是完整自检
    （老调用方零改动），宿主 `inspectWorkDir({ detail: opts.detail !== false })` 保证漏传参数不会悄悄丢字段。
@@ -429,7 +434,6 @@ detail 请求且不同 repoUrl 不共用 / TTL 过期后重跑）、`tests/home-
 **未做**：合并命令（7 → 4 条，例如一次 `git status --porcelain=v2 --branch` 拿 ahead/branch/dirty）—— 收益
 有限且要重写解析，本次未采纳。
 
-
 ## 远端仓库远大于同步内容 → git 通道卡死（issue #122，2026-11 落地）
 
 **规则判据（已回写 `AGENTS.md`）**：git 通道只 materialize 同步目录（partial clone + sparse-checkout，老 git 回落全量）；
@@ -441,6 +445,7 @@ detail 请求且不同 repoUrl 不共用 / TTL 过期后重跑）、`tests/home-
 旧进程仍在跑 ⇒ 最终 **5 份并发下载同一个 pack**（`--pack_header=2,4633`）。
 
 **根因链（四条叠加，缺一条都不会卡死）**：
+
 1. `git clone` 无 `--filter` / 无 sparse ⇒ 首次就把整库落地；`fetch` 同理（`src/utils/git-fast-forward.ts` 只拼 refspec）。
 2. 超时实现是 `execFile` 的 `timeout`，**只对 git.exe 发 SIGTERM**。真正在下包的是它的子进程
    （`git-remote-https` / `git index-pack`）：父进程死了、孙进程继续写 `tmp_pack_*`。
@@ -449,6 +454,7 @@ detail 请求且不同 repoUrl 不共用 / TTL 过期后重跑）、`tests/home-
    下一轮重试照起新进程 ⇒ 并发下载数 = 重试轮数。
 
 **修复（`src/sync/git/git-transport.ts`）**：
+
 - `cloneIntoWorkDir()`：`clone --filter=blob:none --no-checkout` → `sparse-checkout set --cone snapshots snapshots-encrypted blobs` → `checkout <branch>`。
   sparse 面 = `SYNC_ROOT_DIRS`（`[...ADOPT_ROOT_ALLOW]`，**与「远端顶层只许这三个目录」同一份来源**，不许另写一份）。
   `UNSUPPORTED_GIT_OPTION_RE` 命中 = 老 git（partial clone 需 ≥2.19、cone 需 ≥2.25）⇒ `clearDirContents` 后回落全量 clone，
@@ -464,6 +470,7 @@ detail 请求且不同 repoUrl 不共用 / TTL 过期后重跑）、`tests/home-
   ——git 默认低速门限极宽松，限速/黑洞链路能安静耗满 120 s；30 s 内平均 <1 KB/s 即明确失败。
 
 **为什么不那么做（各方案被否的具体理由，别再试）**：
+
 - **bare 仓库 + `ls-tree`/`show` 直读**：sparse 之后工作区只有 ~6 MB，收益 <1%，却要重写约 400 行 fs 读写。
 - **raw.githubusercontent / GitHub REST 读文件**：第二套认证、非 GitHub 托管不通用，且**写路径仍然要 git**。
 - **`--filter=tree:0`**：`list` 要遍历每个 tree ⇒ 往返放大，兼容面更窄。
@@ -476,6 +483,7 @@ detail 请求且不同 repoUrl 不共用 / TTL 过期后重跑）、`tests/home-
 有变化时 fetch 带 `--no-tags` 不带 filter、partial 副本保持 `--filter=blob:none`、网络子命令带低速上限而本地不带、
 首次 clone 走 partial+sparse 且 sparse 面逐字、老 git 回落全量、**真实进程树 kill**：孙进程 1.5 s 后写标记文件、
 超时 200 ms 收尾后标记文件必须不存在）。`src/sync/git/git-probe.test.ts` 的「探针只发一条 ls-remote」按前置 `-c` 剥离后仍逐字断言。
+
 ## 自动同步「只看 portable」⇒ 勾了 mcp 也永不单独上行（2026-11-06 实测）
 
 **现象**：用户在同步设置里勾了「MCP 连接器」（mcp 分区）后，只改连接器列表（`storages/mcp_connector.json`）时自动同步一轮判 `upToDate`，一个快照都不上传；必须顺带改一个 portable 分区才被「捎带」上去。
@@ -485,6 +493,7 @@ detail 请求且不同 repoUrl 不共用 / TTL 过期后重跑）、`tests/home-
 **第二处根因（判定字节不可复现）**：mcp 导出载荷带 `exportedAt: new Date().toISOString()`，就算把它纳入比较，每轮都会判「有改动」并真推一次空快照。修法：`src/core/mcp-connector-store.ts` 新增 `connectorBlockStamp(records)`（取 `max(updatedAt, createdAt)`，无时间戳退回 epoch），`exportConnectorBlock(records, exportedAt = connectorBlockStamp(records))`；该字段无读取方（导入只认 `connections`/`oauthConnections`），签名与形状不变。
 
 **复现（先失败后通过，三处）**：
+
 - `src/sync/sync-engine.test.ts` 的 `hasLocalChanges 必须覆盖「已勾选的 mcp」…`：`optInSections:['mcp']` → `push` → `hasLocalChanges()===false`（连判两次防易变字段）→ 只改 connector `args` → 期望 `true`；修复前在该断言处 `false !== true` 失败。
 - `src/adapters/mcp.test.ts` 的载荷稳定性用例：同一 ctx 两次 `export` 间隔 25 ms，`deepEqual` 必须相等；修复前 `exportedAt` 相差 40 ms 失败。
 - 端到端 `src/sync/autosync-scheduler.test.ts`：真实 `SyncEngine` + 真实调度器 + 内存 transport，`runOnce('git')` 基线 1 次 upload → 只改连接器 → 第二轮必须第 2 次 upload 且快照含新 `args`；把循环临时改回 `portableAdapters()` 时 FAIL（`actual: 1, expected: 2`），改回 `pushTargets(undefined, [])` 后 PASS。第三轮 `skipReason==='upToDate'` 且 upload 仍为 2（不空推）。
@@ -506,7 +515,7 @@ detail 请求且不同 repoUrl 不共用 / TTL 过期后重跑）、`tests/home-
 
 复现（`.tmp/probe-c6-race.ts`，真实 `sync-selection.json` = advanced + `['settings']`）：
 
-```
+```json
 [旧写法·同一 tick] cache.git = undefined ⇒ sections = undefined（全部 portable，用户收窄失效）
 [新写法·同一 tick] cache.git = loaded   ⇒ sections = ["settings"]
 [异步那一轮迟到]   sections = ["settings"] | 与同步版一致 = true
@@ -536,6 +545,7 @@ FAIL `同步引擎必须在 endpoint 处理函数内构造: sync.ts:106`；当�
 现象：首页「最近活动」每分钟一条「自动同步 both（git）· 成功」，用户据此判断同步在不停推送。
 
 **真实链路（实测，profile 级 `sync-profiles/desktop/`）**：
+
 - `sync-history.json` 每 60 s 一条 `{"direction":"both","status":"success","skipReason":"upToDate"}`，与 realtime 通道的 `remoteCheckMs` 缺省 60000 对齐（`src/sync/autosync-config.ts:132`、`src/routes/route-support.ts:468/497`）—— 这是**探测**，`upToDate` 时零读写。
 - 同期 git 工作副本 `work/` 的 log 只有 4 次真实 `add snapshot`（每次 8 s 后跟一条 `delete snapshot` 保留淘汰），时间点都对应真实内容变化（档案创建/删除、启用 mcp 分区）。
 - 噪音只发生在**统一迁移历史**：`src/index.ts` 的 `appendHistoryFn` 把每一轮（含空检查轮）都 `history.append({kind:'autosync'})` 写进 `migration-history/`。实测该目录 1009 条里 autosync 934 条，其中 688 条正是 `upToDate` 空轮；1000 条保留额度（`src/core/migration-history.ts` 的 `DEFAULT_MIGRATION_RETENTION`）被空轮吃满，备份（22 条）与档案操作（39 条）被最旧淘汰，而 `/history` 是目录全量扫描 ⇒ 首页首屏随空轮线性变慢。
@@ -646,20 +656,18 @@ B 的第二趟把「该分区已裁决」注入成 `useImported`，而 A 的守�
 **实测命令与关键输出**：
 
 ```text
-$ node --test src/core/patch-secret-guard.test.ts      -> # pass 9   # fail 0
-$ node --test src/adapters/plugins.test.ts             -> # pass 38  # fail 0
-$ node --test tests/core/exporter.test.ts              -> # pass 15  # fail 0
-$ node --test src/sync/sync-engine.test.ts             -> # pass 102 # fail 0
-$ node --test src/sync/autosync-scheduler.test.ts      -> # pass 55  # fail 0
-$ node --test src/client/sync/history-model.test.ts    -> # pass 20  # fail 0
-$ npm test                                             -> ℹ tests 5611 ℹ pass 5609 ℹ fail 0 ℹ skipped 2
-$ TEMP=.tmp/buildtmp TMP=.tmp/buildtmp npm run build    -> ✔ Build complete
-$ node --test "tests/conformance/*.test.ts"             -> # pass 18  # fail 0
+node --test src/core/patch-secret-guard.test.ts      -> # pass 9   # fail 0
+node --test src/adapters/plugins.test.ts             -> # pass 38  # fail 0
+node --test tests/core/exporter.test.ts              -> # pass 15  # fail 0
+node --test src/sync/sync-engine.test.ts             -> # pass 102 # fail 0
+node --test src/sync/autosync-scheduler.test.ts      -> # pass 55  # fail 0
+node --test src/client/sync/history-model.test.ts    -> # pass 20  # fail 0
+npm test                                             -> ℹ tests 5611 ℹ pass 5609 ℹ fail 0 ℹ skipped 2
+TEMP=.tmp/buildtmp TMP=.tmp/buildtmp npm run build    -> ✔ Build complete
+node --test "tests/conformance/*.test.ts"             -> # pass 18  # fail 0
 ```
 
 **守卫（一条一个测试，已全部落地）**：导出把字段名命中与值形状命中的路径都记进该行 `redactedPaths` 且干净行不带字段（`tests/core/exporter.test.ts` E-10）/ 命中归行忽略行外路径、不就地改原对象（`src/adapters/plugins.test.ts`）/ 守卫三分支（剥空保留本机 + warning 含行 id 与字段路径且不含值 / 真实新值照写 / 显式确认才清空）/ 旧载荷保守回落 / `Create` 不拦 / `validate` 拒绝非数组与空串元素、但**放行空数组**（＝无剥空位置，按缺省保守分支） / 叶级 Conflict 不被 replace 兜底且进 `review`+`warnings`（`src/sync/sync-engine.test.ts`）/ 自动同步叶级冲突 skip+warning+终态 `partial`（`src/sync/autosync-scheduler.test.ts`）。
-
-
 
 ## 待裁决无人可点 + 每 60 s 一撞：轮询被漏传的 `localCheck` 与从不落盘的冲突（2026-11-14 真机实测）
 
@@ -934,4 +942,3 @@ deviceId 不同；34 条快照历史里 `plugins/plugins.json` 被反复压小�
    断言 `preservableFromRemote('sessions', meta) === false` 的用例。建议补一条纯函数用例（本轮任务只改文档，未加测试）。
 4. **4 skipped 未逐条核对**：全量套件里那 4 条是既有环境条件跳过（外部来源目录缺失 / 能力探测一类），与本节改动无关，
    但本节没有逐条点名。
-

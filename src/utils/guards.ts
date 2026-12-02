@@ -3,7 +3,7 @@
  *
  * 为什么必须是独立模块、且**零 import**：
  * `isRecord` 的消费者里有 `src/client/run-store.ts`（持久化载荷校验），而 client 半禁止任何
- * node 依赖（`tests/architecture-boundaries.test.ts` 直接扫 import 语句；bundle 自包含护栏还会
+ * node 依赖（`.dependency-cruiser.cjs` 的 `client-no-node` 规则；bundle 自包含护栏还会
  * 检查产物）。任何 node: import 落进本文件都会把 node 依赖打进浏览器 bundle，插件整体加载失败。
  */
 /** 普通对象判定（数组 / null / 原始值均不算）。 */

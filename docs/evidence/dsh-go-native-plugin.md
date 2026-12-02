@@ -76,6 +76,7 @@
 | P4 | `flow` 导入导出 | 导入向导（选文件→上传→Plan→裁决→执行→结果）+ 导出 | 唯一有「多步向导」的流程，独占一页 |
 
 其余高频入口（不开第 5 个面板）：
+
 - `composer.tools` 2/2：`open-hub`（打开概览）、`quick-export`（直接导出，用上次的会话数）
 - `session.actions` 2/2：`export-now`、`open-library`
 - `composer.strip` 1/1：`sync-line`（输入框上方一行同步状态，≤24 字，点开进 P3）
@@ -124,6 +125,7 @@ dsh plugin --profile web add integrations/dsh-go/config-manager
 **标题**：`feat(plugins): 让 settingsSection 槽位也能被原生面板接管，避免插件「设置」行恒跳网页版`
 
 复现要点：
+
 1. 装任一提供 `contributes.panels`（`placement:['features']`）的插件，且该插件包内声明了 bundle/row/settings 配置段。
 2. 设置 › 插件 › 该插件行尾显示「网页版」，点按跳 DSH Web（`app/lib/ui/plugins/seats/seat_links.dart:139-158`）。
 3. 期望：`SeatMode.native` 可覆盖 `settingsSection`，或 `Slots.dshGoPanel` 给出消费者（`seat_inventory.dart:152-166` 目前返回 null、`slot_catalog.dart:190` 无 UI 消费）。

@@ -1,7 +1,7 @@
 /**
  * CI 校验阶梯的**唯一性**护栏（tech-debt #17 的防复发门禁）。
  *
- * 背景：ci.yml（PR / 主干门禁）与 publish.yml（发版）原本各自维护同一套 10 个 run 步骤，
+ * 背景：ci.yml（PR / 主干门禁）与 publish.yml（发版）原本各自维护同一套 run 步骤，
  * 新增一条检查要改两处，漏一处就出现「PR 有门禁、发版没有」或反向的漂移 —— 而漂移本身
  * **不会有任何报错**：只是某条流水线少跑一道闸，绿色依旧。现在阶梯只存在于
  * `.github/actions/verify/action.yml`，两条流水线各写一行 `uses: ./.github/actions/verify`。
@@ -9,7 +9,7 @@
  * 本文件把「只此一份」钉死：
  *  1. 两个 workflow 都必须经这个共享 action 校验，且都在 checkout 之后（本地 action 需要工作区）；
  *  2. 阶梯命令**不得**回流到任一 workflow 的 run 步骤（回流 = #17 复发，失败消息点名命令与位置）；
- *  3. action 必须是 composite，10 条 run 与下面的 `LADDER` **逐字相等**，每步都有 `shell: bash`，
+ *  3. action 必须是 composite，12 条 run 与下面的 `LADDER` **逐字相等**，每步都有 `shell: bash`，
  *     且不夹带 if / env / working-directory（带上就说明调用方语义混进了共享层）；
  *  4. publish.yml 仍保留它的 4 件发版专属事，且顺序仍是「Update npm → 阶梯 → Tag guard →
  *     Release notes guard → Publish」（Update npm 要早于 install，三个 guard 要早于 publish）；
@@ -60,9 +60,11 @@ const LADDER: ReadonlyArray<{ step: string; run: string }> = [
   { step: 'Typecheck', run: 'npm run typecheck' },
   { step: 'Typecheck (tests)', run: 'npm run typecheck:tests' },
   { step: 'Test', run: 'npm test' },
+  { step: 'Architecture guard', run: 'npm run check:architecture' },
   { step: 'Build', run: 'npm run build' },
   { step: 'Bundle self-contained guard', run: 'node --test src/client/bundle-selfcontained.test.ts' },
   { step: 'AGENTS.md budget guard', run: 'node scripts/check-agents-budget.mjs' },
+  { step: 'Doc style guard', run: 'npm run docs:lint' },
   { step: 'Doc path guard', run: 'node scripts/check-doc-paths.mjs' },
   { step: 'Doc version guard', run: 'node scripts/check-doc-versions.mjs' },
   { step: 'Package tarball', run: 'mkdir -p dist && npm pack --pack-destination ./dist' },
@@ -76,9 +78,11 @@ const LADDER_TOKENS: readonly string[] = [
   'npm ci',
   'npm run typecheck',
   'npm test',
+  'check:architecture',
   'npm run build',
   'bundle-selfcontained.test.ts',
   'check-agents-budget',
+  'docs:lint',
   'check-doc-paths',
   'check-doc-versions',
   'npm pack',
@@ -144,7 +148,7 @@ test('C-2 阶梯命令不得回流到任一 workflow（#17 复发探测）', () 
   );
 });
 
-test('C-3 共享 action 是 composite，10 条命令逐字相等且每步 shell: bash', () => {
+test('C-3 共享 action 是 composite，12 条命令逐字相等且每步 shell: bash', () => {
   const meta = loadYaml<ActionMeta>(ACTION_FILE);
   const steps = meta.runs?.steps ?? [];
   assert.equal(meta.runs?.using, 'composite', 'action.yml 的 runs.using 必须是 composite');

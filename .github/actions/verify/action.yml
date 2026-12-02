@@ -1,9 +1,9 @@
 # 共享校验阶梯（composite action）：ci.yml（PR / 主干门禁）与 publish.yml（发版）逐字共用同一份。
 #
-# 为什么存在（tech-debt #17）：两条流水线此前各自维护同一套 10 个 run 步骤
-# （install → typecheck → typecheck tests → test → build → bundle 护栏 → AGENTS 预算守卫 →
-# 文档路径守卫 → 文档版本守卫 → pack）。新增一条检查要改两处，漏一处就出现
-# 「PR 有门禁、发版没有」或反向的不对称。现在检查集只有这一处。
+# 为什么存在（tech-debt #17）：两条流水线此前各自维护同一套 run 步骤
+# （install → typecheck → typecheck tests → test → 架构护栏 → build → bundle 护栏 →
+# AGENTS 预算守卫 → 文档体例守卫 → 文档路径守卫 → 文档版本守卫 → pack）。新增一条检查要改两处，
+# 漏一处就出现「PR 有门禁、发版没有」或反向的不对称。现在检查集只有这一处。
 #
 # 留在调用方的步骤（不进本 action，因为带调用方语义）：
 #   - Checkout / Setup Node.js：ci.yml 的 setup-node 需要 cache: npm 与三平台 matrix 表达式；
@@ -19,7 +19,7 @@
 # 发布侧顺序提示：Package tarball 随本 action 提前到 Tag guard 之前执行；产物 dist/*.tgz
 # 仍留在调用方工作区，供后面的 GitHub Release 步骤作为附件使用。
 name: Verify (install + gates)
-description: install → typecheck → typecheck:tests → test → build → bundle guard → AGENTS budget → doc path → doc version → pack
+description: install → typecheck → typecheck:tests → test → architecture → build → bundle guard → AGENTS budget → doc style → doc path → doc version → pack
 
 runs:
   using: composite
@@ -45,6 +45,14 @@ runs:
       shell: bash
       run: npm test
 
+    - name: Architecture guard
+      # 分层方向 + 循环依赖（dependency-cruiser）与未用代码/依赖（knip）。此前分层靠
+      # `tests/architecture-boundaries.test.ts` 正则自研，看不见组合环；改用模块图后同一份规则
+      # 也能表达循环。存量 227 条环登记在 baseline 里，`--ignore-known` 只对**新增**违规失败。
+      # 放在 Build 之前：拐错方向的依赖应该在产生产物之前就红。
+      shell: bash
+      run: npm run check:architecture
+
     - name: Build
       shell: bash
       run: npm run build
@@ -62,6 +70,12 @@ runs:
       # 超限时模型只能看到被截断的尾巴（历史事故）。规则留在 AGENTS.md，证据必须进 docs/evidence/。
       shell: bash
       run: node scripts/check-agents-budget.mjs
+
+    - name: Doc style guard
+      # 体例问题不是审美问题：收尾围栏带语言会让 markdown 认为围栏从未关闭，后续整块错位，
+      # 渲染时把正文文字露出来（实测一次修掉 46 处）。规则与豁免理由 → docs/contributing/doc-quality.md。
+      shell: bash
+      run: npm run docs:lint
 
     - name: Doc path guard
       # 活文档里指向已删除文件的路径会让读者与 agent 按图索骥失败（审计实测多例）。

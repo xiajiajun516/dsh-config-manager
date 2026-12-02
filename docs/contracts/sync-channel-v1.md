@@ -79,7 +79,7 @@ git 通道在**同一次提交**里额外维护 `<subdir>/latest/`：当前最�
 | s3（五家兼容商） | `<prefix>/blobs/<sha256>` | `<prefix>/blobs-index.json`（`{ "<sha256>": <mtimeMs> }`） |
 
 > **gist 通道刻意不做外置**：GitHub Gist 一次 GET 返回**全部文件内容**、单文件内容超限会被**截断**、文件数有上限 —— 三条都会撞上「逐文件外置大分区」的做法。因此 gist 定位是「**配置类分区的低门槛远端**」，会话这类大分区请走 git / webdav / s3（能力边界登记于 `known-gaps.md` **G-34**）。
-
+>
 > **gist 也物理装不下附件分区（`attachments`，同属 G-34）**：gist 里每份快照就是**一个 JSON 文件**，
 > 读回解析上限 `MAX_OWN_PAYLOAD_JSON_BYTES = 512 MiB`（`src/utils/json.ts`），二进制还要按 `$bin`
 > 走 base64 再放大 **+33%**（`src/sync/snapshot-json.ts` 的 `encodeFileData()`）—— 附件（对话里的图片、
@@ -166,7 +166,7 @@ git 通道在**同一次提交**里额外维护 `<subdir>/latest/`：当前最�
 
 **产生（push 侧）**：
 
-```
+```text
 本机现存集合 = adapter.listAllUnitIds(ctx)      // 全量枚举，不是本次勾选
 新删 = 上次推送记录集合 − 本机现存集合
 墓碑 = union(此前墓碑, 新删) − 本机现存集合     // 本机又有实体 → 撤销墓碑
@@ -476,4 +476,3 @@ push 被前置检查拒绝或上传失败时，**基线字段与远端都零变�
 - **不阻止推送**：窄化是用户的显式意图，只要求如实报数（与 G-35 的「沿不了才拒」不同）。
 - **文案归属**：push 报告走 `warnings`；预览只给结构化字段，界面文案由 UI 从该字段生成（`syncflow.pushDroppedRemote`），
   同一事实不在 `message` 里再说一遍。
-

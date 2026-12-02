@@ -21,7 +21,7 @@ npm run smoke                    # 仅核心引擎冒烟测试
 
 ## 🏗️ 架构
 
-```
+```text
 src/
 ├── core/       核心引擎（与 DSH 运行时解耦，ConfigAdapter/HostContext 接口 + 内存 mock 可测）
 │               exporter / analyzer(三段式) / importer(14步) / backup(快照) / rollback(逆序补偿)
@@ -86,17 +86,19 @@ CI 流水线：`typecheck → 全量测试 → build → npm pack → npm publis
 - **本地预览描述**：`node .github/scripts/render-release-notes.mjs v0.1.70 .github/release-notes-template.md <亮点文件> <自动记录文件>`
   （亮点可用 `python3 .github/scripts/extract-release-notes.py 0.1.70 CHANGELOG.md` 生成）；行为门禁见 `tests/release-notes-template.test.ts`
 - 一次性配置（首次）：
+
   ```bash
   npm login
   npm trust github dsh-config-manager --file publish.yml --repo xiajiajun516/dsh-config-manager --allow-publish
   ```
+
 - `dist/` 目录需先创建（`mkdir -p dist && npm pack --pack-destination ./dist`），否则 npm pack 报 ENOENT
 
 ## 🔒 CI 门禁（PR / 主干）
 
 `.github/workflows/ci.yml` 与发布流水线**分离**，对 `pull_request`（目标 `main`）、`push`（`main`）与 `workflow_dispatch` 触发：
 
-```
+```text
 install → typecheck（src）→ typecheck:tests（tests/**）→ npm test（全量套件，不按目录裁剪）→ build（tsc + tsdown）→ bundle 自包含护栏 → npm pack（打包与 files 白名单校验）
 ```
 
@@ -165,7 +167,7 @@ install → typecheck（src）→ typecheck:tests（tests/**）→ npm test（�
   断言预览只列白名单且与导出逐项一致；修复前该断言必然失败）。
   新增文件类分区时自检：`baseDir` 是否为 `''`/过宽？收集面是不是靠覆写 `export()` 收窄的（是 → 必须改成覆写 `listRelPaths()`）？
 - **`sessions` 预览的成本与两项优化**（2026-09，均已落地）：真实遍历 324 ms（983 文件 / 517 MB）+ 逐文件 stat ≈ 64 ms
-  + DSH `parentRelations()` ≈ 0.7 s（走 `sessionPersistence.list()`，每次预览都要）。两项改法：
+  - DSH `parentRelations()` ≈ 0.7 s（走 `sessionPersistence.list()`，每次预览都要）。两项改法：
   ① **`parentRelations()` 短 TTL 缓存**（`src/utils/ttl-cache.ts` 的通用缓存，5 s + 同 key 并发合并 + 失败不缓存；
   `PARENT_RELATIONS_CACHE_TTL_MS` 在 `src/index.ts` 的会话门面里），连续预览只付一次；
   ② **体积与时间合并成一次 stat**：`FileSystemFacade.statInfo` → `SectionPreview.statTimes` →
@@ -175,10 +177,12 @@ install → typecheck（src）→ typecheck:tests（tests/**）→ npm test（�
 - **pnpm 裸名 add 不升级**：`dsh plugin add dsh-config-manager`（无版本）会保留已记录版本；用 `@latest` 或精确版本
 - **`@latest` 装到旧版 = pnpm 11 发布年龄策略（不是缓存）**：`minimumReleaseAge` 默认把发布不足 30 天的新版本排除出版本解析，只有 `minimumReleaseAgeExclude` 白名单里的版本可用。`pnpm cache delete` 无效。解决：
   1. **精确版本装一次即自动白名单**（推荐）：
+
      ```bash
      dsh plugin --profile web add dsh-config-manager@0.1.5
      # pnpm 自动把 0.1.5 追加进 pnpm-workspace.yaml 的 minimumReleaseAgeExclude，之后 @latest 即可解析到它
      ```
+
   2. 或彻底关闭年龄门槛：在 profile 的 `pnpm-workspace.yaml` 加 `minimumReleaseAge: 0`
 - **MemFs 测试路径**：内存 fs 的 key 必须与宿主 path 解耦（POSIX 上 path.resolve 对 win32 home 会注入 cwd）
 - **插件控制台日志默认静音**：宿主入口（`src/index.ts` 的 `ConfigManagerHostContext`）用 `parseLogLevel(process.env.DSH_CONFIG_MANAGER_LOG_LEVEL)` 解析级别，**缺省 warn**——启动 `dsh web` 后只留 warn/error，常规 info（挂载横幅、调度器跳过、导出/备份完成、保留策略清理）不再刷屏；排查时设 `DSH_CONFIG_MANAGER_LOG_LEVEL=info`（或 `debug`）。级别只在入口解析一次，勿在调用点加 `if (debug)` 分支。
@@ -221,7 +225,7 @@ install → typecheck（src）→ typecheck:tests（tests/**）→ npm test（�
 - 界面：`GET /update-check` 得到 `available` 且 `command !== null` 时自动弹 `PluginUpdateDialog`（拉 GitHub Releases 该版本正文，
   由共享原语 `src/client/about/ReleaseBody.tsx` 安全渲染），底部「立即更新」；卡片同时给「立即更新」按钮，成功后改显「已更新到 vX，重启后生效」。
 - 测试：`src/core/self-update.test.ts`（纯计划 + 注入 runner，不真起子进程）+ `src/client/about/plugin-update-view.test.ts`
-  + `release-notes-view.test.ts` 的版本匹配用例（`findReleaseForVersion` / `normalizeReleaseVersion`）。
+  - `release-notes-view.test.ts` 的版本匹配用例（`findReleaseForVersion` / `normalizeReleaseVersion`）。
 
 ## 🧭 兼容性评分与结构化原因（2026-09）
 
@@ -245,7 +249,8 @@ install → typecheck（src）→ typecheck:tests（tests/**）→ npm test（�
 > 背景：`AGENTS.md` **每轮对话都会进入模型上下文**，而这里是「实现细节级」的权威依据。
 > 下移不改变任何约定，只是把按需查阅的内容从常驻文档挪到这里；`AGENTS.md` 中保留了硬性规则与指针。
 
-#### 页面落位（src/client/）
+### 页面落位（src/client/）
+
 - 四页容器：`index.ts` + `ConfigManagerSection.tsx`（`PanelId = 'home' | 'library' | 'sync' | 'environment'`，分派唯一在 `ConfigManagerSection.tsx`；默认首 tab = `home`）。**加页/改 id 必须四处同改**：`run-store.ts` 的 `PanelId` → `parsePersistedState` 映射 → `ConfigManagerSection.tsx` 分支 → `run-store.test.ts` 迁移用例
 - 首页 `src/client/home/`（`HomePanel` + `BackupScheduleCard`）；环境页 `src/client/environment/`（`EnvironmentPanel` + 维护/诊断）
 - 产物库 `src/client/library/`（`LibraryPanel` + `ArtifactRow`/`ArtifactDetail`/`LibraryActions`/`BackupInspectView`/`RestorePlanView`：备份、快照、恢复与各类产物的混合入口）；同步页 `src/client/sync/`（`SyncPanel`/`SyncSettingsView`/`SyncConfirmView`）
@@ -260,6 +265,7 @@ install → typecheck（src）→ typecheck:tests（tests/**）→ npm test（�
 - **Utility**：`src/utils/` 或模块私有；带业务语义的纯函数优先 `src/ui/`。
 
 ### 🚀 发布（打 tag 全自动）
+
 CI `.github/workflows/publish.yml`：tag `v*` push → 【共享校验 composite action：typecheck（src + tests）→ test → build → 护栏 → pack】 → **CHANGELOG 亮点段门禁** → npm publish(OIDC) → GitHub Release。
 步骤：①bump 三处版本；②`CHANGELOG.md` 顶部加当前版本双语亮点段（漏写 CI fail-fast，release 由 `.github/scripts/extract-release-notes.py` 抽取）；③push main；④`git tag -a vX.Y.Z && push`。
 **门禁顺序**（2026-09 修正）：亮点段抽取 + 非空校验是**独立 step，排在 `npm publish` 之前**且不带 `if:` —— 两条触发路径都会执行。此前它嵌在「Create GitHub Release（tag-only）」步骤里，于是 CHANGELOG 漏写时流水线会红但包**已经发到 npm**（同版本号不可重发），而 `workflow_dispatch` 路径更是整段跳过该门禁、照常发布。
@@ -267,6 +273,7 @@ CI `.github/workflows/publish.yml`：tag `v*` push → 【共享校验 composite
 CI 门禁：`.github/workflows/ci.yml` 对 `pull_request`→main 与 `push`→main 跑 typecheck（src）/ typecheck:tests / test / build / 护栏 / pack（阶梯定义只有一份：`.github/actions/verify/action.yml`，由 `tests/ci-workflow-contract.test.ts` 钉住两处不得再各写一套；最小权限、零发布副作用）；**发版仍只走 tag → `publish.yml`**，两条流水线互不重叠。
 
 #### 状态管理
+
 - 高频可恢复流程(Export/Import)状态在 `run-store.ts`；新视图需「切 tab 不丢/刷新恢复」就入 runStore。
 - 低频面板(Snapshots/Sync/Market)组件自持(state+ref) + 非敏感切片镜像 runStore（`toSyncStoreSlice/toMarketStoreSlice/toSnapshotsStoreSlice`）；状态变更统一走 `commit(next)`（更新 stateRef→setState→**总是** `runStore.patch`），不依赖 effect flush；凭据仅内存、瞬态为内存切片，均被 `toPersistedState` 白名单剔除。
 - **档案面板（ProfilesPanel）是「状态即切片」的形态，改它前必读**：`PanelState = ProfilesStoreSlice`（`src/client/run-store.ts`），组件用 `useSyncExternalStore(runStore.subscribe, selectProfilesSlice)` 直接订阅读取，**不另存 useState 副本**；写只经 `patch()`（基线取 store 当前值，非同闭包旧快照）。
@@ -277,6 +284,7 @@ CI 门禁：`.github/workflows/ci.yml` 对 `pull_request`→main 与 `push`→ma
 - 控制器(`ExportFlow/ImportWizard`)由 runStore 缓存复用，**禁止每次渲染 new**；刷新恢复经 `writeWizardSnapshot()` 受控 rehydrate。
 
 #### i18n
+
 - 文案进字典：React 壳 `t('key')`(zh 源/en 镜像，`ConfigManagerKey` 编译校验)；`src/ui/` 走 `src/ui/i18n.ts` `UiT`；宿主 / 引擎走 `src/core/engine-locale.ts` 的 `engineMsg`（各域目录经 `registerMessageCatalog` 并入）。
 - **禁止硬编码用户可见字符串**。
 - **语言在「取文案那一刻」解析，不在装配那一刻**（2026-10-08 根因修复）：客户端 `makeLiveUiT(read)`（`src/ui/i18n.ts`；模块级 `liveUiT` 由 `setUiLanguageSource(read)` 接线在 `src/client/index.ts`），宿主 / 引擎 `engineMsg` + `setEngineLanguageSource(() => resolveAppLanguage(ctx))`（`src/index.ts` 构造期），路由注册点 `src/routes/kit.ts` 的 `endpoint()` 每请求 `invalidateEngineLocale()`；`LANGUAGE_TTL_MS = 1000` 只给非请求路径（调度器 / 后台任务）兜底。**不得**在 `apply()` 里写 `makeUiT(...)` / `makeMsg(...)` 快照（那是「切到 English 后界面仍有中文」的根因）。
@@ -285,6 +293,7 @@ CI 门禁：`.github/workflows/ci.yml` 对 `pull_request`→main 与 `push`→ma
 - **新增用户可见文案必须进目录**（zh 逐字保留、en 补齐）；新增白名单豁免只能走 captain → `tests/helpers/i18n-scan.ts`（条目计数精确锚定：**133 命中**（条数随豁免演进，单一事实源是 `ALLOWLIST_TOTAL_HITS`））。
 
 ##### 字典共 7 套；「查不到 key」不等于是缺陷（排查前必读）
+
 写文案时要放进**正确的那一套**；反过来，**判断「某 key 是否存在」时必须先确认 `t` 的来源**，否则会系统性误报：
 
 | 字典 | zh/en | `t` 的来源 | 缺 key 行为 |
@@ -318,6 +327,7 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
 （七套全部 `same=true`、`enCJK=0`）。
 
 ##### 引擎侧域目录（`registerMessageCatalog` 并入，2026-10-08 现测）
+
 `src/core/messages.ts` 的 zh/en 是**基础目录**（迁移前 372 键，t2 起 380）；各域另有一本**自注册目录**
 （`registerMessageCatalog({ id, zh, en })`，模块加载即注册，**只在基础目录未命中时生效**，键类型 = `keyof typeof zh`）：
 
@@ -348,10 +358,12 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
 **正确排查姿势**：①先判 `t` 来自 import（编译校验）还是 `api.t` / props 注入（宽松）；②宽松字典里「查不到」**必须**先把 7 套字典取并集再下结论；③真正可靠的护栏是 `ConfigManagerKey` 的编译校验 + `UiT` 的运行时回退，而不是旁路扫字典。
 
 #### Missing Design Rule（DESIGN.md 未覆盖）
+
 ①搜库确认无类似 ②能扩展先扩展(加 variant/props) ③尝试 token+color-mix+现有比例组合 ④确实不存在才按既有语言设计新规范(复用既有 Color/Typography/Spacing/Radius/Pattern) ⑤**写入 DESIGN.md** ⑥再使用。
 > Never introduce a new visual pattern without documenting it in DESIGN.md.
 
 #### 第三方 UI 库准入（按需追加）
+
 默认不引入第二套视觉体系；当现有原语(`common/ui.tsx`)和 DESIGN.md token 无法满足需求时，按以下流程评估后落地：
 
 1. **必要性**：确认 `common/*` → `src/ui/*` → `src/core/*` 无等价方案；能扩展先扩展(加 variant/props)。
@@ -365,9 +377,11 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
 > 图标库同理：默认文本符号/emoji；确需图标库时按上述流程评估，优先支持 SVG sprite / icon font 的按需加载形态。
 
 **已落地（2026-09 Visual Polish，按上述 7 步评估通过）**：
+
 - `lucide-react`（图标）+ `@radix-ui/react-dialog`（弹窗 a11y）——均为**无样式/行为级**原语，视觉仍走 `--dsw-*` token，不引入第二套视觉体系。**devDependencies**（经 `tsdown.config.ts` 的 `deps.alwaysBundle` 打进单文件 cjs，已被内联故非运行时依赖；放 dependencies 会迫使 headless 消费者安装整套 React UI 栈）。bundle +136KB raw / +30KB gzip。封装层 `common/Icon.tsx`、`common/Modal.tsx`；细节与未迁移弹窗清单见 `DESIGN.md §6`。护栏：`src/client/bundle-selfcontained.test.ts`（build 后跑）；消费方式见 `docs/contracts/headless-consumption.md`。
 
 **追加（2026-09 图标形变试点，同样按 7 步评估通过）**：
+
 - `morphicons`（图标形变运行时）+ vanilla `lucide`（形变图标的 **IconNode 数据**）——MIT / ISC，
   **零运行时依赖**，同样进 **devDependencies** + `deps.alwaysBundle`
   （`/^morphicons(\/.*)?$/`、`/^lucide(\/.*)?$/`；后者按 `/` 分隔，**不误伤** `lucide-react`）。
@@ -421,4 +435,3 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
   `DCM_DISABLE_PREVIEW_WARMUP=1` 可关；`scanKeyOf()` 走双通道（`mtimeMs` 优先，缺它退回 `statInfo` 的
   `mtime+size`）⇒ 宿主不提供 `mtimeMs`（可选能力）时进程内记忆与 mtime 增量仍然成立。同机实测：附件冷 8680 → 660 ms、
   暖 139 ms；extras 预览 7.4 → 1.7 s（另有 30 s `EXTRAS_PREVIEW_MEMO_MS` 记忆覆盖重复打开）。
-

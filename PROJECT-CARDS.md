@@ -4,9 +4,6 @@
 > Maintained by Deep PTC in DeepSeek Harness: edit in a Deep PTC conversation, view 特点卡片 / Project cards.
 > User-approved settings guide this project. Features and requirements are records that can be checked and corrected.
 
-
-
-
 ## 已实现功能
 <!-- card id=features kind=features rev=5 updated=2026-11-21T22:20:49.801Z -->
 

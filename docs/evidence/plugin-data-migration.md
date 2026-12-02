@@ -7,7 +7,7 @@
 | 插件 | 数据目录 | 依据 | 取证 |
 |---|---|---|---|
 | `dsh-plugin-wallpaper-engine`（1270 star） | `~/.dsh-wallpaper-engine/`（`config.json`、`uploads/`、`cache/`、`bin/`） | README「配置与数据」表逐项明示；环境变量 `DSH_WE_DATA_DIR` / `DSH_WE_CACHE_DIR` / `DSH_WE_UPLOAD_DIR` | documented |
-| `dsh-mnemon`（542 star） | `~/.mnemon/{runtime,data,documents,skills}/`；环境变量 `MNEMON_DATA_DIR` | 本机实测目录存在；包内 `globalRoot = process.env.MNEMON_DATA_DIR || "~/.mnemon"`；`skills/ledger.json` 存已安装技能与草稿（2026-11-30 实读），`skills/market` 只是市场清单缓存 | measured |
+| `dsh-mnemon`（542 star） | `~/.mnemon/{runtime,data,documents,skills}/`；环境变量 `MNEMON_DATA_DIR` | 本机实测目录存在；包内 `globalRoot = process.env.MNEMON_DATA_DIR \|\| "~/.mnemon"`；`skills/ledger.json`存已安装技能与草稿（2026-11-30 实读），`skills/market` 只是市场清单缓存 | measured |
 | `dsh-ops`（1517 star） | `~/.fastctx/` | README 只说「默认不删 `~/.fastctx/`」（`--purge-fastctx` 才删），**当前版本没有任何读写路径**：那是已移除的 FastCtx 后台组件留下的遗留态 ⇒ 2026-11-30 按 A 方案**整条移除内置来源**（不再采集一个永不更新的目录；重新启用时按实测加回） | documented（已移除） |
 | `dsh-any-background`（44 star） | `~/.dsh/.dsh-any-background-data/` | 源码 `lib/index.js:318-345,551-555,1217`：`theme-config.json` + `wallpaper.jpg` + `wallpaper.<ext>`（≤2GB）+ 字体 + `rotation/`；上游称之为 store，内容是用户上传物 ⇒ 2026-11-30 由 `config` 改判 `assets`，并排除 `*.upload.tmp` / `*.download.tmp` | measured |
 | `@opencode2dsh/dsh-plugin`（196 star） | `~/.opencode2dsh/` | README：`~/.opencode2dsh/adapter-status.json`；源码 `lib/index.js:2078-2081`：`agent-config.json` 是配置、`agent-token.txt` 是 sidecar **令牌** ⇒ 令牌由 `isSensitiveHomeRel` 的令牌形态拦截（2026-11-30 新增） | measured |
@@ -29,21 +29,25 @@
 ## 3. 四个实测坑（都已修）
 
 ### 3.1 `excludeRel` 是**区域相对**路径，不是 home 相对
+
 `excludeRel: ['cache']` 配区域 `.dsh-wallpaper-engine` 时，判别对象是 `cache/…`（区域相对），
 而遍历产出的是 `.dsh-wallpaper-engine/cache/…`（home 相对）。直接 `startsWith` 会让排除**永不命中**：
 缓存与上传的壁纸会跟着配置分区一起进包（用户取消勾选大资产也照样带走几百 MB）。
 由 `src/core/plugin-data-registry.test.ts` 的「最长前缀归属」用例钉住。
 
 ### 3.2 声明来源缓存必须带 ctx 键（`homeDir|profile`）
+
 适配器实例被宿主长期复用。若缓存只按实例存，**源机装了某插件**就会放行**目标机**（没装该插件）的同名路径写入 ——
 白名单变成「谁先导入谁说了算」。由 `src/adapters/plugin-data.test.ts` 的「未声明插件目录仍被拒」用例钉住。
 
 ### 3.3 目录区域不能用 `exists()` 判形态
+
 门面的 `statSize` 对「目录」与「不存在」都返回 `null`，而 `exists()` 在内存 fs 上对目录是 false。
 若按 `exists → statSize` 的顺序判，真机上目录区域会被整体跳过（什么都不带）。
 正确顺序：先判「是不是普通文件」（`statSize` 非 null），其余一律按目录走遍历 —— 目录不存在时遍历返回空，两义同归「没有内容」。
 
 ### 3.4 离线 CLI 的显式归类
+
 离线备份的目标集合是静态路径表（`SECTION_SPECS`），而第三方插件数据的区域要靠来源注册表 + 已安装插件清单推导，
 且 adapter 走 HostContext 门面 —— 与「CLI 绝不 import DSH 门面」冲突。
 手抄一份区域表必然漂移，故选择**显式不适用**：`OFFLINE_EXCLUDED_SECTIONS` + 用户显式 `--sections pluginData` 时给「改用 GUI」的可执行提示，

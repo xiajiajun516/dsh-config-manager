@@ -49,7 +49,7 @@
 | 会话内容上行/下行 | `sessions` 分区（`src/sync/sync-engine.ts:422` `FORBIDDEN_SECTIONS` 之外的 `'manual'` 档） | sessions 绝不悄悄上下行；导出会话连带工作区，且含对话正文 | 只允许用户逐次显式选择；agent 侧永久排除 |
 | 会话导出 | `GET /session-export`（`src/routes/session-export.ts:268`） | 外传用户对话正文 = 不可撤回的数据出境 | 不开放 |
 | 凭据分区明文（`secrets` / `credentialsStatus`） | `includeSecrets` 参数、`secrets` 分区 | 凭据值不回读/不落盘/不进响应 | 永久禁止 |
-| 路径浏览 | `GET|POST /path-browse`（`src/routes/path-browse.ts:47`；GUI 调用点 `src/client/import/PathMappingForm.tsx:83` 是**原生目录选择**） | 原生选择器语义不可移植：agent 没有「用户正在看的那个目录」 | 不开放；agent 用显式 `zipPath` + 受控根判定 |
+| 路径浏览 | `GET\|POST /path-browse`（`src/routes/path-browse.ts:47`；GUI 调用点`src/client/import/PathMappingForm.tsx:83` 是**原生目录选择**） | 原生选择器语义不可移植：agent 没有「用户正在看的那个目录」 | 不开放；agent 用显式 `zipPath` + 受控根判定 |
 | 档案启停 | `POST /profiles/launch`（`src/routes/profiles.ts:93`）、`/profiles/stop`（`:232`） | 起真实子进程（30 秒上限）并改运行态；失败形态只有本机可见 | 需要进程可观测性 + 用户在场 |
 | 市场与我的发布的写动作 | `src/routes/me.ts:54`（upload）、`src/routes/me.ts:89`（update）、`src/routes/me.ts:149`（delete）、`src/routes/me.ts:129`（relist）、`src/routes/market.ts:57`（refresh） | 对外发布是身份行为，且会外传用户配置 | 不开放 |
 | 恢复控制台写动作（解除 SAFE MODE / reconcile） | `prefix /recovery`（`src/routes/recovery.ts:488`） | SAFE MODE 的解除判据只有 `resolveSafeMode`，有未解决 incident 必拒；误解除会把半成品盘面当健康 | 不开放；只读诊断可单开 |
@@ -68,4 +68,3 @@
 - `src/core/model-tools.test.ts` —— 9 个工具的编排与注册守卫（含 `plan-required`/`plan-changed`/`plan-expired`/`include-secrets-forbidden`/`sync-password-missing`/`path-not-controlled`/`confirm-required` 全码覆盖）
 - `src/core/model-tool-plans.test.ts` —— 句柄 TTL/容量/幂等，三个指纹的「什么变了才算计划变了」
 - `src/routes/snapshots.ts:128` + `tests/route/restore-route.test.ts` —— GUI 侧 409 与工具侧 `plan-changed` 同口径
-
