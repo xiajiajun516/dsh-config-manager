@@ -22,7 +22,8 @@
 
 - **【现状】**：v1 代码此刻的真实行为，附 `文件:行号`。
 - **【v2】**：目标行为，未实现。
-- **【待裁定】**：本文件拿不准、需要架构管家/维护者拍板的点，统一收在 §12，并给默认建议。
+- **【待裁定】**：需要维护者拍板的点，只剩 §12 的 **Q6** 一条（`env` / `resolve` 落到 `osHome`
+  之外收不收），已标注**阻塞 v2 落地**；其余 11 条已裁定并写回正文。
 
 **证据纪律**：本文件引用的行号只对应下述两份文件（另加一个扫描模块与一个告警字典）：
 
@@ -86,7 +87,7 @@
 
 > 为什么需要标记：v1 实现**只读它认识的键**（`plugin-data-registry.ts:803-806` 的 rec 形状 + 逐字段取值），
 > 未知字段被静默忽略。没有标记时，v2 声明在 v1 主机上会「看起来成功、实际按 v1 语义跑」，而 `**`
-> 在 v1 下会**多收**（见 §9.1），这是最危险的一种降级。标记名待裁定（§12 Q7）。
+> 在 v1 下会**多收**（见 §9.1），这是最危险的一种降级。标记名见上表。
 
 ---
 
@@ -94,17 +95,17 @@
 
 | 字段 | 必填 | 类型 | 默认值 | 非法输入行为 | v2 状态 |
 |---|---|---|---|---|---|
-| `path` | 是 | string | 无 | **丢弃整条**（`invalid-path` / `reserved-prefix`） | 不变（新增「身份锚」职责，§4.1） |
+| `path` | 是 | string | 无 | **丢弃整条**（`invalid-path` / `reserved-prefix`；v2 起含 `~` 段也丢） | 不变 + `~` 收紧（§4.1、§4.1.1） |
 | `label` | 否 | string | 无（界面显示 home 相对路径） | **只丢显示名**，区域照常 | 不变 |
 | `role` | 否 | `config` \| `assets` \| `cache` | `config` | **回默认**（静默回落 `config`） | 不变 |
 | `env` | 否 | string[] | `[]` | **逐项丢弃**非字符串/空串 | **语义修订**（§4.4） |
 | `exclude` | 否 | string[] | `[]` | **逐项丢弃**非法项 | **语法扩展**（`**`，§7） |
 | `id` | 否 | string | 无（身份回落 `path`） | **丢弃整条**（`invalid-id` / `duplicate-id`） | 不变 |
-| `backup` | 否 | `take` \| `skip` | `cache` → `skip`，其余 → `take` | **回默认**（非 `skip` 一律按 `take`） | 修订：显式 `take` 生效（§4.7） |
+| `backup` | 否 | `take` \| `skip` | `cache` → `skip`，其余 → `take` | **回默认**（非 `skip` 一律按 `take`） | 修订：显式 `take` 生效，`cache` + `take` → `pluginAssets`（§4.7） |
 | `include` | 否 | string[] | `[]`（整棵） | **逐项丢弃**非法项 | 不变 |
 | `required` | 否 | boolean | `false` | **回默认**（只认严格 `true`） | 不变 |
 | `resolve` | 否 | object | 无 | **回默认**（`resolve.default`）+ 告警 `resolve-invalid` | 新增（§4.10） |
-| `parent` | 否 | string | 无 | **丢弃整条**（`unknown-parent`） | 新增（§4.11） |
+| `parent` | 否 | string | 无 | **丢弃整条**（`unknown-parent` / `parent-not-ancestor` / `parent-cycle`） | 新增（§4.11） |
 
 「非法输入行为」三档的口径：
 
@@ -128,7 +129,8 @@
     空串 / `.` / `..`。
 - **默认值**：无。
 - **非法输入**：丢弃整条。`path` 以 `@$` 开头 → `reserved-prefix`（`:809-812`）；
-  其余归一化失败 → `invalid-path`（`:813-817`）。
+  其余归一化失败 → `invalid-path`（`:813-817`）。【v2】含 `~` 段同样丢弃整条
+  （`invalid-path`，理由与修法见 §4.1.1）。
 - **示例**：`.my-plugin`、`.my-plugin/config.json`、`.dsh/my-plugin`。
 
 【v2】`path` 仍然是必填，并承担两个职责：
@@ -139,6 +141,32 @@
 
 当 `resolve` 存在时，`path` **不再决定收集位置**（§5.3）——这条与 v1 的「path 就是收集位置」不同，
 是 v2 的语义变更，但不破坏 v1 声明：不写 `resolve` 时行为完全不变。
+
+### 4.1.1 `~` 前缀：v1 的 bug 与 v2 的修法
+
+【v1 现状｜缺陷】`normalizeHomeRel`（`src/core/plugin-data-registry.ts:283-292`）的拒绝清单里
+**没有 `~` 检测**：
+
+- `~/.my-plugin` 会被原样当作相对路径，最终收进 `<osHome>/~/.my-plugin` —— 一个名字就叫 `~` 的
+  目录，而不是用户主目录下的 `.my-plugin`；
+- `parseDeclaredAreas` 也不会额外拦截（`:813-817` 只调用 `normalizeHomeRel`）；
+- 所以 v1 文档第 94、213 行「写 `~/.my-plugin` 会被拒」与代码不符。这是**代码 bug + 文档写错**，
+  v2 落地时必须一起修。
+
+【v2】两条口径分开，不混用：
+
+1. **`path` 拒绝**任何含 `~` 段的值（整条丢弃，reason `invalid-path`）。`path` 永远是「相对系统
+   主目录」的纯相对路径，写 `~` 说明声明方误解了基准；放行会静默收错目录，比报错更糟。
+2. **`resolve` 的解析结果允许 `~` 前缀**：先展开成绝对路径（与 v1 `env` 判定同口径，
+   `src/adapters/plugin-data.ts:443-448`），再判「非空且绝对」与归一化。
+
+判定顺序固定，不得调换：
+
+```
+~ 展开 → 绝对性判定 → 路径归一（normalizeHomeRel）→ ref 编码
+```
+
+任一步失败按 §4.10 的三态回落（回 `default` + `resolve-invalid`）。
 
 ### 4.2 `label`
 
@@ -229,8 +257,24 @@
 - 且即便显式 `take` 被保留，`areaSection()`（`:257-260`）对 `cache` 仍返回 `null`——`cache` 不属于
   任何分区。所以 v1 文档第 88 行「想让缓存也被带走就写 `take`」是**双重不成立**。
 
-【v2】显式 `take` 生效，并定义 `role: 'cache'` + `backup: 'take'` 的落点（§12 Q5，默认建议进
-`pluginData`）。这是**修复**而不是新语义：v1 文档已经这么承诺，代码没做到。
+【v2】显式 `take` 生效，`backup` 成为**独立于 `role` 的开关**（已裁定）。落点：
+
+| `role` | 不写 `backup` | 显式 `take` | 显式 `skip` |
+|---|---|---|---|
+| `config` | `pluginData` | `pluginData` | 不进包 |
+| `assets` | `pluginAssets` | `pluginAssets` | 不进包 |
+| `cache` | 不进包 | **`pluginAssets`** | 不进包 |
+
+**`cache` + `take` 落 `pluginAssets` 而不是 `pluginData`**（已裁定，替代 v1 文档的暗示）：
+
+- cache 的内容是大体积二进制（transcodes、video-previews），落 `pluginData` 会污染「配置分区」，
+  并让「配置分区只装配置」这条现有口径失效；
+- `areaSection()`（`:257-260`）现在对 `cache` 恒返回 `null`（`sectionOfRole` `:239-243` 里
+  `cache` 本来就没有天然分区），v2 要打破的只是「`backup: 'take'` 时也没有分区」这一点，破例点
+  唯一且落在 `pluginAssets`；
+- `sectionOfRole` 本身**不改**：`cache` 仍无天然分区，例外只发生在 `areaSection` 的 `backup` 分支。
+
+这是**修复**而不是新语义：v1 文档已经承诺「写 `take` 能带走缓存」，代码从没做到。
 
 ### 4.8 `include`
 
@@ -284,14 +328,15 @@
 3. 解析结果非法（相对路径、含控制字符、规范化失败）⇒ 与「没配」同形，回 `default`，
    并记告警 `resolve-invalid`。
 
-**`default` 的基准**：相对该区域 `path` 的**父目录**解析。`path: ".my-plugin/user-media"` 时基准是
-`.my-plugin`，`default: "user-media"` 等价于 `.my-plugin/user-media`；`path` 为顶层时基准是系统主目录。
-（「父路径」的精确含义见 §12 Q8。）
+**`default` 的基准**：相对该区域 `path` 的**父目录**解析（已裁定）。`path: ".my-plugin/user-media"`
+时基准是 `.my-plugin`，`default: "user-media"` 等价于 `.my-plugin/user-media`；`path` 为顶层时基准
+是系统主目录。
 
-**读取规则**（v2 目标，落地时必须写死）：
+**读取规则**（v2 目标，落地时必须写死；均为已裁定）：
 
 - `from` 相对**区域根**（即有效 `path` 所在目录）解析；不允许 `..` 逃出区域根；
-- 只读一个 JSON 文件，只取**单层键名** `key`（不支持 `a.b.c` 路径，见 §12 Q1）；
+- 只读一个 JSON 文件，只取**单层键名** `key`；不支持 `a.b.c` 点路径（留 v3）；
+- 解析结果允许 `~` 前缀：先展开成绝对路径，再判「非空且绝对」与归一化（§4.1.1）；
 - 读不到文件 / JSON 解析失败 / 键不存在 → 回 `default`（不告警：文件可能还没生成）；
 - 不做 `realpath`、不跟随符号链接、不读 JSON 之外的格式。
 
@@ -308,12 +353,15 @@
 - **类型**：string（父区域的 `id`）。
 - **必填**：否。
 - **默认**：无（顶层区域）。
-- **取值**：同一声明数组内、**写了 `id`** 的另一条区域。父区域可以是动态的（自身带 `env` 或
-  `resolve`）——扣除按**解析后的有效路径**计算，不按静态 `path`。
-- **非法输入**：
-  - 父 `id` 不存在 / 父区域没写 `id` / 父区域已被丢弃 ⇒ **丢弃整条子声明**，reason `unknown-parent`；
-  - 丢弃子声明后，父区域**恢复整棵收集**（不会留下一个洞）；
-  - 子路径不在父路径内、多级 parent、环 ⇒ §12 Q3 / Q4（未裁定，实现不得自行发明）。
+- **取值**：同一 `dataDirs` 数组内、**写了 `id`** 的另一条区域（已裁定：不跨数组、不跨插件）。
+  父区域可以是动态的（自身带 `env` 或 `resolve`）——扣除按**解析后的有效路径**计算，不按静态 `path`。
+- **多级**（已裁定）：允许祖父 → 父 → 子，按拓扑序解析；引用成环 ⇒ 环内全部丢弃。
+- **非法输入**（全部**丢弃整条子声明**，子区域不出现、不产生洞）：
+  - 父 `id` 不存在 / 父区域没写 `id` / 父区域已被丢弃 ⇒ `unknown-parent`；
+  - 父区域是 `cache` 或 `path` 指向单文件 ⇒ 同样按 `unknown-parent`（已裁定：不是可被扣除的容器）；
+  - 子**有效路径**不在父**有效路径**之下 ⇒ `parent-not-ancestor`；
+  - 引用成环 ⇒ 环内每条都 `parent-cycle`（不挑「第一个」保留）；
+  - 丢弃子声明后，父区域**恢复整棵收集**（不会留下一个洞）。
 - **示例**：
 
 ```json
@@ -336,13 +384,14 @@
 
 1. 条目不是对象 → `not-an-object`，丢整条（`plugin-data-registry.ts:799-802`）。
 2. `path` 以 `@$` 开头 → `reserved-prefix`，丢整条（`:809-812`）。
-3. `path` 归一化失败 → `invalid-path`，丢整条（`:813-817`）。
+3. `path` 归一化失败 → `invalid-path`，丢整条（`:813-817`）；**v2 起**含 `~` 段也在此步被拒（§4.1.1）。
 4. `role` / `backup` 归一（`:818-820`）。
 5. `id` 形状 / 重复 → `invalid-id` / `duplicate-id`，丢整条（`:821-830`）。
 6. `include` / `env` / `exclude` 逐项过滤（`:831-839`）。
 7. `label` 归一（`:841`）。
 8. 【v2】`resolve` 形状校验：`default` 必须能归一化，否则 `invalid-path` 丢整条；`key` 缺失不丢。
-9. 【v2】`parent` 解析：拓扑序解析引用；`unknown-parent` 丢整条。
+9. 【v2】`parent` 解析：先按声明序建引用，再拓扑序解析；`unknown-parent` / `parent-not-ancestor` /
+   `parent-cycle` 丢整条（环内全丢）。
 
 **顺序是契约的一部分**：`path` 非法时不再看 `id`（所以一条同时写坏 `path` 和 `id` 的声明报
 `invalid-path`，不报 `invalid-id`）。
@@ -367,7 +416,7 @@
 ```
 
 - 三个都写时只有 `env` 生效（裁定 2）。
-- `resolve` 存在时 `path` 只作身份锚与 v1 降级路径，不参与收集位置（§12 Q8）。
+- `resolve` 存在时 `path` 仍必填，但只作身份锚与 v1 降级路径，不参与收集位置（已裁定，§4.10）。
 - 有效路径必须落在 `osHome` 内才能编码成包内 ref；否则默认不收录 + 告警（§12 Q6）。
 
 ### 5.4 包内 ref 编码（不变）
@@ -395,6 +444,9 @@
 7. 父区域被环境变量搬走时，子区域的扣除基准随之移动；两者必须用**同一次解析结果**，不允许
    父用动态、子用静态各算一遍。
 8. 父区域被丢弃（`unknown-parent` 之外的任何原因）⇒ 引用它的子区域同样 `unknown-parent`。
+9. 引用范围只限同一 `dataDirs` 数组内，父必须显式写 `id`（已裁定）；不跨数组、不跨插件。
+10. 子有效路径必须落在父有效路径之内，否则 `parent-not-ancestor` 丢整条子声明；允许多级，按
+    拓扑序解析；成环时环内每条都 `parent-cycle` 丢弃（已裁定）。
 
 ### 6.2 与 v1 的差别（为什么这不是「已有能力换个名字」）
 
@@ -416,7 +468,8 @@
   `.p/media` 扣 `.p/media/**`，不扣 `.p/media2`。
 - 子区域自己的 `exclude` / `include` / cache 洞仍然生效，在扣除之后继续过滤。
 - 子区域不能「重新纳入」父区域 `exclude` 掉的内容：排除判定先于归属判定（§7.5）。
-- 父区域若是**文件**而非目录（`path` 指向单文件），不允许有子区域（§12 Q9）。
+- 父区域若是**文件**而非目录（`path` 指向单文件），不能有子区域：按 `unknown-parent` 丢弃子声明
+  （已裁定：文件不是可被扣除的容器）。
 
 ---
 
@@ -446,7 +499,7 @@
 ### 7.3 不支持的语法
 
 - `!` 反选：不支持，也不预留（与 v1 一致，issue 也确认不需要）。
-- `?` / `[...]` 字符类：v2 不支持（§12 Q10）。
+- `?` / `[...]` 字符类：v2 不支持（已裁定：`exclude` 只支持 `*` 与 `**`，不引入第二套 glob 方言）。
 - 正则：不支持。声明里出现正则元字符按字面量处理。
 
 ### 7.4 无 `/` 模式的 basename 兼容（保留）
@@ -481,7 +534,7 @@
 
 - `cache` 的洞按**有效路径**计算（动态父/子同样适用）；
 - 洞只对**同 root** 生效（`isUnderCacheHole` 先比 root，`:441-453`）；
-- `cache` + `backup: 'take'` 的落点见 §12 Q5；
+- `cache` + `backup: 'take'` 落 `pluginAssets`（§4.7），不进 `pluginData`；
 - `cache` 区域本身不参与父/子扣除的「归属」竞争——它不产生收录，只产生洞。
 
 ---
@@ -509,6 +562,16 @@ v1 实现只读它认识的键（`plugin-data-registry.ts:803-806`），未知�
 2. v2 实现只在 `dsh.dataDirsVersion >= 2` 时启用新语法（§2）；未标记的声明即使写了 `**`
    也按 v1 口径解释，避免「升级宿主后同一份声明行为突变」；
 3. 反向（v1 声明被 v2 实现读到）必须逐字节等价 v1：不写新字段 = 旧行为。
+
+**用户可见后果（`resolve` / `parent` 在 v1 主机上失效）**——这是 v2 声明最容易被忽略的降级：
+
+- 插件写了 `resolve` 指向自己配置里的真实目录；v1 主机忽略 `resolve`，只按静态 `path` 收集。
+  用户会看到「这个插件的数据导出了」，但拿到的是**静态 `path` 那份，不是插件此刻真正在用的目录**；
+  如果 `path` 只是随手写的占位，用户会得到一份空或过期的数据，而且**不报错**。
+- `parent` 同理：父、子各自整棵收集，子区域的 `role` 可能在去重后归错（例如本该进
+  `pluginAssets` 的落进 `pluginData`），只留一条 `pluginDataAreaOverlap` 告警。
+- 因此声明作者必须把 `path` 写成「真实的默认位置」，而不是为了占位随便填——它是 v1 机上唯一的
+  收集依据（§4.1「身份锚 + 降级路径」）。
 
 ### 9.2 对存量备份 / 恢复的影响
 
@@ -540,11 +603,14 @@ v2 是**声明语法**的版本，不是包格式的版本。落地时是否需�
 | D3 | `resolve` | 不存在 | 从 JSON 解析动态路径，三态回落 | 否（新字段） | 无 |
 | D4 | `parent` | 不存在；父子重叠先命中者收录 + 告警（`plugin-data.ts:586-590`） | 子区域从父区域扣除，最深匹配独占，不告警 | 否（新字段） | 无 |
 | D5 | 父 `exclude` 级联 | 不适用（无父子语义） | 对子区域硬生效 | 否 | 无 |
-| D6 | `backup: 'take'` | 显式 `take` 被丢（`:820`、`:846`），`cache` 恒 `skip` | 显式 `take` 生效 | **是**（行为修正） | 旧包无影响；旧声明里写了 `take` 的会开始生效 |
+| D6 | `backup: 'take'` | **双重不成立**：`:820` 归一后只在 `:846` 写 `skip`，显式 `take` 丢失；即便保留，`areaSection`（`:257-260`）对 `cache` 仍返回 `null` | 显式 `take` 生效；`cache` + `take` 落 `pluginAssets`（§4.7） | **是**（行为修正） | 旧包无影响；旧声明里写了 `take` 的缓存区域会开始进包 |
 | D7 | `role: 'cache'` 的洞 | 已实现（`:418-433`、`plugin-data.ts:535`、`:877`） | 保留，并明确按有效路径计算 | 否 | 无 |
 | D8 | 无关区域重叠 | 收一次 + `pluginDataAreaOverlap` | 不变 | 否 | 无 |
 | D9 | `dsh.dataDirsVersion` | 不存在（未知字段忽略） | 版本门：`>= 2` 才启用新语法 | 否 | 无 |
 | D10 | `label` / `id` / `include` / `required` / `path` 归一 | 见 §4 | 不变 | 否 | 无 |
+| D11 | 写侧白名单范围 | v1 文档第 172 行只写两类（内置 + 声明区域）；代码还有第三类**预留根** `plugin-data/<pkg>`（`plugin-data-registry.ts:676-696` 的 `reservedRootSources`，含 `assets`/`cache` 子区域与 `excludeRel: ['assets','cache']`） | 按代码口径写进契约：白名单 = 内置 + 声明区域 + 预留根 | 否（口径更正） | 这是「已安装但未声明」的插件备份能落地的唯一通道，文档漏写会让实现者删掉它 |
+| D12 | 内置覆盖范围 | v1 文档第 149/152 行说只挡「同一个目录」，示例 `.dsh-wallpaper-engine/user-media` 仍生效；实际按 `isRelWithin` 覆盖**整棵子树**（`:555-568` 的 `builtinCoverage` + `:571-573` 的 `coveredBy`），该示例实测被挡 | 写明「同路径或子树」；示例换成不在任何内置区域子树下的路径 | 否（口径更正） | 存量声明若踩在子树里，本来就被挡，行为不变 |
+| D13 | `~` 前缀 | v1 文档第 94/213 行说 `~/.x` 被拒；实际 `normalizeHomeRel`（`:283-292`）**没有 `~` 检测**，`~/.my-plugin` 被收进 `<osHome>/~/.my-plugin` | `path` 拒绝含 `~` 段（`invalid-path`）；`resolve` 结果允许 `~`，先展开再判（§4.1.1） | **是**（声明被拒） | 写了 `~` 的存量声明从「静默收错目录」变成「明确报 `invalid-path`」 |
 
 ---
 
@@ -649,33 +715,52 @@ v2 是**声明语法**的版本，不是包格式的版本。落地时是否需�
 - 期望收录：`[".p/a.txt"]`
 - 断言点：`.p/cache` 整棵被挖掉；`pluginData` 里没有 cache 文件。
 
-### C12 `backup: 'take'` 修复（待 Q5 裁定后启用）
+### C12 `backup: 'take'` 修复（`cache` 落 `pluginAssets`）
 
 - 声明：`[{ "path": ".p/cache", "role": "cache", "backup": "take" }]`
 - 目录树：`.p/cache/c.bin`
-- 期望收录：按 §12 Q5（默认建议进 `pluginData`）
-- 断言点：显式 `take` 不再被 `:846` 丢掉；`areaBackup()` 返回 `'take'`。
+- 期望收录：`pluginAssets = [".p/cache/c.bin"]`；`pluginData = []`
+- 断言点：显式 `take` 不再被 `:846` 丢掉；`areaBackup()` 返回 `'take'`；`areaSection()` 对
+  `cache` + `take` 返回 `pluginAssets`（破 `:257-260` 的 `null`）；`pluginData` 不被污染。
+
+### C13 `path` 含 `~` 被拒（v2 收紧）
+
+- 声明：`[{ "path": "~/.my-plugin" }]`
+- 目录树：`~/.my-plugin/a.txt`（即 `<osHome>/~/.my-plugin/a.txt`）
+- 期望收录：`[]`
+- 期望告警：`adapter.pluginDataDeclarationDropped`（reason `invalid-path`）
+- 断言点：不再收进字面的 `<osHome>/~/.my-plugin`（v1 的 bug，§4.1.1）。
+
+### C14 `resolve` 结果带 `~` 先展开
+
+- 声明：`[{ "path": ".p", "resolve": { "from": "config.json", "key": "dataDir", "default": ".p" } }]`
+- 前置：`.p/config.json` 里 `dataDir = "~/.p-file"`
+- 目录树：`.p-file/f.txt`、`.p/p.txt`
+- 期望收录：`[".p-file/f.txt"]`
+- 断言点：`~` 展开在绝对性判定之前；不得把 `~` 当字面目录名。
 
 ---
 
-## 12. 待裁定
+## 12. 待裁定（只剩一条）
 
-每条给默认建议；未裁定前实现不得自行选择。
+Q1–Q5、Q7–Q12 已裁定，裁定结果已写回正文：§4.1.1（`~`）、§4.7（`cache` + `take` 落
+`pluginAssets`）、§4.10（`from` 基准 / 单层 `key`）、§4.11（多级、环、`parent-not-ancestor`、
+父不能是 `cache` / 单文件）、§6（扣除口径）、§7.3（只 `*` 与 `**`）、§9.1（版本门与降级后果）。
+下表只留 Q6。
 
-| # | 问题 | 默认建议 | 影响 |
-|---|---|---|---|
-| Q1 | `resolve.from` 相对谁？`key` 是否支持 `a.b` 路径？ | `from` 相对区域根（有效 `path` 目录），禁止 `..`；`key` 只允许单层键名，点路径留 v3 | 决定读取实现与安全边界 |
-| Q2 | `parent` 只能引用同一声明数组内的区域，还是可跨插件？ | 只允许同一 `dataDirs` 内；父必须显式写 `id` | 跨插件会引入装载顺序依赖 |
-| Q3 | 子有效路径不在父有效路径内时怎么办？ | 新增 reason `parent-not-ancestor`，丢整条子声明 | 需要扩 `PluginDataDroppedArea['reason']` 枚举 |
-| Q4 | 多级 `parent`（A←B←C）是否允许？成环怎么办？ | 允许，按拓扑序；环内全部丢弃，reason `parent-cycle` | 需要环检测与稳定顺序 |
-| Q5 | `backup: 'take'` 与 `role: 'cache'` 组合落哪个分区？ | 进 `pluginData`（`cache` 不是资产）；若要进 `pluginAssets` 需显式改 `role` | 决定 D6 的最终形态 |
-| Q6 | `env` / `resolve` 解析到 `osHome` 之外怎么办？ | 不收录 + 告警 `path-outside-home`；不引入第三种根 | 与「任意绝对路径」诉求直接冲突，需产品决策 |
-| Q7 | 版本标记键名与位置？ | `dsh.dataDirsVersion: 2`（声明级），缺省 = 1 | 决定 v1/v2 混合主机行为 |
-| Q8 | `resolve` 存在时 `path` 是否仍必填？「`default` 相对父路径」的父指什么？ | `path` 仍必填（身份锚 + v1 降级）；`default` 基准 = `path` 的父目录 | 影响所有含 `resolve` 的声明 |
-| Q9 | `parent` 的父区域可以是 `cache` 或单文件吗？ | 都不行：`cache` 父无收录意义、文件父无子树；命中即 `unknown-parent`（或新 reason） | 需要明确错误码 |
-| Q10 | `exclude` 是否支持 `?` / `[...]`？ | 不支持；只 `*` 与 `**` | 语法越简单越不容易误配 |
-| Q11 | 动态路径下 `include` / `exclude` 的基准是解析后的区域根吗？ | 是；声明里的相对路径始终相对**有效路径** | 与 §7.1 一致 |
-| Q12 | `resolve` 解析结果的 `~` 展开是否允许？ | 允许（与 v1 `env` 判定同口径），展开后再判绝对与归一 | 影响配置写法 |
+### Q6 `env` / `resolve` 解析到 `osHome` 之外（D 盘、外置盘）收不收
+
+**状态：待用户裁定，阻塞 v2 落地。** 选定前实现不得自行选择；`env` 与 `resolve` 共用同一裁定
+（两者都是「把有效路径推到 home 之外」的同一条通道）。
+
+| 方案 | 行为 | 代价 |
+|---|---|---|
+| **A（当前默认）** | 不收录 + 告警 `path-outside-home`，不引入第三种根 | 实现最省；issue 的核心诉求只解决一半 |
+| **B（建议）** | 默认仍不收录；声明可写 `"allowOutsideHome": true` 显式开启。开启后单元挂 `absolute` 根、路径按绝对路径处理；导入侧必须校验目标路径与声明一致（防止包内旧机器路径写回） | 需要新增第三种根 `absolute` + ref 编码 + 导入侧校验；风险窗口 = 包从 A 机搬到 B 机时绝对路径不存在 |
+
+**方案 B 与 issue 诉求的关系**：wallpaper-engine 的 `weAssetsDir` / `uploadDir` 本来就可以指到
+外置盘。方案 A 之下这两个目录永远不收录，issue 只能解决「配置与素材都在 home 内」的那一半；
+方案 B 用显式开关把风险交回声明作者，同时保留默认安全。
 
 ---
 
@@ -689,7 +774,7 @@ v2 是**声明语法**的版本，不是包格式的版本。落地时是否需�
 | E4 | `src/core/plugin-data-registry.ts:238-243` | `sectionOfRole`：`cache` → `null` |
 | E5 | `src/core/plugin-data-registry.ts:246-250` | `areaBackup`：显式优先，否则 cache→skip |
 | E6 | `src/core/plugin-data-registry.ts:257-260` | `areaSection`：backup=skip 或 cache → 不进包 |
-| E7 | `src/core/plugin-data-registry.ts:283-292` | `normalizeHomeRel` 拒绝清单 |
+| E7 | `src/core/plugin-data-registry.ts:283-292` | `normalizeHomeRel` 拒绝清单（**无 `~` 检测**，见 D13 / C13） |
 | E8 | `src/core/plugin-data-registry.ts:294-297` | `isRelWithin` 段边界 |
 | E9 | `src/core/plugin-data-registry.ts:299-310` | `areaKey` 身份编码 |
 | E10 | `src/core/plugin-data-registry.ts:312-346` | ref 编解码与 `@$` 保留前缀 |
@@ -700,7 +785,7 @@ v2 是**声明语法**的版本，不是包格式的版本。落地时是否需�
 | E15 | `src/core/plugin-data-registry.ts:455-478` | `isExcludedRel`：区域相对、整棵、basename 兼容 |
 | E16 | `src/core/plugin-data-registry.ts:481-488` | `globSegmentMatch`：`*` → `[^/]*`（`**` 不跨层） |
 | E17 | `src/core/plugin-data-registry.ts:496-509` | `areaOfPath` 最长前缀优先的理由 |
-| E18 | `src/core/plugin-data-registry.ts:555-568` | `builtinCoverage`：内置 cache 不产生覆盖 |
+| E18 | `src/core/plugin-data-registry.ts:555-573` | `builtinCoverage`（内置 cache 不产生覆盖）+ `coveredBy` 走 `isRelWithin`：覆盖含**整棵子树** |
 | E19 | `src/core/plugin-data-registry.ts:590-629` | `resolveDeclaredOverlaps`：内置优先、逐区域 shadow |
 | E20 | `src/core/plugin-data-registry.ts:733-747` | `normalizeAreaLabel`：≤40、无控制字符 |
 | E21 | `src/core/plugin-data-registry.ts:749-761` | `normalizeAreaId` 正则与长度 |
@@ -732,13 +817,15 @@ v2 是**声明语法**的版本，不是包格式的版本。落地时是否需�
 | E47 | `src/core/plugin-data-registry.test.ts:513` | 「backup 只认 skip」被测试钉死 |
 | E48 | `docs/contracts/plugin-data-declaration.md:88` | v1 文档承诺「写 take 可带走缓存」（与代码不符） |
 | E49 | `docs/contracts/plugin-data-declaration.md:76`、`:220` | v1 文档说 cache 不挖洞（与代码不符） |
+| E50 | `src/core/plugin-data-registry.ts:676-696` | `reservedRootSources`：写侧白名单第三类「预留根 `plugin-data/<pkg>`」，含 `assets`/`cache` 子区域与 `excludeRel: ['assets','cache']` |
+| E51 | `docs/contracts/plugin-data-declaration.md:94`、`:213` | v1 文档说 `~/.x` 被拒（与代码不符，见 D13） |
 
 ---
 
 ## 14. 落地顺序建议（非契约，供排期）
 
-1. **先修 v1 的既有偏差**（不动本文件）：`backup: 'take'`、v1 文档第 76/220/88 行。
-   理由：v2 的 D6 依赖「显式 take 有意义」这个前提，前提不成立时 v2 无处落地。
+1. **先修 v1 的既有偏差**（不动本文件）：`backup: 'take'`、`~` 检测、v1 文档第 76/220/88/94/213 行。
+   理由：v2 的 D6 / D13 依赖「v1 口径先自洽」这个前提，前提不成立时 v2 无处落地。
 2. **纯函数先行**：`**` 匹配、`resolve` 三态、`parent` 拓扑解析都可以先做成无 I/O 的纯函数 + 单测
    （§11 的 C1–C4、C7、C8）。
 3. **再接收集 / 导入两条链**：收集侧（`plugin-data.ts:488-601`）与导入侧（`:741-803`、`:857-884`）
