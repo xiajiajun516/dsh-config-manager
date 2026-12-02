@@ -9,6 +9,8 @@
  * （`POST /sync/inventory` 曾把计数抬到 83，2026-10-18 按用户要求整项移除 → 回到 **82**。）
  * 覆盖体检 `GET+POST /coverage-audit`（S5；一个 path 两方法仍只算一条声明）→ **83**。
  * 自动同步「立即跑一轮」新增 `POST /sync/autosync/run`（与定时轮同一 runOnce，手动触发）→ **84**。
+ * Sync 2.0 数据面新增 `src/routes/sync-v2.ts` 7 条（tasks/dashboard/diff/devices/restore/conflict/undo，
+ * 其中 `tasks` 是 `GET+POST`）→ 声明 **91**、`buildRoutes()` **84**。首条由 WS-G 接入。
  * `/sync/inventory` 移除后 `/sync/probe` 与 `/sync/download` 之间不再有端点，两者紧邻。
  *
  * 快照来源：2026-09-23 W1 动结构**之前**的 \`src/index.ts\` 的 \`routesList\`（67 条声明 /
@@ -154,6 +156,13 @@ const ROUTE_SNAPSHOT = [
   ['exact', 'GET', '/api/dsh-config-manager/sync/status'],
   ['exact', 'POST', '/api/dsh-config-manager/sync/sync'],
   ['exact', 'POST', '/api/dsh-config-manager/sync/ui-prefs'],
+  ['exact', 'POST', '/api/dsh-config-manager/sync/v2/conflict'],
+  ['exact', 'GET', '/api/dsh-config-manager/sync/v2/dashboard'],
+  ['exact', 'GET', '/api/dsh-config-manager/sync/v2/devices'],
+  ['exact', 'POST', '/api/dsh-config-manager/sync/v2/diff'],
+  ['exact', 'POST', '/api/dsh-config-manager/sync/v2/restore'],
+  ['exact', 'GET+POST', '/api/dsh-config-manager/sync/v2/tasks'],
+  ['exact', 'POST', '/api/dsh-config-manager/sync/v2/undo'],
   ['exact', 'POST', '/api/dsh-config-manager/sync/workdir/reset'],
   ['exact', 'POST', '/api/dsh-config-manager/update-apply'],
   ['exact', 'GET', '/api/dsh-config-manager/update-check'],
@@ -231,10 +240,10 @@ function declaredRoutes(): string[] {
   return rows.sort();
 }
 
-test('W1 parity：路由清单与预期快照逐条一致（84 条）', () => {
+test('W1 parity：路由清单与预期快照逐条一致（91 条）', () => {
   const expected = ROUTE_SNAPSHOT.map(([kind, methods, routePath]) => row(kind as string, (methods as string).split('+'), routePath as string)).sort();
   const actual = declaredRoutes();
-  assert.equal(expected.length, 84, '快照自身应为 84 条');
+  assert.equal(expected.length, 91, '快照自身应为 91 条');
   assert.deepEqual(actual, expected, 'kit 化/拆组后路由声明集合必须逐条不变');
 });
 
@@ -247,7 +256,7 @@ test('W1 parity 解析器自检：少一条 / 改一条 / 改方法都会被检�
   const renamed = [...actual.slice(1), actual[0]!.replace(/\/[^/]+$/, '/__drifted__')];
   assert.notDeepEqual(renamed, expected, '路径漂移必须被判为不一致');
   // 解析器必须真的解析到 84 条（否则上面的 deepEqual 可能是「两边都空」的假绿）
-  assert.equal(actual.length, 84, `解析到的路由数应为 84，实际 ${actual.length}`);
+  assert.equal(actual.length, 91, `解析到的路由数应为 91，实际 ${actual.length}`);
 });
 
 /** 单份源码里的真实路由声明数（与 declaredRoutes 同一解析口径）。 */
@@ -290,9 +299,9 @@ test('W1 parity：路由计数散文必须与真实声明数一致（routes-F5 �
   const indexSource = sources[0] as { file: string; text: string };
   const indexCount = countDeclarations(indexSource.text);
   const builtCount = actual - indexCount;
-  assert.equal(actual, 84, '真实声明总数应为 84');
+  assert.equal(actual, 91, '真实声明总数应为 91');
   assert.equal(indexCount, 7, 'src/index.ts 保留的声明应为 7');
-  assert.equal(builtCount, 77, 'buildRoutes 拆出的声明应为 77');
+  assert.equal(builtCount, 84, 'buildRoutes 拆出的声明应为 84');
 
   const claims: Array<{ file: string; label: string; stated: number; expected: number }> = [];
   const collect = (file: string, text: string, re: RegExp, label: string, expected: number): void => {
