@@ -528,9 +528,12 @@ export class Exporter {
         sanitized = scanned.sanitized;
       } else {
         // 加密导出（includeSecrets=true）表示用户已用密码明确选择「带着秘密一起走」：文件类分区原样入包，
-        // 不再做默认排除与脱敏（oauth.json / credentials*.json 也随之进包）。明文导出与同步仍硬排除。
-        const outcome = includeSecrets ? null : redactFileSectionSecrets(this.scanner, section.data);
-        if (outcome !== null) {
+        // 不再做默认排除与脱敏（oauth.json / credentials*.json 也随之进包，不写脱敏清单）。
+        // 但仍做一次**只读检测**，让报告里的 containsSecrets 与包里真实字节一致（以落包字节为准）。
+        const outcome = redactFileSectionSecrets(this.scanner, section.data);
+        if (includeSecrets) {
+          if (outcome !== null && outcome.hits.length > 0) secretsHandledInFileSections = true;
+        } else if (outcome !== null) {
           sanitized = outcome.data;
           // 报告统计只认**实际改写**的命中：未落包的命中不再计入 redactedHits。
           redactedHits.push(...outcome.hits);

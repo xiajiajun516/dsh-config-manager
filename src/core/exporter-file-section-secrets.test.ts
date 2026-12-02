@@ -15,7 +15,7 @@ import { Exporter } from './exporter.ts';
 import { createSecretScanner } from '../security/secret-scanner.ts';
 import { makeContext } from '../adapters/test-helpers.ts';
 import { parseZip } from '../utils/zip.ts';
-import type { ConfigAdapter, ExportSection } from './types.ts';
+import type { ConfigAdapter, EncryptionProvider, ExportSection } from './types.ts';
 import type { SectionId } from '../schema/types.ts';
 
 const ACCESS_TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTEifQ.c2lnbmF0dXJlLXZhbHVl';
@@ -200,5 +200,120 @@ test('#164：未实现 redactText 的 scanner 也走模块级同一套判定（�
     await exporter.export({ includeSecrets: false, only: ['skills' as SectionId], outPath: zipPath });
     const zip = parseZip(new Uint8Array(await fs.readFile(zipPath)));
     assertAbsentFromArchive(zip, API_KEY);
+  });
+});
+
+/* ---------------- #164 放宽：加密备份（includeSecrets=true）不再排除/脱敏文件类分区 ---------------- */
+
+const GHP_TOKEN = 'ghp_abcdefghijklmnopqrstuvwxyz012345';
+
+/** 最小 encryption 桩：只满足 Exporter 的契约（blob + info），不做真加解密 */
+function encryptionStub(): EncryptionProvider {
+  return {
+    async encrypt(plaintext: string) {
+      return {
+        blob: utf8(`ENC:${plaintext.length}`),
+        info: {
+          algorithm: 'aes-256-gcm' as const,
+          kdf: 'scrypt' as const,
+          kdfParams: { N: 1, r: 1, p: 1, keyLength: 32 },
+          salt: '', iv: '', authTag: '', version: 1,
+        },
+      };
+    },
+    async decrypt() { return ''; },
+  };
+}
+
+/** 加密导出（includeSecrets=true + encryption 桩）跑一次 */
+async function runEncryptedExport(
+  dir: string,
+  files: { relativePath: string; data: Uint8Array }[],
+): Promise<{ zip: ReturnType<typeof parseZip>; result: Awaited<ReturnType<Exporter['export']>> }> {
+  const src = makeContext('win32', 'C:/src-home/.dsh', 'web');
+  const exporter = new Exporter({
+    ctx: src,
+    adapters: [skillsStub(files)],
+    scanner: createSecretScanner(),
+    encryption: encryptionStub(),
+    now: () => new Date('2026-09-22T00:00:00.000Z'),
+  });
+  const zipPath = path.join(dir, 'export-encrypted.zip');
+  const result = await exporter.export({ includeSecrets: true, only: ['skills' as SectionId], outPath: zipPath });
+  const zip = parseZip(new Uint8Array(await fs.readFile(zipPath)));
+  return { zip, result };
+}
+
+test('#164 放宽：明文导出仍排除 oauth.json / credentials*.json（放宽不得放松明文侧）', async () => {
+  await withTmp(async (dir) => {
+    const oauth = utf8(JSON.stringify({ accessToken: ACCESS_TOKEN, refreshToken: REFRESH_TOKEN }));
+    const creds = utf8(JSON.stringify({ password: 'prod-db-password' }));
+    const { zip, result } = await runExport(dir, [
+      { relativePath: 'configs/oauth.json', data: oauth },
+      { relativePath: 'configs/credentials-prod.json', data: creds },
+      { relativePath: 'notes.md', data: utf8(`token: ${GHP_TOKEN}\n`) },
+      { relativePath: 'configs/plain.json', data: utf8('{"note":"keep"}\n') },
+    ], createSecretScanner());
+
+    assert.equal(zip.has('custom/skills/configs/oauth.json'), false, '明文导出必须排除 oauth.json');
+    assert.equal(zip.has('custom/skills/configs/credentials-prod.json'), false, '明文导出必须排除 credentials*.json');
+    assert.equal(zip.has('custom/skills/notes.md'), false, '不可改写的 .md 命中凭据 → 整文件排除');
+    assert.ok(zip.has('custom/skills/configs/plain.json'), '干净文件仍入包');
+    assert.equal(result.report.security.containsSecrets, true, '命中即 containsSecrets=true');
+    assertAbsentFromArchive(zip, ACCESS_TOKEN);
+    assertAbsentFromArchive(zip, REFRESH_TOKEN);
+    assertAbsentFromArchive(zip, GHP_TOKEN);
+    // 报告逐条列路径与原因（只有路径，不含值）
+    const listed = result.report.warnings.filter((w) => w.includes('configs/oauth.json') || w.includes('configs/credentials-prod.json'));
+    assert.equal(listed.length, 2, `报告必须列出两个被排除的文件：${JSON.stringify(result.report.warnings)}`);
+    const manifestEntries = result.manifest.fileSectionRedactions ?? [];
+    assert.deepEqual(
+      manifestEntries.map((e) => [e.path, e.action, e.reason ?? '']),
+      [
+        ['configs/oauth.json', 'excluded', 'oauth-token-file'],
+        ['configs/credentials-prod.json', 'excluded', 'credentials-file'],
+        ['notes.md', 'excluded', 'unsupported-file-type'],
+      ],
+      '明文侧清单逐条保留原因码',
+    );
+  });
+});
+
+test('#164 放宽：加密导出（includeSecrets=true）oauth.json / credentials*.json 原样进包，不再列为排除', async () => {
+  await withTmp(async (dir) => {
+    const oauth = utf8(JSON.stringify({ accessToken: ACCESS_TOKEN, refreshToken: REFRESH_TOKEN }));
+    const creds = utf8(JSON.stringify({ password: 'prod-db-password' }));
+    const { zip, result } = await runEncryptedExport(dir, [
+      { relativePath: 'configs/oauth.json', data: oauth },
+      { relativePath: 'configs/credentials-prod.json', data: creds },
+    ]);
+
+    assert.deepEqual(Buffer.from(zip.readEntry('custom/skills/configs/oauth.json')), Buffer.from(oauth), '加密包里 oauth.json 必须逐字节等于源文件');
+    assert.deepEqual(Buffer.from(zip.readEntry('custom/skills/configs/credentials-prod.json')), Buffer.from(creds), '加密包里 credentials*.json 必须逐字节等于源文件');
+    assert.equal(zip.has('security/secrets.enc'), true, '确属加密导出（不是静默退化成明文包）');
+    // 报告不再把它们列为排除/脱敏
+    assert.equal(
+      result.report.warnings.some((w) => w.includes('configs/oauth.json') || w.includes('configs/credentials-prod.json')),
+      false,
+      `加密导出不得再报「已排除」：${JSON.stringify(result.report.warnings)}`,
+    );
+    assert.equal(result.manifest.fileSectionRedactions, undefined, '加密导出不写脱敏清单（没做脱敏）');
+    assert.equal(result.report.security.containsSecrets, true, '包里确实带着凭据字节 → containsSecrets 必须如实为 true');
+  });
+});
+
+test('#164 放宽：加密导出时普通文本里的 token 也原样进包（同一语义，不是漏网）', async () => {
+  await withTmp(async (dir) => {
+    const note = utf8(`token: ${GHP_TOKEN}\n`);
+    const redactable = utf8(JSON.stringify({ apiKey: API_KEY }));
+    const { zip, result } = await runEncryptedExport(dir, [
+      { relativePath: 'notes/deploy.md', data: note },
+      { relativePath: 'configs/plugin.json', data: redactable },
+    ]);
+
+    assert.deepEqual(Buffer.from(zip.readEntry('custom/skills/notes/deploy.md')), Buffer.from(note), '加密导出：.md 原样入包');
+    assert.deepEqual(Buffer.from(zip.readEntry('custom/skills/configs/plugin.json')), Buffer.from(redactable), '加密导出：可脱敏类型也原样入包');
+    assert.equal(result.report.security.containsSecrets, true, '检测仍生效，containsSecrets 与落包字节一致');
+    assert.equal(result.manifest.fileSectionRedactions, undefined, '没有改写就没有清单');
   });
 });
