@@ -1,0 +1,175 @@
+/**
+ * 极简 XML 提取（WebDAV PROPFIND / S3 ListObjectsV2 响应）。
+ *
+ * 为什么不引 XML 库：仓库运行时依赖只允许 `js-yaml`（AGENTS.md「依赖」条），
+ * 且这里只需要「按标签名取出扁平层级」这一件事，不涉及 DTD / 命名空间继承 / 混合内容。
+ * 限制写明：只做单层标签提取，同名嵌套取最内层，不做 schema 校验；
+ * 因此**解析不出结构时必须报 corrupt 而不是当成空**（R-03）。
+ */
+
+/** 解 XML 文本实体（够用即可：五个预定义实体 + 数字实体）。 */
+export function decodeXmlText(raw: string): string {
+  return raw.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_m, body: string) => {
+    if (body === 'amp') return '&';
+    if (body === 'lt') return '<';
+    if (body === 'gt') return '>';
+    if (body === 'quot') return '"';
+    if (body === 'apos') return "'";
+    if (body.startsWith('#x') || body.startsWith('#X')) {
+      const code = Number.parseInt(body.slice(2), 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : _m;
+    }
+    const code = Number.parseInt(body.slice(1), 10);
+    return Number.isFinite(code) ? String.fromCodePoint(code) : _m;
+  });
+}
+
+/** 标签名匹配片段：允许任意命名空间前缀（D: / d: / lp1: / 无前缀）。 */
+function tagPattern(tag: string): string {
+  return `(?:[A-Za-z_][\\w.-]*:)?${tag}`;
+}
+
+/** 取第一个匹配标签的**内层原文**（未解实体）；自闭合标签返回 ''。 */
+export function firstElementText(xml: string, tag: string): string | undefined {
+  const t = tagPattern(tag);
+  const re = new RegExp(`<${t}(?:\\s[^>]*)?(?:/>|>([\\s\\S]*?)</${t}\\s*>)`, 'i');
+  const m = re.exec(xml);
+  if (m === null) return undefined;
+  return m[1] ?? '';
+}
+
+/** 取第一个匹配标签的解码后文本。 */
+export function firstElementDecoded(xml: string, tag: string): string | undefined {
+  const raw = firstElementText(xml, tag);
+  return raw === undefined ? undefined : decodeXmlText(raw);
+}
+
+/** 取所有匹配标签的内层原文（扁平提取，不跟踪嵌套深度）。 */
+export function allElementTexts(xml: string, tag: string): string[] {
+  const t = tagPattern(tag);
+  const re = new RegExp(`<${t}(?:\\s[^>]*)?(?:/>|>([\\s\\S]*?)</${t}\\s*>)`, 'gi');
+  const out: string[] = [];
+  for (;;) {
+    const m = re.exec(xml);
+    if (m === null) break;
+    out.push(m[1] ?? '');
+  }
+  return out;
+}
+
+/** 判断某段 XML 里是否存在某标签（含自闭合）。 */
+export function hasElement(xml: string, tag: string): boolean {
+  const t = tagPattern(tag);
+  return new RegExp(`<${t}(?:\\s[^>]*)?(?:/>|>)`, 'i').test(xml);
+}
+
+/** WebDAV 单个 `<response>` 的可提取字段。 */
+export interface DavResponseEntry {
+  href: string;
+  isCollection: boolean;
+  contentLength?: number;
+  etag?: string;
+}
+
+/**
+ * 解析 WebDAV 多状态响应。
+ *
+ * 返回 `undefined` 表示「**响应里没有任何 `<response>` 结构**」—— 调用方必须当成
+ * corrupt（R-03：读不懂 ≠ 空目录）。合法的空目录会有一个指向自身的 `<response>`，
+ * 因此不会走到这里。
+ */
+export function parseDavResponses(xml: string): DavResponseEntry[] | undefined {
+  const blocks = allElementTexts(xml, 'response');
+  if (blocks.length === 0) {
+    // 兼容 `<D:response/>` 自闭合（理论上是空响应，实际罕见）：仍视为「解析不出结构」。
+    return undefined;
+  }
+  const out: DavResponseEntry[] = [];
+  for (const block of blocks) {
+    const href = firstElementDecoded(block, 'href');
+    if (href === undefined) continue;
+    const len = firstElementDecoded(block, 'getcontentlength');
+    const parsedLen = len === undefined ? undefined : Number.parseInt(len, 10);
+    const etagRaw = firstElementDecoded(block, 'getetag');
+    out.push({
+      href,
+      isCollection: hasElement(block, 'collection'),
+      contentLength:
+        parsedLen !== undefined && Number.isFinite(parsedLen) && parsedLen >= 0
+          ? parsedLen
+          : undefined,
+      etag: etagRaw === undefined ? undefined : stripEtagQuotes(etagRaw),
+    });
+  }
+  return out.length === 0 ? undefined : out;
+}
+
+/** ETag 去掉包裹引号与 W/ 前缀（比较与回填条件头都统一用裸值）。 */
+export function stripEtagQuotes(raw: string): string {
+  let v = raw.trim();
+  if (v.startsWith('W/') || v.startsWith('w/')) v = v.slice(2);
+  if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) v = v.slice(1, -1);
+  return v;
+}
+
+/** S3 ListObjectsV2 单个对象。 */
+export interface S3ListEntry {
+  key: string;
+  etag?: string;
+  size?: number;
+}
+
+/** S3 ListObjectsV2 一页结果。 */
+export interface S3ListPage {
+  entries: S3ListEntry[];
+  isTruncated: boolean;
+  nextToken?: string;
+}
+
+/**
+ * 解析 S3 ListObjectsV2 一页。
+ *
+ * 返回 `undefined` = 结构不符（既没有 `<Contents>` 也没有 `<ListBucketResult>` 根）——
+ * 调用方必须报 corrupt。**合法的空桶**有根元素且 `KeyCount=0`，能被正确识别为空。
+ */
+export function parseS3ListPage(xml: string): S3ListPage | undefined {
+  const hasRoot = hasElement(xml, 'ListBucketResult');
+  const isTruncatedText = firstElementDecoded(xml, 'IsTruncated');
+  if (!hasRoot) return undefined;
+  const entries: S3ListEntry[] = [];
+  for (const block of allElementTexts(xml, 'Contents')) {
+    const key = firstElementDecoded(block, 'Key');
+    if (key === undefined) continue;
+    const etagRaw = firstElementDecoded(block, 'ETag');
+    const sizeText = firstElementDecoded(block, 'Size');
+    const size = sizeText === undefined ? undefined : Number.parseInt(sizeText, 10);
+    entries.push({
+      key,
+      etag: etagRaw === undefined ? undefined : stripEtagQuotes(etagRaw),
+      size: size !== undefined && Number.isFinite(size) && size >= 0 ? size : undefined,
+    });
+  }
+  const token = firstElementDecoded(block0(xml), 'NextContinuationToken');
+  return {
+    entries,
+    isTruncated: (isTruncatedText ?? '').trim().toLowerCase() === 'true',
+    nextToken: token === undefined || token === '' ? undefined : token,
+  };
+}
+
+/** 取根级 `<ListBucketResult>` 内层（NextContinuationToken 只在根下出现，避免误取对象字段）。 */
+function block0(xml: string): string {
+  return firstElementText(xml, 'ListBucketResult') ?? xml;
+}
+
+/**
+ * 取 S3 错误响应里的 `<Code>`（如 NoSuchBucket / AccessDenied）。
+ *
+ * 只取错误码，不取 `<Message>`：message 可能回显请求细节，落日志等于绕过脱敏。
+ */
+export function parseS3ErrorCode(xml: string): string | undefined {
+  const code = firstElementDecoded(xml, 'Code');
+  if (code === undefined) return undefined;
+  const trimmed = code.trim();
+  return trimmed === '' ? undefined : trimmed;
+}

@@ -1,0 +1,509 @@
+/**
+ * git provider（WS-C）。
+ *
+ * ## 为什么「组合 v1」而不是重写协议栈
+ *
+ * v1 的 git 通道（`src/sync/git/git-transport.ts`）已经解决了两件最容易写错的事：
+ * 1. 工作副本生命周期（partial+sparse clone、origin 跟随、锁）；
+ * 2. 网络子命令的**有界执行**（超时杀整棵进程树、低速上限、credential helper 回落）。
+ *
+ * 所以本文件只做薄适配：**复用 v1 的工作副本与执行器**（`defaultGitExec`，`GitExecFn` 可注入），
+ * 在同一个副本上给出「对象级」语义：一个 key = 副本内一个文件，版本 = 该路径最后一次提交的 sha。
+ * 协议栈（clone/push 的认证、限速、树形操作）一行没重写。
+ *
+ * ## 能力口径（诚实优先）
+ *
+ * - `list / read / write / delete / object-version`：声明。版本来自 `git log -1 --format=%H -- <path>`，
+ *   是真正的「对象级版本」，不是拿分支指针冒充。
+ * - `conditional-write`：**不声明**。git 的 CAS 只在**分支 ref** 级别（`--force-with-lease` /
+ *   非快进拒绝），无法表达「对象 X 必须等于版本 Y 才允许写」。声称支持就是给 R-06 造假成功窗口，
+ *   因此这里交给 write-guard 走「单写者 + 版本复核」降级路径。
+ * - `encryption`：不声明（同 WS-C 其它通道，语义未定，上报队长裁决）。
+ *
+ * ## 代价（报告里如实写）
+ *
+ * 每次 `write` 一个对象 = 一次 commit + 一次 push。对象多时延迟与远端历史条目都会变多；
+ * 批量提交需要「多 key 一次 commit」的接口，而冻结的 9 方法里没有，故不在本文件自作主张扩展。
+ */
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
+import type {
+  ContentHash,
+  IntegrityVerdict,
+  ProviderCapability,
+  ProviderKind,
+  ProviderProbeResult,
+  RemoteObjectRef,
+  SyncProvider,
+} from '../contracts.ts';
+import { hashBytes } from '../core/handlers/conflict.ts';
+import { classifyNetworkErrorText, isSyncTransportError, SyncTransportError } from '../../transport.ts';
+import { defaultGitExec } from '../../git/git-transport.ts';
+import type { GitAuthor, GitExecFn } from '../../git/git-transport.ts';
+import { listCorrupt, listOk } from './listing.ts';
+import type { DetailedListing, ObjectListOutcome } from './listing.ts';
+
+/**
+ * git 网络子命令的低速上限参数。
+ *
+ * 与 v1 `src/sync/git/git-transport.ts` 里的同名常量**口径一致**（那边是模块私有、未导出，
+ * 这里按同值重声明：模块私有不构成「v1 提供了该能力」，只能照抄口径，不能猜）。
+ */
+export const GIT_LOW_SPEED_ARGS: readonly string[] = [
+  '-c',
+  'http.lowSpeedLimit=1000',
+  '-c',
+  'http.lowSpeedTime=30',
+];
+
+/** 缺省提交作者（与 v1 保持一致的历史写法）。 */
+export const GIT_DEFAULT_AUTHOR: GitAuthor = {
+  name: 'DSH Config Sync',
+  email: 'sync@dsh.local',
+};
+
+/** 缺省对象根目录（工作副本内相对路径）。 */
+export const GIT_DEFAULT_OBJECTS_ROOT = 'objects';
+
+/** 构造选项。 */
+export interface GitProviderOptions {
+  /** v1 工作副本根（由 `GitTransport` 管理，本 provider 只读写其中 objectsRoot） */
+  workdir: string;
+  /** 对象根目录（工作副本内相对路径），缺省 objects */
+  objectsRoot?: string;
+  /** 远端名，缺省 origin；显式传 '' 表示只本地提交不推送 */
+  remote?: string;
+  /** 分支名；缺省用工作副本当前分支 */
+  branch?: string;
+  author?: GitAuthor;
+  /** git 执行器（测试注入用），缺省 v1 `defaultGitExec` */
+  exec?: GitExecFn;
+  /** 单条 git 命令上限（毫秒），缺省 120_000 */
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  commitMessage?: string;
+  id?: string;
+}
+
+/** 网络类 git 命令（带低速上限）。 */
+const NETWORK_COMMANDS = new Set(['push', 'pull', 'fetch', 'ls-remote', 'clone']);
+
+/** git provider。 */
+export class GitProvider implements SyncProvider, DetailedListing {
+  readonly id: string;
+  readonly kind: ProviderKind = 'git';
+  readonly capabilities: ReadonlySet<ProviderCapability>;
+
+  private readonly workdir: string;
+  private readonly objectsRoot: string;
+  private readonly remote: string;
+  private readonly configuredBranch: string | undefined;
+  private readonly author: GitAuthor;
+  private readonly exec: GitExecFn;
+  private readonly timeoutMs: number;
+  private readonly commitMessage: string;
+  private branch: string | undefined;
+  private signal: AbortSignal | undefined;
+
+  constructor(options: GitProviderOptions) {
+    const workdir = options.workdir.trim();
+    if (workdir === '') {
+      throw new SyncTransportError('git provider 缺少 workdir', {
+        kind: 'config',
+        retryable: false,
+        code: 'git-workdir-missing',
+      });
+    }
+    this.id = options.id ?? `git:${workdir}`;
+    this.capabilities = Object.freeze(
+      new Set<ProviderCapability>(['list', 'read', 'write', 'delete', 'object-version']),
+    );
+    this.workdir = workdir;
+    this.objectsRoot = normalizeRelDir(options.objectsRoot ?? GIT_DEFAULT_OBJECTS_ROOT);
+    this.remote = options.remote ?? 'origin';
+    this.configuredBranch = options.branch === undefined || options.branch.trim() === ''
+      ? undefined
+      : options.branch.trim();
+    this.author = options.author ?? GIT_DEFAULT_AUTHOR;
+    this.exec = options.exec ?? defaultGitExec;
+    this.timeoutMs = options.timeoutMs ?? 120_000;
+    this.commitMessage = options.commitMessage ?? 'dsh-config-manager sync v2';
+    this.signal = options.signal;
+  }
+
+  /** 冻结方法无 signal 参数：取消通道挂在实例上。 */
+  setSignal(signal: AbortSignal | undefined): void {
+    this.signal = signal;
+  }
+
+  /** 建立会话：确认工作副本是 git 仓库并解析分支。 */
+  async connect(): Promise<void> {
+    const inside = await this.git(['rev-parse', '--is-inside-work-tree']);
+    if (inside.stdout.trim() !== 'true') {
+      throw new SyncTransportError(`工作副本不是 git 仓库：${this.workdir}`, {
+        kind: 'config',
+        retryable: false,
+        code: 'git-not-a-repository',
+      });
+    }
+    if (this.configuredBranch !== undefined) {
+      this.branch = this.configuredBranch;
+    } else {
+      const head = await this.git(['rev-parse', '--abbrev-ref', 'HEAD']);
+      const name = head.stdout.trim();
+      if (name === '' || name === 'HEAD') {
+        throw new SyncTransportError('工作副本处于游离 HEAD，无法确定推送分支', {
+          kind: 'config',
+          retryable: false,
+          code: 'git-detached-head',
+        });
+      }
+      this.branch = name;
+    }
+  }
+
+  /** 自检：仓库可读 + 远端是否配置。 */
+  async test(): Promise<ProviderProbeResult> {
+    try {
+      await this.connect();
+      const lines = [`git 工作副本可用：${this.workdir}`, `分支：${this.branch ?? '(未解析)'}`];
+      if (this.remote !== '') {
+        const url = await this.tryGit(['remote', 'get-url', this.remote]);
+        lines.push(url === undefined ? `远端 ${this.remote} 未配置（只本地提交）` : `远端 ${this.remote}：已配置`);
+      } else {
+        lines.push('远端推送已关闭');
+      }
+      return { ok: true, message: lines.join('；'), capabilities: this.capabilities };
+    } catch (err) {
+      return {
+        ok: false,
+        message: `git 自检失败：${describeError(err)}`,
+        hint: '检查工作副本是否存在、是否被 v1 通道正确 clone',
+        capabilities: this.capabilities,
+      };
+    }
+  }
+
+  /**
+   * 三态列表。
+   *
+   * - 对象根目录不存在 → `missing`（该工作副本从未同步过对象）；
+   * - 对象根存在、前缀子目录不存在 → `ok([])`（这是**确知为空**，不是缺失）；
+   * - 读目录报 ENOENT 以外的错 → `corrupt`（读不出 ≠ 空）。
+   */
+  async listDetailed(prefix: string): Promise<ObjectListOutcome> {
+    this.throwIfAborted();
+    const rootAbs = join(this.workdir, this.objectsRoot);
+    const rootExists = await pathKind(rootAbs);
+    if (rootExists === 'absent') return { kind: 'missing' };
+    if (rootExists === 'file') return listCorrupt('objects-root-not-directory', rootAbs);
+    if (rootExists === 'error') return listCorrupt('objects-root-unreadable', rootAbs);
+
+    const prefixDir = prefix === '' ? rootAbs : join(rootAbs, ...prefix.split('/').filter((s) => s !== ''));
+    const kind = await pathKind(prefixDir);
+    if (kind === 'absent') return listOk([]);
+    if (kind !== 'present') return listCorrupt('prefix-not-directory', prefixDir);
+
+    const objects: RemoteObjectRef[] = [];
+    const walk = async (dir: string): Promise<string | undefined> => {
+      let entries: import('node:fs').Dirent[];
+      try {
+        entries = await readdir(dir, { withFileTypes: true });
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
+      for (const entry of entries) {
+        if (entry.name === '.git') continue;
+        const abs = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          const problem = await walk(abs);
+          if (problem !== undefined) return problem;
+          continue;
+        }
+        if (!entry.isFile()) continue; // 链接/设备不跟随（review：避免把外部路径当对象）
+        const key = relative(rootAbs, abs).split(sep).join('/');
+        const ref: RemoteObjectRef = { key };
+        try {
+          ref.size = (await stat(abs)).size;
+        } catch {
+          // 取 size 失败不影响对象存在性，留给 read 去报错
+        }
+        objects.push(ref);
+      }
+      return undefined;
+    };
+    const problem = await walk(prefixDir);
+    if (problem !== undefined) return listCorrupt('walk-failed', problem);
+    objects.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    return listOk(objects);
+  }
+
+  /** 冻结契约入口。 */
+  async list(prefix: string): Promise<RemoteObjectRef[]> {
+    const outcome = await this.listDetailed(prefix);
+    if (outcome.kind === 'ok') return outcome.objects;
+    if (outcome.kind === 'missing') {
+      throw new SyncTransportError(`provider ${this.id} 对象根尚未建立：${this.objectsRoot}`, {
+        kind: 'notfound',
+        retryable: false,
+        code: 'object-list-missing',
+      });
+    }
+    throw new SyncTransportError(`provider ${this.id} 对象列表不可读：${outcome.detail}`, {
+      kind: 'protocol',
+      retryable: false,
+      code: 'object-list-corrupt',
+    });
+  }
+
+  /** 读对象（走工作副本文件，不走 `cat-file`：v1 GitExecFn 的 stdout 是 string，二进制不安全）。 */
+  async read(ref: RemoteObjectRef): Promise<Uint8Array> {
+    this.throwIfAborted();
+    const abs = this.absOf(ref.key);
+    try {
+      const buf = await readFile(abs);
+      return new Uint8Array(buf);
+    } catch (err) {
+      if (isEnoent(err)) {
+        throw new SyncTransportError(`provider ${this.id} 对象不存在：${ref.key}`, {
+          kind: 'notfound',
+          retryable: false,
+        });
+      }
+      throw this.fsFailure(`读取 ${ref.key}`, err);
+    }
+  }
+
+  /**
+   * 写对象：落盘 → `git add` → `commit` → `push`。
+   *
+   * `opts` 按 §6.2 处理：本通道没声明 `conditional-write`，条件语义**不由 provider 承诺**，
+   * 由 write-guard 的降级路径（写前核对 + 写后版本复核）承担，故这里不读 `opts`。
+   */
+  async write(
+    key: string,
+    body: Uint8Array,
+    opts?: { ifMatch?: string; ifNoneMatch?: string },
+  ): Promise<RemoteObjectRef> {
+    void opts;
+    this.throwIfAborted();
+    const abs = this.absOf(key);
+    try {
+      await mkdir(dirname(abs), { recursive: true });
+      await writeFile(abs, body);
+    } catch (err) {
+      throw this.fsFailure(`写入 ${key}`, err);
+    }
+    await this.stageAndCommit(key, `write ${key}`);
+    await this.push();
+
+    const ref: RemoteObjectRef = { key, size: body.byteLength };
+    const version = await this.getVersion(key);
+    if (version !== undefined) ref.version = version;
+    return ref;
+  }
+
+  /** 删对象：删除 → 暂存删除 → 提交 → 推送。 */
+  async remove(key: string, opts?: { ifMatch?: string }): Promise<void> {
+    if (opts?.ifMatch !== undefined) {
+      // 没声明 conditional-write：拒绝「带条件的删除」而不是静默忽略（删除不可逆）。
+      throw new SyncTransportError(
+        `provider ${this.id} 不支持条件删除：${key}（未声明 conditional-write）`,
+        { kind: 'protocol', retryable: false, code: 'provider-unsupported' },
+      );
+    }
+    this.throwIfAborted();
+    const abs = this.absOf(key);
+    try {
+      await rm(abs, { force: false });
+    } catch (err) {
+      if (isEnoent(err)) return; // 幂等
+      throw this.fsFailure(`删除 ${key}`, err);
+    }
+    await this.stageAndCommit(key, `delete ${key}`);
+    await this.push();
+  }
+
+  /** 版本：该路径最后一次提交的 sha（真正的对象级版本）；HEAD 里没有该路径则无版本。 */
+  async getVersion(key: string): Promise<string | undefined> {
+    this.throwIfAborted();
+    const rel = `${this.objectsRoot}/${key}`;
+    // 先确认该路径**在 HEAD 里存在**：`git log -1 -- <path>` 对已删除的路径也会返回
+    // 「删除它的那次提交」，直接拿那个 sha 当版本等于给已不存在的对象编一个版本号。
+    const tree = await this.tryGit(['ls-tree', 'HEAD', '--', rel]);
+    if (tree === undefined || tree.stdout.trim() === '') return undefined;
+    const out = await this.tryGit(['log', '-1', '--format=%H', '--', rel]);
+    if (out === undefined) return undefined;
+    const sha = out.stdout.trim();
+    return sha === '' ? undefined : sha;
+  }
+
+  /** 端到端复核（R-02）。 */
+  async checkIntegrity(ref: RemoteObjectRef, expected: ContentHash): Promise<IntegrityVerdict> {
+    let bytes: Uint8Array;
+    try {
+      bytes = await this.read(ref);
+    } catch (err) {
+      if (isSyncTransportError(err) && err.kind === 'notfound') return 'missing';
+      throw err;
+    }
+    return hashBytes(bytes) === expected ? 'ok' : 'mismatch';
+  }
+
+  /** 逻辑 key → 绝对路径（并防越界）。 */
+  private absOf(key: string): string {
+    const rootAbs = join(this.workdir, this.objectsRoot);
+    const abs = join(rootAbs, ...key.split('/').filter((s) => s !== ''));
+    const rel = relative(rootAbs, abs);
+    if (rel === '' || rel.startsWith('..') || rel.includes(`..${sep}`)) {
+      throw new SyncTransportError(`对象 key 越界：${key}`, {
+        kind: 'config',
+        retryable: false,
+        code: 'git-key-escape',
+      });
+    }
+    return abs;
+  }
+
+  /** 暂存 + 提交；「没有改动」按成功处理（内容相同＝已经是目标状态）。 */
+  private async stageAndCommit(key: string, what: string): Promise<void> {
+    const rel = `${this.objectsRoot}/${key}`;
+    const added = await this.git(['add', '-A', '--', rel]);
+    if (added.code !== 0) {
+      throw this.gitFailure(`暂存 ${rel}`, added.stderr);
+    }
+    const commit = await this.git([
+      '-c',
+      `user.name=${this.author.name}`,
+      '-c',
+      `user.email=${this.author.email}`,
+      'commit',
+      '-m',
+      `${this.commitMessage}: ${what}`,
+      '--',
+      rel,
+    ]);
+    if (commit.code === 0) return;
+    const text = `${commit.stdout}\n${commit.stderr}`;
+    if (/nothing to commit|no changes added/i.test(text)) return;
+    throw this.gitFailure(`提交 ${rel}`, text);
+  }
+
+  /** 推送（关闭远端时跳过）。 */
+  private async push(): Promise<void> {
+    if (this.remote === '') return;
+    if (this.branch === undefined) {
+      throw new SyncTransportError('尚未通过 connect() 解析分支，拒绝推送', {
+        kind: 'config',
+        retryable: false,
+        code: 'git-branch-unknown',
+      });
+    }
+    const res = await this.git(['push', this.remote, `HEAD:${this.branch}`]);
+    if (res.code !== 0) throw this.gitFailure('推送', res.stderr);
+  }
+
+  /** 执行 git（网络子命令自动加低速上限）；非 0 退出抛出分类后的错误。 */
+  private async git(args: string[]): Promise<{ stdout: string; stderr: string; code: number }> {
+    this.throwIfAborted();
+    const isNetwork = args.some((a) => NETWORK_COMMANDS.has(a));
+    // 网络子命令恒带低速上限（v1 同口径）并关闭进度输出（非终端环境下进度条会污染 stderr）
+    const finalArgs = isNetwork ? [...GIT_LOW_SPEED_ARGS, ...args, '--no-progress'] : args;
+    const result = await this.exec('git', finalArgs, {
+      cwd: this.workdir,
+      timeoutMs: this.timeoutMs,
+      // 非交互：不让 git 在无终端环境下卡在凭据提示上（v1 同口径）
+      env: { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+    });
+    if (result.code !== 0 && isNetwork) {
+      const classified = classifyNetworkErrorText(result.stderr);
+      if (classified.kind !== 'unknown') {
+        throw new SyncTransportError(`git ${args[0] ?? ''} 失败：${firstLine(result.stderr)}`, {
+          kind: classified.kind,
+          retryable: classified.retryable,
+        });
+      }
+    }
+    return result;
+  }
+
+  /** 执行 git 并容忍失败（用于探测类命令）。 */
+  private async tryGit(args: string[]): Promise<{ stdout: string; stderr: string; code: number } | undefined> {
+    try {
+      const res = await this.git(args);
+      return res.code === 0 ? res : undefined;
+    } catch (err) {
+      if (isSyncTransportError(err) && err.kind === 'timeout') throw err;
+      return undefined;
+    }
+  }
+
+  /** git 非 0 退出 → 分类错误。 */
+  private gitFailure(what: string, stderr: string): SyncTransportError {
+    const classified = classifyNetworkErrorText(stderr);
+    const kind = classified.kind === 'unknown' ? 'protocol' : classified.kind;
+    return new SyncTransportError(`provider ${this.id} ${what}失败：${firstLine(stderr)}`, {
+      kind,
+      retryable: classified.retryable,
+    });
+  }
+
+  /** 文件系统失败 → 分类错误。 */
+  private fsFailure(what: string, err: unknown): SyncTransportError {
+    return new SyncTransportError(`provider ${this.id} ${what}失败：${describeError(err)}`, {
+      kind: 'protocol',
+      retryable: false,
+      cause: err,
+    });
+  }
+
+  /** 取消检查。 */
+  private throwIfAborted(): void {
+    if (this.signal?.aborted === true) {
+      throw new SyncTransportError('provider 操作已取消', {
+        kind: 'timeout',
+        retryable: false,
+        code: 'provider-aborted',
+      });
+    }
+  }
+}
+
+/** 路径形态：存在 / 不存在 / 读不出。 */
+/**
+ * 路径形态。
+ *
+ * `file` 与 `absent` 必须分开：那里本该是目录，却是个文件 ⇒ 不是「从未同步过」，
+ * 而是布局损坏，按 `corrupt` 报（R-03：读不出 ≠ 空，更不等于没同步过）。
+ */
+async function pathKind(abs: string): Promise<'present' | 'absent' | 'file' | 'error'> {
+  try {
+    const info = await stat(abs);
+    return info.isDirectory() ? 'present' : 'file';
+  } catch (err) {
+    return isEnoent(err) ? 'absent' : 'error';
+  }
+}
+
+/** 是否 ENOENT。 */
+function isEnoent(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'ENOENT';
+}
+
+/** 归一相对目录（去前后斜杠、统一分隔符）。 */
+function normalizeRelDir(raw: string): string {
+  const cleaned = raw.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
+  return cleaned === '' ? GIT_DEFAULT_OBJECTS_ROOT : cleaned;
+}
+
+/** 只取首行，避免把多行 stderr 灌进错误文案。 */
+function firstLine(text: string): string {
+  const line = text.split('\n').find((l) => l.trim() !== '');
+  return line === undefined ? '(无输出)' : line.trim();
+}
+
+/** 错误文案归一。 */
+function describeError(err: unknown): string {
+  if (isSyncTransportError(err)) return `${err.message}（${err.kind}）`;
+  return err instanceof Error ? err.message : String(err);
+}

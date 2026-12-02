@@ -1,0 +1,387 @@
+/**
+ * WebDAV provider（WS-C）。
+ *
+ * 与 v1 的关系：`src/sync/webdav-transport.ts` 是**快照级**（list/upload/download/delete 一次
+ * 搬整包），没有对象级语义，也没有条件写 / 版本读取；本文件因此按对象级协议重写，
+ * 但复用了 v1 的三样东西：统一错误类与 HTTP 状态分类（`transport.ts`）、底层请求原语
+ * （`utils/proxy.ts` 的 `requestOnce`，v1 通道的 `defaultRequest` 未导出）、以及「缺省
+ * 120s 超时」口径。
+ *
+ * 能力口径（必须与实现一一对应）：
+ *  - list / read / write / delete：PROPFIND / GET / PUT / DELETE；
+ *  - conditional-write：`If-Match` / `If-None-Match: *`（RFC 4918 + RFC 7232，WebDAV 服务端普遍支持）；
+ *  - object-version：`getetag`（PROPFIND 拿）+ HEAD 的 `ETag`；
+ *  - **不声明** encryption / atomic-batch / range-read / resumable（本文件没有对应实现，虚报即假成功）。
+ */
+import type {
+  ContentHash,
+  IntegrityVerdict,
+  ProviderCapability,
+  ProviderKind,
+  ProviderProbeResult,
+  RemoteObjectRef,
+  SyncProvider,
+} from '../contracts.ts';
+import { hashBytes } from '../core/handlers/conflict.ts';
+import { SyncTransportError, isSyncTransportError } from '../../transport.ts';
+import { BaseHttpProvider } from './base-http-provider.ts';
+import type { BaseHttpProviderOptions } from './base-http-provider.ts';
+import {
+  objectListCorrupt,
+  objectListMissing,
+  providerConflict,
+  unsupportedCapability,
+} from './errors.ts';
+import {
+  encodeKeyPath,
+  encodeText,
+  headerValue,
+  httpFailure,
+  isSuccessStatus,
+  quoteEtag,
+} from './http.ts';
+import { listOk, isDefiniteMissingStatus } from './listing.ts';
+import type { DetailedListing, ObjectListOutcome } from './listing.ts';
+import { parseDavResponses, stripEtagQuotes } from './xml.ts';
+
+/** 凭据读取口（v1 口径：只回读密码值，不回写、不落盘）。 */
+export interface WebDavCredentials {
+  getPassword(): Promise<string | undefined>;
+}
+
+/** 构造选项。 */
+export interface WebDavProviderOptions extends Omit<BaseHttpProviderOptions, 'id'> {
+  /** 基地址（同步根集合），例如 https://dav.example.com/dsh/ */
+  baseUrl: string;
+  /** Basic 认证用户名 */
+  username?: string;
+  /** Basic 认证密码来源 */
+  credentials?: WebDavCredentials;
+  /** 实例标识缺省值：webdav:<baseUrl> */
+  id?: string;
+}
+
+const CAPABILITIES: readonly ProviderCapability[] = [
+  'list',
+  'read',
+  'write',
+  'delete',
+  'conditional-write',
+  'object-version',
+];
+
+/** PROPFIND 请求体：只要目录标记、大小与 ETag，避免服务端返回无关属性。 */
+const PROPFIND_BODY = encodeText(
+  '<?xml version="1.0" encoding="utf-8"?>'
+    + '<d:propfind xmlns:d="DAV:"><d:prop>'
+    + '<d:resourcetype/><d:getcontentlength/><d:getetag/>'
+    + '</d:prop></d:propfind>',
+);
+
+/** WebDAV provider。 */
+export class WebDavProvider extends BaseHttpProvider implements SyncProvider, DetailedListing {
+  readonly kind: ProviderKind = 'webdav';
+  private readonly baseUrl: string;
+  private readonly username: string | undefined;
+  private readonly credentials: WebDavCredentials | undefined;
+  private password: string | undefined;
+
+  constructor(options: WebDavProviderOptions) {
+    super(CAPABILITIES, { ...options, id: options.id ?? `webdav:${options.baseUrl}` });
+    this.baseUrl = normalizeBaseUrl(options.baseUrl);
+    this.username = options.username;
+    this.credentials = options.credentials;
+  }
+
+  /**
+   * 建立会话：校验基地址、预取凭据。
+   *
+   * 不做网络往返 —— 连通性由 `test()` 负责；`connect()` 只保证后续每个请求都带得上认证头。
+   * 这是刻意的：v1 在 connect 里做 MKCOL 建根，一旦基地址填错就变成「连不上且没提示」。
+   */
+  async connect(): Promise<void> {
+    if (this.username !== undefined && this.credentials !== undefined) {
+      const value = await this.credentials.getPassword();
+      if (value === undefined || value === '') {
+        throw unsupportedCapability(this.id, 'read', 'Basic 认证缺少密码，该通道未配置凭据');
+      }
+      this.password = value;
+    }
+  }
+
+  /** 连通性自检：PROPFIND Depth:0 打根集合。 */
+  async test(): Promise<ProviderProbeResult> {
+    try {
+      const res = await this.req('PROPFIND', this.baseUrl, {
+        headers: { ...this.authHeaders(), Depth: '0', 'Content-Type': 'application/xml; charset=utf-8' },
+        body: PROPFIND_BODY,
+      });
+      if (res.status === 207 || isSuccessStatus(res.status)) {
+        return { ok: true, message: `WebDAV 可用：${this.baseUrl}`, capabilities: this.capabilities };
+      }
+      if (res.status === 401) {
+        return {
+          ok: false,
+          message: 'WebDAV 认证失败（401）',
+          hint: '检查用户名与密码/应用专用密码',
+          capabilities: this.capabilities,
+        };
+      }
+      if (res.status === 403) {
+        return {
+          ok: false,
+          message: 'WebDAV 无权访问该集合（403）',
+          hint: '确认该账号对同步根目录有读写权限',
+          capabilities: this.capabilities,
+        };
+      }
+      return {
+        ok: false,
+        message: `WebDAV 自检失败：HTTP ${res.status}`,
+        capabilities: this.capabilities,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message: `WebDAV 自检失败：${describeError(err)}`,
+        capabilities: this.capabilities,
+      };
+    }
+  }
+
+  /** 三态列表：missing 只在 404/410 时给出；解析不出结构必须报 corrupt。 */
+  async listDetailed(prefix: string): Promise<ObjectListOutcome> {
+    const url = this.collectionUrl(prefix);
+    const res = await this.req('PROPFIND', url, {
+      headers: {
+        ...this.authHeaders(),
+        Depth: '1',
+        'Content-Type': 'application/xml; charset=utf-8',
+      },
+      body: PROPFIND_BODY,
+    });
+
+    if (isDefiniteMissingStatus(res.status)) return { kind: 'missing' };
+    if (res.status !== 207 && !isSuccessStatus(res.status)) {
+      throw httpFailure(this.id, `列目录 ${prefix === '' ? '<root>' : prefix}`, res);
+    }
+
+    const text = new TextDecoder('utf-8').decode(res.body);
+    const entries = parseDavResponses(text);
+    if (entries === undefined) {
+      return {
+        kind: 'corrupt',
+        reason: 'malformed-multistatus',
+        detail: `PROPFIND 响应里没有可解析的 <response>（HTTP ${res.status}）`,
+      };
+    }
+
+    const selfPath = pathOfUrl(url);
+    const objects: RemoteObjectRef[] = [];
+    for (const entry of entries) {
+      if (entry.isCollection) continue;
+      const key = this.keyOfHref(entry.href);
+      if (key === undefined) continue;
+      // 同目录自身（有些服务端把集合也标成非 collection）不应出现在结果里。
+      if (pathOfHref(entry.href) === selfPath) continue;
+      const ref: RemoteObjectRef = { key };
+      if (entry.contentLength !== undefined) ref.size = entry.contentLength;
+      if (entry.etag !== undefined && entry.etag !== '') ref.version = entry.etag;
+      objects.push(ref);
+    }
+    return listOk(objects);
+  }
+
+  /** 冻结契约入口：missing / corrupt 都抛错，绝不返回 []。 */
+  async list(prefix: string): Promise<RemoteObjectRef[]> {
+    const outcome = await this.listDetailed(prefix);
+    if (outcome.kind === 'ok') return outcome.objects;
+    if (outcome.kind === 'missing') throw objectListMissing(this.id, prefix);
+    throw objectListCorrupt(this.id, prefix, `${outcome.reason}: ${outcome.detail}`);
+  }
+
+  /** 读对象；不存在归 notfound（冻结契约没有三态 read，故用错误类型承载）。 */
+  async read(ref: RemoteObjectRef): Promise<Uint8Array> {
+    const res = await this.req('GET', this.objectUrl(ref.key), {
+      headers: this.authHeaders(),
+    });
+    if (isDefiniteMissingStatus(res.status)) {
+      throw objectMissing(this.id, ref.key);
+    }
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `读取 ${ref.key}`, res);
+    return res.body;
+  }
+
+  /**
+   * 写对象。
+   *
+   * 父集合不存在时先 MKCOL（WebDAV 的硬要求；v1 在 upload 里同样先建目录）。
+   * `ifMatch` → `If-Match`；`ifNoneMatch` → `If-None-Match`（`'*'` = 必须不存在）。
+   */
+  async write(
+    key: string,
+    body: Uint8Array,
+    opts?: { ifMatch?: string; ifNoneMatch?: string },
+  ): Promise<RemoteObjectRef> {
+    await this.ensureParentCollections(key);
+    const headers: Record<string, string> = {
+      ...this.authHeaders(),
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(body.byteLength),
+    };
+    if (opts?.ifMatch !== undefined) headers['If-Match'] = quoteEtag(opts.ifMatch);
+    if (opts?.ifNoneMatch !== undefined) headers['If-None-Match'] = quoteEtag(opts.ifNoneMatch);
+
+    const res = await this.req('PUT', this.objectUrl(key), { headers, body });
+    if (res.status === 412) {
+      throw providerConflict(this.id, key, 'If-Match / If-None-Match 断言失败，远端已被改动');
+    }
+    if (res.status === 409 || res.status === 423) {
+      throw providerConflict(this.id, key, `服务端拒绝写入（HTTP ${res.status}）`);
+    }
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `写入 ${key}`, res);
+
+    const ref: RemoteObjectRef = { key, size: body.byteLength };
+    const etag = headerValue(res.headers, 'etag');
+    if (etag !== undefined && etag !== '') ref.version = stripEtagQuotes(etag);
+    return ref;
+  }
+
+  /** 删对象；404 视为已删（幂等）。带 `ifMatch` 时用 `If-Match` 真做条件删。 */
+  async remove(key: string, opts?: { ifMatch?: string }): Promise<void> {
+    const headers: Record<string, string> = { ...this.authHeaders() };
+    if (opts?.ifMatch !== undefined) headers['If-Match'] = quoteEtag(opts.ifMatch);
+    const res = await this.req('DELETE', this.objectUrl(key), { headers });
+    if (res.status === 412) {
+      throw providerConflict(this.id, key, 'If-Match 断言失败，远端已被改动');
+    }
+    if (isDefiniteMissingStatus(res.status)) return;
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `删除 ${key}`, res);
+  }
+
+  /** 版本 = ETag（裸值）。404 / 无 ETag 一律 undefined（「不知道」，不编造）。 */
+  async getVersion(key: string): Promise<string | undefined> {
+    const res = await this.req('HEAD', this.objectUrl(key), { headers: this.authHeaders() });
+    if (isDefiniteMissingStatus(res.status)) return undefined;
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `读取 ${key} 版本`, res);
+    const etag = headerValue(res.headers, 'etag');
+    if (etag === undefined) return undefined;
+    const bare = stripEtagQuotes(etag);
+    return bare === '' ? undefined : bare;
+  }
+
+  /**
+   * 端到端复核（R-02）：hash 对**存储字节**算，不看内容语义 ⇒ 加密对象同样成立。
+   * 通道没有 read 能力时如实返回 'unsupported'，不猜。
+   */
+  async checkIntegrity(ref: RemoteObjectRef, expected: ContentHash): Promise<IntegrityVerdict> {
+    if (!this.capabilities.has('read')) return 'unsupported';
+    let bytes: Uint8Array;
+    try {
+      bytes = await this.read(ref);
+    } catch (err) {
+      if (isSyncTransportError(err) && err.kind === 'notfound') return 'missing';
+      throw err;
+    }
+    return hashBytes(bytes) === expected ? 'ok' : 'mismatch';
+  }
+
+  /** Basic 认证头（用户名缺省则不认证，交给服务端判 401）。 */
+  private authHeaders(): Record<string, string> {
+    if (this.username === undefined || this.password === undefined) return {};
+    const raw = `${this.username}:${this.password}`;
+    return { Authorization: `Basic ${Buffer.from(raw, 'utf8').toString('base64')}` };
+  }
+
+  /** 对象 URL。 */
+  private objectUrl(key: string): string {
+    const path = encodeKeyPath(key);
+    return path === '' ? this.baseUrl : `${this.baseUrl}${path}`;
+  }
+
+  /** 集合 URL（始终带尾斜杠，否则部分服务端 301）。 */
+  private collectionUrl(prefix: string): string {
+    const path = encodeKeyPath(prefix);
+    if (path === '') return this.baseUrl;
+    return `${this.baseUrl}${path}/`;
+  }
+
+  /** 逐级 MKCOL（已存在时服务端回 405/301，忽略）。 */
+  private async ensureParentCollections(key: string): Promise<void> {
+    const segments = key.split('/').filter((s) => s !== '');
+    if (segments.length <= 1) return;
+    let prefix = '';
+    for (const segment of segments.slice(0, -1)) {
+      prefix = prefix === '' ? segment : `${prefix}/${segment}`;
+      const res = await this.req('MKCOL', `${this.baseUrl}${encodeKeyPath(prefix)}/`, {
+        headers: this.authHeaders(),
+      });
+      if (isSuccessStatus(res.status)) continue;
+      // 405 = 已存在；301/302 = 已存在且服务端要求尾斜杠；409 = 父级刚被别人建好。
+      if (res.status === 405 || res.status === 301 || res.status === 302 || res.status === 409) continue;
+      throw httpFailure(this.id, `创建集合 ${prefix}`, res);
+    }
+  }
+
+  /** href → 逻辑 key：必须是本 provider 基地址之下的路径，否则不属于本命名空间。 */
+  private keyOfHref(href: string): string | undefined {
+    const path = pathOfHref(href);
+    if (path === undefined) return undefined;
+    const basePath = pathOfUrl(this.baseUrl);
+    if (!path.startsWith(basePath)) return undefined;
+    const rest = path.slice(basePath.length);
+    if (rest === '') return undefined;
+    try {
+      return rest
+        .split('/')
+        .filter((seg) => seg !== '')
+        .map((seg) => decodeURIComponent(seg))
+        .join('/');
+    } catch {
+      // 百分号编码坏掉：交给上层当 corrupt 处理更安全，这里返回 undefined 会静默丢对象。
+      throw objectListCorrupt(this.id, basePath, `href 百分号编码无法解码：${href}`);
+    }
+  }
+}
+
+/** href / url → 仅路径（去 query / fragment）。 */
+function pathOfHref(href: string): string {
+  try {
+    return new URL(href, 'http://placeholder.invalid').pathname;
+  } catch {
+    return href.split('?')[0]?.split('#')[0] ?? '';
+  }
+}
+
+/** 绝对 URL → 路径。 */
+function pathOfUrl(url: string): string {
+  return pathOfHref(url);
+}
+
+/** 基地址归一：必须 http(s)、必须以 '/' 结尾、去掉 query/fragment。 */
+function normalizeBaseUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed === '') {
+    throw new Error('WebDAV 基地址不能为空');
+  }
+  const parsed = new URL(trimmed);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`WebDAV 基地址必须是 http(s)：${raw}`);
+  }
+  const path = parsed.pathname.endsWith('/') ? parsed.pathname : `${parsed.pathname}/`;
+  return `${parsed.origin}${path}`;
+}
+
+/** 对象不存在（复用 notfound 分类，不新造 kind）。 */
+function objectMissing(providerId: string, key: string): SyncTransportError {
+  return new SyncTransportError(`provider ${providerId} 对象不存在：${key}`, {
+    kind: 'notfound',
+    retryable: false,
+  });
+}
+
+/** 错误文案归一（不吞 cause 类型）。 */
+function describeError(err: unknown): string {
+  if (isSyncTransportError(err)) return `${err.message}（${err.kind}）`;
+  return err instanceof Error ? err.message : String(err);
+}

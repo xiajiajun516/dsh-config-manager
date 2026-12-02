@@ -1,0 +1,283 @@
+/**
+ * 条件写与镜像降级（R-06）。
+ *
+ * R-06 的成因：不同通道的「条件写」方言并不等价（S3 家族里 OSS 只有
+ * `x-oss-forbid-overwrite`＝只能表达「不许覆盖」，表达不了「必须匹配某个版本」）。
+ * 如果能力集一律声明 `conditional-write`，协调层就会以为并发被保护了，而实际上
+ * 写是盲写 —— 这就是「假成功」窗口。
+ *
+ * 本文件的三个不变量：
+ *   1. 声明了 `conditional-write` 才走 CAS；没声明**绝不**假装保护并发；
+ *   2. 无条件写通道一律降级成「单写者 + 版本复核」，写前校验 expectedCurrentHash、
+ *      写后复核远端内容；复核发现被改就抛 conflict（**事后一定能发现**，不是必保成功）；
+ *   3. 降级必须带 `notice`，由调用方原样展示给用户 —— 措辞不许弱化。
+ */
+import type {
+  ContentHash,
+  ProviderCapability,
+  RemoteObjectRef,
+  SyncProvider,
+} from '../contracts.ts';
+import { hashBytes } from '../core/handlers/conflict.ts';
+import { isSyncTransportError } from '../../transport.ts';
+import {
+  assertCapability,
+  isUnsupportedCapability,
+  providerConflict,
+  unsupportedCapability,
+} from './errors.ts';
+
+/** 期望的远端当前状态：要么是某个确定内容，要么「必须不存在」。 */
+export type ExpectedCurrent =
+  | { kind: 'hash'; hash: ContentHash }
+  | { kind: 'absent' };
+
+/** 单写者 + 版本复核的降级口径（唯一一种降级，避免出现多种「半保护」）。 */
+export const DEGRADED_WRITE_MODE = 'single-writer-recheck';
+
+/** 降级提示文案：必须承认「不能防止并发写」，只承诺「事后能发现」。 */
+export const DEGRADED_WRITE_NOTICE =
+  '该通道没有对象级条件写，已降级为「单写者 + 写后复核」：写入前会核对远端内容，写入后会再读一次比对；'
+  + '并发写只能在事后被发现，无法保证不覆盖。请确保同一时间只有一个同步端写这个通道。';
+
+/** 条件写的落地策略。 */
+export type MirrorWriteStrategy =
+  | { kind: 'conditional'; capability: 'conditional-write'; notice: null }
+  | {
+      kind: 'degraded';
+      capability: null;
+      mode: typeof DEGRADED_WRITE_MODE;
+      reason: 'no-conditional-write';
+      notice: string;
+    };
+
+/** 判定策略：只看能力集，不看通道类型（能力集才是唯一权威）。 */
+export function resolveMirrorWriteStrategy(
+  capabilities: ReadonlySet<string>,
+): MirrorWriteStrategy {
+  if (capabilities.has('conditional-write')) {
+    return { kind: 'conditional', capability: 'conditional-write', notice: null };
+  }
+  return {
+    kind: 'degraded',
+    capability: null,
+    mode: DEGRADED_WRITE_MODE,
+    reason: 'no-conditional-write',
+    notice: DEGRADED_WRITE_NOTICE,
+  };
+}
+
+/** 受保护写入的结果。 */
+export interface GuardedWriteResult {
+  ref: RemoteObjectRef;
+  /** conditional = 真的用了 CAS；recheck = 降级路径 */
+  guard: 'conditional' | 'recheck';
+  /** 是否走了降级路径（调用方必须据此提示用户） */
+  degraded: boolean;
+  /** 降级时必填，非降级为 undefined */
+  notice: string | undefined;
+}
+
+/** 受保护删除的结果。 */
+export interface GuardedRemoveResult {
+  guard: 'conditional' | 'recheck';
+  degraded: boolean;
+  notice: string | undefined;
+}
+
+/** 读取远端当前对象：区分「确证不存在」与「读失败」。 */
+async function readCurrent(
+  provider: SyncProvider,
+  key: string,
+): Promise<{ kind: 'present'; bytes: Uint8Array } | { kind: 'missing' }> {
+  try {
+    const bytes = await provider.read({ key });
+    return { kind: 'present', bytes };
+  } catch (err) {
+    if (isSyncTransportError(err) && err.kind === 'notfound') return { kind: 'missing' };
+    throw err;
+  }
+}
+
+/** 校验远端当前内容与期望一致；不一致直接冲突（不写、不删）。 */
+async function assertExpectedCurrent(
+  provider: SyncProvider,
+  key: string,
+  expected: ExpectedCurrent,
+): Promise<void> {
+  const current = await readCurrent(provider, key);
+  if (expected.kind === 'absent') {
+    if (current.kind === 'present') {
+      throw providerConflict(
+        provider.id,
+        key,
+        `期望远端不存在（本地视为新建），实际已存在 ${hashBytes(current.bytes)}`,
+      );
+    }
+    return;
+  }
+  if (current.kind === 'missing') {
+    throw providerConflict(
+      provider.id,
+      key,
+      `期望远端内容 ${expected.hash}，实际对象不存在`,
+    );
+  }
+  const actual = hashBytes(current.bytes);
+  if (actual !== expected.hash) {
+    throw providerConflict(provider.id, key, `期望远端内容 ${expected.hash}，实际 ${actual}`);
+  }
+}
+
+/** 取版本令牌；能力集没有 object-version 时返回 undefined（不是错误）。 */
+async function versionOf(provider: SyncProvider, key: string): Promise<string | undefined> {
+  if (!provider.capabilities.has('object-version')) return undefined;
+  try {
+    return await provider.getVersion(key);
+  } catch (err) {
+    // 对象不存在（例如 expected=absent 的首次写）→ 没有版本，正常。
+    if (isSyncTransportError(err) && err.kind === 'notfound') return undefined;
+    throw err;
+  }
+}
+
+/** 降级路径的写后复核：远端必须等于刚写的字节，否则说明被别人覆盖。 */
+async function recheckAfterWrite(
+  provider: SyncProvider,
+  key: string,
+  body: Uint8Array,
+): Promise<void> {
+  const after = await readCurrent(provider, key);
+  if (after.kind === 'missing') {
+    throw providerConflict(provider.id, key, '写入后复核发现对象不存在（可能被并发删除）');
+  }
+  const expectedHash = hashBytes(body);
+  const actualHash = hashBytes(after.bytes);
+  if (actualHash !== expectedHash) {
+    throw providerConflict(
+      provider.id,
+      key,
+      `写入后复核发现内容被并发改写：期望 ${expectedHash}，实际 ${actualHash}`,
+    );
+  }
+}
+
+/**
+ * 受保护写入。
+ *
+ * expected 是**调用方对远端当前状态的断言**，不是「本地内容」：
+ *  - `{kind:'hash'}`：远端必须是这份内容（CAS 的语义源头）；
+ *  - `{kind:'absent'}`：远端必须不存在（新建）。
+ *
+ * 声明了 `conditional-write` 但服务端不返回版本令牌时，也走降级路径并在 notice 里
+ * 说明「服务端未返回版本令牌」，不谎称 CAS 成功。
+ */
+export async function writeGuarded(
+  provider: SyncProvider,
+  key: string,
+  body: Uint8Array,
+  expected: ExpectedCurrent,
+): Promise<GuardedWriteResult> {
+  assertCapability(provider, 'write');
+  const strategy = resolveMirrorWriteStrategy(provider.capabilities);
+
+  if (strategy.kind === 'conditional') {
+    await assertExpectedCurrent(provider, key, expected);
+    // 期望「不存在」时不需要版本令牌：`If-None-Match: *` 本身就是完整的 CAS 断言。
+    if (expected.kind === 'absent') {
+      const ref = await provider.write(key, body, { ifNoneMatch: '*' });
+      return { ref, guard: 'conditional', degraded: false, notice: undefined };
+    }
+    const version = await versionOf(provider, key);
+    if (version !== undefined) {
+      const ref = await provider.write(key, body, { ifMatch: version });
+      return { ref, guard: 'conditional', degraded: false, notice: undefined };
+    }
+    // 能力声明了条件写，但拿不到版本令牌：降级，且必须说清原因。
+    const ref = await provider.write(key, body);
+    await recheckAfterWrite(provider, key, body);
+    return {
+      ref,
+      guard: 'recheck',
+      degraded: true,
+      notice: `${DEGRADED_WRITE_NOTICE}（本次原因：通道未返回版本令牌，无法执行条件写）`,
+    };
+  }
+
+  await assertExpectedCurrent(provider, key, expected);
+  const ref = await provider.write(key, body);
+  await recheckAfterWrite(provider, key, body);
+  return { ref, guard: 'recheck', degraded: true, notice: strategy.notice };
+}
+
+/**
+ * 受保护删除。
+ *
+ * 与写同一套语义：能 CAS 就 CAS（`ifMatch` 版本）；不能就先核对内容再删，
+ * 删完确认确实不在了。**不允许**「带着 ifMatch 却在通道里被静默忽略」——
+ * 那等于无条件删除，是数据丢失级假成功。
+ */
+export async function removeGuarded(
+  provider: SyncProvider,
+  key: string,
+  expected: ExpectedCurrent,
+): Promise<GuardedRemoveResult> {
+  assertCapability(provider, 'delete');
+  await assertExpectedCurrent(provider, key, expected);
+  const strategy = resolveMirrorWriteStrategy(provider.capabilities);
+
+  if (strategy.kind === 'conditional') {
+    const version = await versionOf(provider, key);
+    if (version !== undefined) {
+      await provider.remove(key, { ifMatch: version });
+      return { guard: 'conditional', degraded: false, notice: undefined };
+    }
+  }
+
+  try {
+    await provider.remove(key);
+  } catch (err) {
+    // 通道对条件删的支持是靠 ifMatch 表达的，但我们没传；这里只可能是真实故障。
+    throw err;
+  }
+  const after = await readCurrent(provider, key);
+  if (after.kind === 'present') {
+    throw providerConflict(provider.id, key, '删除后复核发现对象仍然存在（可能被并发重建）');
+  }
+  return {
+    guard: 'recheck',
+    degraded: true,
+    notice:
+      '该通道没有对象级条件删，已降级为「删前核对 + 删后确认」：并发重建只能在事后被发现。',
+  };
+}
+
+/**
+ * 供协调层探测：某个通道的条件写是否被真正支持。
+ *
+ * 与 `resolveMirrorWriteStrategy` 的区别：这里把「声明了但服务端不给版本令牌」也算进去，
+ * 用于 UI 预先提示，而不是等到写的时候才发现降级。
+ */
+export function conditionalWriteSupported(provider: SyncProvider): boolean {
+  if (!provider.capabilities.has('conditional-write')) return false;
+  if (!provider.capabilities.has('object-version')) return false;
+  return true;
+}
+
+/**
+ * 明确拒绝「引用未声明能力」的辅助：给协调层在调用前自检用。
+ *
+ * 存在的理由：`assertCapability` 是方法内部的兜底；协调层若能在调度阶段就判掉，
+ * 就不必等到网络往返之后才失败。
+ */
+export function requireCapability(
+  provider: SyncProvider,
+  capability: ProviderCapability,
+): void {
+  if (!provider.capabilities.has(capability)) {
+    throw unsupportedCapability(provider.id, capability);
+  }
+}
+
+/** 判定错误是否为「该能力未实现」（转给 UI 用中性提示）。 */
+export { isUnsupportedCapability };
