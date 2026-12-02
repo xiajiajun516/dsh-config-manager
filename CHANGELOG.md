@@ -36,6 +36,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   A plugin's data-directory declaration can now describe its real layout: child directories under a parent (carved out of the parent's backup, each file belonging to exactly one area), a position read from the plugin's own config file, and `**` to exclude a whole subtree; data outside your home directory (another drive, an external disk) can be declared too, but only with an explicit opt-in, and system directories are never touched.
 - 同步页底部多了一个默认收起的「Sync 2.0（实验）」区块：展开能看到任务进度、整体概览与设备状态，读不出的那一块会自己说明原因，不会显示成 0 或空表；排队中的同步任务可以直接在卡片上取消或暂停，点一下先确认再发。
   The sync page gains a collapsed "Sync 2.0 (experimental)" section: expand it to see task progress, an overview and device status; whatever it cannot read says so on its own card instead of showing a zero or an empty table. Queued sync tasks can be cancelled or paused right on the card, after one confirmation.
+- Sync 2.0 的单个同步对象上限是 64 MiB：超出的文件不会被硬塞进内存，而是立刻报错并写明超了多少——一个超大附件不会再把整个后台拖到内存耗尽。
+  Sync 2.0 caps a single synced object at 64 MiB: anything larger is refused right away with the actual size rather than being loaded into memory, so one oversized attachment can no longer drag the whole backend into running out of memory.
 
 ### 🔧 变更 · Changed
 
