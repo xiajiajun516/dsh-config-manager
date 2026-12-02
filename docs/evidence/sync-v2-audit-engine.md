@@ -242,6 +242,30 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 
 ---
 
+### 3.1 R-01…R-14 在 v2 的落地对照（阶段 5 验收口径）
+
+本表回答「每条风险在 v2 究竟有没有拦截、有没有带编号的用例」，是计划 §10 之外的**第二条验收线**。
+计数口径：`grep -rn "R-NN" src/sync/v2/ --include=*.ts` 排除自身测试后的实现提及数 / 含 `*.test.ts` 与 `tests/` 的用例提及数。**用例数不是质量证明**，只证明「这条风险在 v2 里被点名覆盖过」；判定看落点是否真拦得住。
+
+| R | 拦截实现（主落点） | 用例 | 判定 |
+| --- | --- | --- | --- |
+| R-01 远端骤降无拦截 | `coordinator/safety-gate.ts` 三类门：remote-vanished / remote-objects-collapsed（阈值 >30%）/ remote-sections-collapsed；拒绝即 `conflict` 且**执行器零调用** | 10 / 36 | 覆盖 |
+| R-02 加密通道内容不可见 | `coordinator/safety-gate.ts` encrypted-sections-empty / encrypted-section-not-marked / mismatch / missing / **unsupported 一律拒绝**；`security/integrity.ts` 密文 hash + 解密双校验 | 29 / 57 | 覆盖 |
+| R-03 manifest 损坏 = 快照静默消失 | `model/manifest.ts` `readManifestV2` 三态 ok/missing/corrupt，损坏判定**先于**缺失；`providers/errors.ts` 目录确认不存在 ≠ 空 | 20 / 56 | 覆盖 |
+| R-04 分区级裁决吞叶级 | `core/merge.ts` `mergeFileSet` 逐路径独立裁决；`engine/sources.ts` 任一侧给不出「有/无 + hash」即报未知，不并进「没差异」 | 6 / 16 | 覆盖 |
+| R-05 基线语义 ≠ 共同祖先 | `migrate/plan.ts` `baseline.provenance='v1-local-push'` + `generation:null`；`model/manifest.ts` 代际一一对应约束 | 4 / 12 | 覆盖 |
+| R-06 条件写方言差异 | `providers/*` 能力声明（git 明确不做条件写，不谎报）+ `providers/write-guard.ts` | 10 / 24 | 覆盖 |
+| R-07 祖先副本丢失四路径 | `core/merge.ts:153` 两侧都新增且不同 → **显式报冲突，绝不做两方合并**；`:8` 明令禁止 handler 「顺手猜一个」 | 4 / 11 | 覆盖 |
+| R-08 部分成功边界靠自觉 | `coordinator/sync-group.ts` partially_completed 是一等终态；notLanded = 队列 − landed，baseline 只含 landed | 4 / 10 | 覆盖 |
+| R-09 blob 仓 GC 引用集不全 | **v2 不做 blob GC**（见下）＋ `contracts.ts:61` `ManifestV2.objects` 让引用集不依赖本地工作副本 | 0 / 3 | 覆盖（口径见下） |
+| R-10 重启即失忆 | `state/task-queue.ts` 追加写 journal（`running → queued` 恢复）；退避计划落盘 | 4 / 9 | 覆盖 |
+| R-11 基线推进到别人的快照 | `model/manifest.ts` generation 与祖先内容一一对应；迁移固定 `generation:1 / parentGeneration:null`，不伪造可继承祖先 | 6 / 9 | 覆盖 |
+| R-12 状态写入只有进程内串行 | `state/task-queue.ts` 单写者 + 锁回收；`engine/port.ts:142` `runKey` 作幂等锚（同键并发只执行一次） | 5 / 15 | 覆盖 |
+| R-13 墓碑三个失效面 | `model/manifest.ts:509` 墓碑合并、`:590` 软上限 5000（超出分代淘汰，不无限增长） | 7 / 11 | 覆盖 |
+| R-14 历史文件损坏阻断整轮 | `state/task-queue.ts:18`「损坏 ≠ 空」、`:30` 一条旧记录不该让整条队列打不开 | 3 / 5 | 覆盖 |
+
+**R-09 的口径必须写清，否则容易被读成「漏了一条」**：v1 的病根是 `gcBlobStore` 只枚举本地能读到的 `.blobs.json` 并把结果当**全部**引用集，「目录不存在」不被判成「不可读」而只是「不贡献引用」⇒ 仍被引用但未物化的 blob 被删。v2 的处置是**两条一起**：① 引用集搬进 `ManifestV2.objects`（`contracts.ts:61`），不再来自扫目录；② **不实现 GC**，于是「引用集不全就删」的触发路径不存在。守卫在 `tests/sync-v2-r09-no-blob-gc.test.ts`（3 用例）：v2 源码出现任何 GC 入口即失败，强制先解决「目录不存在 ≠ 无引用」并补删除面用例；另有一条自检防守卫写空。**将来谁要加 GC，这条测试就是闸门。**
+
 ## 4 v1 可复用清单
 
 ### 4.1 直接复用（零改动，签名照搬）
