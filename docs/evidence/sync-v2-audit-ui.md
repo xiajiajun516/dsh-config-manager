@@ -45,13 +45,13 @@
 | # | 能力项 | 判定 | 现在长什么样（组件 + 渲染点） | 缺什么 |
 | --- | --- | --- | --- | --- |
 | 1 | Dashboard（全局/本地/远程状态、最后同步、当前版本、待同步数、上传/下载/冲突数、活跃设备、多 Provider 状态） | **无** | 全部状态都碎在**每张通道卡内部**：`SyncChannelEntryCard.tsx:115-142` 每通道若干徽章（已配置/令牌已存/密码已存/工作副本状态/自动同步；自动同步视角由 `channelAutosyncBadgeView` 在 `:67` 算好，`:142` 渲染），`:106-112` 才有一个时间戳；页级只有标题（`SyncPanel.tsx:1346`） | 页级没有任何汇总块；`SyncStatusResponse`（`src/client/sync/sync-api.ts:94-156`）里**根本没有**上传/下载/冲突计数、设备表、版本号字段。要出 Dashboard 必须先有数据面（§3.3） |
-| 2 | 本地 vs 远程**文件级**差异视图 | **无** | `api.pull()`（`sync-api.ts:1053`）没有任何 UI 调用方；`api.download()`（`:1063`）/`api.deleteSnapshot()`（`:1073`）/`api.applyMerge()`（`:1223`）同样零 UI 调用方（grep `api\.(pull|download|deleteSnapshot|applyMerge)` 在 `src/client/sync/**` 仅命中测试） | 差异渲染原语存在但没接进来：`src/client/common/DiffTable.tsx:66` 只被 `src/client/library/RestorePlanView.tsx:129` 与 `src/client/recovery/RollbackDiffPane.tsx:73` 使用。且 2026-11-30 同步侧**主动删掉了**差异渲染点（`src/client/common/plan-text-redaction.test.ts:211-214`） |
+| 2 | 本地 vs 远程**文件级**差异视图 | **无** | `api.pull()`（`sync-api.ts:1053`）没有任何 UI 调用方；`api.download()`（`:1063`）/`api.deleteSnapshot()`（`:1073`）/`api.applyMerge()`（`:1223`）同样零 UI 调用方（grep `api\.(pull\|download\|deleteSnapshot\|applyMerge)` 在 `src/client/sync/**` 仅命中测试） | 差异渲染原语存在但没接进来：`src/client/common/DiffTable.tsx:66` 只被 `src/client/library/RestorePlanView.tsx:129` 与 `src/client/recovery/RollbackDiffPane.tsx:73` 使用。且 2026-11-30 同步侧**主动删掉了**差异渲染点（`src/client/common/plan-text-redaction.test.ts:211-214`） |
 | 3 | 真实进度面板（任务/阶段/当前文件/已处理总数/速度/ETA/实时日志） | **无** | 只有一个不确定进度条：`src/client/sync/SyncActivityBar.tsx:22-26`，文案二选一 `syncflow.checkingRemote` / `syncflow.syncing`（`:26`）。阶段来自**本地状态** `SyncPanel.tsx:344` `useState<'preview' \| 'sync' \| null>`，由 `:1076` 的 busy 注释推着走 | 没有任务 id、阶段枚举、当前文件、done/total、速度、ETA；没有 `/sync` 进度端点（§3.2）。计划 §11 R2（`:336`）明确「禁止 UI 自算进度」——现存的 `syncPhase` 就是自算 |
 | 4 | 冲突中心（三方差异 / 字段级 / 行级 / 保留双方 / 处理前留安全副本） | **半** | 有**裁决**能力，无**查看**能力：`src/client/sync/SyncConfirmView.tsx:323` `.conflictList`，`:336-377` 按分区分组（danger/unknown 分组标题 `:140-141`），`:381-396` 逐项复选框 + 类型 + 严重度 + 描述（`redact(it.description)` `:396`），`:306-315` 批量「全部保留当前/全部使用远端」 | ① 三方差异无渲染：`conflict.detail`（`sync-api.ts:467-483` 的 `detail`）与 `conflict.diff`（`:486-493`）的渲染点在 2026-11-30 被删除，并被测试钉死不可回归（`sync-confirm-view.test.ts:111` 断言视图不得含 `conflictDetail`）；② 「保留双方」没有语义：`SyncItemAdoption`（`sync-api.ts:513-519`）只有 `useRemote`/`keepLocal`；③ 安全副本只有一个**回滚开关**（`SyncConfirmView.tsx:424`）与事后回滚（`:220` `api.rollback`），不是「处理前自动留副本」的可见承诺 |
 | 5 | 同步历史页 | **半** | 只读两列表：`src/client/sync/SyncLogList.tsx:110-129`（时间列 104px + 明细列），行组件 `OperationRow` `:135-154`、`AutosyncRow` `:160-231`（含 `<details>` 二级明细 `:188-227`）；顶部统计徽章 `:104-109`；投影全在 `src/client/sync/history-model.ts` | 无「恢复到某版本」、无下载/删除快照入口（`api.download`/`deleteSnapshot` 零调用方）；`/sync/history` 响应只有 `{entries}`（`src/routes/sync.ts:747-802`），不支持按快照恢复。注意：**没有 `SyncHistoryView` 组件**，全仓只有 `src/client/sync/SyncHistoryView.test.ts`（1336 B），它测的是 `history-model` 的纯函数 |
 | 6 | 设备管理 | **无** | 设备信息只有一处露面：快照下拉选项文案里带 `deviceLabel`（`SyncPanel.tsx:1298-1304`），来源 `SyncSnapshotLite.deviceName?`/`deviceId?`（`sync-api.ts:430-432`，老快照缺字段，注释要求 UI 不得渲染 undefined） | 无设备列表、无「本机是哪台」、无按设备过滤/清理；`deviceLabelsById`（`src/client/sync/remote-device-view.ts:15`）只有测试调用方；状态面没有设备字段（`sync-api.ts:94-156`） |
 | 7 | 远程存储管理（增删 / 测凭证 / 同步组 / 主备 / 独立状态 / 重试 / 暂停恢复） | **半** | 有：添加通道 `AddChannelCard`（`SyncPanel.tsx:1368`）、通道配置 `ChannelConfigDialog`（`:1370`）、凭证校验 `SyncProbeRow`（`presentation: 'card' \| 'action' \| 'icon'`，`SyncProbeRow.tsx:34-48`；页面里以 icon 形态挂在动作行 `:1316`）、清除通道 `ChannelClearConfirmDialog`（`:1389`）、git 工作副本三条修复（relink/adopt/reclone，`WorkDirCard.tsx:116-131`）、未落地分区重试（`SyncChannelEntryCard.tsx:149-159` `onRetryUnlanded`） | 无「同步组」概念、无主备切换、无 per-provider 独立启停与暂停恢复；每条通道状态是**同一份 status 的切片**（`SyncStatusResponse.transport` `:126` / `lastTransport` `:128` / `autosyncByChannel` `:142` / `syncSelectionByChannel` `:136`），没有「组」这一层 |
-| 8 | 快速操作中心（立即同步 / 暂停 / 恢复 + 高级菜单 7 项） | **半** | 动作散落在卡片里，没有中心：一键同步 + 推送（`SyncPanel.tsx:1263-1278`，等分双按钮 `data-split`，主/次由 `pickSyncPrimary` 决定）、刷新快照（`:1311-1314` 图标按钮）、测试连接（`:1316`）、通道设置（`:1253`）、清除通道（`SyncChannelEntryCard.tsx:207`）、自动同步开关（`AutosyncCard.tsx:147-151`）、取消当前应用（`SyncConfirmView.tsx:211` `api.cancel`） | 无「暂停/恢复同步」；无高级菜单容器；任务书那份「7 项」清单**不在仓库内**（`docs/` 全域 grep `高级菜单|高级模式|普通模式` 仅命中两条历史存档：`docs/archive/2026-10-info-hint-migration.md:52`、`docs/archive/2026-11-28-sync-attachments.md:56`）→ 见 §7 待裁决 |
+| 8 | 快速操作中心（立即同步 / 暂停 / 恢复 + 高级菜单 7 项） | **半** | 动作散落在卡片里，没有中心：一键同步 + 推送（`SyncPanel.tsx:1263-1278`，等分双按钮 `data-split`，主/次由 `pickSyncPrimary` 决定）、刷新快照（`:1311-1314` 图标按钮）、测试连接（`:1316`）、通道设置（`:1253`）、清除通道（`SyncChannelEntryCard.tsx:207`）、自动同步开关（`AutosyncCard.tsx:147-151`）、取消当前应用（`SyncConfirmView.tsx:211` `api.cancel`） | 无「暂停/恢复同步」；无高级菜单容器；任务书那份「7 项」清单**不在仓库内**（`docs/` 全域 grep `高级菜单\|高级模式\|普通模式` 仅命中两条历史存档：`docs/archive/2026-10-info-hint-migration.md:52`、`docs/archive/2026-11-28-sync-attachments.md:56`）→ 见 §7 待裁决 |
 | 9 | 双模式（普通 / 高级） | **无（已被设计移除）** | 类型还在：`export type SyncMode = 'default' \| 'advanced'`（`src/client/sync/sync-view.ts:65`），落盘恒为 `'advanced'`（`sync-view.ts:430-431`，注释 `:364-367`），持久化在 `src/client/run-store.ts:934`（byChannel）与 legacy 迁移 `:1563-1569`；服务端归一 `src/routes/sync.ts:1307` | 界面上**没有任何切换控件**：`DESIGN.md:1040` 写明「`.tabRow` — 当前无调用点：同步页的「默认 / 高级」模式分段已移除（分区恒由用户手动勾选）」；`mode.hint` 仍留在字典（`docs/archive/2026-10-info-hint-migration.md:52`） |
 | 10 | Toast | **有** | 统一宿主：`src/client/ConfigManagerSection.tsx:747` `<ToastViewport t={t} />`；实现 `src/client/common/ToastViewport.tsx:46`，队列上限 `MAX_VISIBLE = 4`（`src/client/common/toast-store.ts:55`）、默认时长 `:47`；同步侧用法：`SyncPanel.tsx:1164-1189`（自动同步改设置的 ok/error）、`SyncConfirmView.tsx:197-234`（导入/回滚部分与完成）；探测 `action` 形态也走 toast（`SyncProbeRow.tsx:17-18` 注释） | 无缺口，但注意 `DESIGN.md` §9 的反模式：一次性成功只许 `toast.ok`，不许再挂持久 Banner |
 
@@ -104,7 +104,7 @@
 | 文件级差异视图 | `previewDiff` 无 UI 调用方，且 2026-11-30 删了差异渲染点（`plan-text-redaction.test.ts:211-214`） | 5 类差异行（计划 §10 A7） |
 | 三方冲突视图 | `conflict.detail/diff` 渲染点被删且被测试钉死（`sync-confirm-view.test.ts:111`） | 字段级/行级三方值 |
 | 设备列表 | 无端点、无视图，只有快照里的两个可选字段 | 设备表 + 最后活跃时间 + 当前设备标记 |
-| 任务列表（队列视图） | 无队列（计划 §3 现状：grep `taskQueue|pendingTasks` 为 0） | `TaskQueue.list()` |
+| 任务列表（队列视图） | 无队列（计划 §3 现状：grep `taskQueue\|pendingTasks` 为 0） | `TaskQueue.list()` |
 
 ---
 
@@ -146,7 +146,7 @@
 
 | UI 用途 | 现成端点 | 实际能给出的字段 | 缺什么 |
 | --- | --- | --- | --- |
-| Dashboard | `/sync/status` `:324` | `SyncStatusResponse`（`sync-api.ts:94-156`）：`configured`、`repoUrl`、`lastSyncAt`（`''`=从未）、`sectionCount`、`transport/lastTransport`、`syncSections/Selection(ByChannel)`、`autosync(ByChannel)`、`pendingMerge{sections,since}`、`workDir{facts|error}`、`credentialConfigured/Writable`、`cloudSavedProviders` | 上传/下载/冲突计数、当前版本号、活跃设备、多 Provider 汇总；`pendingMerge` 注释写明**不含远端快照 id**（`:149`） |
+| Dashboard | `/sync/status` `:324` | `SyncStatusResponse`（`sync-api.ts:94-156`）：`configured`、`repoUrl`、`lastSyncAt`（`''`=从未）、`sectionCount`、`transport/lastTransport`、`syncSections/Selection(ByChannel)`、`autosync(ByChannel)`、`pendingMerge{sections,since}`、`workDir{facts\|error}`、`credentialConfigured/Writable`、`cloudSavedProviders` | 上传/下载/冲突计数、当前版本号、活跃设备、多 Provider 汇总；`pendingMerge` 注释写明**不含远端快照 id**（`:149`） |
 | 进度 | **无** | 只有本地 `syncPhase`（`SyncPanel.tsx:344`） | 任务、阶段、当前文件、done/total、速度、ETA、实时日志流；`/sync` 前缀下没有任何 progress/SSE 端点 |
 | 历史 | `/sync/history` `:747`、`/sync/snapshots-list` `:907` | 历史行 `{id, createdAt, sectionCount, reviewCount, transport}` + autosync 记录（`:793-801`）；快照列表含 `currentSnapshotId`（`sync-api.ts:408`）与 `unreadable[{file,reason}]`（`:415`） | 恢复（`restoreVersion`）、单快照 diff、下载/删除（端点有、UI 无） |
 | 设备 | 无 | 仅快照 `deviceName?`/`deviceId?`（`sync-api.ts:430-432`） | 设备表、在线/离线、最后活跃、按设备清理 |
@@ -318,7 +318,7 @@
 
 ### 7.4 需队长裁决（我不自行决定）
 
-1. **「高级菜单 7 项」清单不在仓库内**：`docs/` 全域 grep `高级菜单|高级模式|普通模式` 只命中两条历史存档（`docs/archive/2026-10-info-hint-migration.md:52`、`docs/archive/2026-11-28-sync-attachments.md:56`），没有任何 7 项定义。→ 要么给原文，要么按仓库现有动作盘点（已列 §1.2 第 8 行）。
+1. **「高级菜单 7 项」清单不在仓库内**：`docs/` 全域 grep `高级菜单\|高级模式\|普通模式` 只命中两条历史存档（`docs/archive/2026-10-info-hint-migration.md:52`、`docs/archive/2026-11-28-sync-attachments.md:56`），没有任何 7 项定义。→ 要么给原文，要么按仓库现有动作盘点（已列 §1.2 第 8 行）。
 2. **「双模式（普通/高级）」与 `DESIGN.md:1040` 冲突**：设计明确记录该分段已移除且当前无调用点，而任务书仍要求该项。类型/落盘/服务端字段都在（§3.4），只缺控件 —— 恢复 UI 还是维持移除，属产品决策。
 3. **`docs/evidence/README.md` 索引需他人补一行**：本文件是本次唯一写入产物，索引文件在我的写作用域之外。
 4. **冲突三方视图要不要推翻 2026-11-30 的删除决定**：现有测试把「渲染 `conflictDetail`」判为回归（`sync-confirm-view.test.ts:111`），恢复它必须同轮改该用例并说明理由。
