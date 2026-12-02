@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { checkPlan, planMigration } from './plan.ts';
 import type { PlanMigrationOptions } from './plan.ts';
+import { readSnapshotFacts } from './v1-snapshots.ts';
 
 const HASH_SKILLS = 'c'.repeat(64);
 const HASH_PRESETS = 'e'.repeat(64);
@@ -400,6 +401,128 @@ test('default home base: file section yields objects, JSON section reports no-ob
     assert.ok(reasons.includes('prompts:no-object-level-hash'), JSON.stringify(reasons));
     assert.ok(!reasons.some((item) => item.endsWith(':home-base-unknown')), JSON.stringify(reasons));
     assert.ok(!reasons.some((item) => item.startsWith('manifest-identity-missing')), JSON.stringify(reasons));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+/* ── 按代际分流：别代快照目录（foreign）不得阻塞整次迁移 ─────────────── */
+
+/** `src/core/backup.ts` 的备份快照形状（顶层键与 v1 同步快照完全不同）。 */
+async function writeBackupSnapshot(dir: string): Promise<void> {
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'manifest.json'), JSON.stringify({
+    schemaVersion: 1,
+    snapshotId: 'backup-1',
+    entryCount: 3,
+    blobHashes: ['a'.repeat(64)],
+    metadataHash: 'b'.repeat(64),
+  }, null, 2), 'utf8');
+}
+
+test('foreign：真备份快照形状 + 裸 uuid 目录名 ⇒ 外来代际，不阻塞', async () => {
+  const root = await makeRoot();
+  try {
+    const syncDir = join(root, 'sync');
+    await writeState(syncDir, {});
+    const v1Dir = join(root, 'snapshots', 'sync-good');
+    await writeSnapshot(v1Dir);
+    const foreignDir = join(root, 'snapshots', '0eb846d0-2eaa-4269-9e82-690f66a0f190');
+    await writeBackupSnapshot(foreignDir);
+
+    const facts = await readSnapshotFacts(foreignDir);
+    assert.equal(facts.status, 'foreign', facts.detail ?? '');
+    assert.equal(facts.sectionIds.length, 0);
+
+    const plan = await planMigration(baseOptions(syncDir, [v1Dir, foreignDir]));
+    assert.equal(plan.status, 'ready', JSON.stringify(plan.blockers));
+    assert.deepEqual(plan.snapshots.map((item) => item.status).sort(), ['foreign', 'ok']);
+    const foreignWarnings = plan.warnings.filter((item) => item.code === 'snapshot-foreign-generation');
+    assert.equal(foreignWarnings.length, 1);
+    assert.ok(foreignWarnings[0]?.detail.includes('not migrated, not deleted'), foreignWarnings[0]?.detail ?? '');
+    assert.ok(!plan.blockers.some((item) => item.reason === 'snapshot-corrupt'), JSON.stringify(plan.blockers));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('foreign 反向自检：同形状但目录名带 sync- 前缀 ⇒ 仍判损坏并阻塞', async () => {
+  const root = await makeRoot();
+  try {
+    const syncDir = join(root, 'sync');
+    await writeState(syncDir, {});
+    const dir = join(root, 'snapshots', 'sync-0eb846d0-2eaa-4269-9e82-690f66a0f190');
+    await writeBackupSnapshot(dir);
+
+    const facts = await readSnapshotFacts(dir);
+    assert.equal(facts.status, 'corrupt', facts.detail ?? '');
+
+    const plan = await planMigration(baseOptions(syncDir, [dir]));
+    assert.equal(plan.status, 'blocked');
+    assert.ok(plan.blockers.some((item) => item.reason === 'snapshot-corrupt'), JSON.stringify(plan.blockers));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('corrupt：manifest.json 坏 JSON 仍报损坏并阻塞（现有行为不许退化）', async () => {
+  const root = await makeRoot();
+  try {
+    const syncDir = join(root, 'sync');
+    await writeState(syncDir, {});
+    const dir = join(root, 'snapshots', 'sync-broken');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'manifest.json'), '{ not json', 'utf8');
+
+    assert.equal((await readSnapshotFacts(dir)).status, 'corrupt');
+    const plan = await planMigration(baseOptions(syncDir, [dir]));
+    assert.equal(plan.status, 'blocked');
+    assert.ok(plan.blockers.some((item) => item.reason === 'snapshot-corrupt'), JSON.stringify(plan.blockers));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('corrupt：身份齐但 sectionHashes 值非字符串仍报损坏并阻塞', async () => {
+  const root = await makeRoot();
+  try {
+    const syncDir = join(root, 'sync');
+    await writeState(syncDir, {});
+    const dir = join(root, 'snapshots', 'sync-bad-hash');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'manifest.json'), JSON.stringify({
+      id: 'snap-x',
+      createdAt: '2026-12-01T08:00:00.000Z',
+      manifest: { schemaVersion: 1, sectionIds: ['skills'] },
+      sectionHashes: { skills: 42 },
+    }), 'utf8');
+
+    assert.equal((await readSnapshotFacts(dir)).status, 'corrupt');
+    const plan = await planMigration(baseOptions(syncDir, [dir]));
+    assert.equal(plan.status, 'blocked');
+    assert.ok(plan.blockers.some((item) => item.reason === 'snapshot-corrupt'), JSON.stringify(plan.blockers));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('混合：2 条 v1 快照 + 1 条外来代际 ⇒ 不阻塞、三条都记账、warning 恰一条', async () => {
+  const root = await makeRoot();
+  try {
+    const syncDir = join(root, 'sync');
+    await writeState(syncDir, {});
+    const first = join(root, 'snapshots', 'sync-a');
+    const second = join(root, 'snapshots', 'sync-b');
+    await writeSnapshot(first, { id: 'snap-a' });
+    await writeSnapshot(second, { id: 'snap-b' });
+    const foreignDir = join(root, 'snapshots', 'fd288d94-d5c6-4412-8864-2fbf27681279');
+    await writeBackupSnapshot(foreignDir);
+
+    const plan = await planMigration(baseOptions(syncDir, [first, second, foreignDir]));
+    assert.notEqual(plan.status, 'blocked', JSON.stringify(plan.blockers));
+    assert.equal(plan.snapshots.length, 3);
+    assert.equal(plan.warnings.filter((item) => item.code === 'snapshot-foreign-generation').length, 1);
+    assert.equal(plan.blockers.length, 0, JSON.stringify(plan.blockers));
   } finally {
     await rm(root, { recursive: true, force: true });
   }

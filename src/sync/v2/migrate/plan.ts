@@ -312,6 +312,8 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
   const syncDir = options.syncDir;
   const statePath = join(syncDir, V1_STATE_FILE);
   const blockers: MigrationBlocker[] = [];
+  // 快照侧告警（别代目录等）在文档组装之前就产生，故单独攒后合并。
+  const snapshotWarnings: MigrationWarning[] = [];
 
   const state: V1StateRead = await readV1StateFile(statePath);
   if (state.kind === 'unreadable') {
@@ -360,6 +362,16 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
         reason: 'snapshot-corrupt',
         path: dir,
         detail: `snapshot corrupt: ${facts.detail ?? ''} (migration never skips it as if it were absent)`,
+      });
+    }
+    if (facts.status === 'foreign') {
+      // 别代/外来目录（drill 实测：sync/snapshots/ 里混着 core/backup.ts 的备份快照）。
+      // 不是损坏 ⇒ 只记账，绝不阻塞整次迁移；三件事写清：不迁、不删、不进目标清单。
+      snapshotWarnings.push({
+        code: 'snapshot-foreign-generation',
+        section: null,
+        detail: `snapshot dir ${dir}: ${facts.detail ?? 'unknown shape'}; foreign generation, left in place `
+          + 'untouched: not migrated, not deleted, not included in the target manifest',
       });
     }
     if (facts.unknownSections.length > 0) {
@@ -433,7 +445,7 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
       targets: [],
       manifestPath: null,
       blockers,
-      warnings: [],
+      warnings: [...snapshotWarnings],
       rescanRequired: rescanNoSnapshot === null ? identityRescan : [rescanNoSnapshot, ...identityRescan],
     };
   }
@@ -488,7 +500,7 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
     targets,
     manifestPath: resolvedManifestPath,
     blockers,
-    warnings: built.warnings,
+    warnings: [...built.warnings, ...snapshotWarnings],
     rescanRequired: built.rescan,
   };
 }

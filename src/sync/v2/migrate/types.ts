@@ -123,8 +123,14 @@ export interface V1NormalizedState {
 
 /* ── v1 快照（本地散文件目录）────────────────────────────────────────────── */
 
-/** 快照目录读取结论；`locked` = 加密且没给密码（不可迁移，绝不猜）。 */
-export type SnapshotReadStatus = 'ok' | 'missing' | 'unreadable' | 'corrupt' | 'locked';
+/**
+ * 快照目录读取结论；`locked` = 加密且没给密码（不可迁移，绝不猜）。
+ *
+ * `foreign` = 能读出、但根本不是 v1 同步快照形状的另一代/外来目录（真实机器上
+ * `sync/snapshots/` 里混着 `src/core/backup.ts` 的备份快照）。它不是损坏：不迁、不删、
+ * 不进目标清单，只记一条 warning，绝不让整次迁移永久 blocked。
+ */
+export type SnapshotReadStatus = 'ok' | 'missing' | 'unreadable' | 'corrupt' | 'foreign' | 'locked';
 
 /** 一个分区在快照里的可观察事实（不含 home 路径、不含内容明文）。 */
 export interface SnapshotSectionFact {
@@ -271,7 +277,8 @@ export type MigrationWarningCode =
   | 'pending-merge-preserved'
   | 'unlanded-preserved'
   | 'channel-settings-left-in-place'
-  | 'snapshot-redacted';
+  | 'snapshot-redacted'
+  | 'snapshot-foreign-generation';
 
 export interface MigrationWarning {
   readonly code: MigrationWarningCode;

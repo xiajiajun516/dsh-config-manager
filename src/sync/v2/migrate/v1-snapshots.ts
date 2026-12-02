@@ -9,6 +9,11 @@
  *   放一个指向快照外的链接时，迁移绝不把它读成「本机内容」；
  * - `decryptSectionsPayload`（`../../snapshot-crypto.ts`）负责解密，密码错误/密文被篡改抛错；
  * - `hashSection`（`../../sync-state.ts`）负责 JSON 分区的声明 hash 复核。
+ *
+ * 按代际分流（drill 实测依据）：真实机器的 `sync/snapshots/` 里同时存在 v1 同步快照
+ * （`sync-<uuid>`，顶层 id/createdAt/manifest/sectionHashes）与 `src/core/backup.ts` 的
+ * 备份快照（裸 uuid，顶层 schemaVersion/snapshotId/entryCount/blobHashes/metadataHash）。
+ * 后者不是损坏、也不属本次迁移：判 `foreign`，只记账、不迁、不删、不进目标清单。
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -35,6 +40,8 @@ import type {
 
 const SNAPSHOT_ENCRYPTED_FILE = 'sections.encrypted.json';
 const JSON_SECTION_FILE_ENCODING = 'utf8';
+/** v1 同步快照目录名的固定前缀（`localSnapshotsDir/sync-<uuid>/`）。 */
+const V1_SNAPSHOT_DIR_PREFIX = 'sync-';
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -60,6 +67,7 @@ type ManifestRead =
   | { readonly kind: 'missing' }
   | { readonly kind: 'unreadable'; readonly errno: string; readonly detail: string }
   | { readonly kind: 'corrupt'; readonly detail: string }
+  | { readonly kind: 'foreign'; readonly detail: string }
   | { readonly kind: 'ok'; readonly value: SnapshotDirManifestView };
 
 async function readSnapshotManifest(dir: string): Promise<ManifestRead> {
@@ -83,7 +91,18 @@ async function readSnapshotManifest(dir: string): Promise<ManifestRead> {
   const manifest = parsed['manifest'];
   const sectionHashes = parsed['sectionHashes'];
   if (typeof id !== 'string' || typeof createdAt !== 'string') {
-    return { kind: 'corrupt', detail: `${SNAPSHOT_MANIFEST_FILE} lacks id/createdAt` };
+    // 按代际分流（drill 实测依据：`sync/snapshots/` 下混着 `src/core/backup.ts` 的备份快照，
+    // 其 manifest.json 顶层是 schemaVersion/snapshotId/entryCount/blobHashes/metadataHash）。
+    // v1 同步快照恒为 `sync-<uuid>`：同名缺身份就是真损坏，绝不放过（否则整代快照静默丢失）；
+    // 其它名字缺身份 = 外来代际，原样留在原地。
+    if (path.basename(path.resolve(dir)).startsWith(V1_SNAPSHOT_DIR_PREFIX)) {
+      return { kind: 'corrupt', detail: `${SNAPSHOT_MANIFEST_FILE} lacks id/createdAt` };
+    }
+    return {
+      kind: 'foreign',
+      detail: `not a v1 sync snapshot shape: ${SNAPSHOT_MANIFEST_FILE} lacks id/createdAt and the dir name `
+        + `does not start with ${V1_SNAPSHOT_DIR_PREFIX}`,
+    };
   }
   if (!isPlainObject(manifest) || !isPlainObject(sectionHashes)) {
     return { kind: 'corrupt', detail: `${SNAPSHOT_MANIFEST_FILE}: manifest/sectionHashes is not an object` };
@@ -457,6 +476,9 @@ export async function readSnapshotFacts(
   }
   if (manifestRead.kind === 'corrupt') {
     return { ...base, status: 'corrupt', detail: manifestRead.detail };
+  }
+  if (manifestRead.kind === 'foreign') {
+    return { ...base, status: 'foreign', detail: manifestRead.detail };
   }
 
   const { id, createdAt, manifest, sectionHashes } = manifestRead.value;
