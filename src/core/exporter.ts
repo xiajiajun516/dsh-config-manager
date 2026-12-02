@@ -38,7 +38,9 @@ function projectKeyOfUnitId(unitId: string): string | undefined {
   const slash = rest.lastIndexOf('/')
   return slash <= 0 ? undefined : rest.slice(0, slash)
 }
-import type { Manifest, SectionId } from '../schema/types.ts';
+import type {
+  FileSectionExclusionReason, FileSectionSecretManifestEntry, Manifest, SectionId,
+} from '../schema/types.ts';
 import type {
   ConfigAdapter, EncryptionProvider, ExportOptions, ExportReport,
   ExportSection, HostContext, SecretScanner, SensitiveHit,
@@ -137,12 +139,9 @@ const BINARY_SNIFF_BYTES = 4096;
 /** 默认可做文本级脱敏的扩展名（其余文本文件命中凭据即整文件排除，绝不原样带出） */
 const REDACTABLE_TEXT_EXTENSIONS: readonly string[] = ['.json', '.yaml', '.yml', '.toml', '.env'];
 
-/** 文件类分区被排除的原因码（只进报告 / manifest，绝不含值） */
-export type FileSectionExclusionReason =
-  | 'oauth-token-file'
-  | 'credentials-file'
-  | 'unsupported-file-type'
-  | 'file-too-large';
+/** 文件类分区被排除的原因码与清单结构由 schema 定义（`src/schema/types.ts`），此处只做再导出，
+ *  避免 schema 反向依赖 core（#165）。 */
+export type { FileSectionExclusionReason, FileSectionSecretManifestEntry } from '../schema/types.ts';
 
 /**
  * 默认排除的凭据文件形态（#164）：命中即整文件不进包（不读内容、不做脱敏），
@@ -168,14 +167,6 @@ export interface FileSectionSecretOutcome {
   /** 累计预算耗尽后未做凭据检测的文件数（必须告警，不能静默） */
   unscannedCount: number;
   changed: boolean;
-}
-
-/** manifest 的文件类分区脱敏清单（可选字段；schema/types.ts 不在本改动作用域，写入时按结构扩展） */
-export interface FileSectionSecretManifestEntry {
-  section: SectionId;
-  path: string;
-  action: 'redacted' | 'excluded';
-  reason?: FileSectionExclusionReason;
 }
 
 /** 文本脱敏能力（`SecretScanner` 契约之外的扩展；scanner 未实现时退回模块级内置规则） */
@@ -749,8 +740,7 @@ export class Exporter {
     // #164 脱敏清单：可缺省字段，为空即不写（旧包字节不变）；结构扩展写入，
     // 因为 src/schema/types.ts 的 Manifest 类型不在本次改动作用域内。
     if (fileSectionRedactions.length > 0) {
-      (manifest as Manifest & { fileSectionRedactions?: FileSectionSecretManifestEntry[] })
-        .fileSectionRedactions = fileSectionRedactions;
+      manifest.fileSectionRedactions = fileSectionRedactions;
     }
     entries.push({ name: MANIFEST_FILE, data: Buffer.from(stringifyJsonSafe(manifest, { space: 2 }), 'utf8') });
 

@@ -8,7 +8,7 @@
 
 ## 目录
 
-```
+```text
 .stitch-refactor/
   pages.md                     # 阶段 A 清单：53 项、DFS 顺序、范围外说明
   base-prompt.md               # 每屏必带的统一视觉规范（BASE）

@@ -53,12 +53,15 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - 同步在「上一轮有分区没落地、而远端已有这些分区的新版本」时不再说谎：不再报成「仍在等冲突裁决」，自动同步也不再把它记成通道故障、不弹连接失败通知，而是单独说明「按设计扣下」；手动强制推送现在真的推得动（并明确告知哪些分区被覆盖），有冲突要走的隔离推送也不再被同一条守卫二次拦下。（issue #158）
   Sync no longer misreports the case where sections did not fully land last round while the remote already has newer copies: it is no longer described as "still waiting for conflict review", automatic sync no longer records it as a channel failure or raises a connection alert, and the reason is stated as a deliberate hold; a forced push now actually goes through (naming which sections get overwritten), and an isolating push that resolves conflicts is no longer blocked a second time by the same guard.
 - 手动「从远端合并到本机」不再一失败就整批回滚、也不再说不出哪项坏了：确认页上可以关掉「任一项失败时整体回滚」，关掉后已成功写入的分区会保留、失败的分区留到下一轮重试，失败项会逐条列出名称与原因，不再只有一句「导入失败」。
-  A manual "merge from remote" no longer rolls everything back on the first failure, and no longer hides which item broke: you can turn off "roll back entirely when any item fails" on the confirmation screen, so sections that applied cleanly are kept, failing sections wait for the next round, and every failed item is listed by name with its reason instead of a bare "import failed".
+- 崩溃横幅不再在「说不出原因」的时候建议你回滚：拿不到具体归因时，它现在改成引导你先看诊断与日志，而不是直接推一个可能丢数据的操作；另外启动检查若卡住不再把这次正常启动记成崩溃，超时会把启动状态落成成功，并把卡在哪一步写进日志。（issue #162）
+  The crash banner no longer recommends a rollback when it cannot name the cause: without a specific diagnosis it now points you at diagnostics and logs instead of pushing an operation that can lose data; and a startup check that stalls no longer records a healthy start as a crash — on timeout the boot state is settled as successful and the step it was stuck at goes into the log.
 
 ### 🔐 安全 · Security
 
 - 插件数据里的令牌文件（如 `agent-token.txt`）不再进包：此前只挡得住 `token.json` 这类固定文件名，换个名字就会把令牌打进备份包。
   Token files inside plugin data (such as `agent-token.txt`) are no longer packed: previously only fixed names like `token.json` were blocked, so a differently named token could end up in a backup bundle.
+- 备份包不再把目录里的令牌与私钥原样带走：技能等目录中的 `.json` / `.yaml` / `.toml` / `.env` 文本文件会先在包内把密钥值换成占位符，`.md` / `.txt` 这类改不了的文件只要命中就整份不进包；OAuth 凭据文件（如 `oauth.json`）与 `credentials*.json` 默认不进包。报告会逐条列出被脱敏、被跳过或因此跳过整份的路径与原因，不再出现「包里带着可用令牌、报告却说没敏感内容」。（issue #164）
+  A backup bundle no longer carries tokens and private keys around verbatim: text files such as `.json` / `.yaml` / `.toml` / `.env` inside skills and other folders get their secret values replaced with placeholders before they are packed, and files that cannot be rewritten safely — `.md` / `.txt` — are left out entirely when they match. OAuth credential files (such as `oauth.json`) and `credentials*.json` are excluded by default. The report lists every redacted path, every skipped file and its reason, so a bundle can no longer hold a usable token while the report claims there is nothing sensitive in it.
 
 ### 🗑️ 移除 · Removed
 

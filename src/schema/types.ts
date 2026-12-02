@@ -83,6 +83,37 @@ export interface ManifestExtrasSkipped {
 }
 
 /** 每个导出 ZIP 根部的 manifest.json */
+/**
+ * 文件类分区凭据处理的原因码（issue #164/#165）。
+ *
+ * 只有机器码，**不含值**；报告与界面各自映射成文案（`export.fileSectionReason.*`）。
+ */
+export type FileSectionExclusionReason =
+  | 'oauth-token-file'
+  | 'credentials-file'
+  | 'unsupported-file-type'
+  | 'file-too-large';
+
+/**
+ * 文件类分区里一个文件的凭据处理记录（issue #164/#165）。
+ *
+ * 只记**路径 + 动作 + 原因码**：脱敏清单要能让目标机判断「这一行被剥空」还是「本来就没有」，
+ * 同时绝不携带任何被命中的值（值只存在于包内已被改写的字节里）。
+ */
+export interface FileSectionSecretRecord {
+  /** 分区内相对路径（恒正斜杠，已按 `toPosixRel` 归一） */
+  path: string;
+  /** `redacted` = 文本级脱敏后仍入包；`excluded` = 整文件不进包 */
+  action: 'redacted' | 'excluded';
+  /** 仅 `excluded` 有：为什么排除（机器码） */
+  reason?: FileSectionExclusionReason;
+}
+
+/** 同一条记录 + 所属分区（manifest 是跨分区清单，必须能归属到分区） */
+export interface FileSectionSecretManifestEntry extends FileSectionSecretRecord {
+  section: SectionId;
+}
+
 export interface Manifest {
   schemaVersion: number;
   exporter: { name: string; version: string };
@@ -111,6 +142,13 @@ export interface Manifest {
    * 只有路径、体积与机器码原因，**不含任何内容**。
    */
   extrasSkipped?: ManifestExtrasSkipped[];
+  /**
+   * **文件类分区的凭据处理清单**（issue #164 起；旧包没有该字段）。
+   *
+   * 每个入包时被脱敏或排除的文件一条：只有分区、路径、动作与原因码，**不含任何值**。
+   * 宽容读取：缺省 = 旧包（合法）；存在但形状不对 = 仅告警，绝不因此拒绝导入。
+   */
+  fileSectionRedactions?: FileSectionSecretManifestEntry[];
   sections: Record<SectionId, boolean>;
   security: {
     containsSecrets: boolean;

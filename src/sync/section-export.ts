@@ -19,9 +19,10 @@
  */
 import type { ConfigAdapter, ExportOptions, ExportSection, HostContext, SecretScanner } from '../core/types.ts';
 import type { MsgFunc } from '../core/messages.ts';
+import { redactFileSectionSecrets } from '../core/exporter.ts';
 import { sanitizeSectionData } from '../core/section-sanitize.ts';
 import { isFileSection } from '../schema/config.ts';
-import type { FilesSection, SectionData, SectionId } from '../schema/types.ts';
+import type { FileSectionSecretRecord, FilesSection, SectionData, SectionId } from '../schema/types.ts';
 import { refsOfLogBytes, resetAttachmentsScanCache } from '../adapters/attachments.ts';
 import { loadAttachmentRefCache, saveAttachmentRefCache } from '../adapters/attachment-index-cache.ts';
 import { sessionUnitIdOf } from '../adapters/session-units.ts';
@@ -39,8 +40,57 @@ export interface SessionsExportOption {
   include?: string[];
 }
 
-/** 引擎交给编排器的当下环境（每次调用现取，绝不缓存引擎状态）。 */
-export interface SectionExportEnv {
+/**
+ * 一个分区**实际会进载荷**的字节（#165：同步侧与导出侧同一套判定）。
+ *
+ * 为什么必须在这里统一：AGENTS.md 的硬规则是「『本地有改动』与导出载荷必须是同一份字节」——
+ * 只要有一条入口还拿未脱敏的 `section.data` 去算 hash（或去上行），脱敏本身就会让 hash 每轮都变，
+ * 自动同步退化成「每轮真推一次」。所以 push / merge 本地侧 / 落地后重导 / hasLocalChanges
+ * 四个入口都走这一个函数。
+ *
+ * 语义：
+ * - `includeSecrets=true`（凭据值保留、随后整体加密）→ 原样返回，不做任何改写；
+ * - 文件类分区 → `redactFileSectionSecrets`（#164 的唯一实现：文本级脱敏 + 默认排除 + 二进制跳过）；
+ *   它返回 null（不是 files 形状）时原样返回，绝不猜；
+ * - 其它分区 → `sanitizeSectionData`（issue #136，剥值 + 标 `redactedPaths`）。
+ */
+export function packageSectionData(args: {
+  adapter: ConfigAdapter;
+  data: SectionData;
+  includeSecrets: boolean;
+  scanner: SecretScanner;
+}): { data: SectionData; redactions: FileSectionSecretRecord[] } {
+  const { adapter, data, scanner } = args;
+  if (args.includeSecrets) return { data, redactions: [] };
+  if (!isFileSection(adapter.id)) {
+    return { data: sanitizeSectionData(adapter, scanner, data).sanitized as SectionData, redactions: [] };
+  }
+  const outcome = redactFileSectionSecrets(scanner, data);
+  if (outcome === null) return { data, redactions: [] };
+  const redactions: FileSectionSecretRecord[] = [
+    ...outcome.redactedPaths.map((path) => ({ path, action: 'redacted' as const })),
+    ...outcome.excluded.map((e) => ({ path: e.path, action: 'excluded' as const, reason: e.reason })),
+  ];
+  if (redactions.length === 0) return { data, redactions: [] };
+  return { data: outcome.data as SectionData, redactions };
+}
+
+/**
+ * 把文件类分区的脱敏/排除清单变成用户可见告警：**只有路径与原因码，绝不带值**。
+ *
+ * 目标机据此判断「这一行被剥空」还是「本来就没有」；一处一行，不聚合成摘要（聚合会把路径藏起来）。
+ */
+export function fileSectionRedactionWarnings(
+  msg: MsgFunc,
+  section: SectionId,
+  redactions: readonly FileSectionSecretRecord[],
+): string[] {
+  return redactions.map((r) => (r.action === 'excluded'
+    ? msg('sync.fileSectionSecretExcluded', { section, path: r.path, reason: r.reason ?? '' })
+    : msg('sync.fileSectionSecretRedacted', { section, path: r.path })));
+}
+
+/** 引擎交给编排器的当下环境（每次调用现取，绝不缓存引擎状态）。 */export interface SectionExportEnv {
   ctx: HostContext;
   /** 顺序即 adapters 注册顺序（`sessions` 恒在 `attachments` 之前）。 */
   adapters: readonly ConfigAdapter[];
@@ -275,12 +325,18 @@ export class SectionExporter {
       if (adapter.id === 'sessions') sessionsExport = section;
       warnings.push(...section.warnings);
       // includeSecrets=true：凭据值保留（随后整体加密）；否则过 SecretScanner 剥离（默认安全）
-      // issue #136 C：与 exporter 同走 `sanitizeSectionData`（脱敏 + 归属标注一次完成），
-      // 否则推送载荷里没有 `redactedPaths`，目标机无从判断哪一行被剥空。
-      const data = isFileSection(adapter.id) || opts.includeSecrets
-        ? section.data
-        : sanitizeSectionData(adapter, this.env.scanner, section.data).sanitized;
-      sections[adapter.id] = data as SectionData;
+      // issue #136 C / #165：与 exporter 同走一套判定（文件类分区同样是**载荷字节**，
+      // 先前这里用 `isFileSection(...) ? section.data : ...` 显式跳过 ⇒ 明文 token 会被推到远端）。
+      // `sanitizeSectionData` 会给 patch 行标 `redactedPaths`，`redactFileSectionSecrets` 会给文件类
+      // 分区产出脱敏/排除清单（只路径与原因码）—— 目标机据此判断「哪一行被剥空」。
+      const packaged = packageSectionData({
+        adapter,
+        data: section.data as SectionData,
+        includeSecrets: opts.includeSecrets === true,
+        scanner: this.env.scanner,
+      });
+      warnings.push(...fileSectionRedactionWarnings(this.env.msg, adapter.id, packaged.redactions));
+      sections[adapter.id] = packaged.data;
     }
     return { sections, warnings, failed };
   }
@@ -321,9 +377,12 @@ export class SectionExporter {
       } catch {
         continue;
       }
-      sections[adapter.id] = (isFileSection(adapter.id)
-        ? section.data
-        : sanitizeSectionData(adapter, this.env.scanner, section.data).sanitized) as SectionData;
+      sections[adapter.id] = packageSectionData({
+        adapter,
+        data: section.data as SectionData,
+        includeSecrets: false,
+        scanner: this.env.scanner,
+      }).data;
       const droppedCount = section.droppedUnits?.length ?? 0;
       if (droppedCount > 0) dropped[adapter.id] = droppedCount;
     }
@@ -356,9 +415,12 @@ export class SectionExporter {
           true,
           sessions,
         );
-        out[adapter.id] = (isFileSection(adapter.id)
-          ? section.data
-          : sanitizeSectionData(adapter, this.env.scanner, section.data).sanitized) as SectionData;
+        out[adapter.id] = packageSectionData({
+          adapter,
+          data: section.data as SectionData,
+          includeSecrets: false,
+          scanner: this.env.scanner,
+        }).data;
       } catch {
         return null;
       }

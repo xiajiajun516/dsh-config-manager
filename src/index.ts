@@ -3531,8 +3531,10 @@ export function apply(ctx: Context, config?: Config): void {
     runtimePort: () => webPort.value,
     retentionPolicy: async () => (await readBackupSchedule(syncRootDir)).retention ?? DEFAULT_RETENTION_POLICY,
     // F2：部署者 personalPatterns → 强化 secret 扫描器（未配置 = 默认行为）。
-    // 该扫描器实现了 scanText（文件类分区文本级扫描，G-09 只告警不改写）——
-    // 换成任何没有 scanText 的扫描器都会静默关闭 G-09，改这里务必先看 exporter.ts 的 scanFileSectionText。
+    // 该扫描器实现了 scanText 与 redactText（文件类分区先脱敏再入包，#164；
+    // 命中但无法安全改写的文本整文件排除）——
+    // 换成任何没有 scanText 的扫描器都会静默关闭文件类分区扫描，改这里务必先看
+    // exporter.ts 的 redactFileSectionSecrets。
     scanner: secretScanner, // M1：与 config_backup 同一实例（见上方 secretScanner 构造）
     credentials: ctx.credentials,
     githubClientId: config?.githubClientId ?? DEFAULT_GITHUB_CLIENT_ID,

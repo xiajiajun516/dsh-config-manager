@@ -43,7 +43,7 @@ description: 写或修改 CHANGELOG.md（待发布条目、版本亮点段、Git
 
 **每条 = 一个 bullet、两行**（中文一行 + 英文缩进续行），骨架：
 
-```
+```text
 - **<功能名>**：<用户视角的一句话>。（issue #75）
   **<English title>**: <one-line user-facing sentence>.
 ```
