@@ -335,6 +335,27 @@ test('normalizeHomeRel：拒绝一切可能越界的写法，反斜杠归一为 
   }
 });
 
+test('normalizeHomeRel：`~` 段一律拒绝，`~foo` 这类合法目录名不误伤', () => {
+  // 写 `~/.x` 的声明意图是家目录，而本函数拼出来的是 `<home>/~/.x`：静默收错位置，故判非法。
+  for (const bad of ['~', '~/.my-plugin', '.x/~/y', '~/.a/b']) {
+    assert.equal(normalizeHomeRel(bad), null, JSON.stringify(bad));
+  }
+  assert.equal(normalizeHomeRel('~backup'), '~backup');
+  assert.equal(normalizeHomeRel('a/~b/c'), 'a/~b/c');
+});
+
+test('parseDeclaredAreas：`~` 路径整条丢弃（reason invalid-path），同插件其它声明不受影响', () => {
+  const parsed = parseDeclaredAreas('dsh-fake', {
+    dsh: { dataDirs: [
+      { path: '~/.my-plugin' },
+      { path: '.fake', role: 'config' },
+    ] },
+  });
+  assert.equal(parsed?.areas.length, 1, '只有合法那条进结果');
+  assert.equal(parsed?.areas[0]?.relPath, '.fake');
+  assert.deepEqual(parsed?.dropped.map((d) => d.reason), ['invalid-path']);
+});
+
 test('parseDeclaredAreas：单条非法只丢该条，合法区域照常保留（root 恒 osHome）', () => {
   const parsed = parseDeclaredAreas('dsh-fake', {
     dsh: { dataDirs: [

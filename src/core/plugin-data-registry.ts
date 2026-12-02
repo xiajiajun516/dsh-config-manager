@@ -278,6 +278,11 @@ export function areasForSection(
  *
  * 只接受 POSIX 相对路径：拒绝绝对路径（含 Windows 盘符写法 C:/x）、..、反斜杠、空段、
  * 以 / 结尾、含 NUL 的值。
+ *
+ * `~` 段同样拒绝（含 `~`、`~/x`、`a/~/b`）：本函数产出「相对 home 的路径」，而写 `~/.x` 的
+ * 声明意图是家目录，拼出来的却是 `<home>/~/.x` —— 静默收错位置比直接判非法更糟。只有整段
+ * 恰好是 `~` 才拒，`~backup` 这类合法目录名照常通过。
+ *
  * 返回 null = 调用方必须报错/跳过，绝不「尽力而为」地拼一个路径出来。
  */
 export function normalizeHomeRel(value: unknown): string | null {
@@ -286,7 +291,7 @@ export function normalizeHomeRel(value: unknown): string | null {
   if (v === '' || v.startsWith('/') || /^[A-Za-z]:/.test(v) || v.includes('\u0000')) return null;
   if (v.endsWith('/')) return null;
   for (const part of v.split('/')) {
-    if (part === '' || part === '.' || part === '..') return null;
+    if (part === '' || part === '.' || part === '..' || part === '~') return null;
   }
   return v;
 }
