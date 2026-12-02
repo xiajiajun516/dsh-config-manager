@@ -15,15 +15,14 @@
 |---|---|---|
 | 载体 | `docs/contracts/plugin-data-declaration.md` | 本文件 |
 | 状态 | 已上线，字段形状冻结 | 提案，未实现 |
-| 字段数 | 9 | 9 + `resolve` + `parent`，并修订 `exclude` / `env` |
+| 字段数 | 9 | 9 + `resolve` + `parent` + `allowOutsideHome`，并修订 `exclude` / `env` / `backup` |
 | 兼容承诺 | 已有字段含义不变 | 见 §9、§10 |
 
 阅读标签：
 
 - **【现状】**：v1 代码此刻的真实行为，附 `文件:行号`。
 - **【v2】**：目标行为，未实现。
-- **【待裁定】**：需要维护者拍板的点，只剩 §12 的 **Q6** 一条（`env` / `resolve` 落到 `osHome`
-  之外收不收），已标注**阻塞 v2 落地**；其余 11 条已裁定并写回正文。
+- **【待裁定】**：**无**。Q1–Q12 已全部裁定，裁定结果写在正文对应小节；沿革见 §12。
 
 **证据纪律**：本文件引用的行号只对应下述两份文件（另加一个扫描模块与一个告警字典）：
 
@@ -48,7 +47,7 @@
 | `resolve`：路径从插件自己的 config.json 解析 | 无此字段；全仓没有「读插件配置决定数据位置」的代码 | 新增（§4.10） |
 | `parent`：子区域从父区域扣除 | `PluginDataArea` 无 `parent`；父子重叠靠「先命中者收录 + `pluginDataAreaOverlap` 告警」兜底（`plugin-data.ts:586-590`） | 新增（§4.11、§6） |
 | `env` 命中后跟着变量走 | 命中即**整条区域跳过**并告警（`plugin-data.ts:439-452` 判定、`:530-534` 跳过） | 跟到变量指向的位置收集（§4.4） |
-| 多根 / 任意绝对路径 | 根只有 `osHome` 与 `dshHome` 两档；声明恒为 `osHome`（`plugin-data-registry.ts:840-853`） | 不引入第三种根；动态路径若落在 `osHome` 之外，默认不收录（§12 Q6） |
+| 多根 / 任意绝对路径 | 根只有 `osHome` 与 `dshHome` 两档；声明恒为 `osHome`（`plugin-data-registry.ts:840-853`） | 第三种根 `absolute` 只在区域写 `allowOutsideHome: true` 且解析结果确实在 home 外时启用；默认不收录 + 告警（§4.12、§5.5、§9.4） |
 
 **一个必须先说清的事实**：v2 的 `parent` 不是「把 v1 的告警换个说法」。v1 的两个区域各自整棵递归、
 按「先命中者」去重（`plugin-data.ts:504-508`、`:586-590`），所以子区域能不能拿到自己的 `role`
@@ -106,6 +105,7 @@
 | `required` | 否 | boolean | `false` | **回默认**（只认严格 `true`） | 不变 |
 | `resolve` | 否 | object | 无 | **回默认**（`resolve.default`）+ 告警 `resolve-invalid` | 新增（§4.10） |
 | `parent` | 否 | string | 无 | **丢弃整条**（`unknown-parent` / `parent-not-ancestor` / `parent-cycle`） | 新增（§4.11） |
+| `allowOutsideHome` | 否 | boolean | `false` | **回默认**（只认严格 `true`）+ 告警 `invalid-field`；无 `env`/`resolve` 时另记 `irrelevant-field` | 新增（§4.12、§5.5） |
 
 「非法输入行为」三档的口径：
 
@@ -162,7 +162,7 @@
 
 判定顺序固定，不得调换：
 
-```
+```text
 ~ 展开 → 绝对性判定 → 路径归一（normalizeHomeRel）→ ref 编码
 ```
 
@@ -210,8 +210,8 @@
 2. 做 `~` 展开与分隔符归一；
 3. 该值即**本区域本次的有效路径**，收集从该位置开始；
 4. **不再**与默认位置比较「是否不同」——设成同一个值时行为等价，比较没有意义；
-5. 有效路径必须能编码成包内 ref（见 §5.4）。落在 `osHome` 之外时默认**不收录**并告警
-   （§12 Q6），不发明第三种根。
+5. 有效路径必须能编码成包内 ref（见 §5.4）。落在 `osHome` 之外时：默认**不收录** + 告警
+   `path-outside-home`；区域写了 `allowOutsideHome: true` 才挂 `absolute` 根收录（§4.12、§5.5）。
 
 > **破坏性**：v1 语义是「宁可跳过也不猜」，v2 是「按声明跟过去」。同一份 v1 声明在 v2 实现下，
 > 若用户设了环境变量，导出内容会从「该区域为空 + 告警」变成「从变量位置收集」。对存量包的
@@ -376,6 +376,44 @@
 
 【v2】`parent` 的完整语义见 §6。
 
+### 4.12 `allowOutsideHome`（新增，区域级开关）
+
+- **类型**：boolean；**必填**：否；**默认**：`false`。
+- **作用域**：**区域级**——写在区域条目里，不是 `dsh` 声明级，也不是 `resolve` 的子键。
+- **只认严格 `true`**：`1` / `"true"` / `{}` 等一律按 `false`，并记字段级告警
+  `adapter.pluginDataInvalidField`（文档名 `invalid-field`）。
+- **生效条件**：只在该区域**含 `env` 或 `resolve`**、且解析结果落在 `osHome` / `dshHome`
+  **之外**时起作用（§5.3）。
+- **写了但不生效必须留痕**：没有 `env` / `resolve` 的区域写它，静态 `path` 本来就被约束在 home
+  内，开关无效果 ⇒ 记同一条 `irrelevant-field` 告警。理由：用户以为自己已授权「外置盘」，不告警
+  就会一直以为数据在包里。
+- **不改变 `path`**：`path` 仍必填、仍必须是 home 相对路径、仍拒绝 `~`（§4.1、§4.1.1）。
+  开关只作用于**解析结果**，不作用于身份锚。
+- **不把 home 内的结果变成绝对根**：解析结果仍在 home 内 ⇒ 照旧按 `osHome` 处理。绝不因为写了
+  开关就整条改根——否则 home 内路径失去相对语义，同一份数据还会出现两种身份。
+- **示例**：
+
+```json
+{
+  "id": "we-assets",
+  "path": ".dsh-wallpaper-engine",
+  "role": "assets",
+  "allowOutsideHome": true,
+  "resolve": { "from": "config.json", "key": "weAssetsDir", "default": ".dsh-wallpaper-engine/user-media" }
+}
+```
+
+- **与 `id` 的关系**：启用本开关的区域**必须写 `id`**（§5.5）：身份只能锚在静态声明上，
+  绝对路径会随插件配置漂移。缺 `id` ⇒ 丢整条（`id-required`）。
+
+【现状】无此字段。v1 的 `env` / 路径解析只认 home 内位置（`plugin-data.ts:439-452` 只做
+`~` 展开与「是否等于默认位置」判定），落在 home 之外时没有任何表示能力。三个新码
+`invalid-field` / `irrelevant-field` / `path-outside-home` 在 v1 字典里都不存在，落地时需在
+`src/adapters/messages.ts` 新增文案键。
+
+【v2】这是方案 B 的开关：默认行为不变（不收录 + `path-outside-home`），显式开启后才允许把
+外置盘目录挂成第三种根 `absolute`（§5.5）。开关本身不改收集逻辑，只解锁根的选择。
+
 ---
 
 ## 5. 解析管线与优先级
@@ -399,7 +437,8 @@
 ### 5.2 区域身份
 
 - 有 `id`：单元 id = `<section>:<id>`；
-- 无 `id`：单元 id = `<section>:<root 编码 + path>`（`plugin-data-registry.ts:299-310`）。
+- 无 `id`：单元 id = `<section>:<root 编码 + path>`（`plugin-data-registry.ts:299-310`）；
+- `absolute` 根（§5.5）：**必须写 `id`**；单元 id = `<section>:<id>`，与上面同一规则。
 
 【v2】身份**永远锚在声明上**（`id` 或静态 `path`），不锚在动态解析结果上。否则插件改一次
 `config.json`，用户的勾选状态就全部漂移。这条是 v2 使用 `resolve` 的前提。
@@ -408,7 +447,7 @@
 
 【v2】对每个区域，按下列顺序求「有效路径」：
 
-```
+```text
 1. env        第一个非空环境变量（展开 ~）           —— 命中即用
 2. resolve    从 JSON 解析出的绝对路径                —— 非空且绝对才用
 3. resolve.default                                  —— resolve 存在但步骤 2 不成立
@@ -417,16 +456,89 @@
 
 - 三个都写时只有 `env` 生效（裁定 2）。
 - `resolve` 存在时 `path` 仍必填，但只作身份锚与 v1 降级路径，不参与收集位置（已裁定，§4.10）。
-- 有效路径必须落在 `osHome` 内才能编码成包内 ref；否则默认不收录 + 告警（§12 Q6）。
+- 有效路径落在 home 内 ⇒ 按 `osHome` 编码 ref；
+- 有效路径落在 home 之外 ⇒ **只有** `allowOutsideHome: true` 才挂 `absolute` 根并成功收录
+  （§4.12、§5.5）；否则不收录 + 告警 `path-outside-home`。
+- 落在 home 外且未授权时**不回落 `default`**：回落等于悄悄换成一个 home 内目录，用户会拿到
+  一份空数据却以为导出成功。跳过就是跳过。
 
-### 5.4 包内 ref 编码（不变）
+### 5.4 包内 ref 编码
 
 - `osHome` 相对路径：直接写 `rel`；
 - `dshHome` 相对路径：写 `@$/rel`；
+- `absolute` 绝对路径：写 `//` + 去掉前导斜杠的绝对路径（§5.5）；
 - 编解码必须互逆，非法形状返回 `null`，绝不剥前缀猜根（`plugin-data-registry.ts:312-346`）。
+- 解码顺序固定：`@$/` → `@$` 其余形状一律拒绝 → `//` → 其余按 `osHome` 相对路径。
 
-动态路径的后果：`resolve` / `env` 指向 `osHome` 之外时，**没有合法的 ref 形态**。v2 不允许
-「发明第三种根」，因此这类区域默认不收录（§12 Q6）。
+动态路径的后果：`resolve` / `env` 指向 `osHome` 之外时，默认**没有合法 ref 形态**，这类区域
+不收录；`allowOutsideHome: true` 之后才有 `//` 形态（§4.12、§5.5）。
+
+### 5.5 第三种根 `absolute`
+
+**类型**：`PluginDataRoot` 现有两档——注释 `src/core/plugin-data-registry.ts:41-48`、类型
+`:49`（`'osHome' | 'dshHome'`）。v2 加第三档 `'absolute'`。
+
+**何时使用**：仅当区域 `allowOutsideHome: true` **且**解析结果确实在 home 之外。home 基准取
+目标机本机值（`osHomeDirOf(ctx)` 与 `ctx.homeDir`，`plugin-data.ts:444-448` 同口径），
+不做 `realpath`、不跟随符号链接。
+
+**区域形状**：`root: 'absolute'` 时 `relPath` 存放**归一化绝对路径**：
+
+- 反斜杠折 `/`；
+- Windows：`^[A-Za-z]:/`；POSIX：`^/`；
+- 拒绝：空串、NUL、任何 `~` 段（必须先展开，§4.1.1）、任何 `.` / `..` 段、尾斜杠
+  （根 `/`、`D:/` 保留）、连续斜杠、UNC（`//server/share`，见下）；
+- 盘符大小写原样保留。
+
+**单元 id 与显示名**：
+
+- `allowOutsideHome: true` 的区域**必须写 `id`**（本文件补的约束，见下「需确认」）；缺 `id` 时
+  丢整条，reason `id-required`。
+- 单元 id = `<section>:<id>`，与 §5.2 同一规则。**不**用解析结果拼身份：否则插件改一次
+  `config.json`，用户的勾选状态就全部漂移（§5.2 的前提在这里同样成立）。
+- 因此绝对路径**从不进入 keyspace**：osHome key 必须过 `normalizeHomeRel`（`:283-292`）且
+  `areaKey` 要求 `norm === rel`（`:306-309`），而绝对路径必然被它拒绝——两类 key 结构上不相交，
+  不存在撞车，也不必依赖 `split(':')` 的行为。
+- 显示名：`label` 优先；没有 `label` 时显示归一化绝对路径本身（`D:/we-assets`），并加「home 外」
+  标记。标记只作用于渲染，**不进单元 id、不进 ref、不进包**（`label` 的定位见 §4.2）。
+
+**包内 ref 编码**：`//` + 去掉前导斜杠的绝对路径。
+
+| 本机绝对路径 | 包内 ref |
+|---|---|
+| `D:/we-assets`（Windows） | `//D:/we-assets` |
+| `/home/u/x`（POSIX） | `//home/u/x` |
+
+解码：剥掉 `//` 之后为空 ⇒ `/`；匹配 `^[A-Za-z]:/` ⇒ 原样；其余补一个 `/` 前缀。
+
+**为什么 `//` 不会与现有两类冲突**（这是选它的唯一理由）：
+
+- `normalizeHomeRel`（`:286`）拒绝任何以 `/` 开头的值 ⇒ 今天**不存在**以 `//` 开头的
+  `osHome` ref；
+- `splitRootRef`（`:333-346`）对 `@$/` 单独分支、其余 `@$` 形状直接拒绝，`//` 不在其中；
+- 因此新增 `//` 分支是**纯增量**：旧包里每个 ref 要么 `@$/`，要么 home 相对路径，解码结果不变；
+  今天被判非法的 `//…` 从此有定义。
+- 反例（不采用）`@abs/` 之类 `@` 前缀：`normalizeHomeRel` 不拒绝 `@abs/x`，它今天就是一个合法的
+  `osHome` 相对路径，新前缀会与存量包里的同名目录撞车。
+
+**UNC 不支持**：`//server/share` 与 ref 前缀同形，无法无歧义区分，v2 明确拒绝
+（`invalid-path`），不猜。
+
+**连带口径**（必须与收集/导入共用同一份计算）：
+
+- 归属最长前缀（`:496-509`）先按 `root` 分组再比路径；`absolute` 只与 `absolute` 比；
+- cache 洞只对同 root 生效（`isUnderCacheHole` `:441-453`），`absolute` 洞不跨根；
+- `exclude` / `include` 仍是**区域相对**（§7.1）：绝对路径区域以自己为基准，`*` 不跨 `/`；
+- 导入白名单（`plugin-data.ts:741-803`）新增 `absolute` 分支：只放行与**目标机声明**一致的
+  绝对路径（§9.4）。
+
+**需组长补裁（不阻塞本文定稿）**：
+
+1. `allowOutsideHome: true` 必须写 `id`——这是本文件为消除「身份锚在解析结果上」的冲突而补的
+   约束（§5.2 vs 动态绝对路径），需要确认；若不同意，需要另定一个不漂移的静态身份方案。
+2. `absolute` 根的区域能否参与 `parent`？建议：能，但父子必须同根且子路径在父路径之下，
+   跨根一律 `parent-not-ancestor`。
+3. 导入比对的大小写口径。建议：按目标机文件系统（Windows 不区分、POSIX 区分），不解析符号链接。
 
 ---
 
@@ -548,6 +660,7 @@ v1 实现只读它认识的键（`plugin-data-registry.ts:803-806`），未知�
 | v2 声明里的东西 | v1 实现的行为 | 后果 | 危险度 |
 |---|---|---|---|
 | `resolve` | 忽略 | 按静态 `path` 收集 | 低（收默认位置） |
+| `allowOutsideHome: true` + 外置盘路径 | 不认识该字段，也不认识 `resolve`，只按静态 `path` 收 | **外置盘数据整块不进包，且不报错** | 中（静默少收，比 `**` 的多收轻但更隐蔽） |
 | `parent` | 忽略 | 父、子各自整棵收集；先命中者收录，报 `pluginDataAreaOverlap` | 中（`role` 可能错） |
 | `exclude: ["diag/**"]` | `**` 不跨层（`:481-488`） | 只排掉一层；更深层**被多收** | **高（多收）** |
 | `env` | 命中即整条跳过（`plugin-data.ts:530-534`） | 区域为空 + 告警 | 中（少收） |
@@ -584,13 +697,35 @@ v1 实现只读它认识的键（`plugin-data-registry.ts:803-806`），未知�
   `adapter.pluginDataPathNotAllowed` 并**不落盘**——这是有意的 fail-closed，不是 bug。
 - **旧包**：v1 产出的包在 v2 实现下行为不变（ref 与区域解析都没有 v2 专属形态）。
 - **`resolve` 依赖目标机插件配置**：目标机没装插件、或配置文件缺失 → 回 `default` / `path`，
-  包内落在动态位置的条目可能被拒写。v2 落地时必须把这条写进导入报告文案（§12 Q6 附带）。
+  包内落在动态位置的条目可能被拒写。v2 落地时必须把这条写进导入报告文案（§9.4）。
 
 ### 9.3 版本号与分区载荷
 
 沿用 v1：这是文件类分区，包内不新增 JSON 载荷；`SECTION_DATA_VERSION` 不因 v2 改变。
 v2 是**声明语法**的版本，不是包格式的版本。落地时是否需要 MINOR/MAJOR 由 SemVer 判据另行裁定
 （新增字段 = 兼容新增，但 `env` 语义变化属于行为变更，倾向 MINOR + CHANGELOG 明示）。
+
+### 9.4 导入侧校验：`absolute` 根（方案 B 的安全底线）
+
+方案 B 的风险全部集中在导入：包内 ref 是**导出机**的绝对路径，直接照着写会落到目标机同一路径，
+那可能是别人的目录、另一个盘、甚至不存在的盘。三条硬规则，缺一条方案 B 就不成立：
+
+1. **以目标机声明为准**：导入时以目标机本机声明（同一插件、同一区域）解析出的绝对路径作为唯一
+   写回目标；包内 ref 里的绝对路径**只作比对**，绝不直接当写回目标。
+2. **不一致 ⇒ `Error`，零写入**：两者规范化后不一致（不同盘符、不同根目录、大小写按下面口径不同）
+   ⇒ 该区域**全部**计划项判 `Error`（`absolute-target-mismatch`），不静默写到别处，也不降级成
+   默认路径。降级会把数据写进 home 内同名相对位置，用户以为恢复成功、实际多出一份影子数据。
+3. **目标机未授权 ⇒ `Skip` + 告警**：目标机没有该声明（插件未装，或未写 `allowOutsideHome: true`）
+   ⇒ 该区域全部计划项判 `Skip`，告警 `absolute-not-authorized`，理由写「目标机未授权该绝对路径」。
+   绝不因为「包里写着绝对路径」就自动授权——授权只能来自目标机的声明。
+
+**比对口径**（本文件补的细则，**需组长确认**）：按目标机文件系统语义比较——Windows 不区分大小写
+（盘符与整条路径小写后比），POSIX 区分；不做 `realpath`、不解析符号链接、不跟随 junction。
+理由：大小写敏感性是文件系统事实，契约不能比操作系统更严格，否则合法恢复会被误判 `Error`。
+
+**报告可见性**：`Error` / `Skip` 都必须带区域路径与原因码；`Error` 按区域整块失败，不允许
+「部分文件写成功」的部分成功态。`absolute-target-mismatch` / `absolute-not-authorized` 同样需要
+新增字典键与导入报告行。
 
 ---
 
@@ -611,14 +746,16 @@ v2 是**声明语法**的版本，不是包格式的版本。落地时是否需�
 | D11 | 写侧白名单范围 | v1 文档第 172 行只写两类（内置 + 声明区域）；代码还有第三类**预留根** `plugin-data/<pkg>`（`plugin-data-registry.ts:676-696` 的 `reservedRootSources`，含 `assets`/`cache` 子区域与 `excludeRel: ['assets','cache']`） | 按代码口径写进契约：白名单 = 内置 + 声明区域 + 预留根 | 否（口径更正） | 这是「已安装但未声明」的插件备份能落地的唯一通道，文档漏写会让实现者删掉它 |
 | D12 | 内置覆盖范围 | v1 文档第 149/152 行说只挡「同一个目录」，示例 `.dsh-wallpaper-engine/user-media` 仍生效；实际按 `isRelWithin` 覆盖**整棵子树**（`:555-568` 的 `builtinCoverage` + `:571-573` 的 `coveredBy`），该示例实测被挡 | 写明「同路径或子树」；示例换成不在任何内置区域子树下的路径 | 否（口径更正） | 存量声明若踩在子树里，本来就被挡，行为不变 |
 | D13 | `~` 前缀 | v1 文档第 94/213 行说 `~/.x` 被拒；实际 `normalizeHomeRel`（`:283-292`）**没有 `~` 检测**，`~/.my-plugin` 被收进 `<osHome>/~/.my-plugin` | `path` 拒绝含 `~` 段（`invalid-path`）；`resolve` 结果允许 `~`，先展开再判（§4.1.1） | **是**（声明被拒） | 写了 `~` 的存量声明从「静默收错目录」变成「明确报 `invalid-path`」 |
+| D14 | home 之外的解析结果 | 不存在；`env` 只判「是否等于默认位置」，超出 home 没有表示能力（`plugin-data.ts:439-452`） | 区域级 `allowOutsideHome` + 第三种根 `absolute` + `//` ref + 导入侧目标校验（§4.12、§5.5、§9.4） | **是**（新字段 / 新根） | 不写开关 ⇒ 行为不变；旧包没有 `//` ref |
 
 ---
 
 ## 11. 验收用例表
 
-> 目标：每条都能直接写成测试。建议新增 `src/core/plugin-data-registry-v2.test.ts` 与
-> `src/adapters/plugin-data-v2.test.ts`（**尚不存在**）。目录树用 home 相对路径表示；
-> 「收录」指进入 `pluginData` / `pluginAssets` 的最终 ref 集合（`@$/` 前缀表示 `dshHome`）。
+> 目标：每条都能直接写成测试。建议新增 src/core/plugin-data-registry-v2.test.ts 与
+> src/adapters/plugin-data-v2.test.ts（**尚不存在**，因此不加反引号 —— 加了会被 `check-doc-paths` 当失效引用）。目录树用 home 相对路径表示；
+> 「收录」指进入 `pluginData` / `pluginAssets` 的最终 ref 集合（`@$/` 前缀表示 `dshHome`，
+> `//` 前缀表示 `absolute`，其余为 `osHome` 相对路径；§5.4）。
 
 ### C1 `**` 跨层
 
@@ -739,28 +876,65 @@ v2 是**声明语法**的版本，不是包格式的版本。落地时是否需�
 - 期望收录：`[".p-file/f.txt"]`
 - 断言点：`~` 展开在绝对性判定之前；不得把 `~` 当字面目录名。
 
+### C15 `allowOutsideHome` 缺省 + 外置盘 ⇒ 不收录
+
+- 声明：
+  `[{ "path": ".we", "role": "assets", "resolve": { "from": "config.json", "key": "weAssetsDir", "default": ".we/user-media" } }]`
+- 前置：`.we/config.json` 里 `weAssetsDir = "D:/we-assets"`
+- 目录树：`D:/we-assets/a.bin`、`.we/user-media/b.bin`
+- 期望收录：`pluginData = []`；`pluginAssets = []`
+- 期望告警：`path-outside-home`
+- 断言点：不收录外置盘；**也不回落 `default`**（`.we/user-media/b.bin` 同样不进包）。
+
+### C16 `allowOutsideHome: true` + 外置盘 ⇒ 收录为 `absolute`
+
+- 声明：C15 基础上加 `"id": "we-assets"` 与 `"allowOutsideHome": true`（启用开关必须写 `id`，§5.5）
+- 期望收录：`pluginAssets = ["//D:/we-assets/a.bin"]`
+- 期望单元：id `pluginAssets:we-assets`（身份锚在 `id`，不含绝对路径），label 显示 `D:/we-assets` + 「home 外」标记
+- 断言点：ref 带 `//` 前缀；`pluginData` 仍为空；home 内默认目录不被收。
+
+### C17 跨机导入：目标不一致 / 未授权
+
+**C17a —— 目标机声明解析到另一个绝对路径**：
+
+- 包：C16 的包（ref `//D:/we-assets/a.bin`）
+- 目标机：同一插件声明解析到 `E:/we-assets`（或同一路径但大小写在区分大小写的文件系统上不同）
+- 期望：该区域**全部**计划项 `Error`（`absolute-target-mismatch`），`written = 0`
+- 断言点：不写 `E:/we-assets`，也不回落到 `path`；报告带区域路径与原因码。
+
+**C17b —— 目标机没装插件 / 没写开关**：
+
+- 包同上
+- 目标机：无该声明，或声明不带 `allowOutsideHome`
+- 期望：该区域全部计划项 `Skip`，告警 `absolute-not-authorized`，`written = 0`
+- 断言点：包内的绝对路径不构成授权；不写入任何位置。
+
 ---
 
-## 12. 待裁定（只剩一条）
+## 12. 裁定沿革（无待裁定）
 
-Q1–Q5、Q7–Q12 已裁定，裁定结果已写回正文：§4.1.1（`~`）、§4.7（`cache` + `take` 落
-`pluginAssets`）、§4.10（`from` 基准 / 单层 `key`）、§4.11（多级、环、`parent-not-ancestor`、
-父不能是 `cache` / 单文件）、§6（扣除口径）、§7.3（只 `*` 与 `**`）、§9.1（版本门与降级后果）。
-下表只留 Q6。
+**Q1–Q12 已全部裁定，本节不再有待裁定项。** 每条一句，指向正文落点：
 
-### Q6 `env` / `resolve` 解析到 `osHome` 之外（D 盘、外置盘）收不收
-
-**状态：待用户裁定，阻塞 v2 落地。** 选定前实现不得自行选择；`env` 与 `resolve` 共用同一裁定
-（两者都是「把有效路径推到 home 之外」的同一条通道）。
-
-| 方案 | 行为 | 代价 |
+| # | 裁定 | 落点 |
 |---|---|---|
-| **A（当前默认）** | 不收录 + 告警 `path-outside-home`，不引入第三种根 | 实现最省；issue 的核心诉求只解决一半 |
-| **B（建议）** | 默认仍不收录；声明可写 `"allowOutsideHome": true` 显式开启。开启后单元挂 `absolute` 根、路径按绝对路径处理；导入侧必须校验目标路径与声明一致（防止包内旧机器路径写回） | 需要新增第三种根 `absolute` + ref 编码 + 导入侧校验；风险窗口 = 包从 A 机搬到 B 机时绝对路径不存在 |
+| Q1 | `resolve.from` 相对区域根、禁 `..` 逃出；`key` 只单层键名 | §4.10 |
+| Q2 | `parent` 只允许同一 `dataDirs` 数组内互引，父必须显式写 `id` | §4.11、§6.1 |
+| Q3 | 子有效路径不在父之下 ⇒ `parent-not-ancestor`，丢整条子声明 | §4.11、§6.1、§5.1 |
+| Q4 | 允许多级 `parent`，按拓扑序；成环 ⇒ 环内全部 `parent-cycle` | §4.11、§6.1 |
+| Q5 | `cache` + `backup: 'take'` 落 `pluginAssets`（不是 `pluginData`） | §4.7、§8 |
+| Q6 | **方案 B**：默认不收录 home 外路径；区域级 `allowOutsideHome: true` 解锁第三种根 `absolute`；导入侧校验目标路径 | §4.12、§5.5、§9.4 |
+| Q7 | 版本键 `dsh.dataDirsVersion`，缺省 1；v1 主机静默降级到静态 `path` | §2、§9.1 |
+| Q8 | `resolve` 存在时 `path` 仍必填（身份锚 + 降级）；`default` 基准 = `path` 的父目录 | §4.1、§4.10 |
+| Q9 | 父区域不能是 `cache`、不能是单文件，命中按 `unknown-parent` | §4.11、§6.3 |
+| Q10 | `exclude` 只支持 `*` 与 `**`，不支持 `?` / `[...]` | §7.3 |
+| Q11 | `include` / `exclude` 基准始终是有效路径 | §4.8、§6.3、§7.1 |
+| Q12 | `resolve` 结果允许 `~`，先展开再判；v1 的 `path` 改为拒绝含 `~` 段（v1 有 bug、v2 修） | §4.1.1 |
 
-**方案 B 与 issue 诉求的关系**：wallpaper-engine 的 `weAssetsDir` / `uploadDir` 本来就可以指到
-外置盘。方案 A 之下这两个目录永远不收录，issue 只能解决「配置与素材都在 home 内」的那一半；
-方案 B 用显式开关把风险交回声明作者，同时保留默认安全。
+Q12 的「v1 改代码」不在本文件范围内（本文件只定 v2 语义与 v1 的缺陷记录）。
+
+**仍需组长补裁的三条细则**（已写在 §5.5 末尾，不影响本文结构）：`allowOutsideHome` 区域必须写
+`id`（本文为消除「身份锚在解析结果上」的冲突而补的约束）；`absolute` 区域能否参与 `parent`；
+导入比对的大小写口径。
 
 ---
 
@@ -819,6 +993,9 @@ Q1–Q5、Q7–Q12 已裁定，裁定结果已写回正文：§4.1.1（`~`）、
 | E49 | `docs/contracts/plugin-data-declaration.md:76`、`:220` | v1 文档说 cache 不挖洞（与代码不符） |
 | E50 | `src/core/plugin-data-registry.ts:676-696` | `reservedRootSources`：写侧白名单第三类「预留根 `plugin-data/<pkg>`」，含 `assets`/`cache` 子区域与 `excludeRel: ['assets','cache']` |
 | E51 | `docs/contracts/plugin-data-declaration.md:94`、`:213` | v1 文档说 `~/.x` 被拒（与代码不符，见 D13） |
+| E52 | `src/core/plugin-data-registry.ts:41-49` | `PluginDataRoot` 两档：注释 `41-48`、类型 `:49`（v2 加 `absolute`） |
+| E53 | `src/adapters/units.ts:72-77` | 单元 id = `sectionId + ':' + unit`，`label = unit`：绝对路径不进 key 后，外置盘显示名只能靠区域 `label` 或渲染侧标记（不改 units.ts） |
+| E54 | `src/sync/partial-apply.ts:71` | `itemId.split(':')[0]` 取分区 id：确认「key 里出现 `:` 不会破解析」的退路；v2 最终不依赖它（§5.5 让绝对路径不进 keyspace） |
 
 ---
 
@@ -830,5 +1007,7 @@ Q1–Q5、Q7–Q12 已裁定，裁定结果已写回正文：§4.1.1（`~`）、
    （§11 的 C1–C4、C7、C8）。
 3. **再接收集 / 导入两条链**：收集侧（`plugin-data.ts:488-601`）与导入侧（`:741-803`、`:857-884`）
    必须共用同一份「有效路径 + 归属」计算结果，否则又会出现两套口径。
-4. **最后改 `env` 语义**：这是唯一的破坏性变更，放到最后，并在 CHANGELOG 明示
+4. **`absolute` 根（方案 B）**：先写 `normalizeAbsPath` 纯函数 + `//` ref 编解码 + 单测（C15–C17），
+   再接导入侧校验。跨机导入的 `Error` / `Skip` 判据必须有单测，缺这条方案 B 等于没有安全底线。
+5. **最后改 `env` 语义**：这是唯一的破坏性变更，放到最后，并在 CHANGELOG 明示
    「环境变量覆盖从『跳过』改为『跟随』」。
