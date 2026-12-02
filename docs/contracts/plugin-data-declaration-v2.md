@@ -360,6 +360,9 @@
   - 父 `id` 不存在 / 父区域没写 `id` / 父区域已被丢弃 ⇒ `unknown-parent`；
   - 父区域是 `cache` 或 `path` 指向单文件 ⇒ 同样按 `unknown-parent`（已裁定：不是可被扣除的容器）；
   - 子**有效路径**不在父**有效路径**之下 ⇒ `parent-not-ancestor`；
+  - 父子**有效根种类**不一致 ⇒ 同样 `parent-not-ancestor`：`absolute` 只能与 `absolute` 配对；
+    home 根（`osHome` / `dshHome`）按路径包含判定，二者互配不额外拒绝（`dshHome` 本就在 `osHome`
+    之内，见 §5.4 的 ref 编码）；跨 `absolute` / home 混搭时路径不可比，只能拒绝；
   - 引用成环 ⇒ 环内每条都 `parent-cycle`（不挑「第一个」保留）；
   - 丢弃子声明后，父区域**恢复整棵收集**（不会留下一个洞）。
 - **示例**：
@@ -404,7 +407,10 @@
 ```
 
 - **与 `id` 的关系**：启用本开关的区域**必须写 `id`**（§5.5）：身份只能锚在静态声明上，
-  绝对路径会随插件配置漂移。缺 `id` ⇒ 丢整条（`id-required`）。
+  绝对路径会随插件配置漂移。缺 `id` ⇒ 丢整条（`id-required`）。`id` 与同数组内其它区域（含
+  `osHome` 区域）共用同一命名空间，重名按 `duplicate-id` 丢弃（§5.2）。
+- **与 `parent` 的关系**：本区域可参与 `parent`，但父子必须同为 `absolute` 或同为 home 根；
+  跨 `absolute` / home 混搭 ⇒ `parent-not-ancestor`（§4.11）。
 
 【现状】无此字段。v1 的 `env` / 路径解析只认 home 内位置（`plugin-data.ts:439-452` 只做
 `~` 展开与「是否等于默认位置」判定），落在 home 之外时没有任何表示能力。三个新码
@@ -439,6 +445,9 @@
 - 有 `id`：单元 id = `<section>:<id>`；
 - 无 `id`：单元 id = `<section>:<root 编码 + path>`（`plugin-data-registry.ts:299-310`）；
 - `absolute` 根（§5.5）：**必须写 `id`**；单元 id = `<section>:<id>`，与上面同一规则。
+- `id` 在同一个 `dataDirs` 数组内**全局唯一**：`osHome` / `dshHome` / `absolute` 三种区域共用同一
+  命名空间（否则 `pluginAssets:<id>` 会撞车）。重名按既有 `duplicate-id` 丢弃，新起的 `absolute`
+  区域同样参与判重。
 
 【v2】身份**永远锚在声明上**（`id` 或静态 `path`），不锚在动态解析结果上。否则插件改一次
 `config.json`，用户的勾选状态就全部漂移。这条是 v2 使用 `resolve` 的前提。
@@ -511,6 +520,13 @@
 
 解码：剥掉 `//` 之后为空 ⇒ `/`；匹配 `^[A-Za-z]:/` ⇒ 原样；其余补一个 `/` 前缀。
 
+解码**必须发生在任何路径归一之前**：先按前缀定 `root`，再对 `relPath` 做归一（`normalizeAbsPath`）。
+反过来做（先去前导斜杠或先跑 `normalizeHomeRel` 再判前缀）会把 `//D:/x` 削成 `D:/x`、把
+`//home/u/x` 削成 `home/u/x`，三种 ref 就撞在一起。
+
+`//` 形态**不得**出现在 unit id：unit id 只由区域 `id` 派生（§5.2），与 ref 形态无关；
+界面需要的「home 外」标记由渲染层加，不能靠改 id 得到。
+
 **为什么 `//` 不会与现有两类冲突**（这是选它的唯一理由）：
 
 - `normalizeHomeRel`（`:286`）拒绝任何以 `/` 开头的值 ⇒ 今天**不存在**以 `//` 开头的
@@ -532,13 +548,13 @@
 - 导入白名单（`plugin-data.ts:741-803`）新增 `absolute` 分支：只放行与**目标机声明**一致的
   绝对路径（§9.4）。
 
-**需组长补裁（不阻塞本文定稿）**：
+**细则结论（均已裁定）**：
 
-1. `allowOutsideHome: true` 必须写 `id`——这是本文件为消除「身份锚在解析结果上」的冲突而补的
-   约束（§5.2 vs 动态绝对路径），需要确认；若不同意，需要另定一个不漂移的静态身份方案。
-2. `absolute` 根的区域能否参与 `parent`？建议：能，但父子必须同根且子路径在父路径之下，
-   跨根一律 `parent-not-ancestor`。
-3. 导入比对的大小写口径。建议：按目标机文件系统（Windows 不区分、POSIX 区分），不解析符号链接。
+1. `allowOutsideHome: true` 必须写 `id`；`id` 与同数组内 `osHome` / `dshHome` 区域共用命名空间，
+   重名 `duplicate-id`（§5.2）。
+2. `absolute` 区域可参与 `parent`，但父子根种类必须一致（同为 `absolute`，或同为 home 根）；
+   跨 `absolute` / home ⇒ `parent-not-ancestor`（§4.11）。
+3. 导入比对只归一三项（分隔符、尾斜杠、盘符大小写），其余严格逐字节；不按平台猜大小写（§9.4）。
 
 ---
 
@@ -719,9 +735,15 @@ v2 是**声明语法**的版本，不是包格式的版本。落地时是否需�
    ⇒ 该区域全部计划项判 `Skip`，告警 `absolute-not-authorized`，理由写「目标机未授权该绝对路径」。
    绝不因为「包里写着绝对路径」就自动授权——授权只能来自目标机的声明。
 
-**比对口径**（本文件补的细则，**需组长确认**）：按目标机文件系统语义比较——Windows 不区分大小写
-（盘符与整条路径小写后比），POSIX 区分；不做 `realpath`、不解析符号链接、不跟随 junction。
-理由：大小写敏感性是文件系统事实，契约不能比操作系统更严格，否则合法恢复会被误判 `Error`。
+**比对口径**（已裁定）：**只做三项归一**——分隔符统一为 `/`、去掉尾部斜杠、盘符字母转大写；
+其余**严格逐字节比较**，不做大小写折叠，也不 `realpath`、不解析符号链接、不跟随 junction。
+
+不一致 ⇒ 该区域全部计划项 `Error`（`absolute-target-mismatch`），报告同时给出**包内原值**与
+**本机解析原值**两个字符串，让用户自己看出差在哪一个字符。
+
+为什么推翻「按平台猜大小写」的直觉：NTFS 支持**按目录**开启大小写敏感
+（`fsutil file setCaseSensitiveInfo`），所以「Windows 就是大小写不敏感」是错的，靠平台猜会真的
+猜错；而一次能看见、能解释的拒绝，比静默写到大小写不同的另一个目录要好。
 
 **报告可见性**：`Error` / `Skip` 都必须带区域路径与原因码；`Error` 按区域整块失败，不允许
 「部分文件写成功」的部分成功态。`absolute-target-mismatch` / `absolute-not-authorized` 同样需要
@@ -753,7 +775,7 @@ v2 是**声明语法**的版本，不是包格式的版本。落地时是否需�
 ## 11. 验收用例表
 
 > 目标：每条都能直接写成测试。建议新增 src/core/plugin-data-registry-v2.test.ts 与
-> src/adapters/plugin-data-v2.test.ts（**尚不存在**，因此不加反引号 —— 加了会被 `check-doc-paths` 当失效引用）。目录树用 home 相对路径表示；
+> src/adapters/plugin-data-v2.test.ts（**尚不存在**）。目录树用 home 相对路径表示；
 > 「收录」指进入 `pluginData` / `pluginAssets` 的最终 ref 集合（`@$/` 前缀表示 `dshHome`，
 > `//` 前缀表示 `absolute`，其余为 `osHome` 相对路径；§5.4）。
 
@@ -890,7 +912,7 @@ v2 是**声明语法**的版本，不是包格式的版本。落地时是否需�
 
 - 声明：C15 基础上加 `"id": "we-assets"` 与 `"allowOutsideHome": true`（启用开关必须写 `id`，§5.5）
 - 期望收录：`pluginAssets = ["//D:/we-assets/a.bin"]`
-- 期望单元：id `pluginAssets:we-assets`（身份锚在 `id`，不含绝对路径），label 显示 `D:/we-assets` + 「home 外」标记
+- 期望单元：id `pluginAssets:we-assets`（身份锚在 `id`，不含绝对路径），渲染层显示 `D:/we-assets` +「home 外」标记（§5.5）
 - 断言点：ref 带 `//` 前缀；`pluginData` 仍为空；home 内默认目录不被收。
 
 ### C17 跨机导入：目标不一致 / 未授权
@@ -898,9 +920,10 @@ v2 是**声明语法**的版本，不是包格式的版本。落地时是否需�
 **C17a —— 目标机声明解析到另一个绝对路径**：
 
 - 包：C16 的包（ref `//D:/we-assets/a.bin`）
-- 目标机：同一插件声明解析到 `E:/we-assets`（或同一路径但大小写在区分大小写的文件系统上不同）
+- 目标机：同一插件声明解析到 `E:/we-assets`；或仅大小写不同（`D:/WE-ASSETS`）——按 §9.4 的
+  「只归一三项」口径，后者同样是 `Error`
 - 期望：该区域**全部**计划项 `Error`（`absolute-target-mismatch`），`written = 0`
-- 断言点：不写 `E:/we-assets`，也不回落到 `path`；报告带区域路径与原因码。
+- 断言点：不写 `E:/we-assets`，也不回落到 `path`；报告带区域路径、原因码、包内原值与本机解析原值。
 
 **C17b —— 目标机没装插件 / 没写开关**：
 
@@ -908,6 +931,9 @@ v2 是**声明语法**的版本，不是包格式的版本。落地时是否需�
 - 目标机：无该声明，或声明不带 `allowOutsideHome`
 - 期望：该区域全部计划项 `Skip`，告警 `absolute-not-authorized`，`written = 0`
 - 断言点：包内的绝对路径不构成授权；不写入任何位置。
+
+> 维护注记：本节开头的两个测试文件名**不加反引号**——文件尚未创建，加了会被
+> `scripts/check-doc-paths.mjs` 判为失效引用（`missing`）。等测试落地后再补反引号。
 
 ---
 
@@ -922,7 +948,7 @@ v2 是**声明语法**的版本，不是包格式的版本。落地时是否需�
 | Q3 | 子有效路径不在父之下 ⇒ `parent-not-ancestor`，丢整条子声明 | §4.11、§6.1、§5.1 |
 | Q4 | 允许多级 `parent`，按拓扑序；成环 ⇒ 环内全部 `parent-cycle` | §4.11、§6.1 |
 | Q5 | `cache` + `backup: 'take'` 落 `pluginAssets`（不是 `pluginData`） | §4.7、§8 |
-| Q6 | **方案 B**：默认不收录 home 外路径；区域级 `allowOutsideHome: true` 解锁第三种根 `absolute`；导入侧校验目标路径 | §4.12、§5.5、§9.4 |
+| Q6 | **方案 B**：默认不收录 home 外路径；区域级 `allowOutsideHome: true` 解锁第三种根 `absolute`；导入侧校验目标路径（细则：`id` 必填与命名空间 §5.2、`parent` 同根 §4.11、比对口径 §9.4） | §4.12、§5.5、§9.4 |
 | Q7 | 版本键 `dsh.dataDirsVersion`，缺省 1；v1 主机静默降级到静态 `path` | §2、§9.1 |
 | Q8 | `resolve` 存在时 `path` 仍必填（身份锚 + 降级）；`default` 基准 = `path` 的父目录 | §4.1、§4.10 |
 | Q9 | 父区域不能是 `cache`、不能是单文件，命中按 `unknown-parent` | §4.11、§6.3 |
@@ -932,9 +958,8 @@ v2 是**声明语法**的版本，不是包格式的版本。落地时是否需�
 
 Q12 的「v1 改代码」不在本文件范围内（本文件只定 v2 语义与 v1 的缺陷记录）。
 
-**仍需组长补裁的三条细则**（已写在 §5.5 末尾，不影响本文结构）：`allowOutsideHome` 区域必须写
-`id`（本文为消除「身份锚在解析结果上」的冲突而补的约束）；`absolute` 区域能否参与 `parent`；
-导入比对的大小写口径。
+**Q6 的三条延伸细则也已裁定并回填正文**（`id` 必填与命名空间、`parent` 同根、导入比对口径
+见 §5.2 / §4.11 / §9.4），本节无遗留待裁项。
 
 ---
 
