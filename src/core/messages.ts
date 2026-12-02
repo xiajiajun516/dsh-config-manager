@@ -51,6 +51,15 @@ export const zh = {
   'export.sessionsTornTailRecovered':
     '会话日志末尾帧在读取瞬间被截断（导出时仍在追加），重读后已拿到完整字节：{units} 个会话内容无损，无需处理',
   'export.fileSectionSecrets': '文件类分区 {section} 中检测到疑似凭据: {path}',
+  'export.fileSectionSecretRedacted': '文件类分区 {section} 中的 {path} 命中疑似凭据，已脱敏后再打包（原值不入包）',
+  'export.fileSectionSecretRedactedTruncated': '文件类分区 {section} 另有 {count} 个文件命中疑似凭据并已脱敏（清单已截断）',
+  'export.fileSectionSecretExcluded': '文件类分区 {section} 中的 {path} 命中疑似凭据，已排除，不写入备份（原因：{reason}）',
+  'export.fileSectionSecretExcludedTruncated': '文件类分区 {section} 另有 {count} 个文件命中疑似凭据并已排除（清单已截断）',
+  'export.fileSectionScanBudgetExhausted': '文件类分区 {section} 有 {count} 个文件因累计扫描预算用尽未做凭据检测',
+  'export.fileSectionReason.oauthTokenFile': 'OAuth 凭据文件',
+  'export.fileSectionReason.credentialsFile': '凭据文件',
+  'export.fileSectionReason.unsupportedFileType': '文件类型无法安全脱敏，且检测到凭据',
+  'export.fileSectionReason.fileTooLarge': '文件过大，无法完整脱敏',
 
   // ---------- 导入：ZIP 读入 / 完整性 / schema ----------
   'import.readFailed': '无法读取备份文件 "{zip}": {reason}',
@@ -648,6 +657,15 @@ export const en: Record<keyof typeof zh, string> = {
   'export.sessionsTornTailRecovered':
     'A session log ended with a truncated frame at read time (it was still being appended) and the complete bytes were obtained on re-read: {units} sessions are intact, nothing to do',
   'export.fileSectionSecrets': 'Suspected credential detected in file section {section}: {path}',
+  'export.fileSectionSecretRedacted': '{path} in file section {section} matched a suspected credential and was redacted before packaging (no original value is written)',
+  'export.fileSectionSecretRedactedTruncated': 'File section {section}: {count} more file(s) matched a suspected credential and were redacted (list truncated)',
+  'export.fileSectionSecretExcluded': '{path} in file section {section} matched a suspected credential and was excluded from the backup (reason: {reason})',
+  'export.fileSectionSecretExcludedTruncated': 'File section {section}: {count} more file(s) matched a suspected credential and were excluded (list truncated)',
+  'export.fileSectionScanBudgetExhausted': 'File section {section}: {count} file(s) were not checked for credentials because the cumulative scan budget ran out',
+  'export.fileSectionReason.oauthTokenFile': 'OAuth credential file',
+  'export.fileSectionReason.credentialsFile': 'credentials file',
+  'export.fileSectionReason.unsupportedFileType': 'file type cannot be safely redacted and credentials were detected',
+  'export.fileSectionReason.fileTooLarge': 'file too large to redact completely',
 
   // ---------- import: ZIP / integrity / schema ----------
   'import.readFailed': 'Cannot read backup file "{zip}": {reason}',

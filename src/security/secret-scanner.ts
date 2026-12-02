@@ -463,14 +463,158 @@ export function scanText(text: string, opts: SecretScannerOptions = {}): Sensiti
   return hits;
 }
 
-/** 强化版 SecretScanner（对齐 core SecretScanner 契约，可注入 Exporter.scanner） */
-export function createSecretScanner(opts: SecretScannerOptions = {}): SecretScanner {
+/* ---------------- 文本级脱敏（文件类分区导出用；判定复用 scanText 同一套） ---------------- */
+
+/**
+ * 文本脱敏占位符。
+ *
+ * 与 `src/core/mcp-connector-store.ts` 的 `REDACTED_VALUE` 同字面量：两者都表示「这里曾有凭据，
+ * 需要目标机重新录入」。security 层不反向 import core（分层方向），故保留同一字面量并在此说明来源。
+ */
+export const REDACTED_TEXT_MARKER = '<REDACTED:REENTER>';
+
+/** 文本级脱敏结果：hits 的 path 恒为 `line:N`，field 为字段名或 `(pattern-name)`（值永不外泄）。 */
+export interface TextRedactionResult {
+  text: string;
+  hits: SensitiveHit[];
+}
+
+/** 行内待替换片段（start/end 基于该行字符串；field 只记键名/模式名，不含值）。 */
+interface LineSecretSpan { start: number; end: number; field: string }
+
+/**
+ * 单行脱敏：**判定与 scanText 共用同一套**（`isSensitiveFieldName` + `isLiteralSecretValue` +
+ * `SECRET_VALUE_PATTERNS`，无第二套启发式）。
+ *
+ * 只替换值/命中片段，保留键名、缩进、行尾与 JSON/YAML 引号，尽量让文件仍可被原程序解析。
+ * 值形状命中若与字段命中重叠则跳过（字段片段已覆盖同一段字节）。
+ */
+function redactLineSecrets(
+  line: string,
+  lineNo: number,
+  extraFieldNames: readonly string[],
+  extraPatterns: readonly ValuePattern[],
+  valuePatterns: boolean,
+): { line: string; hits: SensitiveHit[] } {
+  if (line === '') return { line, hits: [] };
+  const fieldSpans: LineSecretSpan[] = [];
+  for (const { re } of FIELD_VALUE_RE) {
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(line)) !== null) {
+      const field = m[1]!;
+      const value = m[2]!;
+      if (!isSensitiveFieldName(field, extraFieldNames)) continue;
+      if (!isLiteralSecretValue(value, extraPatterns)) continue;
+      // 值组恒在匹配串尾部；lastIndexOf 避免同值多次出现时错位到键名上。
+      const start0 = m.index + m[0].lastIndexOf(value);
+      let start = start0;
+      let end = start0 + value.length;
+      // 引号不属于值：JSON/YAML 的 `"值"` / `'值'` 只替换引号内部，保持文件仍是合法结构。
+      if (line[start] === '"' || line[start] === "'") start += 1;
+      if (end > start && (line[end - 1] === '"' || line[end - 1] === "'")) end -= 1;
+      if (end > start) fieldSpans.push({ start, end, field });
+    }
+  }
+
+  const shapeSpans: LineSecretSpan[] = [];
+  if (valuePatterns) {
+    for (const pattern of SECRET_VALUE_PATTERNS) {
+      const re = new RegExp(pattern.re.source, pattern.re.flags.includes('g') ? pattern.re.flags : `${pattern.re.flags}g`);
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(line)) !== null) {
+        if (m[0].length === 0) { re.lastIndex += 1; continue; }
+        if (isExampleSecretShape(m[0])) continue;
+        const start = m.index;
+        const end = start + m[0].length;
+        if (fieldSpans.some((span) => start < span.end && end > span.start)) continue;
+        shapeSpans.push({ start, end, field: `(${pattern.name})` });
+      }
+    }
+  }
+
+  // 靠前优先、同起点取更长；重叠片段只保留第一个（避免把同一段字节替换两次）。
+  const ordered = [...fieldSpans, ...shapeSpans]
+    .sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+  const chosen: LineSecretSpan[] = [];
+  for (const span of ordered) {
+    if (chosen.some((kept) => span.start < kept.end && span.end > kept.start)) continue;
+    chosen.push(span);
+  }
+  if (chosen.length === 0) return { line, hits: [] };
+
+  let out = line;
+  const hits: SensitiveHit[] = [];
+  for (const span of [...chosen].sort((a, b) => b.start - a.start)) {
+    out = out.slice(0, span.start) + REDACTED_TEXT_MARKER + out.slice(span.end);
+    hits.push({ path: `line:${lineNo}`, field: span.field });
+  }
+  hits.reverse();
+  return { line: out, hits };
+}
+
+/**
+ * 文本级脱敏（**文件类分区导出专用**）：命中密钥键名或值形状的片段替换为 `REDACTED_TEXT_MARKER`。
+ *
+ * 与 `scanText` 的关系：同一套判定（字段名名单 / 引用与环境变量名豁免 / 值形状强模式 / 示例降噪），
+ * 只是额外把命中片段改写掉。PEM 私钥整段（BEGIN…END，含跨行）替换为占位符；只有 BEGIN 没有 END
+ * 时按「直到文件末尾」整段替换（fail-closed：宁可多脱，不把私钥尾部留在包里）。
+ *
+ * 行号与 `scanText` 同口径（1 起，`path = line:N`）；`\r\n` 与 `\n` 均保留原行尾。
+ */
+export function redactText(text: string, opts: SecretScannerOptions = {}): TextRedactionResult {
+  const extraFieldNames = opts.extraFieldNames ?? [];
+  const extraPatterns = opts.extraValuePatterns ?? [];
+  const valuePatterns = opts.valuePatterns ?? true;
+  const lines = text.split('\n');
+  const out: string[] = [];
+  const hits: SensitiveHit[] = [];
+  const beginRe = /-----BEGIN [^\n]*PRIVATE KEY-----/;
+  const endRe = /-----END [^\n]*PRIVATE KEY-----/;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const lineNo = i + 1;
+    if (beginRe.test(line)) {
+      // PEM 私钥整段：吞掉到 END 行为止（无 END 则吞到末尾），只留一个占位符。
+      let j = i;
+      let closed = endRe.test(line);
+      while (!closed && j + 1 < lines.length) {
+        j += 1;
+        closed = endRe.test(lines[j]!);
+      }
+      out.push(REDACTED_TEXT_MARKER);
+      hits.push({ path: `line:${lineNo}`, field: '(pem-private-key)' });
+      i = j;
+      continue;
+    }
+    const redacted = redactLineSecrets(line, lineNo, extraFieldNames, extraPatterns, valuePatterns);
+    out.push(redacted.line);
+    hits.push(...redacted.hits);
+  }
+  return { text: out.join('\n'), hits };
+}
+
+/**
+ * 强化版扫描器（对齐 core SecretScanner 契约，可注入 Exporter.scanner）。
+ *
+ * 返回对象额外带 `redactText`（文件类分区文本脱敏）。`SecretScanner` 契约本身不在本改动作用域，
+ * 因此以结构扩展类型导出；Exporter 按可选能力探测，缺失时退回模块级 `redactText`（内置规则）。
+ */
+export interface SecretScannerWithTextRedaction extends SecretScanner {
+  redactText(text: string): TextRedactionResult;
+}
+
+export function createSecretScanner(opts: SecretScannerOptions = {}): SecretScannerWithTextRedaction {
   return {
     scanAndRedact(data: unknown): { sanitized: unknown; hits: SensitiveHit[] } {
       return scanAndRedact(data, opts);
     },
     scanText(text: string): SensitiveHit[] {
       return scanText(text, opts);
+    },
+    redactText(text: string): TextRedactionResult {
+      return redactText(text, opts);
     },
   };
 }

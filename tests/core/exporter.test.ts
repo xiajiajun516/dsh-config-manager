@@ -294,14 +294,14 @@ test('E-08 无敏感文件：vault 刷新为空，报告不产生 vault 提示',
   });
 });
 
-/* ---------------- G-09：文件类分区内容必须进扫描器（只告警，不改写） ---------------- */
+/* ---------------- G-09 / issue #164：文件类分区内容必须进扫描器，命中即**脱敏后再入包** ---------------- */
 
-test('G-09 文件类分区扫描：技能文件里的凭据 → 告警 + 计入 redactedHits，且内容原样不改写', async () => {
+test('G-09/#164 文件类分区扫描：技能文件里的凭据 → 告警 + 计入 redactedHits + 入包字节已脱敏', async () => {
   await withTmp(async (dir) => {
     const src = makeContext('linux', '/home/g09');
-    const secretLine = 'apiKey: "sk-live-file-section-9f3a2b7c1d4e"';
-    const skillText = `# Deploy skill\n${secretLine}\nrun the pipeline\n`;
-    await src.fs.writeFile('skills/deploy.md', Buffer.from(skillText, 'utf8'));
+    const secret = 'sk-live-file-section-9f3a2b7c1d4e';
+    const skillText = `${JSON.stringify({ apiKey: secret, note: 'run the pipeline' }, null, 2)}\n`;
+    await src.fs.writeFile('skills/deploy.json', Buffer.from(skillText, 'utf8'));
     const adapters = createAdapters({ namespaces: [] });
     const zipPath = path.join(dir, 'dsh-config-g09.zip');
 
@@ -312,17 +312,22 @@ test('G-09 文件类分区扫描：技能文件里的凭据 → 告警 + 计入 
     }).export({ includeSecrets: false, outPath: zipPath });
 
     // 1) 必须告警（分区 + 文件路径），文案可操作
-    const warn = result.report.warnings.find((w) => w.includes('skills') && w.includes('deploy.md'));
+    const warn = result.report.warnings.find((w) => w.includes('skills') && w.includes('deploy.json'));
     assert.ok(warn !== undefined, `应告警文件类分区命中，实际 warnings=${JSON.stringify(result.report.warnings)}`);
     assert.ok(warn!.includes('疑似凭据'), '告警文案应说明检测到疑似凭据');
     assert.ok(!warn!.includes('sk-live-file-section'), '告警绝不能带凭据值');
-    // 2) 命中必须计入 redactedHits
+    // 2) 命中必须计入 redactedHits（按**实际被改写的片段**计，不重复计同段字节的键名命中 + 值形状命中）
     assert.ok(result.report.security.redactedHits >= 1, `文件类分区命中应计入 redactedHits，实际 ${result.report.security.redactedHits}`);
-    // 3) 关键设计约束：只告警、不改写 —— 文件内容字节级原样进入 ZIP
+    assert.equal(result.report.security.containsSecrets, true, '包内处理过凭据 ⇒ containsSecrets 必须为 true');
+    // 3) #164 契约：命中片段被替换成占位符后入包，原始值不出现在 ZIP 任何条目
     const archive = parseZip(await fs.readFile(zipPath));
-    const exported = Buffer.from(archive.readEntry('custom/skills/deploy.md')).toString('utf8');
-    assert.equal(exported, skillText, '文件类分区内容不得被静默改写/剥离（只告警）');
-    // 4) 告警不改变 checksums 覆盖范围（条目仍逐一可校验）
+    const exported = Buffer.from(archive.readEntry('custom/skills/deploy.json')).toString('utf8');
+    assert.ok(!exported.includes(secret), '原始凭据值不得进入 ZIP');
+    assert.ok(exported.includes('<REDACTED:REENTER>'), '命中片段必须替换成占位符');
+    const parsed = JSON.parse(exported) as { apiKey: string; note: string };
+    assert.equal(parsed.note, 'run the pipeline', '非敏感内容保持原样，文件仍可被原程序解析');
+    assert.notEqual(parsed.apiKey, secret, '密钥字段值必须被改写');
+    // 4) 脱敏不改变 checksums 覆盖范围（条目仍逐一可校验）
     const checksums = archive.readEntryJson(CHECKSUMS_FILE) as Record<string, string>;
     for (const name of archive.names().filter((n) => n !== MANIFEST_FILE && n !== CHECKSUMS_FILE)) {
       assert.equal(sha256Hex(archive.readEntry(name)), checksums[name]!, `${name} checksum 匹配`);
@@ -378,6 +383,9 @@ test('G-09 文件类分区扫描：二进制文件跳过（不产生误报）；
  * z-realCreds.yaml 有 1 行真实凭据 → 2 条 hit（1 个路径），且文件名字典序在 auditA.md **之后**。
  * 修复前按 hit 截断到 5：auditA 的 6 条 hit 独占全部 5 个额度，z-realCreds.yaml 的告警被完全挤掉，
  * 告警列表里全是 auditA.md（同路径重复 5 次），含真实明文凭据的文件零告警（正是 H1 缺陷）。
+ *
+ * issue #164 起语义变为「命中即处理」：auditA.md 不可脱敏（.md）→ 整文件排除 + 其 scanText 全量命中计入统计；
+ * z-realCreds.yaml 可脱敏 → 前 1 行被改写后入包。告警仍是**每文件一条**，去重与截断语义不变。
  */
 test('G-09/H1 文件类分区告警：按文件去重（同路径不重复）+ 真有凭据的文件不得被淹没', async () => {
   await withTmp(async (dir) => {
@@ -420,17 +428,17 @@ test('G-09/H1 文件类分区告警：按文件去重（同路径不重复）+ �
       secretWarnings.some((w) => w.includes('另有')), false,
       `2 个文件未触及上限，不应有截断汇总，实际=${JSON.stringify(secretWarnings)}`,
     );
-    // 4) redactedHits 仍是**全量**命中（报告统计通道，不去重、不截断）：auditA=6 + realCreds=2 = 8
-    assert.equal(result.report.security.redactedHits, 8, 'redactedHits 必须计入全量 hit（不去重、不截断）');
+    // 4) redactedHits 反映**实际被处理**的命中：auditA.md 整文件排除 → 其 6 条 scanText 命中全量计入；
+    //    z-realCreds.yaml 改写 1 处（按实际改写片段计，不重复计同段字节的键名命中 + 值形状命中）= 7
+    assert.equal(result.report.security.redactedHits, 7, 'redactedHits 按实际处理片段计（不去重、不截断）');
     // 5) 告警不得泄露凭据值
     assert.ok(!secretWarnings.some((w) => w.includes('sk-live-')), '告警绝不能带凭据值');
-    // 6) 只告警不改写：真实凭据文件字节级原样进入 ZIP
+    // 6) #164 契约：可脱敏文件入包的是**脱敏后**字节；不可脱敏文件整文件排除（绝不原样带出）
     const archive = parseZip(await fs.readFile(zipPath));
-    assert.equal(
-      Buffer.from(archive.readEntry('custom/skills/z-realCreds.yaml')).toString('utf8'),
-      realCredsText,
-      '文件类分区内容不得被静默改写/剥离（只告警）',
-    );
+    const packedCreds = Buffer.from(archive.readEntry('custom/skills/z-realCreds.yaml')).toString('utf8');
+    assert.ok(!packedCreds.includes('sk-live-realB-7c1d4e9f3a2b'), '原始凭据值不得进入 ZIP');
+    assert.ok(packedCreds.includes('<REDACTED:REENTER>'), '命中片段必须替换成占位符');
+    assert.equal(archive.has('custom/skills/auditA.md'), false, '不可安全脱敏的文本文件命中凭据即整文件排除');
   });
 });
 
