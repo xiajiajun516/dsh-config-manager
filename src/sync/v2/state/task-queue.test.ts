@@ -678,3 +678,25 @@ test('读侧告警：历史 payload 的 trigger 形状不对时只记 warn，不
   assert.match(warnLines[0]!, /'trigger' must match/, '告警口径与写侧同一份（describeValueViolation）');
   assert.equal(journal.includes(legacyTrigger), false, '账本明文：告警绝不回显取值');
 });
+
+/**
+ * 计划 §10 A3：自动检测 200 ms —— 终审判 NOT VERIFIED，因为找不到对应计时用例。
+ * 判据（功能队长）：任务入队后**立刻** claim 必须取到它，且这段墙钟耗时 < 200 ms。
+ * 刻意不 sleep：sleep 只会证明「等够了就能取到」，与本条要钉的「入队即可见」相反。
+ */
+test('A3：任务入队后一次 claim() 在 200 ms 内取到它（墙钟阈值 200 ms，不 sleep）', async () => {
+  const { open, dir } = await makeQueue();
+  const queue = open();
+  const enqueued = await queue.enqueue(taskInput('a3-latency-probe'));
+
+  const startedAt = performance.now();
+  const claimed = await queue.claim();
+  const elapsedMs = performance.now() - startedAt;
+
+  assert.ok(claimed !== null, '入队后立刻 claim 必须取到任务');
+  assert.equal(claimed.id, enqueued.id, 'claim 取到的必须是刚入队那个任务');
+  assert.equal(claimed.state, 'running', 'claim 即转 running');
+  assert.ok(elapsedMs < 200, `claim 耗时必须 < 200 ms，实测 ${elapsedMs.toFixed(2)} ms`);
+
+  await fs.rm(dir, { recursive: true, force: true });
+});
