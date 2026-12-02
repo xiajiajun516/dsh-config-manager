@@ -11,12 +11,12 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { Exporter, type FileSectionSecretManifestEntry } from './exporter.ts';
+import { Exporter } from './exporter.ts';
 import { createSecretScanner } from '../security/secret-scanner.ts';
 import { makeContext } from '../adapters/test-helpers.ts';
 import { parseZip } from '../utils/zip.ts';
 import type { ConfigAdapter, ExportSection } from './types.ts';
-import type { Manifest, SectionId } from '../schema/types.ts';
+import type { SectionId } from '../schema/types.ts';
 
 const ACCESS_TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTEifQ.c2lnbmF0dXJlLXZhbHVl';
 const REFRESH_TOKEN = 'rt_9f8e7d6c5b4a39281706f5e4d3c2b1a0';
@@ -97,7 +97,7 @@ test('#164：skills/.system/x/oauth.json 默认排除，原始 token 不入包�
       '报告必须列出被排除路径：' + JSON.stringify(result.report.warnings),
     );
 
-    const manifest = result.manifest as Manifest & { fileSectionRedactions?: FileSectionSecretManifestEntry[] };
+    const manifest = result.manifest;
     const entries = manifest.fileSectionRedactions ?? [];
     assert.ok(
       entries.some((e) => e.path === '.system/x/oauth.json' && e.action === 'excluded' && e.reason === 'oauth-token-file'),
@@ -133,7 +133,7 @@ test('#164：普通 JSON 命中密钥键名 → 先脱敏再入包，原值不�
       '报告必须列出被脱敏路径：' + JSON.stringify(result.report.warnings),
     );
 
-    const manifest = result.manifest as Manifest & { fileSectionRedactions?: FileSectionSecretManifestEntry[] };
+    const manifest = result.manifest;
     assert.ok(
       (manifest.fileSectionRedactions ?? []).some((e) => e.path === 'configs/plugin.json' && e.action === 'redacted'),
       'manifest 脱敏清单必须记录被脱敏路径: ' + JSON.stringify(manifest.fileSectionRedactions),
@@ -154,7 +154,7 @@ test('#164：无改写能力的文本类型命中凭据 → 整文件排除（�
     assertAbsentFromArchive(zip, API_KEY);
     assert.equal(result.report.security.containsSecrets, true);
 
-    const manifest = result.manifest as Manifest & { fileSectionRedactions?: FileSectionSecretManifestEntry[] };
+    const manifest = result.manifest;
     assert.ok(
       (manifest.fileSectionRedactions ?? []).some(
         (e) => e.path === 'notes/creds.txt' && e.action === 'excluded' && e.reason === 'unsupported-file-type',

@@ -22,7 +22,6 @@ import path from 'node:path';
 
 import { createAdapters } from '../adapters/index.ts';
 import { defaultSecretScanner } from '../core/exporter.ts';
-import { sanitizeSectionData } from '../core/section-sanitize.ts';
 import { Importer } from '../core/importer.ts';
 import { DEFAULT_ROLLBACK_ON_ERROR } from '../core/import-defaults.ts';
 // issue #91：只读预览与基线 hash 的口径判定（本地源插件在预览里不会被 npm pack）
@@ -39,7 +38,9 @@ import { CURRENT_SCHEMA_VERSION } from '../schema/versions.ts';
 import { buildSnapshotZip } from './snapshot-zip.ts';
 import { buildConflictIsolatedSnapshot, hasLocalDirtyTarget } from './partial-conflict-push.ts';
 import { RoundExportCache } from './round-export-cache.ts';
-import { SectionExporter, sectionPayloadBytes, sectionWarningsText, type SessionsExportOption } from './section-export.ts';
+import {
+  fileSectionRedactionWarnings, packageSectionData, SectionExporter, sectionPayloadBytes, sectionWarningsText, type SessionsExportOption,
+} from './section-export.ts';
 import { createSnapshotFs, joinFs } from './fs.ts';
 import type { SnapshotFs } from './fs.ts';
 import { writeSnapshotToDir } from './layout.ts';
@@ -1200,10 +1201,15 @@ export class SyncEngine {
       }
       if (adapter.id === 'sessions') sessionsExport = section;
       warnings.push(...section.warnings);
-      const data = isFileSection(adapter.id) || includeSecrets
-        ? section.data
-        : sanitizeSectionData(adapter, this.scanner, section.data).sanitized;
-      plainSections[adapter.id] = data as SectionData;
+      const packaged = packageSectionData({
+        adapter,
+        data: section.data as SectionData,
+        includeSecrets,
+        scanner: this.scanner,
+      });
+      warnings.push(...fileSectionRedactionWarnings(this.msg, adapter.id, packaged.redactions));
+      const data = packaged.data;
+      plainSections[adapter.id] = data;
       counts[adapter.id] = section.counts ? Object.values(section.counts).reduce((a, b) => a + b, 0) : 0;
       // 载荷同源：传的就是上面刚脱敏的那一份（附件天然是白名单集合）
       sizes[adapter.id] = sectionPayloadBytes(adapter.id, data as SectionData);

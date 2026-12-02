@@ -5,10 +5,9 @@
  * 载荷剔除，否则每轮轮询都真推一次（字节口径的唯一实现是 adapters/file-collection.ts 的
  * comparableContent()，实测见 docs/evidence/sync-channel.md）。散在引擎里既没法单测，也没人敢改。
  */
-import { sanitizeSectionData } from '../core/section-sanitize.ts';
 import type { ConfigAdapter, ExportSection, HostContext, SecretScanner } from '../core/types.ts';
-import { isFileSection } from '../schema/config.ts';
 import type { SectionData } from '../schema/types.ts';
+import { packageSectionData } from './section-export.ts';
 import { hashSection } from './sync-state.ts';
 import type { SyncState } from './sync-state.ts';
 
@@ -41,10 +40,14 @@ export async function hasLocalSectionChanges(args: {
       // 读不出 ≠ 没变化（ADV-8）：说成「没变」等于把不确定当确定，自动同步会永久停在缺分区的状态
       return true;
     }
-    const data = isFileSection(adapter.id) ? section.data : sanitizeSectionData(adapter, scanner, section.data).sanitized;
+    // #165：与载荷**同一份字节**（文件类分区同样脱敏/排除后才比 hash）。脱敏必须与上行同源，
+    // 否则「脱敏后字节 ≠ 基线里记的那份」⇒ 每轮都判「有改动」⇒ 自动同步每轮真推一次。
+    // 基线由 `baseline-record.ts`（recordBaseline）在推送成功后按**同一份载荷字节**写入，
+    // 本函数与 `section-export.ts` 的 push 侧共用 `packageSectionData`，故两侧 hash 同源。
+    const data = packageSectionData({ adapter, data: section.data as SectionData, includeSecrets: false, scanner }).data;
     const recorded = state.sections[adapter.id];
     if (recorded === undefined) return true;
-    if (recorded.hash !== hashSection(data as SectionData)) return true;
+    if (recorded.hash !== hashSection(data)) return true;
   }
   return false;
 }

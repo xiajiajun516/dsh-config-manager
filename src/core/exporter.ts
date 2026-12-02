@@ -139,10 +139,6 @@ const BINARY_SNIFF_BYTES = 4096;
 /** 默认可做文本级脱敏的扩展名（其余文本文件命中凭据即整文件排除，绝不原样带出） */
 const REDACTABLE_TEXT_EXTENSIONS: readonly string[] = ['.json', '.yaml', '.yml', '.toml', '.env'];
 
-/** 文件类分区被排除的原因码与清单结构由 schema 定义（`src/schema/types.ts`），此处只做再导出，
- *  避免 schema 反向依赖 core（#165）。 */
-export type { FileSectionExclusionReason, FileSectionSecretManifestEntry } from '../schema/types.ts';
-
 /**
  * 默认排除的凭据文件形态（#164）：命中即整文件不进包（不读内容、不做脱敏），
  * 报告与 manifest 只列路径与原因。命中判定只看相对路径。
