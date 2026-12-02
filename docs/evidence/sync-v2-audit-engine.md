@@ -101,7 +101,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 | M5 | `markApplyingSections`（**先记账后写盘**） | **写 state**（applyingSections） | 失败 ⇒ 整轮失败，未写盘 |
 | M6 | `executeImportPlan(confirm:true, rollbackOnError 缺省 true)` | 写配置树 + 可能写 state | 失败且 rollback ⇒ `rollbackForFailure`；`rb.full` 才 `clearApplyingSections`；否则**留 applying 残留**（下一轮 `convergeApplyingResidue` 处理） |
 | M7 | 成功 ⇒ `applyPluginRemovalStep` → `projectApplyReport` → `recordPluginRemovalUndo` → `roundExportCache.invalidate` → `settleApplyOutcome` | 写 state（unlanded/appliedSections） | — |
-| M8 | `landed===null || partial` ⇒ **不推进基线**；否则 `recordBaseline(tempSnapshot.id, landed, …, {remoteSnapshotId, remoteSections, preserveAncestor?, pendingMerge?})` | **写 state + 祖先副本** | 失败 ⇒ 本机已落地、基线滞后（等同 P13 的后果） |
+| M8 | `landed===null \|\| partial` ⇒ **不推进基线**；否则 `recordBaseline(tempSnapshot.id, landed, …, {remoteSnapshotId, remoteSections, preserveAncestor?, pendingMerge?})` | **写 state + 祖先副本** | 失败 ⇒ 本机已落地、基线滞后（等同 P13 的后果） |
 
 ---
 
@@ -129,6 +129,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 「v2 对策」引用计划 §6.x / §10 编号。
 
 ### R-01 远端「被清空/骤降」时无任何拦截，本机会把它当首推覆盖上去 — P0
+
 - **触发**：远端被别人清空、切了个空仓库/空目录、另一设备的错误首次推送把 `latest` 推到一份几乎为空的快照、或索引/mani 读不到导致 `list` 返回空。
 - **现状行为**：`resolvePushBase` 在 `metas` 为空时**直接放行**（`base!==''` 也放行），随后正常 upload 并把基线推进到新 id。没有任何「对象数/分区数骤降」比较。唯一的丢弃守卫只覆盖 `unlanded`/`export-failed` 两类。
 - **证据**：`src/sync/push-precheck.ts:49-57`（空列表放行）；`src/sync/preserve-remote.ts:181-200`（守卫只认两类判据）；`src/sync/sync-engine.ts:1087`（照常记基线）；`src/sync/content-diff.ts:56-79`（`unknown` 时不比较，调用方自行回落）。
@@ -136,6 +137,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 - **v2 对策**：§6.2 `checkIntegrity` 四态 + §10 B7（objects 骤降 >30% 或 manifest 损坏 ⇒ 拒绝提交转 `conflict`）；§6.3 `conflict` 态不可自动越权到 `committing`。
 
 ### R-02 加密通道让远端「内容不可见」，内容级安全网整体失效 — P0
+
 - **触发**：用户为通道设置加密密码（或勾选导出密钥，强制 encrypt）。
 - **现状行为**：加密快照 `sections` 恒为 `{}`（manifest 只存非秘密参数）⇒ ① 内容比对 `diffSnapshotContent` 返回 `unknown` ⇒ 「内容未变」短路失效（每轮都真推）；② 远端推进检测退化为 id 比较；③ 无从做 objects 骤降/完整性校验；④ webdav 的「同 id 且 sectionsEqual 就跳过 PUT」对加密恒不成立。
 - **证据**：`src/sync/git/git-transport.ts:526`（`sections: {}`）；`src/sync/content-diff.ts:57-60`（空观测 ⇒ unknown）；`src/sync/sync-engine.ts:1023-1024`（encrypted 直接跳过短路）；`src/sync/webdav/webdav-transport.ts:396-400`（加密一律上传）；`src/sync/snapshot-crypto.ts:24-48`（密文载荷，manifest 只留 info）。
@@ -143,6 +145,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 - **v2 对策**：§6.2 `checkIntegrity` 与 `object-version` 能力必须对加密对象仍成立（完整性只验字节/引用，不解密）；§6.1 `ManifestV2.objects` 需允许「sealed 对象的 hash 由密文字节算」。
 
 ### R-03 manifest 损坏 = 快照静默消失（三种通道三种命运） — P0
+
 - **触发**：远端文件被截断/合并冲突写坏/手工编辑/传输中断。
 - **现状行为**：git `list` 对 `manifest.json` 读不出（`readDirManifest` 返回 null）**静默 continue**，该快照从列表消失；webdav/s3 索引条目与对象分离（索引可写成功而对象没写）；`readSnapshotFromDir` 在真读时抛错（好），但**选择 latest 时用的是 list 的结果** ⇒ 坏快照不会被选中，用户只看到「远端快照变少了」。
 - **证据**：`src/sync/git/git-transport.ts:503-506`（`m === null) continue`）、`:526-530`（encrypted 解析失败 continue）；`src/sync/layout.ts:253-273`（真读时的字段校验）；`src/sync/webdav/webdav-transport.ts:451-470`；`src/sync/s3/s3-transport.ts:358-380`。
@@ -150,6 +153,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 - **v2 对策**：§6.2 `list` 必须返回可区分的「损坏条目」（不能与「不存在」混同）；§10 B7 把 manifest 损坏直接判 `conflict`；§6.3 `verifying` 阶段。
 
 ### R-04 分区级裁决会整区吞掉叶级待裁决 — P0
+
 - **触发**：某分区同时有 N 个叶级冲突，用户在 UI 上对该分区点「用远端/用本机」。
 - **现状行为**：v1 已修掉「全局 replace 兜底」（旧实现把被放行分区内的叶级 Conflict 不分来源统一翻成 Update），现口径是逐项 `useImported` 并标 `conflict.decidedBy:'section'`，**但裁决单位仍是分区** ⇒ 一个分区级决议 = 该分区全部未单独裁决的叶一起按远端覆盖。
 - **证据**：`src/sync/merge-apply-plan.ts:1-30`（旧坑与现口径自述）、`:53-89`（两趟 + 逐项 resolutions）；`src/sync/sync-engine.ts:1740-1844`（`applyMergeResolutions`，本次未逐行核，见 §8）。
@@ -157,6 +161,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 - **v2 对策**：§6.5 `MergeOutcome`/`MergeConflictReason` 明确「delete-vs-modify 一律 conflict」；§10 B1（所有写路径必带 `expectedCurrentHash`，冲突只进 `skipped`）；§6.4 `UndoPlan` 让整区覆盖可精确撤销。
 
 ### R-05 基线语义 ≠ 共同祖先，多设备合并恒退化为 no-ancestor — P1
+
 - **触发**：两台设备交替推送同一分区；或本机用「窄化推送」（只勾部分分区）推过一次。
 - **现状行为**：`recordBaseline` 收到的 `sections` 是 `pushedLocalSections`（**本轮真正推上去的那批**），祖先副本同源取这份子集 ⇒ 未被本机推过的分区**永远没有祖先值**，`mergeSectionTriple` 对它判 `conflict(no-ancestor)`；`ancestorId` 指向的快照目录还可能被 `pruneAncestors`（保留 10）删掉。
 - **证据**：`src/sync/sync-engine.ts:1004`（`pushedSections`）、`:1020`、`:1087`；`src/sync/baseline-record.ts:112-137`（祖先副本取 `opts.ancestorSections ?? sections`）；`src/sync/merge.ts:483`、`:528`；`src/sync/ancestor.ts:41`（缺失⇒undefined）、`:172`（`pruneAncestors` 保留 10）。
@@ -164,6 +169,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 - **v2 对策**：§6.1 `ManifestV2.parentGeneration` + §6.2 `getVersion`；v2 基线必须记「双方上次一致的对象 hash」而非「本机最后一次推送」。
 
 ### R-06 索引/条件写的方言差异留下了「假成功」窗口 — P1
+
 - **触发**：并发两台设备写同一通道；gist 无条件写；s3 的 OSS 方言。
 - **现状行为**：webdav 用 ETag 条件写、s3 用两种方言（`if-match` 与 `x-oss-forbid-overwrite`）、gist **完全不支持条件头**只能写后复核（3 轮）。s3 的 `reassertIndexEtag` 自述**非原子**（HEAD 复核与原写之间仍有窗口）。索引缺失但远端有内容时，webdav/s3 都选择「零写入中止」（这条是对的）。
 - **证据**：`src/sync/webdav/webdav-transport.ts:92-98`、`:375-450`；`src/sync/s3/s3-transport.ts:65-86`、`:415-440`、`:441-470`；`src/sync/gist/gist-transport.ts:98-104`；`src/sync/transport.ts:120-131`。
@@ -171,6 +177,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 - **v2 对策**：§6.2 `ProviderCapability='conditional-write'` 缺失时必须 `unsupported` 且镜像模式降级为「单写者 + 版本复核」，禁止静默成功。
 
 ### R-07 祖先副本丢失的四种路径 — P1
+
 - **触发**：换机器/换 home、`pruneAncestors` 保留 10 份被推掉、加密祖先解密失败、`preserveAncestor` 时不写新副本。
 - **现状行为**：`tryLoadAncestor` 缺失/损坏一律返回 `undefined`（**不告警**）⇒ 静默两方合并；加密祖先用本次密码解密，失败也降级；`preserveAncestor=true` 时 `ancestorId` 保持不动，可能长期指向已被裁掉的目录。
 - **证据**：`src/sync/ancestor.ts:16`（`DEFAULT_ANCESTOR_KEEP=10`）、`:41`、`:172`；`src/sync/sync-engine.ts:1643-1667`；`src/sync/baseline-record.ts:166`（`!preserveAncestor` 才写 ancestorId）。
@@ -178,6 +185,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 - **v2 对策**：§6.1 `parentGeneration` 让祖先成为 manifest 的可寻址事实；§6.3 加显式 `recovering` 态而不是静默降级。
 
 ### R-08 「部分成功」与「整体成功」的边界靠调用方自觉 — P1
+
 - **触发**：导入部分分区失败、`applyingSections` 残留、`contractViolation`（`ok && unlanded>0`）。
 - **现状行为**：调度器已做三层区分（`partialApply` / `contractViolation` / `conflictStatus>=partial`），`applyItems`/`applyMergePlan` 在 `landed===null||partial` 时**不推进基线**（对的）；但真相来源是「引擎返回的 `ineffectiveSections` + state 里的 `unlandedSections`」，一旦某条路径没把 ineffective 归属出来，`hasUnattributedIneffective` 会把 applied 全记成未落地（保守），反之漏记就会把未落地当已落地。
 - **证据**：`src/sync/autosync-scheduler.ts:1005-1080`（`contractViolation`）、`:1145-1160`（conflictStatus）；`src/sync/sync-engine.ts:2101-2199`、`:1924-2100`；`src/sync/unlanded.ts:66-87`、`:97-113`；`src/sync/partial-apply.ts:189-220`。
@@ -185,6 +193,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 - **v2 对策**：§6.4 `SyncTask.state='failed'` + `progress{done,total}` 让「部分」成为一等状态；§6.3 `partially_completed` 终态。
 
 ### R-09 blob 仓 GC 依赖「本地能读到全部引用」，读不到就删在用的 — P0（条件触发）
+
 - **触发**：git 工作副本里某个快照目录 `manifest.json` 坏了（被跳过 ⇒ 目录仍在但 refs 仍可读，安全）；或 `.blobs.json` 解析失败（`readable=false` ⇒ 本轮放弃，安全）；**或快照目录在本地不存在**（部分物化/sparse 未覆盖/被 sparse cone 排除）。
 - **现状行为**：`gcBlobStore` 只枚举 `snapshots/`（明文散目录）下的 `.blobs.json`，把结果当全部引用集；任何解析失败即整轮放弃（这条是安全阀）。但「目录不存在」不会被判成不可读 —— 它只是不贡献引用 ⇒ 里面对应的 blob 会被判「无人引用」，超过 10 分钟保护窗口即删。
 - **证据**：`src/sync/git/git-transport.ts:1666-1690`（枚举范围 + `readable` 只由 parse 失败置 false）；`src/sync/blob-store.ts:210-233`（保护窗口 10 min、只删不在 referenced 的）；`src/sync/blob-store.ts:227`；`src/sync/layout.ts:347-359`（缺 blob ⇒ `refsToSection` 硬失败，不降级）。
@@ -192,6 +201,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 - **v2 对策**：§6.2 `list`/`getVersion` 必须能证明「引用集完整」；§6.1 `ManifestV2.objects` 让引用集不依赖本地工作副本；GC 只在 `verifying` 通过后执行。
 
 ### R-10 重启即失忆：没有任务持久化，崩溃后只剩「残留收敛」 — P1
+
 - **触发**：进程被杀、断电、宿主重启，发生在 `applyMergePlan` 的 M5-M7 之间或 push 的 P12-P13 之间。
 - **现状行为**：`applyingSections` 是唯一的持久痕迹，`convergeApplyingResidue`/`convergeResidue` 只能做「按 hash 判断是否已落地」的收敛；触发排队（`pendingTriggers`）与退避计划（`lastRunNextRetryAt`）在内存里，重启后丢失。
 - **证据**：`src/sync/sync-engine.ts:764`（convergeApplyingResidue 接线）、`:1347`、`:1597`、`:1962`；`src/sync/apply-accounting.ts:218`；`src/sync/autosync-scheduler.ts:341`、`:747-790`；`src/sync/autosync-backoff.ts:41-63`。
@@ -199,6 +209,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 - **v2 对策**：§6.4 `TaskQueue.recover`（`running → queued`）+ `tasks.journal.jsonl` 追加写；§6.6 `ChangeRecord{txId}`。
 
 ### R-11 基线推进到「别人的快照」并写一份只含本机子集的祖先副本 — P1
+
 - **触发**：本机内容与远端最新快照**内容一致**（`diffSnapshotContent==='same-content'`），但那份快照是另一台设备推的；或本机是窄化推送。
 - **现状行为**：`recordBaseline(latest.id, pushedLocalSections, …)` —— `snapshotId` 用**远端 id**、祖先副本内容用**本机 `pushedLocalSections`**（可能是 `snapshotPlainSections` 的真子集）。于是 `ancestorId` 指向一份「id 是别人的、内容是本机子集」的祖先；`remoteSections` 记的是远端快照自己的 sections（这条是对的）。
 - **证据**：`src/sync/sync-engine.ts:1020-1035`、`:1087-1095`；`src/sync/baseline-record.ts:112-137`、`:166`。
@@ -206,6 +217,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 - **v2 对策**：§6.1 `generation` 单调 + `parentGeneration` 显式祖先；祖先内容必须与 generation 一一对应，禁止「id 借用」。
 
 ### R-12 状态写入只有进程内串行，两个写者可互相覆盖字段 — P1
+
 - **触发**：桌面 App 与 CLI 同时跑、两个 DSH 实例共享同一 home、或 `resolveDeviceIdentity` 的盲写与链上写并发。
 - **现状行为**：`updateSyncStateKeys` 是「链内重读 + 定向 patch」，跨进程无锁（文件自述属 issue #157）；`resolveDeviceIdentity` 首次生成 deviceId 走 `saveSyncState` **整份写**，与链并发时会把对方的字段回滚。
 - **证据**：`src/sync/state-writes.ts:14-15`、`:122-129`、`:139-165`；`src/sync/sync-state.ts:311-324`、`:339-349`；`src/sync/fs.ts:61-95`（原子写只保证单次写的完整，不保证读改写互斥）。
@@ -213,6 +225,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 - **v2 对策**：§6.4 `TaskQueue` 落盘 + §6.1 schema 单一写入者；v2 必须给 state 加锁或改「账本 + 追加 journal」。
 
 ### R-13 墓碑的三个失效面 — P1
+
 - **触发**：删除累计超过 5000；远端最新快照不是本机推的；`sessions` 分区本轮被扣下/未选。
 - **现状行为**：`MAX_SESSION_TOMBSTONES=5000` 且截断保留**最新**（老删除被丢）；`remoteTombstonesOf` **只取最新一份** manifest（旧快照的继承会复活已撤销墓碑 —— 这条是刻意的，但意味着「链断了就丢」）；push 的 unchanged 短路条件包含 `deletedNow.length===0`，反过来说：**本轮没有新删除时**墓碑不通过新快照传播。
 - **证据**：`src/sync/session-tombstones.ts:29`、`:50-84`、`:157-165`；`src/sync/sync-engine.ts:1016`（短路条件）；`:1006-1011`（台账/墓碑随 manifest）。
@@ -220,6 +233,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 - **v2 对策**：§6.1 `ManifestV2.tombstones` 成为结构化集合（可合并、可增量），不再依赖「单一最新快照携带」；§10 B6。
 
 ### R-14 历史文件损坏会让整轮自动同步失败 — P2
+
 - **触发**：`sync-history.json` 被写坏/被手工编辑。
 - **现状行为**：`readSyncHistory` 对损坏 JSON **抛错**（不是返回空），`appendAutosyncEntry` 不吞 ⇒ 调用方（调度器 `appendHistory`）抛错 ⇒ 整轮失败。历史是**观测数据**，却成了同步的硬依赖。
 - **证据**：`src/sync/sync-history.ts:70-118`、`:120-135`；`src/sync/autosync-scheduler.ts:790-935`（appendHistory 调用点）。
@@ -283,7 +297,7 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 | --- | --- | --- | --- |
 | `sync-state.json` | `syncDir`（`stateDir`） | `schemaVersion:3`；`lastSyncAt`、`sections{id:{hash,updatedAt}}`、`transport{type,ref}`、`lastSnapshotId`、`ancestorId`、`sessionUnits[]`、`deletedSections[]`、`deviceId`、`deviceName`、`pendingMerge{remoteSnapshotId,sections,since}`、`unlandedSections[]`、`applyingSections[]`、`lastRemoteSections{}` | `src/sync/sync-state.ts:21`、`:26`、`:53-159`、`:262-330`（v1/v2 兼容读、v2→v3 的 `ancestorId` 迁移在 `:293`） |
 | `sync-config.json` | `syncDir` | `schemaVersion:2`；顶层 `transport` + `git{repoUrl}` / `webdav{url,username}` 命名空间（s3/gist 扩展同型） | `src/sync/sync-config.ts:8-12`、`:60-63` |
-| `sync-selection.json` | `syncDir` | `schemaVersion:2`；**按通道** `{mode:'default'|'advanced', sections[], sessionsLimit, sessionsInclude?, encrypt, includeSecrets}` | `src/sync/sync-selection.ts:9-15`、`:32-41`、`:85`、`:111`、`:162` |
+| `sync-selection.json` | `syncDir` | `schemaVersion:2`；**按通道** `{mode:'default'\|'advanced', sections[], sessionsLimit, sessionsInclude?, encrypt, includeSecrets}` | `src/sync/sync-selection.ts:9-15`、`:32-41`、`:85`、`:111`、`:162` |
 | `sync-autosync.json` | `syncDir` | `schemaVersion:2`；**按通道**，字段见 `AutosyncConfig`（含 `consecutiveFailures`/`lastRunNextRetryAt`/`autoApplySections`/`rollbackOnError`/`conflictPolicy`） | `src/sync/autosync-config.ts:50-51`、`:68-150`、`:150`、`:229` |
 | `sync-history.json` | `syncDir` | `schemaVersion:1`；`autosyncEntries[]`（≤200，升序） | `src/sync/sync-history.ts:20-23`、`:26-63`、`:64` |
 | `sync-review-queue.json` | `syncDir` | 待裁决队列（`hashItemId` 派生 id） | `src/sync/review-queue.ts:22`、`:103` |
