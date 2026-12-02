@@ -7,11 +7,10 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, sep } from 'node:path'
 
-/** 八个分区（顺序即 docs/index.md 分区表顺序）。 */
+/** 七个分区（顺序即 docs/index.md 分区表顺序）。 */
 export const PARTITIONS = [
   'docs/architecture',
   'docs/contracts',
-  'docs/adr',
   'docs/known-issues',
   'docs/evidence',
   'docs/contributing',

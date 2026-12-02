@@ -58,7 +58,7 @@ curl -fsSL "https://raw.githubusercontent.com/voltagent/awesome-design-md/main/d
 
 **审计报告是快照，不做增量维护**：代码往前走之后不要回头改旧报告的正常内容。结论失效就在文首加一行
 `> 失效说明（YYYY-MM-DD）：…，被 <新文档> 取代`，然后写新文档并在 `docs/index.md` 登记。
-报告里的「建议」一旦落地，正确的位置是 `docs/architecture/`（当前实现）/ `docs/adr/`（取舍）/ `docs/evidence/`（证据）。
+报告里的「建议」一旦落地，正确的位置是 `docs/architecture/`（当前实现与取舍段）/ `docs/evidence/`（证据）。
 
 ## 4. 收录口径
 
@@ -70,7 +70,7 @@ curl -fsSL "https://raw.githubusercontent.com/voltagent/awesome-design-md/main/d
 | 类型 | 该放哪 |
 |---|---|
 | 当前实现是什么样 | `docs/architecture/` |
-| 为什么当初这么设计（一次性取舍） | `docs/adr/` |
+| 为什么当初这么设计（一次性取舍） | `docs/architecture/<域>.md` 的取舍段 |
 | 可复用的经验与证据 | `docs/evidence/` |
 | 已知债 / 硬限制 / 已知缺口 | `docs/known-issues/` |
 | 对外契约 | `docs/contracts/` |

@@ -24,7 +24,7 @@
 | 改 React 壳、页面、状态、i18n、样式 | `docs/architecture/client-ui.md` + `docs/architecture/client-dependencies.md` + `DESIGN.md` |
 | 改离线救急台（`dcm web`） | `docs/architecture/cli-rescue-console.md` + `DESIGN.md` |
 | 照着实现一个兼容本仓格式的第三方工具 | `docs/contracts/` |
-| 知道「为什么当初这么定」 | `docs/adr/` |
+| 知道「为什么当初这么定」 | `docs/architecture/*.md` 对应小节（裁决口径 → `core.md` §7） |
 | 判断「这能力能不能做 / 还欠什么」 | `docs/known-issues/` |
 | 找某条规则的真机证据、量化数据、复现脚本 | `docs/evidence/`（规则本身在 `AGENTS.md`） |
 | 看懂「体检四桶 / 未扫清单 / `extras` 打包边界」 | `docs/evidence/coverage-audit.md` |
@@ -41,7 +41,6 @@
 | `docs/overview.md` | 这是什么仓库 | — | 参考材料，随代码更新 |
 | `docs/architecture/` | 我要改这块代码 | `docs/architecture/README.md` | 活文档（当前实现） |
 | `docs/contracts/` | 外部要照着实现什么 | `docs/contracts/README.md` | 活文档（对外契约） |
-| `docs/adr/` | 当初为什么这么定 | `docs/adr/README.md` | 只追加，不改历史判断 |
 | `docs/known-issues/` | 能不能做 / 还欠什么 | `docs/known-issues/README.md` | 活台账 |
 | `docs/evidence/` | 这条规则凭什么 | `docs/evidence/README.md` | 活证据库 |
 | `docs/contributing/` | 怎么写文档 / 怎么定版本 | `docs/contributing/README.md` | 规则 |
@@ -52,7 +51,7 @@
 
 1. 对外文档（`README*` / `CHANGELOG` / `SECURITY` / `LICENSE`）与协作规范（`AGENTS` / `DEVELOPERS` / `DESIGN`）留在仓库根。
 2. 「代码现在是什么样」→ `docs/architecture/`。「外部要照着实现」→ `docs/contracts/`。
-3. 「为什么」→ docs/adr/ 下新建 NNNN-短横线标题（.md 后缀，不带 adr- 前缀；一次性取舍）或 `docs/evidence/`（可复用经验与证据）。
+3. 「为什么这么做」→ 写进 `docs/architecture/*.md` 对应小节的取舍段（改分层、加抽象、改契约的裁决口径 → `core.md` §7）；「凭什么」→ `docs/evidence/`。**不设独立决策目录**：原 docs/adr/ 目录已于 2026-12-02 退役，结论进 `AGENTS.md` 判据行，背景进 architecture/evidence，原文见 git 历史。
 4. 「做不到 / 还欠」→ `docs/known-issues/`。「怎么维护文档与版本号」→ `docs/contributing/`。
 5. 「一次性审计、竞品研究、过期设计稿」→ `docs/archive/`，文件名 `YYYY-MM-DD-主题.md` 或 `YYYY-MM-主题.md`，日期在前以便排序。
 6. 新增任何文件后回所在分区 `README.md` 加一行；新增分区还要回本页加行（漏了守卫会红）。
@@ -70,7 +69,7 @@
 | docs/modules/{backup-restore,sync,recovery,foreign-import}.md | `docs/architecture/` 同名 |
 | docs/components/{client-ui,cli-rescue-console}.md | `docs/architecture/` 同名 |
 | src/client/CLIENT_DEPENDENCIES.md | `docs/architecture/client-dependencies.md` |
-| docs/decisions/0N-*.md | `docs/adr/0N-*.md`（文件名不变） |
+| docs/decisions/0N-*.md | `docs/architecture/*.md` 对应小节（原 docs/adr/ 已于 2026-12-02 退役，原文见 git 历史） |
 | docs/maintenance/{known-limits,known-gaps,tech-debt}.md | `docs/known-issues/` 同名 |
 | docs/maintenance/{doc-maintenance,versioning}.md | `docs/contributing/` 同名 |
 | docs/lessons/README.md | `docs/evidence/README.md` |
@@ -88,6 +87,8 @@
 需要时按路径从 git 历史取回（`git log --diff-filter=D --oneline -- docs` 找删除提交）：阶段交接记录（原 handoff 目录 2 份，全部失效）、曝光与收录记录（原 seo 目录 3 份，与功能无关）、设计存档里 7 份零引用的过期稿（面板状态持久化、self 分区、生态清单、迁移咨询、会话日志压缩、会话格式处置、2026-09 UI 审计）。
 
 **2026-12-02 清理游离目录**：docs/plans（11 份计划 + 10 份 `.state.json` + 4 个 POC 脚本）、docs/reviews、docs/research、docs/proposals、docs/design 整目录删除 —— 它们从不在本页分区表内，因此不受两跳索引与路径守卫覆盖，是文档漂移的主要来源。删除前已处置两个硬依赖：① 被活文档引用的两份计划（2026-11-28-sync-attachments.md、2026-11-29-plugin-data-abc.md）移入 `docs/archive/`；② 三个被 `docs/evidence/sessions-import-export.md` 引用为复现命令的 POC 脚本迁到 `scripts/poc/`。
+
+**2026-12-02 退役 docs/adr/**：8 份决策记录整目录移除（ADR 从未被当作日常查阅入口）。决策结论本就在 `AGENTS.md` 对应域的判据行，裁决口径（优先序 / 抽象准入五问 / 平台强制边界 / 提案六字段）并入 `docs/architecture/core.md` §7，其余背景与证据在 `docs/architecture/*` 与 `docs/evidence/*`；原文按路径从 git 历史取回。分区数 8 → 7，守卫脚本与两跳索引同步。
 
 ## 5. 守卫
 

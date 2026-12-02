@@ -405,7 +405,7 @@ applied —— 若没有任何地方单独记住「这一块没真的落地」�
 
 | 能力 | git | webdav | s3（五家兼容） | gist |
 |---|---|---|---|---|
-| 索引条件写（`If-Match` / `If-None-Match`） | 不适用：git 通道的并发保护来自**快进/非快进语义**（工作副本侧 `pull/fetch` + `push`；`push` 被远端拒绝（`! [rejected] ... (fetch first)`）→ `SyncTransportError(kind='conflict')`），**不是** ETag 条件写 | ✅（服务端支持时） | ⚠️ **分方言**：AWS/MinIO/COS/Kodo ✅（412/409 视为冲突）；**阿里云 OSS ❌ 无 If-\***（400 InvalidArgument 0017-00000245），首推改 `x-oss-forbid-overwrite`（409 FileAlreadyExists，语义等价），索引已存在则写前 HEAD 复核 ETag —— 非原子；且该头在**开启/暂停版本控制**的 Bucket 上无效（首推保护降级为无条件写）—— 残余窗口如实登记在 ADR-0003 | ❌ **弱 ETag 不做 `If-Match`**：无条件 PATCH + **写后复核重做 ≤3 轮**，仍冲突抛 `index-conflict` |
+| 索引条件写（`If-Match` / `If-None-Match`） | 不适用：git 通道的并发保护来自**快进/非快进语义**（工作副本侧 `pull/fetch` + `push`；`push` 被远端拒绝（`! [rejected] ... (fetch first)`）→ `SyncTransportError(kind='conflict')`），**不是** ETag 条件写 | ✅（服务端支持时） | ⚠️ **分方言**：AWS/MinIO/COS/Kodo ✅（412/409 视为冲突）；**阿里云 OSS ❌ 无 If-\***（400 InvalidArgument 0017-00000245），首推改 `x-oss-forbid-overwrite`（409 FileAlreadyExists，语义等价），索引已存在则写前 HEAD 复核 ETag —— 非原子；且该头在**开启/暂停版本控制**的 Bucket 上无效（首推保护降级为无条件写）—— 残余窗口如实登记在本表与 `docs/evidence/sync-channel.md` | ❌ **弱 ETag 不做 `If-Match`**：无条件 PATCH + **写后复核重做 ≤3 轮**，仍冲突抛 `index-conflict` |
 | 大分区内容寻址外置（§3） | ✅ | ✅ | ✅ | ❌（刻意不做，G-34） |
 | 同步附件分区（`attachments`，§3） | ✅ | ✅ | ✅ | ❌ 含附件 push 显式失败 `sync.gistAttachmentsUnsupported`（G-34；不裁剪、零部分写入） |
 | 推送时沿用远端副本（未落地 / 导不出的分区，G-35） | ✅ | ✅ | ✅ | ✅（明文快照即可；不提附件） |

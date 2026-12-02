@@ -148,7 +148,7 @@ test('walkMarkdown 递归收集且跳过不存在目录', () => {
 
 // ---------------- 真实仓库 ----------------
 
-test('真实仓库：八个分区 README 都在 docs/index.md 有条目行', () => {
+test('真实仓库：七个分区 README 都在 docs/index.md 有条目行', () => {
   const indexText = readFileSync(join(REPO_ROOT, 'docs/index.md'), 'utf8');
   const r = mod.collectIndexCoverage({ root: REPO_ROOT, indexText });
   assert.deepEqual(r.unlisted, [], '未收录：' + r.unlisted.join(', '));

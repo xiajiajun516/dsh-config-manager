@@ -41,7 +41,7 @@ DSH 不回读已写入的凭据明文，插件也无法凭 ref 反查值。因�
 > **类型：平台行为判断（仓内不可证）**。2026-10-22 真机观察；本仓库能证明的只是「我们因此选了 fork + 归档」，证不了宿主行为本身。
 
 宿主把活动会话缓存在内存里；离开再回来、整页刷新都不重读磁盘，平台也没有 drop/reload API。
-⇒ **就地截断会话日志不可能对当前会话生效**。回退只能 fork + 归档（见 `docs/adr/0004-rollback-point-fork-archive.md`）。
+⇒ **就地截断会话日志不可能对当前会话生效**。回退只能 fork + 归档（推理见 `docs/architecture/recovery.md`）。
 
 ## 6. gist 端点不接受任何条件请求头
 >
@@ -84,7 +84,7 @@ ZIP 解析器面对加密容器只会给底层错误。所有接受归档的入�
 ## 13. 恢复崩溃后不能「无条件接着做」
 
 续跑只在能逐项证明时成立：目标文件被用户改过、含插件卸载、或 journal 由别的入口创建，一律退回 423 `transaction-recovery-required` 等人工 reconcile（判定器 `judgeRestoreResume`，`src/core/restore-resume.ts:106`）。
-⇒ 这里只记这条限制；判定条件、三个入口的 operationType 分工与续跑机制见 `docs/architecture/backup-restore.md` §3.3 与 `docs/adr/0006-restore-auto-resume.md`，不在此重复。
+⇒ 这里只记这条限制；判定条件、三个入口的 operationType 分工与续跑机制见 `docs/architecture/backup-restore.md` §3.3，不在此重复。
 
 ## 14. 插件卸载是不可自证的外部副作用
 

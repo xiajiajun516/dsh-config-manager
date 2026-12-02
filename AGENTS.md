@@ -155,7 +155,7 @@
 - `docs/evidence/README.md` — 证据库按域索引；查某条规则的实测依据、事故成因与量化数据。
 - `docs/known-issues/known-limits.md` — 已知限制全表；判断某能力是否已支持时查阅。
 - `docs/contracts/` — 对外契约（同步通道、bundle 格式等）；改格式或跨版本行为前必读并同步。
-- `docs/adr/` — 架构决策记录（为什么当初这么定）；改契约、结构、加抽象、拆模块前查阅（见 0007）；`docs/archive/` 是只读存档。
+- `docs/archive/` — 只读存档（一次性审计、竞品研究、过期设计稿）。
 - `DEVELOPERS.md` — 机制细则、发版阶段表、字典与适配器口径。
 - `DESIGN.md` — UI/样式唯一权威；动 UI 前必读。
 
@@ -171,5 +171,5 @@ GitHub Issues（`xiajiajun516/dsh-config-manager`，走 `gh` CLI；原生子 iss
 
 ### Domain docs
 
-single-context：根 `GLOSSARY.md` + `docs/adr/`。See `docs/agents/domain.md`.
+single-context：根 `GLOSSARY.md`；裁决口径 → `docs/architecture/core.md` §7。See `docs/agents/domain.md`.
 

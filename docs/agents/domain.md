@@ -1,13 +1,13 @@
 # Domain Docs
 
-本仓库的领域文档布局是 **single-context**：一个仓库共用一份根目录的 `GLOSSARY.md`，架构决定放 `docs/adr/`。本目录（`docs/agents/`）是技能读的配置：`issue-tracker.md`、`triage-labels.md`、`domain.md`。
+本仓库的领域文档布局是 **single-context**：一个仓库共用一份根目录的 `GLOSSARY.md`，架构决定写进 `docs/architecture/` 对应小节的取舍段（裁决口径 → `core.md` §7）。本目录（`docs/agents/`）是技能读的配置：`issue-tracker.md`、`triage-labels.md`、`domain.md`。
 
-> skill 默认把 ADR 放在 `docs/adr/`；本仓库的编号决策记录也在 `docs/adr/`（`0001-*` … `0006-*`，2026-11 由旧目录 docs/decisions 改名迁入），且 `docs/index.md` 与 `scripts/check-doc-paths.mjs` 钉住该路径 ⇒ 沿用这一个目录，不另建第二处。
+> skill 默认把 ADR 放在 docs/adr/；本仓库**不设 ADR 目录**（2026-12-02 退役）：决策结论进 `AGENTS.md` 对应域的判据行，背景与取舍进 `docs/architecture/core.md` §7 与各域文档，证据进 `docs/evidence/`。skill 要求写 ADR 时按这三处落位，不新建目录。
 
 ## Before exploring, read these
 
 - **`GLOSSARY.md`**（仓库根）：领域词汇。
-- **`docs/adr/`**：读与你即将改动区域相关的 ADR（文件名 `NNNN-<标题>.md`）。
+- **`docs/architecture/core.md` §7 与对应域文档的取舍段**：读与你即将改动区域相关的裁决口径。
 - 需要整体导航时先读 **`docs/index.md`**（文档总索引）；规则背后的实测证据在 `docs/evidence/`。
 
 这些文件不存在时**直接继续**：不要提示缺失，也不要在还没有真实词条/决策时提前创建它们。`/domain-modeling`（经 `/grill-with-docs`、`/improve-codebase-architecture`）只在术语或决定真正落地时才懒创建。
@@ -43,8 +43,8 @@ single-context（本仓库实际布局）：
 
 需要的概念还不在词表里，是个信号：要么你在发明项目不用的说法（重新考虑），要么确实有缺口（记下来交给 `/domain-modeling`）。
 
-## Flag ADR conflicts
+## Flag decision conflicts
 
-输出与既有 ADR 冲突时显式说出来，不要静默覆盖：
+输出与既有裁决口径冲突时显式说出来，不要静默覆盖：
 
-> _Contradicts ADR-0001 (route fence and auth boundary), but worth reopening because…_
+> _Contradicts `AGENTS.md`「围栏即认证边界」/ `core.md` §7 的抽象准入，but worth reopening because…_

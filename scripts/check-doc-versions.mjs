@@ -15,7 +15,7 @@
  * 不查：CHANGELOG、docs/known-issues/known-gaps.md（历史台账）、docs/evidence/、
  *       docs/archive/（历史设计稿与研究存档），以及标注「取证/写作时」的历史证据行。
  * 覆盖面 = docs/index.md + docs/overview.md + 六个「当前有效」分区
- *          （architecture / contracts / adr / known-issues / contributing / agents）。
+ *          （architecture / contracts / known-issues / contributing / agents）。
  *
  * 用法：node scripts/check-doc-versions.mjs [--report]
  * 退出码：0 = 一致；1 = 有漂移。
@@ -29,7 +29,7 @@ const CR = String.fromCharCode(13)
 const SEMVER = /([0-9]+[.][0-9]+[.][0-9]+)/
 const ROOT_FILES = ['AGENTS.md', 'DESIGN.md', 'DEVELOPERS.md', 'README.md', 'README.zh-CN.md', 'SECURITY.md']
 const DOC_FILES = ['docs/index.md', 'docs/overview.md']
-const DOC_DIRS = ['docs/architecture', 'docs/contracts', 'docs/adr', 'docs/known-issues', 'docs/contributing', 'docs/agents']
+const DOC_DIRS = ['docs/architecture', 'docs/contracts', 'docs/known-issues', 'docs/contributing', 'docs/agents']
 const SKIP_FILES = ['docs/known-issues/known-gaps.md'] // 历史缺陷台账：写的是写作时的基线
 
 const errors = []
