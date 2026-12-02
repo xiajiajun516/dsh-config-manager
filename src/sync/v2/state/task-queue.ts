@@ -75,7 +75,13 @@ export const TASK_METADATA_MAX_BYTES = 1_024;
  * - `kind`：任务种类（与 `SyncTask.kind` 同义，便于账本行自解释）；
  * - `objectPath` / `hash` / `size` / `seq`：远端对象引用（路径、内容哈希、体积、序号）；
  * - `attempts`：重试次数（与任务字段冗余，便于跨重启对照）；
- * - `createdAt` / `updatedAt` / `at`：时间戳。
+ * - `createdAt` / `updatedAt` / `at`：时间戳；
+ * - `trigger`：触发源（`manual` / `timer` / `startup` / …）。它出现在这里是因为
+ *   `coordinator/sync-group.ts` 的 `taskDraft()` 把它写进 payload；**值必须过
+ *   `TASK_TRIGGER_PATTERN` 收形**（小写字母数字连字符、3–24 字符），不是任意字符串放行——
+ *   白名单的判据是「元数据」，一个 8 KB 的自由文本塞进 `trigger` 同样是内容。权威枚举在
+ *   `src/sync/v2/coordinator/types.ts` 的 `TriggerSource`；这里**不 import 它**（`state/`
+ *   不得反向依赖 `coordinator/`，否则队列又会拖上编排层），形状校验是这一侧的独立底线。
  *
  * 明确**不在**白名单里的（来了就 `payload-not-allowed`）：`sections` / `content` / `base64` /
  * `bytes` / `data` 这类会带内容或聚合结构的键。需要动多个分区时**一个任务只带一个 `sectionId`**，
@@ -88,6 +94,7 @@ export const TASK_PAYLOAD_ALLOWED_KEYS: readonly string[] = [
   'providerId',
   'snapshotId',
   'sectionId',
+  'trigger',
   'objectPath',
   'hash',
   'size',
@@ -107,6 +114,23 @@ export const TASK_PAYLOAD_ALLOWED_KEYS: readonly string[] = [
  * 字符口径已足够拦下内容。
  */
 export const TASK_PAYLOAD_MAX_STRING_LENGTH = 512;
+
+/**
+ * `trigger` 值的形状（D-1：`sync-group.ts` 的 `taskDraft()` 把触发源写进 payload，白名单原来没有它，
+ * 于是**每一次**真实入队都会被自己的白名单拒掉）。
+ *
+ * 收形而不是放行任意字符串的理由：`trigger` 是**枚举身份**，不是自由文本。权威枚举在
+ * `coordinator/types.ts` 的 `TriggerSource`（manual / timer / startup / remote-change /
+ * local-change / network-recovery / resume，最长 16 字符）；这里按「小写字母开头、小写字母数字
+ * 连字符、总长 3–24」判，既覆盖全部枚举值，也给未来加触发源留余量，同时把「把 8 KB 文本塞进
+ * trigger」这类内容搬运在最外一层拦下。`state/` 不 import `coordinator/`，所以形状是独立判据，
+ * 不跟枚举同源漂移——枚举新增一个不合形状的值时，这一侧会当场拒而不是静默放进明文队列。
+ */
+export const TASK_TRIGGER_PATTERN = /^[a-z][a-z0-9-]{2,23}$/;
+
+/** `trigger` 形状违规的提示（ASCII，不含值）。 */
+const TRIGGER_SHAPE_VIOLATION =
+  "'trigger' must match /^[a-z][a-z0-9-]{2,23}$/ (see TriggerSource in coordinator/types.ts)";
 
 const TASK_PAYLOAD_KEY_SET: ReadonlySet<string> = new Set(TASK_PAYLOAD_ALLOWED_KEYS);
 
@@ -744,9 +768,12 @@ function describeValueViolation(key: string, value: unknown): string | null {
 
   if (type === 'string') {
     const length = (value as string).length;
-    return length > TASK_PAYLOAD_MAX_STRING_LENGTH
-      ? `'${key}' is a ${length}-char string (limit ${TASK_PAYLOAD_MAX_STRING_LENGTH})`
-      : null;
+    if (length > TASK_PAYLOAD_MAX_STRING_LENGTH) {
+      return `'${key}' is a ${length}-char string (limit ${TASK_PAYLOAD_MAX_STRING_LENGTH})`;
+    }
+    // `trigger` 是枚举身份：形状不对就是内容搬运，长度合规也不放行（提示语只写形状，不回显值）。
+    if (key === 'trigger' && !TASK_TRIGGER_PATTERN.test(value as string)) return TRIGGER_SHAPE_VIOLATION;
+    return null;
   }
   if (type === 'number') {
     return Number.isFinite(value as number) ? null : `'${key}' is a non-finite number`;

@@ -566,3 +566,115 @@ test('读侧告警：同一条历史异常重启只记一次，干净队列不�
   const cleanJournal = await fs.readFile(path.join(clean.dir, TASK_JOURNAL_FILE), 'utf8').catch(() => '');
   assert.equal(cleanJournal.includes('"op":"warn"'), false, '合法 payload 不产告警');
 });
+
+/* ------------------------------------------- D-1：真实链路（sync-group）的 payload 形状 */
+
+/** `coordinator/types.ts` 的 `TriggerSource` 全部取值（逐字抄；这一侧不 import 编排层）。 */
+const TRIGGER_SOURCES = [
+  'manual',
+  'timer',
+  'startup',
+  'remote-change',
+  'local-change',
+  'network-recovery',
+  'resume',
+] as const;
+
+/** `coordinator/sync-group.ts` 的 `taskDraft()` 产物形状（不 import，靠下面那条源码断言钉住）。 */
+function syncDraft(trigger: string): EnqueueInput {
+  return {
+    kind: 'sync',
+    groupId: 'g1',
+    providerId: 'p-webdav',
+    priority: 1,
+    idempotencyKey: `sync:g1:p-webdav:settings:${trigger}`,
+    payload: { sectionId: 'settings', trigger },
+  };
+}
+
+test('真实链路：sync-group 的 taskDraft 形状（sectionId + trigger）可入队、落库、跨重启读回', async () => {
+  // 形状不是凭记忆抄的：从真实产出点读源码断言。`taskDraft` 一改形状，这条用例当场红。
+  const source = await fs.readFile(new URL('../coordinator/sync-group.ts', import.meta.url), 'utf8');
+  assert.match(
+    source,
+    /payload: \{ sectionId: item\.sectionId, trigger \}/,
+    'sync-group 的 taskDraft payload 形状变了：D-1 用例必须跟着改',
+  );
+
+  const { dir, open } = await makeQueue();
+  const queue = open();
+  const draft = syncDraft('manual');
+  const task = await queue.enqueue(draft);
+  assert.equal(task.state, 'queued', '真实链路的 draft 必须能入队（白名单不得拒掉自己的产出）');
+  assert.deepEqual(task.payload, draft.payload, 'payload 原样保留，不做裁剪或改名');
+
+  const snapshot = await fs.readFile(path.join(dir, TASK_SNAPSHOT_FILE), 'utf8');
+  assert.match(snapshot, /"trigger":"manual"/, '触发源必须真的落进 tasks.json');
+
+  // 同一目录另开实例 = 进程重启：trigger 必须还在（R-10）
+  const restarted = open();
+  const back = await restarted.get(task.id);
+  assert.equal((back?.payload as { trigger?: string }).trigger, 'manual', 'trigger 必须跨重启读回');
+  assert.equal(back?.payload && (back.payload as { sectionId?: string }).sectionId, 'settings');
+});
+
+test('真实链路：TriggerSource 的 7 个取值全部通过白名单（形状覆盖枚举，不缺一档）', async () => {
+  const { open } = await makeQueue();
+  const queue = open();
+  for (const trigger of TRIGGER_SOURCES) {
+    const task = await queue.enqueue(syncDraft(trigger));
+    assert.equal(
+      (task.payload as { trigger?: string }).trigger,
+      trigger,
+      `触发源 ${trigger} 必须被接受：枚举里的每一个都是合法元数据`,
+    );
+  }
+  assert.equal((await queue.list({ state: 'queued' })).length, TRIGGER_SOURCES.length);
+});
+
+test('真实链路：非法 trigger 逐个被拒，错误只写形状不回显值', async () => {
+  const { open, dir } = await makeQueue();
+  const queue = open();
+  // 26 个小写字母：长度远在 512 以内，只能靠形状拦住 —— 这正是「trigger 不许当内容容器」的判据。
+  const contentish = 'secretmarkerpayloadcontent';
+  const illegal = ['MANUAL', 'has space', 'x'.repeat(25), contentish, 'ab', 'manual\n'];
+
+  for (const [index, trigger] of illegal.entries()) {
+    await assert.rejects(
+      () => queue.enqueue(taskInput(`bad-trigger-${index}`, { payload: { sectionId: 'settings', trigger } })),
+      (err: unknown) => {
+        assert.ok(err instanceof TaskQueueError, '必须是队列错误');
+        assert.equal(err.code, 'payload-not-allowed');
+        assert.match(err.message, /'trigger' must match/, '错误点名键与期望形状');
+        assert.equal(err.message.includes(trigger), false, '错误信息绝不回显违禁值');
+        return true;
+      },
+    );
+  }
+
+  // 一条都没写进明文：拒在写之前，不只是拒在返回值里
+  const snapshot = await fs.readFile(path.join(dir, TASK_SNAPSHOT_FILE), 'utf8').catch(() => '');
+  assert.equal(snapshot.includes(contentish), false, '被拒的取值不得落进明文队列');
+  assert.equal((await queue.list()).length, 0);
+});
+
+test('读侧告警：历史 payload 的 trigger 形状不对时只记 warn，不抛错也不回显值', async () => {
+  const { open, dir } = await makeQueue();
+  const legacyTrigger = 'LEGACY-TRIGGER-CONTENT';
+  const taskId = await writeLegacySnapshot(dir, { sectionId: 'settings', trigger: legacyTrigger });
+
+  const queue = open();
+  const loaded = await queue.get(taskId);
+  assert.equal(
+    (loaded?.payload as { trigger?: string }).trigger,
+    legacyTrigger,
+    '读侧不改写历史数据：告警而不是清洗',
+  );
+
+  const journal = await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8');
+  const warnLines = journal.split('\n').filter((line) => line.includes('"op":"warn"'));
+  assert.equal(warnLines.length, 1, '一条形状异常记一条 warn');
+  assert.match(warnLines[0]!, /payload-not-whitelisted/, '告警带可检索前缀');
+  assert.match(warnLines[0]!, /'trigger' must match/, '告警口径与写侧同一份（describeValueViolation）');
+  assert.equal(journal.includes(legacyTrigger), false, '账本明文：告警绝不回显取值');
+});
