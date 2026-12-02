@@ -179,3 +179,13 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **不是整包拒收（两处可证）**：Error 项不参与「任一失败即整体回滚」的判定 —— `src/core/analyzer.ts:967` 的 `hardFailed` 显式排除 `item.kind === 'Error'`；它也不会进启动快照/回滚范围 —— `src/core/backup.ts` 的 `planItemWritesTarget` 对 Error 返 `false`。包内其它分区照常导入。
 - **判据**：Error 项直接记 `failed` 且**不调用** `applyItem`（`src/core/analyzer.ts:1328-1331`，注释原文「硬失败项：如实记 failed，不调用 applyItem（也不写目标）」）；`@$` 形态的包内引用在本树有 7 处拒绝点（`src/adapters/plugin-data.ts` 导出读取 `:429`；导入 `analyzeImport` `:532`/`:538`/`:549`、`applyItem` `:636`/`:640`/`:654`，2026-11-29 按实际源码复核）。**旧版那一侧只能以计划记述为据**：跨版本后果写在 `docs/archive/2026-11-29-plugin-data-abc.md` 的 D16 / R17，0.13 的源码不在本工作树（本树是下一版的开发线），本次**未能**现场复跑 0.13 导入。
 - **怎么绕过**：把配置管理器升到与导出侧同一版本再导入；或先只恢复 `pluginData` / `pluginAssets` 之外的分区，插件数据让插件在本机重新生成本地版本。`dsh.dataDirs` 声明与 `$DSH_HOME/plugin-data/<包名>/` 预留根都**不改变**这一点：它们是「识别哪些目录算插件数据」的规则，不是「跨版本解码」。
+
+## 25. Sync 2.0 的数据面只接了任务队列，其余五个源还没有实体实现
+
+> **类型：有意为之（按源落地，缺源如实报缺）**。端口宁可回 503 也不返回空数组 —— 空数组会把「不知道」显示成「确知为空」。
+
+- **什么时候会遇到**：调用 v2 的差异预览（`POST /sync/v2/diff`）、Dashboard 计数（`GET /sync/v2/dashboard`）、设备表（`GET /sync/v2/devices`）、冲突三方（`POST /sync/v2/conflict`）、版本恢复（`POST /sync/v2/restore`）、撤销计划（`POST /sync/v2/undo`）。
+- **症状**：以上六个端点回 **503 `state-unreadable`**，`detail` 带 `capability-missing`（哪个源缺就写哪个源名）。界面（`src/ui/sync-v2/availability.ts` 的 `SyncV2UnavailableNote`）显示「读不出」——**不**显示「没有任何差异 / 没有设备 / 没有冲突」。任务列表、单任务详情、取消、暂停四个动作**正常可用**（走真实队列）。
+- **为什么**：`SyncV2EngineOptions`（`src/sync/v2/engine/port.ts:128-137`）里只有 `queue` 必填，其余五个是可选注入源；`createSyncV2Engine` 对每个源走 `requireSource`（`:191`），六处调用点 `:213`(diff) `:326`/`:346`(devices) `:355`(conflicts) `:369`(versions) `:388`(undo) 缺则抛 `capability-missing`。原因是这五个源在 v2 里**没有实体**：`SyncGroup`（`src/sync/v2/coordinator/sync-group.ts:120-124`）只暴露 `run()`，没有 preview/diff；v1 的 `SyncState`（`src/sync/sync-state.ts:66-81`）字段里**没有任何设备标识**，没有设备注册表可适配；v2 没有版本存储与撤销账本。补它们等于新增功能（差异引擎 / 设备表 / 版本历史 / 撤销器），不是接线。
+- **判据**：`tests/sync-v2-engine-wiring.test.ts` 六条用例钉住「`queue` 有真源 → 空队列给空列表」与「`diff`/`devices`/`dashboardCounts` 缺源 → `capability-missing`」两端；路由侧 `src/routes/sync-v2.ts:126` 的 `STATUS_OF_REASON` 把非 `not-found` 的端口异常一律落 503，`runDataPlane`(`:278-300`) 显式注释「绝不把异常吞成空数据」。
+- **将来怎么办**：每个源实现后**只需**在 `src/index.ts` 的 `makeSyncV2Engine()`（`syncV2EngineSingleton` 那一处）给 `createSyncV2Engine({ ... })` 多传一个成员，路由与界面零改动 —— 端口的十个方法签名是冻结契约。落地顺序建议按用户感知排：`diff`（差异预览，用户最先问「这次会同步什么」）→ `devices` → `versions`/`undo` → `conflicts`。
