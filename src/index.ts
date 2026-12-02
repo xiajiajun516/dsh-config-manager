@@ -57,6 +57,8 @@ import { endpoint, registerRoutes, requireJsonObject, writeJson, readJsonBody, e
 import { BUNDLE_ZIP_LIMITS, type ZipSafetyLimits } from './utils/zip.ts'
 import { installHostRequestTrust } from './routes/request-trust.ts'
 import { buildRoutes } from './routes/index.ts'
+import { createSyncV2Engine, type SyncV2Engine } from './sync/v2/engine/port.ts'
+import { PersistentTaskQueue } from './sync/v2/state/task-queue.ts'
 import { createAgentToolDeps } from './routes/model-tools-deps.ts'
 import { Exporter, FileSnapshotStore, Importer, verifySnapshot } from './core/index.ts'
 import { DshProfileLauncher, DshProfileManager, DshProfileRuntimeRegistry } from './profiles/index.ts'
@@ -2657,6 +2659,26 @@ function makeRoutes(deps: RoutesDeps): {
   })
 
   /**
+   * Sync 2.0 引擎端口（WS-H）接进路由表的**唯一**一处。
+   *
+   * 队列落 `<syncDir>/v2`，与 v1 的同步状态同树（同一把写锁、同一份 SAFE MODE 覆盖它）。
+   * 只接 `queue`：`diff`/`devices`/`conflicts`/`versions`/`undo` 五个源在 v2 里还没有实体
+   * 实现（`SyncGroup` 只有 `run()`，没有 preview；v1 的 `SyncState` 完全没有设备字段），
+   * 缺源时端口报 `capability-missing`、端点如实回 `state-unreadable` —— 绝不
+   * `available:true` 配空数组冒充「没有差异 / 没有设备」。
+   *
+   * 惰性单例：`makeRouteEnv()` 被调多次时不得对同一目录开第二个队列实例（journal 会被两个
+   * 进程内写者同时追加）。
+   */
+  let syncV2EngineSingleton: SyncV2Engine | undefined
+  function makeSyncV2Engine(): SyncV2Engine {
+    syncV2EngineSingleton ??= createSyncV2Engine({
+      queue: new PersistentTaskQueue({ dir: join(syncDir, 'v2') }),
+    })
+    return syncV2EngineSingleton
+  }
+
+  /**
    * 路由组的显式依赖（W1）：src/routes/** 只从这里取依赖，不再靠闭包捕获。
    * 类型由本构造推断（RouteEnvInferred）→ 组文件与构造点共用一份真值。
    */
@@ -2738,6 +2760,9 @@ function makeRoutes(deps: RoutesDeps): {
       syncDir,
       syncRootDir,
       syncScope,
+      // Sync 2.0 引擎端口：`resolveSyncV2Engine` 做形状检查，缺省即端点回
+      // `engine-not-implemented`（501）。这里接上后 7 条 v2 端点才真的能出数据。
+      syncV2Engine: makeSyncV2Engine(),
       // issue #79：工作副本自检（只读，挂在 /sync/status）与显式重建（写动作，走 mutation gate）。
       // 路由只传 repoUrl/mode —— 路径、凭据与 git 调用口径都留在宿主这一处。
       syncWorkDir: {
