@@ -723,11 +723,28 @@ export interface PluginDataDroppedArea {
   readonly reason: 'not-an-object' | 'reserved-prefix' | 'invalid-path' | 'invalid-id' | 'duplicate-id';
 }
 
+/**
+ * 声明里「写了但不会生效」的**单项**（`include` / `exclude` 里的非法路径、`env` 里的非字符串）。
+ *
+ * 为什么不能进 `dropped`：区域本身仍然有效，只是少了一条规则。把它们混进 dropped 会让调用方
+ * 报成「这条区域被丢弃」，反而误导作者去删区域。但也不能像以前那样 `.filter(...)` 静默扔掉 ——
+ * 写 `exclude: ["cache/"]` 的作者以为自己排掉了缓存，实际这一项根本没生效。
+ */
+export interface PluginDataDeclaredWarning {
+  /** 所在区域的 relPath（定位用，不是原值） */
+  readonly path: string;
+  readonly field: 'include' | 'exclude' | 'env';
+  /** 原值，只用于报告（`describeDeclaredPath` 的结果） */
+  readonly value: string;
+}
+
 /** 逐区域解析结果：areas 是合法区域（与 source.areas 同一数组），source 全非法时为 null */
 export interface ParsedDeclaredAreas {
   readonly source: PluginDataSource | null;
   readonly areas: readonly PluginDataArea[];
   readonly dropped: readonly PluginDataDroppedArea[];
+  /** 写了但不生效的单项（见 {@link PluginDataDeclaredWarning}）；区域仍保留 */
+  readonly warnings: readonly PluginDataDeclaredWarning[];
 }
 
 /** 把声明里的 path 原值变成可读的报告文本（不回读、不修正；toString 抛错时退回空串） */
@@ -771,6 +788,57 @@ export function normalizeAreaId(value: unknown): string | null {
   return /^[a-z0-9][a-z0-9._-]*$/.test(text) ? text : null;
 }
 
+/** 一份声明里允许点名的单项告警上限（一条坏声明不该把报告撑到几千行） */
+const MAX_DECLARED_WARNINGS = 20;
+
+function pushDeclaredWarning(
+  warnings: PluginDataDeclaredWarning[],
+  next: PluginDataDeclaredWarning,
+): void {
+  if (warnings.length >= MAX_DECLARED_WARNINGS) return;
+  warnings.push(next);
+}
+
+/**
+ * 收集 `include` / `exclude`：合法项归一化后保留，非法项进 warnings 点名。
+ *
+ * 为什么逐项判而不是一次 `map(...).filter(...)`：`filter` 会让 `exclude: ["cache/"]` 这条规则
+ * 整个消失，且没有任何可见痕迹 —— 作者以为排掉了缓存，包里照样有（静默失效比报错更贵）。
+ */
+function collectPatterns(
+  raw: unknown,
+  field: 'include' | 'exclude',
+  path: string,
+  warnings: PluginDataDeclaredWarning[],
+): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    const norm = normalizeHomeRel(item);
+    if (norm === null) pushDeclaredWarning(warnings, { path, field, value: describeDeclaredPath(item) });
+    else out.push(norm);
+  }
+  return out;
+}
+
+/** 收集 `env`：空串等于「没设」（正常语义，不告警），非字符串才是写错了 */
+function collectEnvNames(
+  raw: unknown,
+  path: string,
+  warnings: PluginDataDeclaredWarning[],
+): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string') {
+      if (item !== '') out.push(item);
+      continue;
+    }
+    pushDeclaredWarning(warnings, { path, field: 'env', value: describeDeclaredPath(item) });
+  }
+  return out;
+}
+
 /** rel 是否落在任一条 `prefixes` 之下（完整路径段边界；空清单 = 全部命中） */
 export function isWithinAnyPrefix(rel: string, prefixes: readonly string[]): boolean {
   if (prefixes.length === 0) return true;
@@ -789,14 +857,15 @@ export function isWithinAnyPrefix(rel: string, prefixes: readonly string[]): boo
  * 与旧 parseDeclaredDataDirs 的差别：单个区域非法只丢该条（进 dropped），合法区域照常保留，
  * 不再「一条坏声明作废整包」。形状不认识（manifest/dsh/dataDirs 不是对象或数组）仍返回
  * source: null 且 dropped 为空 —— 那是「没有声明」，不是「声明坏了」。
- * role 缺省 config（只认 assets/cache）；env/exclude 里的非字符串/非法项照旧过滤。
+ * role 缺省 config（只认 assets/cache）；`include`/`exclude` 里的非法路径、`env` 里的非字符串
+ * 逐项进 `warnings`（区域照常保留，不再静默过滤 —— 作者写了 `exclude: ["cache/"]` 必须能看见它没生效）。
  * 新字段（都可不写）：`id`（稳定身份，形状非法或同源重复 → 整条丢弃）、`backup`（take/skip，
  * 与 role 正交）、`include`（只收这些子路径）、`required`
  * （没有就在导出时告警）。
  * path 以 dshHome 保留前缀 `@$` 开头的区域整条丢弃（reason: 'reserved-prefix'），不剥前缀猜根。
  */
 export function parseDeclaredAreas(packageName: string, manifest: unknown): ParsedDeclaredAreas {
-  const empty: ParsedDeclaredAreas = { source: null, areas: [], dropped: [] };
+  const empty: ParsedDeclaredAreas = { source: null, areas: [], dropped: [], warnings: [] };
   if (manifest === null || typeof manifest !== 'object') return empty;
   const dsh = (manifest as { dsh?: unknown }).dsh;
   if (dsh === null || typeof dsh !== 'object') return empty;
@@ -804,6 +873,7 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
   if (!Array.isArray(raw) || raw.length === 0) return empty;
   const areas: PluginDataArea[] = [];
   const dropped: PluginDataDroppedArea[] = [];
+  const warnings: PluginDataDeclaredWarning[] = [];
   const usedIds = new Set<string>();
   for (let index = 0; index < raw.length; index += 1) {
     const item = raw[index];
@@ -839,15 +909,9 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
       continue;
     }
     if (areaId !== null) usedIds.add(areaId);
-    const includes = Array.isArray(rec.include)
-      ? rec.include.map((e) => normalizeHomeRel(e)).filter((e): e is string => e !== null)
-      : [];
-    const envOverrides = Array.isArray(rec.env)
-      ? rec.env.filter((e): e is string => typeof e === 'string' && e !== '')
-      : [];
-    const excludes = Array.isArray(rec.exclude)
-      ? rec.exclude.map((e) => normalizeHomeRel(e)).filter((e): e is string => e !== null)
-      : [];
+    const includes = collectPatterns(rec.include, 'include', relPath, warnings);
+    const envOverrides = collectEnvNames(rec.env, relPath, warnings);
+    const excludes = collectPatterns(rec.exclude, 'exclude', relPath, warnings);
     // 自述声明一律相对 OS home（A 类）；$DSH_HOME 内的声明由 D2a 重叠消解处理，不在这里改 root。
     const label = normalizeAreaLabel(rec.label);
     areas.push({
@@ -866,7 +930,7 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
   const source: PluginDataSource | null = areas.length === 0
     ? null
     : { id: 'declared:' + packageName, packages: [packageName], evidence: 'documented', areas };
-  return { source, areas, dropped };
+  return { source, areas, dropped, warnings };
 }
 
 /**

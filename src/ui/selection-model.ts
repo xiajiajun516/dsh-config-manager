@@ -1346,8 +1346,11 @@ const PLUGIN_UNIT_PREFIX = 'plugin:'
 function areaLeaf(node: SelectionSection | undefined, ref: PluginAreaRef): PluginTreeLeaf {
   // 单元 id 必须与适配器一致：有稳定 id 用它（目录改名不换身份），否则 dshHome 区域带 `@$` 前缀，
   // 少了它树里永远显示「不在本机」
+  // 自述声明来源的 id 带包名（`id:<包名>/<areaId>`）：pluginData 是所有插件共享的 section，
+  // 两个插件同写 id: "runtime" 时只写 areaId 会让勾选互相串到另一处数据上
+  const pkg = ref.source !== undefined ? ref.source.packageName + '/' : ''
   const unitId = ref.section + ':' + (ref.areaId !== undefined
-    ? 'id:' + ref.areaId
+    ? 'id:' + pkg + ref.areaId
     : (areaKey(ref.root ?? 'osHome', ref.relPath) ?? ref.relPath))
   const kind: PluginLeafKind = ref.role === 'assets' ? 'assets' : 'config'
   const unit = node?.units.find((u) => u.id === unitId)

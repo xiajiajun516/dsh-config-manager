@@ -74,11 +74,33 @@ import type {
 /** 区域条目（来源 + 区域），编译期与运行期唯一的区域表示 */
 export type PluginDataEntry = { source: PluginDataSource; area: PluginDataArea };
 
+/**
+ * 自述声明来源的包名（内置来源返回 null）。
+ *
+ * 单元 id 里必须有它：`pluginData` 是**所有插件共享**的 section，只写 `id: "<areaId>"` 时，
+ * 两个插件都声明 `id: "runtime"` 会算出同一个单元 id —— 勾选一处的「runtime」会同时管到
+ * 另一处插件的数据。内置来源不进这个命名空间，id 形状保持原样。
+ */
+function declaredPackageOf(source: PluginDataSource): string | null {
+  if (!source.id.startsWith('declared:')) return null;
+  const first = source.packages[0];
+  return first === undefined ? null : first;
+}
+
 /** 声明来源缓存的 TTL（毫秒）：一次导出/导入/执行里会多次解析，逐次读 15+ 个 package.json 是净开销 */
 const DECLARED_TTL_MS = 5_000;
 
 /** 单条告警里最多列出的路径数（其余折叠为计数，避免把报告撑爆） */
 const MAX_LISTED_PATHS = 5;
+
+/** 报告里回显的声明原值上限（声明方可以塞超长字符串，截断而不是原样铺满报告） */
+const MAX_REPORT_VALUE_CHARS = 80;
+
+function clipReportValue(value: string): string {
+  return value.length > MAX_REPORT_VALUE_CHARS
+    ? value.slice(0, MAX_REPORT_VALUE_CHARS) + '…'
+    : value;
+}
 
 /**
  * 漂移台账的落盘位置：`$DSH_HOME/plugin-data/dsh-config-manager/declarations.json`。
@@ -193,6 +215,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   private driftWarnings: string[] = [];
   /** 本次扫描被忽略的区域声明（逐条点名：包名 + 原始 path + 原因） */
   private declarationWarnings: string[] = [];
+  /** 「写了但不生效」的单项（`exclude: ["cache/"]` 这类）：区域仍在，只是那条规则没生效 */
+  private patternWarnings: string[] = [];
   /** 本次扫描的声明集合（key = profile|pkg），供 recordLedger 写回 */
   private driftPending: ReadonlyMap<string, { name: string; areas: DeclaredAreaRecord[] }> | undefined;
   /** 每次收集调用一份作用域（listRelPaths 写、unitIdOf 读）：绝不放实例字段，否则并发两路互相覆盖 */
@@ -302,7 +326,18 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     ) {
       return this.declaredMemo.sources;
     }
-    const { sources: scanned, dropped } = await scanDeclaredDataSources(ctx);
+    const { sources: scanned, dropped, warnings: patterns } = await scanDeclaredDataSources(ctx);
+    // 非法 include/exclude/env 项逐条点名（审计 B-1）：区域照常收集，但那条规则不会生效 ——
+    // 静默过滤会让作者以为 `exclude: ["cache/"]` 排掉了缓存，包里却照样有
+    this.patternWarnings = patterns.slice(0, MAX_LISTED_PATHS).map((w) => engineMsg(
+      'adapter.pluginDataPatternIgnored',
+      {
+        name: w.packageName,
+        path: w.path,
+        field: w.field,
+        value: clipReportValue(w.value),
+      },
+    ));
     // 坏声明逐条点名（审计 A4）：只丢那一条区域，同一声明的其它区域照旧收集 ——
     // 静默丢掉等于让用户以为「这个插件没有数据」，而它其实有一半数据在包外
     this.declarationWarnings = dropped.slice(0, MAX_LISTED_PATHS).map((d) => engineMsg(
@@ -542,6 +577,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     for (const w of await this.storagesWarnings(ctx)) warnings.push(w);
     for (const w of this.driftWarnings) warnings.push(w);
     for (const w of this.declarationWarnings) warnings.push(w);
+    for (const w of this.patternWarnings) warnings.push(w);
     const unreadableSample: string[] = [];
     for (const shadowed of (this.declaredMemo?.shadowed ?? []).slice(0, MAX_LISTED_PATHS)) {
       warnings.push(engineMsg('adapter.pluginDataDeclaredShadowed', { name: shadowed.name, path: shadowed.path }));
@@ -655,8 +691,13 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     if (decoded === null) return normalizePath(relativePath);
     const hit = areaOfPath(entries, decoded.root, decoded.rel);
     if (hit === null) return relativePath;
-    // 声明方给了稳定 id 就用它（目录改名不换单元身份）；否则回退到根 + 相对路径
-    const id = hit.area.areaId !== undefined ? 'id:' + hit.area.areaId : areaKey(hit.area.root, hit.area.relPath);
+    // 声明方给了稳定 id 就用它（目录改名不换单元身份）；否则回退到根 + 相对路径。
+    // 自述来源的 id 必须带包名：section 是共享的，两个插件同写 `id: "runtime"` 时只写 areaId
+    // 会算出同一个单元 id（A 的勾选管到 B 的数据）—— 与 selection-model 的树侧同一条规则
+    const pkg = declaredPackageOf(hit.source);
+    const id = hit.area.areaId !== undefined
+      ? 'id:' + (pkg !== null ? pkg + '/' : '') + hit.area.areaId
+      : areaKey(hit.area.root, hit.area.relPath);
     return id === null ? relativePath : id;
   }
 

@@ -234,6 +234,9 @@ function isFileEntry(value: unknown): value is FileEntry {
  *  4. 可脱敏文件超过单文件上限且窗口内已命中 → 整文件排除（`file-too-large`，避免只改写前半段）。
  *
  * 结果里的 `hits` 只统计**实际改写**的命中；`excluded` 只含路径与原因码，值永不外泄。
+ *
+ * 只服务**明文**导出：加密导出（`includeSecrets=true`）由调用点跳过本函数 —— 用户已用密码明确选择
+ * 「带着秘密一起走」，此时文件类分区原样入包（#164 放宽）。
  */
 export function redactFileSectionSecrets(scanner: SecretScanner, data: unknown): FileSectionSecretOutcome | null {
   const files = extractFileEntryList(data);
@@ -524,7 +527,9 @@ export class Exporter {
         redactedHits.push(...scanned.hits);
         sanitized = scanned.sanitized;
       } else {
-        const outcome = redactFileSectionSecrets(this.scanner, section.data);
+        // 加密导出（includeSecrets=true）表示用户已用密码明确选择「带着秘密一起走」：文件类分区原样入包，
+        // 不再做默认排除与脱敏（oauth.json / credentials*.json 也随之进包）。明文导出与同步仍硬排除。
+        const outcome = includeSecrets ? null : redactFileSectionSecrets(this.scanner, section.data);
         if (outcome !== null) {
           sanitized = outcome.data;
           // 报告统计只认**实际改写**的命中：未落包的命中不再计入 redactedHits。

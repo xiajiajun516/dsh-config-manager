@@ -415,6 +415,25 @@ test('A 方案 · dshHome 根：包内 ref 带 @$/ 前缀，单元 id 不撞 osH
   assert.deepEqual(adapter.listUnits(out).map((u) => u.id).sort(), ['pluginData:@$dup', 'pluginData:@$storages', 'pluginData:dup']);
 });
 
+test('unit id 加包名：两个插件都写 dsh.dataDirs[].id "runtime" 时不再共用一个单元', async () => {
+  const ctx = ctxFor(HOME);
+  await ctx.fs.writeFile('.a/state.json', bytes('{"a":1}'));
+  await ctx.fs.writeFile('.b/state.json', bytes('{"b":2}'));
+  const adapter = new PluginDataAdapter('pluginData', {
+    env: {},
+    sources: [
+      { id: 'declared:dsh-a', packages: ['dsh-a'], evidence: 'documented', areas: [{ root: 'osHome', relPath: '.a', role: 'config', areaId: 'runtime' }] },
+      { id: 'declared:dsh-b', packages: ['dsh-b'], evidence: 'documented', areas: [{ root: 'osHome', relPath: '.b', role: 'config', areaId: 'runtime' }] },
+    ],
+  });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(
+    adapter.listUnits(out).map((u) => u.id).sort(),
+    ['pluginData:id:dsh-a/runtime', 'pluginData:id:dsh-b/runtime'],
+    '同 areaId 不同包名必须落成两个单元，否则勾选会串到另一处数据上',
+  );
+});
+
 test('A 方案 · dshHome 根：敏感文件名（id_rsa / token.json / *.pem）不下行', async () => {
   const ctx = ctxFor(HOME);
   await ctx.fs.writeFile('plugin-data/p/ok.json', bytes('{}'));

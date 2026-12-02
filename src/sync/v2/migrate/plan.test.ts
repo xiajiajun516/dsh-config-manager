@@ -113,7 +113,7 @@ function baseOptions(syncDir: string, snapshotDirs: readonly string[]): PlanMigr
     groupId: 'group-1',
     providerId: 'git',
     deviceId: 'dev-1',
-    homeBaseOf: (section) => HOME_BASE[section] ?? null,
+    homeBaseOf: (section) => HOME_BASE[section],
     now: () => new Date('2026-12-02T00:00:00.000Z'),
   };
 }
@@ -354,6 +354,52 @@ test('脱敏分区不进清单：字节已非本机原文，只记 rescan', asyn
     assert.equal(plan.status, 'ready');
     assert.equal(plan.manifestPath, null);
     assert.ok(plan.rescanRequired.some((item) => item.reason === 'redaction-may-alter-bytes'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+// ── WS-I closing: default home base (FILE_BASES) is load-bearing, not an injected guess ──
+// Not injecting homeBaseOf must NOT degrade to "identity missing": file sections get real
+// object paths, JSON sections keep their own reason code. Two different reasons, two states.
+
+test('default home base: file section yields objects, JSON section reports no-object-level-hash', async () => {
+  const root = await makeRoot();
+  try {
+    const syncDir = join(root, 'sync');
+    const snapDir = join(root, 'snapshots', 'snap-1');
+    // prompts is a JSON section (no object form in v2); skills is a file section.
+    await writeState(syncDir, { sections: { skills: HASH_SKILLS, prompts: 'f'.repeat(64) } });
+    await writeSnapshot(snapDir, {
+      sectionIds: ['skills'],
+      sectionHashes: { skills: HASH_SKILLS },
+      files: { 'custom/skills': { 'alpha.md': '# alpha\n' } },
+    });
+
+    const options: PlanMigrationOptions = {
+      syncDir,
+      snapshotDirs: [snapDir],
+      groupId: 'group-1',
+      providerId: 'git',
+      deviceId: 'dev-1',
+      now: () => new Date('2026-12-02T00:00:00.000Z'),
+      // homeBaseOf deliberately omitted: the default must resolve from FILE_BASES.
+    };
+    const plan = await planMigration(options);
+    assert.equal(plan.status, 'ready', JSON.stringify(plan.blockers));
+    assert.notEqual(plan.manifestPath, null);
+
+    const manifestTarget = plan.targets.find((item) => item.path === plan.manifestPath);
+    assert.ok(manifestTarget !== undefined);
+    const manifest = JSON.parse(new TextDecoder().decode(manifestTarget.bytes)) as {
+      objects: Record<string, { hash: string }>;
+    };
+    assert.deepEqual(Object.keys(manifest.objects), ['skills/alpha.md']);
+    assert.match(manifest.objects['skills/alpha.md']?.hash ?? '', /^sha256:[0-9a-f]{64}$/);
+
+    const reasons = plan.rescanRequired.map((item) => `${item.section ?? '*'}:${item.reason}`);
+    assert.ok(reasons.includes('prompts:no-object-level-hash'), JSON.stringify(reasons));
+    assert.ok(!reasons.some((item) => item.endsWith(':home-base-unknown')), JSON.stringify(reasons));
+    assert.ok(!reasons.some((item) => item.startsWith('manifest-identity-missing')), JSON.stringify(reasons));
   } finally {
     await rm(root, { recursive: true, force: true });
   }

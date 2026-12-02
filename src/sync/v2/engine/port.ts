@@ -1,0 +1,418 @@
+/**
+ * SyncV2EnginePort 的宿主侧实现（WS-H）。
+ *
+ * 职责边界（刻意收窄，与 coordinator 同一条纪律）：
+ * - 本文件**不扫描、不合并、不算差异、不算进度、不直接读写通道字节**；
+ *   所有事实都来自注入的数据源，所有编排都委托 `coordinator` 的 `SyncGroup`。
+ *   端口一旦自己算，就会出现第二份口径，UI 的「进度只由引擎给」守卫随即失效。
+ * - 端口只做三件事：把注入源的结果搬给路由；把远端安全门（R-01/R-02/R-03）放在
+ *   任何 \"给人看的差异\" 之前，拒绝时**零副作用**；把每一类失败翻成机器原因码，
+ *   绝不吞成空数组、绝不返回 `available:true` 配空数据。
+ *
+ * 为什么数据源是注入而不是在本文件实现：扫描/合并/冲突登记/版本保留分属 WS-A/B/C/D，
+ * 端口内联它们会变成第二个 v1 引擎。缺哪个源就报 `capability-missing`，让端点如实
+ * 变成 `state-unreadable`，而不是 501 之后又假装成功。
+ *
+ * i18n：新增字面量全部为 ASCII 机器码；面向用户的文案由路由/UI 侧按码映射。
+ */
+import type { ContentHash, ManifestV2, ObjectPath, SyncTask, UndoPlan } from '../contracts.ts';
+import type { SyncGroup, SyncRunInput, SyncRunResult } from '../coordinator/sync-group.ts';
+import { evaluateRemoteSafety } from '../coordinator/safety-gate.ts';
+import type { RemoteObservation } from '../coordinator/safety-gate.ts';
+import type { SyncV2EnginePort } from '../../../routes/sync-v2.ts';
+import { SyncV2NotFoundError } from '../../../ui/sync-v2/availability.ts';
+import type {
+  SyncV2ConflictTriple,
+  SyncV2DashboardCounts,
+  SyncV2DiffEntry,
+  SyncV2Device,
+  SyncV2RestoreResult,
+} from '../../../ui/sync-v2/read-models.ts';
+
+/** 端口自身的失败码。安全门拒绝时直接用 `SafetyRefusal.code`（远程清空/骤降/加密等）。 */
+export type SyncV2EngineErrorCode =
+  | 'capability-missing'
+  | 'queue-failed'
+  | 'queue-corrupt'
+  | 'diff-source-failed'
+  | 'device-source-failed'
+  | 'conflict-source-failed'
+  | 'undo-source-failed'
+  | 'restore-aborted'
+  | 'restore-source-failed'
+  | 'task-pause-unsupported'
+  | 'run-unknown-group'
+  | 'run-key-missing';
+
+/**
+ * 引擎侧结构化错误。
+ *
+ * `code` 是机器码（ASCII），消息前缀也是它 —— 路由把错误翻成
+ * `state-unreadable` 时只回传 `message`，因此码必须能从这里被读出来。
+ */
+export class SyncV2EngineError extends Error {
+  readonly code: string;
+  readonly detail: string | null;
+
+  constructor(code: string, detail: string | null = null, options?: { cause?: unknown }) {
+    super(`sync-v2-engine:${code}${detail === null ? '' : `: ${detail}`}`);
+    this.name = 'SyncV2EngineError';
+    this.code = code;
+    this.detail = detail;
+    if (options?.cause !== undefined) this.cause = options.cause;
+  }
+}
+
+export function isSyncV2EngineError(error: unknown): error is SyncV2EngineError {
+  return error instanceof SyncV2EngineError;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 注入面：每个源只暴露端点真正需要的那几个方法
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * 任务队列的最小结构面（`PersistentTaskQueue` 天然满足）。
+ * `get` / `setPaused` 缺省时可退化成 `list()` 查找 / 明确不支持，不退化成猜。
+ */
+export interface SyncV2TaskQueueSource {
+  list(filter?: { state: SyncTask['state'] }): Promise<SyncTask[]>;
+  get?(id: string): Promise<SyncTask | null>;
+  cancel(id: string): Promise<void>;
+  setPaused?(id: string, paused: boolean): Promise<void>;
+}
+
+/**
+ * 差异源：`observe` 给「上次基线 + 本轮远端观测 + 是否加密」，`preview` 才算差异。
+ *
+ * 拆成两步是为了把安全门放在算差异**之前**：远端被清空时不能先算出一份
+ * 「本地全删」的差异再让 UI 去展示。
+ */
+export interface SyncV2DiffSource {
+  observe(groupId: string | null): Promise<SyncV2RemoteView>;
+  preview(groupId: string | null): Promise<readonly SyncV2DiffEntry[]>;
+}
+
+export interface SyncV2RemoteView {
+  readonly baseline: ManifestV2 | null;
+  readonly remote: RemoteObservation;
+  readonly encrypted: boolean;
+  /** 骤降阈值；缺省用 safety-gate 的 0.3（计划 §10 B7），端口不另立一套。 */
+  readonly maxDropRatio?: number;
+}
+
+/** 设备源：活跃数由设备源给（活跃窗口/心跳协议属于它），端口不猜阈值。 */
+export interface SyncV2DeviceSource {
+  list(): Promise<readonly SyncV2Device[]>;
+  activeCount(): Promise<number>;
+}
+
+export interface SyncV2ConflictSource {
+  get(path: ObjectPath): Promise<SyncV2ConflictTriple | null>;
+}
+
+/**
+ * 版本源。
+ *
+ * `restore` 抛错一律按「可能半写」处理：端口不重试、不返回成功结果。
+ */
+export interface SyncV2VersionSource {
+  resolve(path: ObjectPath, hash: ContentHash): Promise<boolean>;
+  restore(path: ObjectPath, hash: ContentHash): Promise<SyncV2RestoreResult>;
+}
+
+export interface SyncV2UndoSource {
+  plan(txId: string): Promise<UndoPlan | null>;
+}
+
+export interface SyncV2EngineOptions {
+  readonly queue: SyncV2TaskQueueSource;
+  readonly diff?: SyncV2DiffSource;
+  readonly devices?: SyncV2DeviceSource;
+  readonly conflicts?: SyncV2ConflictSource;
+  readonly versions?: SyncV2VersionSource;
+  readonly undo?: SyncV2UndoSource;
+  /** groupId → SyncGroup（`createSyncGroup` 的产物）；只给 runSync 用。 */
+  readonly groups?: (groupId: string) => SyncGroup | undefined;
+}
+
+/**
+ * 一次同步请求。
+ *
+ * `runKey` 是 R-12 的幂等锚：**并发**同键只执行一次（返回同一个 Promise）；
+ * 完成后键即释放，允许用户稍后主动重跑同一组。
+ */
+export interface SyncV2RunRequest extends SyncRunInput {
+  readonly groupId: string;
+  readonly runKey: string;
+}
+
+/** 路由端口 + 一个不属于路由接口的编排入口（供 worker/autosync 复用）。 */
+export interface SyncV2Engine extends SyncV2EnginePort {
+  runSync(request: SyncV2RunRequest): Promise<SyncRunResult>;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 实现
+// ─────────────────────────────────────────────────────────────
+
+const DIFF_CLASSES = new Set<SyncV2DiffEntry['class']>(['local-only', 'remote-only', 'both', 'new', 'conflict']);
+const FAILED_TASK_STATES = new Set<SyncTask['state']>(['failed', 'dead']);
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function errorCodeOf(error: unknown): string | null {
+  if (typeof error !== 'object' || error === null) return null;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? code : null;
+}
+
+/** 队列错误码 → 端口语义；未知一律 `queue-failed`，绝不吞成空列表。 */
+function mapQueueError(error: unknown, operation: string): never {
+  const code = errorCodeOf(error);
+  if (code === 'task-not-found') {
+    throw new SyncV2NotFoundError(`sync-v2-engine:task-not-found: ${operation}`);
+  }
+  if (code === 'queue-corrupt') {
+    throw new SyncV2EngineError('queue-corrupt', `${operation}: ${describeError(error)}`);
+  }
+  throw new SyncV2EngineError('queue-failed', `${operation}: ${describeError(error)}`, { cause: error });
+}
+
+function wrapSourceError(error: unknown, code: SyncV2EngineErrorCode, source: string): never {
+  if (error instanceof SyncV2EngineError || error instanceof SyncV2NotFoundError) throw error;
+  throw new SyncV2EngineError(code, `${source}: ${describeError(error)}`, { cause: error });
+}
+
+function requireSource<T>(value: T | undefined, name: string): T {
+  if (value === undefined) {
+    throw new SyncV2EngineError('capability-missing', name);
+  }
+  return value;
+}
+
+function assertCount(value: number, code: SyncV2EngineErrorCode, source: string): number {
+  if (!Number.isInteger(value) || value < 0) {
+    throw new SyncV2EngineError(code, `${source} returned ${String(value)}`);
+  }
+  return value;
+}
+
+export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
+  const inflight = new Map<string, Promise<SyncRunResult>>();
+
+  /**
+   * 先过安全门再算差异。
+   *
+   * 拒绝时端口抛错（→ 端点 `state-unreadable`），`preview` 一次都不调：
+   * 「远端已被清空」的观测不能变成一份可执行的差异计划。
+   */
+  async function gatedPreview(groupId: string | null): Promise<SyncV2DiffEntry[]> {
+    const diff = requireSource(options.diff, 'diff');
+    let view: SyncV2RemoteView;
+    try {
+      view = await diff.observe(groupId);
+    } catch (error) {
+      wrapSourceError(error, 'diff-source-failed', 'observe');
+    }
+    const safety = evaluateRemoteSafety({
+      previous: view.baseline,
+      remote: view.remote,
+      encrypted: view.encrypted,
+      ...(view.maxDropRatio === undefined ? {} : { maxDropRatio: view.maxDropRatio }),
+    });
+    if (safety.decision === 'refuse') {
+      throw new SyncV2EngineError(safety.code, `${safety.risk}: ${safety.message}`);
+    }
+    try {
+      return [...(await diff.preview(groupId))];
+    } catch (error) {
+      wrapSourceError(error, 'diff-source-failed', 'preview');
+    }
+  }
+
+  function countDiff(entries: readonly SyncV2DiffEntry[]): {
+    localOnly: number;
+    remoteOnly: number;
+    conflicts: number;
+  } {
+    let localOnly = 0;
+    let remoteOnly = 0;
+    let conflicts = 0;
+    for (const entry of entries) {
+      if (!DIFF_CLASSES.has(entry.class)) {
+        throw new SyncV2EngineError('diff-source-failed', `unknown class ${String(entry.class)}`);
+      }
+      if (entry.class === 'local-only') localOnly += 1;
+      else if (entry.class === 'remote-only') remoteOnly += 1;
+      else if (entry.class === 'conflict') conflicts += 1;
+    }
+    return { localOnly, remoteOnly, conflicts };
+  }
+
+  async function countFailedTasks(queue: SyncV2TaskQueueSource): Promise<number> {
+    let tasks: SyncTask[];
+    try {
+      tasks = await queue.list();
+    } catch (error) {
+      mapQueueError(error, 'list');
+    }
+    return tasks.filter((task) => FAILED_TASK_STATES.has(task.state)).length;
+  }
+
+  async function requireTask(id: string): Promise<SyncTask> {
+    const queue = options.queue;
+    if (typeof queue.get === 'function') {
+      let task: SyncTask | null;
+      try {
+        task = await queue.get(id);
+      } catch (error) {
+        mapQueueError(error, 'get');
+      }
+      if (task === null) throw new SyncV2NotFoundError(`sync-v2-engine:task-not-found: ${id}`);
+      return task;
+    }
+    let tasks: SyncTask[];
+    try {
+      tasks = await queue.list();
+    } catch (error) {
+      mapQueueError(error, 'list');
+    }
+    const found = tasks.find((task) => task.id === id);
+    if (found === undefined) throw new SyncV2NotFoundError(`sync-v2-engine:task-not-found: ${id}`);
+    return found;
+  }
+
+  async function setPaused(id: string, paused: boolean): Promise<void> {
+    const target: { setPaused?: (taskId: string, value: boolean) => Promise<void> } =
+      options.queue;
+    if (typeof target.setPaused !== 'function') {
+      throw new SyncV2EngineError('task-pause-unsupported', 'queue.setPaused');
+    }
+    try {
+      await target.setPaused(id, paused);
+    } catch (error) {
+      mapQueueError(error, paused ? 'pause' : 'resume');
+    }
+  }
+
+  return {
+    async listTasks(filter) {
+      try {
+        return await options.queue.list(filter);
+      } catch (error) {
+        mapQueueError(error, 'list');
+      }
+    },
+
+    getTask: requireTask,
+
+    async cancelTask(id) {
+      try {
+        await options.queue.cancel(id);
+      } catch (error) {
+        mapQueueError(error, 'cancel');
+      }
+    },
+
+    setPaused,
+
+    async dashboardCounts(): Promise<SyncV2DashboardCounts> {
+      const entries = await gatedPreview(null);
+      const diffCounts = countDiff(entries);
+      const failedTasks = await countFailedTasks(options.queue);
+      const devices = requireSource(options.devices, 'devices');
+      let activeDevices: number;
+      try {
+        activeDevices = await devices.activeCount();
+      } catch (error) {
+        wrapSourceError(error, 'device-source-failed', 'activeCount');
+      }
+      const counts: SyncV2DashboardCounts = {
+        localOnly: assertCount(diffCounts.localOnly, 'diff-source-failed', 'localOnly'),
+        remoteOnly: assertCount(diffCounts.remoteOnly, 'diff-source-failed', 'remoteOnly'),
+        conflicts: assertCount(diffCounts.conflicts, 'diff-source-failed', 'conflicts'),
+        failedTasks: assertCount(failedTasks, 'queue-failed', 'failedTasks'),
+        activeDevices: assertCount(activeDevices, 'device-source-failed', 'activeDevices'),
+      };
+      return counts;
+    },
+
+    previewDiff: gatedPreview,
+
+    async listDevices() {
+      const devices = requireSource(options.devices, 'devices');
+      try {
+        return [...(await devices.list())];
+      } catch (error) {
+        wrapSourceError(error, 'device-source-failed', 'list');
+      }
+    },
+
+    async conflictTriple(path) {
+      const conflicts = requireSource(options.conflicts, 'conflicts');
+      let triple: SyncV2ConflictTriple | null;
+      try {
+        triple = await conflicts.get(path);
+      } catch (error) {
+        wrapSourceError(error, 'conflict-source-failed', 'get');
+      }
+      if (triple === null) {
+        throw new SyncV2NotFoundError(`sync-v2-engine:conflict-not-found: ${path}`);
+      }
+      return triple;
+    },
+
+    async restoreVersion(path, hash) {
+      const versions = requireSource(options.versions, 'versions');
+      let known: boolean;
+      try {
+        known = await versions.resolve(path, hash);
+      } catch (error) {
+        wrapSourceError(error, 'restore-source-failed', 'resolve');
+      }
+      if (!known) throw new SyncV2NotFoundError(`sync-v2-engine:version-not-found: ${path}`);
+      try {
+        return await versions.restore(path, hash);
+      } catch (error) {
+        // 半写风险：不重试、不返回成功结果；是否已还原由版本源自己保证/报告。
+        throw new SyncV2EngineError('restore-aborted', `${path}@${hash}: ${describeError(error)}`, {
+          cause: error,
+        });
+      }
+    },
+
+    async planUndo(txId) {
+      const undo = requireSource(options.undo, 'undo');
+      let plan: UndoPlan | null;
+      try {
+        plan = await undo.plan(txId);
+      } catch (error) {
+        wrapSourceError(error, 'undo-source-failed', 'plan');
+      }
+      if (plan === null) throw new SyncV2NotFoundError(`sync-v2-engine:undo-not-found: ${txId}`);
+      return plan;
+    },
+
+    async runSync(request) {
+      if (request.runKey.length === 0) {
+        throw new SyncV2EngineError('run-key-missing', request.groupId);
+      }
+      const existing = inflight.get(request.runKey);
+      if (existing !== undefined) return existing;
+      const group = options.groups?.(request.groupId);
+      if (group === undefined) {
+        throw new SyncV2EngineError('run-unknown-group', request.groupId);
+      }
+      const promise = Promise.resolve()
+        .then(() => group.run(request))
+        .finally(() => {
+          inflight.delete(request.runKey);
+        });
+      inflight.set(request.runKey, promise);
+      return promise;
+    },
+  };
+}

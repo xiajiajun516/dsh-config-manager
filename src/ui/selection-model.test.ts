@@ -1407,3 +1407,27 @@ test('按插件看：声明给了稳定 id 时单元 id 用它（目录改名不
   assert.equal(areas[2]!.unitId, 'pluginData:@$bot', 'dshHome 区域带根前缀，否则永远显示「不在本机」')
   assert.equal(areas[0]!.label, '.alpha/runtime', '显示仍用路径：身份与文案分开')
 });
+
+test('按插件看：两个插件都写 id: "runtime" 时单元 id 带包名、不再撞车；无 source 的旧数据保持原样', () => {
+  const nodes = treeNodes()
+  nodes[0]!.units[0] = {
+    ...nodes[0]!.units[0]!,
+    relatedAreas: [{
+      section: 'pluginData', relPath: '.alpha/runtime', role: 'config', areaId: 'runtime',
+      source: { packageName: 'pkg-alpha', profile: 'desktop' },
+    }],
+  }
+  nodes[0]!.units[1] = {
+    ...nodes[0]!.units[1]!,
+    relatedAreas: [{
+      section: 'pluginData', relPath: '.beta/runtime', role: 'config', areaId: 'runtime',
+      source: { packageName: 'pkg-beta', profile: 'desktop' },
+    }],
+  }
+  const entries = pluginTree(nodes).entries
+  const alphaAreas = entries.find((e) => e.name === 'alpha')!.areas
+  const betaAreas = entries.find((e) => e.name === 'beta')!.areas
+  assert.equal(alphaAreas[0]!.unitId, 'pluginData:id:pkg-alpha/runtime')
+  assert.equal(betaAreas[0]!.unitId, 'pluginData:id:pkg-beta/runtime')
+  assert.notEqual(alphaAreas[0]!.unitId, betaAreas[0]!.unitId, '同 areaId 不同包名不得共用同一个单元')
+});

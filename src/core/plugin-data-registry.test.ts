@@ -556,6 +556,37 @@ test('parseDeclaredAreas：id / backup / include / required 各自的边界', ()
   assert.equal(Object.hasOwn(byPath('.f') as object, 'kind'), false, 'kind 不是字段：写了也当未知字段忽略');
 });
 
+test('parseDeclaredAreas：include / exclude / env 里的非法项逐项进 warnings（区域照常保留）', () => {
+  const parsed = parseDeclaredAreas('dsh-fake', {
+    dsh: { dataDirs: [{
+      path: '.x',
+      include: ['ok/sub', 'a/'],
+      env: ['MY_DIR', '', 42],
+      exclude: ['cache/', '/abs', 'fine', '~/x'],
+    }] },
+  });
+  const area = parsed.areas[0];
+  assert.equal(parsed.areas.length, 1, '写错一项不丢区域');
+  assert.deepEqual(area?.includeRel, ['ok/sub']);
+  assert.deepEqual(area?.envOverrides, ['MY_DIR'], '空串等于「没设」，既不告警也不留');
+  assert.deepEqual(area?.excludeRel, ['fine']);
+  assert.deepEqual(parsed.warnings, [
+    { path: '.x', field: 'include', value: 'a/' },
+    { path: '.x', field: 'env', value: '42' },
+    { path: '.x', field: 'exclude', value: 'cache/' },
+    { path: '.x', field: 'exclude', value: '/abs' },
+    { path: '.x', field: 'exclude', value: '~/x' },
+  ], '顺序 = 区域里 include → env → exclude 的求值顺序');
+});
+
+test('parseDeclaredAreas：单项告警有上限（一条坏声明不该把报告撑到几千行）', () => {
+  const parsed = parseDeclaredAreas('dsh-fake', {
+    dsh: { dataDirs: [{ path: '.y', exclude: Array.from({ length: 30 }, (_, i) => `bad${i}/`) }] },
+  });
+  assert.equal(parsed.warnings.length, 20);
+  assert.equal(parsed.areas.length, 1, '告警被截断，区域不受影响');
+});
+
 test('isWithinAnyPrefix：空清单=全部命中，前缀按整段边界，自身不算命中', () => {
   assert.equal(isWithinAnyPrefix('a/b/c.txt', []), true);
   assert.equal(isWithinAnyPrefix('a/b/c.txt', ['a']), true);

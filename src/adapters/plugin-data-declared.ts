@@ -15,7 +15,9 @@
  *  - 本函数**不缓存**（缓存策略由调用方决定：pluginData 有实例级 TTL 缓存，plugins 有模块级缓存）。
  */
 import { parseDeclaredAreas } from '../core/plugin-data-registry.ts';
-import type { PluginDataDroppedArea, PluginDataSource } from '../core/plugin-data-registry.ts';
+import type {
+  PluginDataDeclaredWarning, PluginDataDroppedArea, PluginDataSource,
+} from '../core/plugin-data-registry.ts';
 import type { HostContext } from '../core/types.ts';
 
 /** 单次扫描最多读取多少个已安装插件的 manifest（防御性上限：profile 依赖数量异常时不无限读） */
@@ -60,10 +62,20 @@ export interface DeclaredDrop {
   readonly reason: PluginDataDroppedArea['reason'];
 }
 
-/** 扫描结果：可用来源 + 被忽略的逐区域明细（调用方负责把它变成告警文案） */
+/** 一条「写了但不生效」的单项：包名 + 所在区域 relPath + 字段 + 原值 */
+export interface DeclaredPatternWarning {
+  readonly packageName: string;
+  readonly path: string;
+  readonly field: PluginDataDeclaredWarning['field'];
+  readonly value: string;
+}
+
+/** 扫描结果：可用来源 + 被忽略的逐区域明细 + 不生效的单项（调用方负责把它们变成告警文案） */
 export interface DeclaredScanResult {
   readonly sources: PluginDataSource[];
   readonly dropped: DeclaredDrop[];
+  /** 区域仍然有效、只是其中某个 `include` / `exclude` / `env` 项不生效 */
+  readonly warnings: DeclaredPatternWarning[];
 }
 
 /**
@@ -79,6 +91,7 @@ export async function scanDeclaredDataSources(
   const base = 'profiles/' + declaredProfileName(ctx.profile);
   const sources: PluginDataSource[] = [];
   const dropped: DeclaredDrop[] = [];
+  const warnings: DeclaredPatternWarning[] = [];
   const deps = await readProfileDependencies(ctx, maxPackages);
   for (const name of deps) {
     try {
@@ -87,9 +100,10 @@ export async function scanDeclaredDataSources(
       const parsed = parseDeclaredAreas(name, manifest);
       if (parsed.source !== null) sources.push(parsed.source);
       for (const d of parsed.dropped) dropped.push({ packageName: name, path: d.path, reason: d.reason });
+      for (const w of parsed.warnings) warnings.push({ packageName: name, ...w });
     } catch {
       // 未安装 / 无 manifest → 无声明，跳过
     }
   }
-  return { sources, dropped };
+  return { sources, dropped, warnings };
 }

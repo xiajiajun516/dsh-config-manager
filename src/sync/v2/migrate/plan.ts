@@ -37,6 +37,8 @@ import type {
 import { readV1StateFile } from './v1-state.ts';
 import { readSnapshotFacts } from './v1-snapshots.ts';
 import { planManifestFromSnapshots } from './manifest-build.ts';
+import { defaultHomeBaseOf } from './home-base.ts';
+import type { HomeBaseResolution } from './home-base.ts';
 
 /** v1 状态文件名（`src/sync/sync-state.ts` 的落点名）。 */
 export const V1_STATE_FILE = 'sync-state.json';
@@ -57,8 +59,11 @@ export interface PlanMigrationOptions {
   readonly providerId?: string | null;
   /** 设备身份；缺省回落 v1 状态里的 `deviceId` */
   readonly deviceId?: string | null;
-  /** 分区 → home 相对基准目录；缺省 ⇒ 不产出清单 */
-  readonly homeBaseOf?: (section: SectionId) => string | null;
+  /**
+   * 分区 → home 相对基准目录；缺省用 `defaultHomeBaseOf()`（唯一事实源 = `src/core/backup.ts`
+   * 的 `FILE_BASES`）。注入点保留，是为了让「基准未知」这一态可被断言。
+   */
+  readonly homeBaseOf?: (section: SectionId) => HomeBaseResolution;
   readonly now?: () => Date;
 }
 
@@ -379,6 +384,9 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
   const deviceId = options.deviceId ?? (state.kind === 'ok' ? state.state.deviceId : null);
   const groupId = options.groupId ?? null;
   const providerId = options.providerId ?? null;
+  // home 基准不再算「身份」：它有唯一事实源（FILE_BASES）与确定的缺省实现，
+  // 缺了它属于「某分区映射不出对象路径」（记 home-base-unknown），不是「清单缺身份」。
+  const homeBaseOf = options.homeBaseOf ?? defaultHomeBaseOf();
 
   let manifestResult: ManifestSourceResult | null = null;
   const identityRescan: RescanRequirement[] = [];
@@ -386,7 +394,6 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
   if (groupId === null) identityMissing.push('groupId');
   if (providerId === null) identityMissing.push('providerId');
   if (deviceId === null) identityMissing.push('deviceId');
-  if (options.homeBaseOf === undefined) identityMissing.push('homeBaseOf');
 
   if (identityMissing.length > 0) {
     identityRescan.push({
@@ -394,14 +401,14 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
       reason: 'manifest-identity-missing',
       detail: `缺少 ${identityMissing.join(' / ')}：v2 清单必填这些身份，缺一个就不产出（不造空清单）`,
     });
-  } else if (state.kind === 'ok' && options.homeBaseOf !== undefined) {
+  } else if (state.kind === 'ok') {
     try {
       manifestResult = planManifestFromSnapshots(snapshots, {
         groupId: groupId as string,
         deviceId: deviceId as string,
         providerId: providerId as string,
         createdAt: takenAt,
-        homeBaseOf: options.homeBaseOf,
+        homeBaseOf,
       });
     } catch (error) {
       blockers.push({

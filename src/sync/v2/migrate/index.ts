@@ -7,6 +7,8 @@
 export * from './types.ts';
 export { readV1StateFile } from './v1-state.ts';
 export { readSnapshotFacts } from './v1-snapshots.ts';
+export { defaultHomeBaseOf, resolveHomeBase } from './home-base.ts';
+export type { HomeBaseResolution } from './home-base.ts';
 export {
   asContentHash,
   buildMigratedManifest,

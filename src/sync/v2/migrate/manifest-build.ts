@@ -24,6 +24,7 @@ import type {
   RescanRequirement,
   SnapshotSectionFact,
 } from './types.ts';
+import type { HomeBaseResolution } from './home-base.ts';
 
 /** v2 清单生成用到的通道能力：读一份对象清单至少要能 list + read。 */
 const MIGRATION_CAPABILITIES: readonly ProviderCapability[] = ['list', 'read'];
@@ -107,8 +108,12 @@ export interface ManifestSourceOptions {
   readonly deviceId: string;
   readonly providerId: string;
   readonly createdAt: string;
-  /** 分区 → home 相对基准目录（如 skills → 'skills'）；返回 null 表示调用方给不出基准 */
-  readonly homeBaseOf: (section: SectionId) => string | null;
+  /**
+   * 分区 → home 相对基准目录。三态语义见 `home-base.ts`：
+   * `string`（含 `''` = home 根）可用；`undefined` = 该分区在 v1 里不是文件类分区；
+   * `null` = 是文件类分区但基准未知。
+   */
+  readonly homeBaseOf: (section: SectionId) => HomeBaseResolution;
 }
 
 /** 一个分区的对象条目生成结论（供 `rescanRequired` 记账）。 */
@@ -206,11 +211,20 @@ export function planManifestFromSnapshots(
   const sections: Record<string, { hash: string; objectCount: number; encrypted: boolean }> = {};
   for (const fact of source.sectionFacts) {
     const homeBase = opts.homeBaseOf(fact.section);
+    if (homeBase === undefined) {
+      // v1 里不是文件类分区（JSON / 无载荷）：v2 没有对象形态，绝不用 v1 分区 hash 折算 objectCount
+      skipped.push({
+        section: fact.section,
+        reason: 'no-object-level-hash',
+        detail: 'not a file section in v1: v2 has no object form, rescan required',
+      });
+      continue;
+    }
     if (homeBase === null) {
       skipped.push({
         section: fact.section,
         reason: 'home-base-unknown',
-        detail: '调用方没有给出该分区的 home 基准目录，无法把快照内相对路径落成 v2 对象路径',
+        detail: 'file section without a resolved home base: object paths cannot be derived safely',
       });
       continue;
     }

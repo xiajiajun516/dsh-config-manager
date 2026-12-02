@@ -137,7 +137,7 @@ async function backupHostFiles(
  * 这是「home 落位」事实，与注册表里的 ZIP 内 `filePrefix` 是**两件事**（例如 skills：ZIP 前缀
  * `custom/skills/` vs home 基准 `skills`），故保留在本文件；但**键集合必须由注册表校验**（见下）。
  */
-const FILE_BASES: Partial<Record<SectionId, string>> = {
+export const FILE_BASES: Readonly<Partial<Record<SectionId, string>>> = {
   skills: 'skills',
   agentPresets: '.agent-presets',
   agentInstructions: '', // homeDir 根（~/.dsh/AGENTS.md）
