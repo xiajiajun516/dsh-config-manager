@@ -502,9 +502,12 @@ export function syncV2Routes(env: RoutesEnv): WebRoute[] {
 /**
  * 本组的路由声明（给 `src/routes/index.ts` 的 `buildRoutes` 用）。
  *
- * 注意：接线**还没做** —— `src/routes/index.ts` 与 `tests/route/route-parity.test.ts`、
- * `tests/route/route-fence.test.ts`（84/77 计数）都在 WS-G 的写作用域之外，
- * 需由队长裁决后一并改；在那之前本文件运行期不可达（类型与单测照常生效）。
+ * 接线已于 WS-G 收尾完成：`src/routes/index.ts` 里 `import { syncV2Routes }` 并
+ * `...syncV2Routes(env),`（紧跟 `...syncRoutes(env),` 之后）。可达性由
+ * `src/routes/sync-v2-wiring.test.ts` 逐条断言，不靠注释。
+ *
+ * 仍待队长裁决：`tests/route/route-fence.test.ts` 与 `tests/route/route-parity.test.ts`
+ * 的硬编码计数（84 / 77）不在本组写作用域，加这 7 条后它们会报 91 / 84。
  */
 export const SYNC_V2_ROUTE_PATHS: readonly string[] = [
   '/api/dsh-config-manager/sync/v2/tasks',

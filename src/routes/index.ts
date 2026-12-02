@@ -14,6 +14,7 @@ import { backupRoutes } from './backup.ts'
 import { consultRoutes } from './consult.ts'
 import { foreignRoutes } from './foreign.ts'
 import { syncRoutes } from './sync.ts'
+import { syncV2Routes } from './sync-v2.ts'
 import { prefsRoutes } from './prefs.ts'
 import { marketRoutes } from './market.ts'
 import { meRoutes } from './me.ts'
@@ -37,6 +38,7 @@ export function buildRoutes(env: RoutesEnv): WebRoute[] {
     ...consultRoutes(env),
     ...foreignRoutes(env),
     ...syncRoutes(env),
+    ...syncV2Routes(env),
     ...prefsRoutes(env),
     ...marketRoutes(env),
     ...meRoutes(env),
