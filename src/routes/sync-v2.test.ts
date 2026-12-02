@@ -1,0 +1,601 @@
+/**
+ * WS-G：Sync 2.0 数据面 7 条端点的**真实 handler** 单测。
+ *
+ * 三条硬要求（缺一条就该变红）：
+ *  ① 引擎未就绪时必须是 `available: false` + 原因码，**不得**出现空数组 / 0 / 0% 冒充数据；
+ *  ② 状态类端点必须真的读盘（`tasks.json` 的字节数与 mtime 来自真实文件，不是常量）；
+ *  ③ 引擎接上（端口形状完整）时，7 条端点都要走通 available 分支并吐投影后的结构。
+ *
+ * 与生产同一份产物：只经 kit 的 `endpoint()` 包装（围栏 / 方法判定 / 顶层异常出口都照旧），
+ * 请求与响应是同目录既有先例（`sync.test.ts`、`tests/route/sync-download-route.test.ts`）的轻量替身。
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+
+import {
+  SYNC_V2_ROUTE_PATHS,
+  reasonFromError,
+  resolveSyncV2Engine,
+  syncV2Routes,
+} from './sync-v2.ts'
+import { routeSpecOf } from './kit.ts'
+import type { WebRoute } from './kit.ts'
+import type { RoutesEnv } from './context.ts'
+import { SyncV2NotFoundError } from '../ui/sync-v2/availability.ts'
+import type { SyncV2EnginePort } from './sync-v2.ts'
+import type { SyncTask } from '../sync/v2/contracts.ts'
+
+/* ------------------------------------------------------------------ 工具 */
+
+interface GateCall {
+  op: string
+  journaled: boolean | undefined
+}
+
+interface Harness {
+  syncDir: string
+  gates: GateCall[]
+  env: RoutesEnv
+  cleanup: () => Promise<void>
+}
+
+/** env 替身：`withMutationGate` 与生产同形（返回 handler，由调用方以 (req,res) 调用并记一笔）。 */
+async function makeHarness(engine?: SyncV2EnginePort): Promise<Harness> {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-cm-sync-v2-'))
+  const syncDir = join(root, 'sync')
+  await mkdir(syncDir, { recursive: true })
+  const gates: GateCall[] = []
+  const env = {
+    syncDir,
+    msg: (key: string) => key,
+    withMutationGate: (op: string, handler: unknown, options?: { journaled?: boolean }) => {
+      gates.push({ op, journaled: options?.journaled })
+      return handler
+    },
+    ...(engine === undefined ? {} : { syncV2Engine: engine }),
+  }
+  return { syncDir, gates, env: env as never, cleanup: () => rm(root, { recursive: true, force: true }) }
+}
+
+function routeByPath(routes: WebRoute[], path: string): WebRoute {
+  const found = routes.find((route) => routeSpecOf(route)?.path === path)
+  assert.ok(found !== undefined, '路由缺失: ' + path)
+  return found
+}
+
+function fakeRequest(options: { method?: string; body?: string; url?: string } = {}): IncomingMessage {
+  const req = {
+    method: options.method ?? 'GET',
+    url: options.url ?? '/',
+    socket: { remoteAddress: '127.0.0.1' },
+    headers: { host: '127.0.0.1:3080' },
+    async *[Symbol.asyncIterator](): AsyncGenerator<Buffer> {
+      if (options.body !== undefined) yield Buffer.from(options.body, 'utf8')
+    },
+  }
+  return req as unknown as IncomingMessage
+}
+
+interface CapturedResponse {
+  res: ServerResponse
+  status: () => number
+  json: () => Record<string, unknown>
+  raw: () => string
+}
+
+function fakeResponse(): CapturedResponse {
+  const state = { status: 0, body: '' }
+  const res = {
+    headersSent: false,
+    writeHead(status: number) {
+      state.status = status
+      this.headersSent = true
+      return this
+    },
+    end(payload?: string) {
+      state.body = payload ?? ''
+      return this
+    },
+  }
+  return {
+    res: res as unknown as ServerResponse,
+    status: () => state.status,
+    json: () => JSON.parse(state.body) as Record<string, unknown>,
+    raw: () => state.body,
+  }
+}
+
+/** 一次调用：返回状态码 + 已解析响应体。 */
+async function call(route: WebRoute, request: IncomingMessage): Promise<{ status: number; body: Record<string, unknown>; raw: string }> {
+  const captured = fakeResponse()
+  await route.handler(request, captured.res)
+  return { status: captured.status(), body: captured.json(), raw: captured.raw() }
+}
+
+function task(overrides: Partial<SyncTask> = {}): SyncTask {
+  return {
+    id: 't-1',
+    kind: 'sync',
+    groupId: 'g-1',
+    priority: 0,
+    idempotencyKey: 'key-1',
+    state: 'queued',
+    attempts: 0,
+    createdAt: '2026-12-02T10:00:00.000Z',
+    updatedAt: '2026-12-02T10:00:00.000Z',
+    // payload 是 `unknown`（可能含大对象/二进制）—— 投影必须把它挡在响应之外
+    payload: { huge: 'x'.repeat(128) },
+    ...overrides,
+  }
+}
+
+/** 形状完整的端口替身（每个方法都可单独覆盖）。 */
+function fakeEngine(overrides: Partial<SyncV2EnginePort> = {}): SyncV2EnginePort {
+  const base: SyncV2EnginePort = {
+    listTasks: async () => [],
+    getTask: async (id: string) => {
+      throw new SyncV2NotFoundError('task-not-found: ' + id)
+    },
+    cancelTask: async () => undefined,
+    setPaused: async () => undefined,
+    dashboardCounts: async () => ({ localOnly: 0, remoteOnly: 0, conflicts: 0, failedTasks: 0, activeDevices: 0 }),
+    previewDiff: async () => [],
+    listDevices: async () => [],
+    conflictTriple: async (path: string) => {
+      throw new SyncV2NotFoundError('no-conflict: ' + path)
+    },
+    restoreVersion: async (path: string, hash: string) => ({ path, hash, action: 'restored', safetyCopy: null }),
+    planUndo: async (txId: string) => ({ txId, restores: [], deletions: [], skipped: [] }),
+  }
+  return { ...base, ...overrides }
+}
+
+const PATH_TASKS = '/api/dsh-config-manager/sync/v2/tasks'
+const PATH_DASHBOARD = '/api/dsh-config-manager/sync/v2/dashboard'
+const PATH_DIFF = '/api/dsh-config-manager/sync/v2/diff'
+const PATH_DEVICES = '/api/dsh-config-manager/sync/v2/devices'
+const PATH_RESTORE = '/api/dsh-config-manager/sync/v2/restore'
+const PATH_CONFLICT = '/api/dsh-config-manager/sync/v2/conflict'
+const PATH_UNDO = '/api/dsh-config-manager/sync/v2/undo'
+
+const HASH = 'sha256:' + 'a'.repeat(64)
+
+/* ------------------------------------------------------------ 声明与端口 */
+
+test('7 条 exact 路由的 path/methods 与 SYNC_V2_ROUTE_PATHS 逐条对位', () => {
+  const routes = syncV2Routes({} as never)
+  assert.equal(routes.length, 7)
+  assert.deepEqual(routes.map((route) => routeSpecOf(route)?.path), [...SYNC_V2_ROUTE_PATHS])
+  for (const route of routes) {
+    const spec = routeSpecOf(route)
+    assert.ok(spec !== undefined, '必须经 kit 的 endpoint() 声明')
+    assert.equal(spec.kind, 'exact')
+  }
+  assert.deepEqual(routeSpecOf(routeByPath(routes, PATH_TASKS))?.methods, ['GET', 'POST'])
+  for (const path of [PATH_DASHBOARD, PATH_DEVICES]) {
+    assert.deepEqual(routeSpecOf(routeByPath(routes, path))?.methods, ['GET'])
+  }
+  for (const path of [PATH_DIFF, PATH_RESTORE, PATH_CONFLICT, PATH_UNDO]) {
+    assert.deepEqual(routeSpecOf(routeByPath(routes, path))?.methods, ['POST'])
+  }
+})
+
+test('resolveSyncV2Engine：本构建恒 undefined；形状不全的端口一律当未接线', () => {
+  assert.equal(resolveSyncV2Engine({} as never), undefined)
+  // 半个端口比没有端口更危险（读数会被当成真的）→ 缺一个方法即整体不认
+  const partial = { listTasks: async () => [] } as unknown as SyncV2EnginePort
+  assert.equal(resolveSyncV2Engine({ syncV2Engine: partial } as never), undefined)
+  const full = fakeEngine()
+  assert.equal(resolveSyncV2Engine({ syncV2Engine: full } as never), full)
+})
+
+test('reasonFromError：超时消息 → timeout（可重试）；其余 errno/异常 → state-unreadable', () => {
+  assert.equal(reasonFromError(new Error('sync-v2-state-probe-timeout')), 'timeout')
+  assert.equal(reasonFromError(new Error('sync-v2-data-read-timeout')), 'timeout')
+  assert.equal(reasonFromError(new Error('sync-v2-provider-read-timeout')), 'timeout')
+  const denied = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' })
+  assert.equal(reasonFromError(denied), 'state-unreadable')
+  assert.equal(reasonFromError('not-an-error'), 'state-unreadable')
+})
+
+/* ---------------------------------------------------- 1. 任务：unavailable */
+
+test('GET /tasks（引擎未就绪）：501 + engine-not-implemented，且真的探到了盘面', async () => {
+  const harness = await makeHarness()
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_TASKS)
+    const answer = await call(route, fakeRequest())
+    assert.equal(answer.status, 501)
+    assert.equal(answer.body['available'], false)
+    assert.equal(answer.body['reason'], 'engine-not-implemented')
+    // 「没有」不得写成空数组：响应体里连 data 字段都不该有
+    assert.equal('data' in answer.body, false)
+    const state = answer.body['state'] as { stateDir: string; tasks: { present: boolean }; journal: { present: boolean } }
+    assert.equal(state.stateDir, join(harness.syncDir, 'v2'))
+    assert.equal(state.tasks.present, false)
+    assert.equal(state.journal.present, false)
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('GET /tasks：状态文件存在时字节数与 mtime 来自真实文件（真读，不是常量）', async () => {
+  const harness = await makeHarness()
+  try {
+    const stateDir = join(harness.syncDir, 'v2')
+    await mkdir(stateDir, { recursive: true })
+    const tasksPayload = '{"schema":"dsh-sync-tasks","tasks":[]}'
+    await writeFile(join(stateDir, 'tasks.json'), tasksPayload, 'utf8')
+    await writeFile(join(stateDir, 'tasks.journal.jsonl'), '{"seq":1}\n{"seq":2}\n', 'utf8')
+
+    const route = routeByPath(syncV2Routes(harness.env), PATH_TASKS)
+    const answer = await call(route, fakeRequest())
+    assert.equal(answer.status, 501)
+    const state = answer.body['state'] as {
+      tasks: { present: boolean; bytes: number | null; mtimeMs: number | null }
+      journal: { present: boolean; bytes: number | null }
+    }
+    assert.equal(state.tasks.present, true)
+    assert.equal(state.tasks.bytes, Buffer.byteLength(tasksPayload, 'utf8'))
+    assert.equal(typeof state.tasks.mtimeMs, 'number')
+    assert.equal(state.journal.present, true)
+    assert.equal(state.journal.bytes, Buffer.byteLength('{"seq":1}\n{"seq":2}\n', 'utf8'))
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+/* ------------------------------------------------------ 1. 任务：available */
+
+test('GET /tasks（引擎就绪）：投影行、payload 不外传、partially_completed 单列', async () => {
+  const engine = fakeEngine({
+    listTasks: async () => [
+      task({ id: 't-old', createdAt: '2026-12-01T00:00:00.000Z', state: 'failed', attempts: 3, nextAttemptAt: '2026-12-02T12:00:00.000Z', error: { kind: 'transport', message: 'timeout', retryable: true } }),
+      task({ id: 't-new', createdAt: '2026-12-02T00:00:00.000Z', state: 'running', phase: 'merging', progress: { done: 3, total: 4 } }),
+      task({ id: 't-partial', createdAt: '2026-12-02T00:00:00.000Z', state: 'succeeded', phase: 'partially_completed', progress: { done: 2, total: 5 } }),
+    ],
+  })
+  const harness = await makeHarness(engine)
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_TASKS)
+    const answer = await call(route, fakeRequest())
+    assert.equal(answer.status, 200)
+    assert.equal(answer.body['available'], true)
+    const rows = answer.body['data'] as Array<Record<string, unknown>>
+    assert.deepEqual(rows.map((row) => row['id']), ['t-new', 't-partial', 't-old'])
+    assert.equal(answer.raw.includes('huge'), false, 'payload 绝不出口')
+
+    const partial = rows.find((row) => row['id'] === 't-partial')
+    assert.ok(partial !== undefined)
+    assert.equal(partial['partial'], true, 'R-08：partially_completed 单独成档')
+    assert.equal(partial['terminal'], true)
+    assert.deepEqual(partial['progress'], { done: 2, total: 5, ratio: 0.4 })
+
+    const running = rows.find((row) => row['id'] === 't-new')
+    assert.equal(running?.['canCancel'], true)
+    assert.equal(running?.['partial'], false)
+
+    const failed = rows.find((row) => row['id'] === 't-old')
+    assert.equal(failed?.['nextAttemptAt'], '2026-12-02T12:00:00.000Z')
+    assert.equal(failed?.['canCancel'], false, '终态不再可取消')
+    assert.deepEqual(failed?.['error'], { kind: 'transport', message: 'timeout', retryable: true })
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('GET /tasks?id=：端口说没有 → 404 not-found（不是空对象）', async () => {
+  const harness = await makeHarness(fakeEngine())
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_TASKS)
+    const answer = await call(route, fakeRequest({ url: '/?id=t-missing' }))
+    assert.equal(answer.status, 404)
+    assert.equal(answer.body['reason'], 'not-found')
+    assert.equal('data' in answer.body, false)
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('GET /tasks?state=：未知状态 400 invalid-request', async () => {
+  const harness = await makeHarness(fakeEngine())
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_TASKS)
+    const answer = await call(route, fakeRequest({ url: '/?state=bogus' }))
+    assert.equal(answer.status, 400)
+    assert.equal(answer.body['reason'], 'invalid-request')
+    assert.equal(answer.body['detail'], 'unknown task state: bogus')
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+/* ------------------------------------------------------- 1. 任务：写动作 */
+
+test('POST /tasks：非法 action 400，且请求确实过了写入门', async () => {
+  const harness = await makeHarness(fakeEngine())
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_TASKS)
+    const answer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'explode', id: 't-1' }) }))
+    assert.equal(answer.status, 400)
+    assert.equal(answer.body['reason'], 'invalid-request')
+    assert.deepEqual(harness.gates, [{ op: 'sync-v2-task-action', journaled: true }])
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('POST /tasks：cancel 落端口；没有引擎时 501 且写门不记审计条目', async () => {
+  const cancelled: string[] = []
+  const withEngine = await makeHarness(fakeEngine({ cancelTask: async (id: string) => { cancelled.push(id) } }))
+  try {
+    const route = routeByPath(syncV2Routes(withEngine.env), PATH_TASKS)
+    const answer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'cancel', id: 't-9' }) }))
+    assert.equal(answer.status, 200)
+    assert.deepEqual(answer.body['data'], { id: 't-9', action: 'cancel' })
+    assert.deepEqual(cancelled, ['t-9'])
+    assert.deepEqual(withEngine.gates, [{ op: 'sync-v2-task-action', journaled: true }])
+  } finally {
+    await withEngine.cleanup()
+  }
+
+  const withoutEngine = await makeHarness()
+  try {
+    const route = routeByPath(syncV2Routes(withoutEngine.env), PATH_TASKS)
+    const answer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'pause', id: 't-9' }) }))
+    assert.equal(answer.status, 501)
+    assert.deepEqual(withoutEngine.gates, [{ op: 'sync-v2-task-action', journaled: false }], '无引擎不写审计条目')
+  } finally {
+    await withoutEngine.cleanup()
+  }
+})
+
+/* --------------------------------------------------------- 2. Dashboard */
+
+test('GET /dashboard（引擎未就绪）：501，且不带半张表', async () => {
+  const harness = await makeHarness()
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_DASHBOARD)
+    const answer = await call(route, fakeRequest())
+    assert.equal(answer.status, 501)
+    assert.equal(answer.body['reason'], 'engine-not-implemented')
+    assert.equal('data' in answer.body, false)
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('GET /dashboard（引擎就绪）：attention = 冲突 + 失败，busy 由五项相加判定', async () => {
+  const harness = await makeHarness(fakeEngine({
+    dashboardCounts: async () => ({ localOnly: 4, remoteOnly: 0, conflicts: 2, failedTasks: 1, activeDevices: 3 }),
+  }))
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_DASHBOARD)
+    const answer = await call(route, fakeRequest())
+    assert.equal(answer.status, 200)
+    assert.deepEqual(answer.body['data'], {
+      localOnly: 4, remoteOnly: 0, conflicts: 2, failedTasks: 1, activeDevices: 3, attention: 3, busy: true,
+    })
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('GET /dashboard：引擎抛错 → 503 state-unreadable（绝不降级成 0）', async () => {
+  const harness = await makeHarness(fakeEngine({
+    dashboardCounts: async () => { throw new Error('sqlite: disk I/O error') },
+  }))
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_DASHBOARD)
+    const answer = await call(route, fakeRequest())
+    assert.equal(answer.status, 503)
+    assert.equal(answer.body['reason'], 'state-unreadable')
+    assert.equal(answer.body['detail'], 'sqlite: disk I/O error')
+    assert.equal('data' in answer.body, false)
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+/* ---------------------------------------------------------------- 3. 差异 */
+
+test('POST /diff：未就绪 501；就绪时五类计数恒在', async () => {
+  const offline = await makeHarness()
+  try {
+    const route = routeByPath(syncV2Routes(offline.env), PATH_DIFF)
+    const answer = await call(route, fakeRequest({ method: 'POST', body: '{}' }))
+    assert.equal(answer.status, 501)
+    assert.equal(answer.body['reason'], 'engine-not-implemented')
+  } finally {
+    await offline.cleanup()
+  }
+
+  const online = await makeHarness(fakeEngine({
+    previewDiff: async () => [
+      { path: 'b.json', class: 'conflict' },
+      { path: 'a.json', class: 'local-only' },
+    ],
+  }))
+  try {
+    const route = routeByPath(syncV2Routes(online.env), PATH_DIFF)
+    const answer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ groupId: 'g-1' }) }))
+    assert.equal(answer.status, 200)
+    const data = answer.body['data'] as { total: number; byClass: Record<string, number>; entries: unknown[] }
+    assert.equal(data.total, 2)
+    assert.deepEqual(data.byClass, { 'local-only': 1, 'remote-only': 0, both: 0, new: 0, conflict: 1 })
+    assert.deepEqual((data.entries as Array<{ path: string }>).map((entry) => entry.path), ['a.json', 'b.json'])
+  } finally {
+    await online.cleanup()
+  }
+})
+
+test('POST /diff：groupId 类型错 400', async () => {
+  const harness = await makeHarness(fakeEngine())
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_DIFF)
+    const answer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ groupId: 42 }) }))
+    assert.equal(answer.status, 400)
+    assert.equal(answer.body['reason'], 'invalid-request')
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+/* ---------------------------------------------------------------- 4. 设备 */
+
+test('GET /devices：未就绪 501；就绪时当前设备优先、lastSeenAt 未知垫底', async () => {
+  const offline = await makeHarness()
+  try {
+    const route = routeByPath(syncV2Routes(offline.env), PATH_DEVICES)
+    const answer = await call(route, fakeRequest())
+    assert.equal(answer.status, 501)
+    assert.equal(answer.body['reason'], 'engine-not-implemented')
+  } finally {
+    await offline.cleanup()
+  }
+
+  const online = await makeHarness(fakeEngine({
+    listDevices: async () => [
+      { deviceId: 'd-unknown', deviceName: 'linux', lastSeenAt: null, isCurrent: false },
+      { deviceId: 'd-old', deviceName: 'mac', lastSeenAt: '2026-11-01T00:00:00.000Z', isCurrent: false },
+      { deviceId: 'd-now', deviceName: 'win', lastSeenAt: '2026-12-01T00:00:00.000Z', isCurrent: true },
+    ],
+  }))
+  try {
+    const route = routeByPath(syncV2Routes(online.env), PATH_DEVICES)
+    const answer = await call(route, fakeRequest())
+    assert.equal(answer.status, 200)
+    const data = answer.body['data'] as { total: number; current: string | null; devices: Array<{ deviceId: string }> }
+    assert.equal(data.total, 3)
+    assert.equal(data.current, 'd-now')
+    assert.deepEqual(data.devices.map((device) => device.deviceId), ['d-now', 'd-old', 'd-unknown'])
+  } finally {
+    await online.cleanup()
+  }
+})
+
+/* ---------------------------------------------------------------- 5. 恢复 */
+
+test('POST /restore：缺 hash 400 且不开写门；就绪时安全副本 null 照给', async () => {
+  const harness = await makeHarness(fakeEngine())
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_RESTORE)
+    const bad = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ path: 'profile.yml' }) }))
+    assert.equal(bad.status, 400)
+    assert.equal(bad.body['reason'], 'invalid-request')
+    // 写门总是先过（本次确实是写请求），但非法参数不应落任何东西
+    assert.deepEqual(harness.gates, [{ op: 'sync-v2-restore', journaled: true }])
+
+    const ok = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ path: 'profile.yml', hash: HASH }) }))
+    assert.equal(ok.status, 200)
+    assert.deepEqual(ok.body['data'], { path: 'profile.yml', hash: HASH, action: 'restored', safetyCopy: null })
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('POST /restore：路径形状不合（绝对路径 / ..）一律 400', async () => {
+  const harness = await makeHarness(fakeEngine())
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_RESTORE)
+    for (const badPath of ['/etc/passwd', '../escape', 'a/../b', 'a//b', '']) {
+      const answer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ path: badPath, hash: HASH }) }))
+      assert.equal(answer.status, 400, '应被拒: ' + JSON.stringify(badPath))
+      assert.equal(answer.body['reason'], 'invalid-request')
+    }
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('POST /restore：未就绪 501，写门不记审计条目', async () => {
+  const harness = await makeHarness()
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_RESTORE)
+    const answer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ path: 'profile.yml', hash: HASH }) }))
+    assert.equal(answer.status, 501)
+    assert.equal(answer.body['reason'], 'engine-not-implemented')
+    assert.deepEqual(harness.gates, [{ op: 'sync-v2-restore', journaled: false }])
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+/* ---------------------------------------------------------------- 6. 冲突 */
+
+test('POST /conflict：缺 path 400；就绪时给三方原文可见性', async () => {
+  const offline = await makeHarness()
+  try {
+    const route = routeByPath(syncV2Routes(offline.env), PATH_CONFLICT)
+    const bad = await call(route, fakeRequest({ method: 'POST', body: '{}' }))
+    assert.equal(bad.status, 400)
+    const unavailableAnswer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ path: 'a.json' }) }))
+    assert.equal(unavailableAnswer.status, 501)
+    assert.equal(unavailableAnswer.body['reason'], 'engine-not-implemented')
+  } finally {
+    await offline.cleanup()
+  }
+
+  const online = await makeHarness(fakeEngine({
+    conflictTriple: async (path: string) => ({
+      path,
+      reason: 'both-modified-same-region',
+      ancestor: { hash: HASH, text: '{"a":1}\n' },
+      local: { hash: HASH, text: '{"a":2}\n' },
+      remote: { hash: null, text: null },
+    }),
+  }))
+  try {
+    const route = routeByPath(syncV2Routes(online.env), PATH_CONFLICT)
+    const answer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ path: 'a.json' }) }))
+    assert.equal(answer.status, 200)
+    const data = answer.body['data'] as { sidesWithText: string[]; lineDiffReady: boolean; reason: string }
+    assert.deepEqual(data.sidesWithText, ['ancestor', 'local'])
+    assert.equal(data.lineDiffReady, false, '缺 remote 原文 → 不能假装能渲染行级冲突')
+    assert.equal(data.reason, 'both-modified-same-region')
+  } finally {
+    await online.cleanup()
+  }
+})
+
+/* ---------------------------------------------------------------- 7. 撤销 */
+
+test('POST /undo：txId 必填；就绪时原文只给字节数（Uint8Array 不出口）', async () => {
+  const offline = await makeHarness()
+  try {
+    const route = routeByPath(syncV2Routes(offline.env), PATH_UNDO)
+    const bad = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ txId: '  ' }) }))
+    assert.equal(bad.status, 400)
+    const missing = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ txId: 'tx-1' }) }))
+    assert.equal(missing.status, 501)
+  } finally {
+    await offline.cleanup()
+  }
+
+  const online = await makeHarness(fakeEngine({
+    planUndo: async (txId: string) => ({
+      txId,
+      restores: [{ path: 'a.json', expectedCurrentHash: HASH, bytes: new Uint8Array([1, 2, 3, 4]) }],
+      deletions: [{ path: 'b.json', expectedCurrentHash: HASH }],
+      skipped: [{ path: 'c.json', reason: 'moved-on' }],
+    }),
+  }))
+  try {
+    const route = routeByPath(syncV2Routes(online.env), PATH_UNDO)
+    const answer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ txId: 'tx-1' }) }))
+    assert.equal(answer.status, 200)
+    const data = answer.body['data'] as {
+      restores: Array<{ path: string; bytes: number | null }>
+      counts: { restore: number; delete: number; skipped: number }
+    }
+    assert.equal(data.restores[0]?.bytes, 4)
+    assert.equal(answer.raw.includes('"0":1'), false, 'Uint8Array 绝不能变成 {"0":…} 出网')
+    assert.deepEqual(data.counts, { restore: 1, delete: 1, skipped: 1 })
+  } finally {
+    await online.cleanup()
+  }
+})

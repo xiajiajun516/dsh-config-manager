@@ -1,0 +1,518 @@
+/**
+ * 路由组：Sync 2.0 数据面（WS-G）。
+ *
+ * 覆盖 `docs/evidence/sync-v2-audit-ui.md` §3.3 列出的 7 个缺失端点（计划 §11.2 派活）：
+ *
+ * | # | 审计条目 | 路由 |
+ * |---|---------|------|
+ * | 1 | 进度/任务（列表 + 详情 + 取消/暂停/恢复） | `GET/POST /sync/v2/tasks` |
+ * | 2 | Dashboard 五计数聚合 | `GET /sync/v2/dashboard` |
+ * | 3 | `previewDiff`（§10 A7 五类） | `POST /sync/v2/diff` |
+ * | 4 | 设备列表 | `GET /sync/v2/devices` |
+ * | 5 | 历史恢复 + 恢复前安全副本凭证 | `POST /sync/v2/restore` |
+ * | 6 | 冲突三方（ancestor/local/remote） | `POST /sync/v2/conflict` |
+ * | 7 | `planUndo(txId)` | `POST /sync/v2/undo` |
+ *
+ * 三条口径（决定了本文件长这样）：
+ *
+ * 1. **引擎未就绪就诚实说未就绪**。Sync 2.0 的 `TaskQueue` / 设备注册表 / 差异引擎 /
+ *    撤销器此刻都不存在（`src/sync/v2/` 只有 contracts + model + core + providers + security），
+ *    所以 7 条端点今天全部回 `{ available: false, reason: 'engine-not-implemented' }`。
+ *    绝不退化成空数组 / 0 / 假百分比（见 `src/ui/sync-v2/availability.ts` 的类型设计）。
+ * 2. **唯一接缝**是 `resolveSyncV2Engine(env)`：`RoutesEnv` 上目前没有 `syncV2Engine` 成员，
+ *    因此它恒回 `undefined`。这不是桩函数 —— 它是「引擎来了以后从这里接」的那一处，
+ *    刻意**不提供**默认实现，谁想造假数据就得先违反这个签名。
+ * 3. **真读盘面**：状态类端点每次都真的 `stat` 计划 §6.4 冻结的两个文件
+ *    （`<syncDir>/v2/tasks.json`、`tasks.journal.jsonl`），把「在不在、多大、何时写的」
+ *    如实带出去。文件形状计划未冻结 → 不解析（解析就是替 WS-A 钉格式），但盘面事实是真的。
+ *
+ * 路由声明规则（AGENTS.md「架构与路由」）：同一 path 只许一条 exact 路由，多方法在
+ * handler 内按 `req.method` 分发（真机 webserver 对重复 `(kind, path)` 直接抛错 ⇒ 插件启动失败）。
+ */
+
+import { stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { ServerResponse } from 'node:http'
+
+import { endpoint, errorMessage, requireJsonObject, writeJson } from './kit.ts'
+import type { WebRoute } from './kit.ts'
+import type { RoutesEnv } from './context.ts'
+import { withTimeout } from './route-support.ts'
+import type { ContentHash, ObjectPath, SyncTask, UndoPlan } from '../sync/v2/contracts.ts'
+import {
+  SYNC_V2_STATE_DIRNAME,
+  SYNC_V2_TASKS_FILE,
+  SYNC_V2_TASKS_JOURNAL_FILE,
+  SyncV2NotFoundError,
+  available,
+  unavailable,
+} from '../ui/sync-v2/availability.ts'
+import type {
+  SyncV2FileProbe,
+  SyncV2Result,
+  SyncV2StateProbe,
+  SyncV2UnavailableReason,
+} from '../ui/sync-v2/availability.ts'
+import {
+  isSyncTaskState,
+  projectConflictTriple,
+  projectDashboard,
+  projectDevices,
+  projectDiff,
+  projectRestoreResult,
+  projectTaskRow,
+  projectTaskRows,
+  projectUndoPlan,
+} from '../ui/sync-v2/read-models.ts'
+import type {
+  SyncV2ConflictTriple,
+  SyncV2DashboardCounts,
+  SyncV2Device,
+  SyncV2DiffEntry,
+  SyncV2RestoreResult,
+} from '../ui/sync-v2/read-models.ts'
+
+// 路径必须逐字写字符串字面量：tests/route/route-fence.test.ts 的声明计数器只认
+// 'path: <字面量>' 与 'path: API.x' 两种形态（模板串整条跳过），用模板串拼路径
+// 会让新增路由对「路由声明总数」这道完整性守卫隐身。
+// 前缀：/api/dsh-config-manager/sync/v2
+
+/* ------------------------------------------------------------------ 时限 */
+
+/** 盘面探测上限：两次 `stat`，2 s 已是「文件系统卡死」的判定线。 */
+const PROBE_TIMEOUT_MS = 2_000
+
+/** 本地状态读取上限（队列 / 设备表 / 冲突三方：都只读本机）。 */
+const DATA_READ_TIMEOUT_MS = 30_000
+
+/** 远端差异上限（`previewDiff` 要访问 provider，按网络故障的可判定窗口给）。 */
+const PROVIDER_READ_TIMEOUT_MS = 120_000
+
+/** 超时错误消息：`withTimeout` 抛的是普通 `Error`，只能按消息识别 → 集中在这里，只此三处。 */
+const PROBE_TIMEOUT_MESSAGE = 'sync-v2-state-probe-timeout'
+const DATA_TIMEOUT_MESSAGE = 'sync-v2-data-read-timeout'
+const PROVIDER_TIMEOUT_MESSAGE = 'sync-v2-provider-read-timeout'
+
+const TIMEOUT_MESSAGES: readonly string[] = [PROBE_TIMEOUT_MESSAGE, DATA_TIMEOUT_MESSAGE, PROVIDER_TIMEOUT_MESSAGE]
+
+/**
+ * 原因码 → HTTP 状态。
+ *
+ * `engine-not-implemented` 用 **501 Not Implemented**（这就是它的 HTTP 语义，且不会被当
+ * 「暂时性错误」重试）；读不出与超时用 503（可重试）；参数错 400；记录不存在 404。
+ * 四种都不影响响应体：形状恒为 `SyncV2Result`，UI 按 `reason` 说话。
+ */
+const STATUS_OF_REASON: Record<SyncV2UnavailableReason, number> = {
+  'engine-not-implemented': 501,
+  'state-unreadable': 503,
+  timeout: 503,
+  'invalid-request': 400,
+  'not-found': 404,
+}
+
+/* -------------------------------------------------- 引擎端口（唯一接线点） */
+
+/**
+ * Sync 2.0 数据面端口：由 v2 引擎的产物实现（队列 / 设备表 / 差异引擎 / 撤销器）。
+ *
+ * 凡是**会产出数据**的语义都写在这里，路由自己不算任何东西 —— 路由只会做三件事：
+ * 校验参数、把端口给的原始结构交给 `src/ui/sync-v2/read-models.ts` 投影、把答案写出去。
+ *
+ * 端口约定：
+ * - 「没有这条记录」抛 `SyncV2NotFoundError`（→ 404 `not-found`）；
+ * - 其它异常一律视为「读不出」（→ 503 `state-unreadable` + detail），**不得**返回空数组顶替；
+ * - 写方法（`cancelTask` / `setPaused` / `restoreVersion`）由 `withMutationGate` 包住后调用。
+ */
+export interface SyncV2EnginePort {
+  /** 计划 §6.4 `TaskQueue.list`。 */
+  listTasks(filter?: { state: SyncTask['state'] }): Promise<SyncTask[]>
+  /** 单任务详情（审计 §3.3 第 1 项的「单任务详情」）；不存在抛 `SyncV2NotFoundError`。 */
+  getTask(id: string): Promise<SyncTask>
+  /** 计划 §6.4 `TaskQueue.cancel`。 */
+  cancelTask(id: string): Promise<void>
+  /** 计划 §6.4 的 paused 阶段落库（`setPaused(id, true)` = 暂停，`false` = 恢复）。 */
+  setPaused(id: string, paused: boolean): Promise<void>
+  /** 审计 §3.3 第 2 项：五个计数一次给全（给不全就是 unavailable，不允许给一半）。 */
+  dashboardCounts(): Promise<SyncV2DashboardCounts>
+  /** 计划 §10 A7 的五类差异；`groupId` 为 null 表示「当前活动组」。 */
+  previewDiff(groupId: string | null): Promise<SyncV2DiffEntry[]>
+  /** 审计 §3.3 第 4 项（`lastSeenAt` 未知给 null）。 */
+  listDevices(): Promise<SyncV2Device[]>
+  /** 审计 §3.3 第 6 项；该 path 没有冲突抛 `SyncV2NotFoundError`。 */
+  conflictTriple(path: ObjectPath): Promise<SyncV2ConflictTriple>
+  /** 审计 §3.3 第 5 项：按 `(path, hash)` 恢复一版内容，并交出恢复前安全副本的凭证。 */
+  restoreVersion(path: ObjectPath, hash: ContentHash): Promise<SyncV2RestoreResult>
+  /** 计划 §10 A10 `planUndo`；tx 不存在抛 `SyncV2NotFoundError`。 */
+  planUndo(txId: string): Promise<UndoPlan>
+}
+
+/** 端口必须实现的方法名（运行时形状校验用）。 */
+const PORT_METHODS: ReadonlyArray<keyof SyncV2EnginePort> = [
+  'listTasks',
+  'getTask',
+  'cancelTask',
+  'setPaused',
+  'dashboardCounts',
+  'previewDiff',
+  'listDevices',
+  'conflictTriple',
+  'restoreVersion',
+  'planUndo',
+]
+
+/**
+ * 从 env 解出数据面端口。**本构建恒为 `undefined`**：`RoutesEnv` 上没有 `syncV2Engine`，
+ * v2 引擎模块也还不存在。
+ *
+ * 为什么做成可选成员而不是直接 `undefined`：接线那天只需要 env 上多一个成员，本文件
+ * 一行不改；而「缺方法 / 形状不符」一律当未接线（不回退到半个端口 —— 半个端口的读数
+ * 比没有读数更容易被当成真的）。
+ */
+export function resolveSyncV2Engine(env: RoutesEnv): SyncV2EnginePort | undefined {
+  const candidate: unknown = (env as RoutesEnv & { syncV2Engine?: unknown }).syncV2Engine
+  if (typeof candidate !== 'object' || candidate === null) return undefined
+  const record = candidate as Record<string, unknown>
+  for (const method of PORT_METHODS) {
+    if (typeof record[method] !== 'function') return undefined
+  }
+  return candidate as SyncV2EnginePort
+}
+
+/* ------------------------------------------------------------ 盘面探测 */
+
+/** ENOENT 才是「没有」；ENOTDIR / EACCES / EIO 都是「读不出」（R-03 同口径）。 */
+function isMissingPath(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT'
+}
+
+/**
+ * 一个状态文件的盘面事实。
+ *
+ * 非普通文件（目录、符号链接指向别处）报 `present: true` + `bytes: null`：
+ * 「有这个路径，但不是我要的那种文件」是真实状态，不折叠成「没有」。
+ */
+async function probeFile(absolutePath: string): Promise<SyncV2FileProbe> {
+  try {
+    const info = await stat(absolutePath)
+    if (!info.isFile()) return { present: true, bytes: null, mtimeMs: null }
+    return { present: true, bytes: info.size, mtimeMs: Math.round(info.mtimeMs) }
+  } catch (error) {
+    if (isMissingPath(error)) return { present: false, bytes: null, mtimeMs: null }
+    throw error
+  }
+}
+
+/** 探测计划 §6.4 的两个文件（有界：两次 stat 共用一个 2 s 预算）。 */
+async function probeState(env: RoutesEnv): Promise<SyncV2StateProbe> {
+  const stateDir = join(env.syncDir, SYNC_V2_STATE_DIRNAME)
+  const [tasks, journal] = await withTimeout(
+    Promise.all([
+      probeFile(join(stateDir, SYNC_V2_TASKS_FILE)),
+      probeFile(join(stateDir, SYNC_V2_TASKS_JOURNAL_FILE)),
+    ]),
+    PROBE_TIMEOUT_MS,
+    PROBE_TIMEOUT_MESSAGE,
+  )
+  return { stateDir, tasks, journal }
+}
+
+/**
+ * 探测失败 → 原因码。
+ *
+ * 超时单独成档（可重试，界面提示「稍后再试」），其余（ENOTDIR / EACCES / EIO）都是
+ * 「读不出」—— 一条都不会退化成「没有状态文件」。
+ */
+export function reasonFromError(error: unknown): SyncV2UnavailableReason {
+  if (error instanceof Error && TIMEOUT_MESSAGES.includes(error.message)) return 'timeout'
+  return 'state-unreadable'
+}
+
+/* -------------------------------------------------------- 统一取值出口 */
+
+/** 一次数据面取值的入参。 */
+interface DataPlaneRequest<T> {
+  /** 只读取值上限；写路径传 null —— 写不设宿主超时（超时后引擎仍在写盘，重演 ADV-2 竞态）。 */
+  timeoutMs: number | null
+  timeoutMessage?: string
+  /** 本次真的探到的盘面（只有状态类端点传）。 */
+  state?: SyncV2StateProbe
+  call: (engine: SyncV2EnginePort) => Promise<T>
+}
+
+/** 组装一条 unavailable 答案 + 它的状态码。 */
+function failure(
+  reason: SyncV2UnavailableReason,
+  state?: SyncV2StateProbe,
+  detail?: string,
+): { status: number; body: SyncV2Result<never> } {
+  return { status: STATUS_OF_REASON[reason], body: unavailable(reason, { state, detail }) }
+}
+
+/**
+ * 取一次数据：先解端口，再调它，最后投影。
+ *
+ * 任何一步「说不出」都走 unavailable：没有端口 → `engine-not-implemented`；
+ * 端口说没有这条 → `not-found`；端口抛别的 → `timeout` / `state-unreadable`。
+ * **绝不**把异常吞成空数据。
+ */
+async function runDataPlane<T>(
+  env: RoutesEnv,
+  request: DataPlaneRequest<T>,
+): Promise<{ status: number; body: SyncV2Result<T> }> {
+  const engine = resolveSyncV2Engine(env)
+  if (engine === undefined) return failure('engine-not-implemented', request.state)
+  try {
+    const pending = request.call(engine)
+    const data = request.timeoutMs === null
+      ? await pending
+      : await withTimeout(pending, request.timeoutMs, request.timeoutMessage ?? DATA_TIMEOUT_MESSAGE)
+    return { status: 200, body: available(data, request.state) }
+  } catch (error) {
+    if (error instanceof SyncV2NotFoundError) return failure('not-found', request.state, error.message)
+    return failure(reasonFromError(error), request.state, errorMessage(error))
+  }
+}
+
+/** 探盘；失败就地写出 503 并回 `undefined`（调用方 `if (state === undefined) return`）。 */
+async function probeOrFail(res: ServerResponse, env: RoutesEnv): Promise<SyncV2StateProbe | undefined> {
+  try {
+    return await probeState(env)
+  } catch (error) {
+    const answer = failure(reasonFromError(error), undefined, errorMessage(error))
+    writeJson(res, answer.status, answer.body)
+    return undefined
+  }
+}
+
+/** 参数非法：400 + `invalid-request`（detail 只放 ASCII 机器碎片，人话由 UI 字典映射）。 */
+function rejectInvalid(res: ServerResponse, detail: string, state?: SyncV2StateProbe): void {
+  const answer = failure('invalid-request', state, detail)
+  writeJson(res, answer.status, answer.body)
+}
+
+/* ------------------------------------------------------------ 参数校验 */
+
+/** 内容摘要形状（contracts §6.1：`sha256:<64 hex>`）。 */
+const CONTENT_HASH_PATTERN = /^sha256:[0-9a-f]{64}$/
+
+function isContentHash(value: unknown): value is ContentHash {
+  return typeof value === 'string' && CONTENT_HASH_PATTERN.test(value)
+}
+
+/**
+ * 对象路径形状（contracts §6.1：相对 `DSH_HOME` 的 POSIX 路径，已规范化）。
+ *
+ * 拒绝绝对路径、反斜杠、空段、`.`/`..` —— 这条 path 会被拿去恢复文件，形状就是安全边界。
+ */
+function isObjectPath(value: unknown): value is ObjectPath {
+  if (typeof value !== 'string' || value.length === 0) return false
+  if (value.startsWith('/') || value.includes('\\')) return false
+  return value.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')
+}
+
+/** 非空字符串参数。 */
+function isNonEmptyText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+/** 任务动作（POST /tasks 的 `action`）。 */
+type TaskAction = 'cancel' | 'pause' | 'resume'
+
+function isTaskAction(value: unknown): value is TaskAction {
+  return value === 'cancel' || value === 'pause' || value === 'resume'
+}
+
+/* -------------------------------------------------------------- 路由组 */
+
+export function syncV2Routes(env: RoutesEnv): WebRoute[] {
+  const { withMutationGate } = env
+  return [
+    /* ------------------------------------------------ 1. 任务（列表 / 详情 / 动作） */
+    /**
+     * `GET  ?id=<taskId>`：单任务详情；不带 id：队列列表（`?state=` 可选过滤）。
+     * `POST { action: 'cancel' | 'pause' | 'resume', id }`：三个写动作（同一道写入门）。
+     */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/tasks', methods: ['GET', 'POST'] }, async (req, res) => {
+      const engine = resolveSyncV2Engine(env)
+      const state = await probeOrFail(res, env)
+      if (state === undefined) return
+
+      if (req.method !== 'POST') {
+        const url = new URL(req.url ?? '/', 'http://localhost')
+        const id = url.searchParams.get('id')
+        const stateParam = url.searchParams.get('state')
+        let filter: { state: SyncTask['state'] } | undefined
+        if (stateParam !== null) {
+          if (!isSyncTaskState(stateParam)) {
+            rejectInvalid(res, `unknown task state: ${stateParam}`, state)
+            return
+          }
+          filter = { state: stateParam }
+        }
+        const answer = await runDataPlane(env, {
+          timeoutMs: DATA_READ_TIMEOUT_MS,
+          state,
+          call: async (port) => {
+            if (id !== null && id.length > 0) return projectTaskRow(await port.getTask(id))
+            return projectTaskRows(await port.listTasks(filter))
+          },
+        })
+        writeJson(res, answer.status, answer.body)
+        return
+      }
+
+      // 写动作：排队 / 暂停 / 恢复都改队列状态 → 过写入门；没有引擎就不该占锁，也不该留审计条目。
+      await withMutationGate('sync-v2-task-action', async (gatedReq, gatedRes) => {
+        const body = await requireJsonObject(gatedReq)
+        const action = body['action']
+        const id = body['id']
+        if (!isTaskAction(action)) {
+          rejectInvalid(gatedRes, `unsupported task action: ${String(action)}`, state)
+          return
+        }
+        if (!isNonEmptyText(id)) {
+          rejectInvalid(gatedRes, 'task id is required', state)
+          return
+        }
+        const taskId = id.trim()
+        const answer = await runDataPlane<{ id: string; action: TaskAction }>(env, {
+          timeoutMs: null,
+          state,
+          call: async (port) => {
+            if (action === 'cancel') await port.cancelTask(taskId)
+            else await port.setPaused(taskId, action === 'pause')
+            return { id: taskId, action }
+          },
+        })
+        writeJson(gatedRes, answer.status, answer.body)
+      }, { journaled: engine !== undefined })(req, res)
+    }),
+
+    /* ------------------------------------------------ 2. Dashboard 五计数 */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/dashboard', methods: ['GET'] }, async (_req, res) => {
+      const state = await probeOrFail(res, env)
+      if (state === undefined) return
+      const answer = await runDataPlane(env, {
+        timeoutMs: DATA_READ_TIMEOUT_MS,
+        state,
+        call: async (port) => projectDashboard(await port.dashboardCounts()),
+      })
+      writeJson(res, answer.status, answer.body)
+    }),
+
+    /* ------------------------------------------------ 3. 差异预览（只读 POST） */
+    /**
+     * 只读但参数在体里（`groupId` 可选）→ POST。不经写入门：它不写任何东西，
+     * 与 `/sync/merge-preview` 同口径。
+     */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/diff', methods: ['POST'] }, async (req, res) => {
+      const body = await requireJsonObject(req)
+      const rawGroup = body['groupId']
+      let groupId: string | null = null
+      if (rawGroup !== undefined && rawGroup !== null) {
+        if (!isNonEmptyText(rawGroup)) {
+          rejectInvalid(res, 'groupId must be a non-empty string when present')
+          return
+        }
+        groupId = rawGroup.trim()
+      }
+      const answer = await runDataPlane(env, {
+        timeoutMs: PROVIDER_READ_TIMEOUT_MS,
+        timeoutMessage: PROVIDER_TIMEOUT_MESSAGE,
+        call: async (port) => projectDiff(await port.previewDiff(groupId)),
+      })
+      writeJson(res, answer.status, answer.body)
+    }),
+
+    /* ------------------------------------------------ 4. 设备列表 */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/devices', methods: ['GET'] }, async (_req, res) => {
+      const state = await probeOrFail(res, env)
+      if (state === undefined) return
+      const answer = await runDataPlane(env, {
+        timeoutMs: DATA_READ_TIMEOUT_MS,
+        state,
+        call: async (port) => projectDevices(await port.listDevices()),
+      })
+      writeJson(res, answer.status, answer.body)
+    }),
+
+    /* ------------------------------------------------ 5. 历史恢复（写） */
+    /**
+     * 写盘 → 必过写入门。**调用引擎时不设宿主超时**：写超时只放弃等待，引擎还在写，
+     * 之后读到的是一半状态（AGENTS.md ADV-2 同一条教训）。
+     */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/restore', methods: ['POST'] }, async (req, res) => {
+      const engine = resolveSyncV2Engine(env)
+      await withMutationGate('sync-v2-restore', async (gatedReq, gatedRes) => {
+        const body = await requireJsonObject(gatedReq)
+        const targetPath = body['path']
+        const hash = body['hash']
+        if (!isObjectPath(targetPath)) {
+          rejectInvalid(gatedRes, 'path must be a normalized path relative to DSH_HOME')
+          return
+        }
+        if (!isContentHash(hash)) {
+          rejectInvalid(gatedRes, 'hash must match sha256:<64 hex>')
+          return
+        }
+        const answer = await runDataPlane(env, {
+          timeoutMs: null,
+          call: async (port) => projectRestoreResult(await port.restoreVersion(targetPath, hash)),
+        })
+        writeJson(gatedRes, answer.status, answer.body)
+      }, { journaled: engine !== undefined })(req, res)
+    }),
+
+    /* ------------------------------------------------ 6. 冲突三方（只读 POST） */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/conflict', methods: ['POST'] }, async (req, res) => {
+      const body = await requireJsonObject(req)
+      const targetPath = body['path']
+      if (!isObjectPath(targetPath)) {
+        rejectInvalid(res, 'path must be a normalized path relative to DSH_HOME')
+        return
+      }
+      const answer = await runDataPlane(env, {
+        timeoutMs: DATA_READ_TIMEOUT_MS,
+        call: async (port) => projectConflictTriple(await port.conflictTriple(targetPath)),
+      })
+      writeJson(res, answer.status, answer.body)
+    }),
+
+    /* ------------------------------------------------ 7. 撤销计划（只读预览） */
+    /**
+     * `planUndo` 只**算**不**做**（计划 §10 A10：先给计划，执行是另一步），
+     * 因此不过写入门。
+     */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/undo', methods: ['POST'] }, async (req, res) => {
+      const body = await requireJsonObject(req)
+      const txId = body['txId']
+      if (!isNonEmptyText(txId)) {
+        rejectInvalid(res, 'txId is required')
+        return
+      }
+      const answer = await runDataPlane(env, {
+        timeoutMs: DATA_READ_TIMEOUT_MS,
+        call: async (port) => projectUndoPlan(await port.planUndo(txId.trim())),
+      })
+      writeJson(res, answer.status, answer.body)
+    }),
+  ]
+}
+
+/**
+ * 本组的路由声明（给 `src/routes/index.ts` 的 `buildRoutes` 用）。
+ *
+ * 注意：接线**还没做** —— `src/routes/index.ts` 与 `tests/route/route-parity.test.ts`、
+ * `tests/route/route-fence.test.ts`（84/77 计数）都在 WS-G 的写作用域之外，
+ * 需由队长裁决后一并改；在那之前本文件运行期不可达（类型与单测照常生效）。
+ */
+export const SYNC_V2_ROUTE_PATHS: readonly string[] = [
+  '/api/dsh-config-manager/sync/v2/tasks',
+  '/api/dsh-config-manager/sync/v2/dashboard',
+  '/api/dsh-config-manager/sync/v2/diff',
+  '/api/dsh-config-manager/sync/v2/devices',
+  '/api/dsh-config-manager/sync/v2/restore',
+  '/api/dsh-config-manager/sync/v2/conflict',
+  '/api/dsh-config-manager/sync/v2/undo',
+]
+
