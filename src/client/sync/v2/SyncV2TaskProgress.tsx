@@ -125,9 +125,9 @@ export function SyncV2TaskProgress({
                     {onAction === undefined
                       ? null
                       : visibleActions(
-                          // 「暂停中」只有数据面能给：队列用 `state:'queued'` + `pausedAt` 表达，
-                          // 行里目前唯一可见的信号是 `canResume`。它一旦为真就只出「继续」。
-                          projectActionVisibility({ state: row.state, paused: row.canResume }),
+                          // 「暂停中」由数据面投影给出：`row.paused` 就是队列 `pausedAt` 锚点，
+                          // 暂停过的任务因此只出「继续」、不出「暂停」。
+                          projectActionVisibility({ state: row.state, paused: row.paused }),
                         ).map((action) => (
                           <Button
                             key={action}

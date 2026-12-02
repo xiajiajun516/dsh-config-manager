@@ -114,6 +114,8 @@ export interface SyncV2TaskProgressRow {
   hasProgress: boolean
   retry: SyncV2Countdown
   error: SyncV2TaskRow['error']
+  /** 队列 `pausedAt` 锚点（`state` 仍是 queued）—— 动作矩阵靠它区分「暂停」与「继续」。 */
+  paused: boolean
   canCancel: boolean
   canPause: boolean
   canResume: boolean
@@ -134,6 +136,7 @@ export function projectTaskProgress(row: SyncV2TaskRow, nowIso: string): SyncV2T
     hasProgress: row.progress !== null,
     retry: describeCountdown(row.nextAttemptAt, nowIso),
     error: row.error,
+    paused: row.paused,
     canCancel: row.canCancel,
     canPause: row.canPause,
     canResume: row.canResume,

@@ -439,3 +439,40 @@
 1. **`pausedAt` 在客户端不可观测**（本轮硬缺口）：队长要求「恢复：仅 `pausedAt` 存在」，但 `SyncTask` 契约无该字段、`read-models.projectTaskRow` 不投影它，且队列暂停时 `phase` 保持原值（实测 `phase: 'scanning'` 而非 `'paused'`）。组件因此传 `paused: row.canResume`，其恒 `false` ⇒ 暂停过的任务仍显示「暂停」、永不显示「恢复」。数据面修法一行：`SyncV2TaskRow` 加 `paused: boolean`（`pausedAt !== undefined`）。该文件不属我作用域，已上报。
 2. **真机交互未验**：确认框出现、POST 往返、失败原因码在画布上的实际呈现需要宿主环境；本节只证明源码形状与判据。
 3. **CHANGELOG**：写操作按钮属用户可见改动，`CHANGELOG.md` 在永久禁区，由队长收口。
+
+## 11 第四棒：`pausedAt` 可观测（WS-F，2026-12-03）
+
+### 11.1 缺口与修法
+
+| 事实 | 位置 |
+|---|---|
+| 队列在 `queued` 上写 `pausedAt` 锚点，`state` **不变**、`phase` 保持暂停前阶段 | `src/sync/v2/state/task-queue.ts:155`（内部字段 `pausedAt?: string`）、`:279`（注释「状态仍是 queued」）、`:460-470`（写/删锚点） |
+| `list()` 用 `structuredClone` 原样返回，故运行时 `pausedAt` 在 | `src/sync/v2/state/task-queue.ts:287-294` |
+| 端口 `listTasks` 原样透传队列对象（不投影、不裁剪） | `src/sync/v2/engine/port.ts:302-308` |
+| 契约 `SyncTask` 无该字段（冻结，不改） | `src/sync/v2/contracts.ts` |
+| 投影层此前把它丢掉，`canResume` 依赖不存在的 `phase === 'paused'` ⇒ 恒 false | `src/ui/sync-v2/read-models.ts`（本轮修） |
+
+修法（只动 UI 投影层，契约与端口零改动）：
+
+1. `SyncV2TaskRow` 新增 `paused: boolean`（注释写明「这是 `pausedAt` 锚点，不是第七种队列状态」）；
+2. `projectTaskRow(task: SyncTask & { readonly pausedAt?: string })`，入参放宽到运行时形状，`const paused = task.pausedAt !== undefined`；
+3. `canPause = state === 'queued' && !paused`（`running` 会被队列拒成 `task-state`，不再算可暂停）；
+4. `canResume = paused && state === 'queued'`；
+5. `SyncV2TaskProgressRow` 增 `paused` 透传（`progress-view.ts`），视图改传 `paused: row.paused`（不再借 `canResume` 冒充）；
+6. 矩阵 `projectActionVisibility` **未改**（它本来就对）。
+
+**一处收窄，需备案**：队长给的写法是 `canResume: paused`，实现为 `paused && state === 'queued'`。原因有据：`cancelLocked` 只改 `state`，**不清理 `pausedAt`**（`:460-470` 只在 `setPausedLocked` 动它），所以「已取消但曾暂停」的行会带着锚点；单看锚点会把它读成「可恢复」。测试 `projectTaskRow 反向自检：取消不清理 pausedAt，故终态即便带锚点也不可恢复` 钉住这一格。
+
+### 11.2 实测
+
+| 命令 | 结果 |
+|---|---|
+| `npm run typecheck` | **EXIT=0**，`grep -c "error TS"` = **0** |
+| `node --test src/ui/sync-v2/*.test.ts src/client/sync/v2/*.test.ts` | **89 pass / 0 fail**（新增 5 条：暂停锚点、无锚点、`phase:'paused'` 死路反向自检、取消不清锚点反向自检、进度层透传） |
+| `npm run build`（TEMP/TMP→`.tmp/buildtmp`） | **EXIT=0**，`lib/client.d.ts 500.81 kB`；build 后 `node --test src/client/bundle-selfcontained.test.ts` → **1 pass** |
+| `node --test tests/i18n-hardcoded-guard.test.ts` | **EXIT=0**，`scope=ALL files=683 hits=0 allowlisted=134`（本轮零新增文案，白名单未动） |
+| `node --test tests/file-size-ratchet.test.ts` | **3 pass** |
+
+### 11.3 未验证
+
+真机交互仍未验：暂停后按钮从「暂停」翻成「继续」的实际呈现需要宿主环境；本节只证明投影值与矩阵输入正确。

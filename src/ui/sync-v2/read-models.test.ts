@@ -22,7 +22,10 @@ import type { SyncTask } from '../../sync/v2/contracts.ts'
 
 const HASH = 'sha256:' + 'b'.repeat(64)
 
-function task(overrides: Partial<SyncTask> = {}): SyncTask {
+/** 以上三项之外，队列还会在 `queued` 上带一个 `pausedAt` 锚点（冻结契约里没有它）。 */
+type QueueTask = SyncTask & { readonly pausedAt?: string }
+
+function task(overrides: Partial<QueueTask> = {}): QueueTask {
   return {
     id: 't-1',
     kind: 'sync',
@@ -52,6 +55,7 @@ test('projectTaskRow：payload 与 idempotencyKey 绝不出口，缺省字段给
   assert.equal(row.error, null)
   assert.equal(row.partial, false)
   assert.equal(row.terminal, false)
+  assert.equal(row.paused, false)
   assert.equal(row.canCancel, true)
   assert.equal(row.canPause, true)
   assert.equal(row.canResume, false)
@@ -73,8 +77,48 @@ test('projectTaskRow：分母为零时不给比例（ratio = null，但 done/tot
   assert.deepEqual(halfway.progress, { done: 1, total: 3, ratio: 1 / 3 })
 })
 
-test('projectTaskRow：paused 阶段可恢复；dead/终态不可取消', () => {
-  assert.equal(projectTaskRow(task({ state: 'queued', phase: 'paused' })).canResume, true)
+test('projectTaskRow：暂停锚点在 ⇒ paused/可恢复为真、不可再暂停（`phase` 保持原值）', () => {
+  /* 队列暂停时只写 `pausedAt`，`state` 仍是 queued、`phase` 保持暂停前的阶段（实测 scanning）。 */
+  const paused = projectTaskRow(task({ state: 'queued', phase: 'scanning', pausedAt: '2026-12-02T10:05:00.000Z' }))
+  assert.equal(paused.paused, true)
+  assert.equal(paused.canResume, true)
+  assert.equal(paused.canPause, false)
+  assert.equal(paused.canCancel, true, '暂停中的任务仍然可以取消')
+  assert.equal(paused.phase, 'scanning', '行里的 phase 是引擎原值，不许被暂停改写成 paused')
+})
+
+test('projectTaskRow：无锚点的 queued 只能暂停、不能恢复；终态三个按钮全不出', () => {
+  const queued = projectTaskRow(task({ state: 'queued' }))
+  assert.equal(queued.paused, false)
+  assert.equal(queued.canResume, false)
+  assert.equal(queued.canPause, true)
+
+  const done = projectTaskRow(task({ state: 'succeeded', phase: 'completed' }))
+  assert.equal(done.paused, false)
+  assert.equal(done.canPause, false)
+  assert.equal(done.canResume, false)
+  assert.equal(done.canCancel, false)
+})
+
+test('projectTaskRow 反向自检：`phase: paused` 但无 pausedAt ⇒ 不可恢复（死路不许写回来）', () => {
+  /* 契约的 `SyncPhase` 里有 'paused'，但队列从不写它；靠 phase 判暂停是永远不会成立的老路。 */
+  const stale = projectTaskRow(task({ state: 'queued', phase: 'paused' }))
+  assert.equal(stale.paused, false)
+  assert.equal(stale.canResume, false, '`phase === paused` 不能当作可恢复的依据')
+  assert.equal(stale.canPause, true)
+  /* 反向对照：同一份输入加上真锚点才会翻转 —— 证明前一条不是被「恒 false」蒙对的。 */
+  const real = projectTaskRow(task({ state: 'queued', phase: 'paused', pausedAt: '2026-12-02T10:05:00.000Z' }))
+  assert.equal(real.canResume, true)
+})
+
+test('projectTaskRow 反向自检：取消不清理 pausedAt，故终态即便带锚点也不可恢复', () => {
+  /* `cancelLocked` 只改 state，不删 `pausedAt` ⇒ 只看锚点会把已取消的行读成「可恢复」。 */
+  const cancelled = projectTaskRow(task({ state: 'cancelled', pausedAt: '2026-12-02T10:05:00.000Z' }))
+  assert.equal(cancelled.paused, true, '锚点确实还在（如实投影）')
+  assert.equal(cancelled.canResume, false, '但终态不可恢复 —— 所以 canResume 必须连带判 state')
+})
+
+test('projectTaskRow：dead 不可取消；FSM 终态也算终态', () => {
   const dead = projectTaskRow(task({ state: 'dead', attempts: 8 }))
   assert.equal(dead.canCancel, false)
   assert.equal(dead.terminal, true)

@@ -92,11 +92,16 @@ export interface SyncV2TaskRow {
   createdAt: string
   updatedAt: string
   error: { kind: string; message: string; retryable: boolean } | null
+  /**
+   * 队列 `pausedAt` 锚点：暂停中的任务 `state` 仍是 `'queued'`（队列靠这个布尔拒绝 claim），
+   * 所以「暂停」不是第七种状态，而是 `queued` 上的一个标记 —— 这里如实投影它。
+   */
+  paused: boolean
   /** 可取消：只在排队/运行中成立（已终态请走新任务而非取消）。 */
   canCancel: boolean
-  /** 可暂停：排队或运行中。 */
+  /** 可暂停：排队中且尚未暂停（`running` 会被队列拒成 `task-state`，故不算）。 */
   canPause: boolean
-  /** 可恢复：当前处于 paused 阶段且仍在队列里。 */
+  /** 可恢复：排队中且带 `pausedAt` 锚点（暂停过、还没被恢复）。 */
   canResume: boolean
 }
 
@@ -111,9 +116,17 @@ export function isSyncTaskState(value: unknown): value is SyncTask['state'] {
   return typeof value === 'string' && (SYNC_V2_TASK_STATES as readonly string[]).includes(value)
 }
 
-/** 单条任务 → row。 */
-export function projectTaskRow(task: SyncTask): SyncV2TaskRow {
+/**
+ * 单条任务 → row。
+ *
+ * 入参类型比 `SyncTask` 宽一点：队列在 `queued` 上加 `pausedAt` 锚点表示「暂停」，
+ * 而 `SyncTask`（冻结契约）不含这个字段。端口 `listTasks` 是原样透传队列对象，
+ * 所以运行时这个字段在 —— 这里只用它算一个布尔，不把它扩散进契约。
+ */
+export function projectTaskRow(task: SyncTask & { readonly pausedAt?: string }): SyncV2TaskRow {
   const phase: SyncPhase | null = task.phase ?? null
+  /** `pausedAt` 有值 = 暂停锚点在（队列 `setPaused` 写、恢复时删；取消不清理它，故下面还要带状态）。 */
+  const paused = task.pausedAt !== undefined
   const progress = task.progress === undefined
     ? null
     : {
@@ -139,9 +152,12 @@ export function projectTaskRow(task: SyncTask): SyncV2TaskRow {
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
     error: task.error === undefined ? null : { kind: task.error.kind, message: task.error.message, retryable: task.error.retryable },
+    paused,
     canCancel: task.state === 'queued' || task.state === 'running',
-    canPause: task.state === 'queued' || task.state === 'running',
-    canResume: task.state === 'queued' && phase === 'paused',
+    /* 暂停只对 queued 成立，且暂停过的任务不再出「暂停」按钮（先恢复才谈暂停）。 */
+    canPause: task.state === 'queued' && !paused,
+    /* 恢复只对仍排队且带锚点的任务成立：取消不清理 `pausedAt`，故必须连带判状态。 */
+    canResume: paused && task.state === 'queued',
   }
 }
 

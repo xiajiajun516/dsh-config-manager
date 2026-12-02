@@ -41,6 +41,7 @@ function row(overrides: Partial<SyncV2TaskRow> = {}): SyncV2TaskRow {
     createdAt: '2026-12-02T10:00:00.000Z',
     updatedAt: '2026-12-02T10:00:05.000Z',
     error: null,
+    paused: false,
     canCancel: true,
     canPause: true,
     canResume: false,
@@ -128,9 +129,19 @@ test('projectTaskProgress：引擎字段原样透传，bar 一定来自 projectB
   assert.equal(view.total, 10)
   assert.equal(view.hasProgress, true)
   assert.deepEqual(view.retry, { kind: 'seconds' })
+  assert.equal(view.paused, false)
   assert.equal(view.canCancel, true)
   assert.equal(view.canPause, true)
   assert.equal(view.canResume, false)
+})
+
+test('projectTaskProgress：`paused` 原样透传（动作矩阵的唯一依据，这里不做二次解释）', () => {
+  const paused = projectTaskProgress(row({ paused: true, canPause: false, canResume: true }), NOW)
+  assert.equal(paused.paused, true)
+  assert.equal(paused.canResume, true)
+  assert.equal(paused.canPause, false)
+  /* 反向自检：源行没带锚点就不得凭空变成 true。 */
+  assert.equal(projectTaskProgress(row(), NOW).paused, false)
 })
 
 test('projectTaskProgress：没有进度对象时 hasProgress=false，且 done/total 不会被当成「零进度」展示', () => {
