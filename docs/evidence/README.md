@@ -21,6 +21,7 @@
 | `ui-design-system.md` | **原生设计资源取证方法**（asar 最小解析器 / 411 个 `--dsw-*` 定义集与引用集做差）/ 坑：`--dsw-alias-state-info-primary` 不存在导致 `--cm-info` 静默失效 / 刻意保留的偏离（12.5px 正文等）/ 无真机时的视觉核验方法 | UI（样式权威仍是 `DESIGN.md`） |
 | `coverage-audit.md` | 体检四桶口径与 `partial`/`unscanned` / 链接与 junction 不跟随的实测成因 / 四道预算常量与命中后的可见行为 / `extras` 与 `pluginData` 收录面差异 / `meta/extras/` 载体为何不能落 `extras/` / `--deep` 侧车的判读力（无摘要只能判不了）/ 60 s 缓存与失效点 | 会话 / 导入导出 / 外部来源、Profile / 插件数据 / 打包 |
 | `sync-v2-audit-engine.md` | Sync 2.0 引擎只读审计：14 条风险（R-01..R-14）按触发条件与证据分级，含「远端被清空无拦截」「manifest 损坏致快照静默消失」「基线语义 ≠ 共同祖先」等 | 同步（`src/sync/`） |
+| `sync-v2-audit-ui.md` | Sync 2.0 界面只读审计：十项能力判定（无 4 / 半 4 / 有 2）、25 个 sync 端点实际只覆盖 3 项能力、可复用清单三档、`DESIGN.md` 可判死违规写法、20 项验收的 UI 判据与 NOT VERIFIED 项 | UI（样式权威仍是 `DESIGN.md`）、同步（`src/client/sync/`） |
 
 ## 约定
 
