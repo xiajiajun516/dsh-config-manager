@@ -211,22 +211,158 @@ test('W1 修复证据：原先无 try/catch 的路由，异常现在被 kit 兜�
   }
 });
 
+/**
+ * 去掉行注释与块注释（字符串 / 模板串里的 `//` `/*` 不算注释）。
+ * 计数必须只看代码：文档注释里写着 `endpoint({ path, methods }, handler)` 这类示例，
+ * 不剥注释会把它当成一条无法核对的声明。
+ */
+function stripComments(text: string): string {
+  type Mode = 'code' | 'line' | 'block' | 'single' | 'double' | 'template';
+  let mode: Mode = 'code';
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i] as string;
+    const next = text[i + 1];
+    if (mode === 'code') {
+      if (ch === '/' && next === '/') { mode = 'line'; i += 1; continue; }
+      if (ch === '/' && next === '*') { mode = 'block'; i += 1; continue; }
+      if (ch === "'") { mode = 'single'; out += ch; continue; }
+      if (ch === '"') { mode = 'double'; out += ch; continue; }
+      if (ch === '`') { mode = 'template'; out += ch; continue; }
+      out += ch;
+      continue;
+    }
+    if (mode === 'line') { if (ch === '\n') { mode = 'code'; out += ch; } continue; }
+    if (mode === 'block') { if (ch === '*' && next === '/') { mode = 'code'; i += 1; } continue; }
+    out += ch;
+    if (ch === '\\') { out += next ?? ''; i += 1; continue; }
+    if (mode === 'single' && ch === "'") mode = 'code';
+    else if (mode === 'double' && ch === '"') mode = 'code';
+    else if (mode === 'template' && ch === '`') mode = 'code';
+  }
+  return out;
+}
+
+/** 从 `open` 处的 `{` 找到配对的 `}`（跳过字符串与模板串内容）。 */
+function matchBrace(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    const ch = text[i] as string;
+    if (ch === "'" || ch === '"' || ch === '`') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== ch) j += text[j] === '\\' ? 2 : 1;
+      i = j;
+      continue;
+    }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * 数路由声明（**fail-closed**）：只认 `path: '<字面量>'` 与 `path: API.x` 两种写法。
+ * 别的写法（模板串、变量、表达式）不进 declarations，而进 unparsed ——
+ * 调用方必须断言 unparsed 为空，模板串拼路径因此只会**报错点名文件**，不会被静默忽略。
+ *
+ * 扫描前先把字符串 / 模板串的**内容**抹成等长空白：字符串里出现 `endpoint({...})`
+ * 只是文本、不是声明；引号本身保留，`path: '...'` 仍能被字面量正则识别。
+ */
+function scanRouteDeclarations(text: string): { declarations: number; unparsed: string[] } {
+  const code = maskStringContents(stripComments(text));
+  const unparsed: string[] = [];
+  let declarations = 0;
+  for (const hit of code.matchAll(/endpoint\s*\(/g)) {
+    const afterParen = (hit.index ?? 0) + hit[0].length;
+    const lead = /^\s*/.exec(code.slice(afterParen))?.[0].length ?? 0;
+    // `endpoint(` 后面不是参数对象 ⇒ 函数定义/别名等，不是声明
+    if (code[afterParen + lead] !== '{') continue;
+    const braceStart = afterParen + lead;
+    const specEnd = matchBrace(code, braceStart);
+    const spec = specEnd === -1 ? code.slice(braceStart + 1) : code.slice(braceStart + 1, specEnd);
+    const hasLiteralOrApiPath = /path:\s*(?:'[^']*'|API\.\w+)/.test(spec);
+    const hasMethodsArray = /methods:\s*\[[^\]]*\]/.test(spec);
+    if (hasLiteralOrApiPath && hasMethodsArray) { declarations += 1; continue; }
+    const rawSpec = text.slice(braceStart + 1, specEnd === -1 ? undefined : specEnd);
+    unparsed.push(rawSpec.replace(/\s+/g, ' ').trim().slice(0, 160));
+  }
+  return { declarations, unparsed };
+}
+
+/** 把字符串 / 模板串内容替换成等长空白（引号与位置保留），只留代码骨架。 */
+function maskStringContents(code: string): string {
+  let out = '';
+  let quote: "'" | '"' | '`' | null = null;
+  for (let i = 0; i < code.length; i += 1) {
+    const ch = code[i] as string;
+    if (quote === null) {
+      out += ch;
+      if (ch === "'" || ch === '"' || ch === '`') quote = ch as "'" | '"' | '`';
+      continue;
+    }
+    if (ch === '\\') { out += '  '; i += 1; continue; }
+    if (ch === quote) { out += ch; quote = null; continue; }
+    out += ch === '\n' ? '\n' : ' ';
+  }
+  return out;
+}
+
 test('结构不变量：91 条路由全部经 endpoint() 声明，且围栏只有 kit 一份实现', () => {
   const sources = routeSources();
   let declarations = 0;
   let bareHandlers = 0;
-  for (const { text } of sources) {
-    // 只数**真实声明**：spec 必须含带值的 path 与 methods（文档注释里的示例文本不算）
-    for (const m of text.matchAll(/endpoint\(\{([^{}]*)\}\s*,/g)) {
-      const spec = m[1] as string;
-      if (!/path:\s*(?:'[^']*'|API\.\w+)/.test(spec) || !/methods:\s*\[/.test(spec)) continue;
-      declarations++;
-    }
+  const unparsed: string[] = [];
+  const perFile: string[] = [];
+  for (const { file, text } of sources) {
+    const scanned = scanRouteDeclarations(text);
+    declarations += scanned.declarations;
+    perFile.push(`${file}=${scanned.declarations}`);
+    for (const spec of scanned.unparsed) unparsed.push(`${file}: ${spec}`);
     // 旧的逐路由样板形态（handler: async (req, res) => { + 首行 guard）不得再出现
     bareHandlers += (text.match(/handler:\s*async \(req, res\)/g) ?? []).length;
   }
-  assert.equal(declarations, 91, `路由声明应为 91 条（实际 ${declarations}）——少一条即静默少一道围栏`);
+  // fail-closed：守卫核对不了的声明必须报错点名，而不是静默跳过（跳过等于让新增路由隐身）
+  assert.deepEqual(
+    unparsed,
+    [],
+    '以下路由声明无法被守卫核对 —— path 必须写成字符串字面量或 API.x（模板串/变量/表达式一律禁止）：\n' + unparsed.join('\n'),
+  );
+  assert.equal(declarations, 91, `路由声明应为 91 条（实际 ${declarations}；分文件 ${perFile.join(', ')}）——少一条即静默少一道围栏`);
   assert.equal(bareHandlers, 0, '不得残留裸 handler 形态（必须经 endpoint() 包装）');
   const fenceOwners = sources.filter(({ text }) => /isLoopbackRequest\(/.test(text)).map((s) => s.file);
   assert.deepEqual(fenceOwners, ['src/routes/kit.ts'], 'loopback 围栏只允许在 kit 里实现一次，实际：' + fenceOwners.join(', '));
+});
+
+test('守卫自测（fail-closed）：模板串声明的路由会被点名，绝不静默忽略', () => {
+  const literal = "endpoint({ path: '/api/x', methods: ['GET'] }, async (req, res) => {});";
+  const apiConst = "endpoint({ path: API.probe, methods: ['GET', 'POST'] }, async (req, res) => {});";
+  const template = 'endpoint({ path: `${API_PREFIX}/tasks`, methods: [\'GET\'] }, async (req, res) => {});';
+  const bareVar = 'endpoint({ path: routePath, methods: [\'GET\'] }, async (req, res) => {});';
+  const noMethods = "endpoint({ path: '/api/x' }, async (req, res) => {});";
+  const commented = [
+    '// endpoint({ path, methods }, handler) —— 文档示例不算声明',
+    '/* endpoint({ path: `bad`, methods: [] }, handler) 块注释同样不算 */',
+    "const doc = 'endpoint({ path: `bad`, methods: [] }, handler)';",
+  ].join('\n');
+
+  assert.deepEqual(scanRouteDeclarations(literal), { declarations: 1, unparsed: [] }, '字符串字面量必须被计数');
+  assert.deepEqual(scanRouteDeclarations(apiConst), { declarations: 1, unparsed: [] }, 'API.x 必须被计数');
+  assert.deepEqual(scanRouteDeclarations(commented), { declarations: 0, unparsed: [] }, '注释/字符串里的示例不得计入，也不得报 unparsed');
+
+  const templated = scanRouteDeclarations(template);
+  assert.equal(templated.declarations, 0, '模板串不得被当成「已核对」的声明');
+  assert.equal(templated.unparsed.length, 1, '模板串必须落进 unparsed（fail-closed），否则就是静默跳过');
+  assert.match(templated.unparsed[0] as string, /API_PREFIX\}\/tasks/);
+
+  for (const [label, source] of [['变量 path', bareVar], ['缺 methods', noMethods]] as const) {
+    const result = scanRouteDeclarations(source);
+    assert.equal(result.declarations, 0, label + ' 不得计入声明');
+    assert.equal(result.unparsed.length, 1, label + ' 必须落进 unparsed 被点名');
+  }
+
+  // 与真实路由源同口径：任何一条无法核对的声明都会让「结构不变量」那条断言直接变红
+  assert.deepEqual(scanRouteDeclarations("function endpoint(spec: X, handler: Y): Z { return spec as never; }").declarations, 0, '函数定义不是声明');
 });

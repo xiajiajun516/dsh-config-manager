@@ -32,11 +32,10 @@
 
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { ServerResponse } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import { endpoint, errorMessage, requireJsonObject, writeJson } from './kit.ts'
 import type { WebRoute } from './kit.ts'
-import type { RoutesEnv } from './context.ts'
 import { withTimeout } from './route-support.ts'
 import type { ContentHash, ObjectPath, SyncTask, UndoPlan } from '../sync/v2/contracts.ts'
 import {
@@ -71,6 +70,28 @@ import type {
   SyncV2DiffEntry,
   SyncV2RestoreResult,
 } from '../ui/sync-v2/read-models.ts'
+
+/**
+ * 本组用到的 env 成员：`syncDir` 与写门这一件。
+ *
+ * **刻意不 import `./context.ts`**：`context.ts` 从 `../index.ts` 取 `RouteEnvInferred`，
+ * 而 `../index.ts` 又 import `./index.ts` 的 `buildRoutes`
+ * ⇒ 组文件一旦 import context 就成了 `routes/index → 组文件 → context → index → routes/index`
+ * 的环。存量环登记在 `.dependency-cruiser-known-violations.json`（只降不升），新环直接失败。
+ * 结构类型化之后 `RoutesEnv` 照样赋值得进来，环却不存在。
+ */
+export interface SyncV2MutationGate {
+  (
+    operation: string,
+    handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>,
+    options?: { journaled?: boolean; deferredSnapshot?: boolean },
+  ): (req: IncomingMessage, res: ServerResponse) => Promise<void>
+}
+
+export interface SyncV2RouteEnv {
+  readonly syncDir: string
+  readonly withMutationGate: SyncV2MutationGate
+}
 
 // 路径必须逐字写字符串字面量：tests/route/route-fence.test.ts 的声明计数器只认
 // 'path: <字面量>' 与 'path: API.x' 两种形态（模板串整条跳过），用模板串拼路径
@@ -168,8 +189,8 @@ const PORT_METHODS: ReadonlyArray<keyof SyncV2EnginePort> = [
  * 一行不改；而「缺方法 / 形状不符」一律当未接线（不回退到半个端口 —— 半个端口的读数
  * 比没有读数更容易被当成真的）。
  */
-export function resolveSyncV2Engine(env: RoutesEnv): SyncV2EnginePort | undefined {
-  const candidate: unknown = (env as RoutesEnv & { syncV2Engine?: unknown }).syncV2Engine
+export function resolveSyncV2Engine(env: SyncV2RouteEnv): SyncV2EnginePort | undefined {
+  const candidate: unknown = (env as SyncV2RouteEnv & { syncV2Engine?: unknown }).syncV2Engine
   if (typeof candidate !== 'object' || candidate === null) return undefined
   const record = candidate as Record<string, unknown>
   for (const method of PORT_METHODS) {
@@ -203,7 +224,7 @@ async function probeFile(absolutePath: string): Promise<SyncV2FileProbe> {
 }
 
 /** 探测计划 §6.4 的两个文件（有界：两次 stat 共用一个 2 s 预算）。 */
-async function probeState(env: RoutesEnv): Promise<SyncV2StateProbe> {
+async function probeState(env: SyncV2RouteEnv): Promise<SyncV2StateProbe> {
   const stateDir = join(env.syncDir, SYNC_V2_STATE_DIRNAME)
   const [tasks, journal] = await withTimeout(
     Promise.all([
@@ -256,7 +277,7 @@ function failure(
  * **绝不**把异常吞成空数据。
  */
 async function runDataPlane<T>(
-  env: RoutesEnv,
+  env: SyncV2RouteEnv,
   request: DataPlaneRequest<T>,
 ): Promise<{ status: number; body: SyncV2Result<T> }> {
   const engine = resolveSyncV2Engine(env)
@@ -274,7 +295,7 @@ async function runDataPlane<T>(
 }
 
 /** 探盘；失败就地写出 503 并回 `undefined`（调用方 `if (state === undefined) return`）。 */
-async function probeOrFail(res: ServerResponse, env: RoutesEnv): Promise<SyncV2StateProbe | undefined> {
+async function probeOrFail(res: ServerResponse, env: SyncV2RouteEnv): Promise<SyncV2StateProbe | undefined> {
   try {
     return await probeState(env)
   } catch (error) {
@@ -324,7 +345,7 @@ function isTaskAction(value: unknown): value is TaskAction {
 
 /* -------------------------------------------------------------- 路由组 */
 
-export function syncV2Routes(env: RoutesEnv): WebRoute[] {
+export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
   const { withMutationGate } = env
   return [
     /* ------------------------------------------------ 1. 任务（列表 / 详情 / 动作） */
