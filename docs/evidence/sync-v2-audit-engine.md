@@ -466,3 +466,55 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 
 1. **JSON 分区无对象形态**：`planMigration` 只记 `rescanRequired` 的 `no-object-level-hash`，绝不把 v1 分区 hash 折成假 `objectCount`（测试 `plan.test.ts`「default home base: file section yields objects, JSON section reports no-object-level-hash」）。
 2. **home 基准**：单一事实源 = `src/core/backup.ts:140` 的 `FILE_BASES`（已导出）；`src/sync/v2/migrate/home-base.ts` 只做「分区 → 基准」的窄适配，三态 `string`（含 `''` = home 根）/ `undefined`（v1 非文件类分区）/ `null`（文件类但基准未知，当前不产生）。测试 `home-base.test.ts` 四个用例，逐分区与 `FILE_BASES` 对位、非文件类必须 `undefined`、`''` 必须保留。
+
+## 10 真实迁移演练（2026-12-03，计划 §14 第 7 条）
+
+用真实机器上的真实 v1 状态跑一次 dry-run，验证「零写入」与「真实数据能走通」两件事。**这不是构造夹具**，副本来自实盘。
+
+### 10.1 方法
+
+1. 源 = 本机真实 `syncDir`：`C:\Users\yzbtdmz1\.dsh\dsh-config-manager\sync`。
+2. 只读副本：`cpSync` 到 `.tmp/drill/`（`.tmp` 已入 `.gitignore`），全过程只碰副本，真实目录零读写。
+3. 指纹：递归遍历副本**全部**文件，按「相对路径 + 内容」喂进一个 sha256，dry-run 前后各算一次。覆盖 2122 个文件，不只 `sync-state.json`。
+4. 调 `planMigration({ syncDir: 副本, snapshotDirs: <副本>/snapshots/*, groupId, providerId })`，`checkPlan` 纯算，**不调 `executeMigration`**。
+5. 幂等：同一输入以 `now: () => new Date(plan.takenAt)` 固定时钟再跑一次，比较产物字节。
+6. 脚本 `.tmp/migration-drill.mjs`（不入库，`.tmp` 被忽略）。
+
+### 10.2 结果
+
+| 项 | 值 |
+| --- | --- |
+| 文件数 | 2122 |
+| dry-run 前 sha256 | `39d1d57aea40e0cce3d48f467c51767f3a72b59460f477ec664ebbc7a14b27a2` |
+| dry-run 后 sha256 | 同上 ⇒ **字节完全一致** |
+| 幂等 | `idempotent: true`（固定时钟下两次产物字节相同） |
+| `plan.status` | `ready` |
+| `snapshots` | 15 = `ok` 10 + `foreign` 5 |
+| `blockers` | **0** |
+| `warnings` | 9（5 × `snapshot-foreign-generation`，另有 `generation-unknown` / `tombstones-empty` / `pending-merge-preserved` / `channel-settings-left-in-place` 各 1） |
+| `manifestPath` | 已产出（`<syncDir>/v2/migrated-manifest.json`） |
+
+### 10.3 演练查出的真实缺陷（已修）
+
+首轮演练 `status = blocked`，15 份快照里 5 份被判 `snapshot-corrupt`，理由 `manifest.json lacks id/createdAt`。查下去发现 `sync/snapshots/` 下**两代目录共存**，靠 manifest 顶层键即可区分：
+
+| 目录名 | manifest.json 顶层键 | 实际是什么 |
+| --- | --- | --- |
+| `sync-<uuid>`（10 份） | `id` / `createdAt` / `manifest` / `sectionHashes` | v1 同步快照 |
+| `<uuid>`（5 份） | `schemaVersion` / `snapshotId` / `entryCount` / `blobHashes` / `metadataHash` | `src/core/backup.ts` 的**备份快照**格式（`finalizeSnapshot`（`:775`）写 `blobHashes`，`verifySnapshot`（`:1068`）/`:1107` 按它校验） |
+
+`src/core/backup.ts:714` 的注释写明备份快照根目录约定是 `~/.dsh/dsh-config-manager/snapshots`，所以这 5 份落在 `sync/snapshots/` 属历史遗留，不是本次要迁的东西。
+
+修法（提交 `745019a2`）：`SnapshotReadStatus` 增 `foreign` 态，`readSnapshotManifest` 在「缺 `id`/`createdAt`」处按 `path.basename(path.resolve(dir))` 分流——
+
+- 目录名以 `sync-` 开头 ⇒ 仍判 `corrupt` 并进 blockers。v1 同步快照恒为 `sync-<uuid>`，同名却缺身份就是真损坏；放过等于整代快照静默丢失。
+- 其它目录名 ⇒ 判 `foreign`，进 `warnings`（`snapshot-foreign-generation`），**不迁移、不删除、不进目标清单、原样留在原地**。
+- `foreign` 不进 `planManifestFromSnapshots` 的输入（那里只取 `status === 'ok' && !encrypted && id !== null`，`manifest-build.ts:96`），备份快照的 `blobHashes` 不会被当成对象。
+
+`plan.ts` 里「从快照建 v2 清单失败」那处 `snapshot-corrupt` 未改动：那是真算不出来，必须阻塞。用例 `plan.test.ts` 五条，含一条反向自检（同备份形状但目录名 `sync-*` ⇒ 仍 `corrupt` + blocker），确保分流不会把整代丢失也放过。
+
+### 10.4 遗留
+
+- **本次只跑 dry-run，没在实盘执行迁移**。`executeMigration` 的回滚由 `execute.test.ts` 的事务快照用例承担（按事务快照字节级还原），未在真实目录上实写。
+- 目录名前缀判定用 `path.basename(path.resolve(dir))`，理论跨平台，**只在 Windows 实测**。
+- `MigrationWarning` 无 `path` 字段，`foreign` 的目录绝对路径写在 `detail` 首段；要结构化字段得扩迁移器对外类型，当前不做。
