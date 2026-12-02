@@ -62,6 +62,8 @@ import type { DeclaredAreaRecord } from '../core/plugin-data-drift.ts';
 import type {
   PluginDataArea, PluginDataDroppedArea, PluginDataRoot, PluginDataSource, PluginDataSection,
 } from '../core/plugin-data-registry.ts';
+import { MAX_RESOLVE_CONFIG_BYTES, resolveAreaPosition } from '../core/plugin-data-registry.ts';
+import { parseJsonSafe } from '../utils/json.ts';
 import { osHomeDirOf } from '../core/backup.ts';
 import { FileCollectionAdapter } from './file-collection.ts';
 import type { ListRelPathsScope } from './file-collection.ts';
@@ -129,6 +131,11 @@ const DROP_REASON_KEYS: Readonly<Record<PluginDataDroppedArea['reason'], string>
   'invalid-path': 'adapter.pluginDataDropReason.invalidPath',
   'invalid-id': 'adapter.pluginDataDropReason.invalidId',
   'duplicate-id': 'adapter.pluginDataDropReason.duplicateId',
+  'unknown-parent': 'adapter.pluginDataDropReason.unknownParent',
+  'parent-cycle': 'adapter.pluginDataDropReason.parentCycle',
+  'parent-not-ancestor': 'adapter.pluginDataDropReason.parentNotAncestor',
+  'parent-is-cache': 'adapter.pluginDataDropReason.parentIsCache',
+  'id-required': 'adapter.pluginDataDropReason.idRequired',
 };
 
 /**
@@ -239,8 +246,16 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     this.env = options.env ?? process.env;
   }
 
-  /** 区域对应的门面：osHome = 系统主目录门面；dshHome = 宿主 $DSH_HOME 门面（恒存在） */
+  /**
+   * 区域对应的门面：osHome = 系统主目录门面；dshHome = 宿主 $DSH_HOME 门面（恒存在）。
+   *
+   * absolute（`allowOutsideHome` 解析到主目录外）暂时返回 undefined：现有宿主只提供「$DSH_HOME」
+   * 与「主目录」两个门面，没有「按任意绝对目录构造、栅栏收敛在该目录内」的工厂。调用方一律走
+   * 「门面缺失 ⇒ 明确报码并跳过」，绝不退回 homeFs —— 那会把 `D:/x` 读成 `<主目录>/D:/x`，
+   * 读错目录比读不到更糟。
+   */
   private facadeOf(ctx: HostContext, root: PluginDataRoot): FileSystemFacade | undefined {
+    if (root === 'absolute') return undefined;
     return root === 'dshHome' ? ctx.fs : ctx.homeFs;
   }
 
@@ -316,6 +331,111 @@ export class PluginDataAdapter extends FileCollectionAdapter {
    * 内置 cache 区域不覆盖（cache 不参与收集，覆盖会让声明的 config 区域凭空消失）。
    * 被覆盖的包名进 `shadowed`，收集期如实报码（否则用户会以为「这插件没声明过」）。
    */
+  /**
+   * 声明里 `resolve` 指向的位置读出来，写进区域的 root/relPath（v2 §4.10）。
+   *
+   * 读文件的三道闸都在读之前定：普通文件（`statSize` 对目录与缺失都返回 null）、不超过
+   * `MAX_RESOLVE_CONFIG_BYTES`、同一 (from,key) 一轮只读一次。任何一侧不成立都按 v2 §4.11
+   * 「值不成立 ⇒ 回 path」处理 —— 声明里的 `path` 本身就是作者给的默认值，不必让区域消失。
+   *
+   * 必须在覆盖判定**之前**应用：内置覆盖按 root+relPath 比，拿声明里的旧 path 比会把
+   * 「解析到主目录外」的区域误判成被内置目录覆盖，从而静默丢掉一个真实区域。
+   */
+  private async applyPosition(
+    ctx: HostContext,
+    sources: readonly PluginDataSource[],
+  ): Promise<PluginDataSource[]> {
+    const cache = new Map<string, { value: string | null }>();
+    const homeAbs = osHomeDirOf(ctx);
+    const out: PluginDataSource[] = [];
+    for (const source of sources) {
+      if (!source.areas.some((a) => a.resolve !== undefined || a.envOverrides !== undefined)) {
+        out.push(source);
+        continue;
+      }
+      const areas: PluginDataArea[] = [];
+      for (const area of source.areas) {
+        const envHit = this.envPositionOf(ctx, area);
+        const resolve = area.resolve;
+        const fromResolve = resolve === undefined
+          ? null
+          : await this.readResolveValue(ctx, resolve.from, resolve.key, cache);
+        // v2 §4.10：env 与 resolve 并存时 env 优先 —— 环境变量说的是「这台机器上现在就指这儿」，
+        // 配置文件说的是「插件上次保存的位置」，前者更贴近当下的部署事实。
+        const value = envHit !== null ? envHit.value : fromResolve;
+        if (value === null) {
+          areas.push(area);
+          continue;
+        }
+        const pos = resolveAreaPosition(area, value, homeAbs);
+        if (pos.disposition === 'not-allowed' || pos.disposition === 'forbidden') {
+          const vars = {
+            name: declaredPackageOf(source) ?? source.id,
+            path: area.relPath,
+            value: clipReportValue(value ?? ''),
+          };
+          this.patternWarnings.push(engineMsg(
+            pos.disposition === 'not-allowed'
+              ? 'adapter.pluginDataResolveOutsideNotAllowed'
+              : 'adapter.pluginDataResolveForbidden',
+            vars,
+          ));
+        }
+        areas.push(pos.root === area.root && pos.relPath === area.relPath
+          ? area
+          : { ...area, root: pos.root, relPath: pos.relPath });
+      }
+      out.push({ ...source, areas });
+    }
+    return out;
+  }
+
+  /** 读 `resolve` 指向的配置键；读不到 / 超限 / 非普通文件 / 键缺失一律返回 null（不抛）。 */
+  private async readResolveValue(
+    ctx: HostContext,
+    from: string,
+    key: string,
+    cache: Map<string, { value: string | null }>,
+  ): Promise<string | null> {
+    const memo = from + '\u0000' + key;
+    const hit = cache.get(memo);
+    if (hit !== undefined) return hit.value;
+    const miss = (): null => {
+      cache.set(memo, { value: null });
+      return null;
+    };
+    const facade = ctx.homeFs;
+    if (facade === undefined) return miss();
+    const statSize = facade.statSize;
+    if (typeof statSize !== 'function') return miss();
+    let size: number | null;
+    try {
+      size = await statSize.call(facade, from);
+    } catch {
+      return miss();
+    }
+    // null 同时表示「不存在」与「不是普通文件」：两种都不读（目录里没有可读的 JSON）
+    if (size === null || size > MAX_RESOLVE_CONFIG_BYTES) return miss();
+    let text: string;
+    try {
+      text = new TextDecoder().decode(await facade.readFile(from));
+    } catch {
+      return miss();
+    }
+    let parsed: unknown;
+    try {
+      parsed = parseJsonSafe(text, { maxBytes: MAX_RESOLVE_CONFIG_BYTES });
+    } catch {
+      return miss();
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return miss();
+    const raw = (parsed as Record<string, unknown>)[key];
+    if (typeof raw !== 'string') return miss();
+    const value = raw.trim();
+    cache.set(memo, { value: value === '' ? null : value });
+    return value === '' ? null : value;
+  }
+
   private async declaredSources(ctx: HostContext): Promise<PluginDataSource[]> {
     const now = Date.now();
     const memoKey = ctx.homeDir + '|' + declaredProfileName(ctx.profile);
@@ -329,15 +449,20 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     const { sources: scanned, dropped, warnings: patterns } = await scanDeclaredDataSources(ctx);
     // 非法 include/exclude/env 项逐条点名（审计 B-1）：区域照常收集，但那条规则不会生效 ——
     // 静默过滤会让作者以为 `exclude: ["cache/"]` 排掉了缓存，包里却照样有
-    this.patternWarnings = patterns.slice(0, MAX_LISTED_PATHS).map((w) => engineMsg(
-      'adapter.pluginDataPatternIgnored',
-      {
+    this.patternWarnings = patterns.slice(0, MAX_LISTED_PATHS).map((w) => {
+      const vars = {
         name: w.packageName,
         path: w.path,
         field: w.field,
         value: clipReportValue(w.value),
-      },
-    ));
+      };
+      // 两类后果不同：`include`/`exclude`/`env` 是「少了一条规则」，`resolve`/`allowOutsideHome`
+      // 是「这个字段按缺省处理、位置退回 path」。用同一句文案会把后者说成「规则没写」，误导作者。
+      const key = w.field === 'include' || w.field === 'exclude' || w.field === 'env'
+        ? 'adapter.pluginDataPatternIgnored'
+        : 'adapter.pluginDataFieldIgnored';
+      return engineMsg(key, vars);
+    });
     // 坏声明逐条点名（审计 A4）：只丢那一条区域，同一声明的其它区域照旧收集 ——
     // 静默丢掉等于让用户以为「这个插件没有数据」，而它其实有一半数据在包外
     this.declarationWarnings = dropped.slice(0, MAX_LISTED_PATHS).map((d) => engineMsg(
@@ -346,7 +471,9 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     ));
     // 自己的声明不参与第三方数据收集：`plugin-data/dsh-config-manager/` 是本插件的台账目录，
     // 把它收进自己的包只会让每次导出都多带一份「上一轮导出的历史」
-    const external = scanned.filter((s) => !s.packages.some((name) => isReservedSelfPackage(name)));
+    const externalRaw = scanned.filter((s) => !s.packages.some((name) => isReservedSelfPackage(name)));
+    // `resolve` 指向的位置先读出来，再参与覆盖/阴影判定（理由见 applyResolve 的注释）
+    const external = await this.applyPosition(ctx, externalRaw);
     const prefix = dshHomePrefixInOsHome(osHomeDirOf(ctx), ctx.homeDir);
     const resolved = resolveDeclaredOverlaps(this.builtin, external, prefix);
     this.declaredMemo = {
@@ -497,17 +624,20 @@ export class PluginDataAdapter extends FileCollectionAdapter {
    * 这种「设成同一个值」的写法不该让区域凭空消失（那会让用户以为「没有数据」）。
    * 解析只做 `~` 展开与分隔符归一（不做 realpath：不读盘、不猜）。
    */
-  private envOverrideOf(ctx: HostContext, area: PluginDataArea): string | null {
+  private envPositionOf(ctx: HostContext, area: PluginDataArea): { name: string; value: string } | null {
     for (const name of area.envOverrides ?? []) {
       const raw = this.env[name];
       if (raw === undefined || raw.trim() === '') continue;
-      const normalized = raw.trim().replace(/\\/g, '/').replace(/\/+$/, '');
-      // 默认位置以该区域的根为基准：osHome = 系统主目录，dshHome = $DSH_HOME
-      const base = (area.root === 'dshHome' ? ctx.homeDir : osHomeDirOf(ctx))
-        .replace(/\\/g, '/').replace(/\/+$/, '');
+      const value = raw.trim();
+      const normalized = value.replace(/\\/g, '/').replace(/\/+$/, '');
+      // 默认位置以该区域的根为基准：osHome = 系统主目录，dshHome = $DSH_HOME，absolute = 路径自身
+      const base = area.root === 'absolute'
+        ? ''
+        : (area.root === 'dshHome' ? ctx.homeDir : osHomeDirOf(ctx)).replace(/\\/g, '/').replace(/\/+$/, '');
       const expanded = normalized.startsWith('~/') ? base + normalized.slice(1) : normalized;
-      const defaultAbs = base + '/' + area.relPath;
-      if (expanded !== defaultAbs) return name;
+      const defaultAbs = base === '' ? area.relPath : base + '/' + area.relPath;
+      // 值等于默认位置 = 作者写了个同值变量，不算「改了位置」，按没设处理
+      if (expanded !== defaultAbs) return { name, value };
     }
     return null;
   }
@@ -586,6 +716,11 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       const { area } = entry;
       const facade = this.facadeOf(ctx, area.root);
       if (facade === undefined) {
+        if (area.root === 'absolute') {
+          // 主目录外的区域：宿主没有对应通道，逐条点名（不是「同一个全局缺失」，不能只报一次）
+          warnings.push(engineMsg('adapter.pluginDataAbsoluteUnsupported', { path: area.relPath }));
+          continue;
+        }
         // 旧宿主没有系统 home 门面：osHome 区域整块不可读（dshHome 走 ctx.fs，不受影响）
         if (!noHomeWarned) {
           warnings.push(engineMsg('adapter.pluginDataNoOsHome'));
@@ -594,10 +729,14 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         continue;
       }
       const rel = area.relPath;
-      const env = this.envOverrideOf(ctx, area);
-      if (env !== null) {
-        warnings.push(engineMsg('adapter.pluginDataEnvOverridden', { path: rel, env }));
-        continue;
+      // 自述声明来源的 env 已经在 applyPosition 里变成「位置」了；只剩内置来源仍走
+      // 「发现被覆盖就跳过」—— 内置区域是已取证来源，跳过比按未知路径收集更保守。
+      if (!entry.source.id.startsWith('declared:')) {
+        const env = this.envPositionOf(ctx, area);
+        if (env !== null) {
+          warnings.push(engineMsg('adapter.pluginDataEnvOverridden', { path: rel, env: env.name }));
+          continue;
+        }
       }
       if (isUnderCacheHole(area.root, rel, holes)) continue;
       // 这条区域本次真正收进了几个文件：required 的判据是「声明了却一个都没收到」
@@ -713,7 +852,11 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     const decoded = splitRootRef(rel);
     if (decoded === null) throw new Error(engineMsg('adapter.pluginDataPathNotAllowed', { path: rel }));
     const facade = this.facadeOf(ctx, decoded.root);
-    if (facade === undefined) throw new Error(engineMsg('adapter.pluginDataNoOsHome'));
+    if (facade === undefined) {
+      throw new Error(decoded.root === 'absolute'
+        ? engineMsg('adapter.pluginDataAbsoluteUnsupported', { path: decoded.rel })
+        : engineMsg('adapter.pluginDataNoOsHome'));
+    }
     return super.readMember({ ...ctx, fs: facade }, decoded.rel, mode, statTimes);
   }
 
@@ -834,7 +977,9 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         const facade = this.facadeOf(target, decoded.root);
         // 旧宿主没有系统 home 门面：osHome 目标一律拒绝并说明（dshHome 走 ctx.fs，不受影响）
         if (facade === undefined) {
-          out.push(fail(engineMsg('adapter.pluginDataNoOsHome')));
+          out.push(fail(decoded.root === 'absolute'
+            ? engineMsg('adapter.pluginDataAbsoluteUnsupported', { path: decoded.rel })
+            : engineMsg('adapter.pluginDataNoOsHome')));
           continue;
         }
         const area = areaOfPath(entries, decoded.root, decoded.rel);
@@ -937,7 +1082,12 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     }
     const facade = this.facadeOf(ctx.target, decoded.root);
     if (facade === undefined) {
-      return { ok: false, message: engineMsg('adapter.pluginDataNoOsHome') };
+      return {
+        ok: false,
+        message: decoded.root === 'absolute'
+          ? engineMsg('adapter.pluginDataAbsoluteUnsupported', { path: decoded.rel })
+          : engineMsg('adapter.pluginDataNoOsHome'),
+      };
     }
     const entries = await this.allowedEntries(ctx.target);
     const sources = await this.allSources(ctx.target);

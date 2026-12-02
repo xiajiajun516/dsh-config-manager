@@ -247,7 +247,7 @@ export interface PluginSourceRef {
 export interface PluginAreaRef {
   section: 'pluginData' | 'pluginAssets';
   /** 区域所在的根（缺省按 osHome）：dshHome 区域的单元 id 必须带 `@$` 前缀，否则树里恒判 absent */
-  root?: 'osHome' | 'dshHome';
+  root?: 'osHome' | 'dshHome' | 'absolute';
   /** home 相对 POSIX 路径 —— 就是该分区单元的 id 后缀（\`pluginData:.mnemon/runtime\` 的末段） */
   relPath: string;
   /** 区域角色：`memory` 是 issue #163 起的记忆类区域（仍归 pluginData，但默认路径只带它） */

@@ -41,6 +41,24 @@ export type PluginDataRole = 'config' | 'memory' | 'assets' | 'cache';
 export type PluginDataBackup = 'take' | 'skip';
 
 /**
+ * `resolve`：让 DSH 去读插件自己的配置文件，用里面某个键的值决定目录位置。
+ *
+ * `from` 相对**主目录**（与 `path` 同一基准），允许 `~` 开头 —— 配置文件通常在区域**之外**
+ * （常见是父目录里的 `config.json`），所以不能按「相对本区域的根」解释，否则会解析成
+ * `<区域>/<配置文件的 home 相对路径>` 这种一定读不到的位置。
+ * 与 `path` 的差别：`path` 里写 `~` 判非法，`from` 只允许 `~` 作为首段（`~/.x/config.json`）。
+ *
+ * 内核只保存声明、**不读文件**：读盘、大小上限、普通文件判定与失败回退都在适配器里做，
+ * registry 保持纯函数（同一条声明在任何机器上解析出的结构相同）。
+ */
+export interface PluginDataResolve {
+  /** 配置文件路径，相对主目录；允许 `~/` 开头 */
+  readonly from: string;
+  /** 配置文件里的顶层键名（不解析嵌套键） */
+  readonly key: string;
+}
+
+/**
  * 区域所在的根：
  *  - osHome：系统主目录（HostContext.osHomeDir / homeFs，现有内置来源都在这里）；
  *  - dshHome：$DSH_HOME（ctx.fs 已 confinement 在此）。
@@ -48,7 +66,15 @@ export type PluginDataBackup = 'take' | 'skip';
  * 必须显式声明、不给缺省值：同一个 relPath 在两个根下是两个完全不同的物理目录
  * （`~/.dsh/bot` 与 `$DSH_HOME/bot`），缺省会让身份与最长前缀匹配同时串根。
  */
-export type PluginDataRoot = 'osHome' | 'dshHome';
+/**
+ * 区域落在哪一套根上。
+ *
+ * `absolute` 只由声明产生（`allowOutsideHome: true` 且 `env`/`resolve` 解析出主目录外的绝对
+ * 路径），内置来源永远是前两种。它的 `relPath` 存的是**规范化的绝对路径**（盘符形态 `D:/x`、
+ * POSIX 形态 `home/other/x` 不带前导 `/`），只由 `normalizeAbsolutePath` 校验 —— 与 home 相对
+ * 路径基准不同，混用会算出两个身份，所以一律经 root 分支处理，不做隐式回退。
+ */
+export type PluginDataRoot = 'osHome' | 'dshHome' | 'absolute';
 
 /** 取证强度（字段必填：未取证的来源不可能被悄悄列出来） */
 export type PluginDataEvidence =
@@ -74,12 +100,26 @@ export interface PluginDataArea {
   /** 声明方给的显示名（package.json 里的字面量，原样呈现：它的语言不可判定）。 */
   readonly label?: string;
   /**
-   * 稳定身份（声明可选）：`[a-z0-9][a-z0-9._-]{0,39}`，同一来源内唯一。
+   * 最终身份（进单元 id）：作者手写的 `id`，或由父派生的 `<父身份>/<相对段>`。
    *
-   * 给了它就进单元 id —— 目录改名不改变勾选状态；不给则回退到 `root + relPath`（改名即换身份）。
+   * 手写时形状 `[a-z0-9][a-z0-9._-]{0,39}`、同一来源内唯一；派生值**可以含 `/`**，
+   * 因此不要拿它过 `normalizeAreaId`。既没手写、也没有父 ⇒ 回退到 `root + relPath`（改名即换身份）。
    * 只用于界面与勾选，**绝不进包、不参与冲突判定**。
    */
   readonly areaId?: string;
+  /** 作者手写的 id（`areaId` 可能是派生值；唯一性与报告只认这个）。 */
+  readonly declaredId?: string;
+  /** 父区域的手写 id；本区域的 `relPath` 已按父相对解析成完整 home 相对路径。 */
+  readonly parentId?: string;
+  /** 让 DSH 读插件自己的配置决定实际位置；解析失败退回 `relPath`。 */
+  readonly resolve?: PluginDataResolve;
+  /**
+   * 允许 `resolve`/`env` 把位置解析到主目录之外（只认严格 `true`；必须同时有最终身份）。
+   *
+   * 用途是「数据确实在另一个盘」（媒体库、外置盘）。没写它时主目录外的解析结果被丢弃 ——
+   * 一条写错的声明不该让备份去读 `C:/Windows` 或别人的主目录。
+   */
+  readonly allowOutsideHome?: boolean;
   /**
    * 是否随包带走（与 `role` 正交）：
    *  - take：收录（缺省；`role === 'cache'` 时缺省 skip）；
@@ -302,6 +342,163 @@ export function normalizeHomeRel(value: unknown): string | null {
   return v;
 }
 
+/**
+ * `resolve.from` 的校验：相对主目录，且只允许 `~` 作为**首段**。
+ *
+ * 与 `normalizeHomeRel` 的差别只有这一处：`path` 里 `~` 一律非法，而配置文件常在主目录下的
+ * 固定位置（`~/.dsh-wallpaper-engine/config.json`），作者会自然写 `~`。
+ * 裸 `~`、中间的 `~` 段仍然拒绝 —— 那不是文件路径。
+ */
+function normalizeResolveFrom(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const v = value.trim().replace(/\\/g, '/');
+  if (v.startsWith('~/')) {
+    const rest = v.slice(2);
+    const norm = normalizeHomeRel(rest);
+    return norm === null || norm !== rest ? null : '~/' + rest;
+  }
+  if (v.includes('~')) return null;
+  const norm = normalizeHomeRel(v);
+  return norm === null || norm !== v ? null : v;
+}
+
+/**
+ * 绝对路径的规范形态：盘符形态保留 `D:`（盘符转大写），POSIX 形态去掉前导 `/`。
+ *
+ * 为什么 POSIX 要去前导 `/`：这个值要进包内 ref（`//home/other/media`），而 ref 的前缀本身
+ * 就是 `//`；留着前导 `/` 会拼出 `///home/other/media`，解码时前缀与路径分不开。存成不带 `/`
+ * 的形态后，`//` + 值恒等于 ref，`areaKey` 与 `encodeRootRef` 也因此天然同形。
+ *
+ * 拒绝：空串、NUL、尾斜杠、`x:` 后没有段、`.git`/`..`/空段/`~` 段（`normalizeHomeRel` 的口径）。
+ */
+function normalizeAbsolutePath(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const v = value.trim().replace(/\\/g, '/');
+  if (v === '' || v.includes('\u0000') || v.endsWith('/')) return null;
+  if (/^[A-Za-z]:\//.test(v)) {
+    const rest = normalizeHomeRel(v.slice(3));
+    return rest === null ? null : v.slice(0, 1).toUpperCase() + ':/' + rest;
+  }
+  if (!v.startsWith('/')) return null;
+  return normalizeHomeRel(v.slice(1));
+}
+
+/**
+ * **存储形态**的绝对路径 → 规范值。与 `normalizeAbsolutePath` 的区别只有一处基准：
+ *
+ * 校验输入时用绝对形态（`/home/x`、`D:/x`），而存进 `relPath` / 包内 ref 的形态是去掉前导
+ * `/` 的 POSIX（`home/x`）或盘符形态 —— 因为 ref 前缀本身就是 `//`，留着前导 `/` 会拼成
+ * `///home/x`。两个函数各管一侧，混用会让同一条路径校验不过或算出两个身份。
+ */
+function normalizeStoredAbsolute(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const v = value.trim().replace(/\\/g, '/');
+  if (v === '' || v.includes('\u0000') || v.endsWith('/')) return null;
+  if (/^[A-Za-z]:\//.test(v)) {
+    const rest = normalizeHomeRel(v.slice(3));
+    return rest === null ? null : v.slice(0, 1).toUpperCase() + ':/' + rest;
+  }
+  if (v.startsWith('/')) return null;
+  return normalizeHomeRel(v);
+}
+
+/** `resolve` 读插件配置文件的字节上限（v2 §4.10：超过就不读，回落到 `path`） */
+export const MAX_RESOLVE_CONFIG_BYTES = 64 * 1024;
+
+/**
+ * 主目录之外绝对路径的禁区（v2 §5.6）。
+ *
+ * 只按**规范化形态**比段，不做 realpath：解析符号链接要读盘，而声明解析必须保持纯函数。
+ * 符号链接绕过由运行时兜底 —— 显示的是解析后的实际路径，且首次授权要用户确认。
+ *
+ * 盘符形态跳过首段（`D:`），所以 `D:/Windows` 与 `D:/Program Files` 都能命中；盘根（`D:/`）
+ * 在 `normalizeAbsolutePath` 阶段已经因为「没有剩余段」被拒，不靠这张表。
+ */
+const FORBIDDEN_ABSOLUTE_SEGMENTS: readonly string[] = [
+  // Windows
+  'windows', 'program files', 'program files (x86)', 'programdata', '$recycle.bin',
+  'system volume information', 'users', 'system32',
+  // POSIX
+  'etc', 'usr', 'var', 'bin', 'sbin', 'boot', 'dev', 'proc', 'sys', 'root', 'home',
+  'lib', 'lib32', 'lib64',
+];
+
+/**
+ * 绝对路径是否落在禁区（或与主目录重叠）。
+ *
+ * `homeAbs` 给定时额外要求「不得等于主目录、不得是主目录的祖先」：绝对路径区域本就只表达
+ * 主目录之外，若解析结果又落回主目录里，说明声明与机器状态矛盾，按禁区处理并报码。
+ */
+export function isForbiddenAbsolutePath(abs: string, homeAbs?: string): boolean {
+  const norm = normalizeAbsolutePath(abs);
+  if (norm === null) return true;
+  const segs = norm.split('/');
+  const rest = /^[A-Za-z]:$/.test(segs[0] ?? '') ? segs.slice(1) : segs;
+  const first = (rest[0] ?? '').toLowerCase();
+  if (first === '') return true;
+  if (FORBIDDEN_ABSOLUTE_SEGMENTS.includes(first)) return true;
+  if (homeAbs !== undefined) {
+    const home = normalizeAbsolutePath(homeAbs);
+    if (home !== null) {
+      const lower = (v: string) => v.toLowerCase();
+      if (lower(norm) === lower(home) || isRelWithin(lower(home), lower(norm))) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * `resolve` 的结果落位（v2 §4.10 / §4.12 / §5.6 的实现口径）。
+ *
+ * 只做纯计算：**不读文件**，配置文件里的值由适配器读好后传进来。`disposition` 三种非
+ * `resolved` 都表示「位置按声明的 `path` 走」，区别只在报告怎么写：
+ *  - `fallback`：值空/缺失/不是合法路径 —— 声明里的 `path` 本来就是默认，属正常回落；
+ *  - `not-allowed`：解析到主目录之外，但该区域没写 `allowOutsideHome: true`；
+ *  - `forbidden`：越界且命中了系统目录/主目录重叠的禁区（v2 §5.6）。
+ *
+ * 主目录内的绝对路径会转成 home 相对（仍走 `osHome` 根）：同一台机器上同一个目录不该因为
+ * 作者写的是绝对路径而多出一个身份，否则 unit id 会随机器变化。
+ */
+export interface ResolvedAreaPosition {
+  readonly root: PluginDataRoot;
+  readonly relPath: string;
+  readonly disposition: 'resolved' | 'fallback' | 'not-allowed' | 'forbidden';
+}
+
+export function resolveAreaPosition(
+  area: PluginDataArea,
+  value: string | null,
+  homeAbs: string,
+): ResolvedAreaPosition {
+  const fallback: ResolvedAreaPosition = { root: area.root, relPath: area.relPath, disposition: 'fallback' };
+  if (value === null) return fallback;
+  const raw = value.trim().replace(/\\/g, '/');
+  if (raw === '') return fallback;
+
+  const asInput = normalizeAbsolutePath(raw);
+  if (asInput === null) {
+    // 相对形态：按主目录解析（与 `path` 同一基准），根仍是 osHome
+    const rel = normalizeHomeRel(raw);
+    return rel === null ? fallback : { root: 'osHome', relPath: rel, disposition: 'resolved' };
+  }
+  /**
+   * 先判「是否落在主目录内」：落在里面就不是越界，不需要 `allowOutsideHome`，也不该产生
+   * 第二种身份。顺序不能颠倒 —— 先判开关会把合法的「主目录内绝对路径」误判成越界。
+   */
+  const homeNorm = normalizeAbsolutePath(homeAbs);
+  if (homeNorm !== null) {
+    const lower = (v: string) => v.toLowerCase();
+    if (lower(asInput) === lower(homeNorm)) return fallback;
+    if (isRelWithin(lower(asInput), lower(homeNorm))) {
+      const rel = normalizeHomeRel(asInput.slice(homeNorm.length + 1));
+      if (rel !== null) return { root: 'osHome', relPath: rel, disposition: 'resolved' };
+    }
+  }
+  if (area.allowOutsideHome !== true) return { ...fallback, disposition: 'not-allowed' };
+  if (isForbiddenAbsolutePath(raw, homeAbs)) return { ...fallback, disposition: 'forbidden' };
+  return { root: 'absolute', relPath: asInput, disposition: 'resolved' };
+}
+
 /** rel 是否等于 base 或落在 base 之下（完整路径段边界，不看字符串前缀） */
 function isRelWithin(rel: string, base: string): boolean {
   return rel === base || rel.startsWith(base + '/');
@@ -315,6 +512,10 @@ function isRelWithin(rel: string, base: string): boolean {
  * 否则同一个物理目录会算出两个身份。非法输入返回 null。
  */
 export function areaKey(root: PluginDataRoot, rel: string): string | null {
+  if (root === 'absolute') {
+    const abs = normalizeStoredAbsolute(rel);
+    return abs === null || abs !== rel ? null : '//' + abs;
+  }
   const norm = normalizeHomeRel(rel);
   if (norm === null || norm !== rel) return null;
   return root === 'dshHome' ? '@$' + norm : norm;
@@ -327,6 +528,10 @@ export function areaKey(root: PluginDataRoot, rel: string): string | null {
  * `<rel>` / `@$/rel`）；两者共用同一份 root 语义，编解码必须互逆。
  */
 export function encodeRootRef(root: PluginDataRoot, rel: string): string | null {
+  if (root === 'absolute') {
+    const abs = normalizeStoredAbsolute(rel);
+    return abs === null || abs !== rel ? null : '//' + abs;
+  }
   const norm = normalizeHomeRel(rel);
   if (norm === null || norm !== rel) return null;
   return root === 'dshHome' ? '@$/' + norm : norm;
@@ -343,6 +548,20 @@ export function encodeRootRef(root: PluginDataRoot, rel: string): string | null 
  */
 export function splitRootRef(ref: unknown): { root: PluginDataRoot; rel: string } | null {
   if (typeof ref !== 'string' || ref === '' || ref.includes('\\')) return null;
+  /**
+   * `//` 是绝对路径的保留前缀（v2 §5.5：`//D:/GameData/media`、`//home/other/media`）。
+   *
+   * 纯增量：此前任何以 `/` 开头的 ref 都被 `normalizeHomeRel` 拒掉，所以 `//` 不会撞上
+   * 今天合法的 osHome 路径；而 `@abs/` 这类「看起来也能用」的前缀会撞 `@abs/x`（今天是合法
+   * 的 home 相对路径）。UNC（`//server/share`）与这个前缀同形，因此无法表达 —— 按不支持处理。
+   */
+  if (ref.startsWith('//')) {
+    const raw = ref.slice(2);
+    if (raw === '') return null;
+    const abs = normalizeStoredAbsolute(raw);
+    if (abs === null || abs !== raw) return null;
+    return { root: 'absolute', rel: abs };
+  }
   if (ref.startsWith('@$/')) {
     const rel = ref.slice(3);
     const norm = normalizeHomeRel(rel);
@@ -488,14 +707,40 @@ export function isExcludedRel(area: PluginDataArea, rel: string): boolean {
   return false;
 }
 
-/** 单段通配：`*` → 任意非 `/` 字符，其余字符按字面量（与路径判据一样区分大小写）。 */
+/**
+ * 通配匹配：`*` 只吃**一个路径段内**的字符，`**` 吃**任意多段**（含零段）。
+ *
+ * 为什么不把 pattern 拼成一条正则：`a/** /b`（去掉空格）要同时命中 `a/b`、`a/x/b`、`a/x/y/b`，
+ * 而正则里没有「零或多段」的原语 —— `.*` 会把 `/` 一起吃掉变成跨层误配，`[^/]*` 又一层都跨不了，
+ * 拼出来的正则要么多收要么少收（后者意味着 `exclude: ["diag/**"]` 只排掉一层）。
+ * 段级动态规划没有这个问题，且 `a**b` 这类写法自然退化成「同一段里两个 `*`」。
+ */
 function globSegmentMatch(pattern: string, value: string): boolean {
-  let re = '^';
-  for (const ch of pattern) {
-    if (ch === '*') re += '[^/]*';
-    else re += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pSegs = pattern.split('/');
+  const vSegs = value.split('/');
+  // dp[j] = 「pattern 已用掉的段」能否匹配 value 的前 j 段
+  let dp: boolean[] = new Array<boolean>(vSegs.length + 1).fill(false);
+  dp[0] = true;
+  for (const seg of pSegs) {
+    const next: boolean[] = new Array<boolean>(vSegs.length + 1).fill(false);
+    if (seg === '**') {
+      // `**` 匹配 0..n 段：只要前面某一处已经可达，从这里往后的每个 j 都可达
+      let reachable = false;
+      for (let j = 0; j <= vSegs.length; j += 1) {
+        reachable = reachable || dp[j] === true;
+        next[j] = reachable;
+      }
+    } else {
+      const re = new RegExp('^' + seg.split('').map((ch) => (ch === '*'
+        ? '[^/]*'
+        : ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('') + '$');
+      for (let j = 1; j <= vSegs.length; j += 1) {
+        next[j] = dp[j - 1] === true && re.test(vSegs[j - 1] as string);
+      }
+    }
+    dp = next;
   }
-  return new RegExp(re + '$').test(value);
+  return dp[vSegs.length] === true;
 }
 
 /** rel 是否属于该区域（文件区域 = 精确相等；目录区域 = 精确相等或前缀） */
@@ -718,9 +963,23 @@ export interface PluginDataDroppedArea {
   /**
    * not-an-object：条目不是对象；reserved-prefix：path 以 dshHome 保留前缀 `@$` 开头；
    * invalid-path：路径形状非法；invalid-id：声明了 id 但形状非法；
-   * duplicate-id：同一来源内 id 重复（保留先出现的）
+   * duplicate-id：同一来源内 id 重复（保留先出现的）；
+   * unknown-parent：`parent` 指向的 id 不存在（或父自己没写 id）；
+   * parent-cycle：`parent` 链成环；parent-not-ancestor：拼出来不在父之下；
+   * parent-is-cache：父区域是缓存（缓存不进包，没有可划分的东西）；
+   * id-required：`allowOutsideHome: true` 却没有最终身份
    */
-  readonly reason: 'not-an-object' | 'reserved-prefix' | 'invalid-path' | 'invalid-id' | 'duplicate-id';
+  readonly reason:
+    | 'not-an-object'
+    | 'reserved-prefix'
+    | 'invalid-path'
+    | 'invalid-id'
+    | 'duplicate-id'
+    | 'unknown-parent'
+    | 'parent-cycle'
+    | 'parent-not-ancestor'
+    | 'parent-is-cache'
+    | 'id-required';
 }
 
 /**
@@ -733,7 +992,11 @@ export interface PluginDataDroppedArea {
 export interface PluginDataDeclaredWarning {
   /** 所在区域的 relPath（定位用，不是原值） */
   readonly path: string;
-  readonly field: 'include' | 'exclude' | 'env';
+  /**
+   * `include`/`exclude`/`env`：单项非法，区域保留、该项丢弃；
+   * `resolve`/`allowOutsideHome`：字段级非法，区域保留、该字段按缺省处理（不生效）
+   */
+  readonly field: 'include' | 'exclude' | 'env' | 'resolve' | 'allowOutsideHome';
   /** 原值，只用于报告（`describeDeclaredPath` 的结果） */
   readonly value: string;
 }
@@ -871,10 +1134,30 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
   if (dsh === null || typeof dsh !== 'object') return empty;
   const raw = (dsh as { dataDirs?: unknown }).dataDirs;
   if (!Array.isArray(raw) || raw.length === 0) return empty;
-  const areas: PluginDataArea[] = [];
+
+  /** 第一遍的结果：形状已校验，但 `path` 还没按父解析 */
+  interface Draft {
+    /** 无 parent 时是最终 home 相对路径；有 parent 时是**相对父**的段 */
+    readonly path: string;
+    readonly role: PluginDataRole;
+    readonly backup: PluginDataBackup;
+    readonly declaredId?: string;
+    readonly parentId?: string;
+    readonly includes: readonly string[];
+    readonly excludes: readonly string[];
+    readonly envOverrides: readonly string[];
+    readonly required: boolean;
+    readonly label?: string;
+    readonly resolve?: PluginDataResolve;
+    readonly allowOutsideHome: boolean;
+  }
+
+  const drafts: Draft[] = [];
   const dropped: PluginDataDroppedArea[] = [];
   const warnings: PluginDataDeclaredWarning[] = [];
-  const usedIds = new Set<string>();
+  /** 手写 id → drafts 下标。派生身份含 `/`，不进这张表 —— 它不能被 `parent` 引用。 */
+  const byId = new Map<string, number>();
+
   for (let index = 0; index < raw.length; index += 1) {
     const item = raw[index];
     if (item === null || typeof item !== 'object') {
@@ -882,8 +1165,9 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
       continue;
     }
     const rec = item as {
-      path?: unknown; role?: unknown; backup?: unknown; id?: unknown;
+      path?: unknown; role?: unknown; backup?: unknown; id?: unknown; parent?: unknown;
       include?: unknown; required?: unknown; env?: unknown; exclude?: unknown; label?: unknown;
+      resolve?: unknown; allowOutsideHome?: unknown;
     };
     // `@$` 是 dshHome 的保留前缀：自述声明一律相对 OS home，出现该前缀说明条目在试探编码空间，
     // 整条丢弃（不剥前缀、不猜根），避免与 dshHome 区域撞同一身份。
@@ -899,32 +1183,145 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
     const role: PluginDataRole =
       rec.role === 'assets' ? 'assets' : rec.role === 'cache' ? 'cache' : 'config';
     const backup: PluginDataBackup = rec.backup === 'skip' ? 'skip' : 'take';
-    const areaId = rec.id === undefined ? null : normalizeAreaId(rec.id);
-    if (rec.id !== undefined && areaId === null) {
+    const declaredId = rec.id === undefined ? null : normalizeAreaId(rec.id);
+    if (rec.id !== undefined && declaredId === null) {
       dropped.push({ path: relPath, reason: 'invalid-id' });
       continue;
     }
-    if (areaId !== null && usedIds.has(areaId)) {
+    if (declaredId !== null && byId.has(declaredId)) {
       dropped.push({ path: relPath, reason: 'duplicate-id' });
       continue;
     }
-    if (areaId !== null) usedIds.add(areaId);
+    // `parent` 只认声明过的**手写** id：派生身份随路径变，拿它当锚会把两处改动绑在一起。
+    let parentId: string | undefined;
+    if (rec.parent !== undefined) {
+      const norm = typeof rec.parent === 'string' ? normalizeAreaId(rec.parent) : null;
+      if (norm === null) {
+        dropped.push({ path: relPath, reason: 'unknown-parent' });
+        continue;
+      }
+      parentId = norm;
+    }
     const includes = collectPatterns(rec.include, 'include', relPath, warnings);
     const envOverrides = collectEnvNames(rec.env, relPath, warnings);
     const excludes = collectPatterns(rec.exclude, 'exclude', relPath, warnings);
-    // 自述声明一律相对 OS home（A 类）；$DSH_HOME 内的声明由 D2a 重叠消解处理，不在这里改 root。
-    const label = normalizeAreaLabel(rec.label);
+    // `resolve` 非法只丢这个字段（区域仍在，退回用 path），不像 path 非法那样整条丢。
+    let resolve: PluginDataResolve | undefined;
+    if (rec.resolve !== undefined) {
+      const from = typeof rec.resolve === 'object' && rec.resolve !== null
+        ? normalizeResolveFrom((rec.resolve as { from?: unknown }).from)
+        : null;
+      const key = typeof rec.resolve === 'object' && rec.resolve !== null
+        ? (rec.resolve as { key?: unknown }).key
+        : undefined;
+      const keyOk = typeof key === 'string' && key.trim() !== '' && key.trim().length <= 64
+        && !/[\u0000-\u001f]/.test(key);
+      if (from !== null && keyOk) resolve = { from, key: (key as string).trim() };
+      else warnings.push({ path: relPath, field: 'resolve', value: describeDeclaredPath(rec.resolve) });
+    }
+    let allowOutsideHome = false;
+    if (rec.allowOutsideHome !== undefined) {
+      if (rec.allowOutsideHome === true) allowOutsideHome = true;
+      else if (rec.allowOutsideHome !== false) {
+        warnings.push({
+          path: relPath,
+          field: 'allowOutsideHome',
+          value: describeDeclaredPath(rec.allowOutsideHome),
+        });
+      }
+    }
+    if (declaredId !== null) byId.set(declaredId, drafts.length);
+    drafts.push({
+      path: relPath,
+      role,
+      backup,
+      ...(declaredId !== null ? { declaredId } : {}),
+      ...(parentId !== undefined ? { parentId } : {}),
+      includes,
+      excludes,
+      envOverrides,
+      required: rec.required === true,
+      ...(normalizeAreaLabel(rec.label) !== undefined
+        ? { label: normalizeAreaLabel(rec.label) as string }
+        : {}),
+      ...(resolve !== undefined ? { resolve } : {}),
+      allowOutsideHome,
+    });
+  }
+
+  type Final =
+    | { readonly relPath: string; readonly areaId?: string }
+    | { readonly reason: 'unknown-parent' | 'parent-cycle' | 'parent-not-ancestor' | 'parent-is-cache' };
+  const memo = new Map<number, Final>();
+
+  /**
+   * 第二遍：沿 `parent` 链求最终路径与身份。
+   *
+   * 必须递归而不是「按数组顺序一遍过」：子可以出现在父之前，父子还可能多级。
+   * 环用调用栈上的集合判（不用深度计数 —— 深度计数要靠上限猜，环是确定的）。
+   */
+  const finalOf = (i: number, stack: ReadonlySet<number>): Final => {
+    const cached = memo.get(i);
+    if (cached !== undefined) return cached;
+    if (stack.has(i)) return { reason: 'parent-cycle' };
+    const d = drafts[i] as Draft;
+    let out: Final;
+    if (d.parentId === undefined) {
+      out = { relPath: d.path, ...(d.declaredId !== undefined ? { areaId: d.declaredId } : {}) };
+    } else {
+      const parentIndex = byId.get(d.parentId);
+      if (parentIndex === undefined) out = { reason: 'unknown-parent' };
+      else if ((drafts[parentIndex] as Draft).role === 'cache') out = { reason: 'parent-is-cache' };
+      else {
+        const parentFinal = finalOf(parentIndex, new Set([...stack, i]));
+        if ('reason' in parentFinal) out = parentFinal;
+        else {
+          const childRel = parentFinal.relPath + '/' + d.path;
+          if (childRel === parentFinal.relPath || !isRelWithin(childRel, parentFinal.relPath)) {
+            out = { reason: 'parent-not-ancestor' };
+          } else {
+            const seg = childRel.slice(parentFinal.relPath.length + 1);
+            const derived = parentFinal.areaId === undefined
+              ? undefined
+              : parentFinal.areaId + '/' + seg;
+            const identity = d.declaredId ?? derived;
+            out = { relPath: childRel, ...(identity !== undefined ? { areaId: identity } : {}) };
+          }
+        }
+      }
+    }
+    memo.set(i, out);
+    return out;
+  };
+
+  const areas: PluginDataArea[] = [];
+  for (let i = 0; i < drafts.length; i += 1) {
+    const d = drafts[i] as Draft;
+    const fin = finalOf(i, new Set<number>());
+    if ('reason' in fin) {
+      dropped.push({ path: d.path, reason: fin.reason });
+      continue;
+    }
+    // 主目录外的位置无法用路径拼出稳定身份（换个盘就换身份），所以必须由作者给 id。
+    if (d.allowOutsideHome && fin.areaId === undefined) {
+      dropped.push({ path: fin.relPath, reason: 'id-required' });
+      continue;
+    }
     areas.push({
       root: 'osHome',
-      relPath,
-      role,
-      ...(backup === 'skip' ? { backup } : {}),
-      ...(areaId !== null ? { areaId } : {}),
-      ...(includes.length > 0 ? { includeRel: includes } : {}),
-      ...(rec.required === true ? { required: true } : {}),
-      ...(label !== undefined ? { label } : {}),
-      ...(envOverrides.length > 0 ? { envOverrides } : {}),
-      ...(excludes.length > 0 ? { excludeRel: excludes } : {}),
+      relPath: fin.relPath,
+      role: d.role,
+      ...(d.backup === 'skip' ? { backup: d.backup } : {}),
+      ...(fin.areaId !== undefined ? { areaId: fin.areaId } : {}),
+      ...(d.declaredId !== undefined ? { declaredId: d.declaredId } : {}),
+      ...(d.parentId !== undefined ? { parentId: d.parentId } : {}),
+      ...(d.resolve !== undefined ? { resolve: d.resolve } : {}),
+      ...(d.allowOutsideHome ? { allowOutsideHome: true } : {}),
+      ...(d.includes.length > 0 ? { includeRel: d.includes } : {}),
+      ...(d.required ? { required: true } : {}),
+      ...(d.label !== undefined ? { label: d.label } : {}),
+      ...(d.envOverrides.length > 0 ? { envOverrides: d.envOverrides } : {}),
+      ...(d.excludes.length > 0 ? { excludeRel: d.excludes } : {}),
     });
   }
   const source: PluginDataSource | null = areas.length === 0

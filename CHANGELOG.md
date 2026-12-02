@@ -32,6 +32,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 - 插件作者现在可以给自己的每个数据目录起名、编号、只挑几个子目录备份、标成「必须有」，导出报告还会提示「这次的声明和上次不一样」（改了目录名也还是同一份数据）。
   Plugin authors can now name each data directory, give it a stable id, back up only chosen subfolders, mark one as required, and the export report will say when a declaration changed since last time (a renamed folder is still the same data).
+- 插件的数据目录声明现在能表达真实的目录结构了：可以声明父目录下的子目录（子目录会从父目录的备份里自动扣掉，同一份文件只归属一个区域）、按插件自己配置文件里的路径找实际位置、用 `**` 一次排除整棵子树；主目录之外的数据目录（另一块盘、外置盘）也能声明，但要显式打开开关，指到系统目录一律不动。
+  A plugin's data-directory declaration can now describe its real layout: child directories under a parent (carved out of the parent's backup, each file belonging to exactly one area), a position read from the plugin's own config file, and `**` to exclude a whole subtree; data outside your home directory (another drive, an external disk) can be declared too, but only with an explicit opt-in, and system directories are never touched.
 
 ### 🔧 变更 · Changed
 
@@ -43,6 +45,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   Plugin data is now classified more accurately: mnemon's skill ledger travels with your backup, the background plugin's wallpapers, videos and fonts count as assets rather than settings, and half-finished upload/download temp files are no longer packed.
 - 「从远端合并到本机」现在**每次都**走同一套分步向导：逐项确认 → 确认 → 执行 → 完成，顶部有步骤条；逐项确认像导入页一样按分区归组、每组可折叠、可一次性「全部保留本机 / 全部用远端」，不再是一条条平铺的计划项清单。这套向导现在是**整页**（和导出/导入同一套外壳），不再挤在深色弹窗里、也不会被限定高度，分区组之间有正常间距，长清单随页面一起滚。每个冲突项只留一行：勾上就是用远端那份、不勾就是保留本机，下面那块「当前 / 备份」正文与两枚单选已经去掉 —— 一处决定不再挂两套控件。
   "Merge from remote" now always runs through the same step-by-step wizard: review items → confirm → apply → done, with a step indicator on top; the review step groups items by section like the import page, each group collapses, and you can settle a whole group at once (keep all local / use all remote) instead of reading a flat list. The wizard is a full page now (same shell as export and import) instead of a dark modal with a capped height, its section groups are properly spaced, and long lists scroll with the page. Each conflicting item is a single row: tick it to take the remote copy, leave it unticked to keep the local one — the current/imported body and the two radios under it are gone, so one decision no longer lives on two sets of controls.
+- 插件声明的环境变量现在用来**决定位置**，不再一律跳过：变量指向哪儿就收哪儿（同一区域既配了变量又在配置文件里留了路径时，以变量为准）；指到主目录之外却没授权时按声明里的路径收，并在报告里点名。
+  An environment variable in a plugin declaration now decides the location instead of skipping the area outright: whatever the variable points at is what gets collected (the variable wins when an area also has a config-file path), and a target outside your home directory without opt-in falls back to the declared path with a note in the report.
 
 ### 🐛 修复 · Fixed
 

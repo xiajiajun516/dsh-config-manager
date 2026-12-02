@@ -15,8 +15,8 @@ import assert from 'node:assert/strict';
 import {
   BUILTIN_PLUGIN_DATA_SOURCES, areaBackup, areaKey, areaOfPath, areaSection, areasForSection,
   cacheHolesOf, claimedDshHomeTopLevels, dshHomePrefixInOsHome, dshHomeRelOfOsHomeRel, encodeRootRef,
-  isExcludedRel, isUnderCacheHole, isWithinAnyPrefix, normalizeHomeRel, parseDeclaredAreas,
-  parseDeclaredDataDirs, relInArea, resolveDeclaredOverlaps, reservedRootSources, sectionOfRole, splitRootRef,
+  isExcludedRel, isForbiddenAbsolutePath, isUnderCacheHole, isWithinAnyPrefix, normalizeHomeRel, parseDeclaredAreas,
+  parseDeclaredDataDirs, relInArea, resolveAreaPosition, resolveDeclaredOverlaps, reservedRootSources, sectionOfRole, splitRootRef,
 } from './plugin-data-registry.ts';
 import type { PluginDataArea, PluginDataSource } from './plugin-data-registry.ts';
 
@@ -587,10 +587,188 @@ test('parseDeclaredAreas：单项告警有上限（一条坏声明不该把报�
   assert.equal(parsed.areas.length, 1, '告警被截断，区域不受影响');
 });
 
+test('parseDeclaredAreas：parent 按父相对解析路径，子身份派生成 <父id>/<相对段>', () => {
+  // 子写在父之前：解析必须按 parent 链求值，不能「按数组顺序一遍过」。
+  const parsed = parseDeclaredAreas('pkg-a', {
+    dsh: {
+      dataDirs: [
+        { path: 'media/assets', parent: 'main', role: 'assets' },
+        { path: '.pkg-a', id: 'main' },
+        { path: 'cache', parent: 'main', role: 'cache', id: 'cache' },
+      ],
+    },
+  });
+  const byPath = new Map(parsed.areas.map((a) => [a.relPath, a]));
+  assert.equal(parsed.dropped.length, 0);
+  assert.equal(byPath.get('.pkg-a')?.areaId, 'main');
+  assert.equal(byPath.get('.pkg-a')?.declaredId, 'main');
+  // 多段相对段照样相对父：拼成完整 home 相对路径
+  assert.equal(byPath.get('.pkg-a/media/assets')?.parentId, 'main');
+  assert.equal(byPath.get('.pkg-a/media/assets')?.areaId, 'main/media/assets');
+  assert.equal(byPath.get('.pkg-a/media/assets')?.declaredId, undefined);
+  // 自己写了 id 就用自己写的
+  assert.equal(byPath.get('.pkg-a/cache')?.areaId, 'cache');
+});
+
+test('parseDeclaredAreas：parent 的四类非法（不存在 / 成环 / 父是缓存 / 不在父内）只丢子条', () => {
+  const parsed = parseDeclaredAreas('pkg-b', {
+    dsh: {
+      dataDirs: [
+        { path: '.pkg-b', id: 'main' },
+        { path: 'x', parent: 'nope' },
+        { path: 'a', id: 'a', parent: 'b' },
+        { path: 'b', id: 'b', parent: 'a' },
+        { path: '.pkg-b/cached', id: 'cached', role: 'cache' },
+        { path: 'sub', parent: 'cached' },
+        { path: '../escape', parent: 'main' },
+      ],
+    },
+  });
+  const reasons = parsed.dropped.map((d) => d.reason);
+  assert.ok(reasons.includes('unknown-parent'));
+  assert.equal(reasons.filter((r) => r === 'parent-cycle').length, 2);
+  assert.ok(reasons.includes('parent-is-cache'));
+  // `../escape` 连 path 校验都过不了（先被 invalid-path 拦下），所以这里不会出现 parent-not-ancestor；
+  // 真正的「不在父内」只能由 normalizeHomeRel 放过的形状触发，见下一条断言。
+  assert.ok(reasons.includes('invalid-path'));
+  // 父与子是同一个路径段时也拦：子路径 = 父路径 + '/' + 段，恒真；这里核「父自己没写 id」
+  assert.deepEqual(
+    parsed.dropped.filter((d) => d.reason === 'unknown-parent').map((d) => d.path),
+    ['x'],
+  );
+  assert.equal(parsed.areas.length, 2, '父与缓存区域本身照常保留');
+});
+
+test('parseDeclaredAreas：resolve 只认 ~ 首段与顶层 key；allowOutsideHome 只认严格 true', () => {
+  const parsed = parseDeclaredAreas('pkg-c', {
+    dsh: {
+      dataDirs: [
+        { path: '.pkg-c', id: 'main', resolve: { from: '~/.pkg-c/config.json', key: 'dataPath' } },
+        { path: '.pkg-c/bad', resolve: { from: '/abs/config.json', key: 'dataPath' } },
+        { path: '.pkg-c/bad-key', resolve: { from: '.pkg-c/config.json', key: '  ' } },
+        { path: '.pkg-c/flag', allowOutsideHome: 'yes' },
+        { path: '.pkg-c/out', id: 'out', allowOutsideHome: true },
+      ],
+    },
+  });
+  const byPath = new Map(parsed.areas.map((a) => [a.relPath, a]));
+  assert.deepEqual(byPath.get('.pkg-c')?.resolve, { from: '~/.pkg-c/config.json', key: 'dataPath' });
+  assert.equal(byPath.get('.pkg-c/bad')?.resolve, undefined, '绝对路径的 from 非法，字段按缺省处理');
+  assert.equal(byPath.get('.pkg-c/bad-key')?.resolve, undefined, '空 key 非法');
+  assert.ok(parsed.warnings.some((w) => w.field === 'resolve' && w.path === '.pkg-c/bad'));
+  assert.ok(parsed.warnings.some((w) => w.field === 'allowOutsideHome' && w.path === '.pkg-c/flag'));
+  assert.equal(byPath.get('.pkg-c/flag')?.allowOutsideHome, undefined, '非布尔的开关按没写处理');
+  assert.equal(byPath.get('.pkg-c/out')?.allowOutsideHome, true);
+});
+
+test('parseDeclaredAreas：allowOutsideHome 却没写 id 的区域整条丢弃（id-required）', () => {
+  const parsed = parseDeclaredAreas('pkg-d', {
+    dsh: {
+      dataDirs: [
+        { path: '.pkg-d', id: 'main' },
+        { path: '.pkg-d/outside', allowOutsideHome: true },
+      ],
+    },
+  });
+  assert.equal(parsed.areas.length, 1);
+  assert.deepEqual(parsed.dropped, [{ path: '.pkg-d/outside', reason: 'id-required' }]);
+});
+
+test('isExcludedRel：** 跨任意层，* 只跨一段（`diag/**` 同时命中 diag 自身）', () => {
+  const area = {
+    root: 'osHome' as const,
+    relPath: '.p',
+    role: 'config' as const,
+    excludeRel: ['diag/**', '*.log'],
+  };
+  assert.equal(isExcludedRel(area, '.p/diag/a/b/c.txt'), true);
+  assert.equal(isExcludedRel(area, '.p/diag/a'), true);
+  assert.equal(isExcludedRel(area, '.p/diag'), true, '`diag/**` 的零段匹配 = 整棵排除');
+  assert.equal(isExcludedRel(area, '.p/x/y/a.log'), true, '无 / 的模式按 basename 比');
+  assert.equal(isExcludedRel(area, '.p/x/y/a.log.z'), false);
+  assert.equal(isExcludedRel(area, '.p/other/diag/a'), false, '** 只从模式起点跨层，不漂移');
+});
+
 test('isWithinAnyPrefix：空清单=全部命中，前缀按整段边界，自身不算命中', () => {
   assert.equal(isWithinAnyPrefix('a/b/c.txt', []), true);
   assert.equal(isWithinAnyPrefix('a/b/c.txt', ['a']), true);
   assert.equal(isWithinAnyPrefix('a/b/c.txt', ['a/b']), true);
   assert.equal(isWithinAnyPrefix('ab/c.txt', ['a']), false, '不是整段前缀就不算');
   assert.equal(isWithinAnyPrefix('a', ['a/b']), false);
+});
+
+test('绝对根：`//` ref 编解码互逆、`areaKey` 与 ref 同形，非法形状不猜根', () => {
+  assert.equal(encodeRootRef('absolute', 'D:/GameData/media'), '//D:/GameData/media');
+  assert.equal(encodeRootRef('absolute', 'home/other/media'), '//home/other/media');
+  assert.deepEqual(splitRootRef('//D:/GameData/media'), { root: 'absolute', rel: 'D:/GameData/media' });
+  assert.deepEqual(splitRootRef('//home/other/media'), { root: 'absolute', rel: 'home/other/media' });
+  assert.equal(areaKey('absolute', 'D:/GameData/media'), '//D:/GameData/media');
+  // 只接受规范化形态：盘符小写、尾斜杠之类一律不接（同一个物理目录不能有两个身份）
+  assert.equal(encodeRootRef('absolute', 'd:/x'), null);
+  assert.equal(encodeRootRef('absolute', 'D:/x/'), null);
+  // 拒绝：空、纯前缀、多余斜杠、盘根无段、点段、尾斜杠
+  assert.equal(splitRootRef('//'), null);
+  assert.equal(splitRootRef('///home/x'), null);
+  assert.equal(splitRootRef('//D:/'), null);
+  assert.equal(splitRootRef('//home/../x'), null);
+  assert.equal(splitRootRef('//home/x/'), null);
+  // 纯增量：单个 `/` 开头在此前就被拒，因此 `//` 不会与今天的合法 home 相对路径撞车
+  assert.equal(splitRootRef('/home/x'), null);
+});
+
+test('主目录外绝对路径的禁区：系统目录与主目录重叠一律拒绝', () => {
+  assert.equal(isForbiddenAbsolutePath('D:/Windows/System32'), true);
+  assert.equal(isForbiddenAbsolutePath('D:/Program Files/app'), true);
+  assert.equal(isForbiddenAbsolutePath('D:/ProgramData/x'), true);
+  assert.equal(isForbiddenAbsolutePath('D:/Users/bob/Pictures'), true);
+  assert.equal(isForbiddenAbsolutePath('/etc/passwd'), true);
+  assert.equal(isForbiddenAbsolutePath('/home/other/media'), true);
+  assert.equal(isForbiddenAbsolutePath('/usr/local/bin'), true);
+  // 普通数据盘与用户自选目录放行
+  assert.equal(isForbiddenAbsolutePath('D:/GameData/media'), false);
+  assert.equal(isForbiddenAbsolutePath('E:/SteamLibrary/steamapps'), false);
+  // 与主目录重叠：等于或作为祖先时拒绝（同盘才可能重叠）
+  assert.equal(isForbiddenAbsolutePath('D:/Data', 'D:/Data'), true);
+  assert.equal(isForbiddenAbsolutePath('D:/Data', 'D:/Data/sub'), true);
+  assert.equal(isForbiddenAbsolutePath('D:/Other', 'D:/Data'), false);
+  // 非法形态（不是绝对路径）一律视为禁区
+  assert.equal(isForbiddenAbsolutePath('Data/media'), true);
+});
+
+test('`resolve` 落位：相对走主目录、主目录内绝对转 home 相对、越界要开关并过禁区', () => {
+  const HOME = 'D:/Users/me';
+  const areaWith = (dataDirs: unknown[]): PluginDataArea => {
+    const parsed = parseDeclaredAreas('pkg', { name: 'pkg', dsh: { dataDirs } });
+    assert.equal(parsed.dropped.length, 0, '样例声明本身必须合法');
+    return parsed.areas[0]!;
+  };
+  const relative = areaWith([
+    { path: 'cache-fallback', id: 'c', resolve: { from: 'cfg/config.json', key: 'cacheDir' } },
+  ]);
+  // 相对值：按主目录解析，根仍是 osHome
+  assert.deepEqual(resolveAreaPosition(relative, 'cache', HOME), {
+    root: 'osHome', relPath: 'cache', disposition: 'resolved',
+  });
+  // 主目录内的绝对路径：转成 home 相对，不产生第二种身份（也不需要 allowOutsideHome）
+  assert.deepEqual(resolveAreaPosition(relative, 'D:/Users/me/.we/media', HOME), {
+    root: 'osHome', relPath: '.we/media', disposition: 'resolved',
+  });
+  // 主目录外但没写开关：位置回落到声明的 path
+  assert.deepEqual(resolveAreaPosition(relative, 'D:/GameData/media', HOME), {
+    root: 'osHome', relPath: 'cache-fallback', disposition: 'not-allowed',
+  });
+  const outside = areaWith([
+    { path: 'cache-fallback', id: 'c', allowOutsideHome: true, resolve: { from: 'cfg/config.json', key: 'cacheDir' } },
+  ]);
+  assert.deepEqual(resolveAreaPosition(outside, 'D:/GameData/media', HOME), {
+    root: 'absolute', relPath: 'D:/GameData/media', disposition: 'resolved',
+  });
+  // 禁区优先于开关
+  assert.deepEqual(resolveAreaPosition(outside, 'D:/Windows/System32', HOME), {
+    root: 'osHome', relPath: 'cache-fallback', disposition: 'forbidden',
+  });
+  // 空值与非法值都属正常回落
+  assert.equal(resolveAreaPosition(relative, '', HOME).disposition, 'fallback');
+  assert.equal(resolveAreaPosition(relative, '../escape', HOME).disposition, 'fallback');
+  assert.equal(resolveAreaPosition(relative, null, HOME).disposition, 'fallback');
 });
