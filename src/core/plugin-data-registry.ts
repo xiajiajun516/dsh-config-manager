@@ -866,8 +866,9 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
 /**
  * 旧契约薄包装：形状不认识或**任一区域非法** → 整条 null（parseDeclaredDataDirs 的历史语义）。
  *
- * src/adapters/plugins.ts 仍在用这条签名；新代码应改用 parseDeclaredAreas 拿到逐区域
- * 明细。这里只做转调，不复制解析逻辑，避免两套语义分叉。
+ * 收集侧已改用 scanDeclaredDataSources 的逐区域口径，本函数现在只有测试在用（钉住历史
+ * 语义），新代码应改用 parseDeclaredAreas 拿到逐区域明细。这里只做转调，不复制解析逻辑，
+ * 避免两套语义分叉。
  */
 export function parseDeclaredDataDirs(packageName: string, manifest: unknown): PluginDataSource | null {
   const parsed = parseDeclaredAreas(packageName, manifest);
