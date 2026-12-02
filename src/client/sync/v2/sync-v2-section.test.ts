@@ -109,7 +109,7 @@ test('section-08：三张卡的顺序固定，且各拿自己的答案（直传�
   for (const [i, pos] of positions.entries()) assert.ok(pos >= 0, `${order[i]} 未渲染为 JSX`)
   assert.ok(positions[0]! < positions[1]!, '任务进度必须在概览之前')
   assert.ok(positions[1]! < positions[2]!, '概览必须在设备之前')
-  assert.match(section, /<SyncV2TaskProgress result=\{tasks\}/)
+  assert.match(section, /<SyncV2TaskProgress\s+result=\{tasks\}/)
   assert.match(section, /result=\{dashboard\}/)
   assert.match(section, /result=\{devices\}/)
 })

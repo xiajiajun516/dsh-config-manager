@@ -36,10 +36,11 @@ import type { SectionId } from '../../schema/types.ts';
 // 风险等级只在类型位置出现（type-only ⇒ 打包时擦除，不会把注册表实现带进浏览器产物）
 import type { SectionRiskTier } from '../../schema/section-registry.ts';
 import type { ConsultReport } from '../../core/migration-consult.ts';
-import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, type JsonAnswer, type RequestOptions } from '../common/http.ts';
+import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/http.ts';
 import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/routes.ts';
 import type { SyncV2Result } from '../../ui/sync-v2/availability.ts';
 import type { SyncV2DashboardView, SyncV2DevicesView, SyncV2TaskRow } from '../../ui/sync-v2/read-models.ts';
+import type { SyncV2TaskAction } from '../../ui/sync-v2/task-actions.ts';
 import type { ExportPreviewResponse } from '../api.ts';
 import type { UiT } from '../../ui/i18n.ts';
 import { repoCreateBody } from '../../ui/sync-repository-picker.ts';
@@ -1044,6 +1045,27 @@ export class SyncApi {
   async getSyncV2Devices(): Promise<SyncV2Result<SyncV2DevicesView>> {
     return syncV2Answer<SyncV2DevicesView>(
       await getJsonAnswer<unknown>(SYNC_V2_API.devices, this.t, SYNC_OPTS),
+      this.t,
+    );
+  }
+
+  /**
+   * Sync 2.0：单个任务的写动作（取消 / 暂停 / 恢复）。
+   *
+   * 走 `POST /sync/v2/tasks`（与列表 GET **同一条 path**，宿主在 handler 内按 method 分发），
+   * 体形状 `{ action, id }` 与 `src/routes/sync-v2.ts` 的 POST 分支逐字一致。
+   *
+   * 拒绝也是数据面答案，所以用 `postJsonAnswer` 而不是 `postJson`：
+   * - 任务不存在 → 404 `not-found`；
+   * - 队列状态不允许（例如对 `running` 任务暂停）→ 503 `state-unreadable`，`detail` 带队列错误码。
+   * 两种都原样交回调用方按 `reason` 说人话，**不**包装成 `{ok:true}`，也不抛成整页红条。
+   */
+  async postSyncV2TaskAction(
+    action: SyncV2TaskAction,
+    id: string,
+  ): Promise<SyncV2Result<{ id: string; action: SyncV2TaskAction }>> {
+    return syncV2Answer<{ id: string; action: SyncV2TaskAction }>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.tasks, { action, id }, this.t, SYNC_OPTS),
       this.t,
     );
   }

@@ -259,6 +259,27 @@ export function getJsonAnswer<T>(path: string, t: UiT, opts?: RequestOptions): P
   return runAnswer<T>(path, {}, t, opts);
 }
 
+/**
+ * POST + 保留状态码的 JSON 解析（非 2xx 不抛错）。
+ *
+ * 写动作的「被拒绝」本身就是数据面答案：`tasks` 的 POST 在任务不存在回 404、状态不允许回 503，
+ * 两者体里都带 `reason`；用 `postJson` 会把它压成 `ConfigManagerApiError('HTTP 503')`，
+ * 原因码当场丢失。形状校验仍由调用方（`SyncApi.syncV2Answer`）做 —— 陌生 JSON 不许冒充「读不出」。
+ */
+export function postJsonAnswer<T>(
+  path: string,
+  body: unknown,
+  t: UiT,
+  opts?: RequestOptions,
+): Promise<JsonAnswer<T>> {
+  return runAnswer<T>(
+    path,
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
+    t,
+    opts,
+  );
+}
+
 /** 流式响应句柄（下载 / 附件导出；headers 阶段超时 + 正文阶段空闲超时）。 */
 export interface StreamHandle {
   /** 原始响应（调用方自行读取正文）。 */

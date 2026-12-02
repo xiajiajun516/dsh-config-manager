@@ -19,11 +19,13 @@ import type { TranslateNS } from '../../client-types.ts'
 import { Badge, Button, Card, Empty } from '../../common/ui.tsx'
 import css from '../../config-manager.module.css'
 import { SyncV2UnavailableNote } from './SyncV2UnavailableNote.tsx'
-import { COUNTDOWN_LABEL_KEYS, STATE_LABEL_KEYS, phaseLabelKey, phaseTone } from './v2-labels.ts'
+import { ACTION_LABEL_KEYS, COUNTDOWN_LABEL_KEYS, STATE_LABEL_KEYS, phaseLabelKey, phaseTone } from './v2-labels.ts'
 import type { SyncV2Result } from '../../../ui/sync-v2/availability.ts'
 import type { SyncV2TaskRow } from '../../../ui/sync-v2/read-models.ts'
 import type { SyncV2Countdown, SyncV2TaskProgressRow } from '../../../ui/sync-v2/progress-view.ts'
 import { projectTaskProgressRows, summarizeProgress } from '../../../ui/sync-v2/progress-view.ts'
+import { projectActionVisibility, visibleActions } from '../../../ui/sync-v2/task-actions.ts'
+import type { SyncV2TaskAction } from '../../../ui/sync-v2/task-actions.ts'
 
 export interface SyncV2TaskProgressProps {
   /** 数据面答案（任务行）。行内已由 `read-models.ts` 做了白名单投影与确定性排序。 */
@@ -31,10 +33,11 @@ export interface SyncV2TaskProgressProps {
   t: TranslateNS<'config-manager-sync'>
   /** 「现在」的 ISO 时刻，只用于重试倒计时；缺省取当前时间。 */
   now?: string
-  /** 取消 / 暂停 / 恢复：由装配层绑定到 `POST /sync/v2/tasks`；给了才渲染按钮。 */
-  onCancel?: (taskId: string) => void
-  onPause?: (taskId: string) => void
-  onResume?: (taskId: string) => void
+  /**
+   * 写动作（取消 / 暂停 / 恢复）：由装配层绑定到 `POST /sync/v2/tasks`。
+   * 不给就**一个按钮都不渲染** —— 不是禁用态（灰按钮排一排等于承诺了做不到的事）。
+   */
+  onAction?: (action: SyncV2TaskAction, taskId: string) => void
 }
 
 /** 阶段文字：阶段未知（老引擎 / 未来引擎）时退回队列状态，绝不打裸枚举。 */
@@ -80,9 +83,7 @@ export function SyncV2TaskProgress({
   result,
   t,
   now,
-  onCancel,
-  onPause,
-  onResume,
+  onAction,
 }: SyncV2TaskProgressProps) {
   const nowIso = now ?? new Date().toISOString()
   const rows = result.available ? projectTaskProgressRows(result.data, nowIso) : []
@@ -121,15 +122,23 @@ export function SyncV2TaskProgress({
                     <span className={css.v2ErrorText} title={row.error.kind}>{row.error.message}</span>
                   )}
                   <div className={css.v2TaskActions}>
-                    {row.canCancel && onCancel !== undefined ? (
-                      <Button variant="ghost" size="sm" onClick={() => onCancel(row.taskId)}>{t('v2.task.cancel')}</Button>
-                    ) : null}
-                    {row.canPause && onPause !== undefined ? (
-                      <Button variant="ghost" size="sm" onClick={() => onPause(row.taskId)}>{t('v2.task.pause')}</Button>
-                    ) : null}
-                    {row.canResume && onResume !== undefined ? (
-                      <Button variant="ghost" size="sm" onClick={() => onResume(row.taskId)}>{t('v2.task.resume')}</Button>
-                    ) : null}
+                    {onAction === undefined
+                      ? null
+                      : visibleActions(
+                          // 「暂停中」只有数据面能给：队列用 `state:'queued'` + `pausedAt` 表达，
+                          // 行里目前唯一可见的信号是 `canResume`。它一旦为真就只出「继续」。
+                          projectActionVisibility({ state: row.state, paused: row.canResume }),
+                        ).map((action) => (
+                          <Button
+                            key={action}
+                            // 取消不可逆（已写快照不回滚）⇒ danger；暂停/继续可撤销 ⇒ ghost。
+                            variant={action === 'cancel' ? 'danger' : 'ghost'}
+                            size="sm"
+                            onClick={() => { onAction(action, row.taskId) }}
+                          >
+                            {t(ACTION_LABEL_KEYS[action])}
+                          </Button>
+                        ))}
                   </div>
                 </li>
               )

@@ -3,17 +3,22 @@
  *
  * 为什么需要它：视图组件本身只接收数据面答案、不请求（结构性测试钉住这一点），
  * 于是「谁去取数、什么时候取、收起时取不取」必须有一个明确的持有者 —— 就是这个组件。
- * 它同时是这一片里唯一允许自持状态的文件：`open` / `loaded` / `refreshing` / 三份答案。
+ * 它同时是这一片里唯一允许自持状态的文件：`open` / `loaded` / `refreshing` / 三份答案，
+ * 以及写动作的三个瞬态（待确认动作 / 动作失败原因）。
  *
- * 三条硬规则（来自队长裁决与 AGENTS.md）：
+ * 四条硬规则（来自队长裁决与 AGENTS.md）：
  *
  * 1. **默认收起，收起态零请求。** 今天 6/10 条端点回「读不出」（缺数据源），摊开会是一屏读不出，
- *    用户会以为同步坏了。所以取数只发生在「展开」与「手动刷新」两个时刻，没有任何轮询。
+ *    用户会以为同步坏了。所以取数只发生在「展开」「手动刷新」「一次写动作成功后」三个时刻，
+ *    没有任何轮询。
  * 2. **不做任何算术。** 百分比只在 `ui/sync-v2/progress-view.ts` 由引擎给的 `ratio` 算出；
  *    这里连 `0` 兜底都不写 —— 读不出就交给 `SyncV2UnavailableNote` 说读不出，绝不用 0 填满。
- * 3. **请求一律经由 `SyncApi`**（`getSyncV2Tasks/Dashboard/Devices`），本文件不出现 `fetch(`。
- *    网络/超时/端点缺失这类**没拿到数据面答案**的情况，落成 `state-unreadable + request-failed`，
- *    与路由给出的「读不出」同一档，不把传输失败升级成整页红条。
+ * 3. **请求一律经由 `SyncApi`**（`getSyncV2Tasks/Dashboard/Devices`、`postSyncV2TaskAction`），
+ *    本文件不出现 `fetch(`。网络/超时/端点缺失这类**没拿到数据面答案**的情况，落成
+ *    `state-unreadable + request-failed`，与路由给出的「读不出」同一档。
+ * 4. **写动作先过确认门**：`ConfirmDialog`（仓库唯一确认原语，初始焦点在取消按钮）。
+ *    确认后发 `POST /sync/v2/tasks`；成功只刷新 `tasks` 一张卡（动作改的是队列，
+ *    概览计数与设备表不跟着动），失败把原因码原样显示在任务卡下面，不静默、不假装成功。
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -21,13 +26,16 @@ import type { TranslateNS } from '../../client-types.ts'
 import type { SyncApi } from '../sync-api.ts'
 import { Collapse } from '../../common/Motion.tsx'
 import { ExpandChevron } from '../../common/Icon.tsx'
+import { ConfirmDialog } from '../../common/ConfirmDialog.tsx'
 import { Spinner } from '../../common/ui.tsx'
 import css from '../../config-manager.module.css'
 import { SyncV2Dashboard } from './SyncV2Dashboard.tsx'
 import { SyncV2Devices } from './SyncV2Devices.tsx'
 import { SyncV2TaskProgress } from './SyncV2TaskProgress.tsx'
-import type { SyncV2Result } from '../../../ui/sync-v2/availability.ts'
+import { ACTION_CONFIRM_KEYS, unavailableReasonKey } from './v2-labels.ts'
+import type { SyncV2Result, SyncV2Unavailable } from '../../../ui/sync-v2/availability.ts'
 import type { SyncV2DashboardView, SyncV2DevicesView, SyncV2TaskRow } from '../../../ui/sync-v2/read-models.ts'
+import type { SyncV2TaskAction } from '../../../ui/sync-v2/task-actions.ts'
 
 export interface SyncV2SectionProps {
   /** 同步族的类型化 api（`SyncApi` 实例，由 `SyncPanel` 传入；本组件不 new、不 fetch）。 */
@@ -46,12 +54,18 @@ const BODY_ID = 'sync-v2-section-body'
  */
 const REQUEST_FAILED: SyncV2Result<never> = { available: false, reason: 'state-unreadable', detail: 'request-failed' }
 
+/** 等待确认的写动作。 */
+interface PendingAction {
+  readonly action: SyncV2TaskAction
+  readonly taskId: string
+}
+
 /** 单条请求的兜底：成功取答案，失败取 `REQUEST_FAILED`（绝不留 `null` 假装「还没有」）。 */
 function settle<R>(settled: PromiseSettledResult<SyncV2Result<R>>): SyncV2Result<R> {
   return settled.status === 'fulfilled' ? settled.value : REQUEST_FAILED
 }
 
-/** Sync 2.0 实验区块：折叠容器 + 一次取数的装配。 */
+/** Sync 2.0 实验区块：折叠容器 + 取数 + 写动作的装配。 */
 export function SyncV2Section({ api, t }: SyncV2SectionProps) {
   /** 折叠态：缺省收起（页面打开时零请求）。 */
   const [open, setOpen] = useState(false)
@@ -64,6 +78,10 @@ export function SyncV2Section({ api, t }: SyncV2SectionProps) {
   const [devices, setDevices] = useState<SyncV2Result<SyncV2DevicesView> | null>(null)
   /** 取数那一刻的「现在」（ISO）：时间说明以它为基准，随取数刷新，不自行走动。 */
   const [stampedAt, setStampedAt] = useState<string | null>(null)
+  /** 已点击、等确认的写动作（null = 不弹确认框）。 */
+  const [pending, setPending] = useState<PendingAction | null>(null)
+  /** 上一次写动作的失败原因（原因码 + ASCII 机器碎片），成功后清空。 */
+  const [actionError, setActionError] = useState<SyncV2Unavailable | null>(null)
 
   /** 卸载标记：await 回来后若已卸载就不再落状态（React 会对已卸载组件报警）。 */
   const alive = useRef(true)
@@ -92,6 +110,22 @@ export function SyncV2Section({ api, t }: SyncV2SectionProps) {
     setRefreshing(false)
   }
 
+  /**
+   * 只刷任务这一张卡。
+   *
+   * 写动作改的是队列（取消/暂停/恢复），概览五计数与设备表不因它变化 ——
+   * 顺手重取那两张会制造「刚发生的事改动了设备」的错觉，也会白跑两条缺数据源的端点。
+   */
+  const refreshTasks = async (): Promise<void> => {
+    const answer = await api.getSyncV2Tasks().then(
+      (value) => value,
+      () => REQUEST_FAILED as SyncV2Result<SyncV2TaskRow[]>,
+    )
+    if (!alive.current) return
+    setTasks(answer)
+    setStampedAt(new Date().toISOString())
+  }
+
   /* 仅「已展开且还没取过」时取一次：收起态与二次展开都不发请求（零轮询）。 */
   useEffect(() => {
     if (!open || loaded) return
@@ -100,6 +134,34 @@ export function SyncV2Section({ api, t }: SyncV2SectionProps) {
   }, [open, loaded])
 
   const toggle = (): void => { setOpen((prev) => !prev) }
+
+  /** 点按钮：先摆确认框（此刻不发请求）。 */
+  const askAction = (action: SyncV2TaskAction, taskId: string): void => {
+    setActionError(null)
+    setPending({ action, taskId })
+  }
+
+  /**
+   * 确认后发请求。
+   *
+   * 拒绝（404 `not-found` / 503 `state-unreadable`）与传输失败都落进 `actionError`，
+   * 由任务卡下面那行如实说出原因码 —— 不吞、不改判成成功。
+   */
+  const confirmAction = async (): Promise<void> => {
+    if (pending === null) return
+    const { action, taskId } = pending
+    const answer = await api.postSyncV2TaskAction(action, taskId).then(
+      (value) => value,
+      () => REQUEST_FAILED as SyncV2Result<{ id: string; action: SyncV2TaskAction }>,
+    )
+    if (!alive.current) return
+    setPending(null)
+    if (!answer.available) {
+      setActionError(answer)
+      return
+    }
+    await refreshTasks()
+  }
 
   return (
     <div className={css.v2Card}>
@@ -125,7 +187,18 @@ export function SyncV2Section({ api, t }: SyncV2SectionProps) {
         ) : (
           <>
             {/* 顺序固定：任务进度（真实数据，主位）→ 概览 → 设备。每张卡各自按 result.available 如实渲染。 */}
-            <SyncV2TaskProgress result={tasks} t={t} now={stampedAt === null ? undefined : stampedAt} />
+            <SyncV2TaskProgress
+              result={tasks}
+              t={t}
+              now={stampedAt === null ? undefined : stampedAt}
+              onAction={askAction}
+            />
+            {actionError === null ? null : (
+              <div className={css.v2ErrorText}>
+                {t('v2.task.failed')} - {t(unavailableReasonKey(actionError.reason))}
+                {actionError.detail === undefined ? '' : ` (${actionError.detail})`}
+              </div>
+            )}
             <SyncV2Dashboard
               result={dashboard}
               t={t}
@@ -136,6 +209,19 @@ export function SyncV2Section({ api, t }: SyncV2SectionProps) {
           </>
         )}
       </Collapse>
+      {pending === null ? null : (
+        <ConfirmDialog
+          open
+          title={t(ACTION_CONFIRM_KEYS[pending.action].title)}
+          message={t(ACTION_CONFIRM_KEYS[pending.action].body)}
+          confirmLabel={t('v2.task.confirm')}
+          cancelLabel={t('common.cancel')}
+          closeLabel={t('common.close')}
+          danger={pending.action === 'cancel'}
+          onConfirm={confirmAction}
+          onCancel={() => { setPending(null) }}
+        />
+      )}
     </div>
   )
 }

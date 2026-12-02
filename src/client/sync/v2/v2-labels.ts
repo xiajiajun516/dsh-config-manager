@@ -13,6 +13,7 @@
 
 import type { SyncPhase, SyncTask } from '../../../sync/v2/contracts.ts'
 import type { SyncV2UnavailableReason } from '../../../ui/sync-v2/availability.ts'
+import type { SyncV2TaskAction } from '../../../ui/sync-v2/task-actions.ts'
 import type { SyncKey } from '../sync-locales.ts'
 
 /** 四态语义（与 `Badge` 的 `BadgeKind` 同形）。 */
@@ -132,4 +133,30 @@ export const COUNTDOWN_LABEL_KEYS: Readonly<Record<'due' | 'seconds' | 'minutes'
   seconds: 'v2.retry.seconds',
   minutes: 'v2.retry.minutes',
   invalid: 'v2.retry.invalid',
+}
+
+/* -------------------------------------------------------------- 写动作 */
+
+/**
+ * 三个写动作 → 按钮文案键。与 `POST /sync/v2/tasks` 的 `action` 一一对应，
+ * `Record<SyncV2TaskAction, …>` 保证「队列新增一个动作、界面忘了给字」会编译失败。
+ */
+export const ACTION_LABEL_KEYS: Readonly<Record<SyncV2TaskAction, SyncKey>> = {
+  cancel: 'v2.task.cancel',
+  pause: 'v2.task.pause',
+  resume: 'v2.task.resume',
+}
+
+/**
+ * 写动作的确认文案（标题 + 后果说明）。
+ *
+ * 后果必须说清「会发生什么、不会发生什么」：取消不会回滚已写快照、暂停会让队列不再领取、
+ * 继续只是回到队列而不是立刻执行。确认框里说含糊话，等于没有门。
+ */
+export const ACTION_CONFIRM_KEYS: Readonly<
+  Record<SyncV2TaskAction, { readonly title: SyncKey; readonly body: SyncKey }>
+> = {
+  cancel: { title: 'v2.task.cancel.title', body: 'v2.task.cancel.body' },
+  pause: { title: 'v2.task.pause.title', body: 'v2.task.pause.body' },
+  resume: { title: 'v2.task.resume.title', body: 'v2.task.resume.body' },
 }

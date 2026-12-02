@@ -389,3 +389,53 @@
 1. **真机视觉**：本机没有 564×720 画布截图，折叠区在窄画布下的实际观感未验（样式全部复用既有类，未新增选择器）。
 2. **取消 / 暂停 / 恢复按钮不渲染**：本轮只加了三个读方法，没有 `POST /sync/v2/tasks` 的写入面，`SyncV2TaskProgress` 的 `onCancel/onPause/onResume` 因此不传 —— 按钮不出现，不是禁用态。
 3. **`user-visible` 改动未写 `CHANGELOG.md`**：该文件在我的永久禁区（属队长）。
+
+## 10 第三棒：写操作按钮（取消 / 暂停 / 恢复，WS-F，2026-12-03）
+
+### 10.1 宿主侧（只读引用，未改）
+
+| 事实 | 位置 |
+|---|---|
+| `GET` + `POST` 同一条 path，handler 内按 `req.method` 分发 | `src/routes/sync-v2.ts:356`（`methods: ['GET','POST']`）、`:386-407`（POST 分支） |
+| POST 体 `{ action: 'cancel' \| 'pause' \| 'resume', id }`，先过 `withMutationGate('sync-v2-task-action')` | `src/routes/sync-v2.ts:388-407` |
+| 端口方法 `cancelTask(id)` / `setPaused(id, paused)` | `src/sync/v2/engine/port.ts`（`SyncV2EnginePort`） |
+| 成功应答 = `SyncV2Result<{ id, action }>`（**不是** `{ok:true}`） | `src/routes/sync-v2.ts:398-406` 的 `runDataPlane<{ id, action }>` |
+
+### 10.2 可见性矩阵（`src/ui/sync-v2/task-actions.ts`）
+
+| 队列状态 | 取消 | 暂停 | 恢复 |
+|---|---|---|---|
+| `queued` 未暂停 | ✔ | ✔ | — |
+| `queued` 已暂停 | ✔ | — | ✔ |
+| `running`（含已暂停的 running） | ✔ | — | — |
+| `succeeded` / `failed` / `cancelled` / `dead` | — | — | — |
+
+判据：`projectActionVisibility({ state, paused })`；`visibleActions()` 固定顺序 cancel → pause → resume。终态零按钮、`pause` 与 `resume` 不同时出现，由 `task-actions.test.ts` 的 12 格矩阵穷举钉住。
+
+**为什么不用行上的 `canPause` / `canResume`**：`read-models.ts:142-144` 的 `canPause` 是 `queued || running`（比队列宽 —— 队列只对 `queued` 放开），`canResume` 依赖 `phase === 'paused'`（契约 `SyncTask.state` 是冻结六值、无 `paused`）。照抄会渲染出必然失败或被引擎拒绝的按钮，所以可见性改由矩阵决定。
+
+### 10.3 确认门与刷新范围
+
+- 点按钮 → `askAction(action, taskId)` 只摆 `ConfirmDialog`（仓库唯一确认原语，初始焦点在取消按钮），**不发请求**；确认后才 `POST`，全文只有一处发出点（`sync-v2-actions.test.ts` act-05 钉住）。
+- 取消用 `danger`，暂停/恢复用 `ghost`（危险操作不用 primary）。
+- 成功只重取 `tasks` 一张卡（动作改的是队列，概览计数与设备表不跟着动）；失败把原因码渲染在任务卡下方（`v2.task.failed - <原因>`），不静默、不改判成功。
+- 不可操作就不渲染按钮，**没有 `disabled`**：灰按钮是对「本来能点」的承诺。
+
+### 10.4 实测
+
+| 命令 | 结果 |
+|---|---|
+| `npm run typecheck` | **EXIT=0**，`grep -c "error TS"` = **0** |
+| `node --test src/client/sync/v2/*.test.ts` | **37 pass / 0 fail**（含新增 act-01…09 与 section-08 多行 JSX 修正） |
+| `node --test src/ui/sync-v2/*.test.ts` | **47 pass / 0 fail**（含 task-actions 的 6 条矩阵用例） |
+| `npm run build`（TEMP/TMP → `.tmp/buildtmp`） | **EXIT=0**，`lib/client.d.ts 500.46 kB` |
+| `node --test src/client/bundle-selfcontained.test.ts`（build 后单独跑） | **1 pass** |
+| `node --test tests/i18n-hardcoded-guard.test.ts` | **EXIT=0**，`scope=ALL files=683 hits=0 allowlisted=134`（新增 10 个键双侧入字典，白名单一条未加） |
+| `node --test tests/file-size-ratchet.test.ts` | **3 pass**（`src/index.ts` 3794 ≤ 3796） |
+| `node --test src/client/common/client-route-parity.test.ts` | **6 pass**（POST 与 GET 同 path，未新增常量） |
+
+### 10.5 未验证 / 上报缺口
+
+1. **`pausedAt` 在客户端不可观测**（本轮硬缺口）：队长要求「恢复：仅 `pausedAt` 存在」，但 `SyncTask` 契约无该字段、`read-models.projectTaskRow` 不投影它，且队列暂停时 `phase` 保持原值（实测 `phase: 'scanning'` 而非 `'paused'`）。组件因此传 `paused: row.canResume`，其恒 `false` ⇒ 暂停过的任务仍显示「暂停」、永不显示「恢复」。数据面修法一行：`SyncV2TaskRow` 加 `paused: boolean`（`pausedAt !== undefined`）。该文件不属我作用域，已上报。
+2. **真机交互未验**：确认框出现、POST 往返、失败原因码在画布上的实际呈现需要宿主环境；本节只证明源码形状与判据。
+3. **CHANGELOG**：写操作按钮属用户可见改动，`CHANGELOG.md` 在永久禁区，由队长收口。

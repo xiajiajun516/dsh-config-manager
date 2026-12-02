@@ -10,6 +10,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  ACTION_CONFIRM_KEYS,
+  ACTION_LABEL_KEYS,
   COUNTDOWN_LABEL_KEYS,
   ELAPSED_LABEL_KEYS,
   PHASE_LABEL_KEYS,
@@ -80,4 +82,23 @@ test('phaseTone：部分完成是 warn（R-08 一等终态，画成绿色等于�
 test('phaseTone 的取值只有四态（多出第五种颜色就意味着多出一套语义）', () => {
   const tones = new Set(Object.keys(PHASE_LABEL_KEYS).map((phase) => phaseTone(phase as keyof typeof PHASE_LABEL_KEYS)))
   assert.deepEqual([...tones].sort(), ['error', 'info', 'ok', 'warn'])
+})
+
+test('三个写动作各自都有按钮字与确认标题/后果说明，且两张表覆盖同一组动作', () => {
+  const actions = Object.keys(ACTION_LABEL_KEYS).sort()
+  assert.deepEqual(actions, ['cancel', 'pause', 'resume'])
+  assert.deepEqual(Object.keys(ACTION_CONFIRM_KEYS).sort(), actions)
+  assertKeysExist(Object.values(ACTION_LABEL_KEYS), 'ACTION_LABEL_KEYS')
+  for (const action of actions) {
+    assertKeysExist([ACTION_CONFIRM_KEYS[action as keyof typeof ACTION_CONFIRM_KEYS].title], `${action}.title`)
+    assertKeysExist([ACTION_CONFIRM_KEYS[action as keyof typeof ACTION_CONFIRM_KEYS].body], `${action}.body`)
+  }
+  // 反向自检：确认文案不能与按钮字是同一句（否则确认框里只重复按钮，等于没问后果）。
+  for (const action of actions) {
+    const label = syncZh[ACTION_LABEL_KEYS[action as keyof typeof ACTION_LABEL_KEYS]]
+    const body = syncZh[ACTION_CONFIRM_KEYS[action as keyof typeof ACTION_CONFIRM_KEYS].body]
+    assert.notEqual(body.trim(), label.trim())
+  }
+  assertKeysExist(['v2.task.confirm', 'v2.task.failed'], '动作确认与失败提示')
+  assert.ok(syncEn['v2.task.failed'].length > 0)
 })
