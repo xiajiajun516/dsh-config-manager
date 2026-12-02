@@ -20,6 +20,8 @@ import path from 'node:path';
 import { PersistentTaskQueue } from './task-queue.ts';
 import type { SyncTask } from '../contracts.ts';
 import { classifyError, toTaskError } from '../coordinator/errors.ts';
+import { classifyProviderFailure } from '../providers/errors.ts';
+import { SyncTransportError, classifyNetworkErrorText } from '../../transport.ts';
 import { createSyncGroup } from '../coordinator/sync-group.ts';
 import type { SectionExecution, SectionExecutor } from '../coordinator/sync-group.ts';
 import type { RemoteObservation } from '../coordinator/safety-gate.ts';
@@ -45,10 +47,19 @@ function taskInput(): EnqueueInput {
 }
 
 /**
- * Node 原生的 socket 级断网错误：`code: 'ECONNRESET'`、无 status。
- * 刻意不 import 任何 v2 错误工厂 —— B3 要证明的正是「既有归一化认得这个形状」，
- * 用自造错误类型就等于替被测逻辑把答案写好了。
+ * provider 层真实形态：`http.ts:82 toTransportError` 把裸 socket 错误包成 `SyncTransportError`，
+ * `kind` 由 `classifyNetworkErrorText` 判定。这里复刻同一套既有归一化，不自造错误类型。
  */
+function providerNetworkError(): SyncTransportError {
+	const raw = resetByPeer();
+	const classified = classifyNetworkErrorText(`Error: ${raw.message}`);
+	return new SyncTransportError(
+		`provider request failed: https://provider.invalid/objects/x —— Error: ${raw.message}`,
+		{ kind: classified.kind, retryable: classified.retryable, cause: raw },
+	);
+}
+
+/** 裸 socket 错误：若某个 provider 忘了包装，编排层还必须认得出它（纵深防御，见第 2 条用例）。 */
 function resetByPeer(): Error & { code: string } {
 	return Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
 }
@@ -81,7 +92,7 @@ function executorThat(failWithNetwork: boolean, attemptsSeen: number[]): Section
 		async execute(): Promise<SectionExecution> {
 			if (failWithNetwork) {
 				attemptsSeen.push(1);
-				throw resetByPeer();
+				throw providerNetworkError();
 			}
 			attemptsSeen.push(2);
 			return { status: 'succeeded' };
@@ -106,8 +117,10 @@ test('B3：provider 写操作抛 ECONNRESET ⇒ 任务落可重试态（queued +
 	const claimed = await queue.claim();
 	assert.equal(claimed?.id, enqueued!.id, '必须先真的取到这条任务');
 
-	// 归一化：编排层既有判定（coordinator/errors.ts），不是本测试自造规则。
-	const failure = classifyError(resetByPeer());
+	// 归一化走既有两层：provider 层（providers/errors.ts）与编排层（coordinator/errors.ts）。
+	const providerError = providerNetworkError();
+	assert.equal(classifyProviderFailure(providerError), 'retryable', 'provider 层：网络类故障可重试');
+	const failure = classifyError(providerError);
 	assert.equal(failure.retryable, true, 'ECONNRESET 必须判为可重试');
 	assert.equal(failure.class, 'transient', '断网归 transient');
 
@@ -115,7 +128,7 @@ test('B3：provider 写操作抛 ECONNRESET ⇒ 任务落可重试态（queued +
 	const after = await queue.get(enqueued!.id);
 	assert.equal(after?.state, 'queued', '可重试失败回到 queued 等下一次，不是 failed 也不是 succeeded');
 	assert.equal(after?.error?.retryable, true, '失败原因必须带 retryable 供 UI 与调度共用');
-	assert.equal(after?.error?.kind, 'ECONNRESET', 'kind 保留原始错误码，便于日志定位（分类在 retryable）');
+	assert.equal(after?.error?.kind, 'network', 'kind 保留 provider 层的故障类，便于日志定位（分类在 retryable）');
 	assert.equal(after?.attempts, 1, 'attempts 是已尝试次数，失败不重置');
 	assert.ok(after?.nextAttemptAt !== undefined, '必须排定下一次尝试时刻');
 
@@ -136,6 +149,20 @@ test('B3：provider 写操作抛 ECONNRESET ⇒ 任务落可重试态（queued +
 	assert.equal(result.outcomes[0]?.failure?.retryable, true, '编排层同样认出这是可重试故障');
 
 	await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('B3：provider 漏包成 SyncTransportError 时，裸 ECONNRESET 在编排层仍判可重试（两层分工的兜底）', () => {
+	const raw = resetByPeer();
+	// provider 层只认 SyncTransportError（`providers/errors.ts:151` 的 `if (!isSyncTransportError(err)) return 'fatal'`），
+	// 裸错误落 fatal —— 这是该层的设计边界，不是缺陷：它不猜裸错误的语义。
+	assert.equal(classifyProviderFailure(raw), 'fatal', 'provider 层对裸错误给 fatal：边界明确');
+
+	// 但队列与重试判据消费的是编排层分类；裸 ECONNRESET 必须仍可重试，
+	// 否则「某个 provider 忘了包装」就等于把网络抖动钉成永久失败。
+	const failure = classifyError(raw);
+	assert.equal(failure.class, 'transient', '编排层按 code 文本兜底判 transient');
+	assert.equal(failure.retryable, true, '兜底同样可重试');
+	assert.equal(failure.kind, 'ECONNRESET', 'kind 保留原始错误码');
 });
 
 test('B3：退避未到点不得重试；到点后同一条任务跑完 ⇒ 第二次成功时基线才推进', async () => {
