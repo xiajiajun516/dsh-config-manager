@@ -493,3 +493,76 @@ test('setPaused：同值重复调用不写第二条账本（幂等）', async ()
   await queue.setPaused(created.id, false);
   assert.equal(await pauseJournalLines(dir), 2, '一次真实恢复记一条，第二次同值不再写');
 });
+
+/* ---------------------------------------------------- W21 附件 a：读侧非阻塞告警 */
+
+/** 手写一份「旧版本留下的」快照：payload 带白名单外的键，模拟历史记录。 */
+async function writeLegacySnapshot(dir: string, payload: unknown): Promise<string> {
+  const taskId = 'legacy-1';
+  const snapshot = {
+    schema: 'dsh-sync-tasks',
+    schemaVersion: 1,
+    seq: 1,
+    updatedAt: new Date(BASE_MS).toISOString(),
+    tasks: [
+      {
+        id: taskId,
+        kind: 'sync',
+        groupId: 'g1',
+        priority: 1,
+        idempotencyKey: 'legacy-key',
+        state: 'queued',
+        attempts: 0,
+        createdAt: new Date(BASE_MS).toISOString(),
+        updatedAt: new Date(BASE_MS).toISOString(),
+        payload,
+      },
+    ],
+  };
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, TASK_SNAPSHOT_FILE), `${JSON.stringify(snapshot)}\n`, 'utf8');
+  return taskId;
+}
+
+test('读侧告警：历史 payload 带白名单外键时照常加载，账本记 warn 且不回显值', async () => {
+  const { open, dir } = await makeQueue();
+  const secret = 'TOP-SECRET-PARTITION-BYTES';
+  const taskId = await writeLegacySnapshot(dir, { sections: { 'a.json': secret } });
+
+  const queue = open();
+  // 不抛错是这条用例的核心：历史异常不得让整条队列打不开（R-14 同族口径）。
+  const tasks = await queue.list();
+  assert.equal(tasks.length, 1, '旧记录必须仍然可见，不能因 payload 违规被丢弃');
+  const loaded = await queue.get(taskId);
+  assert.deepEqual(loaded?.payload, { sections: { 'a.json': secret } }, '读侧不改写数据，只记告警');
+
+  const journal = await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8');
+  const warnLines = journal.split('\n').filter((line) => line.includes('"op":"warn"'));
+  assert.equal(warnLines.length, 1, '一条异常记一条 warn');
+  assert.match(warnLines[0]!, /payload-not-whitelisted/, '告警必须带可检索前缀');
+  assert.match(warnLines[0]!, /sections/, '告警点名违禁键');
+  assert.equal(journal.includes(secret), false, '账本是明文：告警绝不回显取值');
+});
+
+test('读侧告警：同一条历史异常重启只记一次，干净队列不产告警', async () => {
+  const { open, dir } = await makeQueue();
+  await writeLegacySnapshot(dir, { base64: 'AAAA' });
+
+  const first = open();
+  await first.list();
+  const second = open();
+  await second.list();
+
+  const journal = await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8');
+  assert.equal(
+    journal.split('\n').filter((line) => line.includes('"op":"warn"')).length,
+    1,
+    '重启重放不得把同一条告警再追加一遍（去重键 = 任务 id + 告警内容）',
+  );
+
+  const clean = await makeQueue();
+  const queue = clean.open();
+  await queue.enqueue(taskInput('clean-payload', { payload: { objectPath: 'a.json', hash: 'sha256:' + 'a'.repeat(64) } }));
+  const cleanJournal = await fs.readFile(path.join(clean.dir, TASK_JOURNAL_FILE), 'utf8').catch(() => '');
+  assert.equal(cleanJournal.includes('"op":"warn"'), false, '合法 payload 不产告警');
+});

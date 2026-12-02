@@ -25,6 +25,11 @@
  *    绝不回显值（与日志脱敏同口径）。**内容保护不在这一层**：分区内容字节只经
  *    `src/sync/v2/security/sealed-blob.ts` 加封后外置，队列任何情况下都不承接明文内容。
  *    元数据（除 payload）超过 1 KB 同样拒绝入队（§6.4）。
+ * 4. **读侧只告警、不 fail-closed（W21 附件 a）**：历史记录若带白名单外的 payload 键，`open()`
+ *    照常加载并在 journal 里追加一条 `warn` 事件（只写键名 / 违规类型，不写值），**不抛错**。
+ *    理由：队列是明文历史，一条旧记录不该让整条队列打不开（R-14 同族口径：历史读失败不得
+ *    拖垮整轮）；真正的拒绝发生在写入侧（第 3 条），新数据进不来。同一条告警按「任务 id +
+ *    告警内容」去重，重启不会无限追加。
  *
  * 退避（§6.4）：`base 1s × 2^(attempts-1)`，封顶 1h，抖动 ±20%，`attempts >= 8 → dead`。
  * `attempts` 在 `claim()` 时自增（一次 claim 就是一次尝试），故首次失败等 1s，第二次 2s……
@@ -174,13 +179,25 @@ export interface TaskQueueOptions {
   readonly backoff?: Partial<TaskBackoffPolicy>;
 }
 
-type JournalOp = 'enqueue' | 'merge' | 'claim' | 'complete' | 'fail' | 'cancel' | 'recover' | 'pause';
+type JournalOp =
+  | 'enqueue'
+  | 'merge'
+  | 'claim'
+  | 'complete'
+  | 'fail'
+  | 'cancel'
+  | 'recover'
+  | 'pause'
+  // 读侧告警：账本里的一条观测，不是状态变更（回放时跳过 task 应用，见 `ensureLoaded`）。
+  | 'warn';
 
 interface JournalEntry {
   readonly seq: number;
   readonly at: string;
   readonly op: JournalOp;
   readonly task: PersistedSyncTask;
+  /** 只有 `op === 'warn'` 使用：ASCII 告警摘要（键名 / 违规类型），绝不带取值。 */
+  readonly note?: string;
 }
 
 interface SnapshotFile {
@@ -487,13 +504,42 @@ export class PersistentTaskQueue implements TaskQueue {
     }
 
     const journal = await readJournal(this.journalPath);
+    // 已发过的告警（task id + 内容）用来去重：重启不该把同一条历史告警反复追加进账本。
+    const warned = new Set<string>();
     for (const entry of journal) {
+      if (entry.op === 'warn') {
+        if (entry.note !== undefined) warned.add(warnKey(entry.task.id, entry.note));
+        if (entry.seq > this.seq) this.seq = entry.seq;
+        // 告警行不是状态变更：回放时**不**应用它的 task，避免用它覆盖快照里的真实状态。
+        continue;
+      }
       // 快照已包含的事件不重放；账本比快照新的才是「快照写失败/崩溃」留下的增量。
       if (entry.seq <= this.seq) continue;
       this.seq = entry.seq;
       this.tasks.set(entry.task.id, entry.task);
     }
     this.loaded = true;
+    await this.warnPayloadAnomalies(warned);
+  }
+
+  /**
+   * 读侧非阻塞告警（W21 附件 a）：历史 payload 带白名单外的键时，往 journal 记一条 `warn`，
+   * 但不拒载、不抛错、不回显值。
+   *
+   * 为什么写进 journal 而不是只 `console.warn`：队列自己的账本才是「发生过什么」的唯一
+   * 载体（诊断接口按账本读），进程日志会随重启消失；而 `warn` 行带 `note`，回放时可跳过，
+   * 不参与状态重建。
+   */
+  private async warnPayloadAnomalies(alreadyWarned: ReadonlySet<string>): Promise<void> {
+    const pending: Array<{ task: PersistedSyncTask; note: string }> = [];
+    for (const task of [...this.tasks.values()].sort(compareTasks)) {
+      const anomalies = describePayloadAnomalies(task.payload);
+      if (anomalies.length === 0) continue;
+      const note = `${TASK_PAYLOAD_WARNING_PREFIX}${anomalies.join('; ')}`;
+      if (alreadyWarned.has(warnKey(task.id, note))) continue;
+      pending.push({ task, note });
+    }
+    for (const item of pending) await this.appendWarning(item.task, item.note);
   }
 
   private async commit(op: JournalOp, task: PersistedSyncTask): Promise<void> {
@@ -509,7 +555,20 @@ export class PersistentTaskQueue implements TaskQueue {
   /** 账本先行：先落可回放的事件，再写压缩快照（顺序反了会让「快照写了、账本没写」的崩溃丢事件）。 */
   private async appendJournal(op: JournalOp, task: PersistedSyncTask): Promise<void> {
     this.seq += 1;
-    const entry: JournalEntry = { seq: this.seq, at: toIso(this.now()), op, task: cloneTask(task) };
+    await this.appendLine({ seq: this.seq, at: toIso(this.now()), op, task: cloneTask(task) });
+  }
+
+  /** 只追加一条 `warn` 行（不动快照：告警不是状态，写快照等于把读侧变成写路径）。 */
+  private async appendWarning(task: PersistedSyncTask, note: string): Promise<void> {
+    this.seq += 1;
+    // 嵌入的任务记录必须**剥掉 payload**：告警行若带着旧 payload，就等于把违规内容
+    // （可能正是分区字节）又抄进账本一遍 —— 告警只该说明「哪条任务、什么键」，不该复制数据。
+    // 回放时 warn 行本就跳过（不应用 task），所以剥掉不影响状态重建。
+    const stripped: PersistedSyncTask = { ...cloneTask(task), payload: undefined };
+    await this.appendLine({ seq: this.seq, at: toIso(this.now()), op: 'warn', task: stripped, note });
+  }
+
+  private async appendLine(entry: JournalEntry): Promise<void> {
     await fs.mkdir(this.dir, { recursive: true });
     const handle = await fs.open(this.journalPath, 'a');
     try {
@@ -633,7 +692,52 @@ function assertPayloadWhitelisted(payload: unknown): void {
   }
 }
 
-/** 单个白名单键的取值校验：回违规描述，合法回 `null`。只写键名与类型 / 长度，不写值。 */
+/** 读侧告警前缀（journal `warn` 行 `note` 的可检索标记；测试与诊断按它定位）。 */
+export const TASK_PAYLOAD_WARNING_PREFIX = 'payload-not-whitelisted: ';
+
+/** 告警去重键：任务 id + 告警内容（同一任务的不同告警互不吞并）。 */
+function warnKey(taskId: string, note: string): string {
+  return `${taskId}\u0000${note}`;
+}
+
+/**
+ * 读侧非抛出版本的白名单检查：回违规片段列表（ASCII、只含键名与类型 / 长度）。
+ *
+ * 与 `assertPayloadWhitelisted` 的分工：那个在**写入侧**拒绝新数据（抛错），这个在**读取侧**
+ * 只描述存量异常（不抛），供 `open()` 记告警。两者共用 `TASK_PAYLOAD_KEY_SET` 与
+ * `describeValueViolation`，口径不会漂。
+ */
+function describePayloadAnomalies(payload: unknown): string[] {
+  if (payload === undefined || payload === null) return [];
+  if (isBinaryLike(payload)) return ['payload is binary'];
+  if (typeof payload !== 'object' || Array.isArray(payload)) {
+    return [`payload is ${describeType(payload)}, not a metadata object`];
+  }
+  const anomalies: string[] = [];
+  for (const [key, value] of Object.entries(payload as Record<string, unknown>)) {
+    const label = describeKeyForNote(key);
+    if (!TASK_PAYLOAD_KEY_SET.has(key)) {
+      anomalies.push(`${label} is not an allowed key`);
+      continue;
+    }
+    const violation = describeValueViolation(key, value);
+    if (violation !== null) anomalies.push(violation);
+  }
+  return anomalies;
+}
+
+/**
+ * 键名进 `note` 前的净化：截断 + 非可打印 ASCII 转 `\uXXXX`。
+ *
+ * 历史文件里的键名可能带任意字节；原样写进账本会让「ASCII 诊断日志」这条纪律失效，
+ * 也会给终端渲染带控制序列。键名不是秘密（它本来就写在 payload 里），值才是。
+ */
+function describeKeyForNote(key: string): string {
+  const escaped = key.replace(/[^\x20-\x7e]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return escaped.length > 80 ? `${escaped.slice(0, 80)}...` : escaped;
+}
+
+
 function describeValueViolation(key: string, value: unknown): string | null {
   if (value === undefined || value === null) return null;
   const type = typeof value;
@@ -747,7 +851,14 @@ function parseJournalEntry(raw: unknown, where: string): JournalEntry {
   if (typeof op !== 'string') throw new TaskQueueError('queue-corrupt', `journal op is invalid: ${where}`);
   const at = raw['at'];
   const task = parsePersistedTask(raw['task'], `${where}.task`);
-  return { seq, at: typeof at === 'string' ? at : '', op: op as JournalOp, task };
+  const note = raw['note'];
+  return {
+    seq,
+    at: typeof at === 'string' ? at : '',
+    op: op as JournalOp,
+    task,
+    ...(typeof note === 'string' ? { note } : {}),
+  };
 }
 
 function parsePersistedTask(raw: unknown, where: string): PersistedSyncTask {
