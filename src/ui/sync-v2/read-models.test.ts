@@ -173,15 +173,21 @@ test('projectDashboard：任一计数非法即抛（不许出现半张表）', (
 
 /* ------------------------------------------------------------------ 差异 */
 
-test('projectDiff：byClass 恒含五键、条目按 path 升序', () => {
+test('projectDiff：byClass 恒含每个类别键（含 unknown）、条目按 path 升序', () => {
   const view = projectDiff([
     { path: 'b/c.json', class: 'conflict' },
     { path: 'a.json', class: 'both' },
   ])
   assert.deepEqual(Object.keys(view.byClass).sort(), [...SYNC_V2_DIFF_CLASSES].sort())
-  assert.deepEqual(view.byClass, { 'local-only': 0, 'remote-only': 0, both: 1, new: 0, conflict: 1 })
+  assert.deepEqual(view.byClass, { 'local-only': 0, 'remote-only': 0, both: 1, new: 0, conflict: 1, unknown: 0 })
   assert.equal(view.total, 2)
   assert.deepEqual(view.entries.map((entry) => entry.path), ['a.json', 'b/c.json'])
+})
+
+test('projectDiff：unknown 是真实计数类别，不是被省略的键', () => {
+  const view = projectDiff([{ path: 'a.json', class: 'unknown' }])
+  assert.equal(view.byClass.unknown, 1, '读不出的路径必须能计数（与「无差异」区分）')
+  assert.equal(view.total, 1)
 })
 
 test('projectDiff：重复 path / 未知类别即抛（不静默计 0）', () => {
@@ -260,6 +266,19 @@ test('projectUndoPlan：原文只给字节数，三档计数齐全', () => {
   assert.deepEqual(view.restores.map((entry) => entry.bytes), [3, null])
   assert.deepEqual(view.counts, { restore: 2, delete: 1, skipped: 3 })
   assert.equal(JSON.stringify(view).includes('"0":1'), false)
+})
+
+test('projectUndoPlan：if-none-exists 与 not-recreatable 原样透出，不被当成别的档', () => {
+  const view = projectUndoPlan({
+    txId: 'tx-2',
+    restores: [{ path: 'a.json', expectedCurrentHash: null, bytes: new Uint8Array([7]) }],
+    deletions: [{ path: 'c.json', expectedCurrentHash: null }],
+    skipped: [{ path: 'b.json', reason: 'not-recreatable' }],
+  })
+  assert.equal(view.restores[0]!.expectedCurrentHash, null, 'null = if-none-exists，不许被填空成 hash')
+  assert.equal(view.deletions[0]!.expectedCurrentHash, null)
+  assert.deepEqual(view.skipped, [{ path: 'b.json', reason: 'not-recreatable' }], '撤不了 ≠ 文件丢了')
+  assert.deepEqual(view.counts, { restore: 1, delete: 1, skipped: 1 })
 })
 
 /* -------------------------------------------------------------- 历史恢复 */

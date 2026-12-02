@@ -201,21 +201,21 @@ export function projectDashboard(counts: SyncV2DashboardCounts): SyncV2Dashboard
 
 /* ------------------------------------------------------------------ 差异 */
 
-/** 差异视图：`byClass` **恒含五个键**（确实是 0 就写 0 —— 这是枚举过后的真实计数）。 */
+/** 差异视图：`byClass` **恒含每个类别键**（确实是 0 就写 0 —— 这是枚举过后的真实计数）。 */
 export interface SyncV2DiffView {
   total: number
   byClass: Record<SyncV2DiffClass, number>
   entries: SyncV2DiffEntry[]
 }
 
-/** 是否是五类之一（端口回传的运行时校验：未知类别不得静默计 0）。 */
+/** 是否是六类之一（端口回传的运行时校验：未知类别不得静默计 0）。 */
 export function isSyncV2DiffClass(value: unknown): value is SyncV2DiffClass {
   return typeof value === 'string' && (SYNC_V2_DIFF_CLASSES as readonly string[]).includes(value)
 }
 
 /** 差异条目 → 视图（按 path 升序，同一 path 重复出现即抛：去重是引擎的责任）。 */
 export function projectDiff(entries: readonly SyncV2DiffEntry[]): SyncV2DiffView {
-  const byClass: Record<SyncV2DiffClass, number> = { 'local-only': 0, 'remote-only': 0, both: 0, new: 0, conflict: 0 }
+  const byClass: Record<SyncV2DiffClass, number> = { 'local-only': 0, 'remote-only': 0, both: 0, new: 0, conflict: 0, unknown: 0 }
   const seen = new Set<string>()
   const rows: SyncV2DiffEntry[] = []
   for (const entry of entries) {
@@ -296,7 +296,8 @@ export function projectConflictTriple(triple: SyncV2ConflictTriple): SyncV2Confl
 /** 一条恢复项：原文只以**字节数**出口（`Uint8Array` 进 JSON 会变成 `{"0":…}` 的假对象）。 */
 export interface SyncV2UndoRestore {
   path: ObjectPath
-  expectedCurrentHash: ContentHash
+  /** `null` = if-none-exists：要求该路径当前不存在（撤销一次删除时重建对象）。 */
+  expectedCurrentHash: ContentHash | null
   bytes: number | null
 }
 
@@ -304,8 +305,9 @@ export interface SyncV2UndoRestore {
 export interface SyncV2UndoView {
   txId: string
   restores: SyncV2UndoRestore[]
-  deletions: Array<{ path: ObjectPath; expectedCurrentHash: ContentHash }>
-  skipped: Array<{ path: ObjectPath; reason: 'moved-on' | 'missing' | 'conflict' }>
+  deletions: Array<{ path: ObjectPath; expectedCurrentHash: ContentHash | null }>
+  /** `not-recreatable` = 该事务删除了此文件，但内容版本已不在本地 —— 撤不了，不是文件丢了。 */
+  skipped: Array<{ path: ObjectPath; reason: 'moved-on' | 'missing' | 'conflict' | 'not-recreatable' }>
   counts: { restore: number; delete: number; skipped: number }
 }
 

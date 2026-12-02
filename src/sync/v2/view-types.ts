@@ -29,8 +29,13 @@ export interface SyncV2DashboardCounts {
 
 /* ------------------------------------------------------------------ 差异 */
 
-/** 计划 §10 A7 的五类差异（分类由引擎做，路由只负责结构与计数）。 */
-export const SYNC_V2_DIFF_CLASSES = ['local-only', 'remote-only', 'both', 'new', 'conflict'] as const
+/**
+ * 计划 §10 A7 的差异类（分类由引擎做，路由只负责结构与计数）。
+ *
+ * `unknown` = 引擎无法判定该路径的差异（读不出 / 形状不符）。它必须能与「无差异」区分开：
+ * 前者在 `byClass` 里以非零计数出现，后者根本不产条目。
+ */
+export const SYNC_V2_DIFF_CLASSES = ['local-only', 'remote-only', 'both', 'new', 'conflict', 'unknown'] as const
 
 /** 差异类别。 */
 export type SyncV2DiffClass = (typeof SYNC_V2_DIFF_CLASSES)[number]
