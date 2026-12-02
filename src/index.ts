@@ -75,7 +75,7 @@ import { isValidSnapshotId, planRestore } from './core/restore.ts'
 import { rollback as performRollback } from './core/rollback.ts'
 import { beginExportRead, openExportRun } from './routes/export-gate.ts'
 // Phase 1 P0-1/P0-2：配置生命周期（自动快照 / 撤销 / 重做）与 P0-5 崩溃归因；监听工厂用真 fs.watch 注入（core 侧只依赖抽象，便于测试驱动时序）。
-import { BOOT_STATE_DIR_NAME, LEGACY_BOOT_STATE_DIR_NAME, adoptLegacyBootState, adviceFor, beginBoot, computeBootAlert, listCandidateLogs, markBootOk, readBootState, readCrashLogTail, writeBootState } from './core/crash-report.ts'
+import { BOOT_STATE_DIR_NAME, LEGACY_BOOT_STATE_DIR_NAME, StartupClassifyTimeoutError, adoptLegacyBootState, adviceFor, beginBootState, computeBootAlert, createBootStateLifecycle, readBootState, resolveStartupClassifyTimeoutMs, withBootTimeout } from './core/crash-report.ts'
 // Phase 1 P0-3：启动救援模式（备份 patch/package.json → 写最小 patch → 中和 bundles）
 import { enterRescueMode, exitRescueMode, rescueAppliedInThisProcess, rescueModeStatus } from './core/boot-rescue.ts'
 import { auditBootSafety, type BootSafetyReport } from './core/boot-safety.ts'
@@ -3286,24 +3286,12 @@ export function apply(ctx: Context, config?: Config): void {
   // 老用户那份状态由 adoptLegacyBootState 一次性搬迁（幂等、best-effort）。
   const bootStateDir = join(dataDir, 'boot-state')
   const legacyBootStateDir = join(dataDir, 'config-snapshots')
-  const bootBegin = async (): Promise<void> => {
-    try {
-      // 老位置（灾备快照库目录）里的状态搬过来，避免换目录丢掉「上次是否正常」。
-      await adoptLegacyBootState(legacyBootStateDir, bootStateDir)
-      const prev = await readBootState(bootStateDir)
-      const next = beginBoot(process.pid, prev)
-      if (prev !== null && prev.ok !== true && next.crashReason === null) {
-        try {
-          const alert = computeBootAlert(prev, await readCrashLogTail(await listCandidateLogs(homeDir)))
-          if (alert.crashReason !== null) next.crashReason = alert.crashReason
-        } catch { /* 归因失败不影响启动 */ }
-      }
-      await writeBootState(bootStateDir, next)
-    } catch (error) {
-      host.log.warn('boot-state 写入失败（不影响挂载）', { error: error instanceof Error ? error.message : String(error) })
-    }
-  }
-  void bootBegin()
+  // issue #162：boot-state 的「读-改-写」串行 + ok 兜底合成一个句柄（细节见 core/crash-report.ts）。
+  const bootState = createBootStateLifecycle({
+    dir: bootStateDir, pid: process.pid, timeoutMs: resolveStartupClassifyTimeoutMs(process.env['DCM_STARTUP_CLASSIFY_TIMEOUT_MS']),
+    onFire: ({ waitedMs }) => host.log.warn('启动分类超期未出结论：已按兜底把 boot-state 置 ok:true（调度器仍按 fail-closed 不启动）', { waitedMs }),
+  })
+  void bootState.enqueue(() => beginBootState({ dir: bootStateDir, legacyDir: legacyBootStateDir, pid: process.pid, homeDir }))
   mkdirSync(tmpDir, { recursive: true })
   mkdirSync(snapshotsDir, { recursive: true })
   mkdirSync(syncDir, { recursive: true })
@@ -3363,6 +3351,8 @@ export function apply(ctx: Context, config?: Config): void {
   // fail-closed：分类抛错 → 结论 BLOCKED（终态）→ 调度器不启动。
   const lifecycleRef: { current: HostLifecycle | null } = { current: null }
   const startupVerdictRef: { value: StartupVerdict | null } = { value: null }
+  // issue #162：启动分类的等待上限（环境变量可覆盖）。分类挂住时超时按 fail-closed 处理
+  // （调度器不启动、SAFE MODE 按既有语义），但 ok 的翻转与分类结论解耦：host 活着 ≠ 环境干净。
   void (async () => {
     try {
       await phase3Recovery.initFingerprint()
@@ -3382,7 +3372,7 @@ export function apply(ctx: Context, config?: Config): void {
         },
         lockState: mapLockStateForStartup(lockInsp.state),
       })
-      const { state } = await startupState.classify()
+      const { state } = await withBootTimeout(startupState.classify(), bootState.timeoutMs)
       // 残留锁自愈（可证 stale 回收 + 孤儿心跳清理），判定与理由见 core/env-lock-lifecycle.ts。
       const effectiveLockState = await reclaimStaleLockAtStartup({ kind: state.kind, inspected: lockInsp.state, lock: envLockManager, log: host.log })
       // issue #87：分类结论才是本轮权威。NORMAL 且没有活锁者 ⇒ 上一轮留下的 durable SAFE MODE 是**陈旧标记**
@@ -3405,12 +3395,8 @@ export function apply(ctx: Context, config?: Config): void {
       }
       lifecycleRef.current?.onStartupClassified(verdict)
       // Phase 1 P0-5：启动分类已得出结论 → 本次启动判定为成功（推进 lastGoodAt）。
-      // 灾备总开关关闭时不写 boot-state。
-      try {
-        await writeBootState(bootStateDir, markBootOk((await readBootState(bootStateDir)) ?? beginBoot(process.pid, null)))
-      } catch (error) {
-        host.log.warn('boot-state 标记成功失败', { error: error instanceof Error ? error.message : String(error) })
-      }
+      await bootState.markOk()
+      bootState.settle()
     } catch (err) {
       // fail-closed（审计 P0-10）：inspectStartup 抛错不默认 NORMAL。只置「调度器不启动」是半套
       // fail-open —— 此刻无法证明环境干净，destructive 路由必须一并被阻断：置内存 SAFE MODE
@@ -3423,14 +3409,21 @@ export function apply(ctx: Context, config?: Config): void {
         await phase3Recovery.store.writeSafeMode(true).catch(() => undefined)
       }
       // fail-closed 也是「本次启动成功了」：host 存活（read-only），不该被判为崩溃。
-      try {
-        await writeBootState(bootStateDir, markBootOk((await readBootState(bootStateDir)) ?? beginBoot(process.pid, null)))
-      } catch { /* best-effort */ }
+      await bootState.markOk()
+      bootState.settle()
+      // 超时最容易被误读成「崩溃」：明确记下上限与结论，别让日志只剩一句泛化失败。
+      if (err instanceof StartupClassifyTimeoutError) {
+        host.log.warn('启动分类超时（fail-closed：调度器不启动、SAFE MODE 按既有语义置起；boot-state 已置 ok:true）', { timeoutMs: bootState.timeoutMs, code: err.code })
+      }
       host.log.warn('Phase 3 启动 reconcile 失败（fail-closed：SAFE MODE 已置、destructive 路由与调度器均被阻断）', {
         error: err instanceof Error ? err.message : String(err),
       })
     }
   })()
+    // issue #162：兜底。超时由 withBootTimeout 保证有界，这里兜 catch 之外的遗漏路径（别的 await 挂住、
+    // 或将来新增分支忘写）；ok 与 fail-closed 解耦 —— 环境不干净 ≠ 本进程没活下来。
+    .catch((error: unknown) => { try { host.log.warn('Phase 3 启动分类收尾异常（fail-closed 结论已尽力落地）', { error: error instanceof Error ? error.message : String(error) }) } catch { /* 日志通道也失败时保持静默 */ } })
+    .finally(() => { bootState.settle(); void bootState.markOk().catch(() => undefined) })
   // 缓存自动清理：启动即清一次 + 每 24h 定时清一次（调度语义见 core/host-schedulers/cache-cleanup.ts）。
   // 只清「可重建/一次性」缓存与临时文件（tmp 暂存、exports 导出副本、market cache/work），
   // 保留期内的文件不删（供刷新恢复导入/下载等窗口继续消费）；snapshots 与 sync 属用户数据/安全网不动。

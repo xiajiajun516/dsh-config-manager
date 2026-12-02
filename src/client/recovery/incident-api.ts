@@ -27,7 +27,7 @@ const INCIDENT_OPTS: RequestOptions = { timeoutMs: LONG_REQUEST_TIMEOUT_MS, time
 export type CrashKind = 'session-corrupt' | 'bundle-check' | 'patch-tree' | 'unknown'
 
 /** 建议动作（与 core/crash-report.ts 的 CrashAdvice 同构）。 */
-export type CrashAdvice = 'none' | 'restore-last-good' | 'repair-session' | 'check-bundles' | 'check-patch-tree'
+export type CrashAdvice = 'none' | 'restore-last-good' | 'repair-session' | 'check-bundles' | 'check-patch-tree' | 'check-diagnostics'
 
 /** GET /crash 响应。 */
 export interface CrashReport {

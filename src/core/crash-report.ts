@@ -17,9 +17,10 @@
  *
  * 与竞品 `boot-state.json` 机制的对应关系：同一份持久化字段、同一套日志签名、同样的
  * 「未确认成功即视为崩溃」判定；差别只在本模块**不产出任何用户可见文案**——全部返回
- * 枚举码（crashReason / advice），由宿主按应用语言映射到 `messages.ts`（建议键名形如
- * `crash.advice.restoreLastGood` / `crash.advice.repairSession` / `crash.advice.checkBundles`
- * / `crash.advice.checkPatchTree`，`advice === 'none'` 时无提示）。
+ * 枚举码（crashReason / advice），由订阅方按应用语言映射成文案：界面侧是
+ * `src/client/recovery/recovery-view.ts` 的 `crashAdviceKey()` → `recovery-locales.ts` 的
+ * `recovery.crash.advice.*` 键（restore-last-good / repair-session / check-bundles /
+ * check-patch-tree / check-diagnostics，`advice === 'none'` 时无提示）。
  *
  * 纪律：
  *  - 只读读取绝不抛：缺失 / 损坏 / 结构非法一律返回 null；
@@ -107,7 +108,9 @@ export type CrashAdvice =
   | 'restore-last-good'
   | 'repair-session'
   | 'check-bundles'
-  | 'check-patch-tree';
+  | 'check-patch-tree'
+  /** issue #162：崩溃但无归因证据（crashReason=null）→ 先看诊断/日志，不轻易覆盖现场。 */
+  | 'check-diagnostics';
 
 /** 崩溃原因 → 建议动作（crashed=false 时恒为 'none'，不经此表）。 */
 const ADVICE_BY_KIND: Record<CrashKind, CrashAdvice> = {
@@ -140,15 +143,17 @@ export function classifyCrashLog(text: string): CrashKind {
 
 /**
  * advice 由 crashReason 决定：session-corrupt→repair-session, bundle-check→check-bundles,
- * patch-tree→check-patch-tree, unknown→restore-last-good（crashReason 为 null 时同样
- * 回退 restore-last-good：崩溃但无归因证据，只有「回到最后正常」这一条稳妥动作）。
- * crashed=false 时 advice='none'。
+ * patch-tree→check-patch-tree, unknown→restore-last-good。
+ *
+ * crashReason 为 null（崩溃但连日志尾部都拿不到）→ check-diagnostics（issue #162）：
+ * 原因完全未知时「用备份覆盖现场」是最不该先做的一步 —— 它会先毁掉唯一能解释崩溃的证据；
+ * 正确动作是先看诊断与日志。crashed=false 时 advice='none'。
  */
 export function adviceFor(kind: CrashKind | null, crashed: boolean): CrashAdvice {
   if (!crashed) return 'none';
-  if (kind === null) return 'restore-last-good';
-  // 防御：磁盘上的值理论上已校验，运行时仍可能越界 → 保守回退「恢复最后正常快照」
-  return ADVICE_BY_KIND[kind] ?? 'restore-last-good';
+  if (kind === null) return 'check-diagnostics';
+  // 防御：磁盘上的值理论上已校验，运行时仍可能越界 → 与「无归因」同档：先看诊断，不猜恢复
+  return ADVICE_BY_KIND[kind] ?? 'check-diagnostics';
 }
 
 // ---------- boot-state 读写 ----------
@@ -355,4 +360,223 @@ export function beginBoot(pid: number, prev: BootState | null, now: () => Date =
 export function markBootOk(state: BootState, now: () => Date = () => new Date()): BootState {
   const iso = now().toISOString();
   return { ...state, ok: true, okAt: iso, lastGoodAt: iso, crashReason: null };
+}
+
+// ---------- 启动分类有界等待 + ok 兜底（issue #162） ----------
+
+/**
+ * 启动分类的默认等待上限（10s）。超过即按 fail-closed 处理：调度器不启动、SAFE MODE
+ * 按既有语义置起；但 ok 的翻转照常发生 —— 「host 活着」与「环境是否干净」是两个结论。
+ */
+export const DEFAULT_STARTUP_CLASSIFY_TIMEOUT_MS = 10_000;
+
+/** 上限的允许区间：下限防误配成 0（等于立刻 fail-closed），上限防挂住的分类拖到进程退出。 */
+const STARTUP_CLASSIFY_TIMEOUT_MIN_MS = 1_000;
+const STARTUP_CLASSIFY_TIMEOUT_MAX_MS = 300_000;
+
+/** 启动分类超时信号（调用方据此走 fail-closed，与 ok 翻转解耦）。 */
+export class StartupClassifyTimeoutError extends Error {
+  readonly code = 'startup-classify-timeout';
+  constructor(timeoutMs: number) {
+    super(`startup classification timed out after ${timeoutMs}ms`);
+    this.name = 'StartupClassifyTimeoutError';
+  }
+}
+
+/**
+ * 解析启动分类超时（毫秒）：缺省 / 非数字 → 默认 10s；其余夹到 [1s, 300s]。
+ * 来源是宿主环境变量（DCM_STARTUP_CLASSIFY_TIMEOUT_MS），只在启动时读一次。
+ */
+export function resolveStartupClassifyTimeoutMs(raw?: string | null): number {
+  if (raw === undefined || raw === null || raw.trim() === '') return DEFAULT_STARTUP_CLASSIFY_TIMEOUT_MS;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return DEFAULT_STARTUP_CLASSIFY_TIMEOUT_MS;
+  return Math.min(STARTUP_CLASSIFY_TIMEOUT_MAX_MS, Math.max(STARTUP_CLASSIFY_TIMEOUT_MIN_MS, Math.floor(parsed)));
+}
+
+/**
+ * 有界等待：work 在 timeoutMs 内结束就用它的结果，否则以 StartupClassifyTimeoutError 拒绝。
+ * 晚到的结果 / 异常被丢弃（race 已挂处理器，不会变成未处理 rejection）。
+ */
+export async function withBootTimeout<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new StartupClassifyTimeoutError(timeoutMs)), timeoutMs);
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+/**
+ * 把 boot-state 置 ok:true（读现有状态，缺失则以 beginBoot 起底）。
+ * 单点收敛：成功、fail-closed、超时兜底三条路径都走这里，任何一条挂住都不得让 ok 永停 false。
+ * best-effort：写入失败不抛，绝不反过来影响启动。
+ */
+export async function writeBootOk(dir: string, pid: number, now: () => Date = () => new Date()): Promise<void> {
+  try {
+    const prev = await readBootState(dir);
+    await writeBootState(dir, markBootOk(prev ?? beginBoot(pid, null, now), now));
+  } catch {
+    // 诊断数据写不成也不影响启动 / 恢复主流程
+  }
+}
+
+/** 串行执行器：保证 boot-state 的多次「读-改-写」按入队顺序落盘。 */
+export type BootStateWriteQueue = <T>(task: () => Promise<T>) => Promise<T>;
+
+/**
+ * 建一个 boot-state 写入串行队列。
+ *
+ * 为什么必须串行（issue #162）：启动时有两条独立异步路径会读-改-写同一个文件 ——
+ * `beginBoot`（写 ok:false）与分类完成后的 `markBootOk`（写 ok:true）。两者交错时，慢的
+ * begin 会用「它读到的旧状态」覆盖已经翻好的 ok:true，于是 boot-state 恒为 false、下次启动
+ * 继续误判崩溃。串行化后，后入队的一方必然看到前一方写完的状态。
+ */
+export function createBootStateWriteQueue(): BootStateWriteQueue {
+  let tail: Promise<unknown> = Promise.resolve();
+  return <T>(task: () => Promise<T>): Promise<T> => {
+    const run = tail.then(task, task);
+    tail = run.catch(() => undefined);
+    return run;
+  };
+}
+
+/** 启动 ok 兜底闸的句柄。 */
+export interface BootOkWatchdog {
+  /** 分类链已自行把 ok 落定（成功 / fail-closed / 超时）→ 取消兜底（已兜底后调用无副作用）。 */
+  settled(): void;
+  /** 兜底是否真的触发（true = 独立闸在 deadline 上写了 ok:true）。主要给测试与诊断用。 */
+  readonly done: Promise<boolean>;
+}
+
+/** 兜底闸的配置。 */
+export interface BootOkWatchdogOptions {
+  /** 分类链拿到结论的上限（与 withBootTimeout 用同一个值）。 */
+  timeoutMs: number;
+  /** 额外宽限：让「超时 → catch 写 ok」这条正常路径先落地，再轮到兜底。 */
+  graceMs?: number;
+  /** 写 ok:true（通常就是 `() => queueBootStateWrite(() => writeBootOk(...))`）。 */
+  writeOk: () => Promise<void>;
+  /** 兜底触发后的诊断出口（日志通道；抛错不影响兜底）。 */
+  onFire?: (detail: { waitedMs: number }) => void;
+}
+
+/** 默认宽限：超时路径自己会写一次 ok，兜底只在它也没落地时才补。 */
+const BOOT_OK_WATCHDOG_GRACE_MS = 2_000;
+
+/**
+ * 启动 ok 兜底闸（issue #162）。
+ *
+ * 为什么必须是独立定时器，而不是分类链尾部的 `.finally()`：`.finally()` 只在同一条 Promise
+ * settle 时触发；分类链任一前置 await 挂住（initFingerprint / 锁自检 / 残留锁回收…）时它
+ * 永不 settle，兜底也跟着永不执行，ok 就还是永停 false。所以兜底挂在**独立时钟**上：
+ * 到点直接写 ok:true，与分类链的最终结论彻底解耦。
+ *
+ * 语义边界：兜底只翻 ok（「host 活着」），不改 fail-closed 结论 —— 分类未出结论时
+ * `startupVerdictRef` 保持 null，调度器本就不启动，SAFE MODE 也由原路径决定。
+ * best-effort：写失败 / 诊断抛错都不影响启动；定时器 unref，绝不拖住进程退出。
+ */
+export function armBootOkWatchdog(options: BootOkWatchdogOptions): BootOkWatchdog {
+  const graceMs = Math.max(0, options.graceMs ?? BOOT_OK_WATCHDOG_GRACE_MS);
+  const waitedMs = options.timeoutMs + graceMs;
+  let resolveDone: (fired: boolean) => void = () => undefined;
+  const done = new Promise<boolean>((resolve) => { resolveDone = resolve; });
+  let finished = false;
+  const timer = setTimeout(() => {
+    void (async () => {
+      try {
+        await options.writeOk();
+      } catch {
+        // 兜底写入失败也不得抛：这条路径本身就是最后一道，抛出去只会变成未处理 rejection
+      }
+      finished = true;
+      try {
+        options.onFire?.({ waitedMs });
+      } catch {
+        // 日志通道失败不影响兜底结论
+      }
+      resolveDone(true);
+    })();
+  }, waitedMs);
+  // 只是诊断数据：绝不能让一个待触发的兜底定时器拖住进程退出（CLI / 测试尤其）。
+  (timer as unknown as { unref?: () => void }).unref?.();
+  return {
+    done,
+    settled(): void {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      resolveDone(false);
+    },
+  };
+}
+
+/** 启动期 boot-state 句柄：写入串行 + ok 兜底（issue #162 的装配单点）。 */
+export interface BootStateLifecycle {
+  /** 分类的等待上限（withBootTimeout 与兜底闸共用同一个值）。 */
+  readonly timeoutMs: number;
+  /** 入队一次「读-改-写」：beginBoot 与 markOk 都经它，保证落盘顺序。 */
+  readonly enqueue: BootStateWriteQueue;
+  /** 把 ok 置 true（成功 / fail-closed / 超时三条路径共用）。best-effort，不抛。 */
+  markOk(): Promise<void>;
+  /** 分类链已自行落定 ok → 取消兜底（幂等）。 */
+  settle(): void;
+  /** 兜底是否真的触发（诊断 / 测试用）。 */
+  readonly done: Promise<boolean>;
+}
+
+/**
+ * 装配启动期 boot-state 句柄：串行写入队列 + 独立 ok 兜底闸。
+ *
+ * 把「怎么排队、怎么兜底」留在 core，宿主侧只表达意图（enqueue / markOk / settle），
+ * 免得启动路径里散落三份读-改-写与两个定时器。
+ */
+export function createBootStateLifecycle(options: {
+  /** boot-state 目录。 */
+  dir: string;
+  /** 本进程 pid（写进状态，供下次启动判活）。 */
+  pid: number;
+  /** 分类等待上限，见 resolveStartupClassifyTimeoutMs。 */
+  timeoutMs: number;
+  /** 兜底触发后的诊断出口（日志通道；抛错不影响兜底）。 */
+  onFire?: (detail: { waitedMs: number }) => void;
+}): BootStateLifecycle {
+  const enqueue = createBootStateWriteQueue();
+  const markOk = (): Promise<void> => enqueue(() => writeBootOk(options.dir, options.pid));
+  const watchdog = armBootOkWatchdog({ timeoutMs: options.timeoutMs, writeOk: markOk, onFire: options.onFire });
+  return { timeoutMs: options.timeoutMs, enqueue, markOk, settle: () => watchdog.settled(), done: watchdog.done };
+}
+
+/** 「正在启动」落盘所需的一切（宿主只提供路径与 pid）。 */
+export interface BeginBootStateOptions {
+  /** boot-state 目录（`<dataDir>/boot-state`）。 */
+  dir: string;
+  /** 老位置（`<dataDir>/config-snapshots`），迁移来源。 */
+  legacyDir: string;
+  /** 本进程 pid。 */
+  pid: number;
+  /** 宿主 home（日志尾部在这里找）。 */
+  homeDir: string;
+}
+
+/**
+ * 写「正在启动」（ok:false）：搬老位置状态 → 读现有 → beginBoot → 尽量补一次崩溃归因 → 落盘。
+ *
+ * 全程不抛：每一步都是 best-effort（readBootState / writeBootState / 日志归因各自吞错），
+ * 诊断数据写不成绝不影响挂载。
+ */
+export async function beginBootState(options: BeginBootStateOptions): Promise<void> {
+  await adoptLegacyBootState(options.legacyDir, options.dir);
+  const prev = await readBootState(options.dir);
+  const next = beginBoot(options.pid, prev);
+  if (prev !== null && prev.ok !== true && next.crashReason === null) {
+    try {
+      const alert = computeBootAlert(prev, await readCrashLogTail(await listCandidateLogs(options.homeDir)));
+      if (alert.crashReason !== null) next.crashReason = alert.crashReason;
+    } catch { /* 归因失败不影响启动 */ }
+  }
+  await writeBootState(options.dir, next);
 }

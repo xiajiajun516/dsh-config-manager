@@ -10,7 +10,10 @@
  *  6. adoptLegacyBootState：老位置（灾备快照库目录）状态的一次性搬迁（幂等 + best-effort）；
  *  7. readCrashLogTail：大文件取尾部（不是头部）/ 跳过空文件 / 无可读 → null；
  *  8. listCandidateLogs：<home>/logs/*.log + <home>/dsh.log；目录缺失 → []；
- *  9. beginBoot / markBootOk：ok:false→true、lastGoodAt 推进、beginBoot 保留 prev.lastGoodAt。
+ *  9. beginBoot / markBootOk：ok:false→true、lastGoodAt 推进、beginBoot 保留 prev.lastGoodAt；
+ * 10. 启动分类超时 + ok 兜底（issue #162）：classify 永不 resolve → 超时后仍把这些置 ok:true；
+ *     分类链整体挂住时独立兜底闸仍落 ok；boot-state 写入串行化（慢的 begin 不得覆盖后到的 ok）；
+ *     beginBootState 的「搬老位置 + 补归因 + 写 ok:false」。
  *
  * 纪律：真实临时目录（fs.mkdtemp + t.after 清理），不 mock 文件系统 —— 本模块的
  * 价值恰在「读盘永不抛」的边界行为，必须用真实磁盘验证。
@@ -25,13 +28,21 @@ import path from 'node:path';
 import {
   adoptLegacyBootState,
   adviceFor,
+  armBootOkWatchdog,
   beginBoot,
+  beginBootState,
   classifyCrashLog,
   computeBootAlert,
+  createBootStateWriteQueue,
+  DEFAULT_STARTUP_CLASSIFY_TIMEOUT_MS,
   listCandidateLogs,
   markBootOk,
   readBootState,
   readCrashLogTail,
+  resolveStartupClassifyTimeoutMs,
+  StartupClassifyTimeoutError,
+  withBootTimeout,
+  writeBootOk,
   writeBootState,
   type BootState,
 } from './crash-report.ts';
@@ -87,13 +98,13 @@ test('classifyCrashLog：session-corrupt / bundle-check / patch-tree 三类签�
 
 /* ---------------------------------------------------------------- 2. 建议动作 */
 
-test('adviceFor：四类原因各自映射，crashReason 为 null 时回退 restore-last-good；crashed=false 恒 none', () => {
+test('adviceFor：四类原因各自映射；crashReason 为 null 时改给「查看诊断」（issue #162）；crashed=false 恒 none', () => {
   assert.equal(adviceFor('session-corrupt', true), 'repair-session');
   assert.equal(adviceFor('bundle-check', true), 'check-bundles');
   assert.equal(adviceFor('patch-tree', true), 'check-patch-tree');
   assert.equal(adviceFor('unknown', true), 'restore-last-good');
-  // 崩溃但无归因证据 → 只有「恢复最后正常快照」这一条保守动作
-  assert.equal(adviceFor(null, true), 'restore-last-good');
+  // 崩溃但无归因证据 → 先看诊断/日志；此时回滚会覆盖唯一能解释崩溃的现场
+  assert.equal(adviceFor(null, true), 'check-diagnostics');
 
   // 未崩溃：无论原因是什么都不给建议（不打扰用户）
   assert.equal(adviceFor('session-corrupt', false), 'none');
@@ -127,7 +138,8 @@ test('computeBootAlert：prev.ok 决定 crashed（true 不崩、false 崩），l
   assert.equal(alertBad.crashed, true);
   assert.equal(alertBad.lastGoodAt, '2026-09-11T08:00:00.000Z');
   assert.equal(alertBad.crashReason, null); // 无 prev 归因也无日志 → 无证据，不硬编 unknown
-  assert.equal(alertBad.advice, 'restore-last-good');
+  // issue #162：原因未知时不再建议回滚（会覆盖现场），改给「先看诊断/日志」
+  assert.equal(alertBad.advice, 'check-diagnostics');
 });
 
 test('computeBootAlert：crashReason 沿用 prev（上次已算过），prev 无归因时用 logTail 归类', () => {
@@ -361,4 +373,138 @@ test('beginBoot / markBootOk：ok false→true、lastGoodAt 推进，beginBoot �
   const implicit = beginBoot(8, null);
   assert.ok(!Number.isNaN(Date.parse(implicit.startedAt)), '缺省 now 应产出可解析的 ISO 时间戳');
   assert.equal(markBootOk(implicit).ok, true);
+});
+
+/* ------------------------------------ 10. 启动分类有界等待 + ok 兜底（issue #162） */
+
+test('resolveStartupClassifyTimeoutMs：缺省 10s，非法值回落，越界夹紧', () => {
+  assert.equal(DEFAULT_STARTUP_CLASSIFY_TIMEOUT_MS, 10_000);
+  assert.equal(resolveStartupClassifyTimeoutMs(), 10_000);
+  assert.equal(resolveStartupClassifyTimeoutMs(''), 10_000);
+  assert.equal(resolveStartupClassifyTimeoutMs('not-a-number'), 10_000);
+  assert.equal(resolveStartupClassifyTimeoutMs('2500'), 2_500);
+  // 下限 1s：0 / 负数不能被解读成「立刻 fail-closed」
+  assert.equal(resolveStartupClassifyTimeoutMs('0'), 1_000);
+  assert.equal(resolveStartupClassifyTimeoutMs('-5'), 1_000);
+  // 上限 300s：挂住的分类不能拖到进程退出
+  assert.equal(resolveStartupClassifyTimeoutMs('999999'), 300_000);
+});
+
+test('withBootTimeout：classify 永不 resolve 时，超时后兜底仍把 boot-state 置 ok:true', async (t) => {
+  const dir = await makeDir(t);
+  // 真实现场：bootBegin 已写过 ok:false，随后 classify() 挂住（永不 settle）
+  await writeBootState(dir, beginBoot(4242, null, () => new Date('2026-09-13T00:00:00.000Z')));
+  assert.equal((await readBootState(dir))?.ok, false, '前置：启动时先写 ok:false');
+
+  const hung = new Promise<never>(() => { /* 永不 settle：模拟 classify() 卡住 */ });
+  let timeoutError: unknown = null;
+  await withBootTimeout(hung, 20).then(
+    () => { throw new Error('挂住的分类不应产出结论'); },
+    (error: unknown) => { timeoutError = error; },
+  );
+  assert.ok(
+    timeoutError instanceof StartupClassifyTimeoutError,
+    '超时必须以 StartupClassifyTimeoutError 拒绝（fail-closed 信号）',
+  );
+  // 超时必须是可判别的诊断记录（宿主按 code 落日志），不能只是一句自由文本
+  assert.equal((timeoutError as StartupClassifyTimeoutError).code, 'startup-classify-timeout');
+
+  // 兜底（index.ts 的 IIFE .finally 走同一次调用）：超时 / 异常都不得让 ok 永停 false
+  await writeBootOk(dir, 4242, () => new Date('2026-09-13T00:00:30.000Z'));
+  const state = await readBootState(dir);
+  assert.notEqual(state, null);
+  assert.equal(state?.ok, true, '分类挂住后 boot-state 不得永停 ok:false');
+  assert.equal(state?.okAt, '2026-09-13T00:00:30.000Z');
+  assert.equal(state?.lastGoodAt, '2026-09-13T00:00:30.000Z');
+  assert.equal(state?.crashReason, null, '确认成功必须清掉陈旧归因');
+});
+
+test('withBootTimeout：按时返回时透传结论（不误报超时）', async () => {
+  const fast = await withBootTimeout(Promise.resolve('classified'), 50);
+  assert.equal(fast, 'classified');
+});
+
+test('createBootStateWriteQueue：慢的 begin 不会覆盖后入队的 ok（boot-state 不永停 false）', async (t) => {
+  const dir = await makeDir(t);
+  const queue = createBootStateWriteQueue();
+  // begin 故意慢（模拟磁盘 + 日志归因拖住）：若两条读-改-写并发，慢的 begin 会把 ok 覆盖回 false
+  const begin = queue(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await writeBootState(dir, beginBoot(1, null));
+  });
+  const ok = queue(() => writeBootOk(dir, 1, () => new Date('2026-09-13T00:00:30.000Z')));
+  await Promise.all([begin, ok]);
+  const state = await readBootState(dir);
+  assert.equal(state?.ok, true, '写入串行：后入队的 ok 必须最终落盘');
+  assert.equal(state?.lastGoodAt, '2026-09-13T00:00:30.000Z');
+});
+
+test('armBootOkWatchdog：分类链整体挂住（IIFE 永不 settle）时，独立闸到点仍把 ok 置 true', async (t) => {
+  const dir = await makeDir(t);
+  const queue = createBootStateWriteQueue();
+  await writeBootState(dir, beginBoot(7, null, () => new Date('2026-09-13T00:00:00.000Z')));
+
+  const fired: { waitedMs: number }[] = [];
+  const watchdog = armBootOkWatchdog({
+    timeoutMs: 10,
+    graceMs: 0,
+    writeOk: () => queue(() => writeBootOk(dir, 7, () => new Date('2026-09-13T00:00:10.000Z'))),
+    onFire: (detail) => { fired.push(detail); },
+  });
+
+  // 分类链一条 await 挂住 ⇒ 尾部 .finally() 永不触发；兜底必须靠这条独立时钟
+  assert.equal(await watchdog.done, true, '兜底闸应触发');
+  const state = await readBootState(dir);
+  assert.equal(state?.ok, true, '前置环节挂住时 boot-state 不得永停 ok:false');
+  assert.equal(state?.lastGoodAt, '2026-09-13T00:00:10.000Z');
+  assert.equal(fired.length, 1, '兜底触发必须留一条诊断记录');
+  assert.equal(fired[0]?.waitedMs, 10);
+});
+
+test('armBootOkWatchdog：分类链已自行落定 ok 时取消兜底（不重复写、不拖住进程）', async (t) => {
+  const dir = await makeDir(t);
+  await writeBootState(dir, beginBoot(8, null));
+  let writes = 0;
+  const watchdog = armBootOkWatchdog({
+    timeoutMs: 10,
+    graceMs: 0,
+    writeOk: async () => { writes += 1; },
+  });
+  watchdog.settled();
+  watchdog.settled(); // 幂等：成功路径与 .finally 会各调一次
+  assert.equal(await watchdog.done, false, '已落定的启动不应再触发兜底');
+  assert.equal(writes, 0, '取消后一次都不写');
+  assert.equal((await readBootState(dir))?.ok, false, '取消兜底不得改动已有状态');
+});
+
+test('beginBootState：搬老位置状态 + 从日志尾部补崩溃归因 + 写 ok:false（落盘失败不抛）', async (t) => {
+  const root = await makeDir(t);
+  const dir = path.join(root, 'boot-state');
+  const legacyDir = path.join(root, 'config-snapshots');
+  const homeDir = path.join(root, 'home');
+  await fs.mkdir(legacyDir, { recursive: true });
+  await fs.mkdir(path.join(homeDir, 'logs'), { recursive: true });
+  // 老位置：上次启动没走到成功，且没有归因（正是 issue #162 的现场）
+  await writeBootState(legacyDir, makeState({ ok: false, lastGoodAt: '2026-09-11T08:00:00.000Z' }));
+  await fs.writeFile(path.join(homeDir, 'logs', 'boot.log'), 'failed to read sessions/x.jsonl: corrupt Zstandard session log\n', 'utf8');
+
+  await beginBootState({ dir, legacyDir, pid: 777, homeDir });
+
+  const state = await readBootState(dir);
+  assert.notEqual(state, null);
+  assert.equal(state?.ok, false, '「正在启动」必须写 ok:false');
+  assert.equal(state?.pid, 777);
+  assert.equal(state?.lastGoodAt, '2026-09-11T08:00:00.000Z', '未确认成功前 lastGood 必须延续上一次');
+  assert.equal(state?.crashReason, 'session-corrupt', '本轮无归因时用日志尾部补一次');
+
+  // 再次调用幂等：老位置已空、归因已带上，仍是 ok:false
+  await beginBootState({ dir, legacyDir, pid: 778, homeDir });
+  const again = await readBootState(dir);
+  assert.equal(again?.ok, false);
+  assert.equal(again?.crashReason, 'session-corrupt');
+
+  // 落盘失败（dir 指向普通文件 → 写不进去）→ 绝不抛（诊断数据不影响挂载）
+  const brokenDir = path.join(root, 'not-a-dir');
+  await fs.writeFile(brokenDir, 'x', 'utf8');
+  await assert.doesNotReject(beginBootState({ dir: brokenDir, legacyDir, pid: 779, homeDir }));
 });

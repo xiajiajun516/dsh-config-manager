@@ -245,6 +245,7 @@ export type CrashAdviceKey =
   | 'recovery.crash.advice.repair-session'
   | 'recovery.crash.advice.check-bundles'
   | 'recovery.crash.advice.check-patch-tree'
+  | 'recovery.crash.advice.check-diagnostics'
 
 /** 建议动作 → 文案键（未知 / none 回落 none）。 */
 export function crashAdviceKey(advice: string): CrashAdviceKey {
@@ -253,6 +254,7 @@ export function crashAdviceKey(advice: string): CrashAdviceKey {
     case 'repair-session': return 'recovery.crash.advice.repair-session'
     case 'check-bundles': return 'recovery.crash.advice.check-bundles'
     case 'check-patch-tree': return 'recovery.crash.advice.check-patch-tree'
+    case 'check-diagnostics': return 'recovery.crash.advice.check-diagnostics'
     default: return 'recovery.crash.advice.none'
   }
 }

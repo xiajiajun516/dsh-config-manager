@@ -128,6 +128,8 @@ export const zh = {
   'recovery.crash.advice.repair-session': '先修复损坏的会话文件（下方「需要处理的会话」）',
   'recovery.crash.advice.check-bundles': '进入救援模式，或检查 package.json 的 dsh.profile.bundles',
   'recovery.crash.advice.check-patch-tree': '进入救援模式后逐个禁用插件排查',
+  // issue #162：crashReason 为 null 时不再建议「回滚」（原因未知先回滚会毁掉现场证据）
+  'recovery.crash.advice.check-diagnostics': '先查看诊断与日志，确认上次启动停在哪一步',
   'recovery.rescue.title': '救援模式',
   'recovery.rescue.desc': 'DSH 因插件起不来时，把插件挂载收窄到「DSH 核心 + 本插件」：改写两层 cordis.patch.yml，并把 dsh.profile.bundles 里的其它用户插件临时移出。不卸载任何包，退出时从备份完整还原。',
   'recovery.rescue.short': '停用依赖校验，仅在插件自身无法启动时使用',
@@ -703,6 +705,7 @@ export const en: Record<keyof typeof zh, string> = {
   'recovery.crash.advice.repair-session': 'Repair the corrupted session files first (Sessions needing attention, below)',
   'recovery.crash.advice.check-bundles': 'Enter rescue mode, or inspect dsh.profile.bundles in package.json',
   'recovery.crash.advice.check-patch-tree': 'Enter rescue mode, then bisect by disabling plugins',
+  'recovery.crash.advice.check-diagnostics': 'Check diagnostics and logs first to see where the previous start stopped',
   'recovery.rescue.title': 'Rescue mode',
   'recovery.rescue.desc': 'When DSH will not boot because of plugins, this narrows plugin mounting to DSH core + this plugin: it rewrites both cordis.patch.yml layers and moves every other user plugin out of dsh.profile.bundles. No package is uninstalled, and exiting restores everything from backup.',
   'recovery.rescue.short': 'Skips dependency validation — use only when the plugin itself cannot start',
