@@ -46,6 +46,10 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- 两个插件给自己的数据目录起了同一个稳定标识时，备份里的勾选不再互相串台：勾选状态现在按「包名 + 标识」区分。升级后旧版本记下的勾选会失效、回到默认全部勾选，重新勾一次即可。
+  Two plugins that use the same stable id for a data directory no longer share one tick box: selection is keyed by package name plus id. Ticks saved by older versions stop matching after the upgrade, so everything returns to "all selected" — tick again once.
+- 声明里某条子规则写错（结尾多一个斜杠、以斜杠开头、含 `..`）不再静默失效：这一项会被丢弃，导出报告会点名是哪个声明、哪个字段、哪一项，最多列 20 条，同一声明的其它规则照常生效。
+  A malformed sub-rule inside a declaration (a trailing slash, a leading slash, `..`) no longer fails silently: that entry is dropped, and the export report names the declaration, the field and the offending value — up to 20 entries — while the rest of the declaration still applies.
 - 记忆数据不再被漏在备份之外：mnemon 的 `data` 与 `documents` 现在默认跟着定时备份与默认导出一起走（此前要手动勾选「第三方插件数据」才会带，勾了又会把壁纸、机器人工作区一起带走）。同一个分区里别的插件数据仍按原样只在显式勾选时收录。（issue #163）
   Memory data is no longer left out of backups: mnemon's `data` and `documents` now travel with a scheduled backup and a default export (previously you had to tick "third-party plugin data" manually, which also dragged in wallpapers and the bot workspace). Other plugins' data in the same section is still collected only when you tick that section yourself.
 - 插件声明里写 `~/.xxx` 时不再被悄悄收成「家目录下名叫 `~` 的文件夹」：这种写法现在直接判为无效声明、点名跳过，只收真正写下的相对路径。
