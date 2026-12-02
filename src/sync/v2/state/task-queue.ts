@@ -18,8 +18,13 @@
  * 2. **损坏 ≠ 空**（R-03 同族）：`tasks.json` 结构不对、账本中间行解析不了 → 抛
  *    `TaskQueueError('queue-corrupt')`，绝不静默当空队列继续跑（那会把待办任务全部当成不存在）。
  *    账本**末尾**的半截行是崩溃残留，允许跳过（追加写只会截断最后一行）。
- * 3. **不存二进制**：payload 顶层是 `Uint8Array` / `ArrayBuffer` 直接拒绝入队；
- *    元数据（除 payload）超过 1 KB 拒绝入队（§6.4）。
+ * 3. **payload 白名单（计划 §11.3 裁决 2）**：明文可接受，因为队列只放**引用**不放内容——
+ *    `tasks.json` / journal 里只允许出现 `TASK_PAYLOAD_ALLOWED_KEYS` 的元数据键（id / kind /
+ *    objectPath / hash / attempts / 时间戳这类），值只能是标量。出现白名单外的键、二进制、
+ *    嵌套结构、超长字符串一律 `TaskQueueError('payload-not-allowed')`，且错误里只写**违禁键名**、
+ *    绝不回显值（与日志脱敏同口径）。**内容保护不在这一层**：分区内容字节只经
+ *    `src/sync/v2/security/sealed-blob.ts` 加封后外置，队列任何情况下都不承接明文内容。
+ *    元数据（除 payload）超过 1 KB 同样拒绝入队（§6.4）。
  *
  * 退避（§6.4）：`base 1s × 2^(attempts-1)`，封顶 1h，抖动 ±20%，`attempts >= 8 → dead`。
  * `attempts` 在 `claim()` 时自增（一次 claim 就是一次尝试），故首次失败等 1s，第二次 2s……
@@ -53,6 +58,53 @@ export const TASK_MAX_ATTEMPTS = 8;
 /** 单条任务元数据上限（§6.4：≤ 1 KB，不含 payload）。 */
 export const TASK_METADATA_MAX_BYTES = 1_024;
 
+/**
+ * payload 允许出现的键（计划 §11.3 裁决 2 的白名单）。
+ *
+ * 存在的理由：队列是**明文**（`tasks.json` + journal），所以进队列的只能是「指向内容的引用」，
+ * 不能是内容本身。白名单 = 「这条任务要动哪个对象、叫什么、多大、第几次尝试、何时」——
+ * 这些字段让任务在崩溃后可重建，同时不含任何分区字节。
+ *
+ * 逐键含义（多一个键就要能说出它为什么不是内容是元数据）：
+ * - `id` / `groupId` / `providerId` / `snapshotId` / `sectionId`：标识符，只说明身份；
+ * - `kind`：任务种类（与 `SyncTask.kind` 同义，便于账本行自解释）；
+ * - `objectPath` / `hash` / `size` / `seq`：远端对象引用（路径、内容哈希、体积、序号）；
+ * - `attempts`：重试次数（与任务字段冗余，便于跨重启对照）；
+ * - `createdAt` / `updatedAt` / `at`：时间戳。
+ *
+ * 明确**不在**白名单里的（来了就 `payload-not-allowed`）：`sections` / `content` / `base64` /
+ * `bytes` / `data` 这类会带内容或聚合结构的键。需要动多个分区时**一个任务只带一个 `sectionId`**，
+ * 由调用方拆成多条任务——这既符合白名单，也让账本粒度与恢复粒度一致。
+ */
+export const TASK_PAYLOAD_ALLOWED_KEYS: readonly string[] = [
+  'id',
+  'kind',
+  'groupId',
+  'providerId',
+  'snapshotId',
+  'sectionId',
+  'objectPath',
+  'hash',
+  'size',
+  'seq',
+  'attempts',
+  'createdAt',
+  'updatedAt',
+  'at',
+];
+
+/**
+ * payload 里单个字符串值的长度上限。
+ *
+ * 定 512 的理由：白名单键的取值最长是 `objectPath`（深目录 + 长文件名也很少破千），而 512 已经
+ * 远小于任何有意义的**内容**分片；超限说明调用方把内容塞进了元数据字段（典型是把文件正文塞进
+ * `id`）。这里按字符数计（`String.length`），不按字节——元数据字段的语义是「标识」而非「数据」，
+ * 字符口径已足够拦下内容。
+ */
+export const TASK_PAYLOAD_MAX_STRING_LENGTH = 512;
+
+const TASK_PAYLOAD_KEY_SET: ReadonlySet<string> = new Set(TASK_PAYLOAD_ALLOWED_KEYS);
+
 /** 账本压缩阈值：超过该行数就把账本清空（快照已是权威，清空即压缩）。 */
 export const TASK_JOURNAL_COMPACT_LINES = 1_000;
 
@@ -68,7 +120,7 @@ export type TaskQueueErrorCode =
   | 'task-not-found'
   | 'task-state'
   | 'metadata-too-large'
-  | 'payload-binary'
+  | 'payload-not-allowed'
   | 'idempotency-conflict';
 
 /** 队列的显式失败：带机器可读 code，调用方不必解析 message。 */
@@ -243,7 +295,7 @@ export class PersistentTaskQueue implements TaskQueue {
   ): Promise<PersistedSyncTask> {
     await this.ensureLoaded();
     assertMetadataSize(input);
-    assertJsonSafePayload(input.payload);
+    assertPayloadWhitelisted(input.payload);
 
     const nowMs = this.now();
     const nowIso = toIso(nowMs);
@@ -504,11 +556,75 @@ function assertMetadataSize(task: Omit<SyncTask, 'id' | 'attempts' | 'state' | '
   }
 }
 
-/** payload 顶层不许是二进制（§6.4「不存 payload 二进制」）；深层结构不扫描，调用方负责可 JSON 化。 */
-function assertJsonSafePayload(payload: unknown): void {
-  if (payload instanceof Uint8Array || payload instanceof ArrayBuffer) {
-    throw new TaskQueueError('payload-binary', 'task payload must be JSON-serializable, not binary');
+/**
+ * payload 白名单校验（计划 §11.3 裁决 2）。
+ *
+ * 拒收三类：白名单外的键；值不是标量（对象 / 数组 = 嵌套结构）；值像内容载荷（二进制、超长字符串）。
+ * `undefined` / `null` 视为「这条任务没带元数据」，放行（JSON 序列化也不产生字节）。
+ *
+ * 错误信息只写**键名与违规类型**，绝不回显值：校验跑在明文队列上，若把值抄进 message，
+ * 日志与报告就成了第二条泄漏通道（与 `redactValue` 同一条纪律）。
+ */
+function assertPayloadWhitelisted(payload: unknown): void {
+  if (payload === undefined || payload === null) return;
+  if (isBinaryLike(payload)) {
+    throw new TaskQueueError('payload-not-allowed', 'task payload must be a metadata object, not binary');
   }
+  if (typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new TaskQueueError(
+      'payload-not-allowed',
+      `task payload must be a plain metadata object, got ${describeType(payload)}`,
+    );
+  }
+
+  const offenders: string[] = [];
+  for (const [key, value] of Object.entries(payload as Record<string, unknown>)) {
+    if (!TASK_PAYLOAD_KEY_SET.has(key)) {
+      offenders.push(`'${key}' is not an allowed payload key`);
+      continue;
+    }
+    const violation = describeValueViolation(key, value);
+    if (violation !== null) offenders.push(violation);
+  }
+
+  if (offenders.length > 0) {
+    throw new TaskQueueError(
+      'payload-not-allowed',
+      `task payload rejected: ${offenders.join('; ')} (allowed keys: ${TASK_PAYLOAD_ALLOWED_KEYS.join(', ')})`,
+    );
+  }
+}
+
+/** 单个白名单键的取值校验：回违规描述，合法回 `null`。只写键名与类型 / 长度，不写值。 */
+function describeValueViolation(key: string, value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  const type = typeof value;
+
+  if (type === 'string') {
+    const length = (value as string).length;
+    return length > TASK_PAYLOAD_MAX_STRING_LENGTH
+      ? `'${key}' is a ${length}-char string (limit ${TASK_PAYLOAD_MAX_STRING_LENGTH})`
+      : null;
+  }
+  if (type === 'number') {
+    return Number.isFinite(value as number) ? null : `'${key}' is a non-finite number`;
+  }
+  if (type === 'boolean') return null;
+  if (isBinaryLike(value)) return `'${key}' is binary`;
+  if (type === 'object') return `'${key}' is a nested ${Array.isArray(value) ? 'array' : 'object'}`;
+  return `'${key}' is a ${type}`;
+}
+
+/** 二进制判定：`Buffer` / 各类 `TypedArray` 都是 `Uint8Array` 子类，`ArrayBuffer` 单独判。 */
+function isBinaryLike(value: unknown): boolean {
+  return value instanceof Uint8Array || value instanceof ArrayBuffer;
+}
+
+/** 类型名（只用于错误信息，不含值）。 */
+function describeType(value: unknown): string {
+  if (Array.isArray(value)) return 'array';
+  if (isBinaryLike(value)) return 'binary';
+  return typeof value;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

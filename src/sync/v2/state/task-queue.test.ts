@@ -14,6 +14,7 @@ import {
   PersistentTaskQueue,
   TASK_JOURNAL_FILE,
   TASK_METADATA_MAX_BYTES,
+  TASK_PAYLOAD_MAX_STRING_LENGTH,
   TASK_SNAPSHOT_FILE,
   TaskQueueError,
 } from './task-queue.ts';
@@ -83,15 +84,16 @@ test('重启恢复：running 任务经 recover() 回到 queued，attempts 跨重
 test('重复入队合并：同 idempotencyKey 只留一条，优先级取更高、payload 取最新', async () => {
   const { open, clock } = await makeQueue();
   const queue = open();
-  const first = await queue.enqueue(taskInput('same', { priority: 2, payload: { n: 1 } }));
+  // payload 用白名单键（`seq`）：本用例只想证明「取最新入队意图」，键本身必须是合法元数据
+  const first = await queue.enqueue(taskInput('same', { priority: 2, payload: { seq: 1 } }));
   clock.now += 10;
-  const second = await queue.enqueue(taskInput('same', { priority: 0, payload: { n: 2 }, providerId: 'p2' }));
+  const second = await queue.enqueue(taskInput('same', { priority: 0, payload: { seq: 2 }, providerId: 'p2' }));
 
   assert.equal(second.id, first.id, '合并不得新建任务');
   const all = await queue.list();
   assert.equal(all.length, 1);
   assert.equal(all[0]?.priority, 0, '优先级取更高（0 最高）');
-  assert.deepEqual(all[0]?.payload, { n: 2 }, 'payload 取最新入队意图');
+  assert.deepEqual(all[0]?.payload, { seq: 2 }, 'payload 取最新入队意图');
   assert.equal(all[0]?.providerId, 'p2');
   assert.equal(all[0]?.createdAt, first.createdAt, 'createdAt 保留首次入队时刻');
 
@@ -242,11 +244,162 @@ test('入队守卫：元数据超 1 KB 拒绝，payload 不计入；二进制 pa
     () => queue.enqueue(taskInput('x'.repeat(TASK_METADATA_MAX_BYTES))),
     (err: unknown) => err instanceof TaskQueueError && err.code === 'metadata-too-large',
   );
-  const ok = await queue.enqueue(taskInput('ok', { payload: { blob: 'y'.repeat(8_192) } }));
+  // payload 走白名单键（长路径仍在 512 上限内），证明它不计入 1 KB 元数据上限
+  const ok = await queue.enqueue(taskInput('ok', { payload: { objectPath: 'a/'.repeat(200) } }));
   assert.equal(ok.state, 'queued', 'payload 不计入 1 KB 元数据上限');
 
   await assert.rejects(
     () => queue.enqueue(taskInput('binary', { payload: new Uint8Array([1, 2, 3]) })),
-    (err: unknown) => err instanceof TaskQueueError && err.code === 'payload-binary',
+    (err: unknown) => err instanceof TaskQueueError && err.code === 'payload-not-allowed',
   );
+});
+
+// ── payload 白名单（计划 §11.3 裁决 2） ──────────────────────────
+// 裁决原文：tasks.json / journal 保持明文，但 payload 只允许 id / kind / objectPath / hash /
+// attempts / 时间戳这类元数据，禁止任何分区内容字节进来。下面四条按「放行 / 违禁键 / 超长 /
+// 非标量」四个面钉住这条裁决，其中「拒收不落盘」与「落盘无内容明文」是这条裁决真正的判据。
+
+/** 把队列目录里两个持久化文件的字节拼起来（用于断言「没写进去」与「写进去的只有引用」）。 */
+async function readQueueBytes(dir: string): Promise<string> {
+  const chunks: string[] = [];
+  for (const file of [TASK_SNAPSHOT_FILE, TASK_JOURNAL_FILE]) {
+    try {
+      chunks.push(await fs.readFile(path.join(dir, file), 'utf8'));
+    } catch {
+      // 文件还没被创建：等价于「没有任何字节」，不视为失败
+    }
+  }
+  return chunks.join('\n');
+}
+
+test('payload 白名单：允许的元数据键通过，落盘后跨重启回放不丢', async () => {
+  const { dir, open } = await makeQueue();
+  const queue = open();
+  const payload = {
+    id: 'task-1',
+    kind: 'sync',
+    groupId: 'g1',
+    providerId: 'git',
+    snapshotId: 'snap-1',
+    sectionId: 'skills',
+    objectPath: 'skills/demo/SKILL.md',
+    hash: 'a'.repeat(64),
+    size: 1_234,
+    seq: 7,
+    attempts: 1,
+    createdAt: '2026-12-02T10:00:00.000Z',
+  };
+
+  const task = await queue.enqueue(taskInput('allow', { payload }));
+  assert.deepEqual(task.payload, payload, '白名单键原样保留，不做改名或裁剪');
+
+  // 无 payload 也是合法的：队列项可以只描述「做什么」，由协调层补默认值
+  const bare = await queue.enqueue(taskInput('bare', { payload: undefined }));
+  assert.equal(bare.state, 'queued');
+
+  // 重启后仍在（R-10）：载荷随账本 / 快照一起回来，说明它真的被持久化了而不是只活在内存
+  const restarted = open();
+  const rows = await restarted.list();
+  const recovered = rows.find((row) => row.idempotencyKey === 'allow');
+  assert.deepEqual(recovered?.payload, payload, '跨重启后 payload 与入队时逐字相同');
+
+  // 落盘的内容是**引用**：路径与哈希确实写进了文件（否则本断言是空转）
+  const bytes = await readQueueBytes(dir);
+  assert.ok(bytes.includes('skills/demo/SKILL.md'), '对象路径作为引用落盘');
+  assert.ok(bytes.includes('a'.repeat(64)), '内容哈希作为引用落盘');
+});
+
+test('payload 白名单：sections / base64 / content 键被拒，错误点名违禁键但不回显值', async () => {
+  const { open } = await makeQueue();
+  const queue = open();
+  const marker = 'SECTION-CONTENT-MARKER-9f3c1d';
+
+  for (const bad of [
+    { sections: ['skills', 'pluginData'] },
+    { base64: marker },
+    { content: marker },
+  ]) {
+    await assert.rejects(
+      () => queue.enqueue(taskInput(`bad-${Object.keys(bad)[0]}`, { payload: bad })),
+      (err: unknown) => {
+        assert.ok(err instanceof TaskQueueError, '拒收必须抛 TaskQueueError');
+        assert.equal(err.code, 'payload-not-allowed');
+        const key = Object.keys(bad)[0] ?? '';
+        assert.ok(err.message.includes(`'${key}'`), `错误信息必须点名违禁键 ${key}`);
+        assert.ok(!err.message.includes(marker), '错误信息不得回显违禁值（日志/报告是第二条泄漏通道）');
+        return true;
+      },
+    );
+  }
+
+  assert.equal((await queue.list()).length, 0, '被拒的任务不得留下队列项');
+});
+
+test('payload 白名单：超长字符串在 512 处被拒，且拒收的字节不会落进明文队列', async () => {
+  const { dir, open } = await makeQueue();
+  const queue = open();
+  await queue.enqueue(taskInput('legal', { payload: { objectPath: 'ok/path' } }));
+
+  const before = await readQueueBytes(dir);
+
+  const tooLong = 'x'.repeat(TASK_PAYLOAD_MAX_STRING_LENGTH + 1);
+  await assert.rejects(
+    () => queue.enqueue(taskInput('long', { payload: { objectPath: tooLong } })),
+    (err: unknown) => {
+      assert.ok(err instanceof TaskQueueError && err.code === 'payload-not-allowed');
+      assert.ok(err.message.includes(`'objectPath'`), '错误信息必须点名违禁键');
+      assert.ok(err.message.includes(String(tooLong.length)), '错误信息必须写明实测长度便于定位');
+      assert.ok(!err.message.includes(tooLong), '错误信息不得回显超长值');
+      return true;
+    },
+  );
+
+  // 一段「像内容」的大块文本塞进 content 键：既被拒，也绝不进明文文件（裁决 2 的核心判据）
+  const contentBlob = `${'Q'.repeat(TASK_PAYLOAD_MAX_STRING_LENGTH)}-CONTENT-BLOB-7b21`;
+  await assert.rejects(
+    () => queue.enqueue(taskInput('blob', { payload: { content: contentBlob } })),
+    (err: unknown) => err instanceof TaskQueueError && err.code === 'payload-not-allowed',
+  );
+
+  assert.equal(await readQueueBytes(dir), before, '两次拒收都没有写任何字节（校验先于落盘）');
+  assert.ok(!(await readQueueBytes(dir)).includes('-CONTENT-BLOB-'), '明文队列里不存在内容明文');
+
+  // 边界：恰好 512 字符放行（上限是「超过才拒」，不是「达到就拒」）
+  const edge = await queue.enqueue(
+    taskInput('edge', { payload: { objectPath: 'p'.repeat(TASK_PAYLOAD_MAX_STRING_LENGTH) } }),
+  );
+  assert.equal(edge.state, 'queued');
+});
+
+test('payload 白名单：嵌套结构与非标量一律被拒（数组 / 对象 / 非有限数 / 二进制 / 非对象顶层）', async () => {
+  const { open } = await makeQueue();
+  const queue = open();
+
+  const cases: readonly { label: string; payload: unknown; expect: string }[] = [
+    { label: '数组（多分区聚合）', payload: { sectionId: ['skills', 'pluginData'] }, expect: 'nested array' },
+    { label: '对象（嵌套结构）', payload: { hash: { v: 1 } }, expect: 'nested object' },
+    { label: '非有限数', payload: { size: Number.POSITIVE_INFINITY }, expect: 'non-finite number' },
+    { label: '二进制值', payload: { objectPath: Buffer.from('bytes') }, expect: 'binary' },
+  ];
+
+  for (const [index, entry] of cases.entries()) {
+    await assert.rejects(
+      () => queue.enqueue(taskInput(`shape-${index}`, { payload: entry.payload })),
+      (err: unknown) => {
+        assert.ok(err instanceof TaskQueueError, `${entry.label} 必须被拒`);
+        assert.equal(err.code, 'payload-not-allowed');
+        assert.ok(err.message.includes(entry.expect), `拒收理由应写明形状：${entry.expect}`);
+        return true;
+      },
+    );
+  }
+
+  // 顶层不是纯对象（字符串 / 数组）同样拒：payload 的语义是「元数据对象」，
+  // 放开成裸字符串就等于给「把内容直接当 payload」开了一道门
+  for (const [index, payload] of ['raw-string-payload', ['a']].entries()) {
+    await assert.rejects(
+      () => queue.enqueue(taskInput(`top-${index}`, { payload })),
+      (err: unknown) => err instanceof TaskQueueError && err.code === 'payload-not-allowed',
+    );
+  }
 });
