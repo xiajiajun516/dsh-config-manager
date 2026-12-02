@@ -335,7 +335,7 @@ export type MergeOutcome =
 
 /** 一条合并处理器（实现进 `src/sync/v2/core/handlers/`）。 */
 export interface MergeHandler {
-  readonly id: string; // 'json-deep' | 'yaml-structured' | 'toml-structured' | 'text-3way' | 'binary' | 'unknown-safe'
+  readonly id: string; // 'json-deep' | 'yaml-structured' | 'text-3way' | 'binary' | 'unknown-safe'（.toml 走 text-3way）
   readonly priority: number; // 匹配顺序，高者先
   canHandle(path: ObjectPath, hint?: { mime?: string }): boolean;
   merge(input: {
@@ -362,7 +362,7 @@ export interface SealedBlob {
   aad?: string;
 }
 
-/** 快照级信封加密（实现进 `src/sync/v2/crypto/`）。 */
+/** 快照级信封加密（实现进 `src/sync/v2/security/`）。 */
 export interface SnapshotCipher {
   seal(keyId: string, plaintext: Uint8Array, aad?: string): Promise<SealedBlob>;
   open(blob: SealedBlob): Promise<Uint8Array>; // 校验失败必须抛，不返回半截
