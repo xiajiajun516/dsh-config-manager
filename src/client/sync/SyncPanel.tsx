@@ -103,6 +103,7 @@ import { PushPreviewCard } from './PushPreviewCard.tsx'
 import { PushReportSections } from './PushReportSections.tsx'
 import { SyncActivityBar } from './SyncActivityBar.tsx'
 import { deviceLabel } from './remote-device-view.ts'
+import { SyncV2Section } from './v2/SyncV2Section.tsx'
 import css from '../config-manager.module.css'
 
 export interface SyncPanelProps {
@@ -1521,6 +1522,11 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
           </Modal>
           {/* 一键同步差异确认**不再是弹窗**（2026-11-30）：改由 `SyncMergeTask` 在任务面板里承载
               （`task.kind = 'sync-merge'`，见 ConfigManagerSection）。这里只负责在 /sync/sync 成功后开面板。 */}
+
+          {/* Sync 2.0（实验）：任务进度 / 概览 / 设备三块。缺省收起 —— 今天 6/10 条 v2 端点回
+              「读不出」（缺数据源），摊开会是一屏读不出；展开才取数、手动刷新，无轮询。
+              页落位不变：仍是 sync 页内的一个区块，不新增页面（DESIGN.md 四页约束）。 */}
+          <SyncV2Section api={api} t={t} />
     </div>
   )
 }

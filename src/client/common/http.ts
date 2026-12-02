@@ -203,6 +203,62 @@ export function postJson<T>(path: string, body: unknown, t: UiT, opts?: RequestO
   );
 }
 
+/* ------------------------------------------- 非 2xx 也要读应答体的端点 */
+
+/**
+ * 「状态码 + 应答体」一起交回的 JSON 应答。
+ *
+ * 为什么需要它：Sync 2.0 数据面把「说不出」做成**正常答案**（`{available:false, reason}`），
+ * 但它挂在 400/404/501/503 上（`src/routes/sync-v2.ts` 的 `STATUS_OF_REASON`）。
+ * `readJson` 遇非 2xx 会抛 `ConfigManagerApiError`，那会把「读不出 + 原因码」压成一句错误文案 ——
+ * 原因码当场丢失，界面只能把「工具说它读不出」渲染成一条红色错误，语义错一个档。
+ * 所以这类端点要的是原样的状态码与应答体，而不是异常。
+ *
+ * 仍然只抛**真正是错误**的东西：网络失败、超时、应答体不是 JSON（含 404 的网关兜底页 ——
+ * 那是路径没命中，不是数据面答案）。重试语义与 `runJson` 完全一致（同一套超时 / 取消 / 文案）。
+ */
+export interface JsonAnswer<T> {
+  /** HTTP 状态码（200 / 400 / 404 / 501 / 503 …；非 2xx **不**抛错）。 */
+  readonly status: number;
+  /** 已解析的应答体（形状契约由调用方声明并自行校验）。 */
+  readonly body: T;
+}
+
+/** 带超时 + 可取消、且**不因非 2xx 抛错**的 JSON 请求。 */
+async function runAnswer<T>(path: string, init: RequestInit, t: UiT, opts?: RequestOptions): Promise<JsonAnswer<T>> {
+  const timeoutMs = opts?.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const key = opts?.timeoutKey ?? DEFAULT_TIMEOUT_KEY;
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  const detach = bindSignal(opts?.signal, controller);
+  try {
+    const response = await fetch(path, { ...init, signal: controller.signal });
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      // 与 readJson 同口径：404 + 非 JSON = 网关兜底页（路径没命中），不是数据面答案。
+      if (response.status === 404) {
+        throw new ConfigManagerApiError(t('error.apiPathMissed', { status: '404', base: API_BASE }), 404);
+      }
+      throw new ConfigManagerApiError(t('error.httpInvalidJson', { status: String(response.status) }), response.status);
+    }
+    return { status: response.status, body: body as T };
+  } catch (err) {
+    if (timedOut) throw new ConfigManagerApiError(timeoutMessage(t, timeoutMs, key));
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    detach();
+  }
+}
+
+/** GET（不设 method）+ 保留状态码的 JSON 解析（非 2xx 不抛错）。 */
+export function getJsonAnswer<T>(path: string, t: UiT, opts?: RequestOptions): Promise<JsonAnswer<T>> {
+  return runAnswer<T>(path, {}, t, opts);
+}
+
 /** 流式响应句柄（下载 / 附件导出；headers 阶段超时 + 正文阶段空闲超时）。 */
 export interface StreamHandle {
   /** 原始响应（调用方自行读取正文）。 */

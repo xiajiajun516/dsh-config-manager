@@ -603,6 +603,7 @@ export const zh = {
   'syncflow.listSeparator': '、',
   // ---- Sync 2.0 视图层（WS-F：Dashboard / 真实进度 / 设备）----
   // 文案纪律：每一句都要能被数据面逐条证明。「读不出来」与「是零」必须说成两句不同的话。
+  'v2.section.title': 'Sync 2.0（实验）',
   'v2.dashboard.title': '同步概览',
   'v2.dashboard.localOnly': '仅本机',
   'v2.dashboard.remoteOnly': '仅远端',
@@ -1237,6 +1238,7 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.listSeparator': ', ',
   // ---- Sync 2.0 view layer (WS-F: dashboard / real progress / devices) ----
   // Wording discipline: every sentence must be provable from the data plane. "Cannot read" and "is zero" are two different sentences.
+  'v2.section.title': 'Sync 2.0 (experimental)',
   'v2.dashboard.title': 'Sync overview',
   'v2.dashboard.localOnly': 'Local only',
   'v2.dashboard.remoteOnly': 'Remote only',

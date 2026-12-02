@@ -158,6 +158,19 @@ export const SYNC_API = {
   probe: `${API_BASE}/sync/probe`,
 } as const;
 
+/**
+ * Sync 2.0 数据面路由族（只读三端点：任务列表 / 概览计数 / 设备表）。
+ *
+ * 答案形状恒为 `SyncV2Result`（判别联合）：**非 2xx 也是答案**（501/503 表达「我说不出」），
+ * 所以这三条走 `getJsonAnswer` 而不是 `getJson` —— 详见 `common/http.ts` 的 `JsonAnswer`。
+ * diff / conflict / restore / undo 四条写或半写端点不在本族：界面今天不接（无数据源）。
+ */
+export const SYNC_V2_API = {
+  tasks: `${API_BASE}/sync/v2/tasks`,
+  dashboard: `${API_BASE}/sync/v2/dashboard`,
+  devices: `${API_BASE}/sync/v2/devices`,
+} as const;
+
 /** 配置市场路由族（内置单市场：浏览 / 下载；无 add/remove）。 */
 export const MARKET_API = {
   base: `${API_BASE}/market`,

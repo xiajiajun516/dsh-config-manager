@@ -36,6 +36,7 @@ import {
   RECOVERY_API,
   ROLLBACK_POINT_ROUTES,
   SYNC_API,
+  SYNC_V2_API,
 } from './routes.ts';
 
 /** 仓库根（本文件位于 src/client/common/） */
@@ -43,7 +44,7 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
 /** 全部路由族（新增路由族必须登记在这里，否则本测试看不到它）。 */
 const ROUTE_FAMILIES: readonly Record<string, string>[] = [
-  CONFIG_MANAGER_API, SYNC_API, MARKET_API, MY_CONFIGS_API, INCIDENT_API, RECOVERY_API, HISTORY_API,
+  CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API, MARKET_API, MY_CONFIGS_API, INCIDENT_API, RECOVERY_API, HISTORY_API,
 ];
 
 /**

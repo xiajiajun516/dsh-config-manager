@@ -36,8 +36,10 @@ import type { SectionId } from '../../schema/types.ts';
 // 风险等级只在类型位置出现（type-only ⇒ 打包时擦除，不会把注册表实现带进浏览器产物）
 import type { SectionRiskTier } from '../../schema/section-registry.ts';
 import type { ConsultReport } from '../../core/migration-consult.ts';
-import { getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/http.ts';
-import { CONFIG_MANAGER_API, SYNC_API } from '../common/routes.ts';
+import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, type JsonAnswer, type RequestOptions } from '../common/http.ts';
+import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/routes.ts';
+import type { SyncV2Result } from '../../ui/sync-v2/availability.ts';
+import type { SyncV2DashboardView, SyncV2DevicesView, SyncV2TaskRow } from '../../ui/sync-v2/read-models.ts';
 import type { ExportPreviewResponse } from '../api.ts';
 import type { UiT } from '../../ui/i18n.ts';
 import { repoCreateBody } from '../../ui/sync-repository-picker.ts';
@@ -978,6 +980,21 @@ export interface GithubCreateRepositoryResponse {
 /** 同步请求选项（长操作 15 分钟；超时文案沿用 `error.syncTimeout`，分钟插值）。 */
 const SYNC_OPTS: RequestOptions = { timeoutMs: LONG_REQUEST_TIMEOUT_MS, timeoutKey: 'error.syncTimeout' };
 
+/**
+ * 把「状态码 + 应答体」收成 `SyncV2Result`（Sync 2.0 数据面专用）。
+ *
+ * 形状判据只有一条：`available` 必须是布尔 —— 判别联合的其余部分由服务端与界面双方的类型钉住。
+ * 形状不符说明这不是数据面的答案（反代兜底页、老宿主、路径被别人占了），此时**不猜**：
+ * 抛带状态码的错误，让装配层如实报错，而不是把陌生 JSON 冒充成「读不出」。
+ */
+function syncV2Answer<R>(answer: JsonAnswer<unknown>, t: UiT): SyncV2Result<R> {
+  const body = answer.body;
+  if (typeof body === 'object' && body !== null && typeof (body as { available?: unknown }).available === 'boolean') {
+    return body as SyncV2Result<R>;
+  }
+  throw new ConfigManagerApiError(t('error.httpInvalidJson', { status: String(answer.status) }), answer.status);
+}
+
 /** 远程同步浏览器半数据入口（备份与迁移页第 4 个 tab 的注入业务面） */
 export class SyncApi {
   readonly t: UiT
@@ -997,6 +1014,38 @@ export class SyncApi {
     const { workDirDetail, ...rest } = opts
     const path = workDirDetail === false ? SYNC_API.status + '?detail=0' : SYNC_API.status
     return getJson<SyncStatusResponse>(path, this.t, { ...SYNC_OPTS, ...rest });
+  }
+
+  /* ------------------------------------------------ Sync 2.0 数据面（只读） */
+
+  /**
+   * Sync 2.0：任务队列列表（**只读**）。`state` 缺省 = 全部状态。
+   *
+   * 返回的是判别联合 `SyncV2Result`，`available:false` 是**正常答案**（路由用 501/503 表达「我说不出」），
+   * 因此这里**不把非 2xx 抛成异常** —— 原因码 `reason` 必须原样到界面，否则「读不出」会被渲染成
+   * 一条红色错误。真正抛异常的只有：网络失败、超时、应答不是 JSON、应答体连 `available` 都不是。
+   */
+  async getSyncV2Tasks(state?: string): Promise<SyncV2Result<SyncV2TaskRow[]>> {
+    const path = state === undefined
+      ? SYNC_V2_API.tasks
+      : SYNC_V2_API.tasks + '?state=' + encodeURIComponent(state);
+    return syncV2Answer<SyncV2TaskRow[]>(await getJsonAnswer<unknown>(path, this.t, SYNC_OPTS), this.t);
+  }
+
+  /** Sync 2.0：概览计数（本机独有 / 远端独有 / 冲突 / 失败任务 / 活跃设备）。缺数据源 → `available:false`。 */
+  async getSyncV2Dashboard(): Promise<SyncV2Result<SyncV2DashboardView>> {
+    return syncV2Answer<SyncV2DashboardView>(
+      await getJsonAnswer<unknown>(SYNC_V2_API.dashboard, this.t, SYNC_OPTS),
+      this.t,
+    );
+  }
+
+  /** Sync 2.0：设备表（本机优先；`current` 由引擎指明，客户端不拿主机名猜）。缺数据源 → `available:false`。 */
+  async getSyncV2Devices(): Promise<SyncV2Result<SyncV2DevicesView>> {
+    return syncV2Answer<SyncV2DevicesView>(
+      await getJsonAnswer<unknown>(SYNC_V2_API.devices, this.t, SYNC_OPTS),
+      this.t,
+    );
   }
 
   /**

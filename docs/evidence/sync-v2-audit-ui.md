@@ -330,3 +330,62 @@
 - 读过的文件（定点读，未整读 >400 行）：`src/client/sync/{SyncPanel,SyncConfirmView,SyncLogList,SyncChannelEntryCard,SyncChannelSection,SyncProbeRow,SyncMergeTask,SyncActivityBar,SyncSettingsDialog,SyncSecuritySection,WorkDirCard,AutosyncCard}.tsx`、`src/client/sync/{sync-view,sync-api,history-model,remote-device-view,probe-view,merge-view}.ts`（导出面 + 关键段）、`src/client/common/{ui,Icon,ProgressBar,progress-view,Motion,Skeleton,DiffTable,ToastViewport,toast-store}.tsx`、`src/client/{index,client-types,run-store,ConfigManagerSection}.ts(x)`、`src/ui/{i18n.ts,sync-confirm-groups,sync-confirm-stepper,sync-settings-view,sync-repository-picker}`、`src/routes/sync.ts`（端点注册面）、`src/client/css-token-guard.test.ts`、`src/client/css-scale-guard.test.ts`、`tests/{i18n-hardcoded-guard.test.ts,helpers/i18n-scan.ts,file-size-ratchet.test.ts}`、`DESIGN.md`、计划 §10/§11.1。
 - **没读**：`sync-locales.ts` 的 1168 行键表逐条（只读了结构与键名样例）、`sync-view.ts` 1749 行以下全部实现细节、`sync-settings-view.ts` 各校验函数体、`SyncSettingsDialog` 内容页 370 行以下、`SyncConfirmView` 的 480 行以下流程实现、`config-manager.module.css` 全文（按类名 grep）。因此本文件对「某函数怎么算」的结论只到签名级，需要行为级细节时必须回读原文件。
 - 未运行任何命令（未 `npm test` / 未 `npm run build` / 未开真机）。
+
+---
+
+## 9 第二轮：视图挂载与数据面接线（WS-F，2026-12-02）
+
+第一轮只交付了三块视图组件与投影层，但**没有任何挂载点**（`grep -rn "SyncV2Dashboard\|SyncV2TaskProgress\|SyncV2Devices\|SyncV2UnavailableNote" src/client/ src/index.ts | grep -v src/client/sync/v2/` 为空，`src/client/api.ts` 也无 `sync/v2` 方法），用户看不见。本节记录把「组件」接到「路由」的每一处真实改动与判据。
+
+### 9.1 挂载落位（不新增页面）
+
+- 落点：`src/client/sync/SyncPanel.tsx` 根 `.viewBody` 内、末尾 Modal 之后渲染 `<SyncV2Section api={api} t={t} />`，**恰好一次**。
+- 形态：页面内折叠区块，标题 `Sync 2.0（实验）`，**默认收起**（`useState(false)`）。理由是可验证的：`GET /sync/v2/{dashboard,diff,devices,conflict,restore,undo}` 在本构建回 503 `state-unreadable` / `detail: 'capability-missing'`（`docs/known-issues/known-limits.md` 第 25 条），摊开会是一屏「读不出」，被当成同步坏了。
+- 页落位不变：`home`/`library`/`sync`/`environment` 四页约束未破，`parsePersistedState` 与 `run-store.test.ts` 一行未动。
+- 取数时机只有两个：首次展开（守卫 `if (!open || loaded) return`）与手动刷新（Dashboard 卡上的 `onRefresh`）。**收起态零请求、二次展开不再请求、无任何定时器**（`setInterval`/`setTimeout` 一律不出现）。
+- 三个端点并行（`Promise.allSettled`），各自兜底：一条传输失败只让那张卡说「读不出」，另外两张照常出数。
+
+### 9.2 传输层：为什么不能复用 `readJson`
+
+`src/routes/sync-v2.ts` 的 `STATUS_OF_REASON` 把「说不出」挂在非 2xx 上（`engine-not-implemented` 501、`state-unreadable`/`timeout` 503、`invalid-request` 400、`not-found` 404），而应答体 `{available:false, reason, detail?}` 里**没有** `message`/`error` 字段。`readJson`（`src/client/common/http.ts:120`）遇非 2xx 只会抛 `ConfigManagerApiError('HTTP 503')` —— 原因码 `reason` 当场丢失，界面只能把「工具说它读不出」渲染成整页红条，语义错一个档。
+
+因此新增 `getJsonAnswer`（同文件，`JsonAnswer{status, body}`）：同一套超时 / 取消 / 文案，但非 2xx 不抛错；仍然抛的是网络失败、超时、应答不是 JSON（含 404 的网关兜底页 —— 那是路径没命中，不是数据面答案）。
+
+### 9.3 路由常量与客户端一致性
+
+- `src/client/common/routes.ts` 新增 `SYNC_V2_API = { tasks, dashboard, devices }`，值逐字等于宿主 `SYNC_V2_ROUTE_PATHS`（`src/routes/sync-v2.ts:533-541`）的前三条。
+- 同轮把 `SYNC_V2_API` 登记进 `src/client/common/client-route-parity.test.ts` 的 `ROUTE_FAMILIES` —— 不登记则该守卫**看不到**新族，常量拼错也没人拦。
+- `diff`/`conflict`/`restore`/`undo` 四条故意不进客户端：界面今天不接（无数据源、无写入面）。
+
+### 9.4 方法归属（一处与任务书文字的偏差，理由如下）
+
+任务书写「`src/client/api.ts` 加 v2 读方法」，但该文件的 `ConfigManagerApi`（`api.ts:358`）**没有任何 sync 方法**：同步族全部由 `src/client/sync/sync-api.ts:1000` 的 `SyncApi` 承载（`SYNC_OPTS`、`getJson/postJson`、`SYNC_API` 常量均在此）。为了不出现「两个类各一半同步方法」，三个方法落在 `SyncApi`：
+
+| 方法 | 路由 | 返回 |
+| --- | --- | --- |
+| `getSyncV2Tasks(state?)` | `GET SYNC_V2_API.tasks[?state=…]` | `SyncV2Result<SyncV2TaskRow[]>` |
+| `getSyncV2Dashboard()` | `GET SYNC_V2_API.dashboard` | `SyncV2Result<SyncV2DashboardView>` |
+| `getSyncV2Devices()` | `GET SYNC_V2_API.devices` | `SyncV2Result<SyncV2DevicesView>` |
+
+形状守卫 `syncV2Answer()`：`available` 必须是布尔，否则抛 `httpInvalidJson`（带状态码）—— 陌生 JSON（反代兜底页、老宿主）不许被冒充成「读不出」。组件因此仍然**零 fetch**（`src/client/common/http-usage-guard.test.ts` 也钉住 api 文件里不许出现裸 `fetch(`）。
+
+### 9.5 实测（本轮真实退出码）
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm run typecheck > .tmp/tc.log 2>&1; echo $?` | **EXIT=0**，`grep -c "error TS"` = **0** |
+| `npm run build`（`TEMP`/`TMP` 指向 `.tmp/buildtmp`） | **EXIT=0**，`Build complete`，`lib/client.d.ts 498.81 kB` |
+| `node --test src/client/bundle-selfcontained.test.ts`（build 之后单独跑） | **1 pass / 0 fail** |
+| `node --test src/client/common/client-route-parity.test.ts` | **6 pass / 0 fail** |
+| `node --test src/client/common/http.test.ts` | **18 pass / 0 fail** |
+| `node --test src/client/css-token-guard.test.ts src/client/css-scale-guard.test.ts` | **15 pass / 0 fail** |
+| `node --test src/client/sync/v2/*.test.ts` | **27 pass / 0 fail**（原 26 + 新增 section-13 三卡「读不出」不兜 0） |
+| `node --test tests/i18n-hardcoded-guard.test.ts` | **EXIT=0**，`scope=ALL files=681 hits=0 allowlisted=134`（新增唯一键 `v2.section.title` 双侧进入字典，白名单一条未加） |
+| `npm run check:docs` | **EXIT=0**，`0 issues` / `missing=0` |
+| `npm test`（全量） | **EXIT=1**，7440 tests / 7434 pass / **2 fail** —— 两条均不在本轮改动面：① `src/sync/sync-attachments-preserve.test.ts:194`「ADV-15 远端清单不可见」`blocked.ok` 实为 `true`（单独复跑同红；该用例依赖 `createAdapters`，工作区有他人未提交的 `src/adapters/{messages,plugin-data}.ts`）；② `tests/file-size-ratchet.test.ts` F-01 `src/index.ts: 3817 行 > 上限 3796 行`（`git show HEAD:src/index.ts \| wc -l` = 3817，是**已提交**的 v2 引擎接线，棘轮未同轮上调） |
+
+### 9.6 未验证 / 未做（不许当已验）
+
+1. **真机视觉**：本机没有 564×720 画布截图，折叠区在窄画布下的实际观感未验（样式全部复用既有类，未新增选择器）。
+2. **取消 / 暂停 / 恢复按钮不渲染**：本轮只加了三个读方法，没有 `POST /sync/v2/tasks` 的写入面，`SyncV2TaskProgress` 的 `onCancel/onPause/onResume` 因此不传 —— 按钮不出现，不是禁用态。
+3. **`user-visible` 改动未写 `CHANGELOG.md`**：该文件在我的永久禁区（属队长）。
