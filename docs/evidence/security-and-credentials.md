@@ -52,3 +52,16 @@
 ## 同步通道的加密/解密密码（下移自 AGENTS.md §🔐 安全不变量）
 
 - **同步通道的加密/解密密码**（唯一例外，product requirement）：用户不勾选加密就删除、不留空；勾选后保存到 DSH credentials 的独立槽位（`syncPasswordRef('ENCRYPT'|'DECRYPT', 通道)` → `DSH_CONFIG_MANAGER_SYNC_ENCRYPT_PASSWORD_<GIT|WEBDAV>` / `..._DECRYPT_...`），由 `POST /sync/selection` 写/删、`GET /sync/status` 只回 `configured` 布尔。**值绝不写入 sync-*.json / 响应 / 日志 / 直出浏览器**；请求体里的密码优先于已存密码，删除优先于写入。
+
+## 文件类分区：先脱敏再落包，且**每个入口都必须注入带 `scanText` 的 scanner**（#164 / #165）
+
+- **判定唯一实现**：`src/core/exporter.ts` 的 `redactFileSectionSecrets(scanner, data)` —— 默认排除 `oauth.json` / `credentials*.{json,yaml,yml}`（只记路径与原因码）、`.json/.yaml/.yml/.toml/.env` 文本级脱敏、PEM 整段替换、不可安全改写的类型命中即整文件排除、单文件超限窗口命中即整文件排除；判定复用 `secret-scanner.ts` 的既有规则，没有第二套。导出侧（HTTP / `config_backup` / 定时备份）与同步侧（`src/sync/section-export.ts` 的 `packageSectionData`，push / merge 本地 / 落地后重导 / `hasLocalChanges` 四个入口）共用它，因为 AGENTS.md 要求「本地有改动」与上行载荷**必须是同一份字节**。
+- **档位决定一切：没有 `scanText` 的 scanner = 文件类分区静默不扫描**。真机实测（2026-12-02，真实载荷形状 `{files:[{relativePath,data:Uint8Array}]}`，adapter `skills`，文件 `.system/oauth.json` + `notes.md`）：
+
+  | scanner | `.system/oauth.json`（含 JWT） | `notes.md`（含 `ghp_…`） |
+  |---|---|---|
+  | `defaultSecretScanner()`（无 `scanText`） | 排除（`oauth-token-file`） | **原样进载荷**（漏） |
+  | `createConfiguredSecretScanner()` | 排除 | 整文件排除（`unsupported-file-type`） |
+
+  因此**接线**是安全边界的一部分：`SyncEngine` 的构造参数 `scanner` 缺省会落回 `defaultSecretScanner`（`src/sync/sync-engine.ts:671`），宿主必须显式注入 `secretScanner`，否则 #165 的实现空转（单测全绿也发现不了 —— 测试里都显式注入了 scanner）。
+- `security.containsSecrets` 的语义随之变宽：**「含或曾含」**（明文凭据载荷，或文件类分区里被脱敏/排除的凭据）—— 它是保守方向，绝不能反过来当作「包内一定有可用凭据」；处理过什么只看 manifest 的 `fileSectionRedactions`。契约表见 `docs/contracts/bundle-format-v1.md` §2.5。

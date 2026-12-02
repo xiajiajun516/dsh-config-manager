@@ -46,6 +46,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- 记忆数据不再被漏在备份之外：mnemon 的 `data` 与 `documents` 现在默认跟着定时备份与默认导出一起走（此前要手动勾选「第三方插件数据」才会带，勾了又会把壁纸、机器人工作区一起带走）。同一个分区里别的插件数据仍按原样只在显式勾选时收录。（issue #163）
+  Memory data is no longer left out of backups: mnemon's `data` and `documents` now travel with a scheduled backup and a default export (previously you had to tick "third-party plugin data" manually, which also dragged in wallpapers and the bot workspace). Other plugins' data in the same section is still collected only when you tick that section yourself.
 - 插件声明里写 `~/.xxx` 时不再被悄悄收成「家目录下名叫 `~` 的文件夹」：这种写法现在直接判为无效声明、点名跳过，只收真正写下的相对路径。
   A declaration that writes `~/.xxx` is no longer silently collected as a folder literally named `~` inside your home directory: such a declaration is reported as invalid and skipped, so only paths you really meant get collected.
 - 插件写坏一条数据目录声明时，不再把这个插件的所有目录一起丢掉：只跳过写坏的那一条，同一声明的其它目录照常收集，导出报告会点名是哪条路径、因为什么被跳过。

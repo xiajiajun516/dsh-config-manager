@@ -345,11 +345,12 @@ crc32(空) = 0
 | `exportedAt` | `string` | 必需 | 导出时间，ISO-8601 UTC | 必须是字符串且 `Date.parse` 非 NaN | `src/schema/manifest.ts` |
 | `sourceHome` | `string?` | 可选 | **导出机的 DSH home 绝对路径**（Linux 形如 `/opt/dsh/.dsh`，Windows 为盘符加反斜杠形态）。导入时与**本机** home 比较：不同则自动把「位于导出机 home 之下的绝对路径」（会话首帧 cwd / 工作区 path / mcp cwd…）**重定基**到本机 home（同一后缀），并排在用户路径映射之前 | **不校验**（宽容读取：缺失 / 非字符串一律按「未知」处理，此时不做任何自动改写，行为与改造前逐字一致） | `src/schema/types.ts`（Manifest.sourceHome）、`src/core/analyzer.ts`（rebaseMapping） |
 | `sections` | `Record<SectionId, boolean>` | 必需 | 分区开关表，见 §2.5 | 必须是对象；每个**值**必须是布尔 | `src/schema/manifest.ts:97-109` |
-| `security.containsSecrets` | `boolean` | 必需 | bundle 是否携带真实凭据明文 | 必须是布尔 | `src/schema/manifest.ts` |
+| `security.containsSecrets` | `boolean` | 必需 | **本包「含或曾含」凭据**：`true` 的两种来源 —— ①`includeSecrets=true` 且凭据文件非空（包内**确实带**明文凭据载荷）；②文件类分区里有凭据被脱敏或被整文件排除（包内**已不带**原文，只留占位符与清单）。因此**不能用它判断「包内一定有可用凭据」**；要判断「处理过什么」看 `fileSectionRedactions` | 必须是布尔 | `src/schema/manifest.ts`、`src/core/exporter.ts:598-601` |
 | `security.encrypted` | `boolean` | 必需 | 是否需要密码才能导入 | 必须是布尔 | `src/schema/manifest.ts` |
 | `security.encryption` | `EncryptionInfo \| null` | 必需（可为 `null`） | 加密参数元数据，见 §4 | 必须是对象或 `null` | `src/schema/manifest.ts` |
 | `foreign` | `ManifestForeignOrigin?` | 可选 | **外部来源迁移的溯源块**（仅由外部来源转换层写入；普通备份没有这个键）。含 `agent` / `locations` / `sourceVersion` / `projects` / `plugins[]` / `skipped[]` / `credentialRefs[]` —— **只放标识与计数，绝不放值**（凭据只有引用名；`skipped` 只有 `{code,count}`） | **绝不 error**：缺失=合法；非对象或内部字段类型不对=仅 **warning**，因此不阻止解析、不拒绝包 | `src/schema/types.ts`（ManifestForeignOrigin）、`src/schema/manifest.ts`（validateForeignOrigin）、`src/foreign/bundle.ts`（source→agent 映射） |
 | `extrasSkipped` | `{path: string, bytes: number, reason: string}[]?` | 可选 | **导出侧被预算剔除的 `extras` 条目清单**（只在非空时写）。`reason` 是机器码：`too-long` / `single-too-large` / `total-too-large` / `too-many-entries` / `ratio-too-high`。供导入侧在报告里点名「哪些文件没进包、为什么」，**不参与写盘决策** | **绝不 error**：缺失=合法（旧包）；非数组 / 行不是对象 / 字段类型不对=仅 **warning**（`path` 恒为 `'extrasSkipped'`，坏字段名以机器码进文案），不阻止解析、不拒绝包 | `src/schema/types.ts:79-83`、`src/schema/manifest.ts:118-152`（`validateExtrasSkipped`）、`src/core/exporter.ts:474-475`、`:545` |
+| `fileSectionRedactions` | `{section: SectionId, path: string, action: 'redacted' \| 'excluded', reason?: string}[]?` | 可选 | **文件类分区里被处理的凭据逐条清单**（只在非空时写，**只有路径与原因码，永不含值**）。`action='redacted'` = 文本级脱敏后仍在包内（值已换成占位符）；`action='excluded'` = 整文件未进包，`reason` 是机器码 `oauth-token-file` / `credentials-file` / `unsupported-file-type` / `file-too-large`。供接收端解释「这个文件为什么空了/没了」；**不参与任何写盘决策** | **绝不 error**：缺失=合法（旧包、加密快照）；形状不对仅 **warning**，不阻止解析、不拒绝包。加密快照**不写**该字段（manifest 是明文，列文件名等于泄露「哪些文件带凭据」） | `src/schema/types.ts:141-151`、`src/core/exporter.ts:745-746`、`src/sync/sync-engine.ts:1063-1065` |
 
 > **`sourceHome` 的语义**：DSH 的基础路径（`$DSH_HOME`）在不同设备上可能不同（`/opt/.../.dsh` vs Windows 盘符形态），而备份里的路径是绝对路径 —— 即使目标机把目录建出来，路径语义仍然错。因此导出时把基础路径随包带走，导入时若不同就**自动重定基**（只对位于导出机 home 之下、且落在段边界的路径生效；相对路径与不相关的绝对路径一律不动）。基础路径是机器身份、本机可精确得知，故比让用户手填自由前缀映射更安全可控；用户映射仍排在其后依次生效，可覆盖本规则。**schema 不声明该字段**：实现对它只做宽容读取（不校验类型），按本节 2.3 的约束强度原则（schema 不得比实现更严），不声明即为正确形态。
 >
@@ -400,7 +401,7 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 >
 > | 你想知道的事 | 正确来源 | **错误来源** |
 > |---|---|---|
-> | bundle 里是否有凭据**明文** | `security.containsSecrets`（`boolean`，必需字段，`src/schema/manifest.ts`） | ❌ `sections.secrets` |
+> | bundle 里是否有凭据**明文** | `security.containsSecrets`（`boolean`，必需字段，`src/schema/manifest.ts`）——**注意**：`true` 也包含「文件类分区里的凭据已被脱敏/排除」这一情形，即包内**已不带**原文；要区分是否**真的带**明文，看 `security.containsSecrets` 与 `security.encrypted` 的组合，再看 `fileSectionRedactions` | ❌ `sections.secrets` |
 > | 导入是否需要密码 | `security.encrypted`（`boolean`，必需字段，`src/schema/manifest.ts`）+ `security.encryption`（参数或 `null`） | ❌ `sections.secrets` |
 > | 是否声明了 `secrets` 分区 | 无意义——该键**恒为 `false`** | ❌ `sections.secrets` |
 >
