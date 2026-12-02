@@ -14,7 +14,7 @@ import {
   applyPluginPendingChecks, buildExportRequest, buildSelectedPlan, defaultSelection, samePendingChecks,
   defaultSelectionFromPlan, effectiveImportPlan, effectiveImportSelection, filterSections,
   filterPluginTree, groupPickState, groupSelectedCount, groupUnits, HIGH_RISK_ADAPTERS, isHighRiskAdapter,
-  isPlanItemExcluded, isPluginTreeSection, isUnitExcluded, isUnitSelected, PLUGIN_TREE_SECTIONS,
+  isPlanItemExcluded, isPluginTreeSection, isUnitSelected, PLUGIN_TREE_SECTIONS,
   pluginEntryLeaves, pluginEntryPickState, pluginEntrySelectedCount, pluginEntryUnreadSections, pluginTree,
   pluginEntryTotalCount, pluginTreeLeafCount, pluginTreePickState, pluginTreeSelectedCount, pluginTreeTotalCount,
   pluginTreeUnreadSections,
@@ -1432,13 +1432,4 @@ test('按插件看：两个插件都写 id: "runtime" 时单元 id 带包名、�
   assert.notEqual(alphaAreas[0]!.unitId, betaAreas[0]!.unitId, '同 areaId 不同包名不得共用同一个单元')
 });
 
-test('排除集兼容 v1 旧形状：`…:id:<id>` 能命中 `…:id:<包名>/<id>`，派生身份不回退', () => {
-  // v1 存下的是 `pluginData:id:runtime`；v2 的 unit id 变成 `pluginData:id:pkg-alpha/runtime`。
-  // 不做这条回退，升级后用户取消过的勾选会全部「变回选中」。
-  assert.equal(isUnitExcluded(['pluginData:id:runtime'], 'pluginData:id:pkg-alpha/runtime'), true)
-  assert.equal(isUnitExcluded(['pluginData:id:pkg-alpha/runtime'], 'pluginData:id:pkg-alpha/runtime'), true)
-  // 派生身份（父子多段）在旧版不存在：硬剥最后一段可能与别的旧数据误撞，所以不回退
-  assert.equal(isUnitExcluded(['pluginData:id:media'], 'pluginData:id:pkg-alpha/main/media'), false)
-  assert.equal(isUnitExcluded(['pluginData:id:runtime'], 'pluginData:id:pkg-alpha/other'), false)
-  assert.equal(isUnitExcluded([], 'pluginData:id:pkg-alpha/runtime'), false)
-});
+

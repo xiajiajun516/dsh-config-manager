@@ -280,7 +280,7 @@ export function groupUnits(units: readonly SelectionUnit[]): UnitGroup[] {
 export function groupSelectedCount(sel: Selection, group: UnitGroup, section: SectionId): number {
   if (!sel.sections.includes(section)) return 0
   const excluded = new Set(sel.excluded)
-  return group.units.reduce((n, u) => (hasUnitExcluded(excluded, u.id) ? n : n + 1), 0)
+  return group.units.reduce((n, u) => (excluded.has(u.id) ? n : n + 1), 0)
 }
 
 /** 二级分组三态（与分区三态同一套口径；分组只是分区内的视图）。 */
@@ -296,7 +296,7 @@ export function toggleUnitGroup(sel: Selection, node: SelectionSection, group: U
   const excluded = new Set(sel.excluded)
   const inGroup = new Set(group.units.map((u) => u.id))
   for (const u of group.units) {
-    if (checked) dropUnitExcluded(excluded, u.id)
+    if (checked) excluded.delete(u.id)
     else excluded.add(u.id)
   }
   /**
@@ -315,7 +315,7 @@ export function toggleUnitGroup(sel: Selection, node: SelectionSection, group: U
 }
 
 export function isUnitSelected(sel: Selection, unitId: string): boolean {
-  return !isUnitExcluded(sel.excluded, unitId)
+  return !sel.excluded.includes(unitId)
 }
 
 /**
@@ -326,7 +326,7 @@ export function isUnitSelected(sel: Selection, unitId: string): boolean {
  * 点「全不选」后分区标题变成未勾选，子项却还是勾的）。渲染必须先看分区，再看排除集。
  */
 export function unitChecked(sel: Selection, section: SectionId, unitId: string): boolean {
-  return sel.sections.includes(section) && !isUnitExcluded(sel.excluded, unitId)
+  return sel.sections.includes(section) && !sel.excluded.includes(unitId)
 }
 
 /** 分区三态：不可细分分区退回整体开关。 */
@@ -339,7 +339,7 @@ export function sectionPickState(sel: Selection, node: SelectionSection): Sectio
   if (!sel.sections.includes(node.section)) return 'none'
   if (node.units.length === 0) return 'all'
   const excluded = new Set(sel.excluded)
-  const selected = node.units.reduce((n, u) => (hasUnitExcluded(excluded, u.id) ? n : n + 1), 0)
+  const selected = node.units.reduce((n, u) => (excluded.has(u.id) ? n : n + 1), 0)
   if (selected === 0) return 'none'
   return selected === node.units.length ? 'all' : 'partial'
 }
@@ -350,7 +350,7 @@ export function selectedUnitCount(sel: Selection, node: SelectionSection): numbe
   if (!sel.sections.includes(node.section)) return 0
   if (node.units.length === 0) return node.count
   const excluded = new Set(sel.excluded)
-  return node.units.reduce((n, u) => (hasUnitExcluded(excluded, u.id) ? n : n + 1), 0)
+  return node.units.reduce((n, u) => (excluded.has(u.id) ? n : n + 1), 0)
 }
 
 /**
@@ -398,7 +398,7 @@ export function toggleUnit(sel: Selection, nodes: SelectionSection[], unitId: st
   const group = new Set<string>([unitId, ...(unit?.lockedWith ?? [])])
   const excluded = new Set(sel.excluded)
   for (const id of group) {
-    if (checked) dropUnitExcluded(excluded, id)
+    if (checked) excluded.delete(id)
     else excluded.add(id)
   }
   const wasOff = node !== undefined && !sel.sections.includes(node.section)
@@ -422,7 +422,7 @@ export function toggleUnit(sel: Selection, nodes: SelectionSection[], unitId: st
    * 否则 sections 会残留一个「已选 0 个单元」的分区，与 buildExportRequest / buildSelectedPlan
    * 「一个都没勾的分区不导出/不导入」的口径互相矛盾（分区计数与单元计数各说各话）。
    */
-  if (!checked && node !== undefined && sel.sections.includes(node.section) && node.units.every((u) => hasUnitExcluded(excluded, u.id))) {
+  if (!checked && node !== undefined && sel.sections.includes(node.section) && node.units.every((u) => excluded.has(u.id))) {
     sections = sections.filter((s) => s !== node.section)
   }
   return { sections, excluded: [...excluded] }
@@ -478,7 +478,7 @@ export function pickerSummary(sel: Selection, nodes: SelectionSection[]): Picker
     totalUnits += node.units.length
     if (!checked) continue
     sections += 1
-    const picked = node.units.reduce((n, u) => (isUnitExcluded(sel.excluded, u.id) ? n : n + 1), 0)
+    const picked = node.units.reduce((n, u) => (sel.excluded.includes(u.id) ? n : n + 1), 0)
     units += picked
     // 体积按勾选比例摊分（分区内还可能有未被拆成单元的条目，如已并入包体积的本地 tarball）——
     // 宁可少报，也不虚报出实际不会导出的体积。
@@ -516,7 +516,7 @@ export function buildExportRequest(sel: Selection, nodes: SelectionSection[]): E
       only.push(node.section)
       continue
     }
-    const ids = node.units.filter((u) => !isUnitExcluded(sel.excluded, u.id)).map((u) => u.id)
+    const ids = node.units.filter((u) => !sel.excluded.includes(u.id)).map((u) => u.id)
     if (ids.length === 0) continue
     only.push(node.section)
     if (ids.length !== node.units.length) {
@@ -539,11 +539,11 @@ export function buildExportRequest(sel: Selection, nodes: SelectionSection[]): E
   if (attachmentsNode !== undefined && only.includes('sessions')) {
     const sessionsNode = nodes.find((n) => n.section === 'sessions')
     const pickedSessions = new Set(
-      (sessionsNode?.units ?? []).filter((u) => !isUnitExcluded(sel.excluded, u.id)).map((u) => u.id),
+      (sessionsNode?.units ?? []).filter((u) => !sel.excluded.includes(u.id)).map((u) => u.id),
     )
     if (pickedSessions.size > 0) {
       const ids = attachmentsNode.units
-        .filter((u) => !isUnitExcluded(sel.excluded, u.id))
+        .filter((u) => !sel.excluded.includes(u.id))
         .filter((u) => (u.parentUnitIds ?? []).some((parent) => pickedSessions.has(parent)))
         .map((u) => u.id)
       if (ids.length > 0) {
@@ -647,7 +647,7 @@ export function applySessionParentCoupling(
   // 不能用 isUnitSelected（稀疏表示的「未排除即选中」对整个分区没勾会误判，见 sectionPickState）
   const isPicked = (state: Selection, unitId: string): boolean => {
     const section = sectionOf.get(unitId)
-    return section !== undefined && state.sections.includes(section) && !isUnitExcluded(state.excluded, unitId)
+    return section !== undefined && state.sections.includes(section) && !state.excluded.includes(unitId)
   }
 
   /** 正向闭包：从 start 出发把父链与子（传递）都勾上。 */
@@ -789,7 +789,7 @@ export function applySessionWorkspaceCoupling(
   for (const node of nodes) for (const unit of node.units) sectionOf.set(unit.id, node.section)
   const isPicked = (state: Selection, unitId: string): boolean => {
     const section = sectionOf.get(unitId)
-    return section !== undefined && state.sections.includes(section) && !isUnitExcluded(state.excluded, unitId)
+    return section !== undefined && state.sections.includes(section) && !state.excluded.includes(unitId)
   }
   let next = sel
   // ② 取消工作区后不能留下「有主、但主人全被取消」的会话（不变量；先跑，冲突时以「取消工作区」为准）。
@@ -920,7 +920,7 @@ export function applySessionAttachmentCoupling(
   const nowOn = snapshot(after)
   const isOn = (set: { sections: Set<SectionId>; excluded: Set<string> }, unitId: string): boolean => {
     const section = sectionOf.get(unitId)
-    return section !== undefined && set.sections.has(section) && !hasUnitExcluded(set.excluded, unitId)
+    return section !== undefined && set.sections.has(section) && !set.excluded.has(unitId)
   }
   let out = after
   for (const unit of sessionUnits) {
@@ -970,7 +970,7 @@ export function applyChildUnitParentCoupling(
   if (parentsOf.size === 0) return sel
   const picked = (state: Selection, unitId: string): boolean => {
     const section = sectionOf.get(unitId)
-    return section !== undefined && state.sections.includes(section) && !isUnitExcluded(state.excluded, unitId)
+    return section !== undefined && state.sections.includes(section) && !state.excluded.includes(unitId)
   }
   /**
    * 从 startId 向上补父链，父被勾上时连带它的全部子单元。
@@ -1134,59 +1134,11 @@ export function defaultSelectionFromPlan(plan: ImportPlan, opts: { highRiskDefau
   return { sections, excluded: [] }
 }
 
-/**
- * 新形状的 unit id 对应的 v1 旧形状（`…:id:<id>`）；派生身份与无 id 的形态返回 undefined。
- *
- * 只剥「身份里恰好一个 `/`」的情形 —— 那是用户手写的 id。派生身份（`<父id>/<段>`）在旧版本
- * 不存在，没有可回退的旧值；硬剥最后一段反而可能与别的旧数据误撞。
- */
-function legacyUnitIdOf(unitId: string): string | undefined {
-  const marker = ':id:'
-  const at = unitId.lastIndexOf(marker)
-  if (at < 0) return undefined
-  const ident = unitId.slice(at + marker.length)
-  const slash = ident.indexOf('/')
-  if (slash <= 0 || ident.indexOf('/', slash + 1) >= 0) return undefined
-  return unitId.slice(0, at + marker.length) + ident.slice(slash + 1)
-}
-
-/**
- * 排除集命中：先按当前形状精确比，再退回 v1 的旧形状（`…:id:<id>`，不带包名）。
- *
- * 为什么需要回退：v2 把自述声明的 unit id 从 `…:id:<id>` 改成 `…:id:<包名>/<id>`
- * （跨插件同 id 不再撞车），但浏览器里已经存下的是旧形状。不做回退，用户升级后所有
- * 「按 id 命名的插件数据」勾选会悄悄变回全选 —— 用户只会看到「我明明取消过」。
- */
-export function isUnitExcluded(excluded: readonly string[], unitId: string): boolean {
-  if (excluded.includes(unitId)) return true
-  const legacy = legacyUnitIdOf(unitId)
-  return legacy !== undefined && excluded.includes(legacy)
-}
-
-/** Set 版 `isUnitExcluded`（toggle 路径逐条判，避免每次判定都把集合摊平成数组）。 */
-function hasUnitExcluded(excluded: ReadonlySet<string>, unitId: string): boolean {
-  if (excluded.has(unitId)) return true
-  const legacy = legacyUnitIdOf(unitId)
-  return legacy !== undefined && excluded.has(legacy)
-}
-
-/**
- * 勾上某个单元时，连它的旧形状一起从排除集里删掉。
- *
- * 不删会留下一个点不动的状态：用户取消勾选 → 新 id 被移除 → 旧 id 还在 → 回退命中 →
- * 界面仍显示「未勾选」，再点也没反应。
- */
-function dropUnitExcluded(excluded: Set<string>, unitId: string): void {
-  excluded.delete(unitId)
-  const legacy = legacyUnitIdOf(unitId)
-  if (legacy !== undefined) excluded.delete(legacy)
-}
-
 /** 该项是否被排除（未勾选其分区，或其自身/所属单元命中排除集）。 */
 export function isPlanItemExcluded(item: PlanItem, selection: Selection): boolean {
   if (!selection.sections.includes(item.adapter)) return true
-  if (isUnitExcluded(selection.excluded, item.id)) return true
-  return item.unitId !== undefined && isUnitExcluded(selection.excluded, item.unitId)
+  if (selection.excluded.includes(item.id)) return true
+  return item.unitId !== undefined && selection.excluded.includes(item.unitId)
 }
 
 /** 被用户排除的计划项（供报告如实展示「N 项未导入」）。 */

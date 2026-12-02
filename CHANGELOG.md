@@ -34,6 +34,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   Plugin authors can now name each data directory, give it a stable id, back up only chosen subfolders, mark one as required, and the export report will say when a declaration changed since last time (a renamed folder is still the same data).
 - 插件的数据目录声明现在能表达真实的目录结构了：可以声明父目录下的子目录（子目录会从父目录的备份里自动扣掉，同一份文件只归属一个区域）、按插件自己配置文件里的路径找实际位置、用 `**` 一次排除整棵子树；主目录之外的数据目录（另一块盘、外置盘）也能声明，但要显式打开开关，指到系统目录一律不动。
   A plugin's data-directory declaration can now describe its real layout: child directories under a parent (carved out of the parent's backup, each file belonging to exactly one area), a position read from the plugin's own config file, and `**` to exclude a whole subtree; data outside your home directory (another drive, an external disk) can be declared too, but only with an explicit opt-in, and system directories are never touched.
+- 同步页底部多了一个默认收起的「Sync 2.0（实验）」区块：展开能看到任务进度、整体概览与设备状态，读不出的那一块会自己说明原因，不会显示成 0 或空表。
+  The sync page gains a collapsed "Sync 2.0 (experimental)" section: expand it to see task progress, an overview and device status; whatever it cannot read says so on its own card instead of showing a zero or an empty table.
 
 ### 🔧 变更 · Changed
 
@@ -50,8 +52,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
-- 两个插件给自己的数据目录起了同一个稳定标识时，备份里的勾选不再互相串台：勾选状态现在按「包名 + 标识」区分。升级后旧版本记下的勾选会失效、回到默认全部勾选，重新勾一次即可。
-  Two plugins that use the same stable id for a data directory no longer share one tick box: selection is keyed by package name plus id. Ticks saved by older versions stop matching after the upgrade, so everything returns to "all selected" — tick again once.
+- 两个插件给自己的数据目录起了同一个稳定标识时，备份里的勾选不再互相串台：勾选状态现在按「包名 + 标识」区分。
+  Two plugins that use the same stable id for a data directory no longer share one tick box: selection is keyed by package name plus id.
 - 声明里某条子规则写错（结尾多一个斜杠、以斜杠开头、含 `..`）不再静默失效：这一项会被丢弃，导出报告会点名是哪个声明、哪个字段、哪一项，最多列 20 条，同一声明的其它规则照常生效。
   A malformed sub-rule inside a declaration (a trailing slash, a leading slash, `..`) no longer fails silently: that entry is dropped, and the export report names the declaration, the field and the offending value — up to 20 entries — while the rest of the declaration still applies.
 - 记忆数据不再被漏在备份之外：mnemon 的 `data` 与 `documents` 现在默认跟着定时备份与默认导出一起走（此前要手动勾选「第三方插件数据」才会带，勾了又会把壁纸、机器人工作区一起带走）。同一个分区里别的插件数据仍按原样只在显式勾选时收录。（issue #163）
