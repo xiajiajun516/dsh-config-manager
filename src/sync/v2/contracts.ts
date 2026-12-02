@@ -333,7 +333,7 @@ export type MergeOutcome =
   | { kind: 'deleted' }
   | { kind: 'unmergeable'; reason: MergeConflictReason };
 
-/** 一条合并处理器（实现进 `src/sync/v2/merge/`）。 */
+/** 一条合并处理器（实现进 `src/sync/v2/core/handlers/`）。 */
 export interface MergeHandler {
   readonly id: string; // 'json-deep' | 'yaml-structured' | 'toml-structured' | 'text-3way' | 'binary' | 'unknown-safe'
   readonly priority: number; // 匹配顺序，高者先
