@@ -77,21 +77,21 @@ async function readSnapshotManifest(dir: string): Promise<ManifestRead> {
   } catch (error) {
     return { kind: 'corrupt', detail: `${SNAPSHOT_MANIFEST_FILE}: ${messageOf(error)}` };
   }
-  if (!isPlainObject(parsed)) return { kind: 'corrupt', detail: `${SNAPSHOT_MANIFEST_FILE} 不是对象` };
+  if (!isPlainObject(parsed)) return { kind: 'corrupt', detail: `${SNAPSHOT_MANIFEST_FILE} is not an object` };
   const id = parsed['id'];
   const createdAt = parsed['createdAt'];
   const manifest = parsed['manifest'];
   const sectionHashes = parsed['sectionHashes'];
   if (typeof id !== 'string' || typeof createdAt !== 'string') {
-    return { kind: 'corrupt', detail: `${SNAPSHOT_MANIFEST_FILE} 缺 id/createdAt` };
+    return { kind: 'corrupt', detail: `${SNAPSHOT_MANIFEST_FILE} lacks id/createdAt` };
   }
   if (!isPlainObject(manifest) || !isPlainObject(sectionHashes)) {
-    return { kind: 'corrupt', detail: `${SNAPSHOT_MANIFEST_FILE} 的 manifest/sectionHashes 不是对象` };
+    return { kind: 'corrupt', detail: `${SNAPSHOT_MANIFEST_FILE}: manifest/sectionHashes is not an object` };
   }
   const hashes: Record<string, string> = {};
   for (const [key, value] of Object.entries(sectionHashes)) {
     if (typeof value !== 'string') {
-      return { kind: 'corrupt', detail: `${SNAPSHOT_MANIFEST_FILE} 的 sectionHashes.${key} 不是字符串` };
+      return { kind: 'corrupt', detail: `${SNAPSHOT_MANIFEST_FILE}: sectionHashes.${key} is not a string` };
     }
     hashes[key] = value;
   }
@@ -129,7 +129,7 @@ async function listSectionFiles(prefix: string, baseAbs: string, section: Sectio
   try {
     return await listSnapshotFiles(createSnapshotFs(), baseAbs, { prefix });
   } catch (error) {
-    throw new Error(`快照分区 ${section}（${prefix}）不可读：${messageOf(error)}`);
+    throw new Error(`snapshot section ${section} (${prefix}) unreadable: ${messageOf(error)}`);
   }
 }
 
@@ -163,7 +163,7 @@ async function probeJsonSection(
         excludedPaths: redactions.excluded[section] ?? [],
       },
       files: [],
-      error: `${section}（${rel}）读不出：${isENOENT(error) ? '文件缺失' : messageOf(error)}`,
+      error: `${section} (${rel}) unreadable: ${isENOENT(error) ? 'file missing' : messageOf(error)}`,
     };
   }
   let parsed: unknown;
@@ -181,7 +181,7 @@ async function probeJsonSection(
         excludedPaths: redactions.excluded[section] ?? [],
       },
       files: [],
-      error: `${section}（${rel}）不是合法 JSON：${messageOf(error)}`,
+      error: `${section} (${rel}) is not valid JSON: ${messageOf(error)}`,
     };
   }
   const actual = hashSection(parsed as SectionData);
@@ -199,7 +199,7 @@ async function probeJsonSection(
     files: [],
     error: verified
       ? null
-      : `${section} 声明 hash 与内容不符（声明 ${declaredHash ?? '无'}，实算 ${actual}）`,
+      : `${section} declared hash does not match content (declared ${declaredHash ?? 'none'}, recomputed ${actual})`,
   };
 }
 
@@ -217,11 +217,11 @@ async function probeFileSection(
     const refsBytes = await fs.readFile(refsAbs);
     const parsed = JSON.parse(refsBytes.toString('utf8')) as unknown;
     if (!isBlobRefsSection(parsed)) {
-      throw new Error(`${section}.blobs.json 不是外置引用形态`);
+      throw new Error(`${section}.blobs.json is not in the external-reference shape`);
     }
     for (const ref of parsed.blobRefs) {
       if (typeof ref.relativePath !== 'string' || typeof ref.blobHash !== 'string') {
-        throw new Error(`${section}.blobs.json 含非法引用条目`);
+        throw new Error(`${section}.blobs.json contains an invalid reference entry`);
       }
       files.push({
         section,
@@ -257,7 +257,7 @@ async function probeFileSection(
           excludedPaths: redactions.excluded[section] ?? [],
         },
         files: [],
-        error: `${section} 的外置引用不可读：${messageOf(error)}`,
+        error: `${section} external references unreadable: ${messageOf(error)}`,
       };
     }
   }
@@ -315,7 +315,7 @@ async function probeFileSection(
           excludedPaths: redactions.excluded[section] ?? [],
         },
         files,
-        error: `${section}（${prefix}${rel}）读不出：${messageOf(error)}`,
+        error: `${section} (${prefix}${rel}) unreadable: ${messageOf(error)}`,
       };
     }
   }
@@ -372,10 +372,10 @@ async function probeEncryptedSections(
   try {
     parsed = JSON.parse((await fs.readFile(abs)).toString('utf8')) as unknown;
   } catch (error) {
-    return { facts: [], files: [], error: `${SNAPSHOT_ENCRYPTED_FILE} 不可读：${messageOf(error)}` };
+    return { facts: [], files: [], error: `${SNAPSHOT_ENCRYPTED_FILE} unreadable: ${messageOf(error)}` };
   }
   if (!isPlainObject(parsed) || !isPlainObject(parsed['encrypted'])) {
-    return { facts: [], files: [], error: `${SNAPSHOT_ENCRYPTED_FILE} 不是密文载荷` };
+    return { facts: [], files: [], error: `${SNAPSHOT_ENCRYPTED_FILE} is not a sealed payload` };
   }
   let sections: Partial<Record<SectionId, SectionData>>;
   try {
@@ -384,7 +384,7 @@ async function probeEncryptedSections(
       password,
     );
   } catch (error) {
-    return { facts: [], files: [], error: `解密失败：${messageOf(error)}` };
+    return { facts: [], files: [], error: `decryption failed: ${messageOf(error)}` };
   }
 
   const facts: SnapshotSectionFact[] = [];
@@ -509,7 +509,7 @@ export async function readSnapshotFacts(
         ...base,
         ...header,
         status: 'locked',
-        detail: '加密快照且未提供密码：内容不可读出，只能标记为待重扫',
+        detail: 'encrypted snapshot without a password: contents unreadable, marked for rescan only',
       };
     }
     const probed = await probeEncryptedSections(dir, known, password);
@@ -536,7 +536,7 @@ export async function readSnapshotFacts(
     } else if (prefix !== undefined) {
       probe = await probeFileSection(dir, section, prefix, declaredHash, redactions);
     } else {
-      errors.push(`${section} 既不是 JSON 分区也没有文件前缀，迁移器无法判定其载荷形态`);
+      errors.push(`${section} is neither a JSON section nor a file-prefix section: migration cannot determine its payload shape`);
       continue;
     }
     facts.push(probe.fact);
@@ -550,6 +550,6 @@ export async function readSnapshotFacts(
     status: errors.length === 0 ? 'ok' : 'corrupt',
     sectionFacts: facts,
     files,
-    detail: errors.length === 0 ? null : errors.join('；'),
+    detail: errors.length === 0 ? null : errors.join('; '),
   };
 }

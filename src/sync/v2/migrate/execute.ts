@@ -67,7 +67,7 @@ async function readOrNull(path: string): Promise<Uint8Array | null> {
     if (code === 'ENOENT') return null;
     throw new MigrationError(
       'source-unreadable',
-      `读取失败：${path}`,
+      `read failed: ${path}`,
       `${code ?? 'unknown'}: ${String(error)}`,
     );
   }
@@ -82,7 +82,7 @@ async function statOrNull(path: string): Promise<Stats | null> {
     if (code === 'ENOENT') return null;
     throw new MigrationError(
       'targets-unreadable',
-      `目标路径不可 stat：${path}`,
+      `target not statable: ${path}`,
       `${code ?? 'unknown'}: ${String(error)}`,
     );
   }
@@ -119,17 +119,17 @@ async function loadTxRecord(syncDir: string, txId: string): Promise<TxRecord> {
   const path = join(syncDir, TX_SUBDIR, `${txId}.json`);
   const raw = await readOrNull(path);
   if (raw === null) {
-    throw new MigrationError('rollback-failed', `找不到事务快照：${path}`, 'tx-record-missing');
+    throw new MigrationError('rollback-failed', `transaction snapshot not found: ${path}`, 'tx-record-missing');
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(new TextDecoder().decode(raw));
   } catch (error) {
-    throw new MigrationError('rollback-failed', `事务快照不是合法 JSON：${path}`, String(error));
+    throw new MigrationError('rollback-failed', `transaction snapshot is not valid JSON: ${path}`, String(error));
   }
   const record = parsed as Partial<TxRecord>;
   if (record.schema !== TX_SCHEMA || record.schemaVersion !== TX_VERSION || !Array.isArray(record.entries)) {
-    throw new MigrationError('rollback-failed', `事务快照形状不合法：${path}`, 'tx-record-invalid');
+    throw new MigrationError('rollback-failed', `transaction snapshot shape invalid: ${path}`, 'tx-record-invalid');
   }
   return record as TxRecord;
 }
@@ -161,14 +161,14 @@ async function restoreFromRecord(record: TxRecord): Promise<MigrationRollbackRes
       checks.push({
         name: `rollback.${entry.path}`,
         ok: same,
-        detail: same ? '已还原为执行前字节/不存在' : '还原后字节与执行前不一致',
+        detail: same ? 'restored to pre-execution bytes or absence' : 'bytes after restore differ from pre-execution',
       });
       if (same) restored.push(entry.path);
       else ok = false;
     } catch (restoreError) {
       ok = false;
       error = restoreError instanceof Error ? restoreError.message : String(restoreError);
-      checks.push({ name: `rollback.${entry.path}`, ok: false, detail: `还原失败：${error}` });
+      checks.push({ name: `rollback.${entry.path}`, ok: false, detail: `restore failed: ${error}` });
     }
   }
   return { txId: record.txId, ok, restored, checks, error };
@@ -185,7 +185,7 @@ export async function executeMigration(plan: MigrationPlan): Promise<MigrationRu
   if (plan.status === 'blocked') {
     throw new MigrationError(
       'plan-not-ready',
-      '计划存在 blocker，拒绝执行',
+      'plan has blockers, refusing to execute',
       plan.blockers.map((blocker) => `${blocker.reason}: ${blocker.detail}`).join(' | '),
     );
   }
@@ -200,7 +200,7 @@ export async function executeMigration(plan: MigrationPlan): Promise<MigrationRu
       checks: [{
         name: 'execute.noop',
         ok: true,
-        detail: `plan.status=${plan.status}：零写入（目标已是期望字节或无需迁移）`,
+        detail: `plan.status=${plan.status}: zero writes (targets already match or nothing to migrate)`,
       }],
       error: null,
     };
@@ -214,7 +214,7 @@ export async function executeMigration(plan: MigrationPlan): Promise<MigrationRu
     if (stat !== null && !stat.isFile()) {
       throw new MigrationError(
         'write-failed',
-        `目标路径已被非普通文件占用，拒绝执行（无法生成回滚凭据）：${target.path}`,
+        `target path occupied by a non-regular file, refusing to execute (no rollback pre-image possible): ${target.path}`,
         'target-not-regular-file',
       );
     }
@@ -240,7 +240,7 @@ export async function executeMigration(plan: MigrationPlan): Promise<MigrationRu
   } catch (error) {
     throw new MigrationError(
       'write-failed',
-      '执行前快照写不出，拒绝继续（没有快照就没有回滚）',
+      'pre-execution snapshot unwritable, refusing to continue (no snapshot means no rollback)',
       error instanceof Error ? error.message : String(error),
     );
   }
@@ -263,10 +263,10 @@ export async function executeMigration(plan: MigrationPlan): Promise<MigrationRu
         restored: rollback.restored,
         checks: [
           ...checks,
-          { name: `execute.${target.path}`, ok: false, detail: `写入失败：${message}` },
+          { name: `execute.${target.path}`, ok: false, detail: `write failed: ${message}` },
           ...rollback.checks,
         ],
-        error: `写入 ${target.path} 失败：${message}`,
+        error: `write ${target.path} failed: ${message}`,
       };
     }
   }
@@ -279,8 +279,8 @@ export async function executeMigration(plan: MigrationPlan): Promise<MigrationRu
       name: `execute.${target.path}`,
       ok: same,
       detail: same
-        ? `已写入并读回一致（sha256=${sha256Hex(target.bytes)}）`
-        : '读回字节与期望不一致',
+        ? `written and read back identical (sha256=${sha256Hex(target.bytes)})`
+        : 'read-back bytes differ from expected',
     });
     if (!same) {
       const rollback = await restoreFromRecord(record);
@@ -290,14 +290,14 @@ export async function executeMigration(plan: MigrationPlan): Promise<MigrationRu
         written,
         restored: rollback.restored,
         checks: [...checks, ...rollback.checks],
-        error: `校验 ${target.path} 失败：读回字节与期望不一致`,
+        error: `verification of ${target.path} failed: read-back bytes differ from expected`,
       };
     }
   }
   checks.push({
     name: 'execute.tx-record',
     ok: true,
-    detail: `执行前快照留在 ${recordPath}（回滚凭据，不自动删）`,
+    detail: `pre-execution snapshot kept at ${recordPath} (rollback credential, never auto-deleted)`,
   });
   return { status: 'applied', txId, written, restored: [], checks, error: null };
 }
@@ -324,15 +324,15 @@ export async function verifyMigration(options: PlanMigrationOptions): Promise<Mi
   checks.push({
     name: 'verify.plan-status',
     ok: plan.status === 'up-to-date' || plan.status === 'nothing-to-migrate',
-    detail: `重跑计划结论 status=${plan.status}（应为 up-to-date）`,
+    detail: `replanned status=${plan.status} (expected up-to-date)`,
   });
   for (const target of plan.targets) {
     checks.push({
       name: `verify.target.${target.path}`,
       ok: target.existedBefore && target.identicalBefore,
       detail: target.existedBefore
-        ? (target.identicalBefore ? '盘上字节 = 计划期望' : '盘上字节与计划期望不同')
-        : '目标不存在',
+        ? (target.identicalBefore ? 'on-disk bytes match the plan' : 'on-disk bytes differ from the plan')
+        : 'target absent',
     });
   }
   if (plan.manifestPath !== null) {
@@ -342,18 +342,18 @@ export async function verifyMigration(options: PlanMigrationOptions): Promise<Mi
       name: 'verify.manifest',
       ok: read !== null && read.kind === 'ok',
       detail: read === null
-        ? '清单文件不存在'
+        ? 'manifest file absent'
         : read.kind === 'ok'
-          ? `清单可读：generation=${read.manifest.generation}，objects=${Object.keys(read.manifest.objects).length}`
+          ? `manifest readable: generation=${read.manifest.generation}, objects=${Object.keys(read.manifest.objects).length}`
           : read.kind === 'missing'
-            ? '清单读取结论为 missing'
-            : `清单损坏：${read.reason}（${read.detail}）`,
+            ? 'manifest read result: missing'
+            : `manifest corrupt: ${read.reason} (${read.detail})`,
     });
   } else {
     checks.push({
       name: 'verify.manifest',
       ok: plan.rescanRequired.length > 0,
-      detail: '本计划不产出清单，已用 rescanRequired 记账（不是静默缺项）',
+      detail: 'this plan produces no manifest; recorded via rescanRequired (not a silent gap)',
     });
   }
   return { ok: checks.every((check) => check.ok), checks };

@@ -143,7 +143,7 @@ test('blocked/state-corrupt：状态读不出必须显式失败，不出半成�
     assert.equal(plan.doc, null);
     assert.deepEqual(plan.targets, []);
     assert.equal(plan.blockers[0]?.reason, 'state-corrupt');
-    assert.match(plan.blockers[0]?.detail ?? '', /不得降级成空状态/);
+    assert.match(plan.blockers[0]?.detail ?? '', /never degrade to an empty state/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -306,7 +306,7 @@ test('blocked/target-conflict：目标已存在且字节不同时拒绝覆盖', 
     const plan = await planMigration(baseOptions(syncDir, [snapDir]));
     assert.equal(plan.status, 'blocked');
     assert.equal(plan.blockers[0]?.reason, 'target-conflict');
-    assert.match(plan.blockers[0]?.detail ?? '', /不覆盖别人的产物/);
+    assert.match(plan.blockers[0]?.detail ?? '', /never overwrites other artifacts/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

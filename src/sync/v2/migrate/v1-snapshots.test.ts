@@ -151,7 +151,7 @@ test('locked：加密快照没密码时不可读也不猜（sectionFacts 恒空�
     assert.equal(facts.status, 'locked');
     assert.equal(facts.encrypted, true);
     assert.deepEqual(facts.sectionFacts, []);
-    assert.match(facts.detail ?? '', /密码/);
+    assert.match(facts.detail ?? '', /password/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -163,7 +163,7 @@ test('corrupt：加密快照给了错密码 → 解密失败显式失败，不�
     await writeSnapshot(root, { encrypted: true });
     const facts = await readSnapshotFacts(root, { password: 'wrong-password' });
     assert.equal(facts.status, 'corrupt');
-    assert.match(facts.detail ?? '', /解密失败|密文/);
+    assert.match(facts.detail ?? '', /decryption failed|sealed payload/);
     assert.deepEqual(facts.sectionFacts, []);
   } finally {
     await rm(root, { recursive: true, force: true });

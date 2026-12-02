@@ -85,7 +85,7 @@ async function readExistingTarget(path: string): Promise<Uint8Array | null> {
     if (code === 'ENOENT') return null;
     throw new MigrationError(
       'targets-unreadable',
-      `读取迁移目标失败：${path}`,
+      `cannot read migration target: ${path}`,
       `${code ?? 'unknown'}: ${String(error)}`,
     );
   }
@@ -146,8 +146,8 @@ function buildDoc(input: DocBuildInput): DocBuildResult {
     warnings.push({
       code: 'ancestor-copy-missing',
       section: null,
-      detail: `v1 记了 ancestorId=${ancestorId} 但本地没有对应快照目录：祖先内容不可得，`
-        + '按「本机最后推送的分区集合」处理，v2 首轮必须重扫建祖先',
+      detail: `v1 records ancestorId=${ancestorId} but no local snapshot dir exists: ancestor content unavailable, `
+        + 'treated as the last locally pushed section set; v2 must rescan to build the ancestor on its first run',
     });
   }
 
@@ -167,20 +167,20 @@ function buildDoc(input: DocBuildInput): DocBuildResult {
       warnings.push({
         code: 'baseline-is-local-push',
         section: null,
-        detail: 'v1 基线的语义是「本机最后推的那批分区」，不是双方共同祖先（R-05）：'
-          + 'v2 不得把它当祖先直接继承，首轮必须重扫比对',
+        detail: 'v1 baseline means "sections this machine last pushed", not the common ancestor (R-05): '
+          + 'v2 must never inherit it as an ancestor; the first run must rescan and compare',
       });
     }
     warnings.push({
       code: 'generation-unknown',
       section: null,
-      detail: 'v1 无 generation/祖先 generation（R-11）：产物里恒为 null，v2 首轮重算，禁止默认填 1',
+      detail: 'no generation or ancestor generation in v1 (R-11): the document keeps null; v2 recomputes on its first run, never a default fill of 1',
     });
     warnings.push({
       code: 'tombstones-empty',
       section: null,
-      detail: 'v1 没有文件墓碑（R-13）：产物里显式 `[]`（确知为空），不是「未知」；'
-        + 'v2 首轮必须重扫才能得到真实墓碑',
+      detail: 'no file tombstones in v1 (R-13): the document carries an explicit `[]` (known empty), not "unknown"; '
+        + 'the first v2 run must rescan to obtain real tombstones',
     });
   }
 
@@ -188,8 +188,8 @@ function buildDoc(input: DocBuildInput): DocBuildResult {
     warnings.push({
       code: 'pending-merge-preserved',
       section: null,
-      detail: `v1 有未裁决的 pendingMerge（远端 ${state.pendingMerge.remoteSnapshotId}，`
-        + `${state.pendingMerge.sections.length} 个分区）：原样搬运，迁移不改写裁决状态`,
+      detail: `v1 has an unresolved pendingMerge (remote ${state.pendingMerge.remoteSnapshotId}, `
+        + `${state.pendingMerge.sections.length} sections): carried verbatim, migration never rewrites adjudication state`,
     });
   }
   const unlanded = state.unlandedSections ?? [];
@@ -197,15 +197,15 @@ function buildDoc(input: DocBuildInput): DocBuildResult {
     warnings.push({
       code: 'unlanded-preserved',
       section: null,
-      detail: `v1 有 ${unlanded.length} 个未落地的分区（unlandedSections）：原样搬运，`
-        + '迁移不把它们当已落地',
+      detail: `v1 has ${unlanded.length} unlanded sections (unlandedSections): carried verbatim, `
+        + 'migration never treats them as landed',
     });
   }
   warnings.push({
     code: 'channel-settings-left-in-place',
     section: null,
-    detail: 'sync-config.json / sync-selection.json / sync-autosync.json 保持原位不动：'
-      + '迁移只交接同步状态与基线，不搬运通道配置',
+    detail: 'sync-config.json / sync-selection.json / sync-autosync.json stay where they are: '
+      + 'migration hands over sync state and baseline only, never channel settings',
   });
 
   for (const snapshot of snapshots) {
@@ -213,8 +213,8 @@ function buildDoc(input: DocBuildInput): DocBuildResult {
     rescan.push({
       section: null,
       reason: 'encrypted-without-password',
-      detail: `加密快照 ${snapshot.id ?? snapshot.dir} 没有密码：内容不可读，`
-        + '迁移不猜它的分区，也不把它当伙伴',
+      detail: `encrypted snapshot ${snapshot.id ?? snapshot.dir} has no password: content unreadable; `
+        + 'migration neither guesses its sections nor treats it as a peer',
     });
   }
 
@@ -245,7 +245,7 @@ function buildDoc(input: DocBuildInput): DocBuildResult {
     rescan.push({
       section: section as SectionId,
       reason: 'no-object-level-hash',
-      detail: 'v1 只有分区级 hash，没有逐对象 hash/内容：v2 对象清单必须由首轮扫描生成',
+      detail: 'v1 carries section-level hashes only, no per-object hash or content: the v2 object inventory must come from the first-run scan',
     });
   }
 
@@ -253,7 +253,7 @@ function buildDoc(input: DocBuildInput): DocBuildResult {
     rescan.push({
       section: null,
       reason: 'snapshot-missing',
-      detail: '本计划不产出 v2 清单：没有可读的明文快照',
+      detail: 'this plan produces no v2 manifest: no readable plaintext snapshot',
     });
   }
 
@@ -318,15 +318,15 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
     blockers.push({
       reason: 'state-unreadable',
       path: state.path,
-      detail: `v1 状态文件存在但读不出（${state.errno}）：${state.detail}`,
+      detail: `v1 state file exists but is unreadable (${state.errno}): ${state.detail}`,
     });
   }
   if (state.kind === 'corrupt') {
     blockers.push({
       reason: 'state-corrupt',
       path: state.path,
-      detail: `v1 状态文件损坏（${state.reason}）：${state.detail}；`
-        + `原始字节 sha256=${state.sha256}，${state.byteLength} 字节（迁移不得降级成空状态）`,
+      detail: `v1 state file corrupt (${state.reason}): ${state.detail}; `
+        + `raw bytes sha256=${state.sha256}, ${state.byteLength} bytes (migration must never degrade to an empty state)`,
     });
   }
 
@@ -343,7 +343,7 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
       blockers.push({
         reason: 'snapshot-unreadable',
         path: dir,
-        detail: `快照读取失败（含解密失败）：${detail}`,
+        detail: `snapshot read failed (including decryption): ${detail}`,
       });
       continue;
     }
@@ -352,22 +352,22 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
       blockers.push({
         reason: 'snapshot-unreadable',
         path: dir,
-        detail: `快照目录存在但读不出：${facts.detail ?? ''}`,
+        detail: `snapshot dir exists but is unreadable: ${facts.detail ?? ''}`,
       });
     }
     if (facts.status === 'corrupt') {
       blockers.push({
         reason: 'snapshot-corrupt',
         path: dir,
-        detail: `快照损坏：${facts.detail ?? ''}（迁移不跳过它假装没这回事）`,
+        detail: `snapshot corrupt: ${facts.detail ?? ''} (migration never skips it as if it were absent)`,
       });
     }
     if (facts.unknownSections.length > 0) {
       blockers.push({
         reason: 'unknown-section',
         path: dir,
-        detail: `快照声明了当前注册表不认识的分区：${facts.unknownSections.join(', ')}；`
-          + '迁移无法接手这些面，先补注册表再迁',
+        detail: `snapshot declares sections the current registry does not know: ${facts.unknownSections.join(', ')}; `
+          + 'migration cannot take those over, extend the registry first',
       });
     }
   }
@@ -376,7 +376,7 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
     rescanNoSnapshot = {
       section: null,
       reason: 'snapshot-missing',
-      detail: '调用方没有提供本地快照目录：状态可迁移，但 v2 对象清单无法产出',
+      detail: 'caller supplied no local snapshot dir: state is migratable, but no v2 object inventory can be produced',
     };
   }
 
@@ -400,7 +400,7 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
     identityRescan.push({
       section: null,
       reason: 'manifest-identity-missing',
-      detail: `缺少 ${identityMissing.join(' / ')}：v2 清单必填这些身份，缺一个就不产出（不造空清单）`,
+      detail: `missing ${identityMissing.join(' / ')}: a v2 manifest requires these identities; with one missing no manifest is produced (never an empty shell)`,
     });
   } else if (state.kind === 'ok') {
     try {
@@ -415,7 +415,7 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
       blockers.push({
         reason: 'snapshot-corrupt',
         path: null,
-        detail: `从快照生成 v2 清单失败（清单校验或路径校验拒绝）：`
+        detail: `building the v2 manifest from snapshots failed (manifest or path validation rejected): `
           + `${error instanceof Error ? error.message : String(error)}`,
       });
     }
@@ -467,7 +467,7 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
       blockers.push({
         reason: 'target-conflict',
         path: target.path,
-        detail: '目标已存在且字节与本次期望不同：迁移不覆盖别人的产物，先人工确认再迁',
+        detail: 'target already exists with different bytes: migration never overwrites other artifacts, confirm by hand first',
       });
     }
   }
@@ -505,34 +505,34 @@ export function checkPlan(plan: MigrationPlan): readonly MigrationCheck[] {
     name: 'plan.blockers',
     ok: plan.blockers.length === 0,
     detail: plan.blockers.length === 0
-      ? '无 blocker'
+      ? 'no blockers'
       : plan.blockers.map((blocker) => `${blocker.reason}${blocker.path === null ? '' : `@${blocker.path}`}`).join('; '),
   });
   checks.push({
     name: 'plan.targets-unique',
     ok: new Set(plan.targets.map((target) => target.path)).size === plan.targets.length,
-    detail: `${plan.targets.length} 个目标`,
+    detail: `${plan.targets.length} targets`,
   });
   checks.push({
     name: 'plan.rescan-declared',
     ok: plan.status === 'nothing-to-migrate' || plan.rescanRequired.length > 0,
-    detail: `${plan.rescanRequired.length} 条需重扫项（v1 无逐对象 hash，这是预期的如实记账）`,
+    detail: `${plan.rescanRequired.length} rescan items (v1 has no per-object hash; this is expected honest accounting)`,
   });
   if (plan.doc !== null && plan.status !== 'blocked') {
     checks.push({
       name: 'doc.baseline-generation-null',
       ok: plan.doc.baseline === null || plan.doc.baseline.generation === null,
-      detail: 'R-11：v1 无 generation，产物恒 null，禁止默认填 1',
+      detail: 'R-11: v1 has no generation, the document keeps null, never a default fill of 1',
     });
     checks.push({
       name: 'doc.tombstones-explicit',
       ok: Array.isArray(plan.doc.tombstones) && plan.doc.tombstones.length === 0,
-      detail: 'R-13：显式空墓碑数组（确知为空），不是缺字段（未知）',
+      detail: 'R-13: explicit empty tombstone array (known empty), not a missing field (unknown)',
     });
     checks.push({
       name: 'doc.source-sha256',
       ok: /^[0-9a-f]{64}$/.test(plan.doc.source.stateSha256),
-      detail: '产物记住了来源状态字节的 sha256（回滚/取证用）',
+      detail: 'the document records the source state byte sha256 (rollback and forensics)',
     });
   }
   return checks;

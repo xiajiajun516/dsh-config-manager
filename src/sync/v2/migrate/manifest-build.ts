@@ -133,8 +133,8 @@ function objectsOfSection(
       reason: {
         section,
         reason: 'redaction-may-alter-bytes',
-        detail: `快照里该分区有 ${fact.redactedPaths.length} 条脱敏 / ${fact.excludedPaths.length} 条排除记录：`
-          + '字节已非本机原文，不能当 v2 基线',
+        detail: `snapshot records ${fact.redactedPaths.length} redacted / ${fact.excludedPaths.length} excluded paths for this section: `
+          + 'bytes are no longer local originals, so they cannot back a v2 baseline',
       },
     };
   }
@@ -145,7 +145,7 @@ function objectsOfSection(
       reason: {
         section,
         reason: 'no-object-level-hash',
-        detail: '快照没有该分区的声明 hash，无法在 v2 里给出可信的分区 hash',
+        detail: 'snapshot declares no hash for this section: v2 cannot trust a section hash',
       },
     };
   }
@@ -156,7 +156,7 @@ function objectsOfSection(
       reason: {
         section,
         reason: 'no-object-level-hash',
-        detail: '该分区在快照里没有任何文件条目（空分区不生成对象，避免用空集覆盖本机）',
+        detail: 'section has no file entries in the snapshot (empty sections yield no objects, never an empty set that overrides the local tree)',
       },
     };
   }
@@ -169,7 +169,7 @@ function objectsOfSection(
         reason: {
           section,
           reason: 'no-object-level-hash',
-          detail: `文件 ${file.relativePath} 没有可信的内容 hash`,
+          detail: `file ${file.relativePath} has no trusted content hash`,
         },
       };
     }
@@ -201,8 +201,8 @@ export function planManifestFromSnapshots(
       section: null,
       reason: locked ? 'encrypted-without-password' : 'snapshot-missing',
       detail: locked
-        ? '唯一的快照是加密的且没有密码：无法读出分区内容'
-        : '没有可读的明文快照（迁移不读远端，也不读 latest/ 派生视图）',
+        ? 'the only snapshot is encrypted and no password was supplied: section contents unreadable'
+        : 'no readable plaintext snapshot (migration never reads the remote, and never reads the derived latest/ view)',
     });
     return { manifest: null, objects: [], skipped, sourceSnapshotId: null };
   }
@@ -246,7 +246,7 @@ export function planManifestFromSnapshots(
       skipped.push({
         section: null,
         reason: 'no-object-level-hash',
-        detail: '快照里没有任何文件类分区，v2 清单会退化成空清单（不生成）',
+        detail: 'snapshot carries no file sections; a v2 manifest would degenerate to an empty inventory (not generated)',
       });
     }
     return { manifest: null, objects: [], skipped, sourceSnapshotId: source.id };

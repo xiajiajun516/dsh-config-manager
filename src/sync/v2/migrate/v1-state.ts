@@ -46,7 +46,7 @@ function readOptionalString(
 ): Validated<string | null> {
   const value = raw[key];
   if (value === undefined || value === null) return { ok: true, value: null };
-  if (typeof value !== 'string') return fail('field-invalid', `${key} 不是字符串`);
+  if (typeof value !== 'string') return fail('field-invalid', `${key} is not a string`);
   return { ok: true, value };
 }
 
@@ -57,10 +57,10 @@ function readOptionalStringArray(
 ): Validated<readonly string[] | null> {
   const value = raw[key];
   if (value === undefined || value === null) return { ok: true, value: null };
-  if (!Array.isArray(value)) return fail('field-invalid', `${key} 不是数组`);
+  if (!Array.isArray(value)) return fail('field-invalid', `${key} is not an array`);
   const out: string[] = [];
   for (const item of value) {
-    if (typeof item !== 'string') return fail('field-invalid', `${key} 含非字符串元素`);
+    if (typeof item !== 'string') return fail('field-invalid', `${key} contains a non-string element`);
     out.push(item);
   }
   return { ok: true, value: out };
@@ -72,15 +72,15 @@ function readSections(
 ): Validated<Record<string, V1SectionRecord>> {
   const value = raw['sections'];
   if (value === undefined || value === null) return { ok: true, value: {} };
-  if (!isPlainObject(value)) return fail('sections-invalid', 'sections 不是对象');
+  if (!isPlainObject(value)) return fail('sections-invalid', 'sections is not an object');
   const out: Record<string, V1SectionRecord> = {};
   for (const [section, entry] of Object.entries(value)) {
-    if (!isPlainObject(entry)) return fail('sections-invalid', `sections.${section} 不是对象`);
+    if (!isPlainObject(entry)) return fail('sections-invalid', `sections.${section} is not an object`);
     const hash = entry['hash'];
-    if (typeof hash !== 'string') return fail('sections-invalid', `sections.${section}.hash 不是字符串`);
+    if (typeof hash !== 'string') return fail('sections-invalid', `sections.${section}.hash is not a string`);
     const updatedAt = entry['updatedAt'];
     if (updatedAt !== undefined && updatedAt !== null && typeof updatedAt !== 'string') {
-      return fail('sections-invalid', `sections.${section}.updatedAt 不是字符串`);
+      return fail('sections-invalid', `sections.${section}.updatedAt is not a string`);
     }
     out[section] = { hash, updatedAt: typeof updatedAt === 'string' ? updatedAt : null };
   }
@@ -92,11 +92,11 @@ function readTransport(
 ): Validated<{ type: string; ref: string } | null> {
   const value = raw['transport'];
   if (value === undefined || value === null) return { ok: true, value: null };
-  if (!isPlainObject(value)) return fail('field-invalid', 'transport 不是对象');
+  if (!isPlainObject(value)) return fail('field-invalid', 'transport is not an object');
   const type = value['type'];
   const ref = value['ref'];
   if (typeof type !== 'string' || typeof ref !== 'string') {
-    return fail('field-invalid', 'transport.type / transport.ref 不是字符串');
+    return fail('field-invalid', 'transport.type / transport.ref is not a string');
   }
   return { ok: true, value: { type, ref } };
 }
@@ -104,23 +104,23 @@ function readTransport(
 function readPendingMerge(raw: Record<string, unknown>): Validated<V1PendingMerge | null> {
   const value = raw['pendingMerge'];
   if (value === undefined || value === null) return { ok: true, value: null };
-  if (!isPlainObject(value)) return fail('field-invalid', 'pendingMerge 不是对象');
+  if (!isPlainObject(value)) return fail('field-invalid', 'pendingMerge is not an object');
   const remoteSnapshotId = value['remoteSnapshotId'];
   if (typeof remoteSnapshotId !== 'string' || remoteSnapshotId === '') {
-    return fail('field-invalid', 'pendingMerge.remoteSnapshotId 不是非空字符串');
+    return fail('field-invalid', 'pendingMerge.remoteSnapshotId is not a non-empty string');
   }
   const sectionsRaw = value['sections'];
   const sections: string[] = [];
   if (sectionsRaw !== undefined && sectionsRaw !== null) {
-    if (!Array.isArray(sectionsRaw)) return fail('field-invalid', 'pendingMerge.sections 不是数组');
+    if (!Array.isArray(sectionsRaw)) return fail('field-invalid', 'pendingMerge.sections is not an array');
     for (const item of sectionsRaw) {
-      if (typeof item !== 'string') return fail('field-invalid', 'pendingMerge.sections 含非字符串元素');
+      if (typeof item !== 'string') return fail('field-invalid', 'pendingMerge.sections contains a non-string element');
       sections.push(item);
     }
   }
   const since = value['since'];
   if (since !== undefined && since !== null && typeof since !== 'string') {
-    return fail('field-invalid', 'pendingMerge.since 不是字符串');
+    return fail('field-invalid', 'pendingMerge.since is not a string');
   }
   return {
     ok: true,
@@ -138,10 +138,10 @@ function readStringMap(
 ): Validated<Record<string, string> | null> {
   const value = raw[key];
   if (value === undefined || value === null) return { ok: true, value: null };
-  if (!isPlainObject(value)) return fail('field-invalid', `${key} 不是对象`);
+  if (!isPlainObject(value)) return fail('field-invalid', `${key} is not an object`);
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(value)) {
-    if (typeof v !== 'string') return fail('field-invalid', `${key}.${k} 不是字符串`);
+    if (typeof v !== 'string') return fail('field-invalid', `${key}.${k} is not a string`);
     out[k] = v;
   }
   return { ok: true, value: out };
@@ -153,10 +153,10 @@ function readStringMap(
  * 逐字段 fail-fast：第一个不合法处即返回原因（不收集全部），因为迁移只需要一句可执行的原因。
  */
 function normalizeV1State(parsed: unknown): Validated<V1NormalizedState> {
-  if (!isPlainObject(parsed)) return fail('not-object', '顶层不是对象');
+  if (!isPlainObject(parsed)) return fail('not-object', 'root is not an object');
   const schemaVersionRaw = parsed['schemaVersion'];
   if (typeof schemaVersionRaw !== 'number' || !KNOWN_SCHEMA_VERSIONS.includes(schemaVersionRaw)) {
-    return fail('schema-unsupported', `schemaVersion=${String(schemaVersionRaw)} 不在 1/2/3 之内`);
+    return fail('schema-unsupported', `schemaVersion=${String(schemaVersionRaw)} is not one of 1/2/3`);
   }
   const schemaVersion = schemaVersionRaw as 1 | 2 | 3;
 
