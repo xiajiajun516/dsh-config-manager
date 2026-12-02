@@ -22,7 +22,13 @@ import type { MsgFunc } from '../core/messages.ts';
 import { redactFileSectionSecrets } from '../core/exporter.ts';
 import { sanitizeSectionData } from '../core/section-sanitize.ts';
 import { isFileSection } from '../schema/config.ts';
-import type { FileSectionSecretRecord, FilesSection, SectionData, SectionId } from '../schema/types.ts';
+import type {
+  FileSectionSecretManifestEntry,
+  FileSectionSecretRecord,
+  FilesSection,
+  SectionData,
+  SectionId,
+} from '../schema/types.ts';
 import { refsOfLogBytes, resetAttachmentsScanCache } from '../adapters/attachments.ts';
 import { loadAttachmentRefCache, saveAttachmentRefCache } from '../adapters/attachment-index-cache.ts';
 import { sessionUnitIdOf } from '../adapters/session-units.ts';
@@ -297,9 +303,20 @@ export class SectionExporter {
   async pushSections(
     targets: readonly ConfigAdapter[],
     opts: { includeSecrets: boolean; sessions?: SessionsExportOption },
-  ): Promise<{ sections: Partial<Record<SectionId, SectionData>>; warnings: string[]; failed: SectionId[] }> {
+  ): Promise<{
+    sections: Partial<Record<SectionId, SectionData>>;
+    warnings: string[];
+    failed: SectionId[];
+    /**
+     * 文件类分区被脱敏/排除的条目（只路径 + 动作 + 原因码）。
+     * 目标机据此判断「这份载荷里的某文件是被剥空还是本来就没有」—— 文件类分区的载荷是**字节**，
+     * 塞不进 `redactedPaths`（哈希会被改），故随 manifest 走（issue #165）。
+     */
+    fileSectionRedactions: FileSectionSecretManifestEntry[];
+  }> {
     const sections: Partial<Record<SectionId, SectionData>> = {};
     const warnings: string[] = [];
+    const fileSectionRedactions: FileSectionSecretManifestEntry[] = [];
     /** ADV-12：本轮**导不出**的分区（读不出≠该分区没了；调用方据此判断上传会不会抹掉远端那份）。 */
     const failed: SectionId[] = [];
     const ordered = [...targets].sort(
@@ -336,9 +353,12 @@ export class SectionExporter {
         scanner: this.env.scanner,
       });
       warnings.push(...fileSectionRedactionWarnings(this.env.msg, adapter.id, packaged.redactions));
+      for (const record of packaged.redactions) {
+        fileSectionRedactions.push({ section: adapter.id, ...record });
+      }
       sections[adapter.id] = packaged.data;
     }
-    return { sections, warnings, failed };
+    return { sections, warnings, failed, fileSectionRedactions };
   }
 
   /**

@@ -99,7 +99,7 @@ test('#165 ①：文件类分区上行载荷脱敏 + 默认排除，报告只列
   ]);
   const exporter = exporterFor(ctx, [adapter]);
 
-  const { sections, warnings } = await exporter.pushSections([adapter], { includeSecrets: false });
+  const { sections, warnings, fileSectionRedactions } = await exporter.pushSections([adapter], { includeSecrets: false });
   const skills = sections.skills as FilesSection | undefined;
   assert.ok(skills !== undefined, '文件类分区必须仍在载荷里');
 
@@ -132,6 +132,25 @@ test('#165 ①：文件类分区上行载荷脱敏 + 默认排除，报告只列
     '不可脱敏文本命中后必须整文件排除，并给出原因码: ' + joined);
   for (const secret of [OAUTH_TOKEN, REFRESH_TOKEN, API_KEY]) {
     assert.equal(joined.includes(secret), false, '报告绝不含值');
+  }
+
+  // issue #165 ③：清单随 manifest 上行（文件类分区载荷是字节，塞不进 redactedPaths）—— 只路径/动作/原因码。
+  const byPath = new Map(fileSectionRedactions.map((r) => [r.path, r]));
+  for (const [rel, action, reason] of [
+    ['configs/plugin.json', 'redacted', ''],
+    ['.system/x/oauth.json', 'excluded', 'oauth-token-file'],
+    ['credentials-backup.yaml', 'excluded', 'credentials-file'],
+    ['notes/run.md', 'excluded', 'unsupported-file-type'],
+  ] as const) {
+    const record = byPath.get(rel);
+    assert.ok(record !== undefined, `清单必须含 ${rel}: ` + JSON.stringify(fileSectionRedactions));
+    assert.equal(record.section, 'skills');
+    assert.equal(record.action, action, `${rel} 的动作应为 ${action}`);
+    assert.equal(record.reason ?? '', reason, `${rel} 的原因码应为 ${reason}`);
+  }
+  const manifestText = JSON.stringify(fileSectionRedactions);
+  for (const secret of [OAUTH_TOKEN, REFRESH_TOKEN, API_KEY]) {
+    assert.equal(manifestText.includes(secret), false, 'manifest 清单绝不含值（只路径）');
   }
 });
 

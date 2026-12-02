@@ -940,7 +940,7 @@ export class SyncEngine {
     // 只有真的丢弃了才有损失可报（隔离轮里这些分区是被沿用上行的，写「丢弃」就是谎报）。
     if (unlandedGuard.message !== undefined && carryOverFromRemoteId === null) warnings.push(this.msg('sync.pushForceDroppedUnlanded', { sections: unlandedGuard.hard.join(', ') }));
     // D1/D2 第三处接入：伴随分区排在来源之后、sessions 产物顺着参数传下去（编排在 `section-export.ts`）
-    const { sections: plainSections, warnings: exportWarnings, failed } = await this.sectionExport()
+    const { sections: plainSections, warnings: exportWarnings, failed, fileSectionRedactions } = await this.sectionExport()
       .pushSections(targets, { includeSecrets, sessions: opts.sessions });
     warnings.push(...exportWarnings);
     // ADV-12 / ADV-16：导出失败 ≠ 分区没了 ⇒ 远端带着它时沿用远端副本（计划 §11），沿不了才整轮拒绝。ADV-14：走隔离时不拦 —— buildConflictIsolatedSnapshot 已沿用该分区。
@@ -1060,6 +1060,9 @@ export class SyncEngine {
         deviceId: device.id,
         deviceName: device.name,
         ...(encrypted ? { encrypted: true } : {}),
+        // issue #165：文件类分区被脱敏/排除的条目（只路径 + 动作 + 原因码，不含值）。
+        // 加密快照不写：manifest 是明文，列文件名本身就会泄露「哪些文件带凭据」—— 加密通道整体加密，语义不变。
+        ...(!encrypted && fileSectionRedactions.length > 0 ? { fileSectionRedactions } : {}),
       },
       sections,
       ...(credentials !== undefined ? { credentials } : {}),
