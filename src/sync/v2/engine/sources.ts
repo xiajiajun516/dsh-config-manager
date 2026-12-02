@@ -126,8 +126,14 @@ export interface SyncV2SourcesInput {
   readonly readDeviceRecords?: () => Promise<readonly SyncV2DeviceRecord[]>;
   /** 设备源必需：活跃设备数（活跃窗口/心跳协议属于读入器，本文件不猜阈值）。 */
   readonly countActiveDevices?: () => Promise<number>;
-  /** 本机身份（`isCurrent` 的唯一依据）；缺省 = 没有一台能标成当前设备。 */
-  readonly localDeviceId?: string;
+  /**
+   * 本机身份（`isCurrent` 的唯一依据）；缺省 = 没有一台能标成当前设备。
+   *
+   * 允许惰性取值（`() => string | undefined`）：装配点是**同步**函数，而身份存在
+   * `sync-state.json` 里要异步读盘。给一个同步常量会在装配期拿不到值、把所有设备标成
+   * 「不是本机」——那是伪造结论。取到值时返回 id，取不到（旧档案没生成过身份）返回 `undefined`。
+   */
+  readonly localDeviceId?: string | (() => string | undefined);
   /** 冲突源必需：按对象路径取待裁决事实；无该路径的未裁决冲突即返回 `null`。 */
   readonly readConflict?: (path: ObjectPath) => Promise<SyncV2ConflictFacts | null>;
   /** 版本源必需：`(path, hash)` 是否是本机可恢复的一版（只读）。 */
@@ -581,11 +587,14 @@ function buildDiffSource(input: SyncV2SourcesInput): SyncV2DiffSource | undefine
 function buildDeviceSource(input: SyncV2SourcesInput): SyncV2DeviceSource | undefined {
   const { readDeviceRecords, countActiveDevices } = input;
   if (readDeviceRecords === undefined || countActiveDevices === undefined) return undefined;
-  const localDeviceId = input.localDeviceId;
+  const declared = input.localDeviceId;
 
   return {
     async list() {
       const records = await readDeviceRecords();
+      // 惰性身份在 `list()` 里解析：此时 `readDeviceRecords` 已经把身份读进读入器的缓存，
+      // 同步取值就能拿到，不需要在装配期做同步 IO。
+      const localDeviceId = typeof declared === 'function' ? declared() : declared;
       return projectDeviceRecords(records, localDeviceId);
     },
     async activeCount() {

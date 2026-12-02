@@ -295,6 +295,25 @@ test('devices：activeCount 非法返回值报 device-record-invalid', async () 
   )
 })
 
+test('devices：本机身份可惰性取值（装配期同步拿不到，list() 时才解析）', async () => {
+  // 装配点（`assemble.ts`）是同步函数，身份却存在 `sync-state.json` 里要异步读盘。
+  // 这里模拟真实时序：取值函数在 list() 之前返回 undefined，读盘完成后才给出 id。
+  let resolved: string | undefined
+  const sources = createSyncV2Sources({
+    readDeviceRecords: async () => {
+      resolved = 'dev-current'
+      return [{ deviceId: 'dev-current', deviceName: 'Me', lastSeenAt: null }]
+    },
+    countActiveDevices: async () => 1,
+    localDeviceId: () => resolved,
+  })
+
+  assert.equal(resolved, undefined, '取值函数在 list() 之前还不知道本机 id')
+  const rows = await sources.devices!.list()
+  assert.equal(rows[0]!.deviceId, 'dev-current')
+  assert.equal(rows[0]!.isCurrent, true, 'isCurrent 必须在 list() 里按当时的身份判定，不能是装配期的快照')
+})
+
 /* -------------------------------------------------------------- 冲突 */
 
 test('conflicts：真实待裁决事实原样投影，契约外 reason 抛错', async () => {
