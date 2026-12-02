@@ -144,6 +144,16 @@ function withDroppedUnits<T extends object>(section: T, dropped: readonly Droppe
   return { ...section, droppedUnits: [...dropped] } as T;
 }
 
+/**
+ * 清单枚举的作用域（只传 adapter 真正需要的那一位，不把整份 ExportOptions 泄进钩子）。
+ *
+ * #163：`defaultSelection = true` 表示本次是「默认选择」（用户没点名该分区）——
+ * 需要按内容收窄默认收集面的分区（`pluginData`）据此只收记忆类区域。
+ */
+export interface ListRelPathsScope {
+  readonly defaultSelection: boolean;
+}
+
 export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSection> {
   /** 文件集合：`relativePath` 是身份而非配置 → 永不被导入时的前缀映射改写（见 ConfigAdapter.fileCollection） */
   readonly fileCollection = true;
@@ -312,7 +322,8 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
     // 枚举走 listRelPaths 钩子（单文件分区覆写它，避免对 home 根整目录递归）。
     let listing: RecursiveListing = { paths: [], skippedLinks: [], skippedDepDirs: [], followedLinks: 0, unreadableDirs: [] };
     try {
-      listing = await this.listRelPaths(ctx);
+      // #163：只有显式 `true` 才算「默认选择」；缺省/未给 = 调用方自己点名了该分区（收集面不因默认口径收窄）
+      listing = await this.listRelPaths(ctx, { defaultSelection: options.defaultSelection === true });
     } catch (err) {
       // ADV-2：**只有 ENOENT 才是「空目录」**（目录真的不存在 = 本机没有该分区的数据）。
       // 其余 errno（EACCES / EPERM / EIO …）意味着「存在但读不出」——把它当空列表的后果是
@@ -451,7 +462,7 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
    * `$DSH_HOME` 根），走缺省实现会递归**整个 home** —— 实测 4016 个文件 / 242 MB / 4.8 s，而且
    * 选择器会把 `profiles/`、`sessions/`、`attachments/` 这些无关目录当成该分区的「单元」。
    */
-  protected async listRelPaths(ctx: HostContext): Promise<RecursiveListing> {
+  protected async listRelPaths(ctx: HostContext, _scope?: ListRelPathsScope): Promise<RecursiveListing> {
     return listFilesDetailed(ctx.fs, this.baseDir);
   }
 

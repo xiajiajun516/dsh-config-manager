@@ -35,6 +35,15 @@ export interface ExportOptions {
    */
   includeItems?: Partial<Record<SectionId, string[]>>;
   /**
+   * 本次导出是不是「默认选择」（没点名分区，即 `only` 缺省）。
+   *
+   * #163：文件类分区据此收窄自己的**默认**收集面 —— `pluginData` 默认只收 `role === 'memory'`
+   * 的区域（记忆），配置/资产仍要用户显式勾选。导出器按 `only` 判定后显式传这一个布尔；
+   * 只有 `true` 触发收窄，缺省 / `false`（调用方自己点名了该分区，例如直接调 adapter 的单测）
+   * 一律收全部区域。
+   */
+  defaultSelection?: boolean;
+  /**
    * 会话分区按数量筛选（issue #39 Feature 1；**键缺省 = 现有行为**，旧调用方零改动）。
    *
    * 语义（档位与宿主界面一致）：
@@ -241,7 +250,8 @@ export interface PluginAreaRef {
   root?: 'osHome' | 'dshHome';
   /** home 相对 POSIX 路径 —— 就是该分区单元的 id 后缀（\`pluginData:.mnemon/runtime\` 的末段） */
   relPath: string;
-  role: 'config' | 'assets';
+  /** 区域角色：`memory` 是 issue #163 起的记忆类区域（仍归 pluginData，但默认路径只带它） */
+  role: 'config' | 'memory' | 'assets';
   /** 声明方给的显示名（缺省 = 没写）。展示用，绝不参与勾选/导出契约。 */
   label?: string;
   /**

@@ -64,6 +64,7 @@ import type {
 } from '../core/plugin-data-registry.ts';
 import { osHomeDirOf } from '../core/backup.ts';
 import { FileCollectionAdapter } from './file-collection.ts';
+import type { ListRelPathsScope } from './file-collection.ts';
 import type { FilesSection } from '../schema/types.ts';
 import type {
   ApplyResult, ExportOptions, ExportSection, ExportUnit, FileSystemFacade, HostContext, ImportContext,
@@ -109,6 +110,24 @@ const DROP_REASON_KEYS: Readonly<Record<PluginDataDroppedArea['reason'], string>
 };
 
 /**
+ * 默认选择时收窄收集面（issue #163）。
+ *
+ * 背景：定时备份 / HTTP 默认导出都不点名分区，只按 `defaultIncluded` 过滤；`pluginData`
+ * 一个分区里同时住着记忆（`role === 'memory'`）与配置/资产（wallpaper 设置与上传、ds-bot
+ * 工作区、storages、`*.runtime` 等）。让整个分区进默认集会把后者一并带走 —— 于是默认路径
+ * 只放行记忆类区域，其余仍由用户显式勾选（没带 `defaultSelection: true` 的调用原样全收 ——
+ * 用户点名了这个分区，就该拿到完整区域表）。
+ */
+function narrowByDefaultSelection(
+  entries: readonly PluginDataEntry[],
+  sectionId: PluginDataSection,
+  defaultSelection: boolean,
+): readonly PluginDataEntry[] {
+  if (sectionId !== 'pluginData' || !defaultSelection) return entries;
+  return entries.filter((entry) => entry.area.role === 'memory');
+}
+
+/**
  * 单次收集 / 分析调用的作用域：`listRelPaths()` 往里写区域表与告警，`unitIdOf()` 从里面读。
  *
  * 为什么必须是**按调用持有**的对象（审计 P2-7）：这两个钩子一个 async 一个 sync，本来靠
@@ -142,7 +161,14 @@ export interface PluginDataAdapterOptions {
 export class PluginDataAdapter extends FileCollectionAdapter {
   readonly id: PluginDataSection;
   readonly displayName: string;
-  readonly defaultIncluded = false;
+  /**
+   * 默认包含（#163）：`pluginData` 进默认集 —— 但默认路径只收 `role === 'memory'` 的区域
+   * （见 `listRelPaths` 的 `scope.defaultSelection`）；配置/资产仍需用户显式勾选该分区。
+   * `pluginAssets` 恒不进默认集（大体积资产，显式勾选才带走）。
+   */
+  get defaultIncluded(): boolean {
+    return this.id === 'pluginData';
+  }
   readonly portability = 'deviceSpecific' as const;
   /** home 根（相对路径 = 根内相对路径，与 agentInstructions 同形） */
   readonly baseDir = '';
@@ -485,11 +511,16 @@ export class PluginDataAdapter extends FileCollectionAdapter {
    * **必须覆写**：home 根上递归会遍历 profiles/ sessions/ attachments/ 等全部内容（本机实测
    * 4000+ 文件 / 数百 MB），既慢又会把无关目录当成该分区的「可勾选单元」。
    */
-  protected override async listRelPaths(ctx: HostContext): Promise<RecursiveListing> {
+  protected override async listRelPaths(ctx: HostContext, listScope?: ListRelPathsScope): Promise<RecursiveListing> {
     // 作用域按调用持有（审计 P2-7）：没人包住本次调用时（直接调 listRelPaths 的测试）退化成丢弃用的空壳，
     // 绝不写回实例字段 —— 那正是并发串台的根因。
     const scope: CollectScope = this.scope.getStore() ?? { warnings: [] };
-    const entries = await this.allowedEntries(ctx);
+    // #163：默认选择（`defaultSelection === true`）时只收记忆类区域；其余调用（用户点名该分区）原样。
+    const entries = narrowByDefaultSelection(
+      await this.allowedEntries(ctx),
+      this.id,
+      listScope?.defaultSelection === true,
+    );
     scope.entries = entries;
     const sources = await this.allSources(ctx);
     const holes = cacheHolesOf(sources);

@@ -80,8 +80,10 @@ test('root：旧内置来源逐条标 osHome，dshHome 来源逐条标 dshHome',
   assert.equal(botCache?.relPath, 'bot/chat-index.sqlite');
 });
 
-test('角色 → 分区：config 进 pluginData，assets 进 pluginAssets，cache 两个都不进', () => {
+test('角色 → 分区：config/memory 进 pluginData，assets 进 pluginAssets，cache 两个都不进', () => {
   assert.equal(sectionOfRole('config'), 'pluginData');
+  // issue #163：记忆本身也进 pluginData（默认包含路径只放行 memory 区域）
+  assert.equal(sectionOfRole('memory'), 'pluginData');
   assert.equal(sectionOfRole('assets'), 'pluginAssets');
   assert.equal(sectionOfRole('cache'), null);
 
@@ -91,11 +93,29 @@ test('角色 → 分区：config 进 pluginData，assets 进 pluginAssets，cach
   assert.ok(config.includes('.mnemon/runtime'));
   assert.ok(!config.includes('.dsh-wallpaper-engine/uploads'), '大资产不得出现在配置分区');
   assert.ok(assets.includes('.dsh-wallpaper-engine/uploads'));
-  assert.ok(assets.includes('.mnemon/data'));
+  assert.ok(config.includes('.mnemon/data'), 'memory 区域归 pluginData');
+  assert.ok(config.includes('.mnemon/documents'), 'memory 区域归 pluginData');
+  assert.ok(!assets.includes('.mnemon/data'), '记忆不是大资产，不得落 pluginAssets');
   assert.ok(assets.includes('.mnemon/skills'), 'mnemon 的技能台账（ledger.json）是用户资产');
   assert.ok(assets.includes('.dsh/.dsh-any-background-data'), '主题壁纸/视频/字体是用户资产，不是配置');
   assert.ok(!config.includes('.dsh/.dsh-any-background-data'));
   assert.ok(![...config, ...assets].includes('.dsh-wallpaper-engine/cache'), '缓存永不进任何分区');
+});
+
+test('issue #163 · mnemon 的记忆区域角色：data/documents = memory，runtime 仍是 config', () => {
+  const areas = BUILTIN_PLUGIN_DATA_SOURCES.find((s) => s.id === 'mnemon')?.areas ?? [];
+  const roleOf = (relPath: string): string | undefined => areas.find((a) => a.relPath === relPath)?.role;
+  assert.equal(roleOf('.mnemon/data'), 'memory');
+  assert.equal(roleOf('.mnemon/documents'), 'memory');
+  assert.equal(roleOf('.mnemon/runtime'), 'config', '运行时状态可重建，不该跟着默认集走');
+
+  // 其它插件不得借着这次改动被默认带走
+  const wallpaper = BUILTIN_PLUGIN_DATA_SOURCES.find((s) => s.id === 'wallpaper-engine')?.areas ?? [];
+  assert.ok(!wallpaper.some((a) => a.role === 'memory'), 'wallpaper 的设置与上传都不是记忆');
+  const nonMemory = areasForSection(BUILTIN_PLUGIN_DATA_SOURCES, 'pluginData')
+    .filter((e) => e.area.role !== 'memory')
+    .map((e) => e.area.relPath);
+  assert.ok(nonMemory.length > 0, '默认集必须存在「不默认带走」的区域，否则收窄规则形同虚设');
 });
 
 test('mnemon skills 与 any-background 临时文件的排除（含通配形态）', () => {

@@ -463,9 +463,16 @@ export class Exporter {
 
     // 2. 逐 adapter 收集（导出数据）
     const sections: ExportSection[] = [];
-    const effectiveOptions: ExportOptions = effectiveIncludeItems === options.includeItems
-      ? options
-      : { ...options, includeItems: effectiveIncludeItems };
+    // #163：本次是不是「默认选择」——`only` 缺省 = 走各 adapter 的 defaultIncluded，属默认路径。
+    // 文件类分区据此收窄自己的默认收集面（`pluginData` 默认只收 `role === 'memory'` 的区域；
+    // 用户显式勾选该分区时收全部区域）。调用方显式给出该字段时以调用方为准。
+    const defaultSelection = options.defaultSelection ?? only === undefined;
+    const effectiveOptions: ExportOptions = {
+      ...(effectiveIncludeItems === options.includeItems
+        ? options
+        : { ...options, includeItems: effectiveIncludeItems }),
+      defaultSelection,
+    };
     const warnings: string[] = [];
     // 连带行为必须**永远**在报告里可见：带了几条 / 一条都没匹配上（整分区带上）/ 本机根本没有记录。
     if (coupling !== undefined) {

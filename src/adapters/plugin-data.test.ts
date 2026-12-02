@@ -80,7 +80,7 @@ function gatedReadFile(inner: FileSystemFacade): {
   return { facade, atGate, release };
 }
 
-test('收录口径：配置分区只带配置，资产分区只带大资产，缓存永不出现', async () => {
+test('收录口径：配置分区只带配置与记忆，资产分区只带大资产，缓存永不出现', async () => {
   const ctx = ctxFor(HOME);
   await seedHome(ctx);
 
@@ -88,7 +88,8 @@ test('收录口径：配置分区只带配置，资产分区只带大资产，�
   const configOut = await config.export(ctx, { includeSecrets: false });
   assert.deepEqual(
     configOut.data.files.map((f) => f.relativePath).sort(),
-    ['.dsh-wallpaper-engine/config.json', '.mnemon/runtime/MEMORY.md'],
+    // issue #163：`.mnemon/data` 是记忆（memory），归 pluginData，不再是「大资产」
+    ['.dsh-wallpaper-engine/config.json', '.mnemon/data/body.db', '.mnemon/runtime/MEMORY.md'],
   );
   assert.equal(configOut.data.files[0]?.contentHash, sha256Hex(bytes('{"wallpaper":"a"}')));
 
@@ -96,7 +97,8 @@ test('收录口径：配置分区只带配置，资产分区只带大资产，�
   const assetOut = await assets.export(ctx, { includeSecrets: false });
   assert.deepEqual(
     assetOut.data.files.map((f) => f.relativePath).sort(),
-    ['.dsh-wallpaper-engine/uploads/wall.mp4', '.mnemon/data/body.db'],
+    ['.dsh-wallpaper-engine/uploads/wall.mp4'],
+    '记忆不得再落进大资产分区',
   );
 
   // 缓存绝不出现（两个分区都不许）
@@ -139,7 +141,11 @@ test('单元 = 区域：单元 id 就是区域路径，且预览与导出的体�
 
   const out = await adapter.export(ctx, { includeSecrets: false });
   const units = adapter.listUnits(out);
-  assert.deepEqual(units.map((u) => u.id).sort(), ['pluginData:.dsh-wallpaper-engine', 'pluginData:.mnemon/runtime']);
+  assert.deepEqual(units.map((u) => u.id).sort(), [
+    'pluginData:.dsh-wallpaper-engine',
+    'pluginData:.mnemon/data',
+    'pluginData:.mnemon/runtime',
+  ]);
   assert.equal(units.find((u) => u.id === 'pluginData:.mnemon/runtime')?.fileCount, 1);
 
   const preview = await adapter.preview(ctx, { includeSecrets: false });
@@ -161,19 +167,19 @@ test('环境变量覆盖：报码跳过、不猜位置；设成与默认相同�
   const moved = new PluginDataAdapter('pluginData', { env: { DSH_WE_DATA_DIR: 'D:\\wallpapers' } });
   const movedOut = await moved.export(ctx, { includeSecrets: false });
   assert.deepEqual(
-    movedOut.data.files.map((f) => f.relativePath),
-    ['.mnemon/runtime/MEMORY.md'],
+    movedOut.data.files.map((f) => f.relativePath).sort(),
+    ['.mnemon/data/body.db', '.mnemon/runtime/MEMORY.md'],
     '被覆盖的区域不得被读成「默认位置」，未被覆盖的来源照常收录',
   );
   assert.ok(movedOut.warnings.some((w) => w.includes('DSH_WE_DATA_DIR')), '必须如实报出是哪个变量覆盖了它');
 
   const assetsMoved = new PluginDataAdapter('pluginAssets', { env: { DSH_WE_UPLOAD_DIR: '~/pics' } });
   const assetsOut = await assetsMoved.export(ctx, { includeSecrets: false });
-  assert.deepEqual(assetsOut.data.files.map((f) => f.relativePath), ['.mnemon/data/body.db'], '只跳过被覆盖的那一个区域');
+  assert.deepEqual(assetsOut.data.files, [], '只跳过被覆盖的那一个区域（记忆已归 pluginData，不在这里）');
 
   const same = new PluginDataAdapter('pluginData', { env: { DSH_WE_DATA_DIR: '~/.dsh-wallpaper-engine' } });
   const sameOut = await same.export(ctx, { includeSecrets: false });
-  assert.equal(sameOut.data.files.length, 2, '值等于默认位置 → 不算覆盖');
+  assert.equal(sameOut.data.files.length, 3, '值等于默认位置 → 不算覆盖');
 });
 
 test('导入白名单：包外路径一律 Error，applyItem 也拒绝；包内路径正常写回', async () => {
@@ -200,7 +206,7 @@ test('导入白名单：包外路径一律 Error，applyItem 也拒绝；包内�
   assert.ok(denied.every((i) => i.description.includes('拒绝')), '拒绝理由必须可见');
 
   const allowed = items.filter((i) => i.kind === 'Create');
-  assert.equal(allowed.length, 2);
+  assert.equal(allowed.length, 3, '记忆区域（.mnemon/data）也归本分区，属正常可写路径');
   for (const item of allowed) {
     const r = await adapter.applyItem(item, makeImportContext(dst, sections));
     assert.equal(r.ok, true);
@@ -231,7 +237,11 @@ test('审计 P2-1（P0 回归）：凭据形状文件永不进入 pluginData/plu
   for (const rel of ['.mnemon/credentials.yaml', '.mnemon/vault/oauth.json', '.dsh-wallpaper-engine/secrets.json', '.dsh-wallpaper-engine/.env.local']) {
     assert.ok(!shipped.includes(rel), `凭据形状文件不得出包：${rel}`)
   }
-  assert.deepEqual(shipped.sort(), ['.dsh-wallpaper-engine/config.json', '.mnemon/runtime/MEMORY.md'], '正常配置文件照常出包')
+  assert.deepEqual(
+    shipped.sort(),
+    ['.dsh-wallpaper-engine/config.json', '.mnemon/data/body.db', '.mnemon/runtime/MEMORY.md'],
+    '正常配置文件（含记忆区域）照常出包',
+  )
   // 剔除必须可见（不是静默少带）
   assert.ok(
     out.warnings.some((w) => w.includes('凭据文件')),
@@ -597,4 +607,77 @@ test('AU-6：storages 下未认领的条目、锁文件与读不出的目录都�
   assert.match(joined, /1 个瞬时锁文件/, '锁文件走「跳过」而不是「未认领」');
   assert.match(joined, /locked-dir/, '读不出的目录必须留痕，且不计入未认领');
   assert.ok(!joined.includes('schedule.json'), '已认领的文件不得进未认领清单');
+});
+
+// ── issue #163 · 默认包含：记忆进默认集，配置/资产仍需显式勾选 ────────────────
+
+test('#163 · 默认选择只带 memory 区域，用户点名该分区时区域表与改动前完全一致', async () => {
+  const ctx = ctxFor(HOME);
+  await seedHome(ctx);
+  await ctx.fs.writeFile('.mnemon/documents/notes.md', bytes('docs'));
+  const adapter = new PluginDataAdapter('pluginData', { env: {} });
+
+  // 定时备份 / 无 only 的默认导出走这条路（exporter 传 defaultSelection: true）
+  const dflt = await adapter.export(ctx, { includeSecrets: false, defaultSelection: true });
+  assert.deepEqual(
+    dflt.data.files.map((f) => f.relativePath).sort(),
+    ['.mnemon/data/body.db', '.mnemon/documents/notes.md'],
+    '默认集只能带 role === memory 的区域（记忆），配置/资产不得被默认带走',
+  );
+  assert.ok(
+    !dflt.data.files.some((f) => f.relativePath.startsWith('.dsh-wallpaper-engine')),
+    'wallpaper 的设置与上传不是记忆，默认路径必须原样排除',
+  );
+
+  // 用户在界面上勾了这个分区（或调用方直接点名）：与 #163 之前逐条一致
+  const explicit = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(
+    explicit.data.files.map((f) => f.relativePath).sort(),
+    [
+      '.dsh-wallpaper-engine/config.json',
+      '.mnemon/data/body.db',
+      '.mnemon/documents/notes.md',
+      '.mnemon/runtime/MEMORY.md',
+    ],
+    '显式选择不得被默认口径收窄（零回归）',
+  );
+});
+
+test('#163 · 默认包含只开给 pluginData：pluginAssets 仍不进默认集', () => {
+  assert.equal(new PluginDataAdapter('pluginData', { env: {} }).defaultIncluded, true);
+  assert.equal(new PluginDataAdapter('pluginAssets', { env: {} }).defaultIncluded, false, '大资产仍要显式勾选');
+});
+
+test('#163 · 位置被环境变量覆盖：出告警并跳过该区域（既有语义钉住，不静默）', async () => {
+  const ctx = ctxFor(HOME);
+  await ctx.fs.writeFile('.dsh-wallpaper-engine/config.json', bytes('{"a":1}'));
+  const adapter = new PluginDataAdapter('pluginData', { env: { DSH_WE_DATA_DIR: '/srv/we-data' } });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files, [], '覆盖后的位置一律不猜，本次不收');
+  assert.ok(
+    out.warnings.some((w) => w.includes('环境变量')),
+    `必须点名被覆盖的区域，实际告警：${JSON.stringify(out.warnings)}`,
+  );
+});
+
+test('#163 · 绝对路径声明：收集期只出告警、不静默吞（normalizeHomeRel 继续拒绝）', async () => {
+  const ctx = ctxFor(HOME);
+  await ctx.fs.writeFile(
+    'profiles/web/package.json',
+    bytes(JSON.stringify({ dependencies: { 'dsh-abs': '^1.0.0' } })),
+  );
+  await ctx.fs.writeFile(
+    'profiles/web/node_modules/dsh-abs/package.json',
+    bytes(JSON.stringify({
+      name: 'dsh-abs',
+      dsh: { dataDirs: [{ path: '/abs/plugin', role: 'config' }, { path: 'C:/x', role: 'config' }] },
+    })),
+  );
+  const adapter = new PluginDataAdapter('pluginData', { env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files, []);
+  const joined = out.warnings.join('\n');
+  assert.match(joined, /\/abs\/plugin/, `绝对路径声明必须被点名，实际：${joined}`);
+  assert.match(joined, /C:\/x/, `Windows 绝对路径声明也必须被点名，实际：${joined}`);
+  assert.match(joined, /被忽略/, '告警要说明「这条声明被忽略」，而不是静默丢弃');
 });

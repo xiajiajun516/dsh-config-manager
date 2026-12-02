@@ -29,11 +29,13 @@ export type PluginDataSection = Extract<SectionId, 'pluginData' | 'pluginAssets'
 
 /**
  * 区域角色 —— 决定它进哪个分区：
- *  - config：配置与轻量状态（进 pluginData）；
+ *  - config：配置与轻量状态（进 pluginData，只有用户显式勾选时才带走）；
+ *  - memory：长期记忆（mnemon 的 data/documents）—— 与配置同分区，但**默认进包**：
+ *    `pluginData` 默认只收这一类区域（issue #163），其余角色仍走「显式勾选」；
  *  - assets：大体积用户数据（上传的壁纸、本地数据库；进 pluginAssets）；
  *  - cache：可再生产物，两个分区都不进，只出现在报告里。
  */
-export type PluginDataRole = 'config' | 'assets' | 'cache';
+export type PluginDataRole = 'config' | 'memory' | 'assets' | 'cache';
 
 /** 是否随包带走（与 role 正交：cache 也能选 take，config 也能选 skip） */
 export type PluginDataBackup = 'take' | 'skip';
@@ -169,8 +171,10 @@ export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
     evidence: 'measured',
     areas: [
       { root: 'osHome', relPath: '.mnemon/runtime', role: 'config', labelKey: 'pluginAreaLabel.mnemonRuntime', envOverrides: ['MNEMON_DATA_DIR'] },
-      { root: 'osHome', relPath: '.mnemon/data', role: 'assets', labelKey: 'pluginAreaLabel.mnemonData', envOverrides: ['MNEMON_DATA_DIR'] },
-      { root: 'osHome', relPath: '.mnemon/documents', role: 'assets', labelKey: 'pluginAreaLabel.mnemonDocuments', envOverrides: ['MNEMON_DATA_DIR'] },
+      // issue #163：记忆本身（mnemon 的 data/memory）是用户唯一无法重建的资产 —— 属 memory 角色，
+      // 默认进包；runtime 仍是配置（缓存/索引类状态），factory 勾选才带走。
+      { root: 'osHome', relPath: '.mnemon/data', role: 'memory', labelKey: 'pluginAreaLabel.mnemonData', envOverrides: ['MNEMON_DATA_DIR'] },
+      { root: 'osHome', relPath: '.mnemon/documents', role: 'memory', labelKey: 'pluginAreaLabel.mnemonDocuments', envOverrides: ['MNEMON_DATA_DIR'] },
       // 本机实测：skills/ledger.json 存已安装技能、草稿、评审与版本轨迹（suggestions/drafts/reviews/
       // versions/trajectories/installs），是用户资产；skills/market 只是官方市场清单缓存（可重建）⇒ 排除。
       {
@@ -238,6 +242,8 @@ export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
 /** 角色 → 分区（cache 不属于任何分区） */
 export function sectionOfRole(role: PluginDataRole): PluginDataSection | null {
   if (role === 'config') return 'pluginData';
+  // issue #163：记忆与配置同住 pluginData，但默认导出只带 memory 区域（见 adapter 的 defaultSelector）
+  if (role === 'memory') return 'pluginData';
   if (role === 'assets') return 'pluginAssets';
   return null;
 }

@@ -197,7 +197,8 @@ test('E2E 1：新 home / 新 profile —— 配置与轻量数据逐字节迁移
     assert.equal(kinds.get('pluginData:.mnemon/runtime/MEMORY.md'), 'Create');
     assert.ok(![...kinds.keys()].some((k) => k.includes('/cache/')), '缓存不得出现在计划里');
     assert.ok(![...kinds.keys()].some((k) => k.includes('/uploads/')), '资产不得随配置分区走');
-    assert.ok(![...kinds.keys()].some((k) => k.includes('.mnemon/data/')), '数据库属资产，不得随配置分区走');
+    // issue #163：`.mnemon/data` 是记忆（memory 角色），随配置分区一起走 —— 用户唯一无法重建的资产
+    assert.equal(kinds.get('pluginData:.mnemon/data/body.db'), 'Create');
 
     const result = await importer.executeImportPlan(zip, plan, { confirm: true });
     assert.equal(result.ok, true);
@@ -206,12 +207,13 @@ test('E2E 1：新 home / 新 profile —— 配置与轻量数据逐字节迁移
     const read = (rel: string) => fsp.readFile(path.join(homeB, ...rel.split('/')), 'utf8');
     assert.equal(await read('.dsh-wallpaper-engine/config.json'), WALLPAPER_CONFIG);
     assert.equal(await read('.mnemon/runtime/MEMORY.md'), RUNTIME_MEMORY);
+    assert.equal(await read('.mnemon/data/body.db'), DB_BYTES);
     await assert.rejects(read('.dsh-wallpaper-engine/cache/frame.bin'), '缓存不得落到目标 home');
     await assert.rejects(read('.dsh-wallpaper-engine/uploads/wall.mp4'), '资产不得落到目标 home');
   });
 });
 
-test('E2E 2：大资产走自己的分区 —— 上传的壁纸与本地数据库按需迁移', async () => {
+test('E2E 2：大资产走自己的分区 —— 上传的壁纸按需迁移（记忆已归 pluginData，见 E2E 1）', async () => {
   await withHomes(async (homeA, homeB, root) => {
     await seedSourceHome(homeA);
     const zip = path.join(root, 'pluginAssets.zip');
@@ -224,7 +226,8 @@ test('E2E 2：大资产走自己的分区 —— 上传的壁纸与本地数据�
     assert.equal(result.ok, true);
 
     assert.equal(await fsp.readFile(path.join(homeB, '.dsh-wallpaper-engine', 'uploads', 'wall.mp4'), 'utf8'), 'video-bytes');
-    assert.equal(await fsp.readFile(path.join(homeB, '.mnemon', 'data', 'body.db'), 'utf8'), DB_BYTES);
+    // 反哨兵：记忆不再靠这个分区迁移（issue #163 把它移到 pluginData 的 memory 角色）
+    assert.equal(await existsAbs(path.join(homeB, '.mnemon', 'data', 'body.db')), false);
     // 缓存既不在计划里，也不可能落盘
     assert.equal(await existsAbs(path.join(homeB, '.dsh-wallpaper-engine', 'cache')), false);
   });
