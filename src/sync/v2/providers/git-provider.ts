@@ -108,7 +108,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
   constructor(options: GitProviderOptions) {
     const workdir = options.workdir.trim();
     if (workdir === '') {
-      throw new SyncTransportError('git provider 缺少 workdir', {
+      throw new SyncTransportError('git provider is missing workdir', {
         kind: 'config',
         retryable: false,
         code: 'git-workdir-missing',
@@ -140,7 +140,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
   async connect(): Promise<void> {
     const inside = await this.git(['rev-parse', '--is-inside-work-tree']);
     if (inside.stdout.trim() !== 'true') {
-      throw new SyncTransportError(`工作副本不是 git 仓库：${this.workdir}`, {
+      throw new SyncTransportError(`working copy is not a git repository: ${this.workdir}`, {
         kind: 'config',
         retryable: false,
         code: 'git-not-a-repository',
@@ -152,7 +152,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
       const head = await this.git(['rev-parse', '--abbrev-ref', 'HEAD']);
       const name = head.stdout.trim();
       if (name === '' || name === 'HEAD') {
-        throw new SyncTransportError('工作副本处于游离 HEAD，无法确定推送分支', {
+        throw new SyncTransportError('working copy is on a detached HEAD; cannot determine the push branch', {
           kind: 'config',
           retryable: false,
           code: 'git-detached-head',
@@ -166,19 +166,19 @@ export class GitProvider implements SyncProvider, DetailedListing {
   async test(): Promise<ProviderProbeResult> {
     try {
       await this.connect();
-      const lines = [`git 工作副本可用：${this.workdir}`, `分支：${this.branch ?? '(未解析)'}`];
+      const lines = [`git working copy usable: ${this.workdir}`, `branch: ${this.branch ?? '(unresolved)'}`];
       if (this.remote !== '') {
         const url = await this.tryGit(['remote', 'get-url', this.remote]);
-        lines.push(url === undefined ? `远端 ${this.remote} 未配置（只本地提交）` : `远端 ${this.remote}：已配置`);
+        lines.push(url === undefined ? `remote ${this.remote} not configured (local commits only)` : `remote ${this.remote}: configured`);
       } else {
-        lines.push('远端推送已关闭');
+        lines.push('remote push is disabled');
       }
-      return { ok: true, message: lines.join('；'), capabilities: this.capabilities };
+      return { ok: true, message: lines.join('; '), capabilities: this.capabilities };
     } catch (err) {
       return {
         ok: false,
-        message: `git 自检失败：${describeError(err)}`,
-        hint: '检查工作副本是否存在、是否被 v1 通道正确 clone',
+        message: `git self-check failed: ${describeError(err)}`,
+        hint: 'check that the working copy exists and was cloned by the v1 channel',
         capabilities: this.capabilities,
       };
     }
@@ -243,13 +243,13 @@ export class GitProvider implements SyncProvider, DetailedListing {
     const outcome = await this.listDetailed(prefix);
     if (outcome.kind === 'ok') return outcome.objects;
     if (outcome.kind === 'missing') {
-      throw new SyncTransportError(`provider ${this.id} 对象根尚未建立：${this.objectsRoot}`, {
+      throw new SyncTransportError(`provider ${this.id}  object root is not initialised: ${this.objectsRoot}`, {
         kind: 'notfound',
         retryable: false,
         code: 'object-list-missing',
       });
     }
-    throw new SyncTransportError(`provider ${this.id} 对象列表不可读：${outcome.detail}`, {
+    throw new SyncTransportError(`provider ${this.id}  object list unreadable: ${outcome.detail}`, {
       kind: 'protocol',
       retryable: false,
       code: 'object-list-corrupt',
@@ -265,12 +265,12 @@ export class GitProvider implements SyncProvider, DetailedListing {
       return new Uint8Array(buf);
     } catch (err) {
       if (isEnoent(err)) {
-        throw new SyncTransportError(`provider ${this.id} 对象不存在：${ref.key}`, {
+        throw new SyncTransportError(`provider ${this.id}  object not found: ${ref.key}`, {
           kind: 'notfound',
           retryable: false,
         });
       }
-      throw this.fsFailure(`读取 ${ref.key}`, err);
+      throw this.fsFailure(`read ${ref.key}`, err);
     }
   }
 
@@ -292,7 +292,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
       await mkdir(dirname(abs), { recursive: true });
       await writeFile(abs, body);
     } catch (err) {
-      throw this.fsFailure(`写入 ${key}`, err);
+      throw this.fsFailure(`write ${key}`, err);
     }
     await this.stageAndCommit(key, `write ${key}`);
     await this.push();
@@ -308,7 +308,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
     if (opts?.ifMatch !== undefined) {
       // 没声明 conditional-write：拒绝「带条件的删除」而不是静默忽略（删除不可逆）。
       throw new SyncTransportError(
-        `provider ${this.id} 不支持条件删除：${key}（未声明 conditional-write）`,
+        `provider ${this.id}  conditional delete unsupported: ${key} (conditional-write not declared)`,
         { kind: 'protocol', retryable: false, code: 'provider-unsupported' },
       );
     }
@@ -318,7 +318,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
       await rm(abs, { force: false });
     } catch (err) {
       if (isEnoent(err)) return; // 幂等
-      throw this.fsFailure(`删除 ${key}`, err);
+      throw this.fsFailure(`delete ${key}`, err);
     }
     await this.stageAndCommit(key, `delete ${key}`);
     await this.push();
@@ -356,7 +356,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
     const abs = join(rootAbs, ...key.split('/').filter((s) => s !== ''));
     const rel = relative(rootAbs, abs);
     if (rel === '' || rel.startsWith('..') || rel.includes(`..${sep}`)) {
-      throw new SyncTransportError(`对象 key 越界：${key}`, {
+      throw new SyncTransportError(`object key out of range: ${key}`, {
         kind: 'config',
         retryable: false,
         code: 'git-key-escape',
@@ -370,7 +370,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
     const rel = `${this.objectsRoot}/${key}`;
     const added = await this.git(['add', '-A', '--', rel]);
     if (added.code !== 0) {
-      throw this.gitFailure(`暂存 ${rel}`, added.stderr);
+      throw this.gitFailure(`stage ${rel}`, added.stderr);
     }
     const commit = await this.git([
       '-c',
@@ -386,21 +386,21 @@ export class GitProvider implements SyncProvider, DetailedListing {
     if (commit.code === 0) return;
     const text = `${commit.stdout}\n${commit.stderr}`;
     if (/nothing to commit|no changes added/i.test(text)) return;
-    throw this.gitFailure(`提交 ${rel}`, text);
+    throw this.gitFailure(`commit ${rel}`, text);
   }
 
   /** 推送（关闭远端时跳过）。 */
   private async push(): Promise<void> {
     if (this.remote === '') return;
     if (this.branch === undefined) {
-      throw new SyncTransportError('尚未通过 connect() 解析分支，拒绝推送', {
+      throw new SyncTransportError('branch unresolved (call connect() first); refusing to push', {
         kind: 'config',
         retryable: false,
         code: 'git-branch-unknown',
       });
     }
     const res = await this.git(['push', this.remote, `HEAD:${this.branch}`]);
-    if (res.code !== 0) throw this.gitFailure('推送', res.stderr);
+    if (res.code !== 0) throw this.gitFailure('push', res.stderr);
   }
 
   /** 执行 git（网络子命令自动加低速上限）；非 0 退出抛出分类后的错误。 */
@@ -418,7 +418,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
     if (result.code !== 0 && isNetwork) {
       const classified = classifyNetworkErrorText(result.stderr);
       if (classified.kind !== 'unknown') {
-        throw new SyncTransportError(`git ${args[0] ?? ''} 失败：${firstLine(result.stderr)}`, {
+        throw new SyncTransportError(`git ${args[0] ?? ''} failed: ${firstLine(result.stderr)}`, {
           kind: classified.kind,
           retryable: classified.retryable,
         });
@@ -442,7 +442,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
   private gitFailure(what: string, stderr: string): SyncTransportError {
     const classified = classifyNetworkErrorText(stderr);
     const kind = classified.kind === 'unknown' ? 'protocol' : classified.kind;
-    return new SyncTransportError(`provider ${this.id} ${what}失败：${firstLine(stderr)}`, {
+    return new SyncTransportError(`provider ${this.id} ${what} failed: ${firstLine(stderr)}`, {
       kind,
       retryable: classified.retryable,
     });
@@ -450,7 +450,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
 
   /** 文件系统失败 → 分类错误。 */
   private fsFailure(what: string, err: unknown): SyncTransportError {
-    return new SyncTransportError(`provider ${this.id} ${what}失败：${describeError(err)}`, {
+    return new SyncTransportError(`provider ${this.id} ${what} failed: ${describeError(err)}`, {
       kind: 'protocol',
       retryable: false,
       cause: err,
@@ -460,7 +460,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
   /** 取消检查。 */
   private throwIfAborted(): void {
     if (this.signal?.aborted === true) {
-      throw new SyncTransportError('provider 操作已取消', {
+      throw new SyncTransportError('provider operation cancelled', {
         kind: 'timeout',
         retryable: false,
         code: 'provider-aborted',
@@ -499,11 +499,11 @@ function normalizeRelDir(raw: string): string {
 /** 只取首行，避免把多行 stderr 灌进错误文案。 */
 function firstLine(text: string): string {
   const line = text.split('\n').find((l) => l.trim() !== '');
-  return line === undefined ? '(无输出)' : line.trim();
+  return line === undefined ? '(no output)' : line.trim();
 }
 
 /** 错误文案归一。 */
 function describeError(err: unknown): string {
-  if (isSyncTransportError(err)) return `${err.message}（${err.kind}）`;
+  if (isSyncTransportError(err)) return `${err.message} (${err.kind})`;
   return err instanceof Error ? err.message : String(err);
 }

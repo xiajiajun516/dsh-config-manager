@@ -26,7 +26,7 @@ export const JSON_FIELDS_HANDLER_ID = 'json-deep';
 export const JSON_FIELDS_PRIORITY = 100;
 
 /** 结构化合并成功时的策略串（进 UI 与日志，必须能解释自己）。 */
-export const JSON_FIELDS_STRATEGY = 'json-deep: 字段级三方合并，保留本机缩进与键序';
+export const JSON_FIELDS_STRATEGY = 'json-deep: field-level three-way merge, keeping local indentation and key order';
 
 /** handler 前置条件不满足（某一侧缺失）时的成因码。 */
 const PRECONDITION_CODE = 'handler-precondition';
@@ -73,7 +73,7 @@ function mapConflictReason(conflict: TextMergeConflict): { reason: ConflictDetai
       return { reason: 'both-modified-same-region', code: 'too-large' };
     default: {
       const exhaustive: never = conflict.reason;
-      throw new Error(`未知的 v1 冲突原因：${String(exhaustive)}`);
+      throw new Error(`unknown v1 conflict reason: ${String(exhaustive)}`);
     }
   }
 }

@@ -102,7 +102,7 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
     });
     if (!resolved.ok) {
       // 配置问题归 kind:'config'（v1 同一口径：可本机一步修好，不升级成全局故障）。
-      throw new SyncTransportError(`S3 配置不合法：${resolved.code}`, {
+      throw new SyncTransportError(`invalid S3 config: ${resolved.code}`, {
         kind: 'config',
         retryable: false,
         code: resolved.code,
@@ -129,7 +129,7 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
   async connect(): Promise<void> {
     const secret = await this.credentials.getSecretAccessKey();
     if (secret === '') {
-      throw new SyncTransportError('S3 凭据缺失：SecretAccessKey 为空', {
+      throw new SyncTransportError('S3 credential missing: SecretAccessKey is empty', {
         kind: 'auth',
         retryable: false,
       });
@@ -145,28 +145,28 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
       if (isSuccessStatus(res.status)) {
         return {
           ok: true,
-          message: `S3 可用：${this.target.bucket}/${this.target.prefix}`,
+          message: `S3 usable: ${this.target.bucket}/${this.target.prefix}`,
           capabilities: this.capabilities,
         };
       }
       const code = parseS3ErrorCode(decodeText(res.body));
       const hint = code === 'SignatureDoesNotMatch'
-        ? '检查 AccessKey / SecretKey 与 region、端点是否匹配'
+        ? 'check that AccessKey / SecretKey match the region and endpoint'
         : code === 'NoSuchBucket'
-          ? '检查桶名与端点'
+          ? 'check the bucket name and endpoint'
           : code === 'AccessDenied'
-            ? '确认该密钥对桶有 ListBucket / GetObject / PutObject 权限'
+            ? 'check that the key has ListBucket / GetObject / PutObject on the bucket'
             : undefined;
       return {
         ok: false,
-        message: `S3 自检失败：HTTP ${res.status}${code === undefined ? '' : `（${code}）`}`,
+        message: `S3 self-check failed: HTTP ${res.status}${code === undefined ? '' : ` (${code})`}`,
         ...(hint !== undefined ? { hint } : {}),
         capabilities: this.capabilities,
       };
     } catch (err) {
       return {
         ok: false,
-        message: `S3 自检失败：${describeError(err)}`,
+        message: `S3 self-check failed: ${describeError(err)}`,
         capabilities: this.capabilities,
       };
     }
@@ -184,7 +184,7 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
       if (!isSuccessStatus(res.status)) {
         const code = parseS3ErrorCode(decodeText(res.body));
         if (code === 'NoSuchBucket') return { kind: 'missing' };
-        throw httpFailure(this.id, `列目录 ${prefix === '' ? '<root>' : prefix}`, res);
+        throw httpFailure(this.id, `list ${prefix === '' ? '<root>' : prefix}`, res);
       }
 
       const parsed = parseS3ListPage(decodeText(res.body));
@@ -192,7 +192,7 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
         return {
           kind: 'corrupt',
           reason: 'malformed-list-result',
-          detail: `ListObjectsV2 响应缺少 <ListBucketResult>（HTTP ${res.status}）`,
+          detail: `ListObjectsV2 response has no <ListBucketResult> (HTTP ${res.status})`,
         };
       }
       for (const entry of parsed.entries) {
@@ -208,7 +208,7 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
         return {
           kind: 'corrupt',
           reason: 'truncated-without-token',
-          detail: '响应标记 IsTruncated=true 但没有 NextContinuationToken',
+          detail: 'response says IsTruncated=true but has no NextContinuationToken',
         };
       }
       token = parsed.nextToken;
@@ -216,7 +216,7 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
     throw objectListCorrupt(
       this.id,
       prefix,
-      `分页超过 ${MAX_LIST_PAGES} 页仍未结束（远端键数量异常，拒绝静默截断）`,
+      `pagination exceeded ${MAX_LIST_PAGES} pages (remote key count looks abnormal; refusing to truncate silently)`,
     );
   }
 
@@ -233,7 +233,7 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
     const objectKey = this.toObjectKey(ref.key);
     const res = await this.send('GET', objectUrl(this.target, objectKey), { objectKey });
     if (isDefiniteMissingStatus(res.status)) throw objectMissing(this.id, ref.key);
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `读取 ${ref.key}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `read ${ref.key}`, res);
     return res.body;
   }
 
@@ -260,9 +260,9 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
       headers,
     });
     if (res.status === 412 || res.status === 409) {
-      throw providerConflict(this.id, key, `条件写断言失败（HTTP ${res.status}）`);
+      throw providerConflict(this.id, key, `conditional write assertion failed (HTTP ${res.status})`);
     }
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `写入 ${key}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `write ${key}`, res);
 
     const ref: RemoteObjectRef = { key, size: body.byteLength };
     const etag = headerValue(res.headers, 'etag');
@@ -279,7 +279,7 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
         throw unsupportedCapability(
           this.id,
           'conditional-write',
-          `${this.target.provider} 的 DELETE 无法表达「必须匹配某版本」`,
+          `${this.target.provider}  DELETE cannot express must match a version`,
         );
       }
       headers['if-match'] = quoteIfMatch(opts.ifMatch);
@@ -288,9 +288,9 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
       objectKey,
       headers,
     });
-    if (res.status === 412) throw providerConflict(this.id, key, 'If-Match 断言失败');
+    if (res.status === 412) throw providerConflict(this.id, key, 'If-Match assertion failed');
     if (isDefiniteMissingStatus(res.status)) return;
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `删除 ${key}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `delete ${key}`, res);
   }
 
   /** 版本 = ETag（裸值）；无 ETag / 404 → undefined。 */
@@ -298,7 +298,7 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
     const objectKey = this.toObjectKey(key);
     const res = await this.send('HEAD', objectUrl(this.target, objectKey), { objectKey });
     if (isDefiniteMissingStatus(res.status)) return undefined;
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `读取 ${key} 版本`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `read version of ${key}`, res);
     const etag = headerValue(res.headers, 'etag');
     if (etag === undefined) return undefined;
     const bare = stripEtagQuotes(etag);
@@ -361,7 +361,7 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
       throw unsupportedCapability(
         this.id,
         'conditional-write',
-        `${this.target.provider} 只能表达「不许覆盖」，无法表达「必须匹配某版本」`,
+        `${this.target.provider} can only express must not overwrite, not must match a version`,
       );
     }
     if (opts.ifNoneMatch !== undefined) headers['x-oss-forbid-overwrite'] = 'true';
@@ -376,7 +376,7 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
   ): Promise<{ status: number; headers: Record<string, string>; body: Uint8Array; url: string }> {
     const secret = this.secret ?? (await this.credentials.getSecretAccessKey());
     if (secret === '') {
-      throw new SyncTransportError('S3 凭据缺失：SecretAccessKey 为空', {
+      throw new SyncTransportError('S3 credential missing: SecretAccessKey is empty', {
         kind: 'auth',
         retryable: false,
       });
@@ -419,7 +419,7 @@ function quoteIfMatch(value: string): string {
 
 /** 对象不存在（notfound 分类）。 */
 function objectMissing(providerId: string, key: string): SyncTransportError {
-  return new SyncTransportError(`provider ${providerId} 对象不存在：${key}`, {
+  return new SyncTransportError(`provider ${providerId}  object not found: ${key}`, {
     kind: 'notfound',
     retryable: false,
   });
@@ -427,6 +427,6 @@ function objectMissing(providerId: string, key: string): SyncTransportError {
 
 /** 错误文案归一。 */
 function describeError(err: unknown): string {
-  if (isSyncTransportError(err)) return `${err.message}（${err.kind}）`;
+  if (isSyncTransportError(err)) return `${err.message} (${err.kind})`;
   return err instanceof Error ? err.message : String(err);
 }

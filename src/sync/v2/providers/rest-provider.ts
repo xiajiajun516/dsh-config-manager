@@ -112,32 +112,32 @@ export class RestProvider extends BaseHttpProvider implements SyncProvider, Deta
         headers: this.headers(),
       });
       if (isSuccessStatus(res.status)) {
-        return { ok: true, message: `REST 端点可达：${target}`, capabilities: this.capabilities };
+        return { ok: true, message: `REST endpoint reachable: ${target}`, capabilities: this.capabilities };
       }
       if (res.status === 405) {
         return {
           ok: true,
-          message: `REST 端点可达：${target}（HEAD 不被允许，无法确认列表能力）`,
+          message: `REST endpoint reachable: ${target} (HEAD not allowed; list capability unknown)`,
           capabilities: this.capabilities,
         };
       }
       if (isDefiniteMissingStatus(res.status)) {
         return {
           ok: false,
-          message: `REST 端点不存在：${target}`,
-          hint: '检查 baseUrl / listUrl 是否写错，或端点是否需要 path 前缀',
+          message: `REST endpoint not found: ${target}`,
+          hint: 'check baseUrl / listUrl, or whether the endpoint needs a path prefix',
           capabilities: this.capabilities,
         };
       }
       return {
         ok: false,
-        message: `REST 自检失败：HTTP ${res.status}`,
+        message: `REST self-check failed: HTTP ${res.status}`,
         capabilities: this.capabilities,
       };
     } catch (err) {
       return {
         ok: false,
-        message: `REST 自检失败：${describeError(err)}`,
+        message: `REST self-check failed: ${describeError(err)}`,
         capabilities: this.capabilities,
       };
     }
@@ -146,12 +146,12 @@ export class RestProvider extends BaseHttpProvider implements SyncProvider, Deta
   /** 三态列表（需要 listUrl；没配就按「不支持」处理，不是返回空数组）。 */
   async listDetailed(prefix: string): Promise<ObjectListOutcome> {
     if (!this.capabilities.has('list') || this.listUrl === undefined) {
-      throw unsupportedCapability(this.id, 'list', '未配置 listUrl');
+      throw unsupportedCapability(this.id, 'list', 'listUrl is not configured');
     }
     const url = this.listUrlWithPrefix(prefix);
     const res = await this.req('GET', url, { headers: this.headers() });
     if (isDefiniteMissingStatus(res.status)) return { kind: 'missing' };
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `列对象 ${prefix}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `list ${prefix}`, res);
 
     let parsed: unknown;
     try {
@@ -160,7 +160,7 @@ export class RestProvider extends BaseHttpProvider implements SyncProvider, Deta
       return listCorrupt('malformed-json', err instanceof Error ? err.message : String(err));
     }
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      return listCorrupt('payload-not-object', '列表响应不是 JSON 对象');
+      return listCorrupt('payload-not-object', 'list response is not a JSON object');
     }
 
     const payload = parsed as RestListPayload;
@@ -170,7 +170,7 @@ export class RestProvider extends BaseHttpProvider implements SyncProvider, Deta
         ? payload.keys
         : undefined;
     if (entries === undefined) {
-      return listCorrupt('objects-missing', '列表响应既没有 objects 也没有 keys 数组');
+      return listCorrupt('objects-missing', 'list response has neither an objects nor a keys array');
     }
 
     const objects: RemoteObjectRef[] = [];
@@ -194,12 +194,12 @@ export class RestProvider extends BaseHttpProvider implements SyncProvider, Deta
   async read(ref: RemoteObjectRef): Promise<Uint8Array> {
     const res = await this.req('GET', this.objectUrl(ref.key), { headers: this.headers() });
     if (isDefiniteMissingStatus(res.status)) {
-      throw new SyncTransportError(`provider ${this.id} 对象不存在：${ref.key}`, {
+      throw new SyncTransportError(`provider ${this.id}  object not found: ${ref.key}`, {
         kind: 'notfound',
         retryable: false,
       });
     }
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `读取 ${ref.key}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `read ${ref.key}`, res);
     return res.body;
   }
 
@@ -217,9 +217,9 @@ export class RestProvider extends BaseHttpProvider implements SyncProvider, Deta
     // 端点不支持条件写时忽略条件头（并发保护交给 write-guard 的降级路径）。
     const res = await this.req('PUT', this.objectUrl(key), { headers, body });
     if (res.status === 412 || res.status === 409 || res.status === 423) {
-      throw providerConflict(this.id, key, `条件写失败（HTTP ${res.status}）`);
+      throw providerConflict(this.id, key, `conditional write failed (HTTP ${res.status})`);
     }
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `写入 ${key}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `write ${key}`, res);
 
     const ref: RemoteObjectRef = { key, size: body.byteLength };
     const version = this.versionOf(res.headers);
@@ -230,23 +230,23 @@ export class RestProvider extends BaseHttpProvider implements SyncProvider, Deta
   /** 删对象：条件删不支持时拒绝（删除不可逆，不收假的 ifMatch）。 */
   async remove(key: string, opts?: { ifMatch?: string }): Promise<void> {
     if (opts?.ifMatch !== undefined && !this.capabilities.has('conditional-write')) {
-      throw unsupportedCapability(this.id, 'conditional-write', `拒绝无条件删除：${key}`);
+      throw unsupportedCapability(this.id, 'conditional-write', `refusing an unconditional delete: ${key}`);
     }
     const headers = this.headers();
     if (opts?.ifMatch !== undefined) headers['if-match'] = quoteEtags(opts.ifMatch);
     const res = await this.req('DELETE', this.objectUrl(key), { headers });
     if (res.status === 412 || res.status === 409 || res.status === 423) {
-      throw providerConflict(this.id, key, `条件删失败（HTTP ${res.status}）`);
+      throw providerConflict(this.id, key, `conditional delete failed (HTTP ${res.status})`);
     }
     if (isDefiniteMissingStatus(res.status)) return; // 已不存在：幂等
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `删除 ${key}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `delete ${key}`, res);
   }
 
   /** 版本：HEAD 的版本头。 */
   async getVersion(key: string): Promise<string | undefined> {
     const res = await this.req('HEAD', this.objectUrl(key), { headers: this.headers() });
     if (isDefiniteMissingStatus(res.status)) return undefined;
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `读取 ${key} 版本`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `read version of ${key}`, res);
     const version = this.versionOf(res.headers);
     return version;
   }
@@ -305,14 +305,14 @@ function normalizeRestBaseUrl(raw: string): string {
   try {
     parsed = new URL(trimmed);
   } catch {
-    throw new SyncTransportError(`REST baseUrl 不合法：${raw}`, {
+    throw new SyncTransportError(`invalid REST baseUrl: ${raw}`, {
       kind: 'config',
       retryable: false,
       code: 'rest-base-url-invalid',
     });
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new SyncTransportError(`REST baseUrl 只支持 http/https：${raw}`, {
+    throw new SyncTransportError(`REST baseUrl supports only http/https: ${raw}`, {
       kind: 'config',
       retryable: false,
       code: 'rest-base-url-invalid',
@@ -324,12 +324,12 @@ function normalizeRestBaseUrl(raw: string): string {
 /** 列表条目归一：字符串 = 错误说明。 */
 function normalizeListEntry(raw: unknown): RemoteObjectRef | string {
   if (typeof raw === 'string') {
-    return raw === '' ? '列表条目为空字符串' : { key: raw };
+    return raw === '' ? 'list entry is an empty string' : { key: raw };
   }
-  if (typeof raw !== 'object' || raw === null) return '列表条目不是对象或字符串';
+  if (typeof raw !== 'object' || raw === null) return 'list entry is neither an object nor a string';
   const entry = raw as Record<string, unknown>;
   const key = entry.key;
-  if (typeof key !== 'string' || key === '') return '列表条目缺少 key';
+  if (typeof key !== 'string' || key === '') return 'list entry has no key';
   const ref: RemoteObjectRef = { key };
   if (typeof entry.size === 'number') ref.size = entry.size;
   if (typeof entry.version === 'string' && entry.version !== '') ref.version = entry.version;
@@ -346,6 +346,6 @@ function quoteEtags(value: string): string {
 
 /** 错误文案归一。 */
 function describeError(err: unknown): string {
-  if (isSyncTransportError(err)) return `${err.message}（${err.kind}）`;
+  if (isSyncTransportError(err)) return `${err.message} (${err.kind})`;
   return err instanceof Error ? err.message : String(err);
 }

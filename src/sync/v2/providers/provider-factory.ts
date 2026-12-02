@@ -72,7 +72,7 @@ export function createProvider(spec: ProviderSpec): SyncProvider {
       return new RestProvider(spec);
     default: {
       const kind: never = spec;
-      throw new SyncTransportError(`未知的同步通道种类：${String((kind as { kind?: unknown }).kind)}`, {
+      throw new SyncTransportError(`unknown sync channel kind: ${String((kind as { kind?: unknown }).kind)}`, {
         kind: 'config',
         retryable: false,
         code: 'provider-kind-unknown',
@@ -114,7 +114,7 @@ export function createProviderRequiring(
   const diff = capabilityDiff(provider, required);
   if (diff.missing.length > 0) {
     throw new SyncTransportError(
-      `通道 ${provider.kind} 不支持所需能力：${diff.missing.join(', ')}`,
+      `channel ${provider.kind} lacks required capabilities: ${diff.missing.join(', ')}`,
       { kind: 'config', retryable: false, code: 'provider-unsupported' },
     );
   }

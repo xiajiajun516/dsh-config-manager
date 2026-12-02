@@ -37,16 +37,16 @@ export const YAML_HANDLER_ID = 'yaml-structured';
 export const YAML_HANDLER_PRIORITY = 90;
 
 /** 结构化成功、且需要改写某个块的策略串。 */
-export const YAML_STRATEGY_SPLICED = 'yaml-structured: 结构三方 + 顶层键块手术（未改块保留原文与注释）';
+export const YAML_STRATEGY_SPLICED = 'yaml-structured: structural three-way with top-level key surgery (untouched blocks keep their text and comments)';
 /** 结构合并结果与本机文本等价，原样沿用本机字节。 */
-export const YAML_STRATEGY_LOCAL = 'yaml-structured: 合并结果等于本机内容，原样保留本机文本';
+export const YAML_STRATEGY_LOCAL = 'yaml-structured: merged result equals local content, keep local text as-is';
 /** 结构合并结果等于远端内容（本机未实质改动），采用远端文本。 */
-export const YAML_STRATEGY_REMOTE = 'yaml-structured: 合并结果等于远端内容，采用远端文本';
+export const YAML_STRATEGY_REMOTE = 'yaml-structured: merged result equals remote content, use remote text';
 /** 根不是 mapping 且无注释时，整份重新序列化。 */
-export const YAML_STRATEGY_REDUMP = 'yaml-redump: 无注释可保留，按合并结果整份重新序列化';
+export const YAML_STRATEGY_REDUMP = 'yaml-redump: no comments to keep, re-serialize the whole merged result';
 
 /** TOML 的降级策略串（`text.ts` 直接用它，保证口径只有一处）。 */
-export const TOML_DEGRADED_STRATEGY = 'toml: 无结构化解析器，降级为 text-3way（行级三方，改动区的注释可能错位）';
+export const TOML_DEGRADED_STRATEGY = 'toml: no structural parser, degraded to text-3way (line-level three-way; comments near edits may shift)';
 
 const YAML_EXTENSIONS: ReadonlySet<string> = new Set(['.yaml', '.yml']);
 
@@ -429,7 +429,7 @@ export function createYamlHandler(): MergeHandler {
       if (!result.ok || result.conflicts.length > 0) {
         const details = result.conflicts.map((conflict) => toDetail(path, conflict));
         const first = details[0];
-        if (first === undefined) throw new Error(`yaml-structured: ${path} 合并失败却没有冲突记录`);
+        if (first === undefined) throw new Error(`yaml-structured: ${path} failed to merge yet no conflict was recorded`);
         return { kind: 'conflict', reason: first.reason, detail: buildConflictBundle(path, details) };
       }
 

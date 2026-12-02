@@ -180,7 +180,7 @@ test('R-06 降级路径：没有 conditional-write 时如实降级并给出不�
   assert.equal(result.guard, 'recheck');
   assert.equal(result.degraded, true);
   assert.equal(result.notice, DEGRADED_WRITE_NOTICE);
-  assert.match(result.notice ?? '', /并发/u, '提示必须承认并发无法防止');
+  assert.match(result.notice ?? '', /concurrent/iu, '提示必须承认并发无法防止');
 });
 
 test('R-06 降级路径：写后复核发现被改 ⇒ conflict，不能报成功', async () => {
@@ -204,7 +204,7 @@ test('声明了 conditional-write 但拿不到版本令牌时降级并说明原�
   });
   assert.equal(result.guard, 'recheck');
   assert.equal(result.degraded, true);
-  assert.match(result.notice ?? '', /版本令牌/u);
+  assert.match(result.notice ?? '', /version token/u);
 });
 
 test('删除同样受保护：降级删除后若对象仍在 ⇒ conflict', async () => {

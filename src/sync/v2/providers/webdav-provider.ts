@@ -103,7 +103,7 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
     if (this.username !== undefined && this.credentials !== undefined) {
       const value = await this.credentials.getPassword();
       if (value === undefined || value === '') {
-        throw unsupportedCapability(this.id, 'read', 'Basic 认证缺少密码，该通道未配置凭据');
+        throw unsupportedCapability(this.id, 'read', 'Basic auth has no password; this channel has no credential');
       }
       this.password = value;
     }
@@ -117,33 +117,33 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
         body: PROPFIND_BODY,
       });
       if (res.status === 207 || isSuccessStatus(res.status)) {
-        return { ok: true, message: `WebDAV 可用：${this.baseUrl}`, capabilities: this.capabilities };
+        return { ok: true, message: `WebDAV usable: ${this.baseUrl}`, capabilities: this.capabilities };
       }
       if (res.status === 401) {
         return {
           ok: false,
-          message: 'WebDAV 认证失败（401）',
-          hint: '检查用户名与密码/应用专用密码',
+          message: 'WebDAV auth failed (401)',
+          hint: 'check the username and password/app password',
           capabilities: this.capabilities,
         };
       }
       if (res.status === 403) {
         return {
           ok: false,
-          message: 'WebDAV 无权访问该集合（403）',
-          hint: '确认该账号对同步根目录有读写权限',
+          message: 'WebDAV cannot access the collection (403)',
+          hint: 'check that the account can read and write the sync root',
           capabilities: this.capabilities,
         };
       }
       return {
         ok: false,
-        message: `WebDAV 自检失败：HTTP ${res.status}`,
+        message: `WebDAV self-check failed: HTTP ${res.status}`,
         capabilities: this.capabilities,
       };
     } catch (err) {
       return {
         ok: false,
-        message: `WebDAV 自检失败：${describeError(err)}`,
+        message: `WebDAV self-check failed: ${describeError(err)}`,
         capabilities: this.capabilities,
       };
     }
@@ -163,7 +163,7 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
 
     if (isDefiniteMissingStatus(res.status)) return { kind: 'missing' };
     if (res.status !== 207 && !isSuccessStatus(res.status)) {
-      throw httpFailure(this.id, `列目录 ${prefix === '' ? '<root>' : prefix}`, res);
+      throw httpFailure(this.id, `list ${prefix === '' ? '<root>' : prefix}`, res);
     }
 
     const text = new TextDecoder('utf-8').decode(res.body);
@@ -172,7 +172,7 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
       return {
         kind: 'corrupt',
         reason: 'malformed-multistatus',
-        detail: `PROPFIND 响应里没有可解析的 <response>（HTTP ${res.status}）`,
+        detail: `PROPFIND response has no parsable <response> (HTTP ${res.status})`,
       };
     }
 
@@ -208,7 +208,7 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
     if (isDefiniteMissingStatus(res.status)) {
       throw objectMissing(this.id, ref.key);
     }
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `读取 ${ref.key}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `read ${ref.key}`, res);
     return res.body;
   }
 
@@ -234,12 +234,12 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
 
     const res = await this.req('PUT', this.objectUrl(key), { headers, body });
     if (res.status === 412) {
-      throw providerConflict(this.id, key, 'If-Match / If-None-Match 断言失败，远端已被改动');
+      throw providerConflict(this.id, key, 'If-Match / If-None-Match assertion failed; the remote changed');
     }
     if (res.status === 409 || res.status === 423) {
-      throw providerConflict(this.id, key, `服务端拒绝写入（HTTP ${res.status}）`);
+      throw providerConflict(this.id, key, `server rejected the write (HTTP ${res.status})`);
     }
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `写入 ${key}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `write ${key}`, res);
 
     const ref: RemoteObjectRef = { key, size: body.byteLength };
     const etag = headerValue(res.headers, 'etag');
@@ -253,17 +253,17 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
     if (opts?.ifMatch !== undefined) headers['If-Match'] = quoteEtag(opts.ifMatch);
     const res = await this.req('DELETE', this.objectUrl(key), { headers });
     if (res.status === 412) {
-      throw providerConflict(this.id, key, 'If-Match 断言失败，远端已被改动');
+      throw providerConflict(this.id, key, 'If-Match assertion failed; the remote changed');
     }
     if (isDefiniteMissingStatus(res.status)) return;
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `删除 ${key}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `delete ${key}`, res);
   }
 
   /** 版本 = ETag（裸值）。404 / 无 ETag 一律 undefined（「不知道」，不编造）。 */
   async getVersion(key: string): Promise<string | undefined> {
     const res = await this.req('HEAD', this.objectUrl(key), { headers: this.authHeaders() });
     if (isDefiniteMissingStatus(res.status)) return undefined;
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `读取 ${key} 版本`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `read version of ${key}`, res);
     const etag = headerValue(res.headers, 'etag');
     if (etag === undefined) return undefined;
     const bare = stripEtagQuotes(etag);
@@ -319,7 +319,7 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
       if (isSuccessStatus(res.status)) continue;
       // 405 = 已存在；301/302 = 已存在且服务端要求尾斜杠；409 = 父级刚被别人建好。
       if (res.status === 405 || res.status === 301 || res.status === 302 || res.status === 409) continue;
-      throw httpFailure(this.id, `创建集合 ${prefix}`, res);
+      throw httpFailure(this.id, `create collection ${prefix}`, res);
     }
   }
 
@@ -339,7 +339,7 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
         .join('/');
     } catch {
       // 百分号编码坏掉：交给上层当 corrupt 处理更安全，这里返回 undefined 会静默丢对象。
-      throw objectListCorrupt(this.id, basePath, `href 百分号编码无法解码：${href}`);
+      throw objectListCorrupt(this.id, basePath, `href percent-encoding cannot be decoded: ${href}`);
     }
   }
 }
@@ -362,11 +362,11 @@ function pathOfUrl(url: string): string {
 function normalizeBaseUrl(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed === '') {
-    throw new Error('WebDAV 基地址不能为空');
+    throw new Error('WebDAV base URL must not be empty');
   }
   const parsed = new URL(trimmed);
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(`WebDAV 基地址必须是 http(s)：${raw}`);
+    throw new Error(`WebDAV base URL must be http(s): ${raw}`);
   }
   const path = parsed.pathname.endsWith('/') ? parsed.pathname : `${parsed.pathname}/`;
   return `${parsed.origin}${path}`;
@@ -374,7 +374,7 @@ function normalizeBaseUrl(raw: string): string {
 
 /** 对象不存在（复用 notfound 分类，不新造 kind）。 */
 function objectMissing(providerId: string, key: string): SyncTransportError {
-  return new SyncTransportError(`provider ${providerId} 对象不存在：${key}`, {
+  return new SyncTransportError(`provider ${providerId}  object not found: ${key}`, {
     kind: 'notfound',
     retryable: false,
   });
@@ -382,6 +382,6 @@ function objectMissing(providerId: string, key: string): SyncTransportError {
 
 /** 错误文案归一（不吞 cause 类型）。 */
 function describeError(err: unknown): string {
-  if (isSyncTransportError(err)) return `${err.message}（${err.kind}）`;
+  if (isSyncTransportError(err)) return `${err.message} (${err.kind})`;
   return err instanceof Error ? err.message : String(err);
 }

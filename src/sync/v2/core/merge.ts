@@ -29,12 +29,12 @@ export const ENGINE_HANDLER_ID = 'engine';
 
 /** 引擎级策略串（都必须是"可解释"的：说明为什么不用合并内容）。 */
 export const ENGINE_STRATEGY = {
-  identical: 'identical: 两侧字节相同，直接采用',
-  localOnlyChange: 'local-only-change: 远端未改，采用本机',
-  remoteOnlyChange: 'remote-only-change: 本机未改，采用远端',
-  noChange: 'no-change: 三侧相同',
-  oneSidedAdd: 'one-sided-add: 只有一侧新增，直接采用',
-  followDelete: 'follow-delete: 一侧删除、另一侧未改动，跟随删除',
+  identical: 'identical: both sides have the same bytes, adopt as-is',
+  localOnlyChange: 'local-only-change: remote unchanged, use local',
+  remoteOnlyChange: 'remote-only-change: local unchanged, use remote',
+  noChange: 'no-change: all three sides are identical',
+  oneSidedAdd: 'one-sided-add: only one side added, adopt as-is',
+  followDelete: 'follow-delete: one side deleted while the other is unchanged, follow the delete',
 } as const;
 
 /** 一次对象合并的结果：谁裁决的 + 裁决本身。 */
@@ -87,7 +87,7 @@ export function selectHandler(chain: readonly MergeHandler[], path: ObjectPath, 
   for (const handler of chain) {
     if (handler.canHandle(path, hint)) return handler;
   }
-  throw new Error(`合并链里没有能处理 ${path} 的 handler（链必须包含 unknown-safe 兜底）`);
+  throw new Error(`no handler in the merge chain can handle ${path} (the chain must include the unknown-safe fallback)`);
 }
 
 /**
@@ -389,7 +389,7 @@ export async function mergeFileSet(
         break;
       default: {
         const exhaustive: never = result.outcome;
-        throw new Error(`未知的合并结局：${String(exhaustive)}`);
+        throw new Error(`unknown merge outcome: ${String(exhaustive)}`);
       }
     }
   }

@@ -61,7 +61,7 @@ export class ManifestValidationError extends Error {
   readonly detail: string;
 
   constructor(code: ManifestCorruptReason, detail: string) {
-    super(`manifest v2 校验失败（${code}）：${detail}`);
+    super(`manifest v2 validation failed (${code}): ${detail}`);
     this.name = 'ManifestValidationError';
     this.code = code;
     this.detail = detail;
@@ -119,20 +119,20 @@ function hasOwn(obj: Record<string, unknown>, key: string): boolean {
  * 空段或尾部 `/` 的路径一律判非法——静默规范化会让「两个不同对象被当成同一个」。
  */
 export function assertObjectPath(raw: unknown, where: string): ObjectPath {
-  if (typeof raw !== 'string' || raw.length === 0) fail('path-invalid', `${where} 不是非空字符串`);
-  if (raw.startsWith('/')) fail('path-invalid', `${where} 不得以 / 开头：${raw}`);
-  if (raw.includes('\\')) fail('path-invalid', `${where} 不得含反斜杠：${raw}`);
-  if (raw.endsWith('/')) fail('path-invalid', `${where} 不得以 / 结尾：${raw}`);
+  if (typeof raw !== 'string' || raw.length === 0) fail('path-invalid', `${where} must be a non-empty string`);
+  if (raw.startsWith('/')) fail('path-invalid', `${where} must not start with /: ${raw}`);
+  if (raw.includes('\\')) fail('path-invalid', `${where} must not contain a backslash: ${raw}`);
+  if (raw.endsWith('/')) fail('path-invalid', `${where} must not end with /: ${raw}`);
   for (const segment of raw.split('/')) {
-    if (segment === '') fail('path-invalid', `${where} 含空路径段：${raw}`);
-    if (segment === '.' || segment === '..') fail('path-invalid', `${where} 含相对段：${raw}`);
+    if (segment === '') fail('path-invalid', `${where} has an empty path segment: ${raw}`);
+    if (segment === '.' || segment === '..') fail('path-invalid', `${where} has a relative segment: ${raw}`);
   }
   return raw;
 }
 
 /** 解析结果：成功即完整结构，失败带分类。 */
 function parseManifestText(text: string): ManifestReadResult {
-  if (text.trim() === '') return { kind: 'corrupt', reason: 'empty', detail: 'manifest 为空' };
+  if (text.trim() === '') return { kind: 'corrupt', reason: 'empty', detail: 'manifest is empty' };
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -140,7 +140,7 @@ function parseManifestText(text: string): ManifestReadResult {
     return {
       kind: 'corrupt',
       reason: 'not-json',
-      detail: `JSON 解析失败：${err instanceof Error ? err.message : String(err)}`,
+      detail: `JSON parse failed: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
   try {
@@ -170,7 +170,7 @@ export function readManifestV2(source: Uint8Array | string | null | undefined): 
     return {
       kind: 'corrupt',
       reason: 'encoding-invalid',
-      detail: `不是合法 UTF-8：${err instanceof Error ? err.message : String(err)}`,
+      detail: `not valid UTF-8: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
   return parseManifestText(text);
@@ -183,15 +183,15 @@ export function readManifestV2(source: Uint8Array | string | null | undefined): 
  * 契约字段构成；让返回值与校验逻辑对同一份数据做同一遍判定。
  */
 export function validateManifestV2(input: unknown): ManifestV2 {
-  if (!isPlainObject(input)) fail('not-object', `manifest 顶层必须是对象，实际为 ${typeof input}`);
+  if (!isPlainObject(input)) fail('not-object', `manifest top level must be an object, got ${typeof input}`);
 
   const schema = input['schema'];
   if (schema !== MANIFEST_V2_SCHEMA) {
-    fail('schema-mismatch', `schema 必须是 ${MANIFEST_V2_SCHEMA}，实际为 ${JSON.stringify(schema)}`);
+    fail('schema-mismatch', `schema must be ${MANIFEST_V2_SCHEMA}, got ${JSON.stringify(schema)}`);
   }
   const version = input['schemaVersion'];
   if (version !== MANIFEST_V2_VERSION) {
-    fail('version-unsupported', `schemaVersion 必须是 ${MANIFEST_V2_VERSION}，实际为 ${JSON.stringify(version)}`);
+    fail('version-unsupported', `schemaVersion must be ${MANIFEST_V2_VERSION}, got ${JSON.stringify(version)}`);
   }
 
   const groupId = requireNonEmptyString(input['groupId'], 'groupId');
@@ -205,66 +205,66 @@ export function validateManifestV2(input: unknown): ManifestV2 {
     if (generation !== 1) {
       fail(
         'generation-chain-broken',
-        `generation=${generation} 却声明 parentGeneration=null；只有 generation=1 可以没有父代`,
+        `generation=${generation} declares parentGeneration=null; only generation=1 may have no parent`,
       );
     }
   } else if (typeof parentGeneration === 'number' && Number.isInteger(parentGeneration) && parentGeneration >= 1) {
     if (parentGeneration !== generation - 1) {
       fail(
         'generation-chain-broken',
-        `parentGeneration=${parentGeneration} 与 generation=${generation} 不连续（应为 ${generation - 1}）`,
+        `parentGeneration=${parentGeneration} is not contiguous with generation=${generation} (expected ${generation - 1})`,
       );
     }
   } else {
-    fail('generation-invalid', `parentGeneration 必须是 null 或 ≥1 的整数，实际为 ${JSON.stringify(parentGeneration)}`);
+    fail('generation-invalid', `parentGeneration must be null or an integer >= 1, got ${JSON.stringify(parentGeneration)}`);
   }
 
   const objectsRaw = input['objects'];
-  if (!isPlainObject(objectsRaw)) fail('field-invalid', 'objects 必须是对象');
+  if (!isPlainObject(objectsRaw)) fail('field-invalid', 'objects must be an object');
   const objects: Record<ObjectPath, ObjectEntry> = {};
   for (const key of Object.keys(objectsRaw).sort()) {
-    const path = assertObjectPath(key, 'objects 的键');
+    const path = assertObjectPath(key, 'objects key');
     objects[path] = validateObjectEntry(objectsRaw[key], path);
   }
 
   const tombstonesRaw = input['tombstones'];
-  if (!isPlainObject(tombstonesRaw)) fail('field-invalid', 'tombstones 必须是对象');
+  if (!isPlainObject(tombstonesRaw)) fail('field-invalid', 'tombstones must be an object');
   const tombstones: TombstoneMap = {};
   for (const key of Object.keys(tombstonesRaw).sort()) {
-    const path = assertObjectPath(key, 'tombstones 的键');
+    const path = assertObjectPath(key, 'tombstones key');
     tombstones[path] = validateTombstone(tombstonesRaw[key], path);
   }
   for (const path of Object.keys(tombstones)) {
     if (hasOwn(objects, path)) {
-      fail('field-invalid', `路径同时出现在 objects 与 tombstones 中（对象已存在就不该留墓碑）：${path}`);
+      fail('field-invalid', `path appears in both objects and tombstones (an existing object must not leave a tombstone): ${path}`);
     }
   }
 
   const sectionsRaw = input['sections'];
-  if (!isPlainObject(sectionsRaw)) fail('field-invalid', 'sections 必须是对象');
+  if (!isPlainObject(sectionsRaw)) fail('field-invalid', 'sections must be an object');
   const sections: ManifestV2['sections'] = {} as ManifestV2['sections'];
   for (const key of Object.keys(sectionsRaw).sort()) {
-    if (!SECTION_ID_SET.has(key)) fail('unknown-section', `sections 含未登记的分区 id：${key}`);
+    if (!SECTION_ID_SET.has(key)) fail('unknown-section', `sections has an unregistered section id: ${key}`);
     const entry = sectionsRaw[key];
-    if (!isPlainObject(entry)) fail('field-invalid', `sections.${key} 必须是对象`);
+    if (!isPlainObject(entry)) fail('field-invalid', `sections.${key} must be an object`);
     const hash = requireHash(entry['hash'], `sections.${key}.hash`);
     const objectCount = requireInteger(entry['objectCount'], `sections.${key}.objectCount`, 0);
     const encrypted = entry['encrypted'];
     if (typeof encrypted !== 'boolean') {
-      fail('field-invalid', `sections.${key}.encrypted 必须是布尔值`);
+      fail('field-invalid', `sections.${key}.encrypted must be a boolean`);
     }
     sections[key as SectionId] = { hash, objectCount, encrypted };
   }
 
   const capabilitiesRaw = input['capabilitiesUsed'];
-  if (!Array.isArray(capabilitiesRaw)) fail('field-invalid', 'capabilitiesUsed 必须是数组');
+  if (!Array.isArray(capabilitiesRaw)) fail('field-invalid', 'capabilitiesUsed must be an array');
   const seenCapabilities = new Set<string>();
   const capabilitiesUsed: ProviderCapability[] = [];
   for (const item of capabilitiesRaw) {
     if (typeof item !== 'string' || !PROVIDER_CAPABILITIES.has(item)) {
-      fail('field-invalid', `capabilitiesUsed 含未知能力：${JSON.stringify(item)}`);
+      fail('field-invalid', `capabilitiesUsed has an unknown capability: ${JSON.stringify(item)}`);
     }
-    if (seenCapabilities.has(item)) fail('field-invalid', `capabilitiesUsed 重复声明能力：${item}`);
+    if (seenCapabilities.has(item)) fail('field-invalid', `capabilitiesUsed declares a capability twice: ${item}`);
     seenCapabilities.add(item);
     capabilitiesUsed.push(item as ProviderCapability);
   }
@@ -286,29 +286,29 @@ export function validateManifestV2(input: unknown): ManifestV2 {
 }
 
 function validateObjectEntry(raw: unknown, path: ObjectPath): ObjectEntry {
-  if (!isPlainObject(raw)) fail('field-invalid', `objects.${path} 必须是对象`);
+  if (!isPlainObject(raw)) fail('field-invalid', `objects.${path} must be an object`);
   const declaredPath = raw['path'];
   if (declaredPath !== path) {
-    fail('path-invalid', `objects.${path}.path 与键不一致（${JSON.stringify(declaredPath)}）`);
+    fail('path-invalid', `objects.${path}.path does not match its key (${JSON.stringify(declaredPath)})`);
   }
   const hash = requireHash(raw['hash'], `objects.${path}.hash`);
   const size = requireInteger(raw['size'], `objects.${path}.size`, 0);
   const kind = raw['kind'];
   if (typeof kind !== 'string' || !OBJECT_KINDS.has(kind)) {
-    fail('field-invalid', `objects.${path}.kind 必须是 file 或 symlink`);
+    fail('field-invalid', `objects.${path}.kind must be file or symlink`);
   }
   const entry: ObjectEntry = { path, hash, size, kind: kind as ObjectEntry['kind'] };
   const mode = raw['mode'];
   if (mode !== undefined) {
     if (typeof mode !== 'number' || !Number.isInteger(mode) || mode < 0 || mode > 0o7777) {
-      fail('field-invalid', `objects.${path}.mode 必须是 0..0o7777 的整数`);
+      fail('field-invalid', `objects.${path}.mode must be an integer in 0..0o7777`);
     }
     entry.mode = mode;
   }
   const mtimeMs = raw['mtimeMs'];
   if (mtimeMs !== undefined) {
     if (typeof mtimeMs !== 'number' || !Number.isFinite(mtimeMs)) {
-      fail('field-invalid', `objects.${path}.mtimeMs 必须是有限数字`);
+      fail('field-invalid', `objects.${path}.mtimeMs must be a finite number`);
     }
     entry.mtimeMs = mtimeMs;
   }
@@ -316,7 +316,7 @@ function validateObjectEntry(raw: unknown, path: ObjectPath): ObjectEntry {
 }
 
 function validateTombstone(raw: unknown, path: ObjectPath): ManifestTombstone {
-  if (!isPlainObject(raw)) fail('field-invalid', `tombstones.${path} 必须是对象`);
+  if (!isPlainObject(raw)) fail('field-invalid', `tombstones.${path} must be an object`);
   const at = requireIso(raw['at'], `tombstones.${path}.at`);
   const deviceId = requireNonEmptyString(raw['deviceId'], `tombstones.${path}.deviceId`);
   const generation = requireInteger(raw['generation'], `tombstones.${path}.generation`, 1);
@@ -324,27 +324,27 @@ function validateTombstone(raw: unknown, path: ObjectPath): ManifestTombstone {
 }
 
 function requireNonEmptyString(raw: unknown, where: string): string {
-  if (typeof raw !== 'string' || raw.trim() === '') fail('field-invalid', `${where} 必须是非空字符串`);
+  if (typeof raw !== 'string' || raw.trim() === '') fail('field-invalid', `${where} must be a non-empty string`);
   return raw;
 }
 
 function requireIso(raw: unknown, where: string): string {
   if (typeof raw !== 'string' || !ISO_PATTERN.test(raw)) {
-    fail('field-invalid', `${where} 必须是 ISO-8601 时间字符串，实际为 ${JSON.stringify(raw)}`);
+    fail('field-invalid', `${where} must be an ISO-8601 timestamp, got ${JSON.stringify(raw)}`);
   }
   return raw;
 }
 
 function requireHash(raw: unknown, where: string): ContentHash {
   if (typeof raw !== 'string' || !HASH_PATTERN.test(raw)) {
-    fail('field-invalid', `${where} 必须是 sha256:<64 hex>，实际为 ${JSON.stringify(raw)}`);
+    fail('field-invalid', `${where} must be sha256:<64 hex>, got ${JSON.stringify(raw)}`);
   }
   return raw;
 }
 
 function requireInteger(raw: unknown, where: string, min: number): number {
   if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < min) {
-    fail('field-invalid', `${where} 必须是 ≥${min} 的整数，实际为 ${JSON.stringify(raw)}`);
+    fail('field-invalid', `${where} must be an integer >= ${min}, got ${JSON.stringify(raw)}`);
   }
   return raw;
 }
@@ -435,11 +435,11 @@ export function readLegacyManifestV1(source: Uint8Array | string | null | undefi
       return {
         kind: 'corrupt',
         reason: 'encoding-invalid',
-        detail: `不是合法 UTF-8：${err instanceof Error ? err.message : String(err)}`,
+        detail: `not valid UTF-8: ${err instanceof Error ? err.message : String(err)}`,
       };
     }
   }
-  if (text.trim() === '') return { kind: 'corrupt', reason: 'empty', detail: 'v1 清单为空' };
+  if (text.trim() === '') return { kind: 'corrupt', reason: 'empty', detail: 'v1 manifest is empty' };
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -447,10 +447,10 @@ export function readLegacyManifestV1(source: Uint8Array | string | null | undefi
     return {
       kind: 'corrupt',
       reason: 'not-json',
-      detail: `JSON 解析失败：${err instanceof Error ? err.message : String(err)}`,
+      detail: `JSON parse failed: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
-  if (!isPlainObject(parsed)) return { kind: 'corrupt', reason: 'not-object', detail: 'v1 清单顶层必须是对象' };
+  if (!isPlainObject(parsed)) return { kind: 'corrupt', reason: 'not-object', detail: 'v1 manifest top level must be an object' };
 
   const nested = parsed['manifest'];
   const summary = isPlainObject(nested) ? nested : parsed;
@@ -461,12 +461,12 @@ export function readLegacyManifestV1(source: Uint8Array | string | null | undefi
     return {
       kind: 'corrupt',
       reason: 'version-unsupported',
-      detail: `v1 schemaVersion 必须是 ≥1 的整数，实际为 ${JSON.stringify(schemaVersion)}`,
+      detail: `v1 schemaVersion must be an integer >= 1, got ${JSON.stringify(schemaVersion)}`,
     };
   }
   const sectionIdsRaw = summary['sectionIds'];
   if (!Array.isArray(sectionIdsRaw)) {
-    return { kind: 'corrupt', reason: 'field-invalid', detail: 'v1 sectionIds 必须是数组' };
+    return { kind: 'corrupt', reason: 'field-invalid', detail: 'v1 sectionIds must be an array' };
   }
   const sectionIds: SectionId[] = [];
   for (const item of sectionIdsRaw) {
@@ -474,7 +474,7 @@ export function readLegacyManifestV1(source: Uint8Array | string | null | undefi
       return {
         kind: 'corrupt',
         reason: 'unknown-section',
-        detail: `v1 sectionIds 含未登记的分区：${JSON.stringify(item)}`,
+        detail: `v1 sectionIds has an unregistered section: ${JSON.stringify(item)}`,
       };
     }
     sectionIds.push(item as SectionId);
@@ -608,7 +608,7 @@ export interface TombstoneLimitResult {
  */
 export function enforceTombstoneLimit(tombstones: TombstoneMap, limit: number = TOMBSTONE_SOFT_LIMIT): TombstoneLimitResult {
   if (!Number.isInteger(limit) || limit < 0) {
-    throw new RangeError(`墓碑上限必须是非负整数，实际为 ${String(limit)}`);
+    throw new RangeError(`tombstone limit must be a non-negative integer, got ${String(limit)}`);
   }
   const paths = Object.keys(tombstones);
   if (paths.length <= limit) return { kept: { ...tombstones }, dropped: [], overflow: false };

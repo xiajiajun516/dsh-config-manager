@@ -16,7 +16,7 @@ export const BINARY_HANDLER_ID = 'binary';
 /** 低于文本合并、高于未知兜底：明确是二进制的对象不该落到 unknown-safe 的通用措辞里。 */
 export const BINARY_HANDLER_PRIORITY = 20;
 
-export const BINARY_STRATEGY_IDENTICAL = 'binary: 两侧字节相同，直接采用';
+export const BINARY_STRATEGY_IDENTICAL = 'binary: both sides have the same bytes, adopt as-is';
 
 /** 明确按二进制对待的扩展名（不含 `.json`/`.yaml` 等结构化类型）。 */
 const BINARY_EXTENSIONS: ReadonlySet<string> = new Set([
@@ -150,5 +150,5 @@ export function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 
 /** 诊断用：本该走到 binary 却拿到了未定义内容时的说明（引擎级守卫的断言锚点）。 */
 export function binaryPreconditionHint(path: ObjectPath): string {
-  return `${path} 进入了 binary handler 但缺少 base/local/remote 中的必需项`;
+  return `${path} reached the binary handler without the required base/local/remote entry`;
 }

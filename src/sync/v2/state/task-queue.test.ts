@@ -403,3 +403,93 @@ test('payload 白名单：嵌套结构与非标量一律被拒（数组 / 对象
     );
   }
 });
+
+// ── setPaused（端口 `setPaused` 的队列侧契约） ─────────────
+
+/** 数账本里 `pause` 事件的物理行：用来证明幂等（同值重复不追加第二条）。 */
+async function pauseJournalLines(dir: string): Promise<number> {
+  const text = await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8');
+  return text.split('\n').filter((line) => line.includes('"op":"pause"')).length;
+}
+
+test('setPaused：暂停的 queued 任务不被 claim，重启后仍是暂停态，恢复后立刻可 claim', async () => {
+  const { open, clock } = await makeQueue();
+  const queue = open();
+  const created = await queue.enqueue(taskInput('paused-1', { phase: 'scanning' }));
+
+  await queue.setPaused(created.id, true);
+  assert.equal(await queue.claim(), null, '暂停中的任务不得被 claim');
+
+  const record = await queue.get(created.id);
+  assert.equal(record?.state, 'queued', '暂停不改 state（SyncTask 冻结的六值联合里没有 paused）');
+  assert.equal(typeof record?.pausedAt, 'string', '暂停锚点必须落盘');
+  assert.equal(record?.resumePhase, 'scanning', '暂停前所处阶段 = 恢复目标');
+
+  // 同一目录另开实例 = 进程重启：暂停标记必须还在
+  const reopened = open();
+  assert.equal(await reopened.claim(), null, '重启后仍不得 claim 暂停任务');
+  assert.equal(typeof (await reopened.get(created.id))?.pausedAt, 'string', 'pausedAt 必须跨重启保留');
+
+  clock.now += 1_000;
+  await reopened.setPaused(created.id, false);
+  const resumed = await reopened.claim();
+  assert.equal(resumed?.id, created.id, '恢复后应立刻可被 claim');
+  assert.equal((await reopened.get(created.id))?.pausedAt, undefined, '恢复清掉暂停锚点');
+});
+
+test('setPaused：暂停一个任务不影响同队列其他任务被 claim，恢复后重新参与竞争', async () => {
+  const { open } = await makeQueue();
+  const queue = open();
+  const blocked = await queue.enqueue(taskInput('blocked', { priority: 0 }));
+  const free = await queue.enqueue(taskInput('free', { priority: 1 }));
+
+  await queue.setPaused(blocked.id, true);
+  const claimed = await queue.claim();
+  assert.equal(claimed?.id, free.id, '应跳过暂停任务，取下一个可用（不得因此空转或卡死）');
+
+  await queue.complete(free.id);
+  await queue.setPaused(blocked.id, false);
+  const next = await queue.claim();
+  assert.equal(next?.id, blocked.id, '恢复后按原优先级重新参与竞争');
+});
+
+test('setPaused：非 queued 态（running / 终态）报 task-state，绝不静默成功', async () => {
+  const { open } = await makeQueue();
+  const queue = open();
+  const created = await queue.enqueue(taskInput('state-guard'));
+  assert.equal((await queue.claim())?.id, created.id);
+
+  await assert.rejects(
+    () => queue.setPaused(created.id, true),
+    (err: unknown) => err instanceof TaskQueueError && err.code === 'task-state',
+    'running 上暂停必须报 task-state',
+  );
+
+  await queue.complete(created.id);
+  await assert.rejects(
+    () => queue.setPaused(created.id, false),
+    (err: unknown) => err instanceof TaskQueueError && err.code === 'task-state',
+    '终态上恢复同样报 task-state',
+  );
+
+  await assert.rejects(
+    () => queue.setPaused('missing-task', true),
+    (err: unknown) => err instanceof TaskQueueError && err.code === 'task-not-found',
+  );
+});
+
+test('setPaused：同值重复调用不写第二条账本（幂等）', async () => {
+  const { open, dir } = await makeQueue();
+  const queue = open();
+  const created = await queue.enqueue(taskInput('idem-pause'));
+
+  await queue.setPaused(created.id, true);
+  assert.equal(await pauseJournalLines(dir), 1, '一次真实暂停记一条');
+
+  await queue.setPaused(created.id, true);
+  assert.equal(await pauseJournalLines(dir), 1, '同值重复不得追加 pause 事件');
+
+  await queue.setPaused(created.id, false);
+  await queue.setPaused(created.id, false);
+  assert.equal(await pauseJournalLines(dir), 2, '一次真实恢复记一条，第二次同值不再写');
+});

@@ -184,7 +184,7 @@ test('toml：没有结构化 handler，由 text-3way 接管并在 strategy 里�
   assert.equal(outcome.kind, 'merged');
   if (outcome.kind !== 'merged') return;
   assert.match(outcome.strategy, /toml/);
-  assert.match(outcome.strategy, /降级/);
+  assert.match(outcome.strategy, /degraded/i);
 });
 
 // ─────────────────────────────────────────────────────────────

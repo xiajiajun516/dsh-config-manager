@@ -174,7 +174,7 @@ export interface TaskQueueOptions {
   readonly backoff?: Partial<TaskBackoffPolicy>;
 }
 
-type JournalOp = 'enqueue' | 'merge' | 'claim' | 'complete' | 'fail' | 'cancel' | 'recover';
+type JournalOp = 'enqueue' | 'merge' | 'claim' | 'complete' | 'fail' | 'cancel' | 'recover' | 'pause';
 
 interface JournalEntry {
   readonly seq: number;
@@ -253,6 +253,18 @@ export class PersistentTaskQueue implements TaskQueue {
 
   async cancel(id: string): Promise<void> {
     await this.serial(() => this.cancelLocked(id));
+  }
+
+  /**
+   * 暂停 / 恢复一个**排队中**的任务（端口 `setPaused` 落到这里）。
+   *
+   * 为什么不用 `state: 'paused'`：`SyncTask.state` 是 `contracts.ts` 冻结的六值联合（无 `paused`），
+   * 暂停是「排队中但不许被 claim」的标记，落 `pausedAt` 锚点最省语义 —— 状态仍是 `queued`，
+   * 恢复时清锚点即回到可调度。非 `queued` 态（`running` / 终态）暂停无意义且会与在飞执行打架，
+   * 故显式报 `task-state`，绝不静默成功。
+   */
+  async setPaused(id: string, paused: boolean): Promise<void> {
+    await this.serial(() => this.setPausedLocked(id, paused));
   }
 
   async list(filter?: { state?: SyncTask['state'] }): Promise<SyncTask[]> {
@@ -344,7 +356,9 @@ export class PersistentTaskQueue implements TaskQueue {
   private async claimLocked(): Promise<PersistedSyncTask | null> {
     await this.ensureLoaded();
     const nowMs = this.now();
-    const candidates = [...this.tasks.values()].filter((task) => task.state === 'queued' && isDue(task, nowMs));
+    const candidates = [...this.tasks.values()].filter(
+      (task) => task.state === 'queued' && task.pausedAt === undefined && isDue(task, nowMs),
+    );
     candidates.sort(compareTasks);
     const picked = candidates[0];
     if (picked === undefined) return null;
@@ -417,6 +431,30 @@ export class PersistentTaskQueue implements TaskQueue {
     delete cancelled.claimedAt;
     this.tasks.set(id, cancelled);
     await this.commit('cancel', cancelled);
+  }
+
+  private async setPausedLocked(id: string, paused: boolean): Promise<void> {
+    await this.ensureLoaded();
+    const task = this.mustGet(id);
+    if (task.state !== 'queued') {
+      throw new TaskQueueError('task-state', `cannot pause task ${id} in state ${task.state}`);
+    }
+    // 幂等：同值重复调用不写第二条账本（否则「点两次暂停」会造出两条无变更事件）。
+    const currentlyPaused = task.pausedAt !== undefined;
+    if (currentlyPaused === paused) return;
+
+    const nowIso = toIso(this.now());
+    const next: PersistedSyncTask = { ...task, updatedAt: nowIso };
+    if (paused) {
+      next.pausedAt = nowIso;
+      // 暂停前的阶段是恢复目标；没有 phase 的旧记录不凭空编一个（缺省即不写）。
+      if (task.phase !== undefined) next.resumePhase = task.phase;
+    } else {
+      delete next.pausedAt;
+      // `resumePhase` 是锚点不是标记：保留，记录「从哪一阶段续跑」，供后续失败判定追溯。
+    }
+    this.tasks.set(id, next);
+    await this.commit('pause', next);
   }
 
   private async recoverLocked(): Promise<void> {

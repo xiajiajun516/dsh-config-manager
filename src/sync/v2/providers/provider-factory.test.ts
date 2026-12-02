@@ -106,8 +106,8 @@ test('R-06 降级路径：缺 conditional-write 时切单写者 + 版本复核�
   assert.equal(strategy.kind, 'degraded');
   if (strategy.kind !== 'degraded') return;
   assert.equal(strategy.mode, DEGRADED_WRITE_MODE);
-  assert.match(strategy.notice, /并发/u, '提示必须明说并发保护的真实边界');
-  assert.match(strategy.notice, /事后/u, '必须承认只能事后发现，不能自称阻止覆盖');
+  assert.match(strategy.notice, /concurrent/iu, '提示必须明说并发保护的真实边界');
+  assert.match(strategy.notice, /afterwards/u, '必须承认只能事后发现，不能自称阻止覆盖');
 
   const webdav = createProvider({ kind: 'webdav', baseUrl: 'https://dav.example.com/dsh/' });
   assert.equal(resolveMirrorWriteStrategy(webdav.capabilities).kind, 'conditional');

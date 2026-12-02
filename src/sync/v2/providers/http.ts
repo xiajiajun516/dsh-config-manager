@@ -83,7 +83,7 @@ function toTransportError(err: unknown, url: string, signal?: AbortSignal): Sync
   if (err instanceof SyncTransportError) return err;
   const text = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   if (signal?.aborted === true) {
-    return new SyncTransportError(`provider 请求被取消：${url}`, {
+    return new SyncTransportError(`provider request cancelled: ${url}`, {
       kind: 'timeout',
       retryable: false,
       code: PROVIDER_ABORTED_CODE,
@@ -91,7 +91,7 @@ function toTransportError(err: unknown, url: string, signal?: AbortSignal): Sync
     });
   }
   const classified = classifyNetworkErrorText(text);
-  return new SyncTransportError(`provider 请求失败：${url} —— ${text}`, {
+  return new SyncTransportError(`provider request failed: ${url} —— ${text}`, {
     kind: classified.kind,
     retryable: classified.retryable,
     cause: err,
@@ -130,7 +130,7 @@ export const defaultProviderHttp: ProviderHttpFn = async (req) => {
     const location = headerValue(flat, 'location');
     if (isRedirectStatus(res.status) && location !== undefined) {
       if (hop === MAX_REDIRECTS) {
-        throw new SyncTransportError(`provider 请求重定向超过 ${MAX_REDIRECTS} 跳：${req.url}`, {
+        throw new SyncTransportError(`provider request exceeded ${MAX_REDIRECTS} redirects: ${req.url}`, {
           kind: 'protocol',
           retryable: false,
           status: res.status,
@@ -157,7 +157,7 @@ export const defaultProviderHttp: ProviderHttpFn = async (req) => {
   }
 
   // 循环体里必定 return 或 throw，这里只是让类型收窄成立。
-  throw new SyncTransportError(`provider 请求未完成：${req.url}`, {
+  throw new SyncTransportError(`provider request incomplete: ${req.url}`, {
     kind: 'unknown',
     retryable: false,
   });
@@ -176,7 +176,7 @@ export function httpFailure(
 ): SyncTransportError {
   const classified = classifyHttpStatus(res.status);
   return new SyncTransportError(
-    `provider ${providerId} ${what} 失败：HTTP ${res.status}`,
+    `provider ${providerId} ${what} failed: HTTP ${res.status}`,
     { kind: classified.kind, retryable: classified.retryable, status: res.status },
   );
 }

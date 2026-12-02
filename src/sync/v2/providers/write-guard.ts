@@ -37,8 +37,8 @@ export const DEGRADED_WRITE_MODE = 'single-writer-recheck';
 
 /** 降级提示文案：必须承认「不能防止并发写」，只承诺「事后能发现」。 */
 export const DEGRADED_WRITE_NOTICE =
-  '该通道没有对象级条件写，已降级为「单写者 + 写后复核」：写入前会核对远端内容，写入后会再读一次比对；'
-  + '并发写只能在事后被发现，无法保证不覆盖。请确保同一时间只有一个同步端写这个通道。';
+  'This channel has no object-level conditional write; degraded to single writer + post-write verification: the remote is checked before the write and re-read afterwards. '
+  + 'Concurrent writes are only detected afterwards and overwriting cannot be prevented. Keep exactly one sync client writing this channel at a time.';
 
 /** 条件写的落地策略。 */
 export type MirrorWriteStrategy =
@@ -111,7 +111,7 @@ async function assertExpectedCurrent(
       throw providerConflict(
         provider.id,
         key,
-        `期望远端不存在（本地视为新建），实际已存在 ${hashBytes(current.bytes)}`,
+        `expected the remote object to be absent (treated as a create), but it exists ${hashBytes(current.bytes)}`,
       );
     }
     return;
@@ -120,12 +120,12 @@ async function assertExpectedCurrent(
     throw providerConflict(
       provider.id,
       key,
-      `期望远端内容 ${expected.hash}，实际对象不存在`,
+      `expected remote content ${expected.hash}, but the object is gone`,
     );
   }
   const actual = hashBytes(current.bytes);
   if (actual !== expected.hash) {
-    throw providerConflict(provider.id, key, `期望远端内容 ${expected.hash}，实际 ${actual}`);
+    throw providerConflict(provider.id, key, `expected remote content ${expected.hash}, found ${actual}`);
   }
 }
 
@@ -149,7 +149,7 @@ async function recheckAfterWrite(
 ): Promise<void> {
   const after = await readCurrent(provider, key);
   if (after.kind === 'missing') {
-    throw providerConflict(provider.id, key, '写入后复核发现对象不存在（可能被并发删除）');
+    throw providerConflict(provider.id, key, 'post-write verification found no object (possibly deleted concurrently)');
   }
   const expectedHash = hashBytes(body);
   const actualHash = hashBytes(after.bytes);
@@ -157,7 +157,7 @@ async function recheckAfterWrite(
     throw providerConflict(
       provider.id,
       key,
-      `写入后复核发现内容被并发改写：期望 ${expectedHash}，实际 ${actualHash}`,
+      `post-write verification found the content changed concurrently: expected ${expectedHash}, found ${actualHash}`,
     );
   }
 }
@@ -200,7 +200,7 @@ export async function writeGuarded(
       ref,
       guard: 'recheck',
       degraded: true,
-      notice: `${DEGRADED_WRITE_NOTICE}（本次原因：通道未返回版本令牌，无法执行条件写）`,
+      notice: `${DEGRADED_WRITE_NOTICE} (reason: the channel returned no version token, so a conditional write is impossible)`,
     };
   }
 
@@ -242,13 +242,13 @@ export async function removeGuarded(
   }
   const after = await readCurrent(provider, key);
   if (after.kind === 'present') {
-    throw providerConflict(provider.id, key, '删除后复核发现对象仍然存在（可能被并发重建）');
+    throw providerConflict(provider.id, key, 'post-delete verification found the object still present (possibly recreated concurrently)');
   }
   return {
     guard: 'recheck',
     degraded: true,
     notice:
-      '该通道没有对象级条件删，已降级为「删前核对 + 删后确认」：并发重建只能在事后被发现。',
+      'This channel has no object-level conditional delete; degraded to check before + confirm after: a concurrent recreate is only detected afterwards.',
   };
 }
 

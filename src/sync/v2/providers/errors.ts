@@ -59,9 +59,9 @@ export function unsupportedCapability(
   capability: ProviderCapability,
   detail = '',
 ): SyncTransportError {
-  const tail = detail === '' ? '' : `（${detail}）`;
+  const tail = detail === '' ? '' : ` (${detail})`;
   return new SyncTransportError(
-    `provider ${providerId} 未声明能力 ${capability}${tail}`,
+    `provider ${providerId} lacks capability ${capability}${tail}`,
     { kind: 'protocol', retryable: false, code: PROVIDER_UNSUPPORTED_CODE },
   );
 }
@@ -74,7 +74,7 @@ export function isUnsupportedCapability(err: unknown): boolean {
 /** 对象索引确认不存在。 */
 export function objectListMissing(providerId: string, prefix: string): SyncTransportError {
   return new SyncTransportError(
-    `provider ${providerId} 的对象索引不存在：${prefix === '' ? '<root>' : prefix}`,
+    `provider ${providerId}  object index missing: ${prefix === '' ? '<root>' : prefix}`,
     { kind: 'notfound', retryable: false, code: OBJECT_LIST_MISSING_CODE },
   );
 }
@@ -86,7 +86,7 @@ export function objectListCorrupt(
   detail: string,
 ): SyncTransportError {
   return new SyncTransportError(
-    `provider ${providerId} 的对象索引损坏：${prefix === '' ? '<root>' : prefix} —— ${detail}`,
+    `provider ${providerId}  object index corrupt: ${prefix === '' ? '<root>' : prefix} —— ${detail}`,
     { kind: 'conflict', retryable: false, code: OBJECT_LIST_CORRUPT_CODE },
   );
 }
@@ -112,7 +112,7 @@ export function providerConflict(
   key: string,
   detail: string,
 ): SyncTransportError {
-  return new SyncTransportError(`provider ${providerId} 条件写冲突：${key} —— ${detail}`, {
+  return new SyncTransportError(`provider ${providerId}  conditional write conflict: ${key} —— ${detail}`, {
     kind: 'conflict',
     retryable: false,
     code: PROVIDER_CONFLICT_CODE,
@@ -123,7 +123,7 @@ export function providerConflict(
 /** 构造「通道无对象级版本，条件操作无法执行」错误。 */
 export function versionUnavailable(providerId: string, key: string): SyncTransportError {
   return new SyncTransportError(
-    `provider ${providerId} 没有对象级版本，无法对 ${key} 执行条件操作`,
+    `provider ${providerId} no object-level version: cannot run a conditional operation on ${key}`,
     { kind: 'protocol', retryable: false, code: PROVIDER_VERSION_UNAVAILABLE_CODE },
   );
 }
@@ -136,7 +136,7 @@ export function integrityMismatch(
   actual: string,
 ): SyncTransportError {
   return new SyncTransportError(
-    `provider ${providerId} 端到端复核不一致：${key} 期望 ${expected} 实际 ${actual}`,
+    `provider ${providerId} end-to-end verify mismatch: ${key} expected ${expected} actual ${actual}`,
     { kind: 'conflict', retryable: false, code: INTEGRITY_MISMATCH_CODE },
   );
 }

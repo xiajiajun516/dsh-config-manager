@@ -91,7 +91,7 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
     super(CAPABILITIES, { ...options, id: options.id ?? `gist:${options.gistId}` });
     const gistId = options.gistId.trim();
     if (!GIST_ID_RE.test(gistId)) {
-      throw new SyncTransportError(`gist id 不合法：${gistId}`, {
+      throw new SyncTransportError(`invalid gist id: ${gistId}`, {
         kind: 'config',
         retryable: false,
         code: 'gist-id-invalid',
@@ -105,7 +105,7 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
       .replace(/^\/+/, '')
       .replace(/\/+$/, '');
     if (this.filePrefix === '') {
-      throw new SyncTransportError('gist 文件名前缀不能为空', {
+      throw new SyncTransportError('gist file name prefix must not be empty', {
         kind: 'config',
         retryable: false,
         code: 'gist-prefix-invalid',
@@ -117,7 +117,7 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
   async connect(): Promise<void> {
     const token = await this.credentials.getToken();
     if (token.trim() === '') {
-      throw new SyncTransportError('gist 凭据缺失：token 为空', {
+      throw new SyncTransportError('gist credential missing: token is empty', {
         kind: 'auth',
         retryable: false,
       });
@@ -130,33 +130,33 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
     try {
       const res = await this.req('GET', this.gistUrl(), { headers: this.authHeaders() });
       if (isSuccessStatus(res.status)) {
-        return { ok: true, message: `Gist 可用：${this.gistId}`, capabilities: this.capabilities };
+        return { ok: true, message: `Gist reachable: ${this.gistId}`, capabilities: this.capabilities };
       }
       if (res.status === 401) {
         return {
           ok: false,
-          message: 'Gist 认证失败（401）',
-          hint: '检查 GitHub token 是否有效、是否已过期',
+          message: 'Gist auth failed (401)',
+          hint: 'check that the GitHub token is valid and not expired',
           capabilities: this.capabilities,
         };
       }
       if (isDefiniteMissingStatus(res.status)) {
         return {
           ok: false,
-          message: `Gist 不存在：${this.gistId}`,
-          hint: '确认 gist id 正确，且 token 属于能看见该 gist 的账号',
+          message: `Gist not found: ${this.gistId}`,
+          hint: 'check the gist id and that the token can see this gist',
           capabilities: this.capabilities,
         };
       }
       return {
         ok: false,
-        message: `Gist 自检失败：HTTP ${res.status}`,
+        message: `Gist self-check failed: HTTP ${res.status}`,
         capabilities: this.capabilities,
       };
     } catch (err) {
       return {
         ok: false,
-        message: `Gist 自检失败：${describeError(err)}`,
+        message: `Gist self-check failed: ${describeError(err)}`,
         capabilities: this.capabilities,
       };
     }
@@ -166,7 +166,7 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
   async listDetailed(prefix: string): Promise<ObjectListOutcome> {
     const res = await this.req('GET', this.gistUrl(), { headers: this.authHeaders() });
     if (isDefiniteMissingStatus(res.status)) return { kind: 'missing' };
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, '读取 gist 元数据', res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, 'read gist metadata', res);
 
     const parsed = parseGistPayload(decodeText(res.body));
     if (!parsed.ok) return { kind: 'corrupt', reason: parsed.reason, detail: parsed.detail };
@@ -207,7 +207,7 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
     try {
       return fromBase64(text);
     } catch (err) {
-      throw new SyncTransportError(`gist 文件内容不是合法 base64：${fileName}`, {
+      throw new SyncTransportError(`gist file content is not valid base64: ${fileName}`, {
         kind: 'protocol',
         retryable: false,
         cause: err,
@@ -235,13 +235,13 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
       ),
     });
     if (isDefiniteMissingStatus(res.status)) {
-      throw new SyncTransportError(`gist 不存在，无法写入：${this.gistId}`, {
+      throw new SyncTransportError(`gist not found, cannot write: ${this.gistId}`, {
         kind: 'notfound',
         retryable: false,
         status: res.status,
       });
     }
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `写入 ${key}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `write ${key}`, res);
     return { key, size: body.byteLength };
   }
 
@@ -253,7 +253,7 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
    */
   async remove(key: string, opts?: { ifMatch?: string }): Promise<void> {
     if (opts?.ifMatch !== undefined) {
-      throw unsupportedCapability(this.id, 'conditional-write', 'gist 的删除无法表达版本前置条件');
+      throw unsupportedCapability(this.id, 'conditional-write', 'gist delete cannot express a version precondition');
     }
     const fileName = this.toFileName(key);
     const res = await this.req('PATCH', this.gistUrl(), {
@@ -261,7 +261,7 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
       body: encodeText(JSON.stringify({ files: { [fileName]: null } })),
     });
     if (isDefiniteMissingStatus(res.status)) return;
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `删除 ${key}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `delete ${key}`, res);
   }
 
   /** 无对象级版本：如实返回 undefined（不拿 gist 的 updated_at 冒充）。 */
@@ -306,7 +306,7 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
   > {
     const res = await this.req('GET', this.gistUrl(), { headers: this.authHeaders() });
     if (isDefiniteMissingStatus(res.status)) return { kind: 'missing' };
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, '读取 gist 元数据', res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, 'read gist metadata', res);
     const parsed = parseGistPayload(decodeText(res.body));
     if (!parsed.ok) return { kind: 'corrupt', reason: parsed.reason, detail: parsed.detail };
     return { kind: 'ok', files: parsed.files };
@@ -317,7 +317,7 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
     if (entry.truncated !== true && typeof entry.content === 'string') return entry.content;
     const rawUrl = typeof entry.raw_url === 'string' && entry.raw_url !== '' ? entry.raw_url : '';
     if (rawUrl === '') {
-      throw new SyncTransportError(`gist 文件被截断且缺少 raw_url：${fileName}`, {
+      throw new SyncTransportError(`gist file is truncated and raw_url is missing: ${fileName}`, {
         kind: 'protocol',
         retryable: false,
       });
@@ -327,7 +327,7 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
       headers: {},
     });
     if (isDefiniteMissingStatus(res.status)) throw objectMissing(this.id, fileName);
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `下载 raw 内容 ${fileName}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `download raw content ${fileName}`, res);
     return decodeText(res.body);
   }
 
@@ -346,7 +346,7 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
       return decodeURIComponent(rest);
     } catch {
       // 文件名损坏：当作 corrupt 处理，不静默丢对象。
-      throw objectListCorrupt(this.id, fileName, '文件名百分号编码无法解码');
+      throw objectListCorrupt(this.id, fileName, 'file name percent-encoding cannot be decoded');
     }
   }
 }
@@ -368,14 +368,14 @@ function parseGistPayload(
     };
   }
   if (typeof parsed !== 'object' || parsed === null) {
-    return { ok: false, reason: 'payload-not-object', detail: 'gist 载荷不是 JSON 对象' };
+    return { ok: false, reason: 'payload-not-object', detail: 'gist payload is not a JSON object' };
   }
   const files = (parsed as { files?: unknown }).files;
   if (typeof files !== 'object' || files === null || Array.isArray(files)) {
     return {
       ok: false,
       reason: 'files-missing',
-      detail: 'gist 载荷缺少 files 对象',
+      detail: 'gist payload has no files object',
     };
   }
   const out: Record<string, GistFileEntry> = {};
@@ -384,7 +384,7 @@ function parseGistPayload(
       return {
         ok: false,
         reason: 'file-entry-invalid',
-        detail: `files["${name}"] 不是对象`,
+        detail: `files["${name}"] is not an object`,
       };
     }
     out[name] = value as GistFileEntry;
@@ -394,7 +394,7 @@ function parseGistPayload(
 
 /** 对象不存在。 */
 function objectMissing(providerId: string, key: string): SyncTransportError {
-  return new SyncTransportError(`provider ${providerId} 对象不存在：${key}`, {
+  return new SyncTransportError(`provider ${providerId}  object not found: ${key}`, {
     kind: 'notfound',
     retryable: false,
   });
@@ -402,6 +402,6 @@ function objectMissing(providerId: string, key: string): SyncTransportError {
 
 /** 错误文案归一。 */
 function describeError(err: unknown): string {
-  if (isSyncTransportError(err)) return `${err.message}（${err.kind}）`;
+  if (isSyncTransportError(err)) return `${err.message} (${err.kind})`;
   return err instanceof Error ? err.message : String(err);
 }

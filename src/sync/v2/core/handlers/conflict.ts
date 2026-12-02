@@ -96,7 +96,7 @@ export function descriptorContent(
 export function buildConflictBundle(path: ObjectPath, conflicts: ConflictDetail[]): MergeConflictBundle {
   const first = conflicts[0];
   if (first === undefined) {
-    throw new Error(`buildConflictBundle: ${path} 没有冲突却要求构造 bundle`);
+    throw new Error(`buildConflictBundle: ${path} has no conflict yet a bundle was requested`);
   }
   return { reason: first.reason, path, conflicts };
 }

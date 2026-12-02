@@ -102,7 +102,7 @@ export class GitHubRestProvider extends BaseHttpProvider implements SyncProvider
     this.owner = options.owner.trim();
     this.repo = options.repo.trim();
     if (this.owner === '' || this.repo === '') {
-      throw new SyncTransportError('GitHub 仓库配置不合法：owner / repo 不能为空', {
+      throw new SyncTransportError('invalid GitHub repo config: owner / repo must not be empty', {
         kind: 'config',
         retryable: false,
         code: 'github-repo-invalid',
@@ -124,7 +124,7 @@ export class GitHubRestProvider extends BaseHttpProvider implements SyncProvider
   async connect(): Promise<void> {
     const token = await this.credentials.getToken();
     if (token.trim() === '') {
-      throw new SyncTransportError('GitHub 凭据缺失：token 为空', {
+      throw new SyncTransportError('GitHub credential missing: token is empty', {
         kind: 'auth',
         retryable: false,
       });
@@ -139,35 +139,35 @@ export class GitHubRestProvider extends BaseHttpProvider implements SyncProvider
       if (isSuccessStatus(res.status)) {
         return {
           ok: true,
-          message: `GitHub 仓库可用：${this.owner}/${this.repo}`,
+          message: `GitHub repo usable: ${this.owner}/${this.repo}`,
           capabilities: this.capabilities,
         };
       }
       if (res.status === 401) {
         return {
           ok: false,
-          message: 'GitHub 认证失败（401）',
-          hint: '检查 token 是否有效、是否已过期',
+          message: 'GitHub auth failed (401)',
+          hint: 'check that the token is valid and not expired',
           capabilities: this.capabilities,
         };
       }
       if (isDefiniteMissingStatus(res.status)) {
         return {
           ok: false,
-          message: `GitHub 仓库不存在或无权访问：${this.owner}/${this.repo}`,
-          hint: '确认仓库名，并给 token 授予 repo（或 public_repo）范围',
+          message: `GitHub repo missing or not accessible: ${this.owner}/${this.repo}`,
+          hint: 'check the repo name and grant the token repo (or public_repo) scope',
           capabilities: this.capabilities,
         };
       }
       return {
         ok: false,
-        message: `GitHub 自检失败：HTTP ${res.status}`,
+        message: `GitHub self-check failed: HTTP ${res.status}`,
         capabilities: this.capabilities,
       };
     } catch (err) {
       return {
         ok: false,
-        message: `GitHub 自检失败：${describeError(err)}`,
+        message: `GitHub self-check failed: ${describeError(err)}`,
         capabilities: this.capabilities,
       };
     }
@@ -184,7 +184,7 @@ export class GitHubRestProvider extends BaseHttpProvider implements SyncProvider
     const dirPath = this.dirPathOf(prefix);
     const res = await this.req('GET', this.contentsUrl(dirPath), { headers: this.authHeaders() });
     if (isDefiniteMissingStatus(res.status)) return { kind: 'missing' };
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `列目录 ${prefix}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `list ${prefix}`, res);
 
     let parsed: unknown;
     try {
@@ -201,19 +201,19 @@ export class GitHubRestProvider extends BaseHttpProvider implements SyncProvider
       return {
         kind: 'corrupt',
         reason: 'prefix-is-not-directory',
-        detail: `路径 ${dirPath} 返回的不是目录列表`,
+        detail: `path ${dirPath} did not return a directory listing`,
       };
     }
 
     const objects: RemoteObjectRef[] = [];
     for (const raw of parsed) {
       if (typeof raw !== 'object' || raw === null) {
-        return { kind: 'corrupt', reason: 'entry-invalid', detail: '目录条目不是对象' };
+        return { kind: 'corrupt', reason: 'entry-invalid', detail: 'directory entry is not an object' };
       }
       const entry = raw as ContentsEntry;
       if (entry.type !== 'file') continue;
       if (typeof entry.path !== 'string') {
-        return { kind: 'corrupt', reason: 'entry-path-missing', detail: '目录条目缺少 path' };
+        return { kind: 'corrupt', reason: 'entry-path-missing', detail: 'directory entry has no path' };
       }
       const key = this.toLogicalKey(entry.path);
       if (key === undefined) continue;
@@ -239,7 +239,7 @@ export class GitHubRestProvider extends BaseHttpProvider implements SyncProvider
       headers: { ...this.authHeaders(), Accept: 'application/vnd.github.raw' },
     });
     if (isDefiniteMissingStatus(res.status)) throw objectMissing(this.id, ref.key);
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `读取 ${ref.key}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `read ${ref.key}`, res);
     return res.body;
   }
 
@@ -268,9 +268,9 @@ export class GitHubRestProvider extends BaseHttpProvider implements SyncProvider
       body: encodeText(JSON.stringify(payload)),
     });
     if (res.status === 409 || res.status === 422 || res.status === 412) {
-      throw providerConflict(this.id, key, `条件写失败（HTTP ${res.status}）：sha 不匹配或文件已存在`);
+      throw providerConflict(this.id, key, `conditional write failed (HTTP ${res.status}): sha mismatch or file already exists`);
     }
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `写入 ${key}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `write ${key}`, res);
 
     const ref: RemoteObjectRef = { key, size: body.byteLength };
     const sha = parseWriteSha(decodeJson(res.body));
@@ -288,7 +288,7 @@ export class GitHubRestProvider extends BaseHttpProvider implements SyncProvider
       sha = current.sha;
     }
     if (sha === undefined) {
-      throw providerConflict(this.id, key, '无法取得文件 sha，拒绝无条件删除');
+      throw providerConflict(this.id, key, 'cannot obtain the file sha; refusing an unconditional delete');
     }
     const payload: Record<string, unknown> = {
       message: `${this.commitMessage}: delete ${key}`,
@@ -300,10 +300,10 @@ export class GitHubRestProvider extends BaseHttpProvider implements SyncProvider
       body: encodeText(JSON.stringify(payload)),
     });
     if (res.status === 409 || res.status === 422 || res.status === 412) {
-      throw providerConflict(this.id, key, `条件删失败（HTTP ${res.status}）：sha 不匹配`);
+      throw providerConflict(this.id, key, `conditional delete failed (HTTP ${res.status}): sha mismatch`);
     }
     if (isDefiniteMissingStatus(res.status)) return;
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `删除 ${key}`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `delete ${key}`, res);
   }
 
   /** 版本 = blob sha。 */
@@ -329,7 +329,7 @@ export class GitHubRestProvider extends BaseHttpProvider implements SyncProvider
   private async readMeta(path: string): Promise<ContentsEntry | undefined> {
     const res = await this.req('GET', this.contentsUrl(path), { headers: this.authHeaders() });
     if (isDefiniteMissingStatus(res.status)) return undefined;
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `读取 ${path} 元数据`, res);
+    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `read metadata of ${path}`, res);
     const parsed = decodeJson(res.body);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined;
     return parsed as ContentsEntry;
@@ -401,7 +401,7 @@ function parseWriteSha(parsed: unknown): string | undefined {
 
 /** 对象不存在。 */
 function objectMissing(providerId: string, key: string): SyncTransportError {
-  return new SyncTransportError(`provider ${providerId} 对象不存在：${key}`, {
+  return new SyncTransportError(`provider ${providerId}  object not found: ${key}`, {
     kind: 'notfound',
     retryable: false,
   });
@@ -409,7 +409,7 @@ function objectMissing(providerId: string, key: string): SyncTransportError {
 
 /** 错误文案归一。 */
 function describeError(err: unknown): string {
-  if (isSyncTransportError(err)) return `${err.message}（${err.kind}）`;
+  if (isSyncTransportError(err)) return `${err.message} (${err.kind})`;
   return err instanceof Error ? err.message : String(err);
 }
 

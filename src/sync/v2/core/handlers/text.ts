@@ -92,7 +92,7 @@ function mapReason(conflict: TextMergeConflict | undefined, kind: 'text' | 'json
       return { reason: 'both-modified-same-region', code: 'too-large' };
     default: {
       const exhaustive: never = conflict.reason;
-      throw new Error(`未知的 v1 冲突原因：${String(exhaustive)}`);
+      throw new Error(`unknown v1 conflict reason: ${String(exhaustive)}`);
     }
   }
 }
@@ -195,7 +195,7 @@ export function createTextHandler(): MergeHandler {
             },
           ];
       const first = conflicts[0];
-      if (first === undefined) throw new Error(`text-3way: ${path} 合并失败却没有冲突记录`);
+      if (first === undefined) throw new Error(`text-3way: ${path} failed to merge yet no conflict was recorded`);
       return { kind: 'conflict', reason: first.reason, detail: buildConflictBundle(path, conflicts) };
     },
   };
@@ -206,16 +206,16 @@ function resolveStrategy(path: ObjectPath, kind: 'text' | 'json' | 'binary' | 't
   if (isTomlPath(path)) return TOML_DEGRADED_STRATEGY;
   switch (kind) {
     case 'json':
-      return 'text-3way: json-normalized（结构化合并后重新序列化，键序保留）';
+      return 'text-3way: json-normalized (re-serialized after structural merge, key order kept)';
     case 'text':
-      return 'text-3way: 行级三方合并';
+      return 'text-3way: line-level three-way merge';
     case 'binary':
     case 'too-large':
       // 这两种 kind 不会走到 ok:true；保留分支只为穷尽。
-      return `text-3way: ${kind}（不应出现）`;
+      return `text-3way: ${kind} (should not happen)`;
     default: {
       const exhaustive: never = kind;
-      throw new Error(`未知的合并种类：${String(exhaustive)}`);
+      throw new Error(`unknown merge kind: ${String(exhaustive)}`);
     }
   }
 }

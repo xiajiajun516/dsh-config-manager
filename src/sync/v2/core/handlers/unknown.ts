@@ -16,7 +16,7 @@ export const UNKNOWN_HANDLER_ID = 'unknown-safe';
 /** 最低优先级：链上最后一个兜底。 */
 export const UNKNOWN_HANDLER_PRIORITY = 0;
 
-export const UNKNOWN_STRATEGY_IDENTICAL = 'unknown-safe: 两侧字节相同，直接采用';
+export const UNKNOWN_STRATEGY_IDENTICAL = 'unknown-safe: both sides have the same bytes, adopt as-is';
 export const UNKNOWN_CONFLICT_CODE = 'unknown-type';
 
 export function createUnknownHandler(): MergeHandler {
