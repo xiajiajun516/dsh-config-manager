@@ -24,7 +24,7 @@ export const PHASE_VIOLATION_NAME = 'SyncPhaseViolation';
 /** 非法转移即抛。消息里带上 from/to，便于直接定位是哪一步调用越权。 */
 export function assertLegalTransition(from: SyncPhase, to: SyncPhase): void {
   if (isLegalTransition(from, to)) return;
-  const error = new Error(`非法状态转移：${from} → ${to}`);
+  const error = new Error(`illegal phase transition: ${from} -> ${to}`);
   error.name = PHASE_VIOLATION_NAME;
   throw error;
 }

@@ -67,7 +67,7 @@ test('触发源 3/7 startup：一次进程只消费一次', () => {
   clock.set(60_000);
   const again = controller.notify('startup');
   assert.equal(again.action, 'drop');
-  assert.match(again.reason, /已消费过/);
+  assert.match(again.reason, /already consumed/);
 });
 
 test('触发源 4/7 local-change：走防抖窗口，不逐字符推送', () => {
@@ -110,12 +110,12 @@ test('自动同步关闭/暂停时，自动触发一律 drop，manual 仍可放�
   const { controller } = makeController({ enabled: false });
   const dropped = controller.notify('local-change');
   assert.equal(dropped.action, 'drop');
-  assert.match(dropped.reason, /已关闭/);
+  assert.match(dropped.reason, /disabled/);
   assert.equal(controller.notify('manual').action, 'run');
 
   const paused = makeController({ paused: true });
   assert.equal(paused.controller.notify('remote-change').action, 'drop');
-  assert.match(paused.controller.tick().reason, /已暂停/);
+  assert.match(paused.controller.tick().reason, /paused/);
 });
 
 test('最小间隔从上一轮开始计：太快的补跑被推迟而不是丢弃', () => {
@@ -127,7 +127,7 @@ test('最小间隔从上一轮开始计：太快的补跑被推迟而不是丢�
   const decision = controller.notify('network-recovery');
   assert.equal(decision.action, 'defer');
   assert.equal(decision.runAt, 15_000);
-  assert.match(decision.reason, /最小间隔/);
+  assert.match(decision.reason, /min-interval/);
 
   clock.set(15_000);
   assert.equal(controller.tick().action, 'run');
@@ -159,7 +159,7 @@ test('已有排定中的触发时，tick 不另起定时轮次（同一时刻只
   clock.set(200);
   const decision = controller.tick();
   assert.equal(decision.action, 'drop');
-  assert.match(decision.reason, /排定中的触发/);
+  assert.match(decision.reason, /scheduled trigger pending/);
 });
 
 test('暂停期间到点的排队项被 drop 并清空，不残留', () => {
@@ -170,7 +170,7 @@ test('暂停期间到点的排队项被 drop 并清空，不残留', () => {
 
   const decision = controller.tick();
   assert.equal(decision.action, 'drop');
-  assert.match(decision.reason, /已暂停/);
+  assert.match(decision.reason, /paused/);
   assert.equal(controller.snapshot().pendingAt, null);
 });
 
@@ -179,7 +179,7 @@ test('定时轮次可关闭（timerIntervalMs <= 0 时只响应事件）', () =>
   clock.set(10_000_000);
   const decision = controller.tick();
   assert.equal(decision.action, 'drop');
-  assert.match(decision.reason, /定时轮次已关闭/);
+  assert.match(decision.reason, /timer disabled/);
 });
 
 test('endRun 重置定时排程，不会因为上一轮耗时而立刻再跑', () => {

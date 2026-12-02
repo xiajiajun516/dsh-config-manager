@@ -227,7 +227,7 @@ export function createSyncGroup(options: SyncGroupOptions): SyncGroup {
     for (const item of input.plan) {
       const key = planItemKey(item);
       if (seen.has(key)) {
-        diagnostics.push(`忽略重复执行单元：${key}`);
+        diagnostics.push(`duplicate execution unit ignored: ${key}`);
         continue;
       }
       seen.add(key);
@@ -251,13 +251,13 @@ export function createSyncGroup(options: SyncGroupOptions): SyncGroup {
             skipReason: 'cancelled',
           });
         }
-        diagnostics.push(`取消：剩余 ${queue.length - index} 个执行单元未执行`);
+        diagnostics.push(`cancelled: ${queue.length - index} execution units not run`);
         break;
       }
 
       const provider = providers.get(item.providerId);
       if (provider === undefined) {
-        const failure = classifyError({ kind: 'unsupported', message: `provider ${item.providerId} 未配置` });
+        const failure = classifyError({ kind: 'unsupported', message: `provider ${item.providerId} not configured` });
         outcomes.push({
           sectionId: item.sectionId,
           providerId: item.providerId,
@@ -272,7 +272,7 @@ export function createSyncGroup(options: SyncGroupOptions): SyncGroup {
       if (missing.length > 0) {
         const failure = classifyError({
           kind: 'unsupported',
-          message: `provider ${item.providerId} 缺少能力：${missing.join(',')}`,
+          message: `provider ${item.providerId} missing capability: ${missing.join(',')}`,
         });
         outcomes.push({
           sectionId: item.sectionId,
@@ -352,7 +352,7 @@ export function createSyncGroup(options: SyncGroupOptions): SyncGroup {
         try {
           await options.retrySink.enqueue(retry.task);
         } catch (error) {
-          diagnostics.push(`重试任务入队失败：${classifyError(error).message}`);
+          diagnostics.push(`retry task enqueue failed: ${classifyError(error).message}`);
         }
       }
     }

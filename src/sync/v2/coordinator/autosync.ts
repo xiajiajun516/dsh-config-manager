@@ -108,14 +108,14 @@ export function createAutosyncController(
     return {
       action: 'defer',
       source,
-      reason: `${reason}（最小间隔 ${config.minIntervalMs}ms，推迟到 ${new Date(target).toISOString()}）`,
+      reason: `${reason} (min-interval ${config.minIntervalMs}ms, deferred to ${new Date(target).toISOString()})`,
       runAt: target,
     };
   }
 
   function guardAuto(source: TriggerSource): TriggerDecision | null {
-    if (!config.enabled) return { action: 'drop', source, reason: '自动同步已关闭' };
-    if (config.paused) return { action: 'drop', source, reason: '自动同步已暂停（冲突未决或用户手动暂停）' };
+    if (!config.enabled) return { action: 'drop', source, reason: 'autosync disabled' };
+    if (config.paused) return { action: 'drop', source, reason: 'autosync paused (unresolved conflict or manual pause)' };
     return null;
   }
 
@@ -126,23 +126,23 @@ export function createAutosyncController(
       if (running) {
         pendingAt = t;
         pendingSource = source;
-        return { action: 'defer', source, reason: 'manual: 当前运行未结束，已排队', runAt: t };
+        return { action: 'defer', source, reason: 'manual: run in progress, queued', runAt: t };
       }
-      return { action: 'run', source, reason: 'manual: 用户显式触发，绕过开关/暂停/防抖/最小间隔' };
+      return { action: 'run', source, reason: 'manual: explicit trigger bypasses enable/pause/debounce/min-interval' };
     }
 
     const blocked = guardAuto(source);
     if (blocked !== null) return blocked;
 
     if (source === 'startup') {
-      if (startupConsumed) return { action: 'drop', source, reason: 'startup: 本次进程已消费过' };
+      if (startupConsumed) return { action: 'drop', source, reason: 'startup: already consumed in this process' };
       startupConsumed = true;
       if (running) {
         pendingAt = t;
         pendingSource = source;
-        return { action: 'defer', source, reason: 'startup: 当前运行未结束，已排队', runAt: t };
+        return { action: 'defer', source, reason: 'startup: run in progress, queued', runAt: t };
       }
-      return { action: 'run', source, reason: 'startup: 启动触发一次' };
+      return { action: 'run', source, reason: 'startup: triggered once on startup' };
     }
 
     if (running) {
@@ -150,13 +150,13 @@ export function createAutosyncController(
         pendingAt = t;
         pendingSource = source;
       }
-      return { action: 'defer', source, reason: '当前运行未结束，合并到下一次', runAt: pendingAt };
+      return { action: 'defer', source, reason: 'run in progress, merged into next', runAt: pendingAt };
     }
 
     if (source === 'local-change' || source === 'remote-change') {
-      return schedule(source, t + config.debounceMs, t, `${source}: 防抖 ${config.debounceMs}ms`);
+      return schedule(source, t + config.debounceMs, t, `${source}: debounce ${config.debounceMs}ms`);
     }
-    return schedule(source, t, t, `${source}: 立即补跑`);
+    return schedule(source, t, t, `${source}: catch-up run`);
   }
 
   function tick(): TriggerDecision {
@@ -165,7 +165,7 @@ export function createAutosyncController(
     if (pendingAt !== null && pendingSource !== null && pendingAt <= t) {
       const source = pendingSource;
       if (running) {
-        return { action: 'defer', source, reason: '排队项到点，但当前运行未结束', runAt: t };
+        return { action: 'defer', source, reason: 'queued trigger due, but run in progress', runAt: t };
       }
       if (source !== 'manual') {
         const blocked = guardAuto(source);
@@ -177,7 +177,7 @@ export function createAutosyncController(
       }
       pendingAt = null;
       pendingSource = null;
-      return { action: 'run', source, reason: 'tick: 排队的触发到点执行' };
+      return { action: 'run', source, reason: 'tick: queued trigger executed' };
     }
 
     // 已有排定中的触发（防抖窗口内）：不再判定时轮次，避免同一时刻出现两个 run。
@@ -185,7 +185,7 @@ export function createAutosyncController(
       return {
         action: 'drop',
         source: pendingSource ?? 'timer',
-        reason: '已有排定中的触发，等它到点',
+        reason: 'scheduled trigger pending, waiting for it',
       };
     }
 
@@ -194,27 +194,27 @@ export function createAutosyncController(
 
     if (config.timerIntervalMs <= 0) {
       nextTimerAt = null;
-      return { action: 'drop', source: 'timer', reason: '定时轮次已关闭' };
+      return { action: 'drop', source: 'timer', reason: 'timer disabled' };
     }
     if (nextTimerAt === null) {
       nextTimerAt = t + config.timerIntervalMs;
-      return { action: 'drop', source: 'timer', reason: '已排定下一轮定时' };
+      return { action: 'drop', source: 'timer', reason: 'next timer scheduled' };
     }
     if (t < nextTimerAt) {
-      return { action: 'drop', source: 'timer', reason: '未到下一轮定时' };
+      return { action: 'drop', source: 'timer', reason: 'next timer not due' };
     }
 
     nextTimerAt = t + config.timerIntervalMs;
     if (running) {
-      return { action: 'defer', source: 'timer', reason: '定时到点，但当前运行未结束', runAt: t };
+      return { action: 'defer', source: 'timer', reason: 'timer due, but run in progress', runAt: t };
     }
     const floor = lastRunAt === null ? t : lastRunAt + config.minIntervalMs;
     if (floor > t) {
       pendingAt = floor;
       pendingSource = 'timer';
-      return { action: 'defer', source: 'timer', reason: '定时到点但未满足最小间隔', runAt: floor };
+      return { action: 'defer', source: 'timer', reason: 'timer due but min-interval not satisfied', runAt: floor };
     }
-    return { action: 'run', source: 'timer', reason: 'timer: 定时轮次到点' };
+    return { action: 'run', source: 'timer', reason: 'timer: periodic round due' };
   }
 
   function beginRun(source: TriggerSource): void {

@@ -86,14 +86,14 @@ export function evaluateRemoteSafety(input: RemoteSafetyInput): SafetyVerdict {
   const remote = input.remote;
 
   if (remote.status === 'corrupt') {
-    return refuse('R-03', 'remote-manifest-corrupt', `远端 manifest 损坏：${remote.reason}（不得当作"不存在"）`, {
+    return refuse('R-03', 'remote-manifest-corrupt', `remote manifest corrupt: ${remote.reason} (not the same as missing)`, {
       reason: remote.reason,
     });
   }
 
   if (remote.status === 'missing') {
     if (previous === null) {
-      return allow('first-push: 无基线且远端无 manifest');
+      return allow('first-push: no baseline and remote manifest missing');
     }
     const previousObjects = countEntries(previous.objects);
     if (previousObjects === 0) {
@@ -102,7 +102,7 @@ export function evaluateRemoteSafety(input: RemoteSafetyInput): SafetyVerdict {
     return refuse(
       'R-01',
       'remote-vanished',
-      `远端 manifest 消失，而基线记录了 ${previousObjects} 个对象 ⇒ 拒绝按空远端提交`,
+      `remote manifest vanished but baseline recorded ${previousObjects} objects => refusing empty-remote commit`,
       { previousObjects },
     );
   }
@@ -115,7 +115,7 @@ export function evaluateRemoteSafety(input: RemoteSafetyInput): SafetyVerdict {
       return refuse(
         'R-02',
         'encrypted-sections-empty',
-        '加密通道的 manifest.sections 为空 ⇒ 内容级安全网整体失效，拒绝提交',
+        'encrypted channel manifest.sections empty => content safety net disabled, refusing commit',
         { sectionCount },
       );
     }
@@ -126,7 +126,7 @@ export function evaluateRemoteSafety(input: RemoteSafetyInput): SafetyVerdict {
       return refuse(
         'R-02',
         'encrypted-section-not-marked',
-        `加密通道下存在未标记加密的分区：${plainSections.join(',')}`,
+        `encrypted channel has unmarked sections: ${plainSections.join(',')}`,
         { plainSections: plainSections.join(',') },
       );
     }
@@ -141,9 +141,8 @@ export function evaluateRemoteSafety(input: RemoteSafetyInput): SafetyVerdict {
         return refuse(
           'R-01',
           'remote-objects-collapsed',
-          `远端对象数从 ${previousObjects} 降到 ${nextObjects}（降幅 ${(dropRatio * 100).toFixed(1)}% > ${(
-            maxDropRatio * 100
-          ).toFixed(0)}%）⇒ 拒绝提交，转 conflict`,
+          `remote objects dropped from ${previousObjects} to ${nextObjects} ` +
+            `(drop ${(dropRatio * 100).toFixed(1)}% > ${(maxDropRatio * 100).toFixed(0)}%) => refusing commit`,
           { previousObjects, nextObjects, dropRatio },
         );
       }
@@ -157,7 +156,7 @@ export function evaluateRemoteSafety(input: RemoteSafetyInput): SafetyVerdict {
         return refuse(
           'R-01',
           'remote-sections-collapsed',
-          `远端分区数从 ${previousSections} 降到 ${nextSections}（降幅 ${(sectionDrop * 100).toFixed(1)}%）⇒ 拒绝提交`,
+          `remote sections dropped from ${previousSections} to ${nextSections} (drop ${(sectionDrop * 100).toFixed(1)}%) => refusing commit`,
           { previousSections, nextSections, dropRatio: sectionDrop },
         );
       }
@@ -187,20 +186,20 @@ export function evaluateIntegrityGate(checks: ReadonlyArray<ObjectIntegrityCheck
   for (const check of checks) {
     if (check.verdict === 'ok') continue;
     if (check.verdict === 'mismatch') {
-      return refuse('R-02', 'integrity-mismatch', `对象 ${check.path} 校验不符（期望 ${check.expected}）`, {
+      return refuse('R-02', 'integrity-mismatch', `object ${check.path} mismatch (expected ${check.expected})`, {
         path: check.path,
         expected: check.expected,
       });
     }
     if (check.verdict === 'missing') {
-      return refuse('R-02', 'integrity-missing', `对象 ${check.path} 在远端缺失`, { path: check.path });
+      return refuse('R-02', 'integrity-missing', `object ${check.path} missing on remote`, { path: check.path });
     }
     return refuse(
       'R-02',
       'integrity-unverified',
-      `对象 ${check.path} 所在通道不具备校验能力（unsupported）⇒ 不得当作通过`,
+      `object ${check.path} integrity unsupported => must not count as pass`,
       { path: check.path },
     );
   }
-  return allow(`integrity-all-ok: ${checks.length} 个对象全部 ok`, { objects: checks.length });
+  return allow(`integrity-all-ok: ${checks.length} objects verified`, { objects: checks.length });
 }

@@ -64,18 +64,18 @@ export function parseSealedAad(aad: string): { objectPath: string } | null {
 export function assertKeyMaterial(key: Uint8Array): void {
   if (!(key instanceof Uint8Array) || key.byteLength !== AES_KEY_BYTES) {
     // 只报长度，不报内容（内容可能是密钥）。
-    throw new SealedBlobError('key-invalid', `AES-256 密钥必须是 ${AES_KEY_BYTES} 字节`);
+    throw new SealedBlobError('key-invalid', `AES-256 key must be ${AES_KEY_BYTES} bytes`);
   }
 }
 
 /** 严格 base64 解码：拒绝非规范输入，避免 Node 的宽容解码掩盖载荷损坏。 */
 function decodeBase64Strict(raw: string, field: string): Buffer {
   if (raw === '' || !/^[A-Za-z0-9+/]*={0,2}$/.test(raw) || raw.length % 4 !== 0) {
-    throw new SealedBlobError('malformed', `${field} 不是合法 base64`);
+    throw new SealedBlobError('malformed', `${field} is not valid base64`);
   }
   const buf = Buffer.from(raw, 'base64');
   if (buf.toString('base64') !== raw) {
-    throw new SealedBlobError('malformed', `${field} 不是规范 base64（大小写/填充被改写）`);
+    throw new SealedBlobError('malformed', `${field} is not canonical base64 (case/padding altered)`);
   }
   return buf;
 }
@@ -94,7 +94,7 @@ export class NonceLedger {
   /** @param capacity 台账容量；必须是正整数（0 会退化成「不检查」，不允许）。 */
   constructor(capacity: number = NONCE_LEDGER_CAPACITY) {
     if (!Number.isSafeInteger(capacity) || capacity < 1) {
-      throw new SealedBlobError('key-invalid', 'nonce 台账容量必须是正整数');
+      throw new SealedBlobError('key-invalid', 'nonce ledger capacity must be a positive integer');
     }
     this.capacity = capacity;
   }
@@ -102,11 +102,11 @@ export class NonceLedger {
   /** 登记一个 nonce；重复即抛 `nonce-reuse`。 */
   claim(nonce: Uint8Array): void {
     if (nonce.byteLength !== GCM_NONCE_BYTES) {
-      throw new SealedBlobError('malformed', `nonce 必须是 ${GCM_NONCE_BYTES} 字节`);
+      throw new SealedBlobError('malformed', `nonce must be ${GCM_NONCE_BYTES} bytes`);
     }
     const key = Buffer.from(nonce).toString('base64');
     if (this.seen.has(key)) {
-      throw new SealedBlobError('nonce-reuse', '同一 cipher 实例重复使用了 12B nonce');
+      throw new SealedBlobError('nonce-reuse', 'the same cipher instance reused a 12B nonce');
     }
     this.seen.set(key, true);
     if (this.seen.size > this.capacity) {
@@ -141,17 +141,17 @@ export function sealWithKey(
 ): SealedBlob {
   assertKeyMaterial(key);
   if (descriptor.keyId === '') {
-    throw new SealedBlobError('key-invalid', 'keyId 不能为空');
+    throw new SealedBlobError('key-invalid', 'keyId must not be empty');
   }
   if (!Number.isSafeInteger(descriptor.keyVersion) || descriptor.keyVersion < 1) {
-    throw new SealedBlobError('key-invalid', 'keyVersion 必须是正整数');
+    throw new SealedBlobError('key-invalid', 'keyVersion must be a positive integer');
   }
 
   const nonce = options.nonceFactory === undefined
     ? new Uint8Array(crypto.randomBytes(GCM_NONCE_BYTES))
     : options.nonceFactory();
   if (nonce.byteLength !== GCM_NONCE_BYTES) {
-    throw new SealedBlobError('malformed', `nonce 必须是 ${GCM_NONCE_BYTES} 字节`);
+    throw new SealedBlobError('malformed', `nonce must be ${GCM_NONCE_BYTES} bytes`);
   }
   options.ledger?.claim(nonce);
 
@@ -174,25 +174,25 @@ export function sealWithKey(
 /** 校验封装形状并返回解析后的密文段（不含 auth tag）。 */
 function parseSealedBlob(blob: SealedBlob): { nonce: Buffer; ciphertext: Buffer; tag: Buffer; aad: string } {
   if (blob.format !== SEALED_FORMAT) {
-    throw new SealedBlobError('unsupported-format', `不认识的 format：${String(blob.format)}`);
+    throw new SealedBlobError('unsupported-format', `unknown format: ${String(blob.format)}`);
   }
   if (blob.formatVersion !== SEALED_FORMAT_VERSION) {
-    throw new SealedBlobError('unsupported-format', `不支持的 formatVersion：${String(blob.formatVersion)}`);
+    throw new SealedBlobError('unsupported-format', `unsupported formatVersion: ${String(blob.formatVersion)}`);
   }
   if (blob.aad === undefined) {
     // 本实现的 seal 一定写 AAD（formatVersion 必须被 GCM 认证）；缺 AAD 即不属于本实现的产出。
-    throw new SealedBlobError('malformed', '缺少 AAD（本实现的封装必须携带 formatVersion 与 objectPath）');
+    throw new SealedBlobError('malformed', 'missing AAD (this implementation must bind formatVersion and objectPath)');
   }
   if (parseSealedAad(blob.aad) === null) {
-    throw new SealedBlobError('malformed', 'AAD 前缀不是本实现的规范串');
+    throw new SealedBlobError('malformed', 'AAD prefix is not this implementation canonical form');
   }
   const nonce = decodeBase64Strict(blob.nonce, 'nonce');
   if (nonce.byteLength !== GCM_NONCE_BYTES) {
-    throw new SealedBlobError('malformed', `nonce 长度必须是 ${GCM_NONCE_BYTES} 字节`);
+    throw new SealedBlobError('malformed', `nonce length must be ${GCM_NONCE_BYTES} bytes`);
   }
   const sealed = decodeBase64Strict(blob.ciphertext, 'ciphertext');
   if (sealed.byteLength < GCM_TAG_BYTES) {
-    throw new SealedBlobError('malformed', 'ciphertext 长度不足（缺少 GCM tag）');
+    throw new SealedBlobError('malformed', 'ciphertext too short (missing GCM tag)');
   }
   const tag = sealed.subarray(sealed.byteLength - GCM_TAG_BYTES);
   const ciphertext = sealed.subarray(0, sealed.byteLength - GCM_TAG_BYTES);
@@ -216,7 +216,7 @@ export function openWithKey(key: Uint8Array, blob: SealedBlob): Uint8Array {
     return new Uint8Array(plain);
   } catch {
     // 不把底层错误串拼进 detail：OpenSSL 的报错在不同 Node 版本里不稳定，且可能夹带地址。
-    throw new SealedBlobError('auth-failed', 'GCM 校验失败：密文、nonce 或 AAD 被改动');
+    throw new SealedBlobError('auth-failed', 'GCM verification failed: ciphertext, nonce or AAD was modified');
   }
 }
 
@@ -228,14 +228,14 @@ export function openWithKey(key: Uint8Array, blob: SealedBlob): Uint8Array {
  */
 export function openSealedForObject(key: Uint8Array, blob: SealedBlob, expectedObjectPath: string): Uint8Array {
   if (blob.aad === undefined) {
-    throw new SealedBlobError('malformed', '缺少 AAD');
+    throw new SealedBlobError('malformed', 'missing AAD');
   }
   const parsed = parseSealedAad(blob.aad);
   if (parsed === null) {
-    throw new SealedBlobError('malformed', 'AAD 前缀不是本实现的规范串');
+    throw new SealedBlobError('malformed', 'AAD prefix is not this implementation canonical form');
   }
   if (parsed.objectPath !== expectedObjectPath) {
-    throw new SealedBlobError('aad-mismatch', 'AAD 绑定的 objectPath 与期望对象不一致');
+    throw new SealedBlobError('aad-mismatch', 'AAD-bound objectPath does not match the expected object');
   }
   return openWithKey(key, blob);
 }

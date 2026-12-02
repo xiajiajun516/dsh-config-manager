@@ -147,19 +147,18 @@ test('cancelTask cancels a queued task, is a no-op on terminals, and 404s unknow
 });
 
 test('setPaused reports a structured code when the queue cannot pause', async () => {
-  const { dir, queue } = await makeQueue();
-  try {
-    const created = await queue.enqueue(draft('k1'));
-    const engine = createSyncV2Engine({ queue });
-    const error = await engine.setPaused(created.id, true).then(
-      () => null,
-      (caught: unknown) => engineError(caught),
-    );
-    assert.ok(error !== null);
-    assert.equal(error.code, 'task-pause-unsupported');
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  // 队列只实现 list/cancel，没有 setPaused 时端口必须给出结构化码，不能假装成功。
+  const queue: SyncV2TaskQueueSource = {
+    list: async () => [],
+    cancel: async () => undefined,
+  };
+  const engine = createSyncV2Engine({ queue });
+  const error = await engine.setPaused('task-1', true).then(
+    () => null,
+    (caught: unknown) => engineError(caught),
+  );
+  assert.ok(error !== null);
+  assert.equal(error.code, 'task-pause-unsupported');
 });
 
 test('setPaused delegates to an extended queue and preserves not-found', async () => {

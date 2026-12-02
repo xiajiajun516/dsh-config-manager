@@ -69,7 +69,7 @@ export function normalizeKeyId(raw: string): string {
     .replace(/[^A-Z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
   if (id === '' || id.length > 64) {
-    throw new SealedBlobError('key-invalid', 'keyId 归一后必须为 1..64 个 [A-Z0-9_] 字符');
+    throw new SealedBlobError('key-invalid', 'normalized keyId must be 1..64 chars of [A-Z0-9_]');
   }
   return id;
 }
@@ -77,7 +77,7 @@ export function normalizeKeyId(raw: string): string {
 /** 某版本的 DSH credentials 槽位名，形如 `DSH_CONFIG_MANAGER_SYNC_KEY_DEFAULT_V1`。 */
 export function keySlotRef(keyId: string, keyVersion: number): string {
   if (!Number.isSafeInteger(keyVersion) || keyVersion < 1) {
-    throw new SealedBlobError('key-invalid', 'keyVersion 必须是正整数');
+    throw new SealedBlobError('key-invalid', 'keyVersion must be a positive integer');
   }
   return `${KEY_SLOT_PREFIX}_${normalizeKeyId(keyId)}_V${keyVersion}`;
 }
@@ -95,7 +95,7 @@ export function generateKeyMaterial(): Uint8Array {
  */
 export function encodeKeyMaterialForStorage(material: Uint8Array): string {
   if (!(material instanceof Uint8Array) || material.byteLength !== AES_KEY_BYTES) {
-    throw new SealedBlobError('key-invalid', `密钥材料必须是 ${AES_KEY_BYTES} 字节`);
+    throw new SealedBlobError('key-invalid', `key material must be ${AES_KEY_BYTES} bytes`);
   }
   return Buffer.from(material).toString('hex');
 }
@@ -114,7 +114,7 @@ export function decodeKeyMaterial(raw: string): Uint8Array {
   if (value.startsWith('hex:')) {
     const body = value.slice(4);
     if (!/^[0-9a-fA-F]{64}$/.test(body)) {
-      throw new SealedBlobError('key-invalid', 'hex: 密钥材料必须是 64 个十六进制字符');
+      throw new SealedBlobError('key-invalid', 'hex: key material must be 64 hex chars');
     }
     bytes = Buffer.from(body, 'hex');
   } else if (value.startsWith('base64:')) {
@@ -125,7 +125,7 @@ export function decodeKeyMaterial(raw: string): Uint8Array {
     bytes = decodeBase64Key(value);
   }
   if (bytes.byteLength !== AES_KEY_BYTES) {
-    throw new SealedBlobError('key-invalid', `密钥材料长度必须是 ${AES_KEY_BYTES} 字节`);
+    throw new SealedBlobError('key-invalid', `key material length must be ${AES_KEY_BYTES} bytes`);
   }
   return new Uint8Array(bytes);
 }
@@ -134,12 +134,12 @@ export function decodeKeyMaterial(raw: string): Uint8Array {
 function decodeBase64Key(raw: string): Buffer {
   const body = raw.trim();
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(body)) {
-    throw new SealedBlobError('key-invalid', '密钥材料不是合法 base64');
+    throw new SealedBlobError('key-invalid', 'key material is not valid base64');
   }
   const padded = body.length % 4 === 0 ? body : body + '='.repeat(4 - (body.length % 4));
   const bytes = Buffer.from(padded, 'base64');
   if (bytes.toString('base64') !== padded) {
-    throw new SealedBlobError('key-invalid', '密钥材料不是规范 base64');
+    throw new SealedBlobError('key-invalid', 'key material is not canonical base64');
   }
   return bytes;
 }
@@ -182,11 +182,11 @@ export class Keyring implements SnapshotCipher {
     options: { active?: KeyDescriptor; nonceLedger?: NonceLedger } = {},
   ): Promise<Keyring> {
     if (descriptors.length === 0) {
-      throw new SealedBlobError('no-active-key', '密钥环为空：尚未初始化任何版本');
+      throw new SealedBlobError('no-active-key', 'keyring empty: no key version initialized');
     }
     const last = descriptors[descriptors.length - 1];
     if (last === undefined) {
-      throw new SealedBlobError('no-active-key', '密钥环为空：尚未初始化任何版本');
+      throw new SealedBlobError('no-active-key', 'keyring empty: no key version initialized');
     }
     const activeInput = options.active ?? last;
     const activeId = normalizeKeyId(activeInput.keyId);
@@ -199,7 +199,7 @@ export class Keyring implements SnapshotCipher {
       await ring.register(descriptor, undefined);
     }
     if (ring.keys.get(keyKey(ring.active.keyId, ring.active.keyVersion)) === undefined) {
-      throw new SealedBlobError('unknown-key', 'active 密钥不在已加载的密钥清单里');
+      throw new SealedBlobError('unknown-key', 'active key not present in loaded key list');
     }
     return ring;
   }
@@ -241,25 +241,25 @@ export class Keyring implements SnapshotCipher {
   private async register(descriptor: KeyDescriptor, material: Uint8Array | undefined): Promise<void> {
     const keyId = normalizeKeyId(descriptor.keyId);
     if (!Number.isSafeInteger(descriptor.keyVersion) || descriptor.keyVersion < 1) {
-      throw new SealedBlobError('key-invalid', 'keyVersion 必须是正整数');
+      throw new SealedBlobError('key-invalid', 'keyVersion must be a positive integer');
     }
     const slot = keySlotRef(keyId, descriptor.keyVersion);
     let bytes: Uint8Array;
     if (material !== undefined) {
       if (material.byteLength !== AES_KEY_BYTES) {
-        throw new SealedBlobError('key-invalid', `槽位 ${slot} 的密钥材料必须是 ${AES_KEY_BYTES} 字节`);
+        throw new SealedBlobError('key-invalid', `slot ${slot} key material must be ${AES_KEY_BYTES} bytes`);
       }
       bytes = new Uint8Array(material);
     } else {
       const raw = await this.source.resolveKey(slot);
       if (raw === undefined || raw.trim() === '') {
-        throw new SealedBlobError('unknown-key', `槽位 ${slot} 没有密钥材料`);
+        throw new SealedBlobError('unknown-key', `slot ${slot} has no key material`);
       }
       bytes = decodeKeyMaterial(raw);
     }
     const id = keyKey(keyId, descriptor.keyVersion);
     if (this.keys.has(id)) {
-      throw new SealedBlobError('key-duplicate', `密钥 ${keyId} v${descriptor.keyVersion} 已登记`);
+      throw new SealedBlobError('key-duplicate', `key ${keyId} v${descriptor.keyVersion} already registered`);
     }
     this.keys.set(id, { keyId, keyVersion: descriptor.keyVersion, material: bytes });
   }
@@ -271,12 +271,12 @@ export class Keyring implements SnapshotCipher {
     if (requested !== active.keyId) {
       throw new SealedBlobError(
         'unknown-key',
-        `seal 请求的 keyId ${requested} 不是 active 密钥 ${active.keyId}（先 rotate）`,
+        `seal requested keyId ${requested} is not the active key ${active.keyId} (rotate first)`,
       );
     }
     const entry = this.keys.get(keyKey(active.keyId, active.keyVersion));
     if (entry === undefined) {
-      throw new SealedBlobError('no-active-key', 'active 密钥已不在环里');
+      throw new SealedBlobError('no-active-key', 'active key is no longer in the ring');
     }
     return sealWithKey(entry.material, active, plaintext, aad, { ledger: this.ledger });
   }
@@ -286,7 +286,7 @@ export class Keyring implements SnapshotCipher {
     const keyId = normalizeKeyId(blob.keyId);
     const entry = this.keys.get(keyKey(keyId, blob.keyVersion));
     if (entry === undefined) {
-      throw new SealedBlobError('unknown-key', `没有密钥 ${keyId} v${blob.keyVersion}（可能已被轮换移除）`);
+      throw new SealedBlobError('unknown-key', `no key ${keyId} v${blob.keyVersion} (possibly removed by rotation)`);
     }
     return openWithKey(entry.material, blob);
   }
@@ -296,7 +296,7 @@ export class Keyring implements SnapshotCipher {
     const keyId = normalizeKeyId(blob.keyId);
     const entry = this.keys.get(keyKey(keyId, blob.keyVersion));
     if (entry === undefined) {
-      throw new SealedBlobError('unknown-key', `没有密钥 ${keyId} v${blob.keyVersion}（可能已被轮换移除）`);
+      throw new SealedBlobError('unknown-key', `no key ${keyId} v${blob.keyVersion} (possibly removed by rotation)`);
     }
     return openSealedForObject(entry.material, blob, objectPath);
   }

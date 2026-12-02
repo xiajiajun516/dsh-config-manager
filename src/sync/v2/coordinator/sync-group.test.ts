@@ -298,7 +298,7 @@ test('R-12: 同一 provider × section 一轮只执行一次（不出现两个�
 
   assert.equal(executor.calls.length, 1);
   assert.equal(result.outcomes.length, 1);
-  assert.ok(result.diagnostics.some((line) => line.includes('忽略重复执行单元')));
+  assert.ok(result.diagnostics.some((line) => line.includes('duplicate execution unit ignored')));
 });
 
 test('可重试错误入队重试，不可重试错误不排期', async () => {

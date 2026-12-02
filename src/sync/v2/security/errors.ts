@@ -50,7 +50,7 @@ export class SealedBlobError extends Error {
   readonly detail: string;
 
   constructor(code: SealedErrorCode, detail: string) {
-    super(`密封对象错误（${code}）：${detail}`);
+    super(`sealed blob error (${code}): ${detail}`);
     this.name = 'SealedBlobError';
     this.code = code;
     this.detail = detail;

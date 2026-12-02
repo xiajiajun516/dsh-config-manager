@@ -129,36 +129,36 @@ export function classifyError(error: unknown): ClassifiedFailure {
   const messageText = message.toLowerCase();
 
   if (status === 401 || status === 403) {
-    return makeFailure('auth', kind || `http-${status}`, message || '凭据无效或权限不足', status);
+    return makeFailure('auth', kind || `http-${status}`, message || 'invalid credentials or insufficient permission', status);
   }
   if (status === 409 || status === 412) {
-    return makeFailure('conflict', kind || `http-${status}`, message || '远端已变化（条件写失败）', status);
+    return makeFailure('conflict', kind || `http-${status}`, message || 'remote changed (conditional write failed)', status);
   }
   if (status === 429) {
-    return makeFailure('rate-limited', kind || 'http-429', message || '触发限流', status);
+    return makeFailure('rate-limited', kind || 'http-429', message || 'rate limited', status);
   }
   if (status !== undefined && status >= 500) {
-    return makeFailure('transient', kind || `http-${status}`, message || '远端服务暂时不可用', status);
+    return makeFailure('transient', kind || `http-${status}`, message || 'remote service temporarily unavailable', status);
   }
   if (includesAny(kindText, INTEGRITY_HINTS) || includesAny(messageText, INTEGRITY_HINTS)) {
-    return makeFailure('integrity', kind || 'integrity', message || '完整性校验未通过');
+    return makeFailure('integrity', kind || 'integrity', message || 'integrity check failed');
   }
   if (includesAny(kindText, UNSUPPORTED_HINTS)) {
-    return makeFailure('unsupported', kind || 'unsupported', message || '通道不具备该能力');
+    return makeFailure('unsupported', kind || 'unsupported', message || 'channel lacks capability');
   }
   if (includesAny(kindText, CONFLICT_HINTS)) {
-    return makeFailure('conflict', kind || 'conflict', message || '条件写冲突');
+    return makeFailure('conflict', kind || 'conflict', message || 'conditional write conflict');
   }
   if (includesAny(kindText, AUTH_HINTS)) {
-    return makeFailure('auth', kind || 'auth', message || '凭据无效');
+    return makeFailure('auth', kind || 'auth', message || 'invalid credentials');
   }
   if (includesAny(kindText, TRANSIENT_CODE_HINTS) || includesAny(messageText, TRANSIENT_CODE_HINTS)) {
-    return makeFailure('transient', kind || 'transient', message || '网络暂时不可用');
+    return makeFailure('transient', kind || 'transient', message || 'network temporarily unavailable');
   }
   if (status === 404) {
-    return makeFailure('permanent', kind || 'http-404', message || '远端对象不存在', status);
+    return makeFailure('permanent', kind || 'http-404', message || 'remote object not found', status);
   }
-  return makeFailure('permanent', kind || 'unknown', message || '未分类错误');
+  return makeFailure('permanent', kind || 'unknown', message || 'unclassified error');
 }
 
 /** `SyncTask.error` 的形状；错误文案在进 UI 前还要过 WS-D 的 `redact()`。 */

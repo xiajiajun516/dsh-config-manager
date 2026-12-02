@@ -112,8 +112,8 @@ export async function verifySealedIntegrity(
 export function assertSealedIntegrity(result: SealedIntegrityResult): void {
   if (result.verdict === 'ok') return;
   if (result.verdict === 'missing') {
-    throw new SealedBlobError('missing-blob', '对象不存在，无法完成完整性复核');
+    throw new SealedBlobError('missing-blob', 'object missing, cannot verify integrity');
   }
   const reason = result.reason ?? 'malformed';
-  throw new SealedBlobError(REASON_TO_CODE[reason], `完整性复核失败：${reason}`);
+  throw new SealedBlobError(REASON_TO_CODE[reason], `integrity verification failed: ${reason}`);
 }

@@ -14,15 +14,30 @@
  * 本模块是纯函数（无 IO、无 env、无 i18n）：错误一律抛，由路由层决定状态码与原因码。
  */
 
+import type { ContentHash, DeviceId, ObjectPath, SyncPhase, SyncTask, UndoPlan } from '../../sync/v2/contracts.ts'
+import { SYNC_V2_DIFF_CLASSES } from '../../sync/v2/view-types.ts'
 import type {
-  ContentHash,
-  DeviceId,
-  MergeConflictReason,
-  ObjectPath,
-  SyncPhase,
-  SyncTask,
-  UndoPlan,
-} from '../../sync/v2/contracts.ts'
+  SyncV2ConflictSide,
+  SyncV2ConflictTriple,
+  SyncV2DashboardCounts,
+  SyncV2DiffClass,
+  SyncV2DiffEntry,
+  SyncV2Device,
+  SyncV2RestoreResult,
+} from '../../sync/v2/view-types.ts'
+
+// 这些形状已搬到零依赖的 `src/sync/v2/view-types.ts`（引擎层不得 import 界面层）；
+// 这里 re-export 保持既有导出名，引用点零改动。
+export { SYNC_V2_DIFF_CLASSES } from '../../sync/v2/view-types.ts'
+export type {
+  SyncV2ConflictSide,
+  SyncV2ConflictTriple,
+  SyncV2DashboardCounts,
+  SyncV2DiffClass,
+  SyncV2DiffEntry,
+  SyncV2Device,
+  SyncV2RestoreResult,
+} from '../../sync/v2/view-types.ts'
 
 /* ------------------------------------------------------------------ 工具 */
 
@@ -142,20 +157,6 @@ export function projectTaskRows(tasks: readonly SyncTask[]): SyncV2TaskRow[] {
 
 /* -------------------------------------------------------------- Dashboard */
 
-/**
- * 审计 §3.3 第 2 项的五个计数（**全部**由引擎给出）。
- *
- * 为什么是全量或全不给：给一半的仪表盘等于给一张会说谎的表 —— 缺的那项在界面上只能显示 0，
- * 而 0 与「算不出来」在视觉上完全一样。
- */
-export interface SyncV2DashboardCounts {
-  localOnly: number
-  remoteOnly: number
-  conflicts: number
-  failedTasks: number
-  activeDevices: number
-}
-
 /** 仪表盘视图：五项原值 + 两个**只做加法**的派生量（不含任何估算）。 */
 export interface SyncV2DashboardView extends SyncV2DashboardCounts {
   /** 需要人来处理的多寡（冲突 + 失败）。 */
@@ -183,18 +184,6 @@ export function projectDashboard(counts: SyncV2DashboardCounts): SyncV2Dashboard
 }
 
 /* ------------------------------------------------------------------ 差异 */
-
-/** 计划 §10 A7 的五类差异（分类由引擎做，路由只负责结构与计数）。 */
-export const SYNC_V2_DIFF_CLASSES = ['local-only', 'remote-only', 'both', 'new', 'conflict'] as const
-
-/** 差异类别。 */
-export type SyncV2DiffClass = (typeof SYNC_V2_DIFF_CLASSES)[number]
-
-/** 一条差异。 */
-export interface SyncV2DiffEntry {
-  path: ObjectPath
-  class: SyncV2DiffClass
-}
 
 /** 差异视图：`byClass` **恒含五个键**（确实是 0 就写 0 —— 这是枚举过后的真实计数）。 */
 export interface SyncV2DiffView {
@@ -226,19 +215,6 @@ export function projectDiff(entries: readonly SyncV2DiffEntry[]): SyncV2DiffView
 
 /* ------------------------------------------------------------------ 设备 */
 
-/**
- * 一台设备（审计 §3.3 第 4 项）。
- *
- * `lastSeenAt` 为 null 表示**引擎不知道**，不是「从未上线」也不是 epoch 0 ——
- * 界面对这两种情况要说不同的话，所以数据面必须能表达「不知道」。
- */
-export interface SyncV2Device {
-  deviceId: DeviceId
-  deviceName: string
-  lastSeenAt: string | null
-  isCurrent: boolean
-}
-
 /** 设备视图：排序后的列表 + 总数 + 当前设备 id（引擎没标就是 null）。 */
 export interface SyncV2DevicesView {
   devices: SyncV2Device[]
@@ -269,26 +245,6 @@ export function projectDevices(devices: readonly SyncV2Device[]): SyncV2DevicesV
 }
 
 /* ------------------------------------------------------------------ 冲突 */
-
-/**
- * 冲突的一侧。
- *
- * `text` 为 null = 引擎拿不到原文（二进制、过大、被脱敏）。行级 diff 因此做不了 ——
- * 这一层不猜「两边一样」，见 `lineDiffReady`。
- */
-export interface SyncV2ConflictSide {
-  hash: ContentHash | null
-  text: string | null
-}
-
-/** 审计 §3.3 第 6 项：`ancestor / local / remote` 三值 + 冲突原因。 */
-export interface SyncV2ConflictTriple {
-  path: ObjectPath
-  reason: MergeConflictReason
-  ancestor: SyncV2ConflictSide
-  local: SyncV2ConflictSide
-  remote: SyncV2ConflictSide
-}
 
 /** 三方冲突视图：三值 + 哪几侧有原文 + 能否渲染行级视图。 */
 export interface SyncV2ConflictView extends SyncV2ConflictTriple {
@@ -356,20 +312,6 @@ export function projectUndoPlan(plan: UndoPlan): SyncV2UndoView {
 }
 
 /* -------------------------------------------------------------- 历史恢复 */
-
-/**
- * 审计 §3.3 第 5 项：按 `(path, hash)` 恢复某一版内容的结果。
- *
- * `safetyCopy` 是「恢复前安全副本」的**可见凭证**：界面必须能把这串 token 交给用户，
- * 否则「可回滚」只是句空话。引擎没建副本就是 null —— 绝不在这里补一个假 token。
- */
-export interface SyncV2RestoreResult {
-  path: ObjectPath
-  hash: ContentHash
-  /** `restored` = 已写入目标版本；`noop` = 目标内容已经就是这一版（不写盘）。 */
-  action: 'restored' | 'noop'
-  safetyCopy: { token: string; createdAt: string } | null
-}
 
 /** 恢复结果 → 视图（白名单重建，端口多给的字段一律不出口）。 */
 export function projectRestoreResult(result: SyncV2RestoreResult): SyncV2RestoreResult {

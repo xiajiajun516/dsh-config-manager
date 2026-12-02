@@ -20,14 +20,14 @@ import type { SyncGroup, SyncRunInput, SyncRunResult } from '../coordinator/sync
 import { evaluateRemoteSafety } from '../coordinator/safety-gate.ts';
 import type { RemoteObservation } from '../coordinator/safety-gate.ts';
 import type { SyncV2EnginePort } from '../../../routes/sync-v2.ts';
-import { SyncV2NotFoundError } from '../../../ui/sync-v2/availability.ts';
+import { SyncV2NotFoundError } from '../view-types.ts';
 import type {
   SyncV2ConflictTriple,
   SyncV2DashboardCounts,
   SyncV2DiffEntry,
   SyncV2Device,
   SyncV2RestoreResult,
-} from '../../../ui/sync-v2/read-models.ts';
+} from '../view-types.ts';
 
 /** 端口自身的失败码。安全门拒绝时直接用 `SafetyRefusal.code`（远程清空/骤降/加密等）。 */
 export type SyncV2EngineErrorCode =

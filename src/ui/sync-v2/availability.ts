@@ -115,15 +115,7 @@ export function isAvailable<R>(answer: SyncV2Result<R>): answer is SyncV2Availab
 }
 
 /**
- * 引擎用来表达「这条记录不存在」的唯一方式。
- *
- * 为什么要有独立错误类：`not-found` 与 `state-unreadable` 在界面上是两句完全不同的话
- * （「没有这条任务」vs「状态读不出，请重试」）。同理，端口**不得**用 `undefined` /
- * 空对象表示不存在 —— 那会在类型上退化成「有数据」。
+ * 引擎用来表达「这条记录不存在」的唯一方式 —— 定义在零依赖的
+ * `src/sync/v2/view-types.ts`（实现层不得 import 界面层），此处 re-export 保持既有导入名。
  */
-export class SyncV2NotFoundError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'SyncV2NotFoundError'
-  }
-}
+export { SyncV2NotFoundError } from '../../sync/v2/view-types.ts'
