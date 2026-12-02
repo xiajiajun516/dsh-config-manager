@@ -5187,7 +5187,7 @@ test('unlanded-dropped-preview-parity: 预览与实推同口径地保住「远�
 // `sync.pushForceOverEncryptedRemote` 已经提供了披露与逃生路径。偏差记在票据正文里。
 // ============================================================================
 
-test('unlanded-guard-own-status: 未落地守卫拒绝必须自己一档（skipped:unlanded-dropped，不借 conflict）（issue #158）', async () => {
+test('unlanded-guard-own-status: 远端取不到明文 ⇒ 守卫整轮拒绝，不得假装「按设计扣下」（issue #158 / ADV-15）', async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-158-status-'));
   try {
     const ctx = makeContext('win32', 'C:\\\\Users\\alice');
@@ -5197,6 +5197,7 @@ test('unlanded-guard-own-status: 未落地守卫拒绝必须自己一档（skipp
     const password = 'pw-12345678';
     // 加密通道是本轮唯一能真的把守卫打到 hard 的常态局面（明文远端的分区总能被沿用，守卫自然静默）：
     // meta 里读不到分区清单，而 `manifest.sectionIds` 仍写着它 ⇒ `remoteCarriesButUnreadable` 判得出来。
+    // 这一档「沿不了」⇒ 必须保持整轮拒绝（ADV-15/ADV-16 文件头第 ② 条）：不并入「按设计扣下」的 ok:true。
     const baseline = await engine.push({ snapshotId: '158-status-base', encrypt: true, password, sections: ['plugins', 'settings'], skipSections: [] });
     assert.equal(baseline.ok, true, baseline.warnings.join(' | '));
     const seeded = await loadSyncState(tmp);
@@ -5204,12 +5205,11 @@ test('unlanded-guard-own-status: 未落地守卫拒绝必须自己一档（skipp
 
     const before = transport.snapshots.size;
     const report = await engine.push({ snapshotId: '158-status-next', encrypt: true, password, sections: ['plugins', 'settings'], skipSections: [] });
-    // ok:true 不是「推成功」：snapshotId/sections 都为空 = 一个分区都没上行（与 all-unlanded 同一口径），
-    // 手动推送因此走终局回执而不是「推送失败」——那才是票面要修的谎报。
-    assert.equal(report.ok, true, '按设计扣下 = 成功但跳过，不是通道故障：' + (report.message ?? ''));
+    // 拒绝口径与导出失败那一档同形：ok:false + conflict + 零远端写入 + 基线不动。
+    assert.equal(report.ok, false, '取不到明文副本 ⇒ 必须整轮拒绝：' + (report.message ?? ''));
     assert.deepEqual(report.sections, [], '一个分区都没上行');
-    assert.equal(report.conflict, undefined, '借 conflict 会把用户送去一个点不出东西的裁决入口（本票核心缺陷）');
-    assert.equal(report.skipped, 'unlanded-dropped', '必须是自己的状态位，客户端与台账才分得出档');
+    assert.equal(report.conflict, true, '硬拒绝必须标 conflict（它不是「按设计扣下」，而是「这份快照会抹掉远端那份」）');
+    assert.equal(report.skipped, undefined, '拒绝不是「按设计跳过」：不得借 skipped 把它说成正常终态');
     assert.equal(report.snapshotId, '', '拒绝路径不得给快照 id');
     assert.equal(transport.snapshots.size, before, '零远端写入');
     assert.ok(

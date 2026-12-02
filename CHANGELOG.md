@@ -52,6 +52,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- 加密同步通道下，远端已有某个分区、本轮却拿不到它的明文副本时（加密、清单不可见），推送不再「成功」得静默：现在整轮拒绝、点名分区并给出两条出路，不会再上传一份少了它的快照把远端那份抹掉。
+  On an encrypted sync channel, when a section exists remotely but its plaintext copy cannot be obtained this round (encrypted, invisible section list), a push no longer half-succeeds silently: it refuses the whole round, names the sections and offers the two ways out, so a snapshot missing that section can never overwrite the remote copy.
 - 两个插件给自己的数据目录起了同一个稳定标识时，备份里的勾选不再互相串台：勾选状态现在按「包名 + 标识」区分。
   Two plugins that use the same stable id for a data directory no longer share one tick box: selection is keyed by package name plus id.
 - 声明里某条子规则写错（结尾多一个斜杠、以斜杠开头、含 `..`）不再静默失效：这一项会被丢弃，导出报告会点名是哪个声明、哪个字段、哪一项，最多列 20 条，同一声明的其它规则照常生效。

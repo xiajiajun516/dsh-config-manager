@@ -168,6 +168,14 @@ export interface RemoteDropGuardResult {
   hard: SectionId[];
   /** 远端有明文副本、可以沿用 ⇒ 不再进硬拒绝 */
   soft: SectionId[];
+  /**
+   * `hard` 里「远端清单写着有、却取不到明文」的那些（`remoteCarriesButUnreadable`）。
+   *
+   * 它们不能按「同类 all-unlanded」放行（ok:true + skipped）：那份副本明明存在、只是这条路读不出，
+   * 上传一份不含它的快照就是把远端那份抹掉，且事后无法用「本机还有」自证（别处也没有）。
+   * 调用方据此把这一档保持为整轮拒绝（ADV-15/ADV-16 文件头第 ② 条）。
+   */
+  unreadable: SectionId[];
   /** 非空 = 保持既有整轮拒绝；文案已在既有键后追加「两条出路」 */
   message?: string;
 }
@@ -190,11 +198,14 @@ export function remoteDropGuard(input: RemoteDropGuardInput): RemoteDropGuardRes
   const dropped = [...new Set<SectionId>([...droppedByUpload, ...unreadable])];
   const hard = dropped.filter((sid) => !preservableFromRemote(sid, input.latestMeta));
   const soft = dropped.filter((sid) => preservableFromRemote(sid, input.latestMeta));
-  if (hard.length === 0) return { hard, soft };
+  // `unreadable ⊆ hard`（能沿用的必然取得到明文），但仍按 hard 再交集一次：判据不靠这条隐含关系成立。
+  const unreadableHard = hard.filter((sid) => unreadable.includes(sid));
+  if (hard.length === 0) return { hard, soft, unreadable: unreadableHard };
   const key = input.reason === 'unlanded' ? 'sync.pushSkipUnlandedDropped' : 'sync.pushExportFailedDropped';
   return {
     hard,
     soft,
+    unreadable: unreadableHard,
     message: `${input.msg(key, { sections: hard.join(', ') })} ${input.msg('sync.pushPreserveRemedy')}`,
   };
 }

@@ -934,6 +934,12 @@ export class SyncEngine {
     const unlandedGuard = remoteDropGuard({ reason: 'unlanded', blocked: heldUnlanded, remoteHashes: latestMeta?.sections ?? {}, baseline: stateBefore.sections, latestMeta, msg: this.msg });
     // issue #158：拦之前先看两个出口 —— force 与沿用（守卫照旧求值，`soft` 还要拿去 preserve）。
     if (unlandedGuard.message !== undefined && !unlandedGuardExempt({ force: opts.force, carriedOver: carryOverFromRemoteId !== null })) {
+      // ADV-15/ADV-16 文件头第 ② 条：远端清单写着有、却取不到明文（加密 / 密文载荷 / 清单被抹）⇒ 沿不了 ⇒ 整轮拒绝。
+      // 这一档不得并入「按设计扣下」的 ok:true：那会让一份少了它的快照落进远端历史，事后又无从自证。
+      // 形态与导出失败那一档对齐（ok:false + conflict + 零远端写入 + 基线不动）。
+      if (unlandedGuard.unreadable.length > 0) {
+        return { ok: false, snapshotId: '', sections: [], warnings, conflict: true, message: unlandedGuard.message };
+      }
       // 按设计扣下（同类 all-unlanded）：ok:true + snapshotId:'' 是仓库口径，也让手动推送走终局回执而非「推送失败」
       return { ok: true, snapshotId: '', sections: [], warnings, message: unlandedGuard.message, skipped: 'unlanded-dropped' };
     }
