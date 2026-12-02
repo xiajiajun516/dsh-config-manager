@@ -379,11 +379,23 @@ export interface ChangeRecord {
   source: 'local' | 'remote' | 'merge' | 'delete';
 }
 
-/** 精确撤销：只回滚该 tx 触及的路径，且当前 hash 必须仍等于当时 afterHash */
+/**
+ * 精确撤销：只回滚该 tx 触及的路径，且当前 hash 必须仍等于当时 afterHash。
+ *
+ * `expectedCurrentHash: null` = **if-none-exists**：要求该路径当前不存在。
+ * 撤销一次「删除」需要它（重建被删对象），撤销一次「新建」也可用它表达幂等删除。
+ */
 export interface UndoPlan {
   txId: string;
-  restores: { path: ObjectPath; expectedCurrentHash: ContentHash; bytes?: Uint8Array }[];
-  deletions: { path: ObjectPath; expectedCurrentHash: ContentHash }[];
-  /** hash 已被后续修改改变的路径，不撤销，进这里交给用户裁决 */
-  skipped: { path: ObjectPath; reason: 'moved-on' | 'missing' | 'conflict' }[];
+  restores: { path: ObjectPath; expectedCurrentHash: ContentHash | null; bytes?: Uint8Array }[];
+  deletions: { path: ObjectPath; expectedCurrentHash: ContentHash | null }[];
+  /**
+   * 不撤销的路径，交给用户裁决。
+   * `not-recreatable` = 该事务删除了此文件，但撤销计划表达不了「重建」——
+   * **撤不了，不是文件丢了**；`missing` 只用于「目标内容确实不在本地」。
+   */
+  skipped: {
+    path: ObjectPath;
+    reason: 'moved-on' | 'missing' | 'conflict' | 'not-recreatable';
+  }[];
 }
