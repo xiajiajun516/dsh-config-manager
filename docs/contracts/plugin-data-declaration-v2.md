@@ -655,8 +655,8 @@
 - 导入侧同样拒绝写入洞内路径（`plugin-data.ts:773`、`:877`）。
 
 **所以 cache 不需要父区域 `exclude` 它**：任何更浅的 `config` / `assets` 区域都会自动避开
-`role: 'cache'` 的子区域。这与 v1 文档第 76、220 行的说法相反（那两行说「只写 cache 不挖洞，
-父区域照样会收」），是实现先行于文档的一处偏差。
+`role: 'cache'` 的子区域。v1 文档原先说反了（「只写 cache 不挖洞，父区域照样会收」），是
+实现先行于文档的一处偏差，现已在 `c6f71c72` 按代码改正，两份文档口径一致。
 
 【v2】保留该语义，并写清边界：
 
@@ -765,9 +765,9 @@ v2 是**声明语法**的版本，不是包格式的版本。落地时是否需�
 | D8 | 无关区域重叠 | 收一次 + `pluginDataAreaOverlap` | 不变 | 否 | 无 |
 | D9 | `dsh.dataDirsVersion` | 不存在（未知字段忽略） | 版本门：`>= 2` 才启用新语法 | 否 | 无 |
 | D10 | `label` / `id` / `include` / `required` / `path` 归一 | 见 §4 | 不变 | 否 | 无 |
-| D11 | 写侧白名单范围 | v1 文档第 172 行只写两类（内置 + 声明区域）；代码还有第三类**预留根** `plugin-data/<pkg>`（`plugin-data-registry.ts:676-696` 的 `reservedRootSources`，含 `assets`/`cache` 子区域与 `excludeRel: ['assets','cache']`） | 按代码口径写进契约：白名单 = 内置 + 声明区域 + 预留根 | 否（口径更正） | 这是「已安装但未声明」的插件备份能落地的唯一通道，文档漏写会让实现者删掉它 |
-| D12 | 内置覆盖范围 | v1 文档第 149/152 行说只挡「同一个目录」，示例 `.dsh-wallpaper-engine/user-media` 仍生效；实际按 `isRelWithin` 覆盖**整棵子树**（`:555-568` 的 `builtinCoverage` + `:571-573` 的 `coveredBy`），该示例实测被挡 | 写明「同路径或子树」；示例换成不在任何内置区域子树下的路径 | 否（口径更正） | 存量声明若踩在子树里，本来就被挡，行为不变 |
-| D13 | `~` 前缀 | v1 文档第 94/213 行说 `~/.x` 被拒；实际 `normalizeHomeRel`（`:283-292`）**没有 `~` 检测**，`~/.my-plugin` 被收进 `<osHome>/~/.my-plugin` | `path` 拒绝含 `~` 段（`invalid-path`）；`resolve` 结果允许 `~`，先展开再判（§4.1.1） | **是**（声明被拒） | 写了 `~` 的存量声明从「静默收错目录」变成「明确报 `invalid-path`」 |
+| D11 | 写侧白名单范围 | v1 文档第 172 行只写两类（内置 + 声明区域）；代码还有第三类**预留根** `plugin-data/<pkg>`（`plugin-data-registry.ts:676-696` 的 `reservedRootSources`，含 `assets`/`cache` 子区域与 `excludeRel: ['assets','cache']`） | 按代码口径写进契约：白名单 = 内置 + 声明区域 + 预留根 | 否（口径更正） | 这是「已安装但未声明」的插件备份能落地的唯一通道，文档漏写会让实现者删掉它。v1 文档已在 `c6f71c72` 补上第三类。 |
+| D12 | 内置覆盖范围 | v1 文档第 149/152 行说只挡「同一个目录」，示例 `.dsh-wallpaper-engine/user-media` 仍生效；实际按 `isRelWithin` 覆盖**整棵子树**（`:555-568` 的 `builtinCoverage` + `:571-573` 的 `coveredBy`），该示例实测被挡 | 写明「同路径或子树」；示例换成不在任何内置区域子树下的路径 | 否（口径更正） | 存量声明若踩在子树里，本来就被挡，行为不变。v1 文档已在 `c6f71c72` 按子树口径改正，并把示例换成不在任何内置区域子树下的路径。 |
+| D13 | `~` 前缀 | v1 文档第 94/213 行说 `~/.x` 被拒；当时 `normalizeHomeRel`（`:283-292`）**没有 `~` 检测**，`~/.my-plugin` 被收进 `<osHome>/~/.my-plugin`。代码已在 `802f7609` 补上（`:294` 拒整段 `~`），v1 文档已在 `c6f71c72` 同步为「含 `~` 段」的理由 | `path` 拒绝含 `~` 段（`invalid-path`）；`resolve` 结果允许 `~`，先展开再判（§4.1.1） | **是**（声明被拒） | 写了 `~` 的存量声明从「静默收错目录」变成「明确报 `invalid-path`」 |
 | D14 | home 之外的解析结果 | 不存在；`env` 只判「是否等于默认位置」，超出 home 没有表示能力（`plugin-data.ts:439-452`） | 区域级 `allowOutsideHome` + 第三种根 `absolute` + `//` ref + 导入侧目标校验（§4.12、§5.5、§9.4） | **是**（新字段 / 新根） | 不写开关 ⇒ 行为不变；旧包没有 `//` ref |
 
 ---
@@ -1014,10 +1014,10 @@ Q12 的「v1 改代码」不在本文件范围内（本文件只定 v2 语义与
 | E45 | `src/adapters/messages.ts:57-61` | 五个 dropped reason 的文案键 |
 | E46 | `src/adapters/messages.ts:68` | `adapter.pluginDataDeclaredShadowed` |
 | E47 | `src/core/plugin-data-registry.test.ts:513` | 「backup 只认 skip」被测试钉死 |
-| E48 | `docs/contracts/plugin-data-declaration.md:88` | v1 文档承诺「写 take 可带走缓存」（与代码不符） |
-| E49 | `docs/contracts/plugin-data-declaration.md:76`、`:220` | v1 文档说 cache 不挖洞（与代码不符） |
+| E48 | `docs/contracts/plugin-data-declaration.md:90`（原 `:88`） | v1 文档曾承诺「写 take 可带走缓存」（与代码不符），已在 `c6f71c72` 改正 |
+| E49 | `docs/contracts/plugin-data-declaration.md:78`、`:223`（原 `:76`、`:220`） | v1 文档曾说 cache 不挖洞（与代码不符），已在 `c6f71c72` 改正 |
 | E50 | `src/core/plugin-data-registry.ts:676-696` | `reservedRootSources`：写侧白名单第三类「预留根 `plugin-data/<pkg>`」，含 `assets`/`cache` 子区域与 `excludeRel: ['assets','cache']` |
-| E51 | `docs/contracts/plugin-data-declaration.md:94`、`:213` | v1 文档说 `~/.x` 被拒（与代码不符，见 D13） |
+| E51 | `docs/contracts/plugin-data-declaration.md:96`、`:215`（原 `:94`、`:213`） | v1 文档曾说 `~/.x` 被拒，但当时代码无 `~` 检测（见 D13）；代码已在 `802f7609` 补上，文档已在 `c6f71c72` 同步理由 |
 | E52 | `src/core/plugin-data-registry.ts:41-49` | `PluginDataRoot` 两档：注释 `41-48`、类型 `:49`（v2 加 `absolute`） |
 | E53 | `src/adapters/units.ts:72-77` | 单元 id = `sectionId + ':' + unit`，`label = unit`：绝对路径不进 key 后，外置盘显示名只能靠区域 `label` 或渲染侧标记（不改 units.ts） |
 | E54 | `src/sync/partial-apply.ts:71` | `itemId.split(':')[0]` 取分区 id：确认「key 里出现 `:` 不会破解析」的退路；v2 最终不依赖它（§5.5 让绝对路径不进 keyspace） |
