@@ -397,3 +397,48 @@ v1 是**单引擎 + 单活跃通道**结构：一个 `SyncEngine` 实例绑定�
 | G8 | 1 万小文件 / 500MB 性能基线 | 无数据集，未跑 | 基准脚本与结果 |
 | G9 | `sync-scope.ts`（256 行）如何决定 `SYNC_ROOT_DIRS` 与 sparse cone 的关系 | 只读了 `git-transport.ts` 侧的 `ADOPT_ROOT_ALLOW`/`ensureSparseConeCoversLatest` 注释 | `sync-scope.ts` 全文 + 一次 cone 补齐的运行时日志 |
 | G10 | R-01 的「远端骤降」在真机上是否发生过 | 只有代码推导，无事故记录引用 | `docs/evidence/sync-channel.md` 或 issue 中的真机记录 |
+
+---
+
+## 9 迁移器覆盖索引（WS-I · v1 → v2 迁移）
+
+读法：**覆盖** = 迁移器自身有代码 + 测试钉住；**部分** = 迁移器只承担「不把错误事实搬过去」的那一半，根因与根治在别的 WS；**不属职责** = 迁移路径根本不经这段逻辑（写明归属）。
+
+| R | 迁移器覆盖 | 证据（文件:行 / 测试名） | 归属 |
+| --- | --- | --- | --- |
+| R-01 远端骤降无拦截 | 不属职责 | 迁移器不读远端：`src/sync/v2/migrate/plan.ts:308` `planMigration` 输入只有 `syncDir` 与本地快照目录 | WS-E `coordinator/safety-gate.ts:83` |
+| R-02 加密通道内容不可见 | **部分** | 加密快照无密码 → `status:'locked'`、`sectionFacts` 恒空、记 rescan `encrypted-without-password`（`src/sync/v2/migrate/v1-snapshots.ts` `readSnapshotFacts`；测试 `v1-snapshots.test.ts`「locked：加密快照没密码时不可读也不猜」）；F10 非秘密参数随事实带出、密文本体剥掉（测试「encryption info is carried verbatim, ciphertext body is stripped (F10)」） | 内容级安全网 → WS-D |
+| R-03 manifest 损坏 = 快照静默消失 | **覆盖** | 三态来自 `src/sync/v2/model/manifest.ts` `readManifestV2`（ok/missing/corrupt）；损坏即 `MigratedSnapshotFacts.status='corrupt'` 且不参与清单选择，`planMigration` 记 blocker `snapshot-corrupt`；测试 `v1-snapshots.test.ts`「corrupt」两条 + `plan.test.ts`「blocked」族 | WS-A |
+| R-04 分区级裁决吞叶级 | 不属职责 | 迁移不产生裁决：交接文档只带 `pendingMerge`/`unlandedSections` 原样，不落任何叶级决议 | WS-B `core/merge.ts:99` |
+| R-05 基线语义 ≠ 共同祖先 | **部分** | 迁移**不冒充**共同祖先：`baseline.provenance='v1-local-push'`、`generation:null`、`ancestorGeneration:null`，并在 `warnings` 里显式声明（`src/sync/v2/migrate/plan.ts:308`；测试 `plan.test.ts`「ready」「ancestor-copy」） | 根治 → WS-A/WS-B |
+| R-06 条件写方言差异 | 不属职责 | 迁移不经 provider：写侧只有本地两个固定目标 | WS-C `providers/write-guard.ts:175` |
+| R-07 祖先副本丢失四路径 | **覆盖** | 祖先目录读不出/不存在 → warning `ancestor-copy-missing`，绝不静默降级成「无祖先」（`plan.ts:308`；测试 `plan.test.ts`「ancestor-copy-missing」）；`ancestorId=''` 按 v1 自身规则折 null（`v1-state.ts`；测试「ok：v3 状态逐字段归一化」） | WS-A |
+| R-08 部分成功边界靠自觉 | **部分** | 迁移只做事实搬运：`unlandedSections`/`applyingSections`/`pendingMerge` 原样进交接文档 + warning，绝不把「未落地」写成「已同步」 | WS-E `coordinator/sync-group.ts:330` |
+| R-09 blob 仓 GC 引用集 | **部分** | 外置分区按 `.blobs.json` 事实记账（`contentAddressed` 标志 + 逐文件 contentHash），不复制也不清点 GC | WS-C |
+| R-10 重启即失忆 | **部分（仅执行侧）** | 迁移执行前把每个目标的原始字节落成事务快照 `<syncDir>/v2/.migration-tx/<txId>.json`，崩溃后可 `rollbackMigration` 字节级还原（`execute.ts:184`/`:310`；测试 `execute.test.ts`「rollback：按事务快照字节级还原」） | 队列恢复 → WS-A `state/task-queue.ts:215` |
+| R-11 基线推进到别人的快照 | **覆盖** | `generation:null` + `baseline.generation===null` 由 `checkPlan` 断言（`plan.ts:496`）⇒ 不产生「假的代际对应」；清单构建固定 `generation:1/parentGeneration:null`（`manifest-build.ts:71`） | WS-A |
+| R-12 状态写入只有进程内串行 | 不属职责 | 迁移写两个固定目标前先判目标冲突（blocker `target-conflict`）且目标唯一（`checkPlan` 的 `plan.targets-unique`） | WS-A StateStore |
+| R-13 墓碑三个失效面 | **覆盖（迁移侧）** | v1 无文件墓碑 ⇒ 显式 `tombstones: []`（省略会被读成「未知」，测试 `plan.test.ts`「ready」断言 `tombstones` 为显式空数组）；上限策略在 `model/manifest.ts:609` `enforceTombstoneLimit`（5000） | WS-B |
+| R-14 历史文件损坏阻断整轮 | **部分** | 迁移只读 `sync-state.json` 与快照，不读 `sync-history.json` ⇒ 历史损坏不影响迁移（这是「不读即不阻断」，不是修好了 R-14） | WS-A |
+
+### 9.1 迁移必须保真的字段 → 落点
+
+| 字段 | 迁移落点 | 说明 |
+| --- | --- | --- |
+| F1 分区 hash/updatedAt | `MigratedStateDoc.baseline.sections` | 原样，不折算对象数 |
+| F2 `lastSnapshotId` | `baseline.snapshotId` | |
+| F3 `ancestorId` + 祖先目录 | `baseline.ancestorSnapshotId` + `provenance` | 祖先目录不复制（本机目录仍在，复制会造假副本） |
+| F4 `lastRemoteSections` | `MigratedStateDoc.lastRemoteSections` | 原样 |
+| F5 `sessionUnits`/`deletedSessions` | `MigratedStateDoc.sessionUnits`/`deletedSessions` | 原文搬运，不归一化 |
+| F6 `pendingMerge` | `MigratedStateDoc.pendingMerge` | 原样 + warning |
+| F7 `unlanded`/`applying` | `MigratedStateDoc.unlandedSections`/`applyingSections` | 原样 |
+| F8 `deviceId`/`deviceName` | `MigratedStateDoc.device` | 缺则回落参数 |
+| F9 远端 sectionHashes | `MigratedSnapshotRef.sectionHashes` | 只在快照声明时带出 |
+| F10 EncryptionInfo | `MigratedSnapshotFacts.encryptionInfo` / `MigratedSnapshotRef.encryptionInfo` | 非秘密参数原样；`data` 永不搬 |
+| F11 `sourceHome` | 快照 manifest 里的原样保留 | 不参与路径推导（缺则不猜） |
+| F12 墓碑顺序 | v1 无文件墓碑 | 显式空数组，顺序问题不存在 |
+
+### 9.2 两条边界裁决的落地
+
+1. **JSON 分区无对象形态**：`planMigration` 只记 `rescanRequired` 的 `no-object-level-hash`，绝不把 v1 分区 hash 折成假 `objectCount`（测试 `plan.test.ts`「default home base: file section yields objects, JSON section reports no-object-level-hash」）。
+2. **home 基准**：单一事实源 = `src/core/backup.ts:140` 的 `FILE_BASES`（已导出）；`src/sync/v2/migrate/home-base.ts` 只做「分区 → 基准」的窄适配，三态 `string`（含 `''` = home 根）/ `undefined`（v1 非文件类分区）/ `null`（文件类但基准未知，当前不产生）。测试 `home-base.test.ts` 四个用例，逐分区与 `FILE_BASES` 对位、非文件类必须 `undefined`、`''` 必须保留。

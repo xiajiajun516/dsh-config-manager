@@ -159,6 +159,11 @@ export interface MigratedSnapshotFacts {
   readonly createdAt: string | null;
   /** 加密快照（`sections.encrypted.json` 存在；未解密时 sectionFacts 恒空） */
   readonly encrypted: boolean;
+  /**
+   * F10：密文载荷的 `info`（格式/KDF/盐等**非秘密**参数），原样搬运，绝不丢 ——
+   * 下一轮要知道「这份快照是用哪套参数封的」。`data`（密文本体）永不搬进交接文档。
+   */
+  readonly encryptionInfo: Readonly<Record<string, unknown>> | null;
   /** 快照 manifest 摘要（原样搬运；迁移不改写它） */
   readonly manifest: Readonly<Record<string, unknown>> | null;
   /** 快照声明包含的分区（manifest.sectionIds + 声明 hash 里出现的已知分区） */
@@ -204,6 +209,8 @@ export interface MigratedSnapshotRef {
   readonly id: string;
   readonly createdAt: string;
   readonly encrypted: boolean;
+  /** F10：加密快照的非秘密参数（`encrypted:false` 时为 null）；密文本体永不进交接文档 */
+  readonly encryptionInfo: Readonly<Record<string, unknown>> | null;
   readonly sectionHashes: Readonly<Record<string, string>>;
 }
 

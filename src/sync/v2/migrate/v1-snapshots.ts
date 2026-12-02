@@ -336,6 +336,31 @@ async function probeFileSection(
   };
 }
 
+/**
+ * F10：只取密文载荷的 `info`（格式/KDF/盐等非秘密参数），`data` 一律剥掉。
+ * 读不出就返回 null（「读不出」≠「没有」这句话由 facts.status 单独表达）。
+ */
+async function readEncryptionInfo(dir: string): Promise<Readonly<Record<string, unknown>> | null> {
+  const abs = path.join(dir, SNAPSHOT_ENCRYPTED_FILE);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse((await fs.readFile(abs)).toString('utf8')) as unknown;
+  } catch {
+    return null;
+  }
+  if (!isPlainObject(parsed)) return null;
+  const envelope = parsed['encrypted'];
+  if (!isPlainObject(envelope)) return null;
+  const info = (envelope as Record<string, unknown>)['info'];
+  if (!isPlainObject(info)) return null;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(info as Record<string, unknown>)) {
+    if (key === 'data') continue;
+    out[key] = value;
+  }
+  return out;
+}
+
 /** 解密载荷 → 分区 → 事实（加密快照没有分区级 hash，`hashVerified` 恒 false）。 */
 async function probeEncryptedSections(
   dir: string,
@@ -416,6 +441,7 @@ export async function readSnapshotFacts(
     id: null,
     createdAt: null,
     encrypted: false,
+    encryptionInfo: null,
     manifest: null,
     sectionIds: [],
     sectionFacts: [],
@@ -462,11 +488,15 @@ export async function readSnapshotFacts(
     .then((stat) => stat.isFile())
     .catch(() => false);
 
+  // F10：加密快照的非秘密参数随事实一起带出（不含密文本体）。
+  const encryptionInfo = encrypted ? await readEncryptionInfo(dir) : null;
+
   const header = {
     dir,
     id,
     createdAt,
     encrypted,
+    encryptionInfo,
     manifest,
     sectionIds: known,
     unknownSections,

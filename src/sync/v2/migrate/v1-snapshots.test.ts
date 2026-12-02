@@ -185,3 +185,39 @@ test('unknownSections：声明里出现注册表不认识的分区名时带出�
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// ── WS-I closing: F10 — the non-secret EncryptionInfo must survive migration ──
+// The ciphertext body (`data`) must never enter the handoff document; format/KDF/salt must.
+test('encryption info is carried verbatim, ciphertext body is stripped (F10)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dcm-migrate-snap-'));
+  try {
+    const dir = join(root, 'snap-1');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'manifest.json'), JSON.stringify({
+      id: 'snap-1',
+      createdAt: '2026-12-01T08:00:00.000Z',
+      manifest: { schemaVersion: 1, sectionIds: ['skills'] },
+      sectionHashes: {},
+    }, null, 2), 'utf8');
+    await writeFile(join(dir, 'sections.encrypted.json'), JSON.stringify({
+      encrypted: {
+        info: { format: 'dcm-sync-sealed', formatVersion: 1, keyId: 'k1', iterations: 600000, data: 'CIPHERTEXT-BODY' },
+        data: 'CIPHERTEXT-BODY',
+      },
+    }, null, 2), 'utf8');
+
+    const facts = await readSnapshotFacts(dir);
+    assert.equal(facts.status, 'locked');
+    assert.notEqual(facts.encryptionInfo, null);
+    const info = facts.encryptionInfo as Record<string, unknown>;
+    assert.equal(info['format'], 'dcm-sync-sealed');
+    assert.equal(info['formatVersion'], 1);
+    assert.equal(info['keyId'], 'k1');
+    assert.equal(info['iterations'], 600000);
+    // 密文本体一个字节都不该出现在事实里
+    assert.equal(info['data'], undefined);
+    assert.ok(!JSON.stringify(facts).includes('CIPHERTEXT-BODY'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

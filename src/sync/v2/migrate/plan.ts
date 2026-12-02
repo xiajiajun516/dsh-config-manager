@@ -231,6 +231,7 @@ function buildDoc(input: DocBuildInput): DocBuildResult {
       id: snapshot.id,
       createdAt: snapshot.createdAt,
       encrypted: snapshot.encrypted,
+      encryptionInfo: snapshot.encryptionInfo,
       sectionHashes,
     });
   }
