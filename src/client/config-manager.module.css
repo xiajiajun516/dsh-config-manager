@@ -9007,3 +9007,175 @@ button.profileRowMain:hover {
     gap: var(--cm-sp-1);
   }
 }
+
+/* ── Sync 2.0 视图层（WS-F：概览 / 真实进度 / 设备）───────────────────────────────
+   规则来源：DESIGN.md（唯一权威）+ docs/evidence/sync-v2-audit-ui.md §4.1。
+   · 颜色只写 --cm-*，tint 一律 color-mix；字号/圆角/间距只取既有档位（css-scale-guard）。
+   · 进度条高度 6px 属布局尺寸（守卫不覆盖宽高），颜色按数据面状态分档：
+     determinate = 主色、settled = 成功色、indeterminate = 主色 18% 底（**不画填充块**，
+     所以「比例未知」不会被读成 0%）。
+   · 长列表（设备）限高 240px 内滚，禁止把整页撑长。 */
+
+.v2Card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-3);
+}
+
+.v2CardHead {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-sp-2);
+}
+
+.v2CardTitle {
+  font-size: var(--cm-fs-title);
+  color: var(--cm-text-1);
+  line-height: 1.25;
+}
+
+/* 头部动作贴右：用自动外边距而不是 space-between，标题变长时不挤压徽章 */
+.v2HeadAction {
+  margin-left: auto;
+}
+
+.v2CountGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: var(--cm-sp-2);
+}
+
+.v2Count {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-1);
+  padding: var(--cm-sp-2) var(--cm-sp-3);
+  background: var(--cm-surface-2);
+  border-radius: var(--cm-r-2);
+}
+
+.v2CountValue {
+  font-size: var(--cm-fs-title);
+  color: var(--cm-text-1);
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.v2CountLabel {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  line-height: 1.5;
+}
+
+/* 机器码/诊断碎片：等宽露出，不与人类文案混排 */
+.v2Detail {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  word-break: break-all;
+}
+
+.v2TaskList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.v2TaskRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-2);
+  padding: var(--cm-sp-3);
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-2);
+}
+
+.v2TaskHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-sp-2);
+}
+
+.v2TaskMeta {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  line-height: 1.5;
+}
+
+.v2TaskActions {
+  display: flex;
+  gap: var(--cm-sp-2);
+}
+
+.v2WarnText {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-warn);
+  line-height: 1.5;
+}
+
+.v2ErrorText {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-error);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.v2Bar {
+  position: relative;
+  overflow: hidden;
+  height: 6px;
+  border-radius: var(--cm-r-pill);
+  background: var(--cm-surface-2);
+}
+
+.v2BarFill {
+  height: 100%;
+  background: var(--cm-accent);
+  border-radius: var(--cm-r-pill);
+}
+
+/* 比例未知：静态底色，且组件在这一档不渲染 .v2BarFill —— 视觉上就不能被读成 0% */
+.v2Bar[data-state='indeterminate'] {
+  background: color-mix(in srgb, var(--cm-accent) 18%, transparent);
+}
+
+/* 已终结（完成/取消/失败）：成功色；部分完成由徽章表达，这里不另设色以免双重语义 */
+.v2Bar[data-state='settled'] .v2BarFill {
+  background: var(--cm-ok);
+}
+
+/* 设备列表内滚（长列表限高，见 DESIGN.md 的 *Scroll 一族约定） */
+.v2Scroll {
+  max-height: 240px;
+  overflow: auto;
+}
+
+.v2DeviceRow {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-sp-2);
+  padding: var(--cm-sp-2) var(--cm-sp-3);
+  border-bottom: 1px solid var(--cm-line-1);
+}
+
+.v2DeviceRow:last-child {
+  border-bottom: 0;
+}
+
+.v2DeviceName {
+  font-size: var(--cm-fs-base);
+  color: var(--cm-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2DeviceMeta {
+  margin-left: auto;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  line-height: 1.5;
+}
