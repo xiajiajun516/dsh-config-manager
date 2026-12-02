@@ -1,0 +1,626 @@
+/**
+ * 同步 2.0 · 持久化任务队列（计划 §6.4；审计条目 R-10 / R-12 / R-14）。
+ *
+ * 为什么要有这个文件（v1 的病根）：R-10「重启即失忆」——队列与退避只活在内存里，
+ * 桌面重开或 CLI 各跑一次就丢；R-12「跨进程状态互覆盖」——同一份队列被两个写者整份覆盖；
+ * R-14「历史损坏拖垮整轮同步」——一份读不出/读半截的持久化文件把整轮同步打成失败。
+ *
+ * 落盘形态（与 §6.4 一致）：
+ * - `<dir>/tasks.json`：压缩快照（`atomicWriteFile` 临时文件 + fsync + rename 原子替换）；
+ * - `<dir>/tasks.journal.jsonl`：追加式事件账本，每行一条 `{seq, at, op, task}`；
+ * - 加载顺序 = 先读快照、再回放 `seq > 快照 seq` 的账本行（last-wins），故「快照写失败但账本已落」
+ *   仍然可重建；压缩阈值见 `TASK_JOURNAL_COMPACT_LINES`。
+ *
+ * 三道纪律：
+ * 1. **单一写入者（本进程内）**：所有变更排进一条 promise 链，两笔写不交叠。
+ *    **不做跨进程文件锁**（与 `src/sync/state-writes.ts` 同口径：跨进程互斥不属于本文件，
+ *    不能在这里冒充；v2 的跨进程单写者由协调层/StateStore 承担）。
+ * 2. **损坏 ≠ 空**（R-03 同族）：`tasks.json` 结构不对、账本中间行解析不了 → 抛
+ *    `TaskQueueError('queue-corrupt')`，绝不静默当空队列继续跑（那会把待办任务全部当成不存在）。
+ *    账本**末尾**的半截行是崩溃残留，允许跳过（追加写只会截断最后一行）。
+ * 3. **不存二进制**：payload 顶层是 `Uint8Array` / `ArrayBuffer` 直接拒绝入队；
+ *    元数据（除 payload）超过 1 KB 拒绝入队（§6.4）。
+ *
+ * 退避（§6.4）：`base 1s × 2^(attempts-1)`，封顶 1h，抖动 ±20%，`attempts >= 8 → dead`。
+ * `attempts` 在 `claim()` 时自增（一次 claim 就是一次尝试），故首次失败等 1s，第二次 2s……
+ */
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+import { atomicWriteFile } from '../../../utils/atomic-write.ts';
+import { isENOENT } from '../../../utils/guards.ts';
+import type { SyncPhase, SyncTask, TaskQueue } from '../../contracts.ts';
+
+/** 快照文件 schema 标识（与 v1 的 `dsh-sync-state` 区分，避免误读）。 */
+export const TASK_SNAPSHOT_SCHEMA = 'dsh-sync-tasks';
+
+/** 快照文件格式版本。 */
+export const TASK_SNAPSHOT_VERSION = 1;
+
+/** 退避基数（§6.4：base 1s）。 */
+export const TASK_BACKOFF_BASE_MS = 1_000;
+
+/** 退避上限（§6.4：max 1h）。 */
+export const TASK_BACKOFF_MAX_MS = 60 * 60 * 1_000;
+
+/** 抖动比例（§6.4：±20%）。 */
+export const TASK_BACKOFF_JITTER_RATIO = 0.2;
+
+/** 达到该尝试次数后失败即 `dead`（§6.4：attempts >= 8 → dead，保留给 UI 重试）。 */
+export const TASK_MAX_ATTEMPTS = 8;
+
+/** 单条任务元数据上限（§6.4：≤ 1 KB，不含 payload）。 */
+export const TASK_METADATA_MAX_BYTES = 1_024;
+
+/** 账本压缩阈值：超过该行数就把账本清空（快照已是权威，清空即压缩）。 */
+export const TASK_JOURNAL_COMPACT_LINES = 1_000;
+
+/** 快照文件名。 */
+export const TASK_SNAPSHOT_FILE = 'tasks.json';
+
+/** 追加式账本文件名。 */
+export const TASK_JOURNAL_FILE = 'tasks.journal.jsonl';
+
+/** 队列错误码（`TaskQueueError.code`）。 */
+export type TaskQueueErrorCode =
+  | 'queue-corrupt'
+  | 'task-not-found'
+  | 'task-state'
+  | 'metadata-too-large'
+  | 'payload-binary'
+  | 'idempotency-conflict';
+
+/** 队列的显式失败：带机器可读 code，调用方不必解析 message。 */
+export class TaskQueueError extends Error {
+  readonly code: TaskQueueErrorCode;
+
+  constructor(code: TaskQueueErrorCode, message: string) {
+    super(message);
+    this.name = 'TaskQueueError';
+    this.code = code;
+  }
+}
+
+/**
+ * 持久化任务记录：`SyncTask` 的冻结字段 + 运行锚点。
+ *
+ * 为什么锚点不写进 `contracts.ts`：`contracts.ts` 已冻结（提交 fd0e5768），`SyncTask` 的字段集
+ * 是跨 WS 接口，不得为 WS-A 的实现细节加字段。锚点是**持久化实现**的一部分，由本文件持有；
+ * fsm 的 `RunAnchors` 刻意用最小结构类型，两者靠结构兼容对接。
+ */
+export interface PersistedSyncTask extends SyncTask {
+  /** 进入失败的时刻（ISO-8601）；`retrying` 续跑与 `recovering` 取消闸门的依据 */
+  failedAt?: string;
+  /** 失败发生时所处阶段（供 `canCancelFromRecovering` 判定是否进过提交阶段） */
+  failedPhase?: SyncPhase;
+  /** 暂停时刻（ISO-8601）；由编排层在进入 `paused` 时写入 */
+  pausedAt?: string;
+  /** 失败/暂停前所处的主链阶段（`retrying`/`paused` 的续跑目标） */
+  resumePhase?: SyncPhase;
+  /** 最近一次 claim 的时刻（诊断用，不参与调度） */
+  claimedAt?: string;
+}
+
+/** 退避策略（可注入，便于测边界；缺省即 §6.4 的取值）。 */
+export interface TaskBackoffPolicy {
+  readonly baseMs: number;
+  readonly maxMs: number;
+  readonly jitterRatio: number;
+  readonly maxAttempts: number;
+}
+
+/** 队列构造参数。 */
+export interface TaskQueueOptions {
+  /** 落盘目录（生产为 `<DSH_HOME>/sync/v2`，测试为临时目录） */
+  readonly dir: string;
+  /** 时钟（毫秒）；测试注入以验证退避边界 */
+  readonly now?: () => number;
+  /** 抖动源，返回 [0,1)；缺省 `Math.random`。测试注入 0.5 得到零抖动 */
+  readonly random?: () => number;
+  /** 退避策略覆盖 */
+  readonly backoff?: Partial<TaskBackoffPolicy>;
+}
+
+type JournalOp = 'enqueue' | 'merge' | 'claim' | 'complete' | 'fail' | 'cancel' | 'recover';
+
+interface JournalEntry {
+  readonly seq: number;
+  readonly at: string;
+  readonly op: JournalOp;
+  readonly task: PersistedSyncTask;
+}
+
+interface SnapshotFile {
+  readonly schema: typeof TASK_SNAPSHOT_SCHEMA;
+  readonly schemaVersion: typeof TASK_SNAPSHOT_VERSION;
+  readonly seq: number;
+  readonly updatedAt: string;
+  readonly tasks: readonly PersistedSyncTask[];
+}
+
+const TASK_STATES: readonly SyncTask['state'][] = [
+  'queued',
+  'running',
+  'succeeded',
+  'failed',
+  'cancelled',
+  'dead',
+];
+
+const TASK_KINDS: readonly SyncTask['kind'][] = ['sync', 'push', 'pull', 'verify', 'undo', 'migrate'];
+
+const DEFAULT_POLICY: TaskBackoffPolicy = {
+  baseMs: TASK_BACKOFF_BASE_MS,
+  maxMs: TASK_BACKOFF_MAX_MS,
+  jitterRatio: TASK_BACKOFF_JITTER_RATIO,
+  maxAttempts: TASK_MAX_ATTEMPTS,
+};
+
+/** 持久化任务队列（§6.4 `TaskQueue` 的实现）。 */
+export class PersistentTaskQueue implements TaskQueue {
+  private readonly dir: string;
+  private readonly snapshotPath: string;
+  private readonly journalPath: string;
+  private readonly now: () => number;
+  private readonly random: () => number;
+  private readonly policy: TaskBackoffPolicy;
+
+  private readonly tasks = new Map<string, PersistedSyncTask>();
+  private seq = 0;
+  private journalLinesSinceSnapshot = 0;
+  private loaded = false;
+  private chain: Promise<unknown> = Promise.resolve();
+
+  constructor(opts: TaskQueueOptions) {
+    this.dir = opts.dir;
+    this.snapshotPath = path.join(this.dir, TASK_SNAPSHOT_FILE);
+    this.journalPath = path.join(this.dir, TASK_JOURNAL_FILE);
+    this.now = opts.now ?? Date.now;
+    this.random = opts.random ?? Math.random;
+    this.policy = { ...DEFAULT_POLICY, ...(opts.backoff ?? {}) };
+  }
+
+  async enqueue(task: Omit<SyncTask, 'id' | 'attempts' | 'state' | 'createdAt' | 'updatedAt'>): Promise<SyncTask> {
+    return this.serial(() => this.enqueueLocked(task));
+  }
+
+  async claim(): Promise<SyncTask | null> {
+    return this.serial(() => this.claimLocked());
+  }
+
+  async complete(id: string, result?: unknown): Promise<void> {
+    // `result` 不入队列记录：任务结果由编排层落自己的账本（§6.4 明确队列只存 ≤1 KB 元数据）
+    void result;
+    await this.serial(() => this.completeLocked(id));
+  }
+
+  async fail(id: string, error: SyncTask['error']): Promise<void> {
+    await this.serial(() => this.failLocked(id, error));
+  }
+
+  async cancel(id: string): Promise<void> {
+    await this.serial(() => this.cancelLocked(id));
+  }
+
+  async list(filter?: { state?: SyncTask['state'] }): Promise<SyncTask[]> {
+    return this.serial(async () => {
+      await this.ensureLoaded();
+      const state = filter?.state;
+      const rows = [...this.tasks.values()].filter((task) => state === undefined || task.state === state);
+      return rows.sort(compareTasks).map(cloneTask);
+    });
+  }
+
+  async recover(): Promise<void> {
+    await this.serial(() => this.recoverLocked());
+  }
+
+  /** `list()` 的带锚点版本（`SyncTask` 冻结字段里没有 `failedAt`，编排层需要它做续跑判定）。 */
+  async get(id: string): Promise<PersistedSyncTask | null> {
+    return this.serial(async () => {
+      await this.ensureLoaded();
+      const task = this.tasks.get(id);
+      return task === undefined ? null : cloneTask(task);
+    });
+  }
+
+  // ── 串行链 ────────────────────────────────────────────────
+
+  private serial<T>(op: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(op, op);
+    this.chain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  // ── 入队 / 去重合并 ────────────────────────────────────────
+
+  private async enqueueLocked(
+    input: Omit<SyncTask, 'id' | 'attempts' | 'state' | 'createdAt' | 'updatedAt'>,
+  ): Promise<PersistedSyncTask> {
+    await this.ensureLoaded();
+    assertMetadataSize(input);
+    assertJsonSafePayload(input.payload);
+
+    const nowMs = this.now();
+    const nowIso = toIso(nowMs);
+
+    const existing = [...this.tasks.values()].find(
+      (task) => task.idempotencyKey === input.idempotencyKey && (task.state === 'queued' || task.state === 'running'),
+    );
+
+    if (existing !== undefined) {
+      // 去重合并只认「同 key 同 kind 同 group」：三者任一不同即调用方把不同的活塞进了同一个 key，
+      // 静默合并会把两个任务的目标搅在一起，故显式拒绝（宁可炸也不猜）。
+      if (existing.kind !== input.kind || existing.groupId !== input.groupId) {
+        throw new TaskQueueError(
+          'idempotency-conflict',
+          `idempotencyKey ${input.idempotencyKey} already used by kind=${existing.kind} groupId=${existing.groupId}`,
+        );
+      }
+      const merged: PersistedSyncTask = {
+        ...existing,
+        priority: minPriority(existing.priority, input.priority),
+        providerId: input.providerId ?? existing.providerId,
+        payload: input.payload,
+        phase: input.phase ?? existing.phase,
+        updatedAt: nowIso,
+      };
+      this.tasks.set(merged.id, merged);
+      await this.commit('merge', merged);
+      return cloneTask(merged);
+    }
+
+    const created: PersistedSyncTask = {
+      ...input,
+      id: crypto.randomUUID(),
+      state: 'queued',
+      attempts: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.tasks.set(created.id, created);
+    await this.commit('enqueue', created);
+    return cloneTask(created);
+  }
+
+  // ── claim / complete / fail / cancel / recover ────────────
+
+  private async claimLocked(): Promise<PersistedSyncTask | null> {
+    await this.ensureLoaded();
+    const nowMs = this.now();
+    const candidates = [...this.tasks.values()].filter((task) => task.state === 'queued' && isDue(task, nowMs));
+    candidates.sort(compareTasks);
+    const picked = candidates[0];
+    if (picked === undefined) return null;
+
+    const claimed: PersistedSyncTask = {
+      ...picked,
+      state: 'running',
+      attempts: picked.attempts + 1,
+      claimedAt: toIso(nowMs),
+      updatedAt: toIso(nowMs),
+    };
+    delete claimed.nextAttemptAt;
+    this.tasks.set(claimed.id, claimed);
+    await this.commit('claim', claimed);
+    return cloneTask(claimed);
+  }
+
+  private async completeLocked(id: string): Promise<void> {
+    await this.ensureLoaded();
+    const task = this.mustGet(id);
+    if (task.state !== 'running') {
+      throw new TaskQueueError('task-state', `cannot complete task ${id} in state ${task.state}`);
+    }
+    const done: PersistedSyncTask = { ...task, state: 'succeeded', updatedAt: toIso(this.now()) };
+    delete done.nextAttemptAt;
+    this.tasks.set(id, done);
+    await this.commit('complete', done);
+  }
+
+  private async failLocked(id: string, error: SyncTask['error']): Promise<void> {
+    await this.ensureLoaded();
+    const task = this.mustGet(id);
+    if (task.state !== 'running') {
+      throw new TaskQueueError('task-state', `cannot fail task ${id} in state ${task.state}`);
+    }
+    const nowMs = this.now();
+    const nowIso = toIso(nowMs);
+    const failed: PersistedSyncTask = {
+      ...task,
+      error,
+      // 运行锚点：失败时刻 + 失败时所处阶段。recovering 期能否取消（canCancelFromRecovering）
+      // 与 retrying 能否直达续跑目标（planResume）都靠这两项，故在这里落，不留给调用方补。
+      failedAt: nowIso,
+      updatedAt: nowIso,
+    };
+    if (task.phase !== undefined) failed.failedPhase = task.phase;
+    delete failed.claimedAt;
+
+    if (error === undefined || error.retryable === false) {
+      failed.state = 'failed';
+      delete failed.nextAttemptAt;
+    } else if (task.attempts >= this.policy.maxAttempts) {
+      failed.state = 'dead';
+      delete failed.nextAttemptAt;
+    } else {
+      failed.state = 'queued';
+      failed.nextAttemptAt = toIso(nowMs + this.computeBackoffMs(task.attempts));
+    }
+    this.tasks.set(id, failed);
+    await this.commit('fail', failed);
+  }
+
+  private async cancelLocked(id: string): Promise<void> {
+    await this.ensureLoaded();
+    const task = this.mustGet(id);
+    // 已落定的任务不回退：succeeded/cancelled/dead 再取消是空操作（也不写账本，免造无变更事件）。
+    if (task.state === 'succeeded' || task.state === 'cancelled' || task.state === 'dead') return;
+    const cancelled: PersistedSyncTask = { ...task, state: 'cancelled', updatedAt: toIso(this.now()) };
+    delete cancelled.nextAttemptAt;
+    delete cancelled.claimedAt;
+    this.tasks.set(id, cancelled);
+    await this.commit('cancel', cancelled);
+  }
+
+  private async recoverLocked(): Promise<void> {
+    await this.ensureLoaded();
+    const running = [...this.tasks.values()].filter((task) => task.state === 'running');
+    if (running.length === 0) return;
+    const nowIso = toIso(this.now());
+    const revived: PersistedSyncTask[] = [];
+    for (const task of running) {
+      const next: PersistedSyncTask = { ...task, state: 'queued', updatedAt: nowIso };
+      delete next.claimedAt;
+      // 立即重新排队：崩溃的不是「失败」，不该继承失败退避；attempts 保留，重复崩溃仍会触顶。
+      delete next.nextAttemptAt;
+      this.tasks.set(next.id, next);
+      revived.push(next);
+    }
+    await this.commitAll('recover', revived);
+  }
+
+  // ── 持久化 ────────────────────────────────────────────────
+
+  private async ensureLoaded(): Promise<void> {
+    if (this.loaded) return;
+    await fs.mkdir(this.dir, { recursive: true });
+
+    const snapshot = await readSnapshot(this.snapshotPath);
+    if (snapshot !== null) {
+      this.seq = snapshot.seq;
+      for (const task of snapshot.tasks) this.tasks.set(task.id, task);
+    }
+
+    const journal = await readJournal(this.journalPath);
+    for (const entry of journal) {
+      // 快照已包含的事件不重放；账本比快照新的才是「快照写失败/崩溃」留下的增量。
+      if (entry.seq <= this.seq) continue;
+      this.seq = entry.seq;
+      this.tasks.set(entry.task.id, entry.task);
+    }
+    this.loaded = true;
+  }
+
+  private async commit(op: JournalOp, task: PersistedSyncTask): Promise<void> {
+    await this.appendJournal(op, task);
+    await this.writeSnapshot();
+  }
+
+  private async commitAll(op: JournalOp, tasks: readonly PersistedSyncTask[]): Promise<void> {
+    for (const task of tasks) await this.appendJournal(op, task);
+    await this.writeSnapshot();
+  }
+
+  /** 账本先行：先落可回放的事件，再写压缩快照（顺序反了会让「快照写了、账本没写」的崩溃丢事件）。 */
+  private async appendJournal(op: JournalOp, task: PersistedSyncTask): Promise<void> {
+    this.seq += 1;
+    const entry: JournalEntry = { seq: this.seq, at: toIso(this.now()), op, task: cloneTask(task) };
+    await fs.mkdir(this.dir, { recursive: true });
+    const handle = await fs.open(this.journalPath, 'a');
+    try {
+      await handle.writeFile(`${JSON.stringify(entry)}\n`, 'utf8');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    this.journalLinesSinceSnapshot += 1;
+  }
+
+  private async writeSnapshot(): Promise<void> {
+    const snapshot: SnapshotFile = {
+      schema: TASK_SNAPSHOT_SCHEMA,
+      schemaVersion: TASK_SNAPSHOT_VERSION,
+      seq: this.seq,
+      updatedAt: toIso(this.now()),
+      tasks: [...this.tasks.values()].sort(compareTasks).map(cloneTask),
+    };
+    await atomicWriteFile(this.snapshotPath, `${JSON.stringify(snapshot)}\n`, { mode: 0o600 });
+
+    if (this.journalLinesSinceSnapshot > TASK_JOURNAL_COMPACT_LINES) {
+      await atomicWriteFile(this.journalPath, '', { mode: 0o600 });
+      this.journalLinesSinceSnapshot = 0;
+    }
+  }
+
+  // ── 内部工具 ──────────────────────────────────────────────
+
+  private mustGet(id: string): PersistedSyncTask {
+    const task = this.tasks.get(id);
+    if (task === undefined) throw new TaskQueueError('task-not-found', `task not found: ${id}`);
+    return task;
+  }
+
+  /** §6.4 退避：base × 2^(attempts-1)，封顶 max，±jitter。 */
+  computeBackoffMs(attempts: number): number {
+    const exponent = Math.max(0, Math.min(attempts - 1, 30));
+    const raw = Math.min(this.policy.baseMs * 2 ** exponent, this.policy.maxMs);
+    const jitter = (this.random() * 2 - 1) * this.policy.jitterRatio;
+    return Math.max(0, Math.round(raw * (1 + jitter)));
+  }
+}
+
+// ── 纯工具 ──────────────────────────────────────────────────
+
+function cloneTask(task: PersistedSyncTask): PersistedSyncTask {
+  return structuredClone(task);
+}
+
+function toIso(ms: number): string {
+  return new Date(ms).toISOString();
+}
+
+function minPriority(a: SyncTask['priority'], b: SyncTask['priority']): SyncTask['priority'] {
+  return a <= b ? a : b;
+}
+
+/** 优先级升序（0 最高）→ createdAt → id，保证同优先级 FIFO 且顺序可复现。 */
+function compareTasks(a: PersistedSyncTask, b: PersistedSyncTask): number {
+  if (a.priority !== b.priority) return a.priority - b.priority;
+  const byCreated = a.createdAt.localeCompare(b.createdAt);
+  if (byCreated !== 0) return byCreated;
+  return a.id.localeCompare(b.id);
+}
+
+/** 到期判定：缺 `nextAttemptAt` 即可取；解析不了视为到期（宁可立刻重试，也不让队列永久卡死）。 */
+function isDue(task: PersistedSyncTask, nowMs: number): boolean {
+  if (task.nextAttemptAt === undefined) return true;
+  const due = Date.parse(task.nextAttemptAt);
+  return Number.isNaN(due) || due <= nowMs;
+}
+
+function assertMetadataSize(task: Omit<SyncTask, 'id' | 'attempts' | 'state' | 'createdAt' | 'updatedAt'>): void {
+  const meta = JSON.stringify({ ...task, payload: undefined }) ?? '';
+  const bytes = Buffer.byteLength(meta, 'utf8');
+  if (bytes > TASK_METADATA_MAX_BYTES) {
+    throw new TaskQueueError(
+      'metadata-too-large',
+      `task metadata ${bytes} bytes exceeds ${TASK_METADATA_MAX_BYTES} bytes (payload excluded)`,
+    );
+  }
+}
+
+/** payload 顶层不许是二进制（§6.4「不存 payload 二进制」）；深层结构不扫描，调用方负责可 JSON 化。 */
+function assertJsonSafePayload(payload: unknown): void {
+  if (payload instanceof Uint8Array || payload instanceof ArrayBuffer) {
+    throw new TaskQueueError('payload-binary', 'task payload must be JSON-serializable, not binary');
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+async function readSnapshot(file: string): Promise<SnapshotFile | null> {
+  let text: string;
+  try {
+    text = await fs.readFile(file, 'utf8');
+  } catch (err) {
+    if (isENOENT(err)) return null;
+    throw err;
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new TaskQueueError('queue-corrupt', `tasks snapshot is not valid JSON: ${file}`);
+  }
+  return parseSnapshot(raw, file);
+}
+
+function parseSnapshot(raw: unknown, file: string): SnapshotFile {
+  if (!isRecord(raw)) throw new TaskQueueError('queue-corrupt', `tasks snapshot is not an object: ${file}`);
+  if (raw['schema'] !== TASK_SNAPSHOT_SCHEMA || raw['schemaVersion'] !== TASK_SNAPSHOT_VERSION) {
+    throw new TaskQueueError('queue-corrupt', `unexpected tasks snapshot schema in ${file}`);
+  }
+  const seq = raw['seq'];
+  if (typeof seq !== 'number' || !Number.isFinite(seq)) {
+    throw new TaskQueueError('queue-corrupt', `tasks snapshot seq is invalid: ${file}`);
+  }
+  const tasks = raw['tasks'];
+  if (!Array.isArray(tasks)) {
+    throw new TaskQueueError('queue-corrupt', `tasks snapshot tasks is not an array: ${file}`);
+  }
+  return {
+    schema: TASK_SNAPSHOT_SCHEMA,
+    schemaVersion: TASK_SNAPSHOT_VERSION,
+    seq,
+    updatedAt: typeof raw['updatedAt'] === 'string' ? raw['updatedAt'] : '',
+    tasks: tasks.map((task, index) => parsePersistedTask(task, `${file}#tasks[${index}]`)),
+  };
+}
+
+async function readJournal(file: string): Promise<JournalEntry[]> {
+  let text: string;
+  try {
+    text = await fs.readFile(file, 'utf8');
+  } catch (err) {
+    if (isENOENT(err)) return [];
+    throw err;
+  }
+  if (text === '') return [];
+
+  const lines = text.split('\n');
+  const endsWithNewline = text.endsWith('\n');
+  const entries: JournalEntry[] = [];
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (line === undefined || line === '') continue;
+    const isTailFragment = index === lines.length - 1 && !endsWithNewline;
+    try {
+      entries.push(parseJournalEntry(JSON.parse(line), `${file}:${index + 1}`));
+    } catch (err) {
+      // 追加写的唯一可预期残缺是文件末尾半行；中间行坏 ⇒ 账本不可信，直接 fail-closed。
+      if (isTailFragment) break;
+      if (err instanceof TaskQueueError) throw err;
+      throw new TaskQueueError('queue-corrupt', `malformed journal line ${index + 1} in ${file}`);
+    }
+  }
+  return entries;
+}
+
+function parseJournalEntry(raw: unknown, where: string): JournalEntry {
+  if (!isRecord(raw)) throw new TaskQueueError('queue-corrupt', `journal entry is not an object: ${where}`);
+  const seq = raw['seq'];
+  if (typeof seq !== 'number' || !Number.isFinite(seq)) {
+    throw new TaskQueueError('queue-corrupt', `journal seq is invalid: ${where}`);
+  }
+  const op = raw['op'];
+  if (typeof op !== 'string') throw new TaskQueueError('queue-corrupt', `journal op is invalid: ${where}`);
+  const at = raw['at'];
+  const task = parsePersistedTask(raw['task'], `${where}.task`);
+  return { seq, at: typeof at === 'string' ? at : '', op: op as JournalOp, task };
+}
+
+function parsePersistedTask(raw: unknown, where: string): PersistedSyncTask {
+  if (!isRecord(raw)) throw new TaskQueueError('queue-corrupt', `task record is not an object: ${where}`);
+  const id = raw['id'];
+  const kind = raw['kind'];
+  const groupId = raw['groupId'];
+  const priority = raw['priority'];
+  const idempotencyKey = raw['idempotencyKey'];
+  const state = raw['state'];
+  const attempts = raw['attempts'];
+  const createdAt = raw['createdAt'];
+  const updatedAt = raw['updatedAt'];
+  const valid =
+    typeof id === 'string' &&
+    id !== '' &&
+    typeof kind === 'string' &&
+    (TASK_KINDS as readonly string[]).includes(kind) &&
+    typeof groupId === 'string' &&
+    (priority === 0 || priority === 1 || priority === 2) &&
+    typeof idempotencyKey === 'string' &&
+    typeof state === 'string' &&
+    (TASK_STATES as readonly string[]).includes(state) &&
+    typeof attempts === 'number' &&
+    Number.isFinite(attempts) &&
+    typeof createdAt === 'string' &&
+    typeof updatedAt === 'string';
+  if (!valid) throw new TaskQueueError('queue-corrupt', `task record is invalid: ${where}`);
+  return raw as unknown as PersistedSyncTask;
+}
