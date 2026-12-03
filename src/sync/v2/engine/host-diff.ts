@@ -38,7 +38,8 @@ export interface HostCredentialPort {
 
 export interface SyncV2HostDiffOptions {
   readonly syncDir: string
-  readonly adapters: readonly ConfigAdapter<unknown>[]
+  /** 兼容旧调用：本工厂不再直接用 adapters（扫描器由调用方构造后传 scanLocal）。 */
+  readonly adapters?: readonly ConfigAdapter<unknown>[]
   readonly credentials: HostCredentialPort
   /** 本机扫描器（必须由宿主用 v1 适配器面构造，见文件头）。缺省 ⇒ 返回 undefined。 */
   readonly scanLocal?: (groupId: string | null) => Promise<LocalScanResult>

@@ -40,7 +40,6 @@ import { createSyncV2Sources } from './sources.ts'
 import type { SyncV2DiffSource } from './port.ts'
 import type { SyncV2ConflictFacts } from './sources.ts'
 import type { ChangeRecord, ContentHash, ObjectPath } from '../contracts.ts'
-import type { ConfigAdapter } from '../../../core/types.ts'
 import { createLazyHostDiffSource } from './host-diff.ts'
 import type { HostCredentialPort } from './host-diff.ts'
 import type { SyncV2RestoreResult } from '../view-types.ts'
@@ -55,13 +54,13 @@ const engines = new Map<string, SyncV2Engine>()
 export interface SyncV2AssembleOptions {
   readonly readers?: SyncV2LocalReaders
   readonly now?: () => number
-  /** 差异源（本机扫描器 + 远端观测器 + 基线存储的成品）；缺省时 `diff` 报 `capability-missing`。 */
+  /** 差异源（本机扫描器 + 远端观测器 + 基线存储的成品）；缺省时用 host diff 懒源。 */
   readonly diff?: SyncV2DiffSource
-  /** 分区适配器面（host 传）：给 `scanLocal` 用；缺省时不构造差异源。 */
-  readonly adapters?: readonly ConfigAdapter<unknown>[]
   /** 凭据端口（host 传）：给 provider 用；缺省时不构造差异源。 */
   readonly credentials?: HostCredentialPort
-  /** git 通道工作副本；缺省时 git 通道报 `provider-unavailable`。 */
+  /** 本机扫描器（host 传，通常来自 `makeSectionScanLocal`）；缺省时不构造差异源。 */
+  readonly scanLocal?: (groupId: string | null) => Promise<import('./scan.ts').LocalScanResult>
+  /** git 通道工作副本；缺省 `join(syncDir, 'work')`（v1 约定）。 */
   readonly gitWorkdir?: string
   /** 冲突源：按对象路径取未裁决冲突；缺省时 `conflicts` 报 `capability-missing`。 */
   readonly readConflict?: (path: ObjectPath) => Promise<SyncV2ConflictFacts | null>
@@ -85,12 +84,12 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     ...(options.now === undefined ? {} : { now: options.now }),
   })
   const hostDiff: SyncV2DiffSource | undefined = options.diff ?? (
-    options.adapters !== undefined && options.credentials !== undefined
+    options.credentials !== undefined && options.scanLocal !== undefined
       ? createLazyHostDiffSource({
           syncDir,
-          adapters: options.adapters,
           credentials: options.credentials,
-          ...(options.gitWorkdir === undefined ? {} : { gitWorkdir: options.gitWorkdir }),
+          scanLocal: options.scanLocal,
+          gitWorkdir: options.gitWorkdir ?? join(syncDir, 'work'),
         })
       : undefined
   )
