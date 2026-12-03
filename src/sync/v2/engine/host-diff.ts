@@ -1,0 +1,236 @@
+/**
+ * 差异源的真源接线（WS-H）：通道配置 → provider → 远端观测，本机侧交给注入的扫描器。
+ *
+ * 三条纪律：
+ * 1. **只读配置**：复用 `readSyncConfig`（v1 唯一解析器），不另写解析、不读 `$DSH_HOME` 下的凭据文件；
+ * 2. **凭据只经 `credentials.resolve(ref)` 现取**：值只进 provider 的请求头，绝不进日志、错误
+ *    `detail` 或返回值。本文件抛错只带 `channel=` / 槽位名，绝不带 underlying message（它可能
+ *    夹带 token）；
+ * 3. **未配置 ≠ 错误**：没有 `sync-config.json`（或解析不出通道）时 `makeHostDiffDeps` 返回
+ *    `undefined`，端口继续 `capability-missing`。只有「配置了但凭据缺失」才抛
+ *    `credential-missing`。
+ *
+ * `scanLocal` 必须由宿主注入：`ConfigAdapter.export()` 需要 `HostContext`，`listRelPaths` 是
+ * protected；拿不到 host 就不构造差异源（宁可 503，也不用第二套 walker 伪造本机清单）。
+ * `encrypted` 由「该通道的加密密码槽位是否有值」判断（槽位名走 `syncPasswordRef`，按 syncDir
+ * 推导 profile）；只做布尔判定，不取密码值本身。
+ */
+import { basename, dirname } from 'node:path'
+
+import type { ConfigAdapter } from '../../../core/types.ts'
+import type { SyncConfig } from '../../sync-config.ts'
+import { GIST_PROVIDER, cloudSecretRef, readSyncConfig } from '../../sync-config.ts'
+import { SYNC_SCOPES_DIR_NAME, SYNC_DEFAULT_PROFILE, syncPasswordRef, syncScopeOrDefault } from '../../sync-scope.ts'
+import type { RemoteObservation } from '../providers/observe.ts'
+import { observeRemote, observerCapabilitiesOf } from '../providers/observe.ts'
+import { createProvider } from '../providers/provider-factory.ts'
+import type { ProviderSpec } from '../providers/provider-factory.ts'
+import type { SyncProvider } from '../contracts.ts'
+import { SyncV2SourceError } from './sources.ts'
+import { createLocalDiffDeps } from './local-diff-deps.ts'
+import type { SyncV2DiffSource } from './port.ts'
+import type { LocalScanResult } from './scan.ts'
+
+/** 凭据端口的最小面（宿主 `CredentialProvider` 的结构子集）。 */
+export interface HostCredentialPort {
+  resolve(ref: string): Promise<{ value?: unknown } | undefined>
+}
+
+export interface SyncV2HostDiffOptions {
+  readonly syncDir: string
+  readonly adapters: readonly ConfigAdapter<unknown>[]
+  readonly credentials: HostCredentialPort
+  /** 本机扫描器（必须由宿主用 v1 适配器面构造，见文件头）。缺省 ⇒ 返回 undefined。 */
+  readonly scanLocal?: (groupId: string | null) => Promise<LocalScanResult>
+  /** git 通道的工作副本（v1 GitTransport 管理）；缺省时 git 通道报 `provider-unavailable`。 */
+  readonly gitWorkdir?: string
+  /** 测试注入：配置读取 / provider 构造。 */
+  readonly readConfig?: (dir: string) => Promise<SyncConfig | null>
+  readonly providerFactory?: (spec: ProviderSpec) => SyncProvider
+}
+
+/** profile 推导：`<root>/sync-profiles/<profile>` → profile；否则默认档案。 */
+function profileOfSyncDir(syncDir: string): string {
+  return basename(dirname(syncDir)) === SYNC_SCOPES_DIR_NAME ? basename(syncDir) : SYNC_DEFAULT_PROFILE
+}
+
+/** 槽位是否有值（只判布尔，不返回值）。 */
+async function hasSecret(credentials: HostCredentialPort, ref: string): Promise<boolean> {
+  try {
+    const resolved = await credentials.resolve(ref)
+    return typeof resolved?.value === 'string' && resolved.value !== ''
+  } catch {
+    return false
+  }
+}
+
+async function requiredSecret(credentials: HostCredentialPort, ref: string, channel: string): Promise<string> {
+  const resolved = await credentials.resolve(ref)
+  const value = resolved?.value
+  if (typeof value !== 'string' || value === '') {
+    // 只报 channel 与槽位名：槽位名不含密钥值。
+    throw new SyncV2SourceError('credential-missing', `channel=${channel} ref=${ref}`)
+  }
+  return value
+}
+
+/** 通道配置 → provider spec。凭据 getter 现取，值不落任何持久结构。 */
+async function specOf(
+  config: SyncConfig,
+  credentials: HostCredentialPort,
+  options: SyncV2HostDiffOptions,
+): Promise<ProviderSpec> {
+  const scope = syncScopeOrDefault(options.syncDir)
+  switch (config.transport) {
+    case 'webdav': {
+      const webdav = config.webdav
+      // 无用户名 = 匿名 WebDAV（v1 允许）；带用户名则密码必须存在。
+      if (webdav.username !== undefined && !(await hasSecret(credentials, scope.webdavPasswordRef))) {
+        throw new SyncV2SourceError('credential-missing', `channel=webdav ref=${scope.webdavPasswordRef}`)
+      }
+      return {
+        kind: 'webdav',
+        baseUrl: webdav.url,
+        ...(webdav.username === undefined ? {} : { username: webdav.username }),
+        credentials: {
+          getPassword: async () => (await credentials.resolve(scope.webdavPasswordRef))?.value as string | undefined,
+        },
+      }
+    }
+    case 's3': {
+      const s3 = config.s3
+      const ref = scope.scopeRef(cloudSecretRef(s3.provider))
+      if (!(await hasSecret(credentials, ref))) {
+        throw new SyncV2SourceError('credential-missing', `channel=s3 ref=${ref}`)
+      }
+      return {
+        kind: 's3',
+        provider: s3.provider,
+        endpoint: s3.endpoint,
+        region: s3.region,
+        bucket: s3.bucket,
+        accessKeyId: s3.accessKeyId,
+        ...(s3.prefix === undefined ? {} : { prefix: s3.prefix }),
+        ...(s3.pathStyle === undefined ? {} : { pathStyle: s3.pathStyle }),
+        ...(s3.dialectId === undefined ? {} : { dialectId: s3.dialectId }),
+        credentials: {
+          getSecretAccessKey: async () => await requiredSecret(credentials, ref, 's3'),
+        },
+      }
+    }
+    case 'gist': {
+      const gist = config.gist
+      const ref = scope.scopeRef(cloudSecretRef(GIST_PROVIDER))
+      if (!(await hasSecret(credentials, ref))) {
+        throw new SyncV2SourceError('credential-missing', `channel=gist ref=${ref}`)
+      }
+      return {
+        kind: 'gist',
+        gistId: gist.gistId,
+        ...(gist.apiBaseUrl === undefined ? {} : { apiBaseUrl: gist.apiBaseUrl }),
+        ...(gist.filePrefix === undefined ? {} : { filePrefix: gist.filePrefix }),
+        credentials: {
+          getToken: async () => await requiredSecret(credentials, ref, 'gist'),
+        },
+      }
+    }
+    case 'git': {
+      if (options.gitWorkdir === undefined) {
+        throw new SyncV2SourceError('provider-unavailable', 'channel=git reason=no-workdir')
+      }
+      return { kind: 'git', workdir: options.gitWorkdir }
+    }
+  }
+}
+
+/** 通道是否加密：只看该通道加密密码槽位是否有值。 */
+async function channelEncrypted(
+  config: SyncConfig,
+  credentials: HostCredentialPort,
+  options: SyncV2HostDiffOptions,
+): Promise<boolean> {
+  const profile = profileOfSyncDir(options.syncDir)
+  const ref = syncPasswordRef('ENCRYPT', config.transport, profile)
+  return await hasSecret(credentials, ref)
+}
+
+/**
+ * 组装差异源。未配置通道 / 缺扫描器 ⇒ `undefined`（缺省即缺失，不抛）。
+ */
+export async function makeHostDiffDeps(
+  options: SyncV2HostDiffOptions,
+): Promise<SyncV2DiffSource | undefined> {
+  if (options.scanLocal === undefined) return undefined
+  const readConfig = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
+  const config = await readConfig(options.syncDir)
+  if (config === null) return undefined
+
+  const factory = options.providerFactory ?? createProvider
+  const encrypted = await channelEncrypted(config, options.credentials, options)
+
+  const observeRemoteFacts = async (): Promise<RemoteObservation> => {
+    const spec = await specOf(config, options.credentials, options)
+    const provider = factory(spec)
+    const source = provider as unknown as {
+      id: string
+      listDetailed?: (prefix: string) => Promise<unknown>
+      read: SyncProvider['read']
+    }
+    if (typeof source.listDetailed !== 'function') {
+      throw new SyncV2SourceError('provider-unavailable', `channel=${config.transport} reason=no-list-detailed`)
+    }
+    let remote: RemoteObservation
+    try {
+      remote = await observeRemote({
+        source: {
+          id: source.id,
+          listDetailed: source.listDetailed.bind(source) as never,
+          read: source.read.bind(source),
+        },
+        capabilities: observerCapabilitiesOf(provider),
+      })
+    } catch (error) {
+      // 绝不透传底层 message（可能夹带 URL/token）：只给 channel 与错误类别。
+      const code = typeof (error as { code?: unknown }).code === 'string'
+        ? (error as { code: string }).code
+        : 'observe-failed'
+      throw new SyncV2SourceError('remote-observe-failed', `channel=${config.transport} code=${code}`)
+    }
+    return remote
+  }
+
+  return createLocalDiffDeps({
+    syncDir: options.syncDir,
+    scanLocal: options.scanLocal,
+    encrypted: () => encrypted,
+    observeRemote: async () => await observeRemoteFacts(),
+  })
+}
+
+/**
+ * 同步装配点用的包装：配置文件是异步读的，而 `makeSyncV2Engine` 是同步 API。
+ * 首次 `observe` 时解析配置；未配置 ⇒ `diff-undetermined`（端口 503），绝不返回空差异。
+ */
+export function createLazyHostDiffSource(options: SyncV2HostDiffOptions): SyncV2DiffSource {
+  let pending: Promise<SyncV2DiffSource | undefined> | null = null
+  const resolve = (): Promise<SyncV2DiffSource | undefined> => {
+    pending ??= makeHostDiffDeps(options)
+    return pending
+  }
+  return {
+    async observe(groupId) {
+      const source = await resolve()
+      if (source === undefined) {
+        throw new SyncV2SourceError('diff-undetermined', 'sync channel not configured or scanLocal missing')
+      }
+      return source.observe(groupId)
+    },
+    async preview(groupId) {
+      const source = await resolve()
+      if (source === undefined) {
+        throw new SyncV2SourceError('diff-undetermined', 'sync channel not configured or scanLocal missing')
+      }
+      return source.preview(groupId)
+    },
+  }
+}

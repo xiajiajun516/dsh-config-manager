@@ -40,6 +40,9 @@ import { createSyncV2Sources } from './sources.ts'
 import type { SyncV2DiffSource } from './port.ts'
 import type { SyncV2ConflictFacts } from './sources.ts'
 import type { ChangeRecord, ContentHash, ObjectPath } from '../contracts.ts'
+import type { ConfigAdapter } from '../../../core/types.ts'
+import { createLazyHostDiffSource } from './host-diff.ts'
+import type { HostCredentialPort } from './host-diff.ts'
 import type { SyncV2RestoreResult } from '../view-types.ts'
 
 const engines = new Map<string, SyncV2Engine>()
@@ -54,6 +57,12 @@ export interface SyncV2AssembleOptions {
   readonly now?: () => number
   /** 差异源（本机扫描器 + 远端观测器 + 基线存储的成品）；缺省时 `diff` 报 `capability-missing`。 */
   readonly diff?: SyncV2DiffSource
+  /** 分区适配器面（host 传）：给 `scanLocal` 用；缺省时不构造差异源。 */
+  readonly adapters?: readonly ConfigAdapter<unknown>[]
+  /** 凭据端口（host 传）：给 provider 用；缺省时不构造差异源。 */
+  readonly credentials?: HostCredentialPort
+  /** git 通道工作副本；缺省时 git 通道报 `provider-unavailable`。 */
+  readonly gitWorkdir?: string
   /** 冲突源：按对象路径取未裁决冲突；缺省时 `conflicts` 报 `capability-missing`。 */
   readonly readConflict?: (path: ObjectPath) => Promise<SyncV2ConflictFacts | null>
   /** 版本写路径（恢复某一版）；缺省时 `versions.restore` 报 `version-restore-unavailable`。 */
@@ -75,6 +84,16 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     syncDir,
     ...(options.now === undefined ? {} : { now: options.now }),
   })
+  const hostDiff: SyncV2DiffSource | undefined = options.diff ?? (
+    options.adapters !== undefined && options.credentials !== undefined
+      ? createLazyHostDiffSource({
+          syncDir,
+          adapters: options.adapters,
+          credentials: options.credentials,
+          ...(options.gitWorkdir === undefined ? {} : { gitWorkdir: options.gitWorkdir }),
+        })
+      : undefined
+  )
   const sources = createSyncV2Sources({
     readDeviceRecords: readers.readDeviceRecords,
     countActiveDevices: readers.countActiveDevices,
@@ -86,7 +105,7 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     readConflict: options.readConflict ?? readers.readConflict,
     readCurrentHashes: options.readCurrentHashes ?? readers.readCurrentHashes,
     readObjectBytes: options.readObjectBytes ?? readers.readObjectBytes,
-    ...(options.diff === undefined ? {} : { diffSource: options.diff }),
+    ...(hostDiff === undefined ? {} : { diffSource: hostDiff }),
     ...(options.restoreVersion === undefined ? {} : { restoreVersion: options.restoreVersion }),
     ...(options.withMutationGate === undefined ? {} : { withMutationGate: options.withMutationGate }),
     ...(options.readChangeRecords === undefined ? {} : { readChangeRecords: options.readChangeRecords }),
