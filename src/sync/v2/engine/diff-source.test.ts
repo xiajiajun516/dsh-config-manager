@@ -1,0 +1,241 @@
+/**
+ * 差异源单测（Wave 8）：分类表逐行钉住 + observe/preview 的接线行为。
+ *
+ * 表见 `diff-source.ts` 文件头。每条测试名直接对应该表的一行，改语义必然改红。
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
+import type { ContentHash, ManifestV2, ObjectEntry, ObjectPath, RemoteObjectRef } from '../contracts.ts'
+import { hashOf } from '../coordinator/test-fixtures.ts'
+import type { RemoteObservation } from '../providers/observe.ts'
+import { SyncV2SourceError } from './sources.ts'
+import type { LocalScanResult } from './scan.ts'
+import { classifyRemoteDiff, createSyncV2DiffSource } from './diff-source.ts'
+
+function entry(path: string, seed: number): ObjectEntry {
+  return { path, hash: hashOf(seed), size: 8, kind: 'file' }
+}
+
+function manifestOf(objects: readonly ObjectEntry[]): ManifestV2 {
+  const map: Record<string, ObjectEntry> = {}
+  for (const item of objects) map[item.path] = item
+  return {
+    schema: MANIFEST_V2_SCHEMA,
+    schemaVersion: MANIFEST_V2_VERSION,
+    groupId: 'group-a',
+    generation: 1,
+    parentGeneration: null,
+    createdAt: '2026-12-03T00:00:00.000Z',
+    deviceId: 'device-a',
+    providerId: 'provider-a',
+    objects: map,
+    sections: {},
+    tombstones: {},
+    capabilitiesUsed: ['list', 'read'],
+  } as ManifestV2
+}
+
+function refs(objects: readonly ObjectEntry[]): RemoteObjectRef[] {
+  return objects.map((item) => ({ key: item.path, hash: item.hash, size: item.size }))
+}
+
+function obsOk(objects: readonly ObjectEntry[]): RemoteObservation {
+  return { status: 'ok', manifest: manifestOf(objects), objects: refs(objects) }
+}
+
+function obsCorrupt(objects: readonly ObjectEntry[]): RemoteObservation {
+  return { status: 'corrupt', objects: refs(objects), reason: 'sealed-unreadable' }
+}
+
+function obsMissing(objects: readonly ObjectEntry[] = []): RemoteObservation {
+  return objects.length === 0 ? { status: 'missing', objects: [], reason: 'not-found' } : { status: 'missing', objects: refs(objects), reason: 'not-found' }
+}
+
+function scanOf(objects: readonly ObjectEntry[], unreadable: readonly ObjectPath[] = []): LocalScanResult {
+  return { manifest: manifestOf(objects), unreadable, stats: { objects: objects.length, bytes: objects.length * 8 } }
+}
+
+function classesOf(entries: readonly { path: string; class: string }[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const item of entries) out[item.path] = item.class
+  return out
+}
+
+test('status ok：同 hash → both；仅本机 → local-only；仅远端 → remote-only', () => {
+  const entries = classifyRemoteDiff({
+    local: [entry('a.md', 1), entry('b.md', 2)],
+    unreadable: [],
+    remote: obsOk([entry('a.md', 1), entry('c.md', 3)]),
+    baseline: null,
+  })
+  assert.deepEqual(entries, [
+    { path: 'a.md', class: 'both' },
+    { path: 'b.md', class: 'local-only' },
+    { path: 'c.md', class: 'remote-only' },
+  ])
+})
+
+test('status ok：两侧都改 → conflict；本地未动（等于基线）→ both', () => {
+  const baseline = manifestOf([entry('a.md', 1), entry('b.md', 2)])
+  const entries = classifyRemoteDiff({
+    local: [entry('a.md', 9), entry('b.md', 2)],
+    unreadable: [],
+    remote: obsOk([entry('a.md', 5), entry('b.md', 7)]),
+    baseline,
+  })
+  assert.deepEqual(classesOf(entries), { 'a.md': 'conflict', 'b.md': 'both' })
+})
+
+test('status corrupt + objects 有：objects 照用逐对象比，两侧都改 → conflict（不降级 unknown）', () => {
+  const baseline = manifestOf([entry('a.md', 1), entry('b.md', 2)])
+  const entries = classifyRemoteDiff({
+    local: [entry('a.md', 9), entry('b.md', 2), entry('only-local.md', 4)],
+    unreadable: [],
+    remote: obsCorrupt([entry('a.md', 5), entry('b.md', 2)]),
+    baseline,
+  })
+  assert.deepEqual(classesOf(entries), {
+    'a.md': 'conflict',
+    'b.md': 'both',
+    'only-local.md': 'local-only',
+  })
+})
+
+test('status missing + objects 空：本机对象全部 local-only（合法的首次同步）', () => {
+  const entries = classifyRemoteDiff({
+    local: [entry('a.md', 1), entry('b.md', 2)],
+    unreadable: [],
+    remote: obsMissing(),
+    baseline: null,
+  })
+  assert.deepEqual(entries, [
+    { path: 'a.md', class: 'local-only' },
+    { path: 'b.md', class: 'local-only' },
+  ])
+})
+
+test('status missing + objects 非空：全部 unknown，一条 local-only 都没有', () => {
+  const entries = classifyRemoteDiff({
+    local: [entry('a.md', 1), entry('b.md', 2)],
+    unreadable: [],
+    remote: obsMissing([entry('a.md', 1), entry('z.md', 9)]),
+    baseline: null,
+  })
+  assert.deepEqual(entries, [
+    { path: 'a.md', class: 'unknown' },
+    { path: 'b.md', class: 'unknown' },
+    { path: 'z.md', class: 'unknown' },
+  ])
+  assert.equal(entries.some((item) => item.class === 'local-only'), false)
+})
+
+test('本机 unreadable：这些路径一律 unknown（远端也有也一样）', () => {
+  const entries = classifyRemoteDiff({
+    local: [entry('a.md', 1)],
+    unreadable: ['a.md', 'gone.md'],
+    remote: obsOk([entry('a.md', 1)]),
+    baseline: null,
+  })
+  assert.deepEqual(classesOf(entries), { 'a.md': 'unknown', 'gone.md': 'unknown' })
+})
+
+test('status corrupt + objects 空：远端无法枚举，本机对象全部 unknown（不猜 local-only）', () => {
+  const entries = classifyRemoteDiff({
+    local: [entry('a.md', 1), entry('b.md', 2)],
+    unreadable: [],
+    remote: obsCorrupt([] as readonly ObjectEntry[]),
+    baseline: null,
+  })
+  assert.deepEqual(classesOf(entries), { 'a.md': 'unknown', 'b.md': 'unknown' })
+})
+
+test('远端 ref 缺 hash → unknown（不猜成相同也不猜成不同）', () => {
+  const entries = classifyRemoteDiff({
+    local: [entry('a.md', 1)],
+    unreadable: [],
+    remote: { status: 'ok', manifest: manifestOf([entry('a.md', 1)]), objects: [{ key: 'a.md' }] },
+    baseline: null,
+  })
+  assert.deepEqual(entries, [{ path: 'a.md', class: 'unknown' }])
+})
+
+test('确定性：同样输入两次分类结果逐字节相同，且按 path 字典序', () => {
+  const inputs = {
+    local: [entry('b.md', 2), entry('a.md', 1)],
+    unreadable: [] as readonly ObjectPath[],
+    remote: obsOk([entry('c.md', 3), entry('a.md', 4)]),
+    baseline: null,
+  }
+  const first = JSON.stringify(classifyRemoteDiff(inputs))
+  const second = JSON.stringify(classifyRemoteDiff(inputs))
+  assert.equal(first, second)
+  assert.deepEqual(
+    (JSON.parse(first) as { path: string }[]).map((item) => item.path),
+    ['a.md', 'b.md', 'c.md'],
+  )
+})
+
+test('preview 未 observe：抛错，绝不自读远端', async () => {
+  let scanned = 0
+  const source = createSyncV2DiffSource({
+    scanLocal: async () => {
+      scanned += 1
+      return scanOf([])
+    },
+    observeRemote: async () => obsOk([]),
+    encrypted: () => false,
+    baseline: { read: async () => null },
+  })
+  await assert.rejects(
+    () => source.preview(null),
+    (error: unknown) => error instanceof SyncV2SourceError && error.code === 'diff-undetermined',
+  )
+  assert.equal(scanned, 0)
+})
+
+test('observe → preview：复用同一份观测，且 view 三件齐全', async () => {
+  let scans = 0
+  let observations = 0
+  const source = createSyncV2DiffSource({
+    scanLocal: async () => {
+      scans += 1
+      return scanOf([entry('a.md', 1), entry('b.md', 2)])
+    },
+    observeRemote: async () => {
+      observations += 1
+      return obsOk([entry('a.md', 1), entry('c.md', 3)])
+    },
+    encrypted: () => false,
+    baseline: { read: async () => null },
+  })
+
+  const view = await source.observe('g-1')
+  assert.equal(view.baseline, null)
+  assert.equal(view.remote.status, 'ok')
+  assert.equal(view.encrypted, false)
+  assert.equal(view.maxDropRatio, undefined)
+
+  const entries = await source.preview('g-1')
+  assert.deepEqual(entries, [
+    { path: 'a.md', class: 'both' },
+    { path: 'b.md', class: 'local-only' },
+    { path: 'c.md', class: 'remote-only' },
+  ])
+  assert.equal(scans, 1)
+  assert.equal(observations, 1)
+})
+
+test('hash 形状坏：抛 diff-undetermined，不静默当成不同', () => {
+  assert.throws(
+    () =>
+      classifyRemoteDiff({
+        local: [{ path: 'a.md', hash: 'not-a-hash' as ContentHash, size: 1, kind: 'file' }],
+        unreadable: [],
+        remote: obsOk([]),
+        baseline: null,
+      }),
+    (error: unknown) => error instanceof SyncV2SourceError && error.code === 'diff-undetermined',
+  )
+})

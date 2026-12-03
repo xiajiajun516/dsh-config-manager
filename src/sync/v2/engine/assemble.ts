@@ -14,9 +14,10 @@
  * - `versions`：`resolve` 面接上了（本机快照里逐文件 hash 可查）；`restore` 需要 home 根与
  *   mutation gate，装配点拿不到 ⇒ 按 F9 由 `sources.ts` 如实报 `version-restore-unavailable`，
  *   整个 versions 源仍然是可用的（读侧不该被写门拦）。
- * - `diff` 不接：缺**本机对象扫描器**（全仓 `ManifestV2` 生产者只有 `migrate/manifest-build.ts`，
- *   它从历史快照生成、且生产代码零消费者）与**远端对象观测**（v1 `SyncState` 只有分区级
- *   `lastRemoteSections`，远端对象清单只在 `SyncEngine` 内部 provider 调用里）。
+ * - `diff` 需要**注入**才能接：它要本机扫描器（`scan.ts`）与远端观测器（通道 observer），
+ *   两者都由调用方按 profile 组装好传进来（`options.diff`）。装配点自己造不出 provider 与
+ *   凭据，也不该造 —— 缺注入时照旧报 `capability-missing`、端点回 `state-unreadable`，
+ *   **绝不** `available:true` 配空数组。
  * - `conflicts` 不接：`pendingMerge.sections` 是 `SectionId[]`、reviewQueue 条目只有
  *   `kind/description`，都拼不出对象级三侧 hash。
  * - `undo` 不接：v2 变更账本（`ChangeRecord` 流）还没有生产者。
@@ -32,6 +33,7 @@ import { PersistentTaskQueue } from '../state/task-queue.ts'
 import { createSyncV2LocalReaders, type SyncV2LocalReaders } from './local-readers.ts'
 import { createSyncV2Engine, type SyncV2Engine } from './port.ts'
 import { createSyncV2Sources } from './sources.ts'
+import type { SyncV2DiffSource } from './port.ts'
 
 const engines = new Map<string, SyncV2Engine>()
 
@@ -39,6 +41,8 @@ const engines = new Map<string, SyncV2Engine>()
 export interface SyncV2AssembleOptions {
   readonly readers?: SyncV2LocalReaders
   readonly now?: () => number
+  /** 差异源（本机扫描器 + 远端观测器 + 基线存储的成品）；缺省时 `diff` 报 `capability-missing`。 */
+  readonly diff?: SyncV2DiffSource
 }
 
 export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions = {}): SyncV2Engine {
@@ -54,6 +58,7 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     // 惰性：`sync-state.json` 要异步读，装配期同步函数拿不到值（见 `sources.ts` 该字段注释）。
     localDeviceId: readers.currentDeviceId,
     resolveVersion: readers.resolveVersion,
+    ...(options.diff === undefined ? {} : { diffSource: options.diff }),
   })
   const engine = createSyncV2Engine({
     queue: new PersistentTaskQueue({ dir: join(syncDir, 'v2') }),

@@ -118,6 +118,14 @@ export interface SyncV2ConflictFacts {
  * 而不是出现一个恒空的源。这条是本文件最重要的一条契约，改它等于把「假就绪」放回来。
  */
 export interface SyncV2SourcesInput {
+  /**
+   * 差异源直接注入（Wave 8 起）：给了就以它为准，不再走本文件的 `readBaseline`/`observeRemote` 组合。
+   *
+   * 为什么不合并成一种写法：`diff-source.ts` 才是「本机扫描 + 远端观测 + 基线」的真正接线点
+   * （它自己缓存同一 group 的观测、自己产 `unknown`）；本文件只保留一条更窄的旧通道，
+   * 供只有两份清单的调用方使用。两条并存时**注入的那条赢**，绝不各算一半。
+   */
+  readonly diffSource?: SyncV2DiffSource
   /** 差异源必需：基线 + 本机对象清单。 */
   readonly readBaseline?: () => Promise<SyncV2BaselineFacts>;
   /** 差异源必需：远端观测（三态）+ 是否加密。 */
@@ -535,6 +543,9 @@ export function createSyncV2Sources(input: SyncV2SourcesInput): SyncV2SourceBund
 }
 
 function buildDiffSource(input: SyncV2SourcesInput): SyncV2DiffSource | undefined {
+  // 注入优先：`diff-source.ts` 的实现在扫描 / 观测 / 基线三件事上都比这里的组合更完整
+  // （含 `corrupt` 与 `missing` 两种现场的六类判定），两条并存时不许各算一半。
+  if (input.diffSource !== undefined) return input.diffSource;
   const { readBaseline, observeRemote } = input;
   if (readBaseline === undefined || observeRemote === undefined) return undefined;
 

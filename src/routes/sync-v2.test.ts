@@ -29,6 +29,8 @@ import { SyncV2NotFoundError } from '../ui/sync-v2/availability.ts'
 import { SYNC_V2_DIFF_CLASSES } from '../sync/v2/view-types.ts'
 import type { SyncV2EnginePort } from './sync-v2.ts'
 import type { SyncTask } from '../sync/v2/contracts.ts'
+import { createSyncV2Engine } from '../sync/v2/engine/port.ts'
+import { createSyncV2DiffSource } from '../sync/v2/engine/diff-source.ts'
 
 /* ------------------------------------------------------------------ 工具 */
 
@@ -622,5 +624,70 @@ test('POST /undo：txId 必填；就绪时原文只给字节数（Uint8Array 不
     assert.deepEqual(data.counts, { restore: 1, delete: 1, skipped: 1 })
   } finally {
     await online.cleanup()
+  }
+})
+
+/* ---------------------------------------------- 3b. 差异源真接线（Wave 8） */
+
+/**
+ * 这一条是「`/diff` 由 503 转可读」的拐点：注入真差异源（本机扫描 + 远端观测 + 基线三段
+ * 全注入，不碰网络也不碰磁盘），端点必须走通 available 分支并把六类计数吐出来。
+ * 桩 `previewDiff` 的用例在上一组，它们证明的是路由投影；这一条证明的是「引擎真的能算」。
+ */
+test('POST /diff：真差异源接上后不再 503（假远端 ok + 假本地一同一异 → total 2 / both 1 / conflict 1）', async () => {
+  const h = (seed: number): string => 'sha256:' + seed.toString(16).padStart(64, '0')
+  const manifest = (hashes: Record<string, string>) => ({
+    schema: 'dsh-sync-manifest',
+    schemaVersion: 2,
+    groupId: 'g-1',
+    generation: 1,
+    parentGeneration: null,
+    createdAt: '2026-12-03T00:00:00.000Z',
+    deviceId: 'device-local',
+    providerId: 'provider-git',
+    objects: Object.fromEntries(
+      Object.entries(hashes).map(([path, hash]) => [path, { path, hash, size: 4, kind: 'file' as const }]),
+    ),
+    sections: {},
+    tombstones: {},
+    capabilitiesUsed: ['list', 'read'],
+  })
+
+  const engine = createSyncV2Engine({
+    queue: { list: async () => [], cancel: async () => undefined },
+    diff: createSyncV2DiffSource({
+      scanLocal: async () => ({
+        manifest: manifest({ 'a.md': h(1), 'b.md': h(2) }) as never,
+        unreadable: [],
+        stats: { objects: 2, bytes: 8 },
+      }),
+      observeRemote: async () => ({
+        status: 'ok',
+        manifest: manifest({ 'a.md': h(1), 'b.md': h(3) }) as never,
+        objects: [
+          { key: 'a.md', hash: h(1) },
+          { key: 'b.md', hash: h(3) },
+        ],
+      }),
+      encrypted: () => false,
+      baseline: { read: async () => null },
+    }),
+  })
+
+  const harness = await makeHarness(engine as unknown as SyncV2EnginePort)
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_DIFF)
+    const answer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ groupId: 'g-1' }) }))
+    assert.equal(answer.status, 200, answer.raw)
+    const data = answer.body['data'] as { total: number; byClass: Record<string, number>; entries: Array<{ path: string; class: string }> }
+    assert.equal(data.total, 2)
+    assert.deepEqual(data.byClass, { 'local-only': 0, 'remote-only': 0, both: 1, new: 0, conflict: 1, unknown: 0 })
+    assert.deepEqual(Object.keys(data.byClass).sort(), [...SYNC_V2_DIFF_CLASSES].sort())
+    assert.deepEqual(data.entries, [
+      { path: 'a.md', class: 'both' },
+      { path: 'b.md', class: 'conflict' },
+    ])
+  } finally {
+    await harness.cleanup()
   }
 })

@@ -1,0 +1,273 @@
+/**
+ * 差异源实现（Sync 2.0 · Wave 8）：本机扫描 + 远端观测 + 基线 → 六类对象差异。
+ *
+ * 为什么需要新的一层：`sources.ts` 只会算「本地 hash 清单 vs 远端清单」，两份清单都得别人喂；
+ * 一旦没有喂清单的人，`diff` 只能报 `capability-missing`。本文件把三份数据真正接起来：
+ * `scan.ts` 扫本机、通道 observer 观测远端（`providers/observe.ts` 的三态）、`baseline-store.ts`
+ * 读上次一致清单，然后把「怎么比」这件事钉死在一张表里。
+ *
+ * 分类表（功能队长定，逐行有测试；`unknown` 是六类里唯一表示「判不了」的桶，R-04）：
+ *
+ * | 远端现场 | 语义 |
+ * |---|---|
+ * | `status:'ok'` | 两侧都有且同 hash → `both`；仅本机 → `local-only`；仅远端 → `remote-only`；<br>两侧都有但不同 → 有基线且能定侧（本地未动）→ `both`（单侧改动可收敛），否则 `conflict` |
+ * | `status:'corrupt'` + `objects` 有 | `objects` 照用：仅一侧有照常报；两侧都有且不同 → `conflict`（**不**降级 `unknown`、**不**判单侧变更） |
+ * | `status:'missing'` + `objects` 空 | 真空远端：本机对象全部 `local-only`（合法的首次同步） |
+ * | `status:'missing'` + `objects` 非空 | 清单丢了但对象在：全部 `unknown`，一条 `local-only` 都不产 |
+ * | 本机 `unreadable` 非空 | 这些路径一律 `unknown`（即使远端也有：本机读不出就说不出它一致） |
+ * | `status:'corrupt'` + `objects` 空 | 远端完全无法枚举 → 本机对象全部 `unknown`（「远端没有」在这里是猜） |
+ *
+ * 两条与本文件外的明确边界：
+ * 1. **不做安全门**：骤降 / 加密清单的拒绝在端口侧 `evaluateRemoteSafety`（`observe` 之后、
+ *    `preview` 之前）。这里只在被调用时按表算，重复实现会让两处判定漂移。
+ * 2. **不自己读盘/发请求**：`scanLocal` / `observeRemote` / `baseline` 全部注入，
+ *    因此本文件零 node 内置依赖，也不存在绕过写门的可能（R-12 的「单一写入者」）。
+ */
+import type { ContentHash, ManifestV2, ObjectEntry, ObjectPath, RemoteObjectRef } from '../contracts.ts'
+import type { RemoteObservation } from '../providers/observe.ts'
+import type { SyncV2DiffSource, SyncV2RemoteView } from './port.ts'
+import type { SyncV2DiffEntry } from '../view-types.ts'
+import type { BaselineStore } from './baseline-store.ts'
+import { SyncV2SourceError } from './sources.ts'
+import type { LocalScanResult } from './scan.ts'
+
+const HASH_SHAPE = /^sha256:[0-9a-f]{64}$/
+
+/** 差异源注入面：三份数据 + 加密位 + 骤降阈值覆盖。 */
+export interface SyncV2DiffSourceDeps {
+  /** 本机扫描（`createLocalScanner(...).scan()` 的产物；分区面由调用方按 group 决定）。 */
+  readonly scanLocal: (groupId: string | null) => Promise<LocalScanResult>
+  /** 远端观测（通道 observer；`ok` / `corrupt` / `missing` 三态）。 */
+  readonly observeRemote: (groupId: string | null) => Promise<RemoteObservation>
+  /** 该 group 是否加密通道（安全门据此判断 `sections` 能否为空）。 */
+  readonly encrypted: (groupId: string | null) => boolean
+  /** 上次一致的清单（只读这一面；写基线不属差异源）。 */
+  readonly baseline: Pick<BaselineStore, 'read'>
+  /** 骤降阈值覆盖；缺省留给安全门的 0.3。 */
+  readonly maxDropRatio?: number
+}
+
+/** 分类的输入（纯数据，便于逐行钉测试）。 */
+export interface SyncV2DiffInputs {
+  readonly local: readonly ObjectEntry[]
+  readonly unreadable: readonly ObjectPath[]
+  readonly remote: RemoteObservation
+  readonly baseline: ManifestV2 | null
+}
+
+function assertHash(hash: ContentHash, where: string): ContentHash {
+  if (!HASH_SHAPE.test(hash)) {
+    throw new SyncV2SourceError('diff-undetermined', `${where} has an unusable hash`)
+  }
+  return hash
+}
+
+function indexEntries(entries: readonly ObjectEntry[], side: string): Map<ObjectPath, ContentHash> {
+  const out = new Map<ObjectPath, ContentHash>()
+  for (const entry of entries) {
+    if (typeof entry.path !== 'string' || entry.path === '') {
+      throw new SyncV2SourceError('diff-undetermined', `${side} has an object without a path`)
+    }
+    assertHash(entry.hash, `${side}:${entry.path}`)
+    const seen = out.get(entry.path)
+    if (seen !== undefined && seen !== entry.hash) {
+      throw new SyncV2SourceError('diff-duplicate-path', `${entry.path} appears twice in ${side}`)
+    }
+    out.set(entry.path, entry.hash)
+  }
+  return out
+}
+
+/**
+ * 远端对象清单 → path → hash。
+ *
+ * `RemoteObjectRef.key` 就是对象路径（观测前缀缺省是根，`observe.ts` 的 `objectsPrefix` 决定）。
+ * **没有 `hash` 的对象不进这张表**，而是登记成「判不了」：拿 `undefined` 参与比较会被
+ * 静默算成「不同」或「相同」，两种都会产出一条可执行差异（R-04 的同类缺陷）。
+ */
+function indexRemoteRefs(refs: readonly RemoteObjectRef[]): {
+  readonly hashes: Map<ObjectPath, ContentHash>
+  readonly undecidable: Set<ObjectPath>
+} {
+  const hashes = new Map<ObjectPath, ContentHash>()
+  const undecidable = new Set<ObjectPath>()
+  for (const ref of refs) {
+    const path = ref.key
+    if (typeof path !== 'string' || path === '') {
+      throw new SyncV2SourceError('diff-undetermined', 'remote has an object without a key')
+    }
+    if (ref.hash === undefined) {
+      undecidable.add(path)
+      continue
+    }
+    assertHash(ref.hash, `remote:${path}`)
+    const seen = hashes.get(path)
+    if (seen !== undefined && seen !== ref.hash) {
+      throw new SyncV2SourceError('diff-duplicate-path', `${path} appears twice in remote`)
+    }
+    hashes.set(path, ref.hash)
+  }
+  return { hashes, undecidable }
+}
+
+function remoteRefsOf(observation: RemoteObservation): readonly RemoteObjectRef[] {
+  const refs = observation.objects
+  if (refs === undefined) return []
+  if (!Array.isArray(refs)) {
+    throw new SyncV2SourceError('diff-undetermined', 'remote objects is not an array')
+  }
+  return refs
+}
+
+/**
+ * 六类差异的**唯一实现**（表见文件头）。
+ *
+ * 与 `sources.ts` 的 `classifyObjectFacts` 的分工：那一份回答「五类可执行差异」（合并/同步
+ * 计划用，`new` 表示首次出现），本函数回答「六类视图差异」（界面要看 `local-only` /
+ * `remote-only` / `unknown` 这些桶），所以不复用 —— 同一路径在两份口径下会得到不同的类名，
+ * 复用一个函数就等于某一侧说谎。
+ */
+export function classifyRemoteDiff(input: SyncV2DiffInputs): SyncV2DiffEntry[] {
+  const local = indexEntries(input.local, 'local')
+  const baseline = input.baseline === null ? new Map<ObjectPath, ContentHash>() : indexEntries(
+    Object.entries(input.baseline.objects ?? {}).map(([path, entry]): ObjectEntry => ({
+      path: path as ObjectPath,
+      hash: entry.hash,
+      size: entry.size,
+      kind: entry.kind,
+    })),
+    'baseline',
+  )
+  const unreadable = new Set<ObjectPath>(input.unreadable)
+
+  const remoteRefs = remoteRefsOf(input.remote)
+  const remoteMissing = input.remote.status === 'missing'
+  const remoteEmpty = remoteRefs.length === 0
+  const { hashes: remote, undecidable } = indexRemoteRefs(remoteRefs)
+
+  const status = input.remote.status
+  if (status === 'ok' && input.remote.manifest === undefined) {
+    // `ok` 却给不出清单 = 观测层自相矛盾；按 `manifest` 算会得到「远端零对象」的空差异。
+    throw new SyncV2SourceError('diff-undetermined', 'remote status is ok but manifest is missing')
+  }
+
+  // 本机 `unreadable` 里的路径必须出行：它们确实在本机存在（只是读不出），
+  // 不出现就等于「本机没有这个对象」—— 那正是 R-03 要禁止的结论。
+  const paths = new Set<ObjectPath>([...local.keys(), ...remote.keys(), ...undecidable, ...unreadable])
+
+  const entries: SyncV2DiffEntry[] = []
+  for (const path of paths) {
+    // 本机读不出的路径：无论远端有没有，都判不了（`unreadable` 优先于一切表内规则）。
+    if (unreadable.has(path)) {
+      entries.push({ path, class: 'unknown' })
+      continue
+    }
+    if (undecidable.has(path)) {
+      entries.push({ path, class: 'unknown' })
+      continue
+    }
+
+    if (remoteMissing) {
+      // 清单丢了但对象在：任何「本机有、远端没有」的结论都可能是错的，一条 local-only 都不许产。
+      entries.push({ path, class: remoteEmpty ? 'local-only' : 'unknown' })
+      continue
+    }
+
+    if (status === 'corrupt' && remoteEmpty) {
+      // 远端完全无法枚举：本机对象可能有远端副本，说成 `local-only` 就是猜。
+      if (local.has(path)) entries.push({ path, class: 'unknown' })
+      continue
+    }
+
+    const localHash = local.get(path)
+    const remoteHash = remote.get(path)
+
+    if (localHash !== undefined && remoteHash !== undefined) {
+      if (localHash === remoteHash) {
+        entries.push({ path, class: 'both' })
+        continue
+      }
+      if (status === 'corrupt') {
+        // 清单解不开时基线不可信（它可能就是被这轮坏清单顶掉的）：两侧都改就报冲突。
+        entries.push({ path, class: 'conflict' })
+        continue
+      }
+      const baselineHash = baseline.get(path)
+      // 「能定侧」= 本地没动（hash 等于基线）⇒ 变化只可能来自远端，两侧都持有、无冲突可收敛。
+      // 六类里没有「某一侧改动」这一类，落到 `both`（与 `classifyObjectFacts` 的既有口径一致）。
+      if (baselineHash !== undefined && localHash === baselineHash) {
+        entries.push({ path, class: 'both' })
+        continue
+      }
+      entries.push({ path, class: 'conflict' })
+      continue
+    }
+
+    if (localHash !== undefined) {
+      entries.push({ path, class: 'local-only' })
+      continue
+    }
+    if (remoteHash !== undefined) {
+      entries.push({ path, class: 'remote-only' })
+    }
+    // 两侧都没有：基线里有也意味着双方都删了，没有可执行差异 ⇒ 不产条目。
+  }
+
+  entries.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
+  return entries
+}
+
+/**
+ * 通道观测（`providers/observe.ts` 的富形状：带 `objects`）→ 端口视图里的窄形状。
+ *
+ * 端口 `SyncV2RemoteView.remote` 用的是 `coordinator/safety-gate.ts` 的联合类型
+ * （安全门只关心 `status` / `manifest` / `reason`）。这里只做**投影**，不补默认值：
+ * `ok` 缺清单属于观测自相矛盾，见 `projectRemoteView` 的前置校验。
+ */
+function toSafetyObservation(remote: RemoteObservation): SyncV2RemoteView['remote'] {
+  if (remote.status === 'ok') {
+    if (remote.manifest === undefined) {
+      throw new SyncV2SourceError('diff-undetermined', 'remote status is ok but manifest is missing')
+    }
+    return { status: 'ok', manifest: remote.manifest }
+  }
+  if (remote.status === 'missing') return { status: 'missing' }
+  return { status: 'corrupt', reason: remote.reason ?? 'unparsable' }
+}
+
+export function createSyncV2DiffSource(deps: SyncV2DiffSourceDeps): SyncV2DiffSource {
+  // 同一 groupId 的观测给 `preview` 复用：端口是 `observe` → 安全门 → `preview`，
+  // 两次各扫一遍会读到不同瞬间（本机或远端在中间变了），差异就会自相矛盾。
+  const observed = new Map<string, SyncV2DiffInputs>()
+  const keyOf = (groupId: string | null): string => groupId ?? ''
+
+  return {
+    async observe(groupId): Promise<SyncV2RemoteView> {
+      const local = await deps.scanLocal(groupId)
+      const remote = await deps.observeRemote(groupId)
+      const baseline = await deps.baseline.read(groupId)
+      observed.set(keyOf(groupId), {
+        local: Object.values(local.manifest.objects),
+        unreadable: local.unreadable,
+        remote,
+        baseline,
+      })
+      const view: SyncV2RemoteView = {
+        baseline,
+        remote: toSafetyObservation(remote),
+        encrypted: deps.encrypted(groupId),
+        ...(deps.maxDropRatio === undefined ? {} : { maxDropRatio: deps.maxDropRatio }),
+      }
+      return view
+    },
+
+    async preview(groupId) {
+      const cached = observed.get(keyOf(groupId))
+      if (cached === undefined) {
+        // 未 observe 就 preview：此时没有本机清单也没有远端观测，任何结果都是编的。
+        throw new SyncV2SourceError('diff-undetermined', `preview(${keyOf(groupId)}) called before observe`)
+      }
+      return classifyRemoteDiff(cached)
+    },
+  }
+}
