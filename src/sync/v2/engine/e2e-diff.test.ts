@@ -258,7 +258,7 @@ test('A7 conflict：本机与远端都改过、且都与基线不同 ⇒ 判 con
   }
 });
 
-test('A7 new：preview 的投影不产出 new（基线缺失且两侧同 hash ⇒ both），五类权威判 new', async () => {
+test('A7: preview never emits new (baseline-missing same-hash is both); classifyObjectFacts owns new', async () => {
   const syncDir = await makeConfiguredDir();
   try {
     const local = await makeSectionScanLocal({ adapters: [fakeAdapter()], host: HOST })(null);
@@ -281,11 +281,68 @@ test('A7 new：preview 的投影不产出 new（基线缺失且两侧同 hash �
       entries.filter((entry) => entry.path === localEntry.path).map((entry) => entry.class),
       ['both'],
     );
-    // 五类权威（计划/合并用）在同一输入下判 new —— 两个口径不同是既有设计。
+    // 五类权威（计划/合并用）在同一输入下判 new —— preview 是三方比较，没有「计划新增」的位置。
     assert.equal(
       classifyObjectFacts({ path: localEntry.path, localHash: localEntry.hash, remoteHash: localEntry.hash }),
       'new',
     );
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
+});
+
+test('A7 both：两侧同 hash（基线缺失）判 both，且不出现 local-only/remote-only/conflict/unknown', async () => {
+  const syncDir = await makeConfiguredDir();
+  try {
+    const local = await makeSectionScanLocal({ adapters: [fakeAdapter()], host: HOST })(null);
+    const localEntry = Object.values(local.manifest.objects)[0];
+    assert.ok(localEntry !== undefined);
+    const diff = await makeHostDiffDeps({
+      syncDir,
+      credentials: credentials(),
+      scanLocal: async () => local,
+      providerFactory: () => fakeProvider(
+        manifestWith({ [localEntry.path]: { hash: localEntry.hash, size: localEntry.size } }),
+        [{ key: localEntry.path, hash: localEntry.hash, size: localEntry.size }],
+      ),
+    });
+    assert.ok(diff !== undefined);
+    await diff.observe(null);
+    const entries = await diff.preview(null);
+    assert.deepEqual(
+      entries.filter((entry) => entry.path === localEntry.path).map((entry) => entry.class),
+      ['both'],
+    );
+    const classes = new Set(entries.map((entry) => entry.class));
+    for (const other of ['local-only', 'remote-only', 'conflict', 'unknown'] as const) {
+      assert.equal(classes.has(other), false, `unexpected class ${other}`);
+    }
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
+});
+
+test('A7 unknown：远端对象引用缺 hash ⇒ 判 unknown，且不落成 both/local-only/remote-only/conflict', async () => {
+  const syncDir = await makeConfiguredDir();
+  try {
+    const diff = await makeHostDiffDeps({
+      syncDir,
+      credentials: credentials(),
+      scanLocal: EMPTY_SCAN,
+      // 远端清单为空，但对象列表里有一条没有 hash 的引用：无法判定，只能 unknown。
+      providerFactory: () => fakeProvider(manifestWith({}), [{ key: 'skills/no-hash.txt', size: 4 }]),
+    });
+    assert.ok(diff !== undefined);
+    await diff.observe(null);
+    const entries = await diff.preview(null);
+    assert.deepEqual(
+      entries.filter((entry) => entry.path === 'skills/no-hash.txt').map((entry) => entry.class),
+      ['unknown'],
+    );
+    const classes = new Set(entries.map((entry) => entry.class));
+    for (const other of ['both', 'local-only', 'remote-only', 'conflict'] as const) {
+      assert.equal(classes.has(other), false, `unexpected class ${other}`);
+    }
   } finally {
     await rm(syncDir, { recursive: true, force: true });
   }
