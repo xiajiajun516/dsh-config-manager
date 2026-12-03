@@ -11,17 +11,21 @@
  * **接了哪些源、为什么只接这些**（R-04：取不到就别接线，绝不 `available:true` 配空数组）：
  * - `devices`：本机磁盘上真有的两份数据 —— 历史快照 `manifest.json` 的 `deviceId/deviceName/createdAt`
  *   与 `sync-state.json` 的本机身份（`local-readers.ts`）。给的是「这台机器见过的设备」。
- * - `versions`：`resolve` 面接上了（本机快照里逐文件 hash 可查）；`restore` 需要 home 根与
- *   mutation gate，装配点拿不到 ⇒ 按 F9 由 `sources.ts` 如实报 `version-restore-unavailable`，
- *   整个 versions 源仍然是可用的（读侧不该被写门拦）。
- * - `diff` 需要**注入**才能接：它要本机扫描器（`scan.ts`）与远端观测器（通道 observer），
- *   两者都由调用方按 profile 组装好传进来（`options.diff`）。装配点自己造不出 provider 与
- *   凭据，也不该造 —— 缺注入时照旧报 `capability-missing`、端点回 `state-unreadable`，
- *   **绝不** `available:true` 配空数组。
- * - `conflicts` 不接：`pendingMerge.sections` 是 `SectionId[]`、reviewQueue 条目只有
- *   `kind/description`，都拼不出对象级三侧 hash。
- * - `undo` 不接：v2 变更账本（`ChangeRecord` 流）还没有生产者。
- * 不接的源在端口上照旧报 `capability-missing`、端点如实回 `state-unreadable`。
+ * - `versions`：`resolve` 面接上了（本机快照里逐文件 hash 可查）；`restore` 是写路径，需要
+ *   宿主注入 `restoreVersion` + `withMutationGate`，缺省时按 F9 由 `sources.ts` 如实报
+ *   `version-restore-unavailable`，整个 versions 源仍然是可用的（读侧不该被写门拦）。
+ * - `conflicts`：只接「分区级 pendingMerge」这一层事实。v1 没有对象级三侧 hash，所以
+ *   `readConflict` 对 pending 分区返回**读不出**（`conflict-undetermined`），不是假三方；
+ *   非 pending 分区返回 `null`（确知没有）。
+ * - `undo`：账本（`ChangeRecord` 流）在 v2 里还没有生产者，装配点拿不到 `readChangeRecords`，
+ *   因此 undo 源不出现、端点如实 `capability-missing`。**不**用 v1 文件凑账本。
+ * - `diff` 需要**注入**才能接：它要本机扫描器（`scan.ts`，依赖分区适配器）与远端观测器
+ *   （通道 observer），两者都由调用方按 profile 组装好传进来（`options.diff`，或
+ *   `createSyncV2LocalDiffDeps` 工厂）。装配点自己造不出 provider 与凭据，也不该造 ——
+ *   缺注入时照旧报 `capability-missing`、端点回 `state-unreadable`。
+ * - `readCurrentHashes` / `readObjectBytes`：本机读入器的口径是「最近一份可读快照」。
+ *   快照之后的改动它看不到，因此**只可用于预览/计划**；写前条件必须由宿主注入实时扫描器
+ *   覆盖（`options.readCurrentHashes`），装配点在注释与报告里都写明这条边界。
  *
  * 惰性单例按 `syncDir` 分桶：`makeRouteEnv()` 被调多次时不得对同一目录开第二个队列实例
  * （journal 会被两个进程内写者同时追加）；不同 profile 各自的 `<syncDir>/v2` 各持一个。
@@ -34,15 +38,34 @@ import { createSyncV2LocalReaders, type SyncV2LocalReaders } from './local-reade
 import { createSyncV2Engine, type SyncV2Engine } from './port.ts'
 import { createSyncV2Sources } from './sources.ts'
 import type { SyncV2DiffSource } from './port.ts'
+import type { SyncV2ConflictFacts } from './sources.ts'
+import type { ChangeRecord, ContentHash, ObjectPath } from '../contracts.ts'
+import type { SyncV2RestoreResult } from '../view-types.ts'
 
 const engines = new Map<string, SyncV2Engine>()
 
-/** 装配注入点：只为测试替换读入器/时钟，生产调用方不需要传。 */
+/**
+ * 装配注入点：默认只接「本机能读到」的源；需要宿主能力（通道观测、写路径、变更账本）的
+ * 输入由调用方逐个传，**缺省即缺失**——没给就不构造该源，端口继续报 `capability-missing`，
+ * 绝不造一个「可用但恒空」的假源。
+ */
 export interface SyncV2AssembleOptions {
   readonly readers?: SyncV2LocalReaders
   readonly now?: () => number
   /** 差异源（本机扫描器 + 远端观测器 + 基线存储的成品）；缺省时 `diff` 报 `capability-missing`。 */
   readonly diff?: SyncV2DiffSource
+  /** 冲突源：按对象路径取未裁决冲突；缺省时 `conflicts` 报 `capability-missing`。 */
+  readonly readConflict?: (path: ObjectPath) => Promise<SyncV2ConflictFacts | null>
+  /** 版本写路径（恢复某一版）；缺省时 `versions.restore` 报 `version-restore-unavailable`。 */
+  readonly restoreVersion?: (path: ObjectPath, hash: ContentHash) => Promise<SyncV2RestoreResult>
+  /** 与路由同一道写门；缺省时 `restore` 不可用（读侧不受影响）。 */
+  readonly withMutationGate?: <T>(operation: string, run: () => Promise<T>) => Promise<T>
+  /** 撤销账本：该 tx 的变更记录；缺省时 `undo` 报 `capability-missing`。 */
+  readonly readChangeRecords?: (txId: string) => Promise<readonly ChangeRecord[]>
+  /** 当前对象 hash（撤销前置条件）；缺省时用本机读入器的「最近快照」口径。 */
+  readonly readCurrentHashes?: () => Promise<Readonly<Record<ObjectPath, ContentHash>>>
+  /** 读某一版对象字节（撤销的可执行面）；缺省时用本机读入器的快照口径。 */
+  readonly readObjectBytes?: (path: ObjectPath, hash: ContentHash) => Promise<Uint8Array | null>
 }
 
 export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions = {}): SyncV2Engine {
@@ -58,7 +81,15 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     // 惰性：`sync-state.json` 要异步读，装配期同步函数拿不到值（见 `sources.ts` 该字段注释）。
     localDeviceId: readers.currentDeviceId,
     resolveVersion: readers.resolveVersion,
+    // 本机能取到真数据的三项：未裁决冲突（分区级事实）、当前 hash（最近可读快照）、
+    // 某一版对象字节（快照内的明文副本）。注入的同名项优先，用于宿主侧替换。
+    readConflict: options.readConflict ?? readers.readConflict,
+    readCurrentHashes: options.readCurrentHashes ?? readers.readCurrentHashes,
+    readObjectBytes: options.readObjectBytes ?? readers.readObjectBytes,
     ...(options.diff === undefined ? {} : { diffSource: options.diff }),
+    ...(options.restoreVersion === undefined ? {} : { restoreVersion: options.restoreVersion }),
+    ...(options.withMutationGate === undefined ? {} : { withMutationGate: options.withMutationGate }),
+    ...(options.readChangeRecords === undefined ? {} : { readChangeRecords: options.readChangeRecords }),
   })
   const engine = createSyncV2Engine({
     queue: new PersistentTaskQueue({ dir: join(syncDir, 'v2') }),

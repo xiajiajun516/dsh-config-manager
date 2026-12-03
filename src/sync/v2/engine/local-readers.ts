@@ -10,6 +10,7 @@
  * `sources.ts` 如实报 `version-restore-unavailable`，而不是在这里造一个假恢复器。
  */
 
+import { createHash } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -19,7 +20,10 @@ import { loadSyncState } from '../../sync-state.ts'
 import { resolveHomeBase } from '../migrate/home-base.ts'
 import { asContentHash, joinObjectPath } from '../migrate/manifest-build.ts'
 import { readSnapshotFacts } from '../migrate/v1-snapshots.ts'
-import type { SyncV2DeviceRecord } from './sources.ts'
+import { SECTION_FILE_PREFIXES, SECTION_IDS } from '../../../schema/section-registry.ts'
+import type { SectionId } from '../../../schema/types.ts'
+import { SyncV2SourceError } from './sources.ts'
+import type { SyncV2ConflictFacts, SyncV2DeviceRecord } from './sources.ts'
 
 /**
  * 「活跃设备」的时间窗口：**v1 没有这个口径，v2 首定**（计划 §6.4 只要求给出活跃数，
@@ -40,6 +44,31 @@ export interface SyncV2LocalReaders {
   readonly currentDeviceId: () => string | undefined
   /** `(path, hash)` 是否在本机某份可读快照里存在（只读判定，不写任何东西）。 */
   readonly resolveVersion: (path: ObjectPath, hash: ContentHash) => Promise<boolean>
+  /**
+   * 本机各对象的当前 hash（**以最近一份可读快照为准**）。
+   *
+   * 语义边界写在实现注释里：快照之后发生的本机改动它看不到，因此**只能**用于
+   * 「预览 / 计划 / 差异」，不得当作写前条件（写前条件需要实时扫描，由宿主注入）。
+   * 没有任何可读快照、或快照加密/条目 hash 不可判定时抛 `current-hashes-undetermined`，
+   * 绝不返回 `{}` 冒充「本机没有对象」。
+   */
+  readonly readCurrentHashes: () => Promise<Readonly<Record<ObjectPath, ContentHash>>>
+  /**
+   * 某条路径的未裁决冲突事实。
+   *
+   * 三态：`null` = 确知该路径没有未裁决冲突；抛 `conflict-undetermined` = 该路径所属分区
+   * 有 pendingMerge 记录、但 v1 只记到分区级（没有对象级三侧 hash），**不能**编一个空三方；
+   * 其余读取错误直接上抛。
+   */
+  readonly readConflict: (path: ObjectPath) => Promise<SyncV2ConflictFacts | null>
+  /**
+   * 从本机快照里按 `(path, hash)` 取对象字节（撤销/恢复的可执行面）。
+   *
+   * `null` = 所有可读快照里都没有这一版；抛 `object-bytes-undetermined` = 有快照读不出、
+   * 无法下结论；抛 `object-bytes-unusable` = 快照里有这条记录但字节对不上声明的 hash
+   * （加密落盘或损坏），绝不把密文/坏字节当原文交出去。
+   */
+  readonly readObjectBytes: (path: ObjectPath, hash: ContentHash) => Promise<Uint8Array | null>
 }
 
 export interface SyncV2LocalReadersOptions {
@@ -276,5 +305,150 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
     return false
   }
 
-  return { readDeviceRecords, countActiveDevices, currentDeviceId, resolveVersion }
+  /**
+   * 对象路径 → (文件类分区, 快照内相对路径)。
+   *
+   * 只认文件类分区：JSON 分区在快照里是整份 JSON，没有逐对象字节形态，返回 `null` 是
+   * 「这个对象没有文件态」，不是「读不到」。基准目录来自 `resolveHomeBase`（唯一事实源），
+   * 本文件不复制 `FILE_BASES`。
+   */
+  const locateObject = (path: ObjectPath): { section: SectionId; relativePath: string } | null => {
+    for (const section of SECTION_IDS) {
+      if (SECTION_FILE_PREFIXES[section] === undefined) continue
+      const base = resolveHomeBase(section)
+      if (typeof base !== 'string') continue
+      if (base === '') {
+        // home 根下的分区：路径本身就是相对路径（空串不是合法对象）。
+        if (path !== '' && !path.includes('/')) return { section, relativePath: path }
+        continue
+      }
+      if (!path.startsWith(`${base}/`)) continue
+      const relativePath = path.slice(base.length + 1)
+      if (relativePath === '') continue
+      return { section, relativePath }
+    }
+    return null
+  }
+
+  const objectPathOf = (section: SectionId, relativePath: string): ObjectPath | null => {
+    const base = resolveHomeBase(section)
+    if (typeof base !== 'string') return null
+    try {
+      return joinObjectPath(base, relativePath)
+    } catch {
+      return null
+    }
+  }
+
+  const sortedSnapshotSummaries = async (): Promise<SnapshotSummary[]> => {
+    const summaries = await readSnapshotSummaries(snapshotsRoot)
+    // 新的先看：常见情形是「刚才那一版」，命中即停；同刻按 id 稳定排序。
+    summaries.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || a.id.localeCompare(b.id))
+    return summaries
+  }
+
+  const sha256HexOf = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
+
+  const readCurrentHashes = async (): Promise<Readonly<Record<ObjectPath, ContentHash>>> => {
+    const summaries = await sortedSnapshotSummaries()
+    if (summaries.length === 0) {
+      throw new SyncV2SourceError('current-hashes-undetermined', 'no local snapshot to derive current hashes from')
+    }
+    let firstProblem: string | null = null
+    for (const summary of summaries) {
+      const facts = await readSnapshotFacts(summary.dir)
+      if (facts.status === 'missing') continue
+      if (facts.status !== 'ok' || facts.encrypted) {
+        // 加密快照的 sectionFacts 恒空：拿它算「当前 hash」会得到一份假的「本机什么都没有」。
+        firstProblem ??= `${summary.id}: ${facts.status === 'ok' ? 'encrypted' : facts.status}`
+        continue
+      }
+      const hashes: Record<ObjectPath, ContentHash> = {}
+      for (const file of facts.files) {
+        const objectPath = objectPathOf(file.section, file.relativePath)
+        if (objectPath === null) continue
+        const hash = asContentHash(file.contentHash)
+        if (hash === null) {
+          throw new SyncV2SourceError(
+            'current-hashes-undetermined',
+            `${summary.id}: ${file.section}/${file.relativePath} has no content hash`,
+          )
+        }
+        hashes[objectPath] = hash
+      }
+      return hashes
+    }
+    throw new SyncV2SourceError(
+      'current-hashes-undetermined',
+      `all local snapshots unreadable (${firstProblem ?? 'unknown'})`,
+    )
+  }
+
+  const readConflict = async (path: ObjectPath): Promise<SyncV2ConflictFacts | null> => {
+    const location = locateObject(path)
+    // 不是文件类分区里的对象：它不会有对象级冲突记录，确知没有。
+    if (location === null) return null
+    const state = await loadSyncState(syncDir)
+    const pending = state.pendingMerge?.sections ?? []
+    if (pending.includes(location.section)) {
+      // v1 只记到分区级（`pendingMerge.sections`），没有对象级三侧 hash。这里绝不拼一份
+      // 「三侧都 null」的假三方；如实报「读不出」，由端口翻成 state-unreadable。
+      throw new SyncV2SourceError(
+        'conflict-undetermined',
+        `pending merge for section ${location.section} has no object-level triple`,
+      )
+    }
+    return null
+  }
+
+  const readObjectBytes = async (path: ObjectPath, hash: ContentHash): Promise<Uint8Array | null> => {
+    if (!SHA256_PREFIXED.test(hash)) {
+      throw new SyncV2SourceError('object-bytes-undetermined', `${hash} is not a content hash`)
+    }
+    const location = locateObject(path)
+    if (location === null) return null
+    const prefix = SECTION_FILE_PREFIXES[location.section]
+    if (prefix === undefined) return null
+    const expectedHex = hash.slice('sha256:'.length)
+    const summaries = await sortedSnapshotSummaries()
+    let firstProblem: string | null = null
+    for (const summary of summaries) {
+      const facts = await readSnapshotFacts(summary.dir)
+      if (facts.status === 'missing') continue
+      if (facts.status !== 'ok' || facts.encrypted) {
+        firstProblem ??= `${summary.id}: ${facts.status === 'ok' ? 'encrypted' : facts.status}`
+        continue
+      }
+      const match = facts.files.find(
+        (file) =>
+          file.section === location.section
+          && file.relativePath === location.relativePath
+          && file.contentHash === expectedHex,
+      )
+      if (match === undefined) continue
+      const bytes = new Uint8Array(await readFile(join(summary.dir, prefix, location.relativePath)))
+      if (sha256HexOf(bytes) !== expectedHex) {
+        // 声明 hash 匹配、实际字节不匹配：加密落盘或快照损坏。绝不把密文/坏字节交出去。
+        throw new SyncV2SourceError(
+          'object-bytes-unusable',
+          `${summary.id}: ${path} bytes do not match the declared hash`,
+        )
+      }
+      return bytes
+    }
+    if (firstProblem !== null) {
+      throw new SyncV2SourceError('object-bytes-undetermined', `local snapshots unreadable (${firstProblem})`)
+    }
+    return null
+  }
+
+  return {
+    readDeviceRecords,
+    countActiveDevices,
+    currentDeviceId,
+    resolveVersion,
+    readCurrentHashes,
+    readConflict,
+    readObjectBytes,
+  }
 }
