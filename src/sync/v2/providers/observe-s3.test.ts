@@ -167,7 +167,26 @@ test('sealed-unreadable：密文清单 + 没有解密能力（含错密钥）都
   assert.equal(rightKey.status, 'ok');
 });
 
-test('坏 ListBucketResult：没有根元素 → corrupt，objects 未知就不编造', async () => {
+test('坏 ListBucketResult：有根但缺闭合标签 → corrupt，objects 未知就不编造', async () => {
+  // 这是 D-3 的原形：有 `<ListBucketResult>` 根、却没有 `</ListBucketResult>`。
+  // 修之前「有根即合法」会把空条目集报成 ok([])，等于把「索引读不懂」冒充成「远端空」。
+  const unterminated = `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+<Name>bucket-for-observe</Name>
+<KeyCount>0</KeyCount>`;
+  const { request } = scripted((req) => {
+    if (isListRequest(req)) {
+      return { status: 200, body: encodeText(unterminated) };
+    }
+    return { status: 200, body: encodeText(manifestJson()) };
+  });
+  const observation = await awsObserver(request).observe();
+
+  assert.equal(observation.status, 'corrupt');
+  assert.equal(observation.reason, 'unparsable');
+  assert.equal(observation.objects, undefined);
+});
+
+test('坏 ListBucketResult：完全没有根元素 → corrupt（原断言保留为补充用例）', async () => {
   const { request } = scripted((req) => {
     if (isListRequest(req)) {
       return { status: 200, body: encodeText('<Error><Code>InternalError</Code></Error>') };

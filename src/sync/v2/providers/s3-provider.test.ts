@@ -225,3 +225,78 @@ test('版本取自 HEAD 的 ETag；404 视为未知', async () => {
   const missing = awsS3(scripted(() => ({ status: 404 })).request);
   assert.equal(await missing.getVersion('objects/a.json'), undefined);
 });
+
+test('读路径 D-2：NoSuchBucket 与 NoSuchKey 同档 notfound，其余 4xx 保持 client', async () => {
+  // 桶整个不存在时 S3 对 GET 回 400 NoSuchBucket（不是 404）。桶都没有，对象当然没有
+  // ⇒ 与 NoSuchKey 同档 notfound，否则观测会把「远端空」报告成「清单读不懂」。
+  const noBucket = awsS3(
+    scripted(() => ({
+      status: 400,
+      body: new TextEncoder().encode(
+        '<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchBucket</Code><Message>The specified bucket does not exist</Message></Error>',
+      ),
+    })).request,
+  );
+  await assert.rejects(noBucket.read({ key: 'manifest.json' }), (err: unknown) => {
+    assert.ok(isSyncTransportError(err));
+    assert.equal(err.kind, 'notfound');
+    return true;
+  });
+
+  // NoSuchKey：既有行为不变（400 但错误码不同，同一档 notfound）。
+  const noKey = awsS3(
+    scripted(() => ({
+      status: 404,
+      body: new TextEncoder().encode('<Error><Code>NoSuchKey</Code></Error>'),
+    })).request,
+  );
+  await assert.rejects(noKey.read({ key: 'manifest.json' }), (err: unknown) => {
+    assert.ok(isSyncTransportError(err));
+    assert.equal(err.kind, 'notfound');
+    return true;
+  });
+});
+
+test('读路径 D-2 反向：AccessDenied 不得被当成「对象不存在」', async () => {
+  // 403 走 v1 既有分类（auth），400 走 client —— 两者都不是 notfound，这就是本条的判据。
+  const denied = awsS3(
+    scripted(() => ({
+      status: 403,
+      body: new TextEncoder().encode('<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>'),
+    })).request,
+  );
+  await assert.rejects(denied.read({ key: 'manifest.json' }), (err: unknown) => {
+    assert.ok(isSyncTransportError(err));
+    assert.notEqual(err.kind, 'notfound');
+    assert.equal(err.kind, 'auth');
+    assert.equal(err.status, 403);
+    return true;
+  });
+
+  // 400 + AccessDenied：错误码不是 NoSuchBucket，保持 client，绝不因为「400」就降级成 notfound。
+  const denied400 = awsS3(
+    scripted(() => ({
+      status: 400,
+      body: new TextEncoder().encode('<Error><Code>AccessDenied</Code></Error>'),
+    })).request,
+  );
+  await assert.rejects(denied400.read({ key: 'manifest.json' }), (err: unknown) => {
+    assert.ok(isSyncTransportError(err));
+    assert.equal(err.kind, 'client');
+    assert.notEqual(err.kind, 'notfound');
+    return true;
+  });
+
+  // 400 但错误码是别的东西（例如 InvalidArgument）同样不许降级。
+  const other400 = awsS3(
+    scripted(() => ({
+      status: 400,
+      body: new TextEncoder().encode('<Error><Code>InvalidArgument</Code></Error>'),
+    })).request,
+  );
+  await assert.rejects(other400.read({ key: 'manifest.json' }), (err: unknown) => {
+    assert.ok(isSyncTransportError(err));
+    assert.equal(err.kind, 'client');
+    return true;
+  });
+});

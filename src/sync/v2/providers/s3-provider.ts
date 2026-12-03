@@ -233,7 +233,16 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
     const objectKey = this.toObjectKey(ref.key);
     const res = await this.send('GET', objectUrl(this.target, objectKey), { objectKey });
     if (isDefiniteMissingStatus(res.status)) throw objectMissing(this.id, ref.key);
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `read ${ref.key}`, res);
+    if (!isSuccessStatus(res.status)) {
+      // 桶整个不存在时 S3 对 GET 也回 400 `NoSuchBucket`（不是 404）。它和 `NoSuchKey`
+      // 是同一档「对象不存在」—— 桶都没有，对象当然没有；不映射成 notfound 会让观测把
+      // 「远端空」报告成「清单读不懂」。其余 4xx（AuthenticationRequired / AccessDenied …）
+      // 一律保持 client，绝不因为一段错误码文本就把权限问题当不存在。
+      if (res.status === 400 && parseS3ErrorCode(decodeText(res.body)) === 'NoSuchBucket') {
+        throw objectMissing(this.id, ref.key);
+      }
+      throw httpFailure(this.id, `read ${ref.key}`, res);
+    }
     return res.body;
   }
 

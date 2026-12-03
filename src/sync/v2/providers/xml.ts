@@ -24,6 +24,92 @@ export function decodeXmlText(raw: string): string {
   });
 }
 
+/**
+ * 从 `from`（指向 `<`）起找到标签结束的 `>`，跳过引号内的 `>`（属性值里可能有）。
+ *
+ * 返回 -1 表示这个 `<` 之后没有结束符。只为结构校验服务，不参与取值。
+ */
+function tagEndIndex(xml: string, from: number): number {
+  let quote: '"' | "'" | undefined;
+  for (let i = from + 1; i < xml.length; i += 1) {
+    const ch = xml[i];
+    if (quote !== undefined) {
+      if (ch === quote) quote = undefined;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === '>') return i;
+  }
+  return -1;
+}
+
+/**
+ * 结构是否闭合：每个起始标签都要有成对闭合（且嵌套正确）。
+ *
+ * 为什么需要这一层（R-03）：只做「有没有根元素」的检查时，
+ * `<ListBucketResult><Name>b</Name>` 这种**缺闭合标签**的响应会因为有根元素被当成
+ * 「格式正确、零条目」⇒ 「索引读不懂」被冒充成「远端什么都没有」。这里补的是
+ * 纯结构判定，字段提取逻辑不变。
+ *
+ * 跳过注释、CDATA、处理指令与 DOCTYPE，所以注释/CDATA 里出现 `</tag>` 不会被误判；
+ * 自闭合标签（`<Foo/>`）不要求闭合标签。
+ */
+export function isWellFormedXml(xml: string): boolean {
+  if (xml.trim() === '') return false;
+  const stack: string[] = [];
+  let i = 0;
+  for (;;) {
+    const lt = xml.indexOf('<', i);
+    if (lt === -1) break;
+    if (xml.startsWith('<!--', lt)) {
+      const end = xml.indexOf('-->', lt + 4);
+      if (end === -1) return false;
+      i = end + 3;
+      continue;
+    }
+    if (xml.startsWith('<![CDATA[', lt)) {
+      const end = xml.indexOf(']]>', lt + 9);
+      if (end === -1) return false;
+      i = end + 3;
+      continue;
+    }
+    if (xml.startsWith('<?', lt)) {
+      const end = xml.indexOf('?>', lt + 2);
+      if (end === -1) return false;
+      i = end + 2;
+      continue;
+    }
+    if (xml.startsWith('<!', lt)) {
+      const end = tagEndIndex(xml, lt);
+      if (end === -1) return false;
+      i = end + 1;
+      continue;
+    }
+    const gt = tagEndIndex(xml, lt);
+    if (gt === -1) return false;
+    const inner = xml.slice(lt + 1, gt);
+    if (inner === '') return false;
+    if (inner.startsWith('/')) {
+      const name = inner.slice(1).trim();
+      if (name === '') return false;
+      const top = stack.pop();
+      if (top === undefined || top !== name) return false;
+    } else if (inner.endsWith('/')) {
+      const name = inner.slice(0, -1).trim();
+      if (name === '') return false;
+    } else {
+      const name = (inner.split(/[\s/]/)[0] ?? '').trim();
+      if (name === '') return false;
+      stack.push(name);
+    }
+    i = gt + 1;
+  }
+  return stack.length === 0;
+}
+
 /** 标签名匹配片段：允许任意命名空间前缀（D: / d: / lp1: / 无前缀）。 */
 function tagPattern(tag: string): string {
   return `(?:[A-Za-z_][\\w.-]*:)?${tag}`;
@@ -74,11 +160,12 @@ export interface DavResponseEntry {
 /**
  * 解析 WebDAV 多状态响应。
  *
- * 返回 `undefined` 表示「**响应里没有任何 `<response>` 结构**」—— 调用方必须当成
- * corrupt（R-03：读不懂 ≠ 空目录）。合法的空目录会有一个指向自身的 `<response>`，
- * 因此不会走到这里。
+ * 返回 `undefined` 表示「**响应里没有任何 `<response>` 结构，或整体未闭合**」——
+ * 调用方必须当成 corrupt（R-03：读不懂 ≠ 空目录）。合法的空目录会有一个指向自身的
+ * `<response>`，因此不会走到这里。
  */
 export function parseDavResponses(xml: string): DavResponseEntry[] | undefined {
+  if (!isWellFormedXml(xml)) return undefined;
   const blocks = allElementTexts(xml, 'response');
   if (blocks.length === 0) {
     // 兼容 `<D:response/>` 自闭合（理论上是空响应，实际罕见）：仍视为「解析不出结构」。
@@ -129,10 +216,12 @@ export interface S3ListPage {
 /**
  * 解析 S3 ListObjectsV2 一页。
  *
- * 返回 `undefined` = 结构不符（既没有 `<Contents>` 也没有 `<ListBucketResult>` 根）——
- * 调用方必须报 corrupt。**合法的空桶**有根元素且 `KeyCount=0`，能被正确识别为空。
+ * 返回 `undefined` = 结构不符（整体未闭合，或既没有 `<Contents>` 也没有
+ * `<ListBucketResult>` 根）—— 调用方必须报 corrupt。**合法的空桶**有根元素、成对闭合
+ * 且 `KeyCount=0`，能被正确识别为空。
  */
 export function parseS3ListPage(xml: string): S3ListPage | undefined {
+  if (!isWellFormedXml(xml)) return undefined;
   const hasRoot = hasElement(xml, 'ListBucketResult');
   const isTruncatedText = firstElementDecoded(xml, 'IsTruncated');
   if (!hasRoot) return undefined;
