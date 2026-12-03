@@ -42,6 +42,10 @@ import type { SyncV2ConflictFacts } from './sources.ts'
 import type { ChangeRecord, ContentHash, ObjectPath } from '../contracts.ts'
 import { createLazyHostDiffSource } from './host-diff.ts'
 import type { HostCredentialPort } from './host-diff.ts'
+
+// 供宿主组合根（src/index.ts）一行内取用：index 行数有棘轮，这里 re-export 不新增 index 行。
+export { makeHostRestoreVersion } from './host-restore.ts'
+export type { HostRestore, HostRestoreFs, HostRestoreOptions } from './host-restore.ts'
 import type { SyncV2RestoreResult } from '../view-types.ts'
 
 const engines = new Map<string, SyncV2Engine>()

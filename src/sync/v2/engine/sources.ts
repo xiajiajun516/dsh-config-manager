@@ -61,6 +61,8 @@ export type SyncV2SourceErrorCode =
   | 'credential-missing'
   | 'provider-unavailable'
   | 'remote-observe-failed'
+  | 'restore-write-failed'
+  | 'restore-verify-failed'
   | 'current-hashes-undetermined'
   | 'object-bytes-undetermined'
   | 'object-bytes-unusable'

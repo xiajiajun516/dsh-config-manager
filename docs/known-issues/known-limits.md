@@ -199,3 +199,14 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **为什么**：v2 的 `SnapshotCipher.seal` 与 provider 的 `read`/`write` 都以完整 `Uint8Array` 为界（`contracts.ts` 的 `RemoteObjectRef` 读写签名），整块进内存是结构性的；真流式要改这两处全量字节签名，属 MAJOR 契约变更，留到 v2.1。实测（`src/sync/v2/security/object-size-cap.test.ts`，`NODE_OPTIONS=--expose-gc`）：64 MiB 明文 seal 后留存 **85.45 MiB（1.34×）**，但 seal 期间的分配上界约 **405 MiB**（cipher 输出、两次 `Buffer.concat` 副本与 base64 字符串同时在世）；8 MiB 档留存 10.67 MiB（1.33×）。64 MiB 对应的瞬时峰值仍可接受，512 MiB 对象则要 ~3 GiB 瞬时内存。
 - **判据**：`object-size-cap.test.ts` 五条用例 —— 恰好 64 MiB 往返逐字节一致；64 MiB + 1 被拒且 `detail=bytes=67108865 limit=67108864`；拒绝后 1 MiB 仍成功；**反向自检** 65 MiB 调用后内存增量 < 8 MiB（证明上限检查发生在 `cipher.update` 之前，实测 0.01 MiB）；清单上限按 UTF-8 字节判定（`中文名` 3 字符 = 9 字节）。
 - **将来怎么办**：v2.1 若引入流式 `read`/`write`（改 `contracts.ts` 的 `RemoteObjectRef` 体积签名），撤掉这三个上限检查并改回「流式处理 + 分块校验」；在那之前不要为了「支持大文件」放宽常量。
+
+## 27. Sync 2.0 单对象恢复只支持「本机快照里存在、且未加密」的版本
+
+> **类型：有意为之（本轮范围）**。`restoreVersion` 的字节来源只有 `<syncDir>/snapshots/*`；远端独有版本、加密快照、JSON 分区都不在支持面内。
+
+- **什么时候会遇到**：对 v2 的 `POST /sync/v2/restore` 传入一个只能从远端拿到的版本 hash、或落在 JSON 分区（如 `settings.json`）的路径、或本机快照是加密的。
+- **症状**：前者与加密快照在 `readObjectBytes` 阶段报 `object-bytes-undetermined`（端口翻成 `restore-aborted`）；JSON 分区路径在 `locateObject` 阶段返回 `null`（→ `not-found`）。**绝不**拿整份 JSON 或密文冒充单对象字节。
+- **为什么**：`readObjectBytes`（`src/sync/v2/engine/local-readers.ts`）只按文件类分区、只读未加密快照；远端对象字节要接 `provider.read`，属下一轮。恢复的写路径复用 v1 `RestoreExecutor` 的 `savePreRestore` + `writeHome`（`src/routes/route-support.ts:631-656`/`:789`），崩溃 WAL 需要 `journalCtx`，端口签名拿不到 ⇒ 本轮只有 `pre-restore/` 副本，没有可 reconcile 的 journal。
+- **锁**：restore handler 整体在 `src/routes/sync-v2.ts:467` 的 `withMutationGate` 内，`MutationLockContext` 无法跨层传进冻结的端口签名；host 侧注入的 `withMutationGate` 是**直通**（`async (_op, run) => run()`），不是重复上锁，否则会 double-acquire 死锁。
+- **判据**：`src/sync/v2/engine/host-restore.test.ts` 四条 —— 写后读回 hash 命中；已等于目标 hash 时 `noop` 且 mtime/字节不变；注入第一次 `writeFile` 抛错后旧字节回写并报 `restore-write-failed`；外层 `runWithMutationLock` 持锁调用只在最外层 acquire 一次、11.3 ms 完成。
+- **将来怎么办**：接远端 `provider.read` 作第二字节源、支持 JSON 分区的结构化写回、把 `journalCtx` 从路由传到执行器（届时直通门可换成真 `withMutationGate`）。
