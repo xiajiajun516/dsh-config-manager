@@ -116,3 +116,12 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
   engines.set(syncDir, engine)
   return engine
 }
+
+/**
+ * 转出扫描器工厂，让宿主接线只 import 一个模块。
+ *
+ * 为什么在这里转一道：`src/index.ts` 受文件体量棘轮约束（上限写死在
+ * `tests/file-size-ratchet.test.ts`），每多一行 import 都要挤掉别的预算。
+ * 集合点本来就是装配层，转出与 `makeSyncV2Engine` 同源的工厂不算多一层抽象。
+ */
+export { makeSectionScanLocal } from './section-scan.ts';

@@ -57,7 +57,7 @@ import { endpoint, registerRoutes, requireJsonObject, writeJson, readJsonBody, e
 import { BUNDLE_ZIP_LIMITS, type ZipSafetyLimits } from './utils/zip.ts'
 import { installHostRequestTrust } from './routes/request-trust.ts'
 import { buildRoutes } from './routes/index.ts'
-import { makeSyncV2Engine } from './sync/v2/engine/assemble.ts'
+import { makeSyncV2Engine, makeSectionScanLocal } from './sync/v2/engine/assemble.ts'
 import { createAgentToolDeps } from './routes/model-tools-deps.ts'
 import { Exporter, FileSnapshotStore, Importer, verifySnapshot } from './core/index.ts'
 import { DshProfileLauncher, DshProfileManager, DshProfileRuntimeRegistry } from './profiles/index.ts'
@@ -2739,7 +2739,7 @@ function makeRoutes(deps: RoutesDeps): {
       syncDir,
       syncRootDir,
       syncScope,
-      syncV2Engine: makeSyncV2Engine(syncDir),
+      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, scanLocal: makeSectionScanLocal({ adapters, host }) }),
       // issue #79：工作副本自检（只读，挂在 /sync/status）与显式重建（写动作，走 mutation gate）。
       // 路由只传 repoUrl/mode —— 路径、凭据与 git 调用口径都留在宿主这一处。
       syncWorkDir: {
