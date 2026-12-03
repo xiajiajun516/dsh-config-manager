@@ -14,6 +14,7 @@ import type { ManifestV2, SyncProvider } from '../contracts.ts';
 import { makeManifest } from '../coordinator/test-fixtures.ts';
 import { SyncTransportError } from '../../transport.ts';
 import { createSyncV2Engine } from './port.ts';
+import { classifyObjectFacts } from './sources.ts';
 import { makeHostDiffDeps } from './host-diff.ts';
 import type { HostCredentialPort } from './host-diff.ts';
 import { makeSectionScanLocal } from './section-scan.ts';
@@ -167,6 +168,124 @@ test('反向自检：空清单扫描器在同一远端下不产出 local-only', 
     await diff.observe(null);
     const entries = await diff.preview(null);
     assert.equal(entries.some((entry) => entry.class === 'local-only'), false);
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
+});
+
+function manifestWith(objects: Record<string, { hash: string; size: number }>): ManifestV2 {
+  const base = makeManifest({ objects: 0 });
+  const entries: ManifestV2['objects'] = {};
+  for (const [path, entry] of Object.entries(objects)) {
+    entries[path] = { path, hash: entry.hash, size: entry.size, kind: 'file' };
+  }
+  return { ...base, objects: entries };
+}
+
+const EMPTY_SCAN = async () => ({
+  manifest: makeManifest({ objects: 0 }),
+  unreadable: [] as string[],
+  stats: { objects: 0, bytes: 0 },
+});
+
+test('A7 remote-only：远端有、本机没有 ⇒ 判 remote-only，且不出现 local-only/conflict', async () => {
+  const syncDir = await makeConfiguredDir();
+  try {
+    const remoteHash = `sha256:${'a'.repeat(64)}`;
+    const diff = await makeHostDiffDeps({
+      syncDir,
+      credentials: credentials(),
+      scanLocal: EMPTY_SCAN,
+      providerFactory: () => fakeProvider(
+        manifestWith({ 'skills/remote.txt': { hash: remoteHash, size: 3 } }),
+        [{ key: 'skills/remote.txt', hash: remoteHash, size: 3 }],
+      ),
+    });
+    assert.ok(diff !== undefined);
+    await diff.observe(null);
+    const entries = await diff.preview(null);
+    assert.deepEqual(
+      entries.filter((entry) => entry.path === 'skills/remote.txt').map((entry) => entry.class),
+      ['remote-only'],
+    );
+    assert.equal(entries.some((entry) => entry.class === 'local-only' || entry.class === 'conflict'), false);
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
+});
+
+test('A7 conflict：本机与远端都改过、且都与基线不同 ⇒ 判 conflict', async () => {
+  const syncDir = await makeConfiguredDir();
+  try {
+    const local = await makeSectionScanLocal({ adapters: [fakeAdapter()], host: HOST })(null);
+    const localEntry = Object.values(local.manifest.objects)[0];
+    assert.ok(localEntry !== undefined);
+    const remoteHash = `sha256:${'b'.repeat(64)}`;
+    const baselineHash = `sha256:${'c'.repeat(64)}`;
+    await mkdir(join(syncDir, 'v2', 'baseline'), { recursive: true });
+    await writeFile(
+      join(syncDir, 'v2', 'baseline', 'default.json'),
+      JSON.stringify({
+        schema: 'dcm-sync-baseline-v1',
+        groupId: 'default',
+        savedAt: 1,
+        manifest: manifestWith({ [localEntry.path]: { hash: baselineHash, size: 1 } }),
+      }),
+      'utf8',
+    );
+    const diff = await makeHostDiffDeps({
+      syncDir,
+      credentials: credentials(),
+      scanLocal: async () => local,
+      providerFactory: () => fakeProvider(
+        manifestWith({ [localEntry.path]: { hash: remoteHash, size: 1 } }),
+        [{ key: localEntry.path, hash: remoteHash, size: 1 }],
+      ),
+    });
+    assert.ok(diff !== undefined);
+    await diff.observe(null);
+    const entries = await diff.preview(null);
+    assert.deepEqual(
+      entries.filter((entry) => entry.path === localEntry.path).map((entry) => entry.class),
+      ['conflict'],
+    );
+    assert.equal(
+      entries.some((entry) => entry.class === 'both' || entry.class === 'local-only' || entry.class === 'remote-only'),
+      false,
+    );
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
+});
+
+test('A7 new：preview 的投影不产出 new（基线缺失且两侧同 hash ⇒ both），五类权威判 new', async () => {
+  const syncDir = await makeConfiguredDir();
+  try {
+    const local = await makeSectionScanLocal({ adapters: [fakeAdapter()], host: HOST })(null);
+    const localEntry = Object.values(local.manifest.objects)[0];
+    assert.ok(localEntry !== undefined);
+    const diff = await makeHostDiffDeps({
+      syncDir,
+      credentials: credentials(),
+      scanLocal: async () => local,
+      providerFactory: () => fakeProvider(
+        manifestWith({ [localEntry.path]: { hash: localEntry.hash, size: localEntry.size } }),
+        [{ key: localEntry.path, hash: localEntry.hash, size: localEntry.size }],
+      ),
+    });
+    assert.ok(diff !== undefined);
+    await diff.observe(null);
+    const entries = await diff.preview(null);
+    // 已记录的投影差：classifyRemoteDiff 没有 new 分支，这一格落 both（见 diff-source.ts 注释）。
+    assert.deepEqual(
+      entries.filter((entry) => entry.path === localEntry.path).map((entry) => entry.class),
+      ['both'],
+    );
+    // 五类权威（计划/合并用）在同一输入下判 new —— 两个口径不同是既有设计。
+    assert.equal(
+      classifyObjectFacts({ path: localEntry.path, localHash: localEntry.hash, remoteHash: localEntry.hash }),
+      'new',
+    );
   } finally {
     await rm(syncDir, { recursive: true, force: true });
   }
