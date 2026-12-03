@@ -97,7 +97,7 @@ test('versions 已接线（resolve 面）：本机存在的版本判 true，不�
   })
 })
 
-test('未接线的源如实报缺：diff / conflicts / undo 仍是 capability-missing', async (t) => {
+test('未接线的源如实报缺：diff / undo 仍是 capability-missing；conflicts 已接线、无 pending 走 not-found', async (t) => {
   const syncDir = await makeSyncDir(t)
   await seedDisk(syncDir)
   const engine = makeSyncV2Engine(syncDir)
@@ -107,9 +107,10 @@ test('未接线的源如实报缺：diff / conflicts / undo 仍是 capability-mi
     assert.match(error.message, /diff/)
     return true
   })
-  await assert.rejects(engine.conflictTriple(SKILL_PATH), (error: Error & { code?: string }) => {
-    assert.equal(error.code, 'capability-missing')
-    assert.match(error.message, /conflicts/)
+  // conflicts 已接本机读入器：该路径没有 pendingMerge ⇒ 「确知没有」⇒ not-found（404），
+  // 不再是 capability-missing（那表示「这个能力根本不存在」），也不是 503 读不出。
+  await assert.rejects(engine.conflictTriple(SKILL_PATH), (error: Error) => {
+    assert.equal(error.name, 'SyncV2NotFoundError')
     return true
   })
   await assert.rejects(engine.planUndo('tx-1'), (error: Error & { code?: string }) => {

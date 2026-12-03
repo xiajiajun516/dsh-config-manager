@@ -17,7 +17,7 @@
  * 缺任何一项都不构造差异源：宁可端点报 `capability-missing`，也不给一份「看不见远端」的
  * 差异 —— 那会把「远端读不出」算成「远端没有对象」，正是 R-01 要堵的形态。
  */
-import type { RemoteObservation } from '../coordinator/safety-gate.ts'
+import type { RemoteObservation } from '../providers/observe.ts'
 import { createBaselineStore } from './baseline-store.ts'
 import type { BaselineStore } from './baseline-store.ts'
 import { createSyncV2DiffSource } from './diff-source.ts'

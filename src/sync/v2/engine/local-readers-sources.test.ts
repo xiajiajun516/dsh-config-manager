@@ -1,6 +1,9 @@
 /**
- * 本机读入器（B1/B2/B3）的三分支夹具：有数�?�?出数�?/ 确知没有 �?null / 读不�?�?带码错误�? *
- * 夹具�?*真快照目�?*（`snapshots/sync-*/manifest.json` + 文件区），不是内存桩�? * 这里要证明的是读入器能从 v1 落盘形态里取到真字节，而不是「函数能被调用」�? */
+ * 本机读入器（B1/B2/B3）的三分支夹具：有数据 → 出数据 / 确知没有 → null / 读不出 → 带码错误。
+ *
+ * 夹具是**真快照目录**（`snapshots/sync-<id>/manifest.json` + 文件区），不是内存桩：
+ * 这里要证明的是读入器能从 v1 落盘形态里取到真字节，而不是「函数能被调用」。
+ */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -19,14 +22,16 @@ function sha256Hex(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-const SKILL_HASH = `sha256:${sha256Hex(SKILL_BYTES)}`;
+const SKILL_HASH: ContentHash = `sha256:${sha256Hex(SKILL_BYTES)}`;
 
 async function makeSyncDir(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'dcm-local-readers-'));
 }
 
 /**
- * 造一�?v1 快照：`manifest.json` 顶层 `{id,createdAt,manifest:{deviceId,sectionIds},sectionHashes}`�? * 文件类分区内容落�?`<snap>/<filePrefix><rel>`�? */
+ * 造一份 v1 快照：`manifest.json` 顶层 `{id,createdAt,manifest:{deviceId,sectionIds},sectionHashes}`，
+ * 文件类分区内容落在 `<snap>/<filePrefix><rel>`。
+ */
 async function writeSnapshot(
   syncDir: string,
   options: {
@@ -74,7 +79,7 @@ test('B1 readCurrentHashes: 从最近一份可读快照取到对象路径与 has
   }
 });
 
-test('B1 readCurrentHashes: 可读快照确实为空时给空表（确知没有），不是抛�?, async () => {
+test('B1 readCurrentHashes: 可读快照确实为空时给空表（确知没有），不是抛错', async () => {
   const syncDir = await makeSyncDir();
   try {
     await writeSnapshot(syncDir, { skills: {} });
@@ -85,7 +90,7 @@ test('B1 readCurrentHashes: 可读快照确实为空时给空表（确知没有�
   }
 });
 
-test('B1 readCurrentHashes: 没有快照或只有加密快�?�?带码错误，绝不返回空�?, async () => {
+test('B1 readCurrentHashes: 没有快照或只有加密快照 ⇒ 带码错误，绝不返回空表', async () => {
   const emptyDir = await makeSyncDir();
   try {
     const readers = createSyncV2LocalReaders({ syncDir: emptyDir });
@@ -123,7 +128,7 @@ test('B3 readObjectBytes: 命中 (path, hash) 时交回原文并复核 sha256', 
   }
 });
 
-test('B3 readObjectBytes: 各可读快照都没有这一�?�?null（确知没有）', async () => {
+test('B3 readObjectBytes: 各可读快照都没有这一版 ⇒ null（确知没有）', async () => {
   const syncDir = await makeSyncDir();
   try {
     await writeSnapshot(syncDir, { skills: { [SKILL_REL]: SKILL_BYTES } });
@@ -135,7 +140,7 @@ test('B3 readObjectBytes: 各可读快照都没有这一�?�?null（确知没�
   }
 });
 
-test('B3 readObjectBytes: 只有加密快照�?hash 形状非法 �?带码错误', async () => {
+test('B3 readObjectBytes: 只有加密快照或 hash 形状非法 ⇒ 带码错误', async () => {
   const syncDir = await makeSyncDir();
   try {
     await writeSnapshot(syncDir, { skills: { [SKILL_REL]: SKILL_BYTES }, encrypted: true });
@@ -153,19 +158,20 @@ test('B3 readObjectBytes: 只有加密快照�?hash 形状非法 �?带码错误
   }
 });
 
-test('B2 readConflict: 分区没有 pendingMerge �?null（确知没有冲突）', async () => {
+test('B2 readConflict: 分区没有 pendingMerge ⇒ null（确知没有冲突）', async () => {
   const syncDir = await makeSyncDir();
   try {
     await writeSnapshot(syncDir, { skills: { [SKILL_REL]: SKILL_BYTES } });
     const readers = createSyncV2LocalReaders({ syncDir });
     assert.equal(await readers.readConflict(SKILL_OBJECT), null);
-    // 非文件类分区的路径（JSON 分区没有对象级形态）：确知没有对象级冲突�?    assert.equal(await readers.readConflict('settings.json'), null);
+    // 非文件类分区的路径（JSON 分区没有对象级形态）：确知没有对象级冲突。
+    assert.equal(await readers.readConflict('settings.json'), null);
   } finally {
     await rm(syncDir, { recursive: true, force: true });
   }
 });
 
-test('B2 readConflict: 分区�?pendingMerge �?v1 无对象级三方 �?带码错误，不编空三方', async () => {
+test('B2 readConflict: 分区有 pendingMerge 但 v1 无对象级三方 ⇒ 带码错误，不编空三方', async () => {
   const syncDir = await makeSyncDir();
   try {
     await writeFile(
@@ -194,7 +200,7 @@ test('B2 readConflict: 分区�?pendingMerge �?v1 无对象级三方 �?带码�
   }
 });
 
-test('B2 readConflict: 状态文件损�?�?读取错误上抛（不�?null�?, async () => {
+test('B2 readConflict: 状态文件损坏 ⇒ 读取错误上抛（不是 null）', async () => {
   const syncDir = await makeSyncDir();
   try {
     await writeFile(join(syncDir, 'sync-state.json'), '{ not json', 'utf8');
