@@ -10,7 +10,7 @@
 import type { SyncProvider } from '../contracts.ts'
 import { createSyncGroup, type SyncGroup } from '../coordinator/sync-group.ts'
 import type { GroupMode } from '../coordinator/types.ts'
-import { createSectionExecutor, type LocalSectionSource } from './executor.ts'
+import { createSectionExecutor, type LocalSectionSource, type SectionProgressEvent } from './executor.ts'
 
 export interface SyncV2GroupsOptions {
   readonly providers: readonly SyncProvider[]
@@ -19,6 +19,8 @@ export interface SyncV2GroupsOptions {
   readonly mode?: GroupMode
   /** 对象键前缀（相对 provider 的对象根），缺省空串。 */
   readonly objectsPrefix?: string
+  /** 逐对象进度（由运行时把它接到「当前任务」上；见 `runtime.ts` 的 attachProgress）。 */
+  readonly onProgress?: (event: SectionProgressEvent) => void
 }
 
 export function makeSyncV2Groups(options: SyncV2GroupsOptions): (groupId: string) => SyncGroup | undefined {
@@ -26,6 +28,7 @@ export function makeSyncV2Groups(options: SyncV2GroupsOptions): (groupId: string
     providers: options.providers,
     local: options.local,
     ...(options.objectsPrefix === undefined ? {} : { objectsPrefix: options.objectsPrefix }),
+    ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
   })
   const groups = new Map<string, SyncGroup>()
   return (groupId: string): SyncGroup => {

@@ -137,6 +137,17 @@ const TASK_PAYLOAD_KEY_SET: ReadonlySet<string> = new Set(TASK_PAYLOAD_ALLOWED_K
 /** 账本压缩阈值：超过该行数就把账本清空（快照已是权威，清空即压缩）。 */
 export const TASK_JOURNAL_COMPACT_LINES = 1_000;
 
+/**
+ * 任务日志窗口（`SyncTask.log`）：只留最后 N 行，超出丢最旧。
+ *
+ * 为什么是滚动窗口而不是全量：日志是**观测**，不是权威状态；任务可能写上万对象，
+ * 全量存会把 tasks.json 撑成内容库（§6.4 明说队列只存 ≤1 KB 元数据）。
+ */
+export const TASK_LOG_MAX_LINES = 100;
+
+/** 进度观测每写多少条账本才落一次快照（进度是高频事件，逐条重写整份快照代价过高）。 */
+export const TASK_PROGRESS_SNAPSHOT_EVERY = 25;
+
 /** 快照文件名。 */
 export const TASK_SNAPSHOT_FILE = 'tasks.json';
 
@@ -212,6 +223,8 @@ type JournalOp =
   | 'cancel'
   | 'recover'
   | 'pause'
+  // 进度/日志：running 任务的观测增量（不是状态变更，回放时按 task 内容直接覆盖）。
+  | 'progress'
   // 读侧告警：账本里的一条观测，不是状态变更（回放时跳过 task 应用，见 `ensureLoaded`）。
   | 'warn';
 
@@ -262,6 +275,8 @@ export class PersistentTaskQueue implements TaskQueue {
   private readonly tasks = new Map<string, PersistedSyncTask>();
   private seq = 0;
   private journalLinesSinceSnapshot = 0;
+  /** 进度观测自上次快照以来的条数（见 `TASK_PROGRESS_SNAPSHOT_EVERY`）。 */
+  private progressWritesSinceSnapshot = 0;
   private loaded = false;
   private chain: Promise<unknown> = Promise.resolve();
 
@@ -294,6 +309,22 @@ export class PersistentTaskQueue implements TaskQueue {
 
   async cancel(id: string): Promise<void> {
     await this.serial(() => this.cancelLocked(id));
+  }
+
+  /**
+   * 报告运行中任务的进度与日志**增量**。
+   *
+   * 语义要点：
+   * - `log` 只收**新增行**（队列侧追加并按 `TASK_LOG_MAX_LINES` 截断）。累计数组会在
+   *   重启回放后翻倍，增量才是幂等形状；
+   * - 只有 `running` 任务接受进度：终态任务再报就是竞态（complete/fail 已落账），静默忽略；
+   * - 账本先行，快照按 `TASK_PROGRESS_SNAPSHOT_EVERY` 节流：每个对象都重写整份快照不可接受。
+   */
+  async reportProgress(
+    id: string,
+    patch: { readonly progress?: SyncTask['progress']; readonly log?: readonly string[] },
+  ): Promise<void> {
+    await this.serial(() => this.reportProgressLocked(id, patch));
   }
 
   /**
@@ -460,6 +491,32 @@ export class PersistentTaskQueue implements TaskQueue {
     }
     this.tasks.set(id, failed);
     await this.commit('fail', failed);
+  }
+
+  private async reportProgressLocked(
+    id: string,
+    patch: { readonly progress?: SyncTask['progress']; readonly log?: readonly string[] },
+  ): Promise<void> {
+    await this.ensureLoaded();
+    const task = this.tasks.get(id);
+    // 只有 running 接受观测：终态再报就是竞态（complete/fail 已落账），静默忽略而不是抛。
+    if (task === undefined || task.state !== 'running') return;
+
+    const next: PersistedSyncTask = { ...task, updatedAt: toIso(this.now()) };
+    if (patch.progress !== undefined) next.progress = { ...patch.progress };
+    const incoming = patch.log ?? [];
+    if (incoming.length > 0) {
+      const merged = [...(task.log ?? []), ...incoming];
+      next.log = merged.length <= TASK_LOG_MAX_LINES ? merged : merged.slice(merged.length - TASK_LOG_MAX_LINES);
+    }
+    this.tasks.set(id, next);
+
+    await this.appendJournal('progress', next);
+    this.progressWritesSinceSnapshot += 1;
+    if (this.progressWritesSinceSnapshot >= TASK_PROGRESS_SNAPSHOT_EVERY) {
+      this.progressWritesSinceSnapshot = 0;
+      await this.writeSnapshot();
+    }
   }
 
   private async cancelLocked(id: string): Promise<void> {

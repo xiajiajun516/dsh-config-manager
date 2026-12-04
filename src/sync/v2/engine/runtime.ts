@@ -35,7 +35,7 @@ import { resolveHostProviderSpec } from './host-diff.ts'
 import { createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
 import type { BaselineStore } from './baseline-store.ts'
 import { makeAdapterSectionSource } from './executor.ts'
-import type { LocalSectionSource } from './executor.ts'
+import type { LocalSectionSource, SectionProgressEvent } from './executor.ts'
 import { makeSyncV2Groups } from './groups.ts'
 import { getSyncV2Queue } from './queue-registry.ts'
 import { createSyncV2Engine } from './port.ts'
@@ -166,10 +166,13 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       host: options.host,
       ...(options.now === undefined ? {} : { now: options.now }),
     })
+  // 执行器只认识一个 onProgress 回调；「它现在在跑哪条任务」由 runOnce 在每次 claim 后绑定。
+  let activeProgress: ((event: SectionProgressEvent) => void) | undefined
   const groups = makeSyncV2Groups({
     providers: [provider],
     local,
     ...(options.objectsPrefix === undefined ? {} : { objectsPrefix: options.objectsPrefix }),
+    onProgress: (event) => activeProgress?.(event),
   })
   const engine = createSyncV2Engine({ queue: getSyncV2Queue(options.syncDir), groups })
   const queue = getSyncV2Queue(options.syncDir)
@@ -226,6 +229,13 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     async runOnce(runOptions = {}): Promise<RunPendingReport> {
       return await runPending(queue, engine, {
         buildRequest,
+        // 绑定「当前任务」的进度通道：执行器回调只会打到当前这条任务上（串行消费）。
+        attachProgress: (_task, report) => {
+          activeProgress = report
+          return () => {
+            activeProgress = undefined
+          }
+        },
         ...(runOptions.maxTasks === undefined ? {} : { maxTasks: runOptions.maxTasks }),
         ...(runOptions.signal === undefined ? {} : { signal: runOptions.signal }),
       })

@@ -20,6 +20,8 @@ import type { SyncRunInput, SyncRunResult } from '../coordinator/sync-group.ts';
 import type { TriggerSource } from '../coordinator/types.ts';
 import { classifyError, toTaskError } from '../coordinator/errors.ts';
 
+import type { SectionProgressEvent } from './executor.ts'
+
 /** 只依赖 `runSync` 的结构面：`port.ts` 的 `SyncV2Engine` 天然满足，测试也不必造整个端口。 */
 export interface SyncRunnerEngine {
   runSync(request: SyncRunInput & { readonly groupId: string; readonly runKey: string }): Promise<SyncRunResult>;
@@ -89,6 +91,16 @@ export interface RunPendingOptions {
   /** 中止信号：已 claim 的那一条会跑完并记账，队列里剩下的不动。 */
   readonly signal?: AbortSignal;
   readonly onTaskResult?: (task: SyncTask, result: SyncRunResult) => void;
+  /**
+   * 把「本任务的进度通道」接到执行器上，返回清理函数（runPending 在该任务结束后调用）。
+   *
+   * 为什么是这个形状：执行器只认一个 `onProgress` 回调（D4），但它不知道自己在跑哪条任务；
+   * 由运行时在这层做「当前任务」的绑定，runner 只管把事件记进任务并写回队列。
+   */
+  readonly attachProgress?: (
+    task: SyncTask,
+    report: (event: SectionProgressEvent) => void,
+  ) => (() => void) | undefined;
 }
 
 export interface RunPendingReport {
@@ -119,11 +131,31 @@ function verdictFailure(result: SyncRunResult): { kind: string; message: string;
   return { kind, message, retryable };
 }
 
+/** 队列侧的进度写入口（`PersistentTaskQueue.reportProgress`；契约接口里没有它，故用结构判定）。 */
+interface ProgressReporter {
+  reportProgress(
+    id: string,
+    patch: { readonly progress?: SyncTask['progress']; readonly log?: readonly string[] },
+  ): Promise<void>;
+}
+
+/** 每次 flush 最多带多少行（与队列的 `TASK_LOG_MAX_LINES` 同量级，避免一次写太大）。 */
+export const PROGRESS_FLUSH_LINES = 25;
+
+function progressReporterOf(queue: TaskQueue): ProgressReporter | undefined {
+  const candidate = queue as Partial<ProgressReporter>;
+  if (typeof candidate.reportProgress !== 'function') return undefined;
+  return candidate as ProgressReporter;
+}
+
 /**
  * 消费队列：一轮最多 `maxTasks` 条，空闲即退出。
  *
  * 记账口径：`queue.complete` 只在 `PASS` 时调用；其余结果与抛错都走 `queue.fail`，
  * 由队列决定「排下一次」还是「落终态」—— runner 不自己算退避、不自己写 dead。
+ *
+ * 进度/日志：执行器的对象级事件先进本任务的缓冲，按 `PROGRESS_FLUSH_LINES` 与任务收尾各 flush 一次
+ * 到 `queue.reportProgress`（增量行 + 最近一次 `done/total`）。队列按 `TASK_LOG_MAX_LINES` 截断。
  */
 export async function runPending(
   queue: TaskQueue,
@@ -131,6 +163,7 @@ export async function runPending(
   options: RunPendingOptions,
 ): Promise<RunPendingReport> {
   const limit = options.maxTasks ?? DEFAULT_RUN_PENDING_LIMIT;
+  const reporter = progressReporterOf(queue);
   let claimed = 0;
   let succeeded = 0;
   let failed = 0;
@@ -155,9 +188,31 @@ export async function runPending(
     }
     claimed += 1;
 
+    // 本任务的进度缓冲：只留「最近一次 done/total」+「尚未 flush 的新行」。
+    let progress: SyncTask['progress'];
+    const pendingLines: string[] = [];
+    const flush = async (): Promise<void> => {
+      if (reporter === undefined) return;
+      if (progress === undefined && pendingLines.length === 0) return;
+      const lines = pendingLines.splice(0, pendingLines.length);
+      const snapshot = progress;
+      await reporter.reportProgress(task.id, {
+        ...(snapshot === undefined ? {} : { progress: snapshot }),
+        ...(lines.length === 0 ? {} : { log: lines }),
+      });
+    };
+
+    const detach = options.attachProgress?.(task, (event) => {
+      progress = { done: event.done, total: event.total };
+      if (event.line !== undefined) pendingLines.push(event.line);
+      // 到量就 flush 一次（不在这里 await：回调是同步签名；下一次 await 点会把它排空）。
+      if (pendingLines.length >= PROGRESS_FLUSH_LINES) void flush();
+    });
+
     try {
       const result = await engine.runSync(await options.buildRequest(task));
       options.onTaskResult?.(task, result);
+      await flush();
       const failure = verdictFailure(result);
       if (failure === null) {
         await queue.complete(task.id);
@@ -166,7 +221,10 @@ export async function runPending(
         await record(task, failure);
       }
     } catch (error) {
+      await flush();
       await record(task, toTaskError(classifyError(error)));
+    } finally {
+      detach?.();
     }
   }
 }

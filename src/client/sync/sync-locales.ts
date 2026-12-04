@@ -147,6 +147,11 @@ export const zh = {
   'syncflow.syncing': '正在同步…',
   // 阶段文案：一键同步先拉远端快照做只读合并预览（最慢的一步），必须有可见反馈
   'syncflow.checkingRemote': '正在检查远端变更…',
+  // 冲突项的三方对比标签（2026-12-05 用户要求恢复：整文件级冲突只看「修改」二字判不出该选哪边）
+  'syncflow.conflictLocal': '本地',
+  'syncflow.conflictRemote': '远端',
+  'syncflow.conflictAncestor': '共同祖先',
+  'syncflow.conflictDiff': '差异',
   'syncflow.syncFailed': '同步失败',
   // 快照行（2026-11-14 恢复：用户要求把「选择历史快照」下拉与刷新按钮放回页面）
   'syncflow.snapshotOption': '（{date} · {count} 分区）',
@@ -815,6 +820,11 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.upToDate': 'Already up to date; nothing to sync',
   'syncflow.syncing': 'Syncing…',
   'syncflow.checkingRemote': 'Checking remote changes…',
+  // Three-way labels for conflict items (restored 2026-12-05)
+  'syncflow.conflictLocal': 'Local',
+  'syncflow.conflictRemote': 'Remote',
+  'syncflow.conflictAncestor': 'Common ancestor',
+  'syncflow.conflictDiff': 'Diff',
   'syncflow.syncFailed': 'Sync failed',
   'syncflow.snapshotOption': '({date} · {count} sections)',
   'syncflow.selectSnapshot': 'Select snapshot',

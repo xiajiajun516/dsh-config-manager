@@ -53,6 +53,20 @@ export interface SectionExecutorOptions {
   readonly local: LocalSectionSource;
   /** 对象键前缀（相对 provider 的对象根），缺省空串。 */
   readonly objectsPrefix?: string;
+  /**
+   * 逐对象进度回调。`done` 含**跳过 in-sync 的对象**（否则进度到不了 100%），
+   * `line` 用 `ui/import-log.ts` 的格式（`✓ path` / `– path` / `✗ path — code`），
+   * 让前端零改动复用 `ImportLogPanel`。
+   */
+  readonly onProgress?: (event: SectionProgressEvent) => void;
+}
+
+/** 一次对象级进度事件（只带可直出的元数据，不带内容）。 */
+export interface SectionProgressEvent {
+  readonly sectionId: SectionId;
+  readonly done: number;
+  readonly total: number;
+  readonly line?: string;
 }
 
 /** 归一化前缀：去掉前导 `/`、补齐尾部 `/`；空串表示对象根。 */
@@ -156,6 +170,16 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
       const remote = await listRemote(lister, prefix);
 
       const entries = Object.values(local.manifest.objects).sort(byPath);
+      const total = entries.length;
+      let done = 0;
+      const report = (line?: string): void => {
+        options.onProgress?.({
+          sectionId: item.sectionId,
+          done,
+          total,
+          ...(line === undefined ? {} : { line }),
+        });
+      };
       for (const entry of entries) {
         if (context.signal?.aborted === true) {
           throw new SyncTransportError(`execution cancelled before ${entry.path}`, {
@@ -165,20 +189,35 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           });
         }
         const key = objectKeyOf(prefix, entry.path);
-        const expected = await expectedFor(provider, remote.get(key), entry.hash);
-        if (expected === 'in-sync') continue;
+        try {
+          const expected = await expectedFor(provider, remote.get(key), entry.hash);
+          if (expected === 'in-sync') {
+            // 跳过也算「处理过」：否则进度条永远到不了 100%（对象全在远端时一条 done 都没有）。
+            done += 1;
+            report(`\u2013 ${entry.path}`);
+            continue;
+          }
 
-        const body = await local.read(entry.path);
-        // 本机在扫描与写入之间被改过：宁可报错重扫，也不把「对不上的字节」按旧条件写上去。
-        const actual = hashBytes(body);
-        if (actual !== entry.hash) {
-          throw new SyncTransportError(`local object changed during sync: ${entry.path}`, {
-            kind: 'protocol',
-            retryable: false,
-            code: 'local-changed-during-sync',
-          });
+          const body = await local.read(entry.path);
+          // 本机在扫描与写入之间被改过：宁可报错重扫，也不把「对不上的字节」按旧条件写上去。
+          const actual = hashBytes(body);
+          if (actual !== entry.hash) {
+            throw new SyncTransportError(`local object changed during sync: ${entry.path}`, {
+              kind: 'protocol',
+              retryable: false,
+              code: 'local-changed-during-sync',
+            });
+          }
+          await writeGuarded(provider, key, body, expected);
+          done += 1;
+          report(`\u2713 ${entry.path}`);
+        } catch (error) {
+          // 失败对象也计入 done（它是「处理过」的），并先留一行 ✗ 再抛 —— 用户要看到卡在哪个对象。
+          done += 1;
+          const code = error instanceof SyncTransportError ? (error.code ?? error.kind) : 'write-failed';
+          report(`\u2717 ${entry.path} \u2014 ${code}`);
+          throw error;
         }
-        await writeGuarded(provider, key, body, expected);
       }
       return { status: 'succeeded' };
     },

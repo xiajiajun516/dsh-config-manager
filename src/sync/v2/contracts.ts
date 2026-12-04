@@ -313,6 +313,16 @@ export interface SyncTask {
   updatedAt: string;
   phase?: SyncPhase;
   progress?: { done: number; total: number };
+  /**
+   * 执行日志（滚动窗口，≤ 100 行）。
+   *
+   * 格式与导入页**逐字相同**（`ui/import-log.ts` 直接吃，不需要第二套解析器）：
+   * `▶ <id>` 项开始 / `✓|⚠|✗ <id>` 收尾 / `–|⏭ <id>` 跳过 / `$ <cmd>` 命令 / 其它为说明文本。
+   *
+   * 只放非敏感文本（命令与操作名），**绝不放路径里的用户名、凭据或文件内容**；
+   * 渲染前仍要过客户端的 `redact()`。终态保留，供事后查看。
+   */
+  log?: string[];
   error?: { kind: string; message: string; retryable: boolean };
   payload: unknown;
 }

@@ -23,6 +23,7 @@ import { Collapse } from '../common/Motion.tsx'
 import { ExpandChevron } from '../common/Icon.tsx'
 import { toast } from '../common/toast-store.ts'
 import type { SyncApi, SyncConfirmItem } from './sync-api.ts'
+import { conflictPreviewSections, hasConflictPreview } from '../../ui/sync-conflict-preview.ts'
 import {
   buildAdoptions, confirmListSummary, hasBulkDecidable, isBulkDecidable, keepLocalAll, kindLabel, reviewItems, severityLabel,
   summarizeConfirmItems, useRemoteAll, type BulkDecision, type SyncConflictResolution,
@@ -395,6 +396,30 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
                                   {/* 同步差异项描述由宿主/引擎拼装，可能含本地配置值 → 渲染前过 redact（安全自查） */}
                                   <span className={css.confirmItemDesc}>{redact(it.description)}</span>
                                 </div>
+                                {/* 三方对比（2026-12-05 恢复）：整文件级冲突只看「修改」判不出该选哪边。
+                                    只补信息，不改选择方式——勾选仍是「用远端」、不勾仍是「保留本机」。 */}
+                                {hasConflictPreview(it.conflict) ? (
+                                  <div className={css.conflictDetail}>
+                                    <div className={css.diffScroll}>
+                                      {conflictPreviewSections(it.conflict ?? {}).map((side) => (
+                                        <div key={side.side} className={css.conflictPreviewRow}>
+                                          <span className={css.conflictPreviewLabel}>
+                                            {side.side === 'local' ? api.t('syncflow.conflictLocal')
+                                              : side.side === 'remote' ? api.t('syncflow.conflictRemote')
+                                                : api.t('syncflow.conflictAncestor')}
+                                          </span>
+                                          <pre className={css.conflictPreviewText}>{side.text === '' ? '—' : redact(side.text)}</pre>
+                                        </div>
+                                      ))}
+                                      {it.conflict?.diff !== undefined && it.conflict.diff.trim() !== '' ? (
+                                        <div className={css.conflictPreviewRow}>
+                                          <span className={css.conflictPreviewLabel}>{api.t('syncflow.conflictDiff')}</span>
+                                          <pre className={css.conflictPreviewText}>{redact(it.conflict.diff)}</pre>
+                                        </div>
+                                      ) : null}
+                                    </div>
+                                  </div>
+                                ) : null}
                               </div>
                             );
                           })}
