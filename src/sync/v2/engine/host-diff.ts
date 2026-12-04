@@ -156,6 +156,19 @@ async function channelEncrypted(
 }
 
 /**
+ * 通道配置 → provider spec（供运行时工厂 `runtime.ts` 复用同一套构造口径）。
+ *
+ * 未配置通道 ⇒ `null`（缺省即缺失，不猜默认通道）。凭据只在这里解析、只以 getter 形式
+ * 交给 provider —— 值不落任何持久结构。
+ */
+export async function resolveHostProviderSpec(options: SyncV2HostDiffOptions): Promise<ProviderSpec | null> {
+  const readConfig = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
+  const config = await readConfig(options.syncDir)
+  if (config === null) return null
+  return await specOf(config, options.credentials, options)
+}
+
+/**
  * 组装差异源。未配置通道 / 缺扫描器 ⇒ `undefined`（缺省即缺失，不抛）。
  */
 export async function makeHostDiffDeps(

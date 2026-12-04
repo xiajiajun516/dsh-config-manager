@@ -33,18 +33,15 @@
 
 import { join } from 'node:path'
 
-import { PersistentTaskQueue } from '../state/task-queue.ts'
 import { createSyncV2LocalReaders, type SyncV2LocalReaders } from './local-readers.ts'
 import { createSyncV2Engine, type SyncV2Engine } from './port.ts'
 import { createSyncV2Sources } from './sources.ts'
 import type { SyncV2DiffSource } from './port.ts'
 import type { SyncV2ConflictFacts } from './sources.ts'
-import type { ChangeRecord, ContentHash, ObjectPath, SyncProvider } from '../contracts.ts'
-import { createSyncGroup, type SyncGroup } from '../coordinator/sync-group.ts'
-import type { GroupMode } from '../coordinator/types.ts'
-import { createSectionExecutor, type LocalSectionSource } from './executor.ts'
+import type { ChangeRecord, ContentHash, ObjectPath } from '../contracts.ts'
 import { createLazyHostDiffSource } from './host-diff.ts'
 import type { HostCredentialPort } from './host-diff.ts'
+import { getSyncV2Queue } from './queue-registry.ts'
 
 // 供宿主组合根（src/index.ts）一行内取用：index 行数有棘轮，这里 re-export 不新增 index 行。
 export { makeHostRestoreVersion } from './host-restore.ts'
@@ -52,22 +49,10 @@ export type { HostRestore, HostRestoreFs, HostRestoreOptions } from './host-rest
 import type { SyncV2RestoreResult } from '../view-types.ts'
 
 const engines = new Map<string, SyncV2Engine>()
-/** 按 syncDir 分桶的队列实例：同一 `<syncDir>/v2` **只许一个**，否则两个写者同时追加 journal。 */
-const queues = new Map<string, PersistentTaskQueue>()
 
-/**
- * 取该 syncDir 的队列实例（与 `makeSyncV2Engine` 内部用的是同一个对象）。
- *
- * 生产者（`enqueueSyncTask`）与消费者（`runPending`）都必须在**同一个**实例上工作，
- * 自己 `new PersistentTaskQueue(...)` 会造出第二个写者 —— 账本会被两个进程内写者交错追加。
- */
-export function getSyncV2Queue(syncDir: string): PersistentTaskQueue {
-  const existing = queues.get(syncDir)
-  if (existing !== undefined) return existing
-  const queue = new PersistentTaskQueue({ dir: join(syncDir, 'v2') })
-  queues.set(syncDir, queue)
-  return queue
-}
+// 队列实例在 `queue-registry.ts`：本文件要转出 runtime，而 runtime 也要拿同一个实例，
+// 放在这里会成环（`runtime → assemble → runtime`）。队列写者必须唯一这一条不变。
+export { getSyncV2Queue } from './queue-registry.ts'
 
 /**
  * 装配注入点：默认只接「本机能读到」的源；需要宿主能力（通道观测、写路径、变更账本）的
@@ -101,7 +86,7 @@ export interface SyncV2AssembleOptions {
    * groupId → SyncGroup（`runSync` 的唯一入口）。缺省时端口报 `run-unknown-group`，
    * 即「同步动作还没有可执行的编排」——启动一个假组会让用户以为在同步。
    */
-  readonly groups?: (groupId: string) => SyncGroup | undefined
+  readonly groups?: (groupId: string) => import('../coordinator/sync-group.ts').SyncGroup | undefined
 }
 
 export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions = {}): SyncV2Engine {
@@ -155,45 +140,17 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
  */
 export { makeSectionScanLocal } from './section-scan.ts'
 
-/** 造 group 注册表所需的两个依赖。 */
-export interface SyncV2GroupsOptions {
-  readonly providers: readonly SyncProvider[]
-  readonly local: LocalSectionSource
-  /** 缺省 `independent`：本机 → 每个通道各推一份，互不等待。 */
-  readonly mode?: GroupMode
-  /** 对象键前缀（相对 provider 的对象根），缺省空串。 */
-  readonly objectsPrefix?: string
-}
-
-/**
- * 造 `groupId → SyncGroup` 的注册表，交给 `makeSyncV2Engine({ groups })`。
- *
- * 为什么按 groupId 缓存实例：`runSync` 靠 `runKey` 做在飞去重，组实例若每次新建，
- * 「同一组的两轮」会拿到两个互不知情的执行器，暂停/取消就作用不到正在跑的那一轮。
- */
-export function makeSyncV2Groups(options: SyncV2GroupsOptions): (groupId: string) => SyncGroup | undefined {
-  const executor = createSectionExecutor({
-    providers: options.providers,
-    local: options.local,
-    ...(options.objectsPrefix === undefined ? {} : { objectsPrefix: options.objectsPrefix }),
-  })
-  const groups = new Map<string, SyncGroup>()
-  return (groupId: string): SyncGroup => {
-    const existing = groups.get(groupId)
-    if (existing !== undefined) return existing
-    const group = createSyncGroup({
-      groupId,
-      mode: options.mode ?? 'independent',
-      providers: options.providers,
-      executor,
-    })
-    groups.set(groupId, group)
-    return group
-  }
-}
+// group 注册表在 `groups.ts`（runtime 与这里共用；放在这里会与 runtime 成环）。
+export { makeSyncV2Groups } from './groups.ts'
+export type { SyncV2GroupsOptions } from './groups.ts'
 
 // 供宿主组合根一行取用（index 行数有棘轮，这里转出不新增 index 行）。
 export { createSectionExecutor, makeAdapterSectionSource } from './executor.ts'
 export type { LocalSectionSnapshot, LocalSectionSource, SectionExecutorOptions } from './executor.ts'
 export { DEFAULT_RUN_PENDING_LIMIT, enqueueSyncTask, runPending, sectionOfTask } from './runner.ts'
 export type { RunPendingOptions, RunPendingReport, SyncIntent, SyncRunnerEngine } from './runner.ts'
+// 宿主运行时（D3）：index 侧一行 `await makeSyncV2Runtime({...})` 即可拿到 engine/queue/enqueue/runOnce。
+export { makeSyncV2Runtime } from './runtime.ts'
+export type { SyncV2Runtime, SyncV2RuntimeIntent, SyncV2RuntimeOptions } from './runtime.ts'
+// 同步版 groups（index 那一行不能 await）：首轮 run 才读配置/凭据，之后复用同一组实例。
+export { makeLazySyncV2Groups } from './runtime.ts'

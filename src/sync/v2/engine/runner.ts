@@ -79,8 +79,11 @@ export interface RunPendingOptions {
    *
    * 为什么必须由调用方给：`remote` 是**观测结果**，要 provider 与凭据；runner 拿不到，
    * 也不该猜一个 `missing` 冒充「远端没有内容」（那是 R-01 的入口）。
+   * 允许返回 Promise：观测本身是异步的（`runtime.ts` 就是这么用的）。
    */
-  readonly buildRequest: (task: SyncTask) => SyncRunInput & { readonly groupId: string; readonly runKey: string };
+  readonly buildRequest: (
+    task: SyncTask,
+  ) => (SyncRunInput & { readonly groupId: string; readonly runKey: string }) | Promise<SyncRunInput & { readonly groupId: string; readonly runKey: string }>;
   /** 单轮最多消费多少条；缺省 10。不是「无限跑」，避免一次请求把队列抽干。 */
   readonly maxTasks?: number;
   /** 中止信号：已 claim 的那一条会跑完并记账，队列里剩下的不动。 */
@@ -153,7 +156,7 @@ export async function runPending(
     claimed += 1;
 
     try {
-      const result = await engine.runSync(options.buildRequest(task));
+      const result = await engine.runSync(await options.buildRequest(task));
       options.onTaskResult?.(task, result);
       const failure = verdictFailure(result);
       if (failure === null) {
