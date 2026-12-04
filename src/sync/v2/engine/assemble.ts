@@ -52,6 +52,22 @@ export type { HostRestore, HostRestoreFs, HostRestoreOptions } from './host-rest
 import type { SyncV2RestoreResult } from '../view-types.ts'
 
 const engines = new Map<string, SyncV2Engine>()
+/** 按 syncDir 分桶的队列实例：同一 `<syncDir>/v2` **只许一个**，否则两个写者同时追加 journal。 */
+const queues = new Map<string, PersistentTaskQueue>()
+
+/**
+ * 取该 syncDir 的队列实例（与 `makeSyncV2Engine` 内部用的是同一个对象）。
+ *
+ * 生产者（`enqueueSyncTask`）与消费者（`runPending`）都必须在**同一个**实例上工作，
+ * 自己 `new PersistentTaskQueue(...)` 会造出第二个写者 —— 账本会被两个进程内写者交错追加。
+ */
+export function getSyncV2Queue(syncDir: string): PersistentTaskQueue {
+  const existing = queues.get(syncDir)
+  if (existing !== undefined) return existing
+  const queue = new PersistentTaskQueue({ dir: join(syncDir, 'v2') })
+  queues.set(syncDir, queue)
+  return queue
+}
 
 /**
  * 装配注入点：默认只接「本机能读到」的源；需要宿主能力（通道观测、写路径、变更账本）的
@@ -122,7 +138,7 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     ...(options.readChangeRecords === undefined ? {} : { readChangeRecords: options.readChangeRecords }),
   })
   const engine = createSyncV2Engine({
-    queue: new PersistentTaskQueue({ dir: join(syncDir, 'v2') }),
+    queue: getSyncV2Queue(syncDir),
     ...(options.groups === undefined ? {} : { groups: options.groups }),
     ...sources,
   })
@@ -179,3 +195,5 @@ export function makeSyncV2Groups(options: SyncV2GroupsOptions): (groupId: string
 // 供宿主组合根一行取用（index 行数有棘轮，这里转出不新增 index 行）。
 export { createSectionExecutor, makeAdapterSectionSource } from './executor.ts'
 export type { LocalSectionSnapshot, LocalSectionSource, SectionExecutorOptions } from './executor.ts'
+export { DEFAULT_RUN_PENDING_LIMIT, enqueueSyncTask, runPending, sectionOfTask } from './runner.ts'
+export type { RunPendingOptions, RunPendingReport, SyncIntent, SyncRunnerEngine } from './runner.ts'
