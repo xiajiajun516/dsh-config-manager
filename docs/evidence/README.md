@@ -23,6 +23,7 @@
 | `sync-v2-audit-engine.md` | Sync 2.0 引擎只读审计：14 条风险（R-01..R-14）按触发条件与证据分级，含「远端被清空无拦截」「manifest 损坏致快照静默消失」「基线语义 ≠ 共同祖先」等 | 同步（`src/sync/`） |
 | `sync-v2-sources-review.md` | `src/sync/v2/engine/sources.ts` 只读审查：五个端口数据源逐个对照 §6.2/§6.5 与 R-04/R-08，10 条发现（2 条高危：版本恢复非条件写、撤销无法重建被删对象且归因错成 missing）+ 1 条正向纪律 | 同步（`src/sync/`）、备份 / 恢复 / 回滚点 |
 | `sync-v2-audit-ui.md` | Sync 2.0 界面只读审计：十项能力判定（无 4 / 半 4 / 有 2）、25 个 sync 端点实际只覆盖 3 项能力、可复用清单三档、`DESIGN.md` 可判死违规写法、20 项验收的 UI 判据与 NOT VERIFIED 项 | UI（样式权威仍是 `DESIGN.md`）、同步（`src/client/sync/`） |
+| `sync-ui-wiring.md` | 同步页接线台账（2026-12-04）：51 个可点项「控件 → handler → 路由」三方对照，45 已接 / 6 未接；四条 `/sync/v2/*` 端点客户端零方法（`routes.ts:166` 注释为硬证据）、两条死客户端方法（`pull` / `applyMerge`）、`download`/`deleteSnapshot` 只在产物库有调用方、v2 任务三动作半接（缺 executor） | UI、同步（`src/client/sync/`） |
 
 ## 约定
 
