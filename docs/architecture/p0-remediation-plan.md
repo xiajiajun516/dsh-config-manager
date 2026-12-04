@@ -1,585 +1,571 @@
-# P0 架构不变量验证与整改计划（2026-12-05）
-
-> **本轮只读**：未修改任何生产代码、测试、类型、Schema、配置；未删除/移动/重命名任何文件；未覆盖任何他人的未提交工作。
-> **复核对象**：`docs/architecture/architecture-invariants-audit.md` 的四条 P0 —— INV-FS-008、INV-RESTORE-007、INV-COLLECTION-004、INV-CONCURRENCY-003。
-> **复核基线**：`548af6ca`。行号以该提交为准；检索时以符号名为锚。
-> 本文只给验证结论、依赖分析、整改计划与需要维护者决定的问题，**不实施任何修改**。
-
-## 1. 当前基线与审计结论复核
-
-### 1.1 基线现状
-
-| 项 | 值 |
-|---|---|
-| 当前 HEAD | `548af6ca`（`checkpoint: typecheck 归零 — 冲突三方对比文案改走局部 t(SyncKey)`） |
-| 分支 | `main` |
-| 审计报告提交 | `e0828431`（`checkpoint: 架构不变量审计报告（初稿，122 条，待审）`） |
-| 审计报告取证基线 | `5f56393a` |
-| `5f56393a..548af6ca` 的提交 | 3 笔：`548af6ca`（typecheck 归零）、`93e08908`（三方对比样式 + SCV-12 测试改写）、`0979d648`（D4 进度/日志 + 冲突三方对比） |
-| 工作区未提交改动 | 3 条，全部属另一条 `sync/v2` 线：`M src/sync/v2/contracts.ts`、`M src/sync/v2/engine/runner.ts`、`?? src/sync/v2/engine/executor-progress.test.ts`。**非本次审计产物，未触碰、未提交** |
-
-### 1.2 四条 P0 涉及的代码是否发生变化
-
-逐文件查 `git log 5f56393a..HEAD -- <file>`，全部 **0 次提交**：
-
-| 文件 | 提交数 | 归属 P0 |
-|---|---|---|
-| `src/adapters/file-collection.ts` | 0 | FS-008 |
-| `src/core/restore.ts` | 0 | FS-008、RESTORE-007 |
-| `src/core/phase3-host.ts` | 0 | RESTORE-007 |
-| `src/core/journal.ts` | 0 | RESTORE-007 |
-| `src/core/backup.ts` | 0 | RESTORE-007（prune 豁免） |
-| `src/core/backup-plan.ts` | 0 | COLLECTION-004 |
-| `src/adapters/self.ts` | 0 | COLLECTION-004 |
-| `src/cli/index.ts` | 0 | COLLECTION-004 |
-| `src/cli/actions.ts` | 0 | COLLECTION-004 |
-| `src/index.ts` | 0 | CONCURRENCY-003 |
-| `src/core/export-import-lock.ts` | 0 | CONCURRENCY-003 |
-| `src/routes/snapshots.ts` | 0 | CONCURRENCY-003 |
-| `src/routes/import.ts` | 0 | CONCURRENCY-003 |
-
-**结论**：三条新提交全部落在 `src/sync/v2/**`、`src/client/sync/**` 与 i18n 文案例，与本轮四条 P0 的代码路径无交集。原审计的代码前提**未发生变化**。
-
-### 1.3 逐条现场复核（本轮亲自重新打开源码，不引用成员自述）
-
-| P0 | 复核位置（`548af6ca`） | 观察到的事实 | 裁定 |
-|---|---|---|---|
-| INV-FS-008 | `file-collection.ts:710-758` | `applyItem` 全程只有一次路径判定：`normalizePath(join(baseDir, ref))` 后查 `isReservedInternalRel`（`:715-718`）。**无 `lstat`、无 `realpath`、无中间段解析、无 symlink 判定**。写盘两条路：① 外部条目 `absolute = join(root, baseDir, ref)`（`:727`）→ `mkdir(dirname, {recursive:true})`（`:731`）→ `copyFile` + `rename`（`:736-738`）；② 门面 `ctx.target.fs.writeFile(relPath, data)`（`:770`） | **维持 P0**，且比原审计记录更严重：`:731` 的 `recursive mkdir` 本身就会跟随 junction 创建目录，越权发生在**写文件之前** |
-| INV-RESTORE-007 | `phase3-host.ts:404-440`、`:560-568`、`:634-651`、`transaction-coordinator.ts:211-222` | 写 `COMMITTED` + `validated: true` 的位置：`runJournalTail` 的 `:435-436`、`runExternalIntent` 自带尾操作的 `:647-648`、`coordinator.commit` 的 `:213`；均**不读 `report.failed`**。`report.full` 只在 `:564` 被读（引擎上报整体回滚时） | **维持 P0**，且范围需扩：原报告记 1 处，实为 **3 个生产写入点 + 1 个测试 harness**（详见 §2.2） |
-| INV-COLLECTION-004 | `backup-plan.ts:166-178`（含 `:169-170`）、`self.ts:66-84` | CLI `SECTION_SPECS.self.files` 含 `dsh-config-manager/sync/sync-config.json`、`…sync-autosync.json`；GUI `SELF_CONFIG_FILES` 不含，且 `SELF_IMPORT_BLOCKED_RELS` 在导入侧显式挡下 | **维持 P0** |
-| INV-CONCURRENCY-003 | `index.ts:77`、`:2874`、`:2251` | 导出走 `openExportRun(res, msg, runs)`（`:2874`），预览走 `beginExportRead`（`:77` 导入）；写路径统一走 `runWithMutationLock(host.mutationLock, …)`（`:2251` 等）。导出**不经过** `runWithMutationLock` | **维持 P0** |
-
-### 1.4 唯一需要修正的事实陈述
-
-原报告 §2.2 记录「本报告落笔前 HEAD = `5f56393a`」，现基线已前移三笔至 `548af6ca`。这不影响任何结论的语义（§1.2 已证代码面零变化），但复现命令的行号以 `548af6ca` 为准。报告正文不改写（本轮禁止重写原审计报告），差异记在本文 §1.1。
-
-## 2. 四个 P0 的独立验证结果
-
-每条由一名成员独立重新取证（不引用上一轮结论），我再逐条复核其判据与行号。裁定只有三种：**成立** / **需修正** / **反证**。
-
-| P0 | 独立复核裁定 | 关键变化 |
-|---|---|---|
-| INV-FS-008 | **成立**（两处表述需修正） | 缺的是「真实路径层」，不是「任何围栏」；爆炸半径覆盖 8 个 adapter、13 处写点、3 条绕过 route 的通路 |
-| INV-RESTORE-007 | **成立**（两处范围需修正，其中一处让问题更严重） | `COMMITTED` 有 **3 个生产写入点 + 1 个测试 harness**（原报告只记 1 处）；唯一实现正确判据的模块是**零生产调用者的死代码**；救援台恢复完全不建 journal |
-| INV-COLLECTION-004 | 待回传 | — |
-| INV-CONCURRENCY-003 | 待回传 | — |
-
-### 2.1 INV-FS-008 · 导入写盘缺真实路径围栏
-
-**裁定：成立。** 两处表述按下面的反证修正（原报告 §5.1 的写法过强，结论不变）。
-
-#### 2.1.1 围栏对照：restore 判什么，import 缺什么
-
-| 判定层 | restore 侧（`src/core/restore.ts`） | import 侧（`file-collection.ts`） |
-|---|---|---|
-| 字符串越界 | `:259` `homeAbs` + `isPathInside(abs, homeDir)` → `restore.pathEscape` | **无**（`ref` 的 `..`/绝对/盘符/UNC/NUL 由上游 `parseZip` 的 `isPathSafe` 挡，`utils/zip.ts:1183`） |
-| blob 越界 | `:279` 对 `snapshotDir` 同判 | 不适用 |
-| 目标自身是 symlink | `:366` `lstatSync(...).isSymbolicLink()` → `target-symlink`，`:398` 抛 | **缺** |
-| 目标读不出 | `:372-373` 只有 `ENOENT`/`ENOTDIR` 放过，其余 → `target-unreadable` | **缺** |
-| 父目录真实落点 | `:338-354` `projectedParentReal`：上溯到第一个存在的祖先 → `realpathSync.native` → 拼回不存在段 | **缺** |
-| 落点仍在 home 内 | `:377` `isPathInside(parentReal, rootReal)` → `parent-escape` | **缺** |
-| home 自身不存在 | `:362` `projectedParentReal(homeResolved) ?? homeResolved` | 不适用 |
-| control-plane 前缀 | — | `:715-718` `isReservedInternalRel`（唯一一道） |
-| 生效动作面 | `:383-385` `WRITE_TARGET_KINDS` 只含 `hostFileRestore/hostFileRemove/fileRestore/fileRemove`；`:391` `assertPlanTargetsSafe`；`:922` 在 `planRestore` 尾部调用 | `:710-758` 全部写动作 |
-
-**结论**：导入侧保留的只有字符串层（`isReservedInternalRel`）与上游 ZIP 条目名合法性，**缺 `lstat` 目标自身、父级 realpath 投影、落点比对三条**。落差落在「目录 junction / 目标 symlink」这一面，不是「任意穿越」。
-
-#### 2.1.2 修正一：不是「一点没有」，是「没有真实路径层」
-
-原报告 §5.1 写「导入写盘无 realpath 围栏 / 没有 lstat」——这句对**真实路径层**成立，但读起来像「完全没有路径检查」。实际存在三层字符串检查：`parseZip` 的条目名安全（`paths.ts:44-48`）、基类的 `isReservedInternalRel`（`file-collection.ts:716`）、`extras` 的 strict 规则表（`extras.ts:80-99`）。整改时若按「从零加围栏」设计，会与这三层重复。
-
-#### 2.1.3 修正二：爆炸半径比原报告大
-
-原报告只点了 `applyItem` 一处。实际：
-
-**写入口清单（8 个 adapter、13 处写点；除标注外路径均可被包内条目名影响）**
-
-| # | 入口 | 位置 | 路径来源 | 现有围栏 |
-|---|---|---|---|---|
-| 1 | `FileCollectionAdapter.applyItem` → `writeThroughFacade` | `file-collection.ts:710` / `:768-770` | `join(baseDir, ref)`，`ref` = ZIP 条目名去前缀（`analyzer-integrity.ts:264`） | 仅 `isReservedInternalRel` |
-| 1a | 同上大条目分支 | `file-collection.ts:726-742`（`:731` `mkdir recursive`） | `join(root, baseDir, ref)` | 同上；自己 `mkdir+copyFile+rename`，不经 atomic primitive、无 fsync |
-| 2 | 继承 #1 的 7 个分区 | `skills.ts:166`、`agent-presets.ts:9`、`agent-instructions.ts:22`、`sessions.ts:395`、`self.ts:202`、`attachments.ts:418` | 同上 | 同上（会话日志搬运同此路） |
-| 3 | `ExtrasAdapter.applyItem` | `extras.ts:933` | 裸 home 相对 | `pathRuleViolations` + reserved + carrier + 敏感名（**最完整**，但仍无 lstat/realpath） |
-| 4 | `PluginDataAdapter.applyItem` | `plugin-data.ts:1075` → `:1132-1135` | `@$/` 根前缀 + `areaOfPath` 白名单 | 白名单 + `isExcludedRel` + cache 洞 + reserved + 敏感 ref |
-| 5 | `PluginFilesAdapter.applyItem` | `plugin-files.ts:165`（判定 `:159`） | 包内 `relativePath` | 仅 `isReservedInternalRel` |
-| 6 | `PluginsAdapter` 四处写 | `plugins.ts:115`、`:799`、`:1080`、`:1137` | tarball 相对名 / 合并文本 | 本域未见路径判定 |
-| 7 | 固定 rel 常量（**不受包内控制**） | `mcp.ts:535`、`plugin-data.ts:545`、`attachment-index-cache.ts:125` | 常量 | — |
-
-**第三条通路（绕 route 层，不绕 adapter）**：`sync/sync-engine.ts:2027`（`applyMergePlan`）、`:2161`（`applyItems`）、`sync/autosync-scheduler.ts:1000`（定时器直调，不经 `routes/sync.ts:1426` 的 `withMutationGate('sync-merge-apply')`）、`core/model-tools.ts:856`——四条最终都落到同一批 adapter，**FS-008 对整个同步落地与 agent 工具面同样成立**。
-
-#### 2.1.4 门面契约的硬限制
-
-`types.ts:589` 的 `FileSystemFacade.writeFile(relPath)` 以 `homeDir`/osHome 为根，实现由宿主注入、**不在本仓**；插件无法通过门面表达 `symlink:'reject'`（`atomic-write.ts:266` 的能力在这里用不上）。因此插件层能做到的上限是「检查后写」，TOCTOU 窗口只能缩小、不能消除——除非改宿主门面。
-
-#### 2.1.5 依赖与回归
-
-| 项 | 内容 |
-|---|---|
-| 直接修改范围 | 抽判据：`utils/paths.ts` 或新增 utils/target-safety.ts（拟建）（+90~110 行，纯搬移）；`core/restore.ts` 删本地实现（−55 行）；`adapters/file-collection.ts` 写前加判定（+25~35 行）；`adapters/plugin-files.ts`（0~8 行）；i18n 新增一条拒绝文案（zh+en，+2 行） |
-| 间接影响 | `extras` / `pluginData`（若共用则行为收紧）、`analyzer` 的 apply 循环（失败项计入 `failed` → 与 INV-RESTORE-007 的终态判定耦合）、导入结果页、`sync-engine` 两条直调通路（失败走回滚） |
-| 依赖顺序 | ① 先抽共用判据（纯搬移，restore 测试全绿）→ ② 再加到基类 `applyItem` → ③ 再补 `pluginFiles` / `plugins` → ④ 最后考虑门面契约。**不能先改 adapter 再抽函数**，否则两份实现立刻漂移 |
-| 向后兼容 | 会新增拒绝面。真实会命中的合法场景是「用户把 `skills/` 做成 junction 指到别的盘」（Windows 上 junction 不需要管理员）——策略必须由维护者定（§3 问题 1），否则首次升级会有用户导不进去 |
-| 现有测试调整 | `restore-target-symlink.test.ts` B-1..B-4 **不得删**，搬函数后须逐条通过（搬移等价性判据）；`file-collection.test.ts` 用内存 fs 桩（`test-helpers.ts`），加判定后需给桩补 `lstat`/`realpath` 能力，否则全红——**「能力缺失」走保守拒绝还是跳过必须显式决定**；`extras.test.ts` 若共用判据需复核既有断言 |
-| 可能回归 | ① 门面桩不实现 `lstat` → 判定一律失败 → **全部导入被拒**（最可能的翻车方式）；② 把「目标不存在」当「不可解析」→ 首次导入新文件被拒 → 功能全废；③ 大条目分支加了判定但漏了 osHome/dshHome 的 `root` 分支选择 → `pluginData` 误判越界 |
-| 故障注入 | 给判定函数注入可失败的 `lstat`/`realpath`（`ENOENT`/`EACCES`/`ENOTDIR`/抛错四种），断言只有 `ENOENT` 放行、其余拒绝且错误码可区分 |
-| 验收标准 | `node --test src/core/restore-target-symlink.test.ts` 全绿；新增 4 用例**在未打补丁的 HEAD 上必须为红**、打补丁后为绿；`npm run typecheck` 0 错；判定函数单测（`realpath` 抛错 → 拒；`lstat` ENOENT → 放行） |
-
-#### 2.1.6 方案候选
-
-| 方案 | 做法 | 代价 | 收益 |
-|---|---|---|---|
-| **A 共用围栏（推荐）** | 把 `restore.ts:333-380` 抽成 utils/target-safety.ts（拟建），导出 `createTargetSafetyChecker(homeDir)`，restore 与 import 共用 | 动 restore 的稳定代码（有 B-1..B-4 兜底）；`utils/` 不得依赖 core 类型，`MsgFunc` 需参数注入或返回机器码 | 单一实现，`INV-FS-001`（越界判定唯一实现）从字符串层扩到真实路径层；`verify-recovery` 后续也能复用 |
-| **B 只在 applyItem 内联** | `file-collection.ts` 里加一段 lstat+realpath | 与 `restore.ts` 立刻成为两份实现——正是本审计 §6 点名的形态，后续必然漂移 | 约 30 行，不动 restore，回归风险最低 |
-| **C 门面收口（附加，不替代）** | 新增 `writeImportFile(ctx, relPath, data)`：判定 → 调 `ctx.target.fs.writeFile`，所有 adapter 改调它 | 要动 7 个 adapter 的写点；门面原子性仍不可控 | 新 adapter 天然受保护，不会漏 |
-
-**建议**：A + C 组合；若要求最小改动则 B，并在报告里标注「重复实现」债务。
-
-| INV-CONCURRENCY-003 | **成立**（证据比原报告强，且新增一条同级问题） | 「导出/备份」在 `model-tools`、`backup-scheduler`、`HTTP /export` 三处实现不一致，前两处已在 GLOBAL 锁内；另发现 CLI `dcm backup` 全程零锁（S1） |
-
-### 2.2 INV-RESTORE-007 · 含 failed 的恢复被记 `COMMITTED`
-
-**裁定：成立。** 两处范围需修正，其中第一处让问题性质变坏。
-
-#### 2.2.1 修正 A：「已有同类前例」的定位错了
-
-原报告 §5.1 说「`phase3-host.ts:67/:501` 注释自述的 P0-23 是同一形态的已修版本」。**这句不准确**：P0-3/P0-23 修的是「引擎**主动上报**了整体回滚，尾操作却仍记 COMMITTED」，前提是引擎上报；而恢复既不上报回滚（`grep recordRollback` 在 `restore.ts` / `route-support.ts` **零命中**）也不上报失败，所以 `rollbackOutcome` 恒 null，走的是另一条分支。
-
-真正实现了正确判据的是 **`transaction-coordinator.ts:190-193`**（`needAttention` → `finalizeAttention`）与 `:207-209`（validation 不 ok → attention）。而它**零生产调用者**：`grep MutationTransactionCoordinator` 在生产代码零命中，仅 3 个测试文件引用（`transaction-coordinator.test.ts`、`phase3-consistency.test.ts:196`、`phase3-security.test.ts:30`）。
-
-**这让问题比原结论更严重**：同一规则存在两份实现，**活着的那份没有判据，有判据的那份是死代码**。
-
-#### 2.2.2 修正 B：`COMMITTED` 的写入点不止一处
-
-| # | 分支 | 位置 | 条件 | 终态 | 读 report | 读 step | validated |
-|---|---|---|---|---|---|---|---|
-| 1 | `runJournalTail` 成功 | `phase3-host.ts:412-440`（`:430-437`） | body 正常返回 + 无回滚上报 | COMMITTED | 否 | **否** | true |
-| 2 | `runJournalTail` 成功 + 已上报回滚 | `:414-427` | `rollbackOutcome !== null` | ROLLED_BACK（半回滚另写 SAFE MODE） | 否 | 否 | 不写 |
-| 3 | `runJournalTail` 异常 + 未完成 | `:441-455` | body 抛错、`!fnCompleted` | NEEDS_ATTENTION + SAFE MODE | 否 | 否 | 不写 |
-| 4 | `runJournalTail` 异常 + 终态未写 | `:456-458` | 终态持久化失败 | 保持非终态 | 否 | 否 | — |
-| 5 | `runJournalTail` 异常 + 已写终态 | `:459-461` | 保持原终态后 rethrow | — | 否 | 否 | — |
-| 6 | `runJournalTail` 异常 + 已上报回滚 | `:444-449` | 已回滚再抛错 | ROLLED_BACK | 否 | 否 | 不写 |
-| 7 | `recordRolledBackOutcome` | `:474-491` | 回滚结论落盘 | `APPLYING→ROLLING_BACK→ROLLED_BACK` | 否 | 否 | 不写 |
-| 8 | `resumeJournaled` → 尾操作 | `:371-397` | 续跑 | 同 #1/#2 | 否 | 否 | true |
-| 9 | **`runExternalIntent` 成功** | `:634-651`（`:647`） | fn 正常返回、无回滚 | COMMITTED + ext step **强制置 done**（`:642-644`） | 否 | 否 | true |
-| 10 | `runExternalIntent` 异常 + 回滚 | `:662-667` | — | ROLLED_BACK | 否 | 否 | — |
-| 11 | `runExternalIntent` 异常无回滚 | `:668-680` | 非 `isNonBlockingExternalFailure` | NEEDS_ATTENTION + SAFE MODE | 否 | 否 | — |
-| 12 | **`Coordinator.commit`** | `transaction-coordinator.ts:211-222`（`:213`） | **无生产调用者** | COMMITTED | 否 | **是**（`:190-193`/`:207-209`） | `validation.ok` |
-| 13 | 测试 harness | `phase3-child-crash.ts:78` | 仅 crash 子进程 | COMMITTED（直接赋值） | — | — | — |
-
-**穷尽表述**：3 个生产写入点（#1、#9、#12）+ 1 个测试 harness（#13）。整改必须覆盖 #1 与 #9；#12 是判据来源，不是修复对象。
-
-#### 2.2.3 三个变量谁写谁读
-
-| 变量 | 写入者 | 读取者 | 尾操作读吗 |
-|---|---|---|---|
-| `report.failed` | `restore.ts:1088/1102/1120`（插件失败/逐项 catch）、`:1140`（ghost-sweep） | CLI 退出码 `cli/index.ts:1171`、救援台 `actions.ts:1087`、HTTP 响应 `snapshots.ts:167-169`、model `model-tools.ts:537` | **否** |
-| `journal.steps[*].status='attention'` | `restore-wal.ts:141-155` `settle()`（由 `restore.ts:1125` / `route-support.ts:779` 调） | `reconcile.ts:341`（崩溃判定）、`restore-resume.ts:203`（拒续跑）、恢复面板 | **否** |
-| `journal.state='COMMITTED'` | `phase3-host.ts:430-437`、`:634-649`、`transaction-coordinator.ts:211-216` | `journal.ts:604`（prune 豁免）、`reconcile.ts:252-262`、`recovery-orchestrator.ts:297` | 它就是尾操作的产物 |
-
-**`commit.validated` 在生产代码零消费者**（全仓只有 `reconcile.ts:132` 读 `commit.at`）——它是装饰字段，修复的实质杠杆是 `state`，**不要把判据建在 `validated` 上**。
-
-#### 2.2.4 四个恢复入口，三种诚实度
-
-| 入口 | 链 | journal? | 出口诚实度 |
-|---|---|---|---|
-| GUI | `snapshots.ts:58` → `:105` 锁 → `:123` plan → `:179-187` `runRestoreWithResume` → `runJournalTail` | ✅ 有 WAL + 终态 | HTTP 响应带 `failed`（`:167-169`）；但**迁移历史无条件写 `result:'success'`**（`:152-164`），与 `report.failed` 无关 |
-| 离线 CLI | `cli/index.ts:1100` → `:1137` 探测 → `:1138` SAFE MODE → `:1153` 锁 → `:1156` 第三道门 → `:1159` → `runRestoreWithResume` | ✅ | **`exit 1`**（`:1171`，`report.failed.length > 0`） |
-| model 工具 | `model-tools.ts:459` plan → `:510` 锁 → `:516` `runRestoreWithResume` | ✅ | 回传 `failed`（`:531-539`） |
-| **救援台 `dcm web`** | `cli/actions.ts:1074` → `:1075` `checkWriteGates` → **`:1079-1085` 直接 `restore()`** | **❌ 完全不建 journal**（无 WAL、无终态、无 prune 豁免语义） | `ok:false, code:'partial'`（`:1087-1089`） |
-
-即：**journal 全不诚实，出口两处诚实，救援台连可查性都没有**。
-
-#### 2.2.5 失败后快照引用保护链条（结论：会被淘汰）
-
-1. `restore.ts:1120-1123` 单项失败 → `report.failed`，引擎正常返回 `:1143`；
-2. `phase3-host.ts:413-415` body resolved、`rollbackOutcome` 为 null → 跳过 ROLLED_BACK；
-3. `:430-437` 写 `COMMITTED` + `validated:true`；`:439` `moveToCompleted` → journal 移入 `completed/`；
-4. prune 时 `backup.ts:854` 取 `referencedSnapshotIds()` → `journal.ts:567-571` → `scanSnapshotReferences()` 扫 `active/quarantine/completed`（`:578`）；
-5. `journal.ts:604` `state === 'COMMITTED' → continue` → 该 `snapshotId` **不入 referenced**（`:606` 才 add）；
-6. `backup.ts:879` `referenced.has(entry.name)` 为 false，非 pinned 则 `:878` 也不豁免 → 进入 `metas`；
-7. `backup.ts:896` `selector(metas, policy)`：默认上限 10（`:636`）→ 超限即选中；
-8. `backup.ts:912-923` 逐子项 `rm`（仅保留 `pre-restore/` 子树）→ `snapshot.json`/`manifest.json`/`blobs` 全消失；
-9. 同期 `/recovery` 与 reconcile 都**不报事故**（`recovery-orchestrator.ts:297`、`reconcile.ts:252-262`）→ 用户零提示。
-
-#### 2.2.6 修复判据的陷阱（这条决定方案对错）
-
-- **R1（最危险）**：判据写成「任一 attention step」会**误伤导入**——导入的 `warning` 本来也记 attention（`analyzer.ts:949-957`，`hardFailed` 另算 `:969-970`），升级成 NEEDS_ATTENTION + SAFE MODE 等于「带非致命告警的导入锁死后续所有写入」。
-- 正确判别子：`step.adapter === 'restore'`（`restore-wal.ts:129,146` 恒写 `'restore'`；导入写的是分区 id，`analyzer.ts:945`）。它比按 `operationType` 字面量稳——后者在 `restore-resume.ts` / `cli/restore-resume.ts` / `model-tools.ts` 三处各写一个字符串。
-- restore 域的 attention 语义是干净的：`settleStatus` 初值 `'done'`（`restore.ts:1038`），只在 `:1090/:1104/:1121` 置 `'attention'`，从不写 `'skipped'`/`'failed'` → 「restore 的 attention ⇒ 真实失败」成立，但**不可推广到导入**。
-
-#### 2.2.7 依赖与回归
-
-| 项 | 内容 |
-|---|---|
-| 直接修改范围 | `phase3-host.ts` +12~18 行（成功分支前插 step 判据；抽 `restoreStepsUnproven(j)` 与 `reconcile.ts:341` 同源）；`routes/snapshots.ts` ±3 行（history `result` 由 `report.failed` 决定，复用既有 `'failed'` 枚举）；测试 +60~80 行。**`restore.ts` 一行不用改**——attention 已落进 journal |
-| 间接影响 | 迁移历史 `/snapshots`（`ui/overview-view.ts:58` 的 result 联合**无** `'partial'`，用 `'failed'` 免改类型免加 i18n 键）；`/recovery` 面板（部分失败首次以 incident 出现）；若采纳 SAFE MODE 则后续写入 423；agent `config_restore` 结构不变 |
-| 依赖顺序 | 先确认 ①restore 的 attention 只来自真实失败（已核）；②按 `step.adapter` 判；③是否写 SAFE MODE（产品）；④是否同轮修 `runExternalIntent`；⑤`route-support.ts` **不需要改**（WAL 已在引擎侧 settle）——这把改动完全关在本域 |
-| 向后兼容 | 既有 `COMMITTED` journal 不重判（`reconcile.ts:252-262` 对 terminal 只规整）；只影响新产生的记录 |
-| 现有测试调整 | `restore-failure-state.test.ts:180` 那条 `state==='APPLYING'` 断言**不需要改**（它直接喂 `makePort`，不经 `runJournalTail`），只补注释指向尾操作；`restore-crash-injection` / `phase4-*` / `restore-resume`(spawn) 保持原样，**不删任何安全断言** |
-| 可能回归 | R1 见上；**R2** 部分失败写 SAFE MODE 后，1 个文件失败会让全插件不可写直到人工处理 incident；**R3** 若新增 `'partial'` 枚举，client 类型与 i18n 键缺失会让硬编码守卫变红 |
-| 故障注入 | ①同名目录占位制造 `EISDIR`（沿用 `restore-failure-state` 手法）；②注入 `JournalIo.writeAll` 在 settle 之后、尾操作之前抛错，验「保持非终态」（#4）；③沿用 `phase3-prod-child.ts` 在 COMMITTED 前 SIGKILL，验 reconcile 判 needs-attention 而非 recovered（不新增 spawn） |
-| 验收标准 | 新增两例 pass 且断言 `state==='NEEDS_ATTENTION'`、`commit.at===null`、`validated!==true`；全成功例仍 `COMMITTED + validated:true + scanActive()===[]`；`journal.test.ts`(23) 与 `restore-wal.test.ts`(7) 不回归；`typecheck` 0 错；手工：`/snapshots` 该次恢复 history 为 `failed`、`/recovery` 出现 incident |
-
-#### 2.2.8 方案候选
-
-| 方案 | 做法 | 代价 | 收益/风险 |
-|---|---|---|---|
-| **1（推荐）尾操作按 step 判据** | `runJournalTail` 成功分支前：`if (restoreStepsUnproven(j)) → NEEDS_ATTENTION`；判据 = `step.adapter==='restore' && (status==='attention'||status==='failed')`；谓词与 `reconcile.ts:341` 同源抽出 | `phase3-host.ts` +12~18 行 + 测试；**零接口变更、零跨域** | 单点覆盖 3 个 journaled 入口（GUI/CLI/model）；不误伤导入；缺点：仍是「推断」，日后若恢复引入 warning 语义会误判（需注释钉住） |
-| 2 引擎上报面 | 给 `RestoreJournalPort` 加 `reportOutcome({failed})`，尾操作按上报结论定终态 | 改 `restore-wal.ts` + `core/restore.ts` + **`routes/route-support.ts`（跨域）** + CLI/model 三处，约 40~60 行 | 语义最准（事实而非推断）；缺点：第三处执行器漏接就又分叉——正是本次缺陷的成因类型 |
-| 3 接 Coordinator | 恢复改走 `MutationTransactionCoordinator`（它已有 attention→NEEDS_ATTENTION） | 重写三入口编排 + 与现有 WAL 双份并存，数百行 | 长期收敛到一份实现；短期回归面最大，且 Coordinator 目前是死代码，接线本身无测试保护 |
-
-**取舍**：先做 1（最小、单点、不跨域）；把 2 记为「失败语义从推断转事实」的后续收敛项；3 只作为**判据来源**引用——修的时候把 `reconcile.ts:341` 与 `transaction-coordinator.ts:190-193` 的谓词抽成共用一个函数，避免出现第三份。
-
-| INV-COLLECTION-004 | **成立**（分叉事实）/ **影响句需修正**（有反证） | 白名单确实 5 vs 7、差集恰为两项；但「包可决定同步目标」不成立——导入侧双重拦截使攻击链不可达。真实敞开的门在别处：`restore.ts` 对 SEC-01 **零守卫**，0.3.0 前的旧快照可把这两份写回 |
-
-### 2.3 INV-COLLECTION-004 · CLI self 白名单携带 SEC-01 禁区文件
-
-**裁定：分叉事实成立；原报告的影响句不成立，须修正。** 这是四条 P0 中唯一被**反证**掉一部分的一条。
-
-#### 2.3.1 分叉事实（机械差集，非人工摘抄）
-
-| 侧 | 位置 | 内容 |
-|---|---|---|
-| GUI | `adapters/self.ts:66-74` | 5 项：`sync/sync-selection.json`、`sync/ui-prefs.json`、`sync/backup-schedule.json`、`market/market-config.json`、`exports/.backup-notes.json` |
-| CLI | `core/backup-plan.ts:166-178` | 7 项：GUI 5 项 + **`sync/sync-config.json`（`:169`）** + **`sync/sync-autosync.json`（`:170`）** |
-
-差集恰为这两项，无第三项。`SECTION_SPECS` 自己的注释（`:149`）写着「与各 adapter 的 baseDir / **白名单严格对齐**」——注释与内容自相矛盾。
-
-#### 2.3.2 SEC-01 的定义与实际覆盖
-
-- **定义**（`self.ts:10-12`、`:62-64`、`:76-85`）：这两份是「同步目标 / 自动同步开关」本身，跨机搬运等于让包决定把本机配置推到哪里。白名单管导出，`SELF_IMPORT_BLOCKED_RELS` 管导入，**故意不共用一份数组**（`:79-81`）。
-- **导入侧**是两重拦截：计划期改判 `Warning` 并去掉 `target`（`:286-302`），`applyItem` 二次拒绝（`:308-313`）；`isSelfImportBlocked`（`:101-103`）是单点判据，还覆盖 `sync-profiles/<p>/sync-config.json` 模式（`:95-98`）。
-- **导出侧**：GUI 不含，**CLI 含**。
-- 全仓 `isSelfImportBlocked` 只有 5 处使用点，全在 `self.ts`（`:101/111/290/296/310`）——**导出路径从不咨询它**。
-
-#### 2.3.3 这是漏抄，不是设计（git 考古）
-
-| 证据 | 结论 |
-|---|---|
-| `git log -S "sync/sync-config.json" -- src/adapters/self.ts` → `4dc88a41`（**2026-11-01**，0.3.0） | SEC-01 的落地提交，正文原话：「备份包不能再改本机同步指向：self 分区白名单摘除 sync-config/sync-autosync…」 |
-| `git show --name-only 4dc88a41` | 只改了 `src/adapters/self.ts` 与 `src/adapters/self.test.ts`，**没有** `backup-plan.ts`、`src/cli/**`、`backup-verify.test.ts`、任何 docs |
-| `git log -S "dsh-config-manager/sync/sync-config.json" -- src/core/backup-plan.ts` → `0325a074`（**2026-09-13**，v0.1.59） | CLI 侧停在 9 月 |
-| `backup-verify.test.ts` 的 `--follow` 历史到 `6547a725`（2026-09-24）后未动 | 测试也停在旧世界 |
-
-**结论**：CLI 侧停在 9 月，SEC-01 是 11 月改的，只改了 adapter 与它的测试。这是**漏改**，不是有意取舍。
-
-#### 2.3.4 反证：原报告的「包可决定同步目标」不成立
-
-原报告 §5.1 写「SEC-01 在 CLI 通道失效；包内容可决定把配置推到哪个远端」。这条**当前代码下不成立**：
-
-1. 归档审计定义的攻击链是「恶意包 → 写入 `sync/sync-config.json` → 下一轮同步把已存 token 发往包内 host」（`docs/archive/2026-11-01-technical-audit.md:41,664,1646`），**必经步骤是导入写盘**。
-2. 导入写盘已被双重拦截（`self.ts:286-302`、`:308-313`），且 `applyItem` 是唯一落盘口（`file-collection.ts:710-758`）→ 经 CLI 包这条路，攻击链**不可达**。
-3. CLI 包的另一条消费路径也不写 home：`dcm restore` 只吃快照目录（`cli/index.ts:1119-1127`），`dcm import` 只读外部来源产出新 bundle（`:995-1008`），`verify` 只读（`:986`），救急台路由表 22 条里**没有 import 入口**（`console-route-parity.test.ts:47-71`）。
-
-**真实残余风险是两件**：
-
-| 风险 | 内容 | 依据 |
-|---|---|---|
-| **机密性外带** | 包内多出同步目标地址与 WebDAV 用户名；旧版写入过 userinfo 的文件会**原字节**进包（收集是 `readFile` 直读，`backup-plan.ts:346-348`，不经读侧校验 `sync-config.ts:305` 的 `acceptPersistedRepoUrl`） | `sync-config.ts:101-139`：`transport`、`git.repoUrl`(+`subdir`)、`webdav.url`+`username`；云通道不在此文件（`sync-cloud-config.json`，`:694-695`） |
-| **备份集 ≠ 可恢复集** | 包里带着 GUI 导入必拒的两项，属「带了也用不上」的死重量；`manifest.sections.self=true` 让人以为整分区已备份 | `self.ts:286-302` + `backup-plan.ts:169-170` |
-
-**「包里必带 token」不成立**：git token 走 DSH credentials；webdav password 走 credentials（`sync-config.ts:112` 注释）；写侧 `validateRepoUrl` 已拒 userinfo（`:637-643`）。成立的是「**旧版本残留**的 userinfo URL 会原字节进包」+「repoUrl 本身可能含主机名与路径」。
-
-#### 2.3.5 真正敞开的门（本次新发现，比本条严重）
-
-**`restore.ts` 对 SEC-01 零守卫**：`grep isSelfImportBlocked|SELF_IMPORT|sync-config` 在 `core/restore.ts` 命中 **0**。快照目标由 `resolveFileTarget` 按 `FILE_BASES.self = 'dsh-config-manager'` 拼路径（`backup.ts:140-166,200-249`），**不看白名单**。
-
-⇒ **0.3.0（2026-11-01）之前产生的快照/备份若含这两份，`restore` 会把它们写回本机。** SEC-01 关掉了「导入」这扇门，没关「恢复旧快照」这扇门。该结论的归属在恢复域，但它使 D1/D2 的决策必须一起做。
-
-#### 2.3.6 文档站在 CLI 一侧（漏改没被发现的第三个原因）
-
-- `docs/contracts/bundle-format-v1.md:599`：`self`「来自固定白名单（`sync/sync-config.json` 等）」；同文件 `:1216` 示例也带它。
-- `docs/evidence/sync-channel.md:280`：仍称「`self` 分区白名单里的 `sync/sync-autosync.json`、`sync/backup-schedule.json`」。
-- `docs/contracts/`、`docs/evidence/` 里**搜不到 SEC-01** → 安全决定只活在代码注释与归档里。
-
-#### 2.3.7 依赖与回归
-
-| 项 | 内容 |
-|---|---|
-| 直接修改范围 | **方案 A**：新建 src/schema/self-config-paths.ts（拟建）（~45 行，零依赖，承载 `SELF_CONFIG_FILES` / `SELF_IMPORT_BLOCKED_RELS` / `SELF_IMPORT_BLOCKED_PATTERNS` / `isSelfImportBlocked`）；`adapters/self.ts` 删本地定义改 re-export（−60/+15）；`core/backup-plan.ts` 用常量派生 `self.files`（−6/+8）。**层级理由**：`core` 不得 import `adapters`（AGENTS + depcruise），`schema/` 是叶子且两侧已共同 import。文档 2 处（`bundle-format-v1.md:599,1216`）+ 1 处（`sync-channel.md:280`）。测试：`backup-verify.test.ts:312-319` 改期望 + 新增 2 条断言。合计触达 ~150 行，语义改动 < 40 行 |
-| 间接影响 | `manifest.sections.self` 仍 true（余 5 项）；`containsSecrets` 不变；包体积 −2 个小 JSON；旧包导入仍是两条 `Warning`（无需迁移）；CLI 用户「整机迁移含同步目标」的预期被打破（须进 CHANGELOG） |
-| 依赖顺序 | 先定常量归属层（决定 A/B）→ 再定产品口径（§3 D1）→ 再改测试期望 → 最后改文档 |
-| 向后兼容 | 新 CLI 包 = GUI 可完整导入的集合；旧 CLI 包行为不变；唯一破坏面是「有脚本在 ZIP 里 grep `self/sync/sync-config.json`」，概率低，写进 `## [Unreleased]` |
-| 现有测试调整 | `backup-verify.test.ts:312-319` 把该项从「应收录」移到「不得收录」，**保留 `:295` 的 seed**（正是「存在也不收」的证据），并加内容级断言 `!text.includes('"channel":"git"')`（防只改名不删内容）；`sync-autosync.json` 同样加一条。`self.test.ts:44-45` **不动**（正确语义的锚）。新增**漂移守卫**：`SECTION_SPECS` 的 self 面 ∩ `SELF_IMPORT_BLOCKED_RELS` = ∅ 且与 `SELF_CONFIG_FILES` 相等 |
-| 可能回归 | ① 常量下沉放错层（`core` 反向 import `adapters`）→ typecheck/depcruise 红；② 「顺手补全」把 `sync-cloud-config.json` 加进白名单 → 把 s3 `endpoint/bucket/accessKeyId` 带进包（改变威胁面，必须另案）；③ 若反向对齐（GUI 也收）→ `self.test.ts:44-45` 红 + SEC-01 失效 + 死重量翻倍 |
-| 故障注入 | seed 旧版残留 `https://u:p@evil.example/r.git` → 断言不进 names、不进任何 entry 文本；seed `EACCES` 的该项 → 改后 `warnings` 不应再出现该路径；本地临时把两侧清单改成不一致 → 漂移守卫必须红 |
-| 验收标准 | 机械判定：5 个 self 文件都存在时，`collectBackupEntries(home)` 的 self 前缀条目数 = **5**；漂移守卫绿；`self.test.ts` 仍 15/15；`typecheck` 0 错；`depcruise` 无新增违规；`check-doc-paths.mjs` exit 0 |
-
-#### 2.3.8 方案候选
-
-| 方案 | 做法 | 代价 | 收益 | 谁受损 |
-|---|---|---|---|---|
-| **A 常量下沉、双侧同源（推荐）** | 白名单 + 禁区下沉到零依赖 schema/self-config-paths.ts（拟建），adapter re-export，`backup-plan` 引用 | +1 文件 ~45 行、2 处 import、必须选对层 | 结构性消除漂移，可写「差集为空」守卫；新增项自动同源 | 无（用户侧只少 2 个文件） |
-| **B backup-plan 内加禁区黑名单（最小）** | `consider()` 前 `SELF_FORBIDDEN.has(norm) → excluded++` | 仍两份清单，只锁「禁区」这一轴，白名单新增项仍会漂移（本次 bug 的成因不变） | 当天可修、零层级风险、零新文件 | 维护者（同类 bug 会再来） |
-| C CLI 复用 GUI `adapter.export` | 给 CLI 造 file-only HostContext，跑 `createAdapters()` | 破「CLI 绝不 import DSH 门面」硬约束（`backup-plan.ts:5-10`）；把 2 GiB 闸门 + 内存预检带进 CLI（新 OOM 面） | 真正单一实现 | CLI「peer 缺失也能跑」的能力 |
-| D 反向对齐（GUI 也收） | GUI 白名单加回 7 项 | 直接违反 SEC-01 与 `self.test.ts:44-45`，导入仍拒 → 死重量翻倍 | 无 | 所有用户（安全边界回退） |
-
-**取舍**：A；若要求「今天先止血」则先 B（B 不会被 A 推翻，只是替换实现），A 紧随。
-
-### 2.4 INV-CONCURRENCY-003 · 导出游离在 GLOBAL 互斥之外
-
-**裁定：成立。** 定级依据比原报告更硬——不是「导出该不该加锁」的设计问题，而是**同一个动作在三条入口两种待遇**，说明「产出备份包要过 GLOBAL 锁」已是既定口径。
-
-#### 2.4.1 决定性证据
-
-| # | 事实 | 位置 |
-|---|---|---|
-| 1 | `/export` 的 endpoint 函数体**无** `withMutationGate`、无 `runWithMutationLock`，唯一门禁是 `openExportRun` | `index.ts:2815`（endpoint）、`:2874`（`openExportRun`） |
-| 2 | `openExportRun` → `tryAcquireExportLock('export')`；锁状态是**模块级变量** `let state = null`，无文件 | `routes/export-gate.ts:44-58`；`core/export-import-lock.ts:52` |
-| 3 | 恢复持 GLOBAL 跨进程锁 | `routes/snapshots.ts:105`（`runWithMutationLock`）、`:116`（`runs.register('restore')`） |
-| 4 | 导入执行持 GLOBAL（经 `withMutationGate` 实现 `index.ts:2251`） | `routes/import.ts:192`、`:231` |
-| 5 | **决定性反例**：agent 的 `config_backup` **已经**在 `runWithMutationLock` 内，注释自述「与导入/恢复/同步/定时备份等 destructive 操作互斥（写 exports 产物期间确保 live config 不被并发改动，产物一致）」 | `core/model-tools.ts:386-392` |
-| 6 | **同一动作的后台入口也在锁内** | `sync/backup-scheduler.ts:270` |
-| 7 | GLOBAL 锁是真跨进程文件锁；获取不等待（忙即拒） | `utils/env-lock.ts:43,45,719,57` |
-
-**精确表述**：「导出/备份」在 `model-tools`（有锁）、`backup-scheduler`（有锁）、`HTTP /export`（无锁）三处不一致；HTTP 与 CLI 两条**用户主路径**都在锁外。
-
-#### 2.4.2 补充发现
-
-| 编号 | 事实 | 位置 | 定级 |
-|---|---|---|---|
-| **S1** | **CLI `dcm backup` 全程零锁**：`collectBackupEntries` → 组装 manifest → `writeZip`，无 `runWithMutationLock`、无 run 登记、无 journal。而同文件 `cli-restore`（`:1153`）与 `cli-reinstall`（`:865`）都过锁 → 「CLI 写路径要过门」也是既定口径 | `cli/index.ts:1350-1427`（`:1368`、`:1422-1423`） | **P0 同级**，新增 |
-| **S2** | **导出不是只读**：`includeSecrets=false` 时仍会 `refreshVault(...)` 把敏感文件镜像到 `<dataDir>/vault`，即在锁外**写** vault | `core/exporter.ts:718-733`（调用点 `:724`） | 提高本条严重度 |
-| **S3** | 危害形态是**跨文件集合的混合态**，不是半截文件：每个动作都是 `atomicCopyFile`（tmp+rename），单文件恒完整；但 `sessions`/`settings`/`plugins` 分区在恢复中处于「部分新、部分旧」，导出侧裸读（`file-collection.ts:118` `await fs.readFile(relPath)`，无锁、无读取时校验），manifest 只对已捕获字节自洽 → 包看起来完全合法 | `restore.ts:1049,1069`；`atomic-write.ts`（`symlink:'follow'`）；`file-collection.ts:118` | 定性依据 |
-| **S4** | `/export-preview` 与真导出共用同一把进程内锁，**都不进 GLOBAL** → 恢复期间预览会返回混合态计数，用户据此勾选，随后真导出仍放行 | `export-gate.ts:65-71` | P1 |
-| **S5** | 超时释放锁、后台继续写（二次独立确认）：`withTimeout` 不取消底层 promise，`finally` 先 `settleThenRemove`（最多 2 s）再 `gate.release()` | `index.ts:2918,2944,2951,2952`；`route-support.ts:146-156` | P2（与本条同源） |
-| **S6** | 另有两条小写入在 GLOBAL 之外：`backup-schedule` 的 `PUT`（`routes/backup.ts:216`）、`sync/pull` 末尾 `writeSyncConfig`（`routes/sync.ts:582`，该端点注释 `:457-458` 自称只读）。只写 `sync/` 下自己的小文件 | 同左 | P2，建议同批收 |
-
-#### 2.4.3 锁关系（`548af6ca` 实测）
-
-| 操作 | 入口 | 进程内锁 | 跨进程锁 |
-|---|---|---|---|
-| Export | `index.ts:2815/2874` | ✅ `export-import-lock` | ❌ |
-| Export-preview | `index.ts:2959/2964` | ✅ 同一把 | ❌ |
-| Import（execute） | `import.ts:192` → `index.ts:2251` | ✅（`import.ts:231`） | ✅ GLOBAL |
-| Import（upload/decrypt/analyze/plan） | `import.ts` 各端点 | ❌ | ❌（仅写 tmp 暂存） |
-| Restore | `snapshots.ts:105` | ❌ | ✅ GLOBAL |
-| Snapshot delete / cleanup / backup-file delete | `snapshots.ts:207`、`backup.ts:191/275` | ❌ | ✅ |
-| Sync push / apply-items / apply-merge | `sync.ts:484/1021/1426` | ❌ | ✅ |
-| Sync pull（预览） | `sync.ts:552` | ❌ | ❌（末尾写 `writeSyncConfig`） |
-| Autosync 一轮 | `autosync-scheduler.ts:854` | ❌ | ✅（整轮，`:1011`/`:1114` 复用同一 ctx） |
-| Backup scheduler | `backup-scheduler.ts:270` | ❌ | ✅ |
-| **CLI `dcm backup`** | `cli/index.ts:1350` | ❌ | ❌ |
-| CLI restore / reinstall | `cli/index.ts:1153/865` | ❌ | ✅ |
-| Model-tools backup/restore/push/apply | `model-tools.ts:390/509/590/729/853` | ❌ | ✅ |
-
-**交叉矩阵**（✅ = 真互斥）：Export 与 Import **只在同进程内**互斥，跨进程 ❌；Export 与 Restore / Sync push / Sync apply / Autosync / Backup scheduler / CLI backup **全部 ❌**。Export 这一行几乎全空，就是本条 P0 的全部内容。
-
-#### 2.4.4 工程约束：锁顺序（改的时候必须守）
-
-- 现状取锁顺序：Import = **L2（gate）→ L1（`import.ts:231`）**。
-- 因此导出若改成「先 L1 后 L2」，在将来启用 `acquireTimeoutMs > 0`（排队方案）的那天会形成 **L1↔L2 死锁**。当前 `DEFAULT_ACQUIRE_TIMEOUT_MS = 0`（`env-lock.ts:57`）让死锁不可达——**这是时序巧合，不是设计**。
-- 结论：任何让导出入锁的改法必须 **L2 先、L1 后**，或直接去掉导出的 L1。
-
-#### 2.4.5 依赖与回归
-
-| 项 | 内容 |
-|---|---|
-| 直接修改范围 | `routes/export-gate.ts`：`openExportRun` 增「先取 GLOBAL」形态，release 顺序 L1→L2 且幂等（+25/−5）；`index.ts` 导出 handler：换门禁 + `catch` 增 `writeMutationError`（423 家族）分支（+8/−3）；`cli/index.ts` `runBackup`：非 `--dry-run` 包 `runWithMutationLock`（+20/−6，`--dry-run` 保持零锁零写）；`core/export-import-lock.ts`：只补注释「L1 不是跨进程保证」（+6，不动实现） |
-| 间接影响 | `/export-preview`（是否同纳）；`model-tools config_backup` / `backup-scheduler`（行为不变，可抽公共入口避免第三次漂移）；sync push（导出开始被 push 挡住）；vault 刷新（进入锁后串行，镜像一致性变好但导出更慢）；客户端 423 走通用 ErrorBanner（无专门导出分支） |
-| 向后兼容 | 空闲时锁恒 FREE，行为不变（多一次 `open('wx')` + unlink）。变的是**并发时的响应码**：现在 import 占锁时 export 回 `409 export-import-busy`，入 GLOBAL 后变 `423 mutation-locked` |
-| 现有测试调整 | `export-import-lock.test.ts` **保留原样**（L1 仍有价值）+ 新增「L1/L2 同时持有」组合语义；`tests/host/run-cancel-api.test.ts:34-40` 不受影响；新增 tests/route/export-lock.test.ts（拟建） 与 tests/cli/backup-lock.test.ts（拟建） |
-| 可能回归 | ① 「恢复**运行中**导出」由成功变为被拒（注意：恢复**失败后**锁已在 finally 释放，不会锁死自救动作）；② 排队方案会让客户端 30 s 超时先弃等、宿主仍在写 —— 复现 ADV-2；③ autosync 长轮次占满 GLOBAL，期间导出恒 423；④ CLI backup 在 DSH 运行中由「能跑（带混合态风险）」变为 423，脚本化用法可能中断 |
-| 故障注入 | 导出中 SIGKILL → `environment.lock` + heartbeat 残留 → 只在结构性可证时回收，不可证则恒 423 需显式 recovery；`holdWarnAfterMs` 注入长持有（只告警不解锁）；`ROUTE_TIMEOUT_MS` 极小值验证「锁释放后后台仍写」；`refreshVault` 抛错验证走 warnings 而非崩溃 |
-| 验收标准 | `node --test tests/route/export-lock.test.ts` 全绿（恢复中导出 → 423/约定码；导出中恢复 → 423；**不允许双方都成功**）；源码级断言：`API.export` handler 体必须出现 `runWithMutationLock` 或经新门禁，`runBackup` 非 dry-run 分支必须出现 `runWithMutationLock`；`npm run typecheck` 0 错；`depcruise --ignore-known` 0 违规；手工：导出中恢复 → 恢复侧 423 且零写入，恢复中导出 → 导出侧 423 且 `exports/` 无新文件 |
-
-#### 2.4.6 推荐方案与状态机
-
-**推荐 A：导出复用现有 GLOBAL 锁，不新建任何锁**（同一动作已在 `model-tools` 与 `backup-scheduler` 用同一把锁实现，本条本质是「第三个入口漏接」）。备选 B「排队」会把 ADV-2 风险放大且要动客户端长轮询；C「读写锁」需重做 `env-lock` 的独占所有权协议，与「只认结构性可证回收」冲突——两者均不建议本轮做。
-
-```
-IDLE
- └(请求导出)→ ACQUIRING_L2                     ; 先 L2
-      ├ 他人持锁 → REJECTED(423 mutation-locked；L1 未取，零副作用)
-      └ 成功 → ACQUIRING_L1                    ; 后 L1
-            ├ 被导入占用 → RELEASE_L2 → REJECTED(409 export-import-busy)
-            └ 成功 → REGISTERED(run-registry 'export')
-                  → COLLECTING → ZIPPING → RENAMING → VAULT_REFRESH
-                  ├ 成功   → TERMINAL(done)   → RELEASE_L1 → RELEASE_L2
-                  ├ 抛错   → TERMINAL(failed) → RELEASE_L1 → RELEASE_L2
-                  └ 超时   → TERMINAL(failed) → settleThenRemove → RELEASE_L1 → RELEASE_L2
-崩溃：进程死 → environment.lock 残留（heartbeat 停更）
-      → 下次启动 reclaimStaleLockAtStartup
-        ├ 结构性可证死 → 回收 → IDLE
-        └ 不可证 → 恒 423，用户显式 recovery / --recover-stale-lock
-```
-
-不新增锁、不新增 journal 类型；`transaction-coordinator` 不参与（导出无补偿动作）；`run-registry` 只负责进度与同 kind 防重（已在用）。
-
-## 3. 需要维护者决定的问题
-
-按「不定就没法动手」排序。每条给选项与后果；我的倾向标注为**建议**，不是决定。
-
-| # | 问题 | 选项与后果 | 卡住哪条 |
-|---|---|---|---|
-| **D1** | 「导出/备份」是否统一进 GLOBAL 锁？ | **A 统一**（导出复用现有锁，L2→L1）：口径一致，恢复中导出由「成功但内容不可信」变 423。**B 只修 CLI**：HTTP 仍是混合态包。**C 维持现状**：等于承认「产出备份包不需要互斥」，与 `model-tools` / `backup-scheduler` 的既有实现矛盾 | INV-CONCURRENCY-003、S1 |
-| **D2** | SAFE MODE 是否应拦住导出？ | **不拦**（`runWithMutationLock` 的 `isBlocked` 省略）：保住「事故后先导出一份自救」这个最常用动作。**拦**：与其它写操作一致，但用户在事故中失去唯一自救手段 | D1 的实现细节 |
-| **D3** | 并发冲突的响应码契约保不保 `409 export-import-busy`？ | **保**：取锁前做一次只读探测（L1 是否被占）再决定文案，多一次探测。**接受 423**：客户端已能显示通用文案，但既有集成方可能按 409 分支处理 | D1 的实现细节 |
-| **D4** | CLI `dcm backup` 在 DSH 运行中：拒绝还是允许？ | **拒绝**：最安全，但打断脚本化用法。**允许 + 明确标注「混合态快照」**：保功能，风险可视化。**给 `--force`**：默认拒绝、显式覆盖 | S1 |
-| **D5** | 恢复中导出被拒，可接受吗？（含 autosync 长轮次占满锁） | **可接受**：语义干净。**不可接受** → 需读写锁（要重做 `env-lock` 独占协议，成本远超收益） | D1 |
-| **D6** | 部分失败的恢复记哪个终态？ | **复用 `NEEDS_ATTENTION`**（推荐：迁移表已有 `APPLYING→NEEDS_ATTENTION` `journal.ts:70`、`VALIDATING→NEEDS_ATTENTION` `:71`）。**新增 `PARTIAL`**：要改 schema/迁移表/面板/文案 | INV-RESTORE-007 |
-| **D7** | 部分失败是否 durable 写 SAFE MODE？ | **写**：安全，但「1 个文件失败 → 全插件写入 423 直到人工处理」。**不写**：只记 `NEEDS_ATTENTION` 不封锁，风险留给人 | INV-RESTORE-007 |
-| **D8** | 迁移历史用 `'failed'` 还是新增 `'partial'`？ | **`'failed'`**：零类型改动（`ui/overview-view.ts:58` 的联合无 `'partial'`）、零 i18n 键。**`'partial'`**：语义更准，但要动 client 类型 + 词典，且触发 i18n 硬编码守卫 | INV-RESTORE-007 |
-| **D9** | 是否同轮修 `runExternalIntent`（sync/backup 家族）的同类尾操作？ | **修**：同一形态一并收，+8 行。**不修**：它的 ext step 只有一条、调用方以抛错为主，风险面小但留一颗雷 | INV-RESTORE-007 |
-| **D10** | self 那两份到底该不该进**任何**包？ | **A 永不进**：口径统一、SEC-01 完整；代价＝CLI 整机迁移不带同步目标，用户手配。**B 显式 opt-in**（像 pluginFiles：默认不带 + 风险提示 + 导入仍拒）。**C 允许且允许导入**：只有明确推翻 SEC-01 才成立，会把 2026-11-01 的 P0 重新打开 | INV-COLLECTION-004 |
-| **D11** | 旧快照 / 旧包里的这两份要不要在 `restore` 侧补拦截？ | **补**：关掉最后一条入口（当前 `restore.ts` 零守卫），但会与「恢复就该还原当时状态」语义冲突，且属恢复域改动。**不补**：SEC-01 只封了导入，旧快照仍可写回 | §2.3.5（新发现） |
-| **D12** | home 内 junction 是合法用法还是攻击面？ | **全拒**：最安全，但砸「把 skills 目录 junction 到别的盘」的现有用户。**放行但告警**：保功能、风险可视化。**放行并写链接目标**（当前实际行为）：等于承认 FS-008 是设计而非缺陷 | INV-FS-008 |
-| **D13** | 是否接受「首次导入新文件因目标不存在被判不可解析」的风险？ | 这是判定必须精确放行 `ENOENT` 的原因；若要求「绝对不误拒」，判定只能在 `lstat ENOENT` 处放行，其余保守拒绝 | INV-FS-008 |
-| **D14** | 是否改 DSH 宿主门面（加 symlink 策略 / `openNoFollow`）？ | **改**：能消除 TOCTOU，但跨仓。**不改**：插件层永远是「检查后写」，只能减小窗口 | INV-FS-008 |
-| **D15** | `pluginFiles` / `plugins` 是否与基类同批修？ | **同批**：风险同源（包内可控路径）。**分批**：改面更大，先修基类 | INV-FS-008 |
-| **D16** | `sync-cloud-config.json`（s3/gist 非密配置）两侧都不收，是否纳入？ | 属产品决定，与本案解耦 | — |
-| **D17** | 是否把 SEC-01 写进 `docs/contracts/bundle-format-v1.md`？ | **写**：契约可执行、防再漂移。**不写**：继续靠代码注释（本次漏改的三个原因之一） | INV-COLLECTION-004 |
-
-> 另一项需要批准但不属产品决策：原审计报告 §5.1 对 FS-008「一点没有」与 COLLECTION-004「包可决定同步目标」的表述已被本文件 §2.1.2 / §2.3.4 修正。**本轮禁止重写原报告**，故修正只记在这里；是否在报告里加一行指针（指向本文件），由维护者定。
-
-## 4. 推荐架构方案
-
-四条 P0 的修法在结构上是同一个病：**同一规则存在两份实现，且活着的那份没有判据**。所以推荐的不是四个补丁，而是四条「单点化 + 守卫」：
-
-| 方案 | 内容 | 收掉的 P0 | 为什么不选更省事的做法 |
-|---|---|---|---|
-| **R1 目标侧围栏单点化** | 把 `restore.ts:333-380` 抽为 utils/target-safety.ts（拟建），导出 `createTargetSafetyChecker(homeDir)`；`restore` 与 `import` 共用；再在 `writeThroughFacade` 收口（新增 `writeImportFile(ctx, relPath, data)`），所有 adapter 改调它 | FS-008 | 只在 `applyItem` 内联（方案 B）会立刻造出第二份实现——正是本审计 §6 点名的形态 |
-| **R2 终态判据单点化** | 抽 `restoreStepsUnproven(j)`：`step.adapter === 'restore' && (status==='attention' \|\| status==='failed')`；`runJournalTail` 成功分支前判它 → `NEEDS_ATTENTION`；谓词与 `reconcile.ts:341`、`transaction-coordinator.ts:190-193` 同源 | RESTORE-007 | 给 `RestoreJournalPort` 加上报面（方案 2）要动 `route-support.ts`（跨域）且第三处执行器漏接就再分叉——正是本缺陷的成因类型 |
-| **R3 白名单常量下沉 + 漂移守卫** | 新建零依赖 schema/self-config-paths.ts（拟建） 承载白名单与禁区；`adapters/self.ts` re-export；`core/backup-plan.ts` 派生；加守卫断言「CLI self 面 ∩ 禁区 = ∅ 且 = GUI 白名单」 | COLLECTION-004 | 只加禁区黑名单（方案 B）当天能修，但白名单新增项仍会漂移，成因不变 |
-| **R4 导出复用 GLOBAL 锁** | `openExportRun` 改为「先 L2 后 L1」，release 顺序 L1→L2 且幂等；`runBackup` 非 dry-run 包 `runWithMutationLock`；`catch` 走 `writeMutationError` | CONCURRENCY-003、S1 | 新建第二把锁/读写锁要重做 `env-lock` 的独占所有权协议，与「只认结构性可证回收」冲突 |
-
-**横切原则（四条共同）**：
-
-1. **单点优先于补丁**：每修一条，先问「这份判据在别处有没有第二份」。
-2. **默认值比测试更能防回归**：`snapshotsRoot` 缺省即拒、门面缺 `lstat` 即拒——这类默认值一次设定，胜过十条断言。
-3. **死代码要么接线要么删**：`transaction-coordinator` 有正确判据却零生产调用者，这是本轮的根因之一。建议在 R2 落地时**明确二选一**（接线或删除），不允许继续留着「有判据但没人用」。
-4. **诚实度必须四口一致**：恢复的四个入口（GUI / CLI / model / 救援台）当前三种诚实度。R2 只修 journal 层，**出口层（迁移历史、救援台无 journal）要单独排期**。
-
-## 5. 分阶段实施顺序
-
-排序依据：**改动小、可独立回滚、不跨域** 优先；需要产品决策的排后；动 7 个 adapter 的最大改动排最后。
-
-| 阶段 | 内容 | 为什么在这个位置 | 依赖 | 预估 |
-|---|---|---|---|---|
-| **P1** | R2 终态判据（`phase3-host` + 迁移历史） | 改动最小（+12~18 行）、`restore.ts` 零改动、不跨域、单点覆盖 3 个 journaled 入口；先把「假成功」止住，因为它是唯一会**毁掉回退源**的一条 | D6/D7/D8/D9 | 0.5~1 天 |
-| **P2** | R4 导出入锁 + CLI backup 入锁 | 复用现有锁，不新建机制；同时收 S1；先做「拒绝」再谈「排队」 | D1/D2/D3/D4/D5 | 1~1.5 天 |
-| **P3** | R3 白名单同源 + 漂移守卫（+ D11 旧快照拦截的独立评估） | 止血版（方案 B）可半天下线；同源版需要选层。D11 属恢复域，单独评估不并入本阶段 | D10/D11/D17 | 0.5 天（B）／1.5 天（A） |
-| **P4** | R1 导入围栏（抽函数 → 基类 → pluginFiles/plugins → 门面） | 改动面最大（7 adapter + 门面桩 + 策略决策）；必须等 D12/D13/D14/D15 定完，否则会砸现有 junction 用户 | D12/D13/D14/D15 | 2~3 天 |
-
-**阶段间不重叠**：P1 只碰 `core/phase3-host.ts` + `routes/snapshots.ts`；P2 只碰 `routes/export-gate.ts` + `src/index.ts` + `cli/index.ts`；P3 只碰 `schema/` + `adapters/self.ts` + `core/backup-plan.ts` + 测试；P4 只碰 `utils/` + `core/restore.ts` + `adapters/*`。四个阶段可以按顺序落地而互不冲突，**也可以只做前三阶段**（P4 需要最多决策）。
-
-## 6. 每个阶段的文件修改范围
-
-| 阶段 | 文件 | 改动 | 行数 | 跨域？ |
-|---|---|---|---|---|
-| **P1** | `src/core/phase3-host.ts` | 成功分支前插判据；抽 `restoreStepsUnproven`；`runExternalIntent` 同判（若 D9 采纳） | +12~18（+8） | 否 |
-| | `src/routes/snapshots.ts` | history `result` 由 `report.failed` 决定，复用既有 `'failed'` 枚举 | ±3 | 否 |
-| | `src/core/restore-failure-state.test.ts` | 新增「部分失败 → NEEDS_ATTENTION」「全成功回归」「失败后再执行被拒」三例 | +60~80 | 否 |
-| **P2** | `src/routes/export-gate.ts` | `openExportRun` 增「先取 GLOBAL」形态；release 顺序 L1→L2 且幂等 | +25/−5 | 否 |
-| | `src/index.ts` | 导出 handler 换门禁；`catch` 增 `writeMutationError` 分支 | +8/−3 | 否 |
-| | `src/cli/index.ts` | `runBackup` 非 `--dry-run` 包 `runWithMutationLock`；`--dry-run` 保持零锁零写 | +20/−6 | 否 |
-| | `src/core/export-import-lock.ts` | 只补注释：「L1 不是跨进程保证，导出同时受 GLOBAL 约束」 | +6 | 否 |
-| | tests/route/export-lock.test.ts（拟建）（新）、tests/cli/backup-lock.test.ts（拟建）（新） | 见 §7 | +150 | 否 |
-| **P3** | src/schema/self-config-paths.ts（拟建）（新） | 白名单 + 禁区 + `isSelfImportBlocked`，零依赖 | +45 | 否（叶子层） |
-| | `src/adapters/self.ts` | 删本地定义，改 re-export | −60/+15 | 否 |
-| | `src/core/backup-plan.ts` | 用常量派生 `self.files`（方案 A）／或加禁区黑名单（方案 B，+3~5） | −6/+8 | 否 |
-| | `tests/cli/backup-verify.test.ts` | 期望反转 + 内容级断言 + 漂移守卫 | +40/−5 | 否 |
-| | `docs/contracts/bundle-format-v1.md`、`docs/evidence/sync-channel.md` | 2 处 + 1 处口径修正（若 D17 采纳） | ±5 | 否 |
-| **P4** | src/utils/target-safety.ts（拟建）（新） | 从 `restore.ts:333-380` 抽出，行为逐字一致 | +90~110 | 是（utils 层） |
-| | `src/core/restore.ts` | 删本地实现，改 import | −55 | 是 |
-| | `src/adapters/file-collection.ts` | `writeThroughFacade` 与 `:731` 大条目分支前加判定；失败返回结构化错误 | +25~35 | 是 |
-| | `src/adapters/plugin-files.ts`、`plugins.ts` | 同判定（若 D15 同批） | 0~20 | 是 |
-| | i18n 字典 | 一条拒绝文案（zh+en） | +2 | 是 |
-| | `src/adapters/test-helpers.ts` | 门面桩补 `lstat`/`realpath` 能力（**或显式声明「能力缺失走保守拒绝」**） | +15~25 | 是 |
-
-## 7. 测试和故障注入策略
-
-### 7.1 用例清单（只描述，本轮不写）
-
-| P0 | 用例 | 构造 | 期望 |
-|---|---|---|---|
-| FS-008 | ① home 内目录 junction 指向 home 外 | 建 `<home>/skills` 为 junction → 导入写 `skills/x.json` | 拒绝；home 外无新文件 |
-| | ② 目标文件本身是 symlink | `<home>/settings.yaml` → 外部文件 | 拒绝（`target-symlink`） |
-| | ③ 中间段是 junction | `<home>/sub` junction 到外部，写 `sub/a/b.json` | 拒绝（`parent-escape`） |
-| | ④ TOCTOU：计划后执行前替换成 symlink | 计划期正常，执行前把目标换成链接 | 最坏情况仍受 `atomicCopyFile` 的 tmp+rename 保护；期望「至少写入的是链接本身或拒绝」，不得写穿 |
-| RESTORE-007 | ① 2 项、第 1 项失败 | 同名目录占位制造 `EISDIR`，经 `runJournaled` 跑 | `NEEDS_ATTENTION`、`commit.at===null`、`validated!==true`、失败项 `attention`、第 2 项已写盘 |
-| | ② 全成功（回归基线） | 去掉占位 | `COMMITTED` + `validated===true` + `scanActive()===[]` |
-| | ③ 失败后立即再执行 | ①之后重调 `runRestoreWithResume` | `judgeRestoreResume` 返回 `step-attention` → 拒绝，**零新增写入** |
-| | ④ 失败后重启 reconcile | ①的 dataDir 喂 `reconcileActive` + `status()` | 判 `needs-attention` + `safeModeRequired`，**绝不 recovered** |
-| COLLECTION-004 | ① 5 个 self 文件都在 | `collectBackupEntries(home)` | self 前缀条目数 = **5** |
-| | ② 旧版残留 userinfo | seed `https://u:p@evil.example/r.git` | 不进 names、不进任何 entry 文本 |
-| | ③ 漂移守卫 | 断言 CLI self 面 ∩ 禁区 = ∅ 且 = GUI 白名单 | 绿；若人为改一侧则红 |
-| CONCURRENCY-003 | ① 恢复中导出 | 恢复持锁时发 `/export` | 423（或约定的 409）且 `exports/` 无新文件 |
-| | ② 导出中恢复 | 导出持锁时发 `/restore` | 423 且零写入 |
-| | ③ 两实例同时导出 | 两个进程同 `$DSH_HOME` | 只有一个成功 |
-| | ④ 导出超时后第二次导出 | 注入极小 `ROUTE_TIMEOUT_MS` | 第二次不得与第一次并发写同一 `exports/` |
-
-### 7.2 故障注入点
-
-| 注入 | 目的 | 手段 |
-|---|---|---|
-| `lstat`/`realpath` 返回 `EACCES`/`ENOTDIR`/抛错 | 验证「只有 ENOENT 放行」 | 给判定函数注入 fake fs（沿用 `atomic-write.ts` 的 `AtomicIo` 思路） |
-| `JournalIo.writeAll` 在 settle 后、尾操作前抛错 | 验证「保持非终态」分支（#4） | 现有 port 注入 |
-| COMMITTED 前 SIGKILL | 验证 reconcile 判 needs-attention 而非 recovered | 沿用 `phase3-prod-child.ts`，不新增 spawn |
-| `environment.lock` 残留 | 验证只在结构性可证时回收 | 保留锁 + 停更 heartbeat |
-| `holdWarnAfterMs` 长持有 | 验证「只告警不解锁」 | 看门狗注入 |
-| `refreshVault` 抛错 | 验证导出走 warnings 而非崩溃 | 注入 vault 失败 |
-
-### 7.3 为什么现有测试不足
-
-- 恢复的失败侧**只有一条**断言（`restore-failure-state.test.ts:161` 承认「终态由尾操作写」），但**没有人测「尾操作 + 有 failed」的组合**。
-- 崩溃注入测试覆盖「进程被杀」，**不覆盖「函数正常返回但内部有失败」**——而后者正是 P0。
-- 导出侧**零**并发测试（`export-import-lock.test.ts` 只测 L1 自斥）。
-- 导入侧**零** symlink/junction 用例（`restore-target-symlink.test.ts` 只覆盖恢复）。
-
-## 8. 回滚策略
-
-| 层 | 策略 |
-|---|---|
-| 代码 | 每个阶段**一个独立提交**，互不依赖，可单独 `git revert <sha>` 回退；禁止 `reset --hard` / `checkout --` 整文件回滚 |
-| 数据 | 四个阶段**都不涉及 schema 迁移**（D6 采纳 `NEEDS_ATTENTION` 时用的是既有状态；D8 采纳 `'failed'` 时用的是既有枚举）→ 无数据回滚需求 |
-| 不可回滚面 | ① P1 落地后新产生的 `NEEDS_ATTENTION` 记录：回滚代码不会把它们变回 `COMMITTED`，需在 `/recovery` 里人工 resolve（这是**有意设计**，不能自动降级）。② P2 落地后若采纳 D7（写 SAFE MODE），已置的 SAFE MODE 需显式解除。③ P3 若已生成新格式包，旧版本 `dcm` 读新包不受影响（少 2 条目，导入侧本来就会 `Warning`） |
-| 他人工作 | **绝不** `git add -A`、绝不 add 别人的在飞文件、绝不 stash。当前工作区有 3 条他人改动（`src/sync/v2/**`），整轮审计与整改计划均未触碰 |
-| 起点快照 | `refs/agent-checkpoints/20261204-235732-ckpt`（覆盖 `57276642` 时的状态）；此后 HEAD 已前移四次，回滚点不覆盖新提交，如需回到审计起点用该 ref，**不要**用它覆盖他人的后续提交 |
-
-## 9. 最终验收标准
-
-### 9.1 全局（四阶段都完成后）
-
-1. `npm run typecheck` → exit 0。
-2. `npm run check:all`（含 `check-doc-paths` / `check-doc-versions` / `check-agents-budget` / depcruise）→ 0 违规。
-3. `npx depcruise src --config .dependency-cruiser.cjs --ignore-known` → `✔ no dependency violations found`。
-4. 四条 P0 各自的专项验收（下表）全绿。
-5. 新增测试在**未打补丁的基线**上必须是红的（反向验证，先写测试后修）。
-
-### 9.2 逐条
-
-| P0 | 验收命令 | 期望 |
-|---|---|---|
-| INV-RESTORE-007 | `node --test src/core/restore-failure-state.test.ts` | 新增两例 pass；`state==='NEEDS_ATTENTION'`、`commit.at===null`、`validated!==true`；全成功例仍 `COMMITTED + validated:true + scanActive()===[]` |
-| | `node --test src/core/journal.test.ts src/core/restore-wal.test.ts` | 23 + 7 全绿（不回归） |
-| | 手工 | `/snapshots` 该次恢复 history 为 `failed`；`/recovery` 出现 incident |
-| INV-CONCURRENCY-003 | `node --test tests/route/export-lock.test.ts` | 恢复中导出 → 423/约定码；导出中恢复 → 423；**不允许双方都成功** |
-| | 源码级断言（风格同 `tests/host/run-cancel-api.test.ts`） | `API.export` handler 体必须出现 `runWithMutationLock` 或经新门禁；`runBackup` 非 dry-run 分支必须出现 `runWithMutationLock` |
-| | 手工 | 导出中恢复 → 恢复侧 423 且零写入；恢复中导出 → 导出侧 423 且 `exports/` 无新文件 |
-| INV-COLLECTION-004 | 机械判定 | 5 个 self 文件都在时，`collectBackupEntries(home)` 的 self 前缀条目数 = **5** |
-| | `node --test src/adapters/self.test.ts` | 仍 15/15 |
-| | 漂移守卫用例 | 绿；人为改一侧必须红 |
-| INV-FS-008 | `node --test src/core/restore-target-symlink.test.ts` | B-1..B-4 全绿（搬移等价性） |
-| | 新增 4 用例 | 在未打补丁 HEAD 上为红、打补丁后为绿 |
-| | 判定函数单测 | `realpath` 抛错 → 拒；`lstat ENOENT` → 放行 |
-
-### 9.3 本轮的未验证项（明确不判通过）
-
-| 项 | 原因 |
-|---|---|
-| 宿主 `fs.writeFile` 是否自带 realpath | 实现不在本仓 |
-| TOCTOU 窗口的实际可利用性 | 需真实 junction 环境实测，本轮只做静态构造 |
-| `backup-verify.test.ts` 是否仍绿 | 需真 ZIP 落盘，按副作用纪律未跑 |
-| `restore-failure-state.test.ts` 现状是否绿 | 同上（写临时快照目录） |
-| 旧快照经 `restore` 写回那两份的**实际行为** | `restore.ts` 零守卫是事实，但「是否会写」需真快照实测，归属恢复域 |
-| `/export-preview` 在恢复中的 UI 呈现 | 未读 `src/client/export/**` |
-| autosync 单轮实际时长与「导出被拒」的可感知频率 | 无实测数据 |
-| 原审计报告的表述修正是否回写 | 本轮禁止重写原报告，修正只在本文件 §2 |
+# P0 架构不变量 · 最终整改计划（2026-12-05）
+
+> **本轮只读**：未修改生产代码、测试、类型、Schema、配置；未删/移/重命名文件；未改或清理 Git 工作区；未切换分支；未覆盖任何他人文档。
+> **文档落位冲突（按 AGENTS.md §0 声明）**：本轮任务书 §10 禁止「覆盖现有文档」，但 §8 指定的输出路径 `docs/architecture/p0-remediation-plan.md` 正是上一轮由本团队创建的产出物。**裁决**：按其 14 章结构重写该文件（属更新自己的产出），旧版完整保留在 git 历史 `ce80ca8b`；`docs/architecture/` 其余文档、审计报告、contracts 一律未动。
+> **取证基线**：`ce80ca8b`（分支 `main`，工作区干净）。行号以该提交为准。
 
 ---
 
-**本文件的边界**：只读轮次产出，未修改任何生产代码、测试、类型、Schema、配置；未删除/移动/重命名文件；未覆盖任何他人的未提交工作。四条 P0 的代码前提在 `548af6ca` 上逐条重新取证，与 `5f56393a` 无差异（13 个相关文件 0 提交）。原审计报告保持原样，本轮对其 §5.1 的两处表述修正记录在 §2.1.2 与 §2.3.4。
+## 1. Executive Summary
 
+### 1.1 结论提要
 
+| 问题 | 结论 |
+|---|---|
+| 4 个 P0 是否仍成立 | **全部成立**（代码面零漂移，见 §2.3） |
+| 是否发现新 P0 | **2 条新候选**：CLI `dcm backup` 全程零锁；`restore` 侧对 SEC-01 零守卫（旧快照可写回）。另 **1 条「原以为新、实测不是」**的否定性发现：sync 2.0 复用了带围栏的执行器，未引入裸写路径（见 §6.4） |
+| 原审计需修正处 | 3 处：FS-008 的「一点围栏都没有」过强；RESTORE-007 的「已有同形态已修版本」定位错（真正判据在死代码里）；COLLECTION-004 的影响句「包可决定同步目标」被反证（导入双重拦截，攻击链不可达） |
+| 维护者决策可转化的 | D1、D2、D4、D6、D7、D8、D12、D14、D15、D17 全部可转技术约束（§3.2）；**3 处仍有歧义**（§3.3、§14） |
+| 建议首先实施 | **Phase 1 = INV-FS-008**（理由见 §8.2：D12 是唯一「必须拒绝」的硬边界，且是唯一会把数据写到 home 之外的问题） |
+| 必须单独立项 | **D14 宿主门面改造**（跨仓，不进本轮）；另 5 项见 §13 |
+
+### 1.2 一句话总判断
+
+四条的根因是**同一个形态重复四次**：同一条规则存在两份实现，且活着的那份没有判据（路径围栏只在恢复侧、终态判据在死代码里、白名单在两侧各一份、锁在三个入口两种待遇）。所以整改不是四个补丁，而是四条「单点化 + 守卫」；不先做单点化，补完第四个补丁时第一个已经漂走了。
+
+---
+
+## 2. Git Baseline Verification（Phase 0）
+
+### 2.1 当前状态
+
+| 项 | 值 |
+|---|---|
+| HEAD | `ce80ca8b`（`checkpoint: P0 二次验证与整改计划（4 条成立，审计 2 处表述修正）`） |
+| 分支 | `main` |
+| 工作区 | **干净**（`git status --porcelain` 0 条） |
+| 其他本地分支 | `rescue/merged` `c2328b87`、`rescue/pr15` `d6e36bdc`、`rescue/pr17` `7c0e92e2`、`rescue/pr18` `558d82a4`、`w3b-ratchet` `436a2691` |
+| 远端 | `origin/main` = `cffa02b1`；另有大量 `remotes/pr/*`（历史 PR 快照） |
+| 原审计基线 | `5f56393a` |
+| 审计报告提交 | `e0828431` |
+
+### 2.2 基线差异
+
+`5f56393a..ce80ca8b` 共 5 笔提交，全部属另一条 **Sync 2.0** 线：
+
+| 提交 | 内容 |
+|---|---|
+| `0979d648` | D4 进度/日志产出 + 冲突三方对比（未跑验证，移交新团队） |
+| `93e08908` | 三方对比样式 + SCV-12 测试改写（未跑验证） |
+| `548af6ca` | typecheck 归零 — 冲突三方对比文案改走局部 `t(SyncKey)` |
+| `5ad54a69` | D4 分区进度契约 + 四条例用测试 |
+| `ce80ca8b` | 本团队的 P0 整改计划（前一版） |
+
+### 2.3 原审计涉及的代码是否变化
+
+对 13 个 P0 相关文件逐个 `git log 548af6ca..HEAD -- <file>` 与 `5f56393a..HEAD -- <file>`，**全部 0 次提交**：
+
+`src/adapters/file-collection.ts`、`src/core/restore.ts`、`src/core/phase3-host.ts`、`src/core/journal.ts`、`src/core/backup.ts`、`src/core/backup-plan.ts`、`src/adapters/self.ts`、`src/cli/index.ts`、`src/cli/actions.ts`、`src/index.ts`、`src/core/export-import-lock.ts`、`src/routes/snapshots.ts`、`src/routes/export-gate.ts`
+
+**结论**：原审计的四条 P0 代码前提**未变化**，结论语义不受基线前移影响；仅行号需以 `ce80ca8b` 为准。
+
+### 2.4 未完成的开发工作（影响整改落点）
+
+- **Sync 2.0 在飞**：src/sync/v2 已有 **122 个文件**（src/sync 全量 全量 297 个）；最近 10 笔提交里 src/sync/v2 占 21 个文件条目。属 D3/D4 阶段，仍在推进。
+- **对 P0 的影响（实测，不是推测）**：v2 的恢复执行器 `src/sync/v2/engine/host-restore.ts:30` **复用** `executeRestorePlan` 与 `makeRestoreExecutor`（来自 `routes/route-support.ts`），因此**继承**计划期的 `assertPlanTargetsSafe` 围栏；其锁来自 `routes/sync-v2.ts:467` 的 `withMutationGate('sync-v2-restore', …)`，**已在 GLOBAL 锁内**。
+- **推论**：sync 2.0 **没有**引入未围栏的写盘入口。**但**这也意味着：整改若把围栏加在 v1 的调用点而不是共享执行器上，v2 会绕过。落点必须是 `executeRestorePlan` / `makeRestoreExecutor` / `file-collection.writeThroughFacade` 这三处共享面。
+- 另：`host-restore.ts:168-172` 的 `writeHomeFileForTest` 是**测试专用便利函数**（注释明写「不参与生产」），不计入生产写入口。
+- `host-restore.ts:86` 的 rollback 经 `options.fs.writeFile` 回写旧字节，**无写前复查** → 与 INV-FS-009 同类（TOCTOU），不是新洞。
+
+---
+
+## 3. Confirmed Product Decisions
+
+### 3.1 维护者已确认的决策（原样保留，不重开讨论）
+
+| 决策 | 维护者决定 | 对应原问题 |
+|---|---|---|
+| D1 | **统一进入** | 导出/备份是否统一进 GLOBAL 锁 |
+| D2 | **允许导出** | SAFE MODE 是否拦导出 |
+| D4 | **默认拒绝** | CLI `dcm backup` 在 DSH 运行时 |
+| D6 | **`NEEDS_ATTENTION`** | 部分失败的终态 |
+| D7 | **暂不自动触发** | 部分失败是否自动写 SAFE MODE |
+| D8 | **`failed`** | 迁移历史的 result 取值 |
+| D9 | **独立判据，同批评估** | `runExternalIntent` 同类尾操作 |
+| D10 | **永不默认收录** | self 两份是否进包 |
+| D12 | **默认拒绝越界目标** | home 内 junction / 越界写 |
+| D14 | **单独立项** | 宿主门面改造 |
+| D15 | **同批纳入审计，分批接入** | `pluginFiles` / `plugins` |
+| D17 | **写入** | SEC-01 写进契约文档 |
+
+### 3.2 决策 → 技术约束（逐条落到模块/接口/状态/文件/测试）
+
+| 决策 | 技术约束 | 落点 | 影响的接口 / 状态 / 测试 |
+|---|---|---|---|
+| **D1 统一进入** | 所有「产包」与「写 home」的入口必须经 `runWithMutationLock`；**不新建第二把锁**；取锁顺序 **L2 → L1**（导出必须 L2 先，否则将来启用排队即 L1↔L2 死锁） | `routes/export-gate.ts`、`src/index.ts`(导出 handler)、`cli/index.ts`(`runBackup`) | 接口：`openExportRun` 签名扩为「含 GLOBAL」；状态：复用 `run-registry` 的 `export` kind；测试：tests/route/export-lock.test.ts（拟建） + tests/cli/backup-lock.test.ts（拟建）（均拟建） |
+| **D2 允许导出** | `runWithMutationLock` 的 `isBlocked` **省略**：导出只受互斥约束，不受 SAFE MODE 阻断 | `routes/export-gate.ts` 的取锁调用 | 不改变 423 家族映射；测试需断言「SAFE MODE 下导出仍成功」 |
+| **D4 默认拒绝** | `dcm backup` 在 DSH 运行时**默认拒绝**；`--dry-run` 保持零锁零写 | `cli/index.ts:1350-1427` | 新增拒绝码与文案；CLI 退出码语义（拒绝 ≠ 失败，需定） |
+| **D6 `NEEDS_ATTENTION`** | 部分失败 → 复用既有迁移（`journal.ts:70` `APPLYING→NEEDS_ATTENTION`、`:71` `VALIDATING→NEEDS_ATTENTION`），**不新增状态** | `core/phase3-host.ts` 尾操作 | 状态机零扩展；`reconcile.ts:252-262` 对 terminal 只规整，不需改 |
+| **D7 暂不自动触发** | 例外：**不写 SAFE MODE**，只记 `NEEDS_ATTENTION`；留出 hook 但本轮不启用 | 同上 | 不引入「1 文件失败锁死全插件」的副作用 |
+| **D8 `failed`** | 迁移历史 `result='failed'`，**不新增 `'partial'`** | `routes/snapshots.ts:152-164` | 零类型改动（`ui/overview-view.ts:58` 的联合已含 `failed`）、零 i18n 键 |
+| **D9 独立判据** | `runExternalIntent` 用它**自己的** ext-step 判据，**不复用** restore 的 `adapter==='restore'` 判据；同批评估是否修 | `core/phase3-host.ts:634-651` | 两个判据各自单点；评估结论决定是否本批落地 |
+| **D10 永不默认收录** | self 两份**默认**不进任何包；CLI 白名单向 GUI 收敛 | `core/backup-plan.ts:166-178`、schema/self-config-paths.ts（拟建）（拟建） | `manifest.sections.self` 仍 true（余 5 项）；测试期望反转 |
+| **D12 默认拒绝越界目标** | 见 §3.2.1 的判据表 | utils/target-safety.ts（拟建）（拟建）、`adapters/file-collection.ts` | 新增拒绝码 + 文案；`restore-target-symlink.test.ts` 保持全绿（搬移等价） |
+| **D14 单独立项** | 宿主门面的 `symlink` 策略 / `openNoFollow` **不进本轮**，单独立项 | 不在本轮修改范围 | 本轮只能做到「检查后写」，TOCTOU 窗口只能缩小 |
+| **D15 同批审计、分批接入** | `pluginFiles` / `plugins` **纳入同一轮审计**，但**分批接入**：先基类 `applyItem`，再子类 | `adapters/plugin-files.ts:159-165`、`adapters/plugins.ts:115/799/1080/1137` | 第一批（基类）覆盖 7 个分区的写口；第二批补两个子类 |
+| **D17 写入** | SEC-01 进 `docs/contracts/bundle-format-v1.md`；同时修正该文 `:599` 与 `:1216` 的旧口径 | `docs/contracts/bundle-format-v1.md` | 契约可执行，防第三次漂移 |
+
+#### 3.2.1 D12 的判据表（「默认拒绝越界目标」的技术展开）
+
+| 情形 | 判定 | 依据 |
+|---|---|---|
+| 目标在 home 内，且目标自身不是链接 | **允许** | 常规写 |
+| 目标自身是 symlink（含指向 home 内） | **拒绝** | 与恢复侧 `restore.ts:366` 的 `target-symlink` 同口径；指向 home 内的链接同样拒（否则可借它绕过后续判定） |
+| 父级中间段是 junction / 目录链接，解析后仍在 home 内 | **允许** | 真实落点仍在 home 内，不构成越界（`restore.ts:338-354` 同判） |
+| 父级中间段是 junction，解析后落在 home 外 | **拒绝** | `parent-escape`，与恢复侧 `:377` 同口径 |
+| 目标不存在（`ENOENT`） | **允许**（放行，不算「无法验证」） | 首次导入新文件的必经情形；这也是 D13 的核心 |
+| `lstat`/`realpath` 返回 `EACCES` / `ENOTDIR` / 其它 errno | **拒绝**（fail-closed） | 「读不出 ≠ 不存在」，与恢复侧 `:372-373` 同口径 |
+| home 自身不存在 | **允许**，坐标用「最近存在祖先 + 剩余段」投影 | `restore.ts:362` 的 `projectedParentReal` 同法，避免新机首导被误拒 |
+| 判定后、写入前目标被替换 | **执行前复查**（同一调用内再判一次）+ 接受残余 TOCTOU 窗口 | 窗口的彻底消除依赖 D14（单独立项） |
+| 前缀匹配（纯字符串） | **不足以为据**，仅作为第一层快筛 | 任务书 §4「不得仅凭字符串前缀判断路径安全」 |
+
+### 3.3 仍有歧义的决策（不自行选定，交 §14 确认）
+
+| 决策 | 歧义 | 为什么不能自选 |
+|---|---|---|
+| **D1 + D2 组合** | D1 要求统一进锁、D2 要求允许导出。但**锁残留**时（上次进程崩溃留下的 `environment.lock` 未被结构性证明可回收），导出仍会 423 —— 与 D2 的「事故后先导出一份自救」目的冲突。是给导出加「只读旁路」（不取锁、只读快照目录），还是接受「锁残留时导不出」？ | 前者要在锁外读 home，与 D1 的语义张力很大；后者可能让 D2 名存实亡 |
+| **D4** | 「默认拒绝」是否意味着提供显式覆盖（`--force` / `--allow-running`）？ | 提供 = 用户仍可造混合态包；不提供 = 脚本化用法彻底中断 |
+| **D7** | 「暂不自动触发」是否要留可配置开关，还是连开关都不加？ | 留开关就要定默认值与 UI 暴露面；不留则将来启用要改接口 |
+| **D10** | 「永不默认收录」是否允许**显式 opt-in**（像 `pluginFiles` 那样默认不带 + 用户勾选 + 仍拒导入）？ | 允许 opt-in = 包里仍可能有该文件（死重量）；不允许 = 连迁移场景也封死 |
+| **D12** | 「默认拒绝」的「默认」是否暗示存在显式放行（如 `--allow-outside-home`）？ | 若有放行口，等于把 P0 降级为「可绕过」；若无，措辞应改为「一律拒绝」 |
+| **D9** | 「独立判据」的粒度：只判 ext step 的 `status`，还是也要读 `report`？ | `runExternalIntent` 的调用方以抛错为主，读 report 可能是死代码 |
+
+---
+
+## 4. P0 Verification Results
+
+每条给「验证结论 + 证据」与「14 字段整改要素」。**所有证据均在 `ce80ca8b` 上重新打开源码核对**；成员独立取证后我逐条复核。
+
+### 4.1 P0-A · INV-FS-008 · 导入写盘缺真实路径围栏
+
+**验证结论：成立**（原报告「一点围栏都没有」的表述需修正为「缺真实路径层」）。
+
+**证据**：`file-collection.ts:710-758` 的 `applyItem` 全程只有一次判定 `isReservedInternalRel`（`:715-718`），写盘两条路：`:727` + `:731`（`mkdir recursive` + `copyFile` + `rename`，不经 atomic primitive、无 fsync）、`:768-770`（宿主门面 `writeFile`）。对照恢复侧 `restore.ts:259/279/338-354/366/372-373/377/391`（字符串越界、blob 越界、父级 realpath 投影、目标 symlink、读不出、落点比对、动作白名单）。
+
+| 字段 | 内容 |
+|---|---|
+| **Invariant ID** | INV-FS-008 |
+| **Current Status** | `VIOLATED`（P0） |
+| **Evidence** | 代码：`adapters/file-collection.ts:710-758`（`:715-718`、`:727`、`:731`、`:736-738`、`:768-770`）；对照 `core/restore.ts:259,279,338-354,366,372-373,377,391,383-385,922`。类型：`types.ts:589`（门面只收 relPath，无法表达 symlink 策略）。测试：`restore-target-symlink.test.ts` B-1..B-4 只覆盖恢复；导入侧零用例 |
+| **Root Cause** | 判定层只在恢复侧实现一次（`createTargetSafetyChecker` + `assertPlanTargetsSafe`），**没有下沉为共用层**；导入侧只有上游的 ZIP 条目名检查（`utils/zip.ts:1183`）+ control-plane 前缀（`paths.ts:187`）两道字符串层，写口 `writeThroughFacade` 是基类共用面，被 7 个分区继承 |
+| **Trigger Conditions** | ① home 内某目录是 junction / 目录链接，且指向 home 外；② 目标文件本身是符号链接；③ 中间段目录是链接；④ 判定后、写入前目标被替换（TOCTOU）。触发者只需一个含相应条目名的导入包 + 本机存在上述链接 |
+| **Impact** | 写穿 home 改写链接目标，界面显示「导入成功」；`sessions`/`skills`/`settings`/`self` 等 7 个分区的写口全部受影响；经 `sync-engine:2027/2161`、`autosync-scheduler:1000`、`model-tools:856`、`routes/import.ts:271` 四条通路可达 |
+| **Proposed Changes** | ① 抽 utils/target-safety.ts（拟建）（拟建）承载 `createTargetSafetyChecker(homeDir)`，行为逐字等价于 `restore.ts:333-380`；② `restore.ts` 改 import（−55 行）；③ `writeThroughFacade` 与 `:731` 分支前加判定，失败返回结构化错误；④ 收口为 `writeImportFile(ctx, relPath, data)`，所有 adapter 改调（D15 第一批=基类，第二批=`pluginFiles`/`plugins`）；⑤ i18n 一条拒绝文案 |
+| **Affected Modules** | `adapters/{file-collection,skills,agent-presets,agent-instructions,sessions,self,attachments,plugin-files,plugins}.ts`、`core/restore.ts`、`utils/`（新）、i18n、`adapters/test-helpers.ts`（门面桩补 `lstat`/`realpath`） |
+| **Dependencies** | D12 判据定稿（§3.2.1）；D15 分批策略；门面桩能力（缺能力走拒绝还是跳过，须显式定）；抽函数必须先于接入（否则两份实现立刻漂移） |
+| **Regression Risks** | ① 门面桩不实现 `lstat` → 判定一律失败 → **全部导入被拒**（最可能的翻车方式）；② 把「目标不存在」当「不可解析」→ 首次导入被拒 → 功能全废；③ 大条目分支漏了 osHome/dshHome 的 `root` 选择 → `pluginData` 误判越界；④ 与 sync 2.0 交叉：若围栏只加在 v1 调用点，v2 复用 `executeRestorePlan` 会绕过（见 §6.4） |
+| **Tests** | 新增 4 用例（见 §9.1）；`restore-target-symlink.test.ts` B-1..B-4 必须保持全绿（搬移等价判据） |
+| **Failure Injection** | fake `lstat`/`realpath` 注入 `ENOENT`/`EACCES`/`ENOTDIR`/抛错四种，断言只有 `ENOENT` 放行；注入「计划后替换成 symlink」验证残余窗口 |
+| **Acceptance Criteria** | 未打补丁的 HEAD 上 4 个新用例为红、补丁后为绿；`restore-target-symlink.test.ts` 全绿；`typecheck` 0 错；判定函数单测（`realpath` 抛错→拒、`lstat ENOENT`→放行） |
+| **Rollback Plan** | 单提交，`git revert <sha>`；抽函数与接入分成两个提交，可只回退接入（回到「恢复有围栏、导入无」的现状） |
+
+### 4.2 P0-B · INV-RESTORE-007 · 部分失败被记 `COMMITTED`
+
+**验证结论：成立，且范围比原报告大**（`COMMITTED` 有 3 个生产写入点 + 1 个 harness；唯一正确判据在零调用者的死代码里）。
+
+**证据**：`restore.ts:1118-1123`（单项失败 → `report.failed` + `attention`）、`:1143`（正常返回）；`phase3-host.ts:412-440`（`runJournalTail` 不读 report/step，`:430-437` 无条件 `COMMITTED` + `validated:true`）、`:634-651`（`runExternalIntent` 自带尾操作）、`transaction-coordinator.ts:190-193`（正确判据，**零生产调用者**）。
+
+| 字段 | 内容 |
+|---|---|
+| **Invariant ID** | INV-RESTORE-007 |
+| **Current Status** | `VIOLATED`（P0） |
+| **Evidence** | 上列 5 处；另 `journal.ts:604`（`COMMITTED` 不保护）、`backup.ts:879/896/912-923`（prune 会淘汰）、`recovery-orchestrator.ts:297` + `reconcile.ts:252-262`（不报事故）；`routes/snapshots.ts:152-164`（history 无条件 `success`） |
+| **Root Cause** | 尾操作把「函数正常返回」当成「操作成功」，**判据缺失**。引擎已把失败写进 `report.failed` 与 WAL 的 `attention`，但尾操作两者都不读；而唯一实现了正确判据的 `MutationTransactionCoordinator` 是死代码（生产零引用）。**根因不是「没写判据」，是「写了但没接线」** |
+| **Trigger Conditions** | 任一恢复动作失败且被 `try/catch` 吞成 `report.failed`（如目标被同名目录占位 → `EISDIR`），其余动作成功 → 函数正常返回。**不需要崩溃**，普通部分失败即可 |
+| **Impact** | ① journal 记 `COMMITTED` → 源快照失去 prune 豁免 → 第 11 个快照落盘时被淘汰 → **失去唯一回退源**；② `/snapshots` 迁移历史写 `success`；③ `/recovery` 与 reconcile 均不报事故 → 用户零提示；④ `commit.validated:true` 在生产代码零消费者（装饰字段） |
+| **Proposed Changes** | ① 抽 `restoreStepsUnproven(j)`：`step.adapter === 'restore' && (status === 'attention' \|\| status === 'failed')`，与 `reconcile.ts:341` 同源；② `runJournalTail` 成功分支前判它 → `NEEDS_ATTENTION`（D6）；③ **不写 SAFE MODE**（D7）；④ history 用 `'failed'`（D8）；⑤ `runExternalIntent` 用**独立判据**同批评估（D9） |
+| **Affected Modules** | `core/phase3-host.ts`、`routes/snapshots.ts`；只读关联：`recovery-orchestrator`、`reconcile`、`ui/overview-view.ts` |
+| **Dependencies** | D6/D7/D8 已定；D9 判定是否同批；**不得**用「任一 attention step」做判据（导入的 warning 也记 attention）；`restore.ts` **零改动**（attention 已落 WAL） |
+| **Regression Risks** | ① 判据放宽到非 restore 域 → 带非致命告警的导入被升级成 `NEEDS_ATTENTION`（R1，最危险）；② 若走 D7 反向（写 SAFE MODE）→ 1 文件失败锁死全插件；③ 若新增 `'partial'` 枚举 → client 类型与 i18n 键缺失，硬编码守卫变红 |
+| **Tests** | `restore-failure-state.test.ts` 新增 3 例（部分失败/全成功回归/失败后再执行）；`journal.test.ts`(23) 与 `restore-wal.test.ts`(7) 不回归 |
+| **Failure Injection** | 同名目录占位制造 `EISDIR`；注入 `JournalIo.writeAll` 在 settle 后抛错（验「保持非终态」）；沿用 `phase3-prod-child.ts` 在 COMMITTED 前 SIGKILL（验 reconcile 判 `needs-attention`） |
+| **Acceptance Criteria** | `state==='NEEDS_ATTENTION'`、`commit.at===null`、`validated!==true`；全成功例仍 `COMMITTED + validated:true + scanActive()===[]`；`/snapshots` history 为 `failed`；`/recovery` 出现 incident |
+| **Rollback Plan** | 单提交 `git revert`；已写入的 `NEEDS_ATTENTION` **不会**自动变回 `COMMITTED`（有意），需在 `/recovery` 人工 resolve |
+
+### 4.3 P0-C · INV-COLLECTION-004 · CLI 白名单携带 SEC-01 禁区文件
+
+**验证结论：分叉成立；影响句被反证**（原报告「包可决定同步目标」在当前代码不成立）。
+
+**证据**：GUI `self.ts:66-74`（5 项）vs CLI `backup-plan.ts:166-178`（7 项，多 `:169`/`:170` 两份）；导入侧双重拦截 `self.ts:286-302`、`:308-313`；git 考古 `4dc88a41`（2026-11-01，只改 `self.ts` + 测试）vs `0325a074`（2026-09-13，CLI 侧未再动）。
+
+| 字段 | 内容 |
+|---|---|
+| **Invariant ID** | INV-COLLECTION-004 |
+| **Current Status** | `VIOLATED`（P0；影响降级为「机密性外带 + 备份集≠可恢复集」） |
+| **Evidence** | `adapters/self.ts:66-74,82-84,286-302,308-313`；`core/backup-plan.ts:149,166-178`；`tests/cli/backup-verify.test.ts:295,312-319`；`adapters/self.test.ts:24,36-40,44-45`；文档 `docs/contracts/bundle-format-v1.md:599,1216`、`docs/evidence/sync-channel.md:280` |
+| **Root Cause** | SEC-01（2026-11-01）只改 adapter 与它的测试，**未同步 CLI 的 `SECTION_SPECS`**；而 `SECTION_SPECS` 的注释还写着「与各 adapter 的白名单严格对齐」——注释与实现相反。契约文档仍按旧口径描述 → 漏改既没被测试发现，也没被文档纠正 |
+| **Trigger Conditions** | 执行 `dcm backup`（非 dry-run）且 home 中存在这两份文件。无需恶意输入，**默认路径即触发** |
+| **Impact** | ① 包内多出 `repoUrl` / WebDAV `username` / 旧版残留的 userinfo URL（原字节进包，不经读侧校验 `sync-config.ts:305`）；② `manifest.sections.self=true` 但 2/7 项导入必拒 → 备份集≠可恢复集；③ **攻击链不可达**（导入双重拦截 + `applyItem` 是唯一落盘口 + CLI 其余命令不写 home），故不再是「包能改同步目标」 |
+| **Proposed Changes** | ①（D10）CLI self 面收敛到 5 项；② 新建 src/schema/self-config-paths.ts（拟建）（拟建）承载白名单与禁区，`adapters/self.ts` re-export，`core/backup-plan.ts` 派生（`core` 不得 import `adapters`）；③ 加**漂移守卫**断言「CLI self 面 ∩ 禁区 = ∅ 且 = GUI 白名单」；④（D17）SEC-01 写进 `docs/contracts/bundle-format-v1.md` 并修正 `:599`/`:1216` |
+| **Affected Modules** | `adapters/self.ts`、`core/backup-plan.ts`、`schema/`（新）、`tests/cli/backup-verify.test.ts`、两份文档 |
+| **Dependencies** | D10 已定（默认不收录）；**opt-in 是否允许仍待确认**（§3.3）；层选择必须先定（否则 depcruise 红）；测试期望反转与实现必须同一提交 |
+| **Regression Risks** | ① 常量下沉放错层（`core`→`adapters` 反向依赖）→ typecheck/depcruise 红；② 顺手把 `sync-cloud-config.json` 加进白名单 → 把 s3 `endpoint/bucket/accessKeyId` 带进包（改变威胁面，须另案）；③ 反向对齐（GUI 也收）→ 违反 SEC-01 + `self.test.ts:44-45` 红 |
+| **Tests** | `backup-verify.test.ts` 期望反转 + 保留 `:295` 的 seed + 内容级断言 `!text.includes('"channel":"git"')`；漂移守卫用例；`self.test.ts` 15/15 不动 |
+| **Failure Injection** | seed 旧版残留 `https://u:p@evil.example/r.git` → 断言不进 names/不进文本；seed `EACCES` 版本 → `warnings` 不再出现该路径；人为把两侧清单改不一致 → 漂移守卫必须红 |
+| **Acceptance Criteria** | 5 个 self 文件都在时 `collectBackupEntries(home)` 的 self 前缀条目数 = **5**；漂移守卫绿；`self.test.ts` 仍 15/15；`check-doc-paths` exit 0 |
+| **Rollback Plan** | 单提交 `git revert`；旧包导入行为不变（本就两条 `Warning`），无数据迁移 |
+
+### 4.4 P0-D · INV-CONCURRENCY-003 · 导出游离在 GLOBAL 互斥之外
+
+**验证结论：成立，定级依据比原报告更硬**（同一动作在三条入口两种待遇）。
+
+**证据**：`index.ts:2815`(endpoint) / `:2874`(`openExportRun`)；`export-gate.ts:44-58`；`export-import-lock.ts:52`（模块级变量）；对照 `model-tools.ts:386-392`（`config_backup` **已在** `runWithMutationLock`，注释自述与导入/恢复/同步/定时备份互斥）、`backup-scheduler.ts:270`；恢复侧 `snapshots.ts:105`。
+
+| 字段 | 内容 |
+|---|---|
+| **Invariant ID** | INV-CONCURRENCY-003 |
+| **Current Status** | `VIOLATED`（P0；另含新增候选 S1） |
+| **Evidence** | 上列 6 处；`routes/sync-v2.ts:467`（v2 恢复同样在锁内，作反向对照）；`env-lock.ts:43,45,57,719`；`core/exporter.ts:718-733`（导出会写 vault） |
+| **Root Cause** | 「产出备份包」这一动作在 `model-tools`（有锁）、`backup-scheduler`（有锁）、`HTTP /export`（**无锁**）、CLI `runBackup`（**无锁**）四处实现，锁的接线只在两处完成。根因同 P0-B：**规则在四处各写一遍，接线漏了两处** |
+| **Trigger Conditions** | ① 恢复/导入/同步落地进行中发起 `/export`；② 两个 DSH 实例指向同一 `$DSH_HOME` 同时导出；③ 导出超时后第二次导出（锁已释放、后台仍在写）；④ `dcm backup` 对运行中的实例执行 |
+| **Impact** | 产出「ZIP 完整、manifest 自洽、内容为跨文件混合态」的包，用户当灾备；导出还在锁外 `refreshVault` 写 vault；`/export-preview` 会返回混合态计数。单文件恒完整（`atomicCopyFile`），危害在**跨文件集合** |
+| **Proposed Changes** | ①（D1）`openExportRun` 改为「先 L2 后 L1」，release 顺序 L1→L2 且幂等；②（D2）`isBlocked` 省略 → SAFE MODE 不拦；③（D4）`runBackup` 非 dry-run 包锁、DSH 运行时默认拒绝；④ `catch` 走 `writeMutationError`；⑤ `export-import-lock.ts` 只补注释 |
+| **Affected Modules** | `routes/export-gate.ts`、`src/index.ts`、`cli/index.ts`、`core/export-import-lock.ts`；间接：`export-preview`、`model-tools config_backup`、`backup-scheduler`、`sync push`、`core/exporter.ts`（vault） |
+| **Dependencies** | D1/D2/D4 已定；**锁残留与 D2 的冲突待澄清**（§3.3、§14 Q1）；锁顺序必须 L2→L1（否则将来启用排队即死锁）；不应新建第二把锁 |
+| **Regression Risks** | ①「恢复**运行中**导出」由成功变 423（恢复**失败后**锁已释放，自救动作不受影响）；② 排队方案会让客户端 30 s 超时先弃等而宿主仍在写（复现 ADV-2）→ 本轮不采用排队；③ autosync 长轮次占满 GLOBAL 期间导出恒 423；④ CLI backup 由「能跑（带风险）」变拒绝，脚本化用法中断 |
+| **Tests** | tests/route/export-lock.test.ts（拟建）（拟建）4 例；tests/cli/backup-lock.test.ts（拟建）（拟建）；源码级断言（`API.export` handler 体必须出现 `runWithMutationLock` 或经新门禁、`runBackup` 非 dry-run 分支必须出现） |
+| **Failure Injection** | 导出中 SIGKILL → 锁残留 → 只在结构性可证时回收，不可证则恒 423；`holdWarnAfterMs` 注入长持有（只告警不解锁）；极小 `ROUTE_TIMEOUT_MS` 验「锁释放后后台仍写」是否消失；`refreshVault` 抛错验走 warnings |
+| **Acceptance Criteria** | 恢复中导出 → 423/约定码且 `exports/` 无新文件；导出中恢复 → 423 且零写入；两实例同时导出只有一个成功；SAFE MODE 下导出仍成功（D2） |
+| **Rollback Plan** | 分两提交（HTTP 导出 / CLI backup），可分别 `git revert`；导出回退后回到「只进程内互斥」现状，不产生数据迁移 |
+
+### 4.5 新增 P0 候选（原审计未覆盖）
+
+| 编号 | 问题 | 证据 | 定级建议 |
+|---|---|---|---|
+| **S1** | CLI `dcm backup` 全程零锁（无 `runWithMutationLock`、无 run 登记、无 journal），而同文件 `cli-restore:1153`、`cli-reinstall:865` 都过锁 | `cli/index.ts:1350-1427`（`:1368`、`:1422-1423`） | **P0 同级**，并入 D1/D4 的实现（Phase 4） |
+| **S2'** | `restore` 侧对 SEC-01 零守卫：`grep isSelfImportBlocked\|SELF_IMPORT\|sync-config` 在 `core/restore.ts` 命中 0；快照目标按 `FILE_BASES.self` 拼路径（`backup.ts:140-166,200-249`），不看白名单 | 同左 | **P0 候选**；「旧快照是否真会写回」需真快照实测（`UNVERIFIED`）。是否补拦截由 §14 Q3 决定；若补，归 Phase 5 |
+
+---
+
+## 5. Detailed Root Cause Analysis
+
+### 5.1 四条各自的根因
+
+| P0 | 表层现象 | 直接原因 | **根本原因** |
+|---|---|---|---|
+| INV-FS-008 | 导入能写穿 home | 写口没有 lstat/realpath | 判定层只实现一次且**未下沉为共用层**；写口是基类共面，7 个分区继承同一缺口 |
+| INV-RESTORE-007 | 部分失败记成功 | 尾操作不读 report/step | 判据**写了但没接线**（正确实现在零调用者的死代码里）——不是缺能力，是缺接线 |
+| INV-COLLECTION-004 | CLI 包多两份文件 | CLI 清单停在 9 月 | 安全决定只在 adapter 层落地，**跨入口的清单/契约文档未同步**；测试与文档各自锁在旧语义 |
+| INV-CONCURRENCY-003 | 导出产出混合态包 | HTTP 导出未取 GLOBAL 锁 | 同一动作在**四处各实现一遍**，锁接线只完成两处；无「新入口必须声明互斥类别」的类型/守卫 |
+
+### 5.2 共同根因（三条，决定整改形态）
+
+1. **一份规则多份实现**：路径判定 1 份（只有恢复侧）、终态判据 2 份（一份死代码）、白名单 2 份、锁接线 4 处 2 种待遇。→ 整改必须**先单点化再接入**，否则补丁会立刻漂走。
+2. **缺省值站在宽松一侧**：`snapshotsRoot` 缺省不校验（`restore.ts:644`）、`isPathSafe` 缺省 `strict=false`、门面缺 `lstat` 能力时无约定。→ 默认值改一次胜过十条断言（D12 的「默认拒绝」正是这个方向）。
+3. **失败之后的语义没人负责**：终态、history、prune 豁免、「哪个快照被消费过」四处不联动。→ 单点判据 + 单一出口映射。
+
+### 5.3 原审计的三处表述修正（记录，不改原报告）
+
+| 原表述 | 修正 | 反证 |
+|---|---|---|
+| FS-008「一点围栏都没有」 | 应为「没有**真实路径层**；字符串层有三道」 | `zip.ts:1183`、`paths.ts:187`、`extras.ts:80-99` |
+| RESTORE-007「`phase3-host` 的 P0-23 是同形态已修版本」 | P0-23 修的是「引擎主动上报回滚」；恢复不上报，属另一分支。真正正确的判据在 `transaction-coordinator.ts:190-193`（死代码） | `grep recordRollback` 在 `restore.ts`/`route-support.ts` 零命中 |
+| COLLECTION-004「包可决定同步目标」 | 攻击链不可达；真实风险是机密性外带 + 备份集≠可恢复集 | `self.ts:286-302`、`:308-313`；CLI 其余命令不写 home |
+
+---
+
+## 6. Cross-Module Dependency Map
+
+### 6.1 八对依赖（任务书 §5 指定）
+
+| 依赖对 | 关系 | 修复时的耦合点 |
+|---|---|---|
+| 路径安全 × 恢复 | 恢复是**唯一已有完整围栏**的一侧 | 抽共用围栏时必须以恢复侧行为为基准；`restore-target-symlink.test.ts` B-1..B-4 是等价性判据 |
+| 路径安全 × 导入 | 导入是**缺口侧**，且写口是基类共面 | 围栏若只加在 `applyItem` 一处，`plugins`/`pluginFiles` 仍漏；必须收口到 `writeThroughFacade` |
+| 收集规则 × Manifest | `sections.self` 标志会被下游当「该分区可完整恢复」 | D10 落地后 `sections.self` 仍 true（余 5 项）；若下游据此判断可恢复性，需一并评估 |
+| Export × Snapshot | 导出与快照都写 `<dataDir>`，但快照写 `snapshots/`、导出写 `exports/` | 无共享互斥要求；但**导出会 `refreshVault` 写 vault**（S2），与恢复并发时 vault 镜像顺序无保护 |
+| Restore × WAL | WAL 的 `attention` 是终态判据的**唯一可信输入** | P0-B 的修复只读 WAL，不改 WAL；`restore-wal.test.ts` 7 例是护栏 |
+| Restore × Sync Apply | 两者都写 home、都持 GLOBAL（`snapshots.ts:105` / `sync.ts:1021,1426`） | 已互斥；但**恢复中的导出**不互斥（P0-D） |
+| 并发锁 × 自动同步 | autosync 整轮持 GLOBAL（`autosync-scheduler.ts:854`），跨度可数分钟 | D1 落地后，autosync 长轮次期间导出恒 423——这是 D5 的直接后果，须在文案上说明 |
+| 失败状态 × 快照生命周期 | `COMMITTED` → 不保护 → 被 prune（`journal.ts:604` → `backup.ts:879`） | **P0-B 的杀伤力全部来自这条耦合**；只修终态即可断开 |
+
+### 6.2 五个问题（任务书 §5 指定）
+
+| # | 问题 | 答案 |
+|---|---|---|
+| 1 | 修一个会不会引入另一个？ | 会，三处：① 围栏接入 → 导入失败项增多 → **更多恢复/导入进入 `NEEDS_ATTENTION`**（若 P0-B 未先修，这些失败会被记成 `COMMITTED`，后果更糟）；② D1 让导出被拒 → 用户改走 CLI `dcm backup` → 若 S1 未修，**混合态包从 HTTP 转移到 CLI**；③ D10 收窄 self → 若旧快照拦截（S2'）不补，恢复旧快照仍写回 |
+| 2 | 是否有多模块重复实现同一安全规则？ | 是，4 组：路径判定（恢复独有）、终态判据（2 份，1 份死代码）、self 白名单（2 份）、锁接线（4 处 2 种） |
+| 3 | 是否对同一状态有不同解释？ | 是：`COMMITTED` 在 journal 层=成功、在 prune 层=已消费、在 history 层=success、在 CLI 出口=exit code；`attention` 在 restore 域=真实失败、在 import 域=非致命告警 |
+| 4 | 是否还有未被发现的 P0？ | 有 2 条候选（S1、S2'，§4.5）；另 1 条**否定**结论（sync 2.0 未引入裸写，§6.4） |
+| 5 | 哪些修改必须共享同一底层机制？ | 5 条，见 §6.3 |
+
+### 6.3 必须共享的五个底层机制
+
+1. **目标侧围栏**（utils/target-safety.ts（拟建） 拟建）：恢复 + 导入 + 未来 v2 rollback 共面。
+2. **终态判据谓词**（`restoreStepsUnproven`）：尾操作 + reconcile + Coordinator 三处同源。
+3. **self 白名单与禁区常量**（schema/self-config-paths.ts（拟建） 拟建）：adapter + CLI + 未来的 restore 守卫。
+4. **GLOBAL 锁入口**（`withMutationGate` / `runWithMutationLock`）：导出、导入、恢复、同步、备份、CLI 全部经此，不新建第二把。
+5. **错误码映射**（`writeMutationError` + `lockSkipToken`）：423 家族单一出口。
+
+### 6.4 Sync 2.0 交叉分析（含一条否定性结论）
+
+**实测**（不是推测）：
+
+| 检查项 | 结果 | 证据 |
+|---|---|---|
+| v2 恢复是否复用带围栏的执行器？ | **是** | `sync/v2/engine/host-restore.ts:30` import `executeRestorePlan` / `makeRestoreExecutor`（`routes/route-support.ts`） |
+| v2 恢复是否在 GLOBAL 锁内？ | **是** | 文件头注释指向 `routes/sync-v2.ts:467` 的 `withMutationGate('sync-v2-restore', …)`；v2 层只做直通，不 double-acquire |
+| v2 是否新增了无围栏的生产写盘？ | **否** | 唯一的裸 `writeFile` 在 `host-restore.ts:168-172` 的 `writeHomeFileForTest`，注释明写「仅测试用，不参与生产」 |
+| v2 的 rollback 是否复查路径？ | **否** | `host-restore.ts:86` 经 `options.fs.writeFile` 回写旧字节，无写前复查 → 与 INV-FS-009 同类（TOCTOU），非新洞 |
+
+**结论与落点约束**：sync 2.0 没有引入新的 P0，**但**它证明了一件事——围栏与锁必须落在**共享面**（`executeRestorePlan` / `makeRestoreExecutor` / `writeThroughFacade` / `withMutationGate`）。若 Phase 1 把围栏加在 v1 的 `applyItem` 调用点而漏掉写口，或 Phase 4 只给 HTTP 导出加锁，**v2 及后续新入口会各自再漏一次**。这直接决定了 §7 的四条方案都必须是「单点化 + 守卫」，而不是就地补丁。
+
+### 6.5 修复顺序的相互触发（必须按序）
+
+```
+P0-B（终态）──必须先于──> P0-A（围栏接入）
+   理由：围栏会让更多项失败；若失败仍被记 COMMITTED，
+         「修好路径安全」反而让「源快照被淘汰」更容易发生。
+
+P0-D（导出入锁）──必须先于──> S1（CLI backup 入锁）
+   理由：D1 让 HTTP 导出被拒后，用户会改用 CLI；
+         若 S1 未修，混合态包转移到 CLI，问题只是搬家。
+
+P0-C（self 收窄）──必须与──> S2'（旧快照守卫）同批评估
+   理由：只收窄导出不补恢复侧，等于「新包干净、旧快照仍写回」。
+```
+
+> **与任务书默认阶段序的差异**：任务书列 Phase 1 = 文件系统安全、Phase 2 = 恢复状态。按上面的触发关系，**恢复状态应在前**。§8.2 给出裁决与理由。
+
+---
+
+## 7. Proposed Architecture Changes
+
+### 7.1 四条方案（对应四条 P0）
+
+| 方案 | 内容 | 收掉 | 落地方式 |
+|---|---|---|---|
+| **R1 目标侧围栏单点化** | 抽 utils/target-safety.ts（拟建）（拟建），`createTargetSafetyChecker(homeDir)` 行为逐字等价于 `restore.ts:333-380`；`restore` 与 `import` 共用；写口收口为 `writeImportFile(ctx, relPath, data)` | FS-008 | 两个提交：抽函数（零行为变化）→ 接入（行为变化） |
+| **R2 终态判据单点化** | 抽 `restoreStepsUnproven(j)`；`runJournalTail` 成功分支前判 → `NEEDS_ATTENTION`；谓词与 `reconcile.ts:341`、`transaction-coordinator.ts:190-193` 同源；`runExternalIntent` 用独立判据（D9） | RESTORE-007 | 一个提交（+12~18 行，`restore.ts` 零改动） |
+| **R3 白名单常量下沉 + 漂移守卫** | schema/self-config-paths.ts（拟建）（拟建）承载白名单/禁区/`isSelfImportBlocked`；`adapters/self.ts` re-export；`core/backup-plan.ts` 派生 | COLLECTION-004 | 两提交：常量下沉（零行为）→ CLI 收敛 + 测试反转 + 文档（D17） |
+| **R4 导出复用 GLOBAL 锁** | `openExportRun` 改「先 L2 后 L1」，release L1→L2 幂等；`runBackup` 包锁 + DSH 运行时默认拒绝（D4）；`catch` 走 `writeMutationError` | CONCURRENCY-003、S1 | 两提交：HTTP 导出 → CLI backup |
+
+### 7.2 统一操作入口与锁管理方案（D1 的技术展开）
+
+**入口归一**：所有会「写 home」或「产出包」的操作必须经 `withMutationGate` / `runWithMutationLock`（现有实现，不新建）：
+
+| 操作 | 现状 | 目标 |
+|---|---|---|
+| Import execute | ✅ gate | 不变 |
+| Restore（GUI/CLI/model） | ✅ GLOBAL | 不变 |
+| Restore（救援台 `dcm web`） | ✅ `checkWriteGates` | 不变（但**无 journal**，见 §13） |
+| Sync push / apply / autosync | ✅ gate | 不变 |
+| Sync v2 restore | ✅ `withMutationGate('sync-v2-restore')` | 不变 |
+| Backup scheduler | ✅ GLOBAL | 不变 |
+| **HTTP /export** | ❌ 只进程内 | **R4：加 GLOBAL（L2→L1）** |
+| **CLI `dcm backup`** | ❌ 无锁 | **R4：加 GLOBAL；DSH 运行时默认拒绝（D4）** |
+| Export-preview | ❌ | 保持只读、不取 GLOBAL（见下「粒度」） |
+
+**锁粒度三分类**（任务书要求不得假设全部串行）：
+
+| 类别 | 操作 | 判定 |
+|---|---|---|
+| **允许并行** | `GET /snapshots`、`GET /backup-files`、`/analyze`、`/plan`、`/export-preview`、`dcm verify`、`/sync/pull` 预览 | 只读或零写入；**但**「导出预览在恢复中会看到混合态计数」是已知代价（S4），不改 |
+| **需要互斥** | 产出包（export / dcm backup / model backup / scheduler backup）、写 home（import execute / restore / sync apply / plugin 装删） | 都经 GLOBAL 锁；导出另需 L1 |
+| **必须拒绝** | 同一目标双写（GLOBAL 已保证）、未解锁容器进入写流程（已有三闸）、**越界目标**（D12，Phase 1 落地）、DSH 运行时执行 `dcm backup`（D4，默认拒绝） | 拒绝要带机器码，不许静默降级 |
+
+**锁的生命周期**（复用 `env-lock`，零新机制）：
+
+```
+IDLE
+ └(请求)→ ACQUIRING_L2(GLOBAL, 跨进程文件锁)
+      ├ 他人持锁 → REJECTED(423 mutation-locked；L1 未取，零副作用)
+      └ 成功 → ACQUIRING_L1(export/import 进程内锁，仅导出需要)
+            ├ 被导入占用 → RELEASE_L2 → REJECTED(409 export-import-busy)
+            └ 成功 → REGISTERED(run-registry) → 临界区（收集→打包→rename→vault）
+                  ├ 成功/抛错 → TERMINAL → RELEASE_L1 → RELEASE_L2
+                  └ 超时 → TERMINAL(failed) → settleThenRemove → RELEASE_L1 → RELEASE_L2
+崩溃：进程死 → environment.lock 残留 → 下次启动只在结构性可证时回收
+      ├ 可证 → 回收 → IDLE
+      └ 不可证 → 恒 423，需显式 recovery / --recover-stale-lock
+```
+
+**为什么必须 L2 先**：Import 现有顺序是 L2（gate）→ L1（`import.ts:231`）。导出若 L1 先，在将来启用 `acquireTimeoutMs > 0` 时构成 L1↔L2 死锁。当前 `DEFAULT_ACQUIRE_TIMEOUT_MS = 0` 让死锁不可达，是**时序巧合，不是设计**。
+
+### 7.3 为什么不做的事（明确排除）
+
+| 排除项 | 理由 |
+|---|---|
+| 新建第二把「导出锁」 | 同一动作已在两处用 GLOBAL，新建即第四套语义 |
+| 读写锁 / 共享读锁 | `env-lock` 是单文件独占所有权（`open('wx')`），跨进程共享读锁要重做协议（读者槽位/心跳/死读者回收），且与「只认结构性可证回收」冲突 |
+| 排队方案 | 要 `acquireTimeoutMs>0` + run-registry `queued` 态 + 客户端长轮询，并放大 ADV-2（超时后仍在写）。D1 只要求「统一进入」，未要求「排队」 |
+| 用 `commit.validated` 做判据 | 该字段生产零消费者（`reconcile.ts:132` 只读 `commit.at`）；实质杠杆是 `state` |
+| 用「任一 attention step」做判据 | 导入的 `warning` 也记 attention（`analyzer.ts:949-957`），会误伤 |
+
+---
+
+## 8. Phased Remediation Roadmap
+
+### 8.1 阶段划分
+
+| 阶段 | 内容 | 出口条件 | 涉及模块 | 测试 |
+|---|---|---|---|---|
+| **Phase 0** | 基线确认与风险复核 | 基线、P0 漂移、在飞工作全部查清（**本轮已完成**，见 §2） | 无代码 | `git log` / `git status` / 逐文件 commit 计数 |
+| **Phase 1** | 文件系统安全（INV-FS-008 + D12） | 判定函数单测 + 4 个导入用例 + 恢复 B-1..B-4 全绿 | `utils/`（新）、`core/restore.ts`、`adapters/file-collection.ts`、`adapters/test-helpers.ts`、i18n | `restore-target-symlink.test.ts`、新增导入围栏用例 |
+| **Phase 2** | 恢复状态与失败处理（INV-RESTORE-007 + D6/D7/D8/D9） | 部分失败 → `NEEDS_ATTENTION`；history `failed`；全成功回归不变 | `core/phase3-host.ts`、`routes/snapshots.ts` | `restore-failure-state.test.ts`、`journal.test.ts`、`restore-wal.test.ts` |
+| **Phase 3** | 收集规则一致性（INV-COLLECTION-004 + D10/D15/D17） | CLI self 面 = 5 项 + 漂移守卫绿 + 契约文档更新 | `schema/`（新）、`adapters/self.ts`、`core/backup-plan.ts`、contracts/evidence 两份 | `tests/cli/backup-verify.test.ts`、`self.test.ts`、漂移守卫 |
+| **Phase 4** | 并发控制（INV-CONCURRENCY-003 + D1/D2/D4 + S1） | 导出入 GLOBAL、CLI backup 入锁且默认拒绝、SAFE MODE 下导出仍成功 | `routes/export-gate.ts`、`src/index.ts`、`cli/index.ts`、`core/export-import-lock.ts` | 新增 2 个测试文件 + 源码级断言 |
+| **Phase 5** | 跨模块回归验证 | 四阶段合并后全量回归 + sync 2.0 交叉验证 + D15 第二批接入 | 全仓（只读验证为主） | `npm run typecheck`、`npm run check:all`、相关测试集、`depcruise` |
+
+### 8.2 与任务书默认顺序的差异（及理由）
+
+任务书建议 Phase 1 = 文件系统、Phase 2 = 恢复。但 §6.5 的触发关系显示：**围栏接入会让更多项失败**，若失败仍被记 `COMMITTED`，「修好路径安全」会把「源快照被淘汰」的概率推高。
+
+**裁决**：按任务书顺序（FS 先），但把 P0-B 提前为**硬前置**——两阶段在同一次合入里交错，或用 feature flag 先合 P0-B 再开围栏。具体做法：
+
+- **不交换阶段编号**（保留任务书语义，便于对照）；
+- **交换合入顺序**：Phase 1 的「抽函数」先合（零行为），随后 Phase 2 完整合入，最后才开 Phase 1 的「接入」（行为变化）。
+- 代价：Phase 1 被拆成两半，时间线略长；收益：不会出现「修了安全、丢了回退源」的中间窗口。
+
+**其余顺序不需要调整**：Phase 3（收集）与 Phase 4（并发）互不依赖，可按人力并行；Phase 5 必须最后。
+
+### 8.3 每阶段复杂度与风险
+
+| 阶段 | 改动量（估） | 风险 | 可独立回滚 |
+|---|---|---|---|
+| Phase 1 | +190/−55 行（含新文件 110 行） | **最高**（7 个分区写口 + 门面桩） | 是（两个提交分开） |
+| Phase 2 | +12~18 行 + 测试 60~80 行 | 中（判据写错会误伤导入） | 是 |
+| Phase 3 | +45 行新文件 + 语义改动 <40 行 | 低（选错层会红，但红得早） | 是 |
+| Phase 4 | +60/−14 行 + 测试 150 行 | 中高（改变并发行为，用户可感知 423） | 是 |
+
+---
+
+## 9. Testing and Failure Injection Plan
+
+### 9.1 七类测试 × 四条 P0
+
+| 测试类型 | FS-008 | RESTORE-007 | COLLECTION-004 | CONCURRENCY-003 |
+|---|---|---|---|---|
+| 正常路径 | 常规导入写 home 内普通文件 → 成功 | 全成功 → `COMMITTED` + `validated` | 5 个 self 文件都在 → 条目数 5 | 空闲时导出 → 成功 |
+| 异常路径 | 目标为 symlink / 父级 junction 越界 → 拒绝 | 1 项失败 → `NEEDS_ATTENTION` | `EACCES` 的 self 文件 → 不再进 warnings | 恢复中导出 → 423 且零新文件 |
+| 边界条件 | 目标 `ENOENT`（首次导入）→ **允许**；`EACCES` → 拒绝 | 0 项 / 全部失败 两界 | 空 home → 0 条且不报错 | 空导出目录 / 已存在同名产物（加 -1） |
+| 并发测试 | 计划后执行前替换成 symlink | 失败后立即再执行 → `step-attention` 拒绝 | 两侧清单人为改不一致 → 漂移守卫红 | 两实例同时导出；导出超时后二次导出 |
+| 崩溃恢复 | 写入中途 SIGKILL → 目标要么旧完整要么新完整 | COMMITTED 前 SIGKILL → reconcile 判 `needs-attention` | 不适用 | 导出中 SIGKILL → 锁残留 → 只有结构性可证才回收 |
+| 跨平台 | Windows junction / 8.3 短名 / UNC；macOS `/var→/private/var` | 不适用 | 不适用（路径逻辑无平台分支） | 不适用 |
+| 回归 | `restore-target-symlink.test.ts` B-1..B-4 | `journal`(23) + `restore-wal`(7) | `self.test.ts`(15) | `export-import-lock.test.ts` |
+
+### 9.2 任务书指定的十个故障场景
+
+| # | 场景 | 覆盖方式 | 状态 |
+|---|---|---|---|
+| 1 | Symlink 在路径验证后被替换 | 导入侧：判定 → 注入替换 → 写入前复查；残余窗口标注为 D14 未解 | 可测（残余窗口需真环境） |
+| 2 | 导入目标突然变成越界路径 | 计划期/执行期两次判定 + fake fs 返回不同结果 | 可测 |
+| 3 | 恢复过程中某个文件写入失败 | 同名目录占位 → `EISDIR` | 可测（`restore-failure-state` 夹具） |
+| 4 | WAL 写入成功但实际文件写入失败 | 注入 `JournalIo` 成功 + 动作抛错 → 验 step 落 `attention` | 可测 |
+| 5 | 进程在恢复中途被强制终止 | `phase3-prod-child.ts` SIGKILL | 需子进程（现有 harness，可跑但本轮不跑） |
+| 6 | GUI 与 CLI 收集同一目录产生不同结果 | 机械差集 + 漂移守卫 | 可测（不需真 ZIP） |
+| 7 | Export 与 Restore 同时操作 | 路由级并发用例 | 可测 |
+| 8 | Sync Apply 与 Restore 同时操作 | GLOBAL 已互斥 → 断言第二个 423 | 可测 |
+| 9 | 锁持有进程异常退出 | 保留 `environment.lock` + 停 heartbeat | 可测（需临时 dataDir） |
+| 10 | 快照清理期间仍有恢复操作引用快照 | 造 `NEEDS_ATTENTION` journal + 满 11 个快照 → 断言源快照**不被**淘汰 | Phase 2 后转为可测（P0-B 修复前它是**必现失败**） |
+
+### 9.3 本轮未验证（`UNVERIFIED`，不得视为通过）
+
+| 项 | 原因 |
+|---|---|
+| 宿主 `fs.writeFile` 是否自带 realpath | 实现不在本仓（D14 立项范围） |
+| TOCTOU 窗口的实际可利用性 | 需真实 junction 环境实测；本轮只做静态构造 |
+| `backup-verify.test.ts` / `restore-failure-state.test.ts` 现状是否绿 | 写临时目录/真 ZIP，按副作用纪律未跑 |
+| 旧快照经 `restore` 写回那两份的实际行为 | `restore.ts` 零命中是事实，「是否会写」需真快照实测 |
+| `/export-preview` 在恢复中的 UI 呈现 | 未读 `src/client/export/**` |
+| autosync 单轮实际时长与「导出被拒」的可感知频率 | 无实测数据 |
+| 场景 5（SIGKILL）与场景 9（锁残留）的实际行为 | 需起子进程/伪造锁，本轮只做静态描述 |
+
+---
+
+## 10. Acceptance Criteria
+
+### 10.1 全局门（四阶段合并后）
+
+1. `npm run typecheck` → exit 0。
+2. `npm run check:all` → 0 违规（含 `check-doc-paths` / `check-doc-versions` / `check-agents-budget` / depcruise）。
+3. `npx depcruise src --config .dependency-cruiser.cjs --ignore-known` → `✔ no dependency violations found`。
+4. 四条 P0 的专项验收全绿。
+5. **反向验证**：每条新增测试在未打补丁的基线上必须是红的。
+
+### 10.2 逐条
+
+| P0 | 判定 | 期望 |
+|---|---|---|
+| FS-008 | `node --test src/core/restore-target-symlink.test.ts` | B-1..B-4 全绿（搬移等价） |
+| | 新增导入用例 4 条 | 基线红 → 补丁后绿 |
+| | 判定函数单测 | `realpath` 抛错→拒；`lstat ENOENT`→放行；`EACCES`→拒 |
+| RESTORE-007 | `node --test src/core/restore-failure-state.test.ts` | 部分失败 → `state==='NEEDS_ATTENTION'`、`commit.at===null`、`validated!==true`；全成功仍 `COMMITTED + validated:true + scanActive()===[]` |
+| | `journal`(23) + `restore-wal`(7) | 全绿 |
+| | 手工 | `/snapshots` history=`failed`；`/recovery` 出现 incident |
+| COLLECTION-004 | 机械判定 | self 前缀条目数 = 5 |
+| | `node --test src/adapters/self.test.ts` | 15/15 不变 |
+| | 漂移守卫 | 绿；人为改一侧必红 |
+| CONCURRENCY-003 | `node --test tests/route/export-lock.test.ts` | 恢复中导出 423；导出中恢复 423；不允许双方都成功 |
+| | 源码级断言 | `API.export` handler 体含 `runWithMutationLock` 或经新门禁；`runBackup` 非 dry-run 分支含 `runWithMutationLock` |
+| | SAFE MODE 下导出（D2） | 成功（只互斥、不阻断） |
+
+---
+
+## 11. Compatibility and Migration Risks
+
+| 面 | 变化 | 兼容性判断 | 需要的迁移动作 |
+|---|---|---|---|
+| 包格式 | CLI 包少 2 个 self 条目 | **向后兼容**：旧包导入仍是两条 `Warning`（`self.ts:286-301`）；新包可被旧版本读（少文件不是错误） | 无；`CHANGELOG` 写一条 |
+| journal 状态 | 新增使用 `NEEDS_ATTENTION`（状态本身已存在） | **无 schema 变化** | 无；既有 `COMMITTED` 记录不重判 |
+| 迁移历史 | 部分失败从 `success` 变 `failed` | 字段值域不变（`ui/overview-view.ts:58` 已含 `failed`） | 无 |
+| CLI 契约 | `dcm backup` 在 DSH 运行时**默认拒绝**（D4） | **破坏性**（脚本化用法） | `CHANGELOG` + 帮助文案；若 §14 Q2 允许 `--force`，则提供显式覆盖 |
+| HTTP 并发响应 | import 占锁时 export 的 `409 export-import-busy` 可能变 `423 mutation-locked` | 客户端 `http.ts:128-146` 保留 status/code 并能显示 423 | 若保留 409 需取锁前只读探测（§14 Q1 相关） |
+| client 类型 | 无新增枚举 | **零变化** | 无 |
+| sync 2.0 | 无直接改动；但围栏/锁落点必须共享 | 若落点错，v2 会绕过（§6.4） | Phase 5 交叉验证 |
+| 依赖 | 无新增运行时依赖 | — | 无 |
+| 版本号 | 四条都属修复 + 一处契约口径修正 | 按 SemVer 判 **PATCH**（`docs/contributing/versioning.md`）；`0.1.z` 只放修复 | 版本四处同步（`package.json` / `PLUGIN_VERSION` / lock / 兼容矩阵声明行） |
+
+---
+
+## 12. Rollback Strategy
+
+| 层 | 策略 |
+|---|---|
+| 代码 | 每阶段**按提交粒度**独立可回退：Phase 1 两提交（抽函数 / 接入）、Phase 2 一提交、Phase 3 两提交（下沉 / 收敛+文档）、Phase 4 两提交（HTTP / CLI）。全部用 `git revert <sha>`，禁 `reset --hard` / `checkout --` / 批量格式化 |
+| 数据 | 四阶段**都不涉及 schema 迁移**（D6 用既有状态、D8 用既有枚举）→ 无数据回滚需求 |
+| 不可回滚面 | ① Phase 2 落地后新产生的 `NEEDS_ATTENTION`：回退代码**不会**把它们变回 `COMMITTED`（有意），需 `/recovery` 人工 resolve。② Phase 4 落地后若已产生 423 行为，回退即恢复旧并发语义，无残留。③ Phase 3 已生成的新包不受回退影响（少 2 条目仍可读） |
+| 他人工作 | **绝不** `git add -A`、绝不 add 他人文件、绝不 stash / 切分支 / 清理工作区。当前工作区干净；Sync 2.0 的 122 个文件在 src/sync/v2，本轮零触碰 |
+| 基线回退点 | `refs/agent-checkpoints/20261204-235732-ckpt`（`57276642` 时的状态）。**注意**：它不覆盖之后的 6 笔提交，只作审计起点回溯用，不得用于覆盖他人提交 |
+
+---
+
+## 13. Deferred Work
+
+不进本轮，但必须留档（避免「修了 P0 就以为干净了」）。
+
+| # | 内容 | 理由 | 建议形式 |
+|---|---|---|---|
+| **W1** | **D14 宿主门面改造**：`FileSystemFacade` 增加 `symlink` 策略或 `openNoFollow` | 跨仓（DSH 宿主），本轮无法改；不做则插件层永远是「检查后写」，TOCTOU 只能缩窗 | **单独立项**（任务书要求） |
+| **W2** | **S2' 旧快照 SEC-01 守卫**：`restore` 对这两份零拦截，0.3.0 前快照可写回 | 与「恢复就该还原当时状态」语义冲突，需产品裁决（§14 Q3） | 裁决后单独立项（归恢复域） |
+| **W3** | 救援台恢复不建 journal（`cli/actions.ts:1077-1085`） | 无 WAL/无终态/无 prune 豁免语义；属恢复域补强，非本轮 P0 | 单独立项 |
+| **W4** | S6 两条小写入在 GLOBAL 之外：`backup-schedule` PUT（`routes/backup.ts:216`）、`sync/pull` 的 `writeSyncConfig`（`routes/sync.ts:582`） | 只写 `sync/` 下小文件，P2 | Phase 4 顺带或单独小 PR |
+| **W5** | `sync-cloud-config.json` 两侧都不收（s3/gist 非密配置） | 产品决定；与本案解耦 | 需求方评估 |
+| **W6** | 227 条循环依赖（`depcruise` 无 `--ignore-known` 时 exit 227） | 存量债务，非 P0；但 `core-layer` 规则因此不能真正保证 core 不反向依赖 | 单独立项（按域分解） |
+| **W7** | 未接线实现：`safeExtractHardened`（生产零调用）、`writeHostFile`（零调用，含「6×60ms 退避」注释但从未生效） | 删除或接线都需评估；留着会让人误以为保护已生效 | 清理项 |
+| **W8** | 导入侧 `containsSecrets` 恒 false（`cli/index.ts:1411`、`cli/actions.ts:1161`）即便收 `dsh-ssh.json` | 属包格式域，与本轮四条正交 | 单独立项 |
+
+---
+
+## 14. Open Questions
+
+按「不定就没法动手」排序。**本轮不自行选定**。
+
+| # | 问题 | 选项 | 卡住 |
+|---|---|---|---|
+| **Q1** | D1（统一进入）+ D2（允许导出）在**锁残留**时冲突：`environment.lock` 未被结构性证明可回收时导出仍 423，与「事故后先导出自救」矛盾。是否给导出加只读旁路？ | **A 不加**（接受锁残留时导不出，靠 `--recover-stale-lock` 先恢复）／**B 加只读旁路**（锁外读 home 产包，与 D1 语义张力大）／**C 延长导出取锁的等待上限**（引入排队风险） | Phase 4 |
+| **Q2** | D4「默认拒绝」是否给显式覆盖（`--force` / `--allow-running`）？ | **给**：脚本化可用，但仍能造混合态包／**不给**：最安全，脚本中断 | Phase 4 |
+| **Q3** | S2' 旧快照 SEC-01 是否补拦截？ | **补**：关掉最后一条入口，但与「恢复还原当时状态」冲突／**不补**：只封了导入与新包 | W2 / Phase 5 |
+| **Q4** | D10「永不默认收录」是否允许**显式 opt-in**（默认不带 + 用户勾选 + 导入仍拒）？ | **允许**：保留迁移路径，但包内可能有该文件／**不允许**：彻底封死，迁移需手配 | Phase 3 |
+| **Q5** | D12「默认拒绝」的「默认」是否蕴含显式放行口（如 `--allow-outside-home`）？ | **无放行口**（措辞应改「一律拒绝」）／**有放行口**（等于把 P0 降级为可绕过） | Phase 1 |
+| **Q6** | D7「暂不自动触发」是否留可配置开关？ | **留**（要定默认值 + 暴露面）／**不留**（将来启用要改接口） | Phase 2（不阻塞） |
+| **Q7** | D9「独立判据」的粒度：只判 ext step 的 `status`，还是也读 `report`？ | 前者简单；后者可能是死代码（调用方以抛错为主） | Phase 2（同批评估） |
+| **Q8** | D8 用 `'failed'` 会让「部分失败」与「完全失败」在 history 里不可区分，是否接受？ | **接受**（零类型改动）／**不接受** → 需新增 `'partial'` 并改 client 类型 + 词典（触发 i18n 守卫） | Phase 2 |
+| **Q9** | D2 的「允许」是否包含 `/export-preview`？（当前预览不进 GLOBAL，恢复中会返回混合态计数） | **包含**（一致性最好，但事故期连预览都做不了）／**不包含**（现状） | Phase 4 |
+| **Q10** | D15 第二批（`pluginFiles` / `plugins`）是否与第一批**同一版本**发布？ | **同版本**（一次收干净）／**下版本**（改面更大，先看第一批回归） | Phase 5 |
+| **Q11** | 是否需要把本文件 §5.3 的三处表述修正回写到 `architecture-invariants-audit.md`？（本轮禁止重写原报告） | **回写**（读者只看报告会被误导）／**不回写**（保留快照原貌，靠本文件交叉引用） | 不计入阶段 |
+
+---
+
+**边界声明**：本文件基于 `ce80ca8b` 的当前真实代码；四条 P0 的代码前提在 `5f56393a` 与 `ce80ca8b` 之间零漂移（13 个相关文件 0 次提交）。全文无推测性结论标注为事实；`UNVERIFIED` 项集中在 §9.3。本轮未修改任何生产代码、测试、类型、Schema、配置，未改或清理 Git 工作区，未切换分支，未覆盖他人文档；旧版计划保留在 git 历史 `ce80ca8b`。
 
