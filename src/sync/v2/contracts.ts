@@ -312,7 +312,17 @@ export interface SyncTask {
   createdAt: string;
   updatedAt: string;
   phase?: SyncPhase;
-  progress?: { done: number; total: number };
+  /**
+   * 逐对象进度。
+   *
+   * `done` 含**跳过的 in-sync 对象**（否则进度永远到不了 `total`）；`sectionId` 是这次事件属于
+   * 哪个分区 —— 一条任务通常只跑一个分区，但队列允许将来把多个分区并进一条任务，
+   * 而分区粒度的 `done/total` 各自从 0 起算，界面靠它区分「哪个分区的 3/10」，
+   * 不靠它就会把两个分区的计数混成一条回跳的进度条。
+   *
+   * 可选：老记录（v2 首次落盘时无此字段）回放后仍是「整任务」语义，不得当成未知分区。
+   */
+  progress?: { done: number; total: number; sectionId?: SectionId };
   /**
    * 执行日志（滚动窗口，≤ 100 行）。
    *

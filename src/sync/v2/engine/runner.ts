@@ -203,7 +203,9 @@ export async function runPending(
     };
 
     const detach = options.attachProgress?.(task, (event) => {
-      progress = { done: event.done, total: event.total };
+      // `sectionId` 必须一起写回：分区粒度的 `done/total` 各自从 0 起算，丢了分区身份，
+      // 界面只能把多个分区的计数当成一条进度条（会回跳），也画不出分区 badge。
+      progress = { done: event.done, total: event.total, sectionId: event.sectionId };
       if (event.line !== undefined) pendingLines.push(event.line);
       // 到量就 flush 一次（不在这里 await：回调是同步签名；下一次 await 点会把它排空）。
       if (pendingLines.length >= PROGRESS_FLUSH_LINES) void flush();
