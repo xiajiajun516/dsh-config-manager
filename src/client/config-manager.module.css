@@ -4723,6 +4723,32 @@ body {
   margin-top: 2px;
 }
 
+/* 冲突三方对比（2026-12-05 恢复）：只补信息，不改选择方式。
+   容器用 .diffScroll（已有边框 / 圆角 / 限高），这里只管每一侧的排版。 */
+.conflictPreviewRow {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+}
+
+.conflictPreviewRow + .conflictPreviewRow {
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.conflictPreviewLabel {
+  font-size: 12px;
+  color: var(--cm-text-2);
+}
+
+.conflictPreviewText {
+  margin: 0;
+  font: 400 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 120px;
+  overflow: auto;
+}
+
 /* 冲突列表 */
 .conflictList {
   display: flex;
