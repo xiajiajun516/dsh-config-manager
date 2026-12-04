@@ -64,6 +64,20 @@ test('classifyError: kind 能识别 integrity / unsupported', () => {
   assert.equal(classifyError({ kind: 'unsupported', message: 'no conditional write' }).class, 'unsupported');
 });
 
+test('classifyError: 传输层 kind（network / server）判 transient，不靠 message 字样', () => {
+  // SyncTransportError 的 kind 是 network / timeout / server；message 里可能没有任何错误码字样。
+  const net = classifyError({ kind: 'network', message: 'connection lost' });
+  assert.equal(net.class, 'transient');
+  assert.equal(net.retryable, true);
+
+  const server = classifyError({ kind: 'server', message: 'upstream hiccup' });
+  assert.equal(server.class, 'transient');
+  assert.equal(server.retryable, true);
+
+  // 对照：同为「认不出的 kind」，没有传输层语义时仍落 permanent。
+  assert.equal(classifyError({ kind: 'weird', message: 'boom' }).class, 'permanent');
+});
+
 test('classifyError: 404 与完全未知的错误都落 permanent（未知不重试）', () => {
   const missing = classifyError({ status: 404, message: 'gone' });
   assert.equal(missing.class, 'permanent');

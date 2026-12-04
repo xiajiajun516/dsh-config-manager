@@ -152,6 +152,12 @@ export function classifyError(error: unknown): ClassifiedFailure {
   if (includesAny(kindText, AUTH_HINTS)) {
     return makeFailure('auth', kind || 'auth', message || 'invalid credentials');
   }
+  // 先按传输层分类字段判定。`SyncTransportError` 的 kind 是 network / timeout / server，
+  // 这些字符串本身不含 ECONNRESET 之类字样，靠下面的 hints 兜不住，会被误判成 permanent
+  // （任务永不重试、连 dead 都到不了）。kind 判定优先于文案匹配。
+  if (kindText === 'network' || kindText === 'timeout' || kindText === 'server') {
+    return makeFailure('transient', kind, message || 'network temporarily unavailable');
+  }
   if (includesAny(kindText, TRANSIENT_CODE_HINTS) || includesAny(messageText, TRANSIENT_CODE_HINTS)) {
     return makeFailure('transient', kind || 'transient', message || 'network temporarily unavailable');
   }
