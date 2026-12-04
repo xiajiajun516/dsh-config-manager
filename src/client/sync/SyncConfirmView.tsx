@@ -404,16 +404,16 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
                                       {conflictPreviewSections(it.conflict ?? {}).map((side) => (
                                         <div key={side.side} className={css.conflictPreviewRow}>
                                           <span className={css.conflictPreviewLabel}>
-                                            {side.side === 'local' ? api.t('syncflow.conflictLocal')
-                                              : side.side === 'remote' ? api.t('syncflow.conflictRemote')
-                                                : api.t('syncflow.conflictAncestor')}
+                                            {side.side === 'local' ? t('syncflow.conflictLocal')
+                                              : side.side === 'remote' ? t('syncflow.conflictRemote')
+                                                : t('syncflow.conflictAncestor')}
                                           </span>
                                           <pre className={css.conflictPreviewText}>{side.text === '' ? '—' : redact(side.text)}</pre>
                                         </div>
                                       ))}
                                       {it.conflict?.diff !== undefined && it.conflict.diff.trim() !== '' ? (
                                         <div className={css.conflictPreviewRow}>
-                                          <span className={css.conflictPreviewLabel}>{api.t('syncflow.conflictDiff')}</span>
+                                          <span className={css.conflictPreviewLabel}>{t('syncflow.conflictDiff')}</span>
                                           <pre className={css.conflictPreviewText}>{redact(it.conflict.diff)}</pre>
                                         </div>
                                       ) : null}
