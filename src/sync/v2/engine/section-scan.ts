@@ -50,6 +50,59 @@ async function collectSectionFiles(
   return out
 }
 
+export interface SectionSurfaceOptions {
+  readonly adapters: readonly ConfigAdapter<unknown>[]
+  readonly host: HostContext
+}
+
+/**
+ * 分区 → 面（按需 export，同一个分区只 export 一次并缓存）。
+ *
+ * 与 `makeSectionScanLocal` 的区别：那个是「一次拿全部分区的清单」，本函数是
+ * 「按分区取面」，给执行器（`executor.ts`）用 —— 它一次只处理一个分区，
+ * 没必要为写一个分区把整棵 home export 一遍。两者共用同一条适配器口径（`adapter.export`），
+ * 不复制收窄规则：复制就会漂移，漂移的后果是「hash 按另一条路径算」。
+ */
+export function makeSectionSurfaceOf(
+  options: SectionSurfaceOptions,
+): (section: SectionId) => LocalScanSectionSurface | undefined {
+  const adapterById = new Map<SectionId, ConfigAdapter<unknown>>()
+  for (const adapter of options.adapters) adapterById.set(adapter.id, adapter)
+  const cache = new Map<SectionId, { surface: LocalScanSectionSurface; files: Promise<Map<string, Uint8Array>> }>()
+
+  const filesOf = (adapter: ConfigAdapter<unknown>): Promise<Map<string, Uint8Array>> => {
+    return adapter.export(options.host, { includeSecrets: false }).then((section) => {
+      const files = new Map<string, Uint8Array>()
+      for (const entry of section.files ?? []) files.set(entry.relativePath, entry.data)
+      return files
+    })
+  }
+
+  return (section) => {
+    const cached = cache.get(section)
+    if (cached !== undefined) return cached.surface
+    const adapter = adapterById.get(section)
+    if (adapter === undefined) return undefined
+    const files = filesOf(adapter)
+    const surface: LocalScanSectionSurface = {
+      section,
+      encrypted: false,
+      listRelPaths: async () => [...(await files).keys()],
+      readBytes: async (relativePath: string) => {
+        const bytes = (await files).get(relativePath)
+        if (bytes === undefined) {
+          const error = new Error(`sync-v2-scan: relative path not found: ${relativePath}`)
+          ;(error as { code?: string }).code = 'ENOENT'
+          throw error
+        }
+        return bytes
+      },
+    }
+    cache.set(section, { surface, files })
+    return surface
+  }
+}
+
 /**
  * 构造 `ScanLocal`：返回 `(groupId) => Promise<LocalScanResult>`。
  *

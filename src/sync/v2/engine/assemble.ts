@@ -39,7 +39,10 @@ import { createSyncV2Engine, type SyncV2Engine } from './port.ts'
 import { createSyncV2Sources } from './sources.ts'
 import type { SyncV2DiffSource } from './port.ts'
 import type { SyncV2ConflictFacts } from './sources.ts'
-import type { ChangeRecord, ContentHash, ObjectPath } from '../contracts.ts'
+import type { ChangeRecord, ContentHash, ObjectPath, SyncProvider } from '../contracts.ts'
+import { createSyncGroup, type SyncGroup } from '../coordinator/sync-group.ts'
+import type { GroupMode } from '../coordinator/types.ts'
+import { createSectionExecutor, type LocalSectionSource } from './executor.ts'
 import { createLazyHostDiffSource } from './host-diff.ts'
 import type { HostCredentialPort } from './host-diff.ts'
 
@@ -78,6 +81,11 @@ export interface SyncV2AssembleOptions {
   readonly readCurrentHashes?: () => Promise<Readonly<Record<ObjectPath, ContentHash>>>
   /** 读某一版对象字节（撤销的可执行面）；缺省时用本机读入器的快照口径。 */
   readonly readObjectBytes?: (path: ObjectPath, hash: ContentHash) => Promise<Uint8Array | null>
+  /**
+   * groupId → SyncGroup（`runSync` 的唯一入口）。缺省时端口报 `run-unknown-group`，
+   * 即「同步动作还没有可执行的编排」——启动一个假组会让用户以为在同步。
+   */
+  readonly groups?: (groupId: string) => SyncGroup | undefined
 }
 
 export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions = {}): SyncV2Engine {
@@ -115,6 +123,7 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
   })
   const engine = createSyncV2Engine({
     queue: new PersistentTaskQueue({ dir: join(syncDir, 'v2') }),
+    ...(options.groups === undefined ? {} : { groups: options.groups }),
     ...sources,
   })
   engines.set(syncDir, engine)
@@ -128,4 +137,45 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
  * `tests/file-size-ratchet.test.ts`），每多一行 import 都要挤掉别的预算。
  * 集合点本来就是装配层，转出与 `makeSyncV2Engine` 同源的工厂不算多一层抽象。
  */
-export { makeSectionScanLocal } from './section-scan.ts';
+export { makeSectionScanLocal } from './section-scan.ts'
+
+/** 造 group 注册表所需的两个依赖。 */
+export interface SyncV2GroupsOptions {
+  readonly providers: readonly SyncProvider[]
+  readonly local: LocalSectionSource
+  /** 缺省 `independent`：本机 → 每个通道各推一份，互不等待。 */
+  readonly mode?: GroupMode
+  /** 对象键前缀（相对 provider 的对象根），缺省空串。 */
+  readonly objectsPrefix?: string
+}
+
+/**
+ * 造 `groupId → SyncGroup` 的注册表，交给 `makeSyncV2Engine({ groups })`。
+ *
+ * 为什么按 groupId 缓存实例：`runSync` 靠 `runKey` 做在飞去重，组实例若每次新建，
+ * 「同一组的两轮」会拿到两个互不知情的执行器，暂停/取消就作用不到正在跑的那一轮。
+ */
+export function makeSyncV2Groups(options: SyncV2GroupsOptions): (groupId: string) => SyncGroup | undefined {
+  const executor = createSectionExecutor({
+    providers: options.providers,
+    local: options.local,
+    ...(options.objectsPrefix === undefined ? {} : { objectsPrefix: options.objectsPrefix }),
+  })
+  const groups = new Map<string, SyncGroup>()
+  return (groupId: string): SyncGroup => {
+    const existing = groups.get(groupId)
+    if (existing !== undefined) return existing
+    const group = createSyncGroup({
+      groupId,
+      mode: options.mode ?? 'independent',
+      providers: options.providers,
+      executor,
+    })
+    groups.set(groupId, group)
+    return group
+  }
+}
+
+// 供宿主组合根一行取用（index 行数有棘轮，这里转出不新增 index 行）。
+export { createSectionExecutor, makeAdapterSectionSource } from './executor.ts'
+export type { LocalSectionSnapshot, LocalSectionSource, SectionExecutorOptions } from './executor.ts'
