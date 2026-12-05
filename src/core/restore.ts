@@ -186,6 +186,39 @@ export interface RestoreOptions {
   resume?: RestoreResumeHint;
 }
 
+/**
+ * P1-5：一次恢复的**机读计划**（`<snapshotDir>/restore-plan.json`）。
+ *
+ * 只记「碰了哪个目标、原来在哪份反悔副本里、写后的内容哈希」——**绝不记文件内容**
+ * （敏感目标不落明文）。反向执行只依赖反悔副本，不重读快照 blob。
+ *
+ * 落点放在快照根而不是 `pre-restore/` 里：后者有「只放 attempt 目录」的既有不变量
+ * （restore.test.ts R-03 / crash-injection A-3 都钉着它）。
+ */
+export interface RestorePlanEntry {
+  /** 目标（相对 homeDir） */
+  target: string;
+  /** 当时的动作种类（原始命令用；反向执行不按 kind 分支，只按 preCopy 有无决定） */
+  kind: string;
+  /** 反悔副本（相对 snapshotDir）；`null` = 本次执行前该目标**不存在**，反向执行应删掉它 */
+  preCopy: string | null;
+  /** 写后内容 sha256（诊断；不含内容本体；非 staged 模式可能缺省） */
+  afterSha?: string;
+}
+
+export interface RestorePlanFile {
+  version: 1;
+  snapshotId: string;
+  startedAt: string;
+  entries: RestorePlanEntry[];
+}
+
+export interface RestoreRevertReport {
+  /** 已反向执行的目标（相对 homeDir） */
+  restored: string[];
+  failed: { item: string; reason: string }[];
+}
+
 export interface RestoreReport {
   snapshotId: string;
   /** 已还原/已删除的目标（相对 $DSH_HOME） */
@@ -1076,6 +1109,8 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
   const staged = opts.stagedWrite === true ? await stageRestoreActions(plan.actions, snapshotDir, msg) : null;
   /** 区域 → 本次已写成的目标（失败回退用；只在 staged 模式记账）。 */
   const areaLedger = new Map<string, Array<{ abs: string; preCopy: string | null }>>();
+  /** P1-5：本次恢复的机读计划条目（只记路径与哈希，绝不记内容）。 */
+  const runEntries: RestorePlanEntry[] = [];
 
   /** 还原类动作的提交（staged 时源是 staging 副本并复核内容；非 staged 时源仍是 blob，逐字旧行为）。 */
   async function commitRestoreFile(action: RestoreAction, stagedInfo: StagedAction | undefined): Promise<void> {
@@ -1094,6 +1129,12 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
     if (stagedInfo?.sha !== undefined && sha256Hex(await fs.readFile(abs)) !== stagedInfo.sha) {
       throw new Error(msg('restore.writeVerifyMismatch', { path: action.target! }));
     }
+    runEntries.push({
+      target: action.target!,
+      kind: action.kind,
+      preCopy: preCopy === null ? null : path.relative(snapshotDir, preCopy),
+      ...(stagedInfo?.sha !== undefined ? { afterSha: stagedInfo.sha } : {}),
+    });
     report.restored.push(action.target!);
   }
 
@@ -1109,6 +1150,7 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
         list.push({ abs, preCopy });
         areaLedger.set(stagedInfo.area, list);
       }
+      runEntries.push({ target: action.target!, kind: action.kind, preCopy: path.relative(snapshotDir, preCopy) });
     }
     report.restored.push(action.target!);
   }
@@ -1230,6 +1272,23 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
     }
   } catch (err) {
     report.failed.push({ item: 'ghost-sweep', reason: err instanceof Error ? err.message : String(err) });
+  }
+
+  // P1-5：把本次恢复的机读计划落盘（供 revertRestore 一键反向执行）。写在 staging 清理之前 ——
+  // plan 只引用反悔副本，不依赖 staging。失败不阻断恢复本身（计划缺失只会让「一键回退」退回手工）。
+  if (runEntries.length > 0) {
+    const planPath = path.join(snapshotDir, 'restore-plan.json');
+    try {
+      const planFile: RestorePlanFile = {
+        version: 1,
+        snapshotId: plan.snapshotId,
+        startedAt: new Date().toISOString(),
+        entries: runEntries,
+      };
+      await atomicWriteFile(planPath, JSON.stringify(planFile, null, 2));
+    } catch (err) {
+      report.failed.push({ item: 'revert-plan', reason: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   // P1-4：staging 副本用完即清（**绝不留在快照目录里**：它按定义是整份载荷的副本，留着等于
@@ -1379,4 +1438,67 @@ export async function setSnapshotPinned(snapshotsDir: string, id: string, pinned
   snapshot.pinned = pinned;
   await atomicWriteFile(file, JSON.stringify(snapshot, null, 2));
   return pinned;
+}
+
+/* ------------------------------------------------------------ P1-5 反向执行 */
+
+/**
+ * 误恢复一键回退（P1-5）：按 `<snapshotDir>/restore-plan.json` **反向**执行上一次恢复。
+ *
+ * 三条边界：
+ *  1. 只依赖反悔副本（`pre-restore/<attempt>/NNNN-*`），**不重读快照 blob** —— 快照可能已被
+ *     后续清理或改写，能证明「原来是什么」的只有当时那几份副本；
+ *  2. `preCopy === null` 表示「本次执行前目标不存在」⇒ 反向执行就是删掉它（不是拷回空内容）；
+ *  3. 目标仍走 `homeAbs` 字符串围栏 + `atomicCopyFile(...,{symlink:'reject'})`：计划文件本身
+ *     是可被手改的本地文件，不得成为写穿 home 的入口。
+ *
+ * 与 `restore()` 共用同一把单互斥（P1-7）：回退同样是写盘，不能与导出/恢复并发。
+ */
+export async function revertRestore(opts: {
+  snapshotDir: string;
+  homeDir: string;
+  /** 保留字段：与 RestoreOptions 同形，反向执行本身不需要 profile。 */
+  profile?: string;
+  msg?: MsgFunc;
+}): Promise<RestoreRevertReport> {
+  const msg = opts.msg ?? zhMsg;
+  const planPath = path.join(opts.snapshotDir, 'restore-plan.json');
+  const report: RestoreRevertReport = { restored: [], failed: [] };
+
+  let raw: string;
+  try {
+    raw = await fs.readFile(planPath, 'utf8');
+  } catch {
+    throw new Error(msg('restore.snapshotInvalid', { dir: planPath }));
+  }
+  const parsed = parseJsonSafe(raw) as RestorePlanFile | null;
+  if (parsed === null || typeof parsed !== 'object' || !Array.isArray(parsed.entries)) {
+    throw new Error(msg('restore.snapshotInvalid', { dir: planPath }));
+  }
+
+  const lock = tryAcquireExportLock('restore');
+  if (!lock.ok) throw new Error(exportImportBusyMessage(msg, 'restore'));
+  try {
+    // 逆序：同一目标被多次触碰时，恢复到**最早那次**之前的状态。
+    for (const entry of parsed.entries.slice().reverse()) {
+      try {
+        const abs = homeAbs(opts.homeDir, entry.target, msg);
+        if (entry.preCopy === null) {
+          await fs.rm(abs, { force: true });
+        } else {
+          const src = path.resolve(opts.snapshotDir, entry.preCopy);
+          if (!isPathInside(src, opts.snapshotDir)) {
+            throw new Error(msg('restore.pathEscape', { path: entry.preCopy }));
+          }
+          await atomicCopyFile(src, abs, { symlink: 'reject' });
+        }
+        report.restored.push(entry.target);
+      } catch (err) {
+        report.failed.push({ item: entry.target, reason: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  } finally {
+    lock.release();
+  }
+  return report;
 }
