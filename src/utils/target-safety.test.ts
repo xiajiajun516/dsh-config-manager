@@ -3,8 +3,8 @@
  *
  * 被测实现原本是 `src/core/restore.ts:314-380` 的私有函数，没有自己的测试文件——
  * 只有经 `planRestore` / `restore` 的间接覆盖（`src/core/restore-target-symlink.test.ts`
- * 的 B-1..B-4）。这里直接钉住判定函数的**现状**：
- * 五个机器码 + home 自身不存在时的投影 + `ENOTDIR` 的现状放行。
+ * 的 B-1..B-4）。这里直接钉住判定函数：五个机器码 + home 自身不存在时的投影；
+ * `ENOTDIR` 自 Q14 起判**拒绝**（1a 时按「保留现状」钉放行，三层记录见 C-4 的注释块）。
  *
  * 判据三条（与恢复侧原文一致，不得在此重新定义）：
  *  a. 目标存在且 `lstat().isSymbolicLink()` → `target-symlink`（含指向 home 内的链接）；
@@ -117,7 +117,23 @@ test('C-3 lstat 抛非 ENOENT/ENOTDIR 的 errno：target-unreadable', async (t) 
   assert.equal(createTargetSafetyChecker(homeDir)(tooLong), 'target-unreadable', 'errno=' + String(code));
 });
 
-test('C-4 lstat 抛 ENOTDIR（路径中某段是普通文件）：null —— 现状放行，待 Q14 裁决', async (t) => {
+/**
+ * Q14 已裁：`ENOTDIR` fail-closed。三层记录（缺任一层，后人会以为 1a 当时判错了）：
+ *
+ *  ① **1a 当时为什么钉「放行」**：Q14 未裁，任务书 §4 要求「保留现有行为、禁止提前接入写入入口」，
+ *    1a 是零行为抽离；`restore.ts` 原注释也写明 ENOTDIR 与 ENOENT 同义（路径某段是普通文件
+ *    ⇒ 目标必不存在 ⇒ 不可能是链接）。故 1a 把现状（放行）钉进本用例并标「待 Q14」。
+ *  ② **现在为什么改「拒绝」**：Q14 已裁 fail-closed。判据从「读不出 ≠ 不存在，但 ENOTDIR 视为不存在」
+ *    改为「**只有 ENOENT** 视为不存在，其余 errno（含 ENOTDIR）一律 `target-unreadable`」。
+ *  ③ **断言怎么变**：ENOTDIR 从 `null`（放行）改为 `'target-unreadable'`（拒绝）。
+ *
+ * 平台事实（本机 win32 实测，四种构造）：同一构造（`<普通文件>/child.yaml`）Windows 抛 **ENOENT**
+ * （ERROR_PATH_NOT_FOUND），不是 ENOTDIR；`\\?\` 长路径前缀、经文件 symlink 中转同样 ENOENT。
+ * ⇒ win32 的真实 fs 到不了 ENOTDIR 分支，故拆两条：
+ *  - **C-4**  真实 fs：按实际 errno 断言（POSIX → 拒绝；win32 → 仍是 ENOENT ⇒ 仍放行）；
+ *  - **C-4b** 受控 errno 注入：钉死「ENOTDIR ⇒ target-unreadable」，也是本机唯一能红的判据。
+ */
+test('C-4 真实 fs：路径中某段是普通文件 —— 按平台实际 errno 断言', async (t) => {
   const root = workdir(t);
   const homeDir = path.join(root, 'home');
   await fs.mkdir(homeDir, { recursive: true });
@@ -125,14 +141,44 @@ test('C-4 lstat 抛 ENOTDIR（路径中某段是普通文件）：null —— �
   await fs.writeFile(plain, 'x', 'utf8');
   const target = path.join(plain, 'child.yaml');
 
-  // 平台差异（源码 :368-370 注释）：POSIX 抛 ENOTDIR，Windows 抛 ERROR_PATH_NOT_FOUND ⇒ ENOENT。
-  // 两者在判定函数里同义（都不进入 target-unreadable），目标本身不存在即不可能是链接。
+  // 平台差异：POSIX 抛 ENOTDIR，Windows 抛 ERROR_PATH_NOT_FOUND ⇒ ENOENT（本机实测）。
   const code = lstatCode(target);
   assert.ok(code === 'ENOTDIR' || code === 'ENOENT', '前置：应为 ENOTDIR 或 ENOENT，实际: ' + String(code));
+
+  const check = createTargetSafetyChecker(homeDir);
+  if (code === 'ENOTDIR') {
+    assert.equal(check(target), 'target-unreadable', 'Q14 已裁：ENOTDIR fail-closed（不再当作「不存在」）');
+  } else {
+    assert.equal(check(target), null, 'win32 同一构造抛 ENOENT：ENOENT 仍视为不存在 ⇒ 放行（口径未变）');
+  }
+});
+
+test('C-4b ENOTDIR 分支（受控 errno 注入；win32 真实 fs 不可达）：target-unreadable', async (t) => {
+  const root = workdir(t);
+  const homeDir = path.join(root, 'home');
+  await fs.mkdir(homeDir, { recursive: true });
+  const target = path.join(homeDir, 'plain.txt', 'child.yaml');
+
+  // 注入的是 **errno 形状**，不是判定结果：基线实现照样会走自己的 catch 分支（红/绿由它自己决定）。
+  // 只让本用例的 target 抛 ENOTDIR，其余 lstat 委托原实现（父级投影仍走真实 fs）。
+  const original = fssync.lstatSync;
+  type LstatSync = typeof fssync.lstatSync;
+  const enotdir = Object.assign(new Error('ENOTDIR: not a directory, lstat ' + target), {
+    code: 'ENOTDIR',
+    errno: -20,
+    syscall: 'lstat',
+    path: target,
+  }) as NodeJS.ErrnoException;
+  (fssync as unknown as { lstatSync: LstatSync }).lstatSync = ((p: string) => {
+    if (p === target) throw enotdir;
+    return original(p);
+  }) as LstatSync;
+  t.after(() => { (fssync as unknown as { lstatSync: LstatSync }).lstatSync = original; });
+
   assert.equal(
     createTargetSafetyChecker(homeDir)(target),
-    null,
-    'ENOTDIR 现状放行（restore.ts:373 原样搬）—— Q14 未裁决前不得收紧',
+    'target-unreadable',
+    'Q14：ENOTDIR 不再当作「目标不存在」，一律 fail-closed',
   );
 });
 

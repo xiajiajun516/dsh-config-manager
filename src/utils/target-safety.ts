@@ -17,7 +17,8 @@
  * 注释留在原地，会把读者引向错误的说明对象，比没有注释更坏。
  * 验收证据（逐字等价 / 注释完整 / 未接入）见 `docs/architecture/p0-remediation-ledger.md`。
  *
- * 行为承诺：不改判据、不改返回值、不收紧 `ENOTDIR`（`Q14` 未裁决）。
+ * 行为承诺：判据三条不变；`ENOTDIR` 自 `Q14` 起 fail-closed（**只有 `ENOENT`** 视为不存在），
+ * 其余机器码与返回值口径不变。
  */
 import fssync from 'node:fs';
 import path from 'node:path';
@@ -103,12 +104,21 @@ export function createTargetSafetyChecker(homeDir: string): (absTarget: string) 
     try {
       if (fssync.lstatSync(absTarget).isSymbolicLink()) return 'target-symlink';
     } catch (err) {
-      // ENOTDIR 与 ENOENT 同义：路径上某一段是普通文件（POSIX 的 lstat 抛 ENOTDIR，
-      // Windows 抛 ERROR_PATH_NOT_FOUND ⇒ ENOENT）。目标本身既不存在，也就不可能是链接
-      // ⇒ 交给下面的父级投影判定；真越界仍会被 isPathInside 拒。
-      // 判据 → docs/evidence/recovery-console.md；CI 三平台复现见 tests/core/restore.test.ts R-ghost-unreadable。
+      // 判据：**只有 `ENOENT`** 视为「目标不存在」；其余 errno（含 `ENOTDIR`）一律 fail-closed 拒绝。
+      //
+      // ① 1a 当时为什么钉「放行」：Q14 未裁，任务书 §4 要求「保留现有行为、禁止提前接入写入入口」，
+      //    1a 是零行为抽离；`restore.ts` 原注释也写明 ENOTDIR 与 ENOENT 同义（路径某段是普通文件
+      //    ⇒ 目标必不存在 ⇒ 不可能是链接）。故 1a 把现状（放行）钉进单测并标「待 Q14」。
+      // ② 现在为什么改「拒绝」：Q14 已裁 fail-closed。判据从「ENOTDIR 视为不存在」改为
+      //    「只有 ENOENT 视为不存在」——「读不出」≠「不存在」；ENOTDIR 表示路径形状本身坏了，
+      //    在写入侧把它当「目标不存在」会让后续父级投影拿到一个不成立的坐标。
+      //    平台事实（本机 win32 实测四种构造）：POSIX 对「路径中某段是普通文件」抛 ENOTDIR，
+      //    Windows 抛 ERROR_PATH_NOT_FOUND ⇒ ENOENT（`\\?\` 长路径前缀、经文件 symlink 中转同样 ENOENT）。
+      // ③ 断言怎么变：`target-safety.test.ts` 的 ENOTDIR 用例从 `null`（放行）改为
+      //    `'target-unreadable'`（拒绝）；win32 真实 fs 不可达该分支，另有 C-4b 用受控 errno 注入钉住。
+      // 判据 → docs/architecture/p0-remediation-ledger.md §12.1。
       const code = (err as NodeJS.ErrnoException).code;
-      if (code !== 'ENOENT' && code !== 'ENOTDIR') return 'target-unreadable';
+      if (code !== 'ENOENT') return 'target-unreadable';
     }
     const parentReal = projectedParentReal(path.dirname(absTarget));
     if (parentReal === null) return 'parent-unresolvable';
