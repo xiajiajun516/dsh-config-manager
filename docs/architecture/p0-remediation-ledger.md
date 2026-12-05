@@ -21,8 +21,8 @@
 | **1a 抽离（零行为）** | **完成**（c1–c4；独立复核 PASS；未获批准不进 1b） | RV-09 已执行；RV-04 实现侧已覆盖（V3 含 `parent-unresolvable`）、文档侧待与 RV-03/05 同批改判据表；RV-12 待 `移动审计` 对账 | V1a 67/67 IDENTICAL + V1b 18/0/0 + V2 23/23 + V3 8/8 + V4 0 命中 | `efc1deac` / `39afb304` / `8e359ded` / `53af36bd` |
 | Phase 2 终态+闭环 | **完成**（含 `RECOVERED` 清 SAFE MODE 补单） | RV-01 闭环设计（Q12）+ RV-02 终态表（Q13） | 部分失败→`NEEDS_ATTENTION`；有「解决后释放」路径与测试；`ROLLED_BACK`/`RECOVERED` 对称自动清 SAFE MODE | `d459111c` / `586f1bdd` / `d3f68b53` |
 | **1b 接入** | **完成**（波 1–2 + P0-A 收尾全部落盘） | Q14、Q15 已裁并已落；RV-06 父级投影已接 | T1–T5 红→绿；8 处门面收口 + 3 处裸 fs + `reject` 码 + patch 写链 + `ensureDir` 前缀 | `ed6aa3c3` / `ea118bbc` / `46e98f51` / `6dd96a3e` / `e39f12cb` / `0d098f82` / `00dd24af` / `4e4bdf14` / `befc53cd` / `104583d5` |
-| **Phase 3 收集一致（P0-C）** | **完成**（三件全部收口） | RV-07（Q17=A） | self=5 项 + 漂移守卫绿 + GUI/CLI `pluginFiles` 统一敏感名黑名单（含 `dsh-ssh.json`）+ D17 契约/证据与 `conformance` 绿 | `8a66ec3f` / `0a35c839` / 本轮 D17 提交 |
-| Phase 4 并发 | 未开始 | Q1/Q2 回填（B2）、Q16（RV-08） | 并发用例全绿；超时后无并发写 | — |
+| **Phase 3 收集一致（P0-C）** | **完成**（三件全部收口） | RV-07（Q17=A） | self=5 项 + 漂移守卫绿 + GUI/CLI `pluginFiles` 统一敏感名黑名单（含 `dsh-ssh.json`）+ D17 契约/证据与 `conformance` 绿 | `8a66ec3f` / `0a35c839` / `6c3e0602` |
+| **Phase 4 并发（P0-D）** | **完成**（HTTP + CLI + B2/证据收口） | Q1/Q2 回填（B2）、Q16（方案 A，RV-08） | `/export` L2→L1 + SAFE MODE 放行 + Q16-A 超时持锁落定；`dcm backup` GLOBAL 锁 + DSH 运行默认拒绝；并发用例全绿 | `2533b8f9` / `cd306754` / 本轮 B2+E10 提交 |
 | Phase 5 全量回归 | 未开始 | 1a–4 全部合入 | `typecheck` / `check:all` / `depcruise` / 平台用例 | — |
 
 ## 3. 挂起决策（未答不许开工对应阶段）
@@ -33,7 +33,7 @@
 | Q13 | `RECOVERED` 是否豁免快照保护 | **已裁（算已消费）并已落**（`586f1bdd`），见 §13 |
 | Q14 | `ENOTDIR` 收紧为拒绝，还是维持现状放行 | **已裁：收紧（fail-closed）**，见 §12.1；1b 执行 |
 | Q15 | 导入越界是计划期整包阻断，还是写入时逐项失败 | **已裁：计划期阻断**，但先例实测为「逐项 `failed`、其余照写」（A′），与「整包拒绝」有冲突，见 §12.2 |
-| Q16 | 导出超时后不释放锁等后台落定，还是标僵尸由后台释放 | Phase 4 |
+| Q16 | 导出超时后不释放锁等后台落定，还是标僵尸由后台释放 | **已裁（方案 A）并已落**（`2533b8f9`）：`gate.release(exportDone, plainZipPath)` 等落定+清理晚落盘明文 ZIP 后按 L1→L2 释放（含硬上限告警兜底） |
 | Q17 | GUI `pluginFiles` 是否接入与 CLI 同源的敏感名黑名单 | **已裁（方案 A）并已落**（`0a35c839`）：`isSensitivePluginFile` 统一拦截且 `dsh-ssh.json` 入黑名单 |
 
 ## 4. 阻塞项台账（含跨阶段待回填）
@@ -41,7 +41,7 @@
 | # | 项 | 状态 | 解除动作 |
 |---|---|---|---|
 | B1 | 审查 §15.2 与 §12 门槛矛盾（C6） | **已解除**（用户定方案乙） | — |
-| **B2** | **计划 §3.3 头两行与 §14 的 Q1/Q2 已被任务书 §1 关闭**（Q1 不加锁外只读旁路；Q2 不给 `--force`/`--allow-running`），计划文本仍列为待定 | **未解除** | Phase 4 开工前回填计划 §3.3/§14，标注「已由任务书 §1 裁定」。**不得在群里搁置。** |
+| **B2** | **计划 §3.3 头两行与 §14 的 Q1/Q2 已被任务书 §1 关闭**（Q1 不加锁外只读旁路；Q2 不给 `--force`/`--allow-running`），计划文本仍列为待定 | **已解除** | 已在 `docs/architecture/p0-remediation-plan.md` §3.3 与 §14 回填裁定与落地 commit |
 | B3 | 门面桩是否具备 `lstat`/`realpath`（审查 A5） | 未解除 | 1b 开工前读透 `src/adapters/test-helpers.ts`，给「有意拒绝 / 补能力」的裁决 |
 | B4 | 5 个产品问题未答（Q12/13/14/15/17） | 部分挂起 | 见 §3 |
 | B5 | 13 个 P0 文件 drift 现为 0，但整改期为活仓库 | 持续 | **每次开工前重跑**：`git log --oneline 5f56393a..HEAD -- <13 文件>`，非 0 即命中任务书 §11 第 2 条 |
@@ -296,6 +296,20 @@
 | 本轮 D17 提交 | P0-C 第三件 — 更新 `docs/contracts/bundle-format-v1.md`（修正 `:598`/`:599` 并注记 `:1216` 历史探针口径）、`docs/evidence/security-and-credentials.md` 与本台账 | `tests/conformance/*`、`typecheck`、`depcruise` 与本批文档 lint/doc-paths/doc-versions 均 0 违规（既有 v3 文档违规单列，未触碰） |
 
 **当前停点**：Phase 1–3（P0-A / P0-B / P0-C）已全部收口。**停在 Phase 4（P0-D 并发控制）前**，等待用户拍板 **Q16**（导出超时后是不释放锁等后台落定，还是标僵尸由后台释放）与开工批准。
+
+### E10 · 2026-12-05 · Phase 4（P0-D 并发控制）收口
+
+**用户裁定执行**：Q16 选 **A**（导出路由超时后不提前释放锁，等后台落定并清晚落盘明文 ZIP 后再放锁，配合硬上限告警兜底）。
+
+**提交链**
+
+| 提交 | 内容 | 核验 |
+|---|---|---|
+| `2533b8f9` | P0-D 第一件 — `openExportRun` 按 L2→L1 取锁（省略 `isBlocked`，SAFE MODE 放行），L1 冲突立刻放 L2，`gate.release(exportDone, plainZipPath)` 落 Q16-A（RV-08），`/export-preview` 保持只读不取 L2 | 基线红：`tests/route/export-lock.test.ts` 8 tests / 3 pass / 5 fail / exit 1；改后 7 组测试 48/48 pass / exit 0、`typecheck` exit 0、`depcruise` 0 violations / exit 0 |
+| `cd306754` | P0-D 第二件 — `src/cli/backup-run.ts` + `src/cli/index.ts`：`dcm backup` 非 `--dry-run` 经 `runWithMutationLock`（省略 `isBlocked`）+ `readRunningInstances` 默认拒绝（无 `--force`），`--dry-run` 零锁零写，守住 `src/cli/index.ts` 体量棘轮 | 基线红：`tests/cli/backup-lock.test.ts` 7 tests / 4 pass / 3 fail / exit 1；改后 5 组测试 74/74 pass / exit 0、`typecheck` exit 0、`depcruise` 0 violations / exit 0 |
+| 本轮 B2+E10 提交 | P0-D 第三件 — 回填 `p0-remediation-plan.md` §3.3/§14（解除 B2）、更新 `docs/evidence/recovery-console.md` 与本台账 | 本批文档 `markdownlint`/`check-doc-paths`/`check-doc-versions` 0 违规（既有 v3 文档违规单列，未触碰）、`typecheck` exit 0、`depcruise` 0 violations、`file-size-ratchet` 3/3 pass |
+
+**当前停点**：Phase 1–4（P0-A / P0-B / P0-C / P0-D）已全部收口，全部挂起决策 Q12–Q17 均已关闭。**停在 Phase 5（全量回归）前**，等待用户批准开工。
 
 ## 8. E1 之后的两处口径更正（Chief 裁定，队长复核后采纳）
 

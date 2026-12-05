@@ -1029,3 +1029,12 @@ X-10/T10-2/T11-1..2/X-12a..c，全部按**最终文件内容/字节**断言）�
 实现上由两道闸守着：`recoverStaleLock({ require: 'provable' })` 的闸门**必须在 rename / quarantine 之前**（rename 之后才判「不可证」= 现场已被自己破坏），且 `isProvablyStale()` 内不得出现 `longExpired`、不得自带回收副作用。
 
 **复核锚点**：`src/utils/env-lock.test.ts` §11.7-a…g（确证死亡 / 长过期启发式被拒 / corrupt 被拒 / 新鲜心跳连进程探测都不做 / PID 复用 / 退出释放只删自己 / 孤儿心跳按新鲜度筛）；源码级守卫 `tests/route/lock-stale-message.test.ts` L5（acquire 侧仍绝不摘锁）+ L6（自动入口必须带 `require: 'provable'`、判据不得借用启发式、判定先于 rename）。
+
+## P0-D（INV-CONCURRENCY-003 / S1 / Q16-A）导出与 CLI 备份统一接入 GLOBAL 锁（2026-12-05）
+
+- **问题根因**：「产包」动作四处各自实现——`model-tools.ts`（`config_backup`）与 `backup-scheduler.ts` 已持 `GLOBAL` 锁，而 HTTP `POST /export`（`src/routes/export-gate.ts`）只拿进程内 `L1` 锁、CLI `dcm backup`（`src/cli/index.ts`）全程零锁。恢复/导入进行中发起导出会产出「ZIP 完整、manifest 自洽、内容跨文件混合」的半写状态包；且旧版 `openExportRun` 在路由超时时先 `settleThenRemove`（2 s 宽限）后立刻放锁，后台仍在写 `exports/` 时二次导出可并发写同一目录（RV-08）。
+- **HTTP `POST /export` 修复（`2533b8f9`）**：`openExportRun` 改为异步并按 **L2（`withMutationLock`，省略 `isBlocked` 以遵守 D2「SAFE MODE 允许导出」）→ L1（`tryAcquireExportLock`）→ `runs.register('export')`** 取锁；L2 被占回 `423 mutation-locked`（不触碰 L1、不登记 run），L1 被占回 `409 export-import-busy` 前先释放刚取得的 L2；`gate.release(exportDone, plainZipPath)` 按 **Q16-A** 先检测后台 `exportDone` 是否已落定，仍在写时告警并继续持锁直至落定（受 `DEFAULT_EXPORT_SETTLE_HARD_CAP_MS = 5 * 60_000` 兜底保护），落定后补删晚落盘明文 ZIP 再按 **L1 → L2** 释放。`/export-preview`（`beginExportRead`）保持只读、不进 GLOBAL 锁。
+- **CLI `dcm backup` 修复（`cd306754`）**：执行主体下沉到 `src/cli/backup-run.ts`（`executeGuardedOfflineBackup`，保住 `src/cli/index.ts` 体量棘轮），非 `--dry-run` 经 `EnvironmentLockManager` + `runWithMutationLock` 取 GLOBAL 锁（同样省略 `isBlocked` 放行 SAFE MODE），锁内第一步调 `readRunningInstances(controlRoots)` 命中即默认拒绝并零写入（D4，无 `--force` / `--allow-running` 旁路，Q2）；`--dry-run` 保持零锁零写。
+- **实测红 → 绿**：
+  - `tests/route/export-lock.test.ts`：基线 `8 tests / 3 pass / 5 fail / exit 1`（423 互斥、反向锁定、Q16-A 超时持锁与晚清理、硬上限兜底、接线守卫 5 项全红），改后 7 组回归（48 tests / 48 pass / 0 fail / exit 0）；
+  - `tests/cli/backup-lock.test.ts`：基线 `7 tests / 4 pass / 3 fail / exit 1`（L2 占位、损坏残留锁、DSH 运行中 3 项均错放行），改后 5 组 CLI/棘轮回归（74 tests / 74 pass / 0 fail / exit 0）。
