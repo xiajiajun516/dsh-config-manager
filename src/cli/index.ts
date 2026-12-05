@@ -17,7 +17,6 @@
  */
 import os from 'node:os';
 import fssync from 'node:fs';
-import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
@@ -40,24 +39,18 @@ import { runImportSource } from './import-source.ts';
 import { probeCliRestoreResume, runCliRestore } from './restore-resume.ts';
 import { renderCommandHelp, renderOverview } from './help.ts';
 import { parseCliAudit, runAuditCommand } from './audit.ts';
-import { pathExists, randomHex4 } from './cli-fs.ts';
+import { executeGuardedOfflineBackup, resolveBackupOutPath } from './backup-run.ts';
 import { checkWriteGates, collectVerifyResults, readRunningInstances, SAFE_MODE_REFUSAL_CODE } from './actions.ts';
 import { classifySafeMode } from './write-gates.ts';
 import { Phase3Recovery, safeModeMarkerPath } from '../core/phase3-host.ts';
+import type { BackupVerifyResult, BackupVerifyVerdict } from '../core/backup-verify.ts';
 import {
-  verifyBackupZip, type BackupVerifyResult, type BackupVerifyVerdict,
-} from '../core/backup-verify.ts';
-import {
-  collectBackupEntries, buildSectionFlags, parseSectionsArg,
+  collectBackupEntries, parseSectionsArg,
   OFFLINE_UNAVAILABLE_SECTIONS,
   type BackupCollection,
 } from '../core/backup-plan.ts';
-import { buildChecksums } from '../utils/hashing.ts';
 import { stringifyJsonSafe } from '../utils/json.ts';
-import { buildManifest, CHECKSUMS_FILE, MANIFEST_FILE } from '../schema/manifest.ts';
-import { writeZip } from '../utils/zip.ts';
-import type { Manifest, SectionId } from '../schema/types.ts';
-import { formatDateStamp } from '../utils/time.ts';
+import type { SectionId } from '../schema/types.ts';
 
 /* ------------------------------------------------------------ 参数解析（纯函数） */
 
@@ -1347,6 +1340,22 @@ function printBackupPlan(col: BackupCollection, outPath: string, io: CliIo): voi
   io.log('凭据类文件（.credentials.* / .env / *.pem 等）已显式排除，绝不进入备份。');
 }
 
+/** 解析离线 backup 的环境锁目录：先认候选控制面根中已存在的锁，否则取数据根下 locks。 */
+function resolveBackupLocksDir(
+  opts: { dataRoot?: string; dataDir?: string },
+  controlRoots: readonly string[],
+  env: Record<string, string | undefined>,
+): string {
+  for (const root of controlRoots) {
+    const candidate = path.join(root, 'locks');
+    if (fssync.existsSync(path.join(candidate, OWNERSHIP_FILE))) return candidate;
+  }
+  if (opts.dataRoot !== undefined && opts.dataRoot !== '') {
+    return path.join(path.resolve(opts.dataRoot), 'locks');
+  }
+  return path.join(resolveDshHome(env), 'dsh-config-manager', 'locks');
+}
+
 async function runBackup(
   options: CliOptions,
   io: CliIo,
@@ -1365,96 +1374,33 @@ async function runBackup(
     only = parsed.sections;
   }
 
-  const collection = await collectBackupEntries(homeDir, only);
-  if (collection.entries.length === 0) {
-    io.error(`没有可打包的内容 / nothing to back up（${homeDir} 下未找到可离线收集的分区）`);
-    return 1;
-  }
-
-  // 输出路径：--out 优先；否则导出目录内按时间自动命名，且绝不覆盖既有文件
-  let outPath: string;
-  if (options.out !== undefined && options.out !== '') {
-    outPath = path.resolve(options.out);
-    if (await pathExists(outPath)) {
-      const base = outPath.endsWith('.zip') ? outPath.slice(0, -4) : outPath;
-      let candidate = `${base}-1.zip`;
-      for (let i = 2; await pathExists(candidate); i += 1) candidate = `${base}-${i}.zip`;
-      outPath = candidate;
-    }
-  } else {
-    // 注意：此处刻意不 mkdir —— dry-run 必须零写入，目录在真正落盘前才创建
-    const stamp = formatDateStamp();
-    try {
-      const rand = await randomHex4();
-      outPath = await resolveNonCollidingName(exportsDir, `dsh-config-cli-${stamp}-${rand}.zip`);
-    } catch (err) {
-      io.error(`生成输出路径失败 / failed to build output path: ${err instanceof Error ? err.message : String(err)}`);
+  // --dry-run 保持零锁零写：直接只读收集并打印计划（不创建导出目录、不取 GLOBAL 锁）。
+  if (options.dryRun) {
+    const collection = await collectBackupEntries(homeDir, only);
+    if (collection.entries.length === 0) {
+      io.error(`没有可打包的内容 / nothing to back up（${homeDir} 下未找到可离线收集的分区）`);
       return 1;
     }
-  }
-
-  if (options.dryRun) {
+    const outPath = await resolveBackupOutPath(exportsDir, options.out, io);
+    if (outPath === null) return 1;
     printBackupPlan(collection, outPath, io);
     return 0;
   }
 
-  // 组装 ZIP（manifest / checksums 复用 GUI 导出的同一构造方式）
-  const sectionFlags = buildSectionFlags(collection.included);
-  const checksums = buildChecksums(collection.entries);
-  const manifest = buildManifest({
+  const controlRoots = resolveControlRoots({ dataRoot: options.dataRoot, dataDir: options.dataDir }, env);
+  const locksDir = resolveBackupLocksDir({ dataRoot: options.dataRoot, dataDir: options.dataDir }, controlRoots, env);
+  return executeGuardedOfflineBackup({
+    homeDir,
+    exportsDir,
+    locksDir,
+    controlRoots,
+    only,
+    out: options.out,
     exporterVersion: CLI_EXPORTER_VERSION,
-    // 离线 CLI 探测不到真实 DSH 版本：如实标注（不谎报成某个版本号）
-    dshVersion: 'cli-offline',
-    platform: process.platform as Manifest['source']['platform'],
-    arch: process.arch,
-    sections: sectionFlags,
-    containsSecrets: false, // 凭据文件已被显式排除，恒为 false
-    encrypted: false,
-    encryption: null,
+    io,
+    printPlan: printBackupPlan,
+    printVerify: printVerifyResult,
   });
-  const entries = [
-    ...collection.entries,
-    { name: CHECKSUMS_FILE, data: new TextEncoder().encode(stringifyJsonSafe(checksums, { space: 2 })) },
-    { name: MANIFEST_FILE, data: new TextEncoder().encode(stringifyJsonSafe(manifest, { space: 2 })) },
-  ];
-  try {
-    // 真正落盘前才创建导出目录（dry-run 已在上面提前返回，不产生任何写入）
-    await fsp.mkdir(path.dirname(outPath), { recursive: true });
-    await writeZip(outPath, entries);
-  } catch (err) {
-    io.error(`写入备份失败 / failed to write backup: ${err instanceof Error ? err.message : String(err)}`);
-    return 1;
-  }
-
-  printBackupPlan(collection, outPath, io);
-  io.log(`备份已创建 / backup created: ${outPath}`);
-  for (const w of collection.warnings) io.error(`  - ${w}`);
-
-  // 落盘后立即自检（与 verify 同一引擎）：只有自检通过才返回 0
-  const check = await verifyBackupZip(outPath);
-  printVerifyResult(check, io);
-  if (check.verdict !== 'OK') {
-    io.error('备份自检未通过（文件已保留，请复核）/ self-verification failed（file kept for inspection）');
-    return 1;
-  }
-  io.log('自检通过 / self-verification OK');
-  return 0;
-}
-
-/** 导出目录内取不冲突的文件名（复用既有去重语义：foo.zip → foo-1.zip） */
-async function resolveNonCollidingName(dir: string, desired: string): Promise<string> {
-  let existing: string[] = [];
-  try {
-    existing = await fsp.readdir(dir);
-  } catch {
-    existing = [];
-  }
-  if (!existing.includes(desired)) return path.join(dir, desired);
-  const base = desired.endsWith('.zip') ? desired.slice(0, -4) : desired;
-  for (let i = 1; ; i += 1) {
-    const candidate = `${base}-${i}.zip`;
-    if (!existing.includes(candidate)) return path.join(dir, candidate);
-  }
 }
 
 /* 直接运行（bin / node src/cli/index.ts）时进入主流程；被 import（测试）时不自动执行 */
