@@ -8,15 +8,16 @@
  * 依赖面刻意收窄：只 `node:fs` / `node:path` / `./paths.ts` 的 `isPathInside`。
  * **不得**引入任何 `../core/*`——那会让 `utils/` 反向依赖 `core/`。
  *
- * 搬运范围（1a 的两条验收判据）：
- *  - **V1a 代码等价**：`restore.ts:314-380` 的四个符号与本文逐字等价，唯一允许的差异是
- *    `createTargetSafetyChecker` 前多一个 `export `；
- *  - **V1b 注释完整**：`restore.ts:289-313` 的分段标题、设计 JSDoc（判据三条 / 为什么 home 侧
- *    也要 realpath / 缓存策略）与 `realpathOrNull` 的行注释**全部**随代码搬到这里，
- *    `restore.ts` 不得残留其中任何一行——描述已搬走代码的注释留在原地，会把读者引向
- *    错误的说明对象，比没有注释更坏。
+ * 来源与搬运范围（符号名 + 基线提交；**不写行号**——搬出后行号立即指向别处）：
+ * `0ae2f80f` 的 `src/core/restore.ts` 中 `realpathOrNull` / `foldPathKey` /
+ * `createTargetSafetyChecker` 是三个顶层声明，`projectedParentReal` 在其闭包内，四者逐字搬来。
+ * 唯一允许的差异是 `createTargetSafetyChecker` 前的 `export` 前缀。
+ * 源文件里描述这段围栏的段落标题、设计 JSDoc（判据三条 / 为什么 home 侧也 realpath /
+ * 缓存策略）与 `realpathOrNull` 的行注释一并搬来，**源文件不复留**——描述已搬走代码的
+ * 注释留在原地，会把读者引向错误的说明对象，比没有注释更坏。
+ * 验收证据（逐字等价 / 注释完整 / 未接入）见 `docs/architecture/p0-remediation-ledger.md`。
  *
- * 1a 不改判据、不改返回值、不收紧 `ENOTDIR`（`Q14` 未裁决）。
+ * 行为承诺：不改判据、不改返回值、不收紧 `ENOTDIR`（`Q14` 未裁决）。
  */
 import fssync from 'node:fs';
 import path from 'node:path';
