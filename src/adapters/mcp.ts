@@ -17,6 +17,7 @@ import type { MsgFunc } from '../core/messages.ts';
 import type { McpServerEntry } from '../schema/types.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import { validateJsonSection } from './json-section.ts';
+import { writeImportFile } from './file-collection.ts';
 import type {
   ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
   ImportContext, PlanItem, ValidationResult,
@@ -532,7 +533,7 @@ export class McpAdapter implements ConfigAdapter<McpExportSection> {
       now: Date.now(),
     });
     const text = mergeConnectorIntoStoreText(store, record);
-    await ctx.target.fs.writeFile(MCP_CONNECTOR_STORE_REL, new TextEncoder().encode(text));
+    await writeImportFile(ctx, { section: 'mcp', root: ctx.target.homeDir, target: MCP_CONNECTOR_STORE_REL, data: new TextEncoder().encode(text) });
     return { ok: true, needsRestart: true, message: msg('adapter.mcpConnectorWritten', { name: entry.name }) };
   }
 

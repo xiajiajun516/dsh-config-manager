@@ -54,7 +54,7 @@ import { noteCreatedDirs } from '../core/rollback.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import { claimedDshHomeTopLevels } from '../core/plugin-data-registry.ts';
 import { isExtrasEligibleTopLevel } from '../schema/coverage-map.ts';
-import { FileCollectionAdapter } from './file-collection.ts';
+import { FileCollectionAdapter, writeImportFile } from './file-collection.ts';
 import { defaultUnitId, unitAllowed, unitsFromEntries } from './units.ts';
 
 /** 路径的顶层段（POSIX 分隔；空 = 根本身） */
@@ -856,7 +856,8 @@ export class ExtrasAdapter extends FileCollectionAdapter {
    * 写侧（计划 §3e / §3p.1 / RT18-5）。
    *
    * 硬约束：
-   *  - 只经 `ctx.target.fs.writeFile(relPath, bytes)` 落盘（宿主门面内部是同目录 tmp + fsync + rename）；
+   *  - 只经导入写盘的单一收口 `writeImportFile(ctx, …)` 落盘（它再委托宿主门面：同目录 tmp +
+   *    fsync + rename，并在写入那一刻跑 home 围栏）；
    *    绝不自己拼绝对路径、绝不自己 rename/fsync —— 否则「原子写」与「home 围栏」就出现第二份实现；
    *  - 已存在目标**缺省不覆盖**（与 `skipExisting` 同口径）；`useImported` 才写；
    *  - 危险目标（`isDangerousTarget`）覆盖已存在文件时还要**逐项 `useImported`**：
@@ -930,7 +931,7 @@ export class ExtrasAdapter extends FileCollectionAdapter {
     }
 
     try {
-      await ctx.target.fs.writeFile(resolvedRel, imported);
+      await writeImportFile(ctx, { section: 'extras', root: ctx.target.homeDir, target: resolvedRel, data: imported });
     } catch (err) {
       return { ok: false, message: writeFailureMessage(ctx, ref, err) };
     }

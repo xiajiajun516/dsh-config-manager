@@ -25,6 +25,7 @@ import { isENOENT } from '../utils/guards.ts';
 import { findPatchKeyHazards } from '../utils/patch-yaml.ts';
 import { patchKeyHazardMessage } from './patch-key-guard.ts';
 import { PLUGIN_PATCH_REF_PREFIX, PLUGIN_PROFILE_MANIFEST_REF } from '../core/backup.ts';
+import { writeImportFile } from './file-collection.ts';
 import { readEffectivePatchLines, resolveWriteLayer, USER_PATCH_FILE } from '../core/patch-layers.ts';
 import { providedByOtherLayers, readPatchChainIndex } from '../core/patch-chain.ts';
 import { applyPatchSecretGuard } from '../core/patch-secret-guard.ts';
@@ -112,7 +113,7 @@ async function writeLocalTarball(
 ): Promise<string> {
   const name = localTarballCacheName(tarball.relativePath);
   const rel = `${LOCAL_TARBALL_CACHE_REL}/${name}`;
-  await ctx.target.fs.writeFile(rel, base64ToBytes(tarball.base64));
+  await writeImportFile(ctx, { section: 'plugins', root: ctx.target.homeDir, target: rel, data: base64ToBytes(tarball.base64) });
   // `file:` spec 一律用正斜杠（pnpm 跨平台接受正斜杠；反斜杠在部分版本需转义）
   const abs = `${ctx.target.homeDir.replace(/[\\/]+$/, '')}/${rel}`;
   return abs.replace(/\\/g, '/');
@@ -796,7 +797,7 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
       };
     }
     try {
-      await ctx.target.fs.writeFile(rel, new TextEncoder().encode(merged.text));
+      await writeImportFile(ctx, { section: 'plugins', root: ctx.target.homeDir, target: rel, data: new TextEncoder().encode(merged.text) });
     } catch (err) {
       return {
         ok: false,
@@ -1077,7 +1078,7 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
       const pf = data?.patchFiles?.find((p) => normalizePath(p.relativePath) === rel);
       if (pf === undefined) return { ok: false, message: msg('adapter.dataMissingFile', { ref: rel }) };
       try {
-        await ctx.target.fs.writeFile(`${PNPM_PROFILE_DIR(ctx.target.profile)}/${rel}`, base64ToBytes(pf.base64));
+        await writeImportFile(ctx, { section: 'plugins', root: ctx.target.homeDir, target: `${PNPM_PROFILE_DIR(ctx.target.profile)}/${rel}`, data: base64ToBytes(pf.base64) });
         return { ok: true };
       } catch (err) {
         return {
@@ -1134,7 +1135,7 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
       }
       const merged = restorePnpmMachinePaths(clean.text, local);
       try {
-        await ctx.target.fs.writeFile(wsRel, new TextEncoder().encode(merged.text));
+        await writeImportFile(ctx, { section: 'plugins', root: ctx.target.homeDir, target: wsRel, data: new TextEncoder().encode(merged.text) });
         const notes: string[] = [msg('adapter.pwWritten')];
         if (clean.dropped.length > 0) {
           notes.push(msg('adapter.pwWrittenPatchesDropped', {

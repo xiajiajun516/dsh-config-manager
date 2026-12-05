@@ -21,6 +21,7 @@ import type {
 import { unitAllowed, unitsFromFiles } from './units.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import { validateJsonSection } from './json-section.ts';
+import { writeImportFile } from './file-collection.ts';
 
 export const DEFAULT_PLUGIN_FILE_WHITELIST: readonly string[] = ['dsh-ssh.json', 'pet.json'];
 
@@ -162,7 +163,7 @@ export class PluginFilesAdapter implements ConfigAdapter<FilesSection> {
     const data = ctx.sections.get('pluginFiles') as FilesSection | undefined;
     const file = data?.files.find((f) => f.relativePath === ref);
     if (!file) return { ok: false, message: ctx.msg('adapter.dataMissingFile', { ref }) };
-    await ctx.target.fs.writeFile(ref, file.data);
+    await writeImportFile(ctx, { section: 'pluginFiles', root: ctx.target.homeDir, target: ref, data: file.data });
     return { ok: true };
   }
 
