@@ -65,7 +65,7 @@
 
 | # | 判据 | 命令 / 方法 | 通过标准 |
 |---|---|---|---|
-| **V1a** | 代码逐字等价（RV-09 的「仅移动代码」判据） | `git show 0ae2f80f:src/core/restore.ts` 取 `:314-380`，与 `target-safety.ts` 代码段逐行比 | **0 差异**，唯一允许差异 = `createTargetSafetyChecker` 前多 `export ` |
+| **V1a** | 代码逐字等价（RV-09 的「仅移动代码」判据） | `git show 0ae2f80f:src/core/restore.ts` 取 `:314-380`，与 `target-safety.ts` 代码段逐行比 | **0 差异**，唯一允许差异 = `createTargetSafetyChecker` 前多 `export` 前缀 |
 | **V1b** | 注释完整性（专抓「代码搬了、文档留在原地」） | anchor `289-313` 的每行注释文本在 `target-safety.ts` 中逐行存在；`restore.ts` 中零残留 | 两个方向都 0 缺失 |
 | **V2** | 恢复侧行为回归 | `node --test src/core/restore-target-symlink.test.ts tests/core/restore.test.ts`（**先 `Test-Path` 两个路径**） | B-1/B-2/B-3/B-3b/B-4 + R-01..R-09 + R-ghost-unreadable **全绿** |
 | **V3** | 判定函数单测 | `node --test src/utils/target-safety.test.ts` | 5 个返回码逐一覆盖 + home 不存在投影 + `ENOTDIR` 现状 |
@@ -136,7 +136,7 @@ V3 的六个必测点（对应 `restore.ts:364-379` 的**全部**返回值，含
 
 ### 10.2 给 A（`围栏抽离`）的 brief —— 以下为原文，逐条不可删改
 
-```
+```text
 角色：Phase 1a 实施者。只做「把判定函数原样搬出」，不做任何行为变化。
 
 仓库：D:\Projects\personal\dsh-config-manager，基线 c74ba0aa，分支 main。
@@ -177,7 +177,7 @@ ENOTDIR 保持现状放行（:372-373 原样搬），不得收紧——那是 1b
 
 ### 10.3 给 B（`仅移动审计`）的 brief —— 以下为原文
 
-```
+```text
 角色：Phase 1a 独立验证者。**只读**，不改任何文件，不产出文件。
 仓库同上，基线 c74ba0aa。读：本方案 §5（验收）与 §6（边界）。
 

@@ -30,11 +30,11 @@
 
 ### 2.1 核-1 仓库身份
 
-```
-$ git rev-parse --short HEAD        → e188d24a
-$ git rev-parse --abbrev-ref HEAD   → main
-$ git status --porcelain | count    → 0
-$ git stash list | count            → 0
+```text
+git rev-parse --short HEAD        → e188d24a
+git rev-parse --abbrev-ref HEAD   → main
+git status --porcelain | count    → 0
+git stash list | count            → 0
 ```
 
 最近三笔：`e188d24a` 审查 → `7aae203e` 最终计划 → `ce80ca8b` 二次验证。与简报一致，无需重查远端（本轮无 push，远端不影响落点）。
@@ -43,7 +43,7 @@ $ git stash list | count            → 0
 
 `5f56393a..HEAD`（原审计基线 → 当前）逐个计数，**全部 0**：
 
-```
+```text
 0  src/adapters/file-collection.ts    0  src/core/restore.ts
 0  src/core/phase3-host.ts            0  src/core/journal.ts
 0  src/core/backup.ts                 0  src/core/backup-plan.ts

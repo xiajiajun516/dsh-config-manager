@@ -47,6 +47,7 @@
 | B5 | 13 个 P0 文件 drift 现为 0，但整改期为活仓库 | 持续 | **每次开工前重跑**：`git log --oneline 5f56393a..HEAD -- <13 文件>`，非 0 即命中任务书 §11 第 2 条 |
 | **B6** | **1a 不跑全量 `npm test`**。理由：他人未提交的在飞代码（`src/routes/*` +144 行、`src/sync/v2/**`）会混进结果，**不可归因**。任务书 §4 对本阶段只点名 `restore-target-symlink.test.ts` 与新增判定函数测试，故不跑全量**不违反 §4**——收窄的是仓库 `AGENTS.md` 的通用验证顺序，不是任务书 | **未解除** | Phase 5 全量回归一次性补跑；届时在飞工作必须已落定 |
 | **B7** | **`node --test A B C` 混入不存在的路径时，静默丢弃该文件、其余照跑、exit 0** —— 假绿源。1a 派工文本把 `tests/core/restore.test.ts` 写成 `src/core/restore.test.ts`，首次跑得到「13 tests / all pass / exit 0」，而 `restore.test.ts` 一条没跑。单跑缺失路径才 exit 1 | **已消除，规则化** | 所有阶段的 V 命令：**先 `Test-Path` 每一步点名文件**，再跑；报告必须报用例数，不报「全绿」 |
+| **B8** | `npm run check:all` 在 HEAD 上 **exit 1**：markdownlint **31 条 / 6 文件**，全部落在 `docs/architecture/` 的 P0 六份文档（audit 18 / plan 3 / review 1 / ledger 2 / dispatch 3 / preflight 6）。**零代码护栏错误、零非 docs 路径**。队长已清掉自己三份的 11 条；剩 20 条在 audit/plan/review——非本团队产物，改动需授权，且 audit 只许按任务书 Q11 回写三处 | **部分解除** | Phase 5 前必须清零或取得用户豁免；`check:all` 是 `AGENTS.md` 的硬门（「必须 0 违规」） |
 
 ## 5. 提交链（只本地，绝不 push）
 
@@ -74,7 +75,7 @@
 
 **触发**：`围栏抽离` 开工前自检报「工作区 4 条」，请求裁决是否按 pin 哈希开工。队长独立复核为 **7 条**，约一分钟后 **9 条**，且在持续增长：
 
-```
+```text
  M src/routes/index.ts                  M src/routes/sync-v2.ts
  M src/routes/kit.ts                    M src/routes/sync-v2-wiring.test.ts
  M src/sync/v2/engine/assemble.ts       M tests/route/route-fence.test.ts
@@ -127,6 +128,7 @@
 ### 9.1 抽取边界必须含被抽符号的**文档注释**
 
 1a 第一版把边界定成「`restore.ts:314-380`」（函数行区间），结果两段文档留在原地变成孤儿：
+
 - `:289` 段落分隔注释（「目标侧真实路径围栏（junction / symlink 防写穿，D4）」）
 - `:291-311` 设计 JSDoc（判据三条 / 为什么 home 侧也 realpath / 缓存策略）
 - `:313` `realpathOrNull` 的 doc
@@ -137,3 +139,12 @@
 ### 9.2 验证命令必须先验路径
 
 `node --test` 收到不存在的路径不报错，只把它丢掉，其余照跑并 exit 0（B7）。任何「全绿」都必须附**用例数**，且命令里的每个文件先 `Test-Path`。只写「全绿」不算证据。
+
+### 9.3 判据要写到文件级，别写到目录级
+
+1a 复核里有两条判据是队长自己写错的：
+
+- `git grep "目标侧真实路径围栏" -- src/core/` 会把 `restore-target-symlink.test.ts` 算进去（那文件头部引用过这个段名），判据应写到 `src/core/restore.ts`；
+- `git grep "\.\./core" -- src/utils/target-safety.ts` 命中的是模块头那句「**不得**引入任何 `../core/*`」的禁止性注释本身，判据应锚 `^import`。
+
+**判据写宽 = 假 FAIL；写窄 = 假 PASS。** 两种都要在派工前自己跑一遍，别让复核者替我发现判据有病。
