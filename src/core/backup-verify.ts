@@ -15,9 +15,11 @@
  *   5. 自检过程自身异常（磁盘 IO 错等）→ `VERIFY_ERROR`，**绝不降级为 OK**
  *
  * 安全与资源约束：
- *  - 解压一律经 `security/zip-security.ts` 的 `createHardenedZipParser()`（Zip Slip /
- *    压缩炸弹 / symlink 条目 / 重复条目名防护），绝不自己写解压；也**不做落盘解压**
- *    （不使用 `safeExtractHardened`：只读自检不应带写副作用）。
+ *  - 解压一律经 `security/zip-security.ts` 的 `createHardenedZipParser(BUNDLE_ZIP_LIMITS)`
+ *    （Zip Slip / 压缩炸弹 / symlink 条目 / 重复条目名防护），绝不自己写解压；也**不做落盘解压**
+ *    （不使用 `safeExtractHardened`：只读自检不应带写副作用）。限额按包族取 BUNDLE：被校验对象
+ *    就是本插件自己的备份包（整包上限 2 GiB），拿 DEFAULT 的 500/200/100 MiB 当尺子会把合法大包
+ *    判成 CORRUPT（`V3-E-02`）。
  *  - 完整性比对**复用官方 `verifyChecksums()`**（`utils/hashing.ts`），与导出侧
  *    `buildChecksums()` 同源同口径，避免自写比对造成口径漂移。
  *  - **内存边界（如实说明）**：强化解析器按设计需要完整的 ZIP buffer
@@ -38,6 +40,7 @@ import { SECTION_FILE_PREFIXES, SECTION_JSON_PATHS } from '../schema/config.ts';
 import { isArchiveBlob } from '../security/encryption.ts';
 import { parseChecksumsTable } from '../security/integrity.ts';
 import { createHardenedZipParser } from '../security/zip-security.ts';
+import { BUNDLE_ZIP_LIMITS } from '../utils/zip.ts';
 import type { Manifest, SectionId } from '../schema/types.ts';
 import type { ZipArchive } from '../utils/zip.ts';
 
@@ -177,7 +180,13 @@ export async function verifyBackupZip(zipPath: string): Promise<BackupVerifyResu
 
     let archive: ZipArchive;
     try {
-      archive = createHardenedZipParser()(buf);
+      // 限额按**包族**取：本函数校验的就是本插件自己导出的备份包（整包上限 2 GiB），
+      // 必须用读侧同一份 BUNDLE_ZIP_LIMITS。裸调 ⇒ DEFAULT（解压累计 500 MiB / 压缩量 200 MiB /
+      // 单条目 100 MiB），自家 500 MiB 以上的合法包会被判 CORRUPT —— 用户看到的是「备份坏了」，
+      // 实际只是校验器拿错了尺子。压缩炸弹防护不受影响：`maxEntries`(10_000) 与
+      // `maxRatio`(200) 都不在 BUNDLE 里放宽；市场包 / 外部来源仍走 DEFAULT（源码级守卫见
+      // tests/bundle-limits-wiring.test.ts 的反证名单）。
+      archive = createHardenedZipParser(BUNDLE_ZIP_LIMITS)(buf);
     } catch (err) {
       errors.push(engineMsg('core.backupVerify.cannotOpenZip', { reason: msgOfError(err) }));
       return withSize('CORRUPT');

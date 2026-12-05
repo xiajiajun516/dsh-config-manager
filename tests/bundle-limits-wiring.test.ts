@@ -6,13 +6,17 @@
  * 改动前最容易漏的是 `maxCompressedBytes`（200 MiB）：2 GiB 包压后约 1 GiB，导出成功但导入必拒。
  *
  * 覆盖：
- *  ① 备份包各注入点都真的传了 BUNDLE_ZIP_LIMITS（含 consult 的读侧与判侧、SyncEngine 的 importer）；
- *  ② 市场包 / 外部来源 / 恢复包 / 审计这些**非本插件备份包**的读取点仍不传（⇒ DEFAULT）；
+ *  ① 备份包各注入点都真的传了 BUNDLE_ZIP_LIMITS（含 consult 的读侧与判侧、SyncEngine 的 importer、
+ *     以及 ⑤ 备份自检 `verifyBackupZip` —— 它校验的同样是自家产物）；
+ *  ② 市场包 / 外部来源 / 审计这些**非本插件备份包**的读取点仍不传（⇒ DEFAULT）；
  *  ③ DEFAULT_ZIP_SAFETY_LIMITS 仍是 500 / 200 / 100 MiB（不得被顺手放宽）。
  *
  * 包族口径（2026-11 修正）：`export-zip` 与 `remote-snapshot` 都是本插件 `writeZip` 的产物 ⇒ BUNDLE；
  * `local-snapshot` 根本不解析 ZIP。此前把 consult 算进「外部来源」是本末倒置：470 MB 的自产备份包
  * 在 200 MiB 压缩量上限处被拒，还会被误报成「ZIP 路径越界」。
+ *
+ * 备份自检（2026-12，P0-1）：`src/core/backup-verify.ts` 原来被挂在「守 DEFAULT」的反证名单里，
+ * 于是自家 >500 MiB 的合法包被判 CORRUPT。它读的是自家备份包 ⇒ 已移入正证名单（注入点 ⑤）。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -90,16 +94,16 @@ test('bundle-limits: 注入点 ④CLI 审计 —— 解锁/列表加密备份也
 
 /* ---------------- ② 非备份包路径仍守 DEFAULT ---------------- */
 
-test('bundle-limits 反证：市场包 / 外部来源 / 恢复校验 的读取点都**不传** BUNDLE 限额', () => {
+test('bundle-limits 反证：市场包 / 外部来源 的读取点都**不传** BUNDLE 限额', () => {
   // 市场包：自述解析与安全检查各一处
   for (const rel of ['src/market/prepare.ts', 'src/market/security.ts']) {
     const src = read(rel);
     assert.match(src, /createHardenedZipParser\(\)/, rel + ' 应使用无默认限额的加固解析器（⇒ DEFAULT）');
     assert.doesNotMatch(src, /BUNDLE_ZIP_LIMITS|BUNDLE_MAX_BYTES/, rel + ' 市场包不得使用备份包限额');
   }
-  // 恢复包 / 备份校验
-  const verify = read('src/core/backup-verify.ts');
-  assert.doesNotMatch(verify, /BUNDLE_ZIP_LIMITS|BUNDLE_MAX_BYTES/, '恢复/校验路径必须继续守 DEFAULT');
+  // 备份自检（src/core/backup-verify.ts）不在此列：它校验的就是本插件自己的备份包，
+  // 按包族口径必须走 BUNDLE（见下方「注入点 ⑤」）。改动前它被误挂在「守 DEFAULT」名单里，
+  // 结果是自家 >500 MiB 的合法包被判 CORRUPT —— 反证名单不能靠「看起来像只读校验」来归类。
   // 市场 dry-run 与同步引擎的另一条 market 通道
   assert.doesNotMatch(read('src/routes/market.ts'), /makeImporter\(BUNDLE_ZIP_LIMITS\)/, 'market 的 dry-run 不得走 2 GiB 限额');
   // consult 只对**自产包**放行：默认限额必须是 BUNDLE，但外部来源仍由调用方显式传 limits 收窄
@@ -130,6 +134,27 @@ test('bundle-limits: HTTP 执行端点与 agent 工具面都传 BUNDLE_ZIP_LIMIT
     'agent 的 import_plan / import_apply 必须按 2 GiB 读自家备份包（config_backup 写的就是它）');
   const deps = read('src/routes/model-tools-deps.ts');
   assert.match(deps, /makeImporter: \(limits\?: ZipSafetyLimits\) => Importer/, 'deps 类型必须透传 limits');
+});
+
+/* ---------------- ⑤ 备份自检（P0-1 / V3-E-02） ---------------- */
+
+test('bundle-limits: 注入点 ⑤backup-verify —— 备份自检按 BUNDLE 读自家包（DEFAULT 会把 >500 MiB 合法包判 CORRUPT）', () => {
+  const verify = read('src/core/backup-verify.ts');
+  assert.match(
+    verify,
+    /createHardenedZipParser\(BUNDLE_ZIP_LIMITS\)\(buf\)/,
+    '备份自检读的是本插件自己的备份包 ⇒ 必须传 BUNDLE_ZIP_LIMITS（否则 500/200/100 MiB 的 DEFAULT 尺子把合法大包判 CORRUPT）',
+  );
+  assert.doesNotMatch(
+    verify,
+    /createHardenedZipParser\(\)\(buf\)/,
+    '裸调 = DEFAULT；这条断言钉住「不得退回裸调」（木马包仍由 maxEntries 与解压总量/压缩比闸拦）',
+  );
+  assert.match(
+    verify,
+    /import \{[^}]*BUNDLE_ZIP_LIMITS[^}]*\} from '\.\.\/utils\/zip\.ts'/,
+    '限额必须从 utils/zip.ts 单一来源取，不得在本地复刻一份数字',
+  );
 });
 
 test('bundle-limits: extras 预算刻意保持 DEFAULT（第三方插件数据不随整包上限放大）', async () => {
