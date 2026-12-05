@@ -532,18 +532,18 @@ IDLE
 
 ## 13. Deferred Work
 
-不进本轮，但必须留档（避免「修了 P0 就以为干净了」）。
+原本未进第一批收口范围、后续已由 **Wave 1–5** 全部闭环的延后项（状态详见 `docs/architecture/p0-remediation-ledger.md` `E12`）：
 
-| # | 内容 | 理由 | 建议形式 |
+| # | 内容 | 裁定与落盘状态 | 本地提交 |
 |---|---|---|---|
-| **W1** | **D14 宿主门面改造**：`FileSystemFacade` 增加 `symlink` 策略或 `openNoFollow` | 跨仓（DSH 宿主），本轮无法改；不做则插件层永远是「检查后写」，TOCTOU 只能缩窗 | **单独立项**（任务书要求） |
-| **W2** | **S2' 旧快照 SEC-01 守卫**：`restore` 对这两份零拦截，0.3.0 前快照可写回 | 与「恢复就该还原当时状态」语义冲突，需产品裁决（§14 Q3） | 裁决后单独立项（归恢复域） |
-| **W3** | 救援台恢复不建 journal（`cli/actions.ts:1077-1085`） | 无 WAL/无终态/无 prune 豁免语义；属恢复域补强，非本轮 P0 | 单独立项 |
-| **W4** | S6 两条小写入在 GLOBAL 之外：`backup-schedule` PUT（`routes/backup.ts:216`）、`sync/pull` 的 `writeSyncConfig`（`routes/sync.ts:582`） | 只写 `sync/` 下小文件，P2 | Phase 4 顺带或单独小 PR |
-| **W5** | `sync-cloud-config.json` 两侧都不收（s3/gist 非密配置） | 产品决定；与本案解耦 | 需求方评估 |
-| **W6** | 227 条循环依赖（`depcruise` 无 `--ignore-known` 时 exit 227） | 存量债务，非 P0；但 `core-layer` 规则因此不能真正保证 core 不反向依赖 | 单独立项（按域分解） |
-| **W7** | 未接线实现：`safeExtractHardened`（生产零调用）、`writeHostFile`（零调用，含「6×60ms 退避」注释但从未生效） | 删除或接线都需评估；留着会让人误以为保护已生效 | 清理项 |
-| **W8** | 导入侧 `containsSecrets` 恒 false（`cli/index.ts:1411`、`cli/actions.ts:1161`）即便收 `dsh-ssh.json` | 属包格式域，与本轮四条正交 | 单独立项 |
+| **W1** | **D14 宿主门面改造**：`FileSystemFacade.writeFile` / `writeHostFile` 增加 `{ symlink?: 'follow' \| 'reject' }` 并在 `writeImportFile` 传 `reject` | **已闭环** | `54f0329d` |
+| **W2** | **S2' 旧快照 SEC-01 守卫**：`planRestore` 对 `sync-config.json` / `sync-autosync.json` / `sync-cloud-config.json`（含档案级路径）写回与删除一并跳过告警 | **已闭环（Q3 选「补」）** | `091ea1fc` |
+| **W3** | 救援台恢复建 journal（`runSnapshotRestore` 获取 env-lock + 走 `Phase3Recovery.runJournaled` 传 `journal`） | **已闭环** | `3a498bf5` |
+| **W4** | S6 两条小写入纳入锁保护：`backup-schedule` PUT 进 `withMutationGate`，`sync/pull` 尾写 `writeSyncConfig` 进 `runWithMutationLock` | **已闭环** | `3a498bf5` |
+| **W5** | `sync-cloud-config.json`（含 `sync-profiles/<profile>/sync-cloud-config.json`）纳入 SEC-01 导入与恢复阻断、保持采集侧不收，同步契约文档 | **已闭环** | `091ea1fc` |
+| **W6** | 227 条循环依赖清零并清空 `.dependency-cruiser-known-violations.json` 至 `[]`（`depcruise --no-ignore-known` exit 0 / 0 violations） | **已闭环（两批）** | `e311948b` → `2769c8e6` |
+| **W7** | `safeExtractHardened` 保持导出并修正误导注释（`writeHostFile` 已于 `src/index.ts` 接线，注释回填实情） | **已闭环（W7a）** | `54f0329d` |
+| **W8** | 离线 `dcm backup` 补齐文件分区明文脱敏，并将 `BackupCollection.secretsHandled` 透传到 `containsSecrets` | **已闭环** | `07f8a88b` |
 
 ---
 
@@ -555,7 +555,7 @@ IDLE
 |---|---|---|---|
 | **Q1** | D1（统一进入）+ D2（允许导出）在**锁残留**时冲突：`environment.lock` 未被结构性证明可回收时导出仍 423，与「事故后先导出自救」矛盾。是否给导出加只读旁路？ | **已由任务书 §1 裁定：选 A（不加只读旁路）**；Phase 4 已落（`2533b8f9` / `cd306754`） | Phase 4（已解除） |
 | **Q2** | D4「默认拒绝」是否给显式覆盖（`--force` / `--allow-running`）？ | **已由任务书 §1 裁定：不给**（最安全）；Phase 4 已落（`cd306754`） | Phase 4（已解除） |
-| **Q3** | S2' 旧快照 SEC-01 是否补拦截？ | **补**：关掉最后一条入口，但与「恢复还原当时状态」冲突／**不补**：只封了导入与新包 | W2 / Phase 5 |
+| **Q3** | S2' 旧快照 SEC-01 是否补拦截？ | **已由用户裁定：补**（封堵最后一条写回/删除入口）；W2 已落（`091ea1fc`） | W2（已解除） |
 | **Q4** | D10「永不默认收录」是否允许**显式 opt-in**（默认不带 + 用户勾选 + 导入仍拒）？ | **允许**：保留迁移路径，但包内可能有该文件／**不允许**：彻底封死，迁移需手配 | Phase 3 |
 | **Q5** | D12「默认拒绝」的「默认」是否蕴含显式放行口（如 `--allow-outside-home`）？ | **无放行口**（措辞应改「一律拒绝」）／**有放行口**（等于把 P0 降级为可绕过） | Phase 1 |
 | **Q6** | D7「暂不自动触发」是否留可配置开关？ | **留**（要定默认值 + 暴露面）／**不留**（将来启用要改接口） | Phase 2（不阻塞） |

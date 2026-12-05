@@ -351,7 +351,39 @@
 
 **4. 本地提交链收口（`0a35c839` 起本接力轮次，均仅本地提交、未执行 `git push`）**
 
-`0a35c839`（P0-C 第二件 Q17-A）→ `d3f68b53`（SAFE MODE `RECOVERED` 自动清补单）→ `6c3e0602`（P0-C 第三件 D17 契约/证据/E9）→ `2533b8f9`（P0-D 第一件 HTTP `/export` L2→L1 + Q16-A）→ `cd306754`（P0-D 第二件 CLI `dcm backup` GLOBAL 锁 + D4/S1）→ `7f806f32`（P0-D 第三件 B2 回填 + 证据 + E10）→ 本轮 Phase 5 台账收口（E11 + B6 解除）。
+`0a35c839`（P0-C 第二件 Q17-A）→ `d3f68b53`（SAFE MODE `RECOVERED` 自动清补单）→ `6c3e0602`（P0-C 第三件 D17 契约/证据/E9）→ `2533b8f9`（P0-D 第一件 HTTP `/export` L2→L1 + Q16-A）→ `cd306754`（P0-D 第二件 CLI `dcm backup` GLOBAL 锁 + D4/S1）→ `7f806f32`（P0-D 第三件 B2 回填 + 证据 + E10）→ `a0865d3a`（Phase 5 台账收口 E11 + B6 解除）。
+
+### E12 · 2026-12-05 · W1–W8 延后项全部收口（Wave 1–6）与全量回归
+
+**用户裁定执行**：① **W1** `FileSystemFacade.writeFile` / `writeHostFile` 增加 `{ symlink?: 'follow' | 'reject' }`，并在 `writeImportFile` 传入 `'reject'`；② **W2（Q3=补）+ W5**：抽取 `src/core/sec01.ts` 将 `sync-cloud-config.json`（含档案级路径）纳入 SEC-01 导入与恢复（`planRestore`）阻断、保持采集侧不收，并同步两份对外契约；③ **W3 + W4**：救援台 `runSnapshotRestore` 纳入 env-lock + `Phase3Recovery.runJournaled`，`backup-schedule` PUT 与 `sync/pull` 尾写 `writeSyncConfig` 纳入 GLOBAL 锁；④ **W6**：消解全部 227 条循环依赖并将 `.dependency-cruiser-known-violations.json` 清空至 `[]`；⑤ **W7（W7a）**：保留 `safeExtractHardened` 导出并修正误导注释；⑥ **W8**：抽离 `src/core/file-section-secrets.ts` 为离线 `dcm backup` 补齐文件分区明文脱敏，并将 `BackupCollection.secretsHandled` 透传至 `containsSecrets`。
+
+**1. Wave 1–5 增量提交链（均仅本地提交、未执行 `git push`）**
+
+| 提交 | 内容 | 基线红证 / 专项验证 |
+|---|---|---|
+| `54f0329d` | **W1 + W7**：门面 `symlink: 'reject'` 与 `writeImportFile` 接线；修正 `safeExtractHardened` 注释 | 红证 `import-write-fence.test.ts` 8 / 6 pass / 2 fail；改后 5 组 95/95 pass / exit 0、`typecheck` / `arch:check` exit 0 |
+| `091ea1fc` | **W2 + W5**：新增 `src/core/sec01.ts`、`planRestore` SEC-01 阻断、`sync-cloud-config.json` 入阻断清单与两份契约更新 | 红证 `self.test.ts` 16/15/1 fail & `restore.test.ts` fail；改后 8 组 111/110/0/1 skipped（EX-09） |
+| `3a498bf5` | **W3 + W4**：`runSnapshotRestore` env-lock + `runJournaled`、`PUT /backup-schedule` & `sync/pull` `writeSyncConfig` 加锁 | 红证 5 / 1 pass / 4 fail；改后 5 组 61/61 pass（`rescue-restore-journal` 3/3 pass） |
+| `07f8a88b` | **W8**：`src/core/file-section-secrets.ts` 脱敏抽取与离线 `dcm backup` `containsSecrets` 透传 | 红证 3 / 1 pass / 2 fail；改后 12 组 163/163 pass |
+| `e311948b` | **W6 第一批**：独立 `src/routes/context.ts`、收口 `src/foreign/types.ts`、`readSkillUnits` 移入 `session-read.ts` | `depcruise --no-ignore-known` 227→17；`file-size-ratchet` + `route-parity` + `src/foreign/*.test.ts` 416/414/0/2 skipped |
+| `2769c8e6` | **W6 第二批**：消除其余 17 条循环依赖（`rollback-types.ts` / `migrations/types.ts` / `merge-types.ts` / `sync-report-types.ts` 等），清空 `.dependency-cruiser-known-violations.json` 为 `[]` | `depcruise --no-ignore-known` **0 violations / exit 0**（765 modules / 4641 deps）；`npm run build` exit 0；受影响域 + 自包含包 4392/4391/0/1 skipped |
+| `684518dc` | **测试路径随 W6 同步**：`src/ui/rollback-view.test.ts` 读取 `RollbackCode` union 路径从 `rollback-point.ts` 改指 `rollback-types.ts` | 单测 31/31 pass、`typecheck` exit 0 |
+
+**2. Wave 6 最终全量回归与护栏核验（Windows 11 `win32`，系统默认 `TEMP`，`684518dc` 代码基准）**
+
+| 检查项 | 命令 | 结果 |
+|---|---|---|
+| 类型检查 | `npm run typecheck` | exit 0（0 errors） |
+| 零例外架构门禁 | `npx depcruise src --config .dependency-cruiser.cjs --no-ignore-known` | **exit 0（765 modules / 4641 deps / 0 violations）** |
+| AGENTS 预算守卫 | `node scripts/check-agents-budget.mjs` | exit 0（28626 B / 28672 B） |
+| 文档版本一致性 | `node scripts/check-doc-versions.mjs` | exit 0（`current=0.14.0` / 3 处 / 不一致 0） |
+| 本批改动文档 lint | `npx markdownlint-cli2 --no-globs`（5 份已改文档） | exit 0（0 issues；未改且脏的 `docs/architecture/data-dirs-v3-migration-plan.md` 仍保持不触碰） |
+| 全仓冒烟测试 | `npm run smoke` | exit 0（12 / 12 pass / 723.4 ms） |
+| 全仓全量测试 | `npm test` | **exit 0（7901 / 7897 pass / 0 fail / 4 skipped / 250.9 s）** |
+
+**全量 `npm test` 4 条 skipped 明细**：① `t9 Copilot 真机取样`（无 `~/.copilot`）；② `t12 Cursor 真机取样`（无 `~/.cursor`）；③ `sha256Hex 2 GiB + 1 B`（`DCM_BIG_HASH=1` 门控）；④ `EX-09 旧版本读 extras`（既定跳过）。
+
+**未验证跨平台分支（NOT VERIFIED，延续并实话保留）**：POSIX 真实目录 symlink 越界、`win32` 文件所有者实盘 `EACCES`、Windows 非开发者模式 file symlink。
 
 ## 8. E1 之后的两处口径更正（Chief 裁定，队长复核后采纳）
 
