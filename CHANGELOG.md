@@ -84,6 +84,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔐 安全 · Security
 
+- 恢复前的完整性校验不再依赖调用方传参：每次生成恢复计划都会先证明「快照里的字节与元数据一致」，快照根目录缺省从快照所在目录的上一级推导；旧的快照（没有 manifest）仍按既有口径、显式确认后可恢复。
+  Restoring no longer relies on the caller supplying the snapshot root: every restore plan first proves the snapshot's bytes match its metadata, deriving the root from the snapshot directory's parent when none is given; legacy snapshots without a manifest keep their existing explicit-confirmation path.
 - 插件数据里的令牌文件（如 `agent-token.txt`）不再进包：此前只挡得住 `token.json` 这类固定文件名，换个名字就会把令牌打进备份包。
   Token files inside plugin data (such as `agent-token.txt`) are no longer packed: previously only fixed names like `token.json` were blocked, so a differently named token could end up in a backup bundle.
 - 备份包不再把目录里的令牌与私钥原样带走：技能等目录中的 `.json` / `.yaml` / `.toml` / `.env` 文本文件会先在包内把密钥值换成占位符，`.md` / `.txt` 这类改不了的文件只要命中就整份不进包；OAuth 凭据文件（如 `oauth.json`）与 `credentials*.json` 默认不进包。报告会逐条列出被脱敏、被跳过或因此跳过整份的路径与原因，不再出现「包里带着可用令牌、报告却说没敏感内容」。勾选「连凭据一起加密导出」时这条规则让路：这些文件会随加密包逐字带走，因为你已经选择用密码保管它们。（issue #164）
