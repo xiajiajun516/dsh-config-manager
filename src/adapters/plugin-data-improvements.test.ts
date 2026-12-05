@@ -233,4 +233,40 @@ test('P2-2 告警溢出可见：30 条声明告警展示 20 条并附带 +10 汇
   const trunc = out.warnings.find((w) => w.includes('+10'));
   assert.ok(trunc !== undefined, '30 条时应展示 +10 溢出汇总：' + JSON.stringify(out.warnings));
   assert.match(trunc, /30/);
+  const truncDiag = (out.diagnostics ?? []).find((d) => d.code === 'declaration.warnings-truncated');
+  assert.equal(truncDiag?.detail?.['omitted'], 10);
+  assert.equal(truncDiag?.detail?.['total'], 30);
+});
+
+test('P2-1 机器码进报告：drop / unknownKey / resolve / shadow 均可按稳定 code 检索', async () => {
+  const ctx = ctxFor('C:\\Users\\alice');
+  await ctx.fs.writeFile('profiles/web/package.json', bytes('{"dependencies":{"dsh-diag":"1.0.0"}}'));
+  await ctx.fs.writeFile(
+    'profiles/web/node_modules/dsh-diag/package.json',
+    bytes(JSON.stringify({
+      name: 'dsh-diag',
+      dsh: {
+        dataDirs: [
+          { path: '@$/bad' },
+          { path: '.mnemon/sub' },
+          { path: '.diag-resolve', mispelledKey: 1, resolve: { from: '~/missing.json', key: 'dir' } },
+        ],
+      },
+    })),
+  );
+  const builtin: PluginDataSource[] = [{
+    id: 'builtin-mnemon',
+    packages: ['mnemon'],
+    evidence: 'documented',
+    areas: [{ root: 'osHome', relPath: '.mnemon', role: 'config' }],
+  }];
+  const adapter = new PluginDataAdapter('pluginData', { sources: builtin, env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  const codes = new Set((out.diagnostics ?? []).map((d) => d.code));
+  assert.ok(codes.has('declaration.reserved-prefix'), '10 类 drop 原因应以 declaration.<reason> 进诊断');
+  assert.ok(codes.has('declaration.unknown-key'), '未知键应进 declaration.unknown-key');
+  assert.ok(codes.has('resolve.missing'), 'resolve 缺失应进 resolve.missing');
+  const shadowDiag = (out.diagnostics ?? []).find((d) => d.code === 'overlap.shadowed');
+  assert.equal(shadowDiag?.detail?.['shadowedBySource'], 'builtin-mnemon');
+  assert.equal(shadowDiag?.detail?.['shadowedByRoot'], 'osHome');
 });

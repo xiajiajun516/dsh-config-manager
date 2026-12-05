@@ -75,7 +75,7 @@ import type { FilesSection } from '../schema/types.ts';
 import type { ManifestArea } from '../schema/types.ts';
 import type {
   ApplyResult, DataDirHint, ExportOptions, ExportSection, ExportUnit, FileSystemFacade, HostContext,
-  ImportContext, PlanItem, SectionPreview,
+  ImportContext, PlanItem, ReportDiagnostic, SectionPreview,
 } from '../core/types.ts';
 
 /** 区域条目（来源 + 区域），编译期与运行期唯一的区域表示 */
@@ -262,6 +262,8 @@ interface CollectScope {
   convergenceDrops?: readonly OwnerConvergenceDrop[];
   /** 本轮产出的结构化提示（`P1-12b`）：收集期才拿得到的事实（未授权 / 环境变量覆盖） */
   hints?: DataDirHint[];
+  /** 本轮产出的机器可读诊断（`P2-1` / `F1-15`） */
+  diagnostics?: ReportDiagnostic[];
 }
 
 export interface PluginDataAdapterOptions {
@@ -367,6 +369,9 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   /** 因超过展示上限而被省略的声明告警计数（绝不静默截断） */
   private declarationWarningsOverflow = 0;
   private resolveWarningsOverflow = 0;
+  /** `P2-1`：声明解析与定位阶段产出的机器码诊断 */
+  private declarationDiagnostics: ReportDiagnostic[] = [];
+  private positionDiagnostics: ReportDiagnostic[] = [];
   /** 同一批事实的结构化出口（`P1-12b`）：中文串留给 warnings，界面用这份 */
   private patternHints: DataDirHint[] = [];
   /** 本次扫描的声明集合（key = profile|pkg），供 recordLedger 写回 */
@@ -413,6 +418,17 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     if (scope === undefined) return;
     if (scope.hints === undefined) scope.hints = [];
     scope.hints.push(hint);
+  }
+
+  private pushDiagnostic(diag: ReportDiagnostic): void {
+    const scope = this.scope.getStore();
+    if (scope === undefined) return;
+    if (scope.diagnostics === undefined) scope.diagnostics = [];
+    scope.diagnostics.push(diag);
+  }
+
+  private collectDiagnostics(scope: CollectScope): ReportDiagnostic[] {
+    return [...this.declarationDiagnostics, ...this.positionDiagnostics, ...(scope.diagnostics ?? [])];
   }
 
   /**
@@ -528,6 +544,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   ): Promise<PluginDataSource[]> {
     this.resolveWarnings = [];
     this.resolveWarningsOverflow = 0;
+    this.positionDiagnostics = [];
     const cache = new Map<string, ResolveReadResult>();
     const homeAbs = osHomeDirOf(ctx);
     const out: PluginDataSource[] = [];
@@ -547,13 +564,25 @@ export class PluginDataAdapter extends FileCollectionAdapter {
           if (fromResolve.ok) {
             value = fromResolve.value;
           } else if (this.resolveWarnings.length < MAX_DECLARATION_WARNINGS) {
-            this.resolveWarnings.push(engineMsg('adapter.pluginDataResolveFallback', {
+            const msg = engineMsg('adapter.pluginDataResolveFallback', {
               name: pkgName,
               path: area.relPath,
               from: resolve.from,
               key: resolve.key,
               reason: engineMsg(RESOLVE_FAILURE_REASON_KEYS[fromResolve.reason]),
-            }));
+            });
+            this.resolveWarnings.push(msg);
+            this.positionDiagnostics.push({
+              code: `resolve.${fromResolve.reason}`,
+              detail: {
+                plugin: pkgName,
+                path: area.relPath,
+                from: resolve.from,
+                key: resolve.key,
+                reason: fromResolve.reason,
+              },
+              message: msg,
+            });
           } else {
             this.resolveWarningsOverflow += 1;
           }
@@ -573,12 +602,18 @@ export class PluginDataAdapter extends FileCollectionAdapter {
             path: area.relPath,
             value: clipReportValue(value ?? ''),
           };
-          this.patternWarnings.push(engineMsg(
+          const msg = engineMsg(
             pos.disposition === 'not-allowed'
               ? 'adapter.pluginDataResolveOutsideNotAllowed'
               : 'adapter.pluginDataResolveForbidden',
             vars,
-          ));
+          );
+          this.patternWarnings.push(msg);
+          this.positionDiagnostics.push({
+            code: `position.${pos.disposition}`,
+            detail: { plugin: pkgName, path: area.relPath, disposition: pos.disposition },
+            message: msg,
+          });
           // 未授权，已跳过（不是「已拒绝」：我们从没向用户要过这份授权）
           // `P1-12b`：结构化提示 —— 用户要能照着改 `package.json`，所以 field 给完整那一行。
           this.pushHint({
@@ -674,6 +709,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       return this.declaredMemo.sources;
     }
     const { sources: scanned, dropped, warnings: patterns, warningsOverflow: scanWarningsOverflow } = await scanDeclaredDataSources(ctx);
+    const declDiagnostics: ReportDiagnostic[] = [];
     // 非法 include/exclude/env/枚举/未知键逐条点名（审计 B-1 + P1-10）：区域照常收集，但那条规则或字段不会生效
     this.patternWarnings = patterns.slice(0, MAX_DECLARATION_WARNINGS).map((w) => {
       const vars = {
@@ -689,7 +725,21 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         : w.field === 'include' || w.field === 'exclude' || w.field === 'env'
           ? 'adapter.pluginDataPatternIgnored'
           : 'adapter.pluginDataFieldIgnored';
-      return engineMsg(key, vars);
+      const msg = engineMsg(key, vars);
+      declDiagnostics.push({
+        code: w.field === 'unknownKey'
+          ? 'declaration.unknown-key'
+          : w.field === 'include' || w.field === 'exclude' || w.field === 'env'
+            ? 'declaration.pattern-ignored'
+            : 'declaration.field-ignored',
+        detail: {
+          plugin: w.packageName,
+          path: w.path,
+          ...(w.field === 'unknownKey' ? { key: clipReportValue(w.value) } : { field: w.field, value: clipReportValue(w.value) }),
+        },
+        message: msg,
+      });
+      return msg;
     });
     // `P1-12b`：同一批事实的结构化出口。**不从中文串反推**（那正是要消灭的反模式），
     // `field` 写作者能照抄进 package.json 的键名；`unknownKey` 时原键名就在 `w.value` 里，绝不把内部枚举 `'unknownKey'` 放进提示。
@@ -702,10 +752,19 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     }));
     // 坏声明逐条点名（审计 A4）：只丢那一条区域，同一声明的其它区域照旧收集 ——
     // 静默丢掉等于让用户以为「这个插件没有数据」，而它其实有一半数据在包外
-    this.declarationWarnings = dropped.slice(0, MAX_DECLARATION_WARNINGS).map((d) => engineMsg(
-      'adapter.pluginDataDeclarationDropped',
-      { name: d.packageName, path: d.path, reason: engineMsg(DROP_REASON_KEYS[d.reason]) },
-    ));
+    this.declarationWarnings = dropped.slice(0, MAX_DECLARATION_WARNINGS).map((d) => {
+      const msg = engineMsg(
+        'adapter.pluginDataDeclarationDropped',
+        { name: d.packageName, path: d.path, reason: engineMsg(DROP_REASON_KEYS[d.reason]) },
+      );
+      declDiagnostics.push({
+        code: `declaration.${d.reason}`,
+        detail: { plugin: d.packageName, path: clipReportValue(d.path), reason: d.reason },
+        message: msg,
+      });
+      return msg;
+    });
+    this.declarationDiagnostics = declDiagnostics;
     this.declarationWarningsOverflow =
       scanWarningsOverflow
       + Math.max(0, patterns.length - MAX_DECLARATION_WARNINGS)
@@ -985,14 +1044,27 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     const shadowedAll = this.declaredMemo?.shadowed ?? [];
     const shadowedShown = shadowedAll.slice(0, MAX_DECLARATION_WARNINGS);
     for (const shadowed of shadowedShown) {
-      warnings.push(engineMsg('adapter.pluginDataDeclaredShadowedDetail', {
+      const msg = engineMsg('adapter.pluginDataDeclaredShadowedDetail', {
         name: shadowed.name,
         path: shadowed.path,
         root: shadowed.root,
         sourceId: shadowed.shadowedBy.sourceId,
         ownerRoot: shadowed.shadowedBy.root,
         ownerPath: shadowed.shadowedBy.relPath,
-      }));
+      });
+      warnings.push(msg);
+      this.pushDiagnostic({
+        code: 'overlap.shadowed',
+        detail: {
+          plugin: shadowed.name,
+          path: shadowed.path,
+          root: shadowed.root,
+          shadowedBySource: shadowed.shadowedBy.sourceId,
+          shadowedByRoot: shadowed.shadowedBy.root,
+          shadowedByPath: shadowed.shadowedBy.relPath,
+        },
+        message: msg,
+      });
     }
     const omittedDeclWarnings =
       this.declarationWarningsOverflow
@@ -1004,10 +1076,17 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         + this.patternWarnings.length
         + this.resolveWarnings.length
         + shadowedShown.length;
-      warnings.push(engineMsg('adapter.pluginDataWarningsTruncated', {
+      const total = shownDeclWarnings + omittedDeclWarnings;
+      const msg = engineMsg('adapter.pluginDataWarningsTruncated', {
         omitted: String(omittedDeclWarnings),
-        total: String(shownDeclWarnings + omittedDeclWarnings),
-      }));
+        total: String(total),
+      });
+      warnings.push(msg);
+      this.pushDiagnostic({
+        code: 'declaration.warnings-truncated',
+        detail: { omitted: omittedDeclWarnings, total },
+        message: msg,
+      });
     }
     for (const entry of entries) {
       const { area } = entry;
@@ -1267,10 +1346,12 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     // 每次导出各持一份作用域（审计 P2-7）：告警与区域表都属于**这一次**调用，收尾时从它合并/登记
     const scope: CollectScope = { warnings: [] };
     const out = await this.scope.run(scope, () => super.export(ctx, options));
+    const diagnostics = this.collectDiagnostics(scope);
     const merged: ExportSection<FilesSection> = {
       ...out,
       warnings: [...out.warnings, ...scope.warnings],
       hints: this.collectHints(scope),
+      ...(diagnostics.length > 0 ? { diagnostics } : {}),
     };
     if (scope.entries !== undefined) this.unitsOf.set(merged, scope.entries);
     if (scope.entries !== undefined) this.areasOf.set(merged, this.buildAreaManifest(scope.entries));
@@ -1280,10 +1361,12 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   override async preview(ctx: HostContext, options: ExportOptions): Promise<SectionPreview<FilesSection>> {
     const scope: CollectScope = { warnings: [] };
     const out = await this.scope.run(scope, () => super.preview(ctx, options));
+    const diagnostics = this.collectDiagnostics(scope);
     const section: ExportSection<FilesSection> = {
       ...out.section,
       warnings: [...out.section.warnings, ...scope.warnings],
       hints: this.collectHints(scope),
+      ...(diagnostics.length > 0 ? { diagnostics } : {}),
     };
     if (scope.entries !== undefined) this.unitsOf.set(section, scope.entries);
     if (scope.entries !== undefined) this.areasOf.set(section, this.buildAreaManifest(scope.entries));

@@ -44,7 +44,7 @@ import type {
 } from '../schema/types.ts';
 import type {
   ConfigAdapter, EncryptionProvider, ExportOptions, ExportReport,
-  ExportSection, HostContext, SecretScanner, SensitiveHit,
+  ExportSection, HostContext, ReportDiagnostic, SecretScanner, SensitiveHit,
 } from './types.ts';
 
 /** m1：每导出一个分区前的进度回调信息（Host 侧 run 状态更新用；section = adapter id） */
@@ -502,6 +502,7 @@ export class Exporter {
     let maxEntryBytes = 0;
     /** `P1-3` 包内区域清单：由支持该能力的分区自己报（其余分区不产条目） */
     const bundleAreas: ManifestArea[] = [];
+    const diagnostics: ReportDiagnostic[] = [];
     for (const adapter of this.adapters) {
       if (!selected.includes(adapter.id)) continue;
       sectionIndex += 1;
@@ -594,6 +595,11 @@ export class Exporter {
       sections.push({ ...section, data: sanitized });
       included.push({ section: adapter.id, counts: section.counts });
       warnings.push(...section.warnings);
+      if (section.diagnostics !== undefined && section.diagnostics.length > 0) {
+        for (const diag of section.diagnostics) {
+          diagnostics.push(diag.section === undefined ? { ...diag, section: adapter.id } : diag);
+        }
+      }
       // 3b. 内存闸门：每收一个分区复核一次（写盘还要 deflate 输出，越早停手越少拖后续分区进内存）。
       residentBytes += sectionBytesOf(sanitized);
       maxEntryBytes = Math.max(maxEntryBytes, maxSectionEntryBytes(sanitized));
@@ -847,6 +853,7 @@ export class Exporter {
       },
       file: { name: path.basename(outPath), sizeBytes: stat.size },
       warnings,
+      ...(diagnostics.length > 0 ? { diagnostics } : {}),
     };
     return { zipPath: outPath, manifest, report };
   }

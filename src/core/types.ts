@@ -130,6 +130,19 @@ export interface ExportSection<T = unknown> {
    * 而不是退化成一条泛泛的说明。生产端接法见 `DataDirHint` 各字段注释。
    */
   hints?: DataDirHint[];
+  /**
+   * 报告里的结构化诊断（P2-1 / F1-15；缺省 = 本分区没有诊断条目）。
+   * 仅在非空时挂出，供自动化按稳定 `code` 检索而不必解析本地化字符串。
+   */
+  diagnostics?: ReportDiagnostic[];
+}
+
+/** 报告里的结构化诊断条目（P2-1 / F1-15：机器可检索、绝不含凭据值） */
+export interface ReportDiagnostic {
+  readonly code: string;
+  readonly section?: SectionId;
+  readonly detail?: Readonly<Record<string, string | number | boolean>>;
+  readonly message?: string;
 }
 
 /**
@@ -1574,6 +1587,7 @@ export interface ExportReport {
   };
   file: { name: string; sizeBytes: number };
   warnings: string[];
+  diagnostics?: ReportDiagnostic[];
 }
 
 /* ---------------- ConfigAdapter 契约（m5 实现；§13.2） ---------------- */
