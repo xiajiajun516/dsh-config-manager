@@ -17,10 +17,16 @@ import path from 'node:path';
 
 import { Exporter } from '../../src/core/exporter.ts';
 import { Importer } from '../../src/core/importer.ts';
-import { PluginDataAdapter } from '../../src/adapters/plugin-data.ts';
+import { PluginDataAdapter, judgeBundleAreas } from '../../src/adapters/plugin-data.ts';
+import { buildIdentityTable } from '../../src/core/plugin-data-registry.ts';
+import { restore, revertRestore } from '../../src/core/restore.ts';
+import { runDoctorCommand, type DoctorReport } from '../../src/cli/doctor.ts';
 import { makeContext, MemSnapshotStore, type MockHostContext } from '../../src/adapters/test-helpers.ts';
+import { parseManifest, MANIFEST_FILE } from '../../src/schema/manifest.ts';
+import { parseZip } from '../../src/utils/zip.ts';
 import { rebuildBundle } from '../conformance/corpus.ts';
 import type { FileSystemFacade } from '../../src/core/types.ts';
+import type { Snapshot } from '../../src/core/types.ts';
 import type { SectionId } from '../../src/schema/types.ts';
 
 const PLATFORM = process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux';
@@ -321,5 +327,191 @@ test('E2E 5：已安装插件自述声明 —— 目标机装了才放行（新 
     const result = await importerFor(dst).executeImportPlan(zip, plan, { confirm: true });
     assert.equal(result.ok, true);
     assert.equal(await fsp.readFile(path.join(homeB, '.fake-plugin', 'state.json'), 'utf8'), '{"a":1}');
+  });
+});
+
+test('E2E 6：真盘父子扣除 + manifest.areas[] + report.diagnostics（含未知键拼写错）跨 home 迁移', async () => {
+  await withHomes(async (homeA, homeB, root) => {
+    const seedPlugin = async (home: string): Promise<void> => {
+      const modDir = path.join(home, '.dsh', 'profiles', 'web', 'node_modules', 'dsh-tree');
+      await fsp.mkdir(modDir, { recursive: true });
+      await fsp.writeFile(path.join(home, '.dsh', 'profiles', 'web', 'package.json'), JSON.stringify({ dependencies: { 'dsh-tree': '1.0.0' } }), 'utf8');
+      await fsp.writeFile(
+        path.join(modDir, 'package.json'),
+        JSON.stringify({
+          name: 'dsh-tree',
+          dsh: {
+            dataDirs: [
+              { path: '.dsh-tree', id: 'root', role: 'config', exculde: ['tmp'] },
+              { path: 'media/assets', parent: 'root', role: 'assets' },
+              { path: 'cache', parent: 'root', role: 'cache' },
+            ],
+          },
+        }),
+        'utf8',
+      );
+    };
+    await seedPlugin(homeA);
+    await fsp.mkdir(path.join(homeA, '.dsh-tree', 'media', 'assets'), { recursive: true });
+    await fsp.mkdir(path.join(homeA, '.dsh-tree', 'cache'), { recursive: true });
+    await fsp.writeFile(path.join(homeA, '.dsh-tree', 'prefs.json'), '{"v":1}', 'utf8');
+    await fsp.writeFile(path.join(homeA, '.dsh-tree', 'media', 'assets', 'hero.bin'), 'HERO', 'utf8');
+    await fsp.writeFile(path.join(homeA, '.dsh-tree', 'cache', 'temp.dat'), 'SKIP', 'utf8');
+
+    const zip = path.join(root, 'e2e6-dedup.zip');
+    const dedupAdapters = [
+      new PluginDataAdapter('pluginData', { env: {}, ownerDeduction: true }),
+      new PluginDataAdapter('pluginAssets', { env: {}, ownerDeduction: true }),
+    ];
+    const exported = await new Exporter({ ctx: diskCtx(homeA), adapters: dedupAdapters }).export({
+      includeSecrets: false,
+      only: ['pluginData', 'pluginAssets'],
+      outPath: zip,
+    });
+
+    const names = parseZip(await fsp.readFile(zip)).names();
+    assert.ok(names.includes('plugin-data/.dsh-tree/prefs.json'));
+    assert.ok(names.includes('plugin-assets/.dsh-tree/media/assets/hero.bin'));
+    assert.equal(names.includes('plugin-data/.dsh-tree/media/assets/hero.bin'), false, '父子扣除下资产不得再出现在 plugin-data/');
+    assert.equal(names.some((n) => n.includes('cache')), false, '缓存不得入包');
+
+    const manifest = parseManifest(parseZip(await fsp.readFile(zip)).readEntryText(MANIFEST_FILE));
+    assert.ok((manifest.areas ?? []).some((a) => a.pkg === 'dsh-tree' && a.areaId === 'root'));
+    assert.ok((manifest.areas ?? []).some((a) => a.pkg === 'dsh-tree' && a.areaId === 'root/media/assets'));
+    assert.ok((exported.report.diagnostics ?? []).some((d) => d.code === 'declaration.unknown-key' && d.detail?.['key'] === 'exculde'));
+
+    await seedPlugin(homeB);
+    const dst = diskCtx(homeB);
+    const importer = importerFor(dst);
+    const plan = await importer.createImportPlan(zip, { strategy: 'merge', resolutions: {}, pathMappings: [] });
+    const exec = await importer.executeImportPlan(zip, plan, { confirm: true });
+    assert.equal(exec.ok, true);
+    assert.equal(await fsp.readFile(path.join(homeB, '.dsh-tree', 'prefs.json'), 'utf8'), '{"v":1}');
+    assert.equal(await fsp.readFile(path.join(homeB, '.dsh-tree', 'media', 'assets', 'hero.bin'), 'utf8'), 'HERO');
+    assert.equal(await existsAbs(path.join(homeB, '.dsh-tree', 'cache')), false);
+  });
+});
+
+test('E2E 7：未装插件 areas 校验 + 卸载插件后磁盘残留目录在后续导出可见', async () => {
+  await withHomes(async (homeA, homeB, root) => {
+    const modDir = path.join(homeA, '.dsh', 'profiles', 'web', 'node_modules', 'dsh-ephemeral');
+    await fsp.mkdir(modDir, { recursive: true });
+    await fsp.writeFile(path.join(homeA, '.dsh', 'profiles', 'web', 'package.json'), JSON.stringify({ dependencies: { 'dsh-ephemeral': '1.0.0' } }), 'utf8');
+    await fsp.writeFile(
+      path.join(modDir, 'package.json'),
+      JSON.stringify({ name: 'dsh-ephemeral', dsh: { dataDirs: [{ path: '.ephemeral', id: 'main' }] } }),
+      'utf8',
+    );
+    await fsp.mkdir(path.join(homeA, '.ephemeral'), { recursive: true });
+    await fsp.writeFile(path.join(homeA, '.ephemeral', 'state.txt'), 'keep', 'utf8');
+
+    const zip1 = path.join(root, 'ephemeral-1.zip');
+    await exportSection(diskCtx(homeA), ['pluginData'], zip1);
+    const m1 = parseManifest(parseZip(await fsp.readFile(zip1)).readEntryText(MANIFEST_FILE));
+    const judged = judgeBundleAreas(m1.areas, buildIdentityTable([]), 'pluginData');
+    assert.equal(judged.anomalies[0]?.verdict, 'unknown-package');
+    assert.equal(await existsAbs(path.join(homeB, '.ephemeral')), false);
+
+    // 卸载插件（保留 .ephemeral 磁盘数据）：下次真盘导出不收未声明文件，但警告明示仍在磁盘上
+    await fsp.writeFile(path.join(homeA, '.dsh', 'profiles', 'web', 'package.json'), JSON.stringify({ dependencies: {} }), 'utf8');
+    await fsp.rm(modDir, { recursive: true, force: true });
+
+    const zip2 = path.join(root, 'ephemeral-2.zip');
+    const out2 = await new Exporter({ ctx: diskCtx(homeA), adapters: adapters() }).export({
+      includeSecrets: false,
+      only: ['pluginData'],
+      outPath: zip2,
+    });
+    assert.equal(parseZip(await fsp.readFile(zip2)).names().some((n) => n.includes('.ephemeral')), false);
+    assert.ok(out2.report.warnings.some((w) => w.includes('dsh-ephemeral') && w.includes('仍在')), JSON.stringify(out2.report.warnings));
+  });
+});
+
+test('E2E 8：真盘 stagedWrite + mtimeMs 恢复 + restore-plan.json 与 revertRestore 一键反悔', async () => {
+  await withHomes(async (homeA, _homeB, root) => {
+    const snapshots = path.join(root, 'snapshots');
+    const snapshotDir = path.join(snapshots, 'snap-e2e8');
+    await fsp.mkdir(path.join(snapshotDir, 'blobs', 'host'), { recursive: true });
+    await fsp.mkdir(path.join(homeA, 'skills'), { recursive: true });
+    await fsp.writeFile(path.join(homeA, 'skills', 'note.md'), 'BEFORE-RESTORE', 'utf8');
+    await fsp.writeFile(path.join(snapshotDir, 'blobs', 'host', 'note'), 'SNAPSHOT-SECRET-PAYLOAD', 'utf8');
+
+    const recordedMtime = Date.UTC(2024, 5, 15, 12, 0, 0);
+    const snapshot: Snapshot = {
+      id: 'snap-e2e8',
+      createdAt: '2026-12-05T00:00:00.000Z',
+      sourceZip: 'e2e.zip',
+      entries: [],
+      status: 'done',
+      beforePlugins: [],
+      hostFileBackups: [{
+        relPath: 'skills/note.md',
+        blobPath: 'blobs/host/note',
+        existed: true,
+        mtimeMs: recordedMtime,
+      }],
+    };
+    await fsp.writeFile(path.join(snapshotDir, 'snapshot.json'), JSON.stringify(snapshot, null, 2), 'utf8');
+
+    const report = await restore({
+      snapshotDir,
+      homeDir: homeA,
+      profile: 'web',
+      snapshotsRoot: snapshots,
+      stagedWrite: true,
+    });
+    assert.deepEqual(report.failed, []);
+    assert.ok(report.restored.includes('skills/note.md'));
+    assert.equal(await existsAbs(path.join(snapshotDir, 'staging')), false, 'staging 用完应已清理');
+    assert.equal(await fsp.readFile(path.join(homeA, 'skills', 'note.md'), 'utf8'), 'SNAPSHOT-SECRET-PAYLOAD');
+
+    const restoredStat = await fsp.stat(path.join(homeA, 'skills', 'note.md'));
+    assert.ok(Math.abs(restoredStat.mtimeMs - recordedMtime) <= 2000, `mtimeMs 应接近快照值: ${restoredStat.mtimeMs}`);
+
+    const revertPlanRaw = await fsp.readFile(path.join(snapshotDir, 'restore-plan.json'), 'utf8');
+    assert.equal(revertPlanRaw.includes('SNAPSHOT-SECRET-PAYLOAD'), false, '回退计划绝不能落文件内容明文');
+
+    const rev = await revertRestore({ snapshotDir, homeDir: homeA });
+    assert.deepEqual(rev.failed, []);
+    assert.equal(await fsp.readFile(path.join(homeA, 'skills', 'note.md'), 'utf8'), 'BEFORE-RESTORE');
+  });
+});
+
+test('E2E 9：真盘 25 条声明告警溢出展示 +5，且同文件经 runDoctorCommand 产出四要素诊断', async () => {
+  await withHomes(async (homeA, _homeB, root) => {
+    const pkgPath = path.join(homeA, '.dsh', 'profiles', 'web', 'node_modules', 'dsh-noisy', 'package.json');
+    await fsp.mkdir(path.dirname(pkgPath), { recursive: true });
+    await fsp.writeFile(path.join(homeA, '.dsh', 'profiles', 'web', 'package.json'), JSON.stringify({ dependencies: { 'dsh-noisy': '1.0.0' } }), 'utf8');
+    const badExcludes = Array.from({ length: 25 }, (_, i) => `/bad-${i}/`);
+    await fsp.writeFile(
+      pkgPath,
+      JSON.stringify({ name: 'dsh-noisy', dsh: { dataDirs: [{ path: '.noisy', exclude: badExcludes }] } }),
+      'utf8',
+    );
+
+    const zip = path.join(root, 'e2e9-noisy.zip');
+    const exported = await new Exporter({ ctx: diskCtx(homeA), adapters: adapters() }).export({
+      includeSecrets: false,
+      only: ['pluginData'],
+      outPath: zip,
+    });
+    assert.ok(exported.report.warnings.some((w) => w.includes('+5')), JSON.stringify(exported.report.warnings));
+    const truncDiag = (exported.report.diagnostics ?? []).find((d) => d.code === 'declaration.warnings-truncated');
+    assert.equal(truncDiag?.detail?.['omitted'], 5);
+    assert.equal(truncDiag?.detail?.['total'], 25);
+
+    const outLines: string[] = [];
+    const code = await runDoctorCommand(
+      { positionals: [pkgPath], json: true },
+      { log: (s) => outLines.push(s), error: () => undefined },
+    );
+    assert.equal(code, 0, '只有 pattern 警告（无 drop）时 doctor 退出码为 0');
+    const doc = JSON.parse(outLines.join('\n')) as DoctorReport;
+    assert.equal(doc.validAreas, 1);
+    assert.equal(doc.issues.length, 20);
+    assert.equal(doc.issues[0]?.index, 1);
+    assert.equal(doc.issues[0]?.field, 'exclude');
+    assert.equal(doc.issues[0]?.code, 'pattern-ignored');
+    assert.ok(doc.issues[0]!.fix.length > 0);
   });
 });
