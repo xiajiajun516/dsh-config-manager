@@ -38,6 +38,7 @@ import {
 import type { RestoreJournalPort, RestoreWalHandle, RestoreWalSettleStatus } from './restore-wal.ts';
 import type { RestoreResumeHint } from './restore-resume.ts';
 import { parseJsonSafe } from '../utils/json.ts';
+import { sha256Hex } from '../utils/hashing.ts';
 import { exportImportBusyMessage, tryAcquireExportLock } from './export-import-lock.ts';
 import { isPathInside } from '../utils/paths.ts';
 import { createTargetSafetyChecker } from '../utils/target-safety.ts';
@@ -157,6 +158,17 @@ export interface RestoreOptions {
    * 可传 'requireOperationBound'。
    */
   requireOperationBound?: boolean;
+  /**
+   * P1-4：**区域级 staging + 写后哈希复核**（缺省 `false` = 逐字节保持旧行为）。
+   *
+   * 打开后，动盘动作按「区域」分组（区域的判据 = 目标相对路径的第一段，如 `profiles` / `skills` /
+   * `cordis.patch.yml`），每组先把 blob 落进 `snapshotDir/staging/<runId>/<area>/` 并**写后复核**
+   * sha256；全部通过才进提交阶段，提交后再复核目标内容。
+   *
+   * 为什么缺省关：staging 会让磁盘占用临时翻倍（每个待恢复文件同时存在「快照 blob + staging 副本」），
+   * 小盘机器上「恢复」变成「先把空间用光」比不恢复更坏。观察无回归后再开。
+   */
+  stagedWrite?: boolean;
   /**
    * 逐动作 WAL（崩溃后可判进度）：传入 journal 上下文（host 的 JournalRunContext 结构上兼容）后，
    * 恢复会在**首个写之前**把全部动盘动作登记为 planned（带 beforeFp），执行完逐项更新 done/attention
@@ -370,10 +382,13 @@ export async function createPreRestoreAttemptDir(preRoot: string): Promise<strin
  * 会把内容写进链接指向的外部文件，而界面上的反悔副本看起来「已落盘」。
  * 源侧 `absPath` 不在此判据里（要读穿的正是它）：`resolveTarget` 只解析**目的端**。
  */
-async function copyToPreRestore(preDir: string, absPath: string, label: string, seq: number): Promise<void> {
+async function copyToPreRestore(preDir: string, absPath: string, label: string, seq: number): Promise<string> {
   const safe = label.replace(/[\\/:*?"<>|]/g, '_');
   await fs.mkdir(preDir, { recursive: true });
-  await atomicCopyFile(absPath, path.join(preDir, `${String(seq).padStart(4, '0')}-${safe}`), { symlink: 'reject' });
+  const dest = path.join(preDir, `${String(seq).padStart(4, '0')}-${safe}`);
+  await atomicCopyFile(absPath, dest, { symlink: 'reject' });
+  // 返回反悔副本落点：P1-4 的区域级回退要用它把「本次已写成的文件」还原回去。
+  return dest;
 }
 
 /** 默认插件卸载器：官方 dsh plugin remove 通道 + 失败分类诊断 */
@@ -878,6 +893,99 @@ function summarizeActions(actions: RestoreAction[]): RestorePlan['summary'] {
 
 /* ------------------------------------------------------------ restore */
 
+/* ---- P1-4 区域级 staging（缺省关；判据与理由见 RestoreOptions.stagedWrite） ---- */
+
+/** 动盘动作的区域键：目标相对路径第一段（`profiles/web/x` → `profiles`；`cordis.patch.yml` → 自身）。 */
+function restoreAreaOf(action: RestoreAction): string {
+  const first = (action.target ?? '').split('/')[0] ?? '';
+  return first === '' ? '.' : first;
+}
+
+interface StagedAction {
+  area: string;
+  /** staging 副本绝对路径（仅还原类有；删除类没有载荷） */
+  file?: string;
+  /** 期望内容 sha256（写后复核 + 提交后复核共用同一个值） */
+  sha?: string;
+  /** 该区域 staging 失败 ⇒ 提交阶段这一区域的每个动盘动作都不得写 */
+  failed: boolean;
+}
+
+/**
+ * 逐区域把 blob 落进 staging 并**写后复核** sha256。
+ *
+ * 区域是失败的隔离单位：某区域 staging 失败只让该区域的动作停在 attention，其余区域照常；
+ * 记 `failedAreas` 而不是逐动作重试 —— 同一区域内的文件共享父目录与写入前提，一次失败后再写
+ * 相邻文件只会造出「区域内的混合态」，正是 P1-4 要消灭的东西。
+ */
+async function stageRestoreActions(
+  actions: RestoreAction[], snapshotDir: string, msg: MsgFunc,
+): Promise<{ byAction: Map<RestoreAction, StagedAction>; root: string }> {
+  const root = path.join(snapshotDir, 'staging', `run-${Date.now().toString(36)}-${String(process.pid)}`);
+  const byAction = new Map<RestoreAction, StagedAction>();
+  const failedAreas = new Set<string>();
+  let n = 0;
+  for (const action of actions) {
+    if (action.target === undefined || !WRITE_TARGET_KINDS.has(action.kind)) continue;
+    const area = restoreAreaOf(action);
+    if (failedAreas.has(area)) {
+      byAction.set(action, { area, failed: true });
+      continue;
+    }
+    if (action.kind === 'hostFileRemove' || action.kind === 'fileRemove') {
+      byAction.set(action, { area, failed: false });
+      continue;
+    }
+    if (action.blobPath === undefined || action.blobPath === '') {
+      byAction.set(action, { area, failed: true });
+      failedAreas.add(area);
+      continue;
+    }
+    try {
+      const body = await fs.readFile(blobAbs(snapshotDir, action.blobPath, msg));
+      const sha = sha256Hex(body);
+      n += 1;
+      const dir = path.join(root, `${String(n).padStart(4, '0')}-${area.replace(/[\\/:*?"<>|]/g, '_')}`);
+      await fs.mkdir(dir, { recursive: true });
+      const staged = path.join(dir, 'payload');
+      await fs.writeFile(staged, body);
+      // 写后复核：staging 副本本身必须与 blob 逐字节一致，否则提交的就不是快照里的内容。
+      if (sha256Hex(await fs.readFile(staged)) !== sha) {
+        byAction.set(action, { area, failed: true });
+        failedAreas.add(area);
+        continue;
+      }
+      byAction.set(action, { area, file: staged, sha, failed: false });
+    } catch {
+      byAction.set(action, { area, failed: true });
+      failedAreas.add(area);
+    }
+  }
+  return { byAction, root };
+}
+
+/** 区域级回退：把该区域**本次已写成**的目标逐个还原（有反悔副本就拷回，本次新建的就删掉）。
+ *  返回被回退的绝对目标清单 —— 调用方据此把它们从 `report.restored` 里剔除（回退过的不能算已还原）。 */
+async function rollbackStagedArea(
+  ledger: Map<string, Array<{ abs: string; preCopy: string | null }>>,
+  area: string,
+): Promise<string[]> {
+  const entries = ledger.get(area);
+  if (entries === undefined) return [];
+  ledger.delete(area);
+  const rolledBack: string[] = [];
+  for (const entry of entries.slice().reverse()) {
+    try {
+      if (entry.preCopy !== null) await atomicCopyFile(entry.preCopy, entry.abs, { symlink: 'reject' });
+      else await fs.rm(entry.abs, { force: true });
+      rolledBack.push(entry.abs);
+    } catch {
+      // 单个还原项失败不阻断其余项：区域回退是尽力而为，失败面由报告与 WAL 诚实呈现。
+    }
+  }
+  return rolledBack;
+}
+
 /**
  * 执行恢复：按计划顺序 整文件还原 → 插件卸载 → file 补偿，
  * 覆盖/删除前全部先复制到 <snapshotDir>/pre-restore/<attemptDir>/（双保险，每次执行一个新目录），
@@ -963,6 +1071,48 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
   }
 
   let seq = 0;
+  // P1-4：staging 缺省关（`opts.stagedWrite !== true` ⇒ staged 为 null，下面的提交路径与非 staged
+  // 逐字一致，旧行为不受影响）。打开时先整批 staged + 写后复核，再逐区域提交。
+  const staged = opts.stagedWrite === true ? await stageRestoreActions(plan.actions, snapshotDir, msg) : null;
+  /** 区域 → 本次已写成的目标（失败回退用；只在 staged 模式记账）。 */
+  const areaLedger = new Map<string, Array<{ abs: string; preCopy: string | null }>>();
+
+  /** 还原类动作的提交（staged 时源是 staging 副本并复核内容；非 staged 时源仍是 blob，逐字旧行为）。 */
+  async function commitRestoreFile(action: RestoreAction, stagedInfo: StagedAction | undefined): Promise<void> {
+    const abs = homeAbs(homeDir, action.target!, msg);
+    const preCopy = (await fileExists(abs))
+      ? await copyToPreRestore(await preDirOf(), abs, action.target!, ++seq)
+      : null;
+    const source = stagedInfo?.file ?? blobAbs(snapshotDir, action.blobPath!, msg);
+    await atomicCopyFile(source, abs, { symlink: 'reject' });
+    // 先记账再复核：复核失败时文件**已经写坏**，回退必须把这一份也算进去。
+    if (stagedInfo !== undefined) {
+      const list = areaLedger.get(stagedInfo.area) ?? [];
+      list.push({ abs, preCopy });
+      areaLedger.set(stagedInfo.area, list);
+    }
+    if (stagedInfo?.sha !== undefined && sha256Hex(await fs.readFile(abs)) !== stagedInfo.sha) {
+      throw new Error(msg('restore.writeVerifyMismatch', { path: action.target! }));
+    }
+    report.restored.push(action.target!);
+  }
+
+  /** 删除类动作的提交（staged 模式下同样进区域账本，失败时按账本还原）。 */
+  async function commitRemoveTarget(action: RestoreAction, stagedInfo: StagedAction | undefined): Promise<void> {
+    const abs = homeAbs(homeDir, action.target!, msg);
+    let preCopy: string | null = null;
+    if (await fileExists(abs)) {
+      preCopy = await copyToPreRestore(await preDirOf(), abs, action.target!, ++seq);
+      await fs.rm(abs, { force: true });
+      if (stagedInfo !== undefined) {
+        const list = areaLedger.get(stagedInfo.area) ?? [];
+        list.push({ abs, preCopy });
+        areaLedger.set(stagedInfo.area, list);
+      }
+    }
+    report.restored.push(action.target!);
+  }
+
   const total = plan.actions.length;
   // P1-6：执行期复查目标。计划期那道闸（assertPlanTargetsSafe）只看「规划那一刻」的真实落点，
   // 而计划与写盘之间有一个真实窗口：用户或别的进程把**中间目录**换成 junction / 目录 symlink，
@@ -982,6 +1132,8 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
     const walHandle = walByAction.get(action);
     let settleStatus: RestoreWalSettleStatus = 'done';
     let settleMessage: string | null = null;
+    // 在 try 之外声明：catch 里的区域回退要按它取区域键（try 内 const 在 catch 里不可见）。
+    const stagedInfo = staged?.byAction.get(action);
     try {
       // P1-6 执行期复查：就在写之前判（onAction 回调之后 ⇒ 覆盖「计划已出、尚未写」的整个窗口）。
       // 不安全 ⇒ 抛进下面的 catch：进 report.failed + WAL 记 attention，绝不冒充成功。
@@ -991,51 +1143,22 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
           throw new Error(msg('restore.targetUnsafeAtExec', { path: action.target, code: unsafeAtExec }));
         }
       }
+      // P1-4：该动作所属区域 staging 失败 ⇒ 一个字节都不写（不是逐项重试）。
+      if (stagedInfo?.failed === true) {
+        throw new Error(msg('restore.stageFailed', { path: action.target ?? action.description }));
+      }
       switch (action.kind) {
-        case 'hostFileRestore': {
-          const abs = homeAbs(homeDir, action.target!, msg);
-          if (await fileExists(abs)) await copyToPreRestore(await preDirOf(), abs, action.target!, ++seq);
-          // 流式拷贝（t46）：blob → 目标文件经 copyFile，**不经内存中转**。改动前是
-          // readFile + atomicWriteFile —— 整个 blob 进堆，大 home 下与快照载荷叠加成双份驻留
-          // （本机 32MB blob 实测 +32.0MB arrayBuffers；改用本原语后 +0.0MB）。
-          // 与同文件 copyToPreRestore 的既有做法一致（那里一直用的就是 atomicCopyFile）。
-          // `reject` 关掉「判定与写入之间目标被换成链接」这一半（TOCTOU，见 copyToPreRestore 的说明）；
-          // 中间**目录**是 junction 的那一半由计划期的父级 realpath 投影（assertPlanTargetsSafe）负责。
-          // 两者互补、各自都不完整：只上 reject 不查中间目录，只查计划期不挡写入前替换。
-          await atomicCopyFile(blobAbs(snapshotDir, action.blobPath!, msg), abs, { symlink: 'reject' });
-          report.restored.push(action.target!);
-          break;
-        }
-        case 'hostFileRemove': {
-          const abs = homeAbs(homeDir, action.target!, msg);
-          if (await fileExists(abs)) {
-            await copyToPreRestore(await preDirOf(), abs, action.target!, ++seq);
-            await fs.rm(abs, { force: true });
-          }
-          report.restored.push(action.target!);
-          break;
-        }
+        case 'hostFileRestore':
         case 'fileRestore': {
-          const abs = homeAbs(homeDir, action.target!, msg);
-          if (await fileExists(abs)) await copyToPreRestore(await preDirOf(), abs, action.target!, ++seq);
-          // 流式拷贝（t46）：blob → 目标文件经 copyFile，**不经内存中转**。改动前是
-          // readFile + atomicWriteFile —— 整个 blob 进堆，大 home 下与快照载荷叠加成双份驻留
-          // （本机 32MB blob 实测 +32.0MB arrayBuffers；改用本原语后 +0.0MB）。
-          // 与同文件 copyToPreRestore 的既有做法一致（那里一直用的就是 atomicCopyFile）。
-          // `reject` 关掉「判定与写入之间目标被换成链接」这一半（TOCTOU，见 copyToPreRestore 的说明）；
-          // 中间**目录**是 junction 的那一半由计划期的父级 realpath 投影（assertPlanTargetsSafe）负责。
-          // 两者互补、各自都不完整：只上 reject 不查中间目录，只查计划期不挡写入前替换。
-          await atomicCopyFile(blobAbs(snapshotDir, action.blobPath!, msg), abs, { symlink: 'reject' });
-          report.restored.push(action.target!);
+          // 流式拷贝（t46）：源 → 目标经 copyFile，**不经内存中转**（大 blob 会与快照载荷叠加成双份驻留）。
+          // 源：staged 模式是已复核的 staging 副本；非 staged 模式是快照 blob（旧行为逐字不变）。
+          // `symlink:'reject'` 只挡目标自身是链接那一半；中间目录与「计划后替换」由 P1-6 的执行期复查负责。
+          await commitRestoreFile(action, stagedInfo);
           break;
         }
+        case 'hostFileRemove':
         case 'fileRemove': {
-          const abs = homeAbs(homeDir, action.target!, msg);
-          if (await fileExists(abs)) {
-            await copyToPreRestore(await preDirOf(), abs, action.target!, ++seq);
-            await fs.rm(abs, { force: true });
-          }
-          report.restored.push(action.target!);
+          await commitRemoveTarget(action, stagedInfo);
           break;
         }
         case 'pluginRemove': {
@@ -1079,6 +1202,16 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
       report.failed.push({ item: action.target ?? action.pluginName ?? action.description, reason });
       settleStatus = 'attention';
       settleMessage = reason;
+      // P1-4：staged 模式下该动作失败 ⇒ **整个区域**整体回退（已写成的按账本还原，新建的删掉），
+      // 不留「同一区域里一半新一半旧」的混合态；其余区域继续执行。
+      if (staged !== null && stagedInfo !== undefined) {
+        const rolledBack = await rollbackStagedArea(areaLedger, stagedInfo.area);
+        if (rolledBack.length > 0) {
+          // 回退过的目标不能再算「已还原」—— 报告要说真话（否则用户以为区域内文件都回去了）。
+          const gone = new Set(rolledBack.map((abs) => path.resolve(abs)));
+          report.restored = report.restored.filter((rel) => !gone.has(path.resolve(homeDir, rel)));
+        }
+      }
     }
     // WAL 终态与导入引擎同口径：持久化失败向上抛（fail-closed），绝不静默丢进度。
     if (wal !== null && walHandle !== undefined) await wal.settle(walHandle, settleStatus, settleMessage);
@@ -1097,6 +1230,18 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
     }
   } catch (err) {
     report.failed.push({ item: 'ghost-sweep', reason: err instanceof Error ? err.message : String(err) });
+  }
+
+  // P1-4：staging 副本用完即清（**绝不留在快照目录里**：它按定义是整份载荷的副本，留着等于
+  // 让快照无声变大；清理失败只告警，不影响已经写成的恢复结果）。
+  if (staged !== null) {
+    try {
+      await fs.rm(staged.root, { recursive: true, force: true });
+      // 顺手收掉空的 `<snapshotDir>/staging`（rmdir 只吃空目录：并发另一次恢复在用同名父目录时自然失败）。
+      await fs.rmdir(path.dirname(staged.root));
+    } catch {
+      // 父目录非空（并发 run）不是错误；staging 副本本身已删。
+    }
   }
 
   return report;
