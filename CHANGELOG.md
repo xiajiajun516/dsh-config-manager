@@ -62,6 +62,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- 大于 500 MiB 的备份包不再被自检误判成「已损坏」：备份自检按备份包自己的体积上限（整包 2 GiB）来校验，而不是拿给外部来源准备的更严限额；截断包仍报损坏、缺文件仍报缺失，市场包与外部来源照旧守严格限额。
+  Backups above 500 MiB are no longer reported as corrupt by the self-check: it now applies the bundle's own size ceilings (2 GiB per bundle) instead of the stricter ones meant for external sources, while a truncated archive still reports corruption and a missing file still reports missing.
 - 加密同步通道下，远端已有某个分区、本轮却拿不到它的明文副本时（加密、清单不可见），推送不再「成功」得静默：现在整轮拒绝、点名分区并给出两条出路，不会再上传一份少了它的快照把远端那份抹掉。
   On an encrypted sync channel, when a section exists remotely but its plaintext copy cannot be obtained this round (encrypted, invisible section list), a push no longer half-succeeds silently: it refuses the whole round, names the sections and offers the two ways out, so a snapshot missing that section can never overwrite the remote copy.
 - 两个插件给自己的数据目录起了同一个稳定标识时，备份里的勾选不再互相串台：勾选状态现在按「包名 + 标识」区分。
@@ -86,6 +88,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   Token files inside plugin data (such as `agent-token.txt`) are no longer packed: previously only fixed names like `token.json` were blocked, so a differently named token could end up in a backup bundle.
 - 备份包不再把目录里的令牌与私钥原样带走：技能等目录中的 `.json` / `.yaml` / `.toml` / `.env` 文本文件会先在包内把密钥值换成占位符，`.md` / `.txt` 这类改不了的文件只要命中就整份不进包；OAuth 凭据文件（如 `oauth.json`）与 `credentials*.json` 默认不进包。报告会逐条列出被脱敏、被跳过或因此跳过整份的路径与原因，不再出现「包里带着可用令牌、报告却说没敏感内容」。勾选「连凭据一起加密导出」时这条规则让路：这些文件会随加密包逐字带走，因为你已经选择用密码保管它们。（issue #164）
   A backup bundle no longer carries tokens and private keys around verbatim: text files such as `.json` / `.yaml` / `.toml` / `.env` inside skills and other folders get their secret values replaced with placeholders before they are packed, and files that cannot be rewritten safely — `.md` / `.txt` — are left out entirely when they match. OAuth credential files (such as `oauth.json`) and `credentials*.json` are excluded by default. The report lists every redacted path, every skipped file and its reason, so a bundle can no longer hold a usable token while the report claims there is nothing sensitive in it. Tick "include credentials, encrypted" and this rule steps aside: those files travel verbatim inside the encrypted bundle, because you already chose to protect them with a password.
+
+- 加密备份里「按文件名就知道是私钥」的文件，现在会让报告如实写明「本包含有秘密」：此前只有内容里能扫出令牌才会置位，包里躺着 `id_rsa` 或 `*.p12` 容器时报告仍说没有敏感内容。
+  In an encrypted backup, a file that is a private key by name now makes the report say the bundle contains secrets: previously only a token the scanner could read set that flag, so a bundle holding `id_rsa` or a `*.p12` container still claimed to contain nothing sensitive.
 
 - 同步快照也不再带着明文令牌：技能等目录里的文本文件在推给远端之前同样先脱敏，`.md` / `.txt` 这类改不了的只要命中凭据就整份不上行，OAuth 凭据文件与 `credentials*.json` 一概不进快照；无论走哪条同步入口（推送、合并落地、本地改动比对），实际传上去的字节与报告一致。（issue #165）
   Sync snapshots no longer carry plaintext tokens either: text files inside skills and other folders are redacted before they are pushed, files that cannot be rewritten safely (`.md` / `.txt`) are left out of the upload entirely when they match, and OAuth credential files and `credentials*.json` never enter a snapshot; whichever sync path runs — push, landing a merge, or the local-changes comparison — the bytes that travel match what the report says.
