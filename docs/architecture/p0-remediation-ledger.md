@@ -263,6 +263,7 @@
 3. **改动落在哪**：`src/utils/target-safety.ts` 的 catch 分支——`if (code !== 'ENOENT' && code !== 'ENOTDIR')` → 去掉 `&& code !== 'ENOTDIR'`；`target-safety.test.ts` 的 ENOTDIR 用例断言从 `null`（放行）改为 `'target-unreadable'`（拒绝），注释从「现状 / 待 Q14」改为「Q14 已裁：收紧」。
 
 **连带影响（不能只改测试）**：1a 已把判定函数搬成共用，改 `target-safety.ts` 会**同时改变恢复侧行为**。两条路：
+
 - **(a) 两侧统一收紧（推荐）**：改共用函数，恢复侧 ENOTDIR 由放行变拒绝，重跑 `restore-target-symlink.test.ts` B-1..B-4 与 `tests/core/restore.test.ts`；若 B-4 变红必须说明原因并补断言，不得直接改期望。
 - **(b) 只收紧导入侧**：给共用函数加开关 ⇒ 同一份围栏两种语义，正是 RV-05 批评的形态，不采纳。
 
@@ -288,6 +289,7 @@
 ### 12.3 `reject` 的错误码（B12 的落法，1b 单列）
 
 `src/utils/atomic-write.ts:204` 抛无 `code` 的普通 `Error`。1b 必须先给它可分类的标识，二选一：
+
 - 给 `Error` 挂 `code`（如 `ELOOP` 家族里语义最近的值，或自定义 `SYMLINK_REJECTED`），保留 `utils.atomicWrite.symlinkRejected` 文案；
 - 或定义 `SymlinkRejectedError extends Error`，调用点用 `instanceof` 分类。
 
