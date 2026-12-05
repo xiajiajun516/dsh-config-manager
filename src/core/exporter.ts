@@ -20,7 +20,10 @@ import { DEFAULT_SENSITIVE_RELS, refreshVault } from '../security/vault.ts';
 import { isSensitiveHomeRel } from '../utils/paths.ts';
 import { isSensitiveFileName } from './backup-plan.ts';
 import { planZipWrite, writeZip, BUNDLE_ZIP_LIMITS, type ZipSafetyLimits } from '../utils/zip.ts';
-import { assertBundlePeakBytes, estimateExportPeakBytes, maxSectionEntryBytes, sectionBytesOf, type BundleMemoryBudget } from './bundle-memory.ts';
+import {
+  BundleMemoryBudgetError, assertBundlePeakBytes, estimateExportPeakBytes, maxSectionEntryBytes, sectionBytesOf,
+  type BundleMemoryBudget,
+} from './bundle-memory.ts';
 import { formatDateOnly } from '../utils/time.ts';
 import { msgOf } from './messages.ts';
 import { sanitizeSectionData } from './section-sanitize.ts';
@@ -511,10 +514,27 @@ export class Exporter {
       } catch {
         // 埋点回调失败不影响导出本身（进度是尽力而为）
       }
+      let inFlightBytes = 0;
+      let inFlightMaxEntry = 0;
+      const adapterOptions: ExportOptions = {
+        ...effectiveOptions,
+        onBytes: (deltaBytes, entryBytes) => {
+          effectiveOptions.onBytes?.(deltaBytes, entryBytes);
+          inFlightBytes += Math.max(0, deltaBytes);
+          inFlightMaxEntry = Math.max(inFlightMaxEntry, entryBytes);
+          assertBundlePeakBytes(
+            estimateExportPeakBytes(residentBytes + inFlightBytes, Math.max(maxEntryBytes, inFlightMaxEntry)),
+            this.memoryBudget,
+            this.msg,
+            'export',
+          );
+        },
+      };
       let section: ExportSection;
       try {
-        section = await adapter.export(this.ctx, effectiveOptions);
+        section = await adapter.export(this.ctx, adapterOptions);
       } catch (err) {
+        if (err instanceof BundleMemoryBudgetError) throw err;
         // 单个分区失败不拖垮整体（§34.17）；如实告警并跳过
         warnings.push(this.msg('export.sectionFailed', { adapter: adapter.id, reason: err instanceof Error ? err.message : String(err) }));
         excluded.push(adapter.id);

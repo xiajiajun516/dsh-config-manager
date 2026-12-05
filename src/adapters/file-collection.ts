@@ -490,9 +490,27 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
       let unitBytes = 0;
       for (const member of unitEntries.get(unitId) ?? []) {
         const pre = prefetched?.get(member.rel) ?? null;
-        const read = pre === null
-          ? await this.readMember(ctx, member.rel, mode, statTimes)
-          : { data: EMPTY_DATA, sizeBytes: pre.sizeBytes, contentHash: '' };
+        let read: { data: Uint8Array; sizeBytes: number; contentHash: string };
+        if (pre !== null) {
+          read = { data: EMPTY_DATA, sizeBytes: pre.sizeBytes, contentHash: '' };
+        } else if (mode === 'content' && options.onBytes !== undefined && ctx.fs.statSize !== undefined) {
+          // P2-8（F4-04）：收集途中先按 statSize 上报增量字节，超预算直接在 readFile 前停止。
+          let probed: number | null = null;
+          try {
+            probed = await ctx.fs.statSize(member.rel);
+          } catch {
+            // 留给 readMember 走既有错误口径
+          }
+          if (probed !== null && unitBytes + probed <= room) options.onBytes(probed, probed);
+          read = await this.readMember(ctx, member.rel, mode, statTimes);
+          const delta = read.sizeBytes - (probed ?? 0);
+          if (delta > 0 && unitBytes + read.sizeBytes <= room) options.onBytes(delta, read.sizeBytes);
+        } else {
+          read = await this.readMember(ctx, member.rel, mode, statTimes);
+          if (mode === 'content' && options.onBytes !== undefined && unitBytes + read.sizeBytes <= room) {
+            options.onBytes(read.sizeBytes, read.sizeBytes);
+          }
+        }
         if (pre !== null && pre.mtimeMs !== null) statTimes.set(member.rel, pre.mtimeMs);
         unitBytes += read.sizeBytes;
         if (unitBytes > room) break;

@@ -351,3 +351,32 @@ test('bundle-memory: 读取期实际驻留复核（ResidentBudget）按已读字
   wide.add(cap);
   assert.throws(() => wide.add(1), /MiB/u);
 });
+
+test('P2-8/F4-04 Exporter：单分区收集途中触发内存闸门即抛错并停止读取后续文件', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-cm-early-mem-'));
+  try {
+    const ctx = makeContext('linux', '/home/alice');
+    for (let i = 0; i < 10; i += 1) {
+      await ctx.fs.writeFile(`skills/pack-${String(i).padStart(2, '0')}/a.bin`, new Uint8Array(1024).fill(i + 1));
+    }
+    let readCount = 0;
+    const origReadFile = ctx.fs.readFile.bind(ctx.fs);
+    ctx.fs.readFile = async (rel: string): Promise<Uint8Array> => {
+      readCount += 1;
+      return origReadFile(rel);
+    };
+    const exporter = new Exporter({
+      ctx,
+      adapters: [createAdapters().find((a) => a.id === 'skills')!],
+      memoryBudget: { freeBytes: 3000, ratio: 1 },
+    });
+    await assert.rejects(
+      () => exporter.export({ includeSecrets: false, only: ['skills'], outPath: path.join(tmp, 'abort.zip') }),
+      /分卷|减少导出范围/,
+    );
+    assert.ok(readCount < 10, `收集途中应提前停止，实际 readFile=${readCount}`);
+    assert.deepEqual(await fs.readdir(tmp), [], '提前中止后不得留半成品 ZIP');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});

@@ -166,12 +166,17 @@ export function assertBundlePeakBytes(
   }
 }
 
+/** 内存预算超限错误（P2-8：在 catch 中识别并直接上抛，不得吞成 sectionFailed） */
+export class BundleMemoryBudgetError extends Error {
+  readonly code = 'MEMORY_BUDGET_EXCEEDED' as const;
+}
+
 /**
  * 把 verdict 变成用户可读错误（分卷建议 + 三个数字，便于用户自己判断该缩多少）。
  */
 export function bundleMemoryError(verdict: BundleMemoryVerdict, msg: MsgFunc, kind: 'import' | 'export'): Error {
   const mib = (bytes: number): number => Math.max(1, Math.round(bytes / (1024 * 1024)));
-  return new Error(msg(kind === 'import' ? 'import.memoryBudgetExceeded' : 'export.memoryBudgetExceeded', {
+  return new BundleMemoryBudgetError(msg(kind === 'import' ? 'import.memoryBudgetExceeded' : 'export.memoryBudgetExceeded', {
     peak: mib(verdict.peakBytes),
     free: mib(verdict.freeBytes),
     limit: mib(verdict.limitBytes),
