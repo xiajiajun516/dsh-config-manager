@@ -24,7 +24,7 @@ import { recomputeRecoveryDecision, executeRecovery } from './reconcile.ts';
 import { verifyRecovery, recoveryTerminalState } from './verify-recovery.ts';
 import {
   redactJournalText, isTerminalState, transitionJournalState, isValidOperationId,
-  type JournalStore, type OperationJournal,
+  type JournalStore, type OperationJournal, type RecoveryVerificationVerdict,
 } from './journal.ts';
 import { RunRegistry, type RunState } from './run-registry.ts';
 import type { HostContext, Snapshot } from './types.ts';
@@ -87,6 +87,10 @@ export interface RecoveryOrchestratorDeps {
    * 任一步不确定即拒绝（活锁绝不删）。
    */
   recoverStaleLock: () => Promise<{ ok: boolean; removed: boolean; state: string; detail?: string }>;
+  /**
+   * verify verdict → 终态映射（缺省走 `recoveryTerminalState`；测试可注入以覆盖 `RECOVERED` 终态收尾）。
+   */
+  resolveTerminalState?: (verdict: RecoveryVerificationVerdict) => 'ROLLED_BACK' | 'RECOVERED' | 'NEEDS_ATTENTION';
 }
 
 /** 编排结果（路由映射为 HTTP 响应）。 */
@@ -154,6 +158,7 @@ export async function resolveSafeModeMarker(
 export function createRecoveryOrchestrator(deps: RecoveryOrchestratorDeps): RecoveryOrchestrator {
   const { store, runs, snapshotsDir, host, snapshotExists, getEnvironmentFingerprint, clearSafeMode, inspectLockState, recoverStaleLock } = deps;
   const safeModeBlocked = deps.safeModeBlocked ?? ((): boolean => false);
+  const resolveTerminal = deps.resolveTerminalState ?? recoveryTerminalState;
 
   /**
    * 该 active journal 是否属于「正在正常执行中的外部操作」（in-flight），而不是
@@ -214,7 +219,7 @@ export function createRecoveryOrchestrator(deps: RecoveryOrchestratorDeps): Reco
    * fail-closed：扫描失败不强行清除（保守保留 SAFE MODE）。
    *
    * 三个调用时机（此前只有第一个，正是 issue #56 的死结）：
-   *  - verify 判 ROLLED_BACK 之后（恢复成功）；
+   *  - verify 判 ROLLED_BACK / RECOVERED 之后（恢复成功）；
    *  - **dismiss 之后**：用户放弃恢复 = 该 incident 结案，若没有别的未解决 incident
    *    就必须一并解除保护，否则「面板空了、写操作仍 423、重启无效」；
    *  - **显式清除路由**（`clearSafeModeBlock(state)`，面板上的解除入口）。
@@ -391,7 +396,7 @@ export function createRecoveryOrchestrator(deps: RecoveryOrchestratorDeps): Reco
         return { status: 400, body: { error: engineMsg('core.recovery.snapshotLoadFailed') } };
       }
       const verification = await verifyRecovery(snap, host, { snapshotsRoot: snapshotsDir, environmentFingerprint: getEnvironmentFingerprint(), expectedOperationId: j.operationId });
-      const terminal = recoveryTerminalState(verification.verdict);
+      const terminal = resolveTerminal(verification.verdict);
       // 单次原子 journal update：recoveryVerification + terminal state（§6.5）
       await store.update(operationId, (cur) => {
         let next = cur;
@@ -399,9 +404,11 @@ export function createRecoveryOrchestrator(deps: RecoveryOrchestratorDeps): Reco
         next = { ...next, recoveryVerification: { verdict: verification.verdict, details: verification.details.map(redactJournalText), manualHints: verification.manualHints.map(redactJournalText), at: verification.at } };
         return next;
       });
-      if (terminal === 'ROLLED_BACK') await store.moveToCompleted(operationId).catch(() => undefined);
-      // §5.3 / §10.2：recovery 成功后若无其他未解决 incident → 清除 SAFE MODE（解除阻断）
-      if (terminal === 'ROLLED_BACK') await resolveSafeMode();
+      if (terminal === 'ROLLED_BACK' || terminal === 'RECOVERED') {
+        await store.moveToCompleted(operationId).catch(() => undefined);
+        // §5.3 / §10.2：recovery 成功后若无其他未解决 incident → 清除 SAFE MODE（解除阻断）
+        await resolveSafeMode();
+      }
       return {
         status: 200,
         body: {

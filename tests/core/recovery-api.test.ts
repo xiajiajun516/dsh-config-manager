@@ -14,7 +14,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 import { FileSnapshotStore } from '../../src/core/backup.ts';
-import { JournalStore, createJournalEntry, type OperationJournal } from '../../src/core/journal.ts';
+import { JournalStore, createJournalEntry, type OperationJournal, type RecoveryVerificationVerdict } from '../../src/core/journal.ts';
 import { RunRegistry } from '../../src/core/run-registry.ts';
 import { createRecoveryOrchestrator, type RecoveryExecutorFns } from '../../src/core/recovery-orchestrator.ts';
 import { makeContext } from '../../src/adapters/test-helpers.ts';
@@ -74,7 +74,16 @@ interface Harness {
   safeModeActive: () => boolean;
 }
 
-async function setup(t: test.TestContext, opts: { state?: OperationJournal['state']; env?: string; opId?: string; createJournal?: boolean } = {}): Promise<Harness> {
+async function setup(
+  t: test.TestContext,
+  opts: {
+    state?: OperationJournal['state'];
+    env?: string;
+    opId?: string;
+    createJournal?: boolean;
+    resolveTerminalState?: (verdict: RecoveryVerificationVerdict) => 'ROLLED_BACK' | 'RECOVERED' | 'NEEDS_ATTENTION';
+  } = {},
+): Promise<Harness> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-cm-rec-api-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const snapshotsDir = path.join(dir, 'snapshots');
@@ -105,6 +114,7 @@ async function setup(t: test.TestContext, opts: { state?: OperationJournal['stat
     // 既让依赖齐全，也不谎称回收成功。
     inspectLockState: async () => ({ state: 'FREE' }),
     recoverStaleLock: async () => ({ ok: false, removed: false, state: 'FREE', detail: 'no lock port configured' }),
+    ...(opts.resolveTerminalState !== undefined ? { resolveTerminalState: opts.resolveTerminalState } : {}),
   });
   return {
     store, runs, snapshotsDir, homeDir, transactionsDir, host, orch, snap, opId,
@@ -495,4 +505,66 @@ test('issue#56 clearSafeModeBlock：确认 + 无未解决事项 → 解除；否
   const again = await h.orch.clearSafeModeBlock(true);
   assert.equal(again.status, 200);
   assert.deepEqual(again.body, { ok: true, cleared: false, reason: 'not-blocked' });
+});
+
+// ---------- SAFE MODE 补单：verify 终态 RECOVERED 同样自动收尾清标记 ----------
+
+test('SAFE MODE 补单：verify 终态 RECOVERED 且无其他未解决 incident → 移入 completed 并自动清 SAFE MODE', async (t) => {
+  const h = await setup(t, {
+    state: 'RECOVERING',
+    resolveTerminalState: () => 'RECOVERED',
+  });
+  await h.enterSafeMode();
+  assert.equal(await h.store.readSafeModeState(), 'blocked');
+  assert.equal(h.safeModeActive(), true);
+
+  const r = await h.orch.verify(h.opId);
+  assert.equal(r.status, 200);
+  assert.equal((r.body as { terminal?: string }).terminal, 'RECOVERED');
+  assert.equal((await h.store.load(h.opId))?.state, 'RECOVERED');
+  assert.deepEqual(await h.store.scanActive(), [], 'RECOVERED 必须移入 completed');
+  assert.equal(await h.store.readSafeModeState(), 'clear', '无未解决 incident 时 RECOVERED 必须自动清 durable SAFE MODE');
+  assert.equal(h.safeModeActive(), false, 'RECOVERED 必须复位内存 SAFE MODE 标志');
+});
+
+test('SAFE MODE 补单：verify 终态 RECOVERED 但仍有其他 NEEDS_ATTENTION → 移入 completed 但保留 SAFE MODE', async (t) => {
+  const h = await setup(t, {
+    state: 'RECOVERING',
+    resolveTerminalState: () => 'RECOVERED',
+  });
+  await h.enterSafeMode();
+  const other = '00000000-0000-4000-8000-0000000000cc';
+  await h.store.create(mkJournal(other, 'NEEDS_ATTENTION', h.snap.id));
+
+  const r = await h.orch.verify(h.opId);
+  assert.equal(r.status, 200);
+  assert.equal((r.body as { terminal?: string }).terminal, 'RECOVERED');
+  assert.equal((await h.store.load(h.opId))?.state, 'RECOVERED');
+  assert.deepEqual(await h.store.scanActive(), [other], '已解决的 RECOVERED 移出 active，保留未解决的 other');
+  assert.equal(await h.store.readSafeModeState(), 'blocked', '仍有未解决 incident 时必须保持 SAFE MODE 阻断');
+  assert.equal(h.safeModeActive(), true);
+});
+
+test('SAFE MODE 补单：verify 终态 NEEDS_ATTENTION → 既不移出 active 也不清 SAFE MODE', async (t) => {
+  const h = await setup(t, {
+    state: 'RECOVERING',
+    resolveTerminalState: () => 'NEEDS_ATTENTION',
+  });
+  await h.enterSafeMode();
+
+  const r = await h.orch.verify(h.opId);
+  assert.equal(r.status, 200);
+  assert.equal((r.body as { terminal?: string }).terminal, 'NEEDS_ATTENTION');
+  assert.deepEqual(await h.store.scanActive(), [h.opId]);
+  assert.equal(await h.store.readSafeModeState(), 'blocked');
+  assert.equal(h.safeModeActive(), true);
+});
+
+test('源码守卫：verify() 对 ROLLED_BACK 与 RECOVERED 对称收尾（不得回退到仅 ROLLED_BACK 清 SAFE MODE）', async () => {
+  const source = (await fs.readFile(new URL('../../src/core/recovery-orchestrator.ts', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const start = source.indexOf('async verify(operationId)');
+  const end = source.indexOf('async retry(operationId', start);
+  assert.ok(start > 0 && end > start, '应定位到 verify() 方法体');
+  const body = source.slice(start, end);
+  assert.match(body, /terminal === 'ROLLED_BACK' \|\| terminal === 'RECOVERED'/, 'verify() 必须对 ROLLED_BACK 与 RECOVERED 对称走 moveToCompleted + resolveSafeMode');
 });
