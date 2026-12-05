@@ -86,7 +86,7 @@ import { RunRegistry } from './core/run-registry.ts'
 import { registerModelTools } from './core/model-tools.ts'
 import { msgOf, zhMsg, type MsgFunc } from './core/messages.ts'
 import { readService } from './core/host-service.ts'
-import { enrichExportUnits, previewActivityTimes } from './core/unit-enrichment.ts'
+import { enrichExportUnits, enrichPreviewSessions, previewActivityTimes, previewAdapterIdentityMigration } from './core/unit-enrichment.ts'
 import { DshWorkspaceFacade } from './core/host-workspace-facade.ts'
 import {
   ANCESTOR_LOOKUP_MAX_DEPTH, PARENT_RELATIONS_CACHE_TTL_MS, SESSION_STORE_PURPOSE_KEY,
@@ -109,8 +109,7 @@ import { isRollbackEnabled, onRollbackEnabledChange, setRollbackEnabled } from '
 import { agentSessionFactsOf, registerRollbackCommand, type CommandServiceLike, type RollbackCommandHost } from './core/command-rollback.ts'
 import { cleanupAbortedInstall, hasDshBundlePatch, installAnchorFromProfileContext, installErrorFor, uninstallViaCli, readInstalledVersion, reconcileBundlesAfterInstall, listInstalledPlugins, profileNameFromProfileContext, resolveProcessProfileName, resolveProfileDir, readProfileManifest, runDshPlugin, validateProfileName } from './core/plugin-cli.ts'
 import { ImportUserSkippedError, type ConfigAdapter, type CredentialsFacade, type DataDirHint, type ExportUnit, type FileSystemFacade, type HostContext, type ImportDecisions, type ImportPlan, type NamedNamespaceInfo, type NamespaceInfo, type PatchFileFacade, type PluginInfo, type PluginsFacade, type Portability, type SecretScanner, type SessionFormatDisposition, type SessionMoveResult, type SessionParentRelation, type SessionRewriteResult, type SessionStoreFacade, type SettingsFacade, type SkillDefinitionView, type SkillStoreFacade, type SkillSummaryView, type WorkspaceFacade } from './core/types.ts'
-import { mergeIdentityMigrationPreviews, previewSectionIdentityMigration, type IdentityMigrationPreview } from './core/selection-model.ts'
-import type { IdentityTable } from './core/plugin-data-registry.ts'
+import { mergeIdentityMigrationPreviews, type IdentityMigrationPreview } from './core/selection-model.ts'
 import { PLUGIN_NPM_PACKAGE } from './core/update-check.ts'
 import { planSelfUpdate, runSelfUpdate, type SelfUpdateOutcome } from './core/self-update.ts'
 import { createAdapters } from './adapters/index.ts'
@@ -126,7 +125,7 @@ import { isPatchLayerRel, profilePatchRel, readEffectivePatchLines, USER_PATCH_F
 import { createLocalPluginPackHook } from './core/local-plugin-host.ts'
 import { ENCRYPTED_CONTAINER_CODE, createEncryptionProvider, readContainerKind, encryptArchive } from './security/index.ts'
 import { createHardenedZipParser } from './security/zip-security.ts'
-import { annotateSessionsPlanItems, applySessionMeta, applySessionParentLinks, readSessionMeta, readSessionMetaWithTitles, subagentParentMap, type SessionMetaIndex } from './core/session-meta.ts'
+import { annotateSessionsPlanItems, readSessionMeta, readSessionMetaWithTitles, type SessionMetaIndex } from './core/session-meta.ts'
 import { projectKeyOf, sessionIdKey } from './core/session-select.ts'
 import { PROJECT_KEY_RE, readLogCwdFromBytes, rewriteSessionLogDir } from './utils/session-log.ts'
 import { probeSessionFormats, resolveSessionFormatVersion } from './utils/session-format.ts'
@@ -3040,59 +3039,21 @@ function makeRoutes(deps: RoutesDeps): {
               if (adapter.id === 'sessions' && items.length > 0) sessionActivityTimes = await previewActivityTimes(host, adapter, section, summary?.statTimes)
               preview.push({ section: adapter.id, count, sizeBytes: size, items, hints: section.hints })
               totalSize += size
-              // P1-1b 宿主接线：仅在适配器明确开启 stableIdentity 且客户端传来旧选择键时计算迁移预览
-              if (persistedSelections !== undefined && persistedSelections.length > 0) {
-                const idCapable = adapter as {
-                  isStableIdentityEnabled?: () => boolean
-                  identityTableOf?: (s: typeof section) => IdentityTable | undefined
-                }
-                if (idCapable.isStableIdentityEnabled?.() === true) {
-                  const table = idCapable.identityTableOf?.(section)
-                  if (table !== undefined) {
-                    const one = previewSectionIdentityMigration(table, persistedSelections, adapter.id)
-                    if (one !== undefined) migrationPreviews.push(one)
-                  }
-                }
-              }
+              const one = previewAdapterIdentityMigration(adapter, section, persistedSelections)
+              if (one !== undefined) migrationPreviews.push(one)
             } catch {
               sectionsFailed += 1
               failedSections.push(adapter.id)
               // 单项失败不拖垮预览（与真实导出同语义：分区级失败跳过）
             }
           }
-          // sessions 分区：补「界面标题 + 按工作区分组」，并按「工作区 → 最近活跃在前」排序
-          // （时间第一口径 = DSH storages 缓存里的 lastPromptAt，缓存没覆盖的会话用上面现算的日志 mtime；
-          // 两者都拿不到就排在组尾）。整段只读尽力而为，读不到就保持目录名 —— 绝不因为元数据缺失让预览失败。
-          const sessionsEntry = preview.find((p) => p.section === 'sessions')
-          if (sessionsEntry !== undefined && sessionsEntry.items.length > 0) {
-            try {
-              // 标题要**尽量全**（用户 2026-10-12：始终用对话标题，而不是只取聚合缓存里的）：
-              // 聚合缓存缺的那些按需读逐会话投影文件（只读、定向、mtime 缓存）
-              sessionsEntry.items = applySessionMeta(
-                sessionsEntry.items,
-                await readSessionMetaWithTitles(host, sessionsEntry.items.map((u) => u.id)),
-                'sessions',
-                sessionActivityTimes,
-              )
-            } catch {
-              /* 保持目录名（旧行为） */
-            }
-            // 子代理会话标出「父对话」：选择器据此做「勾父带子 / 勾子带父」联动。宿主不下发这份关系，
-            // 界面就无从联动（用户实测：勾 2 条、包里 41 条）。尽力而为：读不到就不标（预览照常）。
-            const facade = host.sessions
-            if (facade?.parentRelations !== undefined) {
-              try {
-                sessionsEntry.items = applySessionParentLinks(sessionsEntry.items, subagentParentMap(await facade.parentRelations()))
-              } catch (err) {
-                // T8-F2：行为不变（不标父对话、不猜、预览绝不打挂），但**必须记 warn**：
-                // 否则「选择器勾父带子静默不联动」对用户完全不可见（正是 F-1 想消除的那种失败形态）。
-                host.log.warn(msgOf(host)('host.parentRelationsUnavailable', { reason: errorMessage(err) }), {
-                  code: 'parent-relations-unavailable',
-                  source: 'exportPreview',
-                })
-              }
-            }
-          }
+          // sessions 分区：补「界面标题 + 按工作区分组」，并按「工作区 → 最近活跃在前」排序（见 core/unit-enrichment.ts）。
+          await enrichPreviewSessions(host, preview, sessionActivityTimes, (err) => {
+            host.log.warn(msgOf(host)('host.parentRelationsUnavailable', { reason: errorMessage(err) }), {
+              code: 'parent-relations-unavailable',
+              source: 'exportPreview',
+            })
+          })
           const identityMigration = mergeIdentityMigrationPreviews(migrationPreviews)
           writeJson(res, 200, {
             ok: true,

@@ -1,4 +1,7 @@
 import type { ConfigAdapter, ExportSection, ExportUnit, HostContext } from './types.ts'
+import type { IdentityTable } from './plugin-data-registry.ts'
+import { previewSectionIdentityMigration, type IdentityMigrationPreview } from './selection-model.ts'
+import { applySessionMeta, applySessionParentLinks, readSessionMetaWithTitles, subagentParentMap } from './session-meta.ts'
 
 /**
  * 预览富化（G5）：给单元补展示名与跨分区归属（附件挂在「用它的那条会话」下面）。
@@ -43,4 +46,60 @@ export async function previewActivityTimes<TSection>(
   } catch {
     return undefined
   }
+}
+
+/**
+ * P1-1b：单个分区适配器的身份迁移预览（只读、零额外 I/O）。
+ *
+ * 从 `src/index.ts` 的 `/export-preview` 下沉以守住体量棘轮与路由切片窗：
+ * 只有适配器开启了 `stableIdentity` 且本次传了历史选择键时才算，否则返回 `undefined`。
+ */
+export function previewAdapterIdentityMigration<TSection>(
+  adapter: ConfigAdapter<TSection>,
+  section: ExportSection<TSection>,
+  persistedSelections: readonly string[] | undefined,
+): IdentityMigrationPreview | undefined {
+  if (persistedSelections === undefined || persistedSelections.length === 0) return undefined
+  const idCapable = adapter as {
+    isStableIdentityEnabled?: () => boolean
+    identityTableOf?: (s: ExportSection<TSection>) => IdentityTable | undefined
+  }
+  if (idCapable.isStableIdentityEnabled?.() !== true) return undefined
+  const table = idCapable.identityTableOf?.(section)
+  return table === undefined ? undefined : previewSectionIdentityMigration(table, persistedSelections, adapter.id)
+}
+
+/**
+ * `/export-preview` 的 `sessions` 单元标题、工作区分组与子代理父链接补全。
+ *
+ * 从 `src/index.ts` 下沉：标题尽力而为，拿不到父对话关系只记录一条可观测 warn，绝不拖垮预览。
+ */
+export async function enrichPreviewSessions(
+  host: HostContext,
+  preview: readonly { section: string; items: ExportUnit[] }[],
+  sessionActivityTimes: Map<string, number> | undefined,
+  onParentRelationsError: (err: unknown) => void,
+): Promise<void> {
+  const sessionsEntry = preview.find((p) => p.section === 'sessions')
+  if (sessionsEntry === undefined || sessionsEntry.items.length === 0) return
+  let next = sessionsEntry.items
+  try {
+    next = applySessionMeta(
+      next,
+      await readSessionMetaWithTitles(host, next.map((u) => u.id)),
+      'sessions',
+      sessionActivityTimes,
+    )
+  } catch {
+    /* 保持目录名（旧行为） */
+  }
+  const facade = host.sessions
+  if (facade?.parentRelations !== undefined) {
+    try {
+      next = applySessionParentLinks(next, subagentParentMap(await facade.parentRelations()))
+    } catch (err) {
+      onParentRelationsError(err)
+    }
+  }
+  sessionsEntry.items = next
 }
