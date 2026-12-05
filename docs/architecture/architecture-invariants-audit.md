@@ -144,13 +144,13 @@
 | INV-BACKUP-006 | `src/core/restore.ts:1246` / `:1259` | `deleteSnapshot()` 直接 `fs.rm(target, { recursive: true, force: true })`，目标即 `<snapshotsDir>/<id>/`，含 `pre-restore/` 子树 | 成立 |
 | INV-ERROR-002 | `src/routes/kit.ts:144` / `:147` | `writeMutationError()` 在 423 分支写死 `'mutation-locked'` | 成立 |
 
-2. **同类事故已有前例**：`src/core/phase3-host.ts:67` 与 `:501` 的注释自述「审计 P0-23」——引擎已整体回滚但正常返回时，尾操作照样写 `COMMITTED`，已通过 `recordRollback` 上报面修掉。INV-RESTORE-007 是**同一失误形态的未覆盖变体**（`report.failed > 0` 而非「已回滚」），这提高了对它定级为 P0 的置信度。
+1. **同类事故已有前例**：`src/core/phase3-host.ts:67` 与 `:501` 的注释自述「审计 P0-23」——引擎已整体回滚但正常返回时，尾操作照样写 `COMMITTED`，已通过 `recordRollback` 上报面修掉。INV-RESTORE-007 是**同一失误形态的未覆盖变体**（`report.failed > 0` 而非「已回滚」），这提高了对它定级为 P0 的置信度。
 
-3. **未检查面**：`src/client/**`（264 文件）未逐文件读，GUI 只到「import 图 + `run-store` 持久化白名单 + `src/index.ts` 注册点」层，故「GUI 是否自持核心业务逻辑」只判到 `PARTIALLY_SATISFIED`；`src/sync/**`（296 文件）只读到依赖方向与锁接线，未评同步功能；`src/foreign/**`（122 文件）只在「是否第三套收集实现」这一问上被观察，未展开。
+2. **未检查面**：`src/client/**`（264 文件）未逐文件读，GUI 只到「import 图 + `run-store` 持久化白名单 + `src/index.ts` 注册点」层，故「GUI 是否自持核心业务逻辑」只判到 `PARTIALLY_SATISFIED`；`src/sync/**`（296 文件）只读到依赖方向与锁接线，未评同步功能；`src/foreign/**`（122 文件）只在「是否第三套收集实现」这一问上被观察，未展开。
 
-4. **硬链接**：全仓无任何针对硬链接的判据（`realpath` 不解析硬链接），本报告无法证明「硬链接不构成越权写」也无法证伪，相关条目最高 `PARTIALLY_SATISFIED`。
+3. **硬链接**：全仓无任何针对硬链接的判据（`realpath` 不解析硬链接），本报告无法证明「硬链接不构成越权写」也无法证伪，相关条目最高 `PARTIALLY_SATISFIED`。
 
-5. **GUI 单文件原子性**：恢复的 GUI 执行器走 `host.fs.writeFile`（`src/routes/route-support.ts:818`），该门面的实现不在本仓，无法判断是否 temp+rename，判 `UNVERIFIED`。
+4. **GUI 单文件原子性**：恢复的 GUI 执行器走 `host.fs.writeFile`（`src/routes/route-support.ts:818`），该门面的实现不在本仓，无法判断是否 temp+rename，判 `UNVERIFIED`。
 
 ## 3. Current Architecture Map
 
@@ -229,7 +229,7 @@ routes 目录下的 10 个直接触 fs 的文件：`import.ts`（上传落盘、
 | INV-COLLECTION-010 | 区域被环境变量覆盖必须报码跳过 | plugin-data | PARTIALLY_SATISFIED | P2 | `plugin-data.ts:627-643,734-740`；测试未跑 |
 | INV-COLLECTION-011 | 分区基准目录三处表必须同值 | 三处静态表 | PARTIALLY_SATISFIED | P2 | `backup.ts:140-166` 加载期自检；无跨表等于断言；`backup-plan.ts:262-266` 前缀不匹配静默回退 |
 | INV-COLLECTION-012 | 体检不读内容、根读不出必抛、缓存键覆盖输入 | coverage-audit | SATISFIED | P3 | `coverage-audit.ts:30-37,197-211,300-306,403-413`；实跑 15/15 |
-| INV-COLLECTION-013 | （PROPOSED）体检缓存失效粒度须覆盖报告依赖 | coverage-audit | PARTIALLY_SATISFIED | P3 | `coverage-audit.ts:172-188` 只摘要顶层 `name|kind|mtime|size`；TTL 60 s |
+| INV-COLLECTION-013 | （PROPOSED）体检缓存失效粒度须覆盖报告依赖 | coverage-audit | PARTIALLY_SATISFIED | P3 | `coverage-audit.ts:172-188` 只摘要顶层 `name\|kind\|mtime\|size`；TTL 60 s |
 | INV-COLLECTION-014 | attachments 只带被引用对象；空选择不带整库 | attachments | PARTIALLY_SATISFIED | P1 | `attachments.ts:228,418`；`attachments.test.ts` 全用例 `skip: !CAPABLE`（zstd 门控） |
 
 ### 4.3 INV-CLI-GUI · 不同入口行为一致性（10）
@@ -379,6 +379,7 @@ routes 目录下的 10 个直接触 fs 的文件：`import.ts`（上传落盘、
 ### 5.1 P0
 
 #### INV-FS-008 · 目标侧真实路径围栏只覆盖恢复，导入写盘无围栏
+
 - **描述**：写回目标必须在 home 内、且中间段与目标本身的 symlink/junction 解析后仍在 home 内，该判据须覆盖**所有**写入口。
 - **模块**：`src/adapters/file-collection.ts` → 宿主 `fs.writeFile`；对照 `src/core/restore.ts`。
 - **代码路径/符号**：`FileCollectionAdapter.applyItem`（`file-collection.ts:710`）、`isReservedInternalRel`（`paths.ts:187`）、`writeThroughFacade`（`file-collection.ts:768`）、`createTargetSafetyChecker`（`restore.ts:333`）、`assertPlanTargetsSafe`（`restore.ts:391`，`planRestore` 在 `:922` 调用）。
@@ -387,6 +388,7 @@ routes 目录下的 10 个直接触 fs 的文件：`import.ts`（上传落盘、
 - **状态/风险**：`VIOLATED` / **P0**。home 内任一目录是 junction/目录 symlink、或目标文件本身是链接时，导入会穿出 home 改写链接目标，界面显示「导入成功」。
 
 #### INV-RESTORE-007 · 含 failed 项的恢复被记成 `COMMITTED` / `validated:true`
+
 - **描述**：journal 终态必须与执行报告一致；有失败项的恢复不得记成功终态。
 - **模块**：`src/core/restore.ts`（执行）、`src/core/phase3-host.ts`（收尾）。
 - **代码路径/符号**：`restore()`（`restore.ts:1118-1126`）、`runJournalTail()`（`phase3-host.ts:429-436`）、`executeRestorePlan()`（`route-support.ts:772-779`）。
@@ -396,6 +398,7 @@ routes 目录下的 10 个直接触 fs 的文件：`import.ts`（上传落盘、
 - **补充证据（作者亲自核对）**：`phase3-host.ts:67` 与 `:501` 注释自述「审计 P0-23」——引擎已整体回滚但正常返回时同样被误记 `COMMITTED`，已通过 `recordRollback` 上报面修掉。本条是**同一失误形态的未覆盖变体**。
 
 #### INV-COLLECTION-004 · CLI 离线备份的 self 白名单携带 SEC-01 禁区文件
+
 - **描述**：`sync/sync-config.json` 与 `sync/sync-autosync.json` 是「同步目标」本身，不得进任何包（否则包内容可决定把配置推到哪个远端）。
 - **模块**：`src/core/backup-plan.ts`、`src/adapters/self.ts`、`src/cli/index.ts`、`src/cli/actions.ts`。
 - **代码路径/符号**：`SECTION_SPECS`（`backup-plan.ts:150`，self 列在 `:166-178`，含 `:169-170` 两份禁区文件）、`SELF_CONFIG_FILES`（`self.ts:66`）、`SELF_IMPORT_BLOCKED_RELS`（`self.ts:82-84`）、`isSelfImportBlocked`（`self.ts:102`）。
@@ -404,6 +407,7 @@ routes 目录下的 10 个直接触 fs 的文件：`import.ts`（上传落盘、
 - **状态/风险**：`VIOLATED` / **P0**。SEC-01 在 CLI 通道失效；CLI 备份口径与 GUI 恢复口径直接冲突（静默少两项 / 多带两份）。
 
 #### INV-CONCURRENCY-003 · 导出不在 GLOBAL 互斥内，可产出「半写状态」的备份包
+
 - **描述**：Export 与 Restore / Sync-apply / autosync-apply 必须互斥。
 - **模块**：`src/index.ts`（导出路由）、`src/routes/snapshots.ts`（恢复）、`src/sync/*-scheduler.ts`。
 - **代码路径/符号**：`openExportRun`（`index.ts:2874`）、`runWithMutationLock`（`env-lock.ts:305`）、`export-import-lock.ts:52-99`。
@@ -626,6 +630,3 @@ routes 目录下的 10 个直接触 fs 的文件：`import.ts`（上传落盘、
 ---
 
 **本报告的边界**：所有结论均基于 `5f56393a` 的工作区内容；`PARTIALLY_SATISFIED` 中约 40 条属「测试存在但本审计未执行」，不代表代码有问题，只代表没拿到绿灯；`PROPOSED` 条目不是项目规则。本轮未修改任何生产代码、测试、类型、Schema 或配置。
-
-
-

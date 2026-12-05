@@ -18,6 +18,9 @@
 | `architecture-invariants-audit.md` | 架构不变量清单与判定（只读审计快照）：122 条的状态与证据、P0/P1、跨模块不一致与规则冲突、整改路线 |
 | `p0-remediation-plan.md` | 四条 P0 的二次独立验证（含对审计结论的反证与修正）、依赖与回归、分阶段整改计划、待维护者决策清单 |
 | `p0-remediation-plan-review.md` | 对上述整改计划的批判性审查：12 条 finding（7 条 P1）、12 类反向推演矩阵、5 处内部矛盾、修订后实施顺序 |
+| `p0-remediation-preflight-2026-12-05.md` | Phase 0 基线复核：任务书 §3 七项 + 核-8 的逐项证据与命令、四条 P0 代码前提复核、7 条 P1 的分阶段前置表、实施阻塞项 B1–B8 |
+| `p0-remediation-phase1a-dispatch.md` | Phase 1a 派工方案：抽取面精确到行、2 人作用域与不重叠证明、验收判据 V1a/V1b/V2–V7、两道 brief 原文、「抽离但不接入」的三道边界 |
+| `p0-remediation-ledger.md` | 整改阶段台账：方案乙裁定、阶段状态、挂起决策 Q12–Q17、阻塞项 B1–B8、提交链与回滚、从 1a 抽出的两条通用规则 |
 
 ## 加一条
 
