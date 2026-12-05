@@ -142,6 +142,27 @@
 
 **同步版不对称的处置（W2 上报，队长裁定：本批不补）**：`atomicWriteFileSync` 的 reject 分支（`:359`，键 `utils.atomicWrite.symlinkRejectedSync`）仍抛无 `code` 的 `Error`。实测**无任何生产调用者向同步版传 `symlink` 策略**（`plugin-cli.ts` / `dsh-profile-launcher.ts` / `dsh-profile-manager.ts` 只传 `mode`）⇒ 该分支当前**不可达**。故不补：给不可达分支加码是死重量。**触发条件**：若将来有同步调用传 `symlink:'reject'`，同一行补同一个码。
 
+### E6 · 2026-12-05 · 波 2 冻结：写集内出现来源不明的并发写入
+
+**命中任务书 §11 第 1 条（未提交的他人工作）与第 6 条（无法证明不覆盖他人工作）。波 2 全部提交冻结。**
+
+**证据（队长独立核，不采信回执）**
+
+| 项 | 事实 |
+|---|---|
+| HEAD | `58ef4635`（他人提交「同步主按钮切 v2 任务」，落在我派单之后；我的 brief 写的是 `ab8d5844`，已过期） |
+| 工作区 | 4 M + 3 ??（`file-collection.ts` / `analyzer.ts` / `engine-locale.test.ts` / `messages.ts`；`?? analyzer-target-fence.test.ts` / `?? target-fence.ts` / `?? tests/host/import-write-fence.test.ts`） |
+| 来源不明的产出 | `src/core/target-fence.ts`（6.3 KB，mtime 15:41:59）+ `src/core/analyzer-target-fence.test.ts`；`messages.ts` 的 `import.targetFence` 键；`engine-locale.test.ts` 的一条追加 |
+| **硬耦合** | `analyzer.ts:30` `import { applyTargetFence, planWriteOutcomeLine } from './target-fence.ts'` ⇒ **不能只提交自己那部分**，提交 `analyzer.ts` 必然带上未知方的模块 |
+| 共同编辑 | `计划期阻断` 承认修过该文件的 TS2451/TS2554 并追加了 helper ⇒ 该模块已成**共同编辑**产物 |
+| 当前状态 | typecheck **exit 0**、两个新测试 **7/7**、`check:all` **exit 0** |
+
+**可辨识特征**：`target-fence.ts` 文件头引用了 `p0-remediation-phase1b-dispatch.md §0.4`、台账 §12.2、B10/B11、审查 A1——**这些都是队长本轮才写的文档**。⇒ 写它的人读过本群文档，**不是 sync 2.0 团队**，而是本群内的另一个实例（重复建人/重复会话）。
+
+**影响**：① 同一任务被两处实现，已实际互相踩过（TS2451 重复声明、4 参调 3 参函数，随后被对方改掉）；② 队长无法把这段归属给任何一个已授权的人；③ 冻结期间 `写点外围` 的第二段（7 处接线）不应开工——它的上游签名与落点都在这棵树里。
+
+**待裁决**（见群内消息）：查明并停掉重复实例 / 认这份实现 / 由队长按「合作产物」提交并声明来源不明。
+
 ## 8. E1 之后的两处口径更正（Chief 裁定，队长复核后采纳）
 
 ### 8.1 冲突声明（AGENTS.md §0，必须写出来）
