@@ -645,7 +645,7 @@ export interface SkillStoreFacade {
 
 export interface FileSystemFacade {
   readFile(relPath: string): Promise<Uint8Array>;
-  writeFile(relPath: string, data: Uint8Array): Promise<void>;
+  writeFile(relPath: string, data: Uint8Array, options?: { symlink?: 'follow' | 'reject' }): Promise<void>;
   exists(relPath: string): Promise<boolean>;
   copy(from: string, to: string): Promise<void>;
   remove(relPath: string): Promise<void>;

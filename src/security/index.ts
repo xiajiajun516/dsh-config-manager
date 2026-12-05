@@ -6,7 +6,7 @@
  *  - `createSecretScanner()`        → ExporterOptions.scanner（SecretScanner 契约）
  *  - `createEncryptionProvider(pw)` → ExporterOptions.encryption（EncryptionProvider 契约）
  *  - `createHardenedZipParser()`    → ImporterOptions.parseZipOverride（(buf, limits?) => ZipArchive）
- *  - `safeExtractHardened()`        → m5 导入文件类分区落盘通道
+ *  - `safeExtractHardened()`        → 独立加固 ZIP 解压工具（含 lstat 复查；主导入链路走 analyzer + FileCollectionAdapter）
  *  - `verifyChecksumsJson()`        → 完整性校验通道（core analyzer 已有内置校验，本模块供独立调用）
  */
 export * from './secret-scanner.ts';

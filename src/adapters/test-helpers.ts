@@ -42,7 +42,7 @@ export class MemFs implements FileSystemFacade {
     if (v === undefined) throw Object.assign(new Error(`ENOENT: ${relPath}`), { code: 'ENOENT' });
     return v;
   }
-  async writeFile(relPath: string, data: Uint8Array): Promise<void> {
+  async writeFile(relPath: string, data: Uint8Array, _options?: { symlink?: 'follow' | 'reject' }): Promise<void> {
     this.files.set(this.key(relPath), data);
   }
   async exists(relPath: string): Promise<boolean> {

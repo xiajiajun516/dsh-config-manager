@@ -1510,8 +1510,8 @@ export class DshFileSystemFacade implements FileSystemFacade {
     return fs.readFile(this.abs(relPath))
   }
 
-  async writeFile(relPath: string, data: Uint8Array): Promise<void> {
-    await writeHostFile(this.abs(relPath), relPath, data)
+  async writeFile(relPath: string, data: Uint8Array, options?: { symlink?: 'follow' | 'reject' }): Promise<void> {
+    await writeHostFile(this.abs(relPath), relPath, data, options)
   }
 
   async exists(relPath: string): Promise<boolean> {

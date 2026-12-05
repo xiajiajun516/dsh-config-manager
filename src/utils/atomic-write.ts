@@ -446,7 +446,15 @@ function busyWait(ms: number): void {
  * 说「被占用」，绝不伪装成功。判定只认路径里的 sessions/ 段，不看扩展名（.jsonl.zstd /
  * .jsonl / .json 都可能是会话日志）。
  */
-export async function writeHostFile(target: string, relPath: string, data: Uint8Array): Promise<void> {
+export async function writeHostFile(
+  target: string,
+  relPath: string,
+  data: Uint8Array,
+  options?: { symlink?: SymlinkPolicy },
+): Promise<void> {
   const sessionLog = /(^|[\\/])sessions[\\/]/.test(relPath);
-  await atomicWriteFile(target, data, sessionLog ? { retries: 6, retryDelayMs: 60 } : {});
+  await atomicWriteFile(target, data, {
+    ...(sessionLog ? { retries: 6, retryDelayMs: 60 } : {}),
+    ...(options?.symlink !== undefined ? { symlink: options.symlink } : {}),
+  });
 }

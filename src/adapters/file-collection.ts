@@ -195,7 +195,7 @@ export async function writeImportFile(ctx: ImportContext, request: ImportWriteRe
   const denied = importWriteDenial(root, target);
   if (denied !== null) throw importWriteEscapeError(ctx, target, denied);
   try {
-    await ctx.target.fs.writeFile(target, data);
+    await ctx.target.fs.writeFile(target, data, { symlink: 'reject' });
   } catch (err) {
     const code = errnoCodeOf(err);
     if (isRetryableLockCode(code)) {

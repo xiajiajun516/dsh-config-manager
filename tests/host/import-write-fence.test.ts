@@ -24,6 +24,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { DshFileSystemFacade } from '../../src/index.ts';
+import { SYMLINK_REJECTED_CODE } from '../../src/utils/atomic-write.ts';
 import { SkillsAdapter } from '../../src/adapters/skills.ts';
 import { writeImportFile } from '../../src/adapters/file-collection.ts';
 import { makeContext, makeImportContext } from '../../src/adapters/test-helpers.ts';
@@ -288,5 +289,61 @@ test('T6 锁占用：文案换成 busy 句，但原始 errno `code` 必须保留
     console.log(`[OBSERVE] T6 code=${JSON.stringify((thrown as { code?: string }).code)} message=${JSON.stringify(thrown.message)}`);
     assert.equal((thrown as { code?: string }).code, 'EPERM', '原始 errno 必须留在 code 上（调用方按 code 分类）');
     assert.equal(thrown.message, expectedMessage, '文案仍是 busy 那句人话（不得退回裸 errno）');
+  });
+});
+
+test('W1-1 D14：DshFileSystemFacade.writeFile 支持 symlink:reject（目标为链接时拒绝且不写穿）', async () => {
+  await withFixture(async ({ home, outside }) => {
+    const victim = path.join(outside, 'victim.txt');
+    await fs.writeFile(victim, 'SAFE-ORIGINAL', 'utf8');
+    const skillsDir = path.join(home, 'skills');
+    await fs.mkdir(skillsDir, { recursive: true });
+    const link = path.join(skillsDir, 'link.txt');
+    symlinkSync(victim, link, 'file');
+
+    const facade = new DshFileSystemFacade(home);
+    let thrown: unknown;
+    try {
+      await facade.writeFile(
+        'skills/link.txt',
+        new TextEncoder().encode('OVERWRITTEN'),
+        { symlink: 'reject' },
+      );
+    } catch (err) {
+      thrown = err;
+    }
+    assert.ok(thrown instanceof Error, '传 symlink:reject 时必须抛错拒绝');
+    assert.equal((thrown as { code?: string }).code, SYMLINK_REJECTED_CODE, '错误码必须为 SYMLINK_REJECTED');
+    assert.equal(readFileSync(victim, 'utf8'), 'SAFE-ORIGINAL', '外部目标文件不得被改写');
+  });
+});
+
+test('W1-2 D14：writeImportFile 调 ctx.target.fs.writeFile 时透传 { symlink: reject }', async () => {
+  await withFixture(async ({ home, makeCtx }) => {
+    const skillsDir = path.join(home, 'skills');
+    await fs.mkdir(skillsDir, { recursive: true });
+    const ctx = makeCtx(sectionOf([]));
+    const baseFs = ctx.target.fs;
+    let seenOpts: unknown;
+    ctx.target.fs = {
+      ...baseFs,
+      readFile: baseFs.readFile.bind(baseFs),
+      writeFile: async (_relPath: string, _data: Uint8Array, opts?: unknown) => {
+        seenOpts = opts;
+      },
+      exists: baseFs.exists.bind(baseFs),
+      copy: baseFs.copy.bind(baseFs),
+      remove: baseFs.remove.bind(baseFs),
+      listRecursive: baseFs.listRecursive.bind(baseFs),
+      mkdir: baseFs.mkdir.bind(baseFs),
+    } as typeof ctx.target.fs;
+
+    await writeImportFile(ctx, {
+      section: 'skills',
+      root: home,
+      target: 'skills/ok.md',
+      data: new TextEncoder().encode('ok'),
+    });
+    assert.deepEqual(seenOpts, { symlink: 'reject' }, '门面写盘必须把 symlink:reject 下沉给宿主原语');
   });
 });
