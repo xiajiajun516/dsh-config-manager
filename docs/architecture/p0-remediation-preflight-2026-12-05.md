@@ -5,23 +5,26 @@
 > **已有前置**：`docs/architecture/p0-remediation-plan.md`（`7aae203e`）、`docs/architecture/p0-remediation-plan-review.md`（`e188d24a`）、`docs/architecture/architecture-invariants-audit.md`（`e0828431`）。
 > **回滚点**：`refs/agent-checkpoints/20261205-012852-Phase0`（本文件落盘前，1929 文件 / 对象 `37e8c7dfff20`）。
 
-## 0. 一条必须先说清的事实
+## 0. 任务书原文与七项口径（2026-12-05 回填）
 
-**任务书原文不在本仓，也未随本轮简报附上正文。** 因此 §1 的「七项」不是按任务书 §3 逐字复述，而是按计划 §2（`p0-remediation-plan.md:28-70`）与审查 §2.2（`p0-remediation-plan-review.md` 基线节）已固化的口径重述，并补了一项本轮新增的「回滚点可用性」。若任务书 §3 的七项与本表不同名，以任务书为准，本表仍可作对照证据用。**已标 UNVERIFIED 的部分不冒充已验。**
+任务书已取到并逐字对齐：`C:\Users\yzbtdmz1\.dsh\attachments\v1\files\2c\2c301e10ce3e258dccd2b1ab8842b713c29160c8325afccb61a32fe00c3ff17b\Pasted text (5791 characters).txt`（409 行 / 5791 字符）。§1 的七项现按任务书 §3 第 1–7 条逐条对齐，另补一项任务书未列、本轮自加的「回滚点可用性」（核-7）。
+
+> 首版本文档写作时任务书原文未随简报附上，§1 是按计划 §2 与审查 §2.2 口径重述的。本轮已按原文回填：**核验结论未变**（七项全部 PASS 或部分 PASS），变的是口径编号与新增的核-8。**已标 UNVERIFIED 的部分仍不冒充已验。**
 
 ## 1. 复核结论（先行）
 
-| # | 核验项 | 方法 | 结论 |
-|---|---|---|---|
-| 核-1 | 仓库身份与工作区 | `git rev-parse` / `git status --porcelain` / `git stash list` | **PASS**：`main` / 0 条 / stash 0 |
-| 核-2 | P0 相关源码漂移 | 13 文件逐个 `git log --oneline 5f56393a..HEAD -- <f>` | **PASS**：13/13 均为 **0 次提交** |
-| 核-3 | 在飞工作边界 | `git ls-files src/sync/v2` + 最近提交 | **PASS**：v2 122 文件在飞；**共享面被 v2 依赖**（改写点见 §2.3） |
-| 核-4 | 四条 P0 代码前提 | 逐条回源码抽查（4/4） | **PASS**：四条全部**仍成立**，与审查一致 |
-| 核-5 | 三份文档与迭代关系 | 目录清单 + 提交链 | **PASS**：plan 59,210 B / review 43,058 B / audit 80,335 B；`ce80ca8b`→`7aae203e`→`e188d24a` 三笔 |
-| 核-6 | 验收测试基线可用性 | 文件存在 + 用例清单（**未执行**） | **PASS（存在性）**：`restore-target-symlink.test.ts` 224 行 / B-1..B-4+B-3b 五例俱在；**未跑，不判绿** |
-| 核-7 | 回滚点与不可逆风险 | checkpoint 快照 | **PASS**：`refs/agent-checkpoints/20261205-012852-Phase0` 已建，工作区/暂存区未被改动 |
+| # | 核验项 | 任务书 §3 | 方法 | 结论 |
+|---|---|---|---|---|
+| 核-1 | 仓库身份与工作区 | 第 1 + 6 条 | `git rev-parse` / `git status --porcelain` / `git stash list` | **PASS**：`main` / `e188d24a` / 0 条 / stash 0 |
+| 核-2 | 计划涉及文件是否漂移 | 第 3 条 | 13 文件逐个 `git log --oneline 5f56393a..HEAD -- <f>` | **PASS**：13/13 均为 **0 次提交** |
+| 核-3 | Sync 2.0 在飞边界 | 第 5 条 | `git ls-files src/sync/v2` + 最近提交 | **PASS**：v2 122 文件在飞；**共享面被 v2 依赖**（改写点见 §2.3） |
+| 核-4 | 四条 P0 现有实现 | 第 4 条 | 逐条回源码抽查（4/4） | **PASS**：四条全部**仍成立**，与审查一致 |
+| 核-5 | 三份文档与迭代关系 | —（任务书未列） | 目录清单 + 提交链 | **PASS**：plan 59,210 B / review 43,058 B / audit 80,335 B；`ce80ca8b`→`7aae203e`→`e188d24a` 三笔 |
+| 核-6 | 现有测试覆盖情况 | 第 4 条（测试面） | 文件存在 + 用例清单（**未执行**） | **存在性 PASS / 绿否 NOT VERIFIED**：`restore-target-symlink.test.ts` 224 行 / B-1..B-4+B-3b 五例俱在 |
+| 核-7 | 回滚点与不可逆风险 | —（本轮补） | checkpoint 快照 | **PASS**：`refs/agent-checkpoints/20261205-012852-Phase0` 已建，工作区/暂存区未被改动 |
+| 核-8 | 计划/审查引用的 `file:line` 是否仍有效 | 第 7 条 | 抽查 15 处（四 P0 + `restore.ts:314/323/333/364-379/391-403` + `journal.ts:604-606` + `atomic-write.ts:80,93-94` + `index.ts:2918/2951-2952` + `plugin-files` vs `backup-plan` 敏感名） | **部分 PASS**：15/15 有效；全量约 120 条 registry **未逐条核**（§7） |
 
-**Phase 0 出口：满足。** 基线、漂移、在飞边界、四条前提、文档链、测试存在性、回滚点七项均已查清。**但 Phase 0 的完成不等于可以开工**——开工闸口在审查的 7 条 P1（§4），不在基线。
+**Phase 0 出口：满足。** 任务书 §3 要求的八项（Git 基线 / 工作区状态 / 文件漂移 / 四条 P0 真实状态 / 现有测试覆盖 / 未验证项 / 实施阻塞项 / 推荐实施顺序）已逐项覆盖：前六项见 §1 与 §2，后两项见 §4.5 与 §4.6。**但 Phase 0 的完成不等于可以开工**——开工闸口在审查的 7 条 P1（§4），不在基线。
 
 ## 2. 逐项证据
 
@@ -96,6 +99,22 @@ $ git stash list | count            → 0
 `node ~/.dsh/scripts/git-checkpoint.mjs snapshot "Phase0 基线复核文档落盘前"` →
 `refs/agent-checkpoints/20261205-012852-Phase0`，1929 文件，工作区/暂存区未受影响。回滚：`node git-checkpoint.mjs restore refs/agent-checkpoints/20261205-012852-Phase0 --apply`（默认只预览）。
 
+### 2.8 核-8 引用的 `file:line` 有效性（任务书 §3 第 7 条）
+
+抽查 15 处，**15/15 仍指向同一行同一语义**：
+
+| 引用 | 抽查结果 |
+|---|---|
+| `file-collection.ts:710-758` / `:715-718` / `:731` / `:737-738` / `:768-770` | 逐行吻合 |
+| `restore.ts:314` `realpathOrNull`、`:323` `foldPathKey`、`:333` `createTargetSafetyChecker`、`:338-354` `projectedParentReal` | 逐行吻合；且两者**仅**在 `:314-380` 内被使用（grep 共 5 处） |
+| `restore.ts:366` / `:372-373`（`ENOTDIR` 放行）/ `:375-376`（`parent-unresolvable`）/ `:377` / `:391-403` | 逐行吻合；`:373` 确为 `code !== 'ENOENT' && code !== 'ENOTDIR'` |
+| `journal.ts:62-64` / `:67-78` / `:604-606` | 逐行吻合；`:604` 只跳过 `COMMITTED` |
+| `atomic-write.ts:80` / `:93-94` | `utils/atomic-write.ts`（**非** `core/`，审查未标目录时易走错）；`SymlinkPolicy` 与默认 `'follow'` 吻合 |
+| `index.ts:2918` / `:2951-2952` | 逐行吻合 |
+| `plugin-files.ts` 敏感名 0 命中 vs `backup-plan.ts` 2 命中 | 计数复核一致 |
+
+**未逐条核的部分**：审计报告 122 条 registry 与计划 §4.1 的 `restore.ts:259/279/383-385/922` 等其余引用。留各阶段开工时按需复核（§7）。
+
 ## 3. 与审查的三处口径对齐（不改审查，只登记）
 
 | # | 审查结论 | 本轮复核 | 处置 |
@@ -119,6 +138,24 @@ $ git stash list | count            → 0
 | **RV-07** | D15 只覆盖路径围栏，未覆盖 GUI `pluginFiles` 零敏感名过滤（实测 0 命中） | INV-COLLECTION-004 邻域 | **Phase 3** 开工前 | Q17（是否接入同源黑名单） |
 
 **三张「会让实施结果与计划宣称效果不一致」的牌**（审查 §1 自述）：**RV-01、RV-02、RV-03**。三者共性是「修完之后风险平移而非下降」：错误删除 → 磁盘单调增长（RV-01/02）；路径安全 → 判据表与实现二选一必违（RV-03）。
+
+### 4.5 实施阻塞项（任务书 §3 第 7 项要求）
+
+| # | 阻塞项 | 性质 | 解除条件 |
+|---|---|---|---|
+| B1 | 审查 §15.2 与 §12 对「能否进 1a」给出不同答案（见 §5 C6） | **口径裁决** | 用户在方案甲/乙中选一 |
+| B2 | 计划 §3.3 前两行与 §14 的 Q1/Q2 已被**任务书 §1 关闭**（Q1 不加锁外只读导出旁路；Q2 不提供 `--force`/`--allow-running`），计划文本尚未回填 | 文档漂移（非代码） | Phase 4 开工前回填计划 §3.3/§14，标「已由任务书裁定」 |
+| B3 | 门面桩是否具备 `lstat`/`realpath`（审查 A5） | 可实施性未知 | 1b 开工前读透 `adapters/test-helpers.ts` |
+| B4 | 5 个产品问题未答：Q12/Q13（Phase 2）、Q14/Q15（1b）、Q17（Phase 3） | 决策缺口 | 各自阶段开工前答复 |
+| B5 | 13 个 P0 文件 drift 现为 0，但整改期为活仓库 | 持续性风险 | 每次开工前重跑 §2.2 的计数，非 0 即命中任务书 §11 第 2 条 |
+
+### 4.6 推荐实施顺序（任务书 §3 第 8 项要求）
+
+在用户选定方案乙的前提下，顺序与审查 §12 一致，不另立：
+
+`Phase 0（已完成）→ 1a（抽离，零行为）→ Phase 2（终态 + 闭环）→ 1b（接入 + 写入原语）→ Phase 3（收集一致）→ Phase 4（并发）→ Phase 5（全量回归）`
+
+两条硬约束：① **1b 必须排在 Phase 2 之后**——围栏接入会让更多项失败，若失败仍记 `COMMITTED`，修好路径安全反而推高「源快照被淘汰」的概率（审查 §8.2 的同一裁决）；② Phase 3 与 Phase 4 互不依赖，可并行，但都不得早于 1b 的合并点。
 
 ## 5. 本轮新增发现：审查自身一处矛盾（C6）
 
@@ -144,7 +181,7 @@ $ git stash list | count            → 0
 
 | 项 | 原因 |
 |---|---|
-| 任务书 §3 七项原文 | 原文未随附、不在仓内（§0） |
+| 计划/审查引用的**全量** `file:line` | 抽查 15 处全有效（核-8），但约 120 条 registry 未逐条核——逐条核的成本高于收益，留各阶段开工时按需复核 |
 | 五份测试文件当前是否绿 | 只读轮不跑 `npm test`（AGENTS.md 验证顺序留给各阶段） |
 | `adapters/test-helpers.ts` 门面桩是否具备 `lstat`/`realpath` | 未读透，A5 影响面无法本轮量化 |
 | `RECOVERED` 在生产路径的实际写入频率 | 需真崩溃 + reconcile 实测（同审查 §15.3） |

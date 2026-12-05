@@ -116,3 +116,79 @@ V3 的六个必测点（对应 `restore.ts:364-379` 的**全部**返回值，含
 **Q14：`ENOTDIR` 收紧为拒绝，还是保持与恢复侧一致的放行？**
 
 1a 的做法：现状放行 + 测试里钉死 + 注释标「待 Q14」。无论用户选哪个，1a 的产物都不用改；1b 才知道往哪个方向改判据和测试期望。
+
+## 10. 派工 brief 原文（照抄进 A / B 的成员 brief，不得改口径）
+
+### 10.1 任务书 §4（Phase 1A）七种情形 → 本文档落点
+
+| 任务书 §4 要求 | 本方案落点 | 备注 |
+|---|---|---|
+| 正常 home 内路径 | §5 V3 第 1 行 | 返回 `null` |
+| symlink | §5 V3 第 2 行 | `target-symlink` |
+| Windows junction | §5 V3 第 6 行 + B-4 | 解析后仍在 home 内 → 允许；越界 → `parent-escape` |
+| 父目录越界 | §5 V3 第 6 行 | `parent-escape` |
+| `ENOENT` | §5 V3 第 4 行 | **允许**（放行） |
+| `EACCES` | §5 V3 第 3 行 | `target-unreadable` |
+| `realpath` 失败 | §5 V3 第 5 行 | `parent-unresolvable` |
+| 「首次创建条件」 | **归调用侧（1b）** | 1a 的判定函数只回答「路径安全否」，不判断「是否首次导入」——该条件在调用点表达，是 1b 的活 |
+| 「不得仅凭字符串前缀」 | 现状已合规 | `assertPlanTargetsSafe:396` 是字符串**快筛**，`:397` 的 `check()` 再走 realpath 投影兜底；1a 只搬不改 |
+
+### 10.2 给 A（`围栏抽离`）的 brief —— 以下为原文，逐条不可删改
+
+```
+角色：Phase 1a 实施者。只做「把判定函数原样搬出」，不做任何行为变化。
+
+仓库：D:\Projects\personal\dsh-config-manager，基线 c74ba0aa，分支 main。
+先读：docs/architecture/p0-remediation-phase1a-dispatch.md（本方案）+ 任务书 §4。
+禁止：改行为 / 改判据 / 动 i18n / 动 src/adapters/** / 动 src/routes/** / 动 src/cli/**
+      / 动 src/sync/v2/** / 改测试期望 / 顺手整理 import 顺序或格式。
+
+写集（超出即停）：src/utils/target-safety.ts（新建）
+                  src/utils/target-safety.test.ts（新建）
+                  src/core/restore.ts（仅删 314-380 + 加 1 行 import）
+
+抽取面：realpathOrNull(:314)、foldPathKey(:323)、projectedParentReal(:338-354)、
+        createTargetSafetyChecker(:333-380)。只导出 createTargetSafetyChecker。
+原地不动：WRITE_TARGET_KINDS(:383)、assertPlanTargetsSafe(:391-403)、:259/:279 字符串层。
+依赖面只允许：node:fs / node:path / ./paths.ts 的 isPathInside。不得出现 ../core/*。
+ancestorCache(:335) 必须留在闭包内，不得提升为模块级。
+ENOTDIR 保持现状放行（:372-373 原样搬），不得收紧——那是 1b 的行为变更。
+
+顺序：1) 先写 target-safety.test.ts（对尚不存在的模块）并记录红；
+      2) 建 target-safety.ts，搬函数，单测转绿；
+      3) 改 restore.ts 为 import，跑 V2；
+      4) 交 B 复核；
+      5) 分两个提交：c1 = 新模块 + 新测试；c2 = restore.ts。
+
+基线红测的诚实口径（原文，不得改写）：
+  1a 的 target-safety.test.ts 在 HEAD 上必然红，但那是**存在性红**（模块不存在，
+  import 直接失败），**不是判据红**。
+  - 允许写：「新测试在基线上失败，原因是模块尚未抽出」。
+  - 不许写：「已验证该测试能捕获缺陷」。真正的判据红证在 1b：越界写用例必须先在
+    基线上红、接入后转绿。
+  - 反向验证的可操作方法：把测试文件临时拷到基线工作树执行，记录退出码，
+    **不留副本在基线树**。
+
+停：写集外文件被改 / V1 逐字等价出现非注释差异 / B-1..B-4 或 R-07/R-08/
+    R-ghost-unreadable 任一红且原因未查明 / 发现 realpathOrNull 或 foldPathKey
+    在 :314-380 之外还有调用点 / 发现需要动 src/sync/v2/**。
+```
+
+### 10.3 给 B（`仅移动审计`）的 brief —— 以下为原文
+
+```
+角色：Phase 1a 独立验证者。**只读**，不改任何文件，不产出文件。
+仓库同上，基线 c74ba0aa。读：本方案 §5（验收）与 §6（边界）。
+
+要交的四件（每件给命令 + 输出片段，不写「已确认」四个字了事）：
+  V1 逐字等价：git show <base>:src/core/restore.ts 取 314-380，与
+     src/utils/target-safety.ts 归一化后 diff，报差异行数（须 0）。
+  V4 未接入：git grep -n "target-safety" -- src/adapters src/routes src/cli
+     src/core/phase3-host.ts（须 0 命中）；
+     git grep -n "createTargetSafetyChecker" -- src/（须恰 3 行：定义 / import / :392 调用）。
+  V2 回归：node --test src/core/restore-target-symlink.test.ts src/core/restore.test.ts
+     （报用例数与绿数，逐个 B-1/B-2/B-3/B-3b/B-4）。
+  V5/V6：npm run typecheck（0 错）、node --test tests/i18n-hardcoded-guard.test.ts（0 命中）。
+
+约束：发现缺陷回报给 A，由 A 改；B 不动手。不得复述 A 的结论作为自己的证据。
+```
