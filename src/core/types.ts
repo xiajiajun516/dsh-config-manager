@@ -1354,6 +1354,10 @@ export interface SnapshotEntry {
   existed?: boolean;
   /** 所属快照 id（file 条目回滚读取 blob 时使用） */
   snapshotId?: string;
+  /** P1-8：原文件权限位（仅 file + existed=true；**不进** computeMetadataHash，兼容旧快照） */
+  mode?: number;
+  /** P1-8：原文件修改时间 ms（仅 file + existed=true；**不进** computeMetadataHash，兼容旧快照） */
+  mtimeMs?: number;
 }
 
 /** 快照生命周期状态（M1 增强；旧快照无此字段，视为未知/兼容） */
@@ -1388,6 +1392,10 @@ export interface HostFileBackup {
    * 存在但读不到的条目一律只跳过并如实告警，绝不参与删除判定（与「读不到 ≠ 没有」同一条口径）。
    */
   unreadable?: boolean;
+  /** P1-8：原文件权限位（仅 existed=true && !unreadable；**不进** computeMetadataHash） */
+  mode?: number;
+  /** P1-8：原文件修改时间 ms（仅 existed=true && !unreadable；**不进** computeMetadataHash） */
+  mtimeMs?: number;
 }
 
 /**

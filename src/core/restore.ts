@@ -76,6 +76,10 @@ export interface RestoreAction {
   detail?: string;
   /** 该动作是否对应 settings 主文件（settingsPath 解析出的文件） */
   isSettings?: boolean;
+  /** P1-8：快照记录的权限位（可选；缺省不强制覆写 mode） */
+  mode?: number;
+  /** P1-8：快照记录的修改时间 ms（可选；写盘后尽力 utimes 还原） */
+  mtimeMs?: number;
 }
 
 export interface RestorePlan {
@@ -204,6 +208,10 @@ export interface RestorePlanEntry {
   preCopy: string | null;
   /** 写后内容 sha256（诊断；不含内容本体；非 staged 模式可能缺省） */
   afterSha?: string;
+  /** P1-8：执行前目标文件权限位（仅目标已存在且可读时记录，供 revertRestore 一并还原） */
+  priorMode?: number;
+  /** P1-8：执行前目标文件修改时间 ms */
+  priorMtimeMs?: number;
 }
 
 export interface RestorePlanFile {
@@ -669,6 +677,8 @@ export async function planRestore(opts: RestoreOptions): Promise<RestorePlan> {
         blobPath: backup.blobPath,
         isSettings: backup.relPath === settingsRel,
         detail: currentExists ? msg('restore.backupBeforeWrite') : msg('restore.writeDirect'),
+        ...(backup.mode !== undefined ? { mode: backup.mode } : {}),
+        ...(backup.mtimeMs !== undefined ? { mtimeMs: backup.mtimeMs } : {}),
       });
     } else if (currentExists) {
       actions.push({
@@ -784,6 +794,8 @@ export async function planRestore(opts: RestoreOptions): Promise<RestorePlan> {
             target: rel,
             blobPath: entry.copiedTo,
             detail: currentExists ? msg('restore.backupBeforeWrite') : msg('restore.writeDirect'),
+            ...(entry.mode !== undefined ? { mode: entry.mode } : {}),
+            ...(entry.mtimeMs !== undefined ? { mtimeMs: entry.mtimeMs } : {}),
           });
         } else if (!entry.existed) {
           if (currentExists) {
@@ -1112,14 +1124,41 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
   /** P1-5：本次恢复的机读计划条目（只记路径与哈希，绝不记内容）。 */
   const runEntries: RestorePlanEntry[] = [];
 
+  /** P1-8：尽力读取目标文件元数据（用于记入 revert 计划）；读不到不阻塞恢复 */
+  async function readFileMetaSafe(absPath: string): Promise<{ mode?: number; mtimeMs?: number }> {
+    try {
+      const st = await fs.stat(absPath);
+      if (!st.isFile()) return {};
+      return { mode: st.mode & 0o7777, mtimeMs: st.mtimeMs };
+    } catch {
+      return {};
+    }
+  }
+
+  /** P1-8：写盘后尽力还原修改时间（毫秒时间戳）；失败不阻断已成功的字节还原 */
+  async function applyMtimeSafe(absPath: string, mtimeMs: number | undefined): Promise<void> {
+    if (mtimeMs === undefined || !Number.isFinite(mtimeMs)) return;
+    try {
+      const d = new Date(mtimeMs);
+      await fs.utimes(absPath, d, d);
+    } catch {
+      // 文件系统不支持 / 权限受限时降级跳过，不破坏主数据还原
+    }
+  }
+
   /** 还原类动作的提交（staged 时源是 staging 副本并复核内容；非 staged 时源仍是 blob，逐字旧行为）。 */
   async function commitRestoreFile(action: RestoreAction, stagedInfo: StagedAction | undefined): Promise<void> {
     const abs = homeAbs(homeDir, action.target!, msg);
-    const preCopy = (await fileExists(abs))
+    const existsBefore = await fileExists(abs);
+    const priorMeta = existsBefore ? await readFileMetaSafe(abs) : {};
+    const preCopy = existsBefore
       ? await copyToPreRestore(await preDirOf(), abs, action.target!, ++seq)
       : null;
     const source = stagedInfo?.file ?? blobAbs(snapshotDir, action.blobPath!, msg);
-    await atomicCopyFile(source, abs, { symlink: 'reject' });
+    await atomicCopyFile(source, abs, {
+      symlink: 'reject',
+      ...(action.mode !== undefined ? { mode: action.mode } : {}),
+    });
     // 先记账再复核：复核失败时文件**已经写坏**，回退必须把这一份也算进去。
     if (stagedInfo !== undefined) {
       const list = areaLedger.get(stagedInfo.area) ?? [];
@@ -1129,11 +1168,14 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
     if (stagedInfo?.sha !== undefined && sha256Hex(await fs.readFile(abs)) !== stagedInfo.sha) {
       throw new Error(msg('restore.writeVerifyMismatch', { path: action.target! }));
     }
+    await applyMtimeSafe(abs, action.mtimeMs);
     runEntries.push({
       target: action.target!,
       kind: action.kind,
       preCopy: preCopy === null ? null : path.relative(snapshotDir, preCopy),
       ...(stagedInfo?.sha !== undefined ? { afterSha: stagedInfo.sha } : {}),
+      ...(priorMeta.mode !== undefined ? { priorMode: priorMeta.mode } : {}),
+      ...(priorMeta.mtimeMs !== undefined ? { priorMtimeMs: priorMeta.mtimeMs } : {}),
     });
     report.restored.push(action.target!);
   }
@@ -1143,6 +1185,7 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
     const abs = homeAbs(homeDir, action.target!, msg);
     let preCopy: string | null = null;
     if (await fileExists(abs)) {
+      const priorMeta = await readFileMetaSafe(abs);
       preCopy = await copyToPreRestore(await preDirOf(), abs, action.target!, ++seq);
       await fs.rm(abs, { force: true });
       if (stagedInfo !== undefined) {
@@ -1150,7 +1193,13 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
         list.push({ abs, preCopy });
         areaLedger.set(stagedInfo.area, list);
       }
-      runEntries.push({ target: action.target!, kind: action.kind, preCopy: path.relative(snapshotDir, preCopy) });
+      runEntries.push({
+        target: action.target!,
+        kind: action.kind,
+        preCopy: path.relative(snapshotDir, preCopy),
+        ...(priorMeta.mode !== undefined ? { priorMode: priorMeta.mode } : {}),
+        ...(priorMeta.mtimeMs !== undefined ? { priorMtimeMs: priorMeta.mtimeMs } : {}),
+      });
     }
     report.restored.push(action.target!);
   }
@@ -1490,7 +1539,18 @@ export async function revertRestore(opts: {
           if (!isPathInside(src, opts.snapshotDir)) {
             throw new Error(msg('restore.pathEscape', { path: entry.preCopy }));
           }
-          await atomicCopyFile(src, abs, { symlink: 'reject' });
+          await atomicCopyFile(src, abs, {
+            symlink: 'reject',
+            ...(entry.priorMode !== undefined ? { mode: entry.priorMode } : {}),
+          });
+          if (entry.priorMtimeMs !== undefined && Number.isFinite(entry.priorMtimeMs)) {
+            try {
+              const d = new Date(entry.priorMtimeMs);
+              await fs.utimes(abs, d, d);
+            } catch {
+              // best-effort：mtime 还原失败不破坏已恢复的文件内容
+            }
+          }
         }
         report.restored.push(entry.target);
       } catch (err) {

@@ -83,6 +83,20 @@ const HOST_FILE_CANDIDATES: ReadonlyArray<{ relPath: string }> = [
 ];
 
 /**
+ * P1-8：尽量采集原文件的权限位与修改时间（用于恢复时一并还原，不进 metadataHash）。
+ * 虚拟门面 / 不在真实盘上的测试路径读不到时静默返回空对象，绝不阻塞快照。
+ */
+async function readFileMeta(absPath: string): Promise<{ mode?: number; mtimeMs?: number }> {
+  try {
+    const st = await fs.stat(absPath);
+    if (!st.isFile()) return {};
+    return { mode: st.mode & 0o7777, mtimeMs: st.mtimeMs };
+  } catch {
+    return {};
+  }
+}
+
+/**
  * 宿主整文件备份（M1）：探测存在性，存在的文件字节进 blobs Map 由 store.save 落盘，
  * 全部候选（含 existed:false）登记进 hostFileBackups，供 M2 restore 整文件还原。
  */
@@ -120,7 +134,14 @@ async function backupHostFiles(
     const blobPath = `blobs/host/${crypto.randomUUID()}`;
     try {
       blobs.set(blobPath, await ctx.fs.readFile(relPath));
-      backups.push({ relPath, blobPath, existed: true });
+      const meta = await readFileMeta(path.join(ctx.homeDir, relPath));
+      backups.push({
+        relPath,
+        blobPath,
+        existed: true,
+        ...(meta.mode !== undefined ? { mode: meta.mode } : {}),
+        ...(meta.mtimeMs !== undefined ? { mtimeMs: meta.mtimeMs } : {}),
+      });
     } catch (err) {
       // 文件确实存在、只是这次读不出来（占用/权限/IO）：登记 existed=true + unreadable，
       // 恢复侧据此只跳过并告警，绝不进入「删除」分支（见 HostFileBackup.unreadable）。
@@ -392,6 +413,7 @@ async function engineSnapshotEntry(ctx: HostContext, target: SnapshotTarget): Pr
           return { kind: 'file', adapter: target.adapter, ref: target.ref, before: null, existed: false };
         }
         const data = await ctx.fs.readFile(abs);
+        const meta = await readFileMeta(abs);
         return {
           kind: 'file',
           adapter: target.adapter,
@@ -399,6 +421,8 @@ async function engineSnapshotEntry(ctx: HostContext, target: SnapshotTarget): Pr
           before: { contentHash: sha256Hex(data) },
           existed: true,
           copiedTo: `blobs/${crypto.randomUUID()}`,
+          ...(meta.mode !== undefined ? { mode: meta.mode } : {}),
+          ...(meta.mtimeMs !== undefined ? { mtimeMs: meta.mtimeMs } : {}),
         };
       }
       // mcp 分区的第二个数据源（连接器插件的 storage domain 文件）：整文件快照。
@@ -411,6 +435,7 @@ async function engineSnapshotEntry(ctx: HostContext, target: SnapshotTarget): Pr
           return { kind: 'file', adapter: target.adapter, ref: target.ref, before: null, existed: false };
         }
         const data = await fsFacade.readFile(abs);
+        const meta = await readFileMeta(abs);
         return {
           kind: 'file',
           adapter: target.adapter,
@@ -418,6 +443,8 @@ async function engineSnapshotEntry(ctx: HostContext, target: SnapshotTarget): Pr
           before: { contentHash: sha256Hex(data) },
           existed: true,
           copiedTo: `blobs/${crypto.randomUUID()}`,
+          ...(meta.mode !== undefined ? { mode: meta.mode } : {}),
+          ...(meta.mtimeMs !== undefined ? { mtimeMs: meta.mtimeMs } : {}),
         };
       }
       // patchLine：从**该行所在的 patch 层**读取原行（issue #71）。
@@ -446,6 +473,7 @@ async function engineSnapshotEntry(ctx: HostContext, target: SnapshotTarget): Pr
         return { kind: 'file', adapter: target.adapter, ref: target.ref, before: null, existed: false };
       }
       const data = await fsFacade.readFile(abs);
+      const meta = await readFileMeta(abs);
       // 文件字节不放进 SnapshotEntry（契约纯净），由 createSnapshot 收集进 blobs Map 统一落盘
       return {
         kind: 'file',
@@ -454,6 +482,8 @@ async function engineSnapshotEntry(ctx: HostContext, target: SnapshotTarget): Pr
         before: { contentHash: sha256Hex(data) },
         existed: true,
         copiedTo: `blobs/${crypto.randomUUID()}`,
+        ...(meta.mode !== undefined ? { mode: meta.mode } : {}),
+        ...(meta.mtimeMs !== undefined ? { mtimeMs: meta.mtimeMs } : {}),
       };
     }
     case 'secrets':
@@ -1030,13 +1060,23 @@ export class FileSnapshotStore implements SnapshotStore {
 /* ---------------- Phase 4：manifest / verifySnapshot（F1） ---------------- */
 
 /**
+ * P1-8：计算 metadataHash 前剥离 `mode`/`mtimeMs`，确保这两个元数据字段**永不参与** hash。
+ * 若直接透传，老 0.13 快照无变化，但只要快照带着新字段或被补录元数据就会把旧口径弄坏。
+ */
+function stripFileMeta<T extends { mode?: number; mtimeMs?: number }>(item: T): Omit<T, 'mode' | 'mtimeMs'> {
+  if (item.mode === undefined && item.mtimeMs === undefined) return item;
+  const { mode: _mode, mtimeMs: _mtimeMs, ...rest } = item;
+  return rest;
+}
+
+/**
  * 破坏性内容 hash（稳定，不含 readiness/status）：entries + hostFileBackups + beforePlugins。
- * READY 发布与 status 更新不改变此 hash（B-P1-1 修复）。
+ * READY 发布与 status 更新不改变此 hash（B-P1-1 修复）；`mode`/`mtimeMs` 同样不进入此 hash（P1-8）。
  */
 export function computeMetadataHash(snapshot: Snapshot): string {
   const destructive = {
-    entries: snapshot.entries,
-    hostFileBackups: snapshot.hostFileBackups ?? [],
+    entries: snapshot.entries.map(stripFileMeta),
+    hostFileBackups: (snapshot.hostFileBackups ?? []).map(stripFileMeta),
     beforePlugins: snapshot.beforePlugins ?? [],
   };
   return sha256Hex(new TextEncoder().encode(JSON.stringify(destructive)));
