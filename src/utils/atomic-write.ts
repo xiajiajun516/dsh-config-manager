@@ -196,12 +196,28 @@ export function sanitizeTmpBase(base: string): string {
   return base;
 }
 
+/** `symlink:'reject'` 拒绝写入时的错误码（自定义值，**不占用 errno 名**）。
+ *
+ *  **不用 `ELOOP`**：那是「符号链接层数过多」的 errno，语义不同，占用会让日志与排查走偏。
+ *
+ *  **为什么加这个码**：给用户一个结构化分类。现状下拒绝只会退化成一句「操作失败」，
+ *  用户无从判断是「包里有 symlink 该改包」还是「盘上目标被换成了链接该改盘」。
+ *
+ *  **不是**「防止调用方接不住会吞错」—— 那是假理由，实测不成立：全仓没有任何调用方按 `code`
+ *  分支。`adapters/file-collection.ts:768-779` 的 `writeThroughFacade` 只做 retryable 特判，
+ *  `isRetryableLockCode` 不含本码 ⇒ `undefined`/本码都直接不命中、原样上抛；
+ *  `core/analyzer.ts:1368-1386` 与 `core/restore.ts:1025-1030` 都只消费 `err.message`。
+ */
+const SYMLINK_REJECTED_CODE = 'SYMLINK_REJECTED';
+
 /** 解析最终写入目标：symlink 'follow' → realpath；'reject' → 拒绝 */
 async function resolveTarget(i: AtomicIo, target: string, symlink: SymlinkPolicy): Promise<string> {
   const l = await i.lstat(target);
   if (l && l.isSymbolicLink()) {
     if (symlink === 'reject') {
-      throw new Error(utilsMsg('utils.atomicWrite.symlinkRejected', { target }));
+      const err = new Error(utilsMsg('utils.atomicWrite.symlinkRejected', { target })) as Error & { code: string };
+      err.code = SYMLINK_REJECTED_CODE;
+      throw err;
     }
     // follow：解析真实路径写真实文件（保留用户符号链接结构）
     return i.realpath(target);

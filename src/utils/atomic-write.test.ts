@@ -242,6 +242,29 @@ test('Symlink reject：拒绝写 symlink，不改真实目标', async (t) => {
   assert.equal(await readText(real), 'old-secret');
 });
 
+test('Symlink reject：错误带 code=SYMLINK_REJECTED（用户侧可分类）；默认 follow 行为不变', async (t) => {
+  const dir = tmp(t);
+  const real = path.join(dir, 'real-code.env');
+  const link = path.join(dir, 'link-code.env');
+  await fs.writeFile(real, 'old-secret');
+  try { fssync.symlinkSync(real, link); } catch { t.diagnostic('symlink 创建失败，跳过'); return; }
+
+  // ① reject：抛出物必须自带结构化分类；文案仍是 utils.atomicWrite.symlinkRejected 的产物（含目标路径）
+  const err = await atomicWriteFile(link, new TextEncoder().encode('evil'), { symlink: 'reject' }).then(
+    () => null,
+    (e: unknown) => e,
+  );
+  assert.ok(err instanceof Error, '策略 reject 必须抛错');
+  assert.equal((err as NodeJS.ErrnoException).code, 'SYMLINK_REJECTED');
+  assert.ok(err.message.includes(link), '文案必须仍是 symlinkRejected 键的输出（带目标路径），未改字典');
+  assert.equal(await readText(real), 'old-secret');
+
+  // ② 不传策略（默认 follow）：照旧解析真实路径写真实文件，链接结构保留
+  await atomicWriteFile(link, new TextEncoder().encode('via-default'));
+  assert.equal(await readText(real), 'via-default');
+  assert.ok((await fs.lstat(link)).isSymbolicLink());
+});
+
 test('Hardlink：原子替换断开 hardlink（兄弟指向旧 inode，无损坏）', async (t) => {
   const dir = tmp(t);
   const a = path.join(dir, 'a.txt');
