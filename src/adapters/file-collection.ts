@@ -13,7 +13,6 @@
  */
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { sha256File, sha256Hex } from '../utils/hashing.ts';
 import { existsSync } from 'node:fs';
@@ -22,6 +21,7 @@ import { EXTERNAL_ENTRY_THRESHOLD } from '../core/bundle-memory.ts';
 import { isReservedInternalRel, normalizePath } from '../utils/paths.ts';
 import { errnoCodeOf, isENOENT } from '../utils/guards.ts';
 import { isRetryableLockCode } from '../utils/atomic-write.ts';
+import { createTargetSafetyChecker } from '../utils/target-safety.ts';
 import { msgOf, zhMsg } from '../core/messages.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import { linkWarnings, listFilesDetailed } from './link-report.ts';
@@ -34,7 +34,7 @@ import type {
 } from '../core/types.ts';
 import { defaultUnitId, unitAllowed, unitsFromEntries, unitsFromFiles } from './units.ts';
 import { validateJsonSection } from './json-section.ts';
-import { sectionFileRoot } from '../core/backup.ts';
+import { osHomeDirOf, sectionFileRoot } from '../core/backup.ts';
 import { homedir } from 'node:os';
 
 /**
@@ -152,6 +152,86 @@ function withDroppedUnits<T extends object>(section: T, dropped: readonly Droppe
  */
 export interface ListRelPathsScope {
   readonly defaultSelection: boolean;
+}
+
+/**
+ * 导入写盘的**单一收口**：所有「把包内字节落到 home」的写入都必须经 `writeImportFile`。
+ *
+ * 为什么要收口：8 处 `ctx.target.fs.writeFile` 门面写点 + 3 处大条目裸 fs 分支各自为政
+ * （台账 §10.2），围栏只能逐个补、漏一个就留一条写穿路径。收成一处后，判定只需存在一次，
+ * 新写点也无法「忘记接围栏」——它拿不到别的写入口。
+ *
+ * **根必须由调用方显式给出**（台账 B11）：`pluginData` / `pluginAssets` 的根是**系统主目录**
+ * （`sectionFileRoot() === 'osHome'`，`plugin-data.ts` 调 super 前把 `fs` 与 `osHomeDir` 一起换掉），
+ * 其余分区是 `$DSH_HOME`。`ctx.target.fs` 只是「当前分区那一侧的」门面，它自己认不出这个
+ * 相对路径该落在哪个根。统一拿 `ctx.target.homeDir` 判，会把两个 osHome 分区判成**假越界**
+ * （或反过来假放行）。故本接口不接受「不给根」的调用。
+ */
+export interface ImportWriteRequest {
+  /** 分区 id —— 只用于诊断（哪个分区被拒），不参与判定 */
+  readonly section: SectionId;
+  /**
+   * 该分区文件目标的根（绝对路径）。
+   * `osHome` 分区用 `osHomeDirOf(ctx.target)`，其余用 `ctx.target.homeDir`。
+   */
+  readonly root: string;
+  /** 门面写入口径的路径：根内相对路径，或根内的绝对路径（与 `ctx.target.fs.writeFile` 完全一致） */
+  readonly target: string;
+  readonly data: Uint8Array;
+}
+
+/**
+ * 经宿主门面写一个导入文件（**唯一写入口**）。
+ *
+ * 围栏（`root` 边界 + 父级 realpath 投影）**在写入的这一刻**跑，不是计划期跑一次就完：
+ * 计划期判过、写入前目标被换成链接（junction / symlink）的窗口由这里合上（RV-06「执行前复查」）。
+ *
+ * 拒绝时抛带 `code` 的错误而不是返回 —— 本函数是写原语，没有「部分成功」可表达；
+ * 适配器层（`applyItem`）另有同一道判定并把它翻成 `{ ok:false }`，两侧同步。
+ */
+export async function writeImportFile(ctx: ImportContext, request: ImportWriteRequest): Promise<void> {
+  const { root, target, data } = request;
+  const denied = importWriteDenial(root, target);
+  if (denied !== null) throw importWriteEscapeError(ctx, target, denied);
+  try {
+    await ctx.target.fs.writeFile(target, data);
+  } catch (err) {
+    const code = errnoCodeOf(err);
+    if (isRetryableLockCode(code)) {
+      const reason = code ?? (err instanceof Error ? err.message : String(err));
+      throw new Error(ctx.msg('adapter.targetFileBusy', { path: target, reason }));
+    }
+    throw err;
+  }
+}
+
+/** 围栏拒绝的错误码（自定义值，**不占用 errno 名**；与 `atomic-write` 的 `SYMLINK_REJECTED` 同族不同源）。 */
+export const IMPORT_WRITE_ESCAPE_CODE = 'IMPORT_PATH_ESCAPE';
+
+/**
+ * 导入写入目标的围栏判定：`null` = 允许，否则是机器码（`parent-escape` / `target-symlink` /
+ * `target-unreadable` / `parent-unresolvable`）。
+ *
+ * `root` 必须是**该分区自己的根**（台账 B11：`pluginData`/`pluginAssets` 是系统主目录，其余是
+ * `$DSH_HOME`）。判定本身只走 `utils/target-safety.ts` 的单一实现，写路径上不另抄一份。
+ *
+ * 每次调用都新建 checker ⇒ 祖先缓存只在一次判定内有效，**不跨条目复用**：跨条目缓存会把
+ * 「上一条目的真实路径」当成这一条的，正是 TOCTOU 想挡的那种陈旧判断。
+ */
+export function importWriteDenial(root: string, target: string): string | null {
+  return createTargetSafetyChecker(root)(path.resolve(root, target));
+}
+
+/**
+ * 围栏拒绝的用户可见错误。
+ *
+ * 文案暂用 `restore.pathEscape`（同义、已有 zh/en）—— **导入侧专属键归 `计划期阻断`**
+ * （i18n 字典独占），本批不自行加键；键到手后只改这一行。
+ */
+function importWriteEscapeError(ctx: ImportContext, target: string, reason: string): Error & { code: string } {
+  const err = new Error(ctx.msg('restore.pathEscape', { path: target })) as Error & { code: string };
+  err.code = IMPORT_WRITE_ESCAPE_CODE;
+  return Object.assign(err, { cause: reason });
 }
 
 export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSection> {
@@ -716,6 +796,14 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
     if (isReservedInternalRel(resolvedRel)) {
       return { ok: false, message: msg('adapter.fileReserved', { path: ref }) };
     }
+    // INV-FS-008 写入期围栏（执行前复查）：目标所在的目录段被换成链接、或目标本身是链接 ⇒ 整项拒绝。
+    // 必须在**所有分支之前**判：下面既有门面写（`writeThroughFacade`），也有大条目的裸 fs 分支
+    // （mkdir/copyFile/rename，不经 atomic primitive），一处漏判就是一条写穿路径。
+    const rootAbs = this.sectionRootAbs(ctx);
+    const denied = importWriteDenial(rootAbs, path.join(this.baseDir, ref));
+    if (denied !== null) {
+      return { ok: false, message: importWriteEscapeError(ctx, ref, denied).message };
+    }
     const data = ctx.sections.get(this.id) as FilesSection | undefined;
     const file = data?.files.find((f) => f.relativePath === ref);
     if (!file) return { ok: false, message: msg('adapter.dataMissingFile', { ref }) };
@@ -723,9 +811,8 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
     if (external !== undefined) {
       // P2：内容在临时文件里（`file.data` 为空）。宿主门面没有流式写口，因此优先用真实路径
       // `copyFile`（不把整条读进内存）；拿不到真实路径或复制失败时退回 `writeFile`（行为与改造前一致）。
-      const root = sectionFileRoot(this.id) === 'osHome' ? (ctx.target.osHomeDir ?? os.homedir()) : ctx.target.homeDir;
-      const absolute = path.join(root, this.baseDir, ref);
-      if (fsSync.existsSync(root)) {
+      const absolute = path.join(rootAbs, this.baseDir, ref);
+      if (fsSync.existsSync(rootAbs)) {
         try {
           // 目标单元的父目录可能还不存在（新会话目录）—— copyFile 不会替你建，缺了会 ENOENT
           await fs.mkdir(path.dirname(absolute), { recursive: true });
@@ -766,16 +853,22 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
    * `rollbackOnError=true` 下把整笔导入回滚掉。所以这里显式识别占用码并给出可动作的文案。
    */
   private async writeThroughFacade(ctx: ImportContext, relPath: string, data: Uint8Array): Promise<void> {
-    try {
-      await ctx.target.fs.writeFile(relPath, data);
-    } catch (err) {
-      const code = errnoCodeOf(err);
-      if (isRetryableLockCode(code)) {
-        const reason = code ?? (err instanceof Error ? err.message : String(err));
-        throw new Error(ctx.msg('adapter.targetFileBusy', { path: relPath, reason }));
-      }
-      throw err;
-    }
+    return writeImportFile(ctx, {
+      section: this.id,
+      root: this.sectionRootAbs(ctx),
+      target: relPath,
+      data,
+    });
+  }
+
+  /**
+   * 本分区文件目标的根（绝对路径）。
+   *
+   * 台账 B11：`pluginData` / `pluginAssets` 的根是**系统主目录**，其余分区是 `$DSH_HOME`。
+   * 根选择只走 `core/backup.ts` 的单一事实源（`sectionFileRoot` / `osHomeDirOf`），不在写路径上另猜。
+   */
+  private sectionRootAbs(ctx: ImportContext): string {
+    return sectionFileRoot(this.id) === 'osHome' ? osHomeDirOf(ctx.target) : ctx.target.homeDir;
   }
 
   /**
