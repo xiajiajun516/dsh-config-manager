@@ -52,6 +52,7 @@ import { sectionMeta } from '../schema/section-registry.ts';
 import {
   BUILTIN_PLUGIN_DATA_SOURCES, RESERVED_ROOT_MAX_ENTRIES, areaKey, areaOfPath, areasForSection,
   buildIdentityTable,
+  convergeOwners,
   cacheHolesOf, dshHomePrefixInOsHome, encodeRootRef, isDeductedRel, isExcludedByDeclaration,
   isExcludedRel, isUnderCacheHole, isWithinAnyPrefix,
   resolveDeclaredOverlaps, reservedRootSources, splitRootRef,
@@ -63,7 +64,7 @@ import {
 import type { DeclaredAreaRecord } from '../core/plugin-data-drift.ts';
 import type {
   PluginDataArea, PluginDataDroppedArea, PluginDataRoot, PluginDataSource, PluginDataSection, IdentityRecord,
-  IdentityTable,
+  IdentityTable, OwnerConvergenceDrop,
 } from '../core/plugin-data-registry.ts';
 import { MAX_RESOLVE_CONFIG_BYTES, resolveAreaPosition } from '../core/plugin-data-registry.ts';
 import { parseJsonSafe } from '../utils/json.ts';
@@ -231,6 +232,8 @@ interface CollectScope {
   entries?: readonly PluginDataEntry[];
   /** 本轮要并入返回值的告警（环境变量覆盖 / 凭据剔除 / 缺 home 门面 / 读不出 / 声明被覆盖） */
   warnings: string[];
+  /** 本轮被全来源收敛掉的区域（`P1-2`；开关关着时恒为空） */
+  convergenceDrops?: readonly OwnerConvergenceDrop[];
 }
 
 export interface PluginDataAdapterOptions {
@@ -262,6 +265,13 @@ export interface PluginDataAdapterOptions {
    * `core/selection-model.ts` 的别名映射接回来（`remapSelection`），否则等于替用户清空勾选。
    */
   readonly stableIdentity?: boolean;
+  /**
+   * 全来源 owner 收敛（`P1-2`）。**缺省 false = 行为与接线前逐字一致**。
+   *
+   * 打开后同一物理目录只由一条来源认领（内置 > 声明 > absolute），被收敛掉的区域从界面消失
+   * —— 数据不丢，但用户会看到插件少了一块，所以默认关，并在报告里点名「先归谁」。
+   */
+  readonly ownerConvergence?: boolean;
 }
 
 export class PluginDataAdapter extends FileCollectionAdapter {
@@ -286,6 +296,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   private readonly ownerDeduction: boolean;
   /** 身份稳定是否生效（缺省 false：旧 `unitIdOf` 并行留一版，见 `stableIdentity`） */
   private readonly stableIdentity: boolean;
+  /** 全来源 owner 收敛是否生效（缺省 false：见 `ownerConvergence`） */
+  private readonly ownerConvergence: boolean;
   /** 本轮身份表（`stableIdentity` 开着时建好，`unitIdOf` 读它） */
   private readonly identityTables = new WeakMap<readonly PluginDataEntry[], IdentityTable>();
   /**
@@ -336,6 +348,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     this.env = options.env ?? process.env;
     this.ownerDeduction = options.ownerDeduction === true;
     this.stableIdentity = options.stableIdentity === true;
+    this.ownerConvergence = options.ownerConvergence === true;
   }
 
   /**
@@ -360,7 +373,14 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   private async allSources(ctx: HostContext): Promise<readonly PluginDataSource[]> {
     const declared = await this.declaredSources(ctx);
     const reserved = await this.reservedSources(ctx);
-    return [...this.builtin, ...declared, ...reserved];
+    const all = [...this.builtin, ...declared, ...reserved];
+    if (!this.ownerConvergence) return all;
+    // `P1-2`：同一物理目录只留一条来源（内置 > 声明 > absolute）。丢弃项挂到**本次调用**的
+    // 作用域上，由 listRelPaths 合成一条可解释报告 —— 绝不放实例字段（审计 P2-7 同一条根因）。
+    const result = convergeOwners(all);
+    const scope = this.scope.getStore();
+    if (scope !== undefined && result.drops.length > 0) scope.convergenceDrops = result.drops;
+    return result.kept;
   }
 
   /**
@@ -919,6 +939,15 @@ export class PluginDataAdapter extends FileCollectionAdapter {
           : 'adapter.pluginDataOwnerConvergeable',
         { count: String(ownerConverged) },
       ));
+    }
+    // `P1-2` 全来源收敛：丢弃项必须点名「先归谁」，否则用户只会看到一块数据凭空消失。
+    const drops = this.scope.getStore()?.convergenceDrops ?? [];
+    const firstDrop = drops[0];
+    if (firstDrop !== undefined) {
+      warnings.push(engineMsg('adapter.pluginDataOwnerConvergedSources', {
+        count: String(drops.length),
+        claimedBy: firstDrop.claimedBy,
+      }));
     }
     if (sensitiveSkipped > 0) {
       warnings.push(engineMsg('adapter.pluginDataSensitiveSkipped', {

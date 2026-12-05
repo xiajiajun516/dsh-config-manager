@@ -961,3 +961,47 @@ test('P1-3 导入校验③：声明已改（同 pkg 同 areaId、位置不同）
   }], local, 'pluginData');
   assert.deepEqual(renamed.anomalies.map((a) => a.verdict), ['declaration-changed']);
 });
+
+/* ------------------------------------------------ P1-2 全来源 owner 收敛接线 */
+
+/** 内置 `mnemon` 与一条自述声明抢同一个物理目录 `.mnemon/data` */
+const convergenceSources: PluginDataSource[] = [
+  {
+    id: 'mnemon',
+    packages: ['dsh-mnemon'],
+    evidence: 'fixture',
+    areas: [{ root: 'osHome', relPath: '.mnemon/data', role: 'memory' }],
+  },
+  {
+    id: 'declared:dsh-dup',
+    packages: ['dsh-dup'],
+    evidence: 'fixture',
+    areas: [{ root: 'osHome', relPath: '.mnemon/data', role: 'config' }],
+  },
+];
+
+test('P1-2 接线·开：收敛丢弃项进报告且点名胜出者（内置优先）', async () => {
+  const ctx = ctxFor(HOME);
+  await ctx.fs.writeFile('.mnemon/data/body.db', bytes('db'));
+  const adapter = new PluginDataAdapter('pluginData', {
+    sources: convergenceSources, env: {}, ownerConvergence: true,
+  });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  const line = out.warnings.find((w) => w.includes('认领') || w.includes('收敛'));
+  assert.ok(line, `收敛必须留一条可解释报告，实际：${JSON.stringify(out.warnings)}`);
+  assert.match(line, /mnemon/, '必须点名谁赢了（内置优先）');
+  assert.match(line, /1 个区域/, `计数必须等于被收敛掉的 1 个区域，实际：${line}`);
+});
+
+test('P1-2 接线·关（缺省）：一行多余告警都不许有，行为与接线前逐字一致', async () => {
+  const ctx = ctxFor(HOME);
+  await ctx.fs.writeFile('.mnemon/data/body.db', bytes('db'));
+  const adapter = new PluginDataAdapter('pluginData', { sources: convergenceSources, env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files.map((f) => f.relativePath), ['.mnemon/data/body.db']);
+  assert.equal(
+    out.warnings.filter((w) => w.includes('认领') || w.includes('收敛')).length,
+    0,
+    `开关关着时不得多出收敛报告，实际：${JSON.stringify(out.warnings)}`,
+  );
+});
