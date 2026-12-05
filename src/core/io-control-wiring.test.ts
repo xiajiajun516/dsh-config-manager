@@ -63,6 +63,7 @@ test('P2-7/F4-11 Exporter：支持 ioTimeoutMs 超时与 signal 中断（绝不�
       defaultIncluded: true,
       portability: 'portable',
       export() { return new Promise(() => undefined); },
+      async validate() { return { valid: true, issues: [] }; },
       async analyzeImport() { return []; },
       async applyItem() { return { ok: true }; },
     };

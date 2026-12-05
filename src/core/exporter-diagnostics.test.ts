@@ -54,6 +54,7 @@ test('P2-1 Exporter：无 diagnostics 时 report 不写 diagnostics 键（旧报
       async export() {
         return { sectionId: 'settings', data: { ok: true }, counts: { items: 1 }, warnings: [] };
       },
+      async validate() { return { valid: true, issues: [] }; },
       async analyzeImport() { return []; },
       async applyItem() { return { ok: true }; },
     };

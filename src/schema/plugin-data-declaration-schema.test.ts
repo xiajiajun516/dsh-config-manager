@@ -7,7 +7,19 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KNOWN_DECLARED_AREA_KEYS } from '../core/plugin-data-registry.ts';
-import { validateDeclarationManifest } from '../../scripts/check-plugin-data-declaration.mjs';
+
+interface ValidationReport {
+  ok: boolean;
+  areas: number;
+  errors: { code: string; field: string }[];
+  warnings: unknown[];
+}
+
+async function validateManifest(manifest: unknown): Promise<ValidationReport> {
+  const modPath = '../../scripts/check-plugin-data-declaration.mjs';
+  const mod = (await import(modPath)) as { validateDeclarationManifest: (m: unknown) => ValidationReport };
+  return mod.validateDeclarationManifest(manifest);
+}
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PATH = path.resolve(HERE, '../../docs/contracts/plugin-data-declaration.schema.json');
@@ -25,8 +37,8 @@ test('P2-3 schema 文件为合法 Draft 2020-12 JSON 且字段集合与 KNOWN_DE
   assert.deepEqual([...schemaKeys].sort(), [...KNOWN_DECLARED_AREA_KEYS].sort());
 });
 
-test('P2-3 validateDeclarationManifest：合法声明通过，拼错键/保留前缀/缺 id 均可离线查出', () => {
-  const valid = validateDeclarationManifest({
+test('P2-3 validateDeclarationManifest：合法声明通过，拼错键/保留前缀/缺 id 均可离线查出', async () => {
+  const valid = await validateManifest({
     name: 'dsh-sample',
     dsh: {
       dataDirs: [
@@ -38,28 +50,28 @@ test('P2-3 validateDeclarationManifest：合法声明通过，拼错键/保留�
   assert.equal(valid.ok, true);
   assert.equal(valid.areas, 2);
 
-  const typo = validateDeclarationManifest({
+  const typo = await validateManifest({
     name: 'dsh-typo',
     dsh: { dataDirs: [{ path: '.ok', exculde: ['tmp'] }] },
   });
   assert.equal(typo.ok, false);
   assert.ok(typo.errors.some((e) => e.code === 'unknown-key' && e.field === 'exculde'));
 
-  const badRole = validateDeclarationManifest({
+  const badRole = await validateManifest({
     name: 'dsh-role',
     dsh: { dataDirs: [{ path: '.ok', role: 'bogus' }] },
   });
   assert.equal(badRole.ok, false);
   assert.ok(badRole.errors.some((e) => e.code === 'invalid-role'));
 
-  const reserved = validateDeclarationManifest({
+  const reserved = await validateManifest({
     name: 'dsh-res',
     dsh: { dataDirs: [{ path: '@$/plugin-data/x' }] },
   });
   assert.equal(reserved.ok, false);
   assert.ok(reserved.errors.some((e) => e.code === 'reserved-prefix'));
 
-  const outsideNoId = validateDeclarationManifest({
+  const outsideNoId = await validateManifest({
     name: 'dsh-out',
     dsh: { dataDirs: [{ path: '.out', allowOutsideHome: true }] },
   });
