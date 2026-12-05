@@ -428,6 +428,11 @@
 - 主目录内的路径在包里记相对位置，恢复时按目标机的主目录重算；绝对路径记成 `//` 加原路径，用于 5.7 的比对。
 - `label` 只影响本机界面显示，不写进包，也不会因为改名字而产生差异。
 
+### 5.11 离线 Schema 与声明体检
+
+- **JSON Schema**：`docs/contracts/plugin-data-declaration.schema.json`（Draft 2020-12，固定全部合法字段、枚举、`id`/`parent` 格式及 `resolve` 结构）。
+- **离线校验**：运行 `node scripts/check-plugin-data-declaration.mjs <package.json> [--json]` 可在打包前查出拼错字段名、无效枚举、`@$` 保留前缀、`allowOutsideHome` 缺 `id` 与父子引用错误；或使用 CLI 命令 `dcm doctor <package.json>`。
+
 ## 6. 术语表
 
 | 词 | 意思 |

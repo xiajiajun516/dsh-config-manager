@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dsh.deepseek.com/schemas/plugin-data-declaration.schema.json",
+  "title": "DSH Plugin Data Directories Declaration (dsh.dataDirs)",
+  "description": "Schema for the dsh.dataDirs array in a DSH plugin's package.json (contract: docs/contracts/plugin-data-declaration.md).",
+  "type": "array",
+  "minItems": 1,
+  "items": {
+    "$ref": "#/$defs/DataDirArea"
+  },
+  "$defs": {
+    "RelativeHomePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?![@~]|/|\\\\|[a-zA-Z]:)(?!.*\\\\)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$))(?!.*/$).+$"
+    },
+    "AreaId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+    },
+    "ResolveConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "key"],
+      "properties": {
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^~/[^\\u0000-\\u001f]+$"
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[^.\\u0000-\\u001f]+$"
+        }
+      }
+    },
+    "DataDirArea": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/RelativeHomePath"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["config", "assets", "cache"],
+          "default": "config"
+        },
+        "backup": {
+          "type": "string",
+          "enum": ["take", "skip"],
+          "default": "take"
+        },
+        "id": {
+          "$ref": "#/$defs/AreaId"
+        },
+        "parent": {
+          "$ref": "#/$defs/AreaId"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "required": {
+          "type": "boolean",
+          "default": false
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RelativeHomePath"
+          }
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RelativeHomePath"
+          }
+        },
+        "env": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "resolve": {
+          "$ref": "#/$defs/ResolveConfig"
+        },
+        "allowOutsideHome": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "if": {
+        "properties": {
+          "allowOutsideHome": { "const": true }
+        },
+        "required": ["allowOutsideHome"]
+      },
+      "then": {
+        "required": ["id"]
+      }
+    }
+  }
+}
