@@ -18,13 +18,22 @@ import {
   generateOperationId, createJournalEntry, transitionJournalState, isTerminalState, isValidTransition,
   readSafeModeMarkerSync, redactJournalText,
 } from './journal.ts';
-import type { JournalState, OperationJournal, SafeModeMarkerState } from './journal.ts';
+import type { JournalState, JournalStep, OperationJournal, SafeModeMarkerState } from './journal.ts';
 import { inspectStartup, type ReconcileProbeHooks, type ReconcileEnv } from './reconcile.ts';
 import { OWNERSHIP_FILE, type LockState, type MutationLockContext } from '../utils/env-lock.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import type { JournalStepRecord } from './types.ts';
 import { engineMsg } from './messages-core.ts';
 import { isNonBlockingExternalFailure } from './external-failure.ts';
+
+/**
+ * 恢复通道在逐动作 WAL 里给每一步打的 adapter 名（唯一写入点 `restore-wal.ts:129/:146`）。
+ *
+ * 用途只有一处：把「本通道的失败项」与共用尾操作的其它链路分开 —— 导入把非致命 `warning` 也记
+ * `attention`（`analyzer.ts:951-956`），拿「任意 attention step」当失败判据会把成功导入记成半失败
+ * （任务书 §5.6 / 计划 D9）。
+ */
+const RESTORE_WAL_ADAPTER = 'restore';
 
 /** 存在未收敛的 active transaction → 拒绝创建第二个（active≤1）。 */
 export class TransactionRecoveryRequiredError extends Error {
@@ -426,12 +435,23 @@ export class Phase3Recovery {
         await this.store.moveToCompleted(opId).catch(() => undefined);
         return { operationId: opId, result };
       }
-      // 尾操作：从任意 pre-commit 状态推进到 COMMITTED（合法链 CREATED/SNAPSHOT_CREATED→APPLYING→VALIDATING→COMMITTED）
+      // 尾操作：从任意 pre-commit 状态推进到终态。
+      // INV-RESTORE-007：**有失败项时终态是 NEEDS_ATTENTION，不是 COMMITTED**。此前这里无条件写
+      // COMMITTED —— 恢复是「多动作、单步失败不中断」的引擎，三件里坏了一件也照常返回，于是
+      // 「有一项失败了」被记成整笔成功。后果不是文案问题：台账 §13.2 里 COMMITTED = 已消费，
+      // 那张快照（用户唯一的反悔底本）会失去 pin 保护、被自动 prune 淘汰，而盘面还是半失败的。
+      // 终态名只用 §13.2 已有的 NEEDS_ATTENTION（不新造状态、不加定时器/TTL）。
       await this.store.update(opId, (j) => {
         let next = j;
         if (next.state === 'CREATED') next = transitionJournalState(next, 'APPLYING');
         if (next.state === 'SNAPSHOT_CREATED') next = transitionJournalState(next, 'APPLYING');
         if (next.state === 'APPLYING') next = transitionJournalState(next, 'VALIDATING');
+        if (this.hasFailedRestoreSteps(next.steps)) {
+          // 已是 NEEDS_ATTENTION（fn 内自行写过）或该态不可达时原样收敛：绝不落回 COMMITTED。
+          return isValidTransition(next.state, 'NEEDS_ATTENTION')
+            ? transitionJournalState(next, 'NEEDS_ATTENTION')
+            : next;
+        }
         next = transitionJournalState(next, 'COMMITTED');
         return { ...next, commit: { at: new Date().toISOString(), validated: true, validationWarnings: [] } };
       });
@@ -460,6 +480,33 @@ export class Phase3Recovery {
       // 不伪造 COMMITTED，也不误报 NEEDS_ATTENTION —— SAFE MODE 已设，交给下一轮显式 recovery 判定。
       throw err;
     }
+  }
+
+  /**
+   * 恢复通道的逐动作 WAL 里是否存在**未收敛的失败项**（INV-RESTORE-007「假成功」的判据）。
+   *
+   * **只看本通道的步骤**（`adapter === RESTORE_WAL_ADAPTER`）。这条作用域是任务书 §5.6 的硬要求：
+   * `attention` 只是 StepStatus 的通用值，导入链路把非致命 warning 也记 attention
+   * （`analyzer.ts:951-956`）—— 不按通道收窄就会把「写入成功但有 warning」的导入记成
+   * NEEDS_ATTENTION（假失败，见 `restore-wal.test.ts` R-09）。恢复侧相反：settle 成 attention 的
+   * 三处（`restore.ts:997` 卸载失败 / `:1011` 安装失败 / `:1028` 动作抛错）都同时
+   * `report.failed.push`，所以「恢复步骤 attention」恒等于真失败。
+   *
+   * 只认两种状态：`attention` 与 `failed`（恢复侧目前不产出 failed，保留是因为它同属
+   * 「未收敛失败」语义）。刻意不算失败的两种：
+   *  - `planned`：这一步还没开始。整体回滚场景由 `recordRollback` 那条分支接走（终态 ROLLED_BACK），
+   *    「计划做、没做过」不是失败项；
+   *  - `skipped`：用户主动跳过（journal 的既有语义），不该把用户的决定降级成失败。
+   *
+   * 判据只有这一处：runJournaled / resumeJournaled 共用同一条尾操作，散写两份会让续跑通道与
+   * 新建通道对同一份 steps 得出不同终态。
+   */
+  private hasFailedRestoreSteps(steps: Readonly<Record<string, JournalStep>>): boolean {
+    for (const step of Object.values(steps)) {
+      if (step.adapter !== RESTORE_WAL_ADAPTER) continue;
+      if (step.status === 'attention' || step.status === 'failed') return true;
+    }
+    return false;
   }
 
   /**

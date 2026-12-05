@@ -151,7 +151,9 @@ export function snapshotRoutes(env: RoutesEnv): WebRoute[] {
               const restoreSections = await snapshotEntrySections(snapshotDir)
               const historyError = await tryAppendHistory({
                 kind: 'restore',
-                result: 'success',
+                // INV-RESTORE-007：恢复是「单步失败不中断」的引擎，report.failed 非空就说明有东西没还原成。
+                // 以前这里写死 'success'，历史面板与审计因此与实际盘面相反（和 journal 记 COMMITTED 同源）。
+                result: report.failed.length === 0 ? 'success' : 'failed',
                 sections: restoreSections,
                 snapshotId: snapshotId,
                 runId,

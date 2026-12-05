@@ -23,7 +23,9 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { ABSENT_FINGERPRINT, JournalStore, createJournalEntry, generateOperationId } from './journal.ts';
+import { Phase3Recovery } from './phase3-host.ts';
 import { planRestore, restore } from './restore.ts';
+import type { RestoreReport } from './restore.ts';
 import type { RestoreJournalPort } from './restore-wal.ts';
 import { judgeRestoreResume } from './restore-resume.ts';
 import type { Snapshot } from './types.ts';
@@ -207,4 +209,61 @@ test('core-F1 单步失败：report.failed 可见、该步 WAL=attention、后�
   });
   assert.equal(verdict.ok, false, '含 attention 步的 journal 不得被判为可续跑');
   assert.equal(verdict.ok === false ? verdict.code : '', 'step-attention');
+});
+
+/**
+ * core-F2（INV-RESTORE-007「假成功」）：同一次单步失败的恢复，走**真实尾操作**（runJournaled）之后
+ * 终态必须是 NEEDS_ATTENTION。
+ *
+ * 为什么单测（core-F1）拦不住：core-F1 只断言引擎在 APPLYING 停下（终态由尾操作写），而尾操作从来没
+ * 读过 steps ——「fn 正常返回 ⇒ COMMITTED」这条捷径把「三件里坏了一件」记成整笔成功。之后的后果不是
+ * 文案问题：COMMITTED 在 §13.2 语义表里是「已消费」，那张快照（用户唯一的反悔底本）会被 prune 豁免
+ * 取消、连同半失败的盘面一起被自动淘汰。
+ *
+ * 判据红：修复前这条用例拿到的是 'COMMITTED'（错），修复后 'NEEDS_ATTENTION'。
+ */
+test('core-F2 尾操作：有失败项时绝不写 COMMITTED（journal 终态 NEEDS_ATTENTION）', async (t) => {
+  const f = await makeFixture(workdir(t));
+  const recovery = new Phase3Recovery({
+    dataDir: path.join(f.workDir, 'data'),
+    packageVersion: '0.1.79',
+    environmentFingerprint: FP,
+  });
+
+  // 失败点与 core-F1 同源：计划期先过闸（固定夹具），再把该动作的源 blob 换成目录 ⇒ 执行期 copyFile 必然抛错。
+  const plan = await planRestore({ snapshotDir: f.snapshotDir, homeDir: f.homeDir, profile: 'web' });
+  assert.equal(plan.actions.filter((a) => a.kind !== 'skip').length, 3);
+  const brokenBlob = path.join(f.snapshotDir, 'blobs', 'host', 'x');
+  await fs.rm(brokenBlob, { force: true });
+  await fs.mkdir(brokenBlob, { recursive: true });
+
+  const lockCtx = {
+    token: { tokenId: 'tok-f2', managerId: 'mgr-f2', instanceId: 'restore-failure-state-owner', acquiredAt: Date.now() },
+  };
+  const out = await recovery.runJournaled<RestoreReport>({
+    operationType: 'restore',
+    lockCtx,
+    fn: async (ctx) => restore({
+      snapshotDir: f.snapshotDir,
+      homeDir: f.homeDir,
+      profile: 'web',
+      journal: ctx as RestoreJournalPort,
+    }),
+  });
+
+  assert.equal(out.result.failed.length, 1, '夹具应恰有 1 个失败项（其余两项照常完成）');
+
+  const journal = await recovery.store.load(out.operationId);
+  assert.ok(journal, '终态 journal 必须可读（active/ 或 completed/）');
+  assert.equal(
+    journal.state,
+    'NEEDS_ATTENTION',
+    '有失败项 ⇒ 终态必须 NEEDS_ATTENTION；COMMITTED 等于假成功（§13.2 会因此释放快照）',
+  );
+  assert.equal(journal.commit.at, null, 'NEEDS_ATTENTION 不得留下「已验证提交」的时间戳');
+  assert.equal(
+    Object.values(journal.steps).filter((s) => s.status === 'attention').length,
+    1,
+    '失败步应原样保留 attention（WAL 结论不被终态覆盖）',
+  );
 });

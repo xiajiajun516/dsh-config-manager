@@ -168,3 +168,105 @@ test('R-07 step id 由语义派生（同目标两次登记得到同一 id，plan
   assert.equal(rec.steps[0]!.id, rec.steps[1]!.id);
   assert.equal(a[0]!.id, b[0]!.id);
 });
+
+test('R-08 尾操作（INV-RESTORE-007）：存在失败步 ⇒ 终态 NEEDS_ATTENTION，绝不写 COMMITTED；无失败步仍是 COMMITTED', async (t) => {
+  const dir = tmp(t);
+  const recovery = new Phase3Recovery({ dataDir: dir, packageVersion: '0.1.79', environmentFingerprint: 'fp-wal' });
+  const lockCtx = { token: { tokenId: 'tok-r08', managerId: 'mgr-r08', instanceId: 'wal-r08-owner', acquiredAt: Date.now() } };
+  const STEP_ID = 'restore:hostFileRestore:/tmp/wal-r08-target';
+
+  // 同一个包装、同一个 fn 形状：唯一差别是那一步 settle 成 done 还是 attention。
+  const runOne = async (status: 'done' | 'attention'): Promise<string> => {
+    const out = await recovery.runJournaled<string>({
+      operationType: 'restore',
+      lockCtx,
+      fn: async (ctx) => {
+        await ctx!.recordStep({
+          id: STEP_ID,
+          adapter: 'restore',
+          kind: 'hostFileRestore',
+          ref: '/tmp/wal-r08-target',
+          external: false,
+          status,
+          beforeFp: ABSENT_FINGERPRINT,
+          afterFp: status === 'done' ? sha256Hex(Buffer.from('AFTER')) : ABSENT_FINGERPRINT,
+          message: status === 'attention' ? 'copy failed' : null,
+        });
+        return 'engine-returned-normally';
+      },
+    });
+    return out.operationId;
+  };
+
+  // 对照（防「一律 NEEDS_ATTENTION」的假修复）：无失败步 ⇒ 行为照旧
+  const cleanJournal = await recovery.store.load(await runOne('done'));
+  assert.ok(cleanJournal, '成功的 journal 应可读');
+  assert.equal(cleanJournal!.state, 'COMMITTED', '无失败项时必须照旧写 COMMITTED');
+  assert.ok(cleanJournal!.commit.at !== null, 'COMMITTED 应带 commit 时间戳');
+  // 任务书 §5 的「全部成功」三项之一：validated 仍为 true（这里只作**行为不变**的核对；
+  // 它不是判据 —— §5.5 明确不得用 commit.validated 当成功判据）。
+  assert.equal(cleanJournal!.commit.validated, true, '全成功路径 commit.validated 行为不变');
+
+  // 判据红：修复前这里得到的是 COMMITTED —— 把「有一项失败了」记成假成功
+  const dirtyJournal = await recovery.store.load(await runOne('attention'));
+  assert.ok(dirtyJournal, '失败的 journal 应可读（moveToCompleted 后 completed/ 里）');
+  assert.equal(
+    dirtyJournal!.state,
+    'NEEDS_ATTENTION',
+    '有失败项 ⇒ 终态必须是 NEEDS_ATTENTION（写 COMMITTED 等于把部分失败记成成功）',
+  );
+  assert.equal(dirtyJournal!.commit.at, null, 'NEEDS_ATTENTION 不得留下「已验证提交」的时间戳');
+  assert.equal(
+    dirtyJournal!.steps[STEP_ID]?.status,
+    'attention',
+    '失败步的 WAL 记录原样保留（WAL 结构不变，绝不改写成 done）',
+  );
+});
+
+/**
+ * R-09（任务书 §5.6 / 计划 D9）：**不得把「任意 attention step」当失败判据**。
+ *
+ * `attention` 只是 StepStatus 的一个通用值（`journal.ts:88`），两条链路语义根本不同：
+ *  - 恢复：全文件只有三处会 settle 成 attention（`restore.ts:997` 插件卸载失败、`:1011` 安装失败、
+ *    `:1028` 动作抛错），三处都紧跟着 `report.failed.push` ⇒ 「恢复步骤 attention」恒等于真失败；
+ *  - 导入：**非致命 warning 也记 attention**（`analyzer.ts:951-956`，注释写明「失败/警告都是不可证明
+ *    已应用 → 一律 attention」）⇒ 「导入步骤 attention」不等于失败。
+ *
+ * 尾操作被两条链路共用，判据若不按通道收窄，「写入成功但有 warning」的导入会被记成 NEEDS_ATTENTION
+ * —— 这是假失败，与假成功同级的事故，且恰好就是任务书 §5.6 要拦的那种误判。
+ */
+test('R-09 §5.6 边界：导入链路的 attention step 是非致命 warning，终态仍须 COMMITTED', async (t) => {
+  const dir = tmp(t);
+  const recovery = new Phase3Recovery({ dataDir: dir, packageVersion: '0.1.79', environmentFingerprint: 'fp-wal' });
+  const lockCtx = { token: { tokenId: 'tok-r09', managerId: 'mgr-r09', instanceId: 'wal-r09-owner', acquiredAt: Date.now() } };
+  const STEP_ID = 'plugin:nonfatal';
+
+  const out = await recovery.runJournaled<string>({
+    operationType: 'import-apply',
+    lockCtx,
+    fn: async (ctx) => {
+      await ctx!.recordStep({
+        id: STEP_ID,
+        adapter: 'plugins',
+        kind: 'Install',
+        ref: '',
+        external: true,
+        // 复刻 analyzer.ts:951-956：导入的 warning 落到 attention（不是失败）
+        status: 'attention',
+        beforeFp: null,
+        afterFp: null,
+        message: '插件安装失败但非致命（warning，§34.17）',
+      });
+      return 'engine-returned-normally';
+    },
+  });
+
+  const j = await recovery.store.load(out.operationId);
+  assert.ok(j, 'journal 应可读');
+  assert.equal(
+    j!.state,
+    'COMMITTED',
+    '导入的 warning ≠ 失败（§5.6）：判成 NEEDS_ATTENTION 会把成功导入记成半失败',
+  );
+  assert.equal(j!.steps[STEP_ID]?.status, 'attention', 'WAL 记录原样保留（不改写导入侧 step 结论）');
+});
