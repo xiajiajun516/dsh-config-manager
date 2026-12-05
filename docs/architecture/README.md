@@ -22,6 +22,7 @@
 | `p0-remediation-phase1a-dispatch.md` | Phase 1a 派工方案：抽取面精确到行、2 人作用域与不重叠证明、验收判据 V1a/V1b/V2–V7、两道 brief 原文、「抽离但不接入」的三道边界 |
 | `p0-remediation-ledger.md` | 整改阶段台账：方案乙裁定、阶段状态、挂起决策 Q12–Q17、阻塞项 B1–B12、提交链与回滚、1b 前对账权威清单、Q14/Q15 落地、必测清单 |
 | `p0-remediation-phase1b-dispatch.md` | Phase 1b 派工方案：按写点分三批与波次、四个员工的文件作用域、T1–T3 必测清单与基线红证、`reject` 错误码、停止条件与回滚 |
+| `data-dirs-v3-migration-plan.md` | `dsh.dataDirs` v3 计划的唯一权威：五份审计合流的 §3 findings（F1–F4 / V3-A–E）、§5 契约、§6 迁移口径（三场景身份/路径对照）、§7 Roadmap（P0-1…P0-5 / P1-1…P1-12 / P2-1…P2-11，逐条带涉及文件、测试要求、验收与回滚）、§8 测试策略 |
 
 ## 加一条
 
