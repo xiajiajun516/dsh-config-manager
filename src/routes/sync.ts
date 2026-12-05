@@ -6,7 +6,7 @@
  */
 
 import { endpoint, queryParam, requireJsonObject, readJsonBody, writeJson, writeJsonError, writeMutationError } from './kit.ts'
-import { runWithMutationLock } from '../utils/env-lock.ts'
+import { EnvironmentLockUnavailableError, runWithMutationLock } from '../utils/env-lock.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { FileSnapshotStore } from '../core/index.ts'
@@ -579,7 +579,21 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
           ROUTE_TIMEOUT_MS,
           msg('host.syncPullTimeout'),
         )
-        await writeSyncConfig(syncDir, syncCfg, cloudSecrets)
+        // W4（S6）：pull 只读预览不进全局锁，但末尾回写 sync-config.json 必须受 GLOBAL 锁 + SAFE MODE 保护；
+        // 被锁/阻断时记录警告并跳过回写，绝不绕锁覆写配置，同时仍返回只读 pull 预览。
+        try {
+          await runWithMutationLock(
+            host?.mutationLock,
+            { op: 'sync-pull-config', target: syncDir, isBlocked: () => host?.safeModeIsBlocked?.() ?? false },
+            async () => { await writeSyncConfig(syncDir, syncCfg, cloudSecrets) },
+          )
+        } catch (lockErr) {
+          if (lockErr instanceof EnvironmentLockUnavailableError) {
+            host?.log?.warn?.(`sync/pull skipped writeSyncConfig under lock/safe-mode: ${lockErr.message}`)
+          } else {
+            throw lockErr
+          }
+        }
         writeJson(res, 200, report)
       } catch (error) {
         writeSyncRouteError(res, error)

@@ -1075,13 +1075,39 @@ export async function runSnapshotRestore(paths: RescuePaths, snapshotId: string)
   const gate = await checkWriteGates(paths.controlRoots, { needsDshStopped: true, locksDir: paths.locksDir })
   if (!gate.ok) return { ok: false, code: gate.code, message: gate.reason }
   const { restore } = await import('../core/restore.ts')
+  const { EnvironmentLockManager, runWithMutationLock, EnvironmentLockUnavailableError } = await import('../utils/env-lock.ts')
+  const { Phase3Recovery, TransactionRecoveryRequiredError } = await import('../core/phase3-host.ts')
+  const pkgVersion = paths.exporterVersion ?? '0.1.0'
+  const lock = new EnvironmentLockManager({
+    locksDir: paths.locksDir,
+    op: 'rescue-restore',
+    target: snapshotId,
+    lockVersion: pkgVersion,
+  })
+  const recovery = new Phase3Recovery({
+    dataDir: paths.dataDir,
+    packageVersion: pkgVersion,
+    fingerprintDataDir: paths.dataDir,
+  })
+  await recovery.initFingerprint().catch(() => undefined)
   try {
-    const report = await restore({
-      snapshotDir: path.join(paths.snapshotsDir, snapshotId),
-      homeDir: paths.homeDir,
-      profile: paths.profile,
-      snapshotsRoot: paths.snapshotsDir,
-      currentDshVersion: currentProfileDshVersion(paths),
+    const { result: report } = await runWithMutationLock(lock, { op: 'rescue-restore', target: snapshotId }, async (lockCtx) => {
+      if (lockCtx === null) {
+        throw new EnvironmentLockUnavailableError('rescue-restore', 'unavailable', 'mutation lock context missing')
+      }
+      return await recovery.runJournaled({
+        operationType: 'restore',
+        lockCtx,
+        deferredSnapshot: true,
+        fn: async (journalCtx) => await restore({
+          snapshotDir: path.join(paths.snapshotsDir, snapshotId),
+          homeDir: paths.homeDir,
+          profile: paths.profile,
+          snapshotsRoot: paths.snapshotsDir,
+          currentDshVersion: currentProfileDshVersion(paths),
+          journal: journalCtx,
+        }),
+      })
     })
     return {
       ok: report.failed.length === 0,
@@ -1094,6 +1120,12 @@ export async function runSnapshotRestore(paths: RescuePaths, snapshotId: string)
       skipped: report.skipped.slice(0, 200),
     }
   } catch (error) {
+    if (error instanceof EnvironmentLockUnavailableError) {
+      return { ok: false, code: 'locked', message: errorText(error) }
+    }
+    if (error instanceof TransactionRecoveryRequiredError) {
+      return { ok: false, code: 'recovery-required', message: errorText(error) }
+    }
     return { ok: false, code: 'restore-failed', message: errorText(error) }
   }
 }

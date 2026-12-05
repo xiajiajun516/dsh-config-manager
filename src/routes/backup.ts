@@ -164,6 +164,26 @@ export function backupRoutes(env: RoutesEnv): WebRoute[] {
   } = env
   // 定时备份**全机一份**（不是某个档案的同步态）：读写都落 syncRootDir，缺省回落 syncDir（同上）。
   const syncRootDir = env.syncRootDir ?? env.syncDir
+  // W4（S6）：定时备份配置 PUT 进 GLOBAL 锁 + SAFE MODE 门；GET 保持只读无锁，同一 path 仍为单条 exact 路由。
+  const putBackupSchedule = withMutationGate('backup-schedule-put', async (req, res) => {
+    try {
+      const body = await readJsonBody(req)
+      const parsed = validateBackupScheduleDraft(body)
+      if (!parsed.ok) {
+        writeJson(res, 400, { error: parsed.error })
+        return
+      }
+      const current = await readBackupSchedule(syncRootDir)
+      const next: BackupScheduleConfig = { ...current, ...parsed.value }
+      // m-retention：保留策略保存（草稿给了就用草稿值，否则保留既有；缺省由读取层补齐）
+      next.retention = parsed.value.retention ?? current.retention ?? { ...DEFAULT_RETENTION_POLICY }
+      await writeBackupSchedule(syncRootDir, next)
+      await backupScheduler.reload()
+      writeJson(res, 200, { ok: true, schedule: next })
+    } catch (error) {
+      writeJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
+    }
+  })
   return [
     // ------------------------------------------------------- disk-usage（只读体检）
     // 界面「磁盘占用」卡的数据源：按子区回传字节数/文件数 + 各保留期的「已到期」量。
@@ -223,23 +243,7 @@ export function backupRoutes(env: RoutesEnv): WebRoute[] {
         return
       }
       if (req.method === 'PUT') {
-        try {
-          const body = await readJsonBody(req)
-          const parsed = validateBackupScheduleDraft(body)
-          if (!parsed.ok) {
-            writeJson(res, 400, { error: parsed.error })
-            return
-          }
-          const current = await readBackupSchedule(syncRootDir)
-          const next: BackupScheduleConfig = { ...current, ...parsed.value }
-          // m-retention：保留策略保存（草稿给了就用草稿值，否则保留既有；缺省由读取层补齐）
-          next.retention = parsed.value.retention ?? current.retention ?? { ...DEFAULT_RETENTION_POLICY }
-          await writeBackupSchedule(syncRootDir, next)
-          await backupScheduler.reload()
-          writeJson(res, 200, { ok: true, schedule: next })
-        } catch (error) {
-          writeJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
-        }
+        await putBackupSchedule(req, res)
         return
       }
       writeJson(res, 405, { error: `method ${req.method} not allowed` })
