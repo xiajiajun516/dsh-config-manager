@@ -5,6 +5,7 @@
 - 规格：`docs/contracts/bundle-format-v1.md`
 - 测试本体：`roundtrip.test.ts`（`node:test`，零依赖）
 - extras 往返：`extras-roundtrip.test.ts`（`node --test`，判据与缺口见 §3.3）
+- 插件数据向量：`plugin-data-vectors.test.ts`（`node --test`，覆盖 §8.9 的黄金清单、父子扣除、收敛、身份稳定、老包兼容与 NFC/NFD 幂等）
 - 语料构造器：`corpus.ts`（真实 Exporter 造包 → 字节级注入 → **重算 checksums**）
 
 ```bash
