@@ -81,6 +81,30 @@ import type {
 /** 区域条目（来源 + 区域），编译期与运行期唯一的区域表示 */
 export type PluginDataEntry = { source: PluginDataSource; area: PluginDataArea };
 
+/** `P1-11`：读 `resolve` 配置文件失败的七种原因（不再全部折叠成静默 `null`）。 */
+export type ResolveReadFailureReason =
+  | 'missing'
+  | 'unreadable'
+  | 'too-large'
+  | 'not-regular'
+  | 'bad-json'
+  | 'key-absent'
+  | 'empty';
+
+export type ResolveReadResult =
+  | { readonly ok: true; readonly value: string }
+  | { readonly ok: false; readonly reason: ResolveReadFailureReason };
+
+const RESOLVE_FAILURE_REASON_KEYS: Readonly<Record<ResolveReadFailureReason, string>> = {
+  missing: 'adapter.pluginDataResolveFail.missing',
+  unreadable: 'adapter.pluginDataResolveFail.unreadable',
+  'too-large': 'adapter.pluginDataResolveFail.tooLarge',
+  'not-regular': 'adapter.pluginDataResolveFail.notRegular',
+  'bad-json': 'adapter.pluginDataResolveFail.badJson',
+  'key-absent': 'adapter.pluginDataResolveFail.keyAbsent',
+  empty: 'adapter.pluginDataResolveFail.empty',
+};
+
 /* ------------------------------------------------ P1-3 包内区域清单的导入侧校验 */
 
 /** 一条包内区域在本机的判定 */
@@ -328,6 +352,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   private declarationWarnings: string[] = [];
   /** 「写了但不生效」的单项（`exclude: ["cache/"]` 这类）：区域仍在，只是那条规则没生效 */
   private patternWarnings: string[] = [];
+  /** `P1-11`：`resolve` 读插件配置失败七因告警（回退默认 path 时不再静默） */
+  private resolveWarnings: string[] = [];
   /** 同一批事实的结构化出口（`P1-12b`）：中文串留给 warnings，界面用这份 */
   private patternHints: DataDirHint[] = [];
   /** 本次扫描的声明集合（key = profile|pkg），供 recordLedger 写回 */
@@ -487,7 +513,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     ctx: HostContext,
     sources: readonly PluginDataSource[],
   ): Promise<PluginDataSource[]> {
-    const cache = new Map<string, { value: string | null }>();
+    this.resolveWarnings = [];
+    const cache = new Map<string, ResolveReadResult>();
     const homeAbs = osHomeDirOf(ctx);
     const out: PluginDataSource[] = [];
     for (const source of sources) {
@@ -495,16 +522,26 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         out.push(source);
         continue;
       }
+      const pkgName = declaredPackageOf(source) ?? source.id;
       const areas: PluginDataArea[] = [];
       for (const area of source.areas) {
         const envHit = this.envPositionOf(ctx, area);
         const resolve = area.resolve;
-        const fromResolve = resolve === undefined
-          ? null
-          : await this.readResolveValue(ctx, resolve.from, resolve.key, cache);
-        // v2 §4.10：env 与 resolve 并存时 env 优先 —— 环境变量说的是「这台机器上现在就指这儿」，
-        // 配置文件说的是「插件上次保存的位置」，前者更贴近当下的部署事实。
-        const value = envHit !== null ? envHit.value : fromResolve;
+        let value: string | null = envHit !== null ? envHit.value : null;
+        if (envHit === null && resolve !== undefined) {
+          const fromResolve = await this.readResolveValue(ctx, resolve.from, resolve.key, cache);
+          if (fromResolve.ok) {
+            value = fromResolve.value;
+          } else if (this.resolveWarnings.length < MAX_LISTED_PATHS) {
+            this.resolveWarnings.push(engineMsg('adapter.pluginDataResolveFallback', {
+              name: pkgName,
+              path: area.relPath,
+              from: resolve.from,
+              key: resolve.key,
+              reason: engineMsg(RESOLVE_FAILURE_REASON_KEYS[fromResolve.reason]),
+            }));
+          }
+        }
         if (value === null) {
           areas.push(area);
           continue;
@@ -516,7 +553,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         // 本轮该区域**零 ref**，告警保留：用户必须知道「这里有块数据没带」。
         if (pos.disposition === 'not-allowed' || pos.disposition === 'forbidden') {
           const vars = {
-            name: declaredPackageOf(source) ?? source.id,
+            name: pkgName,
             path: area.relPath,
             value: clipReportValue(value ?? ''),
           };
@@ -530,7 +567,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
           // `P1-12b`：结构化提示 —— 用户要能照着改 `package.json`，所以 field 给完整那一行。
           this.pushHint({
             kind: 'notAuthorized',
-            plugin: declaredPackageOf(source) ?? source.id,
+            plugin: pkgName,
             area: area.relPath,
             field: 'allowOutsideHome: true',
             target: clipReportValue(value ?? ''),
@@ -553,50 +590,61 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     return out;
   }
 
-  /** 读 `resolve` 指向的配置键；读不到 / 超限 / 非普通文件 / 键缺失一律返回 null（不抛）。 */
+  /** 读 `resolve` 指向的配置键（P1-11）：返回成功值或七类失败原因之一（不抛）。 */
   private async readResolveValue(
     ctx: HostContext,
     from: string,
     key: string,
-    cache: Map<string, { value: string | null }>,
-  ): Promise<string | null> {
+    cache: Map<string, ResolveReadResult>,
+  ): Promise<ResolveReadResult> {
     const memo = from + '\u0000' + key;
     const hit = cache.get(memo);
-    if (hit !== undefined) return hit.value;
-    const miss = (): null => {
-      cache.set(memo, { value: null });
-      return null;
+    if (hit !== undefined) return hit;
+    const fail = (reason: ResolveReadFailureReason): ResolveReadResult => {
+      const res: ResolveReadResult = { ok: false, reason };
+      cache.set(memo, res);
+      return res;
     };
+    const rel = from.startsWith('~/') ? from.slice(2) : from;
     const facade = ctx.homeFs;
-    if (facade === undefined) return miss();
+    if (facade === undefined) return fail('unreadable');
     const statSize = facade.statSize;
-    if (typeof statSize !== 'function') return miss();
+    if (typeof statSize !== 'function') return fail('unreadable');
     let size: number | null;
     try {
-      size = await statSize.call(facade, from);
-    } catch {
-      return miss();
+      size = await statSize.call(facade, rel);
+    } catch (err) {
+      return fail(isENOENT(err) ? 'missing' : 'unreadable');
     }
-    // null 同时表示「不存在」与「不是普通文件」：两种都不读（目录里没有可读的 JSON）
-    if (size === null || size > MAX_RESOLVE_CONFIG_BYTES) return miss();
+    // null 同时表示「不存在」与「不是普通文件」：借 exists() 区分，不再混成同一句「读不到」
+    if (size === null) {
+      const exists = await facade.exists(rel).catch(() => false);
+      return fail(exists ? 'not-regular' : 'missing');
+    }
+    if (size > MAX_RESOLVE_CONFIG_BYTES) return fail('too-large');
     let text: string;
     try {
-      text = new TextDecoder().decode(await facade.readFile(from));
-    } catch {
-      return miss();
+      text = new TextDecoder().decode(await facade.readFile(rel));
+    } catch (err) {
+      return fail(isENOENT(err) ? 'missing' : 'unreadable');
     }
     let parsed: unknown;
     try {
       parsed = parseJsonSafe(text, { maxBytes: MAX_RESOLVE_CONFIG_BYTES });
     } catch {
-      return miss();
+      return fail('bad-json');
     }
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return miss();
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return fail('bad-json');
+    if (!Object.prototype.hasOwnProperty.call(parsed, key) || (parsed as Record<string, unknown>)[key] === undefined) {
+      return fail('key-absent');
+    }
     const raw = (parsed as Record<string, unknown>)[key];
-    if (typeof raw !== 'string') return miss();
+    if (typeof raw !== 'string') return fail('empty');
     const value = raw.trim();
-    cache.set(memo, { value: value === '' ? null : value });
-    return value === '' ? null : value;
+    if (value === '') return fail('empty');
+    const okRes: ResolveReadResult = { ok: true, value };
+    cache.set(memo, okRes);
+    return okRes;
   }
 
   private async declaredSources(ctx: HostContext): Promise<PluginDataSource[]> {
@@ -905,6 +953,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     for (const w of this.driftWarnings) warnings.push(w);
     for (const w of this.declarationWarnings) warnings.push(w);
     for (const w of this.patternWarnings) warnings.push(w);
+    for (const w of this.resolveWarnings) warnings.push(w);
     const unreadableSample: string[] = [];
     for (const shadowed of (this.declaredMemo?.shadowed ?? []).slice(0, MAX_LISTED_PATHS)) {
       warnings.push(engineMsg('adapter.pluginDataDeclaredShadowed', { name: shadowed.name, path: shadowed.path }));
