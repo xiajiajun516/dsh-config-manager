@@ -40,7 +40,7 @@ function projectKeyOfUnitId(unitId: string): string | undefined {
   return slash <= 0 ? undefined : rest.slice(0, slash)
 }
 import type {
-  FileSectionExclusionReason, FileSectionSecretManifestEntry, Manifest, SectionId,
+  FileSectionExclusionReason, FileSectionSecretManifestEntry, Manifest, ManifestArea, SectionId,
 } from '../schema/types.ts';
 import type {
   ConfigAdapter, EncryptionProvider, ExportOptions, ExportReport,
@@ -500,6 +500,8 @@ export class Exporter {
     /** 已驻留的分区数据字节（内存闸门用；只加不减，见 core/bundle-memory.ts） */
     let residentBytes = 0;
     let maxEntryBytes = 0;
+    /** `P1-3` 包内区域清单：由支持该能力的分区自己报（其余分区不产条目） */
+    const bundleAreas: ManifestArea[] = [];
     for (const adapter of this.adapters) {
       if (!selected.includes(adapter.id)) continue;
       sectionIndex += 1;
@@ -516,6 +518,15 @@ export class Exporter {
         warnings.push(this.msg('export.sectionFailed', { adapter: adapter.id, reason: err instanceof Error ? err.message : String(err) }));
         excluded.push(adapter.id);
         continue;
+      }
+      // `P1-3`：分区若能报出「包内区域清单」，在这里收上来（能力可选，缺省不产条目）。
+      const areaSource = adapter as { areaManifestOf?: (section: ExportSection) => ManifestArea[] };
+      if (typeof areaSource.areaManifestOf === 'function') {
+        try {
+          bundleAreas.push(...areaSource.areaManifestOf(section));
+        } catch {
+          // 区域清单是**附加信息**：它坏了不许影响导出本身
+        }
       }
       // 3. Secret 过滤：结构化数据逐一过 scanner（剥离值）；
       //    文件类分区（skills/agentPresets/agentInstructions/pluginFiles/sessions/self…）是用户的真实文件，
@@ -801,6 +812,8 @@ export class Exporter {
     if (fileSectionRedactions.length > 0) {
       manifest.fileSectionRedactions = fileSectionRedactions;
     }
+    // `P1-3` 包内区域清单：可缺省字段，为空即不写（旧包字节不变）。两阶段上线：本版只写不读。
+    if (bundleAreas.length > 0) manifest.areas = bundleAreas;
     entries.push({ name: MANIFEST_FILE, data: Buffer.from(stringifyJsonSafe(manifest, { space: 2 }), 'utf8') });
 
     // 7. 落盘

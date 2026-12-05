@@ -14,7 +14,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { PluginDataAdapter } from './plugin-data.ts';
+import { PluginDataAdapter, judgeBundleAreas } from './plugin-data.ts';
 import { makeContext, makeImportContext, sha256Hex } from './test-helpers.ts';
 import type { FileSystemFacade } from '../core/types.ts';
 import { claimedDshHomeTopLevels } from '../core/plugin-data-registry.ts';
@@ -883,8 +883,7 @@ test('P1-1 场景一：无 id 区域获得派生身份，旧路径键经别名�
 /**
  * §6.3 场景三：父子 + 跨分区（父 config、子 assets）—— 扣掉之后同一份字节只进一个分区。
  */
-test('P1-1 场景三：父子跨分区只进子区，父区不再带同一份文件', async () => {
-  const ctx = ctxFor(HOME);
+test('P1-1 场景三：父子跨分区只进子区，父区不再带同一份文件', async () => {  const ctx = ctxFor(HOME);
   const sources: PluginDataSource[] = [{
     id: 'declared:dsh-pkg-a', packages: ['dsh-pkg-a'], evidence: 'fixture',
     areas: [
@@ -901,4 +900,64 @@ test('P1-1 场景三：父子跨分区只进子区，父区不再带同一份文
   const assetOut = await assets.export(ctx, { includeSecrets: false });
   assert.deepEqual(configOut.data.files.map((f) => f.relativePath), ['.pkg-a/settings.json']);
   assert.deepEqual(assetOut.data.files.map((f) => f.relativePath), ['.pkg-a/media/assets/hero.png']);
+});
+
+/* ------------------------------------------------ P1-3 包内 areas[] */
+
+test('P1-3 写入侧：导出后能报出包内区域清单（只有身份与位置，不含内容）', async () => {
+  const ctx = ctxFor(HOME);
+  const sources: PluginDataSource[] = [{
+    id: 'declared:dsh-area', packages: ['dsh-area'], evidence: 'fixture',
+    areas: [{ root: 'osHome', relPath: '.area/data', role: 'config' }],
+  }];
+  await ctx.fs.writeFile('.area/data/a.json', bytes('{}'));
+  const adapter = new PluginDataAdapter('pluginData', { sources, env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(adapter.areaManifestOf(out), [{
+    section: 'pluginData',
+    pkg: 'dsh-area',
+    areaId: 'data',
+    root: 'osHome',
+    relPath: '.area/data',
+    identity: 'id:dsh-area/data',
+  }]);
+});
+
+test('P1-3 导入校验①：包里没有 areas[] ⇒ 记 legacy，不拒', () => {
+  const review = judgeBundleAreas(undefined, buildIdentityTable([]), 'pluginData');
+  assert.equal(review.legacy, true);
+  assert.deepEqual(review.anomalies, []);
+});
+
+test('P1-3 导入校验②：本机没装该插件 ⇒ unknown-package（不拒整包）', () => {
+  const local = buildIdentityTable([{
+    id: 'declared:dsh-mine', packages: ['dsh-mine'], evidence: 'fixture',
+    areas: [{ root: 'osHome', relPath: '.mine', role: 'config' }],
+  }]);
+  const review = judgeBundleAreas([{
+    section: 'pluginData', pkg: 'dsh-absent', areaId: 'data', root: 'osHome',
+    relPath: '.absent/data', identity: 'id:dsh-absent/data',
+  }], local, 'pluginData');
+  assert.equal(review.legacy, false);
+  assert.deepEqual(review.anomalies.map((a) => a.verdict), ['unknown-package']);
+});
+
+test('P1-3 导入校验③：声明已改（同 pkg 同 areaId、位置不同）⇒ declaration-changed 且身份仍匹配', () => {
+  const local = buildIdentityTable([{
+    id: 'declared:dsh-x', packages: ['dsh-x'], evidence: 'fixture',
+    areas: [{ root: 'osHome', relPath: '.x/new', role: 'config', declaredId: 'data' }],
+  }]);
+  const moved = judgeBundleAreas([{
+    section: 'pluginData', pkg: 'dsh-x', areaId: 'data', root: 'osHome',
+    relPath: '.x/old', identity: 'id:dsh-x/data',
+  }], local, 'pluginData');
+  // 身份一致 ⇒ 位置变了也照样匹配（这正是身份稳定的目的）
+  assert.deepEqual(moved.anomalies, []);
+  assert.equal(moved.matched.length, 1);
+  // 身份对不上但同 pkg 存在 ⇒ 声明已变
+  const renamed = judgeBundleAreas([{
+    section: 'pluginData', pkg: 'dsh-x', areaId: 'other', root: 'osHome',
+    relPath: '.x/other', identity: 'id:dsh-x/other',
+  }], local, 'pluginData');
+  assert.deepEqual(renamed.anomalies.map((a) => a.verdict), ['declaration-changed']);
 });

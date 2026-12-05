@@ -71,6 +71,7 @@ import { osHomeDirOf } from '../core/backup.ts';
 import { FileCollectionAdapter } from './file-collection.ts';
 import type { ListRelPathsScope } from './file-collection.ts';
 import type { FilesSection } from '../schema/types.ts';
+import type { ManifestArea } from '../schema/types.ts';
 import type {
   ApplyResult, ExportOptions, ExportSection, ExportUnit, FileSystemFacade, HostContext, ImportContext,
   PlanItem, SectionPreview,
@@ -78,6 +79,63 @@ import type {
 
 /** 区域条目（来源 + 区域），编译期与运行期唯一的区域表示 */
 export type PluginDataEntry = { source: PluginDataSource; area: PluginDataArea };
+
+/* ------------------------------------------------ P1-3 包内区域清单的导入侧校验 */
+
+/** 一条包内区域在本机的判定 */
+export type BundleAreaVerdict = 'matched' | 'unknown-package' | 'declaration-changed';
+
+export interface BundleAreaJudgement {
+  readonly area: ManifestArea;
+  readonly verdict: BundleAreaVerdict;
+}
+
+export interface BundleAreasReview {
+  /** 包里没有 `areas[]`（旧包）：按本机白名单重算，**不拒** */
+  readonly legacy: boolean;
+  readonly matched: readonly BundleAreaJudgement[];
+  /** 认不出来的那些（未装插件 / 声明已变）——调用方必须让用户看见，绝不静默 */
+  readonly anomalies: readonly BundleAreaJudgement[];
+}
+
+/**
+ * `P1-3` 导入侧的三种情况。
+ *
+ * 判据只看**身份与命名空间**，不看包内 `relPath`：
+ *  - 本机身份表里有同一身份 ⇒ `matched`（路径搬过家也算对得上，这正是身份稳定的意义）；
+ *  - 没有、但同 `pkg + areaId` 存在且位置不同 ⇒ `declaration-changed`；
+ *  - 连这个包在本机都不存在 ⇒ `unknown-package`。
+ *
+ * 三条都**不拒整包**：包里有这块数据是事实，本机有没有它能放的位置是另一件事。
+ */
+export function judgeBundleAreas(
+  areas: readonly ManifestArea[] | undefined,
+  local: IdentityTable,
+  section: string,
+): BundleAreasReview {
+  if (!Array.isArray(areas) || areas.length === 0) {
+    return { legacy: true, matched: [], anomalies: [] };
+  }
+  const matched: BundleAreaJudgement[] = [];
+  const anomalies: BundleAreaJudgement[] = [];
+  for (const area of areas) {
+    if (area === null || typeof area !== 'object') continue;
+    if (area.section !== section) continue;
+    if (typeof area.identity !== 'string' || typeof area.pkg !== 'string') continue;
+    if (local.byIdentity.has(area.identity)) {
+      matched.push({ area, verdict: 'matched' });
+      continue;
+    }
+    const sameArea = [...local.records].some((record) =>
+      record.identity.packageName === area.pkg && record.identity.areaId === area.areaId);
+    const samePkg = [...local.records].some((record) => record.identity.packageName === area.pkg);
+    anomalies.push({
+      area,
+      verdict: sameArea || samePkg ? 'declaration-changed' : 'unknown-package',
+    });
+  }
+  return { legacy: false, matched, anomalies };
+}
 
 /**
  * 自述声明来源的包名（内置来源返回 null）。
@@ -230,6 +288,13 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   private readonly stableIdentity: boolean;
   /** 本轮身份表（`stableIdentity` 开着时建好，`unitIdOf` 读它） */
   private readonly identityTables = new WeakMap<readonly PluginDataEntry[], IdentityTable>();
+  /**
+   * 产物 section → 包内区域清单（`P1-3`）。
+   *
+   * 与 `unitsOf` 同一个理由：清单必须在**收完之后**被读（`exporter` 在分区循环里取），那时作用域
+   * 已退出；重新解析会和实际收集面不一致。
+   */
+  private readonly areasOf = new WeakMap<object, ManifestArea[]>();
   /**
    * 自述声明缓存。**必须带 ctx 键**（homeDir + profile + dshHomeDir）：这台机器装了某插件，
    * 不代表另一台装了 —— 缓存若按实例共享，导入到「没装该插件」的目标机时会拿源机的声明去放行写入，
@@ -914,27 +979,57 @@ export class PluginDataAdapter extends FileCollectionAdapter {
    * 表从**本轮区域表**建而不是从实例字段：同样的 (根, 相对路径) 在两路并发里可能属于不同来源，
    * 实例字段会串台（审计 P2-7 的同一条根因）。
    */
+  private identityTableFor(entries: readonly PluginDataEntry[]): IdentityTable {
+    const cached = this.identityTables.get(entries);
+    if (cached !== undefined) return cached;
+    const seen = new Set<string>();
+    const sources: PluginDataSource[] = [];
+    for (const entry of entries) {
+      if (seen.has(entry.source.id)) continue;
+      seen.add(entry.source.id);
+      sources.push(entry.source);
+    }
+    const table = buildIdentityTable(sources);
+    this.identityTables.set(entries, table);
+    return table;
+  }
+
   private identityRecordFor(
     entries: readonly PluginDataEntry[],
     area: PluginDataArea,
   ): IdentityRecord | null {
-    let table = this.identityTables.get(entries);
-    if (table === undefined) {
-      const seen = new Set<string>();
-      const sources: PluginDataSource[] = [];
-      for (const entry of entries) {
-        if (seen.has(entry.source.id)) continue;
-        seen.add(entry.source.id);
-        sources.push(entry.source);
-      }
-      table = buildIdentityTable(sources);
-      this.identityTables.set(entries, table);
-    }
-    for (const record of table.records) {
+    for (const record of this.identityTableFor(entries).records) {
       if (record.root === area.root && record.relPath === area.relPath) return record;
     }
     return null;
   }
+
+  /**
+   * `P1-3` 写入侧：把本轮区域表摊成包内清单。
+   *
+   * 只写身份与位置，**不含内容**；`relPath` 是导出时的物理位置，`identity` 才是跨机器认得出的那串。
+   */
+  private buildAreaManifest(entries: readonly PluginDataEntry[]): ManifestArea[] {
+    const table = this.identityTableFor(entries);
+    const out: ManifestArea[] = [];
+    for (const record of table.records) {
+      out.push({
+        section: this.id,
+        pkg: record.identity.packageName,
+        areaId: record.identity.areaId,
+        root: record.root,
+        relPath: record.relPath,
+        identity: record.identity.key,
+      });
+    }
+    return out;
+  }
+
+  /** `P1-3` 导出侧入口（`exporter` 通过可选能力调用；没有清单就返回空，不产字段） */
+  areaManifestOf(section: ExportSection): ManifestArea[] {
+    return this.areasOf.get(section) ?? [];
+  }
+
 
   /**
    * 读一个成员文件：**按根换门面**（基类的其余逻辑 —— 体积、哈希、字节闸门 —— 一字不动）。
@@ -962,6 +1057,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     const out = await this.scope.run(scope, () => super.export(ctx, options));
     const merged: ExportSection<FilesSection> = { ...out, warnings: [...out.warnings, ...scope.warnings] };
     if (scope.entries !== undefined) this.unitsOf.set(merged, scope.entries);
+    if (scope.entries !== undefined) this.areasOf.set(merged, this.buildAreaManifest(scope.entries));
     return merged;
   }
 
@@ -973,6 +1069,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       warnings: [...out.section.warnings, ...scope.warnings],
     };
     if (scope.entries !== undefined) this.unitsOf.set(section, scope.entries);
+    if (scope.entries !== undefined) this.areasOf.set(section, this.buildAreaManifest(scope.entries));
     return { ...out, section };
   }
 
@@ -1055,6 +1152,19 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     const sources = await this.allSources(target);
     const holes = cacheHolesOf(sources);
     const memo = new Map<string, string | null>();
+    // `P1-3` 包内区域清单的三条校验（老包降级 / 未装插件 / 声明已变）。
+    // 三条都**不构成整包拒收**：事实进宿主日志，用户可见的可动作提示由 UI 那一层负责。
+    const judged = judgeBundleAreas(ctx.manifest?.areas, buildIdentityTable(sources), this.id);
+    if (judged.legacy) {
+      ctx.log?.info('plugin-data: bundle carries no areas[] manifest, area list re-derived from local declarations');
+    }
+    for (const anomaly of judged.anomalies) {
+      ctx.log?.warn('plugin-data: bundle area does not match this machine', {
+        area: anomaly.area.identity,
+        verdict: anomaly.verdict,
+        pkg: anomaly.area.pkg,
+      });
+    }
     // 用**本机**白名单表铺作用域：unitIdOf 在这里按 (根, 相对路径) 归区域，不读实例字段（审计 P2-7）。
     return this.scope.run({ entries, warnings: [] }, async () => {
       const out: PlanItem[] = [];

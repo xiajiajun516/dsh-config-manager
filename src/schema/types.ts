@@ -114,6 +114,24 @@ export interface FileSectionSecretManifestEntry extends FileSectionSecretRecord 
   section: SectionId;
 }
 
+/**
+ * 包内区域清单的一条（`P1-3`）。
+ *
+ * 只描述身份与位置，**不含任何内容**：`identity` 是导出机算出的数据身份（`id:<pkg>/<areaId>`），
+ * 导入侧据此判断「包里的这块数据在本机对应哪个区域」，`relPath` 是导出时的物理位置（仅供说明）。
+ */
+export interface ManifestArea {
+  section: SectionId;
+  /** 命名空间：声明来源是 npm 包名，内置来源是来源 id */
+  pkg: string;
+  areaId: string;
+  root: 'osHome' | 'dshHome' | 'absolute';
+  /** 导出时的物理位置（home 相对；absolute 根下为归一绝对路径） */
+  relPath: string;
+  /** 数据身份（与路径解耦的那一半） */
+  identity: string;
+}
+
 export interface Manifest {
   schemaVersion: number;
   exporter: { name: string; version: string };
@@ -149,6 +167,17 @@ export interface Manifest {
    * 宽容读取：缺省 = 旧包（合法）；存在但形状不对 = 仅告警，绝不因此拒绝导入。
    */
   fileSectionRedactions?: FileSectionSecretManifestEntry[];
+  /**
+   * **包内区域清单**（`P1-3`；旧包没有这个字段）。
+   *
+   * 让「这块数据属于哪个插件、哪个区域」随包走，导入侧不必只靠本机声明重算：目标机没装该插件、
+   * 或声明已被作者改过时，仍能说出「这个包里有这块数据」。
+   *
+   * 宽容读取：缺省 = 旧包（合法，按本机白名单重算并标「该包无区域清单」）；形状不对 = 仅告警，
+   * **绝不因此拒绝导入**。两阶段上线：本版只写不读（读侧校验同时在 `plugin-data.ts` 落地，
+   * 但任何一条都不构成整包拒收）。
+   */
+  areas?: ManifestArea[];
   sections: Record<SectionId, boolean>;
   security: {
     containsSecrets: boolean;
