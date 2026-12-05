@@ -58,6 +58,14 @@ CHANGELOG 已在 `## [Unreleased]` 落了 P0 的四条（`c7d06b86` / `634d5cab`
 
 三份都被静默取消打断。**先 `git status --porcelain` 看清，再决定「接着做」还是「按快照丢弃」**。它们在同一个工作区里，彼此不共享文件，可以分别处理。
 
+> ⚠️ **停工瞬间的状态更正（必须读）**：本文件落盘提交（`b52ec821`）时实测，工作区**只剩两个文件有改动**：
+> `src/adapters/plugin-data.ts`（+2）、`src/adapters/plugin-data.test.ts`（+62）——即 §2-C 的 P1-12b 起步。
+> 而 §2-A（`plugin-data-drift.ts` +155 / `plugin-data-drift.test.ts` +95）与 §2-B（`restore.ts` +122 / `restore-revert.test.ts` 未跟踪）
+> **在当前工作区已不存在**（取消后各自回退或清理）。这两份的内容只保留在前述快照
+> `refs/agent-checkpoints/20261205-181452-…` 里。
+> **接手动作**：先 `git diff <快照对象> -- src/core/plugin-data-drift.ts src/core/restore.ts` 之类比对，确认哪些工作值得捞回；
+> 不比对就重写＝重复劳动，也容易丢掉它们已经拿到的红证。
+
 ### A. P1-9 漂移四分类（限额工，做到一半）
 
 - 改动：`src/core/plugin-data-drift.ts`（+155）、`src/core/plugin-data-drift.test.ts`（+95）
