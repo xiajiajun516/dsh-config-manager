@@ -66,3 +66,14 @@
   因此**接线**是安全边界的一部分：`SyncEngine` 的构造参数 `scanner` 缺省会落回 `defaultSecretScanner`（`src/sync/sync-engine.ts:671`），宿主必须显式注入 `secretScanner`，否则 #165 的实现空转（单测全绿也发现不了 —— 测试里都显式注入了 scanner）。
 - `security.containsSecrets` 的语义随之变宽：**「含或曾含」**（明文凭据载荷，或文件类分区里被脱敏/排除的凭据）—— 它是保守方向，绝不能反过来当作「包内一定有可用凭据」；处理过什么只看 manifest 的 `fileSectionRedactions`。契约表见 `docs/contracts/bundle-format-v1.md` §2.5。
 - **加密导出是这条规则里唯一的出口，且是显式决定的**（用户 2026-12-02 裁决）：`includeSecrets=true` 时文件类分区**原样入包** —— `oauth.json` / `credentials*.{json,yaml,yml}` 与其它文本逐字带走，不排除、不脱敏、不写 `manifest.fileSectionRedactions`。调用点**仍跑一次只读检测**（`redactFileSectionSecrets` 的返回值只用于置 `secretsHandledInFileSections`），因此 `security.containsSecrets` 与包里真实字节一致：判据是「包里有什么就报什么」。最初试过直接跳过整段（`includeSecrets ? null : …`），会让加密包里躺着 oauth token 时 `containsSecrets=false` —— 那等于把 #164 的谎报引回来，已否决。而 `includeSecrets=true` 必先通过 `EncryptionProvider` 校验（否则 `export.encryptionRequired`），不存在「悄悄明文导出」的路径。同步通道仍硬排除（`src/sync/section-export.ts` 的 `includeSecrets` 恒 false）。回归测试两头都钉：明文侧仍排除且清单三条原因码逐条在，加密侧两个文件逐字节等于源文件、`secrets.enc` 在、无 excluded 告警、清单为 undefined。
+
+## P0-C（INV-COLLECTION-004 / SEC-01 / Q17-A）收集一致与敏感名收敛（2026-12-05）
+
+- **`self` 分区双侧对齐 5 项**：GUI（`src/adapters/self.ts` 的 `SELF_CONFIG_FILES`）与离线 CLI（`src/core/backup-plan.ts` 的 `SELF_OFFLINE_FILES`）统一仅收集 5 项可搬配置；`sync/sync-config.json` 与 `sync/sync-autosync.json`（含 `sync-profiles/*/` 同名文件）受 SEC-01 约束，导出不带走、导入不写回。基线曾由 `tests/cli/backup-verify.test.ts` 的 `T2-P1` 把 `self/sync/sync-config.json` 误钉为应收录，已在 `8a66ec3f` 反转并由 `tests/core/collection-drift-guard.test.ts` 钉死双方集合相等与基线计数 5。
+- **`pluginFiles` 统一敏感名黑名单（Q17-A / RV-07）**：此前 CLI 对文件应用 `isSensitiveFileName` 但漏了 `isSensitiveHomeRel` 与 `dsh-ssh.json`，而 GUI `PluginFilesAdapter`（`src/adapters/plugin-files.ts`）零敏感名过滤。现 `src/utils/paths.ts`（`SENSITIVE_HOME_BASENAMES`）与 `src/core/backup-plan.ts`（`SENSITIVE_FILE_BASENAMES`）均纳入 `dsh-ssh.json`，并抽出 `isSensitivePluginFile`（`isSensitiveFileName` ∪ `isSensitiveHomeRel`）供 GUI 与 CLI `pluginFiles` 收集及 `followedFileLinks` 复核共用；默认白名单统一收窄为 `['pet.json']`。
+- **实测基线红 → 绿**：在真实临时目录 + `DshFileSystemFacade`（含 `readFile` spy）上运行 `tests/core/collection-drift-guard.test.ts`，未修复前 8 项中新增 3 项失败（`dsh-ssh.json` / `plugin-config/auth.json` / `plugin-config/vault/secret.txt` 均被收集）；修复后 8/8 通过且敏感路径 `readFile` 调用次数为 0，12 组相关单测 192/192 通过、`typecheck` 与 `depcruise` 均 0 违规。
+
+## SAFE MODE 在 `RECOVERED` 路径自动清标记（2026-12-05 补单）
+
+- **对称性缺口**：`src/core/recovery-orchestrator.ts` 的 `verify()` 此前仅在 `terminal === 'ROLLED_BACK'` 时调用 `store.moveToCompleted(operationId)` 与 `resolveSafeMode()`，若 `verify()` 落入 `RECOVERED` 终态则不会自动移出 `active/` 或清标记（仅 `status()` 上报 `clearable: true`）。
+- **修复与防退化守卫**：`verify()` 对 `terminal === 'ROLLED_BACK' || terminal === 'RECOVERED'` 统一执行 `moveToCompleted` + `resolveSafeMode()`，继续由单一实现 `resolveSafeModeMarker` 检查是否仍有其他 `NEEDS_ATTENTION` / 非终态 journal（fail-closed）。`tests/core/recovery-api.test.ts` 新增 4 项回归用例（含源码守卫），未修基线 36 项中 4 fail，修复后全组恢复测试 101/101 通过。

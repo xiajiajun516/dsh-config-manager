@@ -19,9 +19,9 @@
 |---|---|---|---|---|
 | Phase 0 基线复核 | **完成** | — | 任务书 §3 八项全覆盖 | `c74ba0aa` / `0ae2f80f` |
 | **1a 抽离（零行为）** | **完成**（c1–c4；独立复核 PASS；未获批准不进 1b） | RV-09 已执行；RV-04 实现侧已覆盖（V3 含 `parent-unresolvable`）、文档侧待与 RV-03/05 同批改判据表；RV-12 待 `移动审计` 对账 | V1a 67/67 IDENTICAL + V1b 18/0/0 + V2 23/23 + V3 8/8 + V4 0 命中 | `efc1deac` / `39afb304` / `8e359ded` / `53af36bd` |
-| Phase 2 终态+闭环 | 未开始 | RV-01 闭环设计（Q12）+ RV-02 终态表（Q13） | 部分失败→`NEEDS_ATTENTION`；有「解决后释放」路径与测试 | — |
-| **1b 接入** | **波 1 完成、波 2 的 W3/W5 完成**；W4 第二段进行中；波 3 未开始 | Q14、Q15 已裁并已落；RV-06 的父级投影已接（W3） | T1–T5 红→绿已落；剩 W4 的 7 处接线 | `ed6aa3c3` / `ea118bbc` / `46e98f51` / `6dd96a3e` |
-| Phase 3 收集一致 | 未开始 | RV-07（Q17） | self=5 项 + 漂移守卫绿 + GUI/CLI 敏感名一致 | — |
+| Phase 2 终态+闭环 | **完成**（含 `RECOVERED` 清 SAFE MODE 补单） | RV-01 闭环设计（Q12）+ RV-02 终态表（Q13） | 部分失败→`NEEDS_ATTENTION`；有「解决后释放」路径与测试；`ROLLED_BACK`/`RECOVERED` 对称自动清 SAFE MODE | `d459111c` / `586f1bdd` / `d3f68b53` |
+| **1b 接入** | **完成**（波 1–2 + P0-A 收尾全部落盘） | Q14、Q15 已裁并已落；RV-06 父级投影已接 | T1–T5 红→绿；8 处门面收口 + 3 处裸 fs + `reject` 码 + patch 写链 + `ensureDir` 前缀 | `ed6aa3c3` / `ea118bbc` / `46e98f51` / `6dd96a3e` / `e39f12cb` / `0d098f82` / `00dd24af` / `4e4bdf14` / `befc53cd` / `104583d5` |
+| **Phase 3 收集一致（P0-C）** | **完成**（三件全部收口） | RV-07（Q17=A） | self=5 项 + 漂移守卫绿 + GUI/CLI `pluginFiles` 统一敏感名黑名单（含 `dsh-ssh.json`）+ D17 契约/证据与 `conformance` 绿 | `8a66ec3f` / `0a35c839` / 本轮 D17 提交 |
 | Phase 4 并发 | 未开始 | Q1/Q2 回填（B2）、Q16（RV-08） | 并发用例全绿；超时后无并发写 | — |
 | Phase 5 全量回归 | 未开始 | 1a–4 全部合入 | `typecheck` / `check:all` / `depcruise` / 平台用例 | — |
 
@@ -29,12 +29,12 @@
 
 | Q | 内容 | 卡住 |
 |---|---|---|
-| Q12 | `NEEDS_ATTENTION` 解决后其 pin 住的快照是否立即释放 / 时效豁免 / 永久保留 | Phase 2 |
-| Q13 | `RECOVERED` 是否豁免快照保护 | Phase 2 |
+| Q12 | `NEEDS_ATTENTION` 解决后其 pin 住的快照是否立即释放 / 时效豁免 / 永久保留 | **已裁（方案 A）并已落**（`586f1bdd`），见 §13 |
+| Q13 | `RECOVERED` 是否豁免快照保护 | **已裁（算已消费）并已落**（`586f1bdd`），见 §13 |
 | Q14 | `ENOTDIR` 收紧为拒绝，还是维持现状放行 | **已裁：收紧（fail-closed）**，见 §12.1；1b 执行 |
 | Q15 | 导入越界是计划期整包阻断，还是写入时逐项失败 | **已裁：计划期阻断**，但先例实测为「逐项 `failed`、其余照写」（A′），与「整包拒绝」有冲突，见 §12.2 |
 | Q16 | 导出超时后不释放锁等后台落定，还是标僵尸由后台释放 | Phase 4 |
-| Q17 | GUI `pluginFiles` 是否接入与 CLI 同源的敏感名黑名单 | Phase 3 |
+| Q17 | GUI `pluginFiles` 是否接入与 CLI 同源的敏感名黑名单 | **已裁（方案 A）并已落**（`0a35c839`）：`isSensitivePluginFile` 统一拦截且 `dsh-ssh.json` 入黑名单 |
 
 ## 4. 阻塞项台账（含跨阶段待回填）
 
@@ -282,6 +282,20 @@
 | `docs/architecture/data-dirs-v3-migration-plan.md`（M） | v3 队 | MD040 一处（`check:all` 唯一红），已 note v3队长 |
 
 **验证（队长自跑）**：typecheck 0、`import-write-wiring.test.ts` 10/10、`import-write-fence.test.ts` 5/5、6 个适配器测试 160/160、`check:all` 唯一红 = v3 文档 MD040。
+
+### E9 · 2026-12-05 · P0-C 收口（Q17=A + D17）与 SAFE MODE `RECOVERED` 补单
+
+**用户裁定执行**：① P0-C 全部收口；② Q17 取方案 A（GUI/CLI 共用敏感名黑名单并将 `dsh-ssh.json` 入黑名单）；③ SAFE MODE 在 `verify()` 落入 `RECOVERED` 路径自动清标记本轮补单；④ 全量 `npm test` 既有多团队红项仍留 Phase 5。
+
+**提交链**
+
+| 提交 | 内容 | 核验 |
+|---|---|---|
+| `0a35c839` | P0-C 第二件 — `dsh-ssh.json` 入双侧敏感名黑名单、`isSensitivePluginFile` 统一 GUI/CLI `pluginFiles` 过滤与 `followedFileLinks` 复核、默认白名单收窄为 `pet.json` | 基线红：`collection-drift-guard.test.ts` 8 tests / 5 pass / 3 fail / exit 1；改后 12 组单测 192/192 pass / exit 0、`typecheck` exit 0、`depcruise` 0 violations / exit 0 |
+| `d3f68b53` | SAFE MODE 补单 — `recovery-orchestrator.ts` 的 `verify()` 对 `ROLLED_BACK` 与 `RECOVERED` 对称执行 `moveToCompleted` + `resolveSafeMode()`（仍有未解决 incident 时保守保留） | 基线红：`tests/core/recovery-api.test.ts` 36 tests / 32 pass / 4 fail / exit 1；改后 4 组恢复测试 101/101 pass / exit 0、`typecheck` exit 0 |
+| 本轮 D17 提交 | P0-C 第三件 — 更新 `docs/contracts/bundle-format-v1.md`（修正 `:598`/`:599` 并注记 `:1216` 历史探针口径）、`docs/evidence/security-and-credentials.md` 与本台账 | `tests/conformance/*`、`typecheck`、`depcruise` 与本批文档 lint/doc-paths/doc-versions 均 0 违规（既有 v3 文档违规单列，未触碰） |
+
+**当前停点**：Phase 1–3（P0-A / P0-B / P0-C）已全部收口。**停在 Phase 4（P0-D 并发控制）前**，等待用户拍板 **Q16**（导出超时后是不释放锁等后台落定，还是标僵尸由后台释放）与开工批准。
 
 ## 8. E1 之后的两处口径更正（Chief 裁定，队长复核后采纳）
 

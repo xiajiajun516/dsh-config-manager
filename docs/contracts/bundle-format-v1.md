@@ -595,8 +595,8 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 |---|---|---|
 | `skills` / `agentPresets` / `sessions`（`FileCollectionAdapter` 子类） | `relativePath` = **homeDir 相对路径裁掉 `baseDir` 前缀**：`rel.replace(new RegExp('^' + escapeRegExp(baseDir) + '[\\/]'), '')`。注意正则只吃**一个**分隔符，且接受 `\` | `src/adapters/file-collection.ts` |
 | `agentInstructions` | `baseDir === ''` → `relativePath` = homeDir 相对路径**原样**（本实现恒为 `AGENTS.md`） | `src/adapters/agent-instructions.ts:30-35`、`src/adapters/file-collection.ts` |
-| `pluginFiles` | `relativePath` = **相对 `~/.dsh` 根的完整路径**（白名单文件如 `dsh-ssh.json`，或 `collectDir` 下的递归路径） | `src/adapters/plugin-files.ts:42-67` |
-| `self` | `relativePath` = **相对 baseDir（`dsh-config-manager`）的路径**，来自固定白名单（`sync/sync-config.json` 等），**不递归** | `src/adapters/self.ts:32-42`、`src/adapters/self.ts:59-77` |
+| `pluginFiles` | `relativePath` = **相对 `~/.dsh` 根的完整路径**（默认白名单 `pet.json`，或 `collectDir` 下的递归路径）；**命中统一敏感名黑名单 `isSensitivePluginFile`（含 `dsh-ssh.json` 等）即不读取、不进包** | `src/adapters/plugin-files.ts`、`src/core/backup-plan.ts`、`src/utils/paths.ts` |
+| `self` | `relativePath` = **相对 baseDir（`dsh-config-manager`）的路径**，来自固定 5 项白名单（`sync/sync-selection.json`、`sync/ui-prefs.json`、`sync/backup-schedule.json`、`market/market-config.json`、`exports/.backup-notes.json`），**不递归**；`sync/sync-config.json` 与 `sync/sync-autosync.json` 属 SEC-01 禁区，永不收敛入包 | `src/adapters/self.ts`（`SELF_CONFIG_FILES` / `SELF_IMPORT_BLOCKED_RELS`）、`src/core/backup-plan.ts`（`SELF_OFFLINE_FILES`） |
 | `pluginData` / `pluginAssets` | `baseDir === ''` → `relativePath` = **完整的系统主目录（`~`）相对路径**（如 `.dsh-wallpaper-engine/config.json`、`.mnemon/data/x.db`）—— 注意根是**系统主目录**而不是 `$DSH_HOME`（这两个分区是全仓唯一换根的分区，见 `core/backup.ts` 的 `fsForSection`）；区域与排除项来自 `src/core/plugin-data-registry.ts` 的来源注册表（内置来源 + 已安装插件的 `dsh.dataDirs` 自述声明） | `src/adapters/plugin-data.ts`、`src/core/plugin-data-registry.ts`、`src/core/backup.ts`、`docs/contracts/plugin-data-declaration.md` |
 | 归档条目名（全部分区统一） | `name = SECTION_FILE_PREFIXES[sectionId] + relativePath` —— **纯字符串拼接，无归一化、无 `path.join`、无去重** | `src/core/exporter.ts` |
 | CLI 离线备份路径 | 同一公式，但**先过 `isPathSafe(zipName)`**，不安全则跳过该条目并计入 `excludedCount`（写侧唯一做条目名校验的地方） | `src/core/backup-plan.ts` 的 `collectBackupEntries`（`isPathSafe` 闸） |
@@ -606,6 +606,11 @@ win32 | darwin | linux | freebsd | openbsd | aix | sunos | android | cygwin | ha
 > **`skills` 的第二种来源（issue #71 起）**：技能不一定落在 `$DSH_HOME/skills` 目录里——外壳的技能来自宿主技能服务（`@deepseek-ai/dsh-skill` 注册表，服务名 `skills`），本机实例即 `$DSH_HOME/skills` 目录**不存在**而技能来自 profile 的 bundle 插件。导出侧因此把服务里的技能**虚拟**成 `<name>/SKILL.md`，同样按 `custom/skills/<name>/SKILL.md` 落归档（`relativePath = <name>/SKILL.md`，即上面这条裁剪规则的结果）；**同名相对路径以磁盘原文优先**（服务只补磁盘没有的）。第三方 importer 不需要知道来源：ZIP 里就是普通文件条目，照 §3.3.1 B 的规则还原即可。
 >
 > **注意 `pluginFiles` 与 `self` 的 baseDir 不一致**：`pluginFiles` 的 `relativePath` 是**相对 home 根**（`baseDir = ''`），而 `self` 的 `relativePath` 是**相对 `dsh-config-manager`**（`baseDir = 'dsh-config-manager'`）。同一个「看起来像完整相对路径」的字符串在这两个分区里含义不同——这是第三方最容易搞错的一处（`src/core/backup.ts` 的 `FILE_BASES` 是权威表）。
+>
+> **SEC-01 与 `pluginFiles` 统一收集口径（P0-C / D17）**：
+>
+> 1. **`self` 分区双侧禁区（SEC-01）**：`sync/sync-config.json` 与 `sync/sync-autosync.json`（及分档案作用域 `sync-profiles/<profile>/sync-config.json`、`sync-profiles/<profile>/sync-autosync.json`）属目标机本地同步决策。GUI 导出白名单（`SELF_CONFIG_FILES`）与离线 CLI 清单（`SELF_OFFLINE_FILES`）均仅包含 5 项可迁移配置且由 `tests/core/collection-drift-guard.test.ts` 守卫集合相等；导入侧另经 `SELF_IMPORT_BLOCKED_RELS` 与 `SELF_IMPORT_BLOCKED_PATTERNS` 拒绝落地，防旧包写回。
+> 2. **`pluginFiles` 统一敏感名黑名单（Q17-A）**：GUI（`src/adapters/plugin-files.ts`）与离线 CLI（`src/core/backup-plan.ts`）共用 `isSensitivePluginFile`（`isSensitiveFileName` ∪ `isSensitiveHomeRel`，含 `dsh-ssh.json` / `.env` / `.credentials.*` / `secrets.*` / `auth.json` / `*token*` / `vault/` / 私钥与证书）。即使调用方把敏感文件显式放进白名单、放在 `plugin-config/` 下，或通过文件符号链接指向敏感目标，收集侧均**不读取、不入包**并产可见告警，默认白名单双方统一为 `pet.json` 且受同一漂移守卫约束。
 
 ##### B. 读侧如何还原 `relativePath` 与目标路径
 
@@ -1216,6 +1221,8 @@ result.ok = true   failed = 0
                                                     "dsh-config-manager/sync/sync-config.json","dsh-ssh.json",
                                                     "skills/probe/coding.md"]                           ← 6 个文件全部正确落盘
 ```
+
+> **口径注记（D17，P0-C 收口）**：上述历史探针样本录自 SEC-01 与 Q17-A 收口之前；按现行 v1 契约，其中 `dsh-config-manager/sync/sync-config.json`（受 SEC-01 导出/导入双侧禁止）与 `dsh-ssh.json`（受 Q17-A 敏感名黑名单 `isSensitivePluginFile` 禁止）**均不再进入导出包**，导入旧包时前者亦被 `SELF_IMPORT_BLOCKED_RELS` 拦截不落地。
 
 **由此修正 §7.3 的结论**：旧版「**已知分区内的未知字段一律不写回**」是**错的**。正确表述是三条：
 
