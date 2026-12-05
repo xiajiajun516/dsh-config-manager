@@ -5,8 +5,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { resolveSmartSync } from './sync-entry.ts'
-import type { MergePreviewResponse, SyncApi } from './sync-api.ts'
+import { describeSyncV2Run, resolveSmartSync, runV2SyncAndClassify } from './sync-entry.ts'
+import type { SyncV2RunSummary, SyncV2RunTone } from './sync-entry.ts'
+import type { MergePreviewResponse, SyncApi, SyncV2RunReport, SyncV2RunResponse } from './sync-api.ts'
+import type { SyncV2Result } from '../../ui/sync-v2/availability.ts'
+import type { SyncV2TaskRow } from '../../ui/sync-v2/read-models.ts'
+import type { TranslateNS } from '../client-types.ts'
 
 /** 假 api：只记录 mergePreview 的调用次数（其余成员本测试用不到）。 */
 function fakeApi(result: MergePreviewResponse | Error): { api: SyncApi; calls: () => number } {
@@ -81,4 +85,170 @@ test('sync-entry: 远端无快照（reason=remote-empty）→ fallback 但**不�
   const { api } = fakeApi(preview({ ok: false, sections: [], message: '远端无快照', reason: 'remote-empty' }))
   const out = await resolveSmartSync(deps(api, true))
   assert.deepEqual(out, { kind: 'fallback' }, '首次同步不是故障：不出现「预览失败」红字')
+})
+
+/* ------------------------------------------- 一键同步切 v2：结果归类 */
+
+/** 假 api：记录 runSyncV2 / getSyncV2Tasks 各被调用几次。 */
+function fakeRunApi(
+  run: SyncV2Result<SyncV2RunResponse> | Error,
+  tasks?: SyncV2Result<SyncV2TaskRow[]>,
+): { api: SyncApi; runCalls: () => number; taskCalls: () => number } {
+  let runs = 0
+  let taskReads = 0
+  const api = {
+    runSyncV2: async (): Promise<SyncV2Result<SyncV2RunResponse>> => {
+      runs += 1
+      if (run instanceof Error) throw run
+      return run
+    },
+    getSyncV2Tasks: async (): Promise<SyncV2Result<SyncV2TaskRow[]>> => {
+      taskReads += 1
+      if (tasks === undefined) throw new Error('tasks endpoint unreachable')
+      return tasks
+    },
+  } as unknown as SyncApi
+  return { api, runCalls: () => runs, taskCalls: () => taskReads }
+}
+
+function ranReport(overrides: Partial<SyncV2RunReport> = {}): SyncV2RunReport {
+  return { claimed: 1, succeeded: 1, failed: 0, retried: 0, stopped: 'idle', ...overrides }
+}
+
+function ranAnswer(
+  overrides: Partial<SyncV2RunResponse> = {},
+): SyncV2Result<SyncV2RunResponse> {
+  return { available: true, data: { enqueued: ['task-1'], busy: false, report: ranReport(), ...overrides } }
+}
+
+/** 只填归类用得到的两个字段（id + error.kind），其余字段本测试不关心。 */
+function taskRow(id: string, kind?: string): SyncV2TaskRow {
+  return { id, error: kind === undefined ? null : { kind, message: 'x', retryable: false } } as unknown as SyncV2TaskRow
+}
+
+const SECTIONS = ['settings'] as const
+
+test('v2 归类：sections 为空 → empty-sections，且**一个请求都不发**（不猜「全部」）', async () => {
+  const { api, runCalls, taskCalls } = fakeRunApi(ranAnswer())
+  const call = await runV2SyncAndClassify(api, [])
+  assert.deepEqual(call.summary, { kind: 'empty-sections' })
+  assert.deepEqual(call.enqueued, [])
+  assert.equal(runCalls(), 0, '空分区不得发 /run')
+  assert.equal(taskCalls(), 0)
+})
+
+test('v2 归类：501 engine-not-implemented → not-wired（明说未接线，不假装在跑）', async () => {
+  const { api, taskCalls } = fakeRunApi({ available: false, reason: 'engine-not-implemented' })
+  const call = await runV2SyncAndClassify(api, [...SECTIONS])
+  assert.deepEqual(call.summary, { kind: 'not-wired' })
+  assert.equal(taskCalls(), 0, '未接线时不必再读任务卡')
+})
+
+test('v2 归类：其它 unavailable → unavailable + 原因码原样带出', async () => {
+  const { api } = fakeRunApi({ available: false, reason: 'state-unreadable', detail: 'channel-unconfigured' })
+  assert.deepEqual(await runV2SyncAndClassify(api, [...SECTIONS]), {
+    summary: { kind: 'unavailable', reason: 'state-unreadable' },
+    enqueued: [],
+  })
+})
+
+test('v2 归类：busy → busy（正常结果，不读任务、不重试）', async () => {
+  const { api, taskCalls } = fakeRunApi(ranAnswer({ busy: true, report: null }))
+  const call = await runV2SyncAndClassify(api, [...SECTIONS])
+  assert.deepEqual(call.summary, { kind: 'busy' })
+  assert.equal(taskCalls(), 0, 'busy 表示本轮没跑，没有报告可读')
+})
+
+test('v2 归类：全成功 → succeeded + 计数（绝不把 0 说成成功）', async () => {
+  const { api } = fakeRunApi(ranAnswer({ report: ranReport({ claimed: 2, succeeded: 2 }) }), {
+    available: true,
+    data: [taskRow('task-1')],
+  })
+  assert.deepEqual((await runV2SyncAndClassify(api, [...SECTIONS])).summary, { kind: 'succeeded', succeeded: 2 })
+})
+
+test('v2 归类：verdict-conflict → rejected（整轮被拒、零写入），不当成「失败」糊过去', async () => {
+  const { api } = fakeRunApi(ranAnswer({ report: ranReport({ succeeded: 0, failed: 1 }) }), {
+    available: true,
+    data: [taskRow('task-1', 'verdict-conflict')],
+  })
+  assert.deepEqual((await runV2SyncAndClassify(api, [...SECTIONS])).summary, { kind: 'rejected', failed: 1 })
+})
+
+test('v2 归类：对象级 conflict → conflict（分区未落地，但不能说零写入）', async () => {
+  const { api } = fakeRunApi(ranAnswer({ report: ranReport({ succeeded: 0, failed: 1 }) }), {
+    available: true,
+    data: [taskRow('task-1', 'conflict')],
+  })
+  assert.deepEqual((await runV2SyncAndClassify(api, [...SECTIONS])).summary, { kind: 'conflict', failed: 1 })
+})
+
+test('v2 归类：读不到任务卡 → 降级 failed（拿不到证据就不许断言「整轮被拒」）', async () => {
+  const { api } = fakeRunApi(ranAnswer({ report: ranReport({ succeeded: 0, failed: 1 }) }))
+  assert.deepEqual((await runV2SyncAndClassify(api, [...SECTIONS])).summary, {
+    kind: 'failed',
+    succeeded: 0,
+    failed: 1,
+    retried: 0,
+  })
+})
+
+test('v2 归类：有成功又有失败 → partial；只有可重试失败 → failed 但带 retried', async () => {
+  const partial = fakeRunApi(ranAnswer({ report: ranReport({ claimed: 3, succeeded: 2, failed: 1 }) }), {
+    available: true,
+    data: [taskRow('task-1', 'network')],
+  })
+  assert.deepEqual((await runV2SyncAndClassify(partial.api, [...SECTIONS])).summary, {
+    kind: 'partial',
+    succeeded: 2,
+    failed: 1,
+    retried: 0,
+  })
+
+  const retrying = fakeRunApi(ranAnswer({ report: ranReport({ claimed: 1, succeeded: 0, failed: 0, retried: 1 }) }), {
+    available: true,
+    data: [taskRow('task-1', 'network')],
+  })
+  assert.deepEqual((await runV2SyncAndClassify(retrying.api, [...SECTIONS])).summary, {
+    kind: 'failed',
+    succeeded: 0,
+    failed: 0,
+    retried: 1,
+  })
+})
+
+test('v2 归类：claim 0（队列里没任务）→ idle，不与成功混为一谈', async () => {
+  const { api } = fakeRunApi(ranAnswer({ report: ranReport({ claimed: 0, succeeded: 0 }) }), {
+    available: true,
+    data: [],
+  })
+  assert.deepEqual((await runV2SyncAndClassify(api, [...SECTIONS])).summary, { kind: 'idle' })
+})
+
+test('v2 归类：/run 抛传输错 → 直接向上抛（由调用方说「宿主没回话」）', async () => {
+  const { api } = fakeRunApi(new Error('socket hang up'))
+  await assert.rejects(() => runV2SyncAndClassify(api, [...SECTIONS]), /socket hang up/)
+})
+
+test('describeSyncV2Run：每种结论 → 各自文案键，且只有 succeeded 是绿', () => {
+  const t = ((key: string) => key) as unknown as TranslateNS<'config-manager-sync'>
+  const cases: Array<[SyncV2RunSummary, SyncV2RunTone, string]> = [
+    [{ kind: 'empty-sections' }, 'error', 'mode.atLeastOne'],
+    [{ kind: 'not-wired' }, 'error', 'toast.syncV2NotWired'],
+    [{ kind: 'unavailable', reason: 'state-unreadable' }, 'error', 'toast.syncV2Unavailable'],
+    [{ kind: 'busy' }, 'info', 'toast.syncV2Busy'],
+    [{ kind: 'idle' }, 'info', 'toast.syncV2Idle'],
+    [{ kind: 'rejected', failed: 1 }, 'error', 'toast.syncV2Rejected'],
+    [{ kind: 'conflict', failed: 1 }, 'error', 'toast.syncV2Conflict'],
+    [{ kind: 'failed', succeeded: 0, failed: 1, retried: 0 }, 'error', 'toast.syncV2Failed'],
+    [{ kind: 'partial', succeeded: 1, failed: 1, retried: 0 }, 'error', 'toast.syncV2Partial'],
+    [{ kind: 'succeeded', succeeded: 2 }, 'ok', 'toast.syncV2Succeeded'],
+  ]
+  for (const [summary, tone, key] of cases) {
+    const notice = describeSyncV2Run(summary, t)
+    assert.equal(notice.tone, tone, summary.kind + ' 的语气')
+    assert.equal(notice.text, key, summary.kind + ' 的文案键')
+  }
+  const greens = cases.filter(([summary]) => describeSyncV2Run(summary, t).tone === 'ok')
+  assert.deepEqual(greens.map(([summary]) => summary.kind), ['succeeded'], '只有全成功可以显示成绿色')
 })

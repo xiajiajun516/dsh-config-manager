@@ -7,7 +7,9 @@
  * 是最需要单测的地方，而组件层在本仓库没有测试框架（见 AGENTS.md）。
  */
 import { decideSyncEntry, hasMergeBaseline } from './merge-view.ts'
-import type { MergePreviewResponse, SyncApi, SyncPushPayload } from './sync-api.ts'
+import type { MergePreviewResponse, SyncApi, SyncPushPayload, SyncV2RunResponse } from './sync-api.ts'
+import type { TranslateNS } from '../client-types.ts'
+import type { SectionId } from '../../schema/types.ts'
 
 export interface SmartSyncDeps {
   api: SyncApi
@@ -52,5 +54,178 @@ export async function resolveSmartSync(deps: SmartSyncDeps): Promise<SmartSyncOu
     return { kind: 'fallback', ...(preview.message !== undefined ? { error: preview.message } : {}) }
   } catch (err) {
     return { kind: 'fallback', error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/* ------------------------------------------ 一键同步：v2 任务执行 + 结果归类 */
+
+/**
+ * 一次 v2 一键同步的**诚实结论**。UI 只按 `kind` 选文案，不自己解释计数。
+ *
+ * 为什么要分成这么多种而不是「成功 / 失败」两档：
+ * - `rejected`（安全门整轮拒绝）与 `conflict`（对象级条件写冲突）对用户是两件事 ——
+ *   前者**一个字节都没写**，后者**已经写进去的对象不会回滚**。混成「同步失败」就是在撒谎。
+ * - `busy` 是正常结果（同一时刻只许一轮），不是错误，不能报红。
+ * - `idle`（队列里没有可跑的任务）与 `succeeded` 也不同：一个没干活，一个干完了。
+ */
+export type SyncV2RunSummary =
+  | { kind: 'empty-sections' }
+  | { kind: 'not-wired' }
+  | { kind: 'unavailable'; reason: string }
+  | { kind: 'busy' }
+  | { kind: 'idle' }
+  | { kind: 'rejected'; failed: number }
+  | { kind: 'conflict'; failed: number }
+  | { kind: 'failed'; succeeded: number; failed: number; retried: number }
+  | { kind: 'partial'; succeeded: number; failed: number; retried: number }
+  | { kind: 'succeeded'; succeeded: number }
+
+/** 归类的输入：数据面答案 + 本轮入队任务的 `error.kind`（拿不到就不给，绝不用猜的补）。 */
+export interface SyncV2RunSignal {
+  readonly available: boolean
+  readonly reason?: string
+  readonly data?: SyncV2RunResponse | null
+  readonly taskErrorKinds?: readonly string[]
+}
+
+/** 安全门整轮拒绝时 runner 记的 `kind`（`verdictFailure` 在 outcomes 为空时的产物）。 */
+const VERDICT_CONFLICT = 'verdict-conflict'
+
+/**
+ * 数据面答案 → 诚实结论。**纯函数**（无 IO、无 t），所以每条分支都能单测。
+ *
+ * 判定顺序是刻意的：先「说不出」再「没跑」，再看失败（冲突优先），最后才算成功 ——
+ * 任何一步都不允许把「可能有失败」的轮次说成成功。
+ */
+export function summarizeSyncV2Run(signal: SyncV2RunSignal): SyncV2RunSummary {
+  if (!signal.available) {
+    return signal.reason === 'engine-not-implemented'
+      ? { kind: 'not-wired' }
+      : { kind: 'unavailable', reason: signal.reason ?? 'unknown' }
+  }
+  const data = signal.data ?? null
+  if (data === null) return { kind: 'unavailable', reason: 'no-data' }
+  if (data.busy) return { kind: 'busy' }
+  const report = data.report
+  if (report === null) return { kind: 'unavailable', reason: 'no-report' }
+
+  const kinds = signal.taskErrorKinds ?? []
+  // 整轮拒绝：安全门在**执行任何单元之前**就返回，故「未写入任何内容」是可证的。
+  if (kinds.some((kind) => kind === VERDICT_CONFLICT)) return { kind: 'rejected', failed: report.failed }
+
+  if (report.failed > 0 || report.retried > 0) {
+    // 对象级冲突：分区没被记为已落地，但失败之前写成功的对象留在远端/本机 —— 不能说「零写入」。
+    if (kinds.some((kind) => kind.includes('conflict'))) return { kind: 'conflict', failed: report.failed }
+    if (report.succeeded > 0) {
+      return { kind: 'partial', succeeded: report.succeeded, failed: report.failed, retried: report.retried }
+    }
+    return { kind: 'failed', succeeded: report.succeeded, failed: report.failed, retried: report.retried }
+  }
+  if (report.succeeded > 0) return { kind: 'succeeded', succeeded: report.succeeded }
+  return { kind: 'idle' }
+}
+
+/** 一次执行的归类结果（`enqueued` 供任务卡定位与诊断）。 */
+export interface SyncV2RunCall {
+  readonly summary: SyncV2RunSummary
+  readonly enqueued: readonly string[]
+}
+
+/**
+ * 读本轮任务的 `error.kind`（只读、失败即放弃）。
+ *
+ * 为什么必须读：`RunPendingReport` 只有计数、没有 `verdict`，「整轮拒绝」与「对象级冲突」
+ * 都表现为 `failed += 1`。**读不到就不给**（返回 undefined）→ 归类退化成 `failed`，
+ * 绝不凭空断言「未写入」。
+ */
+async function errorKindsOf(api: SyncApi, ids: readonly string[]): Promise<readonly string[] | undefined> {
+  if (ids.length === 0) return []
+  const wanted = new Set(ids)
+  try {
+    const answer = await api.getSyncV2Tasks()
+    if (!answer.available) return undefined
+    return answer.data
+      .filter((row) => wanted.has(row.id))
+      .map((row) => row.error?.kind)
+      .filter((kind): kind is string => typeof kind === 'string')
+  } catch {
+    // 传输失败只影响「能否分辨冲突」，不影响「跑没跑成」—— 不抛，交给归类降档。
+    return undefined
+  }
+}
+
+/**
+ * 跑一轮 v2 同步并归类。
+ *
+ * `sections` 为空时**不发任何请求**：空集合不是「全部」，猜了就是替用户决定动哪些分区。
+ */
+export async function runV2SyncAndClassify(
+  api: SyncApi,
+  sections: readonly SectionId[],
+): Promise<SyncV2RunCall> {
+  if (sections.length === 0) return { summary: { kind: 'empty-sections' }, enqueued: [] }
+
+  const answer = await api.runSyncV2(sections)
+  if (!answer.available) {
+    return { summary: summarizeSyncV2Run({ available: false, reason: answer.reason }), enqueued: [] }
+  }
+
+  const data = answer.data
+  const enqueued = data.enqueued
+  const taskErrorKinds = data.busy || data.report === null ? undefined : await errorKindsOf(api, enqueued)
+  return {
+    summary: summarizeSyncV2Run({
+      available: true,
+      data,
+      ...(taskErrorKinds === undefined ? {} : { taskErrorKinds }),
+    }),
+    enqueued,
+  }
+}
+
+/** toast 的语气：`ok` 绿 / `info` 中性 / `error` 红。 */
+export type SyncV2RunTone = 'ok' | 'info' | 'error'
+
+/** 结论 → 要显示的那句话 + 语气。纯映射（`t` 由调用方注入），文案全在字典里。 */
+export function describeSyncV2Run(
+  summary: SyncV2RunSummary,
+  t: TranslateNS<'config-manager-sync'>,
+): { tone: SyncV2RunTone; text: string } {
+  switch (summary.kind) {
+    case 'empty-sections':
+      return { tone: 'error', text: t('mode.atLeastOne') }
+    case 'not-wired':
+      return { tone: 'error', text: t('toast.syncV2NotWired') }
+    case 'unavailable':
+      // 原因码是 ASCII 机器碎片：附在后面让用户/日志能对上，人话仍由字典给。
+      return { tone: 'error', text: t('toast.syncV2Unavailable', { reason: summary.reason }) }
+    case 'busy':
+      return { tone: 'info', text: t('toast.syncV2Busy') }
+    case 'idle':
+      return { tone: 'info', text: t('toast.syncV2Idle') }
+    case 'rejected':
+      return { tone: 'error', text: t('toast.syncV2Rejected') }
+    case 'conflict':
+      return { tone: 'error', text: t('toast.syncV2Conflict') }
+    case 'failed':
+      return {
+        tone: 'error',
+        text: t('toast.syncV2Failed', {
+          succeeded: String(summary.succeeded),
+          failed: String(summary.failed),
+          retried: String(summary.retried),
+        }),
+      }
+    case 'partial':
+      return {
+        tone: 'error',
+        text: t('toast.syncV2Partial', {
+          succeeded: String(summary.succeeded),
+          failed: String(summary.failed),
+          retried: String(summary.retried),
+        }),
+      }
+    case 'succeeded':
+      return { tone: 'ok', text: t('toast.syncV2Succeeded', { succeeded: String(summary.succeeded) }) }
   }
 }

@@ -996,9 +996,34 @@ function syncV2Answer<R>(answer: JsonAnswer<unknown>, t: UiT): SyncV2Result<R> {
   throw new ConfigManagerApiError(t('error.httpInvalidJson', { status: String(answer.status) }), answer.status);
 }
 
+/**
+ * `POST /sync/v2/run` 回的执行报告（v2 任务队列的一轮消费）。
+ *
+ * 只声明界面要用来判断「这一轮到底怎么了」的五个计数/终态，不把引擎内部结构搬进客户端：
+ * `failed` 与 `retried` 的区别是「落终态」还是「排队等退避」，用户看到的处置完全不同。
+ */
+export interface SyncV2RunReport {
+  readonly claimed: number
+  readonly succeeded: number
+  readonly failed: number
+  readonly retried: number
+  readonly stopped: 'idle' | 'limit' | 'aborted'
+}
+
+/**
+ * `POST /sync/v2/run` 的应答数据。
+ *
+ * `busy` 是**正常结果**（同一时刻只许一轮），不是错误码：调用方据此说「已有一轮在跑」，
+ * 而不是重试。`report` 在 `busy` / 仅入队时为 null —— 没有报告就是没有报告，不补零。
+ */
+export interface SyncV2RunResponse {
+  readonly enqueued: readonly string[]
+  readonly busy: boolean
+  readonly report: SyncV2RunReport | null
+}
+
 /** 远程同步浏览器半数据入口（备份与迁移页第 4 个 tab 的注入业务面） */
-export class SyncApi {
-  readonly t: UiT
+export class SyncApi {  readonly t: UiT
   constructor(t: UiT) {
     this.t = t
   }
@@ -1066,6 +1091,23 @@ export class SyncApi {
   ): Promise<SyncV2Result<{ id: string; action: SyncV2TaskAction }>> {
     return syncV2Answer<{ id: string; action: SyncV2TaskAction }>(
       await postJsonAnswer<unknown>(SYNC_V2_API.tasks, { action, id }, this.t, SYNC_OPTS),
+      this.t,
+    );
+  }
+
+  /**
+   * Sync 2.0：**跑一轮同步**（一键同步的 v2 执行路径）。
+   *
+   * 与只读端点同一口径：`available:false` 是正常答案（501 `engine-not-implemented` = 宿主没接运行入口，
+   * 503 = 未配置通道 / 参数被拒），原因码原样交回调用方说人话；只有网络失败、超时、
+   * 应答连 `available` 都不是才抛。
+   *
+   * **`sections` 为空不发请求**：由调用方（`runV2SyncAndClassify`）先拦，宿主侧也会 400 ——
+   * 两侧都不猜「全部」，因为猜了就是替用户决定动哪些分区。
+   */
+  async runSyncV2(sections: readonly SectionId[]): Promise<SyncV2Result<SyncV2RunResponse>> {
+    return syncV2Answer<SyncV2RunResponse>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.run, { action: 'run', sections }, this.t, SYNC_OPTS),
       this.t,
     );
   }

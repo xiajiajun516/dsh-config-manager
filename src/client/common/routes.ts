@@ -169,6 +169,8 @@ export const SYNC_V2_API = {
   tasks: `${API_BASE}/sync/v2/tasks`,
   dashboard: `${API_BASE}/sync/v2/dashboard`,
   devices: `${API_BASE}/sync/v2/devices`,
+  /** 入队 + 消费一轮（`POST { action:'run', sections }`）：一键同步的 v2 执行路径。 */
+  run: `${API_BASE}/sync/v2/run`,
 } as const;
 
 /** 配置市场路由族（内置单市场：浏览 / 下载；无 add/remove）。 */

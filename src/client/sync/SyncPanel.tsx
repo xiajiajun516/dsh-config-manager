@@ -58,7 +58,7 @@ import type {
   AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, SyncApi,
   SyncPushPayload, SyncPushPreviewView, SyncStartResponse, SyncStatusResponse,
 } from './sync-api.ts'
-import { resolveSmartSync } from './sync-entry.ts'
+import { describeSyncV2Run, runV2SyncAndClassify } from './sync-entry.ts'
 import { skipReasonKey } from './history-model.ts'
 import { consumeMergeDecision } from './merge-request.ts'
 import { reportPreviewFailure } from './preview-failure.ts'
@@ -343,6 +343,8 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   const [clearTarget, setClearTarget] = useState<SyncChannel | null>(null)
   /** 一键同步阶段（null = 空闲）：'preview' 拉远端快照预览、'sync' 差异确认/导入；只驱动文案 */
   const [syncPhase, setSyncPhase] = useState<'preview' | 'sync' | null>(null)
+  /** v2 任务卡的刷新信号：主按钮跑完一轮后 +1，让 Sync 2.0 区块重取任务（不新增轮询）。 */
+  const [v2Refresh, setV2Refresh] = useState(0)
   /** issue 140：确认弹窗里的「强制推送」（内容没变也新建快照）。只影响这一次推送，不持久化。 */
   const [forcePush, setForcePush] = useState(false)
   /**
@@ -1102,24 +1104,40 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
     }
   }
 
-  /** 一键同步的实际分派（busy/阶段标志由 runSyncSmart 统一持有）。 */
+  /**
+   * 一键同步的实际分派（busy/阶段标志由 runSyncSmart 统一持有）。
+   *
+   * 2026-12-05 起主按钮走 **v2 任务**（用户明确要求）：一次 `POST /sync/v2/run` 把该通道
+   * 已选分区排成任务并跑一轮。v1 的「预览 → 逐项裁决 → 合并」不再参与主按钮；
+   * 差异确认与 `runSync()` 仍留给其它入口，**没有删除**。
+   *
+   * 代价（必须让用户看见）：v2 没有逐项勾选这一步，遇到冲突是**整轮拒绝**或**整分区不落地**。
+   * 所以每种回执各自说人话（未接线 / 已有一轮在跑 / 被拒 / 部分落地），绝不套用「同步成功」。
+   */
   const dispatchSmartSync = async (channel: SyncChannel): Promise<void> => {
     switchChannel(channel)
-    // 与 runSync() 同处置：先清在途的差异确认会话（否则它持有的临时 ZIP 一直留在宿主 syncSessions 里，
-    // 走合并路径时更是没有出口；清掉后 fallback 分支的 runSync() 不会重复 cancel）。
+    // 先清在途的差异确认会话（否则它持有的临时 ZIP 一直留在宿主 syncSessions 里）。
+    // 主按钮已不走合并路径，这里仍清一次：用户可能刚点过「从远端合并到本机」。
     const staleConfirm = stateRef.current.confirmSession
     if (staleConfirm !== null) { try { await api.cancel(staleConfirm.syncSessionId) } catch { /* 尽力清理 */ } patch({ confirmSession: null, confirmDecisions: null }) }
-    const smart = await resolveSmartSync({
-      api,
-      hasBaseline: stateRef.current.statusInfo?.hasBaseline,
-      channelPayload: () => buildSyncChannelBody({ ...formOf(stateRef.current), channel }),
-      decryptPassword: stateRef.current.byChannel[channel].decryptPassword,
-    })
-    if (smart.kind === 'merge') { setSyncPhase('sync'); await runSync(); return }
-    if (smart.kind === 'upToDate') { toast.ok(t('syncflow.upToDate')); return }
-    if (smart.error !== undefined) toast.error(t('merge.toast.previewFailed') + t('common.labelSeparator') + redact(smart.error))
+
+    // 不猜「全部」：没勾分区就停在这里，一个请求都不发（宿主侧对这一条同样回 400）。
+    const sections = channelStateOf(channel).syncSections
+    if (sections.length === 0) { toast.error(t('mode.atLeastOne')); return }
+
     setSyncPhase('sync')
-    await runSync()
+    try {
+      const call = await runV2SyncAndClassify(api, sections)
+      const notice = describeSyncV2Run(call.summary, t)
+      if (notice.tone === 'ok') toast.ok(notice.text)
+      else if (notice.tone === 'info') toast.info(notice.text)
+      else toast.error(notice.text)
+      // v1 状态与 v2 任务卡都刷：用户在任一处看不到「刚发生了什么」，就等于没发生。
+      await loadStatus()
+      setV2Refresh((tick) => tick + 1)
+    } catch (err) {
+      toast.error(t('toast.syncV2Unavailable', { reason: redact(err instanceof Error ? err.message : String(err)) }))
+    }
   }
 
   /* ------------------------------------------------ 通道子 tab 切换 */
@@ -1526,7 +1544,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
           {/* Sync 2.0（实验）：任务进度 / 概览 / 设备三块。缺省收起 —— 今天 6/10 条 v2 端点回
               「读不出」（缺数据源），摊开会是一屏读不出；展开才取数、手动刷新，无轮询。
               页落位不变：仍是 sync 页内的一个区块，不新增页面（DESIGN.md 四页约束）。 */}
-          <SyncV2Section api={api} t={t} />
+          <SyncV2Section api={api} t={t} refreshSignal={v2Refresh} />
     </div>
   )
 }

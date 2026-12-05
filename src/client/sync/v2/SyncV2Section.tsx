@@ -41,6 +41,13 @@ export interface SyncV2SectionProps {
   /** 同步族的类型化 api（`SyncApi` 实例，由 `SyncPanel` 传入；本组件不 new、不 fetch）。 */
   api: SyncApi
   t: TranslateNS<'config-manager-sync'>
+  /**
+   * 外部刷新信号：主按钮跑完一轮 v2 任务后 +1（缺省 0 = 从不触发）。
+   *
+   * 只在**已经取过一次数**时生效 —— 没展开过的区块没有旧数据要更正，留给首次展开即可
+   * （「缺省收起、零请求」这条不因它松动）。
+   */
+  refreshSignal?: number
 }
 
 /** 折叠体 id（与头部按钮的 aria-controls 配对；`Collapse` 的 id 恒有值）。 */
@@ -66,7 +73,7 @@ function settle<R>(settled: PromiseSettledResult<SyncV2Result<R>>): SyncV2Result
 }
 
 /** Sync 2.0 实验区块：折叠容器 + 取数 + 写动作的装配。 */
-export function SyncV2Section({ api, t }: SyncV2SectionProps) {
+export function SyncV2Section({ api, t, refreshSignal = 0 }: SyncV2SectionProps) {
   /** 折叠态：缺省收起（页面打开时零请求）。 */
   const [open, setOpen] = useState(false)
   /** 是否已经取过一次（收起后仍保留答案，不重新请求）。 */
@@ -133,8 +140,14 @@ export function SyncV2Section({ api, t }: SyncV2SectionProps) {
     // loadAll 每次渲染都是新函数标识，但它只依赖稳定的 api 与 setState，故不进依赖表。
   }, [open, loaded])
 
-  const toggle = (): void => { setOpen((prev) => !prev) }
+  /* 外部要求刷新（主按钮刚跑完一轮 v2 任务）：已取过数就只刷任务卡；没展开过留给首次展开。 */
+  useEffect(() => {
+    if (refreshSignal === 0 || !loaded) return
+    void refreshTasks()
+    // refreshTasks 每次渲染都是新函数标识，但它只依赖稳定的 api 与 setState，故不进依赖表。
+  }, [refreshSignal])
 
+  const toggle = (): void => { setOpen((prev) => !prev) }
   /** 点按钮：先摆确认框（此刻不发请求）。 */
   const askAction = (action: SyncV2TaskAction, taskId: string): void => {
     setActionError(null)
