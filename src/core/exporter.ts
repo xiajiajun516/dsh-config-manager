@@ -25,6 +25,7 @@ import {
   type BundleMemoryBudget,
 } from './bundle-memory.ts';
 import { formatDateOnly } from '../utils/time.ts';
+import { assertNotAborted, isIoControlError, withIoTimeout } from '../utils/io-control.ts';
 import { msgOf } from './messages.ts';
 import { sanitizeSectionData } from './section-sanitize.ts';
 // #164：文件类分区的文本级脱敏与扫描复用 security/secret-scanner 的**同一套判定**，
@@ -508,6 +509,7 @@ export class Exporter {
     const diagnostics: ReportDiagnostic[] = [];
     for (const adapter of this.adapters) {
       if (!selected.includes(adapter.id)) continue;
+      assertNotAborted(options.signal, `export:${adapter.id}`);
       sectionIndex += 1;
       try {
         this.onSection?.({ section: adapter.id, index: sectionIndex, total: selected.length });
@@ -532,9 +534,14 @@ export class Exporter {
       };
       let section: ExportSection;
       try {
-        section = await adapter.export(this.ctx, adapterOptions);
+        section = await withIoTimeout(
+          adapter.export(this.ctx, adapterOptions),
+          options.ioTimeoutMs,
+          `export:${adapter.id}`,
+          options.signal,
+        );
       } catch (err) {
-        if (err instanceof BundleMemoryBudgetError) throw err;
+        if (err instanceof BundleMemoryBudgetError || isIoControlError(err)) throw err;
         // 单个分区失败不拖垮整体（§34.17）；如实告警并跳过
         warnings.push(this.msg('export.sectionFailed', { adapter: adapter.id, reason: err instanceof Error ? err.message : String(err) }));
         excluded.push(adapter.id);

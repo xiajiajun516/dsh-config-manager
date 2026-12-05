@@ -17,6 +17,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Dirent } from 'node:fs';
 import { isSameOrChild } from './paths.ts';
+import { assertNotAborted, withIoTimeout } from './io-control.ts';
 
 /** 遍历中跳过的链接（备份必须能说明「哪些内容没进来」） */
 export interface SkippedLink {
@@ -90,6 +91,14 @@ export interface RecursiveListing {
   followedFileLinks?: FollowedFileLink[];
 }
 
+/** 递归目录遍历可选中断与断点续扫参数（P2-7 / F4-12；缺省保持原有全量行为） */
+export interface ListRecursiveOptions {
+  readonly signal?: AbortSignal;
+  readonly ioTimeoutMs?: number;
+  /** 上次中断前最后处理到的 home 相对路径：仅包含严格大于该游标的新条目 */
+  readonly resumeAfterRel?: string;
+}
+
 /** 深度上限：防御病态目录树 / realpath 去重失效时的栈爆炸 */
 const MAX_DEPTH = 64;
 
@@ -142,7 +151,13 @@ async function countFilesBounded(dir: string, budget: { left: number }): Promise
  * @param baseDir 绝对路径；不在 homeDir 内则返回空清单（与既有语义一致）
  * @param homeDir 绝对路径；产出相对它，跟随边界也是它
  */
-export async function listRecursiveFollowingLinks(baseDir: string, homeDir: string): Promise<RecursiveListing> {
+export async function listRecursiveFollowingLinks(
+  baseDir: string,
+  homeDir: string,
+  options: ListRecursiveOptions = {},
+): Promise<RecursiveListing> {
+  const { signal, ioTimeoutMs, resumeAfterRel } = options;
+  assertNotAborted(signal, 'recursive-walk', { paths: [], lastPath: resumeAfterRel });
   const base = path.resolve(baseDir);
   const home = path.resolve(homeDir);
   // 边界判定专用基准：realpath 展开 Windows 8.3 短名（`C:\Users\IUUUUU~1\…` → `C:\Users\iuuuuuuuu\…`）
@@ -163,9 +178,26 @@ export async function listRecursiveFollowingLinks(baseDir: string, homeDir: stri
 
   const rel = (abs: string): string => normalizeSlashes(path.relative(home, abs));
 
+  let lastPath = resumeAfterRel;
+  const checkAbort = (): void => {
+    if (signal?.aborted === true) {
+      assertNotAborted(signal, 'recursive-walk', { paths: [...paths].sort(), lastPath });
+    }
+  };
+  const shouldSkipByCursor = (entryRel: string, isDir: boolean): boolean => {
+    if (resumeAfterRel === undefined || resumeAfterRel === '') return false;
+    if (isDir) {
+      // 若游标落在此目录内部（resumeAfterRel.startsWith(entryRel + '/')），必须继续进入
+      if (resumeAfterRel === entryRel || resumeAfterRel.startsWith(entryRel + '/')) return false;
+      return entryRel < resumeAfterRel;
+    }
+    return entryRel <= resumeAfterRel;
+  };
+
   /** @returns 是否真的进入了该目录（false = 被边界/去重/IO 挡下） */
   const walk = async (dir: string, depth: number, viaLink: string | null): Promise<boolean> => {
-    const real = await realpathSafe(dir);
+    checkAbort();
+    const real = await withIoTimeout(realpathSafe(dir), ioTimeoutMs, `realpath:${rel(dir)}`, signal);
     if (!isSameOrChild(real ?? path.resolve(dir), homeReal)) return false;
     if (depth > MAX_DEPTH) {
       // 深度上限必须**可见**（cli-F2）：此前只对链接记 too-deep —— **普通目录**超深时整块内容
@@ -183,8 +215,15 @@ export async function listRecursiveFollowingLinks(baseDir: string, homeDir: stri
     let entries: Dirent[];
     try {
       // 排序：让「链接 vs 真实目录」的遍历顺序与去重结果可复现（readdir 顺序依 FS 而异）
-      entries = (await fs.readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
+      const listed = await withIoTimeout(
+        fs.readdir(dir, { withFileTypes: true }),
+        ioTimeoutMs,
+        `readdir:${rel(dir)}`,
+        signal,
+      );
+      entries = listed.sort((a, b) => a.name.localeCompare(b.name));
     } catch (err) {
+      if (err instanceof Error && (err.name === 'IoTimeoutError' || err.name === 'IoAbortedError')) throw err;
       // 目录不可读（ACL / 竞态删除）：不中断整次遍历，但**必须留痕** ——
       // 静默吞掉同样会造成「备份成功但内容缺失」（issue #37 的同类症状）。
       // 根目录不存在（ENOENT）例外：调用方语义是「目录不存在视为空」，不告警。
@@ -193,6 +232,7 @@ export async function listRecursiveFollowingLinks(baseDir: string, homeDir: stri
       return false;
     }
     for (const entry of entries) {
+      checkAbort();
       const abs = path.join(dir, entry.name);
       const entryRel = rel(abs);
       // issue #76：运行时依赖目录**整棵跳过**（任意深度）。内容不进备份，但必须留痕（见 SkippedDepDir）。
@@ -208,31 +248,38 @@ export async function listRecursiveFollowingLinks(baseDir: string, homeDir: stri
         continue;
       }
       if (entry.isDirectory()) {
+        if (shouldSkipByCursor(entryRel, true)) continue;
         await walk(abs, depth + 1, null);
       } else if (entry.isFile()) {
+        if (shouldSkipByCursor(entryRel, false)) continue;
         paths.push(entryRel);
+        lastPath = entryRel;
       } else if (entry.isSymbolicLink()) {
         // 目录 junction / 符号链接：跟随（issue #37 的核心修复）。
         // 注意：Dirent 对链接一律 isDirectory()===false，必须显式 stat 目标才知道类型。
         let st;
         try {
-          st = await fs.stat(abs); // 跟随链接
-        } catch {
+          st = await withIoTimeout(fs.stat(abs), ioTimeoutMs, `stat:${entryRel}`, signal); // 跟随链接
+        } catch (err) {
+          if (err instanceof Error && (err.name === 'IoTimeoutError' || err.name === 'IoAbortedError')) throw err;
           skippedLinks.push({ path: entryRel, reason: 'broken' });
           continue;
         }
         // 链接目标必须落在 homeDir 内——**文件链接同样如此**。
         // 只对目录链接做这个检查会漏掉「skills/link.md → ~/外部文件」：
         // 内容会被读进备份（T2-P3 实测就是这种文件链接，属真实越界读取）。
-        const target = await realpathSafe(abs);
+        const target = await withIoTimeout(realpathSafe(abs), ioTimeoutMs, `realpath:${entryRel}`, signal);
         if (target === null || !isSameOrChild(target, homeReal)) {
           skippedLinks.push({ path: entryRel, reason: 'outside-home' });
           continue;
         }
         if (st.isDirectory()) {
+          if (shouldSkipByCursor(entryRel, true)) continue;
           if (await walk(abs, depth + 1, entryRel)) followedLinks += 1;
         } else if (st.isFile()) {
+          if (shouldSkipByCursor(entryRel, false)) continue;
           paths.push(entryRel);
+          lastPath = entryRel;
           followedLinks += 1;
           // 如实记录「链接名 → 目标」：内容由目标决定，但名字是链接名，只按名字判敏感会整条漏。
           // 敏感判定不在这里做（判据在 core，utils 不得反向依赖），见 RecursiveListing.followedFileLinks。

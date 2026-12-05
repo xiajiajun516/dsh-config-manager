@@ -43,6 +43,7 @@ import { exportImportBusyMessage, tryAcquireExportLock } from './export-import-l
 import { isPathInside } from '../utils/paths.ts';
 import { createTargetSafetyChecker } from '../utils/target-safety.ts';
 import { atomicCopyFile, atomicWriteFile } from '../utils/atomic-write.ts';
+import { assertNotAborted, isIoControlError, withIoTimeout } from '../utils/io-control.ts';
 import type { SectionId } from '../schema/types.ts';
 import type { HostContext, Snapshot, SnapshotEntry, SnapshotStatus } from './types.ts';
 
@@ -188,6 +189,9 @@ export interface RestoreOptions {
    * 那会把已完成动作的 beforeFp 覆盖成「执行后内容」，崩溃证据全丢。
    */
   resume?: RestoreResumeHint;
+  /** P2-7 / F4-11：可选取消信号与单个恢复动作 I/O 超时 ms（缺省不生效） */
+  signal?: AbortSignal;
+  ioTimeoutMs?: number;
 }
 
 /**
@@ -1212,143 +1216,150 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
   // 命中 ⇒ 该动作按失败处理（WAL 记 attention，绝不记 done），一个字节都不写。
   const execTargetSafety = createTargetSafetyChecker(homeDir);
   let actionIndex = 0;
-  for (const action of plan.actions) {
-    actionIndex += 1;
-    opts.onAction?.({ index: actionIndex, total, detail: action.description });
-    if (resume !== undefined && resume.skipStepIds.has(restoreActionStepId(action, walAbsOf(action)))) {
-      // 已证明上次就写成了这个动作的终态 —— 重做只会再覆盖一次（对删除类还会误删用户新放回的文件）。
-      report.skipped.push(msg('restore.resumedSkip', { description: action.description }));
-      continue;
-    }
-    const walHandle = walByAction.get(action);
-    let settleStatus: RestoreWalSettleStatus = 'done';
-    let settleMessage: string | null = null;
-    // 在 try 之外声明：catch 里的区域回退要按它取区域键（try 内 const 在 catch 里不可见）。
-    const stagedInfo = staged?.byAction.get(action);
-    try {
-      // P1-6 执行期复查：就在写之前判（onAction 回调之后 ⇒ 覆盖「计划已出、尚未写」的整个窗口）。
-      // 不安全 ⇒ 抛进下面的 catch：进 report.failed + WAL 记 attention，绝不冒充成功。
-      if (action.target !== undefined && WRITE_TARGET_KINDS.has(action.kind)) {
-        const unsafeAtExec = execTargetSafety(homeAbs(homeDir, action.target, msg));
-        if (unsafeAtExec !== null) {
-          throw new Error(msg('restore.targetUnsafeAtExec', { path: action.target, code: unsafeAtExec }));
-        }
-      }
-      // P1-4：该动作所属区域 staging 失败 ⇒ 一个字节都不写（不是逐项重试）。
-      if (stagedInfo?.failed === true) {
-        throw new Error(msg('restore.stageFailed', { path: action.target ?? action.description }));
-      }
-      switch (action.kind) {
-        case 'hostFileRestore':
-        case 'fileRestore': {
-          // 流式拷贝（t46）：源 → 目标经 copyFile，**不经内存中转**（大 blob 会与快照载荷叠加成双份驻留）。
-          // 源：staged 模式是已复核的 staging 副本；非 staged 模式是快照 blob（旧行为逐字不变）。
-          // `symlink:'reject'` 只挡目标自身是链接那一半；中间目录与「计划后替换」由 P1-6 的执行期复查负责。
-          await commitRestoreFile(action, stagedInfo);
-          break;
-        }
-        case 'hostFileRemove':
-        case 'fileRemove': {
-          await commitRemoveTarget(action, stagedInfo);
-          break;
-        }
-        case 'pluginRemove': {
-          const result = await uninstaller(action.pluginName!, profileDir, profile);
-          if (result.ok) {
-            report.removedPlugins.push(action.pluginName!);
-          } else {
-            const reason = result.message ?? msg('restore.pluginRemoveFailed');
-            report.failed.push({ item: `plugin:${action.pluginName}`, reason });
-            // 外部副作用没做成 → 记 attention（绝不记 done：reconcile 对 external step 本就保守）
-            settleStatus = 'attention';
-            settleMessage = reason;
-          }
-          break;
-        }
-        case 'pluginInstall': {
-          const target = action.pluginTarget ?? action.pluginName!;
-          const result = await installer(action.pluginName!, target, profileDir, profile);
-          if (result.ok) {
-            report.installedPlugins.push(target);
-          } else {
-            const reason = result.message ?? msg('restore.pluginInstallFailed');
-            report.failed.push({ item: `plugin:${action.pluginName}`, reason });
-            // 同卸载分支：外部副作用没做成 → attention（绝不记 done）
-            settleStatus = 'attention';
-            settleMessage = reason;
-          }
-          break;
-        }
-        case 'credentialHint':
-          report.manualHints.push(action.manualHint ?? action.description);
-          break;
-        case 'skip':
-          report.skipped.push(action.description);
-          break;
-        default:
-          report.skipped.push(msg('restore.unknownAction', { kind: String(action.kind), description: action.description }));
-      }
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      report.failed.push({ item: action.target ?? action.pluginName ?? action.description, reason });
-      settleStatus = 'attention';
-      settleMessage = reason;
-      // P1-4：staged 模式下该动作失败 ⇒ **整个区域**整体回退（已写成的按账本还原，新建的删掉），
-      // 不留「同一区域里一半新一半旧」的混合态；其余区域继续执行。
-      if (staged !== null && stagedInfo !== undefined) {
-        const rolledBack = await rollbackStagedArea(areaLedger, stagedInfo.area);
-        if (rolledBack.length > 0) {
-          // 回退过的目标不能再算「已还原」—— 报告要说真话（否则用户以为区域内文件都回去了）。
-          const gone = new Set(rolledBack.map((abs) => path.resolve(abs)));
-          report.restored = report.restored.filter((rel) => !gone.has(path.resolve(homeDir, rel)));
-        }
-      }
-    }
-    // WAL 终态与导入引擎同口径：持久化失败向上抛（fail-closed），绝不静默丢进度。
-    if (wal !== null && walHandle !== undefined) await wal.settle(walHandle, settleStatus, settleMessage);
-  }
-
-  // F5 幽灵会话校验（file 类会话条目写回后）：快照记录的会话清单 vs 磁盘 sessions 目录
-  // 实际文件，报告失效归档（备份有记录、磁盘无文件）。DSH 无归档会话 API，仅报告不
-  // 自动清理；校验失败不拖垮已完成的恢复动作，如实记入 failed。
+  let ioControlFailure: Error | null = null;
   try {
-    const ghostSessions = await sweepRestoredSessions(snapshotDir, homeDir, msg);
-    report.ghostSessions = ghostSessions;
-    if (ghostSessions.length > 0) {
-      report.skipped.push(
-        msg('restore.ghostSweepSummary', { count: String(ghostSessions.length), keys: ghostSessions.join(', ') }),
-      );
+    for (const action of plan.actions) {
+      assertNotAborted(opts.signal, `restore:${action.target ?? action.description}`);
+      actionIndex += 1;
+      opts.onAction?.({ index: actionIndex, total, detail: action.description });
+      if (resume !== undefined && resume.skipStepIds.has(restoreActionStepId(action, walAbsOf(action)))) {
+        // 已证明上次就写成了这个动作的终态 —— 重做只会再覆盖一次（对删除类还会误删用户新放回的文件）。
+        report.skipped.push(msg('restore.resumedSkip', { description: action.description }));
+        continue;
+      }
+      const walHandle = walByAction.get(action);
+      let settleStatus: RestoreWalSettleStatus = 'done';
+      let settleMessage: string | null = null;
+      // 在 try 之外声明：catch 里的区域回退要按它取区域键（try 内 const 在 catch 里不可见）。
+      const stagedInfo = staged?.byAction.get(action);
+      try {
+        // P1-6 执行期复查：就在写之前判（onAction 回调之后 ⇒ 覆盖「计划已出、尚未写」的整个窗口）。
+        // 不安全 ⇒ 抛进下面的 catch：进 report.failed + WAL 记 attention，绝不冒充成功。
+        if (action.target !== undefined && WRITE_TARGET_KINDS.has(action.kind)) {
+          const unsafeAtExec = execTargetSafety(homeAbs(homeDir, action.target, msg));
+          if (unsafeAtExec !== null) {
+            throw new Error(msg('restore.targetUnsafeAtExec', { path: action.target, code: unsafeAtExec }));
+          }
+        }
+        // P1-4：该动作所属区域 staging 失败 ⇒ 一个字节都不写（不是逐项重试）。
+        if (stagedInfo?.failed === true) {
+          throw new Error(msg('restore.stageFailed', { path: action.target ?? action.description }));
+        }
+        const opLabel = `restore:${action.target ?? action.pluginName ?? action.kind}`;
+        switch (action.kind) {
+          case 'hostFileRestore':
+          case 'fileRestore': {
+            // 流式拷贝（t46）：源 → 目标经 copyFile，**不经内存中转**（大 blob 会与快照载荷叠加成双份驻留）。
+            // 源：staged 模式是已复核的 staging 副本；非 staged 模式是快照 blob（旧行为逐字不变）。
+            // `symlink:'reject'` 只挡目标自身是链接那一半；中间目录与「计划后替换」由 P1-6 的执行期复查负责。
+            await withIoTimeout(commitRestoreFile(action, stagedInfo), opts.ioTimeoutMs, opLabel, opts.signal);
+            break;
+          }
+          case 'hostFileRemove':
+          case 'fileRemove': {
+            await withIoTimeout(commitRemoveTarget(action, stagedInfo), opts.ioTimeoutMs, opLabel, opts.signal);
+            break;
+          }
+          case 'pluginRemove': {
+            const result = await withIoTimeout(uninstaller(action.pluginName!, profileDir, profile), opts.ioTimeoutMs, opLabel, opts.signal);
+            if (result.ok) {
+              report.removedPlugins.push(action.pluginName!);
+            } else {
+              const reason = result.message ?? msg('restore.pluginRemoveFailed');
+              report.failed.push({ item: `plugin:${action.pluginName}`, reason });
+              // 外部副作用没做成 → 记 attention（绝不记 done：reconcile 对 external step 本就保守）
+              settleStatus = 'attention';
+              settleMessage = reason;
+            }
+            break;
+          }
+          case 'pluginInstall': {
+            const target = action.pluginTarget ?? action.pluginName!;
+            const result = await withIoTimeout(installer(action.pluginName!, target, profileDir, profile), opts.ioTimeoutMs, opLabel, opts.signal);
+            if (result.ok) {
+              report.installedPlugins.push(target);
+            } else {
+              const reason = result.message ?? msg('restore.pluginInstallFailed');
+              report.failed.push({ item: `plugin:${action.pluginName}`, reason });
+              // 同卸载分支：外部副作用没做成 → attention（绝不记 done）
+              settleStatus = 'attention';
+              settleMessage = reason;
+            }
+            break;
+          }
+          case 'credentialHint':
+            report.manualHints.push(action.manualHint ?? action.description);
+            break;
+          case 'skip':
+            report.skipped.push(action.description);
+            break;
+          default:
+            report.skipped.push(msg('restore.unknownAction', { kind: String(action.kind), description: action.description }));
+        }
+      } catch (err) {
+        if (isIoControlError(err)) ioControlFailure = err;
+        const reason = err instanceof Error ? err.message : String(err);
+        report.failed.push({ item: action.target ?? action.pluginName ?? action.description, reason });
+        settleStatus = 'attention';
+        settleMessage = reason;
+        // P1-4：staged 模式下该动作失败 ⇒ **整个区域**整体回退（已写成的按账本还原，新建的删掉），
+        // 不留「同一区域里一半新一半旧」的混合态；其余区域继续执行。
+        if (staged !== null && stagedInfo !== undefined) {
+          const rolledBack = await rollbackStagedArea(areaLedger, stagedInfo.area);
+          if (rolledBack.length > 0) {
+            // 回退过的目标不能再算「已还原」—— 报告要说真话（否则用户以为区域内文件都回去了）。
+            const gone = new Set(rolledBack.map((abs) => path.resolve(abs)));
+            report.restored = report.restored.filter((rel) => !gone.has(path.resolve(homeDir, rel)));
+          }
+        }
+      }
+      // WAL 终态与导入引擎同口径：持久化失败向上抛（fail-closed），绝不静默丢进度。
+      if (wal !== null && walHandle !== undefined) await wal.settle(walHandle, settleStatus, settleMessage);
+      if (ioControlFailure !== null) throw ioControlFailure;
     }
-  } catch (err) {
-    report.failed.push({ item: 'ghost-sweep', reason: err instanceof Error ? err.message : String(err) });
-  }
 
-  // P1-5：把本次恢复的机读计划落盘（供 revertRestore 一键反向执行）。写在 staging 清理之前 ——
-  // plan 只引用反悔副本，不依赖 staging。失败不阻断恢复本身（计划缺失只会让「一键回退」退回手工）。
-  if (runEntries.length > 0) {
-    const planPath = path.join(snapshotDir, 'restore-plan.json');
+    // F5 幽灵会话校验（file 类会话条目写回后）：快照记录的会话清单 vs 磁盘 sessions 目录
+    // 实际文件，报告失效归档（备份有记录、磁盘无文件）。DSH 无归档会话 API，仅报告不
+    // 自动清理；校验失败不拖垮已完成的恢复动作，如实记入 failed。
     try {
-      const planFile: RestorePlanFile = {
-        version: 1,
-        snapshotId: plan.snapshotId,
-        startedAt: new Date().toISOString(),
-        entries: runEntries,
-      };
-      await atomicWriteFile(planPath, JSON.stringify(planFile, null, 2));
+      const ghostSessions = await sweepRestoredSessions(snapshotDir, homeDir, msg);
+      report.ghostSessions = ghostSessions;
+      if (ghostSessions.length > 0) {
+        report.skipped.push(
+          msg('restore.ghostSweepSummary', { count: String(ghostSessions.length), keys: ghostSessions.join(', ') }),
+        );
+      }
     } catch (err) {
-      report.failed.push({ item: 'revert-plan', reason: err instanceof Error ? err.message : String(err) });
+      report.failed.push({ item: 'ghost-sweep', reason: err instanceof Error ? err.message : String(err) });
     }
-  }
 
-  // P1-4：staging 副本用完即清（**绝不留在快照目录里**：它按定义是整份载荷的副本，留着等于
-  // 让快照无声变大；清理失败只告警，不影响已经写成的恢复结果）。
-  if (staged !== null) {
-    try {
-      await fs.rm(staged.root, { recursive: true, force: true });
-      // 顺手收掉空的 `<snapshotDir>/staging`（rmdir 只吃空目录：并发另一次恢复在用同名父目录时自然失败）。
-      await fs.rmdir(path.dirname(staged.root));
-    } catch {
-      // 父目录非空（并发 run）不是错误；staging 副本本身已删。
+    // P1-5：把本次恢复的机读计划落盘（供 revertRestore 一键反向执行）。写在 staging 清理之前 ——
+    // plan 只引用反悔副本，不依赖 staging。失败不阻断恢复本身（计划缺失只会让「一键回退」退回手工）。
+    if (runEntries.length > 0) {
+      const planPath = path.join(snapshotDir, 'restore-plan.json');
+      try {
+        const planFile: RestorePlanFile = {
+          version: 1,
+          snapshotId: plan.snapshotId,
+          startedAt: new Date().toISOString(),
+          entries: runEntries,
+        };
+        await atomicWriteFile(planPath, JSON.stringify(planFile, null, 2));
+      } catch (err) {
+        report.failed.push({ item: 'revert-plan', reason: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  } finally {
+    // P1-4：staging 副本用完即清（**绝不留在快照目录里**：它按定义是整份载荷的副本，留着等于
+    // 让快照无声变大；清理失败只告警，不影响已经写成的恢复结果）。
+    if (staged !== null) {
+      try {
+        await fs.rm(staged.root, { recursive: true, force: true });
+        // 顺手收掉空的 `<snapshotDir>/staging`（rmdir 只吃空目录：并发另一次恢复在用同名父目录时自然失败）。
+        await fs.rmdir(path.dirname(staged.root));
+      } catch {
+        // 父目录非空（并发 run）不是错误；staging 副本本身已删。
+      }
     }
   }
 

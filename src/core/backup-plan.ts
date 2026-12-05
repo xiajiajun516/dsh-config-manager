@@ -45,7 +45,8 @@ import { engineMsg } from './messages-core.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { listRecursiveFollowingLinks } from '../utils/recursive-walk.ts';
-import type { SkippedLink } from '../utils/recursive-walk.ts';
+import type { ListRecursiveOptions, SkippedLink } from '../utils/recursive-walk.ts';
+import { assertNotAborted, isIoControlError, withIoTimeout } from '../utils/io-control.ts';
 import { normalizePath, isPathSafe, isReservedInternalRel, isSensitiveHomeRel } from '../utils/paths.ts';
 import { SECTION_FILE_PREFIXES, SECTION_IDS, requireSectionMeta } from '../schema/config.ts';
 import type { SectionId } from '../schema/types.ts';
@@ -274,8 +275,9 @@ async function listFilesRecursive(
   dirAbs: string,
   homeDir: string,
   warnings: string[],
+  options: ListRecursiveOptions = {},
 ): Promise<string[]> {
-  const listing = await listRecursiveFollowingLinks(dirAbs, homeDir);
+  const listing = await listRecursiveFollowingLinks(dirAbs, homeDir, options);
   for (const s of listing.skippedLinks) {
     warnings.push(skippedLinkWarning(s));
   }
@@ -338,6 +340,14 @@ export function parseSectionsArg(raw: string): { ok: true; sections: SectionId[]
   return { ok: true, sections: OFFLINE_BACKUP_SECTIONS.filter((id) => want.has(id)) };
 }
 
+/** 离线备份收集的可选超时与中断控制参数（P2-7 / F4-11 · F4-12） */
+export interface CollectBackupOptions {
+  readonly signal?: AbortSignal;
+  readonly ioTimeoutMs?: number;
+  /** 断点续扫游标：跳过小于等于该 home 相对路径的条目 */
+  readonly resumeAfterRel?: string;
+}
+
 /**
  * 收集一次离线备份的全部条目（纯收集，**不写盘**）。
  * `homeDir` 必须为绝对路径；`only` 为空 = 只收集默认分区（显式选中的 opt-in 分区才收集）。
@@ -346,7 +356,10 @@ export function parseSectionsArg(raw: string): { ok: true; sections: SectionId[]
 export async function collectBackupEntries(
   homeDir: string,
   only: readonly SectionId[] = [],
+  options: CollectBackupOptions = {},
 ): Promise<BackupCollection> {
+  const { signal, ioTimeoutMs, resumeAfterRel } = options;
+  assertNotAborted(signal, 'backup-plan');
   const entries: BackupEntry[] = [];
   const sections: SectionCollection[] = [];
   const warnings: string[] = [];
@@ -355,6 +368,7 @@ export async function collectBackupEntries(
   const selected = only.length > 0 ? only : DEFAULT_BACKUP_SECTIONS;
 
   for (const sectionId of selected) {
+    assertNotAborted(signal, `backup-plan:${sectionId}`);
     const spec = SECTION_SPECS[sectionId];
     if (spec === undefined) continue;
     const prefix = SECTION_FILE_PREFIXES[sectionId] ?? '';
@@ -373,7 +387,11 @@ export async function collectBackupEntries(
 
     /** 收集一个 home 相对路径的普通文件 */
     const consider = async (homeRel: string): Promise<void> => {
+      assertNotAborted(signal, `backup-plan:${sectionId}`, { lastPath: homeRel });
       const norm = normalizePath(homeRel);
+      if (resumeAfterRel !== undefined && resumeAfterRel !== '' && norm <= resumeAfterRel) {
+        return;
+      }
       const sensitive = sectionId === 'pluginFiles'
         ? isSensitivePluginFile(norm)
         : isSensitiveFileName(norm);
@@ -384,8 +402,9 @@ export async function collectBackupEntries(
       const abs = path.join(homeDir, ...norm.split('/'));
       let stat;
       try {
-        stat = await fs.stat(abs);
+        stat = await withIoTimeout(fs.stat(abs), ioTimeoutMs, `stat:${norm}`, signal);
       } catch (err) {
+        if (isIoControlError(err)) throw err;
         // 不存在 → 静默跳过（按需创建的文件）
         if ((err as { code?: string }).code !== 'ENOENT') {
           warnings.push(engineMsg('core.backupPlan.statFailed', { path: norm, reason: err instanceof Error ? err.message : String(err) }));
@@ -397,9 +416,10 @@ export async function collectBackupEntries(
         return;
       }
       try {
-        const data = await fs.readFile(abs);
+        const data = await withIoTimeout(fs.readFile(abs), ioTimeoutMs, `readFile:${norm}`, signal);
         push(`${prefix}${toRelativePath(spec.baseDir, norm)}`, new Uint8Array(data));
       } catch (err) {
+        if (isIoControlError(err)) throw err;
         warnings.push(engineMsg('core.backupPlan.readFailed', { path: norm, reason: err instanceof Error ? err.message : String(err) }));
       }
     };
@@ -410,7 +430,7 @@ export async function collectBackupEntries(
     // 2) 递归目录（跟随 junction/符号链接；未跟随的链接与不可读目录写进 warnings）
     for (const dirRel of spec.dirs ?? []) {
       const dirAbs = path.join(homeDir, ...normalizePath(dirRel).split('/'));
-      const rels = await listFilesRecursive(dirAbs, homeDir, warnings);
+      const rels = await listFilesRecursive(dirAbs, homeDir, warnings, { signal, ioTimeoutMs, resumeAfterRel });
       for (const homeRel of rels) await consider(homeRel);
     }
 

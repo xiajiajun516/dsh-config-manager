@@ -75,6 +75,9 @@ export interface ExportOptions {
   note?: string;
   /** P2-8 / F4-04：收集途中增量字节通知（内存闸门前移至单分区收集期间） */
   onBytes?: (deltaBytes: number, entryBytes: number) => void;
+  /** P2-7 / F4-11 · F4-12：可选取消信号与单次 I/O 超时 ms（缺省不生效） */
+  signal?: AbortSignal;
+  ioTimeoutMs?: number;
 }
 
 /** adapter.export() 的产出：数据 + 文件 + 报告计数 + 告警 */
