@@ -17,7 +17,8 @@ import {
   VALID_OPERATION_ID_RE,
   STALE_JOURNAL_TEMP_MS,
   JournalReferenceUnreadableError,
-  type JournalIo, type OperationJournal,
+  ALLOWED_TRANSITIONS, TERMINAL_STATES, SNAPSHOT_UNPROTECTED_TERMINAL_STATES,
+  type JournalIo, type JournalState, type OperationJournal,
 } from './journal.ts';
 import { readSafeModeMarkerSync, safeModeMarkerPath } from './phase3-host.ts';
 import { sha256Hex } from '../utils/hashing.ts';
@@ -563,5 +564,126 @@ test('P3-7：recovery-history 的时间键是文件名 epoch 数值，不是字�
   assert.equal(removed.history, 1);
   assert.equal(await exists(path.join(histDir, newer)), true, 'epoch 更大的一条必须保留（旧实现按名字把它当第一删掉）');
   assert.equal(await exists(path.join(histDir, older)), false);
+});
+
+// ---------- §13.2：终态 × 快照保护语义表（表驱动；新增终态必须补行） ----------
+//
+// 台账 docs/architecture/p0-remediation-ledger.md §13.2 是**唯一依据**。
+// 这张表就是 RV-02 的补丁：旧的排除式写法（「凡不等于 COMMITTED / 完整回滚就 pin」）
+// 会让以后新增的终态**自动**落进保护面、没人会发现；表驱动下新增 `JournalState`
+// 而不补行，下面的「覆盖全集」用例直接红。
+
+/** 一行 = §13.2 的一行：该状态是否仍 pin 住 snapshotId。 */
+const SNAPSHOT_PIN_TABLE: ReadonlyArray<{
+  readonly row: string;
+  readonly state: JournalState;
+  readonly rollbackFull?: boolean;
+  readonly expectPinned: boolean;
+}> = [
+  { row: 'COMMITTED（已消费）', state: 'COMMITTED', expectPinned: false },
+  { row: 'ROLLED_BACK + rollback.full === true（完整回滚）', state: 'ROLLED_BACK', rollbackFull: true, expectPinned: false },
+  { row: 'ROLLED_BACK + rollback.full === false（半回滚）', state: 'ROLLED_BACK', rollbackFull: false, expectPinned: true },
+  { row: 'NEEDS_ATTENTION（待人工处理）', state: 'NEEDS_ATTENTION', expectPinned: true },
+  { row: 'RECOVERED（已恢复 = 已消费，Q13）', state: 'RECOVERED', expectPinned: false },
+  { row: 'APPLYING（非终态）', state: 'APPLYING', expectPinned: true },
+];
+
+/** 按行落一条真实 journal：终态进 completed/，非终态留在 active/（两条扫描面都覆盖到）。
+ *  `keepActive` 用于「还要继续迁状态」的用例：生产里 NEEDS_ATTENTION 留在 active/ 等 reconcile 处理，
+ *  先搬进 completed/ 就再没有 update 入口了（reconcile.test.ts 同样是 store.create）。 */
+async function seedJournalWithState(
+  dir: string, state: JournalState, snapshotId: string, rollbackFull = false, keepActive = false,
+): Promise<string> {
+  const store = mkStore(dir);
+  const id = generateOperationId();
+  const base = createJournalEntry('import-apply', { ...LOCK_CTX, operationId: id }, '2026-01-01T00:00:00.000Z');
+  await store.create({
+    ...base,
+    state,
+    snapshotId,
+    rollback: { ...base.rollback, full: rollbackFull },
+  });
+  if (isTerminalState(state) && !keepActive) await store.moveToCompleted(id);
+  return id;
+}
+
+test('§13.2 表驱动：每个状态的快照 pin 语义逐行钉住', async (t) => {
+  for (const row of SNAPSHOT_PIN_TABLE) {
+    await t.test(row.row, async (t2) => {
+      const dir = tmp(t2);
+      const snapshotId = 'snap-under-test';
+      await seedJournalWithState(dir, row.state, snapshotId, row.rollbackFull ?? false);
+
+      const scan = await mkStore(dir).scanSnapshotReferences();
+      assert.equal(scan.complete, true, `${row.row}：单条可解析 journal 不得让集合不完整`);
+      const actual = scan.referenced.has(snapshotId);
+      assert.equal(
+        actual, row.expectPinned,
+        `${row.row}：actual(pinned)=${actual} expected(pinned)=${row.expectPinned}；`
+        + `referenced=[${[...scan.referenced].join(',')}]`,
+      );
+    });
+  }
+});
+
+test('§13.2 表驱动：每个终态必须显式有一行（新增终态不补行 = 红）', () => {
+  const covered = new Set(SNAPSHOT_PIN_TABLE.map((r) => r.state));
+  const missing = [...TERMINAL_STATES].filter((s) => !covered.has(s));
+  assert.deepEqual(
+    missing, [],
+    `这些终态没有 pin 语义行（§13.2 必须逐行写明，否则等于回到排除式写法）：${missing.join('、')}`,
+  );
+});
+
+test('§13.2 非终态一律 pin（结构性默认：操作没结束，快照就可能还要用）', async (t) => {
+  const allStates = Object.keys(ALLOWED_TRANSITIONS) as JournalState[];
+  for (const state of allStates.filter((s) => !isTerminalState(s))) {
+    await t.test(state, async (t2) => {
+      const dir = tmp(t2);
+      const snapshotId = 'snap-non-terminal';
+      await seedJournalWithState(dir, state, snapshotId, false);
+      const scan = await mkStore(dir).scanSnapshotReferences();
+      assert.equal(
+        scan.referenced.has(snapshotId), true,
+        `${state}（非终态）：actual(pinned)=${scan.referenced.has(snapshotId)} expected(pinned)=true`,
+      );
+    });
+  }
+});
+
+test('§13.2 豁免集是显式枚举（逐字钉住；新增终态必须由人决定，不许自动豁免）', () => {
+  assert.deepEqual(
+    [...SNAPSHOT_UNPROTECTED_TERMINAL_STATES].sort(), ['COMMITTED', 'RECOVERED'],
+    '豁免集内容变了：这是一次语义变更，必须同步台账 §13.2 并补一行表驱动用例',
+  );
+  for (const s of SNAPSHOT_UNPROTECTED_TERMINAL_STATES) {
+    assert.equal(isTerminalState(s), true, `${s} 不是终态却进了豁免集（非终态一律 pin）`);
+  }
+  assert.equal(
+    SNAPSHOT_UNPROTECTED_TERMINAL_STATES.has('ROLLED_BACK'), false,
+    'ROLLED_BACK 必须看 rollback.full，不得按状态名整个豁免（半回滚是用户唯一退路）',
+  );
+});
+
+test('Q12：NEEDS_ATTENTION pin 住 → 迁到 RECOVERED 后同一快照立刻不再 pin', async (t) => {
+  const dir = tmp(t);
+  const store = mkStore(dir);
+  const snapshotId = 'snap-q12';
+  const id = await seedJournalWithState(dir, 'NEEDS_ATTENTION', snapshotId, false, true);
+
+  const before = await store.scanSnapshotReferences();
+  assert.equal(before.referenced.has(snapshotId), true, '待人工处理期间必须 pin（快照是用户唯一反悔底本）');
+
+  // 释放 = 既有合法迁移落到 RECOVERED（journal.ts:77 NEEDS_ATTENTION → RECOVERING → RECOVERED）。
+  // 不引入定时器 / TTL / 过期扫描 / 新状态：Q12 的「处理完立刻释放」就是这条迁移的效果。
+  await store.transition(id, 'RECOVERING');
+  const done = await store.transition(id, 'RECOVERED');
+  assert.equal(done.state, 'RECOVERED');
+
+  const after = await store.scanSnapshotReferences();
+  assert.equal(
+    after.referenced.has(snapshotId), false,
+    `迁到 RECOVERED 后 actual(pinned)=${after.referenced.has(snapshotId)} expected(pinned)=false`,
+  );
 });
 

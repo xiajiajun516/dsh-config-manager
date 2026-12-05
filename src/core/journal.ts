@@ -63,6 +63,21 @@ export const TERMINAL_STATES: ReadonlySet<JournalState> = new Set<JournalState>(
   'COMMITTED', 'ROLLED_BACK', 'RECOVERED', 'NEEDS_ATTENTION',
 ]);
 
+/**
+ * **不 pin 快照的终态集合** —— 显式枚举（台账 `docs/architecture/p0-remediation-ledger.md` §13.2 是唯一依据）。
+ *
+ * 为什么必须写出来（而不是沿用「凡不等于 COMMITTED / 完整回滚就 pin」的排除式写法）：
+ * 排除式下，以后新增一个终态会**自动**落进保护面，没人会发现 —— RV-02 漏掉 `RECOVERED` 正是这么来的。
+ * 显式集合的方向是安全的：新终态默认停在「保护」（宁可多占盘，也不删掉用户唯一的退路），
+ * 而「要不要豁免」必须由人写下来；`journal.test.ts` 的 §13.2 表驱动用例逐行钉住并强制补行。
+ *
+ * 注意 `ROLLED_BACK` **不在**这里：它要看 `rollback.full`，见 `snapshotProtectionReleased()`。
+ */
+export const SNAPSHOT_UNPROTECTED_TERMINAL_STATES: ReadonlySet<JournalState> = new Set<JournalState>([
+  'COMMITTED', // apply 成功，快照用完
+  'RECOVERED', // 已消费（Q13）：崩溃后恢复成功 = 这笔用过了；Q12 的「处理完释放」也落这一格
+]);
+
 /** 合法状态迁移表（严格；禁止无效 transition）。纯函数，供单测。 */
 export const ALLOWED_TRANSITIONS: Record<JournalState, JournalState[]> = {
   CREATED: ['SNAPSHOT_CREATED', 'APPLYING', 'NEEDS_ATTENTION', 'RECOVERED', 'ROLLED_BACK'],
@@ -211,6 +226,19 @@ export function transitionJournalState(j: OperationJournal, to: JournalState): O
     throw new Error(engineMsg('core.journal.illegalTransition', { from: j.state, to, opId: j.operationId }));
   }
   return { ...j, state: to, updatedAt: new Date().toISOString() };
+}
+
+/**
+ * 该 journal 是否**已不再需要**它引用的快照（= 不 pin，快照可被 prune 淘汰）。
+ *
+ * 判据是 §13.2 语义表的正向翻译，只有两处：
+ *  1. 「完整回滚的 ROLLED_BACK」—— 盘面已回到导入前，快照没有用处（半回滚仍要 pin，见 P0-3）；
+ *  2. 显式豁免集 `SNAPSHOT_UNPROTECTED_TERMINAL_STATES`（`COMMITTED` / `RECOVERED`）。
+ * 其余一律 pin：未列名的终态与非终态都按「还没用完」保守处理。
+ */
+function snapshotProtectionReleased(j: OperationJournal): boolean {
+  if (j.state === 'ROLLED_BACK') return j.rollback.full === true;
+  return SNAPSHOT_UNPROTECTED_TERMINAL_STATES.has(j.state);
 }
 
 // ---------- IO / 存储 ----------
@@ -549,9 +577,10 @@ export class JournalStore {
    * 且 snapshotId 合法 → 收集。该集合用于 FileSnapshotStore.prune 豁免 ——
    * 引用的 recovery snapshot 绝不可被自动淘汰。
    *
-   * 什么算「已消费」（不保护）：
-   *  - COMMITTED：apply 成功，快照用完；
-   *  - ROLLED_BACK 且 rollback.full === true：完整回滚，盘面已回到导入前状态。
+   * 什么算「已消费」（不保护）—— **显式终态集合**，见 SNAPSHOT_UNPROTECTED_TERMINAL_STATES
+   * （`COMMITTED` / `RECOVERED`）与下面 `snapshotProtectionReleased` 里的「完整回滚的 ROLLED_BACK」特例；
+   *   - RECOVERED：已消费（Q13）。崩溃后自动/人工恢复成功即「这笔用过了」；Q12 的「处理完释放」
+   *     也落在这一格 —— 释放 = 迁到 RECOVERED，不另造时效机制。
    * 审计 P0-3：**半回滚态**（ROLLED_BACK + full === false）与 NEEDS_ATTENTION / ROLLING_BACK /
    * RECOVERING 仍需 recovery 或人工恢复 —— 它们会被规整进 completed/，所以 completed/ 必须一起扫，
    * 否则「已回滚但没回滚干净」的回滚点会在 10 次快照后被静默淘汰（而它正是用户唯一的退路）。
@@ -601,8 +630,8 @@ export class JournalStore {
           unreadable.push(this.referenceLabel(file));
           continue;
         }
-        if (j.state === 'COMMITTED') continue; // 已消费，不保护
-        if (j.state === 'ROLLED_BACK' && j.rollback.full === true) continue; // 完整回滚：已回到导入前状态
+        // §13.2：豁免判据是**显式终态集合** + 完整回滚特例，不是「凡不等于已提交就 pin」的排除式。
+        if (snapshotProtectionReleased(j)) continue;
         if (typeof j.snapshotId === 'string' && j.snapshotId !== '') referenced.add(j.snapshotId);
       }
     }
