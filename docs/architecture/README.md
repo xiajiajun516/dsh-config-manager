@@ -17,6 +17,7 @@
 | `architecture-guardrails.md` | 分层与循环依赖的护栏本身：dependency-cruiser 规则表与来源、knip 口径、baseline 维护、加规则的流程 |
 | `architecture-invariants-audit.md` | 架构不变量清单与判定（只读审计快照）：122 条的状态与证据、P0/P1、跨模块不一致与规则冲突、整改路线 |
 | `p0-remediation-plan.md` | 四条 P0 的二次独立验证（含对审计结论的反证与修正）、依赖与回归、分阶段整改计划、待维护者决策清单 |
+| `p0-remediation-plan-review.md` | 对上述整改计划的批判性审查：12 条 finding（7 条 P1）、12 类反向推演矩阵、5 处内部矛盾、修订后实施顺序 |
 
 ## 加一条
 
