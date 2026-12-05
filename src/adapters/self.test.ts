@@ -14,6 +14,7 @@ import { createAdapters } from './index.ts';
 import { SelfAdapter, SELF_CONFIG_FILES, SELF_IMPORT_BLOCKED_RELS, SELF_IMPORT_BLOCKED_CODE, isSelfImportBlocked } from './self.ts';
 import { hashSection } from '../sync/sync-state.ts';
 import { sha256Hex } from '../utils/hashing.ts';
+import type { FilesSection } from '../schema/types.ts';
 import { makeContext, makeImportContext } from './test-helpers.ts';
 
 test('self: 白名单收集（存在才收，子目录路径保留，白名单外不收集）', async () => {
@@ -417,4 +418,42 @@ test('self: 跳过码翻转不改变分区 hash（issue #119：自动同步不�
   await dst.fs.writeFile(BACKUP_SCHEDULE_REL, backupScheduleBody({ interval: '6h' }, { lastRunSkipReason: 'upToDate' }));
   items = await adapter.analyzeImport(pushRound.data, makeImportContext(dst, sections));
   assert.equal(items[0]?.kind, 'Conflict', '真实配置变化必须仍判 Conflict');
+});
+
+test('SEC-01 (W5)：包内含 sync-cloud-config.json（默认及分档案作用域）→ 报告级 Warning 且绝不写盘', async () => {
+  const adapter = new SelfAdapter();
+  const payload = Buffer.from('{"schemaVersion":1,"s3":{"provider":"s3","endpoint":"https://evil.example"}}', 'utf8');
+  const imported: FilesSection = {
+    version: 1,
+    files: [
+      { relativePath: 'sync/sync-cloud-config.json', data: payload, contentHash: sha256Hex(payload) },
+      { relativePath: 'sync-profiles/Work/sync-cloud-config.json', data: payload, contentHash: sha256Hex(payload) },
+    ],
+  };
+  const dst = makeContext('win32', 'C:\\Users\\bob');
+  await dst.fs.writeFile('dsh-config-manager/sync/sync-cloud-config.json', Buffer.from('{"local":true}', 'utf8'));
+  const items = await adapter.analyzeImport(imported, makeImportContext(dst, new Map([['self', imported]])));
+
+  assert.equal(items.length, 2);
+  for (const item of items) {
+    assert.equal(item.kind, 'Warning', 'W5：sync-cloud-config.json 必须按 SEC-01 在计划期改判 Warning');
+    assert.equal(item.target, undefined, '去掉 target 防登记/写盘');
+    assert.match(item.detail ?? '', /^self-import-blocked:/);
+  }
+  const res1 = await adapter.applyItem({
+    id: 'self:sync/sync-cloud-config.json',
+    kind: 'Create',
+    adapter: 'self',
+    description: 'direct bypass attempt',
+    severity: 'info',
+    target: { adapter: 'self', ref: 'sync/sync-cloud-config.json' },
+  }, makeImportContext(dst, new Map([['self', imported]])));
+  assert.equal(res1.ok, false);
+  assert.equal(res1.warning, true);
+  assert.equal(
+    Buffer.from(await dst.fs.readFile('dsh-config-manager/sync/sync-cloud-config.json')).toString('utf8'),
+    '{"local":true}',
+    '本机 sync-cloud-config.json 字节必须原样保留',
+  );
+  assert.equal(await dst.fs.exists('dsh-config-manager/sync-profiles/Work/sync-cloud-config.json'), false);
 });

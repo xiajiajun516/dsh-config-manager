@@ -41,6 +41,7 @@ import { parseJsonSafe } from '../utils/json.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { exportImportBusyMessage, tryAcquireExportLock } from './export-import-lock.ts';
 import { isPathInside } from '../utils/paths.ts';
+import { isSec01HomeRel } from './sec01.ts';
 import { createTargetSafetyChecker } from '../utils/target-safety.ts';
 import { atomicCopyFile, atomicWriteFile } from '../utils/atomic-write.ts';
 import { assertNotAborted, isIoControlError, withIoTimeout } from '../utils/io-control.ts';
@@ -654,6 +655,14 @@ export async function planRestore(opts: RestoreOptions): Promise<RestorePlan> {
       });
       continue;
     }
+    if (isSec01HomeRel(backup.relPath)) {
+      actions.push({
+        kind: 'skip',
+        description: msg('restore.sec01Blocked', { path: backup.relPath }),
+        target: backup.relPath,
+      });
+      continue;
+    }
     const currentExists = await fileExists(abs);
     if (backup.existed) {
       if (backup.blobPath === '') {
@@ -778,6 +787,14 @@ export async function planRestore(opts: RestoreOptions): Promise<RestorePlan> {
             kind: 'skip',
             description: msg('restore.fileSkipEscape', { adapter: entry.adapter, ref: entry.ref }),
             target: entry.ref,
+          });
+          continue;
+        }
+        if (isSec01HomeRel(rel)) {
+          actions.push({
+            kind: 'skip',
+            description: msg('restore.sec01Blocked', { path: rel }),
+            target: rel,
           });
           continue;
         }

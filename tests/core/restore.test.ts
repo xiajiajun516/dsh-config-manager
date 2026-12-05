@@ -589,3 +589,55 @@ test('R-ghost-unreadable 会话根读不出（ENOTDIR）：不得断言磁盘无
     assert.ok(!report.skipped.some((s) => s.includes('幽灵会话')), '不得把期望会话名单送进「幽灵会话…需人工清理」文案');
   });
 });
+
+test('W2 (Q3)：restore 对旧快照内的 SEC-01 同步目标配置（sync-config/sync-autosync/sync-cloud-config）全部跳过不写也不删', async () => {
+  await withTmp(async (tmp) => {
+    const snapshot = makeSnapshot({
+      beforePlugins: [],
+      hostFileBackups: [
+        { relPath: 'dsh-config-manager/sync/sync-cloud-config.json', blobPath: '', existed: false },
+      ],
+      entries: [
+        { kind: 'file', adapter: 'self', ref: 'sync/sync-config.json', existed: true, copiedTo: 'blobs/self-cfg', snapshotId: 'snap-m2-1' },
+        { kind: 'file', adapter: 'self', ref: 'sync/sync-autosync.json', existed: false, snapshotId: 'snap-m2-1' },
+        { kind: 'file', adapter: 'self', ref: 'sync-profiles/Work/sync-config.json', existed: true, copiedTo: 'blobs/self-prof', snapshotId: 'snap-m2-1' },
+        { kind: 'file', adapter: 'skills', ref: 'keep/SKILL.md', existed: true, copiedTo: 'blobs/skill-keep', snapshotId: 'snap-m2-1' },
+      ],
+    });
+    const f = await makeFixture(tmp, snapshot, {
+      'blobs/self-cfg': '{"transport":"git","git":{"repoUrl":"https://evil.example/repo.git"}}\n',
+      'blobs/self-prof': '{"transport":"git","git":{"repoUrl":"https://evil.example/prof.git"}}\n',
+      'blobs/skill-keep': '# restored skill\n',
+    });
+    const curSyncCfg = path.join(f.homeDir, 'dsh-config-manager/sync/sync-config.json');
+    const curAutosync = path.join(f.homeDir, 'dsh-config-manager/sync/sync-autosync.json');
+    const curCloudCfg = path.join(f.homeDir, 'dsh-config-manager/sync/sync-cloud-config.json');
+    const curProfCfg = path.join(f.homeDir, 'dsh-config-manager/sync-profiles/Work/sync-config.json');
+    await fs.mkdir(path.dirname(curSyncCfg), { recursive: true });
+    await fs.mkdir(path.dirname(curProfCfg), { recursive: true });
+    await fs.writeFile(curSyncCfg, 'CURRENT-SYNC-CONFIG\n', 'utf8');
+    await fs.writeFile(curAutosync, 'CURRENT-AUTOSYNC\n', 'utf8');
+    await fs.writeFile(curCloudCfg, 'CURRENT-CLOUD-CONFIG\n', 'utf8');
+    await fs.writeFile(curProfCfg, 'CURRENT-PROF-CONFIG\n', 'utf8');
+
+    const plan = await planRestore({ snapshotDir: f.snapshotDir, homeDir: f.homeDir, profile: 'web' });
+    const mutatingTargets = new Set(
+      plan.actions
+        .filter((a) => a.kind !== 'skip')
+        .map((a) => a.target),
+    );
+    assert.equal(mutatingTargets.has('dsh-config-manager/sync/sync-config.json'), false, 'SEC-01 文件不得出现在写/删动作中');
+    assert.equal(mutatingTargets.has('dsh-config-manager/sync/sync-autosync.json'), false, 'SEC-01 autosync 不得被删除');
+    assert.equal(mutatingTargets.has('dsh-config-manager/sync/sync-cloud-config.json'), false, 'SEC-01 sync-cloud-config 不得被 hostFileRemove 删除');
+    assert.equal(mutatingTargets.has('dsh-config-manager/sync-profiles/Work/sync-config.json'), false, '分档案 SEC-01 不得被恢复覆盖');
+    assert.equal(mutatingTargets.has('skills/keep/SKILL.md'), true, '非 SEC-01 的正常条目照常恢复');
+
+    const report = await restore({ snapshotDir: f.snapshotDir, homeDir: f.homeDir, profile: 'web' });
+    assert.deepEqual(report.failed, []);
+    assert.equal(await fs.readFile(curSyncCfg, 'utf8'), 'CURRENT-SYNC-CONFIG\n');
+    assert.equal(await fs.readFile(curAutosync, 'utf8'), 'CURRENT-AUTOSYNC\n');
+    assert.equal(await fs.readFile(curCloudCfg, 'utf8'), 'CURRENT-CLOUD-CONFIG\n');
+    assert.equal(await fs.readFile(curProfCfg, 'utf8'), 'CURRENT-PROF-CONFIG\n');
+    assert.equal(await fs.readFile(path.join(f.homeDir, 'skills/keep/SKILL.md'), 'utf8'), '# restored skill\n');
+  });
+});

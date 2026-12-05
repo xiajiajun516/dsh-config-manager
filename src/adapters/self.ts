@@ -54,6 +54,7 @@ import type { AutosyncConfig } from '../sync/autosync-config.ts';
 import type { BackupScheduleConfig } from '../sync/backup-schedule-config.ts';
 import type { RecursiveListing } from '../utils/recursive-walk.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
+import { isSec01SelfRel, SEC01_SELF_BLOCKED_RELS } from '../core/sec01.ts';
 import { FileCollectionAdapter } from './file-collection.ts';
 
 /**
@@ -79,27 +80,11 @@ export const SELF_CONFIG_FILES: readonly string[] = [
  * 与白名单的关系：白名单管「导出带什么」，本清单管「包里有也绝不落地」。两者故意不共用一份
  * 数组 —— 白名单将来若因别的理由重新收进某个文件，也不该连带解除导入侧的保护。
  */
-export const SELF_IMPORT_BLOCKED_RELS: readonly string[] = [
-  'sync/sync-config.json',
-  'sync/sync-autosync.json',
-];
-
-/**
- * 分档案作用域（`sync-profiles/<profile>/`）里**同一类**文件：SEC-01 必须按模式挡。
- *
- * 档案名是运行时集合（用户随时能建新档案），无法列举成数组；而这些文件与 `sync/` 下那两份
- * 语义完全相同 —— 都是「同步目标 / 自动同步开关」，导入一个指向攻击者仓库的包后，用户下次
- * 同步就会把该档案的配置推过去。`SELF_CONFIG_FILES` 白名单本就不含 `sync-profiles/`（导出侧
- * 从不搬别人的档案作用域），这里补的是导入侧的纵深防御。
- */
-const SELF_IMPORT_BLOCKED_PATTERNS: readonly RegExp[] = [
-  /^sync-profiles\/[A-Za-z0-9][A-Za-z0-9._-]*\/sync-config\.json$/,
-  /^sync-profiles\/[A-Za-z0-9][A-Za-z0-9._-]*\/sync-autosync\.json$/,
-];
+export const SELF_IMPORT_BLOCKED_RELS: readonly string[] = SEC01_SELF_BLOCKED_RELS;
 
 /** SEC-01 判据（单一入口）：精确 rel 或分档案作用域里的同语义文件，一律不落地。 */
 export function isSelfImportBlocked(rel: string): boolean {
-  return SELF_IMPORT_BLOCKED_RELS.includes(rel) || SELF_IMPORT_BLOCKED_PATTERNS.some((pattern) => pattern.test(rel))
+  return isSec01SelfRel(rel);
 }
 
 /**

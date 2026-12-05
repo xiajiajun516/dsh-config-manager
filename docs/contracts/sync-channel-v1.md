@@ -232,6 +232,7 @@ git 通道在**同一次提交**里额外维护 `<subdir>/latest/`：当前最�
 4. **加解密密码同族**：`syncPasswordRef('ENCRYPT'|'DECRYPT', 's3'|'gist')` → `DSH_CONFIG_MANAGER_SYNC_{ENCRYPT|DECRYPT}_PASSWORD_{S3|GIST}`，值只在进程内存 / DSH 凭据槽位，**永不落盘**。
 5. **断开通道即清槽位**：`/sync/config` 的 clear 分支 unset 该通道的密钥槽位（s3 → 五家全清）与加解密密码槽位，并关 autosync。
 6. **gist 不做内容寻址外置、也不收附件**（§3 的例外）：会话这类大分区请走 git / webdav / s3；含 `attachments` 的 push 直接失败（`sync.gistAttachmentsUnsupported`，能力边界见 `known-gaps.md` G-34）。
+7. **SEC-01 导入与恢复不落地（W2 / W5）**：`sync-cloud-config.json` 与 `sync-config.json` / `sync-autosync.json`（含 `sync-profiles/<profile>/` 下同族文件）均受 `src/core/sec01.ts` 保护：既不纳入导出收集，也在配置包导入与旧快照恢复时强制跳过，绝不被远端包或历史快照覆写或删除本机云端点配置。
 
 ## 7. 三方合并与冲突裁决（应用侧契约）
 
