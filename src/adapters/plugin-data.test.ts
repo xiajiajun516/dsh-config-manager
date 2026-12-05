@@ -993,8 +993,7 @@ test('P1-2 接线·开：收敛丢弃项进报告且点名胜出者（内置优�
   assert.match(line, /1 个区域/, `计数必须等于被收敛掉的 1 个区域，实际：${line}`);
 });
 
-test('P1-2 接线·关（缺省）：一行多余告警都不许有，行为与接线前逐字一致', async () => {
-  const ctx = ctxFor(HOME);
+test('P1-2 接线·关（缺省）：一行多余告警都不许有，行为与接线前逐字一致', async () => {  const ctx = ctxFor(HOME);
   await ctx.fs.writeFile('.mnemon/data/body.db', bytes('db'));
   const adapter = new PluginDataAdapter('pluginData', { sources: convergenceSources, env: {} });
   const out = await adapter.export(ctx, { includeSecrets: false });
@@ -1004,4 +1003,63 @@ test('P1-2 接线·关（缺省）：一行多余告警都不许有，行为与�
     0,
     `开关关着时不得多出收敛报告，实际：${JSON.stringify(out.warnings)}`,
   );
+});
+
+/* ------------------------------------------------ P1-12b 结构化提示的生产端 */
+
+test('P1-12b ①：未授权位置产出一条 notAuthorized 提示，warnings 不新增机器码', async () => {
+  const ctx = ctxFor(HOME);
+  await seedDeclaredResolve(
+    ctx,
+    'dsh-hint-out',
+    { path: '.hint-out', role: 'config', resolve: { from: '.hint-out/config.json', key: 'dataPath' } },
+    'D:/GameData/hint',
+    '.hint-out/config.json',
+  );
+  const adapter = new PluginDataAdapter('pluginData', { env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  const hint = out.hints?.find((h) => h.kind === 'notAuthorized');
+  assert.ok(hint, `必须产出 notAuthorized 提示，实际：${JSON.stringify(out.hints)}`);
+  assert.equal(hint.plugin, 'dsh-hint-out');
+  assert.equal(hint.field, 'allowOutsideHome: true', 'field 必须是用户能照抄的那一行');
+  assert.match(hint.target ?? '', /GameData/, '要带上当前指向的位置');
+  assert.doesNotMatch(out.warnings.join('\n'), /notAuthorized|not-allowed|forbidden/, 'warnings 里不许拼机器码');
+});
+
+test('P1-12b ②：环境变量覆盖产出一条 envOverride（带变量名与当前指向）', async () => {
+  const ctx = ctxFor(HOME);
+  await seedHome(ctx);
+  const adapter = new PluginDataAdapter('pluginData', { env: { DSH_WE_DATA_DIR: 'D:/Elsewhere/we' } });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  const hint = out.hints?.find((h) => h.kind === 'envOverride');
+  assert.ok(hint, `必须产出 envOverride 提示，实际：${JSON.stringify(out.hints)}`);
+  assert.equal(hint.envVar, 'DSH_WE_DATA_DIR');
+  assert.match(hint.target ?? '', /Elsewhere/);
+  assert.equal(
+    out.warnings.some((w) => w.includes('envOverride') || w.includes('resolved')),
+    false,
+    'warnings 里不许拼机器码',
+  );
+});
+
+test('P1-12b ③：被丢弃的子规则产出一条 droppedRule（带字段名与原值）', async () => {
+  const ctx = ctxFor(HOME);
+  // 走真实声明扫描：非法 exclude 项（以 / 结尾）会被丢成一条 pattern warning
+  await ctx.fs.writeFile('profiles/web/package.json', bytes(JSON.stringify({ dependencies: { 'dsh-hint-rule': '^1.0.0' } })));
+  await ctx.fs.writeFile(
+    'profiles/web/node_modules/dsh-hint-rule/package.json',
+    bytes(JSON.stringify({
+      name: 'dsh-hint-rule',
+      dsh: { dataDirs: [{ path: '.hint-rule', role: 'config', exclude: ['cache/'] }] },
+    })),
+  );
+  await ctx.fs.writeFile('.hint-rule/state.json', bytes('{"a":1}'));
+  const adapter = new PluginDataAdapter('pluginData', { env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files.map((f) => f.relativePath), ['.hint-rule/state.json'], '区域本身照常收集');
+  const hint = out.hints?.find((h) => h.kind === 'droppedRule');
+  assert.ok(hint, `必须产出 droppedRule 提示，实际：${JSON.stringify(out.hints)}`);
+  assert.equal(hint.field, 'exclude', 'field 必须是用户能照抄进 package.json 的键名');
+  assert.equal(hint.value, 'cache/');
+  assert.equal(hint.plugin, 'dsh-hint-rule');
 });

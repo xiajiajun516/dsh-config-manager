@@ -108,7 +108,7 @@ import { isRollbackEnabled, onRollbackEnabledChange, setRollbackEnabled } from '
 // t3：宿主斜杠命令 /rollback（与 HTTP 路由同一道写入门；命令服务惰取，未组合时安静跳过）。
 import { agentSessionFactsOf, registerRollbackCommand, type CommandServiceLike, type RollbackCommandHost } from './core/command-rollback.ts'
 import { cleanupAbortedInstall, hasDshBundlePatch, installAnchorFromProfileContext, installErrorFor, uninstallViaCli, readInstalledVersion, reconcileBundlesAfterInstall, listInstalledPlugins, profileNameFromProfileContext, resolveProcessProfileName, resolveProfileDir, readProfileManifest, runDshPlugin, validateProfileName } from './core/plugin-cli.ts'
-import { ImportUserSkippedError, type ConfigAdapter, type CredentialsFacade, type ExportUnit, type FileSystemFacade, type HostContext, type ImportDecisions, type ImportPlan, type NamedNamespaceInfo, type NamespaceInfo, type PatchFileFacade, type PluginInfo, type PluginsFacade, type Portability, type SecretScanner, type SessionFormatDisposition, type SessionMoveResult, type SessionParentRelation, type SessionRewriteResult, type SessionStoreFacade, type SettingsFacade, type SkillDefinitionView, type SkillStoreFacade, type SkillSummaryView, type WorkspaceFacade } from './core/types.ts'
+import { ImportUserSkippedError, type ConfigAdapter, type CredentialsFacade, type DataDirHint, type ExportUnit, type FileSystemFacade, type HostContext, type ImportDecisions, type ImportPlan, type NamedNamespaceInfo, type NamespaceInfo, type PatchFileFacade, type PluginInfo, type PluginsFacade, type Portability, type SecretScanner, type SessionFormatDisposition, type SessionMoveResult, type SessionParentRelation, type SessionRewriteResult, type SessionStoreFacade, type SettingsFacade, type SkillDefinitionView, type SkillStoreFacade, type SkillSummaryView, type WorkspaceFacade } from './core/types.ts'
 import { PLUGIN_NPM_PACKAGE } from './core/update-check.ts'
 import { planSelfUpdate, runSelfUpdate, type SelfUpdateOutcome } from './core/self-update.ts'
 import { createAdapters } from './adapters/index.ts'
@@ -2984,7 +2984,9 @@ function makeRoutes(deps: RoutesDeps): {
           const selected = adapters
             .filter((a) => (only === undefined ? a.defaultIncluded : only.includes(a.id)))
             .map((a) => a.id)
-          const preview: { section: SectionId; count: number; sizeBytes: number; items: ExportUnit[] }[] = []
+          const preview: {
+            section: SectionId; count: number; sizeBytes: number; items: ExportUnit[]; hints?: DataDirHint[]
+          }[] = []
           let totalSize = 0
           let sectionsFailed = 0
           // 失败分区的**精确 id 列表**（t7）：sectionsFailed 只是计数，客户端无法据此标注是哪几个
@@ -3030,7 +3032,7 @@ function makeRoutes(deps: RoutesDeps): {
               items = await enrichExportUnits(host, adapter, items)
               // sessions：单元级活跃时间（日志 mtime），元数据缓存没覆盖的会话靠它排序
               if (adapter.id === 'sessions' && items.length > 0) sessionActivityTimes = await previewActivityTimes(host, adapter, section, summary?.statTimes)
-              preview.push({ section: adapter.id, count, sizeBytes: size, items })
+              preview.push({ section: adapter.id, count, sizeBytes: size, items, hints: section.hints })
               totalSize += size
             } catch {
               sectionsFailed += 1

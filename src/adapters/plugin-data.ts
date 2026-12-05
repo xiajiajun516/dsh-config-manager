@@ -74,8 +74,8 @@ import type { ListRelPathsScope } from './file-collection.ts';
 import type { FilesSection } from '../schema/types.ts';
 import type { ManifestArea } from '../schema/types.ts';
 import type {
-  ApplyResult, ExportOptions, ExportSection, ExportUnit, FileSystemFacade, HostContext, ImportContext,
-  PlanItem, SectionPreview,
+  ApplyResult, DataDirHint, ExportOptions, ExportSection, ExportUnit, FileSystemFacade, HostContext,
+  ImportContext, PlanItem, SectionPreview,
 } from '../core/types.ts';
 
 /** 区域条目（来源 + 区域），编译期与运行期唯一的区域表示 */
@@ -234,6 +234,8 @@ interface CollectScope {
   warnings: string[];
   /** 本轮被全来源收敛掉的区域（`P1-2`；开关关着时恒为空） */
   convergenceDrops?: readonly OwnerConvergenceDrop[];
+  /** 本轮产出的结构化提示（`P1-12b`）：收集期才拿得到的事实（未授权 / 环境变量覆盖） */
+  hints?: DataDirHint[];
 }
 
 export interface PluginDataAdapterOptions {
@@ -326,6 +328,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   private declarationWarnings: string[] = [];
   /** 「写了但不生效」的单项（`exclude: ["cache/"]` 这类）：区域仍在，只是那条规则没生效 */
   private patternWarnings: string[] = [];
+  /** 同一批事实的结构化出口（`P1-12b`）：中文串留给 warnings，界面用这份 */
+  private patternHints: DataDirHint[] = [];
   /** 本次扫描的声明集合（key = profile|pkg），供 recordLedger 写回 */
   private driftPending: ReadonlyMap<string, { name: string; areas: DeclaredAreaRecord[] }> | undefined;
   /** 每次收集调用一份作用域（listRelPaths 写、unitIdOf 读）：绝不放实例字段，否则并发两路互相覆盖 */
@@ -362,6 +366,32 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   private facadeOf(ctx: HostContext, root: PluginDataRoot): FileSystemFacade | undefined {
     if (root === 'absolute') return undefined;
     return root === 'dshHome' ? ctx.fs : ctx.homeFs;
+  }
+
+  /** 结构化提示只进本次调用的作用域（绝不放实例字段：审计 P2-7 的并发串台） */
+  private pushHint(hint: DataDirHint): void {
+    const scope = this.scope.getStore();
+    if (scope === undefined) return;
+    if (scope.hints === undefined) scope.hints = [];
+    scope.hints.push(hint);
+  }
+
+  /**
+   * 本轮的结构化提示：声明扫描那份（实例，随扫描结果一起更新）+ 收集期那份（作用域）。
+   *
+   * 空数组、同一 (kind, plugin, area, field) 只留一条：界面按 kind 分组渲染，重复行只会是噪音。
+   */
+  private collectHints(scope: CollectScope): DataDirHint[] {
+    const all = [...this.patternHints, ...(scope.hints ?? [])];
+    const seen = new Set<string>();
+    const out: DataDirHint[] = [];
+    for (const hint of all) {
+      const key = [hint.kind, hint.plugin, hint.area ?? '', hint.field ?? '', hint.envVar ?? ''].join('\u0000');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(hint);
+    }
+    return out;
   }
 
   /** 本分区可收集区域（内置 + 自述声明） */
@@ -497,6 +527,14 @@ export class PluginDataAdapter extends FileCollectionAdapter {
             vars,
           ));
           // 未授权，已跳过（不是「已拒绝」：我们从没向用户要过这份授权）
+          // `P1-12b`：结构化提示 —— 用户要能照着改 `package.json`，所以 field 给完整那一行。
+          this.pushHint({
+            kind: 'notAuthorized',
+            plugin: declaredPackageOf(source) ?? source.id,
+            area: area.relPath,
+            field: 'allowOutsideHome: true',
+            target: clipReportValue(value ?? ''),
+          });
           continue;
         }
         // `declaredRelPath` 记的是**声明里写的**那个路径：身份锚在它上面，`resolve` 搬家时
@@ -588,6 +626,15 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         : 'adapter.pluginDataFieldIgnored';
       return engineMsg(key, vars);
     });
+    // `P1-12b`：同一批事实的结构化出口。**不从中文串反推**（那正是要消灭的反模式），
+    // 直接用扫描器给的 `field` / `value`（`field` 就是作者写进 package.json 的那个键名）。
+    this.patternHints = patterns.slice(0, MAX_LISTED_PATHS).map((w) => ({
+      kind: 'droppedRule' as const,
+      plugin: w.packageName,
+      area: w.path,
+      field: w.field,
+      value: clipReportValue(w.value),
+    }));
     // 坏声明逐条点名（审计 A4）：只丢那一条区域，同一声明的其它区域照旧收集 ——
     // 静默丢掉等于让用户以为「这个插件没有数据」，而它其实有一半数据在包外
     this.declarationWarnings = dropped.slice(0, MAX_LISTED_PATHS).map((d) => engineMsg(
@@ -868,6 +915,14 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         const env = this.envPositionOf(ctx, area);
         if (env !== null) {
           warnings.push(engineMsg('adapter.pluginDataEnvOverridden', { path: rel, env: env.name }));
+          // `P1-12b`：让用户看见「哪个变量把它搬走了、现在指向哪」——这是他能动手改的那一项。
+          this.pushHint({
+            kind: 'envOverride',
+            plugin: declaredPackageOf(entry.source) ?? entry.source.id,
+            area: rel,
+            envVar: env.name,
+            target: clipReportValue(env.value),
+          });
           continue;
         }
       }
@@ -1084,7 +1139,11 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     // 每次导出各持一份作用域（审计 P2-7）：告警与区域表都属于**这一次**调用，收尾时从它合并/登记
     const scope: CollectScope = { warnings: [] };
     const out = await this.scope.run(scope, () => super.export(ctx, options));
-    const merged: ExportSection<FilesSection> = { ...out, warnings: [...out.warnings, ...scope.warnings] };
+    const merged: ExportSection<FilesSection> = {
+      ...out,
+      warnings: [...out.warnings, ...scope.warnings],
+      hints: this.collectHints(scope),
+    };
     if (scope.entries !== undefined) this.unitsOf.set(merged, scope.entries);
     if (scope.entries !== undefined) this.areasOf.set(merged, this.buildAreaManifest(scope.entries));
     return merged;
@@ -1096,6 +1155,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     const section: ExportSection<FilesSection> = {
       ...out.section,
       warnings: [...out.section.warnings, ...scope.warnings],
+      hints: this.collectHints(scope),
     };
     if (scope.entries !== undefined) this.unitsOf.set(section, scope.entries);
     if (scope.entries !== undefined) this.areasOf.set(section, this.buildAreaManifest(scope.entries));
