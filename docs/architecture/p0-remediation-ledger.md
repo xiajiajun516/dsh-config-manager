@@ -20,7 +20,7 @@
 | Phase 0 基线复核 | **完成** | — | 任务书 §3 八项全覆盖 | `c74ba0aa` / `0ae2f80f` |
 | **1a 抽离（零行为）** | **完成**（c1–c4；独立复核 PASS；未获批准不进 1b） | RV-09 已执行；RV-04 实现侧已覆盖（V3 含 `parent-unresolvable`）、文档侧待与 RV-03/05 同批改判据表；RV-12 待 `移动审计` 对账 | V1a 67/67 IDENTICAL + V1b 18/0/0 + V2 23/23 + V3 8/8 + V4 0 命中 | `efc1deac` / `39afb304` / `8e359ded` / `53af36bd` |
 | Phase 2 终态+闭环 | 未开始 | RV-01 闭环设计（Q12）+ RV-02 终态表（Q13） | 部分失败→`NEEDS_ATTENTION`；有「解决后释放」路径与测试 | — |
-| 1b 接入 | 未开始 | Q14、Q15、RV-03、RV-05、RV-06、门面桩（A5） | 4 用例红→绿；「判定后换 symlink」写入失败 | — |
+| **1b 接入** | **波 1 完成**（W1 + W2）；波 2/3 待建人 | Q14、Q15 已裁并已落；RV-03/05/06 仍开口 | T1–T4 红→绿；「判定后换 symlink」写入失败；导入报告能读出「N 失败 / M 已写」 | `ed6aa3c3` / `ea118bbc` |
 | Phase 3 收集一致 | 未开始 | RV-07（Q17） | self=5 项 + 漂移守卫绿 + GUI/CLI 敏感名一致 | — |
 | Phase 4 并发 | 未开始 | Q1/Q2 回填（B2）、Q16（RV-08） | 并发用例全绿；超时后无并发写 | — |
 | Phase 5 全量回归 | 未开始 | 1a–4 全部合入 | `typecheck` / `check:all` / `depcruise` / 平台用例 | — |
@@ -125,6 +125,22 @@
 | ③ | W1 的 `B-1..B-4` 变红 → **停下报 Chief 判**，不许自己判完改期望 | 方案 §5 第 5 条 |
 
 **T4 指派（补方案缺口）**：plan→apply 之间的真 TOCTOU **不是可选项**，由 **W3 在波 2** 实现为 T4，与 T1–T3 同一测试文件。注入序列 = 真 home 无链接 → `analyzeImport` 得 `Create` → **apply 前**把目录换成 junction → 再写。**基线未实测**（机制同 T1，预期红），1b 首次跑必须记录真实输出，不得冒充已验证。
+
+### E5 · 2026-12-05 · 波 1 交付与验收（W1 Q14 收紧 / W2 reject 错误码）
+
+**提交**：`ed6aa3c3`（W1，2 文件）/ `ea118bbc`（W2，2 文件）。各自只含自己的写集，其余 7 条为他人未提交的在飞改动（`src/client/sync/*` + `src/client/common/routes.ts`），未被带入。
+
+**队长自跑（不采信回执）**：`target-safety.test.ts` 9/9、`atomic-write.test.ts` 22/22、`restore-target-symlink.test.ts` 5/5、`tests/core/restore.test.ts` 18/18，全 exit 0；`typecheck` exit 0；`check:all` exit 0。
+
+**三处必须留档的事实**：
+
+1. **W1 偏离了 brief 的字面口径，且偏离是对的**：brief 说「C-4 改成断言 `'target-unreadable'`」，但本机 win32 对「路径某段是普通文件」实测抛 **ENOENT**（四种构造全 ENOENT），照字面改会在修完后变红。故拆成 **C-4**（真实 fs，按平台实际 errno 断言）与 **C-4b**（受控 errno 注入，钉 Q14；win32 上唯一能红的判据）。注入的是 errno 形状而非判定结果，`t.after` 复原，基线照样走自己的 catch 分支 ⇒ 仍是判据红，不是自我实现。
+
+2. **W1 的 typecheck 绿有一半不是它的功劳**：首次跑 9 条错误全在 `src/client/sync/sync-entry.ts`（`toast.syncV2*` 键缺失），来源是**他人未提交的在飞改动**；那批补齐后 typecheck 才 0。**结论：typecheck 的绿不能单独归因给 W1**，但它对 W1 的两个文件零诊断这一点可归因。
+
+3. **1a 的 V1a 等价判据自此不再适用**：`target-safety.ts` 的代码段已因 Q14 改变（`if (code !== 'ENOENT')`），不再是「与 `0ae2f80f` 逐字等价」。**后人不得拿 V1a 去核 1b 之后的提交**——那会把「有意收紧」误判成「搬运走样」。1a 的等价性只在 `39afb304`..`53af36bd` 区间成立。
+
+**同步版不对称的处置（W2 上报，队长裁定：本批不补）**：`atomicWriteFileSync` 的 reject 分支（`:359`，键 `utils.atomicWrite.symlinkRejectedSync`）仍抛无 `code` 的 `Error`。实测**无任何生产调用者向同步版传 `symlink` 策略**（`plugin-cli.ts` / `dsh-profile-launcher.ts` / `dsh-profile-manager.ts` 只传 `mode`）⇒ 该分支当前**不可达**。故不补：给不可达分支加码是死重量。**触发条件**：若将来有同步调用传 `symlink:'reject'`，同一行补同一个码。
 
 ## 8. E1 之后的两处口径更正（Chief 裁定，队长复核后采纳）
 
