@@ -36,7 +36,8 @@
     "schemaVersion 的「是否受支持」不属结构校验：实现按 isSupported/canImport 做版本协商（规格 §6），v>1 与 v<1 都硬失败。",
     "已记录的实现缺口：validateManifest 用 `typeof enc !== 'object'` 判定 security.encryption（`src/schema/manifest.ts`），而 JavaScript 中数组的 typeof 也是 'object'，故数组被实现当作合法 encryption 接受。本 schema 按规格 §2.2/§4.4 只接受「对象或 null」，比实现更严——这是刻意的、已记录的落差，不是静默漂移。",
     "extrasSkipped（可选，`{path, bytes, reason}[]`）记录导出侧被预算剔除的 extras 条目，本 schema 刻意不声明其类型与必需性：实现对它只做 warning 级宽容校验（缺失合法、畸形仅告警、绝不拒绝包），按「schema 不得比实现更严」的原则，声明即会与实现单侧漂移（规格 §2.2）。",
-    "fileSectionRedactions（可选，`{section, path, action, reason?}[]`）记录文件类分区里被脱敏或整文件排除的凭据，只有路径与原因码、永不含值；同样只做 warning 级宽容校验（缺失合法、畸形仅告警），故刻意不声明类型（同条原则：schema 不得比实现更严）。加密快照不写该字段。"
+    "fileSectionRedactions（可选，`{section, path, action, reason?}[]`）记录文件类分区里被脱敏或整文件排除的凭据，只有路径与原因码、永不含值；同样只做 warning 级宽容校验（缺失合法、畸形仅告警），故刻意不声明类型（同条原则：schema 不得比实现更严）。加密快照不写该字段。",
+    "areas（可选，`ManifestArea[]`）记录导出包内 `plugin-data` 区域的身份与位置信息（仅含标识与路径描述，不含额外策略；缺省表示旧包或不启用稳定身份）；本 schema 刻意不声明其类型与必需性，因为当前两阶段推进期实现对它只做宽容读取（`validateManifest` 不因 `areas` 字段畸形而拒绝包），声明 `properties.areas` 会违反「schema 不得比实现更严」原则（规格 §2.2）。"
   ],
   "type": "object",
   "required": ["schemaVersion", "exporter", "source", "exportedAt", "sections", "security"],

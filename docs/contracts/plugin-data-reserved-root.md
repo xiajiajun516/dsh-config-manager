@@ -4,10 +4,10 @@
 >
 > - 状态：**预留根（spec-first）**。DSH 自身**尚未创建**该目录、也**尚未**把它作为插件数据的默认位置；
 >   本契约只固定「一旦它存在，规则是什么」，不宣称它是 DSH 的官方目录。
-> - 本仓实现状态：**仅注册表形状 + 单测**。`src/core/plugin-data-registry.ts` 的 `reservedRootSources()` 会产出这三段区域，
->   但它**尚未接入分区来源表**（来源仍只有「内置来源 + 已安装插件的 `dsh.dataDirs` 声明」），告警码也只存在于文案表里、还没有调用点。
->   换句话说：**今天这个目录即使存在，也不会被自动收录**。接线属于后续步骤，接线完成前本契约是「可被第三方照着实现的规则」，不是「已生效的行为」。
-> - 取证基线：当前工作树（`package.json` 版本 0.13.0，本批**不改变**任何版本号）。
+> - 本仓实现状态（两阶段）：
+>   - **本插件读侧已接线并验证**：`src/core/plugin-data-registry.ts` 的 `reservedRootSources()` 已在 `PluginDataAdapter`（`src/adapters/plugin-data.ts`）接入来源表，会按当前 profile 的 `dependencies` 白名单扫描 `$DSH_HOME/plugin-data/<pkg>/`（受条目上限 `RESERVED_ROOT_MAX_ENTRIES` 保护，过滤敏感文件名并产出 `adapter.pluginDataReservedUnknownPackage` / `adapter.pluginDataReservedTruncated` 告警；已卸载插件目录由 `PluginDataAdapter` 的未知/悬空目录逻辑报告）。
+>   - **DSH 宿主写侧仍待落地**：DSH 本体目前尚未普遍把插件数据写入 `$DSH_HOME/plugin-data/<pkg>/`；在该目录为空或不存在时，本通道静默不产生文件、不报错也不阻塞导出。
+> - 取证基线：当前实现基线为 `dsh-config-manager@0.14.0`。
 > - 相关契约：`docs/contracts/plugin-data-declaration.md`（声明通道与 `@$` 身份前缀）、`docs/contracts/bundle-format-v1.md`（文件类分区的落盘形态）。
 
 ## 1. 为什么要有这个根
@@ -51,16 +51,13 @@
 - `@$` 是保留前缀：声明通道里以 `@$` 开头的 `path` 一律拒绝（`parseDeclaredAreas` 的 `reserved-prefix`），
   所以**外部声明无法伪造** `plugin-data/…` 的身份，也无法把 `@$` 形的路径塞进包内引用。
 
-## 5. 收集与写侧的边界（接线后生效）
+## 5. 收集与写侧的边界
 
-下面四条是本契约规定的**规则**；其中只有「包名合法性」（§3）与「身份编码」（§4）已在代码里落地并有单测，
-其余依赖文首状态里说的接线，**在此之前不产生任何实际行为**。
+下面四条是本契约规定的**规则**：包名合法性（§3）、身份编码（§4）以及本插件读侧采集与告警已接入 `PluginDataAdapter`；DSH 本体侧尚未普遍落盘该目录，因此目录下有真实插件数据时的端到端宿主产包行为取决于 DSH 写入侧何日落地。
 
 - **收录条件**：包必须在当前 profile 的 `dependencies` 里（与 `dsh.dataDirs` 声明通道同一条白名单：只读当前 profile 实际安装的那份 `package.json`）。
   未安装的包即使 `plugin-data/<pkg>/` 存在，也不收录、不建立白名单。
-- **未认领告警**（文案已存在，**调用点尚未接线**）：`adapter.pluginDataReservedUnknownPackage`（目录存在但包未安装）、
-  `adapter.pluginDataReservedSkipped`（区域被跳过）、`adapter.pluginDataReservedTruncated`（包数超上限被截断）。
-  接线前它们不会出现在任何报告里 —— 读到这里的人不应把「没有告警」当成「目录干净」。
+- **未认领与超限告警**（已在 `PluginDataAdapter` 接入）：`adapter.pluginDataReservedUnknownPackage`（目录存在但包未安装，最多列出前 10 个未认领包名）与 `adapter.pluginDataReservedTruncated`（目录总条目超过 `RESERVED_ROOT_MAX_ENTRIES` 上限时告警截断）；文案键 `adapter.pluginDataReservedSkipped` 保留在文案表中供单区域跳过提示使用（目录整体不存在或不可读时静默跳过）。
 - **敏感值**：命中敏感文件名/敏感路径形状的条目在收集期剔除并计数（与其它插件数据区域同一判据），预留根不是绕过通道。
 - **写入**：导入时只有「本机已安装包」对应的预留区域在白名单内；包里的 `plugin-data/…` 路径**本身不构成授权**。
   这一点与 `dsh.dataDirs` 一致，理由相同：不能让一个恶意备份包决定它能写哪里。
