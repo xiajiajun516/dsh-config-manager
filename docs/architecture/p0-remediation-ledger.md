@@ -187,6 +187,39 @@
 
 **落盘**：`46e98f51`（W3）+ `6dd96a3e`（W5 与上述模块）。提交信息里写明「作者未自报，用户裁定接受」。自跑验证：typecheck 0、`check:all` 0、两个新测试 7/7、恢复侧 23/23、波 1 两组 31/31。
 
+### E8 · 2026-12-05 16:19 · 波 2 收口：W4 接线 + 补测落盘
+
+**背景**：E7 用户裁定接受 W3/W5 后，工作树出现 4 个 adapter 未提交改动（`extras.ts` / `mcp.ts` / `plugin-files.ts` / `plugins.ts`，mtime 16:03），内容 = 7 处写点全部替换为 `writeImportFile`。作者不明（同 E7 情形），按 E7 同一口径处理：不追查、接受实现、**先补测试再提交**。
+
+**落盘**
+
+| 提交 | 内容 |
+|---|---|
+| `e39f12cb` | W4 — 7 处门面写点改调 `writeImportFile`（纯调用面切换，错误形状未变） |
+| `00dd24af` | W4 补测 — `tests/host/import-write-wiring.test.ts` 360 行，10 用例 |
+
+**补测红证（队长自跑复核，非采信回执）**
+
+- 现树 `node --test tests/host/import-write-wiring.test.ts` = 10/10 pass
+- 基线 `46e98f51`（worktree `.dcm-base46`）= 2 pass / 8 fail
+- 8 红分别对应 7 处接线 + 1 条端到端两数；2 绿是刻意保留的正常路径对照（防「一律拒绝」假绿）
+- 判别手法：目标父目录做成指向 home 外的 junction，而非往 `ref` 塞 `../`（后者在计划期就被挡，测不到写入期收口）
+
+**口径确认**
+
+- **G4 接受**：裸 fs 三处（mkdir / copyFile / rename）走 `applyItem` 入口前置统一判，而非「指到 `writeImportFile`」。理由：流式 `copyFile` 不能整条进内存。功能等价（T3 有红证）。
+- **G5 待统一（本轮不做）**：写入期拒绝走 `restore.pathEscape`（`file-collection.ts:232`），计划期走 `import.targetFence`（`target-fence.ts:47`）。同一语义两个文案键，用户会看到两种说法。**触发条件**：下次动这两处文案时一并统一，或用户点名要求。
+
+**在飞未提交（不动）**
+
+| 文件 | 归属 | 状态 |
+|---|---|---|
+| `src/adapters/file-collection.ts`（M） | T6 | 错误码保留（`busyErr.code = code`），未提交 |
+| `tests/host/import-write-fence.test.ts`（M） | T6 | +36 行，未提交 |
+| `docs/architecture/data-dirs-v3-migration-plan.md`（M） | v3 队 | MD040 一处（`check:all` 唯一红），已 note v3队长 |
+
+**验证（队长自跑）**：typecheck 0、`import-write-wiring.test.ts` 10/10、`import-write-fence.test.ts` 5/5、6 个适配器测试 160/160、`check:all` 唯一红 = v3 文档 MD040。
+
 ## 8. E1 之后的两处口径更正（Chief 裁定，队长复核后采纳）
 
 ### 8.1 冲突声明（AGENTS.md §0，必须写出来）
