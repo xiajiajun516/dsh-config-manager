@@ -17,7 +17,7 @@
 import { draftFromTranscript } from './session-source.ts';
 import type { RootProbeOptions, SessionDraft } from './session-source.ts';
 import { sessionSourceOf } from './session-source.ts';
-import type { ForeignSource } from './registry.ts';
+import type { ForeignSource } from './types.ts';
 import { engineMsg } from './messages.ts';
 import { FOREIGN_TRUTH_TABLES } from './truth-table.ts';
 import type { ForeignTruthTableEntry } from './truth-table.ts';

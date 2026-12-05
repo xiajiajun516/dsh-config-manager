@@ -56,6 +56,8 @@ import { endpoint, registerRoutes, requireJsonObject, writeJson, readJsonBody, e
 // 备份包专用 ZIP 限额（2 GiB）：只有本插件自己的备份包走它，外部来源 ZIP 仍守 DEFAULT（utils/zip.ts）
 import { BUNDLE_ZIP_LIMITS, type ZipSafetyLimits } from './utils/zip.ts'
 import { installHostRequestTrust } from './routes/request-trust.ts'
+import type { RouteEnvInferred, SelectionView } from './routes/context.ts'
+export type { RouteEnvInferred }
 import { buildRoutes } from './routes/index.ts'
 import { makeSyncV2Engine, makeSectionScanLocal, makeHostRestoreVersion, makeLazySyncV2Groups, createSyncV2RunHost } from './sync/v2/engine/assemble.ts'
 import { createAgentToolDeps } from './routes/model-tools-deps.ts'
@@ -80,7 +82,7 @@ import { BOOT_STATE_DIR_NAME, LEGACY_BOOT_STATE_DIR_NAME, StartupClassifyTimeout
 // Phase 1 P0-3：启动救援模式（备份 patch/package.json → 写最小 patch → 中和 bundles）
 import { enterRescueMode, exitRescueMode, rescueAppliedInThisProcess, rescueModeStatus } from './core/boot-rescue.ts'
 import { auditBootSafety, type BootSafetyReport } from './core/boot-safety.ts'
-import { createRecoveryOrchestrator, type RecoveryExecutorFns, type RecoveryOrchestrator } from './core/recovery-orchestrator.ts'
+import { createRecoveryOrchestrator, type RecoveryExecutorFns } from './core/recovery-orchestrator.ts'
 import { JournalStore } from './core/journal.ts'
 import { RunRegistry } from './core/run-registry.ts'
 import { registerModelTools } from './core/model-tools.ts'
@@ -108,7 +110,7 @@ import { isRollbackEnabled, onRollbackEnabledChange, setRollbackEnabled } from '
 // t3：宿主斜杠命令 /rollback（与 HTTP 路由同一道写入门；命令服务惰取，未组合时安静跳过）。
 import { agentSessionFactsOf, registerRollbackCommand, type CommandServiceLike, type RollbackCommandHost } from './core/command-rollback.ts'
 import { cleanupAbortedInstall, hasDshBundlePatch, installAnchorFromProfileContext, installErrorFor, uninstallViaCli, readInstalledVersion, reconcileBundlesAfterInstall, listInstalledPlugins, profileNameFromProfileContext, resolveProcessProfileName, resolveProfileDir, readProfileManifest, runDshPlugin, validateProfileName } from './core/plugin-cli.ts'
-import { ImportUserSkippedError, type ConfigAdapter, type CredentialsFacade, type DataDirHint, type ExportUnit, type FileSystemFacade, type HostContext, type ImportDecisions, type ImportPlan, type NamedNamespaceInfo, type NamespaceInfo, type PatchFileFacade, type PluginInfo, type PluginsFacade, type Portability, type SecretScanner, type SessionFormatDisposition, type SessionMoveResult, type SessionParentRelation, type SessionRewriteResult, type SessionStoreFacade, type SettingsFacade, type SkillDefinitionView, type SkillStoreFacade, type SkillSummaryView, type WorkspaceFacade } from './core/types.ts'
+import { ImportUserSkippedError, type ConfigAdapter, type CredentialsFacade, type DataDirHint, type ExportUnit, type FileSystemFacade, type HostContext, type ImportDecisions, type ImportPlan, type NamedNamespaceInfo, type NamespaceInfo, type PatchFileFacade, type PluginInfo, type PluginsFacade, type SecretScanner, type SessionFormatDisposition, type SessionMoveResult, type SessionParentRelation, type SessionRewriteResult, type SessionStoreFacade, type SettingsFacade, type SkillDefinitionView, type SkillStoreFacade, type SkillSummaryView, type WorkspaceFacade } from './core/types.ts'
 import { mergeIdentityMigrationPreviews, type IdentityMigrationPreview } from './core/selection-model.ts'
 import { PLUGIN_NPM_PACKAGE } from './core/update-check.ts'
 import { planSelfUpdate, runSelfUpdate, type SelfUpdateOutcome } from './core/self-update.ts'
@@ -125,7 +127,7 @@ import { isPatchLayerRel, profilePatchRel, readEffectivePatchLines, USER_PATCH_F
 import { createLocalPluginPackHook } from './core/local-plugin-host.ts'
 import { ENCRYPTED_CONTAINER_CODE, createEncryptionProvider, readContainerKind, encryptArchive } from './security/index.ts'
 import { createHardenedZipParser } from './security/zip-security.ts'
-import { annotateSessionsPlanItems, readSessionMeta, readSessionMetaWithTitles, type SessionMetaIndex } from './core/session-meta.ts'
+import { annotateSessionsPlanItems, readSessionMeta, readSessionMetaWithTitles } from './core/session-meta.ts'
 import { projectKeyOf, sessionIdKey } from './core/session-select.ts'
 import { PROJECT_KEY_RE, readLogCwdFromBytes, rewriteSessionLogDir } from './utils/session-log.ts'
 import { probeSessionFormats, resolveSessionFormatVersion } from './utils/session-format.ts'
@@ -167,7 +169,7 @@ import {
 import type { SyncConfig, SyncTransportType } from './sync/sync-config.ts'
 import { createPrepareSync } from './sync/config-issue-reporting.ts'
 import { AUTO_SYNC_OPT_IN_SECTIONS, defaultSyncSelection, effectiveSections, OPT_IN_SYNC_SECTIONS, readAllSyncSelections, readAllSyncSelectionsSync, readSyncSelection } from './sync/sync-selection.ts'
-import type { SyncSelection, SyncSelectionMode } from './sync/sync-selection.ts'
+import type { SyncSelection } from './sync/sync-selection.ts'
 import type { SyncTransport } from './sync/transport.ts'
 import { GitMarketReader } from './market/reader.ts'
 import { parseMarketIndex } from './market/index-parser.ts'
@@ -180,7 +182,7 @@ import { parseGitHubRepoUrl } from './market/repo-url.ts'
 import { StarCache } from './market/star-cache.ts'
 import { createConfiguredSecretScanner, type ConfiguredSecretPatterns } from './security/secret-scanner.ts'
 import { createTtlAsyncCache } from './utils/ttl-cache.ts'
-import { isFileSection, SECTION_IDS } from './schema/config.ts'; import { buildSyncSectionCatalog } from './schema/section-catalog.ts'; import { type SectionRiskTier } from './sync/auto-apply-sections.ts'  // 体量棘轮（3796）只剩 1 行余量：新 import 一律并入本行，别新起一行
+import { isFileSection, SECTION_IDS } from './schema/config.ts'; import { buildSyncSectionCatalog } from './schema/section-catalog.ts'  // 体量棘轮（3796）只剩 1 行余量：新 import 一律并入本行，别新起一行
 import { stringifyJsonSafe } from './utils/json.ts'
 import type { SectionId } from './schema/types.ts'
 import { isSameOrChild } from './utils/paths.ts'
@@ -1862,25 +1864,7 @@ const WEBDAV_TIMEOUT_MS = 120_000
 
 
 
-/**
- * 路由组依赖（src/routes/**）的真值类型。
- *
- * 为什么是「打印出来的字面类型」而不是 ReturnType<typeof makeRouteEnv>：makeRouteEnv 是
- * makeRoutes 内部的闭包构造，TypeScript 不能把函数内的推断类型导出。做法是：临时加一行
- * const probe: number = makeRouteEnv()，用 tsc --noEmit --noErrorTruncation 打印推断类型
- * （见 W1 报告的重测配方），把结果落到这里；makeRoutes 里的 const routeEnv: RouteEnvInferred =
- * 注解保证两侧不漂移（新增依赖漏登记会在构造点报错）。
- */
-/**
- * 路由组依赖（src/routes/**）的真值类型。
- *
- * 为什么是「打印出来的字面类型」而不是 ReturnType<typeof makeRouteEnv>：makeRouteEnv 是
- * makeRoutes 内部的闭包构造，TypeScript 不能把函数内的推断类型导出。做法是：临时加一行
- * const probe: number = makeRouteEnv()，用 tsc --noEmit --noErrorTruncation 打印推断类型
- * （见 W1 报告的重测配方），把结果落到这里；makeRoutes 里的 const routeEnv: RouteEnvInferred =
- * 注解保证两侧不漂移（新增依赖漏登记会在构造点报错）。
- */
-export type RouteEnvInferred = { sessionExportFetch: ((input: string, init: RequestInit) => Promise<Response>) | undefined; sessionExportPort: number | undefined; adapters: ConfigAdapter<unknown>[]; sessionHealth: { homeDir: string; targetFormatVersion: () => number | undefined; workspaceKeys: () => Promise<ReadonlySet<string>>; knownSessionIds: () => Promise<ReadonlySet<string>>; sessionMeta: (ids: readonly string[]) => Promise<SessionMetaIndex>; }; backupScheduler: BackupScheduler; bootSafetyAudit: () => Promise<BootSafetyReport>; cancelDecisionTimeoutMs: number; buildMarketSummary: (e: { url: string; addedAt: string; }) => Promise<MarketSummary>; credentials: CredentialProvider; dataDir: string; exportsDir: string; syncRootDir: string; syncScope: SyncScope; githubAuth: GitHubAuthClient; githubClientId: string | undefined; githubClientSecret: string | undefined; githubFlows: DeviceFlowStore; history: MigrationStore; host: ConfigManagerHostContext; itemCached: (url: string, itemId: string) => Promise<boolean>; knownSyncSectionIds: Set<SectionId>; makeImporter: (limits?: ZipSafetyLimits) => Importer; makeMarketReader: () => GitMarketReader; makeRecoveryExecutors: (runId: string) => RecoveryExecutorFns; makeSyncEngine: (cfg: SyncConfig, engineOpts?: { optInSections?: readonly SectionId[]; }) => SyncEngine; marketBootAutoRefreshed: { value: boolean; }; marketCacheIndex: (url: string) => string; marketDir: string; marketCacheItemDir: (url: string) => string; marketStarCache: StarCache; marketWorkDir: (url: string) => string; meGitHubRest: GitHubAuthRest; meService: MyRepoService; meTokenProvider: () => Promise<string>; msg: MsgFunc; prepareSync: (body: Record<string, unknown>) => Promise<SyncConfig>; pluginVersion: string; profileLauncher: DshProfileLauncher; profileRuntime: DshProfileRuntimeRegistry; profiles: DshProfileManager; pruneStagedMarketZips: () => Promise<void>; readCachedIndexObj: (url: string) => Promise<MarketIndex | null>; recoveryOrchestrator: RecoveryOrchestrator; resolveSyncPassword: (ref: string) => Promise<string | undefined>; roots: string[]; runAbortControllers: Map<string, AbortController>; runCancels: Map<string, { signal: AbortController; settle: (d: 'rollback' | 'keep') => void; decided: boolean }>; runs: RunRegistry; scheduler: AutoSyncScheduler; selectionCache: Partial<Record<SyncTransportType, SyncSelection>>; selectionOptInSections: (channel: SyncTransportType, onlyAuto?: boolean) => SectionId[]; selectionView: (channel: SyncTransportType) => Promise<SelectionView>; selectionViewByChannel: () => Promise<Record<SyncTransportType, SelectionView>>; snapshotEntrySections: (snapshotDir: string) => Promise<string[]>; snapshotsDir: string; starPromptRepoUrl: string; syncCredentialsByChannelView: () => Promise<Record<SyncTransportType, { encryptPasswordConfigured: boolean; decryptPasswordConfigured: boolean; }>>; syncDir: string; syncPasswordConfigured: (ref: string) => Promise<boolean>; syncWorkDir: { inspect: (repoUrl: string, opts?: { detail?: boolean; subdir?: string; }) => Promise<{ facts: GitWorkDirFacts; } | { error: string; }>; rebuild: (repoUrl: string, mode: 'relink' | 'adopt' | 'reclone', subdir?: string) => Promise<GitWorkDirFacts>; }; syncSectionCatalog: { id: SectionId; displayName: string; portability: Portability; defaultIncluded: boolean; riskTier: SectionRiskTier; autoSyncEligible: boolean; }[]; syncSessions: SyncSessionStore; tmpDir: string; tryAppendHistory: (raw: { kind: MigrationKind; result: MigrationResult; sections: string[]; operationId?: string; snapshotId?: string; runId?: string; source: 'api' | 'autosync' | 'backup-scheduler' | 'recovery' | 'cli' | 'internal'; summary: string; error?: string; }) => Promise<string | undefined>; withMutationGate: (op: string, handler: (req: IncomingMessage, res: ServerResponse, lockCtx?: MutationLockContext, journalCtx?: JournalRunContext) => Promise<void>, opts?: { journaled?: boolean; deferredSnapshot?: boolean; }) => ((req: IncomingMessage, res: ServerResponse) => Promise<void>); selfUpdate: (targetVersion: string) => Promise<SelfUpdateOutcome>; writeItemCache: (url: string, itemId: string, manifestRaw: string, zipBytes: Uint8Array) => Promise<void>; }
+/** 路由组依赖已下沉至 `./routes/context.ts`（W6 断开 routes ↔ index 环），此处仅再导出保兼容。 */
 
 
 interface RoutesDeps {
@@ -1943,8 +1927,6 @@ export interface PluginDiagnostics {
   /** dsh.profile.bundles 声明（非空即「替换默认插件栈」） */
   bundles: string[]
 }
-
-type SelectionView = { mode: SyncSelectionMode; sections: SectionId[]; sessionsLimit: number; sessionsInclude: string[]; encrypt: boolean; includeSecrets: boolean; deletePlugins: boolean; installPlugins: boolean }
 
 
 /**

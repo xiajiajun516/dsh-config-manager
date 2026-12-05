@@ -10,7 +10,7 @@ import { draftFromTranscript, sessionSourceOf } from './session-source.ts';
 import type { SessionSourceWiring } from './session-source.ts';
 import { readVibe, vibeSessionRoots } from './read-vibe.ts';
 import type { VibeSessionFile } from './read-vibe.ts';
-import type { ForeignSource } from './registry.ts';
+import type { ForeignSource } from './types.ts';
 
 export const vibeWiring: SessionSourceWiring<VibeSessionFile> = {
   id: 'vibe',

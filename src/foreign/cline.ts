@@ -8,7 +8,7 @@ import { draftFromTranscript, sessionSourceOf } from './session-source.ts';
 import type { SessionSourceWiring } from './session-source.ts';
 import { clineProbePaths, readCline } from './read-cline.ts';
 import type { ClineSessionFile } from './read-cline.ts';
-import type { ForeignSource } from './registry.ts';
+import type { ForeignSource } from './types.ts';
 
 export const clineWiring: SessionSourceWiring<ClineSessionFile> = {
   id: 'cline',

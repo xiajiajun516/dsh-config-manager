@@ -19,7 +19,19 @@ import { collectSessionSections } from './kernel.ts';
 import { foreignSourceLabelKey } from './source-modules.ts';
 import { probeConfiguredPaths } from './session-read.ts';
 import { envValue } from './platform-paths.ts';
-import type { ForeignSource } from './registry.ts';
+import type {
+  ForeignEvidenceKind,
+  ForeignImportResult,
+  ForeignLimitOverrides,
+  ForeignSectionOut,
+  ForeignSkip,
+  ForeignSkipCode,
+  ForeignSource,
+  ForeignSourceId,
+  ParsedTranscript,
+  TranscriptRecord,
+} from './types.ts';
+export type { ParsedTranscript, TranscriptRecord };
 import {
   irBump,
   irEarlier,
@@ -41,40 +53,8 @@ import type {
   SynthesisStats,
 } from './session-ir.ts';
 import { isRecord } from '../utils/guards.ts';
-import type { ForeignEvidenceKind, ForeignImportResult, ForeignLimitOverrides, ForeignSectionOut, ForeignSkip, ForeignSkipCode, ForeignSourceId } from './types.ts';
 
-/* ---------------- ① 归一记录（各来源只负责产出这个） ---------------- */
-
-/**
- * 一条**已归一**的源记录。
- *
- * 刻意不含任何「DSH 行式」知识（turn/step/seq 全在合成器里）—— 各来源只需要回答
- * 「这条是用户还是助手、有哪些内容块、什么时间、哪个 id、哪个模型」。
- */
-export interface TranscriptRecord {
-  readonly role: 'user' | 'assistant';
-  readonly blocks: readonly IrBlock[];
-  readonly time?: IrTimeMs | undefined;
-  readonly id?: string | undefined;
-  readonly model?: string | undefined;
-  readonly usage?: unknown;
-}
-
-/** 一次解析的结果（记账字段与竞品 `parseJsonlLines` 的 {recs,skipped,skippedLines} 同形） */
-export interface ParsedTranscript {
-  readonly records: readonly TranscriptRecord[];
-  /** cwd（源里最权威的那个；缺失 = 调用方转成 session-missing-cwd，绝不猜） */
-  readonly cwd?: string | undefined;
-  readonly createdAt?: IrTimeMs | undefined;
-  /** 源给的标题（空串 = 没有） */
-  readonly title: string;
-  /** 源记录的原始条数（含被忽略的） */
-  readonly raw: number;
-  /** 解析不出来的条数/坏行数 */
-  readonly bad: number;
-  /** 未迁移的记录类型 → 条数（**逐类计数，绝不静默**） */
-  readonly ignored: Record<string, number>;
-}
+/* ---------------- ① 归一记录（各来源只负责产出这个，定义已下沉至 types.ts） ---------------- */
 
 /** 一条待转码的会话草稿（IR 之上的「源侧元数据」） */
 export interface SessionDraft {

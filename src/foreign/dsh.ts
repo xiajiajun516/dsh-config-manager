@@ -22,7 +22,7 @@ import { probeConfiguredPaths } from './session-read.ts';
 import { DSH_HOME_ENV, dshProbePaths, readDshLogs, resolveDshHome } from './read-dsh.ts';
 import type { DshGeneration, DshSessionLogFile } from './read-dsh.ts';
 import { isSafeIrId } from './session-ir.ts';
-import type { ForeignSource, ForeignSourceContext, ForeignSourceDetection } from './registry.ts';
+import type { ForeignSource, ForeignSourceContext, ForeignSourceDetection } from './types.ts';
 import type { ForeignImportResult, ForeignSectionOut, ForeignSkip, ForeignSourceId } from './types.ts';
 
 /**

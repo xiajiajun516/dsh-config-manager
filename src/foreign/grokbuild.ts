@@ -10,7 +10,7 @@ import { draftFromTranscript } from './session-source.ts';
 import type { SessionSourceWiring } from './session-source.ts';
 import { grokSessionRoots, readGrokbuild } from './read-grokbuild.ts';
 import type { GrokSessionFile } from './read-grokbuild.ts';
-import type { ForeignSource } from './registry.ts';
+import type { ForeignSource } from './types.ts';
 
 /** 一个来源的装配输入（probePaths 与读盘层**共用同一份**路径函数，杜绝两处真值分叉） */
 export const grokbuildWiring: SessionSourceWiring<GrokSessionFile> = {

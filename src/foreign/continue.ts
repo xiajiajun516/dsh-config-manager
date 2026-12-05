@@ -22,7 +22,7 @@ import type { RootProbeOptions } from './session-source.ts';
 import { engineMsg } from './messages.ts';
 import { FOREIGN_TRUTH_TABLES } from './truth-table.ts';
 import type { ForeignTruthTableEntry } from './truth-table.ts';
-import type { ForeignSource } from './registry.ts';
+import type { ForeignSource } from './types.ts';
 import type { ForeignSourceId } from './types.ts';
 import { CONTINUE_ENV_KEY, readContinueSessions } from './read-continue.ts';
 import type { ContinueSessionFile } from './read-continue.ts';

@@ -37,7 +37,6 @@ import { readCopilot, resolveCopilotHome } from './read-copilot.ts';
 import { readCursor } from './read-cursor.ts';
 import { readHermes, resolveHermesHome } from './read-hermes.ts';
 import { normalizePlatform, roamingAppDataDir, xdgDataHome } from './platform-paths.ts';
-import type { ForeignPlatform } from './platform-paths.ts';
 import { engineMsg } from './messages.ts';
 import { FOREIGN_TRUTH_TABLES } from './truth-table.ts';
 import type { ForeignTruthTableEntry } from './truth-table.ts';
@@ -67,7 +66,7 @@ import { createWorkbuddySource } from './workbuddy.ts';
 import { createZcodeSource } from './zcode.ts';
 import { createZedSource } from './zed.ts';
 import type {
-  ForeignConflictPolicy, ForeignEvidenceKind, ForeignImportResult, ForeignSkip, ForeignSkipCode, ForeignSourceId,
+  ForeignConflictPolicy, ForeignEvidenceKind, ForeignSkip, ForeignSkipCode, ForeignSourceId,
 } from './types.ts';
 
 /* ---------------- 来源 id 词表 ---------------- */
@@ -97,98 +96,21 @@ export function isForeignSourceId(v: string): v is ForeignSourceId {
  * `env` 只用于**位置覆盖**判定（CLAUDE_CONFIG_DIR / HERMES_HOME / CODEX_HOME / COPILOT_HOME），
  * 来源不得把 env 里的值写进产物（凭据铁律：值绝不进包）。
  */
-/** 可选上限覆盖：定义在叶子模块 types.ts（读器都 import 它，避免读器 → registry 的 type 环） */
-import type { ForeignLimitOverrides } from './types.ts';
-export type { ForeignLimitOverrides };
-
-export interface ForeignSourceContext {
-  /** 用户 home（Windows = %USERPROFILE%，macOS/Linux = $HOME） */
-  readonly homeDir: string;
-  /** 进程环境快照（只读；测试注入假值，不需要真实凭据类变量） */
-  readonly env: Readonly<Record<string, string | undefined>>;
-  /**
-   * 目标机 DSH 的 SESSION_FORMAT_VERSION；缺省 = 不转码任何会话（绝不猜版本）
-   */
-  readonly targetSessionFormatVersion?: number;
-  /**
-   * 可选的项目目录（**additive**，2026-10，t22 接线）：契约 §8.2 为 Cursor / Codex 规定了
-   * **项目级**路径（`<项目>/.cursor/mcp.json`、`<项目>/.cursor/rules/*.mdc`、`<项目>/.codex/config.toml`）。
-   * 缺省 undefined = 只读用户级（与接线前的行为**逐字一致**，绝不猜「项目就是 cwd」）；
-   * CLI 由 `--cwd` 显式传入（缺省 = 进程 cwd），宿主路由由 `?projectDir=` 传入。
-   * 来源必须把它当作**只读第二作用域**：绝不写盘、绝不把绝对路径回传（那是机器身份）。
-   */
-  readonly projectDir?: string;
-  /**
-   * 目标平台（档 B，2026-10-05 补）：真值表函数**一律显式收平台**，绝不在纯函数里读
-   * `process.platform`（理由见 platform-paths.ts 文件头：同一个函数必须在三平台 CI 上
-   * 给出三种可离线覆盖的结果，Windows 分支不能只在 Windows 上跑得到）。
-   *
-   * 缺省 = 由来源装配层兜底为运行平台 —— 全仓唯一的兜底点是 `sessionSourceOf` 的
-   * `ctx.platform ?? process.platform`；目标机与运行机不是同一平台（例如按 Windows
-   * 真值表离线算路径）时由调用方显式传入。
-   */
-  readonly platform?: ForeignPlatform;
-  /**
-   * 可选上限覆盖（t36，**additive**）：缺省 undefined = 各来源默认值逐字不变。
-   * 装配层（builtinForeignSources 的 build / sessionSourceOf）用 limitOverridesOf() 原样透传给读器。
-   */
-  readonly limits?: ForeignLimitOverrides;
-}
-
-/** 只读探测结果（GUI/CLI 的「本机装了什么」） */
-export interface ForeignSourceDetection {
-  /** 本机是否找到来源痕迹。找不到 ≠ 错误（未安装是正常状态） */
-  readonly found: boolean;
-  /** 命中的真值表位置（相对 home 的 POSIX 路径）。**只允许路径，绝不含任何值** */
-  readonly paths: readonly string[];
-  /** 探测期发现的问题（只读失败 / 0 字节 / 位置被覆盖），机器码见 types.ts */
-  readonly skipped?: readonly ForeignSkip[];
-}
-
-/**
- * 探测选项（真值表函数与 `probePaths` 的入参）。
- *
- * 与 `session-source.ts` 的 `RootProbeOptions` **逐字段同形**（那里是会话类来源读盘层的
- * 入口形状）：`platform` 刻意是 `string` —— 归一化留给真值表函数自己走
- * `normalizePlatform`，调用方不必先猜一遍平台。契约层不反向 import 实现层，故在此声明。
- */
-export interface ForeignProbeOptions {
-  readonly homeDir: string;
-  readonly env: Readonly<Record<string, string | undefined>>;
-  readonly platform: string;
-  /** 显式项目目录（项目级真值位置；缺省不猜「项目 = cwd」） */
-  readonly projectDir?: string | undefined;
-}
-
-/**
- * 一个外部来源。
- *
- * 两条实现纪律（由注册表测试与各来源自己的测试钉住）：
- *  - `detect` 只读、幂等、**绝不抛**：读不到 → found:false；部分读不到 → found:true + skipped
- *  - `build` 读盘 + 纯翻译，**不写盘**：产物是标准 bundle v1 的分区载荷，凭据值已剥离
- */
-export interface ForeignSource {
-  readonly id: ForeignSourceId;
-  /** i18n 字典键（UI 侧映射文案；本层不产出用户可见字符串） */
-  readonly labelKey: string;
-  /**
-   * **取证强度**（档 B，2026-10-05）：measured / fixture / documented 三档，逐来源**如实**
-   * 取自真值表（`truth-table.ts` 是它的单一事实源，来源定义里不得自己填更好看的一档）。
-   *
-   * 设计意图见 `types.ts` 的 `ForeignEvidenceKind`：做成**必填字段**之后，
-   * 「未取证却把来源列出来」在类型层就不可能悄悄发生。
-   */
-  readonly evidence: ForeignEvidenceKind;
-  /**
-   * 目标平台下的**静态探测位置**（真值表；运行时再在它下面动态枚举，绝不在这里读盘）。
-   *
-   * 配置类来源由同 id 的真值表条目派生（见 `probePathsOf`）；会话类来源由
-   * `session-source.ts` 的 `sessionSourceOf` 传入各自 wiring 的实现。
-   */
-  probePaths(opts: ForeignProbeOptions): readonly string[];
-  detect(ctx: ForeignSourceContext): Promise<ForeignSourceDetection>;
-  build(ctx: ForeignSourceContext): Promise<ForeignImportResult>;
-}
+/** 可选上限与来源契约：定义在叶子模块 types.ts（各来源与读器都 import 它，避免指向 registry 的环） */
+import type {
+  ForeignLimitOverrides,
+  ForeignProbeOptions,
+  ForeignSource,
+  ForeignSourceContext,
+  ForeignSourceDetection,
+} from './types.ts';
+export type {
+  ForeignLimitOverrides,
+  ForeignProbeOptions,
+  ForeignSource,
+  ForeignSourceContext,
+  ForeignSourceDetection,
+};
 
 /* ---------------- 稳定错误 ---------------- */
 

@@ -29,12 +29,12 @@ import type { Dirent } from 'node:fs';
 import path from 'node:path';
 
 import { isRecord } from '../utils/guards.ts';
-import { dirWalkSkips, resolveLimit, type DirWalkStats } from './session-read.ts';
+import { readSkillUnits, resolveLimit } from './session-read.ts';
+export { readSkillUnits, type SkillDirReadOptions } from './session-read.ts';
 import type {
   ClaudeCodeInput,
   ClaudeProjectInput,
   ClaudeSessionInput,
-  ClaudeSkillInput,
   ForeignLimitOverrides,
   ForeignSkip,
 } from './types.ts';
@@ -153,94 +153,6 @@ function lastVersionBaseOf(claudeJson: unknown): string | undefined {
   const value = claudeJson['lastVersionBase'];
   if (typeof value !== 'string' || value.trim() === '') return undefined;
   return value.trim();
-}
-
-interface SkillFile { relativePath: string; data: Uint8Array }
-
-/** 递归收集一个 skill 目录下的普通文件（不跟随符号链接；条目数与单文件字节都有上限） */
-async function walkFiles(
-  root: string,
-  start: string,
-  maxFiles: number,
-  maxBytes: number,
-  stats?: DirWalkStats,
-): Promise<SkillFile[]> {
-  const out: SkillFile[] = [];
-  const stack: string[] = [start];
-  while (stack.length > 0 && out.length < maxFiles) {
-    const cur = stack.pop();
-    if (cur === undefined) break;
-    let dirents: Dirent[];
-    try {
-      dirents = await fs.readdir(cur, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const d of dirents) {
-      // t36：条数触顶不再静默 —— 置标志，由调用方推 max-skill-files-reached。
-      if (out.length >= maxFiles) { if (stats !== undefined) stats.truncatedFiles = true; break; }
-      const full = path.join(cur, d.name);
-      if (d.isSymbolicLink()) continue;
-      if (d.isDirectory()) {
-        stack.push(full);
-        continue;
-      }
-      if (!d.isFile()) continue;
-      const st = await statOrNull(full);
-      if (st === null) continue;
-      if (st.size > maxBytes) {
-        // t36：字节上限触顶同样不静默（统计条数，由调用方推 too-large）。
-        if (stats !== undefined) stats.tooLargeCount = (stats.tooLargeCount ?? 0) + 1;
-        continue;
-      }
-      try {
-        const data = await fs.readFile(full);
-        out.push({ relativePath: path.relative(root, full).split(path.sep).join('/'), data });
-      } catch {
-        // 单个文件读不到就不带：该 skill 的成员数会随之少一个，用户在计数上看得见
-      }
-    }
-  }
-  return out;
-}
-
-/** 技能目录读取的可选参数（用户级 / 项目级 / 插件级共用同一份口径） */
-export interface SkillDirReadOptions {
-  /** 单个技能目录的文件数上限 */
-  maxFiles: number;
-  /** 单文件字节上限 */
-  maxBytes: number;
-  /** 位置标签前缀（**包内相对标签**，绝不含机器路径） */
-  origin: string;
-  /** 发现写这里（符号链接跳过 / 条数触顶 / 字节超限） */
-  skips: ForeignSkip[];
-}
-
-/**
- * 读一个 **skills 目录**（只压平一层：`<skills>/<技能名>/**`）。
- *
- * 三条不静默（缺陷 2 修复）：技能目录本身是符号链接 → source-unreadable + symlink-skipped；
- * 条数触顶 → max-skill-files-reached；单文件超字节 → too-large。
- * 结果按技能名排序（readdir 顺序在三个平台不同）。
- */
-export async function readSkillUnits(dir: string, opts: SkillDirReadOptions): Promise<ClaudeSkillInput[]> {
-  const out: ClaudeSkillInput[] = [];
-  for (const d of await listDirents(dir)) {
-    if (d.isSymbolicLink()) {
-      // 缺陷 2：此前这里直接 continue（整块技能消失且一个字都不报）
-      opts.skips.push({ code: 'source-unreadable', origin: opts.origin + '/' + d.name, detail: DETAIL_SYMLINK });
-      continue;
-    }
-    if (!d.isDirectory()) continue;
-    const skillDir = path.join(dir, d.name);
-    const stats: DirWalkStats = {};
-    const files = await walkFiles(skillDir, skillDir, opts.maxFiles, opts.maxBytes, stats);
-    opts.skips.push(...dirWalkSkips(stats, opts.origin, opts.maxFiles));
-    if (files.length === 0) continue;
-    out.push({ name: d.name, files });
-  }
-  out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return out;
 }
 
 /**

@@ -16,7 +16,8 @@
  *  ③ **不产生用户可见字符串**：findings 只给机器码，文案由 UI 字典映射（i18n 铁律）。
  */
 import type { SectionId } from '../schema/types.ts';
-import type { ParsedTranscript } from './session-source.ts';
+import type { ForeignPlatform } from './platform-paths.ts';
+import type { IrBlock, IrTimeMs } from './session-ir.ts';
 
 /**
  * 外部来源 id（**契约冻结**，§8.1/§8.2，2026-10-04；档 B 全量补齐 2026-10-05）。
@@ -478,4 +479,62 @@ export interface ForeignOrigin {
   skipped?: { code: string; count: number }[];
   /** 需要用户在目标机补录的凭据引用名（只有名字） */
   credentialRefs?: string[];
+}
+
+/* ---------------- 从 registry.ts / session-source.ts 下沉的共享契约类型（W6 去环） ---------------- */
+
+/** 一条已归一的源会话记录（纯数据，无 DSH 行式知识）。 */
+export interface TranscriptRecord {
+  readonly role: 'user' | 'assistant';
+  readonly blocks: readonly IrBlock[];
+  readonly time?: IrTimeMs | undefined;
+  readonly id?: string | undefined;
+  readonly model?: string | undefined;
+  readonly usage?: unknown;
+}
+
+/** 一次源会话解析的产出（供 read-* / convert / session-source 共用）。 */
+export interface ParsedTranscript {
+  readonly records: readonly TranscriptRecord[];
+  readonly cwd?: string | undefined;
+  readonly createdAt?: IrTimeMs | undefined;
+  readonly title: string;
+  readonly raw: number;
+  readonly bad: number;
+  readonly ignored: Record<string, number>;
+}
+
+/** 宿主交给来源的只读上下文。 */
+export interface ForeignSourceContext {
+  readonly homeDir: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly targetSessionFormatVersion?: number;
+  readonly projectDir?: string;
+  readonly platform?: ForeignPlatform;
+  readonly limits?: ForeignLimitOverrides;
+}
+
+/** 只读探测结果（GUI / CLI 的「本机装了什么」）。 */
+export interface ForeignSourceDetection {
+  readonly found: boolean;
+  readonly paths: readonly string[];
+  readonly skipped?: readonly ForeignSkip[];
+}
+
+/** 探测选项（真值表函数与 `probePaths` 的入参）。 */
+export interface ForeignProbeOptions {
+  readonly homeDir: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly platform: string;
+  readonly projectDir?: string | undefined;
+}
+
+/** 一个外部来源契约。 */
+export interface ForeignSource {
+  readonly id: ForeignSourceId;
+  readonly labelKey: string;
+  readonly evidence: ForeignEvidenceKind;
+  probePaths(opts: ForeignProbeOptions): readonly string[];
+  detect(ctx: ForeignSourceContext): Promise<ForeignSourceDetection>;
+  build(ctx: ForeignSourceContext): Promise<ForeignImportResult>;
 }

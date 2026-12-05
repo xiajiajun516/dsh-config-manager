@@ -6,7 +6,7 @@
  */
 import { createDshLikeSource } from './dsh.ts';
 import { readDsh4 } from './read-dsh4.ts';
-import type { ForeignSource } from './registry.ts';
+import type { ForeignSource } from './types.ts';
 
 export function createDsh4Source(): ForeignSource {
   return createDshLikeSource('dsh4', 'v4', (opts) => readDsh4(opts));

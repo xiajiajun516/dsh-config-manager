@@ -11,7 +11,7 @@ import { draftFromTranscript, sessionSourceOf } from './session-source.ts';
 import type { SessionSourceWiring } from './session-source.ts';
 import { CHATGPT_NEEDS_PATH_CODE, readChatgpt } from './read-chatgpt.ts';
 import type { ChatgptSessionFile } from './read-chatgpt.ts';
-import type { ForeignSource } from './registry.ts';
+import type { ForeignSource } from './types.ts';
 
 export const chatgptWiring: SessionSourceWiring<ChatgptSessionFile> = {
   id: 'chatgpt',

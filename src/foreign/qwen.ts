@@ -20,7 +20,7 @@ import type { RootProbeOptions } from './session-source.ts';
 import { engineMsg } from './messages.ts';
 import { FOREIGN_TRUTH_TABLES } from './truth-table.ts';
 import type { ForeignTruthTableEntry } from './truth-table.ts';
-import type { ForeignSource } from './registry.ts';
+import type { ForeignSource } from './types.ts';
 import type { ForeignSourceId } from './types.ts';
 import { readQwenSessions } from './read-qwen.ts';
 import type { QwenSessionFile } from './read-qwen.ts';

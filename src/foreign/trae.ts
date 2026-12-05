@@ -8,7 +8,7 @@ import { draftFromTranscript, sessionSourceOf } from './session-source.ts';
 import type { SessionSourceWiring } from './session-source.ts';
 import { readTrae, traeDetectSkips, traeProbePaths } from './read-trae.ts';
 import type { TraeSessionFile } from './read-trae.ts';
-import type { ForeignSource } from './registry.ts';
+import type { ForeignSource } from './types.ts';
 
 export const traeWiring: SessionSourceWiring<TraeSessionFile> = {
   id: 'trae',

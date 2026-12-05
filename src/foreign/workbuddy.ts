@@ -20,7 +20,7 @@ import type { RootProbeOptions } from './session-source.ts';
 import { engineMsg } from './messages.ts';
 import { FOREIGN_TRUTH_TABLES } from './truth-table.ts';
 import type { ForeignTruthTableEntry } from './truth-table.ts';
-import type { ForeignSource } from './registry.ts';
+import type { ForeignSource } from './types.ts';
 import type { ForeignSourceId } from './types.ts';
 import { readWorkbuddySessions } from './read-workbuddy.ts';
 import type { WorkbuddySessionFile } from './read-workbuddy.ts';

@@ -8,7 +8,7 @@ import { draftFromTranscript, sessionSourceOf } from './session-source.ts';
 import type { SessionSourceWiring } from './session-source.ts';
 import { readReasonix, reasonixSessionRoots } from './read-reasonix.ts';
 import type { ReasonixSessionFile } from './read-reasonix.ts';
-import type { ForeignSource } from './registry.ts';
+import type { ForeignSource } from './types.ts';
 
 export const reasonixWiring: SessionSourceWiring<ReasonixSessionFile> = {
   id: 'reasonix',
