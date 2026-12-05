@@ -250,7 +250,52 @@
 
 ## 11. 1b 必测清单
 
-（待 `移动审计` 回报后填写：真实临时目录 + 真 symlink 的导入用例落点、每条用例的基线红证、`MemFs` 补桩取舍、6 个 `mkdtemp` 测试在 `reject` 下是否红的取证步骤、1b 最小必测集。）
+> 完整方案见 `p0-remediation-phase1b-dispatch.md`。本节只记结论与**被推翻的前提**。
+
+### 11.1 推翻了一条前提：6 个 `mkdtemp` 测试**没有一个真写盘**
+
+`移动审计` 实测：那 6 个文件全部走 `makeContext(...)` → `MockHostContext` → `test-helpers.ts:332` 的 `MemFs`，**mkdtemp 出来的目录只装 ZIP 与外部条目，写目标永远是内存 Map**。
+
+| 文件 | 是否驱动写路径 | 判据 |
+|---|---|---|
+| `attachments.test.ts` | 否（只读侧） | 10 处全是 `analyzeImport(`，`applyItem` / `executeImportPlan` 各 0 |
+| `units.test.ts` | 否（只读侧） | 唯一命中 `analyzeImport(` |
+| `external-entries.test.ts` | 驱动，但只到门面分支 | `applyItem` 真调；但 `file-collection.ts:728` 的 `existsSync(root)` 在假 home 上恒 false ⇒ 裸 fs 分支不可达 |
+| `plugin-data.test.ts` | 驱动 | `applyItem` 真调；fs 仍 `MemFs` |
+| `roundtrip.test.ts` | 驱动全引擎 | `executeImportPlan` 真调；dst 亦 `MemFs` |
+| `sessions.test.ts` | 驱动 | `executeImportPlan` / `applyItem` 真调；dst 亦 `MemFs` |
+
+⇒ **必测用例必须新建在** tests/host/import-write-fence.test.ts（1b 待建），并用真实门面（`ctx.fs = new DshFileSystemFacade(home)`，先例 `tests/host/fs-exists-port-semantics.test.ts`）。
+
+**一处口径更正**：`移动审计` 说「`new MemFs(` 全仓只有 1 处」不准确，实测 **10 处**（`test-helpers.ts:332` + `smoke.test.ts` / `security.test.ts` / `vault.test.ts`）。不影响结论——adapters 面确实只有 `test-helpers` 一处。
+
+### 11.2 基线红证（真 symlink / 真 junction / 真外部文件，实测非推断）
+
+| 用例 | 基线实际 |
+|---|---|
+| T1 目录 junction | `plan_kind=Create`、`apply ok=true`、`outside/a.md exists=true`、内容 `PWNED-BY-IMPORT` |
+| T2 目标文件 symlink | 计划项 `Conflict`、`apply ok=true`、`victim_after=REWRITTEN-VIA-LINK`、链接结构不变 |
+| T3 大条目裸 fs | `EXTERNAL_ENTRY_THRESHOLD=67108864`、`plan_kind=Create`、`outside/c.bin exists=true` |
+
+**T2 的假绿陷阱（必须写进 brief）**：引擎不为 `Conflict` 项调 `applyItem`，T2 若走 `executeImportPlan` 会被「不写」挡成绿。**必须直调 `adapter.applyItem`**，或改成真 TOCTOU。
+
+### 11.3 `MemFs` 结论：**不补**
+
+围栏直读真实磁盘（`fssync.lstatSync` / `realpathSync.native`），桩有没有这两个方法它都看不见 ⇒ **补了也不能让围栏被测到**。若为让围栏走门面而把 `fssync` 换成端口，27 个 `makeContext` 用例会「走桩 → 桩里没有链接 → 恒返回 null」，把「恒放行」变成更隐蔽的「恒通过桩」。
+「绕开桩」不靠约定靠断言：用例开头 `assert.ok(ctx.fs instanceof DshFileSystemFacade, ...)` + 只判 outside 目录的真实文件系统状态。
+
+### 11.4 那 6 个测试改 `reject` 后**不红**
+
+双保险：① 6 个文件构造 symlink 命中 **0**；② 全部走 `MemFs`，连 `atomicWriteFile` 都不执行。真会受影响的只有 restore 侧用真 fs 的那批（`tests/core/restore.test.ts`、`restore-target-symlink.test.ts`）——**这一条未判定**，需改完 5 处后跑一遍。
+
+### 11.5 最小必测集（只能写 3 条时的取舍）与**盖不住的面**
+
+必测 = T1（根因：父级投影）/ T2（目标自身是链接）/ T3（裸 fs 分支）。
+**盖不住、必须写进 brief 的三条**：独立写点（`extras`/`mcp`/`plugins`×4/`plugin-files`，只有收口后才被 T1/T2 间接覆盖）、`pluginData`/`pluginAssets` 的 osHome 根选择（唯一会「假越界」处）、plan→apply 之间的真 TOCTOU（未实测）。
+
+### 11.6 `移动审计` 自己标的不确定项
+
+T2 在 1b 落地后会不会失去判别力——`applyItem` 直调能红，但那是**绕过引擎**的红。引擎路径上的真实注入点（`Create` 计划生成后、写入前换目标）未实测，「T2 代表引擎真实攻击面」这句话**不能下**，需 1b 补一条并确认能红。
 
 ## 12. 用户裁定落地（Q14 / Q15）
 

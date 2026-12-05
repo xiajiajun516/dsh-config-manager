@@ -20,7 +20,8 @@
 | `p0-remediation-plan-review.md` | 对上述整改计划的批判性审查：12 条 finding（7 条 P1）、12 类反向推演矩阵、5 处内部矛盾、修订后实施顺序 |
 | `p0-remediation-preflight-2026-12-05.md` | Phase 0 基线复核：任务书 §3 七项 + 核-8 的逐项证据与命令、四条 P0 代码前提复核、7 条 P1 的分阶段前置表、实施阻塞项 B1–B8 |
 | `p0-remediation-phase1a-dispatch.md` | Phase 1a 派工方案：抽取面精确到行、2 人作用域与不重叠证明、验收判据 V1a/V1b/V2–V7、两道 brief 原文、「抽离但不接入」的三道边界 |
-| `p0-remediation-ledger.md` | 整改阶段台账：方案乙裁定、阶段状态、挂起决策 Q12–Q17、阻塞项 B1–B8、提交链与回滚、从 1a 抽出的两条通用规则 |
+| `p0-remediation-ledger.md` | 整改阶段台账：方案乙裁定、阶段状态、挂起决策 Q12–Q17、阻塞项 B1–B12、提交链与回滚、1b 前对账权威清单、Q14/Q15 落地、必测清单 |
+| `p0-remediation-phase1b-dispatch.md` | Phase 1b 派工方案：按写点分三批与波次、四个员工的文件作用域、T1–T3 必测清单与基线红证、`reject` 错误码、停止条件与回滚 |
 
 ## 加一条
 
