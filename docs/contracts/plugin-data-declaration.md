@@ -12,7 +12,7 @@
 
 ## 1. 三分钟上手
 
-声明写在插件 `package.json` 的 `dsh.dataDirs` 里，是一个数组，每个元素描述**一个目录**。路径默认相对用户主目录（Windows 的 `C:/Users/你`，macOS 的 `/Users/你`），用 `/` 分隔。
+声明写在插件 `package.json` 的 `dsh.dataDirs` 里，是一个数组，每个元素描述**一个目录**；同级还支持可选的协议版本字段 `dsh.dataDirsVersion`（当前为整数 `1`，省略时默认按 `1` 解释）。路径默认相对用户主目录（Windows 的 `C:/Users/你`，macOS 的 `/Users/你`），用 `/` 分隔。
 
 下面三个例子都可以整段粘进 `package.json`（JSON 不能写注释，说明都放在代码块外面）。
 
@@ -59,6 +59,7 @@
 ```json
 {
   "dsh": {
+    "dataDirsVersion": 1,
     "dataDirs": [
       {
         "path": "AppData/Roaming/wallpaper-engine",
@@ -102,6 +103,20 @@
 ## 2. 字段逐个
 
 每个字段四段：**是什么**、**什么时候要写**、**最小例子**、**和别的字段一起用**（含"两个字段打架时谁说了算"）。
+
+### 2.0 `dsh.dataDirsVersion`（顶层可选）
+
+**是什么**：写在 `dsh` 对象下、与 `dataDirs` 同级的协议版本号整数，用来区分 `dsh.dataDirs` 协议版本与 DSH 软件版本。当前唯一有效值是 `1`。
+
+**什么时候要写**：推荐在新编写的声明中显式写上 `"dataDirsVersion": 1`；不写时默认按 `1` 解释，既有声明无需修改即可继续使用。
+
+**最小例子**：
+
+```json
+{ "dsh": { "dataDirsVersion": 1, "dataDirs": [{ "path": ".config/my-plugin", "role": "config" }] } }
+```
+
+**和别的字段一起用**：它是整份声明最先判定的门禁（见 5.1）。如果写成非 `1` 的值（例如 `2`、`"1"`、`0`），运行时与离线校验器都会整份拒绝并报 `unsupported-protocol-version`，绝不会按旧版本猜测解析。注意它写在 `dsh` 下，**不要**写进单个区域对象里（写进区域对象会被当成未知字段）。
 
 ### 2.1 `path`（必填）
 

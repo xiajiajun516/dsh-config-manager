@@ -12,7 +12,7 @@
 
 ## 1. Three-Minute Quick Start
 
-Declarations live in `dsh.dataDirs` inside your plugin's `package.json`. It is an array where each element describes **one directory**. Paths are relative to the user's home directory by default (`C:/Users/<you>` on Windows, `/Users/<you>` on macOS) and use `/` as the separator.
+Declarations live in `dsh.dataDirs` inside your plugin's `package.json`. It is an array where each element describes **one directory**, alongside an optional sibling field `dsh.dataDirsVersion` (currently integer `1`; omitting it defaults to `1`). Paths are relative to the user's home directory by default (`C:/Users/<you>` on Windows, `/Users/<you>` on macOS) and use `/` as the separator.
 
 All three examples below can be pasted directly into `package.json` (JSON does not allow comments, so explanations follow each block).
 
@@ -59,6 +59,7 @@ All three examples below can be pasted directly into `package.json` (JSON does n
 ```json
 {
   "dsh": {
+    "dataDirsVersion": 1,
     "dataDirs": [
       {
         "path": "AppData/Roaming/wallpaper-engine",
@@ -102,6 +103,20 @@ All three examples below can be pasted directly into `package.json` (JSON does n
 ## 2. Field Reference
 
 Each field is documented in four parts: **What it is**, **When to use it**, **Minimal example**, and **Interactions** (including precedence when fields conflict).
+
+### 2.0 `dsh.dataDirsVersion` (top-level, optional)
+
+**What it is**: An integer protocol version field placed directly under `dsh` as a sibling of `dataDirs`, decoupling the `dsh.dataDirs` protocol version from the DSH software version. The only valid value in this specification is `1`.
+
+**When to use it**: Recommended on new declarations (`"dataDirsVersion": 1`); omitting it defaults to `1`, so existing declarations keep working unchanged.
+
+**Minimal example**:
+
+```json
+{ "dsh": { "dataDirsVersion": 1, "dataDirs": [{ "path": ".config/my-plugin", "role": "config" }] } }
+```
+
+**Interactions**: Evaluated first before any area entry (see 5.1). Any value other than integer `1` (such as `2`, `"1"`, or `0`) rejects the entire declaration with `unsupported-protocol-version` in both runtime and offline validators, preventing an older host from misinterpreting a future protocol. Place it under `dsh`, **not** inside individual area objects (where it would be flagged as an unknown key).
 
 ### 2.1 `path` (required)
 
