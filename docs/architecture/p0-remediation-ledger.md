@@ -18,7 +18,7 @@
 | 阶段 | 状态 | 前置 | 出口条件 | 提交 |
 |---|---|---|---|---|
 | Phase 0 基线复核 | **完成** | — | 任务书 §3 八项全覆盖 | `c74ba0aa` / `0ae2f80f` |
-| **1a 抽离（零行为）** | **进行中**（A 实施 → 队长审 diff → B 独立复核） | RV-04/09/12（文档侧）+ Q14 挂起 | 逐字等价 0 差异 + B-1..B-4 全绿 + 未接入三道判据 | 待生成 |
+| **1a 抽离（零行为）** | **冻结**（2026-12-05 01:35 命中任务书 §11 第 1 条，见 §7） | RV-04/09/12（文档侧）+ Q14 挂起 + **基线必须干净** | 逐字等价 0 差异 + B-1..B-4 全绿 + 未接入三道判据 | 待生成 |
 | Phase 2 终态+闭环 | 未开始 | RV-01 闭环设计（Q12）+ RV-02 终态表（Q13） | 部分失败→`NEEDS_ATTENTION`；有「解决后释放」路径与测试 | — |
 | 1b 接入 | 未开始 | Q14、Q15、RV-03、RV-05、RV-06、门面桩（A5） | 4 用例红→绿；「判定后换 symlink」写入失败 | — |
 | Phase 3 收集一致 | 未开始 | RV-07（Q17） | self=5 项 + 漂移守卫绿 + GUI/CLI 敏感名一致 | — |
@@ -65,3 +65,27 @@
 - [ ] V5 `npm run typecheck` 0 错
 - [ ] V7 `npm run check:all` 0 违规
 - [ ] 报告按任务书 §10 五段，含**存在性红**口径（不写「已验证测试能捕获缺陷」）
+
+## 7. 事件记录
+
+### E1 · 2026-12-05 01:35 · 1a 冻结（任务书 §11 第 1 条）
+
+**触发**：`围栏抽离` 开工前自检报「工作区 4 条」，请求裁决是否按 pin 哈希开工。队长独立复核为 **7 条**，约一分钟后 **9 条**，且在持续增长：
+
+```
+ M src/routes/index.ts                  M src/routes/sync-v2.ts
+ M src/routes/kit.ts                    M src/routes/sync-v2-wiring.test.ts
+ M src/sync/v2/engine/assemble.ts       M tests/route/route-fence.test.ts
+ M tests/route/route-parity.test.ts     ?? src/sync/v2/engine/host-run.ts
+ ?? src/sync/v2/engine/host-run.test.ts
+```
+
+**判定**：命中 §11 第 1 条（发现未提交的他人工作）与第 6 条（无法证明不覆盖他人工作）。1a 冻结，A 未写任何文件。
+
+**两条硬理由**：① 条目在分钟级增长 ⇒ 对方在实时写入，「收工复验同一哈希」这条判据不成立；② V1 等价判据原锚 `git show HEAD:`，HEAD 被对方提交推动即失效。
+
+**教训（写进下次派单规则）**：按目录筛（`src/sync/v2/`）会漏外围文件。工作区清单只认 `git status --porcelain` 全量输出，不认按目录过滤的结果。
+
+**对后续阶段的影响**：这批在飞工作已伸到 `src/routes/*` 与 `tests/route/*`，而 Phase 4 的落点（`routes/export-gate.ts`、`src/index.ts`）与 `routes/kit.ts` 同族。**Phase 4 开工前必须重新对齐落点与行号，不得沿用今日判断。**
+
+**解除条件**（待用户选）：甲 等对方提交；乙 批准「固定 SHA 基线」例外（V1 锚 `0ae2f80f`）；丙 从 `0ae2f80f` 建独立 worktree（需授权，任务书 §2.1 禁擅自切分支）。
