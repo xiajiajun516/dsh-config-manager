@@ -25,7 +25,17 @@
 
 1. `extras` / `mcp` / `plugins`×4 / `plugin-files` 的独立写点——**只有收口成单一 `writeImportFile` 后才被 T1/T2 间接覆盖**，否则不覆盖。
 2. `pluginData` / `pluginAssets` 的根是 **osHome**（`plugin-data.ts` 调 super 前把 `fs` 与 `osHomeDir` 一起换掉）。统一用 `ctx.target.homeDir` 判会**假越界或假放行**，需单独一条 `withOsHome()` 用例。
-3. **plan→apply 之间的真 TOCTOU**：T2 直调 `applyItem` 能红，但那是绕过引擎的红。引擎路径上的真实注入点是「`Create` 计划生成后、写入前把目标换成 symlink」，尚未实测，1b 要补一条。
+3. **plan→apply 之间的真 TOCTOU（已指派，不是可选项）**：T2 直调 `applyItem` 能红，但那是绕过引擎的红。引擎路径上的真实注入点是「`Create` 计划生成后、写入前把目标换成 symlink」。**由 W3 在波 2 实现为 T4，与 T1–T3 同一测试文件**（见 §2.4）。RV-06 的「执行前复查」靠它证。
+
+### 0.4 Q15 的决策依据（写进 brief，别写成「照谁的话」）
+
+用户选的「计划期阻断」，四个字描述的是**时点**（计划期），不是**范围**（整包）。SEC-05 的语义实测是「计划期判定 + 该项 `failed` + 其余照写」。**A′ 是唯一同时满足「计划期」与「不新造语义」的实现**；要整包拒绝才是新语义，需再裁一次。
+
+### 0.5 UI 文案是硬要求，不是建议
+
+1b 交付时，导入侧越界的报告必须能在界面上读出「**N 项失败、其余 M 项已写入**」，不能只给一个总数；恢复侧保持「一步不动」。两侧差异**有意为之**，不是遗漏。
+
+理由：用户看到「10 项里 1 项失败」若以为整包没写，会去手工回滚，反而把已写的 9 项弄坏。
 
 ## 1. 波次、人数、文件作用域（两两不重叠）
 
@@ -44,7 +54,7 @@ W1 的连带：改共用函数会**同时改变恢复侧行为**，必须重跑 
 
 | 代号 | 名字 | 职责 | 写集 |
 |---|---|---|---|
-| **W3** | `写点核心` | 收口 `writeImportFile`（带分区的根）+ 批 2 的裸 fs 三处 + **新建必测 T1/T2/T3** | `src/adapters/file-collection.ts`、tests/host/import-write-fence.test.ts（新建） |
+| **W3** | `写点核心` | 收口 `writeImportFile`（带分区的根）+ 批 2 的裸 fs 三处 + **新建必测 T1/T2/T3/T4** | `src/adapters/file-collection.ts`、tests/host/import-write-fence.test.ts（新建） |
 | **W4** | `写点外围` | 8 处门面写点里除基类之外的 7 处改调 W3 的收口 | `src/adapters/extras.ts`、`src/adapters/plugin-files.ts`、`src/adapters/mcp.ts`、`src/adapters/plugins.ts` |
 | **W5** | `计划期阻断` | `analyzeImport` / `createImportPlan` 跑围栏，越界项标 `kind='Error'` / `severity='error'`；i18n 一条拒绝文案 | `src/core/analyzer.ts`、i18n 字典（**独占**） |
 
@@ -77,6 +87,8 @@ ctx.fs = new DshFileSystemFacade(home) as unknown as typeof ctx.fs   // 换成�
 assert.ok(ctx.fs instanceof DshFileSystemFacade, '本用例必须跑真实门面，MemFs 下围栏恒放行');
 ```
 
+**第二重证据（缺了第一条仍可能被伪造）**：断言只判 **outside 目录的真实文件系统状态**（`existsSync` / `readFileSync`）。MemFs 里根本没有 outside 这个概念，所以这条在桩环境下无法伪造——它是「确实绕开了桩」的独立证据，不是同一件事的重复。
+
 ### T1 目录链接（junction）⇒ 计划项被拒，home 外零写入
 
 | 项 | 内容 |
@@ -104,6 +116,17 @@ assert.ok(ctx.fs instanceof DshFileSystemFacade, '本用例必须跑真实门面
 | **基线实测** | `EXTERNAL_ENTRY_THRESHOLD=67108864`、`plan_kind=Create`、`apply ok=true`、`outside/c.bin exists=true` |
 | **关键前提** | home 必须**真存在**，否则 `file-collection.ts:728` 的 `existsSync(root)` 恒 false、整条分支被跳过——这正是现有 `external-entries.test.ts` 走不进去的原因 |
 
+### 2.4 T4 plan→apply 之间的真 TOCTOU（W3，与 T1–T3 同文件）
+
+| 项 | 内容 |
+|---|---|
+| 覆盖 | RV-06 的「**执行前复查**」（`§3.2.1` 判据表最后一行：判定后、写入前目标被替换 → 同一调用内再判一次） |
+| 注入序列 | ① 真 home、无链接 → `analyzeImport` 得到 **`Create`** 项；② **在 apply 之前**把 `home/skills` 换成指向 `outside` 的 junction（或把目标文件换成 symlink）；③ 再调写入 |
+| 断言 | 写入必须被拒（`ok === false` 或该项 `failed`），且 `outside/` 零新文件、链接目标字节不变 |
+| 基线红形态 | **基线上这个窗口是敞开的**（计划期判过、写入时不复查）⇒ 新用例在基线上必须**实际写出 `PWNED` 内容才算真红**。不出现写穿 = 用例没打进窗口，那是用例的错，不是「已通过」。首次跑必须记录真实输出，不得冒充已验证 |
+| **禁止的冒充写法** | 不许用「直调 `applyItem` + 预先存在的 symlink」代替——那是 T2，会因 `Conflict` 项被引擎跳过而假绿。T4 必须是「**计划生成后、写入前**」这个窗口 |
+| 注意 | 不能用 `executeImportPlan` 的「计划里已有 Error 就跳过」来假装红：那样测的是 Q15 的计划期阻断，不是 T4 要证的写入期复查。T4 必须让计划项在**计划期是合法的 `Create`**，只在写入前一刻换成链接 |
+
 ## 3. 基线必须先红的有哪些
 
 | 用例 | 红线 | 现状 |
@@ -111,6 +134,7 @@ assert.ok(ctx.fs instanceof DshFileSystemFacade, '本用例必须跑真实门面
 | T1 | `r.ok === false` / outside 无文件 | 实测红（`ok=true` + 文件出现） |
 | T2 | `victim` 字节不变 | 实测红（`REWRITTEN-VIA-LINK`） |
 | T3 | outside 无 `c.bin` | 实测红（文件出现） |
+| T4 plan→apply TOCTOU | 换链接后写入失败、outside 零新文件 | **未实测**（机制同 T1，预期红；1b 首次跑记录真实输出，不冒充已验证） |
 | `target-safety.test.ts` 的 ENOTDIR 用例 | 断言从 `null` 改 `'target-unreadable'` | 改完在**未改实现**时应红（当前实现仍放行）→ 这是 Q14 的判据红 |
 
 **不许拿「存在性红」充数**（模块不存在导致 import 失败不算）。
@@ -127,7 +151,7 @@ assert.ok(ctx.fs instanceof DshFileSystemFacade, '本用例必须跑真实门面
 2. 两条以上员工写集重叠（尤其 `file-collection.ts`）。
 3. T1/T2/T3 任一在**未改实现**的基线上不红 → 说明用例没打到判据，停下重设计。
 4. T2 走 `executeImportPlan` 得到绿 → 已知假绿，停下改直调 `applyItem`。
-5. W1 改共用判定函数后 `B-1..B-4` 变红且原因未查明。
+5. W1 改共用判定函数后 `B-1..B-4` 变红 → **立即停，把 diff 报 Chief 判**（是「决策变更该改期望」还是「真破坏」），**不许自己判完往下走**；同时抄队长。
 6. 发现需要动 `src/sync/v2/**`。
 7. 需要新增第二套锁或改 `withMutationGate` 语义。
 
