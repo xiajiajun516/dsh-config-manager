@@ -50,7 +50,7 @@ import type {
   RollbackStateKind,
   RollbackWorkspaceFile,
   RollbackWorkspacePayload,
-} from './rollback-point.ts'
+} from './rollback-types.ts'
 
 /* ------------------------------------------------------------------ 常量 */
 

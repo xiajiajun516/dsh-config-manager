@@ -4,7 +4,7 @@
  *
  * 迁移必须是纯函数式：输入 v1 结构 → 输出 v2 结构，绝不触碰目标 DSH。
  */
-import type { MigrationStep } from './index.ts';
+import type { MigrationStep } from './types.ts';
 
 /** v1→v2 转换（占位实现：v2 尚不存在，仅结构骨架） */
 export const V1_TO_V2: MigrationStep = {

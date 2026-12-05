@@ -598,15 +598,6 @@ export const CHAT_ENTRY_DISABLED_KEYS: Record<ChatEntryDisabledCode, string> = {
   turnUnknown: 'chat.entry.disabled.turnUnknown',
 }
 
-/** 回滚点列表的惰取结果（`null` = 缓存未命中，调用点负责去读）。 */
-export interface ChatPointLookup {
-  /** 该（会话 + 回合）命中的回滚点；未读到时 null。 */
-  point: RollbackPointSummary | null
-  /** 列表是否已经读到（false = 还没读 / 读失败 ⇒ 不得断言「没有」）。 */
-  resolved: boolean
-}
-
-/** 该回合的收尾状态判定（只认这三个取值，其余一律 unknown）。 */
 export type ChatEntryTurnPhase = 'closed' | 'open' | 'unknown'
 
 export function chatEntryTurnPhase(turn: ChatNodeTurn | null): ChatEntryTurnPhase {
@@ -666,42 +657,24 @@ export function chatEntryButtonState(options: {
   return { kind: 'enabled', turn: turn.turn }
 }
 
-/* ------------------------------------------------------------ 收尾竞态：有界重试（R1） */
-
-/**
- * 重试窗口长度：**30 s**（毫秒）。判据是「从挂载/收尾那一刻起累计的墙上时间」，不是尝试次数。
- *
- * 为什么是 30 s：真机实测引擎在**回合收尾之后 7.8 s** 才写完这个回合的点
- * （turn/end 20:03:38.658Z → 点 createdAt 20:03:46.434Z）。30 s 给足「慢机器 / 大盘 355 文件」的余量，
- * 同时是一个**有界**的等待：用户最多等 30 s 就能拿到一个诚实的结论（命中，或「没有回滚点」），
- * 而不是被一次空结果永久禁用。窗口内最多 6 次列表读取（1 次首读 + 5 次重试），**不是轮询**。
- */
-export const CHAT_POINT_LOOKUP_WINDOW_MS = 30_000
-
-/**
- * 固定退避表（毫秒）—— 每次「没命中」之后等这么久再读下一轮，**表走完就停**。
- *
- * 0.5 / 1.5 / 3 / 6 / 12 s ⇒ 累计 23 s（< 30 s 窗口），覆盖真机 7.8 s 的落点，晚到的写回也抓得住。
- * 选固定表而不是纯指数：间隔可被单测逐项断言 —— 「有界重试」的判据必须是可核对的数字。
- */
-export const CHAT_POINT_RETRY_DELAYS_MS: readonly number[] = [500, 1_500, 3_000, 6_000, 12_000]
-
-/**
- * 这一轮读完之后**还该不该再读**（纯判定，**不看时钟**，只吃结果）。
- *
- * 命中 → 立即 false（命中即停：不再排重试、不再发请求，避免无谓 churn）；
- * 未命中（读到空列表 = 暂态，或读失败 = 判据未知）→ true，由调用点按退避表排下一轮。
- * 这里刻意**不**把「已读到空列表」当成长期真值 —— 那正是 R1 要修的那个 bug 的根。
- */
-export function shouldRetryChatPoint(lookup: ChatPointLookup | null | undefined): boolean {
-  if (lookup === null || lookup === undefined) return true
-  return lookup.point === null
+import {
+  retryChatPointUntilHit,
+  ChatPointWindowController,
+  CHAT_POINT_LOOKUP_WINDOW_MS,
+  CHAT_POINT_RETRY_DELAYS_MS,
+  shouldRetryChatPoint,
+  type ChatPointLookup,
+  type ChatPointWindowState,
+} from './chat-point-window.ts'
+export {
+  retryChatPointUntilHit,
+  ChatPointWindowController,
+  CHAT_POINT_LOOKUP_WINDOW_MS,
+  CHAT_POINT_RETRY_DELAYS_MS,
+  shouldRetryChatPoint,
+  type ChatPointLookup,
+  type ChatPointWindowState,
 }
-
-/* 重试循环（`retryChatPointUntilHit`，含取消钩子）与「一个挂载只跑一轮窗口」的状态机
-   （`ChatPointWindowController`）都住在 `chat-point-window.ts`（T6 起）：那里是**一次性实例**语义
-   （start 幂等），所以 effect 重跑不会再开第二轮窗口。这里全额 re-export，调用点与单测的 import 面不变。 */
-export { retryChatPointUntilHit, ChatPointWindowController, type ChatPointWindowState } from './chat-point-window.ts'
 
 /* ------------------------------------------------------------ 整视图模型 + 错误边界 */
 

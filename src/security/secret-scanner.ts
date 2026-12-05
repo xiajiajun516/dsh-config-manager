@@ -27,8 +27,16 @@
  * 命中记录只含路径与字段名，**值永不外泄**。
  */
 import { JsonDepthError } from '../utils/json.ts';
-import type { SecretScanner, SensitiveHit } from '../core/types.ts';
 import { securityMsg } from './messages.ts';
+
+export interface SensitiveHit { path: string; field: string; }
+
+export interface SecretScanner {
+  /** 递归扫描 + 剥离敏感字段值；返回清洗后的数据与命中清单（不泄值） */
+  scanAndRedact(data: unknown): { sanitized: unknown; hits: SensitiveHit[] };
+  /** 文本级扫描（文件类分区内容），供强化版使用 */
+  scanText?(text: string): SensitiveHit[];
+}
 
 /** 剥离占位（与 core defaultSecretScanner 语义一致：空串 = 需补录提示） */
 export const REDACTED_PLACEHOLDER = '';

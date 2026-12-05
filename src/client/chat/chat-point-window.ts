@@ -23,8 +23,34 @@
  *  ③ **诚实**：窗口开着时状态是 `open: true`（界面据此显示「正在读取」），
  *     窗口关且仍为空才 `open: false`（界面才可以说「没有回滚点」）。
  */
-import { CHAT_POINT_LOOKUP_WINDOW_MS, CHAT_POINT_RETRY_DELAYS_MS, shouldRetryChatPoint } from './chat-entry-view.ts'
-import type { ChatPointLookup } from './chat-entry-view.ts'
+import type { RollbackPointSummary } from '../../ui/rollback-view.ts'
+
+/** 回滚点列表的惰取结果（`null` = 缓存未命中，调用点负责去读）。 */
+export interface ChatPointLookup {
+  /** 该（会话 + 回合）命中的回滚点；未读到时 null。 */
+  point: RollbackPointSummary | null
+  /** 列表是否已经读到（false = 还没读 / 读失败 ⇒ 不得断言「没有」）。 */
+  resolved: boolean
+}
+
+/**
+ * 重试窗口长度：**30 s**（毫秒）。判据是「从挂载/收尾那一刻起累计的墙上时间」，不是尝试次数。
+ * 30 s 给足「慢机器 / 大盘 355 文件」余量，同时是一个有界的等待（最多 6 次读取），不是轮询。
+ */
+export const CHAT_POINT_LOOKUP_WINDOW_MS = 30_000
+
+/**
+ * 固定退避表（毫秒）—— 每次「没命中」之后等这么久再读下一轮，表走完就停。
+ */
+export const CHAT_POINT_RETRY_DELAYS_MS: readonly number[] = [500, 1_500, 3_000, 6_000, 12_000]
+
+/**
+ * 这一轮读完之后还该不该再读（纯判定，不看时钟，只吃结果）。
+ */
+export function shouldRetryChatPoint(lookup: ChatPointLookup | null | undefined): boolean {
+  if (lookup === null || lookup === undefined) return true
+  return lookup.point === null
+}
 
 /**
  * 有界重试循环（**可取消**）。

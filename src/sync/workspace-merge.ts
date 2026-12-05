@@ -22,7 +22,7 @@
  * 路径处理（畸形数据由通用路径的形状闸门拒绝，这里不另造一套判定）。
  */
 import type { SectionData, WorkspaceRecord, WorkspacesSection } from '../schema/types.ts';
-import type { MergeConflict } from './merge.ts';
+import type { MergeConflict } from './merge-types.ts';
 
 /** 记录级合并结果：`merged` 为整分区数据；`conflicts` 非空时上层按 conflict 处置（不半应用）。 */
 export interface GranularMergeOutcome {

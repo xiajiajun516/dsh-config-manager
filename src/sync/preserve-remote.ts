@@ -35,31 +35,17 @@ import { exportFailedDroppedByUpload, unlandedDroppedByUpload } from './push-ski
 import { hashSection } from './sync-state.ts';
 import { isEncryptedSections } from './transport.ts';
 import type { SyncSnapshot, SyncSnapshotMeta } from './transport.ts';
+import type {
+  DroppedRemoteSectionsField,
+  PreservedRemoteSectionsField,
+} from './sync-report-types.ts';
+export type {
+  DroppedRemoteSectionsField,
+  PreservedFlagField,
+  PreservedRemoteSectionsField,
+} from './sync-report-types.ts';
 
-/** 报告字段（定义只有这一份，引擎的两个返回类型 `extends` 它们）。 */
-export interface PreservedRemoteSectionsField {
-  /**
-   * 本轮快照里**沿用远端副本**的分区：它们不在 `sections`（= 本轮真推）里，基线也没动。
-   * 读者要按「远端那份被保住了，但本机这轮没推它」理解 —— 不是失败，也不是已同步。
-   */
-  preservedRemoteSections?: SectionId[];
-}
-
-export interface DroppedRemoteSectionsField {
-  /**
-   * 本轮快照**主动丢掉**的远端分区（远端最新快照有、本轮载荷没有、也不是被扣下/导不出造成的）：
-   * 唯一成因是 `opts.sections` 显式收窄。旧快照仍在远端历史里，但「最新」这一份不再包含它们。
-   */
-  droppedRemoteSections?: SectionId[];
-}
-
-export interface PreservedFlagField {
-  /** 该行不是本轮推上去的：快照里放的是远端最新快照的原样副本（`count`/`sizeBytes` 如实为 0） */
-  preserved?: boolean;
-}
-
-/**
- * 恒不参与沿用的分区（理由见文件头「sessions 永不沿用」）。
+/** 恒不参与沿用的分区（理由见文件头「sessions 永不沿用」）。
  *
  * 用集合而不是逐处 `!== 'sessions'`：这条排除是**安全不变量**，不该散落在判据里被顺手改掉。
  */

@@ -36,7 +36,14 @@ import {
   collectRestoreWalEntries, createRestoreWal, isExternalPluginKind, restoreActionStepId, restoreWalHandlesFromSteps,
 } from './restore-wal.ts';
 import type { RestoreJournalPort, RestoreWalHandle, RestoreWalSettleStatus } from './restore-wal.ts';
-import type { RestoreResumeHint } from './restore-resume.ts';
+
+/** 续跑提示：交给 restore()/executeRestorePlan 的两件事（别的都不许自己推断）。 */
+export interface RestoreResumeHint {
+  /** 已证明「磁盘就是执行后状态」的 step id —— 本轮不重做、也不重新预登记。 */
+  skipStepIds: ReadonlySet<string>;
+  /** 崩溃那次 journal 里已有的 step（续跑时用来复原句柄：执行完的动作仍要 settle 成 done/attention）。 */
+  steps: Readonly<Record<string, { beforeFp: string | null }>>;
+}
 import { parseJsonSafe } from '../utils/json.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { exportImportBusyMessage, tryAcquireExportLock } from './export-import-lock.ts';

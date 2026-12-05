@@ -95,6 +95,44 @@ import {
   type RollbackLedgerMigration,
   type RollbackLedgerPrepared,
 } from './rollback-ledger.ts'
+import type {
+  RollbackCode,
+  RollbackGuidance,
+  RollbackGuardPolicy,
+  RollbackMode,
+  RollbackOutcome,
+  RollbackPathIndex,
+  RollbackPointKind,
+  RollbackPointRecord,
+  RollbackPointSummary,
+  RollbackSegmentStatus,
+  RollbackSegmentSummary,
+  RollbackSessionPayload,
+  RollbackSkippedEntry,
+  RollbackStateKind,
+  RollbackTrack,
+  RollbackWorkspaceFile,
+  RollbackWorkspacePayload,
+} from './rollback-types.ts'
+export type {
+  RollbackCode,
+  RollbackGuidance,
+  RollbackGuardPolicy,
+  RollbackMode,
+  RollbackOutcome,
+  RollbackPathIndex,
+  RollbackPointKind,
+  RollbackPointRecord,
+  RollbackPointSummary,
+  RollbackSegmentStatus,
+  RollbackSegmentSummary,
+  RollbackSessionPayload,
+  RollbackSkippedEntry,
+  RollbackStateKind,
+  RollbackTrack,
+  RollbackWorkspaceFile,
+  RollbackWorkspacePayload,
+} from './rollback-types.ts'
 
 /* ------------------------------------------------ 跨会话回退的归属证据 */
 
@@ -401,318 +439,7 @@ interface RollbackPathCacheEntry {
 
 /* ------------------------------------------------------------------ 类型 */
 
-export type RollbackStateKind = 'workspace' | 'session'
-/**
- * auto = 回合自动留点；guard = 恢复前自动救援点（用户不可删、不占自动点的 20/50 预算，
- * 但受 `maxGuardsPerSession` 自身上限约束、可作为回退目标 —— 见 ROLLBACK_MAX_GUARDS_PER_SESSION）。
- */
-export type RollbackPointKind = 'auto' | 'guard'
-export type RollbackOutcome = 'restored' | 'partial' | 'failed' | 'denied'
-export type RollbackSegmentStatus = 'restored' | 'skipped' | 'failed'
-export type RollbackGuardPolicy = 'require' | 'warn' | 'off'
-/** mode 三选一（S5/S7）；显式 segments 优先于 mode */
-export type RollbackMode = 'files+session' | 'files' | 'session'
-
-/**
- * 机器可读结果码。**冻结集**（wire contract，必须严格保用）：
- * ok / deleted / confirmation-required / protected-point / record-not-found /
- * record-incomplete / invalid-input / no-boundary / storage-unavailable /
- * mutation-locked / method-not-allowed。
- * 其余为**内部分级码**：只出现在 segments[].reasonCode / warnings / detail，
- * 顶层 code 只用冻结集（例外：`restore-failed`、`guard-failed`、`ledger-write-failed`，
- * 前端按「未知码回落 unknown」处理）。
- */
-export type RollbackCode =
-  | 'ok'
-  | 'deleted'
-  | 'storage-unavailable'
-  | 'ledger-unreadable'
-  | 'ledger-write-failed'
-  | 'confirmation-required'
-  | 'record-not-found'
-  | 'protected-point'
-  | 'record-incomplete'
-  | 'invalid-input'
-  | 'no-boundary'
-  | 'guard-failed'
-  | 'invalid-path'
-  | 'object-missing'
-  | 'object-hash-mismatch'
-  | 'restore-failed'
-  | 'verify-failed'
-  | 'nothing-to-restore'
-  /**
-   * 待删除的「该点未记录」路径数超过 `ROLLBACK_MAX_CREATED_REMOVALS` ⇒ **整套拒绝、零写入**
-   * （绝不删一半）。是**顶层 code**：界面必须说清「因为待删路径超过上限，一条都没动」，
-   * 不得回落成泛化的「请求参数不合法」（那正是用户看不懂「回退为什么失败」的来源）。
-   */
-  | 'created-removals-limit'
-  /**
-   * T10：该态**没有记录任何文件**（工作区段 files=0）—— 与「有记录但全部已一致」严格分开：
-   * 界面必须说两句不同的话（「这点没记录文件」vs「工作区已与该点一致」），
-   * 而 `detail` 是技术细节、**不能**当用户可见分派依据。只出现在 segments[].reasonCode。
-   */
-  | 'no-recorded-files'
-  | 'mutation-locked'
-  | 'method-not-allowed'
-  | 'session-missing'
-  | 'session-out-of-root'
-  | 'session-too-large'
-  | 'session-active'
-  /**
-   * 子代理会话（`header.origin === 'subagent'`）：**不自动留点**。
-   * 它的工作区与父会话相同、回合号是自己的，留点既与父会话重复又只挤占预算；
-   * 用户在侧栏看到的是嵌套在父对话下的子代理，不需要单独回退。
-   * 读不到 `origin`（老宿主）时**不加判定** —— 绝不因为读不到就少留点。
-   */
-  | 'subagent-session'
-  | 'session-fork-unavailable'
-  | 'fork-failed'
-  | 'capture-failed'
-  | 'capture-truncated'
-  | 'capture-degraded'
-  | 'no-chunks'
-  | 'chunk-not-absolute'
-  | 'chunk-not-found'
-  /** 单文件差异：该路径**不在**这个回滚点的记录里（收窄：绝不把本端点做成任意路径读取器）。 */
-  | 'file-not-recorded'
-
-/** 结构化指引 / 告警：code 供界面映射字典键，detail 是技术标识（路径 / errno / 计数）。 */
-export interface RollbackGuidance {
-  code: string
-  detail?: string
-}
-
-export interface RollbackWorkspaceFile {
-  /** 捕获时的绝对路径（恢复目标） */
-  path: string
-  /** 该文件所属的显式分块（chunks 里的一项） */
-  chunk: string
-  bytes: number
-  sha256: string
-  mtimeMs: number
-  /** 对象仓键（= 内容 SHA-256） */
-  object: string
-}
-
-export interface RollbackSkippedEntry {
-  path: string
-  /**
-   * link（符号链接/junction，不跟随）/ missing / not-a-file / self-store /
-   * dep-dir（运行时依赖目录，整棵忽略）/ ignored（用户忽略规则命中）/ too-large（超单文件上限）/
-   * budget-bytes（加它会超总量预算）/ budget-files（文件数预算用尽）/
-   * asar-container（含 `.asar` 段的路径：宿主会把它当容器解析、畸形夹具能带走宿主，因此绝不碰）/
-   * sensitive（内置敏感文件：.env / 私钥 / 凭据文件 —— 不明文物化进对象仓，也不可被 `!` 规则取消；
-   *   仍进走查名单，故删除集不受影响，见 rollback-ignore-rules.ts 的 builtinSensitiveReason）
-   */
-  reason: string
-}
-
-/**
- * 「留点时刻**走过**哪些路径」的完整证明名单（内容寻址的 gzip 对象：每行一个绝对路径，UTF-8）。
- *
- * 它存在的唯一理由 = **方向 B**：`maxSkippedEntries`（逐条跳过名单的记录上限，缺省 5000）一旦截断，
- * `files ∪ skipped` 就不再是完整名单 —— 没有它，「未记录」就无法与「留点时就存在」区分，
- * 于是只能整点放弃删除（那正是「中间回合新建的文件一个都没被删」的机制）。
- */
-export interface RollbackPathIndex {
-  /** 对象仓键（内容寻址到 gzip 后的字节） */
-  object: string
-  /** 名单条数（= 走查过的文件数） */
-  count: number
-  /** gzip 后的字节数（诊断 / 日志用） */
-  bytes: number
-}
-
-export interface RollbackWorkspacePayload {
-  /** 显式路径分块：恢复只在这些分块内覆盖 */
-  chunks: string[]
-  /**
-   * 记录在案的**文件条目数**。**必须自带**（不能再用 `files.length`）：增量视图下 `files` 只是
-   * 「相对基准新增/改写的子集」，而摘要（界面上的条数 / 可恢复判定）要的是全量条数。
-   */
-  fileCount?: number
-  files: RollbackWorkspaceFile[]
-  /**
-   * **存盘专用**：这份载荷是「相对某个基准载荷的增量」（见 rollback-ledger 的 resolvePayload）。
-   * 只在写盘那一刻存在 —— 任何读路径（readRecord / 预览 / 回退 / 对象回收）拿到的都是**物化后**
-   * 的完整 `files`（`delta` 已被抹掉）。**绝不把带 delta 的对象交给消费者**：它看起来像一份
-   * 「只有这几条记录」的完整清单，拿去规划删除会删掉其它全部文件。
-   */
-  delta?: {
-    /** 基准载荷的内容寻址哈希（必须在 prune/回收时一并保活） */
-    base: string
-    /** 基准自己的依赖链（深→浅，含基准），保活用 */
-    baseChain: string[]
-    /** 相对基准**不再存在**的路径（逐字，与捕获产出的绝对路径同形） */
-    removed: string[]
-    /** 相对基准**新增 / 改写**的条目（`files` 在增量视图下为 null） */
-    added?: RollbackWorkspaceFile[]
-  }
-  skipped: RollbackSkippedEntry[]
-  /**
-   * 整棵跳过的「运行时依赖目录」（忽略规则 = 全仓唯一来源 EXCLUDED_DEP_DIR_NAMES，当前 node_modules）。
-   * 与 skipped 分开：这是**预期的忽略**（不是降级），所以不计入 degraded，但必须留痕。
-   */
-  excludedDirs: RollbackSkippedEntry[]
-  unreadableDirs: string[]
-  unreadableFiles: RollbackSkippedEntry[]
-  /**
-   * `skipped` 桶的跳过事件**总数**（含超出 maxSkippedEntries 只计数的那部分）。
-   * 不含 excludedDirs —— 那是预期内的忽略（如 node_modules），逐条记在 `excludedDirs` 里、
-   * 不使该点降级。语义：逐条列表 + 本计数都必须实话实说，谁也不许静默。
-   */
-  skippedCount: number
-  /** `skipped` 逐条列表到达记录上限（skippedCount 仍然如实） */
-  skippedTruncated: boolean
-  /**
-   * 用户忽略规则整棵跳过的**目录**（与 excludedDirs 分开：内置 node_modules 是预期内的忽略，
-   * 用户忽略的目录则意味着「其下有什么我们不知道」⇒ 见 ignoreIncomplete）。
-   */
-  ignoredDirs: RollbackSkippedEntry[]
-  /** ignoredDirs 的**总数**（逐条列表可截断，计数仍如实） */
-  ignoredDirCount: number
-  /**
-   * true = 有整个目录被用户忽略 ⇒ 走查证明名单**不完整** ⇒ 删除集整体拒绝（fail-closed）。
-   * 文件级忽略**不**置它：被忽略的文件既进 skipped、也进 walked（路径索引来源）⇒ 名单照样完整。
-   */
-  ignoreIncomplete?: boolean
-  /**
-   * true = 走查被**时间预算 / 取消信号**中断 ⇒ 剩余子树**一条都没进任何名单**
-   * （不在 files / skipped / walked 里）⇒ 证明名单**不完整** ⇒ 删除集整体拒绝（fail-closed）。
-   *
-   * 与 `truncated` 的**关键区别**：`truncated` 的三种成因（文件数 / 总字节 / 单文件超限）都是
-   * 「继续遍历 + 逐条留痕」，名单依然完整，所以**不**拒删；只有「整棵子树根本没被走查」才必须拒删
-   * —— 否则那些文件会被判成「留点后才新建」而被删掉（数据丢失）。
-   * 老台账（本字段诞生前写下的点）一律没有它：按「名单完整」处理（与旧行为一致）。
-   */
-  walkIncomplete?: boolean
-  /**
-   * 走查被中断时**栈里还没进去的子树**（精确到目录）。有它 ⇒ 拒删只覆盖这些子树
-   * （分子树 fail-closed），而不是把整个工作区的删除全关掉；缺它（老台账 / 栈太深被截断）
-   * ⇒ 退回全局拒删。与 walkIncomplete 一起看：后者是「安全判据」，本字段是「精确范围」。
-   */
-  unwalkedDirs?: string[]
-  /** 命中文件数 / 字节上限（内容未全部进来，已如实留痕） */
-  truncated: boolean
-  bytes: number
-  /**
-   * 捕获时走查过的**全部**文件路径（gzip 对象）。只在 `skippedTruncated === true`（逐条跳过名单被
-   * 记录上限截断）时才有值：
-   *  · 有值 ⇒ 删除候选可以证明「当前存在但不在任何名单里」= 留点之后新建的；
-   *  · null 且 `skippedTruncated` ⇒ **证明不了** ⇒ 回退一条都不删（fail-closed，如实报告）；
-   *  · null 且未截断 ⇒ 不需要它（`files ∪ skipped` 已经是完整名单）。
-   * 老台账（本字段诞生前写下的点）一律没有它 —— 与「索引丢失」同一条 fail-closed 路径。
-   */
-  pathIndex?: RollbackPathIndex | null
-}
-
-export interface RollbackSessionPayload {
-  sessionId: string | null
-  /** 会话日志绝对路径（宿主能给就给；缺失 = null —— 本引擎不做字节写回，路径只作审计） */
-  logPath: string | null
-  /** 会话游标（**事件数** = session.seq）：fork 的语义位置 */
-  cursorSeq: number | null
-  /** 会话日志字节数（能 stat 到才有；审计证据） */
-  cursorBytes: number | null
-  mtimeMs: number | null
-  /** content = 内容 SHA-256；size = 只认字节数（超上限）；cursor = 只有事件游标 */
-  fingerprintKind: 'content' | 'size' | 'cursor'
-  fingerprint: string
-  /** 内容副本的对象仓键；null = 没有副本（回退不依赖它，fork 走 sessionId + boundarySeq） */
-  object: string | null
-  bytes: number
-  /** 目标回合（1 基）；未知 = null */
-  turnSeq: number | null
-  /** 目标回合开始前最后一个事件 seq（fork 的 inclusive 稳定边界）；null = 无前置边界 */
-  boundarySeq: number | null
-  /** 目标回合 turn/end 事件的 seq（inclusive）；未知 = null */
-  boundaryEndSeq: number | null
-}
-
-export interface RollbackTrack<TPayload> {
-  kind: RollbackStateKind
-  /** 捕获时刻（单调非回退） */
-  capturedAt: number
-  ok: boolean
-  /** 捕获成功但**不完整**（截断 / 链接跳过 / 内容副本缺失）—— 不静默 */
-  degraded: boolean
-  /** 该态的内容指纹；null = 没有可指纹的内容 */
-  fingerprint: string | null
-  reasonCode: RollbackCode | null
-  reasonDetail: string | null
-  payload: TPayload | null
-}
-
-export interface RollbackPointRecord {
-  schemaVersion: number
-  id: string
-  kind: RollbackPointKind
-  createdAt: number
-  /** 两态 capturedAt 的跨度（诚实事实；两态之间没有「同点」判定） */
-  spreadMs: number
-  /** 用户显式保护：不可回退、不可删除、不被自动清理 */
-  protected: boolean
-  /** 有态捕获失败的（回退缺省拒绝，需显式 allowPartial） */
-  incomplete: boolean
-  note: string | null
-  /** 归属会话（自动留点必有；无会话信息 = null） */
-  sessionId: string | null
-  /** 会话单元键 <projectKey>/<sessionId>（界面展示 / 归属） */
-  unitId: string | null
-  /** 目标回合（1 基） */
-  turnSeq: number | null
-  /** 目标回合开始前最后一个事件 seq（fork 边界） */
-  boundarySeq: number | null
-  workspace: RollbackTrack<RollbackWorkspacePayload>
-  session: RollbackTrack<RollbackSessionPayload>
-}
-
-export interface RollbackSegmentSummary {
-  state: RollbackStateKind
-  ok: boolean
-  degraded: boolean
-  capturedAt: number
-  fingerprint: string | null
-  reasonCode: RollbackCode | null
-  /** 该态捕获的条目数（工作区文件数 / 会话 0|1） */
-  entries: number
-  bytes: number
-  /** 会话态：事件游标；其它态 null */
-  cursorBytes: number | null
-  /** 该态是否**可回退**（工作区有可写回条目 / 会话有 sessionId + 边界） */
-  restorable: boolean
-  /** 跳过事件总数（工作区态：skipped + excludedDirs；会话态恒 0） */
-  skippedCount: number
-  /** 该态捕获是否被上限截断（工作区态 = payload.truncated） */
-  truncated: boolean
-}
-
-export interface RollbackPointSummary {
-  id: string
-  createdAt: number
-  sessionId: string | null
-  unitId: string | null
-  /** 1 基回合号；无法判定 = null */
-  turn: number | null
-  /** fork 的 inclusive 边界 seq；null = 无前置边界 */
-  boundarySeq: number | null
-  kind: RollbackPointKind
-  protected: boolean
-  incomplete: boolean
-  note: string | null
-  spreadMs: number
-  /** 恒为 [workspace, session] 两项 */
-  segments: RollbackSegmentSummary[]
-  /**
-   * **继承视图**标记（t9）：该条目属于 fork 子会话，但状态/边界都来自这个祖先点 id。
-   * 同一个 `id` ⇒ `preview` / `rewind` / `remove` 全部作用在**原点**上，
-   * 回退仍在原会话上做 fork（语义与今天逐字相同）；台账里**没有**这条记录（零幽灵点）。
-   */
-  inheritedFrom?: string
-  /** 继承视图里「状态真正的归属会话」（= 祖先会话 id；与 `inheritedFrom` 成对出现） */
-  inheritedSessionId?: string | null
-}
+/* 类型定义已统一移至 ./rollback-types.ts 并在文件头 re-export */
 
 /**
  * 台账（records/ + payloads/）的可观测快照。

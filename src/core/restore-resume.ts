@@ -24,7 +24,8 @@ import { isTerminalState, JournalStore } from './journal.ts'
 import type { JournalState, OperationJournal } from './journal.ts'
 import { engineMsg } from './engine-locale.ts'
 import { planRestore, resolveRestoreTargetAbs, restore as restoreCore } from './restore.ts'
-import type { RestoreAction, RestoreOptions, RestorePlan } from './restore.ts'
+import type { RestoreAction, RestoreOptions, RestorePlan, RestoreResumeHint } from './restore.ts'
+export type { RestoreResumeHint } from './restore.ts'
 import type { MutationLockContext } from '../utils/env-lock.ts'
 import {
   collectRestoreWalEntries,
@@ -56,14 +57,6 @@ export type RestoreResumeRejectCode =
   | 'external-unproven'
   | 'step-attention'
   | 'fingerprint-drift'
-
-/** 续跑提示：交给 restore()/executeRestorePlan 的两件事（别的都不许自己推断）。 */
-export interface RestoreResumeHint {
-  /** 已证明「磁盘就是执行后状态」的 step id —— 本轮不重做、也不重新预登记。 */
-  skipStepIds: ReadonlySet<string>
-  /** 崩溃那次 journal 里已有的 step（续跑时用来复原句柄：执行完的动作仍要 settle 成 done/attention）。 */
-  steps: Readonly<Record<string, { beforeFp: string | null }>>
-}
 
 /** 判定通过后的续跑计划。 */
 export interface RestoreResumePlan {

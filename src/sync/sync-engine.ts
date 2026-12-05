@@ -27,7 +27,7 @@ import { DEFAULT_ROLLBACK_ON_ERROR } from '../core/import-defaults.ts';
 // issue #91：只读预览与基线 hash 的口径判定（本地源插件在预览里不会被 npm pack）
 import type {
   ConfigAdapter, ExportSection, GlobalConflictStrategy, HostContext,
-  ImportAnalysis, ImportIneffectiveItem, ImportPlan, ImportResult, PathMapping, PlanItem, PlanItemKind,
+  ImportAnalysis, ImportIneffectiveItem, ImportPlan, ImportResult, PathMapping,
   RollbackReport, SecretScanner,
 } from '../core/types.ts';
 import { isFileSection } from '../schema/config.ts';
@@ -76,7 +76,21 @@ import {
 import type { PendingMerge, SectionHashes, SyncState } from './sync-state.ts';
 import { conflictsIntoIsolatingRound, explainFullyHeld, HELD_REASON_KEYS, mergeStateReadFailure, pendingMergeAfterPush, previewMergeStateReadFailure, previewStateReadFailure, pullStateReadFailure, pushStateReadFailure, remoteCarryOverSnapshotId, resolveHeldSections, resolvePushTargets, unlandedGuardExempt, type PushTargets } from './push-skip.ts';
 // ADV-15/ADV-16（计划 2026-11-28 §11）：held ∪ failed 且远端带着的分区**沿用远端副本**，不再整轮拒绝；判据与填充全在那边（体量棘轮）
-import { droppedRemoteSections, preserveRemoteSections, preservableFromRemote, pushStructuralFacts, remoteDropGuard, remoteSectionIds, sessionLedgerFacts, type DroppedRemoteSectionsField, type PreservedFlagField, type PreservedRemoteSectionsField } from './preserve-remote.ts';
+import { droppedRemoteSections, preserveRemoteSections, preservableFromRemote, pushStructuralFacts, remoteDropGuard, remoteSectionIds, sessionLedgerFacts } from './preserve-remote.ts';
+import type {
+  PullChange,
+  SyncPullReport,
+  SyncPushPreview,
+  SyncPushPreviewSection,
+  SyncPushReport,
+} from './sync-report-types.ts';
+export type {
+  PullChange,
+  SyncPullReport,
+  SyncPushPreview,
+  SyncPushPreviewSection,
+  SyncPushReport,
+} from './sync-report-types.ts';
 // ADV-1 / issue #155：apply 前预标记、结算后收窄、崩溃残留收敛（判据在 apply-accounting.ts 头注释）
 import { clearApplyingSections, convergeApplyingResidue, markApplyingSections, type ApplyingConvergence } from './apply-accounting.ts';
 import { settleApplyOutcome } from './partial-apply.ts';
@@ -278,107 +292,6 @@ export interface SyncPullOptions {
    * 只作用于结构化分区的路径叶值 + 会话首帧 cwd，永不改写文件集合分区的 relativePath。
    */
   pathMappings?: PathMapping[];
-}
-
-export interface SyncPushReport extends PreservedRemoteSectionsField, DroppedRemoteSectionsField {
-  ok: boolean;
-  snapshotId: string;
-  /** 实际进入同步的 portable 分区 */
-  sections: SectionId[];
-  /** 分区级告警（单项失败不拖垮整体，§34.17 语义） */
-  warnings: string[];
-  message?: string;
-  /**
-   * 本次推送**被前置检测拒绝**（远端已被其它设备推进）：未写远端、未记基线、未改 sync-state。
-   * 这是「需要先合并远端」的冲突态，不是通道/凭据故障 —— 调用方（自动同步 / 路由）应按冲突处理，
-   * 而不是记成「同步失败」。
-   */
-  conflict?: boolean;
-  /**
-   * 本次推送前**收养了本机自己推上去的远端最新快照**（0.4.1 自愈）：该值 = 被收养的快照 id。
-   *
-   * 触发场景：上次推送在上传成功、写基线之前被打断（进程退出/崩溃/断电），远端已前进而本机
-   * `lastSnapshotId` 仍是上一版 → 前置检测会永久拒绝推送（每次都说「远端被别人推进了」），
-   * 单设备用户因此被自己的快照锁死。判据只看「远端最新快照的 manifest.deviceId == 本机
-   * deviceId」，别的设备推进过就仍然按冲突返回，绝不越过。
-   */
-  adoptedBase?: string;
-  /**
-   * issue #140：本次推送**没有产生新快照**（远端最新快照的分区内容与本次导出逐字相同）。
-   *
-   * 语义：`ok:true` + 本字段 = 「什么都没做，也不算失败」——未 upload、未建目录、未裁剪；
-   * 只是把基线指针**收养**到远端最新快照（`adoptedSnapshotId`），让下一轮判定有正确起点。
-   * GUI / 报告必须显式区分它（「内容未变化，已跳过」），不能显示成「已推送 xx」。
-   * issue #146：`all-conflicted` = 一个分区都没推（`ok:true` + `snapshotId:''`，远端与基线都没动），不是失败，但绝不能显示成「已推送」。
-   * issue #155：`all-unlanded` = 同一种「什么都没推」，但原因是**上一轮没完整落地**（本机状态已知不完整）
-   * 而不是「仍在等裁决」—— 两者必须分开报，否则用户会去找根本不存在的待裁决分区（`force` 也不解除这个）。
-   * issue #158：`unlanded-dropped` = 本轮**按设计被拒**（未落地分区在远端已有新版本、本轮沿不到那份明文，上传会抹掉它）；不是冲突、也不是通道故障，故单开一档，出口判据 → `unlandedGuardExempt`。
-   */
-  skipped?: 'unchanged' | 'all-conflicted' | 'all-unlanded' | 'unlanded-dropped';
-  /** issue #140：`skipped='unchanged'` 时被收养的远端快照 id（= 本次报告里的 snapshotId） */
-  adoptedSnapshotId?: string;
-  /** 结构化错误码（ADV-5）：`state-read-failed` = 读不到 sync-state.json；与 previewPush 同码同文案，绝不一边抛一边 ok */
-  errorCode?: string;
-}
-
-/** 差异报告中的单个变更项（PlanItem 摘要，不含敏感细节） */
-export interface PullChange {
-  id: string;
-  adapter: SectionId;
-  kind: PlanItemKind;
-  description: string;
-  severity: PlanItem['severity'];
-}
-
-export interface SyncPullReport {
-  ok: boolean;
-  snapshotId: string;
-  changes: PullChange[];
-  /** 是否存在需要人工决策的项（Conflict / MissingSecret / MissingDependency / 路径问题）。
-   * 插件 Install 不算 —— 插件安装随同步自动采用（product requirement）。 */
-  needsReview: boolean;
-  message?: string;
-  /** ADV2-B-1：`state-read-failed` = 读不到 sync-state.json（结构化返回，零远端调用、零基线变化）。 */
-  errorCode?: string;
-}
-
-/** P0-②：push 前只读预览 ——「将推送什么」的单分区摘要（不写远端、不落盘）。 */
-export interface SyncPushPreviewSection extends PreservedFlagField {
-  /** 分区 id（将进入快照的 portable 分区） */
-  section: SectionId;
-  /** 分区内条目计数（adapter.export 的 counts 聚合；无计数时为 0） */
-  count: number;
-  /** 相对上次基线（sync-state）是否变化：true = 本次会更新该分区；false = 与基线一致 */
-  changed: boolean;
-  /**
-   * 该分区本趟载荷的体积（字节；**可选**，缺省 = 未知，读取侧按「未知」处理而不是 0）。
-   *
-   * 口径：**预览的条目数与体积 = 附件白名单集合，不是全库** —— 与 push 实际上传的是同一份字节
-   * （白名单由 sessions 实际入包单元派生，见 `src/sync/companion-sections.ts` 的
-   * `attachmentWhitelist()`；计划 §4 D2/D4）。超阈值（附件单对象 > 100 MiB、总量 > 500 MiB）
-   * **只告警不阻断**，数值进预览文案，不改变推送是否发生。
-   */
-  sizeBytes?: number;
-}
-
-/** P0-②：push 前预览结果（零写入）。 */
-export interface SyncPushPreview extends DroppedRemoteSectionsField {
-  ok: boolean;
-  /** 将推送的分区清单（含计数与变化标记） */
-  sections: SyncPushPreviewSection[];
-  /** 远端现有快照数（0 = 首次推送将创建首个基线） */
-  remoteSnapshotCount: number;
-  /** 加密快照：载荷将整体加密（分区计数与基线比较不可得） */
-  encrypted: boolean;
-  /** 本次推送是否真的会带上凭据载荷（.credentials.yaml 可读且非空；issue #38） */
-  credentialsIncluded: boolean;
-  /**
-   * issue #146：与 push 同口径的终态（全被冲突扣下 ⇒ 预览也是「什么都没得推」，不是错误）；
-   * issue #155：`all-unlanded` = 全被「上一轮没落地」扣下（与待裁决无关，`force` 不解除）；#158 `unlanded-dropped` = 未落地守卫本轮会拒绝（`force` / 隔离沿用轮不拦）。
-   */
-  skipped?: 'all-conflicted' | 'all-unlanded' | 'unlanded-dropped';
-  errorCode?: string;
-  message?: string;
 }
 
 /** 一键 sync 预览结果（preview() 返回；临时 ZIP 由调用方持有并负责清理）。 */

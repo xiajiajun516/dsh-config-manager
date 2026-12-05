@@ -11,6 +11,9 @@ import type { MutationLockPort } from '../utils/env-lock.ts';
 import type { RecursiveListing } from '../utils/recursive-walk.ts';
 import type { PatchChainRead, PatchWriteOutcome } from './patch-chain.ts';
 import type { Logger } from '../utils/logger.ts';
+import type { PathMapping } from '../utils/paths.ts';
+import type { SecretScanner, SensitiveHit } from '../security/secret-scanner.ts';
+import type { JournalStepRecord } from './journal.ts';
 import { zhMsg } from './messages.ts';
 import type { MsgFunc } from './messages.ts';
 
@@ -330,14 +333,7 @@ export interface ValidationResult {
 
 /* ---------------- Secret 扫描（m4 可替换实现） ---------------- */
 
-export interface SensitiveHit { path: string; field: string; }
-
-export interface SecretScanner {
-  /** 递归扫描 + 剥离敏感字段值；返回清洗后的数据与命中清单（不泄值） */
-  scanAndRedact(data: unknown): { sanitized: unknown; hits: SensitiveHit[] };
-  /** 文本级扫描（文件类分区内容），供强化版使用 */
-  scanText?(text: string): SensitiveHit[];
-}
+export type { SensitiveHit, SecretScanner };
 
 /* ---------------- DSH Service 门面（m5 对接真实 ctx） ---------------- */
 
@@ -894,11 +890,7 @@ export interface ConflictDecision {
   decidedBy?: 'item' | 'section';
 }
 
-export interface PathMapping {
-  oldPrefix: string;
-  newPrefix: string;
-  appliesTo: ('workspaces' | 'mcp' | 'pluginConfig' | 'skills')[];
-}
+export type { PathMapping };
 
 export interface PathIssue {
   kind: 'missing' | 'platformMismatch' | 'homeMismatch';
@@ -1505,23 +1497,7 @@ export interface SnapshotStore {
  * 这里用最小接口避免 core 引擎依赖 phase3 宿主实现（显式 ctx，无 process-global）。
  */
 /** 逐计划项 WAL step 记录（P2-B，Phase 8）：供 reconcile 判精度。 */
-export interface JournalStepRecord {
-  /** 稳定 step id（= plan item id；跨进程稳定）。 */
-  id: string;
-  adapter: string;
-  kind: string;
-  /** 目标引用（文件类项 = 绝对目标路径，供 reconcile 指纹判定；非文件项可为空串）。 */
-  ref: string;
-  /** 外部副作用（非文件项，如 settings/plugins/patchLine）→ reconcile 一律保守。 */
-  external: boolean;
-  status?: 'planned' | 'done' | 'failed' | 'skipped' | 'attention';
-  /** side effect 前目标内容指纹（null = 不可指纹）。 */
-  beforeFp?: string | null;
-  /** side effect 后重读磁盘指纹（null = 不可指纹）。 */
-  afterFp?: string | null;
-  /** 该项的结论文案（issue #35：安装失败与「用户跳过」必须可区分）。 */
-  message?: string | null;
-}
+export type { JournalStepRecord };
 
 export interface TransactionSnapshotContext {
   operationId: string;

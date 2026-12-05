@@ -18,11 +18,10 @@ import {
   generateOperationId, createJournalEntry, transitionJournalState, isTerminalState, isValidTransition,
   readSafeModeMarkerSync, redactJournalText,
 } from './journal.ts';
-import type { JournalState, JournalStep, OperationJournal, SafeModeMarkerState } from './journal.ts';
+import type { JournalState, JournalStep, JournalStepRecord, OperationJournal, SafeModeMarkerState } from './journal.ts';
 import { inspectStartup, type ReconcileProbeHooks, type ReconcileEnv } from './reconcile.ts';
 import { OWNERSHIP_FILE, type LockState, type MutationLockContext } from '../utils/env-lock.ts';
 import { sha256Hex } from '../utils/hashing.ts';
-import type { JournalStepRecord } from './types.ts';
 import { engineMsg } from './messages-core.ts';
 import { isNonBlockingExternalFailure } from './external-failure.ts';
 

@@ -27,9 +27,8 @@ import type { ConfigAdapter } from '../core/types.ts'
 import type { SectionId } from '../schema/types.ts'
 import type { PendingMerge } from './sync-state.ts'
 import { isCompanionSection, withCompanions } from './companion-sections.ts'
-// 只借类型（`verbatimModuleSyntax` ⇒ 编译期擦除，不与 sync-engine 形成运行时环）
-import type { SyncPullReport, SyncPushPreview, SyncPushReport } from './sync-engine.ts'
-import type { MergePlanReport } from './merge.ts'
+import type { SyncPullReport, SyncPushPreview, SyncPushReport } from './sync-report-types.ts'
+import type { MergePlanReport } from './merge-types.ts'
 import type { MergePreview } from './merge-preview-view.ts'
 
 /**

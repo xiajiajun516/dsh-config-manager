@@ -14,10 +14,29 @@ import type {
   ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
   ImportContext, NamespaceInfo, PlanItem, ValidationResult,
 } from '../core/types.ts';
-import { isUiNamespace } from './ui.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import { validateJsonSection } from './json-section.ts';
 import { pickRecord, recordUnits } from './units.ts';
+
+/** UI 类 namespace 前缀名单（设计 §4.1；随新插件扩展，只影响「某一 namespace 归哪一边」，不影响数据完整性） */
+export const KNOWN_UI_NAMESPACE_PREFIXES: readonly string[] = [
+  'pet',
+  'dsh-better-sidebar',
+  'remote-web-ui',
+  'ui-onboarding',
+  'dsh-client-ui',
+  'skin',
+  'theme',
+  'layout',
+  'sidebar',
+  'appearance',
+];
+
+/** namespace 名是否属于 UI 类（大小写不敏感前缀匹配） */
+export function isUiNamespace(name: string): boolean {
+  const lower = name.toLowerCase();
+  return KNOWN_UI_NAMESPACE_PREFIXES.some((p) => lower.startsWith(p.toLowerCase()));
+}
 
 /** namespace 清单提供者：宿主从 settings.yaml 顶层 key / 插件注册表获得 */
 export type NamespaceProvider = (ctx: HostContext) => Promise<string[]> | string[];

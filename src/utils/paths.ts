@@ -3,7 +3,12 @@
  * 规范化、平台判定、绝对路径识别、前缀批量映射、ZIP 条目名安全校验。
  */
 import path from 'node:path';
-import type { PathMapping } from '../core/types.ts';
+
+export interface PathMapping {
+  oldPrefix: string;
+  newPrefix: string;
+  appliesTo: ('workspaces' | 'mcp' | 'pluginConfig' | 'skills')[];
+}
 
 /** 路径归一化选项（缺省保持历史字节级语义） */
 export interface NormalizePathOptions {

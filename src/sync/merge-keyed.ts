@@ -20,7 +20,7 @@
  * 冲突只回报、不进 merged：调用方拿到非空 conflicts 时按整分区冲突处置（与既有钩子同口径，
  * 绝不「合一半就落地」）。纯函数、零 I/O。
  */
-import type { MergeConflict } from './merge.ts';
+import type { MergeConflict } from './merge-types.ts';
 
 /** 单条目的冲突理由：只可能是这三种（跨侧改同一个键 / 一侧删一侧改）。 */
 export type KeyedConflictReason = 'both-modified' | 'modify-delete' | 'delete-modify';

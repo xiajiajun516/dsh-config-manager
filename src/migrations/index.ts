@@ -7,13 +7,8 @@
 import { CURRENT_SCHEMA_VERSION, MIN_SUPPORTED_SCHEMA_VERSION, UnsupportedSchemaError } from '../schema/versions.ts';
 import { V1_TO_V2 } from './v1-to-v2.ts';
 import { migMsg } from './messages-migrations.ts';
-
-export interface MigrationStep {
-  from: number;
-  to: number;
-  /** 纯函数式转换：输入旧结构 → 输出新结构（不触碰目标 DSH） */
-  migrate(doc: unknown): unknown;
-}
+import type { MigrationStep } from './types.ts';
+export type { MigrationStep } from './types.ts';
 
 export interface MigrationResult {
   doc: unknown;

@@ -50,6 +50,25 @@ const TMP_PREFIX = '.dshcm.';
 
 export const VALID_OPERATION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** 逐计划项 WAL step 记录（P2-B，Phase 8）：供 reconcile 判精度。 */
+export interface JournalStepRecord {
+  /** 稳定 step id（= plan item id；跨进程稳定）。 */
+  id: string;
+  adapter: string;
+  kind: string;
+  /** 目标引用（文件类项 = 绝对目标路径，供 reconcile 指纹判定；非文件项可为空串）。 */
+  ref: string;
+  /** 外部副作用（非文件项，如 settings/plugins/patchLine）→ reconcile 一律保守。 */
+  external: boolean;
+  status?: 'planned' | 'done' | 'failed' | 'skipped' | 'attention';
+  /** side effect 前目标内容指纹（null = 不可指纹）。 */
+  beforeFp?: string | null;
+  /** side effect 后重读磁盘指纹（null = 不可指纹）。 */
+  afterFp?: string | null;
+  /** 该项的结论文案（issue #35：安装失败与「用户跳过」必须可区分）。 */
+  message?: string | null;
+}
+
 // ---------- Journal 类型 ----------
 
 export type JournalState =
