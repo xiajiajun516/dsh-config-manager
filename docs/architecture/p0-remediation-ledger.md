@@ -22,8 +22,8 @@
 | Phase 2 终态+闭环 | **完成**（含 `RECOVERED` 清 SAFE MODE 补单） | RV-01 闭环设计（Q12）+ RV-02 终态表（Q13） | 部分失败→`NEEDS_ATTENTION`；有「解决后释放」路径与测试；`ROLLED_BACK`/`RECOVERED` 对称自动清 SAFE MODE | `d459111c` / `586f1bdd` / `d3f68b53` |
 | **1b 接入** | **完成**（波 1–2 + P0-A 收尾全部落盘） | Q14、Q15 已裁并已落；RV-06 父级投影已接 | T1–T5 红→绿；8 处门面收口 + 3 处裸 fs + `reject` 码 + patch 写链 + `ensureDir` 前缀 | `ed6aa3c3` / `ea118bbc` / `46e98f51` / `6dd96a3e` / `e39f12cb` / `0d098f82` / `00dd24af` / `4e4bdf14` / `befc53cd` / `104583d5` |
 | **Phase 3 收集一致（P0-C）** | **完成**（三件全部收口） | RV-07（Q17=A） | self=5 项 + 漂移守卫绿 + GUI/CLI `pluginFiles` 统一敏感名黑名单（含 `dsh-ssh.json`）+ D17 契约/证据与 `conformance` 绿 | `8a66ec3f` / `0a35c839` / `6c3e0602` |
-| **Phase 4 并发（P0-D）** | **完成**（HTTP + CLI + B2/证据收口） | Q1/Q2 回填（B2）、Q16（方案 A，RV-08） | `/export` L2→L1 + SAFE MODE 放行 + Q16-A 超时持锁落定；`dcm backup` GLOBAL 锁 + DSH 运行默认拒绝；并发用例全绿 | `2533b8f9` / `cd306754` / 本轮 B2+E10 提交 |
-| Phase 5 全量回归 | 未开始 | 1a–4 全部合入 | `typecheck` / `check:all` / `depcruise` / 平台用例 | — |
+| **Phase 4 并发（P0-D）** | **完成**（HTTP + CLI + B2/证据收口） | Q1/Q2 回填（B2）、Q16（方案 A，RV-08） | `/export` L2→L1 + SAFE MODE 放行 + Q16-A 超时持锁落定；`dcm backup` GLOBAL 锁 + DSH 运行默认拒绝；并发用例全绿 | `2533b8f9` / `cd306754` / `7f806f32` |
+| **Phase 5 全量回归** | **完成**（P0 零回归，全量收口） | 1a–4 全部合入 | `typecheck` 0、`depcruise` 0、`knip` 0（P0 新增无未使用）、4 组专项 437/436/0/1 skipped、`smoke` 12/12、全量 `npm test` 7869/7865/0/4 skipped；非 P0 子项与未测平台项已逐条归因入 E11 | 本轮 Phase 5 台账收口 |
 
 ## 3. 挂起决策（未答不许开工对应阶段）
 
@@ -45,7 +45,7 @@
 | B3 | 门面桩是否具备 `lstat`/`realpath`（审查 A5） | 未解除 | 1b 开工前读透 `src/adapters/test-helpers.ts`，给「有意拒绝 / 补能力」的裁决 |
 | B4 | 5 个产品问题未答（Q12/13/14/15/17） | 部分挂起 | 见 §3 |
 | B5 | 13 个 P0 文件 drift 现为 0，但整改期为活仓库 | 持续 | **每次开工前重跑**：`git log --oneline 5f56393a..HEAD -- <13 文件>`，非 0 即命中任务书 §11 第 2 条 |
-| **B6** | **1a 不跑全量 `npm test`**。理由：他人未提交的在飞代码（`src/routes/*` +144 行、`src/sync/v2/**`）会混进结果，**不可归因**。任务书 §4 对本阶段只点名 `restore-target-symlink.test.ts` 与新增判定函数测试，故不跑全量**不违反 §4**——收窄的是仓库 `AGENTS.md` 的通用验证顺序，不是任务书 | **未解除** | Phase 5 全量回归一次性补跑；届时在飞工作必须已落定 |
+| **B6** | **1a 不跑全量 `npm test`**。理由：他人未提交的在飞代码（`src/routes/*` +144 行、`src/sync/v2/**`）会混进结果，**不可归因**。任务书 §4 对本阶段只点名 `restore-target-symlink.test.ts` 与新增判定函数测试，故不跑全量**不违反 §4**——收窄的是仓库 `AGENTS.md` 的通用验证顺序，不是任务书 | **已解除** | Phase 5 全量回归已跑完：`npm test` 实测 `7869 tests / 7865 pass / 0 fail / 4 skipped / exit 0`（见 E11）；`npm run smoke` 实测 `12/12 pass / exit 0`；`typecheck:tests` 仅 `tests/sync-v2-engine-wiring.test.ts` 3 错（归因 sync-v2 `237f931f`，零 P0 错误） |
 | **B7** | **`node --test A B C` 混入不存在的路径时，静默丢弃该文件、其余照跑、exit 0** —— 假绿源。1a 派工文本把 `tests/core/restore.test.ts` 误写成 `src/core/` 下的同名文件，首次跑得到「13 tests / all pass / exit 0」，而 `restore.test.ts` 一条没跑。单跑缺失路径才 exit 1 | **已消除，规则化** | 所有阶段的 V 命令：**先 `Test-Path` 每一步点名文件**，再跑；报告必须报用例数，不报「全绿」 |
 | **B8** | `npm run check:all` 在 HEAD 上 **exit 1**，且**不止 markdownlint 一件**：① markdownlint 31 条 / 6 文件（audit 18 / plan 3 / review 1 / ledger 2 / dispatch 3 / preflight 6）；② `doc-paths` 两跳索引缺 3 条（我三份新文档未进 `docs/architecture/README.md`）；③ 修完 lint 后 `doc-paths` 又暴露我文档里 5 处失效路径引用。**零代码护栏错误** | **已解除** | 已清到 **exit 0**：lint `0 issues / 0 files`、`doc-paths missing=0`、`doc-index unlisted=0`、`doc-versions 不一致=0`、`typecheck` 0。代价：为过门禁在 `docs/architecture/README.md` 补了 3 行索引（内容新增，非格式改动，已单独披露） |
 | **B9** | **计划/审查的数字与代码不符**（`移动审计` 只读对账，队长抽验 5/5 成立）：① 计划里**查无**「8 adapter」「13 处写点」这两串，审查却引用了它们并指责不可对账；② 「7 个分区」计划出现 4 处，代码实测 9（基类家族）或 10（全部文件类分区）；③ 审查的「基类 + 6 子类」漏 `extras.ts` 与 `plugin-data.ts`，实为**基类 + 8 子类**，且计划基线 `ce80ca8b` 上就已是 8；④ `plan:152` 把 `settings` 算进「受影响面」，但 settings/ui 走 `settings.replace`（`settings.ts:163`），**永不经过 `writeThroughFacade`** | **未解除** | **不给 1b 用计划数字**：以本台账 §10 为权威覆盖清单。计划/审查正文属前序产物，订正需授权，本批不改 |
@@ -293,7 +293,7 @@
 |---|---|---|
 | `0a35c839` | P0-C 第二件 — `dsh-ssh.json` 入双侧敏感名黑名单、`isSensitivePluginFile` 统一 GUI/CLI `pluginFiles` 过滤与 `followedFileLinks` 复核、默认白名单收窄为 `pet.json` | 基线红：`collection-drift-guard.test.ts` 8 tests / 5 pass / 3 fail / exit 1；改后 12 组单测 192/192 pass / exit 0、`typecheck` exit 0、`depcruise` 0 violations / exit 0 |
 | `d3f68b53` | SAFE MODE 补单 — `recovery-orchestrator.ts` 的 `verify()` 对 `ROLLED_BACK` 与 `RECOVERED` 对称执行 `moveToCompleted` + `resolveSafeMode()`（仍有未解决 incident 时保守保留） | 基线红：`tests/core/recovery-api.test.ts` 36 tests / 32 pass / 4 fail / exit 1；改后 4 组恢复测试 101/101 pass / exit 0、`typecheck` exit 0 |
-| 本轮 D17 提交 | P0-C 第三件 — 更新 `docs/contracts/bundle-format-v1.md`（修正 `:598`/`:599` 并注记 `:1216` 历史探针口径）、`docs/evidence/security-and-credentials.md` 与本台账 | `tests/conformance/*`、`typecheck`、`depcruise` 与本批文档 lint/doc-paths/doc-versions 均 0 违规（既有 v3 文档违规单列，未触碰） |
+| `6c3e0602` | P0-C 第三件 — 更新 `docs/contracts/bundle-format-v1.md`（修正 `:598`/`:599` 并注记 `:1216` 历史探针口径）、`docs/evidence/security-and-credentials.md` 与本台账 | `tests/conformance/*`、`typecheck`、`depcruise` 与本批文档 lint/doc-paths/doc-versions 均 0 违规（既有 v3 文档违规单列，未触碰） |
 
 **当前停点**：Phase 1–3（P0-A / P0-B / P0-C）已全部收口。**停在 Phase 4（P0-D 并发控制）前**，等待用户拍板 **Q16**（导出超时后是不释放锁等后台落定，还是标僵尸由后台释放）与开工批准。
 
@@ -307,9 +307,51 @@
 |---|---|---|
 | `2533b8f9` | P0-D 第一件 — `openExportRun` 按 L2→L1 取锁（省略 `isBlocked`，SAFE MODE 放行），L1 冲突立刻放 L2，`gate.release(exportDone, plainZipPath)` 落 Q16-A（RV-08），`/export-preview` 保持只读不取 L2 | 基线红：`tests/route/export-lock.test.ts` 8 tests / 3 pass / 5 fail / exit 1；改后 7 组测试 48/48 pass / exit 0、`typecheck` exit 0、`depcruise` 0 violations / exit 0 |
 | `cd306754` | P0-D 第二件 — `src/cli/backup-run.ts` + `src/cli/index.ts`：`dcm backup` 非 `--dry-run` 经 `runWithMutationLock`（省略 `isBlocked`）+ `readRunningInstances` 默认拒绝（无 `--force`），`--dry-run` 零锁零写，守住 `src/cli/index.ts` 体量棘轮 | 基线红：`tests/cli/backup-lock.test.ts` 7 tests / 4 pass / 3 fail / exit 1；改后 5 组测试 74/74 pass / exit 0、`typecheck` exit 0、`depcruise` 0 violations / exit 0 |
-| 本轮 B2+E10 提交 | P0-D 第三件 — 回填 `p0-remediation-plan.md` §3.3/§14（解除 B2）、更新 `docs/evidence/recovery-console.md` 与本台账 | 本批文档 `markdownlint`/`check-doc-paths`/`check-doc-versions` 0 违规（既有 v3 文档违规单列，未触碰）、`typecheck` exit 0、`depcruise` 0 violations、`file-size-ratchet` 3/3 pass |
+| `7f806f32` | P0-D 第三件 — 回填 `p0-remediation-plan.md` §3.3/§14（解除 B2）、更新 `docs/evidence/recovery-console.md` 与本台账 | 本批文档 `markdownlint`/`check-doc-paths`/`check-doc-versions` 0 违规（既有 v3 文档违规单列，未触碰）、`typecheck` exit 0、`depcruise` 0 violations、`file-size-ratchet` 3/3 pass |
 
 **当前停点**：Phase 1–4（P0-A / P0-B / P0-C / P0-D）已全部收口，全部挂起决策 Q12–Q17 均已关闭。**停在 Phase 5（全量回归）前**，等待用户批准开工。
+
+### E11 · 2026-12-05 · Phase 5 全量回归与收口
+
+**测试运行环境**：Windows 11（`win32`）、PowerShell 5.1、系统默认 `TEMP`（未切 `.tmp/buildtmp`），所有点名文件均先经 `Test-Path` 核实为 `True` 后再运行 `node --test`。
+
+**1. 静态检查、架构护栏与文档子项拆解**
+
+| 检查项 | 命令 | 结果 | 归因说明 |
+|---|---|---|---|
+| 主源码类型检查 | `npm run typecheck` | exit 0（0 errors） | 全仓通过 |
+| 测试源码类型检查 | `npm run typecheck:tests` | exit 1（3 errors） | 3 错全在 `tests/sync-v2-engine-wiring.test.ts:37,44,45`（`SyncV2RouteEnv` 与旧桩不匹配，属 sync-v2 团队 `237f931f` / `a6f075e4`）；P0 测试文件 0 错 |
+| 依赖架构护栏 | `npm run arch:check` | exit 0（757 modules / 4610 deps / 0 violations） | 忽略 227 条既定 known 规则 |
+| 未使用导出探测 | `npm run arch:unused` | exit 0（既定列表 191 exports / 70 types） | 核对全部条目，零 P0 新增导出或文件上榜 |
+| AGENTS 预算守卫 | `node scripts/check-agents-budget.mjs` | exit 0（28626 B / 28672 B 上限，OK） | 通过（已在警戒线附近） |
+| 文档 lint 护栏 | `npm run docs:lint` | exit 1（68 files 检出 43 issues in 1 file） | 全部 43 条均在他队未提交文档 `docs/architecture/data-dirs-v3-migration-plan.md`；其余 67 份文档（含全部 P0 文档）0 违规 |
+| 文档路径与索引 | `node scripts/check-doc-paths.mjs` | exit 1（48 files / 3585 refs / missing=14 / unlisted=0） | 全部 14 条 missing 均在 `docs/architecture/data-dirs-v3-migration-plan.md`；P0 文档 0 违规，分区索引 7/7 完整 |
+| 文档版本一致性 | `node scripts/check-doc-versions.mjs` | exit 0（`current=0.14.0` / 3 处声明 / 不一致 0） | 全仓一致 |
+| 源码守卫三件套 | `i18n-hardcoded-guard` + `file-size-ratchet` + `route-parity` | 23 tests / 23 pass / 0 fail / exit 0 | `DCM_I18N_GUARD` 710 files 0 hits；路由 92/92 一致；`src/index.ts` 与 `src/cli/index.ts` 守住棘轮上限 |
+
+**2. 四组 P0 专项回归 + smoke + 全量 `npm test`**
+
+| 套件 | 文件数 | tests / pass / fail / skipped | exit code | 备注 |
+|---|---|---|---|---|
+| **P0-A（INV-FS-008）** | 8 | 111 / 111 / 0 / 0 | 0 | `target-safety` / `restore-target-symlink` / `restore` / `analyzer-target-fence` / `import-write-fence` / `import-write-wiring` / `atomic-write` / `workspaces` |
+| **P0-B（INV-RESTORE-007 + SAFE MODE）** | 6 | 112 / 112 / 0 / 0 | 0 | `restore-failure-state` / `restore-wal` / `journal` / `recovery-api` / `recovery-orchestrator` / `tests/core/recovery-crash-window.test.ts` |
+| **P0-C（INV-COLLECTION-004 + D17）** | 10 | 138 / 137 / 0 / 1 | 0 | skipped=1 为契约既有 `EX-09` |
+| **P0-D（INV-CONCURRENCY-003 + S1 + Q16-A）** | 8 | 76 / 76 / 0 / 0 | 0 | HTTP `/export` 锁 + Q16-A + CLI `dcm backup` 锁 + D4 默认拒绝 + 守卫 |
+| **`npm run smoke`** | 1 | 12 / 12 / 0 / 0 | 0 | 695.2ms |
+| **全量 `npm test`** | 全仓 | **7869 / 7865 / 0 / 4** | **0** | 328.9s（约 5m29s）；零 fail；4 条 skipped 为本机条件门控（见下表） |
+
+**全量 `npm test` 4 条 skipped 明细**：① `t9 真机取样：Copilot`（本机无 `~/.copilot`）；② `t12 真机取样：Cursor`（本机无 `~/.cursor`）；③ `sha256Hex：2 GiB + 1 字节`（`DCM_BIG_HASH=1` 门控）；④ `EX-09 旧版本读带 extras 的包`（既定跳过）。
+
+**3. 明确未验证项（NOT VERIFIED，不得宣称已验）**
+
+1. **POSIX 真实目录 symlink 越界分支**：本轮仅在本机 `win32` 通过 junction 验证；POSIX（macOS / Linux）下真实目录 symlink 的 `lstatSync` / `realpathSync.native` 行为未在目标系统实测。
+2. **`win32` 文件所有者 `EACCES` 实盘路径**：Windows NTFS 下 `icacls /deny` 对文件所有者自身不拦截当前测试形态，`EACCES` 兜底依赖注入故障验证。
+3. **Windows 非开发者模式 file symlink**：需管理员或开发者模式权限，未在非开发者模式环境实测。
+4. **`npm run build`**：P0 整个交付链未修改 `src/client/**` 或 CSS，按 `AGENTS.md` 验证规则未执行 `npm run build`（既有 `lib/client.js` 自包含测试在全量 `npm test` 中通过）。
+
+**4. 本地提交链收口（`0a35c839` 起本接力轮次，均仅本地提交、未执行 `git push`）**
+
+`0a35c839`（P0-C 第二件 Q17-A）→ `d3f68b53`（SAFE MODE `RECOVERED` 自动清补单）→ `6c3e0602`（P0-C 第三件 D17 契约/证据/E9）→ `2533b8f9`（P0-D 第一件 HTTP `/export` L2→L1 + Q16-A）→ `cd306754`（P0-D 第二件 CLI `dcm backup` GLOBAL 锁 + D4/S1）→ `7f806f32`（P0-D 第三件 B2 回填 + 证据 + E10）→ 本轮 Phase 5 台账收口（E11 + B6 解除）。
 
 ## 8. E1 之后的两处口径更正（Chief 裁定，队长复核后采纳）
 
