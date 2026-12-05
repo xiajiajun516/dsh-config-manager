@@ -49,7 +49,12 @@ import type { ListRecursiveOptions, SkippedLink } from '../utils/recursive-walk.
 import { assertNotAborted, isIoControlError, withIoTimeout } from '../utils/io-control.ts';
 import { normalizePath, isPathSafe, isReservedInternalRel, isSensitiveHomeRel } from '../utils/paths.ts';
 import { SECTION_FILE_PREFIXES, SECTION_IDS, requireSectionMeta } from '../schema/config.ts';
-import type { SectionId } from '../schema/types.ts';
+import type { FileSectionExclusionReason, SectionId } from '../schema/types.ts';
+import {
+  MAX_FILE_SECTION_WARNINGS_PER_SECTION,
+  NOOP_OBJECT_SECRET_SCANNER,
+  redactFileSectionSecrets,
+} from './file-section-secrets.ts';
 
 /**
  * 默认离线备份分区（顺序 = 归档内写入顺序，保证产物可复现）。
@@ -243,6 +248,8 @@ export interface BackupCollection {
   included: SectionId[];
   /** 选中但无内容（未写入）的分区 id */
   empty: SectionId[];
+  /** 内容级凭据脱敏或排除是否命中（W8：真值推导 manifest.security.containsSecrets） */
+  secretsHandled: boolean;
 }
 
 /**
@@ -366,6 +373,7 @@ export async function collectBackupEntries(
   const included: SectionId[] = [];
   const empty: SectionId[] = [];
   const selected = only.length > 0 ? only : DEFAULT_BACKUP_SECTIONS;
+  let secretsHandled = false;
 
   for (const sectionId of selected) {
     assertNotAborted(signal, `backup-plan:${sectionId}`);
@@ -373,16 +381,15 @@ export async function collectBackupEntries(
     if (spec === undefined) continue;
     const prefix = SECTION_FILE_PREFIXES[sectionId] ?? '';
 
-    let collected = 0;
+    const rawSectionFiles: Array<{ relativePath: string; zipName: string; data: Uint8Array }> = [];
     let excluded = 0;
-    const push = (zipName: string, data: Uint8Array): void => {
+    const push = (relPath: string, zipName: string, data: Uint8Array): void => {
       if (!isPathSafe(zipName)) {
         warnings.push(engineMsg('core.backupPlan.unsafeEntryName', { name: zipName }));
         excluded += 1;
         return;
       }
-      entries.push({ name: zipName, data });
-      collected += 1;
+      rawSectionFiles.push({ relativePath: relPath, zipName, data });
     };
 
     /** 收集一个 home 相对路径的普通文件 */
@@ -417,7 +424,8 @@ export async function collectBackupEntries(
       }
       try {
         const data = await withIoTimeout(fs.readFile(abs), ioTimeoutMs, `readFile:${norm}`, signal);
-        push(`${prefix}${toRelativePath(spec.baseDir, norm)}`, new Uint8Array(data));
+        const rel = toRelativePath(spec.baseDir, norm);
+        push(rel, `${prefix}${rel}`, new Uint8Array(data));
       } catch (err) {
         if (isIoControlError(err)) throw err;
         warnings.push(engineMsg('core.backupPlan.readFailed', { path: norm, reason: err instanceof Error ? err.message : String(err) }));
@@ -434,6 +442,40 @@ export async function collectBackupEntries(
       for (const homeRel of rels) await consider(homeRel);
     }
 
+    // 3) 内容级凭据脱敏与默认排除（W8 / #164 同一实现）
+    let finalFiles = rawSectionFiles;
+    const outcome = redactFileSectionSecrets(NOOP_OBJECT_SECRET_SCANNER, { files: rawSectionFiles });
+    if (outcome !== null) {
+      finalFiles = (outcome.data as { files: typeof rawSectionFiles }).files;
+      if (outcome.redactedPaths.length > 0 || outcome.excluded.length > 0) secretsHandled = true;
+      excluded += outcome.excluded.length;
+      const warnedRedacted = outcome.redactedPaths.slice(0, MAX_FILE_SECTION_WARNINGS_PER_SECTION);
+      for (const redactedPath of warnedRedacted) {
+        warnings.push(engineMsg('core.backupPlan.secretRedacted', { section: sectionId, path: redactedPath }));
+      }
+      if (outcome.redactedPaths.length > warnedRedacted.length) {
+        warnings.push(engineMsg('core.backupPlan.secretRedactedTruncated', {
+          section: sectionId, count: outcome.redactedPaths.length - warnedRedacted.length,
+        }));
+      }
+      const warnedExcluded = outcome.excluded.slice(0, MAX_FILE_SECTION_WARNINGS_PER_SECTION);
+      for (const item of warnedExcluded) {
+        warnings.push(engineMsg('core.backupPlan.secretExcluded', {
+          section: sectionId, path: item.path, reason: engineMsg(secretExclusionReasonKey(item.reason)),
+        }));
+      }
+      if (outcome.excluded.length > warnedExcluded.length) {
+        warnings.push(engineMsg('core.backupPlan.secretExcludedTruncated', {
+          section: sectionId, count: outcome.excluded.length - warnedExcluded.length,
+        }));
+      }
+      if (outcome.unscannedCount > 0) {
+        warnings.push(engineMsg('core.backupPlan.secretScanBudgetExhausted', { section: sectionId, count: outcome.unscannedCount }));
+      }
+    }
+    for (const f of finalFiles) entries.push({ name: f.zipName, data: f.data });
+    const collected = finalFiles.length;
+
     sections.push({
       sectionId, label: spec.label, entryCount: collected, excludedCount: excluded,
       ...(spec.risk !== undefined ? { risk: spec.risk } : {}),
@@ -446,7 +488,16 @@ export async function collectBackupEntries(
     }
   }
 
-  return { entries, sections, warnings, included, empty };
+  return { entries, sections, warnings, included, empty, secretsHandled };
+}
+
+function secretExclusionReasonKey(reason: FileSectionExclusionReason): string {
+  switch (reason) {
+    case 'oauth-token-file': return 'core.backupPlan.secretReason.oauthTokenFile';
+    case 'credentials-file': return 'core.backupPlan.secretReason.credentialsFile';
+    case 'unsupported-file-type': return 'core.backupPlan.secretReason.unsupportedFileType';
+    case 'file-too-large': return 'core.backupPlan.secretReason.fileTooLarge';
+  }
 }
 
 /**

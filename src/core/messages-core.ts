@@ -439,6 +439,17 @@ export const zh = {
   // ---------- 回滚：剪掉本次创建的空目录（计划 §3o RT17-4） ----------
   'core.rollback.pruneSkipped': '回滚时跳过一个本次创建的空目录（位于保留前缀内，归属不在本引擎）：{dir}',
   'core.rollback.pruneFailed': '回滚时未能删除本次创建的空目录（文件已恢复，仅多一个空目录；可在确认内容后手工删除）：{dir}（{reason}）',
+
+  // ---------- 离线备份内容级凭据处理（W8 / #164） ----------
+  'core.backupPlan.secretRedacted': '文件类分区 {section} 中的 {path} 命中疑似凭据，已在离线备份中脱敏（原值未入包）',
+  'core.backupPlan.secretRedactedTruncated': '文件类分区 {section} 另有 {count} 个文件命中疑似凭据并已脱敏（清单已截断）',
+  'core.backupPlan.secretExcluded': '文件类分区 {section} 中的 {path} 命中疑似凭据，已排除（原因：{reason}）',
+  'core.backupPlan.secretExcludedTruncated': '文件类分区 {section} 另有 {count} 个文件命中疑似凭据并已排除（清单已截断）',
+  'core.backupPlan.secretScanBudgetExhausted': '文件类分区 {section} 有 {count} 个文件因超出扫描预算未检测凭据',
+  'core.backupPlan.secretReason.oauthTokenFile': 'OAuth 凭据文件默认不进明文备份',
+  'core.backupPlan.secretReason.credentialsFile': 'credentials 凭据文件默认不进明文备份',
+  'core.backupPlan.secretReason.unsupportedFileType': '该文件类型不可安全脱敏且命中疑似凭据',
+  'core.backupPlan.secretReason.fileTooLarge': '文件超出单文件扫描上限且前部命中疑似凭据',
 };
 
 export const en: Record<keyof typeof zh, string> = {
@@ -855,6 +866,17 @@ export const en: Record<keyof typeof zh, string> = {
   // ---------- rollback: prune empty dirs this run created (plan §3o RT17-4) ----------
   'core.rollback.pruneSkipped': 'rollback skipped an empty directory this run created (it sits under a reserved prefix owned elsewhere): {dir}',
   'core.rollback.pruneFailed': 'rollback could not remove an empty directory this run created (the file was restored; one empty directory remains and can be deleted by hand after checking): {dir} ({reason})',
+
+  // ---------- offline backup content-level secret handling (W8 / #164) ----------
+  'core.backupPlan.secretRedacted': '{path} in file section {section} matched a suspected credential and was redacted in the offline backup (no original value is written)',
+  'core.backupPlan.secretRedactedTruncated': 'File section {section}: {count} more file(s) matched a suspected credential and were redacted (list truncated)',
+  'core.backupPlan.secretExcluded': '{path} in file section {section} matched a suspected credential and was excluded from the backup (reason: {reason})',
+  'core.backupPlan.secretExcludedTruncated': 'File section {section}: {count} more file(s) matched a suspected credential and were excluded (list truncated)',
+  'core.backupPlan.secretScanBudgetExhausted': 'File section {section}: {count} file(s) were not scanned for credentials after reaching the scan budget',
+  'core.backupPlan.secretReason.oauthTokenFile': 'OAuth credential file excluded from plaintext backups by default',
+  'core.backupPlan.secretReason.credentialsFile': 'Credentials file excluded from plaintext backups by default',
+  'core.backupPlan.secretReason.unsupportedFileType': 'Non-redactable file type matched a suspected credential',
+  'core.backupPlan.secretReason.fileTooLarge': 'File exceeded the per-file scan cap with a suspected credential in its prefix',
 };
 
 /** 显式语言取本目录文案（带 locale 形参的渲染函数用；不读全局语言运行时）。 */

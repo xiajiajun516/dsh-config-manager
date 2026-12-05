@@ -28,9 +28,23 @@ import { formatDateOnly } from '../utils/time.ts';
 import { assertNotAborted, isIoControlError, withIoTimeout } from '../utils/io-control.ts';
 import { msgOf } from './messages.ts';
 import { sanitizeSectionData } from './section-sanitize.ts';
-// #164：文件类分区的文本级脱敏与扫描复用 security/secret-scanner 的**同一套判定**，
-// 不在这里新写第二套密钥识别规则。
-import { redactText as redactTextContent } from '../security/secret-scanner.ts';
+import {
+  exclusionReasonMsgKey,
+  FILE_SECTION_SCAN_MAX_BYTES,
+  FILE_SECTION_SCAN_TOTAL_BUDGET_BYTES,
+  FILE_SECTION_SECRET_EXCLUSIONS,
+  MAX_FILE_SECTION_WARNINGS_PER_SECTION,
+  redactFileSectionSecrets,
+  type FileSectionSecretOutcome,
+} from './file-section-secrets.ts';
+export {
+  FILE_SECTION_SCAN_MAX_BYTES,
+  FILE_SECTION_SCAN_TOTAL_BUDGET_BYTES,
+  MAX_FILE_SECTION_WARNINGS_PER_SECTION,
+  FILE_SECTION_SECRET_EXCLUSIONS,
+  redactFileSectionSecrets,
+  type FileSectionSecretOutcome,
+};
 import { clearCoverageAuditCache } from './coverage-audit.ts';
 import { declareBundledSessionsInWorkspaces, normalizeSessionLimit, sessionIdKey } from './session-select.ts';
 // issue #45 连带匹配的第二判据：工作区 path 的 cwd 目录键（DSH 的 sessionIds 覆盖率很低，见 coupleSessionWorkspaces）
@@ -44,7 +58,7 @@ function projectKeyOfUnitId(unitId: string): string | undefined {
   return slash <= 0 ? undefined : rest.slice(0, slash)
 }
 import type {
-  FileSectionExclusionReason, FileSectionSecretManifestEntry, Manifest, ManifestArea, SectionId,
+  FileSectionSecretManifestEntry, Manifest, ManifestArea, SectionId,
 } from '../schema/types.ts';
 import type {
   ConfigAdapter, EncryptionProvider, ExportOptions, ExportReport,
@@ -123,226 +137,7 @@ export function defaultSecretScanner(): SecretScanner {
   };
 }
 
-/* ---------------- #164 / G-09：文件类分区文本级脱敏 + 默认排除 ---------------- */
-
-/**
- * 单文件处理字节上限（1 MiB）。超限文件只处理前 1 MiB：
- * 凭据通常出现在配置/脚本的头部；超过上限的剩余部分无法安全改写 —— 若前 1 MiB 已命中凭据，
- * 整个文件被排除（宁可少带一个文件，也不把未改写的命中后半段带出）。
- */
-export const FILE_SECTION_SCAN_MAX_BYTES = 1024 * 1024;
-
-/** 一次导出中所有文件类分区的累计处理字节上限（16 MiB），防「成千上万小文件」拖慢导出 */
-export const FILE_SECTION_SCAN_TOTAL_BUDGET_BYTES = 16 * 1024 * 1024;
-
-/** 每个分区最多告警的**不同文件**数（不是 hit 条数）；命中仍全量计入 redactedHits（报告统计通道），超出部分由一条汇总告警兜底，避免「真有凭据的文件被静默淹没」或「截断即静默丢失」 */
-export const MAX_FILE_SECTION_WARNINGS_PER_SECTION = 5;
-
-/** 二进制探测窗口（前 4 KiB 出现 NUL 即视为二进制，不按文本处理） */
-const BINARY_SNIFF_BYTES = 4096;
-
-/** 默认可做文本级脱敏的扩展名（其余文本文件命中凭据即整文件排除，绝不原样带出） */
-const REDACTABLE_TEXT_EXTENSIONS: readonly string[] = ['.json', '.yaml', '.yml', '.toml', '.env'];
-
-/**
- * 默认排除的凭据文件形态（#164）：命中即整文件不进包（不读内容、不做脱敏），
- * 报告与 manifest 只列路径与原因。命中判定只看相对路径。
- */
-export const FILE_SECTION_SECRET_EXCLUSIONS: readonly { re: RegExp; reason: FileSectionExclusionReason }[] = [
-  // oauth.json（含 skills/.system/**/oauth.json：token/refreshToken 是**可用凭据**，脱敏后也失去语义，直接排除）
-  { re: /(^|\/)oauth\.json$/i, reason: 'oauth-token-file' },
-  { re: /(^|\/)\.system(\/.*)?\/oauth\.json$/i, reason: 'oauth-token-file' },
-  // credentials*.json / credentials*.yaml / credentials*.yml（大小写不敏感；含 .credentials.yaml 之外的变体）
-  { re: /(^|\/)credentials[a-z0-9._-]*\.(json|ya?ml)$/i, reason: 'credentials-file' },
-];
-
-/** 文件类分区脱敏结果（`data` 为**最终要写进 ZIP 的**分区数据；未变化时与原对象同一引用） */
-export interface FileSectionSecretOutcome {
-  data: unknown;
-  /** 已实际改写落包字节的命中（path = 分区内相对路径，field = line:N） */
-  hits: SensitiveHit[];
-  /** 已脱敏的文件相对路径（manifest / 报告用，只有路径） */
-  redactedPaths: string[];
-  /** 被排除的文件与原因（只有路径与原因码） */
-  excluded: { path: string; reason: FileSectionExclusionReason }[];
-  /** 累计预算耗尽后未做凭据检测的文件数（必须告警，不能静默） */
-  unscannedCount: number;
-  changed: boolean;
-}
-
-/** 文本脱敏能力（`SecretScanner` 契约之外的扩展；scanner 未实现时退回模块级内置规则） */
-interface TextRedactor { redactText(text: string): { text: string; hits: SensitiveHit[] } }
-
-/** 文本扫描能力（同上） */
-interface TextScanner { scanText(text: string): SensitiveHit[] }
-
-/** 是否为二进制内容（含 NUL 字节 → 不是 UTF-8 文本；避免对二进制做无意义的文本扫描/误报） */
-function looksBinary(bytes: Uint8Array): boolean {
-  const n = Math.min(bytes.length, BINARY_SNIFF_BYTES);
-  for (let i = 0; i < n; i++) {
-    if (bytes[i] === 0) return true;
-  }
-  return false;
-}
-
-/** 相对路径是否落在默认可脱敏的文本扩展名内（`.env` / `.env.*` 按文件名判，其余按最后一个扩展名） */
-function isRedactableTextFile(relativePath: string): boolean {
-  const base = (relativePath.slice(relativePath.lastIndexOf('/') + 1)).toLowerCase();
-  if (base === '') return false;
-  if (base === '.env' || base.startsWith('.env.')) return true;
-  const dot = base.lastIndexOf('.');
-  if (dot <= 0) return false;
-  return REDACTABLE_TEXT_EXTENSIONS.includes(base.slice(dot));
-}
-
-/** 默认排除判定：命中返回原因码，否则 undefined */
-function exclusionReasonOf(relativePath: string): FileSectionExclusionReason | undefined {
-  for (const rule of FILE_SECTION_SECRET_EXCLUSIONS) {
-    if (rule.re.test(relativePath)) return rule.reason;
-  }
-  return undefined;
-}
-
-/** 排除原因码 → 字典键（报告只给路径与原因，不含值） */
-function exclusionReasonMsgKey(reason: FileSectionExclusionReason): string {
-  switch (reason) {
-    case 'oauth-token-file': return 'export.fileSectionReason.oauthTokenFile';
-    case 'credentials-file': return 'export.fileSectionReason.credentialsFile';
-    case 'unsupported-file-type': return 'export.fileSectionReason.unsupportedFileType';
-    case 'file-too-large': return 'export.fileSectionReason.fileTooLarge';
-  }
-}
-
-/** 从分区数据里取出文件条目（非文件类/结构异常 → null；保留其它字段，只识别 files 数组） */
-function extractFileEntryList(data: unknown): unknown[] | null {
-  if (data === null || typeof data !== 'object') return null;
-  const files = (data as { files?: unknown }).files;
-  return Array.isArray(files) ? files : null;
-}
-
-type FileEntry = Record<string, unknown> & { relativePath: string; data: Uint8Array };
-
-function isFileEntry(value: unknown): value is FileEntry {
-  return value !== null && typeof value === 'object'
-    && typeof (value as { relativePath?: unknown }).relativePath === 'string'
-    && (value as { data?: unknown }).data instanceof Uint8Array;
-}
-
-/**
- * 文件类分区凭据处理（#164 的唯一实现，导出侧入口）：
- *
- *  1. 默认排除 `oauth.json` / `credentials*.{json,yaml,yml}`（只列路径与原因，不读值）；
- *  2. `.json/.yaml/.yml/.toml/.env` 文本文件走 **文本级脱敏** 后写入（`redactText`，与 `scanText`
- *     同一套判定）；PEM 私钥整段替换为占位符；二进制（含 NUL / 非法 UTF-8）跳过；
- *  3. 其它文本文件命中凭据 → 整文件排除（`unsupported-file-type`）：
- *     没有安全的改写能力时，绝不把已检测到的凭据原样带出；
- *  4. 可脱敏文件超过单文件上限且窗口内已命中 → 整文件排除（`file-too-large`，避免只改写前半段）。
- *
- * 结果里的 `hits` 只统计**实际改写**的命中；`excluded` 只含路径与原因码，值永不外泄。
- *
- * 只服务**明文**导出：加密导出（`includeSecrets=true`）由调用点跳过本函数 —— 用户已用密码明确选择
- * 「带着秘密一起走」，此时文件类分区原样入包（#164 放宽）。
- */
-export function redactFileSectionSecrets(scanner: SecretScanner, data: unknown): FileSectionSecretOutcome | null {
-  const files = extractFileEntryList(data);
-  if (files === null) return null;
-
-  const redactor: TextRedactor = typeof (scanner as Partial<TextRedactor>).redactText === 'function'
-    ? (scanner as unknown as TextRedactor)
-    // 旧 scanner 只实现 scanText：检测口径不变，改写复用同一套模块级规则（不是第二套判定）。
-    : { redactText: (text: string) => redactTextContent(text) };
-  const scanTextFn = (scanner as Partial<TextScanner>).scanText;
-  const textScanner: TextScanner | null = typeof scanTextFn === 'function'
-    ? (scanner as unknown as TextScanner)
-    // 无 scanText 的 scanner（core 内置 defaultSecretScanner）：**没有检测能力，但有改写能力**。
-    // 因此不按「不可判 ⇒ 整文件排除」处理 —— 那会把默认导出路径上所有干净文本文件一起丢掉
-    // （实测 E-03/E-04/E-05 往返用例全红）。改为：改写/检测一律走同一套模块级规则（不是第二套判定），
-    // 干净文件原样入包，命中凭据的文件脱敏或排除，绝不原样带走明文 token（#165 接线返工）。
-    : null;
-  // 检测口径：有 scanText 用它；没有就用模块级 redactText 的命中（同一份规则表）。
-  const detect = (text: string): { path: string }[] =>
-    textScanner === null ? redactor.redactText(text).hits : textScanner.scanText(text);
-
-  const hits: SensitiveHit[] = [];
-  const redactedPaths: string[] = [];
-  const excluded: { path: string; reason: FileSectionExclusionReason }[] = [];
-  const outFiles: unknown[] = [];
-  const decoder = new TextDecoder('utf-8');
-  const encoder = new TextEncoder();
-  let budget = FILE_SECTION_SCAN_TOTAL_BUDGET_BYTES;
-  let unscannedCount = 0;
-  let changed = false;
-
-  for (const entry of files) {
-    if (!isFileEntry(entry)) { outFiles.push(entry); continue; }
-    const relativePath = entry.relativePath;
-
-    // 1) 默认排除：不读内容、不进包，只记路径与原因（与 scanner 能力无关，始终生效）。
-    const exclusion = exclusionReasonOf(relativePath);
-    if (exclusion !== undefined) {
-      excluded.push({ path: relativePath, reason: exclusion });
-      // 排除也是「本包处理过凭据」：计入命中（field = 'excluded'），报告与 containsSecrets 同口径。
-      hits.push({ path: relativePath, field: 'excluded' });
-      changed = true;
-      continue;
-    }
-
-    const bytes = entry.data;
-    if (bytes.length === 0) { outFiles.push(entry); continue; }
-    if (budget <= 0) { outFiles.push(entry); unscannedCount += 1; continue; }
-
-    const window = bytes.subarray(0, Math.min(bytes.length, FILE_SECTION_SCAN_MAX_BYTES, budget));
-    budget -= window.length;
-    if (looksBinary(window)) { outFiles.push(entry); continue; }
-
-    let text: string;
-    try {
-      text = decoder.decode(window);
-    } catch {
-      outFiles.push(entry);
-      continue;
-    }
-    // 非法 UTF-8（含替换字符）按二进制处理：改写会破坏原始字节，扫到的内容也不可信。
-    if (text.includes('\uFFFD')) { outFiles.push(entry); continue; }
-
-    if (isRedactableTextFile(relativePath)) {
-      const redacted = redactor.redactText(text);
-      if (redacted.hits.length === 0) { outFiles.push(entry); continue; }
-      // 窗口没覆盖整个文件：只能改写前 1 MiB，后半段无法保证 —— 整文件排除（fail-closed）。
-      if (window.length < bytes.length) {
-        excluded.push({ path: relativePath, reason: 'file-too-large' });
-        hits.push({ path: relativePath, field: 'excluded' });
-        changed = true;
-        continue;
-      }
-      outFiles.push({ ...entry, data: encoder.encode(redacted.text) });
-      for (const hit of redacted.hits) hits.push({ path: relativePath, field: hit.path });
-      redactedPaths.push(relativePath);
-      changed = true;
-      continue;
-    }
-
-    // 2) 不可改写的文本类型：命中凭据 → 整文件排除（绝不原样带出已检测到的凭据）。
-    const detected = detect(text);
-    if (detected.length > 0) {
-      excluded.push({ path: relativePath, reason: 'unsupported-file-type' });
-      // 该文件所有命中都被「整文件排除」处理：按全量计入统计（报告统计通道不去重、不截断）。
-      for (const hit of detected) hits.push({ path: relativePath, field: hit.path });
-      changed = true;
-      continue;
-    }
-    outFiles.push(entry);
-  }
-
-  return {
-    data: changed ? { ...(data as Record<string, unknown>), files: outFiles } : data,
-    hits,
-    redactedPaths,
-    excluded,
-    unscannedCount,
-    changed,
-  };
-}
+/* ---------------- #164 / G-09：文件类分区文本级脱敏与默认排除（已下沉 ./file-section-secrets.ts） ---------------- */
 
 export class Exporter {
   private readonly ctx: HostContext;

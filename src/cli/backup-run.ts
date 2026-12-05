@@ -126,7 +126,7 @@ export async function executeGuardedOfflineBackup(input: GuardedBackupInput): Pr
         platform: process.platform as Manifest['source']['platform'],
         arch: process.arch,
         sections: sectionFlags,
-        containsSecrets: false, // 凭据文件已被显式排除，恒为 false
+        containsSecrets: collection.secretsHandled,
         encrypted: false,
         encryption: null,
       });

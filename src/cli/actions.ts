@@ -1190,7 +1190,7 @@ export async function exportOfflineBackup(
       platform: process.platform as never,
       arch: process.arch,
       sections: buildSectionFlags(collection.included),
-      containsSecrets: false,
+      containsSecrets: collection.secretsHandled,
       encrypted: false,
       encryption: null,
     })
