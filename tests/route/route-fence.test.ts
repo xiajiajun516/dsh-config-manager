@@ -175,17 +175,17 @@ test('注册点兜底：未经 endpoint() 的裸路由直接抛错（fail-fast�
 });
 
 
-test('buildRoutes：84 条拆出的路由全部产出、全部经 kit、路径不重复（运行期）', async () => {
+test('buildRoutes：85 条拆出的路由全部产出、全部经 kit、路径不重复（运行期）', async () => {
   const { buildRoutes } = await import('../../src/routes/index.ts');
   // 只构造路由表：组文件在构建期只解构 env，并调用 withMutationGate 包裹 handler（其余依赖都在 handler 内）
   // → 用一个「withMutationGate 恒等包裹、其余成员为空对象」的代理即可，不需要真宿主依赖树。
   const routes = buildRoutes(stubEnv());
-  assert.equal(routes.length, 84, '拆出的路由数应为 84（其余 7 条留在 index.ts；路由总数见 parity 快照的 91 条）');
+  assert.equal(routes.length, 85, '拆出的路由数应为 85（其余 7 条留在 index.ts；路由总数见 parity 快照的 92 条）');
   for (const route of routes) {
     assert.notEqual(routeSpecOf(route), undefined, '未经 kit 的路由: ' + route.path);
   }
   const paths = new Set(routes.map((r) => r.path));
-  assert.equal(paths.size, 84, '路径不得重复（webServer.register 对重复 (kind,path) 直接抛错）');
+  assert.equal(paths.size, 85, '路径不得重复（webServer.register 对重复 (kind,path) 直接抛错）');
 });
 
 test('W1 修复证据：原先无 try/catch 的路由，异常现在被 kit 兜成 500 JSON（旧行为=webserver 空体 400）', async () => {
@@ -310,7 +310,7 @@ function maskStringContents(code: string): string {
   return out;
 }
 
-test('结构不变量：91 条路由全部经 endpoint() 声明，且围栏只有 kit 一份实现', () => {
+test('结构不变量：92 条路由全部经 endpoint() 声明，且围栏只有 kit 一份实现', () => {
   const sources = routeSources();
   let declarations = 0;
   let bareHandlers = 0;
@@ -330,7 +330,7 @@ test('结构不变量：91 条路由全部经 endpoint() 声明，且围栏只�
     [],
     '以下路由声明无法被守卫核对 —— path 必须写成字符串字面量或 API.x（模板串/变量/表达式一律禁止）：\n' + unparsed.join('\n'),
   );
-  assert.equal(declarations, 91, `路由声明应为 91 条（实际 ${declarations}；分文件 ${perFile.join(', ')}）——少一条即静默少一道围栏`);
+  assert.equal(declarations, 92, `路由声明应为 92 条（实际 ${declarations}；分文件 ${perFile.join(', ')}）——少一条即静默少一道围栏`);
   assert.equal(bareHandlers, 0, '不得残留裸 handler 形态（必须经 endpoint() 包装）');
   const fenceOwners = sources.filter(({ text }) => /isLoopbackRequest\(/.test(text)).map((s) => s.file);
   assert.deepEqual(fenceOwners, ['src/routes/kit.ts'], 'loopback 围栏只允许在 kit 里实现一次，实际：' + fenceOwners.join(', '));

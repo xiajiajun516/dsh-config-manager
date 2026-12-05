@@ -20,6 +20,7 @@ import {
   SYNC_V2_ROUTE_PATHS,
   reasonFromError,
   resolveSyncV2Engine,
+  resolveSyncV2RunHost,
   syncV2Routes,
 } from './sync-v2.ts'
 import { routeSpecOf } from './kit.ts'
@@ -47,7 +48,7 @@ interface Harness {
 }
 
 /** env 替身：`withMutationGate` 与生产同形（返回 handler，由调用方以 (req,res) 调用并记一笔）。 */
-async function makeHarness(engine?: SyncV2EnginePort): Promise<Harness> {
+async function makeHarness(engine?: SyncV2EnginePort, run?: unknown): Promise<Harness> {
   const root = await mkdtemp(join(tmpdir(), 'dsh-cm-sync-v2-'))
   const syncDir = join(root, 'sync')
   await mkdir(syncDir, { recursive: true })
@@ -60,6 +61,7 @@ async function makeHarness(engine?: SyncV2EnginePort): Promise<Harness> {
       return handler
     },
     ...(engine === undefined ? {} : { syncV2Engine: engine }),
+    ...(run === undefined ? {} : { syncV2Run: run }),
   }
   return { syncDir, gates, env: env as never, cleanup: () => rm(root, { recursive: true, force: true }) }
 }
@@ -164,14 +166,15 @@ const PATH_DEVICES = '/api/dsh-config-manager/sync/v2/devices'
 const PATH_RESTORE = '/api/dsh-config-manager/sync/v2/restore'
 const PATH_CONFLICT = '/api/dsh-config-manager/sync/v2/conflict'
 const PATH_UNDO = '/api/dsh-config-manager/sync/v2/undo'
+const PATH_RUN = '/api/dsh-config-manager/sync/v2/run'
 
 const HASH = 'sha256:' + 'a'.repeat(64)
 
 /* ------------------------------------------------------------ 声明与端口 */
 
-test('7 条 exact 路由的 path/methods 与 SYNC_V2_ROUTE_PATHS 逐条对位', () => {
+test('8 条 exact 路由的 path/methods 与 SYNC_V2_ROUTE_PATHS 逐条对位', () => {
   const routes = syncV2Routes({} as never)
-  assert.equal(routes.length, 7)
+  assert.equal(routes.length, 8)
   assert.deepEqual(routes.map((route) => routeSpecOf(route)?.path), [...SYNC_V2_ROUTE_PATHS])
   for (const route of routes) {
     const spec = routeSpecOf(route)
@@ -182,7 +185,7 @@ test('7 条 exact 路由的 path/methods 与 SYNC_V2_ROUTE_PATHS 逐条对位', 
   for (const path of [PATH_DASHBOARD, PATH_DEVICES]) {
     assert.deepEqual(routeSpecOf(routeByPath(routes, path))?.methods, ['GET'])
   }
-  for (const path of [PATH_DIFF, PATH_RESTORE, PATH_CONFLICT, PATH_UNDO]) {
+  for (const path of [PATH_DIFF, PATH_RESTORE, PATH_CONFLICT, PATH_UNDO, PATH_RUN]) {
     assert.deepEqual(routeSpecOf(routeByPath(routes, path))?.methods, ['POST'])
   }
 })
@@ -687,6 +690,134 @@ test('POST /diff：真差异源接上后不再 503（假远端 ok + 假本地一
       { path: 'a.md', class: 'both' },
       { path: 'b.md', class: 'conflict' },
     ])
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+/* ------------------------------------------- 8. 入队 / 跑一轮（D3 接线） */
+
+test('resolveSyncV2RunHost：缺 enqueue 或 runOnce 一律当未接线（半个入口更危险）', () => {
+  assert.equal(resolveSyncV2RunHost({} as never), undefined)
+  const half = { enqueue: async () => [] }
+  assert.equal(resolveSyncV2RunHost({ syncV2Run: half } as never), undefined, '只入队不消费会让任务永远停在排队中')
+  const full = { enqueue: async () => [], runOnce: async () => ({ kind: 'busy' as const }) }
+  assert.equal(resolveSyncV2RunHost({ syncV2Run: full } as never), full)
+})
+
+test('POST /run：宿主未接线 → 501 engine-not-implemented，且 detail 点出未接线', async () => {
+  const harness = await makeHarness()
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_RUN)
+    const answer = await call(
+      route,
+      fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'enqueue', sections: ['settings'] }) }),
+    )
+    assert.equal(answer.status, 501)
+    assert.equal(answer.body['available'], false)
+    assert.equal(answer.body['reason'], 'engine-not-implemented')
+    assert.equal(answer.body['detail'], 'sync-v2-run-host-not-wired')
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('POST /run：sections 缺省 / 空 / 非字符串一律 400（绝不猜「全部」），且不入队', async () => {
+  let enqueued = 0
+  const run = {
+    enqueue: async () => {
+      enqueued += 1
+      return []
+    },
+    runOnce: async () => ({ kind: 'busy' as const }),
+  }
+  const harness = await makeHarness(undefined, run)
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_RUN)
+    const bodies = [
+      { action: 'run' },
+      { action: 'run', sections: [] },
+      { action: 'run', sections: [''] },
+      { action: 'run', sections: [42] },
+      { action: 'enqueue', sections: ['settings'], maxTasks: 0 },
+      { action: 'noop', sections: ['settings'] },
+    ]
+    for (const body of bodies) {
+      const answer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify(body) }))
+      assert.equal(answer.status, 400, '应拒: ' + JSON.stringify(body) + ' → ' + answer.raw)
+      assert.equal(answer.body['reason'], 'invalid-request')
+    }
+    assert.equal(enqueued, 0, '参数不合法时一个任务都不许入队')
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('POST /run：enqueue 只入队；run 再消费一轮，busy 原样带出（并发不是错误）', async () => {
+  const seen: Array<{ sections: readonly string[] }> = []
+  let rounds = 0
+  const run = {
+    enqueue: async (intent: { readonly sections: readonly string[] }) => {
+      seen.push({ sections: intent.sections })
+      return intent.sections.map((section, index) => ({ id: `${section}-${index}` }))
+    },
+    runOnce: async (options?: { readonly maxTasks?: number }) => {
+      rounds += 1
+      assert.equal(options?.maxTasks, 3, 'maxTasks 必须原样传给运行时')
+      return { kind: 'busy' as const }
+    },
+  }
+  const harness = await makeHarness(undefined, run)
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_RUN)
+
+    const onlyEnqueue = await call(
+      route,
+      fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'enqueue', sections: ['settings', 'skills'] }) }),
+    )
+    assert.equal(onlyEnqueue.status, 200, onlyEnqueue.raw)
+    assert.deepEqual(onlyEnqueue.body['data'], {
+      enqueued: ['settings-0', 'skills-1'],
+      busy: false,
+      report: null,
+    })
+    assert.equal(rounds, 0, 'enqueue 不得顺手跑一轮')
+
+    const ran = await call(
+      route,
+      fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'run', sections: ['settings'], maxTasks: 3 }) }),
+    )
+    assert.equal(ran.status, 200, ran.raw)
+    assert.deepEqual(ran.body['data'], { enqueued: ['settings-0'], busy: true, report: null })
+    assert.equal(rounds, 1)
+    assert.deepEqual(seen.map((item) => [...item.sections]), [['settings', 'skills'], ['settings']])
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('POST /run：运行时抛 channel-unconfigured → 503，detail 是原因码而不是英文长句', async () => {
+  const { SyncTransportError } = await import('../sync/transport.ts')
+  const run = {
+    enqueue: async () => {
+      throw new SyncTransportError('no sync channel configured', {
+        kind: 'config',
+        retryable: false,
+        code: 'channel-unconfigured',
+      })
+    },
+    runOnce: async () => ({ kind: 'busy' as const }),
+  }
+  const harness = await makeHarness(undefined, run)
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_RUN)
+    const answer = await call(
+      route,
+      fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'enqueue', sections: ['settings'] }) }),
+    )
+    assert.equal(answer.status, 503)
+    assert.equal(answer.body['reason'], 'state-unreadable')
+    assert.equal(answer.body['detail'], 'channel-unconfigured', 'UI 要按原因码分支，detail 不能是自由文本')
   } finally {
     await harness.cleanup()
   }

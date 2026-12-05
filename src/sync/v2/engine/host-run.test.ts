@@ -1,0 +1,139 @@
+/**
+ * 宿主运行入口（D3 接线）的三条判据。
+ *
+ * 这一层只做三件事：**惰性单例**、**并发防重**、**错误如实透传**。三条各一条用例，
+ * 都用注入的假运行时，不起网络、不读写真配置。
+ *
+ * 为什么「并发只跑一轮」是要钉的判据：一轮会真读写用户配置，两轮并发跑同一分区时，
+ * 后到那轮的条件写断言基于同一份旧观测 ⇒ 必然写出「基于过期前提」的结果。
+ */
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+
+import type { HostContext } from '../../../core/types.ts'
+import type { SyncTask } from '../contracts.ts'
+import { SyncTransportError } from '../../transport.ts'
+import { getSyncV2Queue } from './queue-registry.ts'
+import { createSyncV2RunHost } from './host-run.ts'
+import type { SyncV2RunRuntime } from './host-run.ts'
+import type { SyncV2RuntimeIntent } from './runtime.ts'
+import type { RunPendingReport } from './runner.ts'
+
+/**
+ * 注入假运行时时用不到宿主上下文（真实现里由 `makeAdapterSectionSource` 消费），
+ * 但不能留空：`SyncV2RuntimeOptions.host` 是必填 —— 用一个空壳而不是 `as any`。
+ */
+const STUB_HOST = {} as HostContext
+
+const REPORT: RunPendingReport = { claimed: 1, succeeded: 1, failed: 0, retried: 0, stopped: 'idle' }
+
+/** 只实现本层用到的两个方法的假运行时。 */
+function fakeRuntime(over: Partial<SyncV2RunRuntime> = {}): SyncV2RunRuntime {
+  return {
+    async enqueue(intent: SyncV2RuntimeIntent): Promise<SyncTask[]> {
+      return intent.sections.map((sectionId, index) => ({ id: `task-${index}-${sectionId}` }) as SyncTask)
+    },
+    async runOnce(): Promise<RunPendingReport> {
+      return REPORT
+    },
+    ...over,
+  }
+}
+
+function baseOptions(syncDir: string) {
+  return {
+    syncDir,
+    adapters: [],
+    host: STUB_HOST,
+    credentials: { resolve: async () => undefined },
+  }
+}
+
+test('惰性：多次 enqueue / runOnce 只建一次运行时；空分区在建模之前就被拒', async () => {
+  let builds = 0
+  const host = createSyncV2RunHost({
+    ...baseOptions(path.join(os.tmpdir(), 'dsh-v2-host-lazy-unused')),
+    runtimeFactory: async () => {
+      builds += 1
+      return fakeRuntime()
+    },
+  })
+
+  // 空分区：必须在**建模之前**拒绝（否则会先读配置、再白建一个运行时）。
+  await assert.rejects(() => host.enqueue({ sections: [] }), (error: unknown) => {
+    assert.ok(error instanceof SyncTransportError)
+    assert.equal(error.code, 'sections-required')
+    return true
+  })
+  assert.equal(builds, 0, '参数不合法时不得建运行时')
+
+  const first = await host.enqueue({ sections: ['settings'] })
+  const second = await host.enqueue({ sections: ['skills'] })
+  const outcome = await host.runOnce()
+
+  assert.equal(builds, 1, '运行时只建一次')
+  assert.deepEqual(first.map((task) => task.id), ['task-0-settings'])
+  assert.deepEqual(second.map((task) => task.id), ['task-0-skills'])
+  assert.deepEqual(outcome, { kind: 'ran', report: REPORT })
+})
+
+test('并发：同一时刻只跑一轮，第二次回 busy（不排队、不并跑）', async () => {
+  let release: (() => void) | undefined
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let entered: (() => void) | undefined
+  const started = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  let runs = 0
+
+  const host = createSyncV2RunHost({
+    ...baseOptions(path.join(os.tmpdir(), 'dsh-v2-host-busy-unused')),
+    runtimeFactory: async () =>
+      fakeRuntime({
+        async runOnce(): Promise<RunPendingReport> {
+          runs += 1
+          entered?.()
+          await gate
+          return REPORT
+        },
+      }),
+  })
+
+  const firstRun = host.runOnce()
+  await started
+  assert.equal(host.isRunning(), true, '第一轮在跑时 isRunning 必须为真')
+
+  const second = await host.runOnce()
+  assert.deepEqual(second, { kind: 'busy' }, '并发调用回 busy，而不是再开一轮')
+  assert.equal(runs, 1, '第二轮不得进入运行时')
+
+  release?.()
+  assert.deepEqual(await firstRun, { kind: 'ran', report: REPORT })
+  assert.equal(host.isRunning(), false, '跑完之后必须复位，否则后续轮永远 busy')
+  assert.equal(runs, 1)
+})
+
+test('通道未配置：enqueue 抛 channel-unconfigured，且队列里一条任务都不落', async () => {
+  const syncDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-v2-host-unconfigured-'))
+  try {
+    // 不给 runtimeFactory：走真 `makeSyncV2Runtime`。空目录 ⇒ 没有 sync-config.json ⇒ 未配置。
+    const host = createSyncV2RunHost(baseOptions(syncDir))
+
+    await assert.rejects(() => host.enqueue({ sections: ['settings'] }), (error: unknown) => {
+      assert.ok(error instanceof SyncTransportError, '必须是带原因码的传输错，不是普通 Error')
+      assert.equal(error.code, 'channel-unconfigured')
+      assert.equal(error.retryable, false, '配置缺失不可重试：重试一万次也还是没配')
+      return true
+    })
+
+    const tasks = await getSyncV2Queue(syncDir).list()
+    assert.deepEqual(tasks, [], '建模失败必须发生在入队之前，队列里不得留下注定失败的任务')
+  } finally {
+    await fs.rm(syncDir, { recursive: true, force: true })
+  }
+})

@@ -13,6 +13,11 @@
  * | 6 | 冲突三方（ancestor/local/remote） | `POST /sync/v2/conflict` |
  * | 7 | `planUndo(txId)` | `POST /sync/v2/undo` |
  *
+ * 第 8 条是 D3 接线时补的（不在上述 7 条审计条目里）：
+ * `POST /sync/v2/run` —— 把「v2 任务入队」与「消费一轮」暴露成可显式触发的动作。
+ * 补之前队列永远是空的（没有任何生产调用点），任务面板三动作（取消 / 暂停 / 恢复）点下去只能 404。
+ * 它**不接管**同步主按钮：v1 仍是默认路径，这条只提供显式入口。
+ *
  * 三条口径（决定了本文件长这样）：
  *
  * 1. **引擎未就绪就诚实说未就绪**。Sync 2.0 的 `TaskQueue` / 设备注册表 / 差异引擎 /
@@ -197,6 +202,56 @@ export function resolveSyncV2Engine(env: SyncV2RouteEnv): SyncV2EnginePort | und
     if (typeof record[method] !== 'function') return undefined
   }
   return candidate as SyncV2EnginePort
+}
+
+/* ---------------------------------------------- 运行入口（D3 第二个接线点） */
+
+/** 一轮消费的报告形状：字段口径归 runner，这里只镜像路由要原样带出去的几项。 */
+export interface SyncV2RunReportView {
+  readonly claimed: number
+  readonly succeeded: number
+  readonly failed: number
+  readonly retried: number
+  readonly stopped: 'idle' | 'limit' | 'aborted'
+}
+
+/**
+ * `POST /sync/v2/run` 的宿主端口（`env.syncV2Run`，生产实现是 `createSyncV2RunHost`）。
+ *
+ * 为什么又是**结构类型**而不是 import 引擎模块：`engine/port.ts` 为了取本文件的
+ * `SyncV2EnginePort` 已经 import 了这里，反向 import 立刻成环
+ * （`assemble.ts` 文件头记着这条：`route-support → engine/port → routes/sync-v2 → route-support`）。
+ */
+export interface SyncV2RunHostPort {
+  enqueue(intent: { readonly sections: readonly string[] }): Promise<readonly { readonly id: string }[]>
+  runOnce(options?: { readonly maxTasks?: number }): Promise<
+    { readonly kind: 'ran'; readonly report: SyncV2RunReportView } | { readonly kind: 'busy' }
+  >
+}
+
+/**
+ * 从 env 解出运行入口；缺成员一律当未接线。
+ *
+ * 不回退成「有 enqueue 就先接 enqueue」：只入队不消费的半个入口会让任务面板永远停在
+ * 「排队中」，用户以为在同步 —— 半个入口比没有入口更容易被当成真的。
+ */
+export function resolveSyncV2RunHost(env: SyncV2RouteEnv): SyncV2RunHostPort | undefined {
+  const candidate: unknown = (env as SyncV2RouteEnv & { syncV2Run?: unknown }).syncV2Run
+  if (typeof candidate !== 'object' || candidate === null) return undefined
+  const record = candidate as Record<string, unknown>
+  if (typeof record['enqueue'] !== 'function' || typeof record['runOnce'] !== 'function') return undefined
+  return candidate as SyncV2RunHostPort
+}
+
+/**
+ * 失败 detail：优先给**原因码**（ASCII 机器碎片，UI 映射成人话），没有码才退回异常消息。
+ *
+ * `channel-unconfigured` / `sections-required` / `run-already-active` 这类码是界面要分支的依据；
+ * 只把一句英文人话塞进 detail，前端就只能拿它做正则。
+ */
+function runFailureDetail(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code
+  return typeof code === 'string' ? code : errorMessage(error)
 }
 
 /* ------------------------------------------------------------ 盘面探测 */
@@ -517,6 +572,88 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
       })
       writeJson(res, answer.status, answer.body)
     }),
+
+    /* ------------------------------------------------ 8. 入队 / 跑一轮（写） */
+    /**
+     * `POST { action: 'enqueue' | 'run', sections: SectionId[], maxTasks?: number }`
+     *
+     * 为什么需要它：任务面板的取消 / 暂停 / 恢复此前恒 404 —— 因为**没有任何一处往队列里放任务**，
+     * 队列永远是空的。这条端点只补「存在 + 可显式触发」，**不改同步主按钮走向**（v1 仍是默认路径）。
+     *
+     * 口径：
+     * - 必过写入门：`run` 会真的读写用户配置，不能和只读端点共用一个入口；
+     * - `sections` 空或缺省一律 400，**不猜「全部」**（猜了就是替用户决定动哪些分区）；
+     * - 宿主未接线 → 501 `engine-not-implemented`（与其它端点同一档，不假装排队成功）；
+     * - 已有轮在跑 → 200 + `busy: true` + `report: null`（并发不是错误，见 `host-run.ts`）。
+     */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/run', methods: ['POST'] }, async (req, res) => {
+      const host = resolveSyncV2RunHost(env)
+      const state = await probeOrFail(res, env)
+      if (state === undefined) return
+
+      await withMutationGate('sync-v2-run', async (gatedReq, gatedRes) => {
+        const body = await requireJsonObject(gatedReq)
+        const action = body['action']
+        if (action !== 'enqueue' && action !== 'run') {
+          rejectInvalid(gatedRes, `unsupported run action: ${String(action)}`, state)
+          return
+        }
+
+        const rawSections = body['sections']
+        if (!Array.isArray(rawSections) || rawSections.length === 0) {
+          rejectInvalid(gatedRes, 'sections must be a non-empty array of section ids', state)
+          return
+        }
+        const sections: string[] = []
+        for (const raw of rawSections) {
+          if (!isNonEmptyText(raw)) {
+            rejectInvalid(gatedRes, 'every section id must be a non-empty string', state)
+            return
+          }
+          sections.push(raw.trim())
+        }
+
+        const rawMaxTasks = body['maxTasks']
+        if (
+          rawMaxTasks !== undefined
+          && (typeof rawMaxTasks !== 'number' || !Number.isInteger(rawMaxTasks) || rawMaxTasks < 1)
+        ) {
+          rejectInvalid(gatedRes, 'maxTasks must be a positive integer when present', state)
+          return
+        }
+
+        if (host === undefined) {
+          const answer = failure('engine-not-implemented', state, 'sync-v2-run-host-not-wired')
+          writeJson(gatedRes, answer.status, answer.body)
+          return
+        }
+
+        try {
+          const enqueued = await host.enqueue({ sections })
+          const taskIds = enqueued.map((task) => task.id)
+          if (action === 'enqueue') {
+            writeJson(gatedRes, 200, available({ enqueued: taskIds, busy: false, report: null }, state))
+            return
+          }
+          const outcome = await host.runOnce(rawMaxTasks === undefined ? {} : { maxTasks: rawMaxTasks })
+          writeJson(
+            gatedRes,
+            200,
+            available(
+              {
+                enqueued: taskIds,
+                busy: outcome.kind === 'busy',
+                report: outcome.kind === 'ran' ? outcome.report : null,
+              },
+              state,
+            ),
+          )
+        } catch (error) {
+          const answer = failure(reasonFromError(error), state, runFailureDetail(error))
+          writeJson(gatedRes, answer.status, answer.body)
+        }
+      }, { journaled: host !== undefined })(req, res)
+    }),
   ]
 }
 
@@ -538,5 +675,6 @@ export const SYNC_V2_ROUTE_PATHS: readonly string[] = [
   '/api/dsh-config-manager/sync/v2/restore',
   '/api/dsh-config-manager/sync/v2/conflict',
   '/api/dsh-config-manager/sync/v2/undo',
+  '/api/dsh-config-manager/sync/v2/run',
 ]
 

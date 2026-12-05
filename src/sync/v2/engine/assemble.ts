@@ -154,3 +154,6 @@ export { makeSyncV2Runtime } from './runtime.ts'
 export type { SyncV2Runtime, SyncV2RuntimeIntent, SyncV2RuntimeOptions } from './runtime.ts'
 // 同步版 groups（index 那一行不能 await）：首轮 run 才读配置/凭据，之后复用同一组实例。
 export { makeLazySyncV2Groups } from './runtime.ts'
+// 宿主运行入口（D3 接线）：enqueue / runOnce 两个动作 + 惰性单例 + 并发防重。
+export { createSyncV2RunHost } from './host-run.ts'
+export type { SyncV2RunHost, SyncV2RunHostOptions, SyncV2RunOutcome, SyncV2RunRuntime } from './host-run.ts'
