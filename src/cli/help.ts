@@ -89,6 +89,7 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
     rows: [
       { usage: 'snapshots', summary: '列出导入前快照', help: 'snapshots' },
       { usage: 'audit [--json] [--out <path>] [--deep]', summary: '体检本机配置覆盖（只读）；可对比两份报告', help: 'audit' },
+      { usage: 'doctor [<package.json>] [--json]', summary: '体检插件 dsh.dataDirs 声明（只读）', help: 'doctor' },
       { usage: 'verify [<file|path>]', summary: '只读自检备份 ZIP（无参 = 导出目录全部）', help: 'verify' },
       { usage: 'sessions list | doctor', summary: '列出本机会话 / 体检并给处置建议', help: 'sessions' },
     ],
@@ -314,6 +315,43 @@ export const COMMAND_HELP: readonly CommandHelp[] = [
       'dcm audit --json',
       'dcm audit --out .tmp/audit.json --deep',
       'dcm audit --compare a.json b.json --json',
+    ],
+  },
+  {
+    name: 'doctor',
+    title: '体检插件 dsh.dataDirs 数据目录声明',
+    usage: 'doctor [<package.json>] [--profile <name>] [--json]',
+    summary: '离线检查 package.json 中 dsh.dataDirs 的错误字段、机器原因码与修改建议',
+    usageLines: [
+      'doctor [<package.json>] [--profile <name>] [--json]',
+    ],
+    description: [
+      '纯只读检查插件 package.json 里的 dsh.dataDirs 声明：',
+      '传入文件路径时只体检该插件 manifest；不传路径时扫描指定档案已安装插件的 manifest。',
+      '每条问题输出「第几条、出错字段、稳定原因码、修改建议」四要素。',
+    ],
+    sections: [
+      {
+        title: '选项',
+        entries: [
+          { flag: '<package.json>', desc: '可选：待检查插件 package.json 路径（缺省扫描本机档案）' },
+          { flag: '--profile <name>', desc: '按哪个档案扫描已安装插件（缺省 web）' },
+          { flag: '--json', desc: '输出机器可读 JSON 报告' },
+          { flag: '-h, --help', desc: '显示本页' },
+        ],
+      },
+      {
+        title: '退出码',
+        entries: [
+          { flag: '0', desc: '无 error 级别问题（只有警告或全部合法）' },
+          { flag: '1', desc: '存在会被丢弃的声明、JSON 语法错、文件读不出或参数错误' },
+        ],
+      },
+    ],
+    examples: [
+      'dcm doctor ./package.json',
+      'dcm doctor ./package.json --json',
+      'dcm doctor --profile dev',
     ],
   },
   {

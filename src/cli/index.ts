@@ -39,6 +39,7 @@ import { runImportSource } from './import-source.ts';
 import { probeCliRestoreResume, runCliRestore } from './restore-resume.ts';
 import { renderCommandHelp, renderOverview } from './help.ts';
 import { parseCliAudit, runAuditCommand } from './audit.ts';
+import { runDoctorCommand } from './doctor.ts';
 import { executeGuardedOfflineBackup, resolveBackupOutPath } from './backup-run.ts';
 import { checkWriteGates, collectVerifyResults, readRunningInstances, SAFE_MODE_REFUSAL_CODE } from './actions.ts';
 import { classifySafeMode } from './write-gates.ts';
@@ -56,7 +57,7 @@ import type { SectionId } from '../schema/types.ts';
 
 export type CliCommand =
   | 'snapshots' | 'restore' | 'reinstall' | 'recover-stale-lock'
-  | 'verify' | 'backup' | 'import' | 'sessions' | 'web' | 'audit' | 'help';
+  | 'verify' | 'backup' | 'import' | 'sessions' | 'web' | 'audit' | 'doctor' | 'help';
 
 export interface CliOptions {
   command: CliCommand;
@@ -153,8 +154,8 @@ const FLAG_ALLOWED_COMMANDS = new Map<string, ReadonlySet<CliCommand>>([
   ['--id', new Set<CliCommand>(['restore', 'verify'])],
   // --dry-run：restore（只打印计划）/ reinstall（只打印重装步骤）/ backup（只打印打包清单）。
   ['--dry-run', new Set<CliCommand>(['restore', 'reinstall', 'backup'])],
-  // --profile：restore 要恢复的档案；web 用它决定救急台操作哪个档案；audit 用它决定被体检的档案（三条都真的在用，故放行）。
-  ['--profile', new Set<CliCommand>(['restore', 'web', 'audit'])],
+  // --profile：restore 要恢复的档案；web 用它决定救急台操作哪个档案；audit / doctor 用它定位要检查的档案。
+  ['--profile', new Set<CliCommand>(['restore', 'web', 'audit', 'doctor'])],
   // --settings：只有 restore 的「覆盖 settings 文件路径」用得到。
   ['--settings', new Set<CliCommand>(['restore'])],
   // audit：--compare/--deep/--absolute 只属于它；--out/--home/--profile 与 backup、web、restore 共用。
@@ -280,7 +281,7 @@ export function parseCli(argv: readonly string[]): ParseResult {  const command 
   }
   if (command !== 'snapshots' && command !== 'restore' && command !== 'reinstall' && command !== 'sessions'
     && command !== 'recover-stale-lock' && command !== 'verify' && command !== 'backup' && command !== 'web'
-    && command !== 'import' && command !== 'audit') {
+    && command !== 'import' && command !== 'audit' && command !== 'doctor') {
     return { ok: false, error: `未知子命令 / unknown subcommand: ${command}` };
   }
   if (command === 'audit') return parseCliAudit(argv, (flag) => FLAG_ALLOWED_COMMANDS.get(flag)?.has('audit') === true);
@@ -311,18 +312,18 @@ export function parseCli(argv: readonly string[]): ParseResult {  const command 
     if (flag === '--help' || flag === '-h') {
       return { ok: true, options: { ...options, command: 'help', helpTopic: command } };
     }
-    // 位置参数：仅 verify 接受（文件名或路径），其余子命令沿用「未知参数」拒绝
+    // 位置参数：verify 与 doctor 最多接受一个目标路径，其余子命令沿用「未知参数」拒绝
     if (!flag.startsWith('-')) {
-      if (command === 'verify') {
+      if (command === 'verify' || command === 'doctor') {
         if (options.positionals.length >= 1) {
-          return { ok: false, error: 'verify 只接受一个目标 / verify accepts a single target' };
+          return { ok: false, error: `${command} 只接受一个目标 / ${command} accepts a single target` };
         }
         options.positionals.push(flag);
         continue;
       }
       return { ok: false, error: `未知参数 / unknown flag: ${flag}` };
     }
-    if (command !== 'verify' && VERIFY_ONLY_FLAGS.has(flag)) {
+    if (command !== 'verify' && command !== 'doctor' && VERIFY_ONLY_FLAGS.has(flag)) {
       return { ok: false, error: `${command} 子命令不支持参数 / flag not allowed here: ${flag}` };
     }
     if (IMPORT_ONLY_FLAGS.has(flag)) {
@@ -979,8 +980,9 @@ export async function runCli(
   if (options.command === 'verify') {
     return runVerify(options, io, env);
   }
-  // audit：只读体检 / 报告对比（除 --out），不需要环境锁 —— 与 verify/backup 一样在锁之前分派
+  // audit / doctor：只读体检，不需要环境锁 —— 与 verify 一样在锁之前分派
   if (options.command === 'audit') return runAuditCommand(options, io, env);
+  if (options.command === 'doctor') return runDoctorCommand(options, io, env);
   if (options.command === 'backup') {
     return runBackup(options, io, env);
   }
