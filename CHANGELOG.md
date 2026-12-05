@@ -46,6 +46,10 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   Restoring a snapshot now also writes a machine-readable revert plan with no file contents in plaintext so a mistaken restore can be rolled back in one step, and snapshots now preserve and restore file permissions and modification times while keeping older snapshots passing integrity verification.
 - 导出预览现在会在界面上直接列出三类「数据没进备份」的可动作提示：哪条规则写错了、哪个位置被环境变量改写、以及哪个主目录外位置还没授权，并点明怎么改配置即可生效。
   The export view now shows actionable hints whenever plugin data is left out of a backup — highlighting invalid declaration rules, locations overridden by environment variables, and unauthorized paths outside your home directory with the exact fix to make them take effect.
+- 新增 `dcm doctor` 命令行体检与离线声明规范校验：插件作者发布前即可离线检查数据目录声明，逐条给出第几条、出错字段、稳定原因码与修改建议；同时对单包超过 100 条或跨包超过 500 条的超大规模区域声明增加截断保护与明确提示，避免超大规模声明拖慢界面。
+  Added the `dcm doctor` CLI command and offline declaration validation: plugin authors can inspect data-directory declarations before release and get the entry index, offending field, reason code, and suggested fix for every issue; oversized declarations exceeding per-package (100) or total (500) scale caps are also truncated with an explicit warning so massive manifests cannot stall the UI.
+- 导出报告现附带可按原因码检索的结构化诊断列表；导出期间遇到内存紧张会提前在读取单个分区的过程中中止而不等整块读完，目录扫描、导出与恢复链路也支持可选超时、取消及扫描续跑控制。
+  Export reports now include structured machine-readable diagnostic codes alongside prose warnings; memory-budget checks now trigger mid-section during file reads rather than after buffering an entire section, and directory scanning, export, and restore support optional timeouts, cancellation, and resumable cursor scans.
 
 ### 🔧 变更 · Changed
 
@@ -95,6 +99,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - 手动「从远端合并到本机」不再一失败就整批回滚、也不再说不出哪项坏了：确认页上可以关掉「任一项失败时整体回滚」，关掉后已成功写入的分区会保留、失败的分区留到下一轮重试，失败项会逐条列出名称与原因，不再只有一句「导入失败」。
 - 崩溃横幅不再在「说不出原因」的时候建议你回滚：拿不到具体归因时，它现在改成引导你先看诊断与日志，而不是直接推一个可能丢数据的操作；另外启动检查若卡住不再把这次正常启动记成崩溃，超时会把启动状态落成成功，并把卡在哪一步写进日志。（issue #162）
   The crash banner no longer recommends a rollback when it cannot name the cause: without a specific diagnosis it now points you at diagnostics and logs instead of pushing an operation that can lose data; and a startup check that stalls no longer records a healthy start as a crash — on timeout the boot state is settled as successful and the step it was stuck at goes into the log.
+- 修复了多项声明观测、台账淘汰与跨平台路径问题：插件声明台账读取不再截断 50 条之后的区域、写满时按时间淘汰最旧记录；超过 20 条的声明告警改出「另有 +N 条」汇总并点明覆盖该目录的内置来源及根位置；跨 macOS（NFD）与 Linux（NFC）仅字符组合形态不同的同名文件现在能识别为同一份配置而不改动包内文件名；网络共享路径（UNC）校验可达且跨平台路径越界判定统一按 Windows 路径形状折叠大小写；同时收窄了敏感文件排除与缓存提示的措辞边界。
+  Fixed declaration observability, ledger eviction, and cross-platform path consistency: declaration drift ledgers no longer truncate past 50 areas on read and evict oldest entries by timestamp when full; warnings past 20 items report an explicit "+N omitted" summary and overlapping declarations name the claiming built-in source and root; files differing only by Unicode NFC/NFD normalization between macOS and Linux match identically without changing archive filenames; UNC share paths are now properly checked and cross-platform containment checks apply Windows case folding by path shape; and prose for excluded credentials and cache notes has been narrowed to match exact behavior.
 
 ### 🔐 安全 · Security
 
