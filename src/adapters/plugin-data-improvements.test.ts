@@ -169,3 +169,30 @@ test('P1-9 卸载可见：已卸载插件原声明的目录仍会在导出报告
   const unclaimed = out2.warnings.find((w) => w.includes('dsh-fancy') && w.includes('.drift') && w.includes('仍在'));
   assert.ok(unclaimed !== undefined, '必须提示数据仍在磁盘上：' + JSON.stringify(out2.warnings));
 });
+
+test('P1-10 声明读法统一：未知键拼写错误与无效枚举在导出告警与 hints 里清晰点名（不露内部枚举）', async () => {
+  const ctx = ctxFor('C:\\Users\\alice');
+  await ctx.fs.writeFile('profiles/web/package.json', bytes('{"dependencies":{"dsh-fancy":"1.0.0"}}'));
+  await ctx.fs.writeFile(
+    'profiles/web/node_modules/dsh-fancy/package.json',
+    bytes(JSON.stringify({
+      name: 'dsh-fancy',
+      dsh: {
+        dataDirs: [{
+          path: '.fancy/p10',
+          role: 'bogus',
+          exculde: ['tmp'],
+        }],
+      },
+    })),
+  );
+  await ctx.fs.writeFile('.fancy/p10/a.txt', bytes('a'));
+
+  const adapter = new PluginDataAdapter('pluginData', { env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files.map((f) => f.relativePath), ['.fancy/p10/a.txt']);
+  assert.ok(out.warnings.some((w) => w.includes('exculde') && w.includes('无法识别')), '未知键必须点名：' + JSON.stringify(out.warnings));
+  assert.ok(out.warnings.some((w) => w.includes('role') && w.includes('bogus')), '无效枚举必须点名：' + JSON.stringify(out.warnings));
+  assert.ok((out.hints ?? []).every((h) => h.field !== 'unknownKey'), 'hints 不得暴露内部枚举 unknownKey');
+  assert.ok((out.hints ?? []).some((h) => h.field === 'exculde'), 'hints 应给出用户可修改的原字段名');
+});

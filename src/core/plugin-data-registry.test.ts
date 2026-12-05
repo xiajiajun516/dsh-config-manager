@@ -900,3 +900,61 @@ test('P1-2 收敛不动不重叠的来源，也只按 (root, relPath) 判重', (
   assert.deepEqual(result.kept.map((s) => s.id), ['declared:dsh-a', 'declared:dsh-b']);
 });
 
+test('P1-10 声明读法统一：无效枚举/类型错回落缺省并进 warnings；未知键进差集且不丢区域', () => {
+  const parsed = parseDeclaredAreas('pkg-p10', {
+    dsh: {
+      dataDirs: [
+        {
+          path: '.p10/bad-enum',
+          role: 'bogus',
+          backup: 'none',
+          required: 'yes',
+          label: '',
+          exclude: 'cache',
+          exculde: ['tmp'],
+          extraKey: 1,
+        },
+        {
+          path: '.p10/good',
+          role: 'assets',
+          backup: 'skip',
+          id: 'good',
+          parent: undefined,
+          include: ['sub'],
+          exclude: ['tmp'],
+          env: ['P10_DIR'],
+          required: true,
+          label: 'Good Area',
+          resolve: { from: '~/.p10/cfg.json', key: 'dir' },
+          allowOutsideHome: true,
+        },
+      ],
+    },
+  });
+  assert.equal(parsed.areas.length, 2, '错值与未知键不丢区域');
+  const bad = parsed.areas[0]!;
+  assert.equal(bad.role, 'config', '无效 role 回落缺省 config');
+  assert.equal(bad.backup, undefined, '无效 backup 回落缺省 take');
+  assert.equal(bad.required, undefined, '非布尔 required 回落缺省 false');
+  assert.equal(bad.label, undefined);
+
+  const badWarnings = parsed.warnings.filter((w) => w.path === '.p10/bad-enum');
+  assert.deepEqual(
+    badWarnings.map((w) => [w.field, w.value]),
+    [
+      ['unknownKey', 'exculde'],
+      ['unknownKey', 'extraKey'],
+      ['role', 'bogus'],
+      ['backup', 'none'],
+      ['required', 'yes'],
+      ['label', ''],
+      ['exclude', 'cache'],
+    ],
+  );
+  assert.deepEqual(
+    parsed.warnings.filter((w) => w.path === '.p10/good'),
+    [],
+    '全部 12 个契约字段写法合法时零告警',
+  );
+});
+

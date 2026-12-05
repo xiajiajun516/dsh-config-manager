@@ -1394,21 +1394,34 @@ export interface PluginDataDroppedArea {
 }
 
 /**
- * 声明里「写了但不会生效」的**单项**（`include` / `exclude` 里的非法路径、`env` 里的非字符串）。
+ * 声明条目合法的 12 个契约字段名（`P1-10` 未知键差集；与 `docs/contracts/plugin-data-declaration.md` 同口径）。
+ */
+export const KNOWN_DECLARED_AREA_KEYS: ReadonlySet<string> = new Set([
+  'path', 'role', 'backup', 'id', 'parent', 'include', 'exclude', 'env', 'required', 'label',
+  'resolve', 'allowOutsideHome',
+]);
+
+/**
+ * 声明里「写了但不会生效」的**单项 / 字段**（`include` / `exclude` 里的非法路径、`env` 里的非字符串、
+ * `role` / `backup` / `required` / `label` / `resolve` / `allowOutsideHome` 非法值、或未知键）。
  *
- * 为什么不能进 `dropped`：区域本身仍然有效，只是少了一条规则。把它们混进 dropped 会让调用方
- * 报成「这条区域被丢弃」，反而误导作者去删区域。但也不能像以前那样 `.filter(...)` 静默扔掉 ——
- * 写 `exclude: ["cache/"]` 的作者以为自己排掉了缓存，实际这一项根本没生效。
+ * 为什么不能进 `dropped`：区域本身仍然有效，只是少了或降级了某条规则。把它们混进 dropped 会让调用方
+ * 报成「这条区域被丢弃」，反而误导作者去删区域。但也不能静默兜底/忽略 —— 写错必须有可见线索。
  */
 export interface PluginDataDeclaredWarning {
   /** 所在区域的 relPath（定位用，不是原值） */
   readonly path: string;
   /**
-   * `include`/`exclude`/`env`：单项非法，区域保留、该项丢弃；
-   * `resolve`/`allowOutsideHome`：字段级非法，区域保留、该字段按缺省处理（不生效）
+   * `include`/`exclude`/`env`：单项非法或非数组，区域保留、该项丢弃；
+   * `resolve`/`allowOutsideHome`/`role`/`backup`/`required`/`label`：字段级非法，区域保留、按缺省处理；
+   * `unknownKey`：声明对象里出现未知键（拼错字段名等），value 记录原键名。
    */
-  readonly field: 'include' | 'exclude' | 'env' | 'resolve' | 'allowOutsideHome';
-  /** 原值，只用于报告（`describeDeclaredPath` 的结果） */
+  readonly field:
+    | 'include' | 'exclude' | 'env'
+    | 'resolve' | 'allowOutsideHome'
+    | 'role' | 'backup' | 'required' | 'label'
+    | 'unknownKey';
+  /** 原值，只用于报告（`describeDeclaredPath` 的结果，或未知键名） */
   readonly value: string;
 }
 
@@ -1485,7 +1498,11 @@ function collectPatterns(
   path: string,
   warnings: PluginDataDeclaredWarning[],
 ): string[] {
-  if (!Array.isArray(raw)) return [];
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    pushDeclaredWarning(warnings, { path, field, value: describeDeclaredPath(raw) });
+    return [];
+  }
   const out: string[] = [];
   for (const item of raw) {
     const norm = normalizeHomeRel(item);
@@ -1495,13 +1512,17 @@ function collectPatterns(
   return out;
 }
 
-/** 收集 `env`：空串等于「没设」（正常语义，不告警），非字符串才是写错了 */
+/** 收集 `env`：空串等于「没设」（正常语义，不告警），非字符串/非数组才是写错了 */
 function collectEnvNames(
   raw: unknown,
   path: string,
   warnings: PluginDataDeclaredWarning[],
 ): string[] {
-  if (!Array.isArray(raw)) return [];
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    pushDeclaredWarning(warnings, { path, field: 'env', value: describeDeclaredPath(raw) });
+    return [];
+  }
   const out: string[] = [];
   for (const item of raw) {
     if (typeof item === 'string') {
@@ -1591,9 +1612,36 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
       dropped.push({ path: describeDeclaredPath(rec.path), reason: 'invalid-path' });
       continue;
     }
-    const role: PluginDataRole =
-      rec.role === 'assets' ? 'assets' : rec.role === 'cache' ? 'cache' : 'config';
-    const backup: PluginDataBackup = rec.backup === 'skip' ? 'skip' : 'take';
+    for (const key of Object.keys(item as Record<string, unknown>)) {
+      if (!KNOWN_DECLARED_AREA_KEYS.has(key)) {
+        pushDeclaredWarning(warnings, { path: relPath, field: 'unknownKey', value: key });
+      }
+    }
+    let role: PluginDataRole = 'config';
+    if (rec.role !== undefined) {
+      if (rec.role === 'config' || rec.role === 'assets' || rec.role === 'cache') {
+        role = rec.role;
+      } else {
+        pushDeclaredWarning(warnings, { path: relPath, field: 'role', value: describeDeclaredPath(rec.role) });
+      }
+    }
+    let backup: PluginDataBackup = 'take';
+    if (rec.backup !== undefined) {
+      if (rec.backup === 'take' || rec.backup === 'skip') {
+        backup = rec.backup;
+      } else {
+        pushDeclaredWarning(warnings, { path: relPath, field: 'backup', value: describeDeclaredPath(rec.backup) });
+      }
+    }
+    let required = false;
+    if (rec.required !== undefined) {
+      if (typeof rec.required === 'boolean') required = rec.required;
+      else pushDeclaredWarning(warnings, { path: relPath, field: 'required', value: describeDeclaredPath(rec.required) });
+    }
+    const label = normalizeAreaLabel(rec.label);
+    if (rec.label !== undefined && label === undefined) {
+      pushDeclaredWarning(warnings, { path: relPath, field: 'label', value: describeDeclaredPath(rec.label) });
+    }
     const declaredId = rec.id === undefined ? null : normalizeAreaId(rec.id);
     if (rec.id !== undefined && declaredId === null) {
       dropped.push({ path: relPath, reason: 'invalid-id' });
@@ -1628,13 +1676,13 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
       const keyOk = typeof key === 'string' && key.trim() !== '' && key.trim().length <= 64
         && !/[\u0000-\u001f]/.test(key);
       if (from !== null && keyOk) resolve = { from, key: (key as string).trim() };
-      else warnings.push({ path: relPath, field: 'resolve', value: describeDeclaredPath(rec.resolve) });
+      else pushDeclaredWarning(warnings, { path: relPath, field: 'resolve', value: describeDeclaredPath(rec.resolve) });
     }
     let allowOutsideHome = false;
     if (rec.allowOutsideHome !== undefined) {
       if (rec.allowOutsideHome === true) allowOutsideHome = true;
       else if (rec.allowOutsideHome !== false) {
-        warnings.push({
+        pushDeclaredWarning(warnings, {
           path: relPath,
           field: 'allowOutsideHome',
           value: describeDeclaredPath(rec.allowOutsideHome),
@@ -1651,10 +1699,8 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
       includes,
       excludes,
       envOverrides,
-      required: rec.required === true,
-      ...(normalizeAreaLabel(rec.label) !== undefined
-        ? { label: normalizeAreaLabel(rec.label) as string }
-        : {}),
+      required,
+      ...(label !== undefined ? { label } : {}),
       ...(resolve !== undefined ? { resolve } : {}),
       allowOutsideHome,
     });

@@ -610,8 +610,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       return this.declaredMemo.sources;
     }
     const { sources: scanned, dropped, warnings: patterns } = await scanDeclaredDataSources(ctx);
-    // 非法 include/exclude/env 项逐条点名（审计 B-1）：区域照常收集，但那条规则不会生效 ——
-    // 静默过滤会让作者以为 `exclude: ["cache/"]` 排掉了缓存，包里却照样有
+    // 非法 include/exclude/env/枚举/未知键逐条点名（审计 B-1 + P1-10）：区域照常收集，但那条规则或字段不会生效
     this.patternWarnings = patterns.slice(0, MAX_LISTED_PATHS).map((w) => {
       const vars = {
         name: w.packageName,
@@ -619,20 +618,22 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         field: w.field,
         value: clipReportValue(w.value),
       };
-      // 两类后果不同：`include`/`exclude`/`env` 是「少了一条规则」，`resolve`/`allowOutsideHome`
-      // 是「这个字段按缺省处理、位置退回 path」。用同一句文案会把后者说成「规则没写」，误导作者。
-      const key = w.field === 'include' || w.field === 'exclude' || w.field === 'env'
-        ? 'adapter.pluginDataPatternIgnored'
-        : 'adapter.pluginDataFieldIgnored';
+      // 三类后果不同：未知键是「不认识的字段（常见拼写错误）」；include/exclude/env 是「少了一条规则」；
+      // role/backup/required/label/resolve/allowOutsideHome 是「该字段按缺省处理」。
+      const key = w.field === 'unknownKey'
+        ? 'adapter.pluginDataUnknownKey'
+        : w.field === 'include' || w.field === 'exclude' || w.field === 'env'
+          ? 'adapter.pluginDataPatternIgnored'
+          : 'adapter.pluginDataFieldIgnored';
       return engineMsg(key, vars);
     });
     // `P1-12b`：同一批事实的结构化出口。**不从中文串反推**（那正是要消灭的反模式），
-    // 直接用扫描器给的 `field` / `value`（`field` 就是作者写进 package.json 的那个键名）。
+    // `field` 写作者能照抄进 package.json 的键名；`unknownKey` 时原键名就在 `w.value` 里，绝不把内部枚举 `'unknownKey'` 放进提示。
     this.patternHints = patterns.slice(0, MAX_LISTED_PATHS).map((w) => ({
       kind: 'droppedRule' as const,
       plugin: w.packageName,
       area: w.path,
-      field: w.field,
+      field: w.field === 'unknownKey' ? clipReportValue(w.value) : w.field,
       value: clipReportValue(w.value),
     }));
     // 坏声明逐条点名（审计 A4）：只丢那一条区域，同一声明的其它区域照旧收集 ——
