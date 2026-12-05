@@ -361,11 +361,18 @@ export async function createPreRestoreAttemptDir(preRoot: string): Promise<strin
   }
 }
 
-/** 把当前文件复制到 <snapshotDir>/pre-restore/<attemptDir>/（双保险，命名含序号防碰撞） */
+/**
+ * 把当前文件复制到 <snapshotDir>/pre-restore/<attemptDir>/（双保险，命名含序号防碰撞）。
+ *
+ * `symlink:'reject'`（1b · P0-A 收尾）：目标名虽然是本进程刚生成的序号文件，但 pre-restore 目录
+ * 是**唯一还会被写入的快照侧目录**，「预先埋一个同名 symlink」是现实攻击面 —— 缺省 `follow`
+ * 会把内容写进链接指向的外部文件，而界面上的反悔副本看起来「已落盘」。
+ * 源侧 `absPath` 不在此判据里（要读穿的正是它）：`resolveTarget` 只解析**目的端**。
+ */
 async function copyToPreRestore(preDir: string, absPath: string, label: string, seq: number): Promise<void> {
   const safe = label.replace(/[\\/:*?"<>|]/g, '_');
   await fs.mkdir(preDir, { recursive: true });
-  await atomicCopyFile(absPath, path.join(preDir, `${String(seq).padStart(4, '0')}-${safe}`));
+  await atomicCopyFile(absPath, path.join(preDir, `${String(seq).padStart(4, '0')}-${safe}`), { symlink: 'reject' });
 }
 
 /** 默认插件卸载器：官方 dsh plugin remove 通道 + 失败分类诊断 */
@@ -961,7 +968,10 @@ export async function restore(opts: RestoreOptions): Promise<RestoreReport> {
           // readFile + atomicWriteFile —— 整个 blob 进堆，大 home 下与快照载荷叠加成双份驻留
           // （本机 32MB blob 实测 +32.0MB arrayBuffers；改用本原语后 +0.0MB）。
           // 与同文件 copyToPreRestore 的既有做法一致（那里一直用的就是 atomicCopyFile）。
-          await atomicCopyFile(blobAbs(snapshotDir, action.blobPath!, msg), abs);
+          // `reject` 关掉「判定与写入之间目标被换成链接」这一半（TOCTOU，见 copyToPreRestore 的说明）；
+          // 中间**目录**是 junction 的那一半由计划期的父级 realpath 投影（assertPlanTargetsSafe）负责。
+          // 两者互补、各自都不完整：只上 reject 不查中间目录，只查计划期不挡写入前替换。
+          await atomicCopyFile(blobAbs(snapshotDir, action.blobPath!, msg), abs, { symlink: 'reject' });
           report.restored.push(action.target!);
           break;
         }
@@ -981,7 +991,10 @@ export async function restore(opts: RestoreOptions): Promise<RestoreReport> {
           // readFile + atomicWriteFile —— 整个 blob 进堆，大 home 下与快照载荷叠加成双份驻留
           // （本机 32MB blob 实测 +32.0MB arrayBuffers；改用本原语后 +0.0MB）。
           // 与同文件 copyToPreRestore 的既有做法一致（那里一直用的就是 atomicCopyFile）。
-          await atomicCopyFile(blobAbs(snapshotDir, action.blobPath!, msg), abs);
+          // `reject` 关掉「判定与写入之间目标被换成链接」这一半（TOCTOU，见 copyToPreRestore 的说明）；
+          // 中间**目录**是 junction 的那一半由计划期的父级 realpath 投影（assertPlanTargetsSafe）负责。
+          // 两者互补、各自都不完整：只上 reject 不查中间目录，只查计划期不挡写入前替换。
+          await atomicCopyFile(blobAbs(snapshotDir, action.blobPath!, msg), abs, { symlink: 'reject' });
           report.restored.push(action.target!);
           break;
         }

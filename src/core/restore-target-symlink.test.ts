@@ -193,6 +193,49 @@ test('B-3b 目标 symlink 指向 home 内另一份文件：同样整笔拒绝（
   assert.equal(await fs.readFile(path.join(f.homeDir, 'real.yaml'), 'utf8'), 'CURRENT-real', '被链接的文件未被改写');
 });
 
+test('B-5 计划期合法 → 写入前目标被换成 symlink：该动作记 failed、链接目标字节不变（TOCTOU 的写入侧那一半）', async (t) => {
+  const f = await makeSnapshot(workdir(t), [{ relPath: 'target.yaml', content: 'SNAP-target' }]);
+  const targetAbs = path.join(f.homeDir, 'target.yaml');
+  // 计划期：目标是**普通文件** —— 父级投影、目标 lstat 全过，计划必须放行。
+  await fs.writeFile(targetAbs, 'CURRENT-target', 'utf8');
+  const victim = path.join(f.outsideDir, 'victim.yaml');
+  await fs.writeFile(victim, 'EXTERNAL-victim', 'utf8');
+
+  const plan = await planRestore(OPTS(f));
+  const planned = plan.actions.find((a: RestoreAction) => a.target === 'target.yaml');
+  assert.equal(planned?.kind, 'hostFileRestore', '前提：计划期目标完全合法（否则测的是计划期围栏，不是写入侧）');
+
+  // 计划生成之后、写入之前把目标换成指向 home 外的 symlink。
+  // 用**生产已有**的 onAction 钩子（restore.ts:946，每个动作开始前调用），不造测试专用后门。
+  let swapped = false;
+  let swapFailed: unknown = null;
+  const report = await restore({
+    ...OPTS(f),
+    onAction: (info: { detail: string }) => {
+      if (swapped || swapFailed !== null || !info.detail.includes('target.yaml')) return;
+      try {
+        fssync.rmSync(targetAbs, { force: true });
+        fssync.symlinkSync(victim, targetAbs, 'file');
+        swapped = true;
+      } catch (err) {
+        swapFailed = err;
+      }
+    },
+  });
+  if (!swapped) {
+    t.skip('本机无法创建文件 symlink（Windows 需开发者模式/管理员），跳过写入期换链接用例: ' + String(swapFailed));
+    return;
+  }
+
+  console.log(`[OBSERVE] B-5 victim=${JSON.stringify(fssync.readFileSync(victim, 'utf8'))} `
+    + `link=${fssync.lstatSync(targetAbs).isSymbolicLink()} failed=${JSON.stringify(report.failed)}`);
+  assert.equal(fssync.readFileSync(victim, 'utf8'), 'EXTERNAL-victim', '链接目标的字节不得被改写（写入期必须拒绝）');
+  assert.ok(fssync.lstatSync(targetAbs).isSymbolicLink(), '链接结构仍在（不得被删除或被替换成普通文件）');
+  assert.equal(report.failed.length, 1, '该动作必须记 failed，而不是静默跟穿链接后记成功');
+  assert.ok(report.failed[0]!.item.includes('target.yaml'), '失败项必须点名该目标，实际: ' + report.failed[0]!.item);
+  assert.equal(report.restored.includes('target.yaml'), false, '不得记成已恢复');
+});
+
 test('B-4 home 自身位于链接祖先之下（macOS /var、Windows junction 档案）：正常恢复不得误拒', async (t) => {
   const workRoot = workdir(t);
   const realHome = path.join(workRoot, 'real-home');
