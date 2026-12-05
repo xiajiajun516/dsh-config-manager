@@ -2,17 +2,22 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dsh.deepseek.com/schemas/plugin-data-declaration.schema.json",
   "title": "DSH Plugin Data Directories Declaration (dsh.dataDirs)",
-  "description": "Schema for the dsh.dataDirs array in a DSH plugin's package.json (contract: docs/contracts/plugin-data-declaration.md).",
+  "description": "Standard JSON Schema (Draft 2020-12, no custom extensions) for the dsh.dataDirs array in a DSH plugin's package.json. Covers static structure, types, required fields, enums, formats, lengths, unknown keys, and protocol version shape; cross-element semantics (duplicate id, parent references/cycles) are checked by the offline validator, and filesystem security is enforced by the runtime (contract: docs/contracts/plugin-data-declaration.md).",
   "type": "array",
   "minItems": 1,
   "items": {
     "$ref": "#/$defs/DataDirArea"
   },
   "$defs": {
+    "DataDirsVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Optional protocol version field at dsh.dataDirsVersion (defaults to 1 when omitted)."
+    },
     "RelativeHomePath": {
       "type": "string",
       "minLength": 1,
-      "pattern": "^(?![@~]|/|\\\\|[a-zA-Z]:)(?!.*\\\\)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$))(?!.*/$).+$"
+      "pattern": "^(?!(?:@\\$|~(?:/|$)|/|\\\\|[a-zA-Z]:))(?!.*\\\\)(?!.*//)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$))(?!.*(?:^|/)~(?:/|$))(?!.*/$).+$"
     },
     "AreaId": {
       "type": "string",
@@ -28,7 +33,7 @@
         "from": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^~/[^\\u0000-\\u001f]+$"
+          "pattern": "^(?:~/)?(?!(?:@\\$|~|/|\\\\|[a-zA-Z]:))(?!.*\\\\)(?!.*//)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$))(?!.*~)(?!.*/$)[^\\u0000-\\u001f]+$"
         },
         "key": {
           "type": "string",
@@ -54,7 +59,7 @@
         "backup": {
           "type": "string",
           "enum": ["take", "skip"],
-          "default": "take"
+          "description": "Effective default: 'skip' when role === 'cache', otherwise 'take'."
         },
         "id": {
           "$ref": "#/$defs/AreaId"
