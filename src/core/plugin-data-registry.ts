@@ -140,6 +140,16 @@ export interface PluginDataArea {
   readonly envOverrides?: readonly string[];
   /** 仅目录区域：永不收集的**区域相对**子路径（POSIX 前缀），如 cache / bin */
   readonly excludeRel?: readonly string[];
+  /**
+   * 由**父区域自动追加**的扣除项（区域相对；`V3-D-01` 父子扣除的派生值，不来自声明）。
+   *
+   * 与 `excludeRel` 分开记：`excludeRel` 只放作者写的东西（声明台账比对读它，掺进派生值会被
+   * 当成「声明变了」），`deductedRel` 放「这块已经归子区域了」。报告要能把「因归属收敛不再重复」
+   * 单独数出来 —— 混在一起就分不清是作者排除的还是归属收敛掉的。
+   */
+  readonly deductedRel?: readonly string[];
+  /** 扣除是否正在生效（开关关着时 `deductedRel` 仍挂着供报告计数，但不参与收集判定） */
+  readonly deductionApplied?: boolean;
 }
 
 /** 一个第三方插件来源 */
@@ -309,15 +319,124 @@ export function areaSection(area: PluginDataArea): PluginDataSection | null {
 export function areasForSection(
   sources: readonly PluginDataSource[],
   section: PluginDataSection,
-): readonly { source: PluginDataSource; area: PluginDataArea }[] {
-  const out: { source: PluginDataSource; area: PluginDataArea }[] = [];
+  options: AreasForSectionOptions = {},
+): readonly PluginDataEntryRef[] {
+  // 扣除项**始终算**（报告条目在开关关着时也要出现）；只有 `parentDeduction` 打开时才并进
+  // `excludeRel` 真正生效 —— 缺省关 = 完全保留旧行为，让用户先看到解释再看包体积变化。
+  const deductions = parentDeductions(sources);
+  const apply = options.parentDeduction === true;
+  const out: PluginDataEntryRef[] = [];
   for (const source of sources) {
     for (const area of source.areas) {
-      if (areaSection(area) === section) out.push({ source, area });
+      if (areaSection(area) !== section) continue;
+      out.push({ source, area: withDeductions(area, deductions.get(area) ?? [], apply) });
     }
   }
   return out;
 }
+
+/** 区域条目（`areasForSection` 的产出形态；与 adapter 的 `PluginDataEntry` 同形） */
+export interface PluginDataEntryRef {
+  readonly source: PluginDataSource;
+  readonly area: PluginDataArea;
+}
+
+/** `areasForSection` 的可选行为 */
+export interface AreasForSectionOptions {
+  /**
+   * 应用父子扣除（`V3-D-01`）。**缺省 false = 完全保留旧行为**。
+   *
+   * 为什么不缺省开：扣除上线会让包体积明显下降，用户第一反应是「数据丢了」。先保留一版旧行为，
+   * 报告里把「N 个文件因归属收敛不再重复」讲清楚，观察无回归再打开。
+   */
+  readonly parentDeduction?: boolean;
+}
+
+/**
+ * 父子扣除：每个子区域从**祖先区域**的收集面里减掉（`V3-D-01`）。
+ *
+ * 契约（`plugin-data-declaration.md` §5.3）承诺「声明成 cache 的子目录不需要父区域再写一遍
+ * `exclude`——扣除是自动的」，而实现里从来没有扣除动作：父区域把整棵子树收一遍，子区域再收一遍，
+ * 同一份字节**同时进两个分区**（父在 pluginData、子在 pluginAssets），恢复侧看到同一个物理目录
+ * 被两份副本写回。这里一次算完（O(区域²)，只在声明解析后算一遍），收集期只查 `excludeRel` 表。
+ *
+ * 只沿 `root + 路径段` 判定：`~/.x` 与 `$DSH_HOME/x` 是两个物理目录，扣不得。
+ */
+export function parentDeductions(
+  sources: readonly PluginDataSource[],
+): Map<PluginDataArea, readonly string[]> {
+  const all: PluginDataArea[] = [];
+  for (const source of sources) for (const area of source.areas) all.push(area);
+  const out = new Map<PluginDataArea, readonly string[]>();
+  for (const parent of all) {
+    const deducted: string[] = [];
+    for (const child of all) {
+      if (child === parent || child.root !== parent.root) continue;
+      if (!child.relPath.startsWith(parent.relPath + '/')) continue;
+      deducted.push(child.relPath.slice(parent.relPath.length + 1));
+    }
+    if (deducted.length > 0) out.set(parent, deducted);
+  }
+  return out;
+}
+
+/** 把扣除项挂到区域上（`excludeRel` 一律不动：它只放作者写的，台账比对要读它） */
+function withDeductions(
+  area: PluginDataArea,
+  deducted: readonly string[],
+  apply: boolean,
+): PluginDataArea {
+  if (deducted.length === 0) return area;
+  return { ...area, deductedRel: deducted, deductionApplied: apply };
+}
+
+/**
+ * `(root, rel)` 到底归哪个区域 —— 父子扣除与「同一文件不得重复进包」的判定核心。
+ *
+ * 口径（`V3-D-01` 推荐方案）：**最长前缀**优先；区域自身的 `excludeRel` 命中即不算候选
+ * （作者明确说过「这块不属于我」）；同长度时按声明顺序**后到者优先**。
+ *
+ * 同长度的两个前缀同时命中同一个 rel，只可能是**同一个路径串被声明了不止一次**：
+ *  - 同一来源里重复写两遍 ⇒ 后到者优先（确定性的，不走「谁先谁赢」这种无法复现的顺序）；
+ *  - 两个来源都要同一路径 ⇒ **抛错**。这不是能靠排序消解的重复，而是「这份数据到底归谁」没有
+ *    答案：静默挑一个会让同一个物理目录在两台机器上落进不同分区。契约 `INV-V3-1` 要求
+ *    「同一 ref 在同一分区内恰好一个 owner」，所以让它以测试失败暴露，绝不在收集期猜。
+ */
+export function ownerOfRef(
+  root: PluginDataRoot,
+  rel: string,
+  entries: readonly PluginDataEntryRef[],
+): PluginDataEntryRef | null {
+  const norm = normalizeHomeRel(rel);
+  if (norm === null) return null;
+  let bestLength = -1;
+  const winners: PluginDataEntryRef[] = [];
+  for (const entry of entries) {
+    if (entry.area.root !== root) continue;
+    if (!relInArea(entry.area, norm)) continue;
+    if (isExcludedByDeclaration(entry.area, norm)) continue;
+    if (isDeductedRel(entry.area, norm)) continue;
+    const length = entry.area.relPath.length;
+    if (length > bestLength) {
+      bestLength = length;
+      winners.length = 0;
+      winners.push(entry);
+    } else if (length === bestLength) {
+      winners.push(entry);
+    }
+  }
+  if (winners.length === 0) return null;
+  if (winners.length === 1) return winners[0] as PluginDataEntryRef;
+  const ownerIds = [...new Set(winners.map((w) => w.source.id))];
+  if (ownerIds.length > 1) {
+    throw new Error(
+      'duplicate-owner: ' + root + ':' + norm + ' is claimed by ' + ownerIds.join(', '),
+    );
+  }
+  // 同一来源重复声明同一路径：按声明顺序后到者优先
+  return winners[winners.length - 1] as PluginDataEntryRef;
+}
+
 
 /**
  * home 相对路径归一化 + 安全判定。
@@ -690,11 +809,34 @@ export function isUnderCacheHole(
  * 直接拿 home 相对路径去 startsWith，排除项永远不命中，缓存与大资产会悄悄跟着配置分区一起进包。
  */
 export function isExcludedRel(area: PluginDataArea, rel: string): boolean {
-  const inner = rel === area.relPath
-    ? ''
-    : rel.startsWith(area.relPath + '/') ? rel.slice(area.relPath.length + 1) : null;
+  if (isExcludedByDeclaration(area, rel)) return true;
+  // 扣除只在该区域本轮「生效」时才参与收集判定：开关关着时同一批文件仍按旧行为收录，
+  // 但 `deductedRel` 照样挂着 —— 报告要能在开关关着时数出「本该收敛」的数量。
+  return area.deductionApplied === true && isDeductedRel(area, rel);
+}
+/** 作者手写的 `excludeRel` 是否命中（不含父子扣除 —— 报告要把两者分开数） */
+export function isExcludedByDeclaration(area: PluginDataArea, rel: string): boolean {
+  const inner = innerRelOf(area, rel);
   if (inner === null || inner === '') return false;
-  for (const ex of area.excludeRel ?? []) {
+  return matchesAnyRel(area.excludeRel ?? [], inner);
+}
+
+/** 父子扣除（`V3-D-01` 派生的 `deductedRel`）是否命中 —— 「这块已经归子区域了」 */
+export function isDeductedRel(area: PluginDataArea, rel: string): boolean {
+  const inner = innerRelOf(area, rel);
+  if (inner === null || inner === '') return false;
+  return matchesAnyRel(area.deductedRel ?? [], inner);
+}
+
+/** rel 剥成区域相对（不在区域内 = null；区域自身 = 空串） */
+function innerRelOf(area: PluginDataArea, rel: string): string | null {
+  if (rel === area.relPath) return '';
+  return rel.startsWith(area.relPath + '/') ? rel.slice(area.relPath.length + 1) : null;
+}
+
+/** 区域相对路径是否命中任一条排除模式（手写排除与父子扣除共用同一套匹配口径） */
+function matchesAnyRel(patterns: readonly string[], inner: string): boolean {
+  for (const ex of patterns) {
     // 通配形态（`*.upload.tmp`）：`*` 只吃一个路径段内的字符。不带 `/` 的模式同时按 basename 比对，
     // 这样 `*.upload.tmp` 也能命中 `sub/wallpaper.upload.tmp`（上传中途文件的落点不受声明方控制）。
     if (ex.includes('*')) {

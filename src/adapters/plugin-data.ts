@@ -51,7 +51,8 @@ import type { RecursiveListing } from '../utils/recursive-walk.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import {
   BUILTIN_PLUGIN_DATA_SOURCES, RESERVED_ROOT_MAX_ENTRIES, areaKey, areaOfPath, areasForSection,
-  cacheHolesOf, dshHomePrefixInOsHome, encodeRootRef, isExcludedRel, isUnderCacheHole, isWithinAnyPrefix,
+  cacheHolesOf, dshHomePrefixInOsHome, encodeRootRef, isDeductedRel, isExcludedByDeclaration,
+  isExcludedRel, isUnderCacheHole, isWithinAnyPrefix,
   resolveDeclaredOverlaps, reservedRootSources, splitRootRef,
 } from '../core/plugin-data-registry.ts';
 import { declaredProfileName, readProfileDependencies, scanDeclaredDataSources } from './plugin-data-declared.ts';
@@ -185,6 +186,13 @@ export interface PluginDataAdapterOptions {
    * 直接读 process.env 会让单测无法造「被覆盖」的场景（本机若恰好设了该变量，测试还会 flaky）。
    */
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /**
+   * 父子扣除开关（`V3-D-01`）。**缺省 false = 完全保留旧行为**。
+   *
+   * 打开后父区域不再重复收录子区域的文件（同一份字节只进一个分区）。缺省关是因为包体积会明显
+   * 下降，用户会以为丢数据 —— 先让报告解释「因归属收敛不再重复」，观察无回归再改缺省。
+   */
+  readonly ownerDeduction?: boolean;
 }
 
 export class PluginDataAdapter extends FileCollectionAdapter {
@@ -205,6 +213,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   private readonly builtin: readonly PluginDataSource[];
   private readonly declaredTtlMs: number;
   private readonly env: Readonly<Record<string, string | undefined>>;
+  /** 父子扣除是否生效（缺省 false：保留旧行为一版，见 `PluginDataAdapterOptions.ownerDeduction`） */
+  private readonly ownerDeduction: boolean;
   /**
    * 自述声明缓存。**必须带 ctx 键**（homeDir + profile + dshHomeDir）：这台机器装了某插件，
    * 不代表另一台装了 —— 缓存若按实例共享，导入到「没装该插件」的目标机时会拿源机的声明去放行写入，
@@ -244,6 +254,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     this.builtin = options.sources ?? BUILTIN_PLUGIN_DATA_SOURCES;
     this.declaredTtlMs = options.declaredTtlMs ?? DECLARED_TTL_MS;
     this.env = options.env ?? process.env;
+    this.ownerDeduction = options.ownerDeduction === true;
   }
 
   /**
@@ -262,7 +273,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   /** 本分区可收集区域（内置 + 自述声明） */
   private async allowedEntries(ctx: HostContext): Promise<readonly PluginDataEntry[]> {
     const sources = await this.allSources(ctx);
-    return areasForSection(sources, this.id);
+    return areasForSection(sources, this.id, { parentDeduction: this.ownerDeduction });
   }
 
   private async allSources(ctx: HostContext): Promise<readonly PluginDataSource[]> {
@@ -696,6 +707,14 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     let sensitiveSkipped = 0;
     let sensitiveSample = '';
     let overlapSkipped = 0;
+    /**
+     * 因**归属收敛**（`V3-D-01` 父子扣除）不再重复的文件数。
+     *
+     * 与 `overlapSkipped` 分开数、合并成一条报告：前者是「同一区域内撞名，只留一份」，这里是
+     * 「这块已经归子区域了」。开关关着时也要数出来（文件本轮仍按旧行为收录），否则用户既看不到
+     * 包体积变化也看不到解释。
+     */
+    let ownerConverged = 0;
     const seen = new Set<string>();
     const pushUnique = (ref: string): void => {
       if (seen.has(ref)) { overlapSkipped += 1; return; }
@@ -769,6 +788,9 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       listing.unreadableDirs.push(...sub.unreadableDirs);
       listing.followedLinks += sub.followedLinks;
       for (const p of sub.paths) {
+        // 归属收敛计数必须在 `isExcludedRel` 之前：扣除生效时这些路径正是被它排除的，开关关着时
+        // 它们照旧被收录 —— 两种模式都要把「本该归子区域」的文件数报出来。
+        if (isDeductedRel(area, p) && !isExcludedByDeclaration(area, p)) ownerConverged += 1;
         if (isExcludedRel(area, p)) continue;
         // `include` 是**区域相对**白名单，而 p 是 home 相对：先把区域前缀剥掉再比
         // （不剥会让 `include: ['sub']` 永远命中不了，整片区域静默变空）
@@ -791,8 +813,10 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     }
     // 同一份文件只能进包一次：父子区域重叠、两个来源声明同一路径时，包内重名条目会让
     // 读侧直接拒收（zip.ts 的 duplicateEntryName），备份通道会静默自毁 —— 这里先收口并留痕。
-    if (overlapSkipped > 0) {
-      warnings.push(engineMsg('adapter.pluginDataAreaOverlap', { count: String(overlapSkipped) }));
+    // 归属收敛（父子扣除）与同区域撞名合并成一条：对用户是同一件事「同一份文件只该有一个副本」。
+    const deduped = overlapSkipped + ownerConverged;
+    if (deduped > 0) {
+      warnings.push(engineMsg('adapter.pluginDataAreaOverlap', { count: String(deduped) }));
     }
     if (sensitiveSkipped > 0) {
       warnings.push(engineMsg('adapter.pluginDataSensitiveSkipped', {
@@ -825,7 +849,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
    * 作用域可能没有区域表（例如直接调 listUnits），此时退回**内置来源**的最长前缀 —— 与清单口径同源。
    */
   protected override unitIdOf(relativePath: string): string {
-    const entries = this.scope.getStore()?.entries ?? areasForSection(this.builtin, this.id);
+    const entries = this.scope.getStore()?.entries
+      ?? areasForSection(this.builtin, this.id, { parentDeduction: this.ownerDeduction });
     const decoded = splitRootRef(relativePath);
     if (decoded === null) return normalizePath(relativePath);
     const hit = areaOfPath(entries, decoded.root, decoded.rel);

@@ -55,6 +55,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   A plaintext bundle no longer carries private keys or credential files: SSH private keys (`id_rsa`/`id_dsa`/`id_ecdsa`/`id_ed25519`), certificates and keystores (`*.pem`/`*.key`/`*.p12`/`*.pfx`/`*.keystore`), and names like `.env` or `credentials.*`/`secrets.*` are excluded from every section — dotfiles parked inside a skills directory included — and the export report lists each one as excluded with the reason. Password-protected (encrypted) backups are unaffected and still take everything.
 - 导入时也不会再把这类私钥写回本机：以前只认证书扩展名，SSH 私钥名会漏过去，现在与备份侧同一份判据。
   Import also stops writing such private keys back to this machine: only certificate extensions used to be recognized, so SSH private-key names slipped through; both sides now share one criterion.
+- 备份报告现在会说清楚「有多少文件因归属收敛不再重复」：同一份数据既落在父目录又落在子目录时，它只该有一个副本。本版这个扣除开关默认关闭，包体积与上一版一致，先把解释交给你；打开后这些重复副本不再产生。
+  The backup report now says how many files are no longer duplicated because each file belongs to exactly one area: when the same data sits in both a parent and a child directory, it deserves a single copy. The deduction switch stays off by default in this release, so bundle size is unchanged and the explanation arrives first; once enabled, those duplicate copies stop being produced.
 
 ### 🐛 修复 · Fixed
 

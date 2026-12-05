@@ -15,7 +15,8 @@ import assert from 'node:assert/strict';
 import {
   BUILTIN_PLUGIN_DATA_SOURCES, areaBackup, areaKey, areaOfPath, areaSection, areasForSection,
   cacheHolesOf, claimedDshHomeTopLevels, dshHomePrefixInOsHome, dshHomeRelOfOsHomeRel, encodeRootRef,
-  isExcludedRel, isForbiddenAbsolutePath, isUnderCacheHole, isWithinAnyPrefix, normalizeHomeRel, parseDeclaredAreas,
+  isDeductedRel, isExcludedByDeclaration, isExcludedRel, isForbiddenAbsolutePath, isUnderCacheHole,
+  isWithinAnyPrefix, normalizeHomeRel, ownerOfRef, parseDeclaredAreas,
   parseDeclaredDataDirs, relInArea, resolveAreaPosition, resolveDeclaredOverlaps, reservedRootSources, sectionOfRole, splitRootRef,
 } from './plugin-data-registry.ts';
 import type { PluginDataArea, PluginDataSource } from './plugin-data-registry.ts';
@@ -608,6 +609,21 @@ test('parseDeclaredAreas：parent 按父相对解析路径，子身份派生成 
   assert.equal(byPath.get('.pkg-a/media/assets')?.declaredId, undefined);
   // 自己写了 id 就用自己写的
   assert.equal(byPath.get('.pkg-a/cache')?.areaId, 'cache');
+
+  // V3-D-01 父子扣除：同一个 ref 在**全部分区**里只能归一个区域。
+  // 扣除前 `.pkg-a`（config → pluginData）会把子区 `.pkg-a/media/assets`（assets → pluginAssets）
+  // 的文件再收一遍，同一份字节进两个分区；`.pkg-a/cache` 声明成缓存也照旧跟着父区域走。
+  const sources: PluginDataSource[] = [
+    { id: 'pkg-a', packages: ['pkg-a'], evidence: 'fixture', areas: parsed.areas },
+  ];
+  const allAreas = ([...(['pluginData', 'pluginAssets'] as const)].flatMap(
+    (section) => areasForSection(sources, section, { parentDeduction: true }),
+  ));
+  const ownersOf = (ref: string): AreaEntry[] =>
+    allAreas.filter((e) => relInArea(e.area, ref) && !isExcludedRel(e.area, ref));
+  assert.equal(ownersOf('.pkg-a/media/assets/hero.png').length, 1, '子区文件只出现一次');
+  assert.equal(ownersOf('.pkg-a/settings.json').length, 1, '父区域自己的文件照常收录');
+  assert.equal(ownersOf('.pkg-a/cache/blob.bin').length, 0, '缓存子区不得跟着父区域进包');
 });
 
 test('parseDeclaredAreas：parent 的四类非法（不存在 / 成环 / 父是缓存 / 不在父内）只丢子条', () => {
@@ -772,3 +788,72 @@ test('`resolve` 落位：相对走主目录、主目录内绝对转 home 相对�
   assert.equal(resolveAreaPosition(relative, '../escape', HOME).disposition, 'fallback');
   assert.equal(resolveAreaPosition(relative, null, HOME).disposition, 'fallback');
 });
+
+test('V3-D-01 跨分区父子：子区文件只归子区，父区不再收录同一份字节', () => {
+  const sources = [sourceOf('pkg-x', [
+    { root: 'osHome', relPath: '.pkg-x', role: 'config', excludeRel: ['tmp'] },
+    { root: 'osHome', relPath: '.pkg-x/assets', role: 'assets' },
+  ])];
+  const config = areasForSection(sources, 'pluginData', { parentDeduction: true });
+  const assets = areasForSection(sources, 'pluginAssets', { parentDeduction: true });
+  const all = [...config, ...assets];
+  assert.equal(all.length, 2);
+  // 跨分区：父在 pluginData、子在 pluginAssets，同一路径只能有一个 owner
+  assert.equal(ownerOfRef('osHome', '.pkg-x/assets/hero.png', all)?.area.relPath, '.pkg-x/assets');
+  assert.equal(ownerOfRef('osHome', '.pkg-x/settings.json', all)?.area.relPath, '.pkg-x');
+  // 扣除项记在父区域上，作者写的 excludeRel 一字不动（声明台账比对读它）
+  const parent = config[0]!.area;
+  assert.deepEqual(parent.deductedRel, ['assets']);
+  assert.deepEqual(parent.excludeRel, ['tmp']);
+  assert.equal(parent.deductionApplied, true);
+  assert.equal(isExcludedRel(parent, '.pkg-x/assets/hero.png'), true);
+  assert.equal(isExcludedRel(parent, '.pkg-x/tmp/x.bin'), true, '手写排除照旧');
+  assert.equal(isExcludedByDeclaration(parent, '.pkg-x/assets/hero.png'), false, '这不是作者写的排除');
+  assert.equal(isDeductedRel(parent, '.pkg-x/assets/hero.png'), true);
+});
+
+test('V3-D-01 同长度重叠：同来源重复声明按后到者优先，两来源争同一路径即抛', () => {
+  const one = sourceOf('pkg-y', [
+    { root: 'osHome', relPath: '.pkg-y', role: 'config', label: 'first' },
+    { root: 'osHome', relPath: '.pkg-y', role: 'config', label: 'second' },
+  ]);
+  const entries = one.areas.map((area) => ({ source: one, area }));
+  assert.equal(ownerOfRef('osHome', '.pkg-y/a.json', entries)?.area.label, 'second', '后到者优先');
+
+  // 两个来源都要同一条路径：不是能靠排序消解的重复，必须抛（不许静默挑一个）
+  const a = sourceOf('pkg-a', [{ root: 'osHome', relPath: '.dup', role: 'config' }]);
+  const b = sourceOf('pkg-b', [{ root: 'osHome', relPath: '.dup', role: 'config' }]);
+  const both = [
+    ...a.areas.map((area) => ({ source: a, area })),
+    ...b.areas.map((area) => ({ source: b, area })),
+  ];
+  assert.throws(() => ownerOfRef('osHome', '.dup/x.json', both), /duplicate-owner/);
+});
+
+test('V3-D-01 剪枝开关缺省关：区域表与旧行为完全一致，但归属收敛数照常可数', () => {
+  const sources = [sourceOf('pkg-z', [
+    { root: 'osHome', relPath: '.pkg-z', role: 'config' },
+    { root: 'osHome', relPath: '.pkg-z/assets', role: 'assets' },
+  ])];
+  const config = areasForSection(sources, 'pluginData');
+  assert.equal(config.length, 1);
+  assert.equal(config[0]!.area.excludeRel, undefined, '缺省不追加扣除项（包体积不变）');
+  assert.equal(isExcludedRel(config[0]!.area, '.pkg-z/assets/hero.png'), false, '文件仍按旧行为收录');
+  // 但报告要能在开关关着时数出「本该收敛」的数量，否则用户看不到解释
+  assert.deepEqual(config[0]!.area.deductedRel, ['assets']);
+  assert.equal(config[0]!.area.deductionApplied, false);
+});
+
+test('V3-D-01 扣除只沿同一 root：osHome 与 dshHome 同名路径互不扣除', () => {
+  const sources = [sourceOf('pkg-r', [
+    { root: 'osHome', relPath: '.pkg-r', role: 'config' },
+    { root: 'dshHome', relPath: '.pkg-r', role: 'config' },
+    { root: 'dshHome', relPath: '.pkg-r/assets', role: 'assets' },
+  ])];
+  const home = areasForSection(sources, 'pluginData', { parentDeduction: true });
+  const osArea = home.find((e) => e.area.root === 'osHome');
+  const dshArea = home.find((e) => e.area.root === 'dshHome');
+  assert.equal(osArea?.area.excludeRel, undefined, 'osHome 的区域不该被 dshHome 的子区扣掉');
+  assert.deepEqual(dshArea?.area.deductedRel, ['assets']);
+});
+
