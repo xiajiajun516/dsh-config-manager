@@ -38,6 +38,14 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   The sync page gains a collapsed "Sync 2.0 (experimental)" section: expand it to see task progress, an overview and device status; whatever it cannot read says so on its own card instead of showing a zero or an empty table. Queued sync tasks can be cancelled or paused right on the card, after one confirmation.
 - Sync 2.0 的单个同步对象上限是 64 MiB：超出的文件不会被硬塞进内存，而是立刻报错并写明超了多少——一个超大附件不会再把整个后台拖到内存耗尽。
   Sync 2.0 caps a single synced object at 64 MiB: anything larger is refused right away with the actual size rather than being loaded into memory, so one oversized attachment can no longer drag the whole backend into running out of memory.
+- 数据目录现在支持按「身份」而非目录路径记忆备份勾选，打开该能力后目录改名或搬家不再丢失勾选，勾选界面也会先预览「有多少旧勾选跟着走、有多少无法映射」再决定是否导出（本版默认关闭，勾选标识与行为与上一版一致；开启后旧的路径勾选会自动映射到新身份）。
+  Data directories can now retain backup selections by stable identity rather than folder path: once enabled, renaming or moving a directory no longer drops your selection and the export view previews how many saved selections move with the data or cannot be mapped before you run (off by default in this release, keeping existing selection keys and behavior unchanged; enabling it migrates saved path-based selections to the new identities).
+- 备份包现在会附带插件数据区域的归属清单，导入前会自动核对本机是否装有对应插件、以及声明位置是否已经改变，并逐条提示未匹配项；没有这份清单的旧备份包照常兼容导入。
+  Backup bundles now record the declared plugin-data areas they carry: before importing, the tool checks whether each plugin is installed locally and whether its declared path has changed, surfacing any mismatches clearly while still importing older bundles without that inventory as before.
+- 恢复快照时现在会同步写出一份不含任何文件内容明文的恢复回退计划，误恢复后可一键还原回恢复前的状态；同时恢复还会一并保存并还原文件权限位与修改时间，旧快照继续正常通过完整性校验。
+  Restoring a snapshot now also writes a machine-readable revert plan with no file contents in plaintext so a mistaken restore can be rolled back in one step, and snapshots now preserve and restore file permissions and modification times while keeping older snapshots passing integrity verification.
+- 导出预览现在会在界面上直接列出三类「数据没进备份」的可动作提示：哪条规则写错了、哪个位置被环境变量改写、以及哪个主目录外位置还没授权，并点明怎么改配置即可生效。
+  The export view now shows actionable hints whenever plugin data is left out of a backup — highlighting invalid declaration rules, locations overridden by environment variables, and unauthorized paths outside your home directory with the exact fix to make them take effect.
 
 ### 🔧 变更 · Changed
 
@@ -59,6 +67,12 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   The backup report now says how many files are no longer duplicated because each file belongs to exactly one area: when the same data sits in both a parent and a child directory, it deserves a single copy. The deduction switch stays off by default in this release, so bundle size is unchanged and the explanation arrives first; once enabled, those duplicate copies stop being produced.
 - 插件把数据放在主目录之外、又没在声明里打开开关时，那块数据不再被「按默认路径」悄悄打进包：本次跳过，并在报告里说明它未授权；从另一块盘收到的数据不会在恢复时被塞回默认目录。
   When a plugin keeps data outside your home directory without opting in, that data is no longer quietly packed from its default path: it is skipped this time and the report says it is unauthorized, so data living on another drive can no longer be restored into the default directory instead.
+- 新增跨来源的插件数据归属收敛能力：同一物理目录被多条来源同时认领时，可按内置来源优先于自述声明、再优先于主目录外绝对路径的顺序自动去重，并在报告里点名胜出方（本版默认关闭，各来源行为与上一版一致；开启后重复认领的区域不再在界面与包里重复出现）。
+  Added cross-source ownership convergence for plugin data: when multiple sources claim the same physical directory, built-in definitions take precedence over plugin declarations and outside-home absolute paths, naming the winning owner in the report (off by default in this release, leaving existing behavior unchanged; enabling it prevents duplicate entries across overlapping sources).
+- 恢复过程新增区域级暂存与写后完整性复核模式：先在暂存区写完并校验每一块内容，提交时同一区域内一旦中途失败即整体回退，不留下「半新半旧」的混合状态（本版默认关闭，恢复路径与上一版一致；开启后恢复期间会临时多占一份待恢复数据的磁盘空间）。
+  Added per-area staged recovery with post-write verification: payloads are staged and verified before commit, and any mid-area failure rolls that area back cleanly instead of leaving a half-updated directory (off by default in this release, keeping existing restore behavior unchanged; enabling it temporarily uses up to double disk space for the restored files).
+- 插件数据报告不再静默吞掉漂移与配置读取异常：插件卸载后原声明目录仍留在磁盘上时，导出报告会点名提示「数据仍在但未纳入本次备份」；声明里写错的枚举值、拼错的字段名以及按插件配置文件解析目录时的七类读取失败，都会给出具体原因并安全回退到默认声明路径继续收集。
+  Plugin-data reports no longer silently swallow drift or config-read failures: when an uninstalled plugin's data directory remains on disk, exports now warn that the data is still there and excluded; invalid declaration fields, misspelled unknown keys, and all seven failure causes when reading a plugin's dynamic path config now surface distinct warnings while falling back safely to the declared default path.
 
 ### 🐛 修复 · Fixed
 
@@ -93,6 +107,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 - 备份里不再出现「以链接名义带走的凭据文件」：目录里的符号链接 / 快捷方式如果指向 `~/.ssh/id_rsa`、`.credentials.yaml` 这类凭据文件，收集时整条跳过，不再把目标内容顶着链接自己的名字收进包；界面导出与离线 `dcm` 备份走同一判据、同一份链接清单，报告会点名是哪条链接、为什么没进备份。普通链接照旧跟随。
   A backup no longer carries a credential file under a link's own name: when a symlink or shortcut points at a credential file such as `~/.ssh/id_rsa` or `.credentials.yaml`, the link is skipped at collection time instead of packing the target's contents under the link's name; the GUI export and the offline `dcm` backup use the same criterion and the same link inventory, and the report names each skipped link and why. Ordinary links are still followed.
+- 恢复写盘前会在执行那一刻再次复查目标及中间目录是否被替换成链接，命中风险立即中止该项并标为待处理；同时恢复与导出/导入共用同一把互斥锁，正在导出或导入时发起恢复会立即提示忙，不再并发写出半截快照。
+  Restore now re-checks right before writing that neither the target nor an intermediate directory was swapped for a link, halting and flagging that item immediately if unsafe; restore also shares the exclusive lock with export and import so concurrent runs fail fast as busy instead of writing torn state.
 
 - 加密备份里「按文件名就知道是私钥」的文件，现在会让报告如实写明「本包含有秘密」：此前只有内容里能扫出令牌才会置位，包里躺着 `id_rsa` 或 `*.p12` 容器时报告仍说没有敏感内容。
   In an encrypted backup, a file that is a private key by name now makes the report say the bundle contains secrets: previously only a token the scanner could read set that flag, so a bundle holding `id_rsa` or a `*.p12` container still claimed to contain nothing sensitive.
