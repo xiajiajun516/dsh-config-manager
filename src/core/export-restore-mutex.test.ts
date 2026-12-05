@@ -123,3 +123,14 @@ test('P1-7d isExportImportBusy(restore) reports busy for any holder', async (t) 
   held.release();
   assert.equal(isExportImportBusy('restore'), false);
 });
+
+test('P1-7e a restore holder gets its own message, not the export/import fallback', async (t) => {
+  workdir(t);
+  const held = tryAcquireExportLock('restore');
+  assert.equal(held.ok, true);
+  if (!held.ok) return;
+  const text = exportImportBusyMessage(zhMsg, 'export');
+  held.release();
+  assert.match(text, /恢复/, 'the user must be told a restore is running, not "an export / import is running"');
+  assert.notEqual(text, zhMsg('core.lock.busyGeneric', { kind: 'export' }), 'the fallback text must not be reused');
+});

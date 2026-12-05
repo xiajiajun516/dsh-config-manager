@@ -431,6 +431,7 @@ export const zh = {
   'core.lock.busyImport': '导入正在进行，本次导出已拒绝（不会排队）：请等导入结束后重试',
   'core.lock.busyExport': '导出正在进行，本次导入已拒绝（不会排队）：请等导出结束后重试',
   'core.lock.busyGeneric': '另一项导出 / 导入正在进行，本次操作已拒绝：请稍后重试',
+  'core.lock.busyRestore': '恢复正在进行，本次导出已拒绝（不会排队）：请等恢复结束后重试',
 
   // ---------- 救援模式门禁（计划 §3p extras 写入） ----------
   'core.import.extrasRefusedRescue': '救援模式处于激活状态：本次不写入 extras 文件（启动期会读它，写了也进不了生效路径），请先退出救援模式再导入：{path}',
@@ -846,6 +847,7 @@ export const en: Record<keyof typeof zh, string> = {
   'core.lock.busyImport': 'an import is running, so this export was refused (no queueing): retry after the import finishes',
   'core.lock.busyExport': 'an export is running, so this import was refused (no queueing): retry after the export finishes',
   'core.lock.busyGeneric': 'another export / import is running, so this operation was refused: retry shortly',
+  'core.lock.busyRestore': 'a restore is running, so this export was refused (no queueing): retry after the restore finishes',
 
   // ---------- rescue-mode gate (plan §3p extras writes) ----------
   'core.import.extrasRefusedRescue': 'rescue mode is active, so extras files are not written this run (startup reads them, so they would not take effect); leave rescue mode and import again: {path}',

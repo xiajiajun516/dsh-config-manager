@@ -119,8 +119,9 @@ export function exportImportBusyMessage(msg: MsgFunc, requested?: ExportImportKi
   const holder = state?.holder;
   if (holder === 'import') return msg('core.lock.busyImport');
   if (holder === 'export') return msg('core.lock.busyExport');
-  // holder === 'restore'：先用中性兜底（`core.lock.busyGeneric` 说的是「另一项导出 / 导入正在进行」，
-  // 对恢复场景略窄但不出现裸枚举）。专用键 `core.lock.busyRestore` 待统一落字典后接上 —— 见回执。
+  // holder === 'restore'：专用键（「恢复正在进行，本次导出已拒绝」）—— 通用兜底说的是
+  // 「导出 / 导入正在进行」，会漏掉真正挡人的那个操作，用户不知道该等谁。
+  if (holder === 'restore') return msg('core.lock.busyRestore');
   return msg('core.lock.busyGeneric', requested === undefined ? {} : { kind: requested });
 }
 
