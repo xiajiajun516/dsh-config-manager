@@ -16,8 +16,11 @@
  * 幂等键，两个并发导出会争同一个 `exports/<name>` 与临时明文 ZIP 路径，得到的失败比「busy」更难懂；
  * 导入侧则更显然（两次快照 + 两次写盘交错，回滚顺序无法证明）。
  *
- * 进程内实现：状态放模块级变量 —— 同一进程的 HTTP 路由共享它（正是需要的），跨进程不需要
- * （两个 DSH 实例各有自己的 home 与锁文件，且导入的跨进程互斥由已有的环境锁/运行登记负责）。
+ * 进程内与跨进程互斥分工（P0-D INV-CONCURRENCY-003）：
+ *  - 本模块是进程内单互斥（L1），用于同一进程内导出 / 导入 / 恢复 / 只读预览之间不互相踩踏；
+ *  - 跨进程 / 跨入口全局互斥（L2）由 `utils/env-lock.ts` 承担：`POST /export` 经
+ *    `routes/export-gate.ts` 按 **L2 → L1** 取锁、**L1 → L2** 释放（与 `POST /import/execute`
+ *    同序防死锁，SAFE MODE 下放行）；`POST /export-preview` 仍保持只读不取 L2。
  */
 import type { MsgFunc } from './msg-types.ts';
 

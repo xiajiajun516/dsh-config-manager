@@ -2889,7 +2889,7 @@ function makeRoutes(deps: RoutesDeps): {
           : `dsh-config-${formatDateOnly(new Date())}-${randomBytes(3).toString('hex')}.zip`
         const finalFileName = resolveNonCollidingExportName(desiredName, existingExportNames)
         const outPath = join(exportsDir, finalFileName)
-        const gate = openExportRun(res, msg, runs)
+        const gate = await openExportRun(res, msg, runs, host)
         if (gate === null) return
         const runId = gate.runId
         // 临时明文 ZIP 的路径必须在 try **之外**声明：失败分支也要能清理（见 finally）。
@@ -2967,7 +2967,7 @@ function makeRoutes(deps: RoutesDeps): {
           // 含全部非敏感配置的明文会留在 <dataDir>/tmp 直到 24h 缓存清理 —— 与「磁盘不残留明文备份」
           // 的承诺不符。超时下后台导出还会写这份文件，所以要先等它落地再删（详见 settleThenRemove）。
           await settleThenRemove(exportDone, plainZipPath)
-          gate.release()
+          await gate.release(exportDone, plainZipPath)
         }
     }),
     // ---------------------------------------------------- export-preview
