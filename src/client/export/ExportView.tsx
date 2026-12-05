@@ -53,6 +53,9 @@ import { PreviewIcon } from '../common/Icon.tsx'
 import { ErrorBanner } from '../common/ErrorBanner.tsx'
 import { ProgressBar } from '../common/ProgressBar.tsx'
 import { ReportView } from '../common/ReportView.tsx'
+import { IdentityMigrationHint } from './IdentityMigrationHint.tsx'
+import type { UiT } from '../../ui/i18n.ts'
+import type { IdentityMigrationPreview } from '../../core/selection-model.ts'
 import { toast } from '../common/toast-store.ts'
 import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
@@ -66,12 +69,22 @@ const redactErrorText = (err: unknown): string => redact(err instanceof Error ? 
 export interface ExportViewProps {
   api: ConfigManagerApi
   t: TranslateNS<'config-manager'>
+  /**
+   * P1-1b：勾选迁移预览用的展示层翻译器（`ui/i18n.ts` 的 UiT）。
+   * 缺省时迁移提示整块不渲染（开关关着 / 旧宿主），导出页行为与改造前一致。
+   */
+  uiT?: UiT
+  /**
+   * P1-1b：`previewIdentityMigration` 的结果（身份迁移会映射多少勾选、多少映射不上）。
+   * 缺省 = 没有迁移事实 ⇒ 不渲染任何提示。**开关关着时宿主不会给这个值。**
+   */
+  identityMigration?: IdentityMigrationPreview
 }
 
 /**
  * 导出页：Quick/Custom 切换 → 勾选/密码 → 执行 → 进度 → 报告 → 自动下载。
  */
-export function ExportView({ api, t }: ExportViewProps) {
+export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) {
   // m2：状态统一来自模块级 store（sessionStorage 持久化；切页不重建）
   const state = useSyncExternalStore(runStore.subscribe, runStore.getSnapshot)
   const exp = state.export
@@ -433,6 +446,11 @@ export function ExportView({ api, t }: ExportViewProps) {
       {/* 公告位 = **恒定高度**槽位（.noticeSlot）：出现/消失时不能改变内容流高度，
           否则垂直居中的选择器弹窗会跳（用户实测反馈）。 */}
       <div className={css.noticeSlot}>{notice}</div>
+      {/* P1-1b：勾选迁移预览。放在执行之前 —— 用户要在这里决定「继续导出」还是先处理无法映射的勾选。
+          uiT 缺省或没有迁移事实时组件自己返回 null（不占位、不改版式）。 */}
+      {uiT !== undefined && identityMigration !== undefined && (
+        <IdentityMigrationHint preview={identityMigration} t={uiT} />
+      )}
 
       {/* 3. 安全选项：两个 Checkbox 各自的 label 已说明「做什么」，
           不再加分组标题（同屏多一层「安全选项」并不改变任何决定）。 */}

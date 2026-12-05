@@ -31,6 +31,10 @@ export const uiZh = {
   'hint.dataDir.notAuthorized': '{plugin} 的 {area} 在系统主目录之外（{target}），未授权，所以这次没有收录；在声明里给这个区域加 {field} 才会收录',
   'hint.dataDir.more': '另有 {count} 条同类提示未展开',
   'hint.dataDir.group': '这些数据没进备份',
+  // 勾选迁移预览（P1-1b）：只讲「勾选会不会丢」，不谈内部键名
+  'hint.identityMigration.mapped': '{count} 个勾选会跟着数据走（这块数据换了身份，勾选不会丢）',
+  'hint.identityMigration.unmapped': '{count} 个勾选无法映射（对应的插件或区域可能已被卸载）；确认后再导出',
+  'hint.identityMigration.group': '勾选迁移',
   // 报告
   'report.backupCreated': '备份已创建',
   'report.importComplete': '导入完成',
@@ -653,6 +657,9 @@ export const uiEn: Record<UiTextKey, string> = {
   'hint.dataDir.notAuthorized': '{area} in {plugin} lives outside your home directory ({target}) and is not authorized, so it was not collected this time; add {field} to that declaration to collect it',
   'hint.dataDir.more': '{count} more hint(s) of the same kind not shown',
   'hint.dataDir.group': 'Data not included in this backup',
+  'hint.identityMigration.mapped': '{count} selection(s) travel with the data (it has a new identity, so your selections are not lost)',
+  'hint.identityMigration.unmapped': '{count} selection(s) cannot be mapped (the plugin or area may have been uninstalled); check before exporting',
+  'hint.identityMigration.group': 'Selection migration',
   'export.crossVersionHint': 'This bundle carries third-party plugin data / assets: without the matching plugin installed on the target, nothing will claim those files',
   'report.backupCreated': 'Backup Created',
   'report.importComplete': 'Import Complete',

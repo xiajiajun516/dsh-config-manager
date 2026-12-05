@@ -627,7 +627,7 @@ const navLayoutResult = navWidths === null
             // 外壳不重挂，所以滚动归零交给它（否则两个长列表之间切换会从中段开始）
             resetKey={activeTask.kind}
           >
-            {activeTask.kind === 'export' && <ExportView api={api} t={t} />}
+            {activeTask.kind === 'export' && <ExportView api={api} t={t} uiT={uiT} />}
             {/* 从远端合并到本机（2026-11-30）：差异确认向导从 Modal 搬到任务面板 —— 与导出/导入
                 同一外壳（标题 + ← 返回 + `.taskBody` 整页滚动），因此没有深色卡片底与高度上限。
                 面板只在 `origin === 'sync'` 时渲染（上面 activeTask 的过滤），切走即收起、切回还在。 */}
