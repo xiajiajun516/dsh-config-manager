@@ -947,6 +947,12 @@ export async function restore(opts: RestoreOptions): Promise<RestoreReport> {
 
   let seq = 0;
   const total = plan.actions.length;
+  // P1-6：执行期复查目标。计划期那道闸（assertPlanTargetsSafe）只看「规划那一刻」的真实落点，
+  // 而计划与写盘之间有一个真实窗口：用户或别的进程把**中间目录**换成 junction / 目录 symlink，
+  // 或把目标本身换成链接。`atomicCopyFile(...,{symlink:'reject'})` 只挡目标自身是链接那一半，
+  // 中间目录被换时照写不误（写穿到 home 之外且结构无痕）。判据复用同一份 checker，不造第二套。
+  // 命中 ⇒ 该动作按失败处理（WAL 记 attention，绝不记 done），一个字节都不写。
+  const execTargetSafety = createTargetSafetyChecker(homeDir);
   let actionIndex = 0;
   for (const action of plan.actions) {
     actionIndex += 1;
@@ -960,6 +966,14 @@ export async function restore(opts: RestoreOptions): Promise<RestoreReport> {
     let settleStatus: RestoreWalSettleStatus = 'done';
     let settleMessage: string | null = null;
     try {
+      // P1-6 执行期复查：就在写之前判（onAction 回调之后 ⇒ 覆盖「计划已出、尚未写」的整个窗口）。
+      // 不安全 ⇒ 抛进下面的 catch：进 report.failed + WAL 记 attention，绝不冒充成功。
+      if (action.target !== undefined && WRITE_TARGET_KINDS.has(action.kind)) {
+        const unsafeAtExec = execTargetSafety(homeAbs(homeDir, action.target, msg));
+        if (unsafeAtExec !== null) {
+          throw new Error(msg('restore.targetUnsafeAtExec', { path: action.target, code: unsafeAtExec }));
+        }
+      }
       switch (action.kind) {
         case 'hostFileRestore': {
           const abs = homeAbs(homeDir, action.target!, msg);
