@@ -65,8 +65,9 @@
 
 | # | 判据 | 命令 / 方法 | 通过标准 |
 |---|---|---|---|
-| **V1** | 逐字等价（RV-09 的「仅移动代码」判据） | `git show HEAD:src/core/restore.ts` 取 `:314-380`，与 `target-safety.ts` 对应区段归一化后 diff（去掉 `export `、改 import 路径） | **0 差异行** |
-| **V2** | 恢复侧行为回归 | `node --test src/core/restore-target-symlink.test.ts src/core/restore.test.ts` | B-1/B-2/B-3/B-3b/B-4 + R-07/R-08/R-ghost-unreadable **全绿** |
+| **V1a** | 代码逐字等价（RV-09 的「仅移动代码」判据） | `git show 0ae2f80f:src/core/restore.ts` 取 `:314-380`，与 `target-safety.ts` 代码段逐行比 | **0 差异**，唯一允许差异 = `createTargetSafetyChecker` 前多 `export ` |
+| **V1b** | 注释完整性（专抓「代码搬了、文档留在原地」） | anchor `289-313` 的每行注释文本在 `target-safety.ts` 中逐行存在；`restore.ts` 中零残留 | 两个方向都 0 缺失 |
+| **V2** | 恢复侧行为回归 | `node --test src/core/restore-target-symlink.test.ts tests/core/restore.test.ts`（**先 `Test-Path` 两个路径**） | B-1/B-2/B-3/B-3b/B-4 + R-01..R-09 + R-ghost-unreadable **全绿** |
 | **V3** | 判定函数单测 | `node --test src/utils/target-safety.test.ts` | 5 个返回码逐一覆盖 + home 不存在投影 + `ENOTDIR` 现状 |
 | **V4** | 未接入 | 见 §6 三道判据 | 三道全过 |
 | **V5** | 类型 | `npm run typecheck` | 0 错 |
