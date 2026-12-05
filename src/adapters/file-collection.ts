@@ -199,7 +199,12 @@ export async function writeImportFile(ctx: ImportContext, request: ImportWriteRe
     const code = errnoCodeOf(err);
     if (isRetryableLockCode(code)) {
       const reason = code ?? (err instanceof Error ? err.message : String(err));
-      throw new Error(ctx.msg('adapter.targetFileBusy', { path: target, reason }));
+      // 文案换成能动作的人话，但**原始 errno 必须留在 `code` 上**：W2 刚给 `symlink:'reject'` 建立
+      // 了可分类的码，换写入口不该把它丢掉。接线前这 7 处直连门面，锁码是裸 errno 上浮；
+      // 若这里只留一句「被占用」，`mcp.ts` 那处裸抛的调用方/日志就连 EPERM 与 EBUSY 都分不开。
+      const busyErr = new Error(ctx.msg('adapter.targetFileBusy', { path: target, reason })) as Error & { code?: string };
+      if (code !== undefined) busyErr.code = code;
+      throw busyErr;
     }
     throw err;
   }

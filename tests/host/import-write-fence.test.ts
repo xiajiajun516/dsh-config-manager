@@ -25,6 +25,7 @@ import path from 'node:path';
 
 import { DshFileSystemFacade } from '../../src/index.ts';
 import { SkillsAdapter } from '../../src/adapters/skills.ts';
+import { writeImportFile } from '../../src/adapters/file-collection.ts';
 import { makeContext, makeImportContext } from '../../src/adapters/test-helpers.ts';
 import { sha256Hex } from '../../src/utils/hashing.ts';
 import type { FilesSection } from '../../src/schema/types.ts';
@@ -252,5 +253,40 @@ test('T5 同一批里一项越界被拒、另一项照写：逐项结果可分�
     assert.equal(goodResult.ok, true, '同批的正常项必须照写（已写计数 +1，不得被连带回滚）');
     assert.equal(existsSync(path.join(outside, 'x.md')), false, '越界项仍然零写穿');
     assert.equal(readFileSync(path.join(skillsDir, 'good.md'), 'utf8'), 'GOOD-CONTENT', '正常项落盘内容正确');
+  });
+});
+
+/**
+ * T6 锁占用翻译必须**保留原始 errno `code`**（W2 建立的可分类能力不能在换写入口时丢掉）。
+ *
+ * 这里让桩只替换 `writeFile` 一个方法（读路径仍是真实门面，围栏照常跑），抛的是**真 errno 形状**
+ * （`EPERM` + 系统调用文本），而不是伪造一个判定结果 —— 被测的是收口自己的 catch 分支：
+ * 「文案改成能动作的人话」与「`code` 仍可分类」必须同时成立。
+ *
+ * 为什么覆盖不到真实句柄占用：win32 上要造一次真的 rename EPERM，需要一个进程长时间持有目标
+ * 句柄（DSH 正在写会话日志那种），单测里既不稳定也不可重复。故此处只钉**翻译层的契约**。
+ */
+test('T6 锁占用：文案换成 busy 句，但原始 errno `code` 必须保留', async () => {
+  await withFixture(async ({ home, makeCtx }) => {
+    const ctx = makeCtx(sectionOf([]));
+    const facade = ctx.target.fs as DshFileSystemFacade;
+    assert.ok(facade instanceof DshFileSystemFacade, '前提：读路径仍是真实门面（围栏跑真磁盘）');
+    const busy = Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    facade.writeFile = async () => {
+      throw busy;
+    };
+    const relPath = 'skills/busy.md';
+    const expectedMessage = ctx.msg('adapter.targetFileBusy', { path: relPath, reason: 'EPERM' });
+
+    let thrown: unknown;
+    try {
+      await writeImportFile(ctx, { section: 'skills', root: home, target: relPath, data: new Uint8Array([1]) });
+    } catch (err) {
+      thrown = err;
+    }
+    assert.ok(thrown instanceof Error, '必须抛错，而不是静默成功');
+    console.log(`[OBSERVE] T6 code=${JSON.stringify((thrown as { code?: string }).code)} message=${JSON.stringify(thrown.message)}`);
+    assert.equal((thrown as { code?: string }).code, 'EPERM', '原始 errno 必须留在 code 上（调用方按 code 分类）');
+    assert.equal(thrown.message, expectedMessage, '文案仍是 busy 那句人话（不得退回裸 errno）');
   });
 });
