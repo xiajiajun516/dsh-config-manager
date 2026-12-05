@@ -153,6 +153,26 @@ interface SectionCollectSpec {
   risk?: string;
 }
 
+/**
+ * `self` 分区**离线（CLI）导出**实际会打进包的文件（home 相对路径，带 `dsh-config-manager/` 前缀）。
+ *
+ * 为什么单独具名导出：它是「导出侧白名单」在 CLI 路径上的唯一事实源，必须能被守卫测试直接读到
+ * （`tests/core/collection-drift-guard.test.ts` 拿它与 GUI 侧的 `SELF_CONFIG_FILES` 做集合比对）。
+ * 内联在 `SECTION_SPECS` 里会让守卫只能读字符串字面量，等于没有守卫。
+ *
+ * **不含** `sync/sync-config.json` 与 `sync/sync-autosync.json`（SEC-01）：同步目标与自动同步开关是
+ * 「目标机自己的决定」，跨机搬运等于让包决定把本机配置推到哪里。注意这与
+ * `src/adapters/self.ts` 的 `SELF_IMPORT_BLOCKED_RELS` 是**两张故意分开的表**——那张管「包里有也
+ * 不落地」（导入侧），这张管「根本不带走」（导出侧）；一边将来因别的理由变宽，不该连带解除另一边。
+ */
+export const SELF_OFFLINE_FILES: readonly string[] = [
+  'dsh-config-manager/sync/sync-selection.json',
+  'dsh-config-manager/sync/ui-prefs.json',
+  'dsh-config-manager/sync/backup-schedule.json',
+  'dsh-config-manager/market/market-config.json',
+  'dsh-config-manager/exports/.backup-notes.json',
+];
+
 /** 分区 → 离线收集定义（与各 adapter 的 baseDir / 白名单严格对齐） */
 const SECTION_SPECS: Partial<Record<SectionId, SectionCollectSpec>> = {
   // adapters/skills.ts（FileCollectionAdapter，baseDir='skills'）
@@ -172,15 +192,7 @@ const SECTION_SPECS: Partial<Record<SectionId, SectionCollectSpec>> = {
   // adapters/self.ts（baseDir='dsh-config-manager'，SELF_CONFIG_FILES 白名单）
   self: {
     baseDir: 'dsh-config-manager',
-    files: [
-      'dsh-config-manager/sync/sync-config.json',
-      'dsh-config-manager/sync/sync-autosync.json',
-      'dsh-config-manager/sync/sync-selection.json',
-      'dsh-config-manager/sync/ui-prefs.json',
-      'dsh-config-manager/sync/backup-schedule.json',
-      'dsh-config-manager/market/market-config.json',
-      'dsh-config-manager/exports/.backup-notes.json',
-    ],
+    files: SELF_OFFLINE_FILES,
     label: "This Plugin's Own Config",
   },
 };

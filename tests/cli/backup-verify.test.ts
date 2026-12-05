@@ -314,9 +314,13 @@ test('T2-P1 默认收集：分区映射正确（relativePath 按 baseDir 裁剪�
       'custom/skills/nested/deep.md',
       'agents/presets/work/agent.cordis.yml',
       'custom/agent-instructions/AGENTS.md',
-      'self/sync/sync-config.json',
       'self/exports/.backup-notes.json',
     ]) assert.ok(names.includes(expect), `应收录 ${expect}（实际：${names.join(', ')}）`);
+
+    // SEC-01：同步目标 / 自动同步开关属于「目标机自己的决定」，导出侧也不带
+    //（与 `SELF_IMPORT_BLOCKED_RELS` 同一语义）。本用例此前把 `self/sync/sync-config.json`
+    // 列进「应收录」= 把 bug 钉成了期望；fixture 仍 seed 它，就是为了证明它出不去。
+    assert.ok(!names.includes('self/sync/sync-config.json'), 'SEC-01：sync-config 不得进备份');
 
     // self 分区的 baseDir 前缀必须被裁掉（否则导入会落错位置）
     assert.ok(!names.some((n) => n.startsWith('self/dsh-config-manager/')), 'self 的相对路径不得残留 baseDir');
