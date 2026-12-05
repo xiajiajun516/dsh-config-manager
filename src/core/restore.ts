@@ -140,8 +140,13 @@ export interface RestoreOptions {
   msg?: MsgFunc;
   /**
    * Phase 4 统一恢复校验：快照根目录（<snapshotsDir>，<snapshotDir> 的直接父级）。
-   * 提供时，planRestore 顶端强制调用 validateSnapshotForRestore；CORRUPT/INVALID/UNSAFE_PATH/
-   * WRONG_ENVIRONMENT 拒绝计划。缺省 = 不强制（兼容旧调用；新入口都应传）。
+   *
+   * F4-01：planRestore 顶端**无条件**调用 validateSnapshotForRestore。缺省从
+   * `path.dirname(path.resolve(snapshotDir))` 推导（不依赖调用方传参）；
+   * 显式传入仍优先 —— 宿主把配置的快照根注进来时，跨盘 / 别名布局按注入值走。
+   *
+   * CORRUPT/INVALID/UNSAFE_PATH/WRONG_ENVIRONMENT 拒绝计划；LEGACY_REQUIRES_CONFIRMATION
+   * 沿用既有放行口径（旧快照无 manifest，完整性无从校验，见 snapshotEntries 注释）。
    */
   snapshotsRoot?: string;
   /** Phase 4 恢复校验时校验环境指纹（不匹配 → WRONG_ENVIRONMENT；缺省不校验）。 */
@@ -546,10 +551,13 @@ const DSH_PACKAGE_NAME = '@deepseek-ai/dsh';
 export async function planRestore(opts: RestoreOptions): Promise<RestorePlan> {
   const { snapshotDir, homeDir, profile } = opts;
   const msg = opts.msg ?? zhMsg;
-  // Phase 4 统一恢复校验：若提供 snapshotsRoot，则在生成任何动作前校验快照可信度。
-  // 所有 restore 入口（Host API / ModelTools / CLI）都应传 snapshotsRoot → 同一验证强度。
-  if (opts.snapshotsRoot !== undefined) {
-    const val = await validateSnapshotForRestore(snapshotDir, opts.snapshotsRoot, {
+  // Phase 4 统一恢复校验（F4-01）：**缺省即校验**，不再依赖调用方传 snapshotsRoot。
+  // 根从 snapshotDir 推导；两侧一律先 resolve 到同一坐标系 —— 含 `..` 的相对写法不 resolve 会把
+  // 根指到兄弟目录，`validateSnapshotForRestore` 的「紧邻下一层」判定随之误拒（restore-integrity-gate
+  // 的 IG-03 钉住这条）。显式传入仍优先（宿主注入配置根 / 跨盘别名布局）。
+  const snapshotsRoot = opts.snapshotsRoot ?? path.dirname(path.resolve(snapshotDir));
+  {
+    const val = await validateSnapshotForRestore(snapshotDir, snapshotsRoot, {
       environmentFingerprint: opts.environmentFingerprint,
     });
     const reject = ['INVALID', 'CORRUPT', 'UNSAFE_PATH', 'WRONG_ENVIRONMENT'].includes(val.verdict);
