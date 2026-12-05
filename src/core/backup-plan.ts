@@ -46,7 +46,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { listRecursiveFollowingLinks } from '../utils/recursive-walk.ts';
 import type { SkippedLink } from '../utils/recursive-walk.ts';
-import { normalizePath, isPathSafe, isReservedInternalRel } from '../utils/paths.ts';
+import { normalizePath, isPathSafe, isReservedInternalRel, isSensitiveHomeRel } from '../utils/paths.ts';
 import { SECTION_FILE_PREFIXES, SECTION_IDS, requireSectionMeta } from '../schema/config.ts';
 import type { SectionId } from '../schema/types.ts';
 
@@ -262,7 +262,20 @@ async function listFilesRecursive(
   if (listing.followedLinks > 0) {
     warnings.push(engineMsg('core.backupPlan.followedLinks', { count: listing.followedLinks }));
   }
-  return listing.paths;
+  // P0-4c（F3-02 · CLI 侧）：链接目标命中凭据/私钥判据 ⇒ 该链接**按链接名收进来的目标内容**必须剔除。
+  // 为什么必须在这里补：GUI 那条路已由 `adapters/file-collection.ts` 的 `dropSensitiveLinks` 堵住，但 CLI
+  // 离线收集不走 adapter —— 它直接消费 walker 的 `paths`，而 `paths` 里放的是**链接名**，
+  // `isSensitiveFileName(链接名)` 恒不命中，凭据明文会顶着 `x` 的名字进包（实测过）。
+  // 判据与 GUI 同一份、不复制常量表：`utils/paths.ts` 的 isSensitiveHomeRel（凭据/token 形态）
+  // ＋本文件的 isSensitiveFileName（凭据名 / 私钥证书形态）。只剔除 + 告警：walker 已经跟随过，
+  // 这里不重复 walk、也不读目标内容（内容压根不会被读，因为路径已从返回面移除）。
+  const sensitiveLinks = new Set<string>();
+  for (const link of listing.followedFileLinks ?? []) {
+    if (!isSensitiveHomeRel(link.target) && !isSensitiveFileName(link.target)) continue;
+    sensitiveLinks.add(link.path);
+    warnings.push(engineMsg('core.backupPlan.linkSensitive', { path: link.path }));
+  }
+  return sensitiveLinks.size === 0 ? listing.paths : listing.paths.filter((p) => !sensitiveLinks.has(p));
 }
 
 /** home 相对路径去 baseDir 前缀 → 该分区 adapter 的 relativePath */

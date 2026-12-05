@@ -803,3 +803,70 @@ test('P0-11-09 SAFE MODE 门：确实不存在才判 clear（不得把正常路�
     assert.equal(readSafeModeMarkerSync(blockedRoot), 'blocked');
   });
 });
+
+/* ---------------- P0-4c：CLI 离线收集必须消费 followedFileLinks（F3-02） ---------------- */
+
+const SECRET_LINE = 'token: super-secret\n';
+
+/** 造一个 home：`.dsh/.credentials.yaml` 是真凭据，`skills/keys/x` 是指向它的文件链接 */
+async function seedCredentialLink(home: string): Promise<boolean> {
+  await fs.mkdir(path.join(home, '.dsh'), { recursive: true });
+  await fs.mkdir(path.join(home, 'skills', 'keys'), { recursive: true });
+  await fs.writeFile(path.join(home, '.dsh', '.credentials.yaml'), SECRET_LINE, 'utf8');
+  try {
+    await fs.symlink(path.join(home, '.dsh', '.credentials.yaml'), path.join(home, 'skills', 'keys', 'x'));
+    return true;
+  } catch {
+    // Windows 普通用户无 SeCreateSymbolicLinkPrivilege（除非开了开发者模式）⇒ 调用方 t.skip
+    return false;
+  }
+}
+
+test('P0-4c：链接指向凭据 ⇒ CLI 离线收集不得按链接名带走内容，并留一条敏感跳过告警', async (t) => {
+  await withTmp(async (dir) => {
+    const home = path.join(dir, 'home');
+    if (!(await seedCredentialLink(home))) {
+      t.skip('本机建不了符号链接（Windows 需开发者模式）；POSIX 跑法：node --test tests/cli/backup-verify.test.ts');
+      return;
+    }
+
+    const col = await collectBackupEntries(home, ['skills' as SectionId]);
+    const names = col.entries.map((e) => e.name);
+
+    assert.equal(names.includes('custom/skills/keys/x'), false,
+      `链接指向凭据 ⇒ 不得按链接名收录（实际：${names.join(', ')}）`);
+    assert.equal(
+      col.entries.some((e) => Buffer.from(e.data).toString('utf8').includes('super-secret')),
+      false,
+      '凭据内容一个字节都不许进备份',
+    );
+    assert.ok(
+      col.warnings.some((w) => w.includes('skills/keys/x') && w.includes('凭据')),
+      '必须留一条点名该链接的敏感跳过告警（绝不静默丢内容）: ' + JSON.stringify(col.warnings),
+    );
+  });
+});
+
+test('P0-4c：目标不敏感的链接照旧收录，且不产生敏感告警（不得误伤）', async (t) => {
+  await withTmp(async (dir) => {
+    const home = path.join(dir, 'home');
+    await fs.mkdir(path.join(home, 'skills', 'dotfiles'), { recursive: true });
+    await fs.mkdir(path.join(home, 'skills', 'keys'), { recursive: true });
+    await fs.writeFile(path.join(home, 'skills', 'dotfiles', 'notes.md'), '# linked note\n', 'utf8');
+    try {
+      await fs.symlink(path.join(home, 'skills', 'dotfiles', 'notes.md'), path.join(home, 'skills', 'keys', 'notes.md'));
+    } catch {
+      t.skip('本机建不了符号链接（Windows 需开发者模式）；POSIX 跑法：node --test tests/cli/backup-verify.test.ts');
+      return;
+    }
+
+    const col = await collectBackupEntries(home, ['skills' as SectionId]);
+    const names = col.entries.map((e) => e.name);
+    assert.ok(names.includes('custom/skills/keys/notes.md'), `普通链接必须照旧收录（实际：${names.join(', ')}）`);
+    assert.equal(
+      col.warnings.some((w) => w.includes('凭据') && w.includes('keys/notes.md')),
+      false,
+      '目标不敏感时不得报敏感跳过: ' + JSON.stringify(col.warnings),
+    );
+  });
+});
