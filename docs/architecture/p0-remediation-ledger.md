@@ -222,6 +222,34 @@
 **只读共域**：`src/core/recovery-orchestrator.ts`（面板是否还显示已解决的 incident）由 B 顺带核，需要改再报我，不在写集内。
 **判据红**：A 的用例在基线上必须得到 `state='COMMITTED'`（错），改后 `state='NEEDS_ATTENTION'`；B 的用例在基线上必须得到「`RECOVERED` 仍 pin」（错），改后「不 pin」。
 
+## 15. C 类写口判定结果与两条新洞（`移动审计` 只读侦察，队长逐条核源码）
+
+### 15.1 C 类清单（10 处调用点 / 6 类写口）
+
+| # | 写口 | 位置 | 在 INV-FS-008 面内 | 理由 |
+|---|---|---|---|---|
+| 1 | `fs.ensureDir(rec.path)` | `workspaces.ts:213` | **在**（已实测能建到 home 外） | 路径来自包内 `workspaces[].path`；判据只有「完全限定 + 无 `..`」，无围栏、无 realpath |
+| 2-5 | `patchFile.applyPatchChanges` | `mcp.ts:494`、`plugins.ts:1281`、`prompts.ts:238`、`prompts.ts:257` | **在**（已实测写穿 symlink） | 路径被白名单钉死，但**目标可能是链接**；写盘 `atomicWriteFile` 默认 `follow` |
+| 6-7 | `settings.replace` | `settings.ts:163`、`providers.ts:205` | 不在 | 路径由 DSH settings 服务管理；我们只传命名空间名（正则约束） |
+| 8 | `credentials.set` | `credentials.ts:140` | 不在 | DSH 凭据服务，值不可回读；ref 只有名称校验 |
+| 9 | `workspace.writeRecord` | `workspaces.ts:223` | 不在 | 写 DSH 自己的注册表，`path` 只是被登记引用 |
+| 10 | `plugins.install` | `plugins.ts:1193` | 不在（另一风险面） | 落点由 `dsh plugin add`/pnpm 推导；风险是安装脚本执行，归 bundle/market |
+
+**测试债**：C 类越界行为**零覆盖**（`workspaces.test.ts:109` 甚至把 home 外绝对路径钉成合法）。
+
+### 15.2 洞一：patch 写链可被 symlink 写穿（**修**）
+
+`patchPath`（`index.ts:1348`）两道检查全是纯字符串：白名单 + `isSameOrChild`。无 `lstat`、无 `realpath`。实测：把 `cordis.patch.yml` 做成指向 home 外的 symlink → 导入**返回成功**、链接结构不变、home 外那份被整份改写。
+**修法**：`atomicWriteFile(p, text)` 加 `{ symlink: 'reject' }` + 一条用户可读兜底文案（`reject` 抛的是无 `code` 的实现语汇）。
+
+### 15.3 洞二：`ensureDir` 能在 home 外建目录（**用户裁定 A：允许，但拒绝系统关键前缀**）
+
+**产品裁定（用户 2026-12-05）**：导入包**可以**在目标机 home 外建目录（换机后重建项目目录本就是这个功能的目的），但**必须拒绝系统关键前缀**。
+
+**为什么不能直接套 home 围栏**：功能本意就是在原绝对路径上重建工作区目录，合法场景天然在 home 外；`workspaces.test.ts:109` 已把 `C:\Users\alice\ops` 钉成合法。套 `isSameOrChild(home)` 会把功能废掉。
+
+**落法**：在 `isCreatableWorkspacePath` 之外**再加一层前缀拒绝**（保留「完全限定 + 无 `..`」的既有语义与既有测试），系统前缀清单要给可辩护的理由；破坏力边界要写清——它只能**建目录**，不能写文件、不能覆盖。
+
 ### E8 · 2026-12-05 16:19 · 波 2 收口：W4 接线 + 补测落盘
 
 **背景**：E7 用户裁定接受 W3/W5 后，工作树出现 4 个 adapter 未提交改动（`extras.ts` / `mcp.ts` / `plugin-files.ts` / `plugins.ts`，mtime 16:03），内容 = 7 处写点全部替换为 `writeImportFile`。作者不明（同 E7 情形），按 E7 同一口径处理：不追查、接受实现、**先补测试再提交**。
