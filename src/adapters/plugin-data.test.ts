@@ -700,3 +700,80 @@ test('#163 · 绝对路径声明：收集期只出告警、不静默吞（normal
   assert.match(joined, /C:\/x/, `Windows 绝对路径声明也必须被点名，实际：${joined}`);
   assert.match(joined, /被忽略/, '告警要说明「这条声明被忽略」，而不是静默丢弃');
 });
+
+/**
+ * 声明一个装在 `profiles/web` 里的假插件，并把它 `resolve` 指向的位置写进它的配置文件。
+ *
+ * `dataDirs[0].path` 是本机默认位置（也是回落位置）：`F1-01` 要证明的正是「未授权的外部位置
+ * 不再按这个默认位置被静默收集」。
+ */
+async function seedDeclaredResolve(
+  ctx: ReturnType<typeof makeContext>,
+  pkg: string,
+  area: Record<string, unknown>,
+  configValue: string,
+): Promise<void> {
+  await ctx.fs.writeFile('profiles/web/package.json', bytes(JSON.stringify({ dependencies: { [pkg]: '^1.0.0' } })));
+  await ctx.fs.writeFile(
+    `profiles/web/node_modules/${pkg}/package.json`,
+    bytes(JSON.stringify({ name: pkg, dsh: { dataDirs: [area] } })),
+  );
+  await ctx.fs.writeFile('.outside-plugin/config.json', bytes(JSON.stringify({ dataPath: configValue })));
+}
+
+test('F1-01 未授权的外部位置：不回落收集，零文件 + 一条告警', async () => {
+  const ctx = ctxFor(HOME);
+  await seedDeclaredResolve(
+    ctx,
+    'dsh-outside',
+    {
+      path: '.outside-plugin',
+      role: 'config',
+      resolve: { from: '.outside-plugin/config.json', key: 'dataPath' },
+    },
+    'D:/GameData/pluginData',
+  );
+  // 默认位置上真有文件：旧实现会把它们当「没解析成功 ⇒ 按声明路径收」静默带走
+  await ctx.fs.writeFile('.outside-plugin/state.json', bytes('{"a":1}'));
+
+  const adapter = new PluginDataAdapter('pluginData', { env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(
+    out.data.files.map((f) => f.relativePath),
+    [],
+    '未授权的外部位置不得回落到声明路径收集（未授权，已跳过）',
+  );
+  assert.equal(
+    out.warnings.filter((w) => w.includes('.outside-plugin')).length,
+    1,
+    `告警必须保留一条，实际：${JSON.stringify(out.warnings)}`,
+  );
+});
+
+test('F1-01 环境变量为空：正常回落到声明路径，且不告警', async () => {
+  const ctx = ctxFor(HOME);
+  await ctx.fs.writeFile('profiles/web/package.json', bytes(JSON.stringify({ dependencies: { 'dsh-env': '^1.0.0' } })));
+  await ctx.fs.writeFile(
+    'profiles/web/node_modules/dsh-env/package.json',
+    bytes(JSON.stringify({ name: 'dsh-env', dsh: { dataDirs: [{ path: '.env-plugin', role: 'config', env: ['ENV_PLUGIN_DIR'] }] } })),
+  );
+  await ctx.fs.writeFile('.env-plugin/state.json', bytes('{"a":1}'));
+
+  const adapter = new PluginDataAdapter('pluginData', { env: { ENV_PLUGIN_DIR: '   ' } });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files.map((f) => f.relativePath), ['.env-plugin/state.json']);
+  assert.equal(
+    out.warnings.filter((w) => w.includes('.env-plugin')).length,
+    0,
+    `值空等于「没设」，不该告警，实际：${JSON.stringify(out.warnings)}`,
+  );
+});
+
+test('F1-01 内置来源被环境变量覆盖：仍按既有语义跳过（不因本次收窄而放开）', async () => {
+  const ctx = ctxFor(HOME);
+  await seedHome(ctx);
+  const adapter = new PluginDataAdapter('pluginData', { env: { DSH_WE_DATA_DIR: 'D:/Elsewhere' } });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files.map((f) => f.relativePath).sort(), ['.mnemon/data/body.db', '.mnemon/runtime/MEMORY.md']);
+  assert.ok(out.warnings.some((w) => w.includes('.dsh-wallpaper-engine')), '覆盖必须点名该区域');
+});

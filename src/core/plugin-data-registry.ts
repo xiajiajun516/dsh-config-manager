@@ -569,11 +569,15 @@ export function isForbiddenAbsolutePath(abs: string, homeAbs?: string): boolean 
 /**
  * `resolve` 的结果落位（v2 §4.10 / §4.12 / §5.6 的实现口径）。
  *
- * 只做纯计算：**不读文件**，配置文件里的值由适配器读好后传进来。`disposition` 三种非
- * `resolved` 都表示「位置按声明的 `path` 走」，区别只在报告怎么写：
+ * 只做纯计算：**不读文件**，配置文件里的值由适配器读好后传进来。`fallback` 表示「值不成立，
+ * 位置按声明的 `path` 走」（正常回落）；`not-allowed` / `forbidden` **不是**回落：它们是「这个位置
+ * 不被授权」，适配器侧本轮必须**零收集**并保留告警（`F1-01`，见 `applyPosition`）：
  *  - `fallback`：值空/缺失/不是合法路径 —— 声明里的 `path` 本来就是默认，属正常回落；
  *  - `not-allowed`：解析到主目录之外，但该区域没写 `allowOutsideHome: true`；
  *  - `forbidden`：越界且命中了系统目录/主目录重叠的禁区（v2 §5.6）。
+ *
+ * 为什么两者必须分开：旧实现把 `not-allowed` 也当回落，于是用户看到一条「未授权」却照样把默认
+ * 位置的数据带进包 —— 到目标机上它会落到默认位置，恢复结果比「没恢复」更难解释。
  *
  * 主目录内的绝对路径会转成 home 相对（仍走 `osHome` 根）：同一台机器上同一个目录不该因为
  * 作者写的是绝对路径而多出一个身份，否则 unit id 会随机器变化。

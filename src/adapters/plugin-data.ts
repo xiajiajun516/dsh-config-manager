@@ -379,6 +379,10 @@ export class PluginDataAdapter extends FileCollectionAdapter {
           continue;
         }
         const pos = resolveAreaPosition(area, value, homeAbs);
+        // F1-01：`not-allowed` / `forbidden` 不是「值不成立」，是「这个位置不被授权」。
+        // 旧实现告警后仍按声明里的 `path` 收集 —— 用户看到一条「未授权」却照样带着数据进包，
+        // 而那块数据在目标机上会被写到默认位置（源机的另一个目录），恢复结果比不恢复更难解释。
+        // 本轮该区域**零 ref**，告警保留：用户必须知道「这里有块数据没带」。
         if (pos.disposition === 'not-allowed' || pos.disposition === 'forbidden') {
           const vars = {
             name: declaredPackageOf(source) ?? source.id,
@@ -391,6 +395,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
               : 'adapter.pluginDataResolveForbidden',
             vars,
           ));
+          // 未授权，已跳过（不是「已拒绝」：我们从没向用户要过这份授权）
+          continue;
         }
         areas.push(pos.root === area.root && pos.relPath === area.relPath
           ? area

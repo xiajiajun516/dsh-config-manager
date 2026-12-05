@@ -57,6 +57,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   Import also stops writing such private keys back to this machine: only certificate extensions used to be recognized, so SSH private-key names slipped through; both sides now share one criterion.
 - 备份报告现在会说清楚「有多少文件因归属收敛不再重复」：同一份数据既落在父目录又落在子目录时，它只该有一个副本。本版这个扣除开关默认关闭，包体积与上一版一致，先把解释交给你；打开后这些重复副本不再产生。
   The backup report now says how many files are no longer duplicated because each file belongs to exactly one area: when the same data sits in both a parent and a child directory, it deserves a single copy. The deduction switch stays off by default in this release, so bundle size is unchanged and the explanation arrives first; once enabled, those duplicate copies stop being produced.
+- 插件把数据放在主目录之外、又没在声明里打开开关时，那块数据不再被「按默认路径」悄悄打进包：本次跳过，并在报告里说明它未授权；从另一块盘收到的数据不会在恢复时被塞回默认目录。
+  When a plugin keeps data outside your home directory without opting in, that data is no longer quietly packed from its default path: it is skipped this time and the report says it is unauthorized, so data living on another drive can no longer be restored into the default directory instead.
 
 ### 🐛 修复 · Fixed
 
