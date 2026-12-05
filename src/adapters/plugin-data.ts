@@ -817,12 +817,20 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         warnings.push(engineMsg('adapter.pluginDataRequiredMissing', { name: area.label ?? rel }));
       }
     }
-    // 同一份文件只能进包一次：父子区域重叠、两个来源声明同一路径时，包内重名条目会让
-    // 读侧直接拒收（zip.ts 的 duplicateEntryName），备份通道会静默自毁 —— 这里先收口并留痕。
-    // 归属收敛（父子扣除）与同区域撞名合并成一条：对用户是同一件事「同一份文件只该有一个副本」。
-    const deduped = overlapSkipped + ownerConverged;
-    if (deduped > 0) {
-      warnings.push(engineMsg('adapter.pluginDataAreaOverlap', { count: String(deduped) }));
+    // 同一份文件只能进包一次：同一条区域里撞名时，包内重名条目会让读侧直接拒收
+    // （zip.ts 的 duplicateEntryName），备份通道会静默自毁 —— 这里先收口并留痕。
+    if (overlapSkipped > 0) {
+      warnings.push(engineMsg('adapter.pluginDataAreaOverlap', { count: String(overlapSkipped) }));
+    }
+    // 归属收敛（父子扣除）单独一条，且**按开关真值分流**：开关关着时文件确实还在重复收录，
+    // 复用「只保留了一份」那句就是假话（与 P0-5 旧文案同一类问题）。
+    if (ownerConverged > 0) {
+      warnings.push(engineMsg(
+        this.ownerDeduction
+          ? 'adapter.pluginDataOwnerConverged'
+          : 'adapter.pluginDataOwnerConvergeable',
+        { count: String(ownerConverged) },
+      ));
     }
     if (sensitiveSkipped > 0) {
       warnings.push(engineMsg('adapter.pluginDataSensitiveSkipped', {

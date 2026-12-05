@@ -777,3 +777,55 @@ test('F1-01 内置来源被环境变量覆盖：仍按既有语义跳过（不�
   assert.deepEqual(out.data.files.map((f) => f.relativePath).sort(), ['.mnemon/data/body.db', '.mnemon/runtime/MEMORY.md']);
   assert.ok(out.warnings.some((w) => w.includes('.dsh-wallpaper-engine')), '覆盖必须点名该区域');
 });
+
+/** 父区域 + 子区域同住一棵树：`hero.png` 归子区（assets），`settings.json` 归父区（config） */
+const overlapSources: PluginDataSource[] = [{
+  id: 'pkg-o',
+  packages: ['pkg-o'],
+  evidence: 'fixture',
+  areas: [
+    { root: 'osHome', relPath: '.pkg-o', role: 'config' },
+    { root: 'osHome', relPath: '.pkg-o/assets', role: 'assets' },
+  ],
+}];
+
+async function seedOverlap(ctx: ReturnType<typeof makeContext>): Promise<void> {
+  await ctx.fs.writeFile('.pkg-o/settings.json', bytes('{"a":1}'));
+  await ctx.fs.writeFile('.pkg-o/assets/hero.png', bytes('img'));
+}
+
+test('P0-2b 开关关：报告说「重叠 + 本版默认关闭」，不许谎称已经不再重复', async () => {
+  const ctx = ctxFor(HOME);
+  await seedOverlap(ctx);
+  const adapter = new PluginDataAdapter('pluginData', { sources: overlapSources, env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  // 旧行为保留：两个文件都收录
+  assert.deepEqual(
+    out.data.files.map((f) => f.relativePath).sort(),
+    ['.pkg-o/assets/hero.png', '.pkg-o/settings.json'],
+    '开关关着时包体积与上一版一致',
+  );
+  const line = out.warnings.find((w) => w.includes('个文件'));
+  assert.ok(line, `必须报出重叠数，实际：${JSON.stringify(out.warnings)}`);
+  assert.match(line, /默认关闭/, `开关关着时必须说明本版未生效，实际：${line}`);
+  assert.match(line, /开启/, `还要说明打开后才会生效，实际：${line}`);
+  assert.doesNotMatch(line, /因归属收敛不再重复/, `没生效就不得声称「不再重复」，实际：${line}`);
+});
+
+test('P0-2b 开关开：报告说「因归属收敛不再重复」，计数等于实际被扣的文件数', async () => {
+  const ctx = ctxFor(HOME);
+  await seedOverlap(ctx);
+  const adapter = new PluginDataAdapter('pluginData', { sources: overlapSources, env: {}, ownerDeduction: true });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  // 子区文件不再被父区重复收录
+  assert.deepEqual(
+    out.data.files.map((f) => f.relativePath),
+    ['.pkg-o/settings.json'],
+    '扣除生效后父区不再带走子区文件',
+  );
+  const line = out.warnings.find((w) => w.includes('归属收敛'));
+  assert.ok(line, `必须报出归属收敛数，实际：${JSON.stringify(out.warnings)}`);
+  assert.match(line, /因归属收敛不再重复/, `实际：${line}`);
+  assert.match(line, /^1 个文件/, `计数必须等于被扣的 1 个文件，实际：${line}`);
+  assert.doesNotMatch(line, /默认关闭/, `已生效就不得再说默认关闭，实际：${line}`);
+});
