@@ -17,7 +17,8 @@ import {
   cacheHolesOf, claimedDshHomeTopLevels, convergeOwners, dshHomePrefixInOsHome, dshHomeRelOfOsHomeRel,
   encodeRootRef, ownerCoverage,
   isDeductedRel, isExcludedByDeclaration, isExcludedRel, isForbiddenAbsolutePath, isUnderCacheHole,
-  isWithinAnyPrefix, normalizeHomeRel, ownerOfRef, parseDeclaredAreas,
+  isWithinAnyPrefix, MAX_DECLARED_AREAS_PER_PACKAGE, MAX_TOTAL_DECLARED_AREAS,
+  normalizeHomeRel, ownerOfRef, parseDeclaredAreas,
   parseDeclaredDataDirs, relInArea, resolveAreaPosition, resolveDeclaredOverlaps, reservedRootSources, sectionOfRole, splitRootRef,
 } from './plugin-data-registry.ts';
 import type { PluginDataArea, PluginDataSource } from './plugin-data-registry.ts';
@@ -966,5 +967,14 @@ test('P1-10 声明读法统一：无效枚举/类型错回落缺省并进 warnin
     [],
     '全部 12 个契约字段写法合法时零告警',
   );
+});
+
+test('P2-11/F4-16 区域规模上限：单包超 MAX_DECLARED_AREAS_PER_PACKAGE 截断并显式记 areasTruncated', () => {
+  assert.equal(MAX_DECLARED_AREAS_PER_PACKAGE, 100);
+  assert.equal(MAX_TOTAL_DECLARED_AREAS, 500);
+  const dirs = Array.from({ length: 120 }, (_, i) => ({ path: `.cap/area-${i}` }));
+  const parsed = parseDeclaredAreas('pkg-cap', { dsh: { dataDirs: dirs } });
+  assert.equal(parsed.areas.length, MAX_DECLARED_AREAS_PER_PACKAGE);
+  assert.equal(parsed.areasTruncated, 20, '超出的 20 个区域必须记入 areasTruncated');
 });
 

@@ -270,3 +270,26 @@ test('P2-1 机器码进报告：drop / unknownKey / resolve / shadow 均可按�
   assert.equal(shadowDiag?.detail?.['shadowedBySource'], 'builtin-mnemon');
   assert.equal(shadowDiag?.detail?.['shadowedByRoot'], 'osHome');
 });
+
+test('P2-11/F4-16 跨包区域总数上限：超过 MAX_TOTAL_DECLARED_AREAS 截断并出告警与机器码诊断', async () => {
+  const ctx = ctxFor('C:\\Users\\alice');
+  // 6 个包 × 95 个区域 = 570 个区域 ⇒ 超出全局 500 上限 70 个
+  const deps: Record<string, string> = {};
+  for (let p = 0; p < 6; p += 1) {
+    const pkg = `dsh-big-${p}`;
+    deps[pkg] = '1.0.0';
+    const dataDirs = Array.from({ length: 95 }, (_, i) => ({ path: `.${pkg}/a-${i}` }));
+    await ctx.fs.writeFile(
+      `profiles/web/node_modules/${pkg}/package.json`,
+      bytes(JSON.stringify({ name: pkg, dsh: { dataDirs } })),
+    );
+  }
+  await ctx.fs.writeFile('profiles/web/package.json', bytes(JSON.stringify({ dependencies: deps })));
+
+  const adapter = new PluginDataAdapter('pluginData', { sources: [], env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.ok(out.warnings.some((w) => w.includes('超过性能上限') && w.includes('70')), '应报告截断总数：' + JSON.stringify(out.warnings));
+  const diag = (out.diagnostics ?? []).find((d) => d.code === 'declaration.area-cap-exceeded');
+  assert.equal(diag?.detail?.['truncated'], 70);
+  assert.equal(diag?.detail?.['totalCap'], 500);
+});

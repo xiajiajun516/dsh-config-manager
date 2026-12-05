@@ -66,7 +66,12 @@ import type {
   PluginDataArea, PluginDataDroppedArea, PluginDataRoot, PluginDataSource, PluginDataSection, IdentityRecord,
   IdentityTable, OwnerConvergenceDrop,
 } from '../core/plugin-data-registry.ts';
-import { MAX_RESOLVE_CONFIG_BYTES, resolveAreaPosition } from '../core/plugin-data-registry.ts';
+import {
+  MAX_DECLARED_AREAS_PER_PACKAGE,
+  MAX_RESOLVE_CONFIG_BYTES,
+  MAX_TOTAL_DECLARED_AREAS,
+  resolveAreaPosition,
+} from '../core/plugin-data-registry.ts';
 import { parseJsonSafe } from '../utils/json.ts';
 import { osHomeDirOf } from '../core/backup.ts';
 import { FileCollectionAdapter } from './file-collection.ts';
@@ -708,7 +713,9 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     ) {
       return this.declaredMemo.sources;
     }
-    const { sources: scanned, dropped, warnings: patterns, warningsOverflow: scanWarningsOverflow } = await scanDeclaredDataSources(ctx);
+    const {
+      sources: scanned, dropped, warnings: patterns, warningsOverflow: scanWarningsOverflow, areasTruncated,
+    } = await scanDeclaredDataSources(ctx);
     const declDiagnostics: ReportDiagnostic[] = [];
     // 非法 include/exclude/env/枚举/未知键逐条点名（审计 B-1 + P1-10）：区域照常收集，但那条规则或字段不会生效
     this.patternWarnings = patterns.slice(0, MAX_DECLARATION_WARNINGS).map((w) => {
@@ -764,6 +771,23 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       });
       return msg;
     });
+    if (areasTruncated > 0) {
+      const capMsg = engineMsg('adapter.pluginDataAreaCapExceeded', {
+        perPkg: String(MAX_DECLARED_AREAS_PER_PACKAGE),
+        totalCap: String(MAX_TOTAL_DECLARED_AREAS),
+        truncated: String(areasTruncated),
+      });
+      this.declarationWarnings.push(capMsg);
+      declDiagnostics.push({
+        code: 'declaration.area-cap-exceeded',
+        detail: {
+          truncated: areasTruncated,
+          perPkgCap: MAX_DECLARED_AREAS_PER_PACKAGE,
+          totalCap: MAX_TOTAL_DECLARED_AREAS,
+        },
+        message: capMsg,
+      });
+    }
     this.declarationDiagnostics = declDiagnostics;
     this.declarationWarningsOverflow =
       scanWarningsOverflow

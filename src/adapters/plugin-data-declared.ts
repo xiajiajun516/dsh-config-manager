@@ -14,7 +14,7 @@
  *    就影响内置来源或整次导出；
  *  - 本函数**不缓存**（缓存策略由调用方决定：pluginData 有实例级 TTL 缓存，plugins 有模块级缓存）。
  */
-import { parseDeclaredAreas } from '../core/plugin-data-registry.ts';
+import { MAX_TOTAL_DECLARED_AREAS, parseDeclaredAreas } from '../core/plugin-data-registry.ts';
 import type {
   PluginDataDeclaredWarning, PluginDataDroppedArea, PluginDataSource,
 } from '../core/plugin-data-registry.ts';
@@ -78,6 +78,8 @@ export interface DeclaredScanResult {
   readonly warnings: DeclaredPatternWarning[];
   /** 解析阶段超过上限被截断的告警条数（绝不静默截断） */
   readonly warningsOverflow: number;
+  /** P2-11：因单包/全局区域上限而被截断的声明区域数 */
+  readonly areasTruncated: number;
 }
 
 /**
@@ -95,13 +97,28 @@ export async function scanDeclaredDataSources(
   const dropped: DeclaredDrop[] = [];
   const warnings: DeclaredPatternWarning[] = [];
   let warningsOverflow = 0;
+  let areasTruncated = 0;
+  let totalAreasKept = 0;
   const deps = await readProfileDependencies(ctx, maxPackages);
   for (const name of deps) {
     try {
       const raw = await ctx.fs.readFile(base + '/node_modules/' + name + '/package.json');
       const manifest: unknown = JSON.parse(new TextDecoder().decode(raw));
       const parsed = parseDeclaredAreas(name, manifest);
-      if (parsed.source !== null) sources.push(parsed.source);
+      areasTruncated += parsed.areasTruncated;
+      if (parsed.source !== null) {
+        const room = MAX_TOTAL_DECLARED_AREAS - totalAreasKept;
+        if (room <= 0) {
+          areasTruncated += parsed.source.areas.length;
+        } else if (parsed.source.areas.length > room) {
+          areasTruncated += parsed.source.areas.length - room;
+          sources.push({ ...parsed.source, areas: parsed.source.areas.slice(0, room) });
+          totalAreasKept += room;
+        } else {
+          sources.push(parsed.source);
+          totalAreasKept += parsed.source.areas.length;
+        }
+      }
       for (const d of parsed.dropped) dropped.push({ packageName: name, path: d.path, reason: d.reason });
       for (const w of parsed.warnings) warnings.push({ packageName: name, ...w });
       warningsOverflow += parsed.warningsOverflow;
@@ -109,5 +126,5 @@ export async function scanDeclaredDataSources(
       // 未安装 / 无 manifest → 无声明，跳过
     }
   }
-  return { sources, dropped, warnings, warningsOverflow };
+  return { sources, dropped, warnings, warningsOverflow, areasTruncated };
 }

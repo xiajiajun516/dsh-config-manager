@@ -1384,6 +1384,20 @@ export function claimedDshHomeTopLevels(
 /** 预留根清单的读取上限（超过即停并报码：目录可能被其它进程灌满，遍历成本不受控） */
 export const RESERVED_ROOT_MAX_ENTRIES = 1000;
 
+/**
+ * 声明区域规模软上限（P2-11 / F4-16，由 `node scripts/bench-area-scale.mjs` 实测定值）：
+ * 压测 parseDeclaredAreas + convergeOwners + parentDeductions + areasForSection：
+ *   10 areas   → P50 0.08ms / P99 0.67ms
+ *   50 areas   → P50 0.35ms / P99 0.93ms
+ *   100 areas  → P50 0.65ms / P99 0.81ms
+ *   200 areas  → P50 2.23ms / P99 2.33ms
+ *   500 areas  → P50 17.83ms / P99 23.42ms
+ *   1000 areas → P50 65.72ms / P99 68.89ms（越过 50ms 交互预算拐点）
+ * 据此把单包上限设 100（P99 < 1ms）、跨包总上限设 500（P99 < 25ms），超限截断并告警。
+ */
+export const MAX_DECLARED_AREAS_PER_PACKAGE = 100;
+export const MAX_TOTAL_DECLARED_AREAS = 500;
+
 export function reservedRootSources(packageNames: readonly string[]): PluginDataSource[] {
   const out: PluginDataSource[] = [];
   const seen = new Set<string>();
@@ -1478,6 +1492,8 @@ export interface ParsedDeclaredAreas {
   readonly warnings: readonly PluginDataDeclaredWarning[];
   /** 因超过单项上限而被截断未展开的告警条数（绝不静默截断） */
   readonly warningsOverflow: number;
+  /** P2-11：超过 MAX_DECLARED_AREAS_PER_PACKAGE 被截断的条目数（绝不静默丢弃） */
+  readonly areasTruncated: number;
 }
 
 /** 把声明里的 path 原值变成可读的报告文本（不回读、不修正；toString 抛错时退回空串） */
@@ -1614,12 +1630,14 @@ export function isWithinAnyPrefix(rel: string, prefixes: readonly string[]): boo
  * path 以 dshHome 保留前缀 `@$` 开头的区域整条丢弃（reason: 'reserved-prefix'），不剥前缀猜根。
  */
 export function parseDeclaredAreas(packageName: string, manifest: unknown): ParsedDeclaredAreas {
-  const empty: ParsedDeclaredAreas = { source: null, areas: [], dropped: [], warnings: [], warningsOverflow: 0 };
+  const empty: ParsedDeclaredAreas = { source: null, areas: [], dropped: [], warnings: [], warningsOverflow: 0, areasTruncated: 0 };
   if (manifest === null || typeof manifest !== 'object') return empty;
   const dsh = (manifest as { dsh?: unknown }).dsh;
   if (dsh === null || typeof dsh !== 'object') return empty;
   const raw = (dsh as { dataDirs?: unknown }).dataDirs;
   if (!Array.isArray(raw) || raw.length === 0) return empty;
+  const areasTruncated = Math.max(0, raw.length - MAX_DECLARED_AREAS_PER_PACKAGE);
+  const capped = areasTruncated > 0 ? raw.slice(0, MAX_DECLARED_AREAS_PER_PACKAGE) : raw;
 
   /** 第一遍的结果：形状已校验，但 `path` 还没按父解析 */
   interface Draft {
@@ -1644,8 +1662,8 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
   /** 手写 id → drafts 下标。派生身份含 `/`，不进这张表 —— 它不能被 `parent` 引用。 */
   const byId = new Map<string, number>();
 
-  for (let index = 0; index < raw.length; index += 1) {
-    const item = raw[index];
+  for (let index = 0; index < capped.length; index += 1) {
+    const item = capped[index];
     if (item === null || typeof item !== 'object') {
       dropped.push({ path: `(dataDirs[${index}])`, reason: 'not-an-object' });
       continue;
@@ -1838,7 +1856,7 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
   const source: PluginDataSource | null = areas.length === 0
     ? null
     : { id: 'declared:' + packageName, packages: [packageName], evidence: 'documented', areas };
-  return { source, areas, dropped, warnings: warningSink.list, warningsOverflow: warningSink.overflow };
+  return { source, areas, dropped, warnings: warningSink.list, warningsOverflow: warningSink.overflow, areasTruncated };
 }
 
 /**
