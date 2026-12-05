@@ -208,7 +208,7 @@ export function sanitizeTmpBase(base: string): string {
  *  `isRetryableLockCode` 不含本码 ⇒ `undefined`/本码都直接不命中、原样上抛；
  *  `core/analyzer.ts:1368-1386` 与 `core/restore.ts:1025-1030` 都只消费 `err.message`。
  */
-const SYMLINK_REJECTED_CODE = 'SYMLINK_REJECTED';
+export const SYMLINK_REJECTED_CODE = 'SYMLINK_REJECTED';
 
 /** 解析最终写入目标：symlink 'follow' → realpath；'reject' → 拒绝 */
 async function resolveTarget(i: AtomicIo, target: string, symlink: SymlinkPolicy): Promise<string> {

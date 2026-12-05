@@ -129,7 +129,7 @@ import { projectKeyOf, sessionIdKey } from './core/session-select.ts'
 import { PROJECT_KEY_RE, readLogCwdFromBytes, rewriteSessionLogDir } from './utils/session-log.ts'
 import { probeSessionFormats, resolveSessionFormatVersion } from './utils/session-format.ts'
 import { describePatchYamlError, dumpPatchDocument, loadPatchDocument } from './utils/patch-yaml.ts'
-import { atomicCopyFile, atomicWriteFile, writeHostFile } from './utils/atomic-write.ts'
+import { atomicCopyFile, atomicWriteFile, SYMLINK_REJECTED_CODE, writeHostFile } from './utils/atomic-write.ts'
 import { removeTree } from './utils/remove-tree.ts'
 import { isENOENT } from './utils/guards.ts'
 import { EnvironmentLockManager, runWithMutationLock, type MutationLockContext, type MutationLockPort } from './utils/env-lock.ts'
@@ -1448,7 +1448,23 @@ export class DshPatchFileFacade implements PatchFileFacade {
         throw new Error(this.msg('host.patchRefuseUnknownId', { file, ids: orphans.join(', ') }))
       }
     }
-    await atomicWriteFile(p, text)
+    // INV-FS-008：写这一层之前必须挡「目标此刻已是符号链接」。
+    //   · 「路径不可构造」那半由 `patchPath` 的白名单 + `isSameOrChild` 保证（纯字符串，别削）；
+    //   · 「目标本身是 symlink」这半由这里的 `reject` 保证 —— 缺省 `follow` 会跟穿链接把 home 外的
+    //     文件整份改写，而链接结构不变、调用方还拿到「成功」；
+    //   · 「中间目录是 junction」那半**不在本层**：那要父级 realpath 投影（1b 主修 / D14 门面扩展的射程）。
+    // 拒绝文案必须翻成人话：`reject` 抛的是实现语汇（「原子写：目标为符号链接且策略为 reject…」），
+    // 用户要判断的是「该改盘还是该改包」——这里明确说清「本机这个配置文件是个符号链接，没动它」。
+    try {
+      await atomicWriteFile(p, text, { symlink: 'reject' })
+    } catch (err) {
+      // 只认 W2 给 `reject` 挂的码（`utils/atomic-write.ts` 导出的 `SYMLINK_REJECTED_CODE`）。
+      // 引用常量而非字面量：仓里不留第二份码，改码时不会漏改。
+      if ((err as { code?: string }).code === SYMLINK_REJECTED_CODE) {
+        throw new Error(this.msg('host.patchSymlinkRefused', { file }), { cause: err })
+      }
+      throw err
+    }
     // 盘面变了：销毁链缓存，否则同一批次里「刚写下的行」对后续判定不可见
     this.chainCache.invalidate()
     return { downgraded }

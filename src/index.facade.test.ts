@@ -10,7 +10,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -987,6 +987,45 @@ test('#75 覆盖护栏：原文件解析不了时拒绝改写（不得把读不�
     assert.equal(readFileSync(join(home, USER_PATCH_FILE), 'utf8'), broken, '文件必须逐字节保持原样')
   } finally {
     cleanup()
+  }
+})
+
+/**
+ * INV-FS-008 · patch 写链的「目标此刻已是符号链接」。
+ *
+ * 形态与恢复侧 B-3 相同，但走的是**导入**这条链：`patchPath` 只做纯字符串检查（层白名单 +
+ * `isSameOrChild`），`atomicWriteFile` 缺省 `follow` ⇒ 跟穿链接整份改写 home 外的文件，
+ * 而链接结构不变、返回成功。victim 内容必须是**合法 patch YAML**，否则基线会先在
+ * 「解析失败拒绝覆盖」上抛错，本用例就成了假绿（走的不是写盘那条路）。
+ */
+test('INV-FS-008 patch 写链：层文件是符号链接时必须拒写，home 外目标字节不变', async (t) => {
+  const { home, cleanup } = patchHome()
+  const outside = mkdtempSync(join(tmpdir(), 'dsh-cm-patch-outside-'))
+  try {
+    const victim = join(outside, 'victim.patch.yml')
+    const VICTIM = '- id: victim-row\n  name: "@x/victim"\n'
+    writeFileSync(victim, VICTIM, 'utf8')
+    try {
+      symlinkSync(victim, join(home, USER_PATCH_FILE), 'file')
+    } catch (err) {
+      t.skip('本机无法创建文件 symlink（Windows 需开发者模式/管理员），跳过 patch 写链链接用例: ' + String(err))
+      return
+    }
+    const facade = new DshPatchFileFacade(home, 'web', zhMsg)
+
+    const failure = await facade
+      .applyPatchChanges(USER_PATCH_FILE, [{ lineId: 'added', raw: { id: 'added', disabled: false }, action: 'insert' }])
+      .then(() => null, (err: unknown) => err as Error)
+
+    console.log('[OBSERVE] patch-symlink failure=' + (failure === null ? 'null(成功)' : JSON.stringify(failure.message))
+      + ' victim=' + JSON.stringify(readFileSync(victim, 'utf8').slice(0, 40)))
+    assert.ok(failure !== null, '目标层是符号链接 ⇒ 必须拒绝写入，而不是跟穿链接返回成功')
+    assert.equal(readFileSync(victim, 'utf8'), VICTIM, '链接指向的 home 外文件字节必须一个都不变')
+    assert.ok(lstatSync(join(home, USER_PATCH_FILE)).isSymbolicLink(), '链接结构仍在（不得被删/替换成普通文件）')
+    assert.equal(existsSync(join(home, USER_PATCH_FILE + '.tmp')), false, '拒绝时不得留下半截临时文件')
+  } finally {
+    cleanup()
+    rmSync(outside, { recursive: true, force: true })
   }
 })
 
