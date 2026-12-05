@@ -187,6 +187,41 @@
 
 **落盘**：`46e98f51`（W3）+ `6dd96a3e`（W5 与上述模块）。提交信息里写明「作者未自报，用户裁定接受」。自跑验证：typecheck 0、`check:all` 0、两个新测试 7/7、恢复侧 23/23、波 1 两组 31/31。
 
+## 13. Phase 2 的产品裁定与终态×保护语义表（用户 2026-12-05 定）
+
+| Q | 用户裁定 | 落法 |
+|---|---|---|
+| **Q12** | **A：用户处理完立刻释放**那份被 `NEEDS_ATTENTION` 钉住的快照 | 不新增时效机制。解决路径走既有合法迁移 `NEEDS_ATTENTION → RECOVERING → RECOVERED`（`journal.ts:77`）；一旦落到 `RECOVERED`，该终态不 pin ⇒ **引用自然释放** |
+| **Q13** | **算：`RECOVERED` 算「已消费」，不保护快照** | 把 `RECOVERED` 加进 `scanSnapshotReferences` 的豁免集 |
+
+### 13.1 一条重要结论：Q12 与 Q13 落在**同一处改动**
+
+因为「释放」= 「迁移到 `RECOVERED`」，而 `RECOVERED` 本身按 Q13 不再 pin —— **两条裁定合并成一处豁免集变更**，不需要第二套机制、不需要定时器、不需要新状态。
+
+### 13.2 终态 × 快照保护语义表（唯一依据，代码与测试都照它）
+
+| 终态 | 是否 pin 快照 | 依据 |
+|---|---|---|
+| `COMMITTED` | **否**（已消费） | 现状 `journal.ts:604` |
+| `ROLLED_BACK` 且 `rollback.full === true` | **否**（已回到导入前） | 现状 `:605` |
+| `ROLLED_BACK` 但非完整回滚 | **是** | 现状（`:606` 兜底） |
+| `NEEDS_ATTENTION` | **是**（待人工处理，快照是唯一反悔底本） | 新，配 Q12 的出口 |
+| `RECOVERED` | **否**（已消费，Q13） | **新**（RV-02 的缺口） |
+| 非终态（`CREATED`/`APPLYING`/`RECOVERING` 等） | **是** | 现状 |
+
+**判据**：这张表是唯一来源。`scanSnapshotReferences` 的跳过条件必须写成**显式终态集合**，不得再用「凡不等于 COMMITTED/部分回滚就 pin」的排除式写法——那种写法正是 RV-02 漏掉 `RECOVERED` 的原因。
+
+## 14. Phase 2 派工（两人，文件面不重叠）
+
+| 代号 | 名字 | 职责 | 写集 |
+|---|---|---|---|
+| **P2-A** | `失败记账` | 尾操作：有失败项时**不写 `COMMITTED`**，改 `NEEDS_ATTENTION`；history 记 `failed` | `src/core/phase3-host.ts`、`src/routes/snapshots.ts`、`src/core/restore-failure-state.test.ts`、`src/core/restore-wal.test.ts` |
+| **P2-B** | `终态豁免` | `scanSnapshotReferences` 改显式终态集（含 `RECOVERED`）；写 §13.2 的表驱动测试 | `src/core/journal.ts`、`src/core/journal.test.ts` |
+
+**依赖**：无硬依赖，可并行——A 只产出 `NEEDS_ATTENTION` 这个状态（迁移表早有），B 只改终态豁免集。
+**只读共域**：`src/core/recovery-orchestrator.ts`（面板是否还显示已解决的 incident）由 B 顺带核，需要改再报我，不在写集内。
+**判据红**：A 的用例在基线上必须得到 `state='COMMITTED'`（错），改后 `state='NEEDS_ATTENTION'`；B 的用例在基线上必须得到「`RECOVERED` 仍 pin」（错），改后「不 pin」。
+
 ### E8 · 2026-12-05 16:19 · 波 2 收口：W4 接线 + 补测落盘
 
 **背景**：E7 用户裁定接受 W3/W5 后，工作树出现 4 个 adapter 未提交改动（`extras.ts` / `mcp.ts` / `plugin-files.ts` / `plugins.ts`，mtime 16:03），内容 = 7 处写点全部替换为 `writeImportFile`。作者不明（同 E7 情形），按 E7 同一口径处理：不追查、接受实现、**先补测试再提交**。
