@@ -109,6 +109,8 @@ import { isRollbackEnabled, onRollbackEnabledChange, setRollbackEnabled } from '
 import { agentSessionFactsOf, registerRollbackCommand, type CommandServiceLike, type RollbackCommandHost } from './core/command-rollback.ts'
 import { cleanupAbortedInstall, hasDshBundlePatch, installAnchorFromProfileContext, installErrorFor, uninstallViaCli, readInstalledVersion, reconcileBundlesAfterInstall, listInstalledPlugins, profileNameFromProfileContext, resolveProcessProfileName, resolveProfileDir, readProfileManifest, runDshPlugin, validateProfileName } from './core/plugin-cli.ts'
 import { ImportUserSkippedError, type ConfigAdapter, type CredentialsFacade, type DataDirHint, type ExportUnit, type FileSystemFacade, type HostContext, type ImportDecisions, type ImportPlan, type NamedNamespaceInfo, type NamespaceInfo, type PatchFileFacade, type PluginInfo, type PluginsFacade, type Portability, type SecretScanner, type SessionFormatDisposition, type SessionMoveResult, type SessionParentRelation, type SessionRewriteResult, type SessionStoreFacade, type SettingsFacade, type SkillDefinitionView, type SkillStoreFacade, type SkillSummaryView, type WorkspaceFacade } from './core/types.ts'
+import { mergeIdentityMigrationPreviews, previewSectionIdentityMigration, type IdentityMigrationPreview } from './core/selection-model.ts'
+import type { IdentityTable } from './core/plugin-data-registry.ts'
 import { PLUGIN_NPM_PACKAGE } from './core/update-check.ts'
 import { planSelfUpdate, runSelfUpdate, type SelfUpdateOutcome } from './core/self-update.ts'
 import { createAdapters } from './adapters/index.ts'
@@ -2978,6 +2980,9 @@ function makeRoutes(deps: RoutesDeps): {
         const only = Array.isArray(body?.['only'])
           ? body['only'].filter((x): x is SectionId => typeof x === 'string' && (SECTION_IDS as readonly string[]).includes(x))
           : undefined
+        const persistedSelections = Array.isArray(body?.['persistedSelections'])
+          ? body['persistedSelections'].filter((x): x is string => typeof x === 'string' && x !== '')
+          : undefined
         const releasePreview = beginExportRead(res, msg)
         if (releasePreview === null) return
         try {
@@ -2987,6 +2992,7 @@ function makeRoutes(deps: RoutesDeps): {
           const preview: {
             section: SectionId; count: number; sizeBytes: number; items: ExportUnit[]; hints?: DataDirHint[]
           }[] = []
+          const migrationPreviews: IdentityMigrationPreview[] = []
           let totalSize = 0
           let sectionsFailed = 0
           // 失败分区的**精确 id 列表**（t7）：sectionsFailed 只是计数，客户端无法据此标注是哪几个
@@ -3034,6 +3040,20 @@ function makeRoutes(deps: RoutesDeps): {
               if (adapter.id === 'sessions' && items.length > 0) sessionActivityTimes = await previewActivityTimes(host, adapter, section, summary?.statTimes)
               preview.push({ section: adapter.id, count, sizeBytes: size, items, hints: section.hints })
               totalSize += size
+              // P1-1b 宿主接线：仅在适配器明确开启 stableIdentity 且客户端传来旧选择键时计算迁移预览
+              if (persistedSelections !== undefined && persistedSelections.length > 0) {
+                const idCapable = adapter as {
+                  isStableIdentityEnabled?: () => boolean
+                  identityTableOf?: (s: typeof section) => IdentityTable | undefined
+                }
+                if (idCapable.isStableIdentityEnabled?.() === true) {
+                  const table = idCapable.identityTableOf?.(section)
+                  if (table !== undefined) {
+                    const one = previewSectionIdentityMigration(table, persistedSelections, adapter.id)
+                    if (one !== undefined) migrationPreviews.push(one)
+                  }
+                }
+              }
             } catch {
               sectionsFailed += 1
               failedSections.push(adapter.id)
@@ -3073,6 +3093,7 @@ function makeRoutes(deps: RoutesDeps): {
               }
             }
           }
+          const identityMigration = mergeIdentityMigrationPreviews(migrationPreviews)
           writeJson(res, 200, {
             ok: true,
             sections: preview,
@@ -3081,6 +3102,7 @@ function makeRoutes(deps: RoutesDeps): {
             sectionsFailed,
             // 新增可选字段（向后兼容：旧客户端忽略未知字段；旧宿主不回该字段时客户端回退到推断）
             failedSections,
+            ...(identityMigration !== undefined ? { identityMigration } : {}),
           })
         } catch (error) {
           writeJson(res, 500, { error: error instanceof Error ? error.message : String(error) })

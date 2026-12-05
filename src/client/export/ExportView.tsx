@@ -142,6 +142,9 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
    */
   const [pendingConfirm, setPendingConfirm] = useState<{ next: Selection; prompt: ExtrasConfirmPrompt } | null>(null)
 
+  /** P1-1b：由 /export-preview 响应带回的勾选迁移预览（stableIdentity 未开或无事实时保持 undefined） */
+  const [previewMigration, setPreviewMigration] = useState<IdentityMigrationPreview | undefined>(undefined)
+
   /** 拉取指定分区的条目清单（已取过的不重复请求）。 */
   const fetchInventory = async (sections: SectionId[]): Promise<void> => {
     const todo = sections.filter((s) => inv[s] === undefined && !invInFlight.current.has(s))
@@ -149,7 +152,9 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
     for (const s of todo) invInFlight.current.add(s)
     setInvPending((prev) => [...prev, ...todo.filter((s) => !prev.includes(s))])
     try {
-      const result = await api.exportPreview(todo)
+      const persisted = runStore.getSnapshot().export.excludedUnits
+      const result = await api.exportPreview(todo, persisted.length > 0 ? persisted : undefined)
+      if (result.identityMigration !== undefined) setPreviewMigration(result.identityMigration)
       setInv((prev) => {
         const next = { ...prev }
         for (const s of result.sections) next[s.section] = s
@@ -448,8 +453,8 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
       <div className={css.noticeSlot}>{notice}</div>
       {/* P1-1b：勾选迁移预览。放在执行之前 —— 用户要在这里决定「继续导出」还是先处理无法映射的勾选。
           uiT 缺省或没有迁移事实时组件自己返回 null（不占位、不改版式）。 */}
-      {uiT !== undefined && identityMigration !== undefined && (
-        <IdentityMigrationHint preview={identityMigration} t={uiT} />
+      {uiT !== undefined && (identityMigration ?? previewMigration) !== undefined && (
+        <IdentityMigrationHint preview={identityMigration ?? previewMigration} t={uiT} />
       )}
 
       {/* 3. 安全选项：两个 Checkbox 各自的 label 已说明「做什么」，

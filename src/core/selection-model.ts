@@ -80,3 +80,40 @@ export function previewIdentityMigration(
     unmappedSelections: remap.unmapped.length,
   };
 }
+
+/**
+ * P1-1b：只对**属于本分区**的持久化选择键做迁移预览。
+ *
+ * 必须先按 `section + ':'` 过滤：一个请求可能同时带回 `pluginData:*` 与 `pluginAssets:*`
+ * 或 `skills:*` 的选择串，不过滤会把别的分区的键算成当前分区的 `unmappedSelections`。
+ * 本分区没有任何持久化选择键时返回 `undefined`（无迁移事实 → 界面零渲染）。
+ */
+export function previewSectionIdentityMigration(
+  table: IdentityTable,
+  persistedSelections: readonly string[],
+  section: string,
+): IdentityMigrationPreview | undefined {
+  const prefix = section + ':';
+  const scoped = persistedSelections.filter((id) => typeof id === 'string' && id.startsWith(prefix));
+  if (scoped.length === 0) return undefined;
+  return previewIdentityMigration(table, scoped, section);
+}
+
+/**
+ * P1-1b：把多分区的迁移预览汇总为一条供 UI 展示的预览（全 0 或空清单返回 `undefined`）。
+ */
+export function mergeIdentityMigrationPreviews(
+  previews: readonly IdentityMigrationPreview[],
+): IdentityMigrationPreview | undefined {
+  if (previews.length === 0) return undefined;
+  let reidentified = 0;
+  let mappedSelections = 0;
+  let unmappedSelections = 0;
+  for (const p of previews) {
+    reidentified += p.reidentified;
+    mappedSelections += p.mappedSelections;
+    unmappedSelections += p.unmappedSelections;
+  }
+  if (reidentified === 0 && mappedSelections === 0 && unmappedSelections === 0) return undefined;
+  return { reidentified, mappedSelections, unmappedSelections };
+}

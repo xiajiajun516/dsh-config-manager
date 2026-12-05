@@ -14,7 +14,9 @@ import {
   buildIdentityTable, derivedAreaId, identityOf, packageNamespaceOf,
 } from './plugin-data-registry.ts';
 import type { PluginDataArea, PluginDataSource } from './plugin-data-registry.ts';
-import { previewIdentityMigration, remapSelection } from './selection-model.ts';
+import {
+  mergeIdentityMigrationPreviews, previewIdentityMigration, previewSectionIdentityMigration, remapSelection,
+} from './selection-model.ts';
 
 function sourceOf(id: string, areas: PluginDataArea[], packages: string[] = [id]): PluginDataSource {
   return { id, packages, evidence: 'fixture', areas };
@@ -119,4 +121,36 @@ test('V3-A-01 撞名消歧：同一包两个区域派生出同一个末段时，
   const keys = table.records.map((r) => r.identity.key);
   assert.deepEqual(keys, ['id:dsh-p/data', 'id:dsh-p/p-y-data'], '确定性：不随机挑一个');
   assert.equal(table.collisions.length, 1);
+});
+
+test('P1-1b previewSectionIdentityMigration 按分区过滤（跨分区键不误算为 unmapped），merge 汇总多分区', () => {
+  const table = buildIdentityTable([{
+    id: 'declared:dsh-p', packages: ['dsh-p'], evidence: 'fixture',
+    areas: [{ root: 'osHome', relPath: '.p/data', role: 'config' }],
+  }]);
+  // 只有其它分区的键 → 返回 undefined（不伪造迁移事实）
+  assert.equal(
+    previewSectionIdentityMigration(table, ['pluginAssets:.p/uploads', 'skills:a'], 'pluginData'),
+    undefined,
+  );
+  // 混合键只计 pluginData 自己的
+  const one = previewSectionIdentityMigration(
+    table,
+    ['pluginData:.p/data', 'pluginAssets:.p/uploads', 'skills:a'],
+    'pluginData',
+  );
+  assert.deepEqual(one, { reidentified: 1, mappedSelections: 1, unmappedSelections: 0 });
+
+  assert.equal(mergeIdentityMigrationPreviews([]), undefined);
+  assert.equal(
+    mergeIdentityMigrationPreviews([{ reidentified: 0, mappedSelections: 0, unmappedSelections: 0 }]),
+    undefined,
+  );
+  assert.deepEqual(
+    mergeIdentityMigrationPreviews([
+      { reidentified: 1, mappedSelections: 2, unmappedSelections: 0 },
+      { reidentified: 2, mappedSelections: 1, unmappedSelections: 1 },
+    ]),
+    { reidentified: 3, mappedSelections: 3, unmappedSelections: 1 },
+  );
 });

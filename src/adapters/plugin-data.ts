@@ -1180,6 +1180,17 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     return this.areasOf.get(section) ?? [];
   }
 
+  /** `P1-1b`：本适配器是否开启了身份稳定（缺省 false；未开启前宿主不下发迁移预览）。 */
+  isStableIdentityEnabled(): boolean {
+    return this.stableIdentity;
+  }
+
+  /** `P1-1b`：返回某次 preview/export 产物对应的本轮身份表（零额外 I/O，复用本轮作用域缓存）。 */
+  identityTableOf(section: ExportSection): IdentityTable | undefined {
+    const entries = this.unitsOf.get(section);
+    return entries === undefined ? undefined : this.identityTableFor(entries);
+  }
+
 
   /**
    * 读一个成员文件：**按根换门面**（基类的其余逻辑 —— 体积、哈希、字节闸门 —— 一字不动）。

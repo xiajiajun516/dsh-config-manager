@@ -19,7 +19,7 @@ import { makeContext, makeImportContext, sha256Hex } from './test-helpers.ts';
 import type { FileSystemFacade } from '../core/types.ts';
 import { claimedDshHomeTopLevels } from '../core/plugin-data-registry.ts';
 import { buildIdentityTable } from '../core/plugin-data-registry.ts';
-import { remapSelection } from '../core/selection-model.ts';
+import { previewSectionIdentityMigration, remapSelection } from '../core/selection-model.ts';
 import { buildImportGaps } from '../core/import-gaps.ts';
 import type { PluginDataSource } from '../core/plugin-data-registry.ts';
 import type { FilesSection } from '../schema/types.ts';
@@ -1062,4 +1062,24 @@ test('P1-12b ③：被丢弃的子规则产出一条 droppedRule（带字段名�
   assert.equal(hint.field, 'exclude', 'field 必须是用户能照抄进 package.json 的键名');
   assert.equal(hint.value, 'cache/');
   assert.equal(hint.plugin, 'dsh-hint-rule');
+});
+
+test('P1-1b 宿主接线契约：默认关闭（isStableIdentityEnabled=false）；开启时 preview 产出可用身份表算迁移预览', async () => {
+  const ctx = ctxFor(HOME);
+  const sources: PluginDataSource[] = [{
+    id: 'declared:dsh-wire', packages: ['dsh-wire'], evidence: 'fixture',
+    areas: [{ root: 'osHome', relPath: '.wire/data', role: 'config' }],
+  }];
+  await ctx.fs.writeFile('.wire/data/a.json', bytes('{}'));
+
+  const offAdapter = new PluginDataAdapter('pluginData', { sources, env: {} });
+  assert.equal(offAdapter.isStableIdentityEnabled(), false, 'stableIdentity 缺省必须为关');
+
+  const onAdapter = new PluginDataAdapter('pluginData', { sources, env: {}, stableIdentity: true });
+  assert.equal(onAdapter.isStableIdentityEnabled(), true);
+  const preview = await onAdapter.preview(ctx, { includeSecrets: false });
+  const table = onAdapter.identityTableOf(preview.section);
+  assert.ok(table !== undefined, 'preview 后必须能拿到本轮身份表');
+  const mig = previewSectionIdentityMigration(table, ['pluginData:.wire/data', 'pluginData:.gone/old'], 'pluginData');
+  assert.deepEqual(mig, { reidentified: 1, mappedSelections: 1, unmappedSelections: 1 });
 });

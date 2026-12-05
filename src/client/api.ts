@@ -28,7 +28,8 @@
 
 import type { ImportAnalysisPortResult } from '../core/executable-entries.ts';
 import type { ImportAnalysis, ImportDecisions, ImportPlan, ImportResult } from '../core/types.ts';
-import type { ExportOptions, ExportReport, ExportUnit } from '../core/types.ts';
+import type { DataDirHint, ExportOptions, ExportReport, ExportUnit } from '../core/types.ts';
+import type { IdentityMigrationPreview } from '../core/selection-model.ts';
 import type { RestorePlan, RestoreReport, SnapshotMeta } from '../core/restore.ts';
 import type { RestoreChangeSummary, SnapshotFileDiff } from '../core/snapshot-diff.ts';
 import type { DshProfileCopyResult, DshProfileDetail, DshProfileLaunchResult, DshProfileMeta, DshProfileRunningView, DshProfilesSnapshot, DshProfileStopOutcome } from '../profiles/dsh-profile-shared.ts';
@@ -150,7 +151,7 @@ export interface ExportPreviewResponse {
    * items 为空数组 = 本分区不可细分（UI 只给整体开关）。单元由 adapter.listUnits()
    * 零 I/O 派生，id 命名空间与导入侧 PlanItem.id 一致。
    */
-  sections: { section: SectionId; count: number; sizeBytes: number; items: ExportUnit[] }[];
+  sections: { section: SectionId; count: number; sizeBytes: number; items: ExportUnit[]; hints?: DataDirHint[] }[];
   totalSections: number;
   totalSizeBytes: number;
   /** 读取失败的分区**数量**（既有契约，语义与类型均不变） */
@@ -166,6 +167,8 @@ export interface ExportPreviewResponse {
    * 旧客户端看到未知字段也会忽略，不受影响。
    */
   failedSections?: SectionId[];
+  /** P1-1b：宿主在 `stableIdentity` 打开且传入历史选择键时计算的勾选迁移预览。 */
+  identityMigration?: IdentityMigrationPreview;
 }
 
 /**
@@ -395,9 +398,14 @@ export class ConfigManagerApi {
    * `only` 缺省 = 推荐分区；内容选择器按「已勾选分区」与「展开/勾选某分区」分批调用，
    * 避免为了打开选择器就把 sessions 全量读一遍。
    */
-  async exportPreview(only?: SectionId[]): Promise<ExportPreviewResponse> {
+  async exportPreview(only?: SectionId[], persistedSelections?: readonly string[]): Promise<ExportPreviewResponse> {
     // 预览要逐分区问 adapter（大 home 上可能不慢但也不是纯 K/V 读）：长操作档位。
-    return postJson<ExportPreviewResponse>(CONFIG_MANAGER_API.exportPreview, { only }, this.t, LONG_OPTS);
+    const body: { only?: SectionId[]; persistedSelections?: readonly string[] } = {};
+    if (only !== undefined) body.only = only;
+    if (persistedSelections !== undefined && persistedSelections.length > 0) {
+      body.persistedSelections = persistedSelections;
+    }
+    return postJson<ExportPreviewResponse>(CONFIG_MANAGER_API.exportPreview, body, this.t, LONG_OPTS);
   }
 
   /** 保存 Star 引导弹窗状态（局部更新：firstSeenAt / dismissed / clicked）。
