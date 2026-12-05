@@ -38,6 +38,7 @@ import {
 import type { RestoreJournalPort, RestoreWalHandle, RestoreWalSettleStatus } from './restore-wal.ts';
 import type { RestoreResumeHint } from './restore-resume.ts';
 import { parseJsonSafe } from '../utils/json.ts';
+import { exportImportBusyMessage, tryAcquireExportLock } from './export-import-lock.ts';
 import { isPathInside } from '../utils/paths.ts';
 import { createTargetSafetyChecker } from '../utils/target-safety.ts';
 import { atomicCopyFile, atomicWriteFile } from '../utils/atomic-write.ts';
@@ -883,6 +884,22 @@ function summarizeActions(actions: RestoreAction[]): RestorePlan['summary'] {
  * 逐项 try/catch（单项失败不拖垮其余），输出诚实报告。
  */
 export async function restore(opts: RestoreOptions): Promise<RestoreReport> {
+  // P1-7：恢复与导出 / 导入共用同一把单互斥（判据与理由见 export-import-lock.ts 顶部）。
+  // 冲突一律 busy、不排队：排队的恢复会挂在一次可能几分钟的导出后面，HTTP 层先超时，
+  // 用户看到的是「超时」而不是「导出正在进行」—— 那比拒绝更难懂。
+  const msg = opts.msg ?? zhMsg;
+  const lock = tryAcquireExportLock('restore');
+  if (!lock.ok) throw new Error(exportImportBusyMessage(msg, 'restore'));
+  try {
+    return await restoreLocked(opts);
+  } finally {
+    // 抛错路径同样要放：否则一次失败恢复会把导出永久锁死（本模块的单互斥没有超时回收）。
+    lock.release();
+  }
+}
+
+/** 恢复执行体（持锁后调用）。语义与加锁前的 `restore()` 逐字一致，拆出来只为让锁的边界一目了然。 */
+async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
   const plan = await planRestore(opts);
   const { snapshotDir, homeDir, profile } = opts;
   const msg = opts.msg ?? zhMsg;

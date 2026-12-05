@@ -21,8 +21,14 @@
  */
 import type { MsgFunc } from './msg-types.ts';
 
-/** 操作种类（判定与文案都按它区分：谁被谁挡住） */
-export type ExportImportKind = 'export' | 'import';
+/**
+ * 操作种类（判定与文案都按它区分：谁被谁挡住）。
+ *
+ * `'restore'`（P1-7）：恢复同样读/写同一批文件的字节（写盘 + 读 snapshot blobs），而且它**比导出
+ * 更坏** —— 恢复进行中导出的包是「半恢复盘面」，ZIP 完整、manifest 自洽，用户会当备份用。
+ * 因此恢复与导出/导入共用同一把单互斥：任一方持锁，另一方都 busy。
+ */
+export type ExportImportKind = 'export' | 'import' | 'restore';
 
 /**
  * 冲突的**机器码**（宿主把它放进 409 响应的 `code`，客户端按码换文案，不解析中文串）。
@@ -57,10 +63,15 @@ export function exportImportLockHolder(): ExportImportKind | null {
   return state === null ? null : state.holder;
 }
 
-/** 是否正忙（单互斥：任一项持锁都算忙；`kind` 只为调用方表达意图，不改变判定） */
-export function isExportImportBusy(kind?: ExportImportKind): boolean {
-  if (state === null) return false;
-  return kind === undefined || kind === 'export' || kind === 'import';
+/**
+ * 是否正忙（单互斥：**任一**项持锁都算忙）。
+ *
+ * `kind` 只为调用方表达意图，不改变判定 —— 旧实现对白名单枚举做判断，加 `'restore'` 之后
+ * `isExportImportBusy('restore')` 会**错答「不忙」**（导出持锁时恢复照跑），那正是 P1-7 要堵的洞。
+ * 现在判据只有一条：有没有人持锁。
+ */
+export function isExportImportBusy(_kind?: ExportImportKind): boolean {
+  return state !== null;
 }
 
 /** 尝试取得锁（同步、无 IO）：成功返回 release，冲突返回 busy。 */
@@ -108,6 +119,8 @@ export function exportImportBusyMessage(msg: MsgFunc, requested?: ExportImportKi
   const holder = state?.holder;
   if (holder === 'import') return msg('core.lock.busyImport');
   if (holder === 'export') return msg('core.lock.busyExport');
+  // holder === 'restore'：先用中性兜底（`core.lock.busyGeneric` 说的是「另一项导出 / 导入正在进行」，
+  // 对恢复场景略窄但不出现裸枚举）。专用键 `core.lock.busyRestore` 待统一落字典后接上 —— 见回执。
   return msg('core.lock.busyGeneric', requested === undefined ? {} : { kind: requested });
 }
 
