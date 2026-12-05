@@ -28,7 +28,8 @@
 | Phase 5 全量回归 | 未开始 | — |
 
 进来时先跑这三条确认没漂：
-```
+
+```text
 git rev-parse --short HEAD          # 应为 834d1b07 或其后
 git status --porcelain              # 见 §8 的「别动清单」
 npm run typecheck                   # 见 §7 已知红
@@ -58,22 +59,26 @@ npm run typecheck                   # 见 §7 已知红
 ## 5. 未完成事项（按建议顺序）
 
 ### ① P0-C 第二件：`pluginFiles` 敏感名（**卡用户答 Q17**）
+
 - 现状：CLI `SECTION_SPECS.pluginFiles.files` 含 `dsh-ssh.json`（**明文主机密码**）；GUI `plugin-files.ts` 敏感名过滤实测 **0 命中**。
 - 三个选项：**A**（推荐，两侧接同一黑名单 + `dsh-ssh.json` 入黑名单）/ **B**（只从 CLI 白名单移除）/ **C**（现状 + 界面警示）。
 - 落点：`src/core/backup-plan.ts`、`src/adapters/plugin-files.ts`、`src/utils/paths.ts`(`isSensitiveHomeRel`)、`src/core/messages.ts`(文案)。
 - 已有肥料：`tests/cli/backup-verify.test.ts` 的 fixture 里就有 `dsh-ssh.json` 明文样本。
 
 ### ② P0-C 第三件：契约/证据文档（D17）
+
 - `docs/contracts/bundle-format-v1.md` 写入 SEC-01 收集口径 + 修该文 `:599`/`:1216` 旧口径；`docs/evidence/` 对应域补证据。
 - **注意**：改契约要重跑 `tests/conformance/`。
 
 ### ③ P0-D 并发控制（零进度，最重）
+
 - 前置：**Q16**（导出超时后要不要继续占锁）+ **B2**（计划 §3.3/§14 里 Q1/Q2 已被任务书 §1 关掉，正文未回填）。
 - 任务书 §8 要求：`/export` 进现有 GLOBAL 锁（L2→L1 顺序，不新增第二把锁）；CLI `dcm backup` 进锁且 **DSH 运行时默认拒绝**（不给 `--force`）；export-preview **保持只读不进锁**；SAFE MODE 下导出仍须成功。
 - 落点：`src/routes/export-gate.ts`、`src/index.ts`（导出 handler，约 `:2918`/`:2951`）、`src/cli/index.ts`、`src/core/export-import-lock.ts`。
 - **RV-08 必修**：超时后 `settleThenRemove` + `gate.release()` 会让「锁已释放、后台仍在写」，加锁效果被吃掉一半。
 
 ### ④ Phase 5 全量回归
+
 `npm run typecheck` → `npm run check:all` → `npx depcruise src --config .dependency-cruiser.cjs --ignore-known` → 四条 P0 专项 + 跨平台。
 
 ## 6. 待用户裁决（三件，别自己拍）
@@ -95,9 +100,9 @@ npm run typecheck                   # 见 §7 已知红
 1. **一次只做一个阶段**，做完停、等用户批准。
 2. **先写测试再改生产**；新测试必须在未修复基线上**证明能失败**。
    - 判据红 ≠ 存在性红。模块不存在导致 import 失败**不算**。
-   - **`node --test` 混入不存在的路径会静默丢弃该文件、其余照跑、exit 0**（B7）。每条命令先 `Test-Path`，报告必须给 `tests/pass/fail` 三数 + exit code。
+   - **`node --test` 混入不存在的路径会静默丢弃该文件、其余照跑、exit 0**（B7）。每条命令先 `Test-Path`，报告必须给 tests / pass / fail 三数与 exit code。
 3. **git**：禁 `reset --hard`、`checkout --`、`clean`、`add -A`、`stash`、切分支；只 add 本阶段点名的文件；提交后 `git show --name-only` 复核；**绝不 push**。
-4. **不覆盖他人工作**：工作区常驻他人在飞改动。现在（交接时）有 7 条：`data-dirs-v3-migration-plan.md`、`plugin-data.ts/.test.ts`、`plugin-data-drift.ts/.test.ts`、`restore.ts`、`?? restore-revert.test.ts`。**全部不要 add。** `restore.ts` 与 `plugin-data*` 又被人改过，与本项目的提交无关（我们的已落盘）。
+4. **不覆盖他人工作**：工作区常驻他人在飞改动。现在（交接时）有 7 条：`data-dirs-v3-migration-plan.md`、plugin-data 与 plugin-data-drift 两个模块（各自 .ts 与 .test.ts）、`restore.ts`、`?? restore-revert.test.ts`。**全部不要 add。** `restore.ts` 与 plugin-data 那两个模块又被人改过，与本项目的提交无关（我们的已落盘）。
 5. **提交权集中在一处**；`p0-remediation-ledger.md` 只由一个人写（曾发生过别人代写台账、代提交）。
 6. 不得新增第二套 GLOBAL 锁、不得绕三闸、不得削弱安全断言、不得把只读操作纳入全局互斥。
 7. **不得把未验证写成已验证**。typecheck 绿可能不是你的功劳（他人在飞改动补齐的），要按文件路径归因。
