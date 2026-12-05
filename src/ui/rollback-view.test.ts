@@ -305,7 +305,7 @@ function mirrorCodeList(source: string): string[] {
 }
 
 test('T11 防漂移：客户端码表镜像与引擎 RollbackCode union **双向集合相等**', () => {
-  const engine = fs.readFileSync(fileURLToPath(new URL('../../src/core/rollback-point.ts', import.meta.url)), 'utf8')
+  const engine = fs.readFileSync(fileURLToPath(new URL('../../src/core/rollback-types.ts', import.meta.url)), 'utf8')
   const ui = fs.readFileSync(SOURCE_PATH, 'utf8')
   const engineCodes = engineCodeUnion(engine)
   const mirror = mirrorCodeList(ui)
