@@ -104,6 +104,9 @@ export const zh = {
   'import.checksumsMissing': '备份未提供完整性校验表，全部条目未被校验',
   'import.extraEntries': 'ZIP 内含未登记进校验表的条目: {entries}（未被校验）',
   'import.unverifiedFileEntry': '以下条目不在校验表内，无法校验，已逐条阻断写入（其余条目照常导入）: {entries}',
+  'import.targetFence': '目标路径不安全（落在 DSH home 之外，或经链接指向别处），已阻断这一条写入：{path}（其余条目照常导入）',
+  // Q15 第二半：用户必须能读出「N 项失败、M 项已写入」，不能只给总数（否则会手工回滚把已写项弄坏）。
+  'import.partialWriteOutcome': '本次导入 {failed} 项失败、{written} 项已写入并生效：失败项的目标没有按备份写入，已写入项不受影响，无需手工回滚',
   'import.undeclaredSectionContent': '备份包含未声明的分区内容（清单里标为不包含，这些条目不会被导入）: {sections}；示例条目: {entries}',
   'import.secretsPayloadEmpty': '备份声明携带凭据值，但解出的凭据清单为空：这不是「没有凭据」，而是没读到（请确认备份密码与导出机的凭据库布局）',
   'import.migrated': '备份 schema 已从 v{from} 迁移到 v{to}',
@@ -710,6 +713,8 @@ export const en: Record<keyof typeof zh, string> = {
   'import.checksumsMissing': 'Backup provides no integrity checksum table; no entry was verified',
   'import.extraEntries': 'ZIP contains entries not registered in the checksum table: {entries} (not verified)',
   'import.unverifiedFileEntry': 'These entries are not covered by the checksum table and cannot be verified, so each was blocked (the rest import normally): {entries}',
+  'import.targetFence': 'Unsafe target path (outside the DSH home, or reached through a link), so this item was not written: {path} (the rest import normally)',
+  'import.partialWriteOutcome': 'This import failed {failed} item(s) and wrote {written}: the failed targets were not written from the backup, the written ones stay in effect, and no manual rollback is needed',
   'import.undeclaredSectionContent': 'Backup contains content for undeclared sections (not marked as included; these entries will not be imported): {sections}; sample entries: {entries}',
   'import.secretsPayloadEmpty': 'The backup declares embedded secret values, but no credential ref could be read out of it: this is not "no credentials", it means they were not read (check the backup password and the source machine credential-store layout)',
   'import.migrated': 'Backup schema migrated from v{from} to v{to}',

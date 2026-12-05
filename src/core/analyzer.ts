@@ -27,6 +27,7 @@ import { UNVERIFIED_FILE_ENTRY_CODE } from '../security/integrity.ts';
 import {
   createSnapshot, planItemWritesTarget, resolveFileTarget, resolveFileTargetRel, resolveFileTargetWithFs,
 } from './backup.ts';
+import { applyTargetFence, planWriteOutcomeLine } from './target-fence.ts';
 import { isCredentialConfigured } from './credential-status.ts';
 import { rollback } from './rollback.ts';
 import { extrasGapLines, extrasWriteGate, refusalOutcome } from './extras-import-hooks.ts';
@@ -403,11 +404,10 @@ export class Analyzer {
       }
     }
 
-    // SEC-05：会落盘的文件分区条目必须在校验表内（表外条目此前照样被原样写进目标目录）。
-    // 阻断结果就在计划项自己身上（kind:'Error' + description），不另存一份名单（单一事实）。
-    applyUnverifiedFileBlocks(
-      extraction.unverified, adapterItems, this.fileCollectionIds(), this.extraEntryExemptSections, this.msg,
-    );
+    // 计划期阻断的两条判据共用同一形态：命中项就地标 Error + description，不另存一份名单（单一事实）。
+    // SEC-05 = 表外条目必须在校验表内；Q15 = 目标路径越界（执行侧对 Error 逐项记 failed、其余照写）。
+    applyUnverifiedFileBlocks(extraction.unverified, adapterItems, this.fileCollectionIds(), this.extraEntryExemptSections, this.msg);
+    applyTargetFence(this.ctx, adapterItems, this.msg);
 
     // 包内会话日志末帧不完整（导出瞬间仍在追加 / 传输截断）时，读取侧会**静默**截到最后一个完整帧 ——
     // 必须在点执行之前说出来。分区形状先窄化（库里存的是 `unknown`），形状不符就当作「没有可判定的分区」。
@@ -541,8 +541,7 @@ export class Analyzer {
     // 不再把整包判死。全仓只此一条 warning（RV1-F11：与 scanArchiveIntegrity 的 import.extraEntries 合并）；
     // 名单取**全部**未覆盖条目而非「被阻断」子集：豁免分区（历史包兼容）不阻断但仍必须被说出来。
     const blockedCount = analyzed.adapterItems.filter((i) => i.detail === UNVERIFIED_FILE_ENTRY_CODE).length;
-    const unverifiedNotice = analyzed.unverifiedEntries.length > 0
-      ? [unverifiedNoticeText(this.msg, analyzed.unverifiedEntries, blockedCount)] : [];
+    const unverifiedNotice = analyzed.unverifiedEntries.length > 0 ? [unverifiedNoticeText(this.msg, analyzed.unverifiedEntries, blockedCount)] : [];
     const warnings = [...analyzed.zipWarnings, ...bundle.migrationWarnings, ...analyzed.sectionWarnings, ...unverifiedNotice];
     warnings.push(...this.secretsPayloadWarnings(manifest, opts.decryptedCredentials));
     if (!canImport(manifest.schemaVersion)) {
@@ -1134,13 +1133,9 @@ export class Analyzer {
       // 14. 结果
       // t14 / core-F2：与计划期、执行期共用同一个「值可用」判据（非空字符串）。修前用 Map.has()
       // 会把「值为空串」算成已满足：没写进去的凭据既不报缺失，还被计入「从归档恢复」条数。
-      const missingSecrets = plan.missingSecrets
-        .filter((s) => !usableSecretValue(importCtx.decryptedCredentials, importCtx.secretInputs, s.ref))
-        .map((s) => s.ref);
+      const missingSecrets = plan.missingSecrets.filter((s) => !usableSecretValue(importCtx.decryptedCredentials, importCtx.secretInputs, s.ref)).map((s) => s.ref);
       // issue #39：从**加密归档内**解出并回填的条数（用户手工补录不计入）。只回传条数。
-      const credentialsRestored = plan.missingSecrets
-        .filter((s) => usableSecretValue(importCtx.decryptedCredentials, undefined, s.ref))
-        .length;
+      const credentialsRestored = plan.missingSecrets.filter((s) => usableSecretValue(importCtx.decryptedCredentials, undefined, s.ref)).length;
 
       // M1：导入成功 → 快照标记 done（元数据写失败只告警，不改变导入结论）。
       // 保留分支**不标** done：这笔导入并没有完成，快照必须保持可用 —— 它是「保留」的可撤销承诺
@@ -1180,6 +1175,9 @@ export class Analyzer {
 
       // issue #56 第二条线：把「未生效项」（status='warning'）结构化出来（纯投影在 analyzer-ineffective.ts）。
       const ineffective = toIneffectiveItems(executed, sectionOfItem);
+
+      // Q15：用户必须能读出「N 项失败、其余 M 项已写入」——否则会以为整包没写，转身手工回滚把已写项弄坏。
+      const writeOutcome = planWriteOutcomeLine(plan, executed, this.msg); if (writeOutcome !== null) warnings.push(writeOutcome);
 
       warnings.push(...extrasGapLines({ plan, manifest: bundle.manifest, archive: bundle.archive, msg: this.msg, log: this.ctx.log }));
 
@@ -1329,9 +1327,11 @@ export class Analyzer {
     // 执行日志（导入面板展示）：仅非敏感文本（项 id / 命令），绝不写密钥/密码/补录值
     const onLog = ctx.onLog;
     if (item.kind === 'Error') {
-      // 硬失败项：如实记 failed，不调用 applyItem（也不写目标）
+      // 硬失败项：如实记 failed，不调用 applyItem（也不写目标）。
+      // 文案优先 `description`：`detail` 是**机器码**（SEC-05 的 `unverified-file-entry` / Q15 的
+      // `target-fence:<原因>`），只给日志与判定用；把它当 message 渲染出去，用户只看到一串码。
       onLog?.(`✗ ${item.id}`);
-      return { executed: { itemId: item.id, status: 'failed', message: item.detail ?? item.description }, needsRestart: false };
+      return { executed: { itemId: item.id, status: 'failed', message: item.description ?? item.detail }, needsRestart: false };
     }
     // 会不会写目标由 backup.planItemWritesTarget 单点决定（与快照范围同源，见该函数文档）：
     // Skip / Warning / MissingDependency 是信息项；未采纳（keepCurrent / review / 未决策）的

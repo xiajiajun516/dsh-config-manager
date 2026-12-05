@@ -816,3 +816,47 @@ test('sync 域追加目录：残留已落地丢弃与状态写盘失败文案 zh
   assert.equal(cjk.test(enWriteFailed), false, 'en 的 stateWriteFailed 不得含 CJK');
   setEngineLocale('zh');
 });
+
+/* ------------------------------------------- Q15：计划期目标围栏文案（只追加） */
+
+test('Q15 目标围栏：zh 逐字保留、en 无 CJK，{path} 按入参落位（新增键只追加）', () => {
+  const cjk = /[\u2E80-\u2EFF\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF01-\uFF60\uFFE0-\uFFE6]/u;
+  const params = { path: 'skills/demo/SKILL.md' };
+  setEngineLocale('zh');
+  assert.equal(
+    engineMsg('import.targetFence', params),
+    '目标路径不安全（落在 DSH home 之外，或经链接指向别处），已阻断这一条写入：skills/demo/SKILL.md（其余条目照常导入）',
+    'zh 必须逐字保留（中文标点也不改）',
+  );
+  setEngineLocale('en');
+  const enText = engineMsg('import.targetFence', params);
+  assert.equal(
+    enText,
+    'Unsafe target path (outside the DSH home, or reached through a link), so this item was not written: skills/demo/SKILL.md (the rest import normally)',
+    'en 必须与基础目录同口径',
+  );
+  assert.equal(cjk.test(enText), false, 'en 值不得含 CJK');
+  assert.equal(engineMsg('import.targetFence', {}).includes('{path}'), true, '缺参时占位符原样保留（不抛错）');
+  setEngineLocale('zh');
+});
+
+test('Q15 导入结论：{failed}/{written} 两项计数按入参落位，zh 逐字、en 无 CJK（新增键只追加）', () => {
+  const cjk = /[\u2E80-\u2EFF\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF01-\uFF60\uFFE0-\uFFE6]/u;
+  const params = { failed: '2', written: '5' };
+  setEngineLocale('zh');
+  assert.equal(
+    engineMsg('import.partialWriteOutcome', params),
+    '本次导入 2 项失败、5 项已写入并生效：失败项的目标没有按备份写入，已写入项不受影响，无需手工回滚',
+    'zh 必须逐字保留，且两个计数都落位',
+  );
+  setEngineLocale('en');
+  const enText = engineMsg('import.partialWriteOutcome', params);
+  assert.equal(
+    enText,
+    'This import failed 2 item(s) and wrote 5: the failed targets were not written from the backup, the written ones stay in effect, and no manual rollback is needed',
+    'en 必须同口径',
+  );
+  assert.equal(cjk.test(enText), false, 'en 值不得含 CJK');
+  assert.equal(engineMsg('import.partialWriteOutcome', {}).includes('{failed}'), true, '缺参时占位符原样保留（不抛错）');
+  setEngineLocale('zh');
+});
