@@ -1077,10 +1077,16 @@ export function areaOfPath(
   return best;
 }
 
-/** 被内置区域挡掉的声明区域（报告用：包名 + 用户声明的原始路径） */
+/** 被内置区域挡掉的声明区域（报告与诊断用：含所属 root 与命中的内置来源） */
 export interface PluginDataShadow {
   readonly pkg: string;
   readonly path: string;
+  readonly root: PluginDataRoot;
+  readonly shadowedBy: {
+    readonly sourceId: string;
+    readonly root: PluginDataRoot;
+    readonly relPath: string;
+  };
 }
 
 /** 重叠消解结果：保留下来的声明来源 / 整条被挡掉的来源 / 逐区域命中明细 */
@@ -1090,25 +1096,47 @@ export interface PluginDataOverlapResult {
   readonly shadowed: PluginDataShadow[];
 }
 
+interface BuiltinCoverEntry {
+  readonly sourceId: string;
+  readonly root: PluginDataRoot;
+  readonly relPath: string;
+}
+
 /** 内置区域的覆盖集：按 root 分组，只收「可收集」角色（cache 不产生覆盖） */
-function builtinCoverage(builtin: readonly PluginDataSource[]): { osHome: string[]; dshHome: string[] } {
-  const cover = { osHome: [] as string[], dshHome: [] as string[] };
+function builtinCoverage(builtin: readonly PluginDataSource[]): {
+  osHome: BuiltinCoverEntry[];
+  dshHome: BuiltinCoverEntry[];
+  absolute: BuiltinCoverEntry[];
+} {
+  const cover = {
+    osHome: [] as BuiltinCoverEntry[],
+    dshHome: [] as BuiltinCoverEntry[],
+    absolute: [] as BuiltinCoverEntry[],
+  };
   for (const source of builtin) {
     for (const area of source.areas) {
       // 内置 cache 是「知道但不带」，不得挡住用户对同一路径的声明（计划 D2a）。
       if (sectionOfRole(area.role) === null) continue;
+      if (area.root === 'absolute') {
+        cover.absolute.push({ sourceId: source.id, root: 'absolute', relPath: area.relPath });
+        continue;
+      }
       const rel = normalizeHomeRel(area.relPath);
       if (rel === null) continue;
-      if (area.root === 'dshHome') cover.dshHome.push(rel);
-      else cover.osHome.push(rel);
+      const entry: BuiltinCoverEntry = { sourceId: source.id, root: area.root, relPath: rel };
+      if (area.root === 'dshHome') cover.dshHome.push(entry);
+      else cover.osHome.push(entry);
     }
   }
   return cover;
 }
 
-/** rel 是否被任一同 root 的内置区域覆盖（含其子树） */
-function coveredBy(rel: string, bases: readonly string[]): boolean {
-  return bases.some((base) => isRelWithin(rel, base));
+/** rel 是否被任一同 root 的内置区域覆盖（含其子树），命中返回命中的内置来源 */
+function coveredBy(rel: string, bases: readonly BuiltinCoverEntry[]): BuiltinCoverEntry | null {
+  for (const base of bases) {
+    if (isRelWithin(rel, base.relPath)) return base;
+  }
+  return null;
 }
 
 /* ---------------------------------------------- P1-2 全来源 owner 收敛 */
@@ -1268,26 +1296,42 @@ export function resolveDeclaredOverlaps(
     const pkg = source.packages[0] ?? source.id;
     const remaining: PluginDataArea[] = [];
     for (const area of source.areas) {
-      const rel = normalizeHomeRel(area.relPath);
-      let covered = false;
-      if (rel !== null) {
-        if (area.root === 'dshHome') {
-          covered = coveredBy(rel, cover.dshHome);
-          if (!covered && prefixRel !== null) {
-            const asOsHome = prefixRel === '' ? rel : prefixRel + '/' + rel;
-            covered = coveredBy(asOsHome, cover.osHome);
-          }
-        } else {
-          covered = coveredBy(rel, cover.osHome);
-          if (!covered && prefixRel !== null) {
-            // A 声明落在 $DSH_HOME 内：换算成 dshHome 相对再看内置是否已覆盖。
-            const mapped = dshHomeRelOfOsHomeRel(prefixRel, rel);
-            if (mapped !== null && mapped !== '') covered = coveredBy(mapped, cover.dshHome);
+      let covered: BuiltinCoverEntry | null = null;
+      if (area.root === 'absolute') {
+        covered = coveredBy(area.relPath, cover.absolute);
+      } else {
+        const rel = normalizeHomeRel(area.relPath);
+        if (rel !== null) {
+          if (area.root === 'dshHome') {
+            covered = coveredBy(rel, cover.dshHome);
+            if (covered === null && prefixRel !== null) {
+              const asOsHome = prefixRel === '' ? rel : prefixRel + '/' + rel;
+              covered = coveredBy(asOsHome, cover.osHome);
+            }
+          } else {
+            covered = coveredBy(rel, cover.osHome);
+            if (covered === null && prefixRel !== null) {
+              // A 声明落在 $DSH_HOME 内：换算成 dshHome 相对再看内置是否已覆盖。
+              const mapped = dshHomeRelOfOsHomeRel(prefixRel, rel);
+              if (mapped !== null && mapped !== '') covered = coveredBy(mapped, cover.dshHome);
+            }
           }
         }
       }
-      if (covered) shadowed.push({ pkg, path: area.relPath });
-      else remaining.push(area);
+      if (covered !== null) {
+        shadowed.push({
+          pkg,
+          path: area.relPath,
+          root: area.root,
+          shadowedBy: {
+            sourceId: covered.sourceId,
+            root: covered.root,
+            relPath: covered.relPath,
+          },
+        });
+      } else {
+        remaining.push(area);
+      }
     }
     if (remaining.length === 0) dropped.push(source);
     else kept.push({ ...source, areas: remaining });
@@ -1432,6 +1476,8 @@ export interface ParsedDeclaredAreas {
   readonly dropped: readonly PluginDataDroppedArea[];
   /** 写了但不生效的单项（见 {@link PluginDataDeclaredWarning}）；区域仍保留 */
   readonly warnings: readonly PluginDataDeclaredWarning[];
+  /** 因超过单项上限而被截断未展开的告警条数（绝不静默截断） */
+  readonly warningsOverflow: number;
 }
 
 /** 把声明里的 path 原值变成可读的报告文本（不回读、不修正；toString 抛错时退回空串） */
@@ -1478,12 +1524,20 @@ export function normalizeAreaId(value: unknown): string | null {
 /** 一份声明里允许点名的单项告警上限（一条坏声明不该把报告撑到几千行） */
 const MAX_DECLARED_WARNINGS = 20;
 
+interface WarningSink {
+  readonly list: PluginDataDeclaredWarning[];
+  overflow: number;
+}
+
 function pushDeclaredWarning(
-  warnings: PluginDataDeclaredWarning[],
+  sink: WarningSink,
   next: PluginDataDeclaredWarning,
 ): void {
-  if (warnings.length >= MAX_DECLARED_WARNINGS) return;
-  warnings.push(next);
+  if (sink.list.length >= MAX_DECLARED_WARNINGS) {
+    sink.overflow += 1;
+    return;
+  }
+  sink.list.push(next);
 }
 
 /**
@@ -1496,7 +1550,7 @@ function collectPatterns(
   raw: unknown,
   field: 'include' | 'exclude',
   path: string,
-  warnings: PluginDataDeclaredWarning[],
+  warnings: WarningSink,
 ): string[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
@@ -1516,7 +1570,7 @@ function collectPatterns(
 function collectEnvNames(
   raw: unknown,
   path: string,
-  warnings: PluginDataDeclaredWarning[],
+  warnings: WarningSink,
 ): string[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
@@ -1560,7 +1614,7 @@ export function isWithinAnyPrefix(rel: string, prefixes: readonly string[]): boo
  * path 以 dshHome 保留前缀 `@$` 开头的区域整条丢弃（reason: 'reserved-prefix'），不剥前缀猜根。
  */
 export function parseDeclaredAreas(packageName: string, manifest: unknown): ParsedDeclaredAreas {
-  const empty: ParsedDeclaredAreas = { source: null, areas: [], dropped: [], warnings: [] };
+  const empty: ParsedDeclaredAreas = { source: null, areas: [], dropped: [], warnings: [], warningsOverflow: 0 };
   if (manifest === null || typeof manifest !== 'object') return empty;
   const dsh = (manifest as { dsh?: unknown }).dsh;
   if (dsh === null || typeof dsh !== 'object') return empty;
@@ -1586,7 +1640,7 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
 
   const drafts: Draft[] = [];
   const dropped: PluginDataDroppedArea[] = [];
-  const warnings: PluginDataDeclaredWarning[] = [];
+  const warningSink: WarningSink = { list: [], overflow: 0 };
   /** 手写 id → drafts 下标。派生身份含 `/`，不进这张表 —— 它不能被 `parent` 引用。 */
   const byId = new Map<string, number>();
 
@@ -1614,7 +1668,7 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
     }
     for (const key of Object.keys(item as Record<string, unknown>)) {
       if (!KNOWN_DECLARED_AREA_KEYS.has(key)) {
-        pushDeclaredWarning(warnings, { path: relPath, field: 'unknownKey', value: key });
+        pushDeclaredWarning(warningSink, { path: relPath, field: 'unknownKey', value: key });
       }
     }
     let role: PluginDataRole = 'config';
@@ -1622,7 +1676,7 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
       if (rec.role === 'config' || rec.role === 'assets' || rec.role === 'cache') {
         role = rec.role;
       } else {
-        pushDeclaredWarning(warnings, { path: relPath, field: 'role', value: describeDeclaredPath(rec.role) });
+        pushDeclaredWarning(warningSink, { path: relPath, field: 'role', value: describeDeclaredPath(rec.role) });
       }
     }
     let backup: PluginDataBackup = 'take';
@@ -1630,17 +1684,17 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
       if (rec.backup === 'take' || rec.backup === 'skip') {
         backup = rec.backup;
       } else {
-        pushDeclaredWarning(warnings, { path: relPath, field: 'backup', value: describeDeclaredPath(rec.backup) });
+        pushDeclaredWarning(warningSink, { path: relPath, field: 'backup', value: describeDeclaredPath(rec.backup) });
       }
     }
     let required = false;
     if (rec.required !== undefined) {
       if (typeof rec.required === 'boolean') required = rec.required;
-      else pushDeclaredWarning(warnings, { path: relPath, field: 'required', value: describeDeclaredPath(rec.required) });
+      else pushDeclaredWarning(warningSink, { path: relPath, field: 'required', value: describeDeclaredPath(rec.required) });
     }
     const label = normalizeAreaLabel(rec.label);
     if (rec.label !== undefined && label === undefined) {
-      pushDeclaredWarning(warnings, { path: relPath, field: 'label', value: describeDeclaredPath(rec.label) });
+      pushDeclaredWarning(warningSink, { path: relPath, field: 'label', value: describeDeclaredPath(rec.label) });
     }
     const declaredId = rec.id === undefined ? null : normalizeAreaId(rec.id);
     if (rec.id !== undefined && declaredId === null) {
@@ -1661,9 +1715,9 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
       }
       parentId = norm;
     }
-    const includes = collectPatterns(rec.include, 'include', relPath, warnings);
-    const envOverrides = collectEnvNames(rec.env, relPath, warnings);
-    const excludes = collectPatterns(rec.exclude, 'exclude', relPath, warnings);
+    const includes = collectPatterns(rec.include, 'include', relPath, warningSink);
+    const envOverrides = collectEnvNames(rec.env, relPath, warningSink);
+    const excludes = collectPatterns(rec.exclude, 'exclude', relPath, warningSink);
     // `resolve` 非法只丢这个字段（区域仍在，退回用 path），不像 path 非法那样整条丢。
     let resolve: PluginDataResolve | undefined;
     if (rec.resolve !== undefined) {
@@ -1676,13 +1730,13 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
       const keyOk = typeof key === 'string' && key.trim() !== '' && key.trim().length <= 64
         && !/[\u0000-\u001f]/.test(key);
       if (from !== null && keyOk) resolve = { from, key: (key as string).trim() };
-      else pushDeclaredWarning(warnings, { path: relPath, field: 'resolve', value: describeDeclaredPath(rec.resolve) });
+      else pushDeclaredWarning(warningSink, { path: relPath, field: 'resolve', value: describeDeclaredPath(rec.resolve) });
     }
     let allowOutsideHome = false;
     if (rec.allowOutsideHome !== undefined) {
       if (rec.allowOutsideHome === true) allowOutsideHome = true;
       else if (rec.allowOutsideHome !== false) {
-        pushDeclaredWarning(warnings, {
+        pushDeclaredWarning(warningSink, {
           path: relPath,
           field: 'allowOutsideHome',
           value: describeDeclaredPath(rec.allowOutsideHome),
@@ -1784,7 +1838,7 @@ export function parseDeclaredAreas(packageName: string, manifest: unknown): Pars
   const source: PluginDataSource | null = areas.length === 0
     ? null
     : { id: 'declared:' + packageName, packages: [packageName], evidence: 'documented', areas };
-  return { source, areas, dropped, warnings };
+  return { source, areas, dropped, warnings: warningSink.list, warningsOverflow: warningSink.overflow };
 }
 
 /**

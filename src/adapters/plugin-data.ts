@@ -180,6 +180,8 @@ const DECLARED_TTL_MS = 5_000;
 
 /** 单条告警里最多列出的路径数（其余折叠为计数，避免把报告撑爆） */
 const MAX_LISTED_PATHS = 5;
+/** 声明类逐条告警展示上限（与 MAX_DECLARED_WARNINGS=20 对齐；超出时不静默截断，统一出 +N 汇总） */
+const MAX_DECLARATION_WARNINGS = 20;
 
 /** 报告里回显的声明原值上限（声明方可以塞超长字符串，截断而不是原样铺满报告） */
 const MAX_REPORT_VALUE_CHARS = 80;
@@ -339,7 +341,15 @@ export class PluginDataAdapter extends FileCollectionAdapter {
    * 白名单就变成了「谁先导入谁说了算」。
    */
   private declaredMemo: {
-    key: string; at: number; sources: PluginDataSource[]; shadowed: { name: string; path: string }[];
+    key: string;
+    at: number;
+    sources: PluginDataSource[];
+    shadowed: {
+      name: string;
+      path: string;
+      root: PluginDataRoot;
+      shadowedBy: { sourceId: string; root: PluginDataRoot; relPath: string };
+    }[];
   } | undefined;
   /**
    * 预留根的本轮白名单与既收集集（只用于告警判定）：与 `allSources` 同一次调用写入，
@@ -354,6 +364,9 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   private patternWarnings: string[] = [];
   /** `P1-11`：`resolve` 读插件配置失败七因告警（回退默认 path 时不再静默） */
   private resolveWarnings: string[] = [];
+  /** 因超过展示上限而被省略的声明告警计数（绝不静默截断） */
+  private declarationWarningsOverflow = 0;
+  private resolveWarningsOverflow = 0;
   /** 同一批事实的结构化出口（`P1-12b`）：中文串留给 warnings，界面用这份 */
   private patternHints: DataDirHint[] = [];
   /** 本次扫描的声明集合（key = profile|pkg），供 recordLedger 写回 */
@@ -514,6 +527,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     sources: readonly PluginDataSource[],
   ): Promise<PluginDataSource[]> {
     this.resolveWarnings = [];
+    this.resolveWarningsOverflow = 0;
     const cache = new Map<string, ResolveReadResult>();
     const homeAbs = osHomeDirOf(ctx);
     const out: PluginDataSource[] = [];
@@ -532,7 +546,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
           const fromResolve = await this.readResolveValue(ctx, resolve.from, resolve.key, cache);
           if (fromResolve.ok) {
             value = fromResolve.value;
-          } else if (this.resolveWarnings.length < MAX_LISTED_PATHS) {
+          } else if (this.resolveWarnings.length < MAX_DECLARATION_WARNINGS) {
             this.resolveWarnings.push(engineMsg('adapter.pluginDataResolveFallback', {
               name: pkgName,
               path: area.relPath,
@@ -540,6 +554,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
               key: resolve.key,
               reason: engineMsg(RESOLVE_FAILURE_REASON_KEYS[fromResolve.reason]),
             }));
+          } else {
+            this.resolveWarningsOverflow += 1;
           }
         }
         if (value === null) {
@@ -657,9 +673,9 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     ) {
       return this.declaredMemo.sources;
     }
-    const { sources: scanned, dropped, warnings: patterns } = await scanDeclaredDataSources(ctx);
+    const { sources: scanned, dropped, warnings: patterns, warningsOverflow: scanWarningsOverflow } = await scanDeclaredDataSources(ctx);
     // 非法 include/exclude/env/枚举/未知键逐条点名（审计 B-1 + P1-10）：区域照常收集，但那条规则或字段不会生效
-    this.patternWarnings = patterns.slice(0, MAX_LISTED_PATHS).map((w) => {
+    this.patternWarnings = patterns.slice(0, MAX_DECLARATION_WARNINGS).map((w) => {
       const vars = {
         name: w.packageName,
         path: w.path,
@@ -677,7 +693,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     });
     // `P1-12b`：同一批事实的结构化出口。**不从中文串反推**（那正是要消灭的反模式），
     // `field` 写作者能照抄进 package.json 的键名；`unknownKey` 时原键名就在 `w.value` 里，绝不把内部枚举 `'unknownKey'` 放进提示。
-    this.patternHints = patterns.slice(0, MAX_LISTED_PATHS).map((w) => ({
+    this.patternHints = patterns.slice(0, MAX_DECLARATION_WARNINGS).map((w) => ({
       kind: 'droppedRule' as const,
       plugin: w.packageName,
       area: w.path,
@@ -686,10 +702,14 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     }));
     // 坏声明逐条点名（审计 A4）：只丢那一条区域，同一声明的其它区域照旧收集 ——
     // 静默丢掉等于让用户以为「这个插件没有数据」，而它其实有一半数据在包外
-    this.declarationWarnings = dropped.slice(0, MAX_LISTED_PATHS).map((d) => engineMsg(
+    this.declarationWarnings = dropped.slice(0, MAX_DECLARATION_WARNINGS).map((d) => engineMsg(
       'adapter.pluginDataDeclarationDropped',
       { name: d.packageName, path: d.path, reason: engineMsg(DROP_REASON_KEYS[d.reason]) },
     ));
+    this.declarationWarningsOverflow =
+      scanWarningsOverflow
+      + Math.max(0, patterns.length - MAX_DECLARATION_WARNINGS)
+      + Math.max(0, dropped.length - MAX_DECLARATION_WARNINGS);
     // 自己的声明不参与第三方数据收集：`plugin-data/dsh-config-manager/` 是本插件的台账目录，
     // 把它收进自己的包只会让每次导出都多带一份「上一轮导出的历史」
     const externalRaw = scanned.filter((s) => !s.packages.some((name) => isReservedSelfPackage(name)));
@@ -698,8 +718,15 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     const prefix = dshHomePrefixInOsHome(osHomeDirOf(ctx), ctx.homeDir);
     const resolved = resolveDeclaredOverlaps(this.builtin, external, prefix);
     this.declaredMemo = {
-      key: memoKey, at: now, sources: resolved.kept,
-      shadowed: resolved.shadowed.map((s) => ({ name: s.pkg, path: s.path })),
+      key: memoKey,
+      at: now,
+      sources: resolved.kept,
+      shadowed: resolved.shadowed.map((s) => ({
+        name: s.pkg,
+        path: s.path,
+        root: s.root,
+        shadowedBy: s.shadowedBy,
+      })),
     };
     await this.refreshDrift(ctx, external);
     return resolved.kept;
@@ -955,8 +982,32 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     for (const w of this.patternWarnings) warnings.push(w);
     for (const w of this.resolveWarnings) warnings.push(w);
     const unreadableSample: string[] = [];
-    for (const shadowed of (this.declaredMemo?.shadowed ?? []).slice(0, MAX_LISTED_PATHS)) {
-      warnings.push(engineMsg('adapter.pluginDataDeclaredShadowed', { name: shadowed.name, path: shadowed.path }));
+    const shadowedAll = this.declaredMemo?.shadowed ?? [];
+    const shadowedShown = shadowedAll.slice(0, MAX_DECLARATION_WARNINGS);
+    for (const shadowed of shadowedShown) {
+      warnings.push(engineMsg('adapter.pluginDataDeclaredShadowedDetail', {
+        name: shadowed.name,
+        path: shadowed.path,
+        root: shadowed.root,
+        sourceId: shadowed.shadowedBy.sourceId,
+        ownerRoot: shadowed.shadowedBy.root,
+        ownerPath: shadowed.shadowedBy.relPath,
+      }));
+    }
+    const omittedDeclWarnings =
+      this.declarationWarningsOverflow
+      + this.resolveWarningsOverflow
+      + Math.max(0, shadowedAll.length - shadowedShown.length);
+    if (omittedDeclWarnings > 0) {
+      const shownDeclWarnings =
+        this.declarationWarnings.length
+        + this.patternWarnings.length
+        + this.resolveWarnings.length
+        + shadowedShown.length;
+      warnings.push(engineMsg('adapter.pluginDataWarningsTruncated', {
+        omitted: String(omittedDeclWarnings),
+        total: String(shownDeclWarnings + omittedDeclWarnings),
+      }));
     }
     for (const entry of entries) {
       const { area } = entry;

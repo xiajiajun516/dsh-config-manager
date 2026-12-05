@@ -282,7 +282,12 @@ test('重叠消解：内置可收集区域 shadow 声明；内置 cache 不 shad
   const droppedOut = resolveDeclaredOverlaps([botSource], [declaredBot], '.dsh');
   assert.deepEqual(droppedOut.kept, []);
   assert.deepEqual(droppedOut.dropped.map((s) => s.id), ['declared:p']);
-  assert.deepEqual(droppedOut.shadowed, [{ pkg: 'p', path: '.dsh/bot' }]);
+  assert.deepEqual(droppedOut.shadowed, [{
+    pkg: 'p',
+    path: '.dsh/bot',
+    root: 'osHome',
+    shadowedBy: { sourceId: 'ds-bot', root: 'dshHome', relPath: 'bot' },
+  }]);
 
   // 内置 cache（storages/session_projcache）不挡同路径声明：cache 只是「知道但不带」
   const storages = BUILTIN_PLUGIN_DATA_SOURCES.find((s) => s.id === 'dsh-storages')!;
@@ -307,7 +312,12 @@ test('重叠消解：内置可收集区域 shadow 声明；内置 cache 不 shad
   const mixedOut = resolveDeclaredOverlaps([botSource], [mixed], '.dsh');
   assert.equal(mixedOut.kept.length, 1);
   assert.deepEqual(mixedOut.kept[0]?.areas.map((a) => a.relPath), ['.dsh/other']);
-  assert.deepEqual(mixedOut.shadowed, [{ pkg: 's', path: '.dsh/bot' }]);
+  assert.deepEqual(mixedOut.shadowed, [{
+    pkg: 's',
+    path: '.dsh/bot',
+    root: 'osHome',
+    shadowedBy: { sourceId: 'ds-bot', root: 'dshHome', relPath: 'bot' },
+  }]);
 
   // prefix 未知（null）时不做跨根换算：.dsh/bot 与 dshHome 的 bot 无法证明是同一目录
   assert.equal(resolveDeclaredOverlaps([botSource], [declaredBot], null).kept.length, 1);

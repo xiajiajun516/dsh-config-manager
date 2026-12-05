@@ -76,6 +76,8 @@ export interface DeclaredScanResult {
   readonly dropped: DeclaredDrop[];
   /** 区域仍然有效、只是其中某个 `include` / `exclude` / `env` 项不生效 */
   readonly warnings: DeclaredPatternWarning[];
+  /** 解析阶段超过上限被截断的告警条数（绝不静默截断） */
+  readonly warningsOverflow: number;
 }
 
 /**
@@ -92,6 +94,7 @@ export async function scanDeclaredDataSources(
   const sources: PluginDataSource[] = [];
   const dropped: DeclaredDrop[] = [];
   const warnings: DeclaredPatternWarning[] = [];
+  let warningsOverflow = 0;
   const deps = await readProfileDependencies(ctx, maxPackages);
   for (const name of deps) {
     try {
@@ -101,9 +104,10 @@ export async function scanDeclaredDataSources(
       if (parsed.source !== null) sources.push(parsed.source);
       for (const d of parsed.dropped) dropped.push({ packageName: name, path: d.path, reason: d.reason });
       for (const w of parsed.warnings) warnings.push({ packageName: name, ...w });
+      warningsOverflow += parsed.warningsOverflow;
     } catch {
       // 未安装 / 无 manifest → 无声明，跳过
     }
   }
-  return { sources, dropped, warnings };
+  return { sources, dropped, warnings, warningsOverflow };
 }

@@ -196,3 +196,41 @@ test('P1-10 声明读法统一：未知键拼写错误与无效枚举在导出�
   assert.ok((out.hints ?? []).every((h) => h.field !== 'unknownKey'), 'hints 不得暴露内部枚举 unknownKey');
   assert.ok((out.hints ?? []).some((h) => h.field === 'exculde'), 'hints 应给出用户可修改的原字段名');
 });
+
+test('P2-2 shadowedBy：声明被内置来源覆盖时点名命中的来源 id、root 与路径', async () => {
+  const ctx = ctxFor('C:\\Users\\alice');
+  await ctx.fs.writeFile('profiles/web/package.json', bytes('{"dependencies":{"dsh-shadow":"1.0.0"}}'));
+  await ctx.fs.writeFile(
+    'profiles/web/node_modules/dsh-shadow/package.json',
+    bytes(JSON.stringify({ name: 'dsh-shadow', dsh: { dataDirs: [{ path: '.mnemon/data' }] } })),
+  );
+  const builtin: PluginDataSource[] = [{
+    id: 'builtin-mnemon',
+    packages: ['mnemon'],
+    evidence: 'documented',
+    areas: [{ root: 'osHome', relPath: '.mnemon', role: 'config' }],
+  }];
+  const adapter = new PluginDataAdapter('pluginData', { sources: builtin, env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  const shadowWarn = out.warnings.find((w) => w.includes('dsh-shadow') && w.includes('builtin-mnemon'));
+  assert.ok(shadowWarn !== undefined, 'shadow 告警应包含胜出的内置来源 id：' + JSON.stringify(out.warnings));
+  assert.match(shadowWarn, /osHome:\.mnemon/, 'shadow 告警应包含命中的 root 与 relPath');
+});
+
+test('P2-2 告警溢出可见：30 条声明告警展示 20 条并附带 +10 汇总，无静默截断', async () => {
+  const ctx = ctxFor('C:\\Users\\alice');
+  await ctx.fs.writeFile('profiles/web/package.json', bytes('{"dependencies":{"dsh-noisy":"1.0.0"}}'));
+  // 一条声明里给 30 个非法 exclude 项（每项触发 1 条 patternWarning；前 20 条逐条输出，后 10 条进溢出）
+  const badExcludes = Array.from({ length: 30 }, (_, i) => `/abs-${i}/`);
+  await ctx.fs.writeFile(
+    'profiles/web/node_modules/dsh-noisy/package.json',
+    bytes(JSON.stringify({ name: 'dsh-noisy', dsh: { dataDirs: [{ path: '.noisy', exclude: badExcludes }] } })),
+  );
+  const adapter = new PluginDataAdapter('pluginData', { sources: [], env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  const itemWarnings = out.warnings.filter((w) => w.includes('exclude 项不生效'));
+  assert.equal(itemWarnings.length, 20, '逐条告警应展示 20 条');
+  const trunc = out.warnings.find((w) => w.includes('+10'));
+  assert.ok(trunc !== undefined, '30 条时应展示 +10 溢出汇总：' + JSON.stringify(out.warnings));
+  assert.match(trunc, /30/);
+});
