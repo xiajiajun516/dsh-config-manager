@@ -18,6 +18,8 @@ import { PluginDataAdapter } from './plugin-data.ts';
 import { makeContext, makeImportContext, sha256Hex } from './test-helpers.ts';
 import type { FileSystemFacade } from '../core/types.ts';
 import { claimedDshHomeTopLevels } from '../core/plugin-data-registry.ts';
+import { buildIdentityTable } from '../core/plugin-data-registry.ts';
+import { remapSelection } from '../core/selection-model.ts';
 import { buildImportGaps } from '../core/import-gaps.ts';
 import type { PluginDataSource } from '../core/plugin-data-registry.ts';
 import type { FilesSection } from '../schema/types.ts';
@@ -712,13 +714,14 @@ async function seedDeclaredResolve(
   pkg: string,
   area: Record<string, unknown>,
   configValue: string,
+  configPath = '.outside-plugin/config.json',
 ): Promise<void> {
   await ctx.fs.writeFile('profiles/web/package.json', bytes(JSON.stringify({ dependencies: { [pkg]: '^1.0.0' } })));
   await ctx.fs.writeFile(
     `profiles/web/node_modules/${pkg}/package.json`,
     bytes(JSON.stringify({ name: pkg, dsh: { dataDirs: [area] } })),
   );
-  await ctx.fs.writeFile('.outside-plugin/config.json', bytes(JSON.stringify({ dataPath: configValue })));
+  await ctx.fs.writeFile(configPath, bytes(JSON.stringify({ dataPath: configValue })));
 }
 
 test('F1-01 未授权的外部位置：不回落收集，零文件 + 一条告警', async () => {
@@ -812,8 +815,7 @@ test('P0-2b 开关关：报告说「重叠 + 本版默认关闭」，不许谎�
   assert.doesNotMatch(line, /因归属收敛不再重复/, `没生效就不得声称「不再重复」，实际：${line}`);
 });
 
-test('P0-2b 开关开：报告说「因归属收敛不再重复」，计数等于实际被扣的文件数', async () => {
-  const ctx = ctxFor(HOME);
+test('P0-2b 开关开：报告说「因归属收敛不再重复」，计数等于实际被扣的文件数', async () => {  const ctx = ctxFor(HOME);
   await seedOverlap(ctx);
   const adapter = new PluginDataAdapter('pluginData', { sources: overlapSources, env: {}, ownerDeduction: true });
   const out = await adapter.export(ctx, { includeSecrets: false });
@@ -828,4 +830,75 @@ test('P0-2b 开关开：报告说「因归属收敛不再重复」，计数等�
   assert.match(line, /因归属收敛不再重复/, `实际：${line}`);
   assert.match(line, /^1 个文件/, `计数必须等于被扣的 1 个文件，实际：${line}`);
   assert.doesNotMatch(line, /默认关闭/, `已生效就不得再说默认关闭，实际：${line}`);
+});
+
+/**
+ * §6.3 场景二：`resolve` 让路径搬家。
+ *
+ * 红证据（`stableIdentity` 关闭 = 实现前的行为）：同一块数据在 T1/T2 拿到两个不同的单元 id，
+ * 用户勾选随之丢失。身份稳定后两次都必须是同一个 `DataIdentity`。
+ */
+test('P1-1 场景二：resolve 搬家后身份不变；关着开关仍按旧路径派生（勾选会丢）', async () => {
+  const unitIdsOf = async (configValue: string, stableIdentity: boolean): Promise<string[]> => {
+    const ctx = ctxFor(HOME);
+    await seedDeclaredResolve(
+      ctx,
+      'dsh-move',
+      { path: '.p/data', role: 'config', resolve: { from: '.p/config.json', key: 'dataPath' } },
+      configValue,
+      '.p/config.json',
+    );
+    await ctx.fs.writeFile(configValue + '/state.json', bytes('{"a":1}'));
+    const adapter = new PluginDataAdapter('pluginData', { env: {}, stableIdentity });
+    const out = await adapter.export(ctx, { includeSecrets: false });
+    return adapter.listUnits(out).map((u) => u.id);
+  };
+  // 旧形态：路径变 ⇒ 身份变（这正是 V3-A-01 的后果）
+  assert.deepEqual(await unitIdsOf('.p/data', false), ['pluginData:.p/data']);
+  assert.deepEqual(await unitIdsOf('.p/data-moved', false), ['pluginData:.p/data-moved'], '旧行为：同一块数据换了身份');
+  // 身份稳定：锚在声明路径上，两次同一个身份
+  assert.deepEqual(await unitIdsOf('.p/data', true), ['pluginData:id:dsh-move/data']);
+  assert.deepEqual(await unitIdsOf('.p/data-moved', true), ['pluginData:id:dsh-move/data'], '路径变了身份不变');
+});
+
+/**
+ * §6.3 场景一：声明没有 `id` → 自动补派生身份（阶段一），旧路径键进别名表。
+ */
+test('P1-1 场景一：无 id 区域获得派生身份，旧路径键经别名表接回', async () => {
+  const ctx = ctxFor(HOME);
+  const sources: PluginDataSource[] = [{
+    id: 'declared:dsh-noid', packages: ['dsh-noid'], evidence: 'fixture',
+    areas: [{ root: 'osHome', relPath: '.noid/data', role: 'config' }],
+  }];
+  await ctx.fs.writeFile('.noid/data/store.json', bytes('{"a":1}'));
+  const adapter = new PluginDataAdapter('pluginData', { sources, env: {}, stableIdentity: true });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(adapter.listUnits(out).map((u) => u.id), ['pluginData:id:dsh-noid/data']);
+  const table = buildIdentityTable(sources);
+  const remap = remapSelection(['pluginData:.noid/data'], table, 'pluginData');
+  assert.deepEqual([...remap.effective], ['pluginData:id:dsh-noid/data'], '旧勾选接回新身份');
+  assert.deepEqual(remap.unmapped, []);
+});
+
+/**
+ * §6.3 场景三：父子 + 跨分区（父 config、子 assets）—— 扣掉之后同一份字节只进一个分区。
+ */
+test('P1-1 场景三：父子跨分区只进子区，父区不再带同一份文件', async () => {
+  const ctx = ctxFor(HOME);
+  const sources: PluginDataSource[] = [{
+    id: 'declared:dsh-pkg-a', packages: ['dsh-pkg-a'], evidence: 'fixture',
+    areas: [
+      { root: 'osHome', relPath: '.pkg-a', role: 'config', declaredId: 'main' },
+      { root: 'osHome', relPath: '.pkg-a/media/assets', role: 'assets', declaredId: 'assets', parentId: 'main' },
+    ],
+  }];
+  await ctx.fs.writeFile('.pkg-a/settings.json', bytes('{}'));
+  await ctx.fs.writeFile('.pkg-a/media/assets/hero.png', bytes('img'));
+
+  const config = new PluginDataAdapter('pluginData', { sources, env: {}, ownerDeduction: true });
+  const assets = new PluginDataAdapter('pluginAssets', { sources, env: {}, ownerDeduction: true });
+  const configOut = await config.export(ctx, { includeSecrets: false });
+  const assetOut = await assets.export(ctx, { includeSecrets: false });
+  assert.deepEqual(configOut.data.files.map((f) => f.relativePath), ['.pkg-a/settings.json']);
+  assert.deepEqual(assetOut.data.files.map((f) => f.relativePath), ['.pkg-a/media/assets/hero.png']);
 });

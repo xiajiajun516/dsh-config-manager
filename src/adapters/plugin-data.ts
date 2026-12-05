@@ -51,6 +51,7 @@ import type { RecursiveListing } from '../utils/recursive-walk.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import {
   BUILTIN_PLUGIN_DATA_SOURCES, RESERVED_ROOT_MAX_ENTRIES, areaKey, areaOfPath, areasForSection,
+  buildIdentityTable,
   cacheHolesOf, dshHomePrefixInOsHome, encodeRootRef, isDeductedRel, isExcludedByDeclaration,
   isExcludedRel, isUnderCacheHole, isWithinAnyPrefix,
   resolveDeclaredOverlaps, reservedRootSources, splitRootRef,
@@ -61,7 +62,8 @@ import {
 } from '../core/plugin-data-drift.ts';
 import type { DeclaredAreaRecord } from '../core/plugin-data-drift.ts';
 import type {
-  PluginDataArea, PluginDataDroppedArea, PluginDataRoot, PluginDataSource, PluginDataSection,
+  PluginDataArea, PluginDataDroppedArea, PluginDataRoot, PluginDataSource, PluginDataSection, IdentityRecord,
+  IdentityTable,
 } from '../core/plugin-data-registry.ts';
 import { MAX_RESOLVE_CONFIG_BYTES, resolveAreaPosition } from '../core/plugin-data-registry.ts';
 import { parseJsonSafe } from '../utils/json.ts';
@@ -193,6 +195,15 @@ export interface PluginDataAdapterOptions {
    * 下降，用户会以为丢数据 —— 先让报告解释「因归属收敛不再重复」，观察无回归再改缺省。
    */
   readonly ownerDeduction?: boolean;
+  /**
+   * 身份稳定（`V3-A-01`）。**缺省 false = 沿用旧的路径派生单元 id**（回滚方案：旧 `unitIdOf`
+   * 并行留一版）。
+   *
+   * 打开后单元 id 统一走 `DataIdentity`（`id:<pkg>/<areaId>`），没有手写 `id` 的区域换成派生
+   * 身份 `id:<pkg>/<派生段>` —— 这是**用户可见的身份变化**，机器上已存的勾选拿着旧串，必须靠
+   * `core/selection-model.ts` 的别名映射接回来（`remapSelection`），否则等于替用户清空勾选。
+   */
+  readonly stableIdentity?: boolean;
 }
 
 export class PluginDataAdapter extends FileCollectionAdapter {
@@ -215,6 +226,10 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   private readonly env: Readonly<Record<string, string | undefined>>;
   /** 父子扣除是否生效（缺省 false：保留旧行为一版，见 `PluginDataAdapterOptions.ownerDeduction`） */
   private readonly ownerDeduction: boolean;
+  /** 身份稳定是否生效（缺省 false：旧 `unitIdOf` 并行留一版，见 `stableIdentity`） */
+  private readonly stableIdentity: boolean;
+  /** 本轮身份表（`stableIdentity` 开着时建好，`unitIdOf` 读它） */
+  private readonly identityTables = new WeakMap<readonly PluginDataEntry[], IdentityTable>();
   /**
    * 自述声明缓存。**必须带 ctx 键**（homeDir + profile + dshHomeDir）：这台机器装了某插件，
    * 不代表另一台装了 —— 缓存若按实例共享，导入到「没装该插件」的目标机时会拿源机的声明去放行写入，
@@ -255,6 +270,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     this.declaredTtlMs = options.declaredTtlMs ?? DECLARED_TTL_MS;
     this.env = options.env ?? process.env;
     this.ownerDeduction = options.ownerDeduction === true;
+    this.stableIdentity = options.stableIdentity === true;
   }
 
   /**
@@ -398,9 +414,16 @@ export class PluginDataAdapter extends FileCollectionAdapter {
           // 未授权，已跳过（不是「已拒绝」：我们从没向用户要过这份授权）
           continue;
         }
+        // `declaredRelPath` 记的是**声明里写的**那个路径：身份锚在它上面，`resolve` 搬家时
+        // 身份不跟着变（`V3-A-01`：路径一变勾选就丢，而契约承诺的恰恰相反）。
         areas.push(pos.root === area.root && pos.relPath === area.relPath
           ? area
-          : { ...area, root: pos.root, relPath: pos.relPath });
+          : {
+            ...area,
+            root: pos.root,
+            relPath: pos.relPath,
+            declaredRelPath: area.declaredRelPath ?? area.relPath,
+          });
       }
       out.push({ ...source, areas });
     }
@@ -869,6 +892,12 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     if (decoded === null) return normalizePath(relativePath);
     const hit = areaOfPath(entries, decoded.root, decoded.rel);
     if (hit === null) return relativePath;
+    // `stableIdentity` 开：身份走 `DataIdentity`（锚在声明路径上，`resolve` 搬家不换身份）。
+    // 关（缺省）：保持旧形态，一字不改 —— 旧 unitIdOf 并行留一版，迁移期不许有静默行为变化。
+    if (this.stableIdentity) {
+      const record = this.identityRecordFor(entries, hit.area);
+      if (record !== null) return record.identity.key;
+    }
     // 声明方给了稳定 id 就用它（目录改名不换单元身份）；否则回退到根 + 相对路径。
     // 自述来源的 id 必须带包名：section 是共享的，两个插件同写 `id: "runtime"` 时只写 areaId
     // 会算出同一个单元 id（A 的勾选管到 B 的数据）—— 与 selection-model 的树侧同一条规则
@@ -877,6 +906,34 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       ? 'id:' + (pkg !== null ? pkg + '/' : '') + hit.area.areaId
       : areaKey(hit.area.root, hit.area.relPath);
     return id === null ? relativePath : id;
+  }
+
+  /**
+   * 一轮清单的身份表（按区域表缓存：一张表服务整轮，不逐文件重算）。
+   *
+   * 表从**本轮区域表**建而不是从实例字段：同样的 (根, 相对路径) 在两路并发里可能属于不同来源，
+   * 实例字段会串台（审计 P2-7 的同一条根因）。
+   */
+  private identityRecordFor(
+    entries: readonly PluginDataEntry[],
+    area: PluginDataArea,
+  ): IdentityRecord | null {
+    let table = this.identityTables.get(entries);
+    if (table === undefined) {
+      const seen = new Set<string>();
+      const sources: PluginDataSource[] = [];
+      for (const entry of entries) {
+        if (seen.has(entry.source.id)) continue;
+        seen.add(entry.source.id);
+        sources.push(entry.source);
+      }
+      table = buildIdentityTable(sources);
+      this.identityTables.set(entries, table);
+    }
+    for (const record of table.records) {
+      if (record.root === area.root && record.relPath === area.relPath) return record;
+    }
+    return null;
   }
 
   /**

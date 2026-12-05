@@ -150,6 +150,13 @@ export interface PluginDataArea {
   readonly deductedRel?: readonly string[];
   /** 扣除是否正在生效（开关关着时 `deductedRel` 仍挂着供报告计数，但不参与收集判定） */
   readonly deductionApplied?: boolean;
+  /**
+   * 声明里写的原始路径（只在 `resolve` 把位置搬到别处时才有值）。
+   *
+   * 数据身份必须锚在**声明**上，不能锚在 `relPath` 上：`resolve` 每轮按插件自己的配置重解析，
+   * 路径一变 `relPath` 就变，身份跟着变 ⇒ 用户勾选丢失（`V3-A-01` 的根）。所以派生身份读这个。
+   */
+  readonly declaredRelPath?: string;
 }
 
 /** 一个第三方插件来源 */
@@ -642,6 +649,136 @@ export function areaKey(root: PluginDataRoot, rel: string): string | null {
   const norm = normalizeHomeRel(rel);
   if (norm === null || norm !== rel) return null;
   return root === 'dshHome' ? '@$' + norm : norm;
+}
+
+/**
+ * 区域的数据身份（`V3-A-01`）—— 与物理路径解耦的那一半。
+ *
+ * 四个概念从这一版起分开，别再互相代用：
+ *  - **物理路径** `PhysicalLocation`：`root + relPath`，`resolve`/`env` 每轮都可能改；
+ *  - **数据身份** `DataIdentity`：`id:<pkg>/<areaId>`，跨路径变化保持同一串；
+ *  - **选择键** `selectionKey`：`<section>:<identity|回退路径键>`，用户在界面上勾的那个；
+ *  - **区域 id** `areaId`：作者手写的那个（`declaredId`），派生的不算作者意图。
+ *
+ * 为什么派生身份要锚在**声明路径**上：`resolve` 让路径搬家时 `relPath` 会变，若身份从它派生，
+ * 路径一变勾选就丢（契约 §2.4 承诺的恰恰相反）。
+ */
+export interface DataIdentity {
+  /** 身份串：`id:<pkg>/<areaId>`（pkg 对内置来源是来源 id） */
+  readonly key: string;
+  /** 命名空间：声明来源是 npm 包名，内置来源是来源 id */
+  readonly packageName: string;
+  readonly areaId: string;
+  /** 是不是由路径派生（作者没写 `id`）；阶段一自动补，阶段二要求作者显式写 */
+  readonly derived: boolean;
+}
+
+/** 身份的命名空间：声明来源 → 包名（`pluginData` 是所有插件共享的 section，必须靠它区分） */
+export function packageNamespaceOf(source: PluginDataSource): string {
+  if (source.id.startsWith('declared:')) return source.packages[0] ?? source.id;
+  return source.id;
+}
+
+/** 派生 `areaId`：取声明路径的末段并按 `areaId` 字符集归一（`.mnemon/data` → `data`） */
+export function derivedAreaId(relPath: string): string {
+  const last = relPath.split('/').filter((s) => s !== '').pop() ?? relPath;
+  const cleaned = last
+    .replace(/^\.+/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^[-._]+/, '')
+    .replace(/[-._]+$/, '');
+  return cleaned === '' ? 'root' : cleaned.slice(0, 40);
+}
+
+/** 单区域的基础身份（同一包内撞名由 `buildIdentityTable` 消歧，见该函数） */
+export function identityOf(source: PluginDataSource, area: PluginDataArea): DataIdentity {
+  const packageName = packageNamespaceOf(source);
+  const declared = area.declaredId ?? area.areaId;
+  if (declared !== undefined && declared !== '') {
+    return { key: 'id:' + packageName + '/' + declared, packageName, areaId: declared, derived: false };
+  }
+  const areaId = derivedAreaId(area.declaredRelPath ?? area.relPath);
+  return { key: 'id:' + packageName + '/' + areaId, packageName, areaId, derived: true };
+}
+
+/** 旧形态的路径键：改了身份之后仍要能被认出来（别名表用它把旧勾选接回来） */
+export function identityAliasesOf(area: PluginDataArea): readonly string[] {
+  const keys: string[] = [];
+  const declaredRel = area.declaredRelPath ?? area.relPath;
+  for (const rel of [declaredRel, area.relPath]) {
+    const key = areaKey(area.root, rel);
+    if (key !== null && !keys.includes(key)) keys.push(key);
+  }
+  return keys;
+}
+
+/** 一个区域的身份记录：身份 + 物理位置 + 旧键别名（选择键映射的唯一输入） */
+export interface IdentityRecord {
+  readonly identity: DataIdentity;
+  readonly sourceId: string;
+  readonly root: PluginDataRoot;
+  readonly relPath: string;
+  /** 旧形态的选择键（不含 section 前缀）；顺序：声明路径在前，当前路径在后 */
+  readonly aliases: readonly string[];
+}
+
+export interface IdentityTable {
+  readonly records: readonly IdentityRecord[];
+  /** 身份串 → 记录 */
+  readonly byIdentity: ReadonlyMap<string, IdentityRecord>;
+  /** 旧键（别名）→ 身份串 */
+  readonly byAlias: ReadonlyMap<string, string>;
+  /** 同一包里派生 id 撞名、被迫退回「整串路径」形态的那些区域（报告要能解释） */
+  readonly collisions: readonly IdentityRecord[];
+}
+
+/**
+ * 全来源身份表（`V3-A-01` 的映射表）。
+ *
+ * 撞名消歧：同一命名空间里两个区域派生出同一个 `areaId`（`.pkg/x/data` 与 `.pkg/y/data`）
+ * 时，**后到者**退回「整串路径归一」形态，而不是随机挑一个 —— 身份必须确定性，否则同一台机器
+ * 两次解析出来的选择键不一样，勾选会自己漂。
+ */
+export function buildIdentityTable(sources: readonly PluginDataSource[]): IdentityTable {
+  const base: { source: PluginDataSource; area: PluginDataArea; identity: DataIdentity }[] = [];
+  for (const source of sources) {
+    for (const area of source.areas) base.push({ source, area, identity: identityOf(source, area) });
+  }
+  const taken = new Set<string>();
+  const records: IdentityRecord[] = [];
+  const collisions: IdentityRecord[] = [];
+  for (const item of base) {
+    let identity = item.identity;
+    if (taken.has(identity.key)) {
+      const rel = item.area.declaredRelPath ?? item.area.relPath;
+      const fallback = rel.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-._]+/, '').slice(0, 40) || 'root';
+      let key = 'id:' + identity.packageName + '/' + fallback;
+      let n = 2;
+      while (taken.has(key)) { key = 'id:' + identity.packageName + '/' + fallback + '-' + n; n += 1; }
+      identity = { ...identity, key, areaId: fallback };
+    }
+    taken.add(identity.key);
+    const record: IdentityRecord = {
+      identity,
+      sourceId: item.source.id,
+      root: item.area.root,
+      relPath: item.area.relPath,
+      aliases: identityAliasesOf(item.area),
+    };
+    if (identity.areaId !== item.identity.areaId) collisions.push(record);
+    records.push(record);
+  }
+  const byIdentity = new Map<string, IdentityRecord>();
+  const byAlias = new Map<string, string>();
+  for (const record of records) {
+    byIdentity.set(record.identity.key, record);
+    for (const alias of record.aliases) {
+      // 别名只登记一次：两个区域抢同一个旧键时，先到者保留（另一个的身份仍可按身份命中）
+      if (!byAlias.has(alias)) byAlias.set(alias, record.identity.key);
+    }
+  }
+  return { records, byIdentity, byAlias, collisions };
 }
 
 /**
