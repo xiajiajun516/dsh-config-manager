@@ -57,7 +57,7 @@ git stash list | count            → 0
 
 ### 2.3 核-3 在飞工作边界
 
-- `src/sync/v2`：**122 文件**在飞（`src/sync` 全量 297）；最近 5 笔提交中 3 笔直接命中。
+- src/sync/v2 目录：**122 文件**在飞（src/sync 全量 297）；最近 5 笔提交中 3 笔直接命中。
 - **交叉面（实测，非推测）**：`src/sync/v2/engine/host-restore.ts:30` 复用 `executeRestorePlan` / `makeRestoreExecutor`；锁来自 `src/routes/sync-v2.ts:467` 的 `withMutationGate('sync-v2-restore', …)`。
 - **推论**：整改落点必须是**共享面**（`executeRestorePlan` / `makeRestoreExecutor` / `file-collection.writeThroughFacade`），只改 v1 调用点会让 v2 绕过。Phase 1a 不碰这三处的行为，只搬判定函数，故**与 v2 零冲突**；Phase 1b/4 改动前必须先与 v2 线对齐签名。
 
@@ -68,7 +68,7 @@ git stash list | count            → 0
 | INV-FS-008 | `src/adapters/file-collection.ts:710-758` | `applyItem` 全程仅 `isReservedInternalRel`（`:715-718`）一道**字符串**判定；写盘两条路 = `:731` `mkdir`+`:737` `copyFile`+`:738` `rename`（无 fsync、无 symlink 策略）、`:768-770` 宿主门面 `writeFile`。零 realpath 层。 | **成立** |
 | INV-RESTORE-007 | `src/core/journal.ts:604-606`；`TERMINAL_STATES` `:62-64`；`ALLOWED_TRANSITIONS` `:67-78` | 豁免集只跳过 `COMMITTED`（`:604`）与「完整回滚的 `ROLLED_BACK`」（`:605`），其余凡 `snapshotId` 非空即 `referenced.add`（`:606`）。`NEEDS_ATTENTION` 是 terminal（`:63`）且唯一出口需人工触发（`:77`）。**`RECOVERED` 同样 pin**（`COMMITTED→RECOVERED` 合法，`:72`）——审查 RV-02 的断言逐字成立。 | **成立**（且比原报告范围大） |
 | INV-COLLECTION-004 | `src/adapters/plugin-files.ts` vs `src/core/backup-plan.ts` | 敏感名判定命中数：`plugin-files.ts` = **0**，`backup-plan.ts` = **2**。CLI 有、GUI 无的分叉实测成立（审查 RV-07 的前提）。 | **成立** |
-| INV-CONCURRENCY-003 | `src/index.ts:2879/2918/2950-2952` | 导出走 `withTimeout(exportPromise, ROUTE_TIMEOUT_MS, …)`（`:2918`），`finally` 里 `settleThenRemove(exportDone, plainZipPath)`（`:2951`，最多等 2 s）后 `gate.release()`（`:2952`）。**导出不在 GLOBAL 锁内**；超时后可能「锁已释放、后台仍在写」。审查 RV-08 的前提逐字成立。 | **成立** |
+| INV-CONCURRENCY-003 | `src/index.ts:2879`、`:2918`、`:2950-2952` | 导出走 `withTimeout(exportPromise, ROUTE_TIMEOUT_MS, …)`（`:2918`），`finally` 里 `settleThenRemove(exportDone, plainZipPath)`（`:2951`，最多等 2 s）后 `gate.release()`（`:2952`）。**导出不在 GLOBAL 锁内**；超时后可能「锁已释放、后台仍在写」。审查 RV-08 的前提逐字成立。 | **成立** |
 
 **附**：`src/utils/atomic-write.ts:80` `SymlinkPolicy = 'follow' | 'reject'`、`:93-94` 默认 `'follow'`——RV-06「仓库内已有能力却未用」的前提成立；`restore.ts:43` 确实用 `atomicCopyFile`，未传策略。
 
