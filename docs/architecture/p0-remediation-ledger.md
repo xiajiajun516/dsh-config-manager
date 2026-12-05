@@ -48,6 +48,10 @@
 | **B6** | **1a 不跑全量 `npm test`**。理由：他人未提交的在飞代码（`src/routes/*` +144 行、`src/sync/v2/**`）会混进结果，**不可归因**。任务书 §4 对本阶段只点名 `restore-target-symlink.test.ts` 与新增判定函数测试，故不跑全量**不违反 §4**——收窄的是仓库 `AGENTS.md` 的通用验证顺序，不是任务书 | **未解除** | Phase 5 全量回归一次性补跑；届时在飞工作必须已落定 |
 | **B7** | **`node --test A B C` 混入不存在的路径时，静默丢弃该文件、其余照跑、exit 0** —— 假绿源。1a 派工文本把 `tests/core/restore.test.ts` 误写成 `src/core/` 下的同名文件，首次跑得到「13 tests / all pass / exit 0」，而 `restore.test.ts` 一条没跑。单跑缺失路径才 exit 1 | **已消除，规则化** | 所有阶段的 V 命令：**先 `Test-Path` 每一步点名文件**，再跑；报告必须报用例数，不报「全绿」 |
 | **B8** | `npm run check:all` 在 HEAD 上 **exit 1**，且**不止 markdownlint 一件**：① markdownlint 31 条 / 6 文件（audit 18 / plan 3 / review 1 / ledger 2 / dispatch 3 / preflight 6）；② `doc-paths` 两跳索引缺 3 条（我三份新文档未进 `docs/architecture/README.md`）；③ 修完 lint 后 `doc-paths` 又暴露我文档里 5 处失效路径引用。**零代码护栏错误** | **已解除** | 已清到 **exit 0**：lint `0 issues / 0 files`、`doc-paths missing=0`、`doc-index unlisted=0`、`doc-versions 不一致=0`、`typecheck` 0。代价：为过门禁在 `docs/architecture/README.md` 补了 3 行索引（内容新增，非格式改动，已单独披露） |
+| **B9** | **计划/审查的数字与代码不符**（`移动审计` 只读对账，队长抽验 5/5 成立）：① 计划里**查无**「8 adapter」「13 处写点」这两串，审查却引用了它们并指责不可对账；② 「7 个分区」计划出现 4 处，代码实测 9（基类家族）或 10（全部文件类分区）；③ 审查的「基类 + 6 子类」漏 `extras.ts` 与 `plugin-data.ts`，实为**基类 + 8 子类**，且计划基线 `ce80ca8b` 上就已是 8；④ `plan:152` 把 `settings` 算进「受影响面」，但 settings/ui 走 `settings.replace`（`settings.ts:163`），**永不经过 `writeThroughFacade`** | **未解除** | **不给 1b 用计划数字**：以本台账 §10 为权威覆盖清单。计划/审查正文属前序产物，订正需授权，本批不改 |
+| **B10** | **围栏在单测里恒放行 = 假覆盖**：`createTargetSafetyChecker` 用 `fssync.lstatSync` / `realpathSync.native` 直读真实磁盘，不走 `ctx.target.fs`。实测 6 个假 home 全返回 `null`（放行），因为假 home 不存在 → `ENOENT` → 父级投影落在 `rootReal` 内。**计划 §4.1 说的「桩不支持 → 全部导入被拒」不成立；相反，27 个 `makeContext` 适配器测试里围栏永远走放行分支，等于没测** | **未解除** | 1b 必须新增至少一个「真实临时目录 + 真 symlink 目标」的导入用例，且证明未打补丁时红。仅 6 个用 `mkdtemp` 的测试（attachments / external-entries / plugin-data / roundtrip / sessions / units）会真走围栏 |
+| **B11** | **`writeThroughFacade` 手上没有分区的根**：`pluginData` / `pluginAssets` 的根是 **osHome**（`core/backup.ts:197` 的 `OS_HOME_FILE_SECTIONS`），`plugin-data.ts` 在调 `super.applyItem` 前把 `fs` 与 `osHomeDir` 一起换掉；而 `writeThroughFacade`（`file-collection.ts:768`）只有 `ctx` 与 relPath。围栏若统一用 `ctx.target.homeDir`，这两个分区会**假越界或假放行** | **未解除** | 1b 在加围栏前必须把 `sectionFileRoot(this.id)` 的根传进写路径；`file-collection.ts:726` 已有二选一的正确示范 |
+| **B12** | **`symlink:'reject'` 抛的是无 `code` 的普通 `Error`**（`utils/atomic-write.ts:204`）。任何按 `err.code` 分类的调用方接不住，会退化成「未知错误」文案；且 `resolveTarget` **只 lstat 最终目标**（`:201`），不查中间目录——home 内某目录是 junction 时目标本身不是链接，`reject` 照放行 | **未解除** | RV-06 是**补丁不是修复**：1b 必须同时接父级 realpath 投影（`target-safety` 的 `projectedParentReal`），否则「改 reject」不解决 INV-FS-008；并决定 `reject` 是否给 errno code |
 
 ## 5. 提交链（只本地，绝不 push）
 
@@ -169,3 +173,55 @@
 `npm run check:all` 依次跑：`markdownlint`（格式）+ `check-doc-paths`（两跳索引 + 反引号路径有效性）+ `check-doc-versions`（版本声明）+ `typecheck`。1a 的独立复核只报了「exit 1 = 31 条 markdownlint」，**漏了 doc-paths 的两跳索引缺失**；lint 清到 0 之后门禁仍是 exit 1。
 
 规则：报「门禁 exit 1」必须**逐子检查列出各自的数字**（lint issues / doc-paths missing / doc-index unlisted / 版本不一致 / typecheck 错数），只报第一段等于没报。新增 md 必须同时进分区 README 的表格行，否则第二跳失败。
+
+## 10. 1b 前对账（权威清单，覆盖计划/审查的数字）
+
+> 来源：`移动审计` 只读侦察（`git grep` + 读实现），队长抽验 5/5 成立。**这一节是 1b 的覆盖面依据；计划 §4.1/§4.4 与审查 §4 的数字不作依据（见 B9）。**
+
+### 10.1 文件类适配器：基类 + **8** 子类（不是 6）
+
+`git grep -c "extends FileCollectionAdapter" -- src/adapters` →
+
+| 类 | file | 分区 id |
+|---|---|---|
+| `FileCollectionAdapter`（abstract 基类，`applyItem` 定义处） | `src/adapters/file-collection.ts` | — |
+| `SkillsAdapter` | `src/adapters/skills.ts` | `skills` |
+| `AgentPresetsAdapter` | `src/adapters/agent-presets.ts` | `agentPresets` |
+| `AgentInstructionsAdapter` | `src/adapters/agent-instructions.ts` | `agentInstructions` |
+| `AttachmentsAdapter` | `src/adapters/attachments.ts` | `attachments` |
+| `SessionsAdapter`（override 后调 super） | `src/adapters/sessions.ts` | `sessions` |
+| `SelfAdapter`（override 后调 super） | `src/adapters/self.ts` | `self` |
+| `ExtrasAdapter`（自写 + 调 super） | `src/adapters/extras.ts` | `extras` |
+| `PluginDataAdapter`（override 时**换 fs 与 osHomeDir**） | `src/adapters/plugin-data.ts` | `pluginData` + `pluginAssets` |
+| `PluginFilesAdapter`（**implements，不经基类**） | `src/adapters/plugin-files.ts` | `pluginFiles` |
+
+审查列的 6 个 = 上表里「走 super」的前 6 个，**漏了 `extras` 与 `plugin-data`**；且计划基线 `ce80ca8b` 上就已是 8 个，不是后来新增。
+
+### 10.2 写 home 的写入点（三类，性质不同）
+
+| 类 | 数量 | 位置 | 特征 |
+|---|---|---|---|
+| **A 走宿主门面** `ctx.target.fs.writeFile` | 8 | `file-collection.ts:768`（被 `:753` / `:756` 调用）+ `extras.ts` + `plugin-files.ts` + `mcp.ts` + `plugins.ts`×4 | 同目录 tmp + fsync + rename；**基类只覆盖第 1 处** |
+| **B 裸 fs**（大条目分支） | 3 | `file-collection.ts` 的 `:731` `mkdir` / `:737` `copyFile` / `:738` `rename` | **无 fsync、无 symlink 策略、不经门面** |
+| **C 不经 fs 门面**（不在 INV-FS-008 面内） | — | `settings.ts`（settings/ui 走 `settings.replace`）、`credentials.ts`、providers/prompts/mcp/plugins 的行写走 patch 门面 | 围栏盖不到，**不得写进 1b 的覆盖面** |
+
+`applyItem` 实现共 **14** 处（`file-collection` / `extras` / `plugin-data` / `self` / `sessions` / `credentials` / `mcp` / `plugin-files` / `plugins` / `prompts` / `providers` / `settings` / `ui` / `workspaces`）。
+
+### 10.3 文件类分区：**10** 个（`payload.kind === 'files'`，`src/schema/section-registry.ts`）
+
+`skills` / `agentPresets` / `agentInstructions` / `pluginFiles` / `sessions` / `self` / `pluginData` / `attachments` / `extras` / `pluginAssets`。
+其中基类家族覆盖 9 个（plugin-data 提供 2 个 id）；`pluginFiles` 由直接实现的适配器提供。
+
+### 10.4 「8 / 13 / 7」三个数字的失效情况
+
+| 计划说法 | 实测 | 判定 |
+|---|---|---|
+| 8 adapter | 8 子类（但 8 子类 → 9 个分区 id，不等于分区数） | **数字对，含义错** |
+| 13 处写点 | 计划全文**查无此串**（`13 处` / `13 个写点` / `8 个 adapter` 均 0 命中）；只在审查里被引用 | **审查引用了不存在的句子**（B9） |
+| 7 个分区 | 实测 9（基类家族）或 10（全部文件类） | **数字错** |
+
+### 10.5 对 1b 的三条硬结论
+
+1. **「先接基类」会漏口**：基类只覆盖 A 类第 1 处；`pluginFiles` 不经基类，`plugins`×4 与 `mcp` 根本不是 adapter。1b 的覆盖面必须按 §10.2 的 A + B 逐点列，不能按「先基类」推。
+2. **不要信「围栏会在测试里被触发」**：27 个 `makeContext` 用例里它恒走放行分支（B10）。1b 的验收必须有一个真实临时目录 + 真 symlink 的导入用例，且在基线上先红。
+3. **两个必须同时做的动作**：传根（B11）+ 接父级投影（B12）。只做 `symlink:'reject'` 不解决 junction 中间段，等于修了个补丁。
