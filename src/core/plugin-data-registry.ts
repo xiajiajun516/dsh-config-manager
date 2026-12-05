@@ -1111,6 +1111,134 @@ function coveredBy(rel: string, bases: readonly string[]): boolean {
   return bases.some((base) => isRelWithin(rel, base));
 }
 
+/* ---------------------------------------------- P1-2 全来源 owner 收敛 */
+
+/** 来源类别：内置 / 插件自述声明 / 主目录外绝对路径 */
+export type CoverageClass = 'builtin' | 'declared' | 'absolute';
+
+/** 一组覆盖集：osHome 与 dshHome 必须分开（同名路径是两个物理目录） */
+export interface CoverageSet {
+  readonly osHome: readonly string[];
+  readonly dshHome: readonly string[];
+  readonly absolute: readonly string[];
+}
+
+/** 三分组覆盖集：内置 / 声明 / absolute，各自独立（这一层只做归类，不做优先级） */
+export interface OwnerCoverage {
+  readonly builtin: CoverageSet;
+  readonly declared: CoverageSet;
+  readonly absolute: CoverageSet;
+}
+
+/** 区域属于哪一类：绝对路径优先（它可能来自任何来源），其余按来源是否自述 */
+export function coverageClassOf(source: PluginDataSource, area: PluginDataArea): CoverageClass {
+  if (area.root === 'absolute') return 'absolute';
+  return source.id.startsWith('declared:') ? 'declared' : 'builtin';
+}
+
+/**
+ * 覆盖集三分组（`P1-2`）。
+ *
+ * 与旧的 `builtinCoverage` 的差别：那个只回答「内置挡住了哪些声明」，把「声明之间也互相
+ * 重叠」「absolute 区域既可能来自内置也可能来自声明」两种情况丢在了视野外。这里先按类别把
+ * 覆盖面摊平，优先级由 `convergeOwners` 单独决定 —— 归类与裁决分开，报告才能解释「谁盖了谁」。
+ *
+ * 只收「可收集角色」（cache 不产生覆盖）：cache 是「知道但不带」，不得挡住别人对同一路径的声明。
+ */
+export function ownerCoverage(sources: readonly PluginDataSource[]): OwnerCoverage {
+  const empty = (): { osHome: string[]; dshHome: string[]; absolute: string[] } =>
+    ({ osHome: [], dshHome: [], absolute: [] });
+  const out = { builtin: empty(), declared: empty(), absolute: empty() };
+  for (const source of sources) {
+    for (const area of source.areas) {
+      if (sectionOfRole(area.role) === null) continue;
+      const bucket = out[coverageClassOf(source, area)];
+      if (area.root === 'absolute') {
+        const abs = normalizeStoredAbsolute(area.relPath);
+        if (abs !== null) bucket.absolute.push(abs);
+        continue;
+      }
+      const rel = normalizeHomeRel(area.relPath);
+      if (rel === null) continue;
+      if (area.root === 'dshHome') bucket.dshHome.push(rel);
+      else bucket.osHome.push(rel);
+    }
+  }
+  return out;
+}
+
+/** 一条被收敛掉的区域（报告用：谁被谁盖了，不静默挑一个） */
+export interface OwnerConvergenceDrop {
+  readonly sourceId: string;
+  readonly pkg: string;
+  readonly root: PluginDataRoot;
+  readonly relPath: string;
+  readonly class: CoverageClass;
+  /** 胜出者的来源 id（报告必须点名，用户才知道数据去了哪） */
+  readonly claimedBy: string;
+}
+
+/** 收敛结果：存活来源 / 整条消失的来源 / 逐区域明细 */
+export interface OwnerConvergenceResult {
+  readonly kept: PluginDataSource[];
+  readonly dropped: PluginDataSource[];
+  readonly drops: readonly OwnerConvergenceDrop[];
+}
+
+/** 优先级：内置 > 声明 > absolute（同组内先到者胜；内置优先级保留是计划明写的） */
+const COVERAGE_PRECEDENCE: Record<CoverageClass, number> = { builtin: 0, declared: 1, absolute: 2 };
+
+/**
+ * 全来源 owner 收敛（`P1-2`）。
+ *
+ * 规则：同一 `root + relPath` 只留一个来源，按 `COVERAGE_PRECEDENCE` 裁决；同类别内先到者胜。
+ * **每一次丢都产出一条 `OwnerConvergenceDrop`**，点名胜出者 —— 计划要求「双 owner 可解释」，
+ * 静默挑一个会让同一份数据在两台机器上进不同分区，且用户看不到它去哪了。
+ *
+ * 注意：`ownerOfRef` 遇到跨来源同路径会抛错（那是收集期的最后一道保险）。收敛器负责在
+ * **收集之前**把这种重复消解掉，两者配合而不是互相替代。
+ */
+export function convergeOwners(sources: readonly PluginDataSource[]): OwnerConvergenceResult {
+  const winner = new Map<string, { source: PluginDataSource; area: PluginDataArea; class: CoverageClass }>();
+  const drops: OwnerConvergenceDrop[] = [];
+  const droppedKeys = new Set<string>();
+  for (const source of sources) {
+    const pkg = source.packages[0] ?? source.id;
+    for (const area of source.areas) {
+      const key = area.root + '\u0000' + area.relPath;
+      const cls = coverageClassOf(source, area);
+      const current = winner.get(key);
+      if (current === undefined) {
+        winner.set(key, { source, area, class: cls });
+        continue;
+      }
+      const challengerWins = COVERAGE_PRECEDENCE[cls] < COVERAGE_PRECEDENCE[current.class];
+      const loser = challengerWins
+        ? { source: current.source, area: current.area, class: current.class, sourceId: current.source.id }
+        : { source, area, class: cls, sourceId: source.id };
+      if (challengerWins) winner.set(key, { source, area, class: cls });
+      drops.push({
+        sourceId: loser.sourceId,
+        pkg,
+        root: area.root,
+        relPath: area.relPath,
+        class: loser.class,
+        claimedBy: winner.get(key)!.source.id,
+      });
+      droppedKeys.add(loser.sourceId + '\u0000' + area.root + '\u0000' + area.relPath);
+    }
+  }
+  const kept: PluginDataSource[] = [];
+  const dropped: PluginDataSource[] = [];
+  for (const source of sources) {
+    const areas = source.areas.filter((area) =>
+      !droppedKeys.has(source.id + '\u0000' + area.root + '\u0000' + area.relPath));
+    if (areas.length === 0 && source.areas.length > 0) dropped.push(source);
+    else kept.push(areas.length === source.areas.length ? source : { ...source, areas });
+  }
+  return { kept, dropped, drops };
+}
+
 /**
  * 内置区域已覆盖路径上的声明消解（计划 §3.1 D2a）。
  *

@@ -14,7 +14,8 @@ import assert from 'node:assert/strict';
 
 import {
   BUILTIN_PLUGIN_DATA_SOURCES, areaBackup, areaKey, areaOfPath, areaSection, areasForSection,
-  cacheHolesOf, claimedDshHomeTopLevels, dshHomePrefixInOsHome, dshHomeRelOfOsHomeRel, encodeRootRef,
+  cacheHolesOf, claimedDshHomeTopLevels, convergeOwners, dshHomePrefixInOsHome, dshHomeRelOfOsHomeRel,
+  encodeRootRef, ownerCoverage,
   isDeductedRel, isExcludedByDeclaration, isExcludedRel, isForbiddenAbsolutePath, isUnderCacheHole,
   isWithinAnyPrefix, normalizeHomeRel, ownerOfRef, parseDeclaredAreas,
   parseDeclaredDataDirs, relInArea, resolveAreaPosition, resolveDeclaredOverlaps, reservedRootSources, sectionOfRole, splitRootRef,
@@ -855,5 +856,47 @@ test('V3-D-01 扣除只沿同一 root：osHome 与 dshHome 同名路径互不扣
   const dshArea = home.find((e) => e.area.root === 'dshHome');
   assert.equal(osArea?.area.excludeRel, undefined, 'osHome 的区域不该被 dshHome 的子区扣掉');
   assert.deepEqual(dshArea?.area.deductedRel, ['assets']);
+});
+
+test('P1-2 覆盖集三分组：内置 / 声明 / absolute 各自独立，cache 不产生覆盖', () => {
+  const builtin = sourceOf('mnemon', [
+    { root: 'osHome', relPath: '.mnemon/data', role: 'memory' },
+    { root: 'osHome', relPath: '.mnemon/cache', role: 'cache' },
+  ]);
+  const declared = sourceOf('declared:dsh-x', [
+    { root: 'osHome', relPath: '.x/data', role: 'config' },
+    { root: 'dshHome', relPath: 'storages/x.json', role: 'config' },
+    { root: 'absolute', relPath: 'D:/GameData/x', role: 'assets' },
+  ], ['dsh-x']);
+  const cover = ownerCoverage([builtin, declared]);
+  assert.deepEqual(cover.builtin.osHome, ['.mnemon/data'], 'cache 不算覆盖');
+  assert.deepEqual(cover.builtin.dshHome, []);
+  assert.deepEqual(cover.declared.osHome, ['.x/data']);
+  assert.deepEqual(cover.declared.dshHome, ['storages/x.json']);
+  assert.deepEqual(cover.absolute.absolute, ['D:/GameData/x'], '绝对路径独立成组，不混进 osHome');
+});
+
+test('P1-2 全来源收敛：内置优先，被盖的一方点名，绝不静默挑一个', () => {
+  const builtin = sourceOf('mnemon', [{ root: 'osHome', relPath: '.mnemon/data', role: 'memory' }]);
+  const declared = sourceOf('declared:dsh-x', [{ root: 'osHome', relPath: '.mnemon/data', role: 'config' }], ['dsh-x']);
+  const result = convergeOwners([builtin, declared]);
+  assert.equal(result.drops.length, 1, '每一次丢都要有记录');
+  const drop = result.drops[0]!;
+  assert.equal(drop.class, 'declared');
+  assert.equal(drop.claimedBy, 'mnemon', '报告必须点名胜出者');
+  assert.deepEqual(drop.relPath, '.mnemon/data');
+  assert.deepEqual(result.dropped.map((s) => s.id), ['declared:dsh-x'], '整条消失的来源要能列出来');
+  assert.deepEqual(result.kept.map((s) => s.id), ['mnemon'], '内置优先级保留');
+});
+
+test('P1-2 收敛不动不重叠的来源，也只按 (root, relPath) 判重', () => {
+  const a = sourceOf('declared:dsh-a', [{ root: 'osHome', relPath: '.a', role: 'config' }], ['dsh-a']);
+  const b = sourceOf('declared:dsh-b', [
+    { root: 'osHome', relPath: '.b', role: 'config' },
+    { root: 'dshHome', relPath: '.a', role: 'config' },
+  ], ['dsh-b']);
+  const result = convergeOwners([a, b]);
+  assert.deepEqual(result.drops, [], '同名不同 root 不是重复（两个物理目录）');
+  assert.deepEqual(result.kept.map((s) => s.id), ['declared:dsh-a', 'declared:dsh-b']);
 });
 
