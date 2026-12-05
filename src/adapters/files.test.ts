@@ -322,14 +322,14 @@ test('agentInstructions: 文件缺失 → 空分区 + dirEmpty 警告', async ()
 
 test('pluginFiles: 白名单导出（不存在跳过）+ 默认不包含', async () => {
   const src = makeContext('win32', 'C:\\Users\\alice');
-  await src.fs.writeFile('dsh-ssh.json', Buffer.from('{"hosts":[]}', 'utf8'));
+  await src.fs.writeFile('pet.json', Buffer.from('{"pet":"cat"}', 'utf8'));
   await src.fs.writeFile('other-file.json', Buffer.from('{"x":1}', 'utf8'));
 
-  const adapter = new PluginFilesAdapter(['dsh-ssh.json', 'pet.json']);
+  const adapter = new PluginFilesAdapter(['pet.json']);
   assert.equal(adapter.defaultIncluded, false, 'pluginFiles 默认不导出');
   const out = await adapter.export(src, { includeSecrets: false });
   assert.equal(out.data.files.length, 1);
-  assert.equal(out.data.files[0]?.relativePath, 'dsh-ssh.json');
+  assert.equal(out.data.files[0]?.relativePath, 'pet.json');
   assert.ok(!out.data.files.some((f) => f.relativePath === 'other-file.json'), '白名单外文件不导出');
 
   const sections = new Map([['pluginFiles', out.data]]);
@@ -337,7 +337,7 @@ test('pluginFiles: 白名单导出（不存在跳过）+ 默认不包含', async
   const items = await adapter.analyzeImport(out.data, makeImportContext(dst, sections));
   assert.equal(items[0]?.kind, 'Create');
   await adapter.applyItem(items[0]!, makeImportContext(dst, sections));
-  assert.equal(Buffer.from(await dst.fs.readFile('dsh-ssh.json')).toString(), '{"hosts":[]}');
+  assert.equal(Buffer.from(await dst.fs.readFile('pet.json')).toString(), '{"pet":"cat"}');
 });
 
 test('pluginFiles: 约定配置目录递归收集 + 与白名单去重 + 导入映射写回', async () => {
@@ -346,17 +346,17 @@ test('pluginFiles: 约定配置目录递归收集 + 与白名单去重 + 导入�
   await src.fs.writeFile('plugin-config/pluginA/a.json', Buffer.from('{"a":1}', 'utf8'));
   await src.fs.writeFile('plugin-config/pluginA/sub/b.toml', Buffer.from('b=2', 'utf8'));
   // 白名单文件
-  await src.fs.writeFile('dsh-ssh.json', Buffer.from('{"hosts":[]}', 'utf8'));
+  await src.fs.writeFile('pet.json', Buffer.from('{"pet":"cat"}', 'utf8'));
   // 白名单里显式点到的文件同时位于约定目录内 → 应去重，只收集一次
   //（whitelist 用与 collectDir 相同的相对路径 plugin-config/pluginA/a.json）
 
   // whitelist 命中约定目录内同路径文件：a.json 同时由白名单与目录收集 → 去重
-  const whitelist = ['dsh-ssh.json', 'plugin-config/pluginA/a.json'];
+  const whitelist = ['pet.json', 'plugin-config/pluginA/a.json'];
   const adapter = new PluginFilesAdapter(whitelist, 'plugin-config');
   const out = await adapter.export(src, { includeSecrets: false });
   const rels = out.data.files.map((f) => f.relativePath).sort();
-  // 白名单 dsh-ssh.json + 目录 a.json、sub/b.toml（a.json 白名单/目录交叉去重，只出现一次）
-  assert.deepEqual(rels, ['dsh-ssh.json', 'plugin-config/pluginA/a.json', 'plugin-config/pluginA/sub/b.toml']);
+  // 白名单 pet.json + 目录 a.json、sub/b.toml（a.json 白名单/目录交叉去重，只出现一次）
+  assert.deepEqual(rels, ['pet.json', 'plugin-config/pluginA/a.json', 'plugin-config/pluginA/sub/b.toml']);
 
   const sections = new Map([['pluginFiles', out.data]]);
   const dst = makeContext('linux', '/home/bob');
@@ -366,9 +366,37 @@ test('pluginFiles: 约定配置目录递归收集 + 与白名单去重 + 导入�
   for (const item of items) {
     await adapter.applyItem(item, makeImportContext(dst, sections));
   }
-  assert.equal(Buffer.from(await dst.fs.readFile('dsh-ssh.json')).toString(), '{"hosts":[]}');
+  assert.equal(Buffer.from(await dst.fs.readFile('pet.json')).toString(), '{"pet":"cat"}');
   assert.equal(Buffer.from(await dst.fs.readFile('plugin-config/pluginA/sub/b.toml')).toString(), 'b=2');
   assert.equal(Buffer.from(await dst.fs.readFile('plugin-config/pluginA/a.json')).toString(), '{"a":1}');
+});
+
+test('pluginFiles (Q17-A): 敏感名黑名单（dsh-ssh.json / .env / id_rsa / auth.json）绝不读盘且带告警', async () => {
+  const src = makeContext('win32', 'C:\\Users\\alice');
+  await src.fs.writeFile('dsh-ssh.json', Buffer.from('{"hosts":{"h":{"password":"pw"}}}', 'utf8'));
+  await src.fs.writeFile('pet.json', Buffer.from('{"pet":"cat"}', 'utf8'));
+  await src.fs.writeFile('plugin-config/.env', Buffer.from('SECRET=1', 'utf8'));
+  await src.fs.writeFile('plugin-config/id_rsa', Buffer.from('key', 'utf8'));
+  await src.fs.writeFile('plugin-config/auth.json', Buffer.from('{"token":"t"}', 'utf8'));
+  await src.fs.writeFile('plugin-config/normal.json', Buffer.from('{"ok":true}', 'utf8'));
+
+  const readPaths: string[] = [];
+  const realRead = src.fs.readFile.bind(src.fs);
+  src.fs.readFile = async (p: string) => {
+    readPaths.push(p);
+    return realRead(p);
+  };
+
+  const adapter = new PluginFilesAdapter(['dsh-ssh.json', 'pet.json'], 'plugin-config');
+  const out = await adapter.export(src, { includeSecrets: false });
+  assert.deepEqual(
+    out.data.files.map((f) => f.relativePath).sort(),
+    ['pet.json', 'plugin-config/normal.json'],
+  );
+  for (const blocked of ['dsh-ssh.json', 'plugin-config/.env', 'plugin-config/id_rsa', 'plugin-config/auth.json']) {
+    assert.equal(readPaths.includes(blocked), false, `${blocked} 不得被读取`);
+  }
+  assert.ok(out.warnings.some((w) => w.includes('dsh-ssh.json') && w.includes('plugin-config/.env')));
 });
 
 test('pluginFiles: 非法 collectDir（绝对路径/越界）构造即抛错', () => {
@@ -543,17 +571,17 @@ test('F23: self adapter 拒绝写内部 recovery/control-plane 保留区（但�
 
 test('ui-F2：白名单文件「存在但读不到」必须显式失败，绝不静默丢内容', async () => {
   const src = makeContext('win32', 'C:\\Users\\alice');
-  await src.fs.writeFile('dsh-ssh.json', Buffer.from('{"hosts":[]}', 'utf8'));
+  await src.fs.writeFile('pet.json', Buffer.from('{"pet":"cat"}', 'utf8'));
   const realRead = src.fs.readFile.bind(src.fs);
   src.fs.readFile = async (p: string) => {
-    if (String(p).endsWith('dsh-ssh.json')) {
-      const e = new Error('EACCES: permission denied, open dsh-ssh.json');
+    if (String(p).endsWith('pet.json')) {
+      const e = new Error('EACCES: permission denied, open pet.json');
       (e as { code?: string }).code = 'EACCES';
       throw e;
     }
     return realRead(p);
   };
-  const adapter = new PluginFilesAdapter(['dsh-ssh.json']);
+  const adapter = new PluginFilesAdapter(['pet.json']);
   // base：export 静默成功且该文件凭空消失（warnings 为空）→ 本断言在 base 上失败
   await assert.rejects(() => adapter.export(src, { includeSecrets: false }), /EACCES/);
 });

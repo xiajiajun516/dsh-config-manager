@@ -101,18 +101,18 @@ test('sessions：单元 = <projectKey>/<sessionId>（既不能捆整个项目，
 
 test('pluginFiles：逐文件单元（collectDir 下每个配置文件可单独带走）', async () => {
   const ctx = makeContext('win32', HOME);
-  await write(ctx, 'dsh-ssh.json', '{"hosts":[]}');
+  await write(ctx, 'pet.json', '{"pet":"cat"}');
   await write(ctx, 'plugin-config/foo/config.json', '{"a":1}');
   await write(ctx, 'plugin-config/bar/config.json', '{"b":2}');
   const adapter = new PluginFilesAdapter(undefined, 'plugin-config');
 
   const full = await adapter.export(ctx, { includeSecrets: false });
   assert.deepEqual(adapter.listUnits(full).map((u) => u.id).sort(), [
-    'pluginFiles:dsh-ssh.json', 'pluginFiles:plugin-config/bar/config.json', 'pluginFiles:plugin-config/foo/config.json',
+    'pluginFiles:pet.json', 'pluginFiles:plugin-config/bar/config.json', 'pluginFiles:plugin-config/foo/config.json',
   ]);
 
-  const filtered = await adapter.export(ctx, { includeSecrets: false, includeItems: { pluginFiles: ['pluginFiles:dsh-ssh.json'] } });
-  assert.deepEqual(filtered.data.files.map((f) => f.relativePath), ['dsh-ssh.json']);
+  const filtered = await adapter.export(ctx, { includeSecrets: false, includeItems: { pluginFiles: ['pluginFiles:pet.json'] } });
+  assert.deepEqual(filtered.data.files.map((f) => f.relativePath), ['pet.json']);
 });
 
 test('workspaces：一条记录一个单元，过滤只保留勾选的记录', async () => {

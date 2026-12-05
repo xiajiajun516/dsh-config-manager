@@ -1,8 +1,10 @@
 /**
  * pluginFiles 分区 adapter（可选，设计 §3.3/§1.2）：
  * 数据源 = 插件自有配置文件（相对 ~/.dsh 根）：
- *   1. 白名单固定文件（dsh-ssh.json、pet.json 等，避免扫描整个主目录）；
+ *   1. 白名单固定文件（pet.json 等，避免扫描整个主目录）；
  *   2. 约定的插件配置目录（collectDir，如 plugin-config/）递归收集其下所有文件。
+ * 统一敏感名黑名单（`isSensitivePluginFile`，含 `dsh-ssh.json` 等明文凭据/私钥文件）
+ * 优先于白名单与目录收集：命中即不读盘、不进包，并计入告警。
  * relativePath 一律是「相对 ~/.dsh 根」的完整路径（与白名单文件一致），
  * 导入时按同一相对路径写回原位置。默认关闭（defaultIncluded=false，用户显式勾选才导出）。
  */
@@ -22,8 +24,9 @@ import { unitAllowed, unitsFromFiles } from './units.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import { validateJsonSection } from './json-section.ts';
 import { writeImportFile } from './file-collection.ts';
+import { isSensitivePluginFile } from '../core/backup-plan.ts';
 
-export const DEFAULT_PLUGIN_FILE_WHITELIST: readonly string[] = ['dsh-ssh.json', 'pet.json'];
+export const DEFAULT_PLUGIN_FILE_WHITELIST: readonly string[] = ['pet.json'];
 
 export class PluginFilesAdapter implements ConfigAdapter<FilesSection> {
   readonly id = 'pluginFiles' as const;
@@ -46,11 +49,16 @@ export class PluginFilesAdapter implements ConfigAdapter<FilesSection> {
   async export(ctx: HostContext, options: ExportOptions): Promise<ExportSection<FilesSection>> {
     const files: FilesSection['files'] = [];
     const seen = new Set<string>();
+    const sensitiveSkipped: string[] = [];
     // Phase 1 条目级选择：**逐文件单元** —— 每个插件配置文件彼此独立，
     // 不像技能/会话那样构成 bundle（collectDir 下每个文件可单独带走）。
     const allow = options.includeItems?.[this.id];
-    // 1) 白名单固定文件（不存在则跳过，dsh-ssh.json 等为按需创建）
+    // 1) 白名单固定文件（不存在则跳过，按需创建；命中敏感名黑名单则绝不读盘、不进包）
     for (const rel of this.whitelist) {
+      if (isSensitivePluginFile(rel)) {
+        if (!(await this.absentOnDisk(ctx, rel))) sensitiveSkipped.push(rel);
+        continue;
+      }
       if (!unitAllowed(allow, `${this.id}:${rel}`)) continue;
       try {
         const data = await ctx.fs.readFile(rel);
@@ -72,9 +80,21 @@ export class PluginFilesAdapter implements ConfigAdapter<FilesSection> {
       } catch {
         // 目录不存在视为空
       }
+      // 链接目标敏感复核（Q17-A / RV-07）：与 FileCollectionAdapter.dropSensitiveLinks 同口径，
+      // 避免 symlink 以无害链接名把敏感目标带进包。
+      const sensitiveLinkPaths = new Set<string>();
+      for (const link of listing.followedFileLinks ?? []) {
+        if (!isSensitivePluginFile(link.target)) continue;
+        sensitiveLinkPaths.add(link.path);
+        listing.skippedLinks.push({ path: link.path, reason: 'sensitive' });
+      }
       const rels = listing.paths;
       for (const rel of rels) {
-        if (seen.has(rel)) continue;
+        if (seen.has(rel) || sensitiveLinkPaths.has(rel)) continue;
+        if (isSensitivePluginFile(rel)) {
+          sensitiveSkipped.push(rel);
+          continue;
+        }
         if (!unitAllowed(allow, `${this.id}:${rel}`)) continue;
         try {
           const data = await ctx.fs.readFile(rel);
@@ -86,11 +106,21 @@ export class PluginFilesAdapter implements ConfigAdapter<FilesSection> {
         }
       }
     }
+    const warnings = linkWarnings(msgOf(ctx), this.displayName, listing);
+    if (sensitiveSkipped.length > 0) {
+      const detail = sensitiveSkipped.slice(0, 5).join(', ')
+        + (sensitiveSkipped.length > 5 ? ` (+ ${sensitiveSkipped.length - 5})` : '');
+      warnings.push(msgOf(ctx)('adapter.sensitiveSkipped', {
+        type: this.displayName,
+        count: String(sensitiveSkipped.length),
+        detail,
+      }));
+    }
     return {
       sectionId: 'pluginFiles',
       data: { version: 1, files },
       counts: { files: files.length },
-      warnings: linkWarnings(msgOf(ctx), this.displayName, listing),
+      warnings,
     };
   }
 

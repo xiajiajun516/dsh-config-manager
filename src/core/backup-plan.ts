@@ -34,10 +34,10 @@
  *  - 命中 `isReservedInternalRel` 的内部命名空间（locks/snapshots/transactions…）跳过；
  *  - 运行时依赖目录 node_modules（任意深度）**整棵跳过**（issue #76：与 plugins 分区的 npm pack 同口径，
  *    依赖树可由包内 package.json / lock 重建），跳过了哪些目录、各多少文件一律写进 warnings；
- *  - `pluginFiles`（`dsh-ssh.json` 等第三方插件自有文件）**默认不收**：该分区与 GUI
- *    侧同为 deviceSpecific「任意文件直通、无内容过滤」，`dsh-ssh.json` 里是明文主机
- *    密码——必须由用户显式 `--sections pluginFiles` 选中，并附带显式告警
- *    （与 GUI 侧 defaultIncluded=false + 市场侧 BANNED_MARKET_SECTIONS 的判定一致）。
+ *  - `pluginFiles`（第三方插件自有文件）**默认不收**：与 GUI 侧同为 deviceSpecific「任意文件
+ *    直通、无内容过滤」，需用户显式 `--sections pluginFiles` 选中并附带显式告警；
+ *    `dsh-ssh.json` 等含明文主机密码的文件已纳入统一敏感名黑名单（`isSensitivePluginFile`），
+ *    即便显式选中也不读取、不进包。
  *
  * 零 DSH 运行时依赖：仅 `node:fs/promises` + `node:path` + 本仓库零依赖模块。
  */
@@ -125,6 +125,8 @@ export const SENSITIVE_FILE_BASENAMES: readonly string[] = [
   'id_dsa',
   'id_ecdsa',
   'id_ed25519',
+  // Q17-A / RV-07：dsh-ssh.json 内含明文 SSH 主机密码，整文件即秘密，绝不进备份
+  'dsh-ssh.json',
 ];
 
 /** 敏感扩展名（私钥/证书/密钥库整文件）：即便文件名不含 secret 也不收 */
@@ -135,6 +137,15 @@ export function isSensitiveFileName(relPath: string): boolean {
   const base = path.basename(relPath).toLowerCase();
   if (SENSITIVE_FILE_BASENAMES.some((n) => n.toLowerCase() === base)) return true;
   return SENSITIVE_EXTENSIONS.some((ext) => base.endsWith(ext));
+}
+
+/**
+ * `pluginFiles` 分区（GUI 与离线 CLI 共用）统一敏感路径判据（Q17-A / RV-07）：
+ * 同时覆盖文件名黑名单/私钥扩展名（`isSensitiveFileName`）与凭据/token/vault 形态（`isSensitiveHomeRel`）。
+ * 两侧收集与 symlink 目标复核共用此唯一判据，防止白名单、约定目录或链接绕过。
+ */
+export function isSensitivePluginFile(relPath: string): boolean {
+  return isSensitiveFileName(relPath) || isSensitiveHomeRel(relPath);
 }
 
 /**
@@ -173,6 +184,13 @@ export const SELF_OFFLINE_FILES: readonly string[] = [
   'dsh-config-manager/exports/.backup-notes.json',
 ];
 
+/**
+ * `pluginFiles` 分区**离线（CLI）导出**固定白名单文件（home 相对路径）。
+ * 具名导出供 `tests/core/collection-drift-guard.test.ts` 与 GUI `DEFAULT_PLUGIN_FILE_WHITELIST` 对齐。
+ * `dsh-ssh.json` 已移入 `isSensitivePluginFile` 黑名单，不进包。
+ */
+export const PLUGIN_FILES_OFFLINE_FILES: readonly string[] = ['pet.json'];
+
 /** 分区 → 离线收集定义（与各 adapter 的 baseDir / 白名单严格对齐） */
 const SECTION_SPECS: Partial<Record<SectionId, SectionCollectSpec>> = {
   // adapters/skills.ts（FileCollectionAdapter，baseDir='skills'）
@@ -184,7 +202,7 @@ const SECTION_SPECS: Partial<Record<SectionId, SectionCollectSpec>> = {
   // adapters/plugin-files.ts（baseDir=''，默认白名单 + 约定配置目录）——deviceSpecific
   pluginFiles: {
     baseDir: '',
-    files: ['dsh-ssh.json', 'pet.json'],
+    files: PLUGIN_FILES_OFFLINE_FILES,
     dirs: ['plugin-config'],
     label: "Other Plugins' Loose Files",
     get risk() { return engineMsg('core.backupPlan.pluginFilesRisk') },
@@ -283,7 +301,7 @@ async function listFilesRecursive(
   // 这里不重复 walk、也不读目标内容（内容压根不会被读，因为路径已从返回面移除）。
   const sensitiveLinks = new Set<string>();
   for (const link of listing.followedFileLinks ?? []) {
-    if (!isSensitiveHomeRel(link.target) && !isSensitiveFileName(link.target)) continue;
+    if (!isSensitivePluginFile(link.target)) continue;
     sensitiveLinks.add(link.path);
     warnings.push(engineMsg('core.backupPlan.linkSensitive', { path: link.path }));
   }
@@ -356,7 +374,10 @@ export async function collectBackupEntries(
     /** 收集一个 home 相对路径的普通文件 */
     const consider = async (homeRel: string): Promise<void> => {
       const norm = normalizePath(homeRel);
-      if (isReservedInternalRel(norm) || isSensitiveFileName(norm)) {
+      const sensitive = sectionId === 'pluginFiles'
+        ? isSensitivePluginFile(norm)
+        : isSensitiveFileName(norm);
+      if (isReservedInternalRel(norm) || sensitive) {
         excluded += 1;
         return;
       }
@@ -365,7 +386,7 @@ export async function collectBackupEntries(
       try {
         stat = await fs.stat(abs);
       } catch (err) {
-        // 不存在 → 静默跳过（按需创建的文件，如 dsh-ssh.json）
+        // 不存在 → 静默跳过（按需创建的文件）
         if ((err as { code?: string }).code !== 'ENOENT') {
           warnings.push(engineMsg('core.backupPlan.statFailed', { path: norm, reason: err instanceof Error ? err.message : String(err) }));
         }

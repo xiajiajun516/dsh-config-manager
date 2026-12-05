@@ -17,8 +17,21 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SELF_OFFLINE_FILES } from '../../src/core/backup-plan.ts';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  PLUGIN_FILES_OFFLINE_FILES,
+  SELF_OFFLINE_FILES,
+  collectBackupEntries,
+  isSensitiveFileName,
+  isSensitivePluginFile,
+} from '../../src/core/backup-plan.ts';
 import { SELF_CONFIG_FILES, SELF_IMPORT_BLOCKED_RELS } from '../../src/adapters/self.ts';
+import { DEFAULT_PLUGIN_FILE_WHITELIST, PluginFilesAdapter } from '../../src/adapters/plugin-files.ts';
+import { makeContext } from '../../src/adapters/test-helpers.ts';
+import { DshFileSystemFacade } from '../../src/index.ts';
+import { isSensitiveHomeRel } from '../../src/utils/paths.ts';
 
 /** `self` 分区在 `$DSH_HOME` 下的 baseDir（与 `SELF_CONFIG_FILES` 的上游契约一致）。 */
 const SELF_BASE_PREFIX = 'dsh-config-manager/';
@@ -73,4 +86,113 @@ test('漂移守卫：GUI 白名单每一项都在 CLI 清单里（防只改一�
 test('漂移守卫：条目数钉在冻结基线（同时改宽两边也要被这行拦住）', () => {
   assert.equal(SELF_OFFLINE_FILES.length, SELF_FILE_COUNT_BASELINE, 'CLI 清单条目数偏离冻结基线');
   assert.equal(SELF_CONFIG_FILES.length, SELF_FILE_COUNT_BASELINE, 'GUI 白名单条目数偏离冻结基线');
+});
+
+test('Q17-A：dsh-ssh.json 进入双侧敏感名黑名单（大小写与嵌套路径均命中）', () => {
+  for (const rel of ['dsh-ssh.json', 'DSH-SSH.JSON', 'plugin-config/dsh-ssh.json']) {
+    assert.equal(isSensitiveFileName(rel), true, `isSensitiveFileName 必须命中 ${rel}`);
+    assert.equal(isSensitiveHomeRel(rel), true, `isSensitiveHomeRel 必须命中 ${rel}`);
+  }
+});
+
+test('Q17-A：DEFAULT_PLUGIN_FILE_WHITELIST 不再默认包含 dsh-ssh.json', () => {
+  assert.equal(DEFAULT_PLUGIN_FILE_WHITELIST.includes('dsh-ssh.json'), false);
+});
+
+test('RV-07 / G5：GUI PluginFilesAdapter 与 CLI collectBackupEntries 对 pluginFiles 敏感名行为一致且不读敏感文件', async (t) => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-cm-q17-'));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  const home = path.join(tmp, 'home');
+  const write = async (rel: string, content: string): Promise<void> => {
+    const abs = path.join(home, ...rel.split('/'));
+    await fs.mkdir(path.dirname(abs), { recursive: true });
+    await fs.writeFile(abs, content, 'utf8');
+  };
+
+  await write('dsh-ssh.json', '{"hosts":{"h1":{"password":"ssh-plaintext-password"}}}');
+  await write('pet.json', '{"pet":"ok"}');
+  await write('plugin-config/ok.json', '{"ok":1}');
+  await write('plugin-config/dsh-ssh.json', '{"hosts":{"h2":{"password":"nested-ssh-password"}}}');
+  await write('plugin-config/.env', 'TOKEN=leak\n');
+  await write('plugin-config/id_rsa', 'placeholder-key\n');
+  await write('plugin-config/auth.json', '{"token":"x"}');
+  await write('plugin-config/api.key', 'key-body\n');
+  await write('plugin-config/vault/secret.txt', 'vault-body\n');
+
+  // CLI 侧
+  const cli = await collectBackupEntries(home, ['pluginFiles']);
+  const cliRels = cli.entries
+    .map((e) => (e.name.startsWith('plugin-files/') ? e.name.slice('plugin-files/'.length) : e.name))
+    .sort();
+
+  // GUI 侧（真实磁盘门面 + readFile spy + 故意把 dsh-ssh.json 放进白名单验证黑名单仍拦截）
+  const ctx = makeContext(process.platform, home);
+  const facade = new DshFileSystemFacade(home);
+  const readPaths: string[] = [];
+  const origReadFile = facade.readFile.bind(facade);
+  facade.readFile = async (rel: string) => {
+    readPaths.push(rel.replaceAll('\\', '/'));
+    return origReadFile(rel);
+  };
+  ctx.fs = facade as unknown as typeof ctx.fs;
+
+  const adapter = new PluginFilesAdapter(['dsh-ssh.json', 'pet.json'], 'plugin-config');
+  const gui = await adapter.export(ctx, { includeSecrets: false });
+  const guiRels = gui.data.files.map((f) => f.relativePath).sort();
+
+  assert.deepEqual(cliRels, ['pet.json', 'plugin-config/ok.json']);
+  assert.deepEqual(guiRels, cliRels, 'GUI 与 CLI pluginFiles 收集面必须逐项一致');
+
+  const cliText = cli.entries.map((e) => Buffer.from(e.data).toString('utf8')).join('\n');
+  const guiText = gui.data.files.map((f) => Buffer.from(f.data).toString('utf8')).join('\n');
+  for (const text of [cliText, guiText]) {
+    assert.equal(text.includes('ssh-plaintext-password'), false);
+    assert.equal(text.includes('nested-ssh-password'), false);
+  }
+
+  const sensitivePaths = [
+    'dsh-ssh.json',
+    'plugin-config/dsh-ssh.json',
+    'plugin-config/.env',
+    'plugin-config/id_rsa',
+    'plugin-config/auth.json',
+    'plugin-config/api.key',
+    'plugin-config/vault/secret.txt',
+  ];
+  for (const s of sensitivePaths) {
+    assert.equal(readPaths.includes(s), false, `敏感文件 ${s} 不得被 readFile 读取`);
+  }
+
+  assert.ok(
+    gui.warnings.some((w) => w.includes('dsh-ssh.json')),
+    `GUI warnings 应报告跳过的敏感文件（实际: ${JSON.stringify(gui.warnings)}）`,
+  );
+  const cliSec = cli.sections.find((s) => s.sectionId === 'pluginFiles');
+  assert.ok((cliSec?.excludedCount ?? 0) > 0, 'CLI pluginFiles.excludedCount 必须大于 0');
+});
+
+test('漂移守卫：CLI pluginFiles 白名单 == GUI 默认白名单（均不含 dsh-ssh.json）且 followedFileLinks 敏感目标同样拒收', async () => {
+  assert.deepEqual([...PLUGIN_FILES_OFFLINE_FILES].sort(), [...DEFAULT_PLUGIN_FILE_WHITELIST].sort());
+  assert.equal(PLUGIN_FILES_OFFLINE_FILES.includes('dsh-ssh.json'), false);
+  assert.equal(isSensitivePluginFile('dsh-ssh.json'), true);
+
+  // 通过 listRecursiveDetailed 注入 followedFileLinks，验证 PluginFilesAdapter 与 FileCollectionAdapter 同口径剔除敏感目标链接
+  const ctx = makeContext('win32', 'C:\\Users\\alice');
+  await ctx.fs.writeFile('plugin-config/ok.json', Buffer.from('{"ok":1}', 'utf8'));
+  await ctx.fs.writeFile('plugin-config/sneaky-link.json', Buffer.from('secret-via-link', 'utf8'));
+  ctx.fs.listRecursiveDetailed = async () => ({
+    paths: ['plugin-config/ok.json', 'plugin-config/sneaky-link.json'],
+    skippedLinks: [],
+    skippedDepDirs: [],
+    followedLinks: 1,
+    unreadableDirs: [],
+    followedFileLinks: [
+      { path: 'plugin-config/sneaky-link.json', target: 'dsh-ssh.json' },
+    ],
+  });
+
+  const adapter = new PluginFilesAdapter([], 'plugin-config');
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out.data.files.map((f) => f.relativePath), ['plugin-config/ok.json']);
+  assert.ok(out.warnings.some((w) => w.includes('sneaky-link.json')), '敏感目标链接必须进入告警');
 });

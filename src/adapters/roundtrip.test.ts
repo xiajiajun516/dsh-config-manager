@@ -210,6 +210,7 @@ test('集成：pluginFiles 默认不导出 / sessions 默认不导出（manifest
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-cm-adapters-opt-'));
   try {
     const src = makeContext('win32', 'C:\\Users\\alice');
+    await src.fs.writeFile('pet.json', Buffer.from('{"pet":"cat"}', 'utf8'));
     await src.fs.writeFile('dsh-ssh.json', Buffer.from('{"hosts":[]}', 'utf8'));
     await src.fs.writeFile('sessions/p/s/s.jsonl.zstd', Buffer.from('x', 'utf8'));
     const adapters = createAdapters({ namespaces: NS, includeSessions: true });
@@ -219,14 +220,16 @@ test('集成：pluginFiles 默认不导出 / sessions 默认不导出（manifest
     assert.equal(result.manifest.sections.pluginFiles, false, 'pluginFiles 默认不导出');
     assert.equal(result.manifest.sections.sessions, false, 'sessions 默认不导出');
     const archive = parseZip(await fs.readFile(zipPath));
+    assert.ok(!archive.has('plugin-files/pet.json'));
     assert.ok(!archive.has('plugin-files/dsh-ssh.json'));
     assert.ok(!archive.has('sessions/p/s/s.jsonl.zstd'));
 
-    // 显式勾选后导出
+    // 显式勾选后导出（dsh-ssh.json 受 Q17-A 黑名单拦截，仍不进包）
     const zipPath2 = path.join(tmp, 'opt2.zip');
     await exporter.export({ includeSecrets: false, only: ['pluginFiles', 'sessions'], outPath: zipPath2 });
     const archive2 = parseZip(await fs.readFile(zipPath2));
-    assert.ok(archive2.has('plugin-files/dsh-ssh.json'));
+    assert.ok(archive2.has('plugin-files/pet.json'));
+    assert.ok(!archive2.has('plugin-files/dsh-ssh.json'));
     assert.ok(archive2.has('sessions/p/s/s.jsonl.zstd'));
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });

@@ -291,6 +291,7 @@ async function seedHome(home: string): Promise<void> {
   await w('.agent-presets/work/agent.cordis.yml', 'services: []\n');
   await w('AGENTS.md', '# global instructions\n');
   await w('dsh-ssh.json', '{"hosts":{"h1":{"password":"ssh-plaintext-password"}}}');
+  await w('pet.json', '{"pet":"cat"}');
   await w('plugin-config/x/y.json', '{"k":1}');
   await w('dsh-config-manager/sync/sync-config.json', '{"channel":"git"}');
   await w('dsh-config-manager/exports/.backup-notes.json', '{}');
@@ -352,7 +353,10 @@ test('T2-P2 pluginFiles 默认不收；显式选中才收且带风险提示', as
 
     const opt = await collectBackupEntries(home, ['pluginFiles']);
     const optNames = opt.entries.map((e) => e.name);
-    assert.ok(optNames.includes('plugin-files/dsh-ssh.json'), '显式选中后应收录');
+    assert.ok(!optNames.includes('plugin-files/dsh-ssh.json'), 'Q17-A：dsh-ssh.json 已入敏感名黑名单，显式选中也不得收录');
+    const optText = opt.entries.map((e) => Buffer.from(e.data).toString('utf8')).join('\n');
+    assert.ok(!optText.includes('ssh-plaintext-password'), 'dsh-ssh.json 明文密码不得进包');
+    assert.ok(optNames.includes('plugin-files/pet.json'), '显式选中后非敏感白名单文件 pet.json 应收录');
     assert.ok(optNames.includes('plugin-files/plugin-config/x/y.json'), '应递归收集约定配置目录');
     const sec = opt.sections.find((s) => s.sectionId === 'pluginFiles');
     assert.ok(sec?.risk !== undefined && sec.risk !== '', 'selected deviceSpecific 分区必须带风险提示');
@@ -435,8 +439,9 @@ test('T2-P5 isSensitiveFileName：黑名单/扩展名/大小写与子目录均�
     '.credentials.yaml', '.credentials.yml', '.credentials.json', '.env',
     'secrets.yaml', 'secrets.yml', 'key.pem', 'x.KEY', 'store.p12', 'a.pfx', 'b.keystore',
     'skills/.env', 'deep/nested/.credentials.yaml',
+    'dsh-ssh.json', 'DSH-SSH.JSON', 'plugin-config/dsh-ssh.json',
   ]) assert.equal(isSensitiveFileName(hit), true, `应判为凭据类: ${hit}`);
-  for (const miss of ['skills/coding.md', 'AGENTS.md', 'dsh-ssh.json', 'config.json', 'notes.txt'])
+  for (const miss of ['skills/coding.md', 'AGENTS.md', 'pet.json', 'config.json', 'notes.txt'])
     assert.equal(isSensitiveFileName(miss), false, `不应判为凭据类: ${miss}`);
 });
 

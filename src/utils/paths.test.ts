@@ -102,7 +102,9 @@ test('审计 P2-1：isSensitiveHomeRel 认得出凭据形状（分区出包的�
   for (const rel of ['.mnemon/vault/key', '.mnemon/VAULT/key', '.mnemon/credentials.yaml', '.mnemon/CREDENTIALS.json',
     '.mnemon/credentials', '.dsh-x/secrets.yaml', '.dsh-x/auth.json', '.dsh-x/.env', '.dsh-x/.env.local', '.dsh-x/.credentials.yml',
     // 令牌类（opencode2dsh 真机：~/.opencode2dsh/agent-token.txt 是 sidecar 令牌）
-    '.opencode2dsh/agent-token.txt', '.dsh-x/tokens.json', '.dsh-x/my_token.yaml', '.dsh-x/a.token', '.dsh-x/deep/AGENT-TOKEN.TXT']) {
+    '.opencode2dsh/agent-token.txt', '.dsh-x/tokens.json', '.dsh-x/my_token.yaml', '.dsh-x/a.token', '.dsh-x/deep/AGENT-TOKEN.TXT',
+    // Q17-A / RV-07：dsh-ssh.json（含明文 SSH 主机密码）
+    'dsh-ssh.json', 'DSH-SSH.JSON', 'plugin-config/dsh-ssh.json']) {
     assert.equal(isSensitiveHomeRel(rel), true, `必须判敏感：${rel}`);
   }
   // 不命中：普通配置/资产/包含关键词但不是凭据名的文件

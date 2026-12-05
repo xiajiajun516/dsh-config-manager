@@ -32,7 +32,7 @@ export interface AdapterRegistryOptions {
   namespaces?: string[] | NamespaceProvider;
   /** 凭据 ref 收集器（缺省从 settings secrets 标记 + llm apiKeyEnv 推断） */
   credentialsRefs?: CredentialRefsProvider;
-  /** pluginFiles 白名单（相对 ~/.dsh 根；缺省 dsh-ssh.json + pet.json） */
+  /** pluginFiles 白名单（相对 ~/.dsh 根；缺省 pet.json，敏感名由黑名单拦截） */
   pluginFiles?: string[];
   /** pluginFiles 约定的配置目录（相对 ~/.dsh 根），递归收集其下所有插件配置文件 */
   pluginFilesDir?: string;

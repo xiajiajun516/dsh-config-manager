@@ -226,6 +226,8 @@ const SENSITIVE_HOME_BASENAMES: readonly RegExp[] = [
   // 前缀必须以分隔符收尾，否则 `tokenizer.json` 这类普通文件会被误判（真机：dsh-mnemon 的语料里就有）。
   /^(.*[._-])?tokens?\.(txt|json|ya?ml|ini|conf|cfg)$/,
   /\.token$/,
+  // Q17-A / RV-07：dsh-ssh.json 存明文 SSH 主机密码，整文件即秘密，绝不进备份
+  /^dsh-ssh\.json$/,
 ];
 
 /**
