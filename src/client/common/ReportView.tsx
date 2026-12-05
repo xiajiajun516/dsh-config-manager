@@ -9,7 +9,7 @@
  *
  * 安全约束：所有渲染文本展示前再过 `redact()` 兜底，Secret 不进入 UI。
  */
-import type { ExportReport, ImportResult, RollbackReport } from '../../core/types.ts'
+import type { DataDirHint, ExportReport, ImportResult, RollbackReport } from '../../core/types.ts'
 import type { SectionId } from '../../schema/types.ts'
 import {
   exportCountsText,
@@ -27,6 +27,7 @@ import { shouldShowCrossVersionHint } from '../../ui/export-flow.ts'
 import { redact } from '../../security/redaction.ts'
 import type { UiT } from '../../ui/i18n.ts'
 import { Badge, Button } from './ui.tsx'
+import { DataDirHints } from './DataDirHints.tsx'
 import css from '../config-manager.module.css'
 
 export type ReportViewKind = 'export' | 'import'
@@ -47,6 +48,11 @@ export interface ReportViewProps {
    * （禁止让用户看见 pluginFiles 这类适配器 id）。
    */
   sectionLabel?: (id: SectionId) => string
+  /**
+   * P1-12：三类「数据没进备份」的结构化原因（`ExportSection.hints` 汇总而来）。
+   * 缺省 = 生产端未接 / 旧宿主 ⇒ `DataDirHints` 自己返回 null，**不占位也不说空话**。
+   */
+  dataDirHints?: readonly DataDirHint[]
 }
 
 /** 导出报告的安全摘要（已包含 / 未包含 / 安全 徽章；文案走 UiT 字典，见 UI-03） */
@@ -238,7 +244,7 @@ function ImportSectionTable({ stats, labelOf, t }: {
  * （ImportWizardView 的 .resultFooter）——原先埋在报告卡底部，被
  * `flex + overflow:hidden` 的挤压布局裁掉，用户报告「导入完成后没有完成按钮」。
  */
-export function ReportView({ kind, exportReport, importResult, onDownload, downloadBusy = false, t, sectionLabel }: ReportViewProps) {
+export function ReportView({ kind, exportReport, importResult, onDownload, downloadBusy = false, t, sectionLabel, dataDirHints }: ReportViewProps) {
   const importStats = kind === 'import' && importResult !== undefined
     ? importSectionStats(importResult.executed)
     : []
@@ -254,6 +260,8 @@ export function ReportView({ kind, exportReport, importResult, onDownload, downl
       {kind === 'export' && exportReport !== undefined && (
         <>
           <ExportSummary report={exportReport} t={t} />
+          {/* P1-12：三类「数据没进备份」的可动作提示。hints 缺省 ⇒ 组件自己返回 null（不占位、不说空话） */}
+          <DataDirHints {...(dataDirHints !== undefined ? { hints: dataDirHints } : {})} t={t} />
           {/* 限高内滚（DESIGN.md「长列表限高内滚」）；正文是结构化清单而非等宽文本块 */}
           <div className={css.reportScroll}>
             <ExportDetails report={exportReport} t={t} {...(sectionLabel !== undefined ? { sectionLabel } : {})} />

@@ -119,6 +119,45 @@ export interface ExportSection<T = unknown> {
    * `files` 里出现的每一个名字都仍然是「用户文件」，元数据不参与单元、不参与导入。
    */
   metaFiles?: { relativePath: string; data: Uint8Array }[];
+  /**
+   * 「这块数据为什么没进备份」的**结构化**原因（P1-12；缺省 = 本分区没有这类提示）。
+   *
+   * 为什么要有结构化字段：同一批事实今天只以 `warnings` 的中文串存在，而界面要做的是
+   * 「原因 → 字典键 + 参数」—— 界面**不许**去匹配告警文案反推原因（那是全仓在消灭的反模式），
+   * 也不许把 `not-allowed` / `excluded` 这类机器码渲染给用户。所以原因必须是数据，文案在 UI 层。
+   *
+   * 不变量：**缺省即不提示**。没有结构化事实时界面什么都不显示（「只留能改变用户决定的信息」），
+   * 而不是退化成一条泛泛的说明。生产端接法见 `DataDirHint` 各字段注释。
+   */
+  hints?: DataDirHint[];
+}
+
+/**
+ * 「数据没进备份」的结构化原因（P1-12）。
+ *
+ * 三种 kind 对应用户能采取的三类动作，**界面文案由字典决定**（`src/ui/i18n.ts` 的
+ * `hint.dataDir.*`），这里只带事实：
+ *  - `droppedRule`：声明里的某条子规则写法不合法被丢弃 ⇒ 用户改 `field`；
+ *  - `envOverride`：区域位置被环境变量改写 ⇒ 用户改/删 `envVar`；
+ *  - `notAuthorized`：位置在主目录之外且未授权 ⇒ 用户加 `allowOutsideHome`。
+ */
+export type DataDirHintKind = 'droppedRule' | 'envOverride' | 'notAuthorized';
+
+/** 一条「数据没进备份」的结构化原因（见 `DataDirHintKind`） */
+export interface DataDirHint {
+  kind: DataDirHintKind;
+  /** 声明方（包名；内置来源用来源 id）——界面第一句就要点名是谁 */
+  plugin: string;
+  /** 出问题的区域（声明里的 `path` 或区域 id；`droppedRule` 可缺省） */
+  area?: string;
+  /** 用户要改的字段 / 开关：`excludeRel` / `allowOutsideHome: true` / 声明里的 key */
+  field?: string;
+  /** 环境变量名（`envOverride` 必填） */
+  envVar?: string;
+  /** 当前指向的位置（沿用既有 `clipReportValue` 截断口径，绝不带凭据值） */
+  target?: string;
+  /** 被丢弃的原值（仅 `droppedRule`） */
+  value?: string;
 }
 
 /**
