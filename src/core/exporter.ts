@@ -18,6 +18,7 @@ import { SECTION_JSON_PATHS, SECTION_FILE_PREFIXES, isFileSection } from '../sch
 import { PACKAGE_META_PREFIX } from '../schema/coverage-map.ts';
 import { DEFAULT_SENSITIVE_RELS, refreshVault } from '../security/vault.ts';
 import { isSensitiveHomeRel } from '../utils/paths.ts';
+import { isSensitiveFileName } from './backup-plan.ts';
 import { planZipWrite, writeZip, BUNDLE_ZIP_LIMITS, type ZipSafetyLimits } from '../utils/zip.ts';
 import { assertBundlePeakBytes, estimateExportPeakBytes, maxSectionEntryBytes, sectionBytesOf, type BundleMemoryBudget } from './bundle-memory.ts';
 import { formatDateOnly } from '../utils/time.ts';
@@ -622,17 +623,48 @@ export class Exporter {
         const files = (section.data as { files?: { relativePath: string; data: Uint8Array }[] }).files ?? [];
         // 打包侧兜底（审计 P2-1 P0）：第三方插件数据分区的根是**系统主目录**，收集侧已按同一判据
         // 剔除凭据文件；这里再判一次，防止「收集侧漏判 / 消费者手工构造 section」把整文件秘密写进 ZIP。
-        // 判据唯一来源 = utils/paths.ts 的 isSensitiveHomeRel。
+        // 判据唯一来源 = utils/paths.ts 的 isSensitiveHomeRel（只守 pluginData/pluginAssets 两个分区）；
+        // P0-4 起另有一档「与分区无关」的文件名判据，见下方 excludedByName（F3-01 / F3-02）。
         const guardCredentials = section.sectionId === 'pluginData' || section.sectionId === 'pluginAssets';
         let droppedSensitive = 0;
         let droppedSample = '';
+        // P0-4（F3-01/F3-02）· 敏感判据统一出口：`isSensitiveFileName`（core/backup-plan.ts 的单一来源）
+        // 在这里补一次**分区无关**的判定。为什么必须在装配口再判：`FilesSection.files[]` 的消费者不止
+        // 收集侧（手工构造的 section / 外部来源 / 市场包都走这条装配路径），出厂口是唯一必经点；
+        // 只改收集侧等于「换个入口就漏」。
+        // 加密导出（includeSecrets=true）不进这一档：那是用户用密码**明确要求**带着秘密一起走，
+        // 与 #164 对文件类分区的放宽同语义。否则加密备份会静默丢掉用户的私钥，恢复后只剩残缺。
+        const excludedByName: string[] = [];
         for (const file of files) {
           if (guardCredentials && isSensitiveHomeRel(file.relativePath)) {
             droppedSensitive += 1;
             if (droppedSample === '') droppedSample = file.relativePath;
             continue;
           }
+          if (!includeSecrets && isSensitiveFileName(file.relativePath)) {
+            excludedByName.push(file.relativePath);
+            continue;
+          }
           entries.push({ name: `${prefix}${file.relativePath}`, data: file.data });
+        }
+        if (excludedByName.length > 0) {
+          // 报告口径与 #164 的排除档一致：逐条列路径 + 原因码，超出上限补一条汇总（截断不静默）。
+          const warnedExcluded = excludedByName.slice(0, MAX_FILE_SECTION_WARNINGS_PER_SECTION);
+          for (const rel of warnedExcluded) {
+            warnings.push(this.msg('export.fileSectionSecretExcluded', {
+              section: section.sectionId,
+              path: rel,
+              reason: this.msg(exclusionReasonMsgKey('credentials-file')),
+            }));
+          }
+          if (excludedByName.length > warnedExcluded.length) {
+            warnings.push(this.msg('export.fileSectionSecretExcludedTruncated', {
+              section: section.sectionId, count: excludedByName.length - warnedExcluded.length,
+            }));
+          }
+          for (const rel of excludedByName) {
+            fileSectionRedactions.push({ section: section.sectionId, path: rel, action: 'excluded', reason: 'credentials-file' });
+          }
         }
         if (droppedSensitive > 0) {
           warnings.push(this.msg('export.pluginDataSensitiveSkipped', {

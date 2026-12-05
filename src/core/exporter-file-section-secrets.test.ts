@@ -317,3 +317,108 @@ test('#164 放宽：加密导出时普通文本里的 token 也原样进包（�
     assert.equal(result.manifest.fileSectionRedactions, undefined, '没有改写就没有清单');
   });
 });
+
+/* ---------------- P0-4 · 敏感判据统一出口（F3-01 / F3-02） ---------------- */
+
+/** 任意文件类分区替身：同一棵树，只换 `sectionId`（用来证明判据「与分区无关」） */
+function fileSectionStub(sectionId: SectionId, files: { relativePath: string; data: Uint8Array }[]): ConfigAdapter {
+  return {
+    id: sectionId,
+    displayName: String(sectionId),
+    defaultIncluded: true,
+    portability: 'portable',
+    async export(): Promise<ExportSection> {
+      return {
+        sectionId,
+        data: { version: 1, files: files.map((file) => ({ ...file, contentHash: '' })) },
+        counts: { files: files.length },
+        warnings: [],
+      };
+    },
+    async validate(): Promise<{ valid: boolean; issues: [] }> { return { valid: true, issues: [] }; },
+    async analyzeImport(): Promise<never[]> { return []; },
+    async applyItem(): Promise<{ ok: boolean }> { return { ok: true }; },
+  } as unknown as ConfigAdapter;
+}
+
+/** 指定分区跑一次明文导出（不传 scanner：把「按文件名判定」这条路径单独分离出来） */
+async function runExportFrom(
+  dir: string,
+  sectionId: SectionId,
+  files: { relativePath: string; data: Uint8Array }[],
+): Promise<{ zip: ReturnType<typeof parseZip>; result: Awaited<ReturnType<Exporter['export']>> }> {
+  const src = makeContext('win32', 'C:/src-home/.dsh', 'web');
+  const exporter = new Exporter({
+    ctx: src,
+    adapters: [fileSectionStub(sectionId, files)],
+    now: () => new Date('2026-09-22T00:00:00.000Z'),
+  });
+  const zipPath = path.join(dir, `export-${sectionId}.zip`);
+  const result = await exporter.export({ includeSecrets: false, only: [sectionId], outPath: zipPath });
+  const zip = parseZip(new Uint8Array(await fs.readFile(zipPath)));
+  return { zip, result };
+}
+
+test('P0-4 ①：skills/keys/id_rsa 不进包（文件名判据在统一出口生效，与分区无关）', async () => {
+  await withTmp(async (dir) => {
+    // 内容故意用**非秘密形态**：本条钉的是「按文件名判定」。若塞真私钥字节，scanner 会先一步整文件排除，
+    // 修不修都绿 —— 红证就假了。名字是这里唯一的变量。
+    const body = utf8('placeholder-private-key-body\n');
+    const { zip, result } = await runExportFrom(dir, 'skills' as SectionId, [
+      { relativePath: 'keys/id_rsa', data: body },
+      { relativePath: 'keys/id_ed25519', data: body },
+      { relativePath: 'docs/readme.md', data: utf8('# demo\n') },
+    ]);
+
+    assert.equal(zip.has('custom/skills/keys/id_rsa'), false, 'id_rsa 属「整文件即秘密」，不得进包');
+    assert.equal(zip.has('custom/skills/keys/id_ed25519'), false, 'id_ed25519 同理');
+    assert.ok(zip.has('custom/skills/docs/readme.md'), '同分区里的干净文件仍入包（不是整分区剔除）');
+    assertAbsentFromArchive(zip, 'placeholder-private-key-body');
+
+    const entries = result.manifest.fileSectionRedactions ?? [];
+    assert.ok(
+      entries.some((e) => e.path === 'keys/id_rsa' && e.action === 'excluded' && e.reason === 'credentials-file'),
+      '清单必须记录被剔除路径与原因码: ' + JSON.stringify(entries),
+    );
+    assert.ok(
+      result.report.warnings.some((line) => line.includes('keys/id_rsa')),
+      '报告必须列出被剔除路径: ' + JSON.stringify(result.report.warnings),
+    );
+  });
+});
+
+test('P0-4 ③：self 分区的合法 auth.json 仍进包（凭据判据的分区作用域未被放宽）', async () => {
+  await withTmp(async (dir) => {
+    // `auth.json` 是 isSensitiveHomeRel 的命中项，但它**只**守 pluginData/pluginAssets；
+    // self 分区是用户自己的插件设置，剔掉就等于恢复后设置丢失。本条是「别顺手扩大作用域」的守门。
+    const auth = utf8(JSON.stringify({ account: 'demo', theme: 'dark' }, null, 2));
+    const { zip, result } = await runExportFrom(dir, 'self' as SectionId, [
+      { relativePath: 'auth.json', data: auth },
+      { relativePath: 'settings.json', data: utf8('{"scale":"m"}\n') },
+    ]);
+
+    assert.ok(zip.has('self/auth.json'), 'self 分区的 auth.json 必须进包');
+    assert.deepEqual(Buffer.from(zip.readEntry('self/auth.json')), Buffer.from(auth), '逐字节不变');
+    assert.ok(zip.has('self/settings.json'), '同分区其余文件不受影响');
+    assert.equal(result.manifest.fileSectionRedactions, undefined, 'self 分区没有被剔任何文件');
+  });
+});
+
+test('P0-4 ④：containsSecrets 与最终落包字节一致（按名剔除不算带秘密）', async () => {
+  await withTmp(async (dir) => {
+    // (a) 只有「按文件名剔除」：包里一个秘密字节都没有 ⇒ containsSecrets 必须 false。
+    //     与 pluginData 分区既有的 isSensitiveHomeRel 剔除同口径（那条也不置位），别把「处理过」说成「带着走」。
+    const a = await runExportFrom(dir, 'skills' as SectionId, [
+      { relativePath: 'keys/id_rsa', data: utf8('placeholder-body\n') },
+      { relativePath: 'docs/readme.md', data: utf8('# demo\n') },
+    ]);
+    assert.equal(a.result.report.security.containsSecrets, false, '没带出秘密字节 ⇒ false');
+
+    // (b) 同一条装配路径里出现可脱敏的秘密 ⇒ true（判据以落包字节为准，不以分区为准）
+    const b = await runExport(dir, [
+      { relativePath: 'configs/plugin.json', data: utf8(JSON.stringify({ apiKey: API_KEY })) },
+    ], createSecretScanner());
+    assert.equal(b.result.report.security.containsSecrets, true, '命中并被改写 ⇒ true');
+    assertAbsentFromArchive(b.zip, API_KEY);
+  });
+});

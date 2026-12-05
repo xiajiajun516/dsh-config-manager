@@ -118,6 +118,13 @@ export const SENSITIVE_FILE_BASENAMES: readonly string[] = [
   '.env',
   'secrets.yaml',
   'secrets.yml',
+  // 私钥族（F3-01）：OpenSSH 默认私钥名。名称固定、内容即秘密，按 basename 判（与上表同口径）。
+  // 为什么必须在这里：`utils/paths.ts` 的 isSensitiveHomeRel 只覆盖凭据/token 形态，不含私钥名；
+  // 而 id_rsa 是「用户把 skills 目录当 dotfiles 仓」时最常见被顺手带走的文件。
+  'id_rsa',
+  'id_dsa',
+  'id_ecdsa',
+  'id_ed25519',
 ];
 
 /** 敏感扩展名（私钥/证书/密钥库整文件）：即便文件名不含 secret 也不收 */
