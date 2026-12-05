@@ -77,6 +77,7 @@ export const zh = {
 'adapter.pluginDataDriftAdded': '新增 {count}',
 'adapter.pluginDataDriftRemoved': '消失 {count}',
 'adapter.pluginDataDriftMoved': '改名 {count}',
+'adapter.pluginDataDriftUnclaimed': '插件 {name} 已不在声明清单中（可能已卸载），但原数据目录仍在磁盘上（{count} 个区域，本次未纳入备份）：{sample}',
   'adapter.pluginDataNoOsHome': '第三方插件的数据在系统主目录下，但当前宿主没有提供该目录的文件通道（旧版本宿主）：本次不读取也不导入 / third-party plugin data lives under the system home directory, but this host offers no file channel for it (older host): nothing is read or imported this time',
   // ---------- 数据来源种类：内置来源表 / 插件自述 / 保留区 / storages / extras 让位（A/B/C 计划 §2 D10）----------
   'adapter.pluginDataDeclaredShadowed': '插件 {name} 自述的数据目录 {path} 已被内置来源认领，按内置来源的优先级处理（不重复收录）',
@@ -159,6 +160,7 @@ export const en: Record<keyof typeof zh, string> = {
 'adapter.pluginDataDriftAdded': '{count} added',
 'adapter.pluginDataDriftRemoved': '{count} gone',
 'adapter.pluginDataDriftMoved': '{count} renamed',
+'adapter.pluginDataDriftUnclaimed': 'Plugin {name} is no longer in the declaration list (it may have been uninstalled), but its data directories remain on disk ({count} area(s), not included in this backup): {sample}',
   'adapter.pluginDataNoOsHome': 'third-party plugin data lives under the system home directory, but this host offers no file channel for it (older host): nothing is read or imported this time',
   'adapter.pluginDataDeclaredShadowed': 'the data directory {path} declared by plugin {name} is already claimed by a built-in source; the built-in source wins and nothing is collected twice',
   'adapter.pluginDataDeclaredAreaSkipped': 'the data directory {path} declared by plugin {name} falls in an area that is never collected ({reason}); skipped this time',

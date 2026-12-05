@@ -146,3 +146,26 @@ test('坏声明逐条点名：一条区域 id 非法时，同一声明的其它�
   assert.ok(hit !== undefined, '被忽略的声明必须点名：' + JSON.stringify(out.warnings));
   assert.ok(!hit.includes('invalid-id'), '原因是人话，不渲染裸枚举：' + hit);
 });
+
+test('P1-9 卸载可见：已卸载插件原声明的目录仍会在导出报告中提示「仍在磁盘上」', async () => {
+  const ctx = ctxFor('C:\\Users\\alice');
+  await ctx.fs.writeFile('profiles/web/package.json', bytes('{"dependencies":{"dsh-fancy":"1.0.0"}}'));
+  await ctx.fs.writeFile(
+    'profiles/web/node_modules/dsh-fancy/package.json',
+    bytes(JSON.stringify({ name: 'dsh-fancy', dsh: { dataDirs: [{ path: '.drift', id: 'main' }] } })),
+  );
+  await ctx.fs.writeFile('.drift/x.txt', bytes('x'));
+
+  const first = new PluginDataAdapter('pluginData', { env: {} });
+  await first.export(ctx, { includeSecrets: false });
+
+  // 卸载插件（从 dependencies 与 node_modules 移除，但磁盘上的 .drift/x.txt 还在）
+  await ctx.fs.writeFile('profiles/web/package.json', bytes('{"dependencies":{}}'));
+  await ctx.fs.remove('profiles/web/node_modules/dsh-fancy/package.json');
+
+  const second = new PluginDataAdapter('pluginData', { env: {} });
+  const out2 = await second.export(ctx, { includeSecrets: false });
+  assert.deepEqual(out2.data.files, [], '已卸载插件的目录不应在不知道声明的情况下悄悄收进包');
+  const unclaimed = out2.warnings.find((w) => w.includes('dsh-fancy') && w.includes('.drift') && w.includes('仍在'));
+  assert.ok(unclaimed !== undefined, '必须提示数据仍在磁盘上：' + JSON.stringify(out2.warnings));
+});

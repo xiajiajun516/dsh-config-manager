@@ -59,7 +59,7 @@ import {
 } from '../core/plugin-data-registry.ts';
 import { declaredProfileName, readProfileDependencies, scanDeclaredDataSources } from './plugin-data-declared.ts';
 import {
-  EMPTY_LEDGER, diffDeclarations, driftPaths, isEmptyDrift, ledgerKey, parseLedger, recordOf, withPackage,
+  EMPTY_LEDGER, classifyDrift, diffDeclarations, driftPaths, isEmptyDrift, ledgerKey, parseLedger, recordOf, withPackage,
 } from '../core/plugin-data-drift.ts';
 import type { DeclaredAreaRecord } from '../core/plugin-data-drift.ts';
 import type {
@@ -669,10 +669,6 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   ): Promise<void> {
     this.driftWarnings = [];
     const pending = new Map<string, { name: string; areas: DeclaredAreaRecord[] }>();
-    if (scanned.length === 0) {
-      this.driftPending = pending;
-      return;
-    }
     let ledger = EMPTY_LEDGER;
     try {
       const bytes = await ctx.fs.readFile(DECLARATION_LEDGER_REL);
@@ -681,11 +677,14 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       ledger = EMPTY_LEDGER;
     }
     const profile = declaredProfileName(ctx.profile);
+    const seenKeys = new Set<string>();
     for (const source of scanned) {
       const pkg = source.packages[0] ?? source.id;
+      const key = ledgerKey(profile, pkg);
+      seenKeys.add(key);
       const areas = source.areas.map(recordOf);
-      pending.set(ledgerKey(profile, pkg), { name: pkg, areas });
-      const drift = diffDeclarations(ledger.packages[ledgerKey(profile, pkg)]?.areas, areas);
+      pending.set(key, { name: pkg, areas });
+      const drift = diffDeclarations(ledger.packages[key]?.areas, areas);
       if (isEmptyDrift(drift)) continue;
       const parts: string[] = [];
       if (drift.added.length > 0) parts.push(engineMsg('adapter.pluginDataDriftAdded', { count: String(drift.added.length) }));
@@ -695,6 +694,23 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         name: pkg,
         detail: parts.join(' / '),
         sample: driftPaths(drift, MAX_LISTED_PATHS).join(', '),
+      }));
+    }
+    // P1-9 卸载可见：台账里有、本轮声明清单里已消失 ⇒ 借助四分类判断「原数据仍在磁盘上」
+    const profilePrefix = profile + '|';
+    for (const [key, entry] of Object.entries(ledger.packages)) {
+      if (!key.startsWith(profilePrefix) || seenKeys.has(key) || entry.areas.length === 0) continue;
+      const cls = classifyDrift(entry.areas, []);
+      if (cls.unclaimed.length === 0) continue;
+      const pkg = key.slice(profilePrefix.length);
+      const listed = cls.unclaimed.slice(0, MAX_LISTED_PATHS).map((a) => a.relPath);
+      const sample = cls.unclaimed.length > MAX_LISTED_PATHS
+        ? [...listed, '+' + String(cls.unclaimed.length - MAX_LISTED_PATHS)].join(', ')
+        : listed.join(', ');
+      this.driftWarnings.push(engineMsg('adapter.pluginDataDriftUnclaimed', {
+        name: pkg,
+        count: String(cls.unclaimed.length),
+        sample,
       }));
     }
     this.driftPending = pending;
