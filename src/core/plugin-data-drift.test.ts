@@ -197,3 +197,40 @@ test('P1-9 旧台账兼容：缺 areaId 的老记录不炸，按路径兜底', (
   assert.equal(classifyDrift(undefined, [recordOf(area({ relPath: '.p/x' }))]).entries.length, 0);
   assert.equal(classifyDrift([], [recordOf(area({ relPath: '.p/x' }))]).entries.length, 0);
 });
+
+/* ================= P2-9 台账读写纠正（`F2-12`） ================= */
+
+test('P2-9 parseLedger：读取 60 区域不截断，续扫不误报新增', () => {
+  const next = Array.from({ length: 60 }, (_, i) => recordOf(area({ relPath: '.p/a' + String(i), areaId: 'a' + String(i) })));
+  const parsed = parseLedger({
+    version: 1,
+    packages: {
+      'web|big-pkg': {
+        at: '2026-12-01T00:00:00.000Z',
+        areas: next,
+      },
+    },
+  });
+  const prev = parsed.packages['web|big-pkg']?.areas ?? [];
+  assert.equal(prev.length, 60, '超过 50 区域时 parseLedger 也不得截断');
+  assert.ok(isEmptyDrift(diffDeclarations(prev, next)), '全部 60 区域在下一轮不得误报新增');
+  assert.equal(classifyDrift(prev, next).counts.added, 0);
+});
+
+test('P2-9 withPackage：超上限按 at 时间戳淘汰最旧条目，且新写入 key 不被淘汰', () => {
+  let ledger = EMPTY_LEDGER;
+  // 先插 200 条较新的记录
+  for (let i = 0; i < LEDGER_MAX_PACKAGES - 1; i += 1) {
+    ledger = withPackage(ledger, ledgerKey('web', 'newer-' + String(i)), [], '2026-12-05T00:00:00.000Z');
+  }
+  // 晚插入一条更老时间戳的记录
+  ledger = withPackage(ledger, ledgerKey('web', 'oldest-by-at'), [], '2026-01-01T00:00:00.000Z');
+  assert.equal(Object.keys(ledger.packages).length, LEDGER_MAX_PACKAGES);
+
+  // 再插入第 201 条（即便它的 at 也很旧，作为本次写入 key 也不得被自己淘汰）
+  ledger = withPackage(ledger, ledgerKey('web', 'fresh-write'), [], '2025-01-01T00:00:00.000Z');
+  assert.equal(Object.keys(ledger.packages).length, LEDGER_MAX_PACKAGES);
+  assert.equal(ledger.packages[ledgerKey('web', 'oldest-by-at')], undefined, '按 at 最早的那条应优先被淘汰');
+  assert.ok(ledger.packages[ledgerKey('web', 'fresh-write')] !== undefined, '本次新写入的 key 不得被淘汰');
+  assert.ok(ledger.packages[ledgerKey('web', 'newer-0')] !== undefined, 'at 较新的记录应保留');
+});

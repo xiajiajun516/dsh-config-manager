@@ -273,15 +273,18 @@ export function parseLedger(raw: unknown): DeclarationLedger {
         backup,
         ...(typeof area.areaId === 'string' && area.areaId !== '' ? { areaId: area.areaId } : {}),
       });
-      if (areas.length >= LEDGER_MAX_AREAS) break;
     }
     packages[key] = { at: entry.at, areas };
-    if (Object.keys(packages).length >= LEDGER_MAX_PACKAGES) break;
   }
   return { version: 1, packages };
 }
 
-/** 写入一个来源的最新声明（不可变更新；超出上限时丢弃最早的一条 key） */
+function parseLedgerTimestamp(at: string): number {
+  const ms = Date.parse(at);
+  return Number.isNaN(ms) ? Number.NEGATIVE_INFINITY : ms;
+}
+
+/** 写入一个来源的最新声明（不可变更新；超出上限时按 `at` 淘汰最旧来源，绝不淘汰本次写入键） */
 export function withPackage(
   ledger: DeclarationLedger,
   key: string,
@@ -291,7 +294,10 @@ export function withPackage(
   const packages: Record<string, DeclaredPackageRecord> = { ...ledger.packages, [key]: { at, areas } };
   const keys = Object.keys(packages);
   if (keys.length > LEDGER_MAX_PACKAGES) {
-    for (const stale of keys.slice(0, keys.length - LEDGER_MAX_PACKAGES)) delete packages[stale];
+    const excess = keys.length - LEDGER_MAX_PACKAGES;
+    const candidates = keys.filter((k) => k !== key);
+    candidates.sort((a, b) => parseLedgerTimestamp(packages[a]!.at) - parseLedgerTimestamp(packages[b]!.at));
+    for (const stale of candidates.slice(0, excess)) delete packages[stale];
   }
   return { version: 1, packages };
 }
