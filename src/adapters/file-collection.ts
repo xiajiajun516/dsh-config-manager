@@ -18,7 +18,8 @@ import { sha256File, sha256Hex } from '../utils/hashing.ts';
 import { existsSync } from 'node:fs';
 import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
 import { EXTERNAL_ENTRY_THRESHOLD } from '../core/bundle-memory.ts';
-import { isReservedInternalRel, normalizePath } from '../utils/paths.ts';
+import { isReservedInternalRel, normalizePath, isSensitiveHomeRel } from '../utils/paths.ts';
+import { isSensitiveFileName } from '../core/backup-plan.ts';
 import { errnoCodeOf, isENOENT } from '../utils/guards.ts';
 import { isRetryableLockCode } from '../utils/atomic-write.ts';
 import { createTargetSafetyChecker } from '../utils/target-safety.ts';
@@ -423,7 +424,14 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
         }));
       }
     }
-    const rels = listing.paths;
+    // P0-4b / F3-02：链接目标的敏感复核。文件链接的内容由目标决定，进包的名字却是链接名
+    // （`skills/keys/x` → `~/.dsh/.credentials.yaml`），只按名字判会整条漏出去（已实证）。这里把命中的
+    // 链接从收集面整条拿掉（不读它的字节），并补一条 `skippedLinks{reason:'sensitive'}` ——
+    // 下面的 `linkWarnings` 会把它变成报告里可见的一行，绝不静默。
+    const sensitiveLinks = new Set(this.dropSensitiveLinks(listing));
+    const rels = sensitiveLinks.size === 0
+      ? listing.paths
+      : listing.paths.filter((rel) => !sensitiveLinks.has(rel));
     // 单元级预筛选（issue #39 Feature 1：sessions 的「最新 N 个」）
     const restricted = await this.restrictUnits(ctx, rels, options);
     if (restricted !== null) warnings.push(...restricted.warnings);
@@ -549,6 +557,31 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
    */
   protected async listRelPaths(ctx: HostContext, _scope?: ListRelPathsScope): Promise<RecursiveListing> {
     return listFilesDetailed(ctx.fs, this.baseDir);
+  }
+
+  /**
+   * 链接目标的敏感复核（P0-4b / F3-02）。
+   *
+   * 为什么必须在收集侧再做一次：`isSensitiveHomeRel` / `isSensitiveFileName` 判的都是**名字**，
+   * 而文件链接的「名字」是链接名、内容是目标字节 —— `skills/keys/x → ~/.dsh/.credentials.yaml`
+   * 两边都不命中，凭据明文就会以 `x` 的名字进包（实测确认）。判据只从这里取，两份单一来源：
+   * `utils/paths.ts` 的 `isSensitiveHomeRel`（凭据/token 形态）+ `core/backup-plan.ts` 的
+   * `isSensitiveFileName`（凭据名 / 私钥证书形态）。
+   *
+   * 判定在 adapter（而不是 walker）里做的原因：敏感表在 core，`utils/` 不得反向依赖 core；
+   * walker 只如实记录 `followedFileLinks`（链接名 → 目标），判定留给消费方。
+   *
+   * @returns 命中的链接自身的 homeDir 相对路径（调用方据此把它们从收集面剔除）
+   */
+  protected dropSensitiveLinks(listing: RecursiveListing): string[] {
+    const hit: string[] = [];
+    for (const link of listing.followedFileLinks ?? []) {
+      if (!isSensitiveHomeRel(link.target) && !isSensitiveFileName(link.target)) continue;
+      hit.push(link.path);
+      // 报告可见性：与 loop / outside-home / broken 同一档（linkWarnings 逐条汇总，超出折叠）。
+      listing.skippedLinks.push({ path: link.path, reason: 'sensitive' });
+    }
+    return hit;
   }
 
   /**

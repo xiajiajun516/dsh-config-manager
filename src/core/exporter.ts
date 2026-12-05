@@ -641,9 +641,19 @@ export class Exporter {
             if (droppedSample === '') droppedSample = file.relativePath;
             continue;
           }
-          if (!includeSecrets && isSensitiveFileName(file.relativePath)) {
-            excludedByName.push(file.relativePath);
-            continue;
+          if (isSensitiveFileName(file.relativePath)) {
+            if (!includeSecrets) {
+              excludedByName.push(file.relativePath);
+              continue;
+            }
+            // 加密导出：按名已知是秘密，而内容扫描**认不出全部私钥形态**（非 PEM 的副本、
+            // `*.p12`/`*.keystore` 这类二进制容器按二进制整文件跳过 —— 实测 `pem-private-key` 规则
+            // 只认 `-----BEGIN … PRIVATE KEY-----`）⇒ 必须在这里置位，否则 manifest 会一边把私钥写进包、
+            // 一边报 `containsSecrets=false`。
+            // 注意：`containsSecrets` 已在装配循环**之前**由 `secretsHandledInFileSections` 初始化过一次
+            // （#164「以最终落包字节为准」），所以这里必须直接置位，只改标志等于改一个已经读走的变量。
+            secretsHandledInFileSections = true;
+            containsSecrets = true;
           }
           entries.push({ name: `${prefix}${file.relativePath}`, data: file.data });
         }

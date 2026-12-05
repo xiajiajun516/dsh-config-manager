@@ -15,6 +15,7 @@ import type { MsgFunc } from '../core/msg-types.ts';
 export const zh = {
   // ---------- 链接 / 依赖目录报告（issue #37 / #76）----------
   'adapter.linkReason.link': '按分区策略不跟随的链接',
+  'adapter.linkReason.sensitive': '指向凭据文件的链接',
   'adapter.linkDirEntry': '{path}（{files}）',
   'adapter.linkSkipLine': '{reason} {count} 个: {paths}{more}',
   'adapter.listSeparator': '；',
@@ -99,6 +100,7 @@ export const zh = {
 
 export const en: Record<keyof typeof zh, string> = {
   'adapter.linkReason.link': 'links not followed by section policy',
+  'adapter.linkReason.sensitive': 'links pointing at a credential file',
   'adapter.linkDirEntry': '{path} ({files})',
   'adapter.linkSkipLine': '{reason} {count} item(s): {paths}{more}',
   'adapter.listSeparator': '; ',

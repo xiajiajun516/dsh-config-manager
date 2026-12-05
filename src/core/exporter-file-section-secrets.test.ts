@@ -422,3 +422,30 @@ test('P0-4 ④：containsSecrets 与最终落包字节一致（按名剔除不�
     assertAbsentFromArchive(b.zip, API_KEY);
   });
 });
+
+test('P0-4b ⑤：加密导出时按名已知的私钥计入「本包处理过秘密」（内容扫描看不见的那些）', async () => {
+  await withTmp(async (dir) => {
+    // 为什么内容扫描抓不到这两类（实测过：PEM 头部**是**有规则的，`secret-scanner.ts:129` 的
+    // `pem-private-key` 会命中，所以拿真 PEM 做夹具修复前后皆绿、红证不成立）：
+    //  (a) 私钥内容不是 PEM 形态（备份里常见被改名 / 被截断 / 只留一行的副本）；
+    //  (b) `*.p12` / `*.keystore` 是**二进制容器**，扫描器按二进制整文件跳过，一个字都扫不到。
+    // 这两类的共性：只有**文件名**能证明它是秘密 —— 所以 containsSecrets 必须由文件名这一档兜住。
+    const idPlain = utf8('not-a-pem-body\n');
+    const p12 = new Uint8Array([0x00, 0x01, 0x02, 0x03, 0x00, 0x7f]);
+    const { zip, result } = await runEncryptedExport(dir, [
+      { relativePath: 'keys/id_rsa', data: idPlain },
+      { relativePath: 'certs/store.p12', data: p12 },
+      { relativePath: 'docs/readme.md', data: utf8('# keep\n') },
+    ]);
+
+    assert.ok(zip.has('custom/skills/keys/id_rsa'), '#164 契约不变：加密导出整份带走，不排除');
+    assert.ok(zip.has('custom/skills/certs/store.p12'), '同上：密钥库也在包里');
+    assert.deepEqual(Buffer.from(zip.readEntry('custom/skills/certs/store.p12')), Buffer.from(p12), '二进制逐字节不变');
+    assert.equal(
+      result.report.security.containsSecrets,
+      true,
+      '包里确实躺着私钥与密钥库 ⇒ 必须 true；内容扫描看不见时只能靠文件名对上账，不许谎报 false',
+    );
+    assert.equal(result.manifest.fileSectionRedactions, undefined, '#164 契约不变：加密导出不写脱敏清单');
+  });
+});

@@ -17,8 +17,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import nodeFs from 'node:fs/promises';
+import nodeOs from 'node:os';
 
 import { FileCollectionAdapter, MAX_FILE_SECTION_BYTES } from './file-collection.ts';
+import { listRecursiveFollowingLinks } from '../utils/recursive-walk.ts';
 import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
 import { SkillsAdapter } from './skills.ts';
 import { listFilesDetailed } from './link-report.ts';
@@ -813,4 +816,88 @@ test('ADV-2-⑧：列举抛 EACCES 必须失败（不得当作空分区），ENO
   assert.deepEqual(paths(out), [], 'ENOENT 仍是空分区');
   assert.ok(out.warnings.includes(zhMsg('adapter.dirEmpty', { type: 'Skills' })), '空目录告警照旧');
   assert.ok(!out.warnings.some((w) => w.includes('读不出')), 'ENOENT 不该触发「读不出」');
+});
+
+/* ---------------- ⑨ P0-4b：链接目标的敏感复核（F3-02） ---------------- */
+
+test('P0-4b ①：链接目标命中凭据 ⇒ 内容不进包，且报告里有一条 sensitive 原因', async () => {
+  const ctx = makeContext('win32', 'C:\\Users\\alice');
+  // 链接内容以**链接名**落在盘上：`skills/keys/x` → `~/.dsh/.credentials.yaml`
+  await ctx.fs.writeFile('skills/keys/x', new TextEncoder().encode('token: super-secret\n'));
+  await ctx.fs.writeFile('skills/notes/a.md', new TextEncoder().encode('# keep\n'));
+  // 真实链接构造见下一条（POSIX）；本条钉「判定 + 报告口径」，用真实 walker 的产出形状喂进去
+  ctx.fs.listRecursiveDetailed = async () => ({
+    paths: ['skills/keys/x', 'skills/notes/a.md'],
+    skippedLinks: [],
+    skippedDepDirs: [],
+    followedLinks: 1,
+    unreadableDirs: [],
+    followedFileLinks: [{ path: 'skills/keys/x', target: '.dsh/.credentials.yaml' }],
+  });
+
+  const section = await new ProbeAdapter(1024).export(ctx, { includeSecrets: false });
+
+  assert.deepEqual(paths(section), ['notes/a.md'], '链接指向凭据 ⇒ 整条不进包，同分区其它文件照旧');
+  assert.equal(
+    section.data.files.some((f) => f.relativePath === 'keys/x'),
+    false,
+    '链接内容确实不在产物里（不是「报了警但其实还在」）',
+  );
+  const line = section.warnings.find((w) => w.includes('指向凭据文件的链接')) ?? '';
+  assert.notEqual(line, '', `报告必须有 sensitive 原因的跳过行，实际: ${section.warnings.join(' | ')}`);
+  assert.match(line, /skills\/keys\/x/, '被跳过的链接路径必须点名（用户要能去处理它）');
+});
+
+test('P0-4b ②：链接目标不是凭据时照旧跟随（不得误伤普通链接）', async () => {
+  const ctx = makeContext('win32', 'C:\\Users\\alice');
+  await ctx.fs.writeFile('skills/keys/notes.md', new TextEncoder().encode('# linked note\n'));
+  ctx.fs.listRecursiveDetailed = async () => ({
+    paths: ['skills/keys/notes.md'],
+    skippedLinks: [],
+    skippedDepDirs: [],
+    followedLinks: 1,
+    unreadableDirs: [],
+    followedFileLinks: [{ path: 'skills/keys/notes.md', target: 'skills/dotfiles/notes.md' }],
+  });
+
+  const section = await new ProbeAdapter(1024).export(ctx, { includeSecrets: false });
+
+  assert.deepEqual(paths(section), ['keys/notes.md'], '目标不敏感 ⇒ 链接内容照旧进包');
+  assert.equal(section.warnings.some((w) => w.includes('指向凭据文件的链接')), false, '不该报敏感跳过');
+});
+
+test('P0-4b ③：真实符号链接指向凭据（真盘 + 真 walker，POSIX）', async (t) => {
+  // 造真链接需要权限：Windows 上普通用户进程建文件链接要开发者模式 / SeCreateSymbolicLinkPrivilege。
+  // 建不出来就**跳过并如实标注**，不许把它写成已通过（POSIX 跑法见回执）。
+  const home = await nodeFs.mkdtemp(path.join(nodeOs.tmpdir(), 'dcm-link-home-'));
+  try {
+    await nodeFs.mkdir(path.join(home, '.dsh'), { recursive: true });
+    await nodeFs.mkdir(path.join(home, 'skills', 'keys'), { recursive: true });
+    await nodeFs.writeFile(path.join(home, '.dsh', '.credentials.yaml'), 'token: super-secret\n', 'utf8');
+    try {
+      await nodeFs.symlink(path.join(home, '.dsh', '.credentials.yaml'), path.join(home, 'skills', 'keys', 'x'));
+    } catch (err) {
+      t.skip('本机建不了符号链接（Windows 需开发者模式）: ' + (err instanceof Error ? err.message : String(err)));
+      return;
+    }
+
+    const listing = await listRecursiveFollowingLinks(path.join(home, 'skills'), home);
+    assert.deepEqual(
+      listing.followedFileLinks,
+      [{ path: 'skills/keys/x', target: '.dsh/.credentials.yaml' }],
+      '真实遍历必须把「链接名 → 目标」记下来（判据靠它，不靠猜）',
+    );
+
+    // 端到端：同一份真实 listing 喂给适配器 ⇒ 内容不进包 + 报告点名
+    const ctx = makeContext('linux', home);
+    await ctx.fs.writeFile('skills/keys/x', new TextEncoder().encode('token: super-secret\n'));
+    ctx.fs.listRecursiveDetailed = async () => listing;
+    const section = await new ProbeAdapter(1024).export(ctx, { includeSecrets: false });
+
+    assert.deepEqual(paths(section), [], '链接指向凭据 ⇒ 分区里一条都不该进包');
+    const line = section.warnings.find((w) => w.includes('指向凭据文件的链接')) ?? '';
+    assert.match(line, /skills\/keys\/x/, `报告必须点名被跳过的链接，实际: ${section.warnings.join(' | ')}`);
+  } finally {
+    await nodeFs.rm(home, { recursive: true, force: true });
+  }
 });

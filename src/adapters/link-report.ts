@@ -22,6 +22,8 @@ const REASON_KEY: Record<SkippedLink['reason'], string> = {
   'too-deep': 'adapter.linkReason.tooDeep',
   // extras：按分区策略不跟随链接（内容不带走，结构进 extras/symlinks.json）
   link: 'adapter.linkReason.link',
+  // 链接目标命中凭据/私钥判据（P0-4b）：内容由目标决定、名字却是链接名，按名字判会整条漏
+  sensitive: 'adapter.linkReason.sensitive',
 }
 
 /** 单条原因下最多列出的路径数（其余折叠为计数，避免把报告撑爆） */

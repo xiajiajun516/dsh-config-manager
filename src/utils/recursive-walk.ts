@@ -24,8 +24,9 @@ export interface SkippedLink {
   path: string;
   /** loop=指向已遍历目录（自引用/重复）；outside-home=目标越出 homeDir；
    *  broken=断链；unreadable=目标既非文件也非目录（设备/FIFO 等）；too-deep=超过深度上限；
-   *  link=**按分区策略不跟随**（extras：链接只进 `extras/symlinks.json`，内容不带走） */
-  reason: 'loop' | 'outside-home' | 'broken' | 'unreadable' | 'too-deep' | 'link';
+   *  link=**按分区策略不跟随**（extras：链接只进 `extras/symlinks.json`，内容不带走）；
+   *  sensitive=**目标命中凭据/私钥判据**，内容不许进包（P0-4b：判据由消费方补，见 `followedFileLinks`） */
+  reason: 'loop' | 'outside-home' | 'broken' | 'unreadable' | 'too-deep' | 'link' | 'sensitive';
   /**
    * 链接目标（`readlink` 原样）。
    *
@@ -58,6 +59,14 @@ export interface SkippedDepDir {
   files: number | null;
 }
 
+/** 被跟随的**文件链接**：内容由目标决定，名字却是链接名（P0-4b / F3-02）。 */
+export interface FollowedFileLink {
+  /** 链接自身的 homeDir 相对路径（斜杠分隔） */
+  path: string;
+  /** 链接目标的 homeDir 相对路径（已 realpath 归一；目标可能在 home 之外，此时为空串） */
+  target: string;
+}
+
 export interface RecursiveListing {
   /** homeDir 相对、斜杠分隔、已排序的文件路径 */
   paths: string[];
@@ -69,6 +78,16 @@ export interface RecursiveListing {
   followedLinks: number;
   /** 读取失败的目录（ACL / 竞态删除等）——这些目录下的内容同样没进备份，必须留痕 */
   unreadableDirs: string[];
+  /**
+   * 被跟随的**文件链接**的「链接名 → 目标」映射（可选）。
+   *
+   * 为什么必须留：内容由目标决定，但进包的名字是链接名，于是「按名字判敏感」会整条漏掉
+   * （`skills/keys/x` → `~/.dsh/.credentials.yaml` 的字节会以 `x` 的名字进包，实测确认）。
+   * 判据不能下沉到这里：敏感表在 `core/backup-plan.ts`，utils 层不得反向依赖 core；所以由本模块
+   * 只**如实记录目标**，敏感判定交给消费方（`adapters/file-collection.ts` 的 `dropSensitiveLinks`）。
+   * 未实现该字段的宿主 / 旧 mock 视为「本次没有可复核的链接」。
+   */
+  followedFileLinks?: FollowedFileLink[];
 }
 
 /** 深度上限：防御病态目录树 / realpath 去重失效时的栈爆炸 */
@@ -137,6 +156,8 @@ export async function listRecursiveFollowingLinks(baseDir: string, homeDir: stri
   const depFileBudget = { left: MAX_DEP_FILES_COUNTED };
   const unreadableDirs: string[] = [];
   let followedLinks = 0;
+  /** 被跟随的文件链接：链接名 → 目标（供消费方按目标复核敏感，见 RecursiveListing.followedFileLinks） */
+  const followedFileLinks: FollowedFileLink[] = [];
   /** 已进入过的目录 realpath（防环 / 防同一目标被两条链接重复收集） */
   const visited = new Set<string>();
 
@@ -213,6 +234,9 @@ export async function listRecursiveFollowingLinks(baseDir: string, homeDir: stri
         } else if (st.isFile()) {
           paths.push(entryRel);
           followedLinks += 1;
+          // 如实记录「链接名 → 目标」：内容由目标决定，但名字是链接名，只按名字判敏感会整条漏。
+          // 敏感判定不在这里做（判据在 core，utils 不得反向依赖），见 RecursiveListing.followedFileLinks。
+          followedFileLinks.push({ path: entryRel, target: rel(target) });
         } else {
           skippedLinks.push({ path: entryRel, reason: 'unreadable' });
         }
@@ -223,5 +247,5 @@ export async function listRecursiveFollowingLinks(baseDir: string, homeDir: stri
   };
 
   await walk(base, 0, null);
-  return { paths: paths.sort(), skippedLinks, skippedDepDirs, followedLinks, unreadableDirs };
+  return { paths: paths.sort(), skippedLinks, skippedDepDirs, followedLinks, unreadableDirs, followedFileLinks };
 }
