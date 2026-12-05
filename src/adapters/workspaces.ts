@@ -33,6 +33,110 @@ export function isCreatableWorkspacePath(path: string, platform: string = proces
   return platform === 'win32' ? /^[a-zA-Z]:[\\/]/.test(path) : path.startsWith('/');
 }
 
+/** 系统保留前缀命中的规则名（ASCII 机器名，进文案；i18n 专用键到手后只改那一行）。 */
+export const SYSTEM_RESERVED_RULE = 'system-reserved-prefix';
+
+/** 命中一条系统保留前缀。 */
+export interface SystemReservedHit {
+  /** 规则名（见 `SYSTEM_RESERVED_RULE`） */
+  readonly rule: string;
+  /** 命中的保留前缀（回显给用户，便于判断是哪个前缀拒的） */
+  readonly prefix: string;
+}
+
+/**
+ * Windows 保留段（**首段匹配**，大小写不敏感）。故意不收的见下方 `isSystemReservedPath` 的说明。
+ */
+const WINDOWS_RESERVED_SEGMENTS: readonly (readonly string[])[] = [
+  ['windows'],
+  ['program files'],
+  ['program files (x86)'],
+  ['programdata'],
+  ['recovery'],
+  ['boot'],
+  ['efi'],
+  ['perflogs'],
+  ['$recycle.bin'],
+  ['system volume information'],
+];
+
+/** POSIX 保留段（首段匹配，大小写敏感 —— POSIX 文件系统就是大小写敏感）。 */
+const POSIX_RESERVED_SEGMENTS: readonly (readonly string[])[] = [
+  ['etc'],
+  ['usr'],
+  ['bin'],
+  ['sbin'],
+  ['lib'],
+  ['lib64'],
+  ['boot'],
+  ['dev'],
+  ['proc'],
+  ['sys'],
+  ['root'],
+];
+
+/** 把绝对路径拆成「根 + 段」（段已剔除空段，便于按段比较而不按字符串前缀比较）。 */
+function splitAbsolutePath(path: string, platform: string): { root: string; segments: string[] } | null {
+  if (platform === 'win32') {
+    const m = /^([a-zA-Z]):[\\/]*(.*)$/.exec(path);
+    if (m === null) return null;
+    return { root: `${m[1]}:`, segments: (m[2] ?? '').split(/[\\/]+/).filter((s) => s !== '') };
+  }
+  if (!path.startsWith('/')) return null;
+  return { root: '/', segments: path.split('/').filter((s) => s !== '') };
+}
+
+/**
+ * 该绝对路径是否落在**系统保留前缀**下（是则拒绝为它建目录）。
+ *
+ * 为什么需要这一层（用户裁定 A，2026-12-05）：`workspaces[].path` 来自备份 = 不可信输入，而这个
+ * 功能的本意是「换机后把项目目录在它原来的绝对路径上重建」——合法场景**本来就在 home 外**
+ * （`C:\Users\alice\projects`、`/home/bob/ops`），所以**不能**套 `isSameOrChild(home)`：那会把
+ * 功能废掉。可建的代价是「包内容能触发 `mkdir -p`」，因此只把**系统关键前缀**划出去。
+ *
+ * 匹配规则：按**段**比较而不是字符串前缀（`C:\WindowsApps` 不是 `C:\Windows`，`/etcetera` 不是
+ * `/etc`）；win32 大小写不敏感，POSIX 敏感。根（`C:\`、`/`）单独命中。
+ *
+ * **收进清单**（以及理由）：
+ *  - win32：`\Windows`（系统目录，写进去等于替换系统组件）、`\Program Files` / `\Program Files (x86)`
+ *    （已安装程序）、`\ProgramData`（全机配置）、`\Recovery` / `\Boot` / `\EFI`（引导与恢复）、
+ *    `\PerfLogs`、`\$Recycle.Bin`、`\System Volume Information`（系统管理目录），以及驱动器根
+ *    `X:\`（在盘根建项目目录几乎总是误操作，且会污染所有分区的根）。
+ *  - POSIX：`/etc`（系统配置）、`/usr` `/bin` `/sbin` `/lib` `/lib64`（系统程序与库）、`/boot`
+ *    （引导）、`/dev` `/proc` `/sys`（内核与设备伪文件系统，往里建目录毫无意义）、`/root`
+ *    （管理员家目录，普通用户建不了、也不该建），以及 `/`。
+ *
+ * **故意不收**（以及理由，免得以后没人敢改这张表）：
+ *  - `/home`、`C:\Users`：**换机重建的主战场**，收了就把功能砍掉一半；
+ *  - `/var`、`/srv`、`/opt`、`/mnt`、`/media`、`/tmp`：应用数据、服务目录、挂载点与第三方安装位，
+ *    用户完全可能把项目放这里；
+ *  - 其它盘符下的普通目录（`D:\projects`）：与 `C:\Users` 同性质，是个人的数据盘。
+ *
+ * 这一层只管「建目录」这一件事（本 adapter 不会写文件、不会覆盖内容），破坏力有限；它的价值是挡住
+ * 「一次导入在 `C:\Windows` 里 `mkdir -p` 出一棵目录树」这种不可解释的副作用。
+ */
+export function isSystemReservedPath(
+  path: string,
+  platform: string = process.platform,
+): SystemReservedHit | null {
+  const parts = splitAbsolutePath(path, platform);
+  if (parts === null) return null;
+  const reserved = platform === 'win32' ? WINDOWS_RESERVED_SEGMENTS : POSIX_RESERVED_SEGMENTS;
+  const fold = (s: string): string => (platform === 'win32' ? s.toLowerCase() : s);
+  const segments = parts.segments.map(fold);
+  const rootPrefix = platform === 'win32' ? `${parts.root}\\` : '/';
+  // 根自身（`C:\` / `/`）：没有任何段 ⇒ 直接命中（清单里没有「空段」这种写法）
+  if (segments.length === 0) return { rule: SYSTEM_RESERVED_RULE, prefix: rootPrefix };
+  for (const entry of reserved) {
+    if (entry.length > segments.length) continue;
+    if (!entry.every((seg, i) => segments[i] === seg)) continue;
+    const shown = parts.segments.slice(0, entry.length);
+    const prefix = platform === 'win32' ? `${parts.root}\\${shown.join('\\')}` : `/${shown.join('/')}`;
+    return { rule: SYSTEM_RESERVED_RULE, prefix };
+  }
+  return null;
+}
+
 /** 错误 → 单行原因（消息里带原始文本，便于排查；不抛错）。 */
 function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -208,15 +312,28 @@ export class WorkspacesAdapter implements ConfigAdapter<WorkspacesSection> {
     // 这里先在**可安全创建的绝对路径**下把缺失目录建出来；失败仍退回原有非致命警告。
     const ensureDir = ctx.target.fs.ensureDir;
     if (ensureDir !== undefined) {
-      if (isCreatableWorkspacePath(rec.path, ctx.targetPlatform)) {
+      // 判据顺序（用户裁定 A）：先「形状」（完全限定 + 无 `..`），再「系统保留前缀」，两者都过才建。
+      // 形状这层语义一字未动 —— `isCreatableWorkspacePath` 仍负责它原来的那两件事。
+      const creatable = isCreatableWorkspacePath(rec.path, ctx.targetPlatform);
+      const reserved = creatable ? isSystemReservedPath(rec.path, ctx.targetPlatform) : null;
+      if (!creatable) {
+        notes.push(ctx.msg('adapter.workspaceDirUnsafe', { path: rec.path }));
+      } else if (reserved !== null) {
+        // 走同一条非致命警告（不新造错误路径）；文案点明是哪个前缀规则拒的。
+        // 专用键 `adapter.workspaceDirReserved`（i18n 已补）：只传事实，不再用 `workspaceDirFailed`
+        // 的「创建失败」措辞——我们**没有尝试**建，说「失败」会误导用户以为试过。
+        notes.push(ctx.msg('adapter.workspaceDirReserved', {
+          path: rec.path,
+          prefix: reserved.prefix,
+          rule: reserved.rule,
+        }));
+      } else {
         try {
           const created = await ensureDir.call(ctx.target.fs, rec.path);
           if (created.length > 0) notes.push(ctx.msg('adapter.workspaceDirCreated', { dirs: created.join(' / ') }));
         } catch (error) {
           notes.push(ctx.msg('adapter.workspaceDirFailed', { path: rec.path, msg: reasonOf(error) }));
         }
-      } else {
-        notes.push(ctx.msg('adapter.workspaceDirUnsafe', { path: rec.path }));
       }
     }
     try {

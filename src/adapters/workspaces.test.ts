@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WorkspacesAdapter, isCreatableWorkspacePath } from './workspaces.ts';
+import { WorkspacesAdapter, isCreatableWorkspacePath, isSystemReservedPath, SYSTEM_RESERVED_RULE } from './workspaces.ts';
 import { makeContext, makeImportContext } from './test-helpers.ts';
 import { applyPrefixMappings } from '../utils/paths.ts';
 import { projectKeyOf } from '../core/session-select.ts';
@@ -591,4 +591,97 @@ test('P2-18 老包没有该字段 ⇒ 一条置顶动作都不做', async () => 
   assert.deepEqual(await new WorkspacesAdapter().finalizeImport(ctx), []);
   assert.equal(called, 0, '缺字段 = 没有置顶信息，绝不「对齐成空集」去反置顶');
 });
+
+/* ---------------- 系统保留前缀（用户裁定 A，2026-12-05） ----------------
+ *
+ * 导入包里的 workspace.path 是**不可信输入**，而这个功能的本意就是「换机后把项目目录在它原来的
+ * 绝对路径上重建」—— 合法场景本来就在 home 外（`C:\Users\alice\projects`、`/home/bob/ops`）。
+ * 所以不能套 `isSameOrChild(home)`（会把功能废掉），只拒**系统关键前缀**。
+ *
+ * 探针桩只记录调用，**绝不真建** `C:\Windows` 这类目录。
+ */
+
+function probeEnsureDir(dst: ReturnType<typeof makeContext>): string[] {
+  const calls: string[] = [];
+  dst.fs.ensureDir = async (absPath: string): Promise<string[]> => {
+    calls.push(absPath);
+    return [absPath];
+  };
+  return calls;
+}
+
+function createItemFor(id: string): PlanItem {
+  return {
+    id: `workspace:${id}`, kind: 'Create', adapter: 'workspaces',
+    description: 'x', severity: 'info', target: { adapter: 'workspaces', ref: id },
+  };
+}
+
+test('applyItem：系统保留前缀 ⇒ 不调用 ensureDir、出非致命警告（只建目录的能力也不许乱建）', async () => {
+  const cases: ReadonlyArray<{ platform: string; home: string; path: string; prefix: RegExp }> = [
+    { platform: 'win32', home: 'C:\\Users\\alice', path: 'C:\\Windows\\Temp\\dcm-probe', prefix: /Windows/i },
+    { platform: 'win32', home: 'C:\\Users\\alice', path: 'C:\\Program Files\\dcm-probe', prefix: /Program Files/i },
+    { platform: 'win32', home: 'C:\\Users\\alice', path: 'D:\\', prefix: /D:/ },
+    { platform: 'linux', home: '/home/bob', path: '/etc/dcm-probe', prefix: /etc/ },
+    { platform: 'linux', home: '/home/bob', path: '/usr/local/dcm-probe', prefix: /usr/ },
+    { platform: 'linux', home: '/home/bob', path: '/', prefix: /\// },
+  ];
+  for (const c of cases) {
+    const dst = makeContext(c.platform, c.home);
+    const calls = probeEnsureDir(dst);
+    const rec: WorkspaceRecord = { id: 'ws-probe', path: c.path, title: 'Probe', sessionIds: [] };
+    const { ctx } = ctxWithRecord(dst, rec);
+    const r = await new WorkspacesAdapter().applyItem(createItemFor('ws-probe'), ctx);
+    assert.deepEqual(calls, [], `${c.path} 落在系统保留前缀下，ensureDir 不得被调用`);
+    assert.match(r.message ?? '', /system-reserved-prefix/, `${c.path} 的警告要点明是哪条规则拒的`);
+    assert.match(r.message ?? '', c.prefix, `${c.path} 的警告要回显命中的前缀`);
+    assert.equal(r.ok, true, '仍走原有非致命警告路径（§34.17），不新增失败路径');
+  }
+});
+
+test('applyItem：用户目录仍在允许面（防一刀切）—— C:\\Users\\alice\\ops 与 /home/bob/ops 照建', async () => {
+  const cases: ReadonlyArray<{ platform: string; home: string; path: string }> = [
+    { platform: 'win32', home: 'C:\\Users\\alice', path: 'C:\\Users\\alice\\ops' },
+    { platform: 'win32', home: 'C:\\Users\\alice', path: 'C:\\WindowsApps\\not-system' },
+    { platform: 'linux', home: '/home/bob', path: '/home/bob/ops' },
+    { platform: 'linux', home: '/home/bob', path: '/etcetera/not-system' },
+    { platform: 'linux', home: '/home/bob', path: '/srv/ops' },
+    { platform: 'linux', home: '/home/bob', path: '/var/lib/ops' },
+  ];
+  for (const c of cases) {
+    const dst = makeContext(c.platform, c.home);
+    const calls = probeEnsureDir(dst);
+    const rec: WorkspaceRecord = { id: 'ws-ok', path: c.path, title: 'Ok', sessionIds: [] };
+    const { ctx } = ctxWithRecord(dst, rec);
+    const r = await new WorkspacesAdapter().applyItem(createItemFor('ws-ok'), ctx);
+    assert.deepEqual(calls, [c.path], `${c.path} 不在系统保留面内，必须照旧去建`);
+    assert.doesNotMatch(r.message ?? '', /system-reserved-prefix/, `${c.path} 不该被规则拒`);
+  }
+});
+
+test('isSystemReservedPath：按段匹配（WindowsApps ≠ Windows、/etcetera ≠ /etc），并钉住收/不收两张表', () => {
+  // 收：系统关键前缀
+  assert.equal(isSystemReservedPath('C:\\Windows\\Temp\\x', 'win32')?.rule, SYSTEM_RESERVED_RULE);
+  assert.equal(isSystemReservedPath('c:/windows', 'win32')?.prefix, 'c:\\windows', 'win32 大小写折叠，回显原段');
+  assert.equal(isSystemReservedPath('C:\\Program Files (x86)\\x', 'win32')?.prefix, 'C:\\Program Files (x86)');
+  assert.equal(isSystemReservedPath('D:\\', 'win32')?.prefix, 'D:\\', '驱动器根');
+  assert.equal(isSystemReservedPath('/etc', 'linux')?.prefix, '/etc');
+  assert.equal(isSystemReservedPath('/usr/share/x', 'linux')?.prefix, '/usr');
+  assert.equal(isSystemReservedPath('/root/.ssh', 'linux')?.prefix, '/root');
+  assert.equal(isSystemReservedPath('/', 'linux')?.prefix, '/', '文件系统根');
+  // 不收：换机重建的主战场与用户/应用可写目录（否则功能废掉）
+  assert.equal(isSystemReservedPath('C:\\Users\\alice\\ops', 'win32'), null);
+  assert.equal(isSystemReservedPath('C:\\WindowsApps\\x', 'win32'), null, '按段匹配，不是字符串前缀');
+  assert.equal(isSystemReservedPath('D:\\projects\\ops', 'win32'), null, '其它盘符的普通目录');
+  assert.equal(isSystemReservedPath('/home/bob/ops', 'linux'), null);
+  assert.equal(isSystemReservedPath('/etcetera/x', 'linux'), null, '按段匹配，不是字符串前缀');
+  assert.equal(isSystemReservedPath('/var/lib/x', 'linux'), null);
+  assert.equal(isSystemReservedPath('/srv/x', 'linux'), null);
+  assert.equal(isSystemReservedPath('/opt/x', 'linux'), null);
+  assert.equal(isSystemReservedPath('/ETC/x', 'linux'), null, 'POSIX 大小写敏感');
+  // 非绝对路径交给上一层的 isCreatableWorkspacePath，这一层不重复判
+  assert.equal(isSystemReservedPath('ops', 'linux'), null);
+  assert.equal(isSystemReservedPath('C:ops', 'win32'), null);
+});
+
 
