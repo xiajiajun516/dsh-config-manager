@@ -31,8 +31,8 @@
 |---|---|---|
 | Q12 | `NEEDS_ATTENTION` 解决后其 pin 住的快照是否立即释放 / 时效豁免 / 永久保留 | Phase 2 |
 | Q13 | `RECOVERED` 是否豁免快照保护 | Phase 2 |
-| Q14 | `ENOTDIR` 收紧为拒绝，还是维持现状放行 | 1b（**1a 不裁决，只钉现状**） |
-| Q15 | 导入越界是计划期整包阻断，还是写入时逐项失败 | 1b |
+| Q14 | `ENOTDIR` 收紧为拒绝，还是维持现状放行 | **已裁：收紧（fail-closed）**，见 §12.1；1b 执行 |
+| Q15 | 导入越界是计划期整包阻断，还是写入时逐项失败 | **已裁：计划期阻断**，但先例实测为「逐项 `failed`、其余照写」（A′），与「整包拒绝」有冲突，见 §12.2 |
 | Q16 | 导出超时后不释放锁等后台落定，还是标僵尸由后台释放 | Phase 4 |
 | Q17 | GUI `pluginFiles` 是否接入与 CLI 同源的敏感名黑名单 | Phase 3 |
 
@@ -241,8 +241,54 @@
 | 5 | `plan:152` 把 `settings` 算进受影响面 | `settings` 走 `settings.replace`，**永不经 `writeThroughFacade`**，那道围栏盖不到 |
 
 **② 「先接基类」作废，改为按写点分三批**：
+
 - 批 1：8 处 `ctx.target.fs.writeFile` 门面写点
 - 批 2：3 处裸 fs（`file-collection.ts` 大条目分支 `:731` / `:737` / `:738`）
 - 批 3：不经 fs 门面的（`settings.ts`、`credentials.ts`、patch 门面）——先判「在不在 INV-FS-008 围栏面内」，不在就明写排除理由
 
 **③ `symlink:'reject'` 降级为补丁**，不作 1b 主修；主修 = 父级 realpath 投影（`projectedParentReal`）。且 `reject` 抛的是无 `code` 的普通 `Error`，**1b 必须先给它可分类的错误码**，单列一条。
+
+## 11. 1b 必测清单
+
+（待 `移动审计` 回报后填写：真实临时目录 + 真 symlink 的导入用例落点、每条用例的基线红证、`MemFs` 补桩取舍、6 个 `mkdtemp` 测试在 `reject` 下是否红的取证步骤、1b 最小必测集。）
+
+## 12. 用户裁定落地（Q14 / Q15）
+
+### 12.1 Q14 = 收紧 `ENOTDIR`（fail-closed）
+
+**三层记录（缺任一层，后人会以为 1a 当时判断错了）：**
+
+1. **1a 当时为什么钉「放行」**：Q14 未裁，任务书 §4 要求「保留现有行为、禁止提前接入写入入口」，1a 是零行为抽离；`restore.ts` 原注释也写明 ENOTDIR 与 ENOENT 同义（路径某段是普通文件 ⇒ 目标必不存在 ⇒ 不可能是链接）。故 1a 把**现状（放行）**钉进 `target-safety.test.ts` 的一条用例，并标「待 Q14」。
+2. **现在为什么改「拒绝」**：Q14 已裁 fail-closed。判据从「读不出 ≠ 不存在，但 ENOTDIR 视为不存在」改为「**只有 ENOENT** 视为不存在，其余 errno 一律拒绝」。
+3. **改动落在哪**：`src/utils/target-safety.ts` 的 catch 分支——`if (code !== 'ENOENT' && code !== 'ENOTDIR')` → 去掉 `&& code !== 'ENOTDIR'`；`target-safety.test.ts` 的 ENOTDIR 用例断言从 `null`（放行）改为 `'target-unreadable'`（拒绝），注释从「现状 / 待 Q14」改为「Q14 已裁：收紧」。
+
+**连带影响（不能只改测试）**：1a 已把判定函数搬成共用，改 `target-safety.ts` 会**同时改变恢复侧行为**。两条路：
+- **(a) 两侧统一收紧（推荐）**：改共用函数，恢复侧 ENOTDIR 由放行变拒绝，重跑 `restore-target-symlink.test.ts` B-1..B-4 与 `tests/core/restore.test.ts`；若 B-4 变红必须说明原因并补断言，不得直接改期望。
+- **(b) 只收紧导入侧**：给共用函数加开关 ⇒ 同一份围栏两种语义，正是 RV-05 批评的形态，不采纳。
+
+### 12.2 Q15 = 计划期阻断：先例实测与一处口径冲突
+
+**SEC-05 先例实测**：`applyUnverifiedFileBlocks`（`src/security/unverified-file-blocks.ts:108`）在**计划期**把命中项就地改成 `kind='Error'` / `severity='error'`；执行侧 `analyzer.ts:1331-1335` 对 `kind==='Error'` 的处理是——**「硬失败项：如实记 failed，不调用 applyItem（也不写目标）」**，然后 `continue` 下一个项。
+
+⇒ 先例是 **A′（计划期判定 + 逐项拒绝）**，**不是**「整包拒绝执行」。
+
+> **冲突声明（`AGENTS.md` §0）**：用户裁 Q15 = 计划期阻断；转述口径为「`executeImportPlan` 见 `Error` 即整包拒绝执行」。但 SEC-05 先例是逐项 `failed`、包内其余项继续。**本次按先例落地（A′）**，理由：要求是「照它的先例来，别新造第三种」。要整包拒绝就是第三种语义，需再裁一次。
+
+**两侧语义对照（现状，非目标）**：
+
+| 侧 | 越界时的行为 | 证据 |
+|---|---|---|
+| 恢复 | **整单拒绝、零写入** | `assertPlanTargetsSafe` 在 `planRestore` 尾部抛错 |
+| 导入（A′） | 该项 `failed`、不写目标，**其余项照写** | `analyzer.ts:1331-1335` |
+
+**这个差异是有意的**，两条理由：① 导入是 N 个独立文件项，逐项 `failed` 用户能看见并逐项重试；恢复是一个原子事务（`restore.ts` 注释原话「半套恢复比不恢复更难收拾」）。② 逐项粒度已写进既有产品语义（`report.failed` 与 `summary`），改整包拒绝会让导入失去既有的"部分成功"能力。
+
+**必须补一条用户可见说明**：同一次越界，导入报「N 项 failed、其余成功」，恢复报「一步不动」。文案要说清这不是 bug，否则用户会把导入的"部分成功"当缺陷报。
+
+### 12.3 `reject` 的错误码（B12 的落法，1b 单列）
+
+`src/utils/atomic-write.ts:204` 抛无 `code` 的普通 `Error`。1b 必须先给它可分类的标识，二选一：
+- 给 `Error` 挂 `code`（如 `ELOOP` 家族里语义最近的值，或自定义 `SYMLINK_REJECTED`），保留 `utils.atomicWrite.symlinkRejected` 文案；
+- 或定义 `SymlinkRejectedError extends Error`，调用点用 `instanceof` 分类。
+
+**判据**：`restore.ts` 与 `file-collection.ts` 的 catch 链必须能把「围栏拒绝」与「未知错误」分开——否则拒绝会退化成一句「操作失败」，用户无从判断该改包还是该改盘。
