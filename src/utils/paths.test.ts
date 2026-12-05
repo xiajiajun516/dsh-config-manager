@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { applyPrefixMappings, isPathInside, isSameOrChild, isPathSafe, isSensitiveHomeRel, pathRuleViolations } from './paths.ts';
+import { applyPrefixMappings, isPathInside, isSameOrChild, isPathSafe, isSensitiveHomeRel, normalizePath, normalizePathIdentity, pathRuleViolations } from './paths.ts';
 import type { PathMapping } from '../core/types.ts';
 
 /** 测试用映射（appliesTo 与语义无关，任选一个合法分区） */
@@ -183,4 +183,30 @@ test('S13：默认参数 = 历史语义（调用点不传 strict 时行为逐字
     assert.equal(isPathSafe(legacyLegal, {}), true);
     assert.equal(isPathSafe(legacyLegal, { strict: false }), true);
   }
+});
+
+test('P2-10/F3-15：pathRuleViolations 的 UNC 分支必须可达（\\\\ 与 //）', () => {
+  assert.ok(pathRuleViolations('\\\\server\\share\\x').includes('unc'));
+  assert.equal(pathRuleViolations('\\\\server\\share\\x').includes('absolute'), false);
+  assert.ok(pathRuleViolations('//server/share/x').includes('unc'));
+  assert.equal(pathRuleViolations('/etc/passwd').includes('absolute'), true);
+});
+
+test('P2-10/F3-10：Windows 形状路径在任意平台下均按大小写不敏感判越界', () => {
+  assert.equal(isPathInside('C:/Users/A/x', 'c:/users/a'), true);
+  assert.equal(isPathInside('C:\\Users\\Alice\\Proj\\sub\\f.txt', 'c:/users/alice/proj'), true);
+  assert.equal(isPathInside('D:/Users/A/x', 'c:/users/a'), false);
+  assert.equal(isPathInside('//Server/Share/Sub/a', '//server/share'), true);
+  assert.equal(isPathInside('C:/Users/A/x', 'c:/users/a', { foldCase: false }), false);
+  assert.equal(isPathInside('C:/Users/A/x', '/home/a'), false);
+});
+
+test('P2-6/F3-09：normalizePath({ nfc: true }) 与 normalizePathIdentity 把 NFD/NFC 统一成 NFC', () => {
+  const nfc = 'caf\u00e9/SKILL.md';
+  const nfd = 'cafe\u0301/SKILL.md';
+  assert.notEqual(nfc, nfd);
+  assert.equal(normalizePath(nfd), nfd, '缺省保持原样字节不变');
+  assert.equal(normalizePath(nfd, { nfc: true }), nfc);
+  assert.equal(normalizePathIdentity(nfd), nfc);
+  assert.equal(normalizePathIdentity(`dir\\..\\${nfd}`), nfc);
 });

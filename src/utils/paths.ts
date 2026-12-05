@@ -5,11 +5,26 @@
 import path from 'node:path';
 import type { PathMapping } from '../core/types.ts';
 
-/** 归一化内部表示：统一 `/` 分隔、去尾部斜杠（空串保持） */
-export function normalizePath(p: string): string {
-  if (p === '') return '';
-  const norm = p.replaceAll('\\', '/');
+/** 路径归一化选项（缺省保持历史字节级语义） */
+export interface NormalizePathOptions {
+  /**
+   * 按 Unicode NFC 归一化字符组合（macOS APFS NFD vs Linux/Windows NFC）。
+   * 只用于单元归并键与导入幂等比较，绝不写进包内 `relativePath` 载荷。
+   */
+  nfc?: boolean;
+}
+
+/** 归一化内部表示：统一 `/` 分隔、去尾部斜杠（空串保持）；可选 Unicode NFC */
+export function normalizePath(p: string, options: NormalizePathOptions = {}): string {
+  const input = options.nfc === true ? p.normalize('NFC') : p;
+  if (input === '') return '';
+  const norm = input.replaceAll('\\', '/');
   return norm.length > 1 ? norm.replace(/\/+$/, '') : norm;
+}
+
+/** 路径身份归一键（Unicode NFC + 分隔符归一 + 折叠 `.`/`..` 段；绝不用于载荷落盘） */
+export function normalizePathIdentity(p: string): string {
+  return normalizePathCollapsed(p, { nfc: true });
 }
 
 /** 转当前平台原生路径 */
@@ -82,9 +97,9 @@ export function pathRuleViolations(entryName: string): PathRuleViolation[] {
   if (entryName.includes('\0')) out.add('nul');
   // 控制字符（含 DEL 之前）：ZIP 里合法，落盘到任何平台都不合法
   if (/[\u0001-\u001f\u007f]/.test(entryName)) out.add('control-char');
-  if (entryName.startsWith('/') || entryName.startsWith('\\')) out.add('absolute');
+  if (/^[\\/]{2}/.test(entryName)) out.add('unc');
+  else if (entryName.startsWith('/') || entryName.startsWith('\\')) out.add('absolute');
   else if (/^[a-zA-Z]:[\\/]/.test(entryName)) out.add('drive');
-  else if (/^\\\\/.test(entryName)) out.add('unc'); // 前置已吃掉单反斜杠，这里只剩 UNC
   if (entryName.length > MAX_REL_PATH_CHARS) out.add('too-long');
   for (const segment of entryName.split(/[\\/]/)) {
     if (segment === '') { out.add('empty-segment'); continue; }
@@ -121,7 +136,50 @@ export interface PathInsideOptions {
  * realpath 结果与原路径（Windows 8.3 短名、macOS `/var`→`/private/var`）仍会误判为越界 ——
  * `path.resolve` 不折叠短名，真实路径那一层必须两侧都先 realpath 再调用。
  */
+function parseWindowsShapePath(p: string): { root: string; segments: string[] } | null {
+  const norm = p.replaceAll('\\', '/');
+  const driveMatch = /^([a-zA-Z]:)(?:\/(.*))?$/.exec(norm);
+  if (driveMatch !== null) {
+    const segs: string[] = [];
+    for (const seg of (driveMatch[2] ?? '').split('/')) {
+      if (seg === '' || seg === '.') continue;
+      if (seg === '..') { if (segs.length > 0) segs.pop(); continue; }
+      segs.push(seg);
+    }
+    return { root: driveMatch[1]!, segments: segs };
+  }
+  if (norm.startsWith('//')) {
+    const parts = norm.slice(2).split('/').filter((s) => s !== '' && s !== '.');
+    if (parts.length < 2) return null;
+    const root = `//${parts[0]!}/${parts[1]!}`;
+    const segs: string[] = [];
+    for (const seg of parts.slice(2)) {
+      if (seg === '..') { if (segs.length > 0) segs.pop(); continue; }
+      segs.push(seg);
+    }
+    return { root, segments: segs };
+  }
+  return null;
+}
+
 export function isPathInside(child: string, parent: string, options: PathInsideOptions = {}): boolean {
+  const childWin = WINDOWS_STYLE_PATH_RE.test(child);
+  const parentWin = WINDOWS_STYLE_PATH_RE.test(parent);
+  if (childWin && parentWin) {
+    const parsedChild = parseWindowsShapePath(child);
+    const parsedParent = parseWindowsShapePath(parent);
+    if (parsedChild !== null && parsedParent !== null) {
+      const foldCase = options.foldCase ?? true;
+      const fold = (v: string): string => (foldCase ? v.toLowerCase() : v);
+      if (fold(parsedChild.root) !== fold(parsedParent.root)) return false;
+      if (parsedChild.segments.length < parsedParent.segments.length) return false;
+      for (let i = 0; i < parsedParent.segments.length; i += 1) {
+        if (fold(parsedChild.segments[i]!) !== fold(parsedParent.segments[i]!)) return false;
+      }
+      return true;
+    }
+  }
+  if ((childWin && parent.startsWith('/')) || (parentWin && child.startsWith('/'))) return false;
   const foldCase = options.foldCase ?? process.platform === 'win32';
   const fold = (v: string): string => (foldCase ? v.toLowerCase() : v);
   const rel = path.relative(fold(path.resolve(parent)), fold(path.resolve(child)));
@@ -165,8 +223,8 @@ const RESERVED_INTERNAL_PREFIXES: readonly string[] = [
  * 的路径（如 `dsh-config-manager/../dsh-config-manager/snapshots/...`）必须在此折叠后再判，否则 F23 被绕过。
  * 纯字符串、跨平台（只用 `/`）语义与 node:path normalize 一致；`..` 超根时按根截断（不越到 home 外）。
  */
-export function normalizePathCollapsed(p: string): string {
-  const norm = normalizePath(p);
+export function normalizePathCollapsed(p: string, options: NormalizePathOptions = {}): string {
+  const norm = normalizePath(p, options);
   if (norm === '') return '';
   if (norm === '.') return '';
   const out: string[] = [];

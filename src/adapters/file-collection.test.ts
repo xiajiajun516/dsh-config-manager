@@ -901,3 +901,25 @@ test('P0-4b ③：真实符号链接指向凭据（真盘 + 真 walker，POSIX�
     await nodeFs.rm(home, { recursive: true, force: true });
   }
 });
+
+test('P2-6/F3-09：NFD 归档与本机 NFC 文件在 unitId 与幂等判定上一致，且导出不改 relativePath 载荷', async () => {
+  const nfdRel = 'cafe\u0301/SKILL.md';
+  const nfcRel = 'caf\u00e9/SKILL.md';
+  const bytes = new TextEncoder().encode('# cafe skill\n');
+
+  // ① 导出保持 NFD relativePath 原样不改写，同时 listUnits 的 unitId 按 NFC 归一
+  const src = makeContext('darwin', '/Users/alice');
+  await src.fs.writeFile('skills/' + nfdRel, bytes);
+  const exported = await new ProbeAdapter(1024).export(src, { includeSecrets: false });
+  assert.deepEqual(paths(exported), [nfdRel], '载荷 relativePath 必须逐字保留原字节');
+  const units = new ProbeAdapter(1024).listUnits(exported);
+  assert.equal(units[0]?.id, 'skills:caf\u00e9', '单元 id 必须按 NFC 归一');
+
+  // ② 目标机盘上是 NFC，导入 NFD 同内容条目 ⇒ 判 Skip（不重复 Create）
+  const dst = makeContext('linux', '/home/bob');
+  await dst.fs.writeFile('skills/' + nfcRel, bytes);
+  const items = await new ProbeAdapter(1024).analyzeImport(exported.data, makeImportContext(dst, new Map()));
+  assert.equal(items.length, 1);
+  assert.equal(items[0]?.kind, 'Skip', 'NFC/NFD 同内容应判 Skip');
+  assert.equal(items[0]?.unitId, 'skills:caf\u00e9');
+});

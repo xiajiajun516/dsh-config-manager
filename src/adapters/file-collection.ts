@@ -18,7 +18,7 @@ import { sha256File, sha256Hex } from '../utils/hashing.ts';
 import { existsSync } from 'node:fs';
 import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
 import { EXTERNAL_ENTRY_THRESHOLD } from '../core/bundle-memory.ts';
-import { isReservedInternalRel, normalizePath, isSensitiveHomeRel } from '../utils/paths.ts';
+import { isReservedInternalRel, normalizePath, normalizePathIdentity, isSensitiveHomeRel } from '../utils/paths.ts';
 import { isSensitiveFileName } from '../core/backup-plan.ts';
 import { errnoCodeOf, isENOENT } from '../utils/guards.ts';
 import { isRetryableLockCode } from '../utils/atomic-write.ts';
@@ -277,7 +277,7 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
    * 它们的白名单文件彼此独立，不构成 bundle。
    */
   protected unitIdOf(relativePath: string): string {
-    return defaultUnitId(relativePath);
+    return defaultUnitId(normalizePathIdentity(relativePath));
   }
 
   /** 清单里的路径 → 相对 baseDir 的路径（baseDir 为空表示整目录即根）。 */
@@ -711,6 +711,26 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
       ctx,
     );
     let readCursor = 0;
+    let identityIndex: Map<string, string> | null | undefined;
+    const resolveIdentityRel = async (expectedRel: string): Promise<string | null> => {
+      if (!/[^\u0000-\u007f]/.test(expectedRel)) return null;
+      if (identityIndex === undefined) {
+        try {
+          const all = await ctx.target.fs.listRecursive(this.baseDir);
+          const map = new Map<string, string>();
+          for (const entry of all) {
+            const key = normalizePathIdentity(entry);
+            if (!map.has(key)) map.set(key, entry);
+          }
+          identityIndex = map;
+        } catch {
+          identityIndex = null;
+        }
+      }
+      if (identityIndex === null) return null;
+      const found = identityIndex.get(normalizePathIdentity(expectedRel));
+      return found !== undefined && normalizePath(found) !== normalizePath(expectedRel) ? found : null;
+    };
     for (let index = 0; index < data.files.length; index += 1) {
       const file = data.files[index] as FilesSection['files'][number];
       const id = `${this.id}:${file.relativePath}`;
@@ -775,10 +795,15 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
       readCursor += 1;
       const prefetchedEntry = prefetched[slot] ?? { kind: 'defer' as const };
       prefetched[slot] = null;
+      const expectedRel = readPathOf[index] ?? path.join(this.baseDir, file.relativePath);
       // `defer` = 预读因内存闸门提前收手：这里单条串行读，读完即丢（同一条读取路径）。
-      const read = prefetchedEntry.kind === 'defer'
-        ? await readLocalEntry(ctx.target.fs, readPathOf[index] ?? path.join(this.baseDir, file.relativePath))
+      let read = prefetchedEntry.kind === 'defer'
+        ? await readLocalEntry(ctx.target.fs, expectedRel)
         : prefetchedEntry;
+      if (read.kind === 'error' && isENOENT(read.error)) {
+        const altRel = await resolveIdentityRel(expectedRel);
+        if (altRel !== null) read = await readLocalEntry(ctx.target.fs, altRel);
+      }
       let current: Uint8Array | null = null;
       if (read.kind === 'error') {
         // 为什么只放行 ENOENT：「读不出」不等于「不存在」。EACCES/EPERM/EBUSY/EIO 若也当成
