@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dsh.deepseek.com/schemas/plugin-data-declaration.schema.json",
   "title": "DSH Plugin Data Directories Declaration (dsh.dataDirs)",
-  "description": "Standard JSON Schema (Draft 2020-12, no custom extensions) for the dsh.dataDirs array in a DSH plugin's package.json. Covers static structure, types, required fields, enums, formats, lengths, unknown keys, and protocol version shape; cross-element semantics (duplicate id, parent references/cycles) are checked by the offline validator, and filesystem security is enforced by the runtime (contract: docs/contracts/plugin-data-declaration.md).",
+  "description": "Standard JSON Schema (Draft 2020-12, no custom extensions) for the dsh.dataDirs nested array in a DSH plugin's package.json. Covers static structure, types, required fields, enums, formats, lengths, unknown keys, recursive children, and protocol version shape; cross-element semantics (duplicate id, max nesting depth, parent exclude conflicts) are checked by the offline validator, and filesystem security is enforced by the runtime (contract: docs/contracts/plugin-data-declaration.md).",
   "type": "array",
   "minItems": 1,
   "items": {
@@ -17,7 +17,12 @@
     "RelativeHomePath": {
       "type": "string",
       "minLength": 1,
-      "pattern": "^(?!(?:@\\$|~(?:/|$)|/|\\\\|[a-zA-Z]:))(?!.*\\\\)(?!.*//)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$))(?!.*(?:^|/)~(?:/|$))(?!.*/$).+$"
+      "pattern": "^(?!(?:@\\$|~(?:/|$)|/|\\\\|[a-zA-Z]:))(?!.*\\\\)(?!.*//)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$))(?!.*(?:^|/)~(?:/|$))(?!.*/$)[^\\u0000-\\u001f]+$"
+    },
+    "AreaPattern": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!(?:!|@\\$|~(?:/|$)|/|\\\\|[a-zA-Z]:))(?!.*\\\\)(?!.*//)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$))(?!.*(?:^|/)~(?:/|$))(?!.*/$)[^?\\[\\]{}\\u0000-\\u001f]+$"
     },
     "AreaId": {
       "type": "string",
@@ -33,7 +38,7 @@
         "from": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^(?:~/)?(?!(?:@\\$|~|/|\\\\|[a-zA-Z]:))(?!.*\\\\)(?!.*//)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$))(?!.*~)(?!.*/$)[^\\u0000-\\u001f]+$"
+          "pattern": "^(?:~/)?(?!(?:@\\$|~|/|\\\\|[a-zA-Z]:))(?!.*\\\\)(?!.*//)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$))(?!.*(?:^|/)~(?:/|$))(?!.*/$)[^\\u0000-\\u001f]+$"
         },
         "key": {
           "type": "string",
@@ -64,13 +69,18 @@
         "id": {
           "$ref": "#/$defs/AreaId"
         },
-        "parent": {
-          "$ref": "#/$defs/AreaId"
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ChildDataDirArea"
+          }
         },
         "label": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 40
+          "maxLength": 40,
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"
         },
         "required": {
           "type": "boolean",
@@ -79,20 +89,21 @@
         "include": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/RelativeHomePath"
+            "$ref": "#/$defs/AreaPattern"
           }
         },
         "exclude": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/RelativeHomePath"
+            "$ref": "#/$defs/AreaPattern"
           }
         },
         "env": {
           "type": "array",
           "items": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "pattern": "^\\S.*$"
           }
         },
         "resolve": {
@@ -111,6 +122,26 @@
       },
       "then": {
         "required": ["id"]
+      }
+    },
+    "ChildDataDirArea": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "description": "Child area under children[]; may omit explicit id when inheriting derived id from an ancestor (enforced by offline validator & runtime).",
+      "properties": {
+        "path": { "$ref": "#/$defs/RelativeHomePath" },
+        "role": { "type": "string", "enum": ["config", "assets", "cache"], "default": "config" },
+        "backup": { "type": "string", "enum": ["take", "skip"] },
+        "id": { "$ref": "#/$defs/AreaId" },
+        "children": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ChildDataDirArea" } },
+        "label": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" },
+        "required": { "type": "boolean", "default": false },
+        "include": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "exclude": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "env": { "type": "array", "items": { "type": "string", "minLength": 1, "pattern": "^\\S.*$" } },
+        "resolve": { "$ref": "#/$defs/ResolveConfig" },
+        "allowOutsideHome": { "type": "boolean", "default": false }
       }
     }
   }

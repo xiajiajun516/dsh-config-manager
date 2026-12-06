@@ -6,7 +6,7 @@
 >
 > **Capability labels**: This document strictly distinguishes **Stable** (implemented and tested in MVP), **Limited** (implemented with explicit bounds), and **Future** (deferred and not supported in the current version). See Section 7 (Host Capability Matrix) and Section 8 (Deferred Capabilities).
 >
-> **Known limitation**: `allowOutsideHome` targets directories outside the user's home directory, which requires a host-provided file channel for absolute paths. Because the current host does not yet provide that channel, such areas are safely skipped with an explicit diagnostic and never fall back to reading inside the home directory.
+> **Outside-home paths**: When `allowOutsideHome: true` resolves to a valid, non-forbidden directory outside the user's home, the host constructs a per-area confined file facade strictly scoped to that directory, supporting end-to-end export, restore, pre-import snapshots, and rollback. Forbidden system paths, drive roots, home ancestors, and symlink/junction roots are refused; cross-machine restores refuse with 0 bytes written if the target machine resolves to a different absolute path. Older hosts without this channel safely skip the area with an explicit diagnostic and never fall back to the home directory.
 >
 > This document is written for **plugin authors editing `package.json`**: how to fill in each field, what happens when something is wrong, and which rule wins when multiple fields interact.
 
@@ -54,7 +54,7 @@ All three examples below can be pasted directly into `package.json` (JSON does n
 
 **What happens**: DSH first checks whether `MYPLUGIN_HOME` is set and non-empty—if so, it collects from that directory instead of `path`. `workshop-credentials.json` (a plain name without wildcards) matches the exact path relative to the area root and is excluded (to match files of that name at any depth, write `**/workshop-credentials.json`); `*.log` (no `/` and contains a wildcard) matches by filename at any depth; `diag` at the area root excludes the entire `diag` directory and its subtree (without affecting `nested/diag`); `**/tmp/**` excludes any `tmp` directory and its subtree at any depth. If the environment variable is set to a non-existent directory, the area is skipped for this run (DSH does not fall back to `path`).
 
-### Example C: One Large Directory with Subdirectories Classified Separately
+### Example C: One Large Directory with Subdirectories Classified Separately (Nested `children`)
 
 ```json
 {
@@ -65,38 +65,36 @@ All three examples below can be pasted directly into `package.json` (JSON does n
         "path": "AppData/Roaming/wallpaper-engine",
         "label": "Wallpaper Engine",
         "role": "config",
-        "id": "main"
-      },
-      {
-        "path": "projects",
-        "label": "Workshop Projects",
-        "role": "assets",
-        "id": "projects",
-        "parent": "main"
-      },
-      {
-        "path": "media",
-        "label": "Media Library",
-        "role": "assets",
-        "id": "media",
-        "parent": "main",
-        "resolve": { "from": "AppData/Roaming/wallpaper-engine/config.json", "key": "mediaPath" }
-      },
-      {
-        "path": "cache",
-        "label": "Cache",
-        "role": "cache",
-        "id": "cache",
-        "parent": "main"
+        "id": "main",
+        "children": [
+          {
+            "path": "projects",
+            "label": "Workshop Projects",
+            "role": "assets"
+          },
+          {
+            "path": "media",
+            "label": "Media Library",
+            "role": "assets",
+            "id": "media",
+            "resolve": { "from": "AppData/Roaming/wallpaper-engine/config.json", "key": "mediaPath" },
+            "allowOutsideHome": true
+          },
+          {
+            "path": "cache",
+            "label": "Cache",
+            "role": "cache"
+          }
+        ]
       }
     ]
   }
 }
 ```
 
-**What happens**: The parent `wallpaper-engine` directory is collected as `config`; `projects` and `media` are collected separately as `assets` and can be toggled individually in the UI; `cache` is declared as cache and **does not enter config/asset backups**. **Parent-child ownership deduction is a fixed v1 protocol semantic (cannot be turned off)**: the parent area automatically deducts all child subtrees (`projects`, `media`, `cache`, and any `backup: "skip"` child) without manually listing them in `exclude`, preventing duplicate backups across sections (see 5.3/5.4). The third entry uses `resolve` to read `mediaPath` from the plugin's `config.json` (falling back to `path` with a warning on normal read failures). If `mediaPath` resolves outside the parent directory or across different roots, the child declaration is deterministically dropped with `position.parent-escaped` so ownership is never ambiguous. `id` can be omitted on `projects` and `cache` (deriving `main/projects` and `main/cache`), while keeping an explicit `id` on `media` preserves user selection even when `resolve` relocates it.
+**What happens**: The parent `wallpaper-engine` directory is collected as `config`; `projects` and `media` are collected separately as `assets` and can be toggled individually in the UI; `cache` is declared as cache and **does not enter config/asset backups**. **Parent-child ownership deduction is a fixed v1 protocol semantic (cannot be turned off)**: the parent area automatically skips all `children` subtrees (`projects`, `media`, `cache`, and any `backup: "skip"` child) and prunes them during directory scanning without manually listing them in `exclude`, preventing duplicate traversal or backups across sections (see 5.3/5.4). **Location follows parent, policies stay independent**: parent `role`, `backup`, `include`, `exclude`, and `required` apply only to the parent's own files (after deducting children) and never cascade downward—so a parent can use `include: ["config.json"]` to exclude unknown caches by default while children apply independent policies. `media` uses `resolve` to read `mediaPath`; if `mediaPath` points outside the parent (e.g. another drive) and satisfies `allowOutsideHome` and security checks, it detaches as an independent area while keeping its explicit `id` for stable selection.
 
-**Three rules to remember**: paths are relative to the user's home directory by default (absolute paths require `allowOutsideHome`); `role` determines the category (`config` / `assets` / `cache`); use `parent` when carving subdirectories out of a parent area.
+**Three rules to remember**: paths are relative to the user's home directory by default (absolute paths require `allowOutsideHome`); `role` determines the category (`config` / `assets` / `cache`); place subdirectories in `children` to carve them out of a parent area (location follows parent, policies stay independent).
 
 > **Version evolution principle**: Future protocol versions aim to keep existing field semantics stable. If security, correctness, or architectural evolution requires a breaking change, it must be declared under a new `dsh.dataDirsVersion` with explicit migration rules and compatibility behavior. This specification makes no specific compatibility promises about undesigned future versions.
 
@@ -120,7 +118,7 @@ Each field is documented in four parts: **What it is**, **When to use it**, **Mi
 
 ### 2.1 `path` (required)
 
-**What it is**: The directory location relative to the user's home directory, separated by `/` (for example `AppData/Roaming/MyPlugin`). When `parent` is specified, `path` is relative to the parent area instead (see 2.5).
+**What it is**: The directory location relative to the user's home directory, separated by `/` (for example `AppData/Roaming/MyPlugin`). Inside a parent area's `children`, `path` is relative to the parent area instead (see 2.5).
 
 **When to use it**: Always required. Missing or invalid `path` causes the entire entry to be dropped (DSH never guesses a path). Do not write absolute paths, `~`, `.`, `..`, backslashes, duplicate `//`, or a trailing `/`—all are rejected as `invalid-path`.
 
@@ -164,7 +162,7 @@ Each field is documented in four parts: **What it is**, **When to use it**, **Mi
 
 **What it is**: A stable identifier for the area, anchoring user selection state.
 
-**When to use it**: Recommended whenever `env` or `resolve` may relocate the directory; **required** when `allowOutsideHome: true`; **required** on any parent area referenced by `parent`. Format: lowercase letters, digits, `.`, `_`, `-`, starting with a letter or digit, max 40 characters (`^[a-z0-9][a-z0-9._-]{0,39}$`). **Must be unique within the same `dataDirs` array.**
+**When to use it**: Recommended whenever `env` or `resolve` may relocate the directory; **required** when `allowOutsideHome: true`. Other areas (including parents with `children`) may omit `id`. Format: lowercase letters, digits, `.`, `_`, `-`, starting with a letter or digit, max 40 characters (`^[a-z0-9][a-z0-9._-]{0,39}$`). **Must be unique across the entire `dataDirs` tree.**
 
 **Minimal example**:
 
@@ -172,13 +170,13 @@ Each field is documented in four parts: **What it is**, **When to use it**, **Mi
 { "dsh": { "dataDirs": [{ "path": ".config/my-plugin", "id": "main" }] } }
 ```
 
-**Interactions**: `parent` references the parent area's explicit `id`. Two different plugins can both use `id: "main"` without colliding because area identities are namespaced by package name (`<section>:id:<pkg>/<id>`). Child areas may omit `id`, deriving `<parentId>/<relativeSegment>` (see 2.5). Counter-example: `allowOutsideHome: true` without `id` is dropped (`id-required`); `parent` pointing to an area without an explicit `id` is dropped (`unknown-parent`). **Precedence: missing `id` invalidates entries that require it; otherwise identity falls back to path.**
+**Interactions**: Two different plugins can both use `id: "main"` without colliding because area identities are namespaced by package name (`<section>:id:<pkg>/<id>`). Child areas in `children` may omit `id`: if the parent has an `id`, the child derives `<parentId>/<relativeSegment>`; otherwise identity falls back to the expanded path (see 2.5). Counter-example: `allowOutsideHome: true` without an explicit or derived `id` is dropped (`id-required`). **Precedence: missing `id` invalidates `allowOutsideHome: true` entries; otherwise identity falls back to parent id or path.**
 
-### 2.5 `parent`
+### 2.5 `children`
 
-**What it is**: Declares that this directory is carved out of another declared directory; its value is the parent area's explicit `id`.
+**What it is**: A non-empty nested array of child area objects carved out of the parent directory. Maximum nesting depth is **5 levels** (top-level entries are depth 1).
 
-**When to use it**: When a parent directory is backed up as a whole, but a subdirectory belongs to a different `role` (such as `assets` or `cache`) or should be selectable independently. The parent must declare an explicit `id` and must not have `role: "cache"`. The child's `path` is written relative to the parent (e.g. `"media"` or `"media/assets"`) and must resolve to a **strict subpath** inside the parent under the same root.
+**When to use it**: When a subdirectory needs a different `role` or independent selection, or when the parent uses an `include` whitelist or `backup: "skip"` container to ignore many cache/temp directories while backing up specific child directories. Parents do **not** need an explicit `id` to have `children`, and `backup: "skip"` / `role: "cache"` parents are allowed as path/`env` containers. Child `path` is written relative to the parent (e.g. `"media"` or `"media/assets"`).
 
 **Minimal example**:
 
@@ -186,16 +184,26 @@ Each field is documented in four parts: **What it is**, **When to use it**, **Mi
 {
   "dsh": {
     "dataDirs": [
-      { "path": "AppData/Roaming/my-plugin", "id": "main" },
-      { "path": "media", "role": "assets", "parent": "main" }
+      {
+        "path": "AppData/Roaming/my-plugin",
+        "include": ["config.json"],
+        "children": [
+          { "path": "media", "role": "assets" }
+        ]
+      }
     ]
   }
 }
 ```
 
-Here the child omits `id`, so its derived identity is `main/media`, and its `path` is relative to the parent.
+The parent backs up only `config.json` (all other unmentioned caches/temp dirs are excluded by default), while `media` is carved out and backed up independently as `assets`.
 
-**Interactions**: With `resolve` or `env`, containment is checked against the **final resolved paths**; if the child resolves outside its parent or across roots, it is dropped (`position.parent-escaped`). Counter-example: if the parent puts `"media"` in `exclude` and a child also declares `parent: "main"` for `"media"`, `exclude` is a hard exclusion. **Precedence: hard exclusions beat splitting; path containment comes next; array order does not affect ownership.**
+**Interactions (location follows parent, policies stay independent)**:
+
+- **Location follows parent**: Children without their own `env`/`resolve` automatically rebase when the parent relocates. A child with its own `env`/`resolve` that resolves outside the parent (or across roots) detaches as an independent area (subject to `allowOutsideHome` and overlap checks) instead of being dropped.
+- **Policies stay independent**: Parent `role`, `backup`, `include`, `exclude`, and `required` apply only to the parent's own files and **never inherit** into `children`.
+- **Conflict check**: If a parent's static literal `exclude` directly covers a `child.path` (e.g. parent `exclude: ["media"]` with child `path: "media"`), validators and runtime reject the conflicting child with `child-excluded-by-parent`.
+- **Non-empty**: `children` must be a non-empty array when present (`invalid-children`). **Precedence: ownership deduction happens before parent filtering; static literal `exclude` colliding with a child path is an error.**
 
 ### 2.6 `env`
 
@@ -218,8 +226,8 @@ Here the child omits `id`, so its derived identity is `main/media`, and its `pat
 
 **Path base and normalization rules**:
 
-- `path`: relative to user home when `parent` is omitted; relative to the parent area when `parent` is present.
-- `env`: absolute paths follow authorization rules; **relative paths and `~/` are always resolved relative to user home** (never changing based on `parent`, and plugin declarations may not use `$DSH_HOME` to bypass home boundaries).
+- `path`: relative to user home for top-level areas; relative to the parent area inside `children`.
+- `env`: absolute paths follow authorization rules; **relative paths and `~/` are always resolved relative to user home** (never changing when nested in `children`, and plugin declarations may not use `$DSH_HOME` to bypass home boundaries).
 - `resolve`: both `from` and a resolved relative directory path are relative to user home.
 - `~`: only a leading `~/` is expanded (bare `~` and `~user` are rejected).
 - Normalization: `\` is folded to `/` and trailing `/` is stripped; `..`, `.`, empty segments (`//`), NUL, UNC (`\\server\share` / `//server/share`), Windows drive-relative paths (`D:folder`), bare `~`, drive roots, or filesystem roots fail normalization with `position.env-invalid` (naming the variable) and **safely skip the area**.
@@ -249,7 +257,7 @@ With `allowOutsideHome`: pointing outside home requires `allowOutsideHome: true`
 }
 ```
 
-**Interactions**: Precedence is `env` > `resolve` > `path`. `resolve` reads **one** regular JSON file (max 64 KiB) and **one top-level key** (`a.b` is unsupported). Failures are strictly split into two classes (see 5.6): **normal read failures** (`missing`, `unreadable`, `too-large`, `not-regular`, `bad-json`, `key-absent`, `empty`, `invalid-value`) fall back to `path` with a warning; **security boundary failures** (symlink file, symlink ancestor directory, Windows junction/reparse point, path escape, absolute path, invalid path segments, unverifiable security object) emit `resolve.unsafe-path`, **refuse to read, and skip the area without falling back to `path`**. With `parent`, the resolved path must remain strictly inside the parent; with `allowOutsideHome`, outside-home targets without opt-in or in forbidden system directories collect 0 files without falling back to `path`. **Precedence: `env` beats `resolve`; normal failures fall back to `path`; security failures and unauthorized targets skip without fallback.**
+**Interactions**: Precedence is `env` > `resolve` > `path`. `resolve` reads **one** regular JSON file (max 64 KiB) and **one top-level key** (`a.b` is unsupported). Failures are strictly split into two classes (see 5.6): **normal read failures** (`missing`, `unreadable`, `too-large`, `not-regular`, `bad-json`, `key-absent`, `empty`, `invalid-value`) fall back to `path` with a warning; **security boundary failures** (symlink file, symlink ancestor directory, Windows junction/reparse point, path escape, absolute path, invalid path segments, unverifiable security object) emit `resolve.unsafe-path`, **refuse to read, and skip the area without falling back to `path`**. Inside `children`, if `resolve` relocates a child outside its parent (with `allowOutsideHome` when outside home), the child detaches as an independent area; outside-home targets without opt-in or in forbidden system directories collect 0 files without falling back to `path`. **Precedence: `env` beats `resolve`; normal failures fall back to `path`; security failures and unauthorized targets skip without fallback.**
 
 ### 2.8 `exclude`
 
@@ -267,7 +275,7 @@ With `allowOutsideHome`: pointing outside home requires `allowOutsideHome: true`
 
 **Every item is validated as a relative path**: trailing `/`, leading `/`, `~` segments, `.`, `..`, or empty segments are rejected, dropped from the rule list, and reported in warnings and `report.diagnostics` (up to 20 expanded warnings plus `+N` overflow). Write `diag`, not `diag/`. The same validation applies to `include` and `env`.
 
-Counter-example: `exclude: ["diag/**"]` excludes all of `diag`; `exclude: ["diag/*"]` excludes only direct children of `diag`, leaving deeper files collected. **Precedence: `exclude` beats `include` and `parent` splitting.**
+Counter-example: `exclude: ["diag/**"]` excludes all of `diag`; `exclude: ["diag/*"]` excludes only direct children of `diag`, leaving deeper files collected. Parent `exclude` does not inherit into `children`, but a parent's static literal `exclude` covering a `child.path` is rejected as `child-excluded-by-parent`. **Precedence: within an area `exclude` always beats `include`; across parent/child boundaries policies are independent and static literal conflicts are errors.**
 
 ### 2.9 `include`
 
@@ -281,7 +289,7 @@ Counter-example: `exclude: ["diag/**"]` excludes all of `diag`; `exclude: ["diag
 { "dsh": { "dataDirs": [{ "path": "AppData/Roaming/my-plugin", "include": ["themes/**", "settings.json"] }] } }
 ```
 
-**Interactions**: Uses the exact same syntax and directory rules as `exclude` (see 5.5). When both `include` and `exclude` are present, `exclude` always wins. On a child area with `parent`, `include` applies only to the child area. Counter-example: `include: ["themes/**"]` will not include `settings.json`—anything outside the whitelist is omitted. **Precedence: `exclude` always wins.**
+**Interactions**: Uses the exact same syntax and directory rules as `exclude` (see 5.5). When both `include` and `exclude` are present, `exclude` always wins. With `children`, a parent's `include` filters only the parent's own files (unmentioned cache/temp dirs are excluded by default), while `children` apply their own independent policies. Counter-example: `include: ["themes/**"]` will not include `settings.json`—anything outside the whitelist is omitted. **Precedence: within an area `exclude` always wins; children are independent of parent `include`.**
 
 ### 2.10 `required`
 
@@ -315,7 +323,7 @@ effectiveBackup = explicitBackup ?? (role === "cache" ? "skip" : "take");
 { "dsh": { "dataDirs": [{ "path": "AppData/Roaming/my-plugin/logs", "backup": "skip" }] } }
 ```
 
-**Interactions**: `backup` controls inclusion while `role` controls section assignment. `role: "cache"` defaults to `"skip"`, and explicit `backup: "take"` routes it to `pluginAssets` (without punching a cache hole). Under a `parent`, a child with `backup: "skip"` is still deducted from the parent area. **Precedence: explicit `backup` overrides the default; `"skip"` never enters the bundle.**
+**Interactions**: `backup` controls inclusion while `role` controls section assignment. `role: "cache"` defaults to `"skip"`, and explicit `backup: "take"` routes it to `pluginAssets` (without punching a cache hole). With `children`, a `backup: "skip"` or `role: "cache"` parent can serve as a path/`env` container while children independently use `take`, and a `skip` child is still deducted from its parent. **Precedence: explicit `backup` overrides the default; `"skip"` never enters the bundle; parent and child `backup` are independent.**
 
 ### 2.12 `allowOutsideHome`
 
@@ -345,19 +353,21 @@ effectiveBackup = explicitBackup ?? (role === "cache" ? "skip" : "take");
 - Windows: drive roots (`C:/`, `D:/`, …), `X:/Windows`, `X:/Program Files`, `X:/Program Files (x86)`, `X:/ProgramData`, `X:/Users`, `X:/Users/<other-user>`, `$Recycle.Bin`, `System Volume Information`.
 - macOS / Linux: `/`, `/etc`, `/usr`, `/var`, `/bin`, `/sbin`, `/lib` (and `lib32`/`lib64`), `/boot`, `/dev`, `/proc`, `/sys`, `/root`, `/home`, `/home/<other-user>`.
 
-**Current host status**: Without `allowOutsideHome: true` or when targeting a forbidden directory, the area collects **0 files** with a warning and hint (never falling back to `path`). In the current host (`0.14.0`), even with `allowOutsideHome: true`, outside-home areas are safely skipped with an explicit notice until the host provides a confined absolute-path channel and user consent UI. **Precedence: off by default; unauthorized targets collect 0 files without fallback.**
+**Current host status**: Without `allowOutsideHome: true` or when targeting a forbidden directory, the area collects **0 files** with a warning and hint (never falling back to `path`). With `allowOutsideHome: true` and an explicit `id` resolving to a non-forbidden external directory, the host creates a per-area confined file channel scoped strictly to that directory, supporting export, restore, pre-import snapshots, and rollback. Symlink/junction area roots are refused with `scan.unsafe-path`, cross-machine path mismatches are refused with 0 bytes written, and older hosts without `absoluteFsOf` safely skip with a notice. **Precedence: off by default; unauthorized or forbidden targets collect 0 files without fallback.**
 
 ## 3. Quick Combination Matrix
 
 Find your scenario; "—" means omit.
 
-| Scenario | `path` | `role` | `parent` | `env` | `resolve` | `exclude` | `backup` | Result |
+| Scenario | `path` | `role` | `children` | `env` | `resolve` | `exclude` / `include` | `backup` | Result |
 |---|---|---|---|---|---|---|---|---|
 | Back up config only | config dir | `config` | — | — | — | — | default | Whole directory (recursive) goes to `pluginData` |
-| Exclude sensitive files | config dir | `config` | — | — | — | `["*-credentials.json","*.log"]` | default | Matching files excluded at any depth; rest collected |
-| Carve assets out of parent | parent + child (child `path` relative) | parent `config`, child `assets` | child → parent `id` | — | — | — | default | Child files deducted from parent, collected separately in `pluginAssets` |
+| Exclude sensitive files | config dir | `config` | — | — | — | `exclude: ["*-credentials.json","*.log"]` | default | Matching files excluded at any depth; rest collected |
+| Many caches, keep select config + assets | parent dir | `config` | `[{ path: "uploads", role: "assets" }]` | — | — | `include: ["config.json"]` | default | Parent takes only `config.json` (other caches excluded by default); `uploads` collected independently as `assets` |
+| Carve assets out of parent | parent dir | `config` | `[{ path: "media", role: "assets" }]` | — | — | — | default | Child files deducted from parent and pruned during scan, collected separately in `pluginAssets` |
+| Root as container only | root dir | — | `[{ path: "presets", role: "config" }]` | `["MYPLUGIN_HOME"]` | — | — | `skip` | Root itself not backed up; children rebase with `MYPLUGIN_HOME` |
 | Relocatable directory via env | default path | `assets` | — | `["MYPLUGIN_DATA"]` | — | — | default | Uses env target when set; otherwise default path |
-| Directory outside home | default path | any | — | or `resolve` | or `{...}` | — | default | Requires `allowOutsideHome: true` + `id`; unauthorized skips with 0 files; currently skipped safely until host channel exists |
+| Directory outside home | default path | any | — | or `resolve` | or `{...}` | — | default | Requires `allowOutsideHome: true` + `id`; unauthorized skips with 0 files; authorized non-forbidden paths export, restore, and roll back via a per-area confined channel (cross-machine path mismatch refused) |
 | Exclude cache from backup | cache dir | `cache` | — | — | — | — | — | Skipped by default and deducted from parent |
 
 ## 4. Failure Modes
@@ -374,13 +384,13 @@ Most declaration errors drop only the offending entry while keeping valid entrie
 | `id` required | `allowOutsideHome: true` without `id` | Add an explicit `id` |
 | Forbidden path | Resolved target hits a system directory, another user's home, or an ancestor of home | Point to a normal data directory (e.g. `D:/MyData/...`) |
 | Config read failed | `resolve` hit a normal failure (missing, unreadable, > 64 KiB, non-regular such as directory, bad JSON, missing key, empty/invalid value) or a security failure (symlink/junction/escape/unverifiable) | Normal failures fall back to `path` with reason code; security failures emit `resolve.unsafe-path`, refuse read, and skip the area without fallback |
-| Child not inside parent | Child resolved outside parent directory or across roots | Keep child strictly inside parent under the same root |
-| Unknown parent | `parent` points to a nonexistent `id` or a parent without explicit `id` | Declare an explicit `id` on the parent in the same `dataDirs` |
-| Parent cycle | `parent` references form a cycle | Remove the cycle; parent-child must be a tree |
-| Invalid optional field or unknown key | Structural fields (`path`/`id`/`parent`) drop the entry; invalid optional fields or unknown keys warn and fall back to defaults while keeping the area | Fix typos and invalid values; offline validators reject them as errors |
+| Invalid `children` | `children` is not an array or is empty | Remove empty `children` or provide at least one child area object |
+| Nesting too deep | `children` depth exceeds 5 levels | Collapse deep segments (e.g. `"a/b/c"`) to stay within 5 levels |
+| Child excluded by parent | Parent static literal `exclude` covers `child.path` | Remove the conflicting parent `exclude` (children are deducted automatically) or remove the child |
+| Invalid optional field or unknown key | Structural fields (`path`/`id`/`children`) drop the entry; invalid optional fields or unknown keys warn and fall back to defaults while keeping the area | Fix typos and invalid values; offline validators reject them as errors |
 | Outside home without opt-in | Path resolved outside home without `allowOutsideHome: true` | Add `allowOutsideHome: true` and `id`; unauthorized areas collect 0 files without fallback |
 | Path mismatch on target machine | Bundle recorded an absolute path that differs on the target machine | Expected: refused with 0 bytes written to prevent writing to the wrong path |
-| Host absolute-path channel unavailable | Outside home with `allowOutsideHome: true` | Current host (`0.14.0`) safely skips `absolute` areas with a notice |
+| Host absolute-path channel unavailable | Outside home with `allowOutsideHome: true` | Only occurs on older hosts that do not provide the confined `absoluteFsOf` channel; safely skips without falling back to home |
 | Invalid `include`/`exclude` item | Trailing `/`, leading `/`, `~`, `.`, `..`, or empty segment | Item is dropped and reported; write `diag` instead of `diag/` |
 
 ## 5. Normative Specification
@@ -391,27 +401,30 @@ When multiple fields are present, evaluation proceeds in this fixed order (earli
 
 1. **Protocol version (`dsh.dataDirsVersion`)**: Optional integer; omitted equals `1`; any value other than `1` rejects the entire declaration with `unsupported-protocol-version`.
 2. **Entry shape**: Each element must be a JSON object (`not-an-object`).
-3. **Field types, unknown keys, and defaults**: Offline Schema and `check-plugin-data-declaration.mjs` report errors on unknown keys and invalid fields; runtime uses bounded tolerance with mandatory diagnostics (`declaration.unknown-key` / `declaration.field-ignored`). Unified defaults: `role = "config"`, `effectiveBackup = explicitBackup ?? (role === "cache" ? "skip" : "take")`, `allowOutsideHome = false`, `required = false`. Invalid structural fields (`path`, `id`, `parent`, `allowOutsideHome` without `id`) drop the entire entry.
-4. **`id` and `parent` integrity**: Valid `id` format, unique within array, `parent` references an explicit `id` in the same declaration, acyclic, and parent is not `cache`.
-5. **`path` validation**: Rejects empty string, absolute paths (`/` or `X:` / `X:/`), UNC (`\\server\share` / `//server/share`), `~`, `.`, `..`, `//`, trailing `/`, and NUL (`invalid-path`). Leading `@$` is dropped as `reserved-prefix`. Base: parent area if `parent` is set, otherwise user home.
-6. **Position resolution and parent-child consistency**: `env` (first non-empty variable; invalid/unauthorized skips entire area) → `resolve` (security failure skips area; normal failure falls back) → `path`. If a parent relocates and a child has no `env`/`resolve` of its own, the child rebases under the parent's new location. Unavailable parent (`position.parent-unavailable`) or child escaping parent/root (`position.parent-escaped`) deterministically drops the child.
-7. **Root and authorization**: Inside home → normal collection; outside home → without `allowOutsideHome: true` or in forbidden paths collects 0 files without fallback; with `allowOutsideHome: true` + `id` marks `absolute` root (safely skipped while host lacks absolute channel).
-8. **Parent-child deduction**: Fixed v1 semantic (cannot be disabled): all child subtrees (`config`, `assets`, `cache`, `backup: "skip"`) are deducted from the parent area.
+3. **Field types, unknown keys, and defaults**: Offline Schema and `check-plugin-data-declaration.mjs` report errors on unknown keys and invalid fields; runtime uses bounded tolerance with mandatory diagnostics (`declaration.unknown-key` / `declaration.field-ignored`). Unified defaults: `role = "config"`, `effectiveBackup = explicitBackup ?? (role === "cache" ? "skip" : "take")`, `allowOutsideHome = false`, `required = false`. Invalid structural fields (`path`, `id`, `children`, `allowOutsideHome` without `id`) drop the affected entry.
+4. **`id`, `children` depth, and static conflict checks**: Valid `id` format, unique across the entire tree; `children` must be a non-empty array with nesting depth ≤ 5 (`max-depth-exceeded`); parent static literal `exclude` must not cover a `child.path` (`child-excluded-by-parent`).
+5. **`path` validation**: Rejects empty string, absolute paths (`/` or `X:` / `X:/`), UNC (`\\server\share` / `//server/share`), `~`, `.`, `..`, `//`, trailing `/`, and NUL (`invalid-path`). Leading `@$` is dropped as `reserved-prefix`. Base: parent area inside `children`, otherwise user home.
+6. **Position resolution and parent-child rebasing**: `env` (first non-empty variable; invalid/unauthorized skips entire area) → `resolve` (security failure skips area; normal failure falls back) → `path`. Children without their own `env`/`resolve` rebase under the parent's new location (or drop with `position.parent-unavailable` if the parent is unavailable). Children with their own `env`/`resolve` that resolve outside the parent or across roots detach as independent areas (subject to `allowOutsideHome` and overlap checks).
+7. **Root and authorization**: Inside home → normal collection; outside home → without `allowOutsideHome: true` or in forbidden paths collects 0 files without fallback; with `allowOutsideHome: true` + `id` marks `absolute` root and uses a per-area confined host channel for export/restore/snapshot/rollback (safely skipped on older hosts without that channel).
+8. **Parent-child deduction and scan pruning**: Fixed v1 semantic (cannot be disabled): child subtrees remaining inside the parent (`config`, `assets`, `cache`, `backup: "skip"`) are deducted from the parent area and pruned during directory scanning.
 9. **`exclude` / `include`**: Evaluated per collected file path; `exclude` always overrides `include`.
 10. **`role` and `backup`**: Unified `effectiveBackup` formula; `skip` is excluded, `config` → `pluginData`, `assets` and `cache + take` → `pluginAssets`.
 11. **Non-parent-child overlap and restore conflicts**: Non-parent-child areas overlapping across any sections (`config`/`assets`/`cache`) are skipped on both sides with `overlap.conflict`; restore plans with multiple writes to the same physical target are blocked at plan time with `target-conflict`.
 
 ### 5.2 Three Roots
 
-- **User home (`osHome`, default)**: Default base for `path` (without `parent`), `env` relative values, and `resolve`. Windows: `C:/Users/<user>`; macOS: `/Users/<user>`.
+- **User home (`osHome`, default)**: Default base for top-level `path`, `env` relative values, and `resolve`. Windows: `C:/Users/<user>`; macOS: `/Users/<user>`.
 - **DSH home (`dshHome`)**: `@$/...` is reserved exclusively for DSH built-in and reserved-root internal encoding. Plugin `dsh.dataDirs` entries must never start with `@$` (`reserved-prefix`).
 - **Absolute path (`absolute`)**: Produced when `env`/`resolve` resolves outside home with `allowOutsideHome: true`. Encoded in bundles with a `//` prefix (e.g. `//D:/GameData/media` or `//home/other/media`). `//` is a bundle-internal encoding only and is illegal in `package.json` `path`.
 
-### 5.3 Parent-Child Ownership Deduction
+### 5.3 Parent-Child Ownership Deduction and Policy Isolation
 
-Deducting child subtrees (`parent`) from their parent/ancestor area is a **fixed v1 protocol semantic and cannot be turned off**: the parent automatically skips all child subtrees (`config`, `assets`, `cache`, and `backup: "skip"`) without manual `exclude` entries, and reports converged file counts. Multi-level trees are supported; cycles are dropped at parse time.
+Deducting `children` subtrees that remain inside their parent/ancestor area is a **fixed v1 protocol semantic and cannot be turned off**: the parent automatically skips all child subtrees (`config`, `assets`, `cache`, and `backup: "skip"`) and prunes them during directory scanning without manual `exclude` entries. Up to 5 nesting levels (`MAX_DECLARED_NESTING_DEPTH = 5`) are supported.
 
-Child `path` is resolved relative to the parent and—after runtime `env`/`resolve` evaluation—must remain a **strict subpath** under the same root. Escaping the parent, crossing roots, or having an unavailable parent drops the child deterministically with an error/warning diagnostic.
+**Location follows parent, policies stay independent**:
+
+- Child `path` is resolved relative to the parent; children without their own `env`/`resolve` rebase with the parent. A child with its own `env`/`resolve` that resolves outside the parent or across roots detaches as an independent area (no longer deducted from the parent, still subject to `allowOutsideHome` and overlap checks).
+- Parent `role`, `backup`, `include`, `exclude`, and `required` apply only to the parent's own files and never cascade into `children`. A parent static literal `exclude` covering a `child.path` is rejected with `child-excluded-by-parent`.
 
 ### 5.4 `role` and `cache`
 
@@ -456,7 +469,7 @@ When restoring to another machine, home-relative paths are recomputed against th
 
 Parent-child areas follow fixed deduction (5.3). For any two areas **without a valid parent-child relationship** (across **all sections** `config` / `assets` / `cache`—changing `role` cannot bypass overlap checks), v1 runs a deterministic three-stage check and skips all conflicting areas without picking a winner:
 
-1. **Stage 1 (Lexical check)**: Platform-normalized comparison in deterministic order detects identical paths (`same-path`) and unlinked nesting without a valid `parent` chain (`unlinked-nesting`), independent of declaration or load order.
+1. **Stage 1 (Lexical check)**: Platform-normalized comparison in deterministic order detects identical paths (`same-path`) and unlinked nesting without a `children` relationship (`unlinked-nesting`), independent of declaration or load order.
 2. **Stage 2 (Realpath check)**: Runs `realpath` on existing directories to detect identical or nested real directories reached via symlinks/junctions (`realpath-overlap`).
 3. **Stage 3 (Error handling & conflict chains)**: `ENOENT` is treated as non-existent (handled by `required`); any other unverifiable filesystem error (e.g. `EACCES`) is flagged `realpath-unverifiable` and safely skipped (never assumed conflict-free). Conflict chains (`A-B`, `B-C`) deterministically skip all participating areas regardless of declaration order.
 
@@ -484,16 +497,16 @@ Built-in sources still shadow declared areas on the same path (`overlap.shadowed
 
 ### 5.11 Responsibility Boundaries (Schema / Offline Validator / Runtime) and Diagnostics
 
-Validation and enforcement are divided into three clear layers (the JSON Schema uses **standard Draft 2020-12 only, with no custom extensions**, and does not claim to validate cross-element references or parent cycles):
+Validation and enforcement are divided into three clear layers (the JSON Schema uses **standard Draft 2020-12 only, with no custom extensions**, covering static structure and recursive `children` shape, while cross-element uniqueness and semantic checks belong to the offline validator):
 
 1. **JSON Schema (`docs/contracts/plugin-data-declaration.schema.json`, standard Draft 2020-12)**:
-   - Static structural validation: field types, required fields (`path`, and `id` when `allowOutsideHome: true`), enums (`role`, `backup`), string formats and lengths, `additionalProperties: false` (unknown keys), protocol version definition (`$defs.DataDirsVersion`), and array/object structure.
+   - Static structural validation: field types, required fields (`path`, and `id` when `allowOutsideHome: true`), recursive non-empty `children` arrays, enums (`role`, `backup`), string formats and lengths, `additionalProperties: false` (unknown keys), protocol version definition (`$defs.DataDirsVersion`), and array/object structure.
 2. **Offline Semantic Validator (`scripts/check-plugin-data-declaration.mjs`, `dcm doctor`)**:
-   - Cross-field and cross-element semantic checks beyond standard JSON Schema: `id` uniqueness, `parent` reference integrity, `parent` cycle detection, parent `role !== "cache"`, reserved `@$` prefix, and `dsh.dataDirsVersion` validation.
+   - Cross-field and cross-element semantic checks beyond standard JSON Schema: tree-wide `id` uniqueness, max nesting depth (≤ 5), parent static literal `exclude` conflicts with `children`, reserved `@$` prefix, and `dsh.dataDirsVersion` validation.
    - **Pre-release declarations must pass both Schema and offline semantic validation**; runtime tolerance never makes an invalid declaration compliant.
 3. **Runtime (`PluginDataAdapter` and import/restore engine)**:
-   - Runtime safety: dynamic path resolution (`env`/`resolve`), filesystem object checks, symlink and Windows junction protection, resolved parent-child containment, non-parent-child physical overlap detection, restore target safety fences, and host capability limits.
-   - Non-security optional fields (`label`, `required`, unknown keys) may degrade with mandatory structured diagnostics (never silent); security-relevant invalid fields (`path`, `id`, `parent`, `allowOutsideHome` without `id`, invalid `env`, unsafe `resolve.from`) **must reject or skip the affected area**.
+   - Runtime safety: dynamic path resolution (`env`/`resolve`), filesystem object checks, symlink and Windows junction protection, parent-child rebasing and independent child detachment, scan-time `deductedRel` directory pruning, non-parent-child physical overlap detection, restore target safety fences, and host capability limits.
+   - Non-security optional fields (`label`, `required`, unknown keys) may degrade with mandatory structured diagnostics (never silent); security-relevant invalid fields (`path`, `id`, `children`, `allowOutsideHome` without `id`, invalid `env`, unsafe `resolve.from`) **must reject or skip the affected area**.
 
 All three layers emit the unified machine-readable diagnostic shape (`DataDirDiagnostic`); consumers should match on stable `code` rather than prose `message`:
 
@@ -508,7 +521,7 @@ interface DataDirDiagnostic {
 }
 ```
 
-Stable diagnostic codes: `unsupported-protocol-version`, `not-an-object`, `reserved-prefix`, `invalid-path`, `invalid-id`, `duplicate-id`, `unknown-parent`, `parent-cycle`, `parent-not-ancestor`, `parent-is-cache`, `id-required`, `declaration.unknown-key`, `declaration.field-ignored`, `declaration.pattern-ignored`, `declaration.area-cap-exceeded`, `resolve.unsafe-path`, `resolve.invalid-value`, `resolve.missing` / `resolve.unreadable` / `resolve.too-large` / `resolve.not-regular` / `resolve.bad-json` / `resolve.key-absent` / `resolve.empty`, `position.env-invalid`, `position.not-allowed`, `position.forbidden`, `position.parent-escaped`, `position.parent-unavailable`, `overlap.shadowed`, `overlap.conflict`, `scan.unsafe-path`, `scan.unreadable`, `area.required-missing`, `target-fence:*`, `target-conflict:*`.
+Stable diagnostic codes: `unsupported-protocol-version`, `not-an-object`, `reserved-prefix`, `invalid-path`, `invalid-id`, `duplicate-id`, `invalid-children`, `max-depth-exceeded`, `child-excluded-by-parent`, `id-required`, `declaration.unknown-key`, `declaration.field-ignored`, `declaration.pattern-ignored`, `declaration.area-cap-exceeded`, `resolve.unsafe-path`, `resolve.invalid-value`, `resolve.missing` / `resolve.unreadable` / `resolve.too-large` / `resolve.not-regular` / `resolve.bad-json` / `resolve.key-absent` / `resolve.empty`, `position.env-invalid`, `position.not-allowed`, `position.forbidden`, `position.parent-unavailable`, `overlap.shadowed`, `overlap.conflict`, `scan.unsafe-path`, `scan.unreadable`, `area.required-missing`, `target-fence:*`, `target-conflict:*`.
 
 > **Public fields vs. internal host strategies**: `package.json` supports only the public fields defined in Section 2 and the JSON Schema. Internal host implementation options (such as internal identity-migration toggles) are not public protocol fields and must not be placed in `package.json`.
 
@@ -526,7 +539,7 @@ Stable diagnostic codes: `unsupported-protocol-version`, `not-an-object`, `reser
 | User home / home | Current user's home directory (`C:/Users/<you>` on Windows, `/Users/<you>` on macOS) |
 | DSH home | DSH's own data directory (`$DSH_HOME`); `@$/` is internal-only and forbidden in declarations |
 | Area | One element of `dataDirs`, describing one directory |
-| `id` | Stable area identifier used for selection anchoring and `parent` references |
+| `id` | Stable area identifier used for selection anchoring across path relocations |
 | Root | Path base: user home (`osHome`), DSH home (`dshHome`), or `absolute` |
 | Hard exclusion | Files matched by `exclude` never enter the bundle and cannot be restored by `include` |
 | Parent-child deduction | Subtrees owned by child areas are automatically carved out of their parent area |
@@ -538,14 +551,14 @@ Stable diagnostic codes: `unsupported-protocol-version`, `not-an-object`, `reser
 |---|---|---|
 | Basic area declarations (`path` / `role` / `label` / `id` / `required`) | **Stable** | Safe relative paths inside user home only |
 | Unified `backup` default (`cache` → `skip`, others → `take`, explicit override) | **Stable** | `cache + take` routes to `pluginAssets` |
-| Parent-child ownership deduction (`parent`) | **Stable** | Fixed v1 semantic (cannot be turned off); deducts `config`/`assets`/`cache`/`backup: "skip"`; multi-level supported |
+| Parent-child ownership deduction (`children`) | **Stable** | Fixed v1 semantic (cannot be turned off); deducts `config`/`assets`/`cache`/`backup: "skip"`; up to 5 nesting levels with scan-time pruning |
 | Non-parent-child overlap protection (across all sections) | **Stable** | Covers identical paths, unlinked nesting, symlink realpath overlaps, and unverifiable errors; skips with `overlap.conflict` |
 | `include` / `exclude` (`*` and `**`) | **Stable** | Does not support `?`, `[...]`, `{a,b}`, or `!` |
 | `env` / `resolve` dynamic paths (inside home) | **Stable** | Invalid `env` emits `position.env-invalid` and skips; `resolve` reads 1 regular file ≤ 64 KiB, 1 top-level key |
 | Scan & restore link/junction protection + restore target-conflict blocking | **Stable** | Does not follow directory links/junctions; classic TOCTOU window remains |
 | Protocol versioning (`dsh.dataDirsVersion = 1`) & `DataDirDiagnostic` | **Stable** | Omitted defaults to `1`; unknown versions rejected |
 | Offline validation (Schema / `check-plugin-data-declaration.mjs` / `dcm doctor`) | **Stable** | Strictly validates declaration compliance; does not replace runtime FS safety |
-| `allowOutsideHome` outside-home absolute paths | **Limited** | Parsing and forbidden-path checks implemented; safely skipped until host provides confined absolute-path channel |
+| `allowOutsideHome` outside-home absolute paths | **Stable** | Per-area confined absolute-path channel supports export, restore, snapshot, and rollback; refuses forbidden paths/symlink roots and cross-machine mismatches (safely skipped on older hosts) |
 | Restore rollback protection | **Limited** | Reuses pre-import snapshots and `rollbackOnError`; no cross-FS atomic transactions or crash recovery |
 
 ## 8. Deferred Capabilities (`Future` / Not Supported in Current Version)
