@@ -146,17 +146,29 @@ Each field is documented in four parts: **What it is**, **When to use it**, **Mi
 
 ### 2.3 `label`
 
-**What it is**: Human-readable display name shown in the UI (for example `"Themes"`, `"Media Library"`), 1–40 characters without control characters.
+**What it is**: Human-readable display name shown in the UI (for example `"Themes"`, `"Media Library"`). Supports two forms:
 
-**When to use it**: Whenever you want a friendly name in the UI; if omitted, the directory name is displayed.
+- **Plain string**: 1–40 non-empty characters without control characters (shown as-is in all languages);
+- **Localized object**: A map keyed by DSH language codes (recommended `"zh"` / `"en"`, also accepting standard BCP-47 tags such as `"zh-CN"` / `"en-US"` / `"ja"`), 1–20 entries, each value 1–40 non-empty characters without control characters.
+
+**When to use it**: Whenever you want a friendly name in the UI; if omitted, the directory name is displayed. Use `{ "zh": "...", "en": "..." }` for bilingual plugins.
 
 **Minimal example**:
 
 ```json
-{ "dsh": { "dataDirs": [{ "path": "AppData/Local/MyPlugin/themes", "label": "Themes" }] } }
+{
+  "dsh": {
+    "dataDirs": [
+      {
+        "path": "AppData/Local/MyPlugin/themes",
+        "label": { "zh": "主题", "en": "Themes" }
+      }
+    ]
+  }
+}
 ```
 
-**Interactions**: `label` affects display only—it is not part of area identity, is not written into the backup bundle, and does not affect deduplication. Two areas may share the same `label`. **Precedence: identity is determined by `id` and path; `label` is display-only.**
+**Interactions**: Localized objects resolve dynamically against the active UI locale in the order **exact match → primary language prefix (`zh-CN` ↔ `zh`) → `en` → `zh` → first entry**. `label` affects display only—it is not part of area identity, is not written into the backup bundle, and does not affect deduplication. Two areas may share the same `label`. **Precedence: identity is determined by `id` and path; `label` is display-only.**
 
 ### 2.4 `id`
 

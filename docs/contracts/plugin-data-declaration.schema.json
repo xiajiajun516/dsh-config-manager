@@ -30,6 +30,29 @@
       "maxLength": 40,
       "pattern": "^[a-z0-9][a-z0-9._-]*$"
     },
+    "LabelText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "LocalizedLabel": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 20,
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$": {
+          "$ref": "#/$defs/LabelText"
+        }
+      }
+    },
+    "AreaLabel": {
+      "oneOf": [
+        { "$ref": "#/$defs/LabelText" },
+        { "$ref": "#/$defs/LocalizedLabel" }
+      ]
+    },
     "ResolveConfig": {
       "type": "object",
       "additionalProperties": false,
@@ -77,10 +100,7 @@
           }
         },
         "label": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40,
-          "pattern": "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"
+          "$ref": "#/$defs/AreaLabel"
         },
         "required": {
           "type": "boolean",
@@ -135,7 +155,7 @@
         "backup": { "type": "string", "enum": ["take", "skip"] },
         "id": { "$ref": "#/$defs/AreaId" },
         "children": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ChildDataDirArea" } },
-        "label": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" },
+        "label": { "$ref": "#/$defs/AreaLabel" },
         "required": { "type": "boolean", "default": false },
         "include": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
         "exclude": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
