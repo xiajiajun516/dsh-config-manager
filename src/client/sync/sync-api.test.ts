@@ -87,27 +87,6 @@ test('S-02 api.push()：POST /sync/push，请求体携带 repoUrl/token', async 
   assert.equal(sent['gitBin'], undefined);
 });
 
-test('S-03 api.pull()：POST /sync/pull，strategy 缺省透传 merge，响应含差异摘要', async () => {
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, {
-      ok: true, snapshotId: 'sync-9',
-      changes: [{ id: 'a', adapter: 'settings', kind: 'Conflict', description: '冲突', severity: 'warning' }],
-      needsReview: true,
-    });
-  });
-
-  const api = new SyncApi(zhUiT);
-  const result = await api.pull({ repoUrl: 'https://github.com/u/r.git', strategy: 'merge' });
-  assert.equal(result.changes.length, 1);
-  assert.equal(result.changes[0]?.kind, 'Conflict');
-  assert.equal(result.needsReview, true);
-  assert.equal(calls[0]?.url, SYNC_API.pull);
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['strategy'], 'merge');
-});
-
 test('S-04 错误映射：4xx 携带 error → ConfigManagerApiError', async () => {
   installFetchMock(() => jsonResponse(400, { error: 'repoUrl is required' }));
   const api = new SyncApi(zhUiT);
@@ -410,21 +389,6 @@ test('S-19 api.push()：transport=webdav → 请求体携带顶层扁平 url/use
   assert.equal(sent['repoUrl'], undefined, 'webdav 通道不应携带 git repoUrl');
 });
 
-test('S-20 api.pull()：transport=webdav 请求体透传扁平 webdav 配置', async () => {
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, { ok: true, snapshotId: 'sync-w1', changes: [], needsReview: false });
-  });
-  const api = new SyncApi(zhUiT);
-  await api.pull({ transport: 'webdav', url: 'https://dav.example.com/dav/config', username: 'alice', password: 'secret-pass' });
-  assert.equal(calls[0]?.url, SYNC_API.pull);
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['transport'], 'webdav');
-  assert.equal(sent['url'], 'https://dav.example.com/dav/config');
-  assert.equal(sent['webdav'], undefined, '不应再嵌套 webdav 对象');
-});
-
 test('S-21 git 通道缺省：不带 transport → 请求体仍只含 git 字段（向后兼容）', async () => {
   const calls: FetchCall[] = [];
   installFetchMock((call) => {
@@ -539,19 +503,6 @@ test('S-26 api.push()：加密快照 → 请求体携带 encrypt/encryptPassword
   assert.equal(sent['encrypt'], true);
   assert.equal(sent['encryptPassword'], 'pw-12345678');
   assert.equal(sent['includeSecrets'], true);
-});
-
-test('S-27 api.pull()：拉取加密快照 → 请求体携带 decryptPassword（仅内存传输）', async () => {
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, { ok: true, snapshotId: 'sync-enc', changes: [], needsReview: false });
-  });
-  const api = new SyncApi(zhUiT);
-  await api.pull({ repoUrl: 'https://github.com/u/r.git', decryptPassword: 'pw-12345678' });
-  assert.equal(calls[0]?.url, SYNC_API.pull);
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['decryptPassword'], 'pw-12345678');
 });
 
 test('S-28 api.status()：syncSelection 含 encrypt/includeSecrets 开关（UI 回填）', async () => {

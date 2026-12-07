@@ -125,7 +125,6 @@ export const SYNC_API = {
   base: `${API_BASE}/sync`,
   status: `${API_BASE}/sync/status`,
   push: `${API_BASE}/sync/push`,
-  pull: `${API_BASE}/sync/pull`,
   githubStart: `${API_BASE}/sync/github/start`,
   githubPoll: `${API_BASE}/sync/github/poll`,
   githubCancel: `${API_BASE}/sync/github/cancel`,
@@ -149,8 +148,6 @@ export const SYNC_API = {
   rollback: `${API_BASE}/sync/rollback`,
   /** T-ui-merge：远程合并**只读**预览（三方合并 + 冲突清单，零写入）。 */
   mergePreview: `${API_BASE}/sync/merge-preview`,
-  /** T-ui-merge：按逐项裁决执行合并（写动作过 mutation gate）。 */
-  applyMerge: `${API_BASE}/sync/apply-merge`,
   /**
    * cloud-sync 借鉴项 ②：**只读**连通性自检（凭据 / 端点 / 目标容器 / 目录可达）。
    * 失败回 200 + ok:false —— 「测试连接」是预期会失败的诊断动作（→ routes/sync.ts 的 sync/probe）。
