@@ -221,3 +221,51 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **为什么**：「哪些区域存在」两侧不漂移 —— 区域表来自已装插件自述的 `dsh.dataDirs`，扫描器只有一份实现（`src/core/plugin-data-declared.ts:131` 的端口版，GUI 与 CLI 共用）。但**位置解析**（绝对路径授权、环境变量归一化）住在 adapter 里、要读 `HostContext`，而 CLI 的硬约束是绝不 import DSH 门面 ⇒ 离线侧只能跳过并如实报，不能猜一个位置。
 - **判据**：`src/core/backup-plan.ts:409-422`（两条跳过 + 告警）、`:529`（区域内部再筛敏感名与保留内部路径）；`src/core/plugin-data-offline.test.ts` 三条用例钉住「`--sections pluginData` 被接受」「归档名带 root 段」「白名单收窄」；键形在解析期拒绝见 `src/cli/index.ts:415-417`。
 - **怎么绕**：需要完整收录面时用 GUI 导出（按权威 adapter 语义走）；离线包当「保守子集」用，使用前先看 warnings 里被跳过的区域清单。
+
+## 29. `/sync/v2/undo` 不可用：能力缺失（v2 没有撤销账本）
+
+> **类型：能力缺失**。不是「产品决定不做」——是**数据不存在**：没有任何账本记「谁在什么时候把哪个对象从 A 改到 B」，`UndoPlan` 无从反推。
+
+- **什么时候会遇到**：调 `POST /api/dsh-config-manager/sync/v2/undo`（`src/routes/sync-v2.ts:569`），或有人在同步页提「撤销上一次同步」。
+- **症状**：路由**在**，但 handler 只调 `planUndo(txId)`——它**只算不做**（接口声明 `src/routes/sync-v2.ts:171-172`；`:566` 的注释原文就是「只算不做」，执行是另一步、那个另一步不存在）。数据面 `undo` 源缺失时按 `capability-missing` 回 503，绝不回空数组（空数组等于把「不知道」显示成「没有可撤销的」）。
+- **为什么**：v2 的写入路径（push 基线、restore、apply）都不留 before/after 哈希对，`txId` 也没有持久化的对象级明细。账本是新功能（每次写入记 `path` + 前后 hash + `txId`），不是一段接线；补它在本次范围之外。
+- **判据**：`src/routes/sync-v2.ts:171-172`（`planUndo(txId)` 端口签名）、`:566-569`（注释与路由）、`:186`（方法白名单）；端口缺源时的 503 语义与六处调用点见 §25。
+- **将来怎么办**：先落变更账本，再让 `planUndo` 读账本产出 `UndoPlan`，最后才谈「执行」。在那之前同步页**不提供** undo 入口（三份既有设计稿里也没有它）。
+
+## 30. `SyncApi.pull()` / `applyMerge()` 已删：客户端死方法清理，不是能力下线
+
+> **类型：清理（只删客户端）**。宿主端点、引擎方法、agent 工具全部保留 —— 被删的只有「没人调的浏览器侧方法」。
+
+- **什么时候会遇到**：读到旧文档/旧调用方在找 `SyncApi.pull()` 或 `SyncApi.applyMerge()`，或想知道「手动拉取」还在不在。
+- **症状**：客户端没有这两个方法了（commit `06cfccd2`，同时移除 `SYNC_API` 里只服务它们的两个常量与 `sync-api.test.ts` 的三例）。但**后端一切照旧**：
+  - `POST /api/dsh-config-manager/sync/pull` 端点在，内部调 `engine.pull(...)`（`src/routes/sync.ts:552`、`:573`）；
+  - agent 工具的 `config_sync_pull` 仍在用 `engine.pull`（`src/core/model-tools.ts:641`）；
+  - 引擎实现本身在 `src/sync/sync-engine.ts:1270`；
+  - `/sync/apply-merge` 端点同样保留（`src/routes/sync.ts:1440`）。
+- **为什么删**：`pull()` 全仓只有测试在调（`src/client/sync/sync-api.test.ts` 的 S-03/S-20/S-27），`applyMerge()` 零调用。留着会让人以为同步页有「手动拉取」「手动合并」入口，实际界面从来没有过。
+- **判据**：`src/client/sync/sync-api.ts:723` 的注释写明「客户端方法 `SyncApi.applyMerge` 已随死代码清理删除，**宿主端点仍在**」；`src/client/common/routes.ts:165-171` 的 `SYNC_V2_API` 只有 tasks/dashboard/devices/run，也没有这两个常量；后端存活由上面四处 file:line 逐条可证。
+- **将来怎么办**：界面真需要手动拉取/合并时，按 §31 一起接（新增客户端方法与界面入口），**不是**把旧方法恢复回来——旧方法没有界面语义。
+
+## 31. v2 的 `diff` / `conflict` / `restore` 界面入口规划中；`restore` 还缺一层数据源
+
+> **类型：规划中（设计稿就绪，等用户逐屏点头）+ 一条依赖新端点的缺口**。
+
+- **什么时候会遇到**：想在同步页看「这次会同步什么」「冲突三方是什么」「回到某一版」，或接手实现这三屏。
+- **现状**：三条端点在宿主侧**都是活的**——`/sync/v2/diff`（`src/routes/sync-v2.ts:491`）、`/sync/v2/restore`（`:527`）、`/sync/v2/conflict`（`:550`）；但客户端 `SYNC_V2_API`（`src/client/common/routes.ts:165-171`）仍只有 `tasks` / `dashboard` / `devices` / `run` ⇒ **界面没有入口**，接入属规划中。
+- **必须先补的缺口（别漏）**：`restore` 的语义是**单对象**恢复 `restoreVersion(path, hash)`，而「挑某份快照里的对象逐个恢复」这一层**当前没有数据源**：
+  - `/sync/v2/diff` 的条目只有 `path` + `class`（`src/sync/v2/view-types.ts:44-47`），**不带 hash**；
+  - hash 只出现在 `/sync/v2/conflict` 的三侧 `hash` / `text` 里（`src/sync/v2/view-types.ts:72-75`）；
+  - 唯一列快照的端点 `POST /sync/snapshots-list`（`src/routes/sync.ts:921`）只回 `id` / `createdAt` / `sectionCount` / `platform` / `dshVersion`，**不回对象清单、不回 hash**。
+  ⇒ 选对象那一屏必须先新增「按 `snapshotId` 列对象 + hash」的后端能力，否则这层是空数据，只能停在「选快照」。
+- **判据**：上面六处 file:line；三份设计稿在 `.tmp/design/sync-page/`（`sync-diff.html` / `sync-conflict.html` / `sync-restore.html`），`.tmp/` 不进仓（`.gitignore`），所以稿子本身不是契约、以端点为契约。
+- **将来怎么办**：接界面时同轮补端点（列对象 + hash），再按单对象语义写 `restore` 屏；**不要**把稿子画成「整份快照事务」——实现是按对象逐个写、各留安全副本。
+
+## 32. 回滚点四方法不是断线（已有调用方，别在同步页补重复入口）
+
+> **类型：澄清**。这四个客户端方法都**已接**，属「环境 › 回滚点卡片」，不在同步页范围。
+
+- **什么时候会遇到**：体检把 `rollbackPointStorage` / `rollbackPrefs` / `setRollbackEnabled` / `purgeRollbackPoints` 判成「无调用方」，于是有人打算在同步页补一个入口。
+- **症状 / 事实**：`rollbackPointStorage` 在 `src/client/index.ts:177` 有调用；`rollbackPrefs` 与 `setRollbackEnabled` 在 `src/client/recovery/RollbackCard.tsx:123`（`typeof` 守卫）、`:331` 与 `:334`（写开关）都接了；`purgeRollbackPoints` 在 `:124`（守卫）、`:353` 接了。
+- **为什么写进限制**：按「断线」去补，会在已经能用的回滚点卡片旁边再长一个**重复入口**，两处各写一次状态、互相打架。
+- **判据**：上面五个 file:line（`typeof` 守卫意味着宿主没提供该能力时卡片自动降级，而不是留着死按钮）。
+- **将来怎么办**：这四个方法要改就在回滚点卡片里改；同步页不碰。
