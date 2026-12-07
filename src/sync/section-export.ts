@@ -36,6 +36,7 @@ import { toPosixRel } from '../adapters/units.ts';
 import { attachmentIdOfRelPath } from '../utils/attachment-refs.ts';
 import type { AttachmentRefMeta } from '../utils/attachment-refs.ts';
 import { CONTENT_ADDRESSED_SECTIONS, attachmentWhitelist, isCompanionSection } from './companion-sections.ts';
+import { assertPluginDataSectionBytes } from './plugin-data-limit.ts';
 import { createHash } from 'node:crypto';
 
 import type { RoundExportCache } from './round-export-cache.ts';
@@ -331,6 +332,10 @@ export class SectionExporter {
           { includeSecrets: opts.includeSecrets, ...SectionExporter.sessionOptions(adapter.id, opts.sessions) },
           isCompanionSection(adapter.id) ? sessionsExport : undefined,
         );
+        // v1 旧路径同样守 pluginData 的 64 MiB 分区闸门：此前超限会被基类「整单元剔除」= 静默少收
+        // （报告里只剩一条告警，远端那份就被少带）。**必须在 try 内抛** —— catch 把它落成
+        // `failed + sync.sectionFailed`（reason 带码 `plugin-data-too-large`），载荷一个字节都不写。
+        assertPluginDataSectionBytes(adapter.id, (section.files ?? []).map((entry) => entry.data.byteLength));
       } catch (err) {
         failed.push(adapter.id);
         warnings.push(this.env.msg('sync.sectionFailed', {

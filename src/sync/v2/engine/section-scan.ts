@@ -14,43 +14,19 @@
 import type { ConfigAdapter } from '../../../core/types.ts'
 import type { ExportOptions, HostContext } from '../../../core/types.ts'
 import type { SectionId } from '../../../schema/types.ts'
-import { SYNC_V2_MAX_OBJECT_BYTES } from '../contracts.ts'
+import { assertPluginDataSectionBytes, PLUGIN_DATA_SYNC_MAX_BYTES } from '../../plugin-data-limit.ts'
 import { createLocalScanner } from './scan.ts'
 import type { LocalScanResult, LocalScanSectionSurface } from './scan.ts'
 
 /**
- * pluginData 单个分区的字节硬上限（= 一次同步包里插件数据这一块的上限）。
- *
- * **取值同源**：直接取 `SYNC_V2_MAX_OBJECT_BYTES`（64 MiB），不另写一个字面量 ——
- * 两个上限必须一起变，写死两份就是下一次「改了一处、另一处还在旧档」的隐患。
- *
- * 为什么必须在这里再判一次（v2 已有 `SYNC_V2_MAX_OBJECT_BYTES` 的对象级闸门）：
- * 对象级闸门只能拒绝「单个文件太大」，一个分区由 N 个小文件凑到 300 MiB 时它一声不响；
- * 而 v2 没有流式入口 —— 整块进内存是结构性的（见 `contracts.ts` 的 64 MiB 论证），
- * 分区整体超限同样能把 DSH 宿主拖进 OOM。
- *
- * 超限**报码** `plugin-data-too-large`：绝不静默截断、绝不整块跳过（跳过等于远端那份被少带，
- * 而报告还写着成功）。
+ * pluginData 分区字节上限与超限错误（实现与取值理由见 `../plugin-data-limit.ts`）。
+ * 这里只转出：v2 扫描与 v1 `section-export.ts` 必须用**同一条**判据。
  */
-export const PLUGIN_DATA_SYNC_MAX_BYTES = SYNC_V2_MAX_OBJECT_BYTES
-
-/** 超限错误码（与 `SYNC_V2_MAX_OBJECT_BYTES` 的 `object-too-large` 并列，绝不混用）。 */
-export const PLUGIN_DATA_TOO_LARGE_CODE = 'plugin-data-too-large' as const
-
-/** pluginData 分区超过 {@link PLUGIN_DATA_SYNC_MAX_BYTES}（**不带截断的半截载荷**）。 */
-export class PluginDataSectionTooLargeError extends Error {
-  readonly code = PLUGIN_DATA_TOO_LARGE_CODE
-  readonly section: SectionId
-  readonly bytes: number
-  readonly limit: number
-  constructor(section: SectionId, bytes: number, limit: number) {
-    super(`sync-v2-scan: ${section} is ${bytes} bytes, over the ${limit}-byte section limit; nothing was shipped`)
-    this.name = 'PluginDataSectionTooLargeError'
-    this.section = section
-    this.bytes = bytes
-    this.limit = limit
-  }
-}
+export {
+  PLUGIN_DATA_SYNC_MAX_BYTES,
+  PLUGIN_DATA_TOO_LARGE_CODE,
+  PluginDataSectionTooLargeError,
+} from '../../plugin-data-limit.ts'
 
 /** 分区级字节闸门：只对 pluginData 生效，其余分区零行为变化。 */
 function assertSectionBytes(
@@ -58,10 +34,7 @@ function assertSectionBytes(
   files: ReadonlyMap<string, Uint8Array>,
   limit: number,
 ): void {
-  if (section !== 'pluginData') return
-  let total = 0
-  for (const bytes of files.values()) total += bytes.byteLength
-  if (total > limit) throw new PluginDataSectionTooLargeError(section, total, limit)
+  assertPluginDataSectionBytes(section, [...files.values()].map((bytes) => bytes.byteLength), limit)
 }
 
 /**
@@ -87,8 +60,27 @@ export interface SectionScanHost {
   readonly now?: () => number
 }
 
+/**
+ * 本次扫描允许的分区面（活取）。
+ *
+ * 为什么是 provider 而不是值：组合根只构造一次，而用户会改勾选 —— 传值等于把用户改动冻结在
+ * 启动那一刻（C6 同款竞态）。provider 在每次 scan 开头求值。
+ */
+export interface ScanScope {
+  /** 允许进载荷的分区；缺省 = 传进来的全部适配器（改造前行为）。 */
+  readonly sections?: readonly SectionId[]
+  /** 分区级白名单（`pluginData:<relPath>` 区域清单）。 */
+  readonly includeItems?: Partial<Record<SectionId, string[]>>
+  /** 被挡下的分区与原因码（只作报告用，扫描器不据此改行为）。 */
+  readonly excluded?: readonly { readonly section: SectionId; readonly reason: string }[]
+}
+
+export type ScanScopeProvider = () => ScanScope | Promise<ScanScope>
+
 export interface SectionScanOptions extends SectionScanHost {
   readonly adapters: readonly ConfigAdapter<unknown>[]
+  /** 作用域 provider（缺省 = 全部适配器全量，逐字等于改造前）。 */
+  readonly scope?: ScanScopeProvider
   /**
    * 分区级白名单（当前只有 pluginData 会用到：`pluginData:<relPath>` 区域清单）。
    * 缺省 = 不传 `includeItems`（= 改造前的收集面逐字节不变）。
@@ -106,11 +98,17 @@ interface SectionFiles {
 async function collectSectionFiles(
   adapters: readonly ConfigAdapter<unknown>[],
   host: HostContext,
-  includeItems: Partial<Record<SectionId, string[]>> | undefined,
+  scope: ScanScope | undefined,
+  fallbackIncludeItems: Partial<Record<SectionId, string[]>> | undefined,
   pluginDataMaxBytes: number,
 ): Promise<Map<SectionId, SectionFiles>> {
+  const allowed = scope?.sections
+  const includeItems = scope?.includeItems ?? fallbackIncludeItems
   const out = new Map<SectionId, SectionFiles>()
   for (const adapter of adapters) {
+    // 作用域收窄发生在 **export 之前**：不在作用域里的分区连目录都不扫（省 I/O，也不给
+    // 「扫了又丢」留静默路径）。
+    if (allowed !== undefined && !allowed.includes(adapter.id)) continue
     const section = await adapter.export(host, exportOptionsFor(adapter.id, includeItems))
     const entries = section.files ?? []
     if (entries.length === 0) continue
@@ -192,9 +190,11 @@ export function makeSectionScanLocal(
   const deviceId = options.deviceId ?? 'local-device'
 
   return async (_groupId: string | null): Promise<LocalScanResult> => {
+    const scope = options.scope === undefined ? undefined : await options.scope()
     const collected = await collectSectionFiles(
       options.adapters,
       options.host,
+      scope,
       options.includeItems,
       options.pluginDataMaxBytes ?? PLUGIN_DATA_SYNC_MAX_BYTES,
     )
