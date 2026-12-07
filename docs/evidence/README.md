@@ -26,6 +26,7 @@
 | `sync-v2-audit-ui.md` | Sync 2.0 界面只读审计：十项能力判定（无 4 / 半 4 / 有 2）、25 个 sync 端点实际只覆盖 3 项能力、可复用清单三档、`DESIGN.md` 可判死违规写法、20 项验收的 UI 判据与 NOT VERIFIED 项 | UI（样式权威仍是 `DESIGN.md`）、同步（`src/client/sync/`） |
 | `home-ui-wiring.md` | 首页接线台账（2026-12-07）：三区块 + 1 弹窗的结构、11 个可点项「控件 → handler → 落点 → 端点」四方对照、状态变化表、5 个只读请求的分桶与骨架纪律；缺口 11 条（A 类 5 个附注文案键永不可达、B 类 2 处冗余/死字段、C 类 4 处注释与 `DESIGN.md` 漂移）；设计台共享 CSS 跨目录三轮实测与「生成式复用」解法 | UI（`src/client/home/`）、架构与路由 |
 | `sync-ui-wiring.md` | 同步页接线台账（2026-12-04）：51 个可点项「控件 → handler → 路由」三方对照，45 已接 / 6 未接；四条 `/sync/v2/*` 端点客户端零方法（`routes.ts:166` 注释为硬证据）、两条死客户端方法（`pull` / `applyMerge`）、`download`/`deleteSnapshot` 只在产物库有调用方、v2 任务三动作半接（缺 executor） | UI、同步（`src/client/sync/`） |
+| `library-ui-wiring.md` | 产物库接线台账（2026-12-07）：页面层级全树（行展开 / 7 个弹窗 / 4 条 Task 流程 / 命令与跨页入口）、四源各自加载与 stale-while-revalidate、四类行动作矩阵「控件 → handler → 端点」三方对照、状态变化与条件分支；缺口 9 条（A：排序无入口、置顶三重断链、`unreadable` 徽章永不产出、死文案键；B：远端「查看与对比」有落地副作用、空态文案说成「备份文件」；D：拉取文案、排序、置顶残留、空态四处待定） | UI（`src/client/library/`）、架构与路由 |
 
 ## 约定
 
