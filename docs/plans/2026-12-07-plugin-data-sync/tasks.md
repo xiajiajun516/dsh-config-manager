@@ -11,5 +11,5 @@
       `validateBackupSections` 接受 `pluginData`。
 - [ ] T6 同步侧：`syncOptIn` 改手工可选档、`pluginDataInclude` 进选择模型、载荷按区域整块哈希。
 - [x] T7 `AGENTS.md` 同字节替换规则文案（≤199 B），并跑 `node scripts/check-agents-budget.mjs`。
-- [ ] T8 契约与限制文档：`docs/contracts/sync-channel-v1.md` + `docs/known-issues/known-limits.md`
-      （GUI 与 CLI 收录面差异、root 段口径、64 MiB 上限）。
+- [x] T8 契约与限制文档：`docs/contracts/sync-channel-v1.md` §8 + `docs/known-issues/known-limits.md` §28
+      + `docs/evidence/plugin-data-sync.md`（root 段口径、三条跳过边界、GUI/CLI 收录面差异、64 MiB 上限、同步侧「规划中」）。

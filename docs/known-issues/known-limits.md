@@ -210,3 +210,14 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **锁**：restore handler 整体在 `src/routes/sync-v2.ts:467` 的 `withMutationGate` 内，`MutationLockContext` 无法跨层传进冻结的端口签名；host 侧注入的 `withMutationGate` 是**直通**（`async (_op, run) => run()`），不是重复上锁，否则会 double-acquire 死锁。
 - **判据**：`src/sync/v2/engine/host-restore.test.ts` 四条 —— 写后读回 hash 命中；已等于目标 hash 时 `noop` 且 mtime/字节不变；注入第一次 `writeFile` 抛错后旧字节回写并报 `restore-write-failed`；外层 `runWithMutationLock` 持锁调用只在最外层 acquire 一次、11.3 ms 完成。
 - **将来怎么办**：接远端 `provider.read` 作第二字节源、支持 JSON 分区的结构化写回、把 `journalCtx` 从路由传到执行器（届时直通门可换成真 `withMutationGate`）。
+
+## 28. 插件数据（`pluginData`）的收录面：CLI 与 GUI 不同，且只能按区域取舍
+
+> **类型：有意为之（离线侧守「绝不 import DSH 门面」与「绝不手抄区域表」两条硬约束）。**
+
+- **什么时候会遇到**：用离线 CLI（`dcm backup --sections pluginData`）搬插件数据；或这个分区里的插件恰好用到了 `absolute` 根 / `envOverrides`。
+- **症状**：同一个 `pluginData` 分区，GUI 导出与离线 CLI 收出来的条目数**可以不等**。两处差异：①`absolute` 根的区域 GUI 会收（按区域取受限门面 + 符号链接 / junction 逃逸校验），离线 CLI 直接跳过；②声明了 `envOverrides` 且该环境变量确实被设置的区域，GUI 按环境值重定位后读取，离线 CLI 不复现该重定位、跳过。两处都**逐区域告警**（`core.backupPlan.pluginDataAbsoluteSkipped` / `core.backupPlan.pluginDataEnvOverridden`），不静默。
+- **还有一条粒度限制**：`--include-items` **只能按区域**（`pluginData:<relPath>`），不能按文件。目录内是任意二进制，单文件级取舍会让导入与回退面爆炸。
+- **为什么**：「哪些区域存在」两侧不漂移 —— 区域表来自已装插件自述的 `dsh.dataDirs`，扫描器只有一份实现（`src/core/plugin-data-declared.ts:131` 的端口版，GUI 与 CLI 共用）。但**位置解析**（绝对路径授权、环境变量归一化）住在 adapter 里、要读 `HostContext`，而 CLI 的硬约束是绝不 import DSH 门面 ⇒ 离线侧只能跳过并如实报，不能猜一个位置。
+- **判据**：`src/core/backup-plan.ts:409-422`（两条跳过 + 告警）、`:529`（区域内部再筛敏感名与保留内部路径）；`src/core/plugin-data-offline.test.ts` 三条用例钉住「`--sections pluginData` 被接受」「归档名带 root 段」「白名单收窄」；键形在解析期拒绝见 `src/cli/index.ts:415-417`。
+- **怎么绕**：需要完整收录面时用 GUI 导出（按权威 adapter 语义走）；离线包当「保守子集」用，使用前先看 warnings 里被跳过的区域清单。
