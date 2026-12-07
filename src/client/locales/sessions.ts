@@ -125,6 +125,14 @@ export const zh = {
   'library.snapshotReferenceUnreadable': '读不到恢复引用清单，已保守拒绝删除（请重试）',
   'library.retry': '重试',
   'library.emptyFiltered': '没有匹配的产物',
+  // 全空（四源都没有）：产物库自己的文案（D4）。此前借用 backupFiles.empty「暂无备份文件」，
+  // 而这一页同时装着快照 / 远端 / 市场 —— 拿一个来源的解释去说四个来源（台账 B2）。
+  'library.empty': '暂无产物',
+  'library.emptyHint': '本机快照、备份文件、远端快照与市场配置都汇总到这一页。先做一份备份，这里就有东西了。',
+  // 排序（D2）：两档切换，按钮上显示**当前**这一档
+  'library.sort.time': '时间倒序',
+  'library.sort.name': '名称',
+  'library.sort.hint': '切换排序：时间倒序 / 名称',
   'library.delete': '删除',
   'library.remoteDeleteTitle': '删除远端快照',
   'library.remoteDeleteConfirm': '确认删除远端快照 {time}？该文件将从远端仓库中删除，不可恢复。',
@@ -264,6 +272,11 @@ export const en: Record<keyof typeof zh, string> = {
   'library.snapshotReferenceUnreadable': 'The recovery reference list could not be read — deletion conservatively refused (please retry)',
   'library.retry': 'Retry',
   'library.emptyFiltered': 'No matching artifacts',
+  'library.empty': 'No artifacts yet',
+  'library.emptyHint': 'Local snapshots, backup files, remote snapshots and market configs all land on this page. Make one backup and this page fills up.',
+  'library.sort.time': 'Newest first',
+  'library.sort.name': 'Name',
+  'library.sort.hint': 'Switch sorting: newest first / name',
   'library.delete': 'Delete',
   'library.remoteDeleteTitle': 'Delete remote snapshot',
   'library.remoteDeleteConfirm': 'Delete remote snapshot {time}? The file will be removed from the remote repository and cannot be recovered.',

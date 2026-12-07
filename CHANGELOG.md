@@ -30,6 +30,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
+- 产物库现在能按名称排序：来源筛选条右侧多了一颗「时间倒序 / 名称」切换，选过一次就记住，下次打开还是这个顺序。
+  The artifact library can now sort by name: a Newest first / Name toggle sits right of the source filters, and your choice is remembered next time you open it.
+
 - 离线 CLI 的 `backup` 现在能收插件数据目录：`--sections pluginData` 会按已安装插件自己声明的 `dsh.dataDirs` 区域收集（区域表复用 GUI 同一份扫描器），`--profile` 选读哪个档案装的插件（backup 自此也接受该参数），`--include-items pluginData:<relPath>` 可按区域收窄（裸 relPath 自动补前缀），归档名带 `osHome/` / `dshHome/` 段，两个根下同名目录不会撞名；声明非法、绝对路径、被环境变量决定位置的区域一律跳过并逐条告警，绝不静默少收。
 
 - 定时备份现在支持按树状结构手动选择要备份的分区与插件数据区域：可按分组勾选分区或一键恢复默认，展开「插件数据目录 / 插件大文件」后可精确勾选某个插件的特定数据目录（如只备份 Mnemon 记忆数据而不带走其他插件配置），勾选「历史会话」后还可同时勾选被引用的附件并设置最近会话数量上限；同步移除了默认定时备份对内置记忆目录的隐式特判，所有插件数据统一由用户按需选择。
@@ -56,6 +59,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   Export reports now include structured machine-readable diagnostic codes alongside prose warnings; memory-budget checks now trigger mid-section during file reads rather than after buffering an entire section, and directory scanning, export, and restore support optional timeouts, cancellation, and resumable cursor scans.
 
 ### 🔧 变更 · Changed
+
+- 产物库空着时的说明改成了它自己的话：以前四类产物都没有时会显示「暂无备份文件」，现在写「暂无产物」并说清这一页汇总的是快照、备份文件、远端快照与市场配置。
+  The empty artifact library now speaks for itself: instead of "No backup files yet" it says there are no artifacts yet and spells out that this page gathers snapshots, backup files, remote snapshots and market configs.
 
 - 插件数据目录声明（`dsh.dataDirs`）收口为 MVP 公共协议：默认启用父子区域所有权扣除（不再把子目录重复收进父目录备份），统一 `cache` 默认跳过、其余默认备份且显式设置优先的规则，引入协议版本号（默认按版本 1 解释、未知版本明确拒绝），扫描时默认不跟随符号链接与目录 junction，恢复前拦截跨分区目标路径冲突并保持离线校验与运行时一致。
   Finalized the `dsh.dataDirs` plugin data-directory contract for public MVP use: parent-child ownership deduction is now enabled by default so child folders are no longer duplicated in parent backups, backup defaults are unified (`cache` skips by default while explicit settings always win), protocol versioning (defaulting to version 1 and rejecting unknown versions) is enforced, directory symlinks and junctions are skipped by default during scans, duplicate restore target paths are blocked before writing, and offline validation now matches runtime rules.
@@ -139,6 +145,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   Sync snapshots no longer carry plaintext tokens either: text files inside skills and other folders are redacted before they are pushed, files that cannot be rewritten safely (`.md` / `.txt`) are left out of the upload entirely when they match, and OAuth credential files and `credentials*.json` never enter a snapshot; whichever sync path runs — push, landing a merge, or the local-changes comparison — the bytes that travel match what the report says.
 
 ### 🗑️ 移除 · Removed
+
+- 产物库里不再出现「置顶」：快照行没有置顶徽章、展开后也没有「置顶：是/否」那一行 —— 这个动作早就下线了，留着痕迹只会让人以为点了有用。
+  The artifact library no longer shows "Pinned": snapshot rows carry no pinned badge and the expanded details no longer list a pinned state, because the action itself was retired long ago and the leftover traces only suggested it still did something.
 
 - 不再把 dsh-ops 的 `~/.fastctx/` 当作插件数据采集：那是它早期后台组件留下的旧目录，当前版本从不读写它，收进备份只会带上一份永不更新的旧数据。
   `~/.fastctx/` is no longer collected as dsh-ops plugin data: it is a leftover from its earlier background component, the current version never reads or writes it, and packing it only carried a copy of stale data.

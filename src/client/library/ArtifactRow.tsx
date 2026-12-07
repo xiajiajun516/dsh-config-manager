@@ -25,9 +25,8 @@ import { MoreMenu } from '../common/MoreMenu.tsx'
 import { ArtifactDetail } from './ArtifactDetail.tsx'
 import css from '../config-manager.module.css'
 
-/** 徽章 → Badge 四态（§6.2：置顶 info / 当前基线 ok / 加密 warn / 读不到 error） */
+/** 徽章 → Badge 四态（§6.2：当前基线 ok / 加密 warn / 读不到 error；置顶已随 D3 移除） */
 const BADGE_KIND: Record<ArtifactBadge, 'info' | 'ok' | 'warn' | 'error'> = {
-  'pinned': 'info',
   'current': 'ok',
   'encrypted': 'warn',
   'unreadable': 'error',

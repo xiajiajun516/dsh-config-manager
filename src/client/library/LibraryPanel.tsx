@@ -25,6 +25,7 @@ import { deviceLabelsById } from '../sync/remote-device-view.ts'
 import { isClientChannel, type SyncChannel } from '../sync/sync-view.ts'
 import { runStore, type LibraryStoreSlice } from '../run-store.ts'
 import { Badge, Button, Card, Empty } from '../common/ui.tsx'
+import { ChevronDownIcon } from '../common/Icon.tsx'
 import { snapshotOriginOf, snapshotOriginState } from '../../ui/snapshots-view.ts'
 import { SkeletonRows } from '../common/Skeleton.tsx'
 import { redact } from '../../security/redaction.ts'
@@ -232,20 +233,35 @@ export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpen
       {/* 页首标题行已移除（2026-10-04 用户要求）：标题与页签重复、手刷按钮与壳层 refreshTick 重复；
           原挂在标题行的「保留期说明」也一并移除（用户不要这条说明）。 */}
 
-      {/* 来源筛选：计数**只在对应来源加载成功后**显示 —— 加载中或失败时只显示来源名，绝不显示 0（§6.6） */}
-      <div className={css.libraryFilters}>
-        {sourceOptions.map((option) => (
-          <button
-            key={option.id ?? 'all'}
-            type="button"
-            className={css.libraryFilter}
-            data-active={lib.sourceFilter === option.id ? '' : undefined}
-            onClick={() => { setSource(option.id) }}
-          >
-            {option.label}
-            {option.count !== null && <span className={css.libraryFilterCount}>{option.count}</span>}
-          </button>
-        ))}
+      {/* 来源筛选 + 排序（2026-12-08 D2）：计数**只在对应来源加载成功后**显示 ——
+          加载中或失败时只显示来源名，绝不显示 0（§6.6）。
+          排序是**两档切换**（时间倒序 / 名称）：`library.sort` 此前只有模型与持久化、
+          界面上到不了（台账 A1），这一颗按钮就是它唯一的写入点。 */}
+      <div className={css.libraryFilterRow}>
+        <div className={css.libraryFilters}>
+          {sourceOptions.map((option) => (
+            <button
+              key={option.id ?? 'all'}
+              type="button"
+              className={css.libraryFilter}
+              data-active={lib.sourceFilter === option.id ? '' : undefined}
+              onClick={() => { setSource(option.id) }}
+            >
+              {option.label}
+              {option.count !== null && <span className={css.libraryFilterCount}>{option.count}</span>}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className={css.librarySort}
+          title={t('library.sort.hint')}
+          aria-label={t('library.sort.hint')}
+          onClick={() => { runStore.patch({ library: { sort: lib.sort === 'time' ? 'name' : 'time' } }) }}
+        >
+          {t(lib.sort === 'time' ? 'library.sort.time' : 'library.sort.name')}
+          <ChevronDownIcon size={12} className={css.selectChevron} />
+        </button>
       </div>
 
 
@@ -295,8 +311,14 @@ export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpen
           <Empty>
             {lib.query.trim() !== '' || lib.sourceFilter !== null
               ? t('library.emptyFiltered')
-              // 全空时的解释复用备份文件那条（四源里只有它是「你可以自己去产生一个」的产物）
-              : t('backupFiles.empty')}
+              // 2026-12-08（D4）：全空时用产物库自己的文案 —— 这一页同时装着快照/远端/市场，
+              // 再借用「暂无备份文件」等于拿一个来源的解释去说四个来源（台账 B2）。
+              : (
+                <>
+                  <div>{t('library.empty')}</div>
+                  <div className={css.hint}>{t('library.emptyHint')}</div>
+                </>
+              )}
           </Empty>
         </div>
       )}
