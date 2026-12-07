@@ -387,3 +387,27 @@ rg -n "unreadable" src/ui/artifact-view.ts src/client/library/ArtifactRow.tsx   
 # 文档守卫（新增本文件后必须 0 违规）
 npm run check:all
 ```
+
+---
+
+## 9 实现状态（2026-12-08）
+
+用户 2026-12-08 拍板「D1–D4 全部按默认方案」，随后追加一条：**D1 + B1 的弹窗文案不做**。
+落地结果：
+
+| 条目 | 状态 | 落点 |
+| --- | --- | --- |
+| D2 排序（A1） | **已接线** | `LibraryPanel.tsx` 筛选条右侧「时间倒序 / 名称」切换 ↔ `library.sort`（`run-store.ts:353`，持久化 `:1094`）；样式 `.libraryFilterRow` / `.librarySort`（`config-manager.module.css`）；文案 `library.sort.time` / `library.sort.name` / `library.sort.hint` |
+| D3 置顶（A2） | **已清** | `ArtifactCapability` 去掉 `pin` / `unpin`、`ArtifactBadge` 去掉 `pinned`、`ARTIFACT_*_LABEL_KEY` 去映射、`snapshotRow` 去徽章与「置顶：是/否」详情行、`ArtifactRow.tsx` 的 `BADGE_KIND` 去 `pinned` |
+| D4 空态（B2） | **已换** | `library.empty` + `library.emptyHint`（zh/en），`LibraryPanel.tsx` 不再借用 `backupFiles.empty` |
+| D1 拉取弹窗文案 | **不做**（用户决定） | 弹窗正文保持现状 |
+| B1 远端 inspect 落地提示 | **不做**（用户决定） | 副作用仍在：远端行「查看与对比」会先 `/sync/download` 落地一份 ZIP 到宿主机临时区（`LibraryActions.tsx:236-252`）。**已知限制**，未加提示 |
+
+边界与遗留（都是有意为之，别当漏项）：
+
+1. **`SnapshotMeta.pinned` 字段保留、界面不读**（`artifact-view.ts` 的 `SnapshotInput.pinned` 带注释）。`core/restore.ts` 的 `setSnapshotPinned` 与单测也保留 —— 但**无生产调用方**、**无 `/snapshots/pin` 路由**；要恢复置顶必须先补路由与客户端方法，别只接一半（注释已写进函数头）。
+2. **4 个文案键保留**：`library.badge.pinned` / `library.cap.pin` / `library.cap.unpin` / `library.detail.pinned`。原因是 `src/core/engine-locale.test.ts` 冻结既有键指纹（只许追加），删键即违规；它们是死键，**不要再引用**。
+3. **A3 的另一半仍未做**：`unreadable` 徽章依然永不产出（真事实走页面顶部 warn 条）。属 PROPOSED，未在本轮处理。
+4. **A4 死键**：`library.summary.count` 仍无使用点（底栏按设计不显示合计）。保留。
+
+验证（真实退出码）：`npm run typecheck` 通过；`npm test` 7981 pass / 0 fail；`npm run build` 通过（`TEMP` 必须指 `.tmp/buildtmp`，用系统 Temp 会因 `rolldown-plugin-dts` 建目录被拒而失败 —— 与代码无关，见 `docs/evidence/git-and-release.md`）。
