@@ -223,7 +223,14 @@ export interface SyncV2RunReportView {
  * （`assemble.ts` 文件头记着这条：`route-support → engine/port → routes/sync-v2 → route-support`）。
  */
 export interface SyncV2RunHostPort {
-  enqueue(intent: { readonly sections: readonly string[] }): Promise<readonly { readonly id: string }[]>
+  /**
+   * 排任务。`trigger` 必须显式给：缺省落 `timer`（= 自动档）会把用户手动点的那一次
+   * 当成无人值守同步，手动专属分区（sessions / workspaces / pluginData）就被剥掉了。
+   */
+  enqueue(intent: {
+    readonly sections: readonly string[]
+    readonly trigger?: 'manual' | 'timer'
+  }): Promise<readonly { readonly id: string }[]>
   runOnce(options?: { readonly maxTasks?: number }): Promise<
     { readonly kind: 'ran'; readonly report: SyncV2RunReportView } | { readonly kind: 'busy' }
   >
@@ -629,7 +636,10 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         }
 
         try {
-          const enqueued = await host.enqueue({ sections })
+          // 这个端点是**用户点出来的**（POST /run）：档位必须是 manual。
+          // 不传的话任务 payload 没有 trigger ⇒ 引擎按 `timer`（自动档）处理 ⇒ 用户勾的
+          // sessions / workspaces / pluginData 在载荷里被剥掉，而界面看不出原因。
+          const enqueued = await host.enqueue({ sections, trigger: 'manual' })
           const taskIds = enqueued.map((task) => task.id)
           if (action === 'enqueue') {
             writeJson(gatedRes, 200, available({ enqueued: taskIds, busy: false, report: null }, state))

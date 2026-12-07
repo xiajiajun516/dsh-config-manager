@@ -754,11 +754,11 @@ test('POST /run：sections 缺省 / 空 / 非字符串一律 400（绝不猜「�
 })
 
 test('POST /run：enqueue 只入队；run 再消费一轮，busy 原样带出（并发不是错误）', async () => {
-  const seen: Array<{ sections: readonly string[] }> = []
+  const seen: Array<{ sections: readonly string[]; trigger?: string }> = []
   let rounds = 0
   const run = {
-    enqueue: async (intent: { readonly sections: readonly string[] }) => {
-      seen.push({ sections: intent.sections })
+    enqueue: async (intent: { readonly sections: readonly string[]; readonly trigger?: 'manual' | 'timer' }) => {
+      seen.push({ sections: intent.sections, ...(intent.trigger === undefined ? {} : { trigger: intent.trigger }) })
       return intent.sections.map((section, index) => ({ id: `${section}-${index}` }))
     },
     runOnce: async (options?: { readonly maxTasks?: number }) => {
@@ -791,6 +791,8 @@ test('POST /run：enqueue 只入队；run 再消费一轮，busy 原样带出（
     assert.deepEqual(ran.body['data'], { enqueued: ['settings-0'], busy: true, report: null })
     assert.equal(rounds, 1)
     assert.deepEqual(seen.map((item) => [...item.sections]), [['settings', 'skills'], ['settings']])
+    // 用户点出来的那一轮必须自报 manual：payload 缺 trigger 会被引擎当自动档，手动专属分区被剥。
+    assert.deepEqual(seen.map((item) => item.trigger), ['manual', 'manual'])
   } finally {
     await harness.cleanup()
   }

@@ -39,7 +39,7 @@ function advanced(extra: Partial<SyncSelection>): SyncSelection {
     ...defaultSyncSelection(),
     schemaVersion: SYNC_SELECTION_SCHEMA_VERSION,
     mode: 'advanced',
-    sections: ['skills', 'pluginData'],
+    sections: ['skills', 'sessions', 'workspaces', 'pluginData'],
     ...extra,
   }
 }
@@ -91,7 +91,11 @@ test('档位映射：manual 之外一律自动档；没有上下文时缺省手�
   assert.equal(await withScanTrigger('auto', async () => currentScanTrigger()), 'auto')
 })
 
-/** 造一个「通过真实队列跑一轮」的引擎：runSync 里按生产顺序调扫描作用域 + 扫一次载荷。 */
+/** 造一个「通过真实队列跑一轮」的引擎：runSync 里按生产顺序调扫描作用域 + 扫一次载荷。
+ *
+ * 载荷断言只覆盖能在这个合成 host 上真扫的分区（skills / pluginData）：sessions 与 workspaces
+ * 的对象路径要真宿主目录布局才能推出来（`resolveHomeBase` 缺省会报 `home-base-unknown`），
+ * 所以它们只做**作用域层面**的断言 —— 作用域正是决定它们进不进载荷的那一处。 */
 function captureEngine(deps: { syncDir: string; syncRootDir: string; selection: () => SyncSelection; seen: SyncScanScope[] }): SyncRunnerEngine {
   return {
     async runSync(): Promise<SyncRunResult> {
@@ -131,23 +135,30 @@ test('调度器路径：timer 任务 ⇒ 扫描档位 auto，pluginData 被剥�
     const sel = advanced({ pluginDataInclude: ['pluginData:.a/data'] })
     const seen: SyncScanScope[] = []
     const engine = captureEngine({ syncDir: dirs.syncDir, syncRootDir: dirs.syncRootDir, selection: () => sel, seen })
-    await enqueueSyncTask(queue, { groupId: 'g1', providerId: 'p1', sections: ['skills', 'pluginData'], trigger: 'timer' })
+    await enqueueSyncTask(queue, { groupId: 'g1', providerId: 'p1', sections: ['skills', 'sessions', 'workspaces', 'pluginData'], trigger: 'timer' })
     const report = await runPending(queue, engine, {
       buildRequest: (task) => ({ groupId: task.groupId, runKey: task.id, trigger: 'timer', direction: 'push', baseline: null, remote: { status: 'missing' }, plan: [] } as never),
     })
-    assert.equal(report.claimed, 2, '两个分区各一条任务')
+    assert.equal(report.claimed, 4, '四个分区各一条任务')
 
     const autoFacts = seen.filter((facts) => facts.excluded.some((e) => e.section === 'pluginData'))
     assert.ok(autoFacts.length > 0, `必须有一轮读到 excluded：${JSON.stringify(seen)}`)
     for (const facts of autoFacts) {
-      assert.equal(facts.sections.includes('pluginData'), false, '自动档下 pluginData 不得进扫描面')
-      assert.deepEqual(facts.excluded.find((e) => e.section === 'pluginData'), { section: 'pluginData', reason: 'auto-tier-excluded' })
+      for (const manualOnly of ['pluginData', 'sessions', 'workspaces'] as const) {
+        assert.equal(facts.sections.includes(manualOnly), false, `自动档下 ${manualOnly} 不得进扫描面`)
+        assert.deepEqual(
+          facts.excluded.find((e) => e.section === manualOnly),
+          { section: manualOnly, reason: 'auto-tier-excluded' },
+        )
+      }
       assert.ok(facts.sections.includes('skills'), 'portable 分区照旧参与')
     }
 
-    // 载荷断言：没有任何 pluginData 对象路径（'.a/data/x' 或 '.from/backup/y'）
+    // 载荷断言：没有任何手动专属分区的对象路径
     const payloadPaths = seen.flatMap((facts) => facts.includeItems['pluginData'] ?? [])
-    assert.equal(payloadPaths.some((p) => p.includes('.a/data/x') || p.includes('.from/backup/y')), false, JSON.stringify(payloadPaths))
+    for (const manualOnly of ['.a/data/x', '.from/backup/y']) {
+      assert.equal(payloadPaths.some((p) => p.includes(manualOnly)), false, `${manualOnly} 不得进载荷：${JSON.stringify(payloadPaths)}`)
+    }
   } finally { await dirs.cleanup() }
 })
 
@@ -158,13 +169,15 @@ test('调度器路径：manual 任务 ⇒ pluginData 按白名单参与（自动
     const sel = advanced({ pluginDataInclude: ['pluginData:.a/data'] })
     const seen: SyncScanScope[] = []
     const engine = captureEngine({ syncDir: dirs.syncDir, syncRootDir: dirs.syncRootDir, selection: () => sel, seen })
-    await enqueueSyncTask(queue, { groupId: 'g2', providerId: 'p1', sections: ['pluginData'], trigger: 'manual' })
+    await enqueueSyncTask(queue, { groupId: 'g2', providerId: 'p1', sections: ['sessions', 'workspaces', 'pluginData'], trigger: 'manual' })
     await runPending(queue, engine, {
       buildRequest: (task) => ({ groupId: task.groupId, runKey: task.id, trigger: 'manual', direction: 'push', baseline: null, remote: { status: 'missing' }, plan: [] } as never),
     })
     const last = seen[seen.length - 1]!
-    assert.equal(last.sections.includes('pluginData'), true, '手动档必须带 pluginData')
-    assert.equal(last.excluded.some((e) => e.section === 'pluginData' && e.reason === 'auto-tier-excluded'), false)
+    for (const manualOnly of ['pluginData', 'sessions', 'workspaces'] as const) {
+      assert.equal(last.sections.includes(manualOnly), true, `手动档必须带 ${manualOnly}`)
+      assert.equal(last.excluded.some((e) => e.section === manualOnly && e.reason === 'auto-tier-excluded'), false)
+    }
     const paths = last.includeItems['pluginData'] ?? []
     assert.equal(paths.some((p) => p.includes('.a/data/x')), true, JSON.stringify(paths))
     assert.equal(paths.some((p) => p.includes('.from/backup/y')), false, '白名单外的区域不带')
