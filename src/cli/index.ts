@@ -1378,7 +1378,7 @@ async function runBackup(
 
   // --dry-run 保持零锁零写：直接只读收集并打印计划（不创建导出目录、不取 GLOBAL 锁）。
   if (options.dryRun) {
-    const collection = await collectBackupEntries(homeDir, only);
+    const collection = await collectBackupEntries(homeDir, only, { profile: options.profile });
     if (collection.entries.length === 0) {
       io.error(`没有可打包的内容 / nothing to back up（${homeDir} 下未找到可离线收集的分区）`);
       return 1;
@@ -1397,6 +1397,7 @@ async function runBackup(
     locksDir,
     controlRoots,
     only,
+    profile: options.profile,
     out: options.out,
     exporterVersion: CLI_EXPORTER_VERSION,
     io,

@@ -140,7 +140,7 @@
 - **插件数据分区收录面**：只有内置来源表 + 已安装插件自述的 `dsh.dataDirs`（包内声明绝不构成写入授权）；`cache` 与 `excludeRel` 命中永不收录；区域被环境变量覆盖即报码跳过。
 - **`extras` 只收未被其它分区认领的 home 顶层条目（排除法）、链接不跟随、载体在 `meta/extras/`**：判据 → `docs/evidence/coverage-audit.md`。
 - **两个分区的根是系统主目录（`HostContext.osHomeDir`/`homeFs`），不是 `$DSH_HOME`**：I/O 一律 `fsForSection()`；缺 `homeFs` 显式报码，绝不退回 `ctx.fs`。
-- **离线 CLI 不收集 `pluginData`/`pluginAssets`**（显式 `--sections` 提示改用 GUI）；归属键只有 npm 包名，`pluginFiles` 无包名即不猜，注册表有而清单无不可勾。
+- **离线 CLI 收 `pluginData`**（`--sections pluginData`，区域来自已装插件自述声明，归档名带 `root/` 段；`pluginAssets` 仍只走 GUI）；`pluginFiles` 无包名即不猜。
 - **client bundle 是 cjs + `window.__ModuleLoader__.load`**：CSS Modules 只认 `.module.css`；`style` 只允许极小修补；宿主模块表里的包只能帧内惰取 + try/catch + 回落（`common/host-primitives.ts`）。
 - **打包/安装四条**：`file:` spec 打包前 `stat` 判形态；同步快照 JSON 读写同口径（512 MiB）；`runStore.patch()` 后必须 `patchSyncPasswords()`；git 源安装需 `scripts.prepare` + pnpm 11 `allowBuilds`。
 - **`pnpmWorkspace` 与 `plugins.patchFiles` 必须同进同出**；`bundles` 里无依赖的层只声明、不装 npm。

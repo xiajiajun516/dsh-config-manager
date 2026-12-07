@@ -39,6 +39,8 @@ export interface GuardedBackupInput {
   locksDir: string;
   controlRoots: readonly string[];
   only: readonly SectionId[];
+  /** profile 名：pluginData 区域表取本 profile 安装的插件声明 */
+  profile?: string;
   out?: string;
   exporterVersion: string;
   io: BackupCliIo;
@@ -111,7 +113,7 @@ export async function executeGuardedOfflineBackup(input: GuardedBackupInput): Pr
       const running = await readRunningInstances(controlRoots);
       if (running.length > 0) return { kind: 'dsh-running' as const, running };
 
-      const collection = await collectBackupEntries(homeDir, only);
+      const collection = await collectBackupEntries(homeDir, only, { profile: input.profile });
       if (collection.entries.length === 0) return { kind: 'empty' as const };
 
       const outPath = await resolveBackupOutPath(exportsDir, out, io);

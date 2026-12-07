@@ -14,11 +14,11 @@
  *    就影响内置来源或整次导出；
  *  - 本函数**不缓存**（缓存策略由调用方决定：pluginData 有实例级 TTL 缓存，plugins 有模块级缓存）。
  */
-import { MAX_TOTAL_DECLARED_AREAS, parseDeclaredAreas } from '../core/plugin-data-registry.ts';
+import { MAX_TOTAL_DECLARED_AREAS, parseDeclaredAreas } from './plugin-data-registry.ts';
 import type {
   PluginDataDeclaredWarning, PluginDataDroppedArea, PluginDataSource,
-} from '../core/plugin-data-registry.ts';
-import type { HostContext } from '../core/types.ts';
+} from './plugin-data-registry.ts';
+import type { HostContext } from './types.ts';
 
 /** 单次扫描最多读取多少个已安装插件的 manifest（防御性上限：profile 依赖数量异常时不无限读） */
 export const MAX_DECLARED_PACKAGES = 300;

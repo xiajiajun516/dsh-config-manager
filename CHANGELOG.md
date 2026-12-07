@@ -30,10 +30,14 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
+- 离线 CLI 的 `backup` 现在能收插件数据目录：`--sections pluginData` 会按已安装插件自己声明的 `dsh.dataDirs` 区域收集（区域表复用 GUI 同一份扫描器，`--profile` 决定读哪个档案的插件），归档名带 `osHome/` / `dshHome/` 段，两个根下同名目录不会撞名；声明非法、绝对路径、被环境变量决定位置的区域一律跳过并逐条告警，绝不静默少收。
+
+- 定时备份现在支持按树状结构手动选择要备份的分区与插件数据区域：可按分组勾选分区或一键恢复默认，展开「插件数据目录 / 插件大文件」后可精确勾选某个插件的特定数据目录（如只备份 Mnemon 记忆数据而不带走其他插件配置），勾选「历史会话」后还可同时勾选被引用的附件并设置最近会话数量上限；同步移除了默认定时备份对内置记忆目录的隐式特判，所有插件数据统一由用户按需选择。
+  Scheduled backups now let you pick sections and individual plugin data areas in a tree picker: select by group or reset to defaults, expand Plugin data dirs / Plugin large files to pick specific areas (such as Mnemon memory data without pulling in other plugins' configs), and when including Sessions you can also opt in to referenced attachments and cap recent sessions. Removed the implicit default-backup special case for built-in memory areas so all plugin data follows explicit user selection.
 - 插件作者现在可以给自己的每个数据目录起名、编号、只挑几个子目录备份、标成「必须有」，导出报告还会提示「这次的声明和上次不一样」（改了目录名也还是同一份数据）。
   Plugin authors can now name each data directory, give it a stable id, back up only chosen subfolders, mark one as required, and the export report will say when a declaration changed since last time (a renamed folder is still the same data).
-- 插件的数据目录声明现在能表达真实的目录结构了：可以声明父目录下的子目录（子目录会从父目录的备份里自动扣掉，同一份文件只归属一个区域）、按插件自己配置文件里的路径找实际位置、用 `**` 一次排除整棵子树；主目录之外的数据目录（另一块盘、外置盘）也能声明，但要显式打开开关，指到系统目录一律不动。
-  A plugin's data-directory declaration can now describe its real layout: child directories under a parent (carved out of the parent's backup, each file belonging to exactly one area), a position read from the plugin's own config file, and `**` to exclude a whole subtree; data outside your home directory (another drive, an external disk) can be declared too, but only with an explicit opt-in, and system directories are never touched.
+- 插件的数据目录声明现在采用嵌套子目录写法，父目录只管自己留下的文件（可用白名单跳过大量缓存），子目录按各自策略独立备份且在扫描时直接跳过已划出的子树、不再重复遍历；支持按插件配置文件或环境变量把子目录搬到父目录之外或另一块盘，系统目录、符号链接根与跨机路径不匹配一律拒绝。
+  Plugin data-directory declarations now use nested child entries: a parent only filters its own files (so an include whitelist skips caches by default), children apply independent backup policies and are pruned during parent scans to avoid duplicate traversal, and a child relocated outside its parent or onto another drive via config/env works independently while system directories, symlink roots, and cross-machine path mismatches remain refused.
 - 同步页底部多了一个默认收起的「Sync 2.0（实验）」区块：展开能看到任务进度、整体概览与设备状态，读不出的那一块会自己说明原因，不会显示成 0 或空表；排队中的同步任务可以直接在卡片上取消或暂停，点一下先确认再发。
   The sync page gains a collapsed "Sync 2.0 (experimental)" section: expand it to see task progress, an overview and device status; whatever it cannot read says so on its own card instead of showing a zero or an empty table. Queued sync tasks can be cancelled or paused right on the card, after one confirmation.
 - Sync 2.0 的单个同步对象上限是 64 MiB：超出的文件不会被硬塞进内存，而是立刻报错并写明超了多少——一个超大附件不会再把整个后台拖到内存耗尽。
@@ -53,6 +57,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
+- 插件数据目录声明（`dsh.dataDirs`）收口为 MVP 公共协议：默认启用父子区域所有权扣除（不再把子目录重复收进父目录备份），统一 `cache` 默认跳过、其余默认备份且显式设置优先的规则，引入协议版本号（默认按版本 1 解释、未知版本明确拒绝），扫描时默认不跟随符号链接与目录 junction，恢复前拦截跨分区目标路径冲突并保持离线校验与运行时一致。
+  Finalized the `dsh.dataDirs` plugin data-directory contract for public MVP use: parent-child ownership deduction is now enabled by default so child folders are no longer duplicated in parent backups, backup defaults are unified (`cache` skips by default while explicit settings always win), protocol versioning (defaulting to version 1 and rejecting unknown versions) is enforced, directory symlinks and junctions are skipped by default during scans, duplicate restore target paths are blocked before writing, and offline validation now matches runtime rules.
 - 「第三方插件数据」在导出选择里改成说人话：分区与目录都不再用「数据目录 / 大文件」这类泛称，内置插件与第三方声明都能有自己的名字（没起名的就显示路径，悬停补全路径与来源档案）；多条声明区域重叠时同一份文件只进包一次，不再可能产出一份自己都读不了的包。
   Plugin data is stated plainly now: no more "data dir / large files" placeholders at the section or entry level — built-in plugins and third-party declarations can each have a real name (unnamed ones show their path, with path and origin profile on hover); when declared areas overlap, each file is packed only once, so a bundle can no longer be one this tool refuses to read.
 - 「第三方插件数据」认得更多真实位置了：插件的自述声明现在可以指向 DSH 自己的配置目录（`$DSH_HOME`）之内，DSH 的 `storages/` 与 ds-bot 的工作区会自动落到正确的分区，`$DSH_HOME/plugin-data/<包名>/` 也先留好了位置（DSH 目前还不往那里写）；同一个目录不会再被两个来源各收一份，`extras` 会给这些已被认领的顶层目录让位。跨版本提示：旧版本导入含这些新路径的备份包时，那部分插件数据不会恢复（见「已知限制」）。
@@ -80,6 +86,10 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- **导出内容选择器不再并发自撞报错，也不再误报「本次导入已拒绝」**：打开「选择要导出的内容」或展开分区读取清单时，只读预览不再与另一个预览或正在进行的导出互相拒绝（仍与导入/恢复写盘严格互斥）；当操作真正因互斥被拒绝时，提示语现在准确说明持锁方与被拒绝方。
+  **The export content picker no longer collides with itself or misreports "this import was refused"**: read-only previews when opening the content picker or expanding sections no longer refuse one another or an active export (while remaining strictly mutually exclusive with import and restore writes), and busy messages now accurately name both the active operation and the refused one.
+- **自动同步推送传输失败不再误造恢复事故**：自动同步或代理推送遇到网络抖动、超时、鉴权或本机 git 身份缺失等纯外部失败时，不再生成必须人工结案的恢复事项，也不会在下次启动后把全部配置写入锁成保护模式；同时当存在待处理恢复事项但写入实际未被暂停时，顶部横幅不再误报「配置修改已被保护」。（issue #169）
+  **Transient sync push failures no longer create blocking recovery incidents**: when automatic or agent-triggered sync push hits a network drop, timeout, auth error, or missing local git identity, it no longer leaves an active incident that requires manual dismissal or escalates to write-blocking SAFE MODE on the next restart; the top recovery banner also stops claiming configuration writes are paused when writes are not actually blocked.
 - 大于 500 MiB 的备份包不再被自检误判成「已损坏」：备份自检按备份包自己的体积上限（整包 2 GiB）来校验，而不是拿给外部来源准备的更严限额；截断包仍报损坏、缺文件仍报缺失，市场包与外部来源照旧守严格限额。
   Backups above 500 MiB are no longer reported as corrupt by the self-check: it now applies the bundle's own size ceilings (2 GiB per bundle) instead of the stricter ones meant for external sources, while a truncated archive still reports corruption and a missing file still reports missing.
 - 加密同步通道下，远端已有某个分区、本轮却拿不到它的明文副本时（加密、清单不可见），推送不再「成功」得静默：现在整轮拒绝、点名分区并给出两条出路，不会再上传一份少了它的快照把远端那份抹掉。
@@ -140,6 +150,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > **Theme**: Bigger backups, sync that never pushes back, and every step stated plainly: the whole-package limit rises from 256 MiB to 2 GiB and large imports stream to disk (a 2 GiB session log now peaks near 0.6 GiB instead of 8.5 GiB), with 15-minute waits on both sides; sync carries the attachments your conversations actually used, keeps the remote copy of sections it cannot read or that never landed instead of deleting them, and puts an "unlanded" entry with a one-click retry on the channel card; new read-only `dcm audit` and `dcm audit --compare` reconcile what a migration would take; standing explanation text is gone, sync controls are grouped by type, and import conflicts are decided by section and group.
 
 ### 🆕 新增 · Added
+
+- The offline CLI `backup` can now collect plugin data directories: `--sections pluginData` gathers the areas declared by installed plugins' own `dsh.dataDirs` (same scanner as the GUI, `--profile` picks which profile's plugins), archived under an `osHome/` or `dshHome/` segment so identical paths in the two roots never collide; invalid, absolute, and env-located areas are skipped with one warning each instead of silently dropping content.
 
 - 导出会话日志时按 4 MiB 明文块重打包（首帧逐字节原样、其余重编码），同样的历史对话占的 ZIP 体积大约减半；压不动或形状不可判的日志原样保留并附一条告警，降级的还会逐条说明原因并点名到具体文件。
   Session logs are now repacked in 4 MiB plaintext blocks on export (header frame kept byte-identical, the rest re-encoded); the same history takes roughly half the ZIP size, and logs that cannot be shrunk or are not safely repackable are kept as-is with a warning — each degraded log is now named with its reason.
