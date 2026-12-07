@@ -28,6 +28,7 @@ import type { SyncSelection } from '../../sync-selection.ts'
 import { channelOf, readSyncConfig } from '../../sync-config.ts'
 import type { SyncTransportType } from '../../sync-config.ts'
 import { readBackupSchedule } from '../../backup-schedule-config.ts'
+import { currentScanTrigger } from './run-trigger.ts'
 
 /** 与 `section-scan.ts` 的 `ScanScope` 同形（那边只声明接口，不 import 本模块，避免成环）。 */
 export interface SyncScanScope {
@@ -69,7 +70,8 @@ export async function readScanScope(options: ScanScopeOptions): Promise<SyncScan
   const channel: SyncTransportType = cfg === null ? 'git' : channelOf(cfg)
   let sel = options.selection(channel) ?? defaultSyncSelection()
   const selected = effectiveSections(sel)
-  const onlyAuto = options.trigger === 'auto'
+  // 档位来源：显式传入优先（测试/预览），否则读当前任务的环境档位（`runPending` 按队列任务设的）。
+  const onlyAuto = (options.trigger ?? currentScanTrigger()) === 'auto'
   const excluded: { section: SectionId; reason: ScanExcludeReason }[] = []
   const participates = (id: SectionId): boolean => {
     const meta = SECTION_REGISTRY[id]
