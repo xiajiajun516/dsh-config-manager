@@ -30,7 +30,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
-- 离线 CLI 的 `backup` 现在能收插件数据目录：`--sections pluginData` 会按已安装插件自己声明的 `dsh.dataDirs` 区域收集（区域表复用 GUI 同一份扫描器，`--profile` 决定读哪个档案的插件），归档名带 `osHome/` / `dshHome/` 段，两个根下同名目录不会撞名；声明非法、绝对路径、被环境变量决定位置的区域一律跳过并逐条告警，绝不静默少收。
+- 离线 CLI 的 `backup` 现在能收插件数据目录：`--sections pluginData` 会按已安装插件自己声明的 `dsh.dataDirs` 区域收集（区域表复用 GUI 同一份扫描器），`--profile` 选读哪个档案装的插件（backup 自此也接受该参数），`--include-items pluginData:<relPath>` 可按区域收窄（裸 relPath 自动补前缀），归档名带 `osHome/` / `dshHome/` 段，两个根下同名目录不会撞名；声明非法、绝对路径、被环境变量决定位置的区域一律跳过并逐条告警，绝不静默少收。
 
 - 定时备份现在支持按树状结构手动选择要备份的分区与插件数据区域：可按分组勾选分区或一键恢复默认，展开「插件数据目录 / 插件大文件」后可精确勾选某个插件的特定数据目录（如只备份 Mnemon 记忆数据而不带走其他插件配置），勾选「历史会话」后还可同时勾选被引用的附件并设置最近会话数量上限；同步移除了默认定时备份对内置记忆目录的隐式特判，所有插件数据统一由用户按需选择。
   Scheduled backups now let you pick sections and individual plugin data areas in a tree picker: select by group or reset to defaults, expand Plugin data dirs / Plugin large files to pick specific areas (such as Mnemon memory data without pulling in other plugins' configs), and when including Sessions you can also opt in to referenced attachments and cap recent sessions. Removed the implicit default-backup special case for built-in memory areas so all plugin data follows explicit user selection.
@@ -151,7 +151,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
-- The offline CLI `backup` can now collect plugin data directories: `--sections pluginData` gathers the areas declared by installed plugins' own `dsh.dataDirs` (same scanner as the GUI, `--profile` picks which profile's plugins), archived under an `osHome/` or `dshHome/` segment so identical paths in the two roots never collide; invalid, absolute, and env-located areas are skipped with one warning each instead of silently dropping content.
+- The offline CLI `backup` can now collect plugin data directories: `--sections pluginData` gathers the areas declared by installed plugins' own `dsh.dataDirs` (same scanner as the GUI), `--profile` picks which profile's plugins (backup accepts that flag from now on) and `--include-items pluginData:<relPath>` narrows to chosen areas (a bare relPath gets the prefix added), archived under an `osHome/` or `dshHome/` segment so identical paths in the two roots never collide; invalid, absolute, and env-located areas are skipped with one warning each instead of silently dropping content.
 
 - 导出会话日志时按 4 MiB 明文块重打包（首帧逐字节原样、其余重编码），同样的历史对话占的 ZIP 体积大约减半；压不动或形状不可判的日志原样保留并附一条告警，降级的还会逐条说明原因并点名到具体文件。
   Session logs are now repacked in 4 MiB plaintext blocks on export (header frame kept byte-identical, the rest re-encoded); the same history takes roughly half the ZIP size, and logs that cannot be shrunk or are not safely repackable are kept as-is with a warning — each degraded log is now named with its reason.

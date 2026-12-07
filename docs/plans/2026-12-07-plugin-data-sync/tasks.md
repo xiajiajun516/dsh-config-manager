@@ -5,7 +5,7 @@
 - [x] T2 定语义（用户 2026-12-07 选定：归档带 root 段；照 adapter 跳过被 env 覆盖的区域）：归档路径是否带 root 段、环境变量覆盖判定（plan §6）——**需要裁定后才能写**。
 - [x] T3 `backup-plan.ts`：`SectionCollectSpec` 加动态目录来源；`pluginData` 移入 `OPT_IN_BACKUP_SECTIONS`、
       移出 `OFFLINE_EXCLUDED_SECTIONS`；逐区域递归走 `listRecursiveFollowingLinks`，敏感名/保留命名空间沿用现有判据。
-- [x] T4 CLI（`--sections pluginData` 与 `--profile` 已通；`--include-items` 尚未接命令行，引擎侧 `CollectBackupOptions.includeItems` 已就绪）：`--sections pluginData` 与 `--include-items pluginData:<relPath>`；缺省收全部声明区域；
+- [x] T4 CLI：`--sections pluginData`、`--profile`（backup 自此接受）、`--include-items pluginData:<relPath>`（裸 relPath 自动补前缀；非 pluginData 键形解析期拒绝）：`--sections pluginData` 与 `--include-items pluginData:<relPath>`；缺省收全部声明区域；
       坏声明按 `adapter.pluginDataDropReason.*` 如实报，不静默。
 - [x] T5 测试（`src/core/plugin-data-offline.test.ts` 3 例）：离线收集（fixture home + 伪造 profile/package.json + dataDirs）、白名单收窄、坏声明告警、
       `validateBackupSections` 接受 `pluginData`。

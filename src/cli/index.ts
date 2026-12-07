@@ -97,6 +97,8 @@ export interface CliOptions {
   compare?: readonly [string, string];
   /** --sections <a,b,c>：backup 要打包的离线分区白名单（缺省取默认分区） */
   sections?: string;
+  /** --include-items <k,k>：区域级白名单（键形 `pluginData:<relPath>`；缺省 = 全部声明区域） */
+  includeItems?: string;
   /** --out <path>：backup / import 输出 ZIP 路径（缺省写入导出目录，自动去重不覆盖） */
   out?: string;
   /** --from <source>：import 的外部来源 id（30 个之一） */
@@ -123,7 +125,8 @@ export interface CliOptions {
 
 export type ParseResult = { ok: true; options: CliOptions } | { ok: false; error: string };
 
-const VALUE_FLAGS = new Map<string, 'dataDir' | 'dataRoot' | 'id' | 'profile' | 'settings' | 'sections' | 'out'>([
+const VALUE_FLAGS = new Map<string, 'dataDir' | 'dataRoot' | 'id' | 'profile' | 'settings' | 'sections' | 'includeItems' | 'out'>([
+  ['--include-items', 'includeItems'],
   ['--data-dir', 'dataDir'],
   ['--data-root', 'dataRoot'],
   ['--id', 'id'],
@@ -137,10 +140,10 @@ const VALUE_FLAGS = new Map<string, 'dataDir' | 'dataRoot' | 'id' | 'profile' | 
 const VERIFY_ONLY_FLAGS = new Set(['--json']);
 
 /** 仅 backup 子命令允许的参数 */
-const BACKUP_ONLY_FLAGS = new Set(['--sections', '--out']);
+const BACKUP_ONLY_FLAGS = new Set(['--sections', '--include-items', '--out']);
 
 /** backup 明确不支持的 restore 系参数（--dry-run 对 backup 有效，故不在此表） */
-const BACKUP_REJECTED_FLAGS = new Set(['--id', '--profile', '--settings']);
+const BACKUP_REJECTED_FLAGS = new Set(['--id', '--settings']);
 
 /**
  * 每个参数**真正被哪些子命令使用**（白名单，而不是「想起来才拒绝某一条」）。
@@ -155,7 +158,7 @@ const FLAG_ALLOWED_COMMANDS = new Map<string, ReadonlySet<CliCommand>>([
   // --dry-run：restore（只打印计划）/ reinstall（只打印重装步骤）/ backup（只打印打包清单）。
   ['--dry-run', new Set<CliCommand>(['restore', 'reinstall', 'backup'])],
   // --profile：restore 要恢复的档案；web 用它决定救急台操作哪个档案；audit / doctor 用它定位要检查的档案。
-  ['--profile', new Set<CliCommand>(['restore', 'web', 'audit', 'doctor'])],
+  ['--profile', new Set<CliCommand>(['backup', 'restore', 'web', 'audit', 'doctor'])],
   // --settings：只有 restore 的「覆盖 settings 文件路径」用得到。
   ['--settings', new Set<CliCommand>(['restore'])],
   // audit：--compare/--deep/--absolute 只属于它；--out/--home/--profile 与 backup、web、restore 共用。
@@ -409,6 +412,10 @@ export function parseCli(argv: readonly string[]): ParseResult {  const command 
     }
     const v = takeValue(flag, i, inline);
     if (!v.ok) return v;
+    if (key === 'includeItems') {
+      const bad = v.value.split(',').map((x) => x.trim()).filter((x) => x !== '').find((x) => x.includes(':') && !x.startsWith('pluginData:'));
+      if (bad !== undefined) return { ok: false, error: `--include-items 只接受 pluginData:<relPath> 键形 / only pluginData:<relPath> keys are accepted: ${bad}` };
+    }
     if (key === 'sections') {
       // 分区名提前校验：未知/离线不可用的分区一律在这里拒绝（不留到收集阶段才报）
       const parsed = parseSectionsArg(v.value);
@@ -1358,6 +1365,13 @@ function resolveBackupLocksDir(
   return path.join(resolveDshHome(env), 'dsh-config-manager', 'locks');
 }
 
+/** 解析 `--include-items`：逗号分隔的 `pluginData:<relPath>` 键；空 = 未指定（收全部声明区域）。 */
+function parseIncludeItems(raw: string | undefined): readonly string[] | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  const items = raw.split(',').map((x) => x.trim()).filter((x) => x !== '')
+    .map((x) => (x.startsWith('pluginData:') ? x : 'pluginData:' + x));
+  return items.length > 0 ? items : undefined;
+}
 async function runBackup(
   options: CliOptions,
   io: CliIo,
@@ -1378,7 +1392,7 @@ async function runBackup(
 
   // --dry-run 保持零锁零写：直接只读收集并打印计划（不创建导出目录、不取 GLOBAL 锁）。
   if (options.dryRun) {
-    const collection = await collectBackupEntries(homeDir, only, { profile: options.profile });
+    const collection = await collectBackupEntries(homeDir, only, { profile: options.profile, includeItems: parseIncludeItems(options.includeItems) });
     if (collection.entries.length === 0) {
       io.error(`没有可打包的内容 / nothing to back up（${homeDir} 下未找到可离线收集的分区）`);
       return 1;
@@ -1398,6 +1412,7 @@ async function runBackup(
     controlRoots,
     only,
     profile: options.profile,
+    includeItems: parseIncludeItems(options.includeItems),
     out: options.out,
     exporterVersion: CLI_EXPORTER_VERSION,
     io,
