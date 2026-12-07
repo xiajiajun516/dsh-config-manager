@@ -12,10 +12,72 @@
  * 同步组落地后再补。
  */
 import type { ConfigAdapter } from '../../../core/types.ts'
-import type { HostContext } from '../../../core/types.ts'
+import type { ExportOptions, HostContext } from '../../../core/types.ts'
 import type { SectionId } from '../../../schema/types.ts'
+import { SYNC_V2_MAX_OBJECT_BYTES } from '../contracts.ts'
 import { createLocalScanner } from './scan.ts'
 import type { LocalScanResult, LocalScanSectionSurface } from './scan.ts'
+
+/**
+ * pluginData 单个分区的字节硬上限（= 一次同步包里插件数据这一块的上限）。
+ *
+ * **取值同源**：直接取 `SYNC_V2_MAX_OBJECT_BYTES`（64 MiB），不另写一个字面量 ——
+ * 两个上限必须一起变，写死两份就是下一次「改了一处、另一处还在旧档」的隐患。
+ *
+ * 为什么必须在这里再判一次（v2 已有 `SYNC_V2_MAX_OBJECT_BYTES` 的对象级闸门）：
+ * 对象级闸门只能拒绝「单个文件太大」，一个分区由 N 个小文件凑到 300 MiB 时它一声不响；
+ * 而 v2 没有流式入口 —— 整块进内存是结构性的（见 `contracts.ts` 的 64 MiB 论证），
+ * 分区整体超限同样能把 DSH 宿主拖进 OOM。
+ *
+ * 超限**报码** `plugin-data-too-large`：绝不静默截断、绝不整块跳过（跳过等于远端那份被少带，
+ * 而报告还写着成功）。
+ */
+export const PLUGIN_DATA_SYNC_MAX_BYTES = SYNC_V2_MAX_OBJECT_BYTES
+
+/** 超限错误码（与 `SYNC_V2_MAX_OBJECT_BYTES` 的 `object-too-large` 并列，绝不混用）。 */
+export const PLUGIN_DATA_TOO_LARGE_CODE = 'plugin-data-too-large' as const
+
+/** pluginData 分区超过 {@link PLUGIN_DATA_SYNC_MAX_BYTES}（**不带截断的半截载荷**）。 */
+export class PluginDataSectionTooLargeError extends Error {
+  readonly code = PLUGIN_DATA_TOO_LARGE_CODE
+  readonly section: SectionId
+  readonly bytes: number
+  readonly limit: number
+  constructor(section: SectionId, bytes: number, limit: number) {
+    super(`sync-v2-scan: ${section} is ${bytes} bytes, over the ${limit}-byte section limit; nothing was shipped`)
+    this.name = 'PluginDataSectionTooLargeError'
+    this.section = section
+    this.bytes = bytes
+    this.limit = limit
+  }
+}
+
+/** 分区级字节闸门：只对 pluginData 生效，其余分区零行为变化。 */
+function assertSectionBytes(
+  section: SectionId,
+  files: ReadonlyMap<string, Uint8Array>,
+  limit: number,
+): void {
+  if (section !== 'pluginData') return
+  let total = 0
+  for (const bytes of files.values()) total += bytes.byteLength
+  if (total > limit) throw new PluginDataSectionTooLargeError(section, total, limit)
+}
+
+/**
+ * 适配器导出参数。
+ *
+ * `slice === undefined` 时必须**逐字**返回 `{ includeSecrets: false }` —— 这是「用户没勾插件数据
+ * 时，载荷与改造前逐字节一致」的实现口径：多带一个 `includeItems: {}` 也会让基类走另一条分支。
+ */
+function exportOptionsFor(
+  section: SectionId,
+  includeItems: Partial<Record<SectionId, string[]>> | undefined,
+): ExportOptions {
+  const slice = includeItems?.[section]
+  if (slice === undefined) return { includeSecrets: false }
+  return { includeSecrets: false, includeItems: { [section]: [...slice] } }
+}
 
 export interface SectionScanHost {
   /** 原样透传给 `adapter.export`；适配器只用到它自己的那几个字段。 */
@@ -27,6 +89,13 @@ export interface SectionScanHost {
 
 export interface SectionScanOptions extends SectionScanHost {
   readonly adapters: readonly ConfigAdapter<unknown>[]
+  /**
+   * 分区级白名单（当前只有 pluginData 会用到：`pluginData:<relPath>` 区域清单）。
+   * 缺省 = 不传 `includeItems`（= 改造前的收集面逐字节不变）。
+   */
+  readonly includeItems?: Partial<Record<SectionId, string[]>>
+  /** pluginData 分区字节上限；缺省 {@link PLUGIN_DATA_SYNC_MAX_BYTES}（测试用来压低阈值）。 */
+  readonly pluginDataMaxBytes?: number
 }
 
 interface SectionFiles {
@@ -37,14 +106,17 @@ interface SectionFiles {
 async function collectSectionFiles(
   adapters: readonly ConfigAdapter<unknown>[],
   host: HostContext,
+  includeItems: Partial<Record<SectionId, string[]>> | undefined,
+  pluginDataMaxBytes: number,
 ): Promise<Map<SectionId, SectionFiles>> {
   const out = new Map<SectionId, SectionFiles>()
   for (const adapter of adapters) {
-    const section = await adapter.export(host, { includeSecrets: false })
+    const section = await adapter.export(host, exportOptionsFor(adapter.id, includeItems))
     const entries = section.files ?? []
     if (entries.length === 0) continue
     const files = new Map<string, Uint8Array>()
     for (const entry of entries) files.set(entry.relativePath, entry.data)
+    assertSectionBytes(adapter.id, files, pluginDataMaxBytes)
     out.set(adapter.id, { files })
   }
   return out
@@ -53,6 +125,10 @@ async function collectSectionFiles(
 export interface SectionSurfaceOptions {
   readonly adapters: readonly ConfigAdapter<unknown>[]
   readonly host: HostContext
+  /** 同 {@link SectionScanOptions.includeItems}。 */
+  readonly includeItems?: Partial<Record<SectionId, string[]>>
+  /** 同 {@link SectionScanOptions.pluginDataMaxBytes}。 */
+  readonly pluginDataMaxBytes?: number
 }
 
 /**
@@ -68,12 +144,14 @@ export function makeSectionSurfaceOf(
 ): (section: SectionId) => LocalScanSectionSurface | undefined {
   const adapterById = new Map<SectionId, ConfigAdapter<unknown>>()
   for (const adapter of options.adapters) adapterById.set(adapter.id, adapter)
+  const pluginDataMaxBytes = options.pluginDataMaxBytes ?? PLUGIN_DATA_SYNC_MAX_BYTES
   const cache = new Map<SectionId, { surface: LocalScanSectionSurface; files: Promise<Map<string, Uint8Array>> }>()
 
   const filesOf = (adapter: ConfigAdapter<unknown>): Promise<Map<string, Uint8Array>> => {
-    return adapter.export(options.host, { includeSecrets: false }).then((section) => {
+    return adapter.export(options.host, exportOptionsFor(adapter.id, options.includeItems)).then((section) => {
       const files = new Map<string, Uint8Array>()
       for (const entry of section.files ?? []) files.set(entry.relativePath, entry.data)
+      assertSectionBytes(adapter.id, files, pluginDataMaxBytes)
       return files
     })
   }
@@ -114,7 +192,12 @@ export function makeSectionScanLocal(
   const deviceId = options.deviceId ?? 'local-device'
 
   return async (_groupId: string | null): Promise<LocalScanResult> => {
-    const collected = await collectSectionFiles(options.adapters, options.host)
+    const collected = await collectSectionFiles(
+      options.adapters,
+      options.host,
+      options.includeItems,
+      options.pluginDataMaxBytes ?? PLUGIN_DATA_SYNC_MAX_BYTES,
+    )
     const sections = [...collected.keys()]
     const surfaces = new Map<SectionId, LocalScanSectionSurface>()
     for (const [section, sectionFiles] of collected) {
