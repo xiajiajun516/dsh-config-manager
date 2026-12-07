@@ -32,6 +32,15 @@ export function declaredProfileName(profile: string | undefined): string {
   return profile !== undefined && profile !== '' ? profile : 'web';
 }
 
+/**
+ * 读 profile 相对路径的最小端口：GUI 传 `ctx.fs.readFile`，离线 CLI 传 `node:fs/promises`。
+ *
+ * 为什么抽出这一层：CLI 的硬约束是**绝不 import DSH 门面**，但「哪些插件声明了哪些数据目录」
+ * 这件事只能有一份实现（同一事实一处实现）。把读取收窄成一个函数，两边共用同一套扫描逻辑，
+ * 就不用为了离线再抄一份区域表（抄一份必然与注册表漂移）。
+ */
+export type DeclaredReadPort = (relPath: string) => Promise<Uint8Array>
+
 /** 扫描本机已安装插件自述的数据目录声明（零副作用；读不到的一律跳过）。 */
 /**
  * 读本 profile 的 `dependencies` 键（C 的包白名单）。
@@ -43,15 +52,34 @@ export async function readProfileDependencies(
   ctx: HostContext,
   maxPackages: number = MAX_DECLARED_PACKAGES,
 ): Promise<string[]> {
-  const base = 'profiles/' + declaredProfileName(ctx.profile);
+  return (await readProfileDependenciesVia((rel) => ctx.fs.readFile(rel), ctx.profile, maxPackages)).deps
+}
+
+/** 读本 profile 的 `dependencies` 键并返回是否超限截断（AUD-15：绝不静默截断）。 */
+export async function readProfileDependenciesDetailed(
+  ctx: HostContext,
+  maxPackages: number = MAX_DECLARED_PACKAGES,
+): Promise<{ readonly deps: string[]; readonly truncated: number }> {
+  return readProfileDependenciesVia((rel) => ctx.fs.readFile(rel), ctx.profile, maxPackages)
+}
+
+/** 端口版：`readProfileDependenciesDetailed` 的唯一实现（GUI 与离线 CLI 共用）。 */
+export async function readProfileDependenciesVia(
+  read: DeclaredReadPort,
+  profile: string | undefined,
+  maxPackages: number = MAX_DECLARED_PACKAGES,
+): Promise<{ readonly deps: string[]; readonly truncated: number }> {
+  const base = 'profiles/' + declaredProfileName(profile);
   try {
-    const raw = await ctx.fs.readFile(base + '/package.json');
+    const raw = await read(base + '/package.json');
     const parsed: unknown = JSON.parse(new TextDecoder().decode(raw));
     const dep = (parsed as { dependencies?: unknown } | null)?.dependencies;
-    if (dep === null || typeof dep !== 'object') return [];
-    return Object.keys(dep as Record<string, unknown>).slice(0, maxPackages);
+    if (dep === null || typeof dep !== 'object') return { deps: [], truncated: 0 };
+    const sorted = Object.keys(dep as Record<string, unknown>)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    return { deps: sorted.slice(0, maxPackages), truncated: Math.max(0, sorted.length - maxPackages) };
   } catch {
-    return [];
+    return { deps: [], truncated: 0 };
   }
 }
 
@@ -80,6 +108,10 @@ export interface DeclaredScanResult {
   readonly warningsOverflow: number;
   /** P2-11：因单包/全局区域上限而被截断的声明区域数 */
   readonly areasTruncated: number;
+  /** P1-6：逐包截断明细（按 packageName 字典序确定性产出） */
+  readonly truncatedPackages: readonly { readonly packageName: string; readonly truncated: number }[];
+  /** AUD-15：因超过 MAX_DECLARED_PACKAGES 上限而未扫描的依赖包数量 */
+  readonly packagesTruncated: number;
 }
 
 /**
@@ -92,32 +124,46 @@ export async function scanDeclaredDataSources(
   ctx: HostContext,
   maxPackages: number = MAX_DECLARED_PACKAGES,
 ): Promise<DeclaredScanResult> {
-  const base = 'profiles/' + declaredProfileName(ctx.profile);
+  return scanDeclaredDataSourcesVia((rel) => ctx.fs.readFile(rel), ctx.profile, maxPackages)
+}
+
+/** 端口版：`scanDeclaredDataSources` 的唯一实现（GUI 与离线 CLI 共用同一套扫描语义）。 */
+export async function scanDeclaredDataSourcesVia(
+  read: DeclaredReadPort,
+  profile: string | undefined,
+  maxPackages: number = MAX_DECLARED_PACKAGES,
+): Promise<DeclaredScanResult> {
+  const base = 'profiles/' + declaredProfileName(profile);
   const sources: PluginDataSource[] = [];
   const dropped: DeclaredDrop[] = [];
   const warnings: DeclaredPatternWarning[] = [];
   let warningsOverflow = 0;
   let areasTruncated = 0;
   let totalAreasKept = 0;
-  const deps = await readProfileDependencies(ctx, maxPackages);
+  const truncatedPackages: { packageName: string; truncated: number }[] = [];
+  const { deps, truncated: packagesTruncated } = await readProfileDependenciesVia(read, profile, maxPackages);
   for (const name of deps) {
     try {
-      const raw = await ctx.fs.readFile(base + '/node_modules/' + name + '/package.json');
+      const raw = await read(base + '/node_modules/' + name + '/package.json');
       const manifest: unknown = JSON.parse(new TextDecoder().decode(raw));
       const parsed = parseDeclaredAreas(name, manifest);
-      areasTruncated += parsed.areasTruncated;
+      let pkgTruncated = parsed.areasTruncated;
       if (parsed.source !== null) {
         const room = MAX_TOTAL_DECLARED_AREAS - totalAreasKept;
         if (room <= 0) {
-          areasTruncated += parsed.source.areas.length;
+          pkgTruncated += parsed.source.areas.length;
         } else if (parsed.source.areas.length > room) {
-          areasTruncated += parsed.source.areas.length - room;
+          pkgTruncated += parsed.source.areas.length - room;
           sources.push({ ...parsed.source, areas: parsed.source.areas.slice(0, room) });
           totalAreasKept += room;
         } else {
           sources.push(parsed.source);
           totalAreasKept += parsed.source.areas.length;
         }
+      }
+      if (pkgTruncated > 0) {
+        areasTruncated += pkgTruncated;
+        truncatedPackages.push({ packageName: name, truncated: pkgTruncated });
       }
       for (const d of parsed.dropped) dropped.push({ packageName: name, path: d.path, reason: d.reason });
       for (const w of parsed.warnings) warnings.push({ packageName: name, ...w });
@@ -126,5 +172,5 @@ export async function scanDeclaredDataSources(
       // 未安装 / 无 manifest → 无声明，跳过
     }
   }
-  return { sources, dropped, warnings, warningsOverflow, areasTruncated };
+  return { sources, dropped, warnings, warningsOverflow, areasTruncated, truncatedPackages, packagesTruncated };
 }
