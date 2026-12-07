@@ -34,7 +34,58 @@ async function makeDir(t: test.TestContext): Promise<string> {
 
 const fastSleep = async (): Promise<void> => { await new Promise((r) => setTimeout(r, 1)); };
 
+/**
+ * 确定性屏障：让「N 段并发」真的同时在临界区里，而不是靠睡眠时长猜重叠。
+ *
+ * 为什么必须换掉睡眠（2026-12 实测）：靠 `setTimeout(15)` 制造重叠时，机器负载一高两段就没重叠，
+ * `maxActive === 2` 偶红（单跑 12/12 绿、全量偶红）—— 红的是调度，不是被测语义。
+ * 屏障把「重叠」从概率事件变成**必然事件**：每个任务先报到「我已进入临界区」，再挂住等开闸；
+ * 主测试等到 N 个都报到（`allArrived`）之后才断言，此刻没有任何一方退出，计数必然到顶。
+ *
+ * 反向保护：如果被测语义其实是「串行」，第二个任务永远进不来、`allArrived` 永不达成 ——
+ * 所以等它时带死线，宁可**明确失败**（报出被破坏的性质）也绝不让整个测试挂死。
+ */
+function makeBarrier(count: number): {
+  readonly allArrived: Promise<void>;
+  enter(): Promise<void>;
+  open(): void;
+} {
+  let arrived = 0;
+  let resolveAllArrived!: () => void;
+  const allArrived = new Promise<void>((resolve) => { resolveAllArrived = resolve; });
+  let releaseAll!: () => void;
+  const released = new Promise<void>((resolve) => { releaseAll = resolve; });
+  return {
+    allArrived,
+    async enter(): Promise<void> {
+      arrived += 1;
+      if (arrived >= count) resolveAllArrived();
+      await released;
+    },
+    open(): void {
+      releaseAll();
+    },
+  };
+}
+
+/** 给屏障等待加死线：语义被破坏时明确失败，而不是把整个测试文件挂到 CI 超时。 */
+async function withinDeadline<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 test('同一工作副本：并发调用串行执行（永不重叠）', async (t) => {
+  // 这条**不装 barrier**：断言方向是「绝不重叠」，睡眠只是给临界区一点宽度。负载高导致没重叠时
+  // maxActive 只会停在 1（本来就要 1）—— 最坏是这条用例变弱，不会变红；反过来真重入会立刻抬高计数。
   const dir = await makeDir(t);
   let active = 0;
   let maxActive = 0;
@@ -53,16 +104,24 @@ test('同一工作副本：并发调用串行执行（永不重叠）', async (t
 test('不同工作副本：互不阻塞（锁按目录隔离）', async (t) => {
   const a = await makeDir(t);
   const b = await makeDir(t);
+  // 不放宽断言，只去掉对时序的依赖：两个任务都进入临界区（barrier 达成）才断言 maxActive。
+  // barrier 达成后两者都还挂在里面 ⇒ maxActive 必然是 2；若锁按目录隔离被破坏，第二个任务
+  // 根本进不来（allArrived 永不达成），由死线明确报错，而不是随机红或挂死。
+  const gate = makeBarrier(2);
   let active = 0;
   let maxActive = 0;
   const run = (dir: string): Promise<void> => withWorkdirLock(dir, async () => {
     active += 1;
     maxActive = Math.max(maxActive, active);
-    await new Promise((r) => setTimeout(r, 15));
+    await gate.enter();
     active -= 1;
   });
-  await Promise.all([run(a), run(b)]);
-  assert.equal(maxActive, 2, '不同工作副本必须能并行');
+  const both = Promise.all([run(a), run(b)]);
+  await withinDeadline(gate.allArrived, 5_000, '不同 workDir 的两段临界区没能同时进入：锁不再按目录隔离');
+  assert.equal(maxActive, 2, '不同工作副本必须能并行（barrier 达成时两者都在临界区）');
+  gate.open();
+  await both;
+  assert.equal(active, 0, '开闸后两段都必须退出（不留悬挂任务）');
 });
 
 test('等锁超时：别人持有锁且未过期 → 抛 WorkdirLockError（而不是无限等待）', async (t) => {
@@ -241,6 +300,8 @@ test('一次性清扫：holder 已死的残留锁被删，活锁与读不出的�
 });
 
 test('锁按绝对路径归一：同一目录的不同写法共享一把锁', async (t) => {
+  // 同「同一工作副本」用例：断言是「绝不重叠」（maxActive === 1），睡眠只提供宽度，
+  // 不重叠不会造成红（只会变弱），所以这里不需要 barrier。
   const dir = await makeDir(t);
   let active = 0;
   let maxActive = 0;
