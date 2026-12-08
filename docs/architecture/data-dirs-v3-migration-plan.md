@@ -36,8 +36,8 @@
 |---|---|---|---|
 | `V3-A-01` 声明没有数据身份，只有路径投影 | 无对应 | **新增** | P0 审计未覆盖身份模型；`INV-COLLECTION-009` 只管「声明来源合法」，不管「区域身份是否稳定」 |
 | `V3-D-01` 父子扣除在代码里不存在 | `INV-COLLECTION-006`（同一文件不得重复进包） | **补证 + 加重** | 审计判 `PARTIALLY_SATISFIED`，未定位到根因；本文件给出根因位置与契约条款对撞 |
-| `V3-E-01` 恢复八步里 Stage 完全缺失 | 无对应 | **新增** | P0 恢复侧只审了「门面写点是否唯一」，未审阶段完整性 |
-| `V3-E-02` 合法大包被判 `CORRUPT` | 无对应 | **新增（P0 候选）** | 自检工具误报，用户可复现 |
+| `V3-E-01` 恢复八阶段职责与缺口 | 无对应 | **新增** | P0 恢复侧只审了「门面写点是否唯一」，未审阶段职责（本文件已修订：`Stage` 无同名函数 ≠ 无等价能力） |
+| `V3-E-02` 超 500 MiB 合法包被判 `CORRUPT` | 无对应 | **新增（P0 候选）** | 自检工具误报，用户可复现；分叉只在解压总量上限 |
 | `V3-H-01` 契约 §4 的失败文案在界面 0 覆盖 | 无对应 | **新增** | 开发者体验面此前无人审 |
 | `V3-B-01` 越界判定与写入坐标系可能不同源 | `B11`（`writeThroughFacade` 手上没有分区的根）、`B10`（围栏在单测里恒放行） | **同源** | 直接引用 `B10`/`B11`，不重复论证；本文件只补「对 `pluginData`/`pluginAssets` 的后果」 |
 | `V3-F-01` 同步面是否含 `pluginData` 无法证明 | 无对应 | **新增 + `UNVERIFIED`** | 见 §3 的 `F-SYNC-1` |
@@ -81,7 +81,7 @@
 
 两条阻断理由（都属于「用户会直接踩到、且事后无法自证」的类型）：
 
-1. **`V3-E-02`：官方自检工具会把合法大包判成 `CORRUPT`。** `core/backup-verify.ts:180` 调用 `createHardenedZipParser()` 时**一个参数都没传**，即未传 `defaultLimits`，于是自家产出的 2 GiB 备份包会撞上外部来源的限额。用户拿工具校验自己刚做的备份，得到「损坏」。
+1. **`V3-E-02`：超过 500 MiB 的合法备份包会被官方自检判成 `CORRUPT`。** `core/backup-verify.ts:180` 调 `createHardenedZipParser()` 时**一个参数都没传**，走 `DEFAULT_ZIP_SAFETY_LIMITS` 的 500 MiB 解压总量上限；而导出侧允许 2 GiB + 64 MiB（`BUNDLE_ZIP_LIMITS` 只覆盖 `maxTotalBytes`，`utils/zip.ts:86-89`）。低于 500 MiB 的包不受影响，压缩比与条目数不是分叉点。
 2. **`V3-D-01`：父子扣除不存在，同一批文件会既进父区域又进子区域。** 这不是观感问题：契约 `:381` 明确「声明成 `cache` 的子目录不需要父区域再写一遍 `exclude`——扣除是自动的」，用户按契约写就必然重复进包；而 P0 台账 `INV-COLLECTION-006`「同一文件不得重复进包」本就判 `PARTIALLY_SATISFIED`。
 
 **不建议阻断的理由也要写明**：`0.14.0` 的其余改动与 `dataDirs` 无关，若产品侧有发布窗口压力，最小阻断集是这两条，不需要等 v3 全部落地。
@@ -210,6 +210,47 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 | Low | **P3** | 优化建议 |
 
 **与 P0 台账的关系**：重叠项只写指针（`INV-COLLECTION-006` / `INV-COLLECTION-009` / `B9` / `B10` / `B11`），不另立第二套台账。
+
+**证据等级**（每条 finding 必须落四级之一；判定依据是「我实际跑过什么」）：
+
+| 等级 | 定义 | 本文件的用法 |
+|---|---|---|
+| `VERIFIED` | 代码 + 运行/测试证实 | 只给真正跑过的结论（如 `restore` 系 115 例实测、限额参数实测） |
+| `PARTIALLY_VERIFIED` | 实现存在，完整行为未证实 | **本文件绝大多数 find 落此级**：静态读代码 + 类型约束，未跑复现 |
+| `UNVERIFIED` | 证据不足 | 同步面、真机跨平台、真断电 |
+| `PROPOSED` | 建议设计，尚未实现 | `areas[]`、`collectionFailures[]`、`doctor`、面积上限 |
+
+**逐条证据等级**（P0/P1 全列；未列的 P2/P3 一律 `PARTIALLY_VERIFIED`）：
+
+| ID | 等级 | 依据 |
+|---|---|---|
+| `V3-A-01` | PARTIALLY_VERIFIED | 代码路径已核；无「路径变→身份不变」的实测（现无该用例） |
+| `F2-06` | PARTIALLY_VERIFIED | 同上 |
+| `V3-B-01` | **VERIFIED**（写侧收口）/ PARTIALLY_VERIFIED（`digestLocal` 残留） | `file-collection.ts:158/192/222/856` 已按 HEAD 逐行核 |
+| `F1-04` | **VERIFIED** | `facadeOf` 对 `absolute` 恒 `undefined`，静态可读且无其他路径 |
+| `F3-04` | PARTIALLY_VERIFIED | 读侧无 fd 绑定已核；竞态未实测 |
+| `F3-05` | PARTIALLY_VERIFIED | 校验位置已核；schema 校验是否阻断属调用链，未验 |
+| `F2-03` | PARTIALLY_VERIFIED | 归一缺失已核；两平台碰撞未实测 |
+| `F3-01` | **VERIFIED**（判据缺失）/ PARTIALLY_VERIFIED（实际泄漏路径） | `exporter.ts:630` 只有 `isSensitiveHomeRel`，`file-collection.ts` 全文无判据 |
+| `F3-02` | PARTIALLY_VERIFIED | 链接跟随已核；POSIX 行为未实测 |
+| `F1-01` | **VERIFIED** | `plugin-data.ts:370-383` 只告警不 `continue`，`registry.ts:473/497/498` 返回 fallback |
+| `F1-03` | **VERIFIED** | `DROP_REASON_KEYS` 类型上仅 10 项，`invalid-field` 不可能存在 |
+| `F3-06` | PARTIALLY_VERIFIED | 基类无折叠比较已核；跨平台覆盖未实测 |
+| `V3-D-01` | **VERIFIED** | 契约五处逐行核 + 全仓 `扣除\|subtract\|parentArea` 0 命中 + `excludeRel` 仅两来源 |
+| `F2-05` | **VERIFIED** | manifest 形状与导入侧本机重算均已核 |
+| `F2-02` | **VERIFIED** | `resolveDeclaredOverlaps` 注释自认单向 + 只由 `builtinCoverage` 生成 cover |
+| `F4-09` | PARTIALLY_VERIFIED | 计划期无按 abs 去重已核；覆盖实际发生未实测 |
+| `F2-04` | PARTIALLY_VERIFIED | 调用点只在现存包上跑已核；卸载场景未实测 |
+| `V3-E-02` | **VERIFIED**（限额差）/ PARTIALLY_VERIFIED（真实大包） | 见 §3.5 修订说明：实测 `BUNDLE_ZIP_LIMITS` 只覆盖 `maxTotalBytes`，且限额在**读取条目时**生效 |
+| `F4-01` | **VERIFIED** | `restore.ts:552` 的 `validateSnapshotForRestore` 只在传 `snapshotsRoot` 时调用 |
+| `V3-E-01` | PARTIALLY_VERIFIED | 八阶段职责逐项核到函数；无阶段级的崩溃恢复实测 |
+| `F4-03` | **VERIFIED** | `ExportImportKind` 只有 export/import，`restore()` 不取该锁 |
+| `F4-06` | **VERIFIED** | `assertPlanTargetsSafe` 只在 `planRestore` 末尾调用 |
+| `F4-07` | **VERIFIED** | `copyToPreRestore` 无消费者，`prune` 按份数/天数删 |
+| `F4-08` | **VERIFIED** | `atomicCopyFile` 不传 `mode`，全库无 `utimes` 恢复调用 |
+| `F1-05` | **VERIFIED** | `parseDeclaredAreas` 无 `version` 读取；`versions.ts` 只管另两轴 |
+| `V3-H-01` / `H-H7` | **VERIFIED** | `i18n.ts` 与 `client/**` 的关键词 grep 0 命中 |
+| `F-SYNC-1`（= `V3-F-01`） | **UNVERIFIED** | 见 §3.6 |
 
 ### 3.1 A · 数据身份与区域模型
 
@@ -412,15 +453,41 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 | F4-14 | 回滚 WAL 写失败被静默吞掉 | P2 | `rollback.ts:235-238`；对照 `restore-wal.ts:104-105,141-155` |
 | F4-15 | journal 断电窗口的目录 fsync 未证实（UNVERIFIED） | P2 | `journal.ts:244`、`:422-428`；`atomic-write.ts:275-320` |
 
-**V3-E-02 · 合法大包被官方自检判 `CORRUPT`**
-- **当前实现**：`backup-verify.ts:180` 调 `createHardenedZipParser()(buf)` **不传 `defaultLimits`**，走 `DEFAULT_ZIP_SAFETY_LIMITS`（`maxEntries 10_000` / `maxTotalBytes 500 MiB` / `maxRatio 200`，`utils/zip.ts:44-49`）；导出写包用 `BUNDLE_ZIP_LIMITS`（整包 2 GiB，`utils/zip.ts:53`、`:88-89`）。
+**V3-E-02（修订）· 超 500 MiB 的合法备份包会被自检判 `CORRUPT`**
+
+> **纠错（本轮）**：上一版写「任一条目压缩比 > 200 也会误杀」，**不成立**。实测 `BUNDLE_ZIP_LIMITS` 只覆盖 `maxTotalBytes`（`utils/zip.ts:88-89`），`maxEntries` 与 `maxRatio` **明确不动**（同文件 `:86` 注释：「`maxEntries` / `maxRatio` 不动（zip bomb 防护靠这两条）」）。写侧 `planZipWrite` 也用同一 `maxRatio` 拦（`:473`），所以导出侧根本产不出 ratio > 200 的条目。**唯一分叉是解压总量上限**：读侧默认 500 MiB（`DEFAULT_ZIP_SAFETY_LIMITS.maxTotalBytes`，`:46`）vs 本插件包 2 GiB + 64 MiB（`BUNDLE_MAX_TOTAL_BYTES`，`:63`）。
+
+- **当前实现**：`backup-verify.ts:180` 调 `createHardenedZipParser()(buf)`，**不传 `defaultLimits`** ⇒ `parseZip` 合并成 `DEFAULT_ZIP_SAFETY_LIMITS`（`utils/zip.ts:1118`）；限额不在 parse 时判，而在**逐条读取解压时**判（`totalUncompressed > maxTotalBytes` 于 `:941`；`ratio > maxRatio` 于 `:947`）。导出写包用 `BUNDLE_ZIP_LIMITS`（`exporter.ts:366`）。
 - **预期**：自家产物按 `BUNDLE_ZIP_LIMITS` 校验（与 AGENTS.md「本插件产物 = BUNDLE_ZIP_LIMITS」同口径）。
-- **复现**：导出含 `sessions` + `pluginData` 的包，解压累计 > 500 MiB 或任一条目压缩比 > 200:1 → 抛 `ZipSafetyError` → `catch`（`:181-184`）→ `verdict: 'CORRUPT'`，文案是「cannot open zip」。
-- **实际影响**：这是 `exports/` 里备份的**唯一只读校验入口**（模块头注释 `:2-6` 自述），把用户可用备份判成损坏 → 用户重导或放弃；`maxRatio` 误判比体积更常见。
-- **根本原因**：`createHardenedZipParser` 的缺省参数被当成「通用安全默认」复用，未区分包族。
-- **推荐方案**：`:180` 改传 `createHardenedZipParser(BUNDLE_ZIP_LIMITS)`；`maxRatio` 是否一并放宽需在 `utils/zip.ts` 侧确认。
-- **兼容性影响**：只放宽读侧上限，产物字节与格式零变化。
-- **相关代码与测试位置**：`backup-verify.ts:140-184`、`:180`；`utils/zip.ts:44-49,53,63,88-89`；**该模块无 `*.test.ts`**（glob 已确认）。
+- **复现条件（精确）**：包内**解压后累计字节 > 500 MiB**（`524,288,000`）且 ≤ 2,214,592,512 时，`verifyBackupZip` 在读取条目阶段抛 `ZipSafetyError` → `catch`（`:181-184`）→ `verdict: 'CORRUPT'`，文案为「cannot open zip」。**低于 500 MiB 的包不受影响**。压缩比与条目数不是分叉点（读写两侧同值）。
+- **实测证据（本轮跑的）**：用 `zipToBuffer` 造 1 KiB 单条目包 → `parseZip(buf, BUNDLE_ZIP_LIMITS)` 正常返回；把 `maxTotalBytes` 压到 100 时 **parse 阶段不抛**（证明限额在读取期而非解析期生效）。据此：机制层面 `VERIFIED`，**真实 >500 MiB 包端到端未跑** ⇒ 该条整体 `PARTIALLY_VERIFIED`。
+- **实际影响**：这是 `exports/` 里备份的**唯一只读校验入口**（模块头注释 `:2-6` 自述）。超过 500 MiB 备份的用户（含 `sessions` + `pluginData` 的常见组合）会被告知「损坏」，进而重导或放弃备份。
+- **根本原因**：`createHardenedZipParser` 的缺省参数被当成「通用安全默认」复用，未区分包族；而 `BUNDLE_ZIP_LIMITS` 当初只放宽了总量（`:86` 记录了理由），没有对应的读侧入口。
+- **推荐方案**：`:180` 改传 `createHardenedZipParser(BUNDLE_ZIP_LIMITS)`；**不要**顺手放宽 `maxRatio`（两侧本就一致，放宽等于削弱 zip bomb 防护）。
+- **兼容性影响**：只放宽读侧总量上限，产物字节与格式零变化。
+- **相关代码与测试位置**：`backup-verify.ts:140-184`、`:180`；`utils/zip.ts:44-49`、`:63`、`:86-89`、`:473`、`:941`、`:947`、`:1118`；**该模块无 `*.test.ts`**（glob 已确认）。
+
+**V3-E-01（重写）· 恢复八阶段职责与缺口**
+
+> **纠错（本轮）**：本文件上一版把这一条写成「Stage 缺失」。表述不准确——**没有名为 `Stage` 的函数，不等于没有 Stage 等价能力**。`MutationTransactionCoordinator`（286 行）、`restore-wal.ts`（182 行）、`journal.ts`（697 行）、`backup-verify.ts`（250 行）、`rollback.ts`（204 行）都已存在。下面逐阶段给出「实际执行的函数或机制」，再判缺口。
+
+| 阶段 | 实际函数/机制 | 输入 → 输出 | 持久化 | 崩溃恢复 | 回滚 | 覆盖 pluginData/Assets | 测试证据 | 尚存缺口 |
+|---|---|---|---|---|---|---|---|---|
+| **Prepare** | `planRestore`（`restore.ts:546-841`）+ `RestoreOptions` | 快照目录 + homeDir + profile → `RestorePlan` | 否（纯内存计划） | 不适用（零写入） | 不适用 | 是（按 `snapshotEntries` 逐 entry 映射，含两个文件分区） | `restore-manage.test.ts` 5 例 | 核心引擎**不取锁**，两笔恢复可同时规划，只靠 journal `active≤1` 拦（`F4-03` 邻域） |
+| **Validate** | `validateSnapshotForRestore`（`restore.ts:454-526`）→ `verifySnapshot`（`backup.ts:1068-1136`） | 快照路径 + `snapshotsRoot` → 校验结论/抛错 | 否 | 否 | 否 | 是（校验覆盖 manifest 全部 `blobHashes`，不区分分区） | `restore-failure-state.test.ts` 1 例 | **仅在传 `snapshotsRoot` 时调用**（`restore.ts:552`），缺省入口不校验 → `F4-01` |
+| **Preview** | `RestorePlan`（`restore.ts:79-107`）+ `summarizeActions`（`:843-861`） | 计划 → 人类可读摘要 | 否 | 否 | 否 | 是 | `restore-manage.test.ts` | 只有整批确认粒度，**无逐项开关**（`RestoreOptions` 无 per-action confirm） |
+| **Snapshot** | pre-restore：`createPreRestoreAttemptDir`（`:345-357`）+ `copyToPreRestore`（`:360-364`）；导入前：`createSnapshot`（`backup.ts:520-601`） | 目标文件 → `pre-restore/<stamp>/<seq>-<safe>` | **是**（明文副本） | 是（目录在盘上） | 只存字节不存语义 | 是（按 entry 逐个复制，不判敏感） | `backup.test.ts` 21 例（快照侧） | ① **惰性**：只在「将被覆盖/删除」时复制；② 无 staging 副本；③ 敏感目标明文落盘（`F4-13`） |
+| **Stage** | **无同名函数**。最接近的等价物是 `transaction-coordinator.ts` 的 `MutationTransactionCoordinator`（`CoordinatorStepSpec` / `CoordinatedStepResult` / `CoordinatorResult`，`:26/35/61/90`）+ `restore-wal.ts` 的「首个写之前登记全部动盘动作 + `beforeFp`」（`:99-103`、`:111-140`） | 动作序列 → 逐步结果 | **是**（WAL `planned` 记录） | **是**（WAL 是崩溃恢复的唯一证据） | 是（`CoordinatorResult` 带失败分支） | 是（动作级，不按区域聚合） | `transaction-coordinator.test.ts` 8 例、`restore-wal.test.ts` 7 例、`restore-crash-injection.test.ts` 4 例 | **缺「区域作为提交单元」**：动作级 WAL 可证明单动作，但无法按区域整体提交/整体放弃；无 per-area staging 目录 ⇒ 失败必然留混合态 |
+| **Verify** | 快照本体：`verifySnapshot`（`backup.ts:1068-1136`，全量 blob hash）；逐动作：`restore-wal.ts:141-155` 的 `settle` 写 `afterFp` | 写后状态 → `done`/`attention` | **是** | 是 | 否 | 是 | 同上 | **恢复写完后不对目标复核**：`afterFp` 记的是「我以为写成了什么」，不是「读完目标算出的 hash」；唯一近似是 ghost-session 报告（`restore.ts:1038-1048`） |
+| **Commit** | journal `COMMITTED`（`transaction-coordinator.ts:211-220`：`store.moveToCompleted` + `releaseLock`） | journal 状态迁移 | **是**（`journal.ts` 原子持久化） | **是**（`judgeRestoreResume`） | 否 | 是（操作级，不分分区） | `journal.test.ts` 23 例 | **直接调 `restore()` 时无 terminal 记录**（`restore()` 自身不写 commit），崩溃后只能靠 WAL 推断 |
+| **Rollback** | `rollback.ts:215-246`（导入补偿，逆序 + `entryDone`） | 导入前快照 entries → 部分恢复 | 部分（`entryDone` 为 best-effort，`F4-14`） | 是（journal `rollback` 段） | **是**（这是它本身） | 是（导入侧） | `rollback.test.ts` 6 例 | **恢复侧没有等价物**：恢复不产生 `snapshot.entries`，`rollback.ts` 不在其能力面内 ⇒ 误恢复只能手工拷回（`F4-07`） |
+
+**本条的准确结论（替换上一版「Stage 缺失」）**：
+
+1. 八阶段里 **Prepare / Validate / Preview / Snapshot / Verify / Commit / Rollback 都有对应实现**（`Stage` 无同名函数，但 `MutationTransactionCoordinator` + WAL 承担了「登记—执行—结算」的职责）。
+2. 真正的缺口只有两处：**（a）没有「区域」这个提交粒度**——现有能力是动作级，不是区域级；（b）**Verify-after-write 缺位**——写完不读目标复核。
+3. 因此「区域级事务」的落点不是新建 Stage，而是：给 `CoordinatorStepSpec` 增加「区域」这一层的分组与批提交语义，并在 `settle` 之后补一次目标侧 hash 复核。见 §4 Q8。
+4. 证据等级：`PARTIALLY_VERIFIED`（职责逐项核到函数与行号；无阶段级崩溃恢复实测）。
 
 **F4-01 · 恢复前完整性校验缺省关闭**
 - **当前实现**：`planRestore` 只在 `opts.snapshotsRoot !== undefined` 时调 `validateSnapshotForRestore`（`restore.ts:551-561`）；`restore()` 直接 `planRestore(opts)`（`:871`）。不传时 `metadataHash` 与全部 `blobHashes` **一个都不算**，只做字符串越界检查（`:257-261`、`:277-281`）。
@@ -431,16 +498,6 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 - **推荐**：`planRestore` 缺省从 `path.dirname(snapshotDir)` 推导并强制校验；仅 `LEGACY_REQUIRES_CONFIRMATION` 允许显式确认后放行（分支已有，`:503-505`、`:519-521`）。
 - **兼容**：行为收紧、调用形状不变；「手改过 snapshot.json 的老快照」会从「能恢复」变「拒绝」，需写进变更说明。
 - **位置**：`restore.ts:546-561`、`:870-871`；`backup.ts:1068-1136`；测试 `restore-failure-state.test.ts`（1 例，未覆盖「缺省不校验」）。
-
-**V3-E-01 · 八步阶段完整性 + 区域级事务覆盖**
-- **当前实现**（八步逐个判定，全 11 文件关键词计数 + 符号定位）：Prepare 部分（`planRestore` `:546-841`，引擎不取锁）｜Validate 部分（`:454-526`，仅当传 `snapshotsRoot`）｜Preview 存在（`RestorePlan` `:79-107`、`summarizeActions` `:843-861`）｜Snapshot 部分（`createPreRestoreAttemptDir` `:345-357` + `copyToPreRestore` `:360-364` 惰性逐文件；导入前快照 `backup.ts:520-601`）｜**Stage 缺失**（无 staging 目录，`atomicCopyFile` 直写目标 `:956`、`:976`）｜Verify 部分（快照本体 `verifySnapshot` `backup.ts:1068-1136`、逐动作 afterFp `restore-wal.ts:141-155`，**恢复写完后不核目标**）｜Commit 部分（journal `COMMITTED` `transaction-coordinator.ts:211-220`；`restore()` 自身无 commit）｜Rollback 部分（`rollback.ts:215-246` 只服务导入补偿，恢复侧无自动反悔）。
-- **预期**：任务书 §3E 的八步；并明确「不要假设可实现全局原子事务，必须设计区域级事务、日志和崩溃恢复」。
-- **复现**：一次中途失败的恢复（磁盘满 / 权限错）→ 已写的部分留在盘上、未写的没动、报告写明 `failed`，整体不回滚（`restore.ts:1025-1030`；coordinator 侧「绝不自动 rollback」）。
-- **影响**：最多做到「**动作级**可证明」，做不到「**区域级**原子」；失败必然留下混合态，用户无法一键回到恢复前。
-- **根因**：缺 **Stage**（无 staging/批提交）与 **Verify-after-write**（写完不核目标），区域作为整体既无法提交也无法证明。
-- **推荐**：见 §4.8/Q8——复用 `MutationTransactionCoordinator` 与 `restore-wal.ts`，把「区域」作为 step 粒度，Stage 用 per-area staging + 批提交，Verify 用写后 `contentHash` 比对，Rollback 用 `pre-restore` 升级成的 revert plan。**不新建第二套事务系统**。
-- **兼容**：additive（新增 staging 目录与 plan.json）；旧快照无 plan.json 时保留手工路径。
-- **位置**：见上逐项行号；测试面 14 个文件 115 例全绿（`backup-plan 10` / `backup 21` / `journal 23` / `restore-wal 7` / `restore-resume 8` / `rollback 6` / `transaction-coordinator 8` / `export-import-lock 6` / `restore-manage 5` / `restore-target-symlink 5` / `restore-failure-state 1` / `restore-plugin-install 3` / `restore-crash-injection 4` / `exporter-file-section-secrets 8`）。
 
 **F4-03 · 导出与恢复不互斥**
 - **当前实现**：`export-import-lock.ts` 是进程内单互斥，`kind` 只有 `'export' | 'import'`（`:25`、`:52`、`:67-82`）；`restore()` 全程不取该锁，靠 env-lock + journal（`restore-resume.ts:326-338`）。
@@ -908,6 +965,36 @@ package.json (dsh.dataDirs)
 | 是否需要迁移 | 不需要 |
 | 是否需作者介入 | 否 |
 
+**C-15 · `env` / `resolve` / `path` 的优先级与「同值」语义**
+| 项 | 内容 |
+|---|---|
+| 当前承诺 | §2.6「`env` 的优先级最高——设了且非空就按它走，`resolve` 与 `path` 都不再参与」；§2.7 顺序「`env` > `resolve` > `path`」 |
+| 建议变化 | 补两句：①「变量值解析结果与 `path` 解析结果相同时，视为未设置」（现 `envPositionOf` 的 `expanded !== defaultAbs` 才算出覆盖，`plugin-data.ts:627-643`）；②「内置来源被环境变量覆盖 ⇒ 跳过并报码（已取证来源，不跟随）；自述声明 ⇒ 跟随新位置」——这条分叉现在只存在于代码，契约只字未提 |
+| 设计理由 | 同一字段在两类来源上行为不同，而契约只描述了声明侧；作者与审读者都无法从文档预测内置来源的行为 |
+| 兼容性 | 纯文档修正；代码不动 |
+| 迁移需求 | 无 |
+| 是否需作者介入 | 否 |
+
+**C-16 · `include` / `exclude` 的语义边界**
+| 项 | 内容 |
+|---|---|
+| 当前承诺 | §5.5 `exclude` 语法（`*` 单层、`**` 跨层、无 `?`/`[...]`/`{a,b}`/`!`）、「排除是硬的：`include` 不能把它加回来」 |
+| 建议变化 | ① 补「匹配是**区域相对路径 + 文件名两种语义**」（不含 `/` 的模式按文件名在任意层级命中）；② 补「父区域 `exclude` 与子区域声明冲突时以谁为准」（现在父 `exclude` 压过子区域声明，见 `F1-08`）；③ 明确「本插件不实现 glob 库，匹配器是自有实现」——避免作者按 POSIX glob 预期写 |
+| 设计理由 | 契约 §5.5 的语法描述与实现一致，但「两种语义」与「父子冲突优先级」没写；后者是 C-01 扣除的孪生问题 |
+| 兼容性 | 纯文档补充；若 C-01 选实现扣除，则第 ② 条需同步改成「已声明子区域不受父 `exclude` 影响」 |
+| 迁移需求 | 无 |
+| 是否需作者介入 | 否 |
+
+**C-17 · 错误码与诊断格式**
+| 项 | 内容 |
+|---|---|
+| 当前承诺 | 只有 §4「失败会怎样」的散文表格；10 个 `drop reason` 是内部枚举，**不出现在报告里**（`plugin-data.ts:128-139` 只把它映射成 i18n 键） |
+| 建议变化 | ① 公开一份稳定错误码表（`declaration-dropped` / `declaration-field-ignored` / `declaration-version-unsupported` / `resolve-failed:<reason>` 等），码值进报告条目 `code` 字段；② 明确「人话必须同时给」——码不替代文案 |
+| 设计理由 | 作者需要按码检索、写自动化断言；当前只有本地化散文，跨语言直接失去定位能力（`F1-15`） |
+| 兼容性 | 报告结构 additive（新增 `code`）；若 `warnings` 仍是 `string[]`，需要提升为结构化条目——**这是本清单里唯一会动报告形状的一条** |
+| 迁移需求 | 报告消费方（UI / CLI）需同步读新结构；旧读者可忽略新字段 |
+| 是否需作者介入 | 否（但对作者是净收益） |
+
 ## 6. Migration Strategy
 
 ### 6.1 十二条必须考虑的情形
@@ -1255,6 +1342,7 @@ package.json (dsh.dataDirs)
 | X-1 | §2.6 表把 `file-collection.ts`/`analyzer.ts`/`messages.ts`/`target-fence.ts` 列为在飞 `M`/`??` | 这些已被 `46e98f51`、`6dd96a3e` 提交进 HEAD；写作时工作区是另一批文件 | 本文件不改 §2.6；阅读 §2.6 时以本条为准 |
 | X-2 | §1.1 / §2.1 写 `transaction-coordinator.ts` 262 行 | 那是**非空行数**；总行数 286（`Get-Content` 实测） | 行数口径问题，不影响结论；后续统一用总行数 |
 | X-3 | §1.1 把「Stage 缺失」的后果简述为「无 staging」 | 恢复审计员给出更准确的后果链：无 staging ⇒ 无法整批切换，失败必然留混合态；且 `Commit` 只在 journal 路径存在，直接调 `restore()` 时无 terminal 记录 | 结论方向不变，**细则以 §3.5 V3-E-01 为准** |
+| X-4 | §1.2 / §0.3 / §3.5 曾把 `V3-E-01` 写成「Stage 完全缺失」、把 `V3-E-02` 写成「合法大包（含压缩比路径）一律误判」 | ① `MutationTransactionCoordinator` / `restore-wal.ts` / `journal.ts` / `backup-verify.ts` / `rollback.ts` 均存在，「无 Stage 函数」只是缺同名实现；② 实测 `BUNDLE_ZIP_LIMITS` 只覆盖 `maxTotalBytes`，`maxRatio` 与 `maxEntries` 两侧同值，**压缩比不是分叉点** | 已按本轮任务书要求重写 §3.5 两条（含八阶段八属性表与实测说明），并把 §1.2、§0.3 的表述改为精确条件；本条记录纠错来源，不删除 |
 
 ## 11. Acceptance Criteria
 
