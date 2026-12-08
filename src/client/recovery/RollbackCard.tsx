@@ -20,10 +20,6 @@ import { liveUiT, type UiT } from '../../ui/i18n.ts'
 import type { RecoveryPort } from '../../ui/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import {
-  ROLLBACK_MAX_POINTS_GUARDS_PER_SESSION,
-  ROLLBACK_MAX_POINTS_GUARDS_TOTAL,
-  ROLLBACK_MAX_POINTS_PER_SESSION,
-  ROLLBACK_MAX_POINTS_TOTAL,
   ROLLBACK_MODES,
   rollbackChildSession,
   rollbackCodeKey,
@@ -39,6 +35,7 @@ import {
   rollbackOnlyPaths,
   rollbackPreviewVerdict,
   rollbackPreviewWarnings,
+  rollbackRetentionLimits,
   rollbackSelectionBlocksSubmit,
   rollbackSelectionRows,
   rollbackRewindCounts,
@@ -383,6 +380,8 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
 
   const groups = rollbackPointGroups(list)
   const storage = list?.storage ?? null
+  /** 保留上限的生效值（env-D10）：宿主回传优先，字段缺失才回落常量（见 rollbackRetentionLimits）。 */
+  const retention = rollbackRetentionLimits(list)
   /** 开关当前值（issue #88）：只认宿主回传的布尔；缺字段（老宿主）显示为关闭，但那种宿主也不画开关 */
   /**
    * 开关当前值。**三态**：`null` = 台账还没读到（loading / 读失败）—— 那时**不能**显示成「关」：
@@ -577,10 +576,10 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
                   loading={refreshing}
                   onClick={() => { load({ keep: true }) }}
                   title={t('rollback.retention.hint', {
-                    perSession: ROLLBACK_MAX_POINTS_PER_SESSION,
-                    total: ROLLBACK_MAX_POINTS_TOTAL,
-                    guardsPerSession: ROLLBACK_MAX_POINTS_GUARDS_PER_SESSION,
-                    guards: ROLLBACK_MAX_POINTS_GUARDS_TOTAL,
+                    perSession: retention.perSession,
+                    total: retention.total,
+                    guardsPerSession: retention.guardsPerSession,
+                    guards: retention.guards,
                   })}
                 >
                   {t('rollback.refresh')}

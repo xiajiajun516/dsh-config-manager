@@ -257,6 +257,30 @@ export const ROLLBACK_MAX_POINTS_GUARDS_PER_SESSION = 20
 export const ROLLBACK_MAX_POINTS_GUARDS_TOTAL = 50
 
 /**
+ * 台账保留上限的**生效值**（env-D10）。
+ *
+ * 宿主 `list()` 会回传引擎真实配置（`core/rollback-point.ts` 的 list 把注入过的
+ * `maxRecords / maxRecordsPerSession / maxGuards` 一并带回）；界面此前一律用上面的编译期常量，
+ * 宿主调过上限时用户会按界面上的错数字判断该删哪些点。字段缺失（老宿主 / 未接线）才回落常量。
+ *
+ * `guardsPerSession` 没有对应字段可读 —— 引擎 `list()` 只回传**全局** `maxGuards`，
+ * 每会话 guard 上限仍取常量（两侧同值由 `recovery-locales.test.ts` 的 T17 钉住）。
+ */
+export function rollbackRetentionLimits(list: RollbackListResult | null): {
+  perSession: number
+  total: number
+  guardsPerSession: number
+  guards: number
+} {
+  return {
+    perSession: list?.maxRecordsPerSession ?? ROLLBACK_MAX_POINTS_PER_SESSION,
+    total: list?.maxRecords ?? ROLLBACK_MAX_POINTS_TOTAL,
+    guardsPerSession: ROLLBACK_MAX_POINTS_GUARDS_PER_SESSION,
+    guards: list?.maxGuards ?? ROLLBACK_MAX_POINTS_GUARDS_TOTAL,
+  }
+}
+
+/**
  * 预览不可回退时的原因键（按宿主真实形状分派；**绝不回落 rollback.code.unknown**）。
  *
  * 注意（t22 冻结口径）：救援点**可以**作为回退目标 —— 引擎 canRestore = !protected && !incomplete &&

@@ -46,3 +46,23 @@ test('env-I12：事故处置读失败必须可见，且与「确实没有」不�
   // 救援卡仍只在读到数据时渲染：null（含读失败）⇒ 不出卡，绝不说「未开启」
   assert.ok(SRC.includes('{rescue !== null && ('), '救援卡必须只在真读到状态时渲染');
 });
+
+/* ------------------- env-D09：reason 由类型声明，不再靠 cast 硬读 ------------------- */
+
+/**
+ * 缺陷：宿主拒绝分支回传 `reason`，但 `RecoveryLockRecoverResult` 没声明它，批 5 只能用
+ * `as RecoveryLockRecoverResult & { reason?: unknown }` 硬读 —— 契约漂移时不会有任何编译期提示。
+ * 判据：类型里有 `reason?: string`，面板直接读 `res.reason`，交叉类型 cast 绝迹。
+ */
+test('env-D09：锁回收 reason 进类型，面板不再 cast 硬读', () => {
+  const TYPES_SRC = readFileSync(new URL('../../ui/types.ts', import.meta.url), 'utf8');
+  const lockResult = /export interface RecoveryLockRecoverResult \{[\s\S]*?\n\}/.exec(TYPES_SRC)?.[0] ?? '';
+  assert.ok(lockResult !== '', '必须能找到 RecoveryLockRecoverResult 定义');
+  assert.match(lockResult, /reason\?: string/, 'reason 必须由类型声明（可选：成功时缺省）');
+  assert.equal(
+    /as RecoveryLockRecoverResult & \{/.test(SRC),
+    false,
+    '不得再用交叉类型 cast 读 reason（env-D09 回归点）',
+  );
+  assert.ok(SRC.includes('res.reason'), '面板必须直接读类型声明的 reason');
+});

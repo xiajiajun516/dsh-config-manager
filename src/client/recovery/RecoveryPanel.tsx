@@ -64,13 +64,10 @@ const redactErrorText = (err: unknown): string => redact(err instanceof Error ? 
 /**
  * 锁回收被拒时宿主回传的人话原因（`reason`）。
  *
- * 响应体里确实有它（`core/recovery-orchestrator.ts` 的拒绝分支），但客户端类型
- * `RecoveryLockRecoverResult` 尚未声明 —— 这里按**可选字段**读，不假设它一定在；
- * 类型补齐要动 `src/ui/types.ts`（本批作用域外，已记入报告）。
+ * 字段由 `RecoveryLockRecoverResult.reason` 声明（env-D09）；这里只做「有值才用」与 redact。
  */
 const lockRefusalReason = (res: RecoveryLockRecoverResult): string => {
-  const reason = (res as RecoveryLockRecoverResult & { reason?: unknown }).reason
-  return typeof reason === 'string' ? redact(reason) : ''
+  return typeof res.reason === 'string' ? redact(res.reason) : ''
 }
 
 /**
