@@ -20,6 +20,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import { Badge, Banner, Button, Card } from '../common/ui.tsx'
+import { SectionCard } from '../common/layout/index.ts'
 import { ErrorBanner } from '../common/ErrorBanner.tsx'
 import { Skeleton } from '../common/Skeleton.tsx'
 import { CopyButton } from '../common/CopyButton.tsx'
@@ -206,8 +207,7 @@ export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
       {/* 插件版本更新检查（2026-09）：只读探测 npm latest + 给一条可复制的升级命令。
           为什么放在「关于」页：这是用户唯一会主动查看「我装的是哪一版」的地方；
           检查失败如实显示原因并允许重试，绝不显示成「已是最新」。 */}
-      <Card>
-        <span className={css.groupLabel} title={t('about.update.offline')}>{t('about.update.title')}</span>
+      <SectionCard title={t('about.update.title')} tooltip={t('about.update.offline')}>
         <div className={css.statRow}>
           {state.rows !== null && (
             <Badge kind="info">{t('about.update.current', { version: state.rows.version })}</Badge>
@@ -265,7 +265,7 @@ export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
             {updateChecked.cached ? t('about.update.sourceCached') : t('about.update.sourceFresh')}
           </div>
         )}
-      </Card>
+      </SectionCard>
 
       {/* 相关链接卡：Star 主按钮 + 仓库/文档/Issues 链接行 + 作者行（全部外链） */}
       <Card>
