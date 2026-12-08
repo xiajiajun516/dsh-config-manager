@@ -93,8 +93,8 @@ body {
   /* 原生「空转/中性」状态色（原生 StateDot 的 idle 档）与品牌色（原生 checkbox 的 accent-color） */
   --cm-idle: var(--dsw-alias-state-idle-primary, var(--dsw-alias-label-tertiary));
   --cm-brand: var(--dsw-alias-brand-primary, var(--cm-accent));
-  /* 深色 toast 表面上的警示文字色（原生为「toast 常驻深色」单独发布的 token） */
-  --cm-warn-label: var(--dsw-alias-state-warn-label, var(--cm-warn));
+  /* 状态色的「文字档」（2026-12-09 视觉冒烟 R1–R4）：四态本体是**填充色**，直接当文字色会大面积 <4.5:1（浅色 .stepperDot[done] 实测 1.99:1）。文字档 = 本体向 --cm-text-1 混合（浅色压暗 / 深色提亮，两侧同向改善），比例 55/80/85/58 由对比度计算器按「保留最多原色且仍 ≥4.5」解出；**四态本体一个都没动**（--cm-ok 25 处消费、--cm-error 38、--cm-accent 75，动本体是全局地震）。 */
+  --cm-warn-label: color-mix(in srgb, var(--cm-warn) 58%, var(--cm-text-1)); --cm-ok-label: color-mix(in srgb, var(--cm-ok) 55%, var(--cm-text-1)); --cm-error-label: color-mix(in srgb, var(--cm-error) 80%, var(--cm-text-1)); --cm-accent-label: color-mix(in srgb, var(--cm-accent) 85%, var(--cm-text-1));
   /* 字号 scale（4 档）—— **全部取自 DSH 原生字体 token**（2026-10-17 对齐原生）：
      · meta / table / title = 原生 11 / 12 / 13 档（--dsw-font-xxxs-11 / xxs-12 / xs-13），
        与 §3 的 4 档一一对应，取值未变（换的是来源，不是数值）；
@@ -420,7 +420,7 @@ body {
 /* 危险语义（行内删除按钮、命令菜单里的删除项）——同一个 --cm-error，不新造语义色 */
 .iconBtn[data-danger],
 .selectOption[data-danger] {
-  color: var(--cm-error);
+  color: var(--cm-error-label);
 }
 
 .iconBtn[data-danger]:hover {
@@ -771,7 +771,7 @@ body {
 .dangerButton {
   background: transparent;
   border-color: color-mix(in srgb, var(--cm-error) 45%, transparent);
-  color: var(--cm-error);
+  color: var(--cm-error-label);
 }
 
 .dangerButton:hover:not(:disabled) {
@@ -1708,22 +1708,22 @@ body {
    此前 ui.tsx 计算的 badgeOk/badgeInfo/... 类名在本表里**从未存在**，四态徽章看起来完全一样。 */
 .badge[data-kind='ok'] {
   background: color-mix(in srgb, var(--cm-ok) 10%, transparent);
-  color: var(--cm-ok);
+  color: var(--cm-ok-label);
 }
 
 .badge[data-kind='info'] {
   background: color-mix(in srgb, var(--cm-accent) 10%, transparent);
-  color: var(--cm-accent);
+  color: var(--cm-accent-label);
 }
 
 .badge[data-kind='warn'] {
   background: color-mix(in srgb, var(--cm-warn) 12%, transparent);
-  color: var(--cm-warn);
+  color: var(--cm-warn-label);
 }
 
 .badge[data-kind='error'] {
   background: color-mix(in srgb, var(--cm-error) 10%, transparent);
-  color: var(--cm-error);
+  color: var(--cm-error-label);
 }
 
 /* 原生 Tag 路径下的 wrapper：只为承载 title 悬停提示（原生 Tag 不接受 title），
@@ -2586,14 +2586,14 @@ body {
 
 .stepperDot[data-state='current'] {
   border-color: var(--cm-accent);
-  background: var(--cm-accent);
+  background: color-mix(in srgb, var(--cm-accent) 92%, var(--cm-text-1)); /* 白字压 accent 只 4.23:1；混向 text-1 在浅色压暗、深色提亮，两主题同向改善 */
   color: var(--dsw-alias-label-primary-foreground);
 }
 
 .stepperDot[data-state='done'] {
   border-color: transparent;
   background: color-mix(in srgb, var(--cm-ok) 16%, transparent);
-  color: var(--cm-ok);
+  color: var(--cm-ok-label);
 }
 
 .stepperLabel {
