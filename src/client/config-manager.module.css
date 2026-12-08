@@ -2252,8 +2252,8 @@ body {
    只做描边 + 内边距（不做 .empty 那种虚线大空框：那会把三张诊断卡推到首屏之外）。
    私有类，不覆写共享的 .statusLine 本体（它还被会话体检与回滚卡复用）。 */
 .recoveryEmptyBar {
-  padding: 6px 8px;
-  margin-bottom: 10px;
+  padding: 6px 12px;
+  margin-bottom: 12px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--cm-r-3);
   background: var(--dsw-alias-bg-layer-2);
@@ -6219,8 +6219,8 @@ body {
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--cm-r-3);
   background: var(--dsw-alias-bg-layer-2);
-  padding: 8px 12px;
-  margin-bottom: 6px;
+  /* 行距由父级 .snapshotList 的 gap 统一给：此处再写 margin-bottom 会双计成 16px（规格 8px）。 */
+  padding: 10px 14px;
 }
 
 .profileRow[data-selected] {
