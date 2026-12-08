@@ -1310,7 +1310,7 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.diffClass.new': 'New',
   'syncflow.diffClass.conflict': 'Conflict',
   'syncflow.diffClass.unknown': 'Cannot determine',
-  'syncflow.diffUnknownHint': '{n} object(s) could not be classified: the engine could not read them, so they are neither "same" nor "changed". Find out why they are unreadable before treating this as "no difference".',
+  'syncflow.diffUnknownHint': '{n} objects could not be classified: the engine could not read them, so they are neither "same" nor "changed". Find out why they are unreadable before treating this as "no difference".',
   'syncflow.diffNoEntry': 'No differences between local and remote',
   'syncflow.diffFilterEmpty': 'No entries in this class',
   'syncflow.diffLoading': 'Reading differences',
