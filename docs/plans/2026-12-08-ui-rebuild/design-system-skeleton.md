@@ -544,3 +544,40 @@ const CONTROL_TIER = new Set(['24px','28px','32px'])   // --cm-h-sm/md/lg，DESI
 - 首次报告：**15 个孤儿，全部「文档在描述」，0 个「可随时删」** ⇒ 现在一个都不该删
 
 已接进 `check:all`：`check:css` = 四条 CSS 守卫 + 孤儿报告。
+
+---
+
+## 12. 15 个死类到期处置（DS-S2 第五轮，2026-12-09）
+
+**结论：删除已由 `85b3e2fc` 完成（不是我删的），我复核 + 补 `DESIGN.md` + 下调棘轮。**
+
+### 12.1 死亡验证（删后复核，不是信别人）
+
+| 项 | 实测 |
+|---|---|
+| 15 个类在 CSS 里 | **全部已不存在** |
+| 15 个类的 `css.<name>` 全仓引用 | **全部 0** |
+| `scripts/check-css-orphans.mjs` | **孤儿 0 类**（定义 755 / 引用 763 / 闭包后可达 766） |
+| `lineCount()` | **9115**（登记时 9124） |
+
+### 12.2 `DESIGN.md` 改了什么（只动合并面板节，逐条：删类名 / 判据全留）
+
+| 位置 | 删 | 留 |
+|---|---|---|
+| 概览指标块 | `.mergeOverview`、`.mergeTile[data-tone]`、`.mergeTileValue`、`.mergeTileLabel` | 「4 等分 grid gap 8」「数值行 fs-title/600/tabular-nums + 标签行 fs-meta」「语义走 `data-tone` 而非四个类名」「tint 8% + 边框 40%」「概览是决策依据、常驻不折叠」 |
+| 分区卡 | `.mergeSection`、`.mergeSection + .mergeSection`、`.mergeSectionHead` | 「0.5px line-1 + r-3 + surface-1」「相邻卡 `margin-top: 8px` 而不是分隔线（会与卡边框叠成双层）」「卡头 = 名称 + 裁决 Badge + `.statusSpacer` + 冲突/自动并入计数」 |
+| 冲突片 | `.mergeConflictRow`、`.mergeKind` | 「卡内第二层 `r-2` + `color-mix(text-1 4%)`」「不用 `bg-layer-1`（叠宿主层色会脏）」「类型芯片 11px/1.5、padding `0 6px` + 8% tint、只标类型」 |
+| 裁决片 | `.mergeActionActive`、`.mergeIconLabel` | 「ghost-active 配方 + `font-weight:600`」「按钮内 12px `CheckIcon`」「当前裁决必须同时有底色、描边与对勾」 |
+| 执行通道 | `.mergeFooterSummary` | 整条判据全留（单执行通道、`statusSpacer` + ghost + primary 三件套固定、disabled 三条件） |
+| 长列表滚动 | 「`.mergeScroll` 已并入限高内滚组」**整句删掉**（它是假的） | 「轻量列表仍走限高内滚组」+「合并任务页走 `TaskShell.taskBody` 整页滚」 |
+| `.syncActivity*` 在途活动条（L1127–1130） | 未动 | **全留**（`SyncActivityBar.tsx` 仍在用） |
+
+`DESIGN.md:1577` 的页签那一句（`settingsTabs`/`settingsTab`/`settingsTabOn`）**已由他人划掉**并注明「2026-12-09 已删：页签改用 `Segmented` 原语」——我只核了状态，没再动。另外 12 个 `settings*` 类（`settingsPage`/`settingsGroup`/`settingsRow*`/`settingsNote`…）**是活的，未碰**。
+
+### 12.3 一处遗留，需一句裁决
+
+`DESIGN.md:310`（「含内滚列表的弹窗给滚动容器加 `scrollbar-gutter: stable`」）仍举 `.mergeScroll` 作例子，而该类已删。这一行**不在本轮授权的两处之内**（队长明确「`DESIGN.md` 只许改这两处」），所以我只报不改。改法是一句话：把 `.mergeScroll` 换成 `.dialogBodyScroll`／`.logScroll` 之一。
+
+### 12.4 棘轮
+
+`9124 → 9115`（跟随实测下调）。`node --test tests/file-size-ratchet.test.ts` → **exit 0，3 pass**。

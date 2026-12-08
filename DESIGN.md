@@ -1093,19 +1093,19 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
 
 结构层次（**四层，表面与间距逐层收窄，不靠颜色堆叠**）：概览指标 → 分区卡 → 冲突片 → 结果卡。
 
-- **概览指标块**：`.mergeOverview`（4 等分 grid，gap 8）+ `.mergeTile[data-tone='ok'|'info'|'warn'|'error']`
-  - `.mergeTileValue`（fs-title/600/tabular-nums）+ `.mergeTileLabel`（fs-meta）。
+- **概览指标块**：4 等分 grid（gap 8）+ 四瓦片，瓦片按 `data-tone='ok'|'info'|'warn'|'error'` 分流
+  - 数值行（fs-title / 600 / tabular-nums）+ 标签行（fs-meta）。
   **语义走 `data-tone` 而不是四个类名**（与 Badge/Banner 同一套四态词表）；着色只用
   `color-mix(in srgb, var(--cm-<tone>) 8%, transparent)` 底 + 40% 边框 —— 数字先被读到，颜色只做分级。
   概览是**决策依据**（可自动应用 / 待裁决 / 冲突 / 无变化），因此常驻在正文最上方，不折叠、不收进 `title`。
-- **分区卡**：`.mergeSection` = 0.5px `--cm-line-1` 外框 + `--cm-r-3` + `--cm-surface-1`，
-  相邻卡之间用 `.mergeSection + .mergeSection { margin-top: 8px }` **而不是分隔线**（卡片化后分隔线
-  会与卡边框叠成双层）。卡头 `.mergeSectionHead`：名称 + 裁决 Badge + `.statusSpacer` + 冲突/自动并入计数。
-- **冲突片**：`.mergeConflictRow` 是卡内第二层，用 `--cm-r-2` + `color-mix(in srgb, var(--cm-text-1) 4%)`
+- **分区卡**：0.5px `--cm-line-1` 外框 + `--cm-r-3` + `--cm-surface-1`，
+  相邻卡之间用 `margin-top: 8px` **而不是分隔线**（卡片化后分隔线会与卡边框叠成双层）。
+  卡头：名称 + 裁决 Badge + `.statusSpacer` + 冲突/自动并入计数。
+- **冲突片**：卡内第二层，用 `--cm-r-2` + `color-mix(in srgb, var(--cm-text-1) 4%)`
   抬一档明度（**不再用 `--dsw-alias-bg-layer-1`**：弹窗底色本就随主题变，叠宿主层色会脏）；
-  `.mergeKind` 是字号 11 / 行高 1.5 的芯片（padding `0 6px` + 8% tint），只标注冲突类型。
-- **裁决片**：`.mergeActionActive` = ghost-active 配方（`--cm-ghost-active-fill/border`）+ `font-weight:600`
-  - 按内 `CheckIcon`（12px，包在 `.mergeIconLabel`）。**当前裁决必须同时有底色、描边与对勾**：
+  冲突类型芯片是字号 11 / 行高 1.5（padding `0 6px` + 8% tint），只标注类型。
+- **裁决片**：ghost-active 配方（`--cm-ghost-active-fill/border`）+ `font-weight:600`
+  - 按钮内 12px `CheckIcon`。**当前裁决必须同时有底色、描边与对勾**：
   只靠底色在暗色主题下几乎看不出差别。
 - **动作按可用性条件渲染，而不是「灰着不能点」**（2026-10-21）：分区行的「采用自动合并」只在
   该分区 `decision === 'merge'`（有 merged 载荷）时出现；批量的「全部采用自动合并」只在至少一个分区
@@ -1115,12 +1115,12 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
 - **没有「跳过」这个动作**（2026-10-21 移除）：跳过既没有解决冲突，又与「什么都不点」在引擎侧完全
   等价（空草稿 = 未点名的分区不应用），多一个动作只会让人以为「已经处理过」。草稿缺省为空，
   待裁决分区由正文脚注如实告知（「还有 N 个分区待裁决：本次不会应用它们，下次同步仍会出现」）。
-- **执行通道只有一条（UI-23 的强化用例）**：`.mergeFooterSummary`（裁决进度 `merge.apply.summary`
+- **执行通道只有一条（UI-23 的强化用例）**：脚注进度（裁决进度 `merge.apply.summary`
   · 本次会应用的分区数 `merge.apply.willApply`，可收窄换行）+ `.statusSpacer` + 关闭 ghost +
   「执行合并」primary 三件套**固定在 `Modal.Footer`**；正文里不再出现第二个执行按钮，也不放「关闭」。
   primary 的 disabled 只由「在途 / 预览未就绪 / `hasApplicableSections(preview) === false`」决定 ——
   **不再看草稿是否写了 skip**（草稿为空不代表无事可做：可自动合并的分区不需要用户裁决）。
-- **长列表在受控容器内滚动**：`.mergeScroll` 已并入「长列表限高内滚」组（见本文对应节）。
+- **长列表在受控容器内滚动**：轻量列表仍走「长列表限高内滚」组（见本文对应节）。
   合并任务页整体**不走弹窗内滚** —— 滚动交给 `TaskShell` 的 `.taskBody` 整页滚（2026-11-30，见「一键同步差异确认」节）。
 - **职责切分**：任务页壳 / 状态 / 请求 → `SyncMergeTask.tsx`；分区组与逐项决策的展示 → `SyncConfirmView.tsx`
   （纯展示，无请求无状态，便于单测与复用）。概览/分区/冲突的判定仍在 `merge-view.ts` 纯函数里。
