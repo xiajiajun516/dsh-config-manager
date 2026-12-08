@@ -1,0 +1,1921 @@
+{
+ "meta": {
+  "generatedFor": "dsh-config-manager 全项目 UI 重构 · 阶段 1",
+  "author": "重构审计",
+  "date": "2026-12-08",
+  "mockupRoot": ".tmp/design",
+  "stitchRoot": ".stitch-refactor/out",
+  "realRoot": "src/client",
+  "cssAuthority": "src/client/config-manager.module.css",
+  "counts": {
+   "designScreens": 45,
+   "stitchHtml": 55,
+   "realClientFiles": 180
+  },
+  "schema": "dcm-ui-rebuild/screen-map@1",
+  "validatedAt": "2026-12-08T21:36:24.381Z",
+  "stats": {
+   "rows": 45,
+   "bySpace": {
+    "home-page": 7,
+    "library-page": 6,
+    "sync-page": 13,
+    "three-pages": 7,
+    "environment-page": 12
+   },
+   "byStatus": {
+    "已实现": 37,
+    "部分": 5,
+    "多屏合一": 2,
+    "缺失": 1
+   },
+   "targets": 73,
+   "cssComponentsSpanningMultipleSections": "40/46",
+   "stitchScreens": 55,
+   "stitchScreensWithoutDesignFrame": 19
+  }
+ },
+ "screens": [
+  {
+   "id": "HP-01",
+   "title": "首页（控制中心）",
+   "file": "home.html",
+   "space": "home-page",
+   "pageId": "home",
+   "surface": "page",
+   "privateCss": "home-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "home-ui.css"
+   ],
+   "prefix": "hm-",
+   "stitchRefs": [
+    "P-01"
+   ],
+   "targets": [
+    {
+     "path": "src/client/home/HomePanel.tsx",
+     "export": "HomePanel"
+    },
+    {
+     "path": "src/client/common/ui.tsx",
+     "export": "Card"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "HomePanel.tsx:157 为首页唯一入口；状态条 / 动作工具栏 / 活动卡 / 磁盘卡 / 备份位置卡 / 分区构成卡六块在 module.css §7（3443/3563/3627/3644/4001/4139）逐块有节；鉴 STATUS：状态条四指标段来自 true 数据（§7 3443 注释「可点击导航」）。",
+   "css": {
+    "component": "home",
+    "lineRange": [
+     493,
+     4207
+    ],
+    "sectionStart": "§2 Shell",
+    "sectionEnd": "§7 Page: Overview（控制中心）",
+    "spansMultipleSections": true,
+    "styleKeys": 26
+   }
+  },
+  {
+   "id": "HP-02",
+   "title": "定时备份 · 选择",
+   "file": "schedule.html",
+   "space": "home-page",
+   "pageId": "home",
+   "surface": "modal",
+   "privateCss": "home-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "home-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [
+    "D-01"
+   ],
+   "targets": [
+    {
+     "path": "src/client/home/BackupScheduleCard.tsx",
+     "export": "BackupScheduleCard"
+    },
+    {
+     "path": "src/client/home/BackupSectionsPicker.tsx",
+     "export": "BackupSectionsPicker"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "pages.md D-01 指向 BackupScheduleCard.tsx（HomePanel.tsx:576 Modal）；分区勾选那一块是 BackupSectionsPicker.tsx:82；两卡样式落在 §6 Overlays 2779-2964 与 §3 Primitives。",
+   "css": {
+    "component": "schedule",
+    "lineRange": [
+     228,
+     4096
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§7 Page: Overview（控制中心）",
+    "spansMultipleSections": true,
+    "styleKeys": 17
+   }
+  },
+  {
+   "id": "HP-03",
+   "title": "导出",
+   "file": "export.html",
+   "space": "home-page",
+   "pageId": "home",
+   "surface": "task",
+   "privateCss": "home-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "home-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [
+    "T-01"
+   ],
+   "targets": [
+    {
+     "path": "src/client/export/ExportView.tsx",
+     "export": "ExportView"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "TaskKind='export'（run-store.ts PanelId/TaskKind 段）；ExportView.tsx:87；样式 §9 Page: Export / Import 4327 起。",
+   "css": {
+    "component": "export",
+    "lineRange": [
+     493,
+     4720
+    ],
+    "sectionStart": "§2 Shell",
+    "sectionEnd": "§9 Page: Export / Import",
+    "spansMultipleSections": true,
+    "styleKeys": 18
+   }
+  },
+  {
+   "id": "HP-04",
+   "title": "选择要导出的内容",
+   "file": "picker.html",
+   "space": "home-page",
+   "pageId": "home",
+   "surface": "modal",
+   "privateCss": "home-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "home-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [
+    "D-32"
+   ],
+   "targets": [
+    {
+     "path": "src/client/common/ContentPicker.tsx",
+     "export": "ContentPicker"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "pages.md D-32：ContentPicker.tsx（ExportView.tsx:471 打开）；ContentPicker.tsx:136。",
+   "css": {
+    "component": "picker",
+    "lineRange": [
+     228,
+     8573
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§16 会话体检弹窗（2026-10-12 重构）",
+    "spansMultipleSections": true,
+    "styleKeys": 30
+   }
+  },
+  {
+   "id": "HP-05",
+   "title": "导入（选择备份文件）",
+   "file": "import.html",
+   "space": "home-page",
+   "pageId": "home",
+   "surface": "task",
+   "privateCss": "home-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "home-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [
+    "T-02a",
+    "T-02b"
+   ],
+   "targets": [
+    {
+     "path": "src/client/import/ImportWizardView.tsx",
+     "export": "ImportWizardView"
+    },
+    {
+     "path": "src/client/import/import-wizard-steps.tsx",
+     "export": "SelectStep"
+    },
+    {
+     "path": "src/client/import/import-wizard-steps.tsx",
+     "export": "AnalyzingStep"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "TaskKind='import'；ImportWizardView.tsx:781 承载 9 步向导，第 1-2 步是 SelectStep / AnalyzingStep（import-wizard-steps.tsx 543 行）；本屏对应 Stitch 的 T-02a + T-02b 两屏（一屏两态）。",
+   "css": {
+    "component": "import",
+    "lineRange": [
+     493,
+     5922
+    ],
+    "sectionStart": "§2 Shell",
+    "sectionEnd": "§9 Page: Export / Import",
+    "spansMultipleSections": true,
+    "styleKeys": 19
+   }
+  },
+  {
+   "id": "HP-06",
+   "title": "导入 · 决策详情（解决冲突）",
+   "file": "import-detail.html",
+   "space": "home-page",
+   "pageId": "home",
+   "surface": "task",
+   "privateCss": "home-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "home-ui.css"
+   ],
+   "prefix": "hm-",
+   "stitchRefs": [
+    "T-02c"
+   ],
+   "targets": [
+    {
+     "path": "src/client/import/import-wizard-steps.tsx",
+     "export": "ConflictsStage"
+    },
+    {
+     "path": "src/client/import/ConflictList.tsx",
+     "export": "ConflictList"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "import-wizard-steps.tsx:243 ConflictsStage；决策页分组样式在 module.css 4808（「决策页分组（T3，2026-11-28）」）；ConflictList.tsx 291 行提供逐条裁决行。",
+   "css": {
+    "component": "import-steps",
+    "lineRange": [
+     493,
+     5948
+    ],
+    "sectionStart": "§2 Shell",
+    "sectionEnd": "§9 Page: Export / Import",
+    "spansMultipleSections": true,
+    "styleKeys": 17
+   }
+  },
+  {
+   "id": "HP-07",
+   "title": "从其它 agent 导入",
+   "file": "foreign.html",
+   "space": "home-page",
+   "pageId": "home",
+   "surface": "task",
+   "privateCss": "home-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "home-ui.css"
+   ],
+   "prefix": "hm-",
+   "stitchRefs": [
+    "T-03"
+   ],
+   "targets": [
+    {
+     "path": "src/client/import/ForeignImportView.tsx",
+     "export": "ForeignImportView"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "ForeignImportView.tsx:114；独立一节 §16 Page: Foreign agent import（6704-6842，139 行）。",
+   "css": {
+    "component": "foreign",
+    "lineRange": [
+     493,
+     6836
+    ],
+    "sectionStart": "§2 Shell",
+    "sectionEnd": "§16 Page: Foreign agent import",
+    "spansMultipleSections": true,
+    "styleKeys": 20
+   }
+  },
+  {
+   "id": "LB-01",
+   "title": "产物库",
+   "file": "library.html",
+   "space": "library-page",
+   "pageId": "library",
+   "surface": "page",
+   "privateCss": "library-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "library-ui.css"
+   ],
+   "prefix": "lb-",
+   "stitchRefs": [
+    "P-02"
+   ],
+   "targets": [
+    {
+     "path": "src/client/library/LibraryPanel.tsx",
+     "export": "LibraryPanel"
+    },
+    {
+     "path": "src/client/library/ArtifactRow.tsx",
+     "export": "ArtifactRowView"
+    },
+    {
+     "path": "src/client/library/ArtifactDetail.tsx",
+     "export": "ArtifactDetail"
+    }
+   ],
+   "status": "部分",
+   "evidence": "LibraryPanel.tsx:76 / ArtifactRow.tsx:79 均在；但 2026-12-08 用户定案的「列表 = 时间线（左竖轴 + 来源色轴点）」在代码里零命中（grep timeline|axis 于 ArtifactRow/LibraryPanel 均 false），属待实现形态差异，不是缺组件。",
+   "css": {
+    "component": "library",
+    "lineRange": [
+     493,
+     2453
+    ],
+    "sectionStart": "§2 Shell",
+    "sectionEnd": "§5 Data Display",
+    "spansMultipleSections": true,
+    "styleKeys": 18
+   }
+  },
+  {
+   "id": "LB-02",
+   "title": "恢复计划（双栏 diff）",
+   "file": "library-restore.html",
+   "space": "library-page",
+   "pageId": "library",
+   "surface": "modal",
+   "privateCss": "library-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "library-ui.css"
+   ],
+   "prefix": "lb-",
+   "stitchRefs": [
+    "D-02"
+   ],
+   "targets": [
+    {
+     "path": "src/client/library/RestorePlanView.tsx",
+     "export": "RestorePlanView"
+    },
+    {
+     "path": "src/client/common/DiffTable.tsx",
+     "export": "DiffTable"
+    }
+   ],
+   "status": "部分",
+   "evidence": "RestorePlanView.tsx:139 + DiffTable.tsx；现有样式是「git 风格恢复预览：分组行 + 左右双栏逐行对照」（5551），而 library-page/README 定的新形态是「逐行差异**行内展开**、单列、红减绿增」——需按 README 改，不是重建。",
+   "css": {
+    "component": "restore-plan",
+    "lineRange": [
+     2026,
+     5743
+    ],
+    "sectionStart": "§3 Primitives",
+    "sectionEnd": "§9 Page: Export / Import",
+    "spansMultipleSections": true,
+    "styleKeys": 19
+   }
+  },
+  {
+   "id": "LB-03",
+   "title": "迁移前咨询",
+   "file": "library-consult.html",
+   "space": "library-page",
+   "pageId": "library",
+   "surface": "modal",
+   "privateCss": "library-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "library-ui.css"
+   ],
+   "prefix": "lb-",
+   "stitchRefs": [
+    "D-03"
+   ],
+   "targets": [
+    {
+     "path": "src/client/consult/ConsultCard.tsx",
+     "export": "ConsultCard"
+    },
+    {
+     "path": "src/client/library/LibraryActions.tsx",
+     "export": "LibraryActions"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "ConsultCard.tsx:23；入口 LibraryActions.tsx:118（pages.md 记 LibraryActions.tsx:396 起 Modal）；样式 8516（「D-03 迁移前咨询」）。",
+   "css": {
+    "component": "consult",
+    "lineRange": [
+     1929,
+     8554
+    ],
+    "sectionStart": "§3 Primitives",
+    "sectionEnd": "§16 会话体检弹窗（2026-10-12 重构）",
+    "spansMultipleSections": true,
+    "styleKeys": 13
+   }
+  },
+  {
+   "id": "LB-04",
+   "title": "查看与对比（备份内容）",
+   "file": "library-inspect.html",
+   "space": "library-page",
+   "pageId": "library",
+   "surface": "modal",
+   "privateCss": "library-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "library-ui.css"
+   ],
+   "prefix": "lb-",
+   "stitchRefs": [
+    "D-05"
+   ],
+   "targets": [
+    {
+     "path": "src/client/library/BackupInspectView.tsx",
+     "export": "BackupInspectView"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "BackupInspectView.tsx:23（94 行）；入口 LibraryActions.tsx:542；样式 8617（「D-05 备份内容查看」）。",
+   "css": {
+    "component": "backup-inspect",
+    "lineRange": [
+     2026,
+     8662
+    ],
+    "sectionStart": "§3 Primitives",
+    "sectionEnd": "§16 会话体检弹窗（2026-10-12 重构）",
+    "spansMultipleSections": true,
+    "styleKeys": 13
+   }
+  },
+  {
+   "id": "LB-05",
+   "title": "删除确认（含远端快照）",
+   "file": "library-delete.html",
+   "space": "library-page",
+   "pageId": "library",
+   "surface": "modal",
+   "privateCss": "library-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "library-ui.css"
+   ],
+   "prefix": "lb-",
+   "stitchRefs": [
+    "D-07"
+   ],
+   "targets": [
+    {
+     "path": "src/client/library/LibraryActions.tsx",
+     "export": "LibraryActions"
+    },
+    {
+     "path": "src/client/common/ConfirmDialog.tsx",
+     "export": "ConfirmDialog"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "两态（删文件 / 删远端快照）由 LibraryActions.tsx:118 同一组件按类型分流；「当前基线」注意盒样式 8705（「D-07 删除确认里的『当前基线』注意盒（稿 D-07:214-219）」）。",
+   "css": {
+    "component": "library-actions",
+    "lineRange": [
+     2142,
+     8720
+    ],
+    "sectionStart": "§4 Surfaces",
+    "sectionEnd": "§16 会话体检弹窗（2026-10-12 重构）",
+    "spansMultipleSections": true,
+    "styleKeys": 20
+   }
+  },
+  {
+   "id": "LB-06",
+   "title": "拉取进度",
+   "file": "library-pull.html",
+   "space": "library-page",
+   "pageId": "library",
+   "surface": "modal",
+   "privateCss": "library-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "library-ui.css"
+   ],
+   "prefix": "lb-",
+   "stitchRefs": [
+    "D-04"
+   ],
+   "targets": [
+    {
+     "path": "src/client/library/LibraryActions.tsx",
+     "export": "LibraryActions"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "LibraryActions.tsx:118；进度条为不定态（library-page/README：「宿主不回报分区级进度，不编百分比」，对应 LibraryActions.tsx:465-475）；样式 8562（「D-04 拉取 / 下载」）。",
+   "css": {
+    "component": "library-actions",
+    "lineRange": [
+     2142,
+     8720
+    ],
+    "sectionStart": "§4 Surfaces",
+    "sectionEnd": "§16 会话体检弹窗（2026-10-12 重构）",
+    "spansMultipleSections": true,
+    "styleKeys": 20
+   }
+  },
+  {
+   "id": "SY-01",
+   "title": "同步主页（8 态）",
+   "file": "sync-main.html",
+   "space": "sync-page",
+   "pageId": "sync",
+   "surface": "page",
+   "privateCss": "sync-ui.css（共用层，本空间无私有层）",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [
+    "P-03"
+   ],
+   "targets": [
+    {
+     "path": "src/client/sync/SyncPanel.tsx",
+     "export": "SyncPanel"
+    },
+    {
+     "path": "src/client/sync/SyncChannelEntryCard.tsx",
+     "export": "SyncChannelEntryCard"
+    },
+    {
+     "path": "src/client/sync/SyncChannelSection.tsx",
+     "export": "SyncChannelSection"
+    }
+   ],
+   "status": "部分",
+   "evidence": "SyncPanel.tsx:328（1550 行）承载页面；样式 8726（「W2 同步屏（P-03）」）。差三处：①「先看差异」无客户端方法（sync-api.ts 中 v2/diff 命中 0）；②「取消同步」**端点与客户端方法都已存在**（sync-api.ts:1251 SyncApi.cancel），缺的只是 UI 入口——sync-page/README「需新增端点或复用 /sync/cancel」这句已落后；③设备视图实为 SyncV2Devices.tsx（76 行，由 SyncV2Section 渲染），README 记『无对应』同样落后。",
+   "css": {
+    "component": "sync-panel",
+    "lineRange": [
+     380,
+     5190
+    ],
+    "sectionStart": "§2 Shell",
+    "sectionEnd": "§9 Page: Export / Import",
+    "spansMultipleSections": true,
+    "styleKeys": 14
+   }
+  },
+  {
+   "id": "SY-02",
+   "title": "通道卡 + ⋯ 菜单",
+   "file": "sync-channel-menu.html",
+   "space": "sync-page",
+   "pageId": "sync",
+   "surface": "page",
+   "privateCss": "sync-ui.css（共用层，本空间无私有层）",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [
+    "P-03"
+   ],
+   "targets": [
+    {
+     "path": "src/client/sync/SyncChannelEntryCard.tsx",
+     "export": "SyncChannelEntryCard"
+    },
+    {
+     "path": "src/client/common/MoreMenu.tsx",
+     "export": "MoreMenu"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "SyncChannelEntryCard.tsx:21（243 行）；菜单项五条（改配置/同步内容/自动同步/重试未落地/断开）对应的入口在 SyncPanel.tsx 内；sync-page/README「页面级控件覆盖情况」表逐项标了已覆盖。",
+   "css": {
+    "component": "sync-channel-card",
+    "lineRange": [
+     228,
+     8729
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§16 会话体检弹窗（2026-10-12 重构）",
+    "spansMultipleSections": true,
+    "styleKeys": 15
+   }
+  },
+  {
+   "id": "SY-03",
+   "title": "通道配置（6 态：git / git-pick / git-new / webdav / s3 / gist）",
+   "file": "sync-channel-config.html",
+   "space": "sync-page",
+   "pageId": "sync",
+   "surface": "modal",
+   "privateCss": "sync-ui.css（共用层，本空间无私有层）",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [
+    "D-08"
+   ],
+   "targets": [
+    {
+     "path": "src/client/sync/ChannelConfigDialog.tsx",
+     "export": "ChannelConfigDialog"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "ChannelConfigDialog.tsx:61（482 行）；配套 SyncRepositoryPicker.tsx 248 行摊仓库下拉；静默保存回执有专节 1743。",
+   "css": {
+    "component": "channel-config",
+    "lineRange": [
+     374,
+     2453
+    ],
+    "sectionStart": "§2 Shell",
+    "sectionEnd": "§5 Data Display",
+    "spansMultipleSections": true,
+    "styleKeys": 9
+   }
+  },
+  {
+   "id": "SY-04",
+   "title": "自动同步（3 态）",
+   "file": "sync-autosync.html",
+   "space": "sync-page",
+   "pageId": "sync",
+   "surface": "modal",
+   "privateCss": "sync-ui.css（共用层，本空间无私有层）",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [],
+   "targets": [
+    {
+     "path": "src/client/sync/AutosyncCard.tsx",
+     "export": "AutosyncCard"
+    },
+    {
+     "path": "src/client/sync/AutoApplyPickerDialog.tsx",
+     "export": "AutoApplyPickerDialog"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "AutosyncCard.tsx:82（297 行）+ AutoApplyPickerDialog.tsx:69（182 行，对应第 3 态 pick）；无对应 Stitch 屏（D 系列未单出此屏）。",
+   "css": {
+    "component": "autosync",
+    "lineRange": [
+     2026,
+     8919
+    ],
+    "sectionStart": "§3 Primitives",
+    "sectionEnd": "§16 会话体检弹窗（2026-10-12 重构）",
+    "spansMultipleSections": true,
+    "styleKeys": 16
+   }
+  },
+  {
+   "id": "SY-05",
+   "title": "同步设置（3 态：内容 / 加密 / 选择会话）",
+   "file": "sync-settings.html",
+   "space": "sync-page",
+   "pageId": "sync",
+   "surface": "modal",
+   "privateCss": "sync-ui.css（共用层，本空间无私有层）",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [
+    "D-39"
+   ],
+   "targets": [
+    {
+     "path": "src/client/sync/SyncSettingsDialog.tsx",
+     "export": "SyncSettingsDialog"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "SyncSettingsDialog.tsx:57（378 行）；样式两处 8818（同步设置弹窗）+ 8858（行式设置页 D-39）；pages.md 把 D-39 标为唯一 done 的同步屏。",
+   "css": {
+    "component": "sync-settings",
+    "lineRange": [
+     813,
+     8907
+    ],
+    "sectionStart": "§3 Primitives",
+    "sectionEnd": "§16 会话体检弹窗（2026-10-12 重构）",
+    "spansMultipleSections": true,
+    "styleKeys": 22
+   }
+  },
+  {
+   "id": "SY-06",
+   "title": "工作副本（2 态：正常 / 地址不匹配）",
+   "file": "sync-workdir.html",
+   "space": "sync-page",
+   "pageId": "sync",
+   "surface": "page",
+   "privateCss": "sync-ui.css（共用层，本空间无私有层）",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [
+    "D-15"
+   ],
+   "targets": [
+    {
+     "path": "src/client/sync/WorkDirCard.tsx",
+     "export": "WorkDirCard"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "WorkDirCard.tsx:35（147 行）；嵌入通道卡而非独立菜单项（页内区块，surface 记 page）；重新克隆确认是 pages.md D-15（WorkDirCard.tsx:137）。",
+   "css": {
+    "component": "workdir",
+    "lineRange": [
+     228,
+     4708
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§9 Page: Export / Import",
+    "spansMultipleSections": true,
+    "styleKeys": 9
+   }
+  },
+  {
+   "id": "SY-07",
+   "title": "推送预览",
+   "file": "sync-push-preview.html",
+   "space": "sync-page",
+   "pageId": "sync",
+   "surface": "modal",
+   "privateCss": "sync-ui.css（共用层，本空间无私有层）",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [
+    "D-11"
+   ],
+   "targets": [
+    {
+     "path": "src/client/sync/PushPreviewCard.tsx",
+     "export": "PushPreviewCard"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "PushPreviewCard.tsx:23（73 行）+ PushReportSections.tsx 35 行；入口 SyncPanel.tsx:1462；体积阈值常量 PUSH_PREVIEW_WARN_UNIT_BYTES / PUSH_PREVIEW_WARN_TOTAL_BYTES 在 sync-view.ts。",
+   "css": {
+    "component": "push-preview",
+    "lineRange": [
+     1929,
+     5328
+    ],
+    "sectionStart": "§3 Primitives",
+    "sectionEnd": "§9 Page: Export / Import",
+    "spansMultipleSections": true,
+    "styleKeys": 4
+   }
+  },
+  {
+   "id": "SY-08",
+   "title": "提示条（5 类）",
+   "file": "sync-banners.html",
+   "space": "sync-page",
+   "pageId": "sync",
+   "surface": "page",
+   "privateCss": "sync-ui.css（共用层，本空间无私有层）",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [
+    "P-03"
+   ],
+   "targets": [
+    {
+     "path": "src/client/sync/UnreadableSnapshotsBanner.tsx",
+     "export": "UnreadableSnapshotsBanner"
+    },
+    {
+     "path": "src/client/common/ui.tsx",
+     "export": "Banner"
+    }
+   ],
+   "status": "多屏合一",
+   "evidence": "五类提示条没有独立落点，全部由 SyncPanel 在页面顶部按状态渲染（SyncPanel.tsx 引用 UnreadableSnapshotsBanner 3 处）；四态底色由 common/ui.tsx 的 Banner 提供（样式 1782「横幅（四态；紧凑）」）；其余文案键在 sync-view.ts（gistSessionsRiskKey / privateRepoHint / cloudIssueKey）。→ 与 SY-01 同一落点。",
+   "css": {
+    "component": "sync-panel",
+    "lineRange": [
+     380,
+     5190
+    ],
+    "sectionStart": "§2 Shell",
+    "sectionEnd": "§9 Page: Export / Import",
+    "spansMultipleSections": true,
+    "styleKeys": 14
+   }
+  },
+  {
+   "id": "SY-09",
+   "title": "差异确认（逐项裁决）",
+   "file": "sync-confirm.html",
+   "space": "sync-page",
+   "pageId": "sync",
+   "surface": "task",
+   "privateCss": "sync-ui.css（共用层，本空间无私有层）",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [
+    "D-10"
+   ],
+   "targets": [
+    {
+     "path": "src/client/sync/SyncConfirmView.tsx",
+     "export": "SyncConfirmView"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "SyncConfirmView.tsx:102（621 行）；样式 5333（「一键同步差异确认：单条待确认项（2026-10）」）；批量裁决判据 isBulkDecidable 在 sync-view.ts（与 AGENTS.md 的一键同步硬规则同源）。",
+   "css": {
+    "component": "sync-confirm",
+    "lineRange": [
+     493,
+     5929
+    ],
+    "sectionStart": "§2 Shell",
+    "sectionEnd": "§9 Page: Export / Import",
+    "spansMultipleSections": true,
+    "styleKeys": 27
+   }
+  },
+  {
+   "id": "SY-10",
+   "title": "差异预览（v2 diff）",
+   "file": "sync-diff.html",
+   "space": "sync-page",
+   "pageId": "sync",
+   "surface": "modal",
+   "privateCss": "sync-ui.css（共用层，本空间无私有层）",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [],
+   "targets": [
+    {
+     "path": "src/client/sync/sync-api.ts",
+     "export": "SYNC_CREDENTIAL_REF"
+    }
+   ],
+   "status": "缺失",
+   "evidence": "实测 sync-api.ts 中 `v2/diff` 命中 0、routes.ts 命中 0 —— 客户端与路由表都没有这条能力；sync-page/README 亦标「**新控件**，现无对应，应接 POST /sync/v2/diff（客户端尚无方法，见台账 §3.A）」。targets 只列了将要扩展的文件，不代表已实现。",
+   "css": {
+    "component": null,
+    "lineRange": null,
+    "sectionStart": null,
+    "sectionEnd": null,
+    "spansMultipleSections": null,
+    "styleKeys": null
+   }
+  },
+  {
+   "id": "SY-11",
+   "title": "冲突详情",
+   "file": "sync-conflict.html",
+   "space": "sync-page",
+   "pageId": "sync",
+   "surface": "task",
+   "privateCss": "sync-ui.css（共用层，本空间无私有层）",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [
+    "D-13"
+   ],
+   "targets": [
+    {
+     "path": "src/client/sync/SyncMergeTask.tsx",
+     "export": "SyncMergeTask"
+    },
+    {
+     "path": "src/client/sync/SyncConfirmView.tsx",
+     "export": "SyncConfirmView"
+    }
+   ],
+   "status": "部分",
+   "evidence": "落点已从 Modal 搬到任务面板：`merge-view.ts:5/14` 注释明写「原先与之并存的 MergeModal + MergePreviewView」已删，改用 SyncMergeTask（TaskKind='sync-merge'，SyncMergeTask.tsx:46 渲染 SyncConfirmView）。**pages.md D-13 指向的 `sync/MergeModal.tsx` + `MergePreviewView.tsx` 两个文件已不存在** —— 那份清单（2026-11-10）已过期。冲突详情是合并任务页的一态，不是独立弹窗。",
+   "css": {
+    "component": "merge-task",
+    "lineRange": [
+     null,
+     null
+    ],
+    "spansMultipleSections": false,
+    "styleKeys": 0
+   }
+  },
+  {
+   "id": "SY-12",
+   "title": "回到某一版（快照回滚）",
+   "file": "sync-restore.html",
+   "space": "sync-page",
+   "pageId": "sync",
+   "surface": "page",
+   "privateCss": "sync-ui.css（共用层，本空间无私有层）",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [],
+   "targets": [
+    {
+     "path": "src/client/sync/SyncPanel.tsx",
+     "export": "SyncPanel"
+    }
+   ],
+   "status": "多屏合一",
+   "evidence": "没有独立的「回到某一版」页面：它是 sync-main 的 snapshot 下拉态（sync-page/README 状态表 `snapshot`：「该下拉**向上展开**（同一张卡，不跳页）」），选中即 POST /sync/sync 带 snapshotId，实现在 SyncPanel.tsx 的 1284-1327 动作行。→ 与 SY-01 同一落点。",
+   "css": {
+    "component": "sync-panel",
+    "lineRange": [
+     380,
+     5190
+    ],
+    "sectionStart": "§2 Shell",
+    "sectionEnd": "§9 Page: Export / Import",
+    "spansMultipleSections": true,
+    "styleKeys": 14
+   }
+  },
+  {
+   "id": "SY-13",
+   "title": "任务队列（Sync 2.0）",
+   "file": "sync-v2-tasks.html",
+   "space": "sync-page",
+   "pageId": "sync",
+   "surface": "page",
+   "privateCss": "sync-ui.css（共用层，本空间无私有层）",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css"
+   ],
+   "prefix": "sy-",
+   "stitchRefs": [],
+   "targets": [
+    {
+     "path": "src/client/sync/v2/SyncV2Section.tsx",
+     "export": "SyncV2Section"
+    },
+    {
+     "path": "src/client/sync/v2/SyncV2TaskProgress.tsx",
+     "export": "SyncV2TaskProgress"
+    },
+    {
+     "path": "src/client/sync/v2/SyncV2Dashboard.tsx",
+     "export": "SyncV2Dashboard"
+    },
+    {
+     "path": "src/client/sync/v2/SyncV2Devices.tsx",
+     "export": "SyncV2Devices"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "SyncV2Section.tsx:76（240 行）按序渲染 SyncV2Dashboard / SyncV2Devices / SyncV2TaskProgress / SyncV2TaskRow / SyncV2Unavailable；被 SyncPanel 引用 3 处。样式是**独立追加块** 9069-9234（「Sync 2.0 视图层（WS-F）」），挂在「§? 覆盖面体检卡（S8）」节头之后。",
+   "css": {
+    "component": "v2-tasks",
+    "lineRange": [
+     9077,
+     9192
+    ],
+    "sectionStart": "§? 覆盖面体检卡（S8）",
+    "sectionEnd": "§? 覆盖面体检卡（S8）",
+    "spansMultipleSections": false,
+    "styleKeys": 12
+   }
+  },
+  {
+   "id": "TP-01",
+   "title": "运行中（运行中心）",
+   "file": "activity.html",
+   "space": "three-pages",
+   "pageId": null,
+   "surface": "task",
+   "privateCss": "tp-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "tp-ui.css"
+   ],
+   "prefix": "tp-",
+   "stitchRefs": [
+    "T-06"
+   ],
+   "targets": [
+    {
+     "path": "src/client/common/RunsCenter.tsx",
+     "export": "RunsCenter"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "TaskKind='runs'（run-store.ts）；RunsCenter.tsx:67（458 行）；样式 3077 起的 Overlays 长块 + §10-13 过渡页 6039 之后的运行中块。three-pages/README 记录了 2026-12-08 改名「活动 → 运行中」。",
+   "css": {
+    "component": "runs-center",
+    "lineRange": [
+     726,
+     3321
+    ],
+    "sectionStart": "§2 Shell",
+    "sectionEnd": "§6 Overlays",
+    "spansMultipleSections": true,
+    "styleKeys": 22
+   }
+  },
+  {
+   "id": "TP-02",
+   "title": "运行中 · 终止导入决策",
+   "file": "activity-cancel.html",
+   "space": "three-pages",
+   "pageId": null,
+   "surface": "modal",
+   "privateCss": "tp-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "tp-ui.css"
+   ],
+   "prefix": "tp-",
+   "stitchRefs": [
+    "D-31"
+   ],
+   "targets": [
+    {
+     "path": "src/client/common/RunsCenter.tsx",
+     "export": "RunsCenter"
+    },
+    {
+     "path": "src/client/common/ConfirmDialog.tsx",
+     "export": "ConfirmDialog"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "pages.md D-31：RunsCenter.tsx:307 取消确认；本屏是 RunsCenter 上的一个 Modal（surface=modal），落点与 TP-01 同一组件。",
+   "css": {
+    "component": "runs-center",
+    "lineRange": [
+     726,
+     3321
+    ],
+    "sectionStart": "§2 Shell",
+    "sectionEnd": "§6 Overlays",
+    "spansMultipleSections": true,
+    "styleKeys": 22
+   }
+  },
+  {
+   "id": "TP-03",
+   "title": "迁移历史",
+   "file": "history.html",
+   "space": "three-pages",
+   "pageId": null,
+   "surface": "task",
+   "privateCss": "tp-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "tp-ui.css"
+   ],
+   "prefix": "tp-",
+   "stitchRefs": [
+    "T-07"
+   ],
+   "targets": [
+    {
+     "path": "src/client/history/HistoryPanel.tsx",
+     "export": "HistoryPanel"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "TaskKind='history'；HistoryPanel.tsx:69（486 行）；骨架样式 6098（「迁移历史加载骨架（2026-11-14）」）；字典 history/history-locales.ts 173 行。",
+   "css": {
+    "component": "history",
+    "lineRange": [
+     228,
+     6209
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§10-13 过渡页样式（逐页重建时替换/细化）",
+    "spansMultipleSections": true,
+    "styleKeys": 28
+   }
+  },
+  {
+   "id": "TP-04",
+   "title": "关于",
+   "file": "about.html",
+   "space": "three-pages",
+   "pageId": null,
+   "surface": "task",
+   "privateCss": "tp-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "tp-ui.css"
+   ],
+   "prefix": "tp-",
+   "stitchRefs": [
+    "T-08"
+   ],
+   "targets": [
+    {
+     "path": "src/client/about/AboutPanel.tsx",
+     "export": "AboutPanel"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "TaskKind='about'；AboutPanel.tsx:84（359 行）+ about-view.ts 255 行纯函数；纯函数有单测，UI 只装配。",
+   "css": {
+    "component": "about",
+    "lineRange": [
+     493,
+     6351
+    ],
+    "sectionStart": "§2 Shell",
+    "sectionEnd": "§10-13 过渡页样式（逐页重建时替换/细化）",
+    "spansMultipleSections": true,
+    "styleKeys": 12
+   }
+  },
+  {
+   "id": "TP-05",
+   "title": "关于 · 更新到新版本",
+   "file": "about-update.html",
+   "space": "three-pages",
+   "pageId": null,
+   "surface": "modal",
+   "privateCss": "tp-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "tp-ui.css"
+   ],
+   "prefix": "tp-",
+   "stitchRefs": [
+    "D-27"
+   ],
+   "targets": [
+    {
+     "path": "src/client/about/PluginUpdateDialog.tsx",
+     "export": "PluginUpdateDialog"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "PluginUpdateDialog.tsx:58（187 行）；样式 2965（「插件自更新弹窗（『新版本 → 立即更新』，2026-10）」）；失败码映射在 plugin-update-view.ts。",
+   "css": {
+    "component": "update-dialog",
+    "lineRange": [
+     2190,
+     2986
+    ],
+    "sectionStart": "§4 Surfaces",
+    "sectionEnd": "§6 Overlays",
+    "spansMultipleSections": true,
+    "styleKeys": 6
+   }
+  },
+  {
+   "id": "TP-06",
+   "title": "关于 · 更新内容",
+   "file": "about-release-notes.html",
+   "space": "three-pages",
+   "pageId": null,
+   "surface": "modal",
+   "privateCss": "tp-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "tp-ui.css"
+   ],
+   "prefix": "tp-",
+   "stitchRefs": [
+    "D-28"
+   ],
+   "targets": [
+    {
+     "path": "src/client/about/ReleaseNotesDialog.tsx",
+     "export": "ReleaseNotesDialog"
+    },
+    {
+     "path": "src/client/about/ReleaseBody.tsx",
+     "export": "ReleaseBody"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "ReleaseNotesDialog.tsx:81 + ReleaseBody.tsx:114；Markdown 结构化块样式 6369（「更新日志（ReleaseBody 结构化 Markdown 块 / ReleaseNotesDialog 卡片流）」）；解析在 release-notes-view.ts 364 行。",
+   "css": {
+    "component": "release-notes",
+    "lineRange": [
+     2453,
+     6504
+    ],
+    "sectionStart": "§5 Data Display",
+    "sectionEnd": "§10-13 过渡页样式（逐页重建时替换/细化）",
+    "spansMultipleSections": true,
+    "styleKeys": 13
+   }
+  },
+  {
+   "id": "TP-07",
+   "title": "首页 · 最近活动（局部稿 X1）",
+   "file": "home-recent-runs.html",
+   "space": "three-pages",
+   "pageId": "home",
+   "surface": "page",
+   "privateCss": "tp-ui.css + tp-x1.css + home-ui.css（跨两层）",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "tp-ui.css",
+    "home-ui.css",
+    "tp-x1.css"
+   ],
+   "prefix": "hm-",
+   "stitchRefs": [
+    "P-01"
+   ],
+   "targets": [
+    {
+     "path": "src/client/home/HomePanel.tsx",
+     "export": "HomePanel"
+    },
+    {
+     "path": "src/client/history/HistoryPanel.tsx",
+     "export": "HistoryPanel"
+    }
+   ],
+   "status": "部分",
+   "evidence": "落点是首页活动卡（§7 3627），但本屏新增两件东西在代码里没有：①数据来源标注「来自迁移历史」；②「查看全部」按钮（`data-go=\"task.kind=history\"`）。three-pages/README 明确「首页『最近活动』的数据来自迁移历史…跳运行中心 = 一行都对不上」，故必须接 TaskKind='history' 而非 runs。→ 改 HomePanel，不是新建页。",
+   "css": {
+    "component": "home",
+    "lineRange": [
+     493,
+     4207
+    ],
+    "sectionStart": "§2 Shell",
+    "sectionEnd": "§7 Page: Overview（控制中心）",
+    "spansMultipleSections": true,
+    "styleKeys": 26
+   }
+  },
+  {
+   "id": "EV-01",
+   "title": "环境 · 档案（列表）",
+   "file": "env-profiles.html",
+   "space": "environment-page",
+   "pageId": "environment",
+   "surface": "page",
+   "privateCss": "env-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "env-ui.css"
+   ],
+   "prefix": "ev-",
+   "stitchRefs": [
+    "P-04"
+   ],
+   "targets": [
+    {
+     "path": "src/client/environment/EnvironmentPanel.tsx",
+     "export": "EnvironmentPanel"
+    },
+    {
+     "path": "src/client/task/TaskShell.tsx",
+     "export": "TaskShell"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "PanelId='environment' 且 profiles 切片 subView='list'（run-store.ts）；EnvironmentPanel.tsx:127（981 行）；行样式 `.profileRow` 等 12 个选择器在 6225-6290 —— **注意它们寄居在「§10-13 过渡页样式」节头之下**（6039），注释还写着「迁移历史加载骨架」，节头与内容不符。",
+   "css": {
+    "component": "env-panel",
+    "lineRange": [
+     228,
+     6329
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§10-13 过渡页样式（逐页重建时替换/细化）",
+    "spansMultipleSections": true,
+    "styleKeys": 25
+   }
+  },
+  {
+   "id": "EV-02",
+   "title": "环境 · 档案 · 抽屉",
+   "file": "env-profile-drawer.html",
+   "space": "environment-page",
+   "pageId": "environment",
+   "surface": "modal",
+   "privateCss": "env-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "env-ui.css"
+   ],
+   "prefix": "ev-",
+   "stitchRefs": [
+    "D-16"
+   ],
+   "targets": [
+    {
+     "path": "src/client/environment/EnvironmentPanel.tsx",
+     "export": "EnvironmentPanel"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "同一组件内的详情态：EnvironmentPanel.tsx 的 `detail / detailLoading / detailError` 三态 + pages.md D-16「档案详情（package.json / patch 原文）EnvironmentPanel.tsx:742」；复制/改名/删除三个行内动作在 P07 行（env README §四）。",
+   "css": {
+    "component": "env-panel",
+    "lineRange": [
+     228,
+     6329
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§10-13 过渡页样式（逐页重建时替换/细化）",
+    "spansMultipleSections": true,
+    "styleKeys": 25
+   }
+  },
+  {
+   "id": "EV-03",
+   "title": "环境 · 健康（空/健康态）",
+   "file": "env-health.html",
+   "space": "environment-page",
+   "pageId": "environment",
+   "surface": "page",
+   "privateCss": "env-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "env-ui.css"
+   ],
+   "prefix": "ev-",
+   "stitchRefs": [
+    "P-05"
+   ],
+   "targets": [
+    {
+     "path": "src/client/recovery/RecoveryPanel.tsx",
+     "export": "RecoveryPanel"
+    },
+    {
+     "path": "src/client/recovery/CoverageAuditCard.tsx",
+     "export": "CoverageAuditCard"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "维护与诊断 = 同一页的另一个子视图：`runStore.patch({ panel:'environment', profiles:{ subView:'maintenance' } })`（ConfigManagerSection.tsx:339，⌘K `maintenance.open` 同路）；RecoveryPanel.tsx:226（1011 行）。四张诊断卡（磁盘/覆盖面/会话体检/回滚）各有组件，覆盖面体检卡样式 8928（141 行）。",
+   "css": {
+    "component": "recovery",
+    "lineRange": [
+     228,
+     5328
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§9 Page: Export / Import",
+    "spansMultipleSections": true,
+    "styleKeys": 19
+   }
+  },
+  {
+   "id": "EV-04",
+   "title": "环境 · 健康（有事态）",
+   "file": "env-health-attention.html",
+   "space": "environment-page",
+   "pageId": "environment",
+   "surface": "page",
+   "privateCss": "env-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "env-ui.css"
+   ],
+   "prefix": "ev-",
+   "stitchRefs": [
+    "P-05"
+   ],
+   "targets": [
+    {
+     "path": "src/client/recovery/RecoveryPanel.tsx",
+     "export": "RecoveryPanel"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "同一子视图的事态分支；横幅规格来自 recovery-view.ts 的 `recoveryBannerSpec` / `recoveryBlockReason`（378 行纯函数，有单测）。",
+   "css": {
+    "component": "recovery",
+    "lineRange": [
+     228,
+     5328
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§9 Page: Export / Import",
+    "spansMultipleSections": true,
+    "styleKeys": 19
+   }
+  },
+  {
+   "id": "EV-05",
+   "title": "环境 · 事故处置",
+   "file": "env-incident-drawer.html",
+   "space": "environment-page",
+   "pageId": "environment",
+   "surface": "modal",
+   "privateCss": "env-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "env-ui.css"
+   ],
+   "prefix": "ev-",
+   "stitchRefs": [
+    "D-20",
+    "D-21"
+   ],
+   "targets": [
+    {
+     "path": "src/client/recovery/RecoveryPanel.tsx",
+     "export": "RecoveryPanel"
+    },
+    {
+     "path": "src/client/recovery/incident-api.ts",
+     "export": ""
+    }
+   ],
+   "status": "已实现",
+   "evidence": "RecoveryPanel.tsx:226 内四个确认弹窗开关（confirmOpen / dismissOpen / retryOpen / lockConfirmOpen）+ recovery/incident-api.ts；pages.md D-20/D-21 分别指向 RecoveryPanel.tsx:851 与 866/879/894/906/917。",
+   "css": {
+    "component": "recovery",
+    "lineRange": [
+     228,
+     5328
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§9 Page: Export / Import",
+    "spansMultipleSections": true,
+    "styleKeys": 19
+   }
+  },
+  {
+   "id": "EV-06",
+   "title": "环境 · 空间（磁盘占用）",
+   "file": "env-space.html",
+   "space": "environment-page",
+   "pageId": "environment",
+   "surface": "page",
+   "privateCss": "env-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "env-ui.css"
+   ],
+   "prefix": "p-",
+   "stitchRefs": [],
+   "targets": [
+    {
+     "path": "src/client/environment/maintenance/DiskUsageCard.tsx",
+     "export": "DiskUsageCard"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "DiskUsageCard.tsx:40（305 行）；分区行样式见 §7 3692（「磁盘明细：单行式分区行（2026-11-14）」）与清理块 3759；本屏只有分区与清理入口，不含覆盖面（实测 env-space.html 无「覆盖面」字样）。",
+   "css": {
+    "component": "disk",
+    "lineRange": [
+     63,
+     3799
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§7 Page: Overview（控制中心）",
+    "spansMultipleSections": true,
+    "styleKeys": 21
+   }
+  },
+  {
+   "id": "EV-07",
+   "title": "环境 · 空间 · 清理确认",
+   "file": "env-cleanup.html",
+   "space": "environment-page",
+   "pageId": "environment",
+   "surface": "modal",
+   "privateCss": "env-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "env-ui.css"
+   ],
+   "prefix": "ev-",
+   "stitchRefs": [
+    "D-26"
+   ],
+   "targets": [
+    {
+     "path": "src/client/environment/maintenance/DiskUsageCard.tsx",
+     "export": "DiskUsageCard"
+    },
+    {
+     "path": "src/client/common/ConfirmDialog.tsx",
+     "export": "ConfirmDialog"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "pages.md D-26：DiskUsageCard.tsx:280 清理确认；清理候选只含可重建区 + 显式勾选的过期导出（AGENTS.md 硬规则，snapshots/sync 永不进候选）。",
+   "css": {
+    "component": "disk",
+    "lineRange": [
+     63,
+     3799
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§7 Page: Overview（控制中心）",
+    "spansMultipleSections": true,
+    "styleKeys": 21
+   }
+  },
+  {
+   "id": "EV-08",
+   "title": "环境 · 修复（恢复流程）",
+   "file": "env-repair.html",
+   "space": "environment-page",
+   "pageId": "environment",
+   "surface": "page",
+   "privateCss": "env-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "env-ui.css"
+   ],
+   "prefix": "ev-",
+   "stitchRefs": [
+    "P-05"
+   ],
+   "targets": [
+    {
+     "path": "src/client/recovery/RecoveryPanel.tsx",
+     "export": "RecoveryPanel"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "environment-page/README §五 口径：维护子视图的标题是「恢复」（真实 `view.recovery`），不是「维护与诊断」；RecoveryPanel.tsx:226 + recovery-view.ts 的 `toRecoveryView` / `toRecoveryPreviewView`。",
+   "css": {
+    "component": "recovery",
+    "lineRange": [
+     228,
+     5328
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§9 Page: Export / Import",
+    "spansMultipleSections": true,
+    "styleKeys": 19
+   }
+  },
+  {
+   "id": "EV-09",
+   "title": "环境 · 修复 · 布局归位",
+   "file": "env-repair-layout.html",
+   "space": "environment-page",
+   "pageId": "environment",
+   "surface": "page",
+   "privateCss": "env-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "env-ui.css"
+   ],
+   "prefix": "ev-",
+   "stitchRefs": [],
+   "targets": [
+    {
+     "path": "src/client/recovery/SessionLayoutSection.tsx",
+     "export": "SessionLayoutSection"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "SessionLayoutSection.tsx:59（284 行）；二次页标题用 `.p-repairhead h1`（environment-page/README 记 build-redesign.mjs:206，15px）。",
+   "css": {
+    "component": "layout-section",
+    "lineRange": [
+     228,
+     7932
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§16 会话体检弹窗（2026-10-12 重构）",
+    "spansMultipleSections": true,
+    "styleKeys": 23
+   }
+  },
+  {
+   "id": "EV-10",
+   "title": "环境 · 修复 · 会话体检",
+   "file": "env-repair-sessions.html",
+   "space": "environment-page",
+   "pageId": "environment",
+   "surface": "modal",
+   "privateCss": "env-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "env-ui.css"
+   ],
+   "prefix": "ev-",
+   "stitchRefs": [
+    "D-22"
+   ],
+   "targets": [
+    {
+     "path": "src/client/recovery/SessionHealthDialog.tsx",
+     "export": "SessionHealthDialog"
+    },
+    {
+     "path": "src/client/recovery/SessionHealthCard.tsx",
+     "export": "SessionHealthCard"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "SessionHealthDialog.tsx:79（665 行）+ SessionHealthCard.tsx:134；专节 §16 会话体检弹窗（7658-7972，315 行，内含概览/区块头/行卡/计划结果四段）。",
+   "css": {
+    "component": "health-dialog",
+    "lineRange": [
+     228,
+     7954
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§16 会话体检弹窗（2026-10-12 重构）",
+    "spansMultipleSections": true,
+    "styleKeys": 35
+   }
+  },
+  {
+   "id": "EV-11",
+   "title": "环境 · 修复 · 回滚台账",
+   "file": "env-rollback.html",
+   "space": "environment-page",
+   "pageId": "environment",
+   "surface": "page",
+   "privateCss": "env-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "env-ui.css"
+   ],
+   "prefix": "ev-",
+   "stitchRefs": [
+    "D-23"
+   ],
+   "targets": [
+    {
+     "path": "src/client/recovery/RollbackCard.tsx",
+     "export": "RollbackCard"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "RollbackCard.tsx:106（1004 行，全库第二大组件）；专节 §17 Rollback points（7379-7657）；开关 `recovery/rollback-enabled.ts`。",
+   "css": {
+    "component": "rollback",
+    "lineRange": [
+     228,
+     7675
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§16 会话体检弹窗（2026-10-12 重构）",
+    "spansMultipleSections": true,
+    "styleKeys": 51
+   }
+  },
+  {
+   "id": "EV-12",
+   "title": "环境 · 修复 · 回退预览",
+   "file": "env-rollback-preview.html",
+   "space": "environment-page",
+   "pageId": "environment",
+   "surface": "modal",
+   "privateCss": "env-ui.css",
+   "privateCssVerified": [
+    "dsh-shell.css",
+    "sync-ui.css",
+    "env-ui.css"
+   ],
+   "prefix": "ev-",
+   "stitchRefs": [
+    "D-24"
+   ],
+   "targets": [
+    {
+     "path": "src/client/recovery/RollbackCard.tsx",
+     "export": "RollbackCard"
+    },
+    {
+     "path": "src/client/recovery/RollbackFileChanges.tsx",
+     "export": "RollbackFileChanges"
+    }
+   ],
+   "status": "已实现",
+   "evidence": "pages.md D-24「回滚点·预览弹窗 RollbackCard.tsx:692」；文件变更列表 RollbackFileChanges.tsx 220 行（样式 7158-7340 的简洁版列表）。",
+   "css": {
+    "component": "rollback",
+    "lineRange": [
+     228,
+     7675
+    ],
+    "sectionStart": "§1 Tokens & Base",
+    "sectionEnd": "§16 会话体检弹窗（2026-10-12 重构）",
+    "spansMultipleSections": true,
+    "styleKeys": 51
+   }
+  }
+ ],
+ "reverseGaps": [
+  {
+   "area": "配置市场全族",
+   "paths": [
+    "src/client/market/MarketPanel.tsx",
+    "src/client/market/MyConfigsView.tsx",
+    "src/client/market/MarketImportReview.tsx",
+    "src/client/market/MyConfigsWizard.tsx",
+    "src/client/market/MyConfigsInstall.tsx",
+    "src/client/market/MyConfigsList.tsx",
+    "src/client/market/MyConfigsLoginCard.tsx"
+   ],
+   "lines": 2595,
+   "what": "配置市场（浏览 T-04 / 我的配置 T-05）+ 5 个市场弹窗（D-34..D-38）：免责确认、回滚、上传向导、装回本地、删除确认。",
+   "whyKeep": "2026-12-08 的 45 屏设计台稿里**一屏都没有**（实测 45 个 HTML 中无市场页面；只有 `.stitch-refactor/out/T-04.html`、`T-05.html`、`D-34..D-38.html`）。市场是产品功能不是装饰：入口在产物库底栏「逛市场」+ ⌘K（ConfigManagerSection 注释：「v3 把市场移出一级导航…入口是产物库底栏与 ⌘K」），删了等于砍功能。**这是本次重构最大的视觉缺口。**"
+  },
+  {
+   "area": "聊天节点接管（chat/*）",
+   "paths": [
+    "src/client/chat/ChatEntryView.tsx",
+    "src/client/chat/RollbackReviewDialog.tsx",
+    "src/client/chat/rollback-entry-view.ts",
+    "src/client/chat/rollback-diff-tab.ts",
+    "src/client/chat/chat-entry-view.ts",
+    "src/client/chat/chat-node-registration.ts",
+    "src/client/chat/chat-point-window.ts",
+    "src/client/chat/chat-slots.ts",
+    "src/client/chat/sidebar-slots.ts",
+    "src/client/chat/RollbackDiffTab.tsx",
+    "src/client/chat/RollbackFileIcon.tsx",
+    "src/client/chat/chat-locales.ts"
+   ],
+   "lines": 2689,
+   "what": "挂在宿主会话流里的用户消息接管点 + 回滚评审弹窗 + 右侧栏 diff 页签。",
+   "whyKeep": "pages.md §5 已把它明确列为「范围外（记录一次，不生成）」：它不在 564×720 设置画布内，属聊天节点内自绘。AGENTS.md 硬规则：接管聊天用户消息后正文不得自绘，必须 `renderFactorySlot` 委托宿主，自绘只能当 fallback——这套逻辑本身是合规要求，不能当作「图里没有」删掉。"
+  },
+  {
+   "area": "⌘K 命令面板",
+   "paths": [
+    "src/client/common/CommandPalette.tsx"
+   ],
+   "lines": 175,
+   "what": "全局命令面板（导航 inspect 图标 + ⌘K）。",
+   "whyKeep": "有 Stitch 稿 D-30，但**没有**设计台稿。它是全站快捷入口（`maintenance.open` / `export.open` / `import.open` / `history.open` 等命令都从这里进），删掉会同时切断若干页面的第二入口。样式在 §3 Primitives 1353-1459（107 行，唯一一个不跨节的原语）。"
+  },
+  {
+   "area": "环境页的覆盖面体检（独立卡）",
+   "paths": [
+    "src/client/recovery/CoverageAuditCard.tsx",
+    "src/client/recovery/IncompleteCopiesSection.tsx"
+   ],
+   "lines": 463,
+   "what": "覆盖面三桶 + 分页明细；未完成副本分区。",
+   "whyKeep": "env-health 屏里只把它当一行摘要引用，没有独立屏；但 CSS 有 141 行专节（8928「§? 覆盖面体检卡（S8）」）说明它是真实存在的完整卡。environment-page/README §四 只挡了「对账模式」入口（D04）和 `includeSessions` 开关（D03）两项未接线能力，没挡这张卡本身。"
+  },
+  {
+   "area": "导入的报告与缺口块",
+   "paths": [
+    "src/client/import/ImportLogPanel.tsx",
+    "src/client/import/import-gap-panels.tsx",
+    "src/client/import/ExecutableEntriesBlock.tsx",
+    "src/client/import/PathMappingForm.tsx"
+   ],
+   "lines": 544,
+   "what": "导入日志、只读计划卡与缺口面板、可执行文件清单、路径映射表单。",
+   "whyKeep": "HP-05/HP-06 只画了向导的头两步与决策页；这几块是无屏覆盖的真实步骤组件（A01「分析页『备份包含可执行文件』清单」在 5967 有专段）。删掉会让 9 步向导断步。"
+  },
+  {
+   "area": "同步页内部块（无独立屏）",
+   "paths": [
+    "src/client/sync/SyncRepositoryPicker.tsx",
+    "src/client/sync/SyncChannelSkeleton.tsx",
+    "src/client/sync/SyncProbeRow.tsx",
+    "src/client/sync/SyncActivityBar.tsx",
+    "src/client/sync/SyncLogList.tsx",
+    "src/client/sync/SyncSecuritySection.tsx",
+    "src/client/sync/v2/SyncV2Devices.tsx"
+   ],
+   "lines": 996,
+   "what": "仓库下拉、首屏骨架、连通性自检行、在途活动条、日志列表、加密区、设备视图。",
+   "whyKeep": "这些都是 sync-main / sync-settings 的组成块，没有单出屏。**其中 SyncV2Devices（设备视图）与 sync-page README 的『设备一行：无对应』矛盾**——代码已有 76 行组件并被 SyncV2Section 渲染，README 追赶不上代码，接入时以代码为准。"
+  },
+  {
+   "area": "原语与工具层",
+   "paths": [
+    "src/client/common/ui.tsx",
+    "src/client/common/Select.tsx",
+    "src/client/common/MoreMenu.tsx",
+    "src/client/common/Modal.tsx",
+    "src/client/common/Motion.tsx",
+    "src/client/common/Skeleton.tsx",
+    "src/client/common/ToastViewport.tsx",
+    "src/client/common/CopyButton.tsx",
+    "src/client/common/DataDirHints.tsx",
+    "src/client/common/SectionComposition.tsx",
+    "src/client/common/ErrorBanner.tsx",
+    "src/client/common/ReportView.tsx",
+    "src/client/common/ProgressBar.tsx",
+    "src/client/common/DiffTable.tsx",
+    "src/client/common/ContentPicker.tsx",
+    "src/client/export/IdentityMigrationHint.tsx",
+    "src/client/common/access-mode.ts",
+    "src/client/common/compat-label.ts"
+   ],
+   "lines": 3712,
+   "what": "20 个原语（Button/IconButton/FoldToggle/StatusDot/Badge/Chip/Banner/Card/Spinner/Field/SectionTitle/Empty/Checkbox/Switch/Segmented/Stepper …）+ 下拉/菜单/弹窗/动效/骨架/通知/错误条/报告/进度/差异表。",
+   "whyKeep": "pages.md §5：「原语级浮层，不单独出稿，由所属页面稿承载其样式」。它们是被 44 屏共同组合的积木，不是缺屏。**组件层属于『收口』而非新建**（DESIGN.md 记 20 个原语 + §3 Primitives 1392 行）。"
+  }
+ ],
+ "stitchScreensWithoutDesignFrame": [
+  "D-06",
+  "D-09",
+  "D-12",
+  "D-14",
+  "D-14b",
+  "D-17",
+  "D-18",
+  "D-19",
+  "D-25",
+  "D-29",
+  "D-30",
+  "D-33",
+  "D-34",
+  "D-35",
+  "D-36",
+  "D-37",
+  "D-38",
+  "T-04",
+  "T-05"
+ ]
+}
