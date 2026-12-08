@@ -319,13 +319,23 @@ export interface ProfileRowCapabilities {
   delete: boolean
 }
 
-export function profileRowCapabilities(profile: Pick<DshProfileMeta, 'incomplete'>): ProfileRowCapabilities {
+/**
+ * 行能力层：**只回答「这一行该出现哪些动作」**，判据都在这里，组件不再自行推断。
+ *
+ * `rename` 要看 `current`：宿主对当前档案的改名一律以 `currentProfile` 拒绝（`P-14` 已测），
+ * 而停止按钮对当前档案本来就不渲染 —— 于是「改名」成了停止之外第二处**能点但永远失败**的入口。
+ * 不给按钮而不是给 disabled：`app-screens §11` 定过 disabled ≠ 可用提示。
+ */
+export function profileRowCapabilities(
+  profile: Pick<DshProfileMeta, 'incomplete' | 'isCurrent'>,
+): ProfileRowCapabilities {
   const incomplete = isIncompleteProfileCopy(profile)
+  const current = profile.isCurrent === true
   return {
     detail: true,
     launchOrStop: !incomplete,
     duplicate: !incomplete,
-    rename: !incomplete,
+    rename: !incomplete && !current,
     delete: true,
   }
 }

@@ -95,6 +95,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- **当前运行中的档案不再显示「重命名」按钮**：宿主的改名对当前档案一律拒绝（同一个进程正在用它），点开、填名、提交只会得到一句失败；现在这一行不给这个入口，想看细节仍可点开只读详情，删除自己的出口也照旧保留。
+  **The running profile no longer offers "Rename"**: the host always rejects renaming the profile the current process runs on, so the entry opened a form that could never succeed; it is now omitted for that row, while read-only details and the "delete this profile" path stay available.
+
 - **恢复面板的写盘动作不再互相堵死，也不会两个同时写同一处**：互斥从「一把全局锁」改成按目标分组——磁盘清理在跑时仍能回收环境锁，反过来也一样；而写同一处的动作（会话修复 / 布局归位 / SAFE MODE 与锁回收 / 回滚台账）仍严格排队，且每个按钮只在**自己那组**在跑时转圈，不再出现「另一个动作一登记，前一个按钮就变回可点」。
   **Recovery-panel writes no longer block each other, and no longer race on the same target**: exclusion is now per target group instead of one global lock — disk cleanup and lock recovery can run side by side, while actions that write the same place (session repair, layout relocation, safe-mode/lock recovery, rollback ledger) still queue strictly; each button shows progress only for its own group, so an earlier button no longer becomes clickable again when another action starts.
 
