@@ -11,7 +11,7 @@
 | `已实现` | **10 屏** |
 | `部分` | **3 屏**（HP-07 · LB-01 · LB-02） |
 | `缺失` | **0 屏** |
-| `功能缺` | **1 条**（F-1） |
+| `功能缺` | **0 条**（F-1 已结清，见 §10） |
 | 另有「待裁」 | **2 条**（T-1 · T-2，属 Mockup 越界，不建议补） |
 
 **判定规则（写死，便于复核）**：
@@ -88,7 +88,7 @@
 
 | # | 屏 | 缺什么 | 现状证据 | 归到哪 | 建议 |
 | --- | --- | --- | --- | --- | --- |
-| **F-1** | HP-05（分析结果态） | **备份包体积**（稿上「体积 46.7 MB」） | 三处都没有字节：① `ImportAnalysis`（`src/core/types.ts`）只有 `sectionsInZip` / `pluginSummary` / `pathIssues` / `secretCount` / `sessionFormats`，**无 bytes**；② `ImportPlan` 只有 `estimatedActions`（逐分区条数），**无 bytes**；③ 客户端选文件时只留名字 —— `use-import-wizard-controller.ts:265` 存 `selectedFileName`，`File.size` 丢掉 | **前端可自给**：选文件时把 `File.size` 一起留存（`run-store` 里加一个 `selectedSize`），分析步直接渲染。**不需要端点、不需要改引擎** | 补。若不愿动 run-store，可退到「分析步不显示体积」并把这行从稿上划掉 |
+| ~~**F-1**~~ **已补** | HP-05（分析结果态） | **备份包体积**（稿上「体积 46.7 MB」） | 三处都没有字节：① `ImportAnalysis`（`src/core/types.ts`）只有 `sectionsInZip` / `pluginSummary` / `pathIssues` / `secretCount` / `sessionFormats`，**无 bytes**；② `ImportPlan` 只有 `estimatedActions`（逐分区条数），**无 bytes**；③ 客户端选文件时只留名字 —— `use-import-wizard-controller.ts:265` 存 `selectedFileName`，`File.size` 丢掉 | **前端可自给**：选文件时把 `File.size` 一起留存（`run-store` 里加一个 `selectedSize`），分析步直接渲染。**不需要端点、不需要改引擎** | **已补**（`ede56bb7`）：`import.selectedSize` 留存 `File.size`，经 `formatBytes()` 渲染，只用于显示。见 §10-4 |
 
 **「条目数」不在功能缺里**：`ImportPlan.estimatedActions` 是 `Record<SectionId, number>`，求和即条目数（数据现成，只是没渲染）→ 记视觉差。
 
@@ -173,3 +173,56 @@
 2. **HP-02 的 `cron` 内联 vs 弹窗**是否影响可用性（三颗 select 在小屏是否挤）—— 要渲染才知道。
 3. **LB-02 单列 diff 的扩展成本**：`DiffTable` 被回滚预览（环境页）共用，加 `layout` 参数后那两处是否零影响，须在实现轮跑 `progress-view` / `diff-view` 的既有单测确认 —— 本轮只读了调用点，没跑。
 4. **HP-02 的「已实现」建立在他人未提交改动上**（见 §0 的警告表）：`BackupScheduleCard.tsx` 的 +58 行尚未提交，我没跑过它，也没验证 `sections`/`sessionsLimit`/`includeItems` 三项是否真的存得回去。要按「已实现」排期，请先确认那笔改动会被提交。
+
+## 10. Phase B 接线结果（四处，提交 `ede56bb7`）
+
+> 本轮只接线，不动样式（`module.css` 零改动）。四处全有**读回来证据**与**源码级接线守卫**，
+> 其中三个守卫各做过一次**变异测试**（把接线拆掉 → 守卫必须变红），证明它们真的会咬。
+
+| # | 屏 | 改了什么 | 读回来证据（改前 → 改后） | 守卫 |
+| --- | --- | --- | --- | --- |
+| 1 | HP-05 | 分析页补「条目 {n} 个」：`importItemCount(plan)` 对 `estimatedActions` 逐分区求和 | 传入 12 个分区的真实计划（sessions:1206 等）：手算 **1577** ＝ `importItemCount(plan)` **1577**；`null` → **null**（不渲染，不是 0）；HEAD 里 `import.compatibility.items` **0 次** → 现在 **1 次** | `import-wizard-split.test.ts` 的 t45-接线条（变异后红） |
+| 2 | HP-04 | 搜索补「匹配 X 个分区 · Y 个条目」，只在搜索词非空时出 | 同一批节点换搜索词，两个数**跟着变**：空 → 3/6（不渲染）、`json` → **1/3**、`skill` → **1/2**、`audit` → **1/1**、`zzz` → **0/0**；HEAD 里 `picker.matchCount` **0 次** → **1 次** | `content-picker-labels.test.ts`（变异后红） |
+| 3 | LB-06 | 拉取/下载失败态补一句边界声明 | HEAD 里 `library.pullFailedNoWrite` **0 次** → **1 次**；文案 ＝「这次没有产出可用的备份文件；本机配置与同步基线都没变（拉取全程只读）。」 | `library/pull-failure-copy.test.ts`（2 条，含「不得声称没有落地任何文件」，变异后红） |
+| 4 | HP-05、F-1 | 包体积：选文件时留 `File.size`，经 `formatBytes` 显示 | `selectedSize` 在 `run-store.ts` **0 → 12 次**、控制器 **0 → 4 次**；格式化实测 `0`→「0 B」、`1024`→「1.0 KB」、`48961126`→「**46.7 MB**」、`1610612736`→「1.50 GiB」（无裸字节）；落盘、恢复、非法值归一有 4 例测试 | `run-store.test.ts` 的 selectedSize 条 ＋ P0-9 键集合断言（新增字段必须显式放行） |
+
+### 10.1 两处「超了下沉」（棘轮迫使的结构动作）
+
+两处棘轮先红了，按仓库口径**下沉**，而不是抬上限：
+
+| 棘轮 | 改后 | 处置 |
+| --- | --- | --- |
+| `ImportWizardView.tsx` ≤ **810** | 806 → **802** | 把「备份包含的分区」卡搬到 `import-wizard-steps.tsx` 的 `CompatibilitySectionsCard`（纯展示、无脱敏登记点），主文件留一行渲染 |
+| `run-store.ts` ≤ **2149** | 2146 → **2124** | 把 `RUN_STAGE` ＋ `mapRunProgress` ＋ `runStateProgress` 整块搬到新模块 `src/client/common/run-progress.ts`；`RunsCenter.tsx` 改从新模块导入（唯一消费者）。**上限一个字没动** |
+
+### 10.2 与派活边界的偏差（4 个文件，全部非禁区）
+
+派活给的「可改目录」里没有这几个；不改它们就过不了棘轮或分层规矩，故一并做，逐条记账：
+
+| 文件 | 为什么必须动 |
+| --- | --- |
+| `src/client/run-store.ts`（含其测试） | 体积要跨面板重挂存活（`selectedFileName` 的先例就在同一切片）；控制器私有 state 一丢会出现「分区、条目在，体积没了」的半截事实 |
+| `src/client/common/run-progress.ts`（新） | `run-store.ts` 棘轮 2149 超了 26 行，按「下沉」搬出 49 行 |
+| `src/client/common/RunsCenter.tsx` | 上一条的迁移点（`runStateProgress` 唯一消费者） |
+| `src/ui/import-wizard.ts`（含其测试） | 求和是**纯逻辑**，按 AGENTS.md 必须进 `src/ui/`（客户端只装配）；放组件里既不可测，也破 `ImportWizardView` 棘轮 |
+
+禁区（`src/sync/*.ts`、`src/schema/**`、`src/core/model-tools.ts`、`src/index.ts`、`module.css`）**一处未碰**。
+
+### 10.3 四个数的变化
+
+| 项 | Phase A | 现在 | 说明 |
+| --- | --- | --- | --- |
+| `已实现` | 10 | **10** | 无屏因本轮从「部分」翻上来 —— HP-05、HP-04、LB-06 本来就已实现（缺的是状态**内**的控件，按判据只记视觉差） |
+| `部分` | 3 | **3** | HP-07（打包态）、LB-01（时间线）、LB-02（单列 diff）—— **留给样式轮**，本轮不动 |
+| `缺失` | 0 | **0** | — |
+| `功能缺` | 1 | **0** | F-1 结清 |
+
+### 10.4 LB-06 文案的一处**主动缩小**
+
+稿上写「这次**没有落地任何文件**，本机配置与同步基线都没变」。落地时改成
+「这次没有**产出可用的备份文件**；本机配置与同步基线都没变（拉取全程只读）」——
+
+因为 `SyncEngine.downloadSnapshot` 是「先写临时目录、最后 rename 到目标目录」，
+但 rename 失败会退化成 `copyFile`，**中途失败可能留下半包**。客户端证明不了「一个文件都没有」，
+只证明得了「没有可用的备份文件」＋「配置侧零写入」（AGENTS.md「两侧诚实」：文案每句都要能被代码逐条证明）。
+守卫里专门有一条断言这句话不得回到「没有落地任何文件」。
