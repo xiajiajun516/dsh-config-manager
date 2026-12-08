@@ -404,6 +404,69 @@ snap 之后三处会失去字号差，逐条给补法：
 
 ---
 
+## 10. 12 屏实现差异（2026-12-08 23:40）
+
+判据来源：Mockup 侧取 12 个 html 的 `data-slot="main"` 之后全部可见文案与控件（`node .tmp/env-pilot/mockup-content.mjs`）；产品侧取组件的 i18n 键全表 + 原语清单 + `file:line`（`node .tmp/env-pilot/contents.mjs`）。
+
+**计数：`已实现` 6 屏 / `部分` 6 屏 / `缺失` 0 屏；`功能缺` 1 条。**
+
+| 屏 id | Mockup 要求的核心内容（控件 + 状态） | 产品现状（组件 + file:line） | 状态 | 差在哪 | 类型 |
+|---|---|---|---|---|---|
+| EV-01 | 运行带 2 行（`:3277` / 启动于 / 打开 / 停止）+ 顶栏（刷新 / 新建档案 primary）+ 6 行（当前运行 / 本插件启动 / package.json 损坏 / 对话在此实例不可见 / 未完成的副本「只能删除」）+ 行内「启动」与 `⋯` 更多菜单 + 16 颗徽章 | `EnvironmentPanel.tsx:127`（982 行），94 个 i18n 键含 `profiles.running.*` / `create.*` / `launch.*` / `stop` / `incomplete.*`；`Badge` ×13、`Checkbox`/`Select`/`Segmented` 齐 | **部分** | ① **缺行内 `⋯` 菜单**：`common/MoreMenu.tsx` 存在，但本组件零引用，动作全用并排按钮；② **行摘要 3 段 vs Mockup 5 段**：`EnvironmentPanel.tsx:706` 只传 `bundles/patch/deps`，缺「DSH 版本」「会话格式」两段（数据已在组件里：`profiles.version.dsh` / `profiles.version.format`） | 视觉差 |
+| EV-02 | 右置抽屉：bundle 层 / patch 条目·KB / patch 生效 / node_modules / 会话格式 / 目录 + 复制目录 / `package.json` 与 `cordis.patch.yml` 原文 / 底部复制·改名·删除 | `EnvironmentPanel.tsx:786` `<Modal wide>`，含 `detail.info` / `bundles` / `patchEntries` / `patchReload` / `nodeModules` / `version.*` / `dir` + `profiles.copy` / `detail.manifest` / `patchMissing` / `patchTooLarge` | 已实现 | 形态是**居中 Modal 而非右置抽屉**——这条已被 A-05 裁决（改 Mockup 口径为 Modal），不是缺陷 | 视觉差 |
+| EV-03 | 空态条 + 4 张卡：**布局归位** / 覆盖面体检 / 会话体检 / 工作区 + 会话回滚，每卡带摘要 + 「进入 ›」 | `RecoveryPanel.tsx:226`，空态条 `recoveryEmptyBar`（`:613`）+ 4 卡：`:915` 磁盘 / `:920` 覆盖面 / `:923` 会话体检 / `:929` 回滚 | **部分** | ① **「布局归位」卡不在健康页**：`SessionLayoutSection` 只在 `SessionHealthDialog.tsx:378` 渲染，全仓无第二处 ⇒ 健康页看不到它，也**没有**「进入 ›」入口；② 产品多一张 **磁盘卡**（Mockup 把磁盘单独做 EV-06，健康页里不出现） | 视觉差 |
+| EV-04 | 横幅「有 4 件事需要处理」+ 去处理；事故 3 条；残留配置锁（持有进程已不存在）+ 回收；安全模式仍在生效 + 解除；中断复制残留 1 个 + 清理 | `RecoveryPanel.tsx:226`：`recoveryBannerSpec` / `recoveryBlockReason`（`recovery-view.ts`）+ 事故列表 `:662`（`role="listbox"`）+ `recovery.lock.*`（回收）/ `recovery.safeMode.*`（解除）/ `IncompleteCopiesSection`（清理） | 已实现 | 五类事项的键全在 | 视觉差 |
+| EV-05 | 抽屉内 5 步流程指示（① 事故列表 ② 预览 ③ 确认 ④ 执行 ⑤ 校验）+ 事故行（rollback / import）+ 三张回执（回收成功但锁未删 / 解除被拒 / 救援已还原） | `RecoveryPanel.tsx:932`/`947`/`960`/`975` 四个 `ConfirmDialog` + `recovery.confirm.*` / `executing` / `completed` / `verified` / `verify.*` / `snapshot.verdict.*` | **部分** | **缺 5 步步骤指示**：`RecoveryPanel` 的原语清单是 Badge/Banner/Button/Card/ConfirmDialog/FoldToggle/SectionTitle/SkeletonList/Spinner——**没有 `Stepper`**（`common/ui.tsx` 有该原语，但本组件未用），流程靠折叠块与弹窗串，无「第几步」 | 视觉差 |
+| EV-06 | 盘上有什么（合计 + 6 条分区行 + 策略标签）+ 遗留数据 2 行 + 「哪些会被带走」三桶摘要 + **覆盖口径「把 sessions 算进覆盖」开关** + 跳过原因 4 行 + 释放空间 3 个候选勾选 + 立即清理 | `DiskUsageCard.tsx:40`（306 行），26 键含 `diskUsage.total` / `policy.*` / `legacy.*` / `clean.*`；`Badge`/`Checkbox`/`ConfirmDialog` | **部分** | ① **覆盖面在产品是独立卡**（`CoverageAuditCard.tsx:57`，`RecoveryPanel.tsx:920`），Mockup 把它并进空间屏 ⇒ 布局归属不同；② **覆盖口径开关产品没有**（见 §10.1 功能缺 #1） | 视觉差 + 功能缺 |
+| EV-07 | 确认弹窗 +「动到什么」3 行候选（大小·文件数·策略）+ 只清可重建的警告 + 取消/清理 + **已清理回执**（释放 362 MB · 删除 758 个文件 · 跳过 2 项 + 逐条跳过原因） | `DiskUsageCard.tsx:248-283`：`clean.title/hint/includeExpired/reclaimableLabel/nothing` + `ConfirmDialog`；回执走 `cleanupOutcome()`（`:120`）→ `toast.ok/warn/error`（`:124-127`） | **部分** | **卡内无回执块**：结果只经 `toast` 单句，没有「释放 / 删除 / 跳过」逐条；`DiskUsageCard` 的键表里**没有** `clean.done` 一类文案键。数据是有的（`removed` / `freedBytes` / `errors` / `report`） | 视觉差 |
+| EV-08 | 二级页「← 健康 / 修复」+ 3 张入口卡（会话体检 / 布局归位 / 回滚点）各带「进入 ›」 | `RecoveryPanel.tsx:226` 是**同一个视图**（`view.recovery`），4 卡顺序渲染，无二级页、无「← 健康」返回 | **部分** | **没有二级页导航**：Mockup 的 5 张二级屏（EV-08/09/10/11/12）都带 `← 返回`，产品是单页滚动 + 弹窗；「3 张入口卡」在产品不存在（直接平铺 4 张诊断卡） | 视觉差 |
+| EV-09 | 预览计划卡 + 重复 id「选定保留哪一份」**单选**（`sess-a1b2` 已选定 / `sess-c3d4`）+ 只读计划 4 行（搬目录 / 隔离 / 只报告）+ 执行布局归位 | `SessionLayoutSection.tsx:59`（285 行），21 键含 `planTitle` / `planReadOnly` / `planSkipped` / `onlyReported` / `keepTitle` / `keepMissing` / `quarantineNote` / `preview` / `apply` / `done` | 已实现 | 重复 id 的选定用**按钮**（`keepTitle`/`keepMissing`）而非单选控件；原语只有 Badge/Banner/Button | 视觉差 |
+| EV-10 | 二级页「← 修复 / 会话体检」+ 布局归位 tab + 重新扫描 + 指标（总数 / 需要处理 / 格式 / 深度校验 / 结构已校验）+ 需要处理的会话（一键修复全部 + 分组 + 下载原始日志 + 加载更多）+ 「怎么修」CLI 两条 + 修复记录（可回滚） | `SessionHealthDialog.tsx:79`（666 行），60 键含 `sessions.metric.*` / `repair.apply` `repairAll` `plan` `history.*` `rollback*` / `zip.*`（下载原始日志）/ `issues.more` / `truncated` / `scan` `rescan`；内嵌 `SessionLayoutSection`（`:378`） | 已实现 | 二级页与 tab 在产品是**弹窗 + 内嵌段**；内容项逐条对得上 | 视觉差 |
+| EV-11 | 二级页「← 修复 / 回滚点」+ 回合自动留点（磁盘已开启·本进程未生效 + 立即生效 + 开关）+ 清理台账 + 摘要（24 点 / 6 会话 / 38.2 MB / 上限 每会话 20 全局 50）+ 4 个会话分组 + 回滚点行（时间 / 回合 / 预览 / 文件 18 个·有会话游标 / 救援点·只能回退工作区 / 两态不全 / 详情 / 删除） | `RollbackCard.tsx:106`（1005 行），72 键含 `switch.apply` `diverged` `hint` `label` `reading` / `cleanup.*` / `ledger.budget` `overBudget` `summary` / `group.*` / `point*` / `preview.*` / `row.files` `sessionCursor` / `delete` | 已实现 | 二级页形态差异（同上）；点行内容逐条对得上 | 视觉差 |
+| EV-12 | 回退预览弹窗 + 三列表格（路径 / 状态 / 行数 / 来源）+「其它对话改过」提示与勾选 + 合并结果 diff | `RollbackCard.tsx:810` → `RollbackFileChanges.tsx:107`（221 行，平铺清单）+ `RollbackDiffPane.tsx`（83 行，`DiffTable`）+ `preview.select.foreign` / `preview.select.toggle` / `diff.viewHint` | 已实现 | 文件清单是**平铺行**（`.rollbackFileRow`，无表头），Mockup 是**表格**（`.p-table` / `.p-num` / `.p-fix`——这三个类在 Mockup 自己目录里**零定义**，那个表在 Mockup 侧就是坏的） | 视觉差 |
+
+### 10.1 功能缺（单独汇总：缺什么数据 / 端点 / 状态）
+
+**共 1 条。**
+
+| # | 屏 | 缺什么 | 归到哪 | 处置建议 |
+|---|---|---|---|---|
+| F-1 | EV-06 | **覆盖面「覆盖口径」开关**（「把 sessions 算进覆盖」）。产品 `CoverageAuditCard.tsx` 的原语只有 Badge/Banner/Button/Card/Empty/SkeletonList —— **无 Switch / Checkbox**，键表也无对应项；`README.md:80` 明确登记 D03「覆盖面 `includeSessions` 开关」为**未接线**（端点 501） | 后端能力（端点未实现） | **不补**。`README.md:80` 的「已确认不画」清单里就有它，是**Mockup 越界画了不该画的**。产品侧保持现状；要清干净得从 Mockup 删这一块（设计目录 gitignored，改不改都不进版本库） |
+
+**另外三条听着像功能缺、实测不是（都是「数据有、没渲染」，归视觉差）**：
+
+1. EV-07 清理回执的「逐条跳过原因」——`cleanupOutcome()` + `report` + `errors` 都在 `DiskUsageCard.tsx:117-127` 里算好了，只经 toast 单句。
+2. EV-01 行摘要缺「DSH 版本 / 会话格式」两段——`profiles.version.dsh` / `profiles.version.format` 两个键已在组件里，只是没拼进 `row.summary`。
+3. EV-05 的 5 步指示——`Stepper` 原语已在 `common/ui.tsx`，只是 `RecoveryPanel` 没用。
+
+### 10.2 与 `screen-map.md` 状态列的交叉核对
+
+审计那版 `状态` 列 12 屏全填 **`已实现`**。我判 **6 已实现 / 6 部分**，不一致 6 条，逐条给依据：
+
+| 屏 | 审计判 | 我判 | 为什么（依据） |
+|---|---|---|---|
+| EV-01 | 已实现 | **部分** | 审计按「落点文件存在 + export 可 grep」判，这两条都成立；我按「Mockup 的控件逐项对得上」判，`⋯` 菜单与行摘要 2 段对不上（`EnvironmentPanel.tsx:706` 只传 3 个值）。**判据不同，不是谁错** |
+| EV-03 | 已实现 | **部分** | 同上：`RecoveryPanel` 确实存在且渲染 4 张卡，但「布局归位」不是其中一张（`SessionLayoutSection` 全仓只被 `SessionHealthDialog.tsx:378` 渲染，`git grep` 可证） |
+| EV-05 | 已实现 | **部分** | 四个 `ConfirmDialog` 都在（`:932/947/960/975`），但 Mockup 的 5 步指示无对应（无 `Stepper`） |
+| EV-06 | 已实现 | **部分** | `DiskUsageCard` 存在；但覆盖面被拆成独立卡、覆盖口径开关不存在（F-1） |
+| EV-07 | 已实现 | **部分** | `ConfirmDialog` 存在；回执形态从「卡内块」变成「toast 单句」 |
+| EV-08 | 已实现 | **部分** | `RecoveryPanel` 存在；Mockup 的二级页 + 3 张入口卡在产品不存在（产品是单页 4 卡） |
+
+**结论**：审计的 `已实现` 指「有落点、能打开」，我的 `部分` 指「落点里缺 Mockup 的某个控件/状态」。两列不冲突，是两种口径。**建议 `screen-map.md` 的列名从 `状态` 改成 `落点状态`**，避免后来的人把它当「视觉完成度」读——这属于审计的文件，我不动。
+
+---
+
+## 11. 已知偏差（经派工单裁决，保留不改）
+
+| 偏差 | Mockup 规格 | 产品现值 | 为什么不改 |
+|---|---|---|---|
+| 档案列表行距 | `README.md:41`「行间距 8px」 | **10px**（`.snapshotList` 的 `gap: 10px`，`module.css:4213`） | `.snapshotList` 被 **9 处**调用（`EnvironmentPanel` / `RecoveryPanel`×2 / `IncompleteCopiesSection` / `SessionHealthDialog`×3 / `SessionLayoutSection`×3），为 2px 动维护页所有列表，收益与风险不成比例（2026-12-08 派工单裁决）。`.profileRow` 的双计 `margin-bottom` 已删，行距现在是**单一来源**，语义正确 |
+| 详情弹层形态 | 右置抽屉 | 居中 `Modal wide` | A-05 裁决：`common/` 无 Drawer，为一个弹层扩共享原语不划算 |
+| 二级页导航 | 5 张屏带「← 返回」 | 单页滚动 + 弹窗 | 见 §10 EV-08；属产品信息架构，不是样式问题，需单独立项 |
+| 设计目录字号 15/18px | `env-ui.css:196/593/710` | 产品侧 0 处（全走 `--cm-fs-*`） | A-02 裁决 + 设计目录 gitignored；产品样式表无对象可改（Phase B 第 1 轮已报） |
+
+---
+
 ## 附. 复核命令（`.tmp/` 已 gitignore，脚本不入库）
 
 ```powershell
