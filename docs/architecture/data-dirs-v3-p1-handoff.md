@@ -25,7 +25,7 @@ P0 五项全部完成；P1 **十二项全部完成（12/12）**；全量 `npm te
 |---|---|---|
 | P0-1 | `f3c507e8` | 备份自检按 `BUNDLE_ZIP_LIMITS` 校验，>500 MiB 合法包不再判 CORRUPT；同 commit 翻转了 `tests/bundle-limits-wiring.test.ts` 的反证断言 |
 | P0-2 | `766c3e63` | `ownerOfRef` + 父子扣除（`ownerDeduction` **默认关**） |
-| P0-2b | `437af5e5` | 报告按开关真值分流文案（关＝「可去重、本版默认关」，开＝「不再重复」） —— **已失效（2026-12-08 复验）**：该开关被 `7b1fcb2e` 整条删除，`src/` 现 0 命中；修正项 #7 判 **已被 `7b1fcb2e` 移除**，不是 UNVERIFIED。连带 `adapter.pluginDataOwnerConvergeable` 成死键（`src/adapters/messages.ts:60` zh / `:167` en，全仓零引用），en 版仍写着「off by default in this release」也已不成立 |
+| P0-2b | `437af5e5` | 报告按开关真值分流文案（关＝「可去重、本版默认关」，开＝「不再重复」） —— **已失效（2026-12-08 复验）**：该开关被 `7b1fcb2e` 整条删除，`src/` 现 0 命中；修正项 #7 判 **已被 `7b1fcb2e` 移除**，不是 UNVERIFIED。连带 `adapter.pluginDataOwnerConvergeable` 成死键（`src/adapters/messages.ts:60` zh / `:167` en，全仓零引用），en 版仍写着「off by default in this release」也已不成立 —— **该两行已于 2026-12-08 删除（`c28c8802`）**，现在 `src/` 内 0 命中 |
 | P0-4 | `06cd5712` | `isSensitiveFileName` 上统一出口 + `id_rsa` 族扩表 |
 | P0-4b | `0fb35762` | 链接目标按 realpath 判敏感 + `includeSecrets` 时 `containsSecrets` 如实置位 |
 | P0-4c | `857391c2` | CLI 离线收集消费 `followedFileLinks` |
