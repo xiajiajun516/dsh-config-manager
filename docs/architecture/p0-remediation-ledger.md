@@ -325,7 +325,7 @@
 | 未使用导出探测 | `npm run arch:unused` | exit 0（既定列表 191 exports / 70 types） | 核对全部条目，零 P0 新增导出或文件上榜 |
 | AGENTS 预算守卫 | `node scripts/check-agents-budget.mjs` | exit 0（28626 B / 28672 B 上限，OK） | 通过（已在警戒线附近） |
 | 文档 lint 护栏 | `npm run docs:lint` | exit 1（68 files 检出 43 issues in 1 file）→ **2026-12-08 实测 exit 0（85 files / 0 issues）** | 原 43 条已由 `a310161b` 修掉（该 commit 同时修 15 条失效路径引用）。本行保留原判便于追溯，**当前已无红** |
-| 文档路径与索引 | `node scripts/check-doc-paths.mjs` | exit 1（48 files / 3585 refs / missing=14 / unlisted=0）→ **2026-12-08 实测 exit 1（49 files / 3654 refs / missing=0 / unlisted=1）** | 原 14 条 missing 已由 `a310161b` 修净；现唯一红是 `docs/evidence/ui-consistency-fixlist.md` 未登记进 `docs/evidence/README.md`（他队新增文档，非 P0、非本次回填范围） |
+| 文档路径与索引 | `node scripts/check-doc-paths.mjs` | exit 1（48 files / 3585 refs / missing=14 / unlisted=0）→ **2026-12-08 实测 exit 1（49 files / 3654 refs / missing=0 / unlisted=1）** | 原 14 条 missing 已由 `a310161b` 修净；现唯一红是当时新增的那份 UI 一致性修复清单未登记进证据区索引（他队新增文档，非 P0、非本次回填范围）；**该红已于 2026-12-09 了结**——那份清单对外的是 `.tmp/design/` Mockup 层（0 处 `src/` 引用），已归档到 `docs/archive/2026-12-08-ui-consistency-fixlist.md`，现 `missing=0 / unlisted=0` |
 | 文档版本一致性 | `node scripts/check-doc-versions.mjs` | exit 0（`current=0.14.0` / 3 处声明 / 不一致 0） | 全仓一致 |
 | 源码守卫三件套 | `i18n-hardcoded-guard` + `file-size-ratchet` + `route-parity` | 23 tests / 23 pass / 0 fail / exit 0 | `DCM_I18N_GUARD` 710 files 0 hits；路由 92/92 一致；`src/index.ts` 与 `src/cli/index.ts` 守住棘轮上限 |
 

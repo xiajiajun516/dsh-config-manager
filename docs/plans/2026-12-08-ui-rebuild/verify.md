@@ -131,3 +131,179 @@ npx playwright test
 - **NOT VERIFIED**：未跑 / 环境不具备 / 只在特定状态可复现 —— **必须写「为什么验不了 + 已验什么 + 用户怎么继续验」**
 
 「接线完成」只认数据真的变了；点了没报错不算证据。
+
+---
+
+> 以下两节由重构审计于 2026-12-09 追加；上面「验证口径」原文未改一字。
+
+## 三条红收口（2026-12-09）
+
+### 总览：三条红其实只有**两个**根因
+
+| # | 报红的地方 | 根因 | 定性 |
+| --- | --- | --- | --- |
+| ① | `A3：任务入队后一次 claim() 在 200 ms 内取到它` | **测试测墙钟不测行为**，全量并发时 CPU 被抢 | **flaky 测试，真缺陷**（测试的缺陷，不是产品缺陷） |
+| ② | `scripts/check-agents-budget.mjs`（被报成「AGENTS.md 预算守卫」） | 该脚本**同时**校验「`docs/evidence/*.md` 是否登记进证据区 README」，报的是那个 `??` 文件 | 与③**同一根因** |
+| ③ | `tests/doc-index-coverage.test.ts` | 同一个未跟踪文件没进所属分区 README | 同上 |
+
+**先纠正一条归因**：② 从来不是「`AGENTS.md` 超预算」。实测 `AGENTS.md` **25147 B / 硬上限 28672 B**，离上限还有 3.5 KB，单行也没超 400 B。报红的是同一脚本后半段的证据索引检查——那段代码是：
+
+```js
+for (const f of readdirSync(join(root, 'docs/evidence')).filter((f) => f.endsWith('.md') && f !== 'README.md')) {
+  if (!index.includes(f)) errors.push(`docs/evidence/${f} 未登记进 docs/evidence/README.md 索引`);
+}
+```
+
+只扫 `docs/evidence/` **顶层** `.md`。所以「② 和 ③ 是同一条」这个判断，是读代码得出的，不是看错误文本猜的。
+
+### ① `A3` 墙钟断言 → 改为「行为 + 与负载解耦的比值」
+
+**复现（改前）**：单独跑 pass，全量跑红。改前单文件退出码 **0**、全量退出码 **1**（同一行代码单跑 33 ms、并发下 621 ms）。
+
+**为什么不能简单调大阈值**：调大到 2000 ms 只是把 flaky 的触发概率降低，测的仍然是「这台机器当时忙不忙」。而且真正的回归（在 `claim()` 前插 `sleep` / 轮询等待）恰恰是**成百上千毫秒级**的，放宽后反而抓不住。
+
+**改法**（`src/sync/v2/state/task-queue.test.ts`）：
+
+| 段 | 断言 | 为什么 |
+| --- | --- | --- |
+| ① 行为 | 入队后立刻 `get()` 读回来必须是 `state='queued'`；一次 `claim()` 必须取到它、且转 `running` | 这才是原始判据「入队即可见、不用等」的**本体**，与时间无关 |
+| ② 时序 | 先在同一队列上量 3 次 `get()` 取**中位数**当基线，再量 `claim()`；要求 `claim ≤ 基线 × 10 + 50 ms` | `claim()` 与 `get()` 都排在同一条 `serial()` 串行链、都要 `ensureLoaded()` + 同一份落盘 ⇒ **负载对两者的放大是同比的**，比值稳定、绝对值不稳 |
+
+**验证（改后）**：
+
+| 场景 | 命令 | 退出码 | 数字 |
+| --- | --- | --- | --- |
+| 单跑 | `node --test src/sync/v2/state/task-queue.test.ts` | **0** | 24 pass / 0 fail；A3 = 30.8 ms |
+| **8 份并发**（复刻全量抢 CPU） | `node .tmp/load-repro.mjs` | **0** | 8/8 通过；A3 实测 **42.8 / 43.6 / 50.7 / 51.6 / 59.1 / 61.4 / 73.4 / 85.2 ms**，无一份红 |
+| **变异测试**（注入 300 ms 等待） | 临时探针 `a3-mutation-probe.test.ts`（已删） | **1（应当红）** | `claim=322.11ms 基线=0.04ms 上限=50.41ms` → 断言抓到 |
+
+变异这一条是关键：**证明新断言不是空过**——真回归会让它红。探针文件跑完即删（`Test-Path` = False 已核）。
+
+### ② + ③ 那个 `??` 文件 → 选 **B（废弃）**，落地方式是**归档**
+
+### 判定依据（按总队长给的判据：有没有 2026-12-08 那批文档没覆盖的条目）
+
+取证脚本 `.tmp/fixlist-judge.mjs`，结果：
+
+| 指标 | 实测 |
+| --- | --- |
+| 文件规模 | 33,985 B / 597 行 / 132 行表格 |
+| 引用 `src/` 路径 | **0 个** |
+| 引用 `config-manager.module.css` | **0 次** |
+| 引用的 31 个文件 | **全部是 `*/*-ui.css`、`*/*.html`、`build-pages.mjs`/`build-redesign.mjs`/`build-shared.mjs`** |
+| `.tmp/design` 出现次数 | 23 |
+
+⇒ 它通篇讲的是 **`.tmp/design/` 那五个 Mockup 设计目录**（被 `.gitignore:51` 忽略、不在仓库里），而本轮重构改的是 `src/client/**`。**内容不在本轮的施工面上**，判 B。
+
+### 为什么不 `rm`：归档到 `docs/archive/`
+
+它同时是 **Mockup 层已执行的台账**（§执行记录写着 P0 四条已落地、P1 组 A–E、P3-3 完成），删了会丢掉「Mockup 层改过什么」。所以：
+
+- 移到 `docs/archive/2026-12-08-ui-consistency-fixlist.md`（目录内既有 `2026-10-02-ui-rebuild-v2-skeleton.md` 这类先例）
+- **一次搬运同时解掉三条**，这是选它的技术理由：
+  1. `check-agents-budget.mjs` 只扫 `docs/evidence/` 顶层 ⇒ 移出即不再被点名；
+  2. `doc-index-coverage` 的分区列表 `PARTITIONS.filter(d => d !== 'docs/archive')` ⇒ archive 豁免；
+  3. `.markdownlint-cli2.jsonc` 的 `ignores` 里就有 `docs/archive/**`（注释写明「只读冻结区，正文不再改写，因此也不接受自动重排」）⇒ 那 30+ 条 MD031/032 不再计红。
+- 按 B 的要求在 `docs/evidence/README.md` 记了一行（放在「## 约定」前）：说明它已归档、以及「它对外的是 Mockup 层、0 处 `src/` 引用」这个判据。
+- **连带修一处悬空引用**：`docs/architecture/p0-remediation-ledger.md:328` 里出现了旧路径，移动后 `check-doc-paths` 立刻红（`missing=1`）。已把那一格改写为「该红已于 2026-12-09 了结 + 归档路径」，`missing` 回到 0。
+
+### 验证
+
+| 检查 | 改前退出码 | 改后退出码 | 改后输出 |
+| --- | --- | --- | --- |
+| `node scripts/check-agents-budget.mjs` | **1**（`error docs/evidence/ui-consistency-fixlist.md 未登记…`） | **0** | `AGENTS.md 25147 B / 硬上限 28672 B；指针 22 条；OK` |
+| `node --test tests/doc-index-coverage.test.ts` | **1**（`actual: ['docs/evidence/ui-consistency-fixlist.md']`） | **0** | 10 pass / 0 fail |
+| `node scripts/check-doc-paths.mjs` | 0 →（搬完变 1，我造成的） | **0** | `missing=0`；`partitions=7/7 unlisted=0` |
+| `node scripts/check-doc-links.mjs` | 0 | **0** | `checked=46 dead=0` |
+| `npx markdownlint-cli2 "docs/evidence/README.md"` | — | **0** | `0 issues in 0 files`（98 files 扫描面） |
+
+---
+
+## 视觉验收的最后一跳（2026-12-09）
+
+### 结论先行（三句话）
+
+1. **有不重启主会话的路，而且已经能证明它加载的是本轮构建。**
+2. **但「重启桌面实例」这条路是假的** —— 用户现在看的那个实例装的是 **2026-11-29 的旧构建**，重启也看不到本轮的活。
+3. `dsh-client-hmr` 用 **500 ms stat 轮询 + `/plugins/events` SSE** 推 `rebuilt` ⇒ client bundle 变了**连刷新都不用**；只有 host 侧（路由/状态）改动才需要重启**那个验收实例**（不是主会话）。
+
+### 证据：两个 profile 装的根本不是同一份东西
+
+`node .tmp/probe-builds.mjs` 实测：
+
+| profile | 形态 | 版本 | `lib/client.js` | 含本轮标记 |
+| --- | --- | --- | --- | --- |
+| **desktop**（= 用户现在看的 60663） | 真实副本，非软链 | **0.13.0** | 2,785,141 B，mtime **2026-11-29T18:58** | `stepperDot` Y；**`profileRowMenu` / `syncflow.diffClass` / `previewDiff` 全 n** |
+| **web** | **软链** → `D:\Projects\personal\dsh-config-manager` | 0.14.0 | 2,923,379 B，mtime **2026-12-08T23:49**（本次 build） | 四个标记**全 Y** |
+
+⇒ `desktop` 那份是 11-29 构建，环境页的 `⋯` 命令菜单、同步页的 `previewDiff`、三页的接线**一条都不在里面**。**这不是「重启能解决」的问题，是「实例加载的不是工作区」的问题。**
+
+### 不重启的路（推荐做法）
+
+`~/.dsh/profiles/web/package.json` 里是 `"dsh-config-manager": "link:D:/Projects/personal/dsh-config-manager"` ⇒ 起这个 profile 就等于加载工作区当前构建：
+
+```bash
+npm run build                                   # 已验：exit 0
+dsh --profile web --no-open                     # dsh CLI 在 PATH：v0.2.1-rc.3
+# 取它打印的 token URL → 浏览器打开 → 设置 → 「备份与迁移」
+```
+
+- 这是**独立进程 + 独立端口**，与桌面实例、与当前会话互不影响；验完 `Ctrl+C` 即止。
+- 进到真实面板后，`点按钮 → React 重渲染` 这一跳就是真链路了：真 store、真 fetch、真 Portal。
+- 改完 client bundle 再 build 一次，**HMR 会自动推**（见下），不必关掉这个实例。
+
+### HMR 的机制（读实现，不是猜）
+
+`@deepseek-ai/dsh-client-hmr/lib/index.js` 原文：
+
+- `EVENTS_ENDPOINT = "/plugins/events"`（SSE 通道）
+- 注释：*"One interval stat-polls every graph row's client bundle (polling by design: network mounts deliver no inotify events), reports changes through `clientModules.rebuilt(id)`"*
+- `Config = z.object({ pollIntervalMs: z.number().default(500) })`
+- `inject = ['clientModules', 'webServer']`
+
+⇒ **每 500 ms 对每个插件图行的 client bundle 做 `stat`（mtime/ctime/size），变了就发 `rebuilt` 帧给浏览器，浏览器端换模块。** 所以：
+
+| 改的东西 | 生效方式 |
+| --- | --- |
+| `src/client/**`（TSX/样式 → `lib/client.js`） | build 后 **500 ms 内自动重载**，不刷新、不重启 |
+| `src/index.ts` / `src/routes/**`（host 侧） | 需要重启**那个验收实例**（`web`），主会话不受影响 |
+| 装进 `desktop` profile | 需要「重装/改 link + 重启桌面」，**且会杀掉当前会话** |
+
+### 给用户的一句话
+
+> **最后一跳需要你配合一次：我起一个独立的 `web` 验收实例（不动你现在的窗口），你在里面点一遍；验证清单我准备好。**
+> **不需要重启你现在这个 DSH**——顺便说一句，你现在这个窗口里跑的是 2026-11-29 的旧版插件，本轮的改动一条都不在里面，重启它也不会出现。
+
+### 真机验收清单（19 项，按「最容易出问题」排序）
+
+在 `web` 实例 → 设置 → **备份与迁移** 里逐项点：
+
+| # | 屏 | 动作 | 期望 |
+| --- | --- | --- | --- |
+| 1 | 环境 · 档案 | 点某行的 `⋯` | 菜单**右对齐**贴行尾弹出；「删除」红字；点「改名」开**已有**的改名弹窗 |
+| 2 | 环境 · 恢复 | 选中一条 incident | Stepper 五步高亮推进；**已完成点的 ✓ 清晰可读**（本轮 R1 修的就是它） |
+| 3 | 环境 · 档案 | 观察行距 | 与旧版对比：行内 10 px 单源间距，不是双层 16 px |
+| 4 | 首页 | 点「立即备份」 | 真备份开始，活动卡出现新行 |
+| 5 | 首页 | 活动卡 →「查看全部」 | 开 **迁移历史**（不是运行中心），标题旁有「来自迁移历史」 |
+| 6 | 导入 | 选一个 zip | 分析页出现「条目 **1577**」徽章（数目与计划一致） |
+| 7 | 导入 · 选择内容 | 搜 `json` / `skill` / `zzz` | 「匹配 X 个分区 · Y 个条目」随词变，`zzz` 出空态 |
+| 8 | 产物库 | 拉取失败 | 文案是「没有**产出可用的备份文件**」，不含「没有落地任何文件」 |
+| 9 | 产物库 | 选文件 | 显示 `46.7 MB` 这类格式化值，无裸字节 |
+| 10 | 同步 | 点主按钮 | 走真 `/sync/*`；失败时**分三段**（请求失败 / 形状不符 / 数据面不可用） |
+| 11 | 同步 · 差异 | 「先看差异」 | 六个筛选项各带计数；**`unknown` 独立成组**、顶部常驻提示 |
+| 12 | 同步 · 差异 | 只筛 `both` | 空态是「这一类没条目」，不是「没有差异」 |
+| 13 | 同步 · 通道卡 | `⋯` →「同步内容与加密」 | 打开设置弹窗，页签是 `Segmented`（不是旧 `settingsTabs`） |
+| 14 | 运行中 | 正在跑的任务 | 执行日志可折叠；`aria-expanded` 有值 |
+| 15 | 运行中 | 读失败 | 出「重新读取」；**列表仍在屏上**时才出定心话 |
+| 16 | 迁移历史 | 搜一个不存在的词 | 空态分流 + 显示**未过滤**的条数 |
+| 17 | 关于 | 点「维护与诊断」 | 直接切到 `environment` 的 `subView='maintenance'` |
+| 18 | 任意 | 切深色主题 | 全部翻色；徽章/危险项仍可读（本轮 R1–R4 已修） |
+| 19 | 任意弹窗 | Esc / 点遮罩 | 按各容器既有语义关闭（只读视图 Esc 可关） |
+
+### 验不了 / 仍需人配合的
+
+| # | 项 | 为什么 |
+| --- | --- | --- |
+| ① | 上面 19 项本身 | 需要有人（或给我 token URL 让浏览器工具接管）打开 `web` 实例点一遍；我这边 `127.0.0.1:60663` 直连是 **401**（要 token） |
+| ② | `desktop` profile 的验收 | 它装 0.13.0 真实副本；要让用户日常窗口也见到本轮成果，需要「装进去 + 重启」，而重启会杀会话 ⇒ 这一步必须用户决定 |
+| ③ | 打包形态（`file:` spec 安装）下的资源路径 | 本轮只在 `link:` 形态下核过 |

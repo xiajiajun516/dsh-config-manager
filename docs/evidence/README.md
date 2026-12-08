@@ -31,7 +31,12 @@
 | `activity-ui-wiring.md` | 活动记录接线台账（2026-12-08）：`task.kind='runs'` → `RunsCenter` 的区块树与卡片六行、3 条入口、5 个可点项三元对照（cancel / decision / execute-skip + 跨域 lock recover）、两条通道的序号守卫与决策框自动弹/忽略记忆、四态与锁卡三态；能力到不了 7 条（A1 `RunKind` 8 类只为 `import` 开终止/跳过、A2 `cancelUnsupported` 死文案、A4 无刷新按钮、A5 零历史链接）+ 注释把「含刚结束」写成「进行中」 | UI（`src/client/common/RunsCenter.tsx`）、架构与路由 |
 | `history-ui-wiring.md` | 迁移历史接线台账（2026-12-08）：5 区块层级、2 条入口、10 个可点项三元对照、「两条独立请求且 retention 失败静默吞」、首屏骨架刻意复刻真实几何的由来；能力到不了 8 条（A1 导出 JSON 返回值被丢弃=点了没产出、A2 面板读全量而首页同端点传 `limit:100`、A3 `total/scanned/limit` 零渲染、A4 `from/to/sections` 无控件、A5 `filterToQuery` 零生产调用、A6 导出参数漏 recent/query、A7 `defaultMaxEntries` 无控件）+ `pending` 被折进 skipped 统计 | UI（`src/client/history/`）、架构与路由 |
 | `about-ui-wiring.md` | 关于页接线台账（2026-12-08）：5 卡 + 2 弹窗层级、2 条入口、17 个可点项三元对照、更新检查四态与「自动弹三个前提」、GitHub Releases 失败五档；能力到不了 7 条（A1 `ReleaseNotesDialog` 双实例、A2「已更新待重启」关面板即丢导致重复弹、A3/A4 CLI 命令无复制、A5 访问范围卡纯文案、A6 无检查时间）+ 壳层与关于页实例 `onClose` 语义相反 | UI（`src/client/about/`）、架构与路由 |
+| `ui-consistency-audit.md` | Mockup 44 屏 + 1 外壳 UI 一致性审计（2026-12-08）：5 个设计空间清单与共享层副本校验（5 份 `sync-ui.css` 仅注释差 ⇒ 基准唯一）/ 基准签名（字号 7 档、控件高度声明 3 档·实测 7 值、圆角 3 档 + 5 处字面量、`--sy-*` 11 色）/ 4 份私有层变量与硬编码分布（home 56 处 font-size、library 33 处）/ `DESIGN.md` 控件高度三档与 26·30·34·40·44 六个值的**口径冲突取证**（`:212` IconButton 26px 与 `:310` 28×28 自相矛盾）+ `.libraryFilter` 24 与 `.librarySort` 30 同排混高 | UI（样式权威仍是 `DESIGN.md`） |
 | `three-pages-cross-flow.md` | 三页交叉一致性台账（2026-12-08，用户第 5 步独立验收项）：外壳层 8 条一致项（TaskShell/escToClose/resetKey/焦点/redact/danger 纪律）+ 视觉不一致 5 条（正文根容器、顶行形态、三种加载态、两套错误态、三种卡片变体）+ 交互不一致 4 条（刷新手段、读失败出路、「读不到」三策略、弹窗 Esc 语义）+ 命名冲突 3 组（活动 / 活动记录 / 最近活动 指向两套数据源）+ 跨页断链 3 条（X1 首页最近活动→完整历史、X3 访问范围→维护与诊断）+ 12 条 Mockup 一致性判据 | UI（三页同时）、架构与路由 |
+
+> **已归档（2026-12-09）**：`ui-consistency-fixlist.md`（2026-12-08 生成的 597 行 / 132 行表格修复清单）已移到 [`docs/archive/2026-12-08-ui-consistency-fixlist.md`](../archive/2026-12-08-ui-consistency-fixlist.md)。
+> 它面对的是 `.tmp/design/` 那五个 Mockup 设计目录（全篇 **0 处 `src/` 引用、0 处 `config-manager.module.css`**，31 个文件引用全是 `*/*-ui.css` 与 `build-*.mjs`），而真实重构改的是 `src/client/**`；其判定与证据部分仍由本区 [`ui-consistency-audit.md`](./ui-consistency-audit.md) 承载，落地口径由 `docs/plans/2026-12-08-ui-rebuild/` 那八份文档承载。
+> 归档而非删除：它是 Mockup 层已执行的台账（P0 四条、P1 组 A–E、P3-3 均有执行记录），将来回头看 Mockup 层仍有参照价值；`docs/archive/**` 是只读冻结区，不进 markdownlint 与索引检查。
 
 ## 约定
 
