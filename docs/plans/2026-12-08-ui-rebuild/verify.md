@@ -18,6 +18,25 @@ npm run arch:check
 
 **禁**：`npm test` 全量 —— 工作区尚有他人在飞改动，全量结果不可归因（现有 verify 同口径）。要跑全量必须写明「含他人改动，仅看本批相关项」。
 
+### ⚠ 构建产物**不能**用 hash 判断「没变」
+
+2026-12-09 实测（三页组发现，我复核）：同一份源码连跑 3 次 `npm run bundle`：
+
+| 次 | `lib/client.js` SHA256 前 12 | 字节数 |
+| --- | --- | --- |
+| 1 | `6BAE01ADC82B` | 2 920 936 |
+| 2 | `414E8E98C2F7` | 2 920 936 |
+| 3 | `D5FAB7B194D3` | 2 920 936 |
+
+**字节数完全一致，hash 每次都不同** —— 产物不是字节确定的。
+
+所以「类型改动零运行时影响」这类结论**不能拿产物 hash 比**，要改用：
+
+- `node --test src/client/bundle-selfcontained.test.ts` 的 require 白名单
+- `lib/client.d.ts` 里的类型依赖命中数（如「`@deepseek-ai/dsh-session` 命中 0 次」）
+
+`lib/` 已 gitignore（`.gitignore:5`），跑 build/bundle 不会污染提交。
+
 ## 阶段 1 · 审计
 
 | 项 | 命令 / 动作 | 通过判据 |
