@@ -598,10 +598,10 @@ test('W2 (Q3)：restore 对旧快照内的 SEC-01 同步目标配置（sync-conf
         { relPath: 'dsh-config-manager/sync/sync-cloud-config.json', blobPath: '', existed: false },
       ],
       entries: [
-        { kind: 'file', adapter: 'self', ref: 'sync/sync-config.json', existed: true, copiedTo: 'blobs/self-cfg', snapshotId: 'snap-m2-1' },
-        { kind: 'file', adapter: 'self', ref: 'sync/sync-autosync.json', existed: false, snapshotId: 'snap-m2-1' },
-        { kind: 'file', adapter: 'self', ref: 'sync-profiles/Work/sync-config.json', existed: true, copiedTo: 'blobs/self-prof', snapshotId: 'snap-m2-1' },
-        { kind: 'file', adapter: 'skills', ref: 'keep/SKILL.md', existed: true, copiedTo: 'blobs/skill-keep', snapshotId: 'snap-m2-1' },
+        { kind: 'file', adapter: 'self', ref: 'sync/sync-config.json', before: { contentHash: 'cda4e795ad1fcb3450bd739132426ccc5664a9976b824d53a1a9e311a95a6935' }, existed: true, copiedTo: 'blobs/self-cfg', snapshotId: 'snap-m2-1' },
+        { kind: 'file', adapter: 'self', ref: 'sync/sync-autosync.json', before: null, existed: false, snapshotId: 'snap-m2-1' },
+        { kind: 'file', adapter: 'self', ref: 'sync-profiles/Work/sync-config.json', before: { contentHash: 'f10e923c5072f46f285038fb9204d1d715c7f9ce2345e31ef352028985f6d03f' }, existed: true, copiedTo: 'blobs/self-prof', snapshotId: 'snap-m2-1' },
+        { kind: 'file', adapter: 'skills', ref: 'keep/SKILL.md', before: { contentHash: 'df678622fecf8638dbb485eebb37fe0922c469f9950539567e3b63856756106d' }, existed: true, copiedTo: 'blobs/skill-keep', snapshotId: 'snap-m2-1' },
       ],
     });
     const f = await makeFixture(tmp, snapshot, {

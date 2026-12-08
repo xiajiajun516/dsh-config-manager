@@ -104,7 +104,7 @@ async function seedThree(h: Harness): Promise<void> {
 function parseJsonExport(response: FakeResponse): {
   generatedAt: string
   text: string
-  parsed: { title: string; stats: { total: number; byKind: Record<string, number>; byResult: Record<string, number> }; entries: { kind: string; result: string; at: string }[] }
+  parsed: { title: string; stats: { total: number; byKind: Record<string, number>; byResult: Record<string, number> }; entries: { kind: string; result: string; at: string; sections?: string[] }[] }
 } {
   assert.equal(response.status, 200, 'body=' + response.body)
   const outer = JSON.parse(response.body) as { ok: boolean; generatedAt: string; text: string }

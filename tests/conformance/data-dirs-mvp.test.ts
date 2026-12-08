@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import {
   DATA_DIRS_PROTOCOL_VERSION,
@@ -142,6 +143,8 @@ async function setupRealHost(baseDir: string, plugins: Record<string, unknown>):
     await fs.writeFile(path.join(pkgDir, 'package.json'), JSON.stringify(manifest), 'utf8');
   }
   await fs.writeFile(path.join(profileDir, 'package.json'), JSON.stringify({ dependencies: deps }), 'utf8');
+  // 只填被测代码真正用到的成员：settings / credentials / workspace / patchFile 由各用例
+  // 在需要时就地替换（如 `ctx.plugins = …`），这里不为凑类型编造空实现。
   return {
     homeDir: dshHome,
     osHomeDir: osHome,
@@ -151,13 +154,19 @@ async function setupRealHost(baseDir: string, plugins: Record<string, unknown>):
     dshVersion: '0.0.0',
     fs: realDiskFacade(dshHome),
     homeFs: realDiskFacade(osHome),
-    log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+    log: { level: 'info', debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined },
     msg: zhMsg,
-  };
+  } as unknown as HostContext;
 }
 
+/**
+ * 离线校验器是 `.mjs` 脚本（无 `.d.ts`）：经 `pathToFileURL` 走 URL 说明符导入，
+ * 形状由调用处的断言类型约束。与 `data-dirs-probe-fixture.test.ts` 同一手法。
+ */
+const CHECKER_URL = pathToFileURL(path.resolve('scripts/check-plugin-data-declaration.mjs')).href;
+
 async function validateOffline(manifest: unknown) {
-  const mod = (await import('../../scripts/check-plugin-data-declaration.mjs')) as {
+  const mod = (await import(CHECKER_URL)) as {
     validateDeclarationManifest: (m: unknown) => {
       ok: boolean;
       areas: number;
@@ -598,7 +607,7 @@ test('MVP 备份与恢复（P0-4）：正常跨机恢复、拦截跨分区目标
       new PluginDataAdapter('pluginAssets', { sources: [], env: {}, declaredTtlMs: 0 }),
     ];
     const importer = new Importer({ ctx: dstCtx, adapters: dstAdapters, snapshotStore: new MemSnapshotStore() });
-    const plan = await importer.createImportPlan(zipPath, { conflicts: {}, pathMappings: [] });
+    const plan = await importer.createImportPlan(zipPath, { strategy: 'merge', resolutions: {}, pathMappings: [] });
     assert.equal(plan.items.filter((i) => i.kind === 'Error').length, 0);
     const res = await importer.executeImportPlan(zipPath, plan, { confirm: true });
     assert.equal(res.ok, true);
@@ -612,7 +621,7 @@ test('MVP 备份与恢复（P0-4）：正常跨机恢复、拦截跨分区目标
     const linkType = process.platform === 'win32' ? 'junction' : 'dir';
     await fs.symlink(outsideTarget, path.join(evilCtx.osHomeDir!, '.demo'), linkType);
     const evilImporter = new Importer({ ctx: evilCtx, adapters: dstAdapters, snapshotStore: new MemSnapshotStore() });
-    const evilPlan = await evilImporter.createImportPlan(zipPath, { conflicts: {}, pathMappings: [] });
+    const evilPlan = await evilImporter.createImportPlan(zipPath, { strategy: 'merge', resolutions: {}, pathMappings: [] });
     assert.ok(evilPlan.items.every((i) => i.kind === 'Error'), '目标目录为链接时所有写入项必须在计划期标 Error');
     await evilImporter.executeImportPlan(zipPath, evilPlan, { confirm: true });
     assert.deepEqual(await fs.readdir(outsideTarget), [], '外部目录绝不能被写入任何字节');
@@ -643,7 +652,7 @@ test('MVP 备份与恢复（P0-4）：正常跨机恢复、拦截跨分区目标
       adapters: dstAdapters,
       snapshotStore: new MemSnapshotStore(),
     });
-    const failPlan = await failImporter.createImportPlan(zipPath, { conflicts: {}, pathMappings: [] });
+    const failPlan = await failImporter.createImportPlan(zipPath, { strategy: 'merge', resolutions: {}, pathMappings: [] });
     const failRes = await failImporter.executeImportPlan(zipPath, failPlan, { confirm: true, rollbackOnError: true });
     assert.equal(failRes.ok, false, '恢复中途失败绝不可报告 ok=true');
     assert.ok(failRes.executed.some((e) => e.status === 'failed'), '失败项必须在 executed 中可见');
@@ -1250,7 +1259,7 @@ test('allowOutsideHome 端到端：主目录外真实目录的导出、ZIP 打�
       const dstAdapter = new PluginDataAdapter('pluginAssets', { sources: [], env: {}, declaredTtlMs: 0 });
       const snapshotStore = new MemSnapshotStore();
       const importer = new Importer({ ctx: srcCtx, adapters: [dstAdapter], snapshotStore });
-      const initialPlan = await importer.createImportPlan(zipPath, { resolutions: {}, pathMappings: [] });
+      const initialPlan = await importer.createImportPlan(zipPath, { strategy: 'merge', resolutions: {}, pathMappings: [] });
       assert.equal(initialPlan.items.filter((i) => i.kind === 'Error').length, 0, '同路径恢复不应有 Error');
       assert.equal(initialPlan.items.filter((i) => i.kind === 'Conflict').length, 1, '已修改文件应判 Conflict');
       assert.equal(initialPlan.items.filter((i) => i.kind === 'Create').length, 1, '缺失文件应判 Create');
@@ -1258,7 +1267,7 @@ test('allowOutsideHome 端到端：主目录外真实目录的导出、ZIP 打�
       const resolutions = Object.fromEntries(
         initialPlan.items.filter((i) => i.kind === 'Conflict').map((i) => [i.id, 'useImported' as const]),
       );
-      const plan = await importer.createImportPlan(zipPath, { resolutions, pathMappings: [] });
+      const plan = await importer.createImportPlan(zipPath, { strategy: 'merge', resolutions, pathMappings: [] });
       const result = await importer.executeImportPlan(zipPath, plan, {
         confirm: true,
         rollbackOnError: true,
@@ -1289,7 +1298,7 @@ test('allowOutsideHome 端到端：主目录外真实目录的导出、ZIP 打�
       );
       const otherAdapter = new PluginDataAdapter('pluginAssets', { sources: [], env: {}, declaredTtlMs: 0 });
       const otherImporter = new Importer({ ctx: otherCtx, adapters: [otherAdapter], snapshotStore: new MemSnapshotStore() });
-      const otherPlan = await otherImporter.createImportPlan(zipPath, { resolutions: {}, pathMappings: [] });
+      const otherPlan = await otherImporter.createImportPlan(zipPath, { strategy: 'merge', resolutions: {}, pathMappings: [] });
       assert.equal(otherPlan.items.length, 2);
       assert.ok(
         otherPlan.items.every((i) => i.kind === 'Error'),
@@ -1423,12 +1432,12 @@ test('AUD-01 & AUD-02：osHome 保留名目录、单文件 absolute 区域导入
         declaredTtlMs: 0,
       });
       const importer = new Importer({ ctx: dstCtx, adapters: [dstAdapter], snapshotStore: snapStore });
-      const initialPlan = await importer.createImportPlan(zipPath, { resolutions: {}, pathMappings: [] });
+      const initialPlan = await importer.createImportPlan(zipPath, { strategy: 'merge', resolutions: {}, pathMappings: [] });
       assert.equal(initialPlan.items.filter((i) => i.kind === 'Error').length, 0, 'osHome sessions 与单文件 absolute 均应通过计划期校验');
       const resolutions = Object.fromEntries(
         initialPlan.items.filter((i) => i.kind === 'Conflict').map((i) => [i.id, 'useImported' as const]),
       );
-      const plan = await importer.createImportPlan(zipPath, { resolutions, pathMappings: [] });
+      const plan = await importer.createImportPlan(zipPath, { strategy: 'merge', resolutions, pathMappings: [] });
       const exec = await importer.executeImportPlan(zipPath, plan, { confirm: true });
       assert.equal(exec.ok, true, 'AUD-01：osHome 保留名目录与单文件 absolute 区域必须成功写入');
       assert.equal(await fs.readFile(path.join(dstCtx.osHomeDir!, 'sessions', 'keep.json'), 'utf8'), '{"s":"exported"}');
@@ -1574,7 +1583,8 @@ test('AUD-05 / AUD-06 / AUD-09：GUI 树角色对齐、5s TTL 下不丢 notAutho
     const pluginsAdapter = new PluginsAdapter();
     ctx.plugins = {
       listInstalled: async () => [{ name: 'dsh-aud-combo', version: '1.0.0', source: 'registry', enabled: true }],
-      install: async () => undefined,
+      install: async () => ({ needsRestart: false }),
+      uninstall: async () => ({ needsRestart: false }),
     };
     const pOut = await pluginsAdapter.export(ctx, { includeSecrets: false });
     const units = pluginsAdapter.listUnits(pOut);
@@ -1655,7 +1665,7 @@ test('AUDIT-FIX P0-01：祖先段 symlink/junction 扫描拒绝与离线 restore
 });
 
 test('AUDIT-FIX P1-01 / P1-03 / P1-04 / P1-05 / P2-02 / P3-01：反斜杠拒收、POSIX 大小写敏感、resolve 未知键、离线超限与诊断码统一', async () => {
-  const { validateDeclarationManifest } = await import('../../scripts/check-plugin-data-declaration.mjs') as {
+  const { validateDeclarationManifest } = await import(CHECKER_URL) as {
     validateDeclarationManifest: (manifest: unknown) => {
       ok: boolean;
       errors: { code: string; field: string }[];
@@ -1765,7 +1775,8 @@ test('AUDIT-FIX P1-02 / P2-04 / P2-05：GUI 树同步 resolve 位置、required 
     const pluginsAdapter = new PluginsAdapter();
     ctx.plugins = {
       listInstalled: async () => [{ name: 'dsh-gui-sync', version: '1.0.0', source: 'registry', enabled: true }],
-      install: async () => undefined,
+      install: async () => ({ needsRestart: false }),
+      uninstall: async () => ({ needsRestart: false }),
     };
     const pOut = await pluginsAdapter.export(ctx, { includeSecrets: false });
     const refs = pluginsAdapter.listUnits(pOut).flatMap((u) => u.relatedAreas ?? []);

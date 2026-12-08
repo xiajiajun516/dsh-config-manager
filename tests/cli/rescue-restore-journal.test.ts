@@ -62,7 +62,7 @@ test('W3-1：救援台恢复成功 → transactions/completed 落盘 COMMITTED j
       beforePlugins: [],
       hostFileBackups: [],
       entries: [
-        { kind: 'file', adapter: 'skills', ref: 'a.md', existed: true, copiedTo: 'blobs/a', snapshotId: 'snap-w3-ok' },
+        { kind: 'file', adapter: 'skills', ref: 'a.md', before: { contentHash: '72df5af5fe04d03e7d60073333646d11fec346d0c643b97383ed4383de4db7f6' }, existed: true, copiedTo: 'blobs/a', snapshotId: 'snap-w3-ok' },
       ],
     };
     const paths = await setupRescueEnv(tmp, snapshot, { 'blobs/a': 'RESTORED-OK\n' });
@@ -94,8 +94,8 @@ test('W3-2：救援台恢复部分失败 → transactions/completed 落盘 NEEDS
       beforePlugins: [],
       hostFileBackups: [],
       entries: [
-        { kind: 'file', adapter: 'skills', ref: 'ok.md', existed: true, copiedTo: 'blobs/ok', snapshotId: 'snap-w3-partial' },
-        { kind: 'file', adapter: 'skills', ref: 'bad.md', existed: true, copiedTo: 'blobs/bad', snapshotId: 'snap-w3-partial' },
+        { kind: 'file', adapter: 'skills', ref: 'ok.md', before: { contentHash: '77ce256d204cda238293572a99f0d7a62a3bfb68739065e46f6d0f66544c5272' }, existed: true, copiedTo: 'blobs/ok', snapshotId: 'snap-w3-partial' },
+        { kind: 'file', adapter: 'skills', ref: 'bad.md', before: { contentHash: 'ba901f7b28a9423629a8254258fd27b54baa1f41846748def7c5430b04384742' }, existed: true, copiedTo: 'blobs/bad', snapshotId: 'snap-w3-partial' },
       ],
     };
     const paths = await setupRescueEnv(tmp, snapshot, {
@@ -134,7 +134,7 @@ test('W3-3：GLOBAL 锁被占用时 runSnapshotRestore 拒绝且不写盘、不�
       beforePlugins: [],
       hostFileBackups: [],
       entries: [
-        { kind: 'file', adapter: 'skills', ref: 'a.md', existed: true, copiedTo: 'blobs/a', snapshotId: 'snap-w3-locked' },
+        { kind: 'file', adapter: 'skills', ref: 'a.md', before: { contentHash: 'ffbb867a0fc5b771994adff536f870929148777f396a45a0cc1efcd70487827b' }, existed: true, copiedTo: 'blobs/a', snapshotId: 'snap-w3-locked' },
       ],
     };
     const paths = await setupRescueEnv(tmp, snapshot, { 'blobs/a': 'SHOULD-NOT-WRITE\n' });
