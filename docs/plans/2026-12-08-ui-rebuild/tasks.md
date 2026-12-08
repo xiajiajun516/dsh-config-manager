@@ -24,8 +24,9 @@
 
 ### 1.2 现状盘点（已实测，供成员引用）
 
-- [x] module.css：8684 行 / 1163 类 / 958 `--cm-*` / 453 `--dsw-*` / 硬编码色 5 处 — 总队长
-- [x] Mockup CSS：6 份去重 ≈ 2454 行；越界值约 250 处（`audit/snap-ledger.md` 建账） — 总队长
+- [x] module.css：9239 行 / 1199 类 / 958 `var(--cm-*)` / 453 `var(--dsw-*)` / 硬编码色值 0（去注释） — 总队长
+- [x] `audit/baseline.mjs`：可复核基线脚本（行情数走棘轮口径，Mockup 按规则级去重） — 总队长
+- [x] Mockup 越界值去重后 **234 条**：L1 机械 125 / L2 token 替换 64 / L3 需判断 21 / **L4 字号设计层冲突 23** — 总队长
 - [ ] `audit/snap-ledger.md`：逐条 snap 记账表（屏 / 选择器 / 原值 / snap 到 / 方向理由） — **审计与验收**
 
 ## 阶段 2 · Design System
@@ -38,8 +39,8 @@
 
 ### 2.2 CSS 分层落定
 
+- [ ] **第一件事**：`tests/file-size-ratchet.test.ts` 登记 `config-manager.module.css`: **9239**（只许降）——**必须在动任何样式之前** — **设计系统官**
 - [ ] module.css 按 §0 token / §1 原子 / §2 复合 / §3 布局 / §4 页面残留 打注释分节（**不改声明，只归位**） — **设计系统官**
-- [ ] `tests/file-size-ratchet.test.ts` 登记 `config-manager.module.css`: 8684（只许降） — **设计系统官**
 - [ ] 新增 `src/client/css-layout-layer-guard.test.ts`：layer-01/02/03，白名单初始登记全部既有页面前缀类 — **设计系统官**
 
 ### 2.3 组件层
