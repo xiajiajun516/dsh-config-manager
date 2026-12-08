@@ -18,7 +18,9 @@
  * 将执行什么 → 用户确认 → 执行 → 验证 → 最终状态。
  */
 import { useEffect, useRef, useState } from 'react'
-import type { RecoveryPreview, RecoveryStatus, RecoveryVerifyResult } from '../../ui/types.ts'
+import type {
+  RecoveryLockRecoverResult, RecoveryPreview, RecoveryStatus, RecoveryVerifyResult,
+} from '../../ui/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import {
   Badge, Banner, Button, Card, FoldToggle, SectionTitle, Spinner, StatusDot,
@@ -58,6 +60,18 @@ import css from '../config-manager.module.css'
  * 单列成一行：plan-text-redaction.test.ts 的「按渲染点」登记表需要一个唯一锚点。
  */
 const redactErrorText = (err: unknown): string => redact(err instanceof Error ? err.message : String(err))
+
+/**
+ * 锁回收被拒时宿主回传的人话原因（`reason`）。
+ *
+ * 响应体里确实有它（`core/recovery-orchestrator.ts` 的拒绝分支），但客户端类型
+ * `RecoveryLockRecoverResult` 尚未声明 —— 这里按**可选字段**读，不假设它一定在；
+ * 类型补齐要动 `src/ui/types.ts`（本批作用域外，已记入报告）。
+ */
+const lockRefusalReason = (res: RecoveryLockRecoverResult): string => {
+  const reason = (res as RecoveryLockRecoverResult & { reason?: unknown }).reason
+  return typeof reason === 'string' ? redact(reason) : ''
+}
 
 /**
  * 维护与诊断「折叠卡」的折叠体 id（aria-controls 恒有值 —— Collapse 容器始终存在）。
@@ -238,6 +252,13 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
   const [crash, setCrash] = useState<CrashReport | null>(null)
   const [rescue, setRescue] = useState<RescueStatus | null>(null)
   /**
+   * 事故处置查询的**可见**失败（env-I12）。此前两个 rejection 是空函数 ⇒ 读不到与「确实没有」同形。
+   * 存原始 error（不存字符串）：ErrorBanner 用 `toActionableError` 按语言给标题与建议动作。
+   */
+  const [incidentError, setIncidentError] = useState<unknown>(null)
+  /** 每一轮加载一个代次：慢的旧失败不得覆盖新一轮成功（同 preview 的 previewGeneration 口径）。 */
+  const incidentGeneration = useRef(0)
+  /**
    * 进行中的写盘动作（一个动作一个 key，见 `use-recovery-write.ts`）。
    * 本面板有 4 个：锁回收、SAFE MODE 解除、进救援、退救援 —— 槽只有一个，互斥由 store 拒绝（env-I11）。
    */
@@ -285,10 +306,33 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
 
   useEffect(load, [recoveryApi])
 
-  /** 事故处置数据加载（崩溃归因 + 救援状态）：失败静默 —— 不干扰恢复主流程。 */
+  /**
+   * 事故处置数据加载（崩溃归因 + 救援状态）。
+   *
+   * env-I12：两个失败分支此前是空函数 ⇒ 读不到时两块整块消失，与「确实没有崩溃 / 救援模式未开启」
+   * 完全同形。现在失败落 `incidentError`（页面顶部 ErrorBanner + 重试），并把该块数据清空 ——
+   * 宁可显示「读不到」，也不留上一轮的旧值冒充「现在没有」。
+   */
   const loadIncident = (): void => {
-    incidentApi.crash().then(setCrash, () => { /* 归因不可用不影响恢复 */ })
-    incidentApi.rescueStatus().then(setRescue, () => { /* 同上 */ })
+    const generation = incidentGeneration.current + 1
+    incidentGeneration.current = generation
+    setIncidentError(null)
+    incidentApi.crash().then(
+      (next) => { if (generation === incidentGeneration.current) setCrash(next) },
+      (err) => {
+        if (generation !== incidentGeneration.current) return
+        setCrash(null)
+        setIncidentError(err)
+      },
+    )
+    incidentApi.rescueStatus().then(
+      (next) => { if (generation === incidentGeneration.current) setRescue(next) },
+      (err) => {
+        if (generation !== incidentGeneration.current) return
+        setRescue(null)
+        setIncidentError(err)
+      },
+    )
   }
 
   useEffect(loadIncident, [incidentApi])
@@ -438,8 +482,14 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
     void withRecoveryWrite(WRITE_KEY.lockRecover, async () => {
       try {
         const res = await recoveryApi.recoverStaleLock(true)
-        if (res.ok) toast.ok(t('recovery.lock.done'))
-        else toast.error(t('recovery.lock.refused'))
+        /* env-I08：判据是 `removed`，不是 `ok` —— `ok` 只说明「判定跑完了」，`removed` 才说明锁真被移走。
+           `ok=true, removed=false` 此前照样弹「已回收」，是假报。 */
+        if (res.ok && res.removed === true) {
+          toast.ok(t('recovery.lock.done'))
+        } else {
+          const reason = lockRefusalReason(res)
+          toast.error(reason === '' ? t('recovery.lock.refused') : t('recovery.lock.refused') + ' — ' + reason)
+        }
         load()
       } catch (err) {
         toast.error(redactErrorText(err))
@@ -518,6 +568,12 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
             </div>
           )}
         </Banner>
+      )}
+
+      {/* env-I12：事故处置数据读不到 ≠ 没有崩溃 / 救援模式未开启 —— 显式给错误与重试，
+          不再让两块整块静默消失（ErrorBanner 自带本地化标题、原因、建议动作与重试）。 */}
+      {incidentError !== null && (
+        <ErrorBanner error={incidentError} onRetry={loadIncident} t={diskApi.t} />
       )}
 
       {/* —— 状态与待处理事项（先异常、后诊断）：三块诊断卡在下方，缺省只展开磁盘占用 —— */}
