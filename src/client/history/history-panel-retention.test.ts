@@ -22,8 +22,8 @@ const panel = readFileSync(PANEL, 'utf8')
 const api = readFileSync(API, 'utf8')
 
 test('A7：档位按服务端 allowedMin / allowedMax 收窄（硬编码预设会摆出被 400 拒的档）', () => {
-  assert.match(panel, /retention\.allowedMin/, '面板必须读取服务端 allowedMin')
-  assert.match(panel, /retention\.allowedMax/, '面板必须读取服务端 allowedMax')
+  assert.match(panel, /retention\??\.allowedMin/, '面板必须读取服务端 allowedMin')
+  assert.match(panel, /retention\??\.allowedMax/, '面板必须读取服务端 allowedMax')
   assert.doesNotMatch(
     panel,
     /const retentionPresets = \[0, 500, 1000, 5000, 10000\]/,

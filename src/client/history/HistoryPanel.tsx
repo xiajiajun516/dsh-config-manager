@@ -21,7 +21,7 @@ import { toast } from '../common/toast-store.ts'
 import {
   resultBadgeKind, kindLabelKey, groupByKind, summarize,
   filterByText, applyRecent, filterByKindResult,
-  collectHistoryKinds, collectHistoryResults, formatHistorySections,
+  collectHistoryKinds, collectHistoryResults, formatHistorySections, retentionPresetValues,
   type HistoryFilter,
 } from '../../ui/history-model.ts'
 // 复用同步历史的时间格式化（本地紧凑时间 + 完整时间悬停）：两个历史视图的时间观感必须一致
@@ -267,13 +267,14 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
   // 并强制并入当前选中值 —— 否则会出现「选中了却在下拉里找不到该项」的怪状态。
   const kindOptions = collectHistoryKinds(entries, state.filter.kind)
   const resultOptions = collectHistoryResults(entries, state.filter.result)
-  // 自动清理上限下拉：预设档 + 当前值（有人在 ui-prefs.json 里手写过非预设值，
-  // 下拉也必须能显示真实策略，否则控件显示的上限与宿主实际执行的上限不是同一件事）。
+  // 自动清理上限下拉（A7）：档位由服务端 allowedMin/allowedMax 收窄 —— 摆出来的每一档都必须
+  // 能被 POST /history/retention 接受（否则选中就被 400 拒）；当前值越界也保留并按序显示，
+  // 控件显示的上限必须等于宿主**实际执行**的策略（有人在 ui-prefs.json 里手写过非预设值时正是这种情形）。
   const retention = state.retention
-  const retentionPresets = [0, 500, 1000, 5000, 10000]
-  const retentionValues = retention === null || retentionPresets.includes(retention.maxEntries)
-    ? retentionPresets
-    : [...retentionPresets, retention.maxEntries].sort((a, b) => a - b)
+  const retentionValues = retentionPresetValues(
+    retention?.maxEntries,
+    { allowedMin: retention?.allowedMin, allowedMax: retention?.allowedMax },
+  )
   const retentionOptions = retentionValues.map((v) => ({
     value: String(v),
     label: v === 0 ? t('history.retention.unlimited') : t('history.retention.units', { count: String(v) }),

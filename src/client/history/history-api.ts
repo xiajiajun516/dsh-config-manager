@@ -9,7 +9,7 @@
  * GET /api/dsh-config-manager/history/export?format=markdown|json&…（同过滤）
  *     → markdown：下载附件；json：{ ok, generatedAt, text }
  * GET  /api/dsh-config-manager/history/retention
- *     → { ok, maxEntries, total, defaultMaxEntries, allowedMin, allowedMax }
+ *     → { ok, maxEntries, total, allowedMin?, allowedMax? }（区间缺失 = 老宿主，客户端不收窄）
  * POST /api/dsh-config-manager/history/retention { maxEntries }
  *     → { ok, maxEntries, removed, total }（改策略并立即清理一次；0 = 不限制）
  * ```
@@ -51,14 +51,16 @@ export interface HistoryListResult {
 /** 自动清理策略现状（GET /history/retention）。 */
 export interface HistoryRetentionState {
   ok: boolean;
-  /** 当前保留上限；0 = 不限制。 */
+  /** 当前保留上限；0 = 不限制（与「未设置」是两件事：未设置由服务端回落到缺省档）。 */
   maxEntries: number;
   /** 目录内当前条数。 */
   total: number;
-  /** 缺省上限（UI「恢复默认」用）。 */
-  defaultMaxEntries: number;
-  allowedMin: number;
-  allowedMax: number;
+  /**
+   * 服务端允许的区间（history-A7：下拉档位按它收窄，否则会摆出必被 400 拒的档）。
+   * 老宿主不返回 ⇒ 不收窄，退回全预设。
+   */
+  allowedMin?: number;
+  allowedMax?: number;
 }
 
 /** 保存策略后的结果（POST /history/retention）。 */
