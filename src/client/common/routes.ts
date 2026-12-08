@@ -156,10 +156,11 @@ export const SYNC_API = {
 } as const;
 
 /**
- * Sync 2.0 数据面路由族（只读三端点：任务列表 / 概览计数 / 设备表）。
+ * Sync 2.0 数据面路由族。
  *
+ * 已接：任务列表 / 概览计数 / 设备表 / 运行入口 / 快照对象清单。
  * 答案形状恒为 `SyncV2Result`（判别联合）：**非 2xx 也是答案**（501/503 表达「我说不出」），
- * 所以这三条走 `getJsonAnswer` 而不是 `getJson` —— 详见 `common/http.ts` 的 `JsonAnswer`。
+ * 所以读端点走 `getJsonAnswer` 而不是 `getJson` —— 详见 `common/http.ts` 的 `JsonAnswer`。
  * diff / conflict / restore / undo 四条写或半写端点不在本族：界面今天不接（无数据源）。
  */
 export const SYNC_V2_API = {
@@ -168,6 +169,13 @@ export const SYNC_V2_API = {
   devices: `${API_BASE}/sync/v2/devices`,
   /** 入队 + 消费一轮（`POST { action:'run', sections }`）：一键同步的 v2 执行路径。 */
   run: `${API_BASE}/sync/v2/run`,
+  /**
+   * 一份历史快照里的对象（`GET ?snapshotId=<快照目录名>` → `path` / `hash` 清单）。
+   *
+   * 恢复面板「挑对象逐个恢复」的**数据源**：`/sync/v2/restore` 的入参是 `(path, hash)`，
+   * 没有这份清单就没人知道能恢复什么。只读；失败回 `available:false` + 机器码，绝不回空数组。
+   */
+  snapshotObjects: `${API_BASE}/sync/v2/snapshot-objects`,
 } as const;
 
 /** 配置市场路由族（内置单市场：浏览 / 下载；无 add/remove）。 */

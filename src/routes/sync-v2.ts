@@ -18,6 +18,10 @@
  * 补之前队列永远是空的（没有任何生产调用点），任务面板三动作（取消 / 暂停 / 恢复）点下去只能 404。
  * 它**不接管**同步主按钮：v1 仍是默认路径，这条只提供显式入口。
  *
+ * 第 9 条同样不在审计的 7 条里：`GET /sync/v2/snapshot-objects` —— 按 `snapshotId` 列出一份
+ * 历史快照里的对象（`path` → `hash`）。`POST /restore` 的入参就是 `(path, hash)`，而界面
+ * 此前**没有任何**可恢复对象的清单 ⇒ 「挑对象逐个恢复」这层设计没有数据源。只读、无写门。
+ *
  * 三条口径（决定了本文件长这样）：
  *
  * 1. **引擎未就绪就诚实说未就绪**。Sync 2.0 的 `TaskQueue` / 设备注册表 / 差异引擎 /
@@ -68,6 +72,8 @@ import {
   projectTaskRows,
   projectUndoPlan,
 } from '../ui/sync-v2/read-models.ts'
+import { listSnapshotObjects } from '../sync/v2/engine/snapshot-objects.ts'
+import type { SnapshotObjectsFailureCode } from '../sync/v2/engine/snapshot-objects.ts'
 import type {
   SyncV2ConflictTriple,
   SyncV2DashboardCounts,
@@ -96,6 +102,12 @@ export interface SyncV2MutationGate {
 export interface SyncV2RouteEnv {
   readonly syncDir: string
   readonly withMutationGate: SyncV2MutationGate
+  /**
+   * 历史快照根（v1 `localSnapshotsDir`）。**可选**：缺省按 `<syncDir>/snapshots` 推导
+   * （与 `SYNC_V2_LOCAL_SNAPSHOTS_DIR` 同源）。生产 env 上一定有它 —— 与 v1 `POST /restore`
+   * 读的是同一个目录，两处不能各推一份。
+   */
+  readonly snapshotsDir?: string
 }
 
 // 路径必须逐字写字符串字面量：tests/route/route-fence.test.ts 的声明计数器只认
@@ -405,6 +417,30 @@ function isTaskAction(value: unknown): value is TaskAction {
   return value === 'cancel' || value === 'pause' || value === 'resume'
 }
 
+/* ------------------------------------------------- 快照对象清单的失败映射 */
+
+/**
+ * 八种失败机器码 → 信封原因码（HTTP 状态由 `STATUS_OF_REASON` 统一给）。
+ *
+ * 为什么不新造 reason 成员：`reason` 是**界面字典的键**（`SYNC_V2_UNAVAILABLE_REASONS` 只有 5 个，
+ * 新增一个就要求 UI 同步加一条人话）。这里要区分的粒度（哪个目录、坏在哪一步）本来就属于
+ * `detail` 的职责 —— 它是 ASCII 机器碎片，界面按码分支。
+ *
+ * 映射原则：
+ * - 目录不存在 / 那目录不是同步快照 ⇒ `not-found`（「没有这份同步快照」是事实，不是故障）；
+ * - 存在但读不出（损坏 / 加密 / 权限 / 摘要缺失）⇒ `state-unreadable`（绝不说成「没有」）。
+ */
+const SNAPSHOT_OBJECTS_FAILURE_REASONS: Record<SnapshotObjectsFailureCode, SyncV2UnavailableReason> = {
+  'snapshot-id-invalid': 'invalid-request',
+  'sync-root-missing': 'not-found',
+  'snapshot-not-found': 'not-found',
+  'snapshot-manifest-foreign': 'not-found',
+  'snapshot-manifest-corrupt': 'state-unreadable',
+  'snapshot-encrypted-locked': 'state-unreadable',
+  'snapshot-unreadable': 'state-unreadable',
+  'snapshot-hashes-incomplete': 'state-unreadable',
+}
+
 /* -------------------------------------------------------------- 路由组 */
 
 export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
@@ -664,6 +700,55 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         }
       }, { journaled: host !== undefined })(req, res)
     }),
+    /* ------------------------------------------ 9. 快照对象清单（只读：恢复的数据源） */
+    /**
+     * `GET ?snapshotId=<快照目录名>` —— 一份历史快照里的对象（`path` → `hash`）。
+     *
+     * 为什么必须有它：`POST /sync/v2/restore` 的入参是 `(path, hash)`，但界面此前拿不到
+     * 任何可恢复对象的清单 —— 引擎能恢复，却没人知道能恢复什么。「挑对象逐个恢复」那层
+     * 设计的数据源就是这条；**没有它，那层设计是空的**。
+     *
+     * 口径（每条都能被代码逐条证明）：
+     * - `snapshotId` = `<snapshotsDir>` 下的目录名（与 v1 `POST /restore` 的
+     *   `join(snapshotsDir, snapshotId)` 同一约定）⇒ 必须先过目录名形状校验，否则 `../`
+     *   会把「列一份快照」变成「读任意目录」；
+     * - 只读、无写门：不碰 ROOT、不留审计条目；
+     * - 失败**不是**空数组，而是八种机器码之一（同步根不在 / 快照不在 / manifest 损坏 /
+     *   外来代际 / 加密无密码 / 读不出 / 摘要缺失 / id 形状非法）。加密快照**绝不**假装
+     *   「里面没有对象」—— 「读不出」与「确知为空」是两句话（`availability.ts` 铁律）。
+     */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/snapshot-objects', methods: ['GET'] }, async (req, res) => {
+      const url = new URL(req.url ?? '/', 'http://localhost')
+      const rawId = url.searchParams.get('snapshotId')
+      if (rawId === null || rawId.trim() === '') {
+        rejectInvalid(res, 'snapshotId is required')
+        return
+      }
+      try {
+        const read = await withTimeout(
+          listSnapshotObjects({
+            syncDir: env.syncDir,
+            ...(env.snapshotsDir === undefined ? {} : { snapshotsDir: env.snapshotsDir }),
+            snapshotId: rawId.trim(),
+          }),
+          DATA_READ_TIMEOUT_MS,
+          DATA_TIMEOUT_MESSAGE,
+        )
+        if (read.kind === 'ok') {
+          writeJson(res, 200, available(read.data))
+          return
+        }
+        const answer = failure(
+          SNAPSHOT_OBJECTS_FAILURE_REASONS[read.code],
+          undefined,
+          read.detail === undefined ? read.code : `${read.code}: ${read.detail}`,
+        )
+        writeJson(res, answer.status, answer.body)
+      } catch (error) {
+        const answer = failure(reasonFromError(error), undefined, errorMessage(error))
+        writeJson(res, answer.status, answer.body)
+      }
+    }),
   ]
 }
 
@@ -686,5 +771,6 @@ export const SYNC_V2_ROUTE_PATHS: readonly string[] = [
   '/api/dsh-config-manager/sync/v2/conflict',
   '/api/dsh-config-manager/sync/v2/undo',
   '/api/dsh-config-manager/sync/v2/run',
+  '/api/dsh-config-manager/sync/v2/snapshot-objects',
 ]
 
