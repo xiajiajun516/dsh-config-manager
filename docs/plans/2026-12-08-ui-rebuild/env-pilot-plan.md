@@ -328,6 +328,82 @@ snap 之后三处会失去字号差，逐条给补法：
 
 ---
 
+## 8. 锚点归属（Phase B 前置实测，2026-12-08 23:00）
+
+派工单点名要查的缺口。结论先说：**环境页没有页面级布局节，`PAGE_ONLY` 这条规则够不到它** —— 不是我漏判，是它压根不存在。
+
+判据：`module.css` 现有 **20 个锚点**（`lineCount` 9231），`id` 里没有任何一个属于 env；`kind=page` 只有 5 个，正是设计系统官白名单里那 5 个（`home` / `backups` / `export-import` / `legacy-views` / `foreign-import`）。
+
+### 8.1 env/recovery 的 91 条规则散在 8 个节
+
+| 锚点 num | id | kind | 节起始行 | 含 env 规则 | 声明 | 类数 | 规则行区间 |
+|---|---|---|---|---|---|---|---|
+| 4 | `surfaces` | base | 2115 | **1** | 5 | 1 | 2248 |
+| 7 | `home` | **page** | 3434 | **5** | 14 | 2 | 3635–3744 |
+| 9 | `export-import` | **page** | 4320 | **2** | 9 | 2 | 5696 / 5880 |
+| 10-13 | `legacy-views` | legacy | 6032 | **9** | 45 | 6 | 6216–6298 |
+| 15b | `chat-entry` | mirror | 6836 | **22** | 75 | 13 | 7149–7370 |
+| 17 | `rollback` | widget | 7372 | **31** | 137 | 26 | 7395–7640 |
+| 18 | `merge-market` | widget | 7966 | **1** | 1 | 1 | 8918 |
+| 19 | `coverage` | widget | 8920 | **20** | 60 | 17 | 8929–9052 |
+
+合计 **91 条规则 / 346 条声明 / 69 个类，落在 8 个节**（与 Phase A `modulecss.mjs` 的 91 条一致，口径互证）。
+
+### 8.2 三处「语义与节名不符」，是这次实测最值钱的发现
+
+| 类 | 在哪个节 | 应该在哪个节 | 后果 |
+|---|---|---|---|
+| `.profileRow` 一族（6 个类，45 声明） | `legacy-views`（num=10-13，「历史 / 关于 / 档案（旧称过渡页）」） | 环境页档案列表（EV-01）的**唯一主视图** | 改档案列表样式要去「legacy 过渡页」节里找——正是审计那句「`profileRow` 一族躺在 §10-13 过渡页下」的复核确认 |
+| `.diskUsageCard` / `.diskUsageScroll` | `home`（num=7，Page: Overview） | 环境页维护页的磁盘卡（EV-06） | 环境页最常改的卡，样式在**首页**节 |
+| `.rollbackFile*` 13 个类（75 声明） | `chat-entry`（kind=**mirror**，每条用户消息一个回退入口） | 回滚文件清单（EV-12） | 见 8.3，这条是真风险 |
+
+### 8.3 `chat-entry` 那 22 条 = 两侧共用的证据（对应派工单第 ①）
+
+`RollbackFileChanges.tsx` 用到 **14 个类**：`rollbackFileList` / `rollbackFileRow` / `rollbackFileRowSelectable` / `rollbackFilePathCell` / `rollbackFilePath` / `rollbackFileDir` / `rollbackFileIcon` / `rollbackFileStat` / `rollbackFileToggleSlot` / `rollbackAdded` / `rollbackRemoved` / `rollbackDeleted` / `hint` / `mono`。
+
+这 13 个 `rollbackFile*` **全部定义在 `chat-entry`（mirror）节 7149–7370**，而该组件被两处渲染：
+
+- `recovery/RollbackCard.tsx:810`（环境页 EV-12）
+- `chat/RollbackReviewDialog.tsx:449`（聊天流里的回滚评审）
+
+⇒ **类名不可能分叉**（同一个函数、同一份 CSS Modules 映射），真正的风险是**容器宽度不同**：聊天侧容器是 `dialogWide`，环境页容器是 `.rollbackPoint`（`padding: 8px 10px`，在 `.rollbackLedger` 的 340px 高内滚里）。改 `rollbackFileRow` 的 `gap`/`padding`/是否换行，两侧观感会不同步。
+
+本轮**没有改这 13 个类**，所以两侧同验留到真正改它们那一轮；届时必须：环境页看 `.rollbackPoint` 内、聊天侧看 `dialogWide` 内，各验一次。
+
+### 8.4 死类实测：`module.css` 侧 **0 个**
+
+派工单第 ③ 条说「Phase A 查出 20 条死规则，删它们是唯一安全降行数来源」。实测修正：
+
+| 范围 | 死类 | 说明 |
+|---|---|---|
+| `module.css`（69 个 env/recovery 类，全部 §8.1 所列） | **0** | 逐类在 `src/**` 里查 `css.<类>` / `css['<类>']` / 字符串字面量，**69/69 全部有引用**；抽样 `rollbackTabIcon`→`chat/RollbackDiffTab.tsx:102`、`rollbackBox`→`chat/RollbackReviewDialog.tsx:517`、`recoveryEmptyBar`→`RecoveryPanel.tsx:613`、`rollbackSkeletonSummary`→`RollbackCard.tsx:494` |
+| `env-ui.css`（设计目录，`.gitignore:51` 忽略） | **20** | Phase A §2.2 那 20 条。它们在**设计台**里，删它们不改变 `module.css` 行数 |
+
+⇒ **净额来源不在「删死规则」**。Phase B 每个 commit 的净 ≤ 0 只能靠：① 同轮把多行注释压成一行；② 删真实冗余（见 §9 第一处修复）；③ 改值不动行。第三条最常用——本轮就是靠它。
+
+### 8.5 建议（**我不自己动**）
+
+要不要新开 `/* ==== @section kind=page id=environment num=20 title=... ==== */` 把 8 个节里这 346 条声明收拢？**这属于移动声明块**，派工单明确禁止（会打散审计的 `file:line`），而且设计系统官的 `PAGE_ONLY` 白名单要同步改。要动单独立一轮，我不造这个节。
+
+---
+
+## 9. Phase B 轮次记录
+
+### 第 1 轮（2026-12-08 23:00）
+
+**改了什么（全在 `module.css`，值级改动 + 删 1 行行距）**
+
+| 位置 | 改动 | 依据 | 行数影响 |
+|---|---|---|---|
+| `.profileRow`（`legacy-views` 节） | `padding: 8px 12px` → **`10px 14px`**；删 `margin-bottom: 6px`；留 1 行注释说明 | Mockup `README.md:41`「档案行 = 10px 14px，行间距 8px」。**删 margin 是修缺陷**：父级 `.snapshotList`（`:4209`）已有 `gap: 10px`，两者相加实际行距 16px，是规格的两倍 | 删 1 行 + 加 1 行注释 = **净 0** |
+| `.recoveryEmptyBar`（`surfaces` 节） | `padding: 6px 8px` → **`6px 12px`**；`margin-bottom: 10px` → **`12px`** | `README.md:44`「状态带 = 6px 12px」+ `README.md:37`「区段之间 12px」 | 值改动，**净 0** |
+
+**`lineCount()`：9231 → 9231（净 0）**。棘轮上限 9231 未动。
+
+**层级塌三条（派工单要求单独写）**：本轮 **0 条处理，0 条失败**。原因是 **`.p-metric-v` / `.ev-title h1` / `.p-repairhead h1` 三个类不在 `module.css` 里** —— 它们是设计目录 `env-ui.css` 的类（`:593` / `:196` / `:710`，都在 `.tmp/design/`，被 `.gitignore:51` 忽略）。`module.css` 侧的 env/recovery 91 条规则**字号字面量 0 处、越界 0 处**（Phase A §3.1 已测）。所以 A-02 的「snap 到 13px」在产品的样式表里**无对象可改**；要落地得先决定「设计台的 15/18px 是否同步改」（改它不进版本库，只影响后四位成员看的视觉依据）。
+
+---
+
 ## 附. 复核命令（`.tmp/` 已 gitignore，脚本不入库）
 
 ```powershell
@@ -337,6 +413,10 @@ node .tmp\env-pilot\precise2.mjs   # env-ui.css 206 规则 / 字号 / 圆角 / �
 node .tmp\env-pilot\scale2.mjs     # 圆角逐条（类→现值）/ 间距分布 / 行高 / 字重
 node .tmp\env-pilot\reuse.mjs      # 10 个组件的原语复用矩阵
 node .tmp\env-pilot\modulecss.mjs  # module.css 里 env/recovery 91 条规则的档位
+node .tmp\env-pilot\anchors.mjs    # §8 锚点归属：91 条规则落在哪 8 个节、各多少行
+node .tmp\env-pilot\envrules.mjs   # 91 条规则逐条（节 / 字号 / 圆角 / 行高）
+node .tmp\env-pilot\deadrules.mjs  # module.css 侧 env 死类（实测 0）
+node .tmp\env-pilot\spacing-delta.mjs  # 产品间距/高度 vs Mockup 规格
 ```
 
 `env-ui.css` 基线：**753 行 / 206 规则 / 880 声明 / 301 类（三份 CSS 并集）**。Phase B 收工时用它对比净行数。
