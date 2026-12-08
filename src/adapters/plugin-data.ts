@@ -1397,8 +1397,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
      * 因**归属收敛**（`V3-D-01` 父子扣除）不再重复的文件数。
      *
      * 与 `overlapSkipped` 分开数、合并成一条报告：前者是「同一区域内撞名，只留一份」，这里是
-     * 「这块已经归子区域了」。开关关着时也要数出来（文件本轮仍按旧行为收录），否则用户既看不到
-     * 包体积变化也看不到解释。
+     * 「这块已经归子区域了」。归属扣除是 v1 固定语义（P0-2b 的临时开关已被 `7b1fcb2e` 移除），
+     * 这里统计的是实际被扣除的文件数，用于让用户看到包体积为什么变小。
      */
     let ownerConverged = 0;
     const seen = new Set<string>();
@@ -1617,8 +1617,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       listing.followedLinks += sub.followedLinks;
       for (const rawP of sub.paths) {
         const p = area.root === 'absolute' ? `${rel}/${rawP}` : rawP;
-        // 归属收敛计数必须在 `isExcludedRel` 之前：扣除生效时这些路径正是被它排除的，开关关着时
-        // 它们照旧被收录 —— 两种模式都要把「本该归子区域」的文件数报出来。
+        // 归属收敛计数必须在 `isExcludedRel` 之前：扣除生效时这些路径正是被它排除的，
+        // 放到 `isExcludedRel` 之后就会永远数到 0 —— 这里统计的正是「本该归子区域」的文件数。
         if (isDeductedRel(area, p) && !isExcludedByDeclaration(area, p)) ownerConverged += 1;
         if (isExcludedRel(area, p)) continue;
         // `include` 是**区域相对**白名单，而 p 是根内相对：先把区域前缀剥掉再比
