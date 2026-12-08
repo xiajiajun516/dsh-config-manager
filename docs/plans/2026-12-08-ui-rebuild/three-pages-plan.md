@@ -301,3 +301,89 @@ export type TaskKind = 'export' | 'import' | 'market' | 'runs' | 'history' | 'ab
 3. **TP-05 的发布日期能否直接渲染**：`FormattedRelease.publishedDateStr` 的类型与取值口径我读了 `ReleaseNotesDialog.tsx:62` 的用法，但没读 `release-notes-view.ts` 的 `FormattedRelease` 定义全文（365 行里只查了导出名），取值可能来自 release 发布时间而非版本日期 —— 真机要看一眼。
 4. **`Segmented` 替换页签后的视觉档位**（28px 档 vs `DESIGN.md:1478` 记的 44/34/13px）：属同步页，本轮只作证据引用，没验。
 5. **`HistoryPanel` 的骨架与真实页几何是否仍然「逐块对齐」**：`:181-236` 的骨架结构与 `:283` 起的真实结构我对照过类名与顺序，但高矮一致需要像素。
+
+---
+
+## 13. Phase B 接线结果（提交 `0f9a6ab9`）
+
+> 上面 §1–§12 是 **Phase A 的原始判定，保留不动**（便于对照「差在哪」到底改了什么）。本节记 Phase B 实际落地的结果。
+
+### 13.1 四个数的变化
+
+| 项 | Phase A | Phase B | 变化 |
+| --- | --- | --- | --- |
+| `已实现` | 6 | **7** | +1（TP-07 两处差距补齐） |
+| `部分` | 1 | **0** | −1 |
+| `缺失` | 0 | **0** | — |
+| `功能缺` | 0 | **0** | — |
+
+### 13.2 §3 那 8 条接线：7 条接上、1 条不属接线
+
+| # | 活 | 落点 | 状态 |
+| --- | --- | --- | --- |
+| 1 | TP-07 「来自迁移历史」标注 | `HomePanel.tsx` 活动卡头（`css.activityHeader`） | **接上** |
+| 2 | TP-07 「查看全部」→ `task.kind='history'` | `ConfigManagerSection.tsx` `onOpenHistory={() => { openTask('history') }}` | **接上** |
+| 3 | TP-01 错误态「重新读取」+「列表仍在屏上」 | `RunsCenter.tsx`（`retrying` 态 + 复用同一次 `refresh()`；定心话只在 `cards.length > 0` 时出） | **接上** |
+| 4 | TP-01 执行日志折叠 | `RunsCenter.tsx`：`FoldToggle` + `Collapse`，id 同源（`logBodyId`），折叠态按 `runId` 记 | **接上** |
+| 5 | TP-01 空态第二句（持久审计在迁移历史） | `RunsCenter.tsx` `runs.emptyHistoryHint` | **接上** |
+| 6 | TP-03 空态分流 + 「清空筛选」+ 未过滤条数 | `HistoryPanel.tsx` `hasFilter` / `clearFilters` / `history.emptyFiltered` | **接上** |
+| 7 | TP-04「去维护与诊断」 | `AboutPanel.tsx` 访问范围卡 + `ConfigManagerSection.tsx` `onOpenMaintenance={openMaintenance}` | **接上** |
+| 8 | TP-05 本次更新日期（+ 精确版本文案） | `PluginUpdateDialog.tsx`：`publishedDateStr` 行 + `about.update.dialog.exactHint` | **接上** |
+| — | §3-8「TP-03 组头小标题 + 细线 + 计数」 | 纯 `module.css` 的标记与排版 | **不在接线范围**（`module.css` 归设计系统官那轮） |
+
+### 13.3 读回来验证（真函数 / 真状态，不是「点了没报错」）
+
+| 事 | 验证方式 | 改前 → 操作 → 改后 |
+| --- | --- | --- |
+| 「查看全部」真的开迁移历史 | 真 `RunStore`（内存 storage）复刻 `openTask` 的补丁形状 | `panel=home task=null` → `patch({panel:'home', task:{kind:'history', origin:'home'}})` → `panel=home task=history origin=home`，**`panel === origin` 成立**（面板渲染条件满足）；新实例（模拟刷新）`task=null`，既有「面板不持久化」语义未被破坏 |
+| 「去维护与诊断」真的进子视图 | 真 `RunStore` 复刻 `openMaintenance` | `panel=home subView=list` → `panel=environment subView=maintenance` |
+| 发布日期真的有值可渲 | 真 `parseReleaseItem` 解析一枚 release | `publishedAt=2026-12-06T10:00:00Z` → `publishedDateStr="2026-12-06"` → 渲染「本次更新 · 2026-12-06」；`formatReleaseDate(null)=""` ⇒ 空日期整行不渲染 |
+| 空态计数是**未过滤**条数 | 真 `filterByKindResult` / `applyRecent` / `filterByText` / `summarize` | 12 条样本：无筛选 12 命中；`kind=restore` 2 命中；`recent=3` 3 命中；`query=zzz` **0 命中 → 空态出现**，此时「历史本身有 12 条」取的是 `entries.length`（不是筛后 0） |
+| 折叠真的收放 | 读 `Collapse` / `FoldToggle` 原语实现 | `Collapse` 按 `open` 双写 `data-open` + `aria-hidden`；`FoldToggle` 暴露 `aria-expanded`/`aria-controls`；`logBodyId(card.runId)` 在源码里出现 **2 次**（开关的 `controls` 与折叠体的 `id` 同源） |
+| 「重新读取」真的走既有请求 | 源码断言 `await refresh()`（`refresh` 内 `api.runsRecent()` + `recoveryApi.status()` 两条已在） | `W-04` 钉住；没有新增第二条请求路径 |
+
+### 13.4 接线守卫（`src/client/task/three-pages-wiring.test.ts`，20 条）
+
+| 组 | 条数 | 内容 |
+| --- | --- | --- |
+| **W-01…W-08** | 8 | 8 条接线逐条钉在**调用表达式与渲染点**上（改注释不会误绿） |
+| **K-01…K-08** | 8 | §8 保留清单 20 条按文件分组钉住（held 锁分支 / 卡住出路 / 忽略记忆 / 陈旧守卫 / 进度与状态字 / 损坏清单 / 两种导出 / 诊断位 / 待重启持久 / noCommand / 拉取失败不阻塞 / 三处 `redact` / 首页复制与可点行） |
+| **S-01…S-03** | 3 | 真 `RunStore` 状态读回来（两条去向 + 「task 不进持久化」） |
+| **N-01** | 1 | 反向自检：五个文件里不许出现 `onClick={() => {}}` 这类空壳 |
+
+**变异测试（8/8 双向）**：把每条接线拆掉 → 守卫**必红**；恢复 → **回绿**。
+
+| 变异 | 改动 | 结果 |
+| --- | --- | --- |
+| M-1 | 「查看全部」改成 `openTask('runs')` | 红 → 回绿 |
+| M-2 | `onOpenMaintenance={openMaintenance}` 改成空函数 | 红 → 回绿 |
+| M-3 | 重读钮文案换成 `common.retry` | 红 → 回绿 |
+| M-4 | 折叠体 `controls` 与 id 断开 | 红 → 回绿 |
+| M-5 | 复位只清搜索词（留下 kind/result） | 红 → 回绿 |
+| M-6 | 日期空值守卫放开 | 红 → 回绿 |
+| M-7 | 删掉空态第二句 | 红 → 回绿 |
+| M-8 | `held` 并回 `attention`（活锁会给回收钮） | 红 → 回绿 |
+
+### 13.5 与派活边界的偏差（3 个文件，逐条记账）
+
+派活可改：`src/client/task/**`、`history/**`、`about/**`、`locales/**`、对应测试。但 8 条活的事实落点有两处不在这四个目录里：
+
+| 文件 | 为什么必须动 | 动了什么 |
+| --- | --- | --- |
+| `src/client/common/RunsCenter.tsx` | TP-01 的四条（错误态、日志折叠、空态第二句、`retrying`）都在这一个组件里。`common/` 不在可改清单，但**没有替代落点** | +82 行（含注释） |
+| `src/client/home/HomePanel.tsx` | TP-07 的标注与入口只能画在首页活动卡的卡头上 | +23 行 |
+| `src/client/ConfigManagerSection.tsx` | 两个回调只能由壳层注入（`openTask('history')` / `openMaintenance`） | 净 +9 行 |
+
+**`ConfigManagerSection.tsx` 这一处要特别说明**：该文件里同时有**别人的未提交改动**（恢复横幅重构 `recoveryBannerSpec` / issue #169）。整文件 `git add` 或 `git commit -o` 会把他的活一起带走（本仓已发生过一次）。本轮做法：把我这两处抽成 **partial patch** 走 `git apply --cached`，只入我那两个 hunk；`git diff --cached` 逐行核对过只含我的 `onOpenHistory` / `onOpenMaintenance`，对方改动仍留在工作区未暂存。
+
+### 13.6 保留清单：20 条一条未删
+
+§8 的 20 条全部由 `K-01…K-08` 钉住（8 条测试覆盖 20 个锚点），且 M-8 变异证明这条守卫真的会红。本轮接线只**加**东西：没有替换、没有折叠、没有「顺手清理」。
+
+### 13.7 仍然开着的（不是本轮范围）
+
+| 项 | 为什么还开着 |
+| --- | --- |
+| **命名 7 键未改**（`task.title.runs`=活动记录、`overview.nav.activity`=活动、`shell.status.running` 等 5 个「进行中」词根） | 属 §5 的「已裁未落」清单，不在本轮 8 条接线里。改它要同轮改 7 个字典键 + 2 处英文镜像，**建议单独一轮做**（连带面已核过：`commands.test.ts` 是假标题表、`engine-locale.test.ts` 冻结键集不冻结值，不会红） |
+| **TP-03 组头形态**（小标题 + 细线 + 计数 vs 两枚 Badge） | `module.css` 不归本组 |
+| **TP-01 汇总行多两枚计数徽章**（稿无） | 产品超集，保留项，不改 |
