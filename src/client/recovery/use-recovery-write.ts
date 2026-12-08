@@ -16,6 +16,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import { runStore } from '../run-store.ts'
+import { writeFamilyOf } from './write-slots.ts'
 
 /**
  * 动作 key 表：一个动作一个**稳定字符串**（切页 / 重挂后按键判定同一条，不能带随机成分）。
@@ -40,58 +41,10 @@ export const WRITE_KEY = {
 } as const
 
 /**
- * 互斥族（env-I11）：**写同一份持久态的动作归一族，同族只允许一个在飞，跨族并行。**
- *
- * 分族依据是「这些动作最终写的是哪个东西」，不是按钮在哪个卡片上：
- *  - `session`：会话日志与布局归位（同一棵会话树；布局归位会搬 storages 目录）
- *  - `env-lock`：环境锁文件与 SAFE MODE 标记（同一份控制面状态）
- *  - `rescue`：救援模式开关（成对改同一份 profile 依赖面）
- *  - `rollback`：回滚台账（台账文件 + 内容寻址载荷）
- *  - `disk`：磁盘清理（只删 `tmp` 与过期导出，与上面四族无交集）
- *
- * 关键验收：`disk-cleanup` 在飞时 `lock-recover` **必须仍可点**（反之亦然）—— 全锁会把清理与
- * 锁回收互相堵住，用户会以为界面卡住。`disk` 与其余四族分属不同族，天然不互斥。
+ * 互斥族与槽位转换都在 `write-slots.ts`（唯一事实源）；本文件只做 React 侧的订阅与登记包装。
+ * 这里再导出一次，是为了让组件/单测的既有 import 路径不变。
  */
-export const WRITE_FAMILY = {
-  session: 'session',
-  envLock: 'env-lock',
-  rescue: 'rescue',
-  rollback: 'rollback',
-  disk: 'disk',
-} as const
-
-export type RecoveryWriteFamily = (typeof WRITE_FAMILY)[keyof typeof WRITE_FAMILY]
-
-/**
- * key → 族。**必须覆盖 `WRITE_KEY` 的每一个 key**（单测逐条钉住）：
- * 漏一个就等于那个动作退化成「只和自己互斥」，跨 key 并发写又回来了。
- * 前缀派生（`session-repair:<unitId>`）走链式判断，不做 `startsWith` 的全部放开。
- */
-export function writeFamilyOf(key: string): RecoveryWriteFamily {
-  if (key.startsWith('session-repair:')) return WRITE_FAMILY.session
-  switch (key) {
-    case WRITE_KEY.sessionRepairAll:
-    case WRITE_KEY.sessionLayoutPreview:
-    case WRITE_KEY.sessionLayoutApply:
-      return WRITE_FAMILY.session
-    case WRITE_KEY.safeModeClear:
-    case WRITE_KEY.lockRecover:
-      return WRITE_FAMILY.envLock
-    case WRITE_KEY.rescueOn:
-    case WRITE_KEY.rescueOff:
-      return WRITE_FAMILY.rescue
-    case WRITE_KEY.diskCleanup:
-      return WRITE_FAMILY.disk
-    case WRITE_KEY.rollbackRewind:
-    case WRITE_KEY.rollbackDelete:
-    case WRITE_KEY.rollbackPrefs:
-    case WRITE_KEY.rollbackPurge:
-      return WRITE_FAMILY.rollback
-    default:
-      // 未知 key 一律自成一族：宁可少互斥，也不能把它并进某一族去误挡别人。
-      return `unknown:${key}` as RecoveryWriteFamily
-  }
-}
+export { WRITE_FAMILY, writeFamilyOf, type RecoveryWriteFamily, type RecoveryWriteSlot } from './write-slots.ts'
 
 /** 选择器必须是模块级常量（引用稳定，subscribe 才能跳过无变化的重渲染）。 */
 const selectWriteKey = (): string | null => runStore.getSnapshot().recovery.write?.key ?? null

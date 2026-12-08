@@ -49,6 +49,7 @@ import type { ImportStep } from '../ui/types.ts'
 import { isQuickRecommended } from '../ui/types.ts'
 import type { RunProgress } from './common/progress-view.ts'
 import type { BackupScheduleDraft } from '../ui/backup-schedule.ts'
+import { beginWriteSlot, endWriteSlot, oldestWrite, type RecoveryWriteSlot } from './recovery/write-slots.ts'
 import type {
   GlobalConflictStrategy, ImportAnalysis, ImportDecisions, ImportPlan, ImportResult,
   ItemResolution, PathMapping,
@@ -375,36 +376,10 @@ export interface RecoveryStoreSlice {
   /** 已 redact 的错误文本 */
   error: string | null
   actionError: string | null
-  /**
-   * 进行中的**短写盘**动作（会话修复 apply / 批量修复 / 布局归位 / SAFE MODE 解除 / 锁回收 / 救援开关）。
-   *
-   * 这些动作没有宿主 run（`RunKind` 里只有 `'recovery'` 这类长任务），此前「进行中」只活在组件的
-   * useState 里 —— 切一下 tab 就没了，用户既看不到还在写，回来还能再点一次。登记到这里后，进行中态
-   * 跟着模块级单例走：切页保留、重挂即读回。
-   *
-   * **是数组而不是单槽**（env-I11）：不同族的动作写的是不同持久态，允许并行；单槽会让第二个动作
-   * 覆盖第一个的登记，前一个动作在飞行中重新变成可点。互斥按 `family` 判（族的定义在
-   * `recovery/use-recovery-write.ts` 的 `WRITE_FAMILY`），同族只允许一个在飞。
-   *
-   * **内存瞬态**：`toPersistedState()` 的白名单**不含**本字段（与 `running` 同一条理由 —— 浏览器存储
-   * 绝不作 destructive 动作的状态源）；刷新后一律回空数组，不会把「正在写」从上一会话带到新会话。
-   */
+  /** 在飞的**短写盘**动作（env-I11 族级互斥，可多族并行；族表与转换在 `recovery/write-slots.ts`）。内存瞬态，不进落盘白名单。 */
   writes: RecoveryWriteSlot[]
-  /**
-   * 最早的**一个**在飞动作，只为兼容「有没有写在飞」这种布尔读法（`ConfigManagerSection` 的红点/角标
-   * 与既有单测按 `write !== null` 判）。真实权威是 `writes`：此处恒等于 `writes[0]`（无在飞为 null），
-   * 由 `beginRecoveryWrite` / `endRecoveryWrite` 在同一次 patch 里原子更新，不单独写。
-   */
+  /** 兼容字段：最早那个在飞动作（`ConfigManagerSection` 按 `!== null` 判），恒等于 `writes[0]`。 */
   write: { key: string; startedAt: number } | null
-}
-
-/** 一次在飞的短写盘动作（`family` 见 `recovery/use-recovery-write.ts` 的 `WRITE_FAMILY`） */
-export interface RecoveryWriteSlot {
-  /** 动作 key（稳定字符串；单条会话修复由 unitId 派生） */
-  key: string
-  /** 互斥族：写同一份持久态的一组动作共用同一个族名 */
-  family: string
-  startedAt: number
 }
 
 /**
@@ -1914,22 +1889,14 @@ export class RunStore {
   /* -------------------------------------------- recovery 短写盘动作（内存瞬态） */
 
   /**
-   * 登记一个进行中的恢复面板写盘动作（tech-debt #7）。
-   *
-   * 为什么不是宿主 run：这些动作（会话修复 apply / 布局归位 / SAFE MODE 解除 / 锁回收 / 救援开关）
-   * 都是一次同步写盘 + 一个响应，没有 `RunKind` 槽位（`src/core/run-registry.ts` 是固定联合，
-   * 加 kind 要同时改宿主路由），也没有进度可轮询。它们要的只是「切页回来还知道自己在写」。
-   *
-   * **互斥按族判，不按全局**（env-I11）：同族（写同一份持久态）只允许一个在飞，跨族并行。
-   * 判定与登记在同一个同步段内完成（中间没有 `await`），所以两次点击不可能同时通过检查。
-   * 拒绝而不是排队/覆盖：覆盖会让前一个动作的按钮在飞行中重新变可点。族的划分见
-   * `recovery/use-recovery-write.ts` 的 `WRITE_FAMILY`。
+   * 登记一个进行中的恢复面板写盘动作（tech-debt #7 + env-I11）：**按族互斥**，同族只允许一个在飞、
+   * 跨族并行；判定与登记在同一同步段内（中间没有 `await`），两次点击不可能同时通过检查。
+   * 族表与槽位转换在 `recovery/write-slots.ts`（本文件有体量棘轮，逻辑不放这里）。
    */
   beginRecoveryWrite(key: string, family: string): boolean {
-    const inFlight = this.state.recovery.writes ?? []
-    if (inFlight.some((slot) => slot.family === family)) return false
-    const next = [...inFlight, { key, family, startedAt: Date.now() }]
-    this.patch({ recovery: { writes: next, write: { key: next[0]!.key, startedAt: next[0]!.startedAt } } })
+    const { ok, next } = beginWriteSlot(this.state.recovery.writes ?? [], key, family, Date.now())
+    if (!ok) return false
+    this.patch({ recovery: { writes: next, write: oldestWrite(next) } })
     return true
   }
 
@@ -1939,16 +1906,9 @@ export class RunStore {
    * 「正在写」的显示抹掉，让用户以为写完了。
    */
   endRecoveryWrite(key: string): void {
-    const inFlight = this.state.recovery.writes ?? []
-    const next = inFlight.filter((slot) => slot.key !== key)
-    if (next.length === inFlight.length) return
-    const oldest = next[0]
-    this.patch({
-      recovery: {
-        writes: next,
-        write: oldest === undefined ? null : { key: oldest.key, startedAt: oldest.startedAt },
-      },
-    })
+    const next = endWriteSlot(this.state.recovery.writes ?? [], key)
+    if (next === null) return
+    this.patch({ recovery: { writes: next, write: oldestWrite(next) } })
   }
 
   /**
