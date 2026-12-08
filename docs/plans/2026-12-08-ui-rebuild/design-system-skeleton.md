@@ -59,16 +59,16 @@
 
 | 指标 | 实测值 |
 |---|---|
-| 唯一顶层类名 | **771** |
-| 含后代/伪类的类名全集 | 778 |
-| 顶层规则数 | 1101 |
+| 唯一顶层类名 | **755**（删孤岛类前 771） |
+| 含后代/伪类的类名全集 | 778 → **762**（选择器类总数，删 16） |
+| 顶层规则数 | **1085**（删前 1101） |
 | 完全相同的选择器被重复定义 | **真重复 4 对**（`.pagePad` / `.collapse` / `.taskPanel` / 一条 `.section :is(...)` 伪类组合）。⚠️ 更正：上一轮这里写的「167 个类 / 508 处定义」是**错口径**——它把 `.section .foo {`（`.section` 当祖先）也算成了「`.section` 被重复定义」，真重复只有 4 对，见 `css-budget.md` §2.3 |
-| 死规则（被同选择器后声明完全覆盖） | **0 条**（仅 1 条部分死声明）｜孤岛类 30 个 / 37 规则 / **212 行**（唯一安全删行来源） |
+| 死规则 / 孤岛类 | 死规则 **0 条**｜孤岛类原 30 个（37 规则 / 212 行）→ **已删 16 个（−107 行），留 14 个**（代码零引用但 `DESIGN.md:997-1019`、`:1478` 在按它们描述合并面板与设置页签，属「文档在描述的实现」，待裁） |
 | 引用 `--dsw-*` 去重 | 53 |
 | `--cm-*` 定义 / 引用 | **92 / 86**（被引用但无定义 = **0**，无静默失效） |
 | `--cm-*` 定义但零引用（死 token） | **6**：`--cm-h-sm`、`--cm-h-lg`、`--cm-menu-icon`、`--cm-surface-hover`、`--cm-tooltip-bg`、`--cm-tooltip-fg` |
 | 真·硬编码色值 | **0** |
-| 行数 | **9231**（分节重排前 9239，净 −8，只改注释） |
+| 行数 | **9124**（分节重排 −8，删孤岛类 −107；登记上限同步下调到 9124） |
 
 **死 token 里最要命的是 `--cm-h-sm` / `--cm-h-lg`**：控件高度三档只定义了，**从不被消费** —— 全文件 28px 是 13 处字面量。这正是 `docs/evidence/ui-consistency-audit.md` §7 说的「变量建起来了，但刻度没接住」在控件高度上的原样重演。后果：**`CONTROL_TIER` 必须按字面量认档**（按 token 认会永远绿，因为那两档 token 根本没有消费点）。
 
@@ -132,6 +132,24 @@ PAGE_SHELL = ⋃(4 个页面入口组件的 css 引用)  −  ⋃(src/client/com
 断言口径与 `PAGE_ONLY` 相同（`BAN` 属性 + `height` 命中 `{24,28,32}px`），但**必须按棘轮起步**（记基线、只许减）：这 60 个类里有 `activityRow` / `statSeg` 这类行内排版类现在就写着 `color` / `font-size`，一立就要求零会立刻红一片。
 
 **为什么这个切法站得住**：它问「这个类**只被页面壳用**吗」——页面壳的职责就是排版。前缀法问「名字像不像页面」（`env-` 0 处，不成立）；锚点法问「躺的位置像不像页面」（只对 `home` 成立）。
+
+#### `PAGE_SHELL` 判据必须三分，不能一刀切（实测归因）
+
+60 个类（**规则里全部类都在白名单内**的那些）共 **109 条非布局声明**，走 token 75 / 字面量 34。按属性：`color` **30**、`font-size` **25**、`background` **19**、`border-radius` 8、`font-weight` 7、`line-height` 7、`min-height` 6、`height` 5、`font-family` 2。
+
+把它们分成三类，各有不同的承担者：
+
+| 组 | 代表类（括号内是它的非布局声明条数） | 现有声明 | **该由谁承担** | 判据 |
+|---|---|---|---|---|
+| **A 真·外壳（只排布）** | `viewBody` `activityRows` `libraryFilters` `snapshotList` `artifactList` `statStrip` `listHeaderRow` | 0–2 条，多为 `min-height: 0` | 不承担任何视觉；颜色/字号来自子组件 | `LAYOUT_ONLY`：禁全部 `BAN` 属性 |
+| **B 页面自组的控件** | `libraryFilter`(10) `librarySort`(6) `librarySearch`(5) `splitBtn` `pickerBtn` `pickerAction` | `height: 24 / 28 / 30px`（命中 `CONTROL_TIER`）+ `background: none` + `font-weight: 600` | **原语**（`.input` / `.selectTrigger` / `.button`）。它们出现在页面入口，是因为页面**自己拼了控件** | **移出 `PAGE_SHELL`，归 `COMPONENT`** |
+| **C 页面内的排版块** | `statSeg`(9) `statHealthAction`(5) `activityTime`(4) `activitySummary`(4) `profileRowMain`(4) `activityTitle`(3) `activityKind`(3) | `color` 30 条 / `font-size` 25 条 / `line-height` 7 条 | **字号留在这里**（层级就是页面的职责）；**`color` 交给状态类或原语**（`.badge` / `.statusDot` / `[data-tone]`） | `TYPO_BLOCK`：允许 `font-*` / `line-height`，禁 `color` / `background` / `border-radius` |
+
+**一句话判断**：**`color` 的承担者是状态类 / 原语，不是页面外壳；`font-size` 的承担者是排版块自己，不该外推给组件。**
+
+依据：30 条 `color` 里 `.libraryFilter[data-active] .libraryFilterCount { color: inherit }`、`.statHealthAction { background: none }` 这类是**在页面类里重写状态**——同一件事 `.badge` / `.statusDot` / `[data-tone]` 已经有实现（§3 / §5 各有 3 套）。把它们外推给原语，`PAGE_SHELL` 才只剩排布。反过来说字号：`.activityTitle` / `.activityTime` / `.activitySummary` 构成「最近活动」的三级文字层级，**只有页面知道这一块要几级**，外推给组件反而要新增 3 个变体。
+
+**所以改造量不是 60 个类全改**：A 组直接合规、B 组移出白名单换成复用原语、C 组只禁 `color` / `background` 而字号保留。**`font-size` 一条都不用动**——真正要改的是约 22 条 `color` 与约 12 条 `background`。逐类归组留到立守卫那一轮做（需要先把 60 个类逐个贴到 A/B/C，本轮只给判据）。
 
 ### 2.1 新分区表（**目标态，本轮未落**）
 
@@ -421,7 +439,7 @@ const CONTROL_TIER = new Set(['24px','28px','32px'])   // --cm-h-sm/md/lg，DESI
 | 6 | `rollback`（§17）归 `COMPONENT` 而非派工单括号里的「基础节」 | **待复核**：理由见 §2.0 表下说明（它是 32 个 `.rollback*` 组件类，不是页面） |
 | 7 | 全量重新编号 | **不落（有意）**：正文 19 处自引用 `§N` 会同时失准，改它们超出「只改锚点」授权。守卫按 `id`，不受影响 |
 | 8 | `PAGE_SHELL` 第四种切法（60 个页面外壳类） | **待办**：等 environment 试点跑完 + §8 的 10 条搬完，再与 `PAGE_ONLY` 合并立守卫。规格见 §2.0 末尾，实测数据见 `css-budget.md` §7.2 |
-| 9 | 30 个孤岛类（212 行）能否删 | **待核查**：`merge*` 26 个可能是 `SyncMergeTask.tsx` 的候选类名，删前必须查字符串拼接 / `css[变量]`。属环境页重构 Phase B 前置核查 |
+| 9 | 30 个孤岛类 | **已删 16 个 / −107 行**（代码零引用 + `DESIGN.md` 零描述，逐条断言的删除脚本 + 全仓取证）。**剩 14 个待你裁**：`mergeOverview` `mergeTile` `mergeTileValue` `mergeTileLabel` `mergeIconLabel` `mergeFooterSummary` `mergeSection` `mergeSectionHead` `mergeActionActive` `mergeConflictRow` `mergeKind` `settingsTabs` `settingsTab` `settingsTabOn` —— 代码零引用，但 `DESIGN.md:997-1019`（合并面板）与 `:1478`（同步设置页签）仍在按它们描述设计。删了 `DESIGN.md` 会漂移，而 `DESIGN.md` 我这轮只许改 §4 字号档 ⇒ 需要你或文档所有者同步。 |
 
 ---
 

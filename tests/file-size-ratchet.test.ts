@@ -26,12 +26,18 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CEILINGS: Record<string, number> = {
   // 9239 → 9231（2026-12-08，DS-S2 分节重排）：只改注释与锚点、未动任何声明块 ——
   // 文件头索引 16 行压到 11 行、两处多行节头各压 1 行，净 −8；棘轮只许下调，同轮跟随。
+  // 9231 → 9124（2026-12-08，DS-S2 删孤岛类）：删掉 16 个「代码零引用 + DESIGN.md 零描述」
+  // 的遗留类（16 条规则 / 91 行 + 尾随空行合计 −107），同步下调上限 —— 这是棘轮正向工作的证明：
+  // 清理让上限跟着降，而不是给人腾出继续长的空间。
+  // 另有 14 个孤儿类（`mergeOverview/mergeTile*/mergeSection*/mergeConflictRow/mergeKind/
+  // settingsTab*` 等）代码零引用但 DESIGN.md:997-1019 与 :1478 仍在按它们描述合并面板与
+  // 设置页签 ⇒ 属「文档在描述的实现」，不删，已列给队长裁。见 docs/plans/2026-12-08-ui-rebuild/css-budget.md。
   // 登记时点刻意选在任何人动样式之前：若等重构完再登记，上限就是涨完之后的数，等于给增长背书。
-  // 口径 = 本文件 lineCount()（readFileSync utf8 后按 \n 计数、末行无换行补 1），实测 9231；
+  // 口径 = 本文件 lineCount()（readFileSync utf8 后按 \n 计数、末行无换行补 1），实测 9124；
   // 不要用 PowerShell 的 Get-Content -Raw 数，同一文件它会给出 8683 等错值。
   // 这是全仓最大的单体文件（次大 src/core/rollback-point.ts 5980），也是「样式只进一个文件」
   // 这条硬规则的长期代价处；本重构期只准往下走。
-  'src/client/config-manager.module.css': 9231,
+  'src/client/config-manager.module.css': 9124,
 
   // 1368 → 1402（2026-11-29，审计 AU-2）：带根 ref 的快照/回滚必须走「按根换门面」的解析，
   // `fileTargetFor` 改用新的 resolveFileTargetWithFs（含 import 展开成多行、一行 try 内的两次取值）；

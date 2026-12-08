@@ -2146,11 +2146,6 @@ body {
   margin-bottom: 0;
 }
 
-.groupNote {
-  font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
-}
-
 .groupItems {
   display: flex;
   flex-direction: column;
@@ -2401,12 +2396,6 @@ body {
   text-overflow: clip;
 }
 
-.rowActions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
 /* 表格主列：名称 + 内联元数据（固定最小高度，避免「有徽章/备注」与「无」的行高跳动） */
 .cellMain {
   display: flex;
@@ -2548,12 +2537,6 @@ body {
   color: var(--dsw-alias-label-primary);
   font-weight: 500;
   box-shadow: var(--cm-shadow-1);
-}
-
-.modeHint {
-  font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
-  margin: -4px 0 10px;
 }
 
 /* —— 步骤条（紧凑横向） —— */
@@ -7969,12 +7952,6 @@ button.profileRowMain:hover {
    ========================================================================== */
 
 /* 视图外壳：竖直节奏统一由 flex gap 承担，子块不再各自写 margin-top */
-.mergeView {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
 /* 概览：四个等分指标块（数字在上、标签在下；色只表达语义） */
 .mergeOverview {
   display: grid;
@@ -8027,18 +8004,6 @@ button.profileRowMain:hover {
 }
 
 /* 工具栏：批量裁决 + 重新预览（ⓘ 说明夹在中间，靠 .statusSpacer 推右） */
-.mergeToolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.mergeToolbarLabel {
-  font-size: var(--cm-fs-meta);
-  color: var(--cm-text-3);
-}
-
 /* 按钮内「图标 + 文字」的组合（按钮本身不带 gap） */
 .mergeIconLabel {
   display: inline-flex;
@@ -8047,16 +8012,6 @@ button.profileRowMain:hover {
 }
 
 /* 执行结果卡：与分区卡同档表面，坐标是「已经发生的事」 */
-.mergeResult {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px;
-  border: 0.5px solid var(--cm-line-1);
-  border-radius: var(--cm-r-3);
-  background: var(--cm-surface-1);
-}
-
 /* 弹窗底栏的裁决进度（左，长文案允许收窄换行） */
 .mergeFooterSummary {
   min-width: 0;
@@ -8084,25 +8039,7 @@ button.profileRowMain:hover {
   gap: 8px;
 }
 
-.mergeSectionName {
-  font-size: var(--cm-fs-title);
-  font-weight: 600;
-  color: var(--cm-text-1);
-}
-
-.mergeMeta {
-  font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
-}
-
 /* 分区级动作行：换行与间距对齐 .actionRow */
-.mergeActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
 /* 当前裁决片：沿用原生 Pill 的激活配方（ghost-active 底 + 内描边）+ 加粗 */
 .mergeActionActive {
   background: var(--cm-ghost-active-fill);
@@ -8119,16 +8056,6 @@ button.profileRowMain:hover {
   background: color-mix(in srgb, var(--cm-text-1) 4%, transparent);
 }
 
-.mergeConflictPath {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-primary);
-}
-
 .mergeKind {
   flex: 0 0 auto;
   padding: 0 6px;
@@ -8139,41 +8066,7 @@ button.profileRowMain:hover {
   color: var(--cm-text-2);
 }
 
-.mergeConflictReason {
-  margin-top: 4px;
-  font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
-}
-
 /* 三列对照：等宽三列（564px 画布下每列约 160px），每列各自限高内滚 */
-.mergeCols {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 6px;
-}
-
-.mergeCol {
-  min-width: 0;
-}
-
-.mergeColLabel {
-  display: block;
-  font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.mergeColValue {
-  margin: 0;
-  max-height: 88px;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: var(--cm-fs-meta);
-  color: var(--cm-text-2);
-}
-
 /* 弹窗里的分区列表：卡片需要内边距（否则边框贴住滚动容器），高度让位给概览 + 底栏。 */
 .mergeScroll[data-fit='modal'] {
   padding: 8px;
