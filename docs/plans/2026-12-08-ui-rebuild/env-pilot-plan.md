@@ -410,9 +410,11 @@ snap 之后三处会失去字号差，逐条给补法：
 
 **计数：`已实现` 6 屏 / `部分` 6 屏 / `缺失` 0 屏；`功能缺` 1 条。**
 
+> **裁决标注（2026-12-08，派工单）**：下表 `差在哪` 里凡属**承载方式**的（二级页 `← 返回` 导航、右置抽屉），一律**按产品架构维持现状，不算欠账**——「Mockup 是视觉唯一依据，但不是代码依据」（`AGENTS.md` 硬规矩 1）。受影响的是 EV-03 / EV-05 / EV-08 及 5 张带返回箭头的二级屏。**视觉（排版 / 层级 / 间距 / 控件外观）仍按 Mockup 走。**
+
 | 屏 id | Mockup 要求的核心内容（控件 + 状态） | 产品现状（组件 + file:line） | 状态 | 差在哪 | 类型 |
 |---|---|---|---|---|---|
-| EV-01 | 运行带 2 行（`:3277` / 启动于 / 打开 / 停止）+ 顶栏（刷新 / 新建档案 primary）+ 6 行（当前运行 / 本插件启动 / package.json 损坏 / 对话在此实例不可见 / 未完成的副本「只能删除」）+ 行内「启动」与 `⋯` 更多菜单 + 16 颗徽章 | `EnvironmentPanel.tsx:127`（982 行），94 个 i18n 键含 `profiles.running.*` / `create.*` / `launch.*` / `stop` / `incomplete.*`；`Badge` ×13、`Checkbox`/`Select`/`Segmented` 齐 | **部分** | ① **缺行内 `⋯` 菜单**：`common/MoreMenu.tsx` 存在，但本组件零引用，动作全用并排按钮；② **行摘要 3 段 vs Mockup 5 段**：`EnvironmentPanel.tsx:706` 只传 `bundles/patch/deps`，缺「DSH 版本」「会话格式」两段（数据已在组件里：`profiles.version.dsh` / `profiles.version.format`） | 视觉差 |
+| EV-01 | 运行带 2 行（`:3277` / 启动于 / 打开 / 停止）+ 顶栏（刷新 / 新建档案 primary）+ 6 行（当前运行 / 本插件启动 / package.json 损坏 / 对话在此实例不可见 / 未完成的副本「只能删除」）+ 行内「启动」与 `⋯` 更多菜单 + 16 颗徽章 | `EnvironmentPanel.tsx:127`（982 行），94 个 i18n 键含 `profiles.running.*` / `create.*` / `launch.*` / `stop` / `incomplete.*`；`Badge` ×13、`Checkbox`/`Select`/`Segmented` 齐；行摘要**五段已在**（`:704` DSH 版本 + `:705` 会话格式 + `:706` bundles/patch/deps + `:707` 更新时间） | **部分** | **缺行内 `⋯` 菜单**：`common/MoreMenu.tsx` 是导航溢出专用（`role="menuitemradio"` + `aria-checked`），见 §10.3 卡点。~~行摘要 3 段 vs 5 段~~ ← **2026-12-08 更正：此条不成立**，五段早在 `:704-707`，Phase A 只 grep 了 `:706` 那一行 | 视觉差 |
 | EV-02 | 右置抽屉：bundle 层 / patch 条目·KB / patch 生效 / node_modules / 会话格式 / 目录 + 复制目录 / `package.json` 与 `cordis.patch.yml` 原文 / 底部复制·改名·删除 | `EnvironmentPanel.tsx:786` `<Modal wide>`，含 `detail.info` / `bundles` / `patchEntries` / `patchReload` / `nodeModules` / `version.*` / `dir` + `profiles.copy` / `detail.manifest` / `patchMissing` / `patchTooLarge` | 已实现 | 形态是**居中 Modal 而非右置抽屉**——这条已被 A-05 裁决（改 Mockup 口径为 Modal），不是缺陷 | 视觉差 |
 | EV-03 | 空态条 + 4 张卡：**布局归位** / 覆盖面体检 / 会话体检 / 工作区 + 会话回滚，每卡带摘要 + 「进入 ›」 | `RecoveryPanel.tsx:226`，空态条 `recoveryEmptyBar`（`:613`）+ 4 卡：`:915` 磁盘 / `:920` 覆盖面 / `:923` 会话体检 / `:929` 回滚 | **部分** | ① **「布局归位」卡不在健康页**：`SessionLayoutSection` 只在 `SessionHealthDialog.tsx:378` 渲染，全仓无第二处 ⇒ 健康页看不到它，也**没有**「进入 ›」入口；② 产品多一张 **磁盘卡**（Mockup 把磁盘单独做 EV-06，健康页里不出现） | 视觉差 |
 | EV-04 | 横幅「有 4 件事需要处理」+ 去处理；事故 3 条；残留配置锁（持有进程已不存在）+ 回收；安全模式仍在生效 + 解除；中断复制残留 1 个 + 清理 | `RecoveryPanel.tsx:226`：`recoveryBannerSpec` / `recoveryBlockReason`（`recovery-view.ts`）+ 事故列表 `:662`（`role="listbox"`）+ `recovery.lock.*`（回收）/ `recovery.safeMode.*`（解除）/ `IncompleteCopiesSection`（清理） | 已实现 | 五类事项的键全在 | 视觉差 |
@@ -453,6 +455,38 @@ snap 之后三处会失去字号差，逐条给补法：
 | EV-08 | 已实现 | **部分** | `RecoveryPanel` 存在；Mockup 的二级页 + 3 张入口卡在产品不存在（产品是单页 4 卡） |
 
 **结论**：审计的 `已实现` 指「有落点、能打开」，我的 `部分` 指「落点里缺 Mockup 的某个控件/状态」。两列不冲突，是两种口径。**建议 `screen-map.md` 的列名从 `状态` 改成 `落点状态`**，避免后来的人把它当「视觉完成度」读——这属于审计的文件，我不动。
+
+---
+
+## 10.3 三处接线结果（2026-12-08 23:55）
+
+| # | 项 | 结果 | 证据 |
+|---|---|---|---|
+| 1 | EV-01 行内 `⋯` 菜单（`common/MoreMenu.tsx`） | **卡点，未接线** | 见下「卡点」三条 |
+| 2 | EV-05 5 步指示（`common/ui.tsx` 的 `Stepper`） | **已接线** | `RecoveryPanel.tsx` 的 `<Stepper` 命中数 **0 → 1**（`git show HEAD:` 对照）；`recovery-flow.test.ts` 8 条全绿 |
+| 3 | EV-01 行摘要补「DSH 版本 / 会话格式」 | **本来就有，不成立的差** | `EnvironmentPanel.tsx:704` 与 `:705` 已在渲染；Phase A 只 grep 了 `:706` 那一行 ⇒ **我自己判错，已在上表划掉** |
+
+### ② Stepper 的读回证据（改前 → 操作 → 改后）
+
+- **改前**：`RecoveryPanel.tsx` 里 `<Stepper` / `recoveryFlowSteps` 命中 **0**（`git show HEAD:src/client/recovery/RecoveryPanel.tsx | Select-String` = 0）。
+- **操作**：新增纯函数模型 `recovery-flow.ts`（`recoveryFlowCurrent` / `recoveryFlowSteps`）+ 把 4 个**真实**状态字段接进去：`selected` ← `state.selectedOperationId !== null`、`confirming` ← `confirmOpen`、`running` ← `state.running`、`verified` ← `state.verifyResult !== null`。
+- **改后**：`<Stepper` 命中 **1**；`node --test src/client/recovery/recovery-flow.test.ts` → **8 pass / 0 fail**，其中：
+  - `R-F3` 逐态推进：空态→`list`、选中→`preview`、确认中→`confirm`、执行中→`execute`、有校验结果→`verify`；
+  - `R-F4` 后发生信号优先：`confirming+running` → **`execute`**（不退回确认步）、`running+verified` → **`verify`**（终态不被覆盖）；
+  - `R-F7` 接线守卫：源码断言 4 个字段逐个命中，少一个就红——**「纯函数对了但界面没接」这条路被堵住**；
+  - `R-F8` 六个文案键 zh/en 都存在且非空。
+
+### ① 卡点：`MoreMenu` 不能直接当行内 `⋯` 用（三条，都要你裁）
+
+1. **语义不对**：`MoreMenu` 是导航溢出菜单，`role="menuitemradio"` + `aria-checked`（`:197-198`），文件头自述「由 `nav-model.ts` 的 `navLayout` 判定哪几个页签放不下」。行内动作是**命令**（点一次执行一次），不是单选。硬套会让读屏软件把「改名」念成「未选中的单选项」。
+2. **形态不对**：触发器渲染的是 `{label}` 文字 + chevron（`:188-189`），类名 `.navMore` 是页签外观；Mockup 要的是图标 `⋯`。改它要动 `src/client/common/MoreMenu.tsx`（不在本轮可改范围）**并且**加 CSS（`module.css` 本轮禁改）。
+3. **会破一条现有守卫**：`src/client/environment/profiles-incomplete-ui.test.ts:56-57` 要求动作行里**字面出现** `caps.duplicate &&` / `caps.rename &&`，`:62-65` 还要求删除按钮**紧跟在 `caps.rename` 块闭合之后**。把复制/改名收进菜单，这两条源码断言必红。改断言属于放宽守卫，要你点头。
+
+**给你三个选项**（我不自己挑）：
+
+- **A**：放开 `common/MoreMenu.tsx` + 允许新增 2–3 行 `module.css`（图标触发器 + 命令语义 `role="menuitem"`），我改组件本体，守卫照旧。
+- **B**：允许我把 `profiles-incomplete-ui.test.ts` 的两条源码断言换成行为断言（能力判定交给 `profileRowMenu` 的纯函数单测），菜单用现有 `MoreMenu`。
+- **C**：本轮不做，等 `PAGE_SHELL` 那轮统一处理行内动作形态。
 
 ---
 
