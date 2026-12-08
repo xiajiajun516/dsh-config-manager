@@ -58,7 +58,11 @@ test('C-03 只消费既有类，且这些类在 module.css 里真实存在', () 
   }
   for (const name of COMPONENTS) {
     const src = read(name)
-    const used = [...src.matchAll(/css\.([A-Za-z0-9_]+)/g)].map((m) => m[1])
+    // `noUncheckedIndexedAccess` 下 `m[1]` 是 `string | undefined`：收窄后再进断言，
+    // 否则 `.includes(cls)` 直接 TS2345（正则第 1 组恒存在，但类型系统不知道）。
+    const used = [...src.matchAll(/css\.([A-Za-z0-9_]+)/g)]
+      .map((m) => m[1])
+      .filter((s): s is string => s !== undefined)
     for (const cls of used) {
       assert.ok(ALLOWED_CSS.includes(cls), `${name}.tsx 用了未登记的类 .${cls}（控件层不得引入新视觉）`)
       assert.ok(!FORBIDDEN_CSS.includes(cls), `${name}.tsx 用了被裁决不建的类 .${cls}`)
