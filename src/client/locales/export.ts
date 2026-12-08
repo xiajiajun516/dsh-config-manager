@@ -41,6 +41,8 @@ export const zh = {
   'picker.locked': '捆绑',
   'picker.lockedHint': '与同组条目必须一起导出（例如 pnpm patch 声明与其补丁文件），取消任一都会整组取消。',
   'picker.selectedOf': '已选 {selected}/{total}',
+  // 搜索命中规模（稿 D-32）：只在搜索词非空时显示；口径 = 过滤后留下的分区行数 与 这些行保留的单元数合计
+  'picker.matchCount': '匹配 {sections} 个分区 · {units} 个条目',
   // 会话行下面的两条子树（折叠分组；组行本身不可勾选）
   'picker.subagentsGroup': '子代理会话',
   'picker.attachmentsGroup': '附件',
@@ -87,6 +89,11 @@ export const zh = {
   'library.downloading': '正在拉取并下载…',
   // 拉取/下载进行中的标题徽章（W7 D-04；zh 逐字照稿 .stitch-refactor/out/D-04.html:203）
   'library.pullBadge': '同步中',
+  // 拉取/下载**失败**后的边界声明（稿 D-04 失败态）。口径按宿主实现校准
+  // （SyncEngine.downloadSnapshot 先在临时目录打包再 rename 到目标目录）：
+  // 说「没有产出可用的备份文件」+「配置与同步基线没变」，不说「没有落地任何文件」——
+  // copyFile 中途失败可能留下半包，那句话客户端证明不了。
+  'library.pullFailedNoWrite': '这次没有产出可用的备份文件；本机配置与同步基线都没变（拉取全程只读）。',
 
   'import.consult.unavailable': '暂时无法生成咨询报告（不影响继续导入）。',
   'import.picker.title': '选择要导入的内容',
@@ -136,6 +143,7 @@ export const en: Record<keyof typeof zh, string> = {
   'picker.locked': 'Bundle',
   'picker.lockedHint': 'Must be exported together with its group (e.g. a pnpm patch declaration and its patch file); clearing either clears the whole group.',
   'picker.selectedOf': '{selected}/{total} selected',
+  'picker.matchCount': '{sections} {sections, plural, section|sections} · {units} {units, plural, item|items} matched',
   'picker.subagentsGroup': 'Subagent sessions',
   'picker.attachmentsGroup': 'Attachments',
   'picker.fileCount': '{count} {count, plural, file|files}',
@@ -179,6 +187,7 @@ export const en: Record<keyof typeof zh, string> = {
   'library.downloadTitle': 'Download remote snapshot',
   'library.downloading': 'Pulling and downloading…',
   'library.pullBadge': 'Syncing',
+  'library.pullFailedNoWrite': 'No usable backup file was produced; your local config and the sync baseline are unchanged (pulling is read-only).',
 
   'import.consult.unavailable': 'The consultation report is unavailable right now (importing can still continue).',
   'import.picker.title': 'Choose what to import',

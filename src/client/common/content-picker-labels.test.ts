@@ -44,3 +44,26 @@ test('声明了显示名时，悬停仍能看到 home 相对路径', () => {
     '两处叶子渲染（可勾 / 不可勾）都要用同一个 leafTitle（并带上来源档案，若有）',
   );
 });
+
+test('搜索命中计数：只在搜索词非空时出，且口径是「剩下的分区 + 它们保留的单元」', () => {
+  // 计数必须由过滤结果推导（不是沿用全量合计），否则搜完显示的仍是原来的数
+  assert.ok(
+    picker.includes('sections: visible.length'),
+    '分区数必须取过滤后的 visible.length',
+  );
+  assert.ok(
+    picker.includes('units: visible.reduce((sum, node) => sum + node.units.length, 0)'),
+    '条目数必须取过滤后各分区保留的单元数合计',
+  );
+  // 空搜索下它与页脚合计是同一个数 —— 不该说两遍
+  assert.ok(
+    picker.includes("query.trim() !== '' &&"),
+    '只在搜索词非空时渲染命中计数',
+  );
+  assert.ok(picker.includes("t('picker.matchCount'"), '必须走字典键 picker.matchCount');
+  // 字典 zh/en 都要有（en 缺键会在英文界面透出裸 key）
+  const zh = locales.indexOf("'picker.matchCount': '匹配");
+  const en = locales.indexOf("'picker.matchCount': ");
+  assert.ok(zh >= 0, 'zh 必须有 picker.matchCount');
+  assert.ok(en >= 0, 'en 必须有 picker.matchCount');
+});

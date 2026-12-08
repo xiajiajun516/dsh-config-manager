@@ -207,6 +207,19 @@ export function ContentPicker({
     return out
   }, [nodes, mode])
   const visible = useMemo(() => filterSections(shownNodes, query), [shownNodes, query])
+  /**
+   * 搜索命中规模（稿 D-32 的「匹配 1 个分区 · 2 个条目」）。
+   *
+   * 口径写死：`分区数` = 过滤后仍留下的分区行数；`条目数` = 这些行里**被保留的单元数合计**。
+   * 注意 `filterSections` 的语义 —— 分区名命中时该分区**整段保留**，所以它的单元全部计入
+   * （那不是「逐条正则命中数」，而是「搜索后眼前这批结果的规模」，用户要判断的是后者）。
+   *
+   * 只在 query 非空时渲染：空搜索下它与页脚合计重复，属于同一个数出现两处。
+   */
+  const matchCount = useMemo(() => ({
+    sections: visible.length,
+    units: visible.reduce((sum, node) => sum + node.units.length, 0),
+  }), [visible])
   /** 「按插件看」的树：同一份 nodes 的第二个投影（纯函数在 src/ui/selection-model.ts） */
   /** 「按插件看」的完整树（无搜索过滤；纯函数在 src/ui/selection-model.ts） */
   const fullTree = useMemo(() => pluginTree(nodes), [nodes])
@@ -810,6 +823,13 @@ export function ContentPicker({
         <span className={css.pickerCount + ' ' + css.pickerToolbarCount}>
           {t('picker.selectedOf', { selected: String(summary.units), total: String(summary.totalUnits) })}
         </span>
+        {/* 搜索命中规模：搜索词非空才出（空搜索时它与页脚合计是同一个数，不该说两遍）。
+            放在「已选 N / M」右侧 —— 两者都是「这批结果有多大」，同排才读得通。 */}
+        {query.trim() !== '' && (
+          <span className={css.pickerCount}>
+            {t('picker.matchCount', { sections: String(matchCount.sections), units: String(matchCount.units) })}
+          </span>
+        )}
       </div>
 
       {loading && <Skeleton count={3} label={t('picker.loading')} />}

@@ -29,8 +29,8 @@ import { useSyncExternalStore } from 'react'
 import { importStepperModel, importStepperSource, type ImportStageKey } from '../../ui/import-stepper.ts'
 import { importNextSteps } from '../../ui/next-steps.ts'
 import {
-  compatibilityBadgeKind, compatibilityLevel, compatibilityNotes, importBasePathNotices, importPreviewStageAfter,
-  isSkippablePluginInstall, pendingSecretRequests,
+  compatibilityBadgeKind, compatibilityLevel, compatibilityNotes, importBasePathNotices, importItemCount,
+  importPreviewStageAfter, isSkippablePluginInstall, pendingSecretRequests,
 } from '../../ui/import-wizard.ts'
 import { compatibilityScoreKey } from '../common/compat-label.ts'
 import { pickerSummary, sectionsFromPlan, type Selection } from '../../ui/selection-model.ts'
@@ -57,10 +57,11 @@ import type { RunProgress } from '../common/progress-view.ts'
 import { ReportView } from '../common/ReportView.tsx'
 import { ContentPicker } from '../common/ContentPicker.tsx'
 import { sectionLabel, sectionLabeler } from '../common/section-labels.ts'
+import { formatBytes } from '../../ui/report.ts'
 import { redact } from '../../security/redaction.ts'
 import { fileSelectModel, shouldRenderSelect } from './import-file-select.ts'
 import {
-  AnalyzingStep, ConflictsStage, ConfirmStage, ConsultStage, DecryptArchiveStep,
+  AnalyzingStep, CompatibilitySectionsCard, ConflictsStage, ConfirmStage, ConsultStage, DecryptArchiveStep,
   PathMappingStage, SecretsStage, SelectStep, SessionFormatDispositionField,
 } from './import-wizard-steps.tsx'
 import { useImportWizardController } from './use-import-wizard-controller.ts'
@@ -137,6 +138,10 @@ function NextStepsCard({ plan, result, t }: {
 /** 未选文件 / 已选待分析（step=select）：文件选择页。 */
 function CompatibilityStep(props: {
   analysis: ImportAnalysis
+  /** 条目数（`importItemCount`；null = 计划还没算出来，不渲染） */
+  itemCount: number | null
+  /** 已选包字节数（`File.size`；null = 不知道 → 不渲染）。仅显示，须经 formatBytes */
+  sizeBytes: number | null
   error: string | null
   busy: boolean
   onNext: () => void
@@ -144,7 +149,7 @@ function CompatibilityStep(props: {
   apiT: UiT
   t: TranslateNS<'config-manager'>
 }) {
-  const { analysis, error, busy, onNext, onReset, apiT, t } = props
+  const { analysis, itemCount, sizeBytes, error, busy, onNext, onReset, apiT, t } = props
   const level = compatibilityLevel(analysis.compatibility)
   const scoreKey = compatibilityScoreKey(level)
   /** 结构化原因 → 可渲染解释项（老宿主未回传 reasons → 空数组：不编原因，只显示评分） */
@@ -157,6 +162,8 @@ function CompatibilityStep(props: {
           {t('import.compatibility.score', { score: t(scoreKey) })}
         </Badge>
         <Badge kind="info">{t('import.compatibility.sections', { count: String(analysis.sectionsInZip.length) })}</Badge>
+        {itemCount !== null && <Badge kind="info">{t('import.compatibility.items', { count: String(itemCount) })}</Badge>}
+        {sizeBytes !== null && <Badge kind="info">{t('import.compatibility.size', { size: formatBytes(sizeBytes) })}</Badge>}
         <Badge kind="info">{t('import.compatibility.plugins', { installed: String(analysis.pluginSummary.installed), toInstall: String(analysis.pluginSummary.toInstall) })}</Badge>
         {analysis.pathIssues.length > 0 && <Badge kind="warn">{t('import.compatibility.paths', { count: String(analysis.pathIssues.length) })}</Badge>}
         {analysis.secretCount > 0 && <Badge kind="warn">{t('import.compatibility.secrets', { count: String(analysis.secretCount) })}</Badge>}
@@ -209,20 +216,7 @@ function CompatibilityStep(props: {
         </Card>
       )}
 
-      {/* 备份包含的分区（两列网格；与总览「分区构成」同模式） */}
-      <Card>
-        <div className={css.groupHeader}>
-          <span className={css.groupLabel}>{t('import.compatibility.sectionsTitle')}</span>
-          <span className={css.statusSpacer} />
-        </div>
-        <div className={css.sectionGrid}>
-          {analysis.sectionsInZip.map((s) => (
-            <div key={s} className={css.sectionRow}>
-              <span className={css.sectionName}>{sectionLabel(s, t)}</span>
-            </div>
-          ))}
-        </div>
-      </Card>
+      <CompatibilitySectionsCard analysis={analysis} t={t} />
       {busy && <Banner kind="info">{t('import.compatibility.planning')}</Banner>}
       {error !== null && <ErrorBanner error={error} onRetry={onNext} t={apiT} />}
       <div className={css.actionRow}>
@@ -544,6 +538,8 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
     return (
       <CompatibilityStep
         analysis={analysis}
+        itemCount={importItemCount(imp.plan)}
+        sizeBytes={imp.selectedSize}
         error={error}
         busy={planning}
         onNext={() => { void goPreview() }}

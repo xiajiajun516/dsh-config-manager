@@ -128,6 +128,39 @@ test('m2-refresh: password/passwordConfirm/secretInputs 绝不写入 sessionStor
   assert.ok(!('secretInputs' in (parsed['import'] as Record<string, unknown>)))
 })
 
+test('m2-refresh: selectedSize —— 落盘、恢复、非法值归一（走真实 parse）', () => {
+  // ① 选文件时留下的字节数必须活过刷新（否则切页回来「分区/条目在、体积没了」）
+  const live = makeStorage()
+  const first = new RunStore({ storage: live.storage })
+  first.patch({ import: { selectedFileName: 'dsh-config-2026-12-07-2130.zip', selectedSize: 48_961_126 } })
+  const restored = new RunStore({ storage: live.storage }).getSnapshot().import
+  assert.equal(restored.selectedFileName, 'dsh-config-2026-12-07-2130.zip')
+  assert.equal(restored.selectedSize, 48_961_126, '字节数必须随非敏感 UI 状态一起恢复')
+
+  // ② 旧载荷缺字段 / 非法值 → null（「不知道」），绝不猜一个数。
+  // 用**上一段真实写出的载荷**做种（不手写最小载荷：那样会被 parse 的整包校验判坏、静默回默认，
+  // 断言就变成「测默认值」而不是「测归一」）。
+  const realPayload = live.raw()
+  assert.ok(realPayload !== null, '前置：真实载荷已写出')
+  const cases: [string, unknown, boolean][] = [
+    ['缺字段', undefined, true],
+    ['负数', -1, false],
+    ['字符串', '123', false],
+    ['NaN', Number.NaN, false],
+    ['null', null, false],
+  ]
+  for (const [label, bad, drop] of cases) {
+    const seeded = makeStorage()
+    const payload = JSON.parse(realPayload) as { import: Record<string, unknown> }
+    if (drop) delete payload.import['selectedSize']
+    else payload.import['selectedSize'] = bad
+    seeded.storage.setItem(STATE_KEY, JSON.stringify(payload))
+    const parsed = new RunStore({ storage: seeded.storage }).getSnapshot().import
+    assert.equal(parsed.selectedSize, null, label + ' 必须归一到 null（不猜体积）')
+    assert.equal(parsed.selectedFileName, 'dsh-config-2026-12-07-2130.zip', label + ' 的其它字段不受影响')
+  }
+})
+
 test('m2-refresh: skipRequested 为内存瞬态——不写入 sessionStorage、刷新后复位', () => {
   const { storage, raw } = makeStorage()
   const first = new RunStore({ storage })
@@ -1708,7 +1741,7 @@ test('P0-9: 持久化字段清单显式化（键集合断言 —— 新增字段
   assert.deepEqual(keys(p.import), [
     'analysis', 'conflictResolutions', 'conflictStrategy', 'containerEncrypted', 'error', 'errors',
     'importSelection', 'pathMappings', 'phase', 'plan', 'progress', 'result', 'rollbackOnError',
-    'runId', 'running', 'selectedFileName', 'sessionFormatDisposition', 'step', 'uploading', 'zipPath',
+    'runId', 'running', 'selectedFileName', 'selectedSize', 'sessionFormatDisposition', 'step', 'uploading', 'zipPath',
   ])
   assert.deepEqual(keys(p.sync), [
     'byChannel', 'channel', 'confirmDecisions', 'confirmSession', 'error', 'gitSubdir', 'lastRestoreId',

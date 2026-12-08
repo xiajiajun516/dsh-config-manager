@@ -33,7 +33,38 @@ import { ConflictList } from './ConflictList.tsx'
 import { PathMappingForm } from './PathMappingForm.tsx'
 import { ConsultCard } from '../consult/ConsultCard.tsx'
 import { browseLabelKey, consumePickedFile } from './import-file-select.ts'
+import { sectionLabel } from '../common/section-labels.ts'
 import css from '../config-manager.module.css'
+
+/**
+ * 分析页「备份包含的分区」卡（两列网格；与总览「分区构成」同模式）。
+ *
+ * 为什么在这里而不是 CompatibilityStep 里：`ImportWizardView.tsx` 有 810 行棘轮
+ * （`import-wizard-split.test.ts` 的 t45 条），本轮给分析页加「条目数 / 体积」两行时超了；
+ * 按仓库口径「超了下沉」—— 把这块纯展示（无脱敏登记点、无状态）搬过来，
+ * 主文件只留 `<CompatibilitySectionsCard .../>` 一行。行为与视觉逐字不变。
+ */
+export function CompatibilitySectionsCard(props: {
+  analysis: Pick<ImportAnalysis, 'sectionsInZip'>
+  t: TranslateNS<'config-manager'>
+}) {
+  const { analysis, t } = props
+  return (
+    <Card>
+      <div className={css.groupHeader}>
+        <span className={css.groupLabel}>{t('import.compatibility.sectionsTitle')}</span>
+        <span className={css.statusSpacer} />
+      </div>
+      <div className={css.sectionGrid}>
+        {analysis.sectionsInZip.map((s) => (
+          <div key={s} className={css.sectionRow}>
+            <span className={css.sectionName}>{sectionLabel(s, t)}</span>
+          </div>
+        ))}
+      </div>
+    </Card>
+  )
+}
 /**
  * 密钥补录表单（仅内存收集，值不外泄；onChange 写入 store 的仅内存字段）。
  *

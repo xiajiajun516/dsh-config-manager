@@ -156,6 +156,24 @@ export function compatibilityBadgeKind(level: CompatibilityLevel): 'error' | 'wa
   return level === 'unsupported' ? 'error' : level === 'partial' ? 'warn' : 'ok'
 }
 
+/**
+ * 分析页「条目数」= 计划项总数（`ImportPlan.estimatedActions` 逐分区求和）。
+ *
+ * 与「分区数」是两个量：分区数是**包里装了几个分区**，条目数是**这次要动几条**
+ * （稿 D 分析结果卡的「条目 308 个」要的是后者）。用户判「这个包值不值得导」看的是它。
+ *
+ * `plan === null`（计划还没算出来）→ `null`：**绝不回落 0** —— 0 的意思是「一条也不动」，
+ * 与「还不知道」是相反的结论（同 `overview-view.ts` 对 null 的处理纪律）。
+ *
+ * 纯函数放在这里而不是组件里：组件只装配，求和口径可被 node 单测钉住。
+ */
+export function importItemCount(plan: { estimatedActions: Partial<Record<SectionId, number>> } | null): number | null {
+  if (plan === null) return null
+  let total = 0
+  for (const n of Object.values(plan.estimatedActions)) total += n ?? 0
+  return total
+}
+
 
 /* ---------------- 兼容性判定的解释（2026-09：core 回传结构化原因，界面只做映射） ---------------- */
 
