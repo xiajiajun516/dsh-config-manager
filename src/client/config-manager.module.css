@@ -5,25 +5,19 @@
  * 设计语言：高密度开发者工具（参考 Linear/Raycast/VS Code settings 的信息密度），
  * 零硬编码颜色 —— 全部走 DSH Design System 的 --dsw-* token（跟随亮/暗主题与皮肤）。
  *
- * 分层结构：
- *   §1 Tokens & Base          —— 尺寸/字号/焦点基础
- *   §2 Shell                  —— 导航条 / 页面工具栏 / 状态栏 / 内容区
- *   §3 Primitives             —— Button / Input / Select / Checkbox / Badge / Banner / Spinner
- *   §4 Surfaces               —— Card / 分组 / 字段 / 空态
- *   §5 Data Display           —— 表格 / 统计块 / 键值行 / Stepper / 进度
- *   §6 Overlays               —— Dialog / Drawer
- *   §7 Page: Overview         —— 控制中心
- *   §8 Page: Backups          —— 备份/快照/定时/恢复
- *   §9 Page: Export / Import  —— 迁移工作流（含冲突/路径映射/密钥补录/日志）
- *   §10 Page: Sync            —— 远程同步
- *   §11 Page: Market          —— 配置市场 / 我的配置
- *   §12 Page: Profiles        —— 配置档案
- *   §13 Page: History / About —— 活动 / 历史 / 关于（task 面板）
- *   §14 Responsive            —— 窄弹窗降级
- *   §15 Motion                —— 减弱动效（prefers-reduced-motion）
+ * 分层结构（机读锚点：每节首行含 @section kind=… id=… num=… title=…，格式与正则见）
+ * （docs/plans/2026-12-08-ui-rebuild/design-system-skeleton.md 的《锚点格式》一节）
+ * 守卫按 id 切节，**不按类名前缀** —— 页面节的类名不带页面前缀（实测 home 前缀全文件仅 1 处、env- 为 0）。
+ *   基础  §1 tokens · §1a host-tokens · §2 shell · §3 primitives · §4 surfaces
+ *         §5 data-display · §6 overlays · §9b view-spacing
+ *   页面  §7 home · §8 backups · §9 export-import · §16 foreign-import
+ *   退役  §10-13 legacy-views（历史 / 关于 / 档案；**无 Sync、无 Market**，逐页重建后删）
+ *   部件  §17 rollback · §16b consult · §18 merge-market · §19 coverage
+ *   镜像  §15b chat-entry（唯一允许局部重定义 --cm-* 的节）
+ *   全局  §14 responsive · §15 motion
  */
 
-/* ================================================================ §1 Tokens & Base */
+/* ==== @section kind=base id=tokens num=1 title=Tokens & Base ==== */
 
 .section {
   display: flex;
@@ -43,8 +37,7 @@
   /* 动效令牌已提到 :root（见下方 §1 Tokens）：聊天槽位的弹窗走 Portal 到 body，
      只有 :root 上的自定义属性才能继承到那里 —— 留在 .section 上会让聊天里的按钮丢样式。 */
 }
-/* ================================================================
- * §1a 设计 token 的**宿主作用域**（body，不是 :root）
+/* ==== @section kind=base id=host-tokens num=1a title=设计 token 的宿主作用域（body，不是 :root） ====
  *
  * 两条真机证据叠起来才定到这一行（用户 2026-10-11 连续两轮反馈「背景不生效」）：
  *  ① 挂 .section 上时，聊天的回退弹窗（Dialog.Portal → body）看不见 --cm-* ⇒ 主按钮无底色、字色继承成黑；
@@ -60,7 +53,7 @@ body {
      **2026-10-03 由 300px 提到 420px**：真机反馈「列表高度太少，要滑很久」——
      分区行本身不长，但因为卡矮，一屏只看得到 5 行左右，而「维护与诊断」页在它上面
      只有本机概况卡，纵向余量足够。420px 下可视行数约 9 行，且清理按钮仍在卡内。
-     见 §9c 的 .diskUsageCard（为什么用固定高度而不是自适应）。 */
+     见 §7 的 .diskUsageCard（为什么用固定高度而不是自适应）。 */
   --cm-disk-card-h: 420px;
   /* ================= v3 语义 token 层（--cm-*）=================
      全部由 --dsw-* 派生；组件规则只消费 --cm-*，不再直接写 --dsw-* 状态色。
@@ -244,7 +237,7 @@ body {
   color: inherit;
 }
 
-/* ================================================================ §2 Shell */
+/* ==== @section kind=base id=shell num=2 title=Shell ==== */
 
 /* —— 顶部导航条：左侧页签（圆角分段条），右侧图标动作 ——
    刻意**不铺背景色**：宿主设置面板底色随主题变化（暗色面板 = #2c2c2e，
@@ -727,7 +720,7 @@ body {
   flex: 1 1 auto;
 }
 
-/* ================================================================ §3 Primitives */
+/* ==== @section kind=base id=primitives num=3 title=Primitives ==== */
 
 /* —— 按钮 —— */
 .primaryButton,
@@ -2119,7 +2112,7 @@ body {
   border-radius: var(--cm-r-1);
 }
 
-/* ================================================================ §4 Surfaces */
+/* ==== @section kind=base id=surfaces num=4 title=Surfaces ==== */
 
 .card {
   border: 1px solid var(--dsw-alias-border-l1);
@@ -2289,7 +2282,7 @@ body {
   margin: 2px 0 10px;
 }
 
-/* ================================================================ §5 Data Display */
+/* ==== @section kind=base id=data-display num=5 title=Data Display ==== */
 
 /* —— 数据表 —— */
 .tableWrap {
@@ -2774,7 +2767,7 @@ body {
   background: var(--dsw-alias-bg-base);
 }
 
-/* ================================================================ §6 Overlays */
+/* ==== @section kind=base id=overlays num=6 title=Overlays ==== */
 
 /* —— 确认弹窗 —— */
 .dialogMask {
@@ -3438,7 +3431,7 @@ body {
   margin-bottom: 8px;
 }
 
-/* ================================================================ §7 Page: Overview（控制中心） */
+/* ==== @section kind=page id=home num=7 title=Page: Overview（控制中心） ==== */
 
 /* —— 状态条：健康点 + 指标段（可点击导航），32px 单行 —— */
 .statStrip {
@@ -4211,7 +4204,7 @@ body {
   text-align: center;
 }
 
-/* ================================================================ §8 Page: Backups */
+/* ==== @section kind=page id=backups num=8 title=Page: Backups ==== */
 
 .snapshotList {
   display: flex;
@@ -4324,7 +4317,7 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* ================================================================ §9 Page: Export / Import */
+/* ==== @section kind=page id=export-import num=9 title=Page: Export / Import ==== */
 
 .viewBody {
   flex: 1 1 auto;
@@ -6036,7 +6029,7 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* ================================================================ §10-13 过渡页样式（逐页重建时替换/细化） */
+/* ==== @section kind=legacy id=legacy-views num=10-13 title=Legacy: 历史 / 关于 / 档案（旧称「过渡页」；**无 Sync、无 Market**） ==== */
 
 .historyGroup {
   margin-bottom: 12px;
@@ -6522,7 +6515,7 @@ button.profileRowMain:hover {
   font-weight: 600;
 }
 
-/* ================================================================ §9b 页面主体区块间距 */
+/* ==== @section kind=base id=view-spacing num=9b title=页面主体区块间距 ==== */
 
 /* 页面主体（.viewBody = 纵向 flex）统一区块间距 10px（DESIGN §5「区块间距统一 10px」）。
  *
@@ -6562,7 +6555,7 @@ button.profileRowMain:hover {
   height: 8px;
 }
 
-/* ================================================================ §14 Responsive */
+/* ==== @section kind=base id=responsive num=14 title=Responsive ==== */
 
 /* 设置弹窗收缩（<900px 视口：弹窗变 100vw-48px，内容列变窄） */
 @media (max-width: 900px) {
@@ -6621,7 +6614,7 @@ button.profileRowMain:hover {
   background: var(--dsw-alias-bg-base);
   padding: 6px 10px;
 }
-/* ================================================================ §15 Motion */
+/* ==== @section kind=base id=motion num=15 title=Motion ==== */
 
 /* 减弱动效：prefers-reduced-motion: reduce
  *
@@ -6701,7 +6694,7 @@ button.profileRowMain:hover {
     clip-path: inset(0 0 0 0);
   }
 }
-/* ================================================================ §16 Page: Foreign agent import
+/* ==== @section kind=page id=foreign-import num=16 title=Page: Foreign agent import ====
 
    外部 agent 配置导入的**只读发现 → 预览 → 交给既有导入向导**界面（t16 静态资产，
    组件由 t17 落地）。本块只提供样式，不含任何逻辑；类名与 t17 组件的 `css.xxx` 一一对应。
@@ -6840,7 +6833,7 @@ button.profileRowMain:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* ================================================================ §15b Chat entry（每条用户消息一个回退入口）
+/* ==== @section kind=mirror id=chat-entry num=15b title=Chat entry（每条用户消息一个回退入口） ====
 
    定位：本插件**接管** ui-chat 的 conversation.chat.node / user 渲染器后，自己渲染的用户消息气泡。
    它渲染在**插件设置页子树之外**（聊天流里，不是 .section 的 DOM 子树），因此 §1 定义在 .section
@@ -7376,7 +7369,7 @@ button.profileRowMain:hover {
   border-radius: var(--cm-r-2);
 }
 
-/* ================================================================ §17 Rollback points（工作区 + 会话回滚时间线）
+/* ==== @section kind=widget id=rollback num=17 title=Rollback points（工作区 + 会话回滚时间线） ====
 
    定位：环境 → 维护与诊断 → 「工作区 + 会话回滚」卡内的回滚点台账。
    为什么单独一组类（2026-10-11 用户反馈「回滚面板 UI 太丑」）：
@@ -7655,12 +7648,12 @@ button.profileRowMain:hover {
   white-space: nowrap;
 }
 
-/* ================================================================ §16 会话体检弹窗（2026-10-12 重构）
+/* ==== @section kind=widget id=consult num=16b title=会话体检弹窗（2026-10-12 重构） ====
 
    用户反馈「UI 太丑」的根因是**整屏同权重灰字**：摘要是四颗同款徽章 + 三条说明，
    行是「徽章 + 会话 id + 问题 + 版本/体积 + 两颗文字按钮」同排的横向 flex，564px 画布下
    换行位置随机；机制说明（布局归位 3 段、离线修复 1 段）常驻成 4~6 行散文，永远看得见、永远读不完。
-   本节与 §6「回滚点时间线」（2026-10-11 同一反馈、同一把尺子）共用四层结构：
+   本节与 §17「回滚点时间线」（2026-10-11 同一反馈、同一把尺子）共用四层结构：
      ① .shSummary   数字摘要（tiles + 严重级 chips + 口径 notes）—— 屏上先给数字；
      ② .shSectionHead 13px 区块标题 + 计数 + 右侧动作 —— 区块边界一眼可见；
      ③ .shRow       两行式行卡：主行 = 语义徽章 + 等宽会话 id + 行尾动作（margin-left:auto）；
@@ -7970,10 +7963,9 @@ button.profileRowMain:hover {
   font-size: var(--cm-fs-meta);
   color: var(--dsw-alias-label-secondary);
 }
-/* ==========================================================================
-   T-ui-merge：远程合并裁决（分区行 + 冲突三列对照）
+/* ==== @section kind=widget id=merge-market num=18 title=远程合并裁决 / 同步在途活动 / 配置市场（旧称 T-ui-merge） ====
    纪律：组件规则只写 --cm-*（结构类 --dsw-alias-* 的边框/底/文字层可直用）；字号走 --cm-fs-*；
-   间距只取 9 档；圆角走 --cm-r-*；长列表由 .mergeScroll 并进上面的限高内滚组承担。
+   间距只取 11 个允许值（9 档 + 0 + 1px 发丝线）；圆角走 --cm-r-*；长列表由 .mergeScroll 并进上面的限高内滚组承担。
    ========================================================================== */
 
 /* 视图外壳：竖直节奏统一由 flex gap 承担，子块不再各自写 margin-top */
@@ -8925,7 +8917,7 @@ button.profileRowMain:hover {
   padding-top: 8px;
 }
 
-/* ================================================================ §? 覆盖面体检卡（S8）
+/* ==== @section kind=widget id=coverage num=19 title=覆盖面体检卡（S8） ====
  *
  * 形态判据（计划 §3j / DESIGN.md:418-425）：**整卡不折叠**。卡头常驻标题、三桶计数、
  * partial 标记与主操作；卡体直接展开，明细表交给 .tableScroll 限高内滚。

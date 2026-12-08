@@ -24,13 +24,14 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** 路径 → 行数上限（当前实测值，只许下调）。 */
 const CEILINGS: Record<string, number> = {
-  // 9239（2026-12-08 UI 重构开工前登记，取当前实测值；只许下调，拆小了同轮下调）。
+  // 9239 → 9231（2026-12-08，DS-S2 分节重排）：只改注释与锚点、未动任何声明块 ——
+  // 文件头索引 16 行压到 11 行、两处多行节头各压 1 行，净 −8；棘轮只许下调，同轮跟随。
   // 登记时点刻意选在任何人动样式之前：若等重构完再登记，上限就是涨完之后的数，等于给增长背书。
-  // 口径 = 本文件 lineCount()（readFileSync utf8 后按 \n 计数、末行无换行补 1），实测 9239；
+  // 口径 = 本文件 lineCount()（readFileSync utf8 后按 \n 计数、末行无换行补 1），实测 9231；
   // 不要用 PowerShell 的 Get-Content -Raw 数，同一文件它会给出 8683 等错值。
   // 这是全仓最大的单体文件（次大 src/core/rollback-point.ts 5980），也是「样式只进一个文件」
   // 这条硬规则的长期代价处；本重构期只准往下走。
-  'src/client/config-manager.module.css': 9239,
+  'src/client/config-manager.module.css': 9231,
 
   // 1368 → 1402（2026-11-29，审计 AU-2）：带根 ref 的快照/回滚必须走「按根换门面」的解析，
   // `fileTargetFor` 改用新的 resolveFileTargetWithFs（含 import 展开成多行、一行 try 内的两次取值）；

@@ -24,32 +24,36 @@
 
 ---
 
-## 1. 现状实测：19 个顶层分节
+## 1. 现状实测：20 个分节（**已加机读锚点，行号为重排后**）
 
-`config-manager.module.css` 里 `^/\* =====` 形态的顶层分节头共 **19 个**（不是文件头索引写的 15 个）。
+`config-manager.module.css` 里 `^/\* =====` 形态的顶层分节头共 **20 个**（不是文件头索引原先写的 15 个）。
 
-| 现行标题 | 行区间 | 行数 | 顶层类/唯一 | 类名族（前几位） |
-|---|---|---|---|---|
-| §1 Tokens & Base | 26–45 | 20 | 1 / 1 | section=1 |
-| §1a 设计 token 的宿主作用域（body） | 46–246 | 201 | 7 / 3 | section=5 mono=1 sync=1 |
-| §2 Shell | 247–729 | 483 | 61 / 29 | nav=15 status=13 icon=8 snapshot=5 data=5 task=4 |
-| §3 Primitives | 730–2121 | 1392 | 196 / 97 | skeleton=36 artifact=24 select=19 library=16 skc=14 section=13 palette=12 |
-| §4 Surfaces | 2122–2291 | 170 | 20 / 19 | group=5 section=5 field=2 empty=2 |
-| §5 Data Display | 2292–2776 | 485 | 83 / 47 | data=14 stepper=13 progress=13 table=9 kv=6 |
-| §6 Overlays | 2777–3440 | 664 | 77 / 50 | runs=31 dialog=15 toast=9 action=5 market=5 |
-| §7 Page: Overview（控制中心） | 3441–4213 | 773 | 93 / 57 | activity=31 stat=15 section=12 du=7 disk=5 |
-| §8 Page: Backups | 4214–4326 | 113 | 13 / 10 | snapshot=10 reason=3 |
-| §9 Page: Export / Import | 4327–6038 | 1712 | 226 / 172 | picker=33 conflict=30 diff=29 report=19 log=16 |
-| §10-13 过渡页样式 | 6039–6524 | 486 | 65 / 54 | **history=25 release=20 profile=7 about=4** |
-| §9b 页面主体区块间距 | 6525–6564 | 40 | 4 / 1 | view=4 |
-| §14 Responsive | 6565–6623 | 59 | 5 / 2 | **market=5** |
-| §15 Motion | 6624–6703 | 80 | 0 / 0 | （只改属性/媒体查询） |
-| §16 Page: Foreign agent import | 6704–6842 | 139 | 14 / 11 | source=9 skip=5 |
-| §15b Chat entry | 6843–7378 | 536 | 53 / 38 | chat=24 rollback=23 preview=5 |
-| §17 Rollback points | 7379–7657 | 279 | 32 / 27 | rollback=32 |
-| §16 会话体检弹窗 | 7658–7972 | 315 | 43 / 27 | sh=42 |
-| T-ui-merge（远程合并裁决） | 7973–8927 | 955 | 126 / 101 | market=35 merge=30 settings=20 inspect=7 |
-| §? 覆盖面体检卡（S8） | 8928–9240 | 313 | 44 / 40 | v=25 coverage=19 |
+> **行号变更**：2026-12-08 分节重排后全文件 9239 → **9231**（净 −8，只改注释）。表格里的行号**全部是新的**。
+> 手上有重排前行号的，按下表位移换算：**旧 L26–246 → −6**、**旧 L247–8927 → −7**、**旧 L8928 起 → −8**。
+> `screen-map.md` / `screen-map.json` 里 `module.css` 命中 **0 处**（实测），审计的两份交付不受影响。
+
+| num · id | kind | 新行区间 | 行数 | 顶层类/唯一 | 类名族（前几位） |
+|---|---|---|---|---|---|
+| §1 · `tokens` | base | 20–39 | 20 | 1 / 1 | section=1 |
+| §1a · `host-tokens` | base | 40–239 | 200 | 7 / 3 | section=5 mono=1 sync=1 |
+| §2 · `shell` | base | 240–722 | 483 | 61 / 29 | nav=15 status=13 icon=8 snapshot=5 data=5 task=4 |
+| §3 · `primitives` | base | 723–2114 | 1392 | 196 / 97 | skeleton=36 artifact=24 select=19 library=16 skc=14 section=13 palette=12 |
+| §4 · `surfaces` | base | 2115–2284 | 170 | 20 / 19 | group=5 section=5 field=2 empty=2 |
+| §5 · `data-display` | base | 2285–2769 | 485 | 83 / 47 | data=14 stepper=13 progress=13 table=9 kv=6 |
+| §6 · `overlays` | base | 2770–3433 | 664 | 77 / 50 | runs=31 dialog=15 toast=9 action=5 market=5 |
+| §7 · `home` | page | 3434–4206 | 773 | 93 / 57 | activity=31 stat=15 section=12 du=7 disk=5 |
+| §8 · `backups` | page | 4207–4319 | 113 | 13 / 10 | snapshot=10 reason=3 |
+| §9 · `export-import` | page | 4320–6031 | 1712 | 226 / 172 | picker=33 conflict=30 diff=29 report=19 log=16 |
+| §10-13 · `legacy-views` | legacy | 6032–6517 | 486 | 65 / 54 | **history=25 release=20 profile=7 about=4** |
+| §9b · `view-spacing` | base | 6518–6557 | 40 | 4 / 1 | view=4 |
+| §14 · `responsive` | base | 6558–6616 | 59 | 5 / 2 | **market=5** |
+| §15 · `motion` | base | 6617–6696 | 80 | 0 / 0 | （只改属性/媒体查询） |
+| §16 · `foreign-import` | page | 6697–6835 | 139 | 14 / 11 | source=9 skip=5 |
+| §15b · `chat-entry` | mirror | 6836–7371 | 536 | 53 / 38 | chat=24 rollback=23 preview=5 |
+| §17 · `rollback` | widget | 7372–7650 | 279 | 32 / 27 | rollback=32 |
+| §16b · `consult` | widget | 7651–7965 | 315 | 43 / 27 | sh=42 |
+| §18 · `merge-market` | widget | 7966–8919 | 954 | 126 / 101 | market=35 merge=30 settings=20 inspect=7 |
+| §19 · `coverage` | widget | 8920–9231 | 312 | 44 / 40 | v=25 coverage=19 |
 
 全文件基数（后续所有「统一了」的比对基准）：
 
@@ -63,23 +67,59 @@
 | `--cm-*` 定义 / 引用 | **92 / 86**（被引用但无定义 = **0**，无静默失效） |
 | `--cm-*` 定义但零引用（死 token） | **6**：`--cm-h-sm`、`--cm-h-lg`、`--cm-menu-icon`、`--cm-surface-hover`、`--cm-tooltip-bg`、`--cm-tooltip-fg` |
 | 真·硬编码色值 | **0** |
-| 行数 | 9239 |
+| 行数 | **9231**（分节重排前 9239，净 −8，只改注释） |
 
-**死 token 里最要命的是 `--cm-h-sm` / `--cm-h-lg`**：控件高度三档只定义了，**从不被消费** —— 全文件 28px 是 13 处字面量。这正是 `docs/evidence/ui-consistency-audit.md` §7 说的「变量建起来了，但刻度没接住」在控件高度上的原样重演。后果：控件高度**当前无法靠 token 约束**，只能靠字面量判据（所以 §4.2 的 `CONTROL_TIER` 必须按字面量认，按 token 认会永远绿）。
+**死 token 里最要命的是 `--cm-h-sm` / `--cm-h-lg`**：控件高度三档只定义了，**从不被消费** —— 全文件 28px 是 13 处字面量。这正是 `docs/evidence/ui-consistency-audit.md` §7 说的「变量建起来了，但刻度没接住」在控件高度上的原样重演。后果：**`CONTROL_TIER` 必须按字面量认档**（按 token 认会永远绿，因为那两档 token 根本没有消费点）。
 
-### 三处已经硬坏掉的地方（不是审美问题）
+### 三处硬坏掉的地方——**两条本轮已修，一条留给下一轮**
 
-1. **文件头索引与内容漂移**。`:9-23` 的索引写「§10 Page: Sync / §11 Page: Market / §12 Page: Profiles / §13 Page: History·About」，但 `:6039` 那一节的实际内容是 `history=25 / release=20 / profile=7 / about=4` —— **Sync 和 Market 在这一节里一个类都没有**。索引里的 §10 / §11 是空的。
-2. **编号重复且乱序**。两个 `§16`（`:6704` foreign agent import、`:7658` 会话体检弹窗）；`§15b` 在 `§16` 之后（`:6843`）；`§9b` 在 `§9` 之后 487 行处（`:6525`）；`T-ui-merge`（`:7973`）和 `§? 覆盖面体检卡`（`:8928`）根本没有编号。
-3. **页面私有的样式寄生在公共节里**。`§3 Primitives`（1392 行）里塞着 `artifact=24 / library=16 / skc=14 / palette=12`；`§6 Overlays` 里塞着 `runs=31 / market=5`；`§14 Responsive` 的 5 处**全是 market**。原语节已经不再是原语节。
+1. ~~**文件头索引与内容漂移**~~ —— **已修**。原索引写「§10 Page: Sync / §11 Page: Market / §12 Profiles / §13 History·About」，但那一节的实际内容是 `history=25 / release=20 / profile=7 / about=4`，**Sync 与 Market 一个类都没有**。新索引按 `id` 重写，并显式标注 `legacy-views`「无 Sync、无 Market」。
+2. ~~**编号重复且乱序**~~ —— **已修**。原有两个 `§16`（foreign-import / 会话体检弹窗）→ 后者改 `§16b`；无编号的 `T-ui-merge` → `§18`；无编号的 `§? 覆盖面体检卡` → `§19`。**其余编号一律不动**（理由见 §2.1 末尾）。
+3. **页面私有的样式寄生在公共节里** —— **未修（留待搬）**。`§3 primitives`（1392 行）里塞着 `artifact=24 / library=16 / skc=14 / palette=12`；`§6 overlays` 里塞着 `runs=31 / market=5`；`§14 responsive` 的 5 处**全是 market**；`§18 merge-market` 里同时装了合并裁决、同步在途活动条与配置市场。见 §9《待搬清单》。
 
-> 这三条是「样式只进一个文件」这条硬规则长期演化的必然欠账，不是某个人写错了。修它只需要动注释与移动规则，不动任何声明。
+> 前两条是「样式只进一个文件」这条硬规则长期演化的必然欠账，不是某个人写错了。第三条同理，但它需要**移动声明块**，超出本轮「只改注释」的授权。
 
 ---
 
 ## 2. ① 分区清单与顺序
 
-### 2.1 新分区表
+### 2.0 锚点格式（**已落地**，守卫按这张表切）
+
+20 个分节的首行已统一成这一种形态，全文件只有这一种：
+
+```text
+/* ==== @section kind=<kind> id=<slug> num=<编号> title=<自由文本> ==== */
+```
+
+四种 kind 的取值固定为 `base` / `page` / `widget` / `legacy` / `mirror`（五值，`kind` 只做粗分类，**判据一律看 `id`**）。
+
+**解析正则**（`id` 是唯一身份，`num` 只用于显示）：
+
+```js
+const ANCHOR = /^\/\* ={4} @section kind=(\w+) id=([\w-]+) num=([\w.-]+) title=(.+?) ={2,4}(?: \*\/)?$/;
+```
+
+末尾的 `*/`（注释闭合符）可有可无：单行节头以 `==== */` 收尾；多行节头（下面是长篇理由）以 `====` 收尾、注释在稍后才闭合。**两种都能被同一个正则接受**，这是刻意的（否则多行节头得额外加一行，净行数会涨）。
+
+**切节算法**：扫全文件拿到全部锚点行 → 每节的区间 = 本锚点行 .. 下一锚点行 − 1（最后一节到文件末）。**任何一节锚点缺失 ⇒ 守卫直接红**，不做降级（锚点被挪走却静默跳过的守卫，等于没守卫——`scale-07` 的教训）。
+
+**分节白名单**（`css-layout-only-guard` 的唯一依据）：
+
+| 类别 | id | 判定 |
+|---|---|---|
+| `PAGE_ONLY` —— **只准写布局** | `home` `backups` `export-import` `legacy-views` `foreign-import` | 出现 `color/background*/border-radius/font-size/font-weight/font-family/line-height/box-shadow/transition/animation` → 计数；`height` 命中 `{24,28,32}px` → 计数 |
+| `COMPONENT` —— 允许颜色、字号、控件档 | `shell` `primitives` `surfaces` `data-display` `overlays` `rollback` `consult` `merge-market` `coverage` | 不判（组件就是定义外观的地方） |
+| `MIRROR` —— 组件 + 唯一允许局部重定义 `--cm-*` | `chat-entry` | 允许；但全文件**不允许出现第二个**镜像节 |
+| `FOUNDATION` —— token / 全局布局契约 / 动效 / 响应式 | `tokens` `host-tokens` `view-spacing` `responsive` `motion` | 只判 `--cm-*` 定义位置（除 `tokens` 的 `body` 块与 `chat-entry` 外，别处不得定义 `--cm-fs-*/--cm-r-*/--cm-sp-*/--cm-h-*`） |
+
+**与派工单括号内列举的一处不同，请队长复核对错**：派工单把 `§17`（现 `rollback`）归进「基础节」，我把它归进 `COMPONENT`。理由：它是 `.rollback*` 32 个类的**组件规则集**（行卡、分组卡、时间线、徽章），要求它只写布局等于把它变成写不出颜色的空壳；而 `PAGE_ONLY` 的意图是拦「页面自绘」，回滚点台账不是页面。同理 `§16`（`foreign-import`）虽是「外来源导入界面」，但它在文件里就是一组 `source-*/skip-*` 组件类，**我仍按派工单归 PAGE_ONLY**，若试点发现它其实是组件集，再降级为 `COMPONENT` 并在本表改一行。
+
+### 2.1 新分区表（**目标态，本轮未落**）
+
+**先说清楚本轮落了什么、没落什么**，否则这张表会被当成现实：
+
+- **已落**：20 个 `@section` 机读锚点（`id` 为唯一身份）、修掉重复的 §16 与两个无编号节、修掉文件头错索引、`legacy-views` 节名改成与内容相符。
+- **未落**：下面这张表里的**全量重新编号**。原因不是懒——本文件正文里有 **19 处**对自己的 `§N` 交叉引用（如「由 §9b 统一提供」「控件沿用 §3 的三档高度」「见 §15」「pinned by 本文件 §15b」）。全量重编号会让这 19 处同时失准，而改它们属于「改写非锚点注释」，超出本轮「只改锚点」的授权。**守卫与派工单一律按 `id` 走，编号只是显示**，所以不重编号不影响任何可执行判据。
 
 编号**单调递增、不留字母后缀**（`§1a/§1b` 只作子节）。顺序 = 从底层到表层：token → 外框 → 原语 → 容器 → 数据 → 浮层 → 页面 → 镜像/特例 → 退役区。
 
@@ -153,17 +193,13 @@
 
 ```ts
 // 1) 页面节清单：锚点用分节头的标题字符串，不用行号
-//    ⚠️ 这里的锚点是 §2.1 新表的标题，必须先落「编号重排」（纯注释改动）才能用。
-//    重排落地前，先按现行标题写锚点：'§7 Page: Overview（控制中心）' / '§8 Page: Backups' /
-//    '§9 Page: Export / Import' / '§10-13 过渡页样式' / '§16 Page: Foreign agent import'。
-const PAGE_SECTIONS = [
-  { id: 'home',        start: '§7 Page: Home',          end: '§8 Page: Export / Import' },
-  { id: 'export',      start: '§8 Page: Export / Import', end: '§8a Widget: Conflict & Diff' },
-  { id: 'sync',        start: '§9 Page: Sync',          end: '§10 Page: Environment' },
-  { id: 'environment', start: '§10 Page: Environment',  end: '§11 Page: Library' },
-  { id: 'library',     start: '§11 Page: Library',      end: '§12 Widget: Rollback points' },
-]
-// 锚点找不到 ⇒ 直接 assert 失败（「守卫静默失效」比违规更危险，同 scale-07 的教训）
+//    ✅ 锚点已落地（2026-12-08），直接按 id 切，不再依赖行号或标题文本。
+//    切法见 §2.0：扫 ANCHOR 正则 → 本节区间 = 本行 .. 下一锚点行 − 1。
+const ANCHOR = /^\/\* ={4} @section kind=(\w+) id=([\w-]+) num=([\w.-]+) title=(.+?) ={2,4}(?: \*\/)?$/;
+
+// PAGE_ONLY 白名单（§2.0 的表；判据只看 id，不看 num）
+const PAGE_SECTIONS = ['home', 'backups', 'export-import', 'legacy-views', 'foreign-import']
+// 锚点找不到 / 某个 id 缺席 ⇒ 直接 assert 失败（「守卫静默失效」比违规更危险，同 scale-07 的教训）
 
 // 2) 属性三分
 const ALLOW = new Set([...见 3.1 允许表])
@@ -171,6 +207,8 @@ const BAN   = new Set(['color','background','background-color','background-image
                        'border-radius','font-size','font-weight','font-family','line-height',
                        'box-shadow','transition','animation','transition-duration','animation-name'])
 const HEIGHT = /^(min-|max-)?height$/
+// 控件档**按字面量认**，不按 token 认：--cm-h-sm / --cm-h-lg 实测零消费（见 §1 死 token），
+// 28px 全是 13 处字面量。若按 token 认，这条判据会永远绿。
 const CONTROL_TIER = new Set(['24px','28px','32px'])   // --cm-h-sm/md/lg，DESIGN.md:211
 
 // 3) 判定（逐条声明，用 css-scale-guard.test.ts:38 的 declarations() 同口径）
@@ -361,12 +399,38 @@ const CONTROL_TIER = new Set(['24px','28px','32px'])   // --cm-h-sm/md/lg，DESI
 | 3 | `--ev-fs-metric` 18px → 13px 是否塌层级 | **待试点实测**（环境页 12 屏是试点）。塌了就报队长，用字重/留白补，不许加回字号 |
 | 4 | 原生是否仅有等宽字体 token（`--dsh-font-code` 的落点） | **待查**：需按 `docs/evidence/ui-design-system.md` 的 asar 解析法查 411 个定义，本轮不猜 |
 | 5 | `DESIGN.md:128`「引用 59 个 token」vs 实测 53 | **待查**：差 6，可能是算上了 TSX 侧或宿主运行时自带 |
-| 6 | 新分区表的编号重排（纯注释改动） | **等派工单批准**：一次改完，不动任何声明。本轮未动 |
+| 6 | `rollback`（§17）归 `COMPONENT` 而非派工单括号里的「基础节」 | **待复核**：理由见 §2.0 表下说明（它是 32 个 `.rollback*` 组件类，不是页面） |
+| 7 | 全量重新编号 | **不落（有意）**：正文 19 处自引用 `§N` 会同时失准，改它们超出「只改锚点」授权。守卫按 `id`，不受影响 |
 
 ---
 
-## 8. 本轮与本文件相关的改动
+## 8. 待搬清单（下一轮单独做，**本轮一块都没搬**）
 
-- `tests/file-size-ratchet.test.ts`：`CEILINGS` 新增 `'src/client/config-manager.module.css': 9239`（活 1，已验）。
-- 本文件：`docs/plans/2026-12-08-ui-rebuild/design-system-skeleton.md`。
-- **本轮未改** `src/client/config-manager.module.css`、`DESIGN.md`、任何 `src/**`。
+搬 = 移动声明块，会改变 `file:line`，所以本轮只登记。行号是**重排后**的。
+
+| # | 块 | 当前行 | 目标节 id | 理由 |
+|---|---|---|---|---|
+| 1 | `lib*` 16 处 + `artifact*` 24 处（两族在 1028–1342 内**互相穿插**） | `primitives` L1028–1342 | 新建 `library` | 产物库的组件寄生在**原语节**；两族交错说明是同一屏的两套命名，搬的时候必须一起搬、并按一套命名收敛 |
+| 2 | `palette*` 12 处 | `primitives` L1351–1444 | `overlays` | 是 `⌘K` 命令面板，浮层性质，不是原语 |
+| 3 | `skc*` 14 处（同步通道卡） | `primitives` L2025–2100 | 新建 `sync` | 同步页的通道卡趴在原语节末尾 |
+| 4 | `runs*` 31 处（最近运行） | `overlays` L3104–3314 | `home` | 首页最后一块数据，属首页不在浮层节 |
+| 5 | `market*` 45 处（跨 `overlays` 与 `merge-market`）+ `responsive` 里 5 处 | `overlays` L3401–…、`resp` 全节 | 新建 `market` | 市场不是页面（AGENTS.md），是 Task 面板；现在散在两个节里 |
+| 6 | `profile*` 7 处 | `legacy-views` L6218–6280 | 新建 `environment` | 档案是环境页的子视图，不是「退役页」 |
+| 7 | `syncActivity` 3 处 | `merge-market` L8187–8198 | 新建 `sync` | 同步在途活动条躺在合并裁决节里 |
+| 8 | `settings*` 20 + `channel*` 7 + `pull*` 6 + `inspect*` 8 处 | `merge-market` L8557–8914、`export-import` L5536 | 新建 `sync` | 都是同步页的设置/通道/拉取/检查部件 |
+| 9 | `consult*` 11 处（散在三处：2750 / 5929 / 8546） | `data-display` / `export-import` / `merge-market` | `consult` | 同一套会诊组件被拆到三个节 |
+| 10 | `merge*` 31 处 | `merge-market` L7972–8178 | 留在本节，节改名 `merge` | 搬走 7/8 之后本节只剩合并裁决，`merge-market` 这个名字就该退掉 |
+
+搬完后应新增 4 个节（`library` / `sync` / `environment` / `market`），`merge-market` 改名 `merge`，`primitives` 缩回纯原语。**这是把 771 个类名往下压的主要手段**——目标不是「类名变少」，是「同一个东西只有一处定义」（现在 167 个类被重复定义 508 次）。
+
+---
+
+## 9. 本轮改动（DS-S2 第二轮）
+
+| 文件 | 改动 | 行数 |
+|---|---|---|
+| `src/client/config-manager.module.css` | 20 个 `@section` 机读锚点；文件头索引 16 行 → 11 行并按 `id` 重写；两处多行节头各压 1 行；§16→§16b、`T-ui-merge`→§18、`§?`→§19；`legacy-views` 节名改为与内容相符；修 3 处错引用（`§9c`→`§7`、`§6「回滚点时间线」`→`§17`、「间距 9 档」→11 个允许值） | **9239 → 9231（净 −8）** |
+| `tests/file-size-ratchet.test.ts` | 上限同步下调 `9239 → 9231`（棘轮只许下调） | 注释 1 行改写 |
+| `docs/plans/2026-12-08-ui-rebuild/design-system-skeleton.md` | 本文件：§2.0 锚点格式、§1 行号全量更新、§8 待搬清单 | — |
+
+**声明块一块未动**：去掉注释后归一空白，前后 CSS 本体逐字节相同；注释块 `/ *` 与 `* /` 各 606 个平衡；花括号净深度 0、最小深度 0。
