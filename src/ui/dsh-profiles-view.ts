@@ -275,7 +275,7 @@ export function shapeLabelKey(shape: DshProfileShape): 'profiles.shape.web' | 'p
  * 判据**只有**宿主 `list()` 显式给出的 `incomplete: true` —— 绝不从 shape / bundles / 缺包名去猜：
  * 「generic + 空 bundles」同样可能是用户手工建的空档案，猜错就会把真档案标成残留（进而隐藏它的启动/改名入口）。
  */
-export function isIncompleteProfileCopy(profile: Pick<DshProfileMeta, 'incomplete'>): boolean {
+export function isIncompleteProfileCopy(profile: { incomplete?: boolean }): boolean {
   return profile.incomplete === true
 }
 
@@ -327,7 +327,7 @@ export interface ProfileRowCapabilities {
  * 不给按钮而不是给 disabled：`app-screens §11` 定过 disabled ≠ 可用提示。
  */
 export function profileRowCapabilities(
-  profile: Pick<DshProfileMeta, 'incomplete' | 'isCurrent'>,
+  profile: { incomplete?: boolean; isCurrent?: boolean },
 ): ProfileRowCapabilities {
   const incomplete = isIncompleteProfileCopy(profile)
   const current = profile.isCurrent === true
