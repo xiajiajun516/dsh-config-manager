@@ -167,12 +167,49 @@
 
 ---
 
-## 5. 守卫落地顺序（建议，本轮未实现）
+## 5. 守卫落地（**已实现**：`src/client/css-layout-only-guard.test.ts`）
 
-1. **先立 A 组 `LAYOUT_ONLY`**——27 类、**0 违规**，一次立绿，立刻能抓新写的页面自绘。
-2. **再立 C/D 组并记基线**：C = 13 条 `color`、D = 4 条。棘轮口径同 `CEILINGS`（只许减，到 0 删条目）。
-3. **B 组从白名单移除**，与「扩原语」一起做：5 个原语加可选 prop（`Chip.active/size`、`Segmented` 项 `dim`、`Empty.desc`、`Field.error`、`Select` 档位），**不新建任何原语组件**。
-4. `PAGE_SHELL` 的推导要进守卫脚本（从 TSX 现算 60 类），**不能写死清单**——写死会随重构漂移。
+五条断言，全绿（exit 0）：
+
+| id | 断言 | 判据 |
+|---|---|---|
+| `layout-01` | 推导本身有效 | `PAGE_SHELL` ≥ 40 类；4 个必命中类（`viewBody` `activityRows` `libraryFilters` `snapshotList`）必须在；5 个共享原语（`button` `input` `card` `badge` `statusDot`）必须不在 |
+| `layout-02` | **A 组零违规** | 唯一要求清零的一组 |
+| `layout-03` | C/D 组不超过基线，且**键集必须与实测一致** | 既抓增长（`n > base`），也抓**基线过期**（某维度已清零却还留着键 → 逼你下调） |
+| `layout-04` | 例外表无死条目 | 每条都必须仍属 `PAGE_SHELL`；A 组类数 ≥ 20（防例外表吃太多导致「零违规」没有对象） |
+| `layout-05` | 反自检 | 注入 `color` / `height:28px` 必须红；注入 `height:44px` **必须不误报**；C 组注入 `background` 必须红 |
+
+**类清单是推导的，不写死**：`PAGE_SHELL = ⋃(4 个页面入口的 css 引用) − ⋃(common/** 的 css 引用)`，实测 74 − 211 → **60**。A 组 = `PAGE_SHELL − 例外表` → **27**。新增页面外壳类会自动落进 A 组受约束，不用改测试。
+
+**基线登记值（合计 17 条）**：
+
+| 组 | 类数 | 基线 |
+|---|---|---|
+| C | **17** | 13 个类各 `{color: 1}`；另 **4 个类 `base: {}`**（`activityRow` `detailLines` `kvRow` `profileRowHeader`——只写字号、本来零违规，但必须登记在 C，否则会掉回 A 组被 `LAYOUT_ONLY` 判死） |
+| D | **4** | `profileRowMain: {color: 2, 'font-weight': 1}`、`statStrip: {controlHeight: 1}`、`libraryFilters: {}`、`profileRow: {}` |
+
+> **这 4 个 `base: {}` 的 C 类，是我上一版 triage 表里漏掉的**——我当时在 §2 的 C 表里列了 17 行，但写守卫时只抄了 13 个带 `color` 的。守卫第一次跑就报出 `.activityRow / .detailLines / .kvRow / .profileRowHeader` 在 A 组违规，把我这个疏漏抓了出来。**结论：分组必须由脚本/守卫重算，不能手工抄表。**
+
+---
+
+## 5.1 `.metaText` 复用检查结论（**未建**，等裁决）
+
+队长要求「先做复用检查，别直接建」。查完了：
+
+| 候选 | 现状 | 能不能复用 |
+|---|---|---|
+| `.hint` | **135 处使用**，但声明是 `font-size` + `line-height` + `grid-column:2` + `text-align:right` + `white-space:nowrap` | **不能**：它带网格定位与右对齐，是「右对齐提示格」，不是文字色工具 |
+| `.mono` | 57 处，声明 `font-family: monospace` + `tabular-nums` + `nowrap` + `ellipsis` | **不能**：会强制等宽 |
+| `.dim` | 只有 `.dataTable td.dim` / `.dataTable .dim` 两个选择器，2 处使用（`SyncLogList`） | **不能**：作用域锁在数据表内 |
+| `.previewScopeOff` / `.coverageDot` | 各 `color: var(--cm-text-3)`，各 1 处使用 | **不能当名字复用**（组件名），但它们的声明与 `.metaText` 完全相同 → 建了之后可以把这两个并进去，回收 2 条规则 |
+
+**`[data-tone]` 逐条复核结果：4 条里 0 条能上。**
+
+`[data-tone]` 在本仓库**没有通用基规则**——只挂在 3 个组件上：`.statStrip[data-tone='error'|'warn']`（描边+底色）、`.shMetric[data-tone] .shMetricValue`（文字色）、`.mergeTile[data-tone='ok'|'info'|'warn'|'error']`（描边+底色）。要拿它装 `activityResultOk`，就得新增一条**通用** `[data-tone='ok'] { color: … }`——那是新建机制，且会与那 3 个组件的既有语义（底色 vs 文字色）打架。
+
+更关键的是**语义与视觉不是一回事**：`activityResultOk` 现在写的是 `label-tertiary`（**灰**），不是绿色。把它改挂 `ok` 是**从灰变绿**，那是视觉改动，不是「把 color 外推」。要变绿得单独裁。
+
+⇒ **结论：4 条都需要 `.metaText`**（或需要一次「结果文字要不要用状态色」的视觉裁决）。本轮**不建**：`module.css` 现在 9124 封顶、环境页也在动它，加 4 行必须同轮删 4 行；且建不建取决于上面那条视觉裁决。
 
 ---
 

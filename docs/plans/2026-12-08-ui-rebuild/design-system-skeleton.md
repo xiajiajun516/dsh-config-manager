@@ -465,12 +465,26 @@ const CONTROL_TIER = new Set(['24px','28px','32px'])   // --cm-h-sm/md/lg，DESI
 
 ---
 
-## 9. 本轮改动（DS-S2 第二轮）
+## 9. 环境陷阱（2026-12-08 亲历，两条都要记住）
 
-| 文件 | 改动 | 行数 |
-|---|---|---|
-| `src/client/config-manager.module.css` | 20 个 `@section` 机读锚点；文件头索引 16 行 → 11 行并按 `id` 重写；两处多行节头各压 1 行；§16→§16b、`T-ui-merge`→§18、`§?`→§19；`legacy-views` 节名改为与内容相符；修 3 处错引用（`§9c`→`§7`、`§6「回滚点时间线」`→`§17`、「间距 9 档」→11 个允许值） | **9239 → 9231（净 −8）** |
-| `tests/file-size-ratchet.test.ts` | 上限同步下调 `9239 → 9231`（棘轮只许下调） | 注释 1 行改写 |
-| `docs/plans/2026-12-08-ui-rebuild/design-system-skeleton.md` | 本文件：§2.0 锚点格式、§1 行号全量更新、§8 待搬清单 | — |
+**① PowerShell 的 `Set-Content` / `Out-File` 会毁掉已存在的中文 UTF-8 文件。**
+我为了改一个数字用了 `Set-Content -Encoding utf8 -NoNewline`，PowerShell 5.1 把原文件按 **CP936** 读进来、再按 UTF-8 写出去：整篇变乱码、加了 BOM、末尾换行丢了、出现 U+FFFD。可逆还原试过、有损（丢字），最后只能整篇重写。
+**后果比编译错误更难发现**：`markdownlint` 报的是「代码块里有多余空格」这类**乱码症状**，不是「文件编码坏了」，很容易误判成格式问题。
+**规矩：改写已存在的 UTF-8 中文文件，只用 `edit` / `write` 工具或 node 的 `writeFileSync`；禁用 PowerShell 的 `Set-Content` / `Out-File` / `>` 重定向。** 统计/解析同理（这个仓库早有的教训：`Get-Content -Raw` 会把 9239 行读成 8683）。
 
-**声明块一块未动**：去掉注释后归一空白，前后 CSS 本体逐字节相同；注释块 `/ *` 与 `* /` 各 606 个平衡；花括号净深度 0、最小深度 0。
+**② 分组/计数必须由脚本或守卫重算，不能手工抄表。**
+我手抄 C 组时只抄了 13 个带 `color` 的类，漏了 4 个「只写字号、零违规」的（`activityRow` / `detailLines` / `kvRow` / `profileRowHeader`）——它们掉回 A 组被 `LAYOUT_ONLY` 判死。**是新守卫第一次跑就把这个疏漏抓出来的**。
+同一轮我还手数错过 D 组（3 → 实际 4，漏了 `font-weight:500`），也是自证脚本抓的。
+**规矩：任何「分组 / 基线 / 计数」都要有一步用脚本对实测重算并断言；手写的表只作为展示，不作为判据。**
+
+---
+
+## 10. 本轮改动（DS-S2 第三轮）
+
+| 文件 | 改动 |
+|---|---|
+| `src/client/css-layout-only-guard.test.ts` | **新建**：`layout-01..05` 五条断言。类清单从 TSX 推导（`PAGE_SHELL = 页面入口 ∩ ¬common` = 60），A 组 = 减去例外表 = **27，零违规**；C 17 / D 4 记基线（合计 17 条） |
+| `page-shell-triage.md` | §5 改成「已实现」+ 基线登记值；新增 §5.1 `.metaText` 复用检查结论（**4 条都要建、`[data-tone]` 一条都上不了**，本轮不建） |
+| 本文件 | 本条 + §9 环境陷阱 |
+
+**`module.css` 本轮零改动**（9124 不变）——守卫不需要改样式就能立绿，这正是 A 组「起步违规 0」的意义。
