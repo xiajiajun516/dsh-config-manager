@@ -39,7 +39,7 @@ import { CoverageAuditCard } from './CoverageAuditCard.tsx'
 import { IncompleteCopiesSection } from './IncompleteCopiesSection.tsx'
 import { SessionHealthCard } from './SessionHealthCard.tsx'
 import type { LayoutRecoveryApi } from './recovery-api.ts'
-import { WRITE_KEY, useRecoveryWriteKey, withRecoveryWrite } from './use-recovery-write.ts'
+import { WRITE_KEY, useRecoveryWriteKeys, withRecoveryWrite } from './use-recovery-write.ts'
 import {
   crashAdviceKey,
   crashReasonKey,
@@ -149,7 +149,8 @@ function toSlice(s: PanelState): RecoveryStoreSlice {
     error: s.error,
     actionError: s.actionError,
     // 写盘瞬态不进面板 state（只对具体动作的按钮有意义，由 `use-recovery-write.ts` 直接读）：
-    // 原值透传，patch 合并时才不会把别处刚登记的进行中态抹成 null。
+    // 原值透传，patch 合并时才不会把别处刚登记的进行中态抹掉。
+    writes: runStore.getSnapshot().recovery.writes,
     write: runStore.getSnapshot().recovery.write,
   }
 }
@@ -257,18 +258,19 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
   const incidentGeneration = useRef(0)
   /**
    * 进行中的写盘动作（一个动作一个 key，见 `use-recovery-write.ts`）。
-   * 本面板有 4 个：锁回收、SAFE MODE 解除、进救援、退救援 —— 槽只有一个，互斥由 store 拒绝（env-I11）。
+   * 本面板有 4 个：锁回收、SAFE MODE 解除、进救援、退救援 —— 同族（env-lock / rescue）互斥，
+   * 跨族可并行（env-I11）。读**集合**而不是单个 key：多族并行时单 key 只有一个，另一族的按钮会误判空闲。
    */
-  const writeKey = useRecoveryWriteKey()
+  const writeKeys = useRecoveryWriteKeys()
   /**
-   * 全局互斥（env-I11）：任一动作在飞 ⇒ 本面板所有写按钮 disabled。
-   * 只看自己那个 key 会让「另一个动作在写」时按钮仍可点 —— 点下去也只会被 `withRecoveryWrite` 拒绝。
+   * 本面板内的互斥提示：只看自己那个 key 会让「同族另一个动作在写」时按钮仍可点 ——
+   * 点下去也只会被 `withRecoveryWrite` 拒绝。跨族（如磁盘清理在飞）不在这里挡。
    */
-  const anyWrite = writeKey !== null
-  const lockBusy = writeKey === WRITE_KEY.lockRecover
-  const safeModeBusy = writeKey === WRITE_KEY.safeModeClear
-  const rescueOn = writeKey === WRITE_KEY.rescueOn
-  const rescueOff = writeKey === WRITE_KEY.rescueOff
+  const anyWrite = writeKeys.length > 0
+  const lockBusy = writeKeys.includes(WRITE_KEY.lockRecover)
+  const safeModeBusy = writeKeys.includes(WRITE_KEY.safeModeClear)
+  const rescueOn = writeKeys.includes(WRITE_KEY.rescueOn)
+  const rescueOff = writeKeys.includes(WRITE_KEY.rescueOff)
   const rescueBusy = rescueOn || rescueOff
   /** 救援模式说明的折叠态（缺省收起：紧急功能不占常驻高度，主操作在标题行恒可达） */
   const [rescueOpen, setRescueOpen] = useState(false)

@@ -382,10 +382,29 @@ export interface RecoveryStoreSlice {
    * useState 里 —— 切一下 tab 就没了，用户既看不到还在写，回来还能再点一次。登记到这里后，进行中态
    * 跟着模块级单例走：切页保留、重挂即读回。
    *
+   * **是数组而不是单槽**（env-I11）：不同族的动作写的是不同持久态，允许并行；单槽会让第二个动作
+   * 覆盖第一个的登记，前一个动作在飞行中重新变成可点。互斥按 `family` 判（族的定义在
+   * `recovery/use-recovery-write.ts` 的 `WRITE_FAMILY`），同族只允许一个在飞。
+   *
    * **内存瞬态**：`toPersistedState()` 的白名单**不含**本字段（与 `running` 同一条理由 —— 浏览器存储
-   * 绝不作 destructive 动作的状态源）；刷新后一律回 null，不会把「正在写」从上一会话带到新会话。
+   * 绝不作 destructive 动作的状态源）；刷新后一律回空数组，不会把「正在写」从上一会话带到新会话。
+   */
+  writes: RecoveryWriteSlot[]
+  /**
+   * 最早的**一个**在飞动作，只为兼容「有没有写在飞」这种布尔读法（`ConfigManagerSection` 的红点/角标
+   * 与既有单测按 `write !== null` 判）。真实权威是 `writes`：此处恒等于 `writes[0]`（无在飞为 null），
+   * 由 `beginRecoveryWrite` / `endRecoveryWrite` 在同一次 patch 里原子更新，不单独写。
    */
   write: { key: string; startedAt: number } | null
+}
+
+/** 一次在飞的短写盘动作（`family` 见 `recovery/use-recovery-write.ts` 的 `WRITE_FAMILY`） */
+export interface RecoveryWriteSlot {
+  /** 动作 key（稳定字符串；单条会话修复由 unitId 派生） */
+  key: string
+  /** 互斥族：写同一份持久态的一组动作共用同一个族名 */
+  family: string
+  startedAt: number
 }
 
 /**
@@ -394,7 +413,7 @@ export interface RecoveryStoreSlice {
  * 单独起类型而不是在 `toPersistedState()` 里补 `write: null`：类型本身就是证据 ——
  * 「这个字段不该进 sessionStorage」写在形状里，将来谁往白名单里加都会先撞上它。
  */
-export type PersistedRecoveryState = Omit<RecoveryStoreSlice, 'write'>
+export type PersistedRecoveryState = Omit<RecoveryStoreSlice, 'write' | 'writes'>
 
 /* ------------------------------------------------- 持久化（非敏感）状态形状 */
 
@@ -752,6 +771,7 @@ function defaultRecoveryState(): RecoveryStoreSlice {
     running: false,
     error: null,
     actionError: null,
+    writes: [],
     write: null,
   }
 }
@@ -898,6 +918,7 @@ export function toRecoveryStoreSlice(s: RecoveryStoreSlice): RecoveryStoreSlice 
     running: s.running,
     error: s.error,
     actionError: s.actionError,
+    writes: s.writes,
     write: s.write,
   }
 }
@@ -1181,11 +1202,12 @@ export function parsePersistedState(raw: string): PersistedState | null {
     // 旧值 'profiles' → 'list'；维护视图仍按持久化值恢复（命令面板直达时由 needMaintenance 强制）
     subView: needMaintenance || profilesRaw.subView === 'maintenance' ? 'maintenance' : 'list',
   }
-  // recovery.write 是内存瞬态（`toPersistedState` 不写它）：新旧载荷都不带，这里显式补 null 而不是
-  // 依赖 `undefined` —— 组件读的是 `write?.key`，但默认值归位后切片形状才是完整的。
+  // recovery.writes / recovery.write 是内存瞬态（`toPersistedState` 不写它们）：新旧载荷都不带，
+  // 这里显式补空值而不是依赖 `undefined` —— 组件读的是 `writes.some(...)`，但默认值归位后切片形状才完整。
   const recovery: RecoveryStoreSlice = {
     ...defaultRecoveryState(),
     ...(isRecord(p['recovery']) ? p['recovery'] as Partial<PersistedRecoveryState> : {}),
+    writes: [],
     write: null,
   }
   const libraryRaw = isRecord(p['library']) ? p['library'] as unknown as LibraryStoreSlice : defaultLibraryState()
@@ -1897,11 +1919,17 @@ export class RunStore {
    * 为什么不是宿主 run：这些动作（会话修复 apply / 布局归位 / SAFE MODE 解除 / 锁回收 / 救援开关）
    * 都是一次同步写盘 + 一个响应，没有 `RunKind` 槽位（`src/core/run-registry.ts` 是固定联合，
    * 加 kind 要同时改宿主路由），也没有进度可轮询。它们要的只是「切页回来还知道自己在写」。
-   * **全局互斥由这里拒绝**（env-I11）：槽被占即返回 `false`；拒绝而非排队/覆盖（覆盖会让前一个动作的按钮在飞行中重新变可点）。理由与槽粒度见 use-recovery-write.ts。
+   *
+   * **互斥按族判，不按全局**（env-I11）：同族（写同一份持久态）只允许一个在飞，跨族并行。
+   * 判定与登记在同一个同步段内完成（中间没有 `await`），所以两次点击不可能同时通过检查。
+   * 拒绝而不是排队/覆盖：覆盖会让前一个动作的按钮在飞行中重新变可点。族的划分见
+   * `recovery/use-recovery-write.ts` 的 `WRITE_FAMILY`。
    */
-  beginRecoveryWrite(key: string): boolean {
-    if (this.state.recovery.write !== null) return false
-    this.patch({ recovery: { write: { key, startedAt: Date.now() } } })
+  beginRecoveryWrite(key: string, family: string): boolean {
+    const inFlight = this.state.recovery.writes ?? []
+    if (inFlight.some((slot) => slot.family === family)) return false
+    const next = [...inFlight, { key, family, startedAt: Date.now() }]
+    this.patch({ recovery: { writes: next, write: { key: next[0]!.key, startedAt: next[0]!.startedAt } } })
     return true
   }
 
@@ -1911,8 +1939,16 @@ export class RunStore {
    * 「正在写」的显示抹掉，让用户以为写完了。
    */
   endRecoveryWrite(key: string): void {
-    if (this.state.recovery.write?.key !== key) return
-    this.patch({ recovery: { write: null } })
+    const inFlight = this.state.recovery.writes ?? []
+    const next = inFlight.filter((slot) => slot.key !== key)
+    if (next.length === inFlight.length) return
+    const oldest = next[0]
+    this.patch({
+      recovery: {
+        writes: next,
+        write: oldest === undefined ? null : { key: oldest.key, startedAt: oldest.startedAt },
+      },
+    })
   }
 
   /**

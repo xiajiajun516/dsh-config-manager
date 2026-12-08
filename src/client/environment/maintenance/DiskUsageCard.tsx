@@ -28,7 +28,7 @@ import { SkeletonList } from '../../common/Skeleton.tsx'
 import { ConfirmDialog } from '../../common/ConfirmDialog.tsx'
 import { RefreshIcon } from '../../common/Icon.tsx'
 import { toast } from '../../common/toast-store.ts'
-import { WRITE_KEY, useRecoveryWriteKey, withRecoveryWrite } from '../../recovery/use-recovery-write.ts'
+import { WRITE_KEY, useRecoveryWriteKeys, withRecoveryWrite } from '../../recovery/use-recovery-write.ts'
 import css from '../../config-manager.module.css'
 
 export interface DiskUsageCardProps {
@@ -42,10 +42,10 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   const [report, setReport] = useState<DiskUsageReport | null>(null)
-  const writeKey = useRecoveryWriteKey()
-  const cleanupBusy = writeKey === WRITE_KEY.diskCleanup
-  /** 全局互斥（env-I11）：槽只有一个 —— 别的写盘动作在飞时，清理按钮同样 disabled。 */
-  const busy = writeKey !== null
+  const writeKeys = useRecoveryWriteKeys()
+  const cleanupBusy = writeKeys.includes(WRITE_KEY.diskCleanup)
+  /** 族级互斥（env-I11）：只有本族（`disk`）在飞才挡刷新与清理；别的族写的是别的持久态，不挡这张卡。 */
+  const busy = cleanupBusy
   const [includeExpired, setIncludeExpired] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const mountedRef = useRef(true)

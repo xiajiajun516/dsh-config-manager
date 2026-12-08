@@ -95,6 +95,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- **恢复面板的写盘动作不再互相堵死，也不会两个同时写同一处**：互斥从「一把全局锁」改成按目标分组——磁盘清理在跑时仍能回收环境锁，反过来也一样；而写同一处的动作（会话修复 / 布局归位 / SAFE MODE 与锁回收 / 回滚台账）仍严格排队，且每个按钮只在**自己那组**在跑时转圈，不再出现「另一个动作一登记，前一个按钮就变回可点」。
+  **Recovery-panel writes no longer block each other, and no longer race on the same target**: exclusion is now per target group instead of one global lock — disk cleanup and lock recovery can run side by side, while actions that write the same place (session repair, layout relocation, safe-mode/lock recovery, rollback ledger) still queue strictly; each button shows progress only for its own group, so an earlier button no longer becomes clickable again when another action starts.
+
 - **关于页「已更新到 vX，待重启」的提示不再关面板就丢**：现在跨挂载保留，重开不会又弹「立即更新」再走一遍注定失败的安装。
   **The about page's "updated to vX, restart pending" notice now survives closing the panel**: it is kept across mounts, so reopening no longer re-offers an install that cannot succeed.
 - **关于页的 CLI 安装命令与 4 条救援命令现在都能复制**：此前只能手选。

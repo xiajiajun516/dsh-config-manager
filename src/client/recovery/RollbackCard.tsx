@@ -71,7 +71,7 @@ import {
   setRollbackEntryEnabled,
   subscribeRollbackLedgerOpen,
 } from './rollback-enabled.ts'
-import { WRITE_KEY, useRecoveryWriteKey, withRecoveryWrite } from './use-recovery-write.ts'
+import { WRITE_KEY, useRecoveryWriteKeys, withRecoveryWrite } from './use-recovery-write.ts'
 import { RollbackDiffPane, type RollbackDiffState } from './RollbackDiffPane.tsx'
 import { RollbackFileChanges, type RollbackFileViewEntry } from './RollbackFileChanges.tsx'
 import css from '../config-manager.module.css'
@@ -124,12 +124,12 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
   const [error, setError] = useState<string | null>(null)
   const [list, setList] = useState<RollbackListResult | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const writeKey = useRecoveryWriteKey()
+  const writeKeys = useRecoveryWriteKeys()
   /**
-   * 全局互斥（env-I11）：槽被任一动作占着 ⇒ 本卡所有写按钮 disabled。
-   * 只看自己那几个 key 会让「另一个动作在飞」时按钮仍可点（点了也只会被 `withRecoveryWrite` 拒绝）。
+   * 本卡四个动作同属 `rollback` 族（改同一份回滚台账）⇒ 族内有动作在飞时全部 disabled。
+   * 跨族（磁盘清理 / 锁回收 / 会话修复）不挡这里；`withRecoveryWrite` 只在同族被占时拒绝。
    */
-  const busy = writeKey !== null
+  const busy = writeKeys.length > 0
   const [target, setTarget] = useState<RollbackPointRowView | null>(null)
   const [preview, setPreview] = useState<RollbackPreviewResult | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
@@ -168,11 +168,11 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
   /** 「刷新」在途：**保留旧内容**，只把刷新按钮置为在途（见 load 的 keep 语义） */
   const [refreshing, setRefreshing] = useState(false)
   /** 开关（issue #88）在途：置灰防重复点击，但不改开关的显示值（值只在宿主确认后变） */
-  const prefsBusy = writeKey === WRITE_KEY.rollbackPrefs
+  const prefsBusy = writeKeys.includes(WRITE_KEY.rollbackPrefs)
   /** 清理台账（issue #89）：确认弹窗 / 勾选 / 结果文案 */
   const [cleanupOpen, setCleanupOpen] = useState(false)
   const [cleanupGuards, setCleanupGuards] = useState(false)
-  const cleanupBusy = writeKey === WRITE_KEY.rollbackPurge
+  const cleanupBusy = writeKeys.includes(WRITE_KEY.rollbackPurge)
   const [cleanupNote, setCleanupNote] = useState<string | null>(null)
 
   const fail = (err: unknown): void => {
