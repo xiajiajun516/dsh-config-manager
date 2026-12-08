@@ -102,7 +102,7 @@
 
 ### 2.1 模块与数据流
 
-```
+```text
 package.json 的 dsh.dataDirs
         │
         ▼
@@ -136,7 +136,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 | 来源 | 实现位置 | 白名单条件 |
 |---|---|---|
 | 内置来源表 | `core/plugin-data-registry.ts` 的 `BUILTIN_PLUGIN_DATA_SOURCES` | 只覆盖已知插件；`docs/evidence/plugin-data-migration.md:20` 记「未取证的插件一律不进内置表」 |
-| 已安装插件自述 `dsh.dataDirs` | `adapters/plugin-data-declared.ts` + `adapters/plugin-data.ts` | 只读**当前 profile 实际安装**的那份 `package.json`；包内声明不构成写入授权 |
+| 已安装插件自述 `dsh.dataDirs` | `core/plugin-data-declared.ts` + `adapters/plugin-data.ts` | 只读**当前 profile 实际安装**的那份 `package.json`；包内声明不构成写入授权 |
 | `$DSH_HOME/plugin-data/<pkg>/` 预留根 | `core/plugin-data-registry.ts:932 reservedRootSources()`、`:930 RESERVED_ROOT_MAX_ENTRIES = 1000`；读侧 `adapters/plugin-data.ts:275-313` | 磁盘上存在 **∩** 本 profile `dependencies`；超限发 `adapter.pluginDataReservedTruncated` |
 
 **预留根不是纸面约定**：`schema/section-registry.ts:399` 已有 `payload: { kind: 'files', filePrefix: 'plugin-data/' }`。契约 `plugin-data-reserved-root.md:1` 自述「DSH 尚未落地」，指的是 DSH 宿主侧的约定尚未发布，**不是本仓库没有实现**——收集侧实现齐全，按实现判。契约 §5「收集与写侧的边界（接线后生效）」的**写侧**在 `src/` 内未找到实现，该子项判 `PROPOSED`。
@@ -184,7 +184,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 | 报告 | 实际文件 | 大小 | 作用域 | 报告内条目 |
 |---|---|---|---|---|
 | 声明审计员 | `Answer from 声明审计员.txt` | 53,357 B | 契约两份 + `plugin-data.ts` + `plugin-data-declared.ts` + `schema/types.ts` + `schema/versions.ts` | 15（F1-01…F1-15） |
-| 区域审计员 | `Answer from 区域审计员.txt` | 47,235 B | `plugin-data-registry.ts` + `drift.ts` + `section-registry.ts` + `coverage-map.ts` + `selection-model.ts` + `import-gaps.ts` + `coverage-audit.ts` | 14（F2-01…F2-14） |
+| 区域审计员 | `Answer from 区域审计员.txt` | 47,235 B | `plugin-data-registry.ts` + `plugin-data-drift.ts` + `section-registry.ts` + `coverage-map.ts` + `selection-model.ts` + `import-gaps.ts` + `coverage-audit.ts` | 14（F2-01…F2-14） |
 | 路径审计员 | `Answer from 路径审计员.txt` | 47,480 B | `file-collection.ts`（按 `HEAD 58ef4635`）+ `utils/paths.ts` + `security/zip-security.ts` + `extras.ts` + `messages.ts` | 18（F3-01…F3-18） |
 | 恢复审计员 | `Answer from 恢复审计员.txt` | 46,063 B | 11 个文件，跑 14 个测试文件 115 例全绿 | 16（F4-01…F4-16） |
 | 界面审计员 | 群内消息正文 | — | `ui/i18n.ts` / `client/**` / `routes/**` / `cli/**` / `index.ts` / `migrations/**` / `compat-matrix.md` | 12（H1–H7 / F1–F3 / G1–G2） |
@@ -260,20 +260,22 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 | F2-06 | 无 `areaId` 时身份 = 解析后的当前路径 | P1 | `registry.ts:468-500`、`:514-522`、`:1305-1309` |
 | F2-07 | 陈旧 unit id 静默失效，勾选 fail-open | P2 | `selection-model.ts:135-138`、`:317-330`、`:503-559` |
 | F2-08 | 父无 `id` 时整棵子树身份继承断链 | P2 | `registry.ts:1284-1288`、`:1158-1159` |
-| F2-10 | 漂移比对识别不了「同数据换 ID」，`role` 变更不可见 | P2 | `drift.ts:86-98`、`:40-44` |
+| F2-10 | 漂移比对识别不了「同数据换 ID」，`role` 变更不可见 | P2 | `plugin-data-drift.ts:86-98`、`:40-44` |
 | F1-08 | `parent` 同担身份继承 + 路径约束 + 数据归属 | P2 | `registry.ts:1253-1316`；`plugin-data.ts:741,777,990,1099` |
 
 **V3-A-01 · 没有稳定的数据身份，只有路径投影**
+
 - **当前实现**：单元 id 只有两形态——`'id:' + pkg + '/' + areaId`，否则 `areaKey(root, relPath)`（`plugin-data.ts:837-840`；`areaKey` 对 `dshHome` 加 `@$`，`registry.ts:514-521`）；未写 `id` 时由父路径派生（`:1283-1287`）。包内 `FilesSection = { version: 1; files: FileEntry[] }`、`FileEntry = { relativePath, data, contentHash }`（`schema/types.ts:394-400`）——**没有区域表、没有 areaId、没有声明快照**。
 - **预期行为**：任务书 §6 原则 3「区域身份不应无条件依赖易变物理路径」；契约 §2.4（`:156`）承诺「`id` 保证勾选不会因为路径变了就丢失」。
 - **复现条件**：无 `id` 区域把 `path` 从 `a` 改 `b` → 单元 id 从 `a` 变 `b`，勾选与台账归属全丢；插件改名 → 全变；源机导出后插件删掉某区域 → 目标机 `areaOfPath` 返回 `null`，该批文件整片 `pluginDataPathNotAllowed`（`plugin-data.ts:985-996`）。静态推断，未运行。
-- **实际影响**：勾选（认 `areaId`）、漂移台账（认 `pkg`，`drift.ts:55-62`）、包内清单（只认 `relativePath`）三处对身份的假设互不一致；跨机恢复要求目标机先装同版本插件且声明不变，否则数据不可恢复（安全但不可用）。
+- **实际影响**：勾选（认 `areaId`）、漂移台账（认 `pkg`，`plugin-data-drift.ts:55-62`）、包内清单（只认 `relativePath`）三处对身份的假设互不一致；跨机恢复要求目标机先装同版本插件且声明不变，否则数据不可恢复（安全但不可用）。
 - **根本原因**：身份是运行期派生量，从未提升为持久化实体。
 - **推荐方案**：四概念分离——`AreaId`（显式）/ `ParentId`（只做结构）/ `PhysicalPath`（每轮解析）/ `DataIdentity = (pkg, AreaId)`；包内新增可选 `manifest.areas[]` 让身份随包走。
 - **兼容性影响**：**破坏性**（无 `id` 区域 id 形状变化 + bundle 结构变更需 `CURRENT_SCHEMA_VERSION` 1→2）；已发布兼容风险为零，因为 `0.14.0` 尚未打 tag（§1.2）。
 - **相关代码与测试位置**：`plugin-data.ts:827-841`、`:890-894`；`registry.ts:514-521`、`:1283-1287`；`schema/types.ts:394-400`；测试 `plugin-data.test.ts:418` 只钉「两插件同 id 不撞单元」。
 
 **F2-06 · 无 `areaId` 时身份 = 当前解析路径**
+
 - **当前实现**：`resolveAreaPosition` 把 `resolve`/`env` 结果拼回 `relPath`（`registry.ts:468-500`），单元 id 由它算出；子区域派生 id 建立在父的解析结果上（`:1279`）。
 - **预期**：身份与落点解耦。
 - **复现**：插件在配置里把 `dataDir` 从 `~/.p/data` 改到 `~/data-p`，声明一字未改，单元 id 全变。
@@ -298,6 +300,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 | F3-17 | 挂载点/网络盘/移动盘不可见 | P3 | `recursive-walk.ts:126-161`；`target-safety.ts:36-105` |
 
 **V3-B-01 · 越界判定与写入坐标系不同源（残留三处）**
+
 - **当前实现**：`file-collection.ts:158-192` 的 `writeImportFile` 是导入写盘唯一收口，`:222` 用 `createTargetSafetyChecker(root)`；`applyItem` 已在 `:856` 改调它。**未收口三处**：`digestLocal`（`:509-516`）仍 `existsSync` + `sha256File` 直连真实 fs、可读 home 外文件哈希；大条目流式写口仍不存在（`:724` 注释自述）；`ctx.target.fs.*` 门面自身是否围栏属宿主 seam（`NOT VERIFIED`）。
 - **预期行为**：任何「读/写 home」的入口与 `restore.ts:42` 同强度。
 - **复现条件**：`digestLocal` 被喂一条指向 home 外的 ref → 读到外部文件哈希。静态推断。
@@ -308,6 +311,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 - **相关代码与测试位置**：`file-collection.ts:158-192`、`:222`、`:509-516`、`:856`；`target-safety.ts:41-43`；`restore.ts:42`；对照 `extras.ts:855-944`。
 
 **F1-04 · `allowOutsideHome` 整条链路无实现**
+
 - **当前实现**：`facadeOf` 对 `root === 'absolute'` 恒返回 `undefined`（`plugin-data.ts:257-260`）；收集期报 `pluginDataAbsoluteUnsupported` 后 `continue`（`:719-723`）；`analyzeImport` 判 `Error`（`:979-984`）；`applyItem` 再拒（`:1083-1091`）。唯一持久化状态是声明台账（`:113`），**无授权记录**。
 - **预期**：契约 §2.12（`:307`）「首次收集显示实际绝对路径、由用户确认后才收」；§5.7 定义包内 `//` 前缀与「本机无授权 ⇒ 跳过并提示」。
 - **复现**：任何 `allowOutsideHome: true` 声明在本仓导出/导入都报码跳过。静态可读。
@@ -318,6 +322,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 - **位置**：`plugin-data.ts:257-260`、`:719-723`、`:979-984`、`:1083-1091`；契约 `:281-307`、`:401-407`、`:426`；测试 `plugin-data.test.ts:682` 只钉「只出告警不静默吞」。
 
 **F3-04 · 枚举与读取之间无 fd 级绑定**
+
 - **当前实现**：导出 `listRelPaths`（`file-collection.ts:326`）→ 边界判定（`recursive-walk.ts:148/207`）→ `restrictUnits`（`:343`）→ `mapLimit` 并发 `stat`（`:372-384`）→ `readMember`（`:401`）→ `readFile`（`:500`）；无 `O_NOFOLLOW`、无 `openat`、无 `fstat` 校验。
 - **预期**：判定与使用绑定同一 inode。
 - **复现**：枚举后读取前把 `skills/a.md` 换成 junction。
@@ -344,6 +349,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 | F3-14 | 文案承诺射程超出实现射程 | P2 | `messages.ts:41-56`；`exporter.ts:625-630` |
 
 **F3-01 · 基类文件分区无敏感判据**
+
 - **当前实现**：`FileCollectionAdapter` 全文不 import `isSensitiveHomeRel`/`isSensitiveFileName`；`collect()`（`:301-456`）唯一排除是 `linkWarnings` 与字节闸门。全局兜底 `exporter.ts:630` 只有 `isSensitiveHomeRel`，**缺 `isSensitiveFileName`**（`*.pem`/`*.key`/`id_rsa`/keystore 不判）。收集侧两处（`plugin-data.ts:815`、`extras.ts:96`）用完整组合。
 - **预期**：敏感判据分区无关。
 - **复现**：`skills/keys/id_rsa` 随 skills 分区导出。
@@ -354,6 +360,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 - **位置**：`exporter.ts:625-630`；`plugin-data.ts:815`；`extras.ts:92-97`；`paths.ts:204-229`；测试 `paths.test.ts:100-114` 只测名字判定。
 
 **F3-02 · 符号链接让按名判据失效**
+
 - **当前实现**：`listFilesDetailed` → `recursive-walk.ts:193-218` 跟随链接，只判目标是否在 home 内，不判形态；`readMember` 用链接名读目标内容。
 - **预期**：读取前按 realpath 再判敏感形态。
 - **复现**：`ln -s ~/.dsh/.credentials.yaml ~/skills/notes.txt` 后导出 skills。
@@ -364,6 +371,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 - **位置**：`paths.ts:204-229`；`recursive-walk.ts:193-218`；`file-collection.ts:465-467`、`:481-502`。
 
 **F1-01 · 未授权/禁区路径静默回落继续收集**
+
 - **当前实现**：`applyPosition` 在 `disposition === 'not-allowed' | 'forbidden'` 时只 `patternWarnings.push(...)`（`plugin-data.ts:370-383`），随后照常 `areas.push`；`resolveAreaPosition` 对这两种状态返回 `{...fallback, disposition}`，`fallback = { root: area.root, relPath: area.relPath }`（`registry.ts:473,497,498`）。
 - **预期**：契约 §2.6「设了就以它为准，不会回落」；§5.1 第 6 步「主目录外 ⇒ 必须 `allowOutsideHome` + `id`，否则跳过」。
 - **复现**：声明 `{ path: ".config/x", env: ["X_HOME"] }`，用户设 `X_HOME=D:/data`（主目录外、未授权）→ 收 `<home>/.config/x` 而非 `D:/data`。
@@ -374,6 +382,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 - **位置**：`plugin-data.ts:344-391`、`:370-383`；`registry.ts:468-500`；测试 `plugin-data.test.ts:670` 只钉内置来源，「声明来源的 not-allowed 分支零测试」。
 
 **F1-03 · 无效枚举值静默取默认**
+
 - **当前实现**：`role`/`backup`/`required` 走三元兜底（`registry.ts:1184,1185,1243`）；`PluginDataDroppedArea['reason']` 只有 10 项（`:972-978`），`DROP_REASON_KEYS` 同 10 项（`plugin-data.ts:128-139`）——**类型上不可能存在 `invalid-field`**。
 - **预期**：契约 §5.1 第 2 步「取值不在枚举内 ⇒ 丢弃（`invalid-field`）」；§4（`:341`）「非法值不会猜一个」。
 - **复现**：`{ "path": "logs", "role": "assets", "backup": "none" }` → 静默按 `take` 进包。
@@ -393,10 +402,11 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 | F4-09 | 同一目标多 entry 命中无去重无检测，后写覆盖且都记成功 | P1 | `restore.ts:694-747`；对照 `backup.ts:347-360` |
 | F2-09 | 声明覆盖内置的反向重叠不消解 | P2 | `registry.ts:826-829`、`:846-885` |
 | F2-13 | `resolveDeclaredOverlaps` 不区分 `root === 'absolute'` | P2 | `registry.ts:863-876`、`:811-824` |
-| F2-04 | 卸载后区域消失，台账不识别「消失」，数据变孤儿 | P1 | `drift.ts:76-104`、`:154-166`；`plugin-data.ts:507-543` |
+| F2-04 | 卸载后区域消失，台账不识别「消失」，数据变孤儿 | P1 | `plugin-data-drift.ts:76-104`、`:154-166`；`plugin-data.ts:507-543` |
 | F2-14 | shadow 缺 root/裁决依据，告警 20 条静默截断 | P3 | `registry.ts:798-808`、`:1040-1063` |
 
 **V3-D-01 · 父子扣除承诺与实现不一致**
+
 - **当前实现**：`parseDeclaredAreas` 只把 `d.excludes` 原样搬成 `excludeRel`（`registry.ts:1324`），**没有**从父区域收集面减去子区域；全仓 `grep 扣除|subtract|parentArea` **0 命中**（本轮复核：`excludeRel` 的写入来源只有内置表硬编码 `:189/:222/:235/:275/:945` 与声明 `:1324`，**没有第三来源 = 子路径**）。收集面由 `areasForSection` 全量返回（`:309-320`），排除只看本条区域自己的 `excludeRel`（`isExcludedRel`，`:692-708`）。
 - **预期行为**：契约五处——`:361`（§5.1 第 7 步「子区域从父区域里划走」）、`:373-377`（§5.3 整节）、`:381`（§5.4「声明成 `cache` 的子目录不需要父再写一遍 `exclude`——扣除是自动的」）、`:411`（§5.8「构成父子关系的按 5.3 扣除」）、`:439`（术语表「父子扣除」）。
 - **复现条件**：契约自带夹具即可复现——`plugin-data-registry.test.ts:590-611` 声明父 `.pkg-a`（config）与子 `.pkg-a/media/assets`（assets），父无 `excludeRel`，两区域都存活 ⇒ `.pkg-a/media/assets/*` 同时落在父（pluginData）与子（pluginAssets）两个收集面。
@@ -407,6 +417,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 - **相关代码与测试位置**：`registry.ts:1130-1331`、`:309-320`、`:692-708`、`:747-750`、`:762-795`；测试 `plugin-data-registry.test.ts:590-611`、`:139-148`。
 
 **F2-05 · 包内无区域身份，导入归属由本机重算**
+
 - **当前实现**：manifest 的 `sections` 是 `Record<SectionId, boolean>`（`schema/types.ts:152`），无按区域清单；包内文件以 `plugin-data/<ref>`、`plugin-assets/<ref>` 存在（`section-registry.ts:395-414`、`:449-461`）；导入侧单元 id 由**本机** `sources` 铺作用域后归区域（`plugin-data.ts:962-968`，注释明写「用本机白名单表铺作用域」）。
 - **预期**：包内记录「ref 属于哪个区域、哪份声明」，导入时据此校验。
 - **复现**：A 机 `id:'main', path:'.p'` 备份；B 机升级后 `path:'.p2'`；导入 A 包 → 文件落 `.p`，单元归属按 B 机算 → 不属于任何区域或落到别的区域。
@@ -417,6 +428,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 - **位置**：`schema/types.ts:152`；`section-registry.ts:395-414`、`:449-461`、`:492-500`；`plugin-data.ts:827-839`、`:949-990`。
 
 **F2-02 · 声明与声明之间重叠无判定**
+
 - **当前实现**：`resolveDeclaredOverlaps(builtin, declared, prefix)` 的 `cover` 只由 `builtinCoverage(builtin)` 生成（`registry.ts:811-824`），声明集合内部两两不比较；唯一调用点 `plugin-data.ts:478`；注释明确承认不在范围内（`:843-844`）。
 - **预期**：两个来源声明同一目录（或一方包含另一方）时要有确定性裁决并可见。
 - **复现**：插件 A 与 B 声明同一 `path` 且同 `id` → 两者都 `kept`。
@@ -427,6 +439,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 - **位置**：`registry.ts:798-808`、`:811-885`；`selection-model.ts:1346-1375`；`plugin-data.ts:827-839`。
 
 **F4-09 · 同一目标多 entry 命中，后写覆盖且两条都记成功**
+
 - **当前实现**：`planRestore` 按 `snapshotEntries` 顺序逐条生成 action（`restore.ts:694-747`），**不按目标路径去重**，也不检测「两个 adapter 解析到同一 abs」。对照：导入前快照侧有去重键 `adapter\0file\0ref`（`backup.ts:347-360`）。
 - **预期**：任务书 §3D 要求「多区域恢复到同一目标的处理」；至少**检测并报告**冲突。
 - **复现**：`pluginData` 两区域声明同一物理路径，或 `pluginData` 与 `extras` 都认领同一 home 顶层条目 → 两条解析到同一 abs，执行时后者覆盖前者。
@@ -490,6 +503,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 4. 证据等级：`PARTIALLY_VERIFIED`（职责逐项核到函数与行号；无阶段级崩溃恢复实测）。
 
 **F4-01 · 恢复前完整性校验缺省关闭**
+
 - **当前实现**：`planRestore` 只在 `opts.snapshotsRoot !== undefined` 时调 `validateSnapshotForRestore`（`restore.ts:551-561`）；`restore()` 直接 `planRestore(opts)`（`:871`）。不传时 `metadataHash` 与全部 `blobHashes` **一个都不算**，只做字符串越界检查（`:257-261`、`:277-281`）。
 - **预期**：任何写盘前必须证明「快照字节 == 元数据声明的字节」，不可证即拒绝。
 - **复现**：本地快照 `blobs/<uuid>` 被截断或改 1 字节 → 调 `restore({ snapshotDir, homeDir, profile })` → 坏字节写进目标，计划里无任何告警。
@@ -500,6 +514,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 - **位置**：`restore.ts:546-561`、`:870-871`；`backup.ts:1068-1136`；测试 `restore-failure-state.test.ts`（1 例，未覆盖「缺省不校验」）。
 
 **F4-03 · 导出与恢复不互斥**
+
 - **当前实现**：`export-import-lock.ts` 是进程内单互斥，`kind` 只有 `'export' | 'import'`（`:25`、`:52`、`:67-82`）；`restore()` 全程不取该锁，靠 env-lock + journal（`restore-resume.ts:326-338`）。
 - **预期**：模块注释（`:4-8`）明确要防「导出半写状态的包」；恢复写盘强度与导入同级。
 - **复现**：同进程内启动 `restore()`（分钟级），期间从 GUI/CLI 发起导出 → 导出成功，包内部分是恢复中间态。
@@ -510,6 +525,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 - **位置**：`export-import-lock.ts:25,52,67-82`；`restore.ts:870-1051`；测试 `export-import-lock.test.ts` 6 例未覆盖 restore。
 
 **F4-06 · 目标安全检查只在计划期做一次**
+
 - **当前实现**：`assertPlanTargetsSafe`（`restore.ts:298-310`）在 `planRestore` 末尾调用（`:829`）；执行循环（`:936-1033`）只做 `homeAbs` 字符串越界，不再复查真实路径。
 - **预期**：每个写动作落地前，目标及父链的「非 symlink / 非 junction / 仍可解析」必须重新成立。
 - **复现**：计划后、确认前（GUI 上可能隔数分钟）在 home 内把目标父目录换成 junction → 执行时 tmp 建在攻击者指定目录、`rename` 覆盖到外部目标。
@@ -520,6 +536,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 - **位置**：`restore.ts:294-310`、`:829`、`:936-1033`；测试 `restore-target-symlink.test.ts` 5 例**只覆盖计划期**。
 
 **F4-07 · 恢复不可自动撤销**
+
 - **当前实现**：覆盖/删除前 `copyToPreRestore`（`restore.ts:951,963,971,983`）落到 `<snapshotDir>/pre-restore/<stamp>/<seq>-<safe>`（`:360-364`）；**没有任何函数消费它做反向恢复**；`rollback.ts` 只处理导入前 `snapshot.entries`（`:215-246`）。保留策略 `PRE_RESTORE_KEEP_ATTEMPTS = 5` / `PRE_RESTORE_KEEP_DAYS = 30`（`backup.ts:675-676`），`prune` 按份数/天数删（`:954-982`）。
 - **预期**：任务书 §3E「恢复操作的撤销和回滚」——逆操作应是一等公民。
 - **复现**：误选快照覆盖 200 个文件 → 只能人工进 `pre-restore/` 逐个拷回，30 天后目录被删。
@@ -530,6 +547,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 - **位置**：`restore.ts:345-364`、`:891-900`；`rollback.ts:215-246`；`backup.ts:675-676,954-982`。
 
 **F4-08 · 不恢复权限/时间戳/文件属性**
+
 - **当前实现**：`hostFileRestore`/`fileRestore` 用 `atomicCopyFile(blob, abs)`（`restore.ts:956`、`:976`），不传 `mode`；`atomicCopyFile` 仅在调用方给 mode 时 `chmod`（`atomic-write.ts:328`、`:341-343`）。全库无 `utimes`/xattr 恢复调用。
 - **预期**：任务书 §3E 明确列了「权限、时间戳和文件属性」；至少还原 `mode`，其余「不还原 + 报告说明」。
 - **复现**：原 `settings.yaml` 为 `0600` → 恢复后 `0644`；Windows 只读/隐藏位丢失；`mtime` 变恢复时刻。
@@ -546,6 +564,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 | **F-SYNC-1** | `pluginData` / `pluginAssets` 是否在同步分区面内——无法证明 | **UNVERIFIED** | `syncSectionCatalog` / `syncDirs` / `optInSections` 在非 v2 源码 0 命中；唯一相关 `autosync-scheduler.ts:984` 注释 |
 
 **F-SYNC-1 · 同步面是否含 `pluginData`**
+
 - **当前实现**：`src/sync/` 顶层（v2 之外）grep `pluginData|pluginAssets` 只命中一条注释——`autosync-scheduler.ts:984`「（类型上限即 medium：secrets/credentialsStatus/pluginData/pluginFiles 根本不在同步面内）」；分区清单符号 `syncSectionCatalog` / `syncDirs` / `optInSections` 在非 v2 源码 **0 命中**。
 - **预期行为**：任务书 §3F 要求判定 `pluginData` 是否参与同步。
 - **复现条件**：不可复现——需 `src/sync/v2/` 实现才能判。
@@ -566,12 +585,13 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 | H-F1（已核 PASS） | 迁移链不触 payload 形状 | PASS | `migrations/v1-to-v2.ts:10-16`；`migrations/index.ts:45-72` |
 
 **F1-05 · 声明无版本化、无迁移器**
+
 - **当前实现**：`parseDeclaredAreas` 只从 `dsh.dataDirs` 取数组（`registry.ts:1130-1135`），对 `version` 无任何读取；`schema/versions.ts` 只管两轴——bundle/Export `CURRENT_SCHEMA_VERSION = 1`（`:18-21`）与分区载荷版本（`:69-86`），与 `dataDirs` 无关；`schema/types.ts` 全文无 `dataDirs` 类型。
 - **预期**：任务书 §3-F「是否存在正式 Schema Version / v1 v2 兼容 / 是否需要声明迁移器」。
 - **复现**：向 `dataDirs` 加 `{ version: 2 }` → 因缺 `path` 判 `invalid-path`；改成 `{ version: 3, areas: [...] }` → 不是数组，形状检查直接返回空（`plugin-data-declared.ts:100-102`），**整包零区域、零告警**。
 - **影响**：① 未来破坏性语义变更无法区分新老声明；② 旧 DSH 读新声明 = 静默按缺省收集（危险方向）；③ 无迁移器挂载点。
 - **根因**：解析按「字段独立可选」设计，天然不需要版本；引入路径无关身份后必然需要。
-- **推荐**：**不首选外层包裹**。若必须版本化，用「数组内每元素可选 `v`」——老 DSH 把 `v` 当未知键忽略，退化行为仍是「按老语义收集」；外层包裹会让老 DSH 读到非数组 ⇒ 零区域零告警。迁移器标 `PROPOSED`（`core/plugin-data-migrate.ts`：纯函数、幂等、只做字段级映射、不做 IO）。
+- **推荐**：**不首选外层包裹**。若必须版本化，用「数组内每元素可选 `v`」——老 DSH 把 `v` 当未知键忽略，退化行为仍是「按老语义收集」；外层包裹会让老 DSH 读到非数组 ⇒ 零区域零告警。迁移器标 `PROPOSED`（`core/plugin-data-migrate.ts`：纯函数、幂等、只做字段级映射、不做 IO）。 <!-- doc-path-ignore -->
 - **兼容**：additive；但**必须同时实现「未知版本 ⇒ 整条声明集丢弃 + 机器码」**，否则版本字段只是装饰。
 - **位置**：`registry.ts:1130-1135`；`plugin-data-declared.ts:87-108`；`schema/versions.ts:18-21,69-86`；`schema/types.ts:394-400`；声明层版本化**无任何测试**。
 
@@ -587,6 +607,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 | H-H5 | 错误码插入字典句子的边界一处 | P3 | `client/chat/RollbackReviewDialog.tsx:522` |
 
 **V3-H-01 · 契约 §4 的失败情形在界面没有有效覆盖**
+
 - **当前实现**：`src/ui/i18n.ts` 对 `dataDirs` / `outsideHome` / `保留前缀` / `声明不是` grep **全空**；宿主消息键（`adapters/messages.ts:36-40,57-80,114-157`）覆盖约 14 条，其余无专属键。`pluginData` 在界面可勾选（按插件树渲染，`client/common/ContentPicker.tsx:229,839`），「缓存绝不收录」有文案（`i18n.ts:508` 一带），「环境变量覆盖即跳过」只有报告消息 `adapter.pluginDataEnvOverridden`（`messages.ts:39`），导出前无说明。
 - **预期**：契约 §4 列的每种情形，在用户/作者可见处都能读到「哪一条被丢弃、为什么、怎么改」。
 - **复现**：写一条 `role: "assets "`（尾空格）的声明 → 静默按 `config` 收（F1-03），界面零提示。
@@ -597,6 +618,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 - **位置**：`ui/i18n.ts`（0 命中）；`client/common/ContentPicker.tsx:229,839`；`client/common/section-labels.ts:37-46`；`adapters/messages.ts:36-40,57-80,114-157`。
 
 **H-H7 · 「首次确认」界面 0 文案 0 流程**
+
 - **当前实现**：契约 `:307` 承诺「首次收集时会把这个区域的实际绝对路径显示给用户，由用户确认后才收」；`client/**` 对 `outsideHome` / `allowOutside` / `主目录外` **0 命中**；`client/export/ExportView.tsx:611` 只把 `result.report` 交给渲染器。
 - **预期**：同上。
 - **复现**：任何 `allowOutsideHome: true` 声明——本仓走不到确认这一步（F1-04 已判无实现）。
@@ -613,7 +635,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 | F4-04 | 内存闸门在分区收完之后才结算，单分区可先 OOM | P1 | `exporter.ts:502-589`；`bundle-memory.ts:27,67-101` |
 | F4-11 | 备份与恢复全链路无任何超时 | P2 | 11 文件内 `withTimeout/setTimeout/AbortSignal` 0 命中 |
 | F4-12 | 大目录扫描无中断、无断点续扫 | P2 | `backup-plan.ts:236-259`、`:296-377` |
-| F2-12 | 台账读取期按 50 条截断，被截条目下轮报「新增」；淘汰按插入序 | P2 | `drift.ts:145`、`:154-166` |
+| F2-12 | 台账读取期按 50 条截断，被截条目下轮报「新增」；淘汰按插入序 | P2 | `plugin-data-drift.ts:145`、`:154-166` |
 | F3-09 | Unicode 文件名零归一化（NFC/NFD） | P2 | `paths.ts:9-13`、`:168-194` |
 | F4-16 | 最大区域数量无任何限制（PROPOSED） | P3 | `backup-plan.ts:150-179`；`exporter.ts:456-467` |
 | F3-16 | `MAX_REL_PATH_CHARS = 4096` 与 Windows 可写性不符 | P3 | `paths.ts:69-71`、`:88`、`:96` |
@@ -637,9 +659,10 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 | journal 保留 | completed 50 / history 200 | `journal.ts:669` | 已存在 |
 | 孤儿 tmp 回收 | 60 分钟 | `journal.ts:347` | 已存在（F4-15） |
 | 预留根区域上限 | 1000 条 | `registry.ts:930` | 已存在 |
-| 声明台账上限 | 200 包 / 50 区域 | `drift.ts:47-48` | 已存在；**读取期截断有缺陷**（F2-12） |
+| 声明台账上限 | 200 包 / 50 区域 | `plugin-data-drift.ts:47-48` | 已存在；**读取期截断有缺陷**（F2-12） |
 
 **F4-04 · 内存闸门结算时机偏晚**
+
 - **当前实现**：`for (const adapter of this.adapters)` 内 `adapter.export()` 返回完整 `section`（`exporter.ts:512`），随后才 `residentBytes += sectionBytesOf(sanitized)` 并 `assertBundlePeakBytes(...)`（`:586-588`）；收集期无增量上限。
 - **预期**：应在读下一个文件**之前**就拦住。
 - **复现**：含 200k 小文件的 `pluginData` 区域，`adapter.export()` 期间 RSS 冲高。
@@ -650,6 +673,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 - **位置**：`exporter.ts:502-589`；`bundle-memory.ts:27,67-101,148-155`。
 
 **F3-09 · Unicode 文件名零归一化**
+
 - **当前实现**：`normalizePath` 只做 `\`→`/` 与去尾斜杠（`paths.ts:9-13`）；`normalizePathCollapsed` 只折叠 `.`/`..`（`:168-182`）；无 `normalize('NFC')`；`unitIdOf` / `contentHash` / `comparableContent` 全以原字节路径为键。
 - **预期**：同一逻辑文件名在 NFC/NFD 下映射到同一单元与同一幂等判定。
 - **复现**：macOS（APFS 保留 NFD）导出 `sessions/…/café.json`，Linux（NFC）恢复。
@@ -722,7 +746,7 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 | 模块 | 现在 | 目标 | 增量 |
 |---|---|---|---|
 | `core/plugin-data-registry.ts` | 声明解析 + 来源表 + 单向重叠消解 + `areaOfPath` | 增加 `AreaResolver.resolve()`、`ownerOfRef()`、三分组 `builtinCoverage`、`identityKey()` | 扩展现有文件 |
-| `adapters/plugin-data-declared.ts` | 形状检查 | 增加已知键差集检测（`F1-09`）、`v` 读取（若采纳） | 扩展 |
+| `core/plugin-data-declared.ts` | 形状检查 | 增加已知键差集检测（`F1-09`）、`v` 读取（若采纳） | 扩展 |
 | `adapters/plugin-data.ts` | 收集 + 位置求解 + 单元 id | 位置求解迁入 resolver；`disposition` 参与收集决策；`unitIdOf` 改用 `DataIdentity` | 收窄职责 |
 | `schema/types.ts` | `FilesSection { version, files[] }` | 增 `Manifest.areas?` / `Manifest.collectionFailures?` / `SnapshotEntry.mode?`（**均不参与 `metadataHash`**） | additive |
 | `core/plugin-data-drift.ts` | added/removed/moved | 增 `reidentified` / `rekeyed` / `reclassified` / `unclaimed`；上限移到写入期并按 `at` 淘汰 | 扩展 |
@@ -757,7 +781,7 @@ type BundleAreasEntry = {
 
 ### 4.4 核心数据流（目标态）
 
-```
+```text
 package.json (dsh.dataDirs)
   → parseDeclaredAreas        （形状 + 字段读法统一 + 未知键差集）
   → AreaResolver.resolve      （env > resolve > path；disposition 参与决策）
@@ -826,6 +850,7 @@ package.json (dsh.dataDirs)
 ### 5.2 逐条建议（六字段）
 
 **C-01 · 父子扣除**
+
 | 项 | 内容 |
 |---|---|
 | 当前契约 | `:361`（§5.1 第 7 步）、`:373-377`（§5.3）、`:381`（§5.4）、`:411`（§5.8）、`:439`（术语表）五处承诺「子区域从父区域里划走」 |
@@ -836,6 +861,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | (a) 否；(b) 是 |
 
 **C-02 · `@$/` 根**
+
 | 项 | 内容 |
 |---|---|
 | 当前契约 | §5.2「DSH 家目录：写 `@$/xxx`」；§4 表格行（`:329`）「只有 `@$/` 表示 DSH 自己的家目录」 |
@@ -846,6 +872,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | 只有已按文档写过 `@$/` 的作者需要删（本来没生效） |
 
 **C-03 · 目录不存在报不报**
+
 | 项 | 内容 |
 |---|---|
 | 当前契约 | §2.6「在报告里提示目录不存在」（`:193`）vs §5.9「目录不存在本身不是错误：静默跳过，只有 `required: true` 才报」（`:420`） |
@@ -856,6 +883,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | 否 |
 
 **C-04 · `resolve` 的「三态」**
+
 | 项 | 内容 |
 |---|---|
 | 当前契约 | §5.6「三态：成功 / 值不成立（退回 `path` 并提示）/ 读不到（退回 `path` 并提示）」 |
@@ -866,6 +894,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | 否（首次会看到告警变多） |
 
 **C-05 · 包内 `manifest.areas[]`**
+
 | 项 | 内容 |
 |---|---|
 | 当前契约 | manifest 只有 `sections: Record<SectionId, boolean>`（`schema/types.ts:152`）；`bundle-format-v1.md:600` 只规定分区前缀 |
@@ -876,6 +905,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | 否 |
 
 **C-06 · `manifest.collectionFailures[]`**
+
 | 项 | 内容 |
 |---|---|
 | 当前契约 | 未提；`manifest.sections` 只有布尔 |
@@ -886,6 +916,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | 否 |
 
 **C-07 · `SnapshotEntry.mode` / `mtimeMs`**
+
 | 项 | 内容 |
 |---|---|
 | 当前契约 | 快照段只记 `before.contentHash` 与 `blobs/*` 字节 |
@@ -896,6 +927,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | 否 |
 
 **C-08 · 声明元素级 `v`（PROPOSED）**
+
 | 项 | 内容 |
 |---|---|
 | 当前契约 | 无版本概念（§5.10「`dataDirs` 是一个数组，数组本身不嵌套」） |
@@ -906,6 +938,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | 否 |
 
 **C-09 · `id` 必填（两阶段）**
+
 | 项 | 内容 |
 |---|---|
 | 当前契约 | `id` 可选；只有 `allowOutsideHome: true` 强制（§2.12、`:148`） |
@@ -916,6 +949,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | 是（阶段二） |
 
 **C-10 · `parent` 必须指向有稳定身份的区域**
+
 | 项 | 内容 |
 |---|---|
 | 当前契约 | `parent` 的值是父区域的 `id`；父无 `id` 时子写 `parent` 会 `unknown-parent` |
@@ -926,6 +960,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | 是（补父 `id`） |
 
 **C-11 · 未知 `v` 整条丢弃**
+
 | 项 | 内容 |
 |---|---|
 | 当前契约 | 无 |
@@ -936,6 +971,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | 否 |
 
 **C-12 · `disposition` 参与收集决策**
+
 | 项 | 内容 |
 |---|---|
 | 当前契约 | §2.6「设了就以它为准，不会回落」；§5.1 第 6 步「主目录外 ⇒ 必须 `allowOutsideHome` + `id`，否则跳过并提示」 |
@@ -946,6 +982,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | 否 |
 
 **C-13 · 外部路径「不可用」措辞**
+
 | 项 | 内容 |
 |---|---|
 | 当前契约 | §2.12 首次确认；§5.7 `//` 前缀与「本机无授权 ⇒ 跳过」；§5.10 包内记 `//` |
@@ -956,6 +993,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | 否 |
 
 **C-14 · 默认选择口径**
+
 | 项 | 内容 |
 |---|---|
 | 当前契约 | §1 例 A「用户备份时这些文件会被打包」 |
@@ -966,6 +1004,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | 否 |
 
 **C-15 · `env` / `resolve` / `path` 的优先级与「同值」语义**
+
 | 项 | 内容 |
 |---|---|
 | 当前承诺 | §2.6「`env` 的优先级最高——设了且非空就按它走，`resolve` 与 `path` 都不再参与」；§2.7 顺序「`env` > `resolve` > `path`」 |
@@ -976,6 +1015,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | 否 |
 
 **C-16 · `include` / `exclude` 的语义边界**
+
 | 项 | 内容 |
 |---|---|
 | 当前承诺 | §5.5 `exclude` 语法（`*` 单层、`**` 跨层、无 `?`/`[...]`/`{a,b}`/`!`）、「排除是硬的：`include` 不能把它加回来」 |
@@ -986,6 +1026,7 @@ package.json (dsh.dataDirs)
 | 是否需作者介入 | 否 |
 
 **C-17 · 错误码与诊断格式**
+
 | 项 | 内容 |
 |---|---|
 | 当前承诺 | 只有 §4「失败会怎样」的散文表格；10 个 `drop reason` 是内部枚举，**不出现在报告里**（`plugin-data.ts:128-139` 只把它映射成 i18n 键） |
@@ -1099,9 +1140,9 @@ package.json (dsh.dataDirs)
 | 具体任务 | `planRestore` 缺省从 `path.dirname(snapshotDir)` 推导 `snapshotsRoot` 并强制 `validateSnapshotForRestore`；`LEGACY_REQUIRES_CONFIRMATION` 保留为显式放行 |
 | 涉及文件 | `src/core/restore.ts` |
 | 依赖关系 | 无 |
-| 预期产出 | 缺省推导 + 校验 + 一条 `restore-failure-state` 用例 |
+| 预期产出 | 缺省推导 + 校验 + 一条「缺省即校验」用例（**实际落在 `src/core/restore-integrity-gate.test.ts:71` 的 `IG-01`，不在 `restore-failure-state.test.ts`**） |
 | 测试要求 | ① 坏 blob 缺省参数下拒绝且零写入；② 显式确认分支仍可通过；③ 非标准目录结构的快照给出明确错误码 |
-| 验收标准 | `node --test src/core/restore-failure-state.test.ts src/core/restore-manage.test.ts` 全绿且新增用例覆盖「缺省即校验」 |
+| 验收标准 | `node --test src/core/restore-failure-state.test.ts src/core/restore-manage.test.ts src/core/restore-integrity-gate.test.ts` 全绿，且 `restore-integrity-gate.test.ts` 的 `IG-01`（`:89` 断言「不传 `snapshotsRoot` 仍必须拒 `CORRUPT`」）覆盖「缺省即校验」。**2026-12-08 订正**：原命令缺第三个文件，只跑前两个会绿但跑不到该语义，是假绿 |
 | 回滚方案 | 恢复为可选参数（今天行为），同时关掉文档里的「必校验」表述 |
 | 风险 | 手改过 `snapshot.json` 的老快照从「能恢复」变「拒绝」 |
 
@@ -1147,7 +1188,7 @@ package.json (dsh.dataDirs)
 | P1-6 | 执行期复查目标 | 执行循环内 `lstat` | `restore.ts` | 无 | 逐动作检查 | 计划后换 junction ⇒ attention | 用例全绿 | 关闭复查 | 少数链接布局被拦 |
 | P1-7 | 导出/恢复互斥 | 锁种类加 `restore` | `export-import-lock.ts`、`restore.ts` | 无 | 枚举扩展 | 恢复期导出必须 busy | 用例全绿 | 回退枚举 | 客户端文案缺键 |
 | P1-8 | 恢复元数据 | `mode`/`mtimeMs`（不进 hash） | `backup.ts`、`restore.ts` | P0-3 | 元数据写入 | 0600 保持；旧快照不 CORRUPT | 两例全绿 | 关闭元数据写入 | hash 口径错会让旧快照全坏 |
-| P1-9 | 漂移四分类 + 卸载可见 | `reidentified`/`rekeyed`/`reclassified`/`unclaimed` | `drift.ts` | P1-1 | 分类 + 报告 | 卸载后备份出「数据仍在」 | 用例全绿 | 保留三分类 | 告警变多 |
+| P1-9 | 漂移四分类 + 卸载可见 | `reidentified`/`rekeyed`/`reclassified`/`unclaimed` | `plugin-data-drift.ts` | P1-1 | 分类 + 报告 | 卸载后备份出「数据仍在」 | 用例全绿 | 保留三分类 | 告警变多 |
 | P1-10 | 声明读法统一 | 统一策略 + 未知键差集 | `registry.ts`、`plugin-data.ts` | 无 | 一致性 + 差集 | 错值/错键各一例 | 用例全绿 | 保留静默兜底 | 老声明出现新告警 |
 | P1-11 | `resolve` 七因告警 | 返回原因联合 + 7 键 | `plugin-data.ts` | 无 | 联合类型 + 文案 | 7 因各一例 | 用例全绿 | 回退为 `null` | 告警噪音 |
 | P1-12 | UI 三条可动作提示 | 丢弃原因/环境变量覆盖/未授权 | `ui/i18n.ts`、`client/**` | P0-5 | 文案 + 渲染点 | 三类文案各一例 | 不出现裸枚举 | 保留英文回退 | 键指纹冻结需授权 |
@@ -1164,7 +1205,7 @@ package.json (dsh.dataDirs)
 | P2-6 | Unicode 归一（`F3-09`） | `paths.ts`、`file-collection.ts` | `nfc` 仅用于身份与幂等 | NFC/NFD 同判 | 写进载荷会让 hash 全变 |
 | P2-7 | 超时与中断（`F4-11`/`F4-12`） | `restore.ts`、`exporter.ts`、`backup-plan.ts` | `ioTimeoutMs` + `signal` | 挂起可中断、可续扫 | 默认关 |
 | P2-8 | 内存闸门前移（`F4-04`） | `exporter.ts` | `onBytes` 钩子 | 收集途中可抛 | adapter 接口变更 |
-| P2-9 | 台账读写纠正（`F2-12`） | `drift.ts` | 读不截断 + 按 `at` 淘汰 | 60 区域用例不再假报新增 | 状态文件变大 |
+| P2-9 | 台账读写纠正（`F2-12`） | `plugin-data-drift.ts` | 读不截断 + 按 `at` 淘汰 | 60 区域用例不再假报新增 | 状态文件变大 |
 | P2-10 | 大小写/UNC 口径统一（`F3-10`/`F3-15`） | `paths.ts` | 形状推断 + 分支顺序 | 跨平台同判 | 判定变化需回归 |
 | P2-11 | 面积上限与规模探针（`F4-16`，PROPOSED） | 脚本 + `backup-plan.ts` | P99 实测后定值 | 有数据支撑的常量 | 无数据不许拍数字 |
 
@@ -1179,7 +1220,7 @@ package.json (dsh.dataDirs)
 | 测试输入 | 声明夹具（12 字段 × 合法/非法值）；`ownerOfRef` 的 ref 与区域集合 |
 | 预期行为 | 解析结果与 owner 唯一性符合 §4.5 的 INV-V3-1/2/3 |
 | 失败条件 | 任一 ref 得到 0 或 ≥2 个 owner；非法值被静默采用 |
-| 相关测试文件 | `src/core/plugin-data-registry.test.ts`、新增 `plugin-data-declared.test.ts`（PROPOSED） |
+| 相关测试文件 | `src/core/plugin-data-registry.test.ts`、新增 `plugin-data-declared.test.ts`（PROPOSED） <!-- doc-path-ignore --> |
 | 自动化程度 | 全自动 |
 | 平台需求 | 任意 |
 
@@ -1212,7 +1253,7 @@ package.json (dsh.dataDirs)
 | 测试输入 | ① 同一声明在 win32/darwin/linux 下的 `identityKey`；② Windows 归档导入 Linux（`a:b`、`con.txt`）；③ macOS NFD vs Linux NFC |
 | 预期行为 | 同一逻辑路径在三平台得到同一身份与同一越界结论 |
 | 失败条件 | 两平台判定相反；`contentHash` 因归一形式不同而恒判有改动 |
-| 相关测试文件 | `src/utils/paths.test.ts`、`tests/conformance/paths-tightening.test.ts`、新增 `identity-key.test.ts`（PROPOSED） |
+| 相关测试文件 | `src/utils/paths.test.ts`、`tests/conformance/paths-tightening.test.ts`、新增 `identity-key.test.ts`（PROPOSED） <!-- doc-path-ignore --> |
 | 自动化程度 | 半自动（需三平台 CI 矩阵） |
 | 平台需求 | **需要真实 Windows / macOS / Linux**；本轮只有 Windows 取证 |
 
@@ -1223,7 +1264,7 @@ package.json (dsh.dataDirs)
 | 测试输入 | ① 无 `areas` 的老包；② 无 `id` 的老声明；③ `v` 缺失与 `v` 超前；④ 0.13 时代快照（无 `mode`） |
 | 预期行为 | 老包照常导入并标 `UNVERIFIED`；老声明获派生身份；`v` 超前整条丢弃 |
 | 失败条件 | 老包被拒；旧快照因新字段进 `metadataHash` 而 `CORRUPT` |
-| 相关测试文件 | `tests/conformance/roundtrip.test.ts`（1101 行）、`tests/schema-compat.test.ts`、`src/core/snapshot-trust.test.ts` |
+| 相关测试文件 | `tests/conformance/roundtrip.test.ts`（1101 行）、`tests/schema-compat.test.ts`、`tests/core/snapshot-trust.test.ts` |
 | 自动化程度 | 全自动 |
 | 平台需求 | 任意 |
 
@@ -1256,7 +1297,7 @@ package.json (dsh.dataDirs)
 | 测试输入 | ① 恢复中发起导出；② 两笔恢复同时规划；③ 扫描期间另一进程持续追加 `sessions/*.jsonl`；④ 枚举后读取前替换目标 |
 | 预期行为 | ① 导出 `busy`；② journal `active≤1` 拦住；③ 被改文件进 `staleEntries` 并告警；④ `attention` 跳过 |
 | 失败条件 | 导出出半写包；两笔恢复交错写；被改文件静默进包 |
-| 相关测试文件 | `src/core/export-import-lock.test.ts`（6 例）、`src/core/transaction-coordinator.test.ts`（8 例）、新增 `exporter-stale-entries.test.ts`（PROPOSED） |
+| 相关测试文件 | `src/core/export-import-lock.test.ts`（6 例）、`src/core/transaction-coordinator.test.ts`（8 例）、新增 `exporter-stale-entries.test.ts`（PROPOSED） <!-- doc-path-ignore --> |
 | 自动化程度 | 半自动（竞态需可注入的 fs 门面） |
 | 平台需求 | 任意 |
 
