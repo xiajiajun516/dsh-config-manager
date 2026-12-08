@@ -56,7 +56,12 @@ for (const [k, v] of Object.entries(BASE)) console.log(`  ${k.padEnd(30)} ${v}`)
 
 // ── 2 · Mockup 越界值（规则级去重）──────────────────────────────
 const FONT = new Set([11, 12, 12.5, 13])
-const SPACE = new Set([2, 4, 6, 8, 10, 12, 14, 16, 24])
+/**
+ * 间距白名单 = `css-scale-guard.test.ts:29` 的 ALLOWED_SPACING，**11 个值**：
+ * 0（无间距）/ 1（发丝线）单列 + 九档 2/4/6/8/10/12/14/16/24。
+ * 不是 9 档 —— 早先把 1px 算成越界是错的（`design-system-skeleton.md` §0 已订正）。
+ */
+const SPACE = new Set([0, 1, 2, 4, 6, 8, 10, 12, 14, 16, 24])
 const RADIUS = new Set(['4px', '8px', '12px', '16px', '20px', '999px', '0', '50%'])
 const RADIUS_TOKEN = /var\(--(?:dsh|ev|sy|cm|hm|lb|tp)-r/
 
@@ -135,7 +140,7 @@ const show = (label, m, unit = 'px') => {
 }
 
 show('越界字号（真实只有 11 / 12 / 12.5 / 13 四档）', fontBad)
-show('越界间距（九档 2/4/6/8/10/12/14/16/24）', spaceBad)
+show('越界间距（ALLOWED_SPACING 11 个值：0/1 + 九档 2/4/6/8/10/12/14/16/24）', spaceBad)
 show('越界圆角（4/8/12/16/20/999/0/50%）', radiusBad)
 console.log(`\n硬编码颜色：hex ${hexRules} 条 / rgb·hsl ${rgbRules} 条`)
 console.log(`\n>>> snap 硬项合计 ${sum(fontBad) + sum(spaceBad) + sum(radiusBad)} 条 + 颜色 ${hexRules + rgbRules} 条`)
