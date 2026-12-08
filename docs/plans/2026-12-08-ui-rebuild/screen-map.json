@@ -13,7 +13,7 @@
    "realClientFiles": 180
   },
   "schema": "dcm-ui-rebuild/screen-map@1",
-  "validatedAt": "2026-12-08T21:36:24.381Z",
+  "validatedAt": "2026-12-08T21:44:45.913Z",
   "stats": {
    "rows": 45,
    "bySpace": {
@@ -105,7 +105,7 @@
     }
    ],
    "status": "已实现",
-   "evidence": "pages.md D-01 指向 BackupScheduleCard.tsx（HomePanel.tsx:576 Modal）；分区勾选那一块是 BackupSectionsPicker.tsx:82；两卡样式落在 §6 Overlays 2779-2964 与 §3 Primitives。",
+   "evidence": "HomePanel.tsx:662 渲染 `<BackupScheduleCard>`、Modal 壳在 :650（**pages.md 原写 `:576`，现已漂移到活动卡的列头文案**，见附录 C）；分区勾选那一块是 BackupSectionsPicker.tsx:82；两卡样式落在 §6 Overlays 2779-2964 与 §3 Primitives。",
    "css": {
     "component": "schedule",
     "lineRange": [
@@ -179,7 +179,7 @@
     }
    ],
    "status": "已实现",
-   "evidence": "pages.md D-32：ContentPicker.tsx（ExportView.tsx:471 打开）；ContentPicker.tsx:136。",
+   "evidence": "ExportView.tsx:548 渲染 `<ContentPicker>`、开关在 :530 `open={pickerOpen}`（**原写 `:471` 已漂移到 includeSecrets 的 label**，见附录 C）；ContentPicker.tsx:136。",
    "css": {
     "component": "picker",
     "lineRange": [
@@ -430,7 +430,7 @@
     }
    ],
    "status": "已实现",
-   "evidence": "ConsultCard.tsx:23；入口 LibraryActions.tsx:118（pages.md 记 LibraryActions.tsx:396 起 Modal）；样式 8516（「D-03 迁移前咨询」）。",
+   "evidence": "ConsultCard.tsx:23；入口 LibraryActions.tsx:118，`:422` 渲染 `<ConsultCard>`（**pages.md 原写 `:396` 已是空行**，见附录 C）；样式 8516（「D-03 迁移前咨询」）。",
    "css": {
     "component": "consult",
     "lineRange": [
@@ -467,7 +467,7 @@
     }
    ],
    "status": "已实现",
-   "evidence": "BackupInspectView.tsx:23（94 行）；入口 LibraryActions.tsx:542；样式 8617（「D-05 备份内容查看」）。",
+   "evidence": "BackupInspectView.tsx:23（94 行）；入口 `:582` 渲染 `<BackupInspectView>`（**原写 `:542` 已漂移到远端删除的注释**）；样式 8617（「D-05 备份内容查看」）。",
    "css": {
     "component": "backup-inspect",
     "lineRange": [
@@ -775,7 +775,7 @@
     }
    ],
    "status": "已实现",
-   "evidence": "WorkDirCard.tsx:35（147 行）；嵌入通道卡而非独立菜单项（页内区块，surface 记 page）；重新克隆确认是 pages.md D-15（WorkDirCard.tsx:137）。",
+   "evidence": "WorkDirCard.tsx:35（147 行）；嵌入通道卡而非独立菜单项（页内区块，surface 记 page）；重新克隆确认在 `:135` `<ConfirmDialog>`、开关 `:45` `recloneOpen`（**原写 `:137` 落在 `danger` 属性行**）。",
    "css": {
     "component": "workdir",
     "lineRange": [
@@ -921,7 +921,7 @@
     }
    ],
    "status": "缺失",
-   "evidence": "实测 sync-api.ts 中 `v2/diff` 命中 0、routes.ts 命中 0 —— 客户端与路由表都没有这条能力；sync-page/README 亦标「**新控件**，现无对应，应接 POST /sync/v2/diff（客户端尚无方法，见台账 §3.A）」。targets 只列了将要扩展的文件，不代表已实现。",
+   "evidence": "**宿主端已实现**：`src/routes/sync-v2.ts:495` 就是 `POST /api/dsh-config-manager/sync/v2/diff`，走 `port.previewDiff(groupId)` → `projectDiff`（接线矩阵见同文件 `:10` 与 `:736`）。缺口纯在客户端——`sync-api.ts` 与 `common/routes.ts` 对 `v2/diff` 均命中 0。⇒ **不需要开票，只需补客户端方法 + 这一屏的 UI**。targets 只列了将要扩展的文件，不代表已实现。",
    "css": {
     "component": null,
     "lineRange": null,
@@ -958,7 +958,7 @@
     }
    ],
    "status": "部分",
-   "evidence": "落点已从 Modal 搬到任务面板：`merge-view.ts:5/14` 注释明写「原先与之并存的 MergeModal + MergePreviewView」已删，改用 SyncMergeTask（TaskKind='sync-merge'，SyncMergeTask.tsx:46 渲染 SyncConfirmView）。**pages.md D-13 指向的 `sync/MergeModal.tsx` + `MergePreviewView.tsx` 两个文件已不存在** —— 那份清单（2026-11-10）已过期。冲突详情是合并任务页的一态，不是独立弹窗。",
+   "evidence": "落点已从 Modal 搬到任务面板：`merge-view.ts:5/14` 注释明写「原先与之并存的 MergeModal + MergePreviewView」已删，改用 SyncMergeTask（TaskKind='sync-merge'，SyncMergeTask.tsx:46 渲染 SyncConfirmView）。**pages.md D-13 指向的 `sync/MergeModal.tsx` + `MergePreviewView.tsx` 两个文件已不存在** —— 那份清单（2026-11-10）已过期。冲突详情是合并任务页的一态，不是独立弹窗。另：`v2/conflict` 端点在 `sync-v2.ts:554` **已实现、客户端零引用**（见附录 D）。",
    "css": {
     "component": "merge-task",
     "lineRange": [
@@ -990,7 +990,7 @@
     }
    ],
    "status": "多屏合一",
-   "evidence": "没有独立的「回到某一版」页面：它是 sync-main 的 snapshot 下拉态（sync-page/README 状态表 `snapshot`：「该下拉**向上展开**（同一张卡，不跳页）」），选中即 POST /sync/sync 带 snapshotId，实现在 SyncPanel.tsx 的 1284-1327 动作行。→ 与 SY-01 同一落点。",
+   "evidence": "没有独立的「回到某一版」页面：它是 sync-main 的 snapshot 下拉态（sync-page/README 状态表 `snapshot`：「该下拉**向上展开**（同一张卡，不跳页）」），选中即 POST /sync/sync 带 snapshotId，实现在 SyncPanel.tsx 的 1284-1327 动作行。→ 与 SY-01 同一落点。另：`v2/undo` 端点在 `sync-v2.ts:573` **已实现、客户端零引用**（见附录 D），ready-made 的「回退」语义不要另造。",
    "css": {
     "component": "sync-panel",
     "lineRange": [
@@ -1114,7 +1114,7 @@
     }
    ],
    "status": "已实现",
-   "evidence": "pages.md D-31：RunsCenter.tsx:307 取消确认；本屏是 RunsCenter 上的一个 Modal（surface=modal），落点与 TP-01 同一组件。",
+   "evidence": "取消确认 Modal 在 `:378` `<Modal title={t('runs.cancelTitle')}>`（**原写 `:307` 已漂移到等待态文案**，见附录 C）；本屏是 RunsCenter 上的一个 Modal（surface=modal），落点与 TP-01 同一组件。",
    "css": {
     "component": "runs-center",
     "lineRange": [
@@ -1266,7 +1266,7 @@
     }
    ],
    "status": "已实现",
-   "evidence": "ReleaseNotesDialog.tsx:81 + ReleaseBody.tsx:114；Markdown 结构化块样式 6369（「更新日志（ReleaseBody 结构化 Markdown 块 / ReleaseNotesDialog 卡片流）」）；解析在 release-notes-view.ts 364 行。",
+   "evidence": "ReleaseNotesDialog.tsx:81 + ReleaseBody.tsx:**103**（原写 `:114` 是文件末行 `}`）；Markdown 结构化块样式 6369（「更新日志（ReleaseBody 结构化 Markdown 块 / ReleaseNotesDialog 卡片流）」）；解析在 release-notes-view.ts 364 行。",
    "css": {
     "component": "release-notes",
     "lineRange": [
@@ -1387,7 +1387,7 @@
     }
    ],
    "status": "已实现",
-   "evidence": "同一组件内的详情态：EnvironmentPanel.tsx 的 `detail / detailLoading / detailError` 三态 + pages.md D-16「档案详情（package.json / patch 原文）EnvironmentPanel.tsx:742」；复制/改名/删除三个行内动作在 P07 行（env README §四）。",
+   "evidence": "同一组件内的详情态：EnvironmentPanel.tsx 的 `detail / detailLoading / detailError` 三态 + 详情抽屉是 `:786` `<Modal open={state.selectedName !== null} wide>`（**原写 `:742` 已漂移到图标按钮可辨识性的注释**，见附录 C）；复制/改名/删除三个行内动作在 P07 行（env README §四）。",
    "css": {
     "component": "env-panel",
     "lineRange": [
@@ -1507,7 +1507,7 @@
     }
    ],
    "status": "已实现",
-   "evidence": "RecoveryPanel.tsx:226 内四个确认弹窗开关（confirmOpen / dismissOpen / retryOpen / lockConfirmOpen）+ recovery/incident-api.ts；pages.md D-20/D-21 分别指向 RecoveryPanel.tsx:851 与 866/879/894/906/917。",
+   "evidence": "RecoveryPanel.tsx:226 内四个确认弹窗开关（confirmOpen / dismissOpen / retryOpen / lockConfirmOpen）+ recovery/incident-api.ts；四个确认弹窗在 `:932 / :947 / :960 / :975`（`<ConfirmDialog>`），恢复执行开关 `:234` `confirmOpen`（**原写 `:851` 已漂移到救援态徽章**，见附录 C）。",
    "css": {
     "component": "recovery",
     "lineRange": [
@@ -1583,7 +1583,7 @@
     }
    ],
    "status": "已实现",
-   "evidence": "pages.md D-26：DiskUsageCard.tsx:280 清理确认；清理候选只含可重建区 + 显式勾选的过期导出（AGENTS.md 硬规则，snapshots/sync 永不进候选）。",
+   "evidence": "清理确认在 `:293` `<ConfirmDialog>`（**原写 `:280` 落在清理按钮的 `variant` 行**，见附录 C）；清理候选只含可重建区 + 显式勾选的过期导出（AGENTS.md 硬规则，snapshots/sync 永不进候选）。",
    "css": {
     "component": "disk",
     "lineRange": [
@@ -1696,7 +1696,7 @@
     }
    ],
    "status": "已实现",
-   "evidence": "SessionHealthDialog.tsx:79（665 行）+ SessionHealthCard.tsx:134；专节 §16 会话体检弹窗（7658-7972，315 行，内含概览/区块头/行卡/计划结果四段）。",
+   "evidence": "SessionHealthDialog.tsx:79（665 行）+ SessionHealthCard.tsx:**41**（原写 `:134` 是文件末行 `}`）；专节 §16 会话体检弹窗（7658-7972，315 行，内含概览/区块头/行卡/计划结果四段）。",
    "css": {
     "component": "health-dialog",
     "lineRange": [
@@ -1774,7 +1774,7 @@
     }
    ],
    "status": "已实现",
-   "evidence": "pages.md D-24「回滚点·预览弹窗 RollbackCard.tsx:692」；文件变更列表 RollbackFileChanges.tsx 220 行（样式 7158-7340 的简洁版列表）。",
+   "evidence": "预览弹窗在 `:563` `<Modal title={t('rollback.dialog.title')} wide>`（**原写 `:692` 落在回滚点行 `<div className={css.rollbackPoint}>`**，见附录 C）；文件变更列表 RollbackFileChanges.tsx 220 行（样式 7158-7340 的简洁版列表）。",
    "css": {
     "component": "rollback",
     "lineRange": [
@@ -1895,6 +1895,192 @@
    "lines": 3712,
    "what": "20 个原语（Button/IconButton/FoldToggle/StatusDot/Badge/Chip/Banner/Card/Spinner/Field/SectionTitle/Empty/Checkbox/Switch/Segmented/Stepper …）+ 下拉/菜单/弹窗/动效/骨架/通知/错误条/报告/进度/差异表。",
    "whyKeep": "pages.md §5：「原语级浮层，不单独出稿，由所属页面稿承载其样式」。它们是被 44 屏共同组合的积木，不是缺屏。**组件层属于『收口』而非新建**（DESIGN.md 记 20 个原语 + §3 Primitives 1392 行）。"
+  }
+ ],
+ "knownVisualRisks": [
+  {
+   "area": "配置市场（7 屏）",
+   "screens": [
+    "T-04",
+    "T-05",
+    "D-34",
+    "D-35",
+    "D-36",
+    "D-37",
+    "D-38"
+   ],
+   "stitchOnly": true,
+   "text": "这 7 屏**只有 Stitch 稿**（`.stitch-refactor/out/`），设计台 `.tmp/design/` 里没有对应屏。做市场的人视觉依据与其余五人**不同档**。",
+   "decision": "2026-12-08 重构总队长裁决：**不补设计台稿**（Stitch 与原 45 屏同源同生成器，视觉语言一致；补 7 屏 ≈ 一天以上，会堵住市场这条线）。等四个页做完再回头补。",
+   "howToProceed": "视觉取 `T-04.html` / `T-05.html` / `D-34..D-38.html`；结构与文案仍按真实组件（`MarketPanel.tsx:189` / `MyConfigsView.tsx:111` / `MarketImportReview.tsx:94` / `MyConfigsWizard.tsx:50` / `MyConfigsInstall.tsx:39` / `MyConfigsList.tsx:48`）。**不要因为「设计台里找不到」就跳过这 7 屏。**"
+  }
+ ],
+ "staleCitations": [
+  {
+   "id": "HP-02",
+   "was": "HomePanel.tsx:576（D-01 定时备份 Modal）",
+   "nowAt": "L576 = `overview.activity.colDetail`（活动卡列头文案）",
+   "real": "L662 渲染 `<BackupScheduleCard>`；Modal 壳 L650",
+   "drift": "86 行"
+  },
+  {
+   "id": "HP-04",
+   "was": "ExportView.tsx:471（D-32 ContentPicker 打开处）",
+   "nowAt": "L471 = includeSecrets 的 label",
+   "real": "L548 `<ContentPicker>`；开关 L530 `open={pickerOpen}`",
+   "drift": "77 行"
+  },
+  {
+   "id": "LB-03",
+   "was": "LibraryActions.tsx:396（D-03 咨询 Modal）",
+   "nowAt": "L396 = `}`（空行）",
+   "real": "L422 `<ConsultCard report={consult.report} />`",
+   "drift": "26 行"
+  },
+  {
+   "id": "LB-04",
+   "was": "LibraryActions.tsx:542（D-05 BackupInspectView）",
+   "nowAt": "L542 = 注释文字（远端删除说明）",
+   "real": "L582 `<BackupInspectView result={inspect.result} />`",
+   "drift": "40 行"
+  },
+  {
+   "id": "SY-06",
+   "was": "WorkDirCard.tsx:137（D-15 重新克隆确认）",
+   "nowAt": "L137 = `danger`（按钮属性行）",
+   "real": "L135 `<ConfirmDialog>`；开关 L45 `recloneOpen`",
+   "drift": "2 行，同一块内"
+  },
+  {
+   "id": "TP-02",
+   "was": "RunsCenter.tsx:307（D-31 取消确认）",
+   "nowAt": "L307 = `runs.cancelWaitingJustNow`（等待态文案）",
+   "real": "L378 `<Modal title={t('runs.cancelTitle')}>`",
+   "drift": "71 行"
+  },
+  {
+   "id": "TP-06",
+   "was": "ReleaseBody.tsx:114",
+   "nowAt": "L114 = `}`（文件末行）",
+   "real": "L103 `export function ReleaseBody`",
+   "drift": "11 行，越到尾"
+  },
+  {
+   "id": "EV-02",
+   "was": "EnvironmentPanel.tsx:742（D-16 档案详情）",
+   "nowAt": "L742 = 注释（图标按钮悬停可辨识性）",
+   "real": "L786 `<Modal open={state.selectedName !== null} wide>`",
+   "drift": "44 行"
+  },
+  {
+   "id": "EV-05",
+   "was": "RecoveryPanel.tsx:851（D-20 恢复执行确认）",
+   "nowAt": "L851 = `recovery.rescue.activeBadge`（救援态徽章）",
+   "real": "L932/947/960/975 四个 `<ConfirmDialog>`；开关 L234 `confirmOpen`",
+   "drift": "81 行"
+  },
+  {
+   "id": "EV-07",
+   "was": "DiskUsageCard.tsx:280（D-26 磁盘清理确认）",
+   "nowAt": "L280 = `variant={includeExpired ? 'danger' : 'primary'}`（清理按钮）",
+   "real": "L293 `<ConfirmDialog>`",
+   "drift": "13 行，同一块内"
+  },
+  {
+   "id": "EV-10",
+   "was": "SessionHealthCard.tsx:134",
+   "nowAt": "L134 = `}`（文件末行）",
+   "real": "L41 `export function SessionHealthCard`",
+   "drift": "93 行，越到尾"
+  },
+  {
+   "id": "EV-12",
+   "was": "RollbackCard.tsx:692（D-24 回退预览弹窗）",
+   "nowAt": "L692 = `<div className={css.rollbackPoint}>`（回滚点行）",
+   "real": "L563 `<Modal title={t('rollback.dialog.title')} wide>`",
+   "drift": "129 行，指到了另一个元素"
+  },
+  {
+   "id": "T-05 / D-34 / D-35 / D-36 / D-38（市场 7 屏，供做市场的人）",
+   "was": "MarketPanel.tsx:727 / MarketImportReview.tsx:410 / MyConfigsView.tsx:788 与 :807",
+   "nowAt": "727 = `</Button>`（下载按钮闭合，同元素 ±2 行）；410 = `<ConfirmDialog open={rollbackOpen} danger>`（**准确**）；788 = 注释行（上传卡 L786-790 内，同块）；807 = 免责确认里的 `<Checkbox dontAsk>`",
+   "real": "D-34 应写 L725（下载按钮）；D-35 保持 L410；D-36 应写 L786（上传卡）；**D-38 应改到 L809 之后的删除确认 `<ConfirmDialog>`**——原值 L807 落在**免责弹窗**里，是四个里唯一真错位的",
+   "drift": "D-38 错弹窗；其余 3 处同元素 ±4 行"
+  }
+ ],
+ "readmeCorrections": [
+  {
+   "file": ".tmp/design/sync-page/README.md",
+   "writable": false,
+   "why": "该文件在 `.tmp/` 下，被 `.gitignore:51` 忽略、且 `git ls-files` 查无此文件（不在 HEAD）——改了不进版本库，也到不了同步页重构的人手上。**只报不改**，订正落进本文件的附录 D。",
+   "items": [
+    {
+     "line": "控件 → 真实控件 → 路由：『「取消」（syncing）｜**新控件**，现无「取消同步」入口｜需新增端点或复用 `/sync/cancel`』",
+     "truth": "端点与客户端方法**都已存在**：`src/client/sync/sync-api.ts:1251` `async cancel(syncSessionId)`；宿主 `POST .../sync/github/cancel`（登录流）与同步会话 cancel 分开。**缺的只是 UI 入口**，不是端点。",
+     "impact": "照 README 会去开一张「新增端点」的错票。"
+    },
+    {
+     "line": "控件 → 真实控件 → 路由：『设备一行｜无对应（现只有快照下拉里带 `deviceLabel`）｜GET /sync/v2/devices』",
+     "truth": "`src/client/sync/v2/SyncV2Devices.tsx`（76 行）**已存在**并被 `SyncV2Section.tsx:76` 渲染；`common/routes.ts` 有 `sync/v2/devices` 常量。实测 `sync-api.ts` 里 `v2/devices` 命中 0（走的是 routes 常量），所以不是「无对应」，是「已有视图、取数路径待核」。",
+     "impact": "照 README 会重复造一个设备视图。"
+    }
+   ]
+  }
+ ],
+ "v2EndpointCoverage": [
+  {
+   "path": "sync/v2/tasks",
+   "methods": "GET,POST",
+   "clientHits": 5,
+   "note": "已在用"
+  },
+  {
+   "path": "sync/v2/run",
+   "methods": "POST",
+   "clientHits": 3,
+   "note": "已在用"
+  },
+  {
+   "path": "sync/v2/dashboard",
+   "methods": "GET",
+   "clientHits": 1,
+   "note": "仅 routes 常量 + 视图，无 api 方法"
+  },
+  {
+   "path": "sync/v2/devices",
+   "methods": "GET",
+   "clientHits": 1,
+   "note": "仅 routes 常量 + 视图"
+  },
+  {
+   "path": "sync/v2/restore",
+   "methods": "POST",
+   "clientHits": 1,
+   "note": "仅 routes 常量，无 api 方法"
+  },
+  {
+   "path": "sync/v2/snapshot-objects",
+   "methods": "GET",
+   "clientHits": 1,
+   "note": "仅 routes 常量"
+  },
+  {
+   "path": "sync/v2/diff",
+   "methods": "POST",
+   "clientHits": 0,
+   "note": "**宿主 `sync-v2.ts:495` 已实现，客户端零引用** → SY-10 纯 UI 缺口"
+  },
+  {
+   "path": "sync/v2/conflict",
+   "methods": "POST",
+   "clientHits": 0,
+   "note": "**宿主 `sync-v2.ts:554` 已实现，客户端零引用** → SY-11 可走这条"
+  },
+  {
+   "path": "sync/v2/undo",
+   "methods": "POST",
+   "clientHits": 0,
+   "note": "**宿主 `sync-v2.ts:573` 已实现，客户端零引用** → SY-12 已有现成语义"
   }
  ],
  "stitchScreensWithoutDesignFrame": [
