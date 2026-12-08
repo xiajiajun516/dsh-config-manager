@@ -60,6 +60,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
+- **迁移历史页只读最近 1000 条，并在窗口小于总量时明说**：首屏不再为几千条历史等十几秒；导出仍按全量走，不受这个窗口限制。
+  **The migration history page reads at most the most recent 1000 entries and says so when the window is smaller than the total**: the list no longer waits on thousands of records, while export still runs over the full history and ignores the window.
+
 - 产物库空着时的说明改成了它自己的话：以前四类产物都没有时会显示「暂无备份文件」，现在写「暂无产物」并说清这一页汇总的是快照、备份文件、远端快照与市场配置。
   The empty artifact library now speaks for itself: instead of "No backup files yet" it says there are no artifacts yet and spells out that this page gathers snapshots, backup files, remote snapshots and market configs.
 
@@ -92,6 +95,14 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- **迁移历史页的「导出 JSON」不再只提示成功却不生成文件**：现在真的下载带时间戳的 `.json` / `.md`，失败就在页内报错并可重试。
+  **"Export JSON" on the migration history page no longer claims success without producing a file**: it now downloads a timestamped `.json` / `.md`, and a failure is reported in the page with a retry.
+- **迁移历史页导出的内容现在和屏幕上看到的一致**：屏幕上的「最近 N 条」与搜索词都会带进导出，不再导出另一批条目。
+  **What you export from the migration history page now matches what you see**: the "recent N" window and the search term travel with the export instead of exporting a different set of entries.
+- **环境页的「删除当前档案」不再必然失败**：以前即使勾了「仍要删除当前档案」，也会被「实例正在运行」拦死——而那个实例就是你自己，停止按钮又不存在，等于没有出路。删其他正在运行的档案仍会被拒。
+  **Deleting the current profile from the environment page no longer always fails**: ticking "delete the current profile anyway" used to be blocked by "instance is running" — that instance being yourself, with no stop button to press, which left no way out. Deleting other running profiles is still refused.
+- **恢复面板的写盘动作不再能被并发触发**：任一动作进行中，其余写盘按钮一律禁用，被拒绝的第二个动作连任务体都不执行。
+  **Write actions in the recovery panel can no longer run concurrently**: while one is in flight every other write button is disabled, and a rejected second action does not run its task at all.
 - **导出内容选择器不再并发自撞报错，也不再误报「本次导入已拒绝」**：打开「选择要导出的内容」或展开分区读取清单时，只读预览不再与另一个预览或正在进行的导出互相拒绝（仍与导入/恢复写盘严格互斥）；当操作真正因互斥被拒绝时，提示语现在准确说明持锁方与被拒绝方。
   **The export content picker no longer collides with itself or misreports "this import was refused"**: read-only previews when opening the content picker or expanding sections no longer refuse one another or an active export (while remaining strictly mutually exclusive with import and restore writes), and busy messages now accurately name both the active operation and the refused one.
 - **自动同步推送传输失败不再误造恢复事故**：自动同步或代理推送遇到网络抖动、超时、鉴权或本机 git 身份缺失等纯外部失败时，不再生成必须人工结案的恢复事项，也不会在下次启动后把全部配置写入锁成保护模式；同时当存在待处理恢复事项但写入实际未被暂停时，顶部横幅不再误报「配置修改已被保护」。（issue #169）

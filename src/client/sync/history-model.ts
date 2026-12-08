@@ -56,21 +56,6 @@ export function formatDateTimeFull(iso: string): string {
   return d.toLocaleString();
 }
 
-/**
- * 导出附件名（history-A1）：本地时间到秒。
- *
- * 为什么要时间戳：浏览器对同名下载只会追加 " (1)"，用户分不清哪份才是刚导出的那份；
- * 导出是「把审计记录带走」的动作，文件名必须能自证时间。
- *
- * @param ext 'json'（JSON 报告）| 'md'（Markdown 报告）
- */
-export function historyExportFileName(ext: 'json' | 'md', now: Date = new Date()): string {
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`
-    + `-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  return `migration-history-${stamp}.${ext}`;
-}
-
 /* ---------------------------------------------------------------- 自动同步记录投影 */
 
 /**

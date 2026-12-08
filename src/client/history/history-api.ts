@@ -22,7 +22,7 @@
 import type { StoredMigrationHistoryEntry, MigrationKind, MigrationResult } from '../../core/migration-history.ts';
 import type { MigrationHistoryStats } from '../../core/migration-history.ts';
 import { getJson, openStream, postJson, readJson, type RequestOptions } from '../common/http.ts';
-import { historyExportFileName } from '../sync/history-model.ts';
+import { historyExportFileName } from './export-filename.ts';
 import type { UiT } from '../../ui/i18n.ts';
 import { HISTORY_API } from '../common/routes.ts';
 

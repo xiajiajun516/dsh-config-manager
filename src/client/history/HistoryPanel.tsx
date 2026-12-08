@@ -25,7 +25,8 @@ import {
   type HistoryFilter,
 } from '../../ui/history-model.ts'
 // 复用同步历史的时间格式化（本地紧凑时间 + 完整时间悬停）：两个历史视图的时间观感必须一致
-import { formatDateTime, formatDateTimeFull, historyExportFileName } from '../sync/history-model.ts'
+import { formatDateTime, formatDateTimeFull } from '../sync/history-model.ts'
+import { historyExportFileName } from './export-filename.ts'
 import type { StoredMigrationHistoryEntry } from '../../core/migration-history.ts'
 import css from '../config-manager.module.css'
 

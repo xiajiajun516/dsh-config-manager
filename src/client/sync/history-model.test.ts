@@ -14,9 +14,10 @@ import type { SyncHistoryEntry } from './sync-api.ts';
 import { en as syncEn, zh as syncZh } from './sync-locales.ts';
 import {
   autosyncBadgeKind, autosyncStatusLabel, describeSkipReason, directionLabel, formatDateTime,
-  formatDateTimeFull, historyExportFileName, midEllipsis, projectAutosyncEntry, projectSyncHistoryEntries, skipReasonKey,
+  formatDateTimeFull, midEllipsis, projectAutosyncEntry, projectSyncHistoryEntries, skipReasonKey,
   summarizeSyncHistory,
 } from './history-model.ts';
+import { historyExportFileName } from '../history/export-filename.ts';
 import type { AutosyncHistoryEntry } from './sync-api.ts';
 
 /**
