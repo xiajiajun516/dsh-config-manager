@@ -74,8 +74,10 @@ export interface ModalProps {
   describedById?: string
   /** 竖屏定位（默认 `'center'`）：`'top'` 时卡片锚定在视口上方 80px，用于命令面板这类
    *  「从顶部落下的搜索条」—— 居中弹窗放在那里会读成一个尚未填写的表单。
+   *  `'drawer'` 时贴右缘、满高、固定宽（`.dialogDrawer`），用于 `layout/Drawer` 的右滑面板；
+   *  它自带位移入场，与居中弹窗的「零几何位移」刻意不同（见 CSS 注释）。
    *  不传即保持原居中行为（类名逐字不变），既有调用点不受影响。 */
-  placement?: 'top' | 'center'
+  placement?: 'top' | 'center' | 'drawer'
   /** 卡片额外内联样式（如 ReleaseNotes 的自定义宽度/最大高度）；常规布局仍走 CSS 类 */
   cardStyle?: CSSProperties
   children?: ReactNode
@@ -118,11 +120,14 @@ export function Modal({ open, onClose, title, wide, busy, onOpenAutoFocus, place
       {container !== null && (
       <Dialog.Portal container={container}>
         <Dialog.Overlay className={css.dialogMask} />
-        {/* 定位类二选一（2026-11-14 D-30）：`.dialogTop` 与 `.dialogContentCenter` 各自带
-            position / top / left / transform / animation，同时挂会互相覆盖 —— 所以按 placement 装配一个。
-            不传 placement 时装配的仍是居中类，与本次改动前逐字一致。 */}
+        {/* 定位类三选一（2026-11-14 D-30，2026-12-09 加 drawer）：`.dialogTop` /
+            `.dialogContentCenter` / `.dialogDrawer` 各自带 position / top / left / transform /
+            animation，同时挂会互相覆盖 —— 所以按 placement 装配一个。
+            不传 placement 时装配的仍是居中类，与本次改动前逐字一致。
+            drawer 仍挂 `.dialogCard`（要它的表面 / 阴影 / flex 列），靠 `.dialogDrawer`
+            后写在同特异性上覆盖 width / max-height / border-radius。 */}
         <Dialog.Content
-          className={`${placement === 'top' ? css.dialogTop : css.dialogContentCenter} ${css.dialogCard}${wide === true ? ` ${css.dialogWide}` : ''}`}
+          className={`${placement === 'top' ? css.dialogTop : placement === 'drawer' ? css.dialogDrawer : css.dialogContentCenter} ${css.dialogCard}${wide === true ? ` ${css.dialogWide}` : ''}`}
           style={cardStyle}
           aria-label={title}
           // 说明文本（危险确认的后果）必须进无障碍树：Radix 只在存在 Dialog.Description 时

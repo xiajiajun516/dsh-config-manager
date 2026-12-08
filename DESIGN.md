@@ -173,6 +173,24 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
 「次级文本 → 11、内容/名称/值（表内数字、单元名、恢复计划路径…）→ 12」（见 v3 文档 §12.8）。
 **执行者**：`css-scale-guard.test.ts`（font-size 越界即红灯）。
 
+**字重 4 档**（`font-weight` 唯一允许的取值，2026-12-09 立档）：
+
+| 档 | 值 | 用途 |
+|---|---|---|
+| body | **400** | 正文、表格单元格、说明文字（缺省，不必显式写） |
+| label | **500** | 字段名、表头、次级标签、次要强调 |
+| strong | **600** | 按钮文字、徽章、控件文字、需要一眼抓住的数值 |
+| heavy | **700** | 标题强调与关键计数，**仅限白名单选择器** |
+
+- `heavy` 走**白名单**（`css-scale-guard.test.ts` 的 `FONT_WEIGHT_HEAVY`，模式同间距豁免表：只减不增 + 反自检）。
+  当前 10 处：`.taskTitle` / `.groupLabel` / `.sectionTitle` / `.stepperDot` / `.statSeg b` /
+  `.activityTitle` / `.logFilterButton[data-active]` / `.diffGroupToggle` / `.executablesGroupHead` /
+  `.coverageCountValue`。
+- 新代码要在标题上加重，**先用 `strong`（600）**：11–13px 下 600 与 700 的差别只够做「已经选了」这类状态标记，
+  不够撑起第二套层级。要进白名单必须先删一条旧的。
+- 为什么 700 不整体取消：现有 10 处里 7 处是 `--cm-fs-meta`（11px）—— 小字不加粗在深色主题下读不清。
+  这是尺寸补偿，不是层级选择，所以允许它存在，但只在这 10 个位置。
+
 - 数字一律 `font-variant-numeric: tabular-nums`（`.section` 全局启用）。
 - 中文文案统一全角标点；插入语遵循 `line-break: strict`（`.quickActionHint` 等）。
 - 禁止营销语气（「更省心」类）；状态描述使用名词在前（「定时备份 已开启」）。
@@ -208,8 +226,12 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
 - **浮层边缘由 elevation 承担**：菜单 / 弹窗 / 通知 / 提示气泡不再自带 1px 边框，改
   `box-shadow: var(--cm-shadow-1|2)` —— 原生 elevation token 内已含 `0 0 0 .5px` 的发丝描边，
   跟着主题走（`--dsw-elevation-stroke-color`）。
-- 控件高度（**3 档** `--cm-h-sm/md/lg` = 24 / 28 / 32）：按钮 28px（sm 24）、输入/选择 28px、
-  表格行 ~32px、活动行 28px、顶部页签条 32px（条内页签 24px）、状态条 32px、状态栏 28px、图标按钮 26px。
+- 控件高度（**3 档** `--cm-h-sm/md/lg` = 24 / 28 / 32，**约束的是可点击控件**）：按钮 28px（sm 24）、
+  输入/选择 28px、图标按钮 28px（取 md 档；2026-12-08 裁决，此前误写的旧档已删）、活动行 28px、
+  状态栏 28px、顶部页签条 32px（条内页签 24px）、状态条 32px。
+- **三档不约束布局高度**：行高 / 条高 / 表格行高按内容与密度另行定（表格行 ~32px、活动列表行 40px、
+  数据表行 44px、设置页签项 34px、快照弹窗表行 30px），不因不在 24 / 28 / 32 之内被判超纲
+  （2026-12-08 补此边界：此前把 30 / 34 / 40 / 44 读成「破档」）。
 - **列表密度按「行高 + 内边距」一起调，不单独缩字号**（2026-11-01 视觉 pass）：564px 画布下 13px 正文
   已是上限，再想「更紧」只能在行距上做 —— 活动列表行从 32px 提到 40px（`.activityRow` padding 4→10）、
   数据表行从 32px 提到 44px（`.diskUsageScroll` 行高由内边距给）。**只缩字号**会让整块从「紧凑」变成
@@ -426,12 +448,86 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
   **固定高度 + 内滚视口**的卡（`.diskUsageCard` / `.fillCard` / `.fillViewport` 一类）——
   折叠容器是 flex 项、其自动最小尺寸 = 内容高度，会把卡盒撑破并把内滚容器从高度链里摘出去。
 
+### 组件名册（一处可查，2026-12-09 立）
+
+**判据：新组件先进本表再写实现。**「有现成的就扩展」只有靠这张表才可执行 —— 表里没有的才允许新建，
+表里有的必须扩展。名称 → 文件 → 用途 → props → 详述位置，五列缺一不登记。
+
+#### 原语层（`common/ui.tsx`，16 件，已落地）
+
+| 名称 | 用途 | 关键 props | 详述 |
+|---|---|---|---|
+| `Button` | 主/次/危险动作 | `variant`(primary\|ghost\|danger) `size`(sm\|md) `loading` `href` `newTab` `title` `className` | 上 §Primitives |
+| `IconButton` | 纯图标动作（导航/工具条） | `icon` `label`(必填) `active` `danger` `title` | 上 §Primitives |
+| `FoldToggle` | 卡头折叠开关（配 `Collapse`） | `open` `controls` `onToggle` `expandLabel` `collapseLabel` | 上 §Primitives |
+| `StatusDot` | 状态点（行内/状态栏） | `kind`(idle\|ok\|info\|warn\|error) `pulse` | 上 §Primitives |
+| `Badge` | **状态**徽章（四态语义） | `kind`(info\|ok\|warn\|error) `title` `className` | 上 §Primitives |
+| `Chip` | **分类**标签（无色中性） | `title` `className` | 上 §Primitives |
+| `Banner` | 说明横幅（四态） | `kind`(ok\|error\|info\|warn) | 上 §Primitives |
+| `Card` | 卡片容器 | `className` `style` | 上 §Primitives |
+| `Spinner` | 加载转圈（内联/遮罩） | `label` | 上 §Primitives |
+| `Field` | 表单字段（标签+控件+说明） | `label` `hint` `tooltip` | 上 §Primitives |
+| `SectionTitle` | 区块标题行 | `title` `subtitle` `tooltip` `action` | 上 §Primitives |
+| `Empty` | 空状态占位 | `children` | 上 §Primitives |
+| `Checkbox` | 多选/执行前选项 | `checked` `onChange` `label` `disabled` `indeterminate` | 上 §Primitives |
+| `Switch` | 设置型单一布尔 | `checked` `onChange` `label`(必填) `disabled` `id` | 上 §Primitives |
+| `Segmented` | 页内子视图切换 | `items` `active` `onChange` `ariaLabel` | 上 §Primitives |
+| `Stepper` | 向导步骤（只读指示） | `steps` `ariaLabel` | 上 §Primitives |
+
+#### 与名册并列的其他共享件（`common/*.tsx`，非 ui.tsx，各有专节）
+
+`Select`（自绘下拉，15 处）、`Skeleton`/`SkeletonList`/`SkeletonTable`/`SkeletonRows`（首次加载骨架）、
+`Collapse`/`ViewSwitch`（出现/消失动效）、`Modal`/`ConfirmDialog`（弹层）、`MoreMenu`（⋮ 菜单）、
+`ErrorBanner`（错误链末端）、`ProgressBar`、`ReportView`、`DiffTable`（双栏差异）、`CopyButton`、
+`ContentPicker`（内容选择）、`CommandPalette`、`RunsCenter`、`SectionComposition`。
+查它们去各自的 §6 小节 —— 本表只钉「叫什么、在哪、干什么」。
+
+#### 布局层（`common/layout/`，7 件，规划中 → 2026-12-09 起建）
+
+**顺序即依赖顺序**：前三个是页面骨架三件套，每个页面第一眼就是它们；后四个是具体形态。
+样式仍只进 `config-manager.module.css`，页面层只准布局属性（`css-layout-only-guard.test.ts`）。
+
+| 序 | 名称 | 用途 | 关键 props（规划） | 状态 |
+|---|---|---|---|---|
+| 1 | `PageHeader` | 页面标题区（标题+描述+右侧动作） | `title` `description` `actions` `tooltip` | 待建 |
+| 2 | `Toolbar` | 工具条（按钮组+筛选+搜索位） | `children` `filters` `search` `align` | 待建 |
+| 3 | `SectionCard` | 内容区卡片（标题+动作+内容） | `title` `actions` `children` `subtitle` `tooltip` | 待建 |
+| 4 | `TwoColumn` | 侧栏+正文两栏 | `sidebar` `children` `side`(left\|right) `width` | 待建 |
+| 5 | `RowList` | 行列表（统一行高/密度/悬停/选中） | `rows` `selectedId` `onSelect` `density` | 待建 |
+| 6 | `Drawer` | 右滑抽屉面板（Modal 薄壳） | `open` `onClose` `title` `children` `width` | 待建 |
+| 7 | `DiffView` | 差异视图（DiffTable + 文件列表） | `hunks` `beforeLabel` `afterLabel` `title` | 待建 |
+
+#### 新原子（5 件，规划中）
+
+先查现成实现再建；`DiffTable` 已有，`Table` 可能只是它的泛化；`Tooltip` 与 §7「悬停 title」纪律可能冲突，
+建之前先确认是否真的需要（见各条备注）。
+
+| 名称 | 用途 | 关键 props（规划） | 备注 |
+|---|---|---|---|
+| `Tooltip` | 悬停/聚焦提示气泡 | `content` `placement` `children` | ⚠ 与 §7「说明文字只用原生 title」冲突，需先裁决 |
+| `Table` | 通用数据表 | `columns` `rows` `dense` `sticky` | 可能是 `DiffTable` 的单栏泛化 |
+| `StatTile` | 指标磁贴（数值+标签+趋势） | `label` `value` `hint` `tone` | 现有 `.statRow`/`.statSeg` 是同类 |
+| `KeyValueList` | 键值对清单（详情面板） | `items` `dense` `mono` | 现有 `.factGrid` 是同类 |
+| `SearchInput` | 带图标与清除的搜索框 | `value` `onChange` `placeholder` `onClear` | `Select` 触发器盒模型可复用 |
+
 ### 第三方原语（2026-09 Visual Polish 引入，按 `DEVELOPERS.md` 「第三方 UI 库准入」评估落地）
 
 仅引入**无样式/行为级**原语，视觉仍 100% 走 `--dsw-*` token + 本文件规范，不引入第二套视觉体系：
 
 - **图标 = lucide-react**（`common/Icon.tsx`）：取代散落文本符号图标（跨平台字形/基线漂移）。
-  统一尺寸（默认 14px）/ 描边（1.75）/ `currentColor` 继承父级语义色。
+  统一描边 **1.75** / `currentColor` 继承父级语义色。尺寸 **4 档**（`size` prop 直传像素，2026-12-09 立档）：
+
+  | 档 | 值 | 用在哪 | 实测 |
+  |---|---|---|---|
+  | `xs` | **12** | 徽章内、元数据行、密集表格单元格 | 14 处 |
+  | `sm` | **13** | 与 base 正文（12.5px）**齐平**的行内图标：下拉 chevron、行内箭头 | 4 处 |
+  | `md` | **14** | **缺省**。正文行内的语义图标、按钮内图标 | 32 处 |
+  | `lg` | **16** | 独立图标动作按钮（刷新 / 探测）、区块级 | 2 处 |
+
+  - **13 与 14 不是两套层级，是两个对齐目标**：13 跟 12.5px 正文齐平（输入框内的 chevron、行首指示箭头），
+    14 跟 14px 行高齐平（段落内的语义图标）。选档先问「它要和哪条基线对齐」，不要按「大小差不多」挑。
+  - 新增尺寸前先证明四档都不合适；要加第五档必须同时合并掉两档，理由写进本节（同字号档的纪律）。
+
   **体积纪律**：从各图标独立模块路径 `lucide-react/dist/esm/icons/<name>.mjs` 导入
   （非桶导出），保证 rolldown 在 cjs 单文件打包下精确 tree-shake（~18 图标仅 +12KB raw）；
   深路径无类型，由 `src/client/lucide-icons.d.ts` 全局 ambient 声明兜底
@@ -988,6 +1084,13 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
 
 ### 远程合并弹窗（2026-10-21 重设计，替代页内联的旧裁决视图）
 
+> **已下线（2026-12-09）**：合并裁决改由 `SyncMergeTask.tsx` 走 `TaskShell` 整页滚动，不再用弹窗。
+> 对应 12 个 `.merge*` 类（`mergeOverview` / `mergeTile` / `mergeTileValue` / `mergeTileLabel` /
+> `mergeIconLabel` / `mergeFooterSummary` / `mergeSection` / `mergeSectionHead` / `mergeActionActive` /
+> `mergeConflictRow` / `mergeKind` / `mergeScroll`）随组件一并从 CSS 删除（-123 行，`check-css-orphans` 归零）。
+> 下面这节保留为**设计推理档案**：四层结构、条件渲染判据、执行通道唯一性这些结论仍然成立，
+> 只是承载它们的组件换了。要重做弹窗形态时按这里的判据来，但**不要再造同名类**。
+
 结构层次（**四层，表面与间距逐层收窄，不靠颜色堆叠**）：概览指标 → 分区卡 → 冲突片 → 结果卡。
 
 - **概览指标块**：`.mergeOverview`（4 等分 grid，gap 8）+ `.mergeTile[data-tone='ok'|'info'|'warn'|'error']`
@@ -1471,7 +1574,7 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
 | 活动（RunsCenter） | `.runsCenter` `.runsCardStack` `.runsProgressRow` `.runsProgressStatus` `.runsLockDesc` `.runsLogLine` | 卡片内元素零外边距；进度条与状态字同排；锁卡说明降级；日志尾部单行省略、末行主色 |
 | 迁移历史 | `.historyTightCard` `.historyControlRow` `.historyControlRowEnd` `.historySearch` `.historySearchInput` `.historyGroup` | 策略/过滤两卡压成两行；搜索框外壳化（描边在框上，focus-within 整框变色），不再内嵌滚动盒 |
 | 同步 | `.channelCompactRow` `.confirmMessage` `.addChannelCard` `.addChannelLabel` `.addChannelHint` `.channelPickList` `.channelPickRow` `.channelPickLabel` `.channelPickDesc` | 未配置通道单行矮态（覆盖 `.cardTitleRow` 的 baseline+8px）；2026-11-14 起页面只渲染已配置的通道卡，其余收进末尾的虚线「添加通道」卡（`AddChannelCard`：整宽 button + 选通道弹窗，行内两段文字），`.channelCompactRow` 只作为未配置通道的兜底形态保留 |
-| 同步·设置弹窗（D-39，2026-11-14 二次收口） | `.settingsTabs` `.settingsTab` `.settingsTabOn` `.settingsPage` `.settingsGroup` `.settingsGroupHead` `.settingsGroupTitle` `.settingsRow` `.settingsRowMain` `.settingsRowLabel` `.settingsRowControl` `.settingsSelect` `.settingsInput` `.settingsNote` `.settingsGroupFoot` | 两页签「同步内容 / 设置」（2026-11-14 第三轮：页签「自动同步与密码」改名「设置」，两页的 ⓘ **全部移除** —— 界面只留设置本身；2026-11-14 第六轮起全站 ⓘ 下线，本弹窗的说明文字改挂各标签的 `title`；第七轮补齐：四个段名与设置页每一行标签都带 `title`，说明回到悬停可读）：页签条 44 高（padding 4 + 项高 34）、项 13px、选中项白底 + 1px 描边（白底必须落在灰条上，否则选中态只剩字重差异，远看分不出当前页）。策略页按 D-39 行式重排成四段（自动同步 / 加密与密钥导出 / 解密密码 / 插件·跟随远端删除）：段头是 11px/500/0.04em 小标题，**右角不挂控件**（2026-11-14 第五轮：`.settingsGroupAction` 已删，「加密备份」原是贴在段头右侧，用户要求它单独一行 ⇒ 段名与控件名不共行；自动同步的总开关仍在段头，因为它就是段名的开关，没有第二行可放）；段内每行「左标签 / 右控件」高 34、行间 0.5px 细线、最后一行无线；行内控件宽度统一 240（`.input` 自带高 28，行里不带 `.field` ⇒ 不会被 `.field > .input` 的 100% 覆盖）。原 `.dialogSection`/`.dialogSectionDivide`/`.syncSubBlock`/`.subBlockHead`/`.toggleRow` 已随结构删除；`.snapshotPickerRow` 快照行按用户要求仍留在通道卡内。2026-11-28 第九轮：本弹窗的三个视图（分区目录 / 会话逐项勾选 / 自动应用分区）共用**同一个** Modal —— 切视图只换 Header 标题与 Body/Footer 内容，根元素恒为 `<Modal>`，子视图组件不得自渲染 Modal（否则 Radix 整棵重挂、遮罩与卡片入场动画重播 = 「先关掉设置弹窗再开一个」的闪现）；同轮删掉「失败时整体回滚」下的整段常驻说明与「自动应用分区」里的两段白名单说明，边界改挂标签 `title`。2026-11-28 第十轮（用户要求「同类控件放到一起」）：段结构不变，只在段内按控件类型排序 —— 自动同步段：开关（本地改动即时同步 / 失败时整体回滚）→ 下拉（兜底轮询间隔 / 双侧都改时）→ 按钮（自动应用分区）；加密与密钥导出段：两个开关（加密备份 / 导出密钥）相邻，密码输入与随它出现的提示排在其后（「取消勾选会删密码」留在密码块末尾：夹在两个开关之间会把它们拆开）|
+| 同步·设置弹窗（D-39，2026-11-14 二次收口） | ~~`.settingsTabs` `.settingsTab` `.settingsTabOn`~~（2026-12-09 已删：页签改用 `Segmented` 原语）`.settingsPage` `.settingsGroup` `.settingsGroupHead` `.settingsGroupTitle` `.settingsRow` `.settingsRowMain` `.settingsRowLabel` `.settingsRowControl` `.settingsSelect` `.settingsInput` `.settingsNote` `.settingsGroupFoot` | 两页签「同步内容 / 设置」（2026-11-14 第三轮：页签「自动同步与密码」改名「设置」，两页的 ⓘ **全部移除** —— 界面只留设置本身；2026-11-14 第六轮起全站 ⓘ 下线，本弹窗的说明文字改挂各标签的 `title`；第七轮补齐：四个段名与设置页每一行标签都带 `title`，说明回到悬停可读）：页签条 44 高（padding 4 + 项高 34）、项 13px、选中项白底 + 1px 描边（白底必须落在灰条上，否则选中态只剩字重差异，远看分不出当前页）。策略页按 D-39 行式重排成四段（自动同步 / 加密与密钥导出 / 解密密码 / 插件·跟随远端删除）：段头是 11px/500/0.04em 小标题，**右角不挂控件**（2026-11-14 第五轮：`.settingsGroupAction` 已删，「加密备份」原是贴在段头右侧，用户要求它单独一行 ⇒ 段名与控件名不共行；自动同步的总开关仍在段头，因为它就是段名的开关，没有第二行可放）；段内每行「左标签 / 右控件」高 34、行间 0.5px 细线、最后一行无线；行内控件宽度统一 240（`.input` 自带高 28，行里不带 `.field` ⇒ 不会被 `.field > .input` 的 100% 覆盖）。原 `.dialogSection`/`.dialogSectionDivide`/`.syncSubBlock`/`.subBlockHead`/`.toggleRow` 已随结构删除；`.snapshotPickerRow` 快照行按用户要求仍留在通道卡内。2026-11-28 第九轮：本弹窗的三个视图（分区目录 / 会话逐项勾选 / 自动应用分区）共用**同一个** Modal —— 切视图只换 Header 标题与 Body/Footer 内容，根元素恒为 `<Modal>`，子视图组件不得自渲染 Modal（否则 Radix 整棵重挂、遮罩与卡片入场动画重播 = 「先关掉设置弹窗再开一个」的闪现）；同轮删掉「失败时整体回滚」下的整段常驻说明与「自动应用分区」里的两段白名单说明，边界改挂标签 `title`。2026-11-28 第十轮（用户要求「同类控件放到一起」）：段结构不变，只在段内按控件类型排序 —— 自动同步段：开关（本地改动即时同步 / 失败时整体回滚）→ 下拉（兜底轮询间隔 / 双侧都改时）→ 按钮（自动应用分区）；加密与密钥导出段：两个开关（加密备份 / 导出密钥）相邻，密码输入与随它出现的提示排在其后（「取消勾选会删密码」留在密码块末尾：夹在两个开关之间会把它们拆开）|
 | 导入 | `.dropZone` `.dropZoneIcon` `.conflictBulk` | 选文件拖放区（虚线 `line-2` + `r-3`）；冲突项批量操作纵向成组 |
 | 市场 | `.marketView` `.marketListCard(Fill)` `.marketItem(List/Head/Main/Desc/Meta)` `.marketSearchBox` `.marketSearchInput` `.marketFilterMeta` `.marketRepoRow` `.marketLoginCard` `.marketLoginRow` `.marketUploadCard` `.marketMyListCard` `.marketMyListHead` `.marketMyItem*` `.myconfigsView` | 页签为作用域内独立胶囊（不动共享 `.modeTabs`）；筛选卡定高吃满剩余高度；条目「名称/说明/元信息」三段；我的配置限高内滚 |
 | 产物库·快照弹窗（D-02/D-05/D-06/D-07） | `.restorePlanCard` `.restorePlanStatBadge` `.inspectItem` `.inspectDot` `.inspectAdapter` `.inspectDesc` `.inspectItemsScroll` `.inspectSubGroup` `.inspectBadge` `.reportItem` `.reportItemPath` `.reportGroupTitle` `.confirmNote` `.confirmNoteIcon` | 分组卡片化（组头 30px 铺顶边、行 30px 表行 + 细分隔线）；摘要徽章 4px 方角细描边；条目「圆点 + 等宽 accent adapter + 描述」三段；「路径 + 原因」两段报告行；删除确认的基线注意句独立成 warn tint 盒 |

@@ -2726,7 +2726,6 @@ body {
 
 /* —— 限高滚动容器（大报告/列表通用） —— */
 .planScroll,
-.mergeScroll,
 .reportScroll,
 .confirmScroll,
 .diffScroll,
@@ -2913,6 +2912,47 @@ body {
    顶部变体直接套用会在关闭的那一帧瞬移到屏幕中央。 */
 .dialogTop[data-state='closed'] {
   animation: dialogOutTop var(--cm-motion-fast) var(--cm-motion-ease-out);
+}
+
+/* —— 右滑抽屉（layout/Drawer，2026-12-09） ——
+   与居中弹窗共用 .dialogCard 的表面 / 阴影 / flex 列，只换定位与尺寸：贴右缘、满高、固定宽。
+   宽度跟 TwoColumn 同一套档位思路（sm 180 / md 200 / lg 240），抽屉默认取「一栏表单」的 380。
+   入场**做位移**，与居中弹窗「零几何位移」的决定相反 —— 理由不同：
+   抽屉从边缘滑入本身就是它的语义（「从右边拉出来的一层」），且它贴边不居中，
+   不会像居中弹窗那样让每一帧落在非整数像素上把 1px 边框糊掉。 */
+.dialogDrawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(380px, 92vw);
+  max-width: 92vw;
+  max-height: none;
+  border-radius: 0;
+  border-left: 0.5px solid var(--cm-line-1);
+  z-index: var(--cm-z-modal);
+  animation: drawerIn var(--cm-motion-draw) var(--cm-motion-ease-draw);
+}
+
+.dialogDrawer[data-state='closed'] {
+  animation: drawerOut var(--cm-motion-draw) var(--cm-motion-ease-draw);
+}
+
+@keyframes drawerIn {
+  from { transform: translateX(100%); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@keyframes drawerOut {
+  from { transform: none; opacity: 1; }
+  to { transform: translateX(100%); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialogDrawer,
+  .dialogDrawer[data-state='closed'] {
+    animation: none;
+  }
 }
 
 @keyframes dialogOutTop {
@@ -3342,6 +3382,119 @@ body {
   gap: 8px;
   flex-wrap: wrap;
   margin: 10px 0 10px;
+}
+
+/* —— 两栏（layout/TwoColumn，2026-12-09） ——
+   环境页 / 同步页的骨架：左窄列（分区、通道）+ 右正文（当前项详情）。
+   宽度只有三档，不接受像素值 —— 一旦允许传数字，每个调用点都会挑一个「看着合适」的宽度，
+   两栏节奏立刻散掉（同字号 4 档、字重 4 档的纪律）。
+   纵向 gap 分两档：侧栏 8（卡片之间）、正文 10（区块之间，与 .viewBody 一致）——
+   正文那栏本身就是「一个页面」，不跟侧栏共用节奏。 */
+.twoCol {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  min-width: 0;
+}
+
+.twoCol[data-width='sm'] {
+  grid-template-columns: 180px minmax(0, 1fr);
+}
+
+.twoCol[data-width='lg'] {
+  grid-template-columns: 240px minmax(0, 1fr);
+}
+
+.twoCol[data-side='right'] {
+  grid-template-columns: minmax(0, 1fr) 200px;
+}
+
+.twoCol[data-side='right'][data-width='sm'] {
+  grid-template-columns: minmax(0, 1fr) 180px;
+}
+
+.twoCol[data-side='right'][data-width='lg'] {
+  grid-template-columns: minmax(0, 1fr) 240px;
+}
+
+.twoColSide {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.twoColMain {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* —— 行列表（layout/RowList，2026-12-09） ——
+   与 .activityRow 的分工：那是首页活动表专用的四列 grid（72/96/描述/动作，列宽写死），
+   只有两列的列表用它会左侧空一大片。这里是 flex 行：内容吃剩余宽度、动作贴右。
+   行高由 padding 给（§5「密度按行高 + 内边距一起调，不单独缩字号」）：
+   normal 8px 纵内边距 ≈ 36 行、compact 4px ≈ 28 行。 */
+.rowList {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rowListItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  background: none;
+  color: inherit;
+  font-size: var(--cm-fs-table);
+  font-family: inherit;
+  line-height: 1.5;
+  text-align: left;
+  min-width: 0;
+}
+
+.rowListItem[data-density='compact'] {
+  padding: 4px 10px;
+}
+
+.rowListItem:last-child {
+  border-bottom: none;
+}
+
+button.rowListItem {
+  cursor: pointer;
+}
+
+button.rowListItem:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--cm-accent) 8%, transparent);
+}
+
+.rowListItem[data-selected] {
+  background: color-mix(in srgb, var(--cm-accent) 10%, transparent);
+}
+
+.rowListItem:disabled {
+  cursor: default;
+  color: var(--cm-text-2);
+}
+
+.rowListItemMain {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rowListItemAction {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cm-sp-1);
 }
 
 /* 独占一行的分段/页签行：与上方说明文案分行，自身作为独立行块。
@@ -7946,134 +8099,11 @@ button.profileRowMain:hover {
   font-size: var(--cm-fs-meta);
   color: var(--dsw-alias-label-secondary);
 }
-/* ==== @section kind=widget id=merge-market num=18 title=远程合并裁决 / 同步在途活动 / 配置市场（旧称 T-ui-merge） ====
+/* ==== @section kind=widget id=merge-market num=18 title=同步在途活动 / 配置市场（旧称 T-ui-merge；远程合并裁决 2026-12-09 随 SyncMergeTask 整页化删除） ====
    纪律：组件规则只写 --cm-*（结构类 --dsw-alias-* 的边框/底/文字层可直用）；字号走 --cm-fs-*；
-   间距只取 11 个允许值（9 档 + 0 + 1px 发丝线）；圆角走 --cm-r-*；长列表由 .mergeScroll 并进上面的限高内滚组承担。
+   间距只取 11 个允许值（9 档 + 0 + 1px 发丝线）；圆角走 --cm-r-*。
    ========================================================================== */
 
-/* 视图外壳：竖直节奏统一由 flex gap 承担，子块不再各自写 margin-top */
-/* 概览：四个等分指标块（数字在上、标签在下；色只表达语义） */
-.mergeOverview {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.mergeTile {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border: 0.5px solid var(--cm-line-1);
-  border-radius: var(--cm-r-3);
-  background: var(--cm-surface-1);
-}
-
-.mergeTile[data-tone='ok'] {
-  border-color: color-mix(in srgb, var(--cm-ok) 40%, transparent);
-  background: color-mix(in srgb, var(--cm-ok) 8%, transparent);
-}
-
-.mergeTile[data-tone='info'] {
-  border-color: color-mix(in srgb, var(--cm-info) 40%, transparent);
-  background: color-mix(in srgb, var(--cm-info) 8%, transparent);
-}
-
-.mergeTile[data-tone='warn'] {
-  border-color: color-mix(in srgb, var(--cm-warn) 40%, transparent);
-  background: color-mix(in srgb, var(--cm-warn) 8%, transparent);
-}
-
-.mergeTile[data-tone='error'] {
-  border-color: color-mix(in srgb, var(--cm-error) 40%, transparent);
-  background: color-mix(in srgb, var(--cm-error) 8%, transparent);
-}
-
-.mergeTileValue {
-  font-size: var(--cm-fs-title);
-  font-weight: 600;
-  line-height: 1.25;
-  color: var(--cm-text-1);
-  font-variant-numeric: tabular-nums;
-}
-
-.mergeTileLabel {
-  font-size: var(--cm-fs-meta);
-  line-height: 1.25;
-  color: var(--cm-text-2);
-}
-
-/* 工具栏：批量裁决 + 重新预览（ⓘ 说明夹在中间，靠 .statusSpacer 推右） */
-/* 按钮内「图标 + 文字」的组合（按钮本身不带 gap） */
-.mergeIconLabel {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-/* 执行结果卡：与分区卡同档表面，坐标是「已经发生的事」 */
-/* 弹窗底栏的裁决进度（左，长文案允许收窄换行） */
-.mergeFooterSummary {
-  min-width: 0;
-  font-size: var(--cm-fs-meta);
-  line-height: 1.5;
-  color: var(--cm-text-2);
-}
-
-/* 分区卡（.mergeScroll 内逐张）：卡片外框 0.5px，相邻卡之间用间距而不是分隔线 */
-.mergeSection {
-  padding: 10px 12px;
-  border: 0.5px solid var(--cm-line-1);
-  border-radius: var(--cm-r-3);
-  background: var(--cm-surface-1);
-}
-
-.mergeSection + .mergeSection {
-  margin-top: 8px;
-}
-
-.mergeSectionHead {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-/* 分区级动作行：换行与间距对齐 .actionRow */
-/* 当前裁决片：沿用原生 Pill 的激活配方（ghost-active 底 + 内描边）+ 加粗 */
-.mergeActionActive {
-  background: var(--cm-ghost-active-fill);
-  border-color: var(--cm-ghost-active-border);
-  font-weight: 600;
-}
-
-/* 单条冲突（只读展示：路径 + 原因 + 三列预览）：嵌在分区卡里，用低一档表面区分层级 */
-.mergeConflictRow {
-  margin-top: 8px;
-  padding: 8px;
-  border: 0.5px solid var(--cm-line-1);
-  border-radius: var(--cm-r-2);
-  background: color-mix(in srgb, var(--cm-text-1) 4%, transparent);
-}
-
-.mergeKind {
-  flex: 0 0 auto;
-  padding: 0 6px;
-  border-radius: var(--cm-r-1);
-  background: color-mix(in srgb, var(--cm-text-1) 8%, transparent);
-  font-size: var(--cm-fs-meta);
-  line-height: 1.5;
-  color: var(--cm-text-2);
-}
-
-/* 三列对照：等宽三列（564px 画布下每列约 160px），每列各自限高内滚 */
-/* 弹窗里的分区列表：卡片需要内边距（否则边框贴住滚动容器），高度让位给概览 + 底栏。 */
-.mergeScroll[data-fit='modal'] {
-  padding: 8px;
-  max-height: 46vh;
-  /* 分区列表在弹窗里内滚：预留滚动条槽位，列表从「刚好装下」变成「需要滚动」时宽度不跳。 */
-  scrollbar-gutter: stable;
-}
 
 /* —— 同步在途活动条（一键同步：拉远端快照 / 正在同步） ——
    不定态进度是**状态**而不是装饰：prefers-reduced-motion 下仍保留（见 DESIGN §5）。 */
@@ -8700,45 +8730,6 @@ button.profileRowMain:hover {
 
 
 
-/* ── 同步设置弹窗（2026-11-14 用户要求：同步分区 / 自动同步与密码收进一个弹窗）
-   两个页签的理由：12 个分区勾选已占满 720 画布首屏，策略设置若竖排在同一页会被挤出滚动区。
-   页签做成分段控件（整宽等分 + 选中换底色），不引入第二套视觉体系。
-   D-39（2026-11-14 Stitch 稿）：条高 44（内距 4 + 项高 34）、项 13px，选中项白底 + 1px 边 ——
-   白底必须落在灰条上，否则选中态只剩字重差异，远看分不出当前页。 */
-.settingsTabs {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
-  margin: 0 0 14px;
-}
-.settingsTab,
-.settingsTabOn {
-  flex: 1 1 0;
-  height: 34px;
-  border: 1px solid transparent;
-  border-radius: var(--cm-r-2);
-  background: transparent;
-  color: var(--cm-text-2);
-  font-size: var(--cm-fs-title);
-  cursor: pointer;
-  transition: background-color var(--cm-motion-fast) ease, color var(--cm-motion-fast) ease;
-}
-.settingsTab:hover {
-  color: var(--cm-text-1);
-}
-.settingsTabOn {
-  background: var(--dsw-alias-bg-layer-1);
-  border-color: var(--cm-line-2);
-  color: var(--cm-text-1);
-  font-weight: 500;
-}
-.settingsTab:focus-visible,
-.settingsTabOn:focus-visible {
-  outline: 2px solid var(--cm-accent);
-  outline-offset: -2px;
-}
 
 /* ── 行式设置页（D-39）：几段各自成 .settingsGroup，段头是 11px 小标题（右侧可挂开关或状态），
    段内每行是「左标签（+ⓘ） / 右控件」；行高 34、行间 0.5px 细线、最后一行无线。
