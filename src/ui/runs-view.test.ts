@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { cancelDialogModel, relativeTimeLabel, runCards, runLogLineKind, runSummary, RUN_CARD_LOG_TAIL } from './runs-view.ts';
+import { cancelDialogModel, relativeTimeLabel, runCards, runLogLineKind, runSummary, RUN_CARD_LOG_TAIL, runsCenterState } from './runs-view.ts';
 import type { RunState } from '../core/run-registry.ts';
 
 function run(partial: Partial<RunState> & { runId: string }): RunState {
@@ -174,4 +174,24 @@ test('runLogLineKind：只认行首字符（不 trim）；无前缀、空行、�
   }
   // 符号后面紧跟内容（无空格）仍算该级别：级别看的是符号本身，不是分隔符
   assert.equal(runLogLineKind('✓没有空格'), 'ok');
+});
+
+/**
+ * 主态判定：验收要「按状态断言」，就必须有**单一判定源** —— 否则只能靠文案去猜状态，
+ * 猜不出「环境锁卡片该出现却没出现」这类空屏（本组 attention 态真出过整屏空白）。
+ */
+test('runsCenterState：四态各一条断言，且优先级 error > attention > empty > live', () => {
+  const base = { cardCount: 2, failed: false, lock: null as 'free' | 'held' | 'attention' | null };
+  assert.equal(runsCenterState(base), 'live', '有卡片、无失败、无锁事项 → live');
+  assert.equal(runsCenterState({ ...base, cardCount: 0 }), 'empty', '无卡片 → empty');
+  assert.equal(runsCenterState({ ...base, lock: 'attention' }), 'attention', '残留锁待处理 → attention');
+  assert.equal(runsCenterState({ ...base, failed: true }), 'error', '读取失败 → error');
+});
+
+test('runsCenterState：高优先级压过低优先级（失败压住锁与卡片；待处理锁压住空列表）', () => {
+  assert.equal(runsCenterState({ cardCount: 3, failed: true, lock: 'attention' }), 'error');
+  assert.equal(runsCenterState({ cardCount: 0, failed: false, lock: 'attention' }), 'attention');
+  // 活锁（held）不是「待用户处理」，不该把注意力抢过去
+  assert.equal(runsCenterState({ cardCount: 0, failed: false, lock: 'held' }), 'empty');
+  assert.equal(runsCenterState({ cardCount: 1, failed: false, lock: 'free' }), 'live');
 });

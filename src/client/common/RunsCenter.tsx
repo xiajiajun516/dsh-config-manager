@@ -19,7 +19,7 @@ import type { TranslateNS } from '../client-types.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { RecoveryApi } from '../recovery/recovery-api.ts'
 import type { RecoveryLockStatus } from '../../ui/types.ts'
-import { cancelDialogModel, runCards, runLogLineKind, runSummary } from '../../ui/runs-view.ts'
+import { cancelDialogModel, runCards, runLogLineKind, runSummary, runsCenterState } from '../../ui/runs-view.ts'
 import type { CancelDecision, CancelDialogModel, RunCardModel } from '../../ui/runs-view.ts'
 import { runStateProgress } from './run-progress.ts'
 import { dialogKeyOf, isDialogStillWaiting, isStaleResponse, pickWaitingRun, pruneDismissed } from './runs-center-view.ts'
@@ -265,12 +265,38 @@ export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError }: Runs
     ? null
     : cancelDialogModel(dialogRun, { defaultRollbackOnError })
 
+  /**
+   * 主态标记（设计稿的 live / attention / empty / error）。
+   * 只作**验收与样式钩子**，不是显隐开关：attention 态下卡片照常渲染（稿里卡片就标 `live attention`）。
+   * 首载未完成时不给标记 —— 那时既不算空、也不算活，宁可没有。
+   */
+  const centerState = runs === null
+    ? undefined
+    : runsCenterState({
+      cardCount: cards.length,
+      failed: error !== null,
+      lock: lock === null ? null : lockKind(lock.state),
+    })
+
   return (
-    <div className={css.runsCenter}>
+    <div className={css.runsCenter} data-state={centerState}>
       <div className={css.runsSummary}>
         <span className={css.runsSummaryTitle}>{t('shell.runs.title')}</span>
-        {summary.running > 0 && <Badge kind="info">{t('runs.runningBadge', { count: String(summary.running) })}</Badge>}
-        {summary.awaiting > 0 && <Badge kind="warn">{t('runs.awaitingBadge', { count: String(summary.awaiting) })}</Badge>}
+        {/* 设计稿 breakdown：圆点 + 文字横排，不套 Badge（Badge 自带边框与底色，
+            一个汇总行挂两枚就是两圈框，把「一眼看数」变成「一眼看两个小卡片」）。
+            圆点色由 data-k 给（ok / warn），与 Badge 的四态词表同源。 */}
+        {summary.running > 0 && (
+          <span className={css.runsSummaryItem} data-k="ok">
+            <i className={css.runsSummaryDot} aria-hidden="true" />
+            {t('runs.runningBadge', { count: String(summary.running) })}
+          </span>
+        )}
+        {summary.awaiting > 0 && (
+          <span className={css.runsSummaryItem} data-k="warn">
+            <i className={css.runsSummaryDot} aria-hidden="true" />
+            {t('runs.awaitingBadge', { count: String(summary.awaiting) })}
+          </span>
+        )}
         {/* 保留期是设计稿 breakdown 的常驻第三项：原先只挂在标题的 title 上 —— 悬停才看得见的说明
             等于没有，而「刚结束的只留 30 分钟」正是用户判断「要不要现在处理」的依据。
             空列表「为什么什么都没有」的常驻解释仍由下面的 <Empty>（runs.empty）承担。 */}
