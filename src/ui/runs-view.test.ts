@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { cancelDialogModel, relativeTimeLabel, runCards, runSummary, RUN_CARD_LOG_TAIL } from './runs-view.ts';
+import { cancelDialogModel, relativeTimeLabel, runCards, runLogLineKind, runSummary, RUN_CARD_LOG_TAIL } from './runs-view.ts';
 import type { RunState } from '../core/run-registry.ts';
 
 function run(partial: Partial<RunState> & { runId: string }): RunState {
@@ -149,4 +149,29 @@ test('cancelWait：未请求终止 → null；已到安全点（待决策）→ 
   const atSafePoint = runCards([run({ runId: 'b', cancelRequestedAt: now - 60_000, pendingDecision: 'cancel' })], { now })[0]
   assert.equal(atSafePoint?.cancelWait, null, '已到安全点：界面切到决策框，不再显示「等待」')
   assert.equal(atSafePoint?.awaitingDecision, true)
+});
+
+/**
+ * 日志行的展示级别：设计稿按 `data-k` 给日志行着色（`$` 命令 / `✓` 通过 / `⚠` 部分生效 / `✗` 失败 /
+ * `–`·`⏭` 跳过 / `▶` 开始）。级别只能从**产出行的那一侧**判定，认不出就必须是 `note` ——
+ * 猜错会把失败行染成成功色，那比不着色更糟。
+ */
+test('runLogLineKind：按宿主写入的符号判级别，认不出的行一律 note（绝不猜）', () => {
+  // 六个前缀各自的真实出处见 runs-view.ts 的文档注释（analyzer / plugins 的 onLog 调用点）
+  assert.equal(runLogLineKind('$ dsh plugin -b install @scope/name'), 'cmd');
+  assert.equal(runLogLineKind('✓ settings/app.json'), 'ok');
+  assert.equal(runLogLineKind('⚠ skills/fli.json'), 'warn');
+  assert.equal(runLogLineKind('✗ plugin:@scope/name'), 'err');
+  assert.equal(runLogLineKind('– settings/secrets.json'), 'skip');
+  assert.equal(runLogLineKind('⏭ plugin:@scope/name'), 'skip');
+  assert.equal(runLogLineKind('▶ settings/app.json'), 'step');
+});
+
+test('runLogLineKind：只认行首字符（不 trim）；无前缀、空行、带前导空格一律 note', () => {
+  // 宿主写入的行不带前导空格；带前导空格的按 note 原样显示，避免把缩进日志误判成状态行
+  for (const line of ['', '导入已到安全点，等待你的决定。', '  ✓ settings/app.json', '\t✗ x']) {
+    assert.equal(runLogLineKind(line), 'note', `「${line}」不得被判成带级别`);
+  }
+  // 符号后面紧跟内容（无空格）仍算该级别：级别看的是符号本身，不是分隔符
+  assert.equal(runLogLineKind('✓没有空格'), 'ok');
 });

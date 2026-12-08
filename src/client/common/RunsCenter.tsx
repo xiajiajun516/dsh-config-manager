@@ -19,7 +19,7 @@ import type { TranslateNS } from '../client-types.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { RecoveryApi } from '../recovery/recovery-api.ts'
 import type { RecoveryLockStatus } from '../../ui/types.ts'
-import { cancelDialogModel, runCards, runSummary } from '../../ui/runs-view.ts'
+import { cancelDialogModel, runCards, runLogLineKind, runSummary } from '../../ui/runs-view.ts'
 import type { CancelDecision, CancelDialogModel, RunCardModel } from '../../ui/runs-view.ts'
 import { runStateProgress } from './run-progress.ts'
 import { dialogKeyOf, isDialogStillWaiting, isStaleResponse, pickWaitingRun, pruneDismissed } from './runs-center-view.ts'
@@ -268,11 +268,13 @@ export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError }: Runs
   return (
     <div className={css.runsCenter}>
       <div className={css.runsSummary}>
-        <span className={css.runsSummaryTitle} title={t('runs.retentionHint')}>{t('shell.runs.title')}</span>
+        <span className={css.runsSummaryTitle}>{t('shell.runs.title')}</span>
         {summary.running > 0 && <Badge kind="info">{t('runs.runningBadge', { count: String(summary.running) })}</Badge>}
         {summary.awaiting > 0 && <Badge kind="warn">{t('runs.awaitingBadge', { count: String(summary.awaiting) })}</Badge>}
-        {/* 保留期说明属「机制怎么工作 + 省事提示」：挂成标题的 title（悬停可读，不占一行）。
+        {/* 保留期是设计稿 breakdown 的常驻第三项：原先只挂在标题的 title 上 —— 悬停才看得见的说明
+            等于没有，而「刚结束的只留 30 分钟」正是用户判断「要不要现在处理」的依据。
             空列表「为什么什么都没有」的常驻解释仍由下面的 <Empty>（runs.empty）承担。 */}
+        <span className={css.hint}>{t('runs.retentionHint')}</span>
       </div>
       {lockError !== null && <Banner kind="warn">{t('runs.lock.readFailed', { message: redact(lockError) })}</Banner>}
       {/* 环境锁卡片：FREE 不显示（绝大多数时候是空闲，别占地方）；
@@ -296,8 +298,9 @@ export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError }: Runs
       {runs !== null && cards.length === 0 && (
         <Empty>
           <span>{t('runs.empty')}</span>
-          {/* 空态第二句（稿 empty 态）：本页是内存瞬时态，持久审计在迁移历史 ——
-              不写这句，用户会把「这里空了」读成「记录被删了」。 */}
+          {/* 空态两句副文案，顺序即用户的追问顺序：先「过一会儿再回来还有吗」（保留期），
+              再「刚才做完的那些去哪了」（迁移历史）。设计稿 empty 态同此顺序。 */}
+          <span className={css.hint}>{t('runs.retentionHint')}</span>
           <span className={css.hint}>{t('runs.emptyHistoryHint')}</span>
         </Empty>
       )}
@@ -357,7 +360,11 @@ export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError }: Runs
               <Collapse open={!collapsedLogs.has(card.runId)} id={logBodyId(card.runId)}>
                 <div className={css.runsLogTail}>
                   {card.logTail.map((line, i) => (
-                    <div key={`${card.runId}:${i}`} className={css.runsLogLine}>{redact(line)}</div>
+                    // data-k = 设计稿的日志着色钩子（`tp-rl[data-k]`：cmd / ok / warn / fail / skip / step）。
+                    // 级别由 `runLogLineKind` 从宿主写入的行首符号只读判定；行文本仍原样过 redact，不改写。
+                    <div key={`${card.runId}:${i}`} className={css.runsLogLine} data-k={runLogLineKind(line)}>
+                      {redact(line)}
+                    </div>
                   ))}
                 </div>
               </Collapse>
