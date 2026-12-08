@@ -23,9 +23,10 @@ import type {
 } from '../../ui/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import {
-  Badge, Banner, Button, Card, FoldToggle, SectionTitle, Spinner, StatusDot,
+  Badge, Banner, Button, Card, FoldToggle, SectionTitle, Spinner, StatusDot, Stepper,
 } from '../common/ui.tsx'
 import { ErrorBanner } from '../common/ErrorBanner.tsx'
+import { recoveryFlowSteps } from './recovery-flow.ts'
 import { RefreshIcon } from '../common/Icon.tsx'
 import { Collapse } from '../common/Motion.tsx'
 import { DiskUsageCard } from '../environment/maintenance/DiskUsageCard.tsx'
@@ -686,6 +687,27 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
               })}
             </div>
           </Card>
+
+          {/* 事故处置 5 步流程指示（稿 D-20 ①②③④⑤）。Stepper 是**只读**指示器，
+              「现在第几步」由 `recovery-flow.ts` 的纯函数给（有 node 单测），组件不自行推断。 */}
+          <Stepper
+            ariaLabel={t('recovery.flow.label')}
+            steps={recoveryFlowSteps(
+              {
+                selected: state.selectedOperationId !== null,
+                confirming: confirmOpen,
+                running: state.running,
+                verified: state.verifyResult !== null,
+              },
+              {
+                list: t('recovery.flow.list'),
+                preview: t('recovery.flow.preview'),
+                confirm: t('recovery.flow.confirm'),
+                execute: t('recovery.flow.execute'),
+                verify: t('recovery.flow.verify'),
+              },
+            )}
+          />
 
           {/* 选中 incident 的详情 + 预览 + 执行 */}
           {selected !== undefined && (
