@@ -95,6 +95,22 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- **关于页「已更新到 vX，待重启」的提示不再关面板就丢**：现在跨挂载保留，重开不会又弹「立即更新」再走一遍注定失败的安装。
+  **The about page's "updated to vX, restart pending" notice now survives closing the panel**: it is kept across mounts, so reopening no longer re-offers an install that cannot succeed.
+- **关于页的 CLI 安装命令与 4 条救援命令现在都能复制**：此前只能手选。
+  **The CLI install command and the four rescue commands on the about page are now copyable**: previously they had to be selected by hand.
+- **关于页「检查更新」现在说明上次检查时间与是否来自缓存**：10 分钟缓存内不再让人误以为刚刚查过。
+  **"Check for updates" now shows when it last checked and whether the answer came from cache**: within the 10-minute cache window it no longer looks like a fresh check.
+- **档案名不合法时给出具体判据，不再显示英文码**：现在会说清「不能为空 / 不能含 `/` / 最长 64 字符」等具体规则——此前显示 `invalidNameInput`。
+  **Invalid profile names now state the actual rule instead of an error code**: you get the concrete reason (cannot be empty, no `/`, at most 64 characters) instead of `invalidNameInput`.
+- **环境页的会话格式版本风险不再整列沉默**：基准改为取本实例回传的格式版本，不再从当前档案自己的 `node_modules` 推导——当前档案没装依赖时，风险提示会正常出现。
+  **Session-format version risk in the environment page no longer goes silent**: the baseline now comes from this instance's reported format version instead of being derived from the current profile's own `node_modules`, so the risk column still shows when that profile has no dependencies installed.
+- **「运行状态」里由其他实例启动的档案可以复制端口**：不再只是死文本，端口号可一键复制（不伪造一个打不开的链接）。
+  **Profiles started by another instance can now copy their port**: instead of a dead label, the port is copyable (no fake link is invented).
+- **详情里的档案目录可以一键复制**：与同页其它可复制文本一致，长路径不必手抄。
+  **The profile directory in the detail dialog is copyable**: consistent with the other copyable values on the page, so long paths no longer need hand-copying.
+- **回滚点台账的保留上限提示不再写死数字**：宿主调过上限时，界面跟随真实配置（缺省才回落默认值）——此前一直显示编译期的「每会话 20 / 全局 50」，用户会按错数字判断该删哪些。
+  **The rollback ledger's retention hint no longer hardcodes its numbers**: when the host changes the limits the UI follows the real configuration (falling back to defaults only when absent) — previously it always showed the compile-time 20 / 50, so users judged what to delete against the wrong numbers.
 - **档案复制与删除失败不再显示英文码或裸系统错误**：复制失败现在说「复制失败：已回滚，磁盘上不留半套副本」并附原因；删除失败说「档案仍在磁盘上」——此前两者分别显示 `copyFailed: EACCES…` 和 `EPERM…`，用户不知道发生了什么。
   **Profile copy and delete failures no longer show raw error codes or bare system errors**: a failed copy now says the copy was rolled back and leaves nothing half-written, and a failed delete says the profile is still on disk — previously these surfaced as `copyFailed: EACCES…` and `EPERM…`.
 - **磁盘占用卡不再把「遗留数据」算出来却不显示**：旧检查点库这类插件已不再读取的目录现在单独成组列出，并说明不随清理删除、不计入上方合计——此前用户只看到「总计很小但磁盘在涨」。

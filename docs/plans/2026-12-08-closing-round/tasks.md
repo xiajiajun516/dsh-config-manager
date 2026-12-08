@@ -166,3 +166,47 @@
 同第一轮：snapshot → 只 `git add` 本批路径 → 禁 `git add -A` / 绝不 push / 禁 reset·checkout·clean → 验证跑 `npm run typecheck` + 本批 `node --test` → 不跑全量 `npm test`。
 
 **新增一条**：完成前必须跑 `npm run arch:check`。第一轮批 1 漏跑这条，引入了循环依赖（`client-types → history-api → history-model → client-types`），到队长验收才发现。
+
+---
+
+## 第三轮（2026-12-08 深夜）：6 条，全部避开在飞文件
+
+> 在飞不能碰：`recovery-view.ts`、`recovery-locales.ts`、`recovery-view.test.ts`、`ConfigManagerSection.tsx`。
+> 因此 I01（救援定位）、I05（事故排序）、I09（SAFE MODE 细节）、about-A1（弹窗双实例）本轮全部跳过。
+
+### 批 7 · 环境页四件（invalidNameInput / P03 / P06 / P10）
+
+**文件作用域**：`src/client/environment/EnvironmentPanel.tsx`、`src/client/locales/profiles.ts`、`src/routes/profiles.ts`、`src/ui/dsh-profiles-view.ts` + 对应 `*.test.ts`
+
+1. **`invalidNameInput` 漏项**：`DshProfileErrorCode` union 里有它，`ERROR_CODES` 没有（只有 `invalidName`）⇒ 补表 + 补字典键。与批 4 的 P01 同类。
+2. **P03 版本风险徽章整列沉默**：`routes/profiles.ts:79` 回传 `currentSessionFormatVersion`，客户端从不读，改用档案行自己的 `sessionFormatVersion`（值来自该档案的 `node_modules`）⇒ 当前档案没装依赖时基准恒 null，整列不显示风险。改用路由回传的基准。
+3. **P06 外部实例端口是死文本**：`routes/profiles.ts:41-47` 心跳来源的 `url` 硬编码 `null`，卡片只在 `url !== null` 时给「打开」⇒ 「:3277 · 外部实例」既不能打开也不能复制端口。至少给端口复制。
+4. **P10 详情里的档案目录无复制按钮**：`EnvironmentPanel.tsx` 的 `dir` 只有 mono 文本，同页其它可复制文本都有 `CopyButton` ⇒ 补一个。
+
+**基线红证**：贴 `ERROR_CODES` 数组（无 `invalidNameInput`）、`routes/profiles.ts:41-47` 的 `url: null`、详情里 `dir` 的 mono 片段。
+
+### 批 8 · 关于页三条（A2 / A3+A4 / A6）
+
+**文件作用域**：`src/client/about/AboutPanel.tsx`、`src/client/about/about-locales.ts` + 对应 `*.test.ts`
+
+1. **A2「已更新到 vX，待重启」只活在组件 state**：关面板即丢，重开再检查会再弹「立即更新」，再点安装走一遍注定失败的路径。改成能跨挂载保留（同页其它状态怎么存的就怎么存，别新造机制）。
+2. **A3/A4 CLI 命令无复制按钮**：安装命令（约 60 字符）+ 4 条 CLI 命令都只是文本。补 `CopyButton`（本页已在环境信息与升级命令用过两次，照现有用法）。
+3. **A6「检查更新」不显示上次检查时间、也不说明是否来自缓存**（`force=false` 走宿主 10 分钟缓存）⇒ 显示检查时间与来源。
+
+**基线红证**：贴 `AboutPanel.tsx:58-59`（`updated` 状态定义）、`:240-248`（无 CopyButton 的命令块）、`:198-206`（检查更新按钮无时间显示）。
+
+### 批 9 · 类型缺口 + 回滚上限（reason / D10）
+
+**文件作用域**：`src/ui/types.ts`、`src/client/recovery/RecoveryPanel.tsx`、`src/client/recovery/RollbackCard.tsx`、`src/ui/rollback-view.ts` + 对应 `*.test.ts`
+
+1. **`RecoveryLockRecoverResult` 缺 `reason`**：宿主拒绝分支回传（`recovery-orchestrator.ts:516`），客户端类型没声明，批 5 只能用 `as ... & { reason?: unknown }` 硬读。补进类型，去掉 cast。
+2. **D10 回滚留存上限用编译期常量**：`RollbackCard.tsx` 用 `ROLLBACK_MAX_POINTS_*` 写死「每会话 20 / 全局 50」，而宿主 `rollback-view.ts:379-384` 回传真实 `maxRecords/maxRecordsPerSession/maxGuards` ⇒ 宿主调过上限时用户按错数字删回滚点。改用宿主回传值，缺省回落常量。
+
+**基线红证**：贴 `ui/types.ts` 的 `RecoveryLockRecoverResult` 定义（无 `reason`）+ 批 5 的 cast 行 + `RollbackCard.tsx` 用常量的片段。
+
+### 第三轮共同纪律
+
+同前两轮，另加两条：
+
+- **提交前必须 `git diff --cached --name-only` 核暂存面**（`src/index.ts` 事故：别人的 `git add` 会跨进程留在索引里）。
+- 完成前必跑 `npm run arch:check`。
