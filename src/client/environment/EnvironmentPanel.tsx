@@ -77,19 +77,34 @@ function selectProfilesSlice(): PanelState {
 }
 
 /** host 侧 engine 错误码 → 文案（未知错误回退到通用模板，不显示裸英文码）。 */
-const ERROR_CODES = ['notLaunchable', 'launcherUnavailable', 'launchFailed', 'alreadyRunning', 'notRunning', 'stopFailed', 'instanceRunning', 'exists', 'notFound', 'currentProfile', 'invalidName', 'reservedName', 'unknownTemplate', 'managedProfile', 'deleteFailed'] as const
+const ERROR_CODES = ['notLaunchable', 'launcherUnavailable', 'launchFailed', 'alreadyRunning', 'notRunning', 'stopFailed', 'instanceRunning', 'exists', 'notFound', 'currentProfile', 'invalidName', 'reservedName', 'unknownTemplate', 'managedProfile', 'copyFailed', 'deleteFailed'] as const
 
+type ProfileErrorCode = (typeof ERROR_CODES)[number]
+
+/**
+ * **结构化 code 优先，字符串包含只作回落。**
+ *
+ * route 的回写形如 `{ error: message, code }`，`ConfigManagerApiError` 也透传 `code`；
+ * 但 deleteFailed / copyFailed 的 message 是裸 OS 文本（`EPERM: ...`、`copyFailed: EACCES ...`），
+ * 靠 `message.includes(code)` 对 deleteFailed 永远匹配不上 ⇒ 用户只看到 `EPERM…`，
+ * 不知道「档案仍在磁盘上」。按 code 查表才不依赖 message 的措辞。
+ */
 function profileErrorText(t: TranslateNS<'config-manager'>, error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
-  for (const code of ERROR_CODES) {
-    if (message === code || message.includes(code)) {
-      // launchFailed / stopFailed 的 message 形如 `<code>: <细节>`：细节是排障的唯一线索，不能吞掉
-      if ((code === 'launchFailed' || code === 'stopFailed' || code === 'deleteFailed') && message.includes(': ')) {
-        const tail = message.slice(message.indexOf(': ') + 2).trim()
-        return tail === '' ? t(`profiles.error.${code}`) : `${t(`profiles.error.${code}`)} — ${redact(tail)}`
-      }
-      return t(`profiles.error.${code}`)
+  const rawCode = (error as { code?: unknown } | null)?.code
+  const code: ProfileErrorCode | undefined =
+    typeof rawCode === 'string' && (ERROR_CODES as readonly string[]).includes(rawCode)
+      ? (rawCode as ProfileErrorCode)
+      : ERROR_CODES.find((c) => message === c || message.includes(c))
+  if (code !== undefined) {
+    // `launchFailed` / `stopFailed` / `deleteFailed` / `copyFailed` 的 message 形如 `<code>: <细节>`
+    // 或裸 OS 文本：细节是排障的唯一线索，不能吞掉
+    const withTail: readonly ProfileErrorCode[] = ['launchFailed', 'stopFailed', 'deleteFailed', 'copyFailed']
+    if (withTail.includes(code) && message.includes(': ')) {
+      const tail = message.slice(message.indexOf(': ') + 2).trim()
+      return tail === '' ? t(`profiles.error.${code}`) : `${t(`profiles.error.${code}`)} — ${redact(tail)}`
     }
+    return t(`profiles.error.${code}`)
   }
   return t('profiles.error.generic', { message: redact(message) })
 }

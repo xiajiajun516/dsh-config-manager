@@ -699,3 +699,45 @@ test('P-19 stop 守卫：缺 name/没在跑/停自己/停不掉 各自状态码'
     h.cleanup()
   }
 })
+
+/* ------------------------------------------- 错误码回写（env-P01 / env-P02 的后端一半） */
+
+test('P-20 copy 中途失败：回写 code=copyFailed，message 保留细节（client 才能查表）', async () => {
+  const h = harness()
+  try {
+    h.profiles.create('work', 'base')
+    // 真实失败（磁盘拒绝）在 Windows 上不好造：直接让 manager 抛它在真机上会抛的那个错。
+    h.profiles.copy = async () => {
+      throw new DshProfileError('copyFailed', "copyFailed: EACCES: permission denied, mkdir '/x/work-copy'")
+    }
+
+    const response = await call(h, '/copy', { body: { name: 'work', newName: 'work-copy' } })
+    assert.equal(response.status, 400)
+    const body = json(response)
+    assert.equal(body['code'], 'copyFailed', 'code 必须回写：client 靠它查 profiles.error.copyFailed')
+    assert.match(String(body['error']), /^copyFailed: EACCES/, '细节（排障唯一线索）不能被吞')
+    assert.equal(fs.existsSync(h.profileDir('work-copy')), false, '失败不许留半截目标目录')
+    assert.equal(h.history.length, 0, '失败不写成功审计')
+  } finally {
+    h.cleanup()
+  }
+})
+
+test('P-21 delete 失败：code=deleteFailed + message 是裸 OS 文本（client 必须按 code 查表）', async () => {
+  const h = harness()
+  try {
+    h.profiles.create('work', 'base')
+    h.profiles.removeAsync = async () => {
+      // manager 的真实形状：message 是裸 OS 错误，**不含** 'deleteFailed' 字样
+      throw new DshProfileError('deleteFailed', "EPERM: operation not permitted, unlink '/x/work/patch.yml'")
+    }
+
+    const response = await call(h, '/delete', { body: { name: 'work' } })
+    assert.equal(response.status, 400)
+    assert.equal(json(response)['code'], 'deleteFailed')
+    assert.doesNotMatch(String(json(response)['error']), /deleteFailed/, '不信 message 里带码名：这正是 client 旧实现会漏的原因')
+    assert.equal(fs.existsSync(h.profileDir('work')), true, '删不掉时目录必须还在（文案承诺「档案仍在磁盘上」）')
+  } finally {
+    h.cleanup()
+  }
+})
