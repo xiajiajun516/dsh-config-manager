@@ -52,7 +52,7 @@ export const zh = {
   'overview.quick.backupDone': '备份完成',
   // issue #43：宿主对 skipped/failed 也回 200 + ok:true，提示通道由 run.status 决定（文案按 skipReason 区分）
   'overview.quick.backupSkippedDisabled': '已跳过：定时备份未启用（没有生成任何备份文件）',
-  'overview.quick.backupSkippedRunning': '已跳过：上一次备份仍在进行中',
+  'overview.quick.backupSkippedRunning': '已跳过：上一次备份仍在运行中',
   'overview.quick.backupSkippedConflict': '已跳过：另一项任务正在执行（防重）',
   // 分档后这句话只留给「真被另一项活任务持有」；残留锁/SAFE MODE/不可用各有自己的键（issue：locks 为空也说被占用）
   'overview.quick.backupSkippedLocked': '已跳过：另一个任务正在使用环境锁，稍后重试即可',
