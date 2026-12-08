@@ -439,7 +439,9 @@ const CONTROL_TIER = new Set(['24px','28px','32px'])   // --cm-h-sm/md/lg，DESI
 | 6 | `rollback`（§17）归 `COMPONENT` 而非派工单括号里的「基础节」 | **待复核**：理由见 §2.0 表下说明（它是 32 个 `.rollback*` 组件类，不是页面） |
 | 7 | 全量重新编号 | **不落（有意）**：正文 19 处自引用 `§N` 会同时失准，改它们超出「只改锚点」授权。守卫按 `id`，不受影响 |
 | 8 | `PAGE_SHELL` 第四种切法（60 个页面外壳类） | **待办**：等 environment 试点跑完 + §8 的 10 条搬完，再与 `PAGE_ONLY` 合并立守卫。规格见 §2.0 末尾，实测数据见 `css-budget.md` §7.2 |
-| 9 | 30 个孤岛类 | **已删 16 个 / −107 行**（代码零引用 + `DESIGN.md` 零描述，逐条断言的删除脚本 + 全仓取证）。**剩 14 个——队长已裁「不删」**：`mergeOverview` `mergeTile` `mergeTileValue` `mergeTileLabel` `mergeIconLabel` `mergeFooterSummary` `mergeSection` `mergeSectionHead` `mergeActionActive` `mergeConflictRow` `mergeKind` `settingsTabs` `settingsTab` `settingsTabOn`。理由：同步页重构马上要做到那个面板，`DESIGN.md:997-1019`（合并面板）与 `:1478`（同步设置页签）是他唯一的设计依据，先删等于让他瞎写。**待办**：等同步页重构把合并面板 / 设置页签改到 `SyncConfirmView` 那套类之后，这 14 个类 + `DESIGN.md` 两段**一起作废**，预估 −90 行。**现在不要动 `DESIGN.md:997-1019` / `:1478`。** |
+| 9 | 30 个孤岛类 | **已删 16 个 / −107 行**。剩 **15 个**（三页组 2026-12-08 实测订正：原记 14 个，**漏了 `mergeScroll`**；合计 22 个规则块 / 127 行声明，分布在 `L7954–L8076`(123 行) + `L8708–L8741`(34 行) ⇒ **可回收 157 行**，不是 −90）：`mergeOverview` `mergeTile` `mergeTileValue` `mergeTileLabel` `mergeIconLabel` `mergeFooterSummary` `mergeSection` `mergeSectionHead` `mergeActionActive` `mergeConflictRow` `mergeKind` `mergeScroll` `settingsTabs` `settingsTab` `settingsTabOn`。**订正后的前提**：`:997-1019` **只删类名、4 条判据必留**（判据仍在用；`:1024`「`.mergeScroll` 已并入限高内滚组」那句是假的——L2729–L2733 的组里没有它）；`:1478` **只删页签那一句**（另外 12 个 `settings*` 类是活的：`settingsPage`/`settingsGroup`/`settingsRow*` 在 `AutoSyncCard`/`SyncSecuritySection`/`SyncSettingsDialog` 里被调用，页签已换成 `Segmented`）。时点不变（同步页收口那轮）。**现在不要动 `DESIGN.md:997-1019` / `:1478`。** |
+| 11 | 孤儿类**常驻检查** | **已建** `scripts/check-css-orphans.mjs`（报告模式、不阻断；`--fail` 可升阻断）。首次报告：**15 个孤儿，全部「文档在描述」，0 个可随时删**。已接进 `npm run check:css`（进而进 `check:all`） |
+| 12 | 状态色「文字档」token | **已建**（2026-12-09 视觉冒烟 R1–R4）：`--cm-ok-label` / `--cm-error-label` / `--cm-accent-label` + 重定义 `--cm-warn-label`，全部 = 本体向 `--cm-text-1` 混合（55/80/85/58）。**四态本体（--cm-ok 25 处消费 / --cm-error 38 / --cm-accent 75）一个都没动** |
 | 10 | `PAGE_SHELL` 60 类逐类归组 | **已完成**，见 [`page-shell-triage.md`](page-shell-triage.md)：A 真外壳 **27**（起步违规 **0**，可一次立绿）/ B 应换原语 **12**（5 个原语需加可选 prop，**零新建**）/ C 排版块 **17**（起步违规 **13** 条 `color`）/ D 容器状态底色 **4**（起步违规 **3**）。三组不够——`statStrip`/`profileRow` 这类「容器状态底色」需第 4 组 `SURFACE` |
 
 ---
@@ -488,3 +490,57 @@ const CONTROL_TIER = new Set(['24px','28px','32px'])   // --cm-h-sm/md/lg，DESI
 | 本文件 | 本条 + §9 环境陷阱 |
 
 **`module.css` 本轮零改动**（9124 不变）——守卫不需要改样式就能立绿，这正是 A 组「起步违规 0」的意义。
+
+---
+
+## 11. 视觉冒烟 R1–R5 处置（DS-S2 第四轮，2026-12-09）
+
+### 11.1 R1–R4 对比度：**全部达标**（16 个测量点、双主题、0 项不达标）
+
+做法：**不动状态色本体**（`--cm-ok` 25 处消费 / `--cm-error` 38 / `--cm-accent` 75 / `--cm-warn` 24，动本体是全局地震），改为在 §1 增三档**文字档** token，并对 `--cm-warn-label` 重定义。文字档 = 本体向 `--cm-text-1` 混合 —— 浅色下压暗、深色下提亮，**两个主题同向改善**。
+
+| 站点 | 改前（浅/深） | 改后（浅/深） |
+|---|---|---|
+| `.stepperDot[done]`（R1） | **1.99** / 4.63 | **5.08** / 6.44 |
+| `.badge[ok]` | **2.09** / 5.17 | **5.34** / 7.20 |
+| `.badge[warn]` | **1.96** / 5.21 | **4.73** / 6.99 |
+| `.badge[error]` | **3.82** / **3.76** | **5.34** / **4.65** |
+| `.stepperDot[current]`（R2） | **4.23** / 8.12 | **4.78** / 8.70 |
+| `.selectOption[danger]`（R3） | **4.44** / **4.05** | **6.21** / 5.01 |
+| `.dangerButton`（R3） | 4.50 / **4.24** | **6.29** / 5.24 |
+| `.badge[info]`（R4） | **3.75** / 5.00 | **4.73** / 5.69 |
+
+**比审计多查出 2 项**：`.badge[ok]` 2.09（浅）、`.badge[warn]` 1.96（浅）——审计只标了 `badge[info]` 深色 4.44，我这两个是按真实 `token-resolved.json` + 声明做 alpha 合成算的。
+
+比例由计算器解出（保留最多原色、仍 ≥4.5）：`ok 55%` / `error 80%` / `accent 85%` / `warn 58%`；`stepperDot[current]` 底色 `accent 92%`。**净行数 0**（注释压成行内），`lineCount` 仍 **9124**。
+
+### 11.2 R5 `.viewBody` 加 `overflow`：**不做**（前提在真实链上不成立）
+
+真实 flex 链是**有界**的：
+
+```text
+.section{height:100%; min-height:0; overflow:hidden}
+  └ .shellContent{flex:1 1 auto; min-height:0; display:flex}
+      └ .shellMain{flex:1 1 auto; min-height:0; overflow-y:auto}   ← 滚动容器在这里
+          └ .pagePad{flex:1 1 auto; min-height:0}
+              └ .viewBody{flex:1 1 auto; min-height:0}             ← 不加 overflow
+```
+
+用**真实嵌套**重造 harness（审计那版少了 `shellContent`/`shellMain`/`pagePad` 三层）实测：
+
+- `check_design` 564×690：**「页面高 690（一屏放得下）；里面有 1 块能单独滚的区域」** ⇒ 只有一个滚动区，**没有双滚动条**。
+- 它同时报「状态栏与内容文字叠在一起」——这是**矩形假象**：滚动容器外的元素 rect 仍与 footer 相交，但已被 `overflow` 裁掉。
+- `look_design` 滚到底的真实截图：**状态栏干净、内容在其上方滚动，无叠压**。
+
+⇒ 给 `.viewBody` 加 `overflow-y:auto` 会在 `.shellMain` 里**套出第二个滚动容器**（正是要避免的双滚动条）。**结论：不加。** 审计那条是 harness 结构造成的假象，不是产品缺陷。
+
+### 11.3 孤儿类常驻检查 + 15 类待办订正
+
+`scripts/check-css-orphans.mjs`：
+
+- **报告模式**（恒 exit 0），`--fail` 升阻断，`--json` 机读
+- 判据：可达 = ① `css.<name>` / `css['<name>']` 被引用，或 ② 与可达类在**同一选择器分支**内构成祖先/后代
+- **踩过一个假阴性**：起初把 `.tableScroll, .mergeScroll, …` 这种**逗号组**也当传染 —— 逗号组是独立选择器，导致 `mergeScroll` 被判可达、只报 14 个。改成「只在同一分支内传染」后报 **15 个**，与三页组实测一致
+- 首次报告：**15 个孤儿，全部「文档在描述」，0 个「可随时删」** ⇒ 现在一个都不该删
+
+已接进 `check:all`：`check:css` = 四条 CSS 守卫 + 孤儿报告。
