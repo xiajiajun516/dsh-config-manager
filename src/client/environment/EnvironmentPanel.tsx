@@ -45,12 +45,12 @@ import { Modal } from '../common/Modal.tsx'
 import { toast } from '../common/toast-store.ts'
 import { copyTextToClipboard } from '../common/clipboard.ts'
 import {
-  bundleLines, canLaunchProfile, copyWarningKey, countIncompleteProfileCopies, dependencyLines, formatBytes,
+  bundleLines, canLaunchProfile, copyDurationText, copyWarningKey, countIncompleteProfileCopies, dependencyLines, formatBytes,
   formatProfileTime, incompleteCopyFacts, incompleteCopyStartedAtText, isIncompleteProfileCopy, issueLabelKey,
   launchBlockReason, launchState, launchWarningKey, profileInstallCommand, profileRowAction, profileRowCapabilities,
   profileRowFacts, profileShapeLabelKey, profilesPanelPhase,
   profileVersionFacts, sessionFormatRisk,
-  restartCommand, runningRecordFor, shapeLabelKey, sortProfilesForDisplay, stopResultKey, summarizeProfiles,
+  restartCommand, runningRecordFor, runningStartedAtText, shapeLabelKey, sortProfilesForDisplay, stopResultKey, summarizeProfiles,
   suggestCopyName, validateProfileNameInput,
 } from '../../ui/dsh-profiles-view.ts'
 import css from '../config-manager.module.css'
@@ -427,6 +427,8 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
     : launchBlockReason({ name: launchBlocked, shape: profileList.find((p) => p.name === launchBlocked)?.shape ?? 'generic' })
   /** 最近一次复制回执（切片字段的本地别名） */
   const copyResult = state.copyResult
+  // env-P09：耗时先算一次（回执里既是文案参数又是「要不要渲染」的判据，不在 JSX 里调两遍）
+  const copyDuration = copyResult === null ? '' : copyDurationText(copyResult.durationMs)
 
   return (
     <div className={css.viewBody}>
@@ -480,12 +482,17 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
             </span>
           </div>
         )}
-        {state.running.map((record) => (
+        {state.running.map((record) => {
+          // env-P08：启动时刻。同档案多开时（一个起两次 / 外部再起一个）端口与来源都一样，
+          // 只有「谁先起」能回答「哪个是我刚启动的那个」。心跳读不到 → null，整段不渲染。
+          const startedAtText = runningStartedAtText(record.startedAt)
+          return (
           <div key={record.name} className={css.kvRow}>
             <span className={css.kvKey + ' ' + css.mono} title={record.name}>{record.name}</span>
             <span className={css.kvValue}>
               {record.port !== null && <>{t('profiles.running.port', { port: record.port })}{' · '}</>}
               {t(record.current ? 'profiles.running.originCurrent' : record.owned ? 'profiles.running.originOwned' : 'profiles.running.originExternal')}
+              {startedAtText !== null && <>{' · '}{t('profiles.running.startedAt', { time: startedAtText })}</>}
             </span>
             {record.url !== null && <Button size="sm" href={record.url}>{t('profiles.running.open')}</Button>}
             {/* env-P06：心跳来源（外部实例）没有 URL（别人的 token 不回传），原来这一行既不能打开也不能复制，
@@ -515,7 +522,8 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
               </Button>
             )}
           </div>
-        ))}
+          )
+        })}
       </Card>
 
       {/* —— 「启动该档案」的反馈：就绪给带 token 的认证 URL；没就绪给告警 + 日志路径 —— */}
@@ -562,6 +570,8 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
       {copyResult !== null && (
         <Banner kind={copyResult.warnings.length > 0 ? 'warn' : 'ok'}>
           <div>{t('profiles.duplicate.done', { name: copyResult.name })}</div>
+          {/* env-P09：耗时是「等它值不值得」的唯一凭据 —— 285 MB / 30 s 不能看起来像瞬间完成 */}
+          {copyDuration !== '' && <div className={css.hint}>{t('profiles.duplicate.duration', { duration: copyDuration })}</div>}
           {copyResult.warnings.map((warning) => (
             <div key={warning}>
               <div>{t(copyWarningKey(warning))}</div>
