@@ -35,9 +35,12 @@ import { runStore, toProfilesStoreSlice, type ProfilesStoreSlice } from '../run-
 import { RecoveryPanel } from '../recovery/RecoveryPanel.tsx'
 import type { RecoveryPort } from '../../ui/types.ts'
 import type { IncidentApi } from '../recovery/incident-api.ts'
-import { Badge, Banner, Button, Card, Checkbox, Empty, IconButton, SectionTitle, Segmented } from '../common/ui.tsx'
+import { Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle, Segmented } from '../common/ui.tsx'
 import { ErrorBanner } from '../common/ErrorBanner.tsx'
-import { Icon } from '../common/Icon.tsx'
+import { MoreMenu } from '../common/MoreMenu.tsx'
+import {
+  profileRowMenuItems, profileRowMenuLabelKey, profileRowMenuPatch, type ProfileRowMenuAction,
+} from './profile-row-menu.ts'
 import { Skeleton, SkeletonList } from '../common/Skeleton.tsx'
 import { Select } from '../common/Select.tsx'
 import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
@@ -738,41 +741,27 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
                           {t('profiles.launch')}
                         </Button>
                       )}
-                      {/* 2026-11-14（W5 / 稿 P-04）：复制与删除回到**文字按钮** —— 行里同时出现
-                          「启动 / 停止」「复制」「删除」三处动作时，图标按钮要靠悬停才认得出哪个是删除，
-                          而删除是不可恢复操作：它必须自带「危险 → 红描边 + 文字」的自解释。
-                          改名仍是铅笔图标 + aria-label：它是低频操作，四颗文字按钮在 564px 画布上
-                          会挤成一排，扫读反而变慢（复制/删除是每行都要扫的，改名不是）。 */}
-                      {caps.duplicate && (
-                        <Button
-                          size="sm"
-                          disabled={state.copying}
-                          onClick={() => {
-                            patch({
-                              copyTargetName: profile.name,
-                              copyValue: suggestCopyName(profile.name, profileList.map((p) => p.name)),
-                              copyIncludeModules: profile.hasNodeModules,
-                              error: null,
-                            })
-                          }}
-                        >
-                          {t('profiles.duplicate')}
-                        </Button>
-                      )}
-                      {caps.rename && (
-                        <IconButton
-                          icon={<Icon name="pencil" />}
-                          label={t('profiles.rename')}
-                          onClick={() => { patch({ renameTargetName: profile.name, renameValue: profile.name, error: null }) }}
-                        />
-                      )}
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        onClick={() => { patch({ deleteTargetName: profile.name, deleteCurrentConfirmed: false, error: null }) }}
-                      >
-                        {t('profiles.delete')}
-                      </Button>
+                      {/* 行内动作（稿 P-04 / EV-01）：启动·停止留在行内（每行都要扫），
+                          复制 / 改名 / 删除收进 `⋯` 命令菜单 —— driveline 四颗文字按钮在 564px 画布上
+                          会挤成一排。判定仍全部来自 `profileRowCapabilities`（经 `profileRowMenuItems`），
+                          组件不自行推断；删除项自带 danger（红字），且必须打开原有的确认弹窗。 */}
+                      <MoreMenu
+                        mode="command"
+                        label={t('profiles.rowMenu.label')}
+                        items={profileRowMenuItems(caps).map((item) => ({
+                          id: item.id,
+                          label: t(profileRowMenuLabelKey(item.id)),
+                          danger: item.danger,
+                        }))}
+                        disabled={state.copying || state.stopping !== null || state.launching !== null}
+                        onSelect={(id) => {
+                          patch(profileRowMenuPatch(id as ProfileRowMenuAction, {
+                            name: profile.name,
+                            copyName: suggestCopyName(profile.name, profileList.map((p) => p.name)),
+                            hasNodeModules: profile.hasNodeModules,
+                          }))
+                        }}
+                      />
                     </span>
                   </div>
                 </div>

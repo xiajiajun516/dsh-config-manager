@@ -28,21 +28,40 @@ import {
   type SelectOption,
 } from '../../ui/select-model.ts'
 import { ChevronDownIcon } from './Icon.tsx'
+// 体积纪律同 Icon.tsx：从独立模块路径取，不走桶导出。
+// 为什么不进 Icon.tsx 的图标表：本轮授权只到本文件；`⋯` 目前只有本组件一个消费方，
+// 为一个图标扩共享表会让「图标只经 Icon.tsx」这条约束多一处例外。要收编随时可移。
+import MoreHorizontal from 'lucide-react/dist/esm/icons/more-horizontal.mjs'
 import { menuAlign } from './menu-align.ts'
 import css from '../config-manager.module.css'
 
 export interface MoreMenuItem {
-  /** 页面 id（与 PanelId 一致） */
+  /** 页面 id（`mode='nav'`）或动作 id（`mode='command'`） */
   id: string
   /** 已本地化的文案 */
   label: string
+  /**
+   * 仅 `mode='command'` 生效：该项是破坏性动作（红字 + `data-danger`）。
+   * 导航模式忽略本字段 —— 页签没有「危险」可言。
+   */
+  danger?: boolean
 }
+
+/**
+ * 语义分流（2026-12-08 新增）：
+ *  - `nav`（默认，行为一字未改）：导航溢出，项是**单选** ⇒ `role="menuitemradio"` + `aria-checked`；
+ *  - `command`：行内动作菜单，项是**命令**（点一次执行一次）⇒ `role="menuitem"`，**不带**
+ *    `aria-checked`。用 menuitemradio 装命令会让读屏把「改名」念成「未选中的单选项」，那是无障碍缺陷。
+ *
+ * 两组语义并存但互斥，靠本字段分流；新增消费者不传该字段时保持 `nav` 的既有行为。
+ */
+export type MoreMenuMode = 'nav' | 'command'
 
 export interface MoreMenuProps {
   /** 被移出导航条的项（**至少一项**；为空时本组件不该被渲染） */
   items: MoreMenuItem[]
-  /** 当前页 id：命中时按钮高亮，菜单里对应项标选中 */
-  activeId: string
+  /** 当前页 id：命中时按钮高亮，菜单里对应项标选中（**仅 nav 模式使用**） */
+  activeId?: string
   onSelect: (id: string) => void
   /** 按钮与菜单的无障碍名（如「更多页面」） */
   label: string
@@ -52,9 +71,11 @@ export interface MoreMenuProps {
    * 这里只负责「点不开、键盘也打不开」。
    */
   disabled?: boolean
+  /** 语义与触发器形态：`nav` = 页签「更多 ▾」；`command` = 图标 `⋯`。默认 `nav`。 */
+  mode?: MoreMenuMode
 }
 
-export function MoreMenu({ items, activeId, onSelect, label, disabled = false }: MoreMenuProps) {
+export function MoreMenu({ items, activeId, onSelect, label, disabled = false, mode = 'nav' }: MoreMenuProps) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const [align, setAlign] = useState<'start' | 'end'>('start')
@@ -62,9 +83,10 @@ export function MoreMenu({ items, activeId, onSelect, label, disabled = false }:
   const listRef = useRef<HTMLDivElement | null>(null)
   const menuId = useId()
 
+  const command = mode === 'command'
   const options: SelectOption[] = items.map((item) => ({ value: item.id, label: item.label }))
-  /** 当前页在「更多」里：按钮必须高亮，否则导航条上找不到「我在哪」。 */
-  const activeInOverflow = items.some((item) => item.id === activeId)
+  /** 当前页在「更多」里：按钮必须高亮，否则导航条上找不到「我在哪」。命令模式无此概念。 */
+  const activeInOverflow = !command && activeId !== undefined && items.some((item) => item.id === activeId)
 
   const close = (refocus: boolean): void => {
     setOpen(false)
@@ -74,7 +96,7 @@ export function MoreMenu({ items, activeId, onSelect, label, disabled = false }:
 
   const openMenu = (): void => {
     if (disabled) return
-    setActive(initialActiveIndex(options, activeId))
+    setActive(initialActiveIndex(options, activeId ?? ''))
     setAlign(menuAlign(rootRef.current))
     setOpen(true)
   }
@@ -124,7 +146,7 @@ export function MoreMenu({ items, activeId, onSelect, label, disabled = false }:
         event.preventDefault()
         const delta = event.key === 'ArrowDown' ? 1 : -1
         if (!open) {
-          setActive(initialActiveIndex(options, activeId))
+          setActive(initialActiveIndex(options, activeId ?? ''))
           setAlign(menuAlign(rootRef.current))
           setOpen(true)
           return
@@ -173,8 +195,8 @@ export function MoreMenu({ items, activeId, onSelect, label, disabled = false }:
     >
       <button
         type="button"
-        className={css.navMore}
-        // 当前页被藏进「更多」时按钮高亮：与 .navTab[data-active] 同一套视觉
+        className={command ? css.iconBtn : css.navMore}
+        // 当前页被藏进「更多」时按钮高亮：与 .navTab[data-active] 同一套视觉（命令模式无此概念）
         data-active={activeInOverflow ? '' : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -185,8 +207,15 @@ export function MoreMenu({ items, activeId, onSelect, label, disabled = false }:
         onClick={() => { if (disabled) return; if (open) close(false); else openMenu() }}
         onKeyDown={onKeyDown}
       >
-        {label}
-        <ChevronDownIcon size={12} className={css.selectChevron} />
+        {command
+          // 命令模式：图标 `⋯`（不改用 .navMore 的页签外观——那是导航条的语义）
+          ? <MoreHorizontal size={14} aria-hidden="true" />
+          : (
+            <>
+              {label}
+              <ChevronDownIcon size={12} className={css.selectChevron} />
+            </>
+          )}
       </button>
       {open && (
         <div ref={listRef} id={menuId} className={css.selectMenu} role="menu" aria-label={label}>
@@ -194,8 +223,10 @@ export function MoreMenu({ items, activeId, onSelect, label, disabled = false }:
             <div
               key={option.value}
               className={css.selectOption}
-              role="menuitemradio"
-              aria-checked={option.value === activeId}
+              // 两组语义互斥：命令用 menuitem（无 aria-checked），导航用 menuitemradio（有）
+              role={command ? 'menuitem' : 'menuitemradio'}
+              aria-checked={command ? undefined : option.value === activeId}
+              data-danger={command && items[index]?.danger === true ? '' : undefined}
               data-active={index === active ? '' : undefined}
               title={option.label}
               onMouseEnter={() => { setActive(index) }}
