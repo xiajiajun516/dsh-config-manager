@@ -39,7 +39,7 @@ import type { ConsultReport } from '../../core/migration-consult.ts';
 import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/http.ts';
 import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/routes.ts';
 import type { SyncV2Result } from '../../ui/sync-v2/availability.ts';
-import type { SyncV2DashboardView, SyncV2DevicesView, SyncV2TaskRow } from '../../ui/sync-v2/read-models.ts';
+import type { SyncV2DashboardView, SyncV2DevicesView, SyncV2DiffView, SyncV2TaskRow } from '../../ui/sync-v2/read-models.ts';
 import type { SyncV2TaskAction } from '../../ui/sync-v2/task-actions.ts';
 import type { ExportPreviewResponse } from '../api.ts';
 import type { UiT } from '../../ui/i18n.ts';
@@ -1029,6 +1029,17 @@ export interface SyncV2RunResponse {
   readonly report: SyncV2RunReport | null
 }
 
+/**
+ * `previewDiff()` 的返回：**三段互斥**，对应失败真正发生的那一层。
+ *
+ * 为什么不用一个 `Result` 包住异常：同步域里「没拿到应答」「拿到的不是数据面答案」「数据面说读不出」
+ * 的下一步处置完全不同（重试网络 / 升级宿主 / 看原因码），压成一句话用户无从下手。
+ */
+export type SyncDiffFetch =
+  | { readonly stage: 'answer'; readonly answer: SyncV2Result<SyncV2DiffView> }
+  | { readonly stage: 'request-failed'; readonly detail: string }
+  | { readonly stage: 'shape-mismatch'; readonly status: number }
+
 /** 远程同步浏览器半数据入口（备份与迁移页第 4 个 tab 的注入业务面） */
 export class SyncApi {  readonly t: UiT
   constructor(t: UiT) {
@@ -1073,12 +1084,42 @@ export class SyncApi {  readonly t: UiT
     );
   }
 
-  /** Sync 2.0：设备表（本机优先；`current` 由引擎指明，客户端不拿主机名猜）。缺数据源 → `available:false`。 */
+  /**
+   * Sync 2.0：设备表（本机优先；`current` 由引擎指明，客户端不拿主机名猜）。缺数据源 → `available:false`。
+   */
   async getSyncV2Devices(): Promise<SyncV2Result<SyncV2DevicesView>> {
     return syncV2Answer<SyncV2DevicesView>(
       await getJsonAnswer<unknown>(SYNC_V2_API.devices, this.t, SYNC_OPTS),
       this.t,
     );
+  }
+
+  /**
+   * Sync 2.0：**差异预览**（六类对象差异，只读）。
+   *
+   * 为什么返回值比另外三个读端点多一层：这一屏要回答「**哪一步**没说成话」，而失败发生在
+   * 三个互不相同的地方，混成一个布尔就没法给用户可执行的下一步 ——
+   * - `request-failed`：连应答都没拿到（网络 / 超时 / 应答不是 JSON / 网关兜底页）；
+   * - `shape-mismatch`：拿到了应答，但它不是数据面的信封（反代页 / 老宿主 / 路径被占）——
+   *   这一档**不许**冒充「读不出」，否则界面会把陌生 JSON 说成「引擎未实现」；
+   * - `answer`：真正的数据面答案（`available:false` 是**正常答案**，原因码原样往上传）。
+   *
+   * 三段由**控制流**分开（每一段各自 try/catch），不靠字符串匹配错误消息。
+   * `groupId` 不传：v2 尚无 group 注册表，`scanLocal` / `observeRemote` 一律按「当前生效通道」语义忽略它
+   * （见 `src/sync/v2/engine/section-scan.ts` 文件头）。
+   */
+  async previewDiff(): Promise<SyncDiffFetch> {
+    let raw: JsonAnswer<unknown>;
+    try {
+      raw = await postJsonAnswer<unknown>(SYNC_V2_API.diff, {}, this.t, SYNC_OPTS);
+    } catch (error) {
+      return { stage: 'request-failed', detail: error instanceof Error ? error.message : String(error) };
+    }
+    try {
+      return { stage: 'answer', answer: syncV2Answer<SyncV2DiffView>(raw, this.t) };
+    } catch {
+      return { stage: 'shape-mismatch', status: raw.status };
+    }
   }
 
   /**

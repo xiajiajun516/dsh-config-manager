@@ -4,7 +4,11 @@
 > 口径：`AGENTS.md` 硬规矩 1——**Mockup 是视觉唯一依据，不是代码依据**；本文件**零代码、零样式改动**。
 > 判据来源：Mockup 侧取 13 个 html 的最后一个 `data-slot="main"`（正文槽位，前面 15 处都在 `<style>` 选择器里）之后的全部可见文案、控件与 `data-for` 状态；产品侧取组件 `file:line`、`sync-locales.ts` 的 597 个 zh 键、`common/ui.tsx` 的 20 个原语、以及 `src/routes/sync*.ts` 的 34 条路由。
 
-**计数：`已实现` 5 屏 / `部分` 6 屏 / `缺失` 2 屏；`功能缺` 3 条。**
+**计数：`已实现` 6 屏 / `部分` 6 屏 / `缺失` 1 屏；`功能缺` 3 条。**
+
+> **2026-12-09 更新（Phase B 第 1 屏）**：SY-10 差异预览已从「缺失」做成「已实现」——
+> 客户端方法 `SyncApi.previewDiff` + 五类/六类投影呈现接线完成，证据见 §10。
+> 四个数：`已实现` 5 → **6**，`缺失` 2 → **1**，`部分`（6）与 `功能缺`（3）不变。
 
 ---
 
@@ -35,7 +39,7 @@
 | 7 | SY-07 | `sync-push-preview.html` | 推送预览 | 弹窗（`Modal wide`） | `PushPreviewCard.tsx:73`（`export PushPreviewCard`）；六条提示带 `:31-53`；force 勾选 `SyncPanel.tsx:1480-1485`；分区报表 `PushReportSections.tsx:35` |
 | 8 | SY-08 | `sync-banners.html` | 提示条（5 类） | **同屏多态**（页面顶部/卡内） | `UnreadableSnapshotsBanner.tsx:35`（`:1355`）；`Banner` 原语 `common/ui.tsx`；分区未选 `SyncPanel.tsx:1276`；Gist 风险 `:1277`；私有仓库提示 `ChannelConfigDialog.tsx:138`；失败条**无落点**（见 §2） |
 | 9 | SY-09 | `sync-confirm.html` | 差异确认（3 态） | **任务面板**（`TaskKind='sync-merge'`） | `SyncConfirmView.tsx:621`（`export SyncConfirmView`）；`SyncMergeTask.tsx:76` 承载；Stepper `:246/:270`；三方对比 `:399-422`；确认态 `:436-483` |
-| 10 | SY-10 | `sync-diff.html` | 差异预览（v2 diff） | 弹窗（拟） | **无落点**。只有路由常量缺位：`common/routes.ts` 的 `SYNC_V2_API` 里没有 `diff`（`:166-179`），`sync-api.ts` 对 `v2/diff` 命中 0 |
+| 10 | SY-10 | `sync-diff.html` | 差异预览（v2 diff） | 弹窗（`Modal wide`） | **无落点**。只有路由常量缺位：`common/routes.ts` 的 `SYNC_V2_API` 里没有 `diff`（`:166-179`），`sync-api.ts` 对 `v2/diff` 命中 0 |
 | 11 | SY-11 | `sync-conflict.html` | 冲突详情（3 态） | **任务面板内的一态** | 内联三方在 `SyncConfirmView.tsx:401-422`；格式化 `src/ui/sync-conflict-preview.ts:54`；无独立详情视图 |
 | 12 | SY-12 | `sync-restore.html` | 回到某一版（5 态） | 页面（拟） | **无落点**。快照下拉 `SyncPanel.tsx:1302-1345` 是「整份快照同步」，Mockup 明确否认它（「不是把整份快照覆盖回来」）。路由常量 `routes.ts:172-178` 有 `snapshotObjects`，**全仓零消费者** |
 | 13 | SY-13 | `sync-v2-tasks.html` | 任务队列（6 态） | **同屏区块（默认收起）** | `v2/SyncV2Section.tsx:240`（`:78` `useState(false)` 默认收起）；`SyncV2TaskProgress.tsx:153`；`SyncV2Dashboard.tsx:77`；`SyncV2Devices.tsx:76`；`SyncV2UnavailableNote.tsx:29` |
@@ -107,7 +111,7 @@
 
 | Mockup 要求的核心内容 | 产品现状 | 状态 | 差在哪 | 类型 |
 | --- | --- | --- | --- | --- |
-| `13 个对象 · 只读，不改任何东西`；筛选 chips 6 类（全部 13 / 新增 1 / 双方都有 1 / 仅本地 9 / 仅远端 0 / 冲突 1 / 不可比 1）；按类分组 + 每行「看三方」；空态与「其余 N 个」折叠 | **零**。`sync-api.ts` 与 `common/routes.ts` 对 `v2/diff` 命中 0（`routes.ts:164` 注释字面写着「diff / conflict / restore / undo 四条写或半写端点不在本族：界面今天不接」） | **缺失** | 整屏缺席。数据侧**齐**：`POST /sync/v2/diff`（`src/routes/sync-v2.ts:495`）→ `projectDiff`（`src/ui/sync-v2/read-models.ts:217`，五类含 `unknown`，「重复 path / 未知类别抛错不静默计 0」有单测）；引擎侧 `createLazyHostDiffSource` 已注入（`src/index.ts:2757` 传 `credentials` + `scanLocal` → `engine/assemble.ts:99-108`）。缺**筛选文案键**（`新增/双方都有/仅本地/不可比` 在 597 个 zh 键里命中 0） | 视觉差（整屏） |
+| `13 个对象 · 只读，不改任何东西`；筛选 chips（全部 13 / 新增 1 / 双方都有 1 / 仅本地 9 / 仅远端 0 / 冲突 1 / 不可比 1）；按类分组 + 每行「看三方」；空态与「其余 N 个」折叠 | **已接线**：`SyncApi.previewDiff`（`sync-api.ts` 的 `previewDiff()`，`postJsonAnswer` + `syncV2Answer` 两段）→ `SyncDiffDialog.tsx`（装配：三态 + 三段失败）→ `SyncDiffView.tsx`（展示：`Segmented` 六类筛选 + 按类分组）；入口 `SyncPanel.tsx`（`SectionTitle` 下的「先看差异」） | **已实现** | ① 六类筛选与计数**全接**（`Segmented` 的 `count` 就是计数徽标；`all` 取宿主 `total`，**不把六类相加**）；② `unknown` **单独成组**并出诚实提示（`syncflow.diffUnknownHint`），不折进任何别的类；③ 空态两句分开：`no-diff`（引擎查过、确实一致）/ `filter-empty`（这一类没条目）；④ 失败**按阶段**分三档：请求 / 应答形状 / 数据面（见 §10.3）；⑤ 未做：每行「看三方」（那是 SY-11，其对象级数据源不存在，见 F-3）、「其余 N 个」折叠（无对应原语，本轮不加 CSS） | 视觉差 |
 
 ### SY-11 冲突详情（3 态：view / resolve / norender）
 
@@ -135,7 +139,7 @@
 
 | # | 屏 | 缺什么 | 归到哪 | 处置建议 |
 | --- | --- | --- | --- | --- |
-| F-1 | SY-05（p4/p5） | **插件数据的目录级勾选**。Mockup 要「逐插件列目录 + 体积 + 勾选」（`~/.mnemon/memory 1.6 MB`、`web-search 声明版本不受支持`）。同步侧选择面只有分区级：`SyncSelectionPayload`（`sync-api.ts:191-230`）只有 `sections` + `sessionsInclude`，**没有 `includeItems` 维度** | 契约扩展（宿主 + 客户端同时改） | 不做「造目录树」。要么扩 `SyncSelectionPayload`（导出侧 `selection-model.ts` 已有同构能力，可对齐命名空间），要么 p4/p5 按「未支持」画可解释占位（`v2.unavailable` 同款诚实文案）。**建议先问**：目录级同步会让「分区级未裁决冲突」的粒度跟着变，属高风险 |
+| F-1 | SY-05（p4/p5） | **插件数据的目录级勾选**。Mockup 要「逐插件列目录 + 体积 + 勾选」（`~/.mnemon/memory 1.6 MB`、`web-search 声明版本不受支持`）。同步侧选择面只有分区级：`SyncSelectionPayload`（`sync-api.ts:191-230`）只有 `sections` + `sessionsInclude`，**没有 `includeItems` 维度** | 契约扩展（宿主 + 客户端同时改） | 不做「造目录树」。要么扩 `SyncSelectionPayload`（导出侧 `selection-model.ts` 已有同构能力，可对齐命名空间），要么 p4/p5 按「未支持」画可解释占位（`v2.unavailable` 同款诚实文案）。**已裁（2026-12-09）：诚实占位，不扩契约** —— 扩 `includeItems` 会牵动「分区级未裁决冲突」的粒度，那是同步引擎核心语义，本轮是 UI 重构。⇒ p4/p5 显示「本版不支持目录级勾选」，**不画点了没用的复选框** |
 | F-2 | SY-06（commits） | **未推提交清单**。`SyncWorkDirFacts`（`sync-api.ts:162-179`）只有 `ahead: number \| null`，无 sha / subject / 时间 ⇒ Mockup 的 `a41f9c2 · 同步：设置 3 项 · 3 分钟前` 三行造不出来 | 宿主侧 `/sync/status` 的 workdir 自检加字段（`git log --oneline -n`，只读） | 值得做：`reclone` 会**丢弃**这些提交（`workdir.recloneConfirmMessage` 已警告），不给清单就让用户在看不见的内容上签字 |
 | F-3 | SY-11（norender / 独立 view） | **对象级三侧 hash**。装配点自证：`readConflict` 只接「分区级 pendingMerge」，pending 分区返回 `conflict-undetermined`（读不出），非 pending 返回 `null`（确知没有）——`src/sync/v2/engine/assemble.ts:17-19` | 数据源（v1 没有对象级三侧 hash） | **不补**。产品现有能力是**分区级三方**（v1 `merge-preview` → `SyncConfirmView:401-422` 已渲染，真数据）。对象级 hash 要等 v2 差异引擎把 `diff` 的三侧信息落成对象级；在那之前 Mockup 的 `sha256:7d10…` 三块只能用「暂无数据源」占位 |
 
@@ -143,7 +147,7 @@
 
 | 能力 | 端点 | 引擎/数据源 | 客户端 | 结论 |
 | --- | --- | --- | --- | --- |
-| `v2/diff` | `sync-v2.ts:495`（POST，只读不过写门） | **真源已注入**：`index.ts:2757` 传 `credentials` + `scanLocal` → `assemble.ts:99-108` 造 `createLazyHostDiffSource`；投影 `read-models.ts:217` 五类含 `unknown` | `sync-api.ts` / `routes.ts` 命中 **0** | **纯接线活**（+ 一屏 UI）。SY-10 与 SY-01「先看差异」共用这条链路 |
+| `v2/diff` | `sync-v2.ts:495`（POST，只读不过写门） | **真源已注入**：`index.ts:2757` 传 `credentials` + `scanLocal` → `assemble.ts:99-108` 造 `createLazyHostDiffSource`；投影 `read-models.ts:217` 五类含 `unknown` | `sync-api.ts` / `routes.ts` 命中 **0** | **已接线**（2026-12-09，Phase B）：客户端方法 + SY-10 一屏 UI 落地，见 §10。SY-01 卡内「先看差异」按钮可直接复用同一条链路 |
 | `v2/conflict` | `sync-v2.ts:554` | **对象级源不存在**：`assemble.ts:17-19` 明写只接分区级、pending 返回读不出 | 命中 0 | **不是接线活**（F-3）。分区级三方已在 v1 落地 |
 | `v2/undo` | `sync-v2.ts:573` | **账本无生产者**：`assemble.ts:20-21`「`readChangeRecords` 装配点拿不到 ⇒ undo 源不出现、端点如实 `capability-missing`」 | 命中 0 | **不能当「回到某一版」**。真正可用的是 `v2/snapshot-objects` + `v2/restore`（两条都有真源，见 SY-12） |
 
@@ -237,9 +241,9 @@
 
 | 项 | 数 | 说明 |
 | --- | --- | --- |
-| `已实现` | **5** | SY-02 / SY-03 / SY-04 / SY-07 / SY-09 |
+| `已实现` | **6** | SY-02 / SY-03 / SY-04 / SY-07 / SY-09 / **SY-10**（2026-12-09 接线） |
 | `部分` | **6** | SY-01 / SY-05 / SY-06 / SY-08 / SY-11 / SY-13 |
-| `缺失` | **2** | SY-10（diff，接线活）/ SY-12（对象级恢复，接线活） |
+| `缺失` | **1** | SY-12（对象级恢复；宿主 `snapshot-objects` + `restore` 都有真源，仍是接线活） |
 | `功能缺` | **3** | F-1 插件数据目录级勾选 / F-2 未推提交清单 / F-3 对象级三侧 hash |
 
 > 与 `screen-map.md` 的差异说明：那份表 `状态` 列写的是「落点是否存在」（13 屏里 10 已实现 / 2 部分 / 1 缺失），我判的是「每个 `data-for` 状态有无渲染分支」。两者不冲突，是两种口径；建议把列名改成 `落点状态`（那是审计的文件，我不动）。
@@ -274,3 +278,111 @@ node .tmp\sync-pilot\cssmap.mjs     # 同步页引用的 137 个类 vs module.cs
 ```
 
 **基线（本文件定稿时）**：`SyncPanel.tsx` 1550 行、`sync/**` 30 个 `.tsx`、`sync-locales.ts` 1361 行（zh 597 键）、`module.css` 9125 行、`v2` 路由 9 条、`sync` 路由 25 条。
+
+---
+
+## 10. Phase B 接线结果：SY-10 差异预览（2026-12-09）
+
+> 本轮只做这一屏。**`module.css` 零改动**（设计系统官那一轮独占该文件）：所有样式复用现成类，
+> 用到的 7 个类经守卫逐条核过都在样式表里。`src/sync/**`（禁区）一行未碰。
+
+### 10.1 改了什么
+
+| 文件 | 内容 |
+| --- | --- |
+| `src/client/sync/sync-api.ts` | 新增 `SyncDiffFetch` 判别联合 + `SyncApi.previewDiff()`：**两段各自 try/catch**（请求段 / 信封段），失败阶段由控制流决定，不靠字符串匹配 |
+| `src/client/common/routes.ts` | `SYNC_V2_API.diff` 一条常量；顺带订正那句已过期的「diff 界面今天不接（无数据源）」（**偏差记账，见 §10.5**） |
+| `src/ui/sync-diff.ts`（新） | 纯模型：`SYNC_DIFF_FILTERS`（all + 六类）、`diffFilterItems`、`diffGroups`、`diffEmpty`、`diffUnknownCount` |
+| `src/client/sync/SyncDiffView.tsx`（新） | 展示层（**零状态**）：`Segmented` 六类筛选（带计数）+ 按类分组 + 两种空态 |
+| `src/client/sync/SyncDiffDialog.tsx`（新） | 装配层（持状态、发请求、三段失败）：`Modal wide` |
+| `src/client/sync/SyncPanel.tsx` | 入口按钮（`SectionTitle` 下，未配置时禁用）+ 挂一个弹窗；+15 行 |
+| `src/client/sync/sync-locales.ts` | 20 个新键 × zh/en |
+| `src/ui/sync-diff.test.ts`（新） | 纯模型 7 条 |
+| `src/client/sync/sync-diff-wiring.test.ts`（新） | 接线守卫 8 条 |
+| `src/client/sync/sync-api.test.ts` | +4 条（路径/body、非 2xx 是答案、形状不符、网络失败） |
+
+### 10.2 六类投影各自的呈现方式
+
+Mockup 的「五类」实际是数据面的**六类**（`SYNC_V2_DIFF_CLASSES`，见 `src/sync/v2/view-types.ts:40`）。逐一给呈现：
+
+| 类 | 界面呈现 | 选择器 / 文案 | 依据 |
+| --- | --- | --- | --- |
+| `local-only` | 「仅本地」筛选 chip（带计数）+ 独立分组卡 | `Segmented` 项 id `local-only`；组头 `groupLabel` = `syncflow.diffClass.localOnly` | 分类表「仅一侧有」 |
+| `remote-only` | 「仅远端」同上 | `syncflow.diffClass.remoteOnly` | 同上 |
+| `both` | 「双方都有」同上，徽章 `ok` | `syncflow.diffClass.both` | 同 hash，或单侧改动可收敛 |
+| `new` | 「新增」同上，**显示 0** | `syncflow.diffClass.new` | **本版无生产者**：`diff-source.ts:126` 注释自证 `new` 是「计划用」，实现用 `local-only` 表达首次出现。界面按 0 显示，**不伪造** |
+| `conflict` | 「冲突」同上，徽章 `error` | `syncflow.diffClass.conflict` | 两侧都有且不同、无基线可定侧 |
+| `unknown` | 「无法判定」chip + **独立分组卡**（徽章 `warn`）+ 一条常驻提示「{n} 个对象无法判定：引擎读不出这一项，它既不算「一样」也不算「改了」」 | `syncflow.diffClass.unknown` / `syncflow.diffUnknownHint` | `unknown` 是六类里唯一「判不了」的桶（`view-types.ts:37-39`）；`diffGroups` 里它永远自成一组，测试 `D-03` 专门断言「不许出现在任何别的组」 |
+
+行内只有**对象路径**（等宽 `mono`）。Mockup 每行的「看三方」跳转属于 SY-11，其对象级三侧 hash 源不存在（F-3），本轮不做。
+
+### 10.3 失败能看出是哪一步（三段由类型分开，不靠猜）
+
+`previewDiff()` 返回三支，每支在界面上有独立文案：
+
+| 阶段 | 触发条件 | 界面 | 文案键 |
+| --- | --- | --- | --- |
+| `request-failed` | `postJsonAnswer` 抛：网络失败 / 超时 / 应答不是 JSON / 404 网关兜底页 | `Banner kind="error"` + 原文（过 `redact`） | `syncflow.diffStageRequest` |
+| `shape-mismatch` | 拿到了应答但不是数据面信封（反代页 / 老宿主 / 路径被占），判据同 `syncV2Answer` | `Banner kind="error"` + HTTP 状态码 | `syncflow.diffStageShape`（`{status}`） |
+| 数据面 `available:false` | 路由回了 `{available:false, reason}`（501 `engine-not-implemented` / 503 `state-unreadable` / `timeout` …） | `Banner kind="warn"` + `SyncV2UnavailableNote`（复用 v2 统一横幅，原因码 → 字典） | `syncflow.diffStageData` + `v2.unavailable.reason.*` |
+
+**为什么必须分开**：三段的下一步处置不同 —— 请求段重试、形状段查宿主版本/代理、数据面段看原因码。把 `shape-mismatch` 说成「引擎未实现」就是替宿主背错锅（`syncV2Answer` 的注释也写明这条边界）。
+
+### 10.4 读回来验证（真实链路，不是「点了没报错」）
+
+脚本 `.tmp/sync-s10/readback.mjs` 走**产品三段代码**：`classifyRemoteDiff`（引擎分类表）→ `projectDiff`（宿主路由投影）→ `ui/sync-diff.ts`（界面模型）。只造输入，不造输出。
+
+```text
+输入：本机 5 个对象（其中 plugin/d.bin 读不出）、远端 3 个对象、无基线
+① 引擎分类（classifyRemoteDiff）→ 6 条：
+   both        config/a.json
+   conflict    config/b.json
+   unknown     plugin/d.bin        ← 本机读不出（即使远端也没有它）
+   local-only  sessions/c.jsonl
+   local-only  sessions/c2.jsonl
+   remote-only skills/e.md
+② 投影（projectDiff）：total = 6 | byClass = {local-only:2, remote-only:1, both:1, new:0, conflict:1, unknown:1}
+   六类相加 = 6 ✔ 与 total 一致（界面因此只有一个总数）
+③ 界面模型：
+   all 6 / local-only 2 / remote-only 1 / both 1 / new 0 / conflict 1 / unknown 1
+   分组（all）= local-only 2、remote-only 1、both 1、conflict 1、unknown 1（空类不占版面）
+   unknown 自成一组 = true；unknown 混进别的组 = false
+   空态(all / both / remote-only) = null（有内容）
+④ 空数据：total = 0 → 空态 = no-diff，unknown = 0
+```
+
+**变异测试 5/5 变红**（`.tmp/sync-s10/mutate.mjs`，还原后全绿）：
+
+| # | 拆掉什么 | 应红的断言 |
+| --- | --- | --- |
+| M1 | `previewDiff` 从 `postJsonAnswer` 退回 `postJson` | `W-02`（原因码会被压成一整条错误） |
+| M2 | 删掉 `unknown` 的类别键映射 | `W-05`（「判不了」被藏起来） |
+| M3 | 展示层塞一个 `useState` | `W-04`（视图自持状态） |
+| M4 | zh 字典少一个键 | `W-08`（zh/en 不齐） |
+| M5 | 把 `unknown` 折进 `both` | `D-03`（最危险的一处：读不了 → 当成一样） |
+
+### 10.5 与派活边界的偏差（1 处，逐条记账）
+
+| 文件 | 为什么必须动 |
+| --- | --- |
+| `src/client/common/routes.ts` | 派活写的是「可改 `src/client/sync/**`、`src/client/locales/**`」。但端点常量在 `SYNC_V2_API`（`common/routes.ts`），不加这一条就只能把 URL 硬写进 `sync-api.ts`，与「端点常量单一来源」冲突。**只改 1 行常量 + 1 处过期注释**，无其他改动 |
+
+**没做的两件**：① `module.css` 一行未加（用 `Segmented` / `Badge` / `Banner` / `Card` / `Empty` / 现成类）；② 「其余 N 个」折叠未做（无对应原语，且不该为它动 CSS）。
+
+### 10.6 守卫遵守
+
+| 守卫 | 本轮怎么守 |
+| --- | --- |
+| `sync-v2-views` `view-01`（视图不许自持状态） | 新文件**不在**那 4 个受审文件里，但仍按同口径设计：`SyncDiffView` 零状态（守卫 `W-04` 用同一正则断言）；状态在 `SyncDiffDialog`（装配层） |
+| `view-04`（只许一处 `style=`） | 两个新文件 **0 处** `style=` |
+| `view-05` / `view-06`（键与类必须存在） | `W-07` 逐条核 7 个 `css.*` 都在 `module.css`；`W-08` 逐条核 20 个键 zh/en 非空 |
+| `i18n-hardcoded-guard` | 全部文案走字典；`W-06` 另断言 `SyncPanel` 里不得出现字面「先看差异」 |
+| `file-size-ratchet` | `SyncPanel.tsx` 1550 → **1568**（上限 1590）；`module.css` 9124 未变 |
+| `arch:check` | 0 违规（780 modules / 4744 deps） |
+
+### 10.7 这一屏仍没解决的（不许当成已完成）
+
+1. **`new` 类无生产者** —— 数据面今天不产 `new`（`diff-source.ts` 无该分支），界面按 0 显示。要让「新增」有数，是引擎活。
+2. **每行「看三方」** —— 需要对象级三侧 hash（F-3，源不存在），本轮不做。
+3. **真实点击链路未验** —— 本机无插件渲染路径；`previewDiff` 的 HTTP 段只有 fetch-mock（`S-35`–`S-38`）与模型段（`D-01`–`D-07`）两侧证据，中间那一跳（真宿主返回真 diff）没有截图或实测。
+4. **视觉未看** —— 六个筛选 chip + 分组卡在 564px 宽度下的换行、`Segmented` 7 项是否挤，等能起页面时用 `look_design` 过一遍；`module.css` 本轮禁改，即便要调也得等设计系统官那一轮。

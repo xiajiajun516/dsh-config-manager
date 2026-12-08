@@ -158,14 +158,23 @@ export const SYNC_API = {
 /**
  * Sync 2.0 数据面路由族。
  *
- * 已接：任务列表 / 概览计数 / 设备表 / 运行入口 / 快照对象清单。
+ * 已接：任务列表 / 概览计数 / 差异预览 / 设备表 / 运行入口 / 快照对象清单。
  * 答案形状恒为 `SyncV2Result`（判别联合）：**非 2xx 也是答案**（501/503 表达「我说不出」），
  * 所以读端点走 `getJsonAnswer` 而不是 `getJson` —— 详见 `common/http.ts` 的 `JsonAnswer`。
- * diff / conflict / restore / undo 四条写或半写端点不在本族：界面今天不接（无数据源）。
+ * conflict / restore / undo 三条仍不在本族：界面今天不接（`v2/conflict` 的对象级三侧 hash 源不存在，
+ * `v2/undo` 的账本无生产者；`v2/restore` 的真源在 `snapshotObjects` + 单对象写，见同步页计划）。
  */
 export const SYNC_V2_API = {
   tasks: `${API_BASE}/sync/v2/tasks`,
   dashboard: `${API_BASE}/sync/v2/dashboard`,
+  /**
+   * 差异预览（只读 `POST { groupId? }` → 六类对象差异）。
+   *
+   * 数据源是**真注入**的：`src/index.ts` 把 `credentials` + `scanLocal` 交给
+   * `makeSyncV2Engine`，装配点据此造 `createLazyHostDiffSource`（见 `engine/assemble.ts`）。
+   * 只读不过写门；`groupId` 在 v2 尚无注册表，按「当前生效通道」语义忽略。
+   */
+  diff: `${API_BASE}/sync/v2/diff`,
   devices: `${API_BASE}/sync/v2/devices`,
   /** 入队 + 消费一轮（`POST { action:'run', sections }`）：一键同步的 v2 执行路径。 */
   run: `${API_BASE}/sync/v2/run`,

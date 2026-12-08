@@ -104,6 +104,7 @@ import { PushReportSections } from './PushReportSections.tsx'
 import { SyncActivityBar } from './SyncActivityBar.tsx'
 import { deviceLabel } from './remote-device-view.ts'
 import { SyncV2Section } from './v2/SyncV2Section.tsx'
+import { SyncDiffDialog } from './SyncDiffDialog.tsx'
 import css from '../config-manager.module.css'
 
 export interface SyncPanelProps {
@@ -1224,6 +1225,12 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
    *  React 整棵子树重挂 —— 真机上「选择历史快照」下拉（onOpen → loadSnapshots → 父重渲染）当场被关掉、选不中。 */
   /** v3 §2.2-3：通道详情折叠态，缺省 = 活跃通道展开；纯瞬态查看状态，不持久化（四卡全开远超 564×720 画布）。 */
   const [channelExpanded, setChannelExpanded] = useState<Partial<Record<SyncChannel, boolean>>>({})
+  /**
+   * 差异预览（SY-10）。放**页面级**而不是卡内：`v2/diff` 比的是「当前生效通道」
+   * （`sync-config.json` 的 `transport` 单一），卡内按钮会让用户以为在看那张卡自己的差异
+   * ——`groupId` 在 v2 尚无注册表，`scanLocal` 一律按当前通道忽略它。
+   */
+  const [diffOpen, setDiffOpen] = useState(false)
   const isChannelExpanded = (c: SyncChannel): boolean => channelExpanded[c] ?? (c === state.channel)
   const toggleChannelExpanded = (c: SyncChannel): void => {
     setChannelExpanded((prev) => ({ ...prev, [c]: !(prev[c] ?? (c === state.channel)) }))
@@ -1363,6 +1370,14 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   return (
     <div className={css.viewBody}>
       <SectionTitle title={t('section.label')} tooltip={t('section.description')} />
+
+          {/* SY-10 差异预览入口（只读）。未配置通道时没有可比对象 —— 按钮留着但禁用，
+              比「点了弹出一个空弹窗」诚实。 */}
+          <div className={css.actionRowTop}>
+            <Button variant="ghost" disabled={state.statusInfo?.configured !== true} onClick={() => { setDiffOpen(true) }}>
+              {t('syncflow.previewDiff')}
+            </Button>
+          </div>
 
           {/* M-16：页面级加载失败就地提示（此前 loadError 只写不读，宿主不可达时整页显示「未配置」假象）。
               ErrorBanner 必须常驻到重试成功 —— 它是**页面是否可用**的前提，不能交给会自动消失的 Toast。 */}
@@ -1545,6 +1560,9 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
               「读不出」（缺数据源），摊开会是一屏读不出；展开才取数、手动刷新，无轮询。
               页落位不变：仍是 sync 页内的一个区块，不新增页面（DESIGN.md 四页约束）。 */}
           <SyncV2Section api={api} t={t} refreshSignal={v2Refresh} />
+
+          {/* SY-10：差异预览（只读；六类对象差异，`unknown` 单独成组） */}
+          <SyncDiffDialog open={diffOpen} api={api} t={t} onClose={() => { setDiffOpen(false) }} />
     </div>
   )
 }

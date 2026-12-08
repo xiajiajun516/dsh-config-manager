@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 
 import { ConfigManagerApiError } from '../api.ts';
 import { SYNC_API, SYNC_WEBDAV_CREDENTIAL_REF, SyncApi } from './sync-api.ts';
+import { SYNC_V2_API } from '../common/routes.ts';
 import { zhUiT } from '../../ui/i18n.ts';
 
 interface FetchCall {
@@ -632,4 +633,63 @@ test('S-34 api.rollback()：POST /sync/rollback 透传 full=false 与 failed（�
   assert.equal(calls[0]?.init?.method, 'POST')
   const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>
   assert.equal(sent['restoreId'], 'rest-9')
+});
+
+/* ------------------------------------------------ SY-10 差异预览（v2/diff） */
+
+test('S-35 api.previewDiff()：POST /sync/v2/diff，body 为空对象（groupId 按当前通道忽略）', async () => {
+  const view = {
+    total: 3,
+    byClass: { 'local-only': 1, 'remote-only': 0, both: 1, new: 0, conflict: 0, unknown: 1 },
+    entries: [{ path: 'a.json', class: 'local-only' }],
+  }
+  const calls: FetchCall[] = []
+  installFetchMock((call) => {
+    calls.push(call)
+    return jsonResponse(200, { available: true, data: view })
+  })
+  const api = new SyncApi(zhUiT)
+  const result = await api.previewDiff()
+  assert.equal(result.stage, 'answer')
+  if (result.stage !== 'answer') throw new Error('unreachable')
+  assert.equal(result.answer.available, true)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0]?.url, SYNC_V2_API.diff)
+  assert.equal(calls[0]?.init?.method, 'POST')
+  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>
+  assert.deepEqual(sent, {}, '不传 groupId：v2 尚无 group 注册表，宿主按当前通道处理')
+  if (!result.answer.available) throw new Error('unreachable')
+  assert.equal(result.answer.data.total, 3)
+  assert.equal(result.answer.data.byClass.unknown, 1, 'unknown 必须原样到界面，不被折')
+});
+
+test('S-36 api.previewDiff()：非 2xx 也是答案（501 + 原因码原样交回，不抛错）', async () => {
+  installFetchMock(() => jsonResponse(501, { available: false, reason: 'engine-not-implemented' }))
+  const api = new SyncApi(zhUiT)
+  const result = await api.previewDiff()
+  assert.equal(result.stage, 'answer')
+  if (result.stage !== 'answer') throw new Error('unreachable')
+  assert.equal(result.answer.available, false)
+  if (result.answer.available) throw new Error('unreachable')
+  assert.equal(result.answer.reason, 'engine-not-implemented')
+});
+
+test('S-37 api.previewDiff()：应答不是数据面信封 → shape-mismatch（不冒充「读不出」）', async () => {
+  installFetchMock(() => jsonResponse(200, { ok: true }))
+  const api = new SyncApi(zhUiT)
+  const result = await api.previewDiff()
+  assert.equal(result.stage, 'shape-mismatch')
+  if (result.stage !== 'shape-mismatch') throw new Error('unreachable')
+  assert.equal(result.status, 200, '状态码要带出去：代理兜底页与老宿主靠它区分')
+});
+
+test('S-38 api.previewDiff()：网络/超时 → request-failed（不压成「引擎未实现」）', async () => {
+  installFetchMock(() => {
+    throw new Error('network down')
+  })
+  const api = new SyncApi(zhUiT)
+  const result = await api.previewDiff()
+  assert.equal(result.stage, 'request-failed')
+  if (result.stage !== 'request-failed') throw new Error('unreachable')
+  assert.match(result.detail, /network down/)
 });
