@@ -46,7 +46,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { endpoint, errorMessage, requireJsonObject, writeJson } from './kit.ts'
 import type { WebRoute } from './kit.ts'
 import { withTimeout } from './route-support.ts'
-import type { ContentHash, ObjectPath, SyncTask, UndoPlan } from '../sync/v2/contracts.ts'
+import type { ContentHash, ObjectPath, SyncTask } from '../sync/v2/contracts.ts'
 import {
   SYNC_V2_STATE_DIRNAME,
   SYNC_V2_TASKS_FILE,
@@ -74,13 +74,7 @@ import {
 } from '../ui/sync-v2/read-models.ts'
 import { listSnapshotObjects } from '../sync/v2/engine/snapshot-objects.ts'
 import type { SnapshotObjectsFailureCode } from '../sync/v2/engine/snapshot-objects.ts'
-import type {
-  SyncV2ConflictTriple,
-  SyncV2DashboardCounts,
-  SyncV2Device,
-  SyncV2DiffEntry,
-  SyncV2RestoreResult,
-} from '../ui/sync-v2/read-models.ts'
+import type { SyncV2EnginePort } from '../sync/v2/engine/port.ts'
 
 /**
  * 本组用到的 env 成员：`syncDir` 与写门这一件。
@@ -151,38 +145,12 @@ const STATUS_OF_REASON: Record<SyncV2UnavailableReason, number> = {
 /* -------------------------------------------------- 引擎端口（唯一接线点） */
 
 /**
- * Sync 2.0 数据面端口：由 v2 引擎的产物实现（队列 / 设备表 / 差异引擎 / 撤销器）。
- *
- * 凡是**会产出数据**的语义都写在这里，路由自己不算任何东西 —— 路由只会做三件事：
- * 校验参数、把端口给的原始结构交给 `src/ui/sync-v2/read-models.ts` 投影、把答案写出去。
- *
- * 端口约定：
- * - 「没有这条记录」抛 `SyncV2NotFoundError`（→ 404 `not-found`）；
- * - 其它异常一律视为「读不出」（→ 503 `state-unreadable` + detail），**不得**返回空数组顶替；
- * - 写方法（`cancelTask` / `setPaused` / `restoreVersion`）由 `withMutationGate` 包住后调用。
+ * 端口类型定义在 engine 侧（`src/sync/v2/engine/port.ts`）：那里实现它（`SyncV2Engine` 就 extends 它）。
+ * 若定义留在本文件，engine 必须反向 import 路由，立刻成环
+ * （`routes/sync-v2.ts → engine/snapshot-objects.ts → … → engine/port.ts → routes/sync-v2.ts`）。
+ * 依赖方向固定为 route → engine；这里只 import 并 re-export，调用方（`routes/context.ts` 等）无需改。
  */
-export interface SyncV2EnginePort {
-  /** 计划 §6.4 `TaskQueue.list`。 */
-  listTasks(filter?: { state: SyncTask['state'] }): Promise<SyncTask[]>
-  /** 单任务详情（审计 §3.3 第 1 项的「单任务详情」）；不存在抛 `SyncV2NotFoundError`。 */
-  getTask(id: string): Promise<SyncTask>
-  /** 计划 §6.4 `TaskQueue.cancel`。 */
-  cancelTask(id: string): Promise<void>
-  /** 计划 §6.4 的 paused 阶段落库（`setPaused(id, true)` = 暂停，`false` = 恢复）。 */
-  setPaused(id: string, paused: boolean): Promise<void>
-  /** 审计 §3.3 第 2 项：五个计数一次给全（给不全就是 unavailable，不允许给一半）。 */
-  dashboardCounts(): Promise<SyncV2DashboardCounts>
-  /** 计划 §10 A7 的五类差异；`groupId` 为 null 表示「当前活动组」。 */
-  previewDiff(groupId: string | null): Promise<SyncV2DiffEntry[]>
-  /** 审计 §3.3 第 4 项（`lastSeenAt` 未知给 null）。 */
-  listDevices(): Promise<SyncV2Device[]>
-  /** 审计 §3.3 第 6 项；该 path 没有冲突抛 `SyncV2NotFoundError`。 */
-  conflictTriple(path: ObjectPath): Promise<SyncV2ConflictTriple>
-  /** 审计 §3.3 第 5 项：按 `(path, hash)` 恢复一版内容，并交出恢复前安全副本的凭证。 */
-  restoreVersion(path: ObjectPath, hash: ContentHash): Promise<SyncV2RestoreResult>
-  /** 计划 §10 A10 `planUndo`；tx 不存在抛 `SyncV2NotFoundError`。 */
-  planUndo(txId: string): Promise<UndoPlan>
-}
+export type { SyncV2EnginePort }
 
 /** 端口必须实现的方法名（运行时形状校验用）。 */
 const PORT_METHODS: ReadonlyArray<keyof SyncV2EnginePort> = [

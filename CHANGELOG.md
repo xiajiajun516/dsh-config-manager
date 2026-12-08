@@ -95,6 +95,14 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- **档案复制与删除失败不再显示英文码或裸系统错误**：复制失败现在说「复制失败：已回滚，磁盘上不留半套副本」并附原因；删除失败说「档案仍在磁盘上」——此前两者分别显示 `copyFailed: EACCES…` 和 `EPERM…`，用户不知道发生了什么。
+  **Profile copy and delete failures no longer show raw error codes or bare system errors**: a failed copy now says the copy was rolled back and leaves nothing half-written, and a failed delete says the profile is still on disk — previously these surfaced as `copyFailed: EACCES…` and `EPERM…`.
+- **磁盘占用卡不再把「遗留数据」算出来却不显示**：旧检查点库这类插件已不再读取的目录现在单独成组列出，并说明不随清理删除、不计入上方合计——此前用户只看到「总计很小但磁盘在涨」。
+  **The disk usage card no longer computes leftover data without showing it**: directories plugins no longer read (such as the old checkpoints store) are listed as their own group with a note that cleanup does not remove them and they are excluded from the total — previously the card just looked too small while the disk kept growing.
+- **迁移历史页对损坏条目不再只给计数**：现在逐条列出文件名，并说明插件不读取也不删除这些文件、需要手动清理。
+  **Corrupted migration-history entries are no longer just a count**: each file name is listed, with a note that the plugin neither reads nor deletes them and cleanup is manual.
+- **恢复面板两处诚实性修正**：残留锁「未真正移除」时不再报「已回收」并给出宿主原因；崩溃归因与救援状态读取失败时不再静默消失，改为可见错误 + 重试。
+  **Two honesty fixes in the recovery panel**: a stale lock that was not actually removed no longer reports success and shows the host's reason; failing to read crash attribution or rescue status now surfaces a visible error with retry instead of silently dropping the whole block.
 - **迁移历史页的「导出 JSON」不再只提示成功却不生成文件**：现在真的下载带时间戳的 `.json` / `.md`，失败就在页内报错并可重试。
   **"Export JSON" on the migration history page no longer claims success without producing a file**: it now downloads a timestamped `.json` / `.md`, and a failure is reported in the page with a retry.
 - **迁移历史页导出的内容现在和屏幕上看到的一致**：屏幕上的「最近 N 条」与搜索词都会带进导出，不再导出另一批条目。
