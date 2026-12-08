@@ -82,7 +82,7 @@ node .tmp/vs/serve.mjs                    # → http://127.0.0.1:58123/light.htm
 
 按 `ui-design-system.md` 的判据**逐条比对定义集与引用集做差，不凭「看着像蓝的」**：
 
-```
+```text
 原生定义集（14 个主题 CSS 合并，去重）  = 461 个 --dsw-*/--dsh-*
   ├ body{…}                      = 446
   └ body[data-ds-dark-theme]{…}  = 249 条覆盖
@@ -145,6 +145,7 @@ node .tmp/vs/serve.mjs                    # → http://127.0.0.1:58123/light.htm
 > 供派修复用。以下选择器都是 `config-manager.module.css` 里的真实源类名（编译后带 `H87Y1q_` 前缀）。
 
 **R1 · 严重 · 浅色 · Stepper 已完成点对比度 1.99:1**
+
 - 元素：`.stepperDot[data-state='done']`（17×17 圆点里的 `✓`）
 - 现状：`color: var(--cm-ok)` + `background: color-mix(in srgb, var(--cm-ok) 16%, transparent)`
 - 实测：`#22C55E` 配 `#DCF6E5` = **1.99:1**（要求 4.5）
@@ -152,24 +153,29 @@ node .tmp/vs/serve.mjs                    # → http://127.0.0.1:58123/light.htm
 - 可选修法（**只报，不动**）：底色降到 8% 并把字形加深（`color-mix(ok 60%, #000)`），或改用「描边 + 实心勾」两极；`.badge[data-kind=ok]`（10% 底）同源，建议一并核
 
 **R2 · 中 · 浅色 · Stepper 当前步白字 4.23:1**
+
 - 元素：`.stepperDot[data-state='current']`（白字配 `--cm-accent`）
 - 实测：`#FFFFFF` / `#4176E6` = **4.23:1**
 - 注：**主按钮不受影响**——`.primaryButton` 用 `--cm-primary-fill`（浅色 `rgb(15,17,21)` 黑底），黑白对比 ~17:1
 
 **R3 · 中 · 深色 · danger 文字 4.05 / 4.24:1**
+
 - 元素 a：菜单项 `.selectOption[data-danger]`（`color: var(--cm-error)`）压在 `.selectMenu` 的 `--cm-menu-surface`（深色 `rgba(48,49,54,.64)`）上 = **4.05:1**
 - 元素 b：`.dangerButton` = **4.24:1**
 - 根因同一条：`--cm-error` 深色档 `rgb(242,90,90)` 在深底上不够亮
 
 **R4 · 轻 · 深色 · info 徽章 4.44:1**
+
 - 元素：`.badge[data-kind='info']`（`color: var(--cm-accent)` 深色 `rgb(122,170,255)` 配 10% 淡底）= **4.44:1**，差 0.06
 
 **R5 · 机制风险（非当前缺陷）· `.viewBody` 没有 `overflow`**
+
 - 实测规则：`.H87Y1q_viewBody{flex-direction:column;flex:auto;min-width:0;min-height:0;display:flex}` + `{.viewBody{gap:10px}}`，**无 `overflow`**；`.section{overflow:hidden}`。
 - 后果：内容超出可用高度时**不滚动、不被自身裁切**，而是画到 `.statusBar` 上方（我在 harness 里刻意塞满 4 张卡就复现了：量测报「文字叠在一起 — 叠了 6px」）。
 - 对重构的含义：**每屏内容高度必须真的放得下**，超 6px 就是叠压，没有任何滚动兜底。这条不是让你改 CSS，是提醒排内容时的硬预算。
 
 **口径冲突（不是缺陷，按 DESIGN.md 为准）**
+
 - `check_design` 报 7 条「字太小：11px（至少 12px）」，全部落在 `.groupLabel`（`--cm-fs-meta`）与 `.stepperLabel`（`--cm-fs-meta`）。
 - `DESIGN.md` §4 把 11px 定为 meta 唯一档位，`check_design` 的可读性下限是 12px（移动/触控口径）。**按 `DESIGN.md` 判为合规**，不为消红改画面。
 

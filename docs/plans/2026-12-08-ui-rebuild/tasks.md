@@ -50,13 +50,30 @@
 - [x] **`css-layout-only-guard.test.ts` 已建** 290 行（A 组 27 类零违规，C17 + D4 记基线）。commit `9b3063a9`
 - [x] **原语 16 个已就位**（`common/ui.tsx`）：`Badge` `Banner` `Button` `Card` `Checkbox` `Chip` `Empty` `Field` `FoldToggle` `IconButton` `SectionTitle` `Segmented` `Spinner` `StatusDot` `Stepper` `Switch` —— 我原计划里「需新增 Switch/Checkbox/Segmented/Empty/Badge/Banner/StatusDot」**全部已完成**
 
-### ⬜ 仍缺（DS 收尾）
+### ✅ 仍缺（DS 收尾）
 
-- [ ] `DESIGN.md` 补**图标尺寸档**（当前 `size={12|14|16}` 散在 TSX，DESIGN.md 零命中） — **设计系统官**
-- [ ] `DESIGN.md` 补**组件名册**（16 个原语 + 后续复合层，一处可查） — **设计系统官**
-- [ ] 复合层组件（`common/layout/`，**尚未创建**）：`PageHeader` `Toolbar` `SectionCard` `TwoColumn` `RowList` `Drawer` `DiffView` — **设计系统官**
-- [ ] 剩余原子：`Tooltip` `Table` `StatTile` `KeyValueList` `SearchInput` — **设计系统官**
-- [ ] `page-shell-triage.md` §5.1 的 `.metaText` 4 条（**未建，等视觉裁决**：结果文字要不要用状态色） — **设计系统官 + 总队长**
+- [x] `DESIGN.md` 补**图标尺寸档** → 4 档 **12 / 13 / 14 / 16**（13 与 14 是两个对齐目标：12.5 正文 / 14 行高，不是两套层级）。commit `85b3e2fc`
+- [x] `DESIGN.md` 补**组件名册** → 16 原语 + 7 layout + 5 原子，四列（名称/用途/props/详述）。commit `85b3e2fc`
+- [x] `DESIGN.md` 补**字重档** → 4 档 400/500/600/700，**700 仅 10 处白名单（只减不增）**，新代码一律 600。commit `85b3e2fc`
+- [x] 复合层组件（`common/layout/`）**七件全交付**：`PageHeader` `Toolbar` `SectionCard` `TwoColumn` `RowList` `Drawer` `DiffView` + `index.ts` + `layout-guard.test.ts`（L-01..L-05 含反自检）。前四件零新 CSS（复用 `headRow`/`actionRow`/`card`/`sectionTitle`），Drawer 是 `Modal` 的 `placement='drawer'` 薄壳。commit `85b3e2fc`
+- [ ] 剩余原子：`Tooltip` `Table` `StatTile` `KeyValueList` `SearchInput` —— **先查复用**（`.dataTable` / `.factGrid` / `.statSeg`），能复用就不加行 — **设计系统官**
+- [ ] 接三页组的需求单 4 条（见下「样式需求单」） — **设计系统官**
+- [ ] `page-shell-triage.md` §5.1 的 `.metaText` 4 条（**未建，等视觉裁决**） — **设计系统官 + 总队长**
+
+### ⚠ CSS 预算只剩 9 行
+
+`85b3e2fc` 清 16 个死类（`.merge*` 12 + `.settingsTab*` 3 + `.mergeScroll` 1）腾出预算，**9115 / 上限 9124**。
+
+**任何新增 CSS 类之前先算账**：要么复用现有类，要么同轮再删等量死类。`check:css` 的孤儿数必须保持 0。
+
+### 样式需求单（三页组 → 设计系统官，值取自 `.tmp/design/three-pages/tp-ui.css`）
+
+| # | 目标 | 要什么 | 为什么现有 token 不够 |
+| --- | --- | --- | --- |
+| 1 | `activity` 屏 `.runsSummary` | 横排 `gap:14px`、12px/muted、圆点 `5×5/50%/flex:none`、数字 `500/--cm-fg`，warn 项圆点与数字取 `--cm-warn` | 现汇总行是「标题 + `Badge`」，徽章自带边框底色；稿里是「圆点 + 文字 + 数字」三项，用 Badge 装多两圈框 |
+| 2 | 新增 `.runsLogLine[data-k]` | `cmd`→`--cm-fg`、`ok`→`--cm-ok`、`warn`→`--cm-warn`、`err`→`--cm-danger`；块体 `400 12px/1.65 var(--dsh-font-code)`、`max-height:152px` 内滚 | `.runsLogLine` 只有一种颜色；级别是**属性**不是类，只写 4 条 `[data-k]` 规则即可，JSX 已就位 |
+| 3 | `.runsProgressStatus` | 补 `[data-status="failed"]` 用 `--cm-danger` | 现役属性叫 `data-status`（稿用 `data-st`），**别改名**，改名要同步 K-05 守卫 |
+| 4 | 每分区进度样式 | **暂不写** | 见下「数据缺口」 |
 
 ---
 
@@ -84,19 +101,32 @@
 - [ ] 功能缺 3 条中的 F-1：插件数据目录级勾选（Mockup 要「逐插件列目录 + 体积 + 勾选」） — **同步页重构**
 - [ ] `sync-diff` / `sync-conflict`：**端点已存在**，按真实端点接线，不做「暂无数据源」 — **同步页重构**
 
-### 🟡 3.4 三页组 7 屏 —— Phase A 完成，**Phase B 刚开工**
+### 🟡 3.4 三页组 7 屏 —— Phase A 完成，RunsCenter 已做，**7 屏待动（layout 已就绪）**
 
 - [x] 7 屏差异表（功能缺 0 / 待裁 1 / 命名已裁未落 7 个字典键）→ `three-pages-plan.md`。commit `3537019a`
-- [x] `DESIGN.md` 两段偏差结论（**该改写不该整段删**：删 12 个类名与 `:1024` 假话，留 4 条判据 + 在途活动条） → §6
+- [x] `DESIGN.md` 两段偏差结论（**该改写不该整段删**） → §6
 - [x] 样式归属实测：本组 105 个类，**81 个不受任何守卫约束** → §10
-- [ ] Phase B：`about/**` `history/**` 视觉 + 7 个字典键落地 — **三页组与面板**
-- [ ] `RunsCenter` 视觉对齐（activity / activity-cancel / home-recent-runs） — **三页组与面板**
+- [x] **`RunsCenter` 接线与结构**：日志行 `data-k` 级别（六种行首符号，认不出归 `note`）、保留期从 `title` 悬停改常驻、空态按稿补「主句 + 保留期 + 迁移历史」。commit `c2bba184`
+- [x] **chat 正文委托守卫**：6 条守卫钉死「正文必须 `renderFactorySlot`、自绘只能当 fallback」，含变异测试（临时加自绘 → C-04 报红 → 还原）。commit `c2bba184`
+- [ ] **7 屏视觉改造**（`about` / `history` / `activity` 三组）—— **layout 七件已交付，可以开工** — **三页组与面板**
+- [ ] 7 个字典键落地（已裁未落） — **三页组与面板**
 
-### ⬜ 3.5 面板收尾（未开工）
+### 🟡 3.5 面板收尾
 
-- [ ] `market/**` 4528 行 —— **只有 Stitch 稿**（`.stitch-refactor/out/`），设计台无对应屏，视觉依据与其余五空间**不同档** — **三页组与面板**
-- [ ] `chat/**` 5905 行（`rollback-entry` 形态） — **三页组与面板**
+- [x] **`market/` 接线审计**：`MarketPanel.tsx` 真调 `api.status():264` / `refresh():310` / `browse():311,327`，四态原语齐，错误走 `toast.error(redact(...))`，**全目录 0 空壳 onClick、0 TODO**。剩下的全是视觉 — **三页组与面板**
+- [x] **`chat/` 硬规则满足**：正文委托 + `{ fallback: ownContent }`，6 条守卫锁死 — **三页组与面板**
+- [ ] `market/**` 视觉（**只有 Stitch 稿** `.stitch-refactor/out/`，设计台无对应屏，视觉依据与其余五空间不同档） — **三页组与面板**
+- [ ] `chat/**` 视觉（`rollback-entry` 形态对齐） — **三页组与面板**
 - [ ] `recovery/**` 剩余面板（除 `RollbackCard` 已随环境页） — **环境页重构**
+
+### 数据缺口（已裁定：不做）
+
+Mockup 的「设置 3/3 · 插件清单 1/1 · 提示词 2/4 · 技能 0/1」= **每分区完成数**。
+`RunState` 只有 `section`（当前分区）+ `item/itemTotal`（当前计划项）+ `log: string[]`，**没有 per-section 计数**。
+
+两条路：**(a)** core 在 `onItem` 累加 per-adapter 计数（改 `RunState` ⇒ 动 `/progress` JSON 契约，要兼容声明）；**(b)** 保持单条进度条，记进差异表当「不做」。
+
+**裁定：走 (b)。** 理由：这块是装饰性信息，不改变用户决策；改 `RunState` 要动对外 JSON 契约，成本远超收益。已记入 `three-pages-plan.md` 差异表。
 
 ---
 

@@ -40,7 +40,7 @@ export type TaskKind = 'export' | 'import' | 'market' | 'runs' | 'history' | 'ab
 
 ## 1. 映射方法（三跳，缺一跳都不算）
 
-```
+```text
 第 1 跳  屏文件            .tmp/design/<space>/*.html   （45 个，实测）
 第 2 跳  设计说明/登记     <space>/{README.md,page-settings.json,build-pages.mjs,REDESIGN.md}
 第 3 跳  真实组件 + 样式   src/client/**/*.tsx + config-manager.module.css 的行号与所属节
@@ -181,6 +181,7 @@ export type TaskKind = 'export' | 'import' | 'market' | 'runs' | 'history' | 'ab
 
 - **19 屏 Stitch 稿在设计台里没有对应屏**（`D-06`、`D-09`、`D-12`、`D-14`、`D-14b`、`D-17`、`D-18`、`D-19`、`D-25`、`D-29`、`D-30`、`D-33`、`D-34`、`D-35`、`D-36`、`D-37`、`D-38`、`T-04`、`T-05`）。
   其中最要紧的是 **T-04 / T-05（配置市场 / 我的配置）与 D-34..D-38 五个市场弹窗**——市场在 45 屏设计台稿里完全缺席。
+
 - 反过来，设计台有 **6 屏** Stitch 没有（SY-04、SY-10、SY-12、SY-13、EV-06、EV-09），都是本轮在设计台新开的状态屏（自动同步、v2 任务队列、回滚台账细分等）。
 
 **对派工的直接影响**：谁做市场，必须回到 `.stitch-refactor/out/T-04.html` / `T-05.html` / `D-34..D-38.html` 取视觉依据，**不能用设计台稿**（没有）。
