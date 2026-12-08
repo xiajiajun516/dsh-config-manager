@@ -73,9 +73,32 @@ npm run arch:check
 
 ## 阶段 4 · 全面测试
 
+### 视觉基准怎么用
+
+```powershell
+# 重建 Mockup 基准图（45 屏 / 131 张 / 610×688；PNG 不进 git，manifest.json 进 git）
+node docs/plans/2026-12-08-ui-rebuild/audit/capture-baseline.mjs
+
+# 只看清单不截
+node docs/plans/2026-12-08-ui-rebuild/audit/capture-baseline.mjs --dry
+
+# 只重截某几屏
+node docs/plans/2026-12-08-ui-rebuild/audit/capture-baseline.mjs --only sync-main
+
+# 视觉用例（*.spec.ts，不能用 .test.ts）
+npx playwright test
+```
+
+**尺寸口径**：Mockup 槽位 `[data-slot="main"]` 实测 **610×688**，真机 **564×690**，差 46px 宽。
+像素对比**必须先归一尺寸**，否则差异全被尺寸差吃掉。视口固定 1280×800（外壳画幅），
+不要改成 564×720 —— 槽位尺寸不变，只会把外壳裁掉一截。
+
+**Mockup 截图 ≠ 真机截图**：Playwright 截的是浏览器渲染；DSH 插件真机另有外壳、宿主字体、
+滚动条、DPI。拿 Mockup 图当「真机验证」是造假。
+
 | 面 | 方法 | 通过判据 |
 | --- | --- | --- |
-| 视觉一致性 | 45 屏逐屏对照 | 无结构级差异；token 级差异为零 |
+| 视觉一致性 | 45 屏 131 状态逐屏对照基准图 | 差异 < 3%（`maxDiffPixelRatio`）；无结构级差异 |
 | 交互 | 每个可点元素走真实路径 | 无空操作、无假成功反馈 |
 | API 集成 | `wiring-matrix.md` 逐行 | 每行 PASS 或 NOT VERIFIED 带原因 |
 | 持久化 | 写操作后**重启插件**再读 | 值仍在（刷新页面不算） |
