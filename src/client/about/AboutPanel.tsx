@@ -69,6 +69,12 @@ function writeAppliedVersion(version: string, storage: Pick<Storage, 'setItem'> 
 export interface AboutPanelProps {
   api: ConfigManagerApi
   t: TranslateNS<'config-manager'>
+  /**
+   * 打开「环境 → 维护与诊断」子视图（由壳层注入，与命令面板 `maintenance.open` 同一条路径）。
+   * 不传 → 那颗钮不渲染（老调用方零改动）。
+   * 为什么放在「访问范围」卡：换入口读不到数据时，用户下一站就是维护与诊断（issue #126 的排查路径）。
+   */
+  onOpenMaintenance?: () => void
 }
 
 interface AboutUiState {
@@ -81,7 +87,7 @@ interface AboutUiState {
 
 const initial: AboutUiState = { loading: true, loadError: null, rows: null }
 
-export function AboutPanel({ api, t }: AboutPanelProps) {
+export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
   const [state, setState] = useState<AboutUiState>(initial)
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false)
   const patch = (p: Partial<AboutUiState>): void => setState((s) => ({ ...s, ...p }))
@@ -317,6 +323,13 @@ export function AboutPanel({ api, t }: AboutPanelProps) {
       <Card>
         <span className={css.groupLabel}>{t('about.access.title')}</span>
         <div className={css.hint}>{t('about.access.hint')}</div>
+        {/* 稿上的「去维护与诊断」：换入口读不到数据时，下一站就是维护与诊断（磁盘 / 会话体检 / 救援）。
+            去向必须是**维护子视图**，只把用户送到环境页的档案列表等于没送到（§4.4 同一条纪律）。 */}
+        {onOpenMaintenance !== undefined && (
+          <div className={css.actionRow}>
+            <Button onClick={onOpenMaintenance}>{t('about.access.open')}</Button>
+          </div>
+        )}
       </Card>
 
       {/* 版本更新内容弹窗（支持向下无限滚动加载） */}

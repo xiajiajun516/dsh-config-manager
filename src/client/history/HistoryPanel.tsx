@@ -153,6 +153,19 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
     setState((s) => ({ ...s, filter: { ...s.filter, ...patch } }))
   }
 
+  /**
+   * 当前是否有任何筛选条件在生效（含「时间范围」与搜索词）。
+   * 空态要据此分流：真有记录但被筛空 → 给条数与复位钮；一条都没有 → 只说「暂无记录」。
+   * 不区分这两个，用户会把「我筛没了」读成「历史被清空了」。
+   */
+  const hasFilter = state.filter.kind !== undefined
+    || state.filter.result !== undefined
+    || (state.filter.recent !== undefined && state.filter.recent > 0)
+    || state.filter.query !== ''
+
+  /** 清空全部筛选条件（复位到「全部 / 全部 / 全部 / 空搜索词」）。 */
+  const clearFilters = (): void => { setState((s) => ({ ...s, filter: { query: '' } })) }
+
   const handleExport = async (format: HistoryExportFormat): Promise<void> => {
     setState((s) => ({ ...s, exporting: format, exportFailure: null }))
     try {
@@ -433,9 +446,16 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
         )}
       </Card>
 
-      {/* 空态 */}
+      {/* 空态：分两种。被筛空 → 第二句给**未过滤**的条数 + 一颗复位钮（稿 empty 态）；
+          真没记录 → 只说「暂无迁移记录」。混成一句会让用户以为历史被清空了。 */}
       {filtered.length === 0 ? (
-        <Empty>{t('history.empty')}</Empty>
+        <Empty>
+          <span>{t('history.empty')}</span>
+          {hasFilter && (
+            <span className={css.hint}>{t('history.emptyFiltered', { count: String(entries.length) })}</span>
+          )}
+          {hasFilter && <Button size="sm" onClick={clearFilters}>{t('history.clearFilters')}</Button>}
+        </Empty>
       ) : (
         <HistoryList groups={groups} t={t} />
       )}

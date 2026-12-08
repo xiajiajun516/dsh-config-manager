@@ -129,6 +129,16 @@ export function PluginUpdateDialog({
           <span className={css.updateVersionTarget}>{latest}</span>
         </div>
 
+        {/* 稿上的「本次更新 · 日期」：日期取 release 的 publishedDateStr（同一个字段 ReleaseNotesDialog 已在用），
+            此前这里只取了 body，把日期丢了。取不到（release 拉不到 / 日期为空）就整行不渲染，不留空壳。 */}
+        {notes.kind === 'loaded' && notes.release !== null && notes.release.publishedDateStr !== '' && (
+          <div className={css.hint}>{t('about.update.dialog.published', { date: notes.release.publishedDateStr })}</div>
+        )}
+
+        {/* 稿上的「装的是 npm 上的精确版本…装完提示重启，不会自己重启」：说清安全语义
+            （不跟 latest、不装预发布、不自动重启），而不是只写一句「需重启」。 */}
+        <div className={css.hint}>{t('about.update.dialog.exactHint', { version: latest })}</div>
+
         {notes.kind === 'loading' && (
           <div className={css.updateNotesLoading}>
             {/* 更新说明是**正文块**（多段文字）：按行铺骨架，读完再决定要不要装 */}

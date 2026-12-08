@@ -36,6 +36,12 @@ export const zh = {
   'about.update.applied': '已更新到 {version}，重启 DSH 后生效',
   'about.update.dialog.title': '更新到 {version}',
   'about.update.dialog.from': '当前版本 {current}',
+  /* 稿 about-update.html 的「本次更新 · 日期」：日期来自 GitHub release 的 publishedDateStr
+     （ReleaseNotesDialog 一直在用同一个字段），此前弹窗只取了正文、把日期丢了。 */
+  'about.update.dialog.published': '本次更新 · {date}',
+  /* 稿上「装的是 npm 上的精确版本…装完提示重启，不会自己重启」：原有文案只说了「需重启」，
+     没说「装的是精确版本」这个安全语义（不跟 latest、不预发布）。 */
+  'about.update.dialog.exactHint': '装的是 npm 上的精确版本 {version}。装完这个弹窗会提示重启，不会自己重启 DSH。',
   'about.update.dialog.loadingNotes': '正在获取更新说明…',
   'about.update.dialog.notesFailed': '获取更新说明失败：{error}（不影响更新）',
   'about.update.dialog.noNotes': '未找到 v{version} 的发布说明，可直接更新。',
@@ -185,6 +191,8 @@ export const en: Record<keyof typeof zh, string> = {
   'about.update.applied': 'Updated to {version} — restart DSH to apply',
   'about.update.dialog.title': 'Update to {version}',
   'about.update.dialog.from': 'Current version {current}',
+  'about.update.dialog.published': 'This release · {date}',
+  'about.update.dialog.exactHint': 'Installs the exact version {version} from npm. When done, this dialog asks you to restart; it never restarts DSH by itself.',
   'about.update.dialog.loadingNotes': 'Loading release notes…',
   'about.update.dialog.notesFailed': 'Could not load release notes: {error} (you can still update)',
   'about.update.dialog.noNotes': 'No release notes found for v{version}. You can still update.',

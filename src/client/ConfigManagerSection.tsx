@@ -465,6 +465,8 @@ const navLayoutResult = navWidths === null
           syncT={syncT}
           // 直达来源选择：开导入面板 + 把面板切到「从其它 agent 导入」那一步
           openForeignImport={() => { openTask('import', { foreign: true }) }}
+          // 「最近活动 → 查看全部」= 迁移历史面板（同一份持久审计数据，不是运行中心）
+          onOpenHistory={() => { openTask('history') }}
         />
       )
       break
@@ -692,7 +694,14 @@ const navLayoutResult = navWidths === null
               />
             )}
             {activeTask.kind === 'history' && <HistoryPanel historyApi={historyApi} t={historyT} />}
-            {activeTask.kind === 'about' && <AboutPanel api={api} t={t} />}
+            {activeTask.kind === 'about' && (
+              <AboutPanel
+                api={api}
+                t={t}
+                // 「访问范围 → 去维护与诊断」：与命令面板 maintenance.open 同一条路径
+                onOpenMaintenance={openMaintenance}
+              />
+            )}
           </TaskShell>
         )}
       </div>

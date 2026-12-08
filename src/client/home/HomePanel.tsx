@@ -90,7 +90,13 @@ export interface HomePanelProps {
   t: TranslateNS<'config-manager'>
   /** 同步命名空间翻译器（透传给自动备份卡：跳过原因文案走 sync 字典；client-F1） */
   syncT: TranslateNS<'config-manager-sync'>
-  /** 「活动」入口打开 Shell 的只读面板（完整迁移历史） */
+  /**
+   * 打开「迁移历史」只读面板（`task.kind='history'`，由壳层注入）。
+   * 为什么必须是 history 而不是 runs：本页「最近活动」的数据来自 `historyApi.list()`
+   * （持久审计），而运行中心读的是宿主 `/runs` 的内存瞬时态 —— 跳错一处就是「点进去一行都对不上」。
+   * 不传 → 那颗「查看全部」不渲染（老调用方零改动）。
+   */
+  onOpenHistory?: () => void
   /**
    * 打开导入面板并**直接停在「从其它 agent 导入」**（t17；由壳层注入）。
    * 不传 → 该按钮不渲染（老调用方零改动）。
@@ -154,7 +160,7 @@ function displaySummary(summary: string, t: TranslateNS<'config-manager'>): stri
 /**
  * 总览页（控制中心）：状态条 + 动作工具栏 + 最近活动（最后一个数据块，吃掉剩余高度）。
  */
-export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImport }: HomePanelProps) {
+export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImport, onOpenHistory }: HomePanelProps) {
   /**
    * 「定时备份」不再是独立页签 —— 设置卡并进本页（§7）。
    * 状态行的「定时备份」段点击**开这个弹窗**，而不是跳页：
@@ -563,6 +569,19 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
           <Card className={css.activityCard + ' ' + css.activityCardFill}>
             <div className={css.activityHeader}>
               <span className={css.activityTitle}>{t('overview.activity.title')}</span>
+              {/* 数据来源标注（稿 home-recent-runs 的 X1）：这块读的是迁移历史（持久审计），
+                  与运行中心的内存态是两套数据 —— 不标出来，用户会以为两处应当一致。 */}
+              <span className={css.hint}>{t('overview.activity.fromHistory')}</span>
+              {/* 「查看全部」= 进迁移历史面板（不是运行中心）。去向由壳层注入，不传就不渲染。 */}
+              {onOpenHistory !== undefined && (
+                <Button
+                  size="sm"
+                  title={t('overview.activity.viewAllHint')}
+                  onClick={onOpenHistory}
+                >
+                  {t('overview.activity.viewAll')}
+                </Button>
+              )}
               {/* 加载态不写字（2026-11-04 用户第二条）：列头右侧原先挂「加载中…」，
                   现在骨架就是唯一反馈；加载语义仍由骨架的 role="status" + aria-busy + aria-label 承担。 */}
             </div>

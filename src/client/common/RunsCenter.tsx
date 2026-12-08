@@ -24,7 +24,8 @@ import type { CancelDecision, CancelDialogModel, RunCardModel } from '../../ui/r
 import { runStateProgress } from './run-progress.ts'
 import { dialogKeyOf, isDialogStillWaiting, isStaleResponse, pickWaitingRun, pruneDismissed } from './runs-center-view.ts'
 import type { DialogKey } from './runs-center-view.ts'
-import { Badge, Banner, Button, Card, Empty } from './ui.tsx'
+import { Badge, Banner, Button, Card, Empty, FoldToggle } from './ui.tsx'
+import { Collapse } from './Motion.tsx'
 import { Icon } from './Icon.tsx'
 import { SkeletonList } from './Skeleton.tsx'
 import { Modal } from './Modal.tsx'
@@ -74,6 +75,17 @@ export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError }: Runs
   const [lockError, setLockError] = useState<string | null>(null)
   /** 正在发请求的 runId（按钮 loading/防重）。 */
   const [busyId, setBusyId] = useState<string | null>(null)
+  /**
+   * 「重新读取」这一颗钮自己的在途态（与 busyId 分开：那个是 run 动作，这个是整表重读）。
+   * 为什么要有这颗钮：轮询每 1.5s 自愈一次，但错误态里没有任何可点对象时，
+   * 用户无从判断「它在自己试」还是「它认输停在这儿了」。
+   */
+  const [retrying, setRetrying] = useState(false)
+  /**
+   * 已收起执行日志的 runId（缺省 = 展开）。
+   * 按 runId 记而不是一个布尔：多张卡片同屏，一个布尔会把所有日志一起收起。
+   */
+  const [collapsedLogs, setCollapsedLogs] = useState<ReadonlySet<string>>(new Set())
   /** 决策框当前针对的 run（null = 未打开）。 */
   const [dialogRun, setDialogRun] = useState<RunState | null>(null)
   const [decision, setDecision] = useState<CancelDecision>('rollback')
@@ -164,6 +176,26 @@ export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError }: Runs
     toast.error(t('runs.actionFailed', { message: message === '' ? t('runs.unsupported') : message }))
   }
 
+  /**
+   * 「重新读取」：显式触发同一次 refresh（不自建第二条请求路径 —— 与错误横幅的重试同源）。
+   * `refresh` 自己吞异常（错误落到 error 态），所以这里只负责把按钮的点按态显示出来。
+   */
+  const reloadNow = async (): Promise<void> => {
+    setRetrying(true)
+    try { await refresh() } finally { setRetrying(false) }
+  }
+
+  /** 逐卡折叠执行日志（缺省展开；按 runId 记，互不影响）。 */
+  const toggleLog = (runId: string): void => {
+    setCollapsedLogs((prev) => {
+      const next = new Set(prev)
+      if (next.has(runId)) next.delete(runId)
+      else next.add(runId)
+      return next
+    })
+  }
+  const logBodyId = (runId: string): string => `runs-log-${runId}`
+
   const requestCancel = async (runId: string): Promise<void> => {
     setBusyId(runId)
     try {
@@ -248,9 +280,27 @@ export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError }: Runs
       {lock !== null && lockKind(lock.state) !== 'free' && (lockKind(lock.state) !== 'held' || summary.running > 0) && (
         <LockCard state={lock.state} busy={lockBusy} onRecover={() => { void recoverLock() }} t={t} />
       )}
-      {error !== null && <Banner kind="error">{t('runs.loadFailed', { message: redact(error) })}</Banner>}
+      {error !== null && (
+        <Banner kind="error">
+          {t('runs.loadFailed', { message: redact(error) })}
+          {' '}
+          <Button size="sm" loading={retrying} disabled={retrying} onClick={() => { void reloadNow() }}>
+            {t('runs.reread')}
+          </Button>
+        </Banner>
+      )}
+      {/* 列表已经在了、只是这一轮刷新失败：必须说一句，否则用户会把「没更新」读成「数据没变」。
+          只在确实还有卡片时出现 —— 首次加载失败时这句是假的。 */}
+      {error !== null && cards.length > 0 && <div className={css.hint}>{t('runs.staleList')}</div>}
       {runs === null && error === null && <SkeletonList label={t('runs.loading')} />}
-      {runs !== null && cards.length === 0 && <Empty>{t('runs.empty')}</Empty>}
+      {runs !== null && cards.length === 0 && (
+        <Empty>
+          <span>{t('runs.empty')}</span>
+          {/* 空态第二句（稿 empty 态）：本页是内存瞬时态，持久审计在迁移历史 ——
+              不写这句，用户会把「这里空了」读成「记录被删了」。 */}
+          <span className={css.hint}>{t('runs.emptyHistoryHint')}</span>
+        </Empty>
+      )}
       {cards.map((card) => {
         const run = (runs ?? []).find((r) => r.runId === card.runId)
         if (run === undefined) return null
@@ -262,6 +312,20 @@ export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError }: Runs
               {card.awaitingDecision && <Badge kind="warn">{t('runs.awaitingDecision')}</Badge>}
               {/* 相对时间：没有它，「正在跑」和「几小时前就结束的僵尸卡片」长得一模一样 */}
               <span className={css.runsCardTime}>{t(card.time.key as CmKey, card.time.params)}</span>
+              {/* 执行日志的折叠开关（稿 live 态的「收起」）：推到卡头右端，用统一原语，
+                  不手写 chevron —— 折叠体永远是 Collapse，开关只负责 aria-expanded/controls。 */}
+              {card.logTail.length > 0 && (
+                <>
+                  <span className={css.statusSpacer} />
+                  <FoldToggle
+                    open={!collapsedLogs.has(card.runId)}
+                    controls={logBodyId(card.runId)}
+                    onToggle={() => { toggleLog(card.runId) }}
+                    expandLabel={t('runs.logExpand')}
+                    collapseLabel={t('runs.logCollapse')}
+                  />
+                </>
+              )}
             </div>
             {/* 进度条与右端状态标签同排：设计稿把「执行中/已完成/已失败」放到条尾，
                 颜色与填充同源（data-status 决定），不靠左端百分比自解释。 */}
@@ -290,11 +354,13 @@ export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError }: Runs
               </div>
             )}
             {card.logTail.length > 0 && (
-              <div className={css.runsLogTail}>
-                {card.logTail.map((line, i) => (
-                  <div key={`${card.runId}:${i}`} className={css.runsLogLine}>{redact(line)}</div>
-                ))}
-              </div>
+              <Collapse open={!collapsedLogs.has(card.runId)} id={logBodyId(card.runId)}>
+                <div className={css.runsLogTail}>
+                  {card.logTail.map((line, i) => (
+                    <div key={`${card.runId}:${i}`} className={css.runsLogLine}>{redact(line)}</div>
+                  ))}
+                </div>
+              </Collapse>
             )}
             {/* 终止请求已到、还没到安全点：把「等了多久」写出来，并在等太久时给出出路。
                 没有这一行，用户只能看到按钮点了没反应。 */}
