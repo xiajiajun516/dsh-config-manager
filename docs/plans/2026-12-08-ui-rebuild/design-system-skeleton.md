@@ -62,7 +62,8 @@
 | 唯一顶层类名 | **771** |
 | 含后代/伪类的类名全集 | 778 |
 | 顶层规则数 | 1101 |
-| **重复定义的顶层类** | **167 个类 / 508 处定义**（`.section` ×18、`.dataTable` ×18、`.iconBtn` ×8、`.artifactRow` ×8、`.statusDot` ×7…） |
+| 完全相同的选择器被重复定义 | **真重复 4 对**（`.pagePad` / `.collapse` / `.taskPanel` / 一条 `.section :is(...)` 伪类组合）。⚠️ 更正：上一轮这里写的「167 个类 / 508 处定义」是**错口径**——它把 `.section .foo {`（`.section` 当祖先）也算成了「`.section` 被重复定义」，真重复只有 4 对，见 `css-budget.md` §2.3 |
+| 死规则（被同选择器后声明完全覆盖） | **0 条**（仅 1 条部分死声明）｜孤岛类 30 个 / 37 规则 / **212 行**（唯一安全删行来源） |
 | 引用 `--dsw-*` 去重 | 53 |
 | `--cm-*` 定义 / 引用 | **92 / 86**（被引用但无定义 = **0**，无静默失效） |
 | `--cm-*` 定义但零引用（死 token） | **6**：`--cm-h-sm`、`--cm-h-lg`、`--cm-menu-icon`、`--cm-surface-hover`、`--cm-tooltip-bg`、`--cm-tooltip-fg` |
@@ -103,7 +104,9 @@ const ANCHOR = /^\/\* ={4} @section kind=(\w+) id=([\w-]+) num=([\w.-]+) title=(
 
 **切节算法**：扫全文件拿到全部锚点行 → 每节的区间 = 本锚点行 .. 下一锚点行 − 1（最后一节到文件末）。**任何一节锚点缺失 ⇒ 守卫直接红**，不做降级（锚点被挪走却静默跳过的守卫，等于没守卫——`scale-07` 的教训）。
 
-**分节白名单**（`css-layout-only-guard` 的唯一依据）：
+**⚠️ 锚点只够到 1 个页 id（2026-12-08 实测评出，见 `css-budget.md` §5–6）**：`environment` / `sync` / `library` 三个空间**没有页面级布局节**，它们的类分别有 17 / 37 / 25 个定义在别人家的节里（`home` / `export-import` / `primitives`），最大单节占比只有 24% / 21% / 29%。所以下面这张白名单里的 `PAGE_ONLY` 5 个 id **实际只覆盖 `home` 这个页**。这是缺陷不是现状，补法见本节末尾的「第四种切法」。
+
+**分节白名单**（`css-layout-only-guard` 的依据）：
 
 | 类别 | id | 判定 |
 |---|---|---|
@@ -113,6 +116,22 @@ const ANCHOR = /^\/\* ={4} @section kind=(\w+) id=([\w-]+) num=([\w.-]+) title=(
 | `FOUNDATION` —— token / 全局布局契约 / 动效 / 响应式 | `tokens` `host-tokens` `view-spacing` `responsive` `motion` | 只判 `--cm-*` 定义位置（除 `tokens` 的 `body` 块与 `chat-entry` 外，别处不得定义 `--cm-fs-*/--cm-r-*/--cm-sp-*/--cm-h-*`） |
 
 **与派工单括号内列举的一处不同，请队长复核对错**：派工单把 `§17`（现 `rollback`）归进「基础节」，我把它归进 `COMPONENT`。理由：它是 `.rollback*` 32 个类的**组件规则集**（行卡、分组卡、时间线、徽章），要求它只写布局等于把它变成写不出颜色的空壳；而 `PAGE_ONLY` 的意图是拦「页面自绘」，回滚点台账不是页面。同理 `§16`（`foreign-import`）虽是「外来源导入界面」，但它在文件里就是一组 `source-*/skip-*` 组件类，**我仍按派工单归 PAGE_ONLY**，若试点发现它其实是组件集，再降级为 `COMPONENT` 并在本表改一行。
+
+#### 第四种切法：`PAGE_SHELL`（**待办，本轮不切**）
+
+上面按锚点切只覆盖 1 个页（见本节开头的警示）。第四种切法**不按位置、不按名字**，按代码反推：
+
+```text
+PAGE_SHELL = ⋃(4 个页面入口组件的 css 引用)  −  ⋃(src/client/common/** 的 css 引用)
+```
+
+页面入口 = `home/HomePanel.tsx`、`library/LibraryPanel.tsx`、`sync/SyncPanel.tsx`、`environment/EnvironmentPanel.tsx`。
+
+实测：并集 74 类，`common/` 211 类，相减剩 **60 个纯页面外壳类**（`activityRow` `statSeg` `libraryFilter` `kvRow` `viewBody` … 全表在 `css-budget.md` §7.2），在 CSS 里作为行首选择器出现 **136 处**。
+
+断言口径与 `PAGE_ONLY` 相同（`BAN` 属性 + `height` 命中 `{24,28,32}px`），但**必须按棘轮起步**（记基线、只许减）：这 60 个类里有 `activityRow` / `statSeg` 这类行内排版类现在就写着 `color` / `font-size`，一立就要求零会立刻红一片。
+
+**为什么这个切法站得住**：它问「这个类**只被页面壳用**吗」——页面壳的职责就是排版。前缀法问「名字像不像页面」（`env-` 0 处，不成立）；锚点法问「躺的位置像不像页面」（只对 `home` 成立）。
 
 ### 2.1 新分区表（**目标态，本轮未落**）
 
@@ -401,6 +420,8 @@ const CONTROL_TIER = new Set(['24px','28px','32px'])   // --cm-h-sm/md/lg，DESI
 | 5 | `DESIGN.md:128`「引用 59 个 token」vs 实测 53 | **待查**：差 6，可能是算上了 TSX 侧或宿主运行时自带 |
 | 6 | `rollback`（§17）归 `COMPONENT` 而非派工单括号里的「基础节」 | **待复核**：理由见 §2.0 表下说明（它是 32 个 `.rollback*` 组件类，不是页面） |
 | 7 | 全量重新编号 | **不落（有意）**：正文 19 处自引用 `§N` 会同时失准，改它们超出「只改锚点」授权。守卫按 `id`，不受影响 |
+| 8 | `PAGE_SHELL` 第四种切法（60 个页面外壳类） | **待办**：等 environment 试点跑完 + §8 的 10 条搬完，再与 `PAGE_ONLY` 合并立守卫。规格见 §2.0 末尾，实测数据见 `css-budget.md` §7.2 |
+| 9 | 30 个孤岛类（212 行）能否删 | **待核查**：`merge*` 26 个可能是 `SyncMergeTask.tsx` 的候选类名，删前必须查字符串拼接 / `css[变量]`。属环境页重构 Phase B 前置核查 |
 
 ---
 
