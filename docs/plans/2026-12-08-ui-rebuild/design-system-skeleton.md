@@ -149,7 +149,7 @@ PAGE_SHELL = ⋃(4 个页面入口组件的 css 引用)  −  ⋃(src/client/com
 
 依据：30 条 `color` 里 `.libraryFilter[data-active] .libraryFilterCount { color: inherit }`、`.statHealthAction { background: none }` 这类是**在页面类里重写状态**——同一件事 `.badge` / `.statusDot` / `[data-tone]` 已经有实现（§3 / §5 各有 3 套）。把它们外推给原语，`PAGE_SHELL` 才只剩排布。反过来说字号：`.activityTitle` / `.activityTime` / `.activitySummary` 构成「最近活动」的三级文字层级，**只有页面知道这一块要几级**，外推给组件反而要新增 3 个变体。
 
-**所以改造量不是 60 个类全改**：A 组直接合规、B 组移出白名单换成复用原语、C 组只禁 `color` / `background` 而字号保留。**`font-size` 一条都不用动**——真正要改的是约 22 条 `color` 与约 12 条 `background`。逐类归组留到立守卫那一轮做（需要先把 60 个类逐个贴到 A/B/C，本轮只给判据）。
+**所以改造量不是 60 个类全改**：A 组直接合规、B 组移出白名单换成复用原语、C 组只禁 `color` / `background` 而字号保留。**`font-size` 一条都不用动**——真正要改的是约 22 条 `color` 与约 12 条 `background`。逐类归组已在 [`page-shell-triage.md`](page-shell-triage.md) 落地（60 类逐个 A/B/C/D + B 组替换对照表 + C 组 13 条 `color` 去向 + 起步违规数）。
 
 ### 2.1 新分区表（**目标态，本轮未落**）
 
@@ -439,7 +439,8 @@ const CONTROL_TIER = new Set(['24px','28px','32px'])   // --cm-h-sm/md/lg，DESI
 | 6 | `rollback`（§17）归 `COMPONENT` 而非派工单括号里的「基础节」 | **待复核**：理由见 §2.0 表下说明（它是 32 个 `.rollback*` 组件类，不是页面） |
 | 7 | 全量重新编号 | **不落（有意）**：正文 19 处自引用 `§N` 会同时失准，改它们超出「只改锚点」授权。守卫按 `id`，不受影响 |
 | 8 | `PAGE_SHELL` 第四种切法（60 个页面外壳类） | **待办**：等 environment 试点跑完 + §8 的 10 条搬完，再与 `PAGE_ONLY` 合并立守卫。规格见 §2.0 末尾，实测数据见 `css-budget.md` §7.2 |
-| 9 | 30 个孤岛类 | **已删 16 个 / −107 行**（代码零引用 + `DESIGN.md` 零描述，逐条断言的删除脚本 + 全仓取证）。**剩 14 个待你裁**：`mergeOverview` `mergeTile` `mergeTileValue` `mergeTileLabel` `mergeIconLabel` `mergeFooterSummary` `mergeSection` `mergeSectionHead` `mergeActionActive` `mergeConflictRow` `mergeKind` `settingsTabs` `settingsTab` `settingsTabOn` —— 代码零引用，但 `DESIGN.md:997-1019`（合并面板）与 `:1478`（同步设置页签）仍在按它们描述设计。删了 `DESIGN.md` 会漂移，而 `DESIGN.md` 我这轮只许改 §4 字号档 ⇒ 需要你或文档所有者同步。 |
+| 9 | 30 个孤岛类 | **已删 16 个 / −107 行**（代码零引用 + `DESIGN.md` 零描述，逐条断言的删除脚本 + 全仓取证）。**剩 14 个——队长已裁「不删」**：`mergeOverview` `mergeTile` `mergeTileValue` `mergeTileLabel` `mergeIconLabel` `mergeFooterSummary` `mergeSection` `mergeSectionHead` `mergeActionActive` `mergeConflictRow` `mergeKind` `settingsTabs` `settingsTab` `settingsTabOn`。理由：同步页重构马上要做到那个面板，`DESIGN.md:997-1019`（合并面板）与 `:1478`（同步设置页签）是他唯一的设计依据，先删等于让他瞎写。**待办**：等同步页重构把合并面板 / 设置页签改到 `SyncConfirmView` 那套类之后，这 14 个类 + `DESIGN.md` 两段**一起作废**，预估 −90 行。**现在不要动 `DESIGN.md:997-1019` / `:1478`。** |
+| 10 | `PAGE_SHELL` 60 类逐类归组 | **已完成**，见 [`page-shell-triage.md`](page-shell-triage.md)：A 真外壳 **27**（起步违规 **0**，可一次立绿）/ B 应换原语 **12**（5 个原语需加可选 prop，**零新建**）/ C 排版块 **17**（起步违规 **13** 条 `color`）/ D 容器状态底色 **4**（起步违规 **3**）。三组不够——`statStrip`/`profileRow` 这类「容器状态底色」需第 4 组 `SURFACE` |
 
 ---
 
