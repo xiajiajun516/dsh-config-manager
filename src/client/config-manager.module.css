@@ -3138,15 +3138,38 @@ body {
 .runsSummary {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 14px;
   flex-wrap: wrap;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-2);
 }
 
-.runsSummaryTitle {
-  font-size: var(--cm-fs-table);
-  font-weight: 600;
-  color: var(--dsw-alias-label-secondary);
+.runsSummaryTitle { font-weight: 600; color: var(--dsw-alias-label-secondary); }
+
+/* 汇总项（设计稿 tp-breakdown / tp-bd）：圆点 + 文字横排，**不套 Badge** —— Badge 自带边框与底色，
+   一个汇总行挂两枚就是两圈框，把「一眼看数」变成「一眼看两个小卡片」。圆点 5×5 是可辨识下限。 */
+.runsSummaryItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
+
+.runsSummaryDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cm-text-2);
+  flex: none;
+}
+
+.runsSummaryItem[data-k='ok'] .runsSummaryDot { background: var(--cm-ok); }
+.runsSummaryItem[data-k='warn'] .runsSummaryDot { background: var(--cm-warn); }
+
+/* 设计稿第三段（数字单独着色）待字典键：现有 `runs.runningBadge` 把数字与文字写在同一个串里
+   （「{count} 个进行中」），拆分需新键（`runs.runningItem` = 进行中）+ 数字独立节点，而 locales
+   属总队长作用域。键补上后加 `.runsSummaryCount { font-weight:500; color: var(--cm-text-1) }` 即可。 */
 
 .runsCardHead {
   display: flex;
@@ -3176,11 +3199,7 @@ body {
   color: var(--cm-warn);
 }
 
-.runsWarnNoteDetail {
-  width: 100%;
-  margin: 0;
-  color: var(--dsw-alias-label-tertiary);
-}
+.runsWarnNoteDetail { width: 100%; margin: 0; color: var(--dsw-alias-label-tertiary); }
 
 /* 环境锁卡片的说明行：11px/1.5 次级色（.hint 是三级色，这里是「你需要知道原因」，
    不是可有可无的脚注）。 */
@@ -3190,12 +3209,7 @@ body {
   color: var(--dsw-alias-label-secondary);
 }
 
-.runsCardTime {
-  margin-left: auto;
-  font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
-  white-space: nowrap;
-}
+.runsCardTime { margin-left: auto; font-size: var(--cm-fs-meta); color: var(--dsw-alias-label-tertiary); white-space: nowrap; }
 
 .runsCounts {
   margin: 0;
@@ -3206,7 +3220,7 @@ body {
 
 .runsLogTail {
   margin: 0;
-  max-height: 60px;
+  max-height: 152px;
   overflow-y: auto;
   padding: 8px;
   border-radius: var(--cm-r-2);
@@ -3214,23 +3228,25 @@ body {
      用描边色混出比卡片暗一档的灰，两套主题都成立。 */
   background: color-mix(in srgb, var(--dsw-alias-border-l1) 55%, transparent);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: var(--cm-fs-meta);
+  font-size: var(--cm-fs-table);
+  /* 设计稿写 1.65；本仓库行高只有 1.25 / 1.5 两档（css-scale-guard 的 scale-03），
+     1.5 与 1.65 在 12px 下差 1.8px、多行块里不可辨，不为它开第三档。 */
   line-height: 1.5;
   color: var(--dsw-alias-label-secondary);
 }
 
-/* 一行一条日志：不折行（折了就看不出「最后一行是哪条」），超出用省略号；
-   最后一行是**当前正在做的那步**，用主色加粗强调。 */
-.runsLogLine {
-  overflow: hidden;
-  white-space: pre;
-  text-overflow: ellipsis;
-}
+/* 一行一条日志：不折行（折了就看不出「最后一行是哪条」），超出用省略号。 */
+.runsLogLine { overflow: hidden; white-space: pre; text-overflow: ellipsis; }
 
-.runsLogLine:last-child {
-  font-weight: 500;
-  color: var(--dsw-alias-label-primary);
-}
+/* 日志行级别着色（设计稿 tp-rl[data-k]，2026-12-09）：词表来自 `src/ui/runs-view.ts`
+   的 `RunLogLineKind`，本文件只给 4 个**有语义**的级别上色。
+   `skip` / `step` / `note` 刻意留空 —— 「跳过 / 正在做 / 普通输出」不需要第三种红绿，
+   全部继承 .runsLogTail 的次级文字色；给它们上色会让一屏日志变成彩色噪声。
+   注意词表里是 `err` 不是 `fail`（与设计稿同字，改词表要同步 runs-view 的单测）。 */
+.runsLogLine[data-k='cmd'] { color: var(--cm-text-1); }
+.runsLogLine[data-k='ok'] { color: var(--cm-ok); }
+.runsLogLine[data-k='warn'] { color: var(--cm-warn); }
+.runsLogLine[data-k='err'] { color: var(--cm-error); }
 
 .runsCardActions {
   display: flex;
@@ -3241,35 +3257,21 @@ body {
   margin: 0;
 }
 
-/* 卡片内部纵向节奏统一 8px（设计稿卡内 gap 8）：子项既有 margin 全部清零，
-   避免 8/10px 混叠。定义在运行块末尾 —— 与 .runsCardHead/.runsCounts/
-   .runsLogTail/.progressBlock 同为单类选择器，靠顺序取胜。 */
+/* 卡片内部纵向节奏统一 8px（设计稿卡内 gap 8）：子项既有 margin 全部清零，避免 8/10px 混叠。 */
 .runsCardStack {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.runsCardStack > * {
-  margin: 0;
-}
+.runsCardStack > * { margin: 0; }
 
-/* 进度条与右端状态标签同排：条撑满剩余宽度，标签固定右侧并与条底对齐
-   （设计稿把「执行中/已完成/已失败」放在条尾）。 */
-.runsProgressRow {
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-}
+/* 进度条与右端状态标签同排：条撑满剩余宽度，标签固定右侧并与条底对齐。 */
+.runsProgressRow { display: flex; align-items: flex-end; gap: 10px; }
 
-.runsProgressRow > * {
-  margin: 0;
-  min-width: 0;
-}
+.runsProgressRow > * { margin: 0; min-width: 0; }
 
-.runsProgressRow > *:first-child {
-  flex: 1 1 auto;
-}
+.runsProgressRow > *:first-child { flex: 1 1 auto; }
 
 .runsProgressStatus {
   flex: none;
@@ -3279,17 +3281,11 @@ body {
   white-space: nowrap;
 }
 
-.runsProgressStatus[data-status='running'] {
-  color: var(--cm-accent);
-}
-
-.runsProgressStatus[data-status='done'] {
-  color: var(--cm-ok);
-}
-
-.runsProgressStatus[data-status='failed'] {
-  color: var(--cm-error);
-}
+.runsProgressStatus[data-status='running'] { color: var(--cm-accent); }
+.runsProgressStatus[data-status='done'] { color: var(--cm-ok); }
+/* 失败档用 `--cm-error`：本仓库四态词表是 ok / warn / error / accent，
+   设计稿的 `--cm-danger` 在这个 token 层不存在（`css-token-guard` 只认既有四态）。 */
+.runsProgressStatus[data-status='failed'] { color: var(--cm-error); }
 
 .runsOption {
   display: flex;
@@ -6317,7 +6313,7 @@ button.rowListItem:hover:not(:disabled) {
 }
 
 /* 搜索框：图标在框内、输入框无边框（一套 28px 高的描边盒，而不是「图标 + 裸输入框」两个控件） */
-.historySearch {
+.historySearch, .searchRow {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -6331,11 +6327,11 @@ button.rowListItem:hover:not(:disabled) {
   color: var(--dsw-alias-label-tertiary);
 }
 
-.historySearch:focus-within {
+.historySearch:focus-within, .searchRow:focus-within {
   border-color: var(--cm-accent);
 }
 
-.historySearchInput {
+.historySearchInput, .searchRowInput {
   flex: 1 1 auto;
   min-width: 0;
   padding: 0;
@@ -6347,7 +6343,7 @@ button.rowListItem:hover:not(:disabled) {
   color: var(--dsw-alias-label-primary);
 }
 
-.historySearchInput::placeholder {
+.historySearchInput::placeholder, .searchRowInput::placeholder {
   color: var(--dsw-alias-label-dimmed);
 }
 

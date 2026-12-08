@@ -497,18 +497,17 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
 | 6 | `Drawer` | 右滑抽屉面板（Modal 薄壳） | `open` `onClose` `title` `children` `width` | 待建 |
 | 7 | `DiffView` | 差异视图（DiffTable + 文件列表） | `hunks` `beforeLabel` `afterLabel` `title` | 待建 |
 
-#### 新原子（5 件，规划中）
+#### 控件层（`common/controls/`，3 件已建 / 2 件裁决不建，2026-12-09）
 
-先查现成实现再建；`DiffTable` 已有，`Table` 可能只是它的泛化；`Tooltip` 与 §7「悬停 title」纪律可能冲突，
-建之前先确认是否真的需要（见各条备注）。
+**复用判据先行**：建之前先查 `common/` 19 个 tsx + `ui.tsx` 16 原语。
 
-| 名称 | 用途 | 关键 props（规划） | 备注 |
+| 名称 | 用途 | 关键 props | 状态 |
 |---|---|---|---|
-| `Tooltip` | 悬停/聚焦提示气泡 | `content` `placement` `children` | ⚠ 与 §7「说明文字只用原生 title」冲突，需先裁决 |
-| `Table` | 通用数据表 | `columns` `rows` `dense` `sticky` | 可能是 `DiffTable` 的单栏泛化 |
-| `StatTile` | 指标磁贴（数值+标签+趋势） | `label` `value` `hint` `tone` | 现有 `.statRow`/`.statSeg` 是同类 |
-| `KeyValueList` | 键值对清单（详情面板） | `items` `dense` `mono` | 现有 `.factGrid` 是同类 |
-| `SearchInput` | 带图标与清除的搜索框 | `value` `onChange` `placeholder` `onClear` | `Select` 触发器盒模型可复用 |
+| `StatTile` / `StatTiles` | 指标磁贴（值在上、标签在下）+ 磁贴组 | `value` `label`；组 `children` | ✅ 已建 — 复用 `.factCell`/`.factValue`/`.factLabel`/`.factGrid` |
+| `KeyValueList` | 键值清单（标签在前、值可等宽） | `items[]`（`label` `value` `mono?`） | ✅ 已建 — 同一套类 |
+| `SearchInput` | 搜索框（放大镜 + 原生 `type=search`） | `value` `onChange` `placeholder?` `label` `disabled?` | ✅ 已建 — 复用 `.searchRow`/`.searchRowInput`（与历史页 `.historySearch` 并联同规则） |
+| ~~`Table`~~ | ~~通用数据表~~ | — | ⛔ **不建**：`.dataTable` 已有 20+ 条规则与 6 种变体（sticky 表头 / 行悬停 / 选中 / 操作列 / 数字列 / 暗色列 / 首屏逐行入场）。再包一层只是给同一套 CSS 起第二个名字 |
+| ~~`Tooltip`~~ | ~~悬停提示气泡~~ | — | ⛔ **不建**：§7 已裁决「说明文字只有原生 `title` 与常驻正文两个承载体」，且 2026-11-14 把 71 处 ⓘ 自绘气泡整体下线。再建等于把刚拆掉的那套装回来 |
 
 ### 第三方原语（2026-09 Visual Polish 引入，按 `DEVELOPERS.md` 「第三方 UI 库准入」评估落地）
 
