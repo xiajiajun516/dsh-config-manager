@@ -462,7 +462,7 @@ snap 之后三处会失去字号差，逐条给补法：
 
 | # | 项 | 结果 | 证据 |
 |---|---|---|---|
-| 1 | EV-01 行内 `⋯` 菜单（`common/MoreMenu.tsx`） | **卡点，未接线** | 见下「卡点」三条 |
+| 1 | EV-01 行内 `⋯` 菜单（`common/MoreMenu.tsx`） | **已接线**（2026-12-09 第 4 轮，commit `ad4542da`） | `MoreMenu` 加 `mode='command'`：`role="menuitem"` 且**不带** `aria-checked`，默认值仍 `'nav'`；触发器改 `css.iconBtn` + lucide `more-horizontal`；菜单项 = 复制 / 改名 / 删除（删除 `danger`） |
 | 2 | EV-05 5 步指示（`common/ui.tsx` 的 `Stepper`） | **已接线** | `RecoveryPanel.tsx` 的 `<Stepper` 命中数 **0 → 1**（`git show HEAD:` 对照）；`recovery-flow.test.ts` 8 条全绿 |
 | 3 | EV-01 行摘要补「DSH 版本 / 会话格式」 | **本来就有，不成立的差** | `EnvironmentPanel.tsx:704` 与 `:705` 已在渲染；Phase A 只 grep 了 `:706` 那一行 ⇒ **我自己判错，已在上表划掉** |
 
@@ -476,17 +476,23 @@ snap 之后三处会失去字号差，逐条给补法：
   - `R-F7` 接线守卫：源码断言 4 个字段逐个命中，少一个就红——**「纯函数对了但界面没接」这条路被堵住**；
   - `R-F8` 六个文案键 zh/en 都存在且非空。
 
-### ① 卡点：`MoreMenu` 不能直接当行内 `⋯` 用（三条，都要你裁）
+### ① 命令菜单（原卡点已解，2026-12-09）
+
+原三条卡点的处理：
+
+| 卡点 | 处理 |
+|---|---|
+| 语义不对（`menuitemradio` 装命令） | 加 `mode: 'nav' \| 'command'`，命令模式用 `role="menuitem"` 且不输出 `aria-checked`；默认 `'nav'` ⇒ **既有调用方零改动** |
+| 形态不对（`.navMore` 文字钮） | 命令模式触发器改 `css.iconBtn` + lucide `more-horizontal`（独立模块路径导入，理由见 `MoreMenu.tsx` 注释） |
+| 会破现有守卫 | 已按裁决把两条**源码断言**换成**行为断言**，强度更高（见下） |
+
+**未接的菜单项（1 条）**：**「复制目录」**——它需要 `detail.dir`，而列表行只拿到 `DshProfileMeta`（`dir` 只在详情接口里，残留行例外）。要塞进行菜单得为每一行拉一次详情，代价大于收益 ⇒ **不接**，仍留在详情弹窗里。
 
 1. **语义不对**：`MoreMenu` 是导航溢出菜单，`role="menuitemradio"` + `aria-checked`（`:197-198`），文件头自述「由 `nav-model.ts` 的 `navLayout` 判定哪几个页签放不下」。行内动作是**命令**（点一次执行一次），不是单选。硬套会让读屏软件把「改名」念成「未选中的单选项」。
 2. **形态不对**：触发器渲染的是 `{label}` 文字 + chevron（`:188-189`），类名 `.navMore` 是页签外观；Mockup 要的是图标 `⋯`。改它要动 `src/client/common/MoreMenu.tsx`（不在本轮可改范围）**并且**加 CSS（`module.css` 本轮禁改）。
 3. **会破一条现有守卫**：`src/client/environment/profiles-incomplete-ui.test.ts:56-57` 要求动作行里**字面出现** `caps.duplicate &&` / `caps.rename &&`，`:62-65` 还要求删除按钮**紧跟在 `caps.rename` 块闭合之后**。把复制/改名收进菜单，这两条源码断言必红。改断言属于放宽守卫，要你点头。
 
-**给你三个选项**（我不自己挑）：
-
-- **A**：放开 `common/MoreMenu.tsx` + 允许新增 2–3 行 `module.css`（图标触发器 + 命令语义 `role="menuitem"`），我改组件本体，守卫照旧。
-- **B**：允许我把 `profiles-incomplete-ui.test.ts` 的两条源码断言换成行为断言（能力判定交给 `profileRowMenu` 的纯函数单测），菜单用现有 `MoreMenu`。
-- **C**：本轮不做，等 `PAGE_SHELL` 那轮统一处理行内动作形态。
+**裁决结果**：**A + B 同时批准**（2026-12-08），已按四条条件落地（新 role / nav 零变化 / 断言换行为 / CSS 净 0），证据见 §10.3 与 commit `ad4542da`。
 
 ---
 
