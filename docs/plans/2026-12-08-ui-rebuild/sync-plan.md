@@ -377,7 +377,7 @@ Mockup 的「五类」实际是数据面的**六类**（`SYNC_V2_DIFF_CLASSES`�
 | `view-04`（只许一处 `style=`） | 两个新文件 **0 处** `style=` |
 | `view-05` / `view-06`（键与类必须存在） | `W-07` 逐条核 7 个 `css.*` 都在 `module.css`；`W-08` 逐条核 20 个键 zh/en 非空 |
 | `i18n-hardcoded-guard` | 全部文案走字典；`W-06` 另断言 `SyncPanel` 里不得出现字面「先看差异」 |
-| `file-size-ratchet` | `SyncPanel.tsx` 1550 → **1568**（上限 1590）；`module.css` 9124 未变 |
+| `file-size-ratchet` | `SyncPanel.tsx` 1550 → **1568**（上限 1590）；**我这轮对 `module.css` 零改动**（两个提交的文件表里都没有它；它当前 9115 行，差额来自设计系统官 R1–R5 对比度轮） |
 | `arch:check` | 0 违规（780 modules / 4744 deps） |
 
 ### 10.7 这一屏仍没解决的（不许当成已完成）
