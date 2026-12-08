@@ -24,6 +24,7 @@ type CommonKey =
   | 'history.filter.recent.50'
   | 'history.filter.recent.200'
   | 'history.search.placeholder'
+  | 'history.window.hint'
   | 'history.export.json'
   | 'history.export.markdown'
   | 'history.exported'
@@ -64,6 +65,7 @@ export const zh = {
   'history.filter.recent.50': '最近 50 条',
   'history.filter.recent.200': '最近 200 条',
   'history.search.placeholder': '搜索摘要 / 错误 / 分区…',
+  'history.window.hint': '只显示最近 {shown} 条（共 {total} 条）；导出按当前筛选条件生成。',
   'history.export.json': '导出 JSON',
   'history.export.markdown': '导出 Markdown',
   'history.exported': '已导出',
@@ -122,6 +124,7 @@ export const en = {
   'history.filter.recent.50': 'Latest 50',
   'history.filter.recent.200': 'Latest 200',
   'history.search.placeholder': 'Search summary / error / section…',
+  'history.window.hint': 'Showing the latest {shown} of {total} entries; export follows the current filters.',
   'history.export.json': 'Export JSON',
   'history.export.markdown': 'Export Markdown',
   'history.exported': 'Exported',

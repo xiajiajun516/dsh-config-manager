@@ -20,6 +20,12 @@ import {
   summarizeHistory,
 } from '../core/migration-history.ts'
 import { readUiPrefs, updateUiPrefs } from '../sync/ui-prefs.ts'
+/**
+ * 导出侧的「最近 N 条」与文本过滤直接复用面板的纯函数（history-A6）：
+ * 屏幕看到的是 `filterByKindResult → applyRecent → filterByText`，导出的必须是同一批条目。
+ * 另写一份等价实现就等于给「导出 ≠ 屏幕」留了漂移面。
+ */
+import { applyRecent, filterByText } from '../ui/history-model.ts'
 
 /** 列表接口的 limit 上限：防「?limit=99999999」把只读端点的读放大成拒绝服务面。 */
 const HISTORY_LIST_LIMIT_MAX = 5000
@@ -33,6 +39,18 @@ function parseListLimit(raw: string | null): number {
   const n = Number.parseInt(raw.trim(), 10)
   if (!Number.isFinite(n) || n <= 0) return 0
   return Math.min(n, HISTORY_LIST_LIMIT_MAX)
+}
+
+/**
+ * 解析导出侧的 recent（「最近 N 条」）：
+ * 缺省 / 非十进制 / 0 / 负数 = 0（不截断，屏幕下拉的「全部」送的就是 0）；
+ * 只接受十进制整数字面量（与列表 limit 同一套判形，但**上限不砍** —— 导出是审计件，
+ * 屏幕能选的档位只有 50/200，这里没有必要再压）。
+ */
+function parseExportRecent(raw: string | null): number {
+  if (raw === null || !/^\d+$/.test(raw.trim())) return 0
+  const n = Number.parseInt(raw.trim(), 10)
+  return Number.isFinite(n) && n > 0 ? n : 0
 }
 
 export function historyRoutes(env: RoutesEnv): WebRoute[] {
@@ -68,8 +86,14 @@ export function historyRoutes(env: RoutesEnv): WebRoute[] {
         const url = new URL(req.url ?? '/', 'http://localhost')
         const format = url.searchParams.get('format') === 'markdown' ? 'markdown' : 'json'
         const q = parseHistoryQuery(Object.fromEntries(url.searchParams))
+        // history-A6：屏幕上的「最近 N 条」与搜索词也要进导出，否则用户拿走的审计件
+        // 与自己在屏幕上看到的不是同一批条目。顺序与面板一致：kind/result → recent → 文本。
+        const recent = parseExportRecent(url.searchParams.get('recent'))
+        const textQuery = url.searchParams.get('query') ?? ''
         const { entries } = await history.read()
-        const filtered = queryHistory(entries, q)
+        let filtered = queryHistory(entries, q)
+        if (recent > 0) filtered = applyRecent(filtered, recent)
+        filtered = filterByText(filtered, textQuery)
         const text = renderExport(filtered, format, host.language)
         if (format === 'markdown') {
           res.writeHead(200, {

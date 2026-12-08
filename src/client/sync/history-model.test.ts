@@ -14,7 +14,7 @@ import type { SyncHistoryEntry } from './sync-api.ts';
 import { en as syncEn, zh as syncZh } from './sync-locales.ts';
 import {
   autosyncBadgeKind, autosyncStatusLabel, describeSkipReason, directionLabel, formatDateTime,
-  formatDateTimeFull, midEllipsis, projectAutosyncEntry, projectSyncHistoryEntries, skipReasonKey,
+  formatDateTimeFull, historyExportFileName, midEllipsis, projectAutosyncEntry, projectSyncHistoryEntries, skipReasonKey,
   summarizeSyncHistory,
 } from './history-model.ts';
 import type { AutosyncHistoryEntry } from './sync-api.ts';
@@ -324,4 +324,21 @@ test('issue #79：skipReasonKey —— 新旧码都映射到字典键，未知�
 test('issue #79：describeSkipReason 未知码保留宿主原串（不吞信息）', () => {
   assert.equal(describeSkipReason('brand-new-reason', zhT), 'brand-new-reason');
   assert.equal(describeSkipReason(undefined, zhT), syncZh['history.autosyncReasonUnknown']);
+});
+
+/* ================================================================ 导出文件名（history-A1） */
+
+/**
+ * 导出文件名必须带本地时间戳：两次导出不能互相覆盖（浏览器对同名下载会追加 (1)，用户
+ * 分不清哪份是最新）。扩展名按格式固定为 .json / .md。
+ */
+test('historyExportFileName：本地时间戳 + 按格式给扩展名', () => {
+  assert.equal(
+    historyExportFileName('json', new Date(2026, 11, 8, 19, 59, 3)),
+    'migration-history-20261208-195903.json',
+  );
+  assert.equal(
+    historyExportFileName('md', new Date(2026, 0, 2, 3, 4, 5)),
+    'migration-history-20260102-030405.md',
+  );
 });

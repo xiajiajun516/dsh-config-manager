@@ -22,6 +22,7 @@
 import type { StoredMigrationHistoryEntry, MigrationKind, MigrationResult } from '../../core/migration-history.ts';
 import type { MigrationHistoryStats } from '../../core/migration-history.ts';
 import { getJson, openStream, postJson, readJson, type RequestOptions } from '../common/http.ts';
+import { historyExportFileName } from '../sync/history-model.ts';
 import type { UiT } from '../../ui/i18n.ts';
 import { HISTORY_API } from '../common/routes.ts';
 
@@ -78,6 +79,30 @@ export interface HistoryExportJsonResult {
 
 export type HistoryExportFormat = 'json' | 'markdown';
 
+/**
+ * 触发浏览器下载（history-A1）：blob → objectURL → 临时 `<a download>` → 回收 objectURL。
+ * 导出的正文必须真的落到磁盘 —— 只弹一句「已导出」会让用户以为文件在某个地方。
+ */
+function downloadBlob(blob: Blob, filename: string): void {
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objectUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  // 立即 revoke 会让部分浏览器拿不到内容；10 s 足够下载启动，又不会长期占内存。
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+}
+
+/**
+ * 把一段文本当附件下载（JSON 导出：宿主只回 { text }，落盘在浏览器侧）。
+ * markdown 走二进制流，由 exportReport 内部调用 downloadBlob。
+ */
+export function downloadText(text: string, filename: string, mime: string): void {
+  downloadBlob(new Blob([text], { type: mime }), filename);
+}
+
 /** History 浏览器半数据入口。 */
 export class HistoryApi {
   readonly t: UiT;
@@ -124,16 +149,22 @@ export class HistoryApi {
   }
 
   /**
-   * 导出历史报告（markdown → 下载附件；json → { text }）。
-   * 过滤参数与 list 相同。
+   * 导出历史报告（markdown → 直接下载附件；json → { text }，由调用方落盘）。
+   * 过滤参数与 list 相同（`recent` / `query` 让导出与屏幕所见一致）。
    */
   async exportReport(format: HistoryExportFormat, params: {
     kind?: MigrationKind | MigrationKind[];
     result?: MigrationResult | MigrationResult[];
+    /** 只导出最近 N 条（0 / 缺省 = 不截断）。 */
+    recent?: number;
+    /** 文本过滤（summary/error/kind/sections 子串，与屏幕搜索同口径）。 */
+    query?: string;
   } = {}): Promise<HistoryExportJsonResult | { downloaded: true }> {
     const query: Record<string, string | undefined> = { format };
     if (params.kind !== undefined) query['kind'] = Array.isArray(params.kind) ? params.kind.join(',') : params.kind;
     if (params.result !== undefined) query['result'] = Array.isArray(params.result) ? params.result.join(',') : params.result;
+    if (params.recent !== undefined && params.recent > 0) query['recent'] = String(params.recent);
+    if (params.query !== undefined && params.query.trim() !== '') query['query'] = params.query;
     const url = this.buildExportUrl(query);
     if (format === 'markdown') {
       // 附件下载：走流式句柄（headers 超时 + 正文空闲超时），非 2xx 交给统一错误映射。
@@ -141,15 +172,7 @@ export class HistoryApi {
       try {
         const response = stream.response;
         if (!response.ok) await readJson<never>(response, this.t);
-        const blob = await response.blob();
-        const objectUrl = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = objectUrl;
-        a.download = 'migration-history.md';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+        downloadBlob(await response.blob(), historyExportFileName('md'));
         return { downloaded: true };
       } catch (err) {
         throw stream.mapTimeout(err);
