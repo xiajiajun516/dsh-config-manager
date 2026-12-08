@@ -299,12 +299,31 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
 
       {/* 损坏条目：结论句 + 计数徽章同一行（计数属于「状态」，用徽章而不是第二句灰字）。 */}
       {corrupted.length > 0 && (
-        <Banner kind="warn">
-          <Icon name="warn" size={14} />
-          <span>{t('history.corruptedBanner')}</span>
-          <span className={css.statusSpacer} />
-          <Badge kind="warn">{t('history.corruptedCount', { count: String(corrupted.length) })}</Badge>
-        </Banner>
+        <>
+          <Banner kind="warn">
+            <Icon name="warn" size={14} />
+            <span>{t('history.corruptedBanner')}</span>
+            <span className={css.statusSpacer} />
+            <Badge kind="warn">{t('history.corruptedCount', { count: String(corrupted.length) })}</Badge>
+          </Banner>
+          {/*
+           * history-A8：只给计数用户无从处理 —— 宿主回传的 `corrupted` 本来就是**文件名清单**，
+           * 逐条列出来才能定位（这是客户端唯一拿得到的信息：绝对路径要 core/route 加字段，
+           * 本批不动那边，所以**不编路径**）。
+           * 后端没有「清理损坏历史」端点 ⇒ 这里不给按钮，只用一句话说明插件不读也不删，
+           * 免得用户到处找一颗不存在的删除键。文件名渲染前过 redact，与页内其它自由文本同口径。
+           */}
+          <div className={css.historyGroup} role="list" aria-label={t('history.corruptedList')}>
+            {corrupted.map((name, index) => (
+              <div key={`${index}-${name}`} className={css.historyRow} role="listitem">
+                <div className={css.historyRowMain}>
+                  <span className={css.historySummary + ' ' + css.mono}>{redact(name)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className={css.hint}>{t('history.corruptedHint')}</div>
+        </>
       )}
 
       {/* 自动清理：上限是**持久策略**（宿主在每次写历史后节流执行），与下面「过滤 / 导出」这类一次性操作

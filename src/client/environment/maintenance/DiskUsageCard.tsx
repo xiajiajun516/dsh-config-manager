@@ -209,6 +209,42 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
             ))}
           </div>
 
+          {/*
+           * 遗留数据（env-D01）：core 早就在体检 `LEGACY_DATA_DIRS`（当前一条：旧检查点库
+           * `dataDir/checkpoints`），`disk-usage-view` 也已把它投影成行 —— 但卡片此前**零读取**，
+           * 于是用户看到「合计很小、磁盘却在涨」，而且找不到那块占用。
+           *
+           * 单独成组、不并入上方合计：core 刻意分列（`report.legacy` 不计入 totalBytes），
+           * 插件**已不再读取**这些目录、也**不代删** —— 所以 hint 必须把这两件事说明白，
+           * 否则用户会以为点「立即清理」能腾出这块空间。
+           * 读不到时与分区行同口径显示「未统计」，绝不伪报 0 字节。
+           */}
+          {vm.legacy.length > 0 && (
+            <>
+              <div className={css.groupLabel} title={t('diskUsage.legacy.hint')}>
+                {t('diskUsage.legacy.title')}
+              </div>
+              <div className={css.hint}>{t('diskUsage.legacy.hint')}</div>
+              <div className={css.duList} role="list">
+                {vm.legacy.map((row) => (
+                  <div
+                    key={row.id}
+                    className={css.duRow}
+                    role="listitem"
+                    /* 行名是相对路径（`checkpoints` 这类「在哪儿」）：id 只作 key，绝不进文案 */
+                    title={`${row.label} · ${row.relPath}`}
+                  >
+                    <span className={css.duRowName + ' ' + css.mono} title={row.relPath}>{row.relPath}</span>
+                    <span className={css.duRowSize}>
+                      {row.unreadable ? t('diskUsage.unreadable') : row.size}
+                    </span>
+                    <span className={css.duRowPolicy}>{t('diskUsage.policy.protected')}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
           <div className={css.groupLabel} title={t('diskUsage.clean.hint')}>{t('diskUsage.clean.title')}</div>
 
           {/* 清理块三行一套（2026-11-14 用户要求重排位置与间距）：清什么 / 是否连带回收过期备份 /
