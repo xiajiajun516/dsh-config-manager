@@ -33,6 +33,7 @@ export const zh = {
   'profiles.running.none': '没有正在运行的实例',
   'profiles.running.port': '端口 {port}',
   'profiles.running.open': '打开',
+  'profiles.running.copyPort': '复制端口',
   'profiles.running.badge': ':{port} 运行中',
   // 行徽章专用：状态由相邻的「运行中」ok 徽章表达，这里只回答「在哪个端口」
   // （2026-11-01：原先把 ':{port} 运行中' 与它并排，同一个词三格内出现两次）。
@@ -134,6 +135,7 @@ export const zh = {
   'profiles.error.notFound': '档案不存在（可能已被删除）',
   'profiles.error.currentProfile': '该操作不能作用于当前运行中的档案',
   'profiles.error.invalidName': '档案名不合法',
+  'profiles.error.invalidNameInput': '档案名不合法：不能为空、不能含 / 或 \\、不能是 . / .. / node_modules，最长 64 个字符',
   'profiles.error.reservedName': 'DSH 保留名不能手动创建',
   'profiles.error.unknownTemplate': '未知的起步模板',
   'profiles.error.notLaunchable': '该档案不是 Web 形态，没有浏览器界面（请用终端运行 dsh --profile <名>）',
@@ -177,6 +179,7 @@ export const en: Record<keyof typeof zh, string> = {
   'profiles.running.none': 'No instances running',
   'profiles.running.port': 'port {port}',
   'profiles.running.open': 'Open',
+  'profiles.running.copyPort': 'Copy port',
   'profiles.running.badge': ':{port} running',
   'profiles.running.portBadge': ':{port}',
   'profiles.running.originCurrent': 'current instance',
@@ -279,6 +282,7 @@ export const en: Record<keyof typeof zh, string> = {
   'profiles.error.notFound': 'Profile not found (it may have been deleted)',
   'profiles.error.currentProfile': 'This operation cannot target the running profile',
   'profiles.error.invalidName': 'Invalid profile name',
+  'profiles.error.invalidNameInput': 'Invalid profile name: must not be empty, must not contain / or \\, must not be . / .. / node_modules, at most 64 characters',
   'profiles.error.reservedName': 'Reserved DSH names cannot be created manually',
   'profiles.error.unknownTemplate': 'Unknown starting template',
   'profiles.error.notLaunchable': 'This profile is not Web-shaped and has no browser UI (run dsh --profile <name> in a terminal)',

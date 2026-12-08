@@ -42,6 +42,8 @@ test('env-P01 UI：ERROR_CODES 必须包含 copyFailed（查表表缺项 ⇒ 落
   const codes = (decl[1] ?? '').split(',').map((item) => item.trim().replace(/^'|'$/g, '')).filter((item) => item !== '')
   assert.ok(codes.includes('copyFailed'), 'ERROR_CODES 缺 copyFailed：manager 抛的 copyFailed 永远查不到文案')
   assert.ok(codes.includes('deleteFailed'), 'ERROR_CODES 必须保留 deleteFailed')
+  // env-P01（第三轮）：checkProfileName 抛的正是这个码（空 / 超 64 / 含分隔符 / . / .. / node_modules）
+  assert.ok(codes.includes('invalidNameInput'), 'ERROR_CODES 缺 invalidNameInput：输入校验失败会落 generic 显示裸英文码')
 })
 
 test('env-P02 UI：profileErrorText 必须先读 error.code，字符串包含只作回落', () => {
@@ -66,4 +68,36 @@ test('env-P01 UI：profiles.error.copyFailed 在 zh / en 两套字典都存在',
 test('env-P02 UI：deleteFailed 文案必须说清「档案仍在磁盘上」（用户据此判断要不要重试）', () => {
   assert.match(zh['profiles.error.deleteFailed'], /仍在磁盘上/)
   assert.match(en['profiles.error.deleteFailed'], /still on disk/)
+})
+
+test('env-P01（第三轮）UI：invalidNameInput 在 zh / en 两套字典都存在且讲清判据', () => {
+  const key = 'profiles.error.invalidNameInput' as const
+  assert.equal(typeof zh[key], 'string', 'zh 缺 profiles.error.invalidNameInput')
+  assert.equal(typeof en[key], 'string', 'en 缺 profiles.error.invalidNameInput')
+  // 用户撞到的原因是「名字本身不合法」，文案必须给出可操作判据，不是一句「不合法」
+  assert.match(zh[key], /64/)
+  assert.match(en[key], /64/)
+})
+
+test('env-P03 UI：格式版本基准取路由回传的 currentSessionFormatVersion，不再用当前档案行', () => {
+  // 基准必须来自 GET /profiles 的 currentSessionFormatVersion（本实例的真实格式版本）
+  assert.ok(panelSrc.includes('snapshot.currentSessionFormatVersion'), '必须读 snapshot.currentSessionFormatVersion')
+  // 旧判据（当前档案行自己的 sessionFormatVersion）依赖该档案的 node_modules，没装依赖时恒 null ⇒ 整列沉默
+  assert.doesNotMatch(
+    panelSrc,
+    /profileList\.find\(\(p\) => p\.isCurrent\)\?\.sessionFormatVersion/,
+    '基准不得再从当前档案行推导',
+  )
+})
+
+test('env-P06 UI：外部实例（无 URL）至少可复制端口，不伪造「打开」', () => {
+  assert.match(panelSrc, /record\.url === null && record\.port !== null/, '无 URL 且有端口时必须给复制入口')
+  assert.ok(panelSrc.includes("copyText(String(record.port), t)"), '复制的是端口号本身')
+  assert.equal(typeof zh['profiles.running.copyPort'], 'string', 'zh 缺 profiles.running.copyPort')
+  assert.equal(typeof en['profiles.running.copyPort'], 'string', 'en 缺 profiles.running.copyPort')
+})
+
+test('env-P10 UI：详情里的档案目录可复制（复用 copyText，不新造组件）', () => {
+  assert.ok(panelSrc.includes('copyText(detail.dir, t)'), '目录必须可复制：用户要拿它去文件管理器/终端')
+  assert.doesNotMatch(panelSrc, /CopyButton/, '仓库没有 CopyButton 组件，不得新造第二套复制原语')
 })

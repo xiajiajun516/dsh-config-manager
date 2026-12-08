@@ -77,7 +77,7 @@ function selectProfilesSlice(): PanelState {
 }
 
 /** host 侧 engine 错误码 → 文案（未知错误回退到通用模板，不显示裸英文码）。 */
-const ERROR_CODES = ['notLaunchable', 'launcherUnavailable', 'launchFailed', 'alreadyRunning', 'notRunning', 'stopFailed', 'instanceRunning', 'exists', 'notFound', 'currentProfile', 'invalidName', 'reservedName', 'unknownTemplate', 'managedProfile', 'copyFailed', 'deleteFailed'] as const
+const ERROR_CODES = ['notLaunchable', 'launcherUnavailable', 'launchFailed', 'alreadyRunning', 'notRunning', 'stopFailed', 'instanceRunning', 'exists', 'notFound', 'currentProfile', 'invalidName', 'invalidNameInput', 'reservedName', 'unknownTemplate', 'managedProfile', 'copyFailed', 'deleteFailed'] as const
 
 type ProfileErrorCode = (typeof ERROR_CODES)[number]
 
@@ -149,6 +149,14 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
   const [detail, setDetail] = useState<DshProfileDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
+  /**
+   * 本实例支持的会话格式版本（`GET /profiles` 的 `currentSessionFormatVersion`）。
+   *
+   * env-P03：这里**不能用当前档案行的 `sessionFormatVersion`** —— 那个值读的是该档案自己的
+   * `node_modules`，当前档案没装依赖时恒为 null，于是基准恒 null、版本风险徽章整列沉默。
+   * 它跟着列表响应走，故挂在一次性正文同一层（切片落位需改 run-store.ts，不在本批作用域）。
+   */
+  const [currentFormatVersion, setCurrentFormatVersion] = useState<number | null>(null)
 
   /**
    * 唯一的写入口：合并进单例（本组件即便已卸载，迟到的回执也照写）。
@@ -168,6 +176,10 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
         const profiles = snapshot.profiles ?? []
         const running = snapshot.running ?? []
         const templates = snapshot.templates ?? []
+        // env-P03：基准取**本实例回传**的格式版本，不是当前档案行（后者依赖该档案自己的 node_modules）
+        setCurrentFormatVersion(
+          typeof snapshot.currentSessionFormatVersion === 'number' ? snapshot.currentSessionFormatVersion : null,
+        )
         // 基线取 store 当前值（不是本闭包的旧快照）：迟到的回执/并发的目标都不该被旧值覆盖
         const cur = runStore.getSnapshot().profiles
         // 目标已消失 → 关闭详情/重命名/删除/停止会话，避免对着幽灵档案操作
@@ -390,9 +402,8 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
   const summary = summarizeProfiles(profileList)
   // cross-F3：未被完成的副本（中断的复制残留）单独计数 —— 它们不是「档案」，混进形态分布只会误导
   const incompleteCount = countIncompleteProfileCopies(profileList)
-  // 会话格式体检的基准 = 当前实例自己的格式版本（从当前档案行取；读不到就是 null → 不提示，不猜）。
-  // 为什么用它：DSH 对「读不出的会话格式」是静默跳过的，档案页必须让用户看见版本错配。
-  const currentFormatVersion = profileList.find((p) => p.isCurrent)?.sessionFormatVersion ?? null
+  // 会话格式体检的基准 = **本实例**回传的 currentSessionFormatVersion（见上面 state 的注释）。
+  // 为什么重要：DSH 对「读不出的会话格式」是静默跳过的，档案页必须让用户看见版本错配。
   const createIssue = state.createName.trim() === '' ? null : validateProfileNameInput(state.createName)
   // 弹窗目标按档案名即时解析：列表一刷新就自动跟随（目标消失 → 弹窗自己关掉）
   const renameTarget = state.renameTargetName === null
@@ -477,6 +488,17 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
               {t(record.current ? 'profiles.running.originCurrent' : record.owned ? 'profiles.running.originOwned' : 'profiles.running.originExternal')}
             </span>
             {record.url !== null && <Button size="sm" href={record.url}>{t('profiles.running.open')}</Button>}
+            {/* env-P06：心跳来源（外部实例）没有 URL（别人的 token 不回传），原来这一行既不能打开也不能复制，
+                端口只是一串死文本。不伪造「打开」，至少让端口可复制 —— 用户能自己拼地址 */}
+            {record.url === null && record.port !== null && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => { copyText(String(record.port), t) }}
+              >
+                {t('profiles.running.copyPort')}
+              </Button>
+            )}
             {/* 当前实例不能停自己（进程会死在响应途中）：不渲染按钮，也不给禁用按钮。
                 disabled 的按钮在真实数据里只读作「这里有个坏掉的东西」（app-screens §11）；
                 这一行本来已经写着「当前实例」，缺的不是提示而是控件。 */}
@@ -778,6 +800,8 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
               <div className={css.kvRow}>
                 <span className={css.kvKey}>{t('profiles.dir')}</span>
                 <span className={css.kvValue}><span className={css.mono}>{detail.dir}</span></span>
+                {/* env-P10：同页其它可复制文本（安装命令 / 重启命令）都带复制，目录原来只能手选 */}
+                <Button size="sm" variant="ghost" onClick={() => { copyText(detail.dir, t) }}>{t('profiles.copy')}</Button>
               </div>
               {detail.issues.length > 0 && (
                 <Banner kind="warn">
