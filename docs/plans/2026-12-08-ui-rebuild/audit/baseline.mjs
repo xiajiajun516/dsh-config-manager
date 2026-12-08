@@ -3,10 +3,15 @@
  *
  *   node docs/plans/2026-12-08-ui-rebuild/audit/baseline.mjs
  *
+ * **数字分工（一套数字一个来源，2026-12-09 与 `css-budget.md` 对齐）**：
+ *   本脚本管 —— 行数（棘轮口径）、token 消费点数、类选择器数、**Mockup 越界值**。
+ *   `.tmp/ds-budget.mjs`（`css-budget.md` 的脚本）管 —— 规则数 / 声明数 / 分节密度 / 孤岛类。
+ *   两边**行数口径必须相同**（都是 `split('\n') - 1` + 末行修正）。2026-12-09 00:10 同时跑：
+ *   本脚本 9130 / 对方 9130 —— 对齐。任一边报不同数，先查是不是读了不同时点的文件。
+ *
  * 为什么不用 PowerShell 统计：`Get-Content -Raw` 在 PS 5.1 默认编码下读这个
- * UTF-8 文件会给出错的数字（同一文件读出 8684 / 7561 / 9239 三个行数，
- * hex 色值 5 vs 14）。本脚本一律用 node 读，行数口径与
- * `tests/file-size-ratchet.test.ts` 的 lineCount() 一致。
+ * UTF-8 文件会给出错的数字（同一文件读出 8684 / 7561 / 9239 三个行数，hex 5 vs 14）。
+ * 另外 `Measure-Object -Line` 数的是**非空行**，用它报行数会系统性偏低（9 份计划文档全被低估）。
  *
  * 白名单取自真实 token 定义，不是手抄：
  *   字号 → `--cm-fs-meta/table/base/title` = 11 / 12 / **12.5** / 13（无 14 及更大档）

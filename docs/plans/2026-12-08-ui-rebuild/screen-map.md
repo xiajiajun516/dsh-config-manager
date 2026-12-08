@@ -50,6 +50,24 @@ export type TaskKind = 'export' | 'import' | 'market' | 'runs' | 'history' | 'ab
 - 第 2 跳以各空间 README 的「控件 → 真实控件 → 路由」表为准；`page-settings.json` 只提供画幅，不提供落点。
 - 第 3 跳用 `node .tmp/audit/styles-map.mjs` 从组件里的 `css.*` 键反查 `module.css` 的**实际行号与所属节头**，46 个组件、0 悬空键（唯一例外 `TaskShell` 的 `css.spacer`，见 §6）。
 
+## 1.1 同屏多态被拆成多文件 —— 重构时不能当两个页面
+
+（补充：重构总队长，2026-12-09，来自基准图集实测 45 屏 / 131 状态）
+
+45 屏里 **16 屏没有 `dsh-states`**，其中 15 屏是「本来就只有单场景」（环境页 11 屏是 11 个独立场景：health / profiles / repair / rollback / space…；`sync-diff` / `sync-push-preview` / `sync-banners` / `sync-channel-menu` 是纯展示片段）。
+
+**但有 1 对是例外，必须按「一个组件两个 state」做**：
+
+| 文件对 | 关系 | 正确做法 | 错误做法 |
+| --- | --- | --- | --- |
+| `env-health.html` + `env-health-attention.html` | **同一屏的两态**（`attention` = 有恢复事项待处理） | 一个组件 + `state: 'ok' \| 'attention'` | 两个独立页面 / 两个路由 |
+
+判断依据：`env-health-attention` 与 `env-health` 的槽位结构、区块顺序、卡内字段完全一致，只有顶部状态带与「需处理」徽章不同 —— 这是状态差异，不是页面差异。设计者用两个文件表达两态（省去在同文件里写 `data-state` 分流），重构时**必须合回一个组件**。
+
+同类风险提醒：`env-repair` / `env-repair-layout` / `env-repair-sessions`、`env-rollback` / `env-rollback-preview` 是**三组独立场景**（各自的区块结构不同），不是同屏多态，可以分别做。
+
+**给环境页重构的验收点**：`env-health-attention` 落地时，`grep` 不到第二个页面级组件、只有一个 `EnvironmentHealth` 带 state 分支 —— 否则就是做成了两个页面。
+
 ## 2. 主表：45 屏
 
 状态口径：`已实现` = 落点组件在、屏上内容都有真实数据源；`部分` = 落点在但屏上有一部分是新形态/未接线；`缺失` = 真实代码里没有这条能力；`多屏合一` = 本屏没有独立落点，与同空间另一屏共用同一组件。
