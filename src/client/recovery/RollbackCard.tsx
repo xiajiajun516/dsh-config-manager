@@ -128,7 +128,11 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
   const [list, setList] = useState<RollbackListResult | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const writeKey = useRecoveryWriteKey()
-  const busy = writeKey === WRITE_KEY.rollbackRewind || writeKey === WRITE_KEY.rollbackDelete
+  /**
+   * 全局互斥（env-I11）：槽被任一动作占着 ⇒ 本卡所有写按钮 disabled。
+   * 只看自己那几个 key 会让「另一个动作在飞」时按钮仍可点（点了也只会被 `withRecoveryWrite` 拒绝）。
+   */
+  const busy = writeKey !== null
   const [target, setTarget] = useState<RollbackPointRowView | null>(null)
   const [preview, setPreview] = useState<RollbackPreviewResult | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
@@ -288,8 +292,10 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
       // 全选（或清单为空）⇒ onlyPaths 为 null ⇒ 不传字段，走既有全量口径
       ...(onlyPaths === null ? {} : { onlyPaths }),
     })).then(
-      (res) => {
+      (run) => {
+        if (!run.ran) return
         if (!mounted.current) return
+        const res = run.value
         setResult(res)
         const outcome = rollbackOutcome(res.outcome)
         if (outcome.badgeKind === 'ok') toast.ok(t(dyn(outcome.key)))
@@ -307,8 +313,10 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
     setDeleteTarget(null)
     setActionError(null)
     void withRecoveryWrite(WRITE_KEY.rollbackDelete, () => removeFn.call(recoveryApi, id, true)).then(
-      (res) => {
+      (outcome) => {
+        if (!outcome.ran) return
         if (!mounted.current) return
+        const res = outcome.value
         if (res.ok) {
           toast.ok(t('rollback.delete.done'))
           // C7：删掉的点可能正是聊天入口缓存里那条 → 清掉，否则 30 s 内入口仍按旧列表判「可点」，
@@ -329,11 +337,13 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
    */
   const togglePrefs = (next: boolean): void => {
     const setEnabledFn = recoveryApi.setRollbackEnabled
-    if (typeof setEnabledFn !== 'function' || prefsBusy) return
+    if (typeof setEnabledFn !== 'function' || busy) return
     setActionError(null)
     void withRecoveryWrite(WRITE_KEY.rollbackPrefs, () => setEnabledFn.call(recoveryApi, next)).then(
-      (res) => {
+      (outcome) => {
+        if (!outcome.ran) return
         if (!mounted.current) return
+        const res = outcome.value
         setList((prev) => (prev === null ? prev : {
           ...prev,
           storage: { ...prev.storage, rollbackEnabled: res.rollbackEnabled, rollbackActive: res.rollbackActive },
@@ -351,11 +361,13 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
    */
   const purge = (): void => {
     const purgeFn = recoveryApi.purgeRollbackPoints
-    if (typeof purgeFn !== 'function' || cleanupBusy) return
+    if (typeof purgeFn !== 'function' || busy) return
     setActionError(null)
     void withRecoveryWrite(WRITE_KEY.rollbackPurge, () => purgeFn.call(recoveryApi, { includeGuards: cleanupGuards })).then(
-      (res) => {
+      (outcome) => {
+        if (!outcome.ran) return
         if (!mounted.current) return
+        const res = outcome.value
         setCleanupOpen(false)
         const removed = res.removedRecords ?? 0
         setCleanupNote(removed === 0

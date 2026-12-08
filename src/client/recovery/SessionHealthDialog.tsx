@@ -187,7 +187,7 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
     let failed = 0
     const results: SessionRepairBatchEntryView[] = []
     const done: string[] = []
-    await withRecoveryWrite(WRITE_KEY.sessionRepairAll, async () => {
+    const outcome = await withRecoveryWrite(WRITE_KEY.sessionRepairAll, async () => {
       for (const unitId of targets) {
         try {
           const plan = await recoveryApi.repairSession(unitId, false)
@@ -243,6 +243,8 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
         }
       }
     })
+    // 被全局互斥拒绝（另一个写盘动作在飞）：任务体没跑，绝不把「零结果」当成「跑完了零失败」。
+    if (!outcome.ran) return
     setBatch({ ok, failed, results })
     // **就地更新**：把修好的行标成「已修复」并从列表移除，不再整屏重扫（用户要最新全貌时自己点体检）
     if (done.length > 0) setRepairedUnits((prev) => new Set([...prev, ...done]))

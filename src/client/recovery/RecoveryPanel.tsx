@@ -239,9 +239,14 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
   const [rescue, setRescue] = useState<RescueStatus | null>(null)
   /**
    * 进行中的写盘动作（一个动作一个 key，见 `use-recovery-write.ts`）。
-   * 本面板有 4 个：锁回收、SAFE MODE 解除、进救援、退救援 —— 四者互斥，单槽即可。
+   * 本面板有 4 个：锁回收、SAFE MODE 解除、进救援、退救援 —— 槽只有一个，互斥由 store 拒绝（env-I11）。
    */
   const writeKey = useRecoveryWriteKey()
+  /**
+   * 全局互斥（env-I11）：任一动作在飞 ⇒ 本面板所有写按钮 disabled。
+   * 只看自己那个 key 会让「另一个动作在写」时按钮仍可点 —— 点下去也只会被 `withRecoveryWrite` 拒绝。
+   */
+  const anyWrite = writeKey !== null
   const lockBusy = writeKey === WRITE_KEY.lockRecover
   const safeModeBusy = writeKey === WRITE_KEY.safeModeClear
   const rescueOn = writeKey === WRITE_KEY.rescueOn
@@ -290,6 +295,7 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
 
   /** 进入救援模式（高风险写盘：改写两层 cordis.patch.yml + 收窄 dsh.profile.bundles）。 */
   const enterRescue = (): void => {
+    if (anyWrite) return
     setRescueConfirmOpen(false)
     void withRecoveryWrite(WRITE_KEY.rescueOn, async () => {
       try {
@@ -305,6 +311,7 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
 
   /** 退出救援模式（从进入时的备份逐字节还原）。 */
   const exitRescue = (): void => {
+    if (anyWrite) return
     void withRecoveryWrite(WRITE_KEY.rescueOff, async () => {
       try {
         const res = await incidentApi.rescueOff()
@@ -426,7 +433,7 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
   /** issue #31：显式回收 stale 残留锁（确认弹窗后）。成功/拒绝都靠 status 重拉刷新锁态——
    *  拒绝时保留卡片并给出原因（绝不假装成功）。 */
   const recoverLock = (): void => {
-    if (lockBusy) return
+    if (anyWrite) return
     setLockConfirmOpen(false)
     void withRecoveryWrite(WRITE_KEY.lockRecover, async () => {
       try {
@@ -446,7 +453,7 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
    * 此时界面给出「先处理下面的恢复事项」而不是假装成功（`cleared=false` 也算成功响应）。
    */
   const clearSafeMode = (): void => {
-    if (safeModeBusy) return
+    if (anyWrite) return
     setSafeModeConfirmOpen(false)
     void withRecoveryWrite(WRITE_KEY.safeModeClear, async () => {
       try {
@@ -507,7 +514,7 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
           )}
           {rescue?.active !== true && (
             <div className={css.actionRow}>
-              <Button variant="danger" disabled={rescueBusy} loading={rescueOn} onClick={() => { setRescueConfirmOpen(true) }}>{t('recovery.rescue.enter')}</Button>
+              <Button variant="danger" disabled={anyWrite} loading={rescueOn} onClick={() => { setRescueConfirmOpen(true) }}>{t('recovery.rescue.enter')}</Button>
             </div>
           )}
         </Banner>
@@ -537,7 +544,7 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
         <Card className={css.card}>
           <div className={css.groupLabel} title={t('recovery.safeMode.detail')}>{t('recovery.safeMode.title')}</div>
           <div className={css.actionRow}>
-            <Button variant="danger" disabled={safeModeBusy} loading={safeModeBusy} onClick={() => { setSafeModeConfirmOpen(true) }}>
+            <Button variant="danger" disabled={anyWrite} loading={safeModeBusy} onClick={() => { setSafeModeConfirmOpen(true) }}>
               {safeModeBusy ? t('recovery.safeMode.busy') : t('recovery.safeMode.action')}
             </Button>
           </div>
@@ -561,7 +568,7 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
           </div>
           <div className={css.actionRow}>
             {/* 加载图标由 Button 原语按 loading 自动渲染（此前只换文案 = 没有任何进行中反馈） */}
-            <Button variant="danger" disabled={lockBusy} loading={lockBusy} onClick={() => { setLockConfirmOpen(true) }}>
+            <Button variant="danger" disabled={anyWrite} loading={lockBusy} onClick={() => { setLockConfirmOpen(true) }}>
               {lockBusy ? t('recovery.lock.busy') : t('recovery.lock.action')}
             </Button>
           </div>
@@ -793,8 +800,8 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
             {/* 危险动作留在**标题行**：折叠只收起「这个功能做什么」的说明，主操作与状态徽章永远可达
                 （紧急功能不该藏在一次点击后面）；不可逆改写的完整说明在确认弹窗里逐条给出。 */}
             {rescue.active
-              ? <Button variant="danger" disabled={rescueBusy} loading={rescueOff} onClick={exitRescue}>{t('recovery.rescue.exit')}</Button>
-              : <Button variant="danger" disabled={rescueBusy} onClick={() => { setRescueConfirmOpen(true) }}>{t('recovery.rescue.enter')}</Button>}
+              ? <Button variant="danger" disabled={anyWrite} loading={rescueOff} onClick={exitRescue}>{t('recovery.rescue.exit')}</Button>
+              : <Button variant="danger" disabled={anyWrite} onClick={() => { setRescueConfirmOpen(true) }}>{t('recovery.rescue.enter')}</Button>}
             {/* 折叠开关只在**真有明细**（已开启 → 生效状态与提示）时渲染：空折叠体是纯噪音 */}
             {rescue.active && (
               <FoldToggle

@@ -1897,12 +1897,12 @@ export class RunStore {
    * 为什么不是宿主 run：这些动作（会话修复 apply / 布局归位 / SAFE MODE 解除 / 锁回收 / 救援开关）
    * 都是一次同步写盘 + 一个响应，没有 `RunKind` 槽位（`src/core/run-registry.ts` 是固定联合，
    * 加 kind 要同时改宿主路由），也没有进度可轮询。它们要的只是「切页回来还知道自己在写」。
-   *
-   * 同一时刻只留一个动作：面板上的这些按钮本就互斥（都在同一个恢复面板里），
-   * 单槽让「当前在写什么」永远只有唯一答案，而不是一堆可能互相矛盾的布尔。
+   * **全局互斥由这里拒绝**（env-I11）：槽被占即返回 `false`；拒绝而非排队/覆盖（覆盖会让前一个动作的按钮在飞行中重新变可点）。理由与槽粒度见 use-recovery-write.ts。
    */
-  beginRecoveryWrite(key: string): void {
+  beginRecoveryWrite(key: string): boolean {
+    if (this.state.recovery.write !== null) return false
     this.patch({ recovery: { write: { key, startedAt: Date.now() } } })
+    return true
   }
 
   /**

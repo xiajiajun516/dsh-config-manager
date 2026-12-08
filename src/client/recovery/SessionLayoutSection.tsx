@@ -63,12 +63,13 @@ export function SessionLayoutSection({ recoveryApi, t, response, onScan }: Sessi
   const [keep, setKeep] = useState<Record<string, string>>({})
   /**
    * 写盘进行中态登记在 runStore（不是组件 state）：切页回来还显示「正在归位」，也不会被再点一次。
-   * 两个动作互斥，各自一个 key —— 于是按钮文案能如实区分「预览中」与「写入中」。
+   * 两个动作各自一个 key —— 按钮文案据此区分「预览中」与「写入中」。
+   * `busy` 是**全局**互斥（env-I11）：别的写盘动作在飞时，本节两个按钮同样 disabled（槽只有一个）。
    */
   const writeKey = useRecoveryWriteKey()
   const previewing = writeKey === WRITE_KEY.sessionLayoutPreview
   const applying = writeKey === WRITE_KEY.sessionLayoutApply
-  const busy = previewing || applying
+  const busy = writeKey !== null
   /** 客户端/传输层失败（宿主的拒绝走结果里的机器码，不进这里） */
   const [failure, setFailure] = useState<string | null>(null)
 

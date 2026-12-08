@@ -43,7 +43,9 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
   const [error, setError] = useState<string | null>(null)
   const [report, setReport] = useState<DiskUsageReport | null>(null)
   const writeKey = useRecoveryWriteKey()
-  const busy = writeKey === WRITE_KEY.diskCleanup
+  const cleanupBusy = writeKey === WRITE_KEY.diskCleanup
+  /** 全局互斥（env-I11）：槽只有一个 —— 别的写盘动作在飞时，清理按钮同样 disabled。 */
+  const busy = writeKey !== null
   const [includeExpired, setIncludeExpired] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const mountedRef = useRef(true)
@@ -108,8 +110,10 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
     const categories: Array<'tmp' | 'expired-exports'> = ['tmp']
     if (includeExpired) categories.push('expired-exports')
     void withRecoveryWrite(WRITE_KEY.diskCleanup, () => api.cleanupDiskUsage(categories)).then(
-      (result) => {
+      (run) => {
+        if (!run.ran) return
         if (!mountedRef.current) return
+        const result = run.value
         setReport(result.report)
         if (includeExpired) onBackupsChanged?.()
         // e2e-F3：呈现判定在 ui/disk-usage-view.ts（「目录不存在」不是失败）；组件只按 kind 挑 toast
@@ -239,11 +243,11 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
             <Button
               variant={includeExpired ? 'danger' : 'primary'}
               disabled={busy || nothingToReclaim}
-              loading={busy}
+              loading={cleanupBusy}
               title={nothingToReclaim ? t('diskUsage.clean.nothing') : undefined}
               onClick={() => { setConfirmOpen(true) }}
             >
-              {busy ? t('diskUsage.clean.cleaning') : t('diskUsage.clean.now')}
+              {cleanupBusy ? t('diskUsage.clean.cleaning') : t('diskUsage.clean.now')}
             </Button>
           </div>
         </>
@@ -258,7 +262,7 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
         cancelLabel={t('commonCancel')}
         danger={includeExpired}
         onConfirm={runCleanup}
-        onCancel={() => { if (!busy) setConfirmOpen(false) }}
+        onCancel={() => { if (!cleanupBusy) setConfirmOpen(false) }}
       />
     </Card>
   )
