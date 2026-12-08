@@ -588,6 +588,57 @@ test('P-16 delete 守卫：在跑的实例（台账与心跳都算）/desktop/�
   }
 })
 
+test('P-16b delete 当前档案且本实例自报心跳：allowCurrent 必须放行（env-P07 死路）', async () => {
+  const h = harness()
+  try {
+    h.profiles.create('work', 'base')
+    h.setCurrent('work')
+    // 真实场景：当前实例自己 announce 心跳 -> runningView() 里 work 的 current=true，
+    // 且它必然在跑。P-16 只测了「current 但无心跳」，漏掉这个交叉组合。
+    h.runtime.active.push({ schemaVersion: 1, name: 'work', pid: process.pid, port: 5005, startedAt: '2026-11-04T09:00:00.000Z', updatedAt: 1 })
+
+    const forced = await call(h, '/delete', { body: { name: 'work', allowCurrent: true } })
+    assert.equal(forced.status, 200, '当前档案必须能删，allowCurrent 是唯一正规通道: ' + forced.body)
+    assert.equal(fs.existsSync(h.profileDir('work')), false)
+  } finally {
+    h.cleanup()
+  }
+})
+
+test('P-16c delete 当前档案且自报心跳：未确认时给 currentProfile，不是误导性的 instanceRunning', async () => {
+  const h = harness()
+  try {
+    h.profiles.create('work', 'base')
+    h.setCurrent('work')
+    h.runtime.active.push({ schemaVersion: 1, name: 'work', pid: process.pid, port: 5005, startedAt: '2026-11-04T09:00:00.000Z', updatedAt: 1 })
+
+    const denied = await call(h, '/delete', { body: { name: 'work' } })
+    assert.equal(denied.status, 400)
+    assert.equal(json(denied)['code'], 'currentProfile', '对当前档案说「请先停止再删除」是错指引：停止按钮不存在且后端拒停自身')
+    assert.equal(fs.existsSync(h.profileDir('work')), true)
+  } finally {
+    h.cleanup()
+  }
+})
+
+test('P-16d delete 别的实例在跑：仍拒（放行只限本进程所在档案）', async () => {
+  const h = harness()
+  try {
+    h.profiles.create('work', 'base')
+    h.profiles.create('other', 'base')
+    h.setCurrent('work')
+    h.runtime.active.push({ schemaVersion: 1, name: 'work', pid: process.pid, port: 5005, startedAt: '2026-11-04T09:00:00.000Z', updatedAt: 1 })
+    h.runtime.active.push({ schemaVersion: 1, name: 'other', pid: 2, port: null, startedAt: '2026-11-04T09:00:00.000Z', updatedAt: 1 })
+
+    const blocked = await call(h, '/delete', { body: { name: 'other', allowCurrent: true } })
+    assert.equal(blocked.status, 400, '别的实例正在写自己的文件，删目录会让它现场失去文件')
+    assert.equal(json(blocked)['code'], 'instanceRunning')
+    assert.equal(fs.existsSync(h.profileDir('other')), true)
+  } finally {
+    h.cleanup()
+  }
+})
+
 /* ---------------------------------------------------------------- stop */
 
 test('P-17 stop 台账：走启动器（owned），回执带 stopped + running', async () => {
