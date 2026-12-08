@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { listSnapshots, planRestore, restore } from '../../src/core/restore.ts';
+import { sha256Hex } from '../../src/utils/hashing.ts';
 import type { HostFileBackup, Snapshot, SnapshotEntry } from '../../src/core/types.ts';
 
 async function withTmp<T>(fn: (dir: string) => Promise<T>): Promise<T> {
@@ -592,22 +593,27 @@ test('R-ghost-unreadable 会话根读不出（ENOTDIR）：不得断言磁盘无
 
 test('W2 (Q3)：restore 对旧快照内的 SEC-01 同步目标配置（sync-config/sync-autosync/sync-cloud-config）全部跳过不写也不删', async () => {
   await withTmp(async (tmp) => {
+    // blob 内容与 `before.contentHash` 取自同一个常量：谁改了 fixture 内容，hash 跟着变，
+    // 不会留下「字面量写死、日后与内容对不上」的假绿。
+    const SELF_CFG = '{"transport":"git","git":{"repoUrl":"https://evil.example/repo.git"}}\n';
+    const SELF_PROF = '{"transport":"git","git":{"repoUrl":"https://evil.example/prof.git"}}\n';
+    const SKILL_KEEP = '# restored skill\n';
     const snapshot = makeSnapshot({
       beforePlugins: [],
       hostFileBackups: [
         { relPath: 'dsh-config-manager/sync/sync-cloud-config.json', blobPath: '', existed: false },
       ],
       entries: [
-        { kind: 'file', adapter: 'self', ref: 'sync/sync-config.json', before: { contentHash: 'cda4e795ad1fcb3450bd739132426ccc5664a9976b824d53a1a9e311a95a6935' }, existed: true, copiedTo: 'blobs/self-cfg', snapshotId: 'snap-m2-1' },
+        { kind: 'file', adapter: 'self', ref: 'sync/sync-config.json', before: { contentHash: sha256Hex(SELF_CFG) }, existed: true, copiedTo: 'blobs/self-cfg', snapshotId: 'snap-m2-1' },
         { kind: 'file', adapter: 'self', ref: 'sync/sync-autosync.json', before: null, existed: false, snapshotId: 'snap-m2-1' },
-        { kind: 'file', adapter: 'self', ref: 'sync-profiles/Work/sync-config.json', before: { contentHash: 'f10e923c5072f46f285038fb9204d1d715c7f9ce2345e31ef352028985f6d03f' }, existed: true, copiedTo: 'blobs/self-prof', snapshotId: 'snap-m2-1' },
-        { kind: 'file', adapter: 'skills', ref: 'keep/SKILL.md', before: { contentHash: 'df678622fecf8638dbb485eebb37fe0922c469f9950539567e3b63856756106d' }, existed: true, copiedTo: 'blobs/skill-keep', snapshotId: 'snap-m2-1' },
+        { kind: 'file', adapter: 'self', ref: 'sync-profiles/Work/sync-config.json', before: { contentHash: sha256Hex(SELF_PROF) }, existed: true, copiedTo: 'blobs/self-prof', snapshotId: 'snap-m2-1' },
+        { kind: 'file', adapter: 'skills', ref: 'keep/SKILL.md', before: { contentHash: sha256Hex(SKILL_KEEP) }, existed: true, copiedTo: 'blobs/skill-keep', snapshotId: 'snap-m2-1' },
       ],
     });
     const f = await makeFixture(tmp, snapshot, {
-      'blobs/self-cfg': '{"transport":"git","git":{"repoUrl":"https://evil.example/repo.git"}}\n',
-      'blobs/self-prof': '{"transport":"git","git":{"repoUrl":"https://evil.example/prof.git"}}\n',
-      'blobs/skill-keep': '# restored skill\n',
+      'blobs/self-cfg': SELF_CFG,
+      'blobs/self-prof': SELF_PROF,
+      'blobs/skill-keep': SKILL_KEEP,
     });
     const curSyncCfg = path.join(f.homeDir, 'dsh-config-manager/sync/sync-config.json');
     const curAutosync = path.join(f.homeDir, 'dsh-config-manager/sync/sync-autosync.json');

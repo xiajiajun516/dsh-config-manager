@@ -13,7 +13,17 @@ import path from 'node:path';
 import { runSnapshotRestore, type RescuePaths } from '../../src/cli/actions.ts';
 import { JournalStore } from '../../src/core/journal.ts';
 import { EnvironmentLockManager } from '../../src/utils/env-lock.ts';
+import { sha256Hex } from '../../src/utils/hashing.ts';
 import type { Snapshot } from '../../src/core/types.ts';
+
+/**
+ * blob 内容与其 `before.contentHash` 共用同一常量：四处 hash 一律 `sha256Hex(内容)` 现算，
+ * 不写字面量 —— 谁改了 fixture 内容，hash 跟着变，不会留下对不上的假绿。
+ */
+const RESTORED_OK = 'RESTORED-OK\n';
+const OK_BODY = 'OK-BODY\n';
+const BAD_BODY = 'BAD-BODY\n';
+const SHOULD_NOT_WRITE = 'SHOULD-NOT-WRITE\n';
 
 async function withTmp(fn: (tmp: string) => Promise<void>): Promise<void> {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-rescue-journal-'));
@@ -62,10 +72,10 @@ test('W3-1：救援台恢复成功 → transactions/completed 落盘 COMMITTED j
       beforePlugins: [],
       hostFileBackups: [],
       entries: [
-        { kind: 'file', adapter: 'skills', ref: 'a.md', before: { contentHash: '72df5af5fe04d03e7d60073333646d11fec346d0c643b97383ed4383de4db7f6' }, existed: true, copiedTo: 'blobs/a', snapshotId: 'snap-w3-ok' },
+        { kind: 'file', adapter: 'skills', ref: 'a.md', before: { contentHash: sha256Hex(RESTORED_OK) }, existed: true, copiedTo: 'blobs/a', snapshotId: 'snap-w3-ok' },
       ],
     };
-    const paths = await setupRescueEnv(tmp, snapshot, { 'blobs/a': 'RESTORED-OK\n' });
+    const paths = await setupRescueEnv(tmp, snapshot, { 'blobs/a': RESTORED_OK });
     const out = await runSnapshotRestore(paths, 'snap-w3-ok');
     assert.equal(out.ok, true, `恢复应成功: ${out.message}`);
     assert.equal(await fs.readFile(path.join(paths.homeDir, 'skills/a.md'), 'utf8'), 'RESTORED-OK\n');
@@ -94,13 +104,13 @@ test('W3-2：救援台恢复部分失败 → transactions/completed 落盘 NEEDS
       beforePlugins: [],
       hostFileBackups: [],
       entries: [
-        { kind: 'file', adapter: 'skills', ref: 'ok.md', before: { contentHash: '77ce256d204cda238293572a99f0d7a62a3bfb68739065e46f6d0f66544c5272' }, existed: true, copiedTo: 'blobs/ok', snapshotId: 'snap-w3-partial' },
-        { kind: 'file', adapter: 'skills', ref: 'bad.md', before: { contentHash: 'ba901f7b28a9423629a8254258fd27b54baa1f41846748def7c5430b04384742' }, existed: true, copiedTo: 'blobs/bad', snapshotId: 'snap-w3-partial' },
+        { kind: 'file', adapter: 'skills', ref: 'ok.md', before: { contentHash: sha256Hex(OK_BODY) }, existed: true, copiedTo: 'blobs/ok', snapshotId: 'snap-w3-partial' },
+        { kind: 'file', adapter: 'skills', ref: 'bad.md', before: { contentHash: sha256Hex(BAD_BODY) }, existed: true, copiedTo: 'blobs/bad', snapshotId: 'snap-w3-partial' },
       ],
     };
     const paths = await setupRescueEnv(tmp, snapshot, {
-      'blobs/ok': 'OK-BODY\n',
-      'blobs/bad': 'BAD-BODY\n',
+      'blobs/ok': OK_BODY,
+      'blobs/bad': BAD_BODY,
     });
     // 让目标盘面 bad.md 是目录：planRestore 视为存在文件照常生成动作，执行期读/写失败 ⇒ 部分失败
     await fs.mkdir(path.join(paths.homeDir, 'skills/bad.md'), { recursive: true });
@@ -134,10 +144,10 @@ test('W3-3：GLOBAL 锁被占用时 runSnapshotRestore 拒绝且不写盘、不�
       beforePlugins: [],
       hostFileBackups: [],
       entries: [
-        { kind: 'file', adapter: 'skills', ref: 'a.md', before: { contentHash: 'ffbb867a0fc5b771994adff536f870929148777f396a45a0cc1efcd70487827b' }, existed: true, copiedTo: 'blobs/a', snapshotId: 'snap-w3-locked' },
+        { kind: 'file', adapter: 'skills', ref: 'a.md', before: { contentHash: sha256Hex(SHOULD_NOT_WRITE) }, existed: true, copiedTo: 'blobs/a', snapshotId: 'snap-w3-locked' },
       ],
     };
-    const paths = await setupRescueEnv(tmp, snapshot, { 'blobs/a': 'SHOULD-NOT-WRITE\n' });
+    const paths = await setupRescueEnv(tmp, snapshot, { 'blobs/a': SHOULD_NOT_WRITE });
     const holder = new EnvironmentLockManager({ locksDir: paths.locksDir, heartbeatIntervalMs: 60_000 });
     const acq = await holder.acquire({ op: 'export', target: 'bundle' });
     assert.equal(acq.state, 'ACQUIRED');

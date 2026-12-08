@@ -21,6 +21,16 @@
 
 | 编号 | 症状 | 证据 | 状态 | 登记 |
 |---|---|---|---|---|
-| env-P07 | 当前档案在环境页永远删不掉：路由前置拒绝在跑实例，而当前档案行不渲染停止按钮 ⇒ 无路可走 | `src/routes/profiles.ts:214` + `src/client/environment/EnvironmentPanel.tsx:468` | backlog（P0） | 2026-12-08 |
-| env-I11 | 写盘互斥只在同 key 生效：12 个 `WRITE_KEY` 共用单槽、`withRecoveryWrite` 无在飞检查 ⇒ 跨 key 可并发两写 | `src/client/recovery/use-recovery-write.ts:15-31,51-58` + `src/client/run-store.ts:1904-1916` | backlog（P0） | 2026-12-08 |
-| env-D04 | 覆盖面体检「对账模式」整套死码：端点显式 501、`buildCompareView` 与九条中英文案齐备、客户端零入口 | `src/routes/audit.ts:255-258` + `coverage-audit-view.ts:612` + `CoverageAuditCard.tsx`（无 import） | backlog（P0） | 2026-12-08 |
+| env-P07 | 当前档案在环境页永远删不掉：路由前置拒绝在跑实例，而当前档案行不渲染停止按钮 ⇒ 无路可走 | `src/routes/profiles.ts:214` + `src/client/environment/EnvironmentPanel.tsx:468` | **已修**：路由只拦「别的实例」（`8762d0c3`）+ 后果文案与二次确认（`f4a8dafe`） | 2026-12-08 |
+| env-I11 | 写盘互斥只在同 key 生效：12 个 `WRITE_KEY` 共用单槽、`withRecoveryWrite` 无在飞检查 ⇒ 跨 key 可并发两写 | `src/client/recovery/use-recovery-write.ts:15-31,51-58` + `src/client/run-store.ts:1904-1916` | **已修**：族级互斥（`9f928448`），槽位逻辑下沉（`e0a9dcc1`）；硬验收 `disk-cleanup` 与 `lock-recover` 互不阻塞 | 2026-12-08 |
+| env-D04 | 覆盖面体检「对账模式」整套死码：端点显式 501、`buildCompareView` 与九条中英文案齐备、客户端零入口 | `src/routes/audit.ts:255-258` + `coverage-audit-view.ts:612` + `CoverageAuditCard.tsx`（无 import） | backlog（P0）——**不是接线活**：服务端 501，缺「和谁对账」的产品定义 | 2026-12-08 |
+
+## 收尾队欠账（等待外部依赖，非本队可推进）
+
+> 写法约定：状态只写「等待外部依赖」或「可开工」。**不写「已在修」**——没人推的时候那三个字最骗人。
+
+| 项 | 症状 | 已查明的改法 | 状态 |
+|---|---|---|---|
+| `typecheck:tests` 剩 6 条 | 全在 `tests/core/plugin-data-areas-manifest.test.ts`（该文件自 12-06 起是他人未提交改动，`M`） | ① `dataAdapter.preview(ctx, …)` / `assetAdapter.preview(ctx, …)` → 加可选调用 `preview?.(…)`（`preview` 是适配器可选方法）；② `{ includeSecrets: false, defaultSelection: false }` 里的 `defaultSelection` 不是 `ExportOptions` 字段（它是 `src/ui/selection-model.ts` 的函数），删掉或改 `only` | **等待外部依赖**：等 plugin-data P2 线落地后再修 |
+| 死键 `adapter.pluginDataOwnerConvergeable` | `src/adapters/messages.ts:60`（zh）/ `:167`（en），全仓零引用（除这两处定义）；en 版「off by default in this release」已不成立（开关随 `7b1fcb2e` 删除） | 删掉这两条键。**已核实不违反冻结指纹**：`src/core/engine-locale.test.ts` 不含该键（`grep` 0 命中），删后守卫仍 18/18 绿 | **等待外部依赖**：`messages.ts` 仍是他人未提交改动（`M`，mtime 停在 14:49），单独提交这两行会连带他的改动，必须等他提交后删 |
+
