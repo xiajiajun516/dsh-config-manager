@@ -1128,7 +1128,7 @@ package.json (dsh.dataDirs)
 | 预期产出 | 纯函数 + 剪枝 + 报告条目 + 单测 |
 | 测试要求 | ① 契约夹具（`plugin-data-registry.test.ts:590-611`）断言子区文件只出现一次；② 跨分区父子用例；③ 同长重叠按声明顺序用例 |
 | 验收标准 | 3 例全绿；双 owner 时 `ownerOfRef` 抛测试失败；`grep 扣除\|subtract` 不再 0 命中 |
-| 回滚方案 | 剪枝开关默认关（保留旧行为一版），观察无回归再开 |
+| 回滚方案 | ~~剪枝开关默认关（保留旧行为一版），观察无回归再开~~ **已失效（2026-12-08）**：`ownerDeduction` 开关随 `7b1fcb2e` 一并删除（`src/` 现 0 命中），无开关可关；要回退只剩 `git revert` 对应提交。`.pluginDataOwnerConvergeable` 文案键因此成死键（`src/adapters/messages.ts:60/167`，全仓零引用） |
 | 风险 | 修复后包体积下降，用户会以为丢数据——CHANGELOG 与报告必须说明「重复副本不再产生」 |
 
 **P0-3 · 恢复前完整性校验缺省开启（`F4-01`）**

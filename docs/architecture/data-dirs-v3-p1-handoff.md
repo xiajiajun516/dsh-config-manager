@@ -25,7 +25,7 @@ P0 五项全部完成；P1 **十二项全部完成（12/12）**；全量 `npm te
 |---|---|---|
 | P0-1 | `f3c507e8` | 备份自检按 `BUNDLE_ZIP_LIMITS` 校验，>500 MiB 合法包不再判 CORRUPT；同 commit 翻转了 `tests/bundle-limits-wiring.test.ts` 的反证断言 |
 | P0-2 | `766c3e63` | `ownerOfRef` + 父子扣除（`ownerDeduction` **默认关**） |
-| P0-2b | `437af5e5` | 报告按开关真值分流文案（关＝「可去重、本版默认关」，开＝「不再重复」） |
+| P0-2b | `437af5e5` | 报告按开关真值分流文案（关＝「可去重、本版默认关」，开＝「不再重复」） —— **已失效（2026-12-08 复验）**：该开关被 `7b1fcb2e` 整条删除，`src/` 现 0 命中；修正项 #7 判 **已被 `7b1fcb2e` 移除**，不是 UNVERIFIED。连带 `adapter.pluginDataOwnerConvergeable` 成死键（`src/adapters/messages.ts:60` zh / `:167` en，全仓零引用），en 版仍写着「off by default in this release」也已不成立 |
 | P0-4 | `06cd5712` | `isSensitiveFileName` 上统一出口 + `id_rsa` 族扩表 |
 | P0-4b | `0fb35762` | 链接目标按 realpath 判敏感 + `includeSecrets` 时 `containsSecrets` 如实置位 |
 | P0-4c | `857391c2` | CLI 离线收集消费 `followedFileLinks` |
@@ -81,6 +81,7 @@ P0 五项全部完成；P1 **十二项全部完成（12/12）**；全量 `npm te
 ## 4. 已定裁定（不要重新讨论，直接执行）
 
 1. **四个开关全部默认关**：`ownerDeduction`（P0-2）、`stableIdentity`（P1-1）、`stagedWrite`（P1-4）、`ownerConvergence`（P1-2）。本版行为与发布前一致，CHANGELOG 必须写清「默认关、开之前会发生什么」。
+   - **2026-12-08 订正**：`ownerDeduction`（P0-2）已随 `7b1fcb2e` 删除，`src/` 现 0 命中 ⇒ 「四个开关」现只剩三个（`stableIdentity` 23 处 / `stagedWrite` 6 处 / `ownerConvergence` 6 处，均 `src/` 内实测）。P0-2b 那条分流文案与 `pluginDataOwnerConvergeable` 键同批失效。
 2. **`isSensitiveHomeRel` 保持分区作用域**（只守 pluginData/pluginAssets）；`isSensitiveFileName` 那一半才 section-agnostic。`tokens.json`/`auth.json` 仍只从 pluginData/pluginAssets 剔除。
 3. **敏感判据单一来源在 `src/core/backup-plan.ts:127`**，`src/utils/paths.ts` 只读。
 4. **`CHANGELOG.md` 单写者**：上一任队长独占。员工只把建议文案放回执。接手后**继续单写者**，别多人写。
