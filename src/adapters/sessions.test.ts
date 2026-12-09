@@ -15,8 +15,8 @@ import { ZSTD_MAGIC, decodeZstdFrame, encodeZstdFrame, scanZstdFrames, zstdAvail
 import { SESSION_TITLE_WINDOW_BYTES, TITLE_WINDOW_LIMIT_BYTES, repackSessionLogZstd } from '../utils/zstd-repack.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { clearSessionTitleCache, readSessionTitleFromLog } from '../core/session-title.ts';
-import { verifySessionLogBytes } from '../utils/session-verify.ts';
-import { readSessionLogShapeFromBytes } from '../utils/session-log.ts';
+import { verifySessionLogBytes } from '../utils/session/session-verify.ts';
+import { readSessionLogShapeFromBytes } from '../utils/session/session-log.ts';
 import { parseZip } from '../utils/zip.ts';
 import { Exporter } from '../core/exporter.ts';
 import { createAdapters } from './index.ts';

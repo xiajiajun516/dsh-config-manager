@@ -15,7 +15,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { recoveryRoutes } from '../../src/routes/recovery.ts';
 import { routeSpecOf, type WebRoute } from '../../src/routes/kit.ts';
 import { emptySessionMeta, projectKeyOf } from '../../src/core/session-meta.ts';
-import { readLogFileCwd } from '../../src/utils/session-log.ts';
+import { readLogFileCwd } from '../../src/utils/session/session-log.ts';
 import { encodeZstdFrame, zstdAvailable } from '../../src/utils/zstd-frame.ts';
 
 const CAPABLE = zstdAvailable();

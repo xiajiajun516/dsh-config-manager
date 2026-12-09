@@ -17,7 +17,7 @@
 import { open, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { isSessionLogName } from '../utils/session-log.ts';
+import { isSessionLogName } from '../utils/session/session-log.ts';
 import { decodeZstdFrame, scanZstdFrames, zstdAvailable } from '../utils/zstd-frame.ts';
 
 /** 只扫日志前这么多字节（标题通常在开头几回合内写入；更大的日志只扫前缀，读不到就回落 id）。 */

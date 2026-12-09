@@ -23,8 +23,8 @@
  */
 import { envValue, joinFor, normalizePlatform } from '../../platform-paths.ts';
 import { listDirNames, listFileNames, readBytesPrefixSafe, readBytesSafe, statOrNull } from '../../session-read.ts';
-import { readLogHeaderFromBytes } from '../../../utils/session-log.ts';
-import type { SessionLogHeader } from '../../../utils/session-log.ts';
+import { readLogHeaderFromBytes } from '../../../utils/session/session-log.ts';
+import type { SessionLogHeader } from '../../../utils/session/session-log.ts';
 import type { RootProbeOptions, SessionReadOutcome } from '../../session-source.ts';
 import type { ForeignSkip } from '../../types.ts';
 

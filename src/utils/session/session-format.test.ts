@@ -14,7 +14,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { encodeZstdFrame } from './zstd-frame.ts';
+import { encodeZstdFrame } from '../zstd-frame.ts';
 import {
   MAX_PROBED_SESSION_LOGS, findPnpmStore, parseSessionFormatVersion, pnpmSessionEntryVersion,
   probeSessionFormats, readSessionFormatVersionAt, readSessionFormatVersionInTree,

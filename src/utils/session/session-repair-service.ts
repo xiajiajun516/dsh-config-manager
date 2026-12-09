@@ -44,7 +44,7 @@ import {
   type SessionRepairAction,
   type SessionRepairFailure,
 } from './session-log-repair.ts';
-import { sha256Hex } from './hashing.ts';
+import { sha256Hex } from '../hashing.ts';
 import {
   isSessionVerifyReason,
   verifySessionLogBytes,

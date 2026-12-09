@@ -10,7 +10,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { encodeZstdFrame, firstFrameEnd } from './zstd-frame.ts';
+import { encodeZstdFrame, firstFrameEnd } from '../zstd-frame.ts';
 import {
   PROJECT_KEY_RE, isSessionLogName, readLogCwdFromBytes, readLogFileCwd, readLogHeaderFromBytes,
   rewriteSessionLogDir, rewriteSessionLogFile, sessionLogNames,

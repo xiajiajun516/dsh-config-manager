@@ -106,9 +106,9 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { extractAsarPackages, extractedEntryPath, readAsarTextEntry } from './asar-read.ts';
+import { extractAsarPackages, extractedEntryPath, readAsarTextEntry } from '../asar-read.ts';
 import { parseSessionFormatVersion, readPackageVersionAt, readSessionFormatVersionAt, sessionFormatRoots } from './session-format.ts';
-import { decodeZstdFrame, scanZstdFrames, zstdAvailable } from './zstd-frame.ts';
+import { decodeZstdFrame, scanZstdFrames, zstdAvailable } from '../zstd-frame.ts';
 
 /** 复验结论里的失败原因（机器可读；文案由调用方输出层决定）。 */
 export type SessionVerifyReason =

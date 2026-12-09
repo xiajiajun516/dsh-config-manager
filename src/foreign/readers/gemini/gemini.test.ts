@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { projectKeyOf } from '../../../core/session-select.ts';
-import { readSessionLogShapeFromBytes } from '../../../utils/session-log.ts';
+import { readSessionLogShapeFromBytes } from '../../../utils/session/session-log.ts';
 import { dshSessionLogName } from '../../claude-sessions.ts';
 import { normalizePlatform, joinFor } from '../../platform-paths.ts';
 import { FOREIGN_TRUTH_TABLES } from '../../truth-table.ts';

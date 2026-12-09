@@ -19,7 +19,7 @@
 import fs from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
-import { utilsMsg } from './messages-utils.ts';
+import { utilsMsg } from '../messages-utils.ts';
 
 import { isSessionLogName } from './session-log.ts';
 import {
@@ -31,7 +31,7 @@ import {
   walkSessionRowContinuity,
   type SessionRowFacts,
 } from './session-row-facts.ts';
-import { decodeZstdFrame, encodeZstdFrame, scanZstdFrames, zstdAvailable } from './zstd-frame.ts';
+import { decodeZstdFrame, encodeZstdFrame, scanZstdFrames, zstdAvailable } from '../zstd-frame.ts';
 
 /** 修复失败原因（机器可读；文案由调用方输出层决定）。 */
 export type SessionRepairFailure =

@@ -32,7 +32,7 @@ import { removeTree, removeTreeSync } from '../utils/remove-tree.ts'
 import { isRecord } from '../utils/guards.ts'
 import { resolveProfileDir, validateProfileName } from '../core/plugin-cli.ts'
 import { readTextSafe } from './dsh-profile-io.ts'
-import { readSessionFormatVersionInTree } from '../utils/session-format.ts'
+import { readSessionFormatVersionInTree } from '../utils/session/session-format.ts'
 import {
   DSH_PROFILE_TEMPLATES, PROFILE_COPY_MARKER_FILENAME, checkProfileName, classifyShape, isManagedProfileName,
   type DshProfileCopyMarker, type DshProfileCopyWarning, type DshProfileDetail, type DshProfileErrorCode,

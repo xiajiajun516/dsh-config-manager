@@ -9,7 +9,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { readSessionLogShapeFromBytes } from '../../../utils/session-log.ts';
+import { readSessionLogShapeFromBytes } from '../../../utils/session/session-log.ts';
 import { FOREIGN_TRUTH_TABLES, TRUTH_PROBE_ENV, TRUTH_PROBES } from '../../truth-table.ts';
 import { normalizePlatform, roamingAppDataDir, xdgDataHome } from '../../platform-paths.ts';
 import type { ForeignPlatform } from '../../platform-paths.ts';

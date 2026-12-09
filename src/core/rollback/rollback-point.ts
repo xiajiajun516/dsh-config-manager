@@ -83,7 +83,7 @@ import type { RollbackWriteAttributionPort, RollbackWriteFact, RollbackWriteReco
 import { mergeThreeWay } from './rollback-merge.ts'
 import { decodeTextBytes, encodeTextBytes } from '../text-fidelity.ts'
 import { UndoJournalWriter, findInterruptedUndos, readUndoJournal, replayUndoJournal, type InterruptedUndo, type UndoJournalEntry } from './rollback-undo-journal.ts'
-import { isSessionLogName } from '../../utils/session-log.ts'
+import { isSessionLogName } from '../../utils/session/session-log.ts'
 import { decodeZstdFrame, scanZstdFrames, zstdAvailable, ZSTD_MAGIC } from '../../utils/zstd-frame.ts'
 import {
   cleanupOrphanTempFiles,

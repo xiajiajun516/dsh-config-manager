@@ -35,7 +35,7 @@
 import fs from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { planSessionRepair, sessionRepairNeedsAttention } from '../core/session-repair.ts';
+import { planSessionRepair, sessionRepairNeedsAttention } from '../../core/session-repair.ts';
 import type {
   RepairSessionInput,
   SessionRepairAction,
@@ -43,8 +43,8 @@ import type {
   SessionRepairPlan,
   SessionRepairReason,
   SessionRepairSummary,
-} from '../core/session-repair.ts';
-import type { PathMappingRule } from '../core/path-mapping.ts';
+} from '../../core/session-repair.ts';
+import type { PathMappingRule } from '../../core/path-mapping.ts';
 import { PROJECT_KEY_RE, readLogFileCwd, rewriteSessionLogDir, sessionLogNames } from './session-log.ts';
 import { SESSION_REPAIR_QUIESCENT_MS } from './session-repair-service.ts';
 

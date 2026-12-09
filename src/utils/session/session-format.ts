@@ -14,7 +14,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-import type { SessionFormatProbeResult } from '../core/types.ts'
+import type { SessionFormatProbeResult } from '../../core/types.ts'
 import { isSessionLogName, readLogHeaderFromBytes } from './session-log.ts'
 
 /** DSH 会话包（相对 node_modules）。 */

@@ -18,7 +18,7 @@ import { applyPathMapping } from '../core/path-mapping.ts';
 import { toNativePath } from '../utils/paths.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { stat } from 'node:fs/promises';
-import { readLogHeaderFromBytes, readLogHeaderFromFile, readSessionLogShapeFromBytes, type SessionLogHeader } from '../utils/session-log.ts';
+import { readLogHeaderFromBytes, readLogHeaderFromFile, readSessionLogShapeFromBytes, type SessionLogHeader } from '../utils/session/session-log.ts';
 import { isNoGainReason, repackSessionLogZstd, type RepackReason } from '../utils/zstd-repack.ts';
 import { aggregateSessionRows, compareEventStreamsStreamingAsync, type EventStreamDiff } from '../core/session-compare.ts';
 import {

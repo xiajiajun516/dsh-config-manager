@@ -36,8 +36,8 @@ import {
   type SessionVerifyCatalog,
   type SessionVerifyResult,
 } from './session-verify.ts';
-import { clearAsarIndexCache, extractAsarPackages } from './asar-read.ts';
-import { encodeZstdFrame, zstdAvailable } from './zstd-frame.ts';
+import { clearAsarIndexCache, extractAsarPackages } from '../asar-read.ts';
+import { encodeZstdFrame, zstdAvailable } from '../zstd-frame.ts';
 import { applySessionRepair, readSessionRepairLedger } from './session-repair-service.ts';
 
 const CAPABLE = zstdAvailable();

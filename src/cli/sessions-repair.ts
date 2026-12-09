@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { planSessionRepair, sessionRepairNeedsAttention } from '../core/session-repair.ts';
 import type { RepairSessionInput, SessionRepairAction } from '../core/session-repair.ts';
 import type { PathMappingRule } from '../core/path-mapping.ts';
-import { PROJECT_KEY_RE, readLogFileCwd, rewriteSessionLogDir } from '../utils/session-log.ts';
+import { PROJECT_KEY_RE, readLogFileCwd, rewriteSessionLogDir } from '../utils/session/session-log.ts';
 
 /** CLI 输出通道（可注入供测试）。 */
 export interface SessionsRepairIo {

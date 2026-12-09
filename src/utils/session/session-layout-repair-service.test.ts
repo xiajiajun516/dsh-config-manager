@@ -15,8 +15,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { projectKeyOf } from '../core/session-meta.ts';
-import { encodeZstdFrame, zstdAvailable } from './zstd-frame.ts';
+import { projectKeyOf } from '../../core/session-meta.ts';
+import { encodeZstdFrame, zstdAvailable } from '../zstd-frame.ts';
 import { readLogFileCwd } from './session-log.ts';
 import {
   applySessionLayoutRepair,

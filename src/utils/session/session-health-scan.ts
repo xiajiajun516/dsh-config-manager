@@ -61,16 +61,16 @@ import fs from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { isSessionLogName, readLogHeaderFromBytes, PROJECT_KEY_RE } from './session-log.ts';
-import { decodeZstdFrame, scanZstdFrames } from './zstd-frame.ts';
+import { decodeZstdFrame, scanZstdFrames } from '../zstd-frame.ts';
 import type {
   SessionHealthInput,
   SessionHealthIssueCode,
   SessionHealthSeverity,
   SessionHealthSummary,
   SessionHealthRow,
-} from '../core/session-health.ts';
-import { analyzeSessionHealth } from '../core/session-health.ts';
-import { sessionIdKey } from '../core/session-select.ts';
+} from '../../core/session-health.ts';
+import { analyzeSessionHealth } from '../../core/session-health.ts';
+import { sessionIdKey } from '../../core/session-select.ts';
 import { findSyntheticCloserRun, parseSessionRowFacts, type SessionRowFacts } from './session-row-facts.ts';
 
 export { PROJECT_KEY_RE };

@@ -14,9 +14,9 @@ import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { SESSION_LOG_NAME_RE } from '../core/session-select.ts';
-import type { SessionRewriteReason } from '../core/types.ts';
-import { decodeZstdFrame, encodeZstdFrame, firstFrameEnd, scanZstdFrames, zstdAvailable } from './zstd-frame.ts';
+import { SESSION_LOG_NAME_RE } from '../../core/session-select.ts';
+import type { SessionRewriteReason } from '../../core/types.ts';
+import { decodeZstdFrame, encodeZstdFrame, firstFrameEnd, scanZstdFrames, zstdAvailable } from '../zstd-frame.ts';
 
 /** 项目目录段的合法形状（与 DSH projectKey 同名）；只接受 --…-- ，绝不拼出会话根之外的路径。 */
 export const PROJECT_KEY_RE = /^--[A-Za-z0-9._~-]*--$/;

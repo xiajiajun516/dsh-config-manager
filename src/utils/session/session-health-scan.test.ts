@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { scanSessionHealth, DEFAULT_MAX_UNITS } from './session-health-scan.ts';
-import { encodeZstdFrame, zstdAvailable } from './zstd-frame.ts';
+import { encodeZstdFrame, zstdAvailable } from '../zstd-frame.ts';
 
 const CAPABLE = zstdAvailable();
 const KEY = '--D-proj--';

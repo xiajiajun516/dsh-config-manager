@@ -23,8 +23,8 @@ import {
   writeSessionRepairLedger,
 } from './session-repair-service.ts';
 import { verifySessionLogBytes, type SessionVerifyCatalog } from './session-verify.ts';
-import { sha256Hex } from './hashing.ts';
-import { encodeZstdFrame, zstdAvailable } from './zstd-frame.ts';
+import { sha256Hex } from '../hashing.ts';
+import { encodeZstdFrame, zstdAvailable } from '../zstd-frame.ts';
 
 const CAPABLE = zstdAvailable();
 const PROJECT_KEY = '--p--';

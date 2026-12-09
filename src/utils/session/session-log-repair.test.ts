@@ -21,7 +21,7 @@ import {
   SESSION_REPAIR_BACKUP_SUFFIX,
   SESSION_REPAIR_MAX_ROWS_PER_FRAME,
 } from './session-log-repair.ts';
-import { decodeZstdFrame, encodeZstdFrame, scanZstdFrames, zstdAvailable } from './zstd-frame.ts';
+import { decodeZstdFrame, encodeZstdFrame, scanZstdFrames, zstdAvailable } from '../zstd-frame.ts';
 import { findSyntheticCloserRun } from './session-row-facts.ts';
 
 const CAPABLE = zstdAvailable();

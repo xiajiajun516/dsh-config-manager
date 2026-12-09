@@ -15,7 +15,7 @@ import { Exporter } from './exporter.ts';
 import { Importer } from './importer.ts';
 import { MemSnapshotStore, makeContext } from '../adapters/test-helpers.ts';
 import { encodeZstdFrame } from '../utils/zstd-frame.ts';
-import { probeSessionFormats } from '../utils/session-format.ts';
+import { probeSessionFormats } from '../utils/session/session-format.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { zhMsg } from './messages.ts';
 import {
