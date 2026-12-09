@@ -376,3 +376,58 @@ export function incompleteDeleteErrorCode(err: unknown): string {
   const text = err instanceof Error ? err.message : String(err)
   return text.includes('mutation-locked') ? 'mutation-locked' : ''
 }
+
+/* ------------------------------------------------------------ 健康段状态带（.p-band） */
+
+/**
+ * 健康段状态带（稿 `.p-band`）的展示模型 —— **只归类，不出文案**。
+ *
+ * 稿的两态（`env-health` / `env-health-attention`）：
+ *  - 正常：`data-tone="ok"`，主句「本机状态正常：没有待处理的恢复事项」；
+ *  - 有事态：`data-tone="alert"`，「有 **4** 件事需要处理：3 条事故 · 1 个残留锁 · 安全模式 · 1 个中断复制残留」。
+ *
+ * 注意 `categories` 的口径：稿写「4 件事」，而明细是 3+1+1+1=**6 条** —— 它数的是
+ * **类别**（事故 / 残留锁 / 安全模式 / 中断复制），不是条数。所以这里返回类别数 +
+ * 每类的条数，渲染层照稿拼「有 N 件事需要处理：…」。
+ *
+ * 读不到 ≠ 没有：`incompleteCopiesUnreadable` 为真时算一类事项（界面必须给可行动提示），
+ * 但**不把条数写成 0** —— 与 `incompleteCopiesNotice` 的既有口径一致。
+ */
+export interface HealthBandIssues {
+  /** 未解决的事故条数（incidents.length） */
+  incidents: number
+  /** 残留配置锁（lock.attention）——不是 journal，单独一类 */
+  lock: boolean
+  /** SAFE MODE 阻断或「结案但保护仍开着」 */
+  safeMode: boolean
+  /** 中断的档案复制残留条数 */
+  incompleteCopies: number
+  /** 残留枚举读不到（true 时条数不可信） */
+  incompleteCopiesUnreadable: boolean
+}
+
+export interface HealthBandView {
+  tone: 'ok' | 'alert'
+  /** 需要处理的**类别**数（= 稿的「有 N 件事需要处理」里的 N） */
+  categories: number
+  issues: HealthBandIssues
+  /** 有事项时给「去处理」入口；全绿时不给 */
+  actionable: boolean
+}
+
+export function healthBandView(status: RecoveryStatus | null | undefined): HealthBandView {
+  const issues: HealthBandIssues = {
+    incidents: status?.incidents?.length ?? 0,
+    // 旧宿主不返回 lock → 视为无锁事项
+    lock: status?.lock?.attention === true,
+    // issue #56：旧宿主不返回 safeMode → 按未阻断处理，绝不误报保护中
+    safeMode: status?.safeMode?.blocked === true,
+    incompleteCopies: status?.incompleteCopies?.length ?? 0,
+    incompleteCopiesUnreadable: status?.incompleteCopiesUnreadable === true,
+  }
+  const categories = (issues.incidents > 0 ? 1 : 0)
+    + (issues.lock ? 1 : 0)
+    + (issues.safeMode ? 1 : 0)
+    + (issues.incompleteCopies > 0 || issues.incompleteCopiesUnreadable ? 1 : 0)
+  return { tone: categories > 0 ? 'alert' : 'ok', categories, issues, actionable: categories > 0 }
+}

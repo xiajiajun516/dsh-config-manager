@@ -9,6 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  healthBandView,
   isSnapshotTrusted, isVerdictAttention, isVerdictSuccess, recoveryBannerSpec, recoveryBlockReason,
   sortIncidentsByNewest, toRecoveryPreviewView, toRecoveryView, verdictToUiState,
 } from './recovery-view.ts';
@@ -291,4 +292,47 @@ test('issue #169：recoveryBannerSpec 区分「写入真被阻断」与「仅有
     }))),
     { kind: 'warn', textKey: 'recovery.bannerItemsOnly' },
   );
+});
+
+test('状态带：全绿 → ok，0 类，不给入口', () => {
+  const v = healthBandView({ incidents: [], running: [], lock: { state: 'FREE', attention: false }, safeMode: { blocked: false, clearable: false }, incompleteCopies: [] });
+  assert.equal(v.tone, 'ok');
+  assert.equal(v.categories, 0);
+  assert.equal(v.actionable, false);
+});
+
+test('状态带：稿的有事态（3 事故 + 锁 + 安全模式 + 1 残留 = 4 类 6 条）', () => {
+  const v = healthBandView({
+    incidents: [{ operationId: 'op-1', operationType: 'rollback', state: 'NEEDS_ATTENTION', decision: 'rollback-recommended', snapshotId: 'snap-1', reason: 'x', createdAt: '2026-12-08T09:02:00' }, { operationId: 'op-2', operationType: 'import', state: 'NEEDS_ATTENTION', decision: 'rollback-continue', snapshotId: null, reason: 'y', createdAt: '2026-12-07T21:40:00' }, { operationId: 'op-1', operationType: 'rollback', state: 'NEEDS_ATTENTION', decision: 'rollback-recommended', snapshotId: 'snap-1', reason: 'x', createdAt: '2026-12-08T09:02:00' }],
+    running: [],
+    lock: { state: 'STALE_LOCK_DETECTED', attention: true },
+    safeMode: { blocked: true, clearable: false },
+    incompleteCopies: [{ name: 'c1', dir: '/p/c1', sourceName: null, startedAt: null }],
+  });
+  assert.equal(v.categories, 4, '稿写「4 件事」= 类别数，不是 3+1+1+1=6 条');
+  assert.equal(v.tone, 'alert');
+  assert.equal(v.actionable, true);
+  assert.deepEqual(v.issues, { incidents: 3, lock: true, safeMode: true, incompleteCopies: 1, incompleteCopiesUnreadable: false });
+});
+
+test('状态带：单独一类都要算（incident / 锁 / 安全模式 / 残留各一例）', () => {
+  const base = { incidents: [], running: [], lock: { state: 'FREE', attention: false }, safeMode: { blocked: false, clearable: false }, incompleteCopies: [] };
+  assert.equal(healthBandView({ ...base, incidents: [{ operationId: 'op-1', operationType: 'rollback', state: 'NEEDS_ATTENTION', decision: 'rollback-recommended', snapshotId: 'snap-1', reason: 'x', createdAt: '2026-12-08T09:02:00' }] }).categories, 1);
+  assert.equal(healthBandView({ ...base, lock: { state: 'STALE_LOCK_DETECTED', attention: true } }).categories, 1);
+  assert.equal(healthBandView({ ...base, safeMode: { blocked: true, clearable: false } }).categories, 1);
+  assert.equal(healthBandView({ ...base, incompleteCopies: [{ name: 'c1', dir: '/p/c1', sourceName: null, startedAt: null }, { name: 'c2', dir: '/p/c2', sourceName: null, startedAt: null }] }).categories, 1, '同一条 2 个残留仍是一类，条数记在 issues 里');
+});
+
+test('状态带：残留读不到时算一类，且不把条数写成 0', () => {
+  const v = healthBandView({ incidents: [], running: [], lock: { state: 'FREE', attention: false }, safeMode: { blocked: false, clearable: false }, incompleteCopies: [], incompleteCopiesUnreadable: true });
+  assert.equal(v.categories, 1, '读不到 ≠ 没有');
+  assert.equal(v.issues.incompleteCopiesUnreadable, true);
+});
+
+test('状态带：旧宿主缺 lock / safeMode 字段 → 不误报，按无事项处理', () => {
+  const v = healthBandView({ incidents: [], running: [] });
+  assert.equal(v.categories, 0);
+  assert.equal(v.tone, 'ok');
+  assert.equal(healthBandView(null).categories, 0);
+  assert.equal(healthBandView(undefined).tone, 'ok');
 });
