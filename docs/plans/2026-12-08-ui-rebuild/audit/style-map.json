@@ -2872,7 +2872,7 @@
       "id": "pp.alert",
       "label": "提示带",
       "design": "[data-slot=\"main\"] .sy-alert",
-      "impl": "[class*=\"banner\"]",
+      "impl": "[class*=\"banner\"][data-kind=\"warn\"]",
       "layout": true,
       "only": [
         "sync-push-preview"
