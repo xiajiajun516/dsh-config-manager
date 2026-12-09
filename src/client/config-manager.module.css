@@ -7971,6 +7971,32 @@ button.profileRowMain:hover {
    间距只取 11 个允许值（9 档 + 0 + 1px 发丝线）；圆角走 --cm-r-*。
    ========================================================================== */
 
+/* —— sync 空间作用域（2026-12-09 第三批，A 方案）——
+   稿的按钮/页头是**空间专属值**，与 library（按钮 26 高 / pad 0 9）、environment 不同，
+   所以不升级原语，只在本空间根（`.syncPage`）下覆盖；原语保持各自的既有值。
+   → DESIGN.md（sync 空间作用域） */
+.syncPage .ghostButton,
+.syncPage .primaryButton {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--cm-r-3);
+  font-size: 13px;
+  line-height: 1;
+}
+/* 页头行：稿 `.sy-head` 是「两端对齐、不换行、顶端对齐、间隔 12」 */
+.syncPage .headRow {
+  gap: 12px;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+}
+/* 副标题：稿 `.sy-meta` 13px / 行高 1.5 / muted（实现原语是 11px + text-3） */
+.syncPage .sectionSubtitle {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--cm-lib-muted);
+}
+
 
 /* —— 同步在途活动条（一键同步：拉远端快照 / 正在同步） ——
    不定态进度是**状态**而不是装饰：prefers-reduced-motion 下仍保留（见 DESIGN §5）。 */
@@ -8623,13 +8649,22 @@ button.profileRowMain:hover {
   letter-spacing: 0.04em;
   color: var(--cm-text-2);
 }
+/* 同步设置对话框的行（2026-12-09 夜间批 · 稿 .sy-auto-row）。
+   稿：flex / center / gap 10 / padding 0 / 13px，行间**无分隔线**，内容左起排（justify 缺省）。
+   实现原来是 space-between + 8px gap + 0.5px 底线 —— 控件靠右是靠 space-between 实现的，
+   所以改成 flex-start 时必须给 .settingsRowControl 补 margin-left:auto，否则控件会贴到标签右边。
+   .settingsRow 只有 SyncSettingsDialog 一个消费方（同步页专属），不影响其它空间。 */
 .settingsRow {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  /* 不写 justify-content：flex 容器缺省 `normal` 等同 flex-start（稿也没写），
+     写了反而是另一条计算值、比稿多出一行差异。控件靠右由 .settingsRowControl 的 margin-left:auto 负责。 */
+  gap: 10px;
   min-height: 34px;
-  border-bottom: 0.5px solid var(--cm-line-2);
+  border-bottom: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--cm-text-1);
 }
 .settingsRow:last-child {
   border-bottom: 0;
@@ -8642,14 +8677,17 @@ button.profileRowMain:hover {
 }
 .settingsRowLabel {
   font-size: var(--cm-fs-base);
-  line-height: 1.25;
-  color: var(--cm-text-1);
+  line-height: 1.5;
+  /* 稿 --sy-muted #5b6068；实现最接近的 token 是 --cm-text-2（#61666b，差 6/255）。
+     两套灰不同源，精确到像素要新增 token —— 见本轮报告「token 分歧」。 */
+  color: var(--cm-text-2);
 }
 .settingsRowControl {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: none;
+  margin-left: auto;
 }
 /* 行式页里的输入控件统一 240 宽：右边界对齐才有「一列」的观感（D-39 的 240×30）。
    .input 自带 height 28，不带 .field ⇒ 不会被 .field > .input 的 100% 覆盖。 */
