@@ -41,7 +41,10 @@ test('relTime: 分钟/小时/天/刚刚与超界', () => {
   assert.deepEqual(relTime(NOW, NOW - 5 * 60_000), { unit: 'min', n: 5 })
   assert.deepEqual(relTime(NOW, NOW - 3 * 3_600_000), { unit: 'hour', n: 3 })
   assert.deepEqual(relTime(NOW, NOW - 2 * 86_400_000), { unit: 'day', n: 2 })
-  assert.equal(relTime(NOW, NOW - 8 * 86_400_000), null, '超过 7 天 → null（显示绝对日期）')
+  // 2026-12-09 还原（library-page 稿）：7–30 天给周档（稿把 6 天写成「上周」用的是日历周口径，
+  // 这里只补「有周这一档」；30 天以上仍 null）
+  assert.deepEqual(relTime(NOW, NOW - 8 * 86_400_000), { unit: 'week', n: 1 }, '8 天 → 1 周档')
+  assert.equal(relTime(NOW, NOW - 31 * 86_400_000), null, '超过 30 天 → null（显示绝对日期）')
   assert.equal(relTime(NOW, NOW + 1000), null, '未来时间无效 → null')
 })
 

@@ -187,9 +187,10 @@ test('filterArtifacts：sort=name 用主标识（时间标识退化为 ISO）', 
 
 test('元数据文案走 UiT：zh/en 各自渲染，千分位固定', () => {
   const zhSnap = byKey().get('snapshot:snap-1')
-  assert.deepEqual(zhSnap?.meta, ['1,204 条目', '42 插件'], '千分位 + 中文单位')
+  // 2026-12-09 还原（library-page 稿）：千分位是空格（稿写 1 204 条目），不是逗号
+  assert.deepEqual(zhSnap?.meta, ['1 204 条目', '42 插件'], '千分位用空格 + 中文单位')
   const enSnap = toArtifactRows(input(), en).find((r) => r.key === 'snapshot:snap-1')
-  assert.deepEqual(enSnap?.meta, ['1,204 entries', '42 plugins'])
+  assert.deepEqual(enSnap?.meta, ['1 204 entries', '42 plugins'])
   const zhFile = byKey({ backupFiles: [{ path: '/p', name: 'x.zip', sizeBytes: 1024, mtimeMs: 0, source: 'auto' }] }).get('backup-file:/p')
   assert.deepEqual(zhFile?.meta, ['自动', '1.0 KB'], '体积走 formatBytes（B/KB/MB）')
 })
