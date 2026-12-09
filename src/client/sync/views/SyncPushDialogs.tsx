@@ -69,9 +69,9 @@ export function SyncPushDialogs({
         open={previewOpen}
         onClose={onClosePreview}
         title={t('syncflow.pushPreviewTitle')}
-        wide
+
         busy={busy}
-      >
+        className={css.dialogSync}>
         <Modal.Header
           title={t('syncflow.pushPreviewTitle')}
           closeLabel={t('common.close')}
@@ -110,7 +110,7 @@ export function SyncPushDialogs({
         onClose={onCloseReport}
         title={t('push.title')}
         cardStyle={{ width: 'min(640px, 100%)', maxHeight: '85vh' }}
-      >
+        className={css.dialogSync}>
         <Modal.Header title={t('push.title')} closeLabel={t('common.close')} onClose={onCloseReport} />
         <Modal.Body scroll style={{ maxHeight: '70vh' }}>
           {reportView !== null && (<>

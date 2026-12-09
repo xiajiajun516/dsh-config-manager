@@ -115,9 +115,9 @@ export function ChannelConfigDialog({ open, onClose, api, t, uiT, form, cloudIss
       open={open}
       onClose={onClose}
       title={t('channel.title')}
-      wide
+
       busy={savingConfig}
-    >
+        className={css.dialogSync}>
       <Modal.Header
         title={t('channel.title')}
         closeLabel={t('common.close')}

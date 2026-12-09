@@ -7938,6 +7938,28 @@ button.profileRowMain:hover {
   border-radius: var(--cm-r-surface);
   overflow: hidden;
 }
+/* —— 同步空间弹窗壳（稿 `.sy-dialog`，7 屏）——
+   520 宽 / 最高 740 / 1px 描边 .12 / 16 圆角 / 0 24 64 .28 阴影 / 裁剪。
+   与 library 那批同构：**必须同时**去掉消费者的 `wide`（否则 .dialogWide 同特异度胜）
+   并取消 `.dialogCard` 的 max-width 钳制（562 视口下会把 520 夹成 514）。
+   正文**不切 grid** —— library 那批实测 grid 会把卡片压到不足内容高（见 §CSS 注释归档），
+   同步弹窗里同样是成块的设置行，保留块级流 + 各自 margin。 */
+.dialogSync {
+  width: 520px;
+  max-width: none;
+  max-height: 740px;
+}
+/* 视觉件挂在「sync 变体 + 卡片本体」的复合选择器上：外壳类只写布局（layout-only 守卫的 A 组规则），
+   视觉归组件本体 —— 与 .dialogLibrary 同一分层。 */
+.dialogSync.dialogCard {
+  border: 1px solid var(--cm-line-3);
+  border-radius: var(--cm-r-surface);
+  box-shadow: var(--cm-shadow-dialog);
+  overflow: hidden;
+}
+.dialogSync .dialogHeaderRow { padding: 14px 16px 10px; }
+.dialogSync .dialogBody { padding: 0 16px 12px; font-size: 14px; color: var(--cm-text-1); }
+.dialogSync .dialogFooter { padding: 12px 16px; border-top: 1px solid var(--cm-line-3); }
 /* 稿只用**颜色**分轻重（内联 --sy-warn / --sy-danger），没有底色药丸。
    文字色走 -label 档：--cm-warn / --cm-error 是填充色，直接当文字在浅底上对比度不够。 */
 .syncCardStatus[data-tone='warn'] { color: var(--cm-warn-label); }

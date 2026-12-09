@@ -148,7 +148,8 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
 
   if (view === 'autoApply') {
     return (
-      <Modal open={open} onClose={back} title={t('autosync.autoApplyPickerTitle')} wide busy={autoApplyPending}>
+      <Modal open={open} onClose={back} title={t('autosync.autoApplyPickerTitle')} busy={autoApplyPending}
+        className={css.dialogSync}>
         <Modal.Header title={t('autosync.autoApplyPickerTitle')} closeLabel={t('common.close')} onClose={back} />
         <AutoApplyPickerDialog
           t={t}
@@ -183,7 +184,8 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
    */
   if (view === 'pluginData') {
     return (
-      <Modal open={open} onClose={back} title={t('mode.pluginDataTitle')} wide>
+      <Modal open={open} onClose={back} title={t('mode.pluginDataTitle')}
+        className={css.dialogSync}>
         <Modal.Header
           title={t('mode.pluginDataTitle')}
           closeLabel={t('common.close')}
@@ -213,7 +215,8 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
   }
 
   if (view === 'sessions') {    return (
-      <Modal open={open} onClose={back} title={t('mode.sessionsPickTitle')} wide>
+      <Modal open={open} onClose={back} title={t('mode.sessionsPickTitle')}
+        className={css.dialogSync}>
         <Modal.Header
           title={t('mode.sessionsPickTitle')}
           closeLabel={t('common.close')}
@@ -245,7 +248,8 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={t('mode.settingsTitle')} wide>
+    <Modal open={open} onClose={onClose} title={t('mode.settingsTitle')}
+        className={css.dialogSync}>
       <Modal.Header
         title={t('mode.settingsTitle')}
         closeLabel={t('common.close')}
