@@ -7203,10 +7203,10 @@ button.profileRowMain:hover {
   margin-left: calc(-1 * var(--cm-sp-3));
 }
 
-/* 时刻：宿主 .timeStart（tertiary / 13px 次级字号 / 行高 24+delta / 右侧 12px 让位给图标） */
+/* 时刻：动作行元数据，走 meta 档 11px（稿 chat-entry.html 同档）；不用 --cm-fs-second（那是镜像宿主次级字号 13px+delta，给正文旁注用） */
 .chatEntryTime {
   color: var(--cm-text-3);
-  font-size: var(--cm-fs-second);
+  font-size: var(--cm-fs-meta);
   line-height: var(--cm-lh-second);
   white-space: nowrap;
   padding-right: var(--cm-sp-6);
