@@ -23,8 +23,7 @@ import { Badge, Button, Chip, Spinner } from '../common/primitives/ui.tsx'
 import { ExpandChevron } from '../common/primitives/Icon.tsx'
 import { MoreMenu } from '../common/primitives/MoreMenu.tsx'
 import { ArtifactDetail } from './ArtifactDetail.tsx'
-// 本文件只用产物库专属类（page-library）；公共原语自带样式，不经 css 命名空间
-import page from '../page-library.module.css'
+import css from '../config-manager.module.css'
 
 /** 徽章 → Badge 四态（§6.2：当前基线 ok / 加密 warn / 读不到 error；置顶已随 D3 移除） */
 const BADGE_KIND: Record<ArtifactBadge, 'info' | 'ok' | 'warn' | 'error'> = {
@@ -106,26 +105,24 @@ export function ArtifactRowView({
   const encryptedHint = t('backupFiles.encryptedHint')
 
   return (
-    <li className={page.artifactRow} data-expanded={expanded ? '' : undefined}>
+    <li className={css.artifactRow} data-expanded={expanded ? '' : undefined}>
       {/* 时间线左列（2026-12-08 用户定案）：竖轴由 ::before 画，轴点按来源上色。
           纯装饰 —— 来源已由标题行的 Chip 表达，所以整列 aria-hidden（读屏不念第二遍）。
           竖轴同时**取代了行间分隔线**（分隔线由竖轴承担，行不再画 border-bottom）。 */}
-      <div className={page.artifactAxis} aria-hidden="true">
-        <span className={page.artifactDot} data-kind={row.kind} />
+      <div className={css.artifactAxis} aria-hidden="true">
+        <span className={css.artifactDot} data-kind={row.kind} />
       </div>
-      <div className={page.artifactRowHead} onClick={onToggle}>
-        <div className={page.artifactMain}>
-          <div className={page.artifactTitle}>
+      <div className={css.artifactRowHead} onClick={onToggle}>
+        <div className={css.artifactMain}>
+          <div className={css.artifactTitle}>
             {/* 来源标签上标题行（定案 B）：来源已由此表达，再放一个 kind 图标属重复表达 */}
-            {/* 来源标签：17px 高、6px 圆角的微调在 page-library（`page.artifactChip`）；
-                `.chip` 本体在 base，跨文件写 `.artifactTitle > .chip` 会失配 —— 用透传类当钩子 */}
-            <Chip className={page.artifactChip}>{uiT(ARTIFACT_KIND_LABEL_KEY[row.kind])}</Chip>
+            <Chip>{uiT(ARTIFACT_KIND_LABEL_KEY[row.kind])}</Chip>
             {/* 文件名走等宽栈（稿 `.lb-name.lb-mono`）：稿在 540 宽的轴列内完整显示
                 `dsh-config-2026-12-07-2130.zip`，**不做中段省略** —— 上一版中段省略把
                 文件名截成 `dsh-config-20…-07-2130.zip`，稿里那一段是全文可读的。
                 过长时由 CSS 尾部 ellipsis 兜底。 */}
             <span
-              className={row.title.kind === 'text' && row.title.mono === true ? `${page.artifactName} ${page.artifactNameMono}` : page.artifactName}
+              className={row.title.kind === 'text' && row.title.mono === true ? `${css.artifactName} ${css.artifactNameMono}` : css.artifactName}
               title={name}
             >
               {name}
@@ -134,7 +131,7 @@ export function ArtifactRowView({
                 键盘与读屏的唯一入口仍是这颗 button（整行点击只服务鼠标）。 */}
             <button
               type="button"
-              className={page.artifactExpand}
+              className={css.artifactExpand}
               aria-expanded={expanded}
               aria-controls={detailId}
               aria-label={t('library.expand', { name })}
@@ -145,12 +142,12 @@ export function ArtifactRowView({
           </div>
           {/* 元数据是**自由序列**而不是表格列：某一段没有（如快照没有体积）就整段不出现，
               绝不补一个「—」占位 —— 这里没有对齐问题，占位只会变成噪音（§3 第三条） */}
-          <div className={page.artifactMeta}>
+          <div className={css.artifactMeta}>
             {[...(relative === null ? [] : [relative]), ...row.meta, ...(deviceLabel === undefined ? [] : [deviceLabel])].join(' · ')}
           </div>
         </div>
         {(row.badges.length > 0 || originBadge !== undefined) && (
-          <div className={page.artifactBadges}>
+          <div className={css.artifactBadges}>
             {row.badges.map((badge) => (
               <Badge key={badge} kind={BADGE_KIND[badge]} title={badge === 'encrypted' ? encryptedHint : undefined}>
                 {uiT(ARTIFACT_BADGE_LABEL_KEY[badge])}
@@ -162,14 +159,14 @@ export function ArtifactRowView({
             )}
           </div>
         )}
-        <div className={page.artifactActions} onClick={(event) => { event.stopPropagation() }}>
+        <div className={css.artifactActions} onClick={(event) => { event.stopPropagation() }}>
           {primary !== undefined && (
             <Button
               size="sm"
               // 常态 ghost：八行八颗实心按钮会把 accent 变成壁纸，整屏最亮的是 chrome。
               // 悬停/展开时由 CSS（.rowPrimary）升到 primary —— 那时它才真是「这一行要做的事」。
               variant={primary === 'delete' ? 'danger' : 'ghost'}
-              className={primary === 'delete' ? undefined : page.rowPrimary}
+              className={primary === 'delete' ? undefined : css.rowPrimary}
               // 进行中图标由 Button 原语按 loading 自动渲染（DESIGN §14.11：不要手写 Spinner）
               loading={pendingPrimary}
               disabled={pending !== null && !pendingPrimary}
@@ -187,8 +184,6 @@ export function ArtifactRowView({
               disabled={pending !== null}
               // 2026-12-09 还原（稿）：行内更多是 26×26 的 `⋯` 图标键，不是带文字的「更多操作 ▾」
               mode="command"
-              // 26×26 的微调写在 page-library 里，靠这个钩子类挂上（`.navMoreRoot` 在 base，跨文件引用会失配）
-              className={page.artifactMore}
             />
           ) : (
             /* 走 ⋯ 的动作在跑：菜单已收起，把触发器原地换成「转圈 + 该动作文案」——
@@ -200,8 +195,8 @@ export function ArtifactRowView({
       {/* **始终挂载**：展开/收回由 data-expanded 驱动 CSS 过渡。
           条件渲染会让「收回」没有收尾帧（节点先没了），动画根本播不出来。
           aria-hidden 让读屏在收起时不念到它；内容不可聚焦，所以不必加 inert。 */}
-      <div className={page.artifactDetailWrap} id={detailId} aria-hidden={!expanded}>
-        <div className={page.artifactDetailInner}>
+      <div className={css.artifactDetailWrap} id={detailId} aria-hidden={!expanded}>
+        <div className={css.artifactDetailInner}>
           <ArtifactDetail row={row} formatTime={formatTime} />
         </div>
       </div>

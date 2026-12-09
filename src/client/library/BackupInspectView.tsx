@@ -13,8 +13,7 @@ import type { SectionId } from '../../schema/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { sectionLabel } from '../common/data/section-labels.ts'
 import { Badge } from '../common/primitives/ui.tsx'
-import css from '../base.module.css'
-import page from '../page-library.module.css'
+import css from '../config-manager.module.css'
 
 export interface BackupInspectViewProps {
   result: BackupInspectResult
@@ -38,7 +37,7 @@ export function BackupInspectView({ result, t }: BackupInspectViewProps) {
   return (
     <div>
       {/* 分区清单（条目计数徽章） */}
-      <div className={page.inspectGroup}>
+      <div className={css.inspectGroup}>
         <div className={css.groupLabel}>{t('backupFiles.inspectSections')}</div>
         <div className={css.statRow}>
           {sections.map((s) => (
@@ -48,7 +47,7 @@ export function BackupInspectView({ result, t }: BackupInspectViewProps) {
       </div>
 
       {/* 差异摘要（导这个备份会动你什么） */}
-      <div className={page.inspectGroup}>
+      <div className={css.inspectGroup}>
         <div className={css.groupLabel}>{t('backupFiles.inspectDiff')}</div>
         <div className={css.statRow}>
           {/* 徽章统一叠屏私有的 .inspectBadge：只加同色 15% 细描边（稿 D-05:142-159），本体的四态色不动 */}
@@ -63,25 +62,25 @@ export function BackupInspectView({ result, t }: BackupInspectViewProps) {
 
       {/* 变更明细：按优先级分组（冲突 → 变更 → 路径映射 → 一致跳过 → 其他） */}
       {groups.length > 0 && (
-        <div className={page.inspectGroup}>
+        <div className={css.inspectGroup}>
           <div className={css.groupLabel}>{t('backupFiles.inspectItems')}</div>
           {groups.map((group) => (
-            <div key={group.key} className={page.inspectSubGroup}>
+            <div key={group.key} className={css.inspectSubGroup}>
               <div className={css.groupHeader}>
                 <span className={css.groupLabel}>{t(groupLabelKey(group.key))}</span>
                 <Badge kind={group.kind}>{String(group.items.length)}</Badge>
               </div>
-              <div className={css.reportScroll + ' ' + page.inspectItemsScroll}>
+              <div className={css.reportScroll + ' ' + css.inspectItemsScroll}>
                 <ul className={css.reportList}>
                   {group.items.map((item) => (
                     /* 条目三段（稿 D-05:170-181）：圆点 + 等宽彩色 adapter + 描述。
                        逐项不再重复 kind：分组标题已按 kind 命名，裸枚举值（Create/Skip…）没有第二种说法。
                        描述由宿主拼装 → 渲染前过 redact；plan-text-redaction 的 snapshot-inspect-description
                        在同一次提交里同步改成这里的锚点（见该表）。 */
-                    <li key={item.id} className={page.inspectItem}>
-                      <span className={page.inspectDot} aria-hidden="true" />
-                      <span className={page.inspectAdapter}>{sectionLabel(item.adapter as SectionId, t)}:</span>
-                      <span className={page.inspectDesc}>{redact(item.description)}</span>
+                    <li key={item.id} className={css.inspectItem}>
+                      <span className={css.inspectDot} aria-hidden="true" />
+                      <span className={css.inspectAdapter}>{sectionLabel(item.adapter as SectionId, t)}:</span>
+                      <span className={css.inspectDesc}>{redact(item.description)}</span>
                     </li>
                   ))}
                 </ul>

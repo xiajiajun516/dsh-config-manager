@@ -8,8 +8,7 @@
  * 时间是模型给的 ISO（`pair.iso`），本地化在这里做：`src/ui/` 不掺 locale。
  */
 import type { ArtifactRow as ArtifactRowModel } from '../../ui/library/artifact-view.ts'
-import css from '../base.module.css'
-import page from '../page-library.module.css'
+import css from '../config-manager.module.css'
 
 export interface ArtifactDetailProps {
   row: ArtifactRowModel
@@ -19,7 +18,7 @@ export interface ArtifactDetailProps {
 
 export function ArtifactDetail({ row, formatTime }: ArtifactDetailProps) {
   return (
-    <div className={page.artifactDetail}>
+    <div className={css.artifactDetail}>
       {row.detail.map((pair) => {
         const text = pair.iso === undefined ? pair.value : formatTime(pair.iso)
         return (
