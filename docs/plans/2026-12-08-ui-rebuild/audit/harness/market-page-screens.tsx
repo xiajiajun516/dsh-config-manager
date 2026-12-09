@@ -26,6 +26,7 @@ import type { Root } from 'react-dom/client'
 import { MarketPanel } from '../../../../../src/client/market/MarketPanel.tsx'
 import { MarketImportReview } from '../../../../../src/client/market/MarketImportReview.tsx'
 import { ChatEntryNodeView } from '../../../../../src/client/chat/ChatEntryView.tsx'
+import { ConfirmDialog } from '../../../../../src/client/common/primitives/ConfirmDialog.tsx'
 import { zh as marketZh } from '../../../../../src/client/market/market-locales.ts'
 import { zh as chatZh } from '../../../../../src/client/chat/chat-locales.ts'
 import { makeUiT, type UiT } from '../../../../../src/ui/i18n/i18n.ts'
@@ -298,10 +299,40 @@ function ChatBody() {
   )
 }
 
+/* =========================================================================
+ * market-dialogs（M-6 disclaimer-download 态）
+ * 稿：底页是「我的配置」+ 免责声明弹窗（标题 / 两段正文 / 不再提示 / 取消 / 继续）。
+ * 弹窗走 Radix portal 挂在 #dsh-config-manager-root 外 —— 所以底页必须一起渲染（README 陷阱三）。
+ * ========================================================================= */
+function DialogsBody({ t }: { t: any }) {
+  return (
+    <>
+      <div data-harness-marker="" style={{ width: 0, height: 0 }} />
+      <MyConfigsBody t={t} />
+      <ConfirmDialog
+        open
+        title="免责声明"
+        message="市场里的条目由作者自行发布，不是官方审核的配置。装回本地前请逐项看清楚「这次会动你什么」。"
+        description="导入前会自动创建可回滚快照；导入后也能一键回滚。"
+        confirmLabel="继续"
+        cancelLabel="取消"
+        closeLabel="关闭"
+        onConfirm={() => {}}
+        onCancel={() => {}}
+      >
+        <label>
+          <input type="checkbox" /> 不再提示
+        </label>
+      </ConfirmDialog>
+    </>
+  )
+}
+
 const SCREENS: Record<string, (props: { t: any, uiT: UiT }) => JSX.Element> = {
   'market-browse': ({ t }) => <BrowseBody t={t} />,
   'market-myconfigs': ({ t }) => <MyConfigsBody t={t} />,
   'market-detail': ({ t }) => <ReviewBody t={t} />,
+  'market-dialogs': ({ t }) => <DialogsBody t={t} />,
   'chat-entry': () => <ChatBody />,
 }
 

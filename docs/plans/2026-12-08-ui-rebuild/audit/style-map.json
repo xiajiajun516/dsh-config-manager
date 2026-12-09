@@ -165,6 +165,10 @@
           "design": "market-detail.html",
           "impl": "market-detail.html"
         },
+        "market-dialogs": {
+          "design": "market-dialogs.html",
+          "impl": "market-dialogs.html"
+        },
         "chat-entry": {
           "design": "chat-entry.html",
           "impl": null
@@ -4138,6 +4142,95 @@
         "sync-main"
       ],
       "note": "sync-main 的灰色说明是卡片描述类（.sy-card-desc），不是 .sy-hint；裁决 3 拆条 2026-12-09"
+    },
+    {
+      "id": "mc.dlgMask",
+      "label": "弹窗·遮罩",
+      "design": "[data-slot=\"main\"] .sy-veil",
+      "impl": "[class*=\"dialogMask\"]",
+      "layout": true,
+      "only": [
+        "market-dialogs"
+      ]
+    },
+    {
+      "id": "mc.dlgCard",
+      "label": "弹窗·卡片",
+      "design": "[data-slot=\"main\"] .sy-dialog",
+      "impl": "[class*=\"dialogCard\"]",
+      "geometry": true,
+      "only": [
+        "market-dialogs"
+      ]
+    },
+    {
+      "id": "mc.dlgHead",
+      "label": "弹窗·头行",
+      "design": "[data-slot=\"main\"] .sy-dialog-head",
+      "impl": "[class*=\"dialogHeaderRow\"]",
+      "layout": true,
+      "only": [
+        "market-dialogs"
+      ]
+    },
+    {
+      "id": "mc.dlgTitle",
+      "label": "弹窗·标题",
+      "design": "[data-slot=\"main\"] .sy-dialog-title",
+      "impl": "[class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "only": [
+        "market-dialogs"
+      ]
+    },
+    {
+      "id": "mc.dlgBody",
+      "label": "弹窗·正文",
+      "design": "[data-slot=\"main\"] .sy-dialog-body",
+      "impl": "[class*=\"dialogBody\"]",
+      "layout": true,
+      "only": [
+        "market-dialogs"
+      ]
+    },
+    {
+      "id": "mc.dlgFoot",
+      "label": "弹窗·页脚",
+      "design": "[data-slot=\"main\"] .sy-dialog-foot",
+      "impl": "[class*=\"dialogFooter\"]",
+      "layout": true,
+      "only": [
+        "market-dialogs"
+      ]
+    },
+    {
+      "id": "mc.dlgClose",
+      "label": "弹窗·关闭按钮",
+      "design": "[data-slot=\"main\"] .sy-icon-btn",
+      "impl": "[class*=\"dialogClose\"]",
+      "geometry": true,
+      "only": [
+        "market-dialogs"
+      ]
+    },
+    {
+      "id": "mc.dlgPrimary",
+      "label": "弹窗·主按钮",
+      "design": "[data-slot=\"main\"] .sy-btn-primary",
+      "impl": "[class*=\"dialogCard\"] button[class*=\"primaryButton\"]",
+      "geometry": true,
+      "only": [
+        "market-dialogs"
+      ]
+    },
+    {
+      "id": "mc.dlgGhost",
+      "label": "弹窗·次按钮",
+      "design": "[data-slot=\"main\"] .sy-btn:not(.sy-btn-primary)",
+      "impl": "[class*=\"dialogCard\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "market-dialogs"
+      ]
     }
   ]
 }
