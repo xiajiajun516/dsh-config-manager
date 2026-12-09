@@ -713,3 +713,75 @@ env 12 屏「改」2007 / 唯一 507（真待改 449）是**逐声明**尺子；
 - **PASS**：组 E 前后双屏双口径实测（含卡栅格一列）· 根因定位到具体属性（`white-space:nowrap` × `1fr` 的 min-content 撑破，带卡盒数字）· 修法四档注入验证（13.6 % 为最优，且优于组 E 前）· 值本身与稿一致（14/16、r16、27/20/18）
 - **FAIL**：组 E 单独落地让两屏像素各变差 0 / 0.3 pp（栅格 −3.2 pp），需补栅格约束才能兑现收益
 - **NOT VERIFIED**：补上两条约束后的**最终像素**要等工兵写入后复跑（本轮是注入式验证，不是落地验证）；`env-health-attention` 的待办块 (`.p-todo`) 仍缺，那 5.7 pp 上界还在
+
+## 十九、第十轮：`.ev-body` 度量工具入仓 + 12 屏修正数 + 组 E 的真实收益（含一次自我更正）
+
+### 1. 工具入仓：`audit/pixel-diff.mjs`（可复算）
+
+前面几轮 `.ev-body` 的数只有我一个人能跑，这是硬伤。现已入仓：
+
+```
+node docs/plans/2026-12-08-ui-rebuild/audit/pixel-diff.mjs --screen env-health --clip .ev-body
+node docs/plans/2026-12-08-ui-rebuild/audit/pixel-diff.mjs --screen env-health --clip slot      # 对照组（= compare_design 口径）
+node docs/plans/2026-12-08-ui-rebuild/audit/pixel-diff.mjs --screen env-cleanup --clicks 立即清理
+node docs/plans/2026-12-08-ui-rebuild/audit/pixel-diff.mjs --screen env-rollback --clicks "查看回滚点" --json out.json
+--clip <选择器> | slot   --design-state <token>   --threshold 8   --clicks a,b   --inject "<诊断CSS>"   --space <空间>
+```
+
+口径（写在文件头）：稿 1280×800 按**实测盒子** clip → 夹具按**槽位内容区**（562×664）打开、再裁同框 → Canvas 逐像素、每通道阈值 8。
+
+**尺子证明（本轮实跑输出）**：
+```
+env-health · .ev-body → 14.96%（比对框 562×582，阈值 8）
+env-health · slot     → 17.44%（比对框 562×664，阈值 8）    ← compare_design 同屏 17.8% ⇒ 差 0.36pp（≤0.8 ✅）
+```
+> 前几版脚本有个方法缺陷：夹具视口被设成 clip 高度（582），等于把面板挤矮、改变 flex/grid 伸缩。现已改成「夹具恒为槽位内容区，只裁比对框」，本节数字是修正后的。
+
+### 2. 12 屏修正数（工具口径，替换 §十六 的旧数）
+
+| 屏 | 旧（§十六/§十七） | **工具（修正）** |
+| --- | ---: | ---: |
+| `env-repair` | 9.3 % | **9.33 %** ✅ |
+| `env-health` | 15.9 % | **14.96 %** |
+| `env-health-attention` | 17.7 % | **17.04 %** |
+| `env-repair-sessions` | 17.5 % | 16.80 % |
+| `env-repair-layout` | 17.6 % | 17.02 % |
+| `env-space` | 18.2 % | 18.46 % |
+| `env-profiles` | 19.9 % | 19.97 % |
+| `env-incident-drawer` | 27.8 % | 28.03 % |
+| `env-profile-drawer` | 43.9 % | 42.53 % |
+| `env-rollback` | 58.7 % | **52.76 %** |
+| `env-rollback-preview` | 60.3 % | **55.38 %** |
+| `env-cleanup` | 94.1 % | 94.26 % |
+
+差最大的是两个弹窗屏（−6/−5 pp），因为旧脚本把 664 高的弹窗裁进 582 框、新工具先按 664 渲染再裁同框。**以本表为准**；`env-repair` 9.33 % 仍是 env 唯一达标屏。
+
+### 3. 组 E 的真实收益：**工程对齐了，像素没有净改善**（更正 §十六）
+
+三档 A/B（同一工具、同一屏，`--inject` 只作用在夹具页做对照）：
+
+| 状态 | env-health | env-health-attention |
+| --- | ---: | ---: |
+| **现状（组 E + 栅格约束）** | **14.96 %** | **17.04 %** |
+| 去掉栅格约束（`1fr 1fr` + auto 行高） | 15.41 % | 17.55 % |
+| 去掉整批组 E（padding 12 / 无描边 / 行高继承 / 不 nowrap） | 14.94 % | 16.85 % |
+
+三条读数一致指向一件事：
+1. **栅格约束值 0.45 pp**（不加会更差），工兵的 `46a67236` 该保留；
+2. **但整批组 E 相对组 E 之前是打平**（14.94 ↔ 14.96，attention 反而 +0.19）；
+3. 所以 §十六 那句「卡内排版值 8.2 pp、是 CSS 可收的最大一块」**不成立** —— 那 8.2 pp 是「卡栅格区域内的残差」，主要来自**文本内容与字体度量的差异**（`4 个会话 vs 6 个会话`、`1,284`、字重/字距），不是 padding/行高这几个值能收的。**这条更正请以本轮为准。**
+
+**env-health 剩下的 15 % 结构**：band 缺 5.7 pp（结构）+ 卡栅格残差 ~8 pp（内容/字体，CSS 收不动）+ 分段行与间隙 ~1.3 pp。
+**结论**：env-health 想进门，CSS 这条路到头了；要么补 band（结构），要么承认「卡内文本口径已对齐、像素差来自内容差异」并入「稿/实现数据差」。
+
+### 4. `env-cleanup` done 档：已落档，不再尝试
+
+实现侧**没有 done 态渲染单元**（`DiskUsageCard.tsx` 清理后只 `setReport()` 刷数字 + toast，L117/L124-127），
+稿的 done 块（「已清理」+ 释放 362 MB + 删除 758 个文件 · 跳过 2 项 + 两行跳过明细 + 遗留数据尾注）无对应物。
+**结论：done 档不可测，归结构差**；现有 94.26 %（`.ev-body`）是 `confirm` 档的数。
+
+### 5. 本轮 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：工具入仓并可复算（两种口径实跑输出、对照组与 `compare_design` 差 0.36 pp）· 12 屏修正表 · 组 E 三档 A/B（含对 §十六 结论的更正）· done 档落档
+- **FAIL**：组 E 未带来像素净收益（14.94 → 14.96）；`env-health` 仍 14.96 % 未达标；env 12 屏只有 `env-repair` 一门
+- **NOT VERIFIED**：卡栅格残差 ~8 pp 的成因只归到「文本内容 + 字体度量」，未逐项拆（要逐字量字宽，成本高）；`--inject` 是诊断手段，不代表真改后的像素
