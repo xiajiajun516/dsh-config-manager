@@ -16,7 +16,7 @@ import { MockImportPort, makeAnalysis, makeImportResult, makePlan, makePlanItem 
 import { DEFAULT_ROLLBACK_ON_ERROR } from '../core/importer.ts';
 import type { ImportPlan, PathIssue } from '../core/types.ts';
 import type { SectionId } from '../schema/types.ts';
-import { ConfigManagerApiError } from '../client/common/http.ts';
+import { ConfigManagerApiError } from '../client/common/infra/http.ts';
 import { buildSelectedPlan, defaultSelectionFromPlan, type Selection } from './selection-model.ts';
 import { sessionFormatSkipUnits, sessionFormatSkippedItems } from './session-format-disposition.ts';
 

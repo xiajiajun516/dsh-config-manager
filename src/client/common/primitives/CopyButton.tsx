@@ -18,11 +18,11 @@
  *   **重置**而不是叠加计时器，所以连点后不会提前复位。
  */
 import { useEffect, useRef, useState } from 'react'
-import type { TranslateNS } from '../client-types.ts'
-import { toast } from './toast-store.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import { toast } from '../feedback/toast-store.ts'
 import { CopyStateIcon } from './Icon.tsx'
 import { hostIcon } from './host-primitives.ts'
-import { copyTextToClipboard } from './clipboard.ts'
+import { copyTextToClipboard } from '../infra/clipboard.ts'
 import css from '../config-manager.module.css'
 
 /** 「已复制」对勾的停留时长（毫秒）。够读到一个对勾，又不至于让按钮长期停留在错误语义上。 */

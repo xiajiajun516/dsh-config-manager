@@ -18,9 +18,9 @@
  * 不引入第二套配色。
  */
 import { useSyncExternalStore } from 'react'
-import type { TranslateNS } from '../client-types.ts'
-import { CheckIcon, CloseIcon, ErrorIcon, InfoIcon, WarnIcon } from './Icon.tsx'
-import { IconButton } from './ui.tsx'
+import type { TranslateNS } from '../../client-types.ts'
+import { CheckIcon, CloseIcon, ErrorIcon, InfoIcon, WarnIcon } from '../primitives/Icon.tsx'
+import { IconButton } from '../primitives/ui.tsx'
 import { toastStore } from './toast-store.ts'
 import type { ToastKind } from './toast-types.ts'
 import css from '../config-manager.module.css'

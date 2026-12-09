@@ -9,8 +9,8 @@
  *
  * 安全约束：所有渲染文本展示前再过 `redact()` 兜底，Secret 不进入 UI。
  */
-import type { DataDirHint, ExportReport, ImportResult, RollbackReport } from '../../core/types.ts'
-import type { SectionId } from '../../schema/types.ts'
+import type { DataDirHint, ExportReport, ImportResult, RollbackReport } from '../../../core/types.ts'
+import type { SectionId } from '../../../schema/types.ts'
 import {
   exportCountsText,
   formatBytes,
@@ -20,13 +20,13 @@ import {
   renderImportReport,
   renderRollbackReport,
   type ImportProblem,
-} from '../../ui/report.ts'
-import type { ImportSectionStat } from '../../ui/types.ts'
+} from '../../../ui/report.ts'
+import type { ImportSectionStat } from '../../../ui/types.ts'
 // 跨版本提示的判据在 `src/ui/export-flow.ts`（纯函数，node 可测）：组件只渲染结论。
-import { shouldShowCrossVersionHint } from '../../ui/export-flow.ts'
-import { redact } from '../../security/redaction.ts'
-import type { UiT } from '../../ui/i18n.ts'
-import { Badge, Button } from './ui.tsx'
+import { shouldShowCrossVersionHint } from '../../../ui/export-flow.ts'
+import { redact } from '../../../security/redaction.ts'
+import type { UiT } from '../../../ui/i18n.ts'
+import { Badge, Button } from '../primitives/ui.tsx'
 import { DataDirHints } from './DataDirHints.tsx'
 import css from '../config-manager.module.css'
 

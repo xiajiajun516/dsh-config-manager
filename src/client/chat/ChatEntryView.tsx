@@ -27,9 +27,9 @@ import { Component, Fragment, createElement, useCallback, useEffect, useMemo, us
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { TranslateNS } from '../client-types.ts'
 import type { RollbackPointPort } from '../../ui/rollback-view.ts'
-import { CopyStateIcon, RefreshIcon } from '../common/Icon.tsx'
+import { CopyStateIcon, RefreshIcon } from '../common/primitives/Icon.tsx'
 import { isRollbackEntryEnabled, subscribeRollbackEntryEnabled } from '../recovery/rollback-enabled.ts'
-import { copyTextToClipboard } from '../common/clipboard.ts'
+import { copyTextToClipboard } from '../common/infra/clipboard.ts'
 import { RollbackReviewDialog } from './RollbackReviewDialog.tsx'
 import type { RollbackDiffOpenResult } from './rollback-diff-tab.ts'
 import {
@@ -52,7 +52,7 @@ import {
   type ChatPointLookup,
 } from './chat-entry-view.ts'
 import { ChatPointWindowController, type ChatPointWindowState } from './chat-point-window.ts'
-import { hostFileTypeIcon, hostIcon, hostUserTextProjector } from '../common/host-primitives.ts'
+import { hostFileTypeIcon, hostIcon, hostUserTextProjector } from '../common/primitives/host-primitives.ts'
 import type { ArchiveOutcome } from './rollback-entry-view.ts'
 import type { ChildOpenState } from './rollback-entry-view.ts'
 import type { RollbackFileIconRenderer } from './RollbackFileIcon.tsx'

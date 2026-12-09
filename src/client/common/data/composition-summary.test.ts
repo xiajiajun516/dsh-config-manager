@@ -21,7 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { en, zh } from '../locales.ts'
+import { en, zh } from '../../locales.ts'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 const picker = fs.readFileSync(path.join(ROOT, 'src/client/common/ContentPicker.tsx'), 'utf8')

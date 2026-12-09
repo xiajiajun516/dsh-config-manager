@@ -40,13 +40,13 @@ import type {
   RollbackPreviewResult,
   RollbackRewindResult,
 } from '../../ui/rollback-view.ts'
-import { Badge, Banner, Button, Checkbox, Empty } from '../common/ui.tsx'
-import { SkeletonList } from '../common/Skeleton.tsx'
+import { Badge, Banner, Button, Checkbox, Empty } from '../common/primitives/ui.tsx'
+import { SkeletonList } from '../common/feedback/Skeleton.tsx'
 import type { RollbackFileIconRenderer } from './RollbackFileIcon.tsx'
 import { RollbackDiffPane, type RollbackDiffState } from '../recovery/RollbackDiffPane.tsx'
 import { RollbackFileChanges } from '../recovery/RollbackFileChanges.tsx'
 import type { RollbackDiffOpenResult } from './rollback-diff-tab.ts'
-import { CloseIcon } from '../common/Icon.tsx'
+import { CloseIcon } from '../common/primitives/Icon.tsx'
 import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
 import {

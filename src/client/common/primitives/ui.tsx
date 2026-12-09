@@ -13,7 +13,7 @@
 import { useEffect, useRef } from 'react'
 import type { ChangeEvent, CSSProperties, ReactNode } from 'react'
 import { ExpandChevron } from './Icon.tsx'
-import { badgeTone, type BadgeKind } from '../../ui/badge-tone.ts'
+import { badgeTone, type BadgeKind } from '../../../ui/badge-tone.ts'
 import { hostTag } from './host-primitives.ts'
 import css from '../config-manager.module.css'
 

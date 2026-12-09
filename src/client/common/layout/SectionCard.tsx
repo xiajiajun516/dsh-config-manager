@@ -12,7 +12,7 @@
  * 类名复用既有 `.card` / `.sectionTitleBlock` / `.statusSpacer` —— 零新 CSS。
  */
 import type { ReactNode } from 'react'
-import { Card, SectionTitle } from '../ui.tsx'
+import { Card, SectionTitle } from '../primitives/ui.tsx'
 
 export interface SectionCardProps {
   /** 卡片标题（必填） */

@@ -17,8 +17,8 @@
  */
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
-import type { SectionId } from '../../schema/types.ts'
-import type { TranslateNS } from '../client-types.ts'
+import type { SectionId } from '../../../schema/types.ts'
+import type { TranslateNS } from '../../client-types.ts'
 import {
   applySessionParentCoupling,
   applySessionWorkspaceCoupling,
@@ -33,14 +33,14 @@ import {
   applyChildUnitParentCoupling, applySessionAttachmentCoupling, childUnitsOf, nestedChildUnitIds, sessionChildUnits,
   type PluginTreeLeaf, type Selection, type SelectionSection, type SelectionUnit, type SessionParentChange,
   type SessionWorkspaceCouplingFocus,
-} from '../../ui/selection-model.ts'
-import type { ExportGroup } from '../../ui/types.ts'
-import { formatBytes } from '../../ui/report.ts'
-import { redact } from '../../security/redaction.ts'
-import { Badge, Button, Checkbox, Empty, Spinner } from './ui.tsx'
-import { Skeleton } from './Skeleton.tsx'
-import { Collapse } from './Motion.tsx'
-import { ExpandChevron } from './Icon.tsx'
+} from '../../../ui/selection-model.ts'
+import type { ExportGroup } from '../../../ui/types.ts'
+import { formatBytes } from '../../../ui/report.ts'
+import { redact } from '../../../security/redaction.ts'
+import { Badge, Button, Checkbox, Empty, Spinner } from '../primitives/ui.tsx'
+import { Skeleton } from '../feedback/Skeleton.tsx'
+import { Collapse } from '../primitives/Motion.tsx'
+import { ExpandChevron } from '../primitives/Icon.tsx'
 import css from '../config-manager.module.css'
 
 /** 单元名显示长度上限（配合 .pickerUnitName 的 CSS 省略做兜底；UI-16） */

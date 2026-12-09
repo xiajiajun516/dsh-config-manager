@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const picker = readFileSync(new URL('./ContentPicker.tsx', import.meta.url), 'utf8');
-const locales = readFileSync(new URL('../locales/export.ts', import.meta.url), 'utf8');
+const locales = readFileSync(new URL('../../locales/export.ts', import.meta.url), 'utf8');
 
 test('区域叶子：优先声明名，缺省回落 home 相对路径', () => {
   assert.ok(

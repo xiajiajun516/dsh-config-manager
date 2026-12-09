@@ -15,7 +15,7 @@
  * 这里靠类型强制，与 `Modal.Header` 同一条约束。
  */
 import type { ReactNode } from 'react'
-import { Modal } from '../Modal.tsx'
+import { Modal } from '../primitives/Modal.tsx'
 
 export interface DrawerProps {
   /** 是否打开（受控） */

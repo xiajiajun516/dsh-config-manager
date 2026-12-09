@@ -26,7 +26,7 @@ import {
   planWriteSections, sectionsFromPlan, selectionHasItems, type Selection,
 } from '../../ui/selection-model.ts'
 import { applyPickedFile, cancelSelection, fileSelectModel } from './import-file-select.ts'
-import { ConfigManagerApiError } from '../common/http.ts'
+import { ConfigManagerApiError } from '../common/infra/http.ts'
 // 只 import 零依赖常量模块（utils/shared-constants）：这里若 import security/container-kind.ts，
 // 会把 security 桶 → encryption.ts（node:crypto/node:util）打进 lib/client.js，DSH 的 client loader
 // 直接报 "missed the module table"，整个插件不加载（仓库既有铁律 + 本轮实测）。

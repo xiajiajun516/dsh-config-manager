@@ -7,7 +7,7 @@
  * 不碰 store 状态，留在 `run-store.ts` 里只是让那个文件继续长（它有自己的体量棘轮）。
  * 2026-12-08 按「超了下沉」从 `run-store.ts` 整块搬出，行为逐字不变。
  */
-import type { RunKind, RunState } from '../../core/run-registry.ts'
+import type { RunKind, RunState } from '../../../core/run-registry.ts'
 import type { RunProgress } from './progress-view.ts'
 
 /**

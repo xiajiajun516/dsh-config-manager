@@ -9,7 +9,7 @@
 import type { ChangeEvent } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import { redact } from '../../security/redaction.ts'
-import { Badge, Banner, Button, Field } from '../common/ui.tsx'
+import { Badge, Banner, Button, Field } from '../common/primitives/ui.tsx'
 import type { AutoFieldBadge, MyConfigForm, MyWizardState } from './my-configs-view.ts'
 import css from '../config-manager.module.css'
 

@@ -13,10 +13,10 @@
  *    （`PageHeader` / `Toolbar` / `StatTiles` 三件布局原语的内部类名）。
  */
 import type { TranslateNS } from '../client-types.ts'
-import { Banner, Button, Spinner } from '../common/ui.tsx'
+import { Banner, Button, Spinner } from '../common/primitives/ui.tsx'
 import { PageHeader, Toolbar } from '../common/layout/index.ts'
 import { StatTile, StatTiles } from '../common/controls/index.ts'
-import { RefreshIcon } from '../common/Icon.tsx'
+import { RefreshIcon } from '../common/primitives/Icon.tsx'
 import { redact } from '../../security/redaction.ts'
 import { formatSyncStatusTimestamp } from '../../ui/sync-settings-view.ts'
 import type { SyncHeadline, SyncOverview, SyncOverviewTileId, SyncPageAlert } from '../../ui/sync-overview.ts'

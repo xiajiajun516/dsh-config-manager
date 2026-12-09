@@ -13,9 +13,9 @@
  *
  * `Record<SectionId, …>` 全量覆盖 ⇒ 新增分区忘记配文案会**编译失败**（不是运行时显示裸 id）。
  */
-import type { SectionId } from '../../schema/types.ts'
-import type { ConfigManagerKey } from '../locales.ts'
-import type { TranslateNS } from '../client-types.ts'
+import type { SectionId } from '../../../schema/types.ts'
+import type { ConfigManagerKey } from '../../locales.ts'
+import type { TranslateNS } from '../../client-types.ts'
 
 /** SectionId → 字典键。 */
 export const SECTION_LABEL_KEY: Record<SectionId, ConfigManagerKey> = {

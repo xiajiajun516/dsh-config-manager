@@ -9,7 +9,7 @@
  * 一旦它被折进「无差异」或别的类，用户就会把「读不了」读成「没变化」——同步域里这是会推错东西的。
  */
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Card, Empty, Segmented } from '../common/ui.tsx'
+import { Badge, Banner, Card, Empty, Segmented } from '../common/primitives/ui.tsx'
 import css from '../config-manager.module.css'
 import type { SyncKey } from './sync-locales.ts'
 import type { SyncV2DiffClass, SyncV2DiffView } from '../../ui/sync-v2/read-models.ts'

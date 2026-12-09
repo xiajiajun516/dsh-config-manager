@@ -12,9 +12,9 @@ import type { TranslateNS } from '../client-types.ts'
 import type { RollbackFileDiffResult } from '../../ui/rollback-view.ts'
 import { rollbackFileDiffComparable, rollbackFileDiffReasonKey } from '../../ui/rollback-view.ts'
 import { redact } from '../../security/redaction.ts'
-import { Banner } from '../common/ui.tsx'
-import { SkeletonTable } from '../common/Skeleton.tsx'
-import { DiffTable } from '../common/DiffTable.tsx'
+import { Banner } from '../common/primitives/ui.tsx'
+import { SkeletonTable } from '../common/feedback/Skeleton.tsx'
+import { DiffTable } from '../common/data/DiffTable.tsx'
 import css from '../config-manager.module.css'
 
 type RKey = Parameters<TranslateNS<'config-manager-recovery'>>[0]

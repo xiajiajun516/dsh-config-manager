@@ -13,12 +13,12 @@ import { useEffect, useRef, useState } from 'react'
 import { redact } from '../../security/redaction.ts'
 import { HistoryApi, downloadText, type HistoryExportFormat, type HistoryListResult, type HistoryRetentionState } from './history-api.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, Card, Empty } from '../common/ui.tsx'
-import { Icon } from '../common/Icon.tsx'
+import { Badge, Banner, Button, Card, Empty } from '../common/primitives/ui.tsx'
+import { Icon } from '../common/primitives/Icon.tsx'
 import { RowList, Toolbar } from '../common/layout/index.ts'
-import { Select } from '../common/Select.tsx'
-import { ErrorBanner } from '../common/ErrorBanner.tsx'
-import { toast } from '../common/toast-store.ts'
+import { Select } from '../common/primitives/Select.tsx'
+import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
+import { toast } from '../common/feedback/toast-store.ts'
 import {
   resultBadgeKind, kindLabelKey, groupByKind, summarize,
   filterByText, applyRecent, filterByKindResult,

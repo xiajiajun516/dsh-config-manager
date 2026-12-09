@@ -20,7 +20,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { en, zh } from './sync-locales.ts'
-import { SYNC_V2_API } from '../common/routes.ts'
+import { SYNC_V2_API } from '../common/infra/routes.ts'
 
 const DIR = dirname(fileURLToPath(import.meta.url))
 const CSS_PATH = join(DIR, '../config-manager.module.css')

@@ -20,10 +20,10 @@ import {
   projectSyncHistoryEntries, summarizeSyncHistory,
 } from './history-model.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Button, Card, Empty, SectionTitle } from '../common/ui.tsx'
-import { RefreshIcon } from '../common/Icon.tsx'
-import { SkeletonTable } from '../common/Skeleton.tsx'
-import { ErrorBanner } from '../common/ErrorBanner.tsx'
+import { Badge, Button, Card, Empty, SectionTitle } from '../common/primitives/ui.tsx'
+import { RefreshIcon } from '../common/primitives/Icon.tsx'
+import { SkeletonTable } from '../common/feedback/Skeleton.tsx'
+import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
 

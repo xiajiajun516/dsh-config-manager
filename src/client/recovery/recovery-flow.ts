@@ -17,7 +17,7 @@
  * 判定口径：**后发生的信号优先**（verify > execute > confirm > preview > list）。
  * 这样「执行完、仍在 running」时显示第 4 步而不是退回第 3 步；「有校验结果」恒为终态。
  */
-import type { StepperStep } from '../common/ui.tsx'
+import type { StepperStep } from '../common/primitives/ui.tsx'
 
 export type RecoveryFlowStepKey = 'list' | 'preview' | 'confirm' | 'execute' | 'verify'
 

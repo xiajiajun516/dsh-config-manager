@@ -8,8 +8,8 @@
  *
  * 纯常量 + 纯函数：node 可测，无 React / 无 DOM。
  */
-import type { TranslateNS } from '../client-types.ts'
-import type { CompatibilityLevel } from '../../ui/import-wizard.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import type { CompatibilityLevel } from '../../../ui/import-wizard.ts'
 
 /** 客户端字典键类型（与 `t()` 的入参域一致） */
 export type ConfigManagerKey = Parameters<TranslateNS<'config-manager'>>[0]

@@ -36,8 +36,8 @@ import type { SectionId } from '../../schema/types.ts';
 // 风险等级只在类型位置出现（type-only ⇒ 打包时擦除，不会把注册表实现带进浏览器产物）
 import type { SectionRiskTier } from '../../schema/section-registry.ts';
 import type { ConsultReport } from '../../core/migration-consult.ts';
-import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/http.ts';
-import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/routes.ts';
+import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/infra/http.ts';
+import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/infra/routes.ts';
 import type { SyncV2Result } from '../../ui/sync-v2/availability.ts';
 import type { SyncV2DashboardView, SyncV2DevicesView, SyncV2DiffView, SyncV2RestoreResult, SyncV2TaskRow } from '../../ui/sync-v2/read-models.ts'
 // 快照对象清单的形状在零依赖的 `src/sync/v2/view-types.ts`（与 `restore` 的入参同一份契约）；

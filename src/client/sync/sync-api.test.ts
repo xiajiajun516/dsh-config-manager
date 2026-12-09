@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 import { ConfigManagerApiError } from '../api.ts';
 import { SYNC_API, SYNC_WEBDAV_CREDENTIAL_REF, SyncApi } from './sync-api.ts';
-import { SYNC_V2_API } from '../common/routes.ts';
+import { SYNC_V2_API } from '../common/infra/routes.ts';
 import { zhUiT } from '../../ui/i18n.ts';
 
 interface FetchCall {

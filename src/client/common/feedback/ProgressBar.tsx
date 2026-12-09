@@ -13,8 +13,8 @@
  */
 import { computeProgressView, progressBarMode } from './progress-view.ts'
 import type { RunProgress } from './progress-view.ts'
-import type { UiT } from '../../ui/i18n.ts'
-import { redact } from '../../security/redaction.ts'
+import type { UiT } from '../../../ui/i18n.ts'
+import { redact } from '../../../security/redaction.ts'
 import css from '../config-manager.module.css'
 
 export interface ProgressBarProps {

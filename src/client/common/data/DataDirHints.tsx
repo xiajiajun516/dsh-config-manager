@@ -5,9 +5,9 @@
  * **没有结构化事实就整块不渲染**（`lines` 为空即 return null）—— 见 `renderDataDirHints` 的判据：
  * 宁可不说，也不说一句「出错了」式的空话。
  */
-import type { DataDirHint } from '../../core/types.ts'
-import type { UiT } from '../../ui/i18n.ts'
-import { renderDataDirHints } from '../../ui/data-dir-hints.ts'
+import type { DataDirHint } from '../../../core/types.ts'
+import type { UiT } from '../../../ui/i18n.ts'
+import { renderDataDirHints } from '../../../ui/data-dir-hints.ts'
 import css from '../config-manager.module.css'
 
 export interface DataDirHintsProps {

@@ -7,9 +7,9 @@
  * 职责边界：本组件**只渲染网格**——卡片外框（Card）、标题行（含合计 / 跳过提示）
  * 与空判断由调用方负责。纯装配，无业务逻辑、无数据请求、无状态。
  */
-import type { SectionId } from '../../schema/types.ts'
-import type { TranslateNS } from '../client-types.ts'
-import { formatBytes } from '../../ui/report.ts'
+import type { SectionId } from '../../../schema/types.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import { formatBytes } from '../../../ui/report.ts'
 import css from '../config-manager.module.css'
 
 /**

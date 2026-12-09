@@ -13,8 +13,8 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import { Banner, Button, Spinner } from '../common/ui.tsx'
-import { Modal } from '../common/Modal.tsx'
+import { Banner, Button, Spinner } from '../common/primitives/ui.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
 import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
 import type { SyncApi, SyncDiffFetch } from './sync-api.ts'

@@ -35,10 +35,10 @@ import type { AuditReportInput, CoverageCount } from '../../ui/coverage-audit-vi
 import type { UiTextKey } from '../../ui/i18n.ts'
 import { formatBytes } from '../../ui/report.ts'
 import type { ConfigManagerApi } from '../api.ts'
-import { Badge, Banner, Button, Card, Empty, IconButton } from '../common/ui.tsx'
-import { ErrorBanner } from '../common/ErrorBanner.tsx'
-import { SkeletonList } from '../common/Skeleton.tsx'
-import { RefreshIcon } from '../common/Icon.tsx'
+import { Badge, Banner, Button, Card, Empty, IconButton } from '../common/primitives/ui.tsx'
+import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
+import { SkeletonList } from '../common/feedback/Skeleton.tsx'
+import { RefreshIcon } from '../common/primitives/Icon.tsx'
 import css from '../config-manager.module.css'
 
 /** 一页条目数：钉在视图模型的缺省值上（宿主也按它夹取），翻页只改 offset */

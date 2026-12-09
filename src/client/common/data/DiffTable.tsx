@@ -22,9 +22,9 @@
  * 安全：单元格文本是磁盘 / 宿主原文 ⇒ 展示前**必须**过调用方传进来的 sanitize（本该是 redact）。
  */
 import { Fragment } from 'react'
-import { redact } from '../../security/redaction.ts'
-import { diffLineCounts, maxLineDigits, toSideBySide, type SideBySideRow } from '../../ui/diff-view.ts'
-import type { DiffHunk } from '../../utils/line-diff.ts'
+import { redact } from '../../../security/redaction.ts'
+import { diffLineCounts, maxLineDigits, toSideBySide, type SideBySideRow } from '../../../ui/diff-view.ts'
+import type { DiffHunk } from '../../../utils/line-diff.ts'
 import css from '../config-manager.module.css'
 
 export interface DiffTableProps {

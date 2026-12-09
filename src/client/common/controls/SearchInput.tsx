@@ -13,7 +13,7 @@
  * 自绘清空按钮会多一个 tab 停靠点，而且它在「键盘正在输入」时并不比原生好用。
  */
 import type { ChangeEvent } from 'react'
-import { Icon } from '../Icon.tsx'
+import { Icon } from '../primitives/Icon.tsx'
 import css from '../../config-manager.module.css'
 
 export interface SearchInputProps {

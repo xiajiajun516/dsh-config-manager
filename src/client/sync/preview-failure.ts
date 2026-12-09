@@ -7,7 +7,7 @@
  *  2. 其它 `ok:false`：真的失败，原样展示宿主文案（经 redact）。
  * 规则与上报分离：`describePreviewFailure` 是纯函数（可逐条单测），`reportPreviewFailure` 只负责弹通知。
  */
-import { toast } from '../common/toast-store.ts'
+import { toast } from '../common/feedback/toast-store.ts'
 import { redact } from '../../security/redaction.ts'
 import type { TranslateNS } from '../client-types.ts'
 import type { SyncStartResponse } from './sync-api.ts'

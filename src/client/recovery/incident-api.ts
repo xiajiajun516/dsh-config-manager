@@ -14,8 +14,8 @@
  * 显式确认弹窗后传入 —— 本层绝不代填。本文件不 import 任何 node 模块（纯浏览器 bundle）。
  */
 import type { UiT } from '../../ui/i18n.ts'
-import { getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/http.ts'
-import { INCIDENT_API } from '../common/routes.ts'
+import { getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/infra/http.ts'
+import { INCIDENT_API } from '../common/infra/routes.ts'
 
 /** 端点常量：唯一来源 = common/routes.ts，此处重导出保持既有导入面。 */
 export { INCIDENT_API }

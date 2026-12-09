@@ -23,7 +23,7 @@ import {
   type PersistedState, type ProfilesStoreSlice, type StoreStorage,
 } from './run-store.ts'
 import type { DshProfileCopyResult, DshProfileLaunchResult, DshProfileTemplate } from '../profiles/dsh-profile-shared.ts'
-import type { RunProgress } from './common/progress-view.ts'
+import type { RunProgress } from './common/feedback/progress-view.ts'
 import { MAX_RUN_LOG_LINES, type RunState } from '../core/run-registry.ts'
 import type { RestoreReport } from '../core/restore.ts'
 import type { ImportDecisions, ImportPlan } from '../core/types.ts'

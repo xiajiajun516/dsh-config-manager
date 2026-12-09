@@ -8,7 +8,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Button, Card } from '../common/ui.tsx'
+import { Badge, Button, Card } from '../common/primitives/ui.tsx'
 import { sessionHealthSummaryView, sessionRepairEntries, type SessionHealthResponse } from '../../ui/session-inventory-view.ts'
 import type { SessionExportProbe } from '../session-export/session-export-view.ts'
 import type { LayoutRecoveryApi } from './recovery-api.ts'

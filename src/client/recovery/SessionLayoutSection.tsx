@@ -8,7 +8,7 @@
  */
 import { useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, StatusDot } from '../common/ui.tsx'
+import { Badge, Banner, Button, StatusDot } from '../common/primitives/ui.tsx'
 import {
   sessionLayoutApplyItems,
   sessionLayoutCandidates,

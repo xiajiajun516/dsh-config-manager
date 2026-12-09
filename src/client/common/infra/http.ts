@@ -36,7 +36,7 @@
  * 边界：本文件**禁止 import 任何 node 模块**（client bundle 自包含护栏，见
  * `src/client/bundle-selfcontained.test.ts`），只依赖 `src/ui/i18n.ts` 的类型。
  */
-import type { UiT } from '../../ui/i18n.ts';
+import type { UiT } from '../../../ui/i18n.ts';
 import { API_BASE } from './routes.ts';
 
 /** 普通请求超时（ms）：纯元数据读写。 */

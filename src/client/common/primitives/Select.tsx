@@ -40,8 +40,8 @@ import { canvasBounds } from './floating-bounds.ts'
 import {
   edgeActiveIndex, initialActiveIndex, selectDisplayLabel, stepActiveIndex,
   type SelectOption,
-} from '../../ui/select-model.ts'
-import { MENU_GAP, MENU_MAX_HEIGHT, placeMenu, type MenuPlacement } from '../../ui/menu-placement.ts'
+} from '../../../ui/select-model.ts'
+import { MENU_GAP, MENU_MAX_HEIGHT, placeMenu, type MenuPlacement } from '../../../ui/menu-placement.ts'
 import { ChevronDownIcon } from './Icon.tsx'
 import css from '../config-manager.module.css'
 

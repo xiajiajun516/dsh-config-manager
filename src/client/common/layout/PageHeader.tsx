@@ -14,7 +14,7 @@
  * 类名全部复用既有 `.headRow` / `.sectionTitleBlock` / `.statusSpacer` —— 零新 CSS。
  */
 import type { ReactNode } from 'react'
-import { SectionTitle } from '../ui.tsx'
+import { SectionTitle } from '../primitives/ui.tsx'
 import css from '../../config-manager.module.css'
 
 export interface PageHeaderProps {

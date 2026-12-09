@@ -9,7 +9,7 @@
  * 哪几个失败」说到能被代码逐条证明为止。
  */
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, Card, Checkbox, Empty } from '../common/ui.tsx'
+import { Badge, Banner, Button, Card, Checkbox, Empty } from '../common/primitives/ui.tsx'
 import css from '../config-manager.module.css'
 import type { SyncSnapshotLite } from './sync-api.ts'
 import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts'

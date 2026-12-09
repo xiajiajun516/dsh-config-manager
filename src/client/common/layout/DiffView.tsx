@@ -14,7 +14,7 @@
  * 类名复用既有 `.diffFileHead` / `.diffFilePath` / `.diffFileStat` / `.diffScroll` —— 零新 CSS。
  */
 import type { DiffHunk } from '../../../utils/line-diff.ts'
-import { DiffTable } from '../DiffTable.tsx'
+import { DiffTable } from '../data/DiffTable.tsx'
 
 export interface DiffViewProps {
   /** 差异块（宿主给的全部内容，不做截断） */

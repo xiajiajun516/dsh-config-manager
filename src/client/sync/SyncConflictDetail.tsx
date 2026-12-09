@@ -17,7 +17,7 @@
  * `conflictPreviewText` / `diffScroll`，都是既有类。
  */
 import type { TranslateNS } from '../client-types.ts'
-import { Banner } from '../common/ui.tsx'
+import { Banner } from '../common/primitives/ui.tsx'
 import { redact } from '../../security/redaction.ts'
 import { conflictPreviewSections, hasConflictPreview } from '../../ui/sync-conflict-preview.ts'
 import type { ConflictPreviewInput } from '../../ui/sync-conflict-preview.ts'

@@ -19,7 +19,7 @@
  */
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
-import { Button } from '../common/ui.tsx'
+import { Button } from '../common/primitives/ui.tsx'
 import css from '../config-manager.module.css'
 
 export interface TaskShellProps {

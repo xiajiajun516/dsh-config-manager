@@ -18,9 +18,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
 import { SECTION_LABEL_KEY, sectionLabel } from './section-labels.ts'
-import { en, zh } from '../locales.ts'
-import type { SectionId } from '../../schema/types.ts'
-import type { TranslateNS } from '../client-types.ts'
+import { en, zh } from '../../locales.ts'
+import type { SectionId } from '../../../schema/types.ts'
+import type { TranslateNS } from '../../client-types.ts'
 
 /** 与 src/schema/types.ts 的 SectionId 保持一致（新增分区时这里也要加，否则第 1 条断言失败）。 */
 const ALL_SECTIONS: readonly SectionId[] = [

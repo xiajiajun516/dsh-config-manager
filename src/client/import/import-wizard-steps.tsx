@@ -15,11 +15,11 @@ import type { UiT } from '../../ui/i18n.ts'
 import type { PathBrowsePort } from './PathPickerDialog.tsx'
 import {
   Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle,
-} from '../common/ui.tsx'
-import { Skeleton } from '../common/Skeleton.tsx'
-import { ImportIcon } from '../common/Icon.tsx'
-import { ErrorBanner, ErrorList } from '../common/ErrorBanner.tsx'
-import { CopyButton } from '../common/CopyButton.tsx'
+} from '../common/primitives/ui.tsx'
+import { Skeleton } from '../common/feedback/Skeleton.tsx'
+import { ImportIcon } from '../common/primitives/Icon.tsx'
+import { ErrorBanner, ErrorList } from '../common/feedback/ErrorBanner.tsx'
+import { CopyButton } from '../common/primitives/CopyButton.tsx'
 import {
   SESSION_FORMAT_DOCTOR_COMMAND,
   sessionFormatNewest,
@@ -27,13 +27,13 @@ import {
 } from '../../ui/session-format-disposition.ts'
 import type { SessionFormatDisposition } from '../../core/types.ts'
 import type { SessionCompareFacts } from '../../ui/session-compare-facts.ts'
-import { ProgressBar } from '../common/ProgressBar.tsx'
-import type { RunProgress } from '../common/progress-view.ts'
+import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
+import type { RunProgress } from '../common/feedback/progress-view.ts'
 import { ConflictList } from './ConflictList.tsx'
 import { PathMappingForm } from './PathMappingForm.tsx'
 import { ConsultCard } from '../consult/ConsultCard.tsx'
 import { browseLabelKey, consumePickedFile } from './import-file-select.ts'
-import { sectionLabel } from '../common/section-labels.ts'
+import { sectionLabel } from '../common/data/section-labels.ts'
 import css from '../config-manager.module.css'
 
 /**

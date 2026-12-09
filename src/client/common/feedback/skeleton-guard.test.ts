@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { stripJsComments } from '../../utils/bundle-scan.ts';
+import { stripJsComments } from '../../../utils/bundle-scan.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
 const SKELETON_FILE = 'src/client/common/Skeleton.tsx';

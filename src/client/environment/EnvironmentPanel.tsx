@@ -35,18 +35,18 @@ import { runStore, toProfilesStoreSlice, type ProfilesStoreSlice } from '../run-
 import { RecoveryPanel } from '../recovery/RecoveryPanel.tsx'
 import type { RecoveryPort } from '../../ui/types.ts'
 import type { IncidentApi } from '../recovery/incident-api.ts'
-import { Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle, Segmented } from '../common/ui.tsx'
-import { ErrorBanner } from '../common/ErrorBanner.tsx'
-import { MoreMenu } from '../common/MoreMenu.tsx'
+import { Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle, Segmented } from '../common/primitives/ui.tsx'
+import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
+import { MoreMenu } from '../common/primitives/MoreMenu.tsx'
 import {
   profileRowMenuItems, profileRowMenuLabelKey, profileRowMenuPatch, type ProfileRowMenuAction,
 } from './profile-row-menu.ts'
-import { Skeleton, SkeletonList } from '../common/Skeleton.tsx'
-import { Select } from '../common/Select.tsx'
-import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
-import { Modal } from '../common/Modal.tsx'
-import { toast } from '../common/toast-store.ts'
-import { copyTextToClipboard } from '../common/clipboard.ts'
+import { Skeleton, SkeletonList } from '../common/feedback/Skeleton.tsx'
+import { Select } from '../common/primitives/Select.tsx'
+import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
+import { toast } from '../common/feedback/toast-store.ts'
+import { copyTextToClipboard } from '../common/infra/clipboard.ts'
 import {
   bundleLines, canLaunchProfile, copyDurationText, copyWarningKey, countIncompleteProfileCopies, dependencyLines, formatBytes,
   formatProfileTime, incompleteCopyFacts, incompleteCopyStartedAtText, isIncompleteProfileCopy, issueLabelKey,

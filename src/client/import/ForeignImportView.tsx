@@ -38,14 +38,14 @@ import {
   type ForeignImportFailure,
   type ForeignSourceRow,
 } from '../../ui/foreign-view.ts'
-import { Badge, Banner, Button, Card, SectionTitle, Spinner } from '../common/ui.tsx'
-import { ProgressBar } from '../common/ProgressBar.tsx'
-import { CopyButton } from '../common/CopyButton.tsx'
-import { SkeletonList } from '../common/Skeleton.tsx'
-import { ErrorBanner } from '../common/ErrorBanner.tsx'
+import { Badge, Banner, Button, Card, SectionTitle, Spinner } from '../common/primitives/ui.tsx'
+import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
+import { CopyButton } from '../common/primitives/CopyButton.tsx'
+import { SkeletonList } from '../common/feedback/Skeleton.tsx'
+import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { redact } from '../../security/redaction.ts'
 import { beginFlight, isInFlight, useFlight } from '../in-flight.ts'
-import { sectionLabeler } from '../common/section-labels.ts'
+import { sectionLabeler } from '../common/data/section-labels.ts'
 import css from '../config-manager.module.css'
 
 export interface ForeignImportViewProps {

@@ -12,8 +12,8 @@
 import { useEffect, useId, useMemo, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { UiT } from '../../ui/i18n.ts'
-import { Badge, Button, Switch } from '../common/ui.tsx'
-import { Select } from '../common/Select.tsx'
+import { Badge, Button, Switch } from '../common/primitives/ui.tsx'
+import { Select } from '../common/primitives/Select.tsx'
 import {
   autosyncEffectiveOptions, autosyncFailureMessage, autosyncLastCheckText, autosyncSkipDetail,
   autoApplyScopeSummary, autosyncStatusText, computeAutosyncCountdown, effectiveAutosyncCycleMs,

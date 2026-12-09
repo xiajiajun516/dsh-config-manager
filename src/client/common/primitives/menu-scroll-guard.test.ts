@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { stripJsComments } from '../../utils/bundle-scan.ts';
+import { stripJsComments } from '../../../utils/bundle-scan.ts';
 
 /** 会按高亮项滚动的浮层菜单（新增同类组件请加进来）。 */
 const FLOATING_MENUS: readonly string[] = [

@@ -10,7 +10,7 @@
  * 2. 旧宿主（< 本修复）没有 code，只有 'forbidden: loopback-only' 文案 —— 用文案兜底识别，
  *    这样升级插件但没升级 DSH 的用户也能看到正确解释。
  */
-import { isAccessModeCode } from '../../core/access-mode.ts'
+import { isAccessModeCode } from '../../../core/access-mode.ts'
 import { ConfigManagerApiError } from './http.ts'
 
 /** 该错误是否属于「当前访问方式不受支持」（不是数据问题，重试也没用）。 */

@@ -32,7 +32,7 @@ import {
   compatibilityBadgeKind, compatibilityLevel, compatibilityNotes, importBasePathNotices, importItemCount,
   importPreviewStageAfter, isSkippablePluginInstall, pendingSecretRequests,
 } from '../../ui/import-wizard.ts'
-import { compatibilityScoreKey } from '../common/compat-label.ts'
+import { compatibilityScoreKey } from '../common/infra/compat-label.ts'
 import { pickerSummary, sectionsFromPlan, type Selection } from '../../ui/selection-model.ts'
 import { ImportGapsPanel, ReadOnlyPlanCard } from './import-gap-panels.tsx'
 import {
@@ -50,13 +50,13 @@ import type { TranslateNS } from '../client-types.ts'
 import { runStore } from '../run-store.ts'
 import {
   Badge, Banner, Button, Card, SectionTitle, Stepper,
-} from '../common/ui.tsx'
-import { ErrorBanner, ErrorList } from '../common/ErrorBanner.tsx'
-import { ProgressBar } from '../common/ProgressBar.tsx'
-import type { RunProgress } from '../common/progress-view.ts'
-import { ReportView } from '../common/ReportView.tsx'
-import { ContentPicker } from '../common/ContentPicker.tsx'
-import { sectionLabel, sectionLabeler } from '../common/section-labels.ts'
+} from '../common/primitives/ui.tsx'
+import { ErrorBanner, ErrorList } from '../common/feedback/ErrorBanner.tsx'
+import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
+import type { RunProgress } from '../common/feedback/progress-view.ts'
+import { ReportView } from '../common/data/ReportView.tsx'
+import { ContentPicker } from '../common/data/ContentPicker.tsx'
+import { sectionLabel, sectionLabeler } from '../common/data/section-labels.ts'
 import { formatBytes } from '../../ui/report.ts'
 import { redact } from '../../security/redaction.ts'
 import { fileSelectModel, shouldRenderSelect } from './import-file-select.ts'

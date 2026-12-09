@@ -38,8 +38,8 @@ import { runStore } from '../run-store.ts'
 import { beginFlight, isInFlight, useFlight } from '../in-flight.ts'
 import { requestMergeDecision } from '../sync/merge-request.ts'
 import type { ArtifactKind } from '../../ui/artifact-view.ts'
-import { toast } from '../common/toast-store.ts'
-import { isAccessModeError } from '../common/access-mode.ts'
+import { toast } from '../common/feedback/toast-store.ts'
+import { isAccessModeError } from '../common/infra/access-mode.ts'
 import { toRecoveryView } from '../recovery/recovery-view.ts'
 import {
   buildOverviewMetrics,
@@ -51,11 +51,11 @@ import {
   type OverviewMetaKey,
   type OverviewMetricKey,
 } from '../../ui/overview-view.ts'
-import { Badge, Banner, Button, Card, StatusDot, Stepper } from '../common/ui.tsx'
-import { SkeletonActivityRows } from '../common/Skeleton.tsx'
-import { BackupIcon, ExportIcon, ImportIcon } from '../common/Icon.tsx'
-import { CopyButton } from '../common/CopyButton.tsx'
-import { Modal } from '../common/Modal.tsx'
+import { Badge, Banner, Button, Card, StatusDot, Stepper } from '../common/primitives/ui.tsx'
+import { SkeletonActivityRows } from '../common/feedback/Skeleton.tsx'
+import { BackupIcon, ExportIcon, ImportIcon } from '../common/primitives/Icon.tsx'
+import { CopyButton } from '../common/primitives/CopyButton.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
 import { BackupScheduleCard } from './BackupScheduleCard.tsx'
 import css from '../config-manager.module.css'
 

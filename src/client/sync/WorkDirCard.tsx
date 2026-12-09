@@ -15,9 +15,9 @@
 import { useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { SyncApi, SyncStatusResponse } from './sync-api.ts'
-import { Badge, Button, Card } from '../common/ui.tsx'
-import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
-import { toast } from '../common/toast-store.ts'
+import { Badge, Button, Card } from '../common/primitives/ui.tsx'
+import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
+import { toast } from '../common/feedback/toast-store.ts'
 import { redact } from '../../security/redaction.ts'
 import {
   canAdoptWorkdir, canRecloneWorkdir, formatSyncUrlPreview, needsWorkdirRelink, workdirBacklog, workdirStateBadgeKind,

@@ -13,7 +13,7 @@
  * `style=`（`view-04`），那一处已经给了任务卡的进度条。
  */
 import type { TranslateNS } from '../client-types.ts'
-import { Button } from '../common/ui.tsx'
+import { Button } from '../common/primitives/ui.tsx'
 import css from '../config-manager.module.css'
 
 export interface SyncActivityBarProps {

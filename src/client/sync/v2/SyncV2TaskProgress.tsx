@@ -16,8 +16,8 @@
  */
 
 import type { TranslateNS } from '../../client-types.ts'
-import { Badge, Button, Card, Empty } from '../../common/ui.tsx'
-import { ExpandChevron } from '../../common/Icon.tsx'
+import { Badge, Button, Card, Empty } from '../../common/primitives/ui.tsx'
+import { ExpandChevron } from '../../common/primitives/Icon.tsx'
 import { redact } from '../../../security/redaction.ts'
 import css from '../../config-manager.module.css'
 import { SyncV2UnavailableNote } from './SyncV2UnavailableNote.tsx'
