@@ -1,5 +1,7 @@
 # 57 屏台账 · 终版 2（2026-12-09 夜 · 分片官，只读）
 
+> **硬规则（引用任何 sync 屏像素前先核这一条）**：夹具覆盖块必须是 `margin-left: -73px`（按 **content box**：380−453），**不是 −49**（那按 border box 380−429 算，差 24px `padding-left`）；`sync-push-preview` 的 `margin-top` 必须是 **143**（稿实测），不是 −33。核法：`grep 'data-cm-dialog' audit/harness/<屏>.html`；数值不符时读数一律标「夹具偏移不可用」，不进台账。
+
 - 结算 HEAD：`188beb9e`（`pp.item` 落地：`.pushPreviewCard` 根类 + `.reportList>li` 作用域）。两轮测于该 sha 及其前一提交窗口，`src/client` 均 **0 脏文件**。
 - 「改」：`style-diff --settle 1500` 的 `counts.changed`；像素：`compare_design`（整槽位 562×664）／`pixel-diff.mjs`（指定区域，已入仓 `130f9714`）。
 - sync 两轮逐屏一致（14 屏），env/market 两轮一致（R2↔R3，见上一版）；本版只把 sync 与 push-preview 的末笔改动并进来。
