@@ -34,10 +34,12 @@ function parseArgs(argv) {
   const out = {
     space: 'market-chat',
     screen: null,
+    designScreen: null,
     designState: null,
     first: 280,
     stable: 1600,
     threshold: 8,
+    inject: null,
     json: null,
   }
   for (let i = 0; i < argv.length; i += 1) {
@@ -45,10 +47,12 @@ function parseArgs(argv) {
     const next = () => argv[++i]
     if (a === '--space') out.space = next()
     else if (a === '--screen') out.screen = next()
+    else if (a === '--design-screen') out.designScreen = next()
     else if (a === '--design-state') out.designState = next()
     else if (a === '--first') out.first = Number(next())
     else if (a === '--stable') out.stable = Number(next())
     else if (a === '--threshold') out.threshold = Number(next())
+    else if (a === '--inject') out.inject = next()
     else if (a === '--json') out.json = next()
     else throw new Error(`unknown arg: ${a}`)
   }
@@ -57,7 +61,8 @@ function parseArgs(argv) {
 }
 const args = parseArgs(process.argv.slice(2))
 
-const designPath = join(REPO, '.tmp/design', args.space, `${args.screen}.html`)
+const designScreen = args.designScreen ?? args.screen
+const designPath = join(REPO, '.tmp/design', args.space, `${designScreen}.html`)
 const implPath = join(HARNESS_DIR, `${args.screen}.html`)
 for (const [label, p] of [['design', designPath], ['impl', implPath]]) {
   if (!existsSync(p)) throw new Error(`${label} page missing: ${p}`)
@@ -143,6 +148,11 @@ const readDialogState = () => ip.evaluate(() => {
 const frames = {}
 for (const [label, at] of [['first', args.first], ['stable', args.stable]]) {
   await sleep(at - (Date.now() - t0))
+  /* 诊断用注入：只作用于**稳定帧**（首帧保持「无注入」作为对照），绝不写回实现文件。 */
+  if (label === 'stable' && args.inject !== null) {
+    await ip.addStyleTag({ content: args.inject })
+    await ip.waitForTimeout(160)
+  }
   const elapsed = Date.now() - t0
   const state = await readDialogState()
   const shot = await ip.screenshot({ clip: { x: 0, y: 0, width: slotInfo.w, height: slotInfo.h } })

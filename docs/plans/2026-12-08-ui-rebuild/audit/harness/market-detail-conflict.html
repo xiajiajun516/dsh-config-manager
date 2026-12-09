@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>market-detail-conflict 还原夹具</title>
+<link rel="stylesheet" href="./styles/tokens.css">
+<style>
+  /* 与 market-detail.html 完全同一骨架（562×664 = 稿 main 槽位内容区），
+     唯一差别是 screen 名指向「带冲突变体」，让步骤条走 5 格那一支。 */
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+  #dsh-config-manager-root { display: flex; flex-direction: column; width: 100%; height: 100%; font: 400 14px/21px var(--dsw-font-family); letter-spacing: 0; }
+  #root { display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; }
+</style>
+<script>window.__SCREEN__ = 'market-detail-conflict'; window.process = { env: { NODE_ENV: 'production' } };</script>
+</head>
+<body>
+<div id="dsh-config-manager-root"><div id="root"></div></div>
+<script src="./harness.js"></script>
+</body>
+</html>

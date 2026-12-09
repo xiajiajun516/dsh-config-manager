@@ -21,8 +21,10 @@ const arg = (name, def) => { const i = argv.indexOf(`--${name}`); return i >= 0 
 const space = arg('space', 'market-chat')
 const screen = arg('screen', 'market-detail')
 const designState = arg('design-state', null)
+/* 变体屏的稿文件名常与夹具名不同（如市场复核带冲突变体 ↔ 稿仍叫 market-detail）。 */
+const designScreen = arg('design-screen', screen)
 
-const designPath = join(REPO, '.tmp/design', space, `${screen}.html`)
+const designPath = join(REPO, '.tmp/design', space, `${designScreen}.html`)
 const implPath = join(HARNESS_DIR, `${screen}.html`)
 for (const [l, p] of [['design', designPath], ['impl', implPath]]) if (!existsSync(p)) throw new Error(`${l} missing: ${p}`)
 
