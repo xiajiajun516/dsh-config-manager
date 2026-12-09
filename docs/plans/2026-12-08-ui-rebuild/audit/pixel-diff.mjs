@@ -45,6 +45,7 @@ function parseArgs(argv) {
     clickDelay: 40,
     threshold: 8,
     inject: null,
+    offsetTop: 0,
     json: null,
     implWidth: 562,
     implHeight: 664,
@@ -61,6 +62,8 @@ function parseArgs(argv) {
     else if (a === '--click-delay') out.clickDelay = Number(next())
     else if (a === '--threshold') out.threshold = Number(next())
     else if (a === '--inject') out.inject = next()
+    /* 区域测量：夹具侧裁剪起点下移 N px（稿用 clip 选择器定位、夹具用偏移对齐同一块区域） */
+    else if (a === '--offset-top') out.offsetTop = Number(next())
     else if (a === '--json') out.json = next()
     else if (a === '--verbose') out.verbose = true
     else if (a === '--help' || a === '-h') { console.log(readFileSync(import.meta.filename, 'utf8').split('*/')[0]); process.exit(0) }
@@ -154,7 +157,7 @@ if (args.inject !== null) {
   await ip.addStyleTag({ content: args.inject })
   await ip.waitForTimeout(160)
 }
-const implShot = await ip.screenshot({ clip: { x: 0, y: 0, width: box.w, height: box.h } })
+const implShot = await ip.screenshot({ clip: { x: 0, y: args.offsetTop, width: box.w, height: box.h } })
 
 const r = await diffPng(designShot, implShot)
 const result = {
