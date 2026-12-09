@@ -60,3 +60,74 @@
 - **PASS**：todo 四行结构与文案逐字取证 · 四行数据全部映射到现成 `RecoveryStatus` 字段（与 band 同源）· 最小实现三处改动点明确 · 推算给出算法与实测锚点（band 兑现比 0.30）· 面积按 body 582 修正为 27.66 pp
 - **FAIL**：无
 - **NOT VERIFIED**：① 补完后的真实像素（未实现）· ② 兑现比 0.30 是「CSS 未写」状态下的值，band CSS 落地后要用实测替换 · ③ 动作链接「只导航 vs 就地执行」是产品决定，未定
+
+## 13. `.p-todo` 落盘（tsx + 字典 + 纯函数）+ 实测：**结构对了，像素反而变差**
+
+### 13.1 实现（一处提交，未写 CSS）
+
+| 文件 | 改动 |
+| --- | --- |
+| `src/client/recovery/recovery-view.ts` | 新增 `healthTodoRows(status)` + 三个键联合（名称 / 说明 / 动作）。四行顺序按稿：事故 → 残留锁 → 安全模式 → 中断复制；动作**只出键**，`target` 统一为导航（健康段没有写权限编排，就地执行会把两个写入口并成一处）。「最近 12-08 09:02」用稿的 `MM-DD HH:mm`（**不用** `formatRecoveryTime` 那套 `YYYY/M/D HH:mm:ss`） |
+| `src/client/environment/maintenance/HealthCards.tsx` | `todo` state + 同一份 `status()`（第 5 路已在手，不增请求）+ 在 band 与 `.metricGrid` 之间渲染 `role="list"` 四行（名称 / 说明 / spacer / 动作按钮，按钮只 `onOpen('layout')`） |
+| `src/client/locales/sessions.ts` | `environment.health.todo.*` **14 键** zh/en 成对 |
+| 测试 | +4 例（四行顺序与「最近」取最新时间 / 四个动作键互不相同 / 读不到走 unreadable / 全绿与旧宿主空数组）→ **33 pass / 0 fail** |
+
+**渲染文本与稿逐字一致**（probe 实跑）：
+`事故 3 条 / 最近 12-08 09:02 / 去处理` · `残留配置锁 / 持有进程已不存在 / 回收` · `安全模式仍在生效 / 写操作被暂停 / 解除` · `中断复制残留 1 个 / 未完成的档案副本 / 清理`
+
+### 13.2 实测（`.ev-body`，入仓脚本）
+
+| 状态 | attention | 说明 |
+| --- | ---: | --- |
+| 补 todo 之前 | **12.80 %** | 基线（band + 位移都修好） |
+| **补 todo、无 CSS（当前落盘状态）** | **15.48 %** | **+2.68 pp（变差）** |
+| 补 todo + 按稿 CSS（近似注入） | **13.97 %** | 仍比 12.80 差 1.17 pp |
+| ＋ 再把卡行高压到稿的 149（注入） | **13.47 %** | 最好也就这样，仍差 0.67 pp |
+
+### 13.3 为什么会变差（几何实测，三个数）
+
+| 元素 | 稿 | 实现（无 todo CSS） | 差 |
+| --- | --- | --- | ---: |
+| `.p-todo` | 161 高 | **92** | **−69**（裸文本：4×19 + 间隙，没有 14/16 内距与 33 行高） |
+| `.p-metrics` 顶 | 263 | **195** | −68 |
+| 卡行高 | **149**（attention 态） | **169**（`grid-auto-rows:169px` 是 health 态的取值） | +20 |
+| 网格底 | 573 | **614** | **溢出 582 的比对框 32 px** |
+
+**链条**：todo 没有 CSS ⇒ 只占 92 px ⇒ 网格上移 ⇒ 网格自身又高 350（169 行 ×2）⇒ **底部溢出 32 px**。所以「对齐」在这屏根本发生不了，反而把 metrics 区顶到稿的 todo 区上，差异更分散。
+
+**⚠️ 一个必须点出的结构性矛盾**：`grid-auto-rows: 169px` 是**health 态**的稿值（卡 169），而 **attention 态的稿卡只有 149** —— 同一条规则在两种状态下不可能同时正确。这不是 CSS 能解的，要用「按态取值」（tsx 传 state 或用 `:has()`/父类）才成立。
+
+### 13.4 两个推算都被否掉（如实记）
+
+| 估法 | 原始推算 | 实测 |
+| --- | ---: | ---: |
+| 我的「面积上界 × 残差」 | 上界 5.23 pp，落点 **10.3 %** | **变差 1.17~2.68 pp** |
+| 工兵的「band 兑现比 0.94」 | 5~9 %（进门） | 同上 |
+
+**结论（明确）**：`.p-todo` **补不上 attention 的差**。原因是这屏的差不在 todo 区，而在 **metrics 区残差 15.48 % = 8.25 pp**（文本内容 + 字体度量），且**卡行高两态冲突**。**attention 在纯像素口径下没有可做的结构项了。**
+
+### 13.5 建议（两条路，要你选）
+
+1. **保留 todo 实现**（我倾向这条）：稿里就有这一块，渲染它是对的；像素从 12.80 涨到 15.48 是「**指标惩罚了正确结构**」——因为对齐后 metrics 区的**内容差**暴露了。这与今晚「条数≠像素」是同一类现象的另一面：**像素也会惩罚正确结构**。
+2. **回退 todo**：只留 band。像素回到 12.80，但 attention 缺稿上真实存在的一块，明早给人看时是「少一个区块」。
+
+**无论选哪条**：attention 都进不了 10 % —— 差在 metrics 的内容/字体，不在结构；这一屏该和 `env-health` 一样记「CSS 到头 + 内容差」，不再排人。
+
+### 13.6 交给工兵的四组 CSS（值全部取自稿的 computed）
+
+| 选择器 | 声明 |
+| --- | --- |
+| `.envPage .todo` | `display:block; padding:14px 16px; border:1px solid color-mix(in srgb, var(--cm-text-1) 12%, transparent); border-radius: var(--cm-r-surface); background: var(--cm-surface-1)` |
+| `.envPage .todoRow` | `display:flex; align-items:center; column-gap:8px; padding:4px 0; border-bottom:1px solid color-mix(in srgb, var(--cm-text-1) 12%, transparent); font-size:12.5px; line-height:18.75px` |
+| `.envPage .todoRow:last-child` | `border-bottom:0` |
+| `.envPage .todoName` | `flex:1 1 auto`（不换行靠父级 `min-width:0`，与稿一致） |
+| `.envPage .todoMeta` | `font-size:12px; line-height:18px; color: var(--cm-text-2)` |
+| `.envPage .todoAction` | `font-size:12.5px; line-height:18.75px; font-weight:600; color: var(--cm-accent-label)` |
+
+**写完也要复跑**：按 §13.2 的表，预期落在 13.5~14.0（仍高于 12.80）——**写之前先决定要不要保留**（§13.5）。
+
+### 13.7 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：`healthTodoRows` 纯函数 + 4 例单测（33 pass）· 四行文案与稿**逐字一致**（含 `MM-DD HH:mm` 时间格式）· 渲染单元位置（band 与网格之间）· 无新增请求轮次 · 四个观测点的实测（12.80 / 15.48 / 13.97 / 13.47）· 几何拆解定位到「todo 无 CSS 92 vs 161」+「卡行高两态冲突 169 vs 149」+「网格溢出 32 px」· 两个推算被实测否掉并如实记录
+- **FAIL**：补 todo 后 attention **变差**（12.80 → 15.48）；两套推算（10.3 % / 5~9 %）均未兑现
+- **NOT VERIFIED**：真 CSS 落盘后的最终值（我这轮只做近似注入）· 「保留 vs 回退」是产品决定，未定 · `:has()`/按态取行高是否可行（未试）

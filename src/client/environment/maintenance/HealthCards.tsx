@@ -16,7 +16,7 @@ import type { SessionLayoutResponse } from '../../../ui/session/session-layout-v
 import { rollbackSwitchInEffect } from '../../../ui/rollback/rollback-view.ts'
 import type { RollbackListResult } from '../../../ui/rollback/rollback-view.ts'
 import { Badge } from '../../common/primitives/ui.tsx'
-import { bandDetailParts, healthBandView, type HealthBandView } from '../../recovery/recovery-view.ts'
+import { bandDetailParts, healthBandView, healthTodoRows, type HealthBandView, type HealthTodoRow } from '../../recovery/recovery-view.ts'
 import type { ConfigManagerApi } from '../../api.ts'
 import type { LayoutRecoveryApi } from '../../recovery/recovery-api.ts'
 import type { TranslateNS } from '../../client-types.ts'
@@ -46,6 +46,8 @@ export function HealthCards({ api, recoveryApi, t, onOpen }: HealthCardsProps) {
   const [cards, setCards] = useState<HealthCardView[]>([])
   /* 状态带（稿 `.p-band`）不是第五张卡：它在网格**上方**独占一行，混进 cards 会被两列栅格排掉 */
   const [band, setBand] = useState<HealthBandView | null>(null)
+  /* 待办块（稿 `.p-todo`）：与 band 同一份 status，四行各自的名称/说明/动作都只出键 */
+  const [todo, setTodo] = useState<HealthTodoRow[]>([])
   useEffect(() => () => { mounted.current = false }, [])
 
   useEffect(() => {
@@ -182,10 +184,11 @@ export function HealthCards({ api, recoveryApi, t, onOpen }: HealthCardsProps) {
       setCards(next)
       /* 状态带：拿不到状态就**不画** —— 绝不把「读不到」写成「本机状态正常」（与 t89 同口径） */
       setBand(statusRes.status === 'fulfilled' ? healthBandView(statusRes.value) : null)
+      setTodo(statusRes.status === 'fulfilled' ? healthTodoRows(statusRes.value) : [])
     })
   }, [api, recoveryApi, t])
 
-  if (cards.length === 0 && band === null) return null
+  if (cards.length === 0 && band === null && todo.length === 0) return null
 
   const bandDetail = band === null
     ? ''
@@ -207,6 +210,21 @@ export function HealthCards({ api, recoveryApi, t, onOpen }: HealthCardsProps) {
               {t('environment.health.band.action')}
             </button>
           )}
+        </div>
+      )}
+      {todo.length > 0 && (
+        <div className={css.todo} role="list">
+          {todo.map((row) => (
+            <div key={row.key} className={css.todoRow} role="listitem">
+              <span className={css.todoName}>{t(row.key, row.params)}</span>
+              <span className={css.todoMeta}>{t(row.metaKey, row.metaParams)}</span>
+              <span className={css.statusSpacer} />
+              {/* 只导航：健康段没有写权限编排，就地执行会把两个写入口并成一处 */}
+              <button type="button" className={css.todoAction} onClick={() => { onOpen('layout') }}>
+                {t(row.actionKey)}
+              </button>
+            </div>
+          ))}
         </div>
       )}
       <div className={css.metricGrid}>

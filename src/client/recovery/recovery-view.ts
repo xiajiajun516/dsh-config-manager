@@ -457,3 +457,102 @@ export function bandDetailParts(v: HealthBandView): { key: HealthBandDetailKey; 
   else if (v.issues.incompleteCopies > 0) parts.push({ key: 'environment.health.band.incomplete', params: { count: String(v.issues.incompleteCopies) } })
   return parts
 }
+
+/* ------------------------------------------------------------ 健康段待办块（.p-todo） */
+
+export type HealthTodoRowKey =
+  | 'environment.health.todo.incidents'
+  | 'environment.health.todo.lock'
+  | 'environment.health.todo.safeMode'
+  | 'environment.health.todo.incomplete'
+  | 'environment.health.todo.incompleteUnreadable'
+
+export type HealthTodoMetaKey =
+  | 'environment.health.todo.meta.incidents'
+  | 'environment.health.todo.meta.lock'
+  | 'environment.health.todo.meta.safeMode'
+  | 'environment.health.todo.meta.incomplete'
+  | 'environment.health.todo.meta.incompleteUnreadable'
+
+export type HealthTodoActionKey =
+  | 'environment.health.todo.action.review'
+  | 'environment.health.todo.action.recoverLock'
+  | 'environment.health.todo.action.clearSafeMode'
+  | 'environment.health.todo.action.cleanup'
+
+/** 一行待办：名称 / 说明 / 动作，全部只出**键 + 参数**。 */
+export interface HealthTodoRow {
+  key: HealthTodoRowKey
+  params?: Record<string, string>
+  metaKey: HealthTodoMetaKey
+  metaParams?: Record<string, string>
+  actionKey: HealthTodoActionKey
+}
+
+/**
+ * 健康段「需要处理」的四行（稿 `.p-todo` 的四个 `.p-plan`），顺序与稿逐字一致：
+ * 事故 → 残留配置锁 → 安全模式 → 中断复制残留。
+ *
+ * 与 `healthBandView()` **同源**（同一份 `RecoveryStatus`）：band 说「有几类」，
+ * 这里把每一类展开成可行动的一行。动作**只做导航**（`target: 'layout'`）——
+ * 健康段没有写权限编排（写槽在 `RecoveryPanel`），就地执行会把两个写入口并成一处，
+ * 与「摘要卡只做导航」的既有口径冲突。
+ */
+/** 稿「最近 12-08 09:02」的短格式（`MM-DD HH:mm`）；不可解析 → em dash，绝不编时间。 */
+function formatTodoTime(value: string | null): string {
+  if (value === null || value === '') return '—'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return '—'
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+export function healthTodoRows(status: RecoveryStatus | null | undefined): HealthTodoRow[] {
+  const rows: HealthTodoRow[] = []
+  const incidents = status?.incidents ?? []
+  if (incidents.length > 0) {
+    /* 「最近 12-08 09:02」= 最新一条的时间；宿主时间不可解析时回落 em dash（绝不编时间） */
+    const latest = incidents.reduce<string | null>((acc, item) => {
+      if (item.createdAt === '') return acc
+      if (acc === null) return item.createdAt
+      return new Date(item.createdAt).getTime() > new Date(acc).getTime() ? item.createdAt : acc
+    }, null)
+    rows.push({
+      key: 'environment.health.todo.incidents',
+      params: { count: String(incidents.length) },
+      metaKey: 'environment.health.todo.meta.incidents',
+      metaParams: { time: formatTodoTime(latest) },
+      actionKey: 'environment.health.todo.action.review',
+    })
+  }
+  if (status?.lock?.attention === true) {
+    rows.push({
+      key: 'environment.health.todo.lock',
+      metaKey: 'environment.health.todo.meta.lock',
+      actionKey: 'environment.health.todo.action.recoverLock',
+    })
+  }
+  if (status?.safeMode?.blocked === true) {
+    rows.push({
+      key: 'environment.health.todo.safeMode',
+      metaKey: 'environment.health.todo.meta.safeMode',
+      actionKey: 'environment.health.todo.action.clearSafeMode',
+    })
+  }
+  const copies = status?.incompleteCopies ?? []
+  if (status?.incompleteCopiesUnreadable === true) {
+    rows.push({
+      key: 'environment.health.todo.incompleteUnreadable',
+      metaKey: 'environment.health.todo.meta.incompleteUnreadable',
+      actionKey: 'environment.health.todo.action.cleanup',
+    })
+  } else if (copies.length > 0) {
+    rows.push({
+      key: 'environment.health.todo.incomplete',
+      params: { count: String(copies.length) },
+      metaKey: 'environment.health.todo.meta.incomplete',
+      actionKey: 'environment.health.todo.action.cleanup',
+    })
+  }
+  return rows
+}

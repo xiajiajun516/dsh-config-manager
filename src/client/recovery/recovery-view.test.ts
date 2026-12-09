@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import {
   bandDetailParts,
   healthBandView,
+  healthTodoRows,
   isSnapshotTrusted, isVerdictAttention, isVerdictSuccess, recoveryBannerSpec, recoveryBlockReason,
   sortIncidentsByNewest, toRecoveryPreviewView, toRecoveryView, verdictToUiState,
 } from './recovery-view.ts';
@@ -370,4 +371,54 @@ test('状态带明细零件：残留读不到时走 unreadable 文案，不写�
 test('状态带明细零件：全绿时为空数组（渲染层据此不拼分隔符）', () => {
   const view = healthBandView({ incidents: [], running: [], lock: { state: 'FREE', attention: false }, safeMode: { blocked: false, clearable: false }, incompleteCopies: [] });
   assert.deepEqual(bandDetailParts(view), []);
+});
+
+const inc = (id: string, at: string) => ({ operationId: id, operationType: 'rollback', state: 'NEEDS_ATTENTION', decision: 'rollback-recommended' as const, snapshotId: null, reason: 'x', createdAt: at })
+const copy = (n: string) => ({ name: n, dir: '/p/' + n, sourceName: null, startedAt: null })
+
+test('待办块：四行顺序与稿一致（事故 → 残留锁 → 安全模式 → 中断复制），动作全是导航', () => {
+  const rows = healthTodoRows({
+    incidents: [inc('a', '2026-12-07T21:40:00'), inc('b', '2026-12-08T09:02:00')],
+    running: [],
+    lock: { state: 'STALE_LOCK_DETECTED', attention: true },
+    safeMode: { blocked: true, clearable: false },
+    incompleteCopies: [copy('c1')],
+  });
+  assert.deepEqual(rows.map((r) => r.key), [
+    'environment.health.todo.incidents',
+    'environment.health.todo.lock',
+    'environment.health.todo.safeMode',
+    'environment.health.todo.incomplete',
+  ]);
+  assert.deepEqual(rows[0]?.params, { count: '2' });
+  assert.equal(rows[0]?.metaKey, 'environment.health.todo.meta.incidents');
+  assert.equal(rows[0]?.metaParams?.time, '12-08 09:02', '「最近」取最新一条，格式按稿 MM-DD HH:mm');
+  assert.deepEqual(rows[3]?.params, { count: '1' });
+});
+
+test('待办块：三项动作键各不相同（去处理 / 回收 / 解除 / 清理）', () => {
+  const rows = healthTodoRows({
+    incidents: [inc('a', '2026-12-08T09:02:00')], running: [],
+    lock: { state: 'STALE_LOCK_DETECTED', attention: true },
+    safeMode: { blocked: true, clearable: false },
+    incompleteCopies: [copy('c1')],
+  });
+  assert.deepEqual(rows.map((r) => r.actionKey), [
+    'environment.health.todo.action.review',
+    'environment.health.todo.action.recoverLock',
+    'environment.health.todo.action.clearSafeMode',
+    'environment.health.todo.action.cleanup',
+  ]);
+});
+
+test('待办块：残留读不到时该行换成 unreadable 文案，不写条数', () => {
+  const rows = healthTodoRows({ incidents: [], running: [], lock: { state: 'FREE', attention: false }, safeMode: { blocked: false, clearable: false }, incompleteCopies: [], incompleteCopiesUnreadable: true });
+  assert.deepEqual(rows.map((r) => r.key), ['environment.health.todo.incompleteUnreadable']);
+  assert.equal(rows[0]?.params, undefined);
+});
+
+test('待办块：全绿时为空数组；旧宿主缺字段也不误报', () => {
+  assert.deepEqual(healthTodoRows({ incidents: [], running: [] }), []);
+  assert.deepEqual(healthTodoRows(null), []);
+  assert.deepEqual(healthTodoRows(undefined), []);
 });
