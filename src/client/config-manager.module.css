@@ -7937,6 +7937,15 @@ button.profileRowMain:hover {
   box-shadow: 0 1px 2px color-mix(in srgb, var(--cm-text-1) 8%, transparent);
 }
 
+/* 分段条的下边距（2026-12-09 夜间批，环境夹具实测）：`.segGroup` 与 `.modeTabs` 共用
+   `margin: 0 0 10px`，而环境页稿的块间距来自 `.ev-body` 的 `row-gap:12px` ——
+   **间距被写了两遍**，整页因此比稿低 10px，350px 高的指标网格也跟着低 10px。
+   环境夹具用 `.actionRow{height:28px}` 硬压验证过：bin 到完全相同的 7.94 / 12.80，
+   证明那 10px 只有这一条来源。只在环境页根下清掉，.modeTabs 与其它空间不动。 */
+.envPage .segGroup {
+  margin-bottom: 0;
+}
+
 /* 状态带（band，2026-12-09 夜间批；值由环境夹具实测，见 `night-env-band.md` §9.4）：
    稿 health 542×33 / attention 542×38 —— 高度由内容自然得到，**不写死**。
    描边取 tone 色 35%、底取 10%（ok）/ 8%（alert），字与圆点同色。
