@@ -301,24 +301,24 @@ Mockup 用 14 / 15 做正文、16 / 18 做标题。**产品是对的，Mockup �
 | 1 | home-page `home-ui.css` | `[data-slot="main"] .hm-drop` | `32px` | `24px` | L3 | 28/30/32/34 请并入 24 档，20 就近并入 24；保持块间距单档，不新增第二套密度 | 已落 |
 | 2 | home-page `home-ui.css` | `[data-slot="main"] .hm-options` | `20px` | `24px` | L3 | 28/30/32/34 请并入 24 档，20 就近并入 24；保持块间距单档，不新增第二套密度 | 已落 |
 | 3 | home-page `home-ui.css` | `[data-slot="main"] .hm-tchild` | `34px` | `24px` | L3 | 28/30/32/34 请并入 24 档，20 就近并入 24；保持块间距单档，不新增第二套密度 | 已落 |
-| 4 | home-page `home-ui.css` | `[data-slot="main"] .sy-card > .hm-kv` | `18px` | `16px` | L3 | 18px 两侧都说得通：并入 16px 会更紧、24px 会散开；真实代码选择「保留 18」（见 §5 待办） | 待办 |
+| 4 | home-page `home-ui.css` | `[data-slot="main"] .sy-card > .hm-kv` | `18px` | `16px` | L3 | 18px 两侧都说得通：并入 16px 会更紧、24px 会散开；真实代码选择「保留 18」，见 §7 的 T-1 / T-2 | 待办 |
 | 5 | library-page `library-ui.css` | `[data-slot="main"] .lb-dlg .sy-dialog-body` | `20px` | `24px` | L3 | 28/30/32/34 请并入 24 档，20 就近并入 24；保持块间距单档，不新增第二套密度 | 已落 |
 | 6 | library-page `library-ui.css` | `[data-slot="main"] .lb-dlg .sy-dialog-head` | `20px` | `24px` | L3 | 28/30/32/34 请并入 24 档，20 就近并入 24；保持块间距单档，不新增第二套密度 | 已落 |
 | 7 | library-page `library-ui.css` | `[data-slot="main"] .lb-ifdiff` | `20px` | `24px` | L3 | 28/30/32/34 请并入 24 档，20 就近并入 24；保持块间距单档，不新增第二套密度 | 已落 |
 | 8 | library-page `library-ui.css` | `[data-slot="main"] .lb-search input` | `30px` | `24px` | L3 | 28/30/32/34 请并入 24 档，20 就近并入 24；保持块间距单档，不新增第二套密度 | 已落 |
 | 9 | three-pages `tp-ui.css` | `[data-slot="main"] .tp-empty` | `34px` | `24px` | L3 | 28/30/32/34 请并入 24 档，20 就近并入 24；保持块间距单档，不新增第二套密度 | 已落 |
-| 10 | three-pages `tp-ui.css` | `[data-slot="main"] .tp-empty` | `18px` | `16px` | L3 | 18px 两侧都说得通：并入 16px 会更紧、24px 会散开；真实代码选择「保留 18」（见 §5 待办） | 待办 |
+| 10 | three-pages `tp-ui.css` | `[data-slot="main"] .tp-empty` | `18px` | `16px` | L3 | 18px 两侧都说得通：并入 16px 会更紧、24px 会散开；真实代码选择「保留 18」，见 §7 的 T-1 / T-2 | 待办 |
 | 11 | environment-page `dsh-shell.css` | `.dsh-app .dsh-chat` | `28px` | `24px` | L3 | 28/30/32/34 请并入 24 档，20 就近并入 24；保持块间距单档，不新增第二套密度 | 已落 |
 | 12 | environment-page `dsh-shell.css` | `.dsh-app .dsh-composer` | `20px` | `24px` | L3 | 28/30/32/34 请并入 24 档，20 就近并入 24；保持块间距单档，不新增第二套密度 | 已落 |
 | 13 | environment-page `dsh-shell.css` | `.dsh-app .dsh-head` | `20px` | `24px` | L3 | 28/30/32/34 请并入 24 档，20 就近并入 24；保持块间距单档，不新增第二套密度 | 已落 |
 | 14 | environment-page `dsh-shell.css` | `.dsh-app .dsh-modal` | `24px` | `16px` | L3 | 24px 超出最大档 16px；块级容器用 16px 与其它卡一致 | 已落 |
 | 15 | environment-page `dsh-shell.css` | `.dsh-app .dsh-sess` | `34px` | `24px` | L3 | 28/30/32/34 请并入 24 档，20 就近并入 24；保持块间距单档，不新增第二套密度 | 已落 |
-| 16 | environment-page `sync-ui.css` | `[data-slot="main"] .sy-acts` | `18px` | `16px` | L3 | 18px 两侧都说得通：并入 16px 会更紧、24px 会散开；真实代码选择「保留 18」（见 §5 待办） | 待办 |
-| 17 | environment-page `sync-ui.css` | `[data-slot="main"] .sy-card-head` | `18px` | `16px` | L3 | 18px 两侧都说得通：并入 16px 会更紧、24px 会散开；真实代码选择「保留 18」（见 §5 待办） | 待办 |
-| 18 | environment-page `sync-ui.css` | `[data-slot="main"] .sy-file-row` | `18px` | `16px` | L3 | 18px 两侧都说得通：并入 16px 会更紧、24px 会散开；真实代码选择「保留 18」（见 §5 待办） | 待办 |
-| 19 | environment-page `sync-ui.css` | `[data-slot="main"] .sy-more` | `18px` | `16px` | L3 | 18px 两侧都说得通：并入 16px 会更紧、24px 会散开；真实代码选择「保留 18」（见 §5 待办） | 待办 |
+| 16 | environment-page `sync-ui.css` | `[data-slot="main"] .sy-acts` | `18px` | `16px` | L3 | 18px 两侧都说得通：并入 16px 会更紧、24px 会散开；真实代码选择「保留 18」，见 §7 的 T-1 / T-2 | 待办 |
+| 17 | environment-page `sync-ui.css` | `[data-slot="main"] .sy-card-head` | `18px` | `16px` | L3 | 18px 两侧都说得通：并入 16px 会更紧、24px 会散开；真实代码选择「保留 18」，见 §7 的 T-1 / T-2 | 待办 |
+| 18 | environment-page `sync-ui.css` | `[data-slot="main"] .sy-file-row` | `18px` | `16px` | L3 | 18px 两侧都说得通：并入 16px 会更紧、24px 会散开；真实代码选择「保留 18」，见 §7 的 T-1 / T-2 | 待办 |
+| 19 | environment-page `sync-ui.css` | `[data-slot="main"] .sy-more` | `18px` | `16px` | L3 | 18px 两侧都说得通：并入 16px 会更紧、24px 会散开；真实代码选择「保留 18」，见 §7 的 T-1 / T-2 | 待办 |
 | 20 | environment-page `sync-ui.css` | `[data-slot="main"] .sy-pd-dir` | `32px` | `24px` | L3 | 28/30/32/34 请并入 24 档，20 就近并入 24；保持块间距单档，不新增第二套密度 | 已落 |
-| 21 | environment-page `sync-ui.css` | `[data-slot="main"] .sy-track` | `18px` | `16px` | L3 | 18px 两侧都说得通：并入 16px 会更紧、24px 会散开；真实代码选择「保留 18」（见 §5 待办） | 待办 |
+| 21 | environment-page `sync-ui.css` | `[data-slot="main"] .sy-track` | `18px` | `16px` | L3 | 18px 两侧都说得通：并入 16px 会更紧、24px 会散开；真实代码选择「保留 18」，见 §7 的 T-1 / T-2 | 待办 |
 
 ---
 
