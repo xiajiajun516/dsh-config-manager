@@ -13,7 +13,7 @@ import path from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
 
 import { BackupScheduler } from './backup-scheduler.ts';
-import { resetAttachmentsScanCache } from '../adapters/attachments.ts';
+import { resetAttachmentsScanCache } from '../adapters/attachments/attachments.ts';
 import { BACKUP_SCHEDULE_SCHEMA_VERSION, backupIntervalToMs, defaultBackupSchedule, nextBackupDelayMs, parseWeeklySchedule, readBackupSchedule, writeBackupSchedule } from './backup-schedule-config.ts';
 import type { BackupScheduleConfig } from './backup-schedule-config.ts';
 import { shouldTriggerStartupRun } from './autosync-scheduler.ts';

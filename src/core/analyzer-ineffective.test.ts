@@ -15,7 +15,7 @@ import test from 'node:test';
 
 import { toIneffectiveItems } from './analyzer-ineffective.ts';
 import type { ApplyResult, ExecutedItem, PlanItem } from './types.ts';
-import { PluginsAdapter } from '../adapters/plugins.ts';
+import { PluginsAdapter } from '../adapters/plugin/plugins.ts';
 import { makeContext, makeImportContext } from '../adapters/test-helpers.ts';
 import type { PluginsSection } from '../schema/types.ts';
 

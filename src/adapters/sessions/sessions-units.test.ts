@@ -23,7 +23,7 @@ import { SessionsAdapter } from './sessions.ts';
 import {
   normalizeSessionRelPath, sessionUnitIdOf, sessionUnitIdsOf,
 } from './session-units.ts';
-import { makeContext } from './test-helpers.ts';
+import { makeContext } from '../test-helpers.ts';
 
 const HOME = 'C:\\Users\\alice';
 

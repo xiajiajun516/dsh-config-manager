@@ -14,7 +14,7 @@
  * 现在 `export()` 与 `preview()` 都经 `collect()`，但清单来自同一个 `listRelPaths()` 白名单
  * —— 既快，又保证「预览说的」与「导出做的」逐项一致（这正是基类 preview() 的存在意义）。
  */
-import { FileCollectionAdapter } from './file-collection.ts';
+import { FileCollectionAdapter } from './files/file-collection.ts';
 import type { HostContext } from '../core/types.ts';
 import type { RecursiveListing } from '../utils/recursive-walk.ts';
 import { sectionMeta } from '../schema/section-registry.ts';

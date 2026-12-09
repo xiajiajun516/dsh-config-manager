@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { PluginDataAdapter } from './plugin-data.ts';
-import { makeContext } from './test-helpers.ts';
+import { makeContext } from '../test-helpers.ts';
 
 const HOME = 'C:\\Users\\alice';
 const bytes = (s: string): Uint8Array => Buffer.from(s, 'utf8');

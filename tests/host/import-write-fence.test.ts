@@ -26,7 +26,7 @@ import path from 'node:path';
 import { DshFileSystemFacade } from '../../src/index.ts';
 import { SYMLINK_REJECTED_CODE } from '../../src/utils/atomic-write.ts';
 import { SkillsAdapter } from '../../src/adapters/skills.ts';
-import { writeImportFile } from '../../src/adapters/file-collection.ts';
+import { writeImportFile } from '../../src/adapters/files/file-collection.ts';
 import { makeContext, makeImportContext } from '../../src/adapters/test-helpers.ts';
 import { sha256Hex } from '../../src/utils/hashing.ts';
 import type { FilesSection } from '../../src/schema/types.ts';

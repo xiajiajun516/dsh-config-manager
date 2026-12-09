@@ -36,26 +36,26 @@ import { readdir, readlink } from 'node:fs/promises';
 import path from 'node:path';
 import {
   extrasRiskReason, isReservedInternalRel, isSensitiveHomeRel, normalizePath, normalizePathCollapsed, pathRuleViolations,
-} from '../utils/paths.ts';
-import { DEFAULT_ZIP_SAFETY_LIMITS } from '../utils/zip.ts';
-import { linkWarnings } from './link-report.ts';
-import type { RecursiveListing, SkippedDepDir, SkippedLink } from '../utils/recursive-walk.ts';
+} from '../../utils/paths.ts';
+import { DEFAULT_ZIP_SAFETY_LIMITS } from '../../utils/zip.ts';
+import { linkWarnings } from '../link-report.ts';
+import type { RecursiveListing, SkippedDepDir, SkippedLink } from '../../utils/recursive-walk.ts';
 import type {
   ApplyResult, HostContext, ImportContext, PlanItem, SectionPreview, ExportOptions, ExportSection, ExportUnit,
-} from '../core/types.ts';
-import type { FileEntry, FilesSection, ManifestExtrasSkipped } from '../schema/types.ts';
-import { sha256Hex } from '../utils/hashing.ts';
-import { mapLimit } from '../utils/map-limit.ts';
-import { msgOf } from '../core/messages.ts';
-import { engineMsg } from '../core/messages-core.ts';
-import { isBootCriticalRel, isRawRestartRel } from '../core/boot-paths.ts';
-import { isSensitiveFileName } from '../core/backup-plan.ts';
-import { noteCreatedDirs } from '../core/rollback.ts';
-import { sectionMeta } from '../schema/section-registry.ts';
-import { claimedDshHomeTopLevels } from '../core/plugin-data-registry.ts';
-import { isExtrasEligibleTopLevel } from '../schema/coverage-map.ts';
-import { FileCollectionAdapter, writeImportFile } from './file-collection.ts';
-import { defaultUnitId, unitAllowed, unitsFromEntries } from './units.ts';
+} from '../../core/types.ts';
+import type { FileEntry, FilesSection, ManifestExtrasSkipped } from '../../schema/types.ts';
+import { sha256Hex } from '../../utils/hashing.ts';
+import { mapLimit } from '../../utils/map-limit.ts';
+import { msgOf } from '../../core/messages.ts';
+import { engineMsg } from '../../core/messages-core.ts';
+import { isBootCriticalRel, isRawRestartRel } from '../../core/boot-paths.ts';
+import { isSensitiveFileName } from '../../core/backup-plan.ts';
+import { noteCreatedDirs } from '../../core/rollback.ts';
+import { sectionMeta } from '../../schema/section-registry.ts';
+import { claimedDshHomeTopLevels } from '../../core/plugin-data-registry.ts';
+import { isExtrasEligibleTopLevel } from '../../schema/coverage-map.ts';
+import { FileCollectionAdapter, writeImportFile } from '../files/file-collection.ts';
+import { defaultUnitId, unitAllowed, unitsFromEntries } from '../units.ts';
 
 /** 路径的顶层段（POSIX 分隔；空 = 根本身） */
 function topSegment(rel: string): string {

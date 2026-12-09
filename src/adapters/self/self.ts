@@ -48,14 +48,14 @@
  * 安全不变量：配置文件本身不含凭据值（同步凭据走 DSH credentials 槽位引用），
  * 且文件类分区不进 SecretScanner（与 pluginFiles/skills 同语义）。
  */
-import type { ApplyResult, HostContext, ImportContext, PlanItem } from '../core/types.ts';
-import type { FilesSection } from '../schema/types.ts';
-import type { AutosyncConfig } from '../sync/autosync-config.ts';
-import type { BackupScheduleConfig } from '../sync/backup-schedule-config.ts';
-import type { RecursiveListing } from '../utils/recursive-walk.ts';
-import { sectionMeta } from '../schema/section-registry.ts';
-import { isSec01SelfRel, SEC01_SELF_BLOCKED_RELS } from '../core/sec01.ts';
-import { FileCollectionAdapter } from './file-collection.ts';
+import type { ApplyResult, HostContext, ImportContext, PlanItem } from '../../core/types.ts';
+import type { FilesSection } from '../../schema/types.ts';
+import type { AutosyncConfig } from '../../sync/autosync-config.ts';
+import type { BackupScheduleConfig } from '../../sync/backup-schedule-config.ts';
+import type { RecursiveListing } from '../../utils/recursive-walk.ts';
+import { sectionMeta } from '../../schema/section-registry.ts';
+import { isSec01SelfRel, SEC01_SELF_BLOCKED_RELS } from '../../core/sec01.ts';
+import { FileCollectionAdapter } from '../files/file-collection.ts';
 
 /**
  * self 分区白名单文件（相对 baseDir，即 $DSH_HOME/dsh-config-manager/）。

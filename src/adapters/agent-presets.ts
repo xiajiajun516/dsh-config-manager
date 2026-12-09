@@ -3,7 +3,7 @@
  * 数据源 = ~/.dsh/.agent-presets/（用户可写目录，每预设一个目录：agent.cordis.yml + preset.yml）。
  * system 预设（安装目录）只记引用不复制（本 adapter 只读用户目录）。
  */
-import { FileCollectionAdapter } from './file-collection.ts';
+import { FileCollectionAdapter } from './files/file-collection.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 
 export class AgentPresetsAdapter extends FileCollectionAdapter {

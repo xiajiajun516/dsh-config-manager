@@ -12,25 +12,25 @@
  * servers 恒为空数组。现在两层都读，每行记住自己来自哪个文件，写回时落回原层。
  */
 import { isDeepStrictEqual } from 'node:util';
-import { msgOf, zhMsg } from '../core/messages.ts';
-import type { MsgFunc } from '../core/messages.ts';
-import type { McpServerEntry } from '../schema/types.ts';
-import { sectionMeta } from '../schema/section-registry.ts';
-import { validateJsonSection } from './json-section.ts';
-import { writeImportFile } from './file-collection.ts';
+import { msgOf, zhMsg } from '../../core/messages.ts';
+import type { MsgFunc } from '../../core/messages.ts';
+import type { McpServerEntry } from '../../schema/types.ts';
+import { sectionMeta } from '../../schema/section-registry.ts';
+import { validateJsonSection } from '../json-section.ts';
+import { writeImportFile } from '../files/file-collection.ts';
 import type {
   ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
   ImportContext, PlanItem, ValidationResult,
-} from '../core/types.ts';
-import { locatePatchLineLayer, readEffectivePatchLines, resolveWriteLayer } from '../core/patch-layers.ts';
-import { findPatchKeyHazards } from '../utils/patch-yaml.ts';
-import { patchKeyHazardMessage } from './patch-key-guard.ts';
+} from '../../core/types.ts';
+import { locatePatchLineLayer, readEffectivePatchLines, resolveWriteLayer } from '../../core/patch-layers.ts';
+import { findPatchKeyHazards } from '../../utils/patch-yaml.ts';
+import { patchKeyHazardMessage } from '../patch-key-guard.ts';
 import {
   MCP_CONNECTOR_STORE_REL, buildConnectorRecord, comparableConnector, exportConnectorBlock,
   findConnectorRecord, mergeConnectorIntoStoreText, pickConnectorKey, readConnectorStore,
   refillFieldsOf,
-} from '../core/mcp-connector-store.ts';
-import type { ConnectorExportEntry, McpConnectorExport } from '../core/mcp-connector-store.ts';
+} from '../../core/mcp-connector-store.ts';
+import type { ConnectorExportEntry, McpConnectorExport } from '../../core/mcp-connector-store.ts';
 
 /** 导出记录：McpServerEntry 之外附加来源 patch 行 id 与所在层（导入写回定位用） */
 export interface McpExportEntry extends McpServerEntry {

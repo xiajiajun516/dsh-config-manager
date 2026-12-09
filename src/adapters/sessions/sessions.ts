@@ -7,26 +7,26 @@
  * issue #39 Feature 1：支持按数量筛选（`ExportOptions.sessions.limit`），挑选规则与排序在
  * core/session-select.ts（单位 = 会话目录、文件名判据不写死、按日志最新 mtime 倒序）。
  */
-import { FileCollectionAdapter } from './file-collection.ts';
-import { listFilesDetailed } from './link-report.ts';
-import { msgOf } from '../core/messages.ts';
+import { FileCollectionAdapter } from '../files/file-collection.ts';
+import { listFilesDetailed } from '../link-report.ts';
+import { msgOf } from '../../core/messages.ts';
 // t6：注册 adapters 域追加目录（本模块只消费注入的 msg，故只引它的注册副作用）。
-import './messages.ts';
-import { groupSessionUnits, isSessionLogFileName, normalizeSessionLimit, pickLatestSessionUnits, sessionIdKey } from '../core/session-select.ts';
-import { projectKeyOf } from '../core/session-meta.ts';
-import { applyPathMapping } from '../core/path-mapping.ts';
-import { toNativePath } from '../utils/paths.ts';
-import { sha256Hex } from '../utils/hashing.ts';
+import '../messages.ts';
+import { groupSessionUnits, isSessionLogFileName, normalizeSessionLimit, pickLatestSessionUnits, sessionIdKey } from '../../core/session-select.ts';
+import { projectKeyOf } from '../../core/session-meta.ts';
+import { applyPathMapping } from '../../core/path-mapping.ts';
+import { toNativePath } from '../../utils/paths.ts';
+import { sha256Hex } from '../../utils/hashing.ts';
 import { stat } from 'node:fs/promises';
-import { readLogHeaderFromBytes, readLogHeaderFromFile, readSessionLogShapeFromBytes, type SessionLogHeader } from '../utils/session/session-log.ts';
-import { isNoGainReason, repackSessionLogZstd, type RepackReason } from '../utils/zstd-repack.ts';
-import { aggregateSessionRows, compareEventStreamsStreamingAsync, type EventStreamDiff } from '../core/session-compare.ts';
+import { readLogHeaderFromBytes, readLogHeaderFromFile, readSessionLogShapeFromBytes, type SessionLogHeader } from '../../utils/session/session-log.ts';
+import { isNoGainReason, repackSessionLogZstd, type RepackReason } from '../../utils/zstd-repack.ts';
+import { aggregateSessionRows, compareEventStreamsStreamingAsync, type EventStreamDiff } from '../../core/session-compare.ts';
 import {
   CanonicalLineSplitter, iterateCanonicalLines, iterateCanonicalLinesFromFile, iterateLogText, iterateLogTextFromFile,
   scanLog, scanLogFromFile, SessionLogDecodeError,
-} from '../core/session-stream.ts';
-import { ZSTD_MAGIC, decodeZstdFrame, scanZstdFrames, zstdAvailable } from '../utils/zstd-frame.ts';
-import { AttachmentIdScanner } from '../utils/attachment-refs.ts';
+} from '../../core/session-stream.ts';
+import { ZSTD_MAGIC, decodeZstdFrame, scanZstdFrames, zstdAvailable } from '../../utils/zstd-frame.ts';
+import { AttachmentIdScanner } from '../../utils/attachment-refs.ts';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -37,9 +37,9 @@ async function* asAsyncLines(lines: Iterable<string>): AsyncGenerator<string> {
 import type {
   ApplyResult, ExportOptions, ExportSection, HostContext, ImportContext, PlanItem,
   SessionCompareRow, SessionCompareSummary,
-} from '../core/types.ts';
-import type { FileEntry, FilesSection } from '../schema/types.ts';
-import { toPosixRel } from './units.ts';
+} from '../../core/types.ts';
+import type { FileEntry, FilesSection } from '../../schema/types.ts';
+import { toPosixRel } from '../units.ts';
 import { sessionUnitIdOf } from './session-units.ts';
 
 /** 逐批并发 stat 的批大小：会话树可能有上千个日志文件，一次性开满 Promise 会打爆 libuv 线程池 */

@@ -11,7 +11,7 @@ import {
   loadAttachmentRefCache,
   saveAttachmentRefCache,
 } from './attachment-index-cache.ts';
-import { makeContext } from './test-helpers.ts';
+import { makeContext } from '../test-helpers.ts';
 
 const HEX_A = 'a'.repeat(64);
 

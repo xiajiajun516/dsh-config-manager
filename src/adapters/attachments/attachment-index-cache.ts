@@ -13,8 +13,8 @@
  *    但也不许因此少带附件 —— 失败时调用方照常整份扫描。
  * 3. 文件内容是不可信输入：版本号、形状逐项校验，超量整份丢弃，不做部分采信。
  */
-import type { HostContext } from '../core/types.ts';
-import type { AttachmentRefMeta } from '../utils/attachment-refs.ts';
+import type { HostContext } from '../../core/types.ts';
+import type { AttachmentRefMeta } from '../../utils/attachment-refs.ts';
 
 /** 缓存文件位置（DSH home 相对）。放在插件自己的数据目录下，不占宿主的 cache/。 */
 export const ATTACHMENT_CACHE_REL = 'dsh-config-manager/cache/attachment-refs.v1.json';

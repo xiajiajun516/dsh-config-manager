@@ -18,11 +18,11 @@ import path from 'node:path';
 
 import { Exporter } from '../core/exporter.ts';
 import { createAdapters } from './index.ts';
-import { PluginsAdapter, PNPM_PROFILE_DIR, PNPM_WORKSPACE_REL } from './plugins.ts';
-import { SessionsAdapter } from './sessions.ts';
+import { PluginsAdapter, PNPM_PROFILE_DIR, PNPM_WORKSPACE_REL } from './plugin/plugins.ts';
+import { SessionsAdapter } from './sessions/sessions.ts';
 import { SkillsAdapter } from './skills.ts';
-import { PluginFilesAdapter } from './plugin-files.ts';
-import { WorkspacesAdapter } from './workspaces.ts';
+import { PluginFilesAdapter } from './plugin/plugin-files.ts';
+import { WorkspacesAdapter } from './workspaces/workspaces.ts';
 import { defaultUnitId, toPosixRel } from './units.ts';
 import { makeContext, makeImportContext } from './test-helpers.ts';
 import type { ExportSection, HostContext, ExportUnit } from '../core/types.ts';

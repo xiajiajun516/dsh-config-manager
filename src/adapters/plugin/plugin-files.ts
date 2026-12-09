@@ -8,23 +8,23 @@
  * relativePath 一律是「相对 ~/.dsh 根」的完整路径（与白名单文件一致），
  * 导入时按同一相对路径写回原位置。默认关闭（defaultIncluded=false，用户显式勾选才导出）。
  */
-import { sha256Hex } from '../utils/hashing.ts';
-import { msgOf, zhMsg } from '../core/messages.ts';
-import { engineMsg } from './messages.ts';
-import { linkWarnings, listFilesDetailed } from './link-report.ts';
-import type { RecursiveListing } from '../utils/recursive-walk.ts';
-import { isPathSafe, isReservedInternalRel } from '../utils/paths.ts';
-import type { MsgFunc } from '../core/messages.ts';
-import type { FilesSection } from '../schema/types.ts';
+import { sha256Hex } from '../../utils/hashing.ts';
+import { msgOf, zhMsg } from '../../core/messages.ts';
+import { engineMsg } from '../messages.ts';
+import { linkWarnings, listFilesDetailed } from '../link-report.ts';
+import type { RecursiveListing } from '../../utils/recursive-walk.ts';
+import { isPathSafe, isReservedInternalRel } from '../../utils/paths.ts';
+import type { MsgFunc } from '../../core/messages.ts';
+import type { FilesSection } from '../../schema/types.ts';
 import type {
   ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
   ImportContext, PlanItem, ValidationResult,
-} from '../core/types.ts';
-import { unitAllowed, unitsFromFiles } from './units.ts';
-import { sectionMeta } from '../schema/section-registry.ts';
-import { validateJsonSection } from './json-section.ts';
-import { writeImportFile } from './file-collection.ts';
-import { isSensitivePluginFile } from '../core/backup-plan.ts';
+} from '../../core/types.ts';
+import { unitAllowed, unitsFromFiles } from '../units.ts';
+import { sectionMeta } from '../../schema/section-registry.ts';
+import { validateJsonSection } from '../json-section.ts';
+import { writeImportFile } from '../files/file-collection.ts';
+import { isSensitivePluginFile } from '../../core/backup-plan.ts';
 
 export const DEFAULT_PLUGIN_FILE_WHITELIST: readonly string[] = ['pet.json'];
 

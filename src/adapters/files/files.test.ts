@@ -5,14 +5,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as yaml from 'js-yaml';
-import { SkillsAdapter } from './skills.ts';
-import { AgentPresetsAdapter } from './agent-presets.ts';
-import { AgentInstructionsAdapter } from './agent-instructions.ts';
-import { PluginFilesAdapter } from './plugin-files.ts';
-import { SessionsAdapter } from './sessions.ts';
-import { SelfAdapter } from './self.ts';
-import { makeContext, makeImportContext, sha256Hex } from './test-helpers.ts';
-import type { PlanItem } from '../core/types.ts';
+import { SkillsAdapter } from '../skills.ts';
+import { AgentPresetsAdapter } from '../agent-presets.ts';
+import { AgentInstructionsAdapter } from '../agent-instructions.ts';
+import { PluginFilesAdapter } from '../plugin/plugin-files.ts';
+import { SessionsAdapter } from '../sessions/sessions.ts';
+import { SelfAdapter } from '../self/self.ts';
+import { makeContext, makeImportContext, sha256Hex } from '../test-helpers.ts';
+import type { PlanItem } from '../../core/types.ts';
 
 test('skills: 导出收集文件 + 导入往返（hash 幂等）', async () => {
   const src = makeContext('win32', 'C:\\Users\\alice');

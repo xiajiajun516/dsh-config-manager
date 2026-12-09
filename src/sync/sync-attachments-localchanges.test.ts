@@ -27,7 +27,7 @@ import { SectionExporter } from './section-export.ts';
 import type { SyncSnapshot, SyncSnapshotMeta, SyncTransport } from './transport.ts';
 import { computeSnapshotMeta } from './transport.ts';
 import { createAdapters } from '../adapters/index.ts';
-import { resetAttachmentsScanCache } from '../adapters/attachments.ts';
+import { resetAttachmentsScanCache } from '../adapters/attachments/attachments.ts';
 import { makeContext, MemSnapshotStore } from '../adapters/test-helpers.ts';
 import { defaultSecretScanner } from '../core/exporter.ts';
 import { Importer } from '../core/importer.ts';

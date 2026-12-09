@@ -25,7 +25,7 @@
  *    带 `sessions:` 前缀、< 2 段**丢弃**、还要求载荷 `version === 1`，用于墓碑对账；
  *  - 本模块：恒返回字符串、**不带**分区前缀、浅路径保留，用于聚合与附件白名单。
  */
-import { toPosixRel } from './units.ts';
+import { toPosixRel } from '../units.ts';
 
 /** 会话单元最少路径段数：`<projectKey>/<sessionDir>`（段数不足 = 浅路径，原样成单元）。 */
 const SESSION_UNIT_SEGMENTS = 2;

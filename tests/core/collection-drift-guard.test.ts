@@ -27,8 +27,8 @@ import {
   isSensitiveFileName,
   isSensitivePluginFile,
 } from '../../src/core/backup-plan.ts';
-import { SELF_CONFIG_FILES, SELF_IMPORT_BLOCKED_RELS } from '../../src/adapters/self.ts';
-import { DEFAULT_PLUGIN_FILE_WHITELIST, PluginFilesAdapter } from '../../src/adapters/plugin-files.ts';
+import { SELF_CONFIG_FILES, SELF_IMPORT_BLOCKED_RELS } from '../../src/adapters/self/self.ts';
+import { DEFAULT_PLUGIN_FILE_WHITELIST, PluginFilesAdapter } from '../../src/adapters/plugin/plugin-files.ts';
 import { makeContext } from '../../src/adapters/test-helpers.ts';
 import { DshFileSystemFacade } from '../../src/index.ts';
 import { isSensitiveHomeRel } from '../../src/utils/paths.ts';

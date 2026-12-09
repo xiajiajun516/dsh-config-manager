@@ -19,14 +19,14 @@
  * 失败方向：会话日志读不出来 / zstd 解不开 ⇒ **退回整库 + 明确告警**（keep=null）。
  * 宁可多带 233 MB，也不静默交出一个「备份成功但图片全丢」的包。
  */
-import { FileCollectionAdapter, formatBytes } from './file-collection.ts';
-import { listFilesDetailed } from './link-report.ts';
-import { msgOf } from '../core/messages.ts';
-import { iterateLogTextFromFile } from '../core/session-stream.ts';
-import './messages.ts';
-import { isSessionLogFileName, normalizeSessionLimit, sessionIdKey } from '../core/session-select.ts';
-import { attachmentIdOfRelPath, extractAttachmentRefs, type AttachmentRefMeta } from '../utils/attachment-refs.ts';
-import { decodeZstdFrame, scanZstdFrames, zstdAvailable } from '../utils/zstd-frame.ts';
+import { FileCollectionAdapter, formatBytes } from '../files/file-collection.ts';
+import { listFilesDetailed } from '../link-report.ts';
+import { msgOf } from '../../core/messages.ts';
+import { iterateLogTextFromFile } from '../../core/session-stream.ts';
+import '../messages.ts';
+import { isSessionLogFileName, normalizeSessionLimit, sessionIdKey } from '../../core/session-select.ts';
+import { attachmentIdOfRelPath, extractAttachmentRefs, type AttachmentRefMeta } from '../../utils/attachment-refs.ts';
+import { decodeZstdFrame, scanZstdFrames, zstdAvailable } from '../../utils/zstd-frame.ts';
 import {
   loadAttachmentRefCache,
   saveAttachmentRefCache,
@@ -40,9 +40,9 @@ import type {
   ImportContext,
   PlanItem,
   SectionPreview,
-} from '../core/types.ts';
-import type { FilesSection } from '../schema/types.ts';
-import { toPosixRel } from './units.ts';
+} from '../../core/types.ts';
+import type { FilesSection } from '../../schema/types.ts';
+import { toPosixRel } from '../units.ts';
 
 /** 逐批并发读日志的批大小：会话库可能有上千个日志，一次性开满会打爆 libuv 线程池。 */
 const READ_BATCH = 8;

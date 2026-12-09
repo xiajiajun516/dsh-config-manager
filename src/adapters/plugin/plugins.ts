@@ -12,39 +12,39 @@
  */
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { sha256Hex } from '../utils/hashing.ts';
-import { isBundlesOnlyEntry, mergeBundleDeclaration, pluginInstallTarget, resolveProcessProfileName } from '../core/plugin-cli.ts';
-import { classifyPluginSpec, LOCAL_PLUGIN_DIR, resolveLocalPluginPath } from '../core/local-plugin-pack.ts';
-import type { PackLocalPluginsResult } from '../core/local-plugin-pack.ts';
-import { msgOf, zhMsg } from '../core/messages.ts';
-import type { MsgFunc } from '../core/messages.ts';
-import { engineMsg } from './messages.ts';
-import { getEngineLocale } from '../core/engine-locale.ts';
-import { stringifyJsonSafe } from '../utils/json.ts';
-import { isPathSafe, normalizePath } from '../utils/paths.ts';
-import { isENOENT } from '../utils/guards.ts';
-import { findPatchKeyHazards } from '../utils/patch-yaml.ts';
-import { patchKeyHazardMessage } from './patch-key-guard.ts';
-import { PLUGIN_PATCH_REF_PREFIX, PLUGIN_PROFILE_MANIFEST_REF } from '../core/backup.ts';
-import { writeImportFile } from './file-collection.ts';
-import { readEffectivePatchLines, resolveWriteLayer, USER_PATCH_FILE } from '../core/patch-layers.ts';
-import { providedByOtherLayers, readPatchChainIndex } from '../core/patch-chain.ts';
-import { applyPatchSecretGuard } from '../core/patch-secret-guard.ts';
-import { stripMcpEntries } from './mcp.ts';
+import { sha256Hex } from '../../utils/hashing.ts';
+import { isBundlesOnlyEntry, mergeBundleDeclaration, pluginInstallTarget, resolveProcessProfileName } from '../../core/plugin-cli.ts';
+import { classifyPluginSpec, LOCAL_PLUGIN_DIR, resolveLocalPluginPath } from '../../core/local-plugin-pack.ts';
+import type { PackLocalPluginsResult } from '../../core/local-plugin-pack.ts';
+import { msgOf, zhMsg } from '../../core/messages.ts';
+import type { MsgFunc } from '../../core/messages.ts';
+import { engineMsg } from '../messages.ts';
+import { getEngineLocale } from '../../core/engine-locale.ts';
+import { stringifyJsonSafe } from '../../utils/json.ts';
+import { isPathSafe, normalizePath } from '../../utils/paths.ts';
+import { isENOENT } from '../../utils/guards.ts';
+import { findPatchKeyHazards } from '../../utils/patch-yaml.ts';
+import { patchKeyHazardMessage } from '../patch-key-guard.ts';
+import { PLUGIN_PATCH_REF_PREFIX, PLUGIN_PROFILE_MANIFEST_REF } from '../../core/backup.ts';
+import { writeImportFile } from '../files/file-collection.ts';
+import { readEffectivePatchLines, resolveWriteLayer, USER_PATCH_FILE } from '../../core/patch-layers.ts';
+import { providedByOtherLayers, readPatchChainIndex } from '../../core/patch-chain.ts';
+import { applyPatchSecretGuard } from '../../core/patch-secret-guard.ts';
+import { stripMcpEntries } from '../mcp/mcp.ts';
 import {
   parsePnpmPatchedDependencies, restorePnpmMachinePaths, sanitizePnpmWorkspacePatches, stripPnpmMachinePaths,
-} from './pnpm-workspace.ts';
-import type { LocalPluginTarball, PatchLine, PluginEntry, PluginsSection, PnpmPatchFile } from '../schema/types.ts';
+} from '../pnpm-workspace.ts';
+import type { LocalPluginTarball, PatchLine, PluginEntry, PluginsSection, PnpmPatchFile } from '../../schema/types.ts';
 import type {
   ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
   ImportContext, PlanItem, PluginAreaRef, SectionPreview, SensitiveHit, ValidationResult,
-} from '../core/types.ts';
-import { areasForSection, resolveAreaLabel } from '../core/plugin-data-registry.ts';
-import type { PluginDataArea, PluginDataSource } from '../core/plugin-data-registry.ts';
+} from '../../core/types.ts';
+import { areasForSection, resolveAreaLabel } from '../../core/plugin-data-registry.ts';
+import type { PluginDataArea, PluginDataSource } from '../../core/plugin-data-registry.ts';
 import { PluginDataAdapter } from './plugin-data.ts';
-import { declaredProfileName } from '../core/plugin-data-declared.ts';
-import { sectionMeta } from '../schema/section-registry.ts';
-import { validateJsonSection } from './json-section.ts';
+import { declaredProfileName } from '../../core/plugin-data-declared.ts';
+import { sectionMeta } from '../../schema/section-registry.ts';
+import { validateJsonSection } from '../json-section.ts';
 
 /**
  * 用户（home）patch 层路径 —— 定义已移到 `core/patch-layers.ts`（issue #71：patch 有 home /

@@ -21,16 +21,16 @@ import {
   refsOfLogBytes,
   resetAttachmentsScanCache,
 } from './attachments.ts';
-import { SessionsAdapter } from './sessions.ts';
-import { MAX_FILE_SECTION_BYTES } from './file-collection.ts';
-import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
-import { SectionExporter } from '../sync/section-export.ts';
-import { defaultSecretScanner } from '../core/exporter.ts';
-import { makeContext, type MockHostContext } from './test-helpers.ts';
-import { zhMsg } from '../core/messages.ts';
-import { encodeZstdFrame, zstdAvailable } from '../utils/zstd-frame.ts';
-import type { ExportSection } from '../core/types.ts';
-import type { FilesSection } from '../schema/types.ts';
+import { SessionsAdapter } from '../sessions/sessions.ts';
+import { MAX_FILE_SECTION_BYTES } from '../files/file-collection.ts';
+import { BUNDLE_MAX_BYTES } from '../../utils/zip.ts';
+import { SectionExporter } from '../../sync/section-export.ts';
+import { defaultSecretScanner } from '../../core/exporter.ts';
+import { makeContext, type MockHostContext } from '../test-helpers.ts';
+import { zhMsg } from '../../core/messages.ts';
+import { encodeZstdFrame, zstdAvailable } from '../../utils/zstd-frame.ts';
+import type { ExportSection } from '../../core/types.ts';
+import type { FilesSection } from '../../schema/types.ts';
 
 const CAPABLE = zstdAvailable();
 const MiB = 1024 * 1024;

@@ -13,10 +13,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { WorkspacesAdapter } from './workspaces.ts';
-import { makeContext, makeImportContext } from './test-helpers.ts';
-import { projectKeyOf } from '../core/session-select.ts';
-import type { WorkspaceRecord, WorkspacesSection } from '../schema/types.ts';
-import type { PlanItem } from '../core/types.ts';
+import { makeContext, makeImportContext } from '../test-helpers.ts';
+import { projectKeyOf } from '../../core/session-select.ts';
+import type { WorkspaceRecord, WorkspacesSection } from '../../schema/types.ts';
+import type { PlanItem } from '../../core/types.ts';
 
 const ID = 'ws-dup';
 const SESSION_A = '11111111-1111-4111-8111-111111111111';

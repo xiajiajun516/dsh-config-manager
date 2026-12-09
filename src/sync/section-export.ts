@@ -29,9 +29,9 @@ import type {
   SectionData,
   SectionId,
 } from '../schema/types.ts';
-import { refsOfLogBytes, resetAttachmentsScanCache } from '../adapters/attachments.ts';
-import { loadAttachmentRefCache, saveAttachmentRefCache } from '../adapters/attachment-index-cache.ts';
-import { sessionUnitIdOf } from '../adapters/session-units.ts';
+import { refsOfLogBytes, resetAttachmentsScanCache } from '../adapters/attachments/attachments.ts';
+import { loadAttachmentRefCache, saveAttachmentRefCache } from '../adapters/attachments/attachment-index-cache.ts';
+import { sessionUnitIdOf } from '../adapters/sessions/session-units.ts';
 import { toPosixRel } from '../adapters/units.ts';
 import { attachmentIdOfRelPath } from '../utils/attachment-refs.ts';
 import type { AttachmentRefMeta } from '../utils/attachment-refs.ts';

@@ -7,18 +7,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AttachmentsAdapter, resetAttachmentsScanCache, scheduleAttachmentRefWarmup } from './attachments.ts';
-import { makeContext, MemSnapshotStore } from './test-helpers.ts';
-import { createAdapters } from './index.ts';
+import { makeContext, MemSnapshotStore } from '../test-helpers.ts';
+import { createAdapters } from '../index.ts';
 import { ATTACHMENT_CACHE_REL } from './attachment-index-cache.ts';
-import { zhMsg } from '../core/messages.ts';
-import { Exporter } from '../core/exporter.ts';
-import { Importer } from '../core/importer.ts';
-import { encodeZstdFrame, zstdAvailable } from '../utils/zstd-frame.ts';
+import { zhMsg } from '../../core/messages.ts';
+import { Exporter } from '../../core/exporter.ts';
+import { Importer } from '../../core/importer.ts';
+import { encodeZstdFrame, zstdAvailable } from '../../utils/zstd-frame.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ConfigAdapter, ImportContext } from '../core/types.ts';
-import type { FilesSection, SectionId } from '../schema/types.ts';
+import type { ConfigAdapter, ImportContext } from '../../core/types.ts';
+import type { FilesSection, SectionId } from '../../schema/types.ts';
 
 const CAPABLE = zstdAvailable();
 const hex = (ch: string): string => ch.repeat(64);

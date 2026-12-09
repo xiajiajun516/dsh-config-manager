@@ -15,15 +15,15 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { PluginDataAdapter, judgeBundleAreas } from './plugin-data.ts';
-import { makeContext, makeImportContext, sha256Hex } from './test-helpers.ts';
-import type { FileSystemFacade } from '../core/types.ts';
-import { claimedDshHomeTopLevels } from '../core/plugin-data-registry.ts';
-import { buildIdentityTable } from '../core/plugin-data-registry.ts';
-import { previewSectionIdentityMigration, remapSelection } from '../core/selection-model.ts';
-import { buildImportGaps } from '../core/import-gaps.ts';
-import type { PluginDataSource } from '../core/plugin-data-registry.ts';
-import type { FilesSection } from '../schema/types.ts';
-import type { PlanItem } from '../core/types.ts';
+import { makeContext, makeImportContext, sha256Hex } from '../test-helpers.ts';
+import type { FileSystemFacade } from '../../core/types.ts';
+import { claimedDshHomeTopLevels } from '../../core/plugin-data-registry.ts';
+import { buildIdentityTable } from '../../core/plugin-data-registry.ts';
+import { previewSectionIdentityMigration, remapSelection } from '../../core/selection-model.ts';
+import { buildImportGaps } from '../../core/import-gaps.ts';
+import type { PluginDataSource } from '../../core/plugin-data-registry.ts';
+import type { FilesSection } from '../../schema/types.ts';
+import type { PlanItem } from '../../core/types.ts';
 
 const HOME = 'C:\\Users\\alice';
 const bytes = (s: string): Uint8Array => Buffer.from(s, 'utf8');

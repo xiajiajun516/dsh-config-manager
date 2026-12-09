@@ -24,7 +24,7 @@ import { recoveryRoutes } from './recovery.ts'
 import { sessionExportRoutes } from './session-export.ts'
 import { pathBrowseRoutes } from './path-browse.ts'
 import { auditRoutes } from './audit.ts'
-import { scheduleAttachmentRefWarmup } from '../adapters/attachments.ts'
+import { scheduleAttachmentRefWarmup } from '../adapters/attachments/attachments.ts'
 
 export function buildRoutes(env: RoutesEnv): WebRoute[] {
   // 挂载时在后台预热「附件引用面」索引（见 adapters/attachments.ts 的 scheduleAttachmentRefWarmup）：

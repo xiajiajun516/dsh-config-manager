@@ -5,8 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { McpAdapter, extractMcpServers, buildMcpPatchLine, mcpServerUnitId, mcpConnectorUnitId } from './mcp.ts';
-import { makeContext, makeImportContext } from './test-helpers.ts';
-import type { PlanItem } from '../core/types.ts';
+import { makeContext, makeImportContext } from '../test-helpers.ts';
+import type { PlanItem } from '../../core/types.ts';
 import type { McpExportSection } from './mcp.ts';
 
 test('mcp: extractMcpServers 兼容单行与 insert 块', () => {

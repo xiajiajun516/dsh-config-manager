@@ -6,7 +6,7 @@ import { normalizePath } from '../utils/paths.ts';
 import { createLogger, type Logger } from '../utils/logger.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { zhMsg } from '../core/messages.ts';
-import type { ExtrasDirEntry, ExtrasIoPort } from './extras.ts';
+import type { ExtrasDirEntry, ExtrasIoPort } from './extras/extras.ts';
 import { USER_PATCH_FILE } from '../core/patch-layers.ts';
 import type { PatchChainRead } from '../core/patch-chain.ts';
 import type {

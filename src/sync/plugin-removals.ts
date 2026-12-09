@@ -31,7 +31,7 @@ import type { ExecutedItem, ImportIneffectiveItem, ImportPlan } from '../core/ty
 import type { MsgFunc } from '../core/msg-types.ts';
 import { registerMessageCatalog } from '../core/engine-locale.ts';
 import { planItemsNeedRestart } from '../core/analyzer-ineffective.ts';
-import { PLUGIN_NPM_ITEM_PREFIX } from '../adapters/plugins.ts';
+import { PLUGIN_NPM_ITEM_PREFIX } from '../adapters/plugin/plugins.ts';
 import type { MergeConflict } from './merge-types.ts';
 import type { GranularMergeHooks, GranularMergeOutcome } from './workspace-merge.ts';
 import { isBundlesOnlyEntry } from '../core/plugin-cli.ts';

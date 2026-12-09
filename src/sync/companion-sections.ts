@@ -22,7 +22,7 @@
  *
  * 零 node 依赖（只借 `adapters/session-units.ts` 的单元 id 规则），宿主两半都可 import。
  */
-import { sessionUnitIdsOf } from '../adapters/session-units.ts';
+import { sessionUnitIdsOf } from '../adapters/sessions/session-units.ts';
 import type { FilesSection, SectionId } from '../schema/types.ts';
 
 /**

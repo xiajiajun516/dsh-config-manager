@@ -14,7 +14,7 @@ import path from 'node:path';
 import { Exporter } from '../../src/core/exporter.ts';
 import { Importer } from '../../src/core/importer.ts';
 import { createAdapters } from '../../src/adapters/index.ts';
-import { PluginDataAdapter, judgeBundleAreas } from '../../src/adapters/plugin-data.ts';
+import { PluginDataAdapter, judgeBundleAreas } from '../../src/adapters/plugin/plugin-data.ts';
 import { buildIdentityTable, type PluginDataSource } from '../../src/core/plugin-data-registry.ts';
 import { makeContext, MemSnapshotStore, sha256Hex, type MockHostContext } from '../../src/adapters/test-helpers.ts';
 import { CHECKSUMS_FILE, MANIFEST_FILE, parseManifest } from '../../src/schema/manifest.ts';

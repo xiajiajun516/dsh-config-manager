@@ -14,28 +14,28 @@
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { sha256File, sha256Hex } from '../utils/hashing.ts';
+import { sha256File, sha256Hex } from '../../utils/hashing.ts';
 import { existsSync } from 'node:fs';
-import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
-import { EXTERNAL_ENTRY_THRESHOLD } from '../core/bundle-memory.ts';
-import { isReservedInternalRel, normalizePath, normalizePathIdentity, isSensitiveHomeRel } from '../utils/paths.ts';
-import { isSensitiveFileName } from '../core/backup-plan.ts';
-import { errnoCodeOf, isENOENT } from '../utils/guards.ts';
-import { isRetryableLockCode } from '../utils/atomic-write.ts';
-import { createTargetSafetyChecker } from '../utils/target-safety.ts';
-import { msgOf, zhMsg } from '../core/messages.ts';
-import type { MsgFunc } from '../core/messages.ts';
-import { linkWarnings, listFilesDetailed } from './link-report.ts';
-import { mapLimit } from '../utils/map-limit.ts';
-import type { RecursiveListing } from '../utils/recursive-walk.ts';
-import type { FilesSection, SectionId } from '../schema/types.ts';
+import { BUNDLE_MAX_BYTES } from '../../utils/zip.ts';
+import { EXTERNAL_ENTRY_THRESHOLD } from '../../core/bundle-memory.ts';
+import { isReservedInternalRel, normalizePath, normalizePathIdentity, isSensitiveHomeRel } from '../../utils/paths.ts';
+import { isSensitiveFileName } from '../../core/backup-plan.ts';
+import { errnoCodeOf, isENOENT } from '../../utils/guards.ts';
+import { isRetryableLockCode } from '../../utils/atomic-write.ts';
+import { createTargetSafetyChecker } from '../../utils/target-safety.ts';
+import { msgOf, zhMsg } from '../../core/messages.ts';
+import type { MsgFunc } from '../../core/messages.ts';
+import { linkWarnings, listFilesDetailed } from '../link-report.ts';
+import { mapLimit } from '../../utils/map-limit.ts';
+import type { RecursiveListing } from '../../utils/recursive-walk.ts';
+import type { FilesSection, SectionId } from '../../schema/types.ts';
 import type {
   ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
   ImportContext, PlanItem, Portability, SectionPreview, ValidationResult,
-} from '../core/types.ts';
-import { defaultUnitId, unitAllowed, unitsFromEntries, unitsFromFiles } from './units.ts';
-import { validateJsonSection } from './json-section.ts';
-import { osHomeDirOf, sectionFileRoot } from '../core/backup.ts';
+} from '../../core/types.ts';
+import { defaultUnitId, unitAllowed, unitsFromEntries, unitsFromFiles } from '../units.ts';
+import { validateJsonSection } from '../json-section.ts';
+import { osHomeDirOf, sectionFileRoot } from '../../core/backup.ts';
 import { homedir } from 'node:os';
 
 /**

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { Exporter } from './exporter.ts';
-import { PluginDataAdapter } from '../adapters/plugin-data.ts';
+import { PluginDataAdapter } from '../adapters/plugin/plugin-data.ts';
 import { makeContext } from '../adapters/test-helpers.ts';
 import type { ConfigAdapter, HostContext } from './types.ts';
 

@@ -17,7 +17,7 @@ import path from 'node:path';
 
 import { Exporter } from '../../src/core/exporter.ts';
 import { Importer } from '../../src/core/importer.ts';
-import { PluginDataAdapter, judgeBundleAreas } from '../../src/adapters/plugin-data.ts';
+import { PluginDataAdapter, judgeBundleAreas } from '../../src/adapters/plugin/plugin-data.ts';
 import { buildIdentityTable } from '../../src/core/plugin-data-registry.ts';
 import { restore, revertRestore } from '../../src/core/restore.ts';
 import { runDoctorCommand, type DoctorReport } from '../../src/cli/doctor.ts';

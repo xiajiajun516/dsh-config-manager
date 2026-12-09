@@ -6,8 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { PluginDataAdapter } from './plugin-data.ts';
-import { makeContext } from './test-helpers.ts';
-import { MAX_RESOLVE_CONFIG_BYTES } from '../core/plugin-data-registry.ts';
+import { makeContext } from '../test-helpers.ts';
+import { MAX_RESOLVE_CONFIG_BYTES } from '../../core/plugin-data-registry.ts';
 
 const bytes = (s: string): Uint8Array => Buffer.from(s, 'utf8');
 

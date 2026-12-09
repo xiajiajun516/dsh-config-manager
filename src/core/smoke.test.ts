@@ -14,7 +14,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { Exporter } from './exporter.ts';
 import { Importer } from './importer.ts';
-import { PluginsAdapter } from '../adapters/plugins.ts';
+import { PluginsAdapter } from '../adapters/plugin/plugins.ts';
 import { parseZip, zipToBuffer, crc32, ZipSafetyError, type ZipWriteEntry } from '../utils/zip.ts';
 import { parseManifest } from '../schema/manifest.ts';
 import { computeCompatibility } from './validator.ts';

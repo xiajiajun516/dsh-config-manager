@@ -135,3 +135,28 @@ foreign/claude-sessions.ts                    ← 没移
 
 **跟着改的守卫**：`tests/file-size-ratchet.test.ts` 里 `src/ui/rollback-view.ts` 与
 `src/ui/rollback-path.ts` 的登记路径；`check-layout.mjs` 的 `['ui', 119]` 登记行随实测下调或删除。
+
+---
+
+## 5.8 `src/adapters/` 58 文件 → 8 个域目录（2026-12-09 落表）
+
+分组轴 = **域**（按既有文件名前缀），文件名一律不变、只进目录 —— 文档与守卫里有大量裸文件名引用。
+
+| 目标目录 | 文件数 | 成员 |
+| --- | ---: | --- |
+| `plugin/` | 8 | `plugin-data` ×5（含 3 个测试）、`plugin-files`、`plugins` ×2 |
+| `attachments/` | 5 | `attachment-index-cache` ×2、`attachments` ×2、`attachments-companion.test` |
+| `sessions/` | 4 | `sessions` ×2、`sessions-units.test`、`session-units` |
+| `files/` | 3 | `file-collection` ×2、`files.test` |
+| `workspaces/` | 3 | `workspaces` ×2、`workspaces-dup-id.test` |
+| `extras/` | 2 | `extras` ×2 |
+| `mcp/` | 2 | `mcp` ×2 |
+| `self/` | 2 | `self` ×2 |
+| **合计移出** | **29** | |
+| 根保留 | 29 | `index` / `credentials` / `agent-instructions` / `agent-presets` / `link-report` / `pnpm-workspace` / `prompts` / `providers` / `settings` / `skills` / `ui` / `units` / `units-entries` / `roundtrip.test` / `external-entries.test` / `json-section` / `messages` / `patch-key-guard` / `test-helpers` |
+
+根上 29 ≤ 40，`LEGACY_FLAT` 的 `['adapters', 58]` 登记行删除（棘轮只许降）。
+
+**为什么根上留 29 而不是再切一层**：剩余全是**同步分区适配器 + 横切件**（`settings` `providers` `prompts`
+`skills` `ui` `units` `credentials` 各自一个分区一个文件），按分区再开 12 个单文件目录只会让
+`index.ts` 的 import 面碎成 12 段、收益为负。等根真超 40 再按 `sections/` 收。

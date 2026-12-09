@@ -25,10 +25,10 @@ import { DshFileSystemFacade } from '../../src/index.ts';
 import { Exporter } from '../../src/core/exporter.ts';
 import { Importer } from '../../src/core/importer.ts';
 import { createAdapters } from '../../src/adapters/index.ts';
-import { ExtrasAdapter } from '../../src/adapters/extras.ts';
-import { McpAdapter } from '../../src/adapters/mcp.ts';
-import { PluginFilesAdapter } from '../../src/adapters/plugin-files.ts';
-import { PluginsAdapter } from '../../src/adapters/plugins.ts';
+import { ExtrasAdapter } from '../../src/adapters/extras/extras.ts';
+import { McpAdapter } from '../../src/adapters/mcp/mcp.ts';
+import { PluginFilesAdapter } from '../../src/adapters/plugin/plugin-files.ts';
+import { PluginsAdapter } from '../../src/adapters/plugin/plugins.ts';
 import {
   makeContext, makeImportContext, MemSnapshotStore, type MockHostContext,
 } from '../../src/adapters/test-helpers.ts';

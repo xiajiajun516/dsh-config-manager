@@ -16,14 +16,14 @@ import assert from 'node:assert/strict';
 
 import { ExtrasAdapter, isExtrasMemberRel, isExtrasSensitiveRel, EXTRAS_BUDGET, EXTRAS_LINKS_REL, EXTRAS_UNIT_CONFIRM } from './extras.ts';
 import type { ExtrasDirEntry, ExtrasIoPort } from './extras.ts';
-import { createAdapters } from './index.ts';
-import { makeContext, makeImportContext, sha256Hex } from './test-helpers.ts';
-import type { MemFs, MockHostContext } from './test-helpers.ts';
-import { normalizePath } from '../utils/paths.ts';
-import { validateManifest } from '../schema/manifest.ts';
-import type { FilesSection, Manifest, ManifestExtrasSkipped } from '../schema/types.ts';
-import type { ApplyResult, PlanItem } from '../core/types.ts';
-import { engineMsg } from '../core/messages-core.ts';
+import { createAdapters } from '../index.ts';
+import { makeContext, makeImportContext, sha256Hex } from '../test-helpers.ts';
+import type { MemFs, MockHostContext } from '../test-helpers.ts';
+import { normalizePath } from '../../utils/paths.ts';
+import { validateManifest } from '../../schema/manifest.ts';
+import type { FilesSection, Manifest, ManifestExtrasSkipped } from '../../schema/types.ts';
+import type { ApplyResult, PlanItem } from '../../core/types.ts';
+import { engineMsg } from '../../core/messages-core.ts';
 
 const HOME = '/home/me';
 

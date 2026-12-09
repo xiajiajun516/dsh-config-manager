@@ -5,11 +5,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkspacesAdapter, isCreatableWorkspacePath, isSystemReservedPath, SYSTEM_RESERVED_RULE } from './workspaces.ts';
-import { makeContext, makeImportContext } from './test-helpers.ts';
-import { applyPrefixMappings } from '../utils/paths.ts';
-import { projectKeyOf } from '../core/session-select.ts';
-import type { WorkspaceRecord, WorkspacesSection } from '../schema/types.ts';
-import type { PlanItem } from '../core/types.ts';
+import { makeContext, makeImportContext } from '../test-helpers.ts';
+import { applyPrefixMappings } from '../../utils/paths.ts';
+import { projectKeyOf } from '../../core/session-select.ts';
+import type { WorkspaceRecord, WorkspacesSection } from '../../schema/types.ts';
+import type { PlanItem } from '../../core/types.ts';
 
 test('workspaces: 导出 records（含绝对路径）', async () => {
   const ctx = makeContext('win32', 'C:\\Users\\alice');

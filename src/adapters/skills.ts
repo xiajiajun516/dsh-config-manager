@@ -23,7 +23,7 @@
  * （研究报告 §2.2 同策略）。
  */
 import path from 'node:path';
-import { FileCollectionAdapter } from './file-collection.ts';
+import { FileCollectionAdapter } from './files/file-collection.ts';
 import type { HostContext, ImportContext, PlanItem, SkillDefinitionView } from '../core/types.ts';
 import type { FilesSection } from '../schema/types.ts';
 import type { RecursiveListing } from '../utils/recursive-walk.ts';

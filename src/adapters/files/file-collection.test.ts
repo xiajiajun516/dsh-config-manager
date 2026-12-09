@@ -21,23 +21,23 @@ import nodeFs from 'node:fs/promises';
 import nodeOs from 'node:os';
 
 import { FileCollectionAdapter, MAX_FILE_SECTION_BYTES } from './file-collection.ts';
-import { listRecursiveFollowingLinks } from '../utils/recursive-walk.ts';
-import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
-import { SkillsAdapter } from './skills.ts';
-import { listFilesDetailed } from './link-report.ts';
-import { makeContext, makeImportContext, MemFs, sha256Hex } from './test-helpers.ts';
-import { AgentPresetsAdapter } from './agent-presets.ts';
-import { AgentInstructionsAdapter } from './agent-instructions.ts';
-import { SessionsAdapter } from './sessions.ts';
-import { SelfAdapter } from './self.ts';
-import { makeMsg, zhMsg } from '../core/messages.ts';
-import { validateJsonSection } from './json-section.ts';
-import { defaultUnitId, unitsFromEntries, unitsFromFiles } from './units.ts';
-import { planItemWritesTarget } from '../core/backup.ts';
-import { normalizePath } from '../utils/paths.ts';
-import type { FileEntry, FilesSection } from '../schema/types.ts';
-import type { PlanItem } from '../core/types.ts';
-import type { MockHostContext } from './test-helpers.ts';
+import { listRecursiveFollowingLinks } from '../../utils/recursive-walk.ts';
+import { BUNDLE_MAX_BYTES } from '../../utils/zip.ts';
+import { SkillsAdapter } from '../skills.ts';
+import { listFilesDetailed } from '../link-report.ts';
+import { makeContext, makeImportContext, MemFs, sha256Hex } from '../test-helpers.ts';
+import { AgentPresetsAdapter } from '../agent-presets.ts';
+import { AgentInstructionsAdapter } from '../agent-instructions.ts';
+import { SessionsAdapter } from '../sessions/sessions.ts';
+import { SelfAdapter } from '../self/self.ts';
+import { makeMsg, zhMsg } from '../../core/messages.ts';
+import { validateJsonSection } from '../json-section.ts';
+import { defaultUnitId, unitsFromEntries, unitsFromFiles } from '../units.ts';
+import { planItemWritesTarget } from '../../core/backup.ts';
+import { normalizePath } from '../../utils/paths.ts';
+import type { FileEntry, FilesSection } from '../../schema/types.ts';
+import type { PlanItem } from '../../core/types.ts';
+import type { MockHostContext } from '../test-helpers.ts';
 
 /** 探针：与 skills 同构，但把闸门降到 `limit` 字节（生产代码不覆写 sectionByteLimit） */
 class ProbeAdapter extends FileCollectionAdapter {

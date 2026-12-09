@@ -7,16 +7,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { BUNDLE_DECLARE_CATEGORY, PluginsAdapter } from './plugins.ts';
-import { projectApplyReport } from '../sync/plugin-removals.ts';
-import { engineMsg, setEngineLocale } from '../core/engine-locale.ts';
-import { McpAdapter } from './mcp.ts';
-import { makeContext, makeImportContext, MemSnapshotStore } from './test-helpers.ts';
-import { PLUGIN_PROFILE_MANIFEST_REF } from '../core/backup.ts';
-import { Importer } from '../core/importer.ts';
-import { buildSnapshotZip } from '../sync/snapshot-zip.ts';
-import type { PluginsSection } from '../schema/types.ts';
-import type { PlanItem } from '../core/types.ts';
-import type { SyncSnapshot } from '../sync/transport.ts';
+import { projectApplyReport } from '../../sync/plugin-removals.ts';
+import { engineMsg, setEngineLocale } from '../../core/engine-locale.ts';
+import { McpAdapter } from '../mcp/mcp.ts';
+import { makeContext, makeImportContext, MemSnapshotStore } from '../test-helpers.ts';
+import { PLUGIN_PROFILE_MANIFEST_REF } from '../../core/backup.ts';
+import { Importer } from '../../core/importer.ts';
+import { buildSnapshotZip } from '../../sync/snapshot-zip.ts';
+import type { PluginsSection } from '../../schema/types.ts';
+import type { PlanItem } from '../../core/types.ts';
+import type { SyncSnapshot } from '../../sync/transport.ts';
 
 test('issue #35：patch 文件随分区迁移；目标缺失的 patchedDependencies 声明导入时剔除', async () => {
   const ws = [

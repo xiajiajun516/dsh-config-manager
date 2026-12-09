@@ -5,21 +5,21 @@
  * 映射由引擎 PathMapper 先行应用到 sections，applyItem 拿到的已是映射后数据）。
  */
 import { isDeepStrictEqual } from 'node:util';
-import { normalizePath } from '../utils/paths.ts';
-import { zhMsg } from '../core/messages.ts';
-import type { MsgFunc } from '../core/messages.ts';
+import { normalizePath } from '../../utils/paths.ts';
+import { zhMsg } from '../../core/messages.ts';
+import type { MsgFunc } from '../../core/messages.ts';
 // t6：注册 adapters 域追加目录；导出侧没有注入 msg（HostContext.msg 可选），故用本域 engineMsg。
-import { engineMsg } from './messages.ts';
-import type { WorkspaceRecord, WorkspacesSection } from '../schema/types.ts';
+import { engineMsg } from '../messages.ts';
+import type { WorkspaceRecord, WorkspacesSection } from '../../schema/types.ts';
 import type {
   ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
   ImportContext, PlanItem, ValidationResult,
-} from '../core/types.ts';
-import { validateJsonSection } from './json-section.ts';
+} from '../../core/types.ts';
+import { validateJsonSection } from '../json-section.ts';
 // issue #45 勾选联动第二判据：工作区 path 的 cwd 目录键（DSH 就是按它把会话显示在工作区下的）
-import { projectKeyOf } from '../core/session-meta.ts';
+import { projectKeyOf } from '../../core/session-meta.ts';
 // issue #45 ③：本次导入**真正带数据**的会话（按 cwd 目录键归属到工作区）
-import { bundledSessionDirs, sessionIdKey } from '../core/session-select.ts';
+import { bundledSessionDirs, sessionIdKey } from '../../core/session-select.ts';
 
 /**
  * 可安全创建的绝对目录路径（issue #45 已知缺口①）。

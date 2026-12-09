@@ -42,48 +42,48 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import fsSync from 'node:fs';
 import path from 'node:path';
 
-import { isReservedInternalRel, isSensitiveHomeRel, normalizePath } from '../utils/paths.ts';
-import { checkAncestorSymlinks, createTargetSafetyChecker, nearestExistingRealpath } from '../utils/target-safety.ts';
-import { isSensitiveFileName } from '../core/backup-plan.ts';
-import { sha256Hex } from '../utils/hashing.ts';
-import { errnoCodeOf, isENOENT } from '../utils/guards.ts';
-import { EXTERNAL_ENTRY_THRESHOLD } from '../core/bundle-memory.ts';
-import { engineMsg } from './messages.ts';
-import { getEngineLocale } from '../core/engine-locale.ts';
-import { listFilesDetailed } from './link-report.ts';
-import type { RecursiveListing } from '../utils/recursive-walk.ts';
-import { sectionMeta } from '../schema/section-registry.ts';
+import { isReservedInternalRel, isSensitiveHomeRel, normalizePath } from '../../utils/paths.ts';
+import { checkAncestorSymlinks, createTargetSafetyChecker, nearestExistingRealpath } from '../../utils/target-safety.ts';
+import { isSensitiveFileName } from '../../core/backup-plan.ts';
+import { sha256Hex } from '../../utils/hashing.ts';
+import { errnoCodeOf, isENOENT } from '../../utils/guards.ts';
+import { EXTERNAL_ENTRY_THRESHOLD } from '../../core/bundle-memory.ts';
+import { engineMsg } from '../messages.ts';
+import { getEngineLocale } from '../../core/engine-locale.ts';
+import { listFilesDetailed } from '../link-report.ts';
+import type { RecursiveListing } from '../../utils/recursive-walk.ts';
+import { sectionMeta } from '../../schema/section-registry.ts';
 import {
   BUILTIN_PLUGIN_DATA_SOURCES, RESERVED_ROOT_MAX_ENTRIES, areaKey, areaOfPath, areasForSection,
   buildIdentityTable,
   cacheHolesOf, detectNonParentOverlaps, dshHomePrefixInOsHome, encodeRootRef, isDeductedRel, isExcludedByDeclaration,
   isExcludedRel, isForbiddenAbsolutePath, isUnderCacheHole, isWithinAnyPrefix, normalizeEnvPath, normalizeResolveFrom,
   resolveAreaLabel, resolveDeclaredOverlaps, reservedRootSources, splitRootRef, storedAbsoluteToOsPath,
-} from '../core/plugin-data-registry.ts';
-import { declaredProfileName, readProfileDependencies, scanDeclaredDataSources } from '../core/plugin-data-declared.ts';
+} from '../../core/plugin-data-registry.ts';
+import { declaredProfileName, readProfileDependencies, scanDeclaredDataSources } from '../../core/plugin-data-declared.ts';
 import {
   EMPTY_LEDGER, classifyDrift, diffDeclarations, driftPaths, isEmptyDrift, ledgerKey, parseLedger, recordOf, withPackage,
-} from '../core/plugin-data-drift.ts';
-import type { DeclaredAreaRecord } from '../core/plugin-data-drift.ts';
+} from '../../core/plugin-data-drift.ts';
+import type { DeclaredAreaRecord } from '../../core/plugin-data-drift.ts';
 import type {
   PluginDataArea, PluginDataDroppedArea, PluginDataRoot, PluginDataSource, PluginDataSection, IdentityRecord,
   IdentityTable, NonParentOverlapConflict,
-} from '../core/plugin-data-registry.ts';
+} from '../../core/plugin-data-registry.ts';
 import {
   MAX_DECLARED_AREAS_PER_PACKAGE,
   MAX_RESOLVE_CONFIG_BYTES,
   MAX_TOTAL_DECLARED_AREAS,
   resolveAreaPosition,
-} from '../core/plugin-data-registry.ts';
-import { parseJsonSafe } from '../utils/json.ts';
-import { osHomeDirOf } from '../core/backup.ts';
-import { FileCollectionAdapter } from './file-collection.ts';
-import type { FilesSection } from '../schema/types.ts';
-import type { ManifestArea } from '../schema/types.ts';
+} from '../../core/plugin-data-registry.ts';
+import { parseJsonSafe } from '../../utils/json.ts';
+import { osHomeDirOf } from '../../core/backup.ts';
+import { FileCollectionAdapter } from '../files/file-collection.ts';
+import type { FilesSection } from '../../schema/types.ts';
+import type { ManifestArea } from '../../schema/types.ts';
 import type {
   ApplyResult, DataDirHint, ExportOptions, ExportSection, ExportUnit, FileSystemFacade, HostContext,
   ImportContext, PlanItem, ReportDiagnostic, SectionPreview,
-} from '../core/types.ts';
+} from '../../core/types.ts';
 
 /** 区域条目（来源 + 区域），编译期与运行期唯一的区域表示 */
 export type PluginDataEntry = { source: PluginDataSource; area: PluginDataArea };
