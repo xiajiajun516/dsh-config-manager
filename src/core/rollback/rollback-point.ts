@@ -66,12 +66,12 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { gunzipSync, gzipSync } from 'node:zlib'
 
-import { atomicWriteFile } from '../utils/atomic-write.ts'
-import { sha256Hex } from '../utils/hashing.ts'
-import { isRecord } from '../utils/guards.ts'
-import { EXCLUDED_DEP_DIR_NAMES } from '../utils/recursive-walk.ts'
-import { diffLines, type DiffHunk } from '../utils/line-diff.ts'
-import { projectKeyOf } from './session-select.ts'
+import { atomicWriteFile } from '../../utils/atomic-write.ts'
+import { sha256Hex } from '../../utils/hashing.ts'
+import { isRecord } from '../../utils/guards.ts'
+import { EXCLUDED_DEP_DIR_NAMES } from '../../utils/recursive-walk.ts'
+import { diffLines, type DiffHunk } from '../../utils/line-diff.ts'
+import { projectKeyOf } from '../session-select.ts'
 import {
   builtinSensitiveReason,
   ignoreRelativePath,
@@ -81,10 +81,10 @@ import {
 } from './rollback-ignore-rules.ts'
 import type { RollbackWriteAttributionPort, RollbackWriteFact, RollbackWriteRecorder } from './rollback-attribution.ts'
 import { mergeThreeWay } from './rollback-merge.ts'
-import { decodeTextBytes, encodeTextBytes } from './text-fidelity.ts'
+import { decodeTextBytes, encodeTextBytes } from '../text-fidelity.ts'
 import { UndoJournalWriter, findInterruptedUndos, readUndoJournal, replayUndoJournal, type InterruptedUndo, type UndoJournalEntry } from './rollback-undo-journal.ts'
-import { isSessionLogName } from '../utils/session-log.ts'
-import { decodeZstdFrame, scanZstdFrames, zstdAvailable, ZSTD_MAGIC } from '../utils/zstd-frame.ts'
+import { isSessionLogName } from '../../utils/session-log.ts'
+import { decodeZstdFrame, scanZstdFrames, zstdAvailable, ZSTD_MAGIC } from '../../utils/zstd-frame.ts'
 import {
   cleanupOrphanTempFiles,
   entrySummaryOf,

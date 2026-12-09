@@ -22,7 +22,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import { sha256Hex } from '../utils/hashing.ts'
+import { sha256Hex } from '../../utils/hashing.ts'
 import {
   findInterruptedUndos,
   readUndoJournal,

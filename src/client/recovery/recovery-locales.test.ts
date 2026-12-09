@@ -225,7 +225,7 @@ test('S7：rollback.desc 与代码逐条对得上（自动留点 / 只覆盖记�
  * 为什么用源码级读常量而不是 import core：client 侧测试不把宿主运行时（node:fs 链）拖进来；
  * 这条同时把「文案里的数字 = 引擎常量」钉死 —— 常量改了而文案没跟，本用例即红。
  */
-const ENGINE_PATH = fileURLToPath(new URL('../../../src/core/rollback-point.ts', import.meta.url))
+const ENGINE_PATH = fileURLToPath(new URL('../../../src/core/rollback/rollback-point.ts', import.meta.url))
 
 /** 客户端留存常量所在模块（文案参数由它传入 ⇒ 与引擎常量必须同源）。 */
 const UI_VIEW_PATH = fileURLToPath(new URL('../../../src/ui/rollback-view.ts', import.meta.url))

@@ -42,7 +42,7 @@ const SKIP_DIR = new Set(['node_modules', 'fixtures', '__fixtures__', 'dist', 'l
  * 与「以后能拦」的办法。
  */
 const LEGACY_FLAT = new Map([
-  ['core', 231],
+  ['core', 211], // 231 → 211（2026-12-09：`rollback-*` 20 文件已进 `core/rollback/`）
   ['sync', 142], // v1，属禁区（`src/sync/*.ts` 不许改），只登记不切割
   ['foreign', 122],
   ['ui', 119],

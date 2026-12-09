@@ -36,9 +36,9 @@ import { createReadStream } from 'node:fs'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 
-import { atomicWriteFile } from '../utils/atomic-write.ts'
-import { isRecord } from '../utils/guards.ts'
-import { sha256Hex } from '../utils/hashing.ts'
+import { atomicWriteFile } from '../../utils/atomic-write.ts'
+import { isRecord } from '../../utils/guards.ts'
+import { sha256Hex } from '../../utils/hashing.ts'
 import { UNDO_DONE_FILE_NAME, UNDO_JOURNAL_FILE_NAME } from './rollback-undo-journal.ts'
 import type {
   RollbackCode,

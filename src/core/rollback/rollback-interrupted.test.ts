@@ -20,7 +20,7 @@ import path from 'node:path'
 import { RollbackPointEngine } from './rollback-point.ts'
 import { cleanupOrphanTempFiles } from './rollback-ledger.ts'
 import { UNDO_DONE_FILE_NAME, UndoJournalWriter } from './rollback-undo-journal.ts'
-import { sha256Hex } from '../utils/hashing.ts'
+import { sha256Hex } from '../../utils/hashing.ts'
 
 /** 目录名里的 pid 必须「已死」：取一个超出常见 pid 上限的值（Windows/Linux 都会 ESRCH） */
 const DEAD_PID = 4294967

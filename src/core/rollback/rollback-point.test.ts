@@ -56,10 +56,10 @@ import {
   type RollbackTrack,
   type RollbackWorkspacePayload,
 } from './rollback-point.ts'
-import { projectKeyOf } from './session-select.ts'
-import { atomicWriteFile } from '../utils/atomic-write.ts'
-import { sha256Hex } from '../utils/hashing.ts'
-import { encodeZstdFrame } from '../utils/zstd-frame.ts'
+import { projectKeyOf } from '../session-select.ts'
+import { atomicWriteFile } from '../../utils/atomic-write.ts'
+import { sha256Hex } from '../../utils/hashing.ts'
+import { encodeZstdFrame } from '../../utils/zstd-frame.ts'
 
 /* --------------------------------------------------------------- fixture */
 

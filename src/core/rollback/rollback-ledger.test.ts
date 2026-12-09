@@ -40,7 +40,7 @@ import {
   type RollbackLedgerManifestEntry,
   type RollbackLedgerOptions,
 } from './rollback-ledger.ts'
-import { sha256Hex } from '../utils/hashing.ts'
+import { sha256Hex } from '../../utils/hashing.ts'
 
 /* --------------------------------------------------------------- fixture */
 

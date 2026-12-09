@@ -43,7 +43,7 @@ const CEILINGS: Record<string, number> = {
   // `fileTargetFor` 改用新的 resolveFileTargetWithFs（含 import 展开成多行、一行 try 内的两次取值）；
   // 是真缺陷（@$/… 的 ref 原先会读到系统 home 下同名路径、快照等于没备）的修复本体，不是新功能。
   // 降回 1400 的拆解口径：`fileTargetFor` / `fileFp` 可整体下沉到 core/file-target.ts（留后续票）。
-  'src/core/analyzer.ts': 1402,  'src/core/rollback-point.ts': 5980,
+  'src/core/analyzer.ts': 1402,  'src/core/rollback/rollback-point.ts': 5980,
   // 4389 → 4135（2026-11-04）：调度/心跳/缓存清理下沉到 src/core/host-schedulers/，
   // parseSyncBody 家族下沉 route-support.ts；理由与残留见 tech-debt #23。
   // 4135 → 4128（2026-11-07）：环境锁装配（含失败留痕回调）下沉到 core/env-lock-lifecycle.ts 的
@@ -108,7 +108,7 @@ const CEILINGS: Record<string, number> = {
   // src/ui/rollback-path.ts（纯字符串、零 import），数值/清单归一与脱敏清单下沉到
   // src/ui/rollback-normalize.ts（入参走结构类型，不 import 本族类型）；两份导出面均原样再导出。
   'src/ui/rollback-view.ts': 1530,
-  'src/core/rollback-ledger.ts': 1462,
+  'src/core/rollback/rollback-ledger.ts': 1462,
   // 1460 → 1478（2026-11-13，审计 P11-5）：CLI reinstall 的 --wipe-config 以前绕过「DSH 未运行」这道门
   // （会删掉运行中实例的 profiles / sessions），修法 = 清空前过 checkWriteGates（1 处调用 + 5 行注释）；
   // 拆解计划见 tech-debt #25（runReinstall 整体外提后移出本表）。

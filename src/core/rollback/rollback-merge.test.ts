@@ -8,7 +8,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { mergeThreeWay } from './rollback-merge.ts'
-import { encodeTextBytes } from './text-fidelity.ts'
+import { encodeTextBytes } from '../text-fidelity.ts'
 
 test('M-1 不同区域：撤销 ours 的改动、保留 theirs 的改动', () => {
   const ours = ['function main() {', '  const a = 1', '  const b = 2', '  log(a + b)', '}'].join('\n') + '\n'

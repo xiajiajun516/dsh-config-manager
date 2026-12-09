@@ -306,7 +306,7 @@ function mirrorCodeList(source: string): string[] {
 }
 
 test('T11 防漂移：客户端码表镜像与引擎 RollbackCode union **双向集合相等**', () => {
-  const engine = fs.readFileSync(fileURLToPath(new URL('../../src/core/rollback-types.ts', import.meta.url)), 'utf8')
+  const engine = fs.readFileSync(fileURLToPath(new URL('../../src/core/rollback/rollback-types.ts', import.meta.url)), 'utf8')
   const ui = fs.readFileSync(SOURCE_PATH, 'utf8')
   const engineCodes = engineCodeUnion(engine)
   const mirror = mirrorCodeList(ui)
@@ -797,7 +797,7 @@ test('E1 预览文件行级统计：workspace.files 原样映射，added/removed
 
 test('E1 类型与引擎逐字同形（源码级）：五字段 + 三种 status + files 必须可选', () => {
   const ui = fs.readFileSync(SOURCE_PATH, 'utf8')
-  const engine = fs.readFileSync(fileURLToPath(new URL('../../src/core/rollback-point.ts', import.meta.url)), 'utf8')
+  const engine = fs.readFileSync(fileURLToPath(new URL('../../src/core/rollback/rollback-point.ts', import.meta.url)), 'utf8')
   // ① UI 侧类型确实带上了这五个字段（缺一个即红 —— 聊天侧就又要退回结构化读取）
   const uiFile = /export interface RollbackPreviewFile \{([\s\S]*?)\n\}/.exec(ui)?.[1] ?? ''
   for (const field of ['path', 'status', 'added', 'removed', 'truncated']) {

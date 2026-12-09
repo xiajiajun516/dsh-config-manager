@@ -306,7 +306,7 @@ test('disk-usage：遗留目录里的符号链接/junction 不展开（不重复
 
 test('disk-usage：回滚点库目录名与引擎常量逐字一致（源码级守卫，替代 import 引擎）', async () => {
   const usageSrc = (await fs.readFile(new URL('./disk-usage.ts', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const engineSrc = (await fs.readFile(new URL('./rollback-point.ts', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const engineSrc = (await fs.readFile(new URL('./rollback/rollback-point.ts', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const inUsage = /const ROLLBACK_POINTS_DIR = '([^']+)'/.exec(usageSrc);
   const inEngine = /export const ROLLBACK_POINTS_DIR_NAME = '([^']+)'/.exec(engineSrc);
   assert.ok(inUsage !== null, '找不到 disk-usage.ts 的 ROLLBACK_POINTS_DIR 声明（断言失效即失败，不静默）');

@@ -21,8 +21,8 @@
  *  ④ **依赖风险只提示、不假装证明**：合并要删掉的行里的标识符若仍出现在结果中，
  *     给出**启发式**风险提示（`risks`）—— 它不构成「删除不安全」的证明，也绝不因此声称合并正确。
  */
-import { diffLines, looksBinary } from '../utils/line-diff.ts'
-import { isUtf8RoundTrippable, probeTextForm, type TextEol, type TextShape } from './text-fidelity.ts'
+import { diffLines, looksBinary } from '../../utils/line-diff.ts'
+import { isUtf8RoundTrippable, probeTextForm, type TextEol, type TextShape } from '../text-fidelity.ts'
 
 /** 合并结论（`ok:false` 时调用方必须**零写入**） */
 export type ThreeWayMergeReason = 'clean' | 'conflict' | 'degraded' | 'binary' | 'non-utf8'

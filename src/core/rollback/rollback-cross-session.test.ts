@@ -34,7 +34,7 @@ import {
   type RollbackRewindResult,
   type RollbackSegmentResult,
 } from './rollback-point.ts'
-import { atomicWriteFile } from '../utils/atomic-write.ts'
+import { atomicWriteFile } from '../../utils/atomic-write.ts'
 
 /* --------------------------------------------------------------- fixture */
 
