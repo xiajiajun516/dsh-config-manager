@@ -36,11 +36,14 @@ import {
   buildChatEntrySafeRow,
   buildChatEntryView,
   chatEntryButtonState,
+  chatEntryRollbackSlot,
+  formatChatEntryClock,
   projectChatEntryTextWithHost,
   chatEntryTurnPhase,
   planChatEntryAttachments,
   lookupPointForTurn,
   rawBlockText,
+  readChatEntryNodeData,
   CHAT_ENTRY_WARN_PREFIX,
   CHAT_USER_CONTENT_FACTORY,
   type ChatEntryBubbleView,
@@ -340,6 +343,8 @@ function ChatEntryBody({ node, sessionId, openFile, openSkill, renderMessageImag
     openSkill,
   })
   const reasonKey = button.kind === 'disabled' ? button.key : null
+  /** ↺ 槽的形态（C-1 定稿）：`hidden` = 已证实没有可回退的点，只剩复制 */
+  const rollbackSlot = chatEntryRollbackSlot(button)
 
   /**
    * **自绘气泡**（= 0.2.1 之前那条路径，style 与宿主 .userStack/.bubble 逐条对齐见本文件头注释）。
@@ -432,11 +437,11 @@ function ChatEntryBody({ node, sessionId, openFile, openSkill, renderMessageImag
               都会被撤销，整条气泡交回宿主原生渲染，这里只是兜底的那一层）。
               与上面那条「入口可见性不随判据漂移」不冲突：那说的是**暂时读不到点**这类判据，
               而这里是「用户把这个功能关了」——此时入口本身就不该存在。 */}
-          {entryEnabled && (
+          {entryEnabled && rollbackSlot !== 'hidden' && (
           <button
             type="button"
             className={css.chatActionBtn}
-            disabled={button.kind !== 'enabled'}
+            disabled={rollbackSlot !== 'enabled'}
             aria-label={t('chat.entry.label')}
             title={reasonKey === null ? t('chat.entry.label') : t(reasonKey as 'chat.entry.disabled.noTurn')}
             onClick={openDialog}
@@ -518,13 +523,24 @@ export class ChatEntryErrorBoundary extends Component<ChatEntryBoundaryProps, Ch
     if (!this.state.failed) return this.props.children
     const text = this.state.row === null ? '' : this.state.row.text
     const names = this.state.row === null ? [] : this.state.row.fileNames
+    /**
+     * 稿 fallback 态（C-1 第六屏）：动作行**只留「时刻 + 复制」**，↺ 不出现 —— 这里已经证伪了
+     * 整条渲染路径，再去谈「有没有回退点」没有意义。时刻从节点 data.time 现算（不依赖已崩的投影），
+     * 读不到就整段不显示（与正常路径同一口径）。
+     */
+    const clock = formatChatEntryClock(readChatEntryNodeData(this.props.node).time)
     return (
-      <div
-        className={`${css.chatEntryScope} ${css.chatEntryRow} ${css.chatBubble} ${css.chatFallbackBubble}`}
-        data-chat-entry-fallback=""
-      >
-        <span className={css.chatBubbleText}>{text}</span>
-        {names.length > 0 && <span className={css.chatFileMeta}>{names.join(' / ')}</span>}
+      <div className={css.chatEntryScope}>
+        <div className={css.chatEntryRow}>
+          <div className={`${css.chatBubble} ${css.chatFallbackBubble}`} data-chat-entry-fallback="">
+            <span className={css.chatBubbleText}>{text}</span>
+            {names.length > 0 && <span className={css.chatFileMeta}>{names.join(' / ')}</span>}
+          </div>
+          <div className={css.chatEntryActions}>
+            {clock !== null && <span className={css.chatEntryTime}>{clock}</span>}
+            <ChatEntryCopyAction text={text} t={this.props.t} />
+          </div>
+        </div>
       </div>
     )
   }

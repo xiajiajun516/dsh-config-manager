@@ -25,6 +25,7 @@ import {
   buildChatEntrySafeRow,
   buildChatEntryView,
   chatEntryButtonState,
+  chatEntryRollbackSlot,
   chatEntryTurnPhase,
   CHAT_ENTRY_DISABLED_KEYS,
   CHAT_ENTRY_WARN_PREFIX,
@@ -1606,6 +1607,43 @@ test('i18n: every chat entry key used by the new surface exists in zh and en (sa
     assert.ok(typeof chatEn[key as keyof typeof chatEn] === 'string', 'en missing ' + key)
   }
   assert.deepEqual(Object.keys(chatZh).sort(), Object.keys(chatEn).sort(), 'zh and en must stay mirror images')
+})
+
+/* ------------------------------------------------------------ C-1 动作行槽（shift 1：↺ 何时只剩复制） */
+
+test('C-1 ↺ 槽：可点 → enabled；读取中 → disabled（置灰仍占位，入口不随暂态漂移）', () => {
+  assert.equal(chatEntryRollbackSlot({ kind: 'enabled', turn: 3 }), 'enabled')
+  assert.equal(
+    chatEntryRollbackSlot({ kind: 'disabled', code: 'pointsPending', key: CHAT_ENTRY_DISABLED_KEYS.pointsPending }),
+    'disabled',
+    '还在读回退点 = 没有结论，入口留着但灰 —— 与稿 pending 态一致',
+  )
+})
+
+test('C-1 ↺ 槽：已证实没有可回退的点 → hidden（只剩复制）', () => {
+  for (const code of ['noPoint', 'turnOpen', 'turnUnknown'] as const) {
+    assert.equal(
+      chatEntryRollbackSlot({ kind: 'disabled', code, key: CHAT_ENTRY_DISABLED_KEYS[code] }),
+      'hidden',
+      `${code}：本回合已有结论（无点 / 未结束 / 收尾未知），↺ 不该留着让人反复点`,
+    )
+  }
+})
+
+test('C-1 ↺ 槽：稿未覆盖的两码保持 disabled —— 判据缺失不等于「已证实没有」', () => {
+  for (const code of ['noTurn', 'noSession'] as const) {
+    assert.equal(
+      chatEntryRollbackSlot({ kind: 'disabled', code, key: CHAT_ENTRY_DISABLED_KEYS[code] }),
+      'disabled',
+      `${code} 是「取不到判据」（稿六态之外），按最少改动保持置灰占位`,
+    )
+  }
+})
+
+test('C-1 ↺ 槽：六种禁用码只有三种会隐藏入口（hidden 集合是契约，不许悄悄扩大）', () => {
+  const codes = Object.keys(CHAT_ENTRY_DISABLED_KEYS) as ChatEntryDisabledCode[]
+  const hidden = codes.filter((code) => chatEntryRollbackSlot({ kind: 'disabled', code, key: CHAT_ENTRY_DISABLED_KEYS[code] }) === 'hidden')
+  assert.deepEqual(hidden.sort(), ['noPoint', 'turnOpen', 'turnUnknown'])
 })
 
 function rawTextOf(payload: unknown): string {

@@ -644,9 +644,11 @@ export function MyConfigsView({
     authFailed: statusFailed,
   })
 
+  /** 删除确认的目标名（弹窗正文用；读不到给空串，渲染前一律 redact） */
+  const deleteTargetName = (myItems ?? []).find((it) => it.id === confirmDeleteId)?.name ?? ''
+
   /** 已上传条目投影（Host 状态 → 徽章模型） */
-  const itemViews = (myItems ?? []).map((entry) => {
-    const status = itemStatusFromHost(entry)
+  const itemViews = (myItems ?? []).map((entry) => {    const status = itemStatusFromHost(entry)
     const view = toMyItemView(entry, status, uiT)
     return { entry, view, badge: view.badge }
   })
@@ -745,6 +747,11 @@ export function MyConfigsView({
         cmT={cmT}
         uiT={uiT}
         patchInstall={patchInstall}
+        onBack={closeInstall}
+        onRetry={() => {
+          const entry = pendingInstallEntry.current
+          if (entry !== null) void runDownload(entry)
+        }}
       />
     )
   }
@@ -806,12 +813,16 @@ export function MyConfigsView({
       >
         <Checkbox checked={dontAsk} onChange={setDontAsk} label={t('disclaimer.dontAsk')} />
       </ConfirmDialog>
-      {/* 删除确认弹窗（二次确认；不可恢复；确认执行中 busy 防重复提交） */}
+      {/* 删除确认弹窗（二次确认；不可恢复；确认执行中 busy 防重复提交）。
+          M-6 定稿（2026-12-09）：正文两段（后果 + 已收录会开下架 PR），删除中换成
+          「正在删除「X」…」并禁用一切关闭途径（ConfirmDialog 的 busy 已覆盖遮罩/Esc/取消）。 */}
       <ConfirmDialog
         open={confirmDeleteId !== null}
         title={t('myconfigs.delete.confirmTitle')}
-        message={t('myconfigs.delete.confirmText')}
-        confirmLabel={t('myconfigs.delete.confirm')}
+        message={deletingId !== null
+          ? t('myconfigs.delete.busyText', { name: redact(deleteTargetName) })
+          : t('myconfigs.delete.confirmText', { name: redact(deleteTargetName) })}
+        confirmLabel={deletingId !== null ? t('myconfigs.delete.busyConfirm') : t('myconfigs.delete.confirm')}
         cancelLabel={t('common.cancel')}
         danger
         busy={deletingId !== null}

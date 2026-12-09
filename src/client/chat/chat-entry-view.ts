@@ -657,6 +657,36 @@ export function chatEntryButtonState(options: {
   return { kind: 'enabled', turn: turn.turn }
 }
 
+/**
+ * 动作行第三个槽（↺ 回退）该以什么形态出现（C-1 定稿 2026-12-09）。
+ *
+ * 三种槽：
+ *  · `enabled`  —— 可点（`chatEntryButtonState` 命中回退点）；
+ *  · `disabled` —— 置灰但**仍占位**：判据只是「还没读出来」（读取中），入口不随暂态漂移；
+ *  · `hidden`   —— 只剩复制：已经**证实**这一条没有可回退的点（无点 / 回合未结束 / 收尾状态未知），
+ *                  这时留一颗点不动的 ↺ 只会让用户反复去试。
+ *
+ * 稿的六态与禁用码的对应（`chat-entry.html` 的 `dsh-states`）：
+ *  `enabled` → enabled；`pending` → pointsPending（置灰）；`nopoint` → noPoint、
+ *  `turnopen` → turnOpen、`sessionunknown` → turnUnknown（三者只剩复制）；`fallback` → 错误边界（无 ↺）。
+ *
+ * `noTurn` / `noSession` **不在稿的六态里**（稿未覆盖）：保持 `disabled` —— 「取不到回合/会话标识」
+ * 是判据缺失，不是「已证实没有」，与上面三种「本回合的结论」性质不同。
+ */
+export type ChatEntryRollbackSlot = 'enabled' | 'disabled' | 'hidden'
+
+export function chatEntryRollbackSlot(button: ChatEntryButton): ChatEntryRollbackSlot {
+  if (button.kind === 'enabled') return 'enabled'
+  switch (button.code) {
+    case 'pointsPending': return 'disabled'
+    case 'noPoint':
+    case 'turnOpen':
+    case 'turnUnknown': return 'hidden'
+    case 'noTurn':
+    case 'noSession': return 'disabled'
+  }
+}
+
 import {
   retryChatPointUntilHit,
   ChatPointWindowController,
