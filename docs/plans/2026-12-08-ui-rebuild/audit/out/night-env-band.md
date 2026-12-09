@@ -122,3 +122,117 @@ band 是**纯展示行**：两态只有 tone / 圆点配色 / 文案 / 右侧元
 - 只渲染左侧 → **10.71 %**，差 0.7 pp 卡在门外 ⇒ **要不要为「上次体检 03:00」加字段，直接决定这屏能不能过 10 %**。加字段 = 动 API 契约（三选一里最贵的那档），而这个时刻**是装饰性元信息**（`grep generatedAt|scannedAt|timestamp` 在 coverage 视图 0 命中）。
 - **建议**：先按「省略右侧」实现（不扩契约），实测若确实落在 10.7 %，再拿这个 0.7 pp 去申请扩字段 —— 用实测数字申请，比现在拍板合理。
 - attention 侧不受影响：它的 band 右侧本来就是链接「去处理」（38 px，7.0 % ⇒ 0.46 pp），**不需要任何新数据**，完整可渲染。
+
+## 9. 接入清单（给工兵照抄；本轮不写渲染代码）
+
+> 依据：§2 数据源、§8 推算。所有行号取 HEAD `14f91872` 的 `HealthCards.tsx` / `RecoveryPanel.tsx`。
+
+### 9.1 `HealthCards.tsx` 的确切改动（4 处）
+
+| # | 位置 | 改什么 |
+| --- | --- | --- |
+| 1 | L45 旁（`const [cards, setCards] = useState…` 之后） | `const [band, setBand] = useState<HealthBandView \| null>(null)` |
+| 2 | L56 `const rollbackFn = …` 之后、L57 `Promise.allSettled([` 里**加第 5 路** | `call(recoveryApi.status === undefined ? undefined : () => recoveryApi.status.call(recoveryApi))`（`recoveryApi` 已在手，**同一批不增请求轮次**），解构改成 `([layoutRes, coverageRes, sessionRes, rollbackRes, statusRes])` |
+| 3 | L176 `setCards(next)` **之前** | `if (statusRes.status === 'fulfilled') setBand(healthBandView(statusRes.value))`；`else setBand(null)` —— **拿不到就不画 band，绝不写「本机状态正常」**（与「读不到 ≠ 没有」同口径） |
+| 4 | L180 守卫 | `if (cards.length === 0) return null` → `if (cards.length === 0 && band === null) return null` |
+
+**`HealthCardView` 类型不用扩**：band 不是第五张卡，是网格上方的一行，走**独立 state**（扩进 `cards` 会让它被 `.metricGrid` 的两列栅格排进去）。
+
+### 9.2 渲染单元 JSX 骨架（12 行，先省略右侧「上次体检」）
+
+```tsx
+{/* L183 <div className={css.metricGrid}> 之前 */}
+{band !== null && (
+  <div className={css.band} data-tone={band.tone} role="status">
+    <span className={css.bandDot} data-tone={band.tone} aria-hidden="true" />
+    <span className={css.bandText}>
+      {band.tone === 'ok'
+        ? t('environment.health.band.ok')
+        : `${t('environment.health.band.alert', { count: String(band.categories) })}${t('environment.health.band.sep')}${detail}`}
+    </span>
+    <span className={css.statusSpacer} />
+    {band.actionable && (
+      <button type="button" className={css.bandAction} onClick={() => { onOpen('layout') }}>
+        {t('environment.health.band.action')}
+      </button>
+    )}
+  </div>
+)}
+```
+
+`detail` 由**纯数据**拼（不在 tsx 里拼中文）：建议在同一个 `recovery-view.ts` 里加
+
+```ts
+/** 只给键与参数，排序 = 稿的顺序（事故 → 残留锁 → 安全模式 → 中断复制） */
+export function bandDetailParts(v: HealthBandView): { key: string; params?: Record<string, string> }[]
+```
+
+渲染层 `parts.map((p) => t(p.key, p.params)).join(t('environment.health.band.sep'))`。
+
+**右侧「上次体检 03:00」这一轮不渲染**，留一行注释说明：实现里没有任何「本次体检时刻」字段（`grep generatedAt|scannedAt|timestamp` 在 `coverage-audit-view.ts` 0 命中）；为装饰性元信息扩 API 契约不值。**按 §8 推算：省略右侧 → 10.71%；完整 → 9.86%。**
+
+### 9.3 文案字典键（`src/client/locales/sessions.ts`，zh / en 各一条）
+
+| 键 | zh | en |
+| --- | --- | --- |
+| `environment.health.band.ok` | 本机状态正常：没有待处理的恢复事项 | Everything is healthy: nothing to recover |
+| `environment.health.band.alert` | 有 {count} 件事需要处理 | {count} item(s) need attention |
+| `environment.health.band.sep` | ： | : |
+| `environment.health.band.incidents` | {count} 条事故 | {count} incident(s) |
+| `environment.health.band.lock` | 1 个残留锁 | 1 stale lock |
+| `environment.health.band.safeMode` | 安全模式 | safe mode |
+| `environment.health.band.incomplete` | {count} 个中断复制残留 | {count} interrupted copy(ies) |
+| `environment.health.band.incompleteUnreadable` | 中断复制残留（读不到） | interrupted copies (unreadable) |
+| `environment.health.band.action` | 去处理 | Review |
+
+> `sep` 是独立键：稿用「：」连主句与明细，拼接分隔符不能硬编码（i18n 守卫）。
+> `incidents` / `incomplete` 带 `{count}`；`lock` / `safeMode` 是**类别**（每类恒 1），按稿原句不显示数字。
+
+### 9.4 CSS 声明清单（交工兵；值全部是稿的 computed，实测取自两态）
+
+**`.envPage .band`**（hit 2 屏 ×1）
+
+| 属性 | 值 | 依据 |
+| --- | --- | --- |
+| `display` / `align-items` | `flex` / `center` | 稿 `.p-band` |
+| `column-gap` | `8px` | 稿 `gap:8px` |
+| `padding` | `6px 12px` | 四边实测 6/12 |
+| `border-radius` | `8px` | 稿 |
+| `border` | `1px solid`，颜色 = **tone 色 35%** | 实测 `border-top-width:1px`，色为 tone 色 `.35` |
+| `font-size` / `line-height` / `font-weight` | `12.5px` / `18.75px` / `400` | 稿 |
+| 底色/字色（ok） | 底 `rgba(21,122,70,.1)`、字 `rgb(21,122,70)` | 走 `color-mix` + token |
+| 底色/字色（alert） | 底 `rgba(173,33,25,.08)`、字 `rgb(173,33,25)` | 同上 |
+| 高度 | **不写死**：ok 自然 33、alert 自然 38 | 内容 + padding + 1px 边框 |
+
+**`.envPage .bandDot`**（hit 2）
+
+| 属性 | 值 |
+| --- | --- |
+| `width` / `height` | `6px` / `6px` |
+| `border-radius` | `50%` |
+| `background-color` | `[data-tone="ok"]` = `rgb(21,122,70)`；`[data-tone="alert"]` = `rgb(173,33,25)`（token/color-mix） |
+
+**`.envPage .bandText`**（hit 2）：`font-size:12.5px; line-height:18.75px; font-weight:400;`（颜色继承 band）
+
+**`.envPage .bandAction`**（hit 1，仅 alert）
+
+| 属性 | 值 | 依据 |
+| --- | --- | --- |
+| `font-size` / `line-height` / `font-weight` | `12.5px` / `18.75px` / `600` | 实测 link 为 flex + 600 |
+| `color` | `rgb(57,103,199)`（稿 `color(srgb .2255 .4033 .779)`） | 走 `--cm-*` 强调色 |
+| `column-gap` / `row-gap` | `4px` | 实测 |
+
+> 颜色一律 `--cm-*` / `color-mix`，不写字面量 rgb（`css-token-guard` 会拦）；`font-size:12.5px` 若被 `css-scale-guard` 挡，按既有档位（`--cm-fs-run` 一类）取值，**不要取整回旧档**。
+
+### 9.5 一个产品决定（指到具体行，不是抽象描述）
+
+补 band 后「同一句话」会在**两处存在**，但**不在同一屏**：
+
+| 位置 | 代码 | 何时出现 | 文案 |
+| --- | --- | --- | --- |
+| 健康段（补 band 后） | `HealthCards.tsx` 新增 band | health 段 | 「本机状态正常：没有待处理的恢复事项」/「有 N 件事需要处理：…」 |
+| 维护页·有事态 | `RecoveryPanel.tsx:539-541` `SectionTitle.subtitle` | `needsAttention` 为真 | `t('recovery.requiredHint')`「有需要处理的恢复事项」 |
+| 维护页·空态 | `RecoveryPanel.tsx:612-614` `statusLine + recoveryEmptyBar` | 确知无事项 | `t('recovery.empty')`「暂无需要处理的恢复事项。」 |
+
+**结论**：三处**不会同屏重复**（health 段与维护页是两个 subView），技术上不冲突；需要产品点头的只是**表达一致性**——健康段用「带色条 + 圆点 + 行动链接」，维护页用「副标题 + 一行状态行」。
+**若将来把 band 复用到维护页**，必须**同时删掉 612-614 那行**，否则同屏两处说同一句话。
