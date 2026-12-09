@@ -2415,7 +2415,17 @@
       "id": "sync-hint",
       "label": "灰色说明",
       "design": "[data-slot=\"main\"] .sy-hint",
-      "impl": "[class*=\"hint\"], [class*=\"Hint\"]"
+      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
+      "only": [
+        "sync-autosync",
+        "sync-confirm",
+        "sync-conflict",
+        "sync-push-preview",
+        "sync-restore",
+        "sync-settings",
+        "sync-v2-tasks",
+        "sync-workdir"
+      ]
     },
     {
       "id": "sync-file",
@@ -4118,6 +4128,16 @@
       "only": [
         "market-detail"
       ]
+    },
+    {
+      "id": "sync-main-desc",
+      "label": "卡内灰色说明",
+      "design": "[data-slot=\"main\"] .sy-card-desc",
+      "impl": "[class*=\"hint\"]",
+      "only": [
+        "sync-main"
+      ],
+      "note": "sync-main 的灰色说明是卡片描述类（.sy-card-desc），不是 .sy-hint；裁决 3 拆条 2026-12-09"
     }
   ]
 }
