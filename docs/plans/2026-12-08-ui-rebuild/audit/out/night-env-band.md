@@ -300,3 +300,69 @@ export function bandDetailParts(v: HealthBandView): { key: string; params?: Reco
 - **PASS**：数据层（`healthBandView` + `bandDetailParts`）与渲染接上 · 两屏 band 文案与稿**逐字一致** · `data-tone` 正确 · band 位置紧贴网格之前 · 网格对齐差仅 3 px · `typecheck` 0 · `build` 0（2.6 s）· `recovery-view.test.ts` **29 pass / 0 fail** · 未写任何 `*.module.css`
 - **FAIL**：像素只收 1.68 pp（推算 4.25），`env-health` 仍 **13.28 %**；`env-health-attention` **+0.17 pp**（band 插入把缺待办块的位移放大了一点）
 - **NOT VERIFIED**：① 工兵写完四条 CSS 后的真实落点（我这轮注入的近似 CSS 反而让 health 到 13.65，说明**注入不等于真写**，必须等他落地后复跑）· ② 「右侧时刻」省略造成的对齐损失（0.84 pp 面积）未单独实测
+
+## 11. band CSS 落地后的实测（含一条**意外收获**：修 10px 位移，env-health 进门）
+
+### 11.1 三层实测（`.ev-body`，入仓脚本）
+
+| 状态 | `env-health` | `env-health-attention` |
+| --- | ---: | ---: |
+| 接入前 | 14.96 % | 17.04 % |
+| 接入后·无 band CSS（本仓 §10） | 13.28 % | 17.21 % |
+| **接入后·有 band CSS（工兵落地的真实 CSS）** | **13.65 %** | **16.67 %** |
+| **再有 + `.segGroup{margin-bottom:0}`（诊断注入）** | **7.94 %** ✅ **进门** | **12.80 %** |
+
+> 注意第三层：**有 band CSS 反而比无 CSS 差 0.37 pp**（13.65 vs 13.28）。这不是 band 写错了，见 §11.2。
+
+### 11.2 为什么"写了 CSS 反而更差" —— 10 px 位移
+
+| 元素 | 稿 | 实现 | 差 |
+| --- | --- | --- | ---: |
+| 分段条 `.ev-seg` / `.segGroup` | 28 高、**无下边距** | 28 高、**`margin-bottom: 10px`** | +10 |
+| `.p-band` / `.band` 顶 | 40 | **50** | +10 |
+| `.p-metrics` / `.metricGrid` 顶 | 85 | **95** | +10 |
+| band 高度 | 33 | **33** ✅ | 0 |
+| band 宽度 | 542 | **542** ✅ | 0 |
+
+band 的**尺寸与配色已经与稿完全一致**（33 高 / 542 宽），但整块比稿低 10 px；无 CSS 时 band 只有文字高（~19 px），反而"歪打正着"接近稿的顶边，所以那版数字略好。
+**根因不在 band，在分段条容器**：`.segGroup` 自带 `margin-bottom: 10px`（实测子元素 `mb:10px`，行高 38 = 28 + 10），而稿的间距由 `.ev-body` 的 `row-gap:12px` 提供 —— 等于**间距被写了两次**。
+
+### 11.3 修掉这 10 px 的实测（一条声明，作用域）
+
+注入 `[class*="envPage"] [class*="segGroup"]{margin-bottom:0}`：
+
+| 屏 | 修前 | **修后** | 收益 |
+| --- | ---: | ---: | ---: |
+| `env-health` | 13.65 % | **7.94 %** | **−5.71 pp** 🎯 首次进 10% 门 |
+| `env-health-attention` | 16.67 % | **12.80 %** | −3.87 pp |
+
+（把 `.actionRow` 硬压成 `height:28px` 得到**完全相同**的 7.94 / 12.80 —— 证明那 10 px 就是这一条下边距，没有别的来源。）
+
+**交给工兵的一行**（作用域，不动共用类）：
+```css
+.envPage [class*="segGroup"] { margin-bottom: 0; }
+```
+
+### 11.4 与 §8 推算的对照
+
+| | 推算（§8） | 实测 |
+| --- | ---: | ---: |
+| `env-health`（省略右侧时刻） | 10.71 % | **7.94 %** |
+
+**实测比推算好 2.8 pp**：推算只算了 band 自身的 5.67 pp 面积，**没算"修位移会连带对齐网格"**这一层（网格 350 px 高，10 px 位移在里面制造的差比 band 面积本身更大）。
+
+### 11.5 一个口径提醒
+
+修完后 **整槽位**口径是 **20.96 %**（比修前的 17.44 % 更高）—— 因为整槽位里包含稿的 `.ev-nav`（44 px）而实现没有，位移一改，内容相对那段空白的位置就变了。**env 只认 `.ev-body`**，整槽位数字仅作参考，不要混着引用。
+
+### 11.6 结论
+
+1. **band 方案兑现且超额**：`env-health` 14.96 → **7.94 %**，env 第二屏进门（第一屏 `env-repair` 9.33 %）。
+2. **attention 仍差 2.8 pp**（12.80 %）：它缺 `.p-todo`（27.66 pp 面积），补完按 §`night-env-todo.md` 推算可到 ~8.9 %。
+3. **顺序**：先让工兵落那一行 `margin-bottom:0`（1 条声明，作用域）→ 我复跑确认 7.94 → 再做 todo。
+
+### 11.7 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：band CSS 落地后的三层实测（含"有 CSS 反而差"的反常并定位到 10 px）· 10 px 根因定位到 `.segGroup{margin-bottom:10px}`（子元素实测 + 两条等价注入互证）· **`env-health` 7.94 % 首次进门** · 与 §8 推算的差值有解释（位移层未计入）
+- **FAIL**：`env-health-attention` 12.80 % 未进门（缺 todo）；`env-health` 的 7.94 目前靠**注入**验证，要等工兵落那一行才是真实状态
+- **NOT VERIFIED**：落盘后的复跑（等 1 行 CSS 提交）· todo 补完后的真实值
