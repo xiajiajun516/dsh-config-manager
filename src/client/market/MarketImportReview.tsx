@@ -15,6 +15,11 @@
  *        （`.marketReviewPage`，min-height 320px 防塌陷），由父页给出「标题 + 返回列表」页头，
  *        列表视图整块让位。滚动只发生在步内那一个区域（`.marketReviewScroll`）或选择步的树列表里。
  *
+ * M-2 定稿（2026-12-09）：每步顶部补上稿里的标题块（`SectionTitle`，稿 `sy-head`），
+ * 预览步与确认步的「安装内容 / 本次导入」明细卡复用 `common/controls` 的 `KeyValueList`
+ * （`.factGrid` 键值网格）。**不新建视觉类**：产品侧没有稿里 `.hm-comp-row` 那种单列明细行，
+ * 形态差已登记为待裁决项（见 DESIGN.md 名册），不在这里自造。
+ *
  * 状态归属：本组件**受控**（selection / resolutions / result 全由父组件持有并持久化进 runStore
  * 切片），因为这两个父页面都要求「切 tab / 刷新后勾选不丢」。步骤与筛选是纯瞬态（组件自持）。
  *
@@ -37,7 +42,9 @@ import {
   type MarketPickerFilter, type MarketReviewStep,
 } from '../../ui/market-import.ts'
 import { redact } from '../../security/redaction.ts'
-import { Badge, Banner, Button, Chip, Empty, Segmented, Stepper } from '../common/ui.tsx'
+import { Badge, Banner, Button, Card, Empty, SectionTitle, Segmented, Stepper } from '../common/ui.tsx'
+import { KeyValueList } from '../common/controls/index.ts'
+import type { KeyValueItem } from '../common/controls/index.ts'
 import { ContentPicker } from '../common/ContentPicker.tsx'
 import { ConflictList } from '../import/ConflictList.tsx'
 import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
@@ -58,6 +65,25 @@ const STEP_LABEL: Record<MarketReviewStep, MarketStepLabelKey> = {
   conflicts: 'review.step.conflicts',
   confirm: 'review.step.confirm',
   result: 'review.step.result',
+}
+
+/**
+ * 条目来源与供应链（**只有市场通道有**：装回本地的内容是用户自己上传的，没有「非官方审核」这层语义）。
+ *
+ * 这些字段来自宿主 `MarketItemDetail`（`repo` / `downloadedAt` / `author` / `description` /
+ * `version` / `warnings`）。不传 = 预览步不渲染「来源与审核」卡，行为与改造前一致。
+ */
+export interface MarketReviewSource {
+  /** 宿主给出的供应链警示（恒展示；invalid 时叠加 errors） */
+  warnings: string[]
+  /** 本次下载实际读取的仓库 URL */
+  repoUrl: string
+  /** 下载 / 校验时间（宿主 ISO 或本地化文本，原样展示） */
+  downloadedAt: string
+  /** 作者自述（`author · description`，由调用方拼好；空串 = 该行不显示） */
+  authorNote: string
+  /** 条目版本号（空串 = 该行不显示） */
+  version: string
 }
 
 export interface MarketImportReviewProps {
@@ -89,12 +115,16 @@ export interface MarketImportReviewProps {
   onErrorChange: (message: string | null) => void
   /** 条目展示名（回滚确认文案用） */
   itemName: string
+  /** 条目来源与供应链（市场通道传入；装回本地不传） */
+  source?: MarketReviewSource
+  /** 返回列表（页面级；不传 = 动作行没有「返回列表」/「完成」） */
+  onBack?: () => void
 }
 
 export function MarketImportReview({
   importApi, t, cmT, zipPath, plan, selection, onSelectionChange, resolutions,
   onResolutionsChange, onPlanChange, importing, onImportingChange, result, onResultChange,
-  onErrorChange, itemName,
+  onErrorChange, itemName, source, onBack,
 }: MarketImportReviewProps) {
   /** 当前步骤（瞬态：不进持久化，刷新回到第一步 —— 勾选与决策本身不丢） */
   const [step, setStep] = useState<MarketReviewStep>('preview')
@@ -115,6 +145,8 @@ export function MarketImportReview({
   const conflictItems = marketConflictItems(plan)
   const hasConflicts = conflictItems.length > 0
   const excludedCount = rows.filter((r) => !r.selected).length
+  /** 计划里的插件安装项数（`PlanItemKind` 的 Install；与执行侧同一份计划） */
+  const pluginInstallCount = plan.items.filter((item) => item.kind === 'Install').length
 
   /**
    * 冲突决策收集器：从持久化的决策表重建（刷新后勾选与决策都不丢）。
@@ -206,7 +238,7 @@ export function MarketImportReview({
     }
   }
 
-  /** 计数徽章行（预览步与确认步共用同一份口径）。 */
+  /** 计数徽章行（预览步的「将改动 / 已一致 / 冲突 / 已取消 / 需重启」）。 */
   const countBadges = (
     <div className={css.statRow}>
       <Badge kind="info">{t('review.changeCount', { selected: String(summary.selected), total: String(summary.total) })}</Badge>
@@ -218,31 +250,18 @@ export function MarketImportReview({
     </div>
   )
 
-  /**
-   * 分区级小结（逐项摘要降维；确认步只列还有勾选项的分区）。
-   *
-   * 卡片之间的间距由容器 `.conflictList` 的 `gap: 8px` 提供 —— 直接并排 `.conflictItem`
-   * 是没有间距的（`.conflictItem` 自己不带上外边距），与冲突卡保持同一套行间节奏。
-   */
-  const renderSectionRows = (onlySelected: boolean): ReactNode => (
-    <div className={css.conflictList}>
-      {sectionSummaries
-        .filter((s) => !onlySelected || s.selectedUnits > 0 || s.totalUnits === 0)
-        .map((s) => (
-          <div key={s.section} className={css.conflictItem}>
-            <div className={css.conflictHead}>
-              <Chip>{labelOf(s.section)}</Chip>
-              <span className={css.pickerCount}>
-                {t('review.sectionUnits', { selected: String(s.selectedUnits), total: String(s.totalUnits) })}
-              </span>
-              {s.willChange > 0 && <Badge kind="info">{t('review.changeWillChange', { count: String(s.willChange) })}</Badge>}
-              {s.unchanged > 0 && <Badge kind="ok">{t('review.changeUnchanged', { count: String(s.unchanged) })}</Badge>}
-              {s.highRisk && <Badge kind="warn">{cmT('picker.highRisk')}</Badge>}
-            </div>
-          </div>
-        ))}
-    </div>
-  )
+  /** 预览步的「安装内容」明细（稿：版本 / 分区 / 条目 / 插件待安装 / 路径需映射 / 冲突 / 密钥待补录）。 */
+  const contentItems: KeyValueItem[] = [
+    ...(source !== undefined && source.version !== ''
+      ? [{ label: t('review.content.version'), value: source.version, mono: true }]
+      : []),
+    { label: t('review.content.sections'), value: String(sectionSummaries.length) },
+    { label: t('review.content.items'), value: String(plan.items.length) },
+    { label: t('review.content.plugins'), value: String(pluginInstallCount) },
+    { label: t('review.content.paths'), value: String(plan.pathMappings.length) },
+    { label: t('review.content.conflicts'), value: String(summary.conflicts) },
+    { label: t('review.content.secrets'), value: String(plan.missingSecrets.length) },
+  ]
 
   /** 单元行徽章（树内表达「会不会写盘」；与筛选共用同一份 unitIndex 判定）。 */
   const unitBadge = (section: SectionId, unitId: string): ReactNode => {
@@ -265,25 +284,53 @@ export function MarketImportReview({
       {active === 'preview' && (
         <>
           <div className={css.marketReviewScroll}>
+            {/* 稿：Stepper 之下是 sy-head（标题 + 副标题），再才是内容 */}
+            <SectionTitle
+              title={t('review.preview.title')}
+              subtitle={t('review.preview.meta', { name: redact(itemName) })}
+            />
+            {/* 供应链警示：结论一句（宿主原文的警告逐条跟在下面，恒展示 —— 安全硬约束） */}
+            <Banner kind="warn"><strong>{t('detail.needReview')}</strong></Banner>
+            {source !== undefined && source.warnings.length > 0 && (
+              <ul className={css.warnList}>
+                {source.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+              </ul>
+            )}
+            {source !== undefined && (
+              <Card>
+                <SectionTitle title={t('review.source.title')} />
+                <KeyValueList items={[
+                  { label: t('review.source.review'), value: t('review.source.reviewValue') },
+                  { label: t('review.source.repo'), value: source.repoUrl, mono: true },
+                  { label: t('review.source.downloadedAt'), value: source.downloadedAt },
+                  ...(source.authorNote !== ''
+                    ? [{ label: t('review.source.authorNote'), value: source.authorNote }]
+                    : []),
+                ]} />
+              </Card>
+            )}
+            <Card>
+              <SectionTitle title={t('review.content.title')} />
+              <KeyValueList items={contentItems} />
+            </Card>
+            {countBadges}
             {riskSections.length > 0 && (
               <Banner kind="warn">
                 {t('review.highRiskHint', { sections: riskSections.map(labelOf).join(' / ') })}
               </Banner>
             )}
-            {countBadges}
-            {/* 步骤名由顶部 Stepper 承担：这里再写一遍「本次将改动的内容」是同屏第二次说同一步叫什么 */}
-            {sectionSummaries.length === 0
-              ? <Empty>{t('review.changeEmpty')}</Empty>
-              : renderSectionRows(false)}
           </div>
           <div className={css.actionRow}>
-            <Button onClick={() => { go('select') }}>{t('review.step.select')}</Button>
+            {onBack !== undefined && <Button onClick={onBack}>{t('detail.back')}</Button>}
+            <span className={css.statusSpacer} />
+            <Button variant="primary" onClick={() => { go('select') }}>{t('review.next')}</Button>
           </div>
         </>
       )}
 
       {active === 'select' && (
         <>
+          <SectionTitle title={t('review.select.title')} />
           <Segmented
             items={filterItems}
             active={filter}
@@ -306,6 +353,7 @@ export function MarketImportReview({
             )}
           <div className={css.actionRow}>
             <Button onClick={() => { go(prevMarketStep(active, hasConflicts)) }}>{t('review.back')}</Button>
+            <span className={css.statusSpacer} />
             <Button variant="primary" onClick={() => { go(nextMarketStep(active, hasConflicts)) }}>{t('review.next')}</Button>
           </div>
         </>
@@ -313,12 +361,16 @@ export function MarketImportReview({
 
       {active === 'conflicts' && (
         <>
+          <SectionTitle
+            title={t('review.conflict.title')}
+            subtitle={t('review.conflict.meta', { count: String(conflictItems.length) })}
+          />
           <div className={css.marketReviewScroll}>
-            <Banner kind="warn">{t('review.conflictHint', { count: String(conflictItems.length) })}</Banner>
             <ConflictList collector={collector} t={cmT} onChanged={applyResolutions} />
           </div>
           <div className={css.actionRow}>
             <Button onClick={() => { go(prevMarketStep(active, hasConflicts)) }}>{t('review.back')}</Button>
+            <span className={css.statusSpacer} />
             <Button variant="primary" onClick={() => { go(nextMarketStep(active, hasConflicts)) }}>{t('review.next')}</Button>
           </div>
         </>
@@ -327,9 +379,22 @@ export function MarketImportReview({
       {active === 'confirm' && (
         <>
           <div className={css.marketReviewScroll}>
-            {countBadges}
-            {renderSectionRows(true)}
-            {/* 快照是安全保证（"能不能回滚"），属状态而不是说明：进徽章行，不再用整条 Banner 讲机制 */}
+            <SectionTitle
+              title={t('review.confirm.title')}
+              subtitle={t('review.confirm.meta', { write: String(summary.willChange), skip: String(summary.unchanged) })}
+            />
+            <Card>
+              <SectionTitle title={t('review.confirm.cardTitle')} />
+              <KeyValueList items={[
+                { label: t('review.confirm.write'), value: String(summary.willChange) },
+                { label: t('review.confirm.skip'), value: String(summary.unchanged) },
+                { label: t('review.confirm.plugins'), value: String(pluginInstallCount) },
+                { label: t('review.confirm.secrets'), value: String(plan.missingSecrets.length) },
+                { label: t('review.confirm.paths'), value: String(plan.pathMappings.length) },
+              ]} />
+            </Card>
+            {/* 快照是安全保证（"能不能回滚"），属状态而不是说明：进徽章行，不做成假勾选框
+                （引擎恒创建快照，没有"不创建"这条路径 —— 给一个勾了不生效的控件等于骗人） */}
             <div className={css.statRow}>
               <Badge kind="info">{t('review.confirmHint')}</Badge>
             </div>
@@ -337,6 +402,7 @@ export function MarketImportReview({
           {noSelectionHint && !summary.canImport && <Banner kind="error">{t('review.nothingSelected')}</Banner>}
           <div className={css.actionRow}>
             <Button onClick={() => { go(prevMarketStep(active, hasConflicts)) }}>{t('review.back')}</Button>
+            <span className={css.statusSpacer} />
             <Button
               variant="primary"
               loading={importing}
@@ -354,56 +420,63 @@ export function MarketImportReview({
           <div className={css.marketReviewScroll}>
             {result === null
               ? <Empty>{t('review.changeEmpty')}</Empty>
-              : (
-                <>
-                  {(() => {
-                    const okCount = result.executed.filter((e) => e.status === 'ok').length
-                    const failedCount = result.executed.filter((e) => e.status === 'failed').length
-                    return (
-                      <div className={css.statRow}>
-                        <Badge kind={result.ok ? 'ok' : 'error'}>
-                          {result.ok
-                            ? t('review.resultOk', { count: String(okCount) })
-                            : t('review.resultFailed', { count: String(failedCount) })}
-                        </Badge>
-                        {result.needsRestart && <Badge kind="warn">{t('import.needsRestart')}</Badge>}
-                      </div>
-                    )
-                  })()}
-                  {/* 回滚入口（R4b）：快照 id 随结果回传；没有快照就如实说明，不给假入口 */}
-                  <div className={css.rollbackBox}>
-                    {result.snapshotId !== null ? (
+              : (() => {
+                const okCount = result.executed.filter((e) => e.status === 'ok').length
+                const skippedCount = result.executed.filter((e) => e.status === 'skipped').length
+                const failedCount = result.executed.filter((e) => e.status === 'failed').length
+                return (
+                  <>
+                    <SectionTitle
+                      title={t('review.result.title')}
+                      subtitle={t('review.result.meta', {
+                        write: String(okCount), skip: String(skippedCount), failed: String(failedCount),
+                      })}
+                    />
+                    <Card>
+                      <SectionTitle title={t('review.result.cardTitle')} />
+                      <KeyValueList items={[
+                        { label: t('review.result.write'), value: String(okCount) },
+                        { label: t('review.result.skipped'), value: String(skippedCount) },
+                        { label: t('review.result.failedCount'), value: String(failedCount) },
+                      ]} />
+                    </Card>
+                    {result.needsRestart && <Banner kind="warn">{t('import.needsRestart')}</Banner>}
+                    {rollbackReport !== null && (
                       <>
-                        <Button variant="danger" size="sm" disabled={importing} onClick={() => { setRollbackOpen(true) }}>
-                          {t('review.rollback')}
-                        </Button>
-                        <span className={css.hint}>{t('review.rollbackHint')}</span>
+                        <div className={css.groupLabel}>{t('review.rollbackReport')}</div>
+                        <ul className={css.warnList}>
+                          <li>{t('review.rollbackRestored', { count: String(rollbackReport.restored.length) })}</li>
+                          <li>{t('review.rollbackRemovedPlugins', { count: String(rollbackReport.removedPlugins.length) })}</li>
+                          {rollbackReport.failed.length > 0 && (
+                            <li className={css.warnText}>{t('review.rollbackFailed', { count: String(rollbackReport.failed.length) })}</li>
+                          )}
+                          {rollbackReport.manualHints.length > 0 && (
+                            <li className={css.warnText}>{t('review.rollbackManual', { count: String(rollbackReport.manualHints.length) })}</li>
+                          )}
+                        </ul>
                       </>
-                    ) : (
-                      <span className={css.hint}>{t('review.snapshotMissing')}</span>
                     )}
-                  </div>
-                  {rollbackReport !== null && (
-                    <>
-                      <div className={css.groupLabel}>{t('review.rollbackReport')}</div>
-                      <ul className={css.warnList}>
-                        <li>{t('review.rollbackRestored', { count: String(rollbackReport.restored.length) })}</li>
-                        <li>{t('review.rollbackRemovedPlugins', { count: String(rollbackReport.removedPlugins.length) })}</li>
-                        {rollbackReport.failed.length > 0 && (
-                          <li className={css.warnText}>{t('review.rollbackFailed', { count: String(rollbackReport.failed.length) })}</li>
-                        )}
-                        {rollbackReport.manualHints.length > 0 && (
-                          <li className={css.warnText}>{t('review.rollbackManual', { count: String(rollbackReport.manualHints.length) })}</li>
-                        )}
-                      </ul>
-                    </>
-                  )}
-                </>
+                  </>
+                )
+              })()}
+          </div>
+          {result !== null && (
+            <div className={css.actionRow}>
+              {/* 定稿裁决 4：说明文字在最左，`完成`（primary）在左、`一键回滚`（danger）在它右侧 */}
+              <span className={css.hint}>
+                {result.snapshotId !== null ? t('review.rollbackHint') : t('review.snapshotMissing')}
+              </span>
+              <span className={css.statusSpacer} />
+              {onBack !== undefined && (
+                <Button variant="primary" disabled={importing} onClick={onBack}>{t('review.result.done')}</Button>
               )}
-          </div>
-          <div className={css.actionRow}>
-            <Button onClick={() => { go('select') }}>{t('review.reviewAgain')}</Button>
-          </div>
+              {result.snapshotId !== null && (
+                <Button variant="danger" disabled={importing} onClick={() => { setRollbackOpen(true) }}>
+                  {t('review.rollback')}
+                </Button>
+              )}
+            </div>
+          )}
         </>
       )}
 
