@@ -658,33 +658,21 @@ export function chatEntryButtonState(options: {
 }
 
 /**
- * 动作行第三个槽（↺ 回退）该以什么形态出现（C-1 定稿 2026-12-09）。
+ * 动作行第三个槽（↺ 回退）该以什么形态出现（C-1 定稿 2026-12-09，同日二次修订）。
  *
- * 三种槽：
- *  · `enabled`  —— 可点（`chatEntryButtonState` 命中回退点）；
- *  · `disabled` —— 置灰但**仍占位**：判据只是「还没读出来」（读取中），入口不随暂态漂移；
- *  · `hidden`   —— 只剩复制：已经**证实**这一条没有可回退的点（无点 / 回合未结束 / 收尾状态未知），
- *                  这时留一颗点不动的 ↺ 只会让用户反复去试。
+ * **稿是唯一依据**：稿（`chat-entry.html`）六个状态画的全是「↺ 留在原位」——
+ * 可点时正常、五种禁用码**逐条置灰并在 `title`/`aria-label` 里写原因**（「正在读取回退点…」
+ * 「这个回合没有回退点」「回合还没结束…」「回合收尾状态未知…」）。入口可见性不随判据漂移，
+ * 用户要能看见「为什么现在不能回退」。
  *
- * 稿的六态与禁用码的对应（`chat-entry.html` 的 `dsh-states`）：
- *  `enabled` → enabled；`pending` → pointsPending（置灰）；`nopoint` → noPoint、
- *  `turnopen` → turnOpen、`sessionunknown` → turnUnknown（三者只剩复制）；`fallback` → 错误边界（无 ↺）。
- *
- * `noTurn` / `noSession` **不在稿的六态里**（稿未覆盖）：保持 `disabled` —— 「取不到回合/会话标识」
- * 是判据缺失，不是「已证实没有」，与上面三种「本回合的结论」性质不同。
+ * `hidden` 只留给**错误边界降级**（渲染已崩，那一支根本不渲染这行内的 ↺，不经过本函数）。
+ * 保留这个值是为了让「hidden 只能由降级产出」成为可断言的事实：任何 `ChatEntryDisabledCode`
+ * 都不得映射到 hidden（`chat-entry-view.test.ts` 钉住）。
  */
 export type ChatEntryRollbackSlot = 'enabled' | 'disabled' | 'hidden'
 
 export function chatEntryRollbackSlot(button: ChatEntryButton): ChatEntryRollbackSlot {
-  if (button.kind === 'enabled') return 'enabled'
-  switch (button.code) {
-    case 'pointsPending': return 'disabled'
-    case 'noPoint':
-    case 'turnOpen':
-    case 'turnUnknown': return 'hidden'
-    case 'noTurn':
-    case 'noSession': return 'disabled'
-  }
+  return button.kind === 'enabled' ? 'enabled' : 'disabled'
 }
 
 import {

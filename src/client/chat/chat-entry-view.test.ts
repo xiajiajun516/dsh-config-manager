@@ -347,7 +347,9 @@ test('icon-only：两个入口都只画图标（无文字标签、无边框按�
     assert.match(src, /RefreshIcon/, file + '：必须复用 common/Icon.tsx 的回退图标')
     // 与复制图标同一个观感/触达区（无边框、无文字）
     assert.match(src, /className=\{css\.chatActionBtn\}/, file + '：icon 入口必须用与复制图标同一颗 .chatActionBtn')
-    assert.match(src, /aria-label=\{t\('chat\.entry\.label'\)\}|aria-label=\{rt\('rollback\.preview\.turns'/, file + '：可见文案退到 aria-label，无障碍仍可读')
+    // 2026-12-09（C-1 二次修订）：aria-label 里除入口名，还要在禁用时带上**原因**
+    // （稿的 caption 位置；置灰不说原因 = 用户反复点一颗点不动的按钮）
+    assert.match(src, /aria-label=\{reasonKey === null \? t\('chat\.entry\.label'\) : t\(reasonKey/, file + '：可见文案退到 aria-label，禁用原因也必须在里面')
   }
   // 每条用户消息那颗按钮上不得再出现文字标签
   const entry = sourceOf('ChatEntryView.tsx')
@@ -1620,17 +1622,17 @@ test('C-1 ↺ 槽：可点 → enabled；读取中 → disabled（置灰仍占�
   )
 })
 
-test('C-1 ↺ 槽：已证实没有可回退的点 → hidden（只剩复制）', () => {
-  for (const code of ['noPoint', 'turnOpen', 'turnUnknown'] as const) {
+test('C-1 ↺ 槽：稿里的五种禁用态全部置灰 —— 入口不消失，原因在 title/aria 里', () => {
+  for (const code of ['noPoint', 'turnOpen', 'turnUnknown', 'noTurn', 'noSession'] as const) {
     assert.equal(
       chatEntryRollbackSlot({ kind: 'disabled', code, key: CHAT_ENTRY_DISABLED_KEYS[code] }),
-      'hidden',
-      `${code}：本回合已有结论（无点 / 未结束 / 收尾未知），↺ 不该留着让人反复点`,
+      'disabled',
+      `${code}：稿画的是「↺ 留在原位 + 原因写进 title/aria」，不是把它藏起来`,
     )
   }
 })
 
-test('C-1 ↺ 槽：稿未覆盖的两码保持 disabled —— 判据缺失不等于「已证实没有」', () => {
+test('C-1 ↺ 槽：稿未覆盖的两码同样置灰 —— 判据缺失不等于「已证实没有」', () => {
   for (const code of ['noTurn', 'noSession'] as const) {
     assert.equal(
       chatEntryRollbackSlot({ kind: 'disabled', code, key: CHAT_ENTRY_DISABLED_KEYS[code] }),
@@ -1640,10 +1642,10 @@ test('C-1 ↺ 槽：稿未覆盖的两码保持 disabled —— 判据缺失不�
   }
 })
 
-test('C-1 ↺ 槽：六种禁用码只有三种会隐藏入口（hidden 集合是契约，不许悄悄扩大）', () => {
+test('C-1 ↺ 槽：hidden 只能由错误边界降级产出 —— 任何禁用码都不得隐藏入口', () => {
   const codes = Object.keys(CHAT_ENTRY_DISABLED_KEYS) as ChatEntryDisabledCode[]
   const hidden = codes.filter((code) => chatEntryRollbackSlot({ kind: 'disabled', code, key: CHAT_ENTRY_DISABLED_KEYS[code] }) === 'hidden')
-  assert.deepEqual(hidden.sort(), ['noPoint', 'turnOpen', 'turnUnknown'])
+  assert.deepEqual(hidden, [], 'hidden 不是禁用码的出口（降级那一支根本不渲染这行内的 ↺）')
 })
 
 function rawTextOf(payload: unknown): string {

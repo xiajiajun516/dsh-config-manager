@@ -437,12 +437,14 @@ function ChatEntryBody({ node, sessionId, openFile, openSkill, renderMessageImag
               都会被撤销，整条气泡交回宿主原生渲染，这里只是兜底的那一层）。
               与上面那条「入口可见性不随判据漂移」不冲突：那说的是**暂时读不到点**这类判据，
               而这里是「用户把这个功能关了」——此时入口本身就不该存在。 */}
-          {entryEnabled && rollbackSlot !== 'hidden' && (
+          {entryEnabled && (
           <button
             type="button"
             className={css.chatActionBtn}
             disabled={rollbackSlot !== 'enabled'}
-            aria-label={t('chat.entry.label')}
+            /* 原因两处都要有（稿的 caption 位置）：悬停读 title、读屏读 aria-label ——
+               置灰而不说原因，用户只会反复点一颗点不动的按钮 */
+            aria-label={reasonKey === null ? t('chat.entry.label') : t(reasonKey as 'chat.entry.disabled.noTurn')}
             title={reasonKey === null ? t('chat.entry.label') : t(reasonKey as 'chat.entry.disabled.noTurn')}
             onClick={openDialog}
             /* 只读判据（零样式、零文案）：重试窗口开着时置位 —— 排障时一眼看出「正在读取」是暂态还是终态 */
