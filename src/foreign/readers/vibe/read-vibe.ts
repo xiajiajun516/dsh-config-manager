@@ -24,15 +24,15 @@
  * 三份都说「VS Code（`~/.vibe`，**无平台分支**）+ messages.jsonl 目录源」，且 $VIBE_HOME 是追加语义
  * （read-vault §10.3-3 专门点出与 continue 的替换语义不同）。本实现按 chat-import。
  */
-import { envValue, joinFor, normalizePlatform } from './platform-paths.ts';
-import type { ForeignPlatform } from './platform-paths.ts';
-import { irBump, irEarlier, irSafeTime, irStr, irTextBlock, irToolCallBlock, irToolResultBlock, parseJsonlObjects } from './session-ir.ts';
-import type { IrBlock, IrParseStats, IrTimeMs } from './session-ir.ts';
-import { isDirectory, isFile, listDirNames, readJsonSafe, readTextSafe, statOrNull } from './session-read.ts';
-import { firstUserText } from './session-source.ts';
-import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import { isRecord } from '../utils/guards.ts';
-import type { ForeignSkip } from './types.ts';
+import { envValue, joinFor, normalizePlatform } from '../../platform-paths.ts';
+import type { ForeignPlatform } from '../../platform-paths.ts';
+import { irBump, irEarlier, irSafeTime, irStr, irTextBlock, irToolCallBlock, irToolResultBlock, parseJsonlObjects } from '../../session-ir.ts';
+import type { IrBlock, IrParseStats, IrTimeMs } from '../../session-ir.ts';
+import { isDirectory, isFile, listDirNames, readJsonSafe, readTextSafe, statOrNull } from '../../session-read.ts';
+import { firstUserText } from '../../session-source.ts';
+import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from '../../session-source.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 export const VIBE_HOME_ENV = 'VIBE_HOME';
 export const VIBE_DEFAULT_DIR = '.vibe';

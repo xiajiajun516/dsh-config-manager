@@ -13,11 +13,11 @@
  * 读盘逻辑**不在这里重复实现**：三表 + JSON TEXT 列的解析与 opencode 完全同构，
  * 复用 `read-opencode.ts` 的家族读器（同一来源族只允许一份实现）。
  */
-import { jsonCell, MESSAGE_DATA_KEYS, posixShareDbPath, prefixCounts, readOpencodeFamily } from './read-opencode.ts';
-import type { FamilyReadOptions, FamilySessionView, SqliteDeps, SqlitePathInput, SqliteSessionFile } from './read-opencode.ts';
-import type { SqliteRow } from './sqlite.ts';
-import type { SessionReadOutcome } from './session-source.ts';
-import { isRecord } from '../utils/guards.ts';
+import { jsonCell, MESSAGE_DATA_KEYS, posixShareDbPath, prefixCounts, readOpencodeFamily } from '../opencode/read-opencode.ts';
+import type { FamilyReadOptions, FamilySessionView, SqliteDeps, SqlitePathInput, SqliteSessionFile } from '../opencode/read-opencode.ts';
+import type { SqliteRow } from '../../sqlite.ts';
+import type { SessionReadOutcome } from '../../session-source.ts';
+import { isRecord } from '../../../utils/guards.ts';
 
 /** mimocode 的库：`<home>/.local/share/mimocode/mimocode.db` */
 export function mimocodeDbPath(opts: SqlitePathInput): string {

@@ -5,9 +5,9 @@
  * 会话目录的两个代次（chat-import discovery.mjs:36-38 的注释 + sources/dsh.mjs:8-25 的格式过滤），
  * 所以这里**只换代次过滤**，路径真值 / 字节纪律 / header 判定**一个字都不另写**。
  */
-import { dshGenerationOfVersion, dshProbePaths, dshSessionsRoot, readDshLogs } from './read-dsh.ts';
-import type { DshReadOptions, DshSessionLogFile } from './read-dsh.ts';
-import type { RootProbeOptions, SessionReadOutcome } from './session-source.ts';
+import { dshGenerationOfVersion, dshProbePaths, dshSessionsRoot, readDshLogs } from '../dsh/read-dsh.ts';
+import type { DshReadOptions, DshSessionLogFile } from '../dsh/read-dsh.ts';
+import type { RootProbeOptions, SessionReadOutcome } from '../../session-source.ts';
 
 /** dsh4 = V4（`session.v4.jsonl.zstd`；本机实测首帧 version=4） */
 export const DSH4_GENERATION = 'v4';

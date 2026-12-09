@@ -23,8 +23,8 @@ import fs from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import path from 'node:path';
 
-import { dirWalkSkips, resolveLimit, type DirWalkStats } from './session-read.ts';
-import type { ForeignLimitOverrides, ForeignSkip } from './types.ts';
+import { dirWalkSkips, resolveLimit, type DirWalkStats } from '../../session-read.ts';
+import type { ForeignLimitOverrides, ForeignSkip } from '../../types.ts';
 import type { CopilotInput, CopilotSkillInput } from './copilot.ts';
 
 export interface CopilotHomeOptions {

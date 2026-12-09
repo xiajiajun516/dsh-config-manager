@@ -40,14 +40,14 @@ import type { Dirent } from 'node:fs';
 import path from 'node:path';
 import * as yaml from 'js-yaml';
 
-import { isRecord } from '../utils/guards.ts';
-import { splitFrontmatter } from './kernel.ts';
-import { dirWalkSkips, isDirectory, listDirNames, listFileNames, resolveLimit, stemOf, type DirWalkStats } from './session-read.ts';
-import { irBump, irTextBlock, irToolCallBlock } from './session-ir.ts';
-import type { IrBlock, IrTimeMs } from './session-ir.ts';
-import { firstUserText } from './session-source.ts';
-import type { ParsedTranscript, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import type { ForeignLimitOverrides, ForeignSkip } from './types.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import { splitFrontmatter } from '../../kernel.ts';
+import { dirWalkSkips, isDirectory, listDirNames, listFileNames, resolveLimit, stemOf, type DirWalkStats } from '../../session-read.ts';
+import { irBump, irTextBlock, irToolCallBlock } from '../../session-ir.ts';
+import type { IrBlock, IrTimeMs } from '../../session-ir.ts';
+import { firstUserText } from '../../session-source.ts';
+import type { ParsedTranscript, SessionReadOutcome, TranscriptRecord } from '../../session-source.ts';
+import type { ForeignLimitOverrides, ForeignSkip } from '../../types.ts';
 import type {
   CursorInput,
   CursorRuleActivation,

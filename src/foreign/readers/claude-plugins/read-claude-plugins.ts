@@ -25,11 +25,11 @@
  */
 import path from 'node:path';
 
-import { isRecord } from '../utils/guards.ts';
-import { stripUserInfo } from './kernel.ts';
-import { listDirSafe, readJsonSafe, statOrNull, toPosixPath, walkFiles } from './session-read.ts';
-import { readSkillUnits } from './session-read.ts';
-import type { ClaudePluginInput, ClaudeSkillInput, ForeignSkip } from './types.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import { stripUserInfo } from '../../kernel.ts';
+import { listDirSafe, readJsonSafe, statOrNull, toPosixPath, walkFiles } from '../../session-read.ts';
+import { readSkillUnits } from '../../session-read.ts';
+import type { ClaudePluginInput, ClaudeSkillInput, ForeignSkip } from '../../types.ts';
 
 /** 插件数上限触顶（count = 上限） */
 export const MAX_PLUGINS_REACHED = 'max-plugins-reached';

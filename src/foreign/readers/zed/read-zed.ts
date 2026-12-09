@@ -30,8 +30,8 @@
  */
 import zlib from 'node:zlib';
 
-import { joinFor, normalizePlatform, xdgDataHome } from './platform-paths.ts';
-import { isFile, labelForPath } from './session-read.ts';
+import { joinFor, normalizePlatform, xdgDataHome } from '../../platform-paths.ts';
+import { isFile, labelForPath } from '../../session-read.ts';
 import {
   openDetail,
   pickString,
@@ -41,15 +41,15 @@ import {
   sqliteOpen,
   sqliteSkip,
   splitToolResults,
-} from './read-opencode.ts';
-import type { SqliteDeps, SqliteReadPart, SqliteSessionFile } from './read-opencode.ts';
-import type { SqliteHandle, SqliteRow } from './sqlite.ts';
-import { irBump, irTextBlock, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
-import type { IrBlock, IrTimeMs } from './session-ir.ts';
-import { firstUserText } from './session-source.ts';
-import type { SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import { isRecord } from '../utils/guards.ts';
-import type { ForeignSkip } from './types.ts';
+} from '../opencode/read-opencode.ts';
+import type { SqliteDeps, SqliteReadPart, SqliteSessionFile } from '../opencode/read-opencode.ts';
+import type { SqliteHandle, SqliteRow } from '../../sqlite.ts';
+import { irBump, irTextBlock, irToolCallBlock, irToolResultBlock } from '../../session-ir.ts';
+import type { IrBlock, IrTimeMs } from '../../session-ir.ts';
+import { firstUserText } from '../../session-source.ts';
+import type { SessionReadOutcome, TranscriptRecord } from '../../session-source.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 export interface ZedPathInput {
   readonly homeDir: string;

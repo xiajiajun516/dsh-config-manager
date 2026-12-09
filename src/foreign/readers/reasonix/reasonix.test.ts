@@ -9,13 +9,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { readSessionLogShapeFromBytes } from '../utils/session-log.ts';
-import { FOREIGN_TRUTH_TABLES, TRUTH_PROBE_ENV, TRUTH_PROBES } from './truth-table.ts';
-import { normalizePlatform, roamingAppDataDir, xdgDataHome } from './platform-paths.ts';
-import type { ForeignPlatform } from './platform-paths.ts';
-import type { RootProbeOptions } from './session-source.ts';
-import type { ForeignSourceContext } from './registry.ts';
-import type { ForeignImportResult } from './types.ts';
+import { readSessionLogShapeFromBytes } from '../../../utils/session-log.ts';
+import { FOREIGN_TRUTH_TABLES, TRUTH_PROBE_ENV, TRUTH_PROBES } from '../../truth-table.ts';
+import { normalizePlatform, roamingAppDataDir, xdgDataHome } from '../../platform-paths.ts';
+import type { ForeignPlatform } from '../../platform-paths.ts';
+import type { RootProbeOptions } from '../../session-source.ts';
+import type { ForeignSourceContext } from '../../registry.ts';
+import type { ForeignImportResult } from '../../types.ts';
 
 const BS = String.fromCharCode(92);
 const NL = String.fromCharCode(10);

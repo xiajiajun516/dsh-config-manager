@@ -12,11 +12,11 @@ import path from 'node:path';
 
 import { createCipheriv, randomBytes } from 'node:crypto';
 
-import { FOREIGN_TRUTH_TABLES, TRUTH_PROBE_ENV, TRUTH_PROBES } from './truth-table.ts';
-import { normalizePlatform, roamingAppDataDir, vscodeUserDataDir, xdgDataHome } from './platform-paths.ts';
-import type { ForeignPlatform } from './platform-paths.ts';
-import type { RootProbeOptions } from './session-source.ts';
-import type { ForeignSourceContext } from './registry.ts';
+import { FOREIGN_TRUTH_TABLES, TRUTH_PROBE_ENV, TRUTH_PROBES } from '../../truth-table.ts';
+import { normalizePlatform, roamingAppDataDir, vscodeUserDataDir, xdgDataHome } from '../../platform-paths.ts';
+import type { ForeignPlatform } from '../../platform-paths.ts';
+import type { RootProbeOptions } from '../../session-source.ts';
+import type { ForeignSourceContext } from '../../registry.ts';
 
 const BS = String.fromCharCode(92);
 const PLATFORMS: readonly ForeignPlatform[] = ['win32', 'darwin', 'linux'];
@@ -76,14 +76,14 @@ import {
   traeUserDataDirs,
   traeVscdbPaths,
 } from './read-trae.ts';
-import { sqliteCapability } from './sqlite.ts';
+import { sqliteCapability } from '../../sqlite.ts';
 import {
   TRAE_DB_DEFAULT_KEY,
   TRAE_DB_KEY_ENV,
   TRAE_DB_PAGE_SIZE,
   TRAE_DB_RESERVE_BYTES,
   traeDbPathFor,
-} from './trae-sqlcipher.ts';
+} from '../../trae-sqlcipher.ts';
 
 interface SqliteModule {
   DatabaseSync?: new (p: string) => {

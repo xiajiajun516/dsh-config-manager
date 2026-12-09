@@ -15,12 +15,12 @@
  *
  * 取证强度 = `fixture`（真机未验证；真实临时库夹具 + 单测端到端）。
  */
-import { absoluteEnvPath, joinFor, normalizePlatform, posixLocalShare } from './platform-paths.ts';
-import { isDirectory, isFile, labelForPath, listDirNames } from './session-read.ts';
-import { readOpencodeFamily } from './read-opencode.ts';
-import type { SqliteDeps, SqliteSessionFile } from './read-opencode.ts';
-import type { SessionReadOutcome } from './session-source.ts';
-import type { ForeignSkip } from './types.ts';
+import { absoluteEnvPath, joinFor, normalizePlatform, posixLocalShare } from '../../platform-paths.ts';
+import { isDirectory, isFile, labelForPath, listDirNames } from '../../session-read.ts';
+import { readOpencodeFamily } from '../opencode/read-opencode.ts';
+import type { SqliteDeps, SqliteSessionFile } from '../opencode/read-opencode.ts';
+import type { SessionReadOutcome } from '../../session-source.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 export interface TeleagentPathInput {
   readonly homeDir: string;

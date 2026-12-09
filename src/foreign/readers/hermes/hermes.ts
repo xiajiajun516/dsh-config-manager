@@ -17,10 +17,10 @@
  * 公共口径（MCP 映射与凭据剥离、SKILL.md frontmatter 校验、路径/名字安全、技能装配）全部走
  * 共享内核 kernel.ts —— 与 Claude Code 同一份实现，口径不可能分叉。
  */
-import { collectSessionSections, collectSkills, instructionsSection, mcpSectionFromEntries, serverEntriesOf } from './kernel.ts';
-import { draftFromTranscript, transcodeSessionDraft } from './session-source.ts';
-import { isRecord } from '../utils/guards.ts';
-import type { ForeignImportResult, ForeignSectionOut, ForeignSkip, HermesInput, HermesSessionInput } from './types.ts';
+import { collectSessionSections, collectSkills, instructionsSection, mcpSectionFromEntries, serverEntriesOf } from '../../kernel.ts';
+import { draftFromTranscript, transcodeSessionDraft } from '../../session-source.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import type { ForeignImportResult, ForeignSectionOut, ForeignSkip, HermesInput, HermesSessionInput } from '../../types.ts';
 
 export function convertHermes(input: HermesInput): ForeignImportResult {
   // 读盘层的发现（0 字节 / 位置被 HERMES_HOME 覆盖 / 读不到）排在前面：它们解释「为什么读到的少了」

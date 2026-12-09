@@ -5,12 +5,12 @@
  * 路径取自 chat-import §3.1（双根）与 read-vault §10.2，本机无该来源安装 → `fixture`
  * （可复现取证方式 = 单测按同一份布局建夹具并端到端跑）。
  */
-import { sessionSourceOf } from './session-source.ts';
-import { draftFromTranscript } from './session-source.ts';
-import type { SessionSourceWiring } from './session-source.ts';
+import { sessionSourceOf } from '../../session-source.ts';
+import { draftFromTranscript } from '../../session-source.ts';
+import type { SessionSourceWiring } from '../../session-source.ts';
 import { grokSessionRoots, readGrokbuild } from './read-grokbuild.ts';
 import type { GrokSessionFile } from './read-grokbuild.ts';
-import type { ForeignSource } from './types.ts';
+import type { ForeignSource } from '../../types.ts';
 
 /** 一个来源的装配输入（probePaths 与读盘层**共用同一份**路径函数，杜绝两处真值分叉） */
 export const grokbuildWiring: SessionSourceWiring<GrokSessionFile> = {

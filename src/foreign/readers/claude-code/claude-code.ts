@@ -24,9 +24,9 @@
  *  - 插件本体（hooks / commands / agents 的执行面与运行时 API，**绝不复制其代码**）
  *  - ~/.claude.json 的 projects / sessions / history 中的机器状态（与源机路径强绑定）
  */
-import { defaultSecretScanner } from '../core/exporter.ts';
-import { isRecord } from '../utils/guards.ts';
-import { transcodeClaudeSession } from './claude-sessions.ts';
+import { defaultSecretScanner } from '../../../core/exporter.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import { transcodeClaudeSession } from '../../claude-sessions.ts';
 import {
   collectSessionSections,
   collectSkills,
@@ -34,7 +34,7 @@ import {
   mcpSectionFromEntries,
   serverEntriesOf,
   splitFrontmatter,
-} from './kernel.ts';
+} from '../../kernel.ts';
 import type {
   ClaudeCodeInput,
   ClaudeProjectInput,
@@ -43,7 +43,7 @@ import type {
   ForeignOrigin,
   ForeignSectionOut,
   ForeignSkip,
-} from './types.ts';
+} from '../../types.ts';
 
 /* 公共判据/工具**从共享内核再导出**：v1 的既有 import 路径与名字保持不变（外部只 import 这一层） */
 export {
@@ -53,7 +53,7 @@ export {
   mcpEntryOf,
   splitFrontmatter,
   stripUserInfo,
-} from './kernel.ts';
+} from '../../kernel.ts';
 
 const NL = String.fromCharCode(10);
 /** settings 未迁移键名在 detail 里的上限（超出只记 count，绝不把整份键名铺开） */

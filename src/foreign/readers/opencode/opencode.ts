@@ -14,14 +14,14 @@
  * 转码三段式（不在本层重复实现）：读盘（read-opencode.ts）→ 归一记录 → `draftFromTranscript`
  * → `session-source.ts` 的统一出口（合成 DSH 行 + 连 workspaces 一起产出）。
  */
-import { draftFromTranscript } from './session-source.ts';
-import type { RootProbeOptions, SessionDraft } from './session-source.ts';
-import { sessionSourceOf } from './session-source.ts';
-import type { ForeignSource } from './types.ts';
-import { engineMsg } from './messages.ts';
-import { FOREIGN_TRUTH_TABLES } from './truth-table.ts';
-import type { ForeignTruthTableEntry } from './truth-table.ts';
-import type { ForeignEvidenceKind, ForeignSourceId } from './types.ts';
+import { draftFromTranscript } from '../../session-source.ts';
+import type { RootProbeOptions, SessionDraft } from '../../session-source.ts';
+import { sessionSourceOf } from '../../session-source.ts';
+import type { ForeignSource } from '../../types.ts';
+import { engineMsg } from '../../messages.ts';
+import { FOREIGN_TRUTH_TABLES } from '../../truth-table.ts';
+import type { ForeignTruthTableEntry } from '../../truth-table.ts';
+import type { ForeignEvidenceKind, ForeignSourceId } from '../../types.ts';
 import type { SqliteSessionFile } from './read-opencode.ts';
 import { opencodeDbPath, readOpencode } from './read-opencode.ts';
 

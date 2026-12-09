@@ -21,14 +21,14 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import type { McpSection } from '../schema/types.ts';
-import { projectKeyOf } from '../core/session-select.ts';
-import { decodeZstdFrame, scanZstdFrames, zstdAvailable } from '../utils/zstd-frame.ts';
-import { writeForeignBundle } from './bundle.ts';
-import { dshSessionLogName } from './claude-sessions.ts';
+import type { McpSection } from '../../../schema/types.ts';
+import { projectKeyOf } from '../../../core/session-select.ts';
+import { decodeZstdFrame, scanZstdFrames, zstdAvailable } from '../../../utils/zstd-frame.ts';
+import { writeForeignBundle } from '../../bundle.ts';
+import { dshSessionLogName } from '../../claude-sessions.ts';
 import { convertCursor } from './cursor.ts';
-import { isSafeIrId } from './session-ir.ts';
-import type { ForeignImportResult } from './types.ts';
+import { isSafeIrId } from '../../session-ir.ts';
+import type { ForeignImportResult } from '../../types.ts';
 import {
   classifyRuleActivation,
   decodeCursorSlugPath,
@@ -41,7 +41,7 @@ import {
   resolveCursorHome,
 } from './read-cursor.ts';
 
-const FIXTURE_ROOT = path.resolve(import.meta.dirname, 'fixtures', 'cursor');
+const FIXTURE_ROOT = path.resolve(import.meta.dirname, '..', '..', 'fixtures', 'cursor');
 const BASIC_HOME = path.join(FIXTURE_ROOT, 'basic');
 const BASIC_PROJECT = path.join(BASIC_HOME, 'project');
 

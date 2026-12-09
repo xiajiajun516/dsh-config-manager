@@ -22,16 +22,16 @@
  *     「能打开但一条会话都没有」是**空数组**，与 null 严格区分。
  *     **未安装**（库文件不存在）不报码：未安装是正常状态，报码只用于「存在但读不到」。
  */
-import { joinFor, normalizePlatform, posixLocalShare } from './platform-paths.ts';
-import { isFile } from './session-read.ts';
+import { joinFor, normalizePlatform, posixLocalShare } from '../../platform-paths.ts';
+import { isFile } from '../../session-read.ts';
 import {
   cellText,
   openSqliteReadOnlyEx,
   sqliteCapability,
-} from './sqlite.ts';
-import type { SqliteCapability, SqliteHandle, SqliteOpenProblem, SqliteOpenResult, SqliteRow } from './sqlite.ts';
-import { firstUserText, genericBlocksOf, flattenText } from './session-source.ts';
-import type { ParsedTranscript, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
+} from '../../sqlite.ts';
+import type { SqliteCapability, SqliteHandle, SqliteOpenProblem, SqliteOpenResult, SqliteRow } from '../../sqlite.ts';
+import { firstUserText, genericBlocksOf, flattenText } from '../../session-source.ts';
+import type { ParsedTranscript, SessionReadOutcome, TranscriptRecord } from '../../session-source.ts';
 import {
   irBump,
   irEarlier,
@@ -39,10 +39,10 @@ import {
   irTextBlock,
   irToolCallBlock,
   irToolResultBlock,
-} from './session-ir.ts';
-import type { IrBlock, IrTimeMs } from './session-ir.ts';
-import { isRecord } from '../utils/guards.ts';
-import type { ForeignSkip } from './types.ts';
+} from '../../session-ir.ts';
+import type { IrBlock, IrTimeMs } from '../../session-ir.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 /* ---------------- ① SQLite 批共用形状与工具 ---------------- */
 

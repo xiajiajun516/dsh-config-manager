@@ -42,8 +42,8 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 
-import { isRecord } from '../utils/guards.ts';
-import { joinFor, normalizePlatform } from './platform-paths.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import { joinFor, normalizePlatform } from '../../platform-paths.ts';
 import {
   irBump,
   irEarlier,
@@ -53,12 +53,12 @@ import {
   irToolCallBlock,
   irToolResultBlock,
   parseJsonlObjects,
-} from './session-ir.ts';
-import type { IrBlock, IrParseStats, IrTimeMs } from './session-ir.ts';
-import { DEFAULT_MAX_FILE_BYTES, isDirectory, isFile, listDirNames, statOrNull } from './session-read.ts';
-import { firstUserText, flattenText, genericBlocksOf } from './session-source.ts';
-import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import type { ForeignSkip } from './types.ts';
+} from '../../session-ir.ts';
+import type { IrBlock, IrParseStats, IrTimeMs } from '../../session-ir.ts';
+import { DEFAULT_MAX_FILE_BYTES, isDirectory, isFile, listDirNames, statOrNull } from '../../session-read.ts';
+import { firstUserText, flattenText, genericBlocksOf } from '../../session-source.ts';
+import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from '../../session-source.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 /** 位置标签前缀（回给 GUI/CLI 的**只允许路径**） */
 export const KIMI_SESSIONS_REL = '.kimi/sessions';

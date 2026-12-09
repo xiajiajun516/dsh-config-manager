@@ -15,9 +15,9 @@
  * 竞品在这里做过的一处**已知取舍**我们不复刻：它把「读不到」抛错（kilocode.mjs:49/74），
  * 而本仓库统一为「库层返回 null → 上层一条 source-unreadable」（t1 结论：不要两种语气并存）。
  */
-import { pickString, posixShareDbPath, prefixCounts, readOpencodeFamily } from './read-opencode.ts';
-import type { FamilyReadOptions, FamilySessionView, SqliteDeps, SqlitePathInput, SqliteSessionFile } from './read-opencode.ts';
-import type { SessionReadOutcome } from './session-source.ts';
+import { pickString, posixShareDbPath, prefixCounts, readOpencodeFamily } from '../opencode/read-opencode.ts';
+import type { FamilyReadOptions, FamilySessionView, SqliteDeps, SqlitePathInput, SqliteSessionFile } from '../opencode/read-opencode.ts';
+import type { SessionReadOutcome } from '../../session-source.ts';
 
 /** kilocode 的库：`<home>/.local/share/kilo/kilo.db` */
 export function kilocodeDbPath(opts: SqlitePathInput): string {

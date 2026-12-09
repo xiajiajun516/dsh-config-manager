@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { writeForeignBundle } from './bundle.ts';
-import { convertClaudeCode } from './claude-code.ts';
+import { convertClaudeCode } from './readers/claude-code/claude-code.ts';
 import { mcpSectionFromEntries, redactMcpSection } from './kernel.ts';
 import { parseZip } from '../utils/zip.ts';
 import type { ForeignImportResult, ForeignSkip } from './types.ts';

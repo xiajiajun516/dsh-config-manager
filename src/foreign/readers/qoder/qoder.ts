@@ -13,14 +13,14 @@
  * 原样替换，因此三平台护栏拿合成探测值比对时逐字相同；**读盘**走 read-qoder.ts 的 joinFor
  * （目标平台原生分隔符）——两者是「探测面」与「实读面」，刻意分开（见 platform-paths.ts 文件头）。
  */
-import { normalizePlatform } from './platform-paths.ts';
-import { draftFromTranscript, sessionSourceOf } from './session-source.ts';
-import type { RootProbeOptions } from './session-source.ts';
-import { engineMsg } from './messages.ts';
-import { FOREIGN_TRUTH_TABLES } from './truth-table.ts';
-import type { ForeignTruthTableEntry } from './truth-table.ts';
-import type { ForeignSource } from './types.ts';
-import type { ForeignSourceId } from './types.ts';
+import { normalizePlatform } from '../../platform-paths.ts';
+import { draftFromTranscript, sessionSourceOf } from '../../session-source.ts';
+import type { RootProbeOptions } from '../../session-source.ts';
+import { engineMsg } from '../../messages.ts';
+import { FOREIGN_TRUTH_TABLES } from '../../truth-table.ts';
+import type { ForeignTruthTableEntry } from '../../truth-table.ts';
+import type { ForeignSource } from '../../types.ts';
+import type { ForeignSourceId } from '../../types.ts';
 import { readQoderSessions } from './read-qoder.ts';
 import type { QoderSessionFile } from './read-qoder.ts';
 

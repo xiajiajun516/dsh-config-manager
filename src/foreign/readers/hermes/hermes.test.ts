@@ -14,11 +14,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import type { McpSection } from '../schema/types.ts';
-import { writeForeignBundle } from './bundle.ts';
-import { convertClaudeCode } from './claude-code.ts';
+import type { McpSection } from '../../../schema/types.ts';
+import { writeForeignBundle } from '../../bundle.ts';
+import { convertClaudeCode } from '../claude-code/claude-code.ts';
 import { convertHermes } from './hermes.ts';
-import { isRecord } from '../utils/guards.ts';
+import { isRecord } from '../../../utils/guards.ts';
 import { readHermes, resolveHermesHome } from './read-hermes.ts';
 
 const enc = new TextEncoder();
@@ -354,7 +354,7 @@ test('t7b 0 字节 config.yaml：报 source-empty-file，绝不抛、绝不产�
 
 /* ---------------- ④ 入库 fixture（形态取自真机；不依赖本机是否装了 Hermes） ---------------- */
 
-const FIXTURE_ROOT = path.resolve(import.meta.dirname, 'fixtures', 'hermes');
+const FIXTURE_ROOT = path.resolve(import.meta.dirname, '..', '..', 'fixtures', 'hermes');
 
 /**
  * 真机 config.yaml 的**顶层键名**（2026-10-04 本机只读取样；键名不是配置值，可以入库）。

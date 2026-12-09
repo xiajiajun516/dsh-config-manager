@@ -16,14 +16,14 @@
  * 真值表与取证强度（`evidence`）一律从 truth-table.ts 派生：本来源是 `fixture`
  * （夹具 + 单测可复现，**真机未验证**）。
  */
-import { envValue, normalizePlatform } from './platform-paths.ts';
-import { draftFromTranscript, sessionSourceOf } from './session-source.ts';
-import type { RootProbeOptions } from './session-source.ts';
-import { engineMsg } from './messages.ts';
-import { FOREIGN_TRUTH_TABLES } from './truth-table.ts';
-import type { ForeignTruthTableEntry } from './truth-table.ts';
-import type { ForeignSource } from './types.ts';
-import type { ForeignSourceId } from './types.ts';
+import { envValue, normalizePlatform } from '../../platform-paths.ts';
+import { draftFromTranscript, sessionSourceOf } from '../../session-source.ts';
+import type { RootProbeOptions } from '../../session-source.ts';
+import { engineMsg } from '../../messages.ts';
+import { FOREIGN_TRUTH_TABLES } from '../../truth-table.ts';
+import type { ForeignTruthTableEntry } from '../../truth-table.ts';
+import type { ForeignSource } from '../../types.ts';
+import type { ForeignSourceId } from '../../types.ts';
 import { CONTINUE_ENV_KEY, readContinueSessions } from './read-continue.ts';
 import type { ContinueSessionFile } from './read-continue.ts';
 

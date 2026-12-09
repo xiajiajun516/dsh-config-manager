@@ -19,12 +19,12 @@
  *
  * 公共口径（MCP 映射与凭据剥离、路径/名字安全、会话→DSH 字节）全部走共享内核 —— 与其它来源同一份实现。
  */
-import { isRecord } from '../utils/guards.ts';
-import { collectSessionSections, mcpEntryOf, redactMcpSection } from './kernel.ts';
-import { draftFromTranscript, transcodeSessionDraft } from './session-source.ts';
-import type { ParsedTranscript } from './session-source.ts';
-import type { McpSection, McpServerEntry } from '../schema/types.ts';
-import type { ForeignImportResult, ForeignSectionOut, ForeignSkip } from './types.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import { collectSessionSections, mcpEntryOf, redactMcpSection } from '../../kernel.ts';
+import { draftFromTranscript, transcodeSessionDraft } from '../../session-source.ts';
+import type { ParsedTranscript } from '../../session-source.ts';
+import type { McpSection, McpServerEntry } from '../../../schema/types.ts';
+import type { ForeignImportResult, ForeignSectionOut, ForeignSkip } from '../../types.ts';
 
 /** 一个已解析成**归一记录**的 Antigravity 会话（读盘层产出；翻译层只负责装配） */
 export interface AntigravitySessionInput {

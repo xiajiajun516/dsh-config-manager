@@ -44,7 +44,8 @@ const SKIP_DIR = new Set(['node_modules', 'fixtures', '__fixtures__', 'dist', 'l
 const LEGACY_FLAT = new Map([
   ['core', 211], // 231 → 211（2026-12-09：`rollback-*` 20 文件已进 `core/rollback/`）
   ['sync', 142], // v1，属禁区（`src/sync/*.ts` 不许改），只登记不切割
-  ['foreign', 122],
+  // `foreign` 已切割（2026-12-09，122 → 31 个 `readers/<product>/` 子目录 + 29 个共享地基），
+  // 平铺 29 ≤ 上限 40 —— 登记行随之删除（棘轮只许降）。
   ['ui', 119],
   ['client/sync', 76],
   ['utils', 75],

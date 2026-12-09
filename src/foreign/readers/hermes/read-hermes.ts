@@ -19,22 +19,22 @@ import type { Dirent } from 'node:fs';
 import path from 'node:path';
 import * as yaml from 'js-yaml';
 
-import { dirWalkSkips, listFileNames, resolveLimit, stemOf, type DirWalkStats } from './session-read.ts';
-import { openDetail, pickString, pickTime, sqliteGate, sqliteOpen, sqliteSkip } from './read-opencode.ts';
-import type { SqliteDeps } from './read-opencode.ts';
-import type { SqliteRow } from './sqlite.ts';
-import { irBump, irEarlier, irTextBlock, irToolResultBlock } from './session-ir.ts';
-import type { IrBlock, IrTimeMs } from './session-ir.ts';
-import { firstUserText, flattenText, genericBlocksOf, parseGenericJsonl, recordIdOf } from './session-source.ts';
-import type { ParsedTranscript, TranscriptRecord } from './session-source.ts';
-import { isRecord } from '../utils/guards.ts';
+import { dirWalkSkips, listFileNames, resolveLimit, stemOf, type DirWalkStats } from '../../session-read.ts';
+import { openDetail, pickString, pickTime, sqliteGate, sqliteOpen, sqliteSkip } from '../opencode/read-opencode.ts';
+import type { SqliteDeps } from '../opencode/read-opencode.ts';
+import type { SqliteRow } from '../../sqlite.ts';
+import { irBump, irEarlier, irTextBlock, irToolResultBlock } from '../../session-ir.ts';
+import type { IrBlock, IrTimeMs } from '../../session-ir.ts';
+import { firstUserText, flattenText, genericBlocksOf, parseGenericJsonl, recordIdOf } from '../../session-source.ts';
+import type { ParsedTranscript, TranscriptRecord } from '../../session-source.ts';
+import { isRecord } from '../../../utils/guards.ts';
 import type {
   ForeignLimitOverrides,
   ForeignSkip,
   HermesInput,
   HermesSessionInput,
   HermesSkillInput,
-} from './types.ts';
+} from '../../types.ts';
 
 export interface HermesHomeOptions {
   /** 用户 home（Windows 一般传 %USERPROFILE%） */

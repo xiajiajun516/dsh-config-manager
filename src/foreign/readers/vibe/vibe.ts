@@ -6,11 +6,11 @@
  * cwd 取 meta.environment.working_directory / origin_directory。probeEnvKeys 只登记
  * **VIBE_HOME**（真正的来源位置覆盖）；report 期只回键名，绝不回值。
  */
-import { draftFromTranscript, sessionSourceOf } from './session-source.ts';
-import type { SessionSourceWiring } from './session-source.ts';
+import { draftFromTranscript, sessionSourceOf } from '../../session-source.ts';
+import type { SessionSourceWiring } from '../../session-source.ts';
 import { readVibe, vibeSessionRoots } from './read-vibe.ts';
 import type { VibeSessionFile } from './read-vibe.ts';
-import type { ForeignSource } from './types.ts';
+import type { ForeignSource } from '../../types.ts';
 
 export const vibeWiring: SessionSourceWiring<VibeSessionFile> = {
   id: 'vibe',

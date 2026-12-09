@@ -21,17 +21,17 @@
  */
 import { dirname } from 'node:path';
 
-import { envValue, isAbsoluteFor, joinFor, normalizePlatform, vscodeUserDataDir } from './platform-paths.ts';
-import type { ForeignPlatform } from './platform-paths.ts';
-import { isFile, listDirNames, listFileNames, readJsonSafe, statOrNull } from './session-read.ts';
-import { firstUserText, genericBlocksOf } from './session-source.ts';
-import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import { irEarlier, irBump, irSafeTime } from './session-ir.ts';
-import { pickString, pickTime, prefixCounts } from './read-opencode.ts';
-import { openSqliteReadOnlyEx } from './sqlite.ts';
-import type { SqliteHandle } from './sqlite.ts';
-import { isRecord } from '../utils/guards.ts';
-import type { ForeignSkip } from './types.ts';
+import { envValue, isAbsoluteFor, joinFor, normalizePlatform, vscodeUserDataDir } from '../../platform-paths.ts';
+import type { ForeignPlatform } from '../../platform-paths.ts';
+import { isFile, listDirNames, listFileNames, readJsonSafe, statOrNull } from '../../session-read.ts';
+import { firstUserText, genericBlocksOf } from '../../session-source.ts';
+import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from '../../session-source.ts';
+import { irEarlier, irBump, irSafeTime } from '../../session-ir.ts';
+import { pickString, pickTime, prefixCounts } from '../opencode/read-opencode.ts';
+import { openSqliteReadOnlyEx } from '../../sqlite.ts';
+import type { SqliteHandle } from '../../sqlite.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 export const CLINE_EXTENSION_DIR = 'saoudrizwan.claude-dev';
 export const CLINE_DEFAULT_DIR = '.cline';

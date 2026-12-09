@@ -11,9 +11,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { kilocodeDbPath, readKilocode } from './read-kilocode.ts';
 import { createKilocodeSource } from './kilocode.ts';
-import type { ForeignSourceContext } from './registry.ts';
-import { expandTruthList, FOREIGN_TRUTH_TABLES, TRUTH_PROBES } from './truth-table.ts';
-import type { ForeignTruthTableEntry } from './truth-table.ts';
+import type { ForeignSourceContext } from '../../registry.ts';
+import { expandTruthList, FOREIGN_TRUTH_TABLES, TRUTH_PROBES } from '../../truth-table.ts';
+import type { ForeignTruthTableEntry } from '../../truth-table.ts';
 
 const SQLITE_SPEC = 'node:sqlite';
 

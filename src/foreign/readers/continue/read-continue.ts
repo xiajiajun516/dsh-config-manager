@@ -27,14 +27,14 @@
  */
 import fs from 'node:fs/promises';
 
-import { isRecord } from '../utils/guards.ts';
-import { envValue, joinFor, normalizePlatform } from './platform-paths.ts';
-import { irBump, irEarlier, irSafeTime, irStr, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
-import type { IrBlock, IrTimeMs } from './session-ir.ts';
-import { DEFAULT_MAX_FILE_BYTES, isDirectory, listFileNames, statOrNull, stemOf } from './session-read.ts';
-import { firstUserText, flattenText, genericBlocksOf, titleFromRecord } from './session-source.ts';
-import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import type { ForeignSkip } from './types.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import { envValue, joinFor, normalizePlatform } from '../../platform-paths.ts';
+import { irBump, irEarlier, irSafeTime, irStr, irToolCallBlock, irToolResultBlock } from '../../session-ir.ts';
+import type { IrBlock, IrTimeMs } from '../../session-ir.ts';
+import { DEFAULT_MAX_FILE_BYTES, isDirectory, listFileNames, statOrNull, stemOf } from '../../session-read.ts';
+import { firstUserText, flattenText, genericBlocksOf, titleFromRecord } from '../../session-source.ts';
+import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from '../../session-source.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 /** 环境变量覆盖的键名（**只报键名**；值绝不回传） */
 export const CONTINUE_ENV_KEY = 'CONTINUE_GLOBAL_DIR';

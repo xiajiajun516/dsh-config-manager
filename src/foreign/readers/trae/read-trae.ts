@@ -27,19 +27,19 @@
  * 本文件只负责「读表结果 → 统一会话形态」的语义映射（role/正文/cwd 口径与旧通道**同一份代码**）。
  * 两条通道按会话 id 去重、**先加密库后旧库**（迁移后的库才是权威），并存时只计一份。
  */
-import { isAbsoluteFor, joinFor, normalizePlatform, vscodeUserDataDir } from './platform-paths.ts';
-import type { ForeignPlatform } from './platform-paths.ts';
-import { isFile, listDirNames, statOrNull } from './session-read.ts';
-import { flattenText, genericBlocksOf } from './session-source.ts';
-import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import { irBump, irTextBlock, isSafeIrId } from './session-ir.ts';
-import { cellBytes, cellText, openSqliteIfShape, sqliteCapability } from './sqlite.ts';
+import { isAbsoluteFor, joinFor, normalizePlatform, vscodeUserDataDir } from '../../platform-paths.ts';
+import type { ForeignPlatform } from '../../platform-paths.ts';
+import { isFile, listDirNames, statOrNull } from '../../session-read.ts';
+import { flattenText, genericBlocksOf } from '../../session-source.ts';
+import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from '../../session-source.ts';
+import { irBump, irTextBlock, isSafeIrId } from '../../session-ir.ts';
+import { cellBytes, cellText, openSqliteIfShape, sqliteCapability } from '../../sqlite.ts';
 // SQLite 批的**唯一**时间口径（秒/毫秒自适应 + 安全整数）在本文件的共享模块里，不再抄第二份
-import { msTime } from './read-opencode.ts';
-import { isRecord } from '../utils/guards.ts';
-import type { IrBlock, IrTimeMs } from './session-ir.ts';
-import type { ForeignSkip } from './types.ts';
-import { probeTraeEncryptedDatabase, readTraeEncryptedDatabase, traeDbPathFor, traeDbSkipOf } from './trae-sqlcipher.ts';
+import { msTime } from '../opencode/read-opencode.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import type { IrBlock, IrTimeMs } from '../../session-ir.ts';
+import type { ForeignSkip } from '../../types.ts';
+import { probeTraeEncryptedDatabase, readTraeEncryptedDatabase, traeDbPathFor, traeDbSkipOf } from '../../trae-sqlcipher.ts';
 
 /** 四个发行版名（顺序 = chat-import traeUserDataDirs 的判定顺序） */
 export const TRAE_PRODUCTS: readonly string[] = ['Trae', 'Trae CN', 'TRAE SOLO CN', 'TRAE SOLO'];

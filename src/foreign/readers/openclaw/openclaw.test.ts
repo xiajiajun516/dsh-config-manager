@@ -18,11 +18,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { projectKeyOf } from '../core/session-select.ts';
-import { decodeZstdFrame, scanZstdFrames } from '../utils/zstd-frame.ts';
-import { dshSessionLogName } from './claude-sessions.ts';
-import { joinFor, normalizePlatform } from './platform-paths.ts';
-import { FOREIGN_TRUTH_TABLES } from './truth-table.ts';
+import { projectKeyOf } from '../../../core/session-select.ts';
+import { decodeZstdFrame, scanZstdFrames } from '../../../utils/zstd-frame.ts';
+import { dshSessionLogName } from '../../claude-sessions.ts';
+import { joinFor, normalizePlatform } from '../../platform-paths.ts';
+import { FOREIGN_TRUTH_TABLES } from '../../truth-table.ts';
 import { createOpenclawSource, openclawSource, OPENCLAW_PROVIDER } from './openclaw.ts';
 import {
   openclawAgentsDir,
@@ -31,7 +31,7 @@ import {
   sessionNamesFromIndex,
   stripMessageIdSuffix,
 } from './read-openclaw.ts';
-import type { ForeignImportResult } from './types.ts';
+import type { ForeignImportResult } from '../../types.ts';
 
 const PLATFORM = normalizePlatform(process.platform);
 const BS = String.fromCharCode(92);

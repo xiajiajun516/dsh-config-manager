@@ -23,8 +23,8 @@
  * 都没有就留空由下游按 session-missing-cwd 跳过（**绝不猜**）；单文件 8 MiB 上限、
  * 目录树深度上限、根不存在 = 正常（未安装），读不到才报码。
  */
-import { isAbsoluteFor, joinFor, normalizePlatform, roamingAppDataDir } from './platform-paths.ts';
-import type { ForeignPlatform } from './platform-paths.ts';
+import { isAbsoluteFor, joinFor, normalizePlatform, roamingAppDataDir } from '../../platform-paths.ts';
+import type { ForeignPlatform } from '../../platform-paths.ts';
 import {
   isDirectory,
   parseJsonlText,
@@ -33,14 +33,14 @@ import {
   statOrNull,
   stemOf,
   walkFiles,
-} from './session-read.ts';
-import type { WalkedFile } from './session-read.ts';
-import { firstUserText } from './session-source.ts';
-import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import { irBump, irEarlier, irSafeTime, irStr, irToolCallBlock, irToolResultBlock, irTextBlock } from './session-ir.ts';
-import type { IrBlock, IrTimeMs } from './session-ir.ts';
-import { isRecord } from '../utils/guards.ts';
-import type { ForeignSkip } from './types.ts';
+} from '../../session-read.ts';
+import type { WalkedFile } from '../../session-read.ts';
+import { firstUserText } from '../../session-source.ts';
+import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from '../../session-source.ts';
+import { irBump, irEarlier, irSafeTime, irStr, irToolCallBlock, irToolResultBlock, irTextBlock } from '../../session-ir.ts';
+import type { IrBlock, IrTimeMs } from '../../session-ir.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 export const REASONIX_DIR = '.reasonix';
 export const REASONIX_SESSIONS_SUBDIR = 'sessions';

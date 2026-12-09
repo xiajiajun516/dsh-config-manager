@@ -14,13 +14,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { projectKeyOf } from '../core/session-select.ts';
-import { dshSessionLogName } from './claude-sessions.ts';
-import { joinFor, normalizePlatform } from './platform-paths.ts';
-import { FOREIGN_TRUTH_TABLES } from './truth-table.ts';
+import { projectKeyOf } from '../../../core/session-select.ts';
+import { dshSessionLogName } from '../../claude-sessions.ts';
+import { joinFor, normalizePlatform } from '../../platform-paths.ts';
+import { FOREIGN_TRUTH_TABLES } from '../../truth-table.ts';
 import { createWorkbuddySource, workbuddySource, WORKBUDDY_PROVIDER } from './workbuddy.ts';
 import { extractWorkbuddyUserQuery, parseWorkbuddyJsonl, readWorkbuddySessions, workbuddyProjectsDir } from './read-workbuddy.ts';
-import type { ForeignImportResult } from './types.ts';
+import type { ForeignImportResult } from '../../types.ts';
 
 const PLATFORM = normalizePlatform(process.platform);
 const BS = String.fromCharCode(92);

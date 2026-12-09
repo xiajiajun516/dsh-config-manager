@@ -4,11 +4,11 @@
  * evidence 与 truth-table.ts 的 trae 行一致（fixture：单测用**真实 SQLite 库**做夹具端到端跑；
  * 真机无 Trae 安装）。
  */
-import { draftFromTranscript, sessionSourceOf } from './session-source.ts';
-import type { SessionSourceWiring } from './session-source.ts';
+import { draftFromTranscript, sessionSourceOf } from '../../session-source.ts';
+import type { SessionSourceWiring } from '../../session-source.ts';
 import { readTrae, traeDetectSkips, traeProbePaths } from './read-trae.ts';
 import type { TraeSessionFile } from './read-trae.ts';
-import type { ForeignSource } from './types.ts';
+import type { ForeignSource } from '../../types.ts';
 
 export const traeWiring: SessionSourceWiring<TraeSessionFile> = {
   id: 'trae',

@@ -28,16 +28,16 @@ import fs from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import path from 'node:path';
 
-import { isRecord } from '../utils/guards.ts';
-import { readSkillUnits, resolveLimit } from './session-read.ts';
-export { readSkillUnits, type SkillDirReadOptions } from './session-read.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import { readSkillUnits, resolveLimit } from '../../session-read.ts';
+export { readSkillUnits, type SkillDirReadOptions } from '../../session-read.ts';
 import type {
   ClaudeCodeInput,
   ClaudeProjectInput,
   ClaudeSessionInput,
   ForeignLimitOverrides,
   ForeignSkip,
-} from './types.ts';
+} from '../../types.ts';
 
 export interface ClaudeCodeReadOptions {
   /** 用户 home（含 .claude 目录 / .claude.json） */
@@ -570,7 +570,7 @@ export async function readClaudeCode(opts: ClaudeCodeReadOptions): Promise<Claud
 
   /* ---------------- C. 插件（委托独立读盘模块，避免静态 import 环） ---------------- */
   if (hasDir) {
-    const { readClaudePlugins } = await import('./read-claude-plugins.ts');
+    const { readClaudePlugins } = await import('../claude-plugins/read-claude-plugins.ts');
     const pluginRead = await readClaudePlugins({
       claudeDir,
       settings: input.settings,

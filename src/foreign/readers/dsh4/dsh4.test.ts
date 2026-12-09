@@ -9,11 +9,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { FOREIGN_TRUTH_TABLES, TRUTH_PROBE_ENV, TRUTH_PROBES } from './truth-table.ts';
-import { normalizePlatform, roamingAppDataDir, xdgDataHome } from './platform-paths.ts';
-import type { ForeignPlatform } from './platform-paths.ts';
-import type { RootProbeOptions } from './session-source.ts';
-import type { ForeignSourceContext } from './registry.ts';
+import { FOREIGN_TRUTH_TABLES, TRUTH_PROBE_ENV, TRUTH_PROBES } from '../../truth-table.ts';
+import { normalizePlatform, roamingAppDataDir, xdgDataHome } from '../../platform-paths.ts';
+import type { ForeignPlatform } from '../../platform-paths.ts';
+import type { RootProbeOptions } from '../../session-source.ts';
+import type { ForeignSourceContext } from '../../registry.ts';
 
 const BS = String.fromCharCode(92);
 const NL = String.fromCharCode(10);
@@ -63,10 +63,10 @@ function ctxOf(homeDir: string, platform: ForeignPlatform, env: Record<string, s
 }
 
 import { dsh4Source } from './dsh4.ts';
-import { dshGenerationOfVersion, dshProbePaths } from './read-dsh.ts';
+import { dshGenerationOfVersion, dshProbePaths } from '../dsh/read-dsh.ts';
 import { dsh4GenerationOfVersion, dsh4ProbePaths, dsh4SessionsRoot } from './read-dsh4.ts';
-import { encodeZstdFrame, zstdAvailable } from '../utils/zstd-frame.ts';
-import { projectKeyOf } from '../core/session-select.ts';
+import { encodeZstdFrame, zstdAvailable } from '../../../utils/zstd-frame.ts';
+import { projectKeyOf } from '../../../core/session-select.ts';
 
 function logBytes(header: Record<string, unknown>): Uint8Array {
   return Buffer.concat([encodeZstdFrame(Buffer.from(JSON.stringify(header) + NL))]);

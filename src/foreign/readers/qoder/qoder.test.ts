@@ -15,13 +15,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { projectKeyOf } from '../core/session-select.ts';
-import { dshSessionLogName } from './claude-sessions.ts';
-import { joinFor, normalizePlatform } from './platform-paths.ts';
-import { FOREIGN_TRUTH_TABLES } from './truth-table.ts';
+import { projectKeyOf } from '../../../core/session-select.ts';
+import { dshSessionLogName } from '../../claude-sessions.ts';
+import { joinFor, normalizePlatform } from '../../platform-paths.ts';
+import { FOREIGN_TRUTH_TABLES } from '../../truth-table.ts';
 import { createQoderSource, qoderSource, QODER_PROVIDER } from './qoder.ts';
 import { derivedCwdOf, parseQoderJsonl, qoderProjectsDir, readQoderSessions } from './read-qoder.ts';
-import type { ForeignImportResult } from './types.ts';
+import type { ForeignImportResult } from '../../types.ts';
 
 const PLATFORM = normalizePlatform(process.platform);
 const BS = String.fromCharCode(92);

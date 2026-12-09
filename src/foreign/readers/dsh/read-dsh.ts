@@ -21,12 +21,12 @@
  * 内存纪律：单文件 32 MiB、单批 256 MiB、最多 2000 条；触顶**如实报码**（source-unreadable 的
  * detail = too-large / max-logs-reached / session-byte-budget），绝不静默截断。
  */
-import { envValue, joinFor, normalizePlatform } from './platform-paths.ts';
-import { listDirNames, listFileNames, readBytesPrefixSafe, readBytesSafe, statOrNull } from './session-read.ts';
-import { readLogHeaderFromBytes } from '../utils/session-log.ts';
-import type { SessionLogHeader } from '../utils/session-log.ts';
-import type { RootProbeOptions, SessionReadOutcome } from './session-source.ts';
-import type { ForeignSkip } from './types.ts';
+import { envValue, joinFor, normalizePlatform } from '../../platform-paths.ts';
+import { listDirNames, listFileNames, readBytesPrefixSafe, readBytesSafe, statOrNull } from '../../session-read.ts';
+import { readLogHeaderFromBytes } from '../../../utils/session-log.ts';
+import type { SessionLogHeader } from '../../../utils/session-log.ts';
+import type { RootProbeOptions, SessionReadOutcome } from '../../session-source.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 export const DSH_HOME_ENV = 'DSH_HOME';
 export const DSH_DEFAULT_DIR = '.dsh';

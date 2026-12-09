@@ -23,14 +23,14 @@ import {
   openSqliteReadOnlyEx,
   sqliteCapability,
 } from './sqlite.ts';
-import { crushProjectDbPath, readCrush } from './read-crush.ts';
-import { gooseDbPath, readGoose } from './read-goose.ts';
-import { readKilocode, kilocodeDbPath } from './read-kilocode.ts';
-import { readMimocode, mimocodeDbPath } from './read-mimocode.ts';
-import { opencodeDbPath, readOpencode } from './read-opencode.ts';
-import { readTeleagent, teleagentUsersDir } from './read-teleagent.ts';
-import { readZcode, zcodeDbPath } from './read-zcode.ts';
-import { readZed, zedThreadsDbPath } from './read-zed.ts';
+import { crushProjectDbPath, readCrush } from './readers/crush/read-crush.ts';
+import { gooseDbPath, readGoose } from './readers/goose/read-goose.ts';
+import { readKilocode, kilocodeDbPath } from './readers/kilocode/read-kilocode.ts';
+import { readMimocode, mimocodeDbPath } from './readers/mimocode/read-mimocode.ts';
+import { opencodeDbPath, readOpencode } from './readers/opencode/read-opencode.ts';
+import { readTeleagent, teleagentUsersDir } from './readers/teleagent/read-teleagent.ts';
+import { readZcode, zcodeDbPath } from './readers/zcode/read-zcode.ts';
+import { readZed, zedThreadsDbPath } from './readers/zed/read-zed.ts';
 
 const SQLITE_SPEC = 'node:sqlite';
 

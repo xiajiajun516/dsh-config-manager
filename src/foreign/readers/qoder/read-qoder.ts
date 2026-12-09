@@ -29,15 +29,15 @@
  */
 import fs from 'node:fs/promises';
 
-import { joinFor, normalizePlatform, sepFor } from './platform-paths.ts';
-import type { ForeignPlatform } from './platform-paths.ts';
-import { DEFAULT_MAX_FILE_BYTES, isDirectory, listDirNames, listFileNames, statOrNull, stemOf } from './session-read.ts';
-import { GENERIC_TRANSCRIPT_SHAPE, firstUserText, genericBlocksOf } from './session-source.ts';
-import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord, TranscriptShape } from './session-source.ts';
-import { irBump, irEarlier, irSafeTime, irStr, irToolResultBlock } from './session-ir.ts';
-import type { IrBlock, IrTimeMs } from './session-ir.ts';
-import { isRecord } from '../utils/guards.ts';
-import type { ForeignSkip } from './types.ts';
+import { joinFor, normalizePlatform, sepFor } from '../../platform-paths.ts';
+import type { ForeignPlatform } from '../../platform-paths.ts';
+import { DEFAULT_MAX_FILE_BYTES, isDirectory, listDirNames, listFileNames, statOrNull, stemOf } from '../../session-read.ts';
+import { GENERIC_TRANSCRIPT_SHAPE, firstUserText, genericBlocksOf } from '../../session-source.ts';
+import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord, TranscriptShape } from '../../session-source.ts';
+import { irBump, irEarlier, irSafeTime, irStr, irToolResultBlock } from '../../session-ir.ts';
+import type { IrBlock, IrTimeMs } from '../../session-ir.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 /** 相对用户 home 的位置标签前缀（回给 GUI/CLI 的**只允许路径**，绝不含用户名/盘符） */
 export const QODER_PROJECTS_REL = '.qoder/projects';

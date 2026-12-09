@@ -21,14 +21,14 @@
  */
 import fs from 'node:fs/promises';
 
-import { joinFor, normalizePlatform } from './platform-paths.ts';
-import { DEFAULT_MAX_FILE_BYTES, isDirectory, listDirNames, listFileNames, statOrNull, stemOf } from './session-read.ts';
-import { GENERIC_TRANSCRIPT_SHAPE, firstUserText, flattenText } from './session-source.ts';
-import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord, TranscriptShape } from './session-source.ts';
-import { irBump, irEarlier, irSafeTime, irStr, irTextBlock, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
-import type { IrBlock, IrTimeMs } from './session-ir.ts';
-import { isRecord } from '../utils/guards.ts';
-import type { ForeignSkip } from './types.ts';
+import { joinFor, normalizePlatform } from '../../platform-paths.ts';
+import { DEFAULT_MAX_FILE_BYTES, isDirectory, listDirNames, listFileNames, statOrNull, stemOf } from '../../session-read.ts';
+import { GENERIC_TRANSCRIPT_SHAPE, firstUserText, flattenText } from '../../session-source.ts';
+import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord, TranscriptShape } from '../../session-source.ts';
+import { irBump, irEarlier, irSafeTime, irStr, irTextBlock, irToolCallBlock, irToolResultBlock } from '../../session-ir.ts';
+import type { IrBlock, IrTimeMs } from '../../session-ir.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 /** 相对用户 home 的位置标签前缀（回给 GUI/CLI 的**只允许路径**） */
 export const WORKBUDDY_PROJECTS_REL = '.workbuddy/projects';

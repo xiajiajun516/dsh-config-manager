@@ -32,9 +32,9 @@
  */
 import fs from 'node:fs/promises';
 
-import { isRecord } from '../utils/guards.ts';
-import { isAbsoluteFor, joinFor, normalizePlatform, sepFor } from './platform-paths.ts';
-import type { ForeignPlatform } from './platform-paths.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import { isAbsoluteFor, joinFor, normalizePlatform, sepFor } from '../../platform-paths.ts';
+import type { ForeignPlatform } from '../../platform-paths.ts';
 import {
   DEFAULT_MAX_FILE_BYTES,
   isDirectory,
@@ -42,8 +42,8 @@ import {
   statOrNull,
   stemOf,
   walkFiles,
-} from './session-read.ts';
-import { firstUserText, GENERIC_TRANSCRIPT_SHAPE } from './session-source.ts';
+} from '../../session-read.ts';
+import { firstUserText, GENERIC_TRANSCRIPT_SHAPE } from '../../session-source.ts';
 import {
   irBump,
   irEarlier,
@@ -52,16 +52,16 @@ import {
   irTextBlock,
   irToolCallBlock,
   irToolResultBlock,
-} from './session-ir.ts';
-import type { IrBlock, IrTimeMs } from './session-ir.ts';
+} from '../../session-ir.ts';
+import type { IrBlock, IrTimeMs } from '../../session-ir.ts';
 import type {
   ParsedTranscript,
   RootProbeOptions,
   SessionReadOutcome,
   TranscriptRecord,
   TranscriptShape,
-} from './session-source.ts';
-import type { ForeignSkip } from './types.ts';
+} from '../../session-source.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 /** 相对用户 home 的位置标签前缀（回给 GUI/CLI 的**只允许路径**） */
 export const PI_SESSIONS_REL = '.pi/agent/sessions';

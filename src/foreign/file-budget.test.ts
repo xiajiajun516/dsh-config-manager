@@ -52,20 +52,21 @@ export const FOREIGN_LINE_BUDGETS = {
  */
 export const FOREIGN_LINE_EXEMPT: Readonly<Record<string, string>> = {};
 
+/** 档位按**基名**判定（阶段 5.3 起入参是 `readers/<product>/<file>.ts` 形式的相对路径） */
 function budgetFor(name: string): number {
-  return name.startsWith('read-') ? FOREIGN_LINE_BUDGETS.reader : FOREIGN_LINE_BUDGETS.converter;
+  const base = name.split('/').pop() ?? name;
+  return base.startsWith('read-') ? FOREIGN_LINE_BUDGETS.reader : FOREIGN_LINE_BUDGETS.converter;
 }
 
-/** 手维护的模块（排除测试与夹具；`lib/` 产物不在本目录） */
+/**
+ * 手维护的模块（排除测试与夹具）。
+ *
+ * 2026-12-09（阶段 5.3）起 `src/foreign/` 不再平铺：31 个产品整族进了
+ * `readers/<product>/`，根只留共享地基。因此本闸门**改为递归**（与 B 档同一口径）——
+ * 若仍只扫根，移进子目录的 93 个文件会**掉出闸门而无任何红灯**，正是这条护栏要防的事。
+ */
 async function listForeignModules(): Promise<string[]> {
-  const out: string[] = [];
-  for (const entry of await fsp.readdir(FOREIGN_DIR, { withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    if (!entry.name.endsWith('.ts')) continue;
-    if (entry.name.endsWith('.test.ts')) continue; // 测试不受体积线约束（它们不承载运行时逻辑）
-    out.push(entry.name);
-  }
-  return out.sort();
+  return listForeignImplementationTs();
 }
 
 test('A 行数闸门：手维护模块逐档限额，超线即红（失败消息自带拆分指引）', async () => {
@@ -131,20 +132,20 @@ test('A 行数闸门：豁免清单只允许放行真实存在且确实超线的
  */
 export const FOREIGN_FS_IMPORT_ALLOWLIST: readonly string[] = [
   'claude-sessions.ts',
-  'read-antigravity.ts',
-  'read-claude-code.ts',
-  'read-codex.ts',
-  'read-continue.ts',
-  'read-copilot.ts',
-  'read-cursor.ts',
-  'read-gemini.ts',
-  'read-hermes.ts',
-  'read-kimi.ts',
-  'read-openclaw.ts',
-  'read-pi.ts',
-  'read-qoder.ts',
-  'read-qwen.ts',
-  'read-workbuddy.ts',
+  'readers/antigravity/read-antigravity.ts',
+  'readers/claude-code/read-claude-code.ts',
+  'readers/codex/read-codex.ts',
+  'readers/continue/read-continue.ts',
+  'readers/copilot/read-copilot.ts',
+  'readers/cursor/read-cursor.ts',
+  'readers/gemini/read-gemini.ts',
+  'readers/hermes/read-hermes.ts',
+  'readers/kimi/read-kimi.ts',
+  'readers/openclaw/read-openclaw.ts',
+  'readers/pi/read-pi.ts',
+  'readers/qoder/read-qoder.ts',
+  'readers/qwen/read-qwen.ts',
+  'readers/workbuddy/read-workbuddy.ts',
   'registry.ts',
   'session-read.ts',
   'sqlite.ts',
@@ -210,7 +211,7 @@ test('B 分层白名单：IR 层与真值表模块绝不读盘（`session-ir.ts`
 
 test('C 来源形状：每个来源 id 恰好 `read-<id>.ts` + `<id>.ts`，多一个少一个都红', async () => {
   const all = await listForeignImplementationTs();
-  const modules = new Set(all.filter((f) => !f.includes('/')));
+  const modules = new Set(all);
 
   const actual: string[] = [];
   for (const shape of FOREIGN_SOURCE_MODULE_SHAPES) {
@@ -226,9 +227,14 @@ test('C 来源形状：每个来源 id 恰好 `read-<id>.ts` + `<id>.ts`，多�
   );
 });
 
-/** 判据 = 该模块名是否「看起来属于某个来源」（`<id>.ts` 或 `read-<id>.ts`）；共享模块由下面的清单挡住 */
+/**
+ * 判据 = 该模块**基名**是否「看起来属于某个来源」（`<id>.ts` 或 `read-<id>.ts`）；共享模块由下面的清单挡住。
+ *
+ * 阶段 5.3 起模块住在 `readers/<product>/` 里，因此先取基名再判；`claude-plugins`（claude-code 的
+ * 读盘子模块，名字不是来源 id）刻意仍归「共享」，与搬迁前同一口径。
+ */
 function isSourceShaped(name: string): boolean {
-  const base = name.replace(/\.ts$/, '').replace(/^read-/, '');
+  const base = (name.split('/').pop() ?? name).replace(/\.ts$/, '').replace(/^read-/, '');
   return FOREIGN_SOURCE_IDS.includes(base as (typeof FOREIGN_SOURCE_IDS)[number]);
 }
 
@@ -242,17 +248,17 @@ test('C 来源形状：形状枚举与冻结词表逐项一致（漏配一处即
 
 test('C 来源形状：共享模块清单是封闭集合（新模块必须显式登记，防止形状面悄悄扩容）', async () => {
   const all = await listForeignImplementationTs();
-  const modules = all.filter((f) => !f.includes('/'));
-  const shared = modules.filter((m) => !isSourceShaped(m));
+  const shared = all.filter((m) => !isSourceShaped(m));
   const expected = [
     'bundle.ts', 'claude-sessions.ts', 'kernel.ts',
     /* t6 新增：本域追加消息目录（零 source 形状；中文只在这里，装配期抛错的文案经 engineMsg 取）。 */
     'messages.ts',
     /* 档 B 新增的 5 个共享地基（零 source 形状，但也不是来源模块）： */
     'platform-paths.ts',
-    /* 2026-10-18 新增：Claude Code 插件/市场读盘层（名字不含来源 id，故不是来源形状模块；
-       它是 claude-code 专属读盘子模块，由 read-claude-code.ts 动态 import）。清单按字母序比较。 */
-    'read-claude-plugins.ts', 'registry.ts', 'session-ir.ts', 'session-read.ts', 'session-source.ts',
+    /* 2026-10-18 新增 / 2026-12-09 随产品目录搬迁：Claude Code 插件/市场读盘层住在
+       `readers/claude-plugins/`，名字不含来源 id，故不是来源形状模块（仍是共享清单成员）。 */
+    'readers/claude-plugins/read-claude-plugins.ts',
+    'registry.ts', 'session-ir.ts', 'session-read.ts', 'session-source.ts',
     'source-modules.ts', 'sqlite.ts',
     /* #134 新增：Trae 2.3.x 的 SQLCipher 读盘/解密层（名字不含来源 id 之外的前缀，也不是来源装配；
        由 read-trae.ts 静态 import；只交中性行，语义映射仍留 read-trae）。 */

@@ -17,15 +17,15 @@
  * 归一：mapping 是 DAG（chat-import convert/chatgpt.mjs:12-15 点名「每会话 mapping DAG」），
  * 链取法 = current_node 向上回溯（缺 current_node 时取最长根链），绝不做拓扑排序式的乱序拼接。
  */
-import { isAbsoluteFor, joinFor, normalizePlatform } from './platform-paths.ts';
-import type { ForeignPlatform } from './platform-paths.ts';
-import { readJsonSafe, statOrNull } from './session-read.ts';
-import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import { firstUserText } from './session-source.ts';
-import { irBump, irTextBlock, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
-import type { IrBlock } from './session-ir.ts';
-import { isRecord } from '../utils/guards.ts';
-import type { ForeignSkip } from './types.ts';
+import { isAbsoluteFor, joinFor, normalizePlatform } from '../../platform-paths.ts';
+import type { ForeignPlatform } from '../../platform-paths.ts';
+import { readJsonSafe, statOrNull } from '../../session-read.ts';
+import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from '../../session-source.ts';
+import { firstUserText } from '../../session-source.ts';
+import { irBump, irTextBlock, irToolCallBlock, irToolResultBlock } from '../../session-ir.ts';
+import type { IrBlock } from '../../session-ir.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 export const CHATGPT_EXPORT_FILE = 'conversations.json';
 export const CHATGPT_NEEDS_PATH_CODE = 'source-needs-explicit-path';

@@ -24,15 +24,15 @@
  *
  * 读不到一律进 readFindings（稳定机器码），**绝不抛、绝不静默**。
  */
-import { envValue, isAbsoluteFor, joinFor, normalizePlatform } from './platform-paths.ts';
-import type { ForeignPlatform } from './platform-paths.ts';
-import { isFile, listDirSafe, parseJsonlText, readJsonSafe, readTextSafe, statOrNull } from './session-read.ts';
-import { flattenText } from './session-source.ts';
-import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import { irBump, irEarlier, irSafeTime, irStr, irToolCallBlock, irToolResultBlock, irTextBlock, isSafeIrId } from './session-ir.ts';
-import type { IrBlock, IrTimeMs, IrToolResultBlock } from './session-ir.ts';
-import { isRecord } from '../utils/guards.ts';
-import type { ForeignSkip } from './types.ts';
+import { envValue, isAbsoluteFor, joinFor, normalizePlatform } from '../../platform-paths.ts';
+import type { ForeignPlatform } from '../../platform-paths.ts';
+import { isFile, listDirSafe, parseJsonlText, readJsonSafe, readTextSafe, statOrNull } from '../../session-read.ts';
+import { flattenText } from '../../session-source.ts';
+import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from '../../session-source.ts';
+import { irBump, irEarlier, irSafeTime, irStr, irToolCallBlock, irToolResultBlock, irTextBlock, isSafeIrId } from '../../session-ir.ts';
+import type { IrBlock, IrTimeMs, IrToolResultBlock } from '../../session-ir.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 export const GROK_HOME_ENV = 'GROK_HOME';
 export const GROK_DEFAULT_HOME_DIR = '.grok';

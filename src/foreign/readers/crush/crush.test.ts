@@ -12,10 +12,10 @@ import path from 'node:path';
 
 import { crushProjectDbPath, crushProjectEntriesOf, crushProjectPathsOf, crushRegistryPath, readCrush, readCrushDatabase } from './read-crush.ts';
 import { createCrushSource } from './crush.ts';
-import type { ForeignSourceContext } from './registry.ts';
-import { expandTruthList, FOREIGN_TRUTH_TABLES, TRUTH_PROBES } from './truth-table.ts';
-import type { ForeignTruthTableEntry } from './truth-table.ts';
-import { openSqliteReadOnly } from './sqlite.ts';
+import type { ForeignSourceContext } from '../../registry.ts';
+import { expandTruthList, FOREIGN_TRUTH_TABLES, TRUTH_PROBES } from '../../truth-table.ts';
+import type { ForeignTruthTableEntry } from '../../truth-table.ts';
+import { openSqliteReadOnly } from '../../sqlite.ts';
 
 const SQLITE_SPEC = 'node:sqlite';
 

@@ -22,7 +22,7 @@ import type { ForeignSource, ForeignSourceContext } from './registry.ts';
 import { builtinForeignSources } from './registry.ts';
 import type { SessionSourceWiring } from './session-source.ts';
 import { sessionSourceOf } from './session-source.ts';
-import { resolveHermesHome } from './read-hermes.ts';
+import { resolveHermesHome } from './readers/hermes/read-hermes.ts';
 
 const NL = String.fromCharCode(10);
 /** 合法技能（name + description 必备）+ 42 字节 */

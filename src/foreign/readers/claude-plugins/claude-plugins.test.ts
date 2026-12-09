@@ -13,7 +13,7 @@ import path from 'node:path';
 
 import { readClaudePlugins } from './read-claude-plugins.ts';
 import type { ClaudePluginReadResult } from './read-claude-plugins.ts';
-import type { ClaudePluginInput } from './types.ts';
+import type { ClaudePluginInput } from '../../types.ts';
 
 const NL = String.fromCharCode(10);
 const SKILL_MD = ['---', 'name: demo', 'description: fixture skill', '---', '', '# body', ''].join(NL);

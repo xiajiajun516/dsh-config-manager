@@ -12,11 +12,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { createAdapters } from '../adapters/index.ts';
-import { MemSnapshotStore, makeContext } from '../adapters/test-helpers.ts';
-import type { McpSection, SectionId } from '../schema/types.ts';
-import { Importer } from '../core/importer.ts';
-import { writeForeignBundle } from './bundle.ts';
+import { createAdapters } from '../../../adapters/index.ts';
+import { MemSnapshotStore, makeContext } from '../../../adapters/test-helpers.ts';
+import type { McpSection, SectionId } from '../../../schema/types.ts';
+import { Importer } from '../../../core/importer.ts';
+import { writeForeignBundle } from '../../bundle.ts';
 import { convertClaudeCode, frontmatterProblem, splitFrontmatter, stripUserInfo } from './claude-code.ts';
 
 const NL = String.fromCharCode(10);

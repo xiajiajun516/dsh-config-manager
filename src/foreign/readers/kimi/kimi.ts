@@ -15,14 +15,14 @@
  * （夹具 + 单测可复现，**真机未验证**）。probePaths 按真值表模板展开（**双根 + 两个伴生文件
  * 全部列出**，与 registry.ts 的 probePathsOf 同口径），读盘走 joinFor。
  */
-import { normalizePlatform } from './platform-paths.ts';
-import { draftFromTranscript, sessionSourceOf } from './session-source.ts';
-import type { RootProbeOptions } from './session-source.ts';
-import { engineMsg } from './messages.ts';
-import { FOREIGN_TRUTH_TABLES } from './truth-table.ts';
-import type { ForeignTruthTableEntry } from './truth-table.ts';
-import type { ForeignSource } from './types.ts';
-import type { ForeignSourceId } from './types.ts';
+import { normalizePlatform } from '../../platform-paths.ts';
+import { draftFromTranscript, sessionSourceOf } from '../../session-source.ts';
+import type { RootProbeOptions } from '../../session-source.ts';
+import { engineMsg } from '../../messages.ts';
+import { FOREIGN_TRUTH_TABLES } from '../../truth-table.ts';
+import type { ForeignTruthTableEntry } from '../../truth-table.ts';
+import type { ForeignSource } from '../../types.ts';
+import type { ForeignSourceId } from '../../types.ts';
 import { readKimiSessions } from './read-kimi.ts';
 import type { KimiSessionFile } from './read-kimi.ts';
 

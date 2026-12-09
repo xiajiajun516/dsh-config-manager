@@ -21,17 +21,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createAdapters } from '../adapters/index.ts';
-import { MemSnapshotStore, makeContext } from '../adapters/test-helpers.ts';
-import type { McpSection, SectionId } from '../schema/types.ts';
-import { Importer } from '../core/importer.ts';
-import { writeForeignBundle } from './bundle.ts';
+import { createAdapters } from '../../../adapters/index.ts';
+import { MemSnapshotStore, makeContext } from '../../../adapters/test-helpers.ts';
+import type { McpSection, SectionId } from '../../../schema/types.ts';
+import { Importer } from '../../../core/importer.ts';
+import { writeForeignBundle } from '../../bundle.ts';
 import { codexSessionId, codexSubagentMarker, convertCodex, parseCodexRollout } from './codex.ts';
 import { parseTomlSubset, readCodex, readCodexSessions, resolveCodexHome } from './read-codex.ts';
-import type { ForeignImportResult } from './types.ts';
+import type { ForeignImportResult } from '../../types.ts';
 
 const NL = String.fromCharCode(10);
-const FIXTURES = fileURLToPath(new URL('./fixtures/codex/', import.meta.url));
+const FIXTURES = fileURLToPath(new URL('../../fixtures/codex/', import.meta.url));
 
 function skillMd(name: string, description: string): string {
   return ['---', 'name: ' + name, 'description: ' + description, '---', '', 'body'].join(NL);

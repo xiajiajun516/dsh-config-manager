@@ -17,13 +17,13 @@
  * 公共口径（MCP 映射与凭据剥离、SKILL.md frontmatter 校验、路径/名字安全、会话→DSH 字节）全部走
  * 共享内核 kernel.ts / session-source.ts —— 与 Claude Code / Hermes / Antigravity 同一份实现，口径不可能分叉。
  */
-import { isRecord } from '../utils/guards.ts';
-import { collectSessionSections, collectSkills, instructionsSection, mcpSectionFromEntries, serverEntriesOf } from './kernel.ts';
-import { draftFromTranscript, firstUserText, genericBlocksOf, transcodeSessionDraft } from './session-source.ts';
-import type { ParsedTranscript, TranscriptRecord } from './session-source.ts';
-import { irBump, irSafeTime, irToolCallBlock, irToolResultBlock, isSafeIrId } from './session-ir.ts';
-import type { IrBlock } from './session-ir.ts';
-import type { ForeignImportResult, ForeignSectionOut, ForeignSkip } from './types.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import { collectSessionSections, collectSkills, instructionsSection, mcpSectionFromEntries, serverEntriesOf } from '../../kernel.ts';
+import { draftFromTranscript, firstUserText, genericBlocksOf, transcodeSessionDraft } from '../../session-source.ts';
+import type { ParsedTranscript, TranscriptRecord } from '../../session-source.ts';
+import { irBump, irSafeTime, irToolCallBlock, irToolResultBlock, isSafeIrId } from '../../session-ir.ts';
+import type { IrBlock } from '../../session-ir.ts';
+import type { ForeignImportResult, ForeignSectionOut, ForeignSkip } from '../../types.ts';
 
 /** 换行（避免源码里出现裸控制字符；与 session-source 的拼接口径一致） */
 const NL = String.fromCharCode(10);

@@ -96,10 +96,11 @@ test('事实源：形状枚举本身自洽（id 不重复、模块名不重复�
   const seen = new Set<string>();
   for (const shape of FOREIGN_SOURCE_MODULE_SHAPES) {
     assert.equal(shape.modules.length, 2, shape.id + ' 必须恰好两个模块（read-<id>.ts + <id>.ts）');
+    // 阶段 5.3 起模块住在 `readers/<id>/` 里：路径必须落在本源的产品目录下
     assert.deepEqual(
       [...shape.modules],
-      ['read-' + shape.id + '.ts', shape.id + '.ts'],
-      shape.id + ' 的模块名必须与 id 对应（读盘层在前、翻译层在后）',
+      ['readers/' + shape.id + '/read-' + shape.id + '.ts', 'readers/' + shape.id + '/' + shape.id + '.ts'],
+      shape.id + ' 的模块路径必须与 id 对应（同目录、读盘层在前、翻译层在后）',
     );
     for (const m of shape.modules) {
       assert.equal(seen.has(m), false, '模块 ' + m + ' 被两个来源共用（形状枚举不允许共享模块）');

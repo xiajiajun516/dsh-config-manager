@@ -13,10 +13,10 @@
  *
  * 取证强度 = `fixture`（真机未验证；真实临时库夹具 + 单测端到端）。
  */
-import { joinFor, normalizePlatform } from './platform-paths.ts';
-import { pickString, prefixCounts, readOpencodeFamily } from './read-opencode.ts';
-import type { FamilyReadOptions, FamilySessionView, SqliteDeps, SqlitePathInput, SqliteSessionFile } from './read-opencode.ts';
-import type { SessionReadOutcome } from './session-source.ts';
+import { joinFor, normalizePlatform } from '../../platform-paths.ts';
+import { pickString, prefixCounts, readOpencodeFamily } from '../opencode/read-opencode.ts';
+import type { FamilyReadOptions, FamilySessionView, SqliteDeps, SqlitePathInput, SqliteSessionFile } from '../opencode/read-opencode.ts';
+import type { SessionReadOutcome } from '../../session-source.ts';
 
 /** zcode 的库：`<home>/.zcode/cli/db/db.sqlite`（三平台同形） */
 export function zcodeDbPath(opts: SqlitePathInput): string {

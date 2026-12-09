@@ -31,17 +31,17 @@
  * 会话 → DSH 字节）全部走共享内核 kernel.ts / session-source.ts —— 与 Claude Code / Hermes /
  * Antigravity 同一份实现，口径不可能分叉。
  */
-import { isRecord } from '../utils/guards.ts';
+import { isRecord } from '../../../utils/guards.ts';
 import {
   collectSessionSections,
   collectSkills,
   instructionsSection,
   mcpSectionFromEntries,
   serverEntriesOf,
-} from './kernel.ts';
-import { draftFromTranscript, transcodeSessionDraft } from './session-source.ts';
-import type { ParsedTranscript } from './session-source.ts';
-import type { ForeignImportResult, ForeignSectionOut, ForeignSkip } from './types.ts';
+} from '../../kernel.ts';
+import { draftFromTranscript, transcodeSessionDraft } from '../../session-source.ts';
+import type { ParsedTranscript } from '../../session-source.ts';
+import type { ForeignImportResult, ForeignSectionOut, ForeignSkip } from '../../types.ts';
 
 /** Cursor 的两层作用域：用户级（~/.cursor）与项目级（<项目>/.cursor） */
 export type CursorScope = 'user' | 'project';

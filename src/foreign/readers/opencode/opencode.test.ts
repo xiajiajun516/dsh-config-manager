@@ -14,22 +14,22 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { sqliteCapability } from './sqlite.ts';
+import { sqliteCapability } from '../../sqlite.ts';
 import { opencodeDbPath, readOpencode, readOpencodeFamilyDatabase } from './read-opencode.ts';
 import type { SqliteSessionFile } from './read-opencode.ts';
-import type { SessionReadOutcome } from './session-source.ts';
+import type { SessionReadOutcome } from '../../session-source.ts';
 import { createOpencodeSource } from './opencode.ts';
-import { kilocodeDbPath, readKilocode } from './read-kilocode.ts';
-import { mimocodeDbPath, readMimocode } from './read-mimocode.ts';
-import { readZcode, zcodeDbPath } from './read-zcode.ts';
-import { readTeleagent, teleagentUsersDir } from './read-teleagent.ts';
-import { gooseDbPath, readGoose } from './read-goose.ts';
-import { readZed, zedThreadsDbPath } from './read-zed.ts';
-import { crushProjectDbPath, readCrush } from './read-crush.ts';
-import type { ForeignSourceContext } from './registry.ts';
-import { expandTruthList, FOREIGN_TRUTH_TABLES, TRUTH_PROBES } from './truth-table.ts';
-import type { ForeignTruthTableEntry } from './truth-table.ts';
-import { openSqliteReadOnly } from './sqlite.ts';
+import { kilocodeDbPath, readKilocode } from '../kilocode/read-kilocode.ts';
+import { mimocodeDbPath, readMimocode } from '../mimocode/read-mimocode.ts';
+import { readZcode, zcodeDbPath } from '../zcode/read-zcode.ts';
+import { readTeleagent, teleagentUsersDir } from '../teleagent/read-teleagent.ts';
+import { gooseDbPath, readGoose } from '../goose/read-goose.ts';
+import { readZed, zedThreadsDbPath } from '../zed/read-zed.ts';
+import { crushProjectDbPath, readCrush } from '../crush/read-crush.ts';
+import type { ForeignSourceContext } from '../../registry.ts';
+import { expandTruthList, FOREIGN_TRUTH_TABLES, TRUTH_PROBES } from '../../truth-table.ts';
+import type { ForeignTruthTableEntry } from '../../truth-table.ts';
+import { openSqliteReadOnly } from '../../sqlite.ts';
 
 const SQLITE_SPEC = 'node:sqlite';
 

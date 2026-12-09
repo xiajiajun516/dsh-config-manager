@@ -32,14 +32,14 @@
  */
 import fs from 'node:fs/promises';
 
-import { isRecord } from '../utils/guards.ts';
-import { joinFor, normalizePlatform } from './platform-paths.ts';
-import { irBump, irEarlier, irSafeTime, irStr, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
-import type { IrBlock, IrTimeMs } from './session-ir.ts';
-import { DEFAULT_MAX_FILE_BYTES, isDirectory, statOrNull, stemOf, walkFiles } from './session-read.ts';
-import { firstUserText, flattenText, genericBlocksOf, titleFromRecord } from './session-source.ts';
-import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import type { ForeignSkip } from './types.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import { joinFor, normalizePlatform } from '../../platform-paths.ts';
+import { irBump, irEarlier, irSafeTime, irStr, irToolCallBlock, irToolResultBlock } from '../../session-ir.ts';
+import type { IrBlock, IrTimeMs } from '../../session-ir.ts';
+import { DEFAULT_MAX_FILE_BYTES, isDirectory, statOrNull, stemOf, walkFiles } from '../../session-read.ts';
+import { firstUserText, flattenText, genericBlocksOf, titleFromRecord } from '../../session-source.ts';
+import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from '../../session-source.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 /** 相对用户 home 的位置标签前缀（回给 GUI/CLI 的**只允许路径**） */
 export const GEMINI_HISTORY_REL = '.gemini/history';

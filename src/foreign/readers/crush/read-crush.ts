@@ -21,8 +21,8 @@
  *
  * 取证强度 = `fixture`（真机未验证；真实临时库夹具 + 单测端到端）。
  */
-import { absoluteEnvPath, isAbsoluteFor, joinFor, normalizePlatform, xdgDataHome } from './platform-paths.ts';
-import { isFile, labelForPath, readJsonSafe } from './session-read.ts';
+import { absoluteEnvPath, isAbsoluteFor, joinFor, normalizePlatform, xdgDataHome } from '../../platform-paths.ts';
+import { isFile, labelForPath, readJsonSafe } from '../../session-read.ts';
 import {
   openDetail,
   pickString,
@@ -32,15 +32,15 @@ import {
   sqliteOpen,
   sqliteSkip,
   splitToolResults,
-} from './read-opencode.ts';
-import type { SqliteDeps, SqliteReadPart, SqliteSessionFile } from './read-opencode.ts';
-import type { SqliteHandle, SqliteRow } from './sqlite.ts';
-import { irBump, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
-import type { IrBlock, IrTimeMs } from './session-ir.ts';
-import { firstUserText, flattenText, genericBlocksOf } from './session-source.ts';
-import type { SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import { isRecord } from '../utils/guards.ts';
-import type { ForeignSkip } from './types.ts';
+} from '../opencode/read-opencode.ts';
+import type { SqliteDeps, SqliteReadPart, SqliteSessionFile } from '../opencode/read-opencode.ts';
+import type { SqliteHandle, SqliteRow } from '../../sqlite.ts';
+import { irBump, irToolCallBlock, irToolResultBlock } from '../../session-ir.ts';
+import type { IrBlock, IrTimeMs } from '../../session-ir.ts';
+import { firstUserText, flattenText, genericBlocksOf } from '../../session-source.ts';
+import type { SessionReadOutcome, TranscriptRecord } from '../../session-source.ts';
+import { isRecord } from '../../../utils/guards.ts';
+import type { ForeignSkip } from '../../types.ts';
 
 export interface CrushPathInput {
   readonly homeDir: string;

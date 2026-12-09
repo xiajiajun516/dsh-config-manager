@@ -25,9 +25,9 @@ import type { Dirent } from 'node:fs';
 import path from 'node:path';
 
 // 共享遍历器与本文件私有的 walkFiles（带文件内容）同名 → 显式别名，避免静默用错那一个
-import { dirWalkSkips, resolveLimit, walkFiles as walkTree, type DirWalkStats } from './session-read.ts';
+import { dirWalkSkips, resolveLimit, walkFiles as walkTree, type DirWalkStats } from '../../session-read.ts';
 import { parseCodexRollout } from './codex.ts';
-import type { ForeignLimitOverrides, ForeignSkip } from './types.ts';
+import type { ForeignLimitOverrides, ForeignSkip } from '../../types.ts';
 import type { CodexInput, CodexSessionInput, CodexSkillInput } from './codex.ts';
 
 export interface CodexHomeOptions {

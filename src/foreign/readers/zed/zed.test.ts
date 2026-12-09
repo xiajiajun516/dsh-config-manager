@@ -14,9 +14,9 @@ import zlib from 'node:zlib';
 
 import { readZed, zedFolderPaths, zedThreadsDbPath } from './read-zed.ts';
 import { createZedSource } from './zed.ts';
-import type { ForeignSourceContext } from './registry.ts';
-import { expandTruthList, FOREIGN_TRUTH_TABLES, TRUTH_PROBES } from './truth-table.ts';
-import type { ForeignTruthTableEntry } from './truth-table.ts';
+import type { ForeignSourceContext } from '../../registry.ts';
+import { expandTruthList, FOREIGN_TRUTH_TABLES, TRUTH_PROBES } from '../../truth-table.ts';
+import type { ForeignTruthTableEntry } from '../../truth-table.ts';
 
 const SQLITE_SPEC = 'node:sqlite';
 

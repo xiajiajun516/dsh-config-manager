@@ -7,11 +7,11 @@
  * evidence 与 truth-table.ts 的 chatgpt 行一致（documented：只有四份调研报告的落点，
  * 真机导出包未验证；导出包结构是公开格式，夹具由单测即时构造）。
  */
-import { draftFromTranscript, sessionSourceOf } from './session-source.ts';
-import type { SessionSourceWiring } from './session-source.ts';
+import { draftFromTranscript, sessionSourceOf } from '../../session-source.ts';
+import type { SessionSourceWiring } from '../../session-source.ts';
 import { CHATGPT_NEEDS_PATH_CODE, readChatgpt } from './read-chatgpt.ts';
 import type { ChatgptSessionFile } from './read-chatgpt.ts';
-import type { ForeignSource } from './types.ts';
+import type { ForeignSource } from '../../types.ts';
 
 export const chatgptWiring: SessionSourceWiring<ChatgptSessionFile> = {
   id: 'chatgpt',

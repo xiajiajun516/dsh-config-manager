@@ -14,16 +14,16 @@
  * evidence 与 truth-table.ts 的 dsh / dsh4 行一致：`measured`（本机 ~/.dsh/sessions 实测：
  * 501 个日志的「文件名 ↔ 首帧 version」逐条对应，见 read-dsh.ts 文件头）。
  */
-import { projectKeyOf } from '../core/session-select.ts';
-import { collectSessionSections } from './kernel.ts';
-import type { KernelTranscodeResult } from './kernel.ts';
-import { foreignSourceLabelKey } from './source-modules.ts';
-import { probeConfiguredPaths } from './session-read.ts';
+import { projectKeyOf } from '../../../core/session-select.ts';
+import { collectSessionSections } from '../../kernel.ts';
+import type { KernelTranscodeResult } from '../../kernel.ts';
+import { foreignSourceLabelKey } from '../../source-modules.ts';
+import { probeConfiguredPaths } from '../../session-read.ts';
 import { DSH_HOME_ENV, dshProbePaths, readDshLogs, resolveDshHome } from './read-dsh.ts';
 import type { DshGeneration, DshSessionLogFile } from './read-dsh.ts';
-import { isSafeIrId } from './session-ir.ts';
-import type { ForeignSource, ForeignSourceContext, ForeignSourceDetection } from './types.ts';
-import type { ForeignImportResult, ForeignSectionOut, ForeignSkip, ForeignSourceId } from './types.ts';
+import { isSafeIrId } from '../../session-ir.ts';
+import type { ForeignSource, ForeignSourceContext, ForeignSourceDetection } from '../../types.ts';
+import type { ForeignImportResult, ForeignSectionOut, ForeignSkip, ForeignSourceId } from '../../types.ts';
 
 /**
  * 一条 DSH 日志 → sessions 分区里的一个文件（**逐字节直通**）。
