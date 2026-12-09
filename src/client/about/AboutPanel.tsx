@@ -268,8 +268,7 @@ export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
       </SectionCard>
 
       {/* 相关链接卡：Star 主按钮 + 仓库/文档/Issues 链接行 + 作者行（全部外链） */}
-      <Card>
-        <span className={css.groupLabel}>{t('about.links')}</span>
+      <SectionCard title={t('about.links')}>
         <div className={css.actionRow}>
           {/* 只有一颗 primary 的纪律：本页的 primary 属于「立即更新」（更新卡），
               Star 是外链邀请、与更新抢同一层强调时，用户会先看见「去点赞」而错过更新。
@@ -293,11 +292,10 @@ export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
             {ABOUT_META.author}
           </a>
         </div>
-      </Card>
+      </SectionCard>
 
       {/* P1-⑩：CLI 救援工具引导卡（GUI 里唯一能发现 CLI 的地方；独立安装、DSH 挂了也能用） */}
-      <Card>
-        <span className={css.groupLabel} title={t('about.cli.hint')}>{t('about.cli.title')}</span>
+      <SectionCard title={t('about.cli.title')} tooltip={t('about.cli.hint')}>
         <pre className={css.cliCommand}>{ABOUT_CLI.installCommand}</pre>
         {/* A3：约 60 字符的安装命令此前只能手选；复制按钮与「复制升级命令」同款原语 */}
         <div className={css.actionRow}>
@@ -316,12 +314,11 @@ export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
         <div className={css.actionRow}>
           <Button href={ABOUT_CLI.docsUrl}>{t('about.cli.docs')}</Button>
         </div>
-      </Card>
+      </SectionCard>
 
       {/* issue #126：访问范围（宿主 --host 局域网地址 / 反代 → 页面能开、数据读不到）。
           放在 CLI 卡之后：两者回答同一个问题「换个入口还能不能用」，用户排查时一起看到。 */}
-      <Card>
-        <span className={css.groupLabel}>{t('about.access.title')}</span>
+      <SectionCard title={t('about.access.title')}>
         <div className={css.hint}>{t('about.access.hint')}</div>
         {/* 稿上的「去维护与诊断」：换入口读不到数据时，下一站就是维护与诊断（磁盘 / 会话体检 / 救援）。
             去向必须是**维护子视图**，只把用户送到环境页的档案列表等于没送到（§4.4 同一条纪律）。 */}
@@ -330,7 +327,7 @@ export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
             <Button onClick={onOpenMaintenance}>{t('about.access.open')}</Button>
           </div>
         )}
-      </Card>
+      </SectionCard>
 
       {/* 版本更新内容弹窗（支持向下无限滚动加载） */}
       <ReleaseNotesDialog

@@ -15,6 +15,7 @@ import { HistoryApi, downloadText, type HistoryExportFormat, type HistoryListRes
 import type { TranslateNS } from '../client-types.ts'
 import { Badge, Banner, Button, Card, Empty } from '../common/ui.tsx'
 import { Icon } from '../common/Icon.tsx'
+import { RowList, Toolbar } from '../common/layout/index.ts'
 import { Select } from '../common/Select.tsx'
 import { ErrorBanner } from '../common/ErrorBanner.tsx'
 import { toast } from '../common/toast-store.ts'
@@ -373,8 +374,10 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
       <Card className={css.historyTightCard}>
         {/* 两行结构：第一行是「筛什么」（三个维度下拉 + 搜索），第二行是「拿到之后做什么」
             （刷新 / 导出）。挤成一行的直接后果是 564px 里 7 个控件换行成两行半，读不出分组。 */}
-        <div className={css.historyControlRow}>
-          <Select
+        <Toolbar
+          filters={(
+            <>
+              <Select
             value={state.filter.kind ?? ''}
             onChange={(next) => setFilter({ kind: next === '' ? undefined : next as never })}
             /* 「全部」复用已有字典键（此前是硬编码中文，英文界面下也显示中文） */
@@ -401,6 +404,9 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
               { value: '200', label: t('history.filter.recent.200') },
             ]}
           />
+            </>
+          )}
+          search={(
           <label className={css.historySearch}>
             <Icon name="inspect" size={12} />
             <input
@@ -412,7 +418,8 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
               onChange={(e) => setFilter({ query: e.target.value })}
             />
           </label>
-        </div>
+          )}
+        />
         <div className={css.historyControlRowEnd}>
           <Button
             onClick={() => void load(true)}
@@ -468,15 +475,22 @@ function HistoryList({ groups, t }: { groups: ReturnType<typeof groupByKind>; t:
     <Card>
       {groups.map((g) => (
         <div key={g.kind} className={css.historyGroup}>
-          <div className={css.statRow}>
-            <Badge kind="info">{t(g.kindLabelKey)}</Badge>
-            <Badge kind="info">{g.count}</Badge>
+          {/* 组头 = 小标题 + 细线 + 计数（§3-8 / 稿 hiGroup）：此前是两枚 Badge 并排，
+              蓝底药丸把「分组名」画成了一个状态，读起来像筛选器。细线负责把组间切开，
+              计数退成灰字跟在线上（不是状态，不该抢四态色）。 */}
+          <div className={css.historyGroupHead}>
+            <span className={css.historyGroupTitle}>{t(g.kindLabelKey)}</span>
+            <span className={css.historyGroupRule} aria-hidden="true" />
+            <span className={css.historyGroupCount}>{g.count}</span>
           </div>
           {/* 行直接留在卡片里：每组分一个 380px 描边滚动盒，会让 564px 的面板出现
               「框里还有框、滚动条两套」；长列表的滚动交给面板正文，卡片只负责分隔。 */}
-          {g.entries.map((e) => (
-            <HistoryRow key={e.at + e.kind} entry={e} t={t} />
-          ))}
+          {/* 行交给通用行原语（RowList）：行高 / 悬停 / 密度 / role=listitem 由它统一，
+              我们只提供「元信息 + 摘要」两行内容 —— 此前每条行自己拼 historyRow/historyRowMain。 */}
+          <RowList
+            ariaLabel={t(g.kindLabelKey)}
+            items={g.entries.map((e) => ({ id: `${e.at}-${e.kind}`, content: <HistoryRow entry={e} t={t} /> }))}
+          />
         </div>
       ))}
     </Card>
@@ -490,17 +504,16 @@ function HistoryRow({ entry, t }: { entry: StoredMigrationHistoryEntry; t: Trans
   const timeTitle = formatDateTimeFull(entry.at)
   const sections = formatHistorySections(entry.sections)
   const summary = redact(entry.summary + (entry.error !== undefined ? ` — ${entry.error}` : ''))
-  // 两行结构：元信息（时间 · 结果 · 分区）+ 摘要独占一行 —— 摘要与元信息抢同一行时会被挤成碎片
+  // 两行结构：元信息（时间 · 结果 · 分区）+ 摘要独占一行 —— 摘要与元信息抢同一行时会被挤成碎片。
+  // 元素用 span：内容会落进 RowList 的 `.rowListItemMain`（span）里，嵌 div 会破坏 HTML 嵌套。
   return (
-    <div className={css.historyRow}>
-      <div className={css.historyRowMain}>
-        <div className={css.historyMeta}>
-          <span className={css.historyTime} title={timeTitle !== '' ? timeTitle : undefined}>{time}</span>
-          {result}
-          {sections !== null && <span className={css.historySections}>{redact(sections)}</span>}
-        </div>
-        <span className={css.historySummary}>{summary}</span>
-      </div>
-    </div>
+    <span className={css.historyRowMain}>
+      <span className={css.historyMeta}>
+        <span className={css.historyTime} title={timeTitle !== '' ? timeTitle : undefined}>{time}</span>
+        {result}
+        {sections !== null && <span className={css.historySections}>{redact(sections)}</span>}
+      </span>
+      <span className={css.historySummary}>{summary}</span>
+    </span>
   )
 }
