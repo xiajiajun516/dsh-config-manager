@@ -1295,7 +1295,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   const channelSkeleton: SyncChannelSkeletonPlan | null = state.loading && state.statusInfo === null ? syncChannelSkeletonPlan({ form: formOf(state), channel: state.channel }) : null
   /* ------------------------------------------------ 渲染 */
   return (
-    <div className={css.viewBody}>
+    <div className={`${css.viewBody} ${css.syncPage}`}>
       {/* SY-01 顶部：页头 + 两个入口 + 概览带（文案与四格口径全在 `ui/sync-overview.ts`）。 */}
       <SyncPageTop
         t={t} headline={pageTop.headline} overview={pageTop.overview} alerts={pageTop.alerts}
