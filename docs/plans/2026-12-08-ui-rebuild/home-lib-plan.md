@@ -8,8 +8,8 @@
 
 | 项 | 值 |
 | --- | --- |
-| `已实现` | **10 屏** |
-| `部分` | **3 屏**（HP-07 · LB-01 · LB-02） |
+| `已实现` | **13 屏**（2026-12-09 样式轮后从 10 升上来，见 §11） |
+| `部分` | **0 屏**（原 3 屏已于样式轮落地，见 §11） |
 | `缺失` | **0 屏** |
 | `功能缺` | **0 条**（F-1 已结清，见 §10） |
 | 另有「待裁」 | **2 条**（T-1 · T-2，属 Mockup 越界，不建议补） |
@@ -208,9 +208,9 @@
 
 禁区（`src/sync/*.ts`、`src/schema/**`、`src/core/model-tools.ts`、`src/index.ts`、`module.css`）**一处未碰**。
 
-### 10.3 四个数的变化
+### 10.3 四个数的变化（截至 Phase B；样式轮之后的数见 §11）
 
-| 项 | Phase A | 现在 | 说明 |
+| 项 | Phase A | Phase B | 说明 |
 | --- | --- | --- | --- |
 | `已实现` | 10 | **10** | 无屏因本轮从「部分」翻上来 —— HP-05、HP-04、LB-06 本来就已实现（缺的是状态**内**的控件，按判据只记视觉差） |
 | `部分` | 3 | **3** | HP-07（打包态）、LB-01（时间线）、LB-02（单列 diff）—— **留给样式轮**，本轮不动 |
@@ -226,3 +226,35 @@
 但 rename 失败会退化成 `copyFile`，**中途失败可能留下半包**。客户端证明不了「一个文件都没有」，
 只证明得了「没有可用的备份文件」＋「配置侧零写入」（AGENTS.md「两侧诚实」：文案每句都要能被代码逐条证明）。
 守卫里专门有一条断言这句话不得回到「没有落地任何文件」。
+
+## 11. 样式轮：三屏「定案形态」落地 + TP-03 组头（2026-12-09）
+
+「部分」3 屏的根因都是「**已定案形态未落地**」，本轮只做形态，不动信息结构。
+
+| 屏 | 定案 | 落地 | 判据（怎么证明形态真的到了，不是「加了个类」） |
+| --- | --- | --- | --- |
+| **LB-01** | 列表 = 时间线：左列竖轴 + 来源色轴点；分隔线由竖轴取代；相对时间并入元数据行首项；chevron 挪到名称后淡显 | `ArtifactRow` 加 `artifactAxis`（12px，`::before` 1px `--cm-line-1`，首末行内缩 16px）+ `artifactDot`（7px，`data-kind` 四档色：快照 info / 备份 ok / 远端 warn / 市场 accent）；`.artifactRow` **删掉 border-bottom**、改 flex+gap；相对时间取 `relTime`（ui 层唯一实现）并入 meta 首项（只给标题是文本的行）；chevron 移入标题行、`opacity .45`，hover 或展开才亮 | `library/timeline-row.test.ts` 5 条：轴/点/四色/Z 序、**`.artifactRow` 不得再有 `border-bottom`**、meta 拼装顺序、chevron 位置与 aria 不丢。变异：把 border-bottom 加回去 → 红 |
+| **LB-02** | 逐行差异 = 单列统一差异（红减绿增、等宽 12.5px、左缩进、圆角描边），照同步页 `.sy-rs-diff` | `common/DiffTable.tsx` 加 `layout?: 'side-by-side' \| 'unified'`（**缺省仍是双栏**）；`toUnifiedRows` 把成对修改拆成「先减后增」两行；`RestorePlanView` 显式 `layout="unified"` | `library/restore-unified-diff.test.ts` 4 条：只有恢复计划选 unified（`RollbackDiffPane` / `common/layout/DiffView` 不得传）、双栏那一支结构未变（`group.rows.map(` 仍在、脱敏登记点一字不动）、三档色走 token、成对修改产出两行。变异：改回 side-by-side → 红 |
+| **HP-07** | `packing`（打包中）独立态 | `ForeignImportView` 在 `importing` 时渲染一张卡：标题 + 来源名 + `ProgressBar event={null} active`（不定态）+ 一句「不显示百分比、完成后自动进向导」 | `import/foreign-packing.test.ts` 3 条：由 in-flight 驱动、块内无百分比/无占位包名/无假取消、zh+en 文案都在。变异：去掉 `active` → 红 |
+| **§3-8 TP-03** | 组头 = 小标题 + 细线 + 计数（稿 `hiGroup`） | `HistoryPanel` 的组头由「两枚 info 徽章」换成 `historyGroupHead`（小标题 + `flex:1` 细线 + 灰字计数） | `history/history-group-head.test.ts` 3 条：三段结构、**组头里不得再有 Badge**、四个类都在 CSS。变异：计数改回 Badge → 红 |
+
+### 11.1 三个数（四条守卫全做过变异测试）
+
+| 项 | 值 |
+| --- | --- |
+| `module.css` 净行数 | **−14**（9112 → 9098；棘轮上限 **9115 未动**）：新增 12 行（轴/点/diff/组头）+ 压缩既有规则（`.artifactExpand` 12→3、`.artifactName`/`.artifactMeta`/`.artifactTitle` 各压成单行、`.artifactRow:last-child` 随分隔线一起删除） |
+| 新增 CSS 类 | 12 个：`.artifactAxis` `.artifactDot`（含 4 个 `data-kind` 档）`.diffUnified` `.diffUnifiedHead` `.diffUnifiedLine` `.diffUnifiedSign` `.historyGroupHead` `.historyGroupTitle` `.historyGroupRule` `.historyGroupCount` |
+| 共享原语影响面 | `DiffTable` 两个缺省消费者（回滚点侧栏/弹窗、聊天回退预览）**零改动**：`src/ui/diff-view.test.ts` 8 pass + `recovery/rollback-file-changes.test.ts` 9 pass |
+
+### 11.2 两处与稿的数值偏差（刻度合规压出来的）
+
+| 稿 | 实现 | 原因 |
+| --- | --- | --- |
+| 单列差异 `margin: 2px 0 8px 20px` | 左侧 **16px** | `css-scale-guard` 的 9 档间距里没有 20px，且**不许新增豁免**；16px 是最近档（差 4px） |
+| 单列差异 `padding: 3px 10px` | **4px** 10px | 3px 不在档内，最近档 4px（差 1px） |
+
+### 11.3 一处**没按稿做**的（主动缩小，理由已写进 DESIGN.md）
+
+轴点没有画稿上那圈 `box-shadow: 0 0 0 3px var(--dsh-bg)` 的光晕 —— 7px 实心点本身已盖住 1px 竖线，
+光晕需要「页面底色」token，而 `--cm-*` 里没有页面底色（组件不许直接写 `--dsw-*`）。
+少一圈光晕不改变可读性；为此加一个新 token 会破三层单向依赖。

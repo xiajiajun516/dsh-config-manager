@@ -38,7 +38,8 @@ import {
   type ForeignImportFailure,
   type ForeignSourceRow,
 } from '../../ui/foreign-view.ts'
-import { Badge, Banner, Button, Card, SectionTitle } from '../common/ui.tsx'
+import { Badge, Banner, Button, Card, SectionTitle, Spinner } from '../common/ui.tsx'
+import { ProgressBar } from '../common/ProgressBar.tsx'
 import { CopyButton } from '../common/CopyButton.tsx'
 import { SkeletonList } from '../common/Skeleton.tsx'
 import { ErrorBanner } from '../common/ErrorBanner.tsx'
@@ -386,6 +387,29 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
             </>
           )}
         </Banner>
+      )}
+
+      {/* 打包中（稿 D 的 `packing` 态）：产包是**宿主写**，可能跑几十秒。
+          此前除了按钮转圈没有任何页面级反馈，用户看不出「正在生成包」这件事发生过。
+          与 library-pull 同一口径：宿主不回报打包进度（一次 RPC），所以只表达「在动」，
+          **不编百分比**；包名也要等产包返回才知道（`result.name`），产包前不写占位文件名。
+          不给「取消」——宿主没有中止能力，画一颗点了没用的按钮是假承诺。 */}
+      {importing && (
+        <Card>
+          <div className={css.groupHeader}>
+            <span className={css.groupLabel}>{t('foreign.packing.title')}</span>
+            <span className={css.statusSpacer} />
+            <Badge kind="info">{t('foreign.packing.badge')}</Badge>
+          </div>
+          <div className={css.pullMeta}>
+            <span className={css.pullStatus}>
+              <Spinner label={t('foreign.packing.title')} />
+              <span>{selectedRow?.label ?? ''}</span>
+            </span>
+          </div>
+          <ProgressBar event={null} active t={uiT} />
+          <div className={css.hint}>{t('foreign.packing.hint')}</div>
+        </Card>
       )}
 
       <div className={css.actionRow}>

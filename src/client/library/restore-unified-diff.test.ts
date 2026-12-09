@@ -1,0 +1,64 @@
+/**
+ * 单列统一差异（2026-12-08 用户定案）+ **共用原语的两种布局互不影响**。
+ *
+ * 这项改动的风险不在「单列画得像不像」，而在 `DiffTable` 是**共享原语**：
+ * 它同时喂 `RestorePlanView`（要单列）与回滚点两处（`RollbackDiffPane` 走设置页/侧栏、
+ * `DiffView` 走聊天回退预览，都要双栏）。改了缺省行为就是给那两处埋雷 ——
+ * 所以这里同时钉两件事：① 只有恢复计划显式选 unified；② 双栏那一支结构未变。
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = path.resolve(import.meta.dirname, '../../..');
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+const TABLE = read('src/client/common/DiffTable.tsx')
+const PLAN = read('src/client/library/RestorePlanView.tsx')
+const ROLLBACK_PANE = read('src/client/recovery/RollbackDiffPane.tsx')
+const CHAT_VIEW = read('src/client/common/layout/DiffView.tsx')
+const CSS = read('src/client/config-manager.module.css')
+
+test('布局按调用方选：只有恢复计划用 unified，回滚点两处保持缺省双栏', () => {
+  assert.match(PLAN, /layout="unified"/, '恢复计划必须显式选 unified')
+  for (const [file, name] of [[ROLLBACK_PANE, 'RollbackDiffPane'], [CHAT_VIEW, 'common/layout/DiffView']]) {
+    assert.doesNotMatch(file, /layout=/, `${name} 不得传 layout（保持缺省 side-by-side）`)
+  }
+  // 缺省值必须在组件签名上，而不是在调用方
+  assert.match(TABLE, /layout = 'side-by-side'/, 'DiffTable 缺省布局必须是 side-by-side')
+})
+
+test('双栏那一支结构未变（回滚点两处的既有断言依赖它）', () => {
+  assert.match(TABLE, /className=\{css\.diffTable\}/, '双栏表格仍在')
+  assert.match(TABLE, /group\.rows\.map\(/, '每个块的行仍然全部画出来（既有守卫：渲染层无行数上限）')
+  assert.match(TABLE, /const cell = sanitize \?\? \(\(text: string\): string => redact\(text\)\)/, '脱敏登记点一字不动')
+  assert.match(TABLE, /css\.diffFilePath \+ ' ' \+ css\.mono/, '文件头仍是路径文字')
+})
+
+test('单列：块头 → 符号 + 正文，红减绿增（稿 .sy-rs-diff 同形）', () => {
+  assert.match(TABLE, /<UnifiedHunk key=\{group\.header\} group=\{group\} cell=\{cell\} \/>/, '单列按块渲染')
+  assert.match(TABLE, /data-kind=\{line\.kind\}/, '三档色由 data-kind 承担')
+  assert.match(TABLE, /aria-hidden="true">\{line\.sign\}<\/span>/, '符号列对读屏隐藏（符号是视觉提示，语义由行文本承担）')
+  const line = /\.diffUnifiedLine \{[^}]*\}/.exec(CSS)?.[0] ?? ''
+  assert.match(line, /font-size: var\(--cm-fs-base\)/, '等宽 12.5px 档（稿 12.5px）')
+  assert.match(line, /white-space: pre/, '保留行内缩进')
+  for (const [kind, token] of [['del', '--cm-danger'], ['add', '--cm-ok'], ['ctx', '--cm-text-3']]) {
+    assert.match(
+      CSS,
+      new RegExp(`\\.diffUnifiedLine\\[data-kind='${kind}'\\] \\{ [^}]*${token.replace(/-/g, '\\-')}`),
+      `单列 ${kind} 档色缺失（${token}）`,
+    )
+  }
+  assert.match(/\.diffUnified \{[^}]*\}/.exec(CSS)?.[0] ?? '', /border: 1px solid var\(--cm-line-1\)/, '差异块有描边')
+})
+
+test('成对修改拆成「先减后增」两行：单列里没有左右可比，两条都要出', () => {
+  const fn = /function toUnifiedRows[\s\S]*?\n\}/.exec(TABLE)?.[0] ?? ''
+  assert.ok(fn !== '', 'toUnifiedRows 必须存在')
+  assert.match(fn, /row\.kind === 'change'/, '必须单独处理成对修改')
+  const changeBranch = fn.slice(fn.indexOf("row.kind === 'change'"), fn.indexOf("row.kind === 'del'"))
+  assert.match(changeBranch, /sign: '-'/, '成对修改必须先出减号行')
+  assert.match(changeBranch, /sign: '\+'/, '再出加号行')
+  assert.equal((changeBranch.match(/out\.push/g) ?? []).length, 2, '成对修改必须产出两行（一条不丢）')
+})

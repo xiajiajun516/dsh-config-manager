@@ -126,10 +126,12 @@ function DiffPane({ state, t }: { state: DiffState; t: TranslateNS<'config-manag
   return (
     <div className={css.diffPane}>
       {diff.degraded && <div className={css.hint}>{t('snapshots.plan.diffDegraded')}</div>}
+      {/* 单列统一差异（2026-12-08 用户定案）：与同步页 `.sy-rs-diff` 同形 —— 红减绿增、
+          等宽、左缩进，不再画左右两栏。回滚点那边仍用双栏（`DiffTable` 的缺省布局），
+          所以这里是**按调用方选布局**，不是把共享原语改成单列。 */}
       <DiffTable
         hunks={diff.hunks}
-        beforeLabel={t('snapshots.plan.beforeLabel')}
-        afterLabel={t('snapshots.plan.afterLabel')}
+        layout="unified"
         sanitize={redact}
       />
     </div>

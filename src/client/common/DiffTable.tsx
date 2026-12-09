@@ -29,10 +29,18 @@ import css from '../config-manager.module.css'
 
 export interface DiffTableProps {
   hunks: readonly DiffHunk[]
-  /** 左侧列头（before = 当前） */
-  beforeLabel: string
-  /** 右侧列头（after = 目标 / 快照） */
-  afterLabel: string
+  /**
+   * 差异布局（2026-12-09 新增，缺省 `side-by-side` —— **既有两处调用方零改动**）：
+   *  - `side-by-side`：编辑器式左右对照（回滚点「查看」、聊天回退预览用）；
+   *  - `unified`：**单列**统一差异（产物库恢复计划用；用户 2026-12-08 定案「单列、红减绿增、
+   *    等宽、左缩进」，与同步页 `.sy-rs-diff` 同形）。行号栏与表头在 unified 下不渲染 ——
+   *    单列里「左/右」没有意义，画两栏行号只会让人以为还有第二栏。
+   */
+  layout?: 'side-by-side' | 'unified'
+  /** 左侧列头（before = 当前）。`layout='unified'` 时不渲染，可不传。 */
+  beforeLabel?: string
+  /** 右侧列头（after = 目标 / 快照）。`layout='unified'` 时不渲染，可不传。 */
+  afterLabel?: string
   /**
    * 文件头（可选）：给了就在差异上方画一行「路径 + +A/−R」。
    * 调用方**已在别处写过这份路径**（恢复计划行、聊天预览的路径行）时**不要传** —— 同一路径不画两遍。
@@ -40,6 +48,57 @@ export interface DiffTableProps {
   title?: string
   /** 单元格文本安全化（**缺省就是 redact**：调用方只能换成别的脱敏器，换不成不脱敏） */
   sanitize?: (text: string) => string
+}
+
+/** 单列差异的一行：`-` 删除 / `+` 新增 / 空格上下文（前缀由渲染层补，不依赖行文本自带）。 */
+interface UnifiedLine {
+  sign: '-' | '+' | ' '
+  kind: 'del' | 'add' | 'ctx'
+  text: string
+}
+
+/**
+ * 双栏行对 → 单列行序列。
+ *
+ * `change`（成对修改）拆成「先减后增」两行 —— 单列里没有左右可比，配对被拆开才读得懂
+ * （同步页 `.sy-rs-diff` 就是这个读法）。顺带保住「每块的行全部画出来」这条既有不变量：
+ * 两条都出，一条不丢。
+ */
+function toUnifiedRows(group: { rows: readonly SideBySideRow[] }): UnifiedLine[] {
+  const out: UnifiedLine[] = []
+  for (const row of group.rows) {
+    if (row.kind === 'change') {
+      if (row.left !== null) out.push({ sign: '-', kind: 'del', text: row.left.text })
+      if (row.right !== null) out.push({ sign: '+', kind: 'add', text: row.right.text })
+      continue
+    }
+    if (row.kind === 'del') {
+      if (row.left !== null) out.push({ sign: '-', kind: 'del', text: row.left.text })
+      continue
+    }
+    if (row.kind === 'add') {
+      if (row.right !== null) out.push({ sign: '+', kind: 'add', text: row.right.text })
+      continue
+    }
+    if (row.left !== null) out.push({ sign: ' ', kind: 'ctx', text: row.left.text })
+  }
+  return out
+}
+
+/** 单列差异（`.diffUnified*` 三档色 + 等宽）。前缀符号是**文本**，读屏与复制都带着它。 */
+function UnifiedHunk({ group, cell }: { group: { header: string; rows: readonly SideBySideRow[] }; cell: (t: string) => string }) {
+  const lines = toUnifiedRows(group)
+  return (
+    <>
+      <div className={css.diffUnifiedHead}>{group.header}</div>
+      {lines.map((line, index) => (
+        <div key={index} className={css.diffUnifiedLine + ' ' + css.mono} data-kind={line.kind}>
+          <span className={css.diffUnifiedSign} aria-hidden="true">{line.sign}</span>
+          {cell(line.text)}
+        </div>
+      ))}
+    </>
+  )
 }
 
 /** 左侧单元格：成对修改 / 纯删除 → 红底；上下文 → 中性。 */
@@ -63,7 +122,7 @@ function rightNoClass(kind: SideBySideRow['kind']): string {
 }
 
 /** 左右双栏逐行对照（文件头 + 表头 + 块头 + 行号 + 单元格）。 */
-export function DiffTable({ hunks, beforeLabel, afterLabel, title, sanitize }: DiffTableProps) {
+export function DiffTable({ hunks, layout = 'side-by-side', beforeLabel = '', afterLabel = '', title, sanitize }: DiffTableProps) {
   const cell = sanitize ?? ((text: string): string => redact(text))
   const groups = toSideBySide(hunks)
   const counts = diffLineCounts(hunks)
@@ -82,41 +141,51 @@ export function DiffTable({ hunks, beforeLabel, afterLabel, title, sanitize }: D
           </span>
         </div>
       )}
-      <div className={css.diffScroll}>
-        <table className={css.diffTable}>
-          <colgroup>
-            <col className={noColClass} />
-            <col />
-            <col className={noColClass} />
-            <col />
-          </colgroup>
-          <thead>
-            <tr>
-              <th className={css.diffNoHead} colSpan={2}>{beforeLabel}</th>
-              <th className={css.diffNoHead} colSpan={2}>{afterLabel}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {groups.map((group) => (
-              <Fragment key={group.header}>
-                  {/* 块头：两栏各一格、同一段文本（编辑器式单文件 diff 的观感），中间那条竖线由 CSS 补 */}
-                  <tr className={css.diffHunkRow}>
-                    <td colSpan={2}>{group.header}</td>
-                    <td colSpan={2}>{group.header}</td>
-                  </tr>
-                  {group.rows.map((row, index) => (
-                    <tr key={group.header + '-' + String(index)}>
-                      <td className={leftNoClass(row.kind)}>{row.left?.oldNo ?? ''}</td>
-                      <td className={leftCellClass(row.kind)}>{row.left === null ? '' : cell(row.left.text)}</td>
-                      <td className={rightNoClass(row.kind)}>{row.right?.newNo ?? ''}</td>
-                      <td className={rightCellClass(row.kind)}>{row.right === null ? '' : cell(row.right.text)}</td>
-                    </tr>
-                  ))}
-              </Fragment>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {layout === 'unified'
+        ? (
+          /* 单列统一差异（产物库恢复计划）：块头 → 逐行「符号 + 正文」，红减绿增。
+             不渲染表头/行号栏：单列里没有「左/右」可对，两栏行号只会让人以为还有第二栏。 */
+          <div className={css.diffUnified}>
+            {groups.map((group) => <UnifiedHunk key={group.header} group={group} cell={cell} />)}
+          </div>
+        )
+        : (
+          <div className={css.diffScroll}>
+            <table className={css.diffTable}>
+              <colgroup>
+                <col className={noColClass} />
+                <col />
+                <col className={noColClass} />
+                <col />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th className={css.diffNoHead} colSpan={2}>{beforeLabel}</th>
+                  <th className={css.diffNoHead} colSpan={2}>{afterLabel}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {groups.map((group) => (
+                  <Fragment key={group.header}>
+                      {/* 块头：两栏各一格、同一段文本（编辑器式单文件 diff 的观感），中间那条竖线由 CSS 补 */}
+                      <tr className={css.diffHunkRow}>
+                        <td colSpan={2}>{group.header}</td>
+                        <td colSpan={2}>{group.header}</td>
+                      </tr>
+                      {group.rows.map((row, index) => (
+                        <tr key={group.header + '-' + String(index)}>
+                          <td className={leftNoClass(row.kind)}>{row.left?.oldNo ?? ''}</td>
+                          <td className={leftCellClass(row.kind)}>{row.left === null ? '' : cell(row.left.text)}</td>
+                          <td className={rightNoClass(row.kind)}>{row.right?.newNo ?? ''}</td>
+                          <td className={rightCellClass(row.kind)}>{row.right === null ? '' : cell(row.right.text)}</td>
+                        </tr>
+                      ))}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
     </>
   )
 }

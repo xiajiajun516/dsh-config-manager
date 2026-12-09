@@ -1194,26 +1194,46 @@ body {
   min-height: 0;
 }
 
+/* 时间线（2026-12-08 用户定案）：竖轴取代行间分隔线，行不再画 border-bottom；
+   轴点按来源上色，与行首 Chip 同一套来源语义。首末行把竖线内缩到轴点高度。 */
 .artifactRow {
-  border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 60%, transparent);
-}
-
-.artifactRow:last-child {
-  border-bottom: none;
+  display: flex;
+  gap: var(--cm-sp-3);
 }
 
 .artifactRow[data-expanded] {
   background: color-mix(in srgb, var(--cm-accent) 5%, transparent);
 }
 
+.artifactAxis { position: relative; flex: none; display: flex; justify-content: center; width: 12px; }
+.artifactAxis::before { content: ''; position: absolute; top: 0; bottom: 0; width: 1px; background: var(--cm-line-1); }
+.artifactRow:first-child .artifactAxis::before { top: 16px; }
+.artifactRow:last-child .artifactAxis::before { bottom: calc(100% - 16px); }
+.artifactDot { position: relative; z-index: var(--cm-z-raise); flex: none; margin-top: 16px; width: 7px; height: 7px; border-radius: 50%; background: var(--cm-text-3); }
+.artifactDot[data-kind='snapshot'] { background: var(--cm-info); }
+.artifactDot[data-kind='backup-file'] { background: var(--cm-ok); }
+.artifactDot[data-kind='remote-snapshot'] { background: var(--cm-warn); }
+.artifactDot[data-kind='market'] { background: var(--cm-accent); }
+
+/* 单列统一差异（2026-12-08 定案，照同步页 .sy-rs-diff）：等宽 12.5px、左侧 20px 缩进、红减绿增 */
+.diffUnified { margin: 2px 0 8px 16px; border: 1px solid var(--cm-line-1); border-radius: var(--cm-r-1); overflow: hidden; }
+.diffUnifiedHead { padding: 4px 10px; font-size: var(--cm-fs-meta); color: var(--cm-text-3); background: color-mix(in srgb, var(--cm-text-1) 4%, transparent); }
+.diffUnifiedLine { display: flex; gap: 6px; padding: 4px 10px; font-size: var(--cm-fs-base); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.diffUnifiedSign { flex: none; width: 8px; }
+.diffUnifiedLine[data-kind='del'] { background: color-mix(in srgb, var(--cm-danger) 12%, transparent); color: var(--cm-danger); }
+.diffUnifiedLine[data-kind='add'] { background: color-mix(in srgb, var(--cm-ok) 12%, transparent); color: var(--cm-ok); }
+.diffUnifiedLine[data-kind='ctx'] { color: var(--cm-text-3); }
+
 /* 行高 52px = 标题 19 + 元数据 17 + 上下 padding 8（§6.2 的页面预算按它算） */
 .artifactRowHead {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 52px;
   box-sizing: border-box;
-  padding: 8px 10px;
+  padding: 8px 10px 8px 0;
   cursor: pointer;
 }
 
@@ -1222,55 +1242,21 @@ body {
 }
 
 /* 展开按钮：20×20，去掉按钮默认外观 —— 它在行首，是一个「控件」而不是一个动作 */
-.artifactExpand {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: none;
-  border-radius: var(--cm-r-1);
-  background: none;
-  color: var(--dsw-alias-label-secondary);
-  cursor: pointer;
-}
-
-.artifactExpand:focus-visible {
-  outline: var(--cm-focus-width) solid var(--cm-focus-color);
-  outline-offset: 1px;
-}
+/* 展开键在名称之后、淡显（定案）：hover 行 / 展开态才亮到可读亮度 */
+.artifactExpand { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: none; border-radius: var(--cm-r-1); background: none; color: var(--dsw-alias-label-secondary); opacity: 0.45; cursor: pointer; }
+.artifactRowHead:hover .artifactExpand,
+.artifactRow[data-expanded] .artifactExpand,
+.artifactExpand:focus-visible { opacity: 1; }
+.artifactExpand:focus-visible { outline: var(--cm-focus-width) solid var(--cm-focus-color); outline-offset: 1px; }
 
 .artifactMain {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.artifactTitle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.artifactName {
-  font-size: var(--cm-fs-base);
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.artifactMeta {
-  margin-top: 2px;
-  font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.artifactTitle { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.artifactName { font-size: var(--cm-fs-base); font-weight: 600; color: var(--dsw-alias-label-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifactMeta { margin-top: 2px; font-size: var(--cm-fs-meta); color: var(--dsw-alias-label-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 行内主操作常态是 ghost（2026-11-01 视觉 pass）：八行八颗实心按钮让 accent 变成壁纸，
    整屏最亮的元素成了 chrome，主色不再表示「哪一行值得动」。悬停该行或展开该行时才升到
@@ -1291,12 +1277,7 @@ body {
 
 /* 徽章与动作 flex:none：标题先被压缩（ellipsis），不允许把按钮挤成两行 */
 .artifactBadges,
-.artifactActions {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
+.artifactActions { flex: none; display: flex; align-items: center; gap: 4px; }
 
 /* 展开态：完整元数据。缩进对齐标题（20px 展开按钮 + 8px gap + 10px padding）。
    展开/收回动画：外层 grid-template-rows 0fr→1fr（内容高度未知也能过渡），
@@ -6162,6 +6143,12 @@ button.rowListItem:hover:not(:disabled) {
 }
 
 /* ==== @section kind=legacy id=legacy-views num=10-13 title=Legacy: 历史 / 关于 / 档案（旧称「过渡页」；**无 Sync、无 Market**） ==== */
+
+/* 组头（§3-8 / 稿 hiGroup）：小标题 + 细线 + 计数。计数是分类不是状态 —— 用灰字，不借四态色。 */
+.historyGroupHead { display: flex; align-items: center; gap: var(--cm-sp-3); margin-bottom: var(--cm-sp-2); }
+.historyGroupTitle { font-size: var(--cm-fs-meta); font-weight: 500; letter-spacing: 0.04em; color: var(--cm-text-2); }
+.historyGroupRule { flex: 1 1 auto; height: 1px; background: var(--cm-line-1); }
+.historyGroupCount { font-size: var(--cm-fs-meta); color: var(--cm-text-3); font-variant-numeric: tabular-nums; }
 
 .historyGroup {
   margin-bottom: 12px;
