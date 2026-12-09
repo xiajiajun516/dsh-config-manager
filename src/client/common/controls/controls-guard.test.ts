@@ -96,7 +96,30 @@ test('C-05 反自检：注入内联样式与越界类必须被抓到', () => {
  *   ② 分隔线不可聚焦、不可点（没有 onClick / tabIndex / data-active）；
  *   ③ `options` 只从 `selectable` 生成（否则键盘导航会停在分隔线上，commit 会命中错项）。
  */
-const MORE_MENU = readFileSync(join(HERE, '..', 'MoreMenu.tsx'), 'utf8')
+
+/**
+ * 在 `common/` 下递归找 `MoreMenu.tsx`。
+ *
+ * **不硬编码路径**：2026-12-09 那次目录重组把 `common/MoreMenu.tsx` 挪到了
+ * `common/primitives/`，硬编码的 `join(HERE, '..', 'MoreMenu.tsx')` 当场 ENOENT，
+ * 整条守卫文件红 —— 而它守的东西一个字都没变。守卫不该因为文件搬家而失效。
+ */
+function findFile(dir: string, name: string): string | null {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      const hit = findFile(full, name)
+      if (hit !== null) return hit
+    } else if (entry.name === name) {
+      return full
+    }
+  }
+  return null
+}
+
+const MORE_MENU_PATH = findFile(join(HERE, '..'), 'MoreMenu.tsx')
+if (MORE_MENU_PATH === null) throw new Error('找不到 MoreMenu.tsx（common/ 下递归搜索）')
+const MORE_MENU = readFileSync(MORE_MENU_PATH, 'utf8')
 
 test('C-06 MoreMenu 分隔线：role=separator、不可聚焦、不进 options', () => {
   assert.match(MORE_MENU, /role="separator"/, '分隔线必须有 role="separator"')
