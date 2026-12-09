@@ -1,0 +1,757 @@
+/* ============================================================
+ * page-home.module.css —— 空间层（阶段 6 CSS 拆分的 Step A 产物，2026-12-09）
+ *
+ * 来源：config-manager.module.css 的 1 个 @section：
+ *   - kind=page id=home（原 L3483-L4227，745 行）
+ *
+ * **Step A 状态：本文件尚未接线。** 105 个 .tsx 仍 import 原 config-manager.module.css，
+ * 因为 lightningcss 的 CSS Modules 模式不通过 @import 透传 exports（实测：聚合层只导出自己的类），
+ * 且类名 hash 含文件名 —— 先切文件后改 import 会让中间态全站无样式。Step B 才切换。
+ *
+ * ============================================================ */
+
+/* ==== @section kind=page id=home num=7 title=Page: Overview（控制中心） ==== */
+
+/* —— 状态条：健康点 + 指标段（可点击导航），32px 单行 —— */
+.statStrip {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  min-height: 32px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+  margin-bottom: 10px;
+  /* 放不下就**换行**，绝不隐藏：v1 的「隐藏滚动条 + 渐隐遮罩」已被真机判定为不可发现
+     （导航条因此改成「更多 ▾」）。状态条只有 5 段，换行是最诚实的处理
+     （2026-10-08 实测：英文 5 段 688px > 可用 530px，必然折行 —— 真机反馈「英文下该面板变形」）。
+     折行时两行**必须有呼吸**：row-gap + 段内上下 padding；否则两行文字会被挤进 32px 的框里、
+     第二行贴着下边框（原实现如此）。放得下时（单行）这两条都不生效，观感不变。 */
+  flex-wrap: wrap;
+  row-gap: 6px;
+  /* 绝不参与纵向收缩（2026-10-08 真机回归）：.viewBody 是 column flex 容器，子项默认 flex-shrink:1，
+     面板内容一高，本状态条就被压回 min-height(32px)，折行的第二行于是溢出到工具栏底下被按钮盖住
+     （改前的折行内容恰好 30px 能塞进 32px，所以只显拥挤不显裁切；加行距/内边距后立刻暴露）。
+     状态条是页头行：必须按内容撑高，空间不够时由下方内容滚动，而不是把它压扁。 */
+  flex: none;
+}
+
+/* 末段不被容器右缘裁切：与段内左右内边距同宽（8px），保证最后一个指标值完整可见 */
+.statStrip > :last-child {
+  padding-right: 8px;
+}
+
+.statStrip[data-tone='error'] {
+  border-color: color-mix(in srgb, var(--cm-error) 45%, transparent);
+  background: color-mix(in srgb, var(--cm-error) 7%, transparent);
+}
+
+.statStrip[data-tone='warn'] {
+  border-color: color-mix(in srgb, var(--cm-warn) 40%, transparent);
+  background: color-mix(in srgb, var(--cm-warn) 6%, transparent);
+}
+
+.statHealth {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  /* 左右 8px（原 12px）：中文 5 段实测 547px > 画布可用 ~527px，收窄 20px 才回到单行（2026-10-08 真机）；
+     上下 4px：仅在**折行**时让两行文字离开边框，单行时整段被 stretch 到 32px，视觉与 0 无异 */
+  padding: 4px 8px;
+  font-size: var(--cm-fs-table);
+  font-weight: 600;
+  color: var(--cm-text-1);
+  white-space: nowrap;
+  flex: none;
+}
+
+/* 健康段兼作入口：仅在「存在未解决恢复事项」时渲染为按钮，直达备份页「事故恢复」。
+   其余状态仍是纯展示的 span，避免出现无落点的可点区域。 */
+.statHealthAction {
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: var(--cm-fs-table);
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.statHealthAction:hover {
+  background: var(--cm-hover);
+}
+
+.statHealthAction:focus-visible {
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: -2px;
+  border-radius: var(--cm-r-2);
+}
+
+.statSeg {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: none;
+  border-left: 1px solid var(--cm-line-1);
+  background: none;
+  font: inherit;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-2);
+  white-space: nowrap;
+  cursor: pointer;
+  flex: none;
+}
+
+/* 指标段标签：弱化、不换行，与加粗值形成清晰两级 */
+.statSeg > span:first-child {
+  color: var(--cm-text-3);
+}
+
+.statSeg:hover {
+  background: var(--cm-hover);
+  color: var(--cm-text-1);
+}
+
+.statSeg:hover > span:first-child {
+  color: var(--cm-text-2);
+}
+
+.statSeg:focus-visible {
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: -2px;
+}
+
+.statSeg b {
+  font-weight: 700;
+  color: var(--cm-text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.statSegDim {
+  color: var(--cm-text-3);
+}
+
+/* —— 动作工具栏：主操作 + ghost 按钮一行（描述入 tooltip） —— */
+.toolRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.infoValue {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.infoValue .mono {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 行内 copy 图标按钮（行内 hover 显示，减少视觉噪音） */
+.copyBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--cm-r-1);
+  background: none;
+  font: inherit;
+  font-size: var(--cm-fs-meta);
+  line-height: 1.25;
+  color: var(--cm-text-3);
+  cursor: pointer;
+  flex: none;
+}
+
+.copyBtn:hover {
+  background: var(--cm-hover);
+  color: var(--cm-text-1);
+}
+
+.copyBtn:focus-visible {
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: 1px;
+}
+
+/* 活动行内的 copy 按钮：hover 行时显现 */
+.activityRow .copyBtn {
+  opacity: 0;
+}
+
+.activityRow:hover .copyBtn,
+.activityRow .copyBtn:focus-visible {
+  opacity: 1;
+}
+
+/* —— 活动卡（**首页最后一个数据块**：吃掉剩余高度，列表自身内滚；Canvas 纪律） —— */
+.activityCard {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0;
+  min-height: 0;
+}
+
+/* 首页最近活动卡：**恒吃满剩余高度**（2026-11-14 用户反馈「骨架只铺到页面一半，数据到货后
+   卡片长高、整页往下推」）—— 骨架 / 空态 / 已加载三种状态同一个盒子，列表在内部滚动，
+   卡片边界不动，页面因此不发生位移。
+   为什么单开一个类而不是给 .activityCard 加 grow：那张类卡同时被 .diskUsageCard 复用
+   （环境页磁盘占用卡是**固定高度**，语义相反），grow 会溢出它的高度契约。 */
+.activityCardFill {
+  flex: 1 1 auto;
+}
+
+/* 磁盘占用卡（固定高度；内部滚动） */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档：磁盘占用卡（固定高度；内部滚动） */
+.diskUsageCard {
+  height: var(--cm-disk-card-h);
+  min-height: var(--cm-disk-card-h);
+  max-height: var(--cm-disk-card-h);
+}
+
+/* 卡内明细表：占满卡片剩余高度并内部滚动（头部与清理操作区不被挤出视野） */
+.diskUsageScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  /* 2026-11-01：与首页活动列表同一个毛病 —— 卡片已有外框，滚动区再套一层
+     border + radius 就是双圈；它的 bg-base 又比卡面深一档，整块读作「卡片里挖了个洞」
+     （附带的边框线还让表头看起来像一条深色填充带，app-screens §7.2 明令无填充表头带）。
+     卡内滚动区应当是透明的：卡片面连续，只有滚动条提示「内容还没完」。 */
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding-right: 2px;
+}
+
+/* 卡片固定高度（420px）下，除明细表外的子项一律不参与压缩（2026-11-01 实测）：
+   内容一多（比如出现「有目录读不到」的提示行）时，flex 会按比例压扁每个子项，
+   .cellMeta 被压到 4px、文字被 overflow:hidden 裁成半个字 —— 读起来像「这行坏了」。
+   设计意图写在上面的注释②：只有明细表滚动，其余恒在视野内。 */
+.diskUsageCard > * {
+  flex-shrink: 0;
+}
+
+.diskUsageCard > .diskUsageScroll {
+  flex-shrink: 1;
+  min-height: 0;
+}
+
+/* 磁盘明细：单行式分区行（2026-11-14，替换 11-04 的两行式） */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档：磁盘明细：单行式分区行（2026-11-14，替换 11-04 的两行式） */
+.duList {
+  display: flex;
+  flex-direction: column;
+}
+
+.duRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--cm-line-1);
+}
+
+.duRow:last-child {
+  border-bottom: none;
+}
+
+.duRowName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-1);
+}
+
+/* 过期量（"其中 4.8 KB 已到回收条件"）：只在存在时出现，紧贴占用左侧 */
+.duRowNote {
+  flex: none;
+  font-size: var(--cm-fs-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--cm-text-3);
+}
+
+.duRowSize {
+  flex: none;
+  font-size: var(--cm-fs-table);
+  font-variant-numeric: tabular-nums;
+  color: var(--cm-text-1);
+}
+
+/* 无徽章的策略（"用户数据 / 安全网"）用纯文本，避免 13 行里 13 个同形徽章 */
+.duRowPolicy {
+  flex: none;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+/* 卡内小节之间留出间隔（2026-11-01）：表格滚动区下方紧贴的「Legacy data」分组标签
+   原本与最后一行数据只差 2px，读起来像表格的又一行数据。 */
+.diskUsageCard .groupLabel {
+  margin-top: 10px;
+}
+
+/* —— 清理块（2026-11-14 用户要求重排「文字与按钮的位置和间距」）——
+ *
+ * 改前：三行各自是一条 `.actionRow[data-inline]`（`margin: 0`）⇒ 行间零垂直间距，
+ * 勾选框贴着上一行标题的下沿，读起来像两句话挤成一段；体量徽章一个紧跟文字（3.0 MB）、
+ * 一个被 `.statusSpacer` 顶到卡右缘（0 B），同一块里两种摆法；下面那行还有个按钮也贴着右缘 ⇒ 右缘两个东西错开高度，成锯齿。
+ *
+ * 改后：三行收进一个纵向栈（统一 6px 行距），徽章一律紧跟它管辖的那句文案，
+ * 卡右缘只留「立即清理」这一颗按钮（右缘一条竖线）。
+ * 只多花 14px 高：这张卡是固定高度（--cm-disk-card-h），多出来的高度由明细表让出（它是唯一可压缩子项）。 */
+.cleanupLines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-3);
+  margin: 0 0 var(--cm-sp-4);
+}
+
+/* 清理范围行：正文主色 —— 它说明「这次会清掉什么」，比下面的勾选项更要紧；
+   此前它吃 .actionRow 的继承色（次级灰），而勾选项文案是主色 ⇒ 主次颠倒。 */
+.cleanupScope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cm-sp-3);
+  font-size: var(--cm-fs-base);
+  font-weight: 500;
+  color: var(--cm-text-1);
+}
+
+/* 勾选项行：勾选框 · 文案 · 该勾选项自己的体量徽章，四者同一行、同一档字号。 */
+.cleanupOption {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cm-sp-3);
+  font-size: var(--cm-fs-base);
+  color: var(--cm-text-1);
+}
+
+/* 「可立即释放 N」左、按钮右：与上方两行隔 8px（由 .cleanupLines 的下外边距给），
+   自身不再带 .actionRow 的 10px 下边距 —— 那是卡内最后一块。 */
+.cleanupAction {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-sp-3);
+  margin: 0;
+}
+
+.activityHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.activityTitle {
+  flex: 1 1 auto;
+  font-size: var(--cm-fs-meta);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--cm-text-3);
+}
+
+.activityRows {
+  /* 与 .activityCard 成对：卡片吃掉剩余高度后，由本容器**填满卡片并自己内滚**
+     （2026-11-14 用户要求「骨架与真实态都铺满整页、加载完成不位移」：
+     原 460px 限高会让卡片比可用空间矮，页底空出一大片，数据到货时又长高）。
+     scrollbar-gutter 保留：滚动条出现/消失时行宽不跳。 */
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  /* 2026-11-01 视觉 pass：去掉列表自带的 1px 外框与 bg-base 深底。
+     卡已经是 .card（一层 1px 外框 + 表面色），列表再套一层 = 双圈边框；
+     而 bg-base 比卡片表面深一档，8 行记录下方的空余区被读成「表格还没加载完」
+     （app-screens §4.2：卡内 >40px 的空带读作未完成）。现在列表直接坐在卡片表面上，
+     只有行分隔线划分行。滚动条槽固定，避免滚动条出现时整行宽度跳一下。 */
+ 
+}
+
+/* 列头：12px 灰、句首大写、无底色、无下划线（app-screens §7.2：11 张有表头的表里 0 张有
+   填充带，8 张没有标头下划线）。三列与 .activityRow 同一份 grid 定义，否则列头与数据错位。 */
+.activityHead {
+  display: grid;
+  /* 四列：时间 / 动作 / 详情 / 结果。第二列定宽（96px = 最长 kind 文案 "Manual backup"），
+     列头与行是两个独立的 grid 容器，只有定宽才能让表头压在数据上方对齐。 */
+  grid-template-columns: 72px 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 6px;
+  font-size: var(--cm-fs-table);
+  line-height: 1.25;
+  color: var(--cm-text-3);
+  border-bottom: 0.5px solid var(--cm-line-1);
+}
+
+.activityHead > :last-child {
+  justify-self: end;
+}
+
+.activityRow {
+  display: grid;
+  grid-template-columns: 72px 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  /* 行高 36 → 40（app-screens §7.1：单行数据行 36-53px，中位 45）；
+     密度三件套同动 —— 只抬行高不抬字号，符合 §10「别只缩字号」的反面。 */
+  padding: 10px 10px;
+  border-bottom: 0.5px solid var(--cm-line-2);
+  font-size: var(--cm-fs-table);
+  line-height: 1.5;
+  min-width: 0;
+}
+
+.activityRow:last-child {
+  border-bottom: none;
+}
+
+/* P2（2026-11-14）：待裁决行可点（去同步页裁决）。用 button 承载 —— 键盘与读屏都要能用，
+   外观与静态行逐字对齐：背景/字体/颜色照旧，只补 hover 的浅底提示「这行是入口」。 */
+.activityRowAction {
+  width: 100%;
+  text-align: left;
+  /* button 自带 UA 边框/背景/字体：全部归零后逐字对齐静态行（border-bottom 与 .activityRow 同值）。 */
+  border: 0;
+  border-bottom: 0.5px solid var(--cm-line-2);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.activityRowAction:hover {
+  background: color-mix(in srgb, var(--cm-accent) 8%, transparent);
+}
+
+.activityTime {
+  justify-self: end;
+  line-height: 1.5;
+  color: var(--cm-text-3);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-meta);
+  white-space: nowrap;
+}
+
+.activityKind {
+  min-width: 0;
+  line-height: 1.5;
+  color: var(--cm-text-3);
+  font-size: var(--cm-fs-meta);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.activitySummary {
+  min-width: 0;
+  line-height: 1.5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-2);
+}
+
+.activitySummaryText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activityBadge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  line-height: 1.5;
+}
+
+/* 活动行成功态降噪（绿点 + 灰字，替代全绿徽章） */
+.activityResultOk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  line-height: 1.5;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  white-space: nowrap;
+}
+
+/* 最近活动骨架：与真实表同一几何（2026-11-04 用户要求「占位条宽高与真实内容一致、 */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档：最近活动骨架：与真实表同一几何（2026-11-04 用户要求「占位条宽高与真实内容一致、 */
+.activitySkeletonRow {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 72px 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px;
+  /* 真实行 = 上下 10px + 一行 18px（12px × 1.5）+ 0.5px 分隔线 = 38.5px。
+     占位条只有 12px 高，行高必须钉死，否则骨架行会比真实行矮 6px。 */
+  height: 38.5px;
+  border-bottom: 0.5px solid var(--cm-line-2);
+}
+
+.activitySkeletonRow:last-child {
+  border-bottom: none;
+}
+
+.activitySkeletonTime,
+.activitySkeletonKind,
+.activitySkeletonSummary,
+.activitySkeletonResult {
+  height: 12px;
+}
+
+.activitySkeletonTime {
+  justify-self: end;
+  width: 44px;
+}
+
+.activitySkeletonKind {
+  width: 72px;
+}
+
+.activitySkeletonSummary {
+  width: 62%;
+}
+
+.activitySkeletonResult {
+  justify-self: end;
+  width: 44px;
+}
+
+/* —— 备份位置卡：四列事实网格（标签上、值下，tabular-nums 对齐） —— */
+/* 卡内小节分隔（2026-11-01）：同一张卡里的第二块内容不再套 Card，改用顶线 + 上下 10px。
+   0.5px + border-l2 与 css 里既有的 4 处卡内分节一致（DESIGN.md：行分隔 0.5px、外框 1px）。 */
+/* 同步内容选择行（2026-11-01）：原为页面上独立的一张卡，卡内只有「9 selected + Choose…」，
+   右侧整片留白（app-screens §4.2 卡内死空间）。并入动作卡后一行放下：标题 · 计数 · 按钮 · ⓘ。
+   groupLabel 的 8px 块级下边距在这里归零，行内只靠 gap。 */
+.sectionPickerRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.sectionPickerRow > .groupLabel {
+  margin-bottom: 0;
+}
+
+/* 「选择」按钮贴右（2026-11-01 用户要求）：整行读成「左描述 / 右按钮」，
+   与设置页其余行（左文案 + 右控件）同构；此前它紧跟在计数后面，行右半是空的。
+   窄到放不下时随 flex-wrap 掉到下一行，仍然靠右。 */
+.sectionPickerRow > .pickerBtn {
+  margin-left: auto;
+}
+
+/* D-01 事实网格的**外框**（2026-11-14 设计稿「带框卡格」）：
+   .factGrid 被 4 个文件共用（备份位置 / 同步通道 / 同步总开关 / 工作目录），给它加描边会连带
+   改掉那三张卡 —— 所以框只挂在 home 定时备份卡这一处，作为私有类与 .factGrid 并联使用
+   （同一个元素两个类，不为一个边框新增包裹层）。
+   前两格不再各自跨两列：外框定了边界之后，两格平分整行才是设计稿的比例。 */
+.factBox {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+}
+
+.factGrid {
+  display: grid;
+  /* 列数跟内容走（2026-11-01）：原来写死 4 列，而事实行实际只有「上次同步 / 可同步分区」
+     两项 —— 内容只占左边一半，右边是一列永远空着的轨道，整张卡被读成「右边还没加载完」。
+     app-screens §4.2 把「grid 不适配数据造成的死空间」列为最常见的版面失败。
+     auto-fit + 最小列宽让两格平分整行；只剩一格时（无 statusInfo）它独占整行也不会挤成窄条。
+     远端 URL 那格仍是 gridColumn: 1 / -1，跨满全部自动列。 */
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px 12px;
+}
+
+.factCell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.factLabel {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  white-space: nowrap;
+}
+
+.factValue {
+  font-size: var(--cm-fs-table);
+  font-weight: 600;
+  color: var(--cm-text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 页面级概览专用：值提到 title 档。为什么不动 .factValue —— 见 DESIGN.md「事实网格」。 */
+.factGrid[data-emph] .factValue { font-size: var(--cm-fs-title); }
+
+/* 保留策略段（issue #143）：这份设置同时管远程快照与定时备份，所以在「定时备份」卡里
+   自成一段 —— 一条分隔线把它从上面的设置行里划出来，读起来不再像备份卡的第四项。
+   段容器只管分隔与内距；组头/数字卡仍复用 .groupHeader 与 .retentionCard。 */
+.retentionSection {
+  margin-top: 12px;
+  padding-top: 12px;
+  /* 设置页字段分隔线 = 0.5px 发丝线（DESIGN.md §描边粗细两档） */
+  border-top: 0.5px solid var(--cm-line-2);
+}
+
+/* D-01 保留策略的**三张数字卡**（2026-11-14 设计稿）：原先三个 label.field 是裸表单列并排，
+   读起来像一整行没对齐的输入框。现在每项自成一张带框卡格 —— 标题跨两列，「数字 + 单位」压在
+   卡右下。仍是 home 私有类：共享 .field / .fieldLabel / .input / .hint 的本体一个字没改。 */
+.retentionCard {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+}
+
+.retentionCardLabel {
+  grid-column: 1 / -1;
+  font-size: var(--cm-fs-meta);
+  font-weight: 600;
+  color: var(--cm-text-2);
+}
+
+/* 卡内数字框收窄贴右：88px 会把「个月 / 年」这类单位挤出卡格。 */
+.retentionCard > .input {
+  width: 64px;
+  justify-self: end;
+  text-align: right;
+}
+
+.retentionCard > .hint {
+  grid-column: 2;
+  align-self: center;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* 上次同步：从事实格移进徽章行行尾（2026-11-01）。删掉「可同步分区」那格之后，
+   事实格首行只剩一格，右侧留出 ~500px 空带（DESIGN §9 #20 panel-void）。
+   单条时间事实跟在徽章后面读起来是一句话，也省掉一整行高度。 */
+.factInline {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  white-space: nowrap;
+}
+
+/* 卡标题行：标题在左、单条状态事实贴右（2026-11-01）。564px 画布下徽章行已被三枚徽章
+   占满，那条时间事实只能掉成孤零零的第二行；而标题行右侧一直是空的。 */
+.cardTitleRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.cardTitleRow > .groupLabel {
+  margin-bottom: 0;
+}
+
+/* —— 分区构成卡：两列网格行（名称 | 条目数 | 体积） ——
+   用 auto-fit，窄容器（弹窗内的分区构成）自动退化为单列，
+   宽容器（总览「分区构成」卡 / 导出页「本次将导出」数据块）仍是两列。 */
+.sectionGrid {
+  display: grid;
+  /* 每列至少要装得下「分区名 + 计数 + 大小」三个字段（2026-11-01）：
+     原先 210px 的列在两列布局里只剩 ~107px 给名字，11px 等宽下只放得下 16 个字符 ——
+     "Config Manager settings"、"Agent Instructions" 全被截成前半截，
+     而右半边页面下方空着一大片（app-screens §4.2 的死空间）。
+     260px 起跳后 540px 画布上刚好只排一列，名字完整、计数与大小仍共用同一条右边缘。 */
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0 24px;
+}
+
+.sectionRow {
+  display: grid;
+  /* 计数列定宽（2026-11-01）：原来是 auto —— 每行按自己的内容算宽，
+     于是 "19 item(s)" 与 "941 item(s)" 的右边缘相差 20px，一列数字看起来
+     像没对齐（app-screens §7.4：一列数字共用一条右边缘）。72px 容得下
+     "941 items" 这种最长形态，zh 侧「941 项」更短。 */
+  grid-template-columns: minmax(0, 1fr) 68px 56px;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 0.5px solid var(--cm-line-2);
+  font-size: var(--cm-fs-table);
+  min-width: 0;
+}
+
+.sectionRow:nth-last-child(-n+2) {
+  border-bottom: none;
+}
+
+/* 真·空行（条目与体积都为 0）：降权到 tertiary，但**不隐藏** ——
+   「这个分区存在但没有内容」本身是用户要判断的信息（app-screens §13 零值用灰）。 */
+.sectionRowEmpty .sectionName,
+.sectionRowEmpty .sectionCount,
+.sectionRowEmpty .sectionSize {
+  color: var(--cm-text-3);
+}
+
+.sectionName {
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sectionCount {
+  justify-self: end;
+  color: var(--cm-text-3);
+  font-size: var(--cm-fs-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sectionSize {
+  justify-self: end;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 活动空态（紧凑） */
+.activityEmpty {
+  padding: 16px;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  text-align: center;
+}
+

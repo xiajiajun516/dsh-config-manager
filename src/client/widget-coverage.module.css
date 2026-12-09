@@ -1,0 +1,322 @@
+/* ============================================================
+ * widget-coverage.module.css —— 空间层（阶段 6 CSS 拆分的 Step A 产物，2026-12-09）
+ *
+ * 来源：config-manager.module.css 的 1 个 @section：
+ *   - kind=widget id=coverage（原 L8653-L8962，310 行）
+ *
+ * **Step A 状态：本文件尚未接线。** 105 个 .tsx 仍 import 原 config-manager.module.css，
+ * 因为 lightningcss 的 CSS Modules 模式不通过 @import 透传 exports（实测：聚合层只导出自己的类），
+ * 且类名 hash 含文件名 —— 先切文件后改 import 会让中间态全站无样式。Step B 才切换。
+ *
+ * ============================================================ */
+
+/* ==== @section kind=widget id=coverage num=19 title=覆盖面体检卡（S8） ====
+ *
+ * 形态判据（计划 §3j / DESIGN.md:418-425）：**整卡不折叠**。卡头常驻标题、三桶计数、
+ * partial 标记与主操作；卡体直接展开，明细表交给 .tableScroll 限高内滚。
+ * 不套 Collapse 的另一个理由写在 DESIGN.md:424-425：折叠容器是 flex 项、自动最小尺寸
+ * = 内容高度，会把内滚明细从高度链里摘出去。 */
+.coverageCard {
+  /* 表格的 min-width 不许把卡撑宽（面板是窄列） */
+  min-width: 0;
+}
+
+/* 卡头：宽窗一行（标题 · 计数 · 徽章 · 刷新）；窄窗允许换行 —— 换行也不折叠 */
+.coverageHead {
+  flex-wrap: wrap;
+  row-gap: var(--cm-sp-2);
+}
+
+.coverageCounts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--cm-sp-4);
+}
+
+.coverageCount {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--cm-sp-2);
+}
+
+.coverageCountLabel {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+.coverageCountValue {
+  font-size: var(--cm-fs-meta);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--cm-text-1);
+}
+
+/* 「未知」不是数字：降一档字重与色阶，避免被当成 0 扫过去（视图模型 known:false 的口径） */
+.coverageCountValue[data-unknown] {
+  font-weight: 600;
+  color: var(--cm-text-3);
+}
+
+/* 合计行（条目 · 字节 · 运行时归属）：沿用 .cellMeta 的元信息口径，这里只补换行 */
+.coverageTotals {
+  flex-wrap: wrap;
+  row-gap: var(--cm-sp-1);
+  margin-bottom: var(--cm-sp-3);
+}
+
+.coverageNotices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-1);
+  margin-bottom: var(--cm-sp-3);
+}
+
+.coverageSkipBlock {
+  margin-bottom: var(--cm-sp-4);
+}
+
+/* 跳过原因：只列出现过的码（按条数降序），窄卡里铺成自适应列，不做第二个长列表 */
+.coverageSkipList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: var(--cm-sp-2) var(--cm-sp-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coverageSkipRow {
+  display: flex;
+  align-items: baseline;
+  gap: var(--cm-sp-2);
+  min-width: 0;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-2);
+}
+
+.coverageSkipName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coverageSkipCount {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--cm-text-1);
+}
+
+/* 分页行：range 文案（aria-live 播报）+ 上一页 / 下一页（按钮节点稳定，焦点留在原按钮） */
+.coveragePageRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-sp-2);
+  margin-bottom: var(--cm-sp-2);
+}
+
+/* 条目表：窄窗横向滚动（不把列压成竖排字），路径列允许任意断行 */
+.coverageTable {
+  min-width: 360px;
+}
+
+.coveragePath {
+  word-break: break-all;
+}
+
+/* 单元格内的「跳过原因 + 部分覆盖 / 内容未校验」徽章成一行 */
+.coverageCellRow {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-sp-2);
+}
+
+/* 窄窗（≤420px）：三桶计数单列堆叠，明细表保持横向滚动（计划 §3j :298） */
+@media (max-width: 420px) {
+  .coverageHead {
+    align-items: flex-start;
+  }
+
+  .coverageCounts {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--cm-sp-1);
+  }
+}
+
+/* ── Sync 2.0 视图层（WS-F：概览 / 真实进度 / 设备）───────────────────────────────
+   规则来源：DESIGN.md（唯一权威）+ docs/evidence/sync-v2-audit-ui.md §4.1。
+   · 颜色只写 --cm-*，tint 一律 color-mix；字号/圆角/间距只取既有档位（css-scale-guard）。
+   · 进度条高度 6px 属布局尺寸（守卫不覆盖宽高），颜色按数据面状态分档：
+     determinate = 主色、settled = 成功色、indeterminate = 主色 18% 底（**不画填充块**，
+     所以「比例未知」不会被读成 0%）。
+   · 长列表（设备）限高 240px 内滚，禁止把整页撑长。 */
+
+.v2Card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-3);
+}
+
+.v2CardHead {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-sp-2);
+}
+
+.v2CardTitle {
+  font-size: var(--cm-fs-title);
+  color: var(--cm-text-1);
+  line-height: 1.25;
+}
+
+/* 头部动作贴右：用自动外边距而不是 space-between，标题变长时不挤压徽章 */
+.v2HeadAction {
+  margin-left: auto;
+}
+
+.v2CountGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: var(--cm-sp-2);
+}
+
+.v2Count {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-1);
+  padding: var(--cm-sp-2) var(--cm-sp-3);
+  background: var(--cm-surface-2);
+  border-radius: var(--cm-r-2);
+}
+
+.v2CountValue {
+  font-size: var(--cm-fs-title);
+  color: var(--cm-text-1);
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.v2CountLabel {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  line-height: 1.5;
+}
+
+/* 机器码/诊断碎片：等宽露出，不与人类文案混排 */
+.v2Detail {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  word-break: break-all;
+}
+
+.v2TaskList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.v2TaskRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-2);
+  padding: var(--cm-sp-3);
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-2);
+}
+
+.v2LogBlock { max-height: 240px; overflow: auto; } /* SY-13 执行日志：不共用冲突预览的 120px —— 日志行更多 */
+
+.v2TaskHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-sp-2);
+}
+
+.v2TaskMeta {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  line-height: 1.5;
+}
+
+.v2TaskActions {
+  display: flex;
+  gap: var(--cm-sp-2);
+}
+
+.v2WarnText {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-warn);
+  line-height: 1.5;
+}
+
+.v2ErrorText {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-error);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.v2Bar {
+  position: relative;
+  overflow: hidden;
+  height: 6px;
+  border-radius: var(--cm-r-pill);
+  background: var(--cm-surface-2);
+}
+
+.v2BarFill {
+  height: 100%;
+  background: var(--cm-accent);
+  border-radius: var(--cm-r-pill);
+}
+
+/* 比例未知：静态底色，且组件在这一档不渲染 .v2BarFill —— 视觉上就不能被读成 0% */
+.v2Bar[data-state='indeterminate'] {
+  background: color-mix(in srgb, var(--cm-accent) 18%, transparent);
+}
+
+/* 已终结（完成/取消/失败）：成功色；部分完成由徽章表达，这里不另设色以免双重语义 */
+.v2Bar[data-state='settled'] .v2BarFill {
+  background: var(--cm-ok);
+}
+
+/* 设备列表内滚（长列表限高，见 DESIGN.md 的 *Scroll 一族约定） */
+.v2Scroll {
+  max-height: 240px;
+  overflow: auto;
+}
+
+.v2DeviceRow {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-sp-2);
+  padding: var(--cm-sp-2) var(--cm-sp-3);
+  border-bottom: 1px solid var(--cm-line-1);
+}
+
+.v2DeviceRow:last-child {
+  border-bottom: 0;
+}
+
+.v2DeviceName {
+  font-size: var(--cm-fs-base);
+  color: var(--cm-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2DeviceMeta {
+  margin-left: auto;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  line-height: 1.5;
+}
