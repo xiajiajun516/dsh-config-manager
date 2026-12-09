@@ -240,9 +240,12 @@ function collectCmRefs(css: string): Map<string, number[]> {
   const refs = new Map<string, number[]>()
   css.split('\n').forEach((line, i) => {
     for (const m of line.matchAll(/var\(\s*(--cm-[\w-]+)/g)) {
-      const list = refs.get(m[1]) ?? []
+      // 捕获组恒参与匹配，但 `noUncheckedIndexedAccess` 下类型是 `string | undefined`
+      const name = m[1]
+      if (name === undefined) continue
+      const list = refs.get(name) ?? []
       list.push(i + 1)
-      refs.set(m[1], list)
+      refs.set(name, list)
     }
   })
   return refs
@@ -259,7 +262,10 @@ function collectCmRefs(css: string): Map<string, number[]> {
 function collectCmDefs(css: string): Set<string> {
   const withoutRefs = css.replace(/var\([^)]*\)/g, 'VAR')
   const defs = new Set<string>()
-  for (const m of withoutRefs.matchAll(/(--cm-[\w-]+)\s*:/g)) defs.add(m[1])
+  for (const m of withoutRefs.matchAll(/(--cm-[\w-]+)\s*:/g)) {
+    const name = m[1]
+    if (name !== undefined) defs.add(name)
+  }
   return defs
 }
 

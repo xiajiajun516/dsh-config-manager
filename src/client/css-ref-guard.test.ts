@@ -67,7 +67,11 @@ function collectRefs(): { name: string; where: string }[] {
   for (const file of collectTsx(CLIENT_DIR)) {
     const src = stripComments(readFileSync(file, 'utf8'))
     for (const m of src.matchAll(/\b(?:css|styles)\.([A-Za-z0-9_]+)/g)) {
-      refs.push({ name: m[1], where: relative(join(HERE, '..', '..', '..'), file) })
+      // 正则第 1 组恒存在（捕获组必参与匹配），但 `noUncheckedIndexedAccess` 下类型是
+      // `string | undefined` —— 用显式收窄而不是 `!`，让「为什么安全」留在代码里。
+      const name = m[1]
+      if (name === undefined) continue
+      refs.push({ name, where: relative(join(HERE, '..', '..', '..'), file) })
     }
   }
   return refs
@@ -92,9 +96,11 @@ test('ref-03 反自检：注入一个不存在的类必须被抓到（防止正�
   const fake = 'notARealClassW107'
   assert.equal(hasSelector(CSS, fake), false, '这条假类名不该在 CSS 里出现 —— 换一个更假的名字')
   const poisoned = `export const X = () => <div className={css.${fake}} />`
-  const hit = [...poisoned.matchAll(/\b(?:css|styles)\.([A-Za-z0-9_]+)/g)].map((m) => m[1])
+  const hit = [...poisoned.matchAll(/\b(?:css|styles)\.([A-Za-z0-9_]+)/g)]
+    .map((m) => m[1])
+    .filter((s): s is string => s !== undefined)
   assert.deepEqual(hit, [fake], '引用提取正则失效')
-  assert.ok(!hasSelector(CSS, hit[0]), '不存在的类必须判定为缺失')
+  assert.ok(hit[0] !== undefined && !hasSelector(CSS, hit[0]), '不存在的类必须判定为缺失')
 })
 
 test('ref-04 边界判据：前缀相同的类名不得互相满足', () => {
