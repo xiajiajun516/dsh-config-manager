@@ -72,3 +72,66 @@
 | 像素前后对比 | **PASS** | 47.0% → **45.6%**（同 HEAD，只差 `encrypted`） |
 | 工兵「`.reportItem` 配对错位」的假设 | **FAIL（不成立）** | 该屏 DOM 里该类为 0 |
 | 重复计数与底页差异 | **NOT VERIFIED（未修）** | 都需动共享条目或改实现，不在本轮范围 |
+
+---
+
+## 5. 第二轮：消重复计数（按 kind 拆条）与 `pp.item` 的归置
+
+### 5.1 重复计数：按 kind 把一条拆成两条，**不用收窄 `only`**
+
+| 条目 | 改前 | 改后 |
+| --- | --- | --- |
+| `sync-alert` | `.sy-alert` ↔ `[class*="banner"]`（全局） | `.sy-alert-warn` ↔ `[data-kind="warn"]`（全局，警告带） |
+| `sync-alert-soft` | — | `.sy-alert:not(.sy-alert-warn)` ↔ `[data-kind]:not(warn)`（新增，全局） |
+| `pp.alert` | `.sy-alert` ↔ warn | **删除**（与上面重复） |
+
+**为什么不收窄 `sync-alert.only`**：`.sy-alert` 在别的空间的稿里也在用（library 9 / home 14 / market 27 处命中），把它 `only` 到 sync 屏会让这些空间**静默丢比较**。按 kind 拆条则一处不丢，只是把「同 kind 比同 kind」。
+
+### 5.2 拆条后的实测（6 屏，验证没有隐瞒性下降）
+
+| 屏 | 改（前→后） | alert 相关行 | 说明 |
+| --- | --- | ---: | --- |
+| `sync-push-preview` | **105 → 87（−18）** | 16 | 这 18 行原本是「稿 warn 带比实现 info 带」的 kind 错配 |
+| `sync-channel-config` | **74 → 58（−16）** | 2（缺） | 这 16 行原本是「稿 info 带比实现 warn 带」的**反向**错配 |
+| `sync-banners` | 1 → 1 | 2（缺×2） | 改不动；「缺」由 1 变 2 = 拆成「3 条 warn 缺」+「2 条非 warn 缺」，**更精确** |
+| `sync-main` | 25 → 25 | 1 | — |
+| `market-browse` / `library` / `home` | 171 / 0 / 544，**均不变** | 0 | 三屏的稿 main 槽位里 `.sy-alert` **本来就 0 命中**（只是 note），拆条前后一致 ⇒ **没有丢计数** |
+
+sync 13 屏合计：**602 → 568（−34）**；含 `sync-restore-objects` 的 14 屏合计 **622**。
+−34 全部来自 kind 错配配对的移除，**没有一处是「本来就该比却不再比」**（三屏 0 命中已验证）。
+
+### 5.3 `pp.item` 那 32 行：`reportList` 是共享类，需要 1 行 tsx
+
+- **共享事实**：`reportList` 在 `src/client` 有 **12+ 处调用、8 个模块**（AboutPanel / ConsultCard / ReportView / import 向导 / library / recovery / sync 多个视图），**不能改基类**。
+- **`planScroll` 也不行**（disk usage / rollback / diff / restore 都在用），同样不唯一。
+- ⇒ 需要一个新的**根类**。最省的一行（`PushPreviewCard.tsx:72` 的 `<Card className={css.card}>`）：
+
+```tsx
+<Card className={`${css.card} ${css.pushPreviewCard}`}>
+```
+
+然后由工兵写（作用域，不动基类）：
+
+```css
+.pushPreviewCard .reportList > li {
+  display: flex;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 10px;
+  padding: 7px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--cm-line-1) 12%, transparent);
+  border-radius: var(--cm-r-4); /* 稿实测 16px */
+}
+```
+
+**依据是实测的 14 条声明**（`pp.item` 折叠后）：`padding 7/12`、`gap 10`、`display flex`、`align-items center`、`border-top 1px rgb(0,0,0/0.12)`、四角 `16px`。
+⚠ 提醒：稿的 3 行是**圆角行卡**，实现现在是 `display:list-item` 的裸 li —— 视觉差肉眼可见，属真差，不是配对问题。
+
+### 5.4 本轮判定补记
+
+| 项 | 判定 |
+| --- | --- |
+| 重复计数消掉 | **PASS**（105→87；`pp.alert` 删除；全局拆 warn / 非 warn 两条） |
+| 是否隐瞒性下降 | **PASS（无）**：market/library/home 三屏拆条前后同值、且稿侧本来就 0 命中 |
+| `pp.item` 32 行 | **需实现方 1 行 tsx**（加 `css.pushPreviewCard` 根类），CSS 规格已给全 |
+| 唯一写者规则入档 | **PASS**（`measurement-protocol.md` §2.7） |
