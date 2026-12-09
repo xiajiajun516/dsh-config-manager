@@ -72,7 +72,11 @@ test('时间线：相对时间并入元数据行首项，且不与「标题就�
     /const relative = row\.at !== null \? relTimeLabel\(row\.at, t\) : null/,
     '每一行都补相对时间首项（2026-12-09 还原：稿里快照/远端行的标题是绝对时间，元数据首项仍是相对时间，不是重复）',
   )
-  assert.match(ROW, /from '\.\.\/\.\.\/ui\/overview-view\.ts'/, '相对时间复用 ui 层唯一实现（relTime），不在这里再写阈值')
+  // 只钉目标模块、不钉相对深度：5.5 把 ui/ 分目录后这条从 `../../ui/overview-view.ts` 变成
+  // `../../ui/overview/overview-view.ts`，钉深度的写法在每次目录移动后都会误红（5.7 已因此
+  // 把 6 个守卫从 `join(DIR, 'X')` 改成按文件名递归定位）。这条断言要的是「复用同一份实现」，
+  // 不是「从哪一级导入」—— 层级写错由 tsc 兜底。
+  assert.match(ROW, /from '[^']*overview-view\.ts'/, '相对时间复用 ui 层唯一实现（relTime），不在这里再写阈值')
 })
 
 test('时间线：展开 chevron 挪到名称之后（键盘入口不变）', () => {
