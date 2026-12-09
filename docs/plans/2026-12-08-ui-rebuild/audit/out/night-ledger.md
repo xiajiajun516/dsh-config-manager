@@ -396,3 +396,47 @@
 - **PASS**：达标 4 屏全部落盘并经我无注入复跑确认；兑现比更新为 0.94 并附区域残差表；甲类改判有两条可复算判据；`inline` 总账与尺寸类方向。
 - **FAIL**：`env-health-attention` 12.80% 未达标（todo 落地后仍可能差 0.3~2.5pp）；甲类 11 屏的尺寸类尚未实装。
 - **NOT VERIFIED**：甲类各屏尺寸类的真实收益（只有 `sync-settings` 一处已验证）；丙类 ~28% 是推算；`library-inspect/delete/pull` 改完能否进门未实测。
+
+---
+
+# 终版 9（2026-12-10 00:2x · 达标 5 屏 + 第 6 条被证伪）
+
+## 一、达标 5 屏
+
+| 屏 | 值 | 口径 | 来源 |
+| --- | ---: | --- | --- |
+| `library` | **0.7%** | 整槽位 | 我 23:0x |
+| `sync-v2-tasks` | **9.3%** | 整槽位 | 我 23:1x |
+| `env-repair` | **9.33%** | `.ev-body` | 环境夹具 `130f9714` |
+| `env-health` | **7.94%** | `.ev-body` | 落盘，我无注入复跑确认 |
+| **`library-delete`** | **7.7%** | 整槽位（稿 `data-for`=0，页面态） | 工兵实测；**本轮我用 `compare_design` 重新量到 7.7%，逐位一致** |
+
+`library-delete` 此前不在台账里 —— 它在门内已经有一段时间，只是没人量过。这条说明台账的「未跑像素」一栏里可能还藏着已达标的屏。
+
+## 二、第 6 条被证伪的结论：「按屏宽高能救 11 屏」不成立
+
+同步页重构把三处基类逐条读了：`.sy-dialog`（`sync-ui.css:229`）、`.lb-dlg`（`library-ui.css`）、`.tp-dialog`（`tp-ui.css:555`）——**都只写 `max-height: 740px`，没有 `height`**。
+⇒ 量到的稿高是**内容自然高**，不是盒子尺寸。逐屏「稿外框高 − 稿正文内容高」恒为 library 113 / sync 111 / tp 106（head+foot+内距+边框）。
+
+**所以**：`min-height` 只在稿顶到 740 上限时才成立 —— 11 屏里只有 `sync-settings` 一屏（已做，−13.5pp）。其余 10 屏补 `min-height` **只补空白、补不到内容**；反过来实现比稿高的 5 屏要 `max-height` 收，而稿的正文体全部 `scrollHeight == clientHeight`（稿不滚），收下来会造出稿里没有的内滚条。
+
+**真正的缺口只有 3 处**（规则数由「6–8 条」修正为 **3–4 条**）：
+
+| 缺口 | 屏 | 事实 | 做法 |
+| --- | --- | --- | --- |
+| **宽 8px** | `activity-cancel`（35.4%）、`about-release-notes`（37.2%） | 正文**内容已一致**（`scrollHeight == clientHeight`，269==269）；实现只挂 `dialogCard`，宽被 `max-width: calc(100vw−48)` 钳成 514，稿 520 | 一条 `.dialogTp { width:520px; max-width:none }` 修两屏 |
+| **类冲突** | `library-restore` | classList = `dialogCard / dialogWide / dialogLibrary`；`.dialogWide` 后置且同特异性，把 `.dialogLibrary` 的 `max-height:692` 压掉（computed 读回 `min(620px,600px,92%)`） | 先删 `wide`（1 行 tsx），再量；还有 68px 未解释 |
+| **尺寸类无效的** | `inspect` / `consult` / `autosync` / `push-preview` / `channel-config` | `inspect` 稿 588 ↔ 实现 595 只差 7px，但正文内容 **475 vs 7012**（15 倍，内滚塞进去）；`channel-config` 净框 54 vs 111 ⇒ 缺 footer（57px） | 归内容差 / 结构差，**尺寸类无效** |
+
+## 三、`env-health-attention`：todo 保留（裁决），最终状态 13.5% 附近、不再排人
+
+- 补 todo 后实测从 **12.80% 变差到 15.48%**（无 CSS 中间态）；按稿 CSS 近似注入 13.97%；再把卡行高压到 attention 态的 149 只到 13.47%。
+- **两个推算都被否**：我的「面积×残差」估 10.3%、工兵的「兑现比 0.94」估 5~9%，实测都是变差。
+- 裁决（Chief）：**保留 todo**。稿里有这块，渲染它结构正确；像素上涨是「指标惩罚正确结构」（对齐后 metrics 区的内容差被暴露），不该靠删真实元素换数字。
+- **单列一条结论**：`grid-auto-rows:169px` 是按 **health 态**定的固定值，attention 态稿卡是 **149**。将来要修必须**按态取值**（`:has()` 或按 `data-tone` 分支），不能直接改成 149，否则破坏 health。
+
+## 终版 9 的 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：达标 5 屏（`library-delete` 我重新量到 7.7%）；第 6 条被证伪有基类源码依据；3 处真缺口与「尺寸类无效」的 5 屏分开；attention 裁决与「卡行高两态冲突」单列。
+- **FAIL**：`env-health-attention` 最终仍在 13.5% 附近（内容差主导）；`library-restore` 删 `wide` 后 68px 未解释。
+- **NOT VERIFIED**：`activity-cancel` / `about-release-notes` 加 `dialogTp` 后的真实值；`library-restore` 删 `wide` 后的落点；台账「未跑像素」的 30 屏里是否还有别的达标屏（`library-delete` 就是先例）。
