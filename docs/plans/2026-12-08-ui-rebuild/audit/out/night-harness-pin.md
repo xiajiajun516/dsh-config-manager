@@ -106,3 +106,85 @@
 | 缺块 5 屏 + 无页 1 屏 | **PASS**（清单 + 可直接抄的块） |
 | 补完后各屏真实百分比 | **NOT VERIFIED**（本轮不改 harness，工兵正在改 `activity-cancel` / `about-release-notes`，避免撞车） |
 | `env-profile-drawer` 的 340 宽是否需同时改 | **NOT VERIFIED**：偏移块里给了 `width:340px`，但丙类还要内容重排（见 `night-inline-spread.md` §2），单靠偏移不会进门 |
+
+---
+
+## 5. 缺块 5 屏：算式 + 可抄块 + 优先级（本轮补，只出文档）
+
+### 5.1 算式（每一步的数字都是实测，可逐项复核）
+
+公式：`应有 left = 稿弹窗 x − (slot.rect.x + paddingLeft)`；`top = 稿弹窗 y − (slot.rect.y + paddingTop)`。
+`slot` 取稿的 `[data-slot="main"]`；`padding` 取该元素的 computed `padding-left/top`。
+
+| 屏 | 槽位 rect | padding | 内容区原点 | 稿弹窗 rect | 算式 | **结果** | 占槽位面积 |
+| --- | --- | --- | --- | --- | --- | --- | ---: |
+| `schedule` | 429,87,610,688 | 24 / 0 | **453,87** | 380,30,520,740 | `380−453` / `30−87` | **−73 / −57** | 103.1% |
+| `env-profile-drawer` | 429,87,610,688 | 24 / 0 | **453,87** | 665,171,340,530 | `665−453` / `171−87` | **+212 / +84** | 48.3% |
+| `about-update` | 429,87,610,688 | 24 / 0 | **453,87** | 379,206,522,388 | `379−453` / `206−87` | **−74 / +119** | 54.3% |
+| `chat-rollback-preview` | **280,40,1000,628** | **24 / 28** | **304,68** | 360,251,560,298 | `360−304` / `251−68` | **+56 / +183** | 30.2% |
+| `market-dialogs` | 429,87,610,688 | 24 / 0 | **453,87** | 430,292,420,217 | `430−453` / `292−87` | **−23 / +205** | 24.4% |
+
+> `chat-rollback-preview` 是 **chat 壳**：槽位 1000×628、`padding-top: 28`，内容区 952×580 —— 原点和别的空间不同，不能套 −73 那一族。
+> 「占槽位面积」= `弹窗 w×h ÷ 槽位内容区 w×h`，用来排优先级（越大越值得补）。
+
+### 5.2 可抄覆盖块（按屏给；`!important` 不能省）
+
+```css
+/* schedule —— ⚠️ 先看 5.3：实现侧没有渲染这个弹窗，补块会空转
+[data-cm-dialog] { position: absolute !important; left: -73px !important; top: -57px !important; margin: 0 !important; transform: none !important; width: 520px !important; }
+*/
+
+/* env-profile-drawer —— 丙类：只补偏移 = 容器对、内容仍按 482 排 */
+[data-cm-dialog] { position: absolute !important; left: 212px !important; top: 84px !important; margin: 0 !important; transform: none !important; width: 340px !important; }
+
+/* about-update —— ⚠️ 稿态在产品里不可达（desktop 档案不给该弹窗），补块无意义
+[data-cm-dialog] { position: absolute !important; left: -74px !important; top: 119px !important; margin: 0 !important; transform: none !important; width: 522px !important; }
+*/
+
+/* chat-rollback-preview —— 必须连宽度一起钉：稿 560，实现 640（952 视口下 .dialogCard 的 min()） */
+[data-cm-dialog] { position: absolute !important; left: 56px !important; top: 183px !important; margin: 0 !important; transform: none !important; width: 560px !important; }
+
+/* market-dialogs —— 稿 420，实现 514 */
+[data-cm-dialog] { position: absolute !important; left: -23px !important; top: 205px !important; margin: 0 !important; transform: none !important; width: 420px !important; }
+```
+
+### 5.3 补块前必须知道的两件事（本轮新测，直接改变优先级）
+
+**① 两屏的实现侧**没有** `[data-cm-dialog]`——补偏移是空转。**
+
+| 屏 | 实现侧 | 结论 |
+| --- | --- | --- |
+| `schedule` | `has: false`（DOM 里无 `[data-cm-dialog]`） | 夹具**没打开**这个弹窗。补块匹配不到元素 ⇒ 要么让夹具点击打开，要么这屏根本不该按弹窗屏比 |
+| `about-update` | `has: false` | 与分片官结论一致：**稿态在产品里不可达**（desktop 档案有意不给弹窗）⇒ 不可比，不补、不排 |
+
+**② 三屏补块能生效，但宽度也得一起钉**（实现现在都是 514）：
+
+| 屏 | 实现现状（视口 562 测） | 稿 | 差 |
+| --- | --- | --- | --- |
+| `env-profile-drawer` | 514×583，`dialogCard dialogWide` | 340×530 | **宽 174**（且丙类要内容重排） |
+| `chat-rollback-preview` | 514×211，`dialogCard dialogWide` | 560×298 | 宽 −46（chat 视口 952 下实际 640 ⇒ 要钉 560） |
+| `market-dialogs` | 514×212，`dialogCard` | 420×217 | **宽 94** |
+
+⇒ 这三屏**只补偏移不会进门**：`env-profile-drawer` 缺内容重排（丙类）；另两屏宽度差 94/46px，是「实现用了 `.dialogCard` 默认 640 档」的结构差。
+
+### 5.4 优先级（按「能生效 × 占屏面积」排，不按占屏面积单排）
+
+| 序 | 屏 | 占槽位 | 能生效 | 判定 | 预计 |
+| ---: | --- | ---: | --- | --- | --- |
+| 1 | `env-profile-drawer` | 48.3% | ✅ | 偏移 + 宽 340 + **内容重排**（丙类） | 最大，但工作量也最大；单补偏移 ≈ 只换个位置 |
+| 2 | `chat-rollback-preview` | 30.2% | ✅ | 偏移 + 宽 560 | 值得，成本低（一条块） |
+| 3 | `market-dialogs` | 24.4% | ✅ | 偏移 + 宽 420 | 值得，成本低；但它只是 `market-dialogs` 一屏 |
+| — | `schedule` | 103.1% | ❌ | 实现无弹窗 ⇒ 空转 | **先补夹具的打开动作，否则无从测** |
+| — | `about-update` | 54.3% | ❌ | 稿态不可达 | **不补、不排、不进台账** |
+
+**`chat-rollback-preview-dark`**：稿有弹窗（同 560×298 @+56/+183），**但没有夹具页** —— 无法测。要有可测量的数，需先建 `chat-rollback-preview-dark.html`（同一屏的暗色 token 变体，复用浅色页的骨架与偏移块）。本轮不给数。
+
+### 5.5 判定
+
+| 项 | 判定 |
+| --- | --- |
+| 5 屏应有值 + 算式（含槽位 rect / padding 原值） | **PASS**：逐屏可复算，`chat-rollback-preview` 的 chat 壳单独处理 |
+| 可抄覆盖块（含 `width`） | **PASS**：5 段，按是否生效分注释 |
+| 优先级排序 | **PASS**：按「能生效 × 占屏面积」，并给出两屏空转的原因 |
+| `chat-rollback-preview-dark` | **PASS（标无法测）**：给了建页所需的最小信息 |
+| 补块后的真实百分比 | **NOT VERIFIED**（本轮不改 harness；工兵正在改 sync 六屏，避免撞车） |
