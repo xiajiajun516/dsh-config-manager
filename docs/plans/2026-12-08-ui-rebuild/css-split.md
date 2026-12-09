@@ -216,47 +216,6 @@ base 只留了 `.viewBody > .statRow` 的 margin 归零。切完 `RestorePlanVie
 **切目录前先跑这件检查**（`.tmp/w173-misfiled.mjs`）：把「本目录 tsx 用到的类」逐个数出来，
 看它们有哪些规则落在 base 以外的分片里 —— 命中就是骨架规则散落，先搬进 base 再切。
 
-## 9. Step C：守卫改多文件（W174）
-
-拆分后旧守卫只读 `config-manager.module.css`，新分片里的违规**完全不受检**。四道全改：
-
-| 守卫 | 改成 | 新增自检 |
-| --- | --- | --- |
-| `scripts/check-css-orphans.mjs` | 定义面 = 全部 `*.module.css`；引用面不再写死前缀 —— 先收集绑定到 `*.module.css` 的局部标识符（`css` / `page` / `base` / 任意命名），再按 `<标识符>.<类>` 取引用 | 无 |
-| `src/client/css-token-guard.test.ts` | 全部分片；三层依赖规则与例外表**未放宽** | `token-07` 扫描面覆盖（必须扫到 base + 至少一个 page-*，且分片非空） |
-| `src/client/css-scale-guard.test.ts` | 全部分片；允许集与 `SPACING_EXEMPT` **未放宽** | `scale-08` 扫描面覆盖 + 声明量下限（>1000，正则失效会先炸） |
-| `tests/file-size-ratchet.test.ts` | 单文件上限拆成 `CSS_CEILINGS`（13 个 module 各一条）+ `CSS_TOTAL_CEILING` | `F-04` 分片上限 / `F-05` 总行数 / `F-06` 每个 module.css 必须登记 |
-
-**两条口径**：
-
-- `scale-05` 的豁免计数按「属性 + 值」**去重**。拆分过渡期同一条规则同时存在于旧聚合层与分片里，
-  逐处计会把 1 处数成 2 处（实测 `22px` 从 1 变 2，是计数口径不是新增越界）。
-- `CSS_TOTAL_CEILING = 18078` 是**过渡期**总量（旧聚合层 8968 + 12 个分片）。删掉聚合层后
-  应落到 ≈9110，届时必须下调；这条存在的意义是「拆完不许变成每个都不超、加起来超了」。
-
-**反自检结论**（守卫必须能红，否则绿灯没有意义）：
-
-| 注入 | 守卫 | 结果 |
-| --- | --- | --- |
-| `.zzOrphanProbe` 加到 `page-home.module.css` | orphan | 孤儿 1，报 `page-home.module.css:L760`，`--fail` exit 1 |
-| `var(--dsw-alias-state-warn-primary)` 写进分片规则 | token-01 | 红，且报「已扫 13 个 module.css，命中文件：[page-home.module.css]」——证明它真在看新文件 |
-| `font-size: 10.5px` 写进分片规则 | scale-01 | 红 |
-| 新建 `zz-probe.module.css` | F-06 | 红，点名该文件未登记 |
-| 往 `base.module.css` 追加 30 行 | F-05 | 红，`18107 > 18078` |
-
-### 9.1 每批切之前的布局错位检查
-
-`docs/plans/2026-12-08-ui-rebuild/audit/css-layout-homes.mjs`：
-扫所有空间分片里带布局属性（`display` / `flex*` / `grid*` / `align-*` / `justify-*` / `gap` /
-`position` / `overflow*`）的规则，按目标类找到用它的目录，标出「定义在空间分片、却被别的目录用」。
-
-当前输出：**错位 92 处**，其中**必然失配 9 处**（目标类在 base 里也有 ⇒ 规则会被本分片前缀改坏）：
-`.actionRow`(legacy) / `.cellMeta`(legacy) / `.snapshotList`(page-backups) / `.input`(page-export-import) /
-`.pickerList`(page-export-import) / `.tableScroll`(page-export-import) 等。
-这 9 处要在对应目录切换前处理，否则又是一次「拆开就丢样式」。
-
-
-
 ## 9. Step A′ 去重对账（W166，2026-12-09 收尾）
 
 > 口径：行数一律按**字节里的 `\n` 个数**（`readFileSync` + `match(/\n/g)`），
@@ -412,5 +371,187 @@ base 搬库后再做「整块减去搬走区间」的**行级多重集比对**�
 —— 它们**只**出现在 `config-manager.module.css` 里，而 3 个 library tsx 当时已切到 `page-library`，
 于是主文件那一份失去引用。定义面扩到 13 个文件后，`page-library` 那份被算作有引用，孤儿归零。
 ⇒ **没有真孤儿，也没有实现里未引用的类。**
+
+## 11. Step B 重启清单（2026-12-09 22:13 推迟后写）
+
+> 背景：Step B 被推迟到 57 屏全部达标之后（用户提交 `4bd5a10f`，把 library 6 个文件切回主文件）。
+> 本节是重启时照做的顺序，**不是**「接着半成品往下做」——重启的第一步是把分片全部丢掉重切。
+
+### 9.1 前置
+
+- 57 屏全部达标。
+- 重启前 `src/client/config-manager.module.css` 是**唯一权威**；`base.module.css` / `page-*.module.css` /
+  `widget-*.module.css` / `legacy.module.css` / `mirror-chat.module.css` 一律视为**过期影子**。
+- `page-library.module.css` 例外：它是二次切分的结论载体（见 §9.3），保留。
+
+### 9.2 重切（旧分片全部丢弃，不要修补）
+
+```bash
+# ① 解封切分脚本：w159-split.mjs 已改名 .bak（防手滑重跑），先复制回来
+cp .tmp/w159-split.mjs.bak .tmp/w159-split.mjs
+
+# ② 按当时的主文件重切 11 个分片（覆盖式）
+node .tmp/w159-split.mjs --apply
+
+# ③ 并集校验：缺失 0 / 多余 0
+node .tmp/w159-verify.mjs
+```
+
+- **不要在半成品上继续**：推迟期间 57 屏施工会持续改主文件，旧分片缺的规则不会自己补回来。
+- 重切后 `page-library.module.css` 仍在，但里面那 40 类会与重切的 `base` 重复 —— 这是 §9.3 要处理的。
+- 重切完立刻再跑一次 §9.5 的布局错位检查，数字会和今天的 92 不同（主文件长大了）。
+
+### 9.3 二次切分（手工判过的结论，直接照搬）
+
+按**引用面**判：单一空间用 → 搬进该空间；多空间用 → 留 base。
+
+| 族 | 搬到 | 依据 |
+| --- | --- | --- |
+| `artifact*` 16 类 + `rowPrimary` | page-library | 只有 `library/` 用 |
+| `restorePlan*` 10 类 | page-library | 只有 `RestorePlanView` 用 |
+| `inspect*` 7 类 | page-library | 只有 `BackupInspectView` / `LibraryActions` 用 |
+| `confirmNote*` 2 类 | page-library | 只有 `LibraryActions` 用 |
+| `diff*` 23 类（含 `diffUnified*`） | **base** | recovery + `common/data/DiffTable` 也用 |
+| `statRow*` 3 类 | **base** | 29 个 tsx、全空间 |
+| `pull*` 6 类 | **base** | import + library |
+| `report*` 18 类 | **base** | 20 个 tsx、9 个目录 |
+| `.viewBody` 纵向 flex 五条 | **base** | 服务所有页面（原来长在 `export-import` 节） |
+
+### 9.4 钩子类（跨分片后代选择器的唯一解）
+
+CSS Modules 给**文件里每个类选择器**加本文件前缀，所以空间层不能写「`.本层类 .公共类`」。已知三处：
+
+| 位置 | 原选择器 | 改成 |
+| --- | --- | --- |
+| `ArtifactRow.tsx` 的 Chip | `.artifactTitle > .chip` | `.artifactTitle > .artifactChip` + `<Chip className={page.artifactChip}>` |
+| `ArtifactRow.tsx` 的 MoreMenu | `.artifactActions .navMoreRoot > button` | `.artifactActions .artifactMore > button` + `<MoreMenu className={page.artifactMore}>`（`MoreMenu` 已支持 `className`） |
+| `RestorePlanView.tsx` 的分组标签 | `.restorePlanGroupHead .groupLabel` | `.restorePlanGroupHead .restorePlanGroupLabel` + `className={`${css.groupLabel} ${page.restorePlanGroupLabel}`}` |
+
+还有一类不需要钩子类：**微调的是结构位置而不是某个公共类**时改元素选择器，如
+`.libraryFooter .ghostButton, .libraryFooter .primaryButton` → `.libraryFooter button`（0,1,1 仍压得过 0,1,0）。
+
+钩子类是要登记的：`w159-verify.mjs` 里有 `HOOK_CLASSES` 白名单，新增一条必须同时写进本节。
+
+### 9.5 布局属性错位（每批切之前先跑）
+
+```bash
+node docs/plans/2026-12-08-ui-rebuild/audit/css-layout-homes.mjs
+```
+
+当前输出：**92 处**（**必定失配 9 处** + 跨目录 83 处）。必定失配那 9 处的目标类在 `base` 里也有
+⇒ 规则会被本分片前缀改坏，切对应目录前先处理：
+
+`.actionRow`(legacy) / `.cellMeta`(legacy) / `.snapshotList`(page-backups) / `.input`(page-export-import) /
+`.pickerList` / `.pickerRoot` / `.pickerUnit` / `.tableScroll` / `.statRow`（page-export-import）
+
+### 9.6 守卫（已完成，不用重做）
+
+`2240bf80` 的四道守卫直接可用：
+
+- `scripts/check-css-orphans.mjs` — 全部 `*.module.css` + 任意模块标识符前缀
+- `src/client/css-token-guard.test.ts` / `css-scale-guard.test.ts` — 全部分片，含 `token-07` / `scale-08` 扫描面自检
+- `tests/file-size-ratchet.test.ts` — `F-04` 分片上限 / `F-05` 总行数 / `F-06` 登记完整性
+
+### 9.7 棘轮
+
+13 个 module 各有上限（见 `tests/file-size-ratchet.test.ts` 的 `CSS_CEILINGS`），
+总量 `CSS_TOTAL_CEILING = 18078` 是**过渡期**值（旧聚合层 8968 + 12 个分片）。
+**删掉聚合层后总量必须下调到 ≈9110**；`F-06` 会拦住没登记的新分片。
+
+### 9.8 每批验证（缺一不可）
+
+```bash
+npm run typecheck && npm run build && npm run check:css
+node docs/plans/2026-12-08-ui-rebuild/audit/style-diff.mjs --space <space>-page --screen <screen>
+# compare_design 也必须跑：size 填 1280x800，只比 main 槽位
+```
+
+**只跑 style-diff 等于没验证**：`.viewBody` 那次结构性丢失，style-diff 报 0 行、像素差 17.8%。
+报数字必须带 HEAD 对照（这是本批引入的，还是本来就有）。
+
+### 9.9 顺序与估计
+
+`home` 3 → `chat` 3 → `environment` 2 → `export` 2 → `import` 9 → `recovery` 9 → `sync` 30 →
+`market` 8 → `about` 4 → `task`/`consult`/`history` 3 → **`common` 25（切前先报非 base 类清单）** →
+`ConfigManagerSection.tsx` 1
+
+12 批，合计约 **9–11 小时**（按 library 6 个文件两批约 1.5 小时的实际速度外推）。
+
+### 11.10 容量预算：57 屏施工 vs 主文件 9115 行
+
+**问题**：57 屏施工往 `config-manager.module.css` 里加规则，上限 9115、实测已 9016（**余量 99**，且每几分钟在动）。
+
+**400 条新规则要多少行？** 三个口径，取中间的：
+
+| 口径 | 行/规则 | 400 条 |
+| --- | ---: | ---: |
+| 现状文件平均（8968 行 / 1234 块，含注释与空行） | 5.2 | ≈ 2080 |
+| 近期实际增量（`9740ef58` +7、`24d3db85` +31、`8eca7419` +15；按 57 屏 × 15 行外推） | 2–3 | **800–1200** |
+| 极限紧凑（一条规则一行） | 1 | ≈ 400 |
+
+判：**现实要 800–1200 行，最坏 2000 行。余量 99 行差一个数量级。**
+
+**能腾多少（逐项实测）**：
+
+| 腾法 | 可腾 | 代价 |
+| --- | ---: | --- |
+| 注释 ≥4 行的块（98 块 / 580 行）压成一行指针，理由搬 `DESIGN.md` | **≈ 480** | 必须先搬文档，否则文档漂移（`f4224af5` 已做过一轮：13 处腾 132 行） |
+| `}` 后的空行（1020 处）按「同族连续规则」收紧，保留区块间空行 | **≈ 300** | 可读性小幅下降；同类规则本来就连读 |
+| 删死类 | 0 | 孤儿已经是 0 |
+| 合并重复声明集（`display:flex; align-items:center; gap:X` 三连极多） | 未估 | **改 JSX 与类名**，属还原工兵，且改 hash 布局，不建议在 57 屏期间动 |
+
+合计**可腾约 780 行** ⇒ 预算上限可到 **9115 + 780 ≈ 9895**，覆盖 800–1200 的下半段，覆盖不了最坏值。
+
+**建议顺序**：
+
+1. 先做注释压指针（480 行）——唯一「净收益且不碰视觉」的腾法；做完 400 条规则有约 580 行余量。
+2. 若 57 屏写到 1200 行以上，再做空行收紧（300 行）。
+3. 仍不够 ⇒ **把 Step B 提前到分批版**：不等 57 屏全完，先把某个大空间（`sync` 30 文件 / `export-import`）的 CSS
+   挪进自己的 module 并接线，一屏一屏切、一屏一屏验。聚合层一挪走两三千行，预算立刻回血。
+   这条与 57 屏施工**可并行**，不需要排队。
+4. **不许**的腾法：把规则塞进 `base.module.css` 换空间（917 行的棘轮会立刻接住，且边界白拆）。
+
+**棘轮口径**：`CSS_CEILINGS` / `CSS_TOTAL_CEILING` 用**预算**（主文件 9115 + 12 个分片 9112 = 18227），
+不用「当下实测」—— 在途施工会让实测每两分钟变一次，钉实测等于把人训练成忽略红灯。
+
+## 12. Step C：守卫改多文件（W174）
+
+拆分后旧守卫只读 `config-manager.module.css`，新分片里的违规**完全不受检**。四道全改：
+
+| 守卫 | 改成 | 新增自检 |
+| --- | --- | --- |
+| `scripts/check-css-orphans.mjs` | 定义面 = 全部 `*.module.css`；引用面不再写死前缀 —— 先收集绑定到 `*.module.css` 的局部标识符（`css` / `page` / `base` / 任意命名），再按 `<标识符>.<类>` 取引用 | 无 |
+| `src/client/css-token-guard.test.ts` | 全部分片；三层依赖规则与例外表**未放宽** | `token-07` 扫描面覆盖（必须扫到 base + 至少一个 page-*，且分片非空） |
+| `src/client/css-scale-guard.test.ts` | 全部分片；允许集与 `SPACING_EXEMPT` **未放宽** | `scale-08` 扫描面覆盖 + 声明量下限（>1000，正则失效会先炸） |
+| `tests/file-size-ratchet.test.ts` | 单文件上限拆成 `CSS_CEILINGS`（13 个 module 各一条）+ `CSS_TOTAL_CEILING` | `F-04` 分片上限 / `F-05` 总行数 / `F-06` 每个 module.css 必须登记 |
+
+**两条口径**：
+
+- `scale-05` 的豁免计数按「属性 + 值」**去重**。拆分过渡期同一条规则同时存在于旧聚合层与分片里，
+  逐处计会把 1 处数成 2 处（实测 `22px` 从 1 变 2，是计数口径不是新增越界）。
+- `CSS_TOTAL_CEILING = 18078` 是**过渡期**总量（旧聚合层 8968 + 12 个分片）。删掉聚合层后
+  应落到 ≈9110，届时必须下调；这条存在的意义是「拆完不许变成每个都不超、加起来超了」。
+
+**反自检结论**（守卫必须能红，否则绿灯没有意义）：
+
+| 注入 | 守卫 | 结果 |
+| --- | --- | --- |
+| `.zzOrphanProbe` 加到 `page-home.module.css` | orphan | 孤儿 1，报 `page-home.module.css:L760`，`--fail` exit 1 |
+| `var(--dsw-alias-state-warn-primary)` 写进分片规则 | token-01 | 红，且报「已扫 13 个 module.css，命中文件：[page-home.module.css]」——证明它真在看新文件 |
+| `font-size: 10.5px` 写进分片规则 | scale-01 | 红 |
+| 新建 `zz-probe.module.css` | F-06 | 红，点名该文件未登记 |
+| 往 `base.module.css` 追加 30 行 | F-05 | 红，`18107 > 18078` |
+
+### 12.1 每批切之前的布局错位检查
+
+`docs/plans/2026-12-08-ui-rebuild/audit/css-layout-homes.mjs`：
+扫所有空间分片里带布局属性（`display` / `flex*` / `grid*` / `align-*` / `justify-*` / `gap` /
+`position` / `overflow*`）的规则，按目标类找到用它的目录，标出「定义在空间分片、却被别的目录用」。
+
+当前输出：**错位 92 处**，其中**必然失配 9 处**（目标类在 base 里也有 ⇒ 规则会被本分片前缀改坏）：
+`.actionRow`(legacy) / `.cellMeta`(legacy) / `.snapshotList`(page-backups) / `.input`(page-export-import) /
+`.pickerList`(page-export-import) / `.tableScroll`(page-export-import) 等。
+这 9 处要在对应目录切换前处理，否则又是一次「拆开就丢样式」。
+
 
 
