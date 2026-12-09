@@ -2,7 +2,7 @@
  * legacy.module.css —— 空间层（阶段 6 CSS 拆分的 Step A 产物，2026-12-09）
  *
  * 来源：config-manager.module.css 的 1 个 @section：
- *   - kind=legacy id=legacy-views（原 L6049-L6540，492 行）
+ *   - kind=legacy id=legacy-views（原 L6055-L6546，492 行）
  *
  * **Step A 状态：本文件尚未接线。** 105 个 .tsx 仍 import 原 config-manager.module.css，
  * 因为 lightningcss 的 CSS Modules 模式不通过 @import 透传 exports（实测：聚合层只导出自己的类），

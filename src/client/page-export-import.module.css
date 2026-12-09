@@ -2,7 +2,7 @@
  * page-export-import.module.css —— 空间层（阶段 6 CSS 拆分的 Step A 产物，2026-12-09）
  *
  * 来源：config-manager.module.css 的 1 个 @section：
- *   - kind=page id=export-import（原 L4341-L6048，1708 行）
+ *   - kind=page id=export-import（原 L4347-L6054，1708 行）
  *
  * **Step A 状态：本文件尚未接线。** 105 个 .tsx 仍 import 原 config-manager.module.css，
  * 因为 lightningcss 的 CSS Modules 模式不通过 @import 透传 exports（实测：聚合层只导出自己的类），
@@ -12,14 +12,7 @@
 
 /* ==== @section kind=page id=export-import num=9 title=Page: Export / Import ==== */
 
-.viewBody {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  /* 页面根即纵向 flex：最后一个内容块可用 margin-top:auto / flex 填充贴底 */
-}
+/* W166：`.viewBody` 的纵向 flex 填充链已搬进 base.module.css（它服务所有页面，不属本空间）。 */
 
 /* 结果页（导入完成）正文滚动区：正文里报告卡与收尾清单都可能很长，独占滚动区后
    底部操作栏（.resultFooter）不再被 `flex` 挤压裁掉（用户报告：没有完成按钮）。 */

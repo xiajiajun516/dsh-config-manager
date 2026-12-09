@@ -2,7 +2,7 @@
  * widget-consult.module.css —— 空间层（阶段 6 CSS 拆分的 Step A 产物，2026-12-09）
  *
  * 来源：config-manager.module.css 的 1 个 @section：
- *   - kind=widget id=consult（原 L7638-L7952，315 行）
+ *   - kind=widget id=consult（原 L7644-L7958，315 行）
  *
  * **Step A 状态：本文件尚未接线。** 105 个 .tsx 仍 import 原 config-manager.module.css，
  * 因为 lightningcss 的 CSS Modules 模式不通过 @import 透传 exports（实测：聚合层只导出自己的类），

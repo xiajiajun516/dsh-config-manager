@@ -89,9 +89,16 @@ export interface MoreMenuProps {
   disabled?: boolean
   /** 语义与触发器形态：`nav` = 页签「更多 ▾」；`command` = 图标 `⋯`。默认 `nav`。 */
   mode?: MoreMenuMode
+  /**
+   * 追加到根节点的类名（与 `Chip` 同口径：`css.x` + 调用方给的那一个）。
+   * 存在的理由：调用方的空间层要按「本空间的选择器」微调触发器（如产物库行内 26×26），
+   * 而 `.navMoreRoot` 定义在公共层 —— 空间层直接写 `.space .navMoreRoot` 会被 CSS Modules
+   * 加上空间层前缀而失配，只能让调用方把自己的类透传进来当钩子。
+   */
+  className?: string
 }
 
-export function MoreMenu({ items, activeId, onSelect, label, disabled = false, mode = 'nav' }: MoreMenuProps) {
+export function MoreMenu({ items, activeId, onSelect, label, disabled = false, mode = 'nav', className }: MoreMenuProps) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const [align, setAlign] = useState<'start' | 'end'>('start')
@@ -210,7 +217,7 @@ export function MoreMenu({ items, activeId, onSelect, label, disabled = false, m
     <div
       ref={rootRef}
       // navMoreRoot 只做一件事：在 .navStrip 里 flex: none（.selectRoot 是可收缩的）
-      className={`${css.selectRoot} ${css.navMoreRoot}`}
+      className={`${css.selectRoot} ${css.navMoreRoot}${className === undefined ? '' : ' ' + className}`}
       data-open={open ? '' : undefined}
       data-align={align}
     >

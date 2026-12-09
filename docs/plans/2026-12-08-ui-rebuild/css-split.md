@@ -125,4 +125,71 @@ Step A 的边界必须与现有 `@section` 对齐，否则完整性验证就没�
 - 验证脚本与结果见 §1 末尾
 
 生成脚本：`.tmp/w159-split.mjs`（不入库，`.tmp/` 被忽略）；验证脚本：`.tmp/w159-verify.mjs`。
-两份脚本都是幂等的 —— 重跑会按当前源文件重新切，可在 Step B 之前随时刷新。
+两份脚本都是幂等的 —— 重跑会按当前源文件重新切。
+
+> **Step B 开始后不要再跑切分脚本。** 切出来的 11 个文件从此是手改的源；
+> 重跑会按 `config-manager.module.css` 覆盖它们，把 Step B 的搬家、钩子类、选择器改写全部冲掉
+> （W166 实测踩过：`--apply` 与手工编辑混用会丢改动）。要重新切，先删掉 Step B 的所有改动。
+
+## 7. Step B 第一批（W166）实测出来的三条规矩
+
+样板目录 `src/client/library/` 已经切完，三道门全绿。以下是这一步踩出来的、后面每个目录都会遇到的规矩。
+
+### 7.1 跨分片的类名引用一律失配 —— 实测，不是推测
+
+lightningcss 的 CSS Modules 会给**文件里每个类选择器**加本文件前缀，不管那个类是不是在本文件定义。
+实测（`.tmp/w166-composes-probe.mjs`）：
+
+| 写法 | 编译产物 | 后果 |
+| --- | --- | --- |
+| `.artifactTitle > .chip` | `.<page>_artifactTitle > .<page>_chip` | DOM 上是 `.<base>_chip` ⇒ 规则静默失效 |
+| `.artifactTitle > :global(.chip)` | `.<page>_artifactTitle > .chip` | 同样失配（元素带的是 hash 类） |
+| `composes: chip from './base.css'` | 导出 `composes` 依赖 | 依赖 tsdown 解析，未验证，别用 |
+
+**所以空间层不能写「`.本层类 .公共类`」这种后代微调。** 两种正当写法：
+
+1. **钩子类透传**：公共原语接受 `className`（`Chip` 已有；`MoreMenu` 本批新增），空间层把自己的类传进去，
+   选择器两侧就都是本文件的类。样板里两处：`.artifactTitle > .artifactChip`、`.artifactActions .artifactMore > button`。
+2. **改成元素选择器**：微调对象是「本容器里的按钮」这类结构位置时，写 `.libraryFooter button`
+   而不是 `.libraryFooter .ghostButton`（后者要写公共层的类名）。特异性 0,1,1 仍压得过原语的 0,1,0。
+
+钩子类不属于源文件，`w159-verify.mjs` 里有一份 `HOOK_CLASSES` 白名单；**新增钩子必须登记进这一节**。
+
+### 7.2 骨架规则会被落在「第一个用到它的空间」里
+
+`.viewBody`（页面根纵向 flex：`flex:1 1 auto / display:flex / column / min-height:0 / min-width:0`）
+原本长在 `export-import` 节。单文件时靠层叠对**所有**页面生效，拆开后产物库拿不到 ⇒ `display:block`，
+列表撑不开、页脚上浮。实测像素差 **17.8%**，而 computed-style 对比报 **0 行**（映射表只比属性，不比布局来源）。
+
+判据：**页面骨架类（`.viewBody` / `.shellMain` / `.pagePad`）只能住 base。** 切下一个目录前先跑
+「本目录用到的类，定义在哪个 section」，凡不是 base 的骨架类，先搬进 base 再切。
+
+### 7.3 三道门缺一不可，`style-diff` 单独放不出来 7.2
+
+| 门 | 抓什么 | 本批结果 |
+| --- | --- | --- |
+| `npm run build` | 语法/引用/打包 | exit 0 |
+| `style-diff.mjs --space library-page --screen library` | 逐条 computed style | 0 行（**漏掉了 7.2**） |
+| `compare_design`（1280x800，只比 main 槽位） | 像素 | 0.7%（切分前基线也是 0.7%，图 sha 一致） |
+| `npm run check:css` | token 三层 / scale / 孤儿 | exit 0，孤儿 0 |
+
+**教训**：`compare_design` 的 `size` 要填外壳自己的 1280×800，填 562×664 会把槽位裁成 109×577，
+差出 35.8% 的假阳性。
+
+## 8. Step B 之后的再切分记录（W166）
+
+`base/primitives` 里的产物库专属类已搬到 `page-library.module.css`：
+
+- 17 个类、38 个规则块、171 行：`artifactRow` 一族（`artifactRow` / `artifactRowHead` / `artifactAxis` /
+  `artifactDot` / `artifactMain` / `artifactTitle` / `artifactName` / `artifactNameMono` / `artifactMeta` /
+  `artifactBadges` / `artifactActions` / `artifactExpand` / `artifactDetailWrap` / `artifactDetailInner` /
+  `artifactDetail` / `artifactList`）+ `rowPrimary`
+- **`diffUnified` 一族没有搬**：它被 `common/data/DiffTable.tsx` 使用（跨空间），留在 base，归属待裁。
+- 搬入判据用「哪个 tsx 用」核对：`artifact*` 只被 `src/client/library/` 用（`Skeleton.tsx` 那条是注释）。
+
+**库目录 6 个 tsx 里切了 3 个**：`ArtifactRow` / `ArtifactDetail` / `LibraryPanel`。
+另外 3 个（`BackupInspectView` / `LibraryActions` / `RestorePlanView`）**一个产物库类都不用**，
+它们引用的 `restorePlan*` / `inspect*` / `pull*` / `report*` 定义在 `page-export-import` / `widget-merge-market` 节里 ——
+切它们就得让 library import 别的空间层，属于归属问题，留待裁决（明细见 W166 报告）。
+
+

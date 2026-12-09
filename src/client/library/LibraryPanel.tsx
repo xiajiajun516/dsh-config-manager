@@ -31,7 +31,8 @@ import { SkeletonRows } from '../common/feedback/Skeleton.tsx'
 import { redact } from '../../security/redaction.ts'
 import { ArtifactRowView, type ArtifactPendingAction } from './ArtifactRow.tsx'
 import { resolveRemoteChannelPayload } from './LibraryActions.tsx'
-import css from '../config-manager.module.css'
+import css from '../base.module.css'
+import page from '../page-library.module.css'
 
 export interface LibraryPanelProps {
   api: ConfigManagerApi
@@ -328,7 +329,7 @@ export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpen
       )}
 
       {!loading && filtered.length > 0 && (
-        <ul className={css.artifactList} data-scroll-region="artifact">
+        <ul className={page.artifactList} data-scroll-region="artifact">
           {filtered.map((row) => (
             <ArtifactRowView
               key={row.key}

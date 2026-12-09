@@ -2,7 +2,7 @@
  * page-foreign-import.module.css —— 空间层（阶段 6 CSS 拆分的 Step A 产物，2026-12-09）
  *
  * 来源：config-manager.module.css 的 1 个 @section：
- *   - kind=page id=foreign-import（原 L6689-L6827，139 行）
+ *   - kind=page id=foreign-import（原 L6695-L6833，139 行）
  *
  * **Step A 状态：本文件尚未接线。** 105 个 .tsx 仍 import 原 config-manager.module.css，
  * 因为 lightningcss 的 CSS Modules 模式不通过 @import 透传 exports（实测：聚合层只导出自己的类），
