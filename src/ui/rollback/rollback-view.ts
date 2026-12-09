@@ -736,6 +736,22 @@ export function rollbackEntryVisible(storage: RollbackStorageStatus | null | und
   return storage.rollbackEnabled !== false
 }
 
+/**
+ * 「启用回合自动留点：开 / 关」这一行该显示什么 —— 读的是**本进程是否真的在留点**。
+ *
+ * 为什么不是 `rollbackEnabled`：那是磁盘上的**配置项**，与本进程是否已订阅是两件事。
+ * 稿（env-rollback / env-health）正是在这两种状态错开时画的「磁盘已开启，本进程未生效」，
+ * 那一行的「关」说的是**本进程没生效**；读配置项会把「磁盘开了、进程没开」显示成「开」。
+ *
+ * 老宿主没有 `rollbackActive` 字段 → 回落配置项（那一版两者语义上是一回事），
+ * 形状不符（不是布尔）同样回落，绝不把坏字段当 `false` 报「关」。
+ */
+export function rollbackSwitchInEffect(storage: RollbackStorageStatus | null | undefined): boolean {
+  if (storage === undefined || storage === null) return false
+  if (typeof storage.rollbackActive === 'boolean') return storage.rollbackActive
+  return storage.rollbackEnabled === true
+}
+
 /* ------------------------------------------------------------ 列表 → 展示行 */
 
 export interface RollbackSegmentView {

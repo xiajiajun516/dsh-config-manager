@@ -54,6 +54,7 @@ import {
   rollbackModeKey,
   rollbackModeSegments,
   rollbackEntryVisible,
+  rollbackSwitchInEffect,
   rollbackOutcome,
   rollbackPointRows,
   rollbackPreviewGuidance,
@@ -896,3 +897,22 @@ test('env-D10：保留上限取宿主回传值，缺失才回落常量', () => {
   assert.equal(limits.perSession, ROLLBACK_MAX_POINTS_PER_SESSION, '缺的字段逐项回落常量')
   assert.equal(limits.guards, ROLLBACK_MAX_POINTS_GUARDS_TOTAL)
 })
+
+test('留点开关：四种取值组合（配置 × 本进程）显示以本进程为准', () => {
+  const storage = (rollbackEnabled: boolean, rollbackActive: boolean) => ({ available: true, rollbackEnabled, rollbackActive });
+  /* 稿 env-rollback 画的正是「磁盘已开启，本进程未生效」→ 关 */
+  assert.equal(rollbackSwitchInEffect(storage(true, false)), false, '配置开、进程未生效 → 关（稿那一态）');
+  assert.equal(rollbackSwitchInEffect(storage(true, true)), true, '配置开、进程生效 → 开');
+  assert.equal(rollbackSwitchInEffect(storage(false, false)), false, '配置关、进程未生效 → 关');
+  assert.equal(rollbackSwitchInEffect(storage(false, true)), true, '配置关但进程真在留点 → 如实开（不按配置猜）');
+});
+
+test('留点开关：老宿主没有 rollbackActive 时回落配置项，坏形状也回落', () => {
+  assert.equal(rollbackSwitchInEffect({ available: true, rollbackEnabled: true }), true);
+  assert.equal(rollbackSwitchInEffect({ available: true, rollbackEnabled: false }), false);
+  /* 坏形状（宿主回了字符串）：按「未提供」处理，不把坏值当 false 报「关」 */
+  const badShape = { available: true, rollbackActive: 'yes' } as unknown as Parameters<typeof rollbackSwitchInEffect>[0];
+  assert.equal(rollbackSwitchInEffect(badShape), false);
+  assert.equal(rollbackSwitchInEffect(null), false);
+  assert.equal(rollbackSwitchInEffect(undefined), false);
+});

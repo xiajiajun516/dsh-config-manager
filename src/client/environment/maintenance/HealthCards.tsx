@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'react'
 import { buildCoverageSummary, coverageHeadlineCount } from '../../../ui/coverage/coverage-audit-view.ts'
 import { sessionLayoutPlanCounts } from '../../../ui/session/session-layout-view.ts'
 import type { SessionLayoutResponse } from '../../../ui/session/session-layout-view.ts'
+import { rollbackSwitchInEffect } from '../../../ui/rollback/rollback-view.ts'
 import type { RollbackListResult } from '../../../ui/rollback/rollback-view.ts'
 import { Badge } from '../../common/primitives/ui.tsx'
 import type { ConfigManagerApi } from '../../api.ts'
@@ -151,7 +152,9 @@ export function HealthCards({ api, recoveryApi, t, onOpen }: HealthCardsProps) {
             { text: t('environment.health.rollback.line1', { sessions: String(sessions), size: ledgerBytes === undefined ? '—' : formatBytes(ledgerBytes) }) },
             {
               text: t('environment.health.rollback.line2', {
-                state: res.storage.rollbackEnabled === true ? t('environment.health.rollback.on') : t('environment.health.rollback.off'),
+                /* 这一行说的是**本进程**是否在留点（稿：「磁盘已开启，本进程未生效」→ 关），
+                 读 `rollbackEnabled`（磁盘配置项）是读错字段 —— 见 `rollbackSwitchInEffect`。 */
+              state: rollbackSwitchInEffect(res.storage) ? t('environment.health.rollback.on') : t('environment.health.rollback.off'),
                 perSession: String(res.maxRecordsPerSession ?? '—'),
                 global: String(res.maxRecords ?? '—'),
               }),
