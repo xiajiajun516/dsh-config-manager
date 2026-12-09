@@ -2355,6 +2355,63 @@
         "sync-settings"
       ],
       "geometry": true
+    },
+    {
+      "id": "sync-cc-dialog",
+      "label": "通道配置弹窗壳",
+      "design": "[data-slot=\"main\"] .sy-dialog",
+      "impl": "[data-cm-dialog]",
+      "only": [
+        "sync-channel-config"
+      ],
+      "layout": true
+    },
+    {
+      "id": "sync-cc-title",
+      "label": "弹窗标题",
+      "design": "[data-slot=\"main\"] .sy-dialog-title",
+      "impl": "[class*=\"dialogTitle\"]",
+      "only": [
+        "sync-channel-config"
+      ]
+    },
+    {
+      "id": "sync-cc-form-row",
+      "label": "表单行",
+      "design": "[data-slot=\"main\"] .sy-form-row",
+      "impl": "[class*=\"field\"]:not([class*=\"fieldLabel\"])",
+      "only": [
+        "sync-channel-config"
+      ],
+      "layout": true
+    },
+    {
+      "id": "sync-cc-form-label",
+      "label": "表单标签",
+      "design": "[data-slot=\"main\"] .sy-form-label",
+      "impl": "[class*=\"fieldLabel\"]",
+      "only": [
+        "sync-channel-config"
+      ]
+    },
+    {
+      "id": "sync-cc-input",
+      "label": "输入框",
+      "design": "[data-slot=\"main\"] .sy-input",
+      "impl": "[class*=\"input\"]",
+      "only": [
+        "sync-channel-config"
+      ],
+      "geometry": true
+    },
+    {
+      "id": "sync-cc-hint",
+      "label": "字段说明",
+      "design": "[data-slot=\"main\"] .sy-form-hint",
+      "impl": "[class*=\"hint\"]",
+      "only": [
+        "sync-channel-config"
+      ]
     }
   ]
 }
