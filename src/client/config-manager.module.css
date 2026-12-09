@@ -8025,49 +8025,6 @@ button.profileRowMain:hover {
   color: var(--cm-accent-label);
 }
 
-/* 待办块（`.p-todo`，2026-12-09 夜间批；值全部取自稿的 computed，见 `night-env-todo.md` §13.6）：
-   稿是一张**无卡头**的白卡 + 四行 `.p-plan`（名称 / 说明 / 动作），每行 33 高、末行无下边线；
-   卡 14/16 内距、r16、12% 描边。四行只在有事态时出现（HealthCards 的 `todo` 非空）。 */
-.envPage .todo {
-  display: block;
-  padding: 14px 16px;
-  border: 1px solid color-mix(in srgb, var(--cm-text-1) 12%, transparent);
-  border-radius: var(--cm-r-surface);
-  background: var(--cm-surface-1);
-}
-.envPage .todoRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--cm-text-1) 12%, transparent);
-  font-size: 12.5px;
-  line-height: 18.75px;
-}
-.envPage .todoRow:last-child {
-  border-bottom: 0;
-}
-.envPage .todoName {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.envPage .todoMeta {
-  flex: none;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--cm-text-2);
-}
-.envPage .todoAction {
-  flex: none;
-  font-size: 12.5px;
-  line-height: 18.75px;
-  font-weight: 600;
-  color: var(--cm-accent-label);
-}
-
 /* 指标卡内排版（2026-12-09 组 E，环境夹具 `.ev-body` 口径实测最大一块 8.2pp）：
    卡外盒在两边逐像素相同（265×169 / gap 12 / 两列），差的是**文字密集区**——
    稿内距 14/16、值行高 27、说明行 20、进入行 18 + 不换行；实现是 8/12、行高随继承。
