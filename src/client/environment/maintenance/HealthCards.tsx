@@ -86,13 +86,20 @@ export function HealthCards({ api, recoveryApi, t, onOpen }: HealthCardsProps) {
 
       /* ② 覆盖面体检：总数 / 已跳过 / 运行时归属 / 是否不完整 */
       if (coverageRes.status === 'fulfilled') {
-        const summary = buildCoverageSummary(coverageRes.value as never)
-        const known = summary.buckets.filter((b) => b.count.known)
+        /* `runCoverageAudit()` 回的是 `CoverageAuditResponse` = `{ ok, report }`，
+           而 `buildCoverageSummary()` 吃的是 report 本体（`AuditReportInput`）。
+           此前把整个响应传进去 ⇒ 四个桶全 unknown ⇒ `known.length === 0` ⇒
+           「覆盖面体检」卡永不渲染（稿 4 卡 / 实现 3 卡）。`ok !== true` 仍按原逻辑整卡不渲染。 */
+        const response = coverageRes.value as unknown as { ok?: boolean; report?: unknown }
+        const summary = response?.ok === true ? buildCoverageSummary(response.report as never) : null
+        const known = summary === null ? [] : summary.buckets.filter((b) => b.count.known)
         // 一个桶都读不到 = 体检没跑过/读不出 → 整卡不渲染（不许把「未知」画成 0）
-        if (known.length > 0) {
+        if (summary !== null && known.length > 0) {
           const total = known.reduce((n, b) => n + (b.count.count ?? 0), 0)
           const skipped = summary.buckets.find((b) => b.bucket === 'skipped')?.count.count ?? null
-          const dynamic = summary.buckets.find((b) => b.bucket === 'dynamic')?.count.count ?? null
+          /* 「运行时归属」不在 `buckets` 里 —— `buildCoverageSummary()` 把它作为独立字段 `dynamic` 返回，
+             从 buckets 里 find 恒 undefined ⇒ 说明行永远少一句（稿「已跳过 96 · 运行时归属 42」）。 */
+          const dynamic = summary.dynamic.count.count
           const lines: HealthCardView['lines'] = []
           if (skipped !== null && dynamic !== null) {
             lines.push({ text: t('environment.health.coverage.line1', { skipped: String(skipped), dynamic: String(dynamic) }) })
