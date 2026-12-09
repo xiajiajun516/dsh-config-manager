@@ -7937,6 +7937,42 @@ button.profileRowMain:hover {
   box-shadow: 0 1px 2px color-mix(in srgb, var(--cm-text-1) 8%, transparent);
 }
 
+/* 待办块（todo，2026-12-09 夜间批；值取自稿 `.p-todo` 的 computed，清单见 `night-env-todo.md` §13.6）：
+   attention 态四条待办（事故 / 残留锁 / 安全模式 / 中断复制），数据来自现成 `RecoveryStatus`。
+   结构是**正确的**（稿里真有这块），所以即使像素暂时不降也保留 —— 见 §13.5 裁决。 */
+.envPage .todo {
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--cm-text-1) 12%, transparent);
+  border-radius: var(--cm-r-surface);
+  background: var(--cm-surface-2);
+}
+.envPage .todoRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--cm-text-1) 12%, transparent);
+  font-size: 12.5px;
+  line-height: 18.75px;
+}
+.envPage .todoRow:last-child {
+  border-bottom: 0;
+}
+.envPage .todoName {
+  flex: 1 1 auto;
+}
+.envPage .todoMeta {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--cm-text-2);
+}
+.envPage .todoAction {
+  font-size: 12.5px;
+  line-height: 18.75px;
+  font-weight: 600;
+  color: var(--cm-accent-label);
+}
+
 /* 分段条的下边距（2026-12-09 夜间批，环境夹具实测）：`.segGroup` 与 `.modeTabs` 共用
    `margin: 0 0 10px`，而环境页稿的块间距来自 `.ev-body` 的 `row-gap:12px` ——
    **间距被写了两遍**，整页因此比稿低 10px，350px 高的指标网格也跟着低 10px。
@@ -7983,6 +8019,49 @@ button.profileRowMain:hover {
   line-height: 18.75px;
 }
 .envPage .bandAction {
+  font-size: 12.5px;
+  line-height: 18.75px;
+  font-weight: 600;
+  color: var(--cm-accent-label);
+}
+
+/* 待办块（`.p-todo`，2026-12-09 夜间批；值全部取自稿的 computed，见 `night-env-todo.md` §13.6）：
+   稿是一张**无卡头**的白卡 + 四行 `.p-plan`（名称 / 说明 / 动作），每行 33 高、末行无下边线；
+   卡 14/16 内距、r16、12% 描边。四行只在有事态时出现（HealthCards 的 `todo` 非空）。 */
+.envPage .todo {
+  display: block;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--cm-text-1) 12%, transparent);
+  border-radius: var(--cm-r-surface);
+  background: var(--cm-surface-1);
+}
+.envPage .todoRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--cm-text-1) 12%, transparent);
+  font-size: 12.5px;
+  line-height: 18.75px;
+}
+.envPage .todoRow:last-child {
+  border-bottom: 0;
+}
+.envPage .todoName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.envPage .todoMeta {
+  flex: none;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--cm-text-2);
+}
+.envPage .todoAction {
+  flex: none;
   font-size: 12.5px;
   line-height: 18.75px;
   font-weight: 600;
