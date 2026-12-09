@@ -7,7 +7,7 @@
 
 ---
 
-## 进度总览（六个成员的实际产出）
+## 进度总览（七个成员的实际产出）
 
 | 成员 | 产出文档 | 已落地代码 |
 | --- | --- | --- |
@@ -18,6 +18,7 @@
 | **同步页重构** | `sync-plan.md` 277L | 无（Phase A 只读） |
 | **三页组与面板** | `three-pages-plan.md` 304L | 刚开始（`about/history` 12-09 00:09） |
 | **总队长（我）** | `plan.md`、`tasks.md`、`verify.md`、`audit/baseline.mjs` | `playwright.config.ts`、131 张基准图 |
+| **市场聊天设计**（新，2026-12-09） | `market-chat-screen-list.md` | 无（只出设计台 Mockup，不写 `src/**`） |
 
 ---
 
@@ -115,8 +116,8 @@
 
 - [x] **`market/` 接线审计**：`MarketPanel.tsx` 真调 `api.status():264` / `refresh():310` / `browse():311,327`，四态原语齐，错误走 `toast.error(redact(...))`，**全目录 0 空壳 onClick、0 TODO**。剩下的全是视觉 — **三页组与面板**
 - [x] **`chat/` 硬规则满足**：正文委托 + `{ fallback: ownContent }`，6 条守卫锁死 — **三页组与面板**
-- [ ] `market/**` 视觉（**只有 Stitch 稿** `.stitch-refactor/out/`，设计台无对应屏，视觉依据与其余五空间不同档） — **三页组与面板**
-- [ ] `chat/**` 视觉（`rollback-entry` 形态对齐） — **三页组与面板**
+- [ ] 🆕 **`market/**` 先出 Mockup**（视觉依据只有 Stitch 稿 `.stitch-refactor/out/`，设计台无对应屏）→ **市场聊天设计** 在 `.tmp/design/market-chat/` 排稿，用户逐屏点头后才写实现。**三页组本轮不许动 market 视觉** — **市场聊天设计**
+- [ ] 🆕 **`chat/**` 先出 Mockup**（`rollback-entry` 形态对齐；用户消息是宿主 `renderFactorySlot` 接管位，稿里必须标注「宿主渲染」）→ 同上 — **市场聊天设计**
 - [ ] `recovery/**` 剩余面板（除 `RollbackCard` 已随环境页） — **环境页重构**
 
 ### 数据缺口（已裁定：不做）
@@ -142,6 +143,67 @@ Mockup 的「设置 3/3 · 插件清单 1/1 · 提示词 2/4 · 技能 0/1」= *
 
 ---
 
+## 阶段 5 · 目录结构重组（2026-12-09 立，**等阶段 3/4 收口后才动**）
+
+### 为什么单列一个阶段
+
+顶层 `src/` 分域是清楚的：14 个目录各单一职责，根目录只散 `index.ts` 3795 行 + 两个 index 测试。**塌在第二层** —— 域内部几乎全平铺，命名空间靠文件名前缀。
+
+实测口径：`.ts` / `.tsx` / `.css`，行数 = `split('\n').length`（不是 PowerShell `Measure-Object -Line`，那个数的是非空行，会系统性偏低 40–50%）。
+
+| 目录 | 平铺在该层 | 该层行数 | 占该层 | 子目录 |
+| --- | ---: | ---: | ---: | ---: |
+| `src/core` | **231 文件** | 81 168 | 99% | 1（`host-schedulers`） |
+| `src/foreign` | **122 文件** | 35 792 | 100% | 1（`fixtures`） |
+| `src/ui` | **117 文件** | 29 074 | 95% | 1（`sync-v2`） |
+| `src/utils` | **75 文件** | 24 018 | 100% | **0** |
+| `src/adapters` | **58 文件** | 25 547 | 100% | **0** |
+| `src/client/common` | **57 文件** | 9 442 | 93% | 2（`layout` / `controls`） |
+| `src/client/sync` | **65 文件** | 16 526 | 93% | 1（`v2`） |
+| `src/client`（根） | 20 文件 | 17 516 | 21% | 16（按页） |
+
+前缀其实已经把子系统分好了，只是没落成目录：
+
+| 前缀簇 | 文件 | 行 | 现在的位置 |
+| --- | ---: | ---: | --- |
+| `rollback-*` | 22 | 16 556 | `src/core/` |
+| `read-*` | 32 | 14 175 | `src/foreign/` |
+| `session-*` | 16 | 7 679 | `src/utils/` |
+| `sync-*` | 14 | 3 076 | `src/ui/` |
+
+### 明确**不动**的（防止下一轮有人「顺手收拾」）
+
+- **`src/client/` 根上 5 个单例**：`config-manager.module.css`（9098 行，唯一 CSS 出口）、`run-store.ts`（唯一 store）、`api.ts`（唯一 api）、`ConfigManagerSection.tsx`（唯一壳）、`index.ts`。给单例建文件夹是仪式感；而且 AGENTS.md 的「样式只进一个 `module.css`」是硬规矩 —— 挪进 `styles/` 只会让规矩更难读，还会把 5 个 css 守卫的路径全打掉。
+- **`src/client/<page>/` 特性目录** —— 已经是对的，别动。
+- **全仓 6849 处相对 import、0 处 `src` 内别名**（无 tsconfig paths，是有意的）。重组必须走 codemod，不许手改。
+
+### 前置门（缺一不开工）
+
+1. 阶段 3 全部 Phase B + 阶段 4 收口，`npm test` 只剩 `verify.md` 记的两条已知 flake
+2. 工作树干净（当前 52 处未提交改动属 `dataDirs v3` 线，不是这条线）
+3. 一个域一个提交，用 `git mv`，`git show --stat` 里重命名须识别成 `R`
+4. **同轮改 AGENTS.md** 的「复用优先查库序（`client/common/*` → `ui/*` → `core/*` → `utils/*` → `security/*`）」—— 那份清单写的就是现在这个形状
+5. **同轮改** 5 个 css 守卫 + `arch:check` 里按路径扫的地方
+
+### 顺序（按收益 / 风险）
+
+- [ ] **5.1 `src/client/common/` 剩余 57 个散文件** → `primitives/`（`ui.tsx` / `Icon` / `host-primitives`）、`feedback/`（`toast` / `Banner` / `Empty` / `Spinner`）、`data/`（`ContentPicker` 1068 行 / `RunsCenter` 558 / `plan` 701）。这轮刚建好 `layout/` + `controls/` 的范式，顺着推最省事 — **最小、最安全，先做这个**
+- [ ] **5.2 `src/core/rollback-*` 22 文件 16 556 行** → `src/core/rollback/`
+- [ ] **5.3 `src/foreign/read-*` 32 文件 14 175 行** → 按产品切（`claude-*` 6 / `codex-*` 2 / `cursor-*` 2 / `trae-*` 4 / `hermes-*` 2，前缀已分好）
+- [ ] **5.4 `src/utils/session-*` 16 文件 7 679 行** → `src/utils/session/`
+- [ ] **5.5 `src/ui/` 117 文件按流程切**（`sync` 14 / `import` 12 / `session` 10 / `rollback` 4 / `backup` 4 / `selection` 2 / `coverage` 2 / `i18n` 2）
+- [ ] **5.6 防复发**：新增 `scripts/check-layout.mjs` —— 单目录平铺文件数上限（建议 40）+ 有子目录的必须带 `index.ts`，否则三个月后长回扁平
+
+### 验收（每个域改完都要过）
+
+`typecheck` **0** → `build` **0** → 全量测试 pass 数**不低于**改前 → 5 个 css 守卫 + 棘轮全绿 → `git show --stat` 只含本域文件且重命名识别为 `R`。
+
+### 一句实话
+
+**这块不做，用户可见质量一分不涨。** 它只是让人找得到文件、让 `git status` 别在 231 个文件里翻。所以排最后，且不许插队。
+
+---
+
 ## 依赖顺序（剩下的活按这个排）
 
 ```text
@@ -157,7 +219,11 @@ Mockup 的「设置 3/3 · 插件清单 1/1 · 提示词 2/4 · 技能 0/1」= *
 ④ snap 台账随 Phase B 逐页记（219 条，不是一次性做完）
       ↓
 ⑤ 阶段 4 五面验证 + R1 修复（R1 可随时插入，独立）
+      ↓
+⑥ 阶段 5 目录结构重组（唯一前置 = 树是静的；不许插队到 ③ 之前）
 ```
+
+**market / chat 另开一条**：`市场聊天设计` 在新空间 `.tmp/design/market-chat/` 出稿 → 用户逐屏点头 → 才进 ③ 的实现。**没有点头的实现不算数**。
 
 **并行约束**：`config-manager.module.css` 单写者（设计系统官）。三条线的样式需求都提给他，不自己动 CSS —— 这是 9124 行单文件 + 1199 类的物理约束。
 
