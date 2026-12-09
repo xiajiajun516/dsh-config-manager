@@ -325,3 +325,119 @@ DOM 实测，三个市场屏的稿**都有同一个 `.mc-head`**（562×44、gap
 只做页头会裁 46px；只做 ③ 顶部仍偏 62px。
 
 **风险**：`min-height: 0` 是 flex 压缩的必要条件，漏了就等于没写（卡片仍撑到 574）——这条在实现时要专门验一次「卡高是否真的变成 528」。
+
+---
+
+## 10 实施清单（工兵可一次照抄）
+
+> 先看一条**本次改动方向的既有约定**：`MarketImportReview.tsx:15` 的注释写着
+> 「**由父页给出「标题 + 返回列表」页头**」—— 也就是说复核页本来就设计成「页头在父层」。
+> 所以页头**不要**塞进 `MarketImportReview` 内部，而是由 `MarketPanel` / `MyConfigsView` 给。
+> 这也正好让 detail 与 install 共用同一个页头组件、只换返回链文案。
+
+### 10.1 新组件
+
+**路径**：`src/client/market/MarketPageHead.tsx`（与 `MarketPanel.tsx` 同目录，按仓库流程分目录惯例属 `market` 流程）
+
+```tsx
+export interface MarketPageHeadProps {
+  /** 返回链文案（browse/detail/myconfigs 是「返回产物库」，install 是「返回我的配置」） */
+  backLabel: string
+  onBack: () => void
+  /** 标题，缺省「配置市场」（稿三屏都是这个） */
+  title?: string
+}
+
+export function MarketPageHead({ backLabel, onBack, title }: MarketPageHeadProps) { … }
+```
+
+结构（对应稿 `.mc-head`）：`<div className={css.pageHead}><button className={css.pageHeadBack}>{backLabel}</button><span className={css.pageHeadTitle}>{title ?? …}</span><span className={css.statusSpacer} /></div>`
+
+**文案来源**：三个字符串都必须走字典（i18n 守卫会拦硬编码）。`statusSpacer` 是仓库既有的弹性占位类，直接复用，不要新建。
+
+### 10.2 六屏挂载点（逐屏给锚点）
+
+| # | 屏 | 挂载文件 : 位置 | 传参 |
+| --- | --- | --- | --- |
+| 1 | `market-browse` | `MarketPanel.tsx:430` 那个根 `div` 内、**`<Segmented>`（:435）之前**（第一个孩子） | `backLabel=返回产物库`，`onBack=返回产物库的动作` |
+| 2 | `market-detail` | `MarketPanel.tsx:567` 渲染 `<MarketImportReview>` 的**父层容器内、复核组件之前**（不在复核组件里面） | `backLabel=返回产物库`，`onBack=closeDownload`（已有） |
+| 3 | `market-install` | `MyConfigsView` 里渲染 `MyConfigsInstall` 的父层，同 #2 位置 | **`backLabel=返回我的配置`**（97 宽那条），`onBack=closeInstall` |
+| 4 | `market-myconfigs` | `MyConfigsView.tsx:111` 组件根 `div` 内第一孩子 | `backLabel=返回产物库` |
+| 5 | `market-browse-dark` | **同 #1**（同一组件，暗色只换 token） | 同 #1 |
+| 6 | `market-detail-dark` | **同 #2** | 同 #2 |
+
+⇒ 实际只有 **4 处 JSX 插入**（browse / detail / install / myconfigs），暗色两屏自动跟随。
+
+### 10.3 CSS 全量声明（交工兵写；值全部来自稿实测）
+
+```css
+/* 作用域：market 三种根 */
+.marketView .pageHead,
+.marketReviewPage .pageHead,
+.myconfigsView .pageHead {
+  display: flex; align-items: center;
+  column-gap: 8px; row-gap: 8px;        /* 稿实测 gap 8 */
+  min-height: 44px;                     /* 稿实测 562×44 */
+  padding: 0;
+  /* 底边：亮 rgba(0,0,0,.12) / 暗 rgba(255,255,255,.16) 都等于 --cm-line-1（= --dsw-alias-border-l1）
+     ⇒ 用 token，暗色自动跟随，不要写两个色值。12% 是我按 --cm-line-1 观感对齐的档（推断） */
+  border-bottom: 1px solid color-mix(in srgb, var(--cm-line-1) 100%, transparent);
+}
+
+/* 返回链：稿实测 85×26（install 97）/ 12.5 / 500 / lh 12.5 / padding 0 10 / border 1px */
+.marketView .pageHeadBack,
+.marketReviewPage .pageHeadBack,
+.myconfigsView .pageHeadBack {
+  min-height: 26px; padding: 0 10px;
+  font-size: 12.5px; font-weight: 500; line-height: 12.5px;
+}
+
+/* 标题：稿实测 60×23 / 15 / 600 / lh 22.5；x 相对起点 93 = 85 + 8 gap（由 flex gap 自然得到，不用写） */
+.marketView .pageHeadTitle,
+.marketReviewPage .pageHeadTitle,
+.myconfigsView .pageHeadTitle {
+  font-size: 15px; font-weight: 600; line-height: 22.5px;
+}
+
+/* 页面纵向 gap：稿 .mc-page gap 10；作用域写，不动 viewBody（见 §10.6） */
+.marketView { row-gap: 10px; column-gap: 10px; }
+```
+
+**档位提醒**：`12.5px` 与 `22.5px` 若被 `css-scale-guard` 拦，按**既有档位取最近的合法档**并同步 `DESIGN.md` 记来源，**不要为了过守卫取整回旧档**（工兵有先例）。
+
+### 10.4 flex 滚动四条（「收卡高」的全部）
+
+```css
+.marketView .marketListCard,
+.marketReviewPage .marketListCard {      /* 复核页若有列表卡，同款 */
+  display: flex; flex-direction: column;
+  min-height: 0;                          /* 关键：不加则列表压不住 */
+  padding-bottom: 10px;                   /* 稿实测 */
+}
+.marketView .marketItemList {
+  flex: 1 1 auto;
+  min-height: 0;                          /* 关键：必须写 */
+  overflow-y: auto;                       /* 稿 .mc-items 就是 overflow:auto */
+}
+```
+
+**`min-height: 0` 漏了等于没写**：flex 子项的默认最小尺寸是内容高度，只有显式置 0 才允许被压缩。实装后必须专门验「卡高是否真的变成 528」。
+
+### 10.5 验证步骤（每屏照做）
+
+| # | 验什么 | 期望值 | 判据来源 |
+| --- | --- | --- | --- |
+| 1 | 页头盒 | 562×44，底边 1px | 稿实测 |
+| 2 | 卡顶边 y | **136**（现状 74，+62） | §6.5 |
+| 3 | 卡高 | **528**（现状 574） | §8 |
+| 4 | 卡底边 | **664**（= 槽位高，正好铺满，**不出滚动条**） | §8/§9 |
+| 5 | 列表区 | 出现内部滚动（`scrollHeight > clientHeight`，scrollHeight≈376） | 稿 `.mc-items` 实测 |
+| 6 | 暗色底边 | 与亮色**不同色**（跟随 token），不是硬编码黑 | 稿 `rgba(255,255,255,.16)` |
+| 7 | 返回链宽 | browse/detail/myconfigs **85**，install **97** | 稿实测 |
+| 8 | 像素 | 六屏各自 `compare_design` 前后 | — |
+
+### 10.6 一条硬约束
+
+**`viewBody` 的 `row-gap` 不许动。** 它被全站 19 处共用（含 myconfigs 之外的 library / sync / home 等），
+稿的 gap 10 只在 market 页面上成立 ⇒ 只能写作用域 `.marketView { row-gap: 10px }`。
+`myconfigsView` 的 gap 值本轮**没量**（稿上 myconfigs 的页间距未核），所以 §10.3 里没有给 `.myconfigsView` 的 gap —— 实装 myconfigs 时先量再补，别照抄 10。
