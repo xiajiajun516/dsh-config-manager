@@ -270,3 +270,30 @@ Mockup 的「设置 3/3 · 插件清单 1/1 · 提示词 2/4 · 技能 0/1」= *
 | 守卫是活的，写的人会自己改 | `scale-04/05` 从红到绿，无人指派 |
 | 未跟踪文件由作者自己收口 | `sync-overview.ts` 的 TS6196 半小时内消失 |
 | 棘轮只许降 | 9239 → 9124 → 9115 → 9111 → 9110 |
+
+### 新守卫必踩的坑：`noUncheckedIndexedAccess`（当晚三次，一次收一个）
+
+`matchAll` / `exec` 的捕获组在 `noUncheckedIndexedAccess` 下是 `string | undefined`。
+新守卫的反自检都要取捕获组，所以每次新增守卫都会把全仓 typecheck 弄红。
+
+**当晚记录**：
+
+| 次 | 文件 | 症状 | 谁修 |
+| --- | --- | --- | --- |
+| 1 | `common/controls/controls-guard.test.ts` | `m[1]` 传 `includes(cls)` | 总队长 `ae537471` |
+| 2 | `history-group-head` / `restore-unified-diff` / `timeline-row` 三个新测试 | 隐式 any | `fa71b2c7` |
+| 3 | `css-ref-guard.test.ts` L70/L97、`css-token-guard.test.ts` L243/245/254 | `m[1]` / `hit[0]` | 设计系统官（在途） |
+
+**写新守卫时照这个写，一次过**：
+
+```ts
+// 取捕获组：先过滤再断言
+const names = [...src.matchAll(/\b(?:css|styles)\.([A-Za-z0-9_]+)/g)]
+  .map((m) => m[1])
+  .filter((s): s is string => s !== undefined)
+
+// 或者就地断言
+assert.ok(hit[0] !== undefined, '捕获组为空')
+```
+
+**判据**：`npm run typecheck` 是**全仓**命令。报「我这边 0 错误」之前，确认跑的是它，不是只跑了 `check:css` 或单个测试文件。
