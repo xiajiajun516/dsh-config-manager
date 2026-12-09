@@ -1201,6 +1201,9 @@ body {
    轴点按来源上色，与行首 Chip 同一套来源语义。首末行把竖线内缩到轴点高度。 */
 .artifactRow {
   display: flex;
+  /* 详情区必须换到第二行：它是 flex 单行的第三个子项，不给换行就横向抢宽 ——
+     行头被压到 194px（标题名 0 宽），行内动作与展开键几何重叠，点展开落到「导入」上。 */
+  flex-wrap: wrap;
   gap: var(--cm-sp-3);
 }
 
@@ -1288,6 +1291,8 @@ body {
    **始终挂载**（组件里不再条件渲染）：条件渲染会让收回一侧没有收尾帧，动画播不出来。 */
 .artifactDetailWrap {
   display: grid;
+  /* 占满整行宽度（第二行）：宽度不参与横向压缩，行头才拿得到全部可用宽度 */
+  flex: 1 0 100%;
   grid-template-rows: 0fr;
   transition: grid-template-rows var(--cm-motion-base) var(--cm-motion-ease-out);
 }
