@@ -2406,9 +2406,9 @@
     },
     {
       "id": "sync-alert",
-      "label": "提示条",
-      "design": "[data-slot=\"main\"] .sy-alert",
-      "impl": "[class*=\"banner\"]"
+      "label": "警告提示带",
+      "design": "[data-slot=\"main\"] .sy-alert-warn",
+      "impl": "[class*=\"banner\"][data-kind=\"warn\"]"
     },
     {
       "id": "sync-card",
@@ -2864,16 +2864,6 @@
       "label": "灰色说明",
       "design": "[data-slot=\"main\"] .sy-hint",
       "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
-      "only": [
-        "sync-push-preview"
-      ]
-    },
-    {
-      "id": "pp.alert",
-      "label": "提示带",
-      "design": "[data-slot=\"main\"] .sy-alert",
-      "impl": "[class*=\"banner\"][data-kind=\"warn\"]",
-      "layout": true,
       "only": [
         "sync-push-preview"
       ]
@@ -4462,6 +4452,13 @@
       "only": [
         "chat-rollback-preview"
       ]
+    },
+    {
+      "id": "sync-alert-soft",
+      "label": "非警告提示带",
+      "design": "[data-slot=\"main\"] .sy-alert:not(.sy-alert-warn)",
+      "impl": "[class*=\"banner\"]:not([data-kind=\"warn\"])",
+      "layout": true
     }
   ]
 }
