@@ -141,7 +141,7 @@
 
 ## 六、两条实现缺陷（不是 CSS，别排进施工单）
 
-**6-A｜健康段「覆盖面体检」卡永远不渲染（代码缺陷）**
+**6-A｜健康段「覆盖面体检」卡永远不渲染（代码缺陷）——已修，见 §十 / `af3965fb`**
 `HealthCards.tsx:89` 把 `api.runCoverageAudit()` 的返回值 `{ ok, report }` 整个传给 `buildCoverageSummary()`，
 而该函数读的是 `report.buckets`（`src/ui/coverage/coverage-audit-view.ts`）。于是四个桶全 `unknown`，
 `known.length === 0` → 整卡不建。实测：稿 4 张卡 / 实现 3 张；`.p-metric-card` 4 vs 3。
@@ -189,8 +189,53 @@
 
 **PASS**（夹具与测量全部通过；两处 NOT VERIFIED 是范围外或需别的成员动 `src/**`）。
 
-## 十、需要 Chief 转达的三件事
+## 十、第二轮（2026-12-09 22:2x）：修覆盖面卡 + 8 屏映射复测
 
-1. **§6-A 一行代码缺陷**（覆盖面卡）—— 谁改 `src/**` 谁改；改完我重跑 12 屏，§2/§3 的数字会变（尤其 health 两屏的 125/164）。
-2. **§6-B 口径**：「待归位」按稿算 2 还是按实现算 1，要产品口径。
-3. **批 C（分段导航 30 条）** 继续挂在 `pending`，等 seg 定稿；现在改是白改。
+**改动**（`af3965fb`，1 个 tsx，11+/4−）：`src/client/environment/maintenance/HealthCards.tsx`
+
+| 位置 | 原来 | 现在 |
+| --- | --- | --- |
+| ② 覆盖面卡 | `buildCoverageSummary(coverageRes.value)` | 先判 `ok === true`，再传 `response.report`（`AuditReportInput`） |
+| ② 运行时归属 | `summary.buckets.find(b => b.bucket === 'dynamic')` | `summary.dynamic.count.count`（`dynamic` 是 `buildCoverageSummary` 的**独立字段**，不在 `buckets` 里 → 原来恒 `undefined`，说明行永远少一句） |
+
+**验证：4 张卡都出来了**（`env-probe` 实渲染文本）：
+`布局归位 待归位 1 条 / 覆盖面体检 1,380 · 已跳过 96 · 运行时归属 42 · 部分覆盖 · 受扫描预算限制… / 会话体检 128 条 需处理 0 条 / 工作区 + 会话回滚 24 个点`，`rendered=true`、`errors=0`。
+
+**style-diff 前后（`--settle 800`，退出码 0）**：
+
+| 屏 | 「改」前 → 后 | 缺 | 多 | 文案 |
+| --- | --- | --- | --- | --- |
+| `env-health` | 125 → **159** | 7 → **1** | 0 → 0 | 8 → **5** |
+| `env-health-attention` | 164 → **204** | 7 → **3** | 1 → 1 | 8 → **5** |
+
+> **「改」上升是正确结果，不是回归**：第 4 张卡从「缺」变成「可测」，它自带 64+18+16+4+2 条声明；同时 nth 错位消失，假文案差被清掉 3 组/屏。
+> **同时更正 §3 那句「约一半是假差」**：实测每屏只有 3 组是错位（8→5），剩下 5 组全是真差（见下）。我当时按比例估的，估高了。
+
+**剩下 5 组文案差全是真数据/口径，不是文案 bug**：
+`待归位 2 条 vs 1 条`（§6-B 口径）、`1,284 vs 1,380`（口径：稿的合计 = covered，实现 = covered+skipped+unknown 求和）、`需隔离 1 vs 2`（同一处隔离计数）、`6 个会话 vs 4 个`（稿页头说 6、台账只有 4 行，稿自身矛盾，夹具照 4 行）、`留点开关 关 vs 开`（稿画「磁盘已开启、本进程未生效」，实现 `rollbackEnabled:true` 但 `rollbackActive:false` → 文案口径要统一）。
+
+**8 屏映射复测**（映射早在 `8db1d650` 就提交了，本轮只复测）：
+
+| 屏 | 改 | 折叠 | 缺 | 多 |
+| --- | --- | --- | --- | --- |
+| env-health-attention | 204 | 73 | 3 | 1 |
+| env-incident-drawer | 185 | 115 | 2 | 10 |
+| env-profile-drawer | 178 | 116 | 4 | 4 |
+| env-repair | 46 | 38 | 5 | 3 |
+| env-repair-layout | 83 | 60 | 8 | 4 |
+| env-repair-sessions | 108 | 83 | 7 | 4 |
+| env-rollback | 302 | 148 | 2 | 10 |
+| env-rollback-preview | 65 | 49 | 3 | 4 |
+
+8 屏 `rendered=true`、`改` 全部 > 0、退出码 0。**12 屏合计从 1933 变为 2007**（多出来的 74 行全是新出现的覆盖面卡）。
+
+**映射清理**：`metric.*` 的 5 个 label 之前带「（实现缺）」后缀（卡没落地时代的标注），现已改成 `指标卡` / `指标卡·说明行` / `指标卡·进入` / `指标卡·主数字` / `指标卡网格` —— 否则逐屏报告里 64 条「指标卡（实现缺）」会误导施工的人。
+
+**新增待裁（第 3 条）**：覆盖面卡的**主数字口径** —— 稿 1,284（只数 covered），实现 1,380（covered+skipped 求和）。这是产品口径，不是样式。
+
+## 十一、需要 Chief 转达的三件事
+
+1. ~~§6-A 一行代码缺陷（覆盖面卡）~~ → **已修**（`af3965fb`，另带同卡第二处 bug）。修完 `env-health` 125→159、`env-health-attention` 164→204，缺 7→1 / 7→3；「改」上升是因为第 4 张卡从「缺」变成「可测」，不是回归。
+2. **§6-B 口径**：「待归位」按稿算 2（隔离 1 + 待选定 1）还是按实现算 1（只数 `applies`），要产品口径。
+3. **覆盖面卡主数字口径**（第二轮新发现）：稿 1,284（只数 covered）vs 实现 1,380（covered+skipped+unknown 求和）。
+4. **批 C（分段导航 30 条）** 继续挂在 `pending`，等 seg 定稿；现在改是白改。

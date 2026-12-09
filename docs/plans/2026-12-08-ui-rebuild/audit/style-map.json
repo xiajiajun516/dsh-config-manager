@@ -1265,7 +1265,7 @@
     },
     {
       "id": "metric.grid",
-      "label": "指标卡网格（实现缺）",
+      "label": "指标卡网格",
       "design": ".p-metrics",
       "impl": "[class*=\"metricGrid\"]",
       "layout": true,
@@ -1277,7 +1277,7 @@
     },
     {
       "id": "metric.card",
-      "label": "指标卡（实现缺）",
+      "label": "指标卡",
       "design": ".p-metric-card",
       "impl": "[class*=\"metricCard\"]",
       "geometry": true,
@@ -1289,7 +1289,7 @@
     },
     {
       "id": "metric.value",
-      "label": "指标卡·主数字（实现缺）",
+      "label": "指标卡·主数字",
       "design": ".p-metric-v",
       "impl": "[class*=\"metricCard\"] [class*=\"metricValue\"]",
       "only": [
@@ -1299,7 +1299,7 @@
     },
     {
       "id": "metric.line",
-      "label": "指标卡·说明行（实现缺）",
+      "label": "指标卡·说明行",
       "design": ".p-metric-line",
       "impl": "[class*=\"metricCard\"] [class*=\"metricLine\"]",
       "only": [
@@ -1309,7 +1309,7 @@
     },
     {
       "id": "metric.enter",
-      "label": "指标卡·进入（实现缺）",
+      "label": "指标卡·进入",
       "design": ".p-enter",
       "impl": "[class*=\"metricCard\"] [class*=\"metricEnter\"]",
       "only": [
