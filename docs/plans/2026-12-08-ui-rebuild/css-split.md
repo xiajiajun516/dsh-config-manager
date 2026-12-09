@@ -359,4 +359,58 @@ base 搬库后再做「整块减去搬走区间」的**行级多重集比对**�
 任何一次 `w159-split.mjs --apply` 都会覆盖手工编辑过的分片（§6 的警告就是这么来的）。
 测量一律先拍 sha、连测两次确认盘面稳定，再取数。
 
+## 10. 夜间裁决记录（2026-12-09 · W175）
+
+### 10.1 裁决：Step B 推迟，样式回到单一路径
+
+两条路径并存（99+ 个 tsx 读主文件、6 个 library 文件读分片）时，任何一次改类都要双写，夜间必分叉。
+**裁决 = 回退 library 的 import，Step B 放到 57 屏改完之后一次性做。**
+
+回退明细（提交 `4bd5a10f`，6 个文件 / 11 条 import，全部改回 `../config-manager.module.css`）：
+
+| 文件 | 回退到 |
+| --- | --- |
+| `library/ArtifactRow.tsx` | `bdacfe62~1` |
+| `library/ArtifactDetail.tsx` | `bdacfe62~1` |
+| `library/LibraryPanel.tsx` | `bdacfe62~1` |
+| `library/BackupInspectView.tsx` | `7fec0539~1` |
+| `library/LibraryActions.tsx` | `7fec0539~1` |
+| `library/RestorePlanView.tsx` | `7fec0539~1` |
+
+回退后复测：`node .tmp/w173-imports.mjs` → 读主文件 **106 个文件 / 106 条**，读分片 **0 条**。
+`typecheck` 0 / `build` 0 / `check:css` 0，`compare_design(library, 1280x800)` **0.7%**（与回退前同值 ⇒ 回退没改渲染）。
+
+**分片文件一个都没删**（13 个 module.css 全在），它们是对账依据与 Step B 的成品。
+⚠ 回退用的 ref 必须写 `~1`：cmd.exe 会把 `^` 当转义吃掉，
+`git show bdacfe62^:file` 实际读到的是切换**之后**的版本（本轮踩过，第二次才纠正）。
+
+### 10.2 裁决：library 的 3 个跨空间文件在 Step B 时「多 import」，不并进 base
+
+`BackupInspectView` / `LibraryActions` / `RestorePlanView` 引用的
+`restorePlan*` / `inspect*` / `pull*` / `report*` / `confirmNote*` 定义在
+`page-export-import` / `widget-merge-market` 里，不是产物库专属类。
+
+**裁决 = Step B 时让这 3 个文件同时 import 那两个空间层的 `*.module.css`，引用写各自的命名空间
+（`xp.restorePlanRow` / `mk.pullBar`）。不把这些类搬进 base。**
+
+理由（写成判据，后续照办）：
+
+1. **base 不是杂物间。** 它只放「105 个文件都用的原语/壳/表面/浮层」；把导出空间与市场空间的规则塞进去，
+   等于让所有空间为两个空间的样式付改动成本，§2 划边界的工作就白做了。
+2. **多 import 的代价是显式的。** 一个文件 import 3 个 module.css 时，跨空间依赖在 import 行上看得见，
+   code review 一眼能抓到；搬进 base 之后依赖消失，谁也说不清某条规则为什么在这里。
+3. **前缀冲突可避免。** 各空间层用不同局部名（`css` / `page` / `xp` / `mk`），不会互相覆盖。
+
+### 10.3 孤儿归因（Step C 结果）
+
+`check:css` 的孤儿检测改扫全部 `*.module.css`、引用面按「局部标识符 → 所属 module」解析之后：
+
+`[css-orphans] 扫描 13 个 module.css / 定义 787 类 / 代码引用 792 / 闭包后可达 798 / 孤儿 0 类`。
+
+§9.4 里那 7 个「假孤儿」的成因确认：`.artifactDetail` / `.artifactDot`（文档在描述）+
+`.artifactBadges` / `.artifactMain` / `.artifactMeta` / `.artifactName` / `.artifactNameMono`（可随时删）
+—— 它们**只**出现在 `config-manager.module.css` 里，而 3 个 library tsx 当时已切到 `page-library`，
+于是主文件那一份失去引用。定义面扩到 13 个文件后，`page-library` 那份被算作有引用，孤儿归零。
+⇒ **没有真孤儿，也没有实现里未引用的类。**
+
 
