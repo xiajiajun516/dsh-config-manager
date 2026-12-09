@@ -94,6 +94,7 @@ export function SyncPageTop({
     <>
       <PageHeader
         title={t('section.label')}
+        dot={configured ? 'ok' : 'info'}
         {...(headlineText(headline, t) === undefined ? {} : { description: headlineText(headline, t) })}
         tooltip={t('section.description')}
         actions={(

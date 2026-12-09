@@ -123,7 +123,7 @@ body {
   --cm-fs-meta: var(--dsw-font-xxxs-11-font-size, 11px);
   --cm-fs-table: var(--dsw-font-xxs-12-font-size, 12px);
   --cm-fs-base: 12.5px;
-  /* 稿 --ev-fs-metric：健康段指标卡主数值（宿主字体 scale 无 18px 档，见 css-scale-guard 例外表） */
+  /* 稿 18px 档（--ev-fs-metric 与 .sy-title 同值）：指标卡主数值 + 页面级标题（宿主字体 scale 无 18px，见 css-scale-guard 例外表） */
   --cm-fs-metric: 18px;
   --cm-fs-title: var(--dsw-font-xs-13-font-size, 13px);
   /* 间距 scale（9 档） */
@@ -2107,9 +2107,15 @@ body {
 
 .sectionSubtitle {
   margin: 1px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--cm-fs-meta);
   color: var(--cm-text-3);
 }
+
+/* 页面级标题档（稿 .sy-title 18px/600/27px）：只在 PageHeader 用，不改区块标题 13px */
+.sectionTitle[data-size='page'] { font-size: var(--cm-fs-metric); font-weight: 600; line-height: 1.5; letter-spacing: -0.01em; }
 
 /* 空态 */
 /* —— 一行式状态行（2026-11-04）——

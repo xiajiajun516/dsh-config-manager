@@ -377,6 +377,16 @@ export interface SectionTitleProps {
    */
   subtitle?: string
   /**
+   * 副标题前的状态圆点（稿 `.sy-meta` = 圆点 + 文字，跨 10 屏）。
+   * 纯装饰：信息已由文案表达，组件内 `aria-hidden`，读屏不念第二遍。
+   */
+  dot?: 'ok' | 'info' | 'warn' | 'error'
+  /**
+   * 标题字号档：缺省 13px（区块标题）；`page` = 18px/600（稿 `.sy-title`，页面级标题）。
+   * 页面级标题只在 `PageHeader` 里出现，靠这一档隔离，不改全站 `.sectionTitle`。
+   */
+  size?: 'page'
+  /**
    * 说明性文案的**悬停承载**（2026-11-14 用户要求「把所有页面的 ⓘ 都换成悬停能读到的 title」）：
    * 挂成标题的 `title` —— 鼠标停在这行标题上就能读到机制/边界/背景那几句话，界面不再有图标。
    */
@@ -391,11 +401,11 @@ export interface SectionTitleProps {
 }
 
 /** 区块标题（页面内二级标题 + 可选副标题 / 悬停说明 / 右侧动作） */
-export function SectionTitle({ title, subtitle, tooltip, action }: SectionTitleProps) {
+export function SectionTitle({ title, subtitle, tooltip, action, dot, size }: SectionTitleProps) {
   return (
     <div className={css.sectionTitleBlock}>
       <div className={css.sectionTitleRow}>
-        <h3 className={css.sectionTitle} title={tooltip}>{title}</h3>
+        <h3 className={css.sectionTitle} data-size={size} title={tooltip}>{title}</h3>
         {action !== undefined && (
           <>
             <span className={css.statusSpacer} />
@@ -403,7 +413,13 @@ export function SectionTitle({ title, subtitle, tooltip, action }: SectionTitleP
           </>
         )}
       </div>
-      {subtitle !== undefined && <p className={css.sectionSubtitle}>{subtitle}</p>}
+      {subtitle !== undefined && (
+        <p className={css.sectionSubtitle}>
+          {/* 稿的副标题是「状态圆点 + 文字」（.sy-meta）：纯装饰，信息由文案表达，故 aria-hidden */}
+          {dot !== undefined && <StatusDot kind={dot} />}
+          {subtitle}
+        </p>
+      )}
     </div>
   )
 }

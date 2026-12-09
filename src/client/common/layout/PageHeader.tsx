@@ -22,18 +22,20 @@ export interface PageHeaderProps {
   title: string
   /** 常驻副标题：动态/元数据文案（当前项、计数、下一步指引） */
   description?: string
+  /** 副标题前的状态圆点（稿 .sy-meta，跨 10 屏）；纯装饰，读屏不念 */
+  dot?: 'ok' | 'info' | 'warn' | 'error'
   /** 说明性文案的悬停承载（挂标题的 title，界面零图标 —— §7） */
   tooltip?: string
   /** 右侧动作（按钮组 / 图标按钮）；多处时调用方自己包一层 flex */
   actions?: ReactNode
 }
 
-/** 页面标题区（标题 + 可选副标题 + 右侧动作）。 */
-export function PageHeader({ title, description, tooltip, actions }: PageHeaderProps) {
+/** 页面标题区（标题 + 可选副标题 + 右侧动作）。标题按稿走 18px 档（`.sy-title`）。 */
+export function PageHeader({ title, description, dot, tooltip, actions }: PageHeaderProps) {
   const hasActions = actions !== undefined
   return (
     <div className={css.headRow}>
-      <SectionTitle title={title} subtitle={description} tooltip={tooltip} />
+      <SectionTitle title={title} subtitle={description} dot={dot} tooltip={tooltip} size="page" />
       {hasActions && <span className={css.statusSpacer} />}
       {actions}
     </div>
