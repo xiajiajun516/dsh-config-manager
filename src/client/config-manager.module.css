@@ -7909,6 +7909,20 @@ button.profileRowMain:hover {
   line-height: 1.5;
   white-space: normal;
 }
+/* 等宽路径：稿 `.sy-file` 是一条**自足**的文字样式（`400 12.5px/1.5` + 代码栈 + 单行省略），
+   而实现 `.mono` 只给 font-family —— 字号/字重/行高/溢出都是从父容器继承来的，
+   于是同一段路径在同步页里是 12px/600/21px 且不省略。在空间根下补成稿的形态。
+   日志时间列 `.syncLogTime` 有自己的 11px 档（且已 nowrap），排除掉。 */
+.syncPage .mono:not(.syncLogTime) {
+  font-family: 'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, Menlo, monospace;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* 通道卡头的状态文字（稿 `.sy-ch-badge`）：纯文字、无底无框无圆角。
    **不要换成 Badge** —— 稿在这里是普通元信息，给药丸会把它读成状态标记，warn 色更会读成警告。 */
 .syncCardStatus {
