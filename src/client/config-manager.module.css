@@ -7863,6 +7863,21 @@ button.profileRowMain:hover {
    间距只取 11 个允许值（9 档 + 0 + 1px 发丝线）；圆角走 --cm-r-*。
    ========================================================================== */
 
+/* 推送预览卡的明细行（2026-12-09 夜间批，规格由同步页重构给）：
+   稿那 3 行是**圆角行卡**（实测 padding 7/12、gap 10、flex、center、border-top 1px、四角 16），
+   实现是 `display:list-item` 的裸 li —— 肉眼可见的真差。
+   `.reportList` 有 12+ 处调用 / 8 个模块、`.planScroll` 也共享，所以基类不动，
+   靠 PushPreviewCard 根上新加的 `.pushPreviewCard` 做作用域。 */
+.pushPreviewCard .reportList > li {
+  display: flex;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 10px;
+  padding: 7px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--cm-line-1) 12%, transparent);
+  border-radius: var(--cm-r-surface);
+}
+
 /* —— 环境页空间作用域（2026-12-09 夜间批，`.envPage` 挂点由环境夹具 `caf33aa9` 加在根上）——
    稿 `.ev-shell` 与 `.viewBody` 的基线不同（13px/19.5 行高/左右 10 内距/gap 12/自滚），
    但 `.viewBody` 被 19 个 tsx 共用，所以只在环境页根下覆盖。

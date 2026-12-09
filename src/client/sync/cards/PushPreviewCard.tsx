@@ -69,7 +69,7 @@ export function PushPreviewCard({ preview, t, uiT, sectionName, latestSnapshot }
       {/* 体积超阈值（单分区 > 100 MiB / 合计 > 500 MiB）只告警不阻断：大附件照推，用户自己决定要不要先清理。
           文案由 sync-view.ts 的 pushSizeWarnings 出，渲染处不写分档 if */}
       {view.sizeWarn.map((warn) => <Banner key={warn} kind="warn">{warn}</Banner>)}
-      <Card className={css.card}>
+      <Card className={`${css.card} ${css.pushPreviewCard}`}>
         <div className={css.groupLabel}>{t('syncflow.pushPreviewSections')}</div>
         <div className={css.planScroll}>
           <ul className={css.reportList}>
