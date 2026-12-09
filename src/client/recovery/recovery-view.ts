@@ -431,3 +431,29 @@ export function healthBandView(status: RecoveryStatus | null | undefined): Healt
     + (issues.incompleteCopies > 0 || issues.incompleteCopiesUnreadable ? 1 : 0)
   return { tone: categories > 0 ? 'alert' : 'ok', categories, issues, actionable: categories > 0 }
 }
+
+/**
+ * 状态带明细的**零件**（键 + 参数，不含句子）——顺序固定按稿：
+ * 事故 → 残留锁 → 安全模式 → 中断复制残留。
+ *
+ * 为什么不让本函数直接拼句子：i18n 硬编码守卫会拦中文拼接，且分隔符（稿用「：」和「 · 」）
+ * 属文案，必须走字典键。渲染层只做 `map(t).join(t(sep))`。
+ */
+/** 明细零件的键（字面量联合：渲染层的 `t()` 要求精确键，`string` 通不过类型检查） */
+export type HealthBandDetailKey =
+  | 'environment.health.band.incidents'
+  | 'environment.health.band.lock'
+  | 'environment.health.band.safeMode'
+  | 'environment.health.band.incomplete'
+  | 'environment.health.band.incompleteUnreadable'
+
+export function bandDetailParts(v: HealthBandView): { key: HealthBandDetailKey; params?: Record<string, string> }[] {
+  const parts: { key: HealthBandDetailKey; params?: Record<string, string> }[] = []
+  if (v.issues.incidents > 0) parts.push({ key: 'environment.health.band.incidents', params: { count: String(v.issues.incidents) } })
+  // 残留锁 / 安全模式是**类别**（每类恒 1 件），按稿原句不显示数字
+  if (v.issues.lock) parts.push({ key: 'environment.health.band.lock' })
+  if (v.issues.safeMode) parts.push({ key: 'environment.health.band.safeMode' })
+  if (v.issues.incompleteCopiesUnreadable) parts.push({ key: 'environment.health.band.incompleteUnreadable' })
+  else if (v.issues.incompleteCopies > 0) parts.push({ key: 'environment.health.band.incomplete', params: { count: String(v.issues.incompleteCopies) } })
+  return parts
+}

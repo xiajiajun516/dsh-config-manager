@@ -9,6 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  bandDetailParts,
   healthBandView,
   isSnapshotTrusted, isVerdictAttention, isVerdictSuccess, recoveryBannerSpec, recoveryBlockReason,
   sortIncidentsByNewest, toRecoveryPreviewView, toRecoveryView, verdictToUiState,
@@ -335,4 +336,38 @@ test('状态带：旧宿主缺 lock / safeMode 字段 → 不误报，按无事�
   assert.equal(v.tone, 'ok');
   assert.equal(healthBandView(null).categories, 0);
   assert.equal(healthBandView(undefined).tone, 'ok');
+});
+
+test('状态带明细零件：顺序按稿（事故 → 残留锁 → 安全模式 → 中断复制），锁与安全模式不带数字', () => {
+  const view = healthBandView({
+    incidents: [{ operationId: 'a', operationType: 'r', state: 'NEEDS_ATTENTION', decision: 'needs-attention', snapshotId: null, reason: 'x', createdAt: '2026-12-08T09:02:00' },
+      { operationId: 'b', operationType: 'r', state: 'NEEDS_ATTENTION', decision: 'needs-attention', snapshotId: null, reason: 'x', createdAt: '2026-12-08T09:02:00' },
+      { operationId: 'c', operationType: 'r', state: 'NEEDS_ATTENTION', decision: 'needs-attention', snapshotId: null, reason: 'x', createdAt: '2026-12-08T09:02:00' }],
+    running: [],
+    lock: { state: 'STALE_LOCK_DETECTED', attention: true },
+    safeMode: { blocked: true, clearable: false },
+    incompleteCopies: [{ name: 'c1', dir: '/p/c1', sourceName: null, startedAt: null }],
+  });
+  const parts = bandDetailParts(view);
+  assert.deepEqual(parts.map((p) => p.key), [
+    'environment.health.band.incidents',
+    'environment.health.band.lock',
+    'environment.health.band.safeMode',
+    'environment.health.band.incomplete',
+  ]);
+  assert.deepEqual(parts[0]?.params, { count: '3' });
+  assert.equal(parts[1]?.params, undefined, '残留锁是类别，不带数字');
+  assert.deepEqual(parts[3]?.params, { count: '1' });
+});
+
+test('状态带明细零件：残留读不到时走 unreadable 文案，不写条数', () => {
+  const view = healthBandView({ incidents: [], running: [], lock: { state: 'FREE', attention: false }, safeMode: { blocked: false, clearable: false }, incompleteCopies: [], incompleteCopiesUnreadable: true });
+  const parts = bandDetailParts(view);
+  assert.deepEqual(parts.map((p) => p.key), ['environment.health.band.incompleteUnreadable']);
+  assert.equal(parts[0]?.params, undefined);
+});
+
+test('状态带明细零件：全绿时为空数组（渲染层据此不拼分隔符）', () => {
+  const view = healthBandView({ incidents: [], running: [], lock: { state: 'FREE', attention: false }, safeMode: { blocked: false, clearable: false }, incompleteCopies: [] });
+  assert.deepEqual(bandDetailParts(view), []);
 });

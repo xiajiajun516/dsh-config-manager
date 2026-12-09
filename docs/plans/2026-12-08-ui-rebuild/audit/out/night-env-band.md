@@ -236,3 +236,67 @@ export function bandDetailParts(v: HealthBandView): { key: string; params?: Reco
 
 **结论**：三处**不会同屏重复**（health 段与维护页是两个 subView），技术上不冲突；需要产品点头的只是**表达一致性**——健康段用「带色条 + 圆点 + 行动链接」，维护页用「副标题 + 一行状态行」。
 **若将来把 band 复用到维护页**，必须**同时删掉 612-614 那行**，否则同屏两处说同一句话。
+
+## 10. band 已接入渲染（本轮实测，含对 §8 推算的更正）
+
+### 10.1 改了什么（一处提交）
+
+| 文件 | 改动 |
+| --- | --- |
+| `src/client/recovery/recovery-view.ts` | 新增 `bandDetailParts(v)` + `HealthBandDetailKey`（**返回键与参数，不拼句子**；顺序按稿：事故 → 残留锁 → 安全模式 → 中断复制；锁与安全模式是**类别**，不带数字；读不到走 `incompleteUnreadable`） |
+| `src/client/environment/maintenance/HealthCards.tsx` | ① `const [band, setBand] = useState<HealthBandView \| null>(null)`；② `Promise.allSettled` 加**第 5 路** `recoveryApi.status()`（同一批，不增轮次）；③ `.then` 末尾 `setBand(statusRes fulfilled ? healthBandView(…) : null)`；④ 守卫改 `cards.length === 0 && band === null`；⑤ 网格**之前**渲染 band（圆点 + 主句 + spacer + alert 时「去处理」） |
+| `src/client/locales/sessions.ts` | `environment.health.band.*` **10 个键**，zh/en 成对（`ok` / `alert{count}` / `headSep` / `sep` / `incidents{count}` / `lock` / `safeMode` / `incomplete{count}` / `incompleteUnreadable` / `action`） |
+| `src/client/recovery/recovery-view.test.ts` | +3 例（顺序与参数 / 读不到 / 全绿空数组），合计 **29 pass / 0 fail** |
+
+**没动**：`*.module.css`（四条 CSS 留给工兵）、`.tmp/design/**`、`HealthCards` 之外任何渲染。
+
+### 10.2 渲染结果与稿逐字对比（probe 实跑）
+
+| 屏 | 实现 | 稿 | 一致 |
+| --- | --- | --- | --- |
+| `env-health` | 「本机状态正常：没有待处理的恢复事项」 | 同 | ✅ 逐字 |
+| `env-health-attention` | 「有 4 件事需要处理：3 条事故 · 1 个残留锁 · 安全模式 · 1 个中断复制残留」+「去处理」 | 同 | ✅ 逐字 |
+| DOM 结构 | 4 张卡 + band，band **紧贴网格之前**，`data-tone` = `ok` / `alert` | 稿 band 在分段条与网格之间 | ✅ |
+
+> 澄清一处用词：卡片数**不是 3 → 4**（覆盖面卡在 `af3965fb` 就修好了，一直是 4 张）。band 是**网格上方新增的一行**，不是第五张卡；放进 `cards` 会被两列栅格排掉。
+
+### 10.3 实测（`.ev-body` 口径，入仓脚本）
+
+| 屏 | 接入前 | **接入后（无 band CSS）** | 注入 §9.4 四条 CSS 后 |
+| --- | ---: | ---: | ---: |
+| `env-health` | 14.96 % | **13.28 %**（−1.68） | 13.65 % |
+| `env-health-attention` | 17.04 % | **17.21 %**（+0.17） | 16.35 % |
+
+### 10.4 与 §8 推算的差，逐项拆（不迁就数字）
+
+§8 推算「省略右侧 ⇒ 10.71 %」，实测 **13.28 %**，**差 2.6 pp**。拆账：
+
+| 项 | 面积 | 说明 |
+| --- | ---: | --- |
+| band 无样式（本轮状态） | 5.67 pp | 容器没有 `css.band` 类（CSS 里还没这个类）⇒ 只有裸文本、**没有底色/圆角/内距**，band 区匹配率只有约 **0.30**（收回 1.68 / 5.67） |
+| 网格对齐 | — | **已对齐**：impl 网格顶 82 vs 稿 85，仅差 3 px（band 自身占 ~32 px，高度接近稿的 33） |
+| 卡栅格残差 | ~8 pp | 与 §二十一致（内容 + 字体度量），band 不影响它 |
+
+**结论：推算的 10.71 % 只有在 band 的 CSS 与稿一致时才可能达到；本轮只做完「数据 + 结构」，像素只能先收 1.68 pp。**
+
+**attention 反而 +0.17**：它缺待办块（`.p-todo` 161 px），band 插进来把网格又往下推了 3 px，位移补偿抵消了 band 自身的收益。**attention 的降法不变：补待办块**（§6）。
+
+### 10.5 交给工兵的四条 CSS（本轮不写，值已实测）
+
+| 选择器 | 声明（稿的 computed） |
+| --- | --- |
+| `.envPage .band` | `display:flex; align-items:center; column-gap:8px; padding:6px 12px; border-radius:8px; font-size:12.5px; line-height:18.75px; border:1px solid`（颜色 = tone 色 35%） |
+| `.envPage .band[data-tone="ok"]` | 底 `rgba(21,122,70,.1)`、字 `rgb(21,122,70)` |
+| `.envPage .band[data-tone="alert"]` | 底 `rgba(173,33,25,.08)`、字 `rgb(173,33,25)` |
+| `.envPage .bandDot` | `6×6; border-radius:50%; background:currentColor` |
+| `.envPage .bandText` | `font-size:12.5px; line-height:18.75px; font-weight:400`（颜色继承） |
+| `.envPage .bandAction` | `font-size:12.5px; line-height:18.75px; font-weight:600; color: <强调色>` |
+
+**高度不要写死**：ok 自然 33、alert 自然 38（内容 18.75/24 + padding 12 + 边框 2）。
+**写完后我复跑一次 10.3 那张表**——那时的数才是 §8 推算的检验值。
+
+### 10.6 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：数据层（`healthBandView` + `bandDetailParts`）与渲染接上 · 两屏 band 文案与稿**逐字一致** · `data-tone` 正确 · band 位置紧贴网格之前 · 网格对齐差仅 3 px · `typecheck` 0 · `build` 0（2.6 s）· `recovery-view.test.ts` **29 pass / 0 fail** · 未写任何 `*.module.css`
+- **FAIL**：像素只收 1.68 pp（推算 4.25），`env-health` 仍 **13.28 %**；`env-health-attention` **+0.17 pp**（band 插入把缺待办块的位移放大了一点）
+- **NOT VERIFIED**：① 工兵写完四条 CSS 后的真实落点（我这轮注入的近似 CSS 反而让 health 到 13.65，说明**注入不等于真写**，必须等他落地后复跑）· ② 「右侧时刻」省略造成的对齐损失（0.84 pp 面积）未单独实测

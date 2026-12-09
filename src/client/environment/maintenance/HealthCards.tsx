@@ -16,6 +16,7 @@ import type { SessionLayoutResponse } from '../../../ui/session/session-layout-v
 import { rollbackSwitchInEffect } from '../../../ui/rollback/rollback-view.ts'
 import type { RollbackListResult } from '../../../ui/rollback/rollback-view.ts'
 import { Badge } from '../../common/primitives/ui.tsx'
+import { bandDetailParts, healthBandView, type HealthBandView } from '../../recovery/recovery-view.ts'
 import type { ConfigManagerApi } from '../../api.ts'
 import type { LayoutRecoveryApi } from '../../recovery/recovery-api.ts'
 import type { TranslateNS } from '../../client-types.ts'
@@ -43,6 +44,8 @@ interface HealthCardView {
 export function HealthCards({ api, recoveryApi, t, onOpen }: HealthCardsProps) {
   const mounted = useRef(true)
   const [cards, setCards] = useState<HealthCardView[]>([])
+  /* 状态带（稿 `.p-band`）不是第五张卡：它在网格**上方**独占一行，混进 cards 会被两列栅格排掉 */
+  const [band, setBand] = useState<HealthBandView | null>(null)
   useEffect(() => () => { mounted.current = false }, [])
 
   useEffect(() => {
@@ -54,12 +57,15 @@ export function HealthCards({ api, recoveryApi, t, onOpen }: HealthCardsProps) {
     const coverageFn = api.runCoverageAudit
     const sessionsFn = recoveryApi.sessions
     const rollbackFn = recoveryApi.rollbackPoints
+    /* 第 5 路：恢复状态（状态带的数据源）。与上面四路**同一批**，不新增请求轮次。 */
+    const statusFn = recoveryApi.status
     void Promise.allSettled([
       call<SessionLayoutResponse>(layoutFn === undefined ? undefined : () => layoutFn.call(recoveryApi, false)),
       call(coverageFn === undefined ? undefined : () => coverageFn.call(api, {})),
       call(sessionsFn === undefined ? undefined : () => sessionsFn.call(recoveryApi)),
       call<RollbackListResult>(rollbackFn === undefined ? undefined : () => rollbackFn.call(recoveryApi)),
-    ]).then(([layoutRes, coverageRes, sessionRes, rollbackRes]) => {
+      call(statusFn === undefined ? undefined : () => statusFn.call(recoveryApi)),
+    ]).then(([layoutRes, coverageRes, sessionRes, rollbackRes, statusRes]) => {
       if (!mounted.current) return
       const next: HealthCardView[] = []
 
@@ -174,13 +180,36 @@ export function HealthCards({ api, recoveryApi, t, onOpen }: HealthCardsProps) {
       }
 
       setCards(next)
+      /* 状态带：拿不到状态就**不画** —— 绝不把「读不到」写成「本机状态正常」（与 t89 同口径） */
+      setBand(statusRes.status === 'fulfilled' ? healthBandView(statusRes.value) : null)
     })
   }, [api, recoveryApi, t])
 
-  if (cards.length === 0) return null
+  if (cards.length === 0 && band === null) return null
+
+  const bandDetail = band === null
+    ? ''
+    : bandDetailParts(band).map((part) => t(part.key, part.params)).join(t('environment.health.band.sep'))
 
   return (
-    <div className={css.metricGrid}>
+    <>
+      {band !== null && (
+        <div className={css.band} data-tone={band.tone} role="status">
+          <span className={css.bandDot} data-tone={band.tone} aria-hidden="true" />
+          <span className={css.bandText}>
+            {band.tone === 'ok'
+              ? t('environment.health.band.ok')
+              : `${t('environment.health.band.alert', { count: String(band.categories) })}${t('environment.health.band.headSep')}${bandDetail}`}
+          </span>
+          <span className={css.statusSpacer} />
+          {band.actionable && (
+            <button type="button" className={css.bandAction} onClick={() => { onOpen('layout') }}>
+              {t('environment.health.band.action')}
+            </button>
+          )}
+        </div>
+      )}
+      <div className={css.metricGrid}>
       {cards.map((card) => (
         <button
           key={card.target}
@@ -204,7 +233,8 @@ export function HealthCards({ api, recoveryApi, t, onOpen }: HealthCardsProps) {
           </div>
         </button>
       ))}
-    </div>
+      </div>
+    </>
   )
 }
 
