@@ -20,12 +20,12 @@
     "color": "rgb(15, 17, 21)"
   },
   "counts": {
-    "changed": 427,
-    "style": 417,
+    "changed": 436,
+    "style": 426,
     "geometry": 10,
     "missing": 4,
-    "extra": 1,
-    "folded": 103,
+    "extra": 0,
+    "folded": 110,
     "accepted": 0
   },
   "entries": [
@@ -93,7 +93,7 @@
       "id": "hp.xField",
       "label": "导出·字段",
       "design": ".sy-form-row",
-      "impl": "[class*=\"field\"]",
+      "impl": "[class*=\"field\"]:not([class*=\"fieldLabel\"])",
       "layout": true,
       "only": [
         "export"
@@ -195,6 +195,82 @@
       "only": [
         "export"
       ]
+    },
+    {
+      "id": "sync-page",
+      "label": "页面栅格",
+      "design": "[data-slot=\"main\"] .sy",
+      "impl": "[class*=\"viewBody\"]",
+      "layout": true
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "design": "[data-slot=\"main\"] .sy-head",
+      "impl": "[class*=\"headRow\"]",
+      "layout": true
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "design": "[data-slot=\"main\"] .sy-title",
+      "impl": "h3[class*=\"sectionTitle\"]"
+    },
+    {
+      "id": "sync-meta",
+      "label": "页副标题",
+      "design": "[data-slot=\"main\"] .sy-meta",
+      "impl": "[class*=\"sectionSubtitle\"]"
+    },
+    {
+      "id": "sync-alert",
+      "label": "提示条",
+      "design": "[data-slot=\"main\"] .sy-alert",
+      "impl": "[class*=\"banner\"]"
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "design": "[data-slot=\"main\"] .sy-card",
+      "impl": "[class*=\"card\"]",
+      "layout": true
+    },
+    {
+      "id": "sync-card-title",
+      "label": "卡标题",
+      "design": "[data-slot=\"main\"] .sy-card-title",
+      "impl": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]"
+    },
+    {
+      "id": "sync-card-desc",
+      "label": "卡说明",
+      "design": "[data-slot=\"main\"] .sy-card-desc",
+      "impl": "[class*=\"categoryDesc\"]"
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "design": "[data-slot=\"main\"] .sy-ch-badge",
+      "impl": "[class*=\"badge\"]"
+    },
+    {
+      "id": "sync-hint",
+      "label": "灰色说明",
+      "design": "[data-slot=\"main\"] .sy-hint",
+      "impl": "[class*=\"hint\"]"
+    },
+    {
+      "id": "sync-file",
+      "label": "等宽路径",
+      "design": "[data-slot=\"main\"] .sy-file",
+      "impl": "[class*=\"mono\"]"
+    },
+    {
+      "id": "sync-stat-row",
+      "label": "指标行",
+      "design": "[data-slot=\"main\"] .sy-stat-row",
+      "impl": "[class*=\"statRow\"]",
+      "layout": true
     }
   ],
   "folded": [
@@ -804,6 +880,42 @@
         ".hm-comp-row[0]",
         ".hm-comp-row[1]",
         ".hm-comp-row[2]"
+      ]
+    },
+    {
+      "id": "hp.xField",
+      "label": "导出·字段",
+      "selector": ".sy-form-row[0]",
+      "implSelector": "[class*=\"field\"]:not([class*=\"fieldLabel\"])[0]",
+      "property": "display",
+      "design": "grid",
+      "impl": "flex",
+      "action": "改",
+      "designText": "自定义文件名",
+      "implText": "自定义文件名",
+      "geometry": false,
+      "count": 2,
+      "samples": [
+        ".sy-form-row[0]",
+        ".sy-form-row[1]"
+      ]
+    },
+    {
+      "id": "hp.xField",
+      "label": "导出·字段",
+      "selector": ".sy-form-row[0]",
+      "implSelector": "[class*=\"field\"]:not([class*=\"fieldLabel\"])[0]",
+      "property": "flex-direction",
+      "design": "row",
+      "impl": "column",
+      "action": "改",
+      "designText": "自定义文件名",
+      "implText": "自定义文件名",
+      "geometry": false,
+      "count": 2,
+      "samples": [
+        ".sy-form-row[0]",
+        ".sy-form-row[1]"
       ]
     },
     {
@@ -1446,142 +1558,6 @@
       ]
     },
     {
-      "id": "hp.xField",
-      "label": "导出·字段",
-      "selector": ".sy-form-row[0]",
-      "implSelector": "[class*=\"field\"][0]",
-      "property": "display",
-      "design": "grid",
-      "impl": "flex",
-      "action": "改",
-      "designText": "自定义文件名",
-      "implText": "自定义文件名",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-form-row[0]"
-      ]
-    },
-    {
-      "id": "hp.xField",
-      "label": "导出·字段",
-      "selector": ".sy-form-row[0]",
-      "implSelector": "[class*=\"field\"][0]",
-      "property": "flex-direction",
-      "design": "row",
-      "impl": "column",
-      "action": "改",
-      "designText": "自定义文件名",
-      "implText": "自定义文件名",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-form-row[0]"
-      ]
-    },
-    {
-      "id": "hp.xField",
-      "label": "导出·字段",
-      "selector": ".sy-form-row[1]",
-      "implSelector": "[class*=\"field\"][1]",
-      "property": "font-size",
-      "design": "14px",
-      "impl": "11px",
-      "action": "改",
-      "designText": "备注",
-      "implText": "自定义文件名",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-form-row[1]"
-      ]
-    },
-    {
-      "id": "hp.xField",
-      "label": "导出·字段",
-      "selector": ".sy-form-row[1]",
-      "implSelector": "[class*=\"field\"][1]",
-      "property": "font-weight",
-      "design": "400",
-      "impl": "600",
-      "action": "改",
-      "designText": "备注",
-      "implText": "自定义文件名",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-form-row[1]"
-      ]
-    },
-    {
-      "id": "hp.xField",
-      "label": "导出·字段",
-      "selector": ".sy-form-row[1]",
-      "implSelector": "[class*=\"field\"][1]",
-      "property": "color",
-      "design": "rgb(15, 17, 21)",
-      "impl": "rgb(97, 102, 107)",
-      "action": "改",
-      "designText": "备注",
-      "implText": "自定义文件名",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-form-row[1]"
-      ]
-    },
-    {
-      "id": "hp.xField",
-      "label": "导出·字段",
-      "selector": ".sy-form-row[1]",
-      "implSelector": "[class*=\"field\"][1]",
-      "property": "row-gap",
-      "design": "4px",
-      "impl": "normal",
-      "action": "改",
-      "designText": "备注",
-      "implText": "自定义文件名",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-form-row[1]"
-      ]
-    },
-    {
-      "id": "hp.xField",
-      "label": "导出·字段",
-      "selector": ".sy-form-row[1]",
-      "implSelector": "[class*=\"field\"][1]",
-      "property": "column-gap",
-      "design": "4px",
-      "impl": "normal",
-      "action": "改",
-      "designText": "备注",
-      "implText": "自定义文件名",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-form-row[1]"
-      ]
-    },
-    {
-      "id": "hp.xField",
-      "label": "导出·字段",
-      "selector": ".sy-form-row[1]",
-      "implSelector": "[class*=\"field\"][1]",
-      "property": "display",
-      "design": "grid",
-      "impl": "block",
-      "action": "改",
-      "designText": "备注",
-      "implText": "自定义文件名",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-form-row[1]"
-      ]
-    },
-    {
       "id": "hp.xOpts",
       "label": "导出·安全选项行",
       "selector": ".hm-options",
@@ -2022,6 +1998,227 @@
       "samples": [
         ".hm-two-col"
       ]
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "padding-top",
+      "design": "0px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-card"
+      ]
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "padding-right",
+      "design": "0px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-card"
+      ]
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "padding-bottom",
+      "design": "0px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-card"
+      ]
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "padding-left",
+      "design": "0px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-card"
+      ]
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-card"
+      ]
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-card"
+      ]
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-card"
+      ]
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-card"
+      ]
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-top-left-radius",
+      "design": "16px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-card"
+      ]
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-top-right-radius",
+      "design": "16px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-card"
+      ]
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-bottom-right-radius",
+      "design": "16px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-card"
+      ]
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-bottom-left-radius",
+      "design": "16px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-card"
+      ]
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "overflow",
+      "design": "hidden",
+      "impl": "visible",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-card"
+      ]
     }
   ],
   "accepted": [],
@@ -2354,20 +2551,8 @@
     {
       "id": "hp.xField",
       "label": "导出·字段",
-      "selector": ".sy-form-row",
-      "implSelector": "[class*=\"field\"]",
-      "property": "(元素数)",
-      "design": "2",
-      "impl": "4",
-      "action": "多",
-      "designText": "",
-      "implText": ""
-    },
-    {
-      "id": "hp.xField",
-      "label": "导出·字段",
       "selector": ".sy-form-row[0]",
-      "implSelector": "[class*=\"field\"][0]",
+      "implSelector": "[class*=\"field\"]:not([class*=\"fieldLabel\"])[0]",
       "property": "display",
       "design": "grid",
       "impl": "flex",
@@ -2380,7 +2565,7 @@
       "id": "hp.xField",
       "label": "导出·字段",
       "selector": ".sy-form-row[0]",
-      "implSelector": "[class*=\"field\"][0]",
+      "implSelector": "[class*=\"field\"]:not([class*=\"fieldLabel\"])[0]",
       "property": "flex-direction",
       "design": "row",
       "impl": "column",
@@ -2393,78 +2578,26 @@
       "id": "hp.xField",
       "label": "导出·字段",
       "selector": ".sy-form-row[1]",
-      "implSelector": "[class*=\"field\"][1]",
-      "property": "font-size",
-      "design": "14px",
-      "impl": "11px",
-      "action": "改",
-      "designText": "备注",
-      "implText": "自定义文件名",
-      "geometry": false
-    },
-    {
-      "id": "hp.xField",
-      "label": "导出·字段",
-      "selector": ".sy-form-row[1]",
-      "implSelector": "[class*=\"field\"][1]",
-      "property": "font-weight",
-      "design": "400",
-      "impl": "600",
-      "action": "改",
-      "designText": "备注",
-      "implText": "自定义文件名",
-      "geometry": false
-    },
-    {
-      "id": "hp.xField",
-      "label": "导出·字段",
-      "selector": ".sy-form-row[1]",
-      "implSelector": "[class*=\"field\"][1]",
-      "property": "color",
-      "design": "rgb(15, 17, 21)",
-      "impl": "rgb(97, 102, 107)",
-      "action": "改",
-      "designText": "备注",
-      "implText": "自定义文件名",
-      "geometry": false
-    },
-    {
-      "id": "hp.xField",
-      "label": "导出·字段",
-      "selector": ".sy-form-row[1]",
-      "implSelector": "[class*=\"field\"][1]",
-      "property": "row-gap",
-      "design": "4px",
-      "impl": "normal",
-      "action": "改",
-      "designText": "备注",
-      "implText": "自定义文件名",
-      "geometry": false
-    },
-    {
-      "id": "hp.xField",
-      "label": "导出·字段",
-      "selector": ".sy-form-row[1]",
-      "implSelector": "[class*=\"field\"][1]",
-      "property": "column-gap",
-      "design": "4px",
-      "impl": "normal",
-      "action": "改",
-      "designText": "备注",
-      "implText": "自定义文件名",
-      "geometry": false
-    },
-    {
-      "id": "hp.xField",
-      "label": "导出·字段",
-      "selector": ".sy-form-row[1]",
-      "implSelector": "[class*=\"field\"][1]",
+      "implSelector": "[class*=\"field\"]:not([class*=\"fieldLabel\"])[1]",
       "property": "display",
       "design": "grid",
-      "impl": "block",
+      "impl": "flex",
       "action": "改",
       "designText": "备注",
-      "implText": "自定义文件名",
+      "implText": "备注",
+      "geometry": false
+    },
+    {
+      "id": "hp.xField",
+      "label": "导出·字段",
+      "selector": ".sy-form-row[1]",
+      "implSelector": "[class*=\"field\"]:not([class*=\"fieldLabel\"])[1]",
+      "property": "flex-direction",
+      "design": "row",
+      "impl": "column",
+      "action": "改",
+      "designText": "备注",
+      "implText": "备注",
       "geometry": false
     },
     {
@@ -7636,9 +7769,189 @@
       "designText": "workspaces · 3 个 · 24 KB",
       "implText": "8.0 KB",
       "geometry": false
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "padding-top",
+      "design": "0px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "padding-right",
+      "design": "0px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "padding-bottom",
+      "design": "0px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "padding-left",
+      "design": "0px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-top-left-radius",
+      "design": "16px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-top-right-radius",
+      "design": "16px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-bottom-right-radius",
+      "design": "16px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "border-bottom-left-radius",
+      "design": "16px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "selector": "[data-slot=\"main\"] .sy-card",
+      "implSelector": "[class*=\"card\"]",
+      "property": "overflow",
+      "design": "hidden",
+      "impl": "visible",
+      "action": "改",
+      "designText": "本次将导出 12 个分区 · 1 482 个条目 · 约 12.4 MB 设置s",
+      "implText": "本次将导出将导出 11 个分区 · 11 个条目 · 约 24.5 MB设置31",
+      "geometry": false
     }
   ],
   "notes": [
-    "映射表选择器在设计稿里 0 命中：hp.xHead .sy-head（映射表要改）"
+    "映射表选择器在设计稿里 0 命中：hp.xHead .sy-head（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-page [data-slot=\"main\"] .sy（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-head [data-slot=\"main\"] .sy-head（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-title [data-slot=\"main\"] .sy-title（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-meta [data-slot=\"main\"] .sy-meta（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-alert [data-slot=\"main\"] .sy-alert（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-card-title [data-slot=\"main\"] .sy-card-title（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-card-desc [data-slot=\"main\"] .sy-card-desc（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-badge [data-slot=\"main\"] .sy-ch-badge（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-hint [data-slot=\"main\"] .sy-hint（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-file [data-slot=\"main\"] .sy-file（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-stat-row [data-slot=\"main\"] .sy-stat-row（映射表要改）"
   ]
 }

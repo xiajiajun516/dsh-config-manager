@@ -1925,7 +1925,7 @@
       "id": "hp.xField",
       "label": "导出·字段",
       "design": ".sy-form-row",
-      "impl": "[class*=\"field\"]",
+      "impl": "[class*=\"field\"]:not([class*=\"fieldLabel\"])",
       "layout": true,
       "only": [
         "export"
@@ -2042,7 +2042,7 @@
       "id": "hp.iTitle",
       "label": "导入·标题",
       "design": ".sy-title",
-      "impl": "[class*=\"sectionTitle\"]",
+      "impl": "[class*=\"sectionTitle\"]:not([class*=\"sectionTitleBlock\"]):not([class*=\"sectionTitleRow\"])",
       "only": [
         "import"
       ]
@@ -2051,7 +2051,7 @@
       "id": "hp.iSteps",
       "label": "导入·步骤条",
       "design": ".hm-wire-steps",
-      "impl": "[class*=\"stepper\"]",
+      "impl": "[class*=\"stepper\"]:not([class*=\"stepperStep\"]):not([class*=\"stepperDot\"]):not([class*=\"stepperLabel\"]):not([class*=\"stepperConnector\"])",
       "layout": true,
       "only": [
         "import"
@@ -2089,7 +2089,7 @@
       "id": "hp.iDrop",
       "label": "导入·拖放区",
       "design": ".hm-drop",
-      "impl": "[class*=\"dropZone\"]",
+      "impl": "[class*=\"dropZone\"]:not([class*=\"dropZoneIcon\"])",
       "geometry": true,
       "layout": true,
       "only": [
@@ -2110,7 +2110,7 @@
       "id": "hp.fTitle",
       "label": "外部来源·标题",
       "design": ".sy-title",
-      "impl": "[class*=\"sectionTitle\"]",
+      "impl": "[class*=\"sectionTitle\"]:not([class*=\"sectionTitleBlock\"]):not([class*=\"sectionTitleRow\"])",
       "only": [
         "foreign"
       ]
@@ -2159,7 +2159,7 @@
       "id": "hp.fRow",
       "label": "外部来源·来源行",
       "design": ".hm-src-row",
-      "impl": "[class*=\"sourceRow\"]",
+      "impl": "[class*=\"sourceRow\"]:not([class*=\"sourceRowHead\"]):not([class*=\"sourceRowMain\"]):not([class*=\"sourceRowName\"])",
       "geometry": true,
       "layout": true,
       "only": [

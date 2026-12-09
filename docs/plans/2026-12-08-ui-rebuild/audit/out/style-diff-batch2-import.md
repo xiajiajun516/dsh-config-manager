@@ -2,10 +2,10 @@
 
 - 设计稿：`.tmp/design/home-page/import.html`（视口 1280x800，槽位 610x688，内容区 562×664）
 - 实现：`docs\plans\2026-12-08-ui-rebuild\audit\harness\import.html`（视口 562×664）
-- 映射表：`style-map.json` 197 条组件 / 本屏参与 7 条
+- 映射表：`style-map.json` 209 条组件 / 本屏参与 19 条
 - 稿声明状态：select:选择文件 / analyze:分析结果 / decide:预览与决策 / confirm:确认 / running:执行 / done:完成（本工具目前只比**默认状态**；其余状态要有夹具页才能比）
 
-**「改」86 行**（样式 84 / 尺寸 2），折叠成 **39 条待改声明** · 缺 0 · 多 3 · 文案 0 · ✓ 未列
+**「改」90 行**（样式 88 / 尺寸 2），折叠成 **43 条待改声明** · 缺 2 · 多 0 · 文案 0 · ✓ 未列
 
 按组件聚合（先改行数最多的，44 屏同时受益）：
 
@@ -18,6 +18,7 @@
 | 导入·标题块 | 5 |
 | 导入·步骤条 | 5 |
 | 导入·标题 | 4 |
+| 页标题 | 4 |
 
 ## 待改声明（折叠后）
 
@@ -58,18 +59,34 @@
 | 导入·步骤条 | row-gap | 6px | normal | 1 | `.hm-wire-steps` |
 | 导入·步骤条 | column-gap | 6px | normal | 1 | `.hm-wire-steps` |
 | 导入·步骤条 | overflow | visible | auto | 1 | `.hm-wire-steps` |
-| 导入·标题 | font-size | 18px | 14px | 1 | `.sy-title` |
-| 导入·标题 | font-weight | 600 | 400 | 1 | `.sy-title` |
-| 导入·标题 | line-height | 27px | 21px | 1 | `.sy-title` |
+| 导入·标题 | font-size | 18px | 13px | 1 | `.sy-title` |
+| 导入·标题 | font-weight | 600 | 700 | 1 | `.sy-title` |
+| 导入·标题 | line-height | 27px | 19.5px | 1 | `.sy-title` |
 | 导入·标题 | letter-spacing | -0.18px | normal | 1 | `.sy-title` |
+| 页标题 | font-size | 18px | 13px | 1 | `[data-slot="main"] .sy-title` |
+| 页标题 | font-weight | 600 | 700 | 1 | `[data-slot="main"] .sy-title` |
+| 页标题 | line-height | 27px | 19.5px | 1 | `[data-slot="main"] .sy-title` |
+| 页标题 | letter-spacing | -0.18px | normal | 1 | `[data-slot="main"] .sy-title` |
 
 ## 缺 / 多（元素数不一致）
 
 | 选择器 | 实现选择器 | 稿 | 实现 | 动作 |
 | --- | --- | --- | --- | --- |
-| `.sy-title` | `[class*="sectionTitle"]` | 1 | 3 | 多 |
-| `.hm-wire-steps` | `[class*="stepper"]` | 1 | 24 | 多 |
-| `.hm-drop` | `[class*="dropZone"]` | 1 | 2 | 多 |
+| `[data-slot="main"] .sy-head` | `[class*="headRow"]` | 1 个 | 0 个 | 缺 |
+| `[data-slot="main"] .sy-meta` | `[class*="sectionSubtitle"]` | 1 个 | 0 个 | 缺 |
 
 基线（继承源）：稿 .dsh-app -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif / 14px / lh 21px / rgb(15, 17, 21)
 　　　　　　　　　实现 #dsh-config-manager-root -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif / 14px / lh 21px / rgb(15, 17, 21)
+
+## 映射表待修
+- 映射表选择器在设计稿里 0 命中：sync-page [data-slot="main"] .sy（映射表要改）
+- sync-head: 实现侧 0 命中 [class*="headRow"] —— 要么元素缺失，要么选择器要改
+- sync-meta: 实现侧 0 命中 [class*="sectionSubtitle"] —— 要么元素缺失，要么选择器要改
+- 映射表选择器在设计稿里 0 命中：sync-alert [data-slot="main"] .sy-alert（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-card [data-slot="main"] .sy-card（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-card-title [data-slot="main"] .sy-card-title（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-card-desc [data-slot="main"] .sy-card-desc（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-badge [data-slot="main"] .sy-ch-badge（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-hint [data-slot="main"] .sy-hint（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-file [data-slot="main"] .sy-file（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-stat-row [data-slot="main"] .sy-stat-row（映射表要改）

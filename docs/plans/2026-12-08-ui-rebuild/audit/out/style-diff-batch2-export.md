@@ -2,10 +2,10 @@
 
 - 设计稿：`.tmp/design/home-page/export.html`（视口 1280x800，槽位 610x688，内容区 562×664）
 - 实现：`docs\plans\2026-12-08-ui-rebuild\audit\harness\export.html`（视口 562×664）
-- 映射表：`style-map.json` 197 条组件 / 本屏参与 17 条
+- 映射表：`style-map.json` 209 条组件 / 本屏参与 29 条
 - 稿声明状态：default:默认 / warn:设备相关告警 / encrypt:加密+密码校验 / empty:未勾选任何内容 / running:执行中 / done:完成 / confirm:整目录确认（本工具目前只比**默认状态**；其余状态要有夹具页才能比）
 
-**「改」427 行**（样式 417 / 尺寸 10），折叠成 **103 条待改声明** · 缺 4 · 多 1 · 文案 33 · ✓ 未列
+**「改」436 行**（样式 426 / 尺寸 10），折叠成 **110 条待改声明** · 缺 4 · 多 0 · 文案 33 · ✓ 未列
 
 按组件聚合（先改行数最多的，44 屏同时受益）：
 
@@ -17,10 +17,11 @@
 | 导出·分区体积 | 55 |
 | 导出·输入框 | 20 |
 | 导出·构成卡 | 15 |
+| 卡容器 | 13 |
 | 导出·开始导出 | 10 |
 | 导出·选择内容 | 10 |
-| 导出·字段 | 8 |
 | 导出·构成卡头 | 5 |
+| 导出·字段 | 4 |
 | 导出·构成卡标题 | 4 |
 | 导出·构成卡合计 | 3 |
 | 导出·安全选项行 | 2 |
@@ -64,6 +65,8 @@
 | 导出·分区行 | border-top-color | rgb(0, 0, 0 / 0.12) | rgb(15, 17, 21) | 10 | `.hm-comp-row[1]` |
 | 导出·分区行 | border-bottom-width | 0px | 1px | 9 | `.hm-comp-row[0]` |
 | 导出·分区行 | border-bottom-color | rgb(15, 17, 21) | rgb(0, 0, 0 / 0.1) | 9 | `.hm-comp-row[0]` |
+| 导出·字段 | display | grid | flex | 2 | `.sy-form-row[0]` |
+| 导出·字段 | flex-direction | row | column | 2 | `.sy-form-row[0]` |
 | 导出·输入框 | font-size | 13px | 12.5px | 2 | `.sy-input[0]` |
 | 导出·输入框 | line-height | 19.5px | 21px | 2 | `.sy-input[0]` |
 | 导出·输入框 | padding-right | 10px | 8px | 2 | `.sy-input[0]` |
@@ -101,14 +104,6 @@
 | 导出·构成卡标题 | line-height | 18.75px | 21px | 1 | `.hm-card-title` |
 | 导出·构成卡标题 | color | rgb(91, 96, 104) | rgb(129, 133, 140) | 1 | `.hm-card-title` |
 | 导出·构成卡标题 | white-space | normal | nowrap | 1 | `.hm-card-title` |
-| 导出·字段 | display | grid | flex | 1 | `.sy-form-row[0]` |
-| 导出·字段 | flex-direction | row | column | 1 | `.sy-form-row[0]` |
-| 导出·字段 | font-size | 14px | 11px | 1 | `.sy-form-row[1]` |
-| 导出·字段 | font-weight | 400 | 600 | 1 | `.sy-form-row[1]` |
-| 导出·字段 | color | rgb(15, 17, 21) | rgb(97, 102, 107) | 1 | `.sy-form-row[1]` |
-| 导出·字段 | row-gap | 4px | normal | 1 | `.sy-form-row[1]` |
-| 导出·字段 | column-gap | 4px | normal | 1 | `.sy-form-row[1]` |
-| 导出·字段 | display | grid | block | 1 | `.sy-form-row[1]` |
 | 导出·安全选项行 | row-gap | 20px | 16px | 1 | `.hm-options` |
 | 导出·安全选项行 | column-gap | 20px | 16px | 1 | `.hm-options` |
 | 导出·分区清单 | overflow | hidden | auto | 1 | `.hm-rows` |
@@ -135,6 +130,19 @@
 | 导出·工具条 | flex-wrap | nowrap | wrap | 1 | `.hm-action-row` |
 | 导出·命名两列 | row-gap | 12px | 0px | 1 | `.hm-two-col` |
 | 导出·命名两列 | column-gap | 12px | 10px | 1 | `.hm-two-col` |
+| 卡容器 | padding-top | 0px | 12px | 1 | `[data-slot="main"] .sy-card` |
+| 卡容器 | padding-right | 0px | 12px | 1 | `[data-slot="main"] .sy-card` |
+| 卡容器 | padding-bottom | 0px | 12px | 1 | `[data-slot="main"] .sy-card` |
+| 卡容器 | padding-left | 0px | 12px | 1 | `[data-slot="main"] .sy-card` |
+| 卡容器 | border-top-color | rgb(0, 0, 0 / 0.12) | rgb(0, 0, 0 / 0.04) | 1 | `[data-slot="main"] .sy-card` |
+| 卡容器 | border-right-color | rgb(0, 0, 0 / 0.12) | rgb(0, 0, 0 / 0.04) | 1 | `[data-slot="main"] .sy-card` |
+| 卡容器 | border-bottom-color | rgb(0, 0, 0 / 0.12) | rgb(0, 0, 0 / 0.04) | 1 | `[data-slot="main"] .sy-card` |
+| 卡容器 | border-left-color | rgb(0, 0, 0 / 0.12) | rgb(0, 0, 0 / 0.04) | 1 | `[data-slot="main"] .sy-card` |
+| 卡容器 | border-top-left-radius | 16px | 12px | 1 | `[data-slot="main"] .sy-card` |
+| 卡容器 | border-top-right-radius | 16px | 12px | 1 | `[data-slot="main"] .sy-card` |
+| 卡容器 | border-bottom-right-radius | 16px | 12px | 1 | `[data-slot="main"] .sy-card` |
+| 卡容器 | border-bottom-left-radius | 16px | 12px | 1 | `[data-slot="main"] .sy-card` |
+| 卡容器 | overflow | hidden | visible | 1 | `[data-slot="main"] .sy-card` |
 
 ## 文案差（元素与样式都在，只是文字不同 —— 改文案/数据口径，不是改 CSS）
 
@@ -182,10 +190,20 @@
 | `.hm-comp-name` | `[class*="sectionName"]` | 12 | 11 | 缺 |
 | `.hm-comp-meta` | `[class*="sectionCount"]` | 12 | 11 | 缺 |
 | `.hm-comp-meta` | `[class*="sectionSize"]` | 12 | 11 | 缺 |
-| `.sy-form-row` | `[class*="field"]` | 2 | 4 | 多 |
 
 基线（继承源）：稿 .dsh-app -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif / 14px / lh 21px / rgb(15, 17, 21)
 　　　　　　　　　实现 #dsh-config-manager-root -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif / 14px / lh 21px / rgb(15, 17, 21)
 
 ## 映射表待修
 - 映射表选择器在设计稿里 0 命中：hp.xHead .sy-head（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-page [data-slot="main"] .sy（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-head [data-slot="main"] .sy-head（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-title [data-slot="main"] .sy-title（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-meta [data-slot="main"] .sy-meta（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-alert [data-slot="main"] .sy-alert（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-card-title [data-slot="main"] .sy-card-title（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-card-desc [data-slot="main"] .sy-card-desc（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-badge [data-slot="main"] .sy-ch-badge（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-hint [data-slot="main"] .sy-hint（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-file [data-slot="main"] .sy-file（映射表要改）
+- 映射表选择器在设计稿里 0 命中：sync-stat-row [data-slot="main"] .sy-stat-row（映射表要改）
