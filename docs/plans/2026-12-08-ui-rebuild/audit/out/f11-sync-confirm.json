@@ -1,0 +1,741 @@
+{
+  "space": "sync-page",
+  "screen": "sync-confirm",
+  "slot": {
+    "width": 562,
+    "height": 664,
+    "raw": "610x688",
+    "padding": "0px 24px 24px 24px"
+  },
+  "designBaseline": {
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "color": "rgb(15, 17, 21)"
+  },
+  "implBaseline": {
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "color": "rgb(15, 17, 21)"
+  },
+  "counts": {
+    "changed": 27,
+    "style": 27,
+    "geometry": 0,
+    "missing": 4,
+    "extra": 1,
+    "folded": 11,
+    "accepted": 0
+  },
+  "entries": [
+    {
+      "id": "sync-page",
+      "label": "页面栅格",
+      "design": "[data-slot=\"main\"] .sy",
+      "impl": "[class*=\"viewBody\"]",
+      "layout": true
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "design": "[data-slot=\"main\"] .sy-head",
+      "impl": "[class*=\"headRow\"]",
+      "layout": true
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "design": "[data-slot=\"main\"] .sy-title",
+      "impl": "h3[class*=\"sectionTitle\"]"
+    },
+    {
+      "id": "sync-meta",
+      "label": "页副标题",
+      "design": "[data-slot=\"main\"] .sy-meta",
+      "impl": "[class*=\"sectionSubtitle\"]"
+    },
+    {
+      "id": "sync-alert",
+      "label": "提示条",
+      "design": "[data-slot=\"main\"] .sy-alert",
+      "impl": "[class*=\"banner\"]"
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "design": "[data-slot=\"main\"] .sy-card",
+      "impl": "[class*=\"card\"]",
+      "layout": true
+    },
+    {
+      "id": "sync-card-title",
+      "label": "卡标题",
+      "design": "[data-slot=\"main\"] .sy-card-title",
+      "impl": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]"
+    },
+    {
+      "id": "sync-card-desc",
+      "label": "卡说明",
+      "design": "[data-slot=\"main\"] .sy-card-desc",
+      "impl": "[class*=\"categoryDesc\"]"
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "design": "[data-slot=\"main\"] .sy-ch-badge",
+      "impl": "[class*=\"badge\"]"
+    },
+    {
+      "id": "sync-hint",
+      "label": "灰色说明",
+      "design": "[data-slot=\"main\"] .sy-hint",
+      "impl": "[class*=\"hint\"], [class*=\"Hint\"]"
+    },
+    {
+      "id": "sync-file",
+      "label": "等宽路径",
+      "design": "[data-slot=\"main\"] .sy-file",
+      "impl": "[class*=\"mono\"]"
+    },
+    {
+      "id": "sync-stat-row",
+      "label": "指标行",
+      "design": "[data-slot=\"main\"] .sy-stat-row",
+      "impl": "[class*=\"statRow\"]",
+      "layout": true
+    }
+  ],
+  "folded": [
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "font-weight",
+      "design": "500",
+      "impl": "400",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false,
+      "count": 3,
+      "samples": [
+        "[data-slot=\"main\"] .sy-ch-badge[0]",
+        "[data-slot=\"main\"] .sy-ch-badge[1]",
+        "[data-slot=\"main\"] .sy-ch-badge[2]"
+      ]
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "padding-right",
+      "design": "0px",
+      "impl": "6px",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false,
+      "count": 3,
+      "samples": [
+        "[data-slot=\"main\"] .sy-ch-badge[0]",
+        "[data-slot=\"main\"] .sy-ch-badge[1]",
+        "[data-slot=\"main\"] .sy-ch-badge[2]"
+      ]
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "padding-left",
+      "design": "0px",
+      "impl": "6px",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false,
+      "count": 3,
+      "samples": [
+        "[data-slot=\"main\"] .sy-ch-badge[0]",
+        "[data-slot=\"main\"] .sy-ch-badge[1]",
+        "[data-slot=\"main\"] .sy-ch-badge[2]"
+      ]
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "border-top-left-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false,
+      "count": 3,
+      "samples": [
+        "[data-slot=\"main\"] .sy-ch-badge[0]",
+        "[data-slot=\"main\"] .sy-ch-badge[1]",
+        "[data-slot=\"main\"] .sy-ch-badge[2]"
+      ]
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "border-top-right-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false,
+      "count": 3,
+      "samples": [
+        "[data-slot=\"main\"] .sy-ch-badge[0]",
+        "[data-slot=\"main\"] .sy-ch-badge[1]",
+        "[data-slot=\"main\"] .sy-ch-badge[2]"
+      ]
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "border-bottom-right-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false,
+      "count": 3,
+      "samples": [
+        "[data-slot=\"main\"] .sy-ch-badge[0]",
+        "[data-slot=\"main\"] .sy-ch-badge[1]",
+        "[data-slot=\"main\"] .sy-ch-badge[2]"
+      ]
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "border-bottom-left-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false,
+      "count": 3,
+      "samples": [
+        "[data-slot=\"main\"] .sy-ch-badge[0]",
+        "[data-slot=\"main\"] .sy-ch-badge[1]",
+        "[data-slot=\"main\"] .sy-ch-badge[2]"
+      ]
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(21, 122, 70)",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false,
+      "count": 2,
+      "samples": [
+        "[data-slot=\"main\"] .sy-ch-badge[0]",
+        "[data-slot=\"main\"] .sy-ch-badge[2]"
+      ]
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "background-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(21, 122, 70 / 0.1)",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false,
+      "count": 2,
+      "samples": [
+        "[data-slot=\"main\"] .sy-ch-badge[0]",
+        "[data-slot=\"main\"] .sy-ch-badge[2]"
+      ]
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[1]",
+      "implSelector": "[class*=\"badge\"][1]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(143, 84, 6)",
+      "action": "改",
+      "designText": "4 项",
+      "implText": "需人工决策",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-ch-badge[1]"
+      ]
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[1]",
+      "implSelector": "[class*=\"badge\"][1]",
+      "property": "background-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(143, 84, 6 / 0.1)",
+      "action": "改",
+      "designText": "4 项",
+      "implText": "需人工决策",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-ch-badge[1]"
+      ]
+    }
+  ],
+  "accepted": [],
+  "results": [
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"]",
+      "property": "(元素)",
+      "design": "1 个",
+      "impl": "0 个",
+      "action": "缺",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "selector": "[data-slot=\"main\"] .sy-title",
+      "implSelector": "h3[class*=\"sectionTitle\"]",
+      "property": "(元素)",
+      "design": "1 个",
+      "impl": "0 个",
+      "action": "缺",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "sync-meta",
+      "label": "页副标题",
+      "selector": "[data-slot=\"main\"] .sy-meta",
+      "implSelector": "[class*=\"sectionSubtitle\"]",
+      "property": "(元素)",
+      "design": "1 个",
+      "impl": "0 个",
+      "action": "缺",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge",
+      "implSelector": "[class*=\"badge\"]",
+      "property": "(元素数)",
+      "design": "3",
+      "impl": "5",
+      "action": "多",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "font-weight",
+      "design": "500",
+      "impl": "400",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(21, 122, 70)",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "background-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(21, 122, 70 / 0.1)",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "padding-right",
+      "design": "0px",
+      "impl": "6px",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "padding-left",
+      "design": "0px",
+      "impl": "6px",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "border-top-left-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "border-top-right-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "border-bottom-right-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[0]",
+      "implSelector": "[class*=\"badge\"][0]",
+      "property": "border-bottom-left-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "3 项",
+      "implText": "兼容性：优秀",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[1]",
+      "implSelector": "[class*=\"badge\"][1]",
+      "property": "font-weight",
+      "design": "500",
+      "impl": "400",
+      "action": "改",
+      "designText": "4 项",
+      "implText": "需人工决策",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[1]",
+      "implSelector": "[class*=\"badge\"][1]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(143, 84, 6)",
+      "action": "改",
+      "designText": "4 项",
+      "implText": "需人工决策",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[1]",
+      "implSelector": "[class*=\"badge\"][1]",
+      "property": "background-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(143, 84, 6 / 0.1)",
+      "action": "改",
+      "designText": "4 项",
+      "implText": "需人工决策",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[1]",
+      "implSelector": "[class*=\"badge\"][1]",
+      "property": "padding-right",
+      "design": "0px",
+      "impl": "6px",
+      "action": "改",
+      "designText": "4 项",
+      "implText": "需人工决策",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[1]",
+      "implSelector": "[class*=\"badge\"][1]",
+      "property": "padding-left",
+      "design": "0px",
+      "impl": "6px",
+      "action": "改",
+      "designText": "4 项",
+      "implText": "需人工决策",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[1]",
+      "implSelector": "[class*=\"badge\"][1]",
+      "property": "border-top-left-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "4 项",
+      "implText": "需人工决策",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[1]",
+      "implSelector": "[class*=\"badge\"][1]",
+      "property": "border-top-right-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "4 项",
+      "implText": "需人工决策",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[1]",
+      "implSelector": "[class*=\"badge\"][1]",
+      "property": "border-bottom-right-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "4 项",
+      "implText": "需人工决策",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[1]",
+      "implSelector": "[class*=\"badge\"][1]",
+      "property": "border-bottom-left-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "4 项",
+      "implText": "需人工决策",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[2]",
+      "implSelector": "[class*=\"badge\"][2]",
+      "property": "font-weight",
+      "design": "500",
+      "impl": "400",
+      "action": "改",
+      "designText": "2 项",
+      "implText": "采用远端 8/9",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[2]",
+      "implSelector": "[class*=\"badge\"][2]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(21, 122, 70)",
+      "action": "改",
+      "designText": "2 项",
+      "implText": "采用远端 8/9",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[2]",
+      "implSelector": "[class*=\"badge\"][2]",
+      "property": "background-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(21, 122, 70 / 0.1)",
+      "action": "改",
+      "designText": "2 项",
+      "implText": "采用远端 8/9",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[2]",
+      "implSelector": "[class*=\"badge\"][2]",
+      "property": "padding-right",
+      "design": "0px",
+      "impl": "6px",
+      "action": "改",
+      "designText": "2 项",
+      "implText": "采用远端 8/9",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[2]",
+      "implSelector": "[class*=\"badge\"][2]",
+      "property": "padding-left",
+      "design": "0px",
+      "impl": "6px",
+      "action": "改",
+      "designText": "2 项",
+      "implText": "采用远端 8/9",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[2]",
+      "implSelector": "[class*=\"badge\"][2]",
+      "property": "border-top-left-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "2 项",
+      "implText": "采用远端 8/9",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[2]",
+      "implSelector": "[class*=\"badge\"][2]",
+      "property": "border-top-right-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "2 项",
+      "implText": "采用远端 8/9",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[2]",
+      "implSelector": "[class*=\"badge\"][2]",
+      "property": "border-bottom-right-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "2 项",
+      "implText": "采用远端 8/9",
+      "geometry": false
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "selector": "[data-slot=\"main\"] .sy-ch-badge[2]",
+      "implSelector": "[class*=\"badge\"][2]",
+      "property": "border-bottom-left-radius",
+      "design": "0px",
+      "impl": "5px",
+      "action": "改",
+      "designText": "2 项",
+      "implText": "采用远端 8/9",
+      "geometry": false
+    },
+    {
+      "id": "sync-file",
+      "label": "等宽路径",
+      "selector": "[data-slot=\"main\"] .sy-file",
+      "implSelector": "[class*=\"mono\"]",
+      "property": "(元素)",
+      "design": "5 个",
+      "impl": "0 个",
+      "action": "缺",
+      "designText": "",
+      "implText": ""
+    }
+  ],
+  "notes": [
+    "映射表选择器在设计稿里 0 命中：sync-page [data-slot=\"main\"] .sy（映射表要改）",
+    "sync-head: 实现侧 0 命中 [class*=\"headRow\"] —— 要么元素缺失，要么选择器要改",
+    "sync-title: 实现侧 0 命中 h3[class*=\"sectionTitle\"] —— 要么元素缺失，要么选择器要改",
+    "sync-meta: 实现侧 0 命中 [class*=\"sectionSubtitle\"] —— 要么元素缺失，要么选择器要改",
+    "映射表选择器在设计稿里 0 命中：sync-alert [data-slot=\"main\"] .sy-alert（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-card [data-slot=\"main\"] .sy-card（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-card-title [data-slot=\"main\"] .sy-card-title（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-card-desc [data-slot=\"main\"] .sy-card-desc（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-hint [data-slot=\"main\"] .sy-hint（映射表要改）",
+    "sync-file: 实现侧 0 命中 [class*=\"mono\"] —— 要么元素缺失，要么选择器要改",
+    "映射表选择器在设计稿里 0 命中：sync-stat-row [data-slot=\"main\"] .sy-stat-row（映射表要改）"
+  ]
+}

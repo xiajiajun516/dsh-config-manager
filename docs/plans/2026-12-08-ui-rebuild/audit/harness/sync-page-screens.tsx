@@ -227,6 +227,28 @@ const confirmSession: any = {
 }
 
 /**
+ * `sync-push-preview` 的预览载荷：稿说「将推送 12 个分区、34 个文件」+ 三行分区（配置/插件/会话）。
+ *
+ * 为什么必须注入：`pushPreview.open` 是 `runStore` 的切片（`SyncPanel` 从 store 读，props 里没有），
+ * 而弹窗要等 `api.pushPreview()` 回来的那一刻才置 true —— 夹具不注入就只剩主面板，
+ * 实测 `[data-cm-dialog]` 计数为 0、整屏 0 条「改」（假通过）。
+ *
+ * 数字口径：`count` 是分区内条目数，稿的 3/5/4 照抄；`remoteSnapshotCount: 1` 让
+ * 「远端已有一份更新的快照」那条 warn 带出现（`latestSnapshot` 来自 `snapshotsList` mock 的第一条）。
+ */
+const pushPreview: any = {
+  ok: true,
+  sections: [
+    { section: 'settings', count: 3, changed: true, sizeBytes: 1_536 },
+    { section: 'plugins', count: 5, changed: true, sizeBytes: 20_480 },
+    { section: 'sessions', count: 4, changed: true, sizeBytes: 81_920 },
+  ],
+  remoteSnapshotCount: 1,
+  encrypted: false,
+  credentialsIncluded: false,
+}
+
+/**
  * 按**按钮文案**替用户点一下（与 `env-cleanup` 同一先例：只重放交互，不碰生产 CSS）。
  *
  * 为什么必须点：`settingsOpen` / `channelOpen` / `diffOpen` / `restoreOpen` 都是 `SyncPanel` 的
@@ -247,8 +269,24 @@ const DIALOG_TRIGGER: Record<string, string[]> = {
   'sync-diff': ['先看差异'],
   'sync-restore': ['回到某一版'],
   'sync-settings': ['设置'],
-  /* 自动同步住在设置弹窗的第二个页签里 —— 两级。 */
-  'sync-autosync': ['设置', '自动同步'],
+  /* `sync-autosync` 不在这里：它的第二级是**分段控件的页签**，文案与主区按钮同名（都是「设置」），
+     `clickByText` 会先命中弹窗外那个主区按钮 ⇒ 必须按 `[class*="segItem"]` 定位。见 `openAutosyncTab`。 */
+}
+
+/**
+ * `sync-autosync`：主区「设置」打开弹窗 → 点第二个分段页签（文案 `mode.tabAutosyncSecurity` =「设置」）。
+ *
+ * 为什么不走 `clickChain`：两级要点的是同一个词，`clickByText` 按文档序取第一个 `button`，
+ * 弹窗打开后第一个含「设置」的仍是**遮罩后面**的主区按钮，点它等于没点（实测停在「同步内容」页签）。
+ */
+function openAutosyncTab(): void {
+  clickByText('设置', 0, () => {
+    setTimeout(() => {
+      const segs = [...document.querySelectorAll<HTMLElement>('[class*="segItem"]')]
+      const target = segs.find((s) => (s.textContent ?? '').trim() === '设置')
+      target?.click()
+    }, 400)
+  })
 }
 
 /**
@@ -293,9 +331,13 @@ export function renderSyncPageScreen(screen: string, root: HTMLElement, t: any, 
     if (screen === 'sync-conflict') setTimeout(() => { clickByText('看三方') }, 300)
     return true
   }
+  /* 预览弹窗只在 `pushPreview.open` 为真时渲染。**它在 `sync` 切片内部**（`initFromStore` 读的是
+     `getSnapshot().sync.pushPreview`），写成顶层键 patch 等于没写 —— 实测过一版，弹窗仍不出现。 */
+  if (screen === 'sync-push-preview') runStore.patch({ sync: { pushPreview: { preview: pushPreview, open: true } } })
   r.render(<MainBody />)
   const chain = DIALOG_TRIGGER[screen]
   if (chain !== undefined) setTimeout(() => { clickChain(chain) }, 260)
   if (screen === 'sync-channel-config') setTimeout(clickChannelConfig, 260)
+  if (screen === 'sync-autosync') setTimeout(openAutosyncTab, 260)
   return true
 }

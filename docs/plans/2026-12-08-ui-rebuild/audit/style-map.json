@@ -154,7 +154,7 @@
         },
         "sync-autosync": {
           "design": "sync-autosync.html",
-          "impl": null
+          "impl": "sync-autosync.html"
         },
         "sync-channel-config": {
           "design": "sync-channel-config.html",
@@ -170,7 +170,7 @@
         },
         "sync-push-preview": {
           "design": "sync-push-preview.html",
-          "impl": null
+          "impl": "sync-push-preview.html"
         }
       }
     }
@@ -2072,7 +2072,7 @@
       "id": "hp.xCardHint",
       "label": "导出·构成卡合计",
       "design": ".hm-card-hint",
-      "impl": "[class*=\"hint\"]",
+      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
       "only": [
         "export"
       ]
@@ -2237,7 +2237,7 @@
       "id": "hp.fCardHint",
       "label": "外部来源·来源计数",
       "design": ".hm-card-hint",
-      "impl": "[class*=\"hint\"]",
+      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
       "only": [
         "foreign"
       ]
@@ -2362,7 +2362,7 @@
       "id": "sync-hint",
       "label": "灰色说明",
       "design": "[data-slot=\"main\"] .sy-hint",
-      "impl": "[class*=\"hint\"]"
+      "impl": "[class*=\"hint\"], [class*=\"Hint\"]"
     },
     {
       "id": "sync-file",
@@ -2391,7 +2391,7 @@
       "id": "sync-set-dialog-title",
       "label": "弹窗标题",
       "design": "[data-slot=\"main\"] .sy-dialog-title",
-      "impl": "[class*=\"dialogTitle\"]",
+      "impl": "[class*=\"dialogHeader\"]",
       "only": [
         "sync-settings"
       ]
@@ -2410,7 +2410,7 @@
       "id": "sync-set-row",
       "label": "设置行",
       "design": "[data-slot=\"main\"] .sy-sec-row",
-      "impl": "[class*=\"settingsRow\"]:not([class*=\"settingsRowMain\"]):not([class*=\"settingsRowLabel\"]):not([class*=\"settingsRowControl\"])",
+      "impl": "[class*=\"sectionOptionRow\"]",
       "only": [
         "sync-settings"
       ],
@@ -2420,7 +2420,7 @@
       "id": "sync-set-row-label",
       "label": "设置行标签",
       "design": "[data-slot=\"main\"] .sy-sec-name",
-      "impl": "[class*=\"settingsRowLabel\"]",
+      "impl": "[class*=\"categoryName\"]",
       "only": [
         "sync-settings"
       ]
@@ -2438,7 +2438,7 @@
       "id": "sync-set-hint",
       "label": "灰色说明",
       "design": "[data-slot=\"main\"] .sy-hint",
-      "impl": "[class*=\"hint\"]",
+      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
       "only": [
         "sync-settings"
       ]
@@ -2467,7 +2467,7 @@
       "id": "sync-cc-title",
       "label": "弹窗标题",
       "design": "[data-slot=\"main\"] .sy-dialog-title",
-      "impl": "[class*=\"dialogTitle\"]",
+      "impl": "[class*=\"dialogHeader\"]",
       "only": [
         "sync-channel-config"
       ]
@@ -2505,7 +2505,7 @@
       "id": "sync-cc-hint",
       "label": "字段说明",
       "design": "[data-slot=\"main\"] .sy-form-hint",
-      "impl": "[class*=\"hint\"]",
+      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
       "only": [
         "sync-channel-config"
       ]
@@ -2608,6 +2608,251 @@
       ]
     },
     {
+      "id": "as.dialog",
+      "label": "同步设置弹窗",
+      "design": "[data-slot=\"main\"] .sy-dialog",
+      "impl": "[data-cm-dialog]",
+      "geometry": true,
+      "only": [
+        "sync-autosync"
+      ]
+    },
+    {
+      "id": "as.head",
+      "label": "弹窗头行",
+      "design": "[data-slot=\"main\"] .sy-dialog-head",
+      "impl": "[class*=\"dialogHeaderRow\"]",
+      "layout": true,
+      "only": [
+        "sync-autosync"
+      ]
+    },
+    {
+      "id": "as.title",
+      "label": "弹窗标题",
+      "design": "[data-slot=\"main\"] .sy-dialog-title",
+      "impl": "[class*=\"dialogHeader\"]:not([class*=\"Row\"])",
+      "only": [
+        "sync-autosync"
+      ]
+    },
+    {
+      "id": "as.body",
+      "label": "弹窗正文",
+      "design": "[data-slot=\"main\"] .sy-dialog-body",
+      "impl": "[class*=\"dialogBody\"]",
+      "layout": true,
+      "only": [
+        "sync-autosync"
+      ]
+    },
+    {
+      "id": "as.row",
+      "label": "设置行",
+      "design": "[data-slot=\"main\"] .sy-auto-row",
+      "impl": "[class*=\"settingsRow\"]:not([class*=\"Main\"]):not([class*=\"Label\"]):not([class*=\"Control\"])",
+      "layout": true,
+      "only": [
+        "sync-autosync"
+      ]
+    },
+    {
+      "id": "as.label",
+      "label": "设置行标签",
+      "design": "[data-slot=\"main\"] .sy-form-label",
+      "impl": "[class*=\"settingsRowLabel\"]",
+      "only": [
+        "sync-autosync"
+      ]
+    },
+    {
+      "id": "as.switch",
+      "label": "总开关",
+      "design": "[data-slot=\"main\"] .sy-switch",
+      "impl": "[class*=\"switchRoot\"]",
+      "geometry": true,
+      "only": [
+        "sync-autosync"
+      ]
+    },
+    {
+      "id": "as.select",
+      "label": "下拉触发器",
+      "design": "[data-slot=\"main\"] .sy-select",
+      "impl": "[class*=\"selectTrigger\"]",
+      "geometry": true,
+      "only": [
+        "sync-autosync"
+      ]
+    },
+    {
+      "id": "as.selectLabel",
+      "label": "下拉文字",
+      "design": "[data-slot=\"main\"] .sy-select-label",
+      "impl": "[class*=\"selectLabel\"]",
+      "only": [
+        "sync-autosync"
+      ]
+    },
+    {
+      "id": "as.badge",
+      "label": "运行状态徽章",
+      "design": "[data-slot=\"main\"] .sy-ch-badge",
+      "impl": "[class*=\"badge\"]",
+      "only": [
+        "sync-autosync"
+      ]
+    },
+    {
+      "id": "as.hint",
+      "label": "灰色说明",
+      "design": "[data-slot=\"main\"] .sy-hint",
+      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
+      "only": [
+        "sync-autosync"
+      ]
+    },
+    {
+      "id": "as.btn",
+      "label": "行内次按钮",
+      "design": "[data-slot=\"main\"] .sy-btn",
+      "impl": "[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "sync-autosync"
+      ]
+    },
+    {
+      "id": "pp.dialog",
+      "label": "推送预览弹窗",
+      "design": "[data-slot=\"main\"] .sy-dialog",
+      "impl": "[data-cm-dialog]",
+      "geometry": true,
+      "only": [
+        "sync-push-preview"
+      ]
+    },
+    {
+      "id": "pp.head",
+      "label": "弹窗头行",
+      "design": "[data-slot=\"main\"] .sy-dialog-head",
+      "impl": "[class*=\"dialogHeaderRow\"]",
+      "layout": true,
+      "only": [
+        "sync-push-preview"
+      ]
+    },
+    {
+      "id": "pp.title",
+      "label": "弹窗标题",
+      "design": "[data-slot=\"main\"] .sy-dialog-title",
+      "impl": "[class*=\"dialogHeader\"]:not([class*=\"Row\"])",
+      "only": [
+        "sync-push-preview"
+      ]
+    },
+    {
+      "id": "pp.close",
+      "label": "关闭按钮",
+      "design": "[data-slot=\"main\"] .sy-icon-btn",
+      "impl": "[class*=\"dialogClose\"]",
+      "geometry": true,
+      "iconOnly": true,
+      "only": [
+        "sync-push-preview"
+      ]
+    },
+    {
+      "id": "pp.body",
+      "label": "弹窗正文",
+      "design": "[data-slot=\"main\"] .sy-dialog-body",
+      "impl": "[class*=\"dialogBody\"]",
+      "layout": true,
+      "only": [
+        "sync-push-preview"
+      ]
+    },
+    {
+      "id": "pp.hint",
+      "label": "灰色说明",
+      "design": "[data-slot=\"main\"] .sy-hint",
+      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
+      "only": [
+        "sync-push-preview"
+      ]
+    },
+    {
+      "id": "pp.alert",
+      "label": "提示带",
+      "design": "[data-slot=\"main\"] .sy-alert",
+      "impl": "[class*=\"banner\"]",
+      "layout": true,
+      "only": [
+        "sync-push-preview"
+      ]
+    },
+    {
+      "id": "pp.list",
+      "label": "分区滚动区",
+      "design": "[data-slot=\"main\"] .sy-list",
+      "impl": "[class*=\"planScroll\"]",
+      "layout": true,
+      "geometry": true,
+      "only": [
+        "sync-push-preview"
+      ]
+    },
+    {
+      "id": "pp.item",
+      "label": "分区行",
+      "design": "[data-slot=\"main\"] .sy-item",
+      "impl": "[class*=\"reportList\"] li",
+      "layout": true,
+      "only": [
+        "sync-push-preview"
+      ]
+    },
+    {
+      "id": "pp.foot",
+      "label": "弹窗底行",
+      "design": "[data-slot=\"main\"] .sy-dialog-foot",
+      "impl": "[class*=\"dialogFooter\"]",
+      "layout": true,
+      "only": [
+        "sync-push-preview"
+      ]
+    },
+    {
+      "id": "pp.btn",
+      "label": "取消按钮",
+      "design": "[data-slot=\"main\"] .sy-dialog-foot .sy-btn:not(.sy-btn-primary)",
+      "impl": "[class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "sync-push-preview"
+      ]
+    },
+    {
+      "id": "pp.btnPrimary",
+      "label": "确认推送按钮",
+      "design": "[data-slot=\"main\"] .sy-dialog-foot .sy-btn-primary",
+      "impl": "[class*=\"dialogFooter\"] button[class*=\"primaryButton\"]",
+      "geometry": true,
+      "only": [
+        "sync-push-preview"
+      ]
+    },
+    {
+      "id": "pp.field",
+      "label": "强制推送勾选行",
+      "design": "[data-slot=\"main\"] .sy-field",
+      "impl": "[class*=\"checkboxRow\"]",
+      "layout": true,
+      "only": [
+        "sync-push-preview"
+      ]
+    },
+    {
       "id": "inc.steps",
       "design": ".p-steps",
       "impl": "[class*=\"stepper\"]",
@@ -2615,7 +2860,8 @@
       "group": "pending",
       "only": [
         "env-incident-drawer"
-      ]
+      ],
+      "note": "稿画 5 步条；实现用 Stepper，容器可在但子项 class 不同"
     },
     {
       "id": "inc.plan",
@@ -2638,7 +2884,7 @@
     {
       "id": "inc.hint",
       "design": ".ev-hint",
-      "impl": "[class*=\"hint\"]",
+      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
       "label": "提示句",
       "only": [
         "env-incident-drawer",
@@ -2783,7 +3029,7 @@
         "env-repair-sessions",
         "env-rollback"
       ],
-      "note": "W154：稿两层导航（段→子页），实现一层；改导航一起解决"
+      "note": "W154：稿两层导航（段→子页），实现一层；这条不单独立项，改导航就一起解决"
     },
     {
       "id": "rp.headTitle",
@@ -2903,7 +3149,7 @@
     {
       "id": "sh.countL",
       "design": ".p-count-l",
-      "impl": "[class*=\"statLabel\"]",
+      "impl": "[class*=\"statLabel\"], [class*=\"stat\"] span:first-child",
       "label": "体征计数·标签",
       "group": "placeholder",
       "only": [
@@ -2938,7 +3184,7 @@
       "only": [
         "env-repair-sessions"
       ],
-      "note": "实现只在会话体检弹窗里出行"
+      "note": "实现只在会话体检弹窗里出行，维护页没有行列表"
     },
     {
       "id": "rb.ledger",
@@ -3084,7 +3330,7 @@
       "id": "pv.title",
       "design": ".ev-title h1",
       "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "label": "预览·标题（两弹窗叠着，命中取首个）",
+      "label": "预览·标题（两个弹窗叠着，命中取首个）",
       "group": "placeholder",
       "only": [
         "env-rollback-preview"
