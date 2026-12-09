@@ -66,6 +66,75 @@
         "schedule": {
           "design": "schedule.html",
           "impl": "schedule.html"
+        },
+        "export": {
+          "design": "export.html",
+          "impl": "export.html"
+        },
+        "import": {
+          "design": "import.html",
+          "impl": "import.html"
+        },
+        "foreign": {
+          "design": "foreign.html",
+          "impl": "foreign.html"
+        }
+      }
+    },
+    "sync-page": {
+      "designDir": ".tmp/design/sync-page",
+      "screens": {
+        "sync-main": {
+          "design": "sync-main.html",
+          "impl": "sync-main.html"
+        },
+        "sync-banners": {
+          "design": "sync-banners.html",
+          "impl": "sync-banners.html"
+        },
+        "sync-channel-menu": {
+          "design": "sync-channel-menu.html",
+          "impl": "sync-channel-menu.html"
+        },
+        "sync-workdir": {
+          "design": "sync-workdir.html",
+          "impl": "sync-workdir.html"
+        },
+        "sync-v2-tasks": {
+          "design": "sync-v2-tasks.html",
+          "impl": "sync-v2-tasks.html"
+        },
+        "sync-confirm": {
+          "design": "sync-confirm.html",
+          "impl": null
+        },
+        "sync-conflict": {
+          "design": "sync-conflict.html",
+          "impl": null
+        },
+        "sync-settings": {
+          "design": "sync-settings.html",
+          "impl": null
+        },
+        "sync-autosync": {
+          "design": "sync-autosync.html",
+          "impl": null
+        },
+        "sync-channel-config": {
+          "design": "sync-channel-config.html",
+          "impl": null
+        },
+        "sync-diff": {
+          "design": "sync-diff.html",
+          "impl": null
+        },
+        "sync-restore": {
+          "design": "sync-restore.html",
+          "impl": null
+        },
+        "sync-push-preview": {
+          "design": "sync-push-preview.html",
+          "impl": null
         }
       }
     }
@@ -1791,6 +1860,425 @@
       "only": [
         "env-cleanup"
       ]
+    },
+    {
+      "id": "hp.xHead",
+      "label": "导出·标题块",
+      "design": ".sy-head",
+      "impl": "[class*=\"sectionTitleBlock\"]",
+      "layout": true,
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xTools",
+      "label": "导出·工具条",
+      "design": ".hm-action-row",
+      "impl": "[class*=\"actionRow\"]",
+      "layout": true,
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xToolPrimary",
+      "label": "导出·开始导出",
+      "design": ".hm-action-row .sy-btn-primary",
+      "impl": "[class*=\"actionRow\"] button[class*=\"primaryButton\"]",
+      "geometry": true,
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xToolGhost",
+      "label": "导出·选择内容",
+      "design": ".hm-action-row .sy-btn:not(.sy-btn-primary)",
+      "impl": "[class*=\"actionRow\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xOpts",
+      "label": "导出·安全选项行",
+      "design": ".hm-options",
+      "impl": "[class*=\"optionsRow\"]",
+      "layout": true,
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xTwoCol",
+      "label": "导出·命名两列",
+      "design": ".hm-two-col",
+      "impl": "[class*=\"secretFields\"]",
+      "layout": true,
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xField",
+      "label": "导出·字段",
+      "design": ".sy-form-row",
+      "impl": "[class*=\"field\"]",
+      "layout": true,
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xInput",
+      "label": "导出·输入框",
+      "design": ".sy-input",
+      "impl": "input[class*=\"input\"]",
+      "geometry": true,
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xCard",
+      "label": "导出·构成卡",
+      "design": ".hm-card",
+      "impl": "[class*=\"fillViewport\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xCardHead",
+      "label": "导出·构成卡头",
+      "design": ".hm-card-head",
+      "impl": "[class*=\"groupHeader\"]",
+      "layout": true,
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xCardTitle",
+      "label": "导出·构成卡标题",
+      "design": ".hm-card-title",
+      "impl": "[class*=\"groupLabel\"]",
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xCardHint",
+      "label": "导出·构成卡合计",
+      "design": ".hm-card-hint",
+      "impl": "[class*=\"hint\"]",
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xRows",
+      "label": "导出·分区清单",
+      "design": ".hm-rows",
+      "impl": "[class*=\"compositionViewport\"]",
+      "layout": true,
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xRow",
+      "label": "导出·分区行",
+      "design": ".hm-comp-row",
+      "impl": "[class*=\"sectionRow\"]",
+      "layout": true,
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xName",
+      "label": "导出·分区名",
+      "design": ".hm-comp-name",
+      "impl": "[class*=\"sectionName\"]",
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xMetaCount",
+      "label": "导出·分区条目数",
+      "design": ".hm-comp-meta",
+      "impl": "[class*=\"sectionCount\"]",
+      "note": "稿把 adapter · 条目数 · 体积写成一个 meta span；实现拆成 count + size 两个 span，因此同名条目比两次",
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.xMetaSize",
+      "label": "导出·分区体积",
+      "design": ".hm-comp-meta",
+      "impl": "[class*=\"sectionSize\"]",
+      "only": [
+        "export"
+      ]
+    },
+    {
+      "id": "hp.iHead",
+      "label": "导入·标题块",
+      "design": ".sy-head",
+      "impl": "[class*=\"sectionTitleBlock\"]",
+      "layout": true,
+      "only": [
+        "import"
+      ]
+    },
+    {
+      "id": "hp.iTitle",
+      "label": "导入·标题",
+      "design": ".sy-title",
+      "impl": "[class*=\"sectionTitle\"]",
+      "only": [
+        "import"
+      ]
+    },
+    {
+      "id": "hp.iSteps",
+      "label": "导入·步骤条",
+      "design": ".hm-wire-steps",
+      "impl": "[class*=\"stepper\"]",
+      "layout": true,
+      "only": [
+        "import"
+      ]
+    },
+    {
+      "id": "hp.iStep",
+      "label": "导入·步骤",
+      "design": ".hm-wire-step",
+      "impl": "[class*=\"stepperStep\"]",
+      "layout": true,
+      "only": [
+        "import"
+      ]
+    },
+    {
+      "id": "hp.iStepN",
+      "label": "导入·步骤序号",
+      "design": ".hm-wire-n",
+      "impl": "[class*=\"stepperDot\"]",
+      "only": [
+        "import"
+      ]
+    },
+    {
+      "id": "hp.iStepT",
+      "label": "导入·步骤名",
+      "design": ".hm-wire-t",
+      "impl": "[class*=\"stepperLabel\"]",
+      "only": [
+        "import"
+      ]
+    },
+    {
+      "id": "hp.iDrop",
+      "label": "导入·拖放区",
+      "design": ".hm-drop",
+      "impl": "[class*=\"dropZone\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "import"
+      ]
+    },
+    {
+      "id": "hp.fHead",
+      "label": "外部来源·标题块",
+      "design": ".sy-head",
+      "impl": "[class*=\"sectionTitleBlock\"]",
+      "layout": true,
+      "only": [
+        "foreign"
+      ]
+    },
+    {
+      "id": "hp.fTitle",
+      "label": "外部来源·标题",
+      "design": ".sy-title",
+      "impl": "[class*=\"sectionTitle\"]",
+      "only": [
+        "foreign"
+      ]
+    },
+    {
+      "id": "hp.fCard",
+      "label": "外部来源·来源卡",
+      "design": ".hm-card",
+      "impl": "[class*=\"marketReviewPage\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "foreign"
+      ]
+    },
+    {
+      "id": "hp.fCardHead",
+      "label": "外部来源·卡头",
+      "design": ".hm-card-head",
+      "impl": "[class*=\"sectionTitleRow\"]",
+      "layout": true,
+      "only": [
+        "foreign"
+      ]
+    },
+    {
+      "id": "hp.fCardHint",
+      "label": "外部来源·来源计数",
+      "design": ".hm-card-hint",
+      "impl": "[class*=\"hint\"]",
+      "only": [
+        "foreign"
+      ]
+    },
+    {
+      "id": "hp.fRows",
+      "label": "外部来源·来源列表",
+      "design": ".hm-rows",
+      "impl": "[class*=\"sourceList\"]",
+      "layout": true,
+      "only": [
+        "foreign"
+      ]
+    },
+    {
+      "id": "hp.fRow",
+      "label": "外部来源·来源行",
+      "design": ".hm-src-row",
+      "impl": "[class*=\"sourceRow\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "foreign"
+      ]
+    },
+    {
+      "id": "hp.fName",
+      "label": "外部来源·来源名",
+      "design": ".sy-sec-name",
+      "impl": "[class*=\"sourceRowName\"]",
+      "only": [
+        "foreign"
+      ]
+    },
+    {
+      "id": "hp.fPath",
+      "label": "外部来源·命中路径",
+      "design": ".hm-src-path",
+      "impl": "[class*=\"sourcePaths\"]",
+      "only": [
+        "foreign"
+      ]
+    },
+    {
+      "id": "hp.fActions",
+      "label": "外部来源·动作行",
+      "design": ".hm-action-row",
+      "impl": "[class*=\"actionRow\"]",
+      "layout": true,
+      "only": [
+        "foreign"
+      ]
+    },
+    {
+      "id": "hp.fBtn",
+      "label": "外部来源·动作按钮",
+      "design": ".hm-action-row .sy-btn",
+      "impl": "[class*=\"actionRow\"] button",
+      "geometry": true,
+      "only": [
+        "foreign"
+      ]
+    },
+    {
+      "id": "sync-page",
+      "label": "页面栅格",
+      "design": "[data-slot=\"main\"] .sy",
+      "impl": "[class*=\"viewBody\"]",
+      "layout": true
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "design": "[data-slot=\"main\"] .sy-head",
+      "impl": "[class*=\"headRow\"]",
+      "layout": true
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "design": "[data-slot=\"main\"] .sy-title",
+      "impl": "h3[class*=\"sectionTitle\"]"
+    },
+    {
+      "id": "sync-meta",
+      "label": "页副标题",
+      "design": "[data-slot=\"main\"] .sy-meta",
+      "impl": "[class*=\"sectionSubtitle\"]"
+    },
+    {
+      "id": "sync-alert",
+      "label": "提示条",
+      "design": "[data-slot=\"main\"] .sy-alert",
+      "impl": "[class*=\"banner\"]"
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "design": "[data-slot=\"main\"] .sy-card",
+      "impl": "[class*=\"card\"]",
+      "layout": true
+    },
+    {
+      "id": "sync-card-title",
+      "label": "卡标题",
+      "design": "[data-slot=\"main\"] .sy-card-title",
+      "impl": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]"
+    },
+    {
+      "id": "sync-card-desc",
+      "label": "卡说明",
+      "design": "[data-slot=\"main\"] .sy-card-desc",
+      "impl": "[class*=\"categoryDesc\"]"
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "design": "[data-slot=\"main\"] .sy-ch-badge",
+      "impl": "[class*=\"badge\"]"
+    },
+    {
+      "id": "sync-hint",
+      "label": "灰色说明",
+      "design": "[data-slot=\"main\"] .sy-hint",
+      "impl": "[class*=\"hint\"]"
+    },
+    {
+      "id": "sync-file",
+      "label": "等宽路径",
+      "design": "[data-slot=\"main\"] .sy-file",
+      "impl": "[class*=\"mono\"]"
+    },
+    {
+      "id": "sync-stat-row",
+      "label": "指标行",
+      "design": "[data-slot=\"main\"] .sy-stat-row",
+      "impl": "[class*=\"statRow\"]",
+      "layout": true
     }
   ]
 }

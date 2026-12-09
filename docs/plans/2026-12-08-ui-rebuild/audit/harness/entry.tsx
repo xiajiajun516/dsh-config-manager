@@ -26,6 +26,8 @@ import { zh as recoveryZh } from '../../../../../src/client/recovery/recovery-lo
 /* home-page 空间夹具（home / picker / schedule）单独成文件：entry.tsx 是多人在改的共享文件，
    这里只多一道转发，减少冲突面。 */
 import { renderHomePageScreen } from './home-page-screens.tsx'
+/* sync-page 空间夹具（13 屏 / 6 个渲染单元）同样单独成文件，理由同上。 */
+import { renderSyncPageScreen } from './sync-page-screens.tsx'
 
 const baseline = new Date('2026-12-07T23:30:00').getTime()
 const RealDate = Date
@@ -426,11 +428,11 @@ function render() {
   const root = document.getElementById('root')
   if (!root) return
 
-  /* 环境页三屏：同一棵 EnvironmentPanel 树，只切 subView。
-     env-profiles → 档案 seg（subView='list'）
-     env-health / env-space → 维护与诊断 seg（subView='maintenance'），差别在 api 数据 */
+  /* 环境页三屏：同一棵 EnvironmentPanel 树，只切 subView（2026-12-09 导航改 3 段后的映射）。
+     env-profiles → 档案（list）· env-health → 健康（health）· env-space / env-cleanup → 空间（space） */
   if (screen === 'env-profiles' || screen === 'env-health' || screen === 'env-space' || screen === 'env-cleanup') {
-    runStore.patch({ profiles: { subView: screen === 'env-profiles' ? 'list' : 'maintenance' } })
+    const envView = screen === 'env-profiles' ? 'list' : screen === 'env-health' ? 'health' : 'space'
+    runStore.patch({ profiles: { subView: envView } })
     createRoot(root).render(<EnvBody />)
     /* env-cleanup：稿的默认态就是「清理确认弹层」，而 ConfirmDialog 由 DiskUsageCard 内部
        `confirmOpen` state 驱动 —— 静态夹具点不开，只能在数据落地后**替用户点一下「立即清理」**。
@@ -447,6 +449,8 @@ function render() {
   }
 
   if (renderHomePageScreen(screen, root, t, uiT)) return
+
+  if (renderSyncPageScreen(screen, root, t, uiT)) return
 
   if (dialogTargets[screen] !== undefined) {
     createRoot(root).render(
