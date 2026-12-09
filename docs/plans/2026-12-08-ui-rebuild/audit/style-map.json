@@ -30,6 +30,40 @@
           "impl": "pull.html"
         }
       }
+    },
+    "environment-page": {
+      "designDir": ".tmp/design/environment-page",
+      "screens": {
+        "env-profiles": {
+          "design": "env-profiles.html",
+          "impl": "env-profiles.html"
+        },
+        "env-health": {
+          "design": "env-health.html",
+          "impl": "env-health.html"
+        },
+        "env-space": {
+          "design": "env-space.html",
+          "impl": "env-space.html"
+        }
+      }
+    },
+    "home-page": {
+      "designDir": ".tmp/design/home-page",
+      "screens": {
+        "home": {
+          "design": "home.html",
+          "impl": "home.html"
+        },
+        "picker": {
+          "design": "picker.html",
+          "impl": "picker.html"
+        },
+        "schedule": {
+          "design": "schedule.html",
+          "impl": "schedule.html"
+        }
+      }
     }
   },
   "components": [
@@ -709,7 +743,7 @@
       "id": "delete.message",
       "label": "删除·正文",
       "design": ".lb-page .sy-hint",
-      "impl": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "impl": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"]",
       "only": [
         "delete"
       ]
@@ -718,7 +752,7 @@
       "id": "delete.file",
       "label": "删除·文件名",
       "design": ".lb-mono",
-      "impl": "[data-cm-dialog] [class*=\"confirmMessage\"] [class*=\"mono\"]",
+      "impl": "[data-cm-dialog] [class*=\"confirmDescription\"] code",
       "only": [
         "delete"
       ],
@@ -772,6 +806,865 @@
       "geometry": true,
       "only": [
         "pull"
+      ]
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "design": ".ev-body",
+      "impl": "[class*=\"viewBody\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "env-profiles",
+        "env-health",
+        "env-space"
+      ]
+    },
+    {
+      "id": "env.segRow",
+      "label": "分段导航行",
+      "design": ".p-views",
+      "impl": "[class*=\"viewBody\"] > [class*=\"actionRow\"]:first-child",
+      "layout": true,
+      "note": "actionRow 在实现里出现 3~7 次，只取 viewBody 的第一个子元素（就是放 Segmented 的那一行）",
+      "only": [
+        "env-profiles",
+        "env-health",
+        "env-space"
+      ]
+    },
+    {
+      "id": "env.seg",
+      "label": "分段导航",
+      "design": ".ev-seg",
+      "impl": "[class*=\"segGroup\"]",
+      "geometry": true,
+      "layout": true,
+      "note": "稿 3 段（健康/档案/空间），实现 2 段（档案/维护与诊断）。这一条整条归「待定-seg」，不算结构差也不算样式差。",
+      "only": [
+        "env-profiles",
+        "env-health",
+        "env-space"
+      ]
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项（待定-seg）",
+      "design": ".ev-seg-item",
+      "impl": "[class*=\"segItem\"]",
+      "geometry": true,
+      "only": [
+        "env-profiles",
+        "env-health",
+        "env-space"
+      ]
+    },
+    {
+      "id": "env.segItemOn",
+      "label": "分段项·选中",
+      "design": ".ev-seg-item[data-active]",
+      "impl": "[class*=\"segItem\"][data-active]",
+      "geometry": true,
+      "only": [
+        "env-profiles",
+        "env-health",
+        "env-space"
+      ]
+    },
+    {
+      "id": "env.card",
+      "label": "卡片",
+      "design": ".ev-card",
+      "impl": "[class*=\"card\"]:not([class*=\"diskUsageCard\"]):not([class*=\"activityCard\"]):not([class*=\"coverageCard\"])",
+      "geometry": true,
+      "layout": true,
+      "note": "稿的 .ev-card 是通用容器；实现同语义的类名就是 card，另有 diskUsageCard / activityCard / coverageCard 三个子类要排掉",
+      "only": [
+        "env-profiles",
+        "env-space"
+      ]
+    },
+    {
+      "id": "env.cardHead",
+      "label": "卡片头行",
+      "design": ".ev-card-head",
+      "impl": "[class*=\"groupHeader\"]",
+      "layout": true,
+      "only": [
+        "env-space"
+      ]
+    },
+    {
+      "id": "env.cardLabel",
+      "label": "卡片标签",
+      "design": ".ev-label",
+      "impl": "[class*=\"groupLabel\"]",
+      "only": [
+        "env-profiles",
+        "env-health",
+        "env-space"
+      ]
+    },
+    {
+      "id": "bar.top",
+      "label": "档案顶栏",
+      "design": ".p-topbar",
+      "impl": "[class*=\"listHeaderRow\"]",
+      "geometry": true,
+      "layout": true,
+      "note": "稿顶栏 = 标签 + spacer + 刷新 + 新建档案；实现 listHeaderRow = 标签 + 计数 + 刷新，新建表单是独立一张卡（结构差）",
+      "only": [
+        "env-profiles"
+      ]
+    },
+    {
+      "id": "band.runRow",
+      "label": "运行状态行",
+      "design": ".p-runrow",
+      "impl": "[class*=\"kvRow\"]",
+      "layout": true,
+      "note": "稿 .p-runband 是独立带（带底/分隔线）；实现是 Card 里的 kvRow，没有带容器",
+      "only": [
+        "env-profiles"
+      ]
+    },
+    {
+      "id": "band.runName",
+      "label": "运行行·档案名",
+      "design": ".p-run-name",
+      "impl": "[class*=\"kvKey\"]",
+      "only": [
+        "env-profiles"
+      ]
+    },
+    {
+      "id": "band.runMeta",
+      "label": "运行行·端口与来源",
+      "design": ".p-run-meta",
+      "impl": "[class*=\"kvValue\"]",
+      "only": [
+        "env-profiles"
+      ]
+    },
+    {
+      "id": "row.listWrap",
+      "label": "档案列表容器",
+      "design": ".ev-list",
+      "impl": "[class*=\"snapshotList\"]",
+      "layout": true,
+      "only": [
+        "env-profiles"
+      ]
+    },
+    {
+      "id": "row.root",
+      "label": "档案行",
+      "design": ".ev-row.p-row",
+      "impl": "[class*=\"profileRow\"]:not([class*=\"profileRowHeader\"]):not([class*=\"profileRowMain\"]):not([class*=\"profileRowMeta\"]):not([class*=\"profileRowName\"]):not([class*=\"profileRowTitle\"])",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "env-profiles"
+      ]
+    },
+    {
+      "id": "row.head",
+      "label": "档案行·头",
+      "design": ".ev-row-head",
+      "impl": "[class*=\"profileRowHeader\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "env-profiles"
+      ]
+    },
+    {
+      "id": "row.main",
+      "label": "档案行·主按钮",
+      "design": ".ev-row-main",
+      "impl": "[class*=\"profileRowMain\"]",
+      "layout": true,
+      "only": [
+        "env-profiles"
+      ]
+    },
+    {
+      "id": "row.title",
+      "label": "档案行·标题行",
+      "design": ".ev-row-title",
+      "impl": "[class*=\"profileRowTitle\"]",
+      "layout": true,
+      "only": [
+        "env-profiles"
+      ]
+    },
+    {
+      "id": "row.name",
+      "label": "档案行·档案名",
+      "design": ".ev-mono.ev-row-name",
+      "impl": "[class*=\"profileRowName\"]",
+      "only": [
+        "env-profiles"
+      ]
+    },
+    {
+      "id": "row.meta",
+      "label": "档案行·元信息",
+      "design": ".ev-row-meta",
+      "impl": "[class*=\"profileRowMeta\"]",
+      "only": [
+        "env-profiles"
+      ]
+    },
+    {
+      "id": "row.badges",
+      "label": "档案行·徽章组",
+      "design": ".ev-badges",
+      "impl": "[class*=\"badgeRow\"]",
+      "layout": true,
+      "only": [
+        "env-profiles"
+      ]
+    },
+    {
+      "id": "row.badge",
+      "label": "徽章",
+      "design": ".ev-badge",
+      "impl": "[class*=\"badge\"]",
+      "geometry": true,
+      "only": [
+        "env-profiles",
+        "env-health",
+        "env-space"
+      ]
+    },
+    {
+      "id": "row.more",
+      "label": "行内更多（⋯）",
+      "design": ".p-morebtn",
+      "impl": "[class*=\"navMoreRoot\"] button",
+      "geometry": true,
+      "iconOnly": true,
+      "only": [
+        "env-profiles"
+      ]
+    },
+    {
+      "id": "row.button",
+      "label": "行内按钮",
+      "design": ".ev-btn",
+      "impl": "button[class*=\"ghostButton\"], button[class*=\"primaryButton\"]",
+      "geometry": true,
+      "only": [
+        "env-profiles"
+      ]
+    },
+    {
+      "id": "row.acts",
+      "label": "行内动作组（实现缺容器）",
+      "design": ".ev-row-acts",
+      "impl": "[class*=\"profileRowActs\"]",
+      "layout": true,
+      "note": "实现没有动作组容器：按钮直接是 profileRowHeader 的子元素 ⇒ 恒「缺」。属结构差，不是样式差。",
+      "only": [
+        "env-profiles"
+      ]
+    },
+    {
+      "id": "band.status",
+      "label": "状态带",
+      "design": ".p-band",
+      "impl": "[class*=\"statusLine\"]",
+      "geometry": true,
+      "layout": true,
+      "note": "稿 .p-band 是横向色带（dot + 文案 + meta）；实现 statusLine 是状态行，形态不同",
+      "only": [
+        "env-health"
+      ]
+    },
+    {
+      "id": "metric.grid",
+      "label": "指标卡网格（实现缺）",
+      "design": ".p-metrics",
+      "impl": "[class*=\"metricGrid\"]",
+      "layout": true,
+      "note": "稿「健康」= 4 张导航卡网格；实现是一整页连续诊断块 ⇒ 恒「缺」。结构差（env-inventory.md §6 S2）。",
+      "only": [
+        "env-health"
+      ]
+    },
+    {
+      "id": "metric.card",
+      "label": "指标卡（实现缺）",
+      "design": ".p-metric-card",
+      "impl": "[class*=\"metricCard\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "env-health"
+      ]
+    },
+    {
+      "id": "metric.value",
+      "label": "指标卡·主数字（实现缺）",
+      "design": ".p-metric-v",
+      "impl": "[class*=\"metricCard\"] [class*=\"metricValue\"]",
+      "only": [
+        "env-health"
+      ]
+    },
+    {
+      "id": "metric.line",
+      "label": "指标卡·说明行（实现缺）",
+      "design": ".p-metric-line",
+      "impl": "[class*=\"metricCard\"] [class*=\"metricLine\"]",
+      "only": [
+        "env-health"
+      ]
+    },
+    {
+      "id": "metric.enter",
+      "label": "指标卡·进入（实现缺）",
+      "design": ".p-enter",
+      "impl": "[class*=\"metricCard\"] [class*=\"metricEnter\"]",
+      "only": [
+        "env-health"
+      ]
+    },
+    {
+      "id": "du.row",
+      "label": "占用行",
+      "design": ".p-du",
+      "impl": "[class*=\"duRow\"]:not([class*=\"duRowName\"]):not([class*=\"duRowSize\"]):not([class*=\"duRowPolicy\"]):not([class*=\"duRowNote\"])",
+      "geometry": true,
+      "layout": true,
+      "note": "稿 6 行分区 + 2 行遗留子行（.p-subline，两种行）；实现 13 个分区 + 遗留共用同一种 duRow ⇒ 行数必然不等",
+      "only": [
+        "env-space"
+      ]
+    },
+    {
+      "id": "du.name",
+      "label": "占用行·名称",
+      "design": ".p-du-name",
+      "impl": "[class*=\"duRowName\"]",
+      "only": [
+        "env-space"
+      ]
+    },
+    {
+      "id": "du.size",
+      "label": "占用行·大小",
+      "design": ".p-du-size",
+      "impl": "[class*=\"duRowSize\"]",
+      "only": [
+        "env-space"
+      ]
+    },
+    {
+      "id": "du.policy",
+      "label": "占用行·策略",
+      "design": ".p-du-policy",
+      "impl": "[class*=\"duRowPolicy\"]",
+      "only": [
+        "env-space"
+      ]
+    },
+    {
+      "id": "du.total",
+      "label": "占用合计行",
+      "design": ".p-du + .p-du-name:first-of-type",
+      "impl": "[class*=\"cellMeta\"]",
+      "note": "占位映射：稿合计在《盘上有什么》卡第一行，实现是 cellMeta 一行；只比字号/颜色",
+      "only": [
+        "env-space"
+      ]
+    },
+    {
+      "id": "cov.count",
+      "label": "覆盖计数",
+      "design": ".p-bucket",
+      "impl": "[class*=\"coverageCount\"]",
+      "layout": true,
+      "only": [
+        "env-space"
+      ]
+    },
+    {
+      "id": "cov.label",
+      "label": "覆盖计数·标签",
+      "design": ".p-count-l",
+      "impl": "[class*=\"coverageCountLabel\"]",
+      "only": [
+        "env-space"
+      ]
+    },
+    {
+      "id": "cov.value",
+      "label": "覆盖计数·值",
+      "design": ".p-count-v",
+      "impl": "[class*=\"coverageCountValue\"]",
+      "only": [
+        "env-space"
+      ]
+    },
+    {
+      "id": "clean.bar",
+      "label": "清理勾选行",
+      "design": ".p-cleanbar",
+      "impl": "[class*=\"cleanupLines\"]",
+      "layout": true,
+      "only": [
+        "env-space"
+      ]
+    },
+    {
+      "id": "clean.opt",
+      "label": "清理勾选项",
+      "design": ".ev-check",
+      "impl": "[class*=\"cleanupOption\"]",
+      "layout": true,
+      "only": [
+        "env-space"
+      ]
+    },
+    {
+      "id": "clean.action",
+      "label": "立即清理按钮",
+      "design": ".ev-btn[data-variant=\"danger\"]",
+      "impl": "button[class*=\"cleanupAction\"]",
+      "geometry": true,
+      "only": [
+        "env-space"
+      ]
+    },
+    {
+      "id": "dlg.mask",
+      "label": "弹窗遮罩",
+      "design": ".sy-veil",
+      "impl": "[class*=\"dialogMask\"]",
+      "geometry": true,
+      "note": "稿铺满 1280 整窗；夹具视口 562×664，尺寸差不参与判定",
+      "only": [
+        "picker"
+      ]
+    },
+    {
+      "id": "dlg.card",
+      "label": "弹窗卡片",
+      "design": ".sy-dialog",
+      "impl": "[data-cm-dialog]",
+      "geometry": true,
+      "layout": true,
+      "note": "稿 520×740（比槽位 664 高，溢出视口）；实现宽 514 由 dialogWide 96% 上限决定",
+      "only": [
+        "picker"
+      ]
+    },
+    {
+      "id": "hp.page",
+      "label": "页面容器",
+      "design": ".hm-page",
+      "impl": "[class*=\"viewBody\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.strip",
+      "label": "状态条",
+      "design": ".hm-strip",
+      "impl": "[class*=\"statStrip\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.health",
+      "label": "健康徽章",
+      "design": ".hm-health",
+      "impl": "[class*=\"statHealth\"]",
+      "layout": true,
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.seg",
+      "label": "状态段",
+      "design": ".hm-seg",
+      "impl": "button[class*=\"statSeg\"]",
+      "layout": true,
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.segDim",
+      "label": "状态段附注",
+      "design": ".hm-seg-dim",
+      "impl": "[class*=\"statSegDim\"]",
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.tools",
+      "label": "工具条",
+      "design": ".hm-tools",
+      "impl": "[class*=\"toolRow\"]",
+      "layout": true,
+      "only": [
+        "home"
+      ],
+      "geometry": true
+    },
+    {
+      "id": "hp.toolPrimary",
+      "label": "工具条主按钮",
+      "design": ".hm-tools .sy-btn-primary",
+      "impl": "[class*=\"toolRow\"] button[class*=\"primaryButton\"]",
+      "geometry": true,
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.toolGhost",
+      "label": "工具条次按钮",
+      "design": ".hm-tools .sy-btn:not(.sy-btn-primary)",
+      "impl": "[class*=\"toolRow\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.card",
+      "label": "活动卡",
+      "design": ".hm-card",
+      "impl": "[class*=\"activityCard\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.cardHead",
+      "label": "活动卡头",
+      "design": ".hm-card-head",
+      "impl": "[class*=\"activityHeader\"]",
+      "layout": true,
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.cardTitle",
+      "label": "活动卡标题",
+      "design": ".hm-card-title",
+      "impl": "[class*=\"activityTitle\"]",
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.tableHead",
+      "label": "活动表头",
+      "design": ".hm-head",
+      "impl": "[class*=\"activityHead\"]:not([class*=\"activityHeader\"])",
+      "layout": true,
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.rows",
+      "label": "活动行容器",
+      "design": ".hm-rows",
+      "impl": "[class*=\"activityRows\"]",
+      "layout": true,
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.row",
+      "label": "活动行",
+      "design": ".hm-row",
+      "impl": "[class*=\"activityRow\"]:not([class*=\"activityRowAction\"]):not([class*=\"activityRows\"])",
+      "layout": true,
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.time",
+      "label": "活动时间",
+      "design": ".hm-time",
+      "impl": "[class*=\"activityTime\"]",
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.kind",
+      "label": "活动动作",
+      "design": ".hm-kind",
+      "impl": "[class*=\"activityKind\"]",
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.sum",
+      "label": "活动详情",
+      "design": ".hm-sum",
+      "impl": "[class*=\"activitySummary\"]:not([class*=\"activitySummaryText\"])",
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.sumText",
+      "label": "活动详情文本",
+      "design": ".hm-sum > span",
+      "impl": "[class*=\"activitySummaryText\"]",
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.badge",
+      "label": "活动结果列",
+      "design": ".hm-badge",
+      "impl": "[class*=\"activityBadge\"]",
+      "layout": true,
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.ok",
+      "label": "活动结果（ok）",
+      "design": ".hm-ok",
+      "impl": "[class*=\"activityResultOk\"]",
+      "layout": true,
+      "only": [
+        "home"
+      ]
+    },
+    {
+      "id": "hp.pickerBar",
+      "label": "选择器工具条",
+      "design": ".hm-tools",
+      "impl": "[class*=\"pickerToolbar\"]",
+      "layout": true,
+      "only": [
+        "picker"
+      ]
+    },
+    {
+      "id": "hp.pickerSearch",
+      "label": "选择器搜索框",
+      "design": ".hm-search",
+      "impl": "[class*=\"pickerToolbar\"] input",
+      "geometry": true,
+      "only": [
+        "picker"
+      ]
+    },
+    {
+      "id": "hp.pickerBtn",
+      "label": "选择器全选/全不选",
+      "design": ".hm-tools .sy-btn",
+      "impl": "[class*=\"pickerToolbar\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "picker"
+      ]
+    },
+    {
+      "id": "hp.pickerCount",
+      "label": "选择器已选计数",
+      "design": ".hm-count",
+      "impl": "[class*=\"pickerToolbarCount\"]",
+      "only": [
+        "picker"
+      ]
+    },
+    {
+      "id": "hp.tree",
+      "label": "选择器树",
+      "design": ".hm-tree",
+      "impl": "[class*=\"pickerList\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "picker"
+      ]
+    },
+    {
+      "id": "hp.tgroup",
+      "label": "树分组标题",
+      "design": ".hm-tgroup",
+      "impl": "[class*=\"pickerGroupTitle\"]",
+      "layout": true,
+      "only": [
+        "picker"
+      ]
+    },
+    {
+      "id": "hp.tgroupName",
+      "label": "树分组名",
+      "design": ".hm-tgroup",
+      "impl": "[class*=\"pickerGroupTitleName\"]",
+      "only": [
+        "picker"
+      ]
+    },
+    {
+      "id": "hp.trow",
+      "label": "树行",
+      "design": ".hm-trow",
+      "impl": "[class*=\"pickerTreeRow\"]",
+      "layout": true,
+      "only": [
+        "picker"
+      ]
+    },
+    {
+      "id": "hp.tname",
+      "label": "树行名",
+      "design": ".hm-tname",
+      "impl": "[class*=\"categoryName\"]",
+      "only": [
+        "picker"
+      ]
+    },
+    {
+      "id": "hp.tmeta",
+      "label": "树行计数·体积",
+      "design": ".hm-tmeta",
+      "impl": "[class*=\"pickerTreeRow\"] [class*=\"pickerCount\"]",
+      "only": [
+        "picker"
+      ]
+    },
+    {
+      "id": "hp.tchild",
+      "label": "插件子行",
+      "design": ".hm-tchild",
+      "impl": "[class*=\"pickerUnit\"]:not([class*=\"pickerUnitName\"]):not([class*=\"pickerUnitDetail\"])",
+      "layout": true,
+      "only": [
+        "picker"
+      ]
+    },
+    {
+      "id": "hp.footSum",
+      "label": "选择器页脚合计",
+      "design": ".hm-foot-sum",
+      "impl": "[class*=\"pickerFooter\"]",
+      "only": [
+        "picker"
+      ]
+    },
+    {
+      "id": "hp.secCard",
+      "label": "分区卡",
+      "design": ".sy-dialog",
+      "impl": "[class*=\"card\"]:not([class*=\"dialogCard\"])",
+      "geometry": true,
+      "layout": true,
+      "note": "稿是 520×740 居中弹窗；实现是同层 Card（BackupSectionsPicker 文件头写明复用外层 Modal）",
+      "only": [
+        "schedule"
+      ]
+    },
+    {
+      "id": "hp.secHead",
+      "label": "分区卡头",
+      "design": ".sy-dialog-head",
+      "impl": "[class*=\"groupHeader\"]",
+      "layout": true,
+      "only": [
+        "schedule"
+      ]
+    },
+    {
+      "id": "hp.secTitle",
+      "label": "分区卡标题",
+      "design": ".sy-dialog-title",
+      "impl": "[class*=\"groupLabel\"]",
+      "only": [
+        "schedule"
+      ]
+    },
+    {
+      "id": "hp.secList",
+      "label": "分区列表",
+      "design": ".sy-list",
+      "impl": "[class*=\"pickerList\"]",
+      "layout": true,
+      "only": [
+        "schedule"
+      ]
+    },
+    {
+      "id": "hp.secGroup",
+      "label": "分区组标题",
+      "design": ".sy-sec-title",
+      "impl": "[class*=\"pickerGroupTitle\"]",
+      "layout": true,
+      "only": [
+        "schedule"
+      ]
+    },
+    {
+      "id": "hp.secRow",
+      "label": "分区行",
+      "design": ".sy-sec-row",
+      "impl": "[class*=\"pickerTreeRow\"]",
+      "layout": true,
+      "only": [
+        "schedule"
+      ]
+    },
+    {
+      "id": "hp.secName",
+      "label": "分区名",
+      "design": ".sy-sec-name",
+      "impl": "[class*=\"categoryName\"]",
+      "only": [
+        "schedule"
+      ]
+    },
+    {
+      "id": "hp.secCheck",
+      "label": "分区勾选框",
+      "design": ".sy-sec-id.hm-check",
+      "impl": "[class*=\"checkboxRow\"] input",
+      "geometry": true,
+      "iconOnly": true,
+      "only": [
+        "schedule"
+      ]
+    },
+    {
+      "id": "hp.secFoot",
+      "label": "分区卡底栏",
+      "design": ".sy-dialog-foot",
+      "impl": "[class*=\"actionRow\"]",
+      "layout": true,
+      "only": [
+        "schedule"
       ]
     }
   ]

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>env-profiles · 环境 · 档案</title>
+<link rel="stylesheet" href="./styles/tokens.css">
+<style>
+  /* 与 library.html 同一套骨架：100% 铺满，不加自己的宽度与 padding
+     （槽位自己的 24px 左右/底部 padding 由 compare 的视口承担）。 */
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+  /* 宿主基线：稿的 .dsh-app 写 font: 400 14px/1.5 var(--dsh-font)。
+     夹具没有外壳，这条必须自己补，否则继承字号回落 16px / normal。 */
+  #dsh-config-manager-root { display: flex; flex-direction: column; width: 100%; height: 100%; font: 400 14px/21px var(--dsw-font-family); letter-spacing: 0; }
+  #root { display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; }
+</style>
+<script>window.process = { env: { NODE_ENV: 'production' } }; window.__SCREEN__ = 'env-profiles';</script>
+</head>
+<body>
+<div id="dsh-config-manager-root"><div id="root"></div></div>
+<script src="./harness.js"></script>
+</body>
+</html>
