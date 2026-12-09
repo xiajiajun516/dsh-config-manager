@@ -20,12 +20,12 @@
     "color": "rgb(15, 17, 21)"
   },
   "counts": {
-    "changed": 64,
-    "style": 55,
-    "geometry": 9,
-    "missing": 2,
+    "changed": 44,
+    "style": 36,
+    "geometry": 8,
+    "missing": 0,
     "extra": 0,
-    "folded": 64,
+    "folded": 44,
     "accepted": 0
   },
   "entries": [
@@ -144,7 +144,7 @@
       "id": "delete.message",
       "label": "删除·正文",
       "design": ".lb-page .sy-hint",
-      "impl": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "impl": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"]",
       "only": [
         "delete"
       ]
@@ -153,7 +153,7 @@
       "id": "delete.file",
       "label": "删除·文件名",
       "design": ".lb-mono",
-      "impl": "[data-cm-dialog] [class*=\"confirmMessage\"] [class*=\"mono\"]",
+      "impl": "[data-cm-dialog] [class*=\"confirmDescription\"] code",
       "only": [
         "delete"
       ],
@@ -162,173 +162,156 @@
   ],
   "folded": [
     {
-      "id": "delete.message",
-      "label": "删除·正文",
-      "selector": ".lb-page .sy-hint",
-      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
-      "property": "font-size",
-      "design": "12px",
-      "impl": "12.5px",
+      "id": "delete.file",
+      "label": "删除·文件名",
+      "selector": ".lb-mono",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmDescription\"] code",
+      "property": "font-family",
+      "design": "sf mono,jetbrains mono,fira code,consolas,menlo,monospace",
+      "impl": "ui-monospace,sfmono-regular,menlo,consolas,monospace",
       "action": "改",
-      "designText": "确认删除这份备份文件？删除后不可恢复。",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "designText": "dsh-config-2026-12-07-2130.zip",
+      "implText": "dsh-config-2026-12-07-2130.zip",
       "geometry": false,
       "count": 1,
       "samples": [
-        ".lb-page .sy-hint"
+        ".lb-mono"
+      ]
+    },
+    {
+      "id": "delete.file",
+      "label": "删除·文件名",
+      "selector": ".lb-mono",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmDescription\"] code",
+      "property": "color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "dsh-config-2026-12-07-2130.zip",
+      "implText": "dsh-config-2026-12-07-2130.zip",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-mono"
       ]
     },
     {
       "id": "delete.message",
       "label": "删除·正文",
-      "selector": ".lb-page .sy-hint",
-      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "selector": ".lb-page .sy-hint[0]",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"][0]",
+      "property": "font-size",
+      "design": "12px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。",
+      "implText": "确认删除这份备份文件？删除后不可恢复。",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-page .sy-hint[0]"
+      ]
+    },
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint[0]",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"][0]",
       "property": "line-height",
       "design": "18px",
       "impl": "21px",
       "action": "改",
       "designText": "确认删除这份备份文件？删除后不可恢复。",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "implText": "确认删除这份备份文件？删除后不可恢复。",
       "geometry": false,
       "count": 1,
       "samples": [
-        ".lb-page .sy-hint"
+        ".lb-page .sy-hint[0]"
       ]
     },
     {
       "id": "delete.message",
       "label": "删除·正文",
-      "selector": ".lb-page .sy-hint",
-      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "selector": ".lb-page .sy-hint[0]",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"][0]",
       "property": "color",
       "design": "rgb(91, 96, 104)",
-      "impl": "rgb(97, 102, 107)",
+      "impl": "rgb(15, 17, 21)",
       "action": "改",
       "designText": "确认删除这份备份文件？删除后不可恢复。",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "implText": "确认删除这份备份文件？删除后不可恢复。",
       "geometry": false,
       "count": 1,
       "samples": [
-        ".lb-page .sy-hint"
+        ".lb-page .sy-hint[0]"
       ]
     },
     {
       "id": "delete.message",
       "label": "删除·正文",
-      "selector": ".lb-page .sy-hint",
-      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "selector": ".lb-page .sy-hint[0]",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"][0]",
       "property": "white-space",
       "design": "normal",
       "impl": "pre-line",
       "action": "改",
       "designText": "确认删除这份备份文件？删除后不可恢复。",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "implText": "确认删除这份备份文件？删除后不可恢复。",
       "geometry": false,
       "count": 1,
       "samples": [
-        ".lb-page .sy-hint"
+        ".lb-page .sy-hint[0]"
       ]
     },
     {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint[1]",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"][1]",
       "property": "font-size",
-      "design": "14px",
-      "impl": "12.5px",
+      "design": "12px",
+      "impl": "11px",
       "action": "改",
-      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "designText": "只删 exports 目录里的这一份文件，配置与本机快照都不动。",
+      "implText": "只删 exports 目录里的这一份文件，配置与本机快照都不动。",
       "geometry": false,
       "count": 1,
       "samples": [
-        ".sy-dialog-body"
+        ".lb-page .sy-hint[1]"
       ]
     },
     {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint[1]",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"][1]",
+      "property": "line-height",
+      "design": "18px",
+      "impl": "16.5px",
+      "action": "改",
+      "designText": "只删 exports 目录里的这一份文件，配置与本机快照都不动。",
+      "implText": "只删 exports 目录里的这一份文件，配置与本机快照都不动。",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-page .sy-hint[1]"
+      ]
+    },
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint[1]",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"][1]",
       "property": "color",
-      "design": "rgb(15, 17, 21)",
-      "impl": "rgb(97, 102, 107)",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(129, 133, 140)",
       "action": "改",
-      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "designText": "只删 exports 目录里的这一份文件，配置与本机快照都不动。",
+      "implText": "只删 exports 目录里的这一份文件，配置与本机快照都不动。",
       "geometry": false,
       "count": 1,
       "samples": [
-        ".sy-dialog-body"
-      ]
-    },
-    {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
-      "property": "padding-top",
-      "design": "0px",
-      "impl": "8px",
-      "action": "改",
-      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-body"
-      ]
-    },
-    {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
-      "property": "padding-right",
-      "design": "20px",
-      "impl": "16px",
-      "action": "改",
-      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-body"
-      ]
-    },
-    {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
-      "property": "padding-bottom",
-      "design": "16px",
-      "impl": "12px",
-      "action": "改",
-      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-body"
-      ]
-    },
-    {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
-      "property": "padding-left",
-      "design": "20px",
-      "impl": "16px",
-      "action": "改",
-      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-body"
+        ".lb-page .sy-hint[1]"
       ]
     },
     {
@@ -341,7 +324,7 @@
       "impl": "normal",
       "action": "改",
       "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "implText": "确认删除这份备份文件？删除后不可恢复。dsh-config-2026-12-07",
       "geometry": false,
       "count": 1,
       "samples": [
@@ -358,45 +341,11 @@
       "impl": "normal",
       "action": "改",
       "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "implText": "确认删除这份备份文件？删除后不可恢复。dsh-config-2026-12-07",
       "geometry": false,
       "count": 1,
       "samples": [
         ".sy-dialog-body"
-      ]
-    },
-    {
-      "id": "dlg.foot",
-      "label": "弹窗底栏",
-      "selector": ".sy-dialog-foot",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
-      "property": "padding-top",
-      "design": "12px",
-      "impl": "10px",
-      "action": "改",
-      "designText": "取消 删除",
-      "implText": "取消删除",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-foot"
-      ]
-    },
-    {
-      "id": "dlg.foot",
-      "label": "弹窗底栏",
-      "selector": ".sy-dialog-foot",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
-      "property": "padding-bottom",
-      "design": "12px",
-      "impl": "14px",
-      "action": "改",
-      "designText": "取消 删除",
-      "implText": "取消删除",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-foot"
       ]
     },
     {
@@ -440,7 +389,7 @@
       "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
       "property": "width",
       "design": "386px",
-      "impl": "482px",
+      "impl": "388px",
       "action": "改",
       "designText": "取消 删除",
       "implText": "取消删除",
@@ -914,77 +863,9 @@
       "label": "弹窗头",
       "selector": ".sy-dialog-head",
       "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
-      "property": "padding-top",
-      "design": "16px",
-      "impl": "12px",
-      "action": "改",
-      "designText": "删除备份文件",
-      "implText": "删除备份文件",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-head"
-      ]
-    },
-    {
-      "id": "dlg.head",
-      "label": "弹窗头",
-      "selector": ".sy-dialog-head",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
-      "property": "padding-right",
-      "design": "20px",
-      "impl": "14px",
-      "action": "改",
-      "designText": "删除备份文件",
-      "implText": "删除备份文件",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-head"
-      ]
-    },
-    {
-      "id": "dlg.head",
-      "label": "弹窗头",
-      "selector": ".sy-dialog-head",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
-      "property": "padding-bottom",
-      "design": "10px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "删除备份文件",
-      "implText": "删除备份文件",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-head"
-      ]
-    },
-    {
-      "id": "dlg.head",
-      "label": "弹窗头",
-      "selector": ".sy-dialog-head",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
-      "property": "padding-left",
-      "design": "20px",
-      "impl": "14px",
-      "action": "改",
-      "designText": "删除备份文件",
-      "implText": "删除备份文件",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-head"
-      ]
-    },
-    {
-      "id": "dlg.head",
-      "label": "弹窗头",
-      "selector": ".sy-dialog-head",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
       "property": "width",
       "design": "378px",
-      "impl": "486px",
+      "impl": "380px",
       "action": "改",
       "designText": "删除备份文件",
       "implText": "删除备份文件",
@@ -992,142 +873,6 @@
       "count": 1,
       "samples": [
         ".sy-dialog-head"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-top-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-right-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-bottom-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-left-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-top-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-right-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-bottom-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-left-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
       ]
     },
     {
@@ -1137,45 +882,11 @@
       "implSelector": "[data-cm-dialog]",
       "property": "box-shadow",
       "design": "rgba(0, 0, 0, 0.28) 0px 24px 64px 0px",
-      "impl": "rgba(0, 0, 0, 0.16) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.04) 0px 3px 8px 0px, rgba(0, 0, 0, 0.05) 0px 0px 20px 0px",
+      "impl": "color(srgb 0.0588235 0.0666667 0.0823529 / 0.28) 0px 24px 64px 0px",
       "action": "改",
       "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "implText": "删除备份文件确认删除这份备份文件？删除后不可恢复。dsh-config-2026",
       "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "overflow",
-      "design": "hidden",
-      "impl": "visible",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "width",
-      "design": "420px",
-      "impl": "514px",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": true,
       "count": 1,
       "samples": [
         ".lb-dlg"
@@ -1188,65 +899,14 @@
       "implSelector": "[data-cm-dialog]",
       "property": "height",
       "design": "183.75px",
-      "impl": "144px",
+      "impl": "197.25px",
       "action": "改",
       "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "implText": "删除备份文件确认删除这份备份文件？删除后不可恢复。dsh-config-2026",
       "geometry": true,
       "count": 1,
       "samples": [
         ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
-      "property": "font-size",
-      "design": "15px",
-      "impl": "13px",
-      "action": "改",
-      "designText": "删除备份文件",
-      "implText": "删除备份文件",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-title"
-      ]
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
-      "property": "font-weight",
-      "design": "600",
-      "impl": "500",
-      "action": "改",
-      "designText": "删除备份文件",
-      "implText": "删除备份文件",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-title"
-      ]
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
-      "property": "line-height",
-      "design": "22.5px",
-      "impl": "21px",
-      "action": "改",
-      "designText": "删除备份文件",
-      "implText": "删除备份文件",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-title"
       ]
     }
   ],
@@ -1257,143 +917,13 @@
       "label": "弹窗",
       "selector": ".lb-dlg",
       "implSelector": "[data-cm-dialog]",
-      "property": "border-top-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-right-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-bottom-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-left-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-top-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-right-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-bottom-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-left-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
       "property": "box-shadow",
       "design": "rgba(0, 0, 0, 0.28) 0px 24px 64px 0px",
-      "impl": "rgba(0, 0, 0, 0.16) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.04) 0px 3px 8px 0px, rgba(0, 0, 0, 0.05) 0px 0px 20px 0px",
+      "impl": "color(srgb 0.0588235 0.0666667 0.0823529 / 0.28) 0px 24px 64px 0px",
       "action": "改",
       "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "implText": "删除备份文件确认删除这份备份文件？删除后不可恢复。dsh-config-2026",
       "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "overflow",
-      "design": "hidden",
-      "impl": "visible",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "width",
-      "design": "420px",
-      "impl": "514px",
-      "action": "改",
-      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
-      "geometry": true
     },
     {
       "id": "dlg.root",
@@ -1402,63 +932,11 @@
       "implSelector": "[data-cm-dialog]",
       "property": "height",
       "design": "183.75px",
-      "impl": "144px",
+      "impl": "197.25px",
       "action": "改",
       "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
-      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "implText": "删除备份文件确认删除这份备份文件？删除后不可恢复。dsh-config-2026",
       "geometry": true
-    },
-    {
-      "id": "dlg.head",
-      "label": "弹窗头",
-      "selector": ".sy-dialog-head",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
-      "property": "padding-top",
-      "design": "16px",
-      "impl": "12px",
-      "action": "改",
-      "designText": "删除备份文件",
-      "implText": "删除备份文件",
-      "geometry": false
-    },
-    {
-      "id": "dlg.head",
-      "label": "弹窗头",
-      "selector": ".sy-dialog-head",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
-      "property": "padding-right",
-      "design": "20px",
-      "impl": "14px",
-      "action": "改",
-      "designText": "删除备份文件",
-      "implText": "删除备份文件",
-      "geometry": false
-    },
-    {
-      "id": "dlg.head",
-      "label": "弹窗头",
-      "selector": ".sy-dialog-head",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
-      "property": "padding-bottom",
-      "design": "10px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "删除备份文件",
-      "implText": "删除备份文件",
-      "geometry": false
-    },
-    {
-      "id": "dlg.head",
-      "label": "弹窗头",
-      "selector": ".sy-dialog-head",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
-      "property": "padding-left",
-      "design": "20px",
-      "impl": "14px",
-      "action": "改",
-      "designText": "删除备份文件",
-      "implText": "删除备份文件",
-      "geometry": false
     },
     {
       "id": "dlg.head",
@@ -1467,128 +945,11 @@
       "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
       "property": "width",
       "design": "378px",
-      "impl": "486px",
+      "impl": "380px",
       "action": "改",
       "designText": "删除备份文件",
       "implText": "删除备份文件",
       "geometry": true
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
-      "property": "font-size",
-      "design": "15px",
-      "impl": "13px",
-      "action": "改",
-      "designText": "删除备份文件",
-      "implText": "删除备份文件",
-      "geometry": false
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
-      "property": "font-weight",
-      "design": "600",
-      "impl": "500",
-      "action": "改",
-      "designText": "删除备份文件",
-      "implText": "删除备份文件",
-      "geometry": false
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
-      "property": "line-height",
-      "design": "22.5px",
-      "impl": "21px",
-      "action": "改",
-      "designText": "删除备份文件",
-      "implText": "删除备份文件",
-      "geometry": false
-    },
-    {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
-      "property": "font-size",
-      "design": "14px",
-      "impl": "12.5px",
-      "action": "改",
-      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
-      "geometry": false
-    },
-    {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
-      "property": "color",
-      "design": "rgb(15, 17, 21)",
-      "impl": "rgb(97, 102, 107)",
-      "action": "改",
-      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
-      "geometry": false
-    },
-    {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
-      "property": "padding-top",
-      "design": "0px",
-      "impl": "8px",
-      "action": "改",
-      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
-      "geometry": false
-    },
-    {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
-      "property": "padding-right",
-      "design": "20px",
-      "impl": "16px",
-      "action": "改",
-      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
-      "geometry": false
-    },
-    {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
-      "property": "padding-bottom",
-      "design": "16px",
-      "impl": "12px",
-      "action": "改",
-      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
-      "geometry": false
-    },
-    {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
-      "property": "padding-left",
-      "design": "20px",
-      "impl": "16px",
-      "action": "改",
-      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
-      "geometry": false
     },
     {
       "id": "dlg.body",
@@ -1600,7 +961,7 @@
       "impl": "normal",
       "action": "改",
       "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "implText": "确认删除这份备份文件？删除后不可恢复。dsh-config-2026-12-07",
       "geometry": false
     },
     {
@@ -1613,33 +974,7 @@
       "impl": "normal",
       "action": "改",
       "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
-      "geometry": false
-    },
-    {
-      "id": "dlg.foot",
-      "label": "弹窗底栏",
-      "selector": ".sy-dialog-foot",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
-      "property": "padding-top",
-      "design": "12px",
-      "impl": "10px",
-      "action": "改",
-      "designText": "取消 删除",
-      "implText": "取消删除",
-      "geometry": false
-    },
-    {
-      "id": "dlg.foot",
-      "label": "弹窗底栏",
-      "selector": ".sy-dialog-foot",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
-      "property": "padding-bottom",
-      "design": "12px",
-      "impl": "14px",
-      "action": "改",
-      "designText": "取消 删除",
-      "implText": "取消删除",
+      "implText": "确认删除这份备份文件？删除后不可恢复。dsh-config-2026-12-07",
       "geometry": false
     },
     {
@@ -1675,7 +1010,7 @@
       "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
       "property": "width",
       "design": "386px",
-      "impl": "482px",
+      "impl": "388px",
       "action": "改",
       "designText": "取消 删除",
       "implText": "取消删除",
@@ -2035,82 +1370,122 @@
     {
       "id": "delete.message",
       "label": "删除·正文",
-      "selector": ".lb-page .sy-hint",
-      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
-      "property": "(元素数)",
-      "design": "2",
-      "impl": "1",
-      "action": "缺",
-      "designText": "",
-      "implText": ""
-    },
-    {
-      "id": "delete.message",
-      "label": "删除·正文",
-      "selector": ".lb-page .sy-hint",
-      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "selector": ".lb-page .sy-hint[0]",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"][0]",
       "property": "font-size",
       "design": "12px",
-      "impl": "12.5px",
+      "impl": "14px",
       "action": "改",
       "designText": "确认删除这份备份文件？删除后不可恢复。",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "implText": "确认删除这份备份文件？删除后不可恢复。",
       "geometry": false
     },
     {
       "id": "delete.message",
       "label": "删除·正文",
-      "selector": ".lb-page .sy-hint",
-      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "selector": ".lb-page .sy-hint[0]",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"][0]",
       "property": "line-height",
       "design": "18px",
       "impl": "21px",
       "action": "改",
       "designText": "确认删除这份备份文件？删除后不可恢复。",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "implText": "确认删除这份备份文件？删除后不可恢复。",
       "geometry": false
     },
     {
       "id": "delete.message",
       "label": "删除·正文",
-      "selector": ".lb-page .sy-hint",
-      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "selector": ".lb-page .sy-hint[0]",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"][0]",
       "property": "color",
       "design": "rgb(91, 96, 104)",
-      "impl": "rgb(97, 102, 107)",
+      "impl": "rgb(15, 17, 21)",
       "action": "改",
       "designText": "确认删除这份备份文件？删除后不可恢复。",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "implText": "确认删除这份备份文件？删除后不可恢复。",
       "geometry": false
     },
     {
       "id": "delete.message",
       "label": "删除·正文",
-      "selector": ".lb-page .sy-hint",
-      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "selector": ".lb-page .sy-hint[0]",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"][0]",
       "property": "white-space",
       "design": "normal",
       "impl": "pre-line",
       "action": "改",
       "designText": "确认删除这份备份文件？删除后不可恢复。",
-      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "implText": "确认删除这份备份文件？删除后不可恢复。",
+      "geometry": false
+    },
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint[1]",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"][1]",
+      "property": "font-size",
+      "design": "12px",
+      "impl": "11px",
+      "action": "改",
+      "designText": "只删 exports 目录里的这一份文件，配置与本机快照都不动。",
+      "implText": "只删 exports 目录里的这一份文件，配置与本机快照都不动。",
+      "geometry": false
+    },
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint[1]",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"][1]",
+      "property": "line-height",
+      "design": "18px",
+      "impl": "16.5px",
+      "action": "改",
+      "designText": "只删 exports 目录里的这一份文件，配置与本机快照都不动。",
+      "implText": "只删 exports 目录里的这一份文件，配置与本机快照都不动。",
+      "geometry": false
+    },
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint[1]",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"][1]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(129, 133, 140)",
+      "action": "改",
+      "designText": "只删 exports 目录里的这一份文件，配置与本机快照都不动。",
+      "implText": "只删 exports 目录里的这一份文件，配置与本机快照都不动。",
       "geometry": false
     },
     {
       "id": "delete.file",
       "label": "删除·文件名",
       "selector": ".lb-mono",
-      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"] [class*=\"mono\"]",
-      "property": "(元素)",
-      "design": "1 个",
-      "impl": "0 个",
-      "action": "缺",
-      "designText": "",
-      "implText": ""
+      "implSelector": "[data-cm-dialog] [class*=\"confirmDescription\"] code",
+      "property": "font-family",
+      "design": "sf mono,jetbrains mono,fira code,consolas,menlo,monospace",
+      "impl": "ui-monospace,sfmono-regular,menlo,consolas,monospace",
+      "action": "改",
+      "designText": "dsh-config-2026-12-07-2130.zip",
+      "implText": "dsh-config-2026-12-07-2130.zip",
+      "geometry": false
+    },
+    {
+      "id": "delete.file",
+      "label": "删除·文件名",
+      "selector": ".lb-mono",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmDescription\"] code",
+      "property": "color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "dsh-config-2026-12-07-2130.zip",
+      "implText": "dsh-config-2026-12-07-2130.zip",
+      "geometry": false
     }
   ],
   "notes": [
-    "映射表选择器在设计稿里 0 命中：dlg.footPrimary .sy-dialog-foot .sy-btn-primary（映射表要改）",
-    "delete.file: 实现侧 0 命中 [data-cm-dialog] [class*=\"confirmMessage\"] [class*=\"mono\"] —— 要么元素缺失，要么选择器要改"
+    "映射表选择器在设计稿里 0 命中：dlg.footPrimary .sy-dialog-foot .sy-btn-primary（映射表要改）"
   ]
 }

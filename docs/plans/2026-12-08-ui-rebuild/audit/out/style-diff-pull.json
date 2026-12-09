@@ -20,12 +20,12 @@
     "color": "rgb(15, 17, 21)"
   },
   "counts": {
-    "changed": 78,
-    "style": 67,
-    "geometry": 11,
+    "changed": 59,
+    "style": 49,
+    "geometry": 10,
     "missing": 0,
     "extra": 1,
-    "folded": 78,
+    "folded": 59,
     "accepted": 0
   },
   "entries": [
@@ -187,40 +187,6 @@
       "label": "弹窗正文",
       "selector": ".sy-dialog-body",
       "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
-      "property": "font-size",
-      "design": "14px",
-      "impl": "12.5px",
-      "action": "改",
-      "designText": "正在拉取，完成后进入导入向导 dsh-config-remote-2026120",
-      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-body"
-      ]
-    },
-    {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
-      "property": "color",
-      "design": "rgb(15, 17, 21)",
-      "impl": "rgb(97, 102, 107)",
-      "action": "改",
-      "designText": "正在拉取，完成后进入导入向导 dsh-config-remote-2026120",
-      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-body"
-      ]
-    },
-    {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
       "property": "row-gap",
       "design": "12px",
       "impl": "normal",
@@ -248,40 +214,6 @@
       "count": 1,
       "samples": [
         ".sy-dialog-body"
-      ]
-    },
-    {
-      "id": "dlg.foot",
-      "label": "弹窗底栏",
-      "selector": ".sy-dialog-foot",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
-      "property": "padding-top",
-      "design": "12px",
-      "impl": "10px",
-      "action": "改",
-      "designText": "关闭",
-      "implText": "关闭",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-foot"
-      ]
-    },
-    {
-      "id": "dlg.foot",
-      "label": "弹窗底栏",
-      "selector": ".sy-dialog-foot",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
-      "property": "padding-bottom",
-      "design": "12px",
-      "impl": "14px",
-      "action": "改",
-      "designText": "关闭",
-      "implText": "关闭",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-foot"
       ]
     },
     {
@@ -325,7 +257,7 @@
       "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
       "property": "width",
       "design": "426px",
-      "impl": "482px",
+      "impl": "428px",
       "action": "改",
       "designText": "关闭",
       "implText": "关闭",
@@ -563,7 +495,7 @@
       "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
       "property": "width",
       "design": "418px",
-      "impl": "474px",
+      "impl": "420px",
       "action": "改",
       "designText": "拉取快照",
       "implText": "拉取远端快照同步中",
@@ -578,183 +510,13 @@
       "label": "弹窗",
       "selector": ".lb-dlg",
       "implSelector": "[data-cm-dialog]",
-      "property": "border-top-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-right-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-bottom-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-left-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-top-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-right-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-bottom-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-left-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
       "property": "box-shadow",
       "design": "rgba(0, 0, 0, 0.28) 0px 24px 64px 0px",
-      "impl": "rgba(0, 0, 0, 0.16) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.04) 0px 3px 8px 0px, rgba(0, 0, 0, 0.05) 0px 0px 20px 0px",
+      "impl": "color(srgb 0.0588235 0.0666667 0.0823529 / 0.28) 0px 24px 64px 0px",
       "action": "改",
       "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
       "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
       "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "overflow",
-      "design": "hidden",
-      "impl": "visible",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "width",
-      "design": "460px",
-      "impl": "514px",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": true,
       "count": 1,
       "samples": [
         ".lb-dlg"
@@ -767,7 +529,7 @@
       "implSelector": "[data-cm-dialog]",
       "property": "height",
       "design": "219.25px",
-      "impl": "168px",
+      "impl": "189px",
       "action": "改",
       "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
       "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
@@ -775,40 +537,6 @@
       "count": 1,
       "samples": [
         ".lb-dlg"
-      ]
-    },
-    {
-      "id": "pull.bar",
-      "label": "拉取·进度条",
-      "selector": ".lb-track > i",
-      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
-      "property": "font-size",
-      "design": "14px",
-      "impl": "12.5px",
-      "action": "改",
-      "designText": "",
-      "implText": "",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-track > i"
-      ]
-    },
-    {
-      "id": "pull.bar",
-      "label": "拉取·进度条",
-      "selector": ".lb-track > i",
-      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
-      "property": "color",
-      "design": "rgb(15, 17, 21)",
-      "impl": "rgb(97, 102, 107)",
-      "action": "改",
-      "designText": "",
-      "implText": "",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-track > i"
       ]
     },
     {
@@ -886,7 +614,7 @@
       "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
       "property": "width",
       "design": "142.109px",
-      "impl": "161.156px",
+      "impl": "142.797px",
       "action": "改",
       "designText": "",
       "implText": "",
@@ -1022,7 +750,7 @@
       "implSelector": "[data-cm-dialog] [class*=\"pullMeta\"]",
       "property": "font-size",
       "design": "13px",
-      "impl": "12.5px",
+      "impl": "14px",
       "action": "改",
       "designText": "正在拉取，完成后进入导入向导",
       "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
@@ -1040,23 +768,6 @@
       "property": "line-height",
       "design": "19.5px",
       "impl": "21px",
-      "action": "改",
-      "designText": "正在拉取，完成后进入导入向导",
-      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-pull"
-      ]
-    },
-    {
-      "id": "pull.meta",
-      "label": "拉取·状态行",
-      "selector": ".lb-pull",
-      "implSelector": "[data-cm-dialog] [class*=\"pullMeta\"]",
-      "property": "color",
-      "design": "rgb(15, 17, 21)",
-      "impl": "rgb(97, 102, 107)",
       "action": "改",
       "designText": "正在拉取，完成后进入导入向导",
       "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
@@ -1345,7 +1056,7 @@
       "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
       "property": "width",
       "design": "14px",
-      "impl": "112.766px",
+      "impl": "105.734px",
       "action": "改",
       "designText": "",
       "implText": "正在拉取并导入…",
@@ -1362,7 +1073,7 @@
       "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
       "property": "height",
       "design": "14px",
-      "impl": "21px",
+      "impl": "42px",
       "action": "改",
       "designText": "",
       "implText": "正在拉取并导入…",
@@ -1370,40 +1081,6 @@
       "count": 1,
       "samples": [
         ".lb-spin"
-      ]
-    },
-    {
-      "id": "pull.track",
-      "label": "拉取·进度轨",
-      "selector": ".lb-track",
-      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
-      "property": "font-size",
-      "design": "14px",
-      "impl": "12.5px",
-      "action": "改",
-      "designText": "",
-      "implText": "",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-track"
-      ]
-    },
-    {
-      "id": "pull.track",
-      "label": "拉取·进度轨",
-      "selector": ".lb-track",
-      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
-      "property": "color",
-      "design": "rgb(15, 17, 21)",
-      "impl": "rgb(97, 102, 107)",
-      "action": "改",
-      "designText": "",
-      "implText": "",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".lb-track"
       ]
     },
     {
@@ -1498,7 +1175,7 @@
       "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
       "property": "width",
       "design": "418px",
-      "impl": "474px",
+      "impl": "420px",
       "action": "改",
       "designText": "",
       "implText": "",
@@ -1516,143 +1193,13 @@
       "label": "弹窗",
       "selector": ".lb-dlg",
       "implSelector": "[data-cm-dialog]",
-      "property": "border-top-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-right-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-bottom-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-left-width",
-      "design": "1px",
-      "impl": "0px",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-top-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-right-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-bottom-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "border-left-color",
-      "design": "rgb(0, 0, 0 / 0.12)",
-      "impl": "rgb(15, 17, 21)",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
       "property": "box-shadow",
       "design": "rgba(0, 0, 0, 0.28) 0px 24px 64px 0px",
-      "impl": "rgba(0, 0, 0, 0.16) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.04) 0px 3px 8px 0px, rgba(0, 0, 0, 0.05) 0px 0px 20px 0px",
+      "impl": "color(srgb 0.0588235 0.0666667 0.0823529 / 0.28) 0px 24px 64px 0px",
       "action": "改",
       "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
       "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
       "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "overflow",
-      "design": "hidden",
-      "impl": "visible",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": false
-    },
-    {
-      "id": "dlg.root",
-      "label": "弹窗",
-      "selector": ".lb-dlg",
-      "implSelector": "[data-cm-dialog]",
-      "property": "width",
-      "design": "460px",
-      "impl": "514px",
-      "action": "改",
-      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
-      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
-      "geometry": true
     },
     {
       "id": "dlg.root",
@@ -1661,7 +1208,7 @@
       "implSelector": "[data-cm-dialog]",
       "property": "height",
       "design": "219.25px",
-      "impl": "168px",
+      "impl": "189px",
       "action": "改",
       "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
       "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
@@ -1674,37 +1221,11 @@
       "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
       "property": "width",
       "design": "418px",
-      "impl": "474px",
+      "impl": "420px",
       "action": "改",
       "designText": "拉取快照",
       "implText": "拉取远端快照同步中",
       "geometry": true
-    },
-    {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
-      "property": "font-size",
-      "design": "14px",
-      "impl": "12.5px",
-      "action": "改",
-      "designText": "正在拉取，完成后进入导入向导 dsh-config-remote-2026120",
-      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
-      "geometry": false
-    },
-    {
-      "id": "dlg.body",
-      "label": "弹窗正文",
-      "selector": ".sy-dialog-body",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
-      "property": "color",
-      "design": "rgb(15, 17, 21)",
-      "impl": "rgb(97, 102, 107)",
-      "action": "改",
-      "designText": "正在拉取，完成后进入导入向导 dsh-config-remote-2026120",
-      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
-      "geometry": false
     },
     {
       "id": "dlg.body",
@@ -1730,32 +1251,6 @@
       "action": "改",
       "designText": "正在拉取，完成后进入导入向导 dsh-config-remote-2026120",
       "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
-      "geometry": false
-    },
-    {
-      "id": "dlg.foot",
-      "label": "弹窗底栏",
-      "selector": ".sy-dialog-foot",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
-      "property": "padding-top",
-      "design": "12px",
-      "impl": "10px",
-      "action": "改",
-      "designText": "关闭",
-      "implText": "关闭",
-      "geometry": false
-    },
-    {
-      "id": "dlg.foot",
-      "label": "弹窗底栏",
-      "selector": ".sy-dialog-foot",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
-      "property": "padding-bottom",
-      "design": "12px",
-      "impl": "14px",
-      "action": "改",
-      "designText": "关闭",
-      "implText": "关闭",
       "geometry": false
     },
     {
@@ -1791,7 +1286,7 @@
       "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
       "property": "width",
       "design": "426px",
-      "impl": "482px",
+      "impl": "428px",
       "action": "改",
       "designText": "关闭",
       "implText": "关闭",
@@ -1973,7 +1468,7 @@
       "implSelector": "[data-cm-dialog] [class*=\"pullMeta\"]",
       "property": "font-size",
       "design": "13px",
-      "impl": "12.5px",
+      "impl": "14px",
       "action": "改",
       "designText": "正在拉取，完成后进入导入向导",
       "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
@@ -1987,19 +1482,6 @@
       "property": "line-height",
       "design": "19.5px",
       "impl": "21px",
-      "action": "改",
-      "designText": "正在拉取，完成后进入导入向导",
-      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
-      "geometry": false
-    },
-    {
-      "id": "pull.meta",
-      "label": "拉取·状态行",
-      "selector": ".lb-pull",
-      "implSelector": "[data-cm-dialog] [class*=\"pullMeta\"]",
-      "property": "color",
-      "design": "rgb(15, 17, 21)",
-      "impl": "rgb(97, 102, 107)",
       "action": "改",
       "designText": "正在拉取，完成后进入导入向导",
       "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
@@ -2232,7 +1714,7 @@
       "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
       "property": "width",
       "design": "14px",
-      "impl": "112.766px",
+      "impl": "105.734px",
       "action": "改",
       "designText": "",
       "implText": "正在拉取并导入…",
@@ -2245,7 +1727,7 @@
       "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
       "property": "height",
       "design": "14px",
-      "impl": "21px",
+      "impl": "42px",
       "action": "改",
       "designText": "",
       "implText": "正在拉取并导入…",
@@ -2347,32 +1829,6 @@
       "label": "拉取·进度轨",
       "selector": ".lb-track",
       "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
-      "property": "font-size",
-      "design": "14px",
-      "impl": "12.5px",
-      "action": "改",
-      "designText": "",
-      "implText": "",
-      "geometry": false
-    },
-    {
-      "id": "pull.track",
-      "label": "拉取·进度轨",
-      "selector": ".lb-track",
-      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
-      "property": "color",
-      "design": "rgb(15, 17, 21)",
-      "impl": "rgb(97, 102, 107)",
-      "action": "改",
-      "designText": "",
-      "implText": "",
-      "geometry": false
-    },
-    {
-      "id": "pull.track",
-      "label": "拉取·进度轨",
-      "selector": ".lb-track",
-      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
       "property": "background-color",
       "design": "rgb(235, 238, 242)",
       "impl": "rgb(0, 0, 0 / 0.031)",
@@ -2440,37 +1896,11 @@
       "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
       "property": "width",
       "design": "418px",
-      "impl": "474px",
+      "impl": "420px",
       "action": "改",
       "designText": "",
       "implText": "",
       "geometry": true
-    },
-    {
-      "id": "pull.bar",
-      "label": "拉取·进度条",
-      "selector": ".lb-track > i",
-      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
-      "property": "font-size",
-      "design": "14px",
-      "impl": "12.5px",
-      "action": "改",
-      "designText": "",
-      "implText": "",
-      "geometry": false
-    },
-    {
-      "id": "pull.bar",
-      "label": "拉取·进度条",
-      "selector": ".lb-track > i",
-      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
-      "property": "color",
-      "design": "rgb(15, 17, 21)",
-      "impl": "rgb(97, 102, 107)",
-      "action": "改",
-      "designText": "",
-      "implText": "",
-      "geometry": false
     },
     {
       "id": "pull.bar",
@@ -2531,7 +1961,7 @@
       "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
       "property": "width",
       "design": "142.109px",
-      "impl": "161.156px",
+      "impl": "142.797px",
       "action": "改",
       "designText": "",
       "implText": "",

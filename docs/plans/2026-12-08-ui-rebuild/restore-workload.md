@@ -94,16 +94,33 @@ foreach ($s in 'library','restore','consult','inspect','delete','pull') {
 
 ## 5 状态乘数（别漏）
 
-| 屏 | 稿声明状态 | 已覆盖 |
-| --- | --- | --- |
-| library | default / filtered / nomatch / empty / loading / sourcefail / expanded / menu | 1 / 8 |
-| restore | plan / diff / report | 1 / 3 |
-| consult | report / loading | 1 / 2 |
-| inspect | result / encrypted | 1 / 2 |
-| delete | file / remote | 1 / 2 |
-| pull | pull / download / failed | 1 / 3 |
+稿共声明 **20 种状态**，现有夹具覆盖 **6 种**（每屏默认那一种）。下表是「把剩下的 14 种也做到能验收」的相对工作量（以同屏 default 为 100%）：
 
-合计 **20 种状态**，现有夹具覆盖 6 种（每屏默认那一种）。状态屏要各自造夹具，**这是本空间最大的未计量部分**。
+| 屏 | 状态 | 这状态改什么 | 相对工作量 | 类型 |
+| --- | --- | --- | --- | --- |
+| library | default | — | 已覆盖 | — |
+| library | filtered | 只换数据（来源筛选 + 搜索），样式与行结构同 default | 10% | 数据 |
+| library | nomatch | 空结果块（无结果文案 + 提示），替换列表 | 30% | 结构 |
+| library | empty | 全空态（插画位 + 标题 + 引导文案） | 40% | 结构 |
+| library | loading | 首屏骨架（6 行 skeleton） | 50% | 结构 |
+| library | sourcefail | 来源失败提示条 + 降级列表 | 25% | 结构 |
+| library | expanded | 行展开详情区（时间线/KV/操作），是**全新块** | 60% | 结构 |
+| library | menu | 行内 ⋯ 菜单浮层（位置 + 菜单项） | 20% | 结构 |
+| restore | plan | — | 已覆盖 | — |
+| restore | diff | 单文件左右双栏逐行对照（新块：行号 + 增删行底色） | 80% | 结构 |
+| restore | report | 执行报告（分组列表 + 路径 + 结论） | 40% | 结构 |
+| consult | report | — | 已覆盖 | — |
+| consult | loading | 取参数与评分中的骨架（5 行） | 15% | 结构 |
+| inspect | result | — | 已覆盖 | — |
+| inspect | encrypted | 加密包提示（不能分析 → 一句错误 + 说明） | 10% | 文案 |
+| delete | file | — | 已覆盖 | — |
+| delete | remote | 换标题/正文 + 「命中当前基线」警告盒 | 25% | 结构 |
+| pull | pull | — | 已覆盖 | — |
+| pull | download | 同一壳换文案（下载而非拉取） | 10% | 文案 |
+| pull | failed | 失败横幅 + 边界说明 | 25% | 结构 |
+
+合计：**14 种未覆盖状态 ≈ 4.4 个 default 屏**的工作量（10+30+40+50+25+60+20+80+40+15+10+25+10+25 = 440%）。
+其中三块是大头：`library.expanded`（60）、`restore.diff`（80）、`library.loading`（50）。
 
 ## 6 建议顺序
 
@@ -123,3 +140,22 @@ foreach ($s in 'library','restore','consult','inspect','delete','pull') {
 ② 数据行数不同（稿 12 条还原 / 实现 15 条）；③ 壳与正文的排版值（见 §3 第 2、3 条）。
 
 这条误判会直接影响工期判断（「重写 5 个视图」vs「改 2 个原语 + 5 个类」），在此更正。
+
+## 8 第三批结果：共享原语改完之后（2026-12-09 晚）
+
+改了 `Modal` 壳（`.dialogLibrary` 整套管径 + 宽度冲突修复）与 `Badge` 三档，再跑同样 6 条命令：
+
+| 屏 | 改前 | 改后 | 消掉 |
+| --- | --- | --- | --- |
+| library | 0 | 0 | — |
+| restore | 305 | **98** | 207 |
+| consult | 276 | **148** | 128 |
+| inspect | 468 | **240** | 228 |
+| delete | 64 | **44** | 20 |
+| pull | 78 | **59** | 19 |
+| **合计** | **1191** | **589** | **607（51%）** |
+
+- **「两处改动让 5 屏各消 30–45 行」的预测成立**（实测每屏 19–228 行，平均 120）。
+- 剩下的 589 行里，**没有跨屏共用的了**：全是每屏独有块的字号/行高/内边距（如 `.lb-prow-path` 12.5 vs 12、
+  `.lb-group-head` 的 padding 8 12 vs 0 10），属于「按屏补独有块」阶段。
+- `delete` 的结构缺已补（`ConfirmDialog` 加 `description` 槽位），缺/多从 2 降到 0，`compare_design` 47.8% → **7.7%**。
