@@ -24,7 +24,8 @@ import type { BadgeKind } from '../../ui/shell/badge-tone.ts'
 import { SkeletonTable } from '../common/feedback/Skeleton.tsx'
 import { ExpandChevron } from '../common/primitives/Icon.tsx'
 import { Collapse } from '../common/primitives/Motion.tsx'
-import css from '../config-manager.module.css'
+import css from '../base.module.css'
+import page from '../page-library.module.css'
 
 /** 单文件差异加载状态（打开行时懒加载）。 */
 type DiffState =
@@ -83,10 +84,10 @@ function statusBadgeKind(status: RestorePlanRow['status']): BadgeKind | null {
  */
 function RowStat({ t, row }: { t: TranslateNS<'config-manager'>; row: RestorePlanRow }) {
   if (row.added === undefined && row.removed === undefined) {
-    return <span className={css.restorePlanStat}>{row.statSkipped === undefined ? '' : statSkipLabel(t, row.statSkipped)}</span>
+    return <span className={page.restorePlanStat}>{row.statSkipped === undefined ? '' : statSkipLabel(t, row.statSkipped)}</span>
   }
   return (
-    <span className={css.restorePlanStat}>
+    <span className={page.restorePlanStat}>
       <span className={css.diffStatAdd}>+{row.added ?? 0}</span>
       {' '}
       <span className={css.diffStatDel}>−{row.removed ?? 0}</span>
@@ -212,15 +213,15 @@ export function RestorePlanView({ api, t, snapshotId, plan, changeSummary }: Res
         return (
           // 分组卡片化：每组一张描边卡（.restorePlanCard 私有），30px 组头由 .restorePlanGroupHead 提供；
           // 不用 :has 修圆角 —— 组头背景直接铺到卡片顶边，overflow: hidden 负责裁切。
-          <div key={group.key} className={css.restorePlanCard}>
-            <div className={css.restorePlanGroupHead}>
+          <div key={group.key} className={page.restorePlanCard}>
+            <div className={page.restorePlanGroupHead}>
               {collapsible ? (
                 <button type="button" className={css.diffGroupToggle} aria-expanded={skipsOpen} onClick={() => { setSkipsOpen(!skipsOpen) }}>
                   {/* 折叠开关统一走形变层（DESIGN.md §6）：此前是手写文本符号 ▸/▾（§9 反模式 #9） */}
                   <ExpandChevron open={!collapsed} size={12} /> {t(groupLabelKey)}
                 </button>
               ) : (
-                <span className={css.groupLabel}>{t(groupLabelKey)}</span>
+                <span className={`${css.groupLabel} ${page.restorePlanGroupLabel}`}>{t(groupLabelKey)}</span>
               )}
               {/* 组头计数是「分类」不是「状态」：用中性 Chip（与跳过行的灰片同语义），不再借 info 蓝 */}
               <Chip>{String(group.rows.length)}</Chip>
@@ -233,7 +234,7 @@ export function RestorePlanView({ api, t, snapshotId, plan, changeSummary }: Res
               )}
             </div>
             <Collapse open={!collapsed}>
-              <ul className={css.restorePlanList}>
+              <ul className={page.restorePlanList}>
                 {group.rows.map((row) => {
                   const open = openRows.includes(row.index)
                   const state = diffs[row.index]
@@ -244,24 +245,24 @@ export function RestorePlanView({ api, t, snapshotId, plan, changeSummary }: Res
                   const head = (
                     <>
                       <StatusTag status={row.status} label={statusLabel(t, row.status)} />
-                      <span className={css.restorePlanPath} title={safeTarget ?? ''}>
+                      <span className={page.restorePlanPath} title={safeTarget ?? ''}>
                         {safeTarget ?? safeDescription}
                       </span>
                       <RowStat t={t} row={row} />
-                      {row.diffable && <span className={css.restorePlanChevron} aria-hidden="true"><ExpandChevron open={open} size={12} /></span>}
+                      {row.diffable && <span className={page.restorePlanChevron} aria-hidden="true"><ExpandChevron open={open} size={12} /></span>}
                     </>
                   )
                   return (
                     <li key={`row-${String(row.index)}`}>
                       {row.diffable ? (
-                        <button type="button" className={css.restorePlanRow} aria-expanded={open} onClick={() => { toggle(row) }}>
+                        <button type="button" className={page.restorePlanRow} aria-expanded={open} onClick={() => { toggle(row) }}>
                           {head}
                         </button>
                       ) : (
-                        <div className={css.restorePlanRowStatic}>{head}</div>
+                        <div className={page.restorePlanRowStatic}>{head}</div>
                       )}
                       {safeTarget !== null && (
-                        <div className={css.restorePlanNote}>
+                        <div className={page.restorePlanNote}>
                           {safeDescription}
                           {row.detail !== undefined && <span className={css.hint}>{t('common.parens', { text: redact(row.detail) })}</span>}
                         </div>

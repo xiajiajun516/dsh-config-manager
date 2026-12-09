@@ -187,10 +187,36 @@ lightningcss 的 CSS Modules 会给**文件里每个类选择器**加本文件�
 - **`diffUnified` 一族没有搬**：它被 `common/data/DiffTable.tsx` 使用（跨空间），留在 base，归属待裁。
 - 搬入判据用「哪个 tsx 用」核对：`artifact*` 只被 `src/client/library/` 用（`Skeleton.tsx` 那条是注释）。
 
-**库目录 6 个 tsx 里切了 3 个**：`ArtifactRow` / `ArtifactDetail` / `LibraryPanel`。
-另外 3 个（`BackupInspectView` / `LibraryActions` / `RestorePlanView`）**一个产物库类都不用**，
-它们引用的 `restorePlan*` / `inspect*` / `pull*` / `report*` 定义在 `page-export-import` / `widget-merge-market` 节里 ——
-切它们就得让 library import 别的空间层，属于归属问题，留待裁决（明细见 W166 报告）。
+**库目录 6 个 tsx 里切了 3 个**（第一批）：`ArtifactRow` / `ArtifactDetail` / `LibraryPanel`。
+
+### 8.1 第二批（W173）：按「引用面」补齐 6 个文件
+
+判据（Chief 裁定）：**单一空间用 → 搬进该空间；多空间用 → 留 base。**
+
+| 族 | 原位置 | 搬到 | 依据 |
+| --- | --- | --- | --- |
+| `restorePlan*`（10 类 / 13 块 / 120 行） | page-export-import | **page-library** | 只有 `RestorePlanView` 用 |
+| `inspect*`（7 类 / 7 块 / 51 行） | widget-merge-market + page-export-import | **page-library** | 只有 `BackupInspectView` / `LibraryActions` 用 |
+| `confirmNote*`（2 类 / 2 块 / 22 行） | widget-merge-market | **page-library** | 只有 `LibraryActions` 用 |
+| `diff*`（23 类 / 29 块 / 198 行） | page-export-import | **base** | `diffPane` 还被 recovery、`diffStatAdd/Del` 还被 `common/data/DiffTable` 用 |
+| `statRow` / `statRowStack` / `statRowWrap`（3 类 / 5 块 / 35 行） | page-export-import | **base** | **29 个 tsx 用**（全空间） |
+| `pull*`（6 类 / 6 块 / 51 行） | widget-merge-market | **base** | import + library 两个空间用 |
+| `report*`（15 类 + 3 类 / 23 块 / 186 行） | page-export-import + widget-merge-market | **base** | 20 个 tsx 用（about/common/consult/env/export/import/library/recovery/sync） |
+
+**`diffUnified*` 仍在 base**（被 `common/data/DiffTable.tsx` 跨空间使用），与 `diff*` 同处公共层。
+
+第三处钩子类：`.restorePlanGroupHead .groupLabel` → `.restorePlanGroupHead .restorePlanGroupLabel`
+（`RestorePlanView` 里 `<span className={`${css.groupLabel} ${page.restorePlanGroupLabel}`}>`）。
+
+### 8.2 「骨架/布局规则散落」是反复出现的坑，先扫再切
+
+第二次踩到同一类问题：`.statRow` 的 `display:flex / align-items / flex-wrap / gap` 长在 `export-import` 节，
+base 只留了 `.viewBody > .statRow` 的 margin 归零。切完 `RestorePlanView` 后统计表变 `display:block`。
+
+**切目录前先跑这件检查**（`.tmp/w173-misfiled.mjs`）：把「本目录 tsx 用到的类」逐个数出来，
+看它们有哪些规则落在 base 以外的分片里 —— 命中就是骨架规则散落，先搬进 base 再切。
+
+
 
 ## 9. Step A′ 去重对账（W166，2026-12-09 收尾）
 

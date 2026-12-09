@@ -40,7 +40,8 @@ import type { ArtifactPendingAction } from './ArtifactRow.tsx'
 import { RestorePlanView } from './RestorePlanView.tsx'
 import { BackupInspectView } from './BackupInspectView.tsx'
 import { redact } from '../../security/redaction.ts'
-import css from '../config-manager.module.css'
+import css from '../base.module.css'
+import page from '../page-library.module.css'
 
 /**
  * 宿主/错误文本渲染前统一过 redact（AGENTS.md §UI 硬性规则 7；client-F4）。
@@ -590,8 +591,8 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
         {/* 「命中当前基线」不是附注，而是会给用户带来后果的一句事实（稿 D-07:214-219）：
             从 message 里拆出来做成警告盒，正文只留「删什么、为什么不可恢复」。 */}
         {confirmDelete !== null && confirmDelete.kind === 'remote-snapshot' && confirmDelete.badges.includes('current') && (
-          <div className={css.confirmNote}>
-            <span className={css.confirmNoteIcon} aria-hidden="true"><Icon name="warn" size={14} /></span>
+          <div className={page.confirmNote}>
+            <span className={page.confirmNoteIcon} aria-hidden="true"><Icon name="warn" size={14} /></span>
             <span>{t('library.remoteDeleteBaseline')}</span>
           </div>
         )}
@@ -783,7 +784,7 @@ type ReportLineItem = string | { path: string; text: string }
 function reportLine(title: string, items: ReportLineItem[], t: TranslateNS<'config-manager'>, warn = false) {
   if (items.length === 0) return null
   return (
-    <div className={css.inspectGroup} key={title}>
+    <div className={page.inspectGroup} key={title}>
       <div className={css.groupHeader}>
         {/* 组标题用正文档字号 + 600（.reportGroupTitle）：裸 <strong> 在 11px 小节头里比条目还小 */}
         <strong className={warn ? `${css.reportGroupTitle} ${css.warnText}` : css.reportGroupTitle}>{title}{t('common.parens', { text: String(items.length) })}</strong>

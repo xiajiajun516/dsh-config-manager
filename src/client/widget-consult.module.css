@@ -325,3 +325,8 @@
   font-size: var(--cm-fs-meta);
   color: var(--cm-text-2);
 }
+
+/* —— W173：自 base.module.css 搬入（consultSection）—— */
+.consultSection .statRow {
+  margin-top: 0;
+}

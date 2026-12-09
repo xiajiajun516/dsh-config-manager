@@ -15,7 +15,6 @@
    间距只取 11 个允许值（9 档 + 0 + 1px 发丝线）；圆角走 --cm-r-*。
    ========================================================================== */
 
-
 /* —— 同步在途活动条（一键同步：拉远端快照 / 正在同步） ——
    不定态进度是**状态**而不是装饰：prefers-reduced-motion 下仍保留（见 DESIGN §5）。 */
 .syncActivity {
@@ -385,166 +384,9 @@
   background: none;
 }
 
-/* —— D-04 拉取 / 下载 —— */
-
-/* 文件名 + 右侧等宽小字（稿 D-04:229 一带） */
-.pullMeta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
 /* 选择器工具条末尾的「已选 N / M」：靠右（稿 D-14b:107 右侧 gap 12） */
 .pickerToolbarCount {
   margin-left: auto;
-}
-
-.pullStatus {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: var(--cm-fs-table);
-  font-weight: 500;
-  color: var(--cm-text-1);
-}
-
-/* 标题右侧「同步中」徽章（稿 D-04:203）：4px 方角 + 同色 20% 描边，底色仍由 .badge[data-kind=info] 给 */
-.pullBadge {
-  border-radius: 4px;
-  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-}
-
-.pullName {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: var(--cm-fs-meta);
-  color: var(--cm-text-3);
-}
-
-/* 不定态进度条：复用 .progressTrack / .progressIndeterminate（与一键同步活动条同一实现），
-   只把轨道压到稿上的 4px / 药丸圆角。不定态是**状态**而非装饰：reduced-motion 下保留
-   （见 §15 与 .progressIndeterminate 注释），不做减弱分支。 */
-.pullTrack {
-  display: block;
-  height: 4px;
-  margin-top: 10px;
-  border-radius: var(--cm-r-pill);
-}
-
-.pullBar {
-  border-radius: var(--cm-r-pill);
-}
-
-/* —— D-05 备份内容查看 —— */
-
-/* 条目 = 圆点 + 等宽彩色 adapter + 描述（稿 D-05:170-181） */
-.inspectItem {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-height: 22px;
-}
-
-.inspectDot {
-  flex: none;
-  align-self: center;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.55;
-}
-
-.inspectAdapter {
-  flex: none;
-  color: var(--cm-accent);
-}
-
-.inspectDesc {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* 条目区不再套共享限高滚框（.reportScroll 的描边/圆角/底色/380px 限高），只留滚动 */
-.inspectItemsScroll {
-  max-height: none;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  background: none;
-}
-
-/* 子分组之间 14px（稿 D-05:164；共享 .inspectGroup 仍是 10px） */
-.inspectSubGroup {
-  margin-bottom: 14px;
-}
-
-/* 2026-12-09 第三批：`.inspectBadge` 已删除 —— 旧稿 D-05 的 15% 描边现稿没有
-   （.lb-badge / .lb-stat 都是无描边），形状与尺寸改由 `.badge[data-size]` 统一表达。 */
-
-/* —— D-06 恢复报告 —— */
-
-/* 条目行：圆点 + 正文（稿 D-06:123-126） */
-.reportItem {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 2px 0;
-  line-height: 1.5;
-}
-
-.reportItem::before {
-  content: '';
-  flex: none;
-  align-self: center;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.55;
-}
-
-/* 失败项的路径段（等宽 + 主文字色），原因段沿用列表的字色 */
-.reportItemPath {
-  flex: none;
-  max-width: 60%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  color: var(--cm-text-1);
-}
-
-/* 组标题：正文档字号 + 600（裸 <strong> 在 11px 小节头里太小） */
-.reportGroupTitle {
-  font-size: var(--cm-fs-base);
-  font-weight: 600;
-}
-
-/* —— D-07 删除确认里的「当前基线」注意盒（稿 D-07:214-219） —— */
-.confirmNote {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin-top: 10px;
-  padding: 8px;
-  border: 1px solid color-mix(in srgb, var(--cm-warn) 35%, transparent);
-  border-radius: var(--cm-r-2);
-  background: color-mix(in srgb, var(--cm-warn) 12%, transparent);
-  font-size: var(--cm-fs-meta);
-  line-height: 1.5;
-  color: var(--cm-text-2);
-}
-
-.confirmNoteIcon {
-  flex: none;
-  margin-top: 1px;
-  color: var(--cm-warn);
 }
 
 /* —— W2 同步屏（P-03）：未配置通道卡收成单行矮态 ——
@@ -636,10 +478,6 @@
   color: var(--cm-text-3);
 }
 
-
-
-
-
 /* ── 行式设置页（D-39）：几段各自成 .settingsGroup，段头是 11px 小标题（右侧可挂开关或状态），
    段内每行是「左标签（+ⓘ） / 右控件」；行高 34、行间 0.5px 细线、最后一行无线。
    为什么是行式而不是卡内竖排：这一页有 8 个以上设置，竖排 .field（label 上、控件下）会占掉
@@ -709,4 +547,3 @@
   justify-content: flex-end;
   padding-top: 8px;
 }
-

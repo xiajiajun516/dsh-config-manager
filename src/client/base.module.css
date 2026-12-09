@@ -255,7 +255,6 @@ body {
   color: inherit;
 }
 
-
 /* ==== @section kind=base id=shell num=2 title=Shell ==== */
 
 /* —— 顶部导航条：左侧页签（圆角分段条），右侧图标动作 ——
@@ -473,8 +472,7 @@ body {
 
 @keyframes pageEnter {
   from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: none; }
-}
+  to { opacity: 1; transform: none; }}
 
 /* 列表数据到货入场（卡片列表 / 数据表）：前 4 项逐项递进 24ms，第 5 项起统一 96ms ——
    逐项递增会让长列表的尾巴拖很久，统一延迟既能读出「一条条出现」的节奏又不会拖尾。
@@ -498,8 +496,7 @@ body {
 
 @keyframes itemEnter {
   from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: none; }
-}
+  to { opacity: 1; transform: none; }}
 
 /* 视图切换入场（页内子视图 / 向导步骤）：调用方给**已有容器**加 key（key 变化 = React
    重建节点 = 动画重放），刻意不新增包装层 —— 包装 div 会切断
@@ -577,8 +574,7 @@ body {
    与动画无关的信息一个字都不加（reduced-motion 下只关动画，布局不变）。 */
 @keyframes taskPanelIn {
   from { transform: translateX(24px); opacity: 0; }
-  to { transform: translateX(0); opacity: 1; }
-}
+  to { transform: translateX(0); opacity: 1; }}
 
 .taskHead {
   display: flex;
@@ -609,8 +605,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .taskPanel { animation: none; }
-}
+  .taskPanel { animation: none; }}
 
 /* —— 底部状态栏：与顶部页签条同款（圆角分段条 + 四周留白，不再通栏贴边） —— */
 .statusBar {
@@ -679,8 +674,7 @@ body {
 
 @keyframes statusIndeterminate {
   0% { transform: translateX(-100%); }
-  100% { transform: translateX(250%); }
-}
+  100% { transform: translateX(250%); }}
 
 .statusDot {
   display: inline-block;
@@ -726,8 +720,7 @@ body {
 
 @keyframes statusPulse {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
+  50% { opacity: 0.35; }}
 
 .statusText {
   overflow: hidden;
@@ -739,7 +732,6 @@ body {
 .statusSpacer {
   flex: 1 1 auto;
 }
-
 
 /* ==== @section kind=base id=primitives num=3 title=Primitives ==== */
 
@@ -999,8 +991,7 @@ body {
      视觉上就是「一打开大小在缩放」（与 .dialogContentCenter 入场同一条教训，真机反馈）。
      与动画无关的信息一个字都不变（reduced-motion 下按下面的规则整体关掉动画）。 */
   from { opacity: 0; transform: translateY(-4px); }
-  to { opacity: 1; transform: none; }
-}
+  to { opacity: 1; transform: none; }}
 
 .selectOption {
   display: flex;
@@ -1088,7 +1079,6 @@ body {
 
 .libraryCount { font-size: var(--cm-fs-base); color: var(--cm-lib-muted); font-variant-numeric: tabular-nums; }
 
-
 /* 空态 / 加载态：与 .artifactList 同一条契约 —— 同样吃掉剩余高度，
    这样「没有数据」时底栏也贴底，不会退化成半空页面。内容在剩余空间里居中。 */
 .libraryListState {
@@ -1114,7 +1104,6 @@ body {
   min-height: 0;
 }
 
-
 /* 单列统一差异（2026-12-08 定案，照同步页 .sy-rs-diff）：等宽 12.5px、左侧 20px 缩进、红减绿增 */
 .diffUnified { margin: 2px 0 8px 16px; border: 1px solid var(--cm-line-1); border-radius: var(--cm-r-1); overflow: hidden; }
 .diffUnifiedHead { padding: 4px 10px; font-size: var(--cm-fs-meta); color: var(--cm-text-3); background: color-mix(in srgb, var(--cm-text-1) 4%, transparent); }
@@ -1123,7 +1112,6 @@ body {
 .diffUnifiedLine[data-kind='del'] { background: color-mix(in srgb, var(--cm-error) 12%, transparent); color: var(--cm-error); }
 .diffUnifiedLine[data-kind='add'] { background: color-mix(in srgb, var(--cm-ok) 12%, transparent); color: var(--cm-ok); }
 .diffUnifiedLine[data-kind='ctx'] { color: var(--cm-text-3); }
-
 
 /* —— 命令面板（⌘K，UI v2 §5.3）——
    它挂在 Modal（Radix Dialog）里，所以遮罩/focus trap/Esc 都是现成的；这里只管内容排版。 */
@@ -1326,8 +1314,7 @@ body {
   }
   to {
     clip-path: inset(0 0 0 0);
-  }
-}
+  }}
 
 .toggleLabel {
   cursor: pointer;
@@ -1444,8 +1431,7 @@ body {
   .switchTrack,
   .switchKnob {
     transition: none;
-  }
-}
+  }}
 
 /* —— 指标卡（稿 .p-metric-card / -v / -line / -act）——
    健康段四个摘要入口：2 列栅格、12 间隔；主数值 18px/600；副行 12.5px、行高 1.5；去向链接贴内容不贴底。
@@ -1529,8 +1515,7 @@ body {
   to {
     opacity: 1;
     transform: translateY(0);
-  }
-}
+  }}
 
 /* —— 中性分类片（Chip，tech-debt #10 / 2026-11） ——
    职责划分：**Badge = 状态语义**（四态只由 src/ui/badge-tone.ts 的 BadgeKind 定义）；
@@ -1627,8 +1612,7 @@ body {
 }
 
 @keyframes spin {
-  to { transform: rotate(360deg); }
-}
+  to { transform: rotate(360deg); }}
 
 .spinnerLabel {
   font-size: var(--cm-fs-table);
@@ -1673,8 +1657,7 @@ body {
 }
 
 @keyframes skeletonShimmer {
-  to { background-position: calc(100% + 160px) 0; }
-}
+  to { background-position: calc(100% + 160px) 0; }}
 
 /* 形态：标题 / 正文行 / 区块 / 行条目 */
 .skeletonTitle { height: 13px; width: 42%; border-radius: var(--cm-r-2); }
@@ -1884,7 +1867,6 @@ body {
   border-radius: var(--cm-r-1);
 }
 
-
 /* ==== @section kind=base id=surfaces num=4 title=Surfaces ==== */
 
 .card {
@@ -2055,7 +2037,6 @@ body {
 .emptySteps {
   margin: 2px 0 10px;
 }
-
 
 /* ==== @section kind=base id=data-display num=5 title=Data Display ==== */
 
@@ -2322,7 +2303,6 @@ body {
   box-shadow: var(--cm-shadow-1);
 }
 
-
 /* —— 步骤条（紧凑横向） —— */
 /* 步骤推进（select → … → done）时圆点与标签的状态色是瞬变的：加颜色过渡，
    让「走到下一步」在视觉上可跟随，而不是硬切。 */
@@ -2449,8 +2429,7 @@ body {
 
 @keyframes indet {
   0% { left: -34%; }
-  100% { left: 100%; }
-}
+  100% { left: 100%; }}
 
 .progressMeta {
   display: flex;
@@ -2533,7 +2512,6 @@ body {
   background: var(--cm-bg-base);
 }
 
-
 /* ==== @section kind=base id=overlays num=6 title=Overlays ==== */
 
 /* —— 确认弹窗 —— */
@@ -2552,8 +2530,7 @@ body {
 
 @keyframes maskIn {
   from { opacity: 0; }
-  to { opacity: 1; }
-}
+  to { opacity: 1; }}
 
 /* Radix Dialog.Content 自居中定位（Portal 下与 Overlay 平级，需自身 fixed 居中；
    旧内联弹窗里 .dialogCard 是 .dialogMask(flex) 的子元素，无需此类——两者并存兼容）。 */
@@ -2573,8 +2550,7 @@ body {
      另注：这条动画此前**根本没跑**过一次 —— `--cm-motion-base` 在 token 迁移时被丢掉，
      整个 animation 短手在 computed-value 阶段失效（见 body 里的动效令牌注释）。 */
   from { opacity: 0; }
-  to { opacity: 1; }
-}
+  to { opacity: 1; }}
 
 /* 关闭退场：Radix Dialog 的 Presence 在 present=false 时**保持节点挂载**并等动画结束
    （它读 computed animation-name 后监听 animationend），所以只要给 data-state='closed'
@@ -2589,12 +2565,10 @@ body {
 }
 
 @keyframes maskOut {
-  to { opacity: 0; }
-}
+  to { opacity: 0; }}
 
 @keyframes dialogOut {
-  to { opacity: 0; transform: translate(-50%, -50%) scale(0.98); }
-}
+  to { opacity: 0; transform: translate(-50%, -50%) scale(0.98); }}
 
 .dialogCard {
   /* 弹窗尺寸（2026-09 放大）：旧值 380×480 在长内容（配置更改明细 / 分区构成）
@@ -2750,34 +2724,29 @@ body {
 
 @keyframes drawerIn {
   from { transform: translateX(100%); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
+  to { transform: none; opacity: 1; }}
 
 @keyframes drawerOut {
   from { transform: none; opacity: 1; }
-  to { transform: translateX(100%); opacity: 0; }
-}
+  to { transform: translateX(100%); opacity: 0; }}
 
 @media (prefers-reduced-motion: reduce) {
   .dialogDrawer,
   .dialogDrawer[data-state='closed'] {
     animation: none;
-  }
-}
+  }}
 
 @keyframes dialogOutTop {
   to {
     opacity: 0;
     transform: translateX(-50%) scale(0.98);
-  }
-}
+  }}
 
 @media (prefers-reduced-motion: reduce) {
   .dialogTop,
   .dialogTop[data-state='closed'] {
     animation: none;
-  }
-}
+  }}
 
 /* 弹窗底部按钮区：右对齐，顶部分隔线，与正文区分 */
 .dialogFooter {
@@ -2854,8 +2823,7 @@ body {
 
 @keyframes toastIn {
   from { transform: translateY(6px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
-}
+  to { transform: translateY(0); opacity: 1; }}
 
 /* 四态语义：左侧色条 + 图标着色（复用 Badge/Banner 的 --dsw-* 状态色） */
 .toast[data-kind='ok'] .toastGlyph {
@@ -3150,7 +3118,6 @@ ote` 刻意留空 —— 「跳过 / 正在做 / 普通输出」不需要第三�
   color: var(--cm-accent);
 }
 
-
 /* 通用操作行 */
 .actionRow {
   display: flex;
@@ -3178,7 +3145,6 @@ ote` 刻意留空 —— 「跳过 / 正在做 / 普通输出」不需要第三�
   min-width: 0;
   justify-content: center;
 }
-
 
 /* 上方有说明文案的操作行（如「通道配置」按钮紧跟在 hint 之后）：
    补一点上边距，避免按钮与说明文字贴在一起。 */
@@ -3373,7 +3339,6 @@ button.rowListItem:hover:not(:disabled) {
   margin-bottom: 8px;
 }
 
-
 /* ==== @section kind=base id=view-spacing num=9b title=页面主体区块间距 ==== */
 
 /* 页面主体（.viewBody = 纵向 flex）统一区块间距 10px（DESIGN §5「区块间距统一 10px」） */
@@ -3408,7 +3373,6 @@ button.rowListItem:hover:not(:disabled) {
   height: 8px;
 }
 
-
 /* ==== @section kind=base id=responsive num=14 title=Responsive ==== */
 
 /* 设置弹窗收缩（<900px 视口：弹窗变 100vw-48px，内容列变窄） */
@@ -3419,8 +3383,7 @@ button.rowListItem:hover:not(:disabled) {
 
   .pagePad {
     padding: 10px 12px 12px;
-  }
-}
+  }}
 
 /*  */
 /* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档： */
@@ -3504,9 +3467,6 @@ button.rowListItem:hover:not(:disabled) {
   .dialogContentCenter[data-state='closed'] {
     animation: none;
   }
-  .restorePlan {
-    animation: none;
-  }
   /* 折叠容器：关掉高度过渡（瞬时展开/收起，功能不变）与 visibility 的延迟
      （延迟与过渡绑定，过渡关掉后必须一起归零，否则收起会短暂留一层不可见高度）。 */
   .collapse {
@@ -3525,5 +3485,470 @@ button.rowListItem:hover:not(:disabled) {
   .section input[type='checkbox']:checked::after {
     animation: none;
     clip-path: inset(0 0 0 0);
-  }
+  }}
+
+/* —— W173：自 widget-merge-market.module.css 搬入（pull）—— */
+/* —— D-04 拉取 / 下载 —— */
+
+/* 文件名 + 右侧等宽小字（稿 D-04:229 一带） */
+.pullMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pullStatus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--cm-fs-table);
+  font-weight: 500;
+  color: var(--cm-text-1);
+}
+
+/* 标题右侧「同步中」徽章（稿 D-04:203）：4px 方角 + 同色 20% 描边，底色仍由 .badge[data-kind=info] 给 */
+.pullBadge {
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.pullName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+/* 不定态进度条：复用 .progressTrack / .progressIndeterminate（与一键同步活动条同一实现），
+   只把轨道压到稿上的 4px / 药丸圆角。不定态是**状态**而非装饰：reduced-motion 下保留
+   （见 §15 与 .progressIndeterminate 注释），不做减弱分支。 */
+.pullTrack {
+  display: block;
+  height: 4px;
+  margin-top: 10px;
+  border-radius: var(--cm-r-pill);
+}
+
+.pullBar {
+  border-radius: var(--cm-r-pill);
+}
+
+/* —— W173：自 widget-merge-market.module.css 搬入（report）—— */
+/* 2026-12-09 第三批：`.inspectBadge` 已删除 —— 旧稿 D-05 的 15% 描边现稿没有
+   （.lb-badge / .lb-stat 都是无描边），形状与尺寸改由 `.badge[data-size]` 统一表达。 */
+
+/* —— D-06 恢复报告 —— */
+
+/* 条目行：圆点 + 正文（稿 D-06:123-126） */
+.reportItem {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 0;
+  line-height: 1.5;
+}
+
+.reportItem::before {
+  content: '';
+  flex: none;
+  align-self: center;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.55;
+}
+
+/* 失败项的路径段（等宽 + 主文字色），原因段沿用列表的字色 */
+.reportItemPath {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--cm-text-1);
+}
+
+/* 组标题：正文档字号 + 600（裸 <strong> 在 11px 小节头里太小） */
+.reportGroupTitle {
+  font-size: var(--cm-fs-base);
+  font-weight: 600;
+}
+
+/* —— W173：自 page-export-import.module.css 搬入（report）—— */
+/* 报告 / 错误 */
+.reportView {
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+/* 导出摘要徽章行（「已包含 n / 未包含 n / 不含密钥 / n 项已脱敏」）：
+   徽章行是卡片的**直接子级**，而 `.reportView` 自身不带内边距（内边距由正文
+   `.reportBody` 与页脚 `.reportFooter` 各自补），于是徽章胶囊贴着卡片左边框
+   （inset 仅 1px，即边框本身；与 `.consultScroll` 评分维度行的已修点同因）。
+   左右补 12px，与正文 / 页脚的左缘对齐；上下仍由 `.statRow` 自己的 margin 控制。
+   只命中直接子级 —— 导入分支的徽章行在 `.reportBody` 之内，已有内边距，不得重复叠加。 */
+.reportView > .statRow {
+  padding: 0 12px;
+}
+
+.reportList {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 报告内的结构化分块（总览 / 需要你关注 / 分区明细 / 注意事项）之间的呼吸 */
+.reportBlock {
+  margin-bottom: 10px;
+}
+
+/* 「需要你关注」单条：首行 = 分区徽章 + 计划项 id，次行 = 原因（窄画布下双行比三列好读） */
+.reportProblemRow {
+  padding: 6px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--cm-line-1) 50%, transparent);
+}
+
+.reportProblemRow:last-child {
+  border-bottom: none;
+}
+
+.reportProblemHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.reportProblemText {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-1);
+  overflow-wrap: anywhere;
+}
+
+.reportProblemReason {
+  margin-top: 2px;
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  color: var(--cm-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* 分区明细行：显示名 + 右侧计数徽章（沿用 .sectionGrid 的视觉） */
+.reportSectionRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+}
+
+.reportWarningRow {
+  padding: 2px 10px;
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  color: var(--cm-warn);
+  overflow-wrap: anywhere;
+}
+
+/* 完整文本报告（渐进披露）：结构化视图是主路径，这里是「逐字核对」的原文入口 */
+.reportDetails {
+  margin-top: 4px;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+.reportDetails > summary {
+  cursor: pointer;
+  padding: 2px 0;
+  color: var(--cm-text-2);
+}
+
+.reportDetails .reportScroll {
+  margin-top: 6px;
+}
+
+/* 报告卡内的限高视口：只保留 .reportScroll 的「限高 + 内滚」，去掉它自带的描边/圆角/底色 ——
+   否则会与 .reportView 的卡片边框贴合成双线（两框零间距），回滚块内同理。
+   左右内边距由 .reportText 的 padding 提供。 */
+.reportView .reportScroll {
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+
+/* 结构化导出报告正文（替代原先一整块等宽 pre）：块标题沿用 .groupLabel（自带 8px 下边距），
+   行沿用 .sectionGrid/.sectionRow（与总览「分区构成」卡同一套视觉）。这里只负责容器内边距
+   与块间距 —— 2px 的 gap 与 groupLabel 的 8px 叠加恰好等于 10px 的块间距。 */
+.reportBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+}
+
+/* 结构化报告的首行状态（如「备份已创建」）：比区块标题高一级，作为面板抬头 */
+.reportHeadline {
+  font-size: var(--cm-fs-base);
+  font-weight: 600;
+  color: var(--cm-text-1);
+  margin-bottom: 2px;
+}
+
+.reportText {
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-2);
+  /* 报告正文是纯文本块：<pre> 的 UA 默认 white-space: pre 会让长行（导入失败原因 /
+     回滚项 / 警告文本）横向溢出，并被父容器 .reportView 的 overflow: hidden 直接裁掉 ——
+     用户既看不到内容也滚不过去。显式折行（沿用 .conflictDetail 的既有结论，见 UI-01）。 */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  /* 报告正文居 .reportScroll（限高内滚）之内，需要自带内边距与卡片边框留白 */
+  padding: 8px 12px;
+}
+
+.reportFooter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--cm-line-1);
+  background: var(--cm-bg-base);
+}
+
+/* —— W173：自 page-export-import.module.css 搬入（diff）—— */
+/* 无动作分组的折叠开关（默认折叠：几十条「跳过」不再淹没真实变更） */
+.diffGroupToggle {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--cm-text-2);
+  font-size: var(--cm-fs-meta);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.diffGroupToggle:hover {
+  color: var(--cm-text-1);
+}
+
+.diffGroupToggle:focus-visible {
+  outline: none;
+  border-radius: var(--cm-r-1);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cm-accent) 55%, transparent);
+}
+
+.diffStatTotal {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.diffStatAdd {
+  color: var(--cm-ok);
+}
+
+.diffStatDel {
+  color: var(--cm-error);
+}
+
+.diffFileHead {
+  display: flex;
+  align-items: center;
+  /* 定高容器里（.diffPaneFill）只让表格那一条长大：文件头永远保持自己的高度 */
+  flex: none;
+  gap: 8px;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--cm-line-1);
+  /* 与差异正文同一档字号：文件头是这半张表的标题，不应比正文小一号 */
+  font-size: var(--cm-fs-table);
+  line-height: 1.5;
+}
+
+.diffFilePath {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cm-text-2);
+}
+
+.diffFileStat {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.diffPane {
+  /* 双栏表自带行号列，左侧不再留额外缩进（原先 6px 缩进 + 行号列显得左边空一块） */
+  margin: 2px 0 8px;
+}
+
+/* 侧栏标签页（.diffPaneFill）：宿主给正文定了高 ⇒ 面板**整块就是那一屏**，
+   表格吃掉剩余高度、滚动只发生在表格里（用户 2026-10-14：「容器的大小 === 侧边栏的大小」）。
+   flex 链上每一环都要 min-height: 0，否则 flex 项的自动最小尺寸（= 内容）会顶破父容器。 */
+.diffPaneFill {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  /* 撑满时**必须归零外边距**：.diffPane 那 2px + 8px 会落在 100% 之外，总量超出父容器
+     ⇒ 宿主面板自己冒出一条滚动条（2026-10-14 真机截图实测：我们的滚动条在 x 836-840，
+     宿主那条在 x 842-844 且贯穿整窗）。 */
+  margin: 0;
+}
+
+/* 差异正文的高度：**吃满可用高度**，不再套列表那条 380px 限高
+   （2026-10-14 用户实测：22px 行高下一屏只看到 10 行 —— 380px 是给「清单」定的量级，
+   差异视图是这一屏的主内容，尺寸本该随窗口走）。上限 800px 与市场审阅步内区同一档，
+   防止超长内容把宿主面板撑长；内容比上限高时仍由自己内滚。 */
+.diffPane .diffScroll {
+  max-height: min(80vh, 800px);
+}
+
+/* 弹窗里回落到列表量级：.dialogCard / .dialogWide 的 max-height 只有 600 / 620px，
+   撑到 80vh 会溢出卡片（正文逃出卡片边框），弹窗这一档保持原样。 */
+.dialogCard .diffPane .diffScroll {
+  max-height: 380px;
+}
+
+/* 侧栏标签页（fill）的正文高度：**必须排在 .diffPane .diffScroll 之后** —— 两者特异性都是 (0,2,0)，
+   顺序决定胜负；写在前面时那条 min(80vh, 800px) 会把这里的 max-height 盖掉，
+   侧栏比 800px / 80vh 高时差异区就停在那儿、不跟侧栏走（2026-10-15 用户：预览高度不随侧栏）。
+   这里只留「宿主没给高度」的视口兜底：宿主定高时 flex:1 自己吃满，max-height 不参与（100vh 减标签条
+   与面板内边距 ≈ 90px，与 .dialogCard 的 vh 口径同一风格）。 */
+.diffPaneFill .diffScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: calc(100vh - 90px);
+}
+
+.diffTable {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* 编辑器式行节奏（2026-10-14 用户要求按参考图对齐）：12px × 1.5 + 单元格上下 1px 内边距
+     ⇒ 每行 20px（参考图是 22px；845px 宽的侧栏里 24 行会折成 35 个视觉行，22px 差一行就溢出
+     ⇒ 用户第二次实测「还是有滚动条」，故收到 20px 换掉那条滚动条）。 */
+  font-size: var(--cm-fs-table);
+  line-height: 1.5;
+}
+
+/* 行号列宽档位（ch = 等宽字符宽）：只占「实际最宽行号」需要的宽度，
+   剩余空间全部给两侧代码列 —— 固定 4 等分会让行号吃掉一半宽度。
+   每档另加 18px 呼吸：行号**右对齐**，所以多出来的宽度全落在「左缘那条 3px 语义色条」与数字之间 ——
+   2026-10-14 用户实测：不加时两者只隔 9px，数字像贴在色条上（参考图里这段约 38px）。 */
+.diffNoColW3 { width: calc(3ch + 18px); }
+.diffNoColW4 { width: calc(4ch + 18px); }
+.diffNoColW5 { width: calc(5ch + 18px); }
+.diffNoColW6 { width: calc(6ch + 18px); }
+
+.diffNoHead {
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--cm-line-1);
+  border-right: 1px solid var(--cm-line-1);
+  color: var(--cm-text-3);
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  font-weight: 600;
+  text-align: left;
+}
+
+/* 「当前 / 快照」两栏之间一条竖分割线（表头与内容一列到底） */
+.diffNoHead + .diffNoHead {
+  border-left: 1px solid var(--cm-line-1);
+}
+
+.diffHunkRow td {
+  padding: 2px 6px;
+  background: var(--cm-surface-2);
+  color: var(--cm-text-3);
+}
+
+/* 两栏之间的竖分割线：块头（colSpan=2 的两格）与正文（第 3 格 = 右栏行号）都要有 ——
+   只在表头画线时，正文两栏看起来连成一片。 */
+.diffTable tbody td:nth-child(3),
+.diffHunkRow td + td {
+  border-left: 1px solid var(--cm-line-1);
+}
+
+.diffNo {
+  /* 上下 1px（不是 2px）：行盒 12×1.5 = 18px ⇒ 每行 20px —— 24 行文件在 845px 宽的侧栏里
+     会折成 35 个视觉行，20px 才装得进宿主给的那一屏（22px 时差一行 ⇒ 我们的滚动条又回来了）。 */
+  padding: 1px 4px;
+  color: var(--cm-text-3);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  vertical-align: top;
+  user-select: none;
+}
+
+/* 行号栏按语义着色（删侧红 / 增侧绿），色条 = 该栏左缘的 3px 内阴影：
+   左栏落在整表左缘、右栏落在两栏分界处 —— 与被着色的行一一对应（上下文行不上色）。 */
+.diffNoDel {
+  background: color-mix(in srgb, var(--cm-error) 12%, transparent);
+  color: var(--cm-error);
+  box-shadow: inset 3px 0 0 var(--cm-error);
+}
+
+.diffNoAdd {
+  background: color-mix(in srgb, var(--cm-ok) 12%, transparent);
+  color: var(--cm-ok);
+  box-shadow: inset 3px 0 0 var(--cm-ok);
+}
+
+.diffCell {
+  padding: 1px 6px;
+  color: var(--cm-text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.diffCellAdd {
+  background: color-mix(in srgb, var(--cm-ok) 12%, transparent);
+}
+
+.diffCellDel {
+  background: color-mix(in srgb, var(--cm-error) 12%, transparent);
+}
+
+/* —— W173：自 page-export-import.module.css 搬入（statRow）—— */
+.statRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* 徽章行下方留出间距，避免与紧随其后的面板（兼容性/导入预览的黄色警示条、
+   咨询卡的建议依据）挤在一起；作为容器末子元素时不补（否则卡片底部会多一段空白）。 */
+.statRow:not(:last-child) {
+  margin-bottom: 10px;
+}
+
+/* 竖排变体（关于页统计位：大数字一行、说明一行）。间距取 4 档而非行的 8 档：
+   这里是「同一条事实数字 + 它的注脚」，不是彼此独立的徽章。 */
+.statRowStack {
+  flex-direction: column;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  gap: var(--cm-sp-2);
+}
+
+/* 折行变体（导入页来源徽章行：条目数不定，窄栏里必须折行而不是溢出卡片）。
+   间距取 8px —— 折行后的行距同样必须在 9 档里。 */
+.statRowWrap {
+  flex-wrap: wrap;
+  gap: var(--cm-sp-4);
 }
