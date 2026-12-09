@@ -170,9 +170,11 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
       <div className={css.cardTitleRow}>
         <span className={css.groupLabel}>{t(SYNC_CHANNEL_LABEL_KEY[channel])}</span>
         {/* 「N 个待推」贴名称右端（Mockup 卡头）：它是这张卡上唯一会随时间变的数字，
-            放在徽章行里会和「已连接 / 令牌已保存」这类**不变**的事实混成一排。 */}
+            放在徽章行里会和「已连接 / 令牌已保存」这类**不变**的事实混成一排。
+            稿在这一位是**纯文字**（`.sy-ch-badge`：12px muted、无底无框无圆角），不是徽章；
+            用徽章还会带 warn 色，把「有 N 个待推」这种常态读成警告。 */}
         {pendingCount !== undefined && pendingCount > 0 && (
-          <Badge kind="warn">{t('syncflow.pendingCount', { n: String(pendingCount) })}</Badge>
+          <span className={css.syncCardStatus}>{t('syncflow.pendingCount', { n: String(pendingCount) })}</span>
         )}
         {/* 上次同步是单条事实，贴标题行右端（见 .cardTitleRow 注释） */}
         <span className={css.statusSpacer} />

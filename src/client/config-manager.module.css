@@ -7896,6 +7896,26 @@ button.profileRowMain:hover {
   line-height: 1.5;
   color: var(--cm-lib-muted);
 }
+/* 状态徽章：稿里同步页的徽章是**只着色、不铺底**（迹：稿侧 background 实测 transparent，
+   只有 `.sy-tag-add` 这类「添加」标签才带 soft 底）。实现原语 `.badge` 是药丸
+   （18 高 / padding 0 6 / r5 / data-kind 上色），21 个 tsx 共用，不能动本体 ——
+   只在本空间根下压回文字态，四态颜色仍由 `.badge[data-kind]` 给。 */
+.syncPage .badge {
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: normal;
+}
+/* 通道卡头的状态文字（稿 `.sy-ch-badge`）：纯文字、无底无框无圆角。
+   **不要换成 Badge** —— 稿在这里是普通元信息，给药丸会把它读成状态标记，warn 色更会读成警告。 */
+.syncCardStatus {
+  flex: none;
+  font-size: 12px;
+  color: var(--cm-lib-muted);
+}
 
 
 /* —— 同步在途活动条（一键同步：拉远端快照 / 正在同步） ——
