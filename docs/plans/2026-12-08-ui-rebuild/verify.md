@@ -327,6 +327,25 @@ dsh --profile web --no-open                     # dsh CLI 在 PATH：v0.2.1-rc.3
 
 ⇒ **known flake，不是回归**，归 `src/sync/**` 的维护线；本重构线不碰、也不为它们改断言。
 
+### 第三条假红灯：`foreign/trae-sqlcipher`（2026-12-09 上午，跨进程争 `os.tmpdir()`）
+
+`npm test` 全量报 1 fail：
+
+```
+src/foreign/trae-sqlcipher.test.ts:250
+  AssertionError: actual: []  expected: [ 'dcm-trae-db-jD31U3' ]  operator: deepStrictEqual
+```
+
+单跑该文件 → **7/7 pass，exit 0**。
+
+**成因**（断言本身就依赖全局状态）：L249-250 拿 `os.tmpdir()` 里所有 `dcm-trae-db-*` 目录，要求「读完前后相等」。这是**跨进程共享的目录**：同一时刻有别的进程在跑同一条读盘路径（其它测试文件、或别的成员起的 `dsh web` 实例），它会清理这些一次性目录 ⇒ `before` 里有、`after` 里没有 ⇒ 假红。
+
+**证据**：单跑退出码 0；该文件最后改动是 `93d461fb`（v0.12.0），今天没人碰过 `src/foreign/`；`git status --porcelain src/foreign/` 为空。
+
+⇒ **known flake，不是回归**。归属 `src/foreign/` 的维护线。它会被「多人同时跑测试」放大 —— 说「全量 0 fail」时必须带上「同一时刻没有别的进程在跑同一条读盘路径」这个前提。
+
+要真修，方向是把断言从「全局目录相等」改成「只盯本次调用自己造的那个目录」（返回 outcome 里带上临时目录名，或把临时根指到测试私有目录）。
+
 > **本节第 328 行原写的「要真修，方向是改成有下限的 `max(10×基线, 5 ms)`」是错的，已作废。** 真实修法见下一条：把墙钟断言整个删掉。留这句是为了记「我当时判断错了」，不是给后来人照做。
 >
 > **A3 第二次修正（2026-12-09，承接本节）**：上面那条 `claim=104.75 / 基线=0.04 / 上限=50.36` 是我那版比值断言的缺陷，已认账并改掉——**比值也不成立**：`get()` 读的是已加载的内存 Map（0.04 ms，不落盘），`claim()` 要追加 journal + 写快照，两者不是同量级 I/O，分母趋零后闸门只剩常数项。
