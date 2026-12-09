@@ -131,3 +131,52 @@
 - **PASS**：`healthTodoRows` 纯函数 + 4 例单测（33 pass）· 四行文案与稿**逐字一致**（含 `MM-DD HH:mm` 时间格式）· 渲染单元位置（band 与网格之间）· 无新增请求轮次 · 四个观测点的实测（12.80 / 15.48 / 13.97 / 13.47）· 几何拆解定位到「todo 无 CSS 92 vs 161」+「卡行高两态冲突 169 vs 149」+「网格溢出 32 px」· 两个推算被实测否掉并如实记录
 - **FAIL**：补 todo 后 attention **变差**（12.80 → 15.48）；两套推算（10.3 % / 5~9 %）均未兑现
 - **NOT VERIFIED**：真 CSS 落盘后的最终值（我这轮只做近似注入）· 「保留 vs 回退」是产品决定，未定 · `:has()`/按态取行高是否可行（未试）
+
+## 13.5 裁决（2026-12-10 00:2x，Chief）：**保留 todo，不回退**
+
+三条理由（原样入档）：
+
+1. 稿里有这块，渲染它是**结构正确**；像素从 12.80 涨到 15.48 是「**指标惩罚正确结构**」—— 对齐之后 metrics 区的内容差被暴露出来，那不是 todo 的错。
+2. 这与今晚「条数降、像素不动」是同一现象的另一面：**像素也会惩罚正确结构**。两个方向都撞过，才说明这把尺子的边界在哪。
+3. 回退能拿回 2.68 pp，但会让 attention 缺稿上真实存在的一块，明天用户拿稿对照会问「为什么没有」。**数字好看不该靠删真实元素换。**
+
+⇒ 结论：**保留实现，并把 §13.6 的 CSS 写完**。停在「无样式的 15.48 %」是最差状态（既没进门、又不像稿）。
+
+## 13.6 交给工兵的四组 CSS（值全部取自稿的 computed；**请落地**）
+
+| 选择器 | 声明 |
+| --- | --- |
+| `.envPage .todo` | `display:block; padding:14px 16px; border:1px solid color-mix(in srgb, var(--cm-text-1) 12%, transparent); border-radius: var(--cm-r-surface); background: var(--cm-surface-1)` |
+| `.envPage .todoRow` | `display:flex; align-items:center; column-gap:8px; padding:4px 0; border-bottom:1px solid color-mix(in srgb, var(--cm-text-1) 12%, transparent); font-size:12.5px; line-height:18.75px` |
+| `.envPage .todoRow:last-child` | `border-bottom:0` |
+| `.envPage .todoName` | `flex:1 1 auto` |
+| `.envPage .todoMeta` | `font-size:12px; line-height:18px; color: var(--cm-text-2)` |
+| `.envPage .todoAction` | `font-size:12.5px; line-height:18.75px; font-weight:600; color: var(--cm-accent-label)` |
+
+依据：卡 `padding 14/16`、`r16`、`1px` 描边、四行各 `33` 高（`padding 4/0` + 行高 `18.75`，末行无下边线）。
+
+## 13.8 单列结论：`grid-auto-rows: 169px` 是**按 health 态定的固定值**，attention 态会打架
+
+| 态 | 稿的卡高 | `.envPage .metricGrid` 现取值 | 结果 |
+| --- | ---: | --- | --- |
+| `env-health` | **169** | `grid-auto-rows: 169px` | ✅ 正确 |
+| `env-health-attention` | **149** | 同上（169） | ❌ 卡高多 20，网格 350 vs 稿 310 |
+
+**明天若要修，正确做法是按态取值**（`:has()` 或按父级 `data-tone` 分支），**不是**把 169 直接改成 149 —— 那会立刻破坏 `env-health`（它现在 7.19 % 正是靠 169 对齐的）。
+
+## 13.9 本轮复测（工兵清 `metricCard` 的 `margin-bottom` 之后）
+
+| 项 | 修前 | 修后 | 说明 |
+| --- | ---: | ---: | --- |
+| `metricCard` 卡盒 | 265×**159** | **265×169** ✅ | 与稿逐像素相同（间距不再双写 + 行高不再被压） |
+| `env-health` `.ev-body` | 7.94 % | **7.19 %** | **白赚 0.75 pp**（这一条修了两件事） |
+| `env-health-attention` `.ev-body` | 15.48 % | **15.44 %** | todo 仍无 CSS，等 §13.6 落地后再定 |
+
+> 14 屏口径提醒不变：env 只认 `.ev-body`；整槽位含稿的 44 px 页签条（实现没有），不可混引。
+
+## 13.10 当前状态与最终预期
+
+| 屏 | 现在 | 写完 §13.6 后（推算） | 结论 |
+| --- | ---: | ---: | --- |
+| `env-health` | **7.19 %** ✅ | — | 已进门（env 第 2 屏，全项目第 6 屏） |
+| `env-health-attention` | 15.44 %（todo 无 CSS） | **13.5~14.0 %** | 写完 CSS 定最终数；若在 13.5 附近即记「**结构已正确、内容差主导**」，**不再排人** |

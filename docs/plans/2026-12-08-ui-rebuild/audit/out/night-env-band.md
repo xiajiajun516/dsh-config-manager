@@ -423,3 +423,5 @@ band 的**尺寸与配色已经与稿完全一致**（33 高 / 542 宽），但�
 - **PASS**：`margin-bottom:0` 落盘后复跑 **7.94 / 12.80**（与注入逐位相同 ⇒ 真数）· 两套口径都给并写明不可混引 · 工具新增 `--offset-top`（区域测量可复算）· 四个区域的残差实测 · **todo「能否进门」给出明确判断（不能保证，门线附近，剩余差在 metrics 区 8.25 pp）**
 - **FAIL**：`env-health-attention` 12.80 % 未进门；todo 落地后仍可能差 0.3~2.5 pp
 - **NOT VERIFIED**：todo 的实际落点（未实现，只能给区间）· band 在 attention 态 30.91 % 残差的进一步拆分（文案长度 vs 字体度量）
+
+> **§13（todo 裁决与卡行高两态冲突）在 `night-env-todo.md`**（同号小节）：保留 todo、CSS 清单、`grid-auto-rows:169px` 是按 health 态定的固定值、attention 稿是 149（要按态取值，不能直接改成 149）。
