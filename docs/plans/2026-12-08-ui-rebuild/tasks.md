@@ -95,13 +95,15 @@
 - [x] 13 屏差异表（已实现 10 / 部分 3 / 缺失 0 / 功能缺 1）→ `home-lib-plan.md`。commit `ff89edc0`
 - [x] Phase B 四处接线（分析页条目数/体积、选择器命中计数、拉取失败边界声明）+ F-1 结清（功能缺 1 → 0）→ `ede56bb7` / `0151f7e7`
 
-### 🟡 3.3 同步页 13 屏 —— Phase A 完成，**Phase B 进行中（3 片 / 5 屏）**
+### 🟡 3.3 同步页 13 屏 —— Phase A 完成，**Phase B 进行中（4 片 / 6 屏）**
 
 - [x] 13 屏差异表（5 已实现 / 6 部分 / 2 缺失 / 功能缺 3）→ `sync-plan.md`。commit `6af72fbf`
 - [x] **Phase B 第 1 片**：SY-10 差异预览接线（`previewDiff` + 五类/六类投影）→ `sync-plan.md` §10
 - [x] **Phase B 第 2 片**：SY-12 回到某一版（`snapshot-objects` + `restore` 串行）→ §11
 - [x] **Phase B 第 3 片**：SY-01 主屏（页头五支副标题 + 概览四格）+ SY-02 通道卡（`⋯` 命令菜单 + 待推徽章）→ §12
-- [ ] **Phase B 余量**（`sync/**` 69 文件 14015 行）：SY-03 配置 / SY-04 自动同步 / SY-05 设置 / SY-06 工作副本 / SY-07 推送预览 / SY-08 提示条 / SY-09 差异确认 / SY-11 冲突 / SY-13 任务队列 — **同步页重构**
+- [x] **Phase B 第 4 片**：SY-13 任务队列 `log` 态（复用 `ui/import-log.ts` 解析器）+ SY-08 提示条（冲突 / 失败）→ §13
+- [ ] **Phase B 余量**：SY-03 配置 / SY-04 自动同步 / SY-05 设置 / SY-06 工作副本 / SY-07 推送预览 / SY-09 差异确认 / SY-11 冲突 — **同步页重构**
+- [ ] **v2 端点契约族**：九条 `/sync/v2/*` 的契约节 + conformance 用例（现状缺，见 `sync-plan.md` §13.6） — **同步页重构**
 - [ ] 功能缺 3 条中的 F-1：插件数据目录级勾选（Mockup 要「逐插件列目录 + 体积 + 勾选」） — **同步页重构**
 - [ ] `sync-diff` / `sync-conflict`：**端点已存在**，按真实端点接线，不做「暂无数据源」 — **同步页重构**
 
@@ -257,6 +259,10 @@ Mockup 的「设置 3/3 · 插件清单 1/1 · 提示词 2/4 · 技能 0/1」= *
 
 - [ ] **6.1 补 3 个中间层 token**（`--cm-line-3` / `--cm-line-4` / `--cm-text-dimmed`），值取对应的 `--dsw-*`。`--dsw-font-family` 保留直接引用，登记为唯一例外（它定义的是字体栈，不是颜色）
 - [ ] **6.2 371 处机械替换**：`var(--dsw-X)` → `var(--cm-Y)`，48 个映射可查，**用脚本做，按域分批提交**（`common` → `home/library` → `sync` → `environment/recovery` → `three-pages` → `market/chat`）
+
+  > **这一类里有个陷阱，`page-shell-triage.md` §5.1 判错过一次**：`.activityResultOk` 被算作「该换 `.metaText`」，但它其实是**复合类** —— `display:inline-flex` / `align-items` / `gap` / `line-height` / `font-size` / `white-space` + `color` 六条布局排版，`color` 只占一条。`.metaText` 只有颜色，**直接换会丢六条声明**。
+  > 正确做法：把 `color: var(--dsw-alias-label-tertiary)` 从 `.activityResultOk` 里删掉（−1 行、少一处 `--dsw-*` 直用），JSX 改成 `className={`${css.activityResultOk} ${css.metaText}`}`（+0 行）。
+  > 判据：**复合类不能整体换成单一职责类**，只能摘掉被收口的那一条声明。
 - [ ] **6.3 收紧 `token-01`**：从「四态/主色」扩到「全部 `--dsw-*`」，白名单只留 `body` 上的 `--dsw-font-family`。带反自检（注入一处 `var(--dsw-alias-label-primary)` 必须报）
 - [ ] **6.4 双主题实拍**：亮 / 暗各截一遍 45 屏，diff 不得比收口前多
 - [ ] **6.5 抽样证明中间层真的通了**：临时把 `--cm-text-3` 改成显眼的红，截图确认**次级文字全站变红**（含原先绕过中间层的那些位置），改完还原
