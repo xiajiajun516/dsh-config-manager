@@ -7908,6 +7908,25 @@ button.profileRowMain:hover {
   box-shadow: 0 1px 2px color-mix(in srgb, var(--cm-text-1) 8%, transparent);
 }
 
+/* —— 市场空间作用域：条目徽章（2026-12-09 夜间批）——
+   稿 `.mc-badge`（market-chat-ui.css:66）是**药丸**：19 高 / pad 0 8 / r999 / 500 / 12px 行高 1.25。
+   实现 `.badge` 是 18 / pad 0 6 / r5 / 400 / 行高 18 —— 所以**不是**压平，是把药丸参数对齐。
+   `.badge` 基类不动（sync 用文字态、env 用 8 圆角，各在各的作用域里）。
+   覆盖 market-browse 26 个徽章实例 + market-myconfigs 23 个。 */
+.marketView .badge,
+.myconfigsView .badge {
+  font-weight: 500;
+  line-height: 1.25;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 999px;
+}
+/* info 档底色：稿 8%，基类 10%（文字色另有 token 分歧：稿 #2A5D9E vs --cm-accent-label #3967C7） */
+.marketView .badge[data-kind='info'],
+.myconfigsView .badge[data-kind='info'] {
+  background: color-mix(in srgb, var(--cm-accent) 8%, transparent);
+}
+
 /* —— sync 空间作用域（2026-12-09 第三批，A 方案）——
    稿的按钮/页头是**空间专属值**，与 library（按钮 26 高 / pad 0 9）、environment 不同，
    所以不升级原语，只在本空间根（`.syncPage`）下覆盖；原语保持各自的既有值。
