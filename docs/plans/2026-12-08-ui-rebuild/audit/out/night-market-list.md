@@ -441,3 +441,51 @@ export function MarketPageHead({ backLabel, onBack, title }: MarketPageHeadProps
 **`viewBody` 的 `row-gap` 不许动。** 它被全站 19 处共用（含 myconfigs 之外的 library / sync / home 等），
 稿的 gap 10 只在 market 页面上成立 ⇒ 只能写作用域 `.marketView { row-gap: 10px }`。
 `myconfigsView` 的 gap 值本轮**没量**（稿上 myconfigs 的页间距未核），所以 §10.3 里没有给 `.myconfigsView` 的 gap —— 实装 myconfigs 时先量再补，别照抄 10。
+
+---
+
+## 11 补测与两处修正（§10 的收尾）
+
+### 11.1 `myconfigsView` 的 gap：**两侧都是 10，不用改**
+
+| 项 | 稿 | 实现 | 结论 |
+| --- | --- | --- | --- |
+| 根容器 | `.mc-page` | `viewBody myconfigsView` | — |
+| `row-gap` / `column-gap` | **10 / 10** | **10 / 10** | **已一致，不需要任何 gap 声明** |
+| padding | 0 | 0 | 同 |
+
+**子块序列对照**：
+
+| 位置 | 稿 | 实现 |
+| --- | --- | --- |
+| 页头 | `.mc-head` **44** @ y=0 | **无**（`marketView` 根里只有 `segGroup`，`myconfigsView` 首孩子 y=38） |
+| 内容区 | `.mc-b` 610 @ y=54（=44+10） | `marketLoginCard` 93 / `marketUploadCard` 50 / `marketMyListCard` 299 |
+
+⇒ myconfigs 与 browse 同构：**只缺页头，不缺 gap**。§10.3 里「`.myconfigsView { row-gap: 10 }`」这条**可以删掉**（它本来就相等，写了也是空转）。
+
+### 11.2 挂载点修正：**2 处，不是 4 处**
+
+实测结构：`MarketPanel` 只有**一个根 div**（`:430`，`subView==='browse'` 时多加 `marketFill`），
+`Segmented`、`myconfigsView`、以及 detail 的 `<MarketImportReview>`（`:567`）**都在这个根里**。
+
+| 挂载点 | 覆盖屏 | 返回链 |
+| --- | --- | --- |
+| `MarketPanel.tsx:430` 根 div 内、`<Segmented>`（:435）之前 | `market-browse` / `market-myconfigs` / `market-detail`（+ 两个 dark）= **5 屏** | 返回产物库（85） |
+| `MyConfigsView.tsx:740` 渲染 `<MyConfigsInstall>` 的父层 | `market-install` = **1 屏** | **返回我的配置（97）** |
+
+⇒ **2 处 JSX + 1 个组件**覆盖 6 屏。§10.2 那张 4 行表可以合并成这 2 行（detail 与 myconfigs 都被 MarketPanel 根覆盖）。
+
+### 11.3 detail / install 的共用关系：**同一个组件、不同父层**
+
+| 事实 | 证据 |
+| --- | --- |
+| detail 与 install **都渲染 `<MarketImportReview>`** | `MarketPanel.tsx:567`、`MyConfigsInstall.tsx:83` |
+| install 的父层是 `MyConfigsInstall`，它由 `MyConfigsView.tsx:740` 渲染 | 同上 |
+| ⇒ 页头组件只需 `backLabel` + `onBack` **两个 props**，不需要再抽一层 | — |
+
+### 11.4 约定提醒（写给工兵）：**不要推翻 `MarketImportReview.tsx:15` 的约定，但要看清它指哪一层**
+
+- 那条注释写的是「**由父页给出「标题 + 返回列表」页头**」⇒ 指的是**页级面包屑头（稿 `.mc-head`）**，确实该在父层画。
+- 但 `MarketImportReview` **内部已经有自己的标题块**：`:265` 的 `wizardStepperRow`（步骤条）+ `:272` 的
+  `<SectionTitle title="分析结果" subtitle="<条目名> · 只读解析完成">` —— 它对应稿的 **`sy-head`（步骤标题 + 副标题）**，不是 `.mc-head`。
+- ⇒ **父层加 `.mc-head` 不会重复画**：稿上这两块是并存的（面包屑在上、步骤标题在下）。**别把 `SectionTitle` 当成页头删掉，也别把 `.mc-head` 塞进复核组件内部**——那会让 detail 与 install 各画一遍，而且和步骤条抢位置。
