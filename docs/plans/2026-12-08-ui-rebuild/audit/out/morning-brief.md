@@ -49,9 +49,9 @@ CSS 这条路走到头，四条支撑：
 
 ## 四、等你点头的三件
 
-### 1. 弹窗页内化（`inline`）——**已试点成功两屏，等你确认是否铺开**
+### 1. 弹窗页内化（`inline`）——**已完成乙类 2 屏，收益 70.23pp；剩下的屏不该继续铺 inline**
 
-- 改了什么：`common/primitives/Modal.tsx` 加一个默认 `false` 的 `inline` prop；`inline=true` 时不渲染遮罩、`position:static`、`width:100%`、保留白底卡片；仍走 `Dialog.Root` + `Portal`（没换根，`AutoApplyPickerDialog:8` 的 remount 记录不适用）。
+- 改了什么：`common/primitives/Modal.tsx` 加一个默认 `false` 的 `inline` prop；`inline=true` 时不渲染遮罩、`position:static`、`width:100%`、保留白底卡片；仍走 `Dialog.Root` + `Portal`（没换根）。
 - 影响面：**默认 false ⇒ 18 个弹窗零影响**，已用 `sync-settings` / `library` / `env-profile-drawer` 三屏对照验证。
 - 已得收益（**两屏 70.23pp**，成本是一处 prop + 两行传参）：
 
@@ -60,20 +60,24 @@ CSS 这条路走到头，四条支撑：
   | `env-rollback` | 36.5pp | **36.86pp** | 1.01 |
   | `env-rollback-preview` | 34.2pp | **33.37pp** | 0.98 |
 
-  ⇒ **以后可用注入实验测的 mask 值直接预测收益，误差约 2%**（只对「稿纯页 / 实现模态」这一类成立）。
-- 不适用：`sync-push-preview` 属「稿也是模态」，`inline` 会把它推离稿（改走「按屏高度」：稿 341 vs 现 537）。
-- 丙类 `env-profile-drawer` 需正文按 340 重排，成本高一档，不与上面混提交。
+- **为什么不再铺**：`inline` 只对「稿纯页 / 实现模态」这一类（乙类）有效。全项目只剩 1 屏丙类（需正文重排、推算 ~28%、不进门）；而 11 屏甲类（含 `library` 5 屏）**稿本身就是模态**，用 `inline` 会把它们推离稿。
 
-### 2. market 六屏共用页头（4 亮 2 暗）——**4 处 JSX 插入救 6 屏**
+### 2. 甲类 11 屏改「按屏宽高」尺寸类（6–8 条 CSS 规则，不动原语、不动 tsx）
 
-- 实现侧本就有约定：`MarketImportReview.tsx:15` 写着「**由父页给出「标题 + 返回列表」页头**」。所以页头挂在 `MarketPanel` / `MyConfigsView` 层，detail 与 install 共用一个组件、只换返回链文案（install 是「返回我的配置」，97 宽）；两个暗色屏走同一组件只换 token。
-- **必须同时收卡高 46px**：机制是稿的列表区 `flex:1 1 auto + overflow:auto`（361 高、内容 376），实现是自然高度 428 不封顶。组合后卡回 528、底部正好 664。
+- 判据：稿弹窗**有 `.sy-veil` 全窗遮罩** 且 **x = (1280−w)/2** ⇒ 稿也是模态，差的是宽高。
+- 差最小的三屏最可能被一条规则推过门：`library-inspect` **7px**（当前 14.3%）、`library-delete` **15px**、`library-pull` **28px**；最大的是 `library-restore` 160px、`sync-push-preview` 196px。
+- 同法已验证：`sync-settings` 一条 `min-height:740px` 换来 **−13.5pp**。
+
+### 3. market 六屏共用页头（2 处 JSX 插入救 6 屏）
+
+- 实现侧本就有约定：`MarketImportReview.tsx:15` 写着「由父页给出标题 + 返回列表页头」。挂载收敛到 **2 处**：`MarketPanel.tsx:430` 根内（覆盖 browse / myconfigs / detail + 2 dark = 5 屏）、`MyConfigsView.tsx:740` 渲染 install 的父层（1 屏，返回链 97 宽）。
+- **必须同时收卡高 46px**：机制是稿的列表区 `flex:1 1 auto + overflow:auto`（361 高、内容 376），实现是自然高度 428 不封顶；`min-height:0` 漏了等于没写，实装后要专门验「卡高是否真变 528」。
 - 单做页头会裁 46px；单收卡高顶部仍偏 62px。
 
-### 3. env 补 band 状态带
+### 4. env 补 band ——**已落盘，`env-health` 7.94% 进门**；剩 `env-health-attention` 差 2.8pp
 
-- 纯函数 `healthBandView(status)` 已写好、未接渲染；数据全现成（`recoveryApi.status()` 已在手，不加请求轮次）。
-- 推算：完整渲染 **9.86%（进门）**；省略右侧「上次体检 03:00」**10.71%**（差 0.7pp，卡门线）。建议先做省略版，再拿实测决定是否为一个装饰性字段扩契约。
+- `env-health`：14.96 → **7.94%**，其中那一行 `margin-bottom:0` 独值 **5.71pp**（`.segGroup` 的 `margin-bottom:10px` 与 `.ev-body` 的 `row-gap:12px` 重复计算）。
+- `env-health-attention`：**12.80%**，缺 `.p-todo`。补 todo 是「12.80 → 8~11」的动作，**不是进门保证**——它另一半差是 metrics 区 8.25pp 的文本/字体度量，CSS 收不动。
 
 ## 五、四条交互语义（等你的决定，附当前证据状态）
 
@@ -92,9 +96,10 @@ CSS 这条路走到头，四条支撑：
 2. **引用数字必须带「sha + 档位 + 当时的映射/夹具版本」**：`sync-autosync` 的 28.3% 因缺这三项已**作废**（当前可引用值 `on`=31.3% / `off`=31.4% @`14f91872`，成因未查实）。
 3. **点击链时序阈值**：`compare_design` 抓图晚于 ~660ms ⇒ **≲700ms 的链能赶上，≳1.4s 必错过**（260/400ms 本来就安全，300/1100ms 会抓到初始态）。
 
-## 附：今晚被证伪的四个中间结论（留了证据，不用再走一遍）
+## 附：今晚被证伪的五个中间结论（留了证据，不用再走一遍）
 
 - 「五个空间撞在同一个弹窗根因」→ 实际四类（甲两边都是模态 / 乙稿纯页 / 丙稿抽屉 / 丁两边都没弹窗），只有乙丙需要 `inline`。
+- **「`library` 5 屏是 Portal 模态 ↔ 页内区块」→ 错，稿本身也是模态**。判据两条几何事实：稿五个弹窗都有 `.sy-veil` 1280×800 全窗遮罩，x 分别 380/380/380/430/410 = `(1280−w)/2`；`about-release-notes` / `activity-cancel` 同理（`.tp-veil` fixed + x=379）。所以它们是**甲类**，`inline` 会把它们推离稿，正确解法是按屏宽高。
 - 「`sync-settings` 20% 的主块是弹窗底页」→ 隐藏底页只降 0.1pp，主块是弹窗内部内容结构。
 - 「`sync-autosync` +3.0pp 是夹具 260ms 时序」→ 压到 40ms 后数字不变、截图 hash 相同。
 - 「稿的同步弹窗左贴边 544」→ 稿在 1280 窗里居中，投到 562 槽位 x 变负数，是**几何投影**不是页内。
