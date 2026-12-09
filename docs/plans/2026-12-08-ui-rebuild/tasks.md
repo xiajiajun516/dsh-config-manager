@@ -122,15 +122,21 @@
 - [x] 7 个字典键落地（「活动」→「运行中」6 键；`snapshots.status.pending` 按裁定保留「进行中」）。commit `43fb4845`
 - [x] `activity` 的 `.metaText`：**判为不该换** —— `.activityResultOk` 是复合类（6 条布局 + 1 条颜色），换掉会丢布局。归阶段 6.2 处理
 
-### 🟡 3.5 面板 —— market / chat
+### ✅ 3.5 面板 —— market / chat **9 屏全清**
 
 - [x] **`market/` 接线审计**：真调 `api.status` / `refresh` / `browse`，四态原语齐，0 空壳 onClick、0 TODO
 - [x] **`chat/` 硬规则满足**：正文委托 + `{ fallback: ownContent }`，6 条守卫锁死
-- [x] **Mockup 定稿**：`.tmp/design/market-chat/` 12 HTML = 9 屏 + 3 暗色 / 48 浅色态 + 18 暗色态。commit `d2399685`（定稿记录）
+- [x] **Mockup 定稿**：`.tmp/design/market-chat/` 12 HTML = 9 屏 + 3 暗色 / 48 浅色态 + 18 暗色态。commit `d2399685`
 - [x] **裁决 1**：删两处区块 `h3`。commit `536b12e4`
-- [x] **裁决 2 判据面**：`market/row-menu.ts`（69 行）+ 5 条测试。commit `e6adbbbf`
-- [x] **裁决 2 接线 + M-3 登录卡层级 + M-2 导入复核八态**。commit `a63bc730` / `3ae97630`
-- [ ] **剩 6 屏**：M-4 上传向导 / M-5 装回本地 / M-6 弹窗确认 / C-1 动作行 / C-2 回退预览 / C-3 回滚差异 — **市场聊天实现**（`W125` 在跑）
+- [x] **裁决 2**：`market/row-menu.ts` 纯函数 + 5 条断言（`e6adbbbf`）+ 行内 `⋯` 接线（`a63bc730`）
+- [x] **M-1 浏览 / M-2 导入复核八态 / M-3 我的配置**：`a63bc730` / `3ae97630`
+- [x] **M-4 上传向导页面化**（去 `Modal`、五步步进、六态、表单段抽出 `MyConfigsWizardForm.tsx`）：`92d0ffdf`
+- [x] **M-5 装回本地**（删与 M-2 重复的 Banner）：`f1c74005` / `09eb30ef`
+- [x] **M-6 免责 / 删除确认**（两段文案、busy 锁死遮罩/Esc）：`f1c74005`
+- [x] **C-1 动作行**：`chatEntryRollbackSlot` 纯函数 + 4 条断言。**一次改回**：我给的文字规格说「只剩复制」，它照做并报了代价（看不到为什么不能回退）；稿画的是「置灰 + 原因」⇒ 以定稿稿为准改回。`b4379f16`
+- [x] **C-2 回退预览五态**：回退按钮实心红（危险操作最终确认，保留）+ 次序「取消左 / 回退右」+ 回退中文案 + 无点态具体文案。`2e62c20f`
+- [x] **C-3 回滚差异**：共享 `RollbackDiffPane` 加 `layout`（缺省 `side-by-side`，recovery 侧零改动），聊天侧栏与弹窗显式传 `unified`。`3109b705`
+- [x] **一处冲突按用户原话裁**：稿画「差异过大，只显示前 400 行」，但 `DiffTable.tsx` 头注释记着 2026-10-15 用户原话「我需要能完整的加载」，400 行上限当时被删。⇒ **不截断**，用 `rollback.diff.degraded`（「按整块替换展示」）告知。**不推翻用户原话**
 - [ ] `recovery/**` 剩余面板（除 `RollbackCard` 已随环境页） — **环境页重构**
 
 ### 数据缺口（已裁定：不做）
@@ -170,7 +176,8 @@ node docs/plans/2026-12-08-ui-rebuild/audit/real-device-probe.mjs "<URL>" "环�
 - [x] **真机验证首次落地**：P0「点维护与诊断白屏」→ 13 次采样全 `present: true`、0 pageerror、0 #185，面板正常渲染。证据在 `verify.md` §P0
 - [x] **Playwright 装上 + 配置统一** → `@playwright/test` 1.65.2 / Chromium v1255，`playwright.config.ts`（视口 1280×800、`maxDiffPixelRatio 0.03`、尺寸唯一来源 `audit/shot-spec.mjs`）。commit `f515d771` / `197a1b37`
 - [x] **Mockup 基准图集** → 45 屏 / 131 张 / 610×688 / 4.12 MB / 0 空屏，`audit/capture-baseline.mjs` 可重建，`manifest.json` 进 git
-- [ ] **R1 严重缺陷修复**：浅色 Stepper 已完成点「✓」对比度 **1.99:1**（门槛 4.5） — **设计系统官**（`W126` 在跑）
+- [x] **R1 严重缺陷修复**：核实后**代码不需要改** —— `.stepperDot[data-state='done']` 早在 R1 那轮就走了 `--cm-ok-label` 文字档。实测：浅色 **1.99 → 5.09**、暗色 **5.19 → 7.23**、最不利 6.20。commit `0657d01c`（只补证据 + DESIGN.md）
+- [x] **snap 台账 219 条**（阶段 1 遗留）→ `audit/snap-ledger.md`（四级分类 + 逐条状态 + 口径冲突）。commit `e83a59fe`
 - [ ] **真机巡检 45 屏**：`audit/real-device-sweep.mjs` → `audit/real-device-report.md`，看白屏 / pageerror / #185 — **审计与验收**（`W127` 在跑）
 - [ ] 交互 / API 集成 / 持久化 / 边界 四面 — **审计与验收**
 - [ ] 守卫全绿：`typecheck` `arch:check` `check:all` + 4 条 css 守卫 + i18n + 棘轮 — **审计与验收**
