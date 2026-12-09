@@ -387,6 +387,64 @@
       ]
     },
     {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "design": ".sy-dialog-head",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.title",
+      "label": "弹窗标题",
+      "design": ".sy-dialog-title",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "design": ".sy-dialog-body",
+      "impl": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "design": ".sy-dialog-foot",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "layout": true,
+      "geometry": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
       "id": "dlg.footBtn",
       "label": "弹窗底栏按钮",
       "design": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
