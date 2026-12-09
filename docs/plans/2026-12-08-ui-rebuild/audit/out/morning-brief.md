@@ -10,7 +10,7 @@
 | 可测屏 | **49 / 57**（映射 50 − 缺实现 1；另 7 屏无映射） |
 | 「改」总条数 | **6887**（13 屏口径）／**6941**（含新屏 `sync-restore-objects` 54） |
 
-接近门（未达标）：`sync-workdir` **10.0%**（差 0.0pp）、`sync-conflict` **11.1%**（差 1.1pp）、**`env-rollback` 15.90%**（`.ev-body`，今晚从 52.76% 降下来）。
+接近门（未达标）：`sync-workdir` **10.0%**（差 0.0pp）、`sync-conflict` **10.4%**（差 0.4pp）、**`env-rollback` 15.90%**、**`env-rollback-preview` 22.01%**（两者均 `.ev-body`，今晚分别从 52.76% / 55.38% 降下来）。
 
 ## 二、今晚做了什么
 
@@ -33,18 +33,24 @@ CSS 这条路走到头，四条支撑：
 
 ## 四、等你点头的三件
 
-### 1. 弹窗页内化（`inline`）——**已试点成功，等你确认是否铺开**
+### 1. 弹窗页内化（`inline`）——**已试点成功两屏，等你确认是否铺开**
 
 - 改了什么：`common/primitives/Modal.tsx` 加一个默认 `false` 的 `inline` prop；`inline=true` 时不渲染遮罩、`position:static`、`width:100%`、保留白底卡片；仍走 `Dialog.Root` + `Portal`（没换根，`AutoApplyPickerDialog:8` 的 remount 记录不适用）。
-- 影响面：**默认 false ⇒ 18 个弹窗零影响**，已用 `sync-settings` 与 `library` 两屏对照验证。
-- 已得收益：`env-rollback` **−36.86pp**（52.76 → 15.90）。
-- 同族第二屏：`env-rollback-preview`（`RollbackCard.tsx:754` 传一个 `inline`，1 行），mask 值 34.2pp，按兑现比预计 **55.38% → ~21%**。
-- 不是所有屏都适用：`sync-push-preview` 属「稿也是模态」，`inline` 会把它推离稿（它改走「按屏高度」：稿 341 vs 现 537）。
-- 丙类 `env-profile-drawer` 需要正文按 340 重排，成本高一档，不与上面混提交。
+- 影响面：**默认 false ⇒ 18 个弹窗零影响**，已用 `sync-settings` / `library` / `env-profile-drawer` 三屏对照验证。
+- 已得收益（**两屏 70.23pp**，成本是一处 prop + 两行传参）：
 
-### 2. market 六屏共用页头（4 亮 2 暗）
+  | 屏 | 预测（mask 值） | 实得 | 兑现比 |
+  | --- | ---: | ---: | ---: |
+  | `env-rollback` | 36.5pp | **36.86pp** | 1.01 |
+  | `env-rollback-preview` | 34.2pp | **33.37pp** | 0.98 |
 
-- 一处组件 + 一组作用域 CSS 救六屏；同款 562×44，差异只有返回链文案（走参）与底边色（走 `--cm-line-*`，暗色自动跟随）。
+  ⇒ **以后可用注入实验测的 mask 值直接预测收益，误差约 2%**（只对「稿纯页 / 实现模态」这一类成立）。
+- 不适用：`sync-push-preview` 属「稿也是模态」，`inline` 会把它推离稿（改走「按屏高度」：稿 341 vs 现 537）。
+- 丙类 `env-profile-drawer` 需正文按 340 重排，成本高一档，不与上面混提交。
+
+### 2. market 六屏共用页头（4 亮 2 暗）——**4 处 JSX 插入救 6 屏**
+
+- 实现侧本就有约定：`MarketImportReview.tsx:15` 写着「**由父页给出「标题 + 返回列表」页头**」。所以页头挂在 `MarketPanel` / `MyConfigsView` 层，detail 与 install 共用一个组件、只换返回链文案（install 是「返回我的配置」，97 宽）；两个暗色屏走同一组件只换 token。
 - **必须同时收卡高 46px**：机制是稿的列表区 `flex:1 1 auto + overflow:auto`（361 高、内容 376），实现是自然高度 428 不封顶。组合后卡回 528、底部正好 664。
 - 单做页头会裁 46px；单收卡高顶部仍偏 62px。
 
