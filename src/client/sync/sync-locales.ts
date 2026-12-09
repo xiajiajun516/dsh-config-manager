@@ -168,6 +168,15 @@ export const zh = {
   // 对象级逐字段对比：数据源不存在（F-3），如实说，不画假哈希
   'syncflow.conflictObjectLevel': '对象级逐字段对比',
   'syncflow.conflictNoSource': '暂无数据源 · 差异引擎还没把三侧内容落到对象级，这一块读不出',
+  // SY-09 running 态（2026-12-09）：宿主没有逐条写入进度，如实说，不画假时间线
+  'syncflow.applyNoTimeline': '正在写入 · 本版不显示逐条进度（宿主一次请求跑完才返回，没有中间进度）',
+  // SY-07 推送预览（2026-12-09）：本轮载荷合计 + 远端最新快照。说「项」不说「文件」——
+  // `count` 的语义是分区内条目数，宿主没保证它是文件数。
+  'syncflow.pushPreviewTotal': '本轮约 {n} 项',
+  'syncflow.pushPreviewLatestRemote': '远端最新快照：{time}',
+  // SY-06：未推提交清单同样没有数据源（F-2 已裁：不为它在轮询端点上 spawn git）
+  'workdir.noCommitList': '未推提交清单：本版不显示',
+  'workdir.noCommitListWhy': '要看清单需要在 /sync/status 里跑一次 git log，而它是轮询端点 —— 按仓库规矩只读端点不在 GET 里起子进程。要做需单开 detail 端点 + 短 TTL 缓存。',
   'syncflow.syncFailed': '同步失败',
   // 快照行（2026-11-14 恢复：用户要求把「选择历史快照」下拉与刷新按钮放回页面）
   'syncflow.snapshotOption': '（{date} · {count} 分区）',
@@ -934,6 +943,14 @@ export const en: Record<keyof typeof zh, string> = {
   // Per-object comparison: no data source today (F-3), say so instead of faking hashes
   'syncflow.conflictObjectLevel': 'Per-object comparison',
   'syncflow.conflictNoSource': 'No data source yet: the diff engine does not expose three-way content per object, so this part cannot be read',
+  // SY-09 running state (2026-12-09): no per-item write progress exists, say so instead of faking a timeline
+  'syncflow.applyNoTimeline': 'Writing · per-item progress is not shown in this build (the host returns only after the whole request finishes)',
+  // SY-07 push preview (2026-12-09): payload total + newest remote snapshot. "items", not "files"
+  'syncflow.pushPreviewTotal': 'About {n} items this run',
+  'syncflow.pushPreviewLatestRemote': 'Newest remote snapshot: {time}',
+  // SY-06: no un-pushed commit list either (F-2: not spawning git inside a polling endpoint)
+  'workdir.noCommitList': 'Un-pushed commit list: not shown in this build',
+  'workdir.noCommitListWhy': 'Listing it would mean running git log inside /sync/status, which is a polling endpoint — read-only endpoints do not spawn subprocesses here. It needs a separate detail endpoint with a short TTL cache.',
   'syncflow.syncFailed': 'Sync failed',
   'syncflow.snapshotOption': '({date} · {count} sections)',
   'syncflow.selectSnapshot': 'Select snapshot',

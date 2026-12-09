@@ -74,6 +74,10 @@ export interface SyncChannelCardProps {
   syncPhase: 'preview' | 'sync' | null
   /** GitHub 流程进行中：无凭据操作一律禁用 */
   githubBusy: boolean
+  /** 一键同步在飞时 v2 任务的真实 `done / total`（拿不到就是 `null`，界面只说「正在同步…」） */
+  progress: { readonly done: number; readonly total: number } | null
+  /** 取消在途任务；`undefined` = 没有可取消的（不出按钮） */
+  onCancelSync: (() => void) | undefined
   /** 本通道的待推数（只有当前生效通道有 diff 事实；`undefined` ≠ 0） */
   pendingCount: number | undefined
   /** 未落地分区是否属于这条卡（同一份清单，只挂当前通道） */
@@ -102,6 +106,8 @@ export function SyncChannelCard({
   busy,
   syncPhase,
   githubBusy,
+  progress,
+  onCancelSync,
   pendingCount,
   showUnlanded,
   expanded,
@@ -172,8 +178,11 @@ export function SyncChannelCard({
               {computeSyncButtons(busy, true, uiT).pushLabel}
             </Button>
           </div>
-          {/* 同步在途的活动条：按钮 Spinner 只在按钮上，这条横条让「正在拉远端快照」在整张卡上可见 */}
-          {syncPhase !== null && <SyncActivityBar phase={syncPhase} t={t} />}
+          {/* 同步在途的活动条：按钮 Spinner 只在按钮上，这条横条让「正在拉远端快照」在整张卡上可见。
+              拿到 v2 任务的真实 done/total 时标签换成那两个数，并给「取消」。 */}
+          {syncPhase !== null && (
+            <SyncActivityBar phase={syncPhase} t={t} progress={progress} onCancel={onCancelSync} />
+          )}
           {/* 选择历史快照（该通道的远端快照；缺省 = 最新）。点开即刷新 + 主动刷新按钮，两个入口都留。 */}
           <div className={css.snapshotPickerRow}>
             <label className={css.field} style={{ flex: '1 1 auto', minWidth: 0 }}>

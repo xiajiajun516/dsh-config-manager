@@ -37,6 +37,8 @@ export interface SyncPushDialogsProps {
   pushReport: SyncPushReport | null
   /** 已投影的结果视图（`pushReportView` 的产物；`null` = 不显示结果弹窗） */
   reportView: PushReportView | null
+  /** 远端最新快照（预览卡说「最新那份是什么时候、哪台机器」；没有就是 `null`） */
+  latestSnapshot?: { readonly createdAt: string; readonly deviceName?: string } | null
   onClosePreview: () => void
   onForceChange: (next: boolean) => void
   onConfirmPush: () => void
@@ -54,6 +56,7 @@ export function SyncPushDialogs({
   busy,
   pushReport,
   reportView,
+  latestSnapshot,
   onClosePreview,
   onForceChange,
   onConfirmPush,
@@ -76,7 +79,7 @@ export function SyncPushDialogs({
           closeDisabled={busy}
         />
         <Modal.Body scroll>
-          <PushPreviewCard preview={preview} t={t} uiT={uiT} sectionName={sectionName} />
+          <PushPreviewCard preview={preview} t={t} uiT={uiT} sectionName={sectionName} latestSnapshot={latestSnapshot} />
           {/* issue 140：内容没变时缺省不新建快照（远端不再堆重复快照）。要「就算一样也新建」
               必须显式勾选 —— 与 agent 侧的 force 是同一个开关，只是给了等价入口。 */}
           <Checkbox

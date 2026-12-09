@@ -276,6 +276,11 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
           })}
         />
       </div>
+      {/* SY-09 running 态：Mockup 画的是逐条时间线（`12:03:21 配置 · 写入 config/settings.json`）。
+          宿主没有这个东西 —— `apply-items` 是**一次 POST、跑完才返回**（`ApplyItemsResponse` 只有
+          `applied` / `skipped` 结果，没有任何中间进度）。要看逐条得新开进度端点或改流式返回，
+          属独立工程（与 F-2 同一个处理：诚实占位，不为它开端点）。 */}
+      {busy && <Banner kind="info">{t('syncflow.applyNoTimeline')}</Banner>}
       {stage === 'decide' && (
         <div className={css.blockStack}>
           {/* 状态与计数一律徽章，不再先来一条整句 Banner：此前 Banner 与下面的徽章把「共 N 项差异」

@@ -15,25 +15,43 @@ import type { SyncPushPreviewView } from './sync-api.ts'
 import type { UiT } from '../../ui/i18n.ts'
 import type { SectionId } from '../../schema/types.ts'
 import { Banner, Card, Chip } from '../common/ui.tsx'
-import { pushPreviewView, pushRowStatusKey } from './sync-view.ts'
+import { pushPreviewItemTotal, pushPreviewView, pushRowStatusKey } from './sync-view.ts'
 import { remoteCountText, remoteCountTone } from './remote-count.ts'
+import { formatDateTime } from './history-model.ts'
 import css from '../config-manager.module.css'
 
 /** P0-②：push 预览内容（绑 src/ui/i18n.ts 的 UiT 文案；纯展示，无敏感字段）。 */
-export function PushPreviewCard({ preview, t, uiT, sectionName }: {
+export function PushPreviewCard({ preview, t, uiT, sectionName, latestSnapshot }: {
   preview: SyncPushPreviewView | null
   t: TranslateNS<'config-manager-sync'>
   uiT: UiT
   sectionName: (id: SectionId) => string
+  /**
+   * 远端最新快照（SY-07，2026-12-09）：Mockup 要「远端已有一份更新的快照（2 小时前，来自工作台式机）」。
+   * 本机没有「它比我新」的判据（基线只回布尔），所以只如实说「最新那份是什么时候、哪台机器」——
+   * `deviceName` 缺失就不追加（旧快照不显示空占位）。
+   */
+  latestSnapshot?: { readonly createdAt: string; readonly deviceName?: string } | null
 }) {
   const view = pushPreviewView(preview, uiT, { sectionName })
   if (view === null) return null
   if (view.error !== null) return <Banner kind="error">{view.error}</Banner>
   // 远端快照数那一行的文案/档位全由 remote-count.ts 决定（渲染处不写分档 if）
   const countText = remoteCountText(view.remoteSnapshotCount, t)
+  // 本轮载荷的项数合计（沿用行不计：那不是本轮导出的字节）
+  const itemTotal = pushPreviewItemTotal(view.rows)
   return (
     <div>
       <Banner kind="info">{view.headline}</Banner>
+      {itemTotal > 0 && (
+        <div className={css.hint}>{t('syncflow.pushPreviewTotal', { n: String(itemTotal) })}</div>
+      )}
+      {latestSnapshot !== undefined && latestSnapshot !== null && (
+        <div className={css.hint}>
+          {t('syncflow.pushPreviewLatestRemote', { time: formatDateTime(latestSnapshot.createdAt) })}
+          {latestSnapshot.deviceName === undefined ? '' : ' · ' + latestSnapshot.deviceName}
+        </div>
+      )}
       {/* 显式窄化的后果（ADV-16 / 计划 §11.3）：这些分区这次不会进远端最新快照，历史快照仍在。
           语气是提示不是错误（推送照样进行），也不做二次确认 —— 文案由 sync-view.ts 出，渲染处不写 if */}
       {view.remoteDropHint !== '' && <Banner kind="info">{view.remoteDropHint}</Banner>}

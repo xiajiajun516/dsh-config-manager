@@ -87,6 +87,16 @@ export function WorkDirCard({ t, api, workDir, busy, onChanged }: {
           )}
         </div>
       )}
+      {/* SY-06 `commits` 态（2026-12-09，F-2 已裁）：Mockup 要「sha · 同步了什么 · 多久前」三行。
+          宿主只回 `ahead` 计数，清单没有 —— 而要清单就得在 `/sync/status` 里跑 `git log`，
+          那是轮询端点（仓库规矩：只读端点不在 GET 里起子进程）。所以这里如实说「不显示 + 为什么」，
+          而不是留一个空位让人以为是加载失败。reclone 会**丢弃**这些提交，所以这句必须常驻。 */}
+      {backlog.kind === 'ahead' && (
+        <div className={css.hint}>
+          <div>{t('workdir.noCommitList')}</div>
+          <div>{t('workdir.noCommitListWhy')}</div>
+        </div>
+      )}
       {workDir === undefined ? (
         <span className={css.categoryDesc}>{t('workdir.unknown')}</span>
       ) : (

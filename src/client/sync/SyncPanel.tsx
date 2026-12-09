@@ -96,6 +96,7 @@ import { SyncDiffDialog } from './SyncDiffDialog.tsx'
 import { SyncRestoreDialog } from './SyncRestoreDialog.tsx'
 import { SyncPageTop } from './SyncPageTop.tsx'
 import { useSyncLogScroll, useSyncPageTopState } from './use-sync-diff.ts'
+import { useSyncV2LiveProgress } from './use-sync-progress.ts'
 import css from '../config-manager.module.css'
 
 export interface SyncPanelProps {
@@ -1242,6 +1243,8 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   /** 概览带（SY-01）：派生量全在 `useSyncPageTopState` 里（只喂当前通道，别的通道拿 undefined）。 */
   const pageTop = useSyncPageTopState(api, state.statusInfo, state.channel, state.busy === 'sync')
   const logScroll = useSyncLogScroll()
+  /** 一键同步在飞期间跟 v2 任务进度（active 一落就停；拿不到就 null，界面只写「正在同步…」）。 */
+  const liveProgress = useSyncV2LiveProgress(api, state.busy === 'sync')
 
   /**
    * 一个已配置通道卡。块体在 `SyncChannelCard.tsx`（2026-12-09 下沉：主文件余量曾是 0）。
@@ -1259,6 +1262,8 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
         repoUrl={state.repoUrl} webdavUrl={state.webdavUrl} s3Endpoint={state.s3Endpoint} gistId={state.gistId}
         catalogCount={state.catalog.length} loadError={state.loadError} busy={state.busy}
         syncPhase={syncPhase} githubBusy={githubBusy}
+        progress={liveProgress.progress}
+        onCancelSync={liveProgress.taskId === null ? undefined : liveProgress.cancel}
         pendingCount={pageTop.pendingOf(channel)}
         showUnlanded={channel === state.channel}
         expanded={isChannelExpanded(channel)} contentId={channelContentId(channel)}
@@ -1404,6 +1409,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
             preview={state.pushPreview.preview} previewOpen={state.pushPreview.open}
             forcePush={forcePush} busy={state.busy === 'push'}
             pushReport={state.pushReport} reportView={pushView}
+            latestSnapshot={chState.snapshots[0] ?? null}
             onClosePreview={closePushPreview} onForceChange={setForcePush}
             onConfirmPush={() => { void runPush() }} onCloseReport={closePushReport}
           />
