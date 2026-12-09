@@ -216,6 +216,45 @@ base 只留了 `.viewBody > .statRow` 的 margin 归零。切完 `RestorePlanVie
 **切目录前先跑这件检查**（`.tmp/w173-misfiled.mjs`）：把「本目录 tsx 用到的类」逐个数出来，
 看它们有哪些规则落在 base 以外的分片里 —— 命中就是骨架规则散落，先搬进 base 再切。
 
+## 9. Step C：守卫改多文件（W174）
+
+拆分后旧守卫只读 `config-manager.module.css`，新分片里的违规**完全不受检**。四道全改：
+
+| 守卫 | 改成 | 新增自检 |
+| --- | --- | --- |
+| `scripts/check-css-orphans.mjs` | 定义面 = 全部 `*.module.css`；引用面不再写死前缀 —— 先收集绑定到 `*.module.css` 的局部标识符（`css` / `page` / `base` / 任意命名），再按 `<标识符>.<类>` 取引用 | 无 |
+| `src/client/css-token-guard.test.ts` | 全部分片；三层依赖规则与例外表**未放宽** | `token-07` 扫描面覆盖（必须扫到 base + 至少一个 page-*，且分片非空） |
+| `src/client/css-scale-guard.test.ts` | 全部分片；允许集与 `SPACING_EXEMPT` **未放宽** | `scale-08` 扫描面覆盖 + 声明量下限（>1000，正则失效会先炸） |
+| `tests/file-size-ratchet.test.ts` | 单文件上限拆成 `CSS_CEILINGS`（13 个 module 各一条）+ `CSS_TOTAL_CEILING` | `F-04` 分片上限 / `F-05` 总行数 / `F-06` 每个 module.css 必须登记 |
+
+**两条口径**：
+
+- `scale-05` 的豁免计数按「属性 + 值」**去重**。拆分过渡期同一条规则同时存在于旧聚合层与分片里，
+  逐处计会把 1 处数成 2 处（实测 `22px` 从 1 变 2，是计数口径不是新增越界）。
+- `CSS_TOTAL_CEILING = 18078` 是**过渡期**总量（旧聚合层 8968 + 12 个分片）。删掉聚合层后
+  应落到 ≈9110，届时必须下调；这条存在的意义是「拆完不许变成每个都不超、加起来超了」。
+
+**反自检结论**（守卫必须能红，否则绿灯没有意义）：
+
+| 注入 | 守卫 | 结果 |
+| --- | --- | --- |
+| `.zzOrphanProbe` 加到 `page-home.module.css` | orphan | 孤儿 1，报 `page-home.module.css:L760`，`--fail` exit 1 |
+| `var(--dsw-alias-state-warn-primary)` 写进分片规则 | token-01 | 红，且报「已扫 13 个 module.css，命中文件：[page-home.module.css]」——证明它真在看新文件 |
+| `font-size: 10.5px` 写进分片规则 | scale-01 | 红 |
+| 新建 `zz-probe.module.css` | F-06 | 红，点名该文件未登记 |
+| 往 `base.module.css` 追加 30 行 | F-05 | 红，`18107 > 18078` |
+
+### 9.1 每批切之前的布局错位检查
+
+`docs/plans/2026-12-08-ui-rebuild/audit/css-layout-homes.mjs`：
+扫所有空间分片里带布局属性（`display` / `flex*` / `grid*` / `align-*` / `justify-*` / `gap` /
+`position` / `overflow*`）的规则，按目标类找到用它的目录，标出「定义在空间分片、却被别的目录用」。
+
+当前输出：**错位 92 处**，其中**必然失配 9 处**（目标类在 base 里也有 ⇒ 规则会被本分片前缀改坏）：
+`.actionRow`(legacy) / `.cellMeta`(legacy) / `.snapshotList`(page-backups) / `.input`(page-export-import) /
+`.pickerList`(page-export-import) / `.tableScroll`(page-export-import) 等。
+这 9 处要在对应目录切换前处理，否则又是一次「拆开就丢样式」。
+
 
 
 ## 9. Step A′ 去重对账（W166，2026-12-09 收尾）
