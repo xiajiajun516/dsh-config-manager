@@ -30,8 +30,8 @@ test('时间线：左列竖轴 + 来源色轴点，且轴整列 aria-hidden', ()
   const axisLine = rule('.artifactAxis::before')
   assert.match(axisLine, /width: 1px/, '竖线 1px')
   assert.match(axisLine, /background: var\(--cm-line-1\)/, '竖线颜色走 --cm-line-1（不许硬编码）')
-  assert.match(CSS, /\.artifactRow:first-child \.artifactAxis::before \{ top: 16px; \}/, '首行竖线内缩到轴点高度')
-  assert.match(CSS, /\.artifactRow:last-child \.artifactAxis::before \{ bottom: calc\(100% - 16px\); \}/, '末行竖线内缩')
+  assert.match(CSS, /\.artifactRow:first-child \.artifactAxis::before \{ top: 15px; \}/, '首行竖线内缩到轴点高度（稿值 15，2026-12-09 还原）')
+  assert.match(CSS, /\.artifactRow:last-child \.artifactAxis::before \{ bottom: calc\(100% - 15px\); \}/, '末行竖线内缩（稿值 15）')
 })
 
 test('时间线：轴点 7px 实心圆，四来源各一档色', () => {
@@ -40,9 +40,9 @@ test('时间线：轴点 7px 实心圆，四来源各一档色', () => {
   assert.match(dot, /border-radius: 50%/, '圆的')
   assert.match(dot, /z-index: var\(--cm-z-raise\)/, '轴点必须压在竖线之上（且 z-index 走 token）')
   const kinds = {
-    snapshot: '--cm-info',
-    'backup-file': '--cm-ok',
-    'remote-snapshot': '--cm-warn',
+    snapshot: '--cm-lib-info',
+    'backup-file': '--cm-lib-ok',
+    'remote-snapshot': '--cm-lib-warn',
     market: '--cm-accent',
   }
   for (const [kind, token] of Object.entries(kinds)) {
@@ -69,19 +69,19 @@ test('时间线：相对时间并入元数据行首项，且不与「标题就�
   )
   assert.match(
     ROW,
-    /const relative = row\.title\.kind === 'text' && row\.at !== null \? relTimeLabel\(row\.at, t\) : null/,
-    '只有「标题是文本」的行才补相对时间（快照/远端的标题本身是时间，补了就是同一行说两遍）',
+    /const relative = row\.at !== null \? relTimeLabel\(row\.at, t\) : null/,
+    '每一行都补相对时间首项（2026-12-09 还原：稿里快照/远端行的标题是绝对时间，元数据首项仍是相对时间，不是重复）',
   )
   assert.match(ROW, /from '\.\.\/\.\.\/ui\/overview-view\.ts'/, '相对时间复用 ui 层唯一实现（relTime），不在这里再写阈值')
 })
 
 test('时间线：展开 chevron 挪到名称之后（键盘入口不变）', () => {
-  const nameAt = ROW.indexOf('{row.title.kind === \'text\' ? midEllipsis(name) : name}')
+  const nameAt = ROW.indexOf('{name}')
   const chevAt = ROW.indexOf('className={css.artifactExpand}')
   assert.ok(nameAt > 0 && chevAt > nameAt, 'chevron 必须在名称之后')
   assert.match(ROW, /aria-expanded=\{expanded\}/, '展开键仍是按钮且带 aria-expanded（键盘/读屏入口不能丢）')
   assert.match(ROW, /aria-controls=\{detailId\}/, 'aria-controls 仍在')
   const expand = rule('.artifactExpand')
-  assert.match(expand, /opacity: 0\.45/, '常态淡显')
+  assert.match(expand, /opacity: 0\.55/, '常态淡显（稿 0.55）')
   assert.match(CSS, /\.artifactRowHead:hover \.artifactExpand,/, 'hover 行才亮')
 })

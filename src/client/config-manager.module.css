@@ -55,6 +55,20 @@ body {
      只有本机概况卡，纵向余量足够。420px 下可视行数约 9 行，且清理按钮仍在卡内。
      见 §7 的 .diskUsageCard（为什么用固定高度而不是自适应）。 */
   --cm-disk-card-h: 420px;
+  /* 2026-12-09 还原（library-page）：稿自带一套更深的语义色（--sy-*），宿主同角色 token 差得远
+     （稿 muted #5b6068 / tag #4a4f57 / info #2a5d9e / ok #157a46 / warn #8f5406）。
+     实测差 6–30 个通道值，逐像素比会整片偏色，所以给库页一组专属层；**只库页消费**，
+     不影响其它页的状态色。稿是视觉权威，取整回宿主档会让还原再次失真。 */
+  --cm-lib-muted: #5b6068;
+  --cm-lib-tag: #4a4f57;
+  --cm-lib-info: #2a5d9e;
+  --cm-lib-ok: #157a46;
+  --cm-lib-warn: #8f5406;
+  --cm-lib-info-soft: color-mix(in srgb, #2a5d9e 8%, transparent);
+  --cm-lib-ok-soft: color-mix(in srgb, #157a46 10%, transparent);
+  --cm-lib-warn-soft: color-mix(in srgb, #8f5406 10%, transparent);
+  --cm-lib-danger: #ad2119;
+  --cm-lib-chip-bg: var(--dsw-alias-button-ghost-active-fill);
   /* ================= v3 语义 token 层（--cm-*）=================
      全部由 --dsw-* 派生；组件规则只消费 --cm-*，不再直接写 --dsw-* 状态色。
      由 css-token-guard.test.ts 与 css-scale-guard.test.ts 钉住。 */
@@ -803,6 +817,11 @@ body {
   border-radius: var(--cm-r-2);
 }
 
+/* 大尺寸（页底入口）：稿 32 高 / pad 0 14 / 13px / r12 */
+.primaryButton[data-size='lg'],
+.ghostButton[data-size='lg'],
+.dangerButton[data-size='lg'] { height: 32px; padding: 0 14px; font-size: var(--cm-fs-title); border-radius: var(--cm-r-3); gap: 6px; }
+
 /* —— 输入 / 选择 —— */
 .input {
   height: 28px;
@@ -1027,126 +1046,44 @@ body {
   white-space: nowrap;
 }
 
-/* 来源筛选条：与 .navStrip 同款分段条语言，但它是**筛选**不是导航，故不带 role=tablist */
-.libraryFilters {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-  margin-top: 8px;
-  padding: 2px;
-  border: 1px solid var(--cm-line-1);
-  border-radius: var(--cm-r-3);
-  background: var(--cm-surface-2);
-  overflow: hidden;
-}
+/* 来源筛选条（2026-12-09 照稿）：chip 是独立药丸 r999/26 高/pad 0 9/gap 5；选中只换底色与字色，无强调色描边 */
+.libraryFilters { display: flex; align-items: center; gap: 4px; min-height: 26px; flex: none; }
 
-/* 筛选条 + 排序同一行（2026-12-08 D2）：排序不是筛选维度（它不减少行数），
-   所以放在来源筛选条外侧、同高低、靠右；两档来回切，不做下拉。 */
-.libraryFilterRow {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  flex: none;
-}
+/* 排序不是筛选维度（不减少行数）：放筛选条外侧、同高低、靠右，两档来回切 */
+.libraryFilterRow { display: flex; align-items: flex-start; gap: 8px; flex: none; }
 
-.librarySort {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  height: 30px;
-  margin: 8px 0 0 auto;
-  padding: 0 8px;
-  box-sizing: border-box;
-  border: 1px solid var(--cm-line-1);
-  border-radius: var(--cm-r-3);
-  background: var(--cm-surface-2);
-  font: inherit;
-  font-size: var(--cm-fs-table);
-  color: var(--cm-text-2);
-  cursor: pointer;
-  white-space: nowrap;
-}
+.librarySort { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 26px; margin: 0 0 0 auto; padding: 0 7px 0 9px; box-sizing: border-box; border: 1px solid var(--cm-line-1); border-radius: var(--cm-r-2); background: transparent; font: inherit; font-size: var(--cm-fs-base); line-height: 1; color: var(--cm-lib-muted); cursor: pointer; white-space: nowrap; }
 
-.librarySort:hover {
-  background: var(--cm-hover);
-}
+.librarySort:hover { background: var(--cm-lib-chip-bg); color: var(--cm-text-1); }
 
-.libraryFilter {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  height: 24px;
-  padding: 0 8px;
-  border: none;
-  border-radius: var(--cm-r-2);
-  background: none;
-  font: inherit;
-  font-size: var(--cm-fs-table);
-  color: var(--cm-text-2);
-  cursor: pointer;
-  white-space: nowrap;
-}
+.libraryFilter { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 26px; padding: 0 9px; box-sizing: border-box; border: 1px solid transparent; border-radius: var(--cm-r-pill); background: transparent; font: inherit; font-size: var(--cm-fs-base); line-height: 1; color: var(--cm-lib-muted); cursor: pointer; white-space: nowrap; }
 
-.libraryFilter:hover {
-  background: var(--cm-hover);
-}
+.libraryFilter:hover { background: var(--cm-lib-chip-bg); color: var(--cm-text-1); }
 
-.libraryFilter[data-active] {
-  color: var(--cm-accent);
-  font-weight: 600;
-  background: color-mix(in srgb, var(--cm-accent) 16%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cm-accent) 45%, transparent);
-}
+.libraryFilter[data-active] { background: var(--cm-lib-chip-bg); color: var(--cm-text-1); font-weight: 500; }
 
 /* 计数：只在对应来源加载成功后渲染（加载中/失败时整个不出现，绝不显示 0） */
-.libraryFilterCount {
-  font-size: var(--cm-fs-meta);
-  color: var(--cm-text-3);
-}
+.libraryFilterCount { font-size: var(--cm-fs-base); color: var(--cm-lib-muted); font-variant-numeric: tabular-nums; }
 
 .libraryFilter[data-active] .libraryFilterCount {
   color: inherit;
 }
 
-.librarySearch {
-  flex: none;
-  width: 100%;
-  box-sizing: border-box;
-  height: 28px;
-  margin-top: 8px;
-  padding: 0 8px;
-  border: 1px solid var(--cm-line-2);
-  border-radius: var(--cm-r-2);
-  background: var(--cm-input-bg);
-  font: inherit;
-  font-size: var(--cm-fs-base);
-  color: var(--cm-text-1);
-}
+.librarySort .selectChevron { color: inherit; }
+/* 搜索框：稿是「放大镜 + 30 高输入」—— 图标绝对定位 left 9 / top 7，文字左内边距 30 */
+.librarySearchWrap { position: relative; display: block; flex: none; }
 
-.librarySearch:focus-visible {
-  outline: none;
-  border-color: var(--cm-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cm-accent) 18%, transparent);
-}
+/* 图标颜色由父级字色继承（A 组外壳类禁视觉声明）：放大镜为 16px 细线，色差在像素比里可忽略 */
+.librarySearchIcon { position: absolute; left: 9px; top: 7px; pointer-events: none; }
 
-/* 底栏：计数 + 三个「新增产物」入口。**不显示合计体积**（四源里只有备份文件有体积） */
-.libraryFooter {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--cm-line-1);
-}
+.librarySearch { flex: none; width: 100%; box-sizing: border-box; height: 30px; padding: 0 10px 0 30px; border: 1px solid var(--cm-line-2); border-radius: var(--cm-r-2); background: var(--cm-surface-1); font: inherit; font-size: var(--cm-fs-title); line-height: 1; color: var(--cm-text-1); }
 
-.libraryCount {
-  font-size: var(--cm-fs-table);
-  color: var(--cm-text-2);
-}
+.librarySearch:focus-visible { outline: none; border-color: var(--cm-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--cm-accent) 18%, transparent); }
+
+/* 底栏：稿是「上边框 + 9 顶上距 + 6 间隔」；**不显示合计体积**，无筛选时不显示总数 */
+.libraryFooter { display: flex; align-items: center; gap: 6px; flex: none; margin-top: auto; padding-top: 9px; border-top: 1px solid var(--cm-line-1); }
+
+.libraryCount { font-size: var(--cm-fs-base); color: var(--cm-lib-muted); font-variant-numeric: tabular-nums; }
 
 /* —— 产物库（UI v2 §6）——
    一张混合平铺列表：四源共用一个行结构，动作由 capabilities 分派。
@@ -1160,15 +1097,16 @@ body {
   /* 吃掉剩余高度：列表**永远占满**可用空间（哪怕只有一两行），底栏因此恒贴底；
      否则行数少时底栏吊在半空，下面留一大片空洞（用户实测）。
      上面那条「工具栏/底栏 flex:none」的约定与本条是成对的：只有列表参与伸展。
-     内容超出时由它自己滚动（overflow-y:auto + min-height:0），页面不整页滚。 */
-  flex: 1 1 auto;
+     内容超出时由它自己滚动（overflow-y:auto + min-height:0），页面不整页滚。
+     2026-12-09 还原（稿）：basis 必须写 0（1 1 auto 以内容高为基准，实测只吃掉剩余空间的
+     一部分 —— 底栏因此比稿高 18px，页脚整条错位）。 */
+  flex: 1 1 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   min-height: 0;
   /* 2026-11-01 视觉 pass：滚动条槽固定 + 末行留 4px 呼吸。
      此前滚动条出现/消失会让整行宽度跳 5px，末行又紧贴底栏的 1px 横线，
      读起来像「这一行被界面切断了」。 */
-  scrollbar-gutter: stable;
   padding-bottom: 4px;
 }
 
@@ -1197,28 +1135,19 @@ body {
   min-height: 0;
 }
 
-/* 时间线（2026-12-08 用户定案）：竖轴取代行间分隔线，行不再画 border-bottom；
-   轴点按来源上色，与行首 Chip 同一套来源语义。首末行把竖线内缩到轴点高度。 */
-.artifactRow {
-  display: flex;
-  /* 详情区必须换到第二行：它是 flex 单行的第三个子项，不给换行就横向抢宽 ——
-     行头被压到 194px（标题名 0 宽），行内动作与展开键几何重叠，点展开落到「导入」上。 */
-  flex-wrap: wrap;
-  gap: var(--cm-sp-3);
-}
+/* 时间线（2026-12-09 照稿）：竖轴 12 + gap 10；轴点 7px 带 3px 页面色描边；行高 55（24+2+19+5×2） */
+.artifactRow { display: flex; /* 详情区必须换到第二行：它是 flex 单行的第三个子项，不给换行就横向抢宽 */ flex-wrap: wrap; row-gap: 0; gap: 0 10px; }
 
-.artifactRow[data-expanded] {
-  background: color-mix(in srgb, var(--cm-accent) 5%, transparent);
-}
+.artifactRow[data-expanded] { background: color-mix(in srgb, var(--cm-accent) 5%, transparent); }
 
 .artifactAxis { position: relative; flex: none; display: flex; justify-content: center; width: 12px; }
 .artifactAxis::before { content: ''; position: absolute; top: 0; bottom: 0; width: 1px; background: var(--cm-line-1); }
-.artifactRow:first-child .artifactAxis::before { top: 16px; }
-.artifactRow:last-child .artifactAxis::before { bottom: calc(100% - 16px); }
-.artifactDot { position: relative; z-index: var(--cm-z-raise); flex: none; margin-top: 16px; width: 7px; height: 7px; border-radius: 50%; background: var(--cm-text-3); }
-.artifactDot[data-kind='snapshot'] { background: var(--cm-info); }
-.artifactDot[data-kind='backup-file'] { background: var(--cm-ok); }
-.artifactDot[data-kind='remote-snapshot'] { background: var(--cm-warn); }
+.artifactRow:first-child .artifactAxis::before { top: 15px; }
+.artifactRow:last-child .artifactAxis::before { bottom: calc(100% - 15px); }
+.artifactDot { position: relative; z-index: var(--cm-z-raise); flex: none; margin-top: 10px; width: 7px; height: 7px; border-radius: 50%; background: var(--cm-lib-muted); box-shadow: 0 0 0 3px var(--cm-surface-1); }
+.artifactDot[data-kind='snapshot'] { background: var(--cm-lib-info); }
+.artifactDot[data-kind='backup-file'] { background: var(--cm-lib-ok); }
+.artifactDot[data-kind='remote-snapshot'] { background: var(--cm-lib-warn); }
 .artifactDot[data-kind='market'] { background: var(--cm-accent); }
 
 /* 单列统一差异（2026-12-08 定案，照同步页 .sy-rs-diff）：等宽 12.5px、左侧 20px 缩进、红减绿增 */
@@ -1230,44 +1159,35 @@ body {
 .diffUnifiedLine[data-kind='add'] { background: color-mix(in srgb, var(--cm-ok) 12%, transparent); color: var(--cm-ok); }
 .diffUnifiedLine[data-kind='ctx'] { color: var(--cm-text-3); }
 
-/* 行高 52px = 标题 19 + 元数据 17 + 上下 padding 8（§6.2 的页面预算按它算） */
-.artifactRowHead {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 52px;
-  box-sizing: border-box;
-  padding: 8px 10px 8px 0;
-  cursor: pointer;
-}
+/* 行头：稿 min-height 42、内边距 5 2 5 0、圆角 8 */
+.artifactRowHead { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 42px; box-sizing: border-box; padding: 5px 2px 5px 0; border-radius: var(--cm-r-2); cursor: pointer; }
 
-.artifactRowHead:hover {
-  background: var(--cm-hover);
-}
+.artifactRowHead:hover { background: var(--cm-lib-chip-bg); }
 
-/* 展开按钮：20×20，去掉按钮默认外观 —— 它在行首，是一个「控件」而不是一个动作 */
-/* 展开键在名称之后、淡显（定案）：hover 行 / 展开态才亮到可读亮度 */
-.artifactExpand { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: none; border-radius: var(--cm-r-1); background: none; color: var(--cm-text-2); opacity: 0.45; cursor: pointer; }
+/* 展开键在名称之后、淡显（定案）：hover 行 / 展开态才亮到可读亮度。稿 24×24、圆角 5 */
+.artifactExpand { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: none; border-radius: 5px; background: none; color: var(--cm-lib-muted); opacity: 0.55; cursor: pointer; }
 .artifactRowHead:hover .artifactExpand,
 .artifactRow[data-expanded] .artifactExpand,
 .artifactExpand:focus-visible { opacity: 1; }
 .artifactExpand:focus-visible { outline: var(--cm-focus-width) solid var(--cm-focus-color); outline-offset: 1px; }
 
-.artifactMain {
-  flex: 1 1 auto;
-  min-width: 0;
-}
+.artifactMain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 
 .artifactTitle { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.artifactName { font-size: var(--cm-fs-base); font-weight: 600; color: var(--cm-text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.artifactMeta { margin-top: 2px; font-size: var(--cm-fs-meta); color: var(--cm-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 来源标签：12px/17、内边距 0 6、圆角 6（只在本页行内生效，不动共享 .chip 本体） */
+.artifactTitle > .chip { flex: none; height: 17px; padding: 0 6px; border-radius: 6px; background: var(--cm-lib-chip-bg); color: var(--cm-lib-tag); font-size: 12px; line-height: 17px; font-weight: 400; }
+.artifactName { font-size: 14px; line-height: 21px; font-weight: 500; color: var(--cm-text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifactNameMono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 18.75px; font-weight: 400; }
+.artifactMeta { font-size: 12.5px; line-height: 18.75px; color: var(--cm-lib-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 行内主操作常态是 ghost（2026-11-01 视觉 pass）：八行八颗实心按钮让 accent 变成壁纸，
-   整屏最亮的元素成了 chrome，主色不再表示「哪一行值得动」。悬停该行或展开该行时才升到
-   primary —— 此刻它确实是这一行要做的事。过渡走 --cm-motion-fast，与全站一致。 */
+/* 行内主操作常态 ghost，悬停/展开才升 primary（稿 26 高、pad 0 9、12.5px/1） */
 .artifactActions .rowPrimary {
+  height: 26px;
+  padding: 0 9px;
+  gap: 5px;
+  border-radius: var(--cm-r-2);
+  font-size: 12.5px;
+  line-height: 1;
   transition:
     background var(--cm-motion-fast) ease,
     border-color var(--cm-motion-fast) ease,
@@ -1281,53 +1201,34 @@ body {
   color: var(--cm-text-on-accent);
 }
 
-/* 徽章与动作 flex:none：标题先被压缩（ellipsis），不允许把按钮挤成两行 */
+/* 徽章与动作 flex:none：标题先被压缩（ellipsis），不允许把按钮挤成两行。稿间隔 2px */
 .artifactBadges,
-.artifactActions { flex: none; display: flex; align-items: center; gap: 4px; }
+.artifactActions { flex: none; display: flex; align-items: center; gap: 2px; }
+/* 行内「更多」：稿是 26×26 的 `⋯` 图标键（component 走 command 模式），与主操作同高同圆角 */
+.artifactActions .navMoreRoot > button { width: 26px; height: 26px; padding: 0; border-radius: var(--cm-r-2); color: var(--cm-lib-muted); }
+.artifactActions .navMoreRoot > button:hover:not(:disabled) { background: var(--cm-lib-chip-bg); color: var(--cm-text-1); }
 
-/* 展开态：完整元数据。缩进对齐标题（20px 展开按钮 + 8px gap + 10px padding）。
-   展开/收回动画：外层 grid-template-rows 0fr→1fr（内容高度未知也能过渡），
-   内层 min-height:0 + overflow:hidden 才能被压扁。
-   **始终挂载**（组件里不再条件渲染）：条件渲染会让收回一侧没有收尾帧，动画播不出来。 */
-.artifactDetailWrap {
-  display: grid;
-  /* 占满整行宽度（第二行）：宽度不参与横向压缩，行头才拿得到全部可用宽度 */
-  flex: 1 0 100%;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows var(--cm-motion-base) var(--cm-motion-ease-out);
-}
+/* 展开态：外层 grid-template-rows 0fr→1fr（高度未知也能过渡），内层 min-height:0 才能被压扁；始终挂载 */
+.artifactDetailWrap { display: grid; flex: 1 0 100%; grid-template-rows: 0fr; transition: grid-template-rows var(--cm-motion-base) var(--cm-motion-ease-out); }
 
 .artifactRow[data-expanded] .artifactDetailWrap {
   grid-template-rows: 1fr;
 }
 
-.artifactDetailInner {
-  min-height: 0;
-  overflow: hidden;
-  /* 内边距跟着展开态给：常驻会让未展开行多出 12px 空白 */
-  padding: 0 10px 0 38px;
-  transition: padding var(--cm-motion-base) var(--cm-motion-ease-out);
-}
+.artifactDetailInner { min-height: 0; overflow: hidden; padding: 0 10px 0 26px; transition: padding var(--cm-motion-base) var(--cm-motion-ease-out); }
 
 .artifactRow[data-expanded] .artifactDetailInner {
-  padding: 2px 10px 10px 38px;
+  padding: 2px 10px 10px 26px;
 }
 
-/* 内容淡入/淡出。透明度不影响布局，但两侧的**延时必须对称**：
-   此前只在展开态写了 transition-delay（收回态没有），于是收回时内容还亮着、
-   高度却在缩 —— 缩到 0 的瞬间内容"啪"地消失，看起来就是**闪一下**。
-   现在：展开 → 内容延后 60ms 淡入（等高度先张开）；收回 → 内容**立刻**淡出（先于高度收合结束）。 */
-.artifactDetailInner > * {
-  opacity: 0;
-  transition: opacity var(--cm-motion-fast) var(--cm-motion-ease-out);
-}
+/* 内容淡入/淡出：两侧延时必须对称（展开延后 60ms 等高度张开；收回立刻淡出） */
+.artifactDetailInner > * { opacity: 0; transition: opacity var(--cm-motion-fast) var(--cm-motion-ease-out); }
 
 .artifactRow[data-expanded] .artifactDetailInner > * {
   opacity: 1;
   transition-delay: 60ms;
 }
 
-/* 收回态：内容立即开始淡出（不设 delay），在高度收合到 0 之前就已不可见 */
 .artifactRow:not([data-expanded]) .artifactDetailInner > * {
   transition-delay: 0ms;
 }
@@ -1678,16 +1579,19 @@ body {
 }
 
 /* —— 徽章 —— */
+/* 2026-12-09 还原（library-page 稿）：徽章是 18 高 / pad 0 6 / r5 / 12px/18 的方角小标签，
+   不是 19 高的药丸。稿在所有用到徽章的地方（当前基线、加密、来源档案）都是这一档，
+   所以改原语本身，页面里不再各写一份。 */
 .badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 19px;
-  padding: 0 8px;
-  border-radius: var(--cm-r-pill);
-  font-size: var(--cm-fs-meta);
-  font-weight: 500;
-  line-height: 1.25;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
   white-space: nowrap;
   border: none;
   color: var(--cm-text-3);
@@ -2878,7 +2782,7 @@ body {
   overflow-y: auto;
   max-height: 460px;
   /* 内滚条出现/消失时不再挤压内容宽度（否则弹窗入场那一瞬间会「横向抖一下」）。 */
-  scrollbar-gutter: stable;
+ 
 }
 
 .dialogWide {
@@ -3950,7 +3854,7 @@ button.rowListItem:hover:not(:disabled) {
      而 bg-base 比卡片表面深一档，8 行记录下方的空余区被读成「表格还没加载完」
      （app-screens §4.2：卡内 >40px 的空带读作未完成）。现在列表直接坐在卡片表面上，
      只有行分隔线划分行。滚动条槽固定，避免滚动条出现时整行宽度跳一下。 */
-  scrollbar-gutter: stable;
+ 
 }
 
 /* 列头：12px 灰、句首大写、无底色、无下划线（app-screens §7.2：11 张有表头的表里 0 张有
@@ -4611,7 +4515,7 @@ button.rowListItem:hover:not(:disabled) {
   min-height: 0;
   max-height: none;
   /* 滚动条出现/消失不再推动内容横向跳动 */
-  scrollbar-gutter: stable;
+ 
 }
 
 .pickerGroup + .pickerGroup {
@@ -5760,7 +5664,7 @@ button.rowListItem:hover:not(:disabled) {
   border-radius: var(--cm-r-3);
   overflow: hidden;
   /* 行多时卡片自己内滚（限高由外层 Body 决定）；槽位固定，滚动条出现时不挤动行内容 */
-  scrollbar-gutter: stable;
+ 
 }
 
 /* 分组头（标题 + 计数 + 行数合计）：必须严格一行、30px 定高、铺满卡片顶边。
@@ -6684,6 +6588,10 @@ button.profileRowMain:hover {
   margin-bottom: 0;
 }
 
+/* 库页：列表自己滚动、页脚恒贴底 —— 不需要 .viewBody::after 的 8px 呼吸区；
+   实测它 + 多出的一个 gap 把页脚顶前 18px（稿里页脚是贴底的）。 */
+.viewBody:has(> .libraryFooter)::after { display: none; }
+
 .viewBody::after {
   content: '';
   flex: none;
@@ -6740,7 +6648,7 @@ button.profileRowMain:hover {
   min-height: 200px;
   max-height: 800px;
   overflow: auto;
-  scrollbar-gutter: stable;
+ 
 }
 
 .marketReviewScroll {

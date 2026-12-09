@@ -48,6 +48,8 @@ export const zh = {
   'overview.time.min': '{n} 分钟前',
   'overview.time.hour': '{n} 小时前',
   'overview.time.day': '{n} 天前',
+  'overview.time.week': '{n} 周前',
+  'overview.time.lastWeek': '上周',
   'overview.quick.backup': '立即备份',
   'overview.quick.backupDone': '备份完成',
   // issue #43：宿主对 skipped/failed 也回 200 + ok:true，提示通道由 run.status 决定（文案按 skipReason 区分）
@@ -149,6 +151,8 @@ export const en: Record<keyof typeof zh, string> = {
   'overview.time.min': '{n} min ago',
   'overview.time.hour': '{n} hr ago',
   'overview.time.day': '{n} d ago',
+  'overview.time.week': '{n} wk ago',
+  'overview.time.lastWeek': 'last week',
   'overview.quick.backup': 'Back up now',
   'overview.quick.backupDone': 'Backup finished',
   // issue #43: the host returns 200 + ok:true for skipped/failed too; the toast channel follows run.status

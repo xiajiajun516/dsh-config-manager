@@ -25,7 +25,7 @@ import { deviceLabelsById } from '../sync/remote-device-view.ts'
 import { isClientChannel, type SyncChannel } from '../sync/sync-view.ts'
 import { runStore, type LibraryStoreSlice } from '../run-store.ts'
 import { Badge, Button, Card, Empty } from '../common/primitives/ui.tsx'
-import { ChevronDownIcon } from '../common/primitives/Icon.tsx'
+import { ChevronDownIcon, Icon } from '../common/primitives/Icon.tsx'
 import { snapshotOriginOf, snapshotOriginState } from '../../ui/snapshots-view.ts'
 import { SkeletonRows } from '../common/feedback/Skeleton.tsx'
 import { redact } from '../../security/redaction.ts'
@@ -218,8 +218,7 @@ export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpen
   }
 
   /** 加密项计数：只数**当前筛选后**的行（底部徽章必须与眼前列表一致，见 footer 注释） */
-  const encryptedCount = useMemo(() => filtered.filter((row) => row.badges.includes('encrypted')).length, [filtered])
-
+  
   /** 首屏「本机两个源已就绪但为空」时仍需等其余来源：远端要串行打 /sync/status + /sync/snapshots、
    *  市场要走网络，通常慢于本机两源。若只按本机两源判空，页面会先写「暂无备份文件」，
    *  几百毫秒后远端/市场行才冒出来 —— 中间那段窗口用户会以为产物库是空的。
@@ -265,14 +264,19 @@ export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpen
       </div>
 
 
-      <input
-        className={css.librarySearch}
-        type="search"
-        value={lib.query}
-        placeholder={t('library.searchPlaceholder')}
-        aria-label={t('library.searchPlaceholder')}
-        onChange={(event) => { runStore.patch({ library: { query: event.target.value } }) }}
-      />
+      {/* 搜索框（稿 2026-12-09）：放大镜绝对定位在 left 9 / top 7，文字左内边距 30 ——
+          稿里图标是输入框内部的前缀，不是独立按钮，所以整块 aria-hidden。 */}
+      <div className={css.librarySearchWrap}>
+        <Icon name="inspect" size={16} className={css.librarySearchIcon} aria-hidden="true" />
+        <input
+          className={css.librarySearch}
+          type="search"
+          value={lib.query}
+          placeholder={t('library.searchPlaceholder')}
+          aria-label={t('library.searchPlaceholder')}
+          onChange={(event) => { runStore.patch({ library: { query: event.target.value } }) }}
+        />
+      </div>
 
       {/* 快照目录读不出来（不是「没有快照」）：状态用 warn 徽章 + 行内原因，不写成一句话 */}
       {snapshotsUnreadable !== null && (
@@ -356,20 +360,17 @@ export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpen
             {t('library.summary.filtered', { shown: filtered.length, total: rows.length })}
           </span>
         )}
-        {/* 加密计数只统计**当前筛选后**的行：此前用 rows（全部来源）⇒ 切到「本机快照」等
-            没有加密项的类别时底部仍显示「1 个加密」，与眼前看到的列表不符（真机反馈）。 */}
-        {encryptedCount > 0 && (
-          <Badge kind="warn">{uiT('library.summary.encrypted', { count: encryptedCount })}</Badge>
-        )}
+        {/* 2026-12-09 还原（稿）：页底只放四个入口 —— 稿里加密态由行内「加密」徽章表达，
+            底部再报一次「1 个加密」是同一屏说两遍（稿没有这颗）。 */}
         <span className={css.statusSpacer} />
         {/* 底栏四个入口，只有「导出」是这一页的产品级动作（把本机配置打成可分享的包）；
             其余三个是「拿别人的东西进来 / 去别处找」。主按钮只留一个，否则整屏没有焦点
             （app-screens §13：强调色应用在数据与至多一个控件上）。 */}
         {/* 不再挂 backupFiles.hint：那句写的是备份文件的清理规则，与「把配置打成可分享的包」无关（issue #143）。 */}
-        <Button size="sm" variant="primary" onClick={onOpenExport}>{t('library.new.export')}</Button>
-        <Button size="sm" onClick={() => { onOpenTask('import') }}>{t('library.new.import')}</Button>
-        <Button size="sm" onClick={() => { onOpenTask('market') }}>{t('library.new.market')}</Button>
-        <Button size="sm" onClick={onOpenPublish}>{t('task.title.publish')}</Button>
+        <Button size="lg" variant="primary" onClick={onOpenExport}>{t('library.new.export')}</Button>
+        <Button size="lg" onClick={() => { onOpenTask('import') }}>{t('library.new.import')}</Button>
+        <Button size="lg" onClick={() => { onOpenTask('market') }}>{t('library.new.market')}</Button>
+        <Button size="lg" onClick={onOpenPublish}>{t('task.title.publish')}</Button>
       </div>
     </div>
   )

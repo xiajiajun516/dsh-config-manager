@@ -18,7 +18,6 @@ import {
 } from '../../ui/artifact-view.ts'
 import type { UiT } from '../../ui/i18n.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { midEllipsis } from '../../ui/mid-ellipsis.ts'
 import { relTime } from '../../ui/overview-view.ts'
 import { Badge, Button, Chip, Spinner } from '../common/primitives/ui.tsx'
 import { ExpandChevron } from '../common/primitives/Icon.tsx'
@@ -94,14 +93,14 @@ export function ArtifactRowView({
   const pendingRest = rest.find((capability) => capability === pending)
   const name = row.title.kind === 'text' ? row.title.value : formatTime(row.title.iso)
   /**
-   * 相对时间（2026-12-08 定案：**并入元数据行首项**，不再单开一列 ——
-   * 用户反馈「时间文本与右边太生硬」）。
+   * 相对时间（稿 2026-12-09）：**每一行**都补到元数据首项，不再只给「标题是文本」的行。
    *
-   * 只给「标题是文本」的行补（备份文件 / 市场条目）：快照与远端快照的标题**就是**时间，
-   * 再补一次等于同一行说两遍时间。算不出来（`at` 缺失 / 超过 7 天）→ 整段不出现，
-   * 绝不写「未知」占位。
+   * 上一版按「快照标题就是时间，再写一遍算重复」把它挡掉了 —— 但稿的实际读法是
+   * 标题给绝对时间（`2026-12-07 21:30`）、元数据首项给相对时间（`2 小时前`），
+   * 两处服务于不同判断（哪一天 vs 多久以前），不是重复。
+   * 算不出来（`at` 缺失 / 超过 7 天）→ 整段不出现，绝不写「未知」占位。
    */
-  const relative = row.title.kind === 'text' && row.at !== null ? relTimeLabel(row.at, t) : null
+  const relative = row.at !== null ? relTimeLabel(row.at, t) : null
   /** 加密徽章的可访问说明（「导入前需解锁」= 安全类文案，必须可见可读，不能只靠颜色） */
   const encryptedHint = t('backupFiles.encryptedHint')
 
@@ -118,13 +117,15 @@ export function ArtifactRowView({
           <div className={css.artifactTitle}>
             {/* 来源标签上标题行（定案 B）：来源已由此表达，再放一个 kind 图标属重复表达 */}
             <Chip>{uiT(ARTIFACT_KIND_LABEL_KEY[row.kind])}</Chip>
-            {/* 文件名走等宽栈 + 中段省略（DESIGN.md:93 / §9-5）：尾部才是区分信息
-                （同一分钟导出的两份备份只差尾部时间戳），尾部截断会让两行看起来一样。 */}
+            {/* 文件名走等宽栈（稿 `.lb-name.lb-mono`）：稿在 540 宽的轴列内完整显示
+                `dsh-config-2026-12-07-2130.zip`，**不做中段省略** —— 上一版中段省略把
+                文件名截成 `dsh-config-20…-07-2130.zip`，稿里那一段是全文可读的。
+                过长时由 CSS 尾部 ellipsis 兜底。 */}
             <span
-              className={row.title.kind === 'text' ? `${css.artifactName} ${css.mono}` : css.artifactName}
+              className={row.title.kind === 'text' ? `${css.artifactName} ${css.artifactNameMono}` : css.artifactName}
               title={name}
             >
-              {row.title.kind === 'text' ? midEllipsis(name) : name}
+              {name}
             </span>
             {/* 展开开关挪到名称之后、淡显（定案：hover / 展开时才亮）：
                 键盘与读屏的唯一入口仍是这颗 button（整行点击只服务鼠标）。 */}
@@ -181,6 +182,8 @@ export function ArtifactRowView({
               onSelect={(id) => { onAction(id as ArtifactCapability, row) }}
               label={t('library.moreActions')}
               disabled={pending !== null}
+              // 2026-12-09 还原（稿）：行内更多是 26×26 的 `⋯` 图标键，不是带文字的「更多操作 ▾」
+              mode="command"
             />
           ) : (
             /* 走 ⋯ 的动作在跑：菜单已收起，把触发器原地换成「转圈 + 该动作文案」——
@@ -221,5 +224,7 @@ function relTimeLabel(iso: string, t: TranslateNS<'config-manager'>): string | n
   if (rt.unit === 'now') return t('overview.time.now')
   if (rt.unit === 'min') return t('overview.time.min', { n: rt.n })
   if (rt.unit === 'hour') return t('overview.time.hour', { n: rt.n })
+  // 稿（2026-12-09）：7 天以上给「上周」—— 一周以内已有天数档，所以 n<=1 直接写「上周」不带数字
+  if (rt.unit === 'week') return rt.n <= 1 ? t('overview.time.lastWeek') : t('overview.time.week', { n: rt.n })
   return t('overview.time.day', { n: rt.n })
 }

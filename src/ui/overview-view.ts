@@ -112,7 +112,7 @@ export interface OverviewMetric {
 
 /** 时间相对量（unit 渲染 key：`overview.time.<unit>`；null = 超出 7 天，显示绝对日期）。 */
 export interface RelTimeParts {
-  unit: 'now' | 'min' | 'hour' | 'day'
+  unit: 'now' | 'min' | 'hour' | 'day' | 'week'
   n: number
 }
 
@@ -130,6 +130,9 @@ export function relTime(now: number, at: number): RelTimeParts | null {
   if (diffMs < HOUR) return { unit: 'min', n: Math.floor(diffMs / MIN) }
   if (diffMs < DAY) return { unit: 'hour', n: Math.floor(diffMs / HOUR) }
   if (diffMs < 7 * DAY) return { unit: 'day', n: Math.floor(diffMs / DAY) }
+  // 2026-12-09 还原（library-page 稿）：市场条目写的是「上周」—— 30 天以内的更早时间给周档；
+  // 此前超过 7 天直接 null（相对时间整段消失），稿里那一段是可见的。
+  if (diffMs < 30 * DAY) return { unit: 'week', n: Math.floor(diffMs / (7 * DAY)) }
   return null
 }
 

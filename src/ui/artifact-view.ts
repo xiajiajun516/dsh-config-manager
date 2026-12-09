@@ -196,7 +196,8 @@ export const ARTIFACT_CAPABILITY_LABEL_KEY: Record<ArtifactCapability, UiTextKey
 
 /** 数字千分位（固定 en-US：zh 的分组规则与它一致，且测试不依赖运行环境的 ICU 区域设置） */
 function group(n: number): string {
-  return n.toLocaleString('en-US')
+  // 2026-12-09 还原（library-page 稿）：千分位是空格（`1 204 条目`），不是 en-US 的逗号
+  return n.toLocaleString('en-US').replace(/,/g, ' ')
 }
 
 /* ------------------------------------------------------------------ 构造 */
@@ -312,6 +313,14 @@ function marketRow(m: MarketItemInput, t: UiT): ArtifactRow {
   const meta: string[] = []
   if (m.author !== undefined && m.author !== '') meta.push(m.author)
   if (m.version !== undefined && m.version !== '') meta.push(`v${m.version}`)
+  // 2026-12-09 还原（稿）：发布/更新日期作为元数据末段（`上周 · you · v2.1.0 · 2026-11-28`）
+  if (m.updatedAt !== undefined && m.updatedAt !== null && m.updatedAt !== '') {
+    const at = new Date(m.updatedAt)
+    if (!Number.isNaN(at.getTime())) {
+      const pad = (v: number): string => String(v).padStart(2, '0')
+      meta.push(`${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`)
+    }
+  }
   return {
     key: `market:${m.id}`,
     kind: 'market',
