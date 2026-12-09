@@ -307,3 +307,22 @@ dsh --profile web --no-open                     # dsh CLI 在 PATH：v0.2.1-rc.3
 | ① | 上面 19 项本身 | 需要有人（或给我 token URL 让浏览器工具接管）打开 `web` 实例点一遍；我这边 `127.0.0.1:60663` 直连是 **401**（要 token） |
 | ② | `desktop` profile 的验收 | 它装 0.13.0 真实副本；要让用户日常窗口也见到本轮成果，需要「装进去 + 重启」，而重启会杀会话 ⇒ 这一步必须用户决定 |
 | ③ | 打包形态（`file:` spec 安装）下的资源路径 | 本轮只在 `link:` 形态下核过 |
+
+---
+
+## 全量测试的两条假红灯（2026-12-09 实测，known flake）
+
+`npm test` = **8141 条 / 8135 pass / 2 fail / 4 skip**（353.7 s）。两处失败都在 `src/sync/`，**单独跑全绿**：
+
+| 文件 | 失败断言 | 全量里 | 单独跑 |
+| --- | --- | --- | --- |
+| `src/sync/autosync-scheduler.test.ts:1749` | 「收尾必须恢复监听」`2 !== 1` | ✖ 13.19 ms | ✔ **97/97** |
+| `src/sync/v2/state/task-queue.test.ts:697` | claim 不得慢于同队列 get 的 10 倍 + 50 ms：`claim=104.75 / 基线=0.04 / 上限=50.36` | ✖ 229.49 ms | ✔ **24/24** |
+
+判据：
+
+- 单独复现：`node --test src/sync/autosync-scheduler.test.ts` → exit **0**；`node --test src/sync/v2/state/task-queue.test.ts` → exit **0**。
+- 本重构线的六个提交（`85b3e2fc` / `c2bba184` / `43fb4845` / `4d440b7f` / `8afac5fe` / `ae537471`）`--stat` 都不含 `src/sync/**`。
+- A3 此前已被去 flaky 一次（`345a1ca1`，改比值断言）。比值断言在**基线本身 <0.1 ms** 时不稳：分母过小，`10×0.04+50` 只剩 50.36 ms，真正的闸门是那个常数项，不是比值。
+
+⇒ **known flake，不是回归**，归 `src/sync/**` 的维护线；本重构线不碰、也不为它们改断言。要真修，方向是把基线改成有下限的 `max(10×基线, 5 ms)`，属那条线的决定。
