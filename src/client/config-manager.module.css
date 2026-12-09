@@ -8070,6 +8070,12 @@ button.profileRowMain:hover {
 .dialogSync .dialogHeaderRow { padding: 14px 16px 10px; }
 .dialogSync .dialogBody { padding: 0 16px 12px; font-size: 14px; color: var(--cm-text-1); }
 .dialogSync .dialogFooter { padding: 12px 16px; border-top: 1px solid var(--cm-line-3); }
+/* 同步设置弹窗的「同步内容」页签：稿是 520×**740**（`dialog-rect-probe.mjs` 实测），
+   而「设置」页签在稿里是 520×519 —— 同一个外壳两种高度，所以按页签分档，不能写在 .dialogSync 上。
+   740 在 688 高的槽位里本来就溢出并被裁切，与稿一致。 */
+.dialogSyncSettings {
+  min-height: 740px;
+}
 /* 表单族（稿 `.sy-sec-row` / `.sy-check` / `.sy-sec-name`）——只在 sync 弹窗里生效：
    弹窗走 Portal，不在 `.syncPage` 之内，所以作用域用 `.dialogSync`。
    `sectionOptionRow` / `categoryName` / 原生 checkbox 都是**全站共用**（export / market / import 也在用），

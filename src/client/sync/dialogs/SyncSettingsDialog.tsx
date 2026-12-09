@@ -249,7 +249,7 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
 
   return (
     <Modal open={open} onClose={onClose} title={t('mode.settingsTitle')}
-        className={css.dialogSync}>
+        className={`${css.dialogSync}${tab === 'content' ? ` ${css.dialogSyncSettings}` : ''}`}>
       <Modal.Header
         title={t('mode.settingsTitle')}
         closeLabel={t('common.close')}
