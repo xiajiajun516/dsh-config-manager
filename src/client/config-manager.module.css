@@ -7867,6 +7867,14 @@ button.profileRowMain:hover {
    稿的按钮/页头是**空间专属值**，与 library（按钮 26 高 / pad 0 9）、environment 不同，
    所以不升级原语，只在本空间根（`.syncPage`）下覆盖；原语保持各自的既有值。
    → DESIGN.md（sync 空间作用域） */
+/* 页面栅格：稿 `.sy` 是 grid + gap 12 + padding-top 10；library `.lb-page` 与 environment `.ev-shell`
+   都是 flex column，所以不能改全局 `.viewBody`，只在本空间覆盖。 */
+.syncPage {
+  display: grid;
+  gap: 12px;
+  padding-top: 10px;
+  align-content: start;
+}
 .syncPage .ghostButton,
 .syncPage .primaryButton {
   height: 32px;
