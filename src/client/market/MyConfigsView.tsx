@@ -763,6 +763,15 @@ export function MyConfigsView({
   }
 
   /**
+   * 上传 / 更新向导 = **页面级**（M-4 定稿，裁决 3）：它整块取代「我的配置」列表视图，
+   * 与「装回本地」向导页、市场条目详情同构（不再是 Modal 叠加）。所有 hooks 都在本行之前声明，
+   * 故此处提前 return 合法。
+   */
+  if (uploadOpen) {
+    return <div className={css.viewBody}>{renderWizard()}</div>
+  }
+
+  /**
    * 装回本地 = **页面级向导**（P2 2026-09）：它整块取代「我的配置」列表视图（不再是弹窗叠加），
    * 与市场浏览侧的条目向导、以及导入页同构。所有 hooks 都在本行之前声明，故此处提前 return 合法。
    */
@@ -797,8 +806,6 @@ export function MyConfigsView({
             <Button variant="primary" onClick={openUpload}>{t('myconfigs.upload.run')}</Button>
           </Card>
           {renderList()}
-          {/* 弹窗：上传/更新向导（uploadOpen）—— 装回本地已改为页面级向导（见上方提前 return） */}
-          {uploadOpen && renderWizard()}
         </>
       )}
       {/* 免责弹窗（复用 ConfirmDialog + 「不再提示」勾选；三操作分开记） */}
