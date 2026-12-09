@@ -106,6 +106,11 @@ const runWaiting: any = {
   runId: 'c'.repeat(32),
   status: 'running',
   kind: 'import',
+  /* 稿的取消弹窗文案是「已应用 12 项，还有 2 项待写入。选一个处置」——
+     即 item=12 已应用、itemTotal-item=2 待写入；上一版沿用 runImport 的 6/7，
+     弹窗写成「已应用 6 项、未执行 1 项」，那是**夹具数据**与稿不一致，不是实现差。 */
+  item: 12,
+  itemTotal: 14,
   pendingDecision: 'cancel',
   cancelRequestedAt: at('2026-12-07T21:31:50'),
   log: [...runImport.log, '终止请求已到达，等待当前计划项结束'],
@@ -346,6 +351,61 @@ function AboutScreen({ t, mode }: { t: any, mode: 'plain' | 'update' | 'notes' }
     </>
   )
 }
+
+/* ---------------------------------------------------------------------------
+ * 让「更新内容」弹窗不再渲染成空骨架：
+ * `ReleaseNotesDialog` 自己拉数据 —— `fetchReleases(repoUrl, page, size, globalThis.fetch, t)`
+ * （ReleaseNotesDialog.tsx:125），**不接受 props 注入**。所以在夹具里接管 `globalThis.fetch`，
+ * 按 GitHub Releases 的真实形状返回两条（稿上就是「最新 v0.14.0 · 2026-12-01」+「预发布 v0.13.2 · 2026-11-22」）。
+ * 只拦 releases 请求，其它一律走原 fetch（不假装有网络）。
+ * --------------------------------------------------------------------------- */
+const RELEASES_FIXTURE = [
+  {
+    tag_name: 'v0.14.0',
+    name: 'v0.14.0',
+    prerelease: false,
+    draft: false,
+    published_at: '2026-12-01T10:00:00Z',
+    html_url: 'https://github.com/xiajiajun516/dsh-config-manager/releases/tag/v0.14.0',
+    body: [
+      '### 概览',
+      '- 中 / 迁移历史 / 关于三页统一成侧滑面板，三页共用一套卡与状态表达',
+      '- 云带里能看到环境锁，并可回收残留锁',
+      '- 页新增命令行救援工具引导',
+    ].join('\n'),
+  },
+  {
+    tag_name: 'v0.13.2',
+    name: 'v0.13.2',
+    prerelease: true,
+    draft: false,
+    published_at: '2026-11-22T09:00:00Z',
+    html_url: 'https://github.com/xiajiajun516/dsh-config-manager/releases/tag/v0.13.2',
+    body: [
+      '### 修复',
+      '- 远端被清空时同步会静默覆盖本机',
+      '- 导入比对的「读不出」被当成「不存在」',
+    ].join('\n'),
+  },
+]
+
+function installReleasesFetchStub(): void {
+  const g: any = globalThis
+  if (g.__RELEASES_STUB__ === true) return
+  const orig = g.fetch.bind(g)
+  g.fetch = (input: any, init?: any): Promise<Response> => {
+    const url = typeof input === 'string' ? input : String(input?.url ?? '')
+    if (url.includes('/releases')) {
+      return Promise.resolve(new Response(JSON.stringify(RELEASES_FIXTURE), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }))
+    }
+    return orig(input, init)
+  }
+  g.__RELEASES_STUB__ = true
+}
+installReleasesFetchStub()
 
 const SCREENS: Record<string, (props: { t: any, uiT: UiT }) => JSX.Element> = {
   'activity': ({ t }) => <ActivityBody t={t} waiting={false} />,
