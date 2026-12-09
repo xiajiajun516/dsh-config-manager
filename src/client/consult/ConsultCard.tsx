@@ -29,19 +29,19 @@ export function ConsultCard({ report, t, title }: ConsultCardProps) {
     <Card className={css.card}>
       <SectionTitle title={title ?? t('consult.title')} />
       <div className={css.statRow}>
-        <Badge kind={view.verdictBadgeKind}>
+        <Badge kind={view.verdictBadgeKind} size="stat">
           {t('consult.healthScore', { score: String(view.healthScore) })}
         </Badge>
-        <Badge kind={view.recommendationBadgeKind}>{view.recommendationLabel}</Badge>
+        <Badge kind={view.recommendationBadgeKind} size="stat">{view.recommendationLabel}</Badge>
         {/* 结论的可核对依据：硬阻断（为什么不能导）与需处理项（要做什么）分开计数 ——
             不再让一个分数代替结论（用户实测抱怨过「评分 89 却建议阻止执行」）。 */}
         {view.blockerCount > 0 && (
-          <Badge kind="error">{t('consult.blockers', { count: String(view.blockerCount) })}</Badge>
+          <Badge kind="error" size="stat">{t('consult.blockers', { count: String(view.blockerCount) })}</Badge>
         )}
         {view.attentionCount > 0 && (
-          <Badge kind="warn">{t('consult.attention', { count: String(view.attentionCount) })}</Badge>
+          <Badge kind="warn" size="stat">{t('consult.attention', { count: String(view.attentionCount) })}</Badge>
         )}
-        <Badge kind="info">{t('consult.dryRun')}</Badge>
+        <Badge kind="info" size="stat">{t('consult.dryRun')}</Badge>
       </div>
 
       {/* 建议触发项：去重后每条一行（不再依赖 Banner 的 flex 换行） */}
@@ -64,16 +64,16 @@ export function ConsultCard({ report, t, title }: ConsultCardProps) {
         <div className={css.groupLabel}>{t('consult.willApply')}</div>
         <div className={css.statRow}>
           {view.willApply.sections.length > 0 && (
-            <Badge kind="info">{t('consult.sections', { count: String(view.willApply.sections.length) })}</Badge>
+            <Badge kind="info" size="stat">{t('consult.sections', { count: String(view.willApply.sections.length) })}</Badge>
           )}
           {view.willApply.itemCount > 0 && (
-            <Badge kind="info">{t('consult.items', { count: String(view.willApply.itemCount) })}</Badge>
+            <Badge kind="info" size="stat">{t('consult.items', { count: String(view.willApply.itemCount) })}</Badge>
           )}
           {view.willApply.conflicts > 0 && (
-            <Badge kind="warn">{t('consult.conflicts', { count: String(view.willApply.conflicts) })}</Badge>
+            <Badge kind="warn" size="stat">{t('consult.conflicts', { count: String(view.willApply.conflicts) })}</Badge>
           )}
           {view.willApply.risks > 0 && (
-            <Badge kind="warn">{t('consult.risks', { count: String(view.willApply.risks) })}</Badge>
+            <Badge kind="warn" size="stat">{t('consult.risks', { count: String(view.willApply.risks) })}</Badge>
           )}
         </div>
       </div>
@@ -87,7 +87,7 @@ export function ConsultCard({ report, t, title }: ConsultCardProps) {
               {/* 稿 D-03:161-200：维度名是纯文本（不再做成徽章），分数单独一枚按分数档位上色的徽章 */}
               <div className={css.consultDimensionRow}>
                 <span className={css.consultDimensionName}>{d.label}</span>
-                <Badge kind={d.scoreKind}>{d.score}</Badge>
+                <Badge kind={d.scoreKind} size="score">{d.score}</Badge>
               </div>
               {d.issues.length > 0 && (
                 <ul className={css.reportList}>

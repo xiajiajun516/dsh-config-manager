@@ -180,12 +180,12 @@ export function RestorePlanView({ api, t, snapshotId, plan, changeSummary }: Res
       <div className={css.statRow}>
         {/* 摘要徽章：稿上是 4px 方角 + 同色细描边。只叠屏私有修饰类（.restorePlanStatBadge），
             .badge 本体的药丸形态是全站基线，不在这里改。 */}
-        {stats.changed > 0 && <Badge kind="info" className={css.restorePlanStatBadge}>{t('snapshots.plan.changed', { count: String(stats.changed) })}</Badge>}
-        {stats.added > 0 && <Badge kind="ok" className={css.restorePlanStatBadge}>{t('snapshots.plan.added', { count: String(stats.added) })}</Badge>}
-        {stats.deleted > 0 && <Badge kind="error" className={css.restorePlanStatBadge}>{t('snapshots.plan.deleted', { count: String(stats.deleted) })}</Badge>}
-        {stats.plugins > 0 && <Badge kind="warn" className={css.restorePlanStatBadge}>{t('snapshots.plan.plugins', { count: String(stats.plugins) })}</Badge>}
-        {stats.hints > 0 && <Badge kind="warn" className={css.restorePlanStatBadge}>{t('snapshots.plan.hints', { count: String(stats.hints) })}</Badge>}
-        {stats.skips > 0 && <Badge kind="info" className={css.restorePlanStatBadge}>{t('snapshots.plan.skips', { count: String(stats.skips) })}</Badge>}
+        {stats.changed > 0 && <Badge kind="info" size="stat">{t('snapshots.plan.changed', { count: String(stats.changed) })}</Badge>}
+        {stats.added > 0 && <Badge kind="ok" size="stat">{t('snapshots.plan.added', { count: String(stats.added) })}</Badge>}
+        {stats.deleted > 0 && <Badge kind="error" size="stat">{t('snapshots.plan.deleted', { count: String(stats.deleted) })}</Badge>}
+        {stats.plugins > 0 && <Badge kind="warn" size="stat">{t('snapshots.plan.plugins', { count: String(stats.plugins) })}</Badge>}
+        {stats.hints > 0 && <Badge kind="warn" size="stat">{t('snapshots.plan.hints', { count: String(stats.hints) })}</Badge>}
+        {stats.skips > 0 && <Badge kind="info" size="stat">{t('snapshots.plan.skips', { count: String(stats.skips) })}</Badge>}
         {(stats.addedLines > 0 || stats.removedLines > 0) && (
           <span className={css.diffStatTotal}>
             <span className={css.diffStatAdd}>+{stats.addedLines}</span>

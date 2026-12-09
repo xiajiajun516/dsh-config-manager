@@ -164,6 +164,9 @@ body {
   /* 阴影与焦点环（原生 elevation / focus-ring token 同源） */
   --cm-shadow-1: var(--dsw-elevation-soft, 0 10px 26px color-mix(in srgb, var(--dsw-alias-bg-base) 45%, transparent));
   --cm-shadow-2: var(--dsw-elevation-prominent, 0 12px 32px color-mix(in srgb, var(--dsw-alias-bg-base) 40%, transparent));
+  /* 库页弹窗阴影（稿 .sy-dialog：`0 24px 64px rgba(0,0,0,.28)`）：比 --cm-shadow-2 更大更深，
+     稿里所有 5 个库页弹窗共用这一条。 */
+  --cm-shadow-dialog: 0 24px 64px color-mix(in srgb, var(--cm-text-1) 28%, transparent);;
   /* 焦点环 = 宿主全局 :focus-visible 规则的**同一枚 token**：
      宿主在指针输入模态下把 --dsw-focus-ring-color 置为 transparent
      （html[data-input-modality=pointer] body :focus-visible:not(:read-write)），
@@ -1636,6 +1639,14 @@ body {
   color: var(--cm-error-label);
 }
 
+/* 徽章尺寸档（2026-12-09 第三批）：稿有 3 档，实现原来只有「中档」一档。
+   档位只改盒模型与数字对齐，颜色仍由 data-kind 决定 —— 所以是变体，不是新组件。
+   - stat  ← 稿 .lb-stat（12/17、pad 1 7、r6、表格数字）：恢复计划统计、咨询统计、查看摘要
+   - score ← 稿 .lb-dim-score（12.5、pad 0 6、r4、表格数字）：咨询维度分
+   中档（12/18、pad 0 6、r5）= 稿 .lb-badge，已对齐，不动。 */
+.badge[data-size='stat'] { height: 17px; padding: 1px 7px; border-radius: 6px; line-height: 17px; font-variant-numeric: tabular-nums; }
+.badge[data-size='score'] { height: auto; padding: 0 6px; border-radius: 4px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
 /* 原生 Tag 路径下的 wrapper：只为承载 title 悬停提示（原生 Tag 不接受 title），
    自身不产生盒模型效果（inline-flex 与 Tag 自身的 inline-flex 同形）。 */
 .badgeHost {
@@ -2803,11 +2814,37 @@ body {
 }
 
 /* 库页弹窗（稿 .lb-dlg / .lb-dlg-wide）：520 宽、最高 692、头 16 20 10、正文 0 20 16、标题 15px/1.5 600。
-   只作用于产物库那 5 个弹窗（Modal 的 className 透传），不动全局 .dialogCard 的 640 宽。 */
-.dialogLibrary { width: 520px; max-height: 692px; }
+   只作用于产物库那 5 个弹窗（Modal 的 className 透传），不动全局 .dialogCard 的 640 宽。
+
+   2026-12-09 第三批（照稿 .sy-dialog）：壳整套换稿件值 —— 1px 描边、16 圆角、0 24 64 .28 阴影、裁剪溢出。
+   **宽度冲突的根因是消费者同时挂了 `wide` 与 `dialogLibrary` 两个宽度规则**（见 LibraryActions 注释），
+   修法是去掉 `wide`，让这里唯一的 520 生效；delete 420 / pull 460 是稿的两种窄壳，各给一个类。 */
+.dialogLibrary {
+  width: 520px;
+  /* 必须显式取消 .dialogCard 的 `max-width: calc(100vw - 48px)`：562 视口下那是 514，
+     会把 520 夹回 514（实测弹窗宽 514 —— 一度被误判成 `.dialogWide` 的锅）。 */
+  max-width: none;
+  max-height: 692px;
+  border: 1px solid var(--cm-line-3);
+  border-radius: var(--cm-r-surface);
+  box-shadow: var(--cm-shadow-dialog);
+  overflow: hidden;
+}
+/* 稿 delete 的弹窗是 420（内联 width），pull 是 460 —— 两种窄壳，不是「所有库页弹窗都 520」 */
+.dialogLibraryNarrow { width: 420px; }
+.dialogLibraryCompact { width: 460px; }
+/* 头/正文的内边距取**稿给产物库弹窗的覆盖值**（library-ui.css：`.lb-dlg .sy-dialog-head` 16 20 10、
+   `.lb-dlg .sy-dialog-body` 0 20 16），不是 sync-ui.css 的基准 14 16 10 / 0 16 12。 */
 .dialogLibrary .dialogHeaderRow { padding: 16px 20px 10px; }
 .dialogLibrary .dialogHeader { font-size: 15px; line-height: 1.5; font-weight: 600; }
-.dialogLibrary .dialogBody { padding: 0 20px 16px; }
+/* 正文：稿 14px + 正文色，**块级流而不是 grid** —— 稿的注释写明 grid 会把分组卡压到不足内容高
+   （变更组 5 行只画出 3 行并裁切），兄弟间距由各自 margin 给。 */
+.dialogLibrary .dialogBody { padding: 0 20px 16px; font-size: 14px; color: var(--cm-text-1); display: block; }
+.dialogLibrary .dialogFooter { padding: 12px 16px; border-top-width: 1px; border-top-color: var(--cm-line-3); }
+
+/* 删除确认的第二段（稿：等宽文件名 + 一句边界说明） */
+.confirmDescription { margin-top: 8px; font-size: var(--cm-fs-meta); line-height: 1.5; color: var(--cm-text-2); }
+.confirmDescription code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; word-break: break-all; }
 
 .dialogWide {
   width: min(720px, calc(100vw - 48px), 96%);
@@ -5706,12 +5743,8 @@ button.rowListItem:hover:not(:disabled) {
   border-bottom: 1px solid var(--cm-line-1);
 }
 
-/* 摘要徽章：4px 方角 + 同色 15% 细描边（稿 D-02:124-137）。
-   描边用 currentColor 派生 —— 颜色仍由 .badge[data-kind] 的四态色决定，这里只改形状。 */
-.restorePlanStatBadge {
-  border-radius: 4px;
-  border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
-}
+/* 2026-12-09 第三批：原来的 `.restorePlanStatBadge`（4px 方角 + 15% 描边）已删除 ——
+   那是按旧稿 D-02 做的；现稿 .lb-stat 是 6px 圆角、无描边，形状由 `.badge[data-size='stat']` 统一给。 */
 
 .restorePlanGroupHead .groupLabel {
   display: inline;
@@ -8508,10 +8541,8 @@ button.profileRowMain:hover {
   margin-bottom: 14px;
 }
 
-/* 徽章：同色 15% 细描边（稿 D-05:142-159）。形状之外一律不动 —— 四态色仍由 .badge/dsh Tag 给。 */
-.inspectBadge {
-  border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
-}
+/* 2026-12-09 第三批：`.inspectBadge` 已删除 —— 旧稿 D-05 的 15% 描边现稿没有
+   （.lb-badge / .lb-stat 都是无描边），形状与尺寸改由 `.badge[data-size]` 统一表达。 */
 
 /* —— D-06 恢复报告 —— */
 

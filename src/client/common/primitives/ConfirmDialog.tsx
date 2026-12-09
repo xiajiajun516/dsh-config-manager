@@ -28,6 +28,13 @@ export interface ConfirmDialogProps {
   title: string
   /** 正文说明（可选；限高 240px 内滚，长文本安全） */
   message?: string
+  /**
+   * 第二段正文（可选）：稿的删除确认是「一句结论 + 等宽对象名 + 一句边界」三段，
+   * 而 `message` 只有一段。用 description 放后两段（可以是片段），渲染在 message 与按钮区之间。
+   */
+  description?: React.ReactNode
+  /** 弹窗卡片的额外类（可选）：库页 5 个弹窗用它套 .dialogLibrary 的稿宽度与壳 */
+  cardClassName?: string
   /** 确认按钮文案（缺省「确认」由调用方传，不设默认避免硬编码） */
   confirmLabel?: string
   /** 取消按钮文案（缺省同 confirmLabel 场景由调用方传；不设默认） */
@@ -57,7 +64,7 @@ export interface ConfirmDialogProps {
  * 自管 busy：onConfirm 返回 Promise 时置 busy 直到 resolve（reject 仍关闭 busy，错误由调用方处理）。
  */
 export function ConfirmDialog({
-  open, title, message, confirmLabel, cancelLabel, closeLabel, danger, busy: busyProp, onConfirm, onCancel, backdropClose, children,
+  open, title, message, description, cardClassName, confirmLabel, cancelLabel, closeLabel, danger, busy: busyProp, onConfirm, onCancel, backdropClose, children,
 }: ConfirmDialogProps) {
   const [selfBusy, setSelfBusy] = useState(false)
   const busy = busyProp === true || selfBusy
@@ -88,7 +95,7 @@ export function ConfirmDialog({
   }
 
   return (
-    <Modal open={open} onClose={handleBackdropClose} title={title} busy={busy} onOpenAutoFocus={onOpenAutoFocus} describedById={hasMessage ? messageId : undefined}>
+    <Modal open={open} onClose={handleBackdropClose} title={title} busy={busy} onOpenAutoFocus={onOpenAutoFocus} describedById={hasMessage ? messageId : undefined} className={cardClassName}>
       {/* C-11（2026-11-14）：此前只有遮罩/Esc/取消三条关闭途径，鼠标用户找不到右上角的出口。
           busy 时 ✕ 仍在但禁用（与取消按钮同一口径），不做「操作中弹窗突变换高」的那种跳动。 */}
       {closeText === undefined
@@ -97,6 +104,7 @@ export function ConfirmDialog({
       <Modal.Body scroll>
         {/* pre-line：调用点用 \n\n 分段（D-19「删除当前档案」两段后果说明），裸 div 会把两段压成一行 */}
         {hasMessage && <div id={messageId} className={css.confirmMessage}>{message}</div>}
+        {description !== undefined && <div className={css.confirmDescription}>{description}</div>}
         {children}
       </Modal.Body>
       {/* 按钮次序（2026-11-13 统一）：**取消在左、主操作在右**。

@@ -398,12 +398,15 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
   return (
     <>
       {/* 迁移前咨询：单次决策 + 报告（§1 容器判据）→ Modal。
-          与「恢复计划预览」分开：来源与时机都不同，混在一个弹窗里会让人以为咨询是恢复的前置步骤。 */}
+          与「恢复计划预览」分开：来源与时机都不同，混在一个弹窗里会让人以为咨询是恢复的前置步骤。
+
+          **不要加 `wide`**（2026-12-09）：`wide` = `.dialogWide`（min(720, 100vw-48, 96%)），
+          与 `.dialogLibrary` 的 520 是同特异度的两条宽度规则，后者在文件里更靠前 ⇒ 永远是 wide 赢，
+          稿的 520 从没生效（实测 562 视口下 = 514）。库页 5 个弹窗统一走 className 里的稿宽度。 */}
       <Modal
         open={consult !== null}
         onClose={() => { if (consult?.loading !== true) setConsult(null) }}
         title={api.t('consult.title')}
-        wide
         className={css.dialogLibrary}
         busy={consult?.loading === true}
       >
@@ -436,7 +439,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
         open={pull !== null}
         onClose={() => { if (pull?.phase !== 'running') setPull(null) }}
         title={pullTitle(pull, t)}
-        className={css.dialogLibrary}
+        className={`${css.dialogLibrary} ${css.dialogLibraryCompact}`}
         busy={pull?.phase === 'running'}
       >
         <Modal.Header
@@ -501,7 +504,6 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
         open={plan !== null}
         onClose={() => { if (!running) setPlan(null) }}
         title={t('snapshots.planTitle')}
-        wide
         className={css.dialogLibrary}
         busy={running}
       >
@@ -563,10 +565,19 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
               : t('snapshots.deleteConfirmTitle')}
         message={confirmDelete === null ? undefined
           : confirmDelete.kind === 'backup-file'
-            ? t('backupFiles.deleteConfirm', { name: fileNameOf(confirmDelete) })
+            ? t('backupFiles.deleteConfirm')
             : confirmDelete.kind === 'remote-snapshot'
               ? t('library.remoteDeleteConfirm', { time: timeText(confirmDelete) })
               : t('snapshots.deleteConfirm', { time: timeText(confirmDelete) })}
+        /* 稿的删除确认是三段：结论 → 等宽对象名 → 边界说明。
+           对象名单独成行（等宽、可整段读），不再塞进结论句里 —— 文件名长时那句话会被折成两行。 */
+        description={confirmDelete !== null && confirmDelete.kind === 'backup-file' ? (
+          <>
+            <code>{fileNameOf(confirmDelete)}</code>
+            <div className={css.hint}>{t('backupFiles.deleteBoundary')}</div>
+          </>
+        ) : undefined}
+        cardClassName={`${css.dialogLibrary} ${css.dialogLibraryNarrow}`}
         confirmLabel={confirmDelete === null ? t('snapshots.delete')
           : confirmDelete.kind === 'backup-file' ? t('backupFiles.delete')
             : confirmDelete.kind === 'remote-snapshot' ? t('library.delete')
@@ -587,7 +598,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
       </ConfirmDialog>
 
       {/* 查看与对比（只读，零写入） */}
-      <Modal open={inspect !== null} onClose={() => { setInspect(null) }} title={t('backupFiles.inspect')} wide className={css.dialogLibrary}>
+      <Modal open={inspect !== null} onClose={() => { setInspect(null) }} title={t('backupFiles.inspect')} className={css.dialogLibrary}>
         <Modal.Header title={t('backupFiles.inspect')} closeLabel={t('common.close')} onClose={() => { setInspect(null) }} />
         <Modal.Body scroll>
           {inspect !== null && <div className={css.hint} data-testid="inspect-backup-name">{inspect.name}</div>}
@@ -602,7 +613,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
       </Modal>
 
       {/* 执行恢复的报告（一次性回执，必须给显式退出入口） */}
-      <Modal open={report !== null} onClose={() => { setReport(null) }} title={t('snapshots.reportTitle')} wide className={css.dialogLibrary}>
+      <Modal open={report !== null} onClose={() => { setReport(null) }} title={t('snapshots.reportTitle')} className={css.dialogLibrary}>
         <Modal.Header title={t('snapshots.reportTitle')} closeLabel={t('common.close')} onClose={() => { setReport(null) }} />
         <Modal.Body scroll>
           {report !== null && (

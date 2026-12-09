@@ -415,7 +415,13 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
 - `StatusDot`（idle/ok/info/warn/error + `pulse`）
 - `Badge`（info / ok / warn / error → **原生 `Tag` 的 info / success / warning / danger tone**；
   原生包不可用时回落同口径的 `.badge[data-kind]`）。**只表达状态**：`BadgeKind` 就四态，不扩 `neutral`；
-  拿不到语义的标签不要硬塞一个 tone
+  拿不到语义的标签不要硬塞一个 tone。
+  **尺寸档（2026-12-09，按 library-page 稿）**：稿有 3 档，用 `size` 变体表达，不另造组件；
+  档位只改盒模型与数字对齐，四态色仍由 `kind` 决定 ——
+  缺省（12/18、pad `0 6`、圆角 5，= 稿 `.lb-badge`）、
+  `size="stat"`（12/17、pad `1 7`、圆角 6、`tabular-nums`，= 稿 `.lb-stat`：恢复计划统计 / 咨询统计 / 查看摘要）、
+  `size="score"`（12.5、pad `0 6`、圆角 4、`tabular-nums`，= 稿 `.lb-dim-score`：咨询维度分）。
+  宿主 `Tag` 路径只尽力透传 `data-size`，认不到就是宿主默认尺寸（比对走本仓库的 span 路径）。
 - `Chip`（`.chip`，中性标签原语，2026-11）：19px 高 / pill / `--cm-fs-meta` / `--cm-hover` 底，
   与 `Badge` 同一条基线（同高、同内边距、同字号、同圆角），差别只在**无色** —— 语义维度上中性，
   视觉上不抢注意力。用于来源 / 适配器 / 产物类型 / 有无改动这类「分类而非状态」的标签。

@@ -41,7 +41,7 @@ export function BackupInspectView({ result, t }: BackupInspectViewProps) {
         <div className={css.groupLabel}>{t('backupFiles.inspectSections')}</div>
         <div className={css.statRow}>
           {sections.map((s) => (
-            <Badge key={s.section} kind="info" className={css.inspectBadge}>{sectionLabel(s.section as SectionId, t)}: {s.count}</Badge>
+            <Badge key={s.section} kind="info">{sectionLabel(s.section as SectionId, t)}: {s.count}</Badge>
           ))}
         </div>
       </div>
@@ -51,12 +51,12 @@ export function BackupInspectView({ result, t }: BackupInspectViewProps) {
         <div className={css.groupLabel}>{t('backupFiles.inspectDiff')}</div>
         <div className={css.statRow}>
           {/* 徽章统一叠屏私有的 .inspectBadge：只加同色 15% 细描边（稿 D-05:142-159），本体的四态色不动 */}
-          {summary.willChange > 0 && <Badge kind="info" className={css.inspectBadge}>{t('import.preview.willChange', { count: String(summary.willChange) })}</Badge>}
-          {summary.unchanged > 0 && <Badge kind="ok" className={css.inspectBadge}>{t('import.preview.unchanged', { count: String(summary.unchanged) })}</Badge>}
-          {summary.conflicts > 0 && <Badge kind="error" className={css.inspectBadge}>{t('import.preview.conflicts', { count: String(summary.conflicts) })}</Badge>}
-          {summary.secretsNeeded > 0 && <Badge kind="warn" className={css.inspectBadge}>{t('import.preview.secrets', { count: String(summary.secretsNeeded) })}</Badge>}
-          {summary.pathMappingsNeeded > 0 && <Badge kind="warn" className={css.inspectBadge}>{t('import.preview.paths', { count: String(summary.pathMappingsNeeded) })}</Badge>}
-          {summary.needsRestart && <Badge kind="warn" className={css.inspectBadge}>{t('report.needsRestart')}</Badge>}
+          {summary.willChange > 0 && <Badge kind="info" size="stat">{t('import.preview.willChange', { count: String(summary.willChange) })}</Badge>}
+          {summary.unchanged > 0 && <Badge kind="ok" size="stat">{t('import.preview.unchanged', { count: String(summary.unchanged) })}</Badge>}
+          {summary.conflicts > 0 && <Badge kind="error" size="stat">{t('import.preview.conflicts', { count: String(summary.conflicts) })}</Badge>}
+          {summary.secretsNeeded > 0 && <Badge kind="warn" size="stat">{t('import.preview.secrets', { count: String(summary.secretsNeeded) })}</Badge>}
+          {summary.pathMappingsNeeded > 0 && <Badge kind="warn" size="stat">{t('import.preview.paths', { count: String(summary.pathMappingsNeeded) })}</Badge>}
+          {summary.needsRestart && <Badge kind="warn" size="stat">{t('report.needsRestart')}</Badge>}
         </div>
       </div>
 
@@ -68,7 +68,7 @@ export function BackupInspectView({ result, t }: BackupInspectViewProps) {
             <div key={group.key} className={css.inspectSubGroup}>
               <div className={css.groupHeader}>
                 <span className={css.groupLabel}>{t(groupLabelKey(group.key))}</span>
-                <Badge kind={group.kind} className={css.inspectBadge}>{String(group.items.length)}</Badge>
+                <Badge kind={group.kind}>{String(group.items.length)}</Badge>
               </div>
               <div className={css.reportScroll + ' ' + css.inspectItemsScroll}>
                 <ul className={css.reportList}>

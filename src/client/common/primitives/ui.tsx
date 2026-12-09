@@ -197,6 +197,12 @@ export type { BadgeKind }
 
 export interface BadgeProps {
   kind?: BadgeKind
+  /**
+   * 尺寸档（可选）。稿有 3 档：中档缺省（12/18、pad 0 6、r5）、
+   * `stat`（12/17、pad 1 7、r6，表格数字）、`score`（12.5、pad 0 6、r4，表格数字）。
+   * 档位只改盒模型，四态颜色仍由 `kind` 决定。
+   */
+  size?: 'stat' | 'score'
   children: ReactNode
   /** 悬停提示（可选） */
   title?: string
@@ -212,14 +218,16 @@ export interface BadgeProps {
  * 拿不到原生包（老宿主）时回落本仓库的 `.badge[data-kind]` —— 两条路径的语义由**同一张表**给出。
  * 原生 Tag 没有 title 入参：需要悬停提示时套一层 inline-flex 的 wrapper，不改变布局。
  */
-export function Badge({ kind = 'info', children, title, className }: BadgeProps) {
+export function Badge({ kind = 'info', size, children, title, className }: BadgeProps) {
   const DshTag = hostTag()
   if (DshTag !== null) {
-    // className 透传给宿主 Tag（见 host-primitives 的 DshTagProps）：屏私有修饰类在两分支都生效
-    const tag = <DshTag tone={badgeTone(kind)} className={className}>{children}</DshTag>
+    // className 透传给宿主 Tag（见 host-primitives 的 DshTagProps）：屏私有修饰类在两分支都生效。
+    // size 在宿主路径是**尽力而为**：`data-size` 会落到宿主节点上，但宿主 Tag 是否认这一档
+    // 由它自己决定（认不到就是宿主默认尺寸）—— 还原比对走的是本仓库的 span 路径。
+    const tag = <DshTag tone={badgeTone(kind)} className={className} {...(size === undefined ? {} : { 'data-size': size })}>{children}</DshTag>
     return title === undefined ? tag : <span className={css.badgeHost} title={title}>{tag}</span>
   }
-  return <span className={className === undefined ? css.badge : `${css.badge} ${className}`} data-kind={kind} title={title}>{children}</span>
+  return <span className={className === undefined ? css.badge : `${css.badge} ${className}`} data-kind={kind} data-size={size} title={title}>{children}</span>
 }
 
 /* ---------------- Chip ---------------- */
