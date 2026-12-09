@@ -15,9 +15,9 @@ import type { SyncKey } from './sync-locales.ts'
 import type { SyncV2DiffClass, SyncV2DiffView } from '../../ui/sync-v2/read-models.ts'
 import {
   diffEmpty,
-  diffFilterItems,
   diffGroups,
   diffUnknownCount,
+  visibleDiffFilterItems,
   type SyncDiffFilter,
 } from '../../ui/sync-diff.ts'
 
@@ -68,9 +68,10 @@ export function SyncDiffView({ view, filter, onFilter, t }: SyncDiffViewProps) {
         <Badge kind="info">{t('syncflow.diffTotal', { n: String(view.total) })}</Badge>
         <span className={css.categoryDesc}>{t('syncflow.diffReadOnly')}</span>
       </div>
-      {/* 六类 + 全部：计数由数据面给（`all` 取 total，不把六类相加），见 ui/sync-diff.ts */}
+      {/* 只渲染计数非 0 的类（AGENTS §2：不改变决定的界面元素一律删）；
+          `all` 恒在。计数为 0 的类，引擎有生产者时它自己会出现 */}
       <Segmented
-        items={diffFilterItems(view).map((item) => ({
+        items={visibleDiffFilterItems(view).map((item) => ({
           id: item.id,
           label: t(filterLabelKey(item.id)),
           count: item.count,

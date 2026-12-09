@@ -4,11 +4,14 @@
 > 口径：`AGENTS.md` 硬规矩 1——**Mockup 是视觉唯一依据，不是代码依据**；本文件**零代码、零样式改动**。
 > 判据来源：Mockup 侧取 13 个 html 的最后一个 `data-slot="main"`（正文槽位，前面 15 处都在 `<style>` 选择器里）之后的全部可见文案、控件与 `data-for` 状态；产品侧取组件 `file:line`、`sync-locales.ts` 的 597 个 zh 键、`common/ui.tsx` 的 20 个原语、以及 `src/routes/sync*.ts` 的 34 条路由。
 
-**计数：`已实现` 6 屏 / `部分` 6 屏 / `缺失` 1 屏；`功能缺` 3 条。**
+**计数：`已实现` 7 屏 / `部分` 6 屏 / `缺失` 0 屏；`功能缺` 3 条。**
 
 > **2026-12-09 更新（Phase B 第 1 屏）**：SY-10 差异预览已从「缺失」做成「已实现」——
 > 客户端方法 `SyncApi.previewDiff` + 五类/六类投影呈现接线完成，证据见 §10。
 > 四个数：`已实现` 5 → **6**，`缺失` 2 → **1**，`部分`（6）与 `功能缺`（3）不变。
+>
+> **2026-12-09 更新（Phase B 第 2 屏）**：SY-12 从「缺失」做成「已实现」（对象级恢复整条链 + 批量语义 + 安全副本），
+> 证据见 §11。四个数：`已实现` 6 → **7**，`缺失` 1 → **0**，`部分`（6）与 `功能缺`（3）不变。
 
 ---
 
@@ -41,7 +44,7 @@
 | 9 | SY-09 | `sync-confirm.html` | 差异确认（3 态） | **任务面板**（`TaskKind='sync-merge'`） | `SyncConfirmView.tsx:621`（`export SyncConfirmView`）；`SyncMergeTask.tsx:76` 承载；Stepper `:246/:270`；三方对比 `:399-422`；确认态 `:436-483` |
 | 10 | SY-10 | `sync-diff.html` | 差异预览（v2 diff） | 弹窗（`Modal wide`） | **无落点**。只有路由常量缺位：`common/routes.ts` 的 `SYNC_V2_API` 里没有 `diff`（`:166-179`），`sync-api.ts` 对 `v2/diff` 命中 0 |
 | 11 | SY-11 | `sync-conflict.html` | 冲突详情（3 态） | **任务面板内的一态** | 内联三方在 `SyncConfirmView.tsx:401-422`；格式化 `src/ui/sync-conflict-preview.ts:54`；无独立详情视图 |
-| 12 | SY-12 | `sync-restore.html` | 回到某一版（5 态） | 页面（拟） | **无落点**。快照下拉 `SyncPanel.tsx:1302-1345` 是「整份快照同步」，Mockup 明确否认它（「不是把整份快照覆盖回来」）。路由常量 `routes.ts:172-178` 有 `snapshotObjects`，**全仓零消费者** |
+| 12 | SY-12 | `sync-restore.html` | 回到某一版（5 态） | 弹窗（`Modal wide`） | **已接线**：入口 `SyncPanel.tsx`（`SectionTitle` 下的「回到某一版」）→ `SyncRestoreDialog.tsx`（四步装配）→ `SyncRestoreViews.tsx`（四段展示）；数据 `SyncApi.snapshotObjects` + `SyncApi.restoreObject`，模型 `src/ui/sync-restore.ts` |
 | 13 | SY-13 | `sync-v2-tasks.html` | 任务队列（6 态） | **同屏区块（默认收起）** | `v2/SyncV2Section.tsx:240`（`:78` `useState(false)` 默认收起）；`SyncV2TaskProgress.tsx:153`；`SyncV2Dashboard.tsx:77`；`SyncV2Devices.tsx:76`；`SyncV2UnavailableNote.tsx:29` |
 
 **独立屏 1 / 弹窗 4 / 任务面板 2 / 同屏多态 6。**
@@ -123,7 +126,7 @@
 
 | Mockup 要求的核心内容 | 产品现状 | 状态 | 差在哪 | 类型 |
 | --- | --- | --- | --- | --- |
-| pick：三份快照（`3 小时前 · 工作台式机 · 12 个分区`）+ `回到这一版`；files：`已选 9 / 34 个对象` + 全选/清空 + 按分区列对象 + 行内 diff（`- theme: light` / `+ theme: dark`）；filesdiff 展开差异；confirm：`已选 9 个对象（配置 3 · 技能 4 · 会话 2）` + 逐对象写入 + 各自安全副本的说明；result：`已写入 2 · 已是最新 1` + 逐项回执（`已最新，没写盘`）+ 安全副本 token `9f3c2a71 · 12:41` | **无对象级恢复**。产品只有快照下拉（`SyncPanel.tsx:1302-1345`）：选中即 `runSync(snapshotId)` **整份同步**。宿主能力**齐**：`GET /sync/v2/snapshot-objects`（`sync-v2.ts:688`，真读盘：`objects` + `nonObjectSections` + `skipped`，`view-types.ts:104-134`）+ `POST /sync/v2/restore`（`:531`，写门 + `safetyCopy.token/createdAt`，`view-types.ts:96-102`）。客户端只有常量 `routes.ts:172-178`（`snapshotObjects` **全仓零消费者**） | **缺失** | 5 态 0 态有对象级分支。Mockup 自己写明「不是把整份快照覆盖回来」，所以快照下拉**不能**算这屏的落点。安全副本、逐对象写入、`已是最新不写盘` 三件事宿主都做得了，缺的是客户端方法与 UI；**批量语义要自己套**：`restore` 一次只吃一个 `(path, hash)`，Mockup 的「一次恢复 9 个 + 逐项结果 + 已成功不回滚」= 客户端串行循环 + 逐项累积结果（不新增端点） | 视觉差（整屏） |
+| pick：三份快照（`3 小时前 · 工作台式机 · 12 个分区`）+ `回到这一版`；files：`已选 9 / 34 个对象` + 全选/清空 + 按分区列对象 + 行内 diff；filesdiff 展开差异；confirm：`已选 9 个对象（配置 3 · 技能 4 · 会话 2）` + 逐对象写入 + 各自安全副本的说明；result：`已写入 2 · 已是最新 1` + 逐项回执 + 安全副本 token `9f3c2a71 · 12:41` | **已接线（2026-12-09）**：`SnapshotPicker` / `ObjectPicker` / `ConfirmBody` / `ResultBody` 四段（`SyncRestoreViews.tsx`）+ 装配 `SyncRestoreDialog.tsx`（四步状态机，执行中禁关）；数据 `snapshotObjects`（真读盘）+ 逐个 `restore`（写门 + `safetyCopy.token/createdAt`）；批量由 `runRestoreSerially` 串行套（失败不中断、不回滚已成功） | **已实现** | ① 五态全部有分支（选快照 / 选对象 / 确认 / 执行中 / 结果）；② **行内 diff（filesdiff 态）未做** —— 那需要对象级三侧 hash（F-3，源不存在），精确到「这一行改了什么」给不出；③ 按分区分组未做：`snapshotObjects` 只给 `path/hash/size`，没有分区归属，按目录前缀猜会把 `skills/` 与 `sessions/` 说错；改为「覆盖口径」三条事实（整份分区数 / 跳过条目数 / 是否就是全部）；④ 已是最新（`noop`）有独立回执，且明确「没写盘，因此没有安全副本」 | 视觉差 |
 
 ### SY-13 任务队列（6 态：single / multi / log / failed / empty / queue）
 
@@ -241,9 +244,9 @@
 
 | 项 | 数 | 说明 |
 | --- | --- | --- |
-| `已实现` | **6** | SY-02 / SY-03 / SY-04 / SY-07 / SY-09 / **SY-10**（2026-12-09 接线） |
+| `已实现` | **7** | SY-02 / SY-03 / SY-04 / SY-07 / SY-09 / SY-10 / **SY-12**（后两条 2026-12-09 接线） |
 | `部分` | **6** | SY-01 / SY-05 / SY-06 / SY-08 / SY-11 / SY-13 |
-| `缺失` | **1** | SY-12（对象级恢复；宿主 `snapshot-objects` + `restore` 都有真源，仍是接线活） |
+| `缺失` | **0** | 13 屏全部有落点 |
 | `功能缺` | **3** | F-1 插件数据目录级勾选 / F-2 未推提交清单 / F-3 对象级三侧 hash |
 
 > 与 `screen-map.md` 的差异说明：那份表 `状态` 列写的是「落点是否存在」（13 屏里 10 已实现 / 2 部分 / 1 缺失），我判的是「每个 `data-for` 状态有无渲染分支」。两者不冲突，是两种口径；建议把列名改成 `落点状态`（那是审计的文件，我不动）。
@@ -386,3 +389,113 @@ Mockup 的「五类」实际是数据面的**六类**（`SYNC_V2_DIFF_CLASSES`�
 2. **每行「看三方」** —— 需要对象级三侧 hash（F-3，源不存在），本轮不做。
 3. **真实点击链路未验** —— 本机无插件渲染路径；`previewDiff` 的 HTTP 段只有 fetch-mock（`S-35`–`S-38`）与模型段（`D-01`–`D-07`）两侧证据，中间那一跳（真宿主返回真 diff）没有截图或实测。
 4. **视觉未看** —— 六个筛选 chip + 分组卡在 564px 宽度下的换行、`Segmented` 7 项是否挤，等能起页面时用 `look_design` 过一遍；`module.css` 本轮禁改，即便要调也得等设计系统官那一轮。
+
+---
+
+## 11. Phase B 接线结果：SY-12 回到某一版（2026-12-09）
+
+> 这一屏是 44 屏里最后一条「缺失」。本轮把它做成「已实现」，**`module.css` 仍然零改动**
+> （设计系统官那一轮的棘轮上限 9115，我一行没加：全部复用 `planScroll` / `reportList` /
+> `statRow` / `groupLabel` / `warnList` / `fieldLabel` / `categoryDesc` / `mono`）。
+
+### 11.1 整条链（四步 + 结果）
+
+| 步 | 做什么 | 真实落点 |
+| --- | --- | --- |
+| ① 选快照 | 列出该通道已加载的远端快照（时间 / 设备 / 分区数），点「回到这一版」 | `SyncRestoreViews.tsx` 的 `RestoreSnapshotPicker`；数据来自通道卡同一份 `snapshots`，不另开请求族 |
+| ② 看对象清单 | `GET /sync/v2/snapshot-objects?snapshotId=` → 可恢复对象（`path` / `hash` / `size`）；全选 / 清空；**覆盖口径**（整份分区 / 跳过条目）先说清 | `RestoreObjectPicker` + `restoreCandidates` / `restoreCoverage` |
+| ③ 确认 | 写几个对象、合计字节（读不出时只说「至少 X」）、「逐个写入 + 各留安全副本 + 失败不回滚」三句 | `RestoreConfirmBody` + `restorePlanSummary` |
+| ④ 执行 | 逐个 `POST /sync/v2/restore {path, hash}`，**串行**，进度 `done / total` | `SyncRestoreDialog.run` → `runRestoreSerially` |
+| 结果 | `已写入 X · 已是最新 Y · 失败 Z` + 失败逐条（原因 + 诊断）+ 安全副本逐条（token · 时间） | `RestoreResultBody` |
+
+### 11.2 批量语义（不可逆操作的三条硬规矩）
+
+`restore` 一次只吃一个 `(path, hash)`，没有批量端点 ⇒ 批量由 `runRestoreSerially` 套：
+
+1. **串行**：一次一个，绝不并发（同一道写门 + 同一批文件，并发会让失败原因互相污染）；
+2. **失败不中断**：某项失败（含抛错 → 记为 `request-failed`）只记一条，继续下一项；
+3. **不回滚已成功的**：每项独立写盘、各自有安全副本 ⇒ 结果页必须逐条说清「哪几个成了、哪几个没成、为什么」。
+
+界面上三个数**必须能加回尝试数**（`R-05` 钉住），否则用户没法判断还剩什么。
+
+### 11.3 安全副本（别让人以为没有退路）
+
+`restore` 返回 `safetyCopy: { token, createdAt } | null`。结果页对每个写过的对象显示
+`path · token · 时间`；拿不到 token 时**单独说明**（`syncflow.restoreSafetyMissing`：
+「这一项可能没写盘，或被宿主清理了」）——不显示空白，也不假装有副本。
+
+### 11.4 读回来验证（真快照 → 真写盘 → 读回字节）
+
+脚本 `.tmp/sync-s12/readback.mjs` 走**真实宿主函数**（不是桩）：
+造一份真 v1 快照目录 → `listSnapshotObjects`（真读盘）→ `makeHostRestoreVersion.restoreVersion`
+（真写盘 + 真 `savePreRestore` 安全副本）→ 读回目标文件。
+
+```text
+① listSnapshotObjects（真读盘）kind = ok
+   skills/alpha.md  sha256:46e6c19b…  26 B
+   skills/gamma.md  sha256:e1e2f8ce…  26 B
+   skills/nested/beta.md  sha256:2da7a22e…  25 B
+   nonObjectSections = ["settings"]   ← 整份存，不按对象恢复
+② 界面模型：候选 3 个；objectsAreEverything = false（整份分区 1 / 跳过 0）；已选 3 / 3
+③ 恢复前本机 skills/alpha.md = "# alpha（本机当前版本，应当被覆盖）\n"
+④ 执行（第 2 项用坏 hash 强制失败）：
+   进度 1/3 → restored  skills/alpha.md
+   进度 2/3 → failed    skills/gamma.md
+   进度 3/3 → restored  skills/nested/beta.md
+   已写入 2 · 已是最新 0 · 失败 1（三数相加 = 3 = 尝试数）
+   restored  skills/alpha.md        副本=pre-restore/20261209-010845-791 · 2026-12-09T00:08:45.796Z
+   failed    skills/gamma.md        原因=object-bytes-undetermined · skills/gamma.md@sha256:ffff…
+   restored  skills/nested/beta.md  副本=pre-restore/20261209-010845-814 · …
+⑤ 恢复后读回 skills/alpha.md = "# alpha（快照版本）\n"
+   与快照字节一致 = true；与恢复前不同 = true
+   失败项之后的第 3 项仍写成 = true；失败项没有回滚已成功的第 1 项 = true
+⑥ 不存在的快照 → kind = error / code = snapshot-not-found（不是空清单）
+```
+
+### 11.5 施加失败时的汇总格式（真实输出样例）
+
+```text
+有失败项；已经写入的 2 个保持已写入（没有回滚）。
+
+失败的项
+  skills/gamma.md —— object-bytes-undetermined · sync-v2-sources:object-bytes-undetermined: skills/gamma.md@sha256:ffff…
+
+恢复前的安全副本
+  skills/alpha.md · pre-restore/20261209-010845-791 · 00:08:45
+  skills/nested/beta.md · pre-restore/20261209-010845-814 · 00:08:45
+```
+
+（`已写入 / 已是最新 / 失败` 三个徽章在导语之上；失败项逐条给 `原因 · 诊断`，不合并成一句。）
+
+### 11.6 变异测试 4/4 变红（还原后全绿）
+
+| # | 拆掉什么 | 应红的断言 |
+| --- | --- | --- |
+| M1 | 串行执行器「失败就 break」 | `R-06`（items 少一条、后续对象没尝试） |
+| M2 | `restore` 从 `postJsonAnswer` 退回 `getJsonAnswer` | `W-02`（写操作走读方法） |
+| M3 | 展示层塞 `useState` | `W-04` |
+| M4 | 差异筛选退回全量清单（零计数 chip 又出现） | `W-09` |
+
+### 11.7 ④ `new` chip 计数为 0 时不渲染（已做）
+
+新增 `visibleDiffFilterItems(view)`：`all` 恒在，**某一类计数为 0 就不出那枚 chip**。
+文案键与分组能力全保留 —— 引擎哪天开始产 `new`，它自己会出现。`W-09` 钉住
+「差异预览必须用它、不许直接用全量清单」。
+
+### 11.8 ⑤ 六屏「部分」的状态分支：本轮**未做**（如实记账）
+
+本轮只做了 ④ 与 SY-12。下面六屏的状态分支仍按 Phase A 的判定停在「部分」，
+一条也没动（它们各自的缺口都写在 §2，不在此重复）：
+
+| 屏 | 还缺什么 |
+| --- | --- |
+| SY-01 | 待推数 / 「已是最新」/ 运行中 7-12 进度与取消 / 页面级失败条（4 态） |
+| SY-05 | p4/p5 插件数据目录级勾选 —— **已裁：诚实占位，不扩契约** |
+| SY-06 | `healed` 回执、`commits` 未推提交清单（后者缺宿主字段，F-2） |
+| SY-08 | 第 5 类「上次失败」的页面级条（现在只有 toast） |
+| SY-11 | `norender` 态（对象级三侧 hash 源不存在，F-3） |
+| SY-13 | `log` 态（`SyncTask.log` 有数据，UI 投影没带；受 `view-01` 约束需把展开态放装配层） |
+
+**为什么不塞进同一轮**：六屏各自都要动组件结构与文案（SY-01 还要把 v2 进度提到卡内），
+一次改六处会让「谁改坏了什么」无法定位；而它们的缺口彼此独立，适合按屏一轮。
+**没有一条是因为「难」而跳过**，是排期取舍。

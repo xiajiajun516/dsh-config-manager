@@ -47,6 +47,19 @@ export function diffFilterItems(view: SyncV2DiffView): SyncDiffFilterItem[] {
   }))
 }
 
+/**
+ * 界面上真正要渲染的筛选项：`all` 恒在；**某一类计数为 0 时不出那一枚 chip**。
+ *
+ * 依据 `AGENTS.md` §2「界面只留能改变用户决定的信息」：一枚计数恒为 0 的筛选按钮点下去
+ * 只会得到「这一类没有条目」，它不改变任何决定，只是占位。
+ * 文案键与分组能力都保留 —— 引擎哪天开始产这一类，它自己就出现了。
+ *
+ * `diffFilterItems` 仍给全量（含 0），那是「有哪些类」的完整事实，供断言与排查用。
+ */
+export function visibleDiffFilterItems(view: SyncV2DiffView): SyncDiffFilterItem[] {
+  return diffFilterItems(view).filter((item) => item.id === 'all' || item.count > 0)
+}
+
 /** 一个类别分组（`unknown` 与其它类同权：它自己就是一组）。 */
 export interface SyncDiffGroup {
   readonly cls: SyncV2DiffClass

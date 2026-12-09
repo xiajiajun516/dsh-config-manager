@@ -105,6 +105,7 @@ import { SyncActivityBar } from './SyncActivityBar.tsx'
 import { deviceLabel } from './remote-device-view.ts'
 import { SyncV2Section } from './v2/SyncV2Section.tsx'
 import { SyncDiffDialog } from './SyncDiffDialog.tsx'
+import { SyncRestoreDialog } from './SyncRestoreDialog.tsx'
 import css from '../config-manager.module.css'
 
 export interface SyncPanelProps {
@@ -1231,6 +1232,11 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
    * ——`groupId` 在 v2 尚无注册表，`scanLocal` 一律按当前通道忽略它。
    */
   const [diffOpen, setDiffOpen] = useState(false)
+  /**
+   * 「回到某一版」（SY-12 对象级恢复）。与差异预览同理放页面级：恢复的候选对象来自
+   * **某一份历史快照**（`snapshot-objects` 真读盘），与「哪个通道」无关，与「哪一份快照」有关。
+   */
+  const [restoreOpen, setRestoreOpen] = useState(false)
   const isChannelExpanded = (c: SyncChannel): boolean => channelExpanded[c] ?? (c === state.channel)
   const toggleChannelExpanded = (c: SyncChannel): void => {
     setChannelExpanded((prev) => ({ ...prev, [c]: !(prev[c] ?? (c === state.channel)) }))
@@ -1376,6 +1382,14 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
           <div className={css.actionRowTop}>
             <Button variant="ghost" disabled={state.statusInfo?.configured !== true} onClick={() => { setDiffOpen(true) }}>
               {t('syncflow.previewDiff')}
+            </Button>
+            {/* SY-12：入口先拉一次快照列表（与通道卡里的快照下拉同一份数据，不另开请求族） */}
+            <Button
+              variant="ghost"
+              disabled={state.statusInfo?.configured !== true}
+              onClick={() => { setRestoreOpen(true); void loadSnapshots(undefined, state.channel) }}
+            >
+              {t('syncflow.restoreEntry')}
             </Button>
           </div>
 
@@ -1563,6 +1577,12 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
 
           {/* SY-10：差异预览（只读；六类对象差异，`unknown` 单独成组） */}
           <SyncDiffDialog open={diffOpen} api={api} t={t} onClose={() => { setDiffOpen(false) }} />
+
+          {/* SY-12：回到某一版（对象级恢复；串行写、逐项结果、失败不回滚已成功项） */}
+          <SyncRestoreDialog
+            open={restoreOpen} api={api} t={t} snapshots={chState.snapshots}
+            onClose={() => { setRestoreOpen(false) }}
+          />
     </div>
   )
 }

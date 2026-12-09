@@ -693,3 +693,66 @@ test('S-38 api.previewDiff()：网络/超时 → request-failed（不压成「�
   if (result.stage !== 'request-failed') throw new Error('unreachable')
   assert.match(result.detail, /network down/)
 });
+
+/* ------------------------------------------------ SY-12 对象级恢复 */
+
+test('S-39 api.snapshotObjects()：GET ?snapshotId=（URL 编码），清单原样交回', async () => {
+  const data = {
+    snapshotId: 'sync a/b',
+    createdAt: '2026-12-08T10:00:00.000Z',
+    objects: [{ path: 'skills/alpha.md', hash: 'sha256:' + '1'.repeat(64), size: 26 }],
+    nonObjectSections: ['settings'],
+    skipped: { redacted: 0, excluded: 0, other: 0 },
+  }
+  const calls: FetchCall[] = []
+  installFetchMock((call) => {
+    calls.push(call)
+    return jsonResponse(200, { available: true, data })
+  })
+  const api = new SyncApi(zhUiT)
+  const result = await api.snapshotObjects('sync a/b')
+  assert.equal(result.available, true)
+  assert.equal(calls.length, 1)
+  assert.equal(
+    calls[0]?.url,
+    SYNC_V2_API.snapshotObjects + '?snapshotId=' + encodeURIComponent('sync a/b'),
+    'snapshotId 必须编码（含分隔符的 id 在宿主侧本就会被拒，但不能靠不编码兜底）',
+  )
+  assert.equal(calls[0]?.init?.method, undefined, 'GET 不设 method')
+  if (!result.available) throw new Error('unreachable')
+  assert.equal(result.data.objects.length, 1)
+  assert.equal(result.data.nonObjectSections[0], 'settings', '「不是全部内容」的事实必须透传')
+});
+
+test('S-40 api.restoreObject()：POST {path,hash}，返回点与安全副本凭证原样交回', async () => {
+  const calls: FetchCall[] = []
+  installFetchMock((call) => {
+    calls.push(call)
+    return jsonResponse(200, {
+      available: true,
+      data: { path: 'skills/alpha.md', hash: 'sha256:' + '1'.repeat(64), action: 'restored', safetyCopy: { token: 'pre-restore/20261209-010845-791', createdAt: '2026-12-09T00:08:45.796Z' } },
+    })
+  })
+  const api = new SyncApi(zhUiT)
+  const hash = 'sha256:' + '1'.repeat(64)
+  const result = await api.restoreObject('skills/alpha.md', hash)
+  assert.equal(calls[0]?.url, SYNC_V2_API.restore)
+  assert.equal(calls[0]?.init?.method, 'POST')
+  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>
+  assert.equal(sent['path'], 'skills/alpha.md')
+  assert.equal(sent['hash'], hash)
+  assert.equal(result.available, true)
+  if (!result.available) throw new Error('unreachable')
+  assert.equal(result.data.action, 'restored')
+  assert.equal(result.data.safetyCopy?.token, 'pre-restore/20261209-010845-791', '安全副本凭证必须能到界面（否则用户以为没有退路）')
+});
+
+test('S-41 api.restoreObject()：失败是答案不是异常（503 + 原因码原样交回）', async () => {
+  installFetchMock(() => jsonResponse(503, { available: false, reason: 'state-unreadable', detail: 'EACCES' }))
+  const api = new SyncApi(zhUiT)
+  const result = await api.restoreObject('skills/alpha.md', 'sha256:' + '1'.repeat(64))
+  assert.equal(result.available, false)
+  if (result.available) throw new Error('unreachable')
+  assert.equal(result.reason, 'state-unreadable')
+  assert.equal(result.detail, 'EACCES')
+});

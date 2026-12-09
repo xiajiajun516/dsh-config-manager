@@ -39,7 +39,10 @@ import type { ConsultReport } from '../../core/migration-consult.ts';
 import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/http.ts';
 import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/routes.ts';
 import type { SyncV2Result } from '../../ui/sync-v2/availability.ts';
-import type { SyncV2DashboardView, SyncV2DevicesView, SyncV2DiffView, SyncV2TaskRow } from '../../ui/sync-v2/read-models.ts';
+import type { SyncV2DashboardView, SyncV2DevicesView, SyncV2DiffView, SyncV2RestoreResult, SyncV2TaskRow } from '../../ui/sync-v2/read-models.ts'
+// 快照对象清单的形状在零依赖的 `src/sync/v2/view-types.ts`（与 `restore` 的入参同一份契约）；
+// type-only 引用打包时被擦除，不会把引擎实现带进浏览器产物。
+import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts';
 import type { SyncV2TaskAction } from '../../ui/sync-v2/task-actions.ts';
 import type { ExportPreviewResponse } from '../api.ts';
 import type { UiT } from '../../ui/i18n.ts';
@@ -1120,6 +1123,36 @@ export class SyncApi {  readonly t: UiT
     } catch {
       return { stage: 'shape-mismatch', status: raw.status };
     }
+  }
+
+  /**
+   * Sync 2.0：一份历史快照里的**对象清单**（`GET ?snapshotId=` → `path` / `hash` / `size`）。
+   *
+   * 这是「挑对象逐个恢复」的唯一数据源：`restoreObject` 的入参就是 `(path, hash)`，
+   * 没有这份清单就没法知道一份快照里有什么、能恢复什么。
+   * 读不出时 `available:false`：`nonObjectSections` 非空还意味「objects 不是全部内容」，
+   * 界面不许把空清单说成「这份快照没有东西」。
+   */
+  async snapshotObjects(snapshotId: string): Promise<SyncV2Result<SyncV2SnapshotObjects>> {
+    const path = SYNC_V2_API.snapshotObjects + '?snapshotId=' + encodeURIComponent(snapshotId);
+    return syncV2Answer<SyncV2SnapshotObjects>(await getJsonAnswer<unknown>(path, this.t, SYNC_OPTS), this.t);
+  }
+
+  /**
+   * Sync 2.0：恢复**单个对象**到指定版本（写路径，过宿主写入门）。
+   *
+   * 为什么一次只一个：宿主端口的入参就是 `(path, hash)`，没有批量端点。批量语义由调用方
+   * **串行**套（`ui/sync-restore.ts` 的 `runRestoreSerially`）—— 逐项结果各自回来，
+   * 已成功的项**不因后面的失败而回滚**（每项都是独立的一次写 + 它自己的安全副本）。
+   *
+   * 返回 `available:true` 时 `action` 区分 `restored`（真写了盘）与 `noop`（目标内容已经是这一版，
+   * 没写盘 → 也就没有安全副本）。失败是 `available:false` + 原因码，不是异常。
+   */
+  async restoreObject(path: string, hash: string): Promise<SyncV2Result<SyncV2RestoreResult>> {
+    return syncV2Answer<SyncV2RestoreResult>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.restore, { path, hash }, this.t, SYNC_OPTS),
+      this.t,
+    );
   }
 
   /**

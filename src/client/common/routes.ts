@@ -185,6 +185,7 @@ export const SYNC_V2_API = {
    * 没有这份清单就没人知道能恢复什么。只读；失败回 `available:false` + 机器码，绝不回空数组。
    */
   snapshotObjects: `${API_BASE}/sync/v2/snapshot-objects`,
+  restore: `${API_BASE}/sync/v2/restore`,
 } as const;
 
 /** 配置市场路由族（内置单市场：浏览 / 下载；无 add/remove）。 */
