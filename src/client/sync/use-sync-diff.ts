@@ -13,9 +13,10 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SyncApi, SyncStatusResponse } from './sync-api.ts'
+import { unlandedReasonText } from './sync-view.ts'
 import type { SyncChannel } from './sync-view.ts'
-import { syncHeadline, syncOverviewOf } from '../../ui/sync-overview.ts'
-import type { SyncHeadline, SyncOverview, SyncOverviewInput } from '../../ui/sync-overview.ts'
+import { syncHeadline, syncOverviewOf, syncPageAlerts } from '../../ui/sync-overview.ts'
+import type { SyncHeadline, SyncOverview, SyncOverviewInput, SyncPageAlert } from '../../ui/sync-overview.ts'
 
 export interface SyncDiffSummary {
   /** 差异请求的四段结论（原样交给纯模型，本层不做任何判定）。 */
@@ -82,6 +83,8 @@ export function useSyncDiff(api: SyncApi, enabled: boolean): SyncDiffSummary {
 export interface SyncPageTopState {
   readonly overview: SyncOverview
   readonly headline: SyncHeadline
+  /** 页面级提示条（SY-08）：待裁决冲突 + 上次失败，0–2 条。 */
+  readonly alerts: readonly SyncPageAlert[]
   /** 某通道卡上的待推数；只有当前通道有 diff 事实（别的通道拿 `undefined`，不是 0）。 */
   readonly pendingOf: (channel: SyncChannel) => number | undefined
   /** 概览刷新：重取一次差异。 */
@@ -118,5 +121,17 @@ export function useSyncPageTopState(
   })
   const pendingOf = (target: SyncChannel): number | undefined =>
     target === channel && overview.kind === 'ready' ? overview.pending : undefined
-  return { overview, headline, pendingOf, reload: diff.reload, refreshing: overview.kind === 'loading' }
+  /**
+   * 两条页面级提示（SY-08）：
+   *  - 冲突 = `status.pendingMerge`（持久状态，不是某一轮的结论）；
+   *  - 失败 = 当前通道自动同步的 `lastRunMessage`（`unlandedReasonText` 已过 redact，
+   *    且只在 failed/partial 时给值 —— 与通道卡里那一行**同一份事实**，不另取）。
+   */
+  const alerts = syncPageAlerts({
+    pendingMerge: statusInfo?.pendingMerge === undefined
+      ? null
+      : { sections: statusInfo.pendingMerge.sections.length, since: statusInfo.pendingMerge.since },
+    lastFailure: unlandedReasonText(statusInfo, channel),
+  })
+  return { overview, headline, alerts, pendingOf, reload: diff.reload, refreshing: overview.kind === 'loading' }
 }

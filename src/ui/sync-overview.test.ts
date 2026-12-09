@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { syncHeadline, syncOverviewOf } from './sync-overview.ts'
+import { syncHeadline, syncOverviewOf, syncPageAlerts } from './sync-overview.ts'
 import type { SyncOverview } from './sync-overview.ts'
 import type { SyncV2DiffClass, SyncV2DiffView } from './sync-v2/read-models.ts'
 import { available, unavailable } from './sync-v2/availability.ts'
@@ -93,4 +93,35 @@ test('O-08 首屏（idle / loading）出 loading，不留一句「已是最新�
   const overview: SyncOverview = syncOverviewOf({ stage: 'idle' }, true)
   assert.equal(overview.kind, 'loading')
   assert.equal(syncHeadline({ busy: false, overview }).kind, 'idle')
+})
+
+/* ------------------------------------------------------------ 提示条（SY-08） */
+
+test('A-01 没有冲突也没有失败 → 一条都不出', () => {
+  assert.deepEqual(syncPageAlerts({ pendingMerge: null, lastFailure: null }), [])
+})
+
+test('A-02 待裁决分区 > 0 → 出一条 conflict，带分区数与起始时刻', () => {
+  const alerts = syncPageAlerts({ pendingMerge: { sections: 3, since: '2026-12-09T00:00:00Z' }, lastFailure: null })
+  assert.deepEqual(alerts, [{ kind: 'conflict', n: 3, since: '2026-12-09T00:00:00Z' }])
+})
+
+test('A-03 分区数为 0 不出冲突条（0 = 没事，不是「0 项待处理」）', () => {
+  assert.deepEqual(syncPageAlerts({ pendingMerge: { sections: 0, since: '2026-12-09T00:00:00Z' }, lastFailure: null }), [])
+  // 反向自检：>= 0 的写法会给 0 也画一条
+  assert.notEqual(syncPageAlerts({ pendingMerge: { sections: 1, since: 'x' }, lastFailure: null }).length, 0)
+})
+
+test('A-04 失败原因为空串不出失败条（没有原因的「失败」只会让人去猜）', () => {
+  assert.deepEqual(syncPageAlerts({ pendingMerge: null, lastFailure: '   ' }), [])
+  const withReason = syncPageAlerts({ pendingMerge: null, lastFailure: 'remote rejected (403)' })
+  assert.deepEqual(withReason, [{ kind: 'failure', reason: 'remote rejected (403)' }])
+})
+
+test('A-05 两条同时存在时冲突在前（先给能处理的，再给发生了什么）', () => {
+  const alerts = syncPageAlerts({
+    pendingMerge: { sections: 2, since: '2026-12-09T00:00:00Z' },
+    lastFailure: 'timeout',
+  })
+  assert.deepEqual(alerts.map((alert) => alert.kind), ['conflict', 'failure'])
 })

@@ -88,8 +88,7 @@ export function syncOverviewOf(input: SyncOverviewInput, enabled: boolean): Sync
   }
 }
 
-/** 页头副标题的状态（五支，优先级见 `syncHeadline`）。 */
-export type SyncHeadline =
+/** 页头副标题的状态（五支，优先级见 `syncHeadline`）。 */export type SyncHeadline =
   | { readonly kind: 'busy' }
   | { readonly kind: 'failed' }
   | { readonly kind: 'pending'; readonly n: number }
@@ -136,4 +135,44 @@ export function syncHeadline(input: SyncHeadlineInput): SyncHeadline {
   const at = input.lastSyncAt
   if (at !== undefined && at !== '') return { kind: 'lastSync', at }
   return { kind: 'idle' }
+}
+
+/* ------------------------------------------------------------ 页面级提示条 */
+
+/**
+ * 一条页面级提示（SY-08）。
+ *
+ * 只有两类：**等人裁决的冲突**与**上次失败**。前者是「同步没坏，但需要你选」，
+ * 后者是「这一轮没成」。两者可以同时存在，顺序固定为冲突在前（先给"可以处理"的，
+ * 再给"发生了什么"的）。
+ */
+export type SyncPageAlert =
+  | { readonly kind: 'conflict'; readonly n: number; readonly since: string }
+  | { readonly kind: 'failure'; readonly reason: string }
+
+/** 提示条的输入（两个都是 `status` 上的只读事实，不是估算）。 */
+export interface SyncPageAlertInput {
+  /** `status.pendingMerge`；`sections` 是分区数（≤ 分区总数，不可能为负）。 */
+  readonly pendingMerge: { readonly sections: number; readonly since: string } | null
+  /** 上次失败原因（已过 `redact`）；`null` = 没有失败，或失败但没有可读原因。 */
+  readonly lastFailure: string | null
+}
+
+/**
+ * 输入 → 要渲染的提示条（0–2 条）。
+ *
+ * 三条判据：
+ *  - `sections <= 0` 不出冲突条：0 个分区待裁决是「没事」，不是「0 项待处理」；
+ *  - 原因为 `null` 或空串不出失败条：一条没有原因的「同步失败」只会让人去猜；
+ *  - `sections` 取整（宿主偶有把数组长度写成浮点的情况）：只影响展示，不改事实。
+ */
+export function syncPageAlerts(input: SyncPageAlertInput): SyncPageAlert[] {
+  const alerts: SyncPageAlert[] = []
+  const pending = input.pendingMerge
+  if (pending !== null && pending.sections > 0) {
+    alerts.push({ kind: 'conflict', n: Math.floor(pending.sections), since: pending.since })
+  }
+  const reason = input.lastFailure
+  if (reason !== null && reason.trim() !== '') alerts.push({ kind: 'failure', reason })
+  return alerts
 }

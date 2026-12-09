@@ -19,7 +19,7 @@ import { StatTile, StatTiles } from '../common/controls/index.ts'
 import { RefreshIcon } from '../common/Icon.tsx'
 import { redact } from '../../security/redaction.ts'
 import { formatSyncStatusTimestamp } from '../../ui/sync-settings-view.ts'
-import type { SyncHeadline, SyncOverview, SyncOverviewTileId } from '../../ui/sync-overview.ts'
+import type { SyncHeadline, SyncOverview, SyncOverviewTileId, SyncPageAlert } from '../../ui/sync-overview.ts'
 import { unavailableReasonKey } from './v2/v2-labels.ts'
 import type { SyncKey } from './sync-locales.ts'
 import css from '../config-manager.module.css'
@@ -58,6 +58,10 @@ export interface SyncPageTopProps {
   headline: SyncHeadline
   /** 概览带（`syncOverviewOf` 的结论） */
   overview: SyncOverview
+  /** 页面级提示条（SY-08）：待裁决冲突 + 上次失败，0–2 条，顺序由模型定 */
+  alerts: readonly SyncPageAlert[]
+  /** 冲突条的「去处理」：壳层 = 打开合并裁决视图 */
+  onResolveConflict: () => void
   /** 页头刷新：状态 + 概览一起重取 */
   onRefresh: () => void
   /** 刷新在飞（图标按钮的 `disabled` 与 `aria-busy`） */
@@ -75,6 +79,8 @@ export function SyncPageTop({
   t,
   headline,
   overview,
+  alerts,
+  onResolveConflict,
   onRefresh,
   refreshing,
   onOpenDiff,
@@ -101,6 +107,20 @@ export function SyncPageTop({
           </button>
         )}
       />
+      {/* 页面级提示条（SY-08）：两条都常驻到事实变化，不走 toast ——
+          失败与待裁决都不是「一闪而过」的事，用户可能几分钟后才回来看这一页。 */}
+      {alerts.map((alert) => alert.kind === 'conflict' ? (
+        <Banner key="conflict" kind="warn">
+          <span>{t('autosync.pendingMerge', { n: String(alert.n), time: formatSyncStatusTimestamp(alert.since) })}</span>
+          <Button size="sm" onClick={onResolveConflict}>{t('syncflow.alertResolve')}</Button>
+        </Banner>
+      ) : (
+        // 失败条只说两句：这一轮没成 + 原因原文（已过 redact）。
+        // 「没有文件被改动」这类边界声明**没有**数据源（宿主不回传「改了没改」），所以不写。
+        <Banner key="failure" kind="error">
+          {t('syncflow.syncFailed') + t('common.labelSeparator') + alert.reason}
+        </Banner>
+      ))}
       <Toolbar>
         <Button variant="ghost" disabled={!configured} onClick={onOpenDiff}>
           {t('syncflow.previewDiff')}

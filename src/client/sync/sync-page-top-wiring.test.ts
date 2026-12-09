@@ -122,7 +122,9 @@ test('P-08 通道卡低频动作走 ⋯ 命令菜单，并排按钮行已删', (
     assert.ok(CARD_CODE.includes(id), '缺菜单项：' + id)
   }
   // 断开是 danger，不进折叠、不躲二级页
-  assert.match(CARD_CODE, /id: MENU_CLEAR, label: t\('channel\.clear'\), danger: true/)
+  assert.match(CARD_CODE, /\{ id: MENU_CLEAR, label: t\('channel\.clear'\), danger: true \}/)
+  // 分隔线是数据不是伪元素（MoreMenu 2026-12-09 支持 kind: 'separator'）
+  assert.match(CARD_CODE, /\{ kind: 'separator' \}/, '断开分组前必须有一条分隔线')
   // 反向自检
   assert.match('<div className={css.actionRowTop}>', /css\.actionRowTop/)
 })
@@ -132,4 +134,52 @@ test('P-09 卡片上的「N 个待推」只在有数且大于 0 时出徽章', (
   assert.match(CARD_CODE, /t\('syncflow\.pendingCount', \{ n: String\(pendingCount\) \}\)/)
   // 反向自检：把 > 0 去掉就会给 0 也画一枚「0 个待推」
   assert.doesNotMatch(CARD_CODE, /pendingCount !== undefined && pendingCount >= 0/)
+})
+
+/* ------------------------------------------------- SY-08 页面级提示条（2026-12-09） */
+
+const PROGRESS = read('v2/SyncV2TaskProgress.tsx')
+const PROGRESS_CODE = stripComments(PROGRESS)
+const V2_SECTION = read('v2/SyncV2Section.tsx')
+const V2_SECTION_CODE = stripComments(V2_SECTION)
+const READ_MODELS = readFileSync(join(DIR, '../../ui/sync-v2/read-models.ts'), 'utf8')
+
+test('P-10 页头渲染两条提示条，冲突条带去处理动作', () => {
+  assert.match(PAGE_TOP_CODE, /\{alerts\.map\(/)
+  assert.match(PAGE_TOP_CODE, /alert\.kind === 'conflict'/)
+  assert.match(PAGE_TOP_CODE, /t\('syncflow\.alertResolve'\)/, '冲突条必须有「去处理」')
+  assert.match(PAGE_TOP_CODE, /t\('syncflow\.syncFailed'\)/, '失败条必须说明这是上次失败')
+  assert.match(PAGE_TOP_CODE, /alert\.reason/, '失败条必须给原因原文')
+  // 复用的两个既有键（不许另造两句同义文案）
+  assert.match(PAGE_TOP_CODE, /t\('autosync\.pendingMerge'/)
+  // 壳层把两份事实传进来
+  assert.match(PANEL_CODE, /alerts=\{pageTop\.alerts\}/)
+  assert.match(PANEL_CODE, /onResolveConflict=\{/)
+  // 反向自检：提示条不许退化成 toast（一次性反馈会让人几分钟后什么都看不到）
+  assert.doesNotMatch(PAGE_TOP_CODE, /toast\./)
+})
+
+test('P-11 执行日志的展开态在装配层，视图只读 props', () => {
+  assert.match(V2_SECTION_CODE, /const \[logOpenIds, setLogOpenIds\] = useState/)
+  assert.match(V2_SECTION_CODE, /logOpen=\{isLogOpen\}/)
+  assert.match(V2_SECTION_CODE, /onToggleLog=\{toggleLog\}/)
+  // 视图侧：不许自持状态（view-01 已管，这里钉日志这一块没破例）
+  assert.doesNotMatch(PROGRESS_CODE, /\buseState\b/)
+  assert.match(PROGRESS_CODE, /logOpen\?: \(taskId: string\) => boolean/)
+})
+
+test('P-12 日志行渲染前过 redact，且用现成的等宽块类', () => {
+  assert.match(PROGRESS_CODE, /redact\(line\)/, '命令行里的远端地址与用户名必须脱敏')
+  assert.match(PROGRESS_CODE, /className=\{css\.conflictPreviewText\}/, '等宽块复用现成类，不新增 CSS')
+  // 没有日志就没有折叠头
+  assert.match(PROGRESS_CODE, /log !== null && onToggleLog !== undefined/)
+  // 反向自检
+  assert.match('const x = redact(line)', /redact\(line\)/)
+})
+
+test('P-13 任务行投影带 log（契约字段不再丢在投影层）', () => {
+  assert.match(READ_MODELS, /log: readonly string\[\]/, 'SyncV2TaskRow 必须投影 log')
+  assert.match(READ_MODELS, /log: task\.log \?\? \[\]/)
+  // 反向自检：去掉 ?? [] 会让「没日志」变成 undefined，折叠判据当场失效
+  assert.doesNotMatch(READ_MODELS, /log: task\.log,/)
 })

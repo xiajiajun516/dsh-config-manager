@@ -129,23 +129,29 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
   /**
    * `⋯` 菜单项（Mockup `sync-channel-menu.html` 的五条 + 产品独有的「裁决冲突」）。
    *
+   * 用 `push` 而不是一次数组字面量，为的是**两条分隔线不会同时只剩一条**：
+   * 「重试未落地的 N 个」是条件项，它不在时那块分隔线也不该在。
+   * 分隔线是数据（`kind: 'separator'`，`MoreMenu` 2026-12-09 已支持），不是 CSS 伪元素 ——
+   * 伪元素会给**每个** danger 项都带线，而线只在分组前出现一次。
+   *
    * - 「重试未落地的 N 个」只在真有待落地分区时出现：给一条恒在的菜单项会让用户点一次
    *   才发现「没什么可重试的」；
    * - 「裁决冲突」只在 `pendingMerge` 有值（`showMergeAction`）时出现，同一条纪律；
    * - 断开恒在且是 danger —— 危险动作不进折叠、不躲在二级页（`AGENTS.md` §8.11）。
    */
-  const menuItems: MoreMenuItem[] = [
-    { id: MENU_CONFIG, label: t('channel.open') },
-    ...(onOpenSettings === undefined ? [] : [{ id: MENU_SETTINGS, label: t('mode.settingsOpen') }]),
-    ...(onOpenAutosync === undefined ? [] : [{ id: MENU_AUTOSYNC, label: t('channel.openAutosync') }]),
-    ...(autosyncView.showMergeAction && onRunSync !== undefined
-      ? [{ id: MENU_MERGE, label: t('channel.resolveConflict') }]
-      : []),
-    ...(unlanded?.show === true && unlandedSections.length > 0 && onRetryUnlanded !== undefined
-      ? [{ id: MENU_RETRY, label: t('channel.retryUnlanded', { n: String(unlandedSections.length) }) }]
-      : []),
-    { id: MENU_CLEAR, label: t('channel.clear'), danger: true },
-  ]
+  const menuItems: MoreMenuItem[] = [{ id: MENU_CONFIG, label: t('channel.open') }]
+  if (onOpenSettings !== undefined) menuItems.push({ id: MENU_SETTINGS, label: t('mode.settingsOpen') })
+  if (onOpenAutosync !== undefined) menuItems.push({ id: MENU_AUTOSYNC, label: t('channel.openAutosync') })
+  if (autosyncView.showMergeAction && onRunSync !== undefined) {
+    menuItems.push({ id: MENU_MERGE, label: t('channel.resolveConflict') })
+  }
+  if (unlanded?.show === true && unlandedSections.length > 0 && onRetryUnlanded !== undefined) {
+    menuItems.push(
+      { kind: 'separator' },
+      { id: MENU_RETRY, label: t('channel.retryUnlanded', { n: String(unlandedSections.length) }) },
+    )
+  }
+  menuItems.push({ kind: 'separator' }, { id: MENU_CLEAR, label: t('channel.clear'), danger: true })
 
   /** 菜单命令分发：每支都只是把回调转一次，本卡不发请求、不改状态。 */
   const onMenuSelect = (id: string): void => {

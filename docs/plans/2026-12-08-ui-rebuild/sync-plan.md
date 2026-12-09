@@ -602,3 +602,133 @@ Reason：Mockup 菜单里它是常驻项；自动同步是设置，不该只在�
 | M5 | `SyncPageTop` 里塞一个 `useState` | `P-01` |
 | M6 | `pendingCount > 0` 改成 `>= 0` | `P-09` |
 | M7 | 命令菜单换回并排按钮（恢复 `css.actionRowTop`） | `P-08` |
+
+---
+
+## 13. Phase B 第 4 片：SY-13 任务队列 `log` 态 + SY-08 提示条（2026-12-09）
+
+> `module.css` 零改动。`src/sync/**`（禁区）一行未碰。
+> `SyncPanel.tsx` 1588 行（上限 1590）。
+
+### 13.1 派活单第 3 条：**不需要新增端点**（实测）
+
+队长批了「新增 `GET /sync/v2/tasks`」，并给了三条硬条件。实测**该端点早已存在**：
+
+| 项 | 实测 |
+| --- | --- |
+| 路由 | `src/routes/sync-v2.ts:422`，`methods: ['GET','POST']`，同一 path 按 `req.method` 分发 |
+| 只读有界 | GET 走 `runDataPlane({ timeoutMs: DATA_READ_TIMEOUT_MS })`（`:439-446`），不 spawn 外部进程 |
+| 过滤 | `?id=` 单条 / `?state=`（`isSyncTaskState` 校验，非法即 `rejectInvalid`） |
+| 客户端 | `SyncApi.getSyncV2Tasks()`（`sync-api.ts`）早已在用（`SyncV2Section.tsx`） |
+
+所以**没有新增端点，也就没有新增端点的合规义务**。三条硬条件对应到既有端点的现状：
+
+| 条件 | 现状 | 处置 |
+| --- | --- | --- |
+| 只读 + 有界 | **已满足**（见上表） | — |
+| 进契约文档 | **缺**：`docs/contracts/sync-channel-v1.md` 对 `/sync/v2/*` 0 命中 | 整族 9 条端点一起补，属独立一轮（见 13.6） |
+| conformance 用例 | **缺**：`tests/conformance/` 里是 plugin-data / paths，无 sync v2 | 同上 |
+
+**为什么不在本轮补**：契约与 conformance 要覆盖的是**九条** v2 端点（tasks / dashboard / diff / devices / restore / conflict / undo / run / snapshot-objects），
+只给 tasks 一条写契约会让文档给出「其余八条不存在」的错觉。UI 轮里塞半份契约比没有更糟。
+
+### 13.2 改了什么
+
+| 文件 | 内容 |
+| --- | --- |
+| `src/ui/sync-v2/task-log.ts`（新） | 日志视图：复用 `ui/import-log.ts` 的**同一套解析器**（契约原文「直接吃」），只补「计数 + 是否值得展开」 |
+| `src/ui/sync-v2/task-log.test.ts`（新） | 6 条（`T-01`–`T-06`） |
+| `src/ui/sync-v2/read-models.ts` | `SyncV2TaskRow.log` 字段 + 投影（`task.log ?? []`） |
+| `src/ui/sync-v2/progress-view.ts` | `SyncV2TaskProgressRow.log` 透传 |
+| `src/client/sync/v2/SyncV2TaskProgress.tsx` | 每行加日志折叠头（行数 + 三类计数 + chevron）与展开块 |
+| `src/client/sync/v2/SyncV2Section.tsx` | 持 `logOpenIds` + `isLogOpen` / `toggleLog`（**展开态在装配层**，`view-01`） |
+| `src/ui/sync-overview.ts` | `syncPageAlerts`（两条页面级提示的判定） |
+| `src/client/sync/SyncPageTop.tsx` | 渲染冲突条（带去处理）+ 失败条 |
+| `src/client/sync/use-sync-diff.ts` | `alerts` 进 `SyncPageTopState`（数据来自 `pendingMerge` 与 `unlandedReasonText`） |
+| `src/client/sync/SyncPanel.tsx` | 传 `alerts` + `onResolveConflict`（+2 行） |
+| `src/client/sync/sync-locales.ts` | 5 个新键 × zh/en |
+| `src/client/sync/sync-page-top-wiring.test.ts` | +4 条（`P-10`–`P-13`） |
+| `src/ui/sync-overview.test.ts` | +5 条（`A-01`–`A-05`） |
+| `src/ui/sync-v2/progress-view.test.ts` | 夹具补 `log: []`（类型新增字段） |
+
+### 13.3 日志块的五条口径
+
+1. **没有日志就没有控件**（`taskLogView` 返回 `null`）。空数组 = 引擎这轮没写，不是「0 行」。
+2. **`⚠` 并入失败位**：分开列会让表头出现「⚠ 2 · ✗ 0」，而用户要判的是「有没有要处理的」。
+3. **不截断**：上限由契约（≤100 行）保证，模型自己不砍 —— 砍了就变成「界面替你决定看多少」。
+4. **渲染前逐行 `redact()`**：日志里的命令行可能内嵌远端地址与用户名（契约明写「渲染前仍要过 `redact()`」）。
+5. **等宽块复用 `css.conflictPreviewText`**：`pre-wrap` + `max-height: 120px` + `overflow: auto`，正是「长列表限高内滚」的既有形态，零新 CSS。
+
+统计串是 `✓ 6 · – 1 · ✗ 0`（字形来自 `importLogLevelIcon`，与导入页同一套，便于对照原始日志）。
+
+### 13.4 两条提示条的口径
+
+| 条 | 数据源 | 判据 | 动作 |
+| --- | --- | --- | --- |
+| 冲突 | `status.pendingMerge`（持久状态） | `sections > 0` | 「去处理」→ `runSyncSmart`（打开逐项裁决） |
+| 失败 | 当前通道 `autosync.lastRunMessage`（经 `unlandedReasonText`，已 redact） | 原因非空 | 无（见 13.5） |
+
+两者**都常驻**到事实变化，不走 toast：失败与待裁决都不是「一闪而过」的事。
+
+**没写「没有文件被改动」**（Mockup 有这一句）：宿主不回传「这一轮改了没改」，
+写上去就是一句没人能证明的话。
+
+### 13.5 这一片仍没解决的
+
+1. **失败条的「看详情」跳转** —— 未做。`scrollIntoView` 会连带滚动所有可滚动祖先
+   （`MoreMenu.tsx` 头注释的既有教训），给它加一条会重演「整页跳走」。
+   要做需先给 `SyncLogList` 一个受控滚动入口（自己的 `scrollTop`），属另一个改动。
+2. **日志块的限高**是 120px（复用现成类）。Mockup 的日志区更高；要调得给一个
+   「日志块」专用类：**样式需求单**见 13.7。
+3. **真实点击链路未验** —— 本机无插件渲染路径。`view-01`–`view-07` + `P-10`–`P-13` +
+   `T-01`–`T-06` 都是源码级与纯模型断言，`logOpen` 的真实交互没有截图或实测。
+
+### 13.6 建议单开一轮（v2 端点契约族）
+
+九条 `/sync/v2/*` 端点的**契约节 + conformance 用例**一起补：
+`docs/contracts/sync-channel-v1.md` 加 §v2，`tests/conformance/` 加一例「形状不符必须红」
+（`projectTaskRow` / `projectDashboard` / `projectDiff` 的 `assertCount` 已是现成判据）。
+一轮做完九条，比逐条零散补可解释。
+
+### 13.7 样式需求单（给设计系统官）
+
+| 屏 | 选择器 | 效果 | 为什么 token 不够 |
+| --- | --- | --- | --- |
+| SY-13 任务行 | 新类（暂名 `.v2LogBlock`） | 执行日志块要 240px 高（现复用 `conflictPreviewText` 的 120px） | 120px 是冲突预览的定值；日志行数更多，与冲突块共用一个高度会让两者互相牵制。需要一个「日志块」定值类 |
+
+**已落地并已接**：`MoreMenu` 的 `kind: 'separator'`（W109，DS 官 2026-12-09）。
+通道卡 `⋯` 菜单因此在「重试未落地的 N 个」前与「断开」前各有一条分隔线；
+条件项缺席时两块分隔线也不出现（`push` 构造，不是数组字面量硬塞）。
+
+### 13.8 一条**不是本轮的**红灯（附判据）
+
+`src/client/environment/profile-row-menu.test.ts` 的 `M-6` 在全量下红：
+
+```text
+AssertionError: 命令项不得带 aria-checked
+expected: /aria-checked=\{command \? undefined : option\.value === activeId\}/
+actual:   aria-checked={command ? undefined : item.id === activeId}
+```
+
+- `git status --porcelain src/client/common/MoreMenu.tsx` → **无输出**（与 HEAD 一致，改动已提交）
+- `(Get-Item src/client/common/MoreMenu.tsx).LastWriteTime` → **2026-12-09 01:44:24**
+
+原因：DS 官为支持 `separator` 把 `aria-checked` 的比较基准从 `option.value` 改成 `item.id`
+（分隔线不进 `options`，索引要基于 `selectable`）。**语义没变**（命令模式仍不带 `aria-checked`），
+变的是字面量。
+
+修法（一行，属环境页那份测试）：把 `profile-row-menu.test.ts:93` 的期望正则改成
+`/aria-checked=\{command \? undefined : item\.id === activeId\}/`。
+
+### 13.9 变异测试 8/8 变红（`.tmp/sync-s01/mutate2.mjs`，还原后全绿）
+
+| # | 拆掉什么 | 应红的断言 |
+| --- | --- | --- |
+| M1 | 冲突条判据 `> 0` → `>= 0` | `A-03` |
+| M2 | 空原因也出失败条 | `A-04` |
+| M3 | 失败条排到冲突前面 | `A-05` |
+| M4 | 日志展开态从装配层挪走 | `P-11` |
+| M5 | 日志行不脱敏 | `P-12` |
+| M6 | 投影丢掉 `?? []` | `P-13` |
+| M7 | `⚠` 不并入失败位 | `T-03` |
+| M8 | 空日志也出折叠头 | `T-01` |

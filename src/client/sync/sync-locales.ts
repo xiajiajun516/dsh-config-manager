@@ -151,6 +151,8 @@ export const zh = {
   // 冲突与「无法判定」都不并进来（并进来就会让用户按一次必然报错的推送）
   'syncflow.pendingCount': '{n} 个待推',
   'syncflow.overviewUnreadable': '差异读不出',
+  // 页面级冲突条的动作（SY-08）：进入逐项裁决
+  'syncflow.alertResolve': '去处理',
   'syncflow.syncing': '正在同步…',
   // 阶段文案：一键同步先拉远端快照做只读合并预览（最慢的一步），必须有可见反馈
   'syncflow.checkingRemote': '正在检查远端变更…',
@@ -700,6 +702,12 @@ export const zh = {
   'v2.progress.doneTotal': '{done} / {total} 项',
   'v2.progress.outOfRange': '引擎给的进度比例超出 0–1 范围，进度条按边界显示',
   'v2.progress.failedCount': '{n} 项失败',
+  // SY-13 `log` 态（2026-12-09）：任务行下的执行日志折叠头。没有日志就不出这一块，
+  // 所以这四条只在真有日志时被取用；`{n}` 是行数，不是进度。
+  'v2.progress.logTitle': '执行日志',
+  'v2.progress.logLines': '{n} 行',
+  'v2.progress.logExpand': '展开执行日志',
+  'v2.progress.logCollapse': '收起执行日志',
   'v2.task.cancel': '取消',
   'v2.task.pause': '暂停',
   'v2.task.resume': '继续',
@@ -893,6 +901,8 @@ export const en: Record<keyof typeof zh, string> = {
   // is only the `local-only` class; conflicts and "cannot determine" are never folded in.
   'syncflow.pendingCount': '{n} pending',
   'syncflow.overviewUnreadable': 'Changes unreadable',
+  // Action on the page-level conflict banner (SY-08)
+  'syncflow.alertResolve': 'Review',
   'syncflow.syncing': 'Syncing…',
   'syncflow.checkingRemote': 'Checking remote changes…',
   // Three-way labels for conflict items (restored 2026-12-05)
@@ -1415,6 +1425,11 @@ export const en: Record<keyof typeof zh, string> = {
   'v2.progress.doneTotal': '{done} / {total} items',
   'v2.progress.outOfRange': 'The engine reported a progress ratio outside 0-1; the bar is clamped to the boundary',
   'v2.progress.failedCount': '{n} failed',
+  // SY-13 `log` state (2026-12-09): the execution-log header on a task row.
+  'v2.progress.logTitle': 'Execution log',
+  'v2.progress.logLines': '{n} lines',
+  'v2.progress.logExpand': 'Expand execution log',
+  'v2.progress.logCollapse': 'Collapse execution log',
   'v2.task.cancel': 'Cancel',
   'v2.task.pause': 'Pause',
   'v2.task.resume': 'Resume',

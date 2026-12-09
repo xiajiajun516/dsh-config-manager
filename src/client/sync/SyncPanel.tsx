@@ -1384,7 +1384,8 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
     <div className={css.viewBody}>
       {/* SY-01 顶部：页头 + 两个入口 + 概览带（文案与四格口径全在 `ui/sync-overview.ts`）。 */}
       <SyncPageTop
-        t={t} headline={pageTop.headline} overview={pageTop.overview}
+        t={t} headline={pageTop.headline} overview={pageTop.overview} alerts={pageTop.alerts}
+        onResolveConflict={() => { void runSyncSmart(state.channel) }}
         onRefresh={() => { void loadStatus(); pageTop.reload() }}
         refreshing={state.loading || pageTop.refreshing}
         onOpenDiff={() => { setDiffOpen(true) }}
