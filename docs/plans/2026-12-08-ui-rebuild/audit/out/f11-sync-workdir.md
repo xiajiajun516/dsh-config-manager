@@ -5,7 +5,7 @@
 - 映射表：`style-map.json` 309 条组件 / 本屏参与 12 条
 - 稿声明状态：healed:已自动修复 / blocked:待处理 / commits:未推提交详情（本工具目前只比**默认状态**；其余状态要有夹具页才能比）
 
-**「改」52 行**（样式 52 / 尺寸 0），折叠成 **46 条待改声明** · 缺 0 · 多 4 · 文案 3 · ✓ 未列
+**「改」47 行**（样式 47 / 尺寸 0），折叠成 **41 条待改声明** · 缺 0 · 多 4 · 文案 3 · ✓ 未列
 
 按组件聚合（先改行数最多的，44 屏同时受益）：
 
@@ -16,7 +16,6 @@
 | 状态徽章 | 9 |
 | 页面栅格 | 5 |
 | 页头行 | 5 |
-| 卡标题 | 5 |
 | 页副标题 | 3 |
 
 ## 待改声明（折叠后）
@@ -51,11 +50,6 @@
 | 卡容器 | border-bottom-right-radius | 16px | 12px | 1 | `[data-slot="main"] .sy-card` |
 | 卡容器 | border-bottom-left-radius | 16px | 12px | 1 | `[data-slot="main"] .sy-card` |
 | 卡容器 | overflow | hidden | visible | 1 | `[data-slot="main"] .sy-card` |
-| 卡标题 | font-size | 15px | 11px | 1 | `[data-slot="main"] .sy-card-title` |
-| 卡标题 | font-weight | 600 | 700 | 1 | `[data-slot="main"] .sy-card-title` |
-| 卡标题 | line-height | 22.5px | 21px | 1 | `[data-slot="main"] .sy-card-title` |
-| 卡标题 | letter-spacing | normal | 0.22px | 1 | `[data-slot="main"] .sy-card-title` |
-| 卡标题 | color | rgb(15, 17, 21) | rgb(129, 133, 140) | 1 | `[data-slot="main"] .sy-card-title` |
 | 页头行 | row-gap | 12px | 8px | 1 | `[data-slot="main"] .sy-head` |
 | 页头行 | column-gap | 12px | 8px | 1 | `[data-slot="main"] .sy-head` |
 | 页头行 | align-items | flow-start | center | 1 | `[data-slot="main"] .sy-head` |

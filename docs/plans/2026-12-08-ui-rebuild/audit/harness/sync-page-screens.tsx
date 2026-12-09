@@ -21,6 +21,7 @@ import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { SyncPanel } from '../../../../../src/client/sync/views/SyncPanel.tsx'
 import { SyncMergeTask } from '../../../../../src/client/sync/views/SyncMergeTask.tsx'
+import { TaskShell } from '../../../../../src/client/task/TaskShell.tsx'
 import { zh as syncZh } from '../../../../../src/client/sync/i18n/sync-locales.ts'
 import { makeUiT } from '../../../../../src/ui/i18n/i18n.ts'
 import { runStore } from '../../../../../src/client/run-store.ts'
@@ -179,8 +180,25 @@ function MainBody() {
 let cmT: any = (k: string) => k
 
 /** U3：一键同步任务面板（稿 sync-confirm / sync-conflict 的宿主）。 */
+/**
+ * 任务面板 = `TaskShell` 外壳 + `SyncMergeTask`，**照 `ConfigManagerSection.tsx:622-638` 的真实装配抄**：
+ * 那边是 `activeTask.kind === 'sync-merge'` 时把 `SyncMergeTask` 塞进 `TaskShell`（标题 + ← 返回 + `.taskBody`）。
+ *
+ * 为什么必须带外壳：稿的 `sync-confirm` / `sync-conflict` 画的是**带页头的一整屏**（`.sy-head` /
+ * `.sy-title` / `.sy-meta`），对应物就是 `TaskShell` 的 `.taskHead` / `.taskTitle`。
+ * 早前只渲染 `SyncMergeTask` 本体 ⇒ 页头三件套恒为 0 命中，被记成「实现缺 3 个元素」，那是夹具少装配，不是实现差。
+ */
 function TaskBody() {
-  return <SyncMergeTask api={syncApi} t={syncT} cmT={cmT} onClose={() => {}} />
+  return (
+    <TaskShell
+      title={cmT('task.title.sync-merge')}
+      backLabel={cmT('task.back', { page: cmT('nav.sync') })}
+      onBack={() => {}}
+      resetKey="sync-merge"
+    >
+      <SyncMergeTask api={syncApi} t={syncT} cmT={cmT} onClose={() => {}} />
+    </TaskShell>
+  )
 }
 
 /**

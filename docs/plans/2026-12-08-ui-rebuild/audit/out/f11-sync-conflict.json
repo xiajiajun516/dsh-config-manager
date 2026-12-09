@@ -20,12 +20,12 @@
     "color": "rgb(15, 17, 21)"
   },
   "counts": {
-    "changed": 41,
-    "style": 41,
+    "changed": 56,
+    "style": 56,
     "geometry": 0,
-    "missing": 4,
+    "missing": 2,
     "extra": 1,
-    "folded": 16,
+    "folded": 31,
     "accepted": 0
   },
   "entries": [
@@ -40,14 +40,14 @@
       "id": "sync-head",
       "label": "页头行",
       "design": "[data-slot=\"main\"] .sy-head",
-      "impl": "[class*=\"headRow\"]",
+      "impl": "[class*=\"headRow\"], [class*=\"taskHead\"]",
       "layout": true
     },
     {
       "id": "sync-title",
       "label": "页标题",
       "design": "[data-slot=\"main\"] .sy-title",
-      "impl": "h3[class*=\"sectionTitle\"]"
+      "impl": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]"
     },
     {
       "id": "sync-meta",
@@ -313,6 +313,142 @@
       ]
     },
     {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "padding-right",
+      "design": "0px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-head"
+      ]
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "padding-left",
+      "design": "0px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-head"
+      ]
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "row-gap",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-head"
+      ]
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "column-gap",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-head"
+      ]
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "border-bottom-width",
+      "design": "0px",
+      "impl": "1px",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-head"
+      ]
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "border-bottom-color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-head"
+      ]
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "align-items",
+      "design": "flow-start",
+      "impl": "center",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-head"
+      ]
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "justify-content",
+      "design": "space-between",
+      "impl": "normal",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-head"
+      ]
+    },
+    {
       "id": "sync-page",
       "label": "页面栅格",
       "selector": "[data-slot=\"main\"] .sy",
@@ -395,6 +531,125 @@
       "count": 1,
       "samples": [
         "[data-slot=\"main\"] .sy"
+      ]
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "selector": "[data-slot=\"main\"] .sy-title",
+      "implSelector": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]",
+      "property": "font-size",
+      "design": "18px",
+      "impl": "13px",
+      "action": "改",
+      "designText": "冲突详情",
+      "implText": "从远端合并到本机",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-title"
+      ]
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "selector": "[data-slot=\"main\"] .sy-title",
+      "implSelector": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]",
+      "property": "font-weight",
+      "design": "600",
+      "impl": "700",
+      "action": "改",
+      "designText": "冲突详情",
+      "implText": "从远端合并到本机",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-title"
+      ]
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "selector": "[data-slot=\"main\"] .sy-title",
+      "implSelector": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]",
+      "property": "line-height",
+      "design": "27px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "冲突详情",
+      "implText": "从远端合并到本机",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-title"
+      ]
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "selector": "[data-slot=\"main\"] .sy-title",
+      "implSelector": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]",
+      "property": "letter-spacing",
+      "design": "-0.18px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "冲突详情",
+      "implText": "从远端合并到本机",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-title"
+      ]
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "selector": "[data-slot=\"main\"] .sy-title",
+      "implSelector": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]",
+      "property": "white-space",
+      "design": "normal",
+      "impl": "nowrap",
+      "action": "改",
+      "designText": "冲突详情",
+      "implText": "从远端合并到本机",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-title"
+      ]
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "selector": "[data-slot=\"main\"] .sy-title",
+      "implSelector": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]",
+      "property": "text-overflow",
+      "design": "clip",
+      "impl": "ellipsis",
+      "action": "改",
+      "designText": "冲突详情",
+      "implText": "从远端合并到本机",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-title"
+      ]
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "selector": "[data-slot=\"main\"] .sy-title",
+      "implSelector": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]",
+      "property": "overflow",
+      "design": "visible",
+      "impl": "hidden",
+      "action": "改",
+      "designText": "冲突详情",
+      "implText": "从远端合并到本机",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-title"
       ]
     }
   ],
@@ -469,25 +724,196 @@
       "id": "sync-head",
       "label": "页头行",
       "selector": "[data-slot=\"main\"] .sy-head",
-      "implSelector": "[class*=\"headRow\"]",
-      "property": "(元素)",
-      "design": "1 个",
-      "impl": "0 个",
-      "action": "缺",
-      "designText": "",
-      "implText": ""
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "padding-right",
+      "design": "0px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "padding-left",
+      "design": "0px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "row-gap",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "column-gap",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "border-bottom-width",
+      "design": "0px",
+      "impl": "1px",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "border-bottom-color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "align-items",
+      "design": "flow-start",
+      "impl": "center",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "selector": "[data-slot=\"main\"] .sy-head",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "property": "justify-content",
+      "design": "space-between",
+      "impl": "normal",
+      "action": "改",
+      "designText": "冲突详情 config/settings.json · 两边改了同一段 conf",
+      "implText": "← 返回同步从远端合并到本机",
+      "geometry": false
     },
     {
       "id": "sync-title",
       "label": "页标题",
       "selector": "[data-slot=\"main\"] .sy-title",
-      "implSelector": "h3[class*=\"sectionTitle\"]",
-      "property": "(元素)",
-      "design": "1 个",
-      "impl": "0 个",
-      "action": "缺",
-      "designText": "",
-      "implText": ""
+      "implSelector": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]",
+      "property": "font-size",
+      "design": "18px",
+      "impl": "13px",
+      "action": "改",
+      "designText": "冲突详情",
+      "implText": "从远端合并到本机",
+      "geometry": false
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "selector": "[data-slot=\"main\"] .sy-title",
+      "implSelector": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]",
+      "property": "font-weight",
+      "design": "600",
+      "impl": "700",
+      "action": "改",
+      "designText": "冲突详情",
+      "implText": "从远端合并到本机",
+      "geometry": false
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "selector": "[data-slot=\"main\"] .sy-title",
+      "implSelector": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]",
+      "property": "line-height",
+      "design": "27px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "冲突详情",
+      "implText": "从远端合并到本机",
+      "geometry": false
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "selector": "[data-slot=\"main\"] .sy-title",
+      "implSelector": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]",
+      "property": "letter-spacing",
+      "design": "-0.18px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "冲突详情",
+      "implText": "从远端合并到本机",
+      "geometry": false
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "selector": "[data-slot=\"main\"] .sy-title",
+      "implSelector": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]",
+      "property": "white-space",
+      "design": "normal",
+      "impl": "nowrap",
+      "action": "改",
+      "designText": "冲突详情",
+      "implText": "从远端合并到本机",
+      "geometry": false
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "selector": "[data-slot=\"main\"] .sy-title",
+      "implSelector": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]",
+      "property": "text-overflow",
+      "design": "clip",
+      "impl": "ellipsis",
+      "action": "改",
+      "designText": "冲突详情",
+      "implText": "从远端合并到本机",
+      "geometry": false
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "selector": "[data-slot=\"main\"] .sy-title",
+      "implSelector": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]",
+      "property": "overflow",
+      "design": "visible",
+      "impl": "hidden",
+      "action": "改",
+      "designText": "冲突详情",
+      "implText": "从远端合并到本机",
+      "geometry": false
     },
     {
       "id": "sync-meta",
@@ -995,8 +1421,6 @@
     }
   ],
   "notes": [
-    "sync-head: 实现侧 0 命中 [class*=\"headRow\"] —— 要么元素缺失，要么选择器要改",
-    "sync-title: 实现侧 0 命中 h3[class*=\"sectionTitle\"] —— 要么元素缺失，要么选择器要改",
     "sync-meta: 实现侧 0 命中 [class*=\"sectionSubtitle\"] —— 要么元素缺失，要么选择器要改",
     "映射表选择器在设计稿里 0 命中：sync-alert [data-slot=\"main\"] .sy-alert（映射表要改）",
     "sync-card: 实现侧 0 命中 [class*=\"card\"] —— 要么元素缺失，要么选择器要改",

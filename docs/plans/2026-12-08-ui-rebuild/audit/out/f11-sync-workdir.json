@@ -20,12 +20,12 @@
     "color": "rgb(15, 17, 21)"
   },
   "counts": {
-    "changed": 52,
-    "style": 52,
+    "changed": 47,
+    "style": 47,
     "geometry": 0,
     "missing": 0,
     "extra": 4,
-    "folded": 46,
+    "folded": 41,
     "accepted": 0
   },
   "entries": [
@@ -40,14 +40,14 @@
       "id": "sync-head",
       "label": "页头行",
       "design": "[data-slot=\"main\"] .sy-head",
-      "impl": "[class*=\"headRow\"]",
+      "impl": "[class*=\"headRow\"], [class*=\"taskHead\"]",
       "layout": true
     },
     {
       "id": "sync-title",
       "label": "页标题",
       "design": "[data-slot=\"main\"] .sy-title",
-      "impl": "h3[class*=\"sectionTitle\"]"
+      "impl": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]"
     },
     {
       "id": "sync-meta",
@@ -590,95 +590,10 @@
       ]
     },
     {
-      "id": "sync-card-title",
-      "label": "卡标题",
-      "selector": "[data-slot=\"main\"] .sy-card-title",
-      "implSelector": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]",
-      "property": "font-size",
-      "design": "15px",
-      "impl": "11px",
-      "action": "改",
-      "designText": "12 个文件等待推送",
-      "implText": "Git 私有仓库",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        "[data-slot=\"main\"] .sy-card-title"
-      ]
-    },
-    {
-      "id": "sync-card-title",
-      "label": "卡标题",
-      "selector": "[data-slot=\"main\"] .sy-card-title",
-      "implSelector": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]",
-      "property": "font-weight",
-      "design": "600",
-      "impl": "700",
-      "action": "改",
-      "designText": "12 个文件等待推送",
-      "implText": "Git 私有仓库",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        "[data-slot=\"main\"] .sy-card-title"
-      ]
-    },
-    {
-      "id": "sync-card-title",
-      "label": "卡标题",
-      "selector": "[data-slot=\"main\"] .sy-card-title",
-      "implSelector": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]",
-      "property": "line-height",
-      "design": "22.5px",
-      "impl": "21px",
-      "action": "改",
-      "designText": "12 个文件等待推送",
-      "implText": "Git 私有仓库",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        "[data-slot=\"main\"] .sy-card-title"
-      ]
-    },
-    {
-      "id": "sync-card-title",
-      "label": "卡标题",
-      "selector": "[data-slot=\"main\"] .sy-card-title",
-      "implSelector": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]",
-      "property": "letter-spacing",
-      "design": "normal",
-      "impl": "0.22px",
-      "action": "改",
-      "designText": "12 个文件等待推送",
-      "implText": "Git 私有仓库",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        "[data-slot=\"main\"] .sy-card-title"
-      ]
-    },
-    {
-      "id": "sync-card-title",
-      "label": "卡标题",
-      "selector": "[data-slot=\"main\"] .sy-card-title",
-      "implSelector": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]",
-      "property": "color",
-      "design": "rgb(15, 17, 21)",
-      "impl": "rgb(129, 133, 140)",
-      "action": "改",
-      "designText": "12 个文件等待推送",
-      "implText": "Git 私有仓库",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        "[data-slot=\"main\"] .sy-card-title"
-      ]
-    },
-    {
       "id": "sync-head",
       "label": "页头行",
       "selector": "[data-slot=\"main\"] .sy-head",
-      "implSelector": "[class*=\"headRow\"]",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
       "property": "row-gap",
       "design": "12px",
       "impl": "8px",
@@ -695,7 +610,7 @@
       "id": "sync-head",
       "label": "页头行",
       "selector": "[data-slot=\"main\"] .sy-head",
-      "implSelector": "[class*=\"headRow\"]",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
       "property": "column-gap",
       "design": "12px",
       "impl": "8px",
@@ -712,7 +627,7 @@
       "id": "sync-head",
       "label": "页头行",
       "selector": "[data-slot=\"main\"] .sy-head",
-      "implSelector": "[class*=\"headRow\"]",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
       "property": "align-items",
       "design": "flow-start",
       "impl": "center",
@@ -729,7 +644,7 @@
       "id": "sync-head",
       "label": "页头行",
       "selector": "[data-slot=\"main\"] .sy-head",
-      "implSelector": "[class*=\"headRow\"]",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
       "property": "justify-content",
       "design": "space-between",
       "impl": "normal",
@@ -746,7 +661,7 @@
       "id": "sync-head",
       "label": "页头行",
       "selector": "[data-slot=\"main\"] .sy-head",
-      "implSelector": "[class*=\"headRow\"]",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
       "property": "flex-wrap",
       "design": "nowrap",
       "impl": "wrap",
@@ -967,7 +882,7 @@
       "id": "sync-head",
       "label": "页头行",
       "selector": "[data-slot=\"main\"] .sy-head",
-      "implSelector": "[class*=\"headRow\"]",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
       "property": "row-gap",
       "design": "12px",
       "impl": "8px",
@@ -980,7 +895,7 @@
       "id": "sync-head",
       "label": "页头行",
       "selector": "[data-slot=\"main\"] .sy-head",
-      "implSelector": "[class*=\"headRow\"]",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
       "property": "column-gap",
       "design": "12px",
       "impl": "8px",
@@ -993,7 +908,7 @@
       "id": "sync-head",
       "label": "页头行",
       "selector": "[data-slot=\"main\"] .sy-head",
-      "implSelector": "[class*=\"headRow\"]",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
       "property": "align-items",
       "design": "flow-start",
       "impl": "center",
@@ -1006,7 +921,7 @@
       "id": "sync-head",
       "label": "页头行",
       "selector": "[data-slot=\"main\"] .sy-head",
-      "implSelector": "[class*=\"headRow\"]",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
       "property": "justify-content",
       "design": "space-between",
       "impl": "normal",
@@ -1019,7 +934,7 @@
       "id": "sync-head",
       "label": "页头行",
       "selector": "[data-slot=\"main\"] .sy-head",
-      "implSelector": "[class*=\"headRow\"]",
+      "implSelector": "[class*=\"headRow\"], [class*=\"taskHead\"]",
       "property": "flex-wrap",
       "design": "nowrap",
       "impl": "wrap",
@@ -1259,71 +1174,6 @@
       "action": "多",
       "designText": "",
       "implText": ""
-    },
-    {
-      "id": "sync-card-title",
-      "label": "卡标题",
-      "selector": "[data-slot=\"main\"] .sy-card-title",
-      "implSelector": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]",
-      "property": "font-size",
-      "design": "15px",
-      "impl": "11px",
-      "action": "改",
-      "designText": "12 个文件等待推送",
-      "implText": "Git 私有仓库",
-      "geometry": false
-    },
-    {
-      "id": "sync-card-title",
-      "label": "卡标题",
-      "selector": "[data-slot=\"main\"] .sy-card-title",
-      "implSelector": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]",
-      "property": "font-weight",
-      "design": "600",
-      "impl": "700",
-      "action": "改",
-      "designText": "12 个文件等待推送",
-      "implText": "Git 私有仓库",
-      "geometry": false
-    },
-    {
-      "id": "sync-card-title",
-      "label": "卡标题",
-      "selector": "[data-slot=\"main\"] .sy-card-title",
-      "implSelector": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]",
-      "property": "line-height",
-      "design": "22.5px",
-      "impl": "21px",
-      "action": "改",
-      "designText": "12 个文件等待推送",
-      "implText": "Git 私有仓库",
-      "geometry": false
-    },
-    {
-      "id": "sync-card-title",
-      "label": "卡标题",
-      "selector": "[data-slot=\"main\"] .sy-card-title",
-      "implSelector": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]",
-      "property": "letter-spacing",
-      "design": "normal",
-      "impl": "0.22px",
-      "action": "改",
-      "designText": "12 个文件等待推送",
-      "implText": "Git 私有仓库",
-      "geometry": false
-    },
-    {
-      "id": "sync-card-title",
-      "label": "卡标题",
-      "selector": "[data-slot=\"main\"] .sy-card-title",
-      "implSelector": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]",
-      "property": "color",
-      "design": "rgb(15, 17, 21)",
-      "impl": "rgb(129, 133, 140)",
-      "action": "改",
-      "designText": "12 个文件等待推送",
-      "implText": "Git 私有仓库",
-      "geometry": false
     },
     {
       "id": "sync-badge",

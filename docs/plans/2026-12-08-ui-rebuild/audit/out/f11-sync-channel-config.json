@@ -40,14 +40,14 @@
       "id": "sync-head",
       "label": "页头行",
       "design": "[data-slot=\"main\"] .sy-head",
-      "impl": "[class*=\"headRow\"]",
+      "impl": "[class*=\"headRow\"], [class*=\"taskHead\"]",
       "layout": true
     },
     {
       "id": "sync-title",
       "label": "页标题",
       "design": "[data-slot=\"main\"] .sy-title",
-      "impl": "h3[class*=\"sectionTitle\"]"
+      "impl": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]"
     },
     {
       "id": "sync-meta",
