@@ -2,8 +2,9 @@
 
 - 设计稿：`.tmp/design/market-chat/market-browse.html`（视口 1280x800，槽位 610x688，内容区 562×664）
 - 实现：`docs\plans\2026-12-08-ui-rebuild\audit\harness\market-browse.html`（视口 562×664）
-- 映射表：`style-map.json` 364 条组件 / 本屏参与 24 条
-- 稿声明状态：default:有数据 / filtered:分区筛选生效 / loading:读取中骨架 / empty:市场为空 / loadfail:目录读取失败（本工具目前只比**默认状态**；其余状态要有夹具页才能比）
+- 映射表：`style-map.json` 381 条组件 / 本屏参与 24 条
+- 稿声明状态：default:有数据 / filtered:分区筛选生效 / loading:读取中骨架 / empty:市场为空 / loadfail:目录读取失败
+- 稿的 data-state：`default`（门控块 5 个 / 可见 1 个；可用态：[default,empty,filtered,loadfail,loading]）
 
 **「改」379 行**（样式 370 / 尺寸 9），折叠成 **86 条待改声明** · 缺 0 · 多 1 · 文案 8 · ✓ 未列
 

@@ -261,6 +261,14 @@ function ReviewBody({ t }: { t: any }) {
       result={null}
       onResultChange={() => {}}
       onErrorChange={() => {}}
+      /* 以下三个是**必填** prop（`itemName: string` / `source` / `onBack`）：
+         少了 `itemName` 会让 `redact(undefined)` 在 `replaceSensitiveField` 里抛
+         `Cannot read properties of undefined (reading 'replace')`，整页白屏 —— 这曾被我误判成实现 bug。
+         真实调用点都传：`MarketPanel.tsx:591 itemName={state.detail.name}`、`:600 onBack={closeDownload}`；
+         `MyConfigsInstall.tsx` 同样传 `itemName={detail.name}` + `onBack`。 */
+      itemName="前端工程规范"
+      source={{ repoUrl: 'https://github.com/xiajiajun516/dsh-market', author: 'xiajiajun516', needsReview: true, warnings: [] }}
+      onBack={() => {}}
     />
   )
 }

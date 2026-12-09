@@ -2,8 +2,9 @@
 
 - 设计稿：`.tmp/design/market-chat/market-myconfigs.html`（视口 1280x800，槽位 610x688，内容区 562×664）
 - 实现：`docs\plans\2026-12-08-ui-rebuild\audit\harness\market-myconfigs.html`（视口 562×664）
-- 映射表：`style-map.json` 364 条组件 / 本屏参与 24 条
-- 稿声明状态：list:有数据 / menu:行内更多菜单 / loading:登录状态检查中 / logged-out:未登录 / device:等待设备授权 / empty:已登录但空 / listfail:列表拉取失败（本工具目前只比**默认状态**；其余状态要有夹具页才能比）
+- 映射表：`style-map.json` 381 条组件 / 本屏参与 24 条
+- 稿声明状态：list:有数据 / menu:行内更多菜单 / loading:登录状态检查中 / logged-out:未登录 / device:等待设备授权 / empty:已登录但空 / listfail:列表拉取失败
+- 稿的 data-state：`list`（门控块 7 个 / 可见 1 个；可用态：[device,empty,list,listfail,loading,logged-out,menu]）
 
 **「改」330 行**（样式 326 / 尺寸 4），折叠成 **78 条待改声明** · 缺 1 · 多 0 · 文案 22 · ✓ 未列
 

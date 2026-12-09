@@ -19,6 +19,36 @@
     "lineHeight": "21px",
     "color": "rgb(15, 17, 21)"
   },
+  "designState": null,
+  "stateMismatch": false,
+  "designStateInfo": {
+    "gated": 5,
+    "visible": 1,
+    "applied": "default"
+  },
+  "designStateTokens": {
+    "cssTokens": [
+      "default",
+      "empty",
+      "filtered",
+      "loadfail",
+      "loading"
+    ],
+    "forTokens": [
+      "default",
+      "empty",
+      "filtered",
+      "loadfail",
+      "loading"
+    ],
+    "usable": [
+      "default",
+      "empty",
+      "filtered",
+      "loadfail",
+      "loading"
+    ]
+  },
   "counts": {
     "changed": 379,
     "style": 370,

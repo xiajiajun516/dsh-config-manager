@@ -163,7 +163,7 @@
         },
         "market-detail": {
           "design": "market-detail.html",
-          "impl": null
+          "impl": "market-detail.html"
         },
         "chat-entry": {
           "design": "chat-entry.html",
@@ -3953,6 +3953,170 @@
       "layout": true,
       "only": [
         "market-myconfigs"
+      ]
+    },
+    {
+      "id": "md.reviewPage",
+      "label": "复核·整页滚动区",
+      "design": "[data-slot=\"main\"] .mc-b",
+      "impl": "[class*=\"marketReviewPage\"]",
+      "layout": true,
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.stepper",
+      "label": "复核·步骤条",
+      "design": "[data-slot=\"main\"] .hm-wire-steps",
+      "impl": "[class*=\"stepper\"]:not([class*=\"stepperStep\"]):not([class*=\"stepperDot\"]):not([class*=\"stepperLabel\"]):not([class*=\"stepperConnector\"])",
+      "layout": true,
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.step",
+      "label": "复核·步骤",
+      "design": "[data-slot=\"main\"] .hm-wire-step",
+      "impl": "[class*=\"stepperStep\"]",
+      "layout": true,
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.stepN",
+      "label": "复核·步骤序号",
+      "design": "[data-slot=\"main\"] .hm-wire-n",
+      "impl": "[class*=\"stepperDot\"]",
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.stepT",
+      "label": "复核·步骤名",
+      "design": "[data-slot=\"main\"] .hm-wire-t",
+      "impl": "[class*=\"stepperLabel\"]",
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.head",
+      "label": "复核·页头块",
+      "design": "[data-slot=\"main\"] .sy-head",
+      "impl": "[class*=\"sectionTitleBlock\"]",
+      "layout": true,
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.title",
+      "label": "复核·页标题",
+      "design": "[data-slot=\"main\"] .sy-title",
+      "impl": "h3[class*=\"sectionTitle\"]",
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.meta",
+      "label": "复核·页副标题",
+      "design": "[data-slot=\"main\"] .sy-meta",
+      "impl": "[class*=\"sectionSubtitle\"]",
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.card",
+      "label": "复核·卡",
+      "design": "[data-slot=\"main\"] .sy-card",
+      "impl": "[class*=\"card\"]",
+      "layout": true,
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.factGrid",
+      "label": "复核·事实栅格",
+      "design": "[data-slot=\"main\"] .hm-rows",
+      "impl": "[class*=\"factGrid\"]",
+      "layout": true,
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.factCell",
+      "label": "复核·事实项",
+      "design": "[data-slot=\"main\"] .hm-comp-row",
+      "impl": "[class*=\"factCell\"]",
+      "layout": true,
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.factLabel",
+      "label": "复核·事实标签",
+      "design": "[data-slot=\"main\"] .hm-comp-name",
+      "impl": "[class*=\"factLabel\"]",
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.factValue",
+      "label": "复核·事实值",
+      "design": "[data-slot=\"main\"] .hm-comp-meta",
+      "impl": "[class*=\"factValue\"]",
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.alert",
+      "label": "复核·提示带",
+      "design": "[data-slot=\"main\"] .sy-alert",
+      "impl": "[class*=\"banner\"]",
+      "layout": true,
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.actionRow",
+      "label": "复核·页脚动作行",
+      "design": "[data-slot=\"main\"] .hm-action-row",
+      "impl": "[class*=\"actionRow\"]",
+      "layout": true,
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.primary",
+      "label": "复核·主按钮",
+      "design": "[data-slot=\"main\"] .hm-action-row .sy-btn-primary",
+      "impl": "[class*=\"actionRow\"] button[class*=\"primaryButton\"]",
+      "geometry": true,
+      "only": [
+        "market-detail"
+      ]
+    },
+    {
+      "id": "md.ghost",
+      "label": "复核·次按钮",
+      "design": "[data-slot=\"main\"] .hm-action-row .sy-btn:not(.sy-btn-primary)",
+      "impl": "[class*=\"actionRow\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "market-detail"
       ]
     }
   ]

@@ -19,6 +19,42 @@
     "lineHeight": "21px",
     "color": "rgb(15, 17, 21)"
   },
+  "designState": null,
+  "stateMismatch": false,
+  "designStateInfo": {
+    "gated": 7,
+    "visible": 1,
+    "applied": "list"
+  },
+  "designStateTokens": {
+    "cssTokens": [
+      "device",
+      "empty",
+      "list",
+      "listfail",
+      "loading",
+      "logged-out",
+      "menu"
+    ],
+    "forTokens": [
+      "device",
+      "empty",
+      "list",
+      "listfail",
+      "loading",
+      "logged-out",
+      "menu"
+    ],
+    "usable": [
+      "device",
+      "empty",
+      "list",
+      "listfail",
+      "loading",
+      "logged-out",
+      "menu"
+    ]
+  },
   "counts": {
     "changed": 330,
     "style": 326,
