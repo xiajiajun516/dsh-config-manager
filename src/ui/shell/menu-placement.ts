@@ -8,14 +8,14 @@
  * 左右越界 → 先右对齐再夹进画布；空间不足 → 限高内滚（而不是溢出被裁）。
  *
  * 分层铁律：本文件零依赖（不 import react / 浏览器 API），client 与 node 单测都能用 ——
- * 浏览器那一侧只负责把 getBoundingClientRect 的结果喂进来（见 common/floating-bounds.ts）。
+ * 浏览器那一侧只负责把 getBoundingClientRect 的结果喂进来（见 common/primitives/floating-bounds.ts）。
  */
 
 /** 与触发器之间的间距（px）；与 .selectMenu 的视觉间距一致。 */
 export const MENU_GAP = 4
 /** 弹层最大高度（px）；与 CSS .selectMenu 的 `max-height` 对齐，两者必须同值。 */
 export const MENU_MAX_HEIGHT = 220
-/** 距夹紧矩形边缘的最小留白（px）；与 common/floating-bounds.ts 的 VIEWPORT_EDGE 同值（浮层贴边的统一气口）。 */
+/** 距夹紧矩形边缘的最小留白（px）；与 common/primitives/floating-bounds.ts 的 VIEWPORT_EDGE 同值（浮层贴边的统一气口）。 */
 export const MENU_EDGE = 8
 /**
  * 可读下限（px）：上下都挤不下时也**不把菜单压成一条缝** —— 约两行选项。
@@ -60,7 +60,7 @@ function clampNumber(value: number, min: number, max: number): number {
  * anchor = 触发器矩形，bounds = 夹紧矩形，menu = 菜单**量测后的**尺寸
  * （渲染后、绘制前量，见 Select 的 layout effect）。
  * 调用方给什么界就是什么界 —— 弹窗内的菜单传**视口**（菜单在卡片内绝对定位、卡片没有 overflow，
- * 越出卡片是正常浮层行为）；画布内的普通下拉传 common/floating-bounds.ts 的 canvasBounds()
+ * 越出卡片是正常浮层行为）；画布内的普通下拉传 common/primitives/floating-bounds.ts 的 canvasBounds()
  * （= 画布 ∩ 窗口；画布自带 overflow: hidden，必须夹紧才不会被裁）。
  * Select 把两者都换算成「容器相对坐标」后再写进 style。
  */

@@ -66,7 +66,7 @@ export const zh = {
   'picker.bucketPlugins': '插件分区的其他条目（补丁行 / pnpm-workspace.yaml）',
   'picker.bucketLooseFiles': '未归属到插件的配置（~/.dsh 根）',
   'picker.groupHint.extensions': '只列出能证明归属的条目：某个插件不在这里，不代表本机没有它的配置。',
-  // 导出目录的分组标题（与 ui/types.ts 的 EXPORT_GROUPS 一一对应，顺序由它决定）
+  // 导出目录的分组标题（与 ui/shell/types.ts 的 EXPORT_GROUPS 一一对应，顺序由它决定）
   'group.general': '通用',
   'group.ai': 'AI',
   'group.extensions': '插件与扩展',
@@ -166,7 +166,7 @@ export const en: Record<keyof typeof zh, string> = {
   'picker.bucketPlugins': 'Other entries of the plugins section (patch lines / pnpm-workspace.yaml)',
   'picker.bucketLooseFiles': 'Config not attributable to a plugin (~/.dsh root)',
   'picker.groupHint.extensions': 'Only entries with provable ownership are listed: a plugin missing here may still have config on this machine.',
-  // Export catalog group titles (mirror of ui/types.ts EXPORT_GROUPS; it decides the order)
+  // Export catalog group titles (mirror of ui/shell/types.ts EXPORT_GROUPS; it decides the order)
   'group.general': 'General',
   'group.ai': 'AI',
   'group.extensions': 'Extensions',

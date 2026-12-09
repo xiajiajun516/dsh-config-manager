@@ -4,7 +4,7 @@
  * 两类断言：
  *  ① 映射本身四档齐全（等级 → 客户端字典键）；
  *  ② **源码级**：评分标签映射只能有一份实现 —— 导入向导与同步确认页都必须走
- *     `common/compat-label.ts`（`compatibilityScoreKey` / `COMPATIBILITY_SCORE_KEYS`），
+ *     `common/infra/compat-label.ts`（`compatibilityScoreKey` / `COMPATIBILITY_SCORE_KEYS`），
  *     不得再出现裸枚举渲染（`{compatibility}`）或重复的键字面量。
  *     这一条是修「同步确认页显示 partial 这种机器 token」时的防回归护栏：
  *     React 无组件测试框架，只能按源码结构钉住（同 import-wizard-split.test.ts 的做法）。

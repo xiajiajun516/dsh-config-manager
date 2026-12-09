@@ -13,7 +13,7 @@
  * 调用点需要完整 `ImportContext.store` 才能跑通。T3 的写作用域只有三个文件，所以 ⑤ 用
  * 「import 本模块仍可用 + 一次真实导出侧调用（`listAllUnitIds`，它逐文件走 `unitIdOf`）」兜住
  * 「重构没把 sessions.ts 改坏」；门面层的 `reindexSessionHeader` 由既有用例覆盖
- * （`src/index.facade.test.ts` 的 F-1、`src/adapters/sessions.test.ts` 的 F5）。
+ * （`src/index.facade.test.ts` 的 F-1、`src/adapters/sessions/sessions.test.ts` 的 F5）。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,7 +29,7 @@ const HOME = 'C:\\Users\\alice';
 
 /**
  * 直通适配器里的 protected override：所有「新模块 == 原实现」的断言都打在这里。
- * 注意这个子类**没有**覆写 `unitIdOf` —— 调到的就是 `src/adapters/sessions.ts` 里那一份。
+ * 注意这个子类**没有**覆写 `unitIdOf` —— 调到的就是 `src/adapters/sessions/sessions.ts` 里那一份。
  */
 class UnitProbe extends SessionsAdapter {
   unitOf(relPath: string): string {

@@ -2,7 +2,7 @@
  * 会话格式（DSH 的 `SESSION_FORMAT_VERSION`）识别与体检 —— **宿主侧**工具。
  *
  * 为什么在宿主侧：格式常量只存在于 DSH 的 `@deepseek-ai/dsh-session` 包里，读它是安装细节；
- * 会话日志的字节结构由 `utils/session-log.ts` 负责（core 禁止 import 存储格式）。
+ * 会话日志的字节结构由 `utils/session/session-log.ts` 负责（core 禁止 import 存储格式）。
  * core 只收到两个数字：**本机 DSH 支持的版本**（`HostContext.sessionFormatVersion`）与
  * 探针抽查到的版本集合，然后决定要不要告警。
  *

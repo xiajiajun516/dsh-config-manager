@@ -2,7 +2,7 @@
  * 导入执行日志的解析 / 分组模型（纯函数，node 可测，框架无关）。
  *
  * 为什么要解析：宿主 `RunRegistry.log` 是一串**扁平原始行**，按执行顺序混着三类信息
- * （src/core/analyzer.ts 与 src/adapters/plugins.ts 的 onLog 调用点）：
+ * （src/core/analyzer.ts 与 src/adapters/plugin/plugins.ts 的 onLog 调用点）：
  *
  *   `▶ <itemId>`  项开始（U+25B6）
  *   `✓/⚠/✗ <itemId>`  项收尾：成功 / 非致命警告 / 失败（U+2713 / U+26A0 / U+2717）

@@ -144,10 +144,10 @@ function sortGroup(gaps: ImportGap[]): ImportGap[] {
  *
  * 口径（写侧同款，两处都只认同一条判据）：`Create` 一定写；`Conflict`/`Update` 只有在
  * **人对这一项**选过 `useImported`（`decidedBy:'item'`）时才写 —— 全局 `strategy:'replace'`
- * 产出的 `Update` 不带 `conflict`，`adapters/extras.ts` 的 `overwriteRequested()` 会拒写。
+ * 产出的 `Update` 不带 `conflict`，`adapters/extras/extras.ts` 的 `overwriteRequested()` 会拒写。
  *
  * 为什么按计划项而不是执行结果判：本函数在**分析期**就被调用（`extrasGapLines` 把缺口清单
- * 追加进 warnings），那时还没有 `executed`；结果页用的是 `ui/import-gaps-view.ts` 的镜像实现。
+ * 追加进 warnings），那时还没有 `executed`；结果页用的是 `ui/import/import-gaps-view.ts` 的镜像实现。
  * 两边同一条口径 ⇒ 计划期的「需注意」与结果页的「没写」不会互相打脸。
  */
 function grantsWrite(item: PlanItem): boolean {

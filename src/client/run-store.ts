@@ -447,7 +447,7 @@ export interface PersistedImportState {
   result: ImportResult | null
   rollbackOnError: boolean
   errors: string[]
-  /** UI 层流程阶段（wizard.step 之外的页面；见 src/ui/flow.ts） */
+  /** UI 层流程阶段（wizard.step 之外的页面；见 src/ui/shell/flow.ts） */
   phase: FlowPhase
   conflictStrategy: GlobalConflictStrategy
   conflictResolutions: Record<string, ItemResolution>
@@ -567,7 +567,7 @@ export interface StorePatch {
   task?: TaskState | null
 }
 
-/** 向导 step 的类型别名（与 src/ui/types.ts 的 ImportStep 保持一致）。 */
+/** 向导 step 的类型别名（与 src/ui/shell/types.ts 的 ImportStep 保持一致）。 */
 type ImportWizardStep = ImportStep
 
 /* ------------------------------------------------------------- 默认值 */

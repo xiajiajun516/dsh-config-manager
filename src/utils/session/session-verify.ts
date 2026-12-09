@@ -3,7 +3,7 @@
  * @deepseek-ai/dsh-session-format-catalog 走一遍官方读路径，回答的是
  * 「**本机 DSH 真能加载它吗**」，而不是「它自身结构自洽吗」（后者见 session-log-repair.ts 的 sessionLogSelfCheck）。
  *
- * 分层纪律（与 utils/session-log.ts / utils/session-format.ts / utils/session-log-repair.ts 同款）：
+ * 分层纪律（与 utils/session/session-log.ts / utils/session/session-format.ts / utils/session/session-log-repair.ts 同款）：
  *   · **只允许宿主侧 import**：src/client/** 与 src/core/** 禁止 import 本模块
  *     —— 它经 utils/zstd-frame.ts 间接依赖 node:zlib，core 必须与 DSH 存储格式 + node 内建模块解耦。
  *   · 本模块只读字节（绝不动文件系统），失败一律**返回结论**，绝不 throw 到调用方。
@@ -45,11 +45,11 @@
  *     （两条链共用 `anchorPlans()` 这一份计划表；早先只有权威侧看 env，纯 node 只设 env 会误判 unavailable —— B3/F1）。
  *  ④ **<home>/profiles/node_modules/@deepseek-ai/dsh-session-format-catalog**（以及 <home>/profiles/<profile>/… ）
  *     —— 与 src/index.ts 的 dshPackageJsonCandidates 第 ②③ 条同源，每处再试 hoisted 与 pnpm 嵌套两种布局
- *     （deriveRoots 与 utils/session-format.ts 的 resolveSessionFormatVersion 逐字同款）。
+ *     （deriveRoots 与 utils/session/session-format.ts 的 resolveSessionFormatVersion 逐字同款）。
  *  代际闸门：候选 catalog 必须暴露 currentVersion，且必须等于**权威「已装版本」**——
  *     install-anchor（profileContext.installAnchor，最高优先）→ runtime-anchor（<resources>/app.asar|app 下的
  *     dsh/node_modules）→ profiles-tree（<home>/profiles/**），取第一个读得出来的 @deepseek-ai/dsh-session 常量
- *     （utils/session-format.ts 的 readSessionFormatVersionAt；顺序与 src/index.ts 的 dshPackageJsonCandidates 同源）。
+ *     （utils/session/session-format.ts 的 readSessionFormatVersionAt；顺序与 src/index.ts 的 dshPackageJsonCandidates 同源）。
  *     调用方显式给了 dshPackageJsonCandidates 时，它**就是**权威清单（标签 anchor）。
  *     读不到任一侧 → 换下一个候选；全部不匹配 → unavailable，detail 写清试过的来源与失败原因
  *     （generation-mismatch / no-installed-version(<来源>) 等）。
@@ -193,7 +193,7 @@ const DSH_INSTALL_ENV = 'DSH_CM_DSH_INSTALL';
 /**
  * 候选 @deepseek-ai/dsh/package.json → 待探测的 node_modules 根。
  *
- * 与 utils/session-format.ts 的 `sessionFormatRoots` **同一份实现**（单一事实源）：hoisted 同级 →
+ * 与 utils/session/session-format.ts 的 `sessionFormatRoots` **同一份实现**（单一事实源）：hoisted 同级 →
  * dsh/node_modules 嵌套 → pnpm 隔离 store（issue #74）。这里解的是同树 dsh-session-format-catalog，
  * 那里解的是同树 dsh-session 的格式常量 —— 布局推导只能有一处，否则同一个坑会换个入口复发。
  */
@@ -362,7 +362,7 @@ function anchorPlans(options: SessionVerifyOptions): { label: string; candidates
 
 /**
  * 权威「已装 DSH 格式版本」：按 [installAnchor → 运行时锚点(asar/app) → <home>/profiles/**] 顺序，取第一个
- * 读得出来的 @deepseek-ai/dsh-session 常量（与 utils/session-format.ts 的 resolveSessionFormatVersion 同源同序）。
+ * 读得出来的 @deepseek-ai/dsh-session 常量（与 utils/session/session-format.ts 的 resolveSessionFormatVersion 同源同序）。
  * 读不到 → undefined：**不猜**，调用方据此直接判 unavailable。
  *
  * V2-F2 修复点：**绝不拿被判定的那个 catalog 候选自己那棵树当权威**。旧实现用 readSessionFormatVersionAt(候选根)

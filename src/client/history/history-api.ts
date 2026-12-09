@@ -26,13 +26,13 @@ import { historyExportFileName } from './export-filename.ts';
 import type { UiT } from '../../ui/i18n/i18n.ts';
 import { HISTORY_API } from '../common/infra/routes.ts';
 
-/** 迁移历史端点常量：**唯一来源** = `common/routes.ts`（W4 单点化），此处重导出保持导入面。 */
+/** 迁移历史端点常量：**唯一来源** = `common/infra/routes.ts`（W4 单点化），此处重导出保持导入面。 */
 export { HISTORY_API };
 
 /** 历史请求选项（60 秒：列表读取可能较大；导出走流式下载）。 */
 const HISTORY_OPTS: RequestOptions = { timeoutMs: 60_000 };
 
-/* 请求封装（readJson / getJson / openStream：统一超时 + 取消 + 错误映射）见 common/http.ts。 */
+/* 请求封装（readJson / getJson / openStream：统一超时 + 取消 + 错误映射）见 common/infra/http.ts。 */
 
 /** 列表查询返回体。 */
 export interface HistoryListResult {

@@ -5,7 +5,7 @@
  * 双层文案分工（与 SyncSettingsView 同款）：
  *  - 本命名空间（TranslateNS<'config-manager-market'>）= React 壳文案（标题 / 表单 / 按钮 / 列表控件）；
  *  - 纯渲染模型文案（market-view.ts 产出，如供应链警示、状态行、条目徽章文本）走共享
- *    `src/ui/i18n.ts` 的 `market.*` 键（UiT），由 MarketApi.t 提供 —— 与 sync-view.ts 用 `sync.*` 同构。
+ *    `src/ui/i18n/i18n.ts` 的 `market.*` 键（UiT），由 MarketApi.t 提供 —— 与 sync-view.ts 用 `sync.*` 同构。
  *
  * 键集合经 `MarketKey` 类型在 client/index.ts 注册处做编译期校验。
  */

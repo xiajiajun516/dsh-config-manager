@@ -103,7 +103,7 @@ export interface CursorInput {
   /** ~/.cursor/projects/<slug>/agent-transcripts/<composer>/<composer>.jsonl 解析出的会话 */
   sessions?: CursorSessionInput[];
   /**
-   * 目标机 DSH 的 SESSION_FORMAT_VERSION（**必须由宿主解析后传入**，见 utils/session-format.ts）。
+   * 目标机 DSH 的 SESSION_FORMAT_VERSION（**必须由宿主解析后传入**，见 utils/session/session-format.ts）。
    * 缺省 = 不转码任何会话并整批报 session-format-version-unknown，绝不猜版本。
    */
   targetSessionFormatVersion?: number;

@@ -10,11 +10,11 @@
  *  - `readJson`：非 2xx 统一错误映射（`{message}` → `{error}` → 404「未挂载」→ `HTTP <status>`）。
  *    采用 lifecycle 的兼容口径作为唯一口径（严格超集：旧口径只认 `{error}`，新口径多认一个
  *    `{message}`，对既有宿主/既有断言行为不变）。错误类型仍是 `ConfigManagerApiError`，
- *    最终由 `src/ui/errors.ts` 的 `toActionableError` 统一转成可操作错误（Reason / 建议动作）。
+ *    最终由 `src/ui/shell/errors.ts` 的 `toActionableError` 统一转成可操作错误（Reason / 建议动作）。
  *  - `getJson` / `postJson` / `requestJson`：**每个请求都有超时（AbortController）与取消能力**
  *    （调用方可用 `opts.signal` 取消）。超时统一映射为 `ConfigManagerApiError`：请求族有专属文案的
  *    用 `timeoutKey` 指定（export / sync / recovery / lifecycle，按 {minutes} 插值）；**其余一律走默认键
- *    `DEFAULT_TIMEOUT_KEY = error.requestTimeout`**（`src/ui/i18n.ts`，语境中立、按 {seconds} 插值：
+ *    `DEFAULT_TIMEOUT_KEY = error.requestTimeout`**（`src/ui/i18n/i18n.ts`，语境中立、按 {seconds} 插值：
  *    「请求超时（N 秒）：未在时限内收到宿主响应，请重试」）。
  *
  *    为什么默认键必须是**语境中立**的：请求族文案全是语境专属措辞（「同步请求超时…请检查网络与仓库
@@ -22,7 +22,7 @@
  *    网络或恢复问题）；而 `error.fallback`（「操作失败」）不说是超时、也没有可操作信息。两者都不适合做
  *    默认：前者误导诊断，后者丢掉「这是一次超时」这一事实。t12 补的 `error.requestTimeout` 正好补上这个
  *    缺口——**可用于任何请求**（不暗示导出/同步/恢复语境），并点明「超时 + 未收到响应 + 请重试」。
- *    `error.fallback` 仍是合法键（`src/ui/errors.ts` 的错误标题另有去路），只是不再是本模块的默认。
+ *    `error.fallback` 仍是合法键（`src/ui/shell/errors.ts` 的错误标题另有去路），只是不再是本模块的默认。
  *  - `openStream`：下载 / 附件类**流式**响应的句柄：headers 阶段有超时，正文阶段为**空闲超时**
  *    （`keepAlive()` 每收到一块数据重置），用户交互阶段可 `pause()` / `resume()`；
  *    正文阶段的中止用 `mapTimeout(err)` 映射为统一超时错误。
@@ -34,7 +34,7 @@
  *    （把 run 判为「已结束/不可恢复」并停止轮询），误报代价高于晚 30 秒收敛。
  *
  * 边界：本文件**禁止 import 任何 node 模块**（client bundle 自包含护栏，见
- * `src/client/bundle-selfcontained.test.ts`），只依赖 `src/ui/i18n.ts` 的类型。
+ * `src/client/bundle-selfcontained.test.ts`），只依赖 `src/ui/i18n/i18n.ts` 的类型。
  */
 import type { UiT } from '../../../ui/i18n/i18n.ts';
 import { API_BASE } from './routes.ts';
@@ -53,7 +53,7 @@ export const LONG_REQUEST_TIMEOUT_MS = 15 * 60 * 1000;
 /** 流式正文的空闲超时（ms）：连续无数据超过该时长即中止（下载/附件导出）。 */
 export const STREAM_IDLE_TIMEOUT_MS = 60_000;
 
-/** 超时文案键（全部已存在于 ui/i18n.ts；本模块只做选键，不新增文案口径）。 */
+/** 超时文案键（全部已存在于 ui/i18n/i18n.ts；本模块只做选键，不新增文案口径）。 */
 export type TimeoutMessageKey =
   | 'error.requestTimeout'
   | 'error.fallback'

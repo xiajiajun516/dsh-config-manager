@@ -2,7 +2,7 @@
  * 聊天内「↺ 回退」入口的判定层测试（node:test，零依赖）。
  *
  * 四条验收点逐条落地：
- *  ① mode 映射（三选一 ↔ 段集合，复用 src/ui/rollback-view.ts 的唯一实现）；
+ *  ① mode 映射（三选一 ↔ 段集合，复用 src/ui/rollback/rollback-view.ts 的唯一实现）；
  *  ② **未二次确认绝不发写请求**（端口零调用；这是 fail-closed 的客户端一半）；
  *  ③ code → 文案键映射（白名单内的码逐条对得上）；
  *  ④ 未知 code 回落 `rollback.code.unknown`（绝不把机器码原文上屏）。
@@ -584,7 +584,7 @@ test('T9-F3：不可回退但没给原因键时，不得渲染成「没有可回
   assert.ok(dialog.includes("t('chat.preview.reasonUnknown')"), '必须给真实表述的「原因未知」')
   assert.ok(zhHas('chat.preview.reasonUnknown') === false, '「原因未知」属于聊天字典，不进 recovery 字典')
   assert.ok((chatZh as Record<string, string>)['chat.preview.reasonUnknown']?.includes('原因未知') === true)
-  // T18 的根因修复已落在 src/ui/rollback-view.ts：canRestore=false 时 reasonKey 必有值（受保护点 → protected-point）
+  // T18 的根因修复已落在 src/ui/rollback/rollback-view.ts：canRestore=false 时 reasonKey 必有值（受保护点 → protected-point）
   const protectedVerdict = rollbackPreviewVerdict({
     ok: true, id: 'p', storage: { available: true }, canRestore: false,
     point: { id: 'p', createdAt: 1, protected: true },
@@ -592,7 +592,7 @@ test('T9-F3：不可回退但没给原因键时，不得渲染成「没有可回
   assert.equal(protectedVerdict.canRestore, false)
   assert.equal(protectedVerdict.reasonKey, 'rollback.code.protected-point', '受保护点的原因键由判定层给出，聊天侧自动受益')
   // 判定层的既有分派（protected / incomplete 两条）在聊天侧直接可用 —— 这里只钉「聊天不掩盖」，
-  // 其余分支（guard / hostRefused / 段原因码）属于 src/ui/rollback-view.ts 自己的覆盖面，不在本文件重复断言。
+  // 其余分支（guard / hostRefused / 段原因码）属于 src/ui/rollback/rollback-view.ts 自己的覆盖面，不在本文件重复断言。
   const base = { ok: true, id: 'p', storage: { available: true }, canRestore: false } as const
   const incompleteVerdict = rollbackPreviewVerdict({ ...base, point: { id: 'p', createdAt: 1, incomplete: true } } as never)
   assert.equal(incompleteVerdict.reasonKey, 'rollback.preview.reason.incomplete', '两态不全的原因键由判定层给出')
@@ -670,7 +670,7 @@ test('描述清零：说明行与「行数未统计」说明段不再渲染，�
 /**
  * 2026-10-12 第二轮（用户「弹窗 UI 太丑」）：这一屏补三件事 ——
  *  ① 汇总条（数字，不是描述句）；② 文件行三列对齐（grid）+ 目录弱化前缀；③ 取消勾选不再把整份清单变半透明。
- * 这里钉**接线**（判据在 src/ui/rollback-view.ts 与 css-scale-guard 各自的单测里）；文案逐字钉在本文件
+ * 这里钉**接线**（判据在 src/ui/rollback/rollback-view.ts 与 css-scale-guard 各自的单测里）；文案逐字钉在本文件
  * 已有的「聊天字典：组件发出的 chat.* 键一个不缺」那条（emittedKeys 会扫到新键，zh/en 缺一即红）。
  */
 test('第二轮版式：汇总条 + 三列对齐 + 目录前缀 + 取消勾选不再整块变暗（源级）', () => {

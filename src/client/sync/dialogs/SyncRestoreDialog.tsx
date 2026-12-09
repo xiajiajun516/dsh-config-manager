@@ -55,7 +55,7 @@ type ObjectsLoad =
   | { readonly kind: 'failed'; readonly stage: 'shape-mismatch'; readonly status: number }
   | { readonly kind: 'unavailable'; readonly answer: SyncV2Unavailable }
 
-/** 一个对象的执行结果：把信封翻成 `ui/sync-restore.ts` 的三态。 */
+/** 一个对象的执行结果：把信封翻成 `ui/sync/sync-restore.ts` 的三态。 */
 function outcomeOf(path: string, answer: SyncV2Result<SyncV2RestoreResult>): RestoreItemOutcome {
   if (!answer.available) {
     return { kind: 'failed', path, reason: answer.reason, detail: answer.detail ?? null }

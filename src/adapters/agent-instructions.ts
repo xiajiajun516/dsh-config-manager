@@ -21,7 +21,7 @@ import { sectionMeta } from '../schema/section-registry.ts';
 
 export class AgentInstructionsAdapter extends FileCollectionAdapter {
   readonly id = 'agentInstructions' as const;
-  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export-flow.ts 的导出目录各写一份
+  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export/export-flow.ts 的导出目录各写一份
   readonly displayName = sectionMeta('agentInstructions').displayName;
   readonly defaultIncluded = sectionMeta('agentInstructions').defaultIncluded;
   readonly portability = sectionMeta('agentInstructions').portability;

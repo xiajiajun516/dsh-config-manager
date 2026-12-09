@@ -7,7 +7,7 @@
  *
  * ── 复用纪律（不得重写，这是本模块的全部价值）────────────────────────────────
  *  · 规划器 = `core/session-repair.ts` 的 `planSessionRepair`（动作种类 / 摘要 / `applies` / `reason` 逐条照用）；
- *  · 写入原语 = `utils/session-log.ts` 的 `rewriteSessionLogDir` / `readLogFileCwd` / `PROJECT_KEY_RE`
+ *  · 写入原语 = `utils/session/session-log.ts` 的 `rewriteSessionLogDir` / `readLogFileCwd` / `PROJECT_KEY_RE`
  *    / `sessionLogNames`（宿主适配器与 CLI 的唯一实现）；
  *  · 语义与 CLI `runSessionsRepair`（src/cli/sessions-repair.ts）逐条一致：quarantine 目标
  *    `<home>/sessions/.cm-repair-quarantine-<stamp>/<fromProjectKey>/<sessionId>`、`keep` 语义、
@@ -16,7 +16,7 @@
  *
  * ── 安全模型（与 CLI 的差异必须写清，不许让用户以为两者相同）──────────────────
  *  CLI 要求「**DSH 已停止**」；面板**不可能**满足（面板就跑在 DSH 里）。因此面板入口采用与
- * 「应用内字节级修复」（`utils/session-repair-service.ts`）**同一套门模型**：
+ * 「应用内字节级修复」（`utils/session/session-repair-service.ts`）**同一套门模型**：
  *  ① 路由层过 SAFE MODE + mutation lock（与导入/恢复互斥）；
  *  ② **逐目标**前置：unit 目录内无 `session.lock`、日志不在 30s 静止期内（同一常量
  *     `SESSION_REPAIR_QUIESCENT_MS`，与字节级门同口径）；
@@ -145,7 +145,7 @@ export interface SessionLayoutApplyOptions extends SessionLayoutPlanOptions {
   /** 测试注入隔离目录时间戳；缺省 = ISO 时间戳（与 CLI 同形：`:`/`.` 换成 `-`） */
   stamp?: string;
   /**
-   * 改写原语（缺省 = `utils/session-log.ts` 的 `rewriteSessionLogDir`）。
+   * 改写原语（缺省 = `utils/session/session-log.ts` 的 `rewriteSessionLogDir`）。
    * 只为**故障注入测试**存在（「改写失败 → 不搬目录 / 回滚」这条路径否则无法覆盖）。
    */
   rewriteDir?: (dir: string, newCwd: string) => Promise<{ ok: boolean; reason?: string }>;

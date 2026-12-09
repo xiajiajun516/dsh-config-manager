@@ -6,7 +6,7 @@
  * 断言只锚真实代码结构（import / 函数定义 / JSX 用法 / 派生片段 / 行数棘轮），不锚注释文本；
  * 每条独立 —— 单独回退某一处会单独变红。
  *
- * 与 src/ui/import-wizard.test.ts 的分工：那边测**行为**，这边测**分层与拆分边界**。
+ * 与 src/ui/import/import-wizard.test.ts 的分工：那边测**行为**，这边测**分层与拆分边界**。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'

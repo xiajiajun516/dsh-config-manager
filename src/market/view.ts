@@ -1,6 +1,6 @@
 /**
  * m-market：纯渲染模型。
- * 仿 src/ui/progress.ts / sync-view.ts 模式：全部无副作用纯函数、node 可测，
+ * 仿 src/ui/shell/progress.ts / sync-view.ts 模式：全部无副作用纯函数、node 可测，
  * 供 frontend 的 MarketPanel 直接复用。
  *
  * 硬不变式：供应链警示恒生成（marketItemWarnings 不论 status 都返回警示行，

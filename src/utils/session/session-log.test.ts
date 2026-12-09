@@ -1,5 +1,5 @@
 /**
- * 会话日志字节工具单测（issue #45 Fix 3：从宿主适配器抽到 utils/session-log.ts）。
+ * 会话日志字节工具单测（issue #45 Fix 3：从宿主适配器抽到 utils/session/session-log.ts）。
  *
  * 钉住的语义：首帧 cwd 读取（读不出 = undefined，绝不猜）、只换第 1 帧（尾部逐字节保留）、
  * 机器可读错误码、多 generation 一起改 + 失败回滚、projectKey 形状白名单。

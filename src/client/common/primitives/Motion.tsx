@@ -10,7 +10,7 @@
  *
  * 代价与取舍（必须知道）：内容**始终挂载**才能让「收起」也有高度动画 —— 被卸载的子树
  * 没有高度可插值，收起只能瞬塌。因此 ContentPicker 的单元行（上限 1000 行，
- * 见 `src/ui/selection-model.ts` 的 `UNIT_RENDER_LIMIT`）在收起后仍在 DOM 里；
+ * 见 `src/ui/selection/selection-model.ts` 的 `UNIT_RENDER_LIMIT`）在收起后仍在 DOM 里；
  * 同一量级的静态 DOM 已被该文件判定为可接受，换来两端都有动画。
  * 收起态用 `visibility: hidden`（延迟到高度动画结束）退出 tab 序与绘制（见 CSS §2）。
  *

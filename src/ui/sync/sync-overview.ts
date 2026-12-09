@@ -51,7 +51,7 @@ export type SyncOverview =
   | {
     readonly kind: 'ready'
     readonly tiles: readonly SyncOverviewTile[]
-    /** 宿主给的差异对象总数（不重算，见 `ui/sync-diff.ts` 同一条口径）。 */
+    /** 宿主给的差异对象总数（不重算，见 `ui/sync/sync-diff.ts` 同一条口径）。 */
     readonly total: number
     /** 待推数 = `local-only`（冲突 / 无法判定都不并入，见文件头口径 2）。 */
     readonly pending: number

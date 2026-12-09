@@ -468,7 +468,7 @@ test('动作行图标走宿主原生（复制 → 对勾 → 回退），拿不�
   assert.match(entry, /<CopyStateIcon done=\{copied\} size=\{15\} \/>/, '拿不到宿主图标时必须回落 morphicons 的 CopyStateIcon（不能变成空白按钮）')
   assert.match(entry, /<RefreshIcon size=\{15\} \/>/, '拿不到宿主图标时必须回落本仓库的 RefreshIcon')
   assert.match(entry, /copied \? <HostCheckIcon size=\{15\} \/> : <HostCopyIcon size=\{15\} \/>/, '复制反馈必须是宿主的**换图**（不是形变动画）')
-  // 闸门只有一处：宿主图标必须经 common/host-primitives.ts 的 hostIcon（不许在组件里裸 require）
+  // 闸门只有一处：宿主图标必须经 common/primitives/host-primitives.ts 的 hostIcon（不许在组件里裸 require）
   assert.doesNotMatch(entry, /require\(['"]@deepseek-ai/, '组件里不得裸 require 宿主包（唯一出口 = host-primitives.ts）')
   const gate = readFileSync(join(HERE, '..', 'common', 'primitives', 'host-primitives.ts'), 'utf8')
   assert.match(gate, /export function hostIcon\(name: DshIconName\)/, 'hostIcon 必须按闭集名字取图标')
@@ -713,7 +713,7 @@ test('point lookup: concurrent reads dedupe into one request; a failed read stay
 /**
  * 带**继承链**的宿主列表载荷。
  *
- * 引擎 `list()` 回传 `inheritLinks`（fork 子会话 id → 父会话 id）；`src/ui/rollback-view.ts` 的
+ * 引擎 `list()` 回传 `inheritLinks`（fork 子会话 id → 父会话 id）；`src/ui/rollback/rollback-view.ts` 的
  * `RollbackListResult` 类型**尚未登记**该字段（不在 t9 scope）⇒ 客户端按宽度接收读取，
  * 这里也按同一姿势构造夹具（多出的字段经断言挂上去，运行时形状与宿主逐字相同）。
  */

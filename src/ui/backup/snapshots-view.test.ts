@@ -1,5 +1,5 @@
 /**
- * `src/ui/snapshots-view.ts` 单测（t43）：备份页面板的状态投影与展示派生。
+ * `src/ui/backup/snapshots-view.ts` 单测（t43）：备份页面板的状态投影与展示派生。
  *
  * 覆盖重点：这些逻辑此前**全部私有在 SnapshotsPanel.tsx 的组件体内**（node 无法测试），
  * 其中「store 切片投影」「未知状态的退化分支」「custom 档时刻事实行」「文件名搜索」

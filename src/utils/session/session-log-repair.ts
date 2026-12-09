@@ -1,7 +1,7 @@
 /**
  * 会话**安全修复**的字节级执行器（T6 起步，T8/T9 起应用内也会调用它）。
  *
- * 调用方两处：① 应用内 utils/session-repair-service.ts（DSH 跑着时也允许，但必须先过服务层的写入门）；
+ * 调用方两处：① 应用内 utils/session/session-repair-service.ts（DSH 跑着时也允许，但必须先过服务层的写入门）；
  *             ② 离线 CLI（sessions repair --apply；DSH 已经起不来时的唯一通道）。
  *
  * 能修的三类（**都要求能从字节证明**；证明不了就拒绝，绝不「修得更狠」）：

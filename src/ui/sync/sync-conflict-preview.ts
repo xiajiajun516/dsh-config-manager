@@ -1,7 +1,7 @@
 /**
  * 冲突项的三方对比（本地 / 远端 / 共同祖先）格式化。
  *
- * 输入形状与 `SyncConfirmItem.conflict`（`src/client/sync/sync-api.ts:489-495`）结构兼容，
+ * 输入形状与 `SyncConfirmItem.conflict`（`src/client/sync/api/sync-api.ts:489-495`）结构兼容，
  * 但**不 import client 类型**：`src/ui` 是零依赖层，client 反向依赖它会成环。
  *
  * 只做三件事：把 `unknown` 值序列化成可读文本、固定顺序给出三块、超长截断。

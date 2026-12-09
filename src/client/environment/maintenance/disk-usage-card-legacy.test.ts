@@ -1,7 +1,7 @@
 /**
  * 磁盘卡 · 遗留数据渲染守卫（env-D01）。
  *
- * 为什么必须是源码守卫：`src/ui/disk-usage-view.ts` 已经算出 `legacy` 行（纯函数有单测），
+ * 为什么必须是源码守卫：`src/ui/library/disk-usage-view.ts` 已经算出 `legacy` 行（纯函数有单测），
  * `src/core/disk-usage.ts` 也已经把 `checkpoints/` 这类旧目录体检出来 —— 唯一缺的是
  * **组件根本没读 `vm.legacy`**。类型检查（字段存在且被类型化）、view 单测（模型有值）
  * 全都抓不到「算出来却不画」，只有真实渲染可见。

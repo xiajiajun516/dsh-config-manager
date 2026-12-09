@@ -7,7 +7,7 @@
  * 再被『可访问性所以要可见文案』这类理由加回来：加载语义由外框的 role=status + aria-busy +
  * aria-label 承担，读屏照样播报，视觉上只剩骨架。
  *
- * 复现：`node --test src/client/common/skeleton-guard.test.ts`
+ * 复现：`node --test src/client/common/feedback/skeleton-guard.test.ts`
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';

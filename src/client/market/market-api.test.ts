@@ -196,15 +196,15 @@ test('M-08 接口路径未命中：404（非 JSON 体）→ 提示请求前缀�
 
 /**
  * 决策1 源码级守卫：市场请求的超时文案必须走**语境中立**的缺省键
- * （`common/http.ts` 的 `DEFAULT_TIMEOUT_KEY = error.requestTimeout`），
+ * （`common/infra/http.ts` 的 `DEFAULT_TIMEOUT_KEY = error.requestTimeout`），
  * 不得再借用同步族键 `error.syncTimeout`——用户并未在做同步，借用会把诊断带偏
  * （「同步请求超时…请检查网络与仓库可达性」）。
  *
- * 反向守卫：`src/client/sync/sync-api.ts` 必须保留 `error.syncTimeout`（它确实是同步族），
+ * 反向守卫：`src/client/sync/api/sync-api.ts` 必须保留 `error.syncTimeout`（它确实是同步族），
  * 防止清理时把同步族语义一起抹掉（过度扩散）。
  *
  * 本仓库无 React 组件测试框架，源码级断言是既有守卫模式（见同目录 my-configs-split.test.ts、
- * ../common/http-usage-guard.test.ts）。
+ * ../common/infra/http-usage-guard.test.ts）。
  */
 const readRelative = (rel: string): string =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8').split('\r\n').join('\n');

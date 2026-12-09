@@ -10,7 +10,7 @@
  *  - 「重新克隆工作副本」= host 的 reclone（**丢弃未上行的本地提交**）→ danger 二次确认。
  *
  * 约定（与 ChannelClearConfirmDialog 同族）：确认弹窗、宿主调用与终局回执都在本文件内自持，
- * 调用方只传「渲染所需的数据 + 变更通知」；判定在 `src/ui/sync-settings-view.ts`（可测）。
+ * 调用方只传「渲染所需的数据 + 变更通知」；判定在 `src/ui/sync/sync-settings-view.ts`（可测）。
  */
 import { useState } from 'react'
 import type { TranslateNS } from '../../client-types.ts'

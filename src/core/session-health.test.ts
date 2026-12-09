@@ -2,7 +2,7 @@
  * 会话体检分类器（T3）单测：**每类问题一条** + 严重级排序 + 「读不到一律 unknown」。
  *
  * 这里只测纯分类逻辑：输入是「宿主已经读出来的事实」（结构/行档结论），字节读取在
- * utils/session-health-scan.test.ts 里用真实临时 home 覆盖。
+ * utils/session/session-health-scan.test.ts 里用真实临时 home 覆盖。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';

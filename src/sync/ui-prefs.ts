@@ -3,7 +3,7 @@
  *
  * 与 sync-config.json / sync-selection.json 并列独立文件：语义清楚、schema 演进独立。
  * 当前存 lastSyncChannel（用户上次选择的同步通道 git/webdav）+ Star 引导弹窗状态
- * （starPromptFirstSeenAt / starPromptDismissed / starPromptClicked，见 src/ui/star-prompt.ts）。
+ * （starPromptFirstSeenAt / starPromptDismissed / starPromptClicked，见 src/ui/overview/star-prompt.ts）。
  *
  * 背景（self 分区设计）：此前该偏好只存浏览器 localStorage（键
  * dsh.configManager.syncChannel），换浏览器/换机器即丢失，且 Host 进程读不到
@@ -54,7 +54,7 @@ export interface UiPrefs {
   /** 更新内容弹窗：用户点过「永不提示」（永久不再自动弹出） */
   releaseNotesDismissed?: boolean;
   /**
-   * 会话格式处置的**插件级缺省**（T1；缺省值见 ui/session-format-disposition.ts 的
+   * 会话格式处置的**插件级缺省**（T1；缺省值见 ui/session/session-format-disposition.ts 的
    * DEFAULT_SESSION_FORMAT_DISPOSITION = 'abort'）。
    *
    * 语义：请求体没带 `sessionFormatDisposition` 时（第三方客户端 / 老客户端 / 脚本）
@@ -67,7 +67,7 @@ export interface UiPrefs {
    * 该功能与「配置备份 / 同步」是两件事，却随 bundle 默认启用且没有关闭入口；
    * 默认启用时账本每回合整份读改写，真机上把宿主拖到 V8 heap OOM）。
    *
-   * 关闭语义（宿主侧 gate，见 src/core/rollback-gate.ts）：
+   * 关闭语义（宿主侧 gate，见 src/core/rollback/rollback-gate.ts）：
    *  · 不订阅 `session/event`（不是「订阅了什么都不做」）；
    *  · 不留点、不写台账；
    *  · 聊天内的「↺ 回退」入口收起（不是置灰）。

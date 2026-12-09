@@ -16,7 +16,7 @@ import { useId } from 'react'
  * 段头只写段名；「加密备份」降为段内第一行，与密码/导出密钥同构 —— 一行里只能有一个标签，
  * 段名与控件名挤在同一行时读起来像「加密与密钥导出 加密备份」两件事叠在一起。
  *
- * 约定同其余渲染段（t42）：只看渲染所需字段 + 回调；联动规则在 ui/sync-settings-view.ts 的
+ * 约定同其余渲染段（t42）：只看渲染所需字段 + 回调；联动规则在 ui/sync/sync-settings-view.ts 的
  * encryptToggle / includeSecretsToggle。
  */
 import type { ChangeEvent } from 'react'

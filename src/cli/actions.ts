@@ -346,7 +346,7 @@ export interface InlineRepairOutcome {
 /* ----------------------------------------------- 会话修复行的文案（纯函数，可单测） */
 
 /**
- * 真 codec 复验结论 → 一句人话（**三态**；服务层 utils/session-verify.ts 的定义为准）。
+ * 真 codec 复验结论 → 一句人话（**三态**；服务层 utils/session/session-verify.ts 的定义为准）。
  *
  *  · verified && equivalentToReadPath   → 「现役读盘可读」= header.version === catalog.currentVersion === 已装版本，
  *                                          DSH 的现役读盘路径此刻就能直接读它；

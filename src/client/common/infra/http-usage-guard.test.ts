@@ -7,8 +7,8 @@
  *
  *  1. 7 个 api 文件里**不得**再出现裸 `fetch(` / `new AbortController(` / 本地
  *     `readJson`|`postJson`|`getJson` 定义 —— 裸 fetch 正是「无超时点」的形态；
- *  2. 每个 api 文件必须 import `common/http.ts`（否则第 1 条可以靠「什么都不请求」骗过）；
- *  3. 路由前缀字面量 `'/api/dsh-config-manager…` 只允许出现在 `common/routes.ts`
+ *  2. 每个 api 文件必须 import `common/infra/http.ts`（否则第 1 条可以靠「什么都不请求」骗过）；
+ *  3. 路由前缀字面量 `'/api/dsh-config-manager…` 只允许出现在 `common/infra/routes.ts`
  *     （路由常量单点化）。
  *
  * 扫描器只剥注释、**保留字符串**内容，且以「真实调用形态」为锚（不是 indexOf 任意文本）：
@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 /** 仓库根（本文件位于 src/client/common/） */
 const ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
 
-/** W4 收敛范围内的 api 文件（与 common/http.ts 一一对应）。 */
+/** W4 收敛范围内的 api 文件（与 common/infra/http.ts 一一对应）。 */
 const API_FILES = [
   'src/client/api.ts',
   'src/client/history/history-api.ts',

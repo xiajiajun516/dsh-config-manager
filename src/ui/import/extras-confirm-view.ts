@@ -3,7 +3,7 @@
  *
  * 为什么需要：`extras` 分区的单元是 **home 顶层条目**，一个目录单元就是它底下的整棵树。
  * 用户在内容选择器里勾一下复选框，等于把这一整棵目录（可能上万文件 / 上百 MB）写进备份包里。
- * 适配器只在**能判定**时挂 `needsConfirm:{fileCount,sizeBytes}`（`adapters/extras.ts` 的
+ * 适配器只在**能判定**时挂 `needsConfirm:{fileCount,sizeBytes}`（`adapters/extras/extras.ts` 的
  * `EXTRAS_UNIT_CONFIRM` 阈值：>200 文件 或 >50 MiB），**弹不弹窗是视图层的事**（S8/S9，
  * `ExportUnit` 的字段注释里写死了这条分工）。因此判定落在这里，组件只负责装配 ConfirmDialog。
  *

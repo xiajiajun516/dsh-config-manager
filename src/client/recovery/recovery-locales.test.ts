@@ -106,7 +106,7 @@ test('A1c：sessions.desc 把「其余类别」的两条真实出路分类写清
  *  ① 本任务新增的 rollback.* 键 zh/en **成对且非空**（en 由 `Record<keyof typeof zh, string>` 编译期兜底，
  *     这里再兜一层运行期：值不许是空串）；
  *  ② **两态纪律**：不得出现第三态（rollback.state.config）与「同点判定」（rollback.samePoint.*）；
- *  ③ 判定层（src/ui/rollback-view.ts）会发出的**全部键**都在字典里 —— 缺一个就是界面裸渲键名；
+ *  ③ 判定层（src/ui/rollback/rollback-view.ts）会发出的**全部键**都在字典里 —— 缺一个就是界面裸渲键名；
  *  ④ 说明文案必须与代码逐条对得上（自动留点 / 只覆盖记录路径 / 不删新建文件 / fork 子会话 / 原会话只读）。
  */
 /** 判定层会发出的固定键（按码拼接的那些由下面的枚举断言覆盖）。 */
@@ -215,7 +215,7 @@ test('S7：rollback.desc 与代码逐条对得上（自动留点 / 只覆盖记�
 /**
  * T17：留存 / 保护 / 救援点文案必须能被**引擎代码逐句证明**（两侧诚实）。
  *
- * 引擎真值（src/core/rollback-point.ts，t14 冻结）：
+ * 引擎真值（src/core/rollback/rollback-point.ts，t14 冻结）：
  *  - ROLLBACK_MAX_RECORDS = 50（全局自动点）/ ROLLBACK_MAX_RECORDS_PER_SESSION = 20（每会话自动点）；
  *  - ROLLBACK_MAX_GUARDS_PER_SESSION = 20：guard 救援点**不占**自动点预算、**不受**自动点的 20/50 淘汰，
  *    但用户删不掉（remove 一律 protected-point），所以**有自己的**两道上限：每会话 20 → 全局
@@ -306,7 +306,7 @@ test('T17：留存/救援点文案与引擎四常量逐句对齐，旧的不实�
   assert.ok(en['rollback.delete.protected'].toLowerCase().includes('rescue point'))
 
   // ⑤ 救援点（t22 冻结口径）：**可以作为回退目标**，但用户不可删除 —— 两门互相独立。
-  //    引擎依据：src/core/rollback-point.ts:1531 canRestore = !protected && !incomplete && (ws||session 可恢复)
+  //    引擎依据：src/core/rollback/rollback-point.ts:1531 canRestore = !protected && !incomplete && (ws||session 可恢复)
   //    （**不含** kind!=='guard'）；:1530 canRemove = !protected && kind!=='guard'；:1582 rewind 门 2 只拒 protected。
   //    t17 曾按注释写对、t18 按当时 preview 的真值改错，本轮（t23）按 t22 新真值翻回。
   assert.ok(zh['rollback.code.protected-point'].includes('救援点可作为回退目标'), 'zh protected-point 文案必须写清救援点可作为回退目标')
@@ -325,7 +325,7 @@ test('T17：留存/救援点文案与引擎四常量逐句对齐，旧的不实�
 })
 test('T18-F1④：createdAfter / result.counts 必须说「留点时并不存在（之后新建）」（2026-10-12 翻面）', () => {
   // **2026-10-12 翻面**：删除候选的判据从「不在记录里」改成「**能证明**留点时不存在」（方向 A+B：
-  // files ∪ skipped ∪ unreadableFiles ∪ excludedDirs ∪ 路径索引；见 src/core/rollback-point.ts 的
+  // files ∪ skipped ∪ unreadableFiles ∪ excludedDirs ∪ 路径索引；见 src/core/rollback/rollback-point.ts 的
   // planCreatedRemovals 与 docs/evidence/recovery-console.md「删除集的可证性」）。
   // 于是 createdAfter / leftovers 现在是**证明为留点之后新建**的路径 —— 旧文案「该点未记录」反而
   // 会把「留点时就被预算挡下、当时确实存在」的既有文件也算进去，那才是不实表述。

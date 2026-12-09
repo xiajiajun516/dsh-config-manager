@@ -10,10 +10,10 @@
  * 惰性清单（2026-10-12 用户反馈）：条目的清单由调用方**逐分区惰性拉取**（导出页只预取已勾选分区）。
  * 所以「未读」是一个必须被表达出来的状态 —— 未读分区照常渲染展开控件，展开时才经 onRequestUnits
  * 触发读取，并且**不显示「已选 0/0」**（那会被读成「这条分区是空的」）。判定全部在
- * src/ui/selection-model.ts（sectionExpandable / sectionCountState），本组件只装配。
+ * src/ui/selection/selection-model.ts（sectionExpandable / sectionCountState），本组件只装配。
  *
  * 职责边界：本组件**只渲染与转发交互**，全部选择语义（稀疏排除集、原子组联动、
- * 三态判定、请求参数换算）都在 `src/ui/selection-model.ts` 里，node 可测。
+ * 三态判定、请求参数换算）都在 `src/ui/selection/selection-model.ts` 里，node 可测。
  */
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
@@ -53,7 +53,7 @@ const UNIT_NAME_MAX = 44
 const PLUGIN_ROOT_KEY = 'plugin-root'
 
 /**
- * 分组标题的字典键（与 `ui/types.ts` 的 EXPORT_GROUPS 一一对应）。
+ * 分组标题的字典键（与 `ui/shell/types.ts` 的 EXPORT_GROUPS 一一对应）。
  *
  * **顺序不在这里**：顺序由调用方给的节点顺序决定（宿主目录已按 EXPORT_GROUPS 排好），
  * 本表只负责「id → 本地化文案」这一件事（否则中英文界面会漂移）。
@@ -220,8 +220,8 @@ export function ContentPicker({
     sections: visible.length,
     units: visible.reduce((sum, node) => sum + node.units.length, 0),
   }), [visible])
-  /** 「按插件看」的树：同一份 nodes 的第二个投影（纯函数在 src/ui/selection-model.ts） */
-  /** 「按插件看」的完整树（无搜索过滤；纯函数在 src/ui/selection-model.ts） */
+  /** 「按插件看」的树：同一份 nodes 的第二个投影（纯函数在 src/ui/selection/selection-model.ts） */
+  /** 「按插件看」的完整树（无搜索过滤；纯函数在 src/ui/selection/selection-model.ts） */
   const fullTree = useMemo(() => pluginTree(nodes), [nodes])
   const filteredTree = useMemo(() => filterPluginTree(fullTree, query), [fullTree, query])
   /**
@@ -268,7 +268,7 @@ export function ContentPicker({
   /**
    * 勾选动作统一出口：先过一次「父对话 ↔ 子代理会话」联动，再过一次会话↔工作区联动。
    *
-   * 顺序固定（先把会话集合闭合，再按会话认领工作区），两条语义都在 src/ui/selection-model.ts，node 可测。
+   * 顺序固定（先把会话集合闭合，再按会话认领工作区），两条语义都在 src/ui/selection/selection-model.ts，node 可测。
    * `parentChange` 只在**单个会话单元**被点击时传：批量动作（分区/分组/全选）没有单一方向，
    * 走正向闭包（补齐父/子，绝不取消任何东西）。
    */

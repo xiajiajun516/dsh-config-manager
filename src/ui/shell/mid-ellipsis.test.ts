@@ -1,15 +1,15 @@
 /**
- * `src/ui/mid-ellipsis.ts` 单测（t6：midEllipsis 三份实现去重）。
+ * `src/ui/shell/mid-ellipsis.ts` 单测（t6：midEllipsis 三份实现去重）。
  *
  * 收敛前的三份定义点（算法逐字相同，仅默认参数/语句风格不同）：
- *  1. `src/ui/snapshots-view.ts`（`max = 26`）
- *  2. `src/client/sync/history-model.ts`（`max = 26`）
+ *  1. `src/ui/backup/snapshots-view.ts`（`max = 26`）
+ *  2. `src/client/sync/store/history-model.ts`（`max = 26`）
  *  3. `src/client/home/HomePanel.tsx`（私有，`max` 必填，调用点传 52）
  *
  * 本文件钉住四件事：
  *  - 边界：上限附近（max-1 / max / max+1）、单字符、多字节中文、默认上限 26；
  *  - 三处行为一致：快照页与同步历史两处**再导出的是同一个函数对象**，且输入矩阵下输出逐字相同；
- *  - 收敛守卫：全 `src` 只有 `src/ui/mid-ellipsis.ts` 一处定义（源码断言先剥注释，避免
+ *  - 收敛守卫：全 `src` 只有 `src/ui/shell/mid-ellipsis.ts` 一处定义（源码断言先剥注释，避免
  *    注释里的同名串假绿——本仓库踩过这个坑）；
  *  - 行为等价：`max <= 2` 的退化区沿用历史行为（逐字保留，未顺手改语义）。
  *

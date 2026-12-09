@@ -78,7 +78,7 @@ export interface CodexInput {
   /** sessions/ 与 archived_sessions/ 下读出的 rollout 会话（已归一记录；子代理 rollout 已被读盘层剔除） */
   sessions?: CodexSessionInput[];
   /**
-   * 目标机 DSH 的 SESSION_FORMAT_VERSION（**必须由宿主解析后传入**，见 utils/session-format.ts）。
+   * 目标机 DSH 的 SESSION_FORMAT_VERSION（**必须由宿主解析后传入**，见 utils/session/session-format.ts）。
    * 缺省 = 不转码任何会话并整批报 session-format-version-unknown，绝不猜版本。
    */
   targetSessionFormatVersion?: number;

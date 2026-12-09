@@ -12,7 +12,7 @@
  *  ④ 时间线如实展示「文件数 / 是否有会话游标」：没有会话游标的点**只能回退工作区**，
  *     界面绝不暗示它会 fork 一个子会话。
  *
- * 业务判定全在 \`src/ui/rollback-view.ts\`（框架无关、node 可测）；本组件只做装配与交互状态。
+ * 业务判定全在 \`src/ui/rollback/rollback-view.ts\`（框架无关、node 可测）；本组件只做装配与交互状态。
  * 禁止组件直接 fetch：一律走 \`RecoveryApi\`（\`RecoveryPort & Partial<RollbackPointPort>\`）。
  */
 import { useEffect, useId, useRef, useState } from 'react'
@@ -403,7 +403,7 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
   const previewGuidance = rollbackPreviewGuidance(preview)
   /** 会被**改动** / 会被**删除**的文件：与聊天里的回退预览同一对读法（引擎 preview.workspace 的同一份数据）。 */
   const previewFiles = readRollbackPreviewFiles(preview?.workspace)
-  /** 可勾选行 / 勾选结果（判定全在 src/ui/rollback-view.ts） */
+  /** 可勾选行 / 勾选结果（判定全在 src/ui/rollback/rollback-view.ts） */
   const selectionRows = rollbackSelectionRows(preview)
   const selectionBlocked = rollbackSelectionBlocksSubmit(selectionRows, selectedPaths)
   const selectionForeign = selectionRows.filter((row) => row.foreign).map((row) => row.path)

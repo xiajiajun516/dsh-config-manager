@@ -236,7 +236,7 @@ function filterConnectorBlock(block: McpConnectorExport, allow: readonly string[
 }
 export class McpAdapter implements ConfigAdapter<McpExportSection> {
   readonly id = 'mcp' as const;
-  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export-flow.ts 的导出目录各写一份
+  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export/export-flow.ts 的导出目录各写一份
   readonly displayName = sectionMeta('mcp').displayName;
   readonly defaultIncluded = sectionMeta('mcp').defaultIncluded;
   readonly portability = sectionMeta('mcp').portability;

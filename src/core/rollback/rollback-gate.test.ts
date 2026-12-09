@@ -1,5 +1,5 @@
 /**
- * 回合自动留点开关的**进程内**语义（issue #88 / #89，src/core/rollback-gate.ts）。
+ * 回合自动留点开关的**进程内**语义（issue #88 / #89，src/core/rollback/rollback-gate.ts）。
  *
  * 钉住四条：① 缺省关闭；② 变化才通知（同值不通知，避免写偏好时抖动 attach/detach）；
  * ③ 监听器抛错不影响开关本身与其它监听器；④ 解绑幂等。

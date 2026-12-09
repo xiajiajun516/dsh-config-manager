@@ -8,7 +8,7 @@
  *    否则每次渲染都是新标识、React 整棵子树重挂」。搬到**模块级组件**后这条隐患从根上消失
  *    （标识稳定），注释与理由一起搬走了。
  *
- * 本组件仍只做装配：判定全在 `ui/sync-settings-view.ts` 与 `sync-view.ts` 的纯函数里。
+ * 本组件仍只做装配：判定全在 `ui/sync/sync-settings-view.ts` 与 `sync-view.ts` 的纯函数里。
  * 回调由壳层绑定（每个回调都已经绑好了通道），所以这里一个网络调用、一个状态都不持有。
  */
 import type { ReactNode } from 'react'

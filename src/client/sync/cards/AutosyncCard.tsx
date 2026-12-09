@@ -2,7 +2,7 @@
  * t42 物理拆分（从 SyncSettingsView.tsx 拆出的渲染段，同领域目录平铺；v2 第 5 步主文件改名 SyncPanel.tsx）。
  *
  * 约定：只接收「渲染所需的数据 + 回调」；React 状态、副作用与网络调用仍由
- * SyncPanel 持有（单一状态源）；可测纯逻辑在 src/ui/sync-settings-view.ts。
+ * SyncPanel 持有（单一状态源）；可测纯逻辑在 src/ui/sync/sync-settings-view.ts。
  *
  * 2026-11-14 二次收口（用户要求「自动同步与加密与密码合成一页」+ Stitch 稿 D-39）：
  * 布局从「小节标题 + 竖排 .field」改成**行式设置行**（标签在左、控件在右、行高 34、0.5px 行线）——
@@ -64,7 +64,7 @@ function useAdvancingElapsedMs(snapshotElapsedMs: number | null): number | null 
 /** 间隔下拉的取值顺序（t42：随卡片一起从主文件迁出）。 */
 const AUTOSYNC_INTERVAL_OPTIONS: AutosyncInterval[] = ['5m', '15m', '30m', '60m', '6h', '12h', '24h']
 
-/** AutosyncInterval → 可读标签（键映射在 ui/sync-settings-view.ts，未命中时原样展示）。 */
+/** AutosyncInterval → 可读标签（键映射在 ui/sync/sync-settings-view.ts，未命中时原样展示）。 */
 function intervalLabel(iv: AutosyncInterval, t: TranslateNS<'config-manager-sync'>): string {
   const key: SyncAutosyncIntervalKey | null = autosyncIntervalKey(iv)
   return key === null ? iv : t(key)

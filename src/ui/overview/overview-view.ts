@@ -28,7 +28,7 @@ export interface OverviewSnapshotLite {
   entryCount: number
 }
 
-/** 定时备份状态最小形状（结构兼容 ui/backup-schedule.ts BackupScheduleStatus 子集）。 */
+/** 定时备份状态最小形状（结构兼容 ui/backup/backup-schedule.ts BackupScheduleStatus 子集）。 */
 export interface OverviewScheduleLite {
   enabled: boolean
   lastRunAt?: string

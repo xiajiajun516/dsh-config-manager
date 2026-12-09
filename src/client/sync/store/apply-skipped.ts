@@ -48,7 +48,7 @@ export function normalizeApplySkipped(value: unknown): ApplySkippedItem[] {
 }
 
 /**
- * npm 插件计划项的 id 前缀 —— 与宿主 `src/adapters/plugins.ts:55` 的 `PLUGIN_NPM_ITEM_PREFIX`
+ * npm 插件计划项的 id 前缀 —— 与宿主 `src/adapters/plugin/plugins.ts:55` 的 `PLUGIN_NPM_ITEM_PREFIX`
  * 同一判据（`src/sync/plugin-removals.ts:360` 的 `isNpmInstallItem` 就用它，单源）。
  * 客户端不能 import 宿主模块，所以这里复刻字面量，并由 `apply-skipped.test.ts` 读宿源码钉住不许漂。
  *

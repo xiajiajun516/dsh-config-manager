@@ -1,8 +1,8 @@
 /**
  * 「我的配置」（一键上传 / 查看 / 更新）浏览器半 —— `/api/dsh-config-manager/me/*` 的类型化 fetch 封装。
  *
- * 端点常量与请求封装都是**单一来源**：路由常量见 `common/routes.ts`，
- * `readJson` / `getJson` / `postJson`（统一超时 + 取消 + 错误映射）见 `common/http.ts`（W4 收敛）。
+ * 端点常量与请求封装都是**单一来源**：路由常量见 `common/infra/routes.ts`，
+ * `readJson` / `getJson` / `postJson`（统一超时 + 取消 + 错误映射）见 `common/infra/http.ts`（W4 收敛）。
  *
  * 端点契约（Host 半 src/index.ts 的 makeRoutes 按 docs/archive/2026-08-20-my-configs-design.md §4.2 实现）：
  * ```
@@ -33,7 +33,7 @@ export type { DeleteResult, ListingStatusResponse, MyItemEntry, MyRepoForm, Uplo
 
 /* ---------------------------------------------------------------- 端点常量 */
 
-/** 「我的配置」端点常量：**唯一来源** = `common/routes.ts`（W4 单点化），此处重导出保持导入面。 */
+/** 「我的配置」端点常量：**唯一来源** = `common/infra/routes.ts`（W4 单点化），此处重导出保持导入面。 */
 export { MY_CONFIGS_API };
 
 /** 「我的配置」请求选项（长操作 15 分钟；超时文案沿用缺省 `error.requestTimeout`（语境中立的通用超时，按秒插值））。 */

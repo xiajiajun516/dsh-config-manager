@@ -188,7 +188,7 @@ export const zh = {
   'sessions.unreadableEntries': '读不出 {count}',
   // 问题码 → 用户可读短标签（known-gaps G-24 剩余未做项 ③）：此前直接把机器码
   // （location-mismatch / duplicate-id / format-newer …）拼上屏，中英用户都读不懂；
-  // 映射表在 src/ui/session-issue-labels.ts，未知码回落 sessions.issue.unknown，绝不裸渲染。
+  // 映射表在 src/ui/session/session-issue-labels.ts，未知码回落 sessions.issue.unknown，绝不裸渲染。
   'sessions.issue.duplicateId': '同一会话 id 出现在多个工作区',
   'sessions.issue.locationMismatch': '日志位置与所属工作区不一致',
   'sessions.issue.headerUnreadable': '会话头读不出来',
@@ -450,7 +450,7 @@ export const zh = {
   'rollback.preview.files.empty': '工作区与该回退点一致，无需恢复',
   /* —— T15：**预览态**（点「回退」之前那一屏）的四态文案 ——
    * 判据只来自 preview 字段（available / overwrite / different / missing / reasonCode /
-   * session.restorable + 宿主 canRestore），**禁止解析 detail**；判定函数 = src/ui/rollback-view.ts 的
+   * session.restorable + 宿主 canRestore），**禁止解析 detail**；判定函数 = src/ui/rollback/rollback-view.ts 的
    * rollbackPreviewNote()（一处实现，聊天对话框调用它）。
    * ③a 与 ①② 的「会话仍会回退」变体都**不含**「无需恢复」——点下去真会 fork 子会话，
    * 说「无需恢复」就是假尾句（假尾句禁令）。 */

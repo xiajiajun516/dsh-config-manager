@@ -8,7 +8,7 @@
  * 只有「单次决策」类交互才用 Modal。
  *
  * 职责（严格按 AGENTS.md 的 UI 分层铁律）：
- *  · **本组件只装配**：判定与文案映射全在 `src/ui/foreign-view.ts` 的纯函数里（node 可测）；
+ *  · **本组件只装配**：判定与文案映射全在 `src/ui/foreign/foreign-view.ts` 的纯函数里（node 可测）；
  *  · **数据访问只走类型化 api 类**（`api.foreignSources` / `api.foreignImport`），组件内**不 fetch**；
  *  · 产出的 zipPath 经 `onReady` 上抛给既有导入向导（**绝不**新建第二套向导）。
  *
@@ -161,7 +161,7 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
   const producedSkips = foreignProducedSkips(produced?.skipped, uiT)
   /**
    * 三类已知有损的展示行（F-5）：尚未产包时 applicable=null（界面不渲染适用性徽章），
-   * 产包后按包内分区逐条标注是否适用。判定全在 src/ui/foreign-view.ts 的纯函数里。
+   * 产包后按包内分区逐条标注是否适用。判定全在 src/ui/foreign/foreign-view.ts 的纯函数里。
    */
   const lossyRows = foreignLossyRows(produced?.sections ?? null, uiT)
 

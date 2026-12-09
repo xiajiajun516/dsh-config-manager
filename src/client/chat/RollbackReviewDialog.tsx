@@ -297,7 +297,7 @@ export function RollbackReviewDialog({ sessionId, turn, port, rt, t, openChildSe
 
   const verdict = rollbackPreviewVerdict(preview)
   /**
-   * 预览态那句「工作区怎样怎样」= **一处实现**（src/ui/rollback-view.ts 的 rollbackPreviewNote）：
+   * 预览态那句「工作区怎样怎样」= **一处实现**（src/ui/rollback/rollback-view.ts 的 rollbackPreviewNote）：
    * 判据只来自 preview 字段 + 宿主 canRestore，四种情形说四句不同的话（③a 不含「无需恢复」——
    * 点下去真会 fork 子会话，说「无需恢复」是假尾句）。
    */

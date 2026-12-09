@@ -315,8 +315,8 @@ function samplePlan(): ImportPlan {
  * 2026-09：市场通道与导入页共用同一套 Selection 语义（默认全选、全选含高风险分区），
  * 原「逐分区批准」实现（`defaultApprovals` / `buildApprovedPlan` / `approvedAdapterSummary` /
  * `approvalRows`）已删除，其行为等价测试同步移除；选择语义本身在
- * `src/ui/selection-model.test.ts`，市场特有的逐项摘要/高风险清单在
- * `src/ui/market-import.test.ts`。
+ * `src/ui/selection/selection-model.test.ts`，市场特有的逐项摘要/高风险清单在
+ * `src/ui/import/market-import.test.ts`。
  */
 
 test('market-view: filterMarketItems 搜索命中 name/author/description 与 categories（P2-⑭）', () => {

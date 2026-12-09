@@ -3,7 +3,7 @@
  * + 分组列表 + 导出（JSON/Markdown）。
  *
  * 数据流：`HistoryApi.list()` 读取（经 Host 侧 sanitizeEntry 已脱敏）；纯函数渲染模型
- * `src/ui/history-model.ts`（node 可测）分组/统计/过滤；`HistoryPanel` 只做装配（渲染 + 交互）。
+ * `src/ui/shell/history-model.ts`（node 可测）分组/统计/过滤；`HistoryPanel` 只做装配（渲染 + 交互）。
  * 状态组件内自持（useState）：低频面板不持久化列表（历史可随时重载）。
  *
  * 安全：所有 summary/error 文本渲染前过 redact() 兜底（存储已清洗，双保险）；

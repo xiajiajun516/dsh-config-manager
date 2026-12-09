@@ -2,7 +2,7 @@
  * Config Manager 设置页（settings.section 入口）—— Workbench Shell（2026-09 Full UI Rebuild）。
  *
  * 结构（画布 ≈ 564 × 720，800px 设置弹窗内）：
- *   ├ shellNav：图标 + 短标签页签（放不下的自动进「更多 ▾」，判定见 ui/nav-model.ts）
+ *   ├ shellNav：图标 + 短标签页签（放不下的自动进「更多 ▾」，判定见 ui/shell/nav-model.ts）
  *   │          + 右侧三个图标动作（⌘K / 活动 / 关于）
  *   ├ (SAFE MODE 横幅：仅恢复待处理时出现)
  *   ├ shellContent：页面（shellMain）与流程面板（taskPanel）共用这一块
@@ -102,7 +102,7 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
    * v1 把「放不下」当成可发现性问题（隐藏滚动条 + 两侧渐隐遮罩），用户得按住 shift 才滚得动。
    * v2 承认它是**容量问题**：放不下就从末项开始移进「更多 ▾」，绝不把页签藏在视口外。
    *
-   * 判定在 `ui/nav-model.ts`（纯函数 + 单测）；这里只负责**实测**宽度 —— 标签文案随语言变化，
+   * 判定在 `ui/shell/nav-model.ts`（纯函数 + 单测）；这里只负责**实测**宽度 —— 标签文案随语言变化，
    * 按字数估算必然失准（中英混排、字号、系统缩放都会影响）。
    */
   const navRef = useRef<HTMLDivElement | null>(null)
@@ -407,11 +407,11 @@ const navLayoutResult = navWidths === null
     return () => { window.removeEventListener('keydown', onKeyDown) }
   }, [])
 
-  /** 命令面板的可用性上下文（每次渲染现算；判定全在 ui/commands.ts）。 */
+  /** 命令面板的可用性上下文（每次渲染现算；判定全在 ui/shell/commands.ts）。 */
   const commandCtx: CommandContext = { recoveryRequired, runningCount }
 
   /**
-   * 命令分发：命令表是纯数据（ui/commands.ts），执行落在这里 —— 只有壳层认识 store 与 api。
+   * 命令分发：命令表是纯数据（ui/shell/commands.ts），执行落在这里 —— 只有壳层认识 store 与 api。
    * **命令表里的每个 id 这里都必须有一条**（认不出的 id 会静默什么都不做），反之亦然。
    */
   const runCommand = (id: string): void => {

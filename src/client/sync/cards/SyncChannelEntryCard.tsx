@@ -2,7 +2,7 @@
  * t42 物理拆分（从 SyncSettingsView.tsx 拆出的渲染段，同领域目录平铺；v2 第 5 步主文件改名 SyncPanel.tsx）。
  *
  * 约定：只接收「渲染所需的数据 + 回调」；React 状态、副作用与网络调用仍由
- * SyncPanel 持有（单一状态源）；可测纯逻辑在 src/ui/sync-settings-view.ts。
+ * SyncPanel 持有（单一状态源）；可测纯逻辑在 src/ui/sync/sync-settings-view.ts。
  * 唯一例外是**纯展示的展开态**：它不跨渲染段共享、不触发副作用、不参与任何判定，
  * 由本组件自己持有才不必给壳层再添一对 state/props（棘轮 0 余量）。
  */

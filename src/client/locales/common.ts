@@ -9,7 +9,7 @@ export const zh = {
   // 入口
   'section.label': '备份与迁移',
   'section.description': '导出 / 导入 / 迁移 DSH 配置（备份不含密钥，加密备份可选）',
-  // 分区显示名（SectionId → 文案；唯一映射见 common/section-labels.ts。UI-08）
+  // 分区显示名（SectionId → 文案；唯一映射见 common/data/section-labels.ts。UI-08）
   'section.settings': '设置',
   'section.ui': 'UI 偏好',
   'section.providers': 'Provider 与模型',
@@ -69,7 +69,7 @@ export const zh = {
 export const en: Record<keyof typeof zh, string> = {
   'section.label': 'Backup & Migration',
   'section.description': 'Export / import / migrate DSH configuration (backups exclude secrets; encrypted backups optional)',
-  // Section display names (SectionId → text; the single mapping lives in common/section-labels.ts, UI-08)
+  // Section display names (SectionId → text; the single mapping lives in common/data/section-labels.ts, UI-08)
   'section.settings': 'Settings',
   'section.ui': 'UI Preferences',
   'section.providers': 'Providers & Models',

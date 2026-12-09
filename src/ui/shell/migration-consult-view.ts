@@ -8,7 +8,7 @@
  *  - 将应用摘要（willApply）
  *
  * 安全：所有展示文本渲染前由 UI 层 redact() 兜底；本模型只做结构转换，不引入敏感值。
- * 文案走 UiT（zh 源 / en 镜像，见 src/ui/i18n.ts）。
+ * 文案走 UiT（zh 源 / en 镜像，见 src/ui/i18n/i18n.ts）。
  */
 import type { UiT } from '../i18n/i18n.ts';
 import type {

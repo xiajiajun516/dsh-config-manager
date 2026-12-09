@@ -36,7 +36,7 @@ export class MarketPrepareError extends Error {
  * 分区可移植性判定（F6 share 模式排除依据）——**唯一来源 = 分区注册表**（t31）。
  *
  * 改动前这里内联了一份 15 项静态表，与 `src/adapters/*` 的 `portability` 属性、
- * `ui/export-flow.ts` 的内置目录三处并行维护（同一事实三份）。现在直接读注册表，
+ * `ui/export/export-flow.ts` 的内置目录三处并行维护（同一事实三份）。现在直接读注册表，
  * 且 `sectionMeta` 对未注册 id 会抛错（不静默按 portable 放行）。
  *
  * 读侧纪律不变：本模块仍是纯函数（注册表零 node 依赖、无副作用），不引入任何运行时状态。

@@ -17,7 +17,7 @@ import type { UiT } from '../../ui/i18n/i18n.ts'
 import { getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/infra/http.ts'
 import { INCIDENT_API } from '../common/infra/routes.ts'
 
-/** 端点常量：唯一来源 = common/routes.ts，此处重导出保持既有导入面。 */
+/** 端点常量：唯一来源 = common/infra/routes.ts，此处重导出保持既有导入面。 */
 export { INCIDENT_API }
 
 /** 请求选项（与 recovery 一致的长操作超时；文案沿用 error.recoveryTimeout）。 */

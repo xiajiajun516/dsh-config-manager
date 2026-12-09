@@ -112,7 +112,7 @@ function profileErrorText(t: TranslateNS<'config-manager'>, error: unknown): str
   return t('profiles.error.generic', { message: redact(message) })
 }
 
-/** 复制文本到剪贴板（与 HomePanel 同一交互约定：结果以 Toast 反馈；剪贴板调用走 common/clipboard.ts）。 */
+/** 复制文本到剪贴板（与 HomePanel 同一交互约定：结果以 Toast 反馈；剪贴板调用走 common/infra/clipboard.ts）。 */
 function copyText(text: string, t: TranslateNS<'config-manager'>, okKey: 'profiles.copied' | 'profiles.launch.copiedUrl' | 'profiles.duplicate.copiedInstall' = 'profiles.copied'): void {
   void copyTextToClipboard(text).then((ok) => {
     if (ok) toast.ok(t(okKey))

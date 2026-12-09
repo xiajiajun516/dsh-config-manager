@@ -2,7 +2,7 @@
  * 「本地有没有会进载荷的改动」的判定（§3.1 上传「看变化」；从 sync-engine 拆出，体量棘轮只许下调）。
  *
  * 为什么单独一层：判据必须与推送载荷**同集合、同字节口径** —— 比对里剔掉的易变字段必须同时从
- * 载荷剔除，否则每轮轮询都真推一次（字节口径的唯一实现是 adapters/file-collection.ts 的
+ * 载荷剔除，否则每轮轮询都真推一次（字节口径的唯一实现是 adapters/files/file-collection.ts 的
  * comparableContent()，实测见 docs/evidence/sync-channel.md）。散在引擎里既没法单测，也没人敢改。
  */
 import type { ConfigAdapter, ExportSection, HostContext, SecretScanner } from '../core/types.ts';

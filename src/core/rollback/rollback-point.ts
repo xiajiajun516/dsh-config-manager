@@ -166,7 +166,7 @@ interface ForeignEvidence {
   absentAtForeignPoint: boolean
 }
 
-/** 活跃时间窗的**读**端口（core/rollback-activity.ts 的实现注入；缺省 = 没有时间证据） */
+/** 活跃时间窗的**读**端口（core/rollback/rollback-activity.ts 的实现注入；缺省 = 没有时间证据） */
 export interface RollbackActivityPort {
   hasDataFor(sessionId: string): boolean
   sessionsActiveAt(at: number, toleranceMs?: number): string[]
@@ -554,7 +554,7 @@ export interface RollbackPreviewFile {
    */
   truncated: boolean
   /**
-   * true = 该文件在留点**之后**是**别的会话**写的（写入归属台账证明；见 core/rollback-attribution.ts）。
+   * true = 该文件在留点**之后**是**别的会话**写的（写入归属台账证明；见 core/rollback/rollback-attribution.ts）。
    * 界面据此默认不勾选它（用户仍可勾上）。缺字段 / false = **没有归属证据**，
    * 而不是「本会话写的」——「未判定」与「确知是本会话」必须分开。
    */
@@ -5398,7 +5398,7 @@ const FORK_HEADER_SCAN_BYTES = 64 * 1024
 /**
  * 读一个会话日志头的 fork 视图（只读、有界、失败一律 null）。
  *
- * 字段口径与 `utils/session-log.ts` 的 `readLogHeaderFromBytes` **同源**（父对话 id 在磁盘 header 里
+ * 字段口径与 `utils/session/session-log.ts` 的 `readLogHeaderFromBytes` **同源**（父对话 id 在磁盘 header 里
  * 叫 `parentSession`、DSH 的 RPC 投影才叫 `parentSessionId`，两种写法都认）；那边不暴露 fork 标记
  * （`isSeeded` / `seedLength`），而这条标记是安全的要害：**只有 fork 子会话才允许按回合上溯**。
  */

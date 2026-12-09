@@ -6,7 +6,7 @@
  * 宿主把它挂在既有 recovery **prefix 路由**内部按 path 分发，因此不新增注册路由条目。
  *
  * 三条纪律（与旧检查点展示模型同源，改名不改口径）：
- *  ① **不 import src/core/rollback-point.ts（或任何 core 模块）** —— 那条链经 node:fs 依赖宿主运行时，
+ *  ① **不 import src/core/rollback/rollback-point.ts（或任何 core 模块）** —— 那条链经 node:fs 依赖宿主运行时，
  *     一旦进 client bundle，DSH loader 会报 missed the module table（AGENTS.md 的 client bundle 铁律）。
  *     因此这里按「线协议结构子集」重新声明类型（字段只取展示所需，缺字段一律回落安全值）。
  *  ② **本模块不产出任何用户可见文案**：只回传字典键（rollback.*），zh/en 在 recovery-locales.ts。
@@ -16,7 +16,7 @@
  * 两态纪律（S2）：只有 `workspace` 与 `session`。第三态 `config` 与「同点判定」已随检查点一起删除：
  * 任何非两态的 state 字符串都回落 rollback.state.unknown，本模块**不出现** config 态。
  *
- * 线协议形状（与 T1 宿主侧 src/core/rollback-point.ts 逐字段对齐，2026-10-10 双人确认）：
+ * 线协议形状（与 T1 宿主侧 src/core/rollback/rollback-point.ts 逐字段对齐，2026-10-10 双人确认）：
  *  - points[] = { id, createdAt, sessionId, turn, kind, protected, incomplete, note, spreadMs, segments:[…] }，
  *    segments **恒为 [workspace, session] 两项**；
  *  - preview.workspace = { overwrite, different, missing, createdAfter(数), leftovers(路径清单,≤20), leftoversTruncated }，
@@ -109,13 +109,13 @@ const MODE_KEYS: Record<RollbackMode, string> = {
  * code 白名单：**只有这些码进字典**，其余一律回落 unknown ——
  * 宿主若新增码而字典没跟上，界面显示「未识别的错误码」而不是把机器码拼上屏。
  *
- * 与宿主引擎 `src/core/rollback-point.ts` 的 `RollbackCode` 联合**逐条对应**（core 不能进
+ * 与宿主引擎 `src/core/rollback/rollback-point.ts` 的 `RollbackCode` 联合**逐条对应**（core 不能进
  * client bundle，所以只能在这里镜像一份；t3 已按 T1 的最终码表补齐 31 条，t10 补
  * `no-recorded-files` ⇒ 32 条）。顶层 code 与 segments[].reasonCode / warnings 共用同一枚举，
  * 所以一份白名单同时服务三处渲染。
  *
  * ⚠️ **这份镜像与引擎码表的等价性有守卫**：`rollback-view.test.ts` 的「码表镜像 != 引擎码表即红」
- * 用例从 `src/core/rollback-point.ts` 源码级读出 `RollbackCode` union，双向断言集合相等
+ * 用例从 `src/core/rollback/rollback-point.ts` 源码级读出 `RollbackCode` union，双向断言集合相等
  * （引擎新增码忘了补这里、或这里多写了引擎没有的码，都会立刻变红 —— 本次 t10 的
  * `no-recorded-files` 就是因为缺这条对照而静默漂移过一轮）。
  */
@@ -266,7 +266,7 @@ export const ROLLBACK_MAX_POINTS_GUARDS_TOTAL = 50
 /**
  * 台账保留上限的**生效值**（env-D10）。
  *
- * 宿主 `list()` 会回传引擎真实配置（`core/rollback-point.ts` 的 list 把注入过的
+ * 宿主 `list()` 会回传引擎真实配置（`core/rollback/rollback-point.ts` 的 list 把注入过的
  * `maxRecords / maxRecordsPerSession / maxGuards` 一并带回）；界面此前一律用上面的编译期常量，
  * 宿主调过上限时用户会按界面上的错数字判断该删哪些点。字段缺失（老宿主 / 未接线）才回落常量。
  *
@@ -291,7 +291,7 @@ export function rollbackRetentionLimits(list: RollbackListResult | null): {
  * 预览不可回退时的原因键（按宿主真实形状分派；**绝不回落 rollback.code.unknown**）。
  *
  * 注意（t22 冻结口径）：救援点**可以**作为回退目标 —— 引擎 canRestore = !protected && !incomplete &&
- * 至少一段可恢复（**不含** kind!=='guard'，见 src/core/rollback-point.ts:1531）。所以这个键**只在
+ * 至少一段可恢复（**不含** kind!=='guard'，见 src/core/rollback/rollback-point.ts:1531）。所以这个键**只在
  * 宿主真的拒绝了一个看起来可恢复的救援点**（canRestore=false 且不是 protected/incomplete/无可用段）时使用，
  * 不是「救援点一律不可回退」。
  */
@@ -428,7 +428,7 @@ export type RollbackCount = number | readonly string[]
 /**
  * 预览里「回退会改动的一个文件」的动作。
  *
- * 与引擎（`src/core/rollback-point.ts` 的 `RollbackPreviewFileStatus`）**逐字同形**：
+ * 与引擎（`src/core/rollback/rollback-point.ts` 的 `RollbackPreviewFileStatus`）**逐字同形**：
  *  · `overwrite` = 覆盖已有文件；`create` = 当前不存在（回退会重新创建）；
  *  · `delete` **不由 `files[]` 产出**：整文件删除走**另一条**清单
  *    （`RollbackWorkspacePreview.removals` = 会删的，`createdSkipped` = 拒删的）——
@@ -456,7 +456,7 @@ export interface RollbackPreviewFile {
   /** true = 本次没有可信行数（added/removed 均为 null）。**宁可说「不知道」，也绝不谎报行数。** */
   truncated: boolean
   /**
-   * true = 该文件在留点**之后**是**别的会话**写的（写入归属台账证明；见 core/rollback-attribution.ts）。
+   * true = 该文件在留点**之后**是**别的会话**写的（写入归属台账证明；见 core/rollback/rollback-attribution.ts）。
    * 界面据此默认不勾选它（用户仍可勾上）。缺字段 / false = **没有归属证据**，
    * 而不是「本会话写的」——「未判定」与「确知是本会话」必须分开。
    */
@@ -794,7 +794,7 @@ export interface RollbackPointRowView {
   rewindable: boolean
   /**
    * 可删：受保护点与**救援点**都不可删（宿主 remove 一律 protected-point）。
-   * 与 rewindable **互相独立**（引擎 canRemove / canRestore 两门，src/core/rollback-point.ts:1530-1531）。
+   * 与 rewindable **互相独立**（引擎 canRemove / canRestore 两门，src/core/rollback/rollback-point.ts:1530-1531）。
    */
   removable: boolean
   /** 用户自由文本：**渲染前已过 redact** */
@@ -1344,7 +1344,7 @@ export function rollbackPreviewNote(input: {
  * 预览里的「可回退 / 可删除」判定。
  *
  * **原因键按宿主真实形状分派**（引擎 preview 恒回 `code:'ok'`，靠 canRestore/canRemove 表达拒绝 ——
- * 见 src/core/rollback-point.ts:1530-1531：`canRemove = !protected && kind!=='guard'`（删除门）与
+ * 见 src/core/rollback/rollback-point.ts:1530-1531：`canRemove = !protected && kind!=='guard'`（删除门）与
  * `canRestore = !protected && !incomplete && (workspaceRestorable || sessionRestorable)`（回退门）**互相独立**）：
  *   ① 受保护点 → rollback.code.protected-point（引擎 remove/rewind 都拒）
  *   ② 两态不全 → rollback.preview.reason.incomplete（引擎要 allowPartial 才放行）

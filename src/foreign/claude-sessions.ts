@@ -11,7 +11,7 @@
  * 三条硬约束：
  *  ① **格式版本必须来自目标机**：DSH 对非本 build 的 header.version 直接拒绝，且列表里**静默跳过**
  *     （用户看到的是「对话消失」，见本仓 G-23）。本模块不猜版本：调用方必须传入
- *     （宿主用 utils/session-format.ts 的 resolveSessionFormatVersion 解析）；本模块只实现 3。
+ *     （宿主用 utils/session/session-format.ts 的 resolveSessionFormatVersion 解析）；本模块只实现 3。
  *  ② **行的形态按 DSH 自己的 codec 对齐，不按本模块的想象**：surfaceOp 标记（user/message、
  *     assistant/message、tool/result 必需）、可选空字段必须省略（request/header 的 tools: [] 会被拒）、
  *     header 的 isSeeded / delegationDepth 必填。这套最小事件集由真实 codec 的

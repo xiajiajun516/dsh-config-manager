@@ -23,7 +23,7 @@ export function runStateProgress(state: RunState): RunProgress {
 }
 
 /**
- * run 类型 → 运行中的阶段文案 id（阶段表见 `src/ui/progress.ts` 的 STAGE_KEYS）。
+ * run 类型 → 运行中的阶段文案 id（阶段表见 `src/ui/shell/progress.ts` 的 STAGE_KEYS）。
  *
  * 为什么必须按类型分开：原先「非导出」一律映射成 `executing`，于是**定时备份 / 自动同步 /
  * 快照恢复**在运行中心里全都显示「正在应用配置（插件安装可能需要较长时间）…」—— 那是导入的文案，

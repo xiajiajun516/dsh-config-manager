@@ -2,7 +2,7 @@
  * 导入向导的各步骤视图（每个步骤一个具名子组件）
  *
  * t45 物理拆分：从 client/import/ImportWizardView.tsx 抽出。
- * 职责：只做渲染与交互接线（业务派生在 src/ui/import-wizard.ts，状态在 use-import-wizard-controller.ts）。
+ * 职责：只做渲染与交互接线（业务派生在 src/ui/import/import-wizard.ts，状态在 use-import-wizard-controller.ts）。
  * 行为与视觉保持不变（JSX 逐字搬运，仅参数化）。
  */
 import type { ChangeEvent, MutableRefObject } from 'react'
@@ -282,7 +282,7 @@ export function ConflictsStage(props: {
   /**
    * 危险目标自 2026-11-28 起重新是可决策项：宿主把 extras 的危险目标标成 `Conflict`/`error`，
    * 本步按分区折叠成组、可执行面单独成组固定最后，逐项选边或点顶部整批。降级归一那层桥已删，
-   * 旧计划里的降级项按普通覆盖项留着（写侧只认逐项 useImported，见 `src/adapters/extras.ts`）。
+   * 旧计划里的降级项按普通覆盖项留着（写侧只认逐项 useImported，见 `src/adapters/extras/extras.ts`）。
    * 「下一步」的闸门仍是 `hasUnresolved`：没决策的冲突项不能跳过。
    */
   return (
@@ -372,7 +372,7 @@ export function SecretsStage(props: {
  * 列表里），而本插件是逐字节搬运，所以用户必须能在导入前显式决定：中止（缺省，零写入）/
  * 跳过这些会话（其余照常导入）/ 仅提示照常导入。三选一 + 结果回显缺一不可。
  *
- * 判据全部来自 `src/ui/session-format-disposition.ts`（与宿主 409 判定同一个纯函数）：
+ * 判据全部来自 `src/ui/session/session-format-disposition.ts`（与宿主 409 判定同一个纯函数）：
  * 组件只做渲染，不自己判断「读不了」。
  */
 export function SessionFormatDispositionField(props: {

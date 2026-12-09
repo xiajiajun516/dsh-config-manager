@@ -968,7 +968,7 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
    * `adapter.validate.fileSection`（'文件分区数据必须是对象'，不含 `{subject}` 占位符），与骨架缺省的
    * `adapter.validate.object` + `{subject}` 是**键**级差异 —— 第 5 参 subject 补不了它。t11 给骨架加了
    * 可选第 6 参 `objectMessageKey`，这里传专用键：5 个分区的用户可见报错文案与改造前**逐字相同**，
-   * 同时不放任何手写样板。等价由 src/adapters/file-collection.test.ts 与 outputs/t7-equiv/ 的差分脚本钉住。
+   * 同时不放任何手写样板。等价由 src/adapters/files/file-collection.test.ts 与 outputs/t7-equiv/ 的差分脚本钉住。
    */
   async validate(data: FilesSection, msg: MsgFunc = zhMsg): Promise<ValidationResult> {
     // 第 5 参 subject 传 this.id 即骨架缺省语义（专用键不含 {subject}，取值不影响输出）

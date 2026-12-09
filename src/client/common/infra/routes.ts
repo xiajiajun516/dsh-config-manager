@@ -160,7 +160,7 @@ export const SYNC_API = {
  *
  * 已接：任务列表 / 概览计数 / 差异预览 / 设备表 / 运行入口 / 快照对象清单。
  * 答案形状恒为 `SyncV2Result`（判别联合）：**非 2xx 也是答案**（501/503 表达「我说不出」），
- * 所以读端点走 `getJsonAnswer` 而不是 `getJson` —— 详见 `common/http.ts` 的 `JsonAnswer`。
+ * 所以读端点走 `getJsonAnswer` 而不是 `getJson` —— 详见 `common/infra/http.ts` 的 `JsonAnswer`。
  * conflict / restore / undo 三条仍不在本族：界面今天不接（`v2/conflict` 的对象级三侧 hash 源不存在，
  * `v2/undo` 的账本无生产者；`v2/restore` 的真源在 `snapshotObjects` + 单对象写，见同步页计划）。
  */

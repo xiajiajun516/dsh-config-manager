@@ -1,5 +1,5 @@
 /**
- * 形变图标层（common/morph-icons.ts）的守卫。
+ * 形变图标层（common/primitives/morph-icons.ts）的守卫。
  *
  * 这里断言的不是「能编译」，而是**形变在数学上成立**：chevron-right → chevron-down 必须是
  * 纯旋转（θ = 90°、无缩放/剪切），且 t=0 / t=1 的端点恰好是源图标与目标图标。这条性质正是

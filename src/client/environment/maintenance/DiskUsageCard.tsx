@@ -10,7 +10,7 @@
  *  - 回收过期备份文件是**显式勾选**的第二档 —— 那是用户的备份文件，未勾选就不动，且走 danger 确认；
  *  - 快照（导入前安全网）与同步数据**永不在候选集内**，界面文案如实说明。
  *
- * 业务判定全在 `src/ui/disk-usage-view.ts`（node 可测）；本组件只做装配与状态。
+ * 业务判定全在 `src/ui/library/disk-usage-view.ts`（node 可测）；本组件只做装配与状态。
  *
  * 本文件是**从构建产物（lib/client.js，2026-10-02T23:33Z）还原**的：一次误用的通配删除
  * 把它连同两个仍在使用的组件一起删掉了，而它在 git 里从未被跟踪（一直是 `??`），
@@ -116,7 +116,7 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
         const result = run.value
         setReport(result.report)
         if (includeExpired) onBackupsChanged?.()
-        // e2e-F3：呈现判定在 ui/disk-usage-view.ts（「目录不存在」不是失败）；组件只按 kind 挑 toast
+        // e2e-F3：呈现判定在 ui/library/disk-usage-view.ts（「目录不存在」不是失败）；组件只按 kind 挑 toast
         const outcome = cleanupOutcome(
           { removed: result.removed, freedBytes: result.freedBytes, errors: result.errors, report: result.report, requested: result.requested },
           { t, formatBytes },

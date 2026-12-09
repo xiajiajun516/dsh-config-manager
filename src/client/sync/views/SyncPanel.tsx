@@ -104,7 +104,7 @@ export interface SyncPanelProps {
   t: TranslateNS<'config-manager-sync'>
   /**
    * config-manager 命名空间的翻译器：仅用于**分区显示名**（section-labels 的 sectionLabeler）。
-   * 分区名只经 common/section-labels.ts 的单一映射，禁止在本文件里另建一套（术语漂移）。
+   * 分区名只经 common/data/section-labels.ts 的单一映射，禁止在本文件里另建一套（术语漂移）。
    */
   cmT: TranslateNS<'config-manager'>
 }
@@ -461,7 +461,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   const githubPollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** 通道配置自动保存：防抖 timer（关闭设置页前 flush，不丢输入） */
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  /** 保存防重入状态机的纯数据（在途标记 + 待发改动；t42 起由 ui/sync-settings-view.ts 决策） */
+  /** 保存防重入状态机的纯数据（在途标记 + 待发改动；t42 起由 ui/sync/sync-settings-view.ts 决策） */
   const saveQueueRef = useRef<SaveQueueState>({ inFlight: false, pending: null })
   /** P9-4/P9-5 时序守卫：用户改过但未落盘的表单字段 / 断开世代号 */
   const dirtyRef = useRef<Set<string>>(new Set()); const epochRef = useRef(0)
@@ -493,7 +493,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
       const selByCh = info.syncSelectionByChannel
       const autoByCh = info.autosyncByChannel
       const credByCh = info.syncCredentialsByChannel
-      // t42：字段回填（缺省值 / 凭据布尔 / 模式恒 advanced）下沉到 ui/sync-settings-view.ts；
+      // t42：字段回填（缺省值 / 凭据布尔 / 模式恒 advanced）下沉到 ui/sync/sync-settings-view.ts；
       // 「推荐分区」与「sessions 上限归一化」两条规则仍住在 sync-view.ts，这里算好传进去。
       const backfill = (ch: SyncChannel): Partial<ChannelSyncState> => {
         const sel = selByCh?.[ch]
@@ -650,7 +650,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
     gistToken: s.gistToken,
   })
 
-  /** 表单快照 → 请求体（t42 起组装逻辑在 ui/sync-settings-view.ts，组件只装配） */
+  /** 表单快照 → 请求体（t42 起组装逻辑在 ui/sync/sync-settings-view.ts，组件只装配） */
   const payload = (): SyncPushPayload => buildSyncChannelBody(formOf(state))
 
   /* ------------------------------------------------ 通道配置持久化（全自动保存：防抖 + 卸载补发） */
@@ -662,7 +662,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   /** 实际发送保存请求：成功清空已入库的 password/token 并刷新凭据徽章；失败保留表单值以便重试。
    *  防重入：保存中又排入新改动 → 完成后补发。成功只闪「已保存」徽章（弹窗标题行），失败必须提示。 */
   const doSaveConfig = async (payloadToSave: SyncPushPayload): Promise<void> => {
-    // t42：防重入状态机（在途 → 记下最新待发改动并返回 'queue'）在 ui/sync-settings-view.ts
+    // t42：防重入状态机（在途 → 记下最新待发改动并返回 'queue'）在 ui/sync/sync-settings-view.ts
     const decision = saveQueueOnRequest(saveQueueRef.current, payloadToSave)
     saveQueueRef.current = decision.state
     if (decision.action === 'queue') return
@@ -788,7 +788,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
     patchGithub({ phase: 'polling' })
     try {
       const poll = await api.githubPoll(flowId)
-      // t42：下一步决策（pending 的自适应延迟 / interval 兜底 / 终止态）在 ui/sync-settings-view.ts
+      // t42：下一步决策（pending 的自适应延迟 / interval 兜底 / 终止态）在 ui/sync/sync-settings-view.ts
       const decision = githubPollDecision(poll, state.github.interval)
       if (decision.phase === 'waiting') {
         patchGithub({ phase: 'waiting' })
@@ -868,7 +868,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
 
   /**
    * 组装 push/preview 的公共载荷（分区选择 + 加密选项；密码仅内存）。
-   * t42：组装逻辑下沉到 ui/sync-settings-view.ts 的 buildSyncPushBody（node 单测覆盖
+   * t42：组装逻辑下沉到 ui/sync/sync-settings-view.ts 的 buildSyncPushBody（node 单测覆盖
    * 「sessions 必须显式放行」「includeSecrets ⇒ encrypt」两条安全默认）。
    */
   const buildPushPayload = (): SyncPushPayload & { encryptPassword?: string } =>
@@ -941,7 +941,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
     const ch = channel
     const cur = stateRef.current.byChannel[ch]
     try {
-      // t42：请求体组装（恒 advanced / 未给出字段沿用当前值 / 空密码不携带）下沉到 ui/sync-settings-view.ts
+      // t42：请求体组装（恒 advanced / 未给出字段沿用当前值 / 空密码不携带）下沉到 ui/sync/sync-settings-view.ts
       const res = await api.saveSelection(buildSelectionRequest(ch, cur, p))
       // 回填「已保存」布尔（Host 只回状态，永不回值）
       patchChannelState(ch, {
@@ -977,7 +977,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
    * （用户要求：手动取消勾选即清除保存的密码），并清空输入框（密钥必须加密，安全底线）。
    */
   const setEncrypt = (channel: SyncChannel, next: boolean): void => {
-    // t42：联动规则（关加密 ⇒ 取消导出密钥 + 清空输入 + 删已保存密码）在 ui/sync-settings-view.ts
+    // t42：联动规则（关加密 ⇒ 取消导出密钥 + 清空输入 + 删已保存密码）在 ui/sync/sync-settings-view.ts
     const linked = encryptToggle(next, channelStateOf(channel))
     patchChannelOf(channel, linked.channelPatch)
     void saveSelection(channel, linked.selectionPatch)
@@ -995,7 +995,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
 
   /** 当前通道导出密钥开关（持久化）。勾选时自动联动选中加密（密钥绝不明文进同步通道）。 */
   const setIncludeSecrets = (channel: SyncChannel, next: boolean): void => {
-    // t42：勾「导出密钥」自动打开加密（密钥绝不明文上行）——规则在 ui/sync-settings-view.ts
+    // t42：勾「导出密钥」自动打开加密（密钥绝不明文上行）——规则在 ui/sync/sync-settings-view.ts
     const linked = includeSecretsToggle(next, channelStateOf(channel))
     patchChannelOf(channel, linked.channelPatch)
     void saveSelection(channel, linked.selectionPatch)

@@ -21,11 +21,11 @@
  *  ③ **未检测到 ≠ 错误**：found=false 是正常状态（未安装），用中性徽章；
  *     只有 skipped 里真有码时才升到警示色。
  *
- * 本模块**不含任何文案字面量**：所有用户可见文本来自注入的 `UiT`（src/ui/i18n.ts）。
+ * 本模块**不含任何文案字面量**：所有用户可见文本来自注入的 `UiT`（src/ui/i18n/i18n.ts）。
  */
 import type { ForeignSkip, ForeignSkipCode, ForeignSourceId } from '../../foreign/types.ts'
 // 「文件类分区」的判定只取注册表这一份权威（t29）——不得在这里另抄一份分区清单
-// （section-registry 是零依赖模块，client bundle 侧的 ui/export-flow.ts 已在用）。
+// （section-registry 是零依赖模块，client bundle 侧的 ui/export/export-flow.ts 已在用）。
 import { isFileSection, isSectionId } from '../../schema/section-registry.ts'
 import type { UiT, UiTextKey } from '../i18n/i18n.ts'
 
@@ -218,7 +218,7 @@ export function foreignSkipLine(skip: ForeignSkip, t: UiT): ForeignSkipLine {
   const line: ForeignSkipLine = {
     code: skip.code,
     // 已知码走冻结映射（类型层保证键存在）；未知码回退 'foreign.skip.<code>'，
-    // UiT 对未注册键**原样返回键名**（见 src/ui/i18n.ts 的 makeUiT），因此界面
+    // UiT 对未注册键**原样返回键名**（见 src/ui/i18n/i18n.ts 的 makeUiT），因此界面
     // 不会显示 undefined，而是显示一个可搜索的稳定标识。
     key: (isKnownSkipCode(skip.code) ? FOREIGN_SKIP_KEY[skip.code] : key) as UiTextKey,
     text: t((isKnownSkipCode(skip.code) ? FOREIGN_SKIP_KEY[skip.code] : key) as UiTextKey),

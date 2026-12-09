@@ -8,7 +8,7 @@ import { isRecord } from '../utils/guards.ts'
  */
 
 
-// 字节级工具（projectKey 形状 / 首帧 cwd 读写 / 多 generation 改写）已抽到 utils/session-log.ts：
+// 字节级工具（projectKey 形状 / 首帧 cwd 读写 / 多 generation 改写）已抽到 utils/session/session-log.ts：
 // 宿主在线路径与 CLI 离线修复共用同一份实现（避免两处口径漂移）。
 
 /* --------------------------------------------- 会话存储读侧兼容（F-1） */

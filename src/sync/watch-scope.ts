@@ -19,7 +19,7 @@
  *    上下行」的铁律直接冲突；
  *  - **只监听 `profiles/<p>` 下的具体文件与 `patches/`**，绝不递归 `profiles/`：
  *    那下面有整个 pnpm 依赖树；
- *  - `self` 分区只监听白名单里那几个 `*.json`（与 `src/adapters/self.ts` 的
+ *  - `self` 分区只监听白名单里那几个 `*.json`（与 `src/adapters/self/self.ts` 的
  *    SELF_CONFIG_FILES 对齐），**刻意不监听 `sync/sync-state.json` / `sync/sync-history.json` /
  *    `sync/sync-autosync.json` / `sync/backup-schedule.json`** —— 调度器每轮都会改写它们，
  *    监听就是自激循环；
@@ -68,7 +68,7 @@ export function buildWatchTargets(input: WatchScopeInput): WatchTarget[] {
   return [
     // settings / providers / ui：同一个 settings.yaml 的顶层 namespace
     { relPath: 'settings.yaml', kind: 'file', recursive: false, sections: ['settings', 'providers', 'ui'] },
-    // prompts / mcp：两层组合 patch 的 home 层 + MCP 连接器独立存储（src/adapters/mcp.ts:257）
+    // prompts / mcp：两层组合 patch 的 home 层 + MCP 连接器独立存储（src/adapters/mcp/mcp.ts:257）
     { relPath: 'cordis.patch.yml', kind: 'file', recursive: false, sections: ['prompts', 'mcp'] },
     { relPath: 'storages/mcp_connector.json', kind: 'file', recursive: false, sections: ['mcp'] },
     // agentInstructions：home 根 AGENTS.md
@@ -82,7 +82,7 @@ export function buildWatchTargets(input: WatchScopeInput): WatchTarget[] {
     // skills / agentPresets：整棵目录
     { relPath: 'skills', kind: 'dir', recursive: true, sections: ['skills'] },
     { relPath: '.agent-presets', kind: 'dir', recursive: true, sections: ['agentPresets'] },
-    // self：**只**监听白名单配置文件（与 adapters/self.ts 的 SELF_CONFIG_FILES 对齐）。
+    // self：**只**监听白名单配置文件（与 adapters/self/self.ts 的 SELF_CONFIG_FILES 对齐）。
     // 刻意不含 sync-state.json / sync-history.json / sync-autosync.json / backup-schedule.json。
     { relPath: `${dataBase}/sync/sync-config.json`, kind: 'file', recursive: false, sections: ['self'] },
     { relPath: `${dataBase}/sync/sync-selection.json`, kind: 'file', recursive: false, sections: ['self'] },

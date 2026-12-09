@@ -46,7 +46,7 @@ const redactErrorText = (err: unknown): string => redact(err instanceof Error ? 
  * 不同 —— 靠门前置 + 索引刷新必须成功 + 失败逐条回滚；宿主没给索引刷新端口时**一条也不执行**。
  *
  * 硬约束：**本组件不做任何业务判断** —— 候选筛选 / keep 完整性 / 可否提交 / 逐条状态与计数全在
- * `ui/session-layout-view.ts`（含「未执行 / 已回滚不得算成功」的判定），组件只装配与渲染。
+ * `ui/session/session-layout-view.ts`（含「未执行 / 已回滚不得算成功」的判定），组件只装配与渲染。
  */
 interface SessionLayoutSectionProps {
   recoveryApi: LayoutRecoveryApi

@@ -12,7 +12,7 @@
  * 不引入第二套视觉体系：颜色走 currentColor → 父级 --dsw-* token。
  *
  * 本文件同时是**形变层**的落点（`ExpandChevron`）：分支决策见 DESIGN.md §6，
- * 数据来源与版本纪律见 common/morph-icons.ts。静态 `Icon` 与形变 `ExpandChevron`
+ * 数据来源与版本纪律见 common/primitives/morph-icons.ts。静态 `Icon` 与形变 `ExpandChevron`
  * 是两套**互补**的出口，不是替代关系 —— 静态图标不要改成形变。
  */
 import type { CSSProperties } from 'react'

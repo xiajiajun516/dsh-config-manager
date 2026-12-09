@@ -99,7 +99,7 @@ export interface ExportRunResult {
 
 /**
  * 目录条目描述的**字典键**（报告文本 / 日志 / 勾选目录用，非分区显示名）——
- * 文案本身在 `ui/i18n.ts`（zh 源 / en 镜像），这里只留键：静态目录混着中文字面量时，
+ * 文案本身在 `ui/i18n/i18n.ts`（zh 源 / en 镜像），这里只留键：静态目录混着中文字面量时，
  * 英文界面会把中文原样透出（且这些字符串原先只存在于本文件，无第二份副本）。
  *
  * 键类型 `Exclude<SectionId, 'secrets'>`：secrets 无 ZIP 载荷、不进导出目录，
@@ -202,9 +202,9 @@ export class ExportFlow {
    *
    * 返回**结构化结果**（不是拼好的字符串）：文案必须由展示层走 i18n 字典渲染 ——
    * 原实现把中文警告文本硬编码在纯逻辑层，且生产代码无人调用（审计 UI-09），
-   * 而同一批文案在 `ui/i18n.ts` 里另有一份（`export.unknownSection` /
+   * 而同一批文案在 `ui/i18n/i18n.ts` 里另有一份（`export.unknownSection` /
    * `export.deviceSpecific`），属于「同一句话两处维护」。展示层按分区 id 自己起名
-   * （`common/section-labels.ts`）即可，这里只说「哪些分区有问题」。
+   * （`common/data/section-labels.ts`）即可，这里只说「哪些分区有问题」。
    */
   validateSelection(selection: readonly SectionId[]): SelectionValidation {
     const known = new Set(this.categories.map((c) => c.id));

@@ -4,10 +4,10 @@
  * 消费 POST /sync/sync 返回的 items[]，渲染分步向导（2026-11-30 起与导入向导同一样式：
  * 顶部步骤条 + 每步一屏，替代此前「一屏到底 + 底部咨询卡」）：
  * - 第 1 屏「逐项确认」：**按分区聚合、可折叠**（与导入决策页 `ConflictList` 同一套分组口径，
- *   见 src/ui/sync-confirm-groups.ts）；组头 = 分区名 + 计数 + 未决数 + 本组两枚批量按钮；
+ *   见 src/ui/sync/sync-confirm-groups.ts）；组头 = 分区名 + 计数 + 未决数 + 本组两枚批量按钮；
  *   组内每项 = 类型 + severity + description + 「采用远端」复选框，Conflict 项内联解决。
  * - 第 2 屏「确认」：失败是否整体回滚的开关（缺省开=既有行为）+「确认导入」（apply-items）。
- * - 第 3/4 步「执行 / 完成」由 phase 接管步骤条（见 src/ui/sync-confirm-stepper.ts，纯函数 + 单测）。
+ * - 第 3/4 步「执行 / 完成」由 phase 接管步骤条（见 src/ui/sync/sync-confirm-stepper.ts，纯函数 + 单测）。
  *
  * 这条流程**每一次**从远端合并都走（不再「首次走向导、之后走裁决弹窗」）：`SyncPanel` 的智能
  * 分派只保留「已是最新」短路，需要落地时一律回到这里 —— 用户 2026-11-30 要求只有一套流程。

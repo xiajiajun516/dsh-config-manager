@@ -51,7 +51,7 @@ const REDACT_DEPTH_PLACEHOLDER: string = REDACTED
  *   （通常 1~2 个），因此共享子对象（如 market.detail.analysis 与 import.analysis 是
  *   同一对象）不会互相覆盖、也不会互相污染；
  * - **不可变前提**：这些宿主载荷在 store 里只被**整体替换**、从不原地修改
- *   （证据：ui/import-wizard.ts 只有 `this.plan = ...` 赋值；ui/conflict-view.ts 的
+ *   （证据：ui/import/import-wizard.ts 只有 `this.plan = ...` 赋值；ui/sync/conflict-view.ts 的
  *   ConflictCollector 对 plan 只读、决策另存 Map）。所以「同一引用 = 同一内容」成立。
  *   若将来有代码**原地改载荷内容**，必须改成替换新对象，否则缓存会返回陈旧结果。
  *

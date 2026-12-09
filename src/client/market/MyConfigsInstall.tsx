@@ -26,7 +26,7 @@ export interface MyConfigsInstallProps {
   install: MyInstallState
   /** 最近一次 install 全量（取 zipPath 用；与容器同一个 ref，避免闭包过期） */
   installRef: { current: MyInstallState | null }
-  /** 编辑中的分区勾选（由容器经 ui/my-configs-view.ts 的 myPickerSelection 装配） */
+  /** 编辑中的分区勾选（由容器经 ui/overview/my-configs-view.ts 的 myPickerSelection 装配） */
   pickerSelection: Selection | null
   /** 详情展示用的仓库 URL（容器经 myEntryRepoUrl 兜底目标仓库） */
   repoUrl: string

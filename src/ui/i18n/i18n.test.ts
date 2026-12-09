@@ -1,8 +1,8 @@
 /**
- * UiT 目录（`src/ui/i18n.ts`）的 i18n 契约测试 —— t12：新增**语境中立**的通用超时键
+ * UiT 目录（`src/ui/i18n/i18n.ts`）的 i18n 契约测试 —— t12：新增**语境中立**的通用超时键
  * `error.requestTimeout`。
  *
- * 背景：W4（t4）把客户端请求封装收敛到 `src/client/common/http.ts` 后，**默认**超时路径只能二选一：
+ * 背景：W4（t4）把客户端请求封装收敛到 `src/client/common/infra/http.ts` 后，**默认**超时路径只能二选一：
  *  - `error.fallback`（「操作失败」）——不说是超时、无可操作信息；
  *  - 请求族专属键（导出/同步/恢复/灾备，「请检查网络与仓库可达性」一类）——套到普通本机读写会给出
  *    **错误诊断**（把「宿主卡死」说成网络或恢复问题）。
@@ -14,7 +14,7 @@
  *  3. 既有请求族专属键**未被删除或改写**（仍带各自语境诊断 + `{minutes}` 占位符）。
  *
  *  4. **默认超时路径实际使用该键**：既经 `timeoutMessage` 缺省参数，也经真实请求（`getJson` / `openStream`
- *     在宿主不响应时的统一超时错误文案）——接线在 `src/client/common/http.ts` 的 `DEFAULT_TIMEOUT_KEY`。
+ *     在宿主不响应时的统一超时错误文案）——接线在 `src/client/common/infra/http.ts` 的 `DEFAULT_TIMEOUT_KEY`。
  *     这一条必须在这里再钉一次：只查字典会漏掉「键加了但默认路径没换」这种半成品。
  */
 import test from 'node:test';

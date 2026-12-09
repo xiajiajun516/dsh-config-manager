@@ -139,7 +139,7 @@ test('apply-skipped-copy: 两条分支逐字、en 零 CJK 无 plural、m=0 不�
   assert.doesNotMatch(applySkippedText({ n: 1, m: 0 }, zhText), /插件/);
   assert.doesNotMatch(applySkippedText({ n: 1, m: 0 }, enText), /plugin/i);
 
-  // 判据与宿主同源：前缀必须等于 `src/adapters/plugins.ts` 的 `PLUGIN_NPM_ITEM_PREFIX`
+  // 判据与宿主同源：前缀必须等于 `src/adapters/plugin/plugins.ts` 的 `PLUGIN_NPM_ITEM_PREFIX`
   const hostPlugins = readFileSync(new URL('../../../adapters/plugin/plugins.ts', import.meta.url), 'utf8');
   assert.match(hostPlugins, /PLUGIN_NPM_ITEM_PREFIX = 'plugin:'/, '宿主前缀常量已变，客户端判据须同步');
   assert.equal(isPluginSkipItemId('plugin:a'), true);

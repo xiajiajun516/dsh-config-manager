@@ -1,7 +1,7 @@
 /**
  * 远程同步区块的纯渲染模型（m-sync-ui）。
  *
- * 与 src/ui/progress.ts → progress-view.ts 同模式：把「报告怎么渲染 / 按钮什么状态 /
+ * 与 src/ui/shell/progress.ts → progress-view.ts 同模式：把「报告怎么渲染 / 按钮什么状态 /
  * 状态行写什么 / 私有仓库提示怎么展示」做成无副作用纯函数，node --test 直接测，
  * React 组件只做装配。文案直接用中文（项目源语言），组件不重复造。
  */
@@ -260,7 +260,7 @@ export const SYNC_CHANNEL_LABEL_KEY: Record<SyncChannel, SyncKey> = {
 
 /**
  * S3 兼容商 → 显示名字典键（全量 Record：宿主新增兼容商而这里漏配 = 编译期错误；
- * 兼容商清单的穷尽检查在 `src/ui/sync-settings-view.ts` 的 `S3_PROVIDERS`）。
+ * 兼容商清单的穷尽检查在 `src/ui/sync/sync-settings-view.ts` 的 `S3_PROVIDERS`）。
  */
 export const S3_PROVIDER_LABEL_KEY: Record<S3CompatProvider, SyncKey> = {
   s3: 'cloud.provider.s3',
@@ -541,7 +541,7 @@ export interface SyncButtons {
 }
 
 /**
- * 通道「远端是否就绪」的唯一定义在 `src/ui/sync-settings-view.ts` 的 `channelRemoteReady(form)`：
+ * 通道「远端是否就绪」的唯一定义在 `src/ui/sync/sync-settings-view.ts` 的 `channelRemoteReady(form)`：
  * 四条通道各自看哪些字段（git=repoUrl、webdav=url、s3=四必填、gist=gistId）属于业务判断，
  * 且云端点还要过格式校验 —— 这里**不再保留只覆盖 git/webdav 的第二份实现**（两份必然漂移）。
  */
@@ -711,7 +711,7 @@ export function pushReportView(
 /**
  * 体积可见阈值（字节）—— 单分区 / 合计。
  *
- * 权威常量在 `src/adapters/attachments.ts`（`ATTACHMENT_WARN_UNIT_BYTES` / `ATTACHMENT_WARN_TOTAL_BYTES`），
+ * 权威常量在 `src/adapters/attachments/attachments.ts`（`ATTACHMENT_WARN_UNIT_BYTES` / `ATTACHMENT_WARN_TOTAL_BYTES`），
  * 但那个模块必带 node fs ⇒ 客户端只能镜像数值。漂移由
  * `sync-push-preview-size.test.ts` 直接 import adapter 常量逐值比对钉住（改了忘同步 = 测试红）。
  * 语义与 T4 的导出侧告警一致：**只告警不阻断**（大附件照推，用户自己决定要不要先清理）。

@@ -1,8 +1,8 @@
 /**
  * 配置市场（Config Marketplace）浏览器半 —— `/api/dsh-config-manager/market/*` 的类型化 fetch 封装。
  *
- * 端点常量与请求封装都是**单一来源**：路由常量见 `common/routes.ts`，
- * `readJson` / `getJson` / `postJson`（统一超时 + 取消 + 错误映射）见 `common/http.ts`（W4 收敛）。
+ * 端点常量与请求封装都是**单一来源**：路由常量见 `common/infra/routes.ts`，
+ * `readJson` / `getJson` / `postJson`（统一超时 + 取消 + 错误映射）见 `common/infra/http.ts`（W4 收敛）。
  *
  * 响应类型**只引用** Host 半 `src/market/types.ts` 的类型（type-only），不重复定义 ——
  * 保证 client 与 Host 请求/响应契约单一来源，避免漂移（与 sync-api.ts 引用 sync-engine.ts 同构）。
@@ -37,7 +37,7 @@ import { MARKET_API } from '../common/infra/routes.ts';
 
 /* ---------------------------------------------------------------- 端点常量 */
 
-/** 市场端点常量：**唯一来源** = `common/routes.ts`（W4 单点化），此处重导出保持既有导入面。 */
+/** 市场端点常量：**唯一来源** = `common/infra/routes.ts`（W4 单点化），此处重导出保持既有导入面。 */
 export { MARKET_API };
 
 /* 便捷重导出：宿主/客户端共享的市场响应契约（供 UI 组件的纯渲染模型引用，避免散落） */

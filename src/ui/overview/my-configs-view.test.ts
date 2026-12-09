@@ -1,5 +1,5 @@
 /**
- * src/ui/my-configs-view.ts 单测（t44：从 MyConfigsView.tsx 下沉的纯逻辑）。
+ * src/ui/overview/my-configs-view.ts 单测（t44：从 MyConfigsView.tsx 下沉的纯逻辑）。
  *
  * 覆盖此前**无任何测试**的分支：GitHub device flow 状态迁移与轮询延时、收录轮询的三条分支
  * （请求抛错继续 / 远端明确无任务收尾 / failed 告警）、PR 链接来源优先级、仓库 URL 兜底、

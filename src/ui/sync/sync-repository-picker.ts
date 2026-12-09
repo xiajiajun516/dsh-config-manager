@@ -4,7 +4,7 @@
  * 背景（用户实测要求）：同步通道原先只能手填仓库地址 —— 用户得自己去 GitHub 建仓库、
  * 复制 clone URL、再回来粘贴。本模块支撑「选择已有仓库 / 新建仓库」两条路径。
  *
- * 分层约定（与 src/ui/sync-settings-view.ts 同款）：
+ * 分层约定（与 src/ui/sync/sync-settings-view.ts 同款）：
  * - 本模块**不 import src/client/**（避免 ui → client 反向依赖，也让 node 可直接测）；
  *   宿主 DTO 与本模块的 `RepoPickerRepo` 结构同形，可直接传入（类型变了 typecheck 会报出来）；
  * - 只放「派生计算 / 校验 / 请求体组装 / 格式化」，不放 React、不碰网络。
@@ -169,7 +169,7 @@ export function repoCreateBody(name: string, description: string): { name: strin
  * 仓库更新时间展示（`updatedAt` ISO → 本地时间字符串）。
  *
  * 空串 → 空串（调用方据此省略整段）；非法值 → 原样回显（宁可显示原始值也不显示空白或
- * `Invalid Date`）；与 src/ui/snapshots-view.ts:170 同一口径（`toLocaleString()`）。
+ * `Invalid Date`）；与 src/ui/backup/snapshots-view.ts:170 同一口径（`toLocaleString()`）。
  */
 export function formatRepoUpdatedAt(iso: string, locale?: string): string {
   if (iso === '') return ''

@@ -85,7 +85,7 @@ export interface RecursiveListing {
    * 为什么必须留：内容由目标决定，但进包的名字是链接名，于是「按名字判敏感」会整条漏掉
    * （`skills/keys/x` → `~/.dsh/.credentials.yaml` 的字节会以 `x` 的名字进包，实测确认）。
    * 判据不能下沉到这里：敏感表在 `core/backup-plan.ts`，utils 层不得反向依赖 core；所以由本模块
-   * 只**如实记录目标**，敏感判定交给消费方（`adapters/file-collection.ts` 的 `dropSensitiveLinks`）。
+   * 只**如实记录目标**，敏感判定交给消费方（`adapters/files/file-collection.ts` 的 `dropSensitiveLinks`）。
    * 未实现该字段的宿主 / 旧 mock 视为「本次没有可复核的链接」。
    */
   followedFileLinks?: FollowedFileLink[];

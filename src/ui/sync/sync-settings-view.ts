@@ -28,7 +28,7 @@ export type { CloudConfigIssueCode }
 /**
  * 通道名（**由 `SYNC_CHANNELS` 单一事实源派生**：git | webdav | s3 | gist）。
  *
- * 与 `src/client/sync/sync-view.ts` 的 `SyncChannel` 同集合（两者都派生自同一常量）。
+ * 与 `src/client/sync/store/sync-view.ts` 的 `SyncChannel` 同集合（两者都派生自同一常量）。
  * 历史：本类型曾与 `SyncUiState.channel` 一起被**故意收窄**成 `'git' | 'webdav'`（s3/gist 界面
  * 未接线时），t12 接线后两处一起放宽 —— 放宽是成对的，只改一处会立刻编译报错。
  */
@@ -659,7 +659,7 @@ export function hasSelectedSections(settings: Pick<SyncChannelSettings, 'syncSec
  * 本次勾选是否需要会话单元清单（= 勾了 sessions 才需要）。
  *
  * 为什么是个函数而不是让组件直接判：仓库的结构守卫禁止「sessions 显式放行规则」散落在
- * React 壳里（src/client/sync/SyncSettingsView.test.ts 的 t42 分层守卫），且这条规则
+ * React 壳里（src/client/sync/guards/SyncSettingsView.test.ts 的 t42 分层守卫），且这条规则
  * 属于业务判断 —— 放在 ui 层可 node 直测，组件只消费结论。
  */
 export function needsSessionInventory(sections: readonly SectionId[]): boolean {

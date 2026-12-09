@@ -1,7 +1,7 @@
 /**
  * P3 接线：会话逐条比对的结果必须一路走到「告警 + 计划项标记」。
  *
- * 三层各自的单测已在 core/session-compare.test.ts（纯函数）与 adapters/sessions.test.ts
+ * 三层各自的单测已在 core/session-compare.test.ts（纯函数）与 adapters/sessions/sessions.test.ts
  * （适配器读本机）覆盖；这里钉的是**接线**：
  *   适配器 compareSessions → analyzer.resolveSessionCompare → analyzeImport.sessionCompare
  *                          → 告警文案 → createImportPlan 的 item.sessionVerdict

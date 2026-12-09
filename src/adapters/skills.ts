@@ -165,7 +165,7 @@ export function buildSkillFile(def: SkillDefinitionView): string {
 
 export class SkillsAdapter extends FileCollectionAdapter {
   readonly id = 'skills' as const;
-  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export-flow.ts 的导出目录各写一份
+  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export/export-flow.ts 的导出目录各写一份
   readonly displayName = sectionMeta('skills').displayName;
   readonly defaultIncluded = sectionMeta('skills').defaultIncluded;
   readonly portability = sectionMeta('skills').portability;

@@ -204,7 +204,7 @@ export function cancelDialogModel(
  * 为什么解析行首符号而不是让宿主给结构化级别：`RunState.log` 是 `string[]`（core 冻结的形状，
  * 改它要动 `/progress` 回传的 JSON），而宿主的**写法本身**已经稳定以符号开头 ——
  * 判据在产出行的一侧，不是猜：
- *  · `$ ` → 子进程命令行（`adapters/plugins.ts:1180`）
+ *  · `$ ` → 子进程命令行（`adapters/plugin/plugins.ts:1180`）
  *  · `✓ ` / `⚠ ` / `✗ ` → 成功 / 部分生效 / 失败（`core/analyzer.ts:1362`、`:1333/:1383`）
  *  · `– ` 未采纳 / `⏭ ` 用户跳过（`core/analyzer.ts:1345`、`:1371`）
  *  · `▶ ` 开始处理某一项（`core/analyzer.ts:1355`）

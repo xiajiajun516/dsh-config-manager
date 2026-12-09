@@ -19,7 +19,7 @@ import { effectiveImportSelection, type ImportSelectionState, type Selection } f
 /* ---------------------------------------------------------------- GitHub device flow 状态机 */
 
 /**
- * device flow 阶段（与 src/client/sync/sync-view.ts 的 GithubLoginPhase 同构 ——
+ * device flow 阶段（与 src/client/sync/store/sync-view.ts 的 GithubLoginPhase 同构 ——
  * 结构完全一致，故可直接互传；此处自行声明以免 ui 层反向依赖 client 层）。
  */
 export type MyGithubLoginPhase = 'idle' | 'starting' | 'waiting' | 'polling' | 'success' | 'error';

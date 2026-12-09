@@ -50,7 +50,7 @@ const NEEDS_INSTALL_PREFIX = 'plugins/'
 /**
  * 与 `core/import-gaps.ts` 的 `grantsWrite()` 同口径：**只有逐项认过 `useImported`
  * （`decidedBy:'item'`）才算写许可**。`strategy:'replace'` 产出的 `Update` 不带 `conflict`，
- * 写侧（`adapters/extras.ts` 的 `overwriteRequested`）会拒写 —— 结果页不能替它宣布「已写入」。
+ * 写侧（`adapters/extras/extras.ts` 的 `overwriteRequested`）会拒写 —— 结果页不能替它宣布「已写入」。
  */
 function grantsWrite(item: PlanItem): boolean {
   return item.conflict?.resolution === 'useImported' && item.conflict?.decidedBy === 'item'
@@ -271,7 +271,7 @@ export function hasOutstandingGaps(plan: ImportPlan | null | undefined): boolean
 /**
  * 缺口码 → 文案键（**唯一映射**；组件不得自己拼码）。
  * 既有 4 个复用 `importGaps.*`（existing-target / needs-install / partial-coverage / budget），
- * 其余按码一键，全部在 `src/ui/i18n.ts` 的 `uiZh`。
+ * 其余按码一键，全部在 `src/ui/i18n/i18n.ts` 的 `uiZh`。
  */
 const GAP_CODE_KEYS: Record<ImportGapCode, UiTextKey> = {
   'plugin-install': 'importGaps.code.pluginInstall',

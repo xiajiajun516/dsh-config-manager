@@ -9,7 +9,7 @@
  *  ② **DSH 自带**：`@deepseek-ai/dsh-client-ui-primitives` 的 `FileTypeIcon` —— 这正是 DSH 左侧文件树
  *     （`dsh-client-ui-sidebar-files` 的 FilesBody）逐字使用的那颗组件（同一份按类型着色的画集）。
  *
- * ## 惰取门在 `common/host-primitives.ts`（2026-10-15 抽出）
+ * ## 惰取门在 `common/primitives/host-primitives.ts`（2026-10-15 抽出）
  * 那颗「帧内惰取 + try/catch + 三态缓存」的门改为全仓唯一出口（同一份门现在也供聊天气泡的
  * 正文投影使用）——本文件只保留**两级回落**：外部来源（better-sidebar）→ 宿主 FileTypeIcon
  * → 本地极简 SVG。为什么不能顶层 import、为什么必须帧内取，见那个文件的头注释。

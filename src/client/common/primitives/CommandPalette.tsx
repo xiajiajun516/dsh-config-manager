@@ -2,11 +2,11 @@
  * 命令面板（UI v2 §5.3）—— 壳层的第二入口，`⌘/Ctrl+K` 打开。
  *
  * 为什么需要它：v2 把一级导航从「功能目录」降级为「最常去的地方」，其余靠这里直达。
- * 于是**增一个功能 = 在 `src/ui/commands.ts` 注册一条命令**，而不是再挤一个页签进 564px 的导航条
+ * 于是**增一个功能 = 在 `src/ui/shell/commands.ts` 注册一条命令**，而不是再挤一个页签进 564px 的导航条
  * —— 导航条溢出问题因此从根上消失，而不是被「更多 ▾」缓解。
  *
- * 分层：过滤/排序/可用性判定**全部**在 `src/ui/commands.ts`（node 单测覆盖），本文件只装配。
- * 键盘高亮复用 `ui/select-model.ts` 的 step/edge（跳过 disabled + 环绕），与 Select 同一套行为。
+ * 分层：过滤/排序/可用性判定**全部**在 `src/ui/shell/commands.ts`（node 单测覆盖），本文件只装配。
+ * 键盘高亮复用 `ui/selection/select-model.ts` 的 step/edge（跳过 disabled + 环绕），与 Select 同一套行为。
  *
  * 弹窗容器走 `common/Modal.tsx`（Radix Dialog）：自动获得 focus trap、Esc、遮罩点击关闭，
  * 以及 **Portal 指回 #dsh-config-manager-root** 这条硬约束（挂 document.body 会被宿主

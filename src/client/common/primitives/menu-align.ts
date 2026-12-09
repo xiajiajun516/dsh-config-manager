@@ -2,7 +2,7 @@
  * 自绘弹层的对齐量测（**留在原地**的弹层用：当前只有导航条的 MoreMenu）—— 从 Select.tsx 抽出。
  *
  * Select 的弹层已改为 portal + fixed + 夹紧：左右对齐不再看「右侧剩余多少」，
- * 而是由 `src/ui/menu-placement.ts` 的 `placeMenu` 把菜单真正夹进夹紧矩形
+ * 而是由 `src/ui/shell/menu-placement.ts` 的 `placeMenu` 把菜单真正夹进夹紧矩形
  * （右侧越界 → 先右对齐、再夹到右边界内侧）。本文件保留给留在原地、
  * 靠 CSS `data-align` 决定左/右的那类弹层。
  *

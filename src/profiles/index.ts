@@ -8,7 +8,7 @@
  * 优雅→强杀的唯一实现）、`dsh-profile-launcher.ts`（把所选档案作为**独立实例**拉起来并记住它——DSH 没有
  * 「默认 profile」状态，这是「切换档案」唯一真正可用的形态）与 `dsh-profile-runtime.ts`（心跳注册表：
  * 每个实例自报 pid/端口，「这台机器上哪些 profile 在跑」对所有实例可见，防同名多开）→
- * `src/ui/dsh-profiles-view.ts`（视图模型）。
+ * `src/ui/profiles/dsh-profiles-view.ts`（视图模型）。
  */
 export {
   DshProfileManager, DshProfileError,

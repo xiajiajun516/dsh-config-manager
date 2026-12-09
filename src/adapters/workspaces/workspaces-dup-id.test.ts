@@ -3,7 +3,7 @@
  *
  * 现象（F2）：记录 id 由 projectKeyOf(path) 派生（多对一）→ 同一目录的两种写法产出**同 id 的两条记录**：
  *   · 计划里出现同 id 的两条 Create（用户一次决策命中两条，逐条决策语义错乱）；
- *   · adapters/workspaces.ts 的 applyItem 此前用 find() 恒取第一条 → 第二条记录的 path/title/sessionIds
+ *   · adapters/workspaces/workspaces.ts 的 applyItem 此前用 find() 恒取第一条 → 第二条记录的 path/title/sessionIds
  *     **静默消失**，而 analysis.valid 仍为 true（零告警）。
  *
  * 加固后的行为（绝不静默丢弃）：同 id 记录先按 id **归并**（sessionIds 取并集、按裸键去重；path/title 取先到者）

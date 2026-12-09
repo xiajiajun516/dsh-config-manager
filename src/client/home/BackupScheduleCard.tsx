@@ -2,8 +2,8 @@
  * 定时全量备份设置卡（m-backup / m-retention）—— t43 从 SnapshotsPanel.tsx 物理拆出。
  *
  * 边界：本文件只做装配与副作用编排（加载/保存/立即备份/草稿镜像 runStore）；
- * 校验与派生逻辑在 `../../ui/backup-schedule.ts`（草稿校验/脏判定/运行状态）与
- * `../../ui/snapshots-view.ts`（间隔事实行形状与字典键）；**不新增任何用户可见文案**。
+ * 校验与派生逻辑在 `../../ui/backup/backup-schedule.ts`（草稿校验/脏判定/运行状态）与
+ * `../../ui/backup/snapshots-view.ts`（间隔事实行形状与字典键）；**不新增任何用户可见文案**。
  *
  * 状态自持；草稿镜像 runStore.snapshots.backupDraft（未保存修改切页/刷新保留），
  * 保存成功清草稿（宿主配置为权威）。
@@ -26,7 +26,7 @@ import {
   scheduleIntervalFact, weekdayLabelKey,
 } from '../../ui/backup/snapshots-view.ts'
 /**
- * 跳过原因 → 可读文本。实现住在 `client/sync/history-model.ts`（仓里唯一一份），
+ * 跳过原因 → 可读文本。实现住在 `client/sync/store/history-model.ts`（仓里唯一一份），
  * 语义是通用的「原因 token → 人话」（running / conflict / locked / network…）——
  * 备份与同步的跳过原因同域，所以这里直接复用，**不另建第二份**。
  */

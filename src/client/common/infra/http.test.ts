@@ -1,5 +1,5 @@
 /**
- * W4 客户端请求封装单测：**唯一实现** `src/client/common/http.ts`。
+ * W4 客户端请求封装单测：**唯一实现** `src/client/common/infra/http.ts`。
  *
  * 覆盖三件事（对应验收：7 份 readJson/5 份 postJson 收敛、**所有请求都有超时与取消**、
  * 错误映射统一）：

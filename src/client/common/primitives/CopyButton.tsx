@@ -53,7 +53,7 @@ export function CopyButton({ text, label, t }: CopyButtonProps) {
   }
 
   const onClick = (): void => {
-    // 剪贴板调用只在 common/clipboard.ts 里有一份实现（成功才切形变，失败只出 Toast）
+    // 剪贴板调用只在 common/infra/clipboard.ts 里有一份实现（成功才切形变，失败只出 Toast）
     void copyTextToClipboard(text).then((ok) => {
       if (ok) {
         toast.ok(t('toast.copied'))

@@ -14,7 +14,7 @@ export interface PushReportSectionsProps {
   sections: readonly string[]
   /** 分区 id → 条数；缺该键时只渲染分区名。 */
   counts: Readonly<Record<string, number>>
-  /** 分区 id → 显示名（统一走 common/section-labels.ts）。 */
+  /** 分区 id → 显示名（统一走 common/data/section-labels.ts）。 */
   sectionName: (id: string) => string
   /** 段标题（字典键由调用方给）。 */
   label: string

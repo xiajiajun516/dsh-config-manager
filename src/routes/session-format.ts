@@ -1,5 +1,5 @@
 /**
- * 会话格式处置（T1）的路由侧接线 —— 判定逻辑全在 `src/ui/session-format-disposition.ts`
+ * 会话格式处置（T1）的路由侧接线 —— 判定逻辑全在 `src/ui/session/session-format-disposition.ts`
  * （与浏览器半共用同一份纯函数），本模块只负责「读插件级缺省」与「把阻断结果翻译成 409 体」。
  *
  * 为什么独立成文件：/plan（src/index.ts）、/execute（src/routes/import.ts）、

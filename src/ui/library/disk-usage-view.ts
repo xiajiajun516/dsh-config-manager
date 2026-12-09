@@ -46,7 +46,7 @@ type UiKey = Parameters<UiT>[0]
 /** 展示所需的最小注入面 */
 export interface DiskUsageViewDeps {
   t: UiT
-  /** 字节格式化（复用 `src/ui/report.ts` 的 formatBytes，保持全仓同口径） */
+  /** 字节格式化（复用 `src/ui/shell/report.ts` 的 formatBytes，保持全仓同口径） */
   formatBytes: (n: number) => string
 }
 

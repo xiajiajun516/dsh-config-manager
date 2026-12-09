@@ -87,8 +87,8 @@ export interface SelectionUnit {
   /**
    * 勾选这个单元 = 一次性授权一整棵树（宿主判定，只有 `extras` 的顶层目录单元会带）。
    *
-   * 字段来自 `ExportUnit.needsConfirm`（`adapters/extras.ts` 的 `EXTRAS_UNIT_CONFIRM` 阈值），
-   * **原样透传**：选择模型不重算阈值，也不决定弹不弹窗 —— 那是 `ui/extras-confirm-view.ts`
+   * 字段来自 `ExportUnit.needsConfirm`（`adapters/extras/extras.ts` 的 `EXTRAS_UNIT_CONFIRM` 阈值），
+   * **原样透传**：选择模型不重算阈值，也不决定弹不弹窗 —— 那是 `ui/import/extras-confirm-view.ts`
    * 的判定与 `ExportView` 的装配（计划 §3j / RT16-6）。缺省 = 勾它只是勾一个条目。
    */
   needsConfirm?: { fileCount: number; sizeBytes: number }
@@ -122,7 +122,7 @@ export interface SelectionSection {
   /** 涉及秘密状态（如 credentialsStatus）：安全提示用，绝不显示值。 */
   sensitive?: boolean
   /**
-   * 分区所属的**导出分组**（`ui/types.ts` 的 EXPORT_GROUPS）。
+   * 分区所属的**导出分组**（`ui/shell/types.ts` 的 EXPORT_GROUPS）。
    *
    * 用途：选择器在分组切换处插入标题行（General / 插件与扩展 / …）。渲染顺序**由调用方给的顺序
    * 决定**（宿主目录本来已按分组排好，UI 不重排）。缺省 = 不渲染分组标题 ——
@@ -1072,7 +1072,7 @@ function isSelectableItem(item: PlanItem): boolean {
 
 /**
  * 单元展示名：剥掉分区前缀（`skills:bar` → `bar`）与常见实体前缀（`plugin:x` → `x`）。
- * 导出给 `src/ui/market-import.ts`（市场逐项摘要用同一套命名口径，不另写一套剥前缀规则）。
+ * 导出给 `src/ui/import/market-import.ts`（市场逐项摘要用同一套命名口径，不另写一套剥前缀规则）。
  */
 export function unitLabel(unitId: string, adapter: SectionId): string {
   const own = adapter + ':'

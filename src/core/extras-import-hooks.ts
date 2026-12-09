@@ -17,7 +17,7 @@ import { buildImportGaps, renderGapLines, type ExtrasSymlinksSnapshot } from './
 /**
  * 包内 extras 链接载体（计划 §3q：载体一律在 `meta/extras/` 下）。
  *
- * 三处事实同源、但**不能互相 import**（core 不得依赖 adapters）：`src/adapters/extras.ts` 的
+ * 三处事实同源、但**不能互相 import**（core 不得依赖 adapters）：`src/adapters/extras/extras.ts` 的
  * `EXTRAS_META_PATHS` 给出裸名，`exporter` 按 `PACKAGE_META_PREFIX + sectionId + '/'` 组装，
  * 这里读的是组装后的成品路径。
  */

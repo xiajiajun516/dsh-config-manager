@@ -867,7 +867,7 @@ export class SessionsAdapter extends FileCollectionAdapter {
    * **引擎为什么不再向下展开**（历史上这里还有一条「勾父带子」）：条目级白名单是**用户意图的唯一事实**，
    * 而引擎看不到「界面为什么没勾这条子会话」—— 一旦自己向下补，「用户在界面上单独取消某条子代理会话」
    * 就会被无声地加回包里（真机事故：只勾 2 条，导出 41 个会话目录）。所以「勾父带子」改由**界面**在
-   * 勾选时联动完成（`src/ui/selection-model.ts` 的 `applySessionParentCoupling`：勾父自动勾上它的子代理
+   * 勾选时联动完成（`src/ui/selection/selection-model.ts` 的 `applySessionParentCoupling`：勾父自动勾上它的子代理
    * 会话、勾子自动带上父、取消父连带取消子），引擎只保留这条「不让用户吃亏」的**向上**兜底
    * （父对话缺席 = 导入后在工作区里完全看不见）。
    */

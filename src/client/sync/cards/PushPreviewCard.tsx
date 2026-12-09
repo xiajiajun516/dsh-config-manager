@@ -20,7 +20,7 @@ import { remoteCountText, remoteCountTone } from '../store/remote-count.ts'
 import { formatDateTime } from '../store/history-model.ts'
 import css from '../../config-manager.module.css'
 
-/** P0-②：push 预览内容（绑 src/ui/i18n.ts 的 UiT 文案；纯展示，无敏感字段）。 */
+/** P0-②：push 预览内容（绑 src/ui/i18n/i18n.ts 的 UiT 文案；纯展示，无敏感字段）。 */
 export function PushPreviewCard({ preview, t, uiT, sectionName, latestSnapshot }: {
   preview: SyncPushPreviewView | null
   t: TranslateNS<'config-manager-sync'>

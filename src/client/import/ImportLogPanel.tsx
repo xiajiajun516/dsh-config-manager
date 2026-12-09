@@ -5,7 +5,7 @@
  * src/client/common/plan-text-redaction.test.ts 的 `import-log-*` 两条（该登记表才是安全网；
  * 拆到这里后登记表同步指向本文件）。主文件因此保持「只装配」的薄壳。
  *
- * 数据流：宿主 RunRegistry 的原始行（经 /progress 轮询回传）→ ui/import-log.ts 聚合成
+ * 数据流：宿主 RunRegistry 的原始行（经 /progress 轮询回传）→ ui/import/import-log.ts 聚合成
  * 「同 itemId 的项记录 + 计数」→ 本组件渲染（项状态行按级别着色、命令/说明缩进挂在其下）。
  * 交互：贴底才自动跟随（上滚显示「↓ 新输出」）、「只看问题」筛选。展示文本一律先过 redact()。
  */
@@ -35,7 +35,7 @@ function ImportLogPanelBase({ lines, t }: { lines: string[]; t: TranslateNS<'con
   const stickRef = useRef(true)
   /** 用户上滚后是否有新行到达（显示「↓ 新输出」；点击跳到底部清除） */
   const [hasNewOutput, setHasNewOutput] = useState(false)
-  /** 「只看问题」（警告/失败/进行中，见 ui/import-log.ts 的 filterImportLogEntries） */
+  /** 「只看问题」（警告/失败/进行中，见 ui/import/import-log.ts 的 filterImportLogEntries） */
   const [onlyProblems, setOnlyProblems] = useState(false)
   /**
    * 上次渲染的数组引用（新输出 = 引用变化）。依赖 appendLog 的**不可变写入**：
@@ -43,7 +43,7 @@ function ImportLogPanelBase({ lines, t }: { lines: string[]; t: TranslateNS<'con
    * 以引用判断才能感知截断后的新行（长度比较在 500 行封顶时失效）。
    */
   const prevLinesRef = useRef(lines)
-  /** 原始行 → 可读记录：同一 itemId 的开始/命令/收尾行合并（详见 ui/import-log.ts） */
+  /** 原始行 → 可读记录：同一 itemId 的开始/命令/收尾行合并（详见 ui/import/import-log.ts） */
   const model = useMemo(() => buildImportLogModel(lines), [lines])
 
   useEffect(() => {

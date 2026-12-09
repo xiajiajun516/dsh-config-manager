@@ -82,7 +82,7 @@ export type SessionLayoutResponse = SessionLayoutPlanView | SessionLayoutApplyVi
 /**
  * 面板要用的**调用端口**（E2）。
  *
- * 为什么不并进 `src/ui/types.ts` 的 `RecoveryPort`：该契约文件不在本任务范围内；
+ * 为什么不并进 `src/ui/shell/types.ts` 的 `RecoveryPort`：该契约文件不在本任务范围内；
  * 组件侧用 `RecoveryPort & Partial<SessionLayoutPort>` 收口，注入的实现
  * （`src/client/recovery/recovery-api.ts` 的 `RecoveryApi`）一定实现本方法。
  */

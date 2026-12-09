@@ -1,7 +1,7 @@
 /**
  * 本地源插件打包（T1）：让 `link:` / `file:` 来源的插件能真正跨机器迁移。
  *
- * 背景（真实缺陷）：`src/adapters/plugins.ts` 会把 profile package.json 的依赖 spec
+ * 背景（真实缺陷）：`src/adapters/plugin/plugins.ts` 会把 profile package.json 的依赖 spec
  * 原样记进 `PluginEntry.spec`，其中 `link:D:/path`、`file:./x.tgz` 指向**本机路径**——
  * 目标机器上该路径根本不存在，导入时 `pnpm add link:/...` 必然失败，插件被静默丢失。
  * 本机实例：`web` profile 的 `"dsh-config-manager": "link:D:/Projects/personal/dsh-config-manager"`。

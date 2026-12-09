@@ -185,7 +185,7 @@ export async function applyNamespaceItem(
 
 export class SettingsAdapter implements ConfigAdapter<SettingsSection> {
   readonly id = 'settings' as const;
-  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export-flow.ts 的导出目录各写一份
+  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export/export-flow.ts 的导出目录各写一份
   readonly displayName = sectionMeta('settings').displayName;
   readonly defaultIncluded = sectionMeta('settings').defaultIncluded;
   readonly portability = sectionMeta('settings').portability;

@@ -1,5 +1,5 @@
 /**
- * rollback 展示模型的护栏（纯函数；对应 src/ui/rollback-view.ts）。
+ * rollback 展示模型的护栏（纯函数；对应 src/ui/rollback/rollback-view.ts）。
  *
  * 钉住七件事：
  *  ① 未知码 / 未知态 / 未知来源**回落 unknown 键**（绝不裸渲染机器码）；
@@ -13,7 +13,7 @@
  *  ⑧ E1 逐文件行级统计的形状（`workspace.files`）：null 不当 0 外，**与引擎侧类型逐字对齐**
  *     （源码级钉住 path/status/added/removed/truncated 五字段与四种 status 枚举名）。
  *
- * 字段口径与 T1 宿主侧 src/core/rollback-point.ts 逐字段对齐（2026-10-10 双人确认）。
+ * 字段口径与 T1 宿主侧 src/core/rollback/rollback-point.ts 逐字段对齐（2026-10-10 双人确认）。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -615,7 +615,7 @@ test('预览的会话段：字节游标 now→target（宿主给得出才有）'
 })
 
 test('T18-F2：可删判定与宿主一致 —— auto 可删 / guard 与 protected 不可删', () => {
-  // 宿主真值（src/core/rollback-point.ts:1512 canRemove = !protected && kind!=='guard'；
+  // 宿主真值（src/core/rollback/rollback-point.ts:1512 canRemove = !protected && kind!=='guard'；
   // :1839-1840 remove() 对 protected 与 guard 一律回 protected-point）
   const rows = rollbackPointRows(list([
     point({ id: 'auto-1', kind: 'auto' }),

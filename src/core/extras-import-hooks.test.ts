@@ -235,7 +235,7 @@ test('extras: 拒写记为 warning 且不触发回滚', () => {
 
 /**
  * kind 矩阵的判据本体在 `backup.planItemWritesTarget()`；同一口径已被
- * `src/adapters/file-collection.test.ts:460,486,498,519` 与 `src/core/session-verdict-plan.test.ts:101` 钉过。
+ * `src/adapters/files/file-collection.test.ts:460,486,498,519` 与 `src/core/session-verdict-plan.test.ts:101` 钉过。
  * 本用例只守 extras 视角的调用契约（计划 A2-6 要求），不是唯一判据所在。
  */
 test('extras: 计划项是否落盘只看 planItemWritesTarget', () => {

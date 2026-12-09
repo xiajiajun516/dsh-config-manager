@@ -1505,7 +1505,7 @@ test('读失败（ADV-1 A-5）：会话日志读不出（EACCES）⇒ 计划项 
  * fixture，改完再逐字 `deepEqual` 回来。
  *
  * 录法（只在改实现**之前**跑一次）：
- *   `DCM_RECORD_FIXTURE=1 node --test src/adapters/sessions.test.ts`
+ *   `DCM_RECORD_FIXTURE=1 node --test src/adapters/sessions/sessions.test.ts`
  *   ⇒ 每个场景写一份 `tests/fixtures/session-compare/<场景>.json`（相对仓库根，`node --test` 的 cwd）。
  * 之后不设这个变量，同一个入口就变成断言：观测值与 fixture 深度相等，任何字段漂移都会失败。
  *

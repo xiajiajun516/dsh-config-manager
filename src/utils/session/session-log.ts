@@ -82,7 +82,7 @@ export interface SessionLogHeader {
  * 解不出来（缺 zstd 能力 / 非 zstd / 首帧不完整 / 非单行 JSON）→ undefined：调用方按
  * 「无法判定」处理。为什么要 origin/parentSessionId（真机事故）：DSH 工作区只显示
  * origin !== 'subagent' 的会话，子代理会话挂在父对话之下；导出时只带子会话、不带父对话，
- * 导入后在工作区里就一条都看不见 —— 见 adapters/sessions.ts 的父链连带导出。
+ * 导入后在工作区里就一条都看不见 —— 见 adapters/sessions/sessions.ts 的父链连带导出。
  */
 /**
  * 只读：从会话日志**字节**里取出可用于 DSH codec 的行形态（首帧原始 JSON + 事件行的 JSON.parse 结果）。

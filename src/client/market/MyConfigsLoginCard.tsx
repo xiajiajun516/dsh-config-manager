@@ -1,7 +1,7 @@
 /**
  * 「我的配置」登录卡 —— t49 物理拆分：从 MyConfigsView.tsx 的 renderLoginCard 段（含
  * renderDeviceCode 片段）原样提取，行为/视觉不变。device flow 状态机在
- * ../../ui/my-configs-view.ts（t44 下沉），请求编排与定时器仍在 MyConfigsView.tsx。
+ * ../../ui/overview/my-configs-view.ts（t44 下沉），请求编排与定时器仍在 MyConfigsView.tsx。
  * 本文件无状态、不发起请求：只按 loginView / github 渲染，并把「开始 / 取消」上抛给容器。
  */
 import type { ReactNode } from 'react'

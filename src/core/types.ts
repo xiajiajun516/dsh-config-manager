@@ -98,7 +98,7 @@ export interface ExportSection<T = unknown> {
    *  - 其余分区按各自 `unitIdOf` 的语义，只填 `unitId`（单元 id 本身就是路径前缀，再抄成员没有新信息）。
    *
    * 不变量：**有剔除 ⇒ 该次导出不得是「成功且零告警」** —— `warnings` 里必须同时有
-   * `adapter.fileSectionByteLimit` 那一条（产出点见 `src/adapters/file-collection.ts` 的 `collect()`）。
+   * `adapter.fileSectionByteLimit` 那一条（产出点见 `src/adapters/files/file-collection.ts` 的 `collect()`）。
    */
   droppedUnits?: { unitId: string; paths?: string[] }[];
   /**
@@ -151,7 +151,7 @@ export interface ReportDiagnostic {
 /**
  * 「数据没进备份」的结构化原因（P1-12）。
  *
- * 三种 kind 对应用户能采取的三类动作，**界面文案由字典决定**（`src/ui/i18n.ts` 的
+ * 三种 kind 对应用户能采取的三类动作，**界面文案由字典决定**（`src/ui/i18n/i18n.ts` 的
  * `hint.dataDir.*`），这里只带事实：
  *  - `droppedRule`：声明里的某条子规则写法不合法被丢弃 ⇒ 用户改 `field`；
  *  - `envOverride`：区域位置被环境变量改写 ⇒ 用户改/删 `envVar`；
@@ -871,7 +871,7 @@ export type GlobalConflictStrategy = 'merge' | 'replace' | 'skipExisting';
  * 会话格式处置（T1）：导入/同步遇到「本机读不了的会话」时怎么办。
  *
  * 是 client ↔ host 的**线上契约**（请求体字段 `sessionFormatDisposition`），因此登记在 core
- * （与 ItemResolution / GlobalConflictStrategy 同级），由 `src/ui/session-format-disposition.ts`
+ * （与 ItemResolution / GlobalConflictStrategy 同级），由 `src/ui/session/session-format-disposition.ts`
  * 提供判定与展示逻辑；core 引擎本身不消费它（由路由在计划阶段判定，core 只负责把
  * 「哪条会话读不了」标到 PlanItem.formatUnsupported 上）。
  */

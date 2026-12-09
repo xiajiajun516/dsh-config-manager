@@ -208,7 +208,7 @@ export interface BadgeProps {
  * 状态徽章（info=业务色 / ok=成功 / warn=警告 / error=错误）。
  *
  * **优先复用宿主的 `Tag`**（DSH 原生只读标签，与设置页/插件清单里那枚同源）：四态映射到
- * 原生调色板的 success / info / warning / danger（映射表在 `src/ui/badge-tone.ts`，可单测）。
+ * 原生调色板的 success / info / warning / danger（映射表在 `src/ui/shell/badge-tone.ts`，可单测）。
  * 拿不到原生包（老宿主）时回落本仓库的 `.badge[data-kind]` —— 两条路径的语义由**同一张表**给出。
  * 原生 Tag 没有 title 入参：需要悬停提示时套一层 inline-flex 的 wrapper，不改变布局。
  */
@@ -236,7 +236,7 @@ export interface ChipProps {
  * 中性分类片：**没有状态语义**的短标签（来源 / 形态 / 适配器 / 分区数）。
  *
  * 为什么不复用 `<Badge>`：Badge 的 kind 是四态**语义**（info/ok/warn/error），
- * 传一个「中性」进去会逼着 `src/ui/badge-tone.ts` 再造第五档，四态表立刻失去
+ * 传一个「中性」进去会逼着 `src/ui/shell/badge-tone.ts` 再造第五档，四态表立刻失去
  * 「一档一义」的约束；而这里要表达的是「分类，不分轻重」。所以拆成独立组件：
  *   - Badge = 状态（颜色编码，四态唯一来源）
  *   - Chip  = 分类（中性灰底，与 Badge 同盒模型基线）

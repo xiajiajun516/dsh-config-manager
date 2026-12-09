@@ -712,7 +712,7 @@ test('旧云端点文件（无 active）：唯一已保存的 S3 兼容商可推
 /**
  * t88 跨侧常量守卫：宿主与客户端**同构常量**不得各写一份（t82 的 S2-2）。
  *
- * 背景：`ui/sync-settings-view.ts` 的 `S3_PROVIDERS` 与 `client/sync/sync-view.ts` 的 `cloudSecretRefName()`
+ * 背景：`ui/sync/sync-settings-view.ts` 的 `S3_PROVIDERS` 与 `client/sync/store/sync-view.ts` 的 `cloudSecretRefName()`
  * 曾是宿主 `sync-config.ts` 的 `S3_COMPAT_PROVIDERS` / `cloudSecretRef()` 的**手工镜像**，两侧零断言；
  * 客户端的 `satisfies` 穷尽检查只能拦「宿主新增」，拦不住**改名 / 删除 / 换序** ⇒ 界面静默失配。
  * 处置（t88 选 ①）= 两组常量都提到零依赖的 `utils/shared-constants.ts`（先例 = t32 的 SYNC_CHANNELS），

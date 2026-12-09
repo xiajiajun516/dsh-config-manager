@@ -2359,7 +2359,7 @@ function seedConnectorStore(ctx: ReturnType<typeof makeContext>, args: string[])
  * **只改连接器存储**时判「无改动」，Phase C 不 push（autosync-scheduler.ts:800-819）⇒ 改动永不单独上行。
  *
  * 注意（实测，见报告）：patch 行（cordis.patch.yml 的 dsh-mcp-client 行）那条路径**已被顺带覆盖** ——
- * plugins（portable）也导出全部 patch 行（src/adapters/plugins.ts:430-434），所以改 patch 行会让 plugins
+ * plugins（portable）也导出全部 patch 行（src/adapters/plugin/plugins.ts:430-434），所以改 patch 行会让 plugins
  * 的 hash 变。连接器存储没有任何 portable 分区覆盖（pluginData 是 deviceSpecific），这才是真空洞。
  */
 test('hasLocalChanges 必须覆盖「已勾选的 mcp」：仅改连接器存储也要判有改动', async () => {

@@ -1012,7 +1012,7 @@ function pluginManifestHasScripts(data: Uint8Array | undefined): boolean {
  *
  * 为什么要 `decidedBy:'item'`：同步侧的分区级裁决会注入 `resolution:'useImported'` 并标
  * `decidedBy:'section'`（`sync/merge-apply-plan.ts`），那是「这个分区要不要应用」而不是
- * 「这个人确认过这一行」。缺字段（旧计划）同样按未确认处理 —— 与 `adapters/plugins.ts`
+ * 「这个人确认过这一行」。缺字段（旧计划）同样按未确认处理 —— 与 `adapters/plugin/plugins.ts`
  * 第 1256-1259 行的写回守卫同一口径（防御纵深：两个分区各守一道）。
  */
 function overwriteRequested(item: PlanItem): boolean {

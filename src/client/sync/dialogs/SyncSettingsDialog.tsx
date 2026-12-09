@@ -16,7 +16,7 @@
  * 说明文案不再挂在图标里，界面只留设置本身（DESIGN.md §7 的「只留能改变用户决定的信息」）。
  *
  * 约定同其余渲染段（t42）：只接收「渲染所需的数据 + 回调」；React 状态、副作用与网络调用
- * 仍在 SyncPanel（单一状态源），可测纯逻辑在 src/ui/sync-settings-view.ts。
+ * 仍在 SyncPanel（单一状态源），可测纯逻辑在 src/ui/sync/sync-settings-view.ts。
  *
  * P0-3：逐会话勾选与自动应用分区仍是**同一个 Modal 内的视图切换**（不嵌套第二个 Modal —— 双 overlay
  * 会与宿主遮罩互相打架，关闭语义也会变得含糊），会话清单复用 ContentPicker。

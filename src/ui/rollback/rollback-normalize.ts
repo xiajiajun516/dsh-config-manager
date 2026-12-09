@@ -1,7 +1,7 @@
 /**
  * rollback-point 展示模型的**数值 / 清单归一**小工具（框架无关纯函数，node 可测）。
  *
- * 从 `src/ui/rollback-view.ts` 下沉（2026-12-08，file-size-ratchet 上限 1558）：这些函数只处理
+ * 从 `src/ui/rollback/rollback-view.ts` 下沉（2026-12-08，file-size-ratchet 上限 1558）：这些函数只处理
  * 宿主线协议里的「数字或清单」「可缺字段的布尔」两种形状，入参用结构类型声明，**不 import 本族
  * 任何类型**，因此搬得干净、可单独测。
  */

@@ -15,7 +15,7 @@ import { sectionPayloadBytes } from './section-export.ts';
 /**
  * 伴随分区的对象计数（计划 D7 / A16-③ 的宿主侧生产者）。
  *
- * 字段与客户端 `src/client/sync/sync-api.ts` 的 `MergePreviewCompanionCounts` **逐字一致**
+ * 字段与客户端 `src/client/sync/api/sync-api.ts` 的 `MergePreviewCompanionCounts` **逐字一致**
  * （`selected` / `union` / `dropped?` / `sizeBytes?`）：客户端已声明为前向可选字段，
  * 宿主这里补齐生产者，界面才能把「随所选会话 N 个」与「并集带入对端 M 个」分开报。
  *

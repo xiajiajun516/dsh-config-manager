@@ -6,7 +6,7 @@
  * 修法：未读（`unitsUnread`）照常渲染展开控件，展开时才经 `onRequestUnits` 去读；未读不显示 0/0。
  *
  * 为什么是源码级：本仓库 React 无组件测试框架（AGENTS.md：逻辑提炼到 src/ui/ 保证可测）。
- * 两条判定本身由 src/ui/selection-model.test.ts 覆盖，这里只钉住「组件确实用了它、调用点确实接了线」。
+ * 两条判定本身由 src/ui/selection/selection-model.test.ts 覆盖，这里只钉住「组件确实用了它、调用点确实接了线」。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'

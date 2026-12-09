@@ -299,7 +299,7 @@ test('zstd-repack：title-window 减半后覆盖量闸（⑤d）—— 窗口覆
   // 6 × 200 KiB 不可压缩明文：整块约 1.2 MB 超窗口 ⇒ 首块会减半到 3 帧（约 600 KB，③④两路都不拦），
   // 但减半后窗口只覆盖约 600 KiB 明文，而源文件前 1 MiB 里能完整解出约 1 MB ⇒ **覆盖量缩水** ⇒ 降级。
   // 这条闸的存在理由：标题行在前 1 MiB 内，覆盖量一旦变少，readSessionTitleFromLog 就可能读不到标题。
-  // 减半**成功**的路径（覆盖量不缩水）用真样本形状的 fixture 在 src/adapters/sessions.test.ts 里断言。
+  // 减半**成功**的路径（覆盖量不缩水）用真样本形状的 fixture 在 src/adapters/sessions/sessions.test.ts 里断言。
   const plains: Buffer[] = [];
   for (let i = 0; i < 6; i += 1) {
     plains.push(Buffer.concat([pseudoRandom(200 * 1024 - 1, 0x1234 + i), Buffer.from('\n')]));

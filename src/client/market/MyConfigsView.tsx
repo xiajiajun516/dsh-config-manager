@@ -21,7 +21,7 @@
  * 结构（t49 物理拆分，主文件 1151 → 823 行）：本文件只做状态编排 + 装配，四个 render 段各一个
  * 平铺子组件（不新增子目录）：MyConfigsLoginCard.tsx（登录卡 + 设备码）/ MyConfigsWizard.tsx
  * （上传·更新弹窗）/ MyConfigsList.tsx（已上传列表）/ MyConfigsInstall.tsx（装回本地向导页）；
- * 可测纯逻辑在 ../../ui/my-configs-view.ts（t44 下沉），拆分结构由 my-configs-split.test.ts 守护。
+ * 可测纯逻辑在 ../../ui/overview/my-configs-view.ts（t44 下沉），拆分结构由 my-configs-split.test.ts 守护。
  * 安全：token 只存宿主凭据槽；密码/表单无敏感字段；所有展示文本渲染前过 redact() 兜底；
  * 本文件不 import 任何 node 模块（纯浏览器 bundle）。
  */
@@ -98,7 +98,7 @@ export interface MyConfigsViewProps {
 
 /* -------------------------------- GitHub device flow 状态（仅内存，token 只存宿主）
  * 状态与迁移判定（starting/polling/waiting/error、轮询延时、取消）已下沉到
- * src/ui/my-configs-view.ts（t44；框架无关、node 可测）。本组件只持定时器与请求编排。 */
+ * src/ui/overview/my-configs-view.ts（t44；框架无关、node 可测）。本组件只持定时器与请求编排。 */
 
 /**
  * 上传/更新向导状态（全量模型在 my-configs-view.ts 的 MyWizardState；本组件持有的是
@@ -215,7 +215,7 @@ export function MyConfigsView({
     }
   }
   /** 取消免责弹窗：关闭，不打开操作弹窗；若向导处于 update 残留态则重置为上传初始态
-   *  （「是否重置」判定在 ui/my-configs-view.ts 的 myShouldResetWizardOnDisclaimerCancel，node 可测） */
+   *  （「是否重置」判定在 ui/overview/my-configs-view.ts 的 myShouldResetWizardOnDisclaimerCancel，node 可测） */
   const cancelDisclaimer = (): void => {
     setDisclaimerKey(null)
     if (myShouldResetWizardOnDisclaimerCancel(disclaimerKey, wizardRef.current.mode)) {
@@ -522,7 +522,7 @@ export function MyConfigsView({
     const doneFallback: ListingStatusResponse = { itemId, listing: 'done', prNumber: null, prUrl: null }
     const tick = (): void => {
       void (async () => {
-        // 步进判定在 src/ui/my-configs-view.ts（t44 下沉；node 可测）：「请求抛错」与「远端明确回答
+        // 步进判定在 src/ui/overview/my-configs-view.ts（t44 下沉；node 可测）：「请求抛错」与「远端明确回答
         // null」是两条不同分支，靠 networkFailed 区分（前者继续轮询，后者用 doneFallback 收尾）。
         let response: ListingStatusResponse | null = null
         let networkFailed = false
@@ -630,7 +630,7 @@ export function MyConfigsView({
 
   /**
    * 编辑中的勾选（绑 zipPath：换条目后旧选择自动失效 → 默认全选）。
-   * 判定在 src/ui/my-configs-view.ts 的 myPickerSelection（内部走与 MarketPanel / 导入向导同一套
+   * 判定在 src/ui/overview/my-configs-view.ts 的 myPickerSelection（内部走与 MarketPanel / 导入向导同一套
    * effectiveImportSelection）—— 组件侧不另写「陈旧选择」判定。
    */
   const pickerSelection: Selection | null = myPickerSelection(install)
@@ -661,7 +661,7 @@ export function MyConfigsView({
    *  renderWizard（上传·更新向导弹窗）      → ./MyConfigsWizard.tsx
    *  renderList（已上传条目列表）           → ./MyConfigsList.tsx
    *  renderInstall（装回本地向导页；installOpen 时整块取代列表，见文件末尾提前 return）→ ./MyConfigsInstall.tsx
-   *  判定逻辑归 ../../ui/my-configs-view.ts（t44 下沉，node 可测）与 ./my-configs-view.ts（客户端装配模型），
+   *  判定逻辑归 ../../ui/overview/my-configs-view.ts（t44 下沉，node 可测）与 ./my-configs-view.ts（客户端装配模型），
    *  展示原语归 ../common/ui.tsx —— 新增逻辑先归位到模型层，别再写进组件体。 */
 
   /** 登录卡（未登录 / token 失效 → device flow；已登录 → @login + 固定目标仓库只读展示）
@@ -695,7 +695,7 @@ export function MyConfigsView({
 
   /** 上传 / 更新向导卡片（选 zip → 校验 → 表单 → 结果）
    *  弹窗渲染已拆到 ./MyConfigsWizard.tsx（t49）；这里只装配状态与回调（PR 链接来源判定也在子组件内
-   *  复用 ui/my-configs-view.ts 的 myPrLinkSource）。 */
+   *  复用 ui/overview/my-configs-view.ts 的 myPrLinkSource）。 */
   const renderWizard = (): ReactNode => (
     <MyConfigsWizard
       wizard={wizard}
@@ -756,7 +756,7 @@ export function MyConfigsView({
     )
   }
 
-  /** 装回本地详情展示用的仓库 URL（取条目 repoUrl 兜底固定目标仓库）；规则见 ui/my-configs-view.ts
+  /** 装回本地详情展示用的仓库 URL（取条目 repoUrl 兜底固定目标仓库）；规则见 ui/overview/my-configs-view.ts
    *  的 myEntryRepoUrl：空串同样回落（原先 `??` 对空串不回落 → href="" 死链），唯一一处有意收紧。 */
   function entryRepoUrl(itemId: string): string {
     return myEntryRepoUrl(myItems ?? [], itemId, `https://github.com/${MARKET_UPSTREAM_OWNER}/${MARKET_UPSTREAM_REPO}`)

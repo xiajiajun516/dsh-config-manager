@@ -184,7 +184,7 @@ export const COMMANDS: readonly CommandItem[] = [
   {
     // S7：工作区 + 会话回滚（每个回合结束自动留点；会话回退 = fork 子会话）—— 与事故恢复同一子视图，
     // 键盘可达（卡片本身在环境页维护与诊断里，⌘K 直达同一落点）。
-    // 中文关键词数量刻意保持 4 个：i18n 守卫的白名单锚定 src/ui/commands.ts 的命中数（53），
+    // 中文关键词数量刻意保持 4 个：i18n 守卫的白名单锚定 src/ui/shell/commands.ts 的命中数（53），
     // 增删中文词会让白名单计数漂移（新增豁免只能走 captain）。
     id: 'rollback.open',
     group: 'rescue',

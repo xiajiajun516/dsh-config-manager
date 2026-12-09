@@ -74,7 +74,7 @@ export interface CredentialsAdapterOptions {
 
 export class CredentialsAdapter implements ConfigAdapter<CredentialsSection> {
   readonly id = 'credentialsStatus' as const;
-  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export-flow.ts 的导出目录各写一份
+  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export/export-flow.ts 的导出目录各写一份
   readonly displayName = sectionMeta('credentialsStatus').displayName;
   readonly defaultIncluded = sectionMeta('credentialsStatus').defaultIncluded;
   readonly portability = sectionMeta('credentialsStatus').portability;

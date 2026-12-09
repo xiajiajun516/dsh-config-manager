@@ -55,7 +55,7 @@ export interface SectionExecutorOptions {
   readonly objectsPrefix?: string;
   /**
    * 逐对象进度回调。`done` 含**跳过 in-sync 的对象**（否则进度到不了 100%），
-   * `line` 用 `ui/import-log.ts` 的格式（`✓ path` / `– path` / `✗ path — code`），
+   * `line` 用 `ui/import/import-log.ts` 的格式（`✓ path` / `– path` / `✗ path — code`），
    * 让前端零改动复用 `ImportLogPanel`。
    */
   readonly onProgress?: (event: SectionProgressEvent) => void;

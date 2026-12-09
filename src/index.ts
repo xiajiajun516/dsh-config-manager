@@ -594,7 +594,7 @@ export class DshPluginsFacade implements PluginsFacade {
 
   async install(pkg: string, target?: string, signal?: AbortSignal): Promise<{ needsRestart: boolean; installedVersion?: string | null }> {
     const profileDir = resolveProfileDir(this.homeDir, this.profile)
-    // target 由调用方（adapters/plugins.ts 的 pluginInstallTarget）推导完毕，这里只执行：
+    // target 由调用方（adapters/plugin/plugins.ts 的 pluginInstallTarget）推导完毕，这里只执行：
     // registry 包带精确版本或「包名@spec」，pnpm 才不会静默沿用目标机既有 spec（issue #101）。
     // 缺省退化为裸包名（旧调用方）→ pnpm fetch-404，由 installErrorFor 给出可操作诊断。
     const spec = target !== undefined && target !== '' ? target : pkg
@@ -1107,7 +1107,7 @@ export class DshSessionStoreFacade implements SessionStoreFacade {
    * 按**路径**改写一个会话目录下全部 generation 的首帧 cwd（导入期跨机映射用，issue #45）。
    *
    * 与 rewriteCwd 的区别：这条不依赖会话存储的解析接口（导入刚写完时那里可能是坏的），只认路径。
-   * 安全序列与在线改写完全一致（utils/session-log.ts 的 rewriteSessionLogDir）：只换第 1 帧、
+   * 安全序列与在线改写完全一致（utils/session/session-log.ts 的 rewriteSessionLogDir）：只换第 1 帧、
    * 尾部逐字节流式拷贝、发布前自检、失败回滚其它 generation。
    */
   async rewriteLogDir(sessionDirRel: string, newCwd: string): Promise<SessionRewriteResult> {
@@ -3273,7 +3273,7 @@ export function apply(ctx: Context, config?: Config): void {
    * issue #88 / #89：回合自动留点（回滚点）**缺省关闭**。
    *
    * 同步读一次偏好（几百字节），因为「关闭」必须在**注册 `session/event` 订阅之前**就定下来 ——
-   * 晚一步注册就等于「订阅了什么都做」（见 src/core/rollback-gate.ts 的三条设计）。
+   * 晚一步注册就等于「订阅了什么都做」（见 src/core/rollback/rollback-gate.ts 的三条设计）。
    * 关闭后本进程不再留点、不再写台账；台账与回退路由本身仍可用（已有回滚点仍能查看 / 回退 / 清理）。
    */
   setRollbackEnabled(readRollbackEnabledSync(syncDir))
@@ -3468,7 +3468,7 @@ export function apply(ctx: Context, config?: Config): void {
     selfDir,
     // T1：本地源（link:/file:）插件打包 —— 这些 spec 指向本机路径，换机后必然不可达，
     // 曾导致插件被静默丢失。导出时用 npm pack 把源码包一并放进备份，
-    // 导入时用解包出的绝对路径重写 spec（见 adapters/plugins.ts 的 applyItem）。
+    // 导入时用解包出的绝对路径重写 spec（见 adapters/plugin/plugins.ts 的 applyItem）。
     localPluginPack: createLocalPluginPackHook({ homeDir, dataDir }),
   })
 

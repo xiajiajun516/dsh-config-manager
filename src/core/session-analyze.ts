@@ -232,7 +232,7 @@ export function sessionTornTailWarning(
   const units = new Set<string>();
   for (const file of files) {
     // 分区里的相对路径可能来自 Windows 侧（反斜杠），与导出侧同一口径先折成 POSIX（`toPosixRel`，
-    // 见 src/adapters/sessions.ts:626）；不折就会把 `--proj--\s1\session.jsonl.zstd` 静默漏判。
+    // 见 src/adapters/sessions/sessions.ts:626）；不折就会把 `--proj--\s1\session.jsonl.zstd` 静默漏判。
     // `/\\/g` 替换对已是 POSIX 的路径是幂等的（不含反斜杠 ⇒ 一个字符都不动），重复调用结果不变。
     const rel = file.relativePath.replace(/\\/g, '/');
     if (!isSessionLogFileName(rel.split('/').pop() ?? '')) continue;

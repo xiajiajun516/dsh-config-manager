@@ -110,7 +110,7 @@ export function useSyncLogScroll(): { readonly signal: number; readonly request:
  *
  * 为什么从 `SyncPanel` 搬到这里：主文件有体量棘轮（≤1590 行），而这几行是纯派生
  * （没有一个 `setState`），放在装配文件里只会把真正的装配逻辑挤出去。
- * 口径全在 `ui/sync-overview.ts` 的纯函数里，本函数只做「取值 → 调用 → 打包」。
+ * 口径全在 `ui/sync/sync-overview.ts` 的纯函数里，本函数只做「取值 → 调用 → 打包」。
  *
  * `statusInfo` 为 `null`（首屏还没拿到状态）时概览是 `disabled`：此时**没有**可比对象，
  * 不是「没有差异」。

@@ -204,7 +204,7 @@ export function sanitizeTmpBase(base: string): string {
  *  用户无从判断是「包里有 symlink 该改包」还是「盘上目标被换成了链接该改盘」。
  *
  *  **不是**「防止调用方接不住会吞错」—— 那是假理由，实测不成立：全仓没有任何调用方按 `code`
- *  分支。`adapters/file-collection.ts:768-779` 的 `writeThroughFacade` 只做 retryable 特判，
+ *  分支。`adapters/files/file-collection.ts:768-779` 的 `writeThroughFacade` 只做 retryable 特判，
  *  `isRetryableLockCode` 不含本码 ⇒ `undefined`/本码都直接不命中、原样上抛；
  *  `core/analyzer.ts:1368-1386` 与 `core/restore.ts:1025-1030` 都只消费 `err.message`。
  */

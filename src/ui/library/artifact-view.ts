@@ -48,7 +48,7 @@ export interface BackupFileInput {
   containerType?: 'zip' | 'encrypted'
 }
 
-/** 远端快照（`client/sync/sync-api.ts` 的 SyncSnapshotLite 子集） */
+/** 远端快照（`client/sync/api/sync-api.ts` 的 SyncSnapshotLite 子集） */
 export interface RemoteSnapshotInput {
   id: string
   createdAt: string

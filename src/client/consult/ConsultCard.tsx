@@ -1,7 +1,7 @@
 /**
  * 迁移前咨询卡（Phase 7）：展示健康评分徽章 + 维度明细 + 建议 + 触发项。
  *
- * 纯渲染模型来自 src/ui/migration-consult-view.ts（consultView，node 单测覆盖），
+ * 纯渲染模型来自 src/ui/shell/migration-consult-view.ts（consultView，node 单测覆盖），
  * 组件只做装配。安全：所有展示文本渲染前过 redact() 兜底（REDACTED 不变量辅防线）。
  * 复用公共原语：Card / Badge / Banner / SectionTitle；维度明细限高内滚。
  */

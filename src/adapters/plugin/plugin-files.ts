@@ -30,7 +30,7 @@ export const DEFAULT_PLUGIN_FILE_WHITELIST: readonly string[] = ['pet.json'];
 
 export class PluginFilesAdapter implements ConfigAdapter<FilesSection> {
   readonly id = 'pluginFiles' as const;
-  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export-flow.ts 的导出目录各写一份
+  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export/export-flow.ts 的导出目录各写一份
   readonly displayName = sectionMeta('pluginFiles').displayName;
   readonly defaultIncluded = sectionMeta('pluginFiles').defaultIncluded;
   readonly portability = sectionMeta('pluginFiles').portability;

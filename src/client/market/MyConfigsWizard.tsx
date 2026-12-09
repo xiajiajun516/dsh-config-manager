@@ -7,7 +7,7 @@
  *
  * 本文件只做编排 + 渲染；「条目信息」表单段在 `MyConfigsWizardForm.tsx`（`my-configs-split.test.ts`
  * 钉死每个子组件 < 320 行）。向导全量状态是受控 prop，所有状态迁移与请求（校验/上传/更新/重试收录）
- * 都在 MyConfigsView.tsx；PR 链接来源优先级复用 ../../ui/my-configs-view.ts 的 myPrLinkSource。
+ * 都在 MyConfigsView.tsx；PR 链接来源优先级复用 ../../ui/overview/my-configs-view.ts 的 myPrLinkSource。
  *
  * 诚实占位（2026-12-09，稿未覆盖实现能力）：`meUpload` 是**一次请求**，宿主不回报分区级进度，
  * 因此 updating 态只显示「上传中」与一句说明 —— 不画分区进度条与执行日志（那会是假控件）。
@@ -86,7 +86,7 @@ export function MyConfigsWizard({
 
   /** PR 链接（优先实时任务状态；收录完成后由轮询补上，或直接取同步结果） */
   const prLink = ((): { url: string; label: string } | null => {
-    // 来源优先级（实时任务状态 → 向导结果）在 src/ui/my-configs-view.ts 的 myPrLinkSource
+    // 来源优先级（实时任务状态 → 向导结果）在 src/ui/overview/my-configs-view.ts 的 myPrLinkSource
     const source = myPrLinkSource(listingStatus, wizard.result)
     if (source === null) return null
     return {

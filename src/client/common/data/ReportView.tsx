@@ -1,5 +1,5 @@
 /**
- * 结果报告（规范 §21 导出 / §22 导入 / §17 回滚，绑 src/ui/report.ts）。
+ * 结果报告（规范 §21 导出 / §22 导入 / §17 回滚，绑 src/ui/shell/report.ts）。
  *
  * 直接调用 report.ts 的纯函数（renderExportReport / renderImportReport / renderRollbackReport /
  * importSectionStats / importTotals / importProblems），React 只做外壳：
@@ -22,7 +22,7 @@ import {
   type ImportProblem,
 } from '../../../ui/shell/report.ts'
 import type { ImportSectionStat } from '../../../ui/shell/types.ts'
-// 跨版本提示的判据在 `src/ui/export-flow.ts`（纯函数，node 可测）：组件只渲染结论。
+// 跨版本提示的判据在 `src/ui/export/export-flow.ts`（纯函数，node 可测）：组件只渲染结论。
 import { shouldShowCrossVersionHint } from '../../../ui/export/export-flow.ts'
 import { redact } from '../../../security/redaction.ts'
 import type { UiT } from '../../../ui/i18n/i18n.ts'

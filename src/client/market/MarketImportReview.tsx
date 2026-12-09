@@ -3,7 +3,7 @@
  *
  * 为什么存在：市场通道此前两处（MarketPanel / MyConfigsView）各写一套「平铺分区批准表 + 导入执行
  * + Toast」，与导入页的级联树是两套勾选语义。现在市场通道与导入页共用 `ContentPicker` +
- * `src/ui/selection-model.ts` 的 Selection 内核（默认全选、全选含高风险分区）。
+ * `src/ui/selection/selection-model.ts` 的 Selection 内核（默认全选、全选含高风险分区）。
  *
  * P1 + P2（2026-09，用户要求）：**页面级分步向导** —— 预览 → 选择内容 →（冲突）→ 确认 → 结果。
  * 起因是实测的 3 分区 / 61 个计划项：「供应链警示 + 级联树 + 逐项摘要 + 冲突 + 按钮」同屏
@@ -150,7 +150,7 @@ export function MarketImportReview({
 
   /**
    * 冲突决策收集器：从持久化的决策表重建（刷新后勾选与决策都不丢）。
-   * 与导入向导共用 `src/ui/conflict-view.ts`，不另写一份决策模型。
+   * 与导入向导共用 `src/ui/sync/conflict-view.ts`，不另写一份决策模型。
    */
   const collector = useMemo(() => {
     const c = new ConflictCollector(plan)

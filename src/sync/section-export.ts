@@ -191,7 +191,7 @@ export class SectionExporter {
   /**
    * 载荷自洽（ADV-1）：sessions 载荷真正引用的对象必须都在附件载荷里。
    *
-   * 为什么需要这一层：引用面索引（`src/adapters/attachments.ts` 的 `scanRefIndex`）按
+   * 为什么需要这一层：引用面索引（`src/adapters/attachments/attachments.ts` 的 `scanRefIndex`）按
    * `mtime + size` 采信缓存条目 —— 等长改写同一份日志（时间与大小都不变）在它眼里「没变」，
    * 于是推出去的快照里会话引用了 X、附件载荷却没带 X（悬空引用），而且零告警。
    *
@@ -534,7 +534,7 @@ function carriedRefIds(data: unknown): Set<string> {
 }
 
 /**
- * 日志的缓存失效键（`mtime + size`，与 `src/adapters/attachments.ts` 的 `statOfLog` **同口径**）。
+ * 日志的缓存失效键（`mtime + size`，与 `src/adapters/attachments/attachments.ts` 的 `statOfLog` **同口径**）。
  *
  * 口径必须逐字一致：校准写入的条目要在下一次扫描里被当作「同一条」命中，否则等于白写。
  * 两条门面能力都缺 / 读不到 → `null` = 该条不落缓存（下一次照常整份解码，答案不会错）。

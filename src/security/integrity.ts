@@ -112,7 +112,7 @@ export const UNVERIFIED_FILE_ENTRY_KEY = 'import.unverifiedFileEntry';
  * 校验表的**反向覆盖**：entries 里存在、校验表里没登记的路径。
  *
  * `verifyChecksums` 只正向遍历表里的键（登记的必须存在且 SHA-256 一致），**表外条目它不看**；
- * 而文件类分区是按归档名原样落盘的（`adapters/file-collection.ts` 的 applyItem），
+ * 而文件类分区是按归档名原样落盘的（`adapters/files/file-collection.ts` 的 applyItem），
  * 于是「ZIP 里有、checksums 没登记」的文件照样写进目标目录 —— 完整性声明只约束了登记过的那一半。
  *
  * 本函数是「谁没被覆盖」的**单一事实源**：loadBundle 的告警与导入侧的阻断判定共用它，

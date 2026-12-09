@@ -2,7 +2,7 @@
  * **来源清单收敛为单一事实源**的护栏（t4 验收项 ③）。
  *
  * 背景（逐处核见 outputs/competitor-recon-2026-10-05/read-chat-import.md §8.2）：加第 N 个来源
- * 此前要动**至少 9 处**，其中能被编译挡住的只有一处（`ui/foreign-view.ts` 的 `Record<ForeignSourceId, …>`），
+ * 此前要动**至少 9 处**，其中能被编译挡住的只有一处（`ui/foreign/foreign-view.ts` 的 `Record<ForeignSourceId, …>`），
  * 其余靠人肉同步 —— 漏掉的**静默降级**（UI 显示裸 key `foreign.source.<src>`、CLI help 与本机能力
  * 不一致、契约文档与实现分叉）。
  *
@@ -11,7 +11,7 @@
  *
  * 为什么断言要**读源码文本**而不是 import：这四处硬编码本来就活在**测试文件**与 **CLI 源码**里
  * （`registry.test.ts` / `routes/foreign.test.ts` / `cli/import-source.test.ts` /
- * `ui/foreign-view.test.ts` / `cli/index.ts`），import 它们等于把「别人的测试」当库用。
+ * `ui/foreign/foreign-view.test.ts` / `cli/index.ts`），import 它们等于把「别人的测试」当库用。
  * 范式照抄本仓库既有的源码级守卫 `tests/packaging-contract.test.ts`（正则读 `PLUGIN_VERSION`）。
  *
  * 覆盖面（每条漏配都会让某处的用户看到不一致的东西）：
@@ -20,7 +20,7 @@
  *  3. `registry.test.ts` 的冻结快照
  *  4. `routes/foreign.test.ts` 的硬编码快照
  *  5. `cli/import-source.test.ts` 的硬编码循环
- *  6. `ui/foreign-view.test.ts` 的硬编码清单
+ *  6. `ui/foreign/foreign-view.test.ts` 的硬编码清单
  *  7. `cli/index.ts` 的 help 文本（人肉同步的老大难）
  *  8. `labelKey` 命名契约（`foreign.source.<id>`，运行期逐项比对）
  */

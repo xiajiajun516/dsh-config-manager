@@ -6,7 +6,7 @@
  * 断言只锚真实代码结构（import / 函数定义 / JSX 用法 / 逻辑片段 / 行数棘轮），不锚注释文本
  * —— 注释里出现同名字符串不会让守卫假绿；每条断言独立，单独回退会单独变红。
  *
- * 与 src/ui/sync-settings-view.test.ts 的分工：那边测**行为**（22 条），这边测**分层与拆分边界**。
+ * 与 src/ui/sync/sync-settings-view.test.ts 的分工：那边测**行为**（22 条），这边测**分层与拆分边界**。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 /* ------------------------------- 结构守卫：SyncPanel.tsx 的分层边界（t42） */
 
 /**
- * 为什么守卫放在这里而不是 src/client/sync/SyncSettingsView.test.tsx：
+ * 为什么守卫放在这里而不是 src/client/sync/guards/SyncSettingsView.test.tsx：
  * 本仓库 Node（v24）的内置 TS 支持**不加载 .tsx 扩展名**（实测 ERR_UNKNOWN_FILE_EXTENSION），
  * 且 npm test 的 glob 是 src/**\/*.test.ts —— .tsx 守卫文件既不被 glob 匹配、也无法被 node 加载。
  * 因此按可运行优先把它放在逻辑模块的测试文件里（与 src/client/common/plan-text-redaction.test.ts
@@ -137,7 +137,7 @@ test('t42: 组件按职责物理拆分成独立文件（各自导出 + 主文件
   // 「待确认通道」一个状态、一次收尾（清表单/撤在途自动保存/重拉 status）与渲染接线。
   // 1500 → 1520（用户要求：点 GitHub 登录自动复制一次性授权代码 + 断开 git 通道必须同步复位
   // 「已登录」内存态）。两条都属于「弹窗/卡片之外的跨切片状态接线」，没有可下沉的纯逻辑：
-  // 复制是浏览器副作用（实现在 common/clipboard.ts），登录态复位是 SyncPanel 自己的内存状态。
+  // 复制是浏览器副作用（实现在 common/infra/clipboard.ts），登录态复位是 SyncPanel 自己的内存状态。
   // 1520 → 1580（t12：客户端接线云端点通道 s3 / gist）。增量逐项都是**装配**，没有可下沉的逻辑：
   //   · 通道状态由 { git, webdav } 字面量改为 Record<SyncChannel, …>（枚举派生、四通道构造）；
   //   · 云端点表单 12 个字段进出 state（校验 / 组装 / 就绪判定都已下沉 ui 层，这里是 state 通道）；

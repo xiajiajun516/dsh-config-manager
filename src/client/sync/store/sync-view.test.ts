@@ -160,8 +160,8 @@ test('sync-view: pull 进行中 → 两个按钮都禁用，pull 文案切换', 
   assert.equal(b.pullLabel, '正在拉取…')
 })
 
-// 「远端是否就绪」的判定已迁到 src/ui/sync-settings-view.ts 的 channelRemoteReady(form)（四通道统一），
-// 用例随之移到 src/ui/sync-settings-view.test.ts —— 这里不再保留第二份实现与第二份用例。
+// 「远端是否就绪」的判定已迁到 src/ui/sync/sync-settings-view.ts 的 channelRemoteReady(form)（四通道统一），
+// 用例随之移到 src/ui/sync/sync-settings-view.test.ts —— 这里不再保留第二份实现与第二份用例。
 
 /* ---------------------------------------------------------------- 变更摘要 */
 

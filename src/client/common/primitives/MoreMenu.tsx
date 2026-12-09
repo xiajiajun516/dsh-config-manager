@@ -1,7 +1,7 @@
 /**
  * 导航条溢出的「更多 ▾」菜单（UI v2 §5.6）。
  *
- * 由 `src/ui/nav-model.ts` 的 `navLayout` 判定「哪几个页签放不下」，壳层把那些项交给本组件。
+ * 由 `src/ui/shell/nav-model.ts` 的 `navLayout` 判定「哪几个页签放不下」，壳层把那些项交给本组件。
  * **调用方负责判断**：`items.length === 0` 时不要渲染本组件（放得下就没有「更多」按钮）。
  *
  * 五条实现契约照抄 `common/Select.tsx`（同一种自绘弹层，不能有两套行为）：
@@ -12,7 +12,7 @@
  *      这条不变量由 nav-menu-clip-guard.test.ts 钉住；
  *   ② **Esc 必须 stopPropagation** —— 它可能位于 Radix 弹窗 / 侧滑面板内，冒泡会把它们一起关掉；
  *   ③ 点击外部关闭监听 mousedown（比 click 早，且覆盖右键与拖拽结束）；
- *   ④ 高亮移动复用 `ui/select-model.ts`（已有 node 单测），本文件只装配；
+ *   ④ 高亮移动复用 `ui/selection/select-model.ts`（已有 node 单测），本文件只装配；
  *   ⑤ **高亮项滚动只动菜单自身**（禁止 `scrollIntoView`）—— 与 Select 同一条教训（2026-10-03 真机
  *      「选快照时整页跳走」）：它会连带滚动所有可滚动祖先（`overflow: hidden` 的 .section 与窗口）。
  *

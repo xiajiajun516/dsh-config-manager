@@ -76,7 +76,7 @@ export function groupSyncConfirmItems<T extends SyncGroupableItem>(
  * 组内可批量决策的条数（组头两枚「本组全部…」按钮的禁用判据）。
  *
  * 判据由调用方传入（`isBulkDecidable`）—— 不在 ui 层复制一份「什么算可批量」：
- * 那份规则的唯一事实源在 `src/client/sync/sync-view.ts`。危险组恒 0（那类项只能逐项看）。
+ * 那份规则的唯一事实源在 `src/client/sync/store/sync-view.ts`。危险组恒 0（那类项只能逐项看）。
  */
 export function countBulkDecidable<T extends SyncGroupableItem>(
   group: SyncConfirmGroup<T>,

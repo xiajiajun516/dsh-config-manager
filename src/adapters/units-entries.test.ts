@@ -2,7 +2,7 @@
  * 条目级导出选择（Phase 2）—— JSON / 记录型分区的「一个条目 = 一个单元」契约与回归。
  *
  * 背景：导出选择器能否展开某一行，取决于 /export-preview 拿到的 units 是否为空
- * （src/ui/selection-model.ts 的 sectionExpandable = units.length > 0 || unitsUnread）。
+ * （src/ui/selection/selection-model.ts 的 sectionExpandable = units.length > 0 || unitsUnread）。
  * mcp / skills / plugins 等文件类分区早已实现 listUnits，而 settings / ui / providers /
  * prompts / credentialsStatus 这五个「数据型」分区此前没有 —— 用户只能整体勾选、无法逐条取舍。
  *

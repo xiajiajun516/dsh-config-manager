@@ -1,7 +1,7 @@
 /**
  * rollback-point 展示模型的**路径格式化**（框架无关纯函数，**零 import**，node 可测）。
  *
- * 从 `src/ui/rollback-view.ts` 下沉（2026-12-08，file-size-ratchet 上限 1558）：这里只做字符串
+ * 从 `src/ui/rollback/rollback-view.ts` 下沉（2026-12-08，file-size-ratchet 上限 1558）：这里只做字符串
  * 切分，不认识任何线协议类型，也不产出用户可见文案，因此可以独立成模块而不带回依赖。
  *
  * 两条口径（两个函数必须同一口径，测试里逐字对照）：

@@ -61,7 +61,7 @@ export const zh = {
   // 并留下可见反馈 —— 否则用户会以为结果被静默吞掉。
   'foreign.previewReset': '来源已变化：上一次的产包结果作废，请重新「开始导入」。',
   // 三类已知有损（F-5）的**卡片 chrome**（标题 / 导语 / 适用性徽章）；逐条文案在
-  // src/ui/i18n.ts（由 src/ui/foreign-view.ts 的 foreignLossyRows 渲染）。
+  // src/ui/i18n/i18n.ts（由 src/ui/foreign/foreign-view.ts 的 foreignLossyRows 渲染）。
   'foreign.lossy.title': '已知有损',
   'foreign.lossy.hint': '下面三条是「外部配置 → bundle → 导入」这条流水线的既有行为：都不阻断导入，兼容性评分也不会为它们给出原因。',
   'foreign.lossy.applies': '本包适用',

@@ -1,7 +1,7 @@
 /**
  * 会话修复的**服务层**（宿主侧；应用内写会话字节的**唯一编排点**）。
  *
- * 分层：utils/session-log-repair.ts 是字节级执行器（校验 → 备份 → 原子换入 → 复验），
+ * 分层：utils/session/session-log-repair.ts 是字节级执行器（校验 → 备份 → 原子换入 → 复验），
  * 本模块负责它周围的**决策与账目**：
  *   ① 目标解析：把体检用的 unitId（projectKey/会话目录）解析成会话根内的真实日志文件，
  *      全程只接受落在 <home>/sessions 之内的路径（防穿越 / 符号链接逃逸）；
@@ -10,7 +10,7 @@
  *      预览时给出「大小 + mtime」指纹，应用时必须一致（TOCTOU：预览后被改过就拒绝）；
  *   ③ 修复台账（<dataDir>/session-repairs.json）：记录每次修复的备份名、备份 sha256、修复后目标 sha256
  *      与真 codec 复验结论，**回滚只认台账里的 repairId**（客户端永远不能传路径）；
- *   ④ **写后真 codec 复验门**（utils/session-verify.ts）：执行器里的 sessionLogSelfCheck 只证明「结构自洽」，
+ *   ④ **写后真 codec 复验门**（utils/session/session-verify.ts）：执行器里的 sessionLogSelfCheck 只证明「结构自洽」，
  *      本层再加一道「本机 DSH 的官方 codec 真能读到底吗」；
  *   ⑤ 回滚：先确认目标仍是我们修完时的那一份（sha256 一致；旧记录退回 size+mtime 指纹）、
  *      备份内容与台账 sha256 一致，再把备份原子换回去。

@@ -2,8 +2,8 @@
  * 中段省略（`…`）——**唯一实现点**（t6：审计 client-views F-04「中段省略 ×4、2 套算法」的收敛）。
  *
  * 收敛前的三份定义点（本次由本文件取代全部三处）：
- *  1. `src/ui/snapshots-view.ts`（t43 从 SnapshotsPanel.tsx 下沉，`max = 26`）
- *  2. `src/client/sync/history-model.ts`（`max = 26`）
+ *  1. `src/ui/backup/snapshots-view.ts`（t43 从 SnapshotsPanel.tsx 下沉，`max = 26`）
+ *  2. `src/client/sync/store/history-model.ts`（`max = 26`）
  *  3. `src/client/home/HomePanel.tsx`（组件内私有函数，`max` 必填，调用点传 52；
  *     UI v2 第 4 步由 `client/overview/OverviewPanel.tsx` 原样搬移而来）
  *
@@ -18,7 +18,7 @@
  * 尾部是唯一区分信息（时间戳 / id 尾段 / 扩展名），尾部截断会让两条记录看起来一模一样
  * （DESIGN.md §9 anti-pattern 5）；CSS `text-overflow: ellipsis` 只兜底容器宽度，不代替本函数。
  *
- * 与 `src/ui/selection-model.ts` 的 `tailWeightedEllipsis`（默认 44、尾部优先 40%）**不是同一算法**：
+ * 与 `src/ui/selection/selection-model.ts` 的 `tailWeightedEllipsis`（默认 44、尾部优先 40%）**不是同一算法**：
  * 本次刻意不合并——它有自己的语义与单测（UI-16），合并会变更 ContentPicker 的可见文本，
  * 属行为变更而非去重，需要另立任务（见 t6 交付说明的遗留项）。
  *

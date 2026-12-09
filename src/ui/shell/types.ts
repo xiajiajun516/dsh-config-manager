@@ -571,7 +571,7 @@ export type CoverageAuditResponse =
  * 覆盖面体检端口（S7）。
  *
  * 只读：宿主侧 `core/coverage-audit.ts` 的 `AuditFs` 连 `readFile` 都没有，这份报告永远不会
- * 修改任何文件。视图模型（`src/ui/coverage-audit-view.ts`）只消费返回的 `report`，
+ * 修改任何文件。视图模型（`src/ui/coverage/coverage-audit-view.ts`）只消费返回的 `report`，
  * 分页切片也由它计算 —— 端口不发第二次请求。
  */
 export interface CoverageAuditPort {

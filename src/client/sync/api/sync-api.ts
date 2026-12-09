@@ -1,8 +1,8 @@
 /**
  * 远程同步浏览器半 —— `/api/dsh-config-manager/sync/*` 的类型化 fetch 封装。
  *
- * 端点常量与请求封装都是**单一来源**：路由常量见 `common/routes.ts`，
- * `readJson` / `getJson` / `postJson`（统一超时 + 取消 + 错误映射）见 `common/http.ts` ——
+ * 端点常量与请求封装都是**单一来源**：路由常量见 `common/infra/routes.ts`，
+ * `readJson` / `getJson` / `postJson`（统一超时 + 取消 + 错误映射）见 `common/infra/http.ts` ——
  * 本文件不再自定义副本（W4 收敛）。
  *
  * 端点契约（Host 半 src/index.ts 的 makeRoutes 按此实现）：
@@ -48,7 +48,7 @@ import type { ExportPreviewResponse } from '../../api.ts';
 import type { UiT } from '../../../ui/i18n/i18n.ts';
 import { repoCreateBody } from '../../../ui/sync/sync-repository-picker.ts';
 
-/** 同步端点常量：**唯一来源** = `common/routes.ts`（W4 单点化），此处重导出保持既有导入面。 */
+/** 同步端点常量：**唯一来源** = `common/infra/routes.ts`（W4 单点化），此处重导出保持既有导入面。 */
 export { SYNC_API };
 
 /** DSH credentials 中的同步 token 引用名（Host 半同值；仅供提示文案使用，值由 Host 读写） */
@@ -532,7 +532,7 @@ export interface SyncItemAdoption {
  *
  * 现实是：`applyMergePlan` 已回对象数组，`applyItems` 仍是历史字符串形（宿主侧统一留作后续 ——
  * `src/sync/sync-engine.ts` 正卡在体量棘轮上限）。客户端不赌形状，统一在
- * `src/client/sync/apply-skipped.ts` 的 `normalizeApplySkipped()` 归一。
+ * `src/client/sync/store/apply-skipped.ts` 的 `normalizeApplySkipped()` 归一。
  */
 export type ApplySkippedWire =
   | string
@@ -1142,7 +1142,7 @@ export class SyncApi {  readonly t: UiT
    * Sync 2.0：恢复**单个对象**到指定版本（写路径，过宿主写入门）。
    *
    * 为什么一次只一个：宿主端口的入参就是 `(path, hash)`，没有批量端点。批量语义由调用方
-   * **串行**套（`ui/sync-restore.ts` 的 `runRestoreSerially`）—— 逐项结果各自回来，
+   * **串行**套（`ui/sync/sync-restore.ts` 的 `runRestoreSerially`）—— 逐项结果各自回来，
    * 已成功的项**不因后面的失败而回滚**（每项都是独立的一次写 + 它自己的安全副本）。
    *
    * 返回 `available:true` 时 `action` 区分 `restored`（真写了盘）与 `noop`（目标内容已经是这一版，

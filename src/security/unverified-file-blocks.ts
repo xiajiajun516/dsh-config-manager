@@ -98,7 +98,7 @@ const WRITING_KINDS = new Set(['Create', 'Update', 'Conflict']);
 /**
  * 把命中「表外 + 会写盘」的文件分区计划项升级为 Error。
  *
- * 为什么必须拦：文件集合分区按归档名原样落盘（`adapters/file-collection.ts` 的 applyItem 只看
+ * 为什么必须拦：文件集合分区按归档名原样落盘（`adapters/files/file-collection.ts` 的 applyItem 只看
  * `target.ref`），而 `verifyAgainstTable` 只正向校验表里登记的条目 —— 表外文件一路绿灯。
  * 拦在执行之前、拦在计划项上（kind:'Error'）：`applyOne` 遇到 Error 直接记 failed、绝不写目标，
  * 用户也能在预览里看到「为什么这条没导」。

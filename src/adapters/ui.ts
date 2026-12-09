@@ -43,7 +43,7 @@ export function uiMigrationNotes(msg: MsgFunc = engineMsg): UiSection['uiMigrati
 
 export class UiAdapter implements ConfigAdapter<UiSection> {
   readonly id = 'ui' as const;
-  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export-flow.ts 的导出目录各写一份
+  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export/export-flow.ts 的导出目录各写一份
   readonly displayName = sectionMeta('ui').displayName;
   readonly defaultIncluded = sectionMeta('ui').defaultIncluded;
   readonly portability = sectionMeta('ui').portability;

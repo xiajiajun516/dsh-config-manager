@@ -3,7 +3,7 @@
  *
  * 为什么必须有这一层：同一个分区在同一个画布上曾经有三种叫法 ——
  *   1. 导出选择器用 export-flow 的英文 label（`Settings` / `Plugins` / `Credentials Status`），
- *      与中文界面的其余部分不一致（英文 label 属于纯逻辑层，见 `src/ui/export-flow.ts`）；
+ *      与中文界面的其余部分不一致（英文 label 属于纯逻辑层，见 `src/ui/export/export-flow.ts`）；
  *   2. 导入向导选择器根本没传 `sectionLabel`，退化为原样显示适配器 id（`pluginFiles`）；
  *   3. 兼容性页「备份包含的分区」网格同样是裸 id。
  * 「同屏术语漂移（同一概念多个名字）」是 `DESIGN.md` §9 anti-pattern 8 明令禁止的状态。

@@ -35,7 +35,7 @@ export interface SectionCompositionProps {
   t: TranslateNS<'config-manager'>
   /**
    * 分区显示名（SectionId → 文案）。缺省原样显示 id —— 只有「id 本身就是给开发者看的」
-   * 场合才允许省略；用户可见场合一律传 `sectionLabeler(t)`（见 common/section-labels.ts，UI-08）。
+   * 场合才允许省略；用户可见场合一律传 `sectionLabeler(t)`（见 common/data/section-labels.ts，UI-08）。
    */
   sectionLabel?: (id: SectionId) => string
 }

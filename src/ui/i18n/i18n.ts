@@ -408,7 +408,7 @@ export const uiZh = {
   'library.summary.count': '共 {count} 个',
   'library.summary.encrypted': '{count} 个加密',
   // ---------- 外部 agent 导入（t16，2026-10-04）----------
-  // 与 config-manager 字典的分工：这里放**渲染模型层**（src/ui/foreign-view.ts）产出的文案 ——
+  // 与 config-manager 字典的分工：这里放**渲染模型层**（src/ui/foreign/foreign-view.ts）产出的文案 ——
   // 来源显示名、skip 码、发现摘要、只报告项。React 壳文案在 client/locales.ts。
   'foreign.source.claude-code': 'Claude Code',
   'foreign.source.hermes': 'Hermes',
@@ -494,7 +494,7 @@ export const uiZh = {
   'foreign.skip.session-id-mismatch': '会话记录里的 sessionId 与文件名不一致：DSH 按目录名/文件名定位会话，本次以文件名为准，记录里的 id 未采用',
   'foreign.skip.mcp-server-id-conflict': '同名 MCP server 在多处出现（全局 / 项目级 / 插件）：先到先得，其余同名项只报告未迁移',
   'foreign.skip.project-scan-truncated': '项目较多：项目级扫描只覆盖了上限内的项目，其余项目本次未读取，其配置不在本包内',
-  // 三类已知有损（F-5）的**逐条文案**：由 src/ui/foreign-view.ts 的 foreignLossyRows 渲染，
+  // 三类已知有损（F-5）的**逐条文案**：由 src/ui/foreign/foreign-view.ts 的 foreignLossyRows 渲染，
   // 卡片标题 / 说明 / 适用性徽章属客户端外壳 chrome，键在 src/client/locales.ts。
   'foreign.lossy.file-section-secrets.title': '文件类分区的明文不做剥离',
   'foreign.lossy.file-section-secrets.detail': '技能 / Agent 预设 / 全局指令 / 插件文件 / 历史会话 / 插件自身配置这六个文件类分区承载的是原始文件内容：命中的明文原样进包（导入侧只报告、不改写；本页的产包路径连扫描都不做）。「默认不含秘密」只对结构化分区成立，对这类分区不成立 —— 需要保密请先清理源文件。',
@@ -508,7 +508,7 @@ export const uiZh = {
   'foreign.prompt.skips': '未自动迁移项：',
   'foreign.prompt.failure': '失败原因：{reason}',
   // ---------- 英文界面零中文（t3）：静态目录 / 纯逻辑层的文案 ----------
-  // 导出分类目录的**描述**：静态目录（ui/export-flow.ts）只留键，渲染层用 t() 解析
+  // 导出分类目录的**描述**：静态目录（ui/export/export-flow.ts）只留键，渲染层用 t() 解析
   // （见 ExportCategory.descriptionKey）。此前这些中文硬编码在纯逻辑层。
   'export.category.settings': 'DSH 全局设置（namespace 分区，redacted）',
   'export.category.providers': 'LLM Provider / Model / 默认模型 / BaseURL',
@@ -532,7 +532,7 @@ export const uiZh = {
   // 计数文本的分隔符（report.ts 的 exportCountsText）：英文用半角逗号
   'report.unitSeparator': '，',
   'foreign.source.unknownWithId': '未识别的来源（{id}）',
-  // 导入向导状态机（ui/import-wizard.ts）的错误文案
+  // 导入向导状态机（ui/import/import-wizard.ts）的错误文案
   'import.analysisFailed': '备份分析失败',
   'import.analysisIncomplete': '尚未完成分析，请先选择备份文件',
   'import.notConfirmed': '导入未确认：必须确认后才允许修改任何数据',
@@ -546,7 +546,7 @@ export const uiZh = {
   'run.restoreUnavailable': '恢复失败（结果不可用）',
   'run.progressLost': '任务已结束或超过保留期，进度不可恢复',
   'run.restoreProgressLost': '恢复任务已结束或超过保留期，进度不可恢复',
-  // —— 覆盖面体检（S7：src/ui/coverage-audit-view.ts 的视图模型键）——
+  // —— 覆盖面体检（S7：src/ui/coverage/coverage-audit-view.ts 的视图模型键）——
   // 三桶 + 运行时归属：dynamic 单列，绝不并进 unknown（「归属不明」与「运行时才算得出」是两件事）
   'coverageAudit.title': '覆盖面体检',
   // 卡头常驻的动作与状态（S8：这张卡不折叠，读不到 ≠ 零条目）
@@ -1094,7 +1094,7 @@ export const uiEn: Record<UiTextKey, string> = {
   'foreign.skip.mcp-server-id-conflict': 'The same MCP server name appears in several places (global / project / plugin): the first one wins, and the other duplicates are reported but not migrated',
   'foreign.skip.project-scan-truncated': 'Many projects were found: the project-level scan only covered the projects within the limit; the remaining projects were not read and their configuration is not in this bundle',
   // Per-item text for the three known lossy behaviours (F-5), rendered by
-  // src/ui/foreign-view.ts; the card chrome keys live in src/client/locales.ts.
+  // src/ui/foreign/foreign-view.ts; the card chrome keys live in src/client/locales.ts.
   'foreign.lossy.file-section-secrets.title': 'Plaintext in file-based sections is never stripped',
   'foreign.lossy.file-section-secrets.detail': 'Skills / agent presets / global instructions / plugin files / sessions / plugin self-config are the six file-based sections, and they carry raw file contents: flagged plaintext goes into the bundle unchanged (the import side only reports it, never rewrites it, and this page does not even scan for it). "Backups exclude secrets by default" holds for structured sections only, not for these — clean the source files first if they must stay secret.',
   'foreign.lossy.entry-backslash.title': 'Mid-name backslashes may resolve to different paths per platform',
@@ -1139,7 +1139,7 @@ export const uiEn: Record<UiTextKey, string> = {
   'run.restoreUnavailable': 'Restore failed (result unavailable)',
   'run.progressLost': 'The task finished or exceeded its retention window; progress cannot be recovered',
   'run.restoreProgressLost': 'The restore task finished or exceeded its retention window; progress cannot be recovered',
-  // — Coverage audit (S7; view-model keys of src/ui/coverage-audit-view.ts) —
+  // — Coverage audit (S7; view-model keys of src/ui/coverage/coverage-audit-view.ts) —
   'coverageAudit.title': 'Coverage audit',
   'coverageAudit.refresh': 'Run audit again',
   'coverageAudit.loading': 'Running the audit…',

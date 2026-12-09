@@ -1,7 +1,7 @@
 /**
- * 导入九步向导（规范 §9 / §10 / §28，绑 src/ui/import-wizard.ts 的 ImportWizard 控制器）。
+ * 导入九步向导（规范 §9 / §10 / §28，绑 src/ui/import/import-wizard.ts 的 ImportWizard 控制器）。
  *
- * 步骤（对齐 ui/types.ts 的 ImportStep）：
+ * 步骤（对齐 ui/shell/types.ts 的 ImportStep）：
  *   Select ZIP → Analyzing → Compatibility → Preview
  *   → Resolve Conflicts（若有）→ Path Mapping（若有）→ Secrets 补录（若有）
  *   → Confirm → Importing → Result
@@ -73,12 +73,12 @@ export interface ImportWizardViewProps {
   t: TranslateNS<'config-manager'>
 }
 
-/* 兼容性等级 → 字典键的映射统一在 ../common/compat-label.ts（同步确认页共用同一份，
+/* 兼容性等级 → 字典键的映射统一在 ../common/infra/compat-label.ts（同步确认页共用同一份，
  *  此前同步页直接渲染裸枚举 partial/excellent —— 那是给开发者看的机器 token）。 */
 
 
 /**
- * 导入/同步后收尾清单（P0-① / P2-⑪，绑 src/ui/next-steps.ts 的 importNextSteps 纯函数）。
+ * 导入/同步后收尾清单（P0-① / P2-⑪，绑 src/ui/overview/next-steps.ts 的 importNextSteps 纯函数）。
  * - 待重启项（Install 插件 / mcp 变更 → 重启 DSH 生效，逐项列出 id + 摘要）；
  * - 补录凭据（ref 名清单，非值；无值展示，安全不变量不破）；
  * - 失败/跳过项（count 传达「可重试」，明细仍在 ReportView 内联报告里）。
@@ -712,7 +712,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
   }
 
   if (step === 'importing') {
-    // 执行日志与跳过按钮的判定已下沉（ui/import-wizard.ts）：
+    // 执行日志与跳过按钮的判定已下沉（ui/import/import-wizard.ts）：
     // 跳过 = 宿主 kill 该插件子进程 + 清理半装状态 → 该项标记 user-skipped → 继续其余项。
     return (
       <ImportingStep
@@ -778,7 +778,7 @@ export function ImportWizardView(props: ImportWizardViewProps) {
   const { t } = props
   const state = useSyncExternalStore(runStore.subscribe, runStore.getSnapshot)
   const imp = state.import
-  // 阶段输入的选择规则见 ui/import-stepper.ts（step 进 importing/result 时以 step 为准，
+  // 阶段输入的选择规则见 ui/import/import-stepper.ts（step 进 importing/result 时以 step 为准，
   // 否则执行中与完成后都会卡在「4 确认」——用户报告）
   const model = importStepperModel(importStepperSource(imp.step, imp.phase))
   const labels = stageLabels(t)

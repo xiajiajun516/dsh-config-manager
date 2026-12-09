@@ -8,7 +8,7 @@
  *
  * 两个组件的高亮滚动实现**逐字同源**（同一种自绘弹层不能有两套行为），所以本守卫对两者跑同一组断言。
  * 源码级（本仓库没有 React 组件测试框架），只锚真实代码结构：先剥注释再断言 ——
- * 注释里的 `scrollIntoView` 字样不得让守卫变红或假绿。复现：`node --test src/client/common/menu-scroll-guard.test.ts`
+ * 注释里的 `scrollIntoView` 字样不得让守卫变红或假绿。复现：`node --test src/client/common/primitives/menu-scroll-guard.test.ts`
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -7,7 +7,7 @@
  *
  * 这份模块把「一个来源由哪些模块构成」收敛成一份数据：`file-budget.test.ts` 用它枚举模块形状，
  * `source-registry.test.ts` 用它反查四条会静默漂移的清单（`registry.ts` 的 `builtinForeignSources()`、
- * `registry.test.ts` / `routes/foreign.test.ts` / `cli/import-source.test.ts` / `ui/foreign-view.test.ts`
+ * `registry.test.ts` / `routes/foreign.test.ts` / `cli/import-source.test.ts` / `ui/foreign/foreign-view.test.ts`
  * 的硬编码快照）。**新增来源只改这里一处**，其余位置漏改即红灯。
  *
  * 与 `registry.ts` 的 `FOREIGN_SOURCE_IDS` 的关系（两处各自维护必然漂移 → 因此有断言）：

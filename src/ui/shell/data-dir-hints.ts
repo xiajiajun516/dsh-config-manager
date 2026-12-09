@@ -4,7 +4,7 @@
  * 分工（与 core 的边界）：
  *  - core 只提供**事实**：`DataDirHint`（kind / plugin / area / field / envVar / target / value，
  *    见 `core/types.ts`），挂在 `ExportSection.hints` 上；
- *  - 本模块只做「事实 → 字典键 + 参数」，句子一律来自 `ui/i18n.ts`。
+ *  - 本模块只做「事实 → 字典键 + 参数」，句子一律来自 `ui/i18n/i18n.ts`。
  *
  * 三条硬判据（计划 §7.2 P1-12）：
  *  1. **不出现裸枚举**：`notAuthorized` / `not-allowed` / `forbidden` / `droppedRule` 这些机器码

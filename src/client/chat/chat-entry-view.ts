@@ -391,7 +391,7 @@ export interface ChatEntryHostTextOptions {
  * 实证（为什么这条现在成立）：ui-primitives 由 DSH shell 的模块表作为 static module seed 预置，
  * 插件 bundle 的 `require` 能命中 —— 第三方插件 dsh-reedit 就是这么拿 `projectUserText` 的，
  * 本仓的 `RollbackFileIcon` 也早就这样拿 `FileTypeIcon`。**只能帧内惰取**（顶层 import 在老宿主
- * 会打挂整个浏览器半加载），入口在 `common/host-primitives.ts`。
+ * 会打挂整个浏览器半加载），入口在 `common/primitives/host-primitives.ts`。
  *
  * 四条判据缺一不可（本函数**绝不抛**，任一条不满足就回 null ⇒ 调用方回落 `projectChatEntryText`）：
  *  ① 有投影器（老宿主没有原语包 → null）；② 原文非空；
@@ -811,7 +811,7 @@ export const CHAT_POINT_CACHE_MS = 30_000
  * 宿主列表载荷里本模块真正用到的三件事（**宽度接收**：多出的字段逐字段判定，读不到就按「没带」处理）。
  *
  * 为什么要宽度接收 `inheritLinks`：它是 t9 新增的**继承链**（fork 子会话 id → 父会话 id），
- * 由引擎 `list()` 回传；`src/ui/rollback-view.ts` 的 `RollbackListResult` 类型不在 t9 scope，
+ * 由引擎 `list()` 回传；`src/ui/rollback/rollback-view.ts` 的 `RollbackListResult` 类型不在 t9 scope，
  * 所以这里不 import 一个还不存在的字段，而是像读宿主 node 形状那样**逐字段判定**：
  * 没带（旧宿主）⇒ 行为与今天逐字一致，绝不猜。
  */

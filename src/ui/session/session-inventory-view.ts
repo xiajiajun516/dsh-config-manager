@@ -88,12 +88,12 @@ export interface SessionRepairActionView {
 /**
  * 写后**真 codec 复验结论**的展示视图（src/ui 内部定义的结构化类型）。
  *
- * 为什么不直接 import utils/session-verify.ts 的 SessionVerifyResult：src/ui 会被打进 **client bundle**
+ * 为什么不直接 import utils/session/session-verify.ts 的 SessionVerifyResult：src/ui 会被打进 **client bundle**
  * （浏览器半），而那个模块经 utils/zstd-frame.ts 间接依赖 `node:zlib` —— bundle 里一旦出现对 node: 内建模块的
  * 引用，DSH loader 会报 missed the module table，**整个插件不加载**（本项目实测过）。
  * 所以这里只**逐字段镜像**宿主回传的形状（结构化鸭子类型），判定逻辑落在本模块的纯函数里。
  *
- * 语义（与 utils/session-verify.ts 的 SessionVerifyResult 逐字同源，**不许曲解**）：
+ * 语义（与 utils/session/session-verify.ts 的 SessionVerifyResult 逐字同源，**不许曲解**）：
  *  · verified && equivalentToReadPath   → 「现役读盘可读」（header 版本 = 本机现役代际）；
  *  · verified && !equivalentToReadPath  → 「迁移链可还原」（pre-v4 日志），**不等于**现役读盘可读；
  *  · !verified                          → 「**未验证**」（本机跑不了真 codec 门），**不等于**已验证。
@@ -167,7 +167,7 @@ export interface SessionRepairRollbackResult {
  * T4 的工具生命周期码（`missing-message-id` / `empty-tool-call-id` / `dangling-tool-call` /
  * `tool-result-id-mismatch` / `duplicate-tool-call-id`）同样**只报不修**，刻意不进本集合：
  * 修复它们必须真的改写消息/工具行，超出「只读体检」的范围。
- * 界面文案经 src/ui/session-issue-labels.ts 映射成词典键（**绝不裸渲染机器 code**；
+ * 界面文案经 src/ui/session/session-issue-labels.ts 映射成词典键（**绝不裸渲染机器 code**；
  * 未知码回落 sessions.issue.unknown）—— 与 sessionLayoutReasonKey / cloudIssueKey 同一条判据。
  */
 export const SESSION_REPAIRABLE_ISSUE_CODES: ReadonlySet<string> = new Set([

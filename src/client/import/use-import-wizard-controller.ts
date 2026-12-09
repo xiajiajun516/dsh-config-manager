@@ -203,7 +203,7 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
     runStore.patch({ import: { phase: next, error: null } })
   }
 
-  /* ---------- 阶段判定（纯逻辑在 src/ui/import-wizard.ts，node 可测） ---------- */
+  /* ---------- 阶段判定（纯逻辑在 src/ui/import/import-wizard.ts，node 可测） ---------- */
 
   /**
    * 与本次选择相关的路径问题：只保留「这次真的会写盘的分区」的路径。

@@ -5,7 +5,7 @@
  * 只有本机能**可信地**枚举会话单元时才 `tracked:true`。三种「读不到」一律 `tracked:false`：
  *  1) sessions 适配器没有 `listAllUnitIds`（老适配器 / 未实现）；
  *  2) `listAllUnitIds()` 抛错（权限、IO、句柄）；
- *  3) 本机枚举返回空数组（目录读不到时适配器本身就按空数组上报，见 src/adapters/sessions.ts:325）。
+ *  3) 本机枚举返回空数组（目录读不到时适配器本身就按空数组上报，见 src/adapters/sessions/sessions.ts:325）。
  *
  * 为什么这条守护必须钉死：墓碑算法是 `sessionUnits（上次带走）− listAllUnitIds（本机现存）`
  * （src/sync/session-tombstones.ts:50）。一次「读不到」若被当成「本机全没了」，上次带走的几百条
