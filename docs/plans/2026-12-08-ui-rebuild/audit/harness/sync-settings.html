@@ -15,7 +15,7 @@
      但**按 -57 实测反而更差**（compare_design 33.6% → 35.9%）：实现弹窗比稿矮，
      顶边对齐后底部空出一条。本屏保留 -33（实测最优）——差的是弹窗高度，不是坐标。
      另两屏（channel-config 78 / autosync 54）按实测值改后是净改善，见各自文件。 */
-  [data-cm-dialog] { left: 0 !important; top: 0 !important; transform: none !important; margin-left: -49px; margin-top: -33px; }
+  [data-cm-dialog] { left: 0 !important; top: 0 !important; transform: none !important; margin-left: -73px; margin-top: -33px; }
 </style>
 <script>window.process = { env: { NODE_ENV: 'production' } };</script>
 <script>window.__SCREEN__ = 'sync-settings';</script>
