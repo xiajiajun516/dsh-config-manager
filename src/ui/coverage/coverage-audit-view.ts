@@ -266,6 +266,18 @@ export function totalOfThreeBuckets(summary: CoverageSummary): CoverageCount {
   return sumCounts(summary.buckets.map((row) => row.count))
 }
 
+/**
+ * 卡头**主计数**：只数 `covered`。
+ *
+ * 为什么不是 `totalOfThreeBuckets()`：那个和是「体检扫过多少」（covered+skipped+unknown
+ * = 1284+96+0 = 1380），而稿 `.p-metric-v` 写的是 **1,284 = 已覆盖**，「已跳过 96 /
+ * 运行时归属 42」放在说明行里。两个数在稿里是分开的，求和会把 96 顶到主数字上。
+ */
+export function coverageHeadlineCount(summary: CoverageSummary): CoverageCount {
+  const covered = summary.buckets.find((row) => row.bucket === 'covered')
+  return covered === undefined ? { ...UNKNOWN_COUNT } : covered.count
+}
+
 /* ---------------- 分页：只描述「该请求哪一段」，不发请求 ---------------- */
 
 export interface CoveragePageInput {

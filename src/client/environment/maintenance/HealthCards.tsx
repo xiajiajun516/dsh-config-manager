@@ -9,8 +9,8 @@
  * 拿不到（能力缺失 / 接口失败 / 该字段未知）⇒ 整张卡不渲染，绝不写「—」或 0。
  */
 import { useEffect, useRef, useState } from 'react'
-import { buildCoverageSummary } from '../../../ui/coverage/coverage-audit-view.ts'
-import { sessionLayoutPlanActionableRows } from '../../../ui/session/session-layout-view.ts'
+import { buildCoverageSummary, coverageHeadlineCount } from '../../../ui/coverage/coverage-audit-view.ts'
+import { sessionLayoutPlanCounts } from '../../../ui/session/session-layout-view.ts'
 import type { SessionLayoutResponse } from '../../../ui/session/session-layout-view.ts'
 import type { RollbackListResult } from '../../../ui/rollback/rollback-view.ts'
 import { Badge } from '../../common/primitives/ui.tsx'
@@ -66,19 +66,16 @@ export function HealthCards({ api, recoveryApi, t, onOpen }: HealthCardsProps) {
         const plan = layoutRes.value as unknown as { ok?: boolean; actions?: { kind: string }[]; needsKeep?: string[] }
         // 只有真的回传了 plan（整卡数据齐）才建卡；缺 actions 视为「能力不可用」，整卡不渲染
         if (plan?.ok === true && Array.isArray(plan.actions)) {
-          const actions = plan.actions
-          const actionable = sessionLayoutPlanActionableRows(plan as never)
-          const isolate = actions.filter((a) => a.kind === 'quarantine').length
-          const keep = plan.needsKeep?.length ?? 0
-          const reportOnly = actions.filter((a) => a.kind === 'skip').length
+          /* 三项计数走纯函数（口径与稿逐字对齐：待归位 = 需隔离 + 待选定，见 `sessionLayoutPlanCounts`） */
+          const counts = sessionLayoutPlanCounts(plan as never)
           next.push({
             target: 'layout',
             title: t('environment.health.layout.title'),
             hint: t('environment.health.layout.hint'),
-            value: t('environment.health.layout.value', { count: String(actionable.length) }),
+            value: t('environment.health.layout.value', { count: String(counts.toRepair) }),
             lines: [
-              { text: t('environment.health.layout.line1', { isolate: String(isolate), choose: String(keep) }) },
-              { text: t('environment.health.layout.line2', { report: String(reportOnly) }) },
+              { text: t('environment.health.layout.line1', { isolate: String(counts.isolate), choose: String(counts.pendingChoice) }) },
+              { text: t('environment.health.layout.line2', { report: String(counts.reportOnly) }) },
             ],
           })
         }
@@ -95,7 +92,10 @@ export function HealthCards({ api, recoveryApi, t, onOpen }: HealthCardsProps) {
         const known = summary === null ? [] : summary.buckets.filter((b) => b.count.known)
         // 一个桶都读不到 = 体检没跑过/读不出 → 整卡不渲染（不许把「未知」画成 0）
         if (summary !== null && known.length > 0) {
-          const total = known.reduce((n, b) => n + (b.count.count ?? 0), 0)
+          /* 主数字 = **只数 covered**（稿 1,284）。求和会写成 1,380（把已跳过的 96 顶上来），
+             那是「体检扫过多少」，不是「带走多少」—— 口径见 `coverageHeadlineCount`。 */
+          const headline = coverageHeadlineCount(summary)
+          const total = headline.known ? (headline.count ?? 0) : 0
           const skipped = summary.buckets.find((b) => b.bucket === 'skipped')?.count.count ?? null
           /* 「运行时归属」不在 `buckets` 里 —— `buildCoverageSummary()` 把它作为独立字段 `dynamic` 返回，
              从 buckets 里 find 恒 undefined ⇒ 说明行永远少一句（稿「已跳过 96 · 运行时归属 42」）。 */

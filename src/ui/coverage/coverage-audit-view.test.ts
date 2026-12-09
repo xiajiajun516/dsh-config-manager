@@ -19,6 +19,7 @@ import {
   SKIP_CODE_ORDER,
   buildCompareView,
   buildCoverageSummary,
+  coverageHeadlineCount,
   buildEntryRows,
   computePageSlice,
   summarizeSkips,
@@ -439,4 +440,21 @@ test('对比：上游标记 contentUnverified 的条目也算不可判定', () =
   assert.equal(view.differences, 0);
   assert.equal(view.unverifiable, true, '零差异但内容未校验时不能宣称可信');
   assert.equal(view.clean, false, '有未校验项就不能说「干净」');
+});
+
+test('主计数只数 covered：已跳过 / 未知不算进主数字（稿 1,284 而不是 1,380）', () => {
+  const summary = buildCoverageSummary({
+    totals: { entries: 1380, bytes: 1 },
+    buckets: { covered: 1284, skipped: 96, unknown: 0, dynamic: 42 },
+    entries: [],
+  });
+  assert.deepEqual(coverageHeadlineCount(summary), { count: 1284, known: true });
+  assert.equal(totalOfThreeBuckets(summary).count, 1380, '求和是「扫过多少」，两者不能混用');
+});
+
+test('主计数：报告没给 covered 时是未知，绝不写成 0', () => {
+  const summary = buildCoverageSummary({ totals: { entries: 10 } });
+  const headline = coverageHeadlineCount(summary);
+  assert.equal(headline.known, false);
+  assert.equal(headline.count, null);
 });

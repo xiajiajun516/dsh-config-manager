@@ -211,6 +211,36 @@ export function sessionLayoutPlanActionableRows(plan: SessionLayoutPlanView | nu
   return sessionLayoutPlanRows(plan).filter((row) => row.applies && row.kind !== 'ok' && row.kind !== 'keep')
 }
 
+/** 计划里的三类计数（健康段摘要卡的三行文案就照这三个数写）。 */
+export interface SessionLayoutPlanCounts {
+  /**
+   * 「待归位」总条数 = **需隔离 + 待选定**。
+   *
+   * 稿 `.p-metric-v` 写「待归位 2 条」，说明行写「需隔离 1 · 待选定 1」——2 是这两项之和。
+   * `sessionLayoutPlanActionableRows()` 只数 `applies` 的条（被「未选定 keep」挡住的隔离条
+   * 不在内），拿它当「待归位」会少报 1：那条**用户还得去选**，不是已完成。
+   */
+  toRepair: number
+  /** 需隔离（真的会落盘隔离的副本）。被 keep 挡住的**不算**在这里，算 `pendingChoice`。 */
+  isolate: number
+  /** 待选定：有重复 id 但还没点名保留哪一份。 */
+  pendingChoice: number
+  /** 只报告（缺 cwd / 加锁 / 多 generation 不一致）：本轮入口不动。 */
+  reportOnly: number
+}
+
+export function sessionLayoutPlanCounts(plan: SessionLayoutPlanView | null): SessionLayoutPlanCounts {
+  const rows = sessionLayoutPlanRows(plan)
+  const isolate = rows.filter((row) => row.kind === 'quarantine' && row.applies).length
+  const pendingChoice = plan?.needsKeep?.length ?? 0
+  return {
+    toRepair: isolate + pendingChoice,
+    isolate,
+    pendingChoice,
+    reportOnly: rows.filter((row) => row.kind === 'skip').length,
+  }
+}
+
 /** 某重复 id 的可选副本（`unitId` 列表，顺序 = 计划顺序）。 */
 export function sessionLayoutKeepCandidates(plan: SessionLayoutPlanView | null, sessionId: string): string[] {
   if (plan === null) return []

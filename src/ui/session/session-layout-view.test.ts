@@ -22,6 +22,7 @@ import {
   sessionLayoutItemStatus,
   sessionLayoutKeepCandidates,
   sessionLayoutKeepState,
+  sessionLayoutPlanCounts,
   sessionLayoutOverallReasonKey,
   sessionLayoutPlanActionableRows,
   sessionLayoutPlanDisplayRows,
@@ -358,4 +359,24 @@ test('E2：入口可见性 —— 还没扫过 hidden；扫过但本机无这一
   // 手上还有计划 / 结果时**不能**消失（否则刚做完的逐条结果被吞掉）
   assert.equal(sessionLayoutSectionState({ response: response([row()]), plan: {} as SessionLayoutPlanView, applied: null }), 'ready');
   assert.equal(sessionLayoutSectionState({ response: null, plan: null, applied: {} as SessionLayoutApplyView }), 'ready');
+});
+
+test('三项计数：待归位 = 需隔离 + 待选定（被 keep 挡住的隔离条不重复计入）', () => {
+  const plan = {
+    ok: true,
+    readOnly: true,
+    summary: { scanned: 6, ok: 0, move: 0, rewriteMove: 0, skip: 1, keep: 1, quarantine: 1, duplicates: 1 },
+    actions: [
+      { unitId: 'ghost/sess-g7h8', sessionId: 'sess-g7h8', kind: 'quarantine', fromProjectKey: 'ghost', reason: 'duplicate-id', applies: true },
+      { unitId: 'old-lab/sess-c3d4', sessionId: 'sess-c3d4', kind: 'quarantine', fromProjectKey: 'old-lab', reason: 'duplicate-id', applies: false },
+      { unitId: 'lab/sess-i9j0', sessionId: 'sess-i9j0', kind: 'skip', fromProjectKey: 'lab', reason: 'no-cwd', applies: false },
+    ],
+    needsAttention: true,
+    needsKeep: ['sess-c3d4'],
+  } as never;
+  assert.deepEqual(sessionLayoutPlanCounts(plan), { toRepair: 2, isolate: 1, pendingChoice: 1, reportOnly: 1 });
+});
+
+test('三项计数：plan 为 null 时全 0，不抛', () => {
+  assert.deepEqual(sessionLayoutPlanCounts(null), { toRepair: 0, isolate: 0, pendingChoice: 0, reportOnly: 0 });
 });
