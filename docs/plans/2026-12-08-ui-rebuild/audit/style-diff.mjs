@@ -540,7 +540,7 @@ function rollup(runs, a) {
   out.push('')
   out.push('| 选择器 | 稿 | 实现 | 动作 | 屏 |')
   out.push('| --- | --- | --- | --- | --- |')
-  for (const g of gapKey.values()) out.push(`| \`${cell(g.selector)}\` | ${cell(g.design)} | ${cell(g.real)} | ${g.action} | ${g.screens.size} |`)
+  for (const g of gapKey.values()) out.push(`| \`${cell(g.selector)}\` | ${cell(g.design)} | ${cell(g.impl)} | ${g.action} | ${g.screens.size} |`)
   if (textKey.size > 0) {
     out.push('')
     out.push(`## 文案差（${String(textKey.size)} 组不同，改文案不改 CSS）`)

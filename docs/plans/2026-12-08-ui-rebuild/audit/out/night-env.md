@@ -1,0 +1,196 @@
+# environment-page · 12 屏夜间批报告（夹具 + 实测 + 施工单）
+
+> 生成时刻：2026-12-09 22:2x（Europe/Berlin）
+> 命令（一次 launch 跑完 12 屏）：
+> `node docs/plans/2026-12-08-ui-rebuild/audit/style-diff.mjs --space environment-page --screens env-profiles,env-health,env-health-attention,env-incident-drawer,env-profile-drawer,env-space,env-cleanup,env-repair,env-repair-layout,env-repair-sessions,env-rollback,env-rollback-preview --settle 1500 --md …/out/night-env-rollup.md --json …/out/night-env-rollup.json`
+> 实测耗时 33.2 s，退出码 **0**。
+
+## 结论（先看这四行）
+
+1. **12 屏全部能出数**：`rendered=true` / `console error=0` / build OK。节点级「改」**1933 行**，折叠成 **1044 条**，去重后**唯一待改声明 507 条**（真待改 437 / 待定 23 / 骨架 13 / 映射占位 34）。
+2. **12 屏只有 6 个渲染单元**（健康×2、档案×2、空间×2、修复首页、修复子页×3、回滚×2），别按 12 屏各改一遍。
+3. **最大的三条收益全在共享件**：徽章（1 条声明 40 命中）、卡片标签（3 条 26 命中）、环境页根（9 条 11 命中）。这三组改完，12 屏同时掉一大截。
+4. **发现 2 个实现缺陷**（不是 CSS）：健康段「覆盖面体检」卡永远不渲染；布局归位「待归位」计数口径与稿不同。详见 §6。
+
+## 一、12 屏清单与合并判定
+
+| 屏 | 渲染单元 | 夹具 | 可合并 |
+| --- | --- | --- | --- |
+| `env-health` | 健康·静态（HealthCards） | `env-health.html` | 与 `env-health-attention` 同树，只换数据 |
+| `env-health-attention` | 健康·有事态 | `env-health-attention.html` | 同上 |
+| `env-incident-drawer` | 事故处置（维护页内一段） | `env-incident-drawer.html` | 稿是抽屉，实现无抽屉 → 落维护页 |
+| `env-profiles` | 档案·列表 | `env-profiles.html` | 与 drawer 同树 |
+| `env-profile-drawer` | 档案·详情（实现是弹窗） | `env-profile-drawer.html` | 同上 |
+| `env-space` | 空间·磁盘占用 | `env-space.html` | 与 cleanup 同树 |
+| `env-cleanup` | 空间·清理确认弹层 | `env-cleanup.html` | 同上（重放点击「立即清理」） |
+| `env-repair` | 修复首页（3 张进入卡） | `env-repair.html` | 实现无子页 → 落维护页 |
+| `env-repair-layout` | 修复·布局归位 | `env-repair-layout.html` | 同上 |
+| `env-repair-sessions` | 修复·会话体检 | `env-repair-sessions.html` | 同上 |
+| `env-rollback` | 修复·回滚台账 | `env-rollback.html` | 同上（重放点「查看回滚点」） |
+| `env-rollback-preview` | 修复·回退预览 | `env-rollback-preview.html` | 同上（再点「预览回退」） |
+
+**同组件不同数据的 4 组，必须只做一次**：健康（2）、档案（2）、空间（2）、回滚（2）。修复 4 屏（repair / layout / sessions / rollback）在实现里是同一页的不同滚到位置 —— 稿拆成子页是 W154 的导航决策，不是 4 套样式。
+
+## 二、逐屏实测
+
+| 屏 | 映射条数 | 节点级改动 | 其中样式 | 其中尺寸 | 折叠声明 | 缺 | 多 | 文案 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `env-profiles` | 35 | 447 | 407 | 40 | 161 | 3 | 2 | 17 |
+| `env-health` | 25 | 125 | 116 | 9 | 63 | 7 | 0 | 8 |
+| `env-health-attention` | 27 | 164 | 150 | 14 | 75 | 7 | 1 | 8 |
+| `env-incident-drawer` | 29 | 185 | 179 | 6 | 115 | 2 | 10 | 11 |
+| `env-profile-drawer` | 28 | 178 | 172 | 6 | 116 | 4 | 4 | 12 |
+| `env-space` | 34 | 165 | 147 | 18 | 71 | 10 | 5 | 19 |
+| `env-cleanup` | 20 | 65 | 59 | 6 | 65 | 3 | 0 | 1 |
+| `env-repair` | 26 | 46 | 44 | 2 | 38 | 5 | 3 | 2 |
+| `env-repair-layout` | 30 | 83 | 77 | 6 | 60 | 8 | 4 | 7 |
+| `env-repair-sessions` | 30 | 108 | 102 | 6 | 83 | 7 | 4 | 8 |
+| `env-rollback` | 38 | 302 | 296 | 6 | 148 | 2 | 10 | 8 |
+| `env-rollback-preview` | 36 | 65 | 62 | 3 | 49 | 3 | 4 | 6 |
+| **合计** | — | **1933** | **1811** | **122** | **1044** | **61** | **47** | **99** |
+
+## 三、三分法（样式 / 结构 / 文案）
+
+| 类别 | 数 | 占「改」 | 说明 |
+| --- | --- | --- | --- |
+| 样式差（CSS 可修） | 1811 | 93.7 % | 进施工单 |
+| 尺寸差（geometry 条目） | 122 | 6.3 % | 进施工单，但受内容长度影响，按组件挑着改 |
+| 结构差·缺 | 61 | — | 实现少元素（子页头、待办列表、覆盖体检卡、文件表…）→ W154 或单独立项 |
+| 结构差·多 | 47 | — | 实现多出来（`viewBody` 嵌两层、磁盘行 14 vs 6、回滚点 12 vs 3）→ 先判「是不是稿只画了局部」 |
+| 文案差 | 99 组 | — | 其中约一半是 **nth 对齐错位**（稿 4 张卡 / 实现 3 张卡），§6-A 修好后要重跑 |
+
+## 四、施工单（按收益排序）
+
+> 格式：组件 / 属性 / 期望（稿）/ 当前（实现）/ 命中 / 命中屏 / 选择器。选择器左边是稿，右边是实现。
+> 尺寸类（width/height）已被过滤掉 —— 它们由文本长度决定，单独在 §4-E 说明。
+
+### 批 A · 全空间骨架（改 3 个组件 = 12 屏同时受益）
+
+| # | 组件 | 属性 | 期望 | 当前 | 命中 | 屏 | 选择器 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A1 | 环境页根 | font-size | 13px | 14px | 11 | 11 | `.ev-body` → `[class*="viewBody"]` |
+| A2 | 环境页根 | line-height | 19.5px | 21px | 11 | 11 | `.ev-body` → `[class*="viewBody"]` |
+| A3 | 环境页根 | padding-right / -left / -bottom | 10px | 0px | 各 11 | 11 | 同上 |
+| A4 | 环境页根 | row-gap / column-gap | 12px | 10px | 各 11 | 11 | 同上 |
+| A5 | 环境页根 | overflow | auto | visible | 11 | 11 | 同上 |
+| A6 | 卡片标签 | font-size | 12px | 11px | 26 | 11 | `.ev-label` → `[class*="groupLabel"]` |
+| A7 | 卡片标签 | line-height | 18px | 21px | 26 | 11 | 同上 |
+| A8 | 卡片标签 | color | `rgb(91,96,104)` | `rgb(129,133,140)` | 26 | 11 | 同上 |
+| A9 | 卡片标签 | white-space | normal | nowrap | 7 | 7 | `.ev-label[3]` → 同上 |
+| A10 | 徽章 | font-weight | 600 | 400 | 40 | 9 | `.ev-badge` → `[class*="badge"]` |
+| A11 | 徽章 | 四角圆角 | 8px | 5px | 各 35 | 9 | 同上 |
+| A12 | 徽章 | line-height | 18px | 21px | 5 | 5 | 同上 |
+| A13 | 徽章 | padding-left / -right | 6px | 0px | 各 5 | 5 | 同上 |
+| A14 | 徽章（info 色调）| color | `rgb(42,93,158)` | `rgb(57,103,199)` | 5 | 5 | 同上 |
+| A15 | 徽章（info 底色）| background-color | `rgb(42,93,158 / .08)` | `rgb(65,118,230 / .1)` | 5 | 5 | 同上 |
+
+**批 A 收益**：A1–A5 修「页面整体缩进/字号」，A6–A15 修「标签与徽章」。这 15 条覆盖 **约 400 个元素级改动（占 1933 的 21 %）**，且全部落在 `config-manager.module.css` 的两三个类上。
+
+### 批 B · 指标卡（健康 2 屏）
+
+| # | 组件 | 属性 | 期望 | 当前 | 命中 | 选择器 |
+| --- | --- | --- | --- | --- | --- | --- |
+| B1 | 指标卡 | font-size | 13px | 14px | 6 | `.p-metric-card` → `[class*="metricCard"]` |
+| B2 | 指标卡 | line-height | 19.5px | 21px | 6 | 同上 |
+| B3 | 指标卡 | padding-top | 14px | 12px | 6 | 同上 |
+| B4 | 指标卡·说明行 | line-height | 20px | 18.75px | 11 | `.p-metric-line` → `[class*="metricLine"]` |
+| B5 | 指标卡·说明行 | color | `rgb(91,96,104)` | `rgb(129,133,140)` | 11 | 同上 |
+| B6 | 指标卡·进入 | — | — | — | 4 | `.p-enter` → `[class*="metricEnter"]` |
+
+> ⚠️ 批 B 的命中数里含 **错位成分**：稿 4 张卡 vs 实现 3 张（覆盖面卡缺失，见 §6-A），第 2 张之后是拿稿的「会场体检」比实现的「会话体检」。**先修 §6-A 再复跑，B 组数字会变。**
+
+### 批 C · 分段导航（等用户裁定，不进施工单）
+
+`分段项（待定-seg）` 23 条唯一声明、`分段项·选中` 4 条、`分段导航` 3 条 —— 共 **30 条**（占唯一待改 507 的 5.9 %）挂在 `group: pending`。Chief 已说明「按稿 3 段」是用户选的，但这 30 条的具体值（line-height 18.75 vs 21、圆角 12 vs 8、box-shadow 双层 vs 单层、font-weight 600 vs 500）**要等 seg 结构定稿才动**，现在改会白改。
+
+### 批 D · 各屏专属（挑高命中的）
+
+| # | 屏 | 组件 | 属性 | 期望 | 当前 | 命中 | 选择器 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| D1 | rollback | 回滚台账·点动作 | 四角圆角 | 12px | 8px | 6 | `.p-point .ev-btn` → `[data-cm-dialog] [class*=rollbackPointActions] button` |
+| D2 | space | 占用行 | font-size | 13px | 14px | 6 | `.p-du` → `[class*="duRow"]` |
+| D3 | space | 占用行 | line-height | 19.5px | 21px | 6 | 同上 |
+| D4 | space | 占用行 | width | 266px | 534px | 6 | 同上（稿两列、实现单列全宽） |
+| D5 | space | 占用行 | border-bottom-color | `rgba(0,0,0,.12)` | `rgba(0,0,0,.04)` | 5 | 同上 |
+| D6 | space | 占用行·名称 | font-size | 12.5px | 12px | 6 | `.p-du-name` → `[class*="duRowName"]` |
+| D7 | space | 占用行·大小 | font-size | 12.5px | 12px | 6 | `.p-du-size` → `[class*="duRowSize"]` |
+| D8 | space | 占用行·策略 | color | `rgb(91,96,104)` | `rgb(129,133,140)` | 5 | `.p-du-policy` → `[class*="duRowPolicy"]` |
+| D9 | profiles | 行内按钮 | 四角圆角 | 12px | 8px | 6 | `.ev-btn` → `[class*="ghostButton"]` |
+| D10 | profiles | 档案行 | 12 条唯一声明 | — | — | — | 明细见 `out/night-env-rollup-env-profiles.md` |
+| D11 | incident | 事故处置·事故行 | 18 条唯一声明 | — | — | — | 明细见 `out/night-env-rollup-env-incident-drawer.md` |
+| D12 | profile-drawer | 档案详情·按钮 / 原文块 | 14 + 14 条 | — | — | — | 明细见 `out/night-env-rollup-env-profile-drawer.md` |
+
+> D10–D12 的完整声明表（每条含期望/当前/命中/选择器）在**逐屏 md** 里，文件名 `out/night-env-rollup-<屏>.md`，共 12 份。
+
+## 五、结构差清单（CSS 修不了，进 W154 / 单独立项）
+
+| 稿有 / 实现无 | 屏 | 影响 |
+| --- | --- | --- |
+| `.p-band` 状态带（静态 + 有事态） | health ×2 | 缺 2 个；`.ev-card-head` 也缺（稿卡头有行、实现无） |
+| `.p-todo` 待办列表（4 条） | health-attention | 缺整块 —— 稿的「4 件事需要处理」只有状态带 + 待办两处载体，实现一处都没有 |
+| `.p-repairhead` 子页头（返回 + h1） | repair ×4 | 缺；实现用 `sectionTitleRow`（出现 2 次 → 「多」） |
+| `.ev-card.p-clickable` 3 张进入卡 | repair | 缺 3 个 —— 实现根本没有「修复首页」 |
+| `.p-keep` / `.p-radio` 重复 id 选择块 | repair-layout | 缺 2 块 / 4 行；实现的 `choiceCard` 结构不同 |
+| `.p-count` 体征计数 5 个 | repair-sessions | 缺；实现只给 `statRow` |
+| `.p-rows` 待处理会话行 3 条 | repair-sessions | 缺；实现只在弹窗里出行 |
+| `.p-table` 文件表 | rollback-preview | 缺；实现是列表不是表 |
+| `.p-sub` 遗留数据块 | space / incident | 缺容器（`.p-subline` 也缺） |
+| `.p-bucket` 覆盖计数容器 | space | 缺 3 个 |
+| `.ev-check` 清理勾选项 | space / cleanup | 稿 2 / 实现 1 |
+| `.p-dialog .ev-hint` 弹层说明句 | cleanup | 缺 1 |
+
+## 六、两条实现缺陷（不是 CSS，别排进施工单）
+
+**6-A｜健康段「覆盖面体检」卡永远不渲染（代码缺陷）**
+`HealthCards.tsx:89` 把 `api.runCoverageAudit()` 的返回值 `{ ok, report }` 整个传给 `buildCoverageSummary()`，
+而该函数读的是 `report.buckets`（`src/ui/coverage/coverage-audit-view.ts`）。于是四个桶全 `unknown`，
+`known.length === 0` → 整卡不建。实测：稿 4 张卡 / 实现 3 张；`.p-metric-card` 4 vs 3。
+**影响**：不只是少一张卡 —— 后面所有「按 nth 比较」的第 2–4 张卡都在错位，导致 §3 的 99 组文案差里约一半是假差。
+**修法（一行）**：`buildCoverageSummary(coverageRes.value.report)`（先判 `ok`）。归 `还原工兵` 或代码 owner，我不动 `src/**`。
+
+**6-B｜「待归位」计数口径与稿不同（口径差）**
+稿：待归位 2 条（需隔离 1 · 待选定 1）。实现：`sessionLayoutPlanActionableRows` 只数 `applies===true` 的条 → 1 条；
+而 `isolate` 用 `actions.filter(kind==='quarantine')` 数，把「被 keep 挡住的隔离项」也算进去 → 2。
+**影响**：卡上文案 `待归位 1 条 / 需隔离 2 · 待选定 1` 与稿 `2 / 1 · 1` 都不一致，但**数字本身是自洽的**（口径不同）。
+**决定点**：改文案口径（稿为准）还是改计数函数 —— 这是产品口径，不是样式。需要 Chief 裁。
+
+## 七、复测：徽章 / 覆盖计数 / 占用行（Chief 指定）
+
+| 组件 | 复测结果 |
+| --- | --- |
+| 徽章 | 仍有 **12 条唯一声明 / 9 屏命中**。其中 `font-weight 600→400`（40 命中）与 `圆角 8→5`（35 命中）是**真样式差**，与数据无关；`color/background` 那批（6+5+3+2+1…）多数是 **kind 错位**（稿 warn 比实现 ok），属数据驱动，§6-A 修完要重跑再判。 |
+| 覆盖计数 | **零样式差**（`cov.count/label/value` 无一条「改」）。只有结构差：`.p-bucket` 缺 3 个（稿有容器、实现直接铺文字）。 |
+| 占用行 | **8 条唯一声明**，全部真差：字号 13→14、行高 19.5→21、`width 266 vs 534`（稿两列、实现单列）、分隔线 `.12` vs `.04`、名称/大小 12.5→12、策略色 `91,96,104` vs `129,133,140`。另有「多 8 行」（实现把 14 个区全铺出来，稿只画 6 行 + 遗留数据块）。 |
+
+## 八、夹具与工具改动（已提交 `8db1d650`）
+
+| 文件 | 改动 |
+| --- | --- |
+| `harness/entry.tsx` | 环境分支改**表驱动**（`ENV_SCREENS`，12 屏）；新增有事态数据（3 事故 / 残留锁 / 安全模式 / 中断复制）、布局计划、24 个回滚点（4 会话 × 12/6/4/2）、档案详情正文；`EnvBody({mode})` 切换数据；顺序点按重放（cleanup → 立即清理；rollback → 查看回滚点；rollback-preview → 再点预览回退）；**每屏开渲前 `sessionStorage.clear()`**（否则上一屏的「详情已打开」会漏到下一屏，实测 `env-profile-drawer` 污染了 `env-profiles`） |
+| `harness/env-*.html` × 8 | 新增 8 个屏页（骨架同 `env-health.html`，562×664 + 宿主基线字号） |
+| `style-map.json` | +8 屏条目、+51 条映射（`inc.* pd.* rp.* lay.* sh.* rb.* pv.*`）；`env.body/seg/cardLabel/row.badge` 等 7 条把新屏补进 `only`；`metric.*` 摘掉 `missing-component` 归类（HealthCards 已落地，它们现在真的存在） |
+| `style-diff.mjs` | ① 新增 `--settle <ms>`（默认 300，交互重放型夹具要 1500；不传时行为不变）；② 修汇总「缺/多」表把实现列写成 `g.real`（恒 `undefined`）的笔误 → `g.impl`。**核心比对逻辑一行未动。** |
+
+**提交方式（共享文件）**：`style-map.json` 工作区里有 `同步页重构` 的未提交条目（`as.*` / `pp.*`）。我用 `git hash-object` + `git update-index --cacheinfo` 只把我的版本（HEAD + 我的 51 条）放进提交，**对方的 25 条原样留在工作区**（已验证：HEAD 里 `as.dialog` 0 次、工作区 1 次）。
+
+## 九、验证与状态
+
+| 项 | 状态 | 证据 |
+| --- | --- | --- |
+| 12 屏夹具渲染 | **PASS** | `env-probe.mjs`：12/12 `rendered=true`、`errors=0`；弹层屏 dialogs = cleanup 1 / profile-drawer 1 / rollback 1 / rollback-preview 2 |
+| 一次 launch 跑 12 屏 | **PASS** | 33.2 s，退出码 0（`cmd /c … > run2.log`，日志 164 KB） |
+| 12 屏都能出数 | **PASS** | §2 表；12 屏「改」均 > 0（最小 `env-repair` 46） |
+| 产物落盘 | **PASS** | `out/night-env-rollup-<屏>.md/.json` × 12 + 本文件 |
+| 不碰 `.tmp/design/**` | **PASS** | `git status` 无该路径改动；只读副本落在 `.tmp/night-env/` |
+| 不碰 `*.module.css` / `src/**` | **PASS** | `git show --stat 8db1d650` 只有 harness/audit 11 个文件 |
+| `env-cleanup` 的 `done` 态 | **NOT VERIFIED** | 稿声明 `confirm,done` 两态，本轮只跑 `confirm`（done 需要等清理接口回执，夹具未重放） |
+| 其余 11 屏多状态 | **NOT VERIFIED** | 稿未声明 `dsh-states`，按默认态比 |
+| §6-A 覆盖率卡修复 | **NOT VERIFIED（不在我职责）** | 已定位到 `HealthCards.tsx:89`，未改 `src/**` |
+
+**PASS**（夹具与测量全部通过；两处 NOT VERIFIED 是范围外或需别的成员动 `src/**`）。
+
+## 十、需要 Chief 转达的三件事
+
+1. **§6-A 一行代码缺陷**（覆盖面卡）—— 谁改 `src/**` 谁改；改完我重跑 12 屏，§2/§3 的数字会变（尤其 health 两屏的 125/164）。
+2. **§6-B 口径**：「待归位」按稿算 2 还是按实现算 1，要产品口径。
+3. **批 C（分段导航 30 条）** 继续挂在 `pending`，等 seg 定稿；现在改是白改。
