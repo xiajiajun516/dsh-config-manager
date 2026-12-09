@@ -169,6 +169,18 @@
           "design": "market-dialogs.html",
           "impl": "market-dialogs.html"
         },
+        "market-browse-dark": {
+          "design": "market-browse-dark.html",
+          "impl": "market-browse-dark.html"
+        },
+        "market-detail-dark": {
+          "design": "market-detail-dark.html",
+          "impl": "market-detail-dark.html"
+        },
+        "market-install": {
+          "design": "market-install.html",
+          "impl": "market-install.html"
+        },
         "chat-entry": {
           "design": "chat-entry.html",
           "impl": null
@@ -3760,7 +3772,8 @@
       "impl": "[class*=\"marketItem\"]:not([class*=\"marketItemMain\"]):not([class*=\"marketItemHead\"]):not([class*=\"marketItemDesc\"]):not([class*=\"marketItemMeta\"]):not([class*=\"marketItemList\"])",
       "layout": true,
       "only": [
-        "market-browse"
+        "market-browse",
+        "market-browse-dark"
       ]
     },
     {
@@ -3770,7 +3783,8 @@
       "impl": "[class*=\"marketItemMain\"]",
       "layout": true,
       "only": [
-        "market-browse"
+        "market-browse",
+        "market-browse-dark"
       ]
     },
     {
@@ -3780,7 +3794,8 @@
       "impl": "[class*=\"marketItemHead\"]",
       "layout": true,
       "only": [
-        "market-browse"
+        "market-browse",
+        "market-browse-dark"
       ]
     },
     {
@@ -3789,7 +3804,8 @@
       "design": "[data-slot=\"main\"] .mc-item-desc",
       "impl": "[class*=\"marketItemDesc\"]",
       "only": [
-        "market-browse"
+        "market-browse",
+        "market-browse-dark"
       ]
     },
     {
@@ -3798,7 +3814,8 @@
       "design": "[data-slot=\"main\"] .mc-item-meta",
       "impl": "[class*=\"marketItemMeta\"]",
       "only": [
-        "market-browse"
+        "market-browse",
+        "market-browse-dark"
       ]
     },
     {
@@ -3808,6 +3825,7 @@
       "impl": "[class*=\"viewBody\"] [class*=\"badge\"]",
       "only": [
         "market-browse",
+        "market-browse-dark",
         "market-myconfigs"
       ]
     },
@@ -3818,7 +3836,8 @@
       "impl": "[class*=\"marketListCard\"]",
       "layout": true,
       "only": [
-        "market-browse"
+        "market-browse",
+        "market-browse-dark"
       ]
     },
     {
@@ -3828,7 +3847,8 @@
       "impl": "[class*=\"marketFilterGrid\"]",
       "layout": true,
       "only": [
-        "market-browse"
+        "market-browse",
+        "market-browse-dark"
       ]
     },
     {
@@ -3838,7 +3858,8 @@
       "impl": "[class*=\"marketSearchBox\"]",
       "geometry": true,
       "only": [
-        "market-browse"
+        "market-browse",
+        "market-browse-dark"
       ]
     },
     {
@@ -3847,7 +3868,8 @@
       "design": "[data-slot=\"main\"] .mc-filter-meta",
       "impl": "[class*=\"marketFilterMeta\"]",
       "only": [
-        "market-browse"
+        "market-browse",
+        "market-browse-dark"
       ]
     },
     {
@@ -3868,7 +3890,8 @@
       "impl": "[class*=\"selectTrigger\"]",
       "geometry": true,
       "only": [
-        "market-browse"
+        "market-browse",
+        "market-browse-dark"
       ]
     },
     {
@@ -3976,7 +3999,9 @@
       "impl": "[class*=\"marketReviewPage\"]",
       "layout": true,
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -3986,7 +4011,9 @@
       "impl": "[class*=\"stepper\"]:not([class*=\"stepperStep\"]):not([class*=\"stepperDot\"]):not([class*=\"stepperLabel\"]):not([class*=\"stepperConnector\"])",
       "layout": true,
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -3996,7 +4023,9 @@
       "impl": "[class*=\"stepperStep\"]",
       "layout": true,
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -4005,7 +4034,9 @@
       "design": "[data-slot=\"main\"] .hm-wire-n",
       "impl": "[class*=\"stepperDot\"]",
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -4014,7 +4045,9 @@
       "design": "[data-slot=\"main\"] .hm-wire-t",
       "impl": "[class*=\"stepperLabel\"]",
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -4024,7 +4057,9 @@
       "impl": "[class*=\"sectionTitleBlock\"]",
       "layout": true,
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -4033,7 +4068,9 @@
       "design": "[data-slot=\"main\"] .sy-title",
       "impl": "h3[class*=\"sectionTitle\"]",
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -4042,7 +4079,9 @@
       "design": "[data-slot=\"main\"] .sy-meta",
       "impl": "[class*=\"sectionSubtitle\"]",
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -4052,7 +4091,9 @@
       "impl": "[class*=\"card\"]",
       "layout": true,
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -4062,7 +4103,9 @@
       "impl": "[class*=\"factGrid\"]",
       "layout": true,
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -4072,7 +4115,9 @@
       "impl": "[class*=\"factCell\"]",
       "layout": true,
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -4081,7 +4126,9 @@
       "design": "[data-slot=\"main\"] .hm-comp-name",
       "impl": "[class*=\"factLabel\"]",
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -4090,7 +4137,9 @@
       "design": "[data-slot=\"main\"] .hm-comp-meta",
       "impl": "[class*=\"factValue\"]",
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -4100,7 +4149,9 @@
       "impl": "[class*=\"banner\"]",
       "layout": true,
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -4110,7 +4161,9 @@
       "impl": "[class*=\"actionRow\"]",
       "layout": true,
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -4120,7 +4173,9 @@
       "impl": "[class*=\"actionRow\"] button[class*=\"primaryButton\"]",
       "geometry": true,
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {
@@ -4130,7 +4185,9 @@
       "impl": "[class*=\"actionRow\"] button[class*=\"ghostButton\"]",
       "geometry": true,
       "only": [
-        "market-detail"
+        "market-detail",
+        "market-detail-dark",
+        "market-install"
       ]
     },
     {

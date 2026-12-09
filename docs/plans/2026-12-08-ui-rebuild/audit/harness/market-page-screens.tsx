@@ -27,6 +27,7 @@ import { MarketPanel } from '../../../../../src/client/market/MarketPanel.tsx'
 import { MarketImportReview } from '../../../../../src/client/market/MarketImportReview.tsx'
 import { ChatEntryNodeView } from '../../../../../src/client/chat/ChatEntryView.tsx'
 import { ConfirmDialog } from '../../../../../src/client/common/primitives/ConfirmDialog.tsx'
+import { MyConfigsInstall } from '../../../../../src/client/market/MyConfigsInstall.tsx'
 import { zh as marketZh } from '../../../../../src/client/market/market-locales.ts'
 import { zh as chatZh } from '../../../../../src/client/chat/chat-locales.ts'
 import { makeUiT, type UiT } from '../../../../../src/ui/i18n/i18n.ts'
@@ -328,11 +329,65 @@ function DialogsBody({ t }: { t: any }) {
   )
 }
 
+/* =========================================================================
+ * market-install（M-5 五步对映态）
+ * `install.detail` 的真实类型是 **`MarketDownloadResult`**（带 zipPath + plan），不是 `MarketItemDetail`；
+ * 这两点我在 detail 那屏踩过（缺 plan 字段直接崩），这次按类型逐字段给：
+ * MarketDownloadResult = { …MarketItemDetail 的字段, zipPath, plan, status, warnings }。
+ * ========================================================================= */
+const installDetail: any = {
+  id: 'fe-standards',
+  name: '前端工程规范',
+  version: '1.4.0',
+  author: 'xiajiajun516',
+  description: '统一 ESLint + Prettier + TS 严格档',
+  sections: ['settings', 'prompts'],
+  repo: 'xiajiajun516/dsh-market',
+  downloadedAt: '2026-12-07T21:30:00',
+  status: 'valid',
+  warnings: [],
+  zipPath: 'fixture/market-item.zip',
+  plan: reviewPlan,
+}
+
+function InstallBody({ t, uiT }: { t: any, uiT: UiT }) {
+  const install: any = {
+    itemId: 'fe-standards',
+    detail: installDetail,
+    selectionState: null,
+    conflictResolutions: {},
+    importing: false,
+    importResult: null,
+    error: null,
+  }
+  return (
+    <MyConfigsInstall
+      install={install}
+      installRef={{ current: install }}
+      pickerSelection={reviewSelection}
+      repoUrl="xiajiajun516/dsh-market"
+      importApi={marketApi}
+      t={marketT}
+      cmT={t}
+      uiT={uiT}
+      patchInstall={() => {}}
+      onBack={() => {}}
+      onRetry={() => {}}
+    />
+  )
+}
+
 const SCREENS: Record<string, (props: { t: any, uiT: UiT }) => JSX.Element> = {
   'market-browse': ({ t }) => <BrowseBody t={t} />,
   'market-myconfigs': ({ t }) => <MyConfigsBody t={t} />,
   'market-detail': ({ t }) => <ReviewBody t={t} />,
   'market-dialogs': ({ t }) => <DialogsBody t={t} />,
+  /* 深色两屏：夹具与亮色**同一套数据**（稿的暗色是同结构换配色），差别只在稿那边 data-theme="dark"。
+     实现侧深色靠宿主注入的 --dsw-* token 换值，harness 没有暗色快照 ⇒ 颜色类属性不可比，
+     所以出数后按「尺寸/结构」与「颜色」两类切开报（见 night-mc3.md）。 */
+  'market-browse-dark': ({ t }) => <BrowseBody t={t} />,
+  'market-detail-dark': ({ t }) => <ReviewBody t={t} />,
+  'market-install': ({ t, uiT }) => <InstallBody t={t} uiT={uiT} />,
   'chat-entry': () => <ChatBody />,
 }
 
