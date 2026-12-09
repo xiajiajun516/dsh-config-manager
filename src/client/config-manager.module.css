@@ -4152,8 +4152,18 @@ button.rowListItem:hover:not(:disabled) {
   margin-bottom: 8px;
 }
 
+/* 同步页渠道卡的标题（2026-12-09 夜间批 · 稿 .sy-card-title）：
+   同一个 .groupLabel 在别处是「分区小节标签」（11px/700/0.22em 灰），
+   在渠道卡里却是**卡标题**（稿 15px/600/1.5/无字距/正文黑）。
+   .cardTitleRow 只有同步页的 3 个卡在用（SyncChannelEntryCard / Skeleton / SyncV2Section），
+   所以覆写挂在这个容器上，不动共享的 .groupLabel 本体。 */
 .cardTitleRow > .groupLabel {
   margin-bottom: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: normal;
+  color: var(--cm-text-1);
 }
 
 /* —— 分区构成卡：两列网格行（名称 | 条目数 | 体积） ——
