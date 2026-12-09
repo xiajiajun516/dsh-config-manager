@@ -43,6 +43,9 @@ function parseArgs(argv) {
     designState: null,
     clicks: [],
     clickDelay: 40,
+    /** 点击后等多久再截图（口径表陷阱 6：弹窗有入场动画，280ms 可能截到未挂载/半透明帧）。
+     *  默认 280ms 保持与历史读数可比；要稳定帧传 `--settle 1600`。 */
+    settleMs: 280,
     threshold: 8,
     inject: null,
     offsetTop: 0,
@@ -60,6 +63,7 @@ function parseArgs(argv) {
     else if (a === '--design-state') out.designState = next()
     else if (a === '--clicks') out.clicks = String(next()).split(',').map((s) => s.trim()).filter(Boolean)
     else if (a === '--click-delay') out.clickDelay = Number(next())
+    else if (a === '--settle') out.settleMs = Number(next())
     else if (a === '--threshold') out.threshold = Number(next())
     else if (a === '--inject') out.inject = next()
     /* 区域测量：夹具侧裁剪起点下移 N px（稿用 clip 选择器定位、夹具用偏移对齐同一块区域） */
@@ -151,7 +155,7 @@ for (const label of args.clicks) {
   await ip.locator('button', { hasText: label }).first().click({ timeout: 4000 }).catch(() => {})
   await ip.waitForTimeout(args.clickDelay)
 }
-await ip.waitForTimeout(280)
+await ip.waitForTimeout(args.settleMs)
 if (args.inject !== null) {
   /* 诊断用：注入样式只在夹具页生效，用来做「去掉某条规则会怎样」的对照实验（不碰实现） */
   await ip.addStyleTag({ content: args.inject })
