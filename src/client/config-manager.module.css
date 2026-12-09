@@ -4682,7 +4682,7 @@ button.rowListItem:hover:not(:disabled) {
 
 /* 二级分组（sessions 按工作区聚合，issue：按工作区分类对话）：标题行与单元行同一缩进体系 */
 .pickerSubgroup {
-  padding-left: 18px;
+  padding-left: var(--cm-sp-8);
 }
 
 .pickerSubgroupName {
@@ -4853,7 +4853,7 @@ button.rowListItem:hover:not(:disabled) {
 
 .warnList {
   margin: 4px 0 0;
-  padding-left: 18px;
+  padding-left: var(--cm-sp-8);
   font-size: var(--cm-fs-meta);
   color: var(--dsw-alias-label-secondary);
 }
@@ -5626,7 +5626,7 @@ button.rowListItem:hover:not(:disabled) {
 
 .errorList {
   margin: 4px 0 0;
-  padding-left: 18px;
+  padding-left: var(--cm-sp-8);
   font-size: var(--cm-fs-meta);
 }
 
