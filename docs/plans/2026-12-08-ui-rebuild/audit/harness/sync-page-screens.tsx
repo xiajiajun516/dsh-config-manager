@@ -337,7 +337,7 @@ function openAutosyncTab(): void {
       const segs = [...document.querySelectorAll<HTMLElement>('[class*="segItem"]')]
       const target = segs.find((s) => (s.textContent ?? '').trim() === '设置')
       target?.click()
-    }, 400)
+    }, 120)
   })
 }
 
@@ -402,6 +402,6 @@ export function renderSyncPageScreen(screen: string, root: HTMLElement, t: any, 
   const chain = DIALOG_TRIGGER[screen]
   if (chain !== undefined) setTimeout(() => { clickChain(chain) }, 260)
   if (screen === 'sync-channel-config') setTimeout(clickChannelConfig, 260)
-  if (screen === 'sync-autosync') setTimeout(openAutosyncTab, 260)
+  if (screen === 'sync-autosync') setTimeout(openAutosyncTab, 40)
   return true
 }
