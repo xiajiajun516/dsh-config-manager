@@ -2423,7 +2423,9 @@ body {
   gap: 2px;
   padding: 2px;
   border: none;
-  border-radius: var(--cm-r-3);
+  /* 2026-12-09 按 environment-page 稿：容器 16 圆角（稿 --ev-r-3）、格 12 圆角（--ev-r-2）、字号 12.5。
+     12 屏顶部都有这条，改在这里一次生效。 */
+  border-radius: var(--cm-r-surface);
   background: var(--cm-hover);
   margin: 0 0 10px;
 }
@@ -2436,10 +2438,10 @@ body {
   height: 24px;
   padding: 0 10px;
   border: none;
-  border-radius: var(--cm-r-2);
+  border-radius: var(--cm-r-3);
   background: none;
   font: inherit;
-  font-size: var(--cm-fs-table);
+  font-size: var(--cm-fs-base);
   font-weight: 500;
   color: var(--cm-text-2);
   cursor: pointer;
@@ -2464,6 +2466,7 @@ body {
   font-weight: 500;
   box-shadow: var(--cm-shadow-1);
 }
+
 
 /* —— 步骤条（紧凑横向） —— */
 /* 步骤推进（select → … → done）时圆点与标签的状态色是瞬变的：加颜色过渡，

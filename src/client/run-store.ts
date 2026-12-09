@@ -312,11 +312,13 @@ export interface ProfilesStoreSlice {
   /** 最近一次复制回执（内存瞬态：带 warnings，UI 据此给出安装命令；不落盘） */
   copyResult: DshProfileCopyResult | null
   /**
-   * 环境页子视图：档案列表（主视图）/ 维护与诊断（全屏）。
-   * 它是**切片字段而不是组件私有 state**：命令面板（`maintenance.open` / `recovery.open`）
+   * 环境页子视图。分段器是**三段**（稿）：`health` 健康 / `list` 档案 / `space` 空间；
+   * `maintenance`（维护与诊断）不是分段而是**由健康段的卡片进入的详情态**。
+   *
+   * 它仍是**切片字段而不是组件私有 state**：命令面板（`maintenance.open` / `recovery.open`）
    * 与 SAFE MODE 横幅只能写 store，却都要**直达**维护与诊断（§4.4）。
    */
-  subView: 'list' | 'maintenance'
+  subView: 'health' | 'list' | 'space' | 'maintenance'
 }
 
 export interface SnapshotsStoreSlice {
@@ -746,8 +748,10 @@ export function normalizeProfilesSlice(raw: unknown): ProfilesStoreSlice {
     createTemplate: typeof r['createTemplate'] === 'string' && r['createTemplate'] !== ''
       ? r['createTemplate']
       : base.createTemplate,
-    // 只接受两个已知取值（旧载荷 / 脏数据一律回主视图，绝不把未校验的字符串当子视图用）
-    subView: r['subView'] === 'maintenance' ? 'maintenance' : 'list',
+    // 只接受四个已知取值（旧载荷 / 脏数据一律回档案列表，绝不把未校验的字符串当子视图用）
+    subView: r['subView'] === 'maintenance' || r['subView'] === 'health' || r['subView'] === 'space'
+      ? r['subView']
+      : 'list',
   }
 }
 

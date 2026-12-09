@@ -33,6 +33,7 @@ import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { runStore, toProfilesStoreSlice, type ProfilesStoreSlice } from '../run-store.ts'
 import { RecoveryPanel } from '../recovery/RecoveryPanel.tsx'
+import { DiskUsageCard } from './maintenance/DiskUsageCard.tsx'
 import type { RecoveryPort } from '../../ui/shell/types.ts'
 import type { IncidentApi } from '../recovery/incident-api.ts'
 import { Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle, Segmented } from '../common/primitives/ui.tsx'
@@ -436,25 +437,32 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
   return (
     <div className={css.viewBody}>
 
-      {/* 子视图切换：档案列表 ↔ 维护与诊断 */}
+      {/* 子视图切换（稿 3 段：健康 / 档案 / 空间）。
+          「维护与诊断」**不占分段** —— 它是健康段卡片点进去的详情态（subView==='maintenance'），
+          分段高亮回落到「健康」（你从那儿进来的）。 */}
       <div className={css.actionRow}>
         <Segmented
           items={[
+            { id: 'health', label: t('environment.tab.health') },
             { id: 'list', label: t('environment.tab.profiles') },
-            { id: 'maintenance', label: t('environment.tab.maintenance') },
+            { id: 'space', label: t('environment.tab.space') },
           ]}
-          active={subView}
-          onChange={(id) => { patch({ subView: id === 'maintenance' ? 'maintenance' : 'list' }) }}
+          active={subView === 'list' ? 'list' : subView === 'space' ? 'space' : 'health'}
+          onChange={(id) => { patch({ subView: id === 'list' ? 'list' : id === 'space' ? 'space' : 'health' }) }}
           ariaLabel={t('environment.title')}
         />
         <span className={css.statusSpacer} />
       </div>
 
-      {subView === 'maintenance' && (
+      {/* 「空间」= 磁盘占用（稿第三段）。磁盘卡从维护页提到这里，维护页保留原实现直到摘要卡落地。 */}
+      {subView === 'space' && <DiskUsageCard api={api} />}
+
+      {(subView === 'health' || subView === 'maintenance') && (
         /* 维护与诊断 = 直接复用整个 RecoveryPanel（顺序在它内部，见该文件渲染段）：
            状态与待处理事项（异常优先）→ 事故处置（崩溃 / 救援模式）→ 残留 → 诊断三块
            （磁盘占用缺省展开，会话体检与「工作区 + 会话回滚」缺省收起）。
-           拆成四张独立卡片就得把「确认 → 执行 → 验证」的状态机提到父级，反而更脆。 */
+           拆成四张独立卡片就得把「确认 → 执行 → 验证」的状态机提到父级，反而更脆。
+           **健康段暂时也走这里**：四张摘要卡是下一步（卡片只做导航，状态机不外提）。 */
         <RecoveryPanel
           recoveryApi={recoveryApi}
           t={recoveryT}
