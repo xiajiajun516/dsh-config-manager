@@ -130,8 +130,33 @@ const snapshotsList = {
   unreadable: null,
 }
 
-/** 未在夹具里显式实现的方法：返回 null 而不是抛错 —— 夹具只比静态样式，不驱动交互。 */
-function lazyApi(overrides: Record<string, unknown>): any {
+/**
+ * `sync-restore-objects` 用：稿 `files` 档的对象清单（3 组 9 个对象，对应稿的「恢复 9 个对象」）。
+ *
+ * 为什么需要这一屏：稿的 `pick` 档是**页内区块**（快照列表），`files` 档才是**弹窗 + 对象清单**。
+ * 而 `SyncRestoreDialog` 的真实流程是 pick ▸ **objects** ▸ confirm ▸ running ▸ result——
+ * 原来夹具只停在 pick（快照列表），拿去和稿的 `files` 比，内容与容器各对一半，永远不可比。
+ * 这一屏把流程推进到 `objects`，才和稿的 `files` 档同容器同内容。
+ */
+const snapshotObjectsData = {
+  snapshotId: 's1',
+  createdAt: '2026-12-03T21:30:00',
+  objects: [
+    { path: 'config/settings.yaml', hash: 'sha256:a1', size: 1_204 },
+    { path: 'config/secrets.json', hash: 'sha256:a2', size: 812 },
+    { path: 'config/cordis.patch.yml', hash: 'sha256:a3', size: 640 },
+    { path: 'skills/changelog-writing/SKILL.md', hash: 'sha256:b1', size: 3_120 },
+    { path: 'skills/ponytail/SKILL.md', hash: 'sha256:b2', size: 2_880 },
+    { path: 'skills/ui-design/SKILL.md', hash: 'sha256:b3', size: 4_016 },
+    { path: 'skills/office/SKILL.md', hash: 'sha256:b4', size: 3_744 },
+    { path: 'sessions/2026-12-03-1532.jsonl', hash: 'sha256:c1', size: 64_512 },
+    { path: 'sessions/2026-12-02-0901.jsonl', hash: 'sha256:c2', size: 32_768 },
+  ],
+  nonObjectSections: [],
+  skipped: { redacted: 0, excluded: 0, other: 0 },
+}
+
+/** 未在夹具里显式实现的方法：返回 null 而不是抛错 —— 夹具只比静态样式，不驱动交互。 */function lazyApi(overrides: Record<string, unknown>): any {
   return new Proxy(overrides, {
     get: (target, prop: string) => {
       if (prop in target) return (target as any)[prop]
@@ -159,6 +184,7 @@ const diffView = {
 const syncApi = lazyApi({
   status: () => Promise.resolve(statusBase),
   snapshotsList: () => Promise.resolve(snapshotsList),
+  snapshotObjects: () => Promise.resolve({ available: true, data: snapshotObjectsData }),
   autosyncStatusAll: () => Promise.resolve(statusBase.autosyncByChannel),
   /* `useSyncDiff` 判的是 `result.stage === 'answer'`（不是 'ready'）+ `result.answer`（SyncV2Result）。
      给 `'ready'` 会落进 shape-mismatch，报「HTTP undefined」——实测一次，别再踩。 */
@@ -336,6 +362,8 @@ export function renderSyncPageScreen(screen: string, root: HTMLElement, t: any, 
     'sync-settings', 'sync-autosync', 'sync-channel-config',
     'sync-confirm', 'sync-conflict',
     'sync-diff', 'sync-restore', 'sync-push-preview',
+    /* 回滚推进到 objects 步：稿 `files` 档（弹窗 + 对象清单）的可比对像 */
+    'sync-restore-objects',
   ])
   if (!KNOWN.has(screen)) return false
 
@@ -347,6 +375,16 @@ export function renderSyncPageScreen(screen: string, root: HTMLElement, t: any, 
     r.render(<TaskBody />)
     /* 稿的冲突屏默认态是「冲突详情」：点开冲突项上的「看三方」。 */
     if (screen === 'sync-conflict') setTimeout(() => { clickByText('看三方') }, 300)
+    return true
+  }
+  /* `sync-restore-objects`：把回滚弹窗从「快照列表」推进到「对象清单」那一步。
+     两级点击：页上「回到某一版」开弹窗（`restoreOpen`），弹窗每行「回到这一版」触发 pickSnapshot。
+     两者文案不同（某 / 某），`clickByText` 用 includes 匹配不会串。
+     **必须在首帧就点**：`compare_design` 抓图早于任何 1s 级的 setTimeout（实测 1100ms 那版抓到的还是快照列表）。 */
+  if (screen === 'sync-restore-objects') {
+    r.render(<MainBody />)
+    setTimeout(() => { clickByText('回到某一版') }, 30)
+    setTimeout(() => { clickByText('回到这一版') }, 180)
     return true
   }
   /* 预览弹窗只在 `pushPreview.open` 为真时渲染。**它在 `sync` 切片内部**（`initFromStore` 读的是
