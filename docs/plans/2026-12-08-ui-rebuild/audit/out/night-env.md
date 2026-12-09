@@ -379,3 +379,96 @@
 - **PASS**：裁决 B 落地（纯函数 + 四组合单测）· `typecheck` 0 · `node --test src/ui/rollback/rollback-view.test.ts` **34 pass / 0 fail** · 文案差 health 2→1 · 裁决 A 记档（未改实现）· 可执行性自检三项全部给出结论与依赖
 - **FAIL**：无
 - **NOT VERIFIED**：① 施工单未执行（样式值归工兵）· ② `.envPage` 挂点未加（要工兵动 1 行 tsx，我不写 CSS 也不给自己派样式活）· ③ 稿缺陷-3（有事态主数字切不切）待裁 · ④ 12 屏 `compare_design` 未量（本轮验收口径是数字与稿一致 + 文案差下降）
+
+## 十四、第五轮（2026-12-09 22:5x）：会话卡主数字随状态切换 + `.envPage` 挂点
+
+### 1. 裁决 3（按期实现「有异常先看异常」）
+
+| 落点 | 改动 |
+| --- | --- |
+| `src/ui/session/session-inventory-view.ts` | 新增纯函数 `sessionCardHeadline(summary)`：`needsAttention` = 四档非 ok 之和（`blocksStartup/unloadable/nextRequestFails/invisible`），夹在 `[0, total]`；`headlineIsAttention = needsAttention > 0` |
+| `src/client/environment/maintenance/HealthCards.tsx` | 主数字按 `headlineIsAttention` 二选一；有异常时**只出 1 行**说明（`结构已校验 N 条 · 深度校验 M 条`）、不挂徽章；无异常时维持「总数 + 徽章 + 两行」 |
+| `src/client/locales/sessions.ts` | 新增 `environment.health.session.line1Attention`（zh 逐字用稿的句子，en 补齐） |
+| **夹具修正**（顺带发现） | 夹具里 `bySeverity` 原来写成 `{ok, warn, error}` —— **那不是真实形状**（真实是 `blocksStartup|unloadable|nextRequestFails|invisible|ok`，`src/core/session-health.ts:22`）。旧代码靠 `total - ok` 倒推才「看起来对」。已改成真实形状（有异常态 = `nextRequestFails:3`） |
+
+**单测 4 例**（`session-inventory-view.test.ts`，27 pass）：无异常/有数据、无异常/零数据、有异常/总数 128、四档齐全 + 总数不足时夹紧（信息不全时不许编一个比总数大的数）。
+
+**两屏实渲染（与稿逐字对）**
+
+| 屏 | 会话体检卡（实现） | 稿 |
+| --- | --- | --- |
+| env-health | `128 条` / `[需处理 0 条] 结构已校验 128 条` / `深度校验 96 条 · 未深校验 32 条` | 同 |
+| env-health-attention | `需处理 3 条` / `结构已校验 128 条 · 深度校验 96 条` | 同 |
+
+回滚卡两屏也都已是 `启用回合自动留点：关 · 上限 每会话 20 / 全局 50`（第四轮的 `rollbackActive` 修复）。
+
+**style-diff 前后**
+
+| 屏 | 改 | 缺 | 多 | 文案 |
+| --- | --- | --- | --- | --- |
+| env-health | 159 → **159** | 1 | 0 | 1 → **1** |
+| env-health-attention | 204 → **204** | 3 | 1 | 2 → **1** |
+
+「改」不变（这是行为不是样式）。文案剩 **2 组唯一**，都是稿缺陷：`6 个会话 vs 4`（稿缺陷-1）、attention 态回滚卡少一行造成的错位（稿缺陷-2）。
+
+### 2. `.envPage` 挂点（1 行 tsx，已在 HEAD）
+
+`EnvironmentPanel.tsx` 根：`<div className={[css.viewBody, css.envPage].filter(Boolean).join(' ')}>`
+—— 现在 `css.envPage` 还没在 CSS 里定义，`filter(Boolean)` 会把它滤掉，**当前渲染零变化**；工兵加上 `.envPage` 后自动生效。
+
+### 3. 交给工兵的四组声明清单（共 20 条，全部写成 `.envPage` 后代选择器）
+
+> 写法约束（照仓库守卫）：颜色一律经 `--cm-*` 或 `color-mix(in srgb, var(--cm-*) N%, transparent)`，**不要写字面量 rgb**（`css-token-guard` 会拦）；下面的「目标值」是稿的真实色值，token 由工兵按 `DESIGN.md` 选。
+
+**组 A · `.envPage`（环境页根，覆盖 `.viewBody` 基线）** — 命中 11 屏 ×10
+
+| # | 属性 | 稿值 | 当前（`.viewBody`） |
+| --- | --- | --- | --- |
+| A1 | `font-size` | 13px | 14px |
+| A2 | `line-height` | 19.5px | 21px |
+| A3 | `padding-right` | 10px | 0 |
+| A4 | `padding-bottom` | 10px | 0 |
+| A5 | `padding-left` | 10px | 0 |
+| A6 | `row-gap` | 12px | 10px |
+| A7 | `column-gap` | 12px | 10px |
+| A8 | `overflow` | auto | visible |
+
+> 顶部 padding 两边都是 0，**不要写**；若写简写请用 `padding: 0 10px 10px`。
+
+**组 B · `.envPage .badge`（徽章）** — 9 屏，327 元素级
+
+| # | 属性 | 稿值 | 当前 | 备注 |
+| --- | --- | --- | --- | --- |
+| B1 | `font-weight` | 600 | 400 | 41 命中 |
+| B2 | `border-radius` | 8px | 5px | 四角各 36 命中 |
+| B3 | `line-height` | 18px | 21px | 5 命中 |
+| B4 | `padding-left` / `padding-right` | 6px | 0 | 各 5 命中 |
+| B5 | `color`（info 档） | `rgb(42,93,158)` | `rgb(57,103,199)` | 5 命中；用 token 表达 |
+| B6 | `background-color`（info 档） | 同色 8% | 同色 10% | 用 `color-mix` |
+
+**组 C · `.envPage .segGroup`（分段条容器）** — 11 屏 ×3
+
+| # | 属性 | 稿值 | 当前 |
+| --- | --- | --- | --- |
+| C1 | `background-color` | `rgb(235,238,242)` | `rgb(38,49,72 / .06)`（用 token 表达） |
+| C2 | `font-size` | 13px | 14px |
+| C3 | `line-height` | 19.5px | 21px |
+
+**组 D · `.envPage .segItem` / `.envPage .segItem[data-active]`** — 11 屏，段项 110 + 选中 44
+
+| # | 属性 | 稿值 | 当前 | 适用 |
+| --- | --- | --- | --- | --- |
+| D1 | `line-height` | 18.75px | 21px | 两态 |
+| D2 | `white-space` | normal | nowrap | 两态 |
+| D3 | `color` | `rgb(91,96,104)` | `rgb(97,102,107)` | 未选中（差 6 阶，肉眼几乎不可见，最后做） |
+| D4 | `font-weight` | 600 | 500 | 两态 |
+| D5 | `border-radius` | 12px | 8px | 两态 |
+| D6 | `box-shadow`（选中） | `0 1px 2px rgba(0,0,0,.08)` | 三层阴影 | 只选中态 |
+
+**合计 8 + 6 + 3 + 6 = 23 条声明**（约 20），覆盖 **624 元素级**。改完 env 12 屏里「骨架 13 + 徽章 77 + 分段 15 + 骨架类」几组一次掉完，而 sync / market 一点都不动。
+
+### 4. 本轮 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：行为落地 + 4 条单测（27 pass / 0 fail，退出码 0）· 两屏卡内文字与稿逐字一致（含主数字切换）· 夹具 `bySeverity` 形状修正 · `.envPage` 1 行在 HEAD · 四组声明清单 23 条齐 · `typecheck` 0 · `build` 0 · style-diff 退出码 0
+- **FAIL**：无
+- **NOT VERIFIED**：① 23 条声明未填值（样式值只归工兵）· ② 文案差剩 2 组，都是稿缺陷，等用户确认稿要不要改 · ③ 12 屏 `compare_design` 未量（本轮验收口径不是像素门）
