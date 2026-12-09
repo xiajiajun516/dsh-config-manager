@@ -5,51 +5,519 @@
     "library-page": {
       "designDir": ".tmp/design/library-page",
       "screens": {
-        "library": { "design": "library.html", "impl": "library.html" },
-        "restore": { "design": "library-restore.html", "impl": "restore.html" },
-        "consult": { "design": "library-consult.html", "impl": null },
-        "inspect": { "design": "library-inspect.html", "impl": null },
-        "delete": { "design": "library-delete.html", "impl": null },
-        "pull": { "design": "library-pull.html", "impl": null }
+        "library": {
+          "design": "library.html",
+          "impl": "library.html"
+        },
+        "restore": {
+          "design": "library-restore.html",
+          "impl": "restore.html"
+        },
+        "consult": {
+          "design": "library-consult.html",
+          "impl": null
+        },
+        "inspect": {
+          "design": "library-inspect.html",
+          "impl": null
+        },
+        "delete": {
+          "design": "library-delete.html",
+          "impl": null
+        },
+        "pull": {
+          "design": "library-pull.html",
+          "impl": null
+        }
       }
     }
   },
   "components": [
-    { "id": "list.scroll", "label": "列表滚动区", "design": ".lb-scroll", "impl": "[data-scroll-region=\"artifact\"]", "geometry": true, "layout": true, "note": "稿 .lb-scroll 包 .lb-list；实现合成一个 ul —— overflow / padding-bottom 差异在这里显形", "accept": [
-      { "property": "padding-bottom", "reason": "实现末尾留 4px 呼吸，避免滚动条出现时末行被底栏 1px 线切断（2026-11-01 视觉 pass，用户实测过）" },
-      { "property": "height", "reason": "同上 4px 的下游结果" }
-    ] },
-    { "id": "row.root", "label": "产物行（四源共用）", "design": ".lb-row", "impl": "li[class*=\"artifactRow\"]", "geometry": true, "layout": true, "note": "稿 gap 10 / nowrap；实现 gap 0 10 + wrap（详情区要换到第二行，wrap 是刻意）", "accept": [
-      { "property": "flex-wrap", "reason": "实现的行尾还有展开详情区（第三个子项），必须换到第二行；稿没有详情区" },
-      { "property": "row-gap", "reason": "同一原因：单行时 row-gap 不可见，换行时详情区自带 margin" }
-    ] },
-    { "id": "row.axis", "label": "时间线左列", "design": ".lb-axis", "impl": "[class*=\"artifactAxis\"]", "geometry": true, "layout": true },
-    { "id": "row.dot", "label": "时间线轴点", "design": ".lb-dot", "impl": "[class*=\"artifactDot\"]", "geometry": true },
-    { "id": "row.head", "label": "行头", "design": ".lb-head", "impl": "[class*=\"artifactRowHead\"]", "geometry": true, "layout": true, "note": "min-height 42 + padding 5px 2px 5px 0" },
-    { "id": "row.main", "label": "行主列", "design": ".lb-main", "impl": "[class*=\"artifactMain\"]", "layout": true },
-    { "id": "row.title", "label": "标题行", "design": ".lb-title", "impl": "[class*=\"artifactTitle\"]", "layout": true },
-    { "id": "row.tag", "label": "来源标签（Chip）", "design": ".lb-tag", "impl": "[class*=\"chip\"]", "geometry": true, "note": "叶子只剩文本：display/align-items 是 blockify 噪音，不比" },
-    { "id": "row.name", "label": "标题文本", "design": ".lb-name:not(.lb-mono)", "impl": "[class*=\"artifactName\"]:not([class*=\"artifactNameMono\"])", "note": "14px/500：时间型标题" },
-    { "id": "row.nameMono", "label": "标题文本（文件名·等宽）", "design": ".lb-name.lb-mono", "impl": "[class*=\"artifactNameMono\"]", "note": "12.5px/400 等宽：只该给文件名", "accept": [
-      { "property": "font-family", "reason": "两套等宽栈在 Windows/macOS 上都落到 Consolas / SF Mono，字形一致；改栈没有视觉收益" }
-    ] },
-    { "id": "row.chevron", "label": "展开键", "design": ".lb-chev", "impl": "[class*=\"artifactExpand\"]", "geometry": true, "iconOnly": true },
-    { "id": "row.meta", "label": "元数据行", "design": ".lb-meta", "impl": "[class*=\"artifactMeta\"]", "note": "12.5px muted" },
-    { "id": "row.badges", "label": "徽章组", "design": ".lb-badges", "impl": "[class*=\"artifactBadges\"]", "layout": true },
-    { "id": "row.badge.warn", "label": "徽章（warn）", "design": ".lb-badge-warn", "impl": "[class*=\"badge\"][data-kind=\"warn\"]", "geometry": true },
-    { "id": "row.badge.ok", "label": "徽章（ok）", "design": ".lb-badge-ok", "impl": "[class*=\"badge\"][data-kind=\"ok\"]", "geometry": true },
-    { "id": "row.actions", "label": "行内动作组", "design": ".lb-acts", "impl": "[class*=\"artifactActions\"]", "layout": true },
-    { "id": "row.button", "label": "行内主操作", "design": ".lb-btn", "impl": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"]", "geometry": true, "note": "稿 26 高 / 500 12.5px / color muted / border transparent；实现走 ghostButton 原语" },
-    { "id": "row.more", "label": "行内更多（⋯）", "design": ".lb-icobtn", "impl": "[class*=\"artifactActions\"] button[class*=\"iconBtn\"]", "geometry": true, "iconOnly": true, "note": "稿 26×26 + border transparent；实现 iconBtn 28×28 无边框" },
-    { "id": "filter.row", "label": "筛选行", "design": ".lb-filters", "impl": "[class*=\"libraryFilters\"]", "layout": true },
-    { "id": "filter.chip", "label": "筛选片", "design": ".lb-chip", "impl": "button[class*=\"libraryFilter\"]", "geometry": true, "layout": true, "note": "必须加 button：libraryFilterRow / libraryFilters / libraryFilterCount 都含 libraryFilter" },
-    { "id": "filter.chipCount", "label": "筛选片计数", "design": ".lb-chip-n", "impl": "[class*=\"libraryFilterCount\"]", "geometry": true },
-    { "id": "filter.sort", "label": "排序键", "design": ".lb-sort", "impl": "[class*=\"librarySort\"]", "geometry": true, "layout": true, "note": "margin-left:auto 由布局算出来，不比 margin" },
-    { "id": "search.field", "label": "搜索框", "design": ".lb-search", "impl": "[class*=\"librarySearchWrap\"]", "geometry": true, "layout": true },
-    { "id": "foot.root", "label": "底栏", "design": ".lb-foot", "impl": "[class*=\"libraryFooter\"]", "geometry": true, "layout": true },
-    { "id": "foot.button", "label": "底栏按钮", "design": ".lb-foot .sy-btn:not(.sy-btn-primary)", "impl": "[class*=\"libraryFooter\"] button[class*=\"ghostButton\"]", "geometry": true },
-    { "id": "foot.buttonPrimary", "label": "底栏主按钮", "design": ".lb-foot .sy-btn-primary", "impl": "[class*=\"libraryFooter\"] button[class*=\"primaryButton\"]", "geometry": true },
-    { "id": "dlg.root", "label": "弹窗", "design": ".lb-dlg", "impl": "[data-cm-dialog]", "geometry": true, "layout": true, "only": ["restore", "consult", "inspect", "delete", "pull"] },
-    { "id": "dlg.head", "label": "弹窗头", "design": ".sy-dialog-head", "impl": "[data-cm-dialog] [class*=\"dialogHead\"], [data-cm-dialog] [class*=\"dialogHeader\"]", "geometry": true, "layout": true, "only": ["restore", "consult", "inspect", "delete", "pull"] }
+    {
+      "id": "list.scroll",
+      "label": "列表滚动区",
+      "design": ".lb-scroll",
+      "impl": "[data-scroll-region=\"artifact\"]",
+      "geometry": true,
+      "layout": true,
+      "note": "稿 .lb-scroll 包 .lb-list；实现合成一个 ul —— overflow / padding-bottom 差异在这里显形",
+      "accept": [
+        {
+          "property": "padding-bottom",
+          "reason": "实现末尾留 4px 呼吸，避免滚动条出现时末行被底栏 1px 线切断（2026-11-01 视觉 pass，用户实测过）"
+        },
+        {
+          "property": "height",
+          "reason": "同上 4px 的下游结果"
+        }
+      ],
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "design": ".lb-row",
+      "impl": "li[class*=\"artifactRow\"]",
+      "geometry": true,
+      "layout": true,
+      "note": "稿 gap 10 / nowrap；实现 gap 0 10 + wrap（详情区要换到第二行，wrap 是刻意）",
+      "accept": [
+        {
+          "property": "flex-wrap",
+          "reason": "实现的行尾还有展开详情区（第三个子项），必须换到第二行；稿没有详情区"
+        },
+        {
+          "property": "row-gap",
+          "reason": "同一原因：单行时 row-gap 不可见，换行时详情区自带 margin"
+        }
+      ],
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.axis",
+      "label": "时间线左列",
+      "design": ".lb-axis",
+      "impl": "[class*=\"artifactAxis\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.dot",
+      "label": "时间线轴点",
+      "design": ".lb-dot",
+      "impl": "[class*=\"artifactDot\"]",
+      "geometry": true,
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.head",
+      "label": "行头",
+      "design": ".lb-head",
+      "impl": "[class*=\"artifactRowHead\"]",
+      "geometry": true,
+      "layout": true,
+      "note": "min-height 42 + padding 5px 2px 5px 0",
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.main",
+      "label": "行主列",
+      "design": ".lb-main",
+      "impl": "[class*=\"artifactMain\"]",
+      "layout": true,
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.title",
+      "label": "标题行",
+      "design": ".lb-title",
+      "impl": "[class*=\"artifactTitle\"]",
+      "layout": true,
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.tag",
+      "label": "来源标签（Chip）",
+      "design": ".lb-tag",
+      "impl": "[class*=\"chip\"]",
+      "geometry": true,
+      "note": "叶子只剩文本：display/align-items 是 blockify 噪音，不比",
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.name",
+      "label": "标题文本",
+      "design": ".lb-name:not(.lb-mono)",
+      "impl": "[class*=\"artifactName\"]:not([class*=\"artifactNameMono\"])",
+      "note": "14px/500：时间型标题",
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.nameMono",
+      "label": "标题文本（文件名·等宽）",
+      "design": ".lb-name.lb-mono",
+      "impl": "[class*=\"artifactNameMono\"]",
+      "note": "12.5px/400 等宽：只该给文件名",
+      "accept": [
+        {
+          "property": "font-family",
+          "reason": "两套等宽栈在 Windows/macOS 上都落到 Consolas / SF Mono，字形一致；改栈没有视觉收益"
+        }
+      ],
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.chevron",
+      "label": "展开键",
+      "design": ".lb-chev",
+      "impl": "[class*=\"artifactExpand\"]",
+      "geometry": true,
+      "iconOnly": true,
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.meta",
+      "label": "元数据行",
+      "design": ".lb-meta",
+      "impl": "[class*=\"artifactMeta\"]",
+      "note": "12.5px muted",
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.badges",
+      "label": "徽章组",
+      "design": ".lb-badges",
+      "impl": "[class*=\"artifactBadges\"]",
+      "layout": true,
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.badge.warn",
+      "label": "徽章（warn）",
+      "design": ".lb-badge-warn",
+      "impl": "[class*=\"badge\"][data-kind=\"warn\"]",
+      "geometry": true,
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.badge.ok",
+      "label": "徽章（ok）",
+      "design": ".lb-badge-ok",
+      "impl": "[class*=\"badge\"][data-kind=\"ok\"]",
+      "geometry": true,
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.actions",
+      "label": "行内动作组",
+      "design": ".lb-acts",
+      "impl": "[class*=\"artifactActions\"]",
+      "layout": true,
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "design": ".lb-btn",
+      "impl": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"]",
+      "geometry": true,
+      "note": "稿 26 高 / 500 12.5px / color muted / border transparent；实现走 ghostButton 原语",
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "row.more",
+      "label": "行内更多（⋯）",
+      "design": ".lb-icobtn",
+      "impl": "[class*=\"artifactActions\"] button[class*=\"iconBtn\"]",
+      "geometry": true,
+      "iconOnly": true,
+      "note": "稿 26×26 + border transparent；实现 iconBtn 28×28 无边框",
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "filter.row",
+      "label": "筛选行",
+      "design": ".lb-filters",
+      "impl": "[class*=\"libraryFilters\"]",
+      "layout": true,
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "filter.chip",
+      "label": "筛选片",
+      "design": ".lb-chip",
+      "impl": "button[class*=\"libraryFilter\"]",
+      "geometry": true,
+      "layout": true,
+      "note": "必须加 button：libraryFilterRow / libraryFilters / libraryFilterCount 都含 libraryFilter",
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "filter.chipCount",
+      "label": "筛选片计数",
+      "design": ".lb-chip-n",
+      "impl": "[class*=\"libraryFilterCount\"]",
+      "geometry": true,
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "filter.sort",
+      "label": "排序键",
+      "design": ".lb-sort",
+      "impl": "[class*=\"librarySort\"]",
+      "geometry": true,
+      "layout": true,
+      "note": "margin-left:auto 由布局算出来，不比 margin",
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "search.field",
+      "label": "搜索框",
+      "design": ".lb-search",
+      "impl": "[class*=\"librarySearchWrap\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "foot.root",
+      "label": "底栏",
+      "design": ".lb-foot",
+      "impl": "[class*=\"libraryFooter\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "foot.button",
+      "label": "底栏按钮",
+      "design": ".lb-foot .sy-btn:not(.sy-btn-primary)",
+      "impl": "[class*=\"libraryFooter\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "foot.buttonPrimary",
+      "label": "底栏主按钮",
+      "design": ".lb-foot .sy-btn-primary",
+      "impl": "[class*=\"libraryFooter\"] button[class*=\"primaryButton\"]",
+      "geometry": true,
+      "only": [
+        "library"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "design": ".lb-dlg",
+      "impl": "[data-cm-dialog]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "design": ".sy-dialog-head",
+      "impl": "[data-cm-dialog] [class*=\"dialogHead\"], [data-cm-dialog] [class*=\"dialogHeader\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.title",
+      "label": "弹窗标题",
+      "design": ".sy-dialog-title",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]",
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "design": ".sy-dialog-body",
+      "impl": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "design": ".sy-dialog-foot",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "layout": true,
+      "geometry": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "design": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.footPrimary",
+      "label": "弹窗主按钮",
+      "design": ".sy-dialog-foot .sy-btn-primary",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"primaryButton\"]",
+      "geometry": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "plan.statRow",
+      "label": "计划统计行",
+      "design": ".lb-stats",
+      "impl": "[data-cm-dialog] [class*=\"statRow\"]",
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "plan.statBadge",
+      "label": "计划统计徽章",
+      "design": ".lb-stat",
+      "impl": "[data-cm-dialog] [class*=\"restorePlanStatBadge\"]",
+      "geometry": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "plan.groupHead",
+      "label": "分组头",
+      "design": ".lb-group-head",
+      "impl": "[data-cm-dialog] [class*=\"restorePlanGroupHead\"]",
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "plan.groupName",
+      "label": "分组名",
+      "design": ".lb-group-name",
+      "impl": "[data-cm-dialog] [class*=\"groupLabel\"]",
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "plan.path",
+      "label": "行内路径",
+      "design": ".lb-prow-path",
+      "impl": "[data-cm-dialog] [class*=\"restorePlanPath\"]",
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "plan.stat",
+      "label": "行内 +/-",
+      "design": ".lb-prow-stat",
+      "impl": "[data-cm-dialog] [class*=\"restorePlanStat\"]",
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    }
   ]
 }

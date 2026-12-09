@@ -14,8 +14,9 @@ node docs/plans/2026-12-08-ui-rebuild/audit/style-diff.mjs --space library-page 
 # → 重写 audit/style-map.generated.md；把它的表格段落覆盖到本文 §2
 ```
 
-条目总数：**28 条组件**（library-page 全部）；其中 26 条参与 `library` 默认屏，2 条（弹窗）只在
-`restore` / `consult` / `inspect` / `delete` / `pull` 屏参与（映射表里的 `only` 字段）。
+条目总数：**39 条组件**。其中 26 条只在 `library` 屏参与（`only:['library']`：列表、行、筛选、底栏）；
+13 条只在弹窗屏参与（`only:[restore, consult, inspect, delete, pull]`：弹窗壳 + 恢复计划内部件）。
+两类不重叠的原因见 §6 —— 同一空间里，列表屏与弹窗屏几乎不共用组件。
 
 ## 1 三条实现侧规则（不守就会配错、报假差异）
 
@@ -63,8 +64,8 @@ node docs/plans/2026-12-08-ui-rebuild/audit/style-diff.mjs --space library-page 
 
 | 屏 | 稿 | 夹具 | 状态 |
 | --- | --- | --- | --- |
-| `library` | `library.html` | `harness/library.html` | ✅ 已比（默认状态） |
-| `restore` | `library-restore.html` | `harness/restore.html` | ⚠️ 夹具在，未跑比对 |
+| `library` | `library.html` | `harness/library.html` | ✅ 已比（默认状态）—— 66 行「改」→ **0 行**，`compare_design` 2.4% → **0.7%** |
+| `restore` | `library-restore.html` | `harness/restore.html` | ✅ 已比（默认状态）—— 316 行「改」，**结构未实现**（见 §6） |
 | `consult` | `library-consult.html` | — | ⬜ 无夹具 |
 | `inspect` | `library-inspect.html` | — | ⬜ 无夹具 |
 | `delete` | `library-delete.html` | — | ⬜ 无夹具 |
@@ -76,13 +77,15 @@ node docs/plans/2026-12-08-ui-rebuild/audit/style-diff.mjs --space library-page 
 
 ## 4 比对过程里确认的真差异（不是映射表问题，是要修的）
 
-| # | 现象 | 证据 |
+| # | 现象 | 状态 |
 | --- | --- | --- |
-| 1 | **市场条目被当成文件名走等宽**：稿 6 个非等宽标题 + 3 个等宽；实现是 5 + 4 | `style-diff` 的「缺 1 / 多 1」；`ArtifactRow.tsx:125` 的条件是 `title.kind === 'text'`，市场条目也是 text |
-| 2 | 行内主按钮用了 ghostButton 原语：稿 `color: #5b6068`（muted）/ 边框透明；实现 `#0f1115` / `rgba(0,0,0,.12)` | 本节表格第 1 组「待改声明」；token 逐条核对 `.lb-btn` vs `.ghostButton` |
-| 3 | 徽章间距：稿 4px，实现 2px | `.lb-badges{gap:4px}` vs `.artifactBadges{gap:2px}` |
-| 4 | 分隔线色：稿 `--dsh-line` = rgba(0,0,0,.12)，实现 `--cm-line-1` = rgba(0,0,0,.04)（排序键 + 底栏上边线） | token 值直接对比 |
-| 5 | 徽章色：稿 warn `#8f5406` / ok `#157a46`，实现 color-mix 出的 ≈`#94630f` / `#19743d` | computed 逐通道比 + token 溯源 |
+| 1 | **市场条目被当成文件名走等宽**：稿 6 个非等宽标题 + 3 个等宽；实现是 5 + 4 | ✅ 已修：`ArtifactTitle` 文本型加 `mono?`，只备份文件置 true（`artifact-view.ts:118 / 262`），测试 `artifact-view.test.ts` 钉住 |
+| 2 | 行内主按钮走 ghostButton 原语：稿 `color:#5b6068` / 边框透明，实现 `#0f1115` / `rgba(0,0,0,.12)` | ✅ 已修：`.artifactActions .rowPrimary` 补 `color: var(--cm-lib-muted)` + `border-color: transparent`（9 行 × 5 属性 = 45 行差异的来源） |
+| 3 | 徽章间距：稿 4px，实现 2px | ✅ 已修：`.artifactBadges { gap: 4px }`（动作组仍 2px） |
+| 4 | 分隔线色：稿 `--dsh-line` = rgba(0,0,0,.12)，实现 `--cm-line-1` = rgba(0,0,0,.04) | ✅ 已修：`.librarySort` 与 `.libraryFooter` 的 `border` 改用 `--cm-line-3` |
+| 5 | 徽章色：稿 warn `#8f5406` / ok `#157a46`，实现 color-mix 出的 ≈`#94630f` / `#19743d` | ✅ 已修：`.badge[data-kind='ok'\|'warn']` 改用 `--cm-lib-ok/-warn`（含 soft tint），见 `DESIGN.md` §颜色 |
+| 6 | 底栏按钮 `line-height`：稿 `13px/1`，原语 1.25 | ✅ 已修：`.libraryFooter .ghostButton/.primaryButton { line-height: 1 }` |
+| 7 | **`restore` 屏结构未实现**：稿是「分组卡片 + 组头 + 行内 +/- 分栏」，实现是平铺行（`restorePlanRow`），且弹窗宽度受 `.dialogWide` 压到 514 而非稿的 520 | ⬜ 未修（不在本批 18 条内，属结构差异，需单独立项） |
 
 ## 5 已知边界
 
@@ -90,3 +93,20 @@ node docs/plans/2026-12-08-ui-rebuild/audit/style-diff.mjs --space library-page 
 - `width` / `height` 只对 `geometry: true` 的条目比：文本长度差异会改尺寸，那不是样式问题。
 - 颜色比到通道 ±1、alpha ±0.02（`color-mix` 与 sRGB 取整会造成不到 1 级的差）。
 - 边框**颜色**只在至少一侧有可见边框（宽度 > 0 且不透明）时才计入 —— 0 宽边框的颜色差改不出任何像素。
+- 稿把一屏的多种状态写在同一 DOM（`<meta name="dsh-states">`），工具只比**默认状态**；其余状态要有夹具页。
+
+## 6 跨屏复用实测（2026-12-09 第二批）
+
+改完 library 的 6 组声明后，同一命令重跑两屏：
+
+| 屏 | 改前「改」行 | 改后「改」行 | 折叠后 | 复用到的 |
+| --- | --- | --- | --- | --- |
+| `library` | 66 | **0** | 18 → **0** | 6 组声明全收敛（9 行的按钮 / 徽章 / 底栏同时归零） |
+| `restore` | 318 | **316** | 128 → **126** | 只有 2 行：`.badge[data-kind]` 的 ok/warn 色（其余 126 条是弹窗与计划列表独有组件） |
+
+**结论（与「44 屏 = 1 次组件对齐 + 43 次装配」的预期相反）**：这一批 18 条的收益 **1.6%** 跨屏，远低于 30%。
+原因不是工具，是**组件词表**：稿的每个屏用的是自己那套块（列表屏 = 行/徽章/底栏；弹窗屏 = 弹窗壳/分组/行），
+两屏之间只共用原语（Badge、Button、Chip）与 token。
+
+真正的杠杆在**同屏内**：一条声明修掉 45 行（9 个行内按钮 × 5 个属性）。
+所以「改得少」靠的是「一个组件在多处重复」，不是「一个组件在多屏出现」。

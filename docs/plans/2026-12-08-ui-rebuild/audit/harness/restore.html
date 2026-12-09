@@ -10,8 +10,13 @@
   #dsh-config-manager-root { display: flex; flex-direction: column; width: 100%; height: 100%; font: 400 14px/21px var(--dsw-font-family); letter-spacing: 0; }
   #root { display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; }
 
-  /* 弹窗坐标系重放，见 library.html 同一段注释。 */
-  [data-cm-dialog] { left: 0 !important; top: 0 !important; transform: none !important; margin-left: -49px; margin-top: -33px; }
+  /* 弹窗屏：稿的弹窗是 `.sy-dialog{position:fixed;left:50%;top:50%;translate(-50%,-50%)}`
+     居中于 **1280 整窗**，而 compare 只截 562×664 的槽位内容区。
+     实测（probe-dlg）：稿槽位内容区原点 (453,87)，弹窗 (380,54.25) ⇒ 相对 (-73,-32.75)。
+     用**绝对坐标**钉住，而不是给居中布局加 margin —— 内容行数一变，居中就会漂。
+     必须 `!important`：模块 CSS 由 harness.js 运行时注入 <head>，在页面 <style> 之后，
+     同特异度（一个类 vs 一个属性选择器）时后者胜，不加就完全不生效（实测仍停在居中位置）。 */
+  [data-cm-dialog] { position: absolute !important; left: -73px !important; top: -33px !important; margin: 0 !important; transform: none !important; }
 </style>
 <script>window.process = { env: { NODE_ENV: 'production' } }; window.__SCREEN__ = 'restore';</script>
 </head>
