@@ -210,3 +210,31 @@ Chief 给的顺序是 `inspect → delete → pull → consult → restore → p
 **结论**：`restore` 归**内容差** —— 正文 **1260 vs 稿 579（2.18×）**，稿的 692 是「内容少且不滚」的结果，实现无论盒高怎么设都补不到内容。
 - 删 `wide` **仍应做**：它把 `.dialogLibrary` 的 `max-height` 语义整条压掉，并把 720 宽规则带进这屏，是错挂。
 - 但**不要期待它降像素**（实测盒高一分未动），也不要再加高度类。
+
+---
+
+## 8. `restore` 的 68px 定位完毕：正文的 `.dialogBodyScroll{max-height:460px}`
+
+上一节把 `max-height` 与 `wide` 都排除了。这一轮继续用运行时实验逐条逼近，找到了：
+
+| 实验（只改 DOM，不碰源码） | 卡高 | 外框 | 说明 |
+| --- | ---: | ---: | --- |
+| 现状 | 530 | **532** | `head 54 + body 476 + 描边 2` |
+| `body.style.maxHeight = none` | 600 | **602** | 撞上卡片 600 上限 |
+| 再移除 `dialogWide` | 692 | **694** | 撞上 `.dialogLibrary` 的 692 |
+
+**根因**：`restore` 的正文用了 `scroll` 变体 ⇒ `.dialogBodyScroll { max-height: 460px }`（`config-manager.module.css:2737`），把正文夹到 460（+上下 padding = 476），卡高因此停在 532，**既没到 600 也没到 692**。这就是那 68px。
+
+**两步（都只是几何，不降内容差）**：
+
+```css
+/* ① 放开正文的 460 夹子（只作用于库页弹窗，不动其它空间） */
+.dialogLibrary .dialogBodyScroll { max-height: none; }
+/* ② 删调用点的 wide（上游已删，`LibraryActions.tsx` 有注释「不要加 wide」） */
+```
+
+结果：外框 **694**，与稿 **692** 只差 **2px** —— 正是 `box-sizing` 那 2px（稿 border-box 692 ⇒ 内容 690；实现 content-box 692 + 2 描边）。
+
+**但这不是「修好了」**：正文内容 **1260 vs 稿 579（2.18×）**，盒高对齐后内部仍有 638 vs 579 的可滚区差异。**像素能降多少未测**（这是下一轮唯一值得量的数）；若降幅 < 2pp，则该屏记「盒对齐、内容差主导」。
+
+**记录一条通用教训**：`.dialogBodyScroll` 的 `max-height:460` 是**全仓共享**的夹子，凡「卡片比稿矮、但 `max-height` 已放开仍不变」的屏，先查正文是不是挂了 `scroll` 变体 —— 卡高被正文夹子锁住时，改卡片的任何高度规则都无效。

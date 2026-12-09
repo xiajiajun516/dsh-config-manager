@@ -197,6 +197,27 @@
 
 ⇒ 以后任何「焦点/陷阱」结论，必须用「主动聚焦外部 + 观察 Tab 落点 + 三条旁证」这套，**不许用 Tab 计次**。
 
+**陷阱 5：夹具的弹窗投影偏移没钉、或钉错了 —— 你量到的是「错位」，不是实现。**
+
+这是今晚第五个「看起来成立的数字其实量错了对象」的例子（前四个：按最低百分比挑态、条数掉=变好、稿弹窗投影 x 为负、Tab 计次判焦点）。今晚它一人推翻三个数：`sync-autosync` 28.3、`activity-cancel` 35.4、`about-release-notes` 37.2。
+
+**为什么必须有这条偏移**：`pixel-diff --clip slot` / `compare_design` 在稿侧裁的是**槽位内容区**（`[data-slot="main"]` 的 rect + padding），在夹具侧是从 **(0,0)** 起裁。而稿的弹窗是 `position:fixed; left:50%` —— 它在 **1280 整窗**里居中（x=380），不是相对槽位。所以夹具必须把弹窗**搬**到「稿弹窗 − 槽位内容区原点」这个坐标上，否则两边差一个固定位移。
+
+**判据（两步都要，缺一步就会漏）**：
+
+1. **算应有值**：`应有 left = 稿弹窗 rect.x − (slot.rect.x + paddingLeft)`，`应有 top` 同理（y 用 `paddingTop`）。实测 `[data-cm-dialog]` 的 x/y 与这两个数**逐像素相符**才算钉对。
+2. **查文件**：该屏 harness html 里要有
+   `[data-cm-dialog] { position:absolute!important; left:<应有>px!important; top:<应有>px!important; transform:none!important; margin:0!important; }`
+   ——**`!important` 不能省**（模块 CSS 由 harness.js 运行时注入 `<head>`，在页面 `<style>` 之后，不加就被同特异性覆盖）。
+
+**「有块」不等于「钉对」**：本轮扫出 3 屏有块但数值错（`sync` 六屏 x 一律偏 **+24**、`sync-settings` 双轴偏 **+24**、`sync-push-preview` 的 y 偏 **176**）。**数值不符按缺块同等处理。**
+
+**已核对的应有值（`audit/out/night-harness-pin.md` 有全表）**：库页五屏 **−73 / −23 / −43（与稿逐像素吻合）**；sync 六屏**应为 −73**（现 −49）；three-pages 三屏**应为 −74**；`env-profile-drawer` **+212 / +84**；`chat-rollback-preview` **+56 / +183**。
+
+**规则（写死）**：harness html **没有**这条覆盖块，或块里的数与「应有值」不符 ⇒ 该屏百分比一律标「**夹具偏移不可用**」，**不进台账、不写进汇报数字、不据此派活**。先补夹具再量。
+
+**为什么要写成规则**：这类错误的形状是「数字很稳定、可复现、看起来很像真的」。`activity-cancel` 的 44.72% 我复跑两次一模一样，但它量的是 94px 错位；补偏移后是 37.31。
+
 ---
 
 ## 6. 引用格式
