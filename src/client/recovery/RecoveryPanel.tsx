@@ -29,7 +29,6 @@ import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { recoveryFlowSteps } from './recovery-flow.ts'
 import { RefreshIcon } from '../common/primitives/Icon.tsx'
 import { Collapse } from '../common/primitives/Motion.tsx'
-import { DiskUsageCard } from '../environment/maintenance/DiskUsageCard.tsx'
 import { RollbackCard } from './RollbackCard.tsx'
 import { SkeletonList } from '../common/feedback/Skeleton.tsx'
 import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
@@ -930,11 +929,7 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
           </div>
         </Card>
       )}
-
-      {/* —— 诊断四块（磁盘占用与覆盖面体检常显；会话体检与回滚卡缺省收起，摘要与开关留在标题行）——
-           磁盘占用与清理（m-disk-usage）：三条硬边界一字不动（候选集只有可重建区 + 显式勾选的过期导出；snapshots/sync 永不在候选集；
-           界面数字由渲染行现算）—— 实现全在 DiskUsageCard 与 ui/disk-usage-view.ts 里。 */}
-      <DiskUsageCard api={props.diskApi} />
+      {/* —— 诊断三块（磁盘占用卡已按稿移到「空间」段，不在这里重复）—— */}
 
       {/* S8：覆盖面体检（只读）—— 紧跟磁盘占用：一张说「盘上有什么」，一张说「哪些会被带走」，
            用户问「我的东西都带上了吗」时两条答案同屏。整卡**不折叠**（计划 §3j + DESIGN.md:418-425：

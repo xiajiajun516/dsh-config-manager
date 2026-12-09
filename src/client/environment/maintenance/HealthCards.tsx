@@ -1,0 +1,198 @@
+/**
+ * 环境页「健康」段的四张摘要卡（稿 .p-metric-card）。
+ *
+ * 定位：**导航层**，不是状态层。卡片只显示数字 + 一个去向；点击 = 切到「维护与诊断」，
+ * 卡片内部**不执行任何动作** —— 「确认 → 执行 → 验证」的状态机仍在 `RecoveryPanel` 里原生运行
+ * （2026-12-09 立项文档 env-seg-project.md §3 的选定做法；拆卡各自承载状态机的做法已被否决）。
+ *
+ * 数据：四条只读接口各拉一次，用 `src/ui/` 已有的纯函数派生，**不在卡片里重算**。
+ * 拿不到（能力缺失 / 接口失败 / 该字段未知）⇒ 整张卡不渲染，绝不写「—」或 0。
+ */
+import { useEffect, useRef, useState } from 'react'
+import { buildCoverageSummary } from '../../../ui/coverage/coverage-audit-view.ts'
+import { sessionLayoutPlanActionableRows } from '../../../ui/session/session-layout-view.ts'
+import type { SessionLayoutResponse } from '../../../ui/session/session-layout-view.ts'
+import type { RollbackListResult } from '../../../ui/rollback/rollback-view.ts'
+import { Badge } from '../../common/primitives/ui.tsx'
+import type { ConfigManagerApi } from '../../api.ts'
+import type { LayoutRecoveryApi } from '../../recovery/recovery-api.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import css from '../../config-manager.module.css'
+
+/** 四张卡的去向（切到维护与诊断后由页面滚动/定位的目标块）。 */
+export type HealthTarget = 'layout' | 'coverage' | 'session' | 'rollback'
+
+export interface HealthCardsProps {
+  api: ConfigManagerApi
+  recoveryApi: LayoutRecoveryApi
+  t: TranslateNS<'config-manager'>
+  onOpen: (target: HealthTarget) => void
+}
+
+/** 一张卡的展示模型（字段全为「已知」，未知时整卡不建）。 */
+interface HealthCardView {
+  target: HealthTarget
+  title: string
+  hint: string
+  value: string
+  lines: { text: string; badge?: { kind: 'info' | 'ok' | 'warn' | 'error'; text: string } }[]
+}
+
+export function HealthCards({ api, recoveryApi, t, onOpen }: HealthCardsProps) {
+  const mounted = useRef(true)
+  const [cards, setCards] = useState<HealthCardView[]>([])
+  useEffect(() => () => { mounted.current = false }, [])
+
+  useEffect(() => {
+    // 四个只读源各一次；任一条失败只影响它自己那张卡（其余照常显示）。
+    // 能力/方法缺失（旧宿主、夹具缺桩）也走 reject —— 绝不让同步 TypeError 打断整页渲染。
+    const call = <T,>(fn: (() => Promise<T>) | undefined): Promise<T> =>
+      fn === undefined ? Promise.reject(new Error('capability-missing')) : Promise.resolve().then(fn)
+    const layoutFn = recoveryApi.layoutRepairSessions
+    const coverageFn = api.runCoverageAudit
+    const sessionsFn = recoveryApi.sessions
+    const rollbackFn = recoveryApi.rollbackPoints
+    void Promise.allSettled([
+      call<SessionLayoutResponse>(layoutFn === undefined ? undefined : () => layoutFn.call(recoveryApi, false)),
+      call(coverageFn === undefined ? undefined : () => coverageFn.call(api, {})),
+      call(sessionsFn === undefined ? undefined : () => sessionsFn.call(recoveryApi)),
+      call<RollbackListResult>(rollbackFn === undefined ? undefined : () => rollbackFn.call(recoveryApi)),
+    ]).then(([layoutRes, coverageRes, sessionRes, rollbackRes]) => {
+      if (!mounted.current) return
+      const next: HealthCardView[] = []
+
+      /* ① 布局归位：plan 里按 kind 分「需隔离 / 待选定 / 只报告」 */
+      if (layoutRes.status === 'fulfilled') {
+        const plan = layoutRes.value as unknown as { ok?: boolean; actions?: { kind: string }[]; needsKeep?: string[] }
+        // 只有真的回传了 plan（整卡数据齐）才建卡；缺 actions 视为「能力不可用」，整卡不渲染
+        if (plan?.ok === true && Array.isArray(plan.actions)) {
+          const actions = plan.actions
+          const actionable = sessionLayoutPlanActionableRows(plan as never)
+          const isolate = actions.filter((a) => a.kind === 'quarantine').length
+          const keep = plan.needsKeep?.length ?? 0
+          const reportOnly = actions.filter((a) => a.kind === 'skip').length
+          next.push({
+            target: 'layout',
+            title: t('environment.health.layout.title'),
+            hint: t('environment.health.layout.hint'),
+            value: t('environment.health.layout.value', { count: String(actionable.length) }),
+            lines: [
+              { text: t('environment.health.layout.line1', { isolate: String(isolate), choose: String(keep) }) },
+              { text: t('environment.health.layout.line2', { report: String(reportOnly) }) },
+            ],
+          })
+        }
+      }
+
+      /* ② 覆盖面体检：总数 / 已跳过 / 运行时归属 / 是否不完整 */
+      if (coverageRes.status === 'fulfilled') {
+        const summary = buildCoverageSummary(coverageRes.value as never)
+        const known = summary.buckets.filter((b) => b.count.known)
+        // 一个桶都读不到 = 体检没跑过/读不出 → 整卡不渲染（不许把「未知」画成 0）
+        if (known.length > 0) {
+          const total = known.reduce((n, b) => n + (b.count.count ?? 0), 0)
+          const skipped = summary.buckets.find((b) => b.bucket === 'skipped')?.count.count ?? null
+          const dynamic = summary.buckets.find((b) => b.bucket === 'dynamic')?.count.count ?? null
+          const lines: HealthCardView['lines'] = []
+          if (skipped !== null && dynamic !== null) {
+            lines.push({ text: t('environment.health.coverage.line1', { skipped: String(skipped), dynamic: String(dynamic) }) })
+          }
+          if (summary.incomplete) {
+            lines.push({ text: '', badge: { kind: 'warn', text: t('environment.health.coverage.partial') } })
+            lines.push({ text: t('environment.health.coverage.partialNote') })
+          }
+          next.push({
+            target: 'coverage',
+            title: t('environment.health.coverage.title'),
+            hint: t('environment.health.coverage.hint'),
+            value: total.toLocaleString('en-US'),
+            lines,
+          })
+        }
+      }
+
+      /* ③ 会话体检：总数 / 需处理 / 结构已校验 / 深校验与未深校验 */
+      if (sessionRes.status === 'fulfilled') {
+        const summary = sessionRes.value.summary
+        const attention = summary.total - (summary.bySeverity.ok ?? 0)
+        next.push({
+          target: 'session',
+          title: t('environment.health.session.title'),
+          hint: t('environment.health.session.hint'),
+          value: t('environment.health.session.value', { count: String(summary.total) }),
+          lines: [
+            {
+              text: t('environment.health.session.line1', { count: String(summary.structurallyChecked) }),
+              badge: { kind: attention > 0 ? 'warn' : 'ok', text: t('environment.health.session.attention', { count: String(attention) }) },
+            },
+            { text: t('environment.health.session.line2', { deep: String(summary.deepVerified), unverified: String(summary.deepUnverified) }) },
+          ],
+        })
+      }
+
+      /* ④ 回滚点：点数 / 会话数 / 台账体积 / 开关与上限 */
+      if (rollbackRes.status === 'fulfilled') {
+        const res = rollbackRes.value
+        const sessions = new Set(res.points.map((p) => p.sessionId)).size
+        const ledgerBytes = res.storage.ledger?.bytes
+        next.push({
+          target: 'rollback',
+          title: t('environment.health.rollback.title'),
+          hint: t('environment.health.rollback.hint'),
+          value: t('environment.health.rollback.value', { count: String(res.points.length) }),
+          lines: [
+            { text: t('environment.health.rollback.line1', { sessions: String(sessions), size: ledgerBytes === undefined ? '—' : formatBytes(ledgerBytes) }) },
+            {
+              text: t('environment.health.rollback.line2', {
+                state: res.storage.rollbackEnabled === true ? t('environment.health.rollback.on') : t('environment.health.rollback.off'),
+                perSession: String(res.maxRecordsPerSession ?? '—'),
+                global: String(res.maxRecords ?? '—'),
+              }),
+            },
+          ],
+        })
+      }
+
+      setCards(next)
+    })
+  }, [api, recoveryApi, t])
+
+  if (cards.length === 0) return null
+
+  return (
+    <div className={css.metricGrid}>
+      {cards.map((card) => (
+        <button
+          key={card.target}
+          type="button"
+          className={`${css.card} ${css.metricCard}`}
+          title={card.hint}
+          onClick={() => { onOpen(card.target) }}
+        >
+          <div className={css.groupLabel}>{card.title}</div>
+          <div className={css.metricValue}>{card.value}</div>
+          {card.lines.map((line, i) => (
+            <div key={i} className={css.metricLine}>
+              {line.badge !== undefined && <Badge kind={line.badge.kind}>{line.badge.text}</Badge>}
+              {line.badge !== undefined && line.text !== '' ? ' ' : ''}
+              {line.text}
+            </div>
+          ))}
+          <div className={css.metricAction}>
+            <span className={css.statusSpacer} />
+            <span className={css.metricEnter}>{t('environment.health.enter')}</span>
+          </div>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** 体积文案：与页面其它处同一口径（1024 进制、一位小数）。 */
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—'
+  const mb = bytes / (1024 * 1024)
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`
+  if (mb >= 1) return `${mb.toFixed(1)} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}

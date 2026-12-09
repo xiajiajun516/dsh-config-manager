@@ -116,6 +116,9 @@ function collect(prop: string, pick: (value: string) => string[]): Map<string, n
  */
 const FONT_TOKEN_EXCEPTIONS: Readonly<Record<string, string>> = {
   '--cm-fs-base': '面板密集基准 12.5px：原生最小正文档是 13px，而插件画布 564×720 需要更密半档；改它 = 全站字号地震',
+  /* 稿 --ev-fs-metric 明确写 18，宿主字体 scale 里没有 18px 档（--dsw-font-m-18-font-size 实际是 16px）；
+     这一档只给环境页健康段的指标卡主数值，**不参与全站 scale**。 */
+  '--cm-fs-metric': '环境页健康段指标卡主数值 18px（稿 --ev-fs-metric，不进全站 scale）',
 }
 
 test('scale-01 字号只走 --cm-fs-*，且 token 必须取自原生字体 token', () => {

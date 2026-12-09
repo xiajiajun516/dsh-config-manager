@@ -34,7 +34,8 @@ import type { TranslateNS } from '../client-types.ts'
 import { runStore, toProfilesStoreSlice, type ProfilesStoreSlice } from '../run-store.ts'
 import { RecoveryPanel } from '../recovery/RecoveryPanel.tsx'
 import { DiskUsageCard } from './maintenance/DiskUsageCard.tsx'
-import type { RecoveryPort } from '../../ui/shell/types.ts'
+import { HealthCards } from './maintenance/HealthCards.tsx'
+import type { LayoutRecoveryApi } from '../recovery/recovery-api.ts'
 import type { IncidentApi } from '../recovery/incident-api.ts'
 import { Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle, Segmented } from '../common/primitives/ui.tsx'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
@@ -122,8 +123,14 @@ function copyText(text: string, t: TranslateNS<'config-manager'>, okKey: 'profil
 }
 
 export interface EnvironmentPanelProps extends ProfilesPanelProps {
-  /** 维护与诊断需要的端口（磁盘体检 / 事故处理 / 会话健康 / 救援模式） */
-  recoveryApi: RecoveryPort
+  /**
+   * 维护与诊断需要的端口（磁盘体检 / 事故处理 / 会话健康 / 救援模式）。
+   *
+   * 类型是 `LayoutRecoveryApi`（= `RecoveryPort & Partial<SessionLayoutPort> & Partial<RollbackPointPort>`）：
+   * 健康段的两张卡要用「布局归位预演」与「回滚点列表」，这两个能力是**可选**的（Partial），
+   * 能力缺失时整张卡不渲染 —— 与「数据拿不到不占位」同一条规矩。
+   */
+  recoveryApi: LayoutRecoveryApi
   recoveryT: TranslateNS<'config-manager-recovery'>
   incidentApi: IncidentApi
 }
@@ -454,15 +461,25 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
         <span className={css.statusSpacer} />
       </div>
 
-      {/* 「空间」= 磁盘占用（稿第三段）。磁盘卡从维护页提到这里，维护页保留原实现直到摘要卡落地。 */}
+      {/* 「空间」= 磁盘占用（稿第三段） */}
       {subView === 'space' && <DiskUsageCard api={api} />}
 
-      {(subView === 'health' || subView === 'maintenance') && (
+      {/* 「健康」= 四张摘要卡（稿 .p-metric-card）。卡片只做导航：点一下切到维护与诊断。 */}
+      {subView === 'health' && (
+        <HealthCards
+          api={api}
+          recoveryApi={recoveryApi}
+          t={t}
+          onOpen={() => { patch({ subView: 'maintenance' }) }}
+        />
+      )}
+
+      {subView === 'maintenance' && (
         /* 维护与诊断 = 直接复用整个 RecoveryPanel（顺序在它内部，见该文件渲染段）：
            状态与待处理事项（异常优先）→ 事故处置（崩溃 / 救援模式）→ 残留 → 诊断三块
-           （磁盘占用缺省展开，会话体检与「工作区 + 会话回滚」缺省收起）。
+           （会话体检与「工作区 + 会话回滚」缺省收起）。
            拆成四张独立卡片就得把「确认 → 执行 → 验证」的状态机提到父级，反而更脆。
-           **健康段暂时也走这里**：四张摘要卡是下一步（卡片只做导航，状态机不外提）。 */
+           磁盘占用卡已按稿移到「空间」段，这里不再重复渲染。 */
         <RecoveryPanel
           recoveryApi={recoveryApi}
           t={recoveryT}
