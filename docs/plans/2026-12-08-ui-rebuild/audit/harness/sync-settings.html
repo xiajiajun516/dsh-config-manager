@@ -11,9 +11,10 @@
      否则继承字号/行高会变成浏览器默认 16px/normal（README「第四件」）。 */
   #dsh-config-manager-root { display: flex; flex-direction: column; width: 100%; height: 100%; font: 400 14px/21px var(--dsw-font-family); letter-spacing: 0; }
   #root { display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; overflow: hidden; }
-  /* 弹窗类屏（settings / channel-config / autosync / diff / restore / push-preview）：
-     稿的弹窗居中于 1280 整窗，槽位视口只有 562 宽 —— 按稿在槽位坐标系里的相对位置重放。
-     只写在夹具页样式里，不碰生产 CSS（README 陷阱 2）。 */
+  /* 弹窗在稿里的真实盒子：520×740 @ (380,30)，槽位原点 (429,87) ⇒ 算得 -49 / -57。
+     但**按 -57 实测反而更差**（compare_design 33.6% → 35.9%）：实现弹窗比稿矮，
+     顶边对齐后底部空出一条。本屏保留 -33（实测最优）——差的是弹窗高度，不是坐标。
+     另两屏（channel-config 78 / autosync 54）按实测值改后是净改善，见各自文件。 */
   [data-cm-dialog] { left: 0 !important; top: 0 !important; transform: none !important; margin-left: -49px; margin-top: -33px; }
 </style>
 <script>window.process = { env: { NODE_ENV: 'production' } };</script>
