@@ -10,8 +10,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { zstdCompressSync } from 'node:zlib';
 
 import { BackupScheduler } from './backup-scheduler.ts';
+import { resetAttachmentsScanCache } from '../adapters/attachments.ts';
 import { BACKUP_SCHEDULE_SCHEMA_VERSION, backupIntervalToMs, defaultBackupSchedule, nextBackupDelayMs, parseWeeklySchedule, readBackupSchedule, writeBackupSchedule } from './backup-schedule-config.ts';
 import type { BackupScheduleConfig } from './backup-schedule-config.ts';
 import { shouldTriggerStartupRun } from './autosync-scheduler.ts';
@@ -722,4 +724,144 @@ test('issue #43 源码守卫：/backup-schedule/run 路由以 manual: true 调 r
     '手动路由必须以 runOnce({ manual: true }) 触发（否则 enabled=false 时按钮空转却报成功）',
   );
   assert.equal(body.includes('runOnce()'), false, '手动路由不得退回裸 runOnce()');
+});
+
+test('writeBackupSchedule / readBackupSchedule：自定义 sections 与 sessionsLimit 持久化及清洗', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-bsched-sections-'));
+  try {
+    // 默认模式：不写 sections / sessionsLimit 键
+    await writeBackupSchedule(tmp, {
+      enabled: true,
+      interval: '24h',
+      startupMinIntervalMs: 3600000,
+      consecutiveFailures: 0,
+    });
+    const rawDefault = JSON.parse(await fs.readFile(path.join(tmp, 'backup-schedule.json'), 'utf8')) as Record<string, unknown>;
+    assert.equal('sections' in rawDefault, false, '默认模式不应落盘 sections 键');
+    assert.equal('sessionsLimit' in rawDefault, false, '默认模式不应落盘 sessionsLimit 键');
+
+    // 自定义模式：正常往返
+    await writeBackupSchedule(tmp, {
+      enabled: true,
+      interval: '24h',
+      startupMinIntervalMs: 3600000,
+      consecutiveFailures: 0,
+      sections: ['mcp', 'settings', 'sessions', 'attachments'],
+      sessionsLimit: 15,
+    });
+    const loaded = await readBackupSchedule(tmp);
+    assert.deepEqual(loaded.sections, ['settings', 'mcp', 'sessions', 'attachments']);
+    assert.equal(loaded.sessionsLimit, 15);
+
+    // 磁盘被手工写入 secrets / 非法项 / 孤立 attachments 时宽容清洗
+    await fs.writeFile(
+      path.join(tmp, 'backup-schedule.json'),
+      JSON.stringify({
+        schemaVersion: BACKUP_SCHEDULE_SCHEMA_VERSION,
+        enabled: true,
+        interval: '24h',
+        startupMinIntervalMs: 3600000,
+        consecutiveFailures: 0,
+        sections: ['settings', 'secrets', 'attachments', 'unknown-id'],
+        sessionsLimit: 10,
+      }),
+      'utf8',
+    );
+    const sanitized = await readBackupSchedule(tmp);
+    assert.deepEqual(sanitized.sections, ['settings']);
+    assert.equal(sanitized.sessionsLimit, undefined);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('BackupScheduler.runOnce：按自定义 sections 导出并在写回配置时保留 sections 与 sessionsLimit', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-bsched-custom-'));
+  try {
+    const cfg: BackupScheduleConfig = {
+      enabled: true,
+      interval: '24h',
+      startupMinIntervalMs: 3600000,
+      consecutiveFailures: 0,
+      sections: ['settings', 'ui'],
+    };
+    const { scheduler, getConfig } = makeScheduler({ cfg, tmp });
+    const res = await scheduler.runOnce();
+    assert.equal(res.status, 'success');
+    assert.deepEqual(res.sections, ['settings', 'ui']);
+    // 成功后写回状态不得丢失用户的 sections 配置
+    assert.deepEqual(getConfig().sections, ['settings', 'ui']);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('BackupScheduler.runOnce：自定义勾选 sessions + attachments + sessionsLimit 时带出附件并保留配置', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-bsched-sessions-'));
+  resetAttachmentsScanCache();
+  try {
+    const runs = new RunRegistry();
+    const hex = 'b'.repeat(64);
+    const logRel = 'sessions/--proj--/session-1/session.jsonl.zstd';
+    const logBytes = zstdCompressSync(Buffer.from(
+      JSON.stringify({ type: 'user', index: 0, data: { attachmentId: `sha256:${hex}` } }) + '\n',
+      'utf8',
+    ));
+    const ctx = makeContext('win32', path.join(tmp, 'home'));
+    seedSettings(ctx);
+    await ctx.fs.writeFile(logRel, logBytes);
+    ctx.fs.setMtime(logRel, 5000);
+    await ctx.fs.writeFile(`attachments/v1/${hex}`, Buffer.from('hello-attach', 'utf8'));
+
+    let cfg: BackupScheduleConfig = {
+      enabled: true,
+      interval: '24h',
+      startupMinIntervalMs: 3600000,
+      consecutiveFailures: 0,
+      sections: ['sessions', 'attachments'],
+      sessionsLimit: 5,
+    };
+    const scheduler = new BackupScheduler({
+      syncDir: path.join(tmp, 'sync'),
+      exportsDir: path.join(tmp, 'exports'),
+      host: ctx,
+      adapters: createAdapters({ namespaces: NS, includeSessions: true }),
+      runs,
+      msg: zhMsg,
+      readConfig: async () => cfg,
+      writeConfig: async (next) => { cfg = next; },
+      log: nullLogger(),
+    });
+    const res = await scheduler.runOnce();
+    assert.equal(res.status, 'success');
+    assert.ok(res.sections?.includes('sessions'), '应包含 sessions');
+    assert.ok(res.sections?.includes('attachments'), '显式勾选附件时应包含 attachments');
+    assert.deepEqual(cfg.sections, ['sessions', 'attachments']);
+    assert.equal(cfg.sessionsLimit, 5);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('writeBackupSchedule / readBackupSchedule + runOnce：pluginData 按 includeItems 细选区域并保留配置', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-bsched-items-'));
+  try {
+    await writeBackupSchedule(tmp, {
+      enabled: true,
+      interval: '24h',
+      startupMinIntervalMs: 3600000,
+      consecutiveFailures: 0,
+      sections: ['settings', 'pluginData'],
+      includeItems: { pluginData: ['pluginData:.mnemon/data', 'pluginData:.mnemon/documents'] },
+    });
+    const loaded = await readBackupSchedule(tmp);
+    assert.deepEqual(loaded.includeItems, { pluginData: ['pluginData:.mnemon/data', 'pluginData:.mnemon/documents'] });
+
+    const { scheduler, getConfig } = makeScheduler({ cfg: loaded, tmp });
+    const res = await scheduler.runOnce();
+    assert.equal(res.status, 'success');
+    assert.deepEqual(getConfig().includeItems, { pluginData: ['pluginData:.mnemon/data', 'pluginData:.mnemon/documents'] });
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
 });
