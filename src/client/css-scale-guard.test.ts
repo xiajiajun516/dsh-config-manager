@@ -55,7 +55,7 @@ const ALL = CSS_FILES.map((f) => f.stripped).join('\n')
  */
 const ALLOWED_FONT_SIZE = new Set(['11px', '12px', '12.5px', '13px', '14px', '15px'])
 const ALLOWED_RADIUS = new Set(['0', '4px', '5px', '6px', '8px', '999px', '50%'])
-const ALLOWED_LINE_HEIGHT = new Set(['1', '1.25', '1.5', '12.5px', '13.75px', '17px', '18px', '18.75px', '19px', '21px'])
+const ALLOWED_LINE_HEIGHT = new Set(['1', '1.25', '1.5', '12.5px', '13.75px', '17px', '18px', '18.75px', '19px', '20px', '21px'])
 /** 间距节奏档（--cm-sp-1..9）；1px 是发丝线/描边，单列。 */
 const ALLOWED_SPACING = new Set(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '12', '14', '16', '17', '20', '24'])
 const SPACING_EXEMPT: { value: string; max: number; why: string }[] = [
