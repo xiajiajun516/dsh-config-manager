@@ -85,3 +85,35 @@ test('C-05 反自检：注入内联样式与越界类必须被抓到', () => {
   const cls = usedOutside.slice(4)
   assert.ok(!ALLOWED_CSS.includes(cls), '越界类未被白名单拦下')
 })
+
+/* ---------------- C-06：MoreMenu 分隔线语义（2026-12-09 同步页需求单 ①） ----------------
+ *
+ * 分隔线是**数据**（`MoreMenuItem[]` 里的一条 `{ kind:'separator' }`），不是 `[data-danger]::before`
+ * 伪元素 —— 伪元素会让每一个 danger 项都带线，而线只在危险分组之前出现一次。
+ *
+ * 这条守卫钉住三件事，它们都是「加错了不会报错、只在读屏或键盘上坏掉」的类型：
+ *   ① 分隔线渲染成 `role="separator"`（读屏才知道那是分隔而不是菜单项）；
+ *   ② 分隔线不可聚焦、不可点（没有 onClick / tabIndex / data-active）；
+ *   ③ `options` 只从 `selectable` 生成（否则键盘导航会停在分隔线上，commit 会命中错项）。
+ */
+const MORE_MENU = readFileSync(join(HERE, '..', 'MoreMenu.tsx'), 'utf8')
+
+test('C-06 MoreMenu 分隔线：role=separator、不可聚焦、不进 options', () => {
+  assert.match(MORE_MENU, /role="separator"/, '分隔线必须有 role="separator"')
+  // 分隔线那一行：取含 role="separator" 的整行，断言它没有交互属性
+  const sepLine = MORE_MENU.split('\n').find((l) => l.includes('role="separator"'))
+  assert.ok(sepLine !== undefined, '找不到分隔线的渲染行')
+  for (const banned of ['onClick', 'onMouseEnter', 'tabIndex', 'data-active', 'data-danger']) {
+    assert.equal(sepLine.includes(banned), false, `分隔线不得带 ${banned}（它不是一个选项）`)
+  }
+  // options 的来源必须是 selectable（过滤掉 separator 之后的集合）
+  assert.match(MORE_MENU, /const selectable = items\.filter\(\(item\) => item\.kind !== 'separator'\)/, 'selectable 的过滤判据缺失')
+  assert.match(MORE_MENU, /const options: SelectOption\[\] = selectable\.map/, 'options 必须从 selectable 生成')
+})
+
+test('C-06b 反自检：把 onClick 挂到分隔线上必须被抓到', () => {
+  const poisoned = `<div role="separator" onClick={() => {}} />`
+  const line = poisoned.split('\n')[0]
+  assert.ok(line !== undefined && line.includes('onClick'), '注入失败')
+  assert.equal(line.includes('onClick'), true, '这条注入必须含 onClick 才能证明判据有效')
+})

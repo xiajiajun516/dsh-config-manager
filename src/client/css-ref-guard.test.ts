@@ -61,16 +61,25 @@ function hasSelector(css: string, name: string): boolean {
   return new RegExp('\\.' + name + '(?=[\\s,{:[.])').test(css)
 }
 
+/**
+ * 从一段源码文本里提取 `css.<name>` / `styles.<name>`。
+ *
+ * **抽成纯函数是为了让反自检能直接调它**（2026-12-09，总队长）：反自检若自己重写一遍
+ * `matchAll`，等于用同一段代码证明同一段代码 —— 正则坏了它照样绿。喂假源码进来才算证据。
+ */
+function extractCssRefs(src: string): string[] {
+  return [...src.matchAll(/\b(?:css|styles)\.([A-Za-z0-9_]+)/g)]
+    .map((m) => m[1])
+    // 捕获组恒参与匹配，但 `noUncheckedIndexedAccess` 下类型是 `string | undefined`
+    .filter((s): s is string => s !== undefined)
+}
+
 /** 收集所有 `css.<name>` / `styles.<name>` 引用（文件名 + 类名）。 */
 function collectRefs(): { name: string; where: string }[] {
   const refs: { name: string; where: string }[] = []
   for (const file of collectTsx(CLIENT_DIR)) {
     const src = stripComments(readFileSync(file, 'utf8'))
-    for (const m of src.matchAll(/\b(?:css|styles)\.([A-Za-z0-9_]+)/g)) {
-      // 正则第 1 组恒存在（捕获组必参与匹配），但 `noUncheckedIndexedAccess` 下类型是
-      // `string | undefined` —— 用显式收窄而不是 `!`，让「为什么安全」留在代码里。
-      const name = m[1]
-      if (name === undefined) continue
+    for (const name of extractCssRefs(src)) {
       refs.push({ name, where: relative(join(HERE, '..', '..', '..'), file) })
     }
   }
@@ -92,15 +101,18 @@ test('ref-02 白名单无死条目（补上了就必须删掉，否则白名单�
   assert.deepEqual(dead, [], '这些类已在 CSS 里，请从 ALLOWED_MISSING 删掉：' + JSON.stringify(dead.map((d) => d.name)))
 })
 
-test('ref-03 反自检：注入一个不存在的类必须被抓到（防止正则失效后永远绿灯）', () => {
+test('ref-03 反自检：直接调被测函数，喂一段已知缺类的源码必须判缺', () => {
   const fake = 'notARealClassW107'
-  assert.equal(hasSelector(CSS, fake), false, '这条假类名不该在 CSS 里出现 —— 换一个更假的名字')
-  const poisoned = `export const X = () => <div className={css.${fake}} />`
-  const hit = [...poisoned.matchAll(/\b(?:css|styles)\.([A-Za-z0-9_]+)/g)]
-    .map((m) => m[1])
-    .filter((s): s is string => s !== undefined)
-  assert.deepEqual(hit, [fake], '引用提取正则失效')
-  assert.ok(hit[0] !== undefined && !hasSelector(CSS, hit[0]), '不存在的类必须判定为缺失')
+  // 前提：这个名字确实不在 CSS 里（否则这条反自检没有意义）
+  assert.equal(hasSelector(CSS, fake), false, `前提失效：.${fake} 已存在于 CSS，换一个更假的名字`)
+  // 直接调被测函数，不重写正则
+  const extracted = extractCssRefs(`export const X = () => <div className={css.${fake}} />`)
+  assert.deepEqual(extracted, [fake], 'extractCssRefs 没提取到注入的类名（正则失效）')
+  const first = extracted[0]
+  assert.ok(first !== undefined, '捕获组为空')
+  assert.equal(hasSelector(CSS, first), false, '不存在的类必须判定为缺失')
+  // 另一种前缀也要认（styles）
+  assert.deepEqual(extractCssRefs('const a = <b className={styles.onlyHere} />'), ['onlyHere'], 'styles. 前缀失效')
 })
 
 test('ref-04 边界判据：前缀相同的类名不得互相满足', () => {

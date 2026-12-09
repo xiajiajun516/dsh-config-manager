@@ -17,6 +17,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const CSS = fs.readFileSync(path.join(ROOT, 'src/client/config-manager.module.css'), 'utf8')
@@ -287,4 +288,85 @@ test('token-06b 反自检：注入一个未定义的 --cm-* 必须被抓到', ()
   assert.ok(refs.has('--cm-not-a-real-token'), '引用提取失效')
   assert.ok(!defs.has('--cm-not-a-real-token'), '这个假 token 不该被当成已定义')
 })
+
+/* ================================================================
+ * token-06c：**测试文件里的字符串字面量**也必须只用已定义的 --cm-*
+ *
+ * 为什么需要：2026-12-09 同一个 `--cm-danger` 踩了两次 ——
+ *   第一次在 `module.css`（token-06 抓到），第二次在 `restore-unified-diff.test.ts` 的
+ *   **断言**里（`assert.equal(..., '--cm-danger')`）。CSS 侧的守卫看不见测试文件，
+ *   于是那条断言把全量测试弄红，而没有任何机制指认根因。
+ *
+ * 判据（避免误报的三条）：
+ *   ① 先剥注释 —— 守卫自己与本文件的注释里写着 `--cm-danger` 作反例说明，不该算引用；
+ *   ② 只扫**字符串字面量**（`'--cm-x'` / `"--cm-x"` / 反引号），不扫裸标识符；
+ *   ③ 跳过本文件 —— token-06b 的反自检必须在源码里写出假 token 名，否则反自检本身无法成立。
+ * ================================================================ */
+
+/** 从一段源码里提取「作为字符串字面量出现的 --cm-*」。 */
+function extractCmLiterals(src: string): string[] {
+  const noComments = src
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/[^\n]*/g, '$1')
+  return [...noComments.matchAll(/['"`](--cm-[\w-]+)['"`]/g)]
+    .map((m) => m[1])
+    .filter((s): s is string => s !== undefined)
+}
+
+/** 递归收集 `src/**` 下的 `*.test.ts`（跳过本守卫自己）。 */
+function collectTestFiles(dir: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) { collectTestFiles(full, out); continue }
+    if (!entry.name.endsWith('.test.ts')) continue
+    if (full === fileURLToPath(import.meta.url)) continue
+    out.push(full)
+  }
+  return out
+}
+
+/** 反自检专用假名（**故意不存在**，是守卫自身的反例证据，不是待修的缺口）。 */
+const FAKE_TOKENS = new Set([
+  // css-scale-guard 的 scale-07 反自检：引用一个未定义的动效 token，断言它必须落地
+  '--cm-motion-nonexistent',
+])
+
+test('token-06c 测试文件里的 --cm-* 字符串字面量也必须有定义行', () => {
+  const defs = collectCmDefs(STRIPPED)
+  const dangling: string[] = []
+  for (const file of collectTestFiles(ROOT)) {
+    const src = fs.readFileSync(file, 'utf8')
+    for (const name of extractCmLiterals(src)) {
+      if (defs.has(name) || FAKE_TOKENS.has(name)) continue
+      dangling.push(`${path.relative(ROOT, file)} → '${name}'`)
+    }
+  }
+  assert.deepEqual([...new Set(dangling)].sort(), [], '这些测试断言里引用的 --cm-* 没有定义行：\n  ' + dangling.join('\n  '))
+})
+
+test('token-06c2 白名单无死条目（假名真被定义了就要删条目）', () => {
+  const defs = collectCmDefs(STRIPPED)
+  const dead = [...FAKE_TOKENS].filter((n) => defs.has(n))
+  assert.deepEqual(dead, [], '这些「假名」已经有定义行了，从 FAKE_TOKENS 删掉：' + JSON.stringify(dead))
+})
+
+test('token-06d 反自检：字符串字面量提取器必须认三种引号、跳过注释、不认裸标识符，且假名会被判悬空', () => {
+  const src = [
+    "assert.equal(a, '--cm-alpha')",
+    'assert.equal(b, "--cm-beta")',
+    'assert.equal(c, `--cm-gamma`)',
+    '// 注释里的 --cm-delta 不是引用',
+    '/* 块注释里的 --cm-epsilon 也不是 */',
+    'const bare = --cm-zeta',
+  ].join('\n')
+  const extracted = extractCmLiterals(src)
+  assert.deepEqual(extracted, ['--cm-alpha', '--cm-beta', '--cm-gamma'], '提取器判据失效')
+  assert.equal(extracted.includes('--cm-delta'), false, '注释未被剥掉')
+  assert.equal(extracted.includes('--cm-zeta'), false, '裸标识符不该被当成字面量')
+  // 关键一步：提取出来的假名必须在 defs 里查不到 —— 那才是「会被判悬空」的证明
+  const defs = collectCmDefs(STRIPPED)
+  assert.deepEqual(extracted.filter((n) => defs.has(n) || FAKE_TOKENS.has(n)), [], '这些假名居然被判成已定义，守卫会漏报')
+})
+
 

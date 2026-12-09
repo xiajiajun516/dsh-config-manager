@@ -35,17 +35,33 @@ import MoreHorizontal from 'lucide-react/dist/esm/icons/more-horizontal.mjs'
 import { menuAlign } from './menu-align.ts'
 import css from '../config-manager.module.css'
 
-export interface MoreMenuItem {
-  /** 页面 id（`mode='nav'`）或动作 id（`mode='command'`） */
-  id: string
-  /** 已本地化的文案 */
-  label: string
-  /**
-   * 仅 `mode='command'` 生效：该项是破坏性动作（红字 + `data-danger`）。
-   * 导航模式忽略本字段 —— 页签没有「危险」可言。
-   */
-  danger?: boolean
-}
+export type MoreMenuItem =
+  | {
+      /** 页面 id（`mode='nav'`）或动作 id（`mode='command'`） */
+      id: string
+      /** 已本地化的文案 */
+      label: string
+      /**
+       * 仅 `mode='command'` 生效：该项是破坏性动作（红字 + `data-danger`）。
+       * 导航模式忽略本字段 —— 页签没有「危险」可言。
+       */
+      danger?: boolean
+      /** 缺省即普通项；显式写 `'item'` 也行（只为与本联合的另一支对称） */
+      kind?: 'item'
+    }
+  | {
+      /**
+       * 分隔线（2026-12-09，同步页需求单 ①）：危险动作分组前的视觉分隔。
+       *
+       * **为什么是数据而不是 CSS 伪元素**（`[data-danger]::before`）：伪元素会让**每一个**
+       * danger 项都带线，而线只在「危险分组」之前出现一次。分隔是数据形状，不是样式附属 ——
+       * 由调用方在 items 里放一条决定位置，CSS 不该猜。
+       *
+       * 语义：`role="separator"`，不可聚焦、不参与键盘导航、`commit` 永不命中（它不属于
+       * `selectable`，索引也不落在 `options` 上）。
+       */
+      kind: 'separator'
+    }
 
 /**
  * 语义分流（2026-12-08 新增）：
@@ -84,9 +100,14 @@ export function MoreMenu({ items, activeId, onSelect, label, disabled = false, m
   const menuId = useId()
 
   const command = mode === 'command'
-  const options: SelectOption[] = items.map((item) => ({ value: item.id, label: item.label }))
+  /**
+   * 可选项 = items 去掉分隔线。**options 只从 selectable 生成** —— 于是键盘导航、
+   * `initialActiveIndex`、`commit` 全部自动跳过 separator，不需要在每处再判一次类型。
+   */
+  const selectable = items.filter((item) => item.kind !== 'separator')
+  const options: SelectOption[] = selectable.map((item) => ({ value: item.id, label: item.label }))
   /** 当前页在「更多」里：按钮必须高亮，否则导航条上找不到「我在哪」。命令模式无此概念。 */
-  const activeInOverflow = !command && activeId !== undefined && items.some((item) => item.id === activeId)
+  const activeInOverflow = !command && activeId !== undefined && selectable.some((item) => item.id === activeId)
 
   const close = (refocus: boolean): void => {
     setOpen(false)
@@ -219,24 +240,31 @@ export function MoreMenu({ items, activeId, onSelect, label, disabled = false, m
       </button>
       {open && (
         <div ref={listRef} id={menuId} className={css.selectMenu} role="menu" aria-label={label}>
-          {options.map((option, index) => (
+          {items.map((item, itemIndex) => {
+            // 分隔线：数据里的一个位置标记，不参与 options 索引（见 selectable 的注释）
+            if (item.kind === 'separator') {
+              return <div key={`sep-${String(itemIndex)}`} role="separator" className={css.selectMenuSeparator} />
+            }
+            const index = selectable.indexOf(item)
+            return (
             <div
-              key={option.value}
+              key={item.id}
               className={css.selectOption}
               // 两组语义互斥：命令用 menuitem（无 aria-checked），导航用 menuitemradio（有）
               role={command ? 'menuitem' : 'menuitemradio'}
-              aria-checked={command ? undefined : option.value === activeId}
-              data-danger={command && items[index]?.danger === true ? '' : undefined}
+              aria-checked={command ? undefined : item.id === activeId}
+              data-danger={command && item.danger === true ? '' : undefined}
               data-active={index === active ? '' : undefined}
-              title={option.label}
+              title={item.label}
               onMouseEnter={() => { setActive(index) }}
               // mousedown 先于 blur：阻止默认行为，避免触发器的焦点在提交前丢失
               onMouseDown={(event) => { event.preventDefault() }}
               onClick={() => { commit(index) }}
             >
-              <span className={css.selectOptionLabel}>{option.label}</span>
+              <span className={css.selectOptionLabel}>{item.label}</span>
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

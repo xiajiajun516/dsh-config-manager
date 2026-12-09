@@ -632,6 +632,10 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
 - **状态条**（Overview）：`.statStrip`（健康点 + 可点指标段，名词在前值加粗）。**单行 32px**；**必须带 `flex: none`** —— 它是页头行，绝不参与纵向收缩（`.viewBody` 是 column flex 容器，默认 `flex-shrink:1` 会把它压回 32px，折行的第二行就溢出到工具栏底下被按钮盖住；2026-10-08 真机两轮回归）。放不下时**折行**（不隐藏、不横向滚动）：折行靠 `row-gap: 6px` + 段内 `padding: 4px 8px` 保证两行不贴边框。
   **中英文都必须按 564px 画布实测收窄**：健康段 + 4 个指标段合计须 ≤ 527px（现测 en 441px / zh 491px；英文直译 688px、中文原文配 12px 内边距 547px ⇒ 都会折行）。复核口径：用 Segoe UI / Microsoft YaHei 11/12px 量文本宽度（与截图像素实测误差 2%）。
 - **事实网格**：`.factGrid/.factCell/.factLabel/.factValue`（四列 label/value）。
+  `[data-emph]` 把值提到 title 档 13px（`.factGrid[data-emph] .factValue`），**只给页面级概览用**
+  （同步页四格，2026-12-09）。为什么不改 `.factValue` 本身：它被 12 处共用
+  （`KeyValueList` / `StatTile` / `BackupScheduleCard`），改它等于全站动，而这是一屏的诉求；
+  为什么不新开「指标数字」字号档：§4.1 已把 18px 裁到 13px，新档要走文档先行 + 改 4 条守卫。
 - **键值行** `.kvRow`、**分区构成** `.sectionGrid/.sectionRow`（共享组件
   `common/SectionComposition.tsx`，总览卡的「分区构成」与**导出页的「本次将导出」数据块**共用；
   列用 `repeat(auto-fit, minmax(210px, 1fr))` 以便窄容器自动退化为单列）。
