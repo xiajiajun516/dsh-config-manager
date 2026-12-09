@@ -144,6 +144,28 @@ export function toRecoveryView(status: RecoveryStatus): RecoveryView {
   };
 }
 
+export type RecoveryBannerKind = 'error' | 'warn';
+export type RecoveryBannerKey = 'recovery.banner' | 'recovery.bannerItemsOnly';
+
+/**
+ * 顶部恢复横幅的文案键与级别（issue #169）：
+ * - 写入确实被阻断（`safeModeBlocked === true` 或存在需处理的残留锁 `lock !== null`）：
+ *   `kind: 'error'` + `'recovery.banner'`（「配置修改已被保护…」）；
+ * - 仅有待处理事项但写入**未被阻断**（`safeModeBlocked === false && lock === null`，例如中断复制残留、
+ *   非阻断外部失败、或旧宿主未返回 safeMode）：
+ *   `kind: 'warn'` + `'recovery.bannerItemsOnly'`，绝不误报「配置修改已被保护」。
+ * - `recoveryRequired === false`：返回 `null`（不渲染横幅）。
+ */
+export function recoveryBannerSpec(
+  view: Pick<RecoveryView, 'recoveryRequired' | 'safeModeBlocked' | 'lock'>,
+): { kind: RecoveryBannerKind; textKey: RecoveryBannerKey } | null {
+  if (!view.recoveryRequired) return null;
+  const writeBlocked = view.safeModeBlocked || view.lock !== null;
+  return writeBlocked
+    ? { kind: 'error', textKey: 'recovery.banner' }
+    : { kind: 'warn', textKey: 'recovery.bannerItemsOnly' };
+}
+
 /**
  * 「执行恢复」为什么不可用（面板显示原因，而不是丢一个没有任何解释的灰按钮）。
  *

@@ -46,7 +46,7 @@ import { AboutPanel } from './about/AboutPanel.tsx'
 import { EnvironmentPanel } from './environment/EnvironmentPanel.tsx'
 import { HistoryPanel } from './history/HistoryPanel.tsx'
 import { RunsCenter } from './common/RunsCenter.tsx'
-import { toRecoveryView } from './recovery/recovery-view.ts'
+import { recoveryBannerSpec, toRecoveryView } from './recovery/recovery-view.ts'
 import { requestRollbackLedgerOpen } from './recovery/rollback-enabled.ts'
 import { ConfirmDialog } from './common/ConfirmDialog.tsx'
 import { MODAL_ROOT_ID } from './common/Modal.tsx'
@@ -297,9 +297,9 @@ const navLayoutResult = navWidths === null
     )
     return () => { cancelled = true }
   }, [recoveryStatus, recoveryApi])
-  const recoveryRequired = recoveryStatus !== null
-    ? (toRecoveryView(recoveryStatus).recoveryRequired === true)
-    : false
+  const recoveryView = recoveryStatus !== null ? toRecoveryView(recoveryStatus) : null
+  const recoveryRequired = recoveryView !== null && recoveryView.recoveryRequired
+  const recoveryBanner = recoveryView !== null ? recoveryBannerSpec(recoveryView) : null
 
   /* ---------------- 导航 ---------------- */
   /** 切页（v3：4 个一级页面；流程一律由 Task 面板承载，不再有「导入页」这种中间态）。 */
@@ -575,11 +575,11 @@ const navLayoutResult = navWidths === null
         </div>
       </nav>
 
-      {/* 全局 SAFE MODE 横幅：有未解决恢复事项时，无论当前页面都提示并引导去处理 */}
-      {recoveryRequired && (
+      {/* 全局恢复横幅：有未解决恢复事项时跨页提示；写入未实际被阻断时不误报「配置修改已被保护」（issue #169） */}
+      {recoveryBanner !== null && (
         <div className={css.bannerSlot}>
-          <Banner kind="error">
-            {recoveryT('recovery.banner')}
+          <Banner kind={recoveryBanner.kind}>
+            {recoveryT(recoveryBanner.textKey)}
             <button
               type="button"
               className={css.ghostButton}
