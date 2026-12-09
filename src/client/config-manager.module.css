@@ -7960,6 +7960,27 @@ button.profileRowMain:hover {
 .dialogSync .dialogHeaderRow { padding: 14px 16px 10px; }
 .dialogSync .dialogBody { padding: 0 16px 12px; font-size: 14px; color: var(--cm-text-1); }
 .dialogSync .dialogFooter { padding: 12px 16px; border-top: 1px solid var(--cm-line-3); }
+/* 表单族（稿 `.sy-sec-row` / `.sy-check` / `.sy-sec-name`）——只在 sync 弹窗里生效：
+   弹窗走 Portal，不在 `.syncPage` 之内，所以作用域用 `.dialogSync`。
+   `sectionOptionRow` / `categoryName` / 原生 checkbox 都是**全站共用**（export / market / import 也在用），
+   因此一律不碰原语，只在这一层覆盖。 */
+.dialogSync .sectionOptionRow {
+  padding-left: 12px;
+  padding-right: 12px;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.dialogSync .sectionOptionRow .categoryName {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.dialogSync input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--cm-accent);
+}
 /* 稿只用**颜色**分轻重（内联 --sy-warn / --sy-danger），没有底色药丸。
    文字色走 -label 档：--cm-warn / --cm-error 是填充色，直接当文字在浅底上对比度不够。 */
 .syncCardStatus[data-tone='warn'] { color: var(--cm-warn-label); }
