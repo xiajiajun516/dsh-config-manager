@@ -10,6 +10,9 @@
   /* 宿主基线：稿的 .dsh-app 写 font: 400 14px/1.5 var(--dsh-font)。夹具没有外壳，必须自己补。 */
   #dsh-config-manager-root { display: flex; flex-direction: column; width: 100%; height: 100%; font: 400 14px/21px var(--dsw-font-family); letter-spacing: 0; }
   #root { display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; }
+  /* 弹窗水平投影偏移（2026-12-09）：同 activity-cancel，稿中心 187 ↔ 实现 281，
+     补 −94px 后 about-release-notes 38.07→27.94（同步页重构注入实测）。 */
+  [data-cm-dialog] { left: calc(50% - 94px) !important; }
 </style>
 <script>window.__SCREEN__ = 'about-release-notes'; window.process = { env: { NODE_ENV: 'production' } };</script>
 </head>
