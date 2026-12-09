@@ -147,7 +147,9 @@ body {
   --cm-tooltip-fg: var(--dsw-static-neutral-bluish-00, var(--dsw-alias-label-primary));
   --cm-toast-bg: var(--dsw-alias-toast-bg, var(--dsw-alias-bg-layer-2));
   --cm-toast-fg: var(--dsw-alias-toast-label, var(--dsw-alias-label-primary));
-  --cm-mask: var(--dsw-alias-bg-mask-1, color-mix(in srgb, var(--dsw-alias-bg-base) 55%, transparent));
+  /* 2026-12-09 还原（library-page 稿 .sy-veil）：遮罩是**压暗**（正文色 32%），不是把页面提亮
+     （原来取 bg-mask-1，浅色下等于白 55% ⇒ 弹窗外的页面反而变白，整屏逐像素必红） */
+  --cm-mask: color-mix(in srgb, var(--cm-text-1) 32%, transparent);
   --cm-mask-blur: var(--dsw-mask-blur, none);
   --cm-skeleton: var(--dsw-alias-bg-skeleton, color-mix(in srgb, var(--dsw-alias-label-tertiary) 14%, transparent));
   --cm-hover: var(--dsw-alias-interactive-bg-hover);
@@ -2785,6 +2787,13 @@ body {
  
 }
 
+/* 库页弹窗（稿 .lb-dlg / .lb-dlg-wide）：520 宽、最高 692、头 16 20 10、正文 0 20 16、标题 15px/1.5 600。
+   只作用于产物库那 5 个弹窗（Modal 的 className 透传），不动全局 .dialogCard 的 640 宽。 */
+.dialogLibrary { width: 520px; max-height: 692px; }
+.dialogLibrary .dialogHeaderRow { padding: 16px 20px 10px; }
+.dialogLibrary .dialogHeader { font-size: 15px; line-height: 1.5; font-weight: 600; }
+.dialogLibrary .dialogBody { padding: 0 20px 16px; }
+
 .dialogWide {
   width: min(720px, calc(100vw - 48px), 96%);
   max-height: min(620px, calc(100vh - 64px), 92%);
@@ -3138,7 +3147,8 @@ body {
 
 /* 日志行级别着色（设计稿 tp-rl[data-k]，2026-12-09）：词表来自 `src/ui/runs-view.ts`
    的 `RunLogLineKind`，本文件只给 4 个**有语义**的级别上色。
-   `skip` / `step` / `note` 刻意留空 —— 「跳过 / 正在做 / 普通输出」不需要第三种红绿，
+   `skip` / `step` / 
+ote` 刻意留空 —— 「跳过 / 正在做 / 普通输出」不需要第三种红绿，
    全部继承 .runsLogTail 的次级文字色；给它们上色会让一屏日志变成彩色噪声。
    注意词表里是 `err` 不是 `fail`（与设计稿同字，改词表要同步 runs-view 的单测）。 */
 .runsLogLine[data-k='cmd'] { color: var(--cm-text-1); }

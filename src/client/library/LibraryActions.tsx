@@ -404,6 +404,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
         onClose={() => { if (consult?.loading !== true) setConsult(null) }}
         title={api.t('consult.title')}
         wide
+        className={css.dialogLibrary}
         busy={consult?.loading === true}
       >
         <Modal.Header
@@ -435,6 +436,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
         open={pull !== null}
         onClose={() => { if (pull?.phase !== 'running') setPull(null) }}
         title={pullTitle(pull, t)}
+        className={css.dialogLibrary}
         busy={pull?.phase === 'running'}
       >
         <Modal.Header
@@ -500,6 +502,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
         onClose={() => { if (!running) setPlan(null) }}
         title={t('snapshots.planTitle')}
         wide
+        className={css.dialogLibrary}
         busy={running}
       >
         <Modal.Header
@@ -584,7 +587,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
       </ConfirmDialog>
 
       {/* 查看与对比（只读，零写入） */}
-      <Modal open={inspect !== null} onClose={() => { setInspect(null) }} title={t('backupFiles.inspect')} wide>
+      <Modal open={inspect !== null} onClose={() => { setInspect(null) }} title={t('backupFiles.inspect')} wide className={css.dialogLibrary}>
         <Modal.Header title={t('backupFiles.inspect')} closeLabel={t('common.close')} onClose={() => { setInspect(null) }} />
         <Modal.Body scroll>
           {inspect !== null && <div className={css.hint} data-testid="inspect-backup-name">{inspect.name}</div>}
@@ -599,7 +602,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
       </Modal>
 
       {/* 执行恢复的报告（一次性回执，必须给显式退出入口） */}
-      <Modal open={report !== null} onClose={() => { setReport(null) }} title={t('snapshots.reportTitle')} wide>
+      <Modal open={report !== null} onClose={() => { setReport(null) }} title={t('snapshots.reportTitle')} wide className={css.dialogLibrary}>
         <Modal.Header title={t('snapshots.reportTitle')} closeLabel={t('common.close')} onClose={() => { setReport(null) }} />
         <Modal.Body scroll>
           {report !== null && (

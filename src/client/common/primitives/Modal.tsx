@@ -80,13 +80,15 @@ export interface ModalProps {
   placement?: 'top' | 'center' | 'drawer'
   /** 卡片额外内联样式（如 ReleaseNotes 的自定义宽度/最大高度）；常规布局仍走 CSS 类 */
   cardStyle?: CSSProperties
+  /** 卡片额外类名（如库页弹窗的 .dialogLibrary 尺寸/内边距档）；常规外观仍走 .dialogCard */
+  className?: string
   children?: ReactNode
 }
 
 /**
  * 统一弹窗容器（Radix Dialog）。busy 时禁用 Esc 与遮罩关闭。
  */
-export function Modal({ open, onClose, title, wide, busy, onOpenAutoFocus, placement, cardStyle, describedById, children }: ModalProps) {
+export function Modal({ open, onClose, title, wide, busy, onOpenAutoFocus, placement, cardStyle, className, describedById, children }: ModalProps) {
   /**
    * Portal 容器解析 —— 三条纪律（顺序即重要性，别改回 useEffect）：
    *
@@ -127,7 +129,7 @@ export function Modal({ open, onClose, title, wide, busy, onOpenAutoFocus, place
             drawer 仍挂 `.dialogCard`（要它的表面 / 阴影 / flex 列），靠 `.dialogDrawer`
             后写在同特异性上覆盖 width / max-height / border-radius。 */}
         <Dialog.Content
-          className={`${placement === 'top' ? css.dialogTop : placement === 'drawer' ? css.dialogDrawer : css.dialogContentCenter} ${css.dialogCard}${wide === true ? ` ${css.dialogWide}` : ''}`}
+          className={`${placement === 'top' ? css.dialogTop : placement === 'drawer' ? css.dialogDrawer : css.dialogContentCenter} ${css.dialogCard}${wide === true ? ` ${css.dialogWide}` : ''}${className === undefined ? '' : ` ${className}`}`}
           style={cardStyle}
           aria-label={title}
           // 说明文本（危险确认的后果）必须进无障碍树：Radix 只在存在 Dialog.Description 时

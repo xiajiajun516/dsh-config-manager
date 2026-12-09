@@ -35,7 +35,7 @@ function stripComments(css: string): string {
  *  · 12.5px / 13.75px / 17px / 18.75px / 19px / 21px —— 稿给按钮、标签、元数据行写的是 px 行高
  *  · 3 / 5 / 7 / 9 / 17 / 20 —— chip 内边距与间隔、排序键内边距、行内动作间隔、徽章内边距
  */
-const ALLOWED_FONT_SIZE = new Set(['11px', '12px', '12.5px', '13px', '14px'])
+const ALLOWED_FONT_SIZE = new Set(['11px', '12px', '12.5px', '13px', '14px', '15px'])
 const ALLOWED_RADIUS = new Set(['0', '4px', '5px', '6px', '8px', '999px', '50%'])
 const ALLOWED_LINE_HEIGHT = new Set(['1', '1.25', '1.5', '12.5px', '13.75px', '17px', '18px', '18.75px', '19px', '21px'])
 /** 间距节奏档（--cm-sp-1..9）；1px 是发丝线/描边，单列。 */
