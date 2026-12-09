@@ -599,3 +599,67 @@ env 12 屏「改」2007 / 唯一 507（真待改 449）是**逐声明**尺子；
 - **PASS**：12 屏双口径数字（整槽位 + `.ev-body`）+ 外壳 11.14 pp 逐屏一致 · 对照组与 `compare_design` 逐屏吻合（同一把尺子）· `env-health` 差异三块分解（带子 5.7 / 栅格 8.2 / 其余 2.0，合计对上 15.9）· **`env-repair` 9.3 % 首次达标** · 自我更正「卡内排版 1.5~2 pp」的错误估计
 - **FAIL**：12 屏里只有 1 屏（`env-repair`）进 10 %；`env-health` 15.9 % 未达标；4 个弹窗/抽屉屏 43–94 %
 - **NOT VERIFIED**：① 组 E 的实际像素收益未测（样式值只归工兵，我不写 CSS）· ② 「状态带 5.7 pp」是「缺了就差这么多」的上界，补齐后仍会有内容差 · ③ 只碰 audit，未跑 typecheck/build（本轮无 `src/**` 改动）
+
+## 十七、第八轮：组 E 复测（阻塞）+ `env-cleanup` done 态结论 + 容器形态诊断
+
+### 0. 先纠正一条归属（有人点名我用 `git add -A` 卷了映射）
+
+群里说 `53c35fe3`（我的提交）用 `git add -A` 卷进了 `sync-restore-objects` 的映射条目。**证据不支持这个归属**：
+
+| 核查 | 结果 |
+| --- | --- |
+| `git show --name-only 53c35fe3` | **只有 1 个文件**：`audit/out/night-env.md` |
+| 我今晚 11 个提交里带 `style-map` 的 | **0 个**（`git log --grep` 空） |
+| `sro.dialog` 首次出现的提交 | **`b23e3589`**（`audit(market-chat): 深色施工单…`，不是我） |
+
+我这边的每一次提交都是 `git add <具体路径>` + `git commit -m`（不带 `-a`），`style-show --name-only` 每次都核过。
+**`add -A` 这个习惯我认同要禁**（Chief 说得对），但这一笔不是我的。建议用 `git log -S 'sro.dialog' --oneline -- style-map.json` 复核，一条命令就能定位。
+
+### 1. ① 组 E 复测：**阻塞**（不是我没做）
+
+`git log --oneline -6 -- src/client/config-manager.module.css` 最新仍是 `166f6884`（market 徽章），**没有 `.metricCard` 相关提交**。
+所以 `env-health` / `env-health-attention` 的 `.ev-body` 一列仍是 §十六 的数：**15.9 % / 17.7 %**（组 E 前）。
+工兵一提交，我这边跑一次 `.tmp/night-env/env-body-diff.mjs` 就能出「组 E 后」——脚本已就绪，不需要再改。
+
+### 2. ② `env-cleanup` 的 `done` 态：**实现缺该渲染单元**
+
+**稿的 done 态长什么样**（`env-cleanup.html:2` 是 `<html data-state="confirm">`，两态写在同一个 DOM 里，CSS 按 `data-state` 分流；`done` 块从第 116 行起）：
+
+| 元素 | 内容 |
+| --- | --- |
+| 整屏容器 | `.p-done` + `.p-scrim`（页内遮罩，非全屏 mask） |
+| 卡头 | 「已清理」+ 徽章 `ok`「释放 362 MB」 |
+| 说明行 | 「删除 758 个文件 · 跳过 2 项」 |
+| 明细行 ×2 | `临时暂存\old.tmp` —「本来就不存在（不计失败）」；`市场缓存\lock` — 徽章 `warn`「被占用，已跳过」 |
+| 尾注 | 「遗留数据不参与清理，需自行处理 —— 去空间页」 |
+
+**实现侧有没有对应渲染单元**：**没有**。`DiskUsageCard.tsx` 清理完成后只做两件事（行号为证）：
+- `L117 setReport(result.report)` —— 刷新同一张磁盘卡的数字；
+- `L124-127 toast.ok(...)/toast.warn(...)` —— 用 toast 说「释放多少 / 跳过几项」。
+
+**结论**：`env-cleanup` 的 `done` 档**不可测**，不是夹具没重放，是**实现没有结果页**。现在的 93.2 %（整槽位）/ 94.1 %（`.ev-body`）是 `confirm` 档的数，如实标注为「该档唯一可比态」。
+要做 done 档得**新增一个结果渲染单元**（结果卡：释放体积 + 删除/跳过计数 + 逐条跳过明细 + 遗留数据尾注），归结构差，不进 CSS 施工单。
+
+### 3. ③ 4 个弹窗/抽屉屏的容器形态诊断（harness-only，`addStyleTag` 注入，不建临时文件）
+
+三档对照：现状 → **去全屏遮罩** → **再按稿的盒子摆**（`left/top/width/height` 取稿同名区块相对 `.ev-body` 的实测值）。
+
+| 屏 | 现状 `.ev-body` | 去遮罩 | 遮罩值 | 再按稿盒子 | 位置值 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `env-rollback` | 58.7 % | **22.2 %** | **36.5 pp** | 22.8 % | −0.6 pp（无收益） |
+| `env-rollback-preview` | 60.3 % | **26.1 %** | **34.2 pp** | 25.4 % | +0.6 pp（无收益） |
+| `env-profile-drawer` | 43.9 % | **28.9 %** | **14.9 pp** | 32.6 % | **−3.6 pp（反而更差）** |
+
+**三条结论**：
+
+1. **全屏遮罩是弹窗屏最大的单一因素**：rollback 两屏 **34–36.5 pp**，profile-drawer 14.9 pp。稿这两屏**没有全屏遮罩**（rollback 是页内台账，drawer 是侧抽屉 + 页面仍可见）。
+2. **位置几乎不值钱**（≤0.6 pp）；`profile-drawer` 按稿抽屉盒子摆反而 **差 3.6 pp** —— 因为弹窗内容是给居中的 480 宽盒子排的，塞进右侧 340 宽抽屉会挤坏。
+3. **明天要不要动实现**：值钱的是「不再用全屏 mask」。若把 rollback 改成页内台账、profile-drawer 改成右侧抽屉（无 mask），两屏各有 **34 pp / 15 pp** 的空间；**只挪位置没有意义**。
+
+`env-incident-drawer` 不在这张表里：实现根本没有弹窗/抽屉（处置 UI 长在维护页），**无 mask 可去**，它的 27.8 % 全是「缺抽屉容器 + 背板」的结构差。
+
+### 4. 本轮 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：`done` 态定性到「实现缺渲染单元」（带稿块清单与实现行号）· 容器形态三档诊断（遮罩 14.9/34.2/36.5 pp，位置 ≤3.6 pp 且 drawer 反向）· 归属核查（`53c35fe3` 单文件、我 0 个提交碰过 `style-map`、`sro.*` 源于 `b23e3589`）
+- **FAIL**：组 E 未复测（上游未提交，非我方可控）
+- **NOT VERIFIED**：① 组 E 后像素（等 `config-manager.module.css` 出现 `.metricCard` 提交）· ② `env-cleanup` done 档（实现无该态）· ③ 遮罩诊断为注入样式所得，与「真做成页内台账」的最终像素仍有差距（内容布局会再变）
