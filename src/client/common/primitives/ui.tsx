@@ -20,7 +20,7 @@ import css from '../../config-manager.module.css'
 /* ---------------- Button ---------------- */
 
 export type ButtonVariant = 'primary' | 'ghost' | 'danger'
-export type ButtonSize = 'sm' | 'md'
+export type ButtonSize = 'sm' | 'md' | 'lg'
 
 export interface ButtonProps {
   variant?: ButtonVariant
@@ -49,7 +49,9 @@ export function Button({ variant = 'ghost', size, disabled, loading = false, onC
       : variant === 'danger' ? css.dangerButton
         : css.ghostButton
   const effectiveDisabled = disabled === true || loading
-  const sizeProps = size === 'sm' ? { 'data-size': 'sm' as const } : {}
+  // 2026-12-09 还原（library-page 稿）：页底入口按钮是 32 高 / pad 0 14 / 13px / r12 一档 ——
+  // 控件档高度归原语，所以新增 `lg` 而不是在页面外壳类里另写一份尺寸
+  const sizeProps = size === 'sm' || size === 'lg' ? { 'data-size': size } : {}
   /**
    * 进行中态一律**自动**带加载图标（调用方只管文案，不必手写 <Spinner/>）。
    *
