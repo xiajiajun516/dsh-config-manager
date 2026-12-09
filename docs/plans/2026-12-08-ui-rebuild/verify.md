@@ -331,7 +331,7 @@ dsh --profile web --no-open                     # dsh CLI 在 PATH：v0.2.1-rc.3
 
 `npm test` 全量报 1 fail：
 
-```
+```text
 src/foreign/trae-sqlcipher.test.ts:250
   AssertionError: actual: []  expected: [ 'dcm-trae-db-jD31U3' ]  operator: deepStrictEqual
 ```
