@@ -560,7 +560,7 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
       {/* 台账弹窗（按会话分组：每条对话一块；条目再多也只在弹窗内滚，卡片不再被撑长）。
           与体检弹窗同一条挂载纪律：**只在打开时挂载** —— 关闭即卸载，卡片重渲染不再带着整屏内容走。 */}
       {open && (
-        <Modal open onClose={() => { setOpen(false) }} title={t('rollback.dialog.title')} wide busy={busy}>
+        <Modal open onClose={() => { setOpen(false) }} title={t('rollback.dialog.title')} wide busy={busy} inline>
           <Modal.Header
             title={t('rollback.dialog.title')}
             onClose={() => { setOpen(false) }}

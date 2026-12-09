@@ -2633,6 +2633,20 @@ body {
   animation: dialogIn var(--cm-motion-base) var(--cm-motion-ease-out);
 }
 
+/* 页内模式（`Modal inline`，2026-12-09）：卡片回到文档流，宽度跟父容器。
+   保留 `.dialogCard` 的表面/描边/阴影/纵向 flex；只摘掉「固定居中」那组定位。
+   稿把这类内容画成页面内区块（env-rollback：无任何遮罩，卡片 542 宽与 ev-body 同源）。 */
+.dialogInline {
+  position: static;
+  left: auto;
+  top: auto;
+  transform: none;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  animation: none;
+}
+
 @keyframes dialogIn {
   /* 只做透明度：不加 scale、也不加 translateY（理由见 .dialogContentCenter 的注释）。
      另注：这条动画此前**根本没跑**过一次 —— `--cm-motion-base` 在 token 迁移时被丢掉，

@@ -82,13 +82,19 @@ export interface ModalProps {
   cardStyle?: CSSProperties
   /** 卡片额外类名（如库页弹窗的 .dialogLibrary 尺寸/内边距档）；常规外观仍走 .dialogCard */
   className?: string
+  /** 页内模式（默认 false）：**不渲染遮罩、不锁滚动、不做焦点陷阱、不设 aria-modal**，
+   *  卡片改为文档流内的一块（`.dialogInline`），宽度跟随父容器。
+   *  用途：稿把该内容画成**页面内区块**而不是模态（`env-rollback` 实测 mask 值 36.5pp）。
+   *  **默认 false ⇒ 其余 18 个弹窗零影响**；且仍走 `Dialog.Root` + `Portal`，
+   *  不换根元素 —— `AutoApplyPickerDialog:8` 那条「换根会整棵 unmount→remount」不适用。 */
+  inline?: boolean
   children?: ReactNode
 }
 
 /**
  * 统一弹窗容器（Radix Dialog）。busy 时禁用 Esc 与遮罩关闭。
  */
-export function Modal({ open, onClose, title, wide, busy, onOpenAutoFocus, placement, cardStyle, className, describedById, children }: ModalProps) {
+export function Modal({ open, onClose, title, wide, busy, onOpenAutoFocus, placement, cardStyle, className, describedById, inline, children }: ModalProps) {
   /**
    * Portal 容器解析 —— 三条纪律（顺序即重要性，别改回 useEffect）：
    *
@@ -111,6 +117,9 @@ export function Modal({ open, onClose, title, wide, busy, onOpenAutoFocus, place
   return (
     <Dialog.Root
       open={open}
+      // 页内模式：`modal={false}` 让 Radix 不再加焦点陷阱 / body 滚动锁 / aria-modal
+      // —— 稿把它画成页内区块时，这些模态语义会把用户困在一块页面内容里（交互四项见报告）。
+      modal={inline === true ? false : true}
       onOpenChange={(next) => {
         // busy 时拒绝关闭（Radix 通过 onOpenChange(false) 表达 Esc/遮罩关闭意图）
         if (!next && busy === true) return
@@ -121,7 +130,8 @@ export function Modal({ open, onClose, title, wide, busy, onOpenAutoFocus, place
           → 什么都不渲染；**绝不**用 Radix 的 document.body 回退（那会先画一帧错位再跳回来）。 */}
       {container !== null && (
       <Dialog.Portal container={container}>
-        <Dialog.Overlay className={css.dialogMask} />
+        {/* 页内模式不渲染遮罩：稿该内容就是页面里的一块，遮罩正是最大的一笔差（env-rollback 36.5pp） */}
+        {inline === true ? null : <Dialog.Overlay className={css.dialogMask} />}
         {/* 定位类三选一（2026-11-14 D-30，2026-12-09 加 drawer）：`.dialogTop` /
             `.dialogContentCenter` / `.dialogDrawer` 各自带 position / top / left / transform /
             animation，同时挂会互相覆盖 —— 所以按 placement 装配一个。
@@ -129,7 +139,7 @@ export function Modal({ open, onClose, title, wide, busy, onOpenAutoFocus, place
             drawer 仍挂 `.dialogCard`（要它的表面 / 阴影 / flex 列），靠 `.dialogDrawer`
             后写在同特异性上覆盖 width / max-height / border-radius。 */}
         <Dialog.Content
-          className={`${placement === 'top' ? css.dialogTop : placement === 'drawer' ? css.dialogDrawer : css.dialogContentCenter} ${css.dialogCard}${wide === true ? ` ${css.dialogWide}` : ''}${className === undefined ? '' : ` ${className}`}`}
+          className={`${inline === true ? css.dialogInline : placement === 'top' ? css.dialogTop : placement === 'drawer' ? css.dialogDrawer : css.dialogContentCenter} ${css.dialogCard}${wide === true ? ` ${css.dialogWide}` : ''}${className === undefined ? '' : ` ${className}`}`}
           style={cardStyle}
           aria-label={title}
           // 说明文本（危险确认的后果）必须进无障碍树：Radix 只在存在 Dialog.Description 时
