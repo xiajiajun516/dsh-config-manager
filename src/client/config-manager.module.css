@@ -7930,6 +7930,14 @@ button.profileRowMain:hover {
   font-size: 12px;
   color: var(--cm-lib-muted);
 }
+/* 卡片外壳三件（稿 `.sy-card`）：描边 .12、圆角 16（--dsh-radius-lg）、裁剪溢出。
+   **内边距不在这里改** —— 稿把 padding 交给 head/body 各自承担（head 14 18 10），
+   而实现是 `.card` 统一 12px、卡头行没有自己的 padding，属结构差异（待立项）。 */
+.syncPage .card {
+  border-color: var(--cm-line-3);
+  border-radius: var(--cm-r-surface);
+  overflow: hidden;
+}
 /* 稿只用**颜色**分轻重（内联 --sy-warn / --sy-danger），没有底色药丸。
    文字色走 -label 档：--cm-warn / --cm-error 是填充色，直接当文字在浅底上对比度不够。 */
 .syncCardStatus[data-tone='warn'] { color: var(--cm-warn-label); }
