@@ -775,8 +775,8 @@ export function MyConfigsView({
   return (
     /* .myconfigsView：与页签之间 10px（视觉稿 T-05 的 space-y-10；外层 .marketView 是 8px） */
     <div className={`${css.viewBody} ${css.myconfigsView}`}>
-      {/* 标题只留标题：登录说明紧挨着就在下面的登录卡标题 ⓘ 上，同一屏不再出现两遍 */}
-      <SectionTitle title={t('myconfigs.tab.myconfigs')} />
+      {/* 区块 h3 已删（2026-12-09 定稿）：页签已表明当前视图，同屏不再重复一遍区块标题。
+          登录说明仍由下面登录卡自己的标题承担（同一屏不出现两遍）。 */}
       {renderLoginCard()}
       {/* 已登录才允许上传 / 查看列表 / 装回本地 */}
       {loginView.kind === 'logged-in' && (

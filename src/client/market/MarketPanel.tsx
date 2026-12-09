@@ -470,7 +470,8 @@ export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, ope
       {/* 列表视图的表头与市场操作卡：进入条目向导页时整块让位（P2 起向导是**页面**，
           不再在列表之上叠弹窗） */}
       {!downloadOpen && (<>
-      <SectionTitle title={t('section.label')} tooltip={t('section.description')} />
+      {/* 区块 h3 已删（2026-12-09 定稿）：页签已表明当前视图，标题只剩「面包屑 → 页签 → 内容」三段，
+          这里再摆一个「配置市场」等于把页签名重复一遍（AGENTS §2 多余标签一律删）。 */}
 
       {/* 市场操作行（2026-11-01）：原为一张卡，卡里只有标题 + 两个按钮，右侧四百多像素永远空着
           （app-screens §4.2 卡内死空间，白吃约 50px）。改成标题与动作同一行 —— 它本来就是
