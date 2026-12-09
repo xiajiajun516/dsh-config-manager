@@ -90,6 +90,7 @@ import { msgOf, zhMsg, type MsgFunc } from './core/messages.ts'
 import { readService } from './core/host-service.ts'
 import { enrichExportUnits, enrichPreviewSessions, previewActivityTimes, previewAdapterIdentityMigration } from './core/unit-enrichment.ts'
 import { DshWorkspaceFacade } from './core/host-workspace-facade.ts'
+import { isForbiddenAbsolutePath } from './core/plugin-data-registry.ts'
 import {
   ANCESTOR_LOOKUP_MAX_DEPTH, PARENT_RELATIONS_CACHE_TTL_MS, SESSION_STORE_PURPOSE_KEY,
   WORKSPACE_ATTACH_ATTEMPTS, WORKSPACE_ATTACH_DIAGNOSTIC_REL, WORKSPACE_ATTACH_FAILED_ERROR_CODE,
@@ -1555,8 +1556,8 @@ export class DshFileSystemFacade implements FileSystemFacade {
    * 跟随 junction / 符号链接的遍历 + 被跳过链接清单（issue #37）。
    * 实现下沉到 utils/recursive-walk.ts（可用真实临时目录直接单测）。
    */
-  async listRecursiveDetailed(dir: string): Promise<RecursiveListing> {
-    return listRecursiveFollowingLinks(this.abs(dir), this.homeDir)
+  async listRecursiveDetailed(dir: string, options?: { readonly followLinks?: boolean; readonly pruneDirs?: readonly string[] }): Promise<RecursiveListing> {
+    return listRecursiveFollowingLinks(this.abs(dir), this.homeDir, options)
   }
 
   /**
@@ -1751,6 +1752,21 @@ export class ConfigManagerHostContext implements HostContext {
   readonly osHomeDir: string
   /** 以系统 home 为根的文件门面（同样越界即抛；只有上面两个分区能用） */
   readonly homeFs: FileSystemFacade
+  private readonly absoluteFsCache = new Map<string, FileSystemFacade>()
+
+  /** 为 `allowOutsideHome: true` 解析出的绝对目录构造受限文件门面（禁区返回 undefined）。 */
+  absoluteFsOf(absRootDir: string): FileSystemFacade | undefined {
+    if (typeof absRootDir !== 'string' || absRootDir.trim() === '') return undefined
+    if (isForbiddenAbsolutePath(absRootDir, this.osHomeDir)) return undefined
+    const root = resolve(absRootDir)
+    const key = process.platform === 'win32' ? root.toLowerCase() : root
+    let cached = this.absoluteFsCache.get(key)
+    if (cached === undefined) {
+      cached = new DshFileSystemFacade(root, this.msg)
+      this.absoluteFsCache.set(key, cached)
+    }
+    return cached
+  }
   /** 会话存储端口（issue #45 会话归位；对 ctx.sessionPersistence 的薄适配） */
   readonly sessions: SessionStoreFacade
   /**

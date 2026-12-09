@@ -14,12 +14,14 @@ import {
 
 function buildManifest(pkgName, count) {
   const dataDirs = [];
+  let currentGroup = null;
   for (let i = 0; i < count; i += 1) {
     if (i % 5 === 0) {
-      dataDirs.push({ path: `.${pkgName}/g-${i}`, id: `g-${i}`, role: 'config' });
-    } else {
-      const parentIdx = i - (i % 5);
-      dataDirs.push({ path: `sub-${i}`, parent: `g-${parentIdx}`, role: i % 5 === 4 ? 'cache' : 'assets' });
+      currentGroup = { path: `.${pkgName}/g-${i}`, id: `g-${i}`, role: 'config' };
+      dataDirs.push(currentGroup);
+    } else if (currentGroup !== null) {
+      if (currentGroup.children === undefined) currentGroup.children = [];
+      currentGroup.children.push({ path: `sub-${i}`, role: i % 5 === 4 ? 'cache' : 'assets' });
     }
   }
   return { name: pkgName, dsh: { dataDirs } };
@@ -44,7 +46,7 @@ function measureScale(totalAreas, perPkg = 20, iterations = 12) {
     const sources = manifests.map(([name, m]) => parseDeclaredAreas(name, m).source).filter(Boolean);
     const converged = convergeOwners(sources);
     parentDeductions(converged.kept);
-    areasForSection(converged.kept, 'pluginData', { parentDeduction: true });
+    areasForSection(converged.kept, 'pluginData');
   }
 
   const samples = [];
@@ -54,7 +56,7 @@ function measureScale(totalAreas, perPkg = 20, iterations = 12) {
     const sources = manifests.map(([name, m]) => parseDeclaredAreas(name, m).source).filter(Boolean);
     const converged = convergeOwners(sources);
     parentDeductions(converged.kept);
-    areasForSection(converged.kept, 'pluginData', { parentDeduction: true });
+    areasForSection(converged.kept, 'pluginData');
     samples.push(performance.now() - t0);
   }
   const memDeltaKiB = Math.round((process.memoryUsage().heapUsed - memBefore) / 1024);

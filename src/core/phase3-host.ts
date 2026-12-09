@@ -34,6 +34,19 @@ import { isNonBlockingExternalFailure } from './external-failure.ts';
  */
 const RESTORE_WAL_ADAPTER = 'restore';
 
+/**
+ * 纯上传外部操作（不写本机配置盘面、无本机回滚快照）：
+ * 遇到明确判定的非阻断外部失败（network / timeout / server / auth / config / circuit-open / localOnly）
+ * 时，journal 照旧记录终态 NEEDS_ATTENTION + 脱敏错误原因以留审计，但直接移入 completed/，
+ * 不留在 active/（否则每次网络抖动都会新造一条必须人工 dismiss 的 incident，且下次启动
+ * reconcile 会把 active/ 里的 NEEDS_ATTENTION 升级成 durable SAFE MODE 锁死全站写操作；issue #169）。
+ * 其余操作（含 autosync-apply、backup-schedule、reinstall）以及任何未标记失败保持 fail-closed。
+ */
+const PURE_UPLOAD_OPERATION_TYPES: ReadonlySet<string> = new Set([
+  'autosync-push',
+  'model-sync-push',
+]);
+
 /** 存在未收敛的 active transaction → 拒绝创建第二个（active≤1）。 */
 export class TransactionRecoveryRequiredError extends Error {
   constructor(opId: string) {
@@ -701,7 +714,8 @@ export class Phase3Recovery {
       // 放大成「全部写入 423，直到手动解除阻断」，而界面还说是「环境锁被占用」——
       // 真机 issue 的链路就是这样（locks 目录为空却报锁，见 core/external-failure.ts）。
       // 除该判据之外的一切失败保持 fail-closed（照旧 durable SAFE MODE，跨重启生效）。
-      if (!isNonBlockingExternalFailure(err)) {
+      const nonBlocking = isNonBlockingExternalFailure(err);
+      if (!nonBlocking) {
         this.safeModeActive = true;
         await this.store.writeSafeMode(true).catch(() => undefined);
       }
@@ -727,6 +741,11 @@ export class Phase3Recovery {
               : cur;
             return transitionJournalState({ ...withStep, error: failure }, 'NEEDS_ATTENTION');
           }).catch(() => undefined);
+        }
+        // issue #169：纯上传 + 已判定非阻断外部失败 → 保留 NEEDS_ATTENTION 审计终态，直接移出 active/，
+        // 避免网络抖动不断新造需人工处理的 incident 并在重启后升级成 durable SAFE MODE。
+        if (nonBlocking && PURE_UPLOAD_OPERATION_TYPES.has(operationType)) {
+          await this.store.moveToCompleted(opId).catch(() => undefined);
         }
       }
       throw err;
