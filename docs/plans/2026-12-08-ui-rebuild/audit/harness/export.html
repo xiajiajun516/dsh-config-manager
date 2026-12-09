@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>export · 还原夹具</title>
+<link rel="stylesheet" href="./styles/tokens.css">
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+  #dsh-config-manager-root { display: flex; flex-direction: column; width: 100%; height: 100%; font: 400 14px/21px var(--dsw-font-family); letter-spacing: 0; }
+  #root { display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; }
+</style>
+<script>window.__SCREEN__ = 'export'; window.process = { env: { NODE_ENV: 'production' } };</script>
+</head>
+<body>
+<div id="dsh-config-manager-root"><div id="root"></div></div>
+<script src="./harness.js"></script>
+<script>
+  /* 重放一个用户手势（不改任何样式）：点一次「选择要导出的内容」再关掉。
+     原因：导出页的「本次将导出」清单是**惰性**读的 —— 挂载时只读耦合分区（couplingInventorySections），
+     稿上那张卡却是全量 12 行。打开一次选择器 = 触发「当前已勾选分区」的全量读取，卡才补齐。
+     不这么做，差异会被记成「实现少 10 行」（结构差），而事实是同一份数据的两种加载时机。 */
+  (function replayPickerOnce() {
+    var clicked = false
+    var closed = false
+    var timer = setInterval(function () {
+      if (!clicked) {
+        var btn = document.querySelector('button[title="选择要导出的内容"]')
+        if (btn) { btn.click(); clicked = true }
+        return
+      }
+      if (!closed) {
+        var close = document.querySelector('[data-cm-dialog] button[aria-label="关闭"]')
+        if (close) { close.click(); closed = true; clearInterval(timer) }
+      }
+    }, 50)
+    setTimeout(function () { clearInterval(timer) }, 4000)
+  })()
+</script>
+</body>
+</html>

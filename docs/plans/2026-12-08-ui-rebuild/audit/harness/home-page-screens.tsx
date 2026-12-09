@@ -18,6 +18,10 @@ import { ContentPicker } from '../../../../../src/client/common/data/ContentPick
 import { Modal } from '../../../../../src/client/common/primitives/Modal.tsx'
 import type { UiT } from '../../../../../src/ui/i18n/i18n.ts'
 import { sectionLabeler } from '../../../../../src/client/common/data/section-labels.ts'
+import { ExportView } from '../../../../../src/client/export/ExportView.tsx'
+import { ImportWizardView } from '../../../../../src/client/import/ImportWizardView.tsx'
+import { ForeignImportView } from '../../../../../src/client/import/ForeignImportView.tsx'
+import { runStore as store } from '../../../../../src/client/run-store.ts'
 
 /* ---------- 时间冻结（覆盖 entry.tsx 那份 23:30，换成本空间稿的 21:32） ----------
    **必须在渲染时再冻一次**，不能在模块顶层：entry.tsx 的 `Date = FrozenDate(23:30)`
@@ -196,6 +200,73 @@ const schedulePreview: any = () => Promise.resolve({
   sectionsFailed: 0,
 })
 
+/* =========================================================================
+ * export（HP-03 default 态）
+ * 稿：工具条（开始导出 主 / 选择要导出的内容）；加密备份 + 导出密钥 两勾；自定义文件名 + 备注 两列；
+ *     「本次将导出」卡：12 个分区 · 1 482 个条目 · 约 12.4 MB + 逐分区 行（名称 + adapter · 文件数 · 体积）。
+ * 稿自身数字不自洽：逐行 count 相加 660 ≠ 头行 1 482（夹具按逐行抄）。
+ * ========================================================================= */
+const exportPreview: any = () => Promise.resolve({
+  ok: true,
+  sections: [
+    { section: 'settings', count: 318, sizeBytes: Math.round(2.1 * MB), items: [] },
+    { section: 'ui', count: 12, sizeBytes: Math.round(8 * KB), items: [] },
+    { section: 'providers', count: 6, sizeBytes: Math.round(14 * KB), items: [] },
+    { section: 'plugins', count: 96, sizeBytes: Math.round(18.4 * MB), items: [] },
+    { section: 'self', count: 5, sizeBytes: Math.round(11 * KB), items: [] },
+    { section: 'mcp', count: 6, sizeBytes: Math.round(9 * KB), items: [] },
+    { section: 'prompts', count: 74, sizeBytes: Math.round(320 * KB), items: [] },
+    { section: 'skills', count: 128, sizeBytes: Math.round(3.6 * MB), items: [] },
+    { section: 'agentPresets', count: 9, sizeBytes: Math.round(22 * KB), items: [] },
+    { section: 'agentInstructions', count: 3, sizeBytes: Math.round(6 * KB), items: [] },
+    { section: 'workspaces', count: 3, sizeBytes: Math.round(24 * KB), items: [] },
+    { section: 'credentialsStatus', count: 0, sizeBytes: 0, items: [] },
+  ],
+  totalSections: 12,
+  totalSizeBytes: Math.round(12.4 * MB),
+  sectionsFailed: 0,
+})
+const exportApi: any = {
+  exportPreview,
+  exportPassword: () => Promise.resolve({ ok: true }),
+  download: () => Promise.resolve({ ok: true }),
+}
+
+/* =========================================================================
+ * import（HP-05 select 态）
+ * 稿：任务条（← 返回首页）+ 6 段步骤条 + 标题「选择备份文件」+ 拖放区（选择 ZIP 文件）。
+ * ========================================================================= */
+const importApi: any = {
+  upload: () => Promise.resolve({ zipPath: 'fixture/backup.zip' }),
+  consult: () => Promise.resolve(null),
+  skipExecute: () => Promise.resolve({ ok: true }),
+}
+
+/* =========================================================================
+ * foreign（HP-07 sources 态）
+ * 稿：任务条 + 步骤条 + 标题「从其它 agent 导入」+ 「检测到的来源 8 个」卡
+ *     （Cursor / Codex CLI / GitHub Copilot CLI / Gemini CLI / Kimi CLI / Trae / Zed / Continue，
+ *      每行 = 名 + 本机路径）+ 重新检测 / 开始导入。
+ * ========================================================================= */
+const foreignSources: any = {
+  conflictPolicy: 'preferLocal',
+  projectScoped: true,
+  sources: [
+    { id: 'cursor', found: true, paths: ['~/.cursor/'] },
+    { id: 'codex', found: true, paths: ['~/.codex/config.toml'] },
+    { id: 'copilot', found: true, paths: ['~/.config/github-copilot/'] },
+    { id: 'gemini', found: true, paths: ['~/.gemini/'] },
+    { id: 'kimi', found: true, paths: ['~/.kimi/'] },
+    { id: 'trae', found: true, paths: ['~/.trae/'] },
+    { id: 'zed', found: true, paths: ['~/.config/zed/'] },
+    { id: 'continue', found: true, paths: ['~/.continue/'] },
+  ],
+}
+const foreignApi: any = {
+  foreignSources: () => Promise.resolve(foreignSources),
+  foreignImport: () => Promise.resolve({ ok: true, zipPath: 'fixture/foreign.zip', skipped: [], credentialRefs: [] }),
+}
+
 /* ---------- 三屏组件 ---------- */
 
 function HomeScreen({ t, uiT }: { t: any, uiT: UiT }) {
@@ -256,10 +327,72 @@ function ScheduleScreen({ t }: { t: any }) {
   )
 }
 
+/* =========================================================================
+ * import-detail（HP-06 conflicts 态）
+ * 稿：任务条 + 步骤条（第 3 段 高亮）+ 标题「解决冲突」+ 逐条冲突卡
+ *     （分区名 + 错误徽章 + 「adapter · 说明」+ 保留当前 / 使用备份 / 稍后决定）+ 上一步 / 继续。
+ * 不点按钮：直接把 store 播到 conflicts 阶段（决策页的数据源是 plan + analysis），
+ * 与 library-page 的 restore 屏同口径（渲染真实组件，只喂 fixture 数据）。
+ * ========================================================================= */
+const importAnalysis: any = {
+  sectionsInZip: ['settings', 'prompts', 'ui'],
+  pluginSummary: { installCount: 0, updateCount: 0, removeCount: 0 },
+  pathIssues: [{ from: '~/claude', to: 'D:/claude' }],
+  secretCount: 2,
+  /* sessionFormats 必须整个缺省：它的形状是 { target, unreadable, sampled, skipped }，
+     给一个 [] 会让 sessionFormatFactsFromAnalysis 读数组的 .target 再 .length → 整页崩。 */
+}
+const importPlan: any = {
+  estimatedActions: { settings: 30, prompts: 74 },
+  missingSecrets: ['mcp.servers#0.token', 'mcp.servers#1.token'],
+  needsRestart: true,
+  items: [
+    { id: 'c1', kind: 'Conflict', target: 'settings', adapter: 'settings', description: '本机与备份都改过同一键（本机较新）', severity: 'warning', sections: ['settings'], paths: [] },
+    { id: 'c2', kind: 'Conflict', target: 'prompts/system.md', adapter: 'prompts', description: '内容不同，两边都没改过基线', severity: 'warning', sections: ['prompts'], paths: [] },
+  ],
+}
+
+function ImportDetailScreen({ t, uiT }: { t: any, uiT: UiT }) {
+  store.patch({
+    import: {
+      zipPath: 'fixture/backup.zip',
+      selectedFileName: 'save-2026-12-05.zip',
+      phase: 'conflicts',
+      analysis: importAnalysis,
+      plan: importPlan,
+    },
+  })
+  /* wizard 的 step 是 ImportWizard 内部状态（只随它的方法推进，不跟 store.phase），
+     所以这里直接把它播到 preview：否则 phase 是 conflicts、step 仍是 select，渲染的还是选文件页。 */
+  store.syncWizard()
+  const w: any = store.importWizard(importApi)
+  w.zipPath = 'fixture/backup.zip'
+  w.analysis = importAnalysis
+  w.plan = importPlan
+  w.step = 'preview'
+  return <ImportWizardView api={importApi} t={t} />
+}
+
+function ExportScreen({ t, uiT }: { t: any, uiT: UiT }) {
+  return <ExportView api={exportApi} t={t} uiT={uiT} />
+}
+
+function ImportScreen({ t, uiT }: { t: any, uiT: UiT }) {
+  return <ImportWizardView api={importApi} t={t} />
+}
+
+function ForeignScreen({ t, uiT }: { t: any, uiT: UiT }) {
+  return <ForeignImportView api={foreignApi} t={t} uiT={uiT} onReady={() => {}} />
+}
+
 const SCREENS: Record<string, (props: { t: any, uiT: UiT }) => JSX.Element> = {
   home: HomeScreen,
   picker: PickerScreen,
   schedule: ScheduleScreen,
+  export: ExportScreen,
+  import: ImportScreen,
+  'import-detail': ImportDetailScreen,
+  foreign: ForeignScreen,
 }
 
 export const HOME_PAGE_SCREENS = Object.keys(SCREENS)
