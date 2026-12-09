@@ -51,15 +51,43 @@ const REQUIRED_CM = [
 
 const STRIPPED = stripComments(CSS)
 
-test('token-01 四态/主色 token 只能出现在 --cm-* 定义行里', () => {
-  const violations: string[] = []
-  STRIPPED.split('\n').forEach((line, i) => {
-    for (const tok of GUARDED_DSW) {
-      if (!line.includes(tok)) continue
-      if (!DEF_LINE.test(line)) violations.push('L' + String(i + 1) + ' 裸用 ' + tok + '：' + line.trim().slice(0, 90))
+/**
+ * `--dsw-*` 的**唯一允许出现方式**（2026-12-09 阶段 6.3 收紧）。
+ *
+ * 白名单只有一条：`--dsw-font-family`。它在 `body` 上定义字体栈 —— 宿主没有对应的语义层
+ * （字体栈不是颜色/表面 token），造一个 `--cm-font-family` 只是把同一个值抄一遍。
+ *
+ * 收紧前这条守卫只管 `GUARDED_DSW` 那 6 个四态/主色 token；实测组件规则里直用
+ * `var(--dsw-*)` 有 **371 处**，绕过中间层。收紧后任何直用都会红。
+ */
+const DSW_EXEMPT = new Set(['--dsw-font-family'])
+
+/** 收集所有**组件规则里**（非 `--cm-*` 定义行）的 `var(--dsw-*)` 引用。 */
+function dswDirectUses(css: string): { tok: string; line: number; text: string }[] {
+  const out: { tok: string; line: number; text: string }[] = []
+  css.split('\n').forEach((line, i) => {
+    if (/--cm-[\w-]+\s*:/.test(line)) return   // 定义行 = 正常中转
+    for (const m of line.matchAll(/var\((--dsw-[\w-]+)/g)) {
+      const tok = m[1]
+      if (tok === undefined || DSW_EXEMPT.has(tok)) continue
+      out.push({ tok, line: i + 1, text: line.trim().slice(0, 90) })
     }
   })
-  assert.deepEqual(violations, [], '这些行必须改为消费 --cm-*（或把新 token 加进 §1 TOKENS）：\n' + violations.join('\n'))
+  return out
+}
+
+test('token-01 全部 --dsw-* 只许出现在 --cm-* 定义行（唯一例外 --dsw-font-family）', () => {
+  const violations = dswDirectUses(STRIPPED).map((u) => 'L' + String(u.line) + ' ' + u.tok + '：' + u.text)
+  assert.deepEqual(violations, [], '组件规则必须消费 --cm-*（收口见 DESIGN.md §3）：\n' + violations.join('\n'))
+})
+
+test('token-01b 反自检：注入一处组件规则里的 var(--dsw-alias-label-primary) 必须被抓到', () => {
+  const mutated = STRIPPED.replace('.section {', '.section {\n  color: var(--dsw-alias-label-primary);')
+  assert.notEqual(mutated, STRIPPED, '注入锚点失效（.section { 不在文件里？）')
+  const caught = dswDirectUses(mutated).filter((u) => u.tok === '--dsw-alias-label-primary')
+  assert.ok(caught.length > 0, '注入的直用必须被抓到')
+  // 例外必须真的被放过
+  assert.equal(dswDirectUses(STRIPPED).some((u) => u.tok === '--dsw-font-family'), false, '例外 token 被误报')
 })
 
 test('token-02 每个受约束的 --dsw-* 语义 token 仍被定义且只出现在定义行（不漂移、不失效）', () => {

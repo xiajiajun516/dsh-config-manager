@@ -27,7 +27,7 @@
   font-family: var(--dsw-font-family);
   font-size: var(--cm-fs-base);
   line-height: 1.5;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   /* 弹窗内容区内的滚动包容：本组件自己管理滚动，不外溢 */
   overflow: hidden;
   /* Toast 视口的定位上下文（见 §6 Overlays 的 .toastViewport）：
@@ -60,13 +60,13 @@ body {
      由 css-token-guard.test.ts 与 css-scale-guard.test.ts 钉住。 */
   --cm-text-1: var(--dsw-alias-label-primary);
   --cm-text-2: var(--dsw-alias-label-secondary);
-  --cm-text-3: var(--dsw-alias-label-tertiary);
+  --cm-text-3: var(--dsw-alias-label-tertiary); --cm-text-dimmed: var(--dsw-alias-label-dimmed);
   --cm-text-on-accent: var(--dsw-alias-label-primary-foreground);
   --cm-surface-1: var(--dsw-alias-bg-layer-1);
-  --cm-surface-2: var(--dsw-alias-bg-layer-2);
+  --cm-surface-2: var(--dsw-alias-bg-layer-2); --cm-bg-base: var(--dsw-alias-bg-base);
   --cm-surface-hover: var(--dsw-alias-interactive-bg-hover);
   --cm-line-1: var(--dsw-alias-border-l1);
-  --cm-line-2: var(--dsw-alias-border-l2);
+  --cm-line-2: var(--dsw-alias-border-l2); --cm-line-3: var(--dsw-alias-border-l3); --cm-line-4: var(--dsw-alias-border-l4);
   --cm-input-bg: var(--dsw-specific-input-major);
   /* 聊天流「用户消息气泡」的底色（2026-10-15 修「浅色主题下气泡看不见」）：
      **必须跟随宿主自己的那一档** —— 宿主同一条气泡写的就是 --dsw-specific-bubble
@@ -290,15 +290,15 @@ body {
   font: inherit;
   font-size: var(--cm-fs-table);
   font-weight: 500;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   cursor: pointer;
   white-space: nowrap;
 }
 
 .navTab:hover:not(:disabled),
 .navMore:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--cm-text-1);
+  background: var(--cm-hover);
 }
 
 /* 禁用态（产物库行内 ⋯：同一行有动作在跑时它不可点，DESIGN §8.11）——
@@ -319,7 +319,7 @@ body {
 .navMore[data-active] {
   background: var(--cm-ghost-active-fill);
   box-shadow: inset 0 0 0 1px var(--cm-ghost-active-border);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   font-weight: 600;
 }
 
@@ -383,14 +383,14 @@ body {
   font: inherit;
   font-size: var(--cm-fs-title);
   line-height: 1.25;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   cursor: pointer;
   align-self: center;
 }
 
 .iconBtn:hover {
   background: var(--cm-hover);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 .iconBtn:focus-visible {
@@ -568,13 +568,13 @@ body {
   flex: none;
   height: 44px;
   padding: 0 12px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  border-bottom: 1px solid var(--cm-line-1);
 }
 
 .taskTitle {
   font-size: var(--cm-fs-title);
   font-weight: 700;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -602,11 +602,11 @@ body {
   height: 28px;
   margin: 0 8px 8px;
   padding: 0 10px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   white-space: nowrap;
   overflow: hidden;
 }
@@ -630,7 +630,7 @@ body {
 
 /* 状态栏里的「进行中任务名」：弱化一档，与状态文本并排但不抢焦点。 */
 .statusTask {
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   font-weight: 600;
 }
 
@@ -755,8 +755,8 @@ body {
 
 .ghostButton {
   background: transparent;
-  border-color: var(--dsw-alias-border-l3);
-  color: var(--dsw-alias-label-primary);
+  border-color: var(--cm-line-3);
+  color: var(--cm-text-1);
 }
 
 .ghostButton:hover:not(:disabled) {
@@ -807,12 +807,12 @@ body {
 .input {
   height: 28px;
   padding: 0 8px;
-  border: 0.5px solid var(--dsw-alias-border-l4);
+  border: 0.5px solid var(--cm-line-4);
   border-radius: var(--cm-r-2);
-  background: var(--dsw-specific-input-major);
+  background: var(--cm-input-bg);
   font: inherit;
   font-size: var(--cm-fs-base);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   box-sizing: border-box;
 }
 
@@ -827,11 +827,11 @@ body {
 }
 
 .input::placeholder {
-  color: var(--dsw-alias-label-dimmed);
+  color: var(--cm-text-dimmed);
 }
 
 .input:hover {
-  border-color: color-mix(in srgb, var(--cm-accent) 40%, var(--dsw-alias-border-l2));
+  border-color: color-mix(in srgb, var(--cm-accent) 40%, var(--cm-line-2));
 }
 
 .input:focus {
@@ -840,7 +840,7 @@ body {
 }
 
 .input:disabled {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   cursor: default;
 }
 
@@ -872,12 +872,12 @@ body {
   height: 28px;
   padding: 0 8px;
   box-sizing: border-box;
-  border: 0.5px solid var(--dsw-alias-border-l4);
+  border: 0.5px solid var(--cm-line-4);
   border-radius: var(--cm-r-2);
-  background: var(--dsw-specific-input-major);
+  background: var(--cm-input-bg);
   font: inherit;
   font-size: var(--cm-fs-base);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   text-align: left;
   cursor: pointer;
   transition:
@@ -886,7 +886,7 @@ body {
 }
 
 .selectTrigger:hover {
-  border-color: color-mix(in srgb, var(--cm-accent) 40%, var(--dsw-alias-border-l2));
+  border-color: color-mix(in srgb, var(--cm-accent) 40%, var(--cm-line-2));
 }
 
 /* 展开态与键盘焦点同一视觉（都是「这个控件当前活着」） */
@@ -897,7 +897,7 @@ body {
 }
 
 .selectTrigger:disabled {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   cursor: default;
 }
 
@@ -913,7 +913,7 @@ body {
    （morphicons 只用于「图标本身随状态换形的 6 处」，§6，不得扩大范围）。 */
 .selectChevron {
   flex: none;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   transition: transform var(--cm-motion-fast) var(--cm-motion-ease-out);
 }
 
@@ -994,7 +994,7 @@ body {
   padding: 6px 8px;
   border-radius: var(--cm-r-3);
   font-size: var(--cm-fs-base);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   cursor: pointer;
 }
 
@@ -1035,9 +1035,9 @@ body {
   flex: none;
   margin-top: 8px;
   padding: 2px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   overflow: hidden;
 }
 
@@ -1059,18 +1059,18 @@ body {
   margin: 8px 0 0 auto;
   padding: 0 8px;
   box-sizing: border-box;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   font: inherit;
   font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   cursor: pointer;
   white-space: nowrap;
 }
 
 .librarySort:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--cm-hover);
 }
 
 .libraryFilter {
@@ -1085,13 +1085,13 @@ body {
   background: none;
   font: inherit;
   font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   cursor: pointer;
   white-space: nowrap;
 }
 
 .libraryFilter:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--cm-hover);
 }
 
 .libraryFilter[data-active] {
@@ -1104,7 +1104,7 @@ body {
 /* 计数：只在对应来源加载成功后渲染（加载中/失败时整个不出现，绝不显示 0） */
 .libraryFilterCount {
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .libraryFilter[data-active] .libraryFilterCount {
@@ -1118,12 +1118,12 @@ body {
   height: 28px;
   margin-top: 8px;
   padding: 0 8px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 1px solid var(--cm-line-2);
   border-radius: var(--cm-r-2);
-  background: var(--dsw-specific-input-major);
+  background: var(--cm-input-bg);
   font: inherit;
   font-size: var(--cm-fs-base);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 .librarySearch:focus-visible {
@@ -1140,12 +1140,12 @@ body {
   flex: none;
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-top: 1px solid var(--cm-line-1);
 }
 
 .libraryCount {
   font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 /* —— 产物库（UI v2 §6）——
@@ -1244,12 +1244,12 @@ body {
 }
 
 .artifactRowHead:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--cm-hover);
 }
 
 /* 展开按钮：20×20，去掉按钮默认外观 —— 它在行首，是一个「控件」而不是一个动作 */
 /* 展开键在名称之后、淡显（定案）：hover 行 / 展开态才亮到可读亮度 */
-.artifactExpand { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: none; border-radius: var(--cm-r-1); background: none; color: var(--dsw-alias-label-secondary); opacity: 0.45; cursor: pointer; }
+.artifactExpand { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: none; border-radius: var(--cm-r-1); background: none; color: var(--cm-text-2); opacity: 0.45; cursor: pointer; }
 .artifactRowHead:hover .artifactExpand,
 .artifactRow[data-expanded] .artifactExpand,
 .artifactExpand:focus-visible { opacity: 1; }
@@ -1261,8 +1261,8 @@ body {
 }
 
 .artifactTitle { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.artifactName { font-size: var(--cm-fs-base); font-weight: 600; color: var(--dsw-alias-label-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.artifactMeta { margin-top: 2px; font-size: var(--cm-fs-meta); color: var(--dsw-alias-label-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifactName { font-size: var(--cm-fs-base); font-weight: 600; color: var(--cm-text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifactMeta { margin-top: 2px; font-size: var(--cm-fs-meta); color: var(--cm-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 行内主操作常态是 ghost（2026-11-01 视觉 pass）：八行八颗实心按钮让 accent 变成壁纸，
    整屏最亮的元素成了 chrome，主色不再表示「哪一行值得动」。悬停该行或展开该行时才升到
@@ -1348,7 +1348,7 @@ body {
   background: transparent;
   font: inherit;
   font-size: var(--cm-fs-title);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 /* 无框输入条画不了整圈焦点环（四周没有框可描）：只把底边点亮。 */
@@ -1378,13 +1378,13 @@ body {
   font-size: var(--cm-fs-meta);
   font-weight: 500;
   letter-spacing: 0.02em;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   user-select: none;
 }
 
 .paletteGroup:not([data-first]) {
   margin-top: 4px;
-  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-top: 1px solid var(--cm-line-1);
 }
 
 .paletteItem {
@@ -1394,12 +1394,12 @@ body {
   padding: 6px 8px;
   border-radius: var(--cm-r-2);
   font-size: var(--cm-fs-base);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   cursor: pointer;
 }
 
 .paletteItem[data-active] {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--cm-hover);
 }
 
 /* 不可用的命令仍然列出（灰显）：让用户知道它存在，只是当前上下文用不了 */
@@ -1419,13 +1419,13 @@ body {
 .paletteItemGroup {
   flex: none;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .paletteEmpty {
   padding: 10px 8px;
   font-size: var(--cm-fs-base);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 /* D-30：提示行吸底 —— Body 是 flex column，列表撑满后余下的空间被 margin-top:auto 吃掉，
@@ -1434,9 +1434,9 @@ body {
   flex: 0 0 auto;
   margin-top: auto;
   padding-top: 6px;
-  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-top: 1px solid var(--cm-line-1);
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 /* —— 复选 / 单选行 —— */
@@ -1447,7 +1447,7 @@ body {
   gap: 6px;
   cursor: pointer;
   font-size: var(--cm-fs-base);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 .checkboxRow input,
@@ -1690,7 +1690,7 @@ body {
   line-height: 1.25;
   white-space: nowrap;
   border: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 /* 四态 tone：与原生 Tag 同口径（同色 10% tint 作底，warning 用 12%）。
@@ -1770,8 +1770,8 @@ body {
   gap: 6px 10px;
   padding: 8px 12px;
   border-radius: var(--cm-r-3);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-2);
+  border: 0.5px solid var(--cm-line-2);
+  background: var(--cm-surface-2);
   font-size: var(--cm-fs-base);
   margin: 0 0 10px;
   /* 通栏元素：flex 父容器（.viewBody 等）里不随内容收缩 */
@@ -1880,7 +1880,7 @@ body {
   background-image: linear-gradient(
     90deg,
     transparent,
-    color-mix(in srgb, var(--dsw-alias-label-tertiary) 26%, transparent),
+    color-mix(in srgb, var(--cm-text-3) 26%, transparent),
     transparent
   );
   background-repeat: no-repeat;
@@ -1914,9 +1914,9 @@ body {
   flex-direction: column;
   gap: 8px;
   padding: 12px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
 }
 
 .skeletonCard > .skeletonBar:nth-child(2) { width: 84%; }
@@ -1924,7 +1924,7 @@ body {
 
 /* 表格骨架：行高/内边距对齐 .dataTable，三列按「名称 / 说明 / 时间」分配宽度 */
 .skeletonTable {
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
   overflow: hidden;
 }
@@ -1934,7 +1934,7 @@ body {
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  border-bottom: 1px solid var(--cm-line-1);
 }
 
 .skeletonTableRow:last-child {
@@ -1968,7 +1968,7 @@ body {
   min-height: 52px;
   box-sizing: border-box;
   padding: 8px 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 60%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--cm-line-1) 60%, transparent);
 }
 
 .skeletonRowItem:last-child {
@@ -2104,9 +2104,9 @@ body {
 /* ==== @section kind=base id=surfaces num=4 title=Surfaces ==== */
 
 .card {
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   padding: 12px;
   margin: 0 0 10px;
 }
@@ -2117,7 +2117,7 @@ body {
   font-size: var(--cm-fs-meta);
   font-weight: 700;
   letter-spacing: 0.02em;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   margin-bottom: 8px;
 }
 
@@ -2161,13 +2161,13 @@ body {
 .fieldLabel {
   font-size: var(--cm-fs-meta);
   font-weight: 600;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .hint {
   font-size: var(--cm-fs-meta);
   line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .formError {
@@ -2208,13 +2208,13 @@ body {
   font-size: var(--cm-fs-title);
   font-weight: 700;
   line-height: 1.5;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 .sectionSubtitle {
   margin: 1px 0 0;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 /* 空态 */
@@ -2228,7 +2228,7 @@ body {
   align-items: center;
   gap: 6px;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 /* 恢复页的空态行（P-05）：一句话结论落在**有边框的一行**里，而不是裸文字 ——
@@ -2238,9 +2238,9 @@ body {
 .recoveryEmptyBar {
   padding: 6px 12px;
   margin-bottom: 12px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
 }
 
 .empty {
@@ -2251,11 +2251,11 @@ body {
   justify-content: center;
   gap: 4px;
   padding: 24px 16px;
-  border: 1px dashed var(--dsw-alias-border-l2);
+  border: 1px dashed var(--cm-line-2);
   border-radius: var(--cm-r-3);
   text-align: center;
   font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   /* 通栏占位：不被 flex 父容器压成内容宽 */
   width: 100%;
   box-sizing: border-box;
@@ -2270,9 +2270,9 @@ body {
 
 /* —— 数据表 —— */
 .tableWrap {
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   overflow: hidden;
   margin-bottom: 10px;
 }
@@ -2331,17 +2331,17 @@ body {
   text-align: left;
   font-size: var(--cm-fs-meta);
   font-weight: 600;
-  color: var(--dsw-alias-label-tertiary);
-  background: var(--dsw-alias-bg-layer-2);
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  color: var(--cm-text-3);
+  background: var(--cm-surface-2);
+  border-bottom: 0.5px solid var(--cm-line-2);
   white-space: nowrap;
 }
 
 .dataTable td {
   padding: 6px 10px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--cm-line-2);
   vertical-align: middle;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 .dataTable tbody tr:last-child td {
@@ -2353,7 +2353,7 @@ body {
 }
 
 .dataTable tbody tr:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--cm-hover);
 }
 
 .dataTable tbody tr[data-selected] {
@@ -2368,7 +2368,7 @@ body {
 }
 
 .dataTable .dim {
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .dataTable .cellActions {
@@ -2407,7 +2407,7 @@ body {
   align-items: center;
   gap: 6px;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   overflow: hidden;
   min-width: 0;
 }
@@ -2442,7 +2442,7 @@ body {
   align-items: baseline;
   gap: 10px;
   padding: 4px 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--cm-line-2);
   font-size: var(--cm-fs-table);
   min-width: 0;
 }
@@ -2468,7 +2468,7 @@ body {
 .kvKey {
   flex: none;
   width: 88px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   font-size: var(--cm-fs-meta);
 }
 
@@ -2480,7 +2480,7 @@ body {
 
 .kvValue.mono {
   font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 /* —— 分段控件（页内子视图切换） —— */
@@ -2509,14 +2509,14 @@ body {
   font: inherit;
   font-size: var(--cm-fs-table);
   font-weight: 500;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   cursor: pointer;
   white-space: nowrap;
 }
 
 .segItem:hover,
 .modeTab:hover {
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 .segItem:focus-visible,
@@ -2527,8 +2527,8 @@ body {
 
 .segItem[data-active],
 .modeTab[data-active] {
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-primary);
+  background: var(--cm-surface-1);
+  color: var(--cm-text-1);
   font-weight: 500;
   box-shadow: var(--cm-shadow-1);
 }
@@ -2570,18 +2570,18 @@ body {
   width: 17px;
   height: 17px;
   border-radius: 50%;
-  border: 1.5px solid var(--dsw-alias-border-l2);
+  border: 1.5px solid var(--cm-line-2);
   font-size: var(--cm-fs-meta);
   font-weight: 700;
-  color: var(--dsw-alias-label-tertiary);
-  background: var(--dsw-alias-bg-layer-2);
+  color: var(--cm-text-3);
+  background: var(--cm-surface-2);
   flex: none;
 }
 
 .stepperDot[data-state='current'] {
   border-color: var(--cm-accent);
   background: color-mix(in srgb, var(--cm-accent) 92%, var(--cm-text-1)); /* 白字压 accent 只 4.23:1；混向 text-1 在浅色压暗、深色提亮，两主题同向改善 */
-  color: var(--dsw-alias-label-primary-foreground);
+  color: var(--cm-text-on-accent);
 }
 
 .stepperDot[data-state='done'] {
@@ -2592,24 +2592,24 @@ body {
 
 .stepperLabel {
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   white-space: nowrap;
 }
 
 .stepperStep[data-state='current'] .stepperLabel {
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   font-weight: 600;
 }
 
 .stepperStep[data-state='done'] .stepperLabel {
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .stepperConnector {
   width: 14px;
   height: 1.5px;
   margin: 0 4px;
-  background: var(--dsw-alias-border-l2);
+  background: var(--cm-line-2);
   flex: none;
 }
 
@@ -2626,7 +2626,7 @@ body {
   position: relative;
   height: 5px;
   border-radius: var(--cm-r-1);
-  background: color-mix(in srgb, var(--dsw-alias-border-l1) 80%, transparent);
+  background: color-mix(in srgb, var(--cm-line-1) 80%, transparent);
   overflow: hidden;
 }
 
@@ -2668,7 +2668,7 @@ body {
   gap: 8px;
   margin-top: 4px;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .progressLabel {
@@ -2681,7 +2681,7 @@ body {
 .progressPercent {
   flex: none;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .progressBadge {
@@ -2690,14 +2690,14 @@ body {
   gap: 4px;
   flex: none;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .progressBadgeCount {
   padding: 0 4px;
   border-radius: var(--cm-r-3);
   background: color-mix(in srgb, var(--cm-info) 14%, transparent);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
@@ -2708,7 +2708,7 @@ body {
 .progressDetail {
   margin-top: 2px;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 /* 装在受框限高容器里的回滚清单（RollbackCard）：行自己只留「语义色条」那一档左内边距、
@@ -2726,9 +2726,9 @@ body {
 .consultScroll {
   overflow: auto;
   max-height: 380px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-base);
+  background: var(--cm-bg-base);
 }
 
 /* 咨询卡的评分维度：留出左右内边距 —— 维度行的徽章胶囊原本紧贴容器左边框
@@ -2740,7 +2740,7 @@ body {
 .logScroll {
   overflow: auto;
   max-height: 220px;
-  background: var(--dsw-alias-bg-base);
+  background: var(--cm-bg-base);
 }
 
 /* ==== @section kind=base id=overlays num=6 title=Overlays ==== */
@@ -2827,7 +2827,7 @@ body {
   flex-direction: column;
   border: 0;
   border-radius: var(--cm-r-surface);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   box-shadow: var(--cm-shadow-2);
 }
 
@@ -2835,7 +2835,7 @@ body {
   padding: 12px 16px 0;
   font-size: var(--cm-fs-title);
   font-weight: 500;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 .dialogHeaderRow {
@@ -2864,7 +2864,7 @@ body {
   overflow-y: auto;
   padding: 8px 16px 12px;
   font-size: var(--cm-fs-base);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 /* 确认弹窗正文：调用点用 \n\n 分段（如 P-04「删除当前档案」的后果说明分两段）。
@@ -2969,7 +2969,7 @@ body {
   gap: 8px;
   padding: 10px 16px 14px;
   margin: 0;
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  border-top: 0.5px solid var(--cm-line-2);
 }
 
 /* —— 插件自更新弹窗（「新版本 → 立即更新」，2026-10）——
@@ -2984,13 +2984,13 @@ body {
 }
 
 .updateVersionArrow {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .updateVersionTarget {
   font-size: var(--cm-fs-title);
   font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 .updateNotesLoading {
@@ -3108,7 +3108,7 @@ body {
 }
 
 .statusAction:hover {
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   text-decoration: underline;
 }
 
@@ -3138,7 +3138,7 @@ body {
   color: var(--cm-text-2);
 }
 
-.runsSummaryTitle { font-weight: 600; color: var(--dsw-alias-label-secondary); }
+.runsSummaryTitle { font-weight: 600; color: var(--cm-text-2); }
 
 /* 汇总项（设计稿 tp-breakdown / tp-bd）：圆点 + 文字横排，**不套 Badge** —— Badge 自带边框与底色，
    一个汇总行挂两枚就是两圈框，把「一眼看数」变成「一眼看两个小卡片」。圆点 5×5 是可辨识下限。 */
@@ -3176,7 +3176,7 @@ body {
 .runsCardTitle {
   font-size: var(--cm-fs-base);
   font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 /* 终止请求「等不到安全点」的提示：一行警示色文字（时钟图标 + 文案），
@@ -3193,23 +3193,23 @@ body {
   color: var(--cm-warn);
 }
 
-.runsWarnNoteDetail { width: 100%; margin: 0; color: var(--dsw-alias-label-tertiary); }
+.runsWarnNoteDetail { width: 100%; margin: 0; color: var(--cm-text-3); }
 
 /* 环境锁卡片的说明行：11px/1.5 次级色（.hint 是三级色，这里是「你需要知道原因」，
    不是可有可无的脚注）。 */
 .runsLockDesc {
   font-size: var(--cm-fs-meta);
   line-height: 1.5;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
-.runsCardTime { margin-left: auto; font-size: var(--cm-fs-meta); color: var(--dsw-alias-label-tertiary); white-space: nowrap; }
+.runsCardTime { margin-left: auto; font-size: var(--cm-fs-meta); color: var(--cm-text-3); white-space: nowrap; }
 
 .runsCounts {
   margin: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .runsLogTail {
@@ -3220,13 +3220,13 @@ body {
   border-radius: var(--cm-r-2);
   /* 中性凹陷面（设计稿 #EBEEF2）：不用 bg-base（那是页面底色，深色主题下与卡片同层），
      用描边色混出比卡片暗一档的灰，两套主题都成立。 */
-  background: color-mix(in srgb, var(--dsw-alias-border-l1) 55%, transparent);
+  background: color-mix(in srgb, var(--cm-line-1) 55%, transparent);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-table);
   /* 设计稿写 1.65；本仓库行高只有 1.25 / 1.5 两档（css-scale-guard 的 scale-03），
      1.5 与 1.65 在 12px 下差 1.8px、多行块里不可辨，不为它开第三档。 */
   line-height: 1.5;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 /* 一行一条日志：不折行（折了就看不出「最后一行是哪条」），超出用省略号。 */
@@ -3288,11 +3288,11 @@ body {
   width: 100%;
   margin: 0 0 8px;
   padding: 8px 10px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 1px solid var(--cm-line-2);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   font: inherit;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   text-align: left;
   cursor: pointer;
 }
@@ -3321,7 +3321,7 @@ body {
 
 .runsOptionDesc {
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .runsOptionTag {
@@ -3440,7 +3440,7 @@ body {
   width: 100%;
   padding: 8px 10px;
   border: 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--cm-line-2);
   background: none;
   color: inherit;
   font-size: var(--cm-fs-table);
@@ -3565,9 +3565,9 @@ button.rowListItem:hover:not(:disabled) {
   align-items: stretch;
   gap: 0;
   min-height: 32px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   margin-bottom: 10px;
   /* 放不下就**换行**，绝不隐藏：v1 的「隐藏滚动条 + 渐隐遮罩」已被真机判定为不可发现
      （导航条因此改成「更多 ▾」）。状态条只有 5 段，换行是最诚实的处理
@@ -3607,7 +3607,7 @@ button.rowListItem:hover:not(:disabled) {
   padding: 4px 8px;
   font-size: var(--cm-fs-table);
   font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   white-space: nowrap;
   flex: none;
 }
@@ -3625,7 +3625,7 @@ button.rowListItem:hover:not(:disabled) {
 }
 
 .statHealthAction:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--cm-hover);
 }
 
 .statHealthAction:focus-visible {
@@ -3640,11 +3640,11 @@ button.rowListItem:hover:not(:disabled) {
   gap: 6px;
   padding: 4px 8px;
   border: none;
-  border-left: 1px solid var(--dsw-alias-border-l1);
+  border-left: 1px solid var(--cm-line-1);
   background: none;
   font: inherit;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   white-space: nowrap;
   cursor: pointer;
   flex: none;
@@ -3652,16 +3652,16 @@ button.rowListItem:hover:not(:disabled) {
 
 /* 指标段标签：弱化、不换行，与加粗值形成清晰两级 */
 .statSeg > span:first-child {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .statSeg:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
+  background: var(--cm-hover);
+  color: var(--cm-text-1);
 }
 
 .statSeg:hover > span:first-child {
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .statSeg:focus-visible {
@@ -3671,12 +3671,12 @@ button.rowListItem:hover:not(:disabled) {
 
 .statSeg b {
   font-weight: 700;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   font-variant-numeric: tabular-nums;
 }
 
 .statSegDim {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 /* —— 动作工具栏：主操作 + ghost 按钮一行（描述入 tooltip） —— */
@@ -3698,7 +3698,7 @@ button.rowListItem:hover:not(:disabled) {
 
 .infoValue .mono {
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3718,14 +3718,14 @@ button.rowListItem:hover:not(:disabled) {
   font: inherit;
   font-size: var(--cm-fs-meta);
   line-height: 1.25;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   cursor: pointer;
   flex: none;
 }
 
 .copyBtn:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
+  background: var(--cm-hover);
+  color: var(--cm-text-1);
 }
 
 .copyBtn:focus-visible {
@@ -3830,7 +3830,7 @@ button.rowListItem:hover:not(:disabled) {
   align-items: center;
   gap: 8px;
   padding: 6px 0;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  border-bottom: 1px solid var(--cm-line-1);
 }
 
 .duRow:last-child {
@@ -3844,7 +3844,7 @@ button.rowListItem:hover:not(:disabled) {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 /* 过期量（"其中 4.8 KB 已到回收条件"）：只在存在时出现，紧贴占用左侧 */
@@ -3852,21 +3852,21 @@ button.rowListItem:hover:not(:disabled) {
   flex: none;
   font-size: var(--cm-fs-meta);
   font-variant-numeric: tabular-nums;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .duRowSize {
   flex: none;
   font-size: var(--cm-fs-table);
   font-variant-numeric: tabular-nums;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 /* 无徽章的策略（"用户数据 / 安全网"）用纯文本，避免 13 行里 13 个同形徽章 */
 .duRowPolicy {
   flex: none;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 /* 卡内小节之间留出间隔（2026-11-01）：表格滚动区下方紧贴的「Legacy data」分组标签
@@ -3934,7 +3934,7 @@ button.rowListItem:hover:not(:disabled) {
   font-size: var(--cm-fs-meta);
   font-weight: 700;
   letter-spacing: 0.02em;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .activityRows {
@@ -3965,8 +3965,8 @@ button.rowListItem:hover:not(:disabled) {
   padding: 0 10px 6px;
   font-size: var(--cm-fs-table);
   line-height: 1.25;
-  color: var(--dsw-alias-label-tertiary);
-  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  color: var(--cm-text-3);
+  border-bottom: 0.5px solid var(--cm-line-1);
 }
 
 .activityHead > :last-child {
@@ -3981,7 +3981,7 @@ button.rowListItem:hover:not(:disabled) {
   /* 行高 36 → 40（app-screens §7.1：单行数据行 36-53px，中位 45）；
      密度三件套同动 —— 只抬行高不抬字号，符合 §10「别只缩字号」的反面。 */
   padding: 10px 10px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--cm-line-2);
   font-size: var(--cm-fs-table);
   line-height: 1.5;
   min-width: 0;
@@ -3998,7 +3998,7 @@ button.rowListItem:hover:not(:disabled) {
   text-align: left;
   /* button 自带 UA 边框/背景/字体：全部归零后逐字对齐静态行（border-bottom 与 .activityRow 同值）。 */
   border: 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--cm-line-2);
   background: none;
   color: inherit;
   font: inherit;
@@ -4012,7 +4012,7 @@ button.rowListItem:hover:not(:disabled) {
 .activityTime {
   justify-self: end;
   line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-meta);
   white-space: nowrap;
@@ -4021,7 +4021,7 @@ button.rowListItem:hover:not(:disabled) {
 .activityKind {
   min-width: 0;
   line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   font-size: var(--cm-fs-meta);
   white-space: nowrap;
   overflow: hidden;
@@ -4036,7 +4036,7 @@ button.rowListItem:hover:not(:disabled) {
   gap: 6px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .activitySummaryText {
@@ -4060,7 +4060,7 @@ button.rowListItem:hover:not(:disabled) {
   gap: 4px;
   line-height: 1.5;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   white-space: nowrap;
 }
 
@@ -4085,7 +4085,7 @@ button.rowListItem:hover:not(:disabled) {
   /* 真实行 = 上下 10px + 一行 18px（12px × 1.5）+ 0.5px 分隔线 = 38.5px。
      占位条只有 12px 高，行高必须钉死，否则骨架行会比真实行矮 6px。 */
   height: 38.5px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--cm-line-2);
 }
 
 .activitySkeletonRow:last-child {
@@ -4174,14 +4174,14 @@ button.rowListItem:hover:not(:disabled) {
 
 .factLabel {
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   white-space: nowrap;
 }
 
 .factValue {
   font-size: var(--cm-fs-table);
   font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4219,7 +4219,7 @@ button.rowListItem:hover:not(:disabled) {
   grid-column: 1 / -1;
   font-size: var(--cm-fs-meta);
   font-weight: 600;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 /* 卡内数字框收窄贴右：88px 会把「个月 / 年」这类单位挤出卡格。 */
@@ -4241,7 +4241,7 @@ button.rowListItem:hover:not(:disabled) {
    单条时间事实跟在徽章后面读起来是一句话，也省掉一整行高度。 */
 .factInline {
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   white-space: nowrap;
 }
 
@@ -4282,7 +4282,7 @@ button.rowListItem:hover:not(:disabled) {
   align-items: center;
   gap: 10px;
   padding: 4px 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--cm-line-2);
   font-size: var(--cm-fs-table);
   min-width: 0;
 }
@@ -4296,14 +4296,14 @@ button.rowListItem:hover:not(:disabled) {
 .sectionRowEmpty .sectionName,
 .sectionRowEmpty .sectionCount,
 .sectionRowEmpty .sectionSize {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .sectionName {
   min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4311,7 +4311,7 @@ button.rowListItem:hover:not(:disabled) {
 
 .sectionCount {
   justify-self: end;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   font-size: var(--cm-fs-meta);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -4320,7 +4320,7 @@ button.rowListItem:hover:not(:disabled) {
 .sectionSize {
   justify-self: end;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -4329,7 +4329,7 @@ button.rowListItem:hover:not(:disabled) {
 .activityEmpty {
   padding: 16px;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   text-align: center;
 }
 
@@ -4344,9 +4344,9 @@ button.rowListItem:hover:not(:disabled) {
 }
 
 .snapshotRow {
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   /* T15：卡片内边距加大 —— 原先 9px 12px 让文字贴着圆角边框（用户反馈「挤在一起」） */
   padding: 12px 14px;
   /* T11：名称一行、元信息一行，动作按钮右对齐 —— 长会话名不再挤掉徽章/问题 */
@@ -4400,7 +4400,7 @@ button.rowListItem:hover:not(:disabled) {
   gap: 10px;
   min-width: 0;
   font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .snapshotRowFacts {
@@ -4420,7 +4420,7 @@ button.rowListItem:hover:not(:disabled) {
 .snapshotList.reportScroll {
   padding: 10px 12px 10px 10px;
   margin-bottom: 0;
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
 }
 
 /* 咨询卡「建议依据」：去重后每条独占一行。
@@ -4471,7 +4471,7 @@ button.rowListItem:hover:not(:disabled) {
   align-items: center;
   margin: 10px 0 0;
   padding-top: 10px;
-  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-top: 1px solid var(--cm-line-1);
 }
 
 /* 页面可伸展填充块（如总览的最近活动卡） */
@@ -4525,13 +4525,13 @@ button.rowListItem:hover:not(:disabled) {
   justify-content: center;
   gap: 10px;
   padding: 24px 16px;
-  border: 1px dashed var(--dsw-alias-border-l2);
+  border: 1px dashed var(--cm-line-2);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
 }
 
 .dropZoneIcon {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 /* ------------------------------------------------------------------
@@ -4560,7 +4560,7 @@ button.rowListItem:hover:not(:disabled) {
   align-items: center;
   justify-content: center;
   border-radius: var(--cm-r-3);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 62%, transparent);
+  background: color-mix(in srgb, var(--cm-surface-2) 62%, transparent);
   backdrop-filter: blur(1px);
 }
 
@@ -4579,9 +4579,9 @@ button.rowListItem:hover:not(:disabled) {
 .pickerList {
   overflow: auto;
   max-height: 320px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   padding: 4px 10px;
 }
 
@@ -4615,7 +4615,7 @@ button.rowListItem:hover:not(:disabled) {
 }
 
 .pickerGroup + .pickerGroup {
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  border-top: 0.5px solid var(--cm-line-2);
 }
 
 /* 单元行缩进，视觉从属其分区 */
@@ -4629,7 +4629,7 @@ button.rowListItem:hover:not(:disabled) {
 
 .pickerUnitName {
   font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   /* 长单元名（长路径 / 会话标题）不得撑宽列表（UI-16）：文本已由 tailWeightedEllipsis 中段省略，
      这里再用 CSS 省略兜底实际容器宽度，行宽始终跟随容器而不是内容。完整值走 title。 */
   min-width: 0;
@@ -4670,7 +4670,7 @@ button.rowListItem:hover:not(:disabled) {
   align-items: center;
   gap: 6px;
   padding: 8px 0 4px;
-  border-top: 1px solid var(--dsw-alias-border-l2);
+  border-top: 1px solid var(--cm-line-2);
 }
 
 .pickerGroupTitle:first-child {
@@ -4682,7 +4682,7 @@ button.rowListItem:hover:not(:disabled) {
   font-size: var(--cm-fs-meta);
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 /* 二级分组（sessions 按工作区聚合，issue：按工作区分类对话）：标题行与单元行同一缩进体系 */
@@ -4693,7 +4693,7 @@ button.rowListItem:hover:not(:disabled) {
 .pickerSubgroupName {
   font-size: var(--cm-fs-meta);
   font-weight: 600;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4710,7 +4710,7 @@ button.rowListItem:hover:not(:disabled) {
 .pickerChildren {
   margin-left: 8px;
   padding-left: 4px;
-  border-left: 1px solid var(--dsw-alias-border-l1);
+  border-left: 1px solid var(--cm-line-1);
 }
 
 /* 子单元行：左缘由 .pickerChildren 提供，这里只保留勾选框前的等宽占位与行内间距 */
@@ -4747,23 +4747,23 @@ button.rowListItem:hover:not(:disabled) {
   max-width: 220px;
   overflow: hidden;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .pickerCount {
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .pickerFooter {
   padding-top: 6px;
-  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-top: 1px solid var(--cm-line-1);
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 /* 选项行（加密/导出密钥复选内联） */
@@ -4823,13 +4823,13 @@ button.rowListItem:hover:not(:disabled) {
 
 .categoryName {
   font-weight: 500;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   flex: none;
 }
 
 .categoryDesc {
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   min-width: 0;
 }
 
@@ -4860,7 +4860,7 @@ button.rowListItem:hover:not(:disabled) {
   margin: 4px 0 0;
   padding-left: var(--cm-sp-8);
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .wizardStepperRow {
@@ -4886,7 +4886,7 @@ button.rowListItem:hover:not(:disabled) {
 }
 
 .conflictPreviewRow + .conflictPreviewRow {
-  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-top: 1px solid var(--cm-line-1);
 }
 
 .conflictPreviewLabel {
@@ -4951,7 +4951,7 @@ button.rowListItem:hover:not(:disabled) {
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
 }
 
 /* 标题即开关：整行可点（命中面 = 组头文字区）；组内批量按钮留在同一行右侧，不参与折叠。 */
@@ -5030,7 +5030,7 @@ button.rowListItem:hover:not(:disabled) {
 .conflictItem {
   border: 1px solid color-mix(in srgb, var(--cm-warn) 35%, transparent);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   padding: 10px 12px;
 }
 
@@ -5044,7 +5044,7 @@ button.rowListItem:hover:not(:disabled) {
 
 .conflictId {
   font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5071,18 +5071,18 @@ button.rowListItem:hover:not(:disabled) {
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 1px solid var(--cm-line-2);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-base);
+  background: var(--cm-bg-base);
   font-size: var(--cm-fs-table);
   font-weight: 500;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   cursor: pointer;
   transition: border-color 120ms ease-out, background-color 120ms ease-out;
 }
 
 .choiceCard:hover {
-  border-color: color-mix(in srgb, var(--cm-accent) 40%, var(--dsw-alias-border-l2));
+  border-color: color-mix(in srgb, var(--cm-accent) 40%, var(--cm-line-2));
 }
 
 .choiceCard:focus-within {
@@ -5093,7 +5093,7 @@ button.rowListItem:hover:not(:disabled) {
 .choiceCard[data-selected] {
   border-color: var(--cm-accent);
   background: color-mix(in srgb, var(--cm-accent) 9%, transparent);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 .choiceCard input {
@@ -5110,12 +5110,12 @@ button.rowListItem:hover:not(:disabled) {
 
 .conflictDetail {
   padding: 8px 10px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-2);
-  background: var(--dsw-alias-bg-base);
+  background: var(--cm-bg-base);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   overflow-wrap: anywhere;
   /* 原为 <pre>（white-space:pre 不换行）→ 长配置会横向溢出并产生左右滚动条；
      现改普通块：换行（含长路径/JSON 的任意位置折行）。 */
@@ -5125,7 +5125,7 @@ button.rowListItem:hover:not(:disabled) {
 /* 配置更改明细：prefix（如 namespace= / 行号）→ current 行 → 分割线 → imported 行 */
 .conflictPrefix {
   margin-bottom: 4px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .conflictLine {
@@ -5137,14 +5137,14 @@ button.rowListItem:hover:not(:disabled) {
 
 /* 两行之间的分割线（第一行不加，避免与容器上边框重复） */
 .conflictLine + .conflictLine {
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  border-top: 0.5px solid var(--cm-line-2);
 }
 
 .conflictLineLabel {
   flex: none;
   min-width: 56px;
   font-weight: 600;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .conflictLineValue {
@@ -5169,9 +5169,9 @@ button.rowListItem:hover:not(:disabled) {
   align-items: stretch;
   gap: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-meta);
 }
@@ -5190,15 +5190,15 @@ button.rowListItem:hover:not(:disabled) {
   display: flex;
   flex-direction: column;
   padding: 4px 8px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 1px solid var(--cm-line-2);
   border-radius: var(--cm-r-2);
-  background: var(--dsw-alias-bg-base);
+  background: var(--cm-bg-base);
   overflow-wrap: anywhere;
   flex: 1 1 auto;
 }
 
 .pathValue {
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   /* 等宽长路径折行：<pre> 默认不换行会横向溢出卡片 */
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -5229,10 +5229,10 @@ button.rowListItem:hover:not(:disabled) {
   box-sizing: border-box;
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-secondary);
+  background: var(--cm-surface-2);
+  color: var(--cm-text-2);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-meta);
   overflow-wrap: anywhere;
@@ -5263,7 +5263,7 @@ button.rowListItem:hover:not(:disabled) {
 }
 
 .pickerRow:hover {
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
 }
 
 .pickerRow:focus-visible {
@@ -5318,9 +5318,9 @@ button.rowListItem:hover:not(:disabled) {
 
 /* 导入日志面板 */
 .logPanel {
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-base);
+  background: var(--cm-bg-base);
   overflow: hidden;
   margin-bottom: 10px;
 }
@@ -5330,11 +5330,11 @@ button.rowListItem:hover:not(:disabled) {
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  border-bottom: 1px solid var(--cm-line-1);
   font-size: var(--cm-fs-meta);
   font-weight: 600;
-  color: var(--dsw-alias-label-tertiary);
-  background: var(--dsw-alias-bg-layer-2);
+  color: var(--cm-text-3);
+  background: var(--cm-surface-2);
 }
 
 .logLine {
@@ -5342,7 +5342,7 @@ button.rowListItem:hover:not(:disabled) {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-meta);
   line-height: 1.5;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -5350,7 +5350,7 @@ button.rowListItem:hover:not(:disabled) {
 /* 日志表头计数：把 500 行流水压成「成功/跳过/警告/失败」四个数（可选「只看问题」） */
 .logCounts {
   font-weight: 500;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .logFilterButton {
@@ -5364,14 +5364,14 @@ button.rowListItem:hover:not(:disabled) {
 }
 
 .logFilterButton[data-active] {
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   font-weight: 700;
 }
 
 /* 一条计划项（同 itemId 的开始/命令/收尾合并）：与相邻项之间用细分隔线分段，
    避免合并后仍读成一屏连续流水 */
 .logEntry + .logEntry {
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  border-top: 0.5px solid var(--cm-line-2);
 }
 
 /* 项状态行：按级别着色（✗ 红 / ⚠ 黄 / ✓ 绿 / ⏭ 灰 / ▶ 主文本）—— 一眼看出哪些要处理 */
@@ -5388,11 +5388,11 @@ button.rowListItem:hover:not(:disabled) {
 }
 
 .logLine[data-level='skip'] {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .logLine[data-level='running'] {
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 /* 明细行（子进程命令行 / 说明文本）：缩进挂在所属项下，弱化到三级文本色 */
@@ -5401,19 +5401,19 @@ button.rowListItem:hover:not(:disabled) {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-meta);
   line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .logDetail[data-kind='command'] {
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .logEmpty {
   padding: 12px;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   text-align: center;
 }
 
@@ -5430,9 +5430,9 @@ button.rowListItem:hover:not(:disabled) {
 
 /* 报告 / 错误 */
 .reportView {
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   overflow: hidden;
   margin-bottom: 10px;
 }
@@ -5458,7 +5458,7 @@ button.rowListItem:hover:not(:disabled) {
    列表本身已有 .confirmScroll 的边框，避免盒中盒。 */
 .confirmItem {
   padding: 8px 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 50%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--cm-line-1) 50%, transparent);
 }
 
 .confirmItem:last-child {
@@ -5477,7 +5477,7 @@ button.rowListItem:hover:not(:disabled) {
   flex: 1 1 200px;
   min-width: 0;
   font-size: var(--cm-fs-base);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   overflow-wrap: anywhere;
 }
 
@@ -5494,7 +5494,7 @@ button.rowListItem:hover:not(:disabled) {
 /* 「需要你关注」单条：首行 = 分区徽章 + 计划项 id，次行 = 原因（窄画布下双行比三列好读） */
 .reportProblemRow {
   padding: 6px 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 50%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--cm-line-1) 50%, transparent);
 }
 
 .reportProblemRow:last-child {
@@ -5510,7 +5510,7 @@ button.rowListItem:hover:not(:disabled) {
 .reportProblemText {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   overflow-wrap: anywhere;
 }
 
@@ -5518,7 +5518,7 @@ button.rowListItem:hover:not(:disabled) {
   margin-top: 2px;
   font-size: var(--cm-fs-meta);
   line-height: 1.5;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   overflow-wrap: anywhere;
 }
 
@@ -5542,13 +5542,13 @@ button.rowListItem:hover:not(:disabled) {
 .reportDetails {
   margin-top: 4px;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .reportDetails > summary {
   cursor: pointer;
   padding: 2px 0;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .reportDetails .reportScroll {
@@ -5578,13 +5578,13 @@ button.rowListItem:hover:not(:disabled) {
 .reportHeadline {
   font-size: var(--cm-fs-base);
   font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   margin-bottom: 2px;
 }
 
 .reportText {
   font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   /* 报告正文是纯文本块：<pre> 的 UA 默认 white-space: pre 会让长行（导入失败原因 /
      回滚项 / 警告文本）横向溢出，并被父容器 .reportView 的 overflow: hidden 直接裁掉 ——
      用户既看不到内容也滚不过去。显式折行（沿用 .conflictDetail 的既有结论，见 UI-01）。 */
@@ -5600,8 +5600,8 @@ button.rowListItem:hover:not(:disabled) {
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border-top: 1px solid var(--dsw-alias-border-l1);
-  background: var(--dsw-alias-bg-base);
+  border-top: 1px solid var(--cm-line-1);
+  background: var(--cm-bg-base);
 }
 
 .errorBanner {
@@ -5626,7 +5626,7 @@ button.rowListItem:hover:not(:disabled) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 0;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .errorList {
@@ -5646,7 +5646,7 @@ button.rowListItem:hover:not(:disabled) {
   overflow-wrap: anywhere;
   min-width: 0;
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .errorFooter {
@@ -5699,7 +5699,7 @@ button.rowListItem:hover:not(:disabled) {
   min-height: 30px;
   padding: 0 10px;
   border-radius: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 50%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--cm-line-1) 50%, transparent);
 }
 
 .restorePlanRow {
@@ -5712,7 +5712,7 @@ button.rowListItem:hover:not(:disabled) {
 }
 
 .restorePlanRow:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--cm-hover);
 }
 
 .restorePlanRow:focus-visible {
@@ -5725,7 +5725,7 @@ button.rowListItem:hover:not(:disabled) {
   min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -5735,7 +5735,7 @@ button.rowListItem:hover:not(:disabled) {
   flex: none;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -5743,20 +5743,20 @@ button.rowListItem:hover:not(:disabled) {
 /* 行内展开 chevron 的着色位（尺寸由 Icon 层的 size 决定，不再需要为字形准备的 font-size） */
 .restorePlanChevron {
   flex: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .restorePlanNote {
   padding: 0 6px 4px 24px;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   overflow-wrap: anywhere;
 }
 
 /* 分组卡片：每组一张描边卡（30px 组头 + 行表）。私有类 —— .inspectGroup 仍由
    备份差异查看与恢复报告共用，那边不加卡片化。 */
 .restorePlanCard {
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
   overflow: hidden;
   /* 行多时卡片自己内滚（限高由外层 Body 决定）；槽位固定，滚动条出现时不挤动行内容 */
@@ -5773,8 +5773,8 @@ button.rowListItem:hover:not(:disabled) {
   height: 30px;
   padding: 0 10px;
   margin: 0;
-  background: var(--dsw-alias-bg-layer-2);
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  background: var(--cm-surface-2);
+  border-bottom: 1px solid var(--cm-line-1);
 }
 
 /* 摘要徽章：4px 方角 + 同色 15% 细描边（稿 D-02:124-137）。
@@ -5794,14 +5794,14 @@ button.rowListItem:hover:not(:disabled) {
   border: none;
   background: none;
   padding: 0;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   font-size: var(--cm-fs-meta);
   font-weight: 700;
   cursor: pointer;
 }
 
 .diffGroupToggle:hover {
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 .diffGroupToggle:focus-visible {
@@ -5842,7 +5842,7 @@ button.rowListItem:hover:not(:disabled) {
   flex: none;
   gap: 8px;
   padding: 2px 6px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  border-bottom: 1px solid var(--cm-line-1);
   /* 与差异正文同一档字号：文件头是这半张表的标题，不应比正文小一号 */
   font-size: var(--cm-fs-table);
   line-height: 1.5;
@@ -5854,7 +5854,7 @@ button.rowListItem:hover:not(:disabled) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .diffFileStat {
@@ -5929,9 +5929,9 @@ button.rowListItem:hover:not(:disabled) {
 
 .diffNoHead {
   padding: 2px 6px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
-  border-right: 1px solid var(--dsw-alias-border-l1);
-  color: var(--dsw-alias-label-tertiary);
+  border-bottom: 1px solid var(--cm-line-1);
+  border-right: 1px solid var(--cm-line-1);
+  color: var(--cm-text-3);
   font-size: var(--cm-fs-meta);
   line-height: 1.5;
   font-weight: 600;
@@ -5940,27 +5940,27 @@ button.rowListItem:hover:not(:disabled) {
 
 /* 「当前 / 快照」两栏之间一条竖分割线（表头与内容一列到底） */
 .diffNoHead + .diffNoHead {
-  border-left: 1px solid var(--dsw-alias-border-l1);
+  border-left: 1px solid var(--cm-line-1);
 }
 
 .diffHunkRow td {
   padding: 2px 6px;
-  background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-tertiary);
+  background: var(--cm-surface-2);
+  color: var(--cm-text-3);
 }
 
 /* 两栏之间的竖分割线：块头（colSpan=2 的两格）与正文（第 3 格 = 右栏行号）都要有 ——
    只在表头画线时，正文两栏看起来连成一片。 */
 .diffTable tbody td:nth-child(3),
 .diffHunkRow td + td {
-  border-left: 1px solid var(--dsw-alias-border-l1);
+  border-left: 1px solid var(--cm-line-1);
 }
 
 .diffNo {
   /* 上下 1px（不是 2px）：行盒 12×1.5 = 18px ⇒ 每行 20px —— 24 行文件在 845px 宽的侧栏里
      会折成 35 个视觉行，20px 才装得进宿主给的那一屏（22px 时差一行 ⇒ 我们的滚动条又回来了）。 */
   padding: 1px 4px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   font-variant-numeric: tabular-nums;
   text-align: right;
   vertical-align: top;
@@ -5983,7 +5983,7 @@ button.rowListItem:hover:not(:disabled) {
 
 .diffCell {
   padding: 1px 6px;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   vertical-align: top;
@@ -6009,9 +6009,9 @@ button.rowListItem:hover:not(:disabled) {
 }
 
 .rollbackBox {
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 1px solid var(--cm-line-2);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-base);
+  background: var(--cm-bg-base);
   padding: 8px 10px;
   margin-bottom: 10px;
 }
@@ -6078,7 +6078,7 @@ button.rowListItem:hover:not(:disabled) {
 }
 
 .cliCommand {
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   /* F-05：<pre> 上只写 overflow-wrap 是**无效声明**（换行未获允许）——
      长命令行必须显式放开 white-space 才会折行，否则横向溢出被容器裁掉（同 UI-01）。 */
   white-space: pre-wrap;
@@ -6182,7 +6182,7 @@ button.rowListItem:hover:not(:disabled) {
   /* 行直接在卡片里（没有内嵌描边滚动盒），所以只留纵向内距 —— 横向内距由卡片 padding 给，
      再加一层会把时间列推得离卡片边缘两倍远。 */
   padding: 8px 0;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  border-bottom: 1px solid var(--cm-line-1);
   font-size: var(--cm-fs-table);
 }
 
@@ -6207,20 +6207,20 @@ button.rowListItem:hover:not(:disabled) {
 .historySummary {
   display: block;
   overflow-wrap: anywhere;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 .historyTime {
   flex: none;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   padding-top: 1px;
 }
 
 .historySections {
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 /* —— 迁移历史加载骨架（2026-11-14）——
@@ -6324,10 +6324,10 @@ button.rowListItem:hover:not(:disabled) {
   min-width: 120px;
   height: 28px;
   padding: 0 8px;
-  border: 0.5px solid var(--dsw-alias-border-l4);
+  border: 0.5px solid var(--cm-line-4);
   border-radius: var(--cm-r-2);
-  background: var(--dsw-specific-input-major);
-  color: var(--dsw-alias-label-tertiary);
+  background: var(--cm-input-bg);
+  color: var(--cm-text-3);
 }
 
 .historySearch:focus-within, .searchRow:focus-within {
@@ -6343,17 +6343,17 @@ button.rowListItem:hover:not(:disabled) {
   background: transparent;
   font: inherit;
   font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 .historySearchInput::placeholder, .searchRowInput::placeholder {
-  color: var(--dsw-alias-label-dimmed);
+  color: var(--cm-text-dimmed);
 }
 
 .profileRow {
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   /* 行距由父级 .snapshotList 的 gap 统一给：此处再写 margin-bottom 会双计成 16px（规格 8px）。 */
   padding: 10px 14px;
 }
@@ -6390,7 +6390,7 @@ button.profileRowMain {
   border: none;
   background: none;
   font: inherit;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   text-align: left;
   cursor: pointer;
   padding: 0;
@@ -6417,7 +6417,7 @@ button.profileRowMain {
   max-width: 100%;
   font-size: var(--cm-fs-meta);
   font-weight: 400;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6637,7 +6637,7 @@ button.profileRowMain:hover {
 
 .consultDimension {
   padding: 6px 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--cm-line-2);
   font-size: var(--cm-fs-table);
 }
 
@@ -6744,9 +6744,9 @@ button.profileRowMain:hover {
 }
 
 .marketReviewScroll {
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-base);
+  background: var(--cm-bg-base);
   padding: 6px 10px;
 }
 /* ==== @section kind=base id=motion num=15 title=Motion ==== */
@@ -6865,9 +6865,9 @@ button.profileRowMain:hover {
   align-items: flex-start;
   gap: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   min-width: 0;
 }
 
@@ -6898,7 +6898,7 @@ button.profileRowMain:hover {
 .sourceRowName {
   font-size: var(--cm-fs-table);
   font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6916,7 +6916,7 @@ button.profileRowMain:hover {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-meta);
   line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   overflow-wrap: anywhere;
 }
 
@@ -6928,7 +6928,7 @@ button.profileRowMain:hover {
   margin: 6px 0 0;
   padding: 0;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 /* 未迁移项行：码与解释同排（窄面板下允许换行成两段） */
@@ -6948,8 +6948,8 @@ button.profileRowMain:hover {
   font-size: var(--cm-fs-meta);
   padding: 1px 4px;
   border-radius: var(--cm-r-1);
-  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 12%, transparent);
-  color: var(--dsw-alias-label-secondary);
+  background: color-mix(in srgb, var(--cm-text-3) 12%, transparent);
+  color: var(--cm-text-2);
   white-space: nowrap;
 }
 
@@ -6964,7 +6964,7 @@ button.profileRowMain:hover {
 .skipMeta {
   flex: none;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   font-variant-numeric: tabular-nums;
 }
 
@@ -6992,14 +6992,14 @@ button.profileRowMain:hover {
 
 .chatEntryScope {
   --cm-text-1: var(--dsw-alias-label-primary);
-  --cm-text-3: var(--dsw-alias-label-tertiary);
-  --cm-surface-2: var(--dsw-alias-bg-layer-2);
+  --cm-text-3: var(--dsw-alias-label-tertiary); --cm-text-dimmed: var(--dsw-alias-label-dimmed);
+  --cm-surface-2: var(--dsw-alias-bg-layer-2); --cm-bg-base: var(--dsw-alias-bg-base);
   /* 气泡底色**不**走 --cm-surface-2（浅色下 = #fff = 页面底色 ⇒ 气泡消失），
      跟随宿主的 --dsw-specific-bubble；兜底是可见的中性 scrim（不是 bg-layer-2）。
      取值与理由见 §1 body 的同名定义行。 */
   --cm-chat-bubble: var(--dsw-specific-bubble, color-mix(in srgb, var(--cm-text-1) 12%, transparent));
   --cm-line-1: var(--dsw-alias-border-l1);
-  --cm-line-2: var(--dsw-alias-border-l2);
+  --cm-line-2: var(--dsw-alias-border-l2); --cm-line-3: var(--dsw-alias-border-l3); --cm-line-4: var(--dsw-alias-border-l4);
   --cm-fs-meta: 11px;
   /* 正文基准**跟随宿主「内容字号」**（2026-10-17 修 issue #93）。宿主同一条气泡写的就是
      var(--dsh-content-font-size,14px)（ui-chat 的 .bubble），而 --dsh-content-font-size 由
@@ -7543,7 +7543,7 @@ button.profileRowMain:hover {
 .rollbackSummary {
   font-size: var(--cm-fs-table);
   font-weight: 600;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   font-variant-numeric: tabular-nums;
 }
 
@@ -7562,9 +7562,9 @@ button.profileRowMain:hover {
   min-height: 0;
   gap: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
 }
 
 .rollbackGroupHead {
@@ -7573,14 +7573,14 @@ button.profileRowMain:hover {
   gap: 6px;
   flex-wrap: wrap;
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  border-bottom: 1px solid var(--cm-line-1);
 }
 
 /* 会话标题：等宽（配合 .mono）+ 可断行 —— 会话 id 在 Windows 上恒为长串 */
 .rollbackGroupTitle {
   font-size: var(--cm-fs-table);
   font-weight: 600;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   overflow-wrap: anywhere;
 }
 
@@ -7594,7 +7594,7 @@ button.profileRowMain:hover {
   white-space: nowrap;
   text-align: right;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .rollbackPoints {
@@ -7609,10 +7609,10 @@ button.profileRowMain:hover {
   flex-direction: column;
   gap: 4px;
   padding: 8px 10px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-left-width: 2px;
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-base);
+  background: var(--cm-bg-base);
 }
 
 .rollbackPoint[data-kind='auto'] {
@@ -7637,7 +7637,7 @@ button.profileRowMain:hover {
 .rollbackPointTurn {
   font-size: var(--cm-fs-table);
   font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   font-variant-numeric: tabular-nums;
 }
 
@@ -7657,12 +7657,12 @@ button.profileRowMain:hover {
   flex-wrap: wrap;
   font-size: var(--cm-fs-meta);
   line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .rollbackMetaDot {
   flex: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 /* 台账弹窗的左右分栏（2026-10-12 用户要求：左边选「拥有回滚点的对话」，右边看该对话自己的回滚点）。
@@ -7694,21 +7694,21 @@ button.profileRowMain:hover {
   width: 100%;
   padding: 6px 8px;
   text-align: left;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-2);
-  background: var(--dsw-alias-bg-base);
-  color: var(--dsw-alias-label-secondary);
+  background: var(--cm-bg-base);
+  color: var(--cm-text-2);
   cursor: pointer;
 }
 
 .rollbackSessionItem:hover {
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
 }
 
 .rollbackSessionItem[data-active] {
   border-color: var(--cm-accent);
-  background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-primary);
+  background: var(--cm-surface-2);
+  color: var(--cm-text-1);
 }
 
 .rollbackSessionId {
@@ -7724,7 +7724,7 @@ button.profileRowMain:hover {
   gap: 2px;
   font-size: var(--cm-fs-meta);
   line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 /* 右侧栏：该对话的回滚点（自身不再内滚，交给里面的列表容器） */
@@ -7821,9 +7821,9 @@ button.profileRowMain:hover {
   gap: 10px;
   padding: 12px 14px;
   margin: 0 0 10px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
 }
 
 .shMetrics {
@@ -7844,13 +7844,13 @@ button.profileRowMain:hover {
   font-size: var(--cm-fs-title);
   font-weight: 600;
   line-height: 1.25;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   font-variant-numeric: tabular-nums;
 }
 
 .shMetricLabel {
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 .shMetric[data-tone='warn'] .shMetricValue {
@@ -7875,18 +7875,18 @@ button.profileRowMain:hover {
   align-items: center;
   gap: 6px;
   padding: 2px 8px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: 999px;
-  background: var(--dsw-alias-bg-base);
+  background: var(--cm-bg-base);
   font-size: var(--cm-fs-meta);
   line-height: 1.5;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   white-space: nowrap;
 }
 
 .shSeverityCount {
   font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   font-variant-numeric: tabular-nums;
 }
 
@@ -7910,7 +7910,7 @@ button.profileRowMain:hover {
   align-items: center;
   gap: 4px 6px;
   padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 60%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--cm-line-1) 60%, transparent);
 }
 
 /* —— ② 区块头 —— */
@@ -7930,7 +7930,7 @@ button.profileRowMain:hover {
   font-size: var(--cm-fs-title);
   font-weight: 600;
   line-height: 1.25;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 /* —— ③ 行卡 —— */
@@ -7938,7 +7938,7 @@ button.profileRowMain:hover {
    （旧实现里 .snapshotList.reportScroll 与 .snapshotRow 都是 layer-2）。 */
 .snapshotList.shScroll {
   padding: 8px;
-  background: var(--dsw-alias-bg-base);
+  background: var(--cm-bg-base);
   /* 弹窗只有 620px 高：列表再高就要靠整页外滚动去找「修复计划 / 结果」，
      限到 300px 让列表自己内滚、面板留在首屏内。 */
   max-height: 300px;
@@ -7949,10 +7949,10 @@ button.profileRowMain:hover {
   flex-direction: column;
   gap: 4px;
   padding: 8px 10px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-left-width: 2px;
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
 }
 
 .shRow[data-severity='blocksStartup'],
@@ -7985,7 +7985,7 @@ button.profileRowMain:hover {
   white-space: nowrap;
   font-size: var(--cm-fs-table);
   font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 /* 行尾动作：恒右对齐、不换行（margin-left:auto 而非 spacer —— flex-wrap 下 spacer 会被折行带走） */
@@ -8004,7 +8004,7 @@ button.profileRowMain:hover {
   flex-wrap: wrap;
   font-size: var(--cm-fs-meta);
   line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 /* 问题 chip（最多 2 条进屏，其余折叠成「还有 N 条」；全文进 title） */
@@ -8013,8 +8013,8 @@ button.profileRowMain:hover {
   align-items: center;
   padding: 2px 6px;
   border-radius: var(--cm-r-1);
-  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 12%, transparent);
-  color: var(--dsw-alias-label-secondary);
+  background: color-mix(in srgb, var(--cm-text-3) 12%, transparent);
+  color: var(--cm-text-2);
 }
 
 .shRowFacts {
@@ -8026,7 +8026,7 @@ button.profileRowMain:hover {
 
 .shMetaDot {
   flex: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 /* —— ④ 计划 / 结果 / 离线命令 —— */
@@ -8040,9 +8040,9 @@ button.profileRowMain:hover {
 .shPanel {
   padding: 10px 12px;
   margin: 0 0 10px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 1px solid var(--cm-line-2);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-base);
+  background: var(--cm-bg-base);
 }
 
 .shPanelHead {
@@ -8068,7 +8068,7 @@ button.profileRowMain:hover {
   white-space: nowrap;
   font-size: var(--cm-fs-table);
   font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 /* 离线命令清单：一条命令一行、行间发丝分隔（命令恒等宽，可复制） */
@@ -8076,9 +8076,9 @@ button.profileRowMain:hover {
   list-style: none;
   margin: 0 0 10px;
   padding: 0;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   overflow: hidden;
 }
 
@@ -8087,7 +8087,7 @@ button.profileRowMain:hover {
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 50%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--cm-line-1) 50%, transparent);
 }
 
 .shCommand:last-child {
@@ -8099,7 +8099,7 @@ button.profileRowMain:hover {
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 /* ==== @section kind=widget id=merge-market num=18 title=同步在途活动 / 配置市场（旧称 T-ui-merge；远程合并裁决 2026-12-09 随 SyncMergeTask 整页化删除） ====
    纪律：组件规则只写 --cm-*（结构类 --dsw-alias-* 的边框/底/文字层可直用）；字号走 --cm-fs-*；
@@ -8173,19 +8173,19 @@ button.profileRowMain:hover {
   background: none;
   font-size: var(--cm-fs-base);
   font-weight: 500;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   box-shadow: none;
 }
 
 .marketView .modeTab:hover {
   background: var(--cm-hover);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 .marketView .modeTab[data-active] {
-  border-color: var(--dsw-alias-border-l3);
+  border-color: var(--cm-line-3);
   background: var(--cm-hover);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
   font-weight: 600;
   box-shadow: none;
 }
@@ -8196,7 +8196,7 @@ button.profileRowMain:hover {
   font-size: var(--cm-fs-table);
   font-weight: 400;
   letter-spacing: normal;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 /* —— 筛选卡：吃满剩余高度（稿：flex-1、p12 但底边 0，列表被卡沿裁切） —— */
@@ -8226,19 +8226,19 @@ button.profileRowMain:hover {
   height: var(--cm-h-md);
   padding: 0 var(--cm-sp-4);
   /* 盒模型与 .input/.selectTrigger 同一套（0.5px / border-l4 / input-major 底） */
-  border: 0.5px solid var(--dsw-alias-border-l4);
+  border: 0.5px solid var(--cm-line-4);
   border-radius: var(--cm-r-2);
-  background: var(--dsw-specific-input-major);
-  color: var(--dsw-alias-label-tertiary);
+  background: var(--cm-input-bg);
+  color: var(--cm-text-3);
 }
 
 .marketSearchBox:hover {
-  border-color: color-mix(in srgb, var(--cm-accent) 40%, var(--dsw-alias-border-l2));
+  border-color: color-mix(in srgb, var(--cm-accent) 40%, var(--cm-line-2));
 }
 
 .marketSearchBox:focus-within {
   border-color: var(--cm-accent);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .marketSearchInput {
@@ -8251,7 +8251,7 @@ button.profileRowMain:hover {
   outline: none;
   font-family: inherit;
   font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 /* 计数行：稿里是窄行；上间距由 .marketFilterGrid 的 margin-bottom 给，这里只留下方 6px
@@ -8280,7 +8280,7 @@ button.profileRowMain:hover {
 }
 
 .marketItem + .marketItem {
-  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-top: 1px solid var(--cm-line-1);
 }
 
 .marketItemMain {
@@ -8301,7 +8301,7 @@ button.profileRowMain:hover {
   margin-top: var(--cm-sp-1);
   font-size: var(--cm-fs-table);
   line-height: 1.5;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -8361,7 +8361,7 @@ button.profileRowMain:hover {
   height: 34px;
   margin: 0;
   padding: 0 var(--cm-sp-6);
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  border-bottom: 1px solid var(--cm-line-1);
 }
 
 .marketMyListHead .groupLabel {
@@ -8369,7 +8369,7 @@ button.profileRowMain:hover {
   font-size: var(--cm-fs-table);
   font-weight: 600;
   letter-spacing: normal;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .marketMyItemList {
@@ -8387,7 +8387,7 @@ button.profileRowMain:hover {
 }
 
 .marketMyItem + .marketMyItem {
-  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-top: 1px solid var(--cm-line-1);
 }
 
 .marketMyItemTop {
@@ -8448,7 +8448,7 @@ button.profileRowMain:hover {
 /* 「将应用」自成一栏：与下方维度明细之间用底边分隔（稿 D-03:144） */
 .consultWillApply {
   padding-bottom: 10px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  border-bottom: 1px solid var(--cm-line-1);
 }
 
 /* 维度行：左名右分（稿 D-03:161-200） */
@@ -8463,7 +8463,7 @@ button.profileRowMain:hover {
 .consultDimensionName {
   min-width: 0;
   font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 /* 维度明细不再用共享的限高滚框（.consultScroll 的描边/圆角/底色/380px 限高属别的屏），
@@ -8498,7 +8498,7 @@ button.profileRowMain:hover {
   min-width: 0;
   font-size: var(--cm-fs-table);
   font-weight: 500;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 /* 标题右侧「同步中」徽章（稿 D-04:203）：4px 方角 + 同色 20% 描边，底色仍由 .badge[data-kind=info] 给 */
@@ -8514,7 +8514,7 @@ button.profileRowMain:hover {
   white-space: nowrap;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 /* 不定态进度条：复用 .progressTrack / .progressIndeterminate（与一键同步活动条同一实现），
@@ -8610,7 +8610,7 @@ button.profileRowMain:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  color: var(--dsw-alias-label-primary);
+  color: var(--cm-text-1);
 }
 
 /* 组标题：正文档字号 + 600（裸 <strong> 在 11px 小节头里太小） */
@@ -8631,7 +8631,7 @@ button.profileRowMain:hover {
   background: color-mix(in srgb, var(--cm-warn) 12%, transparent);
   font-size: var(--cm-fs-meta);
   line-height: 1.5;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
 }
 
 .confirmNoteIcon {
@@ -8660,10 +8660,10 @@ button.profileRowMain:hover {
   box-sizing: border-box;
   width: 100%;
   padding: 12px 16px;
-  border: 1px dashed var(--dsw-alias-border-l2);
+  border: 1px dashed var(--cm-line-2);
   border-radius: var(--cm-r-3);
   background: transparent;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--cm-text-2);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -8685,7 +8685,7 @@ button.profileRowMain:hover {
   margin-left: auto;
   min-width: 0;
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -8704,9 +8704,9 @@ button.profileRowMain:hover {
   box-sizing: border-box;
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--cm-surface-2);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -8714,7 +8714,7 @@ button.profileRowMain:hover {
 }
 .channelPickRow:hover {
   border-color: var(--cm-accent);
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--cm-surface-1);
 }
 .channelPickRow:focus-visible {
   outline: 2px solid var(--cm-accent);
@@ -8726,7 +8726,7 @@ button.profileRowMain:hover {
 }
 .channelPickDesc {
   font-size: var(--cm-fs-meta);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--cm-text-3);
 }
 
 
