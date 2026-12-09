@@ -150,6 +150,27 @@
         }
       }
     },
+    "market-chat": {
+      "designDir": ".tmp/design/market-chat",
+      "screens": {
+        "market-browse": {
+          "design": "market-browse.html",
+          "impl": "market-browse.html"
+        },
+        "market-myconfigs": {
+          "design": "market-myconfigs.html",
+          "impl": "market-myconfigs.html"
+        },
+        "market-detail": {
+          "design": "market-detail.html",
+          "impl": null
+        },
+        "chat-entry": {
+          "design": "chat-entry.html",
+          "impl": null
+        }
+      }
+    },
     "sync-page": {
       "designDir": ".tmp/design/sync-page",
       "screens": {
@@ -3716,6 +3737,222 @@
       "geometry": true,
       "only": [
         "home-recent-runs"
+      ]
+    },
+    {
+      "id": "mc.item",
+      "label": "市场·条目行",
+      "design": "[data-slot=\"main\"] .mc-item",
+      "impl": "[class*=\"marketItem\"]:not([class*=\"marketItemMain\"]):not([class*=\"marketItemHead\"]):not([class*=\"marketItemDesc\"]):not([class*=\"marketItemMeta\"]):not([class*=\"marketItemList\"])",
+      "layout": true,
+      "only": [
+        "market-browse"
+      ]
+    },
+    {
+      "id": "mc.itemMain",
+      "label": "市场·条目主体",
+      "design": "[data-slot=\"main\"] .mc-item-main",
+      "impl": "[class*=\"marketItemMain\"]",
+      "layout": true,
+      "only": [
+        "market-browse"
+      ]
+    },
+    {
+      "id": "mc.itemHead",
+      "label": "市场·条目头",
+      "design": "[data-slot=\"main\"] .mc-item-head",
+      "impl": "[class*=\"marketItemHead\"]",
+      "layout": true,
+      "only": [
+        "market-browse"
+      ]
+    },
+    {
+      "id": "mc.itemDesc",
+      "label": "市场·条目描述",
+      "design": "[data-slot=\"main\"] .mc-item-desc",
+      "impl": "[class*=\"marketItemDesc\"]",
+      "only": [
+        "market-browse"
+      ]
+    },
+    {
+      "id": "mc.itemMeta",
+      "label": "市场·条目元信息",
+      "design": "[data-slot=\"main\"] .mc-item-meta",
+      "impl": "[class*=\"marketItemMeta\"]",
+      "only": [
+        "market-browse"
+      ]
+    },
+    {
+      "id": "mc.badge",
+      "label": "市场·徽章",
+      "design": "[data-slot=\"main\"] .mc-badge",
+      "impl": "[class*=\"viewBody\"] [class*=\"badge\"]",
+      "only": [
+        "market-browse",
+        "market-myconfigs"
+      ]
+    },
+    {
+      "id": "mc.listCard",
+      "label": "市场·列表卡",
+      "design": "[data-slot=\"main\"] .mc-list-card",
+      "impl": "[class*=\"marketListCard\"]",
+      "layout": true,
+      "only": [
+        "market-browse"
+      ]
+    },
+    {
+      "id": "mc.filterGrid",
+      "label": "市场·筛选栅格",
+      "design": "[data-slot=\"main\"] .mc-filter-grid",
+      "impl": "[class*=\"marketFilterGrid\"]",
+      "layout": true,
+      "only": [
+        "market-browse"
+      ]
+    },
+    {
+      "id": "mc.search",
+      "label": "市场·搜索框",
+      "design": "[data-slot=\"main\"] .mc-search",
+      "impl": "[class*=\"marketSearchBox\"]",
+      "geometry": true,
+      "only": [
+        "market-browse"
+      ]
+    },
+    {
+      "id": "mc.filterMeta",
+      "label": "市场·筛选结果计数",
+      "design": "[data-slot=\"main\"] .mc-filter-meta",
+      "impl": "[class*=\"marketFilterMeta\"]",
+      "only": [
+        "market-browse"
+      ]
+    },
+    {
+      "id": "mc.segItem",
+      "label": "市场·分段切换",
+      "design": "[data-slot=\"main\"] .mc-seg-item",
+      "impl": "[class*=\"segItem\"]",
+      "geometry": true,
+      "only": [
+        "market-browse",
+        "market-myconfigs"
+      ]
+    },
+    {
+      "id": "mc.select",
+      "label": "市场·筛选下拉",
+      "design": "[data-slot=\"main\"] .sy-select",
+      "impl": "[class*=\"selectTrigger\"]",
+      "geometry": true,
+      "only": [
+        "market-browse"
+      ]
+    },
+    {
+      "id": "mc.loginRow",
+      "label": "我的配置·登录行",
+      "design": "[data-slot=\"main\"] .mc-login-row",
+      "impl": "[class*=\"marketLoginRow\"]",
+      "layout": true,
+      "only": [
+        "market-myconfigs"
+      ]
+    },
+    {
+      "id": "mc.loginCard",
+      "label": "我的配置·登录卡",
+      "design": "[data-slot=\"main\"] .mc-login-card",
+      "impl": "[class*=\"marketLoginCard\"]",
+      "layout": true,
+      "only": [
+        "market-myconfigs"
+      ]
+    },
+    {
+      "id": "mc.myItem",
+      "label": "我的配置·条目行",
+      "design": "[data-slot=\"main\"] .mc-myitem",
+      "impl": "[class*=\"marketMyItem\"]:not([class*=\"marketMyItemTop\"]):not([class*=\"marketMyItemTitle\"]):not([class*=\"marketMyItemActions\"]):not([class*=\"marketMyItemMeta\"]):not([class*=\"marketMyItemList\"])",
+      "layout": true,
+      "only": [
+        "market-myconfigs"
+      ]
+    },
+    {
+      "id": "mc.myItemTop",
+      "label": "我的配置·条目头",
+      "design": "[data-slot=\"main\"] .mc-myitem-top",
+      "impl": "[class*=\"marketMyItemTop\"]",
+      "layout": true,
+      "only": [
+        "market-myconfigs"
+      ]
+    },
+    {
+      "id": "mc.myItemTitle",
+      "label": "我的配置·条目标题",
+      "design": "[data-slot=\"main\"] .mc-myitem-title",
+      "impl": "[class*=\"marketMyItemTitle\"]",
+      "only": [
+        "market-myconfigs"
+      ]
+    },
+    {
+      "id": "mc.myItemActs",
+      "label": "我的配置·条目动作",
+      "design": "[data-slot=\"main\"] .mc-myitem-acts",
+      "impl": "[class*=\"marketMyItemActions\"]",
+      "layout": true,
+      "only": [
+        "market-myconfigs"
+      ]
+    },
+    {
+      "id": "mc.myItemMeta",
+      "label": "我的配置·条目元信息",
+      "design": "[data-slot=\"main\"] .mc-myitem-meta",
+      "impl": "[class*=\"marketMyItemMeta\"]",
+      "only": [
+        "market-myconfigs"
+      ]
+    },
+    {
+      "id": "mc.uploadCard",
+      "label": "我的配置·上传卡",
+      "design": "[data-slot=\"main\"] .mc-upload-card",
+      "impl": "[class*=\"marketUploadCard\"]",
+      "layout": true,
+      "only": [
+        "market-myconfigs"
+      ]
+    },
+    {
+      "id": "mc.myListCard",
+      "label": "我的配置·列表卡",
+      "design": "[data-slot=\"main\"] .mc-mylist-card",
+      "impl": "[class*=\"marketMyListCard\"]",
+      "layout": true,
+      "only": [
+        "market-myconfigs"
+      ]
+    },
+    {
+      "id": "mc.myListHead",
+      "label": "我的配置·列表头",
+      "design": "[data-slot=\"main\"] .mc-mylist-head",
+      "impl": "[class*=\"marketMyListHead\"]",
+      "layout": true,
+      "only": [
+        "market-myconfigs"
       ]
     }
   ]

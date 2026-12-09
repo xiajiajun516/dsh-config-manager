@@ -1,17 +1,34 @@
 /**
- * 市场/聊天空间夹具（`market-chat`，12 屏 → 压缩后约 23 页）。
+ * market-chat 空间夹具。
  *
- * 单独成文件（同 `home-page-screens.tsx` / `sync-page-screens.tsx`）：`entry.tsx` 是三方共享，只加一行转发。
+ * 单独成文件（同 `home-page-screens.tsx` / `sync-page-screens.tsx` / `three-pages-screens.tsx`）：
+ * `entry.tsx` 是多人共享，只在它里面加一行转发，冲突面最小。
  *
- * ## 与 sync 的差别（本轮实测到的成本差）
- * `SyncPanel` 只要 3 个 props（`api/t/cmT`）；这里 `MarketPanel` 要 7 个，且
- * `MarketImportReview` 要 15 个 + `ImportPlan/Selection` 等四个重形状 ⇒ 单页成本高 3–5 倍。
+ * ## 本批覆盖（4 屏）
+ * | 屏 | 稿 | 组件 |
+ * |---|---|---|
+ * | `market-browse` | 配置市场 · 浏览（default 态） | `MarketPanel`（initialSubView='browse'） |
+ * | `market-detail` | 条目详情 · 导入复核（preview 态） | `MarketImportReview` |
+ * | `chat-entry` | 用户消息 · 回退入口（enabled 态） | `ChatEntryView` |
+ * | `market-myconfigs` | 我的配置（list 态） | `MarketPanel`（initialSubView='myconfigs'） |
+ *
+ * ## 上一版这里错在哪（已修）
+ * 上一版 `market-browse` 的条目用了 `badges: ['official', ...]` + `stars`，
+ * 而真实类型 `MarketListItem` 是 **`cacheState: 'cached'|'fresh'|'none'` + `categories` + `sections`**。
+ * 缺 `cacheState` ⇒ 列表被过滤成 0 条，页面上是「共 0 个条目 / 该市场暂无条目」——
+ * 看起来像「实现没渲染」，其实是我喂错了形状。这一版按 `.tmp/design/market-chat/market-browse.html`
+ * 的 5 个条目逐条反推。
+ *
+ * 时间基准：稿写「刚刚拉取」，用 **21:32**（与 home-page / three-pages 同一档）。
  */
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { MarketPanel } from '../../../../../src/client/market/MarketPanel.tsx'
+import { MarketImportReview } from '../../../../../src/client/market/MarketImportReview.tsx'
+import { ChatEntryNodeView } from '../../../../../src/client/chat/ChatEntryView.tsx'
 import { zh as marketZh } from '../../../../../src/client/market/market-locales.ts'
-import { makeUiT } from '../../../../../src/ui/i18n/i18n.ts'
+import { zh as chatZh } from '../../../../../src/client/chat/chat-locales.ts'
+import { makeUiT, type UiT } from '../../../../../src/ui/i18n/i18n.ts'
 import { runStore } from '../../../../../src/client/run-store.ts'
 
 const uiT = makeUiT('zh')
@@ -20,29 +37,28 @@ function makeT(dict: Record<string, unknown>) {
   return (key: string, params?: Record<string, string | number>): string => {
     const tpl = (dict as any)[key] ?? key
     if (params === undefined) return String(tpl)
-    return String(tpl).replace(/\{(\w+)\}/g, (m, k: string) => (params[k] !== undefined ? String(params[k]) : m))
+    return String(tpl).replace(/\{(\w+)\}/g, (m: string, k: string) => (params[k] !== undefined ? String(params[k]) : m))
   }
 }
-const marketT = makeT(marketZh) as any
+const marketT: any = makeT(marketZh as unknown as Record<string, unknown>)
+const chatT: any = makeT(chatZh as unknown as Record<string, unknown>)
 
-/** 稿 market-browse 的条目：前端工程规范 · 1.4.0 · 官方配置 · 前端 · 已缓存 · ⭐128 */
-const marketItems = [
-  {
-    id: 'fe-standards',
-    name: '前端工程规范',
-    version: '1.4.0',
-    author: 'xiajiajun516',
-    description: '统一 ESLint + Prettier + TS 严格档',
-    badges: ['official', 'frontend', 'cached'],
-    stars: 128,
-    updatedAt: '2026-11-28',
-  },
-]
+const TP_BASELINE = new Date('2026-12-07T21:32:00').getTime()
+function freezeClock(): void {
+  const ParentDate: any = (globalThis as any).Date
+  class FrozenDate extends ParentDate {
+    constructor(...args: any[]) {
+      if (args.length === 0) super(TP_BASELINE)
+      else super(...(args as []))
+    }
+    static now() { return TP_BASELINE }
+  }
+  ;(globalThis as any).Date = FrozenDate
+}
 
 /**
- * 未显式实现的方法一律返回 Promise.resolve(null) —— 夹具只比静态样式，不驱动交互。
- * **`t` / `ts` / `uiT` 必须给翻译器**：`MarketPanel` 里 `api.t` 的类型是 `UiT`，
- * 喂成方法或喂成 market 命名空间字典都会让文案回落成键名（sync 那轮踩过两次）。
+ * 未显式实现的方法一律返回 Promise.resolve(null)。
+ * `t` / `ts` / `uiT` 必须给翻译器（`api.t` 的类型是 UiT，喂方法或喂字典都会让文案回落成键名）。
  */
 function lazyApi(overrides: Record<string, unknown>): any {
   return new Proxy(overrides, {
@@ -54,14 +70,106 @@ function lazyApi(overrides: Record<string, unknown>): any {
   })
 }
 
+/* =========================================================================
+ * market-browse（M-1 default 态）
+ * 稿：工具条（浏览市场 / 我的配置）+ 市场仓库（拉取最新 / 浏览）
+ *     + 筛选（搜索 + 全部类别 / 全部分区 / 全部来源 / 默认排序）+ 「共 42 个条目」+ 5 张条目卡。
+ * ========================================================================= */
+const marketItems: any[] = [
+  {
+    id: 'fe-standards',
+    name: '前端工程规范',
+    version: '1.4.0',
+    author: 'xiajiajun516',
+    description: '统一 ESLint + Prettier + TS 严格档',
+    categories: ['frontend'],
+    cacheState: 'cached',
+    sections: ['settings', 'skills'],
+    stars: 128,
+    updatedAt: '2026-11-28',
+  },
+  {
+    id: 'terminal-workflow',
+    name: '终端工作流',
+    version: '0.9.2',
+    author: 'devtools-lab',
+    description: 'zsh 别名、fzf 与 starship 预设',
+    categories: ['terminal'],
+    cacheState: 'fresh',
+    sections: ['settings', 'prompts'],
+    stars: 46,
+    updatedAt: '2026-12-07',
+  },
+  {
+    id: 'code-review-skill',
+    name: '代码评审技能包',
+    version: '2.1.0',
+    author: 'xiajiajun516',
+    description: 'code-review 技能的 personas 与检查清单',
+    categories: ['skills'],
+    cacheState: 'cached',
+    sections: ['skills', 'prompts'],
+    stars: 96,
+    updatedAt: '2026-11-20',
+  },
+  {
+    id: 'mcp-collection',
+    name: 'MCP 服务器合集',
+    version: '0.3.1',
+    author: 'mcp-collective',
+    description: '常用 MCP server 一键导入',
+    categories: ['mcp'],
+    cacheState: 'none',
+    sections: ['mcp'],
+    stars: 21,
+    updatedAt: '2026-10-30',
+  },
+  {
+    id: 'cn-writing',
+    name: '中文写作指令集',
+    version: '1.0.0',
+    author: 'xiajiajun516',
+    description: '写作分区的中文提示词模板',
+    categories: ['writing'],
+    cacheState: 'cached',
+    sections: ['prompts'],
+    stars: 8,
+    updatedAt: '2026-11-02',
+  },
+]
+
+const browseResponse: any = {
+  ok: true,
+  items: marketItems,
+  total: 42,
+  categories: ['frontend', 'terminal', 'skills', 'mcp', 'writing'],
+  sections: ['settings', 'prompts', 'skills', 'mcp'],
+  sources: [],
+}
+
+/* 启动序列（MarketPanel.tsx:286）：`api.status()` → 若 `bootAutoRefreshed !== true` 则
+   `api.refresh()` + `api.browse()` 才把 items 灌进 state。
+   所以 status / refresh 两个方法**必须给**，而且 status 要回 `bootAutoRefreshed: false`
+   —— 上一版漏了它们，`status()` 落到 Proxy 兜底的 `null` → 整个拉取分支被跳过 → 列表恒空
+   （页面显示「共 0 个条目 / 该市场暂无条目」，看着像实现没渲染）。 */
 const marketApi = lazyApi({
-  t: uiT,
-  ts: uiT,
-  browse: () => Promise.resolve({ items: marketItems, total: 1, categories: [], sections: [], sources: [] }),
-  list: () => Promise.resolve({ items: marketItems, total: 1 }),
+  status: () => Promise.resolve({
+    ok: true,
+    bootAutoRefreshed: false,
+    repoUrl: 'https://github.com/xiajiajun516/dsh-market',
+    cached: true,
+    itemCount: marketItems.length,
+  }),
+  refresh: () => Promise.resolve({ ok: true, items: marketItems, total: 42 }),
+  browse: () => Promise.resolve(browseResponse),
+  list: () => Promise.resolve(browseResponse),
 })
 
-function BrowseBody() {
+function syncApiStub(): any {
+  return lazyApi({})
+}
+
+function BrowseBody({ t }: { t: any }) {
   return (
     <MarketPanel
       api={marketApi}
@@ -69,28 +177,133 @@ function BrowseBody() {
       importApi={marketApi}
       syncApi={syncApiStub()}
       t={marketT}
-      cmT={cmT}
+      cmT={t}
       initialSubView="browse"
     />
   )
 }
 
-/** `syncApi` 在 MarketPanel 里只用于「发布后同步」的少数分支，Proxy 兜底即可。 */
-function syncApiStub(): any {
-  return lazyApi({})
+/* =========================================================================
+ * market-myconfigs（M-3 list 态）
+ * 稿：登录态已登录 + 列表（我的条目：名称 / 版本 / 分区 / 操作）。
+ * ========================================================================= */
+const myItems: any[] = [
+  { id: 'fe-standards', name: '前端工程规范', version: '1.4.0', author: 'xiajiajun516', description: '统一 ESLint + Prettier + TS 严格档', categories: ['frontend'], sections: ['settings', 'skills'], status: 'merged', repoUrl: 'xiajiajun516/dsh-market', prUrl: null, updatedAt: '2026-11-28' },
+  { id: 'code-review-skill', name: '代码评审技能包', version: '2.1.0', author: 'xiajiajun516', description: 'code-review 技能的 personas 与检查清单', categories: ['skills'], sections: ['skills', 'prompts'], status: 'open', repoUrl: 'xiajiajun516/dsh-market', prUrl: 'https://github.com/xiajiajun516/dsh-market/pull/12', updatedAt: '2026-11-20' },
+  { id: 'cn-writing', name: '中文写作指令集', version: '1.0.0', author: 'xiajiajun516', description: '写作分区的中文提示词模板', categories: ['writing'], sections: ['prompts'], status: 'merged', repoUrl: 'xiajiajun516/dsh-market', prUrl: null, updatedAt: '2026-11-02' },
+  { id: 'mcp-bundle', name: 'MCP 服务器合集', version: '0.3.1', author: 'xiajiajun516', description: '常用 MCP server 一键导入', categories: ['mcp'], sections: ['mcp'], status: 'open', repoUrl: 'xiajiajun516/dsh-market', prUrl: 'https://github.com/xiajiajun516/dsh-market/pull/18', updatedAt: '2026-10-30' },
+]
+/* 「我的配置」的数据入口是 `meStatus` / `meItems`（MyConfigsApi），不是 browse/list。 */
+const myConfigsApi = lazyApi({
+  status: () => Promise.resolve({ ok: true, bootAutoRefreshed: false }),
+  refresh: () => Promise.resolve({ ok: true }),
+  browse: () => Promise.resolve(browseResponse),
+  list: () => Promise.resolve(browseResponse),
+  meStatus: () => Promise.resolve({
+    ok: true,
+    loggedIn: true,
+    login: 'xiajiajun516',
+    repoUrl: 'xiajiajun516/dsh-market',
+    repoExists: true,
+    authFailed: false,
+  }),
+  meItems: () => Promise.resolve({ items: myItems }),
+})
+
+function MyConfigsBody({ t }: { t: any }) {
+  return (
+    <MarketPanel
+      api={marketApi}
+      myConfigsApi={myConfigsApi}
+      importApi={marketApi}
+      syncApi={syncApiStub()}
+      t={marketT}
+      cmT={t}
+      initialSubView="myconfigs"
+    />
+  )
 }
 
-let cmT: any = (k: string) => k
+/* =========================================================================
+ * market-detail（M-2 preview 态：条目详情 · 导入复核）
+ * 稿：条目头（名称 / 版本 / 作者）+ 供应链警示 + 预览（将导入 N 个分区）+ 内容选择 + 确认。
+ * 组件 `MarketImportReview` 要 15 个 props，plan/selection/resolutions 都得给真形状。
+ * ========================================================================= */
+const reviewPlan: any = {
+  estimatedActions: { settings: 30, prompts: 74 },
+  missingSecrets: [],
+  needsRestart: true,
+  /* `pathMappings` 必须给：组件在概览里读 `plan.pathMappings.length`（MarketImportReview.tsx:261），
+     缺字段整棵组件直接抛 TypeError（实测「Cannot read properties of undefined (reading 'length')」）。 */
+  pathMappings: [],
+  items: [
+    { id: 'i1', kind: 'Create', target: 'settings/model.json', adapter: 'settings', unitId: 'settings', label: 'settings/model.json', description: '新增键 model.default', severity: 'info', sections: ['settings'], paths: [] },
+    { id: 'i2', kind: 'Update', target: 'prompts/system.md', adapter: 'prompts', unitId: 'prompts', label: 'prompts/system.md', description: '内容不同', severity: 'info', sections: ['prompts'], paths: [] },
+  ],
+}
+const reviewSelection: any = { sections: ['settings', 'prompts'], excluded: [] }
 
-export function renderMarketPageScreen(screen: string, root: HTMLElement, t: any, _uiT?: any): boolean {
-  cmT = t
-  if (!screen.startsWith('market-') && !screen.startsWith('chat-')) return false
+function ReviewBody({ t }: { t: any }) {
+  return (
+    <MarketImportReview
+      importApi={marketApi}
+      t={marketT}
+      cmT={t}
+      zipPath="fixture/market-item.zip"
+      plan={reviewPlan}
+      selection={reviewSelection}
+      onSelectionChange={() => {}}
+      resolutions={{}}
+      onResolutionsChange={() => {}}
+      onPlanChange={() => {}}
+      importing={false}
+      onImportingChange={() => {}}
+      result={null}
+      onResultChange={() => {}}
+      onErrorChange={() => {}}
+    />
+  )
+}
 
+/* =========================================================================
+ * chat-entry（C-1 enabled 态：用户消息 · 回退入口）
+ * 稿：一条用户气泡（文本 + 时间 + 复制）+ 右侧「回退」按钮。
+ * `ChatEntryView` 是宿主节点渲染器：`node` 是会话日志里的一条 user 事件，形状见 `ChatNodeShape`。
+ * ========================================================================= */
+const chatNode: any = {
+  id: 'evt-user-1',
+  role: 'user',
+  content: [{ type: 'text', text: '把同步页的渠道状态改成稿上的纯文本样式，先不动全站徽章。' }],
+  time: TP_BASELINE - 2 * 60 * 1000,
+  /* 回退按钮的状态机读 `node.location.turn`（chat-entry-view.ts 的 chatEntryTurnPhase）：
+     kind='turn' + status='closed' 才是稿上的「可点」态。 */
+  location: { kind: 'turn', turn: { index: 3, status: 'closed' } },
+}
+
+function ChatBody() {
+  return (
+    <ChatEntryNodeView
+      node={chatNode}
+      sessionId={'a'.repeat(32)}
+      t={chatT}
+    />
+  )
+}
+
+const SCREENS: Record<string, (props: { t: any, uiT: UiT }) => JSX.Element> = {
+  'market-browse': ({ t }) => <BrowseBody t={t} />,
+  'market-myconfigs': ({ t }) => <MyConfigsBody t={t} />,
+  'market-detail': ({ t }) => <ReviewBody t={t} />,
+  'chat-entry': () => <ChatBody />,
+}
+
+export const MARKET_CHAT_SCREENS = Object.keys(SCREENS)
+
+export function renderMarketPageScreen(screen: string, root: HTMLElement, t: any, uiT?: any): boolean {
+  const Screen = SCREENS[screen]
+  if (Screen === undefined) return false
+  freezeClock()
   const r: Root = createRoot(root)
-  if (screen === 'market-browse') {
-    r.render(<BrowseBody />)
-    return true
-  }
-  /* 其余屏本轮未造（见 state-inventory.md §9 / restore-workload.md 未量清单）。 */
-  return false
+  r.render(<Screen t={t} uiT={uiT ?? makeUiT('zh')} />)
+  return true
 }
