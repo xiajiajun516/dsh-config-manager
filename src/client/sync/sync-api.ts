@@ -45,8 +45,8 @@ import type { SyncV2DashboardView, SyncV2DevicesView, SyncV2DiffView, SyncV2Rest
 import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts';
 import type { SyncV2TaskAction } from '../../ui/sync-v2/task-actions.ts';
 import type { ExportPreviewResponse } from '../api.ts';
-import type { UiT } from '../../ui/i18n.ts';
-import { repoCreateBody } from '../../ui/sync-repository-picker.ts';
+import type { UiT } from '../../ui/i18n/i18n.ts';
+import { repoCreateBody } from '../../ui/sync/sync-repository-picker.ts';
 
 /** 同步端点常量：**唯一来源** = `common/routes.ts`（W4 单点化），此处重导出保持既有导入面。 */
 export { SYNC_API };

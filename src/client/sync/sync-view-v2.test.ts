@@ -12,7 +12,7 @@ import {
   isBulkDecidable, isReviewItem, isToolchainChangeItem,
   keepLocalAll, needsGitToken, reviewItems, summarizeConfirmItems, useRemoteAll,
 } from './sync-view.ts'
-import { zhUiT } from '../../ui/i18n.ts'
+import { zhUiT } from '../../ui/i18n/i18n.ts'
 
 /* ---------------------------------------------------------------- 一键同步差异确认 */
 

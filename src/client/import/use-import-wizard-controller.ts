@@ -7,15 +7,15 @@
  * 行为与视觉保持不变（JSX 逐字搬运，仅参数化）。
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ConflictCollector } from '../../ui/conflict-view.ts'
-import type { FlowPhase } from '../../ui/flow.ts'
-import { applicablePathIssues, importFlowFlags, importPreviewStageAfter, nextImportPhase, type ImportFlowInputs } from '../../ui/import-wizard.ts'
+import { ConflictCollector } from '../../ui/sync/conflict-view.ts'
+import type { FlowPhase } from '../../ui/shell/flow.ts'
+import { applicablePathIssues, importFlowFlags, importPreviewStageAfter, nextImportPhase, type ImportFlowInputs } from '../../ui/import/import-wizard.ts'
 import {
   DEFAULT_SESSION_FORMAT_DISPOSITION,
   sessionFormatFactsFromAnalysis,
   sessionFormatSkipUnits,
   type SessionFormatDisposition,
-} from '../../ui/session-format-disposition.ts'
+} from '../../ui/session/session-format-disposition.ts'
 import type { ConsultReport } from '../../core/migration-consult.ts'
 import type { ConfigManagerApi, UploadResponse } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
@@ -24,7 +24,7 @@ import { beginFlight, isInFlight, useFlight } from '../in-flight.ts'
 import {
   buildSelectedPlan, defaultSelectionFromPlan, effectiveImportPlan, effectiveImportSelection, excludedPlanItems,
   planWriteSections, sectionsFromPlan, selectionHasItems, type Selection,
-} from '../../ui/selection-model.ts'
+} from '../../ui/selection/selection-model.ts'
 import { applyPickedFile, cancelSelection, fileSelectModel } from './import-file-select.ts'
 import { ConfigManagerApiError } from '../common/infra/http.ts'
 // 只 import 零依赖常量模块（utils/shared-constants）：这里若 import security/container-kind.ts，

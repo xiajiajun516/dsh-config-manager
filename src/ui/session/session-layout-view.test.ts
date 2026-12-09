@@ -40,7 +40,7 @@ import type {
   SessionLayoutPlanView,
 } from './session-layout-view.ts';
 import type { SessionHealthResponse, SessionHealthRowView } from './session-inventory-view.ts';
-import { en as recoveryEn, zh as recoveryZh } from '../client/recovery/recovery-locales.ts';
+import { en as recoveryEn, zh as recoveryZh } from '../../client/recovery/recovery-locales.ts';
 
 /* ------------------------------------------------------------------ 夹具 */
 

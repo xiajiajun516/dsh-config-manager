@@ -100,3 +100,38 @@ foreign/claude-sessions.ts                    ← 没移
 | `src/client/css-ref-guard.test.ts` | 按 `src/client/**/*.tsx` 扫，路径无关 → 跑一遍确认 |
 | `arch:check` / `dependency-cruiser` | 配置里若有 `common/*` 路径规则，同轮改（先核 `.dependency-cruiser.cjs`） |
 | `AGENTS.md` 的「复用优先查库序」 | **本轮不改**（等 5.2/5.4/5.5 全做完一次性改） |
+
+---
+
+## 5.5 `src/ui/` 119 文件 → 14 个流程目录（2026-12-09 落表）
+
+> 上文的 5.3 假设已被推翻：实际按「一产品一目录」整族移动（`89e09148` + `bf49e454`），
+> 31 个产品目录 / 93 文件，根只留 29 个共享地基。**上文「产品内部分裂」一节到此作废。**
+
+分组轴 = **既有文件名前缀 + 职责**；前缀规则兜底，无前缀的 20 个按职责显式列表。
+`src/ui/sync-v2/`（12 文件）是既有结构，**原样不动**。
+
+| 目标目录 | 文件数 | 成员（去 `.ts`） |
+| --- | ---: | --- |
+| `sync/` | 22 | `sync-`×8 与 `conflict-groups` / `conflict-view` / `diff-view`（含各自测试） |
+| `import/` | 16 | `import-`×6、`market-import`、`extras-confirm-view`（含测试） |
+| `overview/` | 12 | `overview-view` / `my-configs-view` / `runs-view` / `next-steps` / `star-prompt` / `release-notes-prompt` |
+| `session/` | 10 | `session-`×5（`compare-facts` / `format-disposition` / `inventory-view` / `issue-labels` / `layout-view`） |
+| `backup/` | 8 | `backup-inspect` / `backup-schedule` / `snapshots-view` / `restore-plan-view` |
+| `profiles/` | 5 | `dsh-profiles-view` / `dsh-profiles-incomplete-view` / `identity-migration` |
+| `rollback/` | 4 | `rollback-normalize` / `rollback-path` / `rollback-view` |
+| `selection/` | 4 | `selection-model` / `select-model` |
+| `library/` | 4 | `artifact-view` / `disk-usage-view` |
+| `shell/` | 26 | 横切基础件与视图模型：`nav-model` / `menu-placement` / `mid-ellipsis` / `badge-tone` / `commands` / `errors` / `progress` / `flow` / `types` / `test-helpers` / `history-model` / `report` / `data-dir-hints` / `migration-consult-view` |
+| `coverage/` | 2 | `coverage-audit-view` |
+| `i18n/` | 2 | `i18n` |
+| `foreign/` | 2 | `foreign-view` |
+| `export/` | 2 | `export-flow` |
+| **合计** | **119** | 根上不留文件（119 全部有归属） |
+
+**命名口径**：目录名一律取「流程/领域」，不取实现形态（不叫 `views/`、`models/`）。
+`shell/` 是唯一例外，收的是**不属于任何单页流程**的横切件 —— 若将来超过 40 文件，按
+`ui/nav/` + `ui/format/` 再切。
+
+**跟着改的守卫**：`tests/file-size-ratchet.test.ts` 里 `src/ui/rollback-view.ts` 与
+`src/ui/rollback-path.ts` 的登记路径；`check-layout.mjs` 的 `['ui', 119]` 登记行随实测下调或删除。

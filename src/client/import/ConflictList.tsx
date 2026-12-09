@@ -31,9 +31,9 @@
  * - 渲染点由 `src/client/common/plan-text-redaction.test.ts` 源码守卫**按渲染点**钉死（G-05 修正过期路径）。
  */
 import { useState } from 'react'
-import { ConflictCollector } from '../../ui/conflict-view.ts'
-import { groupConflictViews, pendingConflictCount } from '../../ui/conflict-groups.ts'
-import type { ConflictGroupKey } from '../../ui/conflict-groups.ts'
+import { ConflictCollector } from '../../ui/sync/conflict-view.ts'
+import { groupConflictViews, pendingConflictCount } from '../../ui/sync/conflict-groups.ts'
+import type { ConflictGroupKey } from '../../ui/sync/conflict-groups.ts'
 import type { ItemResolution } from '../../core/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { BOOT_CRITICAL_RELS } from '../../core/boot-paths.ts'

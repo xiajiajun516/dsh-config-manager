@@ -11,7 +11,7 @@
  *  2. **不截断、不脱敏**。截断由契约（≤100 行）保证；脱敏属渲染职责
  *     （日志里可能有内嵌凭据的命令行，渲染前过 `redact()`）。
  */
-import { buildImportLogModel, importLogLevelIcon } from '../import-log.ts'
+import { buildImportLogModel, importLogLevelIcon } from '../import/import-log.ts'
 import type { SyncV2TaskRow } from './read-models.ts'
 
 /** 三类需要人看的计数（`warn`/`running` 不单列：前者并入失败提示，后者由进度条表达）。 */

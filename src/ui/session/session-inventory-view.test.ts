@@ -29,9 +29,9 @@ import {
   sessionSeverityBadgeKind,
 } from './session-inventory-view.ts';
 import type { SessionHealthResponse, SessionHealthRowView, SessionVerifyView } from './session-inventory-view.ts';
-import type { SessionHealthSeverity } from '../core/session-health.ts';
+import type { SessionHealthSeverity } from '../../core/session-health.ts';
 // 字典侧守卫用（反向依赖是刻意的：钉住「纯函数返回的键在 zh/en 里逐字存在」）。
-import { en as recoveryEn, zh as recoveryZh } from '../client/recovery/recovery-locales.ts';
+import { en as recoveryEn, zh as recoveryZh } from '../../client/recovery/recovery-locales.ts';
 
 function row(overrides: Partial<SessionHealthRowView> = {}): SessionHealthRowView {
   return {

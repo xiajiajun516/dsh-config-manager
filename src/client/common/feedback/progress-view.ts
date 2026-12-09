@@ -11,9 +11,9 @@
  * 兼容路径：无 section/item 的普通 ProgressEvent（控制器 onProgress 发出）
  * 走原逻辑 —— 阶段文案 + step/total 百分比，无徽章。
  */
-import { stageText } from '../../../ui/progress.ts'
-import type { UiT } from '../../../ui/i18n.ts'
-import type { ProgressEvent } from '../../../ui/types.ts'
+import { stageText } from '../../../ui/shell/progress.ts'
+import type { UiT } from '../../../ui/i18n/i18n.ts'
+import type { ProgressEvent } from '../../../ui/shell/types.ts'
 
 /** m3: 客户端进度事件 = ProgressEvent 超集（RunState 轮询映射产物；可 JSON 序列化）。 */
 export interface RunProgress extends ProgressEvent {

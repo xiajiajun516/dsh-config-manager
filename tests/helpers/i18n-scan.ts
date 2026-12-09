@@ -217,7 +217,7 @@ export const ZH_DICT_IDS = ['uiZh', 'zh', 'syncZh', 'marketZh', 'recoveryZh', 'h
  * 要么在此显式登记 —— 二者都必须是一次有意识的改动（**不可静默拓宽**）。
  */
 export const KNOWN_CATALOG_FILES: readonly string[] = [
-  'src/ui/i18n.ts',                          // uiZh/uiEn（makeUiT / makeLiveUiT 的目录）
+    'src/ui/i18n/i18n.ts',                    // uiZh/uiEn（makeUiT / makeLiveUiT 的目录；阶段 5.5 起在 ui/i18n/）
   'src/client/locales.ts',                   // 主字典 zh/en（ctx.locale.register(NS)）
   'src/client/history/history-locales.ts',   // historyZh/historyEn
   'src/client/market/market-locales.ts',     // marketZh/marketEn
@@ -545,17 +545,17 @@ export const I18N_ALLOWLIST: readonly I18nAllowlistEntry[] = [
     reason: 'refs/dynamic 是取证文本数据（FOREIGN_TRUTH_TABLES 字段），供 truth-table.test.ts 与各来源单测逐平台比对，从不渲染：非测试导入方全在 src/foreign/**，src/ui/foreign-view.ts 只消费 source.paths（界面文案走 ui/i18n.ts 的 foreign.paths/foreign.pathsNone）',
   },
   {
-    file: 'src/ui/test-helpers.ts',
+    file: 'src/ui/shell/test-helpers.ts',
     expectedHits: 12,
-    reason: '文件头自述仅供 src/ui/*.test.ts 使用、不参与生产构建语义；实测除 *.test.ts 外零导入方，且从 client 打包入口 src/client/index.ts 不可达（tsdown 单入口）⇒ 不进 lib/client.js',
+    reason: '文件头自述仅供 src/ui/**/*.test.ts 使用、不参与生产构建语义；实测除 *.test.ts 外零导入方，且从 client 打包入口 src/client/index.ts 不可达（tsdown 单入口）⇒ 不进 lib/client.js',
   },
   {
-    file: 'src/ui/commands.ts',
+    file: 'src/ui/shell/commands.ts',
     expectedHits: 53,
     reason: 'COMMANDS[].keywords 是命令面板的**检索同义词**、不是文案：唯一消费方 filterCommands → matchScore 只对关键词做 toLowerCase / startsWith / includes 并折成分档数值（本文件 :196-207），返回值 CommandMatch 只带 {item, disabled}，关键词从不作为文本离开本模块；面板可见标题由调用方注入 titleOf(titleKey)（:222 / :237），由壳层 src/client/common/CommandPalette.tsx:20+ 用 t(item.titleKey) 渲染客户端字典 src/client/locales.ts；文件头 :7-12 自述「零依赖、与语言无关：文案键只声明字面量联合」。中文词只是让中文用户搜得到命令，删掉只会让检索退化、不改变任何显示文本',
   },
   {
-    file: 'src/ui/errors.ts',
+    file: 'src/ui/shell/errors.ts',
     expectedHits: 6,
     reason: 'buildErrorRules() 的 match 是**正则字面量**，只对宿主产出的错误消息（可能含中文原文）做 .test() 子串判定以挑选规则（本文件 :31-76），正则本身从不进入返回值或界面；显示文本来自规则里的 UiT 键 error.*.title / error.*.action（:83-90 写进 ActionableError.title / suggestedAction），由 src/ui/i18n.ts 字典渲染，经 src/client/common/ErrorBanner.tsx 与 src/ui/import-wizard.ts 展示。中文在这里是**匹配能力**（宿主错误消息是中文时才能命中友好标题），迁走会让匹配失效',
   },
@@ -606,7 +606,7 @@ export const EN_CATALOG_FILES: readonly string[] = [
   'src/client/locales/overview-control.ts', // overviewControlZh/overviewControlEn：总览控制中心
   'src/client/locales/sessions.ts',         // sessionsZh/sessionsEn：会话归位
   'src/client/locales/foreign.ts',          // foreignZh/foreignEn：外部 agent 导入
-  'src/ui/i18n.ts',
+  'src/ui/i18n/i18n.ts',
   'src/core/messages.ts',
   'src/client/history/history-locales.ts',
   'src/client/market/market-locales.ts',

@@ -25,10 +25,10 @@ import {
   type BackupIncludeItemsSection,
   type BackupScheduleIncludeItems,
   type ExportGroup,
-} from '../../ui/backup-schedule.ts'
-import { tailWeightedEllipsis } from '../../ui/selection-model.ts'
-import { liveUiT } from '../../ui/i18n.ts'
-import { formatBytes } from '../../ui/report.ts'
+} from '../../ui/backup/backup-schedule.ts'
+import { tailWeightedEllipsis } from '../../ui/selection/selection-model.ts'
+import { liveUiT } from '../../ui/i18n/i18n.ts'
+import { formatBytes } from '../../ui/shell/report.ts'
 import { redact } from '../../security/redaction.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { ConfigManagerKey } from '../locales.ts'

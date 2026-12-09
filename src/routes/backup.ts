@@ -23,8 +23,8 @@ import {
 import type { CacheCleanupSection } from '../core/cache-cleaner.ts'
 import { scanDiskUsage } from '../core/disk-usage.ts'
 import type { DiskUsageArea, DiskUsageDirs, DiskUsagePolicyInput, DiskUsageReport } from '../core/disk-usage.ts'
-import type { DiskUsageCleanCategory } from '../ui/types.ts'
-import { validateBackupScheduleDraft } from '../ui/backup-schedule.ts'
+import type { DiskUsageCleanCategory } from '../ui/shell/types.ts'
+import { validateBackupScheduleDraft } from '../ui/backup/backup-schedule.ts'
 import { join as joinPath } from 'node:path'
 
 

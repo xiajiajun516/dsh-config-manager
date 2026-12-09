@@ -4,8 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import type { RestorePlan } from '../core/restore.ts';
-import type { RestoreChangeSummary, SnapshotChangeEntry } from '../core/snapshot-diff.ts';
+import type { RestorePlan } from '../../core/restore.ts';
+import type { RestoreChangeSummary, SnapshotChangeEntry } from '../../core/snapshot-diff.ts';
 import { isDiffableKind, toRestorePlanView, withLoadedStatus } from './restore-plan-view.ts';
 
 function plan(): RestorePlan {

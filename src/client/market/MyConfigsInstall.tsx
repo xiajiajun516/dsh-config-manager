@@ -11,9 +11,9 @@
  */
 import type { TranslateNS } from '../client-types.ts'
 import type { ConfigManagerApi } from '../api.ts'
-import type { UiT } from '../../ui/i18n.ts'
+import type { UiT } from '../../ui/i18n/i18n.ts'
 import type { MyInstallState } from './my-configs-view.ts'
-import type { Selection } from '../../ui/selection-model.ts'
+import type { Selection } from '../../ui/selection/selection-model.ts'
 import { redact } from '../../security/redaction.ts'
 import { Button } from '../common/primitives/ui.tsx'
 import { Skeleton } from '../common/feedback/Skeleton.tsx'

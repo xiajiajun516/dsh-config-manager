@@ -22,7 +22,7 @@ import {
 import {
   computeItemBadge, marketItemWarnings, marketListSummary, marketStatusText, needsReview,
 } from './view.ts';
-import { zhUiT } from '../ui/i18n.ts';
+import { zhUiT } from '../ui/i18n/i18n.ts';
 
 /* ---------------- fixtures ---------------- */
 

@@ -8,8 +8,8 @@
  * 只前进纪律（与 flow.ts 一致）：向导流程不回退，Stepper 的 state 判定也只依据
  * 当前阶段索引——之前的阶段恒为 done，之后恒为 todo，不做任何反向推断。
  */
-import type { ImportStep } from './types.ts'
-import type { FlowPhase } from './flow.ts'
+import type { ImportStep } from '../shell/types.ts'
+import type { FlowPhase } from '../shell/flow.ts'
 
 /** 用户视角阶段 key（UI 用 `import.stage.<key>` 渲染标签）。 */
 export type ImportStageKey = 'select' | 'analyze' | 'decide' | 'confirm' | 'execute' | 'done'

@@ -18,11 +18,11 @@
  * 由宿主在分析阶段就渲染进 `analysis.warnings`（`core/extras-import-hooks.ts` 的
  * `extrasGapLines`），本模块不重复也不猜。
  */
-import { isBootCriticalRel, isRawRestartRel } from '../core/boot-paths.ts'
-import type { ImportGapCode, ImportGapKind } from '../core/import-gaps.ts'
-import type { UiTextKey } from './i18n.ts'
-import type { ImportPlan, PlanItem } from '../core/types.ts'
-import type { SectionId } from '../schema/types.ts'
+import { isBootCriticalRel, isRawRestartRel } from '../../core/boot-paths.ts'
+import type { ImportGapCode, ImportGapKind } from '../../core/import-gaps.ts'
+import type { UiTextKey } from '../i18n/i18n.ts'
+import type { ImportPlan, PlanItem } from '../../core/types.ts'
+import type { SectionId } from '../../schema/types.ts'
 
 /** 一条缺口（**码 + 路径**；文案由组件按码取字典渲染，禁在此拼中文） */
 export interface ImportGapViewItem {

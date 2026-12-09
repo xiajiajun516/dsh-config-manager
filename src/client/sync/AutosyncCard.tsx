@@ -11,7 +11,7 @@
  */
 import { useEffect, useId, useMemo, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import type { UiT } from '../../ui/i18n.ts'
+import type { UiT } from '../../ui/i18n/i18n.ts'
 import { Badge, Button, Switch } from '../common/primitives/ui.tsx'
 import { Select } from '../common/primitives/Select.tsx'
 import {
@@ -24,8 +24,8 @@ import { redact } from '../../security/redaction.ts'
 import type { AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval } from './sync-api.ts'
 import type { ChannelSyncState, SyncSectionOption } from './sync-view.ts'
 import type { SectionId } from '../../schema/types.ts'
-import { autosyncIntervalKey } from '../../ui/sync-settings-view.ts'
-import type { SyncAutosyncIntervalKey } from '../../ui/sync-settings-view.ts'
+import { autosyncIntervalKey } from '../../ui/sync/sync-settings-view.ts'
+import type { SyncAutosyncIntervalKey } from '../../ui/sync/sync-settings-view.ts'
 import css from '../config-manager.module.css'
 
 /**

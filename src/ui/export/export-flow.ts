@@ -10,16 +10,16 @@
  * 依赖注入：ExportPort 由宿主在挂载时接入真实 Exporter（core/exporter.ts），
  * 测试注入内存 mock —— 本层零依赖 core 实现。
  */
-import type { Manifest, SectionId } from '../schema/types.ts';
-import { SECTION_IDS, sectionMeta } from '../schema/section-registry.ts';
-import type { ExportOptions, ExportReport } from '../core/types.ts';
+import type { Manifest, SectionId } from '../../schema/types.ts';
+import { SECTION_IDS, sectionMeta } from '../../schema/section-registry.ts';
+import type { ExportOptions, ExportReport } from '../../core/types.ts';
 import {
   EXPORT_GROUPS, type ExportCategory, type ExportGroup,
   type ProgressListener, isQuickRecommended,
-} from './types.ts';
-import { EXPORT_STAGES, ProgressTracker } from './progress.ts';
-import { renderExportReport } from './report.ts';
-import { liveUiT, type UiT, type UiTextKey } from './i18n.ts';
+} from '../shell/types.ts';
+import { EXPORT_STAGES, ProgressTracker } from '../shell/progress.ts';
+import { renderExportReport } from '../shell/report.ts';
+import { liveUiT, type UiT, type UiTextKey } from '../i18n/i18n.ts';
 
 /** UI → core 的导出端口（宿主注入 Exporter.export；测试注入 mock） */
 export interface ExportPort {

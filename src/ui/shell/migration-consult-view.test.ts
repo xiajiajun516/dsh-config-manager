@@ -3,13 +3,13 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeUiT } from './i18n.ts';
+import { makeUiT } from '../i18n/i18n.ts';
 import {
   consultView, consultVerdictBadgeKind, consultRecommendationBadgeKind,
   consultDimensionLabel, consultRecommendationLabel, consultScoreBadgeKind,
   dedupeConsultReasons, consultReasonGroups,
 } from './migration-consult-view.ts';
-import type { ConsultReport } from '../core/migration-consult.ts';
+import type { ConsultReport } from '../../core/migration-consult.ts';
 
 const t = makeUiT('zh');
 

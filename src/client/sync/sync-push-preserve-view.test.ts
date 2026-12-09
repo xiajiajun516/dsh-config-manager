@@ -16,8 +16,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { zhUiT } from '../../ui/i18n.ts';
-import { formatBytes } from '../../ui/report.ts';
+import { zhUiT } from '../../ui/i18n/i18n.ts';
+import { formatBytes } from '../../ui/shell/report.ts';
 import type { SectionId } from '../../schema/types.ts';
 import type { SyncPushPreview, SyncPushPreviewSection } from '../../sync/sync-engine.ts';
 import { en as syncEn, zh as syncZh } from './sync-locales.ts';

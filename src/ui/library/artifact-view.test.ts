@@ -12,7 +12,7 @@ import {
   ARTIFACT_BADGE_LABEL_KEY, ARTIFACT_CAPABILITY_LABEL_KEY, ARTIFACT_KIND_LABEL_KEY,
   type ArtifactInput,
 } from './artifact-view.ts'
-import { makeUiT } from './i18n.ts'
+import { makeUiT } from '../i18n/i18n.ts'
 
 const zh = makeUiT('zh')
 const en = makeUiT('en')

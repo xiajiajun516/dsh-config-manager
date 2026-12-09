@@ -8,7 +8,7 @@
  * （左红右绿），多出来的删除行只占左侧、多出来的新增行只占右侧。
  * 本层不产出文案（渲染层按 kind 决定样式与标题）。
  */
-import type { DiffHunk, DiffLine } from '../utils/line-diff.ts';
+import type { DiffHunk, DiffLine } from '../../utils/line-diff.ts';
 
 /** 行对语义：context=未变 / change=成对修改 / del=仅删除（右侧空）/ add=仅新增（左侧空） */
 export type SideKind = 'context' | 'change' | 'del' | 'add';

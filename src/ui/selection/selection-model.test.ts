@@ -26,9 +26,9 @@ import {
   visibleUnits, UNIT_RENDER_LIMIT,
   type ImportSelectionState, type Selection, type SelectionSection,
 } from './selection-model.ts'
-import { makePlan, makePlanItem } from './test-helpers.ts'
-import type { SectionId } from '../schema/types.ts'
-import type { ImportPlan, PlanItem } from '../core/types.ts'
+import { makePlan, makePlanItem } from '../shell/test-helpers.ts'
+import type { SectionId } from '../../schema/types.ts'
+import type { ImportPlan, PlanItem } from '../../core/types.ts'
 
 function node(section: SectionId, units: { id: string; label?: string; sizeBytes?: number; lockedWith?: string[] }[], sizeBytes = 100): SelectionSection {
   return {

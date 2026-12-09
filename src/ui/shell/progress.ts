@@ -5,7 +5,7 @@
  * ProgressTracker 供导出/导入控制器在调用 core 前后发出阶段事件（UI 不冻结）。
  */
 import type { ProgressEvent, ProgressListener } from './types.ts';
-import type { UiT, UiTextKey } from './i18n.ts';
+import type { UiT, UiTextKey } from '../i18n/i18n.ts';
 
 /** 导出阶段文案（规范 §29 Export 示例） */
 export const EXPORT_STAGES: readonly string[] = [

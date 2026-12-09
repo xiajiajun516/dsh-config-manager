@@ -18,7 +18,7 @@
  *  · 形状读不出（`status` 不在取值域）⇒ 不画语义色条（宁可不画，也不按猜测上色）。
  */
 import type { TranslateNS } from '../client-types.ts'
-import { rollbackPreviewFileLabel, splitRollbackPath } from '../../ui/rollback-view.ts'
+import { rollbackPreviewFileLabel, splitRollbackPath } from '../../ui/rollback/rollback-view.ts'
 import { RollbackFileIcon, type RollbackFileIconRenderer } from '../chat/RollbackFileIcon.tsx'
 import {
   previewFileStatusKnown,

@@ -16,11 +16,11 @@
  * 安全硬约束：本层只做展示推导，不接触 token / 凭据；PR URL 由调用方提供，
  * 渲染前仍过 redact() 兜底（与全站一致）。
  */
-import type { UiT } from '../../ui/i18n.ts'
+import type { UiT } from '../../ui/i18n/i18n.ts'
 import type { UploadResult } from '../../market/my-repo.ts'
 import type { MarketDownloadResult } from '../../market/types.ts'
 import type { ImportResult, ItemResolution } from '../../core/types.ts'
-import type { ImportSelectionState } from '../../ui/selection-model.ts'
+import type { ImportSelectionState } from '../../ui/selection/selection-model.ts'
 
 /* ---------------------------------------------------------------- 登录状态展示模型 */
 

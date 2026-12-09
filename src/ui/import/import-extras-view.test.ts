@@ -10,7 +10,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readOnlyItemText, readOnlyPlanItems } from './import-extras-view.ts'
-import type { ImportPlan, PlanItem } from '../core/types.ts'
+import type { ImportPlan, PlanItem } from '../../core/types.ts'
 
 function item(over: Partial<PlanItem> & { id: string }): PlanItem {
   return {

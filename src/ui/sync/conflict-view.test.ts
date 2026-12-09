@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ConflictCollector } from './conflict-view.ts';
-import { makePlan, makePlanItem } from './test-helpers.ts';
+import { makePlan, makePlanItem } from '../shell/test-helpers.ts';
 
 function conflictPlan() {
   return makePlan({

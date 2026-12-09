@@ -15,7 +15,7 @@ import assert from 'node:assert/strict'
 
 import { computeProgressView } from './progress-view.ts'
 import type { RunProgress } from './progress-view.ts'
-import { zhUiT } from '../../../ui/i18n.ts'
+import { zhUiT } from '../../../ui/i18n/i18n.ts'
 
 test('m3-render 边界: step/total 与 item/itemTotal 并存时百分比优先 step/total', () => {
   // 若误用 item/itemTotal 会算出 25%（3/12）；文档行为是优先 step/total → 33%

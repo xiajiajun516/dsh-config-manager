@@ -6,8 +6,8 @@
  *  - 输出前强制脱敏（redact），Secret 永不进入 UI/日志；
  *  - 文案经 UiT 注入（zh 源 / en 镜像，见 i18n.ts）。
  */
-import { redact } from '../security/redaction.ts';
-import { liveUiT, type UiT } from './i18n.ts';
+import { redact } from '../../security/redaction.ts';
+import { liveUiT, type UiT } from '../i18n/i18n.ts';
 
 /** 可操作错误（UI 渲染为 Reason / Suggested action 两段） */
 export interface ActionableError {

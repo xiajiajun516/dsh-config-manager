@@ -14,8 +14,8 @@
  *  - 空态分两句：`no-diff`（引擎查过、确实没有差异）与 `filter-empty`（这一类没条目，
  *    但别的类有）——两者混成一句会让用户以为差异消失了。
  */
-import { SYNC_V2_DIFF_CLASSES } from './sync-v2/read-models.ts'
-import type { SyncV2DiffClass, SyncV2DiffEntry, SyncV2DiffView } from './sync-v2/read-models.ts'
+import { SYNC_V2_DIFF_CLASSES } from '../sync-v2/read-models.ts'
+import type { SyncV2DiffClass, SyncV2DiffEntry, SyncV2DiffView } from '../sync-v2/read-models.ts'
 
 /** 筛选项：`all` + 数据面的六类（顺序即展示顺序）。 */
 export const SYNC_DIFF_FILTERS = ['all', ...SYNC_V2_DIFF_CLASSES] as const

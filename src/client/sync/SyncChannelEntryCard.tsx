@@ -15,7 +15,7 @@ import type { MoreMenuItem } from '../common/primitives/MoreMenu.tsx'
 import type { SectionId } from '../../schema/types.ts'
 import type { SyncStatusResponse } from './sync-api.ts'
 import type { SyncChannel } from './sync-view.ts'
-import { formatSyncStatusTimestamp, formatSyncUrlPreview, workdirStateKey, workdirStateBadgeKind } from '../../ui/sync-settings-view.ts'
+import { formatSyncStatusTimestamp, formatSyncUrlPreview, workdirStateKey, workdirStateBadgeKind } from '../../ui/sync/sync-settings-view.ts'
 import { channelAutosyncBadgeView, needsGitToken, SYNC_CHANNEL_LABEL_KEY, unlandedReasonText } from './sync-view.ts'
 import css from '../config-manager.module.css'
 

@@ -9,7 +9,7 @@
  * 安全（UI HARD RULES）：本模块绝不把 failed 显示为成功；所有自由文本（summary/error）
  * 由上层在渲染前过 redact()。kind / result / sections 均为枚举常量，无 secret 承载面。
  */
-import type { MigrationKind, MigrationResult, StoredMigrationHistoryEntry } from '../core/migration-history.ts';
+import type { MigrationKind, MigrationResult, StoredMigrationHistoryEntry } from '../../core/migration-history.ts';
 
 /** 结果徽章语义（Badge kind 四态中的三态；skipped 归 warn）。 */
 export function resultBadgeKind(result: MigrationResult): 'ok' | 'error' | 'warn' | 'info' {

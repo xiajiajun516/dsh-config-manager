@@ -26,7 +26,7 @@
  * 不 import React（React 壳在 ChatEntryView.tsx，便于本文件在 node --test 下零依赖直跑）。
  */
 import type { ReactNode } from 'react'
-import type { RollbackPointPort, RollbackPointSummary } from '../../ui/rollback-view.ts'
+import type { RollbackPointPort, RollbackPointSummary } from '../../ui/rollback/rollback-view.ts'
 import { findPointForTurn } from './rollback-entry-view.ts'
 
 /* ------------------------------------------------------------ 槽位常量 */

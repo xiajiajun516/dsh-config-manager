@@ -11,7 +11,7 @@
  */
 import type { TranslateNS } from '../client-types.ts'
 import type { SectionId } from '../../schema/types.ts'
-import type { UiT } from '../../ui/i18n.ts'
+import type { UiT } from '../../ui/i18n/i18n.ts'
 import type { SyncPushPreviewView, SyncPushReport } from './sync-api.ts'
 import type { PushReportView } from './sync-view.ts'
 import { pushPreviewBlocked } from './sync-view.ts'

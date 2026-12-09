@@ -6,9 +6,9 @@
  * 渲染结果只含 Reason / Suggested action / Item，绝不出现密钥原文。
  */
 import { useMemo } from 'react'
-import { toActionableError } from '../../../ui/errors.ts'
+import { toActionableError } from '../../../ui/shell/errors.ts'
 import { redact } from '../../../security/redaction.ts'
-import type { UiT } from '../../../ui/i18n.ts'
+import type { UiT } from '../../../ui/i18n/i18n.ts'
 import { Button } from '../primitives/ui.tsx'
 import { ArrowRightIcon } from '../primitives/Icon.tsx'
 import css from '../../config-manager.module.css'

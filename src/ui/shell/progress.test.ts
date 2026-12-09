@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EXPORT_STAGES, IMPORT_STAGES, ProgressTracker, stageText } from './progress.ts';
-import { makeUiT } from './i18n.ts';
+import { makeUiT } from '../i18n/i18n.ts';
 
 const enT = makeUiT('en');
 const zhT = makeUiT('zh');

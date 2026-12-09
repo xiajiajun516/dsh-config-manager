@@ -10,7 +10,7 @@
  * **未知码回落 sessions.issue.unknown，绝不裸渲染机器码**。
  * 机器码本身仍留在展示模型里（issueCodes），供诊断、测试与「未识别」判断；只由渲染侧经本表映射。
  */
-import type { SessionHealthIssueCode } from '../core/session-health.ts'
+import type { SessionHealthIssueCode } from '../../core/session-health.ts'
 
 /**
  * 问题码 → config-manager-recovery 词典键。

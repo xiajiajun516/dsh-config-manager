@@ -18,8 +18,8 @@
  *
  * 零依赖：只 import 一个注册表常量与一个类型，client 侧可直接用。
  */
-import { SECTION_IDS } from '../schema/section-registry.ts'
-import type { SectionId } from '../schema/types.ts'
+import { SECTION_IDS } from '../../schema/section-registry.ts'
+import type { SectionId } from '../../schema/types.ts'
 
 /** 分组只需要这两个字段（`SyncConfirmItem` 天然满足）。 */
 export interface SyncGroupableItem {

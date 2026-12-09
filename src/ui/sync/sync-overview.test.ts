@@ -9,8 +9,8 @@ import test from 'node:test'
 
 import { syncHeadline, syncOverviewOf, syncPageAlerts } from './sync-overview.ts'
 import type { SyncOverview } from './sync-overview.ts'
-import type { SyncV2DiffClass, SyncV2DiffView } from './sync-v2/read-models.ts'
-import { available, unavailable } from './sync-v2/availability.ts'
+import type { SyncV2DiffClass, SyncV2DiffView } from '../sync-v2/read-models.ts'
+import { available, unavailable } from '../sync-v2/availability.ts'
 
 /** 造一份差异视图（六类恒在，与 `projectDiff` 同形）。 */
 function diffView(counts: Partial<Record<SyncV2DiffClass, number>> = {}): SyncV2DiffView {

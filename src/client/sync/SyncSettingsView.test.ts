@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url'
  * 不锚注释文本，注释里出现同名字符串不会让守卫假绿。
  */
 const VIEW_PATH = fileURLToPath(new URL('./SyncPanel.tsx', import.meta.url))
-const LOGIC_PATH = fileURLToPath(new URL('../../ui/sync-settings-view.ts', import.meta.url))
+const LOGIC_PATH = fileURLToPath(new URL('../../ui/sync/sync-settings-view.ts', import.meta.url))
 /** 统一换行（守卫要按 `\n` 跨行匹配，避免 CRLF 让断言静默失真）。 */
 const readSource = (file: string): string => fs.readFileSync(file, 'utf8').split('\r\n').join('\n')
 const viewSource = readSource(VIEW_PATH)
@@ -45,7 +45,7 @@ const assemblySource = viewSource + '\n' + cardSource + '\n' + dialogsSource
  */
 
 test('t42: 纯逻辑在 ui 模块，且 ui 模块保持框架无关（不反向依赖 client / React）', () => {
-  assert.match(viewSource, /from '\.\.\/\.\.\/ui\/sync-settings-view\.ts'/, '组件必须从 ui/sync-settings-view.ts 引入纯逻辑')
+  assert.match(viewSource, /from '\.\.\/\.\.\/ui\/sync\/sync-settings-view\.ts'/, '组件必须从 ui/sync/sync-settings-view.ts 引入纯逻辑')
   assert.doesNotMatch(logicSource, /from 'react'/, 'ui 逻辑模块不得 import React')
   assert.doesNotMatch(logicSource, /from '\.\.\/client\//, 'ui 逻辑模块不得反向 import client')
 })

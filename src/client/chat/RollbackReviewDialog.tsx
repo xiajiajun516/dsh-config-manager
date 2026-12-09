@@ -34,12 +34,12 @@
 import { useEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import type { TranslateNS } from '../client-types.ts'
-import { rollbackPreviewScope, rollbackSkippedSegments } from '../../ui/rollback-view.ts'
+import { rollbackPreviewScope, rollbackSkippedSegments } from '../../ui/rollback/rollback-view.ts'
 import type {
   RollbackPointPort,
   RollbackPreviewResult,
   RollbackRewindResult,
-} from '../../ui/rollback-view.ts'
+} from '../../ui/rollback/rollback-view.ts'
 import { Badge, Banner, Button, Checkbox, Empty } from '../common/primitives/ui.tsx'
 import { SkeletonList } from '../common/feedback/Skeleton.tsx'
 import type { RollbackFileIconRenderer } from './RollbackFileIcon.tsx'

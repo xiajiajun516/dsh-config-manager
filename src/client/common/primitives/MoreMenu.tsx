@@ -26,7 +26,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
   edgeActiveIndex, initialActiveIndex, stepActiveIndex,
   type SelectOption,
-} from '../../../ui/select-model.ts'
+} from '../../../ui/selection/select-model.ts'
 import { ChevronDownIcon } from './Icon.tsx'
 // 体积纪律同 Icon.tsx：从独立模块路径取，不走桶导出。
 // 为什么不进 Icon.tsx 的图标表：本轮授权只到本文件；`⋯` 目前只有本组件一个消费方，

@@ -34,8 +34,8 @@ import {
   type SessionRepairBatchEntryView,
   type SessionRepairEntryView,
   type SessionRepairResult,
-} from '../../ui/session-inventory-view.ts'
-import { sessionIssueKey, sessionIssuesText } from '../../ui/session-issue-labels.ts'
+} from '../../ui/session/session-inventory-view.ts'
+import { sessionIssueKey, sessionIssuesText } from '../../ui/session/session-issue-labels.ts'
 import {
   sessionExportEntryState,
   sessionExportReasonText,

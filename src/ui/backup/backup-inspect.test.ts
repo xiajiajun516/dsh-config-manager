@@ -3,8 +3,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { ImportAnalysis, ImportPlan, PlanItem } from '../core/types.ts';
-import type { SectionId } from '../schema/types.ts';
+import type { ImportAnalysis, ImportPlan, PlanItem } from '../../core/types.ts';
+import type { SectionId } from '../../schema/types.ts';
 import { groupPlanItems, inspectGroupedChanges, inspectSections, inspectSummary } from './backup-inspect.ts';
 
 const ALL_SECTIONS: readonly SectionId[] = [

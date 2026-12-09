@@ -30,7 +30,7 @@ import {
 } from './sync-config.ts';
 // t88 跨侧常量守卫：共享零依赖常量 + 客户端镜像（见文件末尾的 t88 用例）
 import { S3_COMPAT_PROVIDERS as SHARED_S3_COMPAT_PROVIDERS, cloudSecretRefName } from '../utils/shared-constants.ts';
-import { S3_PROVIDERS as UI_S3_PROVIDERS } from '../ui/sync-settings-view.ts';
+import { S3_PROVIDERS as UI_S3_PROVIDERS } from '../ui/sync/sync-settings-view.ts';
 
 test('writeSyncConfig + readSyncConfig（git 通道）：写入 v3 双命名空间形态（无另一通道时不写空命名空间）', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-cfg-git2-'));
@@ -442,7 +442,7 @@ test('t32 源码守卫：地面代码里通道数组只有一处声明（其余�
  * 这条用例真实 import 命令面板与唯一事实源，逐项比对 —— 少抄 / 多抄 / 顺序漂移都必然红。
  */
 test('t32b 命令面板的同步通道搜索词 == SYNC_CHANNELS（真实 import 比对）', async () => {
-  const { COMMANDS } = await import('../ui/commands.ts');
+  const { COMMANDS } = await import('../ui/shell/commands.ts');
   const goSync = COMMANDS.find((c) => c.id === 'go.sync');
   assert.ok(goSync, '命令表必须有 go.sync，否则同步入口在面板里搜不到');
   const channelKeywords = (goSync.keywords ?? []).filter((k) =>
@@ -769,7 +769,7 @@ test('t88 跨侧常量守卫：S3 兼容商清单与云端点密钥槽位引用�
   // 宿主只 re-export；UI/客户端不得再声明字面量（防「哪天又抄回去」）
   const cfgSrc = await fs.readFile(path.join(srcRoot, 'sync', 'sync-config.ts'), 'utf8');
   assert.ok(cfgSrc.includes('export { S3_COMPAT_PROVIDERS, GIST_PROVIDER, CLOUD_SYNC_PROVIDERS };'), 'sync-config.ts 必须 re-export 兼容商清单');
-  const uiSrc = await fs.readFile(path.join(srcRoot, 'ui', 'sync-settings-view.ts'), 'utf8');
+  const uiSrc = await fs.readFile(path.join(srcRoot, 'ui', 'sync', 'sync-settings-view.ts'), 'utf8');
   assert.ok(!uiSrc.includes(providerNeedle), 'UI 侧不得再抄一份兼容商字面量（必须是共享常量别名）');
   const viewSrc = await fs.readFile(path.join(srcRoot, 'client', 'sync', 'sync-view.ts'), 'utf8');
   assert.ok(

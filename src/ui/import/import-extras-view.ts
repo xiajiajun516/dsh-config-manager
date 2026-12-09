@@ -21,8 +21,8 @@
  * `src/core/import-gaps.ts` 的分组逐条一致（`import-extras-view.test.ts` 用 parity 断言钉住
  * `(kind, code)` 序列）。
  */
-import type { ImportPlan, PlanItem } from '../core/types.ts'
-import type { SectionId } from '../schema/types.ts'
+import type { ImportPlan, PlanItem } from '../../core/types.ts'
+import type { SectionId } from '../../schema/types.ts'
 
 /* ----------------------------------------------------------------------------------
    ① 只读项（kind:'Error'）

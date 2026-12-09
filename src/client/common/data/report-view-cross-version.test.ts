@@ -21,7 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { uiEn, uiZh } from '../../../ui/i18n.ts'
+import { uiEn, uiZh } from '../../../ui/i18n/i18n.ts'
 
 const ROOT = fileURLToPath(new URL('../../../..', import.meta.url))
 const FILE = path.join(ROOT, 'src/client/common/data/ReportView.tsx')

@@ -2,13 +2,13 @@
  * UI 层测试辅助（m6-ui）：mock core 调用与样本数据。
  * 仅供 src/ui/*.test.ts 使用，不参与生产构建语义。
  */
-import type { Manifest } from '../schema/types.ts';
-import type { ExecutableEntry, ImportAnalysisPortResult } from '../core/executable-entries.ts';
+import type { Manifest } from '../../schema/types.ts';
+import type { ExecutableEntry, ImportAnalysisPortResult } from '../../core/executable-entries.ts';
 import type {
   ExportReport, ImportAnalysis, ImportDecisions, ImportPlan, ImportResult,
   PlanItem, RollbackReport, SessionFormatDisposition,
-} from '../core/types.ts';
-import type { ExportPort } from './export-flow.ts';
+} from '../../core/types.ts';
+import type { ExportPort } from '../export/export-flow.ts';
 import type { ImportPort } from './types.ts';
 
 /** 样本 manifest（UI 测试不关心真实字段，仅类型占位） */

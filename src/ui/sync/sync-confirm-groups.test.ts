@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SECTION_IDS } from '../schema/section-registry.ts';
+import { SECTION_IDS } from '../../schema/section-registry.ts';
 import {
   countBulkDecidable, groupSyncConfirmItems,
   type SyncGroupableItem,

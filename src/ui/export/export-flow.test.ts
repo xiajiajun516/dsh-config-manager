@@ -4,10 +4,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ExportFlow, failedSectionsFromResponse, normalizeExportFileName, shouldShowCrossVersionHint } from './export-flow.ts';
-import { makeUiT } from './i18n.ts';
+import { makeUiT } from '../i18n/i18n.ts';
 
 const enT = makeUiT('en');
-import { MockExportPort, makeExportReport } from './test-helpers.ts';
+import { MockExportPort, makeExportReport } from '../shell/test-helpers.ts';
 
 test('export-flow: Quick 推荐项 = defaultIncluded 且非 deviceSpecific', () => {
   const flow = new ExportFlow({ port: new MockExportPort() });

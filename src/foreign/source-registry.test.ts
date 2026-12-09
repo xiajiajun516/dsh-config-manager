@@ -144,7 +144,7 @@ const HARDCODED_SNAPSHOTS: readonly { readonly file: string; readonly what: stri
   { file: 'src/foreign/registry.test.ts', what: 'registry.test.ts 的冻结快照' },
   { file: 'src/routes/foreign.test.ts', what: 'routes/foreign.test.ts 的硬编码快照' },
   { file: 'src/cli/import-source.test.ts', what: 'cli/import-source.test.ts 的硬编码循环' },
-  { file: 'src/ui/foreign-view.test.ts', what: 'ui/foreign-view.test.ts 的硬编码清单' },
+  { file: 'src/ui/foreign/foreign-view.test.ts', what: 'ui/foreign-view.test.ts 的硬编码清单' },
 ];
 
 for (const snap of HARDCODED_SNAPSHOTS) {

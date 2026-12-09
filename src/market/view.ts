@@ -6,7 +6,7 @@
  * 硬不变式：供应链警示恒生成（marketItemWarnings 不论 status 都返回警示行，
  * 因为任何市场下载内容都视为不可信）；needsReview 恒 true（不提供「自动信任该来源」的默认）。
  */
-import type { UiT } from '../ui/i18n.ts';
+import type { UiT } from '../ui/i18n/i18n.ts';
 import type {
   MarketIndexItem, MarketItemDetail, MarketItemManifest, MarketListItem, MarketSummary,
 } from './types.ts';

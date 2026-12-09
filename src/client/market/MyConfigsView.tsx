@@ -50,14 +50,14 @@ import {
 import type {
   LoginView, MyConfigForm, MeStatusData, MyInstallSlice, MyInstallState, MyWizardSlice, MyWizardState,
 } from './my-configs-view.ts'
-import type { Selection } from '../../ui/selection-model.ts'
+import type { Selection } from '../../ui/selection/selection-model.ts'
 import {
   INITIAL_MY_GITHUB_FLOW, MY_LISTING_POLL_INTERVAL_MS, myEntryRepoUrl, myGithubFlowAfterCancel,
   myGithubFlowAfterFailure, myGithubFlowAfterPoll, myGithubFlowFromStart, myGithubFlowPolling,
   myGithubFlowStarting, myGithubStartDelayMs, myListingPollStep, myPickerSelection,
   myShouldResetWizardOnDisclaimerCancel,
-} from '../../ui/my-configs-view.ts'
-import type { MyGithubFlowState } from '../../ui/my-configs-view.ts'
+} from '../../ui/overview/my-configs-view.ts'
+import type { MyGithubFlowState } from '../../ui/overview/my-configs-view.ts'
 import { MyConfigsInstall } from './MyConfigsInstall.tsx'
 import { MyConfigsList } from './MyConfigsList.tsx'
 import { MyConfigsLoginCard } from './MyConfigsLoginCard.tsx'

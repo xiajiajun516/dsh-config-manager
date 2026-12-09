@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { diffLines } from '../utils/line-diff.ts';
+import { diffLines } from '../../utils/line-diff.ts';
 import { countSideRows, diffLineCounts, hunkHeader, maxLineDigits, toSideBySide } from './diff-view.ts';
 
 test('V-01 成对修改：3 删 1 增 → 1 个 change 行对 + 2 个 del 行对（左有右空）', () => {

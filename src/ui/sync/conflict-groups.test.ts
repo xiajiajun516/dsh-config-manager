@@ -6,10 +6,10 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SECTION_IDS } from '../schema/section-registry.ts';
-import type { SectionId } from '../schema/types.ts';
-import type { ConflictViewItem } from './types.ts';
-import { makePlanItem } from './test-helpers.ts';
+import { SECTION_IDS } from '../../schema/section-registry.ts';
+import type { SectionId } from '../../schema/types.ts';
+import type { ConflictViewItem } from '../shell/types.ts';
+import { makePlanItem } from '../shell/test-helpers.ts';
 import { groupConflictViews, pendingConflictCount } from './conflict-groups.ts';
 
 function view(id: string, adapter: SectionId, requiresPerItem = false): ConflictViewItem {

@@ -38,7 +38,7 @@ import type { AuditClock, AuditFs, AuditLimits, CoverageAuditCache } from '../co
 import { parseAuditReport } from '../schema/audit-report.ts'
 import type { AuditReport } from '../schema/audit-report.ts'
 import { DEFAULT_MAX_JSON_BYTES } from '../utils/json.ts'
-import type { CoverageAuditResponse } from '../ui/types.ts'
+import type { CoverageAuditResponse } from '../ui/shell/types.ts'
 
 /**
  * 本组唯一一条路由的路径（计数口径见 `src/routes/kit.ts` 头注释）。

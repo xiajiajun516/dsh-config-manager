@@ -33,9 +33,9 @@ import {
   applyChildUnitParentCoupling, applySessionAttachmentCoupling, childUnitsOf, nestedChildUnitIds, sessionChildUnits,
   type PluginTreeLeaf, type Selection, type SelectionSection, type SelectionUnit, type SessionParentChange,
   type SessionWorkspaceCouplingFocus,
-} from '../../../ui/selection-model.ts'
-import type { ExportGroup } from '../../../ui/types.ts'
-import { formatBytes } from '../../../ui/report.ts'
+} from '../../../ui/selection/selection-model.ts'
+import type { ExportGroup } from '../../../ui/shell/types.ts'
+import { formatBytes } from '../../../ui/shell/report.ts'
 import { redact } from '../../../security/redaction.ts'
 import { Badge, Button, Checkbox, Empty, Spinner } from '../primitives/ui.tsx'
 import { Skeleton } from '../feedback/Skeleton.tsx'

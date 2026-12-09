@@ -18,9 +18,9 @@
  * 绝不猜：`target` 未知（本机版本解析不到）或探针没给出可读性结论时，一律**不阻断、
  * 不跳过**，只按「未验证」如实呈现。
  */
-import type { ImportAnalysis, PlanItem, SessionFormatDisposition } from '../core/types.ts'
-import type { Selection } from './selection-model.ts'
-import { isPlanItemExcluded } from './selection-model.ts'
+import type { ImportAnalysis, PlanItem, SessionFormatDisposition } from '../../core/types.ts'
+import type { Selection } from '../selection/selection-model.ts'
+import { isPlanItemExcluded } from '../selection/selection-model.ts'
 
 /** 三种处置（类型定义在 core/types.ts —— 它是 client ↔ host 的线上契约）。 */
 export type { SessionFormatDisposition }

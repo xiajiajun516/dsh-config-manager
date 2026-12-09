@@ -23,7 +23,7 @@
  */
 import { Fragment } from 'react'
 import { redact } from '../../../security/redaction.ts'
-import { diffLineCounts, maxLineDigits, toSideBySide, type SideBySideRow } from '../../../ui/diff-view.ts'
+import { diffLineCounts, maxLineDigits, toSideBySide, type SideBySideRow } from '../../../ui/sync/diff-view.ts'
 import type { DiffHunk } from '../../../utils/line-diff.ts'
 import css from '../../config-manager.module.css'
 

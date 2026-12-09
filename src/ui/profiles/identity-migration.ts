@@ -12,8 +12,8 @@
  *
  * 只读 `core/selection-model.ts` 的**类型**：判定与映射在 core，文案在这层（core 不碰 UI 文案）。
  */
-import type { IdentityMigrationPreview } from '../core/selection-model.ts';
-import type { UiT } from './i18n.ts';
+import type { IdentityMigrationPreview } from '../../core/selection-model.ts';
+import type { UiT } from '../i18n/i18n.ts';
 
 /**
  * 把迁移预览渲染成用户可读的句子。

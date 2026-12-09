@@ -14,7 +14,7 @@ import {
   marketPickerNodes, marketReviewSteps, marketSectionSummaries, marketSelectionSummary,
   marketUnitIndex, nextMarketStep, prevMarketStep, selectedHighRiskSections,
 } from './market-import.ts'
-import { effectiveImportSelection, planAdapters, type Selection } from './selection-model.ts'
+import { effectiveImportSelection, planAdapters, type Selection } from '../selection/selection-model.ts'
 
 /** 组件真正走的入口：市场通道没有自己的默认态（null 态 → 与导入页同一个默认全选）。 */
 function defaultMarketSelection(plan: ImportPlan): Selection {
@@ -22,8 +22,8 @@ function defaultMarketSelection(plan: ImportPlan): Selection {
   assert.ok(sel !== null)
   return sel
 }
-import type { ImportPlan, PlanItem } from '../core/types.ts'
-import type { SectionId } from '../schema/types.ts'
+import type { ImportPlan, PlanItem } from '../../core/types.ts'
+import type { SectionId } from '../../schema/types.ts'
 
 function item(partial: Partial<PlanItem> & { id: string; adapter: SectionId }): PlanItem {
   return { kind: 'Create', description: partial.id, severity: 'info', ...partial } as PlanItem

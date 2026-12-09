@@ -32,12 +32,12 @@ import { Badge, Banner, Button, Card, Checkbox, Segmented, Switch } from '../com
 import { Modal } from '../common/primitives/Modal.tsx'
 import { ContentPicker } from '../common/data/ContentPicker.tsx'
 import { Skeleton } from '../common/feedback/Skeleton.tsx'
-import type { SelectionSection } from '../../ui/selection-model.ts'
+import type { SelectionSection } from '../../ui/selection/selection-model.ts'
 import {
   initialSessionPicks, pickedSessionIds, sessionPickerSelection,
-} from '../../ui/sync-settings-view.ts'
-import type { SyncChannelSettingsPatch } from '../../ui/sync-settings-view.ts'
-import type { UiT } from '../../ui/i18n.ts'
+} from '../../ui/sync/sync-settings-view.ts'
+import type { SyncChannelSettingsPatch } from '../../ui/sync/sync-settings-view.ts'
+import type { UiT } from '../../ui/i18n/i18n.ts'
 import { DEFAULT_SYNC_SESSIONS_LIMIT, autosyncEffectiveOptions, isManualOnlySyncSection, manualSyncOnlySectionIds, syncSectionGroups } from './sync-view.ts'
 import type { ChannelSyncState, SyncSectionOption } from './sync-view.ts'
 import { SyncSecuritySection } from './SyncSecuritySection.tsx'

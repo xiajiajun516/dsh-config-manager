@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { ConfigManagerApiError } from '../api.ts';
 import { MARKET_API, MarketApi } from './market-api.ts';
-import { zhUiT } from '../../ui/i18n.ts';
+import { zhUiT } from '../../ui/i18n/i18n.ts';
 
 interface FetchCall {
   url: string;

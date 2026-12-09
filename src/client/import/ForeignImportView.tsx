@@ -27,7 +27,7 @@
 import { useEffect, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { ConfigManagerApi, ForeignImportResponse } from '../api.ts'
-import type { UiT } from '../../ui/i18n.ts'
+import type { UiT } from '../../ui/i18n/i18n.ts'
 import {
   foreignAgentPrompt,
   foreignImportFailure,
@@ -37,7 +37,7 @@ import {
   foreignSourcesViewModel,
   type ForeignImportFailure,
   type ForeignSourceRow,
-} from '../../ui/foreign-view.ts'
+} from '../../ui/foreign/foreign-view.ts'
 import { Badge, Banner, Button, Card, SectionTitle, Spinner } from '../common/primitives/ui.tsx'
 import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
 import { CopyButton } from '../common/primitives/CopyButton.tsx'

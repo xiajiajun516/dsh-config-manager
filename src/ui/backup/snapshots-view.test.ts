@@ -8,9 +8,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import type { RestoreActionKind, RestorePlan } from '../core/restore.ts'
-import type { SnapshotMeta } from '../core/restore.ts'
-import type { BackupFileMeta } from '../sync/backup-files.ts'
+import type { RestoreActionKind, RestorePlan } from '../../core/restore.ts'
+import type { SnapshotMeta } from '../../core/restore.ts'
+import type { BackupFileMeta } from '../../sync/backup-files.ts'
 import {
   INITIAL_SNAPSHOTS_PANEL_STATE,
   backupIntervalLabelKey,

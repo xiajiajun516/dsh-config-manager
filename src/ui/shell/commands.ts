@@ -15,7 +15,7 @@
 // 通道搜索词只认**唯一事实源** `SYNC_CHANNELS`（`src/utils/shared-constants.ts`，零依赖，
 // client 侧已有多处运行时 import 先例）。这里绝不再抄一份清单：手写镜像漏过 s3/gist，
 // 结果搜这两个通道名时「同步」一条命令都不出现（审计 P10-1）。通道增删时这里自动跟随。
-import { SYNC_CHANNELS } from '../utils/shared-constants.ts'
+import { SYNC_CHANNELS } from '../../utils/shared-constants.ts'
 
 /** 命令分组（渲染顺序见 `COMMAND_GROUP_ORDER`）。 */
 export type CommandGroup = 'navigate' | 'library' | 'action' | 'view' | 'rescue'

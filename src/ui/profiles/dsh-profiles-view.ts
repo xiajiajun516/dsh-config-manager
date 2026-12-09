@@ -8,12 +8,12 @@
  * 依赖方向：只从 `src/profiles/dsh-profile-shared.ts`（零依赖）取类型与纯函数——
  * 绝不 import 用 node fs 的引擎（否则 client bundle 会带上 node 内置模块依赖而整插件不加载）。
  */
-import { formatMinuteStamp, parseDateInput } from '../utils/time.ts'
+import { formatMinuteStamp, parseDateInput } from '../../utils/time.ts'
 import {
   checkProfileName, isLaunchableShape, isManagedProfileName,
   type DshProfileCopyWarning, type DshProfileIssue, type DshProfileLaunchResult, type DshProfileLaunchWarning,
   type DshProfileMeta, type DshProfileRunningView, type DshProfileShape, type DshProfileStopOutcome,
-} from '../profiles/dsh-profile-shared.ts'
+} from '../../profiles/dsh-profile-shared.ts'
 
 /** 名称输入校验结果（UI 按码映射 i18n；null = 合法）。 */
 export type ProfileNameIssue = 'required' | 'tooLong' | 'illegal' | 'reserved'

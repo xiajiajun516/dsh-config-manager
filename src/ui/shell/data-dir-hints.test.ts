@@ -12,7 +12,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { makeUiT } from './i18n.ts';
+import { makeUiT } from '../i18n/i18n.ts';
 import { MAX_HINT_LINES, renderDataDirHints } from './data-dir-hints.ts';
 
 const t = makeUiT('zh');

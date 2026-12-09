@@ -15,9 +15,9 @@
  *
  * 安全：只读过滤 plan/result；绝不携带任何凭据值（missingSecrets 仅为 ref 名）。
  */
-import type { SectionId } from '../schema/types.ts';
-import type { ImportPlan, ImportResult } from '../core/types.ts';
-import { hasOutstandingGaps } from './import-gaps-view.ts';
+import type { SectionId } from '../../schema/types.ts';
+import type { ImportPlan, ImportResult } from '../../core/types.ts';
+import { hasOutstandingGaps } from '../import/import-gaps-view.ts';
 
 /** 收尾清单（导入完成页的「下一步」模型）。 */
 export interface ImportNextSteps {

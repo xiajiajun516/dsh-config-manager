@@ -17,7 +17,7 @@ import {
   countIncompleteProfileCopies, formatProfileTime, incompleteCopyFacts, incompleteCopyStartedAtText,
   isIncompleteProfileCopy, profileRowCapabilities, profileShapeLabelKey, summarizeProfiles,
 } from './dsh-profiles-view.ts'
-import type { DshProfileMeta } from '../profiles/dsh-profile-shared.ts'
+import type { DshProfileMeta } from '../../profiles/dsh-profile-shared.ts'
 
 function meta(name: string, over: Partial<DshProfileMeta> = {}): DshProfileMeta {
   return {

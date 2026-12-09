@@ -7,7 +7,7 @@ import {
   exportCountsText, formatBytes, importProblems, importSectionStats, importTotals,
   renderExportReport, renderImportReport, renderRollbackReport, sectionFromItemId, suggestedActions,
 } from './report.ts';
-import { makeUiT } from './i18n.ts';
+import { makeUiT } from '../i18n/i18n.ts';
 import { makeExportReport, makeImportResult, makeRollbackReport } from './test-helpers.ts';
 
 const enT = makeUiT('en');

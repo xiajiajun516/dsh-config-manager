@@ -159,7 +159,7 @@ test('命令表与壳层分发一一对应（认不出的 id = 点了什么都�
   // 双向源码守卫：① 表里有、壳层没有 case → 用户点了一条静默无反应的选项；
   // ② 壳层有 case、表里没有 → 该功能在面板里根本搜不到（maintenance.open 就这样漏过一次）。
   const fs = await import('node:fs')
-  const shellUrl = new URL('../client/ConfigManagerSection.tsx', import.meta.url)
+  const shellUrl = new URL('../../client/ConfigManagerSection.tsx', import.meta.url)
   const shell = fs.readFileSync(shellUrl, 'utf8')
   const start = shell.indexOf('const runCommand = (id: string): void => {')
   assert.ok(start > 0, '壳层里找不到 runCommand（改名/搬走了就要同步改这条守卫）')

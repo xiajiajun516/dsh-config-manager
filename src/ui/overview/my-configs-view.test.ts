@@ -16,7 +16,7 @@ import {
   myShouldResetWizardOnDisclaimerCancel,
 } from './my-configs-view.ts';
 import type { MyGithubFlowState } from './my-configs-view.ts';
-import type { ImportPlan } from '../core/types.ts';
+import type { ImportPlan } from '../../core/types.ts';
 
 /* ---------------- GitHub device flow 状态机 ---------------- */
 

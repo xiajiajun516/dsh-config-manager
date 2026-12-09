@@ -13,7 +13,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { TranslateNS } from '../client-types.ts';
-import { zhUiT } from '../../ui/i18n.ts';
+import { zhUiT } from '../../ui/i18n/i18n.ts';
 import { en as syncEn, zh as syncZh } from './sync-locales.ts';
 import { remoteCountText, remoteCountTone } from './remote-count.ts';
 import type { SyncPushPreviewView } from './sync-api.ts';

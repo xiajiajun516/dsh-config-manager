@@ -32,7 +32,7 @@ import type { ConfigManagerApi } from './api.ts'
 import {
   makeAnalysis, makeExportReport, makeImportResult, makeManifest, makePlan,
   makePlanItem,
-} from '../ui/test-helpers.ts'
+} from '../ui/shell/test-helpers.ts'
 import type { SyncConfirmItem, SyncStartResponse } from './sync/sync-api.ts'
 import { channelMapOf, defaultChannelSyncState } from './sync/sync-view.ts'
 import type { ChannelSyncState, SyncChannel } from './sync/sync-view.ts'

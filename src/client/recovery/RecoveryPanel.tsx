@@ -20,7 +20,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type {
   RecoveryLockRecoverResult, RecoveryPreview, RecoveryStatus, RecoveryVerifyResult,
-} from '../../ui/types.ts'
+} from '../../ui/shell/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import {
   Badge, Banner, Button, Card, FoldToggle, SectionTitle, Spinner, StatusDot, Stepper,

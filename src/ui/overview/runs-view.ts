@@ -12,10 +12,10 @@
  *  3. **默认选项跟随既有偏好**：用户此前勾过「失败不回滚」（rollbackOnError=false）时，决策框默认落在
  *     「保留已应用项」；没勾过则默认「回滚」。不推翻用户已有的心智，也不替他做更危险的选择。
  */
-import type { RunKind, RunState } from '../core/run-registry.ts'
-import { buildImportLogModel } from './import-log.ts'
-import { isSkippablePluginInstall } from './import-wizard.ts'
-import type { ImportLogCounts } from './import-log.ts'
+import type { RunKind, RunState } from '../../core/run-registry.ts'
+import { buildImportLogModel } from '../import/import-log.ts'
+import { isSkippablePluginInstall } from '../import/import-wizard.ts'
+import type { ImportLogCounts } from '../import/import-log.ts'
 
 /** 终止决策（与宿主 /runs/cancel/decision 的取值一一对应）。 */
 export type CancelDecision = 'rollback' | 'keep'

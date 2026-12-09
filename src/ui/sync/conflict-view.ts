@@ -7,8 +7,8 @@
  * 纯逻辑：只收集用户选择，不触碰 core；未决（review/未选）项在预览时如实展示。
  * 分组只影响显示顺序，另见 `conflict-groups.ts`；本文件只维护决策表。
  */
-import type { ImportPlan, ItemResolution, PlanItem } from '../core/types.ts';
-import type { ConflictViewItem } from './types.ts';
+import type { ImportPlan, ItemResolution, PlanItem } from '../../core/types.ts';
+import type { ConflictViewItem } from '../shell/types.ts';
 
 export class ConflictCollector {
   private readonly plan: ImportPlan;

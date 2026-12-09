@@ -16,8 +16,8 @@ import assert from 'node:assert/strict'
 import { RunStore } from '../run-store.ts'
 import type { ConfigManagerApi, UploadResponse } from '../api.ts'
 import type { RunState } from '../../core/run-registry.ts'
-import type { ImportWizard } from '../../ui/import-wizard.ts'
-import { makeAnalysis, makeImportResult, makePlan } from '../../ui/test-helpers.ts'
+import type { ImportWizard } from '../../ui/import/import-wizard.ts'
+import { makeAnalysis, makeImportResult, makePlan } from '../../ui/shell/test-helpers.ts'
 import {
   applyPickedFile,
   browseLabelKey,

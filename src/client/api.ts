@@ -37,19 +37,19 @@ import type { DshProfileCopyResult, DshProfileDetail, DshProfileLaunchResult, Ds
 import type { RunState } from '../core/run-registry.ts';
 import type { ConsultReport } from '../core/migration-consult.ts';
 import type { Manifest, SectionId } from '../schema/types.ts';
-import type { BackupScheduleStatus, BackupRunResult, BackupScheduleDraft } from '../ui/backup-schedule.ts';
+import type { BackupScheduleStatus, BackupRunResult, BackupScheduleDraft } from '../ui/backup/backup-schedule.ts';
 import type { BackupFileMeta } from '../sync/backup-files.ts';
-import type { CoverageAuditRequest, CoverageAuditResponse, DiskUsageCleanupResult, PluginUpdateApplyResult, PluginUpdateCheckResult } from '../ui/types.ts';
+import type { CoverageAuditRequest, CoverageAuditResponse, DiskUsageCleanupResult, PluginUpdateApplyResult, PluginUpdateCheckResult } from '../ui/shell/types.ts';
 import type { SessionExportProbe } from './session-export/session-export-view.ts';
 import type { ForeignSkip } from '../foreign/types.ts';
-import type { ForeignSourcesResponse as ForeignSourcesViewInput } from '../ui/foreign-view.ts';
+import type { ForeignSourcesResponse as ForeignSourcesViewInput } from '../ui/foreign/foreign-view.ts';
 import type { DiskUsageReport } from '../core/disk-usage.ts';
 import type { BrowseResult } from '../core/path-browse.ts';
 import type { NativePickResult } from '../core/native-path-picker.ts';
-import type { UiT } from '../ui/i18n.ts';
-import type { SyncPushBody } from '../ui/sync-settings-view.ts';
-import { failedSectionsFromResponse } from '../ui/export-flow.ts';
-import type { SessionFormatDisposition } from '../ui/session-format-disposition.ts';
+import type { UiT } from '../ui/i18n/i18n.ts';
+import type { SyncPushBody } from '../ui/sync/sync-settings-view.ts';
+import { failedSectionsFromResponse } from '../ui/export/export-flow.ts';
+import type { SessionFormatDisposition } from '../ui/session/session-format-disposition.ts';
 import { CONFIG_MANAGER_API } from './common/infra/routes.ts';
 import {
   ConfigManagerApiError,

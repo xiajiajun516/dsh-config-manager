@@ -3,7 +3,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ExecutableEntry } from '../core/executable-entries.ts';
+import type { ExecutableEntry } from '../../core/executable-entries.ts';
 import { groupExecutableEntries } from './import-executables.ts';
 
 /** 造条目：调用方自己给 section，避免测试继承 core 的排序口径。 */

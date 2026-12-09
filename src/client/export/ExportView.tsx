@@ -25,19 +25,19 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ChangeEvent } from 'react'
-import { normalizeExportFileName } from '../../ui/export-flow.ts'
+import { normalizeExportFileName } from '../../ui/export/export-flow.ts'
 import {
   applySessionParentCoupling, applySessionWorkspaceCoupling, buildExportRequest, couplingInventorySections,
   pickerSummary, sameSelection,
   type Selection, type SelectionSection,
-} from '../../ui/selection-model.ts'
-import { formatBytes } from '../../ui/report.ts'
+} from '../../ui/selection/selection-model.ts'
+import { formatBytes } from '../../ui/shell/report.ts'
 import {
   confirmBadgeOf,
   newlyConfirmedUnits,
   revertConfirmedSelection,
-} from '../../ui/extras-confirm-view.ts'
-import type { ExtrasConfirmPrompt } from '../../ui/extras-confirm-view.ts'
+} from '../../ui/import/extras-confirm-view.ts'
+import type { ExtrasConfirmPrompt } from '../../ui/import/extras-confirm-view.ts'
 import type { SectionId } from '../../schema/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { resolveFailedSections } from '../api.ts'
@@ -54,7 +54,7 @@ import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
 import { ReportView } from '../common/data/ReportView.tsx'
 import { IdentityMigrationHint } from './IdentityMigrationHint.tsx'
-import type { UiT } from '../../ui/i18n.ts'
+import type { UiT } from '../../ui/i18n/i18n.ts'
 import type { IdentityMigrationPreview } from '../../core/selection-model.ts'
 import { toast } from '../common/feedback/toast-store.ts'
 import { redact } from '../../security/redaction.ts'

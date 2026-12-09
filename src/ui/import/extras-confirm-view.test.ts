@@ -13,7 +13,7 @@ import {
   newlyConfirmedUnits,
   revertConfirmedSelection,
 } from './extras-confirm-view.ts'
-import type { Selection, SelectionSection } from './selection-model.ts'
+import type { Selection, SelectionSection } from '../selection/selection-model.ts'
 
 const sections: SelectionSection[] = [
   {

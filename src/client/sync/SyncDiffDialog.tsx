@@ -20,7 +20,7 @@ import css from '../config-manager.module.css'
 import type { SyncApi, SyncDiffFetch } from './sync-api.ts'
 import type { SyncV2Result } from '../../ui/sync-v2/availability.ts'
 import type { SyncV2DiffView } from '../../ui/sync-v2/read-models.ts'
-import type { SyncDiffFilter } from '../../ui/sync-diff.ts'
+import type { SyncDiffFilter } from '../../ui/sync/sync-diff.ts'
 import { SyncDiffView } from './SyncDiffView.tsx'
 import { SyncV2UnavailableNote } from './v2/SyncV2UnavailableNote.tsx'
 

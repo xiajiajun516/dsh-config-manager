@@ -10,10 +10,10 @@
  * 安全：所有展示文本渲染前由 UI 层 redact() 兜底；本模型只做结构转换，不引入敏感值。
  * 文案走 UiT（zh 源 / en 镜像，见 src/ui/i18n.ts）。
  */
-import type { UiT } from './i18n.ts';
+import type { UiT } from '../i18n/i18n.ts';
 import type {
   ConsultReport, ConsultDimensionId, HealthVerdict, Recommendation,
-} from '../core/migration-consult.ts';
+} from '../../core/migration-consult.ts';
 
 /** Badge kind（与 DESIGN.md 四态语义一一对应） */
 export type ConsultBadgeKind = 'ok' | 'info' | 'warn' | 'error';

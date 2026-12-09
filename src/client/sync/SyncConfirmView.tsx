@@ -32,11 +32,11 @@ import type { ApplyItemsResponse, SyncRollbackResponse } from './sync-api.ts'
 import { applySkippedNotice, applySkippedText } from './apply-skipped.ts'
 import type { TranslateNS } from '../client-types.ts'
 import type { SyncConfirmDecisions } from '../run-store.ts'
-import { compatibilityBadgeKind, compatibilityLevel, type CompatibilityLevel } from '../../ui/import-wizard.ts'
+import { compatibilityBadgeKind, compatibilityLevel, type CompatibilityLevel } from '../../ui/import/import-wizard.ts'
 import {
   syncConfirmStepperModel, type SyncConfirmPhase, type SyncConfirmStage, type SyncConfirmStepKey,
-} from '../../ui/sync-confirm-stepper.ts'
-import { countBulkDecidable, groupSyncConfirmItems, type SyncConfirmGroupKey } from '../../ui/sync-confirm-groups.ts'
+} from '../../ui/sync/sync-confirm-stepper.ts'
+import { countBulkDecidable, groupSyncConfirmItems, type SyncConfirmGroupKey } from '../../ui/sync/sync-confirm-groups.ts'
 import css from '../config-manager.module.css'
 
 /**

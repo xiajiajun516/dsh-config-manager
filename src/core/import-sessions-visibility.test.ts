@@ -22,8 +22,8 @@ import {
   sessionFormatFactsFromPlan,
   sessionFormatSkipUnits,
   sessionFormatSkippedItems,
-} from '../ui/session-format-disposition.ts';
-import { buildSelectedPlan, defaultSelectionFromPlan, type Selection } from '../ui/selection-model.ts';
+} from '../ui/session/session-format-disposition.ts';
+import { buildSelectedPlan, defaultSelectionFromPlan, type Selection } from '../ui/selection/selection-model.ts';
 import { sessionFormatAbortResponse } from '../routes/session-format.ts';
 import type { ApplyResult, ConfigAdapter, ExportSection, ImportPlan, PlanItem } from './types.ts';
 

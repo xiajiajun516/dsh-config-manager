@@ -16,8 +16,8 @@
  * 禁止组件直接 fetch：一律走 \`RecoveryApi\`（\`RecoveryPort & Partial<RollbackPointPort>\`）。
  */
 import { useEffect, useId, useRef, useState } from 'react'
-import { liveUiT, type UiT } from '../../ui/i18n.ts'
-import type { RecoveryPort } from '../../ui/types.ts'
+import { liveUiT, type UiT } from '../../ui/i18n/i18n.ts'
+import type { RecoveryPort } from '../../ui/shell/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import {
   ROLLBACK_MODES,
@@ -43,7 +43,7 @@ import {
   rollbackRowFileCount,
   rollbackRowHasSessionCursor,
   rollbackSkippedSegments,
-} from '../../ui/rollback-view.ts'
+} from '../../ui/rollback/rollback-view.ts'
 import type {
   RollbackListResult,
   RollbackMode,
@@ -52,7 +52,7 @@ import type {
   RollbackPointRowView,
   RollbackPreviewResult,
   RollbackRewindResult,
-} from '../../ui/rollback-view.ts'
+} from '../../ui/rollback/rollback-view.ts'
 import { redact } from '../../security/redaction.ts'
 import { Badge, Banner, Button, Card, Checkbox, Empty, IconButton, SectionTitle, Spinner, Switch } from '../common/primitives/ui.tsx'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
@@ -64,8 +64,8 @@ import { toast } from '../common/feedback/toast-store.ts'
 // C7：删除 / 清理后要让聊天入口的列表缓存失效（否则 30 s 内按钮仍按旧列表判「可点」）
 import { resetChatPointCache } from '../chat/chat-entry-view.ts'
 import { readRollbackPreviewFiles, readRollbackPreviewRemovals } from '../chat/rollback-entry-view.ts'
-import { formatSessionBytes } from '../../ui/session-inventory-view.ts'
-import { rollbackEntryVisible } from '../../ui/rollback-view.ts'
+import { formatSessionBytes } from '../../ui/session/session-inventory-view.ts'
+import { rollbackEntryVisible } from '../../ui/rollback/rollback-view.ts'
 import {
   consumeRollbackLedgerOpen,
   setRollbackEntryEnabled,

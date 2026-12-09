@@ -33,14 +33,14 @@ import type { RestoreReport } from '../../core/restore.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import type { SectionId } from '../../schema/types.ts'
-import { ConflictCollector } from '../../ui/conflict-view.ts'
-import { buildSelectedPlan, isHighRiskAdapter, type Selection } from '../../ui/selection-model.ts'
+import { ConflictCollector } from '../../ui/sync/conflict-view.ts'
+import { buildSelectedPlan, isHighRiskAdapter, type Selection } from '../../ui/selection/selection-model.ts'
 import {
   filterPickerNodes, marketChangeRows, marketConflictItems, marketDecisions, marketPickerNodes,
   marketReviewSteps, marketSectionSummaries, marketSelectionSummary, marketUnitIndex,
   nextMarketStep, prevMarketStep, selectedHighRiskSections,
   type MarketPickerFilter, type MarketReviewStep,
-} from '../../ui/market-import.ts'
+} from '../../ui/import/market-import.ts'
 import { redact } from '../../security/redaction.ts'
 import { Badge, Banner, Button, Card, Empty, SectionTitle, Segmented, Stepper } from '../common/primitives/ui.tsx'
 import { KeyValueList } from '../common/controls/index.ts'

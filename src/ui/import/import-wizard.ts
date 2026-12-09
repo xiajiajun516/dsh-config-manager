@@ -14,18 +14,18 @@
 import type {
   CompatibilityReason, GlobalConflictStrategy, ImportAnalysis, ImportDecisions, ImportPlan, ImportResult,
   PathIssue, PathMapping, PlanItem,
-} from '../core/types.ts';
-import type { SectionId } from '../schema/types.ts';
-import type { ImportPort, ImportPreviewSummary, ImportStep, ProgressListener, WizardSnapshot } from './types.ts';
+} from '../../core/types.ts';
+import type { SectionId } from '../../schema/types.ts';
+import type { ImportPort, ImportPreviewSummary, ImportStep, ProgressListener, WizardSnapshot } from '../shell/types.ts';
 import {
   DEFAULT_SESSION_FORMAT_DISPOSITION,
   type SessionFormatDisposition,
-} from './session-format-disposition.ts';
-import { EXECUTING_STAGE, IMPORT_STAGES, ProgressTracker } from './progress.ts';
-import { formatActionableError, toActionableError } from './errors.ts';
-import { liveUiT, type UiT } from './i18n.ts';
-import { nextFlowPhase, type FlowPhase } from './flow.ts';
-import { DEFAULT_ROLLBACK_ON_ERROR } from '../core/import-defaults.ts';
+} from '../session/session-format-disposition.ts';
+import { EXECUTING_STAGE, IMPORT_STAGES, ProgressTracker } from '../shell/progress.ts';
+import { formatActionableError, toActionableError } from '../shell/errors.ts';
+import { liveUiT, type UiT } from '../i18n/i18n.ts';
+import { nextFlowPhase, type FlowPhase } from '../shell/flow.ts';
+import { DEFAULT_ROLLBACK_ON_ERROR } from '../../core/import-defaults.ts';
 
 export interface ImportWizardOptions {
   port: ImportPort;

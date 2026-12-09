@@ -6,7 +6,7 @@
  * 骨架形状由 src/ui 的 syncChannelSkeletonPlan 决定（与真实渲染同一条就绪判据）。
  */
 import type { ReactNode } from 'react'
-import type { SyncChannelSkeletonPlan } from '../../ui/sync-settings-view.ts'
+import type { SyncChannelSkeletonPlan } from '../../ui/sync/sync-settings-view.ts'
 import { SyncChannelSkeleton } from './SyncChannelSkeleton.tsx'
 
 /**

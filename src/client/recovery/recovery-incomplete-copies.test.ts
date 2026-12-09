@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 import { incompleteCopiesNotice, incompleteCopyRows, incompleteDeleteErrorCode, toRecoveryView } from './recovery-view.ts';
 import { en, zh } from './recovery-locales.ts';
-import type { RecoveryStatus } from '../../ui/types.ts';
+import type { RecoveryStatus } from '../../ui/shell/types.ts';
 
 function mkStatus(overrides: Partial<RecoveryStatus> = {}): RecoveryStatus {
   return { incidents: [], running: [], ...overrides };

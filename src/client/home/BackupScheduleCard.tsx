@@ -19,12 +19,12 @@ import {
   backupDraftDirty, backupRunBadgeKind, hasRetentionTiers, normalizeRetentionPolicy,
   validateBackupScheduleDraft,
   type BackupScheduleDraft, type BackupScheduleStatus, type RetentionPolicy,
-} from '../../ui/backup-schedule.ts'
+} from '../../ui/backup/backup-schedule.ts'
 // 展示层映射（字典键 / 时间格式化 / 间隔事实行）住在 snapshots-view.ts —— 与 v1 同源
 import {
   backupIntervalLabelKey, backupRunStatusLabelKey, formatRunTime,
   scheduleIntervalFact, weekdayLabelKey,
-} from '../../ui/snapshots-view.ts'
+} from '../../ui/backup/snapshots-view.ts'
 /**
  * 跳过原因 → 可读文本。实现住在 `client/sync/history-model.ts`（仓里唯一一份），
  * 语义是通用的「原因 token → 人话」（running / conflict / locked / network…）——

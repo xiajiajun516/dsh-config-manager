@@ -8,8 +8,8 @@
  *
  * 本层不产出文案；不安全文本（description/detail）的脱敏由渲染层负责（redact）。
  */
-import type { RestoreActionKind, RestorePlan } from '../core/restore.ts';
-import type { ChangeStatSkipReason, RestoreChangeSummary, SnapshotChangeStatus } from '../core/snapshot-diff.ts';
+import type { RestoreActionKind, RestorePlan } from '../../core/restore.ts';
+import type { ChangeStatSkipReason, RestoreChangeSummary, SnapshotChangeStatus } from '../../core/snapshot-diff.ts';
 
 /** 分组键（渲染顺序 = 变更 → 删除 → 插件 → 人工 → 跳过）。 */
 export type RestoreGroupKey = 'changes' | 'deletes' | 'plugins' | 'hints' | 'skips';

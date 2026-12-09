@@ -13,8 +13,8 @@
  *    反复弹窗（用户改别的分区时也不打扰）；
  *  - 没有 `needsConfirm` 的单元一律不弹（小目录一次勾选就是一次勾选，别把确认做成噪音）。
  */
-import type { SectionId } from '../schema/types.ts'
-import type { Selection, SelectionSection } from './selection-model.ts'
+import type { SectionId } from '../../schema/types.ts'
+import type { Selection, SelectionSection } from '../selection/selection-model.ts'
 
 /** 一个「需要一次性授权整棵树」的单元（弹窗按它列清单） */
 export interface ExtrasConfirmUnit {

@@ -78,8 +78,8 @@ import {
   needsSessionInventory, saveQueueOnFlush, saveQueueOnRequest, saveQueueOnSettled, syncChannelSkeletonPlan, toggleSectionSelection,
   validateCloudForm, DEFAULT_S3_PROVIDER,
   SYNC_CONFIG_SAVE_DEBOUNCE_MS,
-} from '../../ui/sync-settings-view.ts'
-import type { CloudFormIssue, SaveQueueState, SyncChannelSkeletonPlan, SyncFormSnapshot } from '../../ui/sync-settings-view.ts'
+} from '../../ui/sync/sync-settings-view.ts'
+import type { CloudFormIssue, SaveQueueState, SyncChannelSkeletonPlan, SyncFormSnapshot } from '../../ui/sync/sync-settings-view.ts'
 // t42 物理拆分：渲染段各自成文件（本领域目录平铺，不新增子目录），主文件只做装配
 import { SyncChannelCard } from './SyncChannelCard.tsx'
 import { SyncChannelSection } from './SyncChannelSection.tsx'
@@ -87,7 +87,7 @@ import { AddChannelCard } from './AddChannelCard.tsx'
 import { ChannelConfigDialog } from './ChannelConfigDialog.tsx'
 import { ChannelClearConfirmDialog } from './ChannelClearConfirmDialog.tsx'
 import { SyncSettingsDialog } from './SyncSettingsDialog.tsx'
-import type { SelectionSection } from '../../ui/selection-model.ts'
+import type { SelectionSection } from '../../ui/selection/selection-model.ts'
 import type { ExportPreviewResponse } from '../api.ts'
 import { SyncLogList } from './SyncLogList.tsx'
 import { SyncPushDialogs } from './SyncPushDialogs.tsx'

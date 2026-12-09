@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ConfigManagerApi } from '../../src/client/api.ts';
-import { zhUiT } from '../../src/ui/i18n.ts';
+import { zhUiT } from '../../src/ui/i18n/i18n.ts';
 
 const apiWith = (picker?: () => Promise<string | null>): ConfigManagerApi =>
   new ConfigManagerApi(zhUiT, picker);

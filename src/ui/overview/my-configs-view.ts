@@ -1,5 +1,5 @@
-import type { ImportPlan } from '../core/types.ts';
-import { effectiveImportSelection, type ImportSelectionState, type Selection } from './selection-model.ts';
+import type { ImportPlan } from '../../core/types.ts';
+import { effectiveImportSelection, type ImportSelectionState, type Selection } from '../selection/selection-model.ts';
 /**
  * 「我的配置」视图的**框架无关纯逻辑**（t44：从 MyConfigsView.tsx 下沉，node 可测）。
  *

@@ -23,7 +23,7 @@
  *  ③ **诚实**：窗口开着时状态是 `open: true`（界面据此显示「正在读取」），
  *     窗口关且仍为空才 `open: false`（界面才可以说「没有回滚点」）。
  */
-import type { RollbackPointSummary } from '../../ui/rollback-view.ts'
+import type { RollbackPointSummary } from '../../ui/rollback/rollback-view.ts'
 
 /** 回滚点列表的惰取结果（`null` = 缓存未命中，调用点负责去读）。 */
 export interface ChatPointLookup {

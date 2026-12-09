@@ -18,8 +18,8 @@
  * 与原实现一致，**排版与注释措辞是重建的**。教训见 AGENTS.md「常见坑」的通配套。
  */
 import { useEffect, useRef, useState } from 'react'
-import { cleanupOutcome, diskUsageViewModel } from '../../../ui/disk-usage-view.ts'
-import { formatBytes } from '../../../ui/report.ts'
+import { cleanupOutcome, diskUsageViewModel } from '../../../ui/library/disk-usage-view.ts'
+import { formatBytes } from '../../../ui/shell/report.ts'
 import { redact } from '../../../security/redaction.ts'
 import type { ConfigManagerApi } from '../../api.ts'
 import type { DiskUsageReport } from '../../../core/disk-usage.ts'

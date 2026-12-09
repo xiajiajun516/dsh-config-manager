@@ -6,12 +6,12 @@
  * 行为与视觉保持不变（JSX 逐字搬运，仅参数化）。
  */
 import type { ChangeEvent, MutableRefObject } from 'react'
-import { ConflictCollector } from '../../ui/conflict-view.ts'
-import { mergeSecretInput } from '../../ui/import-wizard.ts'
+import { ConflictCollector } from '../../ui/sync/conflict-view.ts'
+import { mergeSecretInput } from '../../ui/import/import-wizard.ts'
 import type { ImportAnalysis, PathMapping } from '../../core/types.ts'
 import type { ConsultReport } from '../../core/migration-consult.ts'
 import type { TranslateNS } from '../client-types.ts'
-import type { UiT } from '../../ui/i18n.ts'
+import type { UiT } from '../../ui/i18n/i18n.ts'
 import type { PathBrowsePort } from './PathPickerDialog.tsx'
 import {
   Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle,
@@ -24,9 +24,9 @@ import {
   SESSION_FORMAT_DOCTOR_COMMAND,
   sessionFormatNewest,
   type SessionFormatFacts,
-} from '../../ui/session-format-disposition.ts'
+} from '../../ui/session/session-format-disposition.ts'
 import type { SessionFormatDisposition } from '../../core/types.ts'
-import type { SessionCompareFacts } from '../../ui/session-compare-facts.ts'
+import type { SessionCompareFacts } from '../../ui/session/session-compare-facts.ts'
 import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
 import type { RunProgress } from '../common/feedback/progress-view.ts'
 import { ConflictList } from './ConflictList.tsx'

@@ -13,7 +13,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
   buildImportLogModel, filterImportLogEntries, importLogLevelIcon,
   type ImportLogDetail, type ImportLogEntry,
-} from '../../ui/import-log.ts'
+} from '../../ui/import/import-log.ts'
 import { redact } from '../../security/redaction.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { ChevronDownIcon } from '../common/primitives/Icon.tsx'

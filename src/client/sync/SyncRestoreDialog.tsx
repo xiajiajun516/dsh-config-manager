@@ -31,7 +31,7 @@ import {
   type RestoreItemOutcome,
   type RestoreRunResult,
   type RestoreSelection,
-} from '../../ui/sync-restore.ts'
+} from '../../ui/sync/sync-restore.ts'
 import { SyncV2UnavailableNote } from './v2/SyncV2UnavailableNote.tsx'
 import { RestoreConfirmBody, RestoreObjectPicker, RestoreResultBody, RestoreSnapshotPicker } from './SyncRestoreViews.tsx'
 

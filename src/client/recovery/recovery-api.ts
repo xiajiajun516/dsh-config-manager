@@ -35,13 +35,13 @@ import type {
   RecoveryConfirmResult, RecoveryDismissResult, RecoveryExecuteResult,
   RecoveryLockRecoverResult, RecoveryPort, RecoveryPreview, RecoverySafeModeClearResult,
   RecoveryStatus, RecoveryVerifyResult,
-} from '../../ui/types.ts';
+} from '../../ui/shell/types.ts';
 import type {
   SessionHealthResponse,
   SessionRepairResult,
   SessionRepairRollbackResult,
-} from '../../ui/session-inventory-view.ts';
-import type { SessionLayoutPort, SessionLayoutResponse } from '../../ui/session-layout-view.ts'
+} from '../../ui/session/session-inventory-view.ts';
+import type { SessionLayoutPort, SessionLayoutResponse } from '../../ui/session/session-layout-view.ts'
 import type {
   RollbackDetailResult,
   RollbackFileDiffResult,
@@ -54,9 +54,9 @@ import type {
   RollbackPrefsResult,
   RollbackPurgeResult,
   RollbackStorageStatus,
-} from '../../ui/rollback-view.ts';
+} from '../../ui/rollback/rollback-view.ts';
 import { ConfigManagerApiError, getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/infra/http.ts';
-import type { UiT } from '../../ui/i18n.ts';
+import type { UiT } from '../../ui/i18n/i18n.ts';
 import { RECOVERY_API } from '../common/infra/routes.ts';
 
 /** recovery 端点常量：**唯一来源** = `common/routes.ts`（W4 单点化），此处重导出保持导入面。 */

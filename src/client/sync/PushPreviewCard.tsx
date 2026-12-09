@@ -12,7 +12,7 @@
  */
 import type { TranslateNS } from '../client-types.ts'
 import type { SyncPushPreviewView } from './sync-api.ts'
-import type { UiT } from '../../ui/i18n.ts'
+import type { UiT } from '../../ui/i18n/i18n.ts'
 import type { SectionId } from '../../schema/types.ts'
 import { Banner, Card, Chip } from '../common/primitives/ui.tsx'
 import { pushPreviewItemTotal, pushPreviewView, pushRowStatusKey } from './sync-view.ts'

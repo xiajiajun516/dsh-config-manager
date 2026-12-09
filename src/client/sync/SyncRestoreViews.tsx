@@ -22,7 +22,7 @@ import {
   type RestorePlanSummary,
   type RestoreRunResult,
   type RestoreSelection,
-} from '../../ui/sync-restore.ts'
+} from '../../ui/sync/sync-restore.ts'
 
 export interface RestoreSnapshotPickerProps {
   snapshots: readonly SyncSnapshotLite[]

@@ -27,7 +27,7 @@ export {
 import type { MarketItemDetail, MarketListItem } from '../../market/types.ts';
 import type { ImportAnalysis, ImportPlan, PlanItemKind } from '../../core/types.ts';
 import type { SectionId } from '../../schema/types.ts';
-import type { UiT } from '../../ui/i18n.ts';
+import type { UiT } from '../../ui/i18n/i18n.ts';
 import { isOfficialMarket } from '../../market/builtin.ts';
 import { formatMinuteStamp, parseDateInput } from '../../utils/time.ts';
 

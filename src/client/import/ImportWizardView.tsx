@@ -26,25 +26,25 @@
  * 把控制器快照镜像进 store（非敏感字段持久化）。
  */
 import { useSyncExternalStore } from 'react'
-import { importStepperModel, importStepperSource, type ImportStageKey } from '../../ui/import-stepper.ts'
-import { importNextSteps } from '../../ui/next-steps.ts'
+import { importStepperModel, importStepperSource, type ImportStageKey } from '../../ui/import/import-stepper.ts'
+import { importNextSteps } from '../../ui/overview/next-steps.ts'
 import {
   compatibilityBadgeKind, compatibilityLevel, compatibilityNotes, importBasePathNotices, importItemCount,
   importPreviewStageAfter, isSkippablePluginInstall, pendingSecretRequests,
-} from '../../ui/import-wizard.ts'
+} from '../../ui/import/import-wizard.ts'
 import { compatibilityScoreKey } from '../common/infra/compat-label.ts'
-import { pickerSummary, sectionsFromPlan, type Selection } from '../../ui/selection-model.ts'
+import { pickerSummary, sectionsFromPlan, type Selection } from '../../ui/selection/selection-model.ts'
 import { ImportGapsPanel, ReadOnlyPlanCard } from './import-gap-panels.tsx'
 import {
   sessionFormatSkippedItems,
   type SessionFormatDisposition,
   type SessionFormatFacts,
-} from '../../ui/session-format-disposition.ts'
-import { sessionCompareFactsFromAnalysis } from '../../ui/session-compare-facts.ts'
-import type { ImportPreviewSummary } from '../../ui/types.ts'
+} from '../../ui/session/session-format-disposition.ts'
+import { sessionCompareFactsFromAnalysis } from '../../ui/session/session-compare-facts.ts'
+import type { ImportPreviewSummary } from '../../ui/shell/types.ts'
 import type { ImportAnalysis, ImportPlan, ImportResult } from '../../core/types.ts'
 import type { SectionId } from '../../schema/types.ts'
-import type { UiT } from '../../ui/i18n.ts'
+import type { UiT } from '../../ui/i18n/i18n.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { runStore } from '../run-store.ts'
@@ -57,7 +57,7 @@ import type { RunProgress } from '../common/feedback/progress-view.ts'
 import { ReportView } from '../common/data/ReportView.tsx'
 import { ContentPicker } from '../common/data/ContentPicker.tsx'
 import { sectionLabel, sectionLabeler } from '../common/data/section-labels.ts'
-import { formatBytes } from '../../ui/report.ts'
+import { formatBytes } from '../../ui/shell/report.ts'
 import { redact } from '../../security/redaction.ts'
 import { fileSelectModel, shouldRenderSelect } from './import-file-select.ts'
 import {

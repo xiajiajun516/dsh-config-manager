@@ -14,7 +14,7 @@
  *
  * 纯函数（除了 `runRestoreSerially` 这个「调用方注入 IO」的编排器），node 可测。
  */
-import type { SyncV2SnapshotObjects } from '../sync/v2/view-types.ts'
+import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts'
 
 /* ------------------------------------------------------------ 候选与选择 */
 

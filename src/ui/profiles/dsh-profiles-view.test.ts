@@ -11,7 +11,7 @@ import {
   profileRowCapabilities, profileRowFacts, profileVersionFacts, profilesPanelPhase, restartCommand, runningRecordFor, sessionFormatRisk,
   shapeLabelKey, sortProfilesForDisplay, stopResultKey, suggestCopyName, summarizeProfiles, validateProfileNameInput,
 } from './dsh-profiles-view.ts'
-import type { DshProfileLaunchResult, DshProfileMeta, DshProfileRunningView } from '../profiles/dsh-profile-shared.ts'
+import type { DshProfileLaunchResult, DshProfileMeta, DshProfileRunningView } from '../../profiles/dsh-profile-shared.ts'
 
 function meta(name: string, over: Partial<DshProfileMeta> = {}): DshProfileMeta {
   return {

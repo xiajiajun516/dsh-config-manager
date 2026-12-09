@@ -19,7 +19,7 @@
  * 本入口**只做搬目录 + 隔离副本**，不做首帧 cwd 改写（那是离线 CLI 的 `--map` 路径）。
  */
 import type { SessionHealthResponse } from './session-inventory-view.ts'
-import type { SessionRepairActionKind, SessionRepairReason, SessionRepairSummary } from '../core/session-repair.ts'
+import type { SessionRepairActionKind, SessionRepairReason, SessionRepairSummary } from '../../core/session-repair.ts'
 
 /* --------------------------------------------------------------- 输入类型（与 E1 响应同构） */
 

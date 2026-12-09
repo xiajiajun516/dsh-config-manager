@@ -13,10 +13,10 @@ import {
   gapKindTextKey,
   isEmptyGapsView,
   outstandingGapsView,
-} from '../../ui/import-gaps-view.ts'
-import type { ImportGapViewItem } from '../../ui/import-gaps-view.ts'
-import { readOnlyItemText, readOnlyPlanItems } from '../../ui/import-extras-view.ts'
-import type { UiT } from '../../ui/i18n.ts'
+} from '../../ui/import/import-gaps-view.ts'
+import type { ImportGapViewItem } from '../../ui/import/import-gaps-view.ts'
+import { readOnlyItemText, readOnlyPlanItems } from '../../ui/import/import-extras-view.ts'
+import type { UiT } from '../../ui/i18n/i18n.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { redact } from '../../security/redaction.ts'
 import { Badge, Card, Chip } from '../common/primitives/ui.tsx'

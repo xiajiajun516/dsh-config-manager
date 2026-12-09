@@ -33,7 +33,7 @@ import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { runStore, toProfilesStoreSlice, type ProfilesStoreSlice } from '../run-store.ts'
 import { RecoveryPanel } from '../recovery/RecoveryPanel.tsx'
-import type { RecoveryPort } from '../../ui/types.ts'
+import type { RecoveryPort } from '../../ui/shell/types.ts'
 import type { IncidentApi } from '../recovery/incident-api.ts'
 import { Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle, Segmented } from '../common/primitives/ui.tsx'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
@@ -55,7 +55,7 @@ import {
   profileVersionFacts, sessionFormatRisk,
   restartCommand, runningRecordFor, runningStartedAtText, shapeLabelKey, sortProfilesForDisplay, stopResultKey, summarizeProfiles,
   suggestCopyName, validateProfileNameInput,
-} from '../../ui/dsh-profiles-view.ts'
+} from '../../ui/profiles/dsh-profiles-view.ts'
 import css from '../config-manager.module.css'
 
 export interface ProfilesPanelProps {

@@ -12,13 +12,13 @@ import {
   importApplicablePhases, importBasePathNotices, importFlowFlags, importItemCount,
   importPreviewStageAfter, isSkippablePluginInstall, mergeSecretInput, nextImportPhase, pendingSecretRequests,
 } from './import-wizard.ts';
-import { MockImportPort, makeAnalysis, makeImportResult, makePlan, makePlanItem } from './test-helpers.ts';
-import { DEFAULT_ROLLBACK_ON_ERROR } from '../core/importer.ts';
-import type { ImportPlan, PathIssue } from '../core/types.ts';
-import type { SectionId } from '../schema/types.ts';
-import { ConfigManagerApiError } from '../client/common/infra/http.ts';
-import { buildSelectedPlan, defaultSelectionFromPlan, type Selection } from './selection-model.ts';
-import { sessionFormatSkipUnits, sessionFormatSkippedItems } from './session-format-disposition.ts';
+import { MockImportPort, makeAnalysis, makeImportResult, makePlan, makePlanItem } from '../shell/test-helpers.ts';
+import { DEFAULT_ROLLBACK_ON_ERROR } from '../../core/importer.ts';
+import type { ImportPlan, PathIssue } from '../../core/types.ts';
+import type { SectionId } from '../../schema/types.ts';
+import { ConfigManagerApiError } from '../../client/common/infra/http.ts';
+import { buildSelectedPlan, defaultSelectionFromPlan, type Selection } from '../selection/selection-model.ts';
+import { sessionFormatSkipUnits, sessionFormatSkippedItems } from '../session/session-format-disposition.ts';
 
 /**
  * UI-06 回归：补录页「看到的值 = 提交的值」。

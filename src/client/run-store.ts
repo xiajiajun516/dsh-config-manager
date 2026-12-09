@@ -30,26 +30,26 @@
  *    未显式放行也不会落入 sessionStorage；
  *  - runId 为 32-hex 不可猜标识，可安全持久化（/runs + /progress 的查询键）。
  */
-import { ConflictCollector } from '../ui/conflict-view.ts'
-import { effectiveImportPlan, type ImportSelectionState } from '../ui/selection-model.ts'
-import { DEFAULT_CATEGORIES, ExportFlow } from '../ui/export-flow.ts'
-import type { ExportRunResult } from '../ui/export-flow.ts'
-import { ImportWizard } from '../ui/import-wizard.ts'
+import { ConflictCollector } from '../ui/sync/conflict-view.ts'
+import { effectiveImportPlan, type ImportSelectionState } from '../ui/selection/selection-model.ts'
+import { DEFAULT_CATEGORIES, ExportFlow } from '../ui/export/export-flow.ts'
+import type { ExportRunResult } from '../ui/export/export-flow.ts'
+import { ImportWizard } from '../ui/import/import-wizard.ts'
 import {
   DEFAULT_SESSION_FORMAT_DISPOSITION,
   parseSessionFormatDisposition,
   type SessionFormatDisposition,
-} from '../ui/session-format-disposition.ts'
-import { renderExportReport } from '../ui/report.ts'
+} from '../ui/session/session-format-disposition.ts'
+import { renderExportReport } from '../ui/shell/report.ts'
 // 模块级单例没有「调用方」可以传 UiT：直接用**活**翻译器（随 DSH 语言变化，非 zh 一律 en）。
 // 此前这里的提示文案是硬编码中文，英文界面下原样透出。
-import { liveUiT } from '../ui/i18n.ts'
-import type { FlowPhase } from '../ui/flow.ts'
-import type { ImportStep } from '../ui/types.ts'
-import { isQuickRecommended } from '../ui/types.ts'
+import { liveUiT } from '../ui/i18n/i18n.ts'
+import type { FlowPhase } from '../ui/shell/flow.ts'
+import type { ImportStep } from '../ui/shell/types.ts'
+import { isQuickRecommended } from '../ui/shell/types.ts'
 import type { RunProgress } from './common/feedback/progress-view.ts'
 import { mapRunProgress } from './common/feedback/run-progress.ts'
-import type { BackupScheduleDraft } from '../ui/backup-schedule.ts'
+import type { BackupScheduleDraft } from '../ui/backup/backup-schedule.ts'
 import { beginWriteSlot, endWriteSlot, oldestWrite, type RecoveryWriteSlot } from './recovery/write-slots.ts'
 import type {
   GlobalConflictStrategy, ImportAnalysis, ImportDecisions, ImportPlan, ImportResult,
@@ -73,7 +73,7 @@ import { isRecord } from '../utils/guards.ts'
 import type { MyItemEntry } from './market/my-configs-api.ts'
 import type { MyInstallSlice, MyWizardSlice } from './market/my-configs-view.ts'
 import type { SyncConflictResolution } from './sync/sync-view.ts'
-import type { RecoveryPreview, RecoveryStatus, RecoveryVerifyResult } from '../ui/types.ts'
+import type { RecoveryPreview, RecoveryStatus, RecoveryVerifyResult } from '../ui/shell/types.ts'
 
 /* ---------------------------------------------------------------- 基础类型 */
 
@@ -346,7 +346,7 @@ export interface SnapshotsStoreSlice {
  * **四项全部非敏感**（都是界面偏好，不含任何路径以外的用户数据），所以整体可持久化。
  * 展开的是哪一行也要留住 —— 用户切到同步页看一眼再回来，不该发现自己展开的行又合上了。
  */
-import type { ArtifactKind } from '../ui/artifact-view.ts'
+import type { ArtifactKind } from '../ui/library/artifact-view.ts'
 
 export interface LibraryStoreSlice {
   /** 来源筛选；null = 全部。**值域用「行 kind」而不是 '_all' 这类合成值** —— 少一套映射 */

@@ -9,13 +9,13 @@
  *
  * 组件（SyncSettingsView.tsx）保留：React 状态、useRef 定时器、网络调用与 JSX 装配。
  */
-import type { SectionId } from '../schema/types.ts'
-import type { Selection } from './selection-model.ts'
+import type { SectionId } from '../../schema/types.ts'
+import type { Selection } from '../selection/selection-model.ts'
 // 通道枚举：唯一声明处是**零依赖**的 utils/shared-constants.ts（宿主 sync-config.ts 只是 re-export）。
-import { SYNC_CHANNELS, S3_COMPAT_PROVIDERS } from '../utils/shared-constants.ts'
+import { SYNC_CHANNELS, S3_COMPAT_PROVIDERS } from '../../utils/shared-constants.ts'
 // 仅取**类型**：宿主错误码 / 兼容商枚举是唯一声明处，客户端镜像它们并按穷尽检查钉住漂移。
 // type-only 引用打包时被完全擦除，不会把 sync-config.ts 的 node:fs 带进浏览器产物。
-import type { CloudConfigIssueCode, S3CompatProvider, SyncTransportType } from '../sync/sync-config.ts'
+import type { CloudConfigIssueCode, S3CompatProvider, SyncTransportType } from '../../sync/sync-config.ts'
 
 /**
  * 转出宿主错误码联合（客户端要按它建「码 → 字典键」的全量 Record）。

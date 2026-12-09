@@ -9,7 +9,7 @@
  */
 import type { SectionId } from '../../../schema/types.ts'
 import type { TranslateNS } from '../../client-types.ts'
-import { formatBytes } from '../../../ui/report.ts'
+import { formatBytes } from '../../../ui/shell/report.ts'
 import css from '../../config-manager.module.css'
 
 /**

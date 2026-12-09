@@ -7,22 +7,22 @@
  *  - UI 层不直接 import core 的类实现，只依赖 core/types.ts 的纯类型 + 注入的「端口」
  *    （ExportPort / ImportPort，宿主在 settings.section 挂载时把真实 Exporter/Importer 接入）。
  */
-import type { SectionId } from '../schema/types.ts';
-import type { AuditReport } from '../schema/audit-report.ts';
-import type { DiskUsageReport } from '../core/disk-usage.ts';
+import type { SectionId } from '../../schema/types.ts';
+import type { AuditReport } from '../../schema/audit-report.ts';
+import type { DiskUsageReport } from '../../core/disk-usage.ts';
 import type {
   SessionHealthResponse,
   SessionRepairResult,
   SessionRepairRollbackResult,
-} from './session-inventory-view.ts';
-import type { ImportAnalysisPortResult } from '../core/executable-entries.ts';
+} from '../session/session-inventory-view.ts';
+import type { ImportAnalysisPortResult } from '../../core/executable-entries.ts';
 import type {
   ImportAnalysis, ImportDecisions, ImportPlan, ImportResult,
   ItemResolution, PathIssue, PlanItem, Portability, SessionFormatDisposition,
-} from '../core/types.ts';
-import type { SelfUpdateFailureCode } from '../utils/shared-constants.ts';
+} from '../../core/types.ts';
+import type { SelfUpdateFailureCode } from '../../utils/shared-constants.ts';
 // 只导入**类型**：文案键在这里出现，文案本身由渲染层用 UiT 解析（静态目录不再放中文/英文句子）。
-import type { UiTextKey } from './i18n.ts';
+import type { UiTextKey } from '../i18n/i18n.ts';
 
 /* ---------------- 导出（规范 §1 / §21） ---------------- */
 

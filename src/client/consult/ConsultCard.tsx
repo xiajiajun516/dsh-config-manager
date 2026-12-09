@@ -6,8 +6,8 @@
  * 复用公共原语：Card / Badge / Banner / SectionTitle；维度明细限高内滚。
  */
 import type { ConsultReport } from '../../core/migration-consult.ts'
-import { consultReasonGroups, consultView } from '../../ui/migration-consult-view.ts'
-import type { UiT } from '../../ui/i18n.ts'
+import { consultReasonGroups, consultView } from '../../ui/shell/migration-consult-view.ts'
+import type { UiT } from '../../ui/i18n/i18n.ts'
 import { Badge, Banner, Card, SectionTitle } from '../common/primitives/ui.tsx'
 import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'

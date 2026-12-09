@@ -13,7 +13,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import type { MarketItemDetail, MarketListItem } from '../../market/types.ts'
-import { zhUiT } from '../../ui/i18n.ts'
+import { zhUiT } from '../../ui/i18n/i18n.ts'
 import type { ImportPlan, PlanItem } from '../../core/types.ts'
 import {
   collectCachedSections, collectCategories,

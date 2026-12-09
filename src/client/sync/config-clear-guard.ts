@@ -10,7 +10,7 @@
  *  ① 断开前 prepareClear：取消防抖 → 丢弃排队载荷 → 等在途保存落定；超时**拒绝断开**（不制造假象）；
  *  ② 发请求前记下「断开世代」，回执回来时世代变了就整体丢弃，且不再碰保存队列（那已属于新保存）。
  */
-import { DEFAULT_S3_PROVIDER } from '../../ui/sync-settings-view.ts'
+import { DEFAULT_S3_PROVIDER } from '../../ui/sync/sync-settings-view.ts'
 import type { SyncChannel } from './sync-view.ts'
 
 /** 等保存队列静默的上限：超时**拒绝断开**（宁可让用户重试，也不造「已断开」的假象）。 */

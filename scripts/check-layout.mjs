@@ -46,7 +46,9 @@ const LEGACY_FLAT = new Map([
   ['sync', 142], // v1，属禁区（`src/sync/*.ts` 不许改），只登记不切割
   // `foreign` 已切割（2026-12-09，122 → 31 个 `readers/<product>/` 子目录 + 29 个共享地基），
   // 平铺 29 ≤ 上限 40 —— 登记行随之删除（棘轮只许降）。
-  ['ui', 119],
+  // `ui` 已切割（2026-12-09，119 → 14 个流程子目录：sync / import / overview / session /
+  // backup / profiles / rollback / selection / library / shell / coverage / i18n / foreign / export），
+  // 平铺 0 —— 登记行随之删除（棘轮只许降）。
   ['client/sync', 76],
   ['utils', 59], // 75 → 59（2026-12-09：`session-*` 16 文件已进 `utils/session/`）
   ['adapters', 58],

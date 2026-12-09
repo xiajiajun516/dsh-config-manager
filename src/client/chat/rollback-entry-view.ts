@@ -49,7 +49,7 @@ import {
   type RollbackGuidanceRowView,
   type RollbackRewindResult,
   type RollbackState,
-} from '../../ui/rollback-view.ts'
+} from '../../ui/rollback/rollback-view.ts'
 
 /* ------------------------------------------------------------ 回合 ↔ 回滚点 */
 

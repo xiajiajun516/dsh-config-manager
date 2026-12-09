@@ -24,8 +24,8 @@
  *    （from = 目标回合开始前最后一个事件的 seq，即 fork 的 inclusive 边界；turns = 回合号）；
  *  - rewind.segments[] = { state, status, reasonCode?, detail[], restored, failed, leftovers[], leftoversTruncated, childSessionId?, guidance? }。
  */
-import { redact } from '../security/redaction.ts'
-import type { DiffHunk } from '../utils/line-diff.ts'
+import { redact } from '../../security/redaction.ts'
+import type { DiffHunk } from '../../utils/line-diff.ts'
 import { countOf, numberOrNull, redactLines, segmentAvailable } from './rollback-normalize.ts'
 import { splitRollbackPath } from './rollback-path.ts'
 import type { RollbackPathParts } from './rollback-path.ts'

@@ -18,7 +18,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { en, zh } from '../locales.ts'
-import { profileRowCapabilities } from '../../ui/dsh-profiles-view.ts'
+import { profileRowCapabilities } from '../../ui/profiles/dsh-profiles-view.ts'
 import { profileRowMenuItems, profileRowMenuPatch } from './profile-row-menu.ts'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))

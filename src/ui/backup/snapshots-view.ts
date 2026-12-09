@@ -13,10 +13,10 @@
  * `ui-no-framework-no-client` / `client-no-node`）、
  * 无 React 依赖；类型仅从 `../core/*` / `../sync/*` 以 type-only 方式取（运行时不加载）。
  */
-import { formatMinuteStamp } from '../utils/time.ts'
-import type { RestorePlan, RestoreReport, SnapshotMeta } from '../core/restore.ts'
-import type { RestoreChangeSummary } from '../core/snapshot-diff.ts'
-import type { BackupFileMeta } from '../sync/backup-files.ts'
+import { formatMinuteStamp } from '../../utils/time.ts'
+import type { RestorePlan, RestoreReport, SnapshotMeta } from '../../core/restore.ts'
+import type { RestoreChangeSummary } from '../../core/snapshot-diff.ts'
+import type { BackupFileMeta } from '../../sync/backup-files.ts'
 import type { BackupInterval, BackupRunStatus, BackupScheduleStatus } from './backup-schedule.ts'
 
 /* ------------------------------------------------ 面板状态（切页 / 刷新恢复） */
@@ -93,7 +93,7 @@ export function snapshotsPanelStateFromStore(slice: SnapshotsPanelStoreSlice): S
  * 此处保留同名再导出，让既有调用点（`src/client/snapshots/SnapshotsPanel.tsx` 与本目录单测）
  * 继续按原路径引用——改它们的 import 属跨任务文件，越界。
  */
-export { midEllipsis } from './mid-ellipsis.ts'
+export { midEllipsis } from '../shell/mid-ellipsis.ts'
 
 export type SnapshotStatusLabelKey =
   | 'snapshots.status.pending' | 'snapshots.status.done' | 'snapshots.status.rolled-back' | 'snapshots.status.unknown'

@@ -17,8 +17,8 @@
  *     `entries[].coverage:'partial'`（个别条目只做了一半）分开计数；
  *     `bucket==='covered'` 也不代表「已完整迁移」（§3d.9）。
  */
-import type { CoverageBucket, CoverageEntry, SkipCode } from '../schema/coverage-map.ts'
-import type { UiT } from './i18n.ts'
+import type { CoverageBucket, CoverageEntry, SkipCode } from '../../schema/coverage-map.ts'
+import type { UiT } from '../i18n/i18n.ts'
 
 /** 字典键（`UiTextKey` 的窄别名：本文件不 import i18n 实现，只认「键」这个形状） */
 type UiKey = Parameters<UiT>[0]

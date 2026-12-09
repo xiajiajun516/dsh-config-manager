@@ -15,8 +15,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { zhUiT } from '../../ui/i18n.ts';
-import { formatBytes } from '../../ui/report.ts';
+import { zhUiT } from '../../ui/i18n/i18n.ts';
+import { formatBytes } from '../../ui/shell/report.ts';
 import { ATTACHMENT_WARN_TOTAL_BYTES, ATTACHMENT_WARN_UNIT_BYTES } from '../../adapters/attachments.ts';
 import type { SyncPushPreviewSection } from '../../sync/sync-engine.ts';
 import type { SyncPushPreviewView } from './sync-api.ts';

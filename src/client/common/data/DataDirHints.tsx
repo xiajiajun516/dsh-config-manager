@@ -6,8 +6,8 @@
  * 宁可不说，也不说一句「出错了」式的空话。
  */
 import type { DataDirHint } from '../../../core/types.ts'
-import type { UiT } from '../../../ui/i18n.ts'
-import { renderDataDirHints } from '../../../ui/data-dir-hints.ts'
+import type { UiT } from '../../../ui/i18n/i18n.ts'
+import { renderDataDirHints } from '../../../ui/shell/data-dir-hints.ts'
 import css from '../../config-manager.module.css'
 
 export interface DataDirHintsProps {

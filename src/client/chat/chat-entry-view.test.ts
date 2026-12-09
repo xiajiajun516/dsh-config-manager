@@ -66,7 +66,7 @@ import {
   registerChatNodeEntryWhenEnabled,
 } from './chat-node-registration.ts'
 import { en as chatEn, zh as chatZh } from './chat-locales.ts'
-import type { RollbackListResult, RollbackPointPort, RollbackPointSummary } from '../../ui/rollback-view.ts'
+import type { RollbackListResult, RollbackPointPort, RollbackPointSummary } from '../../ui/rollback/rollback-view.ts'
 
 /* ------------------------------------------------------------ 夹具 */
 

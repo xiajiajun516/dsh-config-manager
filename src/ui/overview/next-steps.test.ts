@@ -5,8 +5,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { ImportPlan, ImportResult, PlanItem } from '../core/types.ts';
-import type { SectionId } from '../schema/types.ts';
+import type { ImportPlan, ImportResult, PlanItem } from '../../core/types.ts';
+import type { SectionId } from '../../schema/types.ts';
 import { importNextSteps, restartRequiredItems, sessionsRestartOf, unresolvedItems } from './next-steps.ts';
 
 /** 全分区 0 计数的 estimatedActions（类型要求完整 Record<SectionId, number>） */

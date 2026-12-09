@@ -16,16 +16,16 @@ import type {
   BackupRunStatus,
   BackupScheduleIncludeItems,
   BackupWeeklySchedule,
-} from '../sync/backup-schedule-config.ts'
-import type { BackupRunResult } from '../sync/backup-scheduler.ts'
-import type { ExportUnit } from '../core/types.ts'
-import type { SectionId } from '../schema/types.ts'
-import { DEFAULT_INCLUDED_SECTION_IDS, SECTION_IDS, isSectionId } from '../schema/section-registry.ts'
-import { DEFAULT_CATEGORIES } from './export-flow.ts'
-import { pluginTree, type SelectionSection } from './selection-model.ts'
-import { EXPORT_GROUPS, type ExportCategory, type ExportGroup } from './types.ts'
-import { DEFAULT_RETENTION_POLICY, RETENTION_LIMITS, hasRetentionTiers, validateRetentionPolicy } from '../sync/retention-policy.ts'
-import type { RetentionPolicy } from '../sync/retention-policy.ts'
+} from '../../sync/backup-schedule-config.ts'
+import type { BackupRunResult } from '../../sync/backup-scheduler.ts'
+import type { ExportUnit } from '../../core/types.ts'
+import type { SectionId } from '../../schema/types.ts'
+import { DEFAULT_INCLUDED_SECTION_IDS, SECTION_IDS, isSectionId } from '../../schema/section-registry.ts'
+import { DEFAULT_CATEGORIES } from '../export/export-flow.ts'
+import { pluginTree, type SelectionSection } from '../selection/selection-model.ts'
+import { EXPORT_GROUPS, type ExportCategory, type ExportGroup } from '../shell/types.ts'
+import { DEFAULT_RETENTION_POLICY, RETENTION_LIMITS, hasRetentionTiers, validateRetentionPolicy } from '../../sync/retention-policy.ts'
+import type { RetentionPolicy } from '../../sync/retention-policy.ts'
 
 export type {
   BackupIncludeItemsSection,

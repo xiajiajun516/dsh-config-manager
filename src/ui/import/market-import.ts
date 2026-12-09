@@ -13,12 +13,12 @@
  * 而不是靠一个容易被误读为「这些内容不会导入」的默认勾选态。原市场专用的
  * `MarketApprovals` 布尔批准表已随之删除。
  */
-import type { ImportPlan, ImportDecisions, ItemResolution, PlanItem, PlanItemKind } from '../core/types.ts'
-import type { SectionId } from '../schema/types.ts'
+import type { ImportPlan, ImportDecisions, ItemResolution, PlanItem, PlanItemKind } from '../../core/types.ts'
+import type { SectionId } from '../../schema/types.ts'
 import {
   isHighRiskAdapter, isPlanItemExcluded, planAdapters, sectionsFromPlan, unitLabel,
   type Selection, type SelectionSection,
-} from './selection-model.ts'
+} from '../selection/selection-model.ts'
 
 /** 计划的纯诊断项（不写盘，不进选择列表，也不进逐项摘要）。 */
 function isDiagnostic(item: PlanItem): boolean {

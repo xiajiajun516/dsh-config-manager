@@ -24,8 +24,8 @@ import {
   summarizeSkips,
   totalOfThreeBuckets,
 } from './coverage-audit-view.ts';
-import { uiEn, uiZh } from './i18n.ts';
-import type { CoverageEntry, SkipCode } from '../schema/coverage-map.ts';
+import { uiEn, uiZh } from '../i18n/i18n.ts';
+import type { CoverageEntry, SkipCode } from '../../schema/coverage-map.ts';
 
 /** 冻结的 13 个 SkipCode（与 `src/schema/coverage-map.ts` 的联合逐字一致；schema 侧不导出运行时数组） */
 const EXPECTED_SKIP_CODES: readonly SkipCode[] = [

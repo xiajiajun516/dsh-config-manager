@@ -26,7 +26,7 @@
 import { Component, Fragment, createElement, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { TranslateNS } from '../client-types.ts'
-import type { RollbackPointPort } from '../../ui/rollback-view.ts'
+import type { RollbackPointPort } from '../../ui/rollback/rollback-view.ts'
 import { CopyStateIcon, RefreshIcon } from '../common/primitives/Icon.tsx'
 import { isRollbackEntryEnabled, subscribeRollbackEntryEnabled } from '../recovery/rollback-enabled.ts'
 import { copyTextToClipboard } from '../common/infra/clipboard.ts'

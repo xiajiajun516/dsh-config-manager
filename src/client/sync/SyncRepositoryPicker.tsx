@@ -27,7 +27,7 @@ import type { SyncApi } from './sync-api.ts'
 import {
   formatRepoUpdatedAt, repoCreateBody, repoNameError, repoPickerOptions, repoPickerRepos,
   repoPickerValueFor, shouldAutoLoadRepos, REPO_PICKER_CREATE_VALUE, type RepoNameError, type RepoPickerRepo,
-} from '../../ui/sync-repository-picker.ts'
+} from '../../ui/sync/sync-repository-picker.ts'
 import css from '../config-manager.module.css'
 
 export interface SyncRepositoryPickerProps {

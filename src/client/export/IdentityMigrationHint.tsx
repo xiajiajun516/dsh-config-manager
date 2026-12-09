@@ -6,8 +6,8 @@
  * 逐字一致：不许出现空盒子，也不许出现「0 个勾选会迁移」这种废话。
  */
 import type { IdentityMigrationPreview } from '../../core/selection-model.ts'
-import type { UiT } from '../../ui/i18n.ts'
-import { renderIdentityMigration } from '../../ui/identity-migration.ts'
+import type { UiT } from '../../ui/i18n/i18n.ts'
+import { renderIdentityMigration } from '../../ui/profiles/identity-migration.ts'
 import css from '../config-manager.module.css'
 
 export interface IdentityMigrationHintProps {

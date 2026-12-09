@@ -10,7 +10,7 @@
  * 用户看到两组「会话」）；改为按分区 key 聚合，组序 = 分区**首次出现**顺序，组内 = 输入相对顺序。
  */
 
-import type { ExecutableEntry, ExecutableSectionId } from '../core/executable-entries.ts';
+import type { ExecutableEntry, ExecutableSectionId } from '../../core/executable-entries.ts';
 
 /** 一个分区下的一组条目（`items` 顺序 = 输入顺序 = 渲染顺序）。 */
 export interface ExecutableGroup {

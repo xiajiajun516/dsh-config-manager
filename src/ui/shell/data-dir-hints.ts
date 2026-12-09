@@ -16,8 +16,8 @@
  * 为什么不在这里判断「有没有问题」：判据在适配器（它们才知道声明解析到哪儿、哪个键被丢）。
  * 这里只负责把已判定的事实讲成用户能照着做的一句话。
  */
-import type { DataDirHint } from '../core/types.ts';
-import type { UiTextKey, UiT } from './i18n.ts';
+import type { DataDirHint } from '../../core/types.ts';
+import type { UiTextKey, UiT } from '../i18n/i18n.ts';
 
 /** 每个 kind 最多逐条列多少句（其余折叠成一条计数；与其它报告档位的截断口径一致） */
 export const MAX_HINT_LINES = 5;

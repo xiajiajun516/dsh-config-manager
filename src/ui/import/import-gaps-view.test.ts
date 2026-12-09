@@ -11,11 +11,11 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildImportGaps, flattenGaps } from '../core/import-gaps.ts'
-import type { PlanItem } from '../core/types.ts'
+import { buildImportGaps, flattenGaps } from '../../core/import-gaps.ts'
+import type { PlanItem } from '../../core/types.ts'
 import { buildImportGapsView, flattenGapsView, importGapsViewOf, isEmptyGapsView, outstandingGapsView } from './import-gaps-view.ts'
-import { restartRequiredItems } from './next-steps.ts'
-import type { ImportPlan } from '../core/types.ts'
+import { restartRequiredItems } from '../overview/next-steps.ts'
+import type { ImportPlan } from '../../core/types.ts'
 
 function item(over: Partial<PlanItem> & { id: string }): PlanItem {
   return {

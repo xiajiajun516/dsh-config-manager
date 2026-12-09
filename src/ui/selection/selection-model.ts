@@ -14,12 +14,12 @@
  * 分区不可细分（node.units 为空）时自然退化为整体开关 —— 不需要第二套分支。
  * 单元 id 由宿主侧 ConfigAdapter.listUnits() 产出，与导入侧 PlanItem.id 同一命名空间。
  */
-import type { SectionId } from '../schema/types.ts'
-import type { ImportPlan, PlanItem, PlanItemKind, PluginAreaRef, PluginSourceRef, Portability } from '../core/types.ts'
-import { areaKey } from '../core/plugin-data-registry.ts'
-import type { ExportGroup } from './types.ts'
+import type { SectionId } from '../../schema/types.ts'
+import type { ImportPlan, PlanItem, PlanItemKind, PluginAreaRef, PluginSourceRef, Portability } from '../../core/types.ts'
+import { areaKey } from '../../core/plugin-data-registry.ts'
+import type { ExportGroup } from '../shell/types.ts'
 // 运行时依赖：会话 id 归一化（零依赖纯函数，客户端 bundle 可安全内联）
-import { projectKeyOf, sessionIdKey } from '../core/session-select.ts'
+import { projectKeyOf, sessionIdKey } from '../../core/session-select.ts'
 
 /** 一个可单独勾选的最小单元（来自 /export-preview 的 items）。 */
 export interface SelectionUnit {

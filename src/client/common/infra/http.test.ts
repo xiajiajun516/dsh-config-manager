@@ -21,7 +21,7 @@ import {
   REQUEST_TIMEOUT_MS,
   timeoutMessage,
 } from './http.ts';
-import { zhUiT } from '../../../ui/i18n.ts';
+import { zhUiT } from '../../../ui/i18n/i18n.ts';
 import { API_BASE } from './routes.ts';
 
 interface FetchCall {

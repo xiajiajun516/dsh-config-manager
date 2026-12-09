@@ -21,7 +21,7 @@
  */
 import type {
   RecoveryActiveOperation, RecoveryDecision, RecoveryIncident, RecoveryPreview, RecoveryStatus, RecoveryVerdict,
-} from '../../ui/types.ts';
+} from '../../ui/shell/types.ts';
 
 /** UI 顶层状态分类。 */
 export type RecoveryUiState =

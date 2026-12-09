@@ -5,7 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { StoredMigrationHistoryEntry } from '../core/migration-history.ts';
+import type { StoredMigrationHistoryEntry } from '../../core/migration-history.ts';
 import {
   resultBadgeKind, kindLabelKey, groupByKind, summarize, applyRecent, filterByText,
   retentionPresetValues, collectHistoryKinds, collectHistoryResults, filterByKindResult,

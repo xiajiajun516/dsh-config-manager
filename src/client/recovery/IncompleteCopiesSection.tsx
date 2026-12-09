@@ -16,7 +16,7 @@ import { Badge, Banner, Button, Card } from '../common/primitives/ui.tsx'
 import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
 import type { TranslateNS } from '../client-types.ts'
-import type { RecoveryPort } from '../../ui/types.ts'
+import type { RecoveryPort } from '../../ui/shell/types.ts'
 import { incompleteDeleteErrorCode } from './recovery-view.ts'
 import type { RecoveryIncompleteCopyView } from './recovery-view.ts'
 

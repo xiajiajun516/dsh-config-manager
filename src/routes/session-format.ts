@@ -13,7 +13,7 @@ import {
   sessionFormatBlocksPlan,
   sessionFormatFactsFromPlan,
   type SessionFormatUnreadableUnit,
-} from '../ui/session-format-disposition.ts'
+} from '../ui/session/session-format-disposition.ts'
 import type { MsgFunc } from '../core/messages.ts'
 import type { ImportPlan, SessionFormatDisposition } from '../core/types.ts'
 

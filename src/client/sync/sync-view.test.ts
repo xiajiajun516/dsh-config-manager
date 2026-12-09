@@ -26,7 +26,7 @@ import {
 } from '../../sync/autosync-config.ts'
 import type { SyncTextFn } from './sync-view.ts'
 import { en as syncEn, zh as syncZh } from './sync-locales.ts'
-import { zhUiT } from '../../ui/i18n.ts'
+import { zhUiT } from '../../ui/i18n/i18n.ts'
 
 /* ---------------------------------------------------------------- sessions 可选分区 */
 

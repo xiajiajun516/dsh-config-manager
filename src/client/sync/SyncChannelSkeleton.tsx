@@ -14,7 +14,7 @@
  * 视觉块 aria-hidden，**绝不渲染可见的「加载中」文案**（skeleton-guard.test.ts 钉住）。
  * 同理不用 SkeletonRoot：它的 flex + gap 会破坏通道卡的盒模型。
  */
-import type { SyncChannelSkeletonPlan } from '../../ui/sync-settings-view.ts'
+import type { SyncChannelSkeletonPlan } from '../../ui/sync/sync-settings-view.ts'
 import { Card } from '../common/primitives/ui.tsx'
 import css from '../config-manager.module.css'
 

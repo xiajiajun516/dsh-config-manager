@@ -22,8 +22,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { midEllipsis } from './mid-ellipsis.ts'
-import { midEllipsis as fromSnapshotsView } from './snapshots-view.ts'
-import { midEllipsis as fromHistoryModel } from '../client/sync/history-model.ts'
+import { midEllipsis as fromSnapshotsView } from '../backup/snapshots-view.ts'
+import { midEllipsis as fromHistoryModel } from '../../client/sync/history-model.ts'
 
 /** 定义点形状（函数声明 / 函数表达式赋值）；使用前必须剥注释，勿直接 indexOf 锚字符串。 */
 const DEFINITION_RE = /\b(?:export\s+)?(?:function|const|let|var)\s+midEllipsis\b/
@@ -121,7 +121,7 @@ test('三处行为一致：输入矩阵下输出逐字相同，且统一实现�
 })
 
 test('收敛守卫：全 src 只有 src/ui/mid-ellipsis.ts 一处 midEllipsis 定义', () => {
-  const SRC = path.resolve(import.meta.dirname, '..')
+  const SRC = path.resolve(import.meta.dirname, '..', '..')
   const walk = (dir: string): string[] =>
     fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
       const p = path.join(dir, entry.name)
@@ -133,21 +133,21 @@ test('收敛守卫：全 src 只有 src/ui/mid-ellipsis.ts 一处 midEllipsis �
     .filter((file) => DEFINITION_RE.test(stripComments(fs.readFileSync(file, 'utf8'))))
     .map((file) => path.relative(SRC, file).split(path.sep).join('/'))
 
-  assert.deepEqual(definitions, ['ui/mid-ellipsis.ts'], 'midEllipsis 只允许一处定义（其余必须是引用）')
+  assert.deepEqual(definitions, ['ui/shell/mid-ellipsis.ts'], 'midEllipsis 只允许一处定义（其余必须是引用）')
 })
 
 test('收敛守卫：原定义点改为引用（两处再导出；第三处调用点已于 v3 随功能下线移除）', () => {
-  const SRC = path.resolve(import.meta.dirname, '..')
+  const SRC = path.resolve(import.meta.dirname, '..', '..')
   const read = (rel: string) => stripComments(fs.readFileSync(path.join(SRC, rel), 'utf8'))
 
   assert.match(
-    read('ui/snapshots-view.ts'),
-    /export\s*\{\s*midEllipsis\s*\}\s*from\s*'\.\/mid-ellipsis\.ts'/,
+    read('ui/backup/snapshots-view.ts'),
+    /export\s*\{\s*midEllipsis\s*\}\s*from\s*'\.\.\/shell\/mid-ellipsis\.ts'/,
     'snapshots-view.ts 应以再导出引用唯一实现',
   )
   assert.match(
     read('client/sync/history-model.ts'),
-    /export\s*\{\s*midEllipsis\s*\}\s*from\s*'\.\.\/\.\.\/ui\/mid-ellipsis\.ts'/,
+    /export\s*\{\s*midEllipsis\s*\}\s*from\s*'\.\.\/\.\.\/ui\/shell\/mid-ellipsis\.ts'/,
     'history-model.ts 应以再导出引用唯一实现',
   )
   // UI v3（2026-10-06）：首页与设置弹窗的「备份位置」整组下线（用户要求），HomePanel 不再渲染

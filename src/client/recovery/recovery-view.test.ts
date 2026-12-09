@@ -12,7 +12,7 @@ import {
   isSnapshotTrusted, isVerdictAttention, isVerdictSuccess, recoveryBannerSpec, recoveryBlockReason,
   sortIncidentsByNewest, toRecoveryPreviewView, toRecoveryView, verdictToUiState,
 } from './recovery-view.ts';
-import type { RecoveryStatus } from '../../ui/types.ts';
+import type { RecoveryStatus } from '../../ui/shell/types.ts';
 
 function mkStatus(overrides: Partial<RecoveryStatus> = {}): RecoveryStatus {
   return {

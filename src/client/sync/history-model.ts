@@ -187,7 +187,7 @@ export interface AutosyncHistoryRow {
  * `ui/snapshots-view.ts`、`HomePanel.tsx`（原 OverviewPanel）逐字相同的实现，默认 `max = 26`）。
  * 此处保留同名再导出，让既有调用点（`./SyncLogList.tsx` 与本目录单测）按原路径引用。
  */
-export { midEllipsis } from '../../ui/mid-ellipsis.ts';
+export { midEllipsis } from '../../ui/shell/mid-ellipsis.ts';
 
 /**
  * 自动同步状态 → Badge 语义色。

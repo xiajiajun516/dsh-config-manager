@@ -18,8 +18,8 @@ import {
   sessionUnitId,
 } from './session-format-disposition.ts';
 import type { SessionFormatFacts } from './session-format-disposition.ts';
-import { makePlan, makePlanItem } from './test-helpers.ts';
-import type { ImportAnalysis } from '../core/types.ts';
+import { makePlan, makePlanItem } from '../shell/test-helpers.ts';
+import type { ImportAnalysis } from '../../core/types.ts';
 
 const UNIT = 'sessions:--proj--/s1';
 

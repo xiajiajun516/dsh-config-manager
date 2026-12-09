@@ -12,8 +12,8 @@
  *     照旧写入；
  *  ③ 宿主回执（保存成功）即权威：落盘后整体 resetDirty()，之后的刷新可以正常回填。
  */
-import { cloudFormFromStatus } from '../../ui/sync-settings-view.ts'
-import type { CloudFormBackfill, CloudStatusLike } from '../../ui/sync-settings-view.ts'
+import { cloudFormFromStatus } from '../../ui/sync/sync-settings-view.ts'
+import type { CloudFormBackfill, CloudStatusLike } from '../../ui/sync/sync-settings-view.ts'
 
 /**
  * 把用户改动过的键并入 dirty 集合。返回**新 Set**（不改入参，调用方用 ref 整体替换）；

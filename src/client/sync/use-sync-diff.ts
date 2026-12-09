@@ -15,8 +15,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SyncApi, SyncStatusResponse } from './sync-api.ts'
 import { unlandedReasonText } from './sync-view.ts'
 import type { SyncChannel } from './sync-view.ts'
-import { syncHeadline, syncOverviewOf, syncPageAlerts } from '../../ui/sync-overview.ts'
-import type { SyncHeadline, SyncOverview, SyncOverviewInput, SyncPageAlert } from '../../ui/sync-overview.ts'
+import { syncHeadline, syncOverviewOf, syncPageAlerts } from '../../ui/sync/sync-overview.ts'
+import type { SyncHeadline, SyncOverview, SyncOverviewInput, SyncPageAlert } from '../../ui/sync/sync-overview.ts'
 
 export interface SyncDiffSummary {
   /** 差异请求的四段结论（原样交给纯模型，本层不做任何判定）。 */

@@ -16,8 +16,8 @@
  *  3. **`upToDate` 只在引擎真的查过且 total 为 0 时成立**。读不出（`available:false`）/
  *     请求失败 / 形状不符，一律**不许**落到「已是最新」—— 那是最贵的一句假话。
  */
-import type { SyncV2Result, SyncV2UnavailableReason } from './sync-v2/availability.ts'
-import type { SyncV2DiffView } from './sync-v2/read-models.ts'
+import type { SyncV2Result, SyncV2UnavailableReason } from '../sync-v2/availability.ts'
+import type { SyncV2DiffView } from '../sync-v2/read-models.ts'
 
 /** 概览格的四个维度（顺序即展示顺序：本机 → 远端 → 冲突 → 判不了）。 */
 export const SYNC_OVERVIEW_TILES = ['local-only', 'remote-only', 'conflict', 'unknown'] as const

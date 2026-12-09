@@ -11,9 +11,9 @@ import { sectionMetaOf, type SectionRiskTier } from '../../schema/section-regist
 // 渲染前脱敏（仓库铁律：UI 展示错误 / 报告原文前一律过 redact()，本文件也不例外）
 import { redact } from '../../security/redaction.ts';
 import type { PullChange, SyncPullReport, SyncPushPreview, SyncPushReport } from '../../sync/sync-engine.ts';
-import { DEFAULT_CATEGORIES } from '../../ui/export-flow.ts';
-import { formatBytes } from '../../ui/report.ts';
-import { EXPORT_GROUPS, type ExportGroup } from '../../ui/types.ts';
+import { DEFAULT_CATEGORIES } from '../../ui/export/export-flow.ts';
+import { formatBytes } from '../../ui/shell/report.ts';
+import { EXPORT_GROUPS, type ExportGroup } from '../../ui/shell/types.ts';
 import type {
   ApplyItemsResponse, AutosyncInterval, AutosyncStatusResponse, GithubPollResponse, SyncConfirmItem, SyncSelectionPayload,
   SyncItemAdoption, SyncPushPreviewView, SyncSectionInfo, SyncSnapshotLite, SyncStatusResponse,
@@ -34,9 +34,9 @@ import {
 import { en as syncEnCatalog, zh as syncZhCatalog, type SyncKey } from './sync-locales.ts';
 // 跳过原因码 → 字典键的唯一映射（与同步历史共用；绝不各自维护一份 switch）
 import { skipReasonKey } from './history-model.ts';
-import type { CloudConfigIssueCode } from '../../ui/sync-settings-view.ts';
+import type { CloudConfigIssueCode } from '../../ui/sync/sync-settings-view.ts';
 import type { S3CompatProvider } from '../../sync/sync-config.ts';
-import { currentUiLanguage, type UiT } from '../../ui/i18n.ts';
+import { currentUiLanguage, type UiT } from '../../ui/i18n/i18n.ts';
 import { formatMinuteStamp, parseDateInput } from '../../utils/time.ts';
 
 /* ---------------------------------------------------------------- 私有仓库提示 */

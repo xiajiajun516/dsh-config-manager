@@ -12,8 +12,8 @@
  *  ④ 遗留数据（core 的 `report.legacy`：插件已不再读取的旧目录）**单列**，既不计入合计、也不进任何清理候选；
  *     标签走字典、相对路径只作「在哪儿」展示（**绝不**把 id / 路径当文案渲染）。
  */
-import type { DiskUsageArea, DiskUsageReport, DiskUsageScanArea } from '../core/disk-usage.ts'
-import type { UiT } from './i18n.ts'
+import type { DiskUsageArea, DiskUsageReport, DiskUsageScanArea } from '../../core/disk-usage.ts'
+import type { UiT } from '../i18n/i18n.ts'
 
 /**
  * 子区 → 字典键（标签 / 说明在字典里；本模块只挑键，不内嵌文案）。

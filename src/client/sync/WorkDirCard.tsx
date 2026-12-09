@@ -22,7 +22,7 @@ import { redact } from '../../security/redaction.ts'
 import {
   canAdoptWorkdir, canRecloneWorkdir, formatSyncUrlPreview, needsWorkdirRelink, workdirBacklog, workdirStateBadgeKind,
   workdirStateKey,
-} from '../../ui/sync-settings-view.ts'
+} from '../../ui/sync/sync-settings-view.ts'
 import { formatDateTime } from './history-model.ts'
 import css from '../config-manager.module.css'
 

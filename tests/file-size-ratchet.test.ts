@@ -105,9 +105,9 @@ const CEILINGS: Record<string, number> = {
   // src/cli/actions.ts 不再登记：2026-11-13 审计修复把只读事实层与写入门下沉到
   // src/cli/control-state.ts / src/cli/write-gates.ts，本文件 1610 → 1355 行，已低于 1400 阈值。
   // 1582 → 1530（2026-12-08，env-D09/D10 长上去后回线内）：路径格式化下沉到
-  // src/ui/rollback-path.ts（纯字符串、零 import），数值/清单归一与脱敏清单下沉到
-  // src/ui/rollback-normalize.ts（入参走结构类型，不 import 本族类型）；两份导出面均原样再导出。
-  'src/ui/rollback-view.ts': 1530,
+  // src/ui/rollback/rollback-path.ts（纯字符串、零 import），数值/清单归一与脱敏清单下沉到
+  // src/ui/rollback/rollback-normalize.ts（入参走结构类型，不 import 本族类型）；两份导出面均原样再导出。
+  'src/ui/rollback/rollback-view.ts': 1530,
   'src/core/rollback/rollback-ledger.ts': 1462,
   // 1460 → 1478（2026-11-13，审计 P11-5）：CLI reinstall 的 --wipe-config 以前绕过「DSH 未运行」这道门
   // （会删掉运行中实例的 profiles / sessions），修法 = 清空前过 checkWriteGates（1 处调用 + 5 行注释）；

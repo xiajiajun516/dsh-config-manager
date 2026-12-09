@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import type { SyncV2SnapshotObjects } from '../sync/v2/view-types.ts'
+import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts'
 import {
   EMPTY_RESTORE_SELECTION,
   failedItems,

@@ -23,7 +23,7 @@ import type { ChangeEvent } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import { Badge, Button, Switch } from '../common/primitives/ui.tsx'
 import { encryptAutosyncNoticeKey, type ChannelSyncState } from './sync-view.ts'
-import type { SyncChannelSettingsPatch } from '../../ui/sync-settings-view.ts'
+import type { SyncChannelSettingsPatch } from '../../ui/sync/sync-settings-view.ts'
 import css from '../config-manager.module.css'
 
 export function SyncSecuritySection({ t, settings, onToggleEncrypt, onToggleIncludeSecrets, onPatchSettings, onPersistEncryptPassword, onPersistDecryptPassword, onClearSavedPassword }: {

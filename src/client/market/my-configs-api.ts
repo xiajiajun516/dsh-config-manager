@@ -24,7 +24,7 @@
 import type {
   DeleteResult, ListingStatusResponse, MyItemEntry, MyRepoForm, UploadResult,
 } from '../../market/my-repo.ts';
-import type { UiT } from '../../ui/i18n.ts';
+import type { UiT } from '../../ui/i18n/i18n.ts';
 import { LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/infra/http.ts';
 import { MY_CONFIGS_API } from '../common/infra/routes.ts';
 

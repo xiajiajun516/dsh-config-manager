@@ -22,7 +22,7 @@ const view = read('./ImportWizardView.tsx')
 const logPanel = read('./ImportLogPanel.tsx')
 const steps = read('./import-wizard-steps.tsx')
 const controller = read('./use-import-wizard-controller.ts')
-const logic = read('../../ui/import-wizard.ts')
+const logic = read('../../ui/import/import-wizard.ts')
 /** client 侧三文件合并文本（判断「某规则是否在 client 侧重新实现」）。 */
 const clientSide = [view, steps, controller].join('\n')
 

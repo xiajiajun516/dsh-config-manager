@@ -31,7 +31,7 @@ import type {
   MarketBrowseResponse, MarketDownloadResult, MarketItemDetail, MarketListItem,
   MarketRefreshResponse, MarketStatusResponse,
 } from '../../market/types.ts';
-import type { UiT } from '../../ui/i18n.ts';
+import type { UiT } from '../../ui/i18n/i18n.ts';
 import { getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/infra/http.ts';
 import { MARKET_API } from '../common/infra/routes.ts';
 

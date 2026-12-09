@@ -24,10 +24,10 @@ import {
   foreignSourcesViewModel,
   isKnownForeignSource,
 } from './foreign-view.ts';
-import { makeUiT, uiZh } from './i18n.ts';
-import type { ForeignSkipCode } from '../foreign/types.ts';
+import { makeUiT, uiZh } from '../i18n/i18n.ts';
+import type { ForeignSkipCode } from '../../foreign/types.ts';
 import type { ForeignLossyKind, ForeignLossyRow, ForeignSourceStatusInput } from './foreign-view.ts';
-import type { UiTextKey } from './i18n.ts';
+import type { UiTextKey } from '../i18n/i18n.ts';
 
 const zh = makeUiT('zh');
 const en = makeUiT('en');

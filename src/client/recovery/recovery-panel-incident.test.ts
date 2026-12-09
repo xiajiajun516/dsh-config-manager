@@ -55,7 +55,7 @@ test('env-I12：事故处置读失败必须可见，且与「确实没有」不�
  * 判据：类型里有 `reason?: string`，面板直接读 `res.reason`，交叉类型 cast 绝迹。
  */
 test('env-D09：锁回收 reason 进类型，面板不再 cast 硬读', () => {
-  const TYPES_SRC = readFileSync(new URL('../../ui/types.ts', import.meta.url), 'utf8');
+  const TYPES_SRC = readFileSync(new URL('../../ui/shell/types.ts', import.meta.url), 'utf8');
   const lockResult = /export interface RecoveryLockRecoverResult \{[\s\S]*?\n\}/.exec(TYPES_SRC)?.[0] ?? '';
   assert.ok(lockResult !== '', '必须能找到 RecoveryLockRecoverResult 定义');
   assert.match(lockResult, /reason\?: string/, 'reason 必须由类型声明（可选：成功时缺省）');

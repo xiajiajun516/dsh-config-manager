@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { SyncPushPreview, SyncPushReport } from '../../sync/sync-engine.ts';
-import { zhUiT } from '../../ui/i18n.ts';
+import { zhUiT } from '../../ui/i18n/i18n.ts';
 import { pushDoneToastKey, pushPreviewBlocked, pushPreviewView } from './sync-view.ts';
 
 const t = zhUiT;

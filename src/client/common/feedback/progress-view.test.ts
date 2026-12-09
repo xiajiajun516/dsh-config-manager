@@ -14,7 +14,7 @@ import assert from 'node:assert/strict'
 
 import { computeProgressView, progressBarMode } from './progress-view.ts'
 import type { RunProgress } from './progress-view.ts'
-import { makeUiT } from '../../../ui/i18n.ts'
+import { makeUiT } from '../../../ui/i18n/i18n.ts'
 
 const enT = makeUiT('en')
 const zhT = makeUiT('zh')

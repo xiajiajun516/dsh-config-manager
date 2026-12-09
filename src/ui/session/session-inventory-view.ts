@@ -9,9 +9,9 @@
  *
  * 「绝不猜」：缺字段一律不显示该列（不填 0、不写「未知」当结论）。
  */
-import type { SessionHealthSeverity } from '../core/session-health.ts'
-import { SESSION_HEALTH_SEVERITIES } from '../core/session-health.ts'
-import { redact } from '../security/redaction.ts'
+import type { SessionHealthSeverity } from '../../core/session-health.ts'
+import { SESSION_HEALTH_SEVERITIES } from '../../core/session-health.ts'
+import { redact } from '../../security/redaction.ts'
 
 /** 路由返回的一行（与宿主 session-health 的 SessionHealthRow 同构；此处只取展示所需）。 */
 export interface SessionHealthRowView {

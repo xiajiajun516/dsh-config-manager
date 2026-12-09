@@ -15,8 +15,8 @@
  * 输入用**结构类型**而不是 import 四套真实类型：`src/ui` 不该依赖 `src/client/*` 的类型
  * （分层方向是 client → ui）。四个真实对象都比这里声明的更宽，直接传即可。
  */
-import { formatBytes } from './report.ts'
-import type { UiT, UiTextKey } from './i18n.ts'
+import { formatBytes } from '../shell/report.ts'
+import type { UiT, UiTextKey } from '../i18n/i18n.ts'
 
 /* ------------------------------------------------------------------ 输入 */
 

@@ -19,7 +19,7 @@ import {
   diffUnknownCount,
   visibleDiffFilterItems,
   type SyncDiffFilter,
-} from '../../ui/sync-diff.ts'
+} from '../../ui/sync/sync-diff.ts'
 
 export interface SyncDiffViewProps {
   /** 数据面答案的可读那一支（`available:false` 由装配层交给 `SyncV2UnavailableNote`，不进这里）。 */

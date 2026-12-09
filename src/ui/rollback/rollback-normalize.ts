@@ -5,7 +5,7 @@
  * 宿主线协议里的「数字或清单」「可缺字段的布尔」两种形状，入参用结构类型声明，**不 import 本族
  * 任何类型**，因此搬得干净、可单独测。
  */
-import { redact } from '../security/redaction.ts'
+import { redact } from '../../security/redaction.ts'
 
 /**
  * 计数或清单 → 数字：宿主回传数字就取数字，回传清单就取长度（两者都是「有多少项」）。

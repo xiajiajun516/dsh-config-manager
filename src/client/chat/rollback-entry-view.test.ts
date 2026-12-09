@@ -62,7 +62,7 @@ import {
   type SessionNavigator,
 } from './rollback-entry-view.ts'
 import { en as chatEn, zh as chatZh } from './chat-locales.ts'
-import { ROLLBACK_CODES, ROLLBACK_CODE_UNKNOWN_KEY, type RollbackPointPort, type RollbackPreviewResult, type RollbackRewindResult } from '../../ui/rollback-view.ts'
+import { ROLLBACK_CODES, ROLLBACK_CODE_UNKNOWN_KEY, type RollbackPointPort, type RollbackPreviewResult, type RollbackRewindResult } from '../../ui/rollback/rollback-view.ts'
 import { en as recoveryEn, zh as recoveryZh } from '../recovery/recovery-locales.ts'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))

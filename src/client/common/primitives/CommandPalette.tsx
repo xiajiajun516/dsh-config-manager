@@ -17,8 +17,8 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
   COMMAND_GROUP_ORDER, filterCommands,
   type CommandContext, type CommandGroup, type CommandItem, type CommandMatch,
-} from '../../../ui/commands.ts'
-import { edgeActiveIndex, stepActiveIndex, type SelectOption } from '../../../ui/select-model.ts'
+} from '../../../ui/shell/commands.ts'
+import { edgeActiveIndex, stepActiveIndex, type SelectOption } from '../../../ui/selection/select-model.ts'
 import { Modal } from './Modal.tsx'
 import type { TranslateNS } from '../../client-types.ts'
 import css from '../../config-manager.module.css'

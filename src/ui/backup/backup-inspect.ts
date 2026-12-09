@@ -10,8 +10,8 @@
  * 安全：简洁内容全部来自 analyzer/plan 的 description（引擎已脱敏）；
  * 不携带任何凭据值（missingSecrets 仅 ref 名）。组件只做装配；本层不产出文案。
  */
-import type { ImportAnalysis, ImportPlan, PlanItem } from '../core/types.ts';
-import type { SectionId } from '../schema/types.ts';
+import type { ImportAnalysis, ImportPlan, PlanItem } from '../../core/types.ts';
+import type { SectionId } from '../../schema/types.ts';
 
 /** 分区级摘要（列表行）。 */
 export interface BackupInspectSection {

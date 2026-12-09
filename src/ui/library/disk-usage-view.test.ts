@@ -7,9 +7,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { cleanupOutcome, diskUsageViewModel, formatRetention } from './disk-usage-view.ts';
-import { makeUiT } from './i18n.ts';
-import { formatBytes } from './report.ts';
-import type { DiskUsageLegacyEntry, DiskUsageReport, DiskUsageScanArea } from '../core/disk-usage.ts';
+import { makeUiT } from '../i18n/i18n.ts';
+import { formatBytes } from '../shell/report.ts';
+import type { DiskUsageLegacyEntry, DiskUsageReport, DiskUsageScanArea } from '../../core/disk-usage.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const zh = makeUiT('zh');

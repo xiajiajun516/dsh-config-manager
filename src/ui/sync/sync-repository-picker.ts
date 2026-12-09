@@ -16,7 +16,7 @@
  *   以 private:true 建仓（安全约束在宿主侧强制），UI 不传反而是更强的口径 ——
  *   客户端没有任何途径把「公开」这个意图送出去。
  */
-import type { SelectOption } from './select-model.ts'
+import type { SelectOption } from '../selection/select-model.ts'
 
 /** 仓库列表条目（与宿主 `GitHubRepoSummary` 同形：结构类型，客户端对象可直接传入）。 */
 export interface RepoPickerRepo {

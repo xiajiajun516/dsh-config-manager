@@ -9,8 +9,8 @@
  */
 import type { ReactNode } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import type { RollbackFileDiffResult } from '../../ui/rollback-view.ts'
-import { rollbackFileDiffComparable, rollbackFileDiffReasonKey } from '../../ui/rollback-view.ts'
+import type { RollbackFileDiffResult } from '../../ui/rollback/rollback-view.ts'
+import { rollbackFileDiffComparable, rollbackFileDiffReasonKey } from '../../ui/rollback/rollback-view.ts'
 import { redact } from '../../security/redaction.ts'
 import { Banner } from '../common/primitives/ui.tsx'
 import { SkeletonTable } from '../common/feedback/Skeleton.tsx'

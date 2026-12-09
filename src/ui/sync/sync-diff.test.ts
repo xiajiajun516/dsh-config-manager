@@ -7,8 +7,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { projectDiff } from './sync-v2/read-models.ts'
-import type { SyncV2DiffEntry } from './sync-v2/read-models.ts'
+import { projectDiff } from '../sync-v2/read-models.ts'
+import type { SyncV2DiffEntry } from '../sync-v2/read-models.ts'
 import {
   SYNC_DIFF_FILTERS,
   diffEmpty,

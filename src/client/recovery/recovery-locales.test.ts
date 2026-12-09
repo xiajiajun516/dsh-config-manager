@@ -31,7 +31,7 @@ import {
   rollbackGuardPolicyKey,
   rollbackModeKey,
   rollbackStateKey,
-} from '../../ui/rollback-view.ts'
+} from '../../ui/rollback/rollback-view.ts'
 
 /** 旧句特征（zh / en）：出现即红 —— 同一不实表述的两种语言形态。 */
 const LEGACY_CLAIMS: ReadonlyArray<RegExp> = [
@@ -228,7 +228,7 @@ test('S7：rollback.desc 与代码逐条对得上（自动留点 / 只覆盖记�
 const ENGINE_PATH = fileURLToPath(new URL('../../../src/core/rollback/rollback-point.ts', import.meta.url))
 
 /** 客户端留存常量所在模块（文案参数由它传入 ⇒ 与引擎常量必须同源）。 */
-const UI_VIEW_PATH = fileURLToPath(new URL('../../../src/ui/rollback-view.ts', import.meta.url))
+const UI_VIEW_PATH = fileURLToPath(new URL('../../../src/ui/rollback/rollback-view.ts', import.meta.url))
 
 /** 从引擎源码里读一个数值常量（改名 / 删除即红）。 */
 function engineNumberConstant(name: string): number {

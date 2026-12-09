@@ -4,12 +4,12 @@
  * 纯文本渲染：输出用户可读的多行文本（未来 React 客户端可直接替换为组件渲染）。
  * 导入报告按分区统计：从 ExecutedItem.itemId 前缀推断所属分区（与 adapters 的 id 规则一致）。
  */
-import type { SectionId } from '../schema/types.ts';
+import type { SectionId } from '../../schema/types.ts';
 import type {
   ExecutedItem, ExportReport, ImportResult, RollbackReport,
-} from '../core/types.ts';
+} from '../../core/types.ts';
 import type { ImportResultAction, ImportSectionStat } from './types.ts';
-import type { UiT, UiTextKey } from './i18n.ts';
+import type { UiT, UiTextKey } from '../i18n/i18n.ts';
 
 /* ---------------- §21 导出报告 ---------------- */
 

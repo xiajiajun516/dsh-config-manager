@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { cancelDialogModel, relativeTimeLabel, runCards, runLogLineKind, runSummary, RUN_CARD_LOG_TAIL, runsCenterState } from './runs-view.ts';
-import type { RunState } from '../core/run-registry.ts';
+import type { RunState } from '../../core/run-registry.ts';
 
 function run(partial: Partial<RunState> & { runId: string }): RunState {
   return {

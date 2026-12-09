@@ -22,9 +22,9 @@ import {
   sessionLayoutSectionState,
   type SessionLayoutApplyView,
   type SessionLayoutPlanView,
-} from '../../ui/session-layout-view.ts'
-import type { SessionHealthResponse } from '../../ui/session-inventory-view.ts'
-import { sessionIssuesText } from '../../ui/session-issue-labels.ts'
+} from '../../ui/session/session-layout-view.ts'
+import type { SessionHealthResponse } from '../../ui/session/session-inventory-view.ts'
+import { sessionIssuesText } from '../../ui/session/session-issue-labels.ts'
 import { redact } from '../../security/redaction.ts'
 import { WRITE_KEY, useRecoveryWriteKeys, withRecoveryWrite } from './use-recovery-write.ts'
 import type { LayoutRecoveryApi } from './recovery-api.ts'

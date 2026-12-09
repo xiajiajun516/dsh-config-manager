@@ -14,7 +14,7 @@
 import type { ReactNode } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { SectionId } from '../../schema/types.ts'
-import type { UiT } from '../../ui/i18n.ts'
+import type { UiT } from '../../ui/i18n/i18n.ts'
 import { Badge, Banner, Button, Card, Spinner } from '../common/primitives/ui.tsx'
 import { Select } from '../common/primitives/Select.tsx'
 import { RefreshIcon } from '../common/primitives/Icon.tsx'
@@ -24,7 +24,7 @@ import type { ChannelSyncState, SyncChannel } from './sync-view.ts'
 import { computeSyncButtons, gistSessionsRiskKey } from './sync-view.ts'
 import {
   computeEncryptInvalid, hasSelectedSections, pickSyncPrimary,
-} from '../../ui/sync-settings-view.ts'
+} from '../../ui/sync/sync-settings-view.ts'
 import { SyncChannelEntryCard } from './SyncChannelEntryCard.tsx'
 import { SyncActivityBar } from './SyncActivityBar.tsx'
 import { SyncProbeRow } from './SyncProbeRow.tsx'

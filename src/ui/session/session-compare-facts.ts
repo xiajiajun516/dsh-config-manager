@@ -12,8 +12,8 @@
  *    `core/session-compare.ts` 的纯函数，这里不重新判定；
  *  - 文案键在 locale 字典里（本模块只给键名），组件不拼自然语言。
  */
-import type { ImportAnalysis, PlanItem, SessionVerdict } from '../core/types.ts'
-import { countSessionVerdicts, overwriteExposure } from '../core/session-compare.ts'
+import type { ImportAnalysis, PlanItem, SessionVerdict } from '../../core/types.ts'
+import { countSessionVerdicts, overwriteExposure } from '../../core/session-compare.ts'
 
 /** 展示用五态（`new` 在文案里叫「本机没有」，键名统一用 fresh 以免与 JS 关键字混淆）。 */
 export type SessionCompareDisplayVerdict = 'identical' | 'packAhead' | 'localAhead' | 'diverged' | 'fresh' | 'unreadable'

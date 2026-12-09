@@ -30,10 +30,10 @@ import {
   buildEntryRows,
   computePageSlice,
   summarizeSkips,
-} from '../../ui/coverage-audit-view.ts'
-import type { AuditReportInput, CoverageCount } from '../../ui/coverage-audit-view.ts'
-import type { UiTextKey } from '../../ui/i18n.ts'
-import { formatBytes } from '../../ui/report.ts'
+} from '../../ui/coverage/coverage-audit-view.ts'
+import type { AuditReportInput, CoverageCount } from '../../ui/coverage/coverage-audit-view.ts'
+import type { UiTextKey } from '../../ui/i18n/i18n.ts'
+import { formatBytes } from '../../ui/shell/report.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import { Badge, Banner, Button, Card, Empty, IconButton } from '../common/primitives/ui.tsx'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'

@@ -8,7 +8,7 @@ import {
   sessionCompareFactsFromPlan,
   sessionCompareVerdictKey,
 } from './session-compare-facts.ts';
-import type { ImportAnalysis, PlanItem, SessionCompareRow } from '../core/types.ts';
+import type { ImportAnalysis, PlanItem, SessionCompareRow } from '../../core/types.ts';
 
 function analysisWith(rows: SessionCompareRow[], extra: Partial<NonNullable<ImportAnalysis['sessionCompare']>> = {}): Pick<ImportAnalysis, 'sessionCompare'> {
   return {

@@ -8,7 +8,7 @@
  *  3. 三个动作写的是**三种不同的 state 片段**（改不同的 target 名），必须能被断言区分开：
  *     「三个按钮都弹了同一个框」这种缺陷靠点击是看不出来的。
  */
-import type { ProfileRowCapabilities } from '../../ui/dsh-profiles-view.ts'
+import type { ProfileRowCapabilities } from '../../ui/profiles/dsh-profiles-view.ts'
 
 export type ProfileRowMenuAction = 'duplicate' | 'rename' | 'delete'
 

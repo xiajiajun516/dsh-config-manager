@@ -23,11 +23,11 @@
  *
  * 本模块**不含任何文案字面量**：所有用户可见文本来自注入的 `UiT`（src/ui/i18n.ts）。
  */
-import type { ForeignSkip, ForeignSkipCode, ForeignSourceId } from '../foreign/types.ts'
+import type { ForeignSkip, ForeignSkipCode, ForeignSourceId } from '../../foreign/types.ts'
 // 「文件类分区」的判定只取注册表这一份权威（t29）——不得在这里另抄一份分区清单
 // （section-registry 是零依赖模块，client bundle 侧的 ui/export-flow.ts 已在用）。
-import { isFileSection, isSectionId } from '../schema/section-registry.ts'
-import type { UiT, UiTextKey } from './i18n.ts'
+import { isFileSection, isSectionId } from '../../schema/section-registry.ts'
+import type { UiT, UiTextKey } from '../i18n/i18n.ts'
 
 /* ------------------------------------------------------------------ 输入 */
 

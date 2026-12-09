@@ -16,7 +16,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { en, zh } from '../locales.ts'
-import * as view from '../../ui/dsh-profiles-view.ts'
+import * as view from '../../ui/profiles/dsh-profiles-view.ts'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 const PANEL = path.join(ROOT, 'src', 'client', 'environment', 'EnvironmentPanel.tsx')
