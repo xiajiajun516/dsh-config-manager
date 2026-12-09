@@ -263,6 +263,16 @@ export const zh = {
   // 同步设置弹窗（2026-11-14 用户要求：分区 / 加密 / 解密三块收进一个弹窗，页面只留摘要行）
   'mode.settingsTitle': '同步设置',
   'mode.settingsOpen': '设置',
+  // SY-05 插件数据（2026-12-09）：Mockup 的 p4/p5 只有占位可做 ——
+  // 同步侧选择面只有分区级（无 includeItems），按目录勾选要扩契约，已裁不做。
+  'mode.pluginData': '插件数据',
+  'mode.pluginDataTitle': '插件数据',
+  'mode.pluginDataOn': '跟随「插件」分区',
+  'mode.pluginDataOff': '未选',
+  'mode.pluginDataOpen': '查看明细',
+  'mode.pluginDataScope': '同步范围',
+  'mode.pluginDataNoSource': '本版不支持按目录勾选：插件数据只能随「插件」整个分区一起同步',
+  'mode.pluginDataReason': '按目录挑要扩选择契约（新增 includeItems 维度），而它会牵动「分区级未裁决冲突」的粒度 —— 那是同步引擎的核心语义，本版不做。这一页因此不画勾选框。',
   'mode.tabContent': '同步内容',
   'mode.tabAutosync': '自动同步',
   'mode.tabSecurity': '加密与密码',
@@ -1016,6 +1026,15 @@ export const en: Record<keyof typeof zh, string> = {
   // Sync settings dialog (2026-11-14: sections / encryption / decryption moved into one dialog; the page keeps one summary row)
   'mode.settingsTitle': 'Sync Settings',
   'mode.settingsOpen': 'Settings',
+  // SY-05 plugin data (2026-12-09): only the placeholder is doable — selection is section-level
+  'mode.pluginData': 'Plugin data',
+  'mode.pluginDataTitle': 'Plugin data',
+  'mode.pluginDataOn': 'Follows the "Plugins" section',
+  'mode.pluginDataOff': 'Not selected',
+  'mode.pluginDataOpen': 'Details',
+  'mode.pluginDataScope': 'Sync scope',
+  'mode.pluginDataNoSource': 'Selecting per directory is not supported in this build: plugin data syncs together with the whole "Plugins" section',
+  'mode.pluginDataReason': 'Picking per directory needs a wider selection contract (an includeItems dimension), and that would change the granularity of section-level pending conflicts — core sync-engine semantics, so this build does not do it. This page therefore draws no checkboxes.',
   'mode.tabContent': 'Content',
   'mode.tabAutosync': 'Auto sync',
   'mode.tabSecurity': 'Encryption & passwords',

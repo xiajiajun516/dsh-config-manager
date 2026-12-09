@@ -259,8 +259,10 @@ test('审计 F-5/F-8/F-12：picker 只对 selectable 渲染勾选态、open=fals
   const shell = readSource(fileURLToPath(new URL('./SyncSettingsDialog.tsx', import.meta.url)))
   assert.match(shell, /busy=\{autoApplyPending\}/, '外壳 Modal 必须按 picker 上报的进行态 busy')
   assert.match(shell, /onPendingChange=\{setAutoApplyPending\}/, '外壳必须把 setAutoApplyPending 传给 picker')
-  assert.equal(shell.match(/<Modal\s/g)?.length, 3,
-    '三个视图（分区目录 / 会话勾选 / 自动应用分区）各自一个外层 Modal，不得再多也不得嵌套')
+  // 2026-12-09：SY-05 增加第四个视图「插件数据」（p4 的诚实占位），视图数 3 → 4。
+  // 判据不变：每个视图各自一个外层 Modal，不得再多也不得嵌套。
+  assert.equal(shell.match(/<Modal\s/g)?.length, 4,
+    '四个视图（分区目录 / 会话勾选 / 自动应用分区 / 插件数据）各自一个外层 Modal，不得再多也不得嵌套')
   assert.match(picker, /loading=\{pending\}/, '写盘期间「完成」必须 loading + disabled')
   assert.doesNotMatch(picker, /<Dialog\.Portal/, '不得另建 Portal（宿主 overlay 会把它遮成隐形弹窗）')
 })
