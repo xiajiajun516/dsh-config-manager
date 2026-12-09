@@ -375,7 +375,7 @@ dsh --profile web --no-open         # dsh v0.2.1-rc.3；stdout 直接给 token U
 | 同步 | 「远程同步 / **先看差异** / **回到某一版**」都在；真实数据「上次同步 2026/12/6 01:04:00 / 待裁决 3 个分区 / 同步分区 已勾选 10 / 13 未加密 / 工作副本 已跟随仓库地址 + 真实路径」——**SY-12 的入口确实存在** |
 | 同步 · 差异 | 6 类筛选容器正常、空态分两句（`no-diff`）与设计一致 |
 
-### P0（真机发现，只报不修）：点「维护与诊断」把整个插件区打崩
+### P0（**已修 + 已真机验证**）：点「维护与诊断」把整个插件区打崩
 
 **复现**：设置 → 备份与迁移 → 环境 → 点分段项「维护与诊断」。
 
@@ -393,6 +393,59 @@ dsh --profile web --no-open         # dsh v0.2.1-rc.3；stdout 直接给 token U
 **影响**：环境页 12 屏里 **6 屏经这个分支**（P-05 维护与诊断 + 其下恢复/磁盘/覆盖面/会话体检/回滚），真机上一屏都进不去。这是 44 屏里唯一「点了就白屏」的缺陷，**优先级高于任何视觉差**。
 
 **建议派给**：环境页重构（他本轮正在这个目录）。要非压缩栈就把 React 换成 dev 构建跑一次；`Error #185` 在 dev 下会直接给出「哪个组件在 render 里 setState / 哪个 effect 每次渲染都触发」的组件栈。
+
+---
+
+#### 根因与修复（2026-12-09）
+
+**真正根因不是上面三条候选中的任何一条。** 是 `src/client/recovery/use-recovery-write.ts:66`：
+
+```ts
+const selectWriteKeys = (): readonly string[] =>
+  runStore.getSnapshot().recovery.writes.map((slot) => slot.key)
+```
+
+`.map()` 每次调用都新建数组，`useSyncExternalStore` 用 `Object.is` 比 `getSnapshot` 返回值 ⇒ 判定「store 每轮都在变」⇒ 强制重渲染 ⇒ 50 轮后抛 #185。
+
+**决定性静态证据**：同文件 L68 的注释写着「数组引用只在 store 真变时换」——**代码没做到**。注释描述的是修好之后的行为。
+
+**解释力**：全仓 13 处 `useSyncExternalStore`，其余 12 处 selector 都返回整体快照 / 切片对象 / 原始值，**只有这一处用 `.map()` 返回新数组**，也只有这个页面崩。
+
+**探针实测**（`.tmp/probe-select-cache.mts`，只读 import）：
+
+| 断言 | 结果 |
+| --- | --- |
+| `snapshotStable`（store 快照引用） | `true` ← 候选 C 证伪 |
+| `selectorStable`（修前 selector） | **`false`** ← 根因 |
+| `selectorStableAfterUnrelatedPatch` | `false` ← 任何 patch 都会触发环 |
+| `cachedStableSameState` / `cachedStableAfterUnrelatedPatch` | `true` |
+| `cachedChangesOnRealWrite` | `true` ← 修完不冻 UI |
+
+**修复**：按 `writes` 的**数组引用**缓存 keys。`writes` 是替换式更新（`beginRecoveryWrite` / `endRecoveryWrite` 返回新数组），所以引用比较恰好对应「真有一次动作开始/结束」。commit `6306bd3a`。
+
+**守卫（两条，含反自检）**：
+
+- `P0 #185：selector 引用稳定` —— 改前**红**（`actual: []` / `expected: []`，内容同、引用不同），改后绿
+- `P0 #185 源码守卫：useSyncExternalStore 的 selector 不得每次新建集合` —— 带注入反自检 + **真回退验证**（把 selector 改回 `.map()` 版必须报）。这条守卫首版**假绿**（`sliceBalanced` 只计圆括号，截 `{…}` 函数体会在 `getSnapshot()` 处提前结束），修复后抓到真回退
+
+#### 真机验证（2026-12-09，独立 `web` 实例）
+
+**不再需要用户给 token**：`dsh --profile web --port 0 --no-open` 起独立实例（不动用户窗口），stdout 打印带 token 的 URL。
+
+复现路径：账号菜单 → 设置 → 备份与迁移 → 环境 → 维护与诊断。
+
+| 判据 | 实测 |
+| --- | --- |
+| `#dsh-config-manager-root` 是否存在 | **13 次采样 / 6.5 秒全部 `present: true`**（修前 400 ms 内消失且 6 s 不回来） |
+| 根节点子树 | `childCount: 4` 恒定 |
+| 文本长度 | 142 → 216 后**稳定**（无抖动） |
+| `pageerror` | **0 条** |
+| console 里 `#185` / `Maximum update depth` | **0 条** |
+| 渲染内容 | 恢复卡「暂无需要处理的恢复事项」/ 救援模式「救援模式未开启」+「进入救援模式」/ 磁盘占用 / 覆盖面体检 / 会话体检 / 工作区+会话回滚「共 54 个回滚点 · 16 个会话 · 239.0 MiB」/ 状态栏「就绪」 |
+
+截图：`.tmp/real-ui/09-maintenance.png`（1280×800）。探测脚本：`.tmp/probe-p0b.mjs`。
+
+**判定：P0 根因已修，真机验证 PASS。**
 
 ### 19 项清单的执行情况
 
