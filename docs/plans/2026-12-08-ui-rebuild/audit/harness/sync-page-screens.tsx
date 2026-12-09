@@ -191,7 +191,21 @@ function TaskBody() {
  * defaultAdopt / adopt`）—— 少了 `adopt` 会让勾选态全空。
  */
 const confirmItems = [
-  { itemId: 'c1', adapter: 'settings', kind: 'Conflict', description: 'config/settings.json', severity: 'warning', defaultAdopt: false, adopt: false, detail: '本机与远端都改过同一处' },
+  /* 冲突项必须带 `conflict` 字段：`SyncConflictDetail` 是**内联**渲染的（`SyncConfirmView:406`），
+     不折叠、不需要点击 —— 稿的「看三方」按钮实现**故意没有**（入口通向恒空视图，见该文件头注释），
+     所以 sync-conflict 屏不能靠点按钮，只能靠这条数据。 */
+  {
+    itemId: 'c1', adapter: 'settings', kind: 'Conflict', description: 'config/settings.json',
+    severity: 'warning', defaultAdopt: false, adopt: false, detail: '本机与远端都改过同一处',
+    conflict: {
+      path: 'config/settings.json',
+      kind: 'key',
+      local: '"theme": "light"',
+      remote: '"theme": "dark"',
+      ancestor: '"theme": "light"',
+      diff: '- "theme": "light"\n+ "theme": "dark"',
+    },
+  },
   { itemId: 'c2', adapter: 'ui', kind: 'Update', description: 'config/ui.json', severity: 'info', defaultAdopt: true, adopt: true },
   { itemId: 'c3', adapter: 'settings', kind: 'Update', description: 'config/cordis.patch.yml', severity: 'info', defaultAdopt: true, adopt: true },
   { itemId: 'c4', adapter: 'plugins', kind: 'Update', description: 'plugins/plugins.json', severity: 'info', defaultAdopt: true, adopt: true },
@@ -220,8 +234,11 @@ const confirmSession: any = {
  * 点完之后底页仍在（README 陷阱 3：整屏比不能把底页算成缺失）。
  */
 function clickByText(text: string, attempt = 0, onDone?: () => void): void {
-  const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent ?? '').trim().includes(text))
-  if (btn !== undefined) { btn.click(); onDone?.(); return }
+  /* 菜单项不是 `<button>` —— `MoreMenu` 用 `role="menuitem"` 的 div（实测一次：
+     只查 button 时菜单打开了却点不到项）。 */
+  const nodes = [...document.querySelectorAll<HTMLElement>('button, [role="menuitem"]')]
+  const hit = nodes.find((b) => (b.textContent ?? '').trim().includes(text))
+  if (hit !== undefined) { hit.click(); onDone?.(); return }
   if (attempt < 24) setTimeout(() => { clickByText(text, attempt + 1, onDone) }, 120)
 }
 
@@ -232,6 +249,17 @@ const DIALOG_TRIGGER: Record<string, string[]> = {
   'sync-settings': ['设置'],
   /* 自动同步住在设置弹窗的第二个页签里 —— 两级。 */
   'sync-autosync': ['设置', '自动同步'],
+}
+
+/**
+ * `sync-channel-config` 的入口在卡头 `⋯` 菜单里：**图标按钮无文本**，只能按 svg 类名定位，
+ * 再点菜单第一项「配置」（`channel.open`）。两步之间要等菜单挂进 DOM。
+ */
+function clickChannelConfig(): void {
+  const trigger = document.querySelector('svg.lucide-ellipsis')?.closest('button')
+  if (trigger === null || trigger === undefined) { setTimeout(clickChannelConfig, 120); return }
+  trigger.click()
+  setTimeout(() => { clickByText('配置') }, 350)
 }
 
 function clickChain(steps: string[], index = 0): void {
@@ -268,5 +296,6 @@ export function renderSyncPageScreen(screen: string, root: HTMLElement, t: any, 
   r.render(<MainBody />)
   const chain = DIALOG_TRIGGER[screen]
   if (chain !== undefined) setTimeout(() => { clickChain(chain) }, 260)
+  if (screen === 'sync-channel-config') setTimeout(clickChannelConfig, 260)
   return true
 }

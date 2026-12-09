@@ -246,3 +246,21 @@ overflow:hidden），而这套壳 7 屏共用。
 | `sync-push-preview` | 唯一在 store 里的开关（`state.pushPreview.open`），但需要完整 `SyncPushPreviewView` 形状 |
 
 四条都是**夹具问题，不是不可量** —— 下一轮各补一段注入代码即可。
+
+
+## 6.7 任务面板注入三步法（可复用，别的空间遇到同款直接用）
+
+组件读 store 还是读 props，决定夹具能不能靠数据打开。**三步**：
+
+1. **看它读哪**：`const state = useSyncExternalStore(runStore.subscribe, runStore.getSnapshot)`
+   ⇒ 读 store；若只有 `props`，直接传就行，不必注入。
+2. **patch 那一片切片**：`runStore.patch({ sync: { confirmSession } })` —— 键与切片同名。
+   **渲染前**执行（本夹具放在 `r.render` 之前）。`useState` 局部状态（`settingsOpen` 这类）patch 不开，
+   只能点。
+3. **照接口字段名造数据**：`SyncStartResponse` 里 `{ syncSessionId, items, needsReview, compatibility }`；
+   每项照 `SyncConfirmItem`：`{ itemId, adapter, kind, description, severity, defaultAdopt, adopt }`。
+   **漏 `adopt` 勾选态全空，漏 `severity` 徽章不出。** 数据从稿的文案反推（稿写「执行导入 9 项」
+   就造 9 条，分组按 `adapter`）。
+
+`sync-conflict` 屏是同一会话 + **不需要点击**：`SyncConflictDetail` 对带 `conflict` 字段的项
+**内联渲染**（`SyncConfirmView:406`）。稿的「看三方」按钮实现**故意没有**（入口通向恒空视图）。
