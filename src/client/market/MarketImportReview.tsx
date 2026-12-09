@@ -331,6 +331,8 @@ export function MarketImportReview({
       {active === 'select' && (
         <>
           <SectionTitle title={t('review.select.title')} />
+          {/* 稿：选择步的 chip 行（将变更 / 已一致 / 插件待安装 / 需重启）—— 与预览步同一份计数口径 */}
+          {countBadges}
           <Segmented
             items={filterItems}
             active={filter}
