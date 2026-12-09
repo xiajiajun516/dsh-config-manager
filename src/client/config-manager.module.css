@@ -123,6 +123,8 @@ body {
   --cm-fs-meta: var(--dsw-font-xxxs-11-font-size, 11px);
   --cm-fs-table: var(--dsw-font-xxs-12-font-size, 12px);
   --cm-fs-base: 12.5px;
+  /* 稿 --ev-fs-metric：健康段指标卡主数值（宿主字体 scale 无 18px 档，见 css-scale-guard 例外表） */
+  --cm-fs-metric: 18px;
   --cm-fs-title: var(--dsw-font-xs-13-font-size, 13px);
   /* 间距 scale（9 档） */
   --cm-sp-1: 2px; --cm-sp-2: 4px; --cm-sp-3: 6px; --cm-sp-4: 8px; --cm-sp-5: 10px;
@@ -210,17 +212,8 @@ body {
   transition-timing-function: ease;
 }
 
-/* —— 按压回弹（2026-11-04 用户要求：按下缩到 96%，松手过冲一点再落回 100%）——
-   为什么用 transition 的**逐属性列表**而不是再写一条 transition 简写：简写会整体顶掉上面那条
-   三色过渡的 property/duration/timing（同一元素上后写的简写覆盖整个列表），hover 变色就没了。
-   这里只把 transform 那一条换成更长的弹簧曲线，三色仍是 120ms ease；按下态再把本条的
-   timing 换回 ease-out（跟手、不飘）—— 时长仍是 --cm-motion-fast，松手时自动回到弹簧那条。
-   弹簧曲线用 linear()：它允许进度**超过 1**，过冲量才读得出来；三次贝塞尔 curve 的过冲只有
-   行程的 ~10%（4% 行程 ⇒ 0.4% 尺寸，28px 按钮上不到 0.2px，等于看不见）。峰值 1.58 ⇒ 落回
-   102% 左右，正是「略超过原尺寸」。
-   触发面 = 原生 <button> + 带 data-pressable 的外链按钮（common/ui.tsx 的 Button href 分支）：
-   正文里的行内 <a> 不参与 —— 否则聊天/报告里点个链接整行都会抖一下。
-   prefers-reduced-motion 下整条关掉（见 §15）。 */
+/* 按压回弹（2026-11-04 用户要求：按下缩到 96%，松手过冲一点再落回 100%） */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档：按压回弹（2026-11-04 用户要求：按下缩到 96%，松手过冲一点再落回 100%） */
 .section :is(button, [data-pressable]) {
   transition-property: background-color, border-color, color, transform;
   transition-duration: var(--cm-motion-fast), var(--cm-motion-fast), var(--cm-motion-fast), var(--cm-motion-base);
@@ -982,18 +975,8 @@ body {
   right: 0;
 }
 
-/* —— Select 的 portal 变体（相对弹层容器绝对定位） ——
-   挂载点 = 弹窗内：弹窗卡片（Modal.tsx 的 data-cm-dialog）；否则：插件根容器 #dsh-config-manager-root。
-   为什么弹窗内**必须**进卡片（2026-10-04 用户反馈「位置偏移 / 选项点不动」，radix 源码实证）：
-   ① @radix-ui/react-dismissable-layer 在弹窗打开时执行 `body.style.pointerEvents = "none"`，
-      只给自己那一层（Dialog.Content）写回 `auto` —— 挂在卡片外的菜单会继承 none，
-      **整个弹层收不到任何指针事件**（点不动、也没有 hover 高亮）；
-   ② 卡片外的元素在 radix 眼里就是「点到了弹窗外」，点击会顺手把弹窗关掉；
-   ③ radix 的 RemoveScroll 只放行弹窗内容子树（shards=[contentRef]）→ 卡片外的长菜单滚不动；
-   ④ 坐标基准：卡片是 fixed 且相对**窗口**居中，插件画布（.section）在宿主设置弹窗里靠右 ——
-      拿画布当夹紧基准会把卡片左半边的菜单整块推进画布（用户截图：触发器 x≈18、菜单被推到 x≈185）。
-   进卡片后菜单的包含块就是卡片（包含块链不经过 .section ⇒ 不被画布的 overflow 裁剪），
-   夹紧基准改用**视口**。 */
+/* Select 的 portal 变体（相对弹层容器绝对定位） */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档：Select 的 portal 变体（相对弹层容器绝对定位） */
 .selectMenuPortal {
   /* 兜底：即使将来被挂到弹窗内容子树之外，也把指针事件拿回来（①）。 */
   pointer-events: auto;
@@ -1387,21 +1370,8 @@ body {
   outline-offset: 2px;
 }
 
-/* —— 勾选框自绘 + 勾形描边（2026-11-04 用户要求）——
-   为什么要自绘：原生 checkbox 的勾选过程由 UA 决定（Chrome/Edge 只有一次淡入），
-   ::before/::after 也画不进去 —— 「勾从左下角一路画到右上角」在原生控件里落不了地。
-
-   柱子怎么搭：appearance:none 接管盒子 → 勾形是一张 SVG 笔画的 **mask**（stroke 圆头），
-   再对 ::after 做 clip-path 从左往右揭开。视觉上笔尖正好从勾最左下的起笔点开始，
-   扫到最右上的收笔点，与真实手写的方向一致。
-
-   · 16×16 + **显式 border-box**：本仓库没有全局 `*{box-sizing}` 复位（见黑块溢出那条注释），
-     漏写就吃 UA 的 content-box ⇒ 18×18，行高被顶起来。
-   · 居中用 `inset: 2px` 而不是 `margin: auto`：scale 守卫只放行
-     padding/margin/gap ∈ {0,1,2,4,6,8,10,12,14,16,24}，`auto` 会被拦（css-scale-guard scale-05）。
-   · 不用 `opacity` 表达「未勾选」：clip-path 收到 0 宽即可，这样勾形始终在树里，
-     动画每次都从同一个基点起跑（勾选 → 取消 → 再勾选，动画能重放）。
-   · 单选（radio）保持原生：圆点的「描边」与打勾不是同一件事，硬套会像图钉。 */
+/* 勾选框自绘 + 勾形描边（2026-11-04 用户要求） */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档：勾选框自绘 + 勾形描边（2026-11-04 用户要求） */
 .section input[type='checkbox'] {
   appearance: none;
   box-sizing: border-box;
@@ -1474,18 +1444,8 @@ body {
   cursor: pointer;
 }
 
-/* —— 弹性开关（2026-11-14 用户要求）——
-   拨动时圆点从一端滑到另一端，弹簧缓动收尾（cubic-bezier 过冲约 0.4px），行进中不做变形。
-
-   为什么是 transition 不是 keyframes：浏览器在 click 那一刻就把 input.checked 翻好了，
-   React 的提交要晚一帧 —— keyframes 只能从 0% 重播，于是「先瞬移到终点、再倒回起点重跑」，
-   就是用户实测到的「圆点左右横跳」；而且 52% 那帧把位移钉在 8px、只放大 scaleX，
-   约 100ms 位移不前进，观感就是「中途停顿」。transition 没有起点重播，晚一帧同样从当前
-   位置插值，中途反向也只是从当前位置改道。实测对照见 .tmp/switch-probe.html：同一份 CSS 下
-   keyframes 版首帧 16 → 0.9 → 1.9 … 且 8px 处停 6 帧；transition 版 0 → 1.4 → … 单调到 16。
-
-   几何：轨道 32×18（1px 边框 + 2px 内缩，内宽 30），圆点 12×12，行程 16px；
-   轨道 overflow: hidden 把弹簧过冲裁在胶囊内（撞边挤压，不是出界）。 */
+/* 弹性开关（2026-11-14 用户要求） */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档：弹性开关（2026-11-14 用户要求） */
 .switchRoot {
   position: relative;
   display: inline-flex;
@@ -1597,6 +1557,16 @@ body {
     transition: none;
   }
 }
+
+/* —— 指标卡（稿 .p-metric-card / -v / -line / -act）——
+   健康段四个摘要入口：2 列栅格、12 间隔；主数值 18px/600；副行 12.5px、行高 1.5；去向链接贴内容不贴底。
+   整卡可点 = 导航，卡内不执行任何动作（状态机在 RecoveryPanel 内部）。 */
+.metricGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-content: start; }
+.metricCard { display: flex; flex-direction: column; min-height: 0; width: 100%; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.metricValue { margin: 6px 0 2px; font-size: var(--cm-fs-metric); font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; color: var(--cm-text-1); }
+.metricLine { font-size: var(--cm-fs-base); line-height: 1.5; color: var(--cm-text-3); }
+.metricAction { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.metricEnter { font-size: var(--cm-fs-base); color: var(--cm-text-3); }
 
 /* —— 徽章 —— */
 /* 2026-12-09 还原（library-page 稿）：徽章是 18 高 / pad 0 6 / r5 / 12px/18 的方角小标签，
@@ -1739,16 +1709,8 @@ body {
   vertical-align: middle;
 }
 
-/*
- * 加载环走 **SVG 几何**（见 ui.tsx 的 Spinner 注释）：旧实现是 13px 盒 + 2px 边框 +
- * border-radius: 50%，边框占直径 15% 且只有 border-top 实色 —— 栅格化后形状读不出来
- * （用户：「加载的 icon 不是圆形」）。改为两个 <circle>，几何与分辨率/DPR 无关。
- *
- * 颜色一律 **currentColor**（与 lucide 图标同一约定）：
- * 此前写死 business-primary 蓝 —— 在**主色按钮**（蓝底）上等于用蓝色画蓝色，转圈完全看不见，
- * 用户看到的只是「按钮变宽了却没有加载图标」（真机截图）。currentColor 让它在任意底色的
- * 上下文（主色/危险/幽灵按钮、卡片）里都取该处的语义前景色。
- */
+/*  */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档： */
 .spinner {
   display: inline-block;
   width: 13px;
@@ -2707,16 +2669,8 @@ body {
   left: 50%;
   transform: translate(-50%, -50%);
   z-index: var(--cm-z-modal);
-  /* 弹窗卡片入场：**只淡入，零几何位移**。
-     为什么连 translateY 也去掉（2026-10-21 用户反馈「弹窗出现的时候有时候动画会发生形变」）：
-     ① scale 会改变可见尺寸（真机「先在偏下出现再闪到中心」的根因，早已去掉）；
-     ② 4px 上浮虽然不改中心，但它让**每一帧**都落在一个非整数像素位置上 —— 卡片内容
-        （1px 边框、0.5px 分隔线、11~13px 字）在这些亚像素位置上重采样，边框会一会儿粗一点、
-        一会儿糊一点，看起来就是「形变」；帧率抖动时尤其明显（不是每次都复现）。
-     ③ 弹窗尺寸由内容 + max-height 决定，入场期间若内滚条出现/消失，宽度还会跳一次 ——
-        这条交给滚动容器上的 scrollbar-gutter: stable 解决（见 .dialogBodyScroll）。
-     纯 opacity 的合成层变化不触碰布局与栅格，按下即最终位置，任何帧率下都不形变。
-     注：keyframes 里的 translate 已移除，静止态定位仍由本类的 transform 负责。 */
+  /* 弹窗卡片入场：**只淡入，零几何位移**。 */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档：弹窗卡片入场：**只淡入，零几何位移**。 */
   animation: dialogIn var(--cm-motion-base) var(--cm-motion-ease-out);
 }
 
@@ -3729,20 +3683,8 @@ button.rowListItem:hover:not(:disabled) {
   flex: 1 1 auto;
 }
 
-/* —— 磁盘占用卡（固定高度；内部滚动） ——
- *
- * 需求（用户实测）：磁盘占用卡必须**高度固定**，且与下方的备份文件卡之间有间距。
- * 为什么用固定高度而不是「内容自适应」：这张卡的行数是**变量**（分区数量随使用变化），
- * 自适应会让下方的备份文件列表在每次体检后上下跳动 —— 用户正在看的列表被推走；
- * 而且卡内已经有「清理与回收」操作区，内容一多就把它挤到折叠线以下（要点两次才看得到按钮）。
- *
- * 实现要点：
- *  ① 卡片本身固定高（--cm-disk-card-h），内部纵向 flex；
- *  ② **只有明细表滚动**（.planScroll 已有 overflow:auto），头部统计/说明/清理操作区恒在视野内 ——
- *     滚动区不吞掉操作按钮，这是「固定高度」能成立的前提；
- *  ③ height / min-height / max-height 三者同值：flex 父容器的默认 `min-height:auto`
- *     会让固定高度被子元素撑破，只有显式锁死才真正固定；
- *  ④ 与备份文件卡的间距由 .viewEnter 的 gap 提供（两张卡是兄弟节点）。 */
+/* 磁盘占用卡（固定高度；内部滚动） */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档：磁盘占用卡（固定高度；内部滚动） */
 .diskUsageCard {
   height: var(--cm-disk-card-h);
   min-height: var(--cm-disk-card-h);
@@ -3777,18 +3719,8 @@ button.rowListItem:hover:not(:disabled) {
   min-height: 0;
 }
 
-/* —— 磁盘明细：单行式分区行（2026-11-14，替换 11-04 的两行式）——
- *
- * 为什么再改：这张卡现在渲染的是**13 个真实分区**（不是稿里的 6 组合并行），两行式在
- * 564px 画布下每行 44px ⇒ 一屏只放得下 8 行左右，且「比大小」被拆到两行（占用在首行、
- * 策略徽章在次行），扫读顺序变成 Z 字。单行式把同一个决定压缩进一行：
- *
- *   区域名（省略号，全名进 title）· 过期量 · 占用 · 回收策略徽章
- *
- * 文件数不再逐行渲染：它不改变「能不能删」的决定，逐行重复 13 次只是噪声；
- * 总数与占用合计一起放在卡头下面那行（"合计 X · N 个文件"），逐行全量仍在 title 里。
- * 行高 28px（padding 6px + 13px 行盒子）≈ 两行式的 2/3，13 行不必滚也能读完；
- * 固定卡高（--cm-disk-card-h）不变，明细区照旧是唯一的滚动区。 */
+/* 磁盘明细：单行式分区行（2026-11-14，替换 11-04 的两行式） */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档：磁盘明细：单行式分区行（2026-11-14，替换 11-04 的两行式） */
 .duList {
   display: flex;
   flex-direction: column;
@@ -4033,17 +3965,8 @@ button.rowListItem:hover:not(:disabled) {
   white-space: nowrap;
 }
 
-/* —— 最近活动骨架：与真实表同一几何（2026-11-04 用户要求「占位条宽高与真实内容一致、
-   原位替换、布局不跳」）——
-   旧骨架是通用「图标 + 两行 + 动作位」行（52px），真实态却是一张 4 列日志表（行高 38.5px、
-   带静态列头）⇒ 数据一到整块的高度、列位、滚动条都会跳一下。这里把真实行的
-   grid / gap / padding / 行高 / 分隔线整套照抄，只把 4 列内容换成占位条：
-     · 时间列 44px（真实 mono 时间 "20:31:04" 的宽度档，右对齐与 .activityTime 一致）
-     · 事件列 72px（≤ 定宽 96px 列，留出 ellipsis 的余量）
-     · 详情列 62%（弹性列按比例给，右边空出来正好是 CopyButton 的落点）
-     · 结果列 44px（徽章宽度档，右对齐）
-   骨架行装在 .activityRows 里（同一个滚动容器 ⇒ 滚动条槽占位也一致），
-   配色与 shimmer 复用 .skeletonBar（§15 已覆盖 reduced-motion 下的静默）。 */
+/* 最近活动骨架：与真实表同一几何（2026-11-04 用户要求「占位条宽高与真实内容一致、 */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档：最近活动骨架：与真实表同一几何（2026-11-04 用户要求「占位条宽高与真实内容一致、 */
 .activitySkeletonRow {
   box-sizing: border-box;
   display: grid;
@@ -6617,25 +6540,8 @@ button.profileRowMain:hover {
 
 /* ==== @section kind=base id=view-spacing num=9b title=页面主体区块间距 ==== */
 
-/* 页面主体（.viewBody = 纵向 flex）统一区块间距 10px（DESIGN §5「区块间距统一 10px」）。
- *
- * 为什么必须由容器接管：flex 容器**不折叠**外边距，而各区块自带的下外边距（.card/.banner/
- * .actionRow/.statRow = 10px）只在上一个元素恰好有下外边距时才产生间距 —— 于是
- * 「小节标题 → 面板」「说明文字 → 横幅」「列表首个子块 → 面板」这些位置恒为 0，
- * 表现为面板/按钮紧贴上面的内容（用户实测：导入页路径映射的蓝色提示条贴着副标题、
- * 多个页面的卡片直接顶在小节标题下）。
- *
- * 三条规则的分工：
- *   ① gap 提供**唯一**的 10px 间距；
- *   ② 直接子元素的上/下外边距归零（否则 gap + margin 双倍成 20px）；
- *      .statRow 的 `:not(:last-child)` 特异性更高，必须单独点名；
- *   ③ ::after 是一个**真实的盒子**：页面底部此前只剩「末元素的下外边距」，而
- *      .pagePad/.viewBody 是 `flex:1 1 auto + min-height:0`（缩到视口高），
- *      它们的 padding/外边距不进入滚动溢出区 —— 内容一长，最后一排按钮就被压到底部状态栏上
- *      （用户实测：导入页「重新选择 / 下一步」与底部栏没有间距）。末尾放一个 8px 实盒，
- *      它必然计入滚动溢出，滚动到底时恒留 10(gap) + 8 = 18px 呼吸区。
- *
- * 本块必须留在组件规则之后（同特异性的 margin 归零靠源序胜出）。 */
+/* 页面主体（.viewBody = 纵向 flex）统一区块间距 10px（DESIGN §5「区块间距统一 10px」） */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档：页面主体（.viewBody = 纵向 flex）统一区块间距 10px（DESIGN §5「区块间距统一 10px」） */
 .viewBody {
   gap: 10px;
 }
@@ -6672,18 +6578,8 @@ button.profileRowMain:hover {
   }
 }
 
-/* ------------------------------------------------------------------
-   市场导入审阅向导（页面级分步，P2 2026-09）：统一高度的步内内容区
-   为什么：市场条目实测 3 分区 / 61 个计划项，「警示 + 级联树 + 逐项摘要 + 冲突 + 按钮」同屏
-   会产生三重滚动。现在它是**页面**（不再是弹窗），滚动只发生在步内那一个区域。
-   高度（2026-09 用户要求：所有步骤 min 200px / max 800px，且各步观感一致）：
-   每个步骤的**内容区**（预览/确认/冲突/结果的 .marketReviewScroll，选择步的 .pickerList）
-   共用同一条规则：`flex: 1 1 auto; min-height: 200px; max-height: 800px` ——
-   **高度随可用空间自适应**，下限 200px 保证它永远不会再被压成一条缝（选择步的树此前被 flex
-   收缩压到 ~85px），上限 800px 防止超长内容把步骤撑爆。
-   空间不足时整页由 .shellMain 滚动（溢出内容仍可达，不会被裁掉）。
-   类清单（勿在别处另起）：.marketReviewPage / .marketReviewScroll
-   ------------------------------------------------------------------ */
+/*  */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档： */
 .marketReviewPage {
   display: flex;
   flex-direction: column;
@@ -6720,16 +6616,8 @@ button.profileRowMain:hover {
 }
 /* ==== @section kind=base id=motion num=15 title=Motion ==== */
 
-/* 减弱动效：prefers-reduced-motion: reduce
- *
- * 只关掉**装饰性**动效（入场 + 状态点脉冲）——它们是纯粹的观感修饰，关掉信息不丢。
- *
- * **刻意保留** `.spinner`（spin）与 `.progressIndeterminate`（indet）：它们承载
- * 「正在进行」这个状态本身，关掉会让用户以为界面卡死（无障碍实践里的常见反例）。
- *
- * 形变层（common/Icon.tsx 的 ExpandChevron）不在此处兜底：SVG 内部的属性插值由
- * morphicons 的 reducedMotion="user" 处理（在组件上显式指定），CSS 选择器管不到。
- */
+/* 减弱动效：prefers-reduced-motion: reduce */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档：减弱动效：prefers-reduced-motion: reduce */
 @media (prefers-reduced-motion: reduce) {
   .toast,
   .statusDot[data-pulse] {
@@ -7252,16 +7140,8 @@ button.profileRowMain:hover {
   cursor: not-allowed;
 }
 
-/* —— 简洁版回退预览：被回退文件列表（图标 + 目录/文件名 + 右对齐的 ±行数 / 「删除」）——
-   版式对齐 Cursor「Confirm Undo」（用户 2026-10-12 第 2/6/7 条），**2026-10-12 第二轮加列对齐**。
-   为什么改成 grid（旧版是 flex，用户截图反馈「太丑」）：flex 下每行各自独立排版 ——
-   文件名长短不一 ⇒ 统计列跟着左右乱跳、数字位数不一样 ⇒ 纵向扫读不成一列；文件名只画基名 ⇒
-   `.git/index` / `.git/HEAD` 读不出「在哪」。现在三列固定：图标 | 路径（目录弱化+基名） | 统计（右对齐）；
-   给了「逐行勾选」的调用点（设置页回滚卡）在前面再加一格勾选框 ⇒ 四列，见 .rollbackFileRowSelectable。
-   **平铺清单**（2026-10-12 用户要求「移除列表的边框」→ 2026-10-13「移除列表的黑色背景色」）：
-   容器**没有底色、没有圆角、没有描边**，行与行之间也**不画分隔线** —— 清单感只由「左侧 2px 语义色条」承担，
-   列表因此与上方标题行**共用同一条左缘**（不再套一层比对话框更暗的块）。
-   文件名过长截断（完整路径在 title 里），统计列 grid 自动定宽 ⇒ 永不被挤没。 */
+/* 简洁版回退预览：被回退文件列表（图标 + 目录/文件名 + 右对齐的 ±行数 / 「删除」） */
+/* 为什么这样做、否决过什么 → DESIGN.md §CSS 注释归档：简洁版回退预览：被回退文件列表（图标 + 目录/文件名 + 右对齐的 ±行数 / 「删除」） */
 .rollbackFileList {
   display: flex;
   flex-direction: column;
