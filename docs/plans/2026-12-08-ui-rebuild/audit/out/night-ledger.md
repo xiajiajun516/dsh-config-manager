@@ -247,3 +247,48 @@
 - **PASS**：`env-rollback` 两套口径亲手复测并与工兵逐位一致（15.9 / 18.72）；`sync-settings` 三种时刻的数值差异写清来源；`sync-autosync` 28.3 作废理由四条；sync 13 屏 548 两轮一致。
 - **FAIL**：达成标的仍 3 屏；`env-rollback` 余下 15.9% 未拆（内容/字体 vs 缺渲染单元 vs CSS 可吃）。
 - **NOT VERIFIED**：`env-rollback-preview` 挂 `inline` 后的真实值（工兵在做）；ESC / Tab 循环的真按键验证（同步页重构在做）；`sync-autosync` 31.3 的成因。
+
+---
+
+# 终版 6（2026-12-10 00:1x · 同族两屏落地后的接近门重排）
+
+## 一、接近门（明早最有说服力的一张表）
+
+| 屏 | 当前 | 口径 | 距门 | 来源 |
+| --- | ---: | --- | ---: | --- |
+| `library` | **0.7%** | 整槽位 | ✅ 达标 | 我 23:0x 实测 |
+| `sync-v2-tasks` | **9.3%** | 整槽位 | ✅ 达标 | 我 23:1x 实测 |
+| `env-repair` | **9.33%** | `.ev-body` | ✅ 达标 | 环境夹具 `130f9714` §十九 |
+| `sync-workdir` | **10.0%** | 整槽位 | 0.0pp | 工兵（需删功能，不做） |
+| `sync-conflict` | **10.4%** | 整槽位 | **0.4pp** | 同步页重构（夹具数据修正后 11.1 → 10.4；「改」仍 56，`style-diff` 不比位置） |
+| **`env-rollback`** | **15.90%** | `.ev-body` | 5.9pp | `85cefadd`；我本轮复测逐位一致 |
+| **`env-rollback-preview`** | **22.01%** | `.ev-body` | 12.0pp | `7fa1ac94`；我本轮复测逐位一致 |
+| `sync-settings` | 20.0~20.9% | 整槽位 | 内容差 | 见终版 5 三时刻说明 |
+
+## 二、同族两屏 70.23pp 的兑现比（明天决定要不要一次铺开乙类屏的依据）
+
+| 屏 | mask 预测 | 实得 | 兑现比 |
+| --- | ---: | ---: | ---: |
+| `env-rollback` | 36.5pp | **36.86pp** | **1.01** |
+| `env-rollback-preview` | 34.2pp | **33.37pp** | **0.98** |
+| 合计 | 70.7pp | **70.23pp** | — |
+
+两个独立屏上兑现比落在 **0.98~1.01**，误差约 **2%** ⇒ **以后可以用注入实验测出的 mask 值直接预测页内化收益**，不必先实现再试。这条只对「乙类（稿纯页 / 实现模态）」成立；甲类（两边都是模态）不适用，丙类要先扣「内容重排」的成本。
+
+改动成本：`Modal.tsx` 加一个默认 `false` 的 `inline` prop（一处），加两行传参（`RollbackCard.tsx:563`、`:754`）。对照组零回归（`sync-settings` 20.1→20.92、`library` 0.7→0.73、`env-profile-drawer` 42.7→42.66）。
+
+## 三、market 六屏：**4 处 JSX 插入**，不是 6 处
+
+首页夹具发现实现侧的既有约定：`MarketImportReview.tsx:15` 注释写着「**由父页给出「标题 + 返回列表」页头**」。所以页头挂在 `MarketPanel` / `MyConfigsView` 层，detail 与 install 共用同一个组件、只换返回链文案（install 是「返回我的配置」，97 宽）。两个暗色屏走同一组件、只换 token。
+
+⇒ 挂载点：`MarketPanel.tsx:430`（browse）、`:567` 父层（detail）、`MyConfigsView` 渲染 install 的父层、`MyConfigsView.tsx:111`（myconfigs）。**4 处救 6 屏。**
+
+## 四、`sync-autosync` 与 `sync` 总数复核
+
+本轮重测（两轮逐屏一致 @`3c531164`）：13 屏 **548**；`sync-autosync`「改」**69**、`sync-settings`「改」**139**、`sync-conflict`「改」**56** —— **与终版 5 完全相同**，说明工兵这两轮改的是 `RollbackCard` 的传参（env 侧），未触碰 sync 的 CSS/映射。`sync-autosync` 像素仍记 **31.3%（`on`）**。
+
+## 终版 6 的 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：接近门重排（8 行带来源）；兑现比一节（两屏实测 + 误差 2%）；market 改 4 处；sync 548 与三项「改」复核未变；`env-rollback-preview` 22.01 由我复测。
+- **FAIL**：达标仍 3 屏；`sync-conflict` 差 0.4pp 需专用页（结构），`sync-workdir` 差 0.0pp 需删功能（不做）。
+- **NOT VERIFIED**：`env-rollback` 余下 15.9% 的三分类已由工兵拆（130 文字参数 / ~120 盒模型 / 12 结构），但其中「1~2pp 可吃」仍是推算；其余乙类屏未铺开。
