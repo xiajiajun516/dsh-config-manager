@@ -8,6 +8,11 @@
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
   #dsh-config-manager-root { display: flex; flex-direction: column; width: 100%; height: 100%; font: 400 14px/21px var(--dsw-font-family); letter-spacing: 0; }
   #root { display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; }
+
+  /* 弹窗屏：稿弹窗 (430,292,420,217)，槽位内容区原点 (453,87) ⇒ 相对 **(−23,+205)**。
+     宽度同时钉 420（实现走 `.dialogCard` 默认档 514，稿是 420）。
+     `!important` 不能省：模块 CSS 由 harness.js 运行时注入 `<head>`，在页面 `<style>` 之后。 */
+  [data-cm-dialog] { position: absolute !important; left: -23px !important; top: 205px !important; margin: 0 !important; transform: none !important; width: 420px !important; }
 </style>
 <script>window.__SCREEN__ = 'market-dialogs'; window.process = { env: { NODE_ENV: 'production' } };</script>
 </head>
