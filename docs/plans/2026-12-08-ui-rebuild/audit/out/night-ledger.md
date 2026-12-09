@@ -163,17 +163,18 @@
 
 ## 四、一句话结论：与台账**有一处对不上**，必须改口径
 
-原句：「剩下 13 屏卡在同一个 `Modal` 原语上」——**不准确**。
+原句：「剩下 13 屏卡在同一个 `Modal` 原语上」——**不准确**，两个集合不是同一个。
 
-按 `night-dialog-family.md` 的取证，`Modal` 原语相关的是 **10 屏**：
-`library` 5（inspect/consult/restore/pull/delete）、`sync-diff`、`sync-restore`、env 4 屏里去掉 incident-drawer = `env-rollback` / `env-rollback-preview` / `env-profile-drawer`、`about-release-notes`、`activity-cancel`、`sync-push-preview`。
+台账口径的「结构差 13 屏」= `library` 5（inspect/consult/restore/pull/delete）+ `sync` 5（main/workdir/channel-menu/diff/restore）+ `three-pages` 3（activity/activity-cancel/history）。
 
-**另外 4 类与原语无关**，是缺渲染单元：
-`sync-main`（概览卡 + 进度条）、`history`（2 个筛选控件 + 导出键）、`activity`（页头）、`market-browse` / `market-myconfigs`（面包屑）+ `market-detail`（事实块 26 组 ↔ 11 组）。
+其中**卡在 `Modal` 容器上的是 8 屏**：`library` 5 + `sync-diff` + `sync-restore` + `activity-cancel`。
+**另外 5 屏与原语无关，是缺渲染单元**：`sync-main`（概览卡 + 进度条）、`sync-workdir`（实现多两个功能按钮）、`sync-channel-menu`（单卡 ↔ 整页）、`activity`（页头）、`history`（2 个筛选控件 + 导出键）。
+
+`Modal` 族里还有 **6 屏不在这 13 里**、但同样受容器影响：`env-rollback`、`env-rollback-preview`、`env-profile-drawer`、`env-incident-drawer`、`about-release-notes`、`sync-push-preview`。
 
 `sync-settings` / `autosync` / `channel-config` 三屏虽同用原语，但主块是**弹窗高度**（已有 `min-height` 子类），不是遮罩，页内化不会让它们进门。
 
-**建议改成**：「纯 CSS 到此为止；剩 13 屏里 **10 屏卡在同一个 `Modal` 原语**（方案已就绪、试点 2 屏、需用户点头动 tsx），另有 **4 类是缺渲染单元**（概览卡/工具条/页头/面包屑/信息密度），需同样点头。」
+**建议改成**：「纯 CSS 到此为止；结构差 13 屏里 **8 屏卡在同一个 `Modal` 原语**（另有 6 屏同族受容器影响），方案已就绪、试点 2 屏、需用户点头动 tsx；另 **5 屏是缺渲染单元**（概览卡/工具条/页头/单卡/多按钮），需同样点头。」
 
 ## 五、终版 3 的 PASS / FAIL / NOT VERIFIED
 
