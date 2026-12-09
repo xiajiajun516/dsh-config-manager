@@ -57,8 +57,10 @@ body {
   --cm-disk-card-h: 420px;
   /* 2026-12-09 还原（library-page）：稿自带一套更深的语义色（--sy-*），宿主同角色 token 差得远
      （稿 muted #5b6068 / tag #4a4f57 / info #2a5d9e / ok #157a46 / warn #8f5406）。
-     实测差 6–30 个通道值，逐像素比会整片偏色，所以给库页一组专属层；**只库页消费**，
-     不影响其它页的状态色。稿是视觉权威，取整回宿主档会让还原再次失真。 */
+     实测差 6–30 个通道值，逐像素比会整片偏色，所以给库页一组专属层。
+     **ok / warn 两档随后被四态徽章复用**（2026-12-09 第二轮）：稿的徽章色就是 --sy-ok / --sy-warn，
+     与宿主 #22c55e / #f59e0b 不同；只改徽章本体不动 --cm-ok（状态点 / 进度条仍走宿主档）。
+     稿是视觉权威，取整回宿主档会让还原再次失真。 */
   --cm-lib-muted: #5b6068;
   --cm-lib-tag: #4a4f57;
   --cm-lib-info: #2a5d9e;
@@ -1054,7 +1056,7 @@ body {
 /* 排序不是筛选维度（不减少行数）：放筛选条外侧、同高低、靠右，两档来回切 */
 .libraryFilterRow { display: flex; align-items: flex-start; gap: 8px; flex: none; }
 
-.librarySort { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 26px; margin: 0 0 0 auto; padding: 0 7px 0 9px; box-sizing: border-box; border: 1px solid var(--cm-line-1); border-radius: var(--cm-r-2); background: transparent; font: inherit; font-size: var(--cm-fs-base); line-height: 1; color: var(--cm-lib-muted); cursor: pointer; white-space: nowrap; }
+.librarySort { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 26px; margin: 0 0 0 auto; padding: 0 7px 0 9px; box-sizing: border-box; border: 1px solid var(--cm-line-3); border-radius: var(--cm-r-2); background: transparent; font: inherit; font-size: var(--cm-fs-base); line-height: 1; color: var(--cm-lib-muted); cursor: pointer; white-space: nowrap; }
 
 .librarySort:hover { background: var(--cm-lib-chip-bg); color: var(--cm-text-1); }
 
@@ -1082,8 +1084,14 @@ body {
 
 .librarySearch:focus-visible { outline: none; border-color: var(--cm-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--cm-accent) 18%, transparent); }
 
-/* 底栏：稿是「上边框 + 9 顶上距 + 6 间隔」；**不显示合计体积**，无筛选时不显示总数 */
-.libraryFooter { display: flex; align-items: center; gap: 6px; flex: none; margin-top: auto; padding-top: 9px; border-top: 1px solid var(--cm-line-1); }
+/* 底栏：稿是「上边框 + 9 顶上距 + 6 间隔」；**不显示合计体积**，无筛选时不显示总数。
+   分隔线用 --cm-line-3（稿 --dsh-line = rgba(0,0,0,.12)），不是 line-1 的 .04。 */
+.libraryFooter { display: flex; align-items: center; gap: 6px; flex: none; margin-top: auto; padding-top: 9px; border-top: 1px solid var(--cm-line-3); }
+
+/* 底栏按钮：稿 `.sy-btn` 是 `font: 500 13px/1`（行高 = 字号），按钮原语是 1.25。
+   高度由 .sy-btn 的 32px 与这里的外层规则共同决定，行高只影响文字基线，不外扩按钮。 */
+.libraryFooter .ghostButton,
+.libraryFooter .primaryButton { line-height: 1; }
 
 .libraryCount { font-size: var(--cm-fs-base); color: var(--cm-lib-muted); font-variant-numeric: tabular-nums; }
 
@@ -1182,12 +1190,17 @@ body {
 .artifactNameMono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 18.75px; font-weight: 400; }
 .artifactMeta { font-size: 12.5px; line-height: 18.75px; color: var(--cm-lib-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 行内主操作常态 ghost，悬停/展开才升 primary（稿 26 高、pad 0 9、12.5px/1） */
+/* 行内主操作常态 ghost，悬停/展开才升 primary（稿 26 高、pad 0 9、12.5px/1）。
+   稿常态是 `color: var(--sy-muted)` + `border: 1px solid transparent`：平时**没有边框**，
+   悬停/展开才升主色。上一版直接复用 ghostButton 原语，常态就带 --cm-line-3 描边和主文字色，
+   9 行 × 5 个属性 = 45 行差异，全在这一条。 */
 .artifactActions .rowPrimary {
   height: 26px;
   padding: 0 9px;
   gap: 5px;
   border-radius: var(--cm-r-2);
+  border-color: transparent;
+  color: var(--cm-lib-muted);
   font-size: 12.5px;
   line-height: 1;
   transition:
@@ -1203,9 +1216,11 @@ body {
   color: var(--cm-text-on-accent);
 }
 
-/* 徽章与动作 flex:none：标题先被压缩（ellipsis），不允许把按钮挤成两行。稿间隔 2px */
+/* 徽章与动作 flex:none：标题先被压缩（ellipsis），不允许把按钮挤成两行。
+   间距不同：稿徽章组 4px（.lb-badges）、动作组 2px（.lb-acts），所以这里拆开写。 */
 .artifactBadges,
 .artifactActions { flex: none; display: flex; align-items: center; gap: 2px; }
+.artifactBadges { gap: 4px; }
 /* 行内「更多」：稿是 26×26 的 `⋯` 图标键（component 走 command 模式），与主操作同高同圆角 */
 .artifactActions .navMoreRoot > button { width: 26px; height: 26px; padding: 0; border-radius: var(--cm-r-2); color: var(--cm-lib-muted); }
 .artifactActions .navMoreRoot > button:hover:not(:disabled) { background: var(--cm-lib-chip-bg); color: var(--cm-text-1); }
@@ -1602,8 +1617,8 @@ body {
 /* 四态 tone：与原生 Tag 同口径（同色 10% tint 作底，warning 用 12%）。
    此前 ui.tsx 计算的 badgeOk/badgeInfo/... 类名在本表里**从未存在**，四态徽章看起来完全一样。 */
 .badge[data-kind='ok'] {
-  background: color-mix(in srgb, var(--cm-ok) 10%, transparent);
-  color: var(--cm-ok-label);
+  background: var(--cm-lib-ok-soft);
+  color: var(--cm-lib-ok);
 }
 
 .badge[data-kind='info'] {
@@ -1612,8 +1627,8 @@ body {
 }
 
 .badge[data-kind='warn'] {
-  background: color-mix(in srgb, var(--cm-warn) 12%, transparent);
-  color: var(--cm-warn-label);
+  background: var(--cm-lib-warn-soft);
+  color: var(--cm-lib-warn);
 }
 
 .badge[data-kind='error'] {

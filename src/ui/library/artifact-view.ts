@@ -108,8 +108,13 @@ export type ArtifactBadge = 'current' | 'encrypted' | 'unreadable'
 /**
  * 主标识。`time` 是**标签**而不是格式化好的字符串：快照/远端快照的主标识就是时间，
  * 而本地化在 React 层做（本模块不掺 locale）。
+ *
+ * `mono` 只给**文件名**（备份文件、导入的 zip）。此前渲染层用「是不是 text」当判据，
+ * 结果市场条目的配置名（也是 text）被排成等宽 —— 稿里市场行是正文体。
  */
-export type ArtifactTitle = { kind: 'text'; value: string } | { kind: 'time'; iso: string }
+export type ArtifactTitle =
+  | { kind: 'text'; value: string; mono?: boolean }
+  | { kind: 'time'; iso: string }
 
 /** 展开态的一行完整元数据。
  *  `iso` 非空 = 这一行是时间：模型只给 ISO，**格式化留给渲染层**（本模块不掺 locale）。 */
@@ -250,7 +255,7 @@ function backupFileRow(f: BackupFileInput, t: UiT): ArtifactRow {
   return {
     key: `backup-file:${f.path}`,
     kind: 'backup-file',
-    title: { kind: 'text', value: f.name },
+    title: { kind: 'text', value: f.name, mono: true },
     meta: [
       f.source === 'auto' ? t('library.meta.sourceAuto') : t('library.meta.sourceManual'),
       formatBytes(f.sizeBytes),

@@ -122,7 +122,7 @@ export function ArtifactRowView({
                 文件名截成 `dsh-config-20…-07-2130.zip`，稿里那一段是全文可读的。
                 过长时由 CSS 尾部 ellipsis 兜底。 */}
             <span
-              className={row.title.kind === 'text' ? `${css.artifactName} ${css.artifactNameMono}` : css.artifactName}
+              className={row.title.kind === 'text' && row.title.mono === true ? `${css.artifactName} ${css.artifactNameMono}` : css.artifactName}
               title={name}
             >
               {name}

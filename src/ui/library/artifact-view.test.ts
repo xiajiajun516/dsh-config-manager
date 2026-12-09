@@ -43,7 +43,7 @@ test('四源各成一行：key 唯一、kind/title 正确', () => {
   const s = byKey().get('snapshot:snap-1')
   assert.deepEqual(s?.title, { kind: 'time', iso: '2026-10-01T20:36:00.000Z' }, '快照主标识 = 时间标签（不在模型里格式化）')
   const f = byKey().get('backup-file:/h/backups/a.zip')
-  assert.deepEqual(f?.title, { kind: 'text', value: 'dsh-config-a.zip' })
+  assert.deepEqual(f?.title, { kind: 'text', value: 'dsh-config-a.zip', mono: true }, '文件名带 mono 标记（等宽留给渲染层）')
 })
 
 test('默认时间倒序；缺时间的排最后（不当「最早」）', () => {
@@ -102,6 +102,21 @@ test('加密备份文件：打 encrypted 徽章，但动作仍是 import（解�
   const f = byKey().get('backup-file:/h/backups/b.zip')
   assert.deepEqual(f?.badges, ['encrypted'])
   assert.equal(f?.capabilities[0], 'import', '主操作不变，只有文案换成「解锁后导入」')
+})
+
+test('等宽主标识只给文件名：市场配置名是正文体，快照走时间', () => {
+  // 稿 library.html：`.lb-name.lb-mono` 只出现在 3 个备份文件名上；
+  // 市场行「我的极简配置」与时间型标题都是正文体。此前用「是不是 text」当判据，
+  // 市场行被一起排成等宽（style-diff 报「缺 1 / 多 1」）。
+  const file = byKey().get('backup-file:/h/backups/a.zip')?.title
+  assert.deepEqual(file, { kind: 'text', value: 'dsh-config-a.zip', mono: true })
+
+  const market = byKey({ marketItems: [{ id: 'm-9', name: '我的极简配置' }] }).get('market:m-9')?.title
+  assert.equal(market?.kind, 'text')
+  assert.equal(market?.kind === 'text' ? market.mono : 'n/a', undefined, '市场条目不带 mono 标记')
+
+  const snap = byKey().get('snapshot:snap-1')?.title
+  assert.equal(snap?.kind, 'time', '时间型主标识本来就不走等宽')
 })
 
 test('当前基线徽章只在命中 lastSnapshotId 时出现', () => {
