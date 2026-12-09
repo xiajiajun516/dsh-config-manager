@@ -482,3 +482,39 @@
 - **PASS**：达标 6 屏表（含 `home/import`、`env-repair` 双值、`env-health` 报 7.19）；sync 六屏前后双值（含 1 屏略变差如实记）；`channel-config` 因果被推翻并点名；台账开头已加硬规则。
 - **FAIL**：`sync-channel-config` 仍无可引用值；`sync-push-preview` 修正后仍 41.98%（底页 + 内容）。
 - **NOT VERIFIED**：`channel-config` 真实值（需查 `repos` mock）；`sync-main` 的 +0.16pp 是单次读数、未复跑，可能是噪声。
+
+---
+
+# 终版 11（2026-12-10 01:0x · `sync-settings` 12.46 vs 14.87 定案）
+
+## 一、结论：**12.46 是对的，我那个 14.87 作废**
+
+三条证据：
+
+1. **两个工具同一比对框**。`compare_design(state=p1)` 本轮实测 **12.4%**，`pixel-diff --clip slot` 实测 **12.46%**，差 **0.06pp**（在 0.8pp 工具口径内）。两边报的都写明是 **562×664 content box** —— 不是 610×688 的 border box。
+2. `pixel-diff` 本轮对同一屏跑两次（不传态 / 传 `p1`）**都是 12.46%** —— 而稿的 `data-state="p1"` 本来就是 baked，两个档位等价。
+3. 我那个 **14.87% 现在复现不出来**（同一命令、同一档位、同一偏移值 `-73 / -33`）。
+
+**归因**：14.87 是在工兵改夹具 `df3835f3`（`-49` → `-73`）的前后窗口里测的 —— 与今晚 `channel-config` 29.9/54.63、`activity-cancel` 35.4/44.7 是同一类：**夹具重写窗口内的读数不可用**。
+
+## 二、跨工具对照的硬规则（补进台账开头第二条）
+
+`pixel-diff --clip slot` 与 `compare_design`（不传 size 时的 main 槽位）**比的是同一块 562×664 content box**，可以直接对照，容差 0.8pp。
+但两条前提缺一不可：**① 同一时刻（夹具不在重写窗口）② 同一档位（`--design-state` 与 `compare_design --state` 取同一个 token）**。
+
+## 三、sync 六屏最终值（定稿）
+
+| 屏 | 档 | 最终值 | 来源 |
+| --- | --- | ---: | --- |
+| `sync-settings` | `p1` | **12.46%** | 工兵 `df3835f3`；我本轮双工具复核 12.4 / 12.46 |
+| `sync-autosync` | `off` | **24.49%** | 工兵（我 24.56，差 0.07 可接受） |
+| `sync-push-preview` | 无态 | **41.98%** | 工兵（`-73 / 143` 组合最好） |
+| `sync-main` | `pending` | **18.66%** | 单次读数，+0.16pp 属噪声量级 |
+| `sync-conflict` | `view` | **10.45%** | 偏移修正前后完全不变（本来就钉对） |
+| `sync-channel-config` | `git` | **不可引用** | 偏移修正后仍 54.63 vs 口径表 29.9，需查 `repos` mock |
+
+## 终版 11 的 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：12.46 由两个独立工具交叉确认（差 0.06pp）；14.87 作废并给出归因（夹具重写窗口）；跨工具框一致性的判定写成可执行规则；六屏最终值定稿。
+- **FAIL**：`sync-channel-config` 仍不可引用；我先前把 14.87 写进台账（已在本节更正）。
+- **NOT VERIFIED**：`channel-config` 真实值；`sync-main` +0.16pp 是否噪声。
