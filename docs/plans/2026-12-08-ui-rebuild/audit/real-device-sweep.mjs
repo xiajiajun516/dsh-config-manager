@@ -45,75 +45,107 @@ const results = []
 const log = (s) => process.stdout.write(s + '\n')
 
 /**
- * 点一个 role=tab 的导航项（精确文本）。
+ * **插件作用域：只认 `#dsh-config-manager-root` 里面的元素。**
+ *
+ * 为什么必须限定：宿主侧（账号菜单、设置侧栏、左侧会话栏）跟插件在同一个 document 里。
+ * 全页范围的 `getByRole('button', { name: '展开' })` 会先命中宿主左栏的
+ * 「展开其余 220 个会话」—— 而那个按钮此刻在 Dialog 遮罩底下（`aria-hidden` 的 mask），
+ * 于是报「点不到 / 不存在」，把脚本的锅记到产品头上。
+ * （2026-12-09 由首页库重构定位：LB-03/04/05 三屏的「未达」正是这么来的。）
+ */
+const inRoot = (page) => page.locator('#dsh-config-manager-root')
+
+/**
+ * 从一组候选里挑第一个**可见且启用**的。
+ *
+ * 双重保险：即使限定在 root 内，仍有「已挂载但隐藏」的子树（例如始终挂载的
+ * `.artifactDetailWrap` 详情区里也有同类按钮），`.first()` 会取到不可点的那个。
+ */
+async function pickUsable(loc) {
+  const n = await loc.count().catch(() => 0)
+  for (let i = 0; i < n; i++) {
+    const el = loc.nth(i)
+    const visible = await el.isVisible().catch(() => false)
+    if (!visible) continue
+    const enabled = await el.isEnabled().catch(() => false)
+    if (enabled) return el
+  }
+  return loc.first()
+}
+
+/**
+ * 点一个 role=tab 的导航项（精确文本），限定在插件 root 内。
  * 用 Playwright 的自动等待：不先查 count（首帧往往还没渲染完，先查 count 会把「还没来」误判成「不存在」）。
  */
 async function clickNav(page, text) {
-  const loc = page.getByRole('tab', { name: new RegExp(`^${text}$`) }).first()
+  const all = inRoot(page).getByRole('tab', { name: new RegExp(`^${text}$`) })
+  const loc = await pickUsable(all)
   try {
     await loc.click({ timeout: 12000 })
     await page.waitForTimeout(2000)
     return { ok: true }
   } catch (err) {
-    const n = await loc.count().catch(() => 0)
+    const n = await all.count().catch(() => 0)
     if (n === 0) return { ok: false, why: `导航项「${text}」不存在` }
     return { ok: false, why: `导航项「${text}」点不动：${String(err?.message ?? err).split('\n')[0]}` }
   }
 }
 
 /**
- * 点一个按钮。
+ * 点一个按钮，限定在插件 root 内。
  *
  * **必须按「可访问名」匹配，不能只看 innerText**：本仓大量图标按钮的可见文本是空的，
  * 名字只在 `aria-label` 上（`命令面板` / `运行中` / `通道操作` / `展开通道详情` / `刷新快照列表` / `重新体检` …）。
  * `getByRole('button', { name })` 走可访问名计算，两种都能命中。
  */
 async function clickText(page, text) {
-  const loc = page.getByRole('button', { name: text, exact: false }).first()
+  const all = inRoot(page).getByRole('button', { name: text, exact: false })
+  const loc = await pickUsable(all)
   try {
     await loc.click({ timeout: 12000 })
     await page.waitForTimeout(1800)
     return { ok: true }
   } catch (err) {
-    const n = await loc.count().catch(() => 0)
-    if (n === 0) return { ok: false, why: `找不到按钮「${text}」（按可访问名匹配 button）` }
-    const dis = await loc.isDisabled().catch(() => false)
+    const n = await all.count().catch(() => 0)
+    if (n === 0) return { ok: false, why: `找不到按钮「${text}」（按可访问名匹配 button，已限定插件 root）` }
     const msg = String(err?.message ?? err)
+    const disabled = await loc.isDisabled().catch(() => false)
     const intercept = /(<[^>]{0,160}>|<[^>]*class="[^"]*")[^\n]*intercepts pointer events/.exec(msg)
     if (intercept !== null) {
       return { ok: false, why: `「${text}」被同层元素遮挡，指针事件被拦截：${intercept[0].replace(/\s+/g, ' ').slice(0, 180)}... intercepts pointer events` }
     }
     return {
       ok: false,
-      why: dis ? `「${text}」到超时仍是 disabled（状态不满足）` : `「${text}」点不动：${msg.split('\n')[0]}`,
+      why: disabled ? `「${text}」到超时仍是 disabled（状态不满足）` : `「${text}」点不动：${msg.split('\n')[0]}`,
     }
   }
 }
 
-/** 命令面板：Ctrl+K → 输入 → 回车。 */
+/** 命令面板：Ctrl+K → 输入 → 回车。弹窗 Portal 回 root，所以也在 root 内找。 */
 async function runPalette(page, query) {
   await page.keyboard.press('Control+k')
   await page.waitForTimeout(500)
-  const input = page.locator('[role="dialog"] input[role="combobox"]').first()
+  const input = inRoot(page).locator('[role="dialog"] input[role="combobox"]').first()
   if ((await input.count()) === 0) return { ok: false, why: '命令面板没打开（找不到输入框）' }
   await input.fill(query)
   await page.waitForTimeout(500)
-  const opt = page.locator('[role="option"]').first()
+  const opt = await pickUsable(inRoot(page).locator('[role="option"]'))
   if ((await opt.count()) === 0) return { ok: false, why: `命令面板查「${query}」零结果` }
   await opt.click({ timeout: 8000 })
   await page.waitForTimeout(2200)
   return { ok: true }
 }
 
-/** 点通道操作弹出菜单里的一项（role=menuitem）。 */
+/** 点通道操作弹出菜单里的一项（role=menuitem），限定在插件 root 内。 */
 async function clickMenu(page, text) {
-  const loc = page.getByRole('menuitem', { name: text, exact: false }).first()
+  const all = inRoot(page).getByRole('menuitem', { name: text, exact: false })
+  const loc = await pickUsable(all)
   try {
     await loc.click({ timeout: 12000 })
     await page.waitForTimeout(1800)
     return { ok: true }
   } catch (err) {
-    const n = await loc.count().catch(() => 0)
+    const n = await all.count().catch(() => 0)
     if (n === 0) return { ok: false, why: `菜单项「${text}」不存在` }
     return { ok: false, why: `菜单项「${text}」点不动：${String(err?.message ?? err).split('\n')[0]}` }
   }
@@ -147,7 +179,7 @@ async function enterPlugin(page) {
       await page.waitForTimeout(900)
       await page.locator('[role="menuitem"]', { hasText: '设置' }).first().click({ timeout: 12000 })
       await page.waitForTimeout(2600)
-      await page.getByRole('button', { name: '备份与迁移', exact: false }).first().click({ timeout: 12000 })
+      await (await pickUsable(page.getByRole('button', { name: '备份与迁移', exact: false }))).click({ timeout: 12000 })
       await page.waitForTimeout(1800)
       return
     } catch (err) {

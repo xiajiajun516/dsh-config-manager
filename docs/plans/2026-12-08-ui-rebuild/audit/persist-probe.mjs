@@ -83,20 +83,38 @@ const leavesOf = (obj) => {
 const setSomeState = async () => {
   await page.getByRole('tab', { name: /^产物库$/ }).first().click({ timeout: 12000 })
   await page.waitForTimeout(3000)
-  await page.getByRole('button', { name: '本机快照', exact: false }).first().click({ timeout: 12000 })
-  await page.waitForTimeout(1200)
+
+  // 展开一行**必须先做**：紧接着要把搜索框填成不匹配任何行的串，那之后列表是空的，没有可展开的行。
+  // 选「可见且启用」的那一个 —— root 内还有始终挂载但隐藏的同类按钮。
+  const expanders = page.locator('#dsh-config-manager-root').getByRole('button', { name: /^展开 / })
+  const n = await expanders.count()
+  let expanded = false
+  for (let i = 0; i < n; i++) {
+    const el = expanders.nth(i)
+    if (!(await el.isVisible().catch(() => false))) continue
+    if (!(await el.isEnabled().catch(() => false))) continue
+    await el.click({ timeout: 8000 }).catch(() => {})
+    await page.waitForTimeout(1200)
+    expanded = (await el.getAttribute('aria-expanded')) === 'true'
+    break
+  }
+  await page.waitForTimeout(800)
+
   const search = page.locator('#dsh-config-manager-root input[type="search"]').first()
   const hasSearch = (await search.count()) > 0
   if (hasSearch) { await search.fill('persist-probe-xyz'); await page.waitForTimeout(1200) }
+  await page.getByRole('button', { name: '本机快照', exact: false }).first().click({ timeout: 12000 })
+  await page.waitForTimeout(1200)
   const sortBtn = page.getByRole('button', { name: /切换排序/ }).first()
   const hasSort = (await sortBtn.count()) > 0
   if (hasSort) { await sortBtn.click({ timeout: 8000 }); await page.waitForTimeout(1200) }
+
   await page.getByRole('tab', { name: /^环境$/ }).first().click({ timeout: 12000 })
   await page.waitForTimeout(2500)
   await page.getByRole('button', { name: '维护与诊断', exact: false }).first().click({ timeout: 12000 })
   await page.waitForTimeout(2500)
   await page.waitForTimeout(2000) // 落盘有 1s 去抖
-  return { hasSearch, hasSort }
+  return { hasSearch, hasSort, expanded }
 }
 
 await boot()
@@ -145,8 +163,12 @@ if (MODE === 'newsession') {
       `${JSON.stringify(before.library?.query)} → ${JSON.stringify(after.library?.query)}`)
     ck('refresh 后 library.sort 保持', after.library?.sort === before.library?.sort,
       `${before.library?.sort} → ${after.library?.sort}`)
-    ck('expandedKey 字段始终在（白名单放行）', 'expandedKey' in (after.library ?? {}),
-      `after=${JSON.stringify(after.library?.expandedKey)}`)
+    ck('展开行成功（W131 修好后才可能为 true）', meta.expanded === true, `aria-expanded=${meta.expanded}`)
+    ck('expandedKey 落成具体值（不是 null）',
+      typeof before.library?.expandedKey === 'string' && before.library.expandedKey !== '',
+      `before=${JSON.stringify(before.library?.expandedKey)}`)
+    ck('refresh 后 expandedKey 保持', after.library?.expandedKey === before.library?.expandedKey,
+      `${JSON.stringify(before.library?.expandedKey)} → ${JSON.stringify(after.library?.expandedKey)}`)
     ck('recovery.running 恒 false', after.recovery?.running === false, `running=${after.recovery?.running}`)
     ck('recovery 不含 write（内存瞬态不落盘）', !('write' in (after.recovery ?? {})),
       Object.keys(after.recovery ?? {}).join(','))
@@ -159,11 +181,30 @@ if (MODE === 'newsession') {
       const q = root.querySelector('input[type="search"]')
       // 选中态的真实信号是 `data-active=""`（空串属性）；aria-pressed 全仓没用在这里
       const chips = [...root.querySelectorAll('button[data-active]')].map((b) => (b.innerText || '').trim())
-      return { query: q ? q.value : null, chips }
+      // 展开态的真实信号是 `[data-expanded]`（行头）；顺带量行高，55 = 收起、>100 = 已展开
+      const row = root.querySelector('[data-expanded]')
+      return { query: q ? q.value : null, chips, expandedRow: row !== null, rowHeight: row ? Math.round(row.getBoundingClientRect().height) : 0 }
     })
     ck('刷新后搜索框还原（DOM）', dom.query === (before.library?.query ?? ''),
       `${JSON.stringify(before.library?.query)} → ${JSON.stringify(dom.query)}`)
     ck('刷新后来源筛选 chip 高亮（DOM）', dom.chips.some((t) => t.includes('本机快照')), JSON.stringify(dom.chips.slice(0, 6)))
+
+    // 展开态要先把筛选放开：上一步故意填了不匹配的搜索串、又切到了「本机快照」来源，
+    // 而被展开的那一行是 backup-file —— 两重筛选都把它挡着。放开后还看不见才是「没还原」。
+    await page.locator('#dsh-config-manager-root input[type="search"]').first().fill('')
+    await page.waitForTimeout(1200)
+    await page.getByRole('button', { name: /^全部/ }).first().click({ timeout: 8000 }).catch(() => {})
+    await page.waitForTimeout(1800)
+    const domExpanded = await page.evaluate(() => {
+      const root = document.querySelector('#dsh-config-manager-root')
+      const row = root.querySelector('[data-expanded]') ?? root.querySelector('[aria-expanded="true"]')
+      return {
+        found: row !== null,
+        height: row ? Math.round(row.closest('[class*="artifactRow"]')?.getBoundingClientRect().height ?? 0) : 0,
+      }
+    })
+    ck('刷新后展开行仍展开（DOM，清掉搜索后看）', domExpanded.found === true && domExpanded.height > 100,
+      `[data-expanded] 存在=${domExpanded.found} 行高=${domExpanded.height}px`)
   }
 
   const leaks = after === null ? [] : leavesOf(after).filter(([, v, leaf]) => DENY.test(leaf) && !NOT_SECRET.test(leaf) && v !== null && v !== '' && v !== false)

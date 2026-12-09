@@ -9,13 +9,17 @@
 
 | 面 | 项数 | PASS | FAIL | NOT VERIFIED |
 | --- | --- | --- | --- | --- |
-| ① 持久化 | 25 | 25 | 0 | 0 |
+| ① 持久化 | 28 | 28 | 0 | 0 |
 | ② 边界 | 10 | 9 | 0 | 1 |
 | ③ API 集成 | 7 | 7 | 0 | 0 |
-| ④ 交互 | 3 | 0 | 0 | 3 |
-| **合计** | **45** | **41** | **0** | **4** |
+| ④ 交互 | 3 | 3 | 0 | 0 |
+| **合计** | **48** | **47** | **0** | **1** |
 
-零 FAIL。4 项 NOT VERIFIED 各自的原因在 §5。
+零 FAIL。唯一 1 项 NOT VERIFIED 是「环境页档案名非法字符」，原因在 §5。
+
+> 档位变化说明（2026-12-09 第二轮）：① 由 25 项涨到 28 项 —— 产品侧 `44c7754a` 修好产物库展开键后，
+> `library.expandedKey` 才可能落成具体值，于是补了「展开行成功 / expandedKey 落成 / 刷新后仍展开」三条参数化断言；
+> ④ 的 3 项由 NOT VERIFIED 转 PASS（脚本作用域 bug + 产品缺陷，两个都修了，见 §4）。
 
 ---
 
@@ -28,7 +32,7 @@
 
 | 想验的 | 正确判据 | 结果 |
 | --- | --- | --- |
-| runStore 状态会不会丢 | **同 tab 刷新**（它唯一的生命周期） | 13/13 PASS |
+| runStore 状态会不会丢 | **同 tab 刷新**（它唯一的生命周期） | 16/16 PASS |
 | 新会话会不会残留敏感值 / 伪造出「上一会话」 | **新浏览器上下文** | 7/7 PASS |
 | 宿主侧数据（快照 / 备份 / 恢复 / 任务）真持久 | **杀掉实例再起一个**（同 profile、**同端口**） | 5/5 PASS |
 
@@ -46,15 +50,22 @@
 | 4 | `library.sourceFilter` | 保持 | snapshot → snapshot | PASS |
 | 5 | `library.query` | 保持 | `"persist-probe-xyz"` → 相同 | PASS |
 | 6 | `library.sort` | 保持 | name → name | PASS |
-| 7 | `library.expandedKey` | 字段在白名单里 | 字段在（值 null，见 §5 第 4 条） | PASS |
+| 7 | `library.expandedKey` | 展开一行后落成具体值 | `"backup-file:C:\…\dsh-config-auto-20261209-100631-32c4d1.zip"` | PASS |
 | 8 | `recovery.running` | 恒 false（内存瞬态） | false | PASS |
 | 9 | `recovery.write` | 不落盘 | 键不存在 | PASS |
 | 10 | 刷新后搜索框还原 | DOM 值一致 | `"persist-probe-xyz"` → 相同 | PASS |
 | 11 | 刷新后筛选 chip 高亮 | 选中态还原 | `data-active` 命中「本机快照 11」 | PASS |
-| 12 | 零敏感叶子 | 无 password/token 等 | 扫描 280 个叶子，零命中 | PASS |
-| 13 | 零 pageerror | 0 | 0 | PASS |
+| 12 | 刷新后展开行仍展开 | `[data-expanded]` 在且行高 >100px | 存在，行高 **235px** | PASS |
+| 13 | 展开行成功 | 展开键点得动 | `aria-expanded=true` | PASS |
+| 14 | 刷新后 `expandedKey` 保持 | 同一个 key | 一字不差 | PASS |
+| 15 | 零敏感叶子 | 无 password/token 等 | 扫描 280 个叶子，零命中 | PASS |
+| 16 | 零 pageerror | 0 | 0 | PASS |
 
-`authorization`：第 11 项的选中信号是 `data-active=""`（空串属性），不是 `aria-pressed` —— 全仓这两处没用 aria-pressed，第一版断言因此假红，已按真实属性改。
+两个口径提醒：
+
+- 第 11 项的选中信号是 `data-active=""`（空串属性），不是 `aria-pressed` —— 全仓这两处没用 aria-pressed，第一版断言因此假红，已按真实属性改。
+- 第 12 项必须**先放开筛选**再看：前面的步骤故意填了不匹配的搜索串并切到「本机快照」，而被展开的那行是 `backup-file`，两重筛选都挡着它。那是筛选生效，不是展开态没还原。
+  行高 235px 与首页库重构报的 `rowH 235` 逐位吻合，是一次独立交叉验证。
 
 ### 1.3 逐项（新浏览器上下文）
 
@@ -123,11 +134,16 @@
 
 ## 4 · ④ 交互
 
-### 4.1 上一轮的真实缺陷已修（根因与我的实测吻合）
+### 4.1 两个原因叠加，两个都修了
 
-`LB-03 / LB-04 / LB-05` 的前置交互是「展开产物库的行」。上一轮我只能报到「点不到」，靠总队长人工点击才定案为真缺陷。
+`LB-03 / LB-04 / LB-05` 的前置交互是「展开产物库的行」。上一轮只能报到「点不到」，因为**产品和脚本同时坏了**，而且坏的方式长得像同一件事：
 
-修复提交 **`44c7754a`**（2026-12-09 10:26）改的正是这个机制：
+| # | 原因 | 证据 | 修复 |
+| --- | --- | --- | --- |
+| A | **产品真缺陷**：行展不开 | 人工点击 24 行全部展不开，`aria-expanded` 点后仍 `false`、行高 55px 不变 | `44c7754a`（2026-12-09 10:26） |
+| B | **脚本作用域 bug**：点错地方 | `clickText` 用全页范围 `getByRole('button', {name:'展开'})`，先命中宿主左栏「展开其余 220 个会话」，那个按钮在 Dialog 遮罩之下 → 报「点不到」 | 本轮修 `real-device-sweep.mjs` |
+
+A 的根因（`44c7754a` 的 diff 注释原文）：
 
 ```diff
  .artifactRow {
@@ -142,43 +158,39 @@
  }
 ```
 
-这段注释与我实测到的拦截者完全对得上：第一轮是「行内动作条的『导入』按钮拦截 pointer events」，第二轮是「一个 `aria-hidden` 遮罩」—— 后者正是**始终挂载**的 `.artifactDetailWrap` 子树。两轮证据是同一个根因的两种表现。
+这段注释与第一轮实测的拦截者逐字对得上：**「行内动作条的『导入』按钮拦截 pointer events」**。
+第二轮换成了「一个 `aria-hidden` 遮罩」—— 那是 B 的表现（脚本命中了宿主侧的隐藏按钮），不是 A 变了。
 
-### 4.2 三屏复跑：本轮没跑，原因写清楚
+### 4.2 B 的修法（本脚本改动）
 
-| 屏 | 判定 | 原因 |
-| --- | --- | --- |
-| LB-03 迁移前咨询 | NOT VERIFIED | 见下 |
-| LB-04 查看与对比 | NOT VERIFIED | 同上 |
-| LB-05 删除确认（含远端快照） | NOT VERIFIED | 同上 |
+- 插件内所有定位改从 `page.locator('#dsh-config-manager-root')` 出发（`clickNav` / `clickText` / `clickMenu` / 命令面板输入与选项）。
+- 新增 `pickUsable()`：在候选里挑第一个**可见且启用**的。root 内仍有「始终挂载但隐藏」的子树（`.artifactDetailWrap` 详情区里有同类按钮），`.first()` 会取到不可点的那个。
+- 宿主侧的两个入口（`账号菜单`、设置里的`备份与迁移`）**故意保留全页范围** —— 它们在 root 之外，限定进去就点不到了。
 
-**验不了的原因（两条，都可复核）**：
+### 4.3 复跑：本脚本自跑 3/3 PASS
 
-1. profile `web` 用的是 `dsh-config-manager: link:D:/Projects/personal/dsh-config-manager`，浏览器半跑的是**编译产物 `lib/`**。`lib/index.js` 的 mtime 是 **10:17:37**，修复提交是 **10:26:21** —— 实例跑的是修复前的包。
-2. 要让它生效必须 `npm run build` 再重启实例。但当前工作区 `src/` 有 **41 个未提交改动**（其他成员的在飞工作），此刻构建会把半成品打进共用的 `web` profile。**这个风险不该由审计替别人承担**，所以本轮不构建。
-
-**怎么继续验（一条命令，等 `src/` 干净或由 owner 构建后）**：
-
-```bash
-npm run build
-dsh --profile web --port 61300 --no-open
-node docs/plans/2026-12-08-ui-rebuild/audit/real-device-sweep.mjs "<新 URL>" LB-03 LB-04 LB-05
+```text
+$ node docs/.../audit/real-device-sweep.mjs "<URL>" LB-03 LB-04 LB-05
+[10/45] LB-03 迁移前咨询   → PASS
+[11/45] LB-04 查看与对比   → PASS
+[12/45] LB-05 删除确认（含远端快照）   → PASS
+=== 汇总 === {"PASS":3}
+EXIT=0
 ```
 
-上一轮 45 屏巡检的其余结果仍然有效（39 PASS / 2 BLOCKED / 1 未达 TP-02），见 `audit/real-device-report.md`。
+独立交叉验证：持久化探针里「展开一行再刷新」这条断言实测 **行高 235px**、`expandedKey` 落成 `backup-file:…zip`；
+首页库重构独立报的也是 `rowH 235`。两条路不同、数字一致。
 
----
+其余 42 屏的巡检结论不变（含 2 屏 BLOCKED：`LB-06` 拉取会写盘、`TP-05` 立即更新会装包；1 屏未达：`TP-02` 无常驻运行任务）。
+完整逐屏表见 `audit/real-device-report.md`。
 
-## 5 · 四项 NOT VERIFIED 的说明
+## 5 · 唯一一项 NOT VERIFIED
 
-| # | 项 | 为什么验不了 | 已验什么 | 怎么继续验 |
-| --- | --- | --- | --- | --- |
-| 1 | 环境页档案名非法字符 | 独立实例里「创建档案」是 `disabled`（宿主枚举里没有可写目标），而「改名」是写路径，按纪律不点 | 档案列表渲染、抽屉、维护与诊断四个子视图均 PASS（见 `real-device-report.md` 的 EV 组） | 在能建档案的环境里，用 `profiles/create` 传 `/`、`..`、超长名、emoji，看是否 400 + 可读文案 |
-| 2 | `library.expandedKey` 的值不为 null | 展开键本身坏了（W131），UI 造不出「已展开」状态 | 字段在白名单里、刷新后仍在（值 null） | W131 构建复跑后，展开一行再刷新，看 `expandedKey` 是否落成具体 key |
-| 3 | LB-03 迁移前咨询 | 修复未构建（§4.2） | 旧缺陷根因已被修复提交的注释与我的拦截证据对上 | `npm run build` 后复跑三屏 |
-| 4 | LB-04 / LB-05 | 同第 3 条 | 同上 | 同上 |
+| 项 | 为什么验不了 | 已验什么 | 怎么继续验 |
+| --- | --- | --- | --- |
+| 环境页档案名非法字符 | 独立实例里「创建档案」是 `disabled`（宿主枚举里没有可写目标），而「改名」是写路径，按纪律不点 | 档案列表 / 抽屉 / 维护与诊断四个子视图均 PASS（见 `real-device-report.md` 的 EV 组） | 在能建档案的环境里用 `profiles/create` 传 `/`、`..`、超长名、emoji，看是否 400 + 可读文案 |
 
----
+原表里另外三项（`library.expandedKey` 值不为 null、LB-03/04/05）已在 §1.2 与 §4 转 PASS，理由都带实测数字。
 
 ## 6 · 本轮顺带确认：上一轮台账的两条待办已被别的线修掉
 
@@ -195,12 +207,14 @@ node docs/plans/2026-12-08-ui-rebuild/audit/real-device-sweep.mjs "<新 URL>" LB
 
 ```text
 $ node docs/.../audit/persist-probe.mjs inline "<URL>"
-=== 设置后的状态 ===
-panel=environment subView=maintenance library={"sourceFilter":"snapshot","query":"persist-probe-xyz","sort":"name","expandedKey":null,"pendingZip":null}
 === inline 段 ===
-PASS 刷新后 store 仍在 —— 7422 字节
-… 13 项 …
-合计 13 项，通过 13，失败 0
+PASS 刷新后 store 仍在 —— 7530 字节
+PASS 展开行成功（W131 修好后才可能为 true） —— aria-expanded=true
+PASS expandedKey 落成具体值（不是 null） —— before="backup-file:C:\…\dsh-config-auto-20261209-100631-32c4d1.zip"
+PASS refresh 后 expandedKey 保持 —— 一字不差
+PASS 刷新后展开行仍展开（DOM，清掉搜索后看） —— [data-expanded] 存在=true 行高=235px
+… 16 项 …
+合计 16 项，通过 16，失败 0
 EXIT=0
 ```
 
@@ -239,6 +253,18 @@ PASS ② 六类筛选同时为 0 → 每类都给明确空态  全部:空态 · 
 PASS ⑤ 断网（API 全 abort）→ 可读错误，不静默成功
 PASS ④ 非回环（伪造 Host: evil.example）→ 应有明确拒绝码  HTTP 403；body={"error":"forbidden: untrusted-authority","code":"untrusted-authority"}
 合计 9 项：PASS 9 / FAIL 0 / NOT VERIFIED 0
+EXIT=0
+```
+
+```text
+$ node docs/.../audit/real-device-sweep.mjs "<URL>" LB-03 LB-04 LB-05
+[10/45] LB-03 迁移前咨询
+      → PASS
+[11/45] LB-04 查看与对比
+      → PASS
+[12/45] LB-05 删除确认（含远端快照）
+      → PASS
+=== 汇总 === {"PASS":3}
 EXIT=0
 ```
 
