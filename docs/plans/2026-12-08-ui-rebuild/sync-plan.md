@@ -253,7 +253,7 @@
 > 第 6 片 `SY-05`（p4/p5 诚实占位）；第 7 片 `SY-01`（`syncing` 真实 `done/total` + 取消，`failed` 常驻失败条）；
 > 第 8 片 `SY-04`（状态进段头，关掉也说「已暂停」）/ `SY-06`（`healed` 卡内回执）；`SY-03` 核对后无实质缺口，只订正差异表。
 > **控件级缺失不升状态，逐条记在 §17.6**。
-
+>
 > 与 `screen-map.md` 的差异说明：那份表 `状态` 列写的是「落点是否存在」（13 屏里 10 已实现 / 2 部分 / 1 缺失），我判的是「每个 `data-for` 状态有无渲染分支」。两者不冲突，是两种口径；建议把列名改成 `落点状态`（那是审计的文件，我不动）。
 
 ---
@@ -775,6 +775,7 @@ actual:   aria-checked={command ? undefined : item.id === activeId}
 `POST /sync/v2/diff`（`src/routes/sync-v2.ts:495`）→ `SyncApi.previewDiff` → `SyncDiffDialog` → `SyncDiffView`，这条链在第 1 片已接完（§10），本轮只复核没动。
 
 两个入口：**都通**。
+
 - 「先看差异」：`SyncPageTop.onOpenDiff` → `SyncPanel.setDiffOpen(true)` → `<SyncDiffDialog open={diffOpen}>`（`W-06` 钉住）
 - 「回到某一版」：`SyncPageTop.onOpenRestore` → `setRestoreOpen(true)` + `loadSnapshots` → `<SyncRestoreDialog>`（`W-06` 钉住）
 
