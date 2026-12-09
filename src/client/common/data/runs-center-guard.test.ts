@@ -15,8 +15,8 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const source = fsSync.readFileSync(path.join(root, 'src/client/common/RunsCenter.tsx'), 'utf8');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+const source = fsSync.readFileSync(path.join(root, 'src/client/common/data/RunsCenter.tsx'), 'utf8');
 
 test('L-01 运行中心必须轮询环境锁状态，且读失败要如实显示（不静默）', () => {
   assert.ok(source.includes('recoveryApi.status()'), '必须读 /recovery/status 的 lock 字段');

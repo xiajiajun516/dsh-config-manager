@@ -23,7 +23,7 @@ import { CheckIcon, CloseIcon, ErrorIcon, InfoIcon, WarnIcon } from '../primitiv
 import { IconButton } from '../primitives/ui.tsx'
 import { toastStore } from './toast-store.ts'
 import type { ToastKind } from './toast-types.ts'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 export interface ToastViewportProps {
   /** 关闭按钮的无障碍文案（由 S​h​e​l​l 注​入的 i18n）。 */

@@ -67,7 +67,7 @@ test('R-F7：RecoveryPanel 真的把 4 个真实状态字段接进 recoveryFlowS
   const { fileURLToPath } = await import('node:url')
   const src = fs.readFileSync(fileURLToPath(new URL('./RecoveryPanel.tsx', import.meta.url)), 'utf8')
 
-  assert.match(src, /import \{[^}]*\bStepper\b[^}]*\} from '\.\.\/common\/ui\.tsx'/, '必须从共享原语引入 Stepper，不得自绘')
+  assert.match(src, /import \{[^}]*\bStepper\b[^}]*\} from '\.\.\/common\/primitives\/ui\.tsx'/, '必须从共享原语引入 Stepper，不得自绘')
   assert.match(src, /<Stepper\b/, '必须真的渲染 Stepper')
 
   // 四个字段逐个钉：少一个，「第几步」就会永远停在第 1 步而没人发现

@@ -85,7 +85,7 @@ test('M-5：三个动作都清上一轮错误（error: null），文案键与动
 test('M-6：MoreMenu 的 command 模式用 menuitem 且不带 aria-checked；nav 模式原样保留', async () => {
   const fs = await import('node:fs')
   const { fileURLToPath } = await import('node:url')
-  const src = fs.readFileSync(fileURLToPath(new URL('../common/MoreMenu.tsx', import.meta.url)), 'utf8')
+  const src = fs.readFileSync(fileURLToPath(new URL('../common/primitives/MoreMenu.tsx', import.meta.url)), 'utf8')
 
   assert.match(src, /export type MoreMenuMode = 'nav' \| 'command'/, '必须有 nav/command 两种模式')
   assert.match(src, /mode = 'nav'/, '默认值必须是 nav（既有调用方不传就保持旧行为）')

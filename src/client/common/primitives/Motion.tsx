@@ -18,7 +18,7 @@
  * 因为容器始终存在，不再需要 `open ? id : undefined`）。
  */
 import type { ReactNode } from 'react'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 export interface ViewSwitchProps {
   /** 视图标识：变化即重放入场动画（同一个值不重放） */

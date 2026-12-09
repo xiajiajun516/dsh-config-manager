@@ -49,7 +49,8 @@ const LEGACY_FLAT = new Map([
   ['client/sync', 76],
   ['utils', 75],
   ['adapters', 58],
-  ['client/common', 57],
+  // `client/common` 已切割（2026-12-09，57 → primitives / feedback / data / infra 四子目录），
+  // 平铺只剩 plan-text-redaction.test.ts 一个 —— 登记行随之删除（棘轮只许降）。
   ['sync/v2/engine', 44],
 ])
 

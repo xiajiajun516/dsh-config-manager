@@ -18,10 +18,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
+const ROOT = fileURLToPath(new URL('../../../..', import.meta.url))
 /** 所有会写视口/画布坐标的浮层实现（新增浮层请加进来）。 */
 const FLOATING_FILES = [
-  'src/client/common/Select.tsx',
+  'src/client/common/primitives/Select.tsx',
 ]
 
 /** 剥掉注释：注释里的示例同样含 top/left 字样，会造成假阳性。 */

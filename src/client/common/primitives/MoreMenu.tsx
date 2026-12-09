@@ -33,7 +33,7 @@ import { ChevronDownIcon } from './Icon.tsx'
 // 为一个图标扩共享表会让「图标只经 Icon.tsx」这条约束多一处例外。要收编随时可移。
 import MoreHorizontal from 'lucide-react/dist/esm/icons/more-horizontal.mjs'
 import { menuAlign } from './menu-align.ts'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 export type MoreMenuItem =
   | {

@@ -14,7 +14,7 @@
  * `prefers-reduced-motion: reduce` 下退化为静态占位块（§15）。
  */
 import type { ReactNode } from 'react'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 /** 骨架形态：区块标题 / 正文行 / 区块 / 行条目。 */
 export type SkeletonShape = 'title' | 'line' | 'block' | 'row'

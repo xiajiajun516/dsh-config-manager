@@ -19,8 +19,8 @@ import { stripJsComments } from '../../../utils/bundle-scan.ts';
 
 /** 会按高亮项滚动的浮层菜单（新增同类组件请加进来）。 */
 const FLOATING_MENUS: readonly string[] = [
-  'src/client/common/Select.tsx',
-  'src/client/common/MoreMenu.tsx',
+  'src/client/common/primitives/Select.tsx',
+  'src/client/common/primitives/MoreMenu.tsx',
 ];
 
 /** 剥注释后的源码（按 `\n` 归一，避免 CRLF 让跨行断言静默失真）。 */

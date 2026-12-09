@@ -40,7 +40,7 @@ import {
 } from './routes.ts';
 
 /** 仓库根（本文件位于 src/client/common/） */
-const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
 
 /** 全部路由族（新增路由族必须登记在这里，否则本测试看不到它）。 */
 const ROUTE_FAMILIES: readonly Record<string, string>[] = [

@@ -41,7 +41,7 @@ import { Badge, Button, Checkbox, Empty, Spinner } from '../primitives/ui.tsx'
 import { Skeleton } from '../feedback/Skeleton.tsx'
 import { Collapse } from '../primitives/Motion.tsx'
 import { ExpandChevron } from '../primitives/Icon.tsx'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 /** 单元名显示长度上限（配合 .pickerUnitName 的 CSS 省略做兜底；UI-16） */
 const UNIT_NAME_MAX = 44

@@ -16,8 +16,8 @@ import path from 'node:path';
 
 import { stripJsComments } from '../../../utils/bundle-scan.ts';
 
-const ROOT = path.resolve(import.meta.dirname, '../../..');
-const SKELETON_FILE = 'src/client/common/Skeleton.tsx';
+const ROOT = path.resolve(import.meta.dirname, '../../../..');
+const SKELETON_FILE = 'src/client/common/feedback/Skeleton.tsx';
 const HOME_FILE = 'src/client/home/HomePanel.tsx';
 const STYLE_FILE = 'src/client/config-manager.module.css';
 

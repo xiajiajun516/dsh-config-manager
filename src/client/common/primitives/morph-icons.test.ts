@@ -18,7 +18,7 @@ import { allocOutputs, buildPlan, iconToCubics, interpPolar, resampleIcon } from
 import PlainCopy from 'lucide/dist/esm/icons/copy.mjs'
 import { MORPH_ICONS, MORPH_SPRING } from './morph-icons.ts'
 
-const ROOT = resolve(import.meta.dirname, '..', '..', '..')
+const ROOT = resolve(import.meta.dirname, '..', '..', '..', '..')
 
 function pkgVersion(name: string): string {
   const raw = readFileSync(resolve(ROOT, 'node_modules', name, 'package.json'), 'utf8')

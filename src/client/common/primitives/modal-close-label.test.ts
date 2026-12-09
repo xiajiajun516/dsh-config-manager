@@ -17,7 +17,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
+const ROOT = fileURLToPath(new URL('../../../..', import.meta.url))
 const CLIENT_DIR = path.join(ROOT, 'src', 'client')
 
 /** 剥掉块注释与行注释（避免注释里的示例/说明文字被当成真实调用） */
@@ -52,7 +52,7 @@ function modalHeaderCalls(src: string): { index: number; body: string }[] {
 }
 
 test('UI-17 守卫：Modal.tsx 不得再有硬编码的关闭文案', () => {
-  const src = stripComments(fs.readFileSync(path.join(CLIENT_DIR, 'common', 'Modal.tsx'), 'utf8'))
+  const src = stripComments(fs.readFileSync(path.join(CLIENT_DIR, 'common', 'primitives', 'Modal.tsx'), 'utf8'))
   assert.doesNotMatch(src, /aria-label="关闭"|aria-label=\{'关闭'\}/, '关闭按钮 aria-label 不得硬编码中文')
   assert.match(src, /aria-label=\{closeLabel\}/, '关闭按钮 aria-label 必须来自调用方传入的已翻译文案')
 })

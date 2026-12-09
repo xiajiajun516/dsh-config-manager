@@ -23,8 +23,8 @@ import { fileURLToPath } from 'node:url'
 
 import { uiEn, uiZh } from '../../../ui/i18n.ts'
 
-const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
-const FILE = path.join(ROOT, 'src/client/common/ReportView.tsx')
+const ROOT = fileURLToPath(new URL('../../../..', import.meta.url))
+const FILE = path.join(ROOT, 'src/client/common/data/ReportView.tsx')
 const src = fs.readFileSync(FILE, 'utf8')
 
 const SUMMARY_OPEN = 'function ExportSummary'

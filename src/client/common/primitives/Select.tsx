@@ -43,7 +43,7 @@ import {
 } from '../../../ui/select-model.ts'
 import { MENU_GAP, MENU_MAX_HEIGHT, placeMenu, type MenuPlacement } from '../../../ui/menu-placement.ts'
 import { ChevronDownIcon } from './Icon.tsx'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 export type { SelectOption }
 

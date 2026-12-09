@@ -24,7 +24,7 @@ import { useLayoutEffect, useState } from 'react'
 import type { CSSProperties, ReactNode, Ref } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { CloseIcon } from './Icon.tsx'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 /**
  * 插件根节点 id（渲染在 `ConfigManagerSection` 的最外层 div 上），同时是 Radix Portal 的挂载容器。

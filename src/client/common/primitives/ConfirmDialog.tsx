@@ -19,7 +19,7 @@
 import { useId, useRef, useState } from 'react'
 import { Button } from './ui.tsx'
 import { Modal } from './Modal.tsx'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 export interface ConfirmDialogProps {
   /** 是否打开（受控）；false 时不渲染 */
