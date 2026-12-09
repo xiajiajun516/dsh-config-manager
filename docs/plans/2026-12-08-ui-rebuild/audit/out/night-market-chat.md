@@ -143,3 +143,21 @@ export type ChatEntryViewProps =
 | typecheck / build | **NOT VERIFIED（无需跑）** | 只碰 `audit/harness` 与 `audit/style-map.json`；`build.mjs` 退出码 **0** |
 
 实测退出码：`build.mjs` → `0`；`style-diff --space market-chat --screens market-browse,market-myconfigs,market-detail` → `0`。
+
+---
+
+## 6 稿缺陷清单（Chief 裁决落档，等用户确认）
+
+| # | 稿的问题 | 证据 | 裁决 |
+| --- | --- | --- | --- |
+| D1 | `market-install` 的步骤条画 **6 步**（选择 → 分析 → 预览与决策 → 确认 → 执行 → 完成），实现只有 **4 步** | 实测 `style-diff` 记「缺 3 条：步骤 / 步骤序号 / 步骤名，各 稿 6 实 4」；`market-chat-screen-list.md` 偏离 2 已写明「市场复核 5 步没有『选择文件』『执行中』两步」 | **以实现为准，记稿缺陷**。市场「装回本地」里没有「选择文件」这一步（下载代替），稿直接搬了导入页的 6 段，其中一截在本流程里不存在。**不为对齐稿去加一段不存在的步骤** |
+| D2 | `market-detail` 事实块 **26 组** ↔ 实现 **11 组** | `style-diff` 记「事实项 稿 26 实 11 / 标签 26 实 11 / 值 26 实 11」 | 记「实现信息密度低」，属**真结构差**（走 tsx 加块），不改稿、不进 CSS 批次 |
+
+> 两条都标「等用户确认」。D1 是稿自身流程错位，D2 是实现少画块 —— 性质不同，别混成一条。
+
+### 6.1 后续实测补充（第七轮）
+
+- `chat-rollback-preview` 已按 `nopoint` 档出数 **44 行**（稿声明 5 档，默认 baked 是 `preview`；`preview` 需
+  `RollbackPreviewResult` 三层嵌套，本轮不硬凑）。明细见 `night-mc4.md`。
+- 深色两屏（`market-browse-dark` / `market-detail-dark`）已解锁到「尺寸/结构可测」：可信 **267 / 369 行**，
+  颜色 **248 行**单列为不可验（缺暗色 `--dsw-*` 快照）。施工单见 `night-mc4.md` §1、§2。

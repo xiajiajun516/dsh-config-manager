@@ -238,6 +238,10 @@
           "design": "sync-restore.html",
           "impl": "sync-restore.html"
         },
+        "sync-restore-objects": {
+          "design": "sync-restore.html",
+          "impl": "sync-restore-objects.html"
+        },
         "sync-push-preview": {
           "design": "sync-push-preview.html",
           "impl": "sync-push-preview.html"
@@ -4287,6 +4291,84 @@
       "geometry": true,
       "only": [
         "market-dialogs"
+      ]
+    },
+    {
+      "id": "sro.dialog",
+      "label": "恢复对象弹窗",
+      "design": "[data-slot=\"main\"] .sy-dialog",
+      "impl": "[data-cm-dialog]",
+      "geometry": true,
+      "only": [
+        "sync-restore-objects"
+      ]
+    },
+    {
+      "id": "sro.head",
+      "label": "弹窗头行",
+      "design": "[data-slot=\"main\"] .sy-dialog-head",
+      "impl": "[class*=\"dialogHeaderRow\"]",
+      "layout": true,
+      "only": [
+        "sync-restore-objects"
+      ]
+    },
+    {
+      "id": "sro.title",
+      "label": "弹窗标题",
+      "design": "[data-slot=\"main\"] .sy-dialog-title",
+      "impl": "[class*=\"dialogHeader\"]:not([class*=\"Row\"])",
+      "only": [
+        "sync-restore-objects"
+      ]
+    },
+    {
+      "id": "sro.item",
+      "label": "对象行",
+      "design": "[data-slot=\"main\"] .sy-rs-item",
+      "impl": "[class*=\"checkboxRow\"]",
+      "layout": true,
+      "only": [
+        "sync-restore-objects"
+      ]
+    },
+    {
+      "id": "sro.groupHead",
+      "label": "对象分组头",
+      "design": "[data-slot=\"main\"] .sy-rs-ghead",
+      "impl": "[class*=\"groupLabel\"]",
+      "only": [
+        "sync-restore-objects"
+      ]
+    },
+    {
+      "id": "sro.foot",
+      "label": "弹窗底行",
+      "design": "[data-slot=\"main\"] .sy-dialog-foot",
+      "impl": "[class*=\"dialogFooter\"]",
+      "layout": true,
+      "only": [
+        "sync-restore-objects"
+      ]
+    },
+    {
+      "id": "sro.ghost",
+      "label": "底行次按钮",
+      "design": "[data-slot=\"main\"] .sy-dialog-foot .sy-btn:not(.sy-btn-primary)",
+      "impl": "[class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "sync-restore-objects"
+      ]
+    },
+    {
+      "id": "sro.primary",
+      "label": "恢复按钮",
+      "design": "[data-slot=\"main\"] .sy-dialog-foot .sy-btn-primary",
+      "impl": "[class*=\"dialogFooter\"] button[class*=\"primaryButton\"]",
+      "geometry": true,
+      "only": [
+        "sync-restore-objects"
       ]
     }
   ]

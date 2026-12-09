@@ -28,6 +28,8 @@ import { MarketImportReview } from '../../../../../src/client/market/MarketImpor
 import { ChatEntryNodeView } from '../../../../../src/client/chat/ChatEntryView.tsx'
 import { ConfirmDialog } from '../../../../../src/client/common/primitives/ConfirmDialog.tsx'
 import { MyConfigsInstall } from '../../../../../src/client/market/MyConfigsInstall.tsx'
+import { RollbackReviewDialog } from '../../../../../src/client/chat/RollbackReviewDialog.tsx'
+import { zh as recoveryZh } from '../../../../../src/client/recovery/recovery-locales.ts'
 import { zh as marketZh } from '../../../../../src/client/market/market-locales.ts'
 import { zh as chatZh } from '../../../../../src/client/chat/chat-locales.ts'
 import { makeUiT, type UiT } from '../../../../../src/ui/i18n/i18n.ts'
@@ -377,6 +379,40 @@ function InstallBody({ t, uiT }: { t: any, uiT: UiT }) {
   )
 }
 
+/* =========================================================================
+ * chat-rollback-preview（C-2 **nopoint 档**）
+ * 为什么只做这一档：`preview` 档要 `RollbackPreviewResult` 的 storage/workspace/session 三层嵌套
+ * （rollback-view.ts:549 起），逐字段反推成本高于本轮预算；而稿自己声明了 `nopoint`（无点可回）这一档，
+ * 实现也有一条真实分支对应（`port.rollbackPoints()` 返回空列表 ⇒ LoadState='nopoint'）。
+ * 按测量口径：**夹具显示什么档，就用稿的哪一档**（--design-state nopoint），不用最低百分比挑。
+ * ========================================================================= */
+const recoveryT: any = makeT(recoveryZh as unknown as Record<string, unknown>)
+const rollbackPort: any = {
+  rollbackPoints: () => Promise.resolve({ ok: true, points: [] }),
+  rollbackPointPreview: () => Promise.resolve({ ok: false, code: 'not-implemented' }),
+  rollbackPointFileDiff: () => Promise.reject(new Error('not-implemented')),
+}
+
+function RollbackPreviewBody() {
+  return (
+    <>
+      <div data-harness-marker="" style={{ width: 0, height: 0 }} />
+      <RollbackReviewDialog
+        sessionId={'b'.repeat(32)}
+        turn={3}
+        port={rollbackPort}
+        rt={recoveryT}
+        t={chatT}
+        openChildSession={() => Promise.resolve({ ok: true, childId: 'c'.repeat(32) } as any)}
+        archiveParentSession={() => Promise.resolve({ ok: true } as any)}
+        startFreshSession={() => Promise.resolve({ ok: true } as any)}
+        openDiff={() => ({ kind: 'no-sidebar' } as any)}
+        onClose={() => {}}
+      />
+    </>
+  )
+}
+
 const SCREENS: Record<string, (props: { t: any, uiT: UiT }) => JSX.Element> = {
   'market-browse': ({ t }) => <BrowseBody t={t} />,
   'market-myconfigs': ({ t }) => <MyConfigsBody t={t} />,
@@ -389,6 +425,7 @@ const SCREENS: Record<string, (props: { t: any, uiT: UiT }) => JSX.Element> = {
   'market-detail-dark': ({ t }) => <ReviewBody t={t} />,
   'market-install': ({ t, uiT }) => <InstallBody t={t} uiT={uiT} />,
   'chat-entry': () => <ChatBody />,
+  'chat-rollback-preview': () => <RollbackPreviewBody />,
 }
 
 export const MARKET_CHAT_SCREENS = Object.keys(SCREENS)

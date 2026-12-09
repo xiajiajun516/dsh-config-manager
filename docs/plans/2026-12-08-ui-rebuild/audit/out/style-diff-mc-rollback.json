@@ -1,0 +1,1596 @@
+{
+  "space": "market-chat",
+  "screen": "chat-rollback-preview",
+  "slot": {
+    "width": 952,
+    "height": 580,
+    "raw": "1000x628",
+    "padding": "28px 24px 20px 24px"
+  },
+  "designBaseline": {
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "color": "rgb(15, 17, 21)"
+  },
+  "implBaseline": {
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "color": "rgb(15, 17, 21)"
+  },
+  "designState": "nopoint",
+  "stateMismatch": false,
+  "designStateInfo": {
+    "gated": 5,
+    "visible": 1,
+    "applied": "nopoint"
+  },
+  "designStateTokens": {
+    "cssTokens": [
+      "access",
+      "analyze",
+      "area",
+      "confirm",
+      "conflict",
+      "conflicts",
+      "cron",
+      "decide",
+      "default",
+      "done",
+      "empty",
+      "encrypt",
+      "failed",
+      "loadfail",
+      "loading",
+      "mapping",
+      "never",
+      "none",
+      "nopoint",
+      "packing",
+      "pending",
+      "preview",
+      "result",
+      "running",
+      "schedule",
+      "search",
+      "secrets",
+      "sections",
+      "select",
+      "selected",
+      "sources",
+      "synctimeout",
+      "tree",
+      "warn"
+    ],
+    "forTokens": [
+      "failed",
+      "nopoint",
+      "preview",
+      "result",
+      "running"
+    ],
+    "usable": [
+      "failed",
+      "nopoint",
+      "preview",
+      "result",
+      "running"
+    ],
+    "cssFiles": [
+      "dsh-shell.css",
+      "sync-ui.css",
+      "home-ui.css",
+      "market-chat-ui.css"
+    ]
+  },
+  "counts": {
+    "changed": 44,
+    "style": 42,
+    "geometry": 2,
+    "missing": 0,
+    "extra": 0,
+    "folded": 44,
+    "accepted": 0
+  },
+  "entries": [
+    {
+      "id": "sync-page",
+      "label": "页面栅格",
+      "design": "[data-slot=\"main\"] .sy",
+      "impl": "[class*=\"viewBody\"]",
+      "layout": true
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "design": "[data-slot=\"main\"] .sy-head",
+      "impl": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "layout": true
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "design": "[data-slot=\"main\"] .sy-title",
+      "impl": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]"
+    },
+    {
+      "id": "sync-meta",
+      "label": "页副标题",
+      "design": "[data-slot=\"main\"] .sy-meta",
+      "impl": "[class*=\"sectionSubtitle\"]"
+    },
+    {
+      "id": "sync-alert",
+      "label": "提示条",
+      "design": "[data-slot=\"main\"] .sy-alert",
+      "impl": "[class*=\"banner\"]"
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "design": "[data-slot=\"main\"] .sy-card",
+      "impl": "[class*=\"card\"]",
+      "layout": true
+    },
+    {
+      "id": "sync-card-title",
+      "label": "卡标题",
+      "design": "[data-slot=\"main\"] .sy-card-title",
+      "impl": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]"
+    },
+    {
+      "id": "sync-card-desc",
+      "label": "卡说明",
+      "design": "[data-slot=\"main\"] .sy-card-desc",
+      "impl": "[class*=\"categoryDesc\"]"
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "design": "[data-slot=\"main\"] .sy-ch-badge",
+      "impl": "[class*=\"badge\"]"
+    },
+    {
+      "id": "sync-file",
+      "label": "等宽路径",
+      "design": "[data-slot=\"main\"] .sy-file",
+      "impl": "[class*=\"mono\"]"
+    },
+    {
+      "id": "sync-stat-row",
+      "label": "指标行",
+      "design": "[data-slot=\"main\"] .sy-stat-row",
+      "impl": "[class*=\"statRow\"]",
+      "layout": true
+    },
+    {
+      "id": "cr.dlgMask",
+      "label": "回退预览·遮罩",
+      "design": "[data-slot=\"main\"] .sy-veil",
+      "impl": "[class*=\"dialogMask\"]",
+      "layout": true,
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "design": "[data-slot=\"main\"] .sy-dialog",
+      "impl": "[class*=\"dialogCard\"]",
+      "geometry": true,
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.dlgHead",
+      "label": "回退预览·头行",
+      "design": "[data-slot=\"main\"] .sy-dialog-head",
+      "impl": "[class*=\"dialogHeaderRow\"]",
+      "layout": true,
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.dlgTitle",
+      "label": "回退预览·标题",
+      "design": "[data-slot=\"main\"] .sy-dialog-title",
+      "impl": "[class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "design": "[data-slot=\"main\"] .sy-dialog-body",
+      "impl": "[class*=\"dialogBody\"]",
+      "layout": true,
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.dlgFoot",
+      "label": "回退预览·页脚",
+      "design": "[data-slot=\"main\"] .sy-dialog-foot",
+      "impl": "[class*=\"dialogFooter\"]",
+      "layout": true,
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.dlgClose",
+      "label": "回退预览·关闭",
+      "design": "[data-slot=\"main\"] .sy-icon-btn",
+      "impl": "[class*=\"dialogClose\"]",
+      "geometry": true,
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.hint",
+      "label": "回退预览·说明行",
+      "design": "[data-slot=\"main\"] .sy-hint",
+      "impl": "[class*=\"dialogBody\"] [class*=\"hint\"], [class*=\"empty\"]",
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.ghost",
+      "label": "回退预览·次按钮",
+      "design": "[data-slot=\"main\"] .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "impl": "[class*=\"dialogCard\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "chat-rollback-preview"
+      ]
+    }
+  ],
+  "folded": [
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "selector": "[data-slot=\"main\"] .sy-dialog-body",
+      "implSelector": "[class*=\"dialogBody\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "12.5px",
+      "action": "改",
+      "designText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "implText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-body"
+      ]
+    },
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "selector": "[data-slot=\"main\"] .sy-dialog-body",
+      "implSelector": "[class*=\"dialogBody\"]",
+      "property": "line-height",
+      "design": "21px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "implText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-body"
+      ]
+    },
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "selector": "[data-slot=\"main\"] .sy-dialog-body",
+      "implSelector": "[class*=\"dialogBody\"]",
+      "property": "color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "implText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-body"
+      ]
+    },
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "selector": "[data-slot=\"main\"] .sy-dialog-body",
+      "implSelector": "[class*=\"dialogBody\"]",
+      "property": "padding-top",
+      "design": "0px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "implText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-body"
+      ]
+    },
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "selector": "[data-slot=\"main\"] .sy-dialog-body",
+      "implSelector": "[class*=\"dialogBody\"]",
+      "property": "row-gap",
+      "design": "10px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "implText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-body"
+      ]
+    },
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "selector": "[data-slot=\"main\"] .sy-dialog-body",
+      "implSelector": "[class*=\"dialogBody\"]",
+      "property": "column-gap",
+      "design": "10px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "implText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-body"
+      ]
+    },
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "selector": "[data-slot=\"main\"] .sy-dialog-body",
+      "implSelector": "[class*=\"dialogBody\"]",
+      "property": "display",
+      "design": "grid",
+      "impl": "block",
+      "action": "改",
+      "designText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "implText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-body"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "16px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "line-height",
+      "design": "21px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-top-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-right-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-bottom-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-left-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "box-shadow",
+      "design": "rgba(0, 0, 0, 0.28) 0px 24px 64px 0px",
+      "impl": "rgba(0, 0, 0, 0.16) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.04) 0px 3px 8px 0px, rgba(0, 0, 0, 0.05) 0px 0px 20px 0px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "overflow",
+      "design": "hidden",
+      "impl": "visible",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "width",
+      "design": "560px",
+      "impl": "720px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "height",
+      "design": "173.75px",
+      "impl": "189px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog"
+      ]
+    },
+    {
+      "id": "cr.dlgClose",
+      "label": "回退预览·关闭",
+      "selector": "[data-slot=\"main\"] .sy-icon-btn",
+      "implSelector": "[class*=\"dialogClose\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "13px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-icon-btn"
+      ]
+    },
+    {
+      "id": "cr.dlgClose",
+      "label": "回退预览·关闭",
+      "selector": "[data-slot=\"main\"] .sy-icon-btn",
+      "implSelector": "[class*=\"dialogClose\"]",
+      "property": "line-height",
+      "design": "21px",
+      "impl": "16.25px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-icon-btn"
+      ]
+    },
+    {
+      "id": "cr.dlgClose",
+      "label": "回退预览·关闭",
+      "selector": "[data-slot=\"main\"] .sy-icon-btn",
+      "implSelector": "[class*=\"dialogClose\"]",
+      "property": "color",
+      "design": "rgb(129, 133, 140)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-icon-btn"
+      ]
+    },
+    {
+      "id": "cr.dlgFoot",
+      "label": "回退预览·页脚",
+      "selector": "[data-slot=\"main\"] .sy-dialog-foot",
+      "implSelector": "[class*=\"dialogFooter\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "16px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "cr.dlgFoot",
+      "label": "回退预览·页脚",
+      "selector": "[data-slot=\"main\"] .sy-dialog-foot",
+      "implSelector": "[class*=\"dialogFooter\"]",
+      "property": "line-height",
+      "design": "21px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "cr.dlgFoot",
+      "label": "回退预览·页脚",
+      "selector": "[data-slot=\"main\"] .sy-dialog-foot",
+      "implSelector": "[class*=\"dialogFooter\"]",
+      "property": "padding-top",
+      "design": "12px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "cr.dlgFoot",
+      "label": "回退预览·页脚",
+      "selector": "[data-slot=\"main\"] .sy-dialog-foot",
+      "implSelector": "[class*=\"dialogFooter\"]",
+      "property": "padding-bottom",
+      "design": "12px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "cr.dlgFoot",
+      "label": "回退预览·页脚",
+      "selector": "[data-slot=\"main\"] .sy-dialog-foot",
+      "implSelector": "[class*=\"dialogFooter\"]",
+      "property": "align-items",
+      "design": "normal",
+      "impl": "center",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "cr.dlgFoot",
+      "label": "回退预览·页脚",
+      "selector": "[data-slot=\"main\"] .sy-dialog-foot",
+      "implSelector": "[class*=\"dialogFooter\"]",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "cr.dlgHead",
+      "label": "回退预览·头行",
+      "selector": "[data-slot=\"main\"] .sy-dialog-head",
+      "implSelector": "[class*=\"dialogHeaderRow\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "16px",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-head"
+      ]
+    },
+    {
+      "id": "cr.dlgHead",
+      "label": "回退预览·头行",
+      "selector": "[data-slot=\"main\"] .sy-dialog-head",
+      "implSelector": "[class*=\"dialogHeaderRow\"]",
+      "property": "line-height",
+      "design": "21px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-head"
+      ]
+    },
+    {
+      "id": "cr.dlgHead",
+      "label": "回退预览·头行",
+      "selector": "[data-slot=\"main\"] .sy-dialog-head",
+      "implSelector": "[class*=\"dialogHeaderRow\"]",
+      "property": "padding-top",
+      "design": "14px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-head"
+      ]
+    },
+    {
+      "id": "cr.dlgHead",
+      "label": "回退预览·头行",
+      "selector": "[data-slot=\"main\"] .sy-dialog-head",
+      "implSelector": "[class*=\"dialogHeaderRow\"]",
+      "property": "padding-right",
+      "design": "16px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-head"
+      ]
+    },
+    {
+      "id": "cr.dlgHead",
+      "label": "回退预览·头行",
+      "selector": "[data-slot=\"main\"] .sy-dialog-head",
+      "implSelector": "[class*=\"dialogHeaderRow\"]",
+      "property": "padding-bottom",
+      "design": "10px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-head"
+      ]
+    },
+    {
+      "id": "cr.dlgHead",
+      "label": "回退预览·头行",
+      "selector": "[data-slot=\"main\"] .sy-dialog-head",
+      "implSelector": "[class*=\"dialogHeaderRow\"]",
+      "property": "padding-left",
+      "design": "16px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-head"
+      ]
+    },
+    {
+      "id": "cr.dlgMask",
+      "label": "回退预览·遮罩",
+      "selector": "[data-slot=\"main\"] .sy-veil",
+      "implSelector": "[class*=\"dialogMask\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "16px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-veil"
+      ]
+    },
+    {
+      "id": "cr.dlgMask",
+      "label": "回退预览·遮罩",
+      "selector": "[data-slot=\"main\"] .sy-veil",
+      "implSelector": "[class*=\"dialogMask\"]",
+      "property": "line-height",
+      "design": "21px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-veil"
+      ]
+    },
+    {
+      "id": "cr.dlgMask",
+      "label": "回退预览·遮罩",
+      "selector": "[data-slot=\"main\"] .sy-veil",
+      "implSelector": "[class*=\"dialogMask\"]",
+      "property": "display",
+      "design": "block",
+      "impl": "flex",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-veil"
+      ]
+    },
+    {
+      "id": "cr.dlgMask",
+      "label": "回退预览·遮罩",
+      "selector": "[data-slot=\"main\"] .sy-veil",
+      "implSelector": "[class*=\"dialogMask\"]",
+      "property": "align-items",
+      "design": "normal",
+      "impl": "center",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-veil"
+      ]
+    },
+    {
+      "id": "cr.dlgMask",
+      "label": "回退预览·遮罩",
+      "selector": "[data-slot=\"main\"] .sy-veil",
+      "implSelector": "[class*=\"dialogMask\"]",
+      "property": "justify-content",
+      "design": "normal",
+      "impl": "center",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-veil"
+      ]
+    },
+    {
+      "id": "cr.dlgTitle",
+      "label": "回退预览·标题",
+      "selector": "[data-slot=\"main\"] .sy-dialog-title",
+      "implSelector": "[class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "property": "font-size",
+      "design": "15px",
+      "impl": "13px",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-title"
+      ]
+    },
+    {
+      "id": "cr.dlgTitle",
+      "label": "回退预览·标题",
+      "selector": "[data-slot=\"main\"] .sy-dialog-title",
+      "implSelector": "[class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "property": "font-weight",
+      "design": "600",
+      "impl": "500",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-title"
+      ]
+    },
+    {
+      "id": "cr.dlgTitle",
+      "label": "回退预览·标题",
+      "selector": "[data-slot=\"main\"] .sy-dialog-title",
+      "implSelector": "[class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "property": "line-height",
+      "design": "22.5px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        "[data-slot=\"main\"] .sy-dialog-title"
+      ]
+    }
+  ],
+  "accepted": [],
+  "results": [
+    {
+      "id": "cr.dlgMask",
+      "label": "回退预览·遮罩",
+      "selector": "[data-slot=\"main\"] .sy-veil",
+      "implSelector": "[class*=\"dialogMask\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "16px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgMask",
+      "label": "回退预览·遮罩",
+      "selector": "[data-slot=\"main\"] .sy-veil",
+      "implSelector": "[class*=\"dialogMask\"]",
+      "property": "line-height",
+      "design": "21px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgMask",
+      "label": "回退预览·遮罩",
+      "selector": "[data-slot=\"main\"] .sy-veil",
+      "implSelector": "[class*=\"dialogMask\"]",
+      "property": "display",
+      "design": "block",
+      "impl": "flex",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgMask",
+      "label": "回退预览·遮罩",
+      "selector": "[data-slot=\"main\"] .sy-veil",
+      "implSelector": "[class*=\"dialogMask\"]",
+      "property": "align-items",
+      "design": "normal",
+      "impl": "center",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgMask",
+      "label": "回退预览·遮罩",
+      "selector": "[data-slot=\"main\"] .sy-veil",
+      "implSelector": "[class*=\"dialogMask\"]",
+      "property": "justify-content",
+      "design": "normal",
+      "impl": "center",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "16px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "line-height",
+      "design": "21px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-top-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-right-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-bottom-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-left-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "box-shadow",
+      "design": "rgba(0, 0, 0, 0.28) 0px 24px 64px 0px",
+      "impl": "rgba(0, 0, 0, 0.16) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.04) 0px 3px 8px 0px, rgba(0, 0, 0, 0.05) 0px 0px 20px 0px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "overflow",
+      "design": "hidden",
+      "impl": "visible",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "width",
+      "design": "560px",
+      "impl": "720px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": true
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "selector": "[data-slot=\"main\"] .sy-dialog",
+      "implSelector": "[class*=\"dialogCard\"]",
+      "property": "height",
+      "design": "173.75px",
+      "impl": "189px",
+      "action": "改",
+      "designText": "回退预览 这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。 关闭",
+      "implText": "回退预览这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。取消",
+      "geometry": true
+    },
+    {
+      "id": "cr.dlgHead",
+      "label": "回退预览·头行",
+      "selector": "[data-slot=\"main\"] .sy-dialog-head",
+      "implSelector": "[class*=\"dialogHeaderRow\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "16px",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgHead",
+      "label": "回退预览·头行",
+      "selector": "[data-slot=\"main\"] .sy-dialog-head",
+      "implSelector": "[class*=\"dialogHeaderRow\"]",
+      "property": "line-height",
+      "design": "21px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgHead",
+      "label": "回退预览·头行",
+      "selector": "[data-slot=\"main\"] .sy-dialog-head",
+      "implSelector": "[class*=\"dialogHeaderRow\"]",
+      "property": "padding-top",
+      "design": "14px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgHead",
+      "label": "回退预览·头行",
+      "selector": "[data-slot=\"main\"] .sy-dialog-head",
+      "implSelector": "[class*=\"dialogHeaderRow\"]",
+      "property": "padding-right",
+      "design": "16px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgHead",
+      "label": "回退预览·头行",
+      "selector": "[data-slot=\"main\"] .sy-dialog-head",
+      "implSelector": "[class*=\"dialogHeaderRow\"]",
+      "property": "padding-bottom",
+      "design": "10px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgHead",
+      "label": "回退预览·头行",
+      "selector": "[data-slot=\"main\"] .sy-dialog-head",
+      "implSelector": "[class*=\"dialogHeaderRow\"]",
+      "property": "padding-left",
+      "design": "16px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgTitle",
+      "label": "回退预览·标题",
+      "selector": "[data-slot=\"main\"] .sy-dialog-title",
+      "implSelector": "[class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "property": "font-size",
+      "design": "15px",
+      "impl": "13px",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgTitle",
+      "label": "回退预览·标题",
+      "selector": "[data-slot=\"main\"] .sy-dialog-title",
+      "implSelector": "[class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "property": "font-weight",
+      "design": "600",
+      "impl": "500",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgTitle",
+      "label": "回退预览·标题",
+      "selector": "[data-slot=\"main\"] .sy-dialog-title",
+      "implSelector": "[class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "property": "line-height",
+      "design": "22.5px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "回退预览",
+      "implText": "回退预览",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "selector": "[data-slot=\"main\"] .sy-dialog-body",
+      "implSelector": "[class*=\"dialogBody\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "12.5px",
+      "action": "改",
+      "designText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "implText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "selector": "[data-slot=\"main\"] .sy-dialog-body",
+      "implSelector": "[class*=\"dialogBody\"]",
+      "property": "line-height",
+      "design": "21px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "implText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "selector": "[data-slot=\"main\"] .sy-dialog-body",
+      "implSelector": "[class*=\"dialogBody\"]",
+      "property": "color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "implText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "selector": "[data-slot=\"main\"] .sy-dialog-body",
+      "implSelector": "[class*=\"dialogBody\"]",
+      "property": "padding-top",
+      "design": "0px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "implText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "selector": "[data-slot=\"main\"] .sy-dialog-body",
+      "implSelector": "[class*=\"dialogBody\"]",
+      "property": "row-gap",
+      "design": "10px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "implText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "selector": "[data-slot=\"main\"] .sy-dialog-body",
+      "implSelector": "[class*=\"dialogBody\"]",
+      "property": "column-gap",
+      "design": "10px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "implText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "selector": "[data-slot=\"main\"] .sy-dialog-body",
+      "implSelector": "[class*=\"dialogBody\"]",
+      "property": "display",
+      "design": "grid",
+      "impl": "block",
+      "action": "改",
+      "designText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "implText": "这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgFoot",
+      "label": "回退预览·页脚",
+      "selector": "[data-slot=\"main\"] .sy-dialog-foot",
+      "implSelector": "[class*=\"dialogFooter\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "16px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgFoot",
+      "label": "回退预览·页脚",
+      "selector": "[data-slot=\"main\"] .sy-dialog-foot",
+      "implSelector": "[class*=\"dialogFooter\"]",
+      "property": "line-height",
+      "design": "21px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgFoot",
+      "label": "回退预览·页脚",
+      "selector": "[data-slot=\"main\"] .sy-dialog-foot",
+      "implSelector": "[class*=\"dialogFooter\"]",
+      "property": "padding-top",
+      "design": "12px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgFoot",
+      "label": "回退预览·页脚",
+      "selector": "[data-slot=\"main\"] .sy-dialog-foot",
+      "implSelector": "[class*=\"dialogFooter\"]",
+      "property": "padding-bottom",
+      "design": "12px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgFoot",
+      "label": "回退预览·页脚",
+      "selector": "[data-slot=\"main\"] .sy-dialog-foot",
+      "implSelector": "[class*=\"dialogFooter\"]",
+      "property": "align-items",
+      "design": "normal",
+      "impl": "center",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgFoot",
+      "label": "回退预览·页脚",
+      "selector": "[data-slot=\"main\"] .sy-dialog-foot",
+      "implSelector": "[class*=\"dialogFooter\"]",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "取消",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgClose",
+      "label": "回退预览·关闭",
+      "selector": "[data-slot=\"main\"] .sy-icon-btn",
+      "implSelector": "[class*=\"dialogClose\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "13px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgClose",
+      "label": "回退预览·关闭",
+      "selector": "[data-slot=\"main\"] .sy-icon-btn",
+      "implSelector": "[class*=\"dialogClose\"]",
+      "property": "line-height",
+      "design": "21px",
+      "impl": "16.25px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "cr.dlgClose",
+      "label": "回退预览·关闭",
+      "selector": "[data-slot=\"main\"] .sy-icon-btn",
+      "implSelector": "[class*=\"dialogClose\"]",
+      "property": "color",
+      "design": "rgb(129, 133, 140)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    }
+  ],
+  "notes": [
+    "映射表选择器在设计稿里 0 命中：sync-page [data-slot=\"main\"] .sy（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-head [data-slot=\"main\"] .sy-head（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-title [data-slot=\"main\"] .sy-title（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-meta [data-slot=\"main\"] .sy-meta（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-alert [data-slot=\"main\"] .sy-alert（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-card [data-slot=\"main\"] .sy-card（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-card-title [data-slot=\"main\"] .sy-card-title（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-card-desc [data-slot=\"main\"] .sy-card-desc（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-badge [data-slot=\"main\"] .sy-ch-badge（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-file [data-slot=\"main\"] .sy-file（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-stat-row [data-slot=\"main\"] .sy-stat-row（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：cr.hint [data-slot=\"main\"] .sy-hint（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：cr.ghost [data-slot=\"main\"] .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)（映射表要改）"
+  ]
+}
