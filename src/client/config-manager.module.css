@@ -7937,6 +7937,46 @@ button.profileRowMain:hover {
   box-shadow: 0 1px 2px color-mix(in srgb, var(--cm-text-1) 8%, transparent);
 }
 
+/* —— 导出页「分区构成」作用域（2026-12-09 夜间批；值取自稿 computed，见 `night-export-breakdown.md` §4）——
+   这一块占该屏差异的 77%（9.61pp / 12.46），而且**没有缺元素，全是值差**：
+   行 `4px 0 → 6px 14px`、`grid → flex`、gap `10 → 12`、字号 `12 → 12.5` / 行高 `21 → 18.75`、
+   行间边框方向反了；此外**稿是「名字系统栈 + 两个数字列等宽」，实现正好反了**。
+   作用域用容器属性选择器（`[class*="compositionViewport"]` 已存在），不动任何基类。 */
+[class*="compositionViewport"] [class*="sectionRow"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 14px;
+  column-gap: 12px;
+  row-gap: 12px;
+  border-bottom: none;
+  font-size: 12.5px;
+  line-height: 18.75px;
+}
+/* 稿的行间分隔只在「第 2 行起」有上边框，实现是每行都有下边框 */
+[class*="compositionViewport"] [class*="sectionRow"] + [class*="sectionRow"] {
+  border-top: 1px solid color-mix(in srgb, var(--cm-line-1) 12%, transparent);
+}
+[class*="compositionViewport"] [class*="sectionName"] {
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 18.75px;
+  color: var(--cm-text-1);
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+/* 数字列才是等宽：12/18、次要色（仓库没有 --cm-font-mono，沿用同步页那套字面量栈） */
+[class*="compositionViewport"] [class*="sectionCount"],
+[class*="compositionViewport"] [class*="sectionSize"] {
+  font-family: 'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, Menlo, monospace;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--cm-text-2);
+  white-space: normal;
+}
+
 /* 待办块（todo，2026-12-09 夜间批；值取自稿 `.p-todo` 的 computed，清单见 `night-env-todo.md` §13.6）：
    attention 态四条待办（事故 / 残留锁 / 安全模式 / 中断复制），数据来自现成 `RecoveryStatus`。
    结构是**正确的**（稿里真有这块），所以即使像素暂时不降也保留 —— 见 §13.5 裁决。 */
