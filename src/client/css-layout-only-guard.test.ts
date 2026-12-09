@@ -94,11 +94,20 @@ function collectTsx(dir: string, out: string[] = []): string[] {
   return out
 }
 
-/** 4 个页面入口组件（推导的种子）。 */
+/**
+ * 页面入口组件（推导的种子）。
+ *
+ * 2026-12-09：`SyncPanel` 体量下沉后，同步页的**渲染段**也必须是种子 ——
+ * 否则「把一段 JSX 搬进同目录的另一个文件」就能让那些类掉出 `PAGE_SHELL`，
+ * 页面外壳守卫会静默缩小保护面（`categoryDesc` / `warnList` 就是这样掉出去的）。
+ * 加种子只会**扩大**守卫面，不会放宽任何判定。
+ */
 const PAGE_ENTRIES = [
   'home/HomePanel.tsx',
   'library/LibraryPanel.tsx',
   'sync/SyncPanel.tsx',
+  'sync/SyncChannelCard.tsx',
+  'sync/SyncPushDialogs.tsx',
   'environment/EnvironmentPanel.tsx',
 ] as const
 

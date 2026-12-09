@@ -29,6 +29,15 @@ const LOGIC_PATH = fileURLToPath(new URL('../../ui/sync-settings-view.ts', impor
 const readSource = (file: string): string => fs.readFileSync(file, 'utf8').split('\r\n').join('\n')
 const viewSource = readSource(VIEW_PATH)
 const logicSource = readSource(LOGIC_PATH)
+/**
+ * 2026-12-09（`SyncPanel` 体量下沉）：装配层现在**不是单个文件**了。
+ * `SyncPanel` 只装配页面级部件，通道卡与推送弹窗各自下沉成 `SyncChannelCard` / `SyncPushDialogs`。
+ * 所以「装配层必须渲染某单元」「某处理器必须接上」这类断言要打在**并集**上 ——
+ * 打在单文件上只会保证「它曾经在那一行」，而不是「它确实被装配」。
+ */
+const cardSource = readSource(fileURLToPath(new URL('./SyncChannelCard.tsx', import.meta.url)))
+const dialogsSource = readSource(fileURLToPath(new URL('./SyncPushDialogs.tsx', import.meta.url)))
+const assemblySource = viewSource + '\n' + cardSource + '\n' + dialogsSource
 
 /**
  * 主组件（SyncSettingsView 函数体）的源码文本：从它的定义到文件里下一个顶层 `function `（子组件都在其后）。
@@ -70,9 +79,9 @@ test('t42: 组件按职责物理拆分成独立文件（各自导出 + 主文件
     ['AddChannelCard', 'AddChannelCard.tsx'],
   ]
   for (const [name, file] of units) {
-    // 主文件：必须 import 并渲染该单元
-    assert.match(viewSource, new RegExp("from '\\./" + file.replace('.', '\\.') + "'"), name + ' 必须从独立文件导入')
-    assert.match(viewSource, new RegExp('<' + name + '[\\s/>]'), name + ' 必须被主组件渲染')
+    // 装配层（主文件 + 两个下沉件）：必须 import 并渲染该单元
+    assert.match(assemblySource, new RegExp("from '\\./" + file.replace('.', '\\.') + "'"), name + ' 必须从独立文件导入')
+    assert.match(assemblySource, new RegExp('<' + name + '[\\s/>]'), name + ' 必须被装配层渲染')
     // 单元文件：必须存在、导出该组件、且不反向 import 主文件（避免环）
     const unitSource = readSource(fileURLToPath(new URL('./' + file, import.meta.url)))
     assert.match(unitSource, new RegExp('export function ' + name + '\\('), name + ' 必须在自己的文件里导出')
@@ -258,8 +267,10 @@ test('审计 F-5/F-8/F-12：picker 只对 selectable 渲染勾选态、open=fals
 
 test('审计 F-6/F-11：未落地清单只给激活通道，展开态是函数式更新的纯展示状态', () => {
   const card = readSource(fileURLToPath(new URL('./SyncChannelEntryCard.tsx', import.meta.url)))
-  assert.match(viewSource, /unlanded=\{\{ show: channel === state\.channel/,
+  // 2026-12-09：通道卡的装配搬到 `SyncChannelCard`，绑定语句随之变成对象属性 —— 判据不变。
+  assert.match(assemblySource, /showUnlanded=\{channel === state\.channel\}/,
     '一份设备级 unlanded 状态只能给当前激活通道渲染（不得复制到四张卡）')
+  assert.match(cardSource, /unlanded=\{\{ show: showUnlanded,/, '卡片必须按传入的 show 决定是否渲染')
   assert.match(card, /unlanded\?\.show === true/, '卡片必须按传入的 show 决定是否渲染')
   assert.match(card, /setUnlandedOpen\(\(v\) => !v\)/, '展开态切换必须函数式更新（不依赖闭包里的旧值）')
   assert.match(card, /const \[unlandedOpen, setUnlandedOpen\] = useState\(false\)/, '展开态是本组件的纯展示状态')
@@ -269,8 +280,9 @@ test('审计 AC-4：未落地重试走宿主自动同步端点，不复用手动
   const card = readSource(fileURLToPath(new URL('./SyncChannelEntryCard.tsx', import.meta.url)))
   assert.match(viewSource, /const retryUnlanded = async \(channel: SyncChannel\)/, '重试必须有独立处理器')
   assert.match(viewSource, /await api\.autosyncRun\(channel\)/, '重试必须打 /sync/autosync/run（真跑一轮自动同步）')
-  assert.match(viewSource, /onRetryUnlanded=\{\(\) => \{ void retryUnlanded\(channel\) \}\}/, '卡片重试必须接这个处理器')
-  assert.match(viewSource, /busy=\{busy\}/, '调用期间复用壳层既有 busy（禁发第二套请求，也不用另造「请求中」标志）')
+  // 2026-12-09：装配下沉到 `SyncChannelCard`，绑定语句变成对象属性（判据不变：卡片的 onRetryUnlanded 就是那个处理器）
+  assert.match(assemblySource, /onRetryUnlanded: \(\) => \{ void retryUnlanded\(channel\) \},/, '卡片重试必须接这个处理器')
+  assert.match(assemblySource, /busy=\{busyAny\}/, '调用期间复用壳层既有 busy（禁发第二套请求，也不用另造「请求中」标志）')
   assert.match(viewSource, /const missing = isAutosyncUnavailable\(err\)/, '503（宿主未装配调度器）必须单独判定，不按字符串猜')
   assert.match(viewSource, /t\(missing \? 'toast\.autosyncRunUnavailable' : 'toast\.autosyncRunFailed'\)/, '失败（含 503 autosync-unavailable）必须有可见回执，且各走各的字典文案')
   assert.match(viewSource, /failureDetailSuffix\(res\.error, t\('common\.labelSeparator'\)\)/, '失败明细经纯函数：裸原因码不渲染、原文先过 redact()')
@@ -278,7 +290,8 @@ test('审计 AC-4：未落地重试走宿主自动同步端点，不复用手动
   assert.match(card, /unlandedOpen && onRetryUnlanded !== undefined/, '重试按钮只挂在未落地展开区')
   assert.match(card, /disabled=\{busy === true\}/, '请求在飞时按钮 disabled')
   assert.doesNotMatch(card, /unlandedOpen && onRunSync !== undefined/, '重试不得再回落 runSyncSmart 的手动路径')
-  assert.match(viewSource, /onRunSync=\{\(\) => \{ void runSyncSmart\(channel\) \}\}/, '「一键同步」主按钮仍走 runSyncSmart')
+  assert.match(assemblySource, /onRunSyncSmart: \(\) => \{ void runSyncSmart\(channel\) \}/, '「一键同步」主按钮仍走 runSyncSmart')
+  assert.match(assemblySource, /onRunSync=\{handlers\.onRunSyncSmart\}/, '入口卡的一键同步必须绑到那个处理器')
 })
 
 test('审计 AC2-2/AC2-4/AC2-5：隐藏存量必须可见、重试自带进行态、跳过原因不再静默', () => {
@@ -294,9 +307,9 @@ test('审计 AC2-2/AC2-4/AC2-5：隐藏存量必须可见、重试自带进行�
   assert.match(viewSource, /busy: 'sync' \| 'push' \| 'pull' \| 'rollback' \| 'retry' \| null/,
     "壳层 busy 必须有独立的 'retry' 档")
   assert.match(viewSource, /patch\(\{ busy: 'retry' \}\)/, '重试必须占用 retry 档（不再借 sync）')
-  assert.match(viewSource, /loading=\{state\.busy === 'sync'\}/,
+  assert.match(assemblySource, /loading=\{busy === 'sync'\}/,
     '主按钮只在真·一键同步时 loading —— 重试时它只该 disabled')
-  assert.match(viewSource, /retrying: state\.busy === 'retry'/, 'retry 进行态必须显式传给卡片')
+  assert.match(assemblySource, /retrying: busy === 'retry'/, 'retry 进行态必须显式传给卡片')
   assert.match(card, /loading=\{unlanded\.retrying === true\}/, '重试按钮自己转圈')
   // AC2-5：skipped 不再是零回执
   assert.match(viewSource, /if \(res\.status === 'skipped'\) toast\.info\(/, 'skipped（running / disabled / 未配置）必须有可见回执')
