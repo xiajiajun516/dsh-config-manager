@@ -229,13 +229,17 @@ const updateUpToDate: any = {
   latest: '0.14.0',
   command: null,
 }
+/* 判别字段是 `updateAvailable`（`about-view.ts:241` 的 aboutUpdateView 只读它）；
+   `command` 是**派生值**（`aboutUpgradeCommand(latest, ctx)`），不是入参。
+   上一版漏了 `updateAvailable: true`，于是被判成「已是最新」，弹窗永远不开 ——
+   `about-update` 量出的 58.1% 就是这个造成的（夹具少一个布尔，不是实现差）。 */
 const updateAvailable: any = {
   ok: true,
+  updateAvailable: true,
   checkedAt: at('2026-12-07T21:30:00'),
   cached: false,
   current: '0.14.0',
   latest: '0.14.1',
-  command: 'dsh plugin update config-manager@0.14.1',
 }
 
 function aboutApi(apiT: any, update: any): any {
