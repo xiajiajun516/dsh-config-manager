@@ -251,3 +251,73 @@ market-chat 的组件要 `ImportPlan`（嵌套 plan/items/actions）这种形状
 1. **先造 `market-dialogs` 的 1 页**（2 页里最简：两个 disclaimer 同构）—— 它没有 plan/selection 那种重形状，用来**测真实速率**，比继续探更值
 2. 用这一页的真实耗时**重算 23 页与 100 页**
 3. 再决定要不要把 `chat-entry`（需宿主 slot 替身）降级为「不量」
+
+
+---
+
+## 10 `market-browse` 第一页实测（2026-12-09，测速率用）
+
+按 §9.5 的建议先造最省的一页测真实速率。**渲通了，数据未对齐** —— 目的是测速率不是达标，
+所以数据对齐到此为止（那是「数字」的活，不是「速率」的活）。
+
+### 10.1 结果
+
+`harness/market-browse.html` + `market-page-screens.tsx` + `entry.tsx` 加 2 行转发：
+
+```text
+39 节点  "浏览市场 我的配置 市场仓库 拉取最新 浏览 全部类别 全部分区 全部来源 默认排序
+          共 0 个条目 该市场暂无条目。"
+```
+
+结构与稿一致（子视图切换 + 4 个筛选 + 条目区），**数据是空的** —— `browse()` 的返回形状
+（`{ items, total, categories, sections, sources }`）与 `MarketPanel` 实际消费的形状不符。
+
+### 10.2 三项测量
+
+| 项 | 实测 |
+| --- | --- |
+| **真实耗时** | **约 15 分钟**（读 props 1 次 → 写夹具 → entry 2 行 → 生成 html → build → probe），≈ 6 个动作 |
+| **props 数** | `MarketPanel` **7**（`api / myConfigsApi / importApi / syncApi / t / cmT / initialSubView`），其中 `api.t` 必须是 **UiT** |
+| **骨架可复用度** | **模板可复用、数据不可复用** |
+
+### 10.3 「骨架可复用」到什么程度（这条最关键）
+
+可复用的部分（一次做好，后面 22 页白拿）：
+
+- `*.html` 骨架：从 `sync-main.html` 换屏名即可（本页就是这么干的）
+- `entry.tsx` 转发：2 行，一次
+- `lazyApi`（Proxy 兜底 + `t/ts/uiT` 返回 UiT）：一次
+
+**不可复用的部分**（每屏都要重做）：
+
+- 每个组件的 **props 拼装**（`MarketPanel` 7 个、`MarketImportReview` 15 个）
+- **数据的形状对齐**（`browse()` 返回什么，要读组件消费处才知道；本页就在这里停下）
+- 每个交互态要**点击到达**（step / 子视图 / 弹窗）
+
+**结论：不是「100 次填空」，是「100 次填空 + 100 次形状对齐」。** 形状对齐是主要成本，
+且它不可预知 —— 本页 7 个 props 里的 `browse` 一个方法就卡住了。
+
+### 10.4 修正：market-chat 23 页的工时
+
+§9.4 估「25–40 分钟/页」，本页实测 **15 分钟**（但数据未对齐；对齐估计再加 15–25 分钟）
+⇒ **`MarketPanel` 这一档（7 props）约 30–40 分钟/页**。
+
+`MarketImportReview`（15 props + 四个重形状）应更高，估 **40–60 分钟/页**。
+
+| 屏 | 页数 | 单页估 | 小计 |
+| --- | ---: | ---: | ---: |
+| `market-browse` | 4 | 30–40 min | 2–2.7 h |
+| `market-myconfigs` | 5 | 30–40 min | 2.5–3.3 h |
+| `market-upload` | 4 | 30–40 min | 2–2.7 h |
+| `market-install` | 3 | 30–40 min | 1.5–2 h |
+| `market-dialogs` | 2 | 20–25 min | 0.7–0.8 h |
+| `market-detail` | 4 | 40–60 min | 2.7–4 h |
+| `chat-rollback-preview` | 4 | 35–45 min | 2.3–3 h |
+| `chat-rollback-diff` | 3 | 35–45 min | 1.8–2.3 h |
+| `chat-entry` | 0（降级） | — | — |
+| **合计** | **29** | — | **15–20 人时** |
+
+**注意页数从 23 变成 29**：`market-detail` 按 §9.1 复核后是「5 步 1 页 + 下载 3 态」，若 3 个下载态
+不是同一个组件就是 4 页（待查，见 §11）；其余屏按 §8 的人工判定不变。
+
+⇒ **market-chat 约 15–20 人时**，3 人并行 **5–7 小时**。

@@ -28,6 +28,8 @@ import { zh as recoveryZh } from '../../../../../src/client/recovery/recovery-lo
 import { renderHomePageScreen } from './home-page-screens.tsx'
 /* sync-page 空间夹具（13 屏 / 6 个渲染单元）同样单独成文件，理由同上。 */
 import { renderSyncPageScreen } from './sync-page-screens.tsx'
+/* market-chat 空间夹具（12 屏 → 压缩后约 23 页）同样单独成文件。 */
+import { renderMarketPageScreen } from './market-page-screens.tsx'
 
 const baseline = new Date('2026-12-07T23:30:00').getTime()
 const RealDate = Date
@@ -451,6 +453,8 @@ function render() {
   if (renderHomePageScreen(screen, root, t, uiT)) return
 
   if (renderSyncPageScreen(screen, root, t, uiT)) return
+
+  if (renderMarketPageScreen(screen, root, t, uiT)) return
 
   if (dialogTargets[screen] !== undefined) {
     createRoot(root).render(
