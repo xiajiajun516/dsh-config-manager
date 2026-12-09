@@ -7997,6 +7997,10 @@ button.profileRowMain:hover {
   padding: 14px 16px;
   border-radius: var(--cm-r-surface);
   border: 1px solid color-mix(in srgb, var(--cm-text-1) 12%, transparent);
+  /* 间距被写了两遍：父 `.metricGrid` 已有 `row-gap:12px`，卡片又自带 `margin-bottom:10px`。
+     更麻烦的是它落在**行内**，会把 `grid-auto-rows:169px` 定的行高压到 159 ——
+     清掉这一条同时修两件事（间距不重复 + 卡高回 169）。 */
+  margin-bottom: 0;
 }
 /* 稿 27px，值字号 18px（--cm-fs-metric）⇒ 用比例表达，避免新增字面量档 */
 .envPage .metricValue {
