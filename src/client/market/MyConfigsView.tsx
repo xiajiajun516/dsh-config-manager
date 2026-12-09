@@ -781,7 +781,7 @@ export function MyConfigsView({
         <div className={css.headRow}>
           <SectionTitle title={t('detail.title')} subtitle={install.itemId} />
           <span className={css.statusSpacer} />
-          <Button disabled={install.importing} onClick={closeInstall}>{t('detail.back')}</Button>
+          <Button disabled={install.importing} onClick={closeInstall}>{t('myconfigs.wizard.back')}</Button>
         </div>
         {renderInstall()}
       </div>
