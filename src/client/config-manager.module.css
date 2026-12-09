@@ -3167,9 +3167,9 @@ body {
 .runsSummaryItem[data-k='ok'] .runsSummaryDot { background: var(--cm-ok); }
 .runsSummaryItem[data-k='warn'] .runsSummaryDot { background: var(--cm-warn); }
 
-/* 设计稿第三段（数字单独着色）待字典键：现有 `runs.runningBadge` 把数字与文字写在同一个串里
-   （「{count} 个进行中」），拆分需新键（`runs.runningItem` = 进行中）+ 数字独立节点，而 locales
-   属总队长作用域。键补上后加 `.runsSummaryCount { font-weight:500; color: var(--cm-text-1) }` 即可。 */
+/* 设计稿第三段（数字单独着色）**裁定不做**（2026-12-09，总队长）：拆数字要改「{count} 个运行中」
+   的阅读顺序，联动 locales / RunsCenter / CSS 三处，还占 1 行预算；换来的只是 12px 摘要行里
+   一个 400→500 的字重差。不成立 —— 这里不是待办，别再补 `.runsSummaryCount`。 */
 
 .runsCardHead {
   display: flex;
@@ -7486,9 +7486,12 @@ button.profileRowMain:hover {
   opacity: 0.75;
 }
 
-.previewScopeOff {
-  color: var(--cm-text-3);
-}
+/* 语义文字类：**元数据/次要结果**一律用它，不各写一份 `color: var(--cm-text-3)`。
+   `page-shell-triage.md` §5.1 论证过 4 处需要它（activityResultOk 等两处随页 Phase B 换用）。
+   `.previewScopeOff` / `.coverageDot` 的声明与本类逐字相同，已并入同一条规则回收两份重复。 */
+.metaText,
+.previewScopeOff,
+.coverageDot { color: var(--cm-text-3); }
 
 /* 「查看」的降级容器：本客户端没有右侧栏（或打开失败）时，把同一份差异画在弹窗里。 */
 .inlineDiffBox {
@@ -8850,10 +8853,6 @@ button.profileRowMain:hover {
   flex-wrap: wrap;
   row-gap: var(--cm-sp-1);
   margin-bottom: var(--cm-sp-3);
-}
-
-.coverageDot {
-  color: var(--cm-text-3);
 }
 
 .coverageNotices {

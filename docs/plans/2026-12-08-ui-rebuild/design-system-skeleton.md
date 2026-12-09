@@ -581,3 +581,40 @@ const CONTROL_TIER = new Set(['24px','28px','32px'])   // --cm-h-sm/md/lg，DESI
 ### 12.4 棘轮
 
 `9124 → 9115`（跟随实测下调）。`node --test tests/file-size-ratchet.test.ts` → **exit 0，3 pass**。
+
+`DESIGN.md:310` 那一句已在 §13 同轮改掉（举例从 `.mergeScroll` 换成 `.dialogBodyScroll`）。
+
+---
+
+## 13. 预算规则改判（2026-12-09，总队长裁定）
+
+### 13.1 旧口径与它的问题
+
+早先的口头规则是「后续一律复用现有类、不新增」。一刀切禁新增在 Phase B 会逼出坏取舍：
+同步页 14015 行、环境页既有结构都在改面上，为了不新增类而把两个语义不同的东西硬塞进同一个类，
+比多一行 CSS 的代价大得多 —— 后面没人能再拆开。
+
+### 13.2 新口径（判据）
+
+> 上限 **9115 不动**。新增类必须**同轮删等量或更多行（净 ≤ 0）**。孤儿已是 0，
+> 可删空间只剩「压短规则 + 合并重复声明」。真腾不出来就**报数字给总队长**，
+> 不许自己抬上限、不许先提交再补。
+
+为什么允许「压短规则」：行数上限约束的是**文件规模**，不是**每行写一个属性**这一风格。
+短规则单行化（`.statusSpacer { flex: 1 1 auto; }`、`.runsProgressStatus[data-status='ok'] { color: … }`）
+在仓库里本来就有先例，压它不损失信息。
+
+### 13.3 两个已走通的实例（这条路是可执行的，不是理论）
+
+| 轮次 | 腾预算手段 | 数字 |
+|---|---|---|
+| `85b3e2fc` | 删 16 个已验证零引用的死类（`.merge*` 12 + `.settingsTab*` 3 + `.mergeScroll` 1），再建 layout 七件 | −163 / +154 |
+| `8afac5fe` + 本轮 | 压 runs 区 5 处短规则为单行、删 `.runsLogLine:last-child`、把 `.previewScopeOff`/`.coverageDot` 并入新建的 `.metaText` | 9111 → 9110 |
+
+### 13.4 `.metaText` 落地（任务 1 结果）
+
+`page-shell-triage.md` §5.1 论证过的 4 处共用类已建：`.metaText { color: var(--cm-text-3) }`。
+同时把声明逐字相同的 `.previewScopeOff` / `.coverageDot` 并进同一条规则（回收 2 份重复声明）。
+剩下 2 处（`activityResultOk` 等）**本轮不改 JSX** —— 按总队长裁定「随页落地」：
+哪页 Phase B 重写到那处，哪页负责换 `className`。
+
