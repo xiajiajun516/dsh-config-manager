@@ -22,7 +22,11 @@ import type { Root } from 'react-dom/client'
 import { SyncPanel } from '../../../../../src/client/sync/views/SyncPanel.tsx'
 import { SyncMergeTask } from '../../../../../src/client/sync/views/SyncMergeTask.tsx'
 import { zh as syncZh } from '../../../../../src/client/sync/i18n/sync-locales.ts'
+import { makeUiT } from '../../../../../src/ui/i18n/i18n.ts'
 import type { SyncStatusResponse } from '../../../../../src/client/sync/api/sync-api.ts'
+
+/** UiT 字典（`sync.pushLabel` / `sync.pulling` 这些键在**它**里面，不在 sync 命名空间）。 */
+const uiT = makeUiT('zh')
 
 /** sync 命名空间翻译器（与 `SyncPanel` 的 `t` 形参同形）。 */
 function makeSyncT(dict: Record<string, unknown>) {
@@ -43,7 +47,22 @@ const SECTIONS = [
   'sessions', 'attachments', 'extras', 'pluginData',
 ]
 
-const sectionInfos = SECTIONS.map((id) => ({ id, label: id, portable: true, sizeBytes: 4096, entryCount: 12 }))
+/**
+ * 稿「概览」卡的分区清单：12 个可移植分区，全部默认勾选。
+ *
+ * 字段名照 `SyncSectionInfo`（`id / displayName / portability / defaultIncluded`）——
+ * 写成 `portable: true` 会让 `recommendedSyncSections()`（筛 `portability === 'portable' && defaultIncluded`）
+ * 返回空数组，卡上就显示「已勾选 0 / 12」（实测一次，**不是实现缺陷，是夹具字段错**）。
+ */
+const sectionInfos = SECTIONS.map((id) => ({
+  id,
+  displayName: id,
+  portability: 'portable' as const,
+  defaultIncluded: true,
+  riskTier: 'low' as const,
+  sizeBytes: 4096,
+  entryCount: 12,
+}))
 
 /** 稿：Git 私有仓库 · 12 个文件等待推送 · config/cordis.patch.yml（修改）· sessions/2026-12-03-1532.jsonl（新增） */
 const statusBase: SyncStatusResponse = {
@@ -59,10 +78,10 @@ const statusBase: SyncStatusResponse = {
   transport: { type: 'git', ref: 'git' },
   lastTransport: { type: 'git', ref: 'git' },
   syncSections: sectionInfos as any,
-  syncSelection: { sections: SECTIONS, sessionsLimit: 20 } as any,
+  syncSelection: { mode: 'advanced', sections: SECTIONS, sessionsLimit: 20 } as any,
   syncSelectionByChannel: {
-    git: { sections: SECTIONS, sessionsLimit: 20 },
-    webdav: { sections: SECTIONS, sessionsLimit: 20 },
+    git: { mode: 'advanced', sections: SECTIONS, sessionsLimit: 20 },
+    webdav: { mode: 'advanced', sections: SECTIONS, sessionsLimit: 20 },
   } as any,
   syncCredentialsByChannel: {
     git: { passwordConfigured: false },
@@ -114,9 +133,10 @@ function lazyApi(overrides: Record<string, unknown>): any {
   return new Proxy(overrides, {
     get: (target, prop: string) => {
       if (prop in target) return (target as any)[prop]
-      /* `SyncApi.t` 是**翻译器**（不是方法）：Proxy 一律给 `() => Promise` 会让组件里
-         `api.t(key)` 变成「调用返回的 Promise」→ `t is not a function`（实测一次）。 */
-      if (prop === 't' || prop === 'ts' || prop === 'uiT') return syncT
+      /* `SyncApi.t` 是**翻译器**（不是方法），且类型是 **UiT**（`ui/i18n` 的字典）——
+         喂 sync 命名空间的字典会让 `computeSyncButtons` 的 `t('sync.pushLabel')` 渲染成键名
+         （实测一次：界面上直接显示 "sync.pushLabel"）。 */
+      if (prop === 't' || prop === 'ts' || prop === 'uiT') return uiT
       return () => Promise.resolve(null)
     },
   })
@@ -163,6 +183,35 @@ function TaskBody() {
 }
 
 /**
+ * 按**按钮文案**替用户点一下（与 `env-cleanup` 同一先例：只重放交互，不碰生产 CSS）。
+ *
+ * 为什么必须点：`settingsOpen` / `channelOpen` / `diffOpen` / `restoreOpen` 都是 `SyncPanel` 的
+ * `useState` 局部状态（不从 store 读），`runStore.patch` 打不开 —— 只有 `pushPreview.open` 在 store 里。
+ * 点完之后底页仍在（README 陷阱 3：整屏比不能把底页算成缺失）。
+ */
+function clickByText(text: string, attempt = 0, onDone?: () => void): void {
+  const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent ?? '').trim().includes(text))
+  if (btn !== undefined) { btn.click(); onDone?.(); return }
+  if (attempt < 24) setTimeout(() => { clickByText(text, attempt + 1, onDone) }, 120)
+}
+
+/** 弹窗屏：按顺序点开的**文案链**（每步等上一步的 DOM 出现）。 */
+const DIALOG_TRIGGER: Record<string, string[]> = {
+  'sync-diff': ['先看差异'],
+  'sync-restore': ['回到某一版'],
+  'sync-settings': ['设置'],
+  /* 自动同步住在设置弹窗的第二个页签里 —— 两级。 */
+  'sync-autosync': ['设置', '自动同步'],
+}
+
+function clickChain(steps: string[], index = 0): void {
+  if (index >= steps.length) return
+  /* 每级之间留 300ms：点完第一级后 React 要下一帧才把第二级的按钮挂进 DOM，
+     立刻找会 24 次全部落空（实测一次）。 */
+  clickByText(steps[index]!, 0, () => { setTimeout(() => { clickChain(steps, index + 1) }, 300) })
+}
+
+/**
  * 同步空间入口。返回 true 表示本屏归本空间处理。
  * 只追加，不改 entry.tsx 里已有的分支。
  */
@@ -182,5 +231,7 @@ export function renderSyncPageScreen(screen: string, root: HTMLElement, t: any, 
     return true
   }
   r.render(<MainBody />)
+  const chain = DIALOG_TRIGGER[screen]
+  if (chain !== undefined) setTimeout(() => { clickChain(chain) }, 260)
   return true
 }

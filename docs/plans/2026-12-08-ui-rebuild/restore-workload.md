@@ -159,3 +159,88 @@ foreach ($s in 'library','restore','consult','inspect','delete','pull') {
 - 剩下的 589 行里，**没有跨屏共用的了**：全是每屏独有块的字号/行高/内边距（如 `.lb-prow-path` 12.5 vs 12、
   `.lb-group-head` 的 padding 8 12 vs 0 10），属于「按屏补独有块」阶段。
 - `delete` 的结构缺已补（`ConfirmDialog` 加 `description` 槽位），缺/多从 2 降到 0，`compare_design` 47.8% → **7.7%**。
+
+---
+
+# 6 同步页施工单（sync-page，给还原工兵）
+
+> **开工前置**：设计系统官 正在把 `config-manager.module.css` 拆成多文件（用户已定「拆文件」，
+> 让两个人能同时写 CSS）。**拆分完成前不要动那个文件**。开工时机由队长通知。
+> 拆分完成后两条通道并行：一条 sync + market，一条 library + home + environment。
+
+## 6.1 不要按屏做
+
+13 屏 = **6 个渲染单元**（详见 `restore-class-map.md` §7.2）。同一棵 `SyncPanel` 树服务 5 屏，
+同一弹窗壳服务 7 屏。**按组件改，改完再回屏验收**。
+
+## 6.2 施工顺序（按覆盖屏数，不按屏号）
+
+| 序 | 稿选择器 | 覆盖屏 | 声明 | 稿值 → 实现值（`style-diff` 实测） | 备注 |
+| ---: | --- | ---: | ---: | --- | --- |
+| 0 | **`.sy-dot`（缺元素）** | **10** | 6 | 无 → 无 | **先建元素**，见 §6.4 |
+| 1 | `.sy-icon-btn` | 13 | 15 | 28×28 / `--dsh-radius-sm` / transparent | 原语 `iconBtn` |
+| 2 | `.sy-svg` | 13 | 8 | 16×16 / stroke 1.6 / round | `lucide` 图标，尺寸走 `size={16}` |
+| 3 | `.sy-btn` | 12 | 17 | 见 §6.3 明细 | `Button variant="ghost"` |
+| 4 | `.sy-btn-primary` | 10 | 3 | — | `Button variant="primary"` |
+| 5 | **`.sy-title`** | **9** | 4 | **18px/600/27px/-0.18px → 13px/700/19.5px/normal** | 差得最狠的一条 |
+| 6 | `.sy-head` | 9 | 4 | gap 12→8 / align flow-start→center / wrap nowrap→wrap | |
+| 7 | `.sy-meta` | 9 | 6 | 13px muted + **圆点** | 与 §6.4 一起做 |
+| 8 | `.sy-ch-badge` | 9 | 3 | — | `Badge` 原语 |
+| 9 | `.sy`（栅格） | 8 | 3 | **grid/12px/10px → flex/10px/0** | 容器从 flex 改 grid |
+| 10 | `.sy-alert` | 8 | 8 | — | `Banner` 原语 |
+| 11 | `.sy-dialog` | 7 | 15 | — | 弹窗壳，7 屏共用 |
+| 12 | `.sy-select` | 6 | 16 | — | `Select` 原语 |
+
+**做完 0–9 就覆盖了 8–13 屏**；10–12 是弹窗与控件，覆盖 6–8 屏。
+
+## 6.3 首轮实测数字（8 屏）
+
+`style-diff --space sync-page --screens <8 屏>`：
+
+| 屏 | 行 | **改** | 缺 | 多 |
+| --- | ---: | ---: | ---: | ---: |
+| `sync-main` | 102 | **97** | 1 | 4 |
+| `sync-banners` | 14 | **13** | 1 | 0 |
+| `sync-channel-menu` | 56 | **52** | 0 | 4 |
+| `sync-workdir` | 56 | **52** | 0 | 4 |
+| `sync-v2-tasks` | 37 | **35** | 0 | 2 |
+| `sync-diff` | 90 | **88** | 1 | 1 |
+| `sync-settings` | 1 | **0** | 1 | 0 |
+| `sync-restore` | 75 | **70** | 1 | 4 |
+| **合计** | **431** | **407** | 4 | 15 |
+
+**`sync-settings` 的 1 行 / 0 改不算达标** —— 现有 12 条映射都是主屏类名，设置弹窗用的是
+`settingsGroup / settingsRow / settingsPage` 另一套，**要补映射才能比**（见 §6.5）。
+
+## 6.4 `.sy-dot`：跨屏影响最大的缺元素
+
+稿：6×6 实心圆，页头副标题（`.sy-meta`）前的状态点，10 屏都有。实现在 `sectionSubtitle` 里只有文字。
+
+**补它需要三样**：
+
+| 项 | 稿值 | 出处 |
+| --- | --- | --- |
+| 尺寸 | `width:6px; height:6px; border-radius:50%; flex:none; display:inline-block` | `sync-ui.css` 的 `.sy-dot` |
+| 四档色 | `--sy-ok`（#157a46）/ `--sy-warn`（#8f5406）/ `--sy-danger`（#ad2119）/ `--sy-muted`（#5b6068） | `.sy-dot` / `.sy-dot-warn` / `.sy-dot-danger` / `.sy-dot-idle` |
+| 布局 | 与 `.sy-meta` 同为 flex，`gap: 6px` | `.sy-meta` |
+
+实现侧要动两处：`SyncPageTop` 的副标题行加一个 span；`module.css` 加一个类（走 `--cm-*` token，
+不直接抄 `--sy-*`）。**这是「加元素」，不是「调样式」**，要在 `sync-plan.md` 的差异表里单列。
+
+## 6.5 映射还缺的部分（下一轮补）
+
+1. 设置弹窗一套：`.sy-settings-page` / `.sy-settings-group` / `.sy-settings-row-*` → `settingsPage / settingsGroup / settingsRow*`
+2. 任务面板一套：`.sy-task-*` → `SyncConfirmView` 的类
+3. 六条默认态 0 命中（`.sy-alert` / `.sy-card-title` / `.sy-card-desc` / `.sy-hint` / `.sy-file` / `.sy-stat-row`）
+   —— 稿把 8 种状态写在同一 DOM，`:visible` 过滤后默认态没有；要给 `pending` / `multi` / `snapshot` 各造一页
+
+## 6.6 未量的 5 屏与原因
+
+| 屏 | 阻塞 |
+| --- | --- |
+| `sync-confirm` / `sync-conflict` | `SyncMergeTask` 依赖 runStore 里的任务会话，夹具未注入（要构造 `SyncStartResponse` 形状） |
+| `sync-autosync` | 页签标签是「设置」，与卡上的「设置」按钮**同名**，`textContent.includes` 无法稳定定位第二个 |
+| `sync-channel-config` | 入口是卡头 `⋯` 图标菜单（无文本），要先点图标再点菜单项 |
+| `sync-push-preview` | 唯一在 store 里的开关（`state.pushPreview.open`），但需要完整 `SyncPushPreviewView` 形状 |
+
+四条都是**夹具问题，不是不可量** —— 下一轮各补一段注入代码即可。

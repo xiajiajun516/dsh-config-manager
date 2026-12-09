@@ -114,7 +114,7 @@
         },
         "sync-settings": {
           "design": "sync-settings.html",
-          "impl": null
+          "impl": "sync-settings.html"
         },
         "sync-autosync": {
           "design": "sync-autosync.html",
@@ -126,11 +126,11 @@
         },
         "sync-diff": {
           "design": "sync-diff.html",
-          "impl": null
+          "impl": "sync-diff.html"
         },
         "sync-restore": {
           "design": "sync-restore.html",
-          "impl": null
+          "impl": "sync-restore.html"
         },
         "sync-push-preview": {
           "design": "sync-push-preview.html",
