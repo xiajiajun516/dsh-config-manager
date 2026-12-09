@@ -94,12 +94,13 @@
     "check:architecture": "npm run arch:check && npm run arch:unused",
     "check:css": "node --test src/client/css-token-guard.test.ts src/client/css-scale-guard.test.ts src/client/css-layout-only-guard.test.ts tests/i18n-hardcoded-guard.test.ts && node scripts/check-css-orphans.mjs",
     "check:docs": "npm run docs:lint && node scripts/check-doc-paths.mjs && node scripts/check-doc-versions.mjs",
-    "check:all": "npm run check:architecture && npm run check:docs && npm run check:css && npm run typecheck",
+    "check:all": "npm run check:architecture && npm run check:docs && npm run check:css && npm run check:layout && npm run typecheck",
     "build": "tsc -p tsconfig.build.json && tsdown",
     "bundle": "tsdown",
     "watch": "tsdown --watch",
     "clean": "node -e \"require('node:fs').rmSync('lib', { recursive: true, force: true })\"",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "check:layout": "node scripts/check-layout.mjs --fail"
   },
   "dependencies": {
     "js-yaml": "^5.4.1"
