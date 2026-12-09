@@ -1,0 +1,1705 @@
+{
+  "space": "environment-page",
+  "screen": "env-repair",
+  "slot": {
+    "width": 562,
+    "height": 664,
+    "raw": "610x688",
+    "padding": "0px 24px 24px 24px"
+  },
+  "designBaseline": {
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "color": "rgb(15, 17, 21)"
+  },
+  "implBaseline": {
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "color": "rgb(15, 17, 21)"
+  },
+  "counts": {
+    "changed": 46,
+    "style": 44,
+    "geometry": 2,
+    "missing": 5,
+    "extra": 3,
+    "folded": 38,
+    "accepted": 0
+  },
+  "entries": [
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "group": "skeleton",
+      "design": ".ev-body",
+      "impl": "[class*=\"viewBody\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "env-profiles",
+        "env-health",
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer",
+        "env-profile-drawer",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "env.segRow",
+      "label": "分段导航行",
+      "group": "skeleton",
+      "design": ".p-views",
+      "impl": "[class*=\"viewBody\"] > [class*=\"actionRow\"]:first-child",
+      "layout": true,
+      "note": "actionRow 在实现里出现 3~7 次，只取 viewBody 的第一个子元素（就是放 Segmented 的那一行）",
+      "only": [
+        "env-profiles",
+        "env-health",
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer",
+        "env-profile-drawer",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "env.seg",
+      "label": "分段导航",
+      "design": ".ev-seg",
+      "impl": "[class*=\"segGroup\"]",
+      "geometry": true,
+      "layout": true,
+      "note": "结构已 3 段（Chief 裁决 2026-12-09）：本组差异是纯样式值，进待改",
+      "only": [
+        "env-profiles",
+        "env-health",
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer",
+        "env-profile-drawer",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "design": ".ev-seg-item",
+      "impl": "[class*=\"segItem\"]",
+      "geometry": true,
+      "only": [
+        "env-profiles",
+        "env-health",
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer",
+        "env-profile-drawer",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
+      ],
+      "note": "结构已 3 段（Chief 裁决 2026-12-09）：本组差异是纯样式值，进待改"
+    },
+    {
+      "id": "env.segItemOn",
+      "label": "分段项·选中",
+      "design": ".ev-seg-item[data-active]",
+      "impl": "[class*=\"segItem\"][data-active]",
+      "geometry": true,
+      "only": [
+        "env-profiles",
+        "env-health",
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer",
+        "env-profile-drawer",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
+      ],
+      "note": "结构已 3 段（Chief 裁决 2026-12-09）：本组差异是纯样式值，进待改"
+    },
+    {
+      "id": "env.cardLabel",
+      "label": "卡片标签",
+      "design": ".ev-label",
+      "impl": "[class*=\"groupLabel\"]",
+      "only": [
+        "env-profiles",
+        "env-health",
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer",
+        "env-profile-drawer",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "row.badge",
+      "label": "徽章",
+      "design": ".ev-badge",
+      "impl": "[class*=\"badge\"]",
+      "geometry": true,
+      "only": [
+        "env-profiles",
+        "env-health",
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer",
+        "env-profile-drawer",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "sync-page",
+      "label": "页面栅格",
+      "design": "[data-slot=\"main\"] .sy",
+      "impl": "[class*=\"viewBody\"]",
+      "layout": true
+    },
+    {
+      "id": "sync-head",
+      "label": "页头行",
+      "design": "[data-slot=\"main\"] .sy-head",
+      "impl": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "layout": true
+    },
+    {
+      "id": "sync-title",
+      "label": "页标题",
+      "design": "[data-slot=\"main\"] .sy-title",
+      "impl": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]"
+    },
+    {
+      "id": "sync-meta",
+      "label": "页副标题",
+      "design": "[data-slot=\"main\"] .sy-meta",
+      "impl": "[class*=\"sectionSubtitle\"]"
+    },
+    {
+      "id": "sync-alert",
+      "label": "提示条",
+      "design": "[data-slot=\"main\"] .sy-alert",
+      "impl": "[class*=\"banner\"]"
+    },
+    {
+      "id": "sync-card",
+      "label": "卡容器",
+      "design": "[data-slot=\"main\"] .sy-card",
+      "impl": "[class*=\"card\"]",
+      "layout": true
+    },
+    {
+      "id": "sync-card-title",
+      "label": "卡标题",
+      "design": "[data-slot=\"main\"] .sy-card-title",
+      "impl": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]"
+    },
+    {
+      "id": "sync-card-desc",
+      "label": "卡说明",
+      "design": "[data-slot=\"main\"] .sy-card-desc",
+      "impl": "[class*=\"categoryDesc\"]"
+    },
+    {
+      "id": "sync-badge",
+      "label": "状态徽章",
+      "design": "[data-slot=\"main\"] .sy-ch-badge",
+      "impl": "[class*=\"badge\"]"
+    },
+    {
+      "id": "sync-hint",
+      "label": "灰色说明",
+      "design": "[data-slot=\"main\"] .sy-hint",
+      "impl": "[class*=\"hint\"], [class*=\"Hint\"]"
+    },
+    {
+      "id": "sync-file",
+      "label": "等宽路径",
+      "design": "[data-slot=\"main\"] .sy-file",
+      "impl": "[class*=\"mono\"]"
+    },
+    {
+      "id": "sync-stat-row",
+      "label": "指标行",
+      "design": "[data-slot=\"main\"] .sy-stat-row",
+      "impl": "[class*=\"statRow\"]",
+      "layout": true
+    },
+    {
+      "id": "rp.head",
+      "design": ".p-repairhead",
+      "impl": "[class*=\"sectionTitleRow\"]",
+      "label": "子页头（修复/布局归位/会话体检/回滚点）",
+      "group": "pending",
+      "only": [
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback"
+      ],
+      "note": "W154：稿两层导航（段→子页），实现一层；这条不单独立项，改导航就一起解决"
+    },
+    {
+      "id": "rp.headTitle",
+      "design": ".p-repairhead h1",
+      "impl": "[class*=\"sectionTitle\"]",
+      "label": "子页标题",
+      "group": "pending",
+      "only": [
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback"
+      ]
+    },
+    {
+      "id": "rp.card",
+      "design": ".ev-card.p-clickable",
+      "impl": "button[class*=\"card\"]",
+      "label": "进入卡",
+      "only": [
+        "env-repair"
+      ]
+    },
+    {
+      "id": "rp.cardLabel",
+      "design": ".p-clickable .ev-label",
+      "impl": "button[class*=\"card\"] [class*=\"groupLabel\"]",
+      "label": "进入卡·标题",
+      "only": [
+        "env-repair"
+      ]
+    },
+    {
+      "id": "rp.enter",
+      "design": ".p-clickable .p-enter",
+      "impl": "button[class*=\"card\"] [class*=\"metricEnter\"]",
+      "label": "进入卡·进入",
+      "only": [
+        "env-repair"
+      ]
+    },
+    {
+      "id": "sh.stats",
+      "design": ".p-stats",
+      "impl": "[class*=\"statRow\"]",
+      "label": "体征条容器",
+      "only": [
+        "env-repair-sessions",
+        "env-repair",
+        "env-rollback"
+      ]
+    },
+    {
+      "id": "rb.summary",
+      "design": ".ev-card .ev-meta",
+      "impl": "[class*=\"rollbackSummary\"]",
+      "label": "回滚卡·摘要行",
+      "only": [
+        "env-rollback",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions"
+      ]
+    }
+  ],
+  "folded": [
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "selector": ".ev-seg-item[0]",
+      "implSelector": "[class*=\"segItem\"][0]",
+      "property": "line-height",
+      "design": "18.75px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false,
+      "count": 3,
+      "samples": [
+        ".ev-seg-item[0]",
+        ".ev-seg-item[1]",
+        ".ev-seg-item[2]"
+      ]
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "selector": ".ev-seg-item[0]",
+      "implSelector": "[class*=\"segItem\"][0]",
+      "property": "white-space",
+      "design": "normal",
+      "impl": "nowrap",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false,
+      "count": 3,
+      "samples": [
+        ".ev-seg-item[0]",
+        ".ev-seg-item[1]",
+        ".ev-seg-item[2]"
+      ]
+    },
+    {
+      "id": "env.cardLabel",
+      "label": "卡片标签",
+      "selector": ".ev-label[0]",
+      "implSelector": "[class*=\"groupLabel\"][0]",
+      "property": "font-size",
+      "design": "12px",
+      "impl": "11px",
+      "action": "改",
+      "designText": "会话体检",
+      "implText": "覆盖面体检",
+      "geometry": false,
+      "count": 2,
+      "samples": [
+        ".ev-label[0]",
+        ".ev-label[1]"
+      ]
+    },
+    {
+      "id": "env.cardLabel",
+      "label": "卡片标签",
+      "selector": ".ev-label[0]",
+      "implSelector": "[class*=\"groupLabel\"][0]",
+      "property": "line-height",
+      "design": "18px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "会话体检",
+      "implText": "覆盖面体检",
+      "geometry": false,
+      "count": 2,
+      "samples": [
+        ".ev-label[0]",
+        ".ev-label[1]"
+      ]
+    },
+    {
+      "id": "env.cardLabel",
+      "label": "卡片标签",
+      "selector": ".ev-label[0]",
+      "implSelector": "[class*=\"groupLabel\"][0]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(129, 133, 140)",
+      "action": "改",
+      "designText": "会话体检",
+      "implText": "覆盖面体检",
+      "geometry": false,
+      "count": 2,
+      "samples": [
+        ".ev-label[0]",
+        ".ev-label[1]"
+      ]
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "selector": ".ev-seg-item[1]",
+      "implSelector": "[class*=\"segItem\"][1]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "档案",
+      "implText": "档案",
+      "geometry": false,
+      "count": 2,
+      "samples": [
+        ".ev-seg-item[1]",
+        ".ev-seg-item[2]"
+      ]
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-body"
+      ]
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "line-height",
+      "design": "19.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-body"
+      ]
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "padding-right",
+      "design": "10px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-body"
+      ]
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "padding-bottom",
+      "design": "10px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-body"
+      ]
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "padding-left",
+      "design": "10px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-body"
+      ]
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "row-gap",
+      "design": "12px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-body"
+      ]
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "column-gap",
+      "design": "12px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-body"
+      ]
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "overflow",
+      "design": "auto",
+      "impl": "visible",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-body"
+      ]
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "width",
+      "design": "542px",
+      "impl": "562px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".ev-body"
+      ]
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "height",
+      "design": "572px",
+      "impl": "664px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".ev-body"
+      ]
+    },
+    {
+      "id": "env.cardLabel",
+      "label": "卡片标签",
+      "selector": ".ev-label[0]",
+      "implSelector": "[class*=\"groupLabel\"][0]",
+      "property": "white-space",
+      "design": "normal",
+      "impl": "nowrap",
+      "action": "改",
+      "designText": "会话体检",
+      "implText": "覆盖面体检",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-label[0]"
+      ]
+    },
+    {
+      "id": "env.seg",
+      "label": "分段导航",
+      "selector": ".ev-seg",
+      "implSelector": "[class*=\"segGroup\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "健康 档案 空间",
+      "implText": "健康档案空间",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-seg"
+      ]
+    },
+    {
+      "id": "env.seg",
+      "label": "分段导航",
+      "selector": ".ev-seg",
+      "implSelector": "[class*=\"segGroup\"]",
+      "property": "line-height",
+      "design": "19.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "健康 档案 空间",
+      "implText": "健康档案空间",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-seg"
+      ]
+    },
+    {
+      "id": "env.seg",
+      "label": "分段导航",
+      "selector": ".ev-seg",
+      "implSelector": "[class*=\"segGroup\"]",
+      "property": "background-color",
+      "design": "rgb(235, 238, 242)",
+      "impl": "rgb(38, 49, 72 / 0.06)",
+      "action": "改",
+      "designText": "健康 档案 空间",
+      "implText": "健康档案空间",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-seg"
+      ]
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "selector": ".ev-seg-item[0]",
+      "implSelector": "[class*=\"segItem\"][0]",
+      "property": "font-weight",
+      "design": "600",
+      "impl": "500",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-seg-item[0]"
+      ]
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "selector": ".ev-seg-item[0]",
+      "implSelector": "[class*=\"segItem\"][0]",
+      "property": "box-shadow",
+      "design": "rgba(0, 0, 0, 0.08) 0px 1px 2px 0px",
+      "impl": "rgba(0, 0, 0, 0.16) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.03) 0px 4px 16px 0px, rgba(0, 0, 0, 0.03) 0px 0px 24px 0px",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-seg-item[0]"
+      ]
+    },
+    {
+      "id": "env.segItemOn",
+      "label": "分段项·选中",
+      "selector": ".ev-seg-item[data-active]",
+      "implSelector": "[class*=\"segItem\"][data-active]",
+      "property": "font-weight",
+      "design": "600",
+      "impl": "500",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-seg-item[data-active]"
+      ]
+    },
+    {
+      "id": "env.segItemOn",
+      "label": "分段项·选中",
+      "selector": ".ev-seg-item[data-active]",
+      "implSelector": "[class*=\"segItem\"][data-active]",
+      "property": "line-height",
+      "design": "18.75px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-seg-item[data-active]"
+      ]
+    },
+    {
+      "id": "env.segItemOn",
+      "label": "分段项·选中",
+      "selector": ".ev-seg-item[data-active]",
+      "implSelector": "[class*=\"segItem\"][data-active]",
+      "property": "box-shadow",
+      "design": "rgba(0, 0, 0, 0.08) 0px 1px 2px 0px",
+      "impl": "rgba(0, 0, 0, 0.16) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.03) 0px 4px 16px 0px, rgba(0, 0, 0, 0.03) 0px 0px 24px 0px",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-seg-item[data-active]"
+      ]
+    },
+    {
+      "id": "env.segItemOn",
+      "label": "分段项·选中",
+      "selector": ".ev-seg-item[data-active]",
+      "implSelector": "[class*=\"segItem\"][data-active]",
+      "property": "white-space",
+      "design": "normal",
+      "impl": "nowrap",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-seg-item[data-active]"
+      ]
+    },
+    {
+      "id": "env.segRow",
+      "label": "分段导航行",
+      "selector": ".p-views",
+      "implSelector": "[class*=\"viewBody\"] > [class*=\"actionRow\"]:first-child",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "健康 档案 空间",
+      "implText": "健康档案空间",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".p-views"
+      ]
+    },
+    {
+      "id": "env.segRow",
+      "label": "分段导航行",
+      "selector": ".p-views",
+      "implSelector": "[class*=\"viewBody\"] > [class*=\"actionRow\"]:first-child",
+      "property": "line-height",
+      "design": "19.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "健康 档案 空间",
+      "implText": "健康档案空间",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".p-views"
+      ]
+    },
+    {
+      "id": "env.segRow",
+      "label": "分段导航行",
+      "selector": ".p-views",
+      "implSelector": "[class*=\"viewBody\"] > [class*=\"actionRow\"]:first-child",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "action": "改",
+      "designText": "健康 档案 空间",
+      "implText": "健康档案空间",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".p-views"
+      ]
+    },
+    {
+      "id": "rb.summary",
+      "label": "回滚卡·摘要行",
+      "selector": ".ev-card .ev-meta",
+      "implSelector": "[class*=\"rollbackSummary\"]",
+      "property": "font-weight",
+      "design": "400",
+      "impl": "600",
+      "action": "改",
+      "designText": "128 条会话 · 3 条可应用内修复",
+      "implText": "共 24 个回滚点 · 4 个会话 · 台账 24 个点 · 38.2 MiB",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-card .ev-meta"
+      ]
+    },
+    {
+      "id": "rb.summary",
+      "label": "回滚卡·摘要行",
+      "selector": ".ev-card .ev-meta",
+      "implSelector": "[class*=\"rollbackSummary\"]",
+      "property": "line-height",
+      "design": "18px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "128 条会话 · 3 条可应用内修复",
+      "implText": "共 24 个回滚点 · 4 个会话 · 台账 24 个点 · 38.2 MiB",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-card .ev-meta"
+      ]
+    },
+    {
+      "id": "rb.summary",
+      "label": "回滚卡·摘要行",
+      "selector": ".ev-card .ev-meta",
+      "implSelector": "[class*=\"rollbackSummary\"]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "128 条会话 · 3 条可应用内修复",
+      "implText": "共 24 个回滚点 · 4 个会话 · 台账 24 个点 · 38.2 MiB",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".ev-card .ev-meta"
+      ]
+    },
+    {
+      "id": "rp.head",
+      "label": "子页头（修复/布局归位/会话体检/回滚点）",
+      "selector": ".p-repairhead",
+      "implSelector": "[class*=\"sectionTitleRow\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "← 健康 修复",
+      "implText": "恢复 刷新",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".p-repairhead"
+      ]
+    },
+    {
+      "id": "rp.head",
+      "label": "子页头（修复/布局归位/会话体检/回滚点）",
+      "selector": ".p-repairhead",
+      "implSelector": "[class*=\"sectionTitleRow\"]",
+      "property": "line-height",
+      "design": "19.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "← 健康 修复",
+      "implText": "恢复 刷新",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".p-repairhead"
+      ]
+    },
+    {
+      "id": "rp.headTitle",
+      "label": "子页标题",
+      "selector": ".p-repairhead h1",
+      "implSelector": "[class*=\"sectionTitle\"]",
+      "property": "font-size",
+      "design": "15px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "修复",
+      "implText": "恢复 刷新",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".p-repairhead h1"
+      ]
+    },
+    {
+      "id": "rp.headTitle",
+      "label": "子页标题",
+      "selector": ".p-repairhead h1",
+      "implSelector": "[class*=\"sectionTitle\"]",
+      "property": "font-weight",
+      "design": "600",
+      "impl": "400",
+      "action": "改",
+      "designText": "修复",
+      "implText": "恢复 刷新",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".p-repairhead h1"
+      ]
+    },
+    {
+      "id": "rp.headTitle",
+      "label": "子页标题",
+      "selector": ".p-repairhead h1",
+      "implSelector": "[class*=\"sectionTitle\"]",
+      "property": "line-height",
+      "design": "22.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "修复",
+      "implText": "恢复 刷新",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".p-repairhead h1"
+      ]
+    },
+    {
+      "id": "rp.headTitle",
+      "label": "子页标题",
+      "selector": ".p-repairhead h1",
+      "implSelector": "[class*=\"sectionTitle\"]",
+      "property": "letter-spacing",
+      "design": "-0.15px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "修复",
+      "implText": "恢复 刷新",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".p-repairhead h1"
+      ]
+    }
+  ],
+  "accepted": [],
+  "results": [
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "(元素数)",
+      "design": "1",
+      "impl": "2",
+      "action": "多",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "line-height",
+      "design": "19.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "padding-right",
+      "design": "10px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "padding-bottom",
+      "design": "10px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "padding-left",
+      "design": "10px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "row-gap",
+      "design": "12px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "column-gap",
+      "design": "12px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "overflow",
+      "design": "auto",
+      "impl": "visible",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": false
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "width",
+      "design": "542px",
+      "impl": "562px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": true
+    },
+    {
+      "id": "env.body",
+      "label": "环境页根",
+      "selector": ".ev-body",
+      "implSelector": "[class*=\"viewBody\"]",
+      "property": "height",
+      "design": "572px",
+      "impl": "664px",
+      "action": "改",
+      "designText": "健康 档案 空间 ← 健康 修复 会话体检 查日志内容坏没坏 128 条会话 ·",
+      "implText": "健康档案空间恢复 刷新暂无需要处理的恢复事项。救援模式救援模式未开启进入救援模式",
+      "geometry": true
+    },
+    {
+      "id": "env.segRow",
+      "label": "分段导航行",
+      "selector": ".p-views",
+      "implSelector": "[class*=\"viewBody\"] > [class*=\"actionRow\"]:first-child",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "健康 档案 空间",
+      "implText": "健康档案空间",
+      "geometry": false
+    },
+    {
+      "id": "env.segRow",
+      "label": "分段导航行",
+      "selector": ".p-views",
+      "implSelector": "[class*=\"viewBody\"] > [class*=\"actionRow\"]:first-child",
+      "property": "line-height",
+      "design": "19.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "健康 档案 空间",
+      "implText": "健康档案空间",
+      "geometry": false
+    },
+    {
+      "id": "env.segRow",
+      "label": "分段导航行",
+      "selector": ".p-views",
+      "implSelector": "[class*=\"viewBody\"] > [class*=\"actionRow\"]:first-child",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "action": "改",
+      "designText": "健康 档案 空间",
+      "implText": "健康档案空间",
+      "geometry": false
+    },
+    {
+      "id": "env.seg",
+      "label": "分段导航",
+      "selector": ".ev-seg",
+      "implSelector": "[class*=\"segGroup\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "健康 档案 空间",
+      "implText": "健康档案空间",
+      "geometry": false
+    },
+    {
+      "id": "env.seg",
+      "label": "分段导航",
+      "selector": ".ev-seg",
+      "implSelector": "[class*=\"segGroup\"]",
+      "property": "line-height",
+      "design": "19.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "健康 档案 空间",
+      "implText": "健康档案空间",
+      "geometry": false
+    },
+    {
+      "id": "env.seg",
+      "label": "分段导航",
+      "selector": ".ev-seg",
+      "implSelector": "[class*=\"segGroup\"]",
+      "property": "background-color",
+      "design": "rgb(235, 238, 242)",
+      "impl": "rgb(38, 49, 72 / 0.06)",
+      "action": "改",
+      "designText": "健康 档案 空间",
+      "implText": "健康档案空间",
+      "geometry": false
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "selector": ".ev-seg-item[0]",
+      "implSelector": "[class*=\"segItem\"][0]",
+      "property": "font-weight",
+      "design": "600",
+      "impl": "500",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "selector": ".ev-seg-item[0]",
+      "implSelector": "[class*=\"segItem\"][0]",
+      "property": "line-height",
+      "design": "18.75px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "selector": ".ev-seg-item[0]",
+      "implSelector": "[class*=\"segItem\"][0]",
+      "property": "box-shadow",
+      "design": "rgba(0, 0, 0, 0.08) 0px 1px 2px 0px",
+      "impl": "rgba(0, 0, 0, 0.16) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.03) 0px 4px 16px 0px, rgba(0, 0, 0, 0.03) 0px 0px 24px 0px",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "selector": ".ev-seg-item[0]",
+      "implSelector": "[class*=\"segItem\"][0]",
+      "property": "white-space",
+      "design": "normal",
+      "impl": "nowrap",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "selector": ".ev-seg-item[1]",
+      "implSelector": "[class*=\"segItem\"][1]",
+      "property": "line-height",
+      "design": "18.75px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "档案",
+      "implText": "档案",
+      "geometry": false
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "selector": ".ev-seg-item[1]",
+      "implSelector": "[class*=\"segItem\"][1]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "档案",
+      "implText": "档案",
+      "geometry": false
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "selector": ".ev-seg-item[1]",
+      "implSelector": "[class*=\"segItem\"][1]",
+      "property": "white-space",
+      "design": "normal",
+      "impl": "nowrap",
+      "action": "改",
+      "designText": "档案",
+      "implText": "档案",
+      "geometry": false
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "selector": ".ev-seg-item[2]",
+      "implSelector": "[class*=\"segItem\"][2]",
+      "property": "line-height",
+      "design": "18.75px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "空间",
+      "implText": "空间",
+      "geometry": false
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "selector": ".ev-seg-item[2]",
+      "implSelector": "[class*=\"segItem\"][2]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "空间",
+      "implText": "空间",
+      "geometry": false
+    },
+    {
+      "id": "env.segItem",
+      "label": "分段项",
+      "selector": ".ev-seg-item[2]",
+      "implSelector": "[class*=\"segItem\"][2]",
+      "property": "white-space",
+      "design": "normal",
+      "impl": "nowrap",
+      "action": "改",
+      "designText": "空间",
+      "implText": "空间",
+      "geometry": false
+    },
+    {
+      "id": "env.segItemOn",
+      "label": "分段项·选中",
+      "selector": ".ev-seg-item[data-active]",
+      "implSelector": "[class*=\"segItem\"][data-active]",
+      "property": "font-weight",
+      "design": "600",
+      "impl": "500",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false
+    },
+    {
+      "id": "env.segItemOn",
+      "label": "分段项·选中",
+      "selector": ".ev-seg-item[data-active]",
+      "implSelector": "[class*=\"segItem\"][data-active]",
+      "property": "line-height",
+      "design": "18.75px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false
+    },
+    {
+      "id": "env.segItemOn",
+      "label": "分段项·选中",
+      "selector": ".ev-seg-item[data-active]",
+      "implSelector": "[class*=\"segItem\"][data-active]",
+      "property": "box-shadow",
+      "design": "rgba(0, 0, 0, 0.08) 0px 1px 2px 0px",
+      "impl": "rgba(0, 0, 0, 0.16) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.03) 0px 4px 16px 0px, rgba(0, 0, 0, 0.03) 0px 0px 24px 0px",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false
+    },
+    {
+      "id": "env.segItemOn",
+      "label": "分段项·选中",
+      "selector": ".ev-seg-item[data-active]",
+      "implSelector": "[class*=\"segItem\"][data-active]",
+      "property": "white-space",
+      "design": "normal",
+      "impl": "nowrap",
+      "action": "改",
+      "designText": "健康",
+      "implText": "健康",
+      "geometry": false
+    },
+    {
+      "id": "env.cardLabel",
+      "label": "卡片标签",
+      "selector": ".ev-label",
+      "implSelector": "[class*=\"groupLabel\"]",
+      "property": "(元素数)",
+      "design": "3",
+      "impl": "2",
+      "action": "缺",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "env.cardLabel",
+      "label": "卡片标签",
+      "selector": ".ev-label[0]",
+      "implSelector": "[class*=\"groupLabel\"][0]",
+      "property": "font-size",
+      "design": "12px",
+      "impl": "11px",
+      "action": "改",
+      "designText": "会话体检",
+      "implText": "覆盖面体检",
+      "geometry": false
+    },
+    {
+      "id": "env.cardLabel",
+      "label": "卡片标签",
+      "selector": ".ev-label[0]",
+      "implSelector": "[class*=\"groupLabel\"][0]",
+      "property": "line-height",
+      "design": "18px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "会话体检",
+      "implText": "覆盖面体检",
+      "geometry": false
+    },
+    {
+      "id": "env.cardLabel",
+      "label": "卡片标签",
+      "selector": ".ev-label[0]",
+      "implSelector": "[class*=\"groupLabel\"][0]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(129, 133, 140)",
+      "action": "改",
+      "designText": "会话体检",
+      "implText": "覆盖面体检",
+      "geometry": false
+    },
+    {
+      "id": "env.cardLabel",
+      "label": "卡片标签",
+      "selector": ".ev-label[0]",
+      "implSelector": "[class*=\"groupLabel\"][0]",
+      "property": "white-space",
+      "design": "normal",
+      "impl": "nowrap",
+      "action": "改",
+      "designText": "会话体检",
+      "implText": "覆盖面体检",
+      "geometry": false
+    },
+    {
+      "id": "env.cardLabel",
+      "label": "卡片标签",
+      "selector": ".ev-label[1]",
+      "implSelector": "[class*=\"groupLabel\"][1]",
+      "property": "font-size",
+      "design": "12px",
+      "impl": "11px",
+      "action": "改",
+      "designText": "布局归位",
+      "implText": "条目",
+      "geometry": false
+    },
+    {
+      "id": "env.cardLabel",
+      "label": "卡片标签",
+      "selector": ".ev-label[1]",
+      "implSelector": "[class*=\"groupLabel\"][1]",
+      "property": "line-height",
+      "design": "18px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "布局归位",
+      "implText": "条目",
+      "geometry": false
+    },
+    {
+      "id": "env.cardLabel",
+      "label": "卡片标签",
+      "selector": ".ev-label[1]",
+      "implSelector": "[class*=\"groupLabel\"][1]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(129, 133, 140)",
+      "action": "改",
+      "designText": "布局归位",
+      "implText": "条目",
+      "geometry": false
+    },
+    {
+      "id": "rp.head",
+      "label": "子页头（修复/布局归位/会话体检/回滚点）",
+      "selector": ".p-repairhead",
+      "implSelector": "[class*=\"sectionTitleRow\"]",
+      "property": "(元素数)",
+      "design": "1",
+      "impl": "2",
+      "action": "多",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "rp.head",
+      "label": "子页头（修复/布局归位/会话体检/回滚点）",
+      "selector": ".p-repairhead",
+      "implSelector": "[class*=\"sectionTitleRow\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "← 健康 修复",
+      "implText": "恢复 刷新",
+      "geometry": false
+    },
+    {
+      "id": "rp.head",
+      "label": "子页头（修复/布局归位/会话体检/回滚点）",
+      "selector": ".p-repairhead",
+      "implSelector": "[class*=\"sectionTitleRow\"]",
+      "property": "line-height",
+      "design": "19.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "← 健康 修复",
+      "implText": "恢复 刷新",
+      "geometry": false
+    },
+    {
+      "id": "rp.headTitle",
+      "label": "子页标题",
+      "selector": ".p-repairhead h1",
+      "implSelector": "[class*=\"sectionTitle\"]",
+      "property": "(元素数)",
+      "design": "1",
+      "impl": "6",
+      "action": "多",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "rp.headTitle",
+      "label": "子页标题",
+      "selector": ".p-repairhead h1",
+      "implSelector": "[class*=\"sectionTitle\"]",
+      "property": "font-size",
+      "design": "15px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "修复",
+      "implText": "恢复 刷新",
+      "geometry": false
+    },
+    {
+      "id": "rp.headTitle",
+      "label": "子页标题",
+      "selector": ".p-repairhead h1",
+      "implSelector": "[class*=\"sectionTitle\"]",
+      "property": "font-weight",
+      "design": "600",
+      "impl": "400",
+      "action": "改",
+      "designText": "修复",
+      "implText": "恢复 刷新",
+      "geometry": false
+    },
+    {
+      "id": "rp.headTitle",
+      "label": "子页标题",
+      "selector": ".p-repairhead h1",
+      "implSelector": "[class*=\"sectionTitle\"]",
+      "property": "line-height",
+      "design": "22.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "修复",
+      "implText": "恢复 刷新",
+      "geometry": false
+    },
+    {
+      "id": "rp.headTitle",
+      "label": "子页标题",
+      "selector": ".p-repairhead h1",
+      "implSelector": "[class*=\"sectionTitle\"]",
+      "property": "letter-spacing",
+      "design": "-0.15px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "修复",
+      "implText": "恢复 刷新",
+      "geometry": false
+    },
+    {
+      "id": "rp.card",
+      "label": "进入卡",
+      "selector": ".ev-card.p-clickable",
+      "implSelector": "button[class*=\"card\"]",
+      "property": "(元素)",
+      "design": "3 个",
+      "impl": "0 个",
+      "action": "缺",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "rp.cardLabel",
+      "label": "进入卡·标题",
+      "selector": ".p-clickable .ev-label",
+      "implSelector": "button[class*=\"card\"] [class*=\"groupLabel\"]",
+      "property": "(元素)",
+      "design": "3 个",
+      "impl": "0 个",
+      "action": "缺",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "rp.enter",
+      "label": "进入卡·进入",
+      "selector": ".p-clickable .p-enter",
+      "implSelector": "button[class*=\"card\"] [class*=\"metricEnter\"]",
+      "property": "(元素)",
+      "design": "3 个",
+      "impl": "0 个",
+      "action": "缺",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "rb.summary",
+      "label": "回滚卡·摘要行",
+      "selector": ".ev-card .ev-meta",
+      "implSelector": "[class*=\"rollbackSummary\"]",
+      "property": "(元素数)",
+      "design": "3",
+      "impl": "1",
+      "action": "缺",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "rb.summary",
+      "label": "回滚卡·摘要行",
+      "selector": ".ev-card .ev-meta",
+      "implSelector": "[class*=\"rollbackSummary\"]",
+      "property": "font-weight",
+      "design": "400",
+      "impl": "600",
+      "action": "改",
+      "designText": "128 条会话 · 3 条可应用内修复",
+      "implText": "共 24 个回滚点 · 4 个会话 · 台账 24 个点 · 38.2 MiB",
+      "geometry": false
+    },
+    {
+      "id": "rb.summary",
+      "label": "回滚卡·摘要行",
+      "selector": ".ev-card .ev-meta",
+      "implSelector": "[class*=\"rollbackSummary\"]",
+      "property": "line-height",
+      "design": "18px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "128 条会话 · 3 条可应用内修复",
+      "implText": "共 24 个回滚点 · 4 个会话 · 台账 24 个点 · 38.2 MiB",
+      "geometry": false
+    },
+    {
+      "id": "rb.summary",
+      "label": "回滚卡·摘要行",
+      "selector": ".ev-card .ev-meta",
+      "implSelector": "[class*=\"rollbackSummary\"]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "128 条会话 · 3 条可应用内修复",
+      "implText": "共 24 个回滚点 · 4 个会话 · 台账 24 个点 · 38.2 MiB",
+      "geometry": false
+    }
+  ],
+  "notes": [
+    "映射表选择器在设计稿里 0 命中：row.badge .ev-badge（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-page [data-slot=\"main\"] .sy（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-head [data-slot=\"main\"] .sy-head（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-title [data-slot=\"main\"] .sy-title（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-meta [data-slot=\"main\"] .sy-meta（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-alert [data-slot=\"main\"] .sy-alert（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-card [data-slot=\"main\"] .sy-card（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-card-title [data-slot=\"main\"] .sy-card-title（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-card-desc [data-slot=\"main\"] .sy-card-desc（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-badge [data-slot=\"main\"] .sy-ch-badge（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-hint [data-slot=\"main\"] .sy-hint（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-file [data-slot=\"main\"] .sy-file（映射表要改）",
+    "映射表选择器在设计稿里 0 命中：sync-stat-row [data-slot=\"main\"] .sy-stat-row（映射表要改）",
+    "rp.card: 实现侧 0 命中 button[class*=\"card\"] —— 要么元素缺失，要么选择器要改",
+    "rp.cardLabel: 实现侧 0 命中 button[class*=\"card\"] [class*=\"groupLabel\"] —— 要么元素缺失，要么选择器要改",
+    "rp.enter: 实现侧 0 命中 button[class*=\"card\"] [class*=\"metricEnter\"] —— 要么元素缺失，要么选择器要改",
+    "映射表选择器在设计稿里 0 命中：sh.stats .p-stats（映射表要改）"
+  ]
+}

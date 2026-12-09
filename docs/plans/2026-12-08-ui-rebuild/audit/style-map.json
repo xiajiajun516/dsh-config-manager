@@ -997,12 +997,11 @@
     {
       "id": "env.seg",
       "label": "分段导航",
-      "group": "pending",
       "design": ".ev-seg",
       "impl": "[class*=\"segGroup\"]",
       "geometry": true,
       "layout": true,
-      "note": "稿 3 段（健康/档案/空间），实现 2 段（档案/维护与诊断）。这一条整条归「待定-seg」，不算结构差也不算样式差。",
+      "note": "结构已 3 段（Chief 裁决 2026-12-09）：本组差异是纯样式值，进待改",
       "only": [
         "env-profiles",
         "env-health",
@@ -1019,8 +1018,7 @@
     },
     {
       "id": "env.segItem",
-      "label": "分段项（待定-seg）",
-      "group": "pending",
+      "label": "分段项",
       "design": ".ev-seg-item",
       "impl": "[class*=\"segItem\"]",
       "geometry": true,
@@ -1036,12 +1034,12 @@
         "env-repair-sessions",
         "env-rollback",
         "env-rollback-preview"
-      ]
+      ],
+      "note": "结构已 3 段（Chief 裁决 2026-12-09）：本组差异是纯样式值，进待改"
     },
     {
       "id": "env.segItemOn",
       "label": "分段项·选中",
-      "group": "pending",
       "design": ".ev-seg-item[data-active]",
       "impl": "[class*=\"segItem\"][data-active]",
       "geometry": true,
@@ -1057,7 +1055,8 @@
         "env-repair-sessions",
         "env-rollback",
         "env-rollback-preview"
-      ]
+      ],
+      "note": "结构已 3 段（Chief 裁决 2026-12-09）：本组差异是纯样式值，进待改"
     },
     {
       "id": "env.card",

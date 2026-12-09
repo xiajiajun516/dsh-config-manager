@@ -239,3 +239,82 @@
 2. **§6-B 口径**：「待归位」按稿算 2（隔离 1 + 待选定 1）还是按实现算 1（只数 `applies`），要产品口径。
 3. **覆盖面卡主数字口径**（第二轮新发现）：稿 1,284（只数 covered）vs 实现 1,380（covered+skipped+unknown 求和）。
 4. **批 C（分段导航 30 条）** 继续挂在 `pending`，等 seg 定稿；现在改是白改。
+
+## 十二、第三轮（2026-12-09 22:3x）：三条裁决落地 + 施工单（修正数字后）
+
+### 1. 两处口径：改成「以稿为准」
+
+| 裁决 | 落点 | 改法 |
+| --- | --- | --- |
+| 覆盖面主数字 = **1,284**（只数 covered） | 新增纯函数 `coverageHeadlineCount()`（`src/ui/coverage/coverage-audit-view.ts`） | 卡头取 `buckets` 里 `covered` 那一桶；`skipped` / `dynamic` 仍在说明行。**没有**去改 `totalOfThreeBuckets()` —— 那个和仍表示「扫过多少」，两者并存、各管一处 |
+| 「待归位」= **2 条**（隔离 1 + 待选定 1） | 新增纯函数 `sessionLayoutPlanCounts()`（`src/ui/session/session-layout-view.ts`） | `isolate` 只数 `quarantine && applies`；`pendingChoice = needsKeep.length`；`toRepair = isolate + pendingChoice`。原来 `isolate` 把被 keep 挡住的也算进去（得 2），`toRepair` 走 `actionableRows`（得 1），两个数各自错一边 |
+
+**单测**：`coverage-audit-view.test.ts` +2 例（26 pass）、`session-layout-view.test.ts` +2 例（合计 42 pass / 0 fail，退出码 0）。
+其中覆盖面那例专门钉住「求和 = 1,380 仍可用，但主数字必须是 1,284」，防止下一任又合回去。
+
+**界面实测（`env-probe` 真实渲染文本）**：
+`布局归位 待归位 2 条 / 需隔离 1 · 待选定 1 / 只报告 1 · 首帧没有 cwd` · `覆盖面体检 1,284 / 已跳过 96 · 运行时归属 42 / 部分覆盖` —— **与稿逐位一致**。
+
+**style-diff 前后（`--settle 800`，退出码 0）**
+
+| 屏 | 改 | 缺 | 多 | 文案 |
+| --- | --- | --- | --- | --- |
+| env-health | 159 → **159** | 1 | 0 | 5 → **2** |
+| env-health-attention | 204 → **204** | 3 | 1 | 5 → **2** |
+
+「改」不动是正常的：这两处改的是**文案口径**，不是样式值。文案差从 5 掉到 2，剩下两条都是真口径（见下）。
+
+**剩下 2 组文案差（都不在我这轮的裁决范围，没动）**：
+1. `6 个会话 vs 4 个` —— 稿页头写 6、它自己的台账只画 4 行；夹具照 4 行。**稿自身矛盾**。
+2. `留点开关 关 vs 开` —— 稿画「磁盘已开启，本进程未生效」，说明行写「关」；实现读 `rollbackEnabled` 写「开」。要改成读 `rollbackActive` 才对得上稿，但这会改「开关语义」，等你一句。
+
+### 2. 批 C 分段导航：核对一致，已从「待定」释放
+
+实测实现侧分段条就是 **健康 / 档案 / 空间 3 项**（`env-probe` 的 buttons：`健康 | 档案 | 空间 | …`），与稿一致 —— `93a12c1c` 已经把导航做对了。
+
+于是剩下的分段差异**不是结构差，是纯样式值**，已把 `env.seg` / `env.segItem` / `env.segItemOn` 三组的 `group: "pending"` 去掉、label 去掉「（待定-seg）」：
+
+- 待改 **437 → 449**（+12 条声明解冻）
+- 待定 **23 → 11**（只剩子页头 `rp.head*` 6 条 + 事故流程步骤 `inc.steps` 5 条）
+- 12 屏合计：元素级 **2007** / 去重后 **507**（真待改 449 · 待定 11 · 骨架 13 · 占位 34）· 缺 51 · 多 47 · 文案 95
+
+### 3. 施工单（修正数字后，按元素级收益排序）
+
+> 元素级 = 「改」的行数（同一组件同一属性命中几次就算几行）。选择器左稿右实现。
+
+| 序 | 批 | 组件 | 属性 | 稿 | 实现 | 元素级 | 屏 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | A | 徽章 | 四角圆角 | 8px | 5px | 36×4 = 144 | 9 | 与同步页**冲突**，见 §4 |
+| 2 | A | 徽章 | font-weight | 600 | 400 | 41 | 9 | 同上 |
+| 3 | A | 分段项 | line-height / white-space | 18.75px / normal | 21px / nowrap | 33 + 33 | 11 | 刚解冻，可直接改 |
+| 4 | A | 卡片标签 `.groupLabel` | font-size / line-height / color | 12px / 18px / `rgb(91,96,104)` | 11px / 21px / `rgb(129,133,140)` | 28×3 = 84 | 11 | |
+| 5 | A | 环境页根 `.viewBody` | 字号+行高+padding 10+gap 12+overflow | 13px/19.5/10/12/auto | 14px/21/0/10/visible | 各 11（合计 88） | 11 | 与同步页**冲突**，见 §4 |
+| 6 | A | 分段项 | color | `rgb(91,96,104)` | `rgb(97,102,107)` | 22 | 11 | 差 6 个色阶，肉眼几乎不可见，最后做 |
+| 7 | A | 分段导航 | background-color / 字号 / 行高 | `rgb(235,238,242)` / 13px / 19.5px | `rgb(38,49,72 / .06)` / 14px / 21px | 11×3 | 11 | 底色要按稿的实色写 |
+| 8 | A | 分段项·选中 | font-weight / line-height / box-shadow / white-space | 600 / 18.75 / 单层 `0 1px 2px rgba(0,0,0,.08)` / normal | 500 / 21 / 三层阴影 / nowrap | 各 11（合计 44） | 11 | 三层阴影改成稿的单层 |
+| 9 | B | 指标卡·说明行 | line-height / color | 20px / `rgb(91,96,104)` | 18.75px / `rgb(129,133,140)` | 14×2 | 2 | |
+| 10 | B | 指标卡 | font-size / line-height / padding / 边框色 / 圆角 | 13px / 19.5 / 14-16 / `.12` / 16px | 14px / 21 / 12 / `.04` / 12px | 128（17 条） | 2 | 一张卡 8 个属性，改 1 次 2 屏受益 |
+| 11 | C | 档案行 | 12 条唯一声明 | — | — | 60 | 1 | 明细见 `r3-rollup-env-profiles.md` |
+| 12 | C | 回滚台账·会话行 / 点行 / 点动作 | 21 + 15 + 24 条 | — | — | 60 / 42 / 41 | 1 | 明细见 `r3-rollup-env-rollback.md` |
+| 13 | C | 事故处置·事故行 | 18 条 | — | — | 54 | 1 | |
+| 14 | C | 占用行 | 字号/行高/宽/分隔线/策略色 | 13px/19.5/两列 266px/`.12`/text-2 | 14px/21/单列 534px/`.04`/text-3 | 6 条 ×6 | 1 | 稿两列布局，实现单列 |
+
+**按组件占大头（元素级合计）**：徽章 327 · 指标卡 128 · 分段项 110 · 环境页根 110 · 卡片标签 91 · 卡片 82 · 行内按钮 79 · 档案行 60 · 回滚会话行 60 · 事故行 54。
+
+### 4. 三处共享件 × 同步页作用域方案：谁冲突
+
+| 组件 | env 要改什么 | 同步页这轮在做什么 | 是否冲突 | 结论 |
+| --- | --- | --- | --- | --- |
+| **徽章 `.badge`** | 加粗 600、圆角 8px、info 色 | 给渠道状态加 `.syncChannelBadge`，写成**纯文本**（`padding:0; border-radius:0; background:none`） | **冲突** | 两边都在动同一个基类。**env 也走作用域类**（`.envBadge`），只覆盖 env 页用到的：`font-weight/圆角/info 色`；`.badge` 基类谁都不改。否则谁后提交谁把对方的字重/圆角带走 |
+| **卡片标签 `.groupLabel`** | 12px / 18px / text-2 | 未提（sync 的「卡容器 4 组」可能涉及） | **待确认** | 若 sync 也要改，同样各走各的作用域类；若只有 env 要改，可直接改基类（env 之外只有 home/library 用，改前要各量一次） |
+| **环境页根 `.viewBody`** | 13px / 19.5 / padding 10 / gap 12 / overflow auto | 加 `.syncViewBody`，并明确「**其余属性从原 `.viewBody` 继承**（composes）」 | **明确冲突** | sync 的网格是从 env 的基类继承过去的：env 若改基类，sync 的 gap/padding/字号会被动跟着变，`compare_design` 数字会跳。**两边都必须作用域化**：env 加 `.envViewBody`，sync 用 `.syncViewBody`，基类保持现状 |
+
+> 一句话给工兵：**`.badge` 和 `.viewBody` 这两个基类，这轮谁都别直接改**；env 和 sync 各加自己的作用域类，基类留给 57 屏改完之后统一决策。
+
+### 5. 本轮 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：两处口径函数 + 4 条单测（26 / 42 全绿，退出码 0）· 界面数字与稿逐位一致 · 文案差 5→2 · 分段 3 项核对一致并释放 12 条 · `typecheck` 0 · `build` 0 · style-diff 三次运行退出码 0
+- **FAIL**：无
+- **NOT VERIFIED**：① 施工单未执行（样式值只归还原工兵）；② `6 个会话 vs 4` 与「留点开关 关 vs 开」两条口径待裁，我没动；③ 12 屏的 `compare_design` 未量（本轮验收口径是「改/文案前后对比 + 数字与稿一致」，不是像素门）
+
+**提交**：`src/**` 一处提交（`coverage-audit-view.ts` + `session-layout-view.ts` + `HealthCards.tsx` + 两个测试文件）。**为什么不拆两次**：两处改动都落在 `HealthCards.tsx` 同一个文件里，拆开会让中间那次提交引用尚不存在的函数、`typecheck` 必红；diff 里两段改动分别带注释，可逐段复核。
