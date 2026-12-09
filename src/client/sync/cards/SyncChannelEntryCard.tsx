@@ -8,7 +8,7 @@
  */
 import { useState } from 'react'
 import type { TranslateNS } from '../../client-types.ts'
-import { Badge, Button, Card } from '../../common/primitives/ui.tsx'
+import { Button, Card } from '../../common/primitives/ui.tsx'
 import { ExpandChevron } from '../../common/primitives/Icon.tsx'
 import { MoreMenu } from '../../common/primitives/MoreMenu.tsx'
 import type { MoreMenuItem } from '../../common/primitives/MoreMenu.tsx'
@@ -117,7 +117,7 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
       <Card>
         <div className={`${css.cardTitleRow} ${css.channelCompactRow ?? ''}`}>
           <span className={css.groupLabel}>{t(SYNC_CHANNEL_LABEL_KEY[channel])}</span>
-          <Badge kind="warn">{t('channel.notConfigured')}</Badge>
+          <span className={css.syncCardStatus} data-tone="warn">{t('channel.notConfigured')}</span>
           <span className={css.statusSpacer} />
           <Button variant="ghost" size="sm" onClick={onOpen}>
             {t('channel.open')}
@@ -210,33 +210,33 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
         )}
       </div>
       <div className={css.statRow}>
-        <Badge kind="ok">{t('channel.configured')}</Badge>
+        <span className={css.syncCardStatus}>{t('channel.configured')}</span>
         {channel === 'git' && statusInfo?.credentialConfigured === true && (
-          <Badge kind="ok">{t('config.tokenSaved')}</Badge>
+          <span className={css.syncCardStatus}>{t('config.tokenSaved')}</span>
         )}
         {/* 未配置令牌：拉取公开仓库仍可匿名成功，推送必失败（真机 128「Invalid username or token」）——
             在点推送之前就说清楚，别让用户先把错误撞一遍。仅 http(s) 远端提示（本地/ssh 不需要令牌）。 */}
         {channel === 'git' && statusInfo?.credentialConfigured !== true
           && needsGitToken(statusInfo?.repoUrl ?? '') && (
-          <Badge kind="warn">{t('config.tokenMissing')}</Badge>
+          <span className={css.syncCardStatus} data-tone="warn">{t('config.tokenMissing')}</span>
         )}
         {channel === 'webdav' && statusInfo?.webdav?.passwordConfigured === true && (
-          <Badge kind="ok">{t('webdav.passwordSaved')}</Badge>
+          <span className={css.syncCardStatus}>{t('webdav.passwordSaved')}</span>
         )}
         {/* 云端点通道：只回 secretStored 布尔（密钥值永不回传），据此显示「已保存」徽章 */}
         {channel === 's3' && statusInfo?.s3?.secretStored === true && (
-          <Badge kind="ok">{t('cloud.secretSaved')}</Badge>
+          <span className={css.syncCardStatus}>{t('cloud.secretSaved')}</span>
         )}
         {channel === 'gist' && statusInfo?.gist?.secretStored === true && (
-          <Badge kind="ok">{t('cloud.tokenSaved')}</Badge>
+          <span className={css.syncCardStatus}>{t('cloud.tokenSaved')}</span>
         )}
         {/* issue #79：改仓库地址后工作副本仍指旧地址（下一轮同步会自动重指向）—— 在卡上直接可见 */}
         {showWorkdirBadge && workdirKey !== null && workdirKind !== null && (
-          <Badge kind={workdirKind}>{t(workdirKey)}</Badge>
+          <span className={css.syncCardStatus} data-tone={workdirKind === 'warn' ? 'warn' : 'danger'}>{t(workdirKey)}</span>
         )}
         {/* H 项：自动同步运行态与待裁决冲突在通道入口卡直接可见（不缩在折叠设置弹窗内） */}
         {autosyncView.badges.map((b, idx) => (
-          <Badge key={idx} kind={b.kind}>{t(b.key, b.params)}</Badge>
+          <span key={idx} className={css.syncCardStatus} data-tone={b.kind === 'warn' ? 'warn' : 'danger'}>{t(b.key, b.params)}</span>
         ))}
       </div>
       {/* 未落地分区（2026-11-28）：默认只给一行汇总，点开才列名字 —— 正常态不占版面，

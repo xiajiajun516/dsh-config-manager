@@ -7930,6 +7930,10 @@ button.profileRowMain:hover {
   font-size: 12px;
   color: var(--cm-lib-muted);
 }
+/* 稿只用**颜色**分轻重（内联 --sy-warn / --sy-danger），没有底色药丸。
+   文字色走 -label 档：--cm-warn / --cm-error 是填充色，直接当文字在浅底上对比度不够。 */
+.syncCardStatus[data-tone='warn'] { color: var(--cm-warn-label); }
+.syncCardStatus[data-tone='danger'] { color: var(--cm-error-label); }
 
 
 /* —— 同步在途活动条（一键同步：拉远端快照 / 正在同步） ——
