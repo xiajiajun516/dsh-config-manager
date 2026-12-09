@@ -181,6 +181,10 @@
           "design": "market-install.html",
           "impl": "market-install.html"
         },
+        "chat-rollback-preview": {
+          "design": "chat-rollback-preview.html",
+          "impl": "chat-rollback-preview.html"
+        },
         "chat-entry": {
           "design": "chat-entry.html",
           "impl": null
@@ -4369,6 +4373,94 @@
       "geometry": true,
       "only": [
         "sync-restore-objects"
+      ]
+    },
+    {
+      "id": "cr.dlgMask",
+      "label": "回退预览·遮罩",
+      "design": "[data-slot=\"main\"] .sy-veil",
+      "impl": "[class*=\"dialogMask\"]",
+      "layout": true,
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.dlgCard",
+      "label": "回退预览·卡片",
+      "design": "[data-slot=\"main\"] .sy-dialog",
+      "impl": "[class*=\"dialogCard\"]",
+      "geometry": true,
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.dlgHead",
+      "label": "回退预览·头行",
+      "design": "[data-slot=\"main\"] .sy-dialog-head",
+      "impl": "[class*=\"dialogHeaderRow\"]",
+      "layout": true,
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.dlgTitle",
+      "label": "回退预览·标题",
+      "design": "[data-slot=\"main\"] .sy-dialog-title",
+      "impl": "[class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.dlgBody",
+      "label": "回退预览·正文",
+      "design": "[data-slot=\"main\"] .sy-dialog-body",
+      "impl": "[class*=\"dialogBody\"]",
+      "layout": true,
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.dlgFoot",
+      "label": "回退预览·页脚",
+      "design": "[data-slot=\"main\"] .sy-dialog-foot",
+      "impl": "[class*=\"dialogFooter\"]",
+      "layout": true,
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.dlgClose",
+      "label": "回退预览·关闭",
+      "design": "[data-slot=\"main\"] .sy-icon-btn",
+      "impl": "[class*=\"dialogClose\"]",
+      "geometry": true,
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.hint",
+      "label": "回退预览·说明行",
+      "design": "[data-slot=\"main\"] .sy-hint",
+      "impl": "[class*=\"dialogBody\"] [class*=\"hint\"], [class*=\"empty\"]",
+      "only": [
+        "chat-rollback-preview"
+      ]
+    },
+    {
+      "id": "cr.ghost",
+      "label": "回退预览·次按钮",
+      "design": "[data-slot=\"main\"] .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "impl": "[class*=\"dialogCard\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "chat-rollback-preview"
       ]
     }
   ]
