@@ -318,3 +318,64 @@
 - **NOT VERIFIED**：① 施工单未执行（样式值只归还原工兵）；② `6 个会话 vs 4` 与「留点开关 关 vs 开」两条口径待裁，我没动；③ 12 屏的 `compare_design` 未量（本轮验收口径是「改/文案前后对比 + 数字与稿一致」，不是像素门）
 
 **提交**：`src/**` 一处提交（`coverage-audit-view.ts` + `session-layout-view.ts` + `HealthCards.tsx` + 两个测试文件）。**为什么不拆两次**：两处改动都落在 `HealthCards.tsx` 同一个文件里，拆开会让中间那次提交引用尚不存在的函数、`typecheck` 必红；diff 里两段改动分别带注释，可逐段复核。
+
+## 十三、第四轮（2026-12-09 22:4x）：裁决 A/B 落地 + 施工单可执行性自检
+
+### 1. 裁决 B（改实现读 `rollbackActive`）—— 已落
+
+| 落点 | 改动 |
+| --- | --- |
+| `src/ui/rollback/rollback-view.ts` | 新增纯函数 `rollbackSwitchInEffect(storage)`：`rollbackActive` 是布尔就用它；老宿主没有该字段 / 形状不符 → 回落 `rollbackEnabled === true` |
+| `src/client/environment/maintenance/HealthCards.tsx` | 「启用回合自动留点：开/关」改读 `rollbackSwitchInEffect(res.storage)`（原来读 `rollbackEnabled`，那是**磁盘配置**，与本进程是否生效是两件事） |
+| `src/ui/rollback/rollback-view.test.ts` | +2 例：**四种组合**（配置开/关 × 进程生效/未生效）+ 老宿主回落 + 坏形状回落 |
+
+四种组合的单测断言（与稿的语义逐条对齐）：
+
+| 配置 `rollbackEnabled` | 本进程 `rollbackActive` | 界面 | 依据 |
+| --- | --- | --- | --- |
+| 开 | **未生效** | **关** | 稿 env-rollback / env-health 画的正是这一态（「磁盘已开启，本进程未生效」） |
+| 开 | 生效 | 开 | — |
+| 关 | 未生效 | 关 | — |
+| 关 | **生效** | **开** | 真的在留点就如实说「开」，不按配置猜 |
+
+**实测**：`env-health` 文案差 **2 → 1**；`env-health-attention` **2 → 2**（三屏合计 3 组）。剩下的是裁决 A 的稿缺陷与一条稿两态结构不一致，都不是实现错。
+
+### 2. 裁决 A：「6 个会话 vs 4 个」= 稿缺陷（不修，记档）
+
+写进**稿缺陷清单**，等用户确认：
+
+| # | 屏 | 稿写的 | 稿自证的矛盾 | 处理 |
+| --- | --- | --- | --- | --- |
+| 稿缺陷-1 | env-health / env-health-attention | 回滚卡说明行「**6 个会话** · 台账 38.2 MB」 | 同一屏的台账只画了 **4 行**（整理会议记录 12 / 实验分支对比 6 / 迁移前咨询 4 / 新会话 2 = 24 个点），4 个会话才自洽 | **以实现为准**（夹具照 4 行建，实现显示 4）；等用户确认后决定是否改稿 |
+| 稿缺陷-2 | env-health-attention | 回滚卡只有 2 行（「6 个会话 · 台账 · 上限」并成一行，没有开关行） | 与 env-health 的 3 行结构不一致；同一个组件在两态下少一行 | 不进施工单；两态的差异按**页面态**处理（这一屏实现的 2 行结构本身没错，是稿的态间结构不同 → 与 `state-mismatch` 同类，等设计稿统一） |
+| 稿缺陷-3 | env-health-attention | 会话体检卡主数字 = 「需处理 3 条」，总数「128 条」挪到说明行 | env-health 同一张卡主数字 = 「128 条」+ 徽章「需处理 0 条」 | **需你裁**：实现要不要按「有需处理项时主数字切成需处理数」。这是行为差异，不是样式 |
+
+### 3. 施工单可执行性自检（§十二 前三项逐条：工兵只改 CSS 能不能吃到）
+
+**先说结论**：三项里 **只有「指标卡」是真的只改 CSS**；「徽章」与「分段项」都**需要一行 tsx 前置**（不是改样式，是给一个作用域挂点），而且这一行**三个共享件共用同一个挂点**。
+
+| # | 项 | 元素级 | CSS 可吃？ | 为什么 / 需要什么 | 改了会不会漏到别的页 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | **徽章** 327 | 327 | ❌ **需 tsx（1 行）** | `[class*="badge"]` 是 `Badge` 原语，**20+ 个 tsx 在用**（home / history / import / market / consult / library / recovery…）。env 要的 600 / 圆角 8 / info 色不能写进基类 | 写基类必漏（全站徽章一起变） |
+| 2 | **指标卡** 128 | 128 | ✅ **只改 CSS** | `metricGrid / metricCard / metricValue / metricLine / metricEnter` **只有 `HealthCards.tsx` 一处用**（已 `grep` 确认）。直接改值，风险 0 | 不会 |
+| 3 | **分段项** 110 | 110 | ⚠️ **CSS 可吃，但要作用域** | `segGroup / segItem` 定义在 `common/primitives/ui.tsx` 的 `Segmented`，**5 处**在用（EnvironmentPanel / MarketPanel / MarketImportReview / SyncDiffView / SyncSettingsDialog）。直接改会动市场与同步页的分段条 | 写基类必漏（5 处） |
+| 4 | 环境页根 `.viewBody` | 110 | ⚠️ 同上 | `viewBody` 被 19 个 tsx 共用；同步页这轮已经用 `.syncViewBody` 作用域化 | 写基类必漏（19 处） |
+| 5 | 分段项·选中 / 分段导航底色 | 44 + 33 | ⚠️ 同 #3 | 同一个 `Segmented` 原语 | 同 #3 |
+
+### 4. 一个挂点解决三项：`.envPage`
+
+环境页的整棵子树（含 `RecoveryPanel` / `HealthCards` / 弹窗）都挂在 `EnvironmentPanel` 的根 `<div className={css.viewBody}>` 下。所以：
+
+| 谁 | 做什么 | 量 |
+| --- | --- | --- |
+| **工兵（1 行 tsx + CSS）** | `EnvironmentPanel.tsx` 根改成 `className={`${css.viewBody} ${css.envPage}`}`；CSS 新增 `.envPage`（块本身可空） | 1 行 tsx |
+| **工兵（纯 CSS）** | 之后四组全部写成后代选择器：`.envPage .badge { font-weight:600; border-radius:8px; }`、`.envPage .segItem { line-height:18.75px; white-space:normal; }`、`.envPage .segGroup { background:rgb(235,238,242); }`、`.envPage { font-size:13px; line-height:19.5px; padding:10px; gap:12px; overflow:auto; }` | CSS 4 组 |
+| 效果 | 徽章 327 + 分段 110+44+33 + 环境页根 110 = **624 元素级 / 约 20 条声明**，全部落进 env 作用域，**不影响 sync 的 `.syncViewBody` 与 market 的 Segmented** | — |
+
+> 给工兵的一句话：**`.envPage` 这个挂点加上之后，env 的 624 条全变成纯 CSS**，不需要给 Badge / Segmented 加 className 透传，也不用碰基类。
+
+### 5. 本轮 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：裁决 B 落地（纯函数 + 四组合单测）· `typecheck` 0 · `node --test src/ui/rollback/rollback-view.test.ts` **34 pass / 0 fail** · 文案差 health 2→1 · 裁决 A 记档（未改实现）· 可执行性自检三项全部给出结论与依赖
+- **FAIL**：无
+- **NOT VERIFIED**：① 施工单未执行（样式值归工兵）· ② `.envPage` 挂点未加（要工兵动 1 行 tsx，我不写 CSS 也不给自己派样式活）· ③ 稿缺陷-3（有事态主数字切不切）待裁 · ④ 12 屏 `compare_design` 未量（本轮验收口径是数字与稿一致 + 文案差下降）
