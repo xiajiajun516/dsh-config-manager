@@ -44,7 +44,10 @@ test('单列：块头 → 符号 + 正文，红减绿增（稿 .sy-rs-diff 同�
   const line = /\.diffUnifiedLine \{[^}]*\}/.exec(CSS)?.[0] ?? ''
   assert.match(line, /font-size: var\(--cm-fs-base\)/, '等宽 12.5px 档（稿 12.5px）')
   assert.match(line, /white-space: pre/, '保留行内缩进')
-  const kindTokens: [string, string][] = [['del', '--cm-danger'], ['add', '--cm-ok'], ['ctx', '--cm-text-3']]
+  // 2026-12-09：del 档原先断言 `--cm-danger`，但本仓库四态词表只有 ok / warn / error / accent，
+  // `--cm-danger` 从未被定义（`var()` 解析不到会把整条声明丢弃 ⇒ 红减档静默无色）。
+  // 产品侧已改 `--cm-error`（css-token-guard 的 token-06 在守），断言随之对齐。
+  const kindTokens: [string, string][] = [['del', '--cm-error'], ['add', '--cm-ok'], ['ctx', '--cm-text-3']]
   for (const [kind, token] of kindTokens) {
     assert.match(
       CSS,
