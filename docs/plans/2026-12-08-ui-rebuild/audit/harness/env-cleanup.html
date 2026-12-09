@@ -11,8 +11,24 @@
 
   /* 弹窗屏（同 library.html 的第 3 条陷阱）：稿的弹层居中于 1280 整窗（fixed 50%/50%），
      而 compare 用的是 562 宽的槽位视口 —— 按「稿弹层在槽位坐标系里的位置」重放。
-     数值按 env-cleanup 稿的 .p-dialog 实测位置填；先给 0，跑完 style-diff 校正。 */
-  [data-cm-dialog] { left: 0 !important; top: 0 !important; transform: none !important; margin-left: 0; margin-top: 0; }
+     数值按 env-cleanup 稿的 .p-dialog 实测位置填（2026-12-10 补齐，原先占位 left/top 0）：
+     稿 slot 内容区原点 (453,87)、.ev-body 起于 (453,131)、.p-dialog = 502,306 464×261，
+     相对 .ev-body 裁剪框 = **+49 / +175**。
+
+     这里**只做坐标映射（left/top）**，不钉宽高：
+       只位置（514×165，本文）= 81.25%
+       + 宽 464            = 81.92%（更差 0.67pp，改窄是负收益）
+       + 高 261            = 68.94%（好 12.31pp）
+       + 宽 464 + 高 261   = 69.99%
+     宽高是实现差（514×165 vs 稿 464×261），钉进夹具等于替实现改尺寸、把这部分差
+     从读数里抹掉。夹具职责只是把 fixed 居中重放到槽位坐标系，故只钉 left/top。 */
+  [data-cm-dialog] {
+    left: 49px !important;
+    top: 175px !important;
+    transform: none !important;
+    margin-left: 0;
+    margin-top: 0;
+  }
 </style>
 <script>window.process = { env: { NODE_ENV: 'production' } }; window.__SCREEN__ = 'env-cleanup';</script>
 </head>
