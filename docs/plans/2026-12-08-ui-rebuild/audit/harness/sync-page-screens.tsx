@@ -288,7 +288,12 @@ const pushPreview: any = {
     { section: 'sessions', count: 4, changed: true, sizeBytes: 81_920 },
   ],
   remoteSnapshotCount: 1,
-  encrypted: false,
+  /* 喂 `encrypted: true`：稿这屏画的是**一条 warn 提示带**，而实现只有 `encrypted` / `credentialsIncluded`
+     才会渲染 `[data-kind="warn"]` 的 Banner。不喂就只剩 info 带 ⇒ 稿的 warn 带去比 info 带，
+     比出来的 34 条全是 kind 错配（工兵 2026-12-09 判定）。
+     注意：这只是让**同一种带子**能对上；稿那条的文字（远端有更新的快照）在实现里其实是 `.hint` 一行，
+     属信息块划分差异，不是靠喂数据能消的（见 night-state-pairs.md 与本轮报告）。 */
+  encrypted: true,
   credentialsIncluded: false,
 }
 
