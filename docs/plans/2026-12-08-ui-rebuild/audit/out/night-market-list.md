@@ -146,3 +146,98 @@
 | 页头方案的真实百分比 | **NOT VERIFIED** | 需先做 §3.2 才能测 |
 
 实测工具：`build.mjs` 打包夹具 + Chromium 直读 `getBoundingClientRect` / `getComputedStyle`（两侧同一脚本，坐标已按槽位内容区对齐）。
+
+---
+
+## 6 页头规格（可直接照抄）
+
+### 6.1 稿 `.mc-head` 完整结构（DOM 实测，三屏一致）
+
+| 项 | 值（**稿实测**） |
+| --- | --- |
+| 盒 | **562 × 44**，`padding: 0`，`column-gap: 8`，`align-items: center` |
+| 底边 | `border-bottom: 1px rgba(0, 0, 0, 0.12)` |
+| 子 1：返回链 | `button.sy-link-btn`，**85×26**（install 屏是 97 宽，文案「返回我的配置」），`font-size 12.5 / weight 500 / line-height 12.5`，`padding: 0 10`，`border: 1px` |
+| 子 2：标题 | `span.mc-head-title`，**60×23**，`font-size 15 / weight 600 / line-height 22.5`，x 相对页头起点 = 93（=85+8 gap） |
+| 子 3：填充 | `span.mc-spacer`，`flex: 1`（把右侧留白吃掉） |
+
+**三屏文案差**：browse 是「返回产物库 / 配置市场」、install 是「返回我的配置 / 配置市场」、detail 与 browse 同。
+
+### 6.2 实现侧挂在哪
+
+- 挂点：`MarketPanel` 的 **browse / detail / install 三种子视图的根容器内部、第一子节点位置**（即现在 `marketView` / `marketReviewPage` 的第一个孩子）。
+- **不要改 `viewBody` 的 gap**：`viewBody` 被全站 19 处共用（含 myconfigs 分支）。稿的 gap 10 只在 market 页面上成立，所以写**作用域** `.marketView { row-gap: 10px }`，不碰基类。
+- myconfigs 分支（`myconfigsView`）本轮**不动**：它的稿页头还没核过，等核完再决定是否同款。
+
+### 6.3 JSX 骨架（照抄，补字典键）
+
+```tsx
+{/* 页头：稿 .mc-head 562×44，见 night-market-list.md §6.1 */}
+<div className={css.marketHead}>
+  <button type="button" className={css.marketHeadBack} onClick={onBackToLibrary}>
+    {t('myconfigs.install.back')}          {/* 文案键需按实际字典核对（i18n 守卫会拦硬编码） */}
+  </button>
+  <span className={css.marketHeadTitle}>{t('section.label')}</span>
+  <span className={css.statusSpacer} />
+</div>
+```
+
+> 两个字典键的现值我没核（本轮只读不改），**属推断**；实装前用 `grep` 在 `market-locales.ts` 里确认，没有就补键（en 也要补）。
+
+### 6.4 作用域 CSS（标「实测 / 推断」）
+
+```css
+/* 稿实测：562×44 / gap 8 / 底边 1px 12% */
+.marketView .marketHead,
+.marketReviewPage .marketHead {
+  display: flex; align-items: center;
+  column-gap: 8px; row-gap: 8px;
+  min-height: 44px; padding: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--cm-line-1) 12%, transparent);
+}
+/* 稿实测：15 / 600 / lh 22.5 */
+.marketView .marketHeadTitle,
+.marketReviewPage .marketHeadTitle {
+  font-size: 15px; font-weight: 600; line-height: 22.5px;
+}
+/* 稿实测：26 高 / pad 0 10 / 12.5 / 500 / lh 12.5 / 边 1px（圆角与配色走 --cm-*，值待定 = 推断） */
+.marketView .marketHeadBack,
+.marketReviewPage .marketHeadBack {
+  min-height: 26px; padding: 0 10px;
+  font-size: 12.5px; font-weight: 500; line-height: 12.5px;
+}
+/* 稿实测：mc-page gap 10（作用域，不动 viewBody 基类） */
+.marketView { row-gap: 10px; column-gap: 10px; }
+```
+
+`22.5px` 若被 `css-scale-guard` 拦（它要求走档位），按「扩档 + DESIGN.md 记来源」的老路处理（工兵已有先例）。
+
+### 6.5 风险：加页头后底部会被挤出可视区
+
+| 项 | 稿 | 实现（现状） | 加页头后（推算） |
+| --- | --- | --- | --- |
+| 列表卡顶边 y | 136 | 74 | 74 + 62 = **136**（对齐） |
+| 列表卡高 | 528 | **574** | 574 |
+| 列表卡底边 | 136+528 = **664**（正好铺满） | 648 | **710** |
+
+⇒ **会超出槽位 46px**：实现的卡比稿高 46px（行高/内距累积），对齐顶边后底部约 1 行会被裁到视口外。
+**两条应对**（二选一，都要产品/设计点头）：
+1. 接受滚动（与稿「正好铺满」的观感不同，但内容不丢）；
+2. 先收卡片内距（§3.1 那批 CSS，能压 10~20px）+ 行高，再上页头。
+
+**结论**：页头不是纯加法 —— 它把「62px 位移」换成「46px 溢出」。页面顶上对齐了、底部要单独处理。
+
+### 6.6 三屏共用同一个页头（一处改动救三屏）
+
+DOM 实测，三个市场屏的稿**都有同一个 `.mc-head`**（562×44、gap 8、底边 1px 12%），实现侧**三屏都没有**：
+
+| 屏 | 稿 head | 实现根容器 | 有 head？ |
+| --- | --- | --- | --- |
+| `market-browse` | ✅ 562×44 | `viewBody marketView marketFill` | ❌ |
+| `market-detail` | ✅ 562×44 | `marketReviewPage` | ❌ |
+| `market-install` | ✅ 562×44（链路文案不同） | `marketReviewPage` | ❌ |
+
+⇒ **优先级应往上提**：一处页头（+ 作用域 gap）可同时作用于三屏。
+差异只在「返回链的文案与宽」（85 vs 97）与目标（产物库 / 我的配置），用同一个组件传参即可。
+
+**未核**：`market-myconfigs` 与两个 dark 屏的稿页头（本轮没量），若同款则是 5–6 屏共用。
