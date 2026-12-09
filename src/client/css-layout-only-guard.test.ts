@@ -170,6 +170,7 @@ const EXCEPTIONS: Record<string, Entry> = {
   categoryDesc: { group: 'C', reason: '分类说明', base: { color: 1 } },
   cellMeta: { group: 'C', reason: '行内次要元信息', base: { color: 1 } },
   detailLines: { group: 'C', reason: '明细行（只写字号，已合规）', base: {} },
+  envPage: { group: 'C', reason: '环境页内容根：稿把 13px/19.5 行高写在这层（night-env.md §十四 组 A）；本类只写字号/行高/内距，无 color/background/圆角', base: {} },
   kvKey: { group: 'C', reason: '键值行的键', base: { color: 1 } },
   kvRow: { group: 'C', reason: '键值行（只写字号，已合规）', base: {} },
   libraryCount: { group: 'C', reason: '计数文字', base: { color: 1 } },

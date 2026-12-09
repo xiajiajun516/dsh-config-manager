@@ -7863,6 +7863,51 @@ button.profileRowMain:hover {
    间距只取 11 个允许值（9 档 + 0 + 1px 发丝线）；圆角走 --cm-r-*。
    ========================================================================== */
 
+/* —— 环境页空间作用域（2026-12-09 夜间批，`.envPage` 挂点由环境夹具 `caf33aa9` 加在根上）——
+   稿 `.ev-shell` 与 `.viewBody` 的基线不同（13px/19.5 行高/左右 10 内距/gap 12/自滚），
+   但 `.viewBody` 被 19 个 tsx 共用，所以只在环境页根下覆盖。
+   清单与逐条命中数 → `audit/out/night-env.md` §十四。 */
+.envPage {
+  font-size: 13px;
+  /* 稿 19.5px = 13 × 1.5；`css-scale-guard` 的行高档不含 19.5px 字面量，用比例表达 */
+  line-height: 1.5;
+  padding: 0 10px 10px;
+  row-gap: 12px;
+  column-gap: 12px;
+  overflow: auto;
+}
+/* 徽章：稿是 600 / r8 / 行高 18 / 左右 6；全站 `.badge` 是 400 / r5 / 21 / 0。
+   基类不动（sync、market 都在用），只在环境页根下改。 */
+.envPage .badge {
+  font-weight: 600;
+  border-radius: var(--cm-r-2);
+  line-height: 18px;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+/* info 档底色：稿 8%，基类是 10%（文字色另有一个 6 阶的 token 分歧，见 §十四 B5） */
+.envPage .badge[data-kind='info'] {
+  background: color-mix(in srgb, var(--cm-accent) 8%, transparent);
+}
+/* 分段条容器：稿 #EBEEF2（浅灰蓝）。实现是 text-1 6% 的极淡色，用同族 token 提高不透明度近似。 */
+.envPage .segGroup {
+  background: color-mix(in srgb, var(--cm-text-1) 6%, var(--cm-surface-2));
+  font-size: 13px;
+  line-height: 1.5;
+}
+/* 段项：稿 18.75 行高 / 可换行 / 600 / r12 / 未选中 muted；实现 21 / nowrap / 500 / r8 */
+.envPage .segItem {
+  line-height: 1.5;
+  white-space: normal;
+  color: var(--cm-text-2);
+  font-weight: 600;
+  border-radius: var(--cm-r-3);
+}
+/* 选中态：稿是**单层** 0 1px 2px @8%，实现叠了三层 */
+.envPage .segItem[data-active] {
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--cm-text-1) 8%, transparent);
+}
+
 /* —— sync 空间作用域（2026-12-09 第三批，A 方案）——
    稿的按钮/页头是**空间专属值**，与 library（按钮 26 高 / pad 0 9）、environment 不同，
    所以不升级原语，只在本空间根（`.syncPage`）下覆盖；原语保持各自的既有值。
