@@ -28,7 +28,7 @@ const HARNESS_DIR = join(HERE, 'harness')
 
 /* ---------- 参数 ---------- */
 function parseArgs(argv) {
-  const out = { space: 'library-page', screen: 'library', screens: null, only: null, json: null, md: null, emitMap: false, designViewport: '1280x800', settle: 300, verbose: false }
+  const out = { space: 'library-page', screen: 'library', screens: null, only: null, json: null, md: null, emitMap: false, designViewport: '1280x800', settle: 300, designState: null, listStates: false, verbose: false }
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]
     const next = () => argv[++i]
@@ -42,6 +42,8 @@ function parseArgs(argv) {
     else if (a === '--screens') out.screens = next()
     /* 交互重放型夹具（点开弹窗 / 台账 / 预览）要等它点完才发现：默认 300ms 只够静态屏 */
     else if (a === '--settle') out.settle = Number(next())
+    else if (a === '--design-state') out.designState = next()
+    else if (a === '--list-states') out.listStates = true
     else if (a === '--verbose') out.verbose = true
     else if (a === '--help' || a === '-h') { console.log(readFileSync(import.meta.filename, 'utf8').split('*/')[0]); process.exit(0) }
     else throw new Error(`unknown arg: ${a}`)
@@ -191,6 +193,57 @@ const mapPath = join(HERE, 'style-map.json')
 const map = JSON.parse(readFileSync(mapPath, 'utf8'))
 const space = map.spaces[args.space]
 if (space === undefined) throw new Error(`no such space: ${args.space}`)
+
+/* ---------- 设计稿的多态：`[data-state]` + `[data-for]` ----------
+ * 为什么必须有这一段：design 把一屏的多态写在**同一个 DOM** 里，分流是
+ *   `[data-slot="main"] [data-for] { display: none; }`
+ *   `[data-state="files"] [data-slot="main"] [data-for~="files"] { display: flex; }`
+ * ⇒ 不设 `data-state`，所有门控块都是 `display:none`，量到的是「页面态」，
+ *   而夹具打开的是「弹窗态 / 第 N 步」，两边根本不是同一个界面。
+ *   `sync-restore` 的 80% 就是这么来的假数字（稿的弹窗态 520×661 从来没被测到）。
+ *
+ * `?state=` 查询参数**无效**（页面里没有读 URL 的脚本，实测 5 档全是同一张图），
+ * 只有 `document.documentElement.dataset.state` 生效。
+ * 也别照抄 `p1..p5` —— 那是别的页的 token 族，本空间的 token 从 html 自己读。
+ */
+function readStates(htmlText) {
+  const css = new Set()
+  for (const m of htmlText.matchAll(/\[data-state\s*=\s*"([^"]+)"\]/g)) css.add(m[1])
+  const gated = new Set()
+  for (const m of htmlText.matchAll(/data-for\s*=\s*"([^"]+)"/g)) for (const t of m[1].split(/\s+/)) if (t !== '') gated.add(t)
+  const cssTokens = [...css].sort()
+  const forTokens = [...gated].sort()
+  /* 可用态 = 两边都出现过的 token：只有 CSS 没 data-for = 分流动了但这一档没内容；
+     只有 data-for 没 CSS = 稿有内容但永远不会显示（分流缺规则，属稿的问题）。 */
+  return { cssTokens, forTokens, usable: cssTokens.filter((t) => forTokens.includes(t)) }
+}
+
+/** 扫「html + 它链着的样式表」：状态分流规则有时写在外部 css（home-page 就是），只扫 html 会漏。 */
+function readStatesFor(designAbsPath) {
+  const base = dirname(designAbsPath)
+  let text = readFileSync(designAbsPath, 'utf8')
+  const cssFiles = []
+  for (const m of text.matchAll(/<link[^>]+href="([^"]+\.css)"/g)) {
+    const p = resolve(base, m[1])
+    if (existsSync(p)) { cssFiles.push(m[1]); text += `\n${readFileSync(p, 'utf8')}` }
+  }
+  return { ...readStates(text), cssFiles }
+}
+
+/** `--list-states`：不起浏览器，直接从 html 文本里把态列出来（避免靠猜）。 */
+if (args.listStates) {
+  const rows = []
+  for (const name of SCREEN_NAMES) {
+    const spec = space.screens[name]
+    if (spec === undefined) { rows.push(`${name}\t(style-map 里没有这个屏)`); continue }
+    const st = readStatesFor(resolve(REPO, space.designDir, spec.design))
+    const note = st.usable.length === 0 && st.forTokens.length > 0 ? '\t⚠ 有 data-for 但没有能命中的 [data-state] 规则（稿自身分流缺失）' : ''
+    rows.push(`${name}\t可用态=[${st.usable.join(',') || '无'}]\tCSS态=[${st.cssTokens.join(',') || '无'}]\tdata-for=[${st.forTokens.join(',') || '无'}]${note}`)
+  }
+  console.log(rows.join('\n'))
+  process.exit(0)
+}
+
 /**
  * 跑一屏。浏览器由调用方传入 —— `--screens a,b,c` 时复用**同一个** Chromium，
  * 省掉每屏 2~3s 的启动开销（12 屏从 ~40s 降到 ~10s）。
@@ -218,7 +271,24 @@ const entries = (args.only === null
 const [dw, dh] = args.designViewport.split('x').map(Number)
 const designPage = await browser.newPage({ viewport: { width: dw, height: dh }, deviceScaleFactor: 1 })
 await designPage.goto(designUrl)
+/* 先把设计稿切到指定态，再量盒子：态会改内容高度，但槽位尺寸不变，所以不影响夹具视口。 */
+if (args.designState !== null) {
+  await designPage.evaluate((state) => { document.documentElement.dataset.state = state }, args.designState)
+  await designPage.waitForTimeout(150)
+}
 await designPage.waitForTimeout(300)
+/* 稿的 `[data-for]` 门控块：总数与当前可见数。若一个都不可见 = 正在按「页面态」比对，
+   量到的不是夹具打开的那个界面 —— 这一条要作为 state-mismatch 写进报告，不许静默过去。 */
+const designStateInfo = await designPage.evaluate(() => {
+  const all = [...document.querySelectorAll('[data-slot="main"] [data-for]')]
+  let visible = 0
+  for (const el of all) {
+    const s = getComputedStyle(el)
+    if (s.display !== 'none' && s.visibility !== 'hidden') visible += 1
+  }
+  return { gated: all.length, visible, applied: document.documentElement.dataset.state ?? null }
+})
+const designStateTokens = readStatesFor(resolve(REPO, space.designDir, screen.design))
 const slot = await measureSlot(designPage)
 if (slot === null) throw new Error('design page has no [data-slot="main"]')
 if (args.verbose) console.log(`slot ${slot.raw} padding=${slot.padding} → 夹具视口 ${slot.width}x${slot.height}`)
@@ -233,6 +303,19 @@ const results = []
 const textRows = []
 const acceptedRows = []
 const notes = []
+
+/* 口径守卫（2026-12-09）：两个条件任一成立就算 state-mismatch ——
+ *   ① 给了 `--design-state`，但该 token 不在稿的 data-for 集合里（切了个不存在的档）；
+ *   ② 没给 `--design-state`，稿有门控块却一档都没显示（= 量到的是空壳）。
+ * 都不许静默按「页面态」对比。 */
+const badToken = args.designState !== null && !designStateTokens.forTokens.includes(args.designState)
+const stateMismatch = badToken || (args.designState === null && designStateInfo.gated > 0 && designStateInfo.visible === 0)
+if (args.designState === null && designStateInfo.gated > 0 && designStateInfo.visible === 0) {
+  notes.push(`state-mismatch：稿有 ${String(designStateInfo.gated)} 个 [data-for] 门控块，当前一档都没显示 —— 这是「页面态」比对，不是夹具打开的那个界面。可用态：[${designStateTokens.usable.join(',') || '无'}]；加 --design-state <name> 重跑`)
+}
+if (badToken) {
+  notes.push(`state-mismatch：--design-state ${args.designState} 不在稿的 data-for 集合里（可用：[${designStateTokens.forTokens.join(',') || '无'}]）`)
+}
 
 for (const c of entries) {
   /* `:visible` 是必须的：稿把一屏的 8 种状态都写在同一个 DOM 里（`[data-for]` + `display:none`），
@@ -361,8 +444,9 @@ lines.push(`- 设计稿：\`${space.designDir}/${screen.design}\`（视口 ${arg
 lines.push(`- 实现：\`${HARNESS_DIR.replace(REPO + '\\', '')}\\${screen.impl}\`（视口 ${slot.width}×${slot.height}）`)
 lines.push(`- 映射表：\`style-map.json\` ${map.components.length} 条组件 / 本屏参与 ${entries.length} 条`)
 if (designStates !== null) {
-  lines.push(`- 稿声明状态：${designStates.join(' / ')}（本工具目前只比**默认状态**；其余状态要有夹具页才能比）`)
+  lines.push(`- 稿声明状态：${designStates.join(' / ')}`)
 }
+lines.push(`- 稿的 data-state：${designStateInfo.applied === null ? '**未设置（按页面态比对）**' : `\`${designStateInfo.applied}\``}（门控块 ${String(designStateInfo.gated)} 个 / 可见 ${String(designStateInfo.visible)} 个；可用态：[${designStateTokens.usable.join(',') || '无'}]）${stateMismatch ? ' ⚠ **state-mismatch**' : ''}`)
 lines.push('')
 lines.push(`**「改」${changed.length} 行**（样式 ${styleChanged.length} / 尺寸 ${geometryChanged.length}），折叠成 **${folded.length} 条待改声明** · 缺 ${missing.length} · 多 ${extra.length} · 文案 ${textRows.length} · ✓ 未列`)
 lines.push('')
@@ -436,7 +520,7 @@ if (args.md !== null) {
 }
 if (args.json !== null) {
   mkdirSync(dirname(resolve(artifactPath(args.json))), { recursive: true })
-  writeFileSync(artifactPath(args.json), JSON.stringify({ space: args.space, screen: args.screen, slot, designBaseline, implBaseline, counts: { changed: changed.length, style: styleChanged.length, geometry: geometryChanged.length, missing: missing.length, extra: extra.length, folded: folded.length, accepted: acceptedRows.length }, entries, folded, accepted: acceptedRows, results, notes }, null, 2))
+  writeFileSync(artifactPath(args.json), JSON.stringify({ space: args.space, screen: args.screen, slot, designBaseline, implBaseline, designState: args.designState, stateMismatch, designStateInfo, designStateTokens, counts: { changed: changed.length, style: styleChanged.length, geometry: geometryChanged.length, missing: missing.length, extra: extra.length, folded: folded.length, accepted: acceptedRows.length }, entries, folded, accepted: acceptedRows, results, notes }, null, 2))
 }
 if (args.emitMap) {
   const mapMd = []
@@ -457,6 +541,9 @@ return {
   textRows,
   accepted: acceptedRows,
   entries,
+  designState: args.designState,
+  stateMismatch,
+  designStateInfo,
 }
 }
 
@@ -512,11 +599,16 @@ function rollup(runs, a) {
   out.push('')
   out.push('## 逐屏')
   out.push('')
-  out.push('| 屏 | 「改」行 | 折叠 | 缺 | 多 | 文案 |')
-  out.push('| --- | --- | --- | --- | --- | --- |')
-  for (const r of runs) out.push(`| \`${r.screen}\` | ${r.changed} | ${r.folded.length} | ${r.missing.length} | ${r.extra.length} | ${r.textRows.length} |`)
+  out.push('| 屏 | 「改」行 | 折叠 | 缺 | 多 | 文案 | 稿态 |')
+  out.push('| --- | --- | --- | --- | --- | --- | --- |')
+  for (const r of runs) out.push(`| \`${r.screen}\` | ${r.changed} | ${r.folded.length} | ${r.missing.length} | ${r.extra.length} | ${r.textRows.length} | ${r.designState === null ? '页面态' : `\`${r.designState}\``}${r.stateMismatch === true ? ' ⚠' : ''} |`)
   out.push(`| **合计（未去重）** | **${runs.reduce((s, r) => s + r.changed, 0)}** | **${runs.reduce((s, r) => s + r.folded.length, 0)}** | ${runs.reduce((s, r) => s + r.missing.length, 0)} | ${runs.reduce((s, r) => s + r.extra.length, 0)} | ${runs.reduce((s, r) => s + r.textRows.length, 0)} |`)
   out.push('')
+  const mism = runs.filter((r) => r.stateMismatch === true).map((r) => `\`${r.screen}\``)
+  if (mism.length > 0) {
+    out.push(`> ⚠ **state-mismatch（${String(mism.length)} 屏）**：${mism.join(' / ')} —— 稿有 \`[data-for]\` 门控块但当前一档都没显示，这些屏比的是「页面态」，与夹具打开的那个界面不是同一个。加 \`--design-state <name>\` 重跑；可用态用 \`--list-states\` 查。`)
+    out.push('')
+  }
   out.push(`**去重后唯一待改声明 ${String(uniq.size)} 条**：真待改 **${String(real)}** · 待定(pending) ${String(pending)} · 骨架 ${String(skeleton)} · 缺组件 ${String(bucket['missing-component'])} · 映射占位 ${String(bucket.placeholder)}`)
   out.push('')
   out.push('> 归类说明：`待改` = 同语义元素、改 CSS 就能对齐；`pending` = 等用户裁定的结构问题（不进待改）；`骨架` = 全空间共用的外壳，改 1 处全空间受益；`缺组件` = 稿有而实现没有，需单独立项；`映射占位` = 两边元素语义不同，比出来的数字不可直接当待改。')
