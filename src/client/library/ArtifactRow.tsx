@@ -15,10 +15,10 @@ import { useId } from 'react'
 import {
   ARTIFACT_BADGE_LABEL_KEY, ARTIFACT_CAPABILITY_LABEL_KEY, ARTIFACT_KIND_LABEL_KEY,
   type ArtifactBadge, type ArtifactCapability, type ArtifactRow,
-} from '../../ui/artifact-view.ts'
-import type { UiT } from '../../ui/i18n.ts'
+} from '../../ui/library/artifact-view.ts'
+import type { UiT } from '../../ui/i18n/i18n.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { relTime } from '../../ui/overview-view.ts'
+import { relTime } from '../../ui/overview/overview-view.ts'
 import { Badge, Button, Chip, Spinner } from '../common/primitives/ui.tsx'
 import { ExpandChevron } from '../common/primitives/Icon.tsx'
 import { MoreMenu } from '../common/primitives/MoreMenu.tsx'

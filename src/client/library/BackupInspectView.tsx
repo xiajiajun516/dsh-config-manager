@@ -5,7 +5,7 @@
  * 所以整块搬到这里 —— **不做第二份实现**（渲染模型本来就是共享的纯函数）。
  * 分区清单 + 差异摘要徽章 + 逐项变更列表（限高内滚）。只读，不提供任何执行入口。
  */
-import { inspectGroupedChanges, inspectSections, inspectSummary, type InspectGroupKey } from '../../ui/backup-inspect.ts'
+import { inspectGroupedChanges, inspectSections, inspectSummary, type InspectGroupKey } from '../../ui/backup/backup-inspect.ts'
 // 脱敏：计划项文本由宿主拼装，渲染前必须过 redact（安全自查）
 import { redact } from '../../security/redaction.ts'
 import type { BackupInspectResult } from '../api.ts'

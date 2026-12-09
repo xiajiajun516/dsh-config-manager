@@ -7,7 +7,7 @@
  *
  * 时间是模型给的 ISO（`pair.iso`），本地化在这里做：`src/ui/` 不掺 locale。
  */
-import type { ArtifactRow as ArtifactRowModel } from '../../ui/artifact-view.ts'
+import type { ArtifactRow as ArtifactRowModel } from '../../ui/library/artifact-view.ts'
 import css from '../config-manager.module.css'
 
 export interface ArtifactDetailProps {

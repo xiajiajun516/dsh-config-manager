@@ -14,7 +14,7 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '../../..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-const TABLE = read('src/client/common/DiffTable.tsx')
+const TABLE = read('src/client/common/data/DiffTable.tsx')
 const PLAN = read('src/client/library/RestorePlanView.tsx')
 const ROLLBACK_PANE = read('src/client/recovery/RollbackDiffPane.tsx')
 const CSS = read('src/client/config-manager.module.css')
