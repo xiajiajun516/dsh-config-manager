@@ -14,7 +14,7 @@
  *
  * 610×688 ≠ 真机 564×690（skill `sync-page-design` 的口径）：
  *   差 46px 宽。Mockup 的外壳与真机外壳不是同一套尺寸，比对时必须先归一，
- *   否则「差异 3%」全被尺寸差吃掉。归一策略见 `docs/plans/2026-12-08-ui-rebuild/verify.md`。
+ *   否则「差异百分比」全被尺寸差吃掉。归一策略见 `docs/plans/2026-12-08-ui-rebuild/verify.md`。
  */
 
 /** 打开 Mockup 用的视口（外壳按 1280 宽设计）。 */
@@ -29,8 +29,8 @@ export const SLOT_SIZE = { width: 610, height: 688 }
 /** 真机槽位尺寸（`sync-page-design` skill 口径），归一时的目标尺寸。 */
 export const DEVICE_SLOT_SIZE = { width: 564, height: 690 }
 
-/** 重构验收：差异像素占比低于此值才算「与 Mockup 一致」。 */
-export const MAX_DIFF_PIXEL_RATIO = 0.03
+/** 重构验收：差异像素占比低于此值才算「与 Mockup 一致」（0.10 = 10%，用户 12-09 放宽；原 0.03）。 */
+export const MAX_DIFF_PIXEL_RATIO = 0.1
 
 /** 基准图目录（PNG 不进 git，清单进 git）。 */
 export const OUT_DIR = 'docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots'

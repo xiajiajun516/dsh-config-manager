@@ -4,7 +4,7 @@
  * 三件事被钉在这里，避免每人自己写一套：
  *   1. 视口 1280×800（Mockup 外壳的画幅；槽位是里面的 610×688 元素）
  *   2. 截图输出目录
- *   3. diff 阈值 maxDiffPixelRatio = 0.03（重构验收线）
+ *   3. diff 阈值 maxDiffPixelRatio = 0.10（重构验收线，用户 12-09 由 0.03 放宽）
  *
  * 尺寸与阈值的**唯一来源是 `docs/plans/2026-12-08-ui-rebuild/audit/shot-spec.mjs`**，
  * 这里只做转手，不重新定义。改尺寸改那份。

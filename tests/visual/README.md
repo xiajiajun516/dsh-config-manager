@@ -12,7 +12,7 @@
 ## 三件事必须先读
 
 1. **尺寸与阈值的唯一来源**：`docs/plans/2026-12-08-ui-rebuild/audit/shot-spec.mjs`
-   （视口 1280×800 / 槽位 `[data-slot="main"]` / 610×688 / diff 0.03）
+   （视口 1280×800 / 槽位 `[data-slot="main"]` / 610×688 / diff 0.10）
 2. **基准图怎么来的**：`audit/capture-baseline.mjs`（45 屏 / 131 张，PNG 不进 git，`manifest.json` 进 git）
 3. **Mockup 截图 ≠ 真机截图**：Playwright 截的是浏览器渲染。DSH 插件真机还有外壳（`dsh-shell.css`）、
    宿主字体、滚动条、DPI 缩放 —— 真机验证要起 DSH。拿 Mockup 截图当「真机验证」是造假。
