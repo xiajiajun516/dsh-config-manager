@@ -998,10 +998,7 @@ body {
   cursor: pointer;
 }
 
-/* 菜单里的分隔线（`MoreMenuItem[]` 的 `kind:'separator'`，2026-12-09 同步页需求单 ①）：
-   危险动作分组前的一条 0.5px 发丝线。**由数据决定位置**，不是 `[data-danger]::before` 伪元素 ——
-   伪元素会让每一个 danger 项都带线，而线只在危险分组之前出现一次。
-   `role="separator"` 由组件给；这里只管外观，不参与 .selectOption 的悬停/选中态。 */
+/* 分隔线位置由 MoreMenuItem 的 separator 决定，不用伪元素 —— 理由见 DESIGN.md「菜单」。 */
 .selectMenuSeparator { height: 0.5px; background: var(--cm-line-1); margin: 4px 0; }
 
 .selectOption[data-active] {
@@ -4185,11 +4182,7 @@ button.rowListItem:hover:not(:disabled) {
   text-overflow: ellipsis;
 }
 
-/* 页面级概览的四格（2026-12-09 同步页需求单 ②）：值提到 title 档 13px。
-   为什么不改 `.factValue` 本身：它被 12 处共用（KeyValueList / StatTile / BackupScheduleCard），
-   改它等于全站动，而这只是**一屏**的诉求。
-   为什么不开新字号档：`DESIGN.md §4.1` 已把 18px 裁到 13px，新开「指标数字」档要走文档先行
-   + 改 4 条守卫，为四个数字不划算。用属性选择器 = 调用方在容器上写 `data-emph`，不改 import。 */
+/* 页面级概览专用：值提到 title 档。为什么不动 .factValue —— 见 DESIGN.md「事实网格」。 */
 .factGrid[data-emph] .factValue { font-size: var(--cm-fs-title); }
 
 /* 保留策略段（issue #143）：这份设置同时管远程快照与定时备份，所以在「定时备份」卡里

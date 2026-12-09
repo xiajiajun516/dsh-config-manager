@@ -342,6 +342,21 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
 | 数据表 | 行分隔线 `0.5px border-l2`（含全站 9 处行分隔线），表头 11px `label-tertiary` |
 | 骨架 | `--cm-skeleton`（原生 skeleton 底色） |
 
+**菜单里的分隔线（2026-12-09，同步页需求单 ①）**：`MoreMenu` 的危险动作分组前有一条 0.5px 发丝线。
+
+- **分隔是数据，不是样式附属**。`MoreMenuItem` 是判别联合，其中一支是 `{ kind: 'separator' }`；
+  调用方在 items 数组里放一条决定**线在哪**。`common/MoreMenu.tsx` 渲染成 `<div role="separator">`。
+- **为什么不用 `[data-danger]::before` 伪元素**：伪元素会让**每一个** danger 项都带线，而线只在
+  危险分组之前出现一次。用伪元素就必须再加一条「第一个 danger 项」的选择器（`:first-of-type`
+  在混合项里不成立），等于把数据形状编码进 CSS 的后代组合里 —— CSS 没有能力知道哪个是「分组」。
+- **`options` 必须从 `selectable`（过滤掉 separator 之后的集合）生成，不能从 `items`**：
+  否则键盘 ↑/↓ 会停在分隔线上（它不可聚焦，高亮却不响应是死键），
+  且 `commit(index)` 的索引会与真实项错位一档 —— 点「删除」执行的是上一项。
+  过滤放在生成 options 的那一处，键盘导航 / `initialActiveIndex` / `commit` 就全部自动正确。
+- **组件侧不变量由守卫钉住**：`common/controls/controls-guard.test.ts` 的 `C-06` 断言
+  separator 行不带 `onClick` / `onMouseEnter` / `tabIndex` / `data-active` / `data-danger`，
+  且 `options` 的来源是 `selectable`。
+
 **徽章四态修复**：`ui.tsx` 原先拼的 `badgeOk/badgeInfo` 等类名在 CSS Modules 表里**从未存在**，
 四态徽章长得一模一样；现在 ① 走原生 Tag 调色板（success/info/warning/danger），② 回落路径也补上了
 `.badge[data-kind]` 的同口径 tint —— 两条路径语义来自同一张映射表。
