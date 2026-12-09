@@ -34,6 +34,7 @@ test('P2-1 Exporter：有 diagnostics 的分区会合入 ExportReport.diagnostic
     const adapter = new PluginDataAdapter('pluginData', { sources: [], env: {} });
     const out = await new Exporter({ ctx: ctx as HostContext, adapters: [adapter] }).export({
       includeSecrets: false,
+      only: ['pluginData'],
       outPath: path.join(tmp, 'out.zip'),
     });
     const diag = out.report.diagnostics?.find((d) => d.code === 'declaration.invalid-path');
