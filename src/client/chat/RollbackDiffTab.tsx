@@ -61,7 +61,7 @@ export function RollbackDiffTab({ port, rt, useTabInfo }: RollbackDiffTabProps) 
   if (target === null) return <Empty>{rt('rollback.diff.failed')}</Empty>
   // 侧栏标签页的空间里没有别处写路径（标签标题会被截断），文件头由差异表自己画；
   // fill：正文是这一屏的唯一内容 ⇒ 撑满宿主高度（用户 2026-10-14：不要自己再留一道滚动条）
-  return <RollbackDiffPane state={state} rt={rt} title={target.path} fill />
+  return <RollbackDiffPane state={state} rt={rt} title={target.path} fill layout="unified" />
 }
 /** 芯片位的注入面（只有文件类型图标的外部来源）。 */
 export interface RollbackDiffTabTitleInjected {

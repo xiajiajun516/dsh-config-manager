@@ -512,7 +512,8 @@ test('气泡与动作行逐值对齐宿主：圆角 xl(20px) / 内边距 10·16 
   // ④ 时刻与文件卡
   const time = noComment.match(/\.chatEntryTime\s*\{[^}]*\}/)?.[0] ?? ''
   assert.notEqual(time, '', '必须能定位 .chatEntryTime 规则块')
-  assert.match(time, /font-size:\s*var\(--cm-fs-second\)/, '时刻必须用宿主的次级字号镜像（13px 档）')
+  // C-1 定稿（2026-12-09）：时刻走 `--cm-fs-meta`（11px 档）—— 稿动作行的规格
+  assert.match(time, /font-size:\s*var\(--cm-fs-meta\)/, '时刻必须用 meta 字号（11px 档，C-1 定稿）')
   assert.match(time, /padding-right:\s*var\(--cm-sp-6\)/, '时刻右侧必须留宿主的 12px')
   const card = noComment.match(/\.chatFileCard\s*\{[^}]*\}/)?.[0] ?? ''
   assert.notEqual(card, '', '必须能定位 .chatFileCard 规则块')
