@@ -192,4 +192,106 @@ lightningcss 的 CSS Modules 会给**文件里每个类选择器**加本文件�
 它们引用的 `restorePlan*` / `inspect*` / `pull*` / `report*` 定义在 `page-export-import` / `widget-merge-market` 节里 ——
 切它们就得让 library import 别的空间层，属于归属问题，留待裁决（明细见 W166 报告）。
 
+## 9. Step A′ 去重对账（W166，2026-12-09 收尾）
+
+> 口径：行数一律按**字节里的 `\n` 个数**（`readFileSync` + `match(/\n/g)`），
+> 不用 PowerShell `Get-Content` —— 本机实测同一文件两者差 501 行（8467 vs 8968），
+> `Get-Content` 在这批文件上不可信，用它算出来的行数一律作废。
+> 类名一律以 **lightningcss 编译后的 exports** 为准；正则只作交叉印证。
+
+### 9.1 类名集合对账
+
+| 量 | 数 |
+| --- | ---: |
+| 主文件 `config-manager.module.css`（lightningcss exports） | **803** |
+| 主文件（去注释后 `/\.([A-Za-z_][\w-]*)/` 正则） | 786 |
+| 12 个分片并集（lightningcss exports） | **805** |
+| 12 个分片并集（去注释正则） | 788 |
+
+- **差集（主有分片无）= 0**
+- **差集（分片有主无）= 2**：`artifactChip`、`artifactMore` ——
+  不是丢内容，是 §7.1 的**钩子类**（空间层把自己的类透传给公共原语用，源文件里本来没有）。
+  已登记在 `w159-verify.mjs` 的 `HOOK_CLASSES` 白名单。
+- 原始正则（含注释文本）口径：主 846 / 分片 849，多出的 3 个是
+  `artifactChip`、`artifactMore`、`module`（来自注释里的 `.module.css` 字样），非真实类。
+
+判定：**类名零丢失、零多余**（钩子类按白名单计）。
+
+### 9.2 行数对账
+
+| 量 | 行 |
+| --- | ---: |
+| 主文件 | **8968** |
+| 12 个分片合计 | **9140** |
+| 其中各文件头（注释块 + 后随空行）合计 | 159 |
+| 差值（分片 − 主） | **+172** |
+| 扣掉文件头后的残差 | **+13** |
+
+残差 13 行的构成：20 个 section 末尾空行在拼接时的归并（`w159-split.mjs` 用 `\n\n` 连接）
+＋ `page-library.module.css` 头部多出的搬家说明行。**不是内容差异** ——
+内容有没有少，用下面这条判据单独证，不靠行数：
+用当前主文件重跑切分到 `.tmp/expected/`，10 个非 base 分片与实际文件**逐字节相同**（`Buffer.equals`）；
+base 搬库后再做「整块减去搬走区间」的**行级多重集比对**，只剩 3 行差异，
+全部是 §7.1 的刻意改写（`.chip` → `.artifactChip`、`.navMoreRoot` → `.artifactMore` ×2）。
+
+### 9.3 base.module.css 减少的行去哪儿了
+
+重切产出 → 搬库后 → 实际落盘：`3626 行 body → 3508 行 body → 3529 行（含 21 行文件头）`。
+
+| 去向 | 行 |
+| --- | ---: |
+| 搬到 `page-library.module.css`（37 条顶层规则 + 1 条 `@media` 子规则，逐字搬运） | 142 行能在 page 里逐字找到 |
+| 搬家时连带搬走的注释块（描述已搬走规则的注释） | 14 |
+| 连续空行压成 2 个（搬家处的断口） | 5 |
+| 刻意改写的 3 条 selector（旧写法消失、新写法在 page 里） | 3 |
+| 其余（`@media` 内未搬的 10 条子规则与它们的注释原样留下） | 0（不增不减） |
+
+**产物库时间线段的权威归属（逐条）**：
+
+| 类 | 现在定义在哪 | base 里还有吗 |
+| --- | --- | --- |
+| `.artifactList` / `.artifactRow` / `.artifactRowHead` / `.artifactAxis` / `.artifactDot` / `.artifactExpand` / `.artifactMain` / `.artifactTitle` / `.artifactName` / `.artifactNameMono` / `.artifactMeta` / `.artifactBadges` / `.artifactActions` / `.artifactDetailWrap` / `.artifactDetailInner` / `.artifactDetail` | `page-library.module.css` | **没有**（`base` 里 `.artifact*` 开头的规则行 = 0，只剩 2 处注释文字引用） |
+| `.artifactChip` / `.artifactMore`（钩子） | `page-library.module.css` | 没有（源文件里本就没有） |
+| `.rowPrimary` | 只在 `page-library.module.css` 作为 `.artifactActions .rowPrimary` 出现 | 源文件与 base 都没有单独定义，不是原语 |
+
+**哪些是权威**：`config-manager.module.css` 仍是当前唯一生效路径（102 个 tsx 还 import 它，
+`main` 里的副本必须留着，否则中间态白屏）；`page-library.module.css` 是产物库的**唯一分片副本**，
+`base.module.css` 已删干净 —— **不存在两份分片副本**。等 Step 6 删主文件时，
+主文件里的这份副本随之消失，不会残留。
+
+**没搬走、留在 base 的**：`diffUnified` 一族 7 处。它被 `src/client/common/data/DiffTable.tsx`
+（以及恢复计划的差异视图）使用，跨空间 → 归属待裁决，不跟着产物库走。
+
+### 9.4 「切 import 后样式不丢」的验证命令与实测退出码
+
+| 命令 | 退出码 | 结果 |
+| --- | ---: | --- |
+| `node .tmp/w159-verify.mjs` | **0** | 12 个分片全部 lightningcss 编译通过；并集 805 / 源 803；缺失 0、多余 0（钩子 2 已白名单） |
+| `node .tmp/w166-refcheck.mjs` | **1** | 扫 106 个 import CSS 的文件、**2297 处** `css.*` / `page.*` 引用；唯一命中是 `MoreMenu.tsx` 注释里的示例写法 `css.x`，判定**误报**，真实缺失 0 |
+| `npm run build` | **0** | `Build complete in 2006ms` |
+| `npm run check:css` | **0** | 44 项守卫全过；`[css-orphans]` 报孤儿 7 类（报告模式，不阻断） |
+| `node docs/plans/2026-12-08-ui-rebuild/audit/harness/build.mjs` + `compare_design(library, 1280x800)` | — | **0.7%**（切分前基线 0.7%） |
+
+**孤儿 7 类的解释**（不是真孤儿）：`.artifactDetail`/`.artifactDot`（文档在描述）+
+`.artifactBadges`/`.artifactMain`/`.artifactMeta`/`.artifactName`/`.artifactNameMono`（可随时删）。
+它们都是**主文件里的产物库副本**，在 3 个 tsx 切到 `page-library` 之后失去引用。
+`check-css-orphans.mjs` 现在只扫主文件，看不见 `page-library.module.css` ——
+这正是 §5 说的「守卫硬编码单文件」，**Step C 必须改成多文件**，否则每切一个目录就多出一批假孤儿。
+
+**A/B 排除法（这一步的关键证据）**：把 `ArtifactRow` / `ArtifactDetail` / `LibraryPanel`
+的 import 临时回退成 `config-manager.module.css`、其余不动，重出图 → **0.7%**；
+切回 `base` + `page-library` → **0.7%**。两次同值 ⇒ 切 import 没有改变渲染。
+
+### 9.5 本轮的并发写入事故（写进文档，避免重犯）
+
+同一时段有另一个写者在对同一批文件做同样的工作，实测到的现象：
+
+- `base.module.css`、3 个 library tsx 在工作区里被**回滚到 HEAD**，`page-library.module.css`（未跟踪）被删掉；
+- 两次读取之间文件行数变化（`base` 3263 → 3705 → 3477 → 3522），测到的中间态里 `page-library` 缺选择器行；
+- 复核时发现这批改动已被另一个提交 `bdacfe62` 收录（含 `base` / `page-library` / 3 个 tsx / 本节文档）。
+
+后果与结论：拆分期间 `src/client/*.module.css` 的写权限必须收敛到一个人；
+任何一次 `w159-split.mjs --apply` 都会覆盖手工编辑过的分片（§6 的警告就是这么来的）。
+测量一律先拍 sha、连测两次确认盘面稳定，再取数。
+
 
