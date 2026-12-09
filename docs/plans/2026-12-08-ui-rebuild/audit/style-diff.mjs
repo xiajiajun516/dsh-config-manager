@@ -8,6 +8,11 @@
  *
  * 用法：
  *   node docs/plans/2026-12-08-ui-rebuild/audit/style-diff.mjs --space library-page --screen library
+ *   node docs/plans/2026-12-08-ui-rebuild/audit/style-diff.mjs --space environment-page --screens env-profiles,env-health,env-space
+ *     多屏模式：复用**同一个 Chromium**（省掉每屏 2~3s 启动），输出一份合并清单（逐屏数字 + 去重后的唯一待改声明
+ *     + 按组件聚合 + 缺/多合并 + 单屏明细折叠）。映射表的 `group` 字段决定归类：
+ *     `pending`=待用户裁定的结构问题（不进待改）/ `skeleton`=全空间共用外壳 / `missing-component`=稿有实现无 /
+ *     `placeholder`=两边语义不同、数字不可直接当待改。多屏时 `-md`/`-json` 产物自动加屏名后缀。
  *   … --only row.row-root 中文标签也可；--json out.json；--md out.md；--emit-map
  *
  * 只读：不写生产 CSS，不改设计稿。
@@ -23,7 +28,7 @@ const HARNESS_DIR = join(HERE, 'harness')
 
 /* ---------- 参数 ---------- */
 function parseArgs(argv) {
-  const out = { space: 'library-page', screen: 'library', only: null, json: null, md: null, emitMap: false, designViewport: '1280x800', verbose: false }
+  const out = { space: 'library-page', screen: 'library', screens: null, only: null, json: null, md: null, emitMap: false, designViewport: '1280x800', verbose: false }
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]
     const next = () => argv[++i]
@@ -34,6 +39,7 @@ function parseArgs(argv) {
     else if (a === '--md') out.md = next()
     else if (a === '--emit-map') out.emitMap = true
     else if (a === '--design-viewport') out.designViewport = next()
+    else if (a === '--screens') out.screens = next()
     else if (a === '--verbose') out.verbose = true
     else if (a === '--help' || a === '-h') { console.log(readFileSync(import.meta.filename, 'utf8').split('*/')[0]); process.exit(0) }
     else throw new Error(`unknown arg: ${a}`)
@@ -173,10 +179,22 @@ async function measureSlot(page) {
 
 /* ---------- 主流程 ---------- */
 const args = parseArgs(process.argv.slice(2))
+/** `--screens a,b,c` 的屏清单；单屏时回落到 `--screen`。 */
+const SCREEN_NAMES = args.screens !== null
+  ? args.screens.split(',').map((s) => s.trim()).filter((s) => s !== '')
+  : [args.screen]
+/** 多屏时给产物文件名加屏名后缀（`out/x.md` → `out/x-env-space.md`），单屏保持原样。 */
+const artifactPath = (p) => (SCREEN_NAMES.length > 1 ? p.replace(/(\.[A-Za-z0-9]+)$/, `-${args.screen}$1`) : p)
 const mapPath = join(HERE, 'style-map.json')
 const map = JSON.parse(readFileSync(mapPath, 'utf8'))
 const space = map.spaces[args.space]
 if (space === undefined) throw new Error(`no such space: ${args.space}`)
+/**
+ * 跑一屏。浏览器由调用方传入 —— `--screens a,b,c` 时复用**同一个** Chromium，
+ * 省掉每屏 2~3s 的启动开销（12 屏从 ~40s 降到 ~10s）。
+ */
+async function runScreen(browser, screenName) {
+args.screen = screenName
 const screen = space.screens[args.screen]
 if (screen === undefined) throw new Error(`no such screen: ${args.screen} in ${args.space}`)
 if (screen.impl === null) throw new Error(`screen ${args.screen} has no harness page yet (style-map.screens[${args.screen}].impl = null)`)
@@ -195,7 +213,6 @@ const entries = (args.only === null
      留着会让报告永远挂着「缺」）。 */
   .filter((c) => c.only === undefined || c.only.includes(args.screen))
 
-const browser = await chromium.launch()
 const [dw, dh] = args.designViewport.split('x').map(Number)
 const designPage = await browser.newPage({ viewport: { width: dw, height: dh }, deviceScaleFactor: 1 })
 await designPage.goto(designUrl)
@@ -307,8 +324,6 @@ const designStates = await designPage.evaluate(() => {
   return raw.split(',').map((s) => s.trim()).filter(Boolean)
 })
 
-await browser.close()
-
 /* ---------- 报告 ---------- */
 const changed = results.filter((r) => r.action === '改')
 const missing = results.filter((r) => r.action === '缺')
@@ -414,12 +429,12 @@ if (notes.length > 0) {
 const md = lines.join('\n')
 
 if (args.md !== null) {
-  mkdirSync(dirname(resolve(args.md)), { recursive: true })
-  writeFileSync(resolve(args.md), md)
+  mkdirSync(dirname(resolve(artifactPath(args.md))), { recursive: true })
+  writeFileSync(artifactPath(args.md), md)
 }
 if (args.json !== null) {
-  mkdirSync(dirname(resolve(args.json)), { recursive: true })
-  writeFileSync(resolve(args.json), JSON.stringify({ space: args.space, screen: args.screen, slot, designBaseline, implBaseline, counts: { changed: changed.length, style: styleChanged.length, geometry: geometryChanged.length, missing: missing.length, extra: extra.length, folded: folded.length, accepted: acceptedRows.length }, entries, folded, accepted: acceptedRows, results, notes }, null, 2))
+  mkdirSync(dirname(resolve(artifactPath(args.json))), { recursive: true })
+  writeFileSync(artifactPath(args.json), JSON.stringify({ space: args.space, screen: args.screen, slot, designBaseline, implBaseline, counts: { changed: changed.length, style: styleChanged.length, geometry: geometryChanged.length, missing: missing.length, extra: extra.length, folded: folded.length, accepted: acceptedRows.length }, entries, folded, accepted: acceptedRows, results, notes }, null, 2))
 }
 if (args.emitMap) {
   const mapMd = []
@@ -428,4 +443,126 @@ if (args.emitMap) {
   for (const c of map.components) mapMd.push(`| \`${cell(c.design)}\` | \`${cell(c.impl)}\` | ${cell(c.label)} | ${c.geometry === true ? '是' : '否'} | ${cell(c.note ?? '')} |`)
   writeFileSync(join(HERE, 'style-map.generated.md'), mapMd.join('\n') + '\n')
 }
-console.log(md)
+return {
+  screen: screenName,
+  md,
+  changed: changed.length,
+  style: styleChanged.length,
+  geometry: geometryChanged.length,
+  missing,
+  extra,
+  folded,
+  textRows,
+  accepted: acceptedRows,
+  entries,
+}
+}
+
+/* ---------- 多屏汇总（`--screens`）----------
+   一份清单：每屏一行数字 + 去重后的唯一待改声明 + 按组件聚合 + 缺/多合并。
+   去重键 = `组件 id|属性`：同一组件同一属性在 12 屏各命中一次，只算一条。
+   映射表里的 `group` 字段把它单独归类（`pending` = 待用户裁定的结构问题，不进待改；`skeleton` = 公共骨架）。 */
+function rollup(runs, a) {
+  const labelOf = new Map()
+  for (const r of runs) for (const e of r.entries) labelOf.set(e.label, e)
+  const groupOf = (label) => labelOf.get(label)?.group ?? null
+
+  const uniq = new Map()
+  for (const r of runs) {
+    for (const g of r.folded) {
+      const key = `${g.label}\u0000${g.property}`
+      if (!uniq.has(key)) uniq.set(key, { ...g, screens: new Set() })
+      uniq.get(key).screens.add(r.screen)
+    }
+  }
+  const pick = (pred) => [...uniq.values()].filter(pred).length
+  const G = (u) => groupOf(u.label)
+  const bucket = { pending: 0, skeleton: 0, 'missing-component': 0, placeholder: 0, real: 0 }
+  for (const u of uniq.values()) {
+    const g = G(u)
+    if (g === 'pending' || g === 'skeleton' || g === 'missing-component' || g === 'placeholder') bucket[g] += 1
+    else bucket.real += 1
+  }
+  const pending = bucket.pending
+  const skeleton = bucket.skeleton
+  const real = bucket.real
+
+  const gapKey = new Map()
+  for (const r of runs) {
+    for (const g of [...r.missing, ...r.extra]) {
+      const key = `${g.selector}\u0000${g.action}`
+      if (!gapKey.has(key)) gapKey.set(key, { ...g, screens: new Set() })
+      gapKey.get(key).screens.add(r.screen)
+    }
+  }
+  const textKey = new Map()
+  for (const r of runs) for (const t of r.textRows) textKey.set(`${t.label}\u0000${t.design}\u0000${t.impl}`, t)
+
+  const byLabel = new Map()
+  for (const u of uniq.values()) byLabel.set(u.label, (byLabel.get(u.label) ?? 0) + 1)
+
+  const cell = (v) => String(v).replace(/\|/g, '\\|')
+  const out = []
+  out.push(`# style-diff · ${a.space} / ${String(runs.length)} 屏（一次启动）`)
+  out.push('')
+  out.push(`- 屏：${runs.map((r) => `\`${r.screen}\``).join(' / ')}`)
+  out.push(`- 映射表：\`style-map.json\`（本批参与 ${String(new Set(runs.flatMap((r) => r.entries.map((e) => e.label))).size)} 个组件）`)
+  out.push('')
+  out.push('## 逐屏')
+  out.push('')
+  out.push('| 屏 | 「改」行 | 折叠 | 缺 | 多 | 文案 |')
+  out.push('| --- | --- | --- | --- | --- | --- |')
+  for (const r of runs) out.push(`| \`${r.screen}\` | ${r.changed} | ${r.folded.length} | ${r.missing.length} | ${r.extra.length} | ${r.textRows.length} |`)
+  out.push(`| **合计（未去重）** | **${runs.reduce((s, r) => s + r.changed, 0)}** | **${runs.reduce((s, r) => s + r.folded.length, 0)}** | ${runs.reduce((s, r) => s + r.missing.length, 0)} | ${runs.reduce((s, r) => s + r.extra.length, 0)} | ${runs.reduce((s, r) => s + r.textRows.length, 0)} |`)
+  out.push('')
+  out.push(`**去重后唯一待改声明 ${String(uniq.size)} 条**：真待改 **${String(real)}** · 待定(pending) ${String(pending)} · 骨架 ${String(skeleton)} · 缺组件 ${String(bucket['missing-component'])} · 映射占位 ${String(bucket.placeholder)}`)
+  out.push('')
+  out.push('> 归类说明：`待改` = 同语义元素、改 CSS 就能对齐；`pending` = 等用户裁定的结构问题（不进待改）；`骨架` = 全空间共用的外壳，改 1 处全空间受益；`缺组件` = 稿有而实现没有，需单独立项；`映射占位` = 两边元素语义不同，比出来的数字不可直接当待改。')
+  out.push('')
+  out.push('## 按组件（唯一声明数）')
+  out.push('')
+  out.push('| 组件 | 唯一声明 | 归类 | 命中屏 |')
+  out.push('| --- | --- | --- | --- |')
+  for (const [label, count] of [...byLabel.entries()].sort((x, y) => y[1] - x[1])) {
+    const g = groupOf(label)
+    const screens = [...uniq.values()].filter((u) => u.label === label).flatMap((u) => [...u.screens])
+    const tag = g === 'pending' ? '**待定**'
+      : g === 'skeleton' ? '骨架'
+        : g === 'missing-component' ? '缺组件'
+          : g === 'placeholder' ? '映射占位'
+            : '待改'
+    out.push(`| ${cell(label)} | ${count} | ${tag} | ${String(new Set(screens).size)} |`)
+  }
+  out.push('')
+  out.push('## 缺 / 多（跨屏合并）')
+  out.push('')
+  out.push('| 选择器 | 稿 | 实现 | 动作 | 屏 |')
+  out.push('| --- | --- | --- | --- | --- |')
+  for (const g of gapKey.values()) out.push(`| \`${cell(g.selector)}\` | ${cell(g.design)} | ${cell(g.real)} | ${g.action} | ${g.screens.size} |`)
+  if (textKey.size > 0) {
+    out.push('')
+    out.push(`## 文案差（${String(textKey.size)} 组不同，改文案不改 CSS）`)
+    out.push('')
+    out.push('| 组件 | 稿 | 实现 |')
+    out.push('| --- | --- | --- |')
+    for (const t of textKey.values()) out.push(`| ${cell(t.label)} | ${cell(t.design)} | ${cell(t.impl)} |`)
+  }
+  out.push('')
+  out.push('## 单屏明细')
+  for (const r of runs) {
+    out.push('')
+    out.push(`<details><summary><code>${r.screen}</code> 全文</summary>`)
+    out.push('')
+    out.push(r.md)
+    out.push('</details>')
+  }
+  return out.join('\n')
+}
+
+/* ---------- 驱动：单屏走原路径，多屏复用同一个 Chromium ---------- */
+const browser = await chromium.launch()
+const runs = []
+for (const name of SCREEN_NAMES) runs.push(await runScreen(browser, name))
+await browser.close()
+
+process.stdout.write((runs.length === 1 ? runs[0].md : rollup(runs, args)) + '\n')

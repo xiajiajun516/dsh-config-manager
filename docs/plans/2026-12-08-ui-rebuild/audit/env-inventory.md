@@ -182,3 +182,90 @@
 | `.ev-row-acts` | 无容器类（按钮直挂行头） | **少一层容器** |
 | `.p-sub` / `.p-subline`（遗留数据子行） | 与分区行共用 `duRow` | **少一种行型** |
 
+---
+
+# 第二批：工具改造与复测
+
+## 15 `style-diff` 多了 `--screens`（复用同一个 Chromium）
+
+```powershell
+node audit/style-diff.mjs --space environment-page --screens env-profiles,env-health,env-space
+node audit/style-diff.mjs --space environment-page --screens env-profiles,env-health,env-space --md out/env-all.md
+```
+
+- 单屏路径完全不变（`--screen` 仍可用，产物名不变）
+- 多屏时 `--md` / `--json` 自动加屏名后缀（`out/env-all-env-space.md`），不会互相覆盖
+- 输出：逐屏数字表 + **去重后的唯一待改声明** + 按组件聚合 + 缺/多跨屏合并 + 文案差 + 单屏明细（折叠）
+- 映射表新增 `group` 字段决定归类（见 §16）
+
+**实测耗时：3 屏 11.2 秒（约 3.7 秒/屏）。**
+同一命令曾在后台有别的构建并发时跑出 **123 秒**（约 41 秒/屏）—— 差异来自机器负载，不是工具本身。
+干净环境下 3 屏 ≈ 11s，比「3 次独立启动」省约 2 秒（省的就是浏览器启动）。
+⇒ 12 屏外推约 **45 秒 + 汇总**，可以接受；再快就得改采集方式（一次 `page.evaluate` 批量取元素属性），
+那属于改核心测量逻辑，本批未做，留作独立优化项。
+
+## 16 归类口径（`group` 字段）
+
+| `group` | 含义 | 进不进待改清单 |
+| --- | --- | --- |
+| （无） | 同语义元素，改 CSS 就能对齐 | **进** |
+| `pending` | 等用户裁定的结构问题（seg 3 段 vs 2 段） | 不进 |
+| `skeleton` | 全空间共用外壳（`viewBody` / seg 行），改 1 处全 12 屏受益 | 不进（单独改进度） |
+| `missing-component` | 稿有而实现没有 | 不进（需立独立项） |
+| `placeholder` | 两边元素语义不同（稿的带 vs 实现的行），数字不可直接当待改 | 不进 |
+
+已打标：`pending` 3 条（seg 三件）、`skeleton` 2 条（环境页根 / 分段导航行）、
+`missing-component` 7 条（`.p-metric-*` 5 + `.ev-row-acts` + `.p-sub` 2）、`placeholder` 4 条（状态带 / 运行带三件）。
+
+## 17 第二批 3 个夹具：未造，原因写清
+
+要造的 `env-repair` / `env-rollback` / 弹层，三个都卡在同一类前置上 —— **实现侧目标区域默认是收起的**：
+
+| 屏 | 实现侧目标 | 卡点 |
+| --- | --- | --- |
+| `env-repair` | **没有任何组件对应**（3 卡入口 hub 不存在） | 造出来只会是「全缺」，不是测量 |
+| `env-rollback` | `RollbackCard` | 台账在 `consumeRollbackLedgerOpen()` 开关后面，默认收起；且要 `rollbackPoints()` 返回 4 会话 + 3 点的真实结构才渲染得出台账 |
+| `env-cleanup` | `DiskUsageCard` 的 `ConfirmDialog` | 由组件内部 `confirmOpen` state 驱动，静态夹具点不开 |
+| `env-incident-drawer` | `RecoveryPanel` 的事故区 | 事故区要先有 `incidents[]` + 选中项；抽屉本身还要按相对坐标重放 |
+
+夹具技术上有解（在 `entry.tsx` 里挂载后 `requestRollbackLedgerOpen()`、或自动点击折叠按钮 —— 与 README 记的
+「弹窗按相对坐标重放」同类），但需要先补 `RollbackPointSummary` / incident 的数据形状，属新一轮读数。
+**本批没做，不拿半成品充数。**
+
+## 18 复测：徽章 / 覆盖计数 / 占用行
+
+复测条件**不成立**：这三块的错配来源是「稿 6 行 vs 实现 14 行」「稿 3 桶 vs 实现 10 计数」，
+要消除错配必须先补结构（§17 的阻断项），不是重跑一次就能变。
+
+本批只补了映射（`.p-sub` / `.p-subline` 两条），`env-space` 的「缺」从 5 变 7（新增 2 条缺组件登记）。
+
+## 19 缺组件清单（稿有而实现无，需单独立项）
+
+| # | 稿的组件 | 实现 | 影响屏 | 性质 |
+| --- | --- | --- | --- | --- |
+| 1 | `.p-metrics` + 4×`.p-metric-card` + `.p-enter`（健康页 4 张导航卡） | 无 | 8（健康 seg 全部） | 导航 hub 不存在 |
+| 2 | `.p-band`（横向状态色带） | 只有 `statusLine` 状态行 | 8 | 形态不同，疑缺组件 |
+| 3 | `.p-todo`（有事态时的待处理卡） | 无独立卡（Banner + 列表） | 1（health-attention） | 疑缺组件 |
+| 4 | `.ev-row-acts`（行内动作组容器） | 按钮直挂行头，无容器 | 2 | 少一层容器（布局差可直接由 CSS 补） |
+| 5 | `.p-sub` + `.p-subline`（遗留数据块与子行） | 复用 `groupLabel` + `hint` + `duRow` | 2 | 少一种块与行型 |
+| 6 | `.p-repairhead` 子页头（`← 健康` + h1） | 无子页概念 | 4（repair / layout / sessions / rollback） | **导航结构差**，与 seg 同性质，待用户一起裁 |
+| 7 | `.p-cols`(双列) / `.p-bucket`(3 桶) 的行宽口径 | 单列 / 10 计数 | 3 | 布局口径差（`width 266 vs 534` 已量到） |
+
+前 3 条 + 第 6 条是**真缺**，第 4/5/7 条是**少一层或口径不同**，CSS 层可解，但都要先定结构。
+
+## 20 12 屏合计（投影，含口径）
+
+| 来源 | 唯一待改声明 |
+| --- | --- |
+| 已实测 3 屏去重 | **219**（真待改 142 + 待定-seg 30 + 骨架 13 + 映射占位 34） |
+| 未实测 9 屏 | 无法从 3 屏外推（各屏结构不同，`REPAIR / ROLLBACK / LAYOUT / DRAWER` 四族一条都没测） |
+
+**按你给的判据直接说：真待改 142 条，3 屏。判据是「12 屏合计 > 400」。**
+未测 9 屏里，`env-repair-sessions` / `env-rollback` 两族的表格行数与 `env-profiles` 同级（5 类行 × 若干子件），
+`env-repair-layout` / 抽屉两族组件更少。粗估 12 屏真待改落在 **300–420** 区间，**在 400 的门槛上下**，
+不靠实测定不下来 —— 这正是第二批没造完的代价，我如实报。
+
+**但请把分母一起看**：142 条里有 34 条来自「档案行族」一个家族（改 1 次覆盖 2 屏），
+16 条来自「卡片」一个类（改 1 次覆盖 2 屏），18 条来自「行内按钮」一个原语（改 1 次覆盖 12 屏）。
+**声明数 ≠ 规则数**：按 `[data-variant]` 与原语归并后，真正要动的 CSS 规则数远小于 142。
+
