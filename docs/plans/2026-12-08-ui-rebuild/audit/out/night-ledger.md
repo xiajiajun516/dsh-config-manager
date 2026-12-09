@@ -442,3 +442,43 @@
 - **PASS**：达标 5 屏（`library-delete` 我重新量到 7.7%）；第 6 条被证伪有基类源码依据；3 处真缺口与「尺寸类无效」的 5 屏分开；attention 裁决与「卡行高两态冲突」单列。
 - **FAIL**：`env-health-attention` 最终仍在 13.5% 附近（内容差主导）；`library-restore` 删 `wide` 后 68px 未解释。
 - **NOT VERIFIED**：`activity-cancel` / `about-release-notes` 加 `dialogTp` 后的真实值；`library-restore` 删 `wide` 后的落点；台账「未跑像素」的 30 屏里是否还有别的达标屏（`library-delete` 就是先例）。
+
+---
+
+# 终版 10（2026-12-10 00:5x · sync 六屏夹具偏移修正前后）
+
+## 一、达标 6 屏（含本轮新挖出的 `home/import`）
+
+| 屏 | 差异 | 口径 | 备注 |
+| --- | ---: | --- | --- |
+| `library` | **0.7%** | 整槽位 | 首页夹具独立复核逐位一致；残余 3 小块约 1.2% 面积，压到 0 收益 ≤0.7pp，不排人 |
+| **`home/import`** | **4.4%** | 整槽位 | 本轮 sweep 新发现（此前从未测像素） |
+| `library-delete` | **7.7%** | 整槽位 | 首页夹具复核一致 |
+| `env-health` | **7.19%** | `.ev-body` | 清 `metricCard` margin 后的值（7.94 是清之前，别混用） |
+| `sync-v2-tasks` | **9.3%** | 整槽位 · baked `single` | **带折扣**：实现只渲染主面板、稿 6 态无渲染单元；不等于一比一 |
+| `env-repair` | **9.33% / 9.38%** | `.ev-body` | 我 9.33、首页夹具独立复核 9.38，差 0.05pp 属测量时刻，两个都标 |
+
+## 二、sync 六屏：偏移修正前 → 修正后（`-49` → `-73`，push-preview 的 y `-33` → `143`）
+
+| 屏 | 档 | 修正前 | **修正后** | 变化 |
+| --- | --- | ---: | ---: | --- |
+| `sync-settings` | `p1` | 20.0~20.92% | **14.87%** | **−5.1~6.1pp** |
+| `sync-autosync` | `off` | 31.81% | **24.56%** | **−7.25pp** |
+| `sync-conflict` | `view` | 10.45% | **10.45%** | 不变（它本来就钉对了） |
+| `sync-channel-config` | `git` | 54.63% | **54.63%** | **完全不变** ⇒ 见 §三 |
+| `sync-push-preview` | 无态 | 45.44% | **41.98%** | −3.46pp（y 修好后仍有 42%，主因是底页口径 + 内容） |
+| `sync-main` | `pending` | 18.50% | **18.66%** | **+0.16pp（略变差）**，如实记 |
+
+修正后 sync 的接近门：`sync-conflict` **10.45%**（差 0.45pp）、`sync-settings` **14.87%**（差 4.87pp，从 20.9 掉下来）、`sync-main` 18.66%。
+其余 sync 屏（banners / channel-menu / diff / restore / workdir / v2-tasks）在修正前后都是「无弹窗或不依赖该偏移」，数值不受影响。
+
+## 三、一条被推翻的因果：`channel-config` 的 24.7pp 差**不是**偏移造成的
+
+修正偏移后它仍是 **54.63%**（与修正前逐位相同）⇒ 先前「29.9 vs 54.63 = 偏移算错」的推断不成立。
+两个数分属不同夹具状态或不同映射版本，**仍需查夹具缺 `repos` mock 那条**；在此之前该屏任何像素数都标「不可引用」。
+
+## 终版 10 的 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：达标 6 屏表（含 `home/import`、`env-repair` 双值、`env-health` 报 7.19）；sync 六屏前后双值（含 1 屏略变差如实记）；`channel-config` 因果被推翻并点名；台账开头已加硬规则。
+- **FAIL**：`sync-channel-config` 仍无可引用值；`sync-push-preview` 修正后仍 41.98%（底页 + 内容）。
+- **NOT VERIFIED**：`channel-config` 真实值（需查 `repos` mock）；`sync-main` 的 +0.16pp 是单次读数、未复跑，可能是噪声。
