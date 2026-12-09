@@ -244,9 +244,12 @@ const confirmItems = [
     conflict: {
       path: 'config/settings.json',
       kind: 'key',
-      local: '"theme": "light"',
-      remote: '"theme": "dark"',
-      ancestor: '"theme": "light"',
+      /* 稿的 `.sy-code` 是**四行 JSON**（`{ / "theme" / "fontSize" / "codeFontSize" / }`，实测 116px 高），
+         而这里原来喂单行字符串 ⇒ 实现侧 pre 只有 19px，卡片/行怎么对齐都差 97px/侧。
+         这种「夹具喂的文本形状与稿不同」会伪装成结构差，先修数据再谈结构。 */
+      local: JSON.stringify({ theme: 'dark', fontSize: 14, codeFontSize: 11 }, null, 2),
+      remote: JSON.stringify({ theme: 'light', fontSize: 15, codeFontSize: 11 }, null, 2),
+      ancestor: JSON.stringify({ theme: 'dark', fontSize: 13, codeFontSize: 11 }, null, 2),
       diff: '- "theme": "light"\n+ "theme": "dark"',
     },
   },

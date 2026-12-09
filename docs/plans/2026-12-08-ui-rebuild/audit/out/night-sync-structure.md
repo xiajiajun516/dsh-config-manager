@@ -195,8 +195,101 @@
 
 ---
 
-## 6. 验证与判定
+## 5.5 `sync-conflict` 结构方案（2026-12-09 第二轮补，只出方案）
 
+**现况 11.1%，差 1.1pp 进门**；本轮先把夹具数据修对，实测 **↓10.4%**（详见下）。
+
+### 5.5.1 现状取证（DOM 实测，不是看代码猜）
+
+**稿**（`sync-conflict.html` @ `data-state="view"`）：
+
+```
+[data-slot="main"] .sy
+  ├ header.sy-head          标题「冲突详情」+ .sy-meta（config/settings.json · 两边改了同一段）+ 关闭
+  └ .sy-conf3                grid，实测 grid-template-columns: 562px（**单列**）
+       ├ section.sy-card     562×155 @ y=159   ← head 560×37（.sy-ch-name「本地」 + .sy-ch-badge「sha256:4b1d…」）
+       │                                        + pre.sy-code 560×116（4 行 JSON）
+       ├ section.sy-card     562×155 @ y=323   ← 「远端」+ sha256:9f3c…
+       └ section.sy-card     562×155 @ y=488   ← 「共同祖先」+ sha256:2a0e…
+  （卡间距实测 9–10px；底部 .sy-acts「只读，不在这里做选择 / 返回差异」）
+```
+
+**实现**（`SyncConflictDetail.tsx`，被 `SyncConfirmView` 内联渲染在**合并任务面板**里）：
+
+```
+section.taskPanel（TaskShell：返回同步 / 从远端合并到本机）
+  ├ 步骤条 stepper（逐项确认 → 确认 → 执行 → 完成）
+  ├ 兼容性徽章行（兼容性：优秀 / 需人工决策 / 采用远端 8/9 / 警告×1）
+  ├ hint 行（勾选 = 导入该项…）
+  ├ 批量按钮行（全部保留当前配置 / 全部使用备份配置）
+  ├ 分组头 .conflictGroupHead（设置 11 项未采纳 / 全部保留本机 / 全部用远端）
+  └ .conflictDetail  484×330 @ (39,299)   ← **card 数 = 0**
+       ├ .conflictPreviewRow  460×58   ← .conflictPreviewLabel「本地」 + pre.conflictPreviewText
+       ├ .conflictPreviewRow  460×59   ← 「远端」
+       ├ .conflictPreviewRow  460×59   ← 「共同祖先」
+       ├ .conflictPreviewRow  460×78   ← 「差异」
+       └ .conflictPreviewRow  462×56   ← 「对象级逐字段对比」+ hint「暂无数据源…」
+```
+
+**三处差，按面积排序**：
+
+| # | 差 | 量级（实测） |
+| --- | --- | --- |
+| 1 | **容器**：稿是**专用页**（头 + meta + 3 卡占满 562 宽）；实现是**合并任务面板**（步骤条/徽章/hint/批量按钮/分组头 + 冲突块缩在 484 宽里） | 宽度 484 vs 562（左右各内缩 ~39px）、外加 4 段稿里没有的 chrome |
+| 2 | **形态**：稿 3 张卡（head 37 + code 116）；实现 3 条扁行（label 与 pre 同排） | 每条 58 vs 155 高；x 从 61 起 vs 稿 16 |
+| 3 | **散装件**：稿有 `sha256:…` 徽章（3 个）、`sy-acts` 底条；实现有「差异」「对象级逐字段对比」两条稿里没有的行 | 徽章无数据源（见 5.5.3） |
+
+### 5.5.2 本轮先修的那件（夹具数据，已做）
+
+稿的 `.sy-code` 是**四行 JSON**（116px），而夹具原来喂单行字符串（`'"theme": "light"'`）⇒ 实现侧 `pre` 只有 **19px**，卡片/行怎么对齐都差 97px/侧。**这种「夹具文本形状与稿不同」会伪装成结构差。**
+
+改法（只动 harness）：`local/remote/ancestor` 改成 `JSON.stringify({ theme, fontSize, codeFontSize }, null, 2)`。
+实测：实现 `pre` 19 → **96px**，`compare_design` **11.1% → 10.4%**（−0.7pp）。`style-diff` 条数不变（56，因为比的是声明不是位置）。
+
+### 5.5.3 改造方案（三个备选，推荐 C）
+
+| 方案 | 做法 | 要动 | 推算结果 |
+| --- | --- | --- | --- |
+| **A 专用页** | 冲突详情从任务面板里独立成一屏（头 + meta + `.sy-conf3` 三卡），任务面板只留入口 | `SyncConflictDetail.tsx` 重写容器 + `SyncConfirmView` 拆出 `view` 态 + 1 个新挂载点 + 新 CSS 类（卡/网格/代码块）+ 需要 `sha256` 数据源 | **可能进门**（<10%） |
+| **B 只换卡** | 保留任务面板，把 3 条扁行改成 3 张卡（head + code），加 sha 徽章 | `SyncConflictDetail.tsx`（~30 行）+ 3–5 个 CSS 类 | **进不了门**：宽度仍 484（任务体有内距）、卡在 panel 内偏左 39px；且徽章无数据源 |
+| **C 记结构差、不占队位**（推荐） | 不动实现，把它记进「结构差清单」 | — | 10.4% 保留在册 |
+
+**推荐 C 的理由（用数字，不是判断）**：
+1. 现在差的 0.4pp 不是「三张卡」造成的 —— B 做完，卡宽仍是 **484 vs 562**，横向整体错位 ~39px，这一块比卡形态本身更大。
+2. 稿的 head 右侧是 `sha256:…` 徽章，而 `ConflictPreviewInput` 只有 `{local, remote, ancestor, diff}`（`src/ui/sync/sync-conflict-preview.ts:12-17`），**没有 hash 字段**；要补徽章得往上扩数据契约（到 engine 的 `pendingMerge`），不是渲染层能解决的。
+3. 同一份数据在实现里被两处消费（`SyncConfirmView` 内联 + 冲突详情），改渲染会同时影响 `sync-confirm`——一屏的 0.4pp 要牵两屏，性价比不成立。
+
+⇒ **「这三张卡救不了这屏」**：真正的门是「专用页 vs 任务面板」的容器选择，那是产品级决定（要不要为冲突单独开一屏），不该在夜里动。
+
+### 5.5.4 风险（若将来走 A）
+
+| 风险 | 说明 |
+| --- | --- |
+| 数据分组逻辑 | `conflictPreviewSections()` 是纯函数（`src/ui/sync/sync-conflict-preview.ts`），**同一份数据换渲染**，不涉及取数；风险低 |
+| 与 `sync-confirm` 的耦合 | 冲突块内联在 `SyncConfirmView` 里（`view` 态由点击「看三方」进入），拆成独立页要同时改 `SyncConfirmView` 的态机 |
+| 与 `sync-diff` / `sync-main` | 只共享 `conflictPreviewSections` 与 CSS 类，**不动这两屏的渲染**；`sync-main` 的冲突徽章计数不受影响 |
+| 最小可逆切分 | 可先做「2 张卡」看效果（本地/远端），确认方向后再加祖先卡；单屏单提交，`git revert` 即回 |
+
+---
+
+## 5.6 顺带：sync 侧映射状态（结论：已清理干净）
+
+14 屏里剩下的「缺」共 8 条，逐条看过，**没有一条是映射写错**：
+
+| 屏 | 缺 | 性质 |
+| --- | --- | --- |
+| `sync-conflict` | `sync-meta` 1→0、`sync-card` 3→0 | 元素不存在（专用页的头/三卡）→ 结构差 |
+| `sync-confirm` | `sync-meta` 1→0、`sync-file` 5→0 | 同上（头 + 路径行，见 §5-C1/C2） |
+| `sync-main` | `sync-alert-warn` 1→0、`sync-badge` 4→2 | 前者=夹具没喂失败态；后者=**真实计数差**（稿 4 徽章、实现 2） |
+| `sync-diff` | `sync-badge` 5→4、`sync-file` 6→5 | 真实计数差（各少 1 个元素），不是选择器问题 |
+| `sync-banners` | `sync-alert` 3→0 / `sync-alert-soft` 2→0 | 提示带目录屏，实现不渲染（已判「假缺」） |
+| `sync-channel-config` | `sync-alert-soft` 1→0 | 稿的信息带在实现里无同类（实现那条是 warn） |
+
+⇒ **sync 侧映射已清理干净**，剩下的都是「元素不存在」或「真实计数差」，改映射只会把真差藏起来。
+
+---
+
+## 6. 验证与判定
 | 项 | 判定 | 依据 |
 | --- | --- | --- |
 | `sync-diff` 是否为真结构差 | **PASS（是）** | 5 种 `data-state` 全试，`.sy-veil` / `.sy-dialog` 计数均为 0；实现侧遮罩 562×664 覆盖整槽位 |
