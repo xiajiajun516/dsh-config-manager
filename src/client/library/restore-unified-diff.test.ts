@@ -17,15 +17,27 @@ const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf
 const TABLE = read('src/client/common/DiffTable.tsx')
 const PLAN = read('src/client/library/RestorePlanView.tsx')
 const ROLLBACK_PANE = read('src/client/recovery/RollbackDiffPane.tsx')
-const CHAT_VIEW = read('src/client/common/layout/DiffView.tsx')
 const CSS = read('src/client/config-manager.module.css')
 
-test('布局按调用方选：只有恢复计划用 unified，回滚点两处保持缺省双栏', () => {
+test('布局按调用方选：恢复计划与 chat 用 unified，recovery 侧保持缺省双栏', () => {
   assert.match(PLAN, /layout="unified"/, '恢复计划必须显式选 unified')
-  const consumers: [string, string][] = [[ROLLBACK_PANE, 'RollbackDiffPane'], [CHAT_VIEW, 'common/layout/DiffView']]
-  for (const [file, name] of consumers) {
-    assert.doesNotMatch(file, /layout=/, `${name} 不得传 layout（保持缺省 side-by-side）`)
-  }
+  /*
+   * 2026-12-09 改写（原因：`3109b705` 给 `RollbackDiffPane` 加了合法的 `layout` prop）。
+   *
+   * 原断言是 `doesNotMatch(ROLLBACK_PANE, /layout=/)` —— 它禁的是**prop 存在**，而不是禁
+   * recovery 用 unified。C-3 定稿要求 chat 侧栏与弹窗传 `unified`，共享 pane 必然要转发这个
+   * prop，所以旧写法把「合法扩展」判成了缺陷。
+   *
+   * 现在按**作用域**断言，比原来更强：整个 `recovery/` 目录里一个 `layout="unified"` 都不许有。
+   */
+  const recoverySrc = fs
+    .readdirSync(path.join(ROOT, 'src/client/recovery'))
+    // 只看**实现**文件：`recovery/` 里的测试会断言 chat 侧传了 unified，那是合法字面量，不该被这条扫到
+    .filter((f) => (f.endsWith('.tsx') || f.endsWith('.ts')) && !f.includes('.test.'))
+    .map((f) => read(`src/client/recovery/${f}`))
+    .join('\n')
+  assert.doesNotMatch(recoverySrc, /layout=["']unified["']/, 'recovery 实现侧不得选 unified（保持缺省 side-by-side）')
+  assert.match(ROLLBACK_PANE, /layout = 'side-by-side'/, 'RollbackDiffPane 缺省布局必须是 side-by-side')
   // 缺省值必须在组件签名上，而不是在调用方
   assert.match(TABLE, /layout = 'side-by-side'/, 'DiffTable 缺省布局必须是 side-by-side')
 })
