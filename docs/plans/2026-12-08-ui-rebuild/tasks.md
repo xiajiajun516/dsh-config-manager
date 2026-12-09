@@ -110,22 +110,27 @@
 - [ ] **v2 端点契约族**：九条 `/sync/v2/*` 的契约节 + conformance 用例（现状缺，见 `sync-plan.md` §13.6） — **同步页重构**
 - [ ] **视图零内联样式**：换 `ProgressBar` 原语 → `view-04` 改「必须 0 处」（与确定态进度条绑定，路径见 §17.5） — **同步页重构**
 
-### 🟡 3.4 三页组 7 屏 —— Phase A 完成，RunsCenter 已做，**7 屏待动（layout 已就绪）**
+### ✅ 3.4 三页组 7 屏 —— 完成
 
 - [x] 7 屏差异表（功能缺 0 / 待裁 1 / 命名已裁未落 7 个字典键）→ `three-pages-plan.md`。commit `3537019a`
 - [x] `DESIGN.md` 两段偏差结论（**该改写不该整段删**） → §6
 - [x] 样式归属实测：本组 105 个类，**81 个不受任何守卫约束** → §10
-- [x] **`RunsCenter` 接线与结构**：日志行 `data-k` 级别（六种行首符号，认不出归 `note`）、保留期从 `title` 悬停改常驻、空态按稿补「主句 + 保留期 + 迁移历史」。commit `c2bba184`
-- [x] **chat 正文委托守卫**：6 条守卫钉死「正文必须 `renderFactorySlot`、自绘只能当 fallback」，含变异测试（临时加自绘 → C-04 报红 → 还原）。commit `c2bba184`
-- [ ] **7 屏视觉改造**（`about` / `history` / `activity` 三组）—— **layout 七件已交付，可以开工** — **三页组与面板**
-- [ ] 7 个字典键落地（已裁未落） — **三页组与面板**
+- [x] **`RunsCenter` 接线与结构**：日志行 `data-k` 级别、保留期改常驻、空态按稿补。commit `c2bba184`
+- [x] **chat 正文委托守卫**：6 条，含变异测试。commit `c2bba184`
+- [x] **history 接 `Toolbar` + `RowList`**、`about` 4 张卡改 `SectionCard`。commit `83d6df8b`
+- [x] **`about` 第 5 张卡**：核后早就是 `<Card>` 终态（无 `title`），**不改**。不做假改动即交付
+- [x] 7 个字典键落地（「活动」→「运行中」6 键；`snapshots.status.pending` 按裁定保留「进行中」）。commit `43fb4845`
+- [x] `activity` 的 `.metaText`：**判为不该换** —— `.activityResultOk` 是复合类（6 条布局 + 1 条颜色），换掉会丢布局。归阶段 6.2 处理
 
-### 🟡 3.5 面板收尾
+### 🟡 3.5 面板 —— market / chat
 
-- [x] **`market/` 接线审计**：`MarketPanel.tsx` 真调 `api.status():264` / `refresh():310` / `browse():311,327`，四态原语齐，错误走 `toast.error(redact(...))`，**全目录 0 空壳 onClick、0 TODO**。剩下的全是视觉 — **三页组与面板**
-- [x] **`chat/` 硬规则满足**：正文委托 + `{ fallback: ownContent }`，6 条守卫锁死 — **三页组与面板**
-- [ ] 🆕 **`market/**` 先出 Mockup**（视觉依据只有 Stitch 稿 `.stitch-refactor/out/`，设计台无对应屏）→ **市场聊天设计** 在 `.tmp/design/market-chat/` 排稿，用户逐屏点头后才写实现。**三页组本轮不许动 market 视觉** — **市场聊天设计**
-- [ ] 🆕 **`chat/**` 先出 Mockup**（`rollback-entry` 形态对齐；用户消息是宿主 `renderFactorySlot` 接管位，稿里必须标注「宿主渲染」）→ 同上 — **市场聊天设计**
+- [x] **`market/` 接线审计**：真调 `api.status` / `refresh` / `browse`，四态原语齐，0 空壳 onClick、0 TODO
+- [x] **`chat/` 硬规则满足**：正文委托 + `{ fallback: ownContent }`，6 条守卫锁死
+- [x] **Mockup 定稿**：`.tmp/design/market-chat/` 12 HTML = 9 屏 + 3 暗色 / 48 浅色态 + 18 暗色态。commit `d2399685`（定稿记录）
+- [x] **裁决 1**：删两处区块 `h3`。commit `536b12e4`
+- [x] **裁决 2 判据面**：`market/row-menu.ts`（69 行）+ 5 条测试。commit `e6adbbbf`
+- [x] **裁决 2 接线 + M-3 登录卡层级 + M-2 导入复核八态**。commit `a63bc730` / `3ae97630`
+- [ ] **剩 6 屏**：M-4 上传向导 / M-5 装回本地 / M-6 弹窗确认 / C-1 动作行 / C-2 回退预览 / C-3 回滚差异 — **市场聊天实现**（`W125` 在跑）
 - [ ] `recovery/**` 剩余面板（除 `RollbackCard` 已随环境页） — **环境页重构**
 
 ### 数据缺口（已裁定：不做）
@@ -141,10 +146,32 @@ Mockup 的「设置 3/3 · 插件清单 1/1 · 提示词 2/4 · 技能 0/1」= *
 
 ## 阶段 4 · 全面测试
 
+### 🔑 真机渲染路径已打通（2026-12-09，这是阶段 4 的前置门）
+
+在此之前所有人都在报「本机无插件渲染路径，`127.0.0.1` 直连 401」，两面对不上账。**现在通了：**
+
+```bash
+# 起独立实例（不动用户那个窗口），stdout 第一行打印带 token 的 URL
+dsh --profile web --port 0 --no-open
+# → dsh web: http://127.0.0.1:<port>/?token=<token>
+
+# 逐屏探测（自动走 账号菜单 → 设置 → 备份与迁移 → 你给的路径）
+node docs/plans/2026-12-08-ui-rebuild/audit/real-device-probe.mjs "<URL>" "环境,维护与诊断"
+```
+
+| 能力 | 状态 |
+| --- | --- |
+| 进屏 / 点按钮 | ✅ Playwright（`@playwright/test` v1255；`browser_open` 锁 1248 用不了，所以走自建 context） |
+| 根节点存活采样 | ✅ 500 ms × 13 次 |
+| `pageerror` / console `#185` 捕获 | ✅ |
+| 截图 | ✅ `.tmp/real-ui/` |
+| **不可用**：像素 diff 对基准图 | 基准图是 **Mockup**（610×688 槽位），真机走真壳层；两者本来就有差异，不能直接 diff |
+
+- [x] **真机验证首次落地**：P0「点维护与诊断白屏」→ 13 次采样全 `present: true`、0 pageerror、0 #185，面板正常渲染。证据在 `verify.md` §P0
 - [x] **Playwright 装上 + 配置统一** → `@playwright/test` 1.65.2 / Chromium v1255，`playwright.config.ts`（视口 1280×800、`maxDiffPixelRatio 0.03`、尺寸唯一来源 `audit/shot-spec.mjs`）。commit `f515d771` / `197a1b37`
 - [x] **Mockup 基准图集** → 45 屏 / 131 张 / 610×688 / 4.12 MB / 0 空屏，`audit/capture-baseline.mjs` 可重建，`manifest.json` 进 git
-- [ ] **R1 严重缺陷修复**：浅色 Stepper 已完成点「✓」对比度 **1.99:1**（门槛 4.5），影响所有用 `Stepper` 的地方 — **设计系统官**（`visual-smoke.md` §5 R1）
-- [ ] 视觉一致性：45 屏 131 状态逐屏对照基准图，差异 < 3% — **审计与验收**
+- [ ] **R1 严重缺陷修复**：浅色 Stepper 已完成点「✓」对比度 **1.99:1**（门槛 4.5） — **设计系统官**（`W126` 在跑）
+- [ ] **真机巡检 45 屏**：`audit/real-device-sweep.mjs` → `audit/real-device-report.md`，看白屏 / pageerror / #185 — **审计与验收**（`W127` 在跑）
 - [ ] 交互 / API 集成 / 持久化 / 边界 四面 — **审计与验收**
 - [ ] 守卫全绿：`typecheck` `arch:check` `check:all` + 4 条 css 守卫 + i18n + 棘轮 — **审计与验收**
 - [ ] 最终报告（任务书 §九 十项） — **总队长**
