@@ -10,6 +10,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { buildCoverageSummary, coverageHeadlineCount } from '../../../ui/coverage/coverage-audit-view.ts'
+import { sessionCardHeadline } from '../../../ui/session/session-inventory-view.ts'
 import { sessionLayoutPlanCounts } from '../../../ui/session/session-layout-view.ts'
 import type { SessionLayoutResponse } from '../../../ui/session/session-layout-view.ts'
 import { rollbackSwitchInEffect } from '../../../ui/rollback/rollback-view.ts'
@@ -119,22 +120,31 @@ export function HealthCards({ api, recoveryApi, t, onOpen }: HealthCardsProps) {
         }
       }
 
-      /* ③ 会话体检：总数 / 需处理 / 结构已校验 / 深校验与未深校验 */
+      /* ③ 会话体检：总数 / 需处理 / 结构已校验 / 深校验与未深校验
+         **主数字随状态切换**（稿：有异常先看异常）—— 判断在 `sessionCardHeadline()` 里，
+         有需处理项时主数字 = 需处理数、总数并进说明行；无异常时回到「总数 + 徽章」。 */
       if (sessionRes.status === 'fulfilled') {
         const summary = sessionRes.value.summary
-        const attention = summary.total - (summary.bySeverity.ok ?? 0)
+        const head = sessionCardHeadline(summary as never)
         next.push({
           target: 'session',
           title: t('environment.health.session.title'),
           hint: t('environment.health.session.hint'),
-          value: t('environment.health.session.value', { count: String(summary.total) }),
-          lines: [
-            {
-              text: t('environment.health.session.line1', { count: String(summary.structurallyChecked) }),
-              badge: { kind: attention > 0 ? 'warn' : 'ok', text: t('environment.health.session.attention', { count: String(attention) }) },
-            },
-            { text: t('environment.health.session.line2', { deep: String(summary.deepVerified), unverified: String(summary.deepUnverified) }) },
-          ],
+          value: head.headlineIsAttention
+            ? t('environment.health.session.attention', { count: String(head.headlineCount) })
+            : t('environment.health.session.value', { count: String(head.headlineCount) }),
+          lines: head.headlineIsAttention
+            ? [
+              /* 有异常：一行说清「结构已校验 + 深校验」，不再挂徽章（稿的那一态没有徽章） */
+              { text: t('environment.health.session.line1Attention', { count: String(summary.structurallyChecked), deep: String(summary.deepVerified) }) },
+            ]
+            : [
+              {
+                text: t('environment.health.session.line1', { count: String(summary.structurallyChecked) }),
+                badge: { kind: 'ok', text: t('environment.health.session.attention', { count: String(head.needsAttention) }) },
+              },
+              { text: t('environment.health.session.line2', { deep: String(summary.deepVerified), unverified: String(summary.deepUnverified) }) },
+            ],
         })
       }
 

@@ -89,6 +89,8 @@ export const zh = {
   'environment.health.session.attention': '需处理 {count} 条',
   'environment.health.session.line1': '结构已校验 {count} 条',
   'environment.health.session.line2': '深度校验 {deep} 条 · 未深校验 {unverified} 条',
+  /* 有异常时主数字换成「需处理数」，总数并进这一行（稿 env-health-attention 的原句） */
+  'environment.health.session.line1Attention': '结构已校验 {count} 条 · 深度校验 {deep} 条',
   'environment.health.rollback.title': '工作区 + 会话回滚',
   'environment.health.rollback.hint': '每个回合结束自动留一个回滚点：工作区快照 + 会话游标。',
   'environment.health.rollback.value': '{count} 个点',
@@ -267,6 +269,7 @@ export const en: Record<keyof typeof zh, string> = {
   'environment.health.session.attention': '{count} need attention',
   'environment.health.session.line1': 'structure checked: {count}',
   'environment.health.session.line2': 'deep checked {deep} · not deep checked {unverified}',
+  'environment.health.session.line1Attention': 'structure checked: {count} · deep checked {deep}',
   'environment.health.rollback.title': 'Workspace + session rollback',
   'environment.health.rollback.hint': 'One rollback point per turn: workspace snapshot plus session cursor.',
   'environment.health.rollback.value': '{count} points',

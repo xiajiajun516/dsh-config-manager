@@ -358,6 +358,37 @@ function needsAttention(severity: SessionHealthSeverity): boolean {
 }
 
 /**
+ * 健康段「会话体检」卡的主数字口径（稿：**有异常时先看异常**）。
+ *
+ * 稿两态写法不同：
+ *  - 无异常（env-health）   主数字 `128 条`（总数）+ 徽章 `需处理 0 条` + 两行说明；
+ *  - 有异常（env-health-attention）主数字 `需处理 3 条`，总数挪进说明行（`结构已校验 128 条`）。
+ * 所以判断的不是「有没有这张卡」，而是**主数字该放哪个数**。`attention === 0` 时一律回到总数，
+ * 免得把「一切都是好的」显示成「需处理 0 条」当头条（那是噪音，不是信息优先级）。
+ */
+export interface SessionCardHeadlineView {
+  /** 主数字是不是「需处理数」（true 时说明行要补上总数） */
+  headlineIsAttention: boolean
+  /** 主数字本身（attention>0 时 = needsAttention，否则 = total） */
+  headlineCount: number
+  total: number
+  /** 需处理数（非 ok 的四档之和；与 `sessionHealthSummaryView` 同一口径） */
+  needsAttention: number
+}
+
+export function sessionCardHeadline(
+  summary: { total: number; bySeverity: Record<SessionHealthSeverity, number> },
+): SessionCardHeadlineView {
+  const by = summary.bySeverity
+  const raw = (by.blocksStartup ?? 0) + (by.unloadable ?? 0) + (by.nextRequestFails ?? 0) + (by.invisible ?? 0)
+  // 总数可能小于分档之和（宿主只回了部分行）：主数字不允许超过总数，也不允许为负
+  const total = Math.max(0, summary.total ?? 0)
+  const needsAttention = Math.min(total, Math.max(0, raw))
+  const headlineIsAttention = needsAttention > 0
+  return { headlineIsAttention, headlineCount: headlineIsAttention ? needsAttention : total, total, needsAttention }
+}
+
+/**
  * 行列表：**默认只显示「需要处理」的行**（非 ok），
  * 但**可应用内修复的行一律保留**（哪怕它当前被判为 ok —— 那说明判据分叉，宁可显示也不藏）。
  * 全绿时返回空列表，界面据此渲染空态；「共 N 条」仍在摘要里如实给出总数。

@@ -20,6 +20,7 @@ import {
   sessionHealthPhase,
   sessionHealthRows,
   sessionHealthSummaryView,
+  sessionCardHeadline,
   sessionHealthTruncated,
   sessionRepairBatchEntry,
   sessionRepairCommands,
@@ -456,3 +457,34 @@ test('体检展示模型：blank 事实必须进展示行（界面据此显示�
   assert.equal(normalRow?.blank, false, '缺字段一律不填假值');
 });
 
+
+test('会话卡主数字：无异常 → 总数当头条，需处理 0 只进徽章', () => {
+  const head = sessionCardHeadline({ total: 128, bySeverity: { ok: 128, blocksStartup: 0, unloadable: 0, nextRequestFails: 0, invisible: 0 } });
+  assert.equal(head.headlineIsAttention, false);
+  assert.equal(head.headlineCount, 128);
+  assert.equal(head.needsAttention, 0);
+});
+
+test('会话卡主数字：无异常且零数据 → 头条 0 条，不抛', () => {
+  const head = sessionCardHeadline({ total: 0, bySeverity: { ok: 0, blocksStartup: 0, unloadable: 0, nextRequestFails: 0, invisible: 0 } });
+  assert.equal(head.headlineIsAttention, false);
+  assert.equal(head.headlineCount, 0);
+});
+
+test('会话卡主数字：有异常 → 头条换成需处理数，总数留给说明行（稿 attention 态）', () => {
+  const head = sessionCardHeadline({ total: 128, bySeverity: { ok: 125, blocksStartup: 0, unloadable: 0, nextRequestFails: 3, invisible: 0 } });
+  assert.equal(head.headlineIsAttention, true);
+  assert.equal(head.headlineCount, 3);
+  assert.equal(head.needsAttention, 3);
+  assert.equal(head.total, 128, '总数不能被头条吃掉');
+});
+
+test('会话卡主数字：四档全部计入，且需处理数不超过总数', () => {
+  const all = sessionCardHeadline({ total: 9, bySeverity: { ok: 0, blocksStartup: 2, unloadable: 1, nextRequestFails: 3, invisible: 3 } });
+  assert.equal(all.needsAttention, 9);
+  assert.equal(all.headlineCount, 9);
+  /* 宿主只回分档、total 缺省/为 0 时，主数字按 0 处理（信息不全时不许编一个比总数大的数） */
+  const inconsistent = sessionCardHeadline({ total: 0, bySeverity: { ok: 0, blocksStartup: 3, unloadable: 0, nextRequestFails: 0, invisible: 0 } });
+  assert.equal(inconsistent.needsAttention, 0);
+  assert.equal(inconsistent.headlineIsAttention, false);
+});

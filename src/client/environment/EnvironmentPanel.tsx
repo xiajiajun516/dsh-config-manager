@@ -442,7 +442,7 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
   const copyDuration = copyResult === null ? '' : copyDurationText(copyResult.durationMs)
 
   return (
-    <div className={css.viewBody}>
+    <div className={[css.viewBody, css.envPage].filter(Boolean).join(' ')}>
 
       {/* 子视图切换（稿 3 段：健康 / 档案 / 空间）。
           「维护与诊断」**不占分段** —— 它是健康段卡片点进去的详情态（subView==='maintenance'），

@@ -197,7 +197,10 @@ const envSessions: any = {
   targetFormatVersion: 2,
   summary: {
     total: 128,
-    bySeverity: { ok: 128, warn: 0, error: 0 },
+    /* 严重级的真实形状是 `blocksStartup|unloadable|nextRequestFails|invisible|ok`
+       （`src/core/session-health.ts:22`），不是 warn/error —— 照真实形状写，
+       否则「需处理数」只能靠 `total - ok` 倒推。 */
+    bySeverity: { ok: 128, blocksStartup: 0, unloadable: 0, nextRequestFails: 0, invisible: 0 },
     structurallyChecked: 128,
     deepVerified: 96,
     deepUnverified: 32,
@@ -398,7 +401,7 @@ const envRecoveryAttention: any = {
 /** 稿「有事态」的会话体检：128 条里 3 条需处理（健康态 0 条）。 */
 const envSessionsAttention: any = {
   ...envSessions,
-  summary: { ...envSessions.summary, bySeverity: { ok: 125, warn: 3, error: 0 } },
+  summary: { ...envSessions.summary, bySeverity: { ok: 125, blocksStartup: 0, unloadable: 0, nextRequestFails: 3, invisible: 0 } },
 }
 
 /** 稿「档案 · 抽屉」：web 的详情正文（package.json 与 cordis.patch.yml 原文照抄）。 */
