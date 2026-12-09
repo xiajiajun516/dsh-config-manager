@@ -7929,6 +7929,15 @@ button.profileRowMain:hover {
   line-height: 18px;
   white-space: nowrap;
 }
+/* 四张卡等高、等宽（2026-12-09 组 E 修栅格）：
+   `.metricGrid` 用 `1fr` 两列，而 `1fr` 的隐含最小值是 `auto` —— 组 E 给说明行加了
+   `white-space:nowrap` 后每张卡的 min-content 被撑大，栅格按内容分列，实测变成
+   225/305 不等宽（环境夹具四档实测：现状 15.9% → minmax 14.5% → minmax+169 等高 **13.6%**）。
+   所以列宽要显式 `minmax(0,1fr)`，行高钉 169px（稿实测卡高）。 */
+.envPage .metricGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 169px;
+}
 
 /* —— 市场空间作用域：条目徽章（2026-12-09 夜间批）——
    稿 `.mc-badge`（market-chat-ui.css:66）是**药丸**：19 高 / pad 0 8 / r999 / 500 / 12px 行高 1.25。
