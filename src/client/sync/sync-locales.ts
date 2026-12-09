@@ -175,8 +175,9 @@ export const zh = {
   'syncflow.pushPreviewTotal': '本轮约 {n} 项',
   'syncflow.pushPreviewLatestRemote': '远端最新快照：{time}',
   // SY-06：未推提交清单同样没有数据源（F-2 已裁：不为它在轮询端点上 spawn git）
-  'workdir.noCommitList': '未推提交清单：本版不显示',
-  'workdir.noCommitListWhy': '要看清单需要在 /sync/status 里跑一次 git log，而它是轮询端点 —— 按仓库规矩只读端点不在 GET 里起子进程。要做需单开 detail 端点 + 短 TTL 缓存。',
+  'workdir.noCommitList': '未推提交清单：本版不显示',  'workdir.noCommitListWhy': '要看清单需要在 /sync/status 里跑一次 git log，而它是轮询端点 —— 按仓库规矩只读端点不在 GET 里起子进程。要做需单开 detail 端点 + 短 TTL 缓存。',
+  // SY-06 `healed`（2026-12-09）：重建成功后卡内留一句；时刻取本地（重建是本机动作，宿主不回传完成时间）
+  'workdir.healedAt': '刚刚重建成功 · {time}',
   'syncflow.syncFailed': '同步失败',
   // 快照行（2026-11-14 恢复：用户要求把「选择历史快照」下拉与刷新按钮放回页面）
   'syncflow.snapshotOption': '（{date} · {count} 分区）',
@@ -332,6 +333,8 @@ export const zh = {
   'autosync.interval12h': '12 小时',
   'autosync.interval24h': '24 小时',
   'autosync.statusNever': '从未运行',
+  // SY-04 段头状态（2026-12-09）：关掉开关时标题栏也要说得出「现在停着」
+  'autosync.paused': '已暂停',
   'autosync.nextRun': '下次约 {time} 后',
   'autosync.due': '已到同步时间，即将执行',
   'autosync.success': '成功',
@@ -951,6 +954,8 @@ export const en: Record<keyof typeof zh, string> = {
   // SY-06: no un-pushed commit list either (F-2: not spawning git inside a polling endpoint)
   'workdir.noCommitList': 'Un-pushed commit list: not shown in this build',
   'workdir.noCommitListWhy': 'Listing it would mean running git log inside /sync/status, which is a polling endpoint — read-only endpoints do not spawn subprocesses here. It needs a separate detail endpoint with a short TTL cache.',
+  // SY-06 `healed` (2026-12-09): a line stays on the card after a rebuild succeeds
+  'workdir.healedAt': 'Rebuilt just now · {time}',
   'syncflow.syncFailed': 'Sync failed',
   'syncflow.snapshotOption': '({date} · {count} sections)',
   'syncflow.selectSnapshot': 'Select snapshot',
@@ -1100,6 +1105,8 @@ export const en: Record<keyof typeof zh, string> = {
   'autosync.interval12h': '12 hr',
   'autosync.interval24h': '24 hr',
   'autosync.statusNever': 'Never run',
+  // SY-04 header status (2026-12-09): the header must still say "stopped" when the switch is off
+  'autosync.paused': 'Paused',
   'autosync.nextRun': 'Next in ~{time}',
   'autosync.due': 'Due — running soon',
   'autosync.success': 'Success',

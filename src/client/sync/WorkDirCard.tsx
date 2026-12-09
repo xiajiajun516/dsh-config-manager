@@ -23,6 +23,7 @@ import {
   canAdoptWorkdir, canRecloneWorkdir, formatSyncUrlPreview, needsWorkdirRelink, workdirBacklog, workdirStateBadgeKind,
   workdirStateKey,
 } from '../../ui/sync-settings-view.ts'
+import { formatDateTime } from './history-model.ts'
 import css from '../config-manager.module.css'
 
 /** 三种出口各自的终局回执（zh/en 都在 sync-locales，禁止在这里拼用户可见文案）。 */
@@ -43,6 +44,15 @@ export function WorkDirCard({ t, api, workDir, busy, onChanged }: {
 }) {
   /** 重新克隆的二次确认（破坏性：丢弃未上行的本地提交） */
   const [recloneOpen, setRecloneOpen] = useState(false)
+  /**
+   * 本次会话里最近一次重建成功的时刻（SY-06 `healed` 态，2026-12-09）。
+   *
+   * 为什么卡内要留一句而不只是 toast：`reclone` 会跑数十秒，toast 是**结束**时才响的一次性反馈；
+   * 用户回来再看这一页时，「重建过没有、什么时候」在卡上看不到，就会怀疑到底成没成。
+   * 为什么取本地时刻而不是宿主时间：重建是**本机动作**，宿主不回传完成时间；
+   * 本地这一刻就是事实（显示到秒，不编「3 秒前」这种要自己算的措辞）。
+   */
+  const [healedAt, setHealedAt] = useState<string | null>(null)
   /** 本次发起的出口（relink / adopt / reclone）：请求在途时卡片按钮就地转加载态。
    *  为什么必须有：reclone 要删目录 + 重新 clone（真机可达数十秒），此前点了只有 toast 在**结束**时才响，
    *  用户无从判断是否正在执行，容易重复点击或以为没反应。 */
@@ -64,6 +74,8 @@ export function WorkDirCard({ t, api, workDir, busy, onChanged }: {
     try {
       await api.workdirReset(mode === 'reclone' ? { mode, confirm: true } : { mode })
       toast.ok(t(WORKDIR_TOAST[mode]))
+      // 卡内回执（SY-06 healed）：toast 结束即消失，卡上这一句留到本次会话结束
+      setHealedAt(new Date().toISOString())
       onChanged()
     } catch (err) {
       toast.error(t('toast.workdirResetFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
@@ -86,6 +98,9 @@ export function WorkDirCard({ t, api, workDir, busy, onChanged }: {
             </Badge>
           )}
         </div>
+      )}
+      {healedAt !== null && (
+        <div className={css.hint}>{t('workdir.healedAt', { time: formatDateTime(healedAt) })}</div>
       )}
       {/* SY-06 `commits` 态（2026-12-09，F-2 已裁）：Mockup 要「sha · 同步了什么 · 多久前」三行。
           宿主只回 `ahead` 计数，清单没有 —— 而要清单就得在 `/sync/status` 里跑 `git log`，
