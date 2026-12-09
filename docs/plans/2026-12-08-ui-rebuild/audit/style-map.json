@@ -106,7 +106,7 @@
         },
         "sync-confirm": {
           "design": "sync-confirm.html",
-          "impl": null
+          "impl": "sync-confirm.html"
         },
         "sync-conflict": {
           "design": "sync-conflict.html",
@@ -2279,6 +2279,82 @@
       "design": "[data-slot=\"main\"] .sy-stat-row",
       "impl": "[class*=\"statRow\"]",
       "layout": true
+    },
+    {
+      "id": "sync-set-dialog",
+      "label": "设置弹窗壳",
+      "design": "[data-slot=\"main\"] .sy-dialog",
+      "impl": "[data-cm-dialog]",
+      "only": [
+        "sync-settings"
+      ],
+      "layout": true
+    },
+    {
+      "id": "sync-set-dialog-title",
+      "label": "弹窗标题",
+      "design": "[data-slot=\"main\"] .sy-dialog-title",
+      "impl": "[class*=\"dialogTitle\"]",
+      "only": [
+        "sync-settings"
+      ]
+    },
+    {
+      "id": "sync-set-dialog-body",
+      "label": "弹窗正文",
+      "design": "[data-slot=\"main\"] .sy-dialog-body",
+      "impl": "[class*=\"dialogBody\"]",
+      "only": [
+        "sync-settings"
+      ],
+      "layout": true
+    },
+    {
+      "id": "sync-set-row",
+      "label": "设置行",
+      "design": "[data-slot=\"main\"] .sy-sec-row",
+      "impl": "[class*=\"settingsRow\"]:not([class*=\"settingsRowMain\"]):not([class*=\"settingsRowLabel\"]):not([class*=\"settingsRowControl\"])",
+      "only": [
+        "sync-settings"
+      ],
+      "layout": true
+    },
+    {
+      "id": "sync-set-row-label",
+      "label": "设置行标签",
+      "design": "[data-slot=\"main\"] .sy-sec-name",
+      "impl": "[class*=\"settingsRowLabel\"]",
+      "only": [
+        "sync-settings"
+      ]
+    },
+    {
+      "id": "sync-set-group-title",
+      "label": "分组标题",
+      "design": "[data-slot=\"main\"] .sy-pd-gname",
+      "impl": "[class*=\"settingsGroupTitle\"]",
+      "only": [
+        "sync-settings"
+      ]
+    },
+    {
+      "id": "sync-set-hint",
+      "label": "灰色说明",
+      "design": "[data-slot=\"main\"] .sy-hint",
+      "impl": "[class*=\"hint\"]",
+      "only": [
+        "sync-settings"
+      ]
+    },
+    {
+      "id": "sync-set-check",
+      "label": "复选框",
+      "design": "[data-slot=\"main\"] .sy-check",
+      "impl": "input[type=\"checkbox\"]",
+      "only": [
+        "sync-settings"
+      ],
+      "geometry": true
     }
   ]
 }

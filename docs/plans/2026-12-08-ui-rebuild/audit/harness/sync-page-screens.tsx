@@ -23,6 +23,7 @@ import { SyncPanel } from '../../../../../src/client/sync/views/SyncPanel.tsx'
 import { SyncMergeTask } from '../../../../../src/client/sync/views/SyncMergeTask.tsx'
 import { zh as syncZh } from '../../../../../src/client/sync/i18n/sync-locales.ts'
 import { makeUiT } from '../../../../../src/ui/i18n/i18n.ts'
+import { runStore } from '../../../../../src/client/run-store.ts'
 import type { SyncStatusResponse } from '../../../../../src/client/sync/api/sync-api.ts'
 
 /** UiT 字典（`sync.pushLabel` / `sync.pulling` 这些键在**它**里面，不在 sync 命名空间）。 */
@@ -183,6 +184,35 @@ function TaskBody() {
 }
 
 /**
+ * 任务面板的会话（`SyncMergeTask` 只从 `runStore.sync.confirmSession` 读，props 里没有）。
+ *
+ * 照稿 `sync-confirm` 反推：9 项 = 配置 4（含 1 条冲突）+ 插件 3 + 会话 2，主按钮「执行导入 9 项」。
+ * `SyncConfirmItem` 的字段名照 `api/sync-api.ts`（`itemId / adapter / kind / description / severity /
+ * defaultAdopt / adopt`）—— 少了 `adopt` 会让勾选态全空。
+ */
+const confirmItems = [
+  { itemId: 'c1', adapter: 'settings', kind: 'Conflict', description: 'config/settings.json', severity: 'warning', defaultAdopt: false, adopt: false, detail: '本机与远端都改过同一处' },
+  { itemId: 'c2', adapter: 'ui', kind: 'Update', description: 'config/ui.json', severity: 'info', defaultAdopt: true, adopt: true },
+  { itemId: 'c3', adapter: 'settings', kind: 'Update', description: 'config/cordis.patch.yml', severity: 'info', defaultAdopt: true, adopt: true },
+  { itemId: 'c4', adapter: 'plugins', kind: 'Update', description: 'plugins/plugins.json', severity: 'info', defaultAdopt: true, adopt: true },
+  { itemId: 'c5', adapter: 'plugins', kind: 'Create', description: 'plugins/wallpaper-engine/theme.json', severity: 'info', defaultAdopt: true, adopt: true },
+  { itemId: 'c6', adapter: 'plugins', kind: 'Update', description: 'plugins/better-sidebar/config.json', severity: 'info', defaultAdopt: true, adopt: true },
+  { itemId: 'c7', adapter: 'plugins', kind: 'Create', description: 'plugins/plugins.json.bak', severity: 'info', defaultAdopt: true, adopt: true },
+  { itemId: 'c8', adapter: 'sessions', kind: 'Create', description: 'sessions/2026-12-03-1532.jsonl', severity: 'info', defaultAdopt: true, adopt: true },
+  { itemId: 'c9', adapter: 'sessions', kind: 'Create', description: 'sessions/2026-12-02-0905.jsonl', severity: 'info', defaultAdopt: true, adopt: true },
+] as any[]
+
+/** 把手写形状放宽成组件要的类型：夹具不做类型校验，字段名对即可（rolldown 不跑 tsc）。 */
+const confirmSession: any = {
+  ok: true,
+  syncSessionId: 'fixture-session-1',
+  items: confirmItems,
+  needsReview: 1,
+  compatibility: { level: 'ok', reasons: [] },
+  report: null,
+}
+
+/**
  * 按**按钮文案**替用户点一下（与 `env-cleanup` 同一先例：只重放交互，不碰生产 CSS）。
  *
  * 为什么必须点：`settingsOpen` / `channelOpen` / `diffOpen` / `restoreOpen` 都是 `SyncPanel` 的
@@ -227,7 +257,12 @@ export function renderSyncPageScreen(screen: string, root: HTMLElement, t: any, 
 
   const r: Root = createRoot(root)
   if (screen === 'sync-confirm' || screen === 'sync-conflict') {
+    /* 任务面板只认 runStore 里的会话（props 里没有），必须渲染前注入。
+       `patch` 的键与 `runStore` 的切片同名 —— env 夹具的 `profiles: { subView }` 是同一手法。 */
+    runStore.patch({ sync: { confirmSession, confirmDecisions: null } })
     r.render(<TaskBody />)
+    /* 稿的冲突屏默认态是「冲突详情」：点开冲突项上的「看三方」。 */
+    if (screen === 'sync-conflict') setTimeout(() => { clickByText('看三方') }, 300)
     return true
   }
   r.render(<MainBody />)

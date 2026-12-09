@@ -205,12 +205,14 @@ foreach ($s in 'library','restore','consult','inspect','delete','pull') {
 | `sync-workdir` | 56 | **52** | 0 | 4 |
 | `sync-v2-tasks` | 37 | **35** | 0 | 2 |
 | `sync-diff` | 90 | **88** | 1 | 1 |
-| `sync-settings` | 1 | **0** | 1 | 0 |
+| `sync-settings` | 157 | **152** | 5 | 0 |
 | `sync-restore` | 75 | **70** | 1 | 4 |
-| **合计** | **431** | **407** | 4 | 15 |
+| `sync-confirm` | 32 | **27** | 4 | 1 |
+| **合计（9 屏）** | **619** | **586** | 9 | 15 |
 
-**`sync-settings` 的 1 行 / 0 改不算达标** —— 现有 12 条映射都是主屏类名，设置弹窗用的是
-`settingsGroup / settingsRow / settingsPage` 另一套，**要补映射才能比**（见 §6.5）。
+**`sync-settings` 补了 8 条映射后从「1 行 / 0 改」变成 157 行 / 152 改** —— 印证了那一轮
+「不是达标，是没映射」的判断。它的差异集中在**弹窗壳**（`.sy-dialog` 的 box-shadow / border 1px /
+overflow:hidden），而这套壳 7 屏共用。
 
 ## 6.4 `.sy-dot`：跨屏影响最大的缺元素
 
