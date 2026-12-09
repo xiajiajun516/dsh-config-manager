@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 const TABLE = read('src/client/common/DiffTable.tsx')
 const PLAN = read('src/client/library/RestorePlanView.tsx')
@@ -22,7 +22,8 @@ const CSS = read('src/client/config-manager.module.css')
 
 test('布局按调用方选：只有恢复计划用 unified，回滚点两处保持缺省双栏', () => {
   assert.match(PLAN, /layout="unified"/, '恢复计划必须显式选 unified')
-  for (const [file, name] of [[ROLLBACK_PANE, 'RollbackDiffPane'], [CHAT_VIEW, 'common/layout/DiffView']]) {
+  const consumers: [string, string][] = [[ROLLBACK_PANE, 'RollbackDiffPane'], [CHAT_VIEW, 'common/layout/DiffView']]
+  for (const [file, name] of consumers) {
     assert.doesNotMatch(file, /layout=/, `${name} 不得传 layout（保持缺省 side-by-side）`)
   }
   // 缺省值必须在组件签名上，而不是在调用方
@@ -43,7 +44,8 @@ test('单列：块头 → 符号 + 正文，红减绿增（稿 .sy-rs-diff 同�
   const line = /\.diffUnifiedLine \{[^}]*\}/.exec(CSS)?.[0] ?? ''
   assert.match(line, /font-size: var\(--cm-fs-base\)/, '等宽 12.5px 档（稿 12.5px）')
   assert.match(line, /white-space: pre/, '保留行内缩进')
-  for (const [kind, token] of [['del', '--cm-danger'], ['add', '--cm-ok'], ['ctx', '--cm-text-3']]) {
+  const kindTokens: [string, string][] = [['del', '--cm-danger'], ['add', '--cm-ok'], ['ctx', '--cm-text-3']]
+  for (const [kind, token] of kindTokens) {
     assert.match(
       CSS,
       new RegExp(`\\.diffUnifiedLine\\[data-kind='${kind}'\\] \\{ [^}]*${token.replace(/-/g, '\\-')}`),

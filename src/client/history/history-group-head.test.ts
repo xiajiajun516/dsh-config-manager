@@ -14,7 +14,7 @@ const ROOT = path.resolve(import.meta.dirname, '../../..');
 const PANEL = fs.readFileSync(path.join(ROOT, 'src/client/history/HistoryPanel.tsx'), 'utf8');
 const CSS = fs.readFileSync(path.join(ROOT, 'src/client/config-manager.module.css'), 'utf8');
 
-function rule(selector) {
+function rule(selector: string): string {
   const at = CSS.indexOf('\n' + selector + ' {');
   if (at < 0) return '';
   const end = CSS.indexOf('}', at);

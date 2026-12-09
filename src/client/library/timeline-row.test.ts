@@ -15,7 +15,7 @@ const ROW = fs.readFileSync(path.join(ROOT, 'src/client/library/ArtifactRow.tsx'
 const CSS = fs.readFileSync(path.join(ROOT, 'src/client/config-manager.module.css'), 'utf8');
 
 /** 取一条规则体（找不到 → ''）。 */
-function rule(selector) {
+function rule(selector: string): string {
   const at = CSS.indexOf('\n' + selector + ' {');
   if (at < 0) return '';
   const end = CSS.indexOf('}', at);
