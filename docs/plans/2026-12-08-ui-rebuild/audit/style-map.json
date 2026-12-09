@@ -117,6 +117,39 @@
         }
       }
     },
+    "three-pages": {
+      "designDir": ".tmp/design/three-pages",
+      "screens": {
+        "activity": {
+          "design": "activity.html",
+          "impl": "activity.html"
+        },
+        "activity-cancel": {
+          "design": "activity-cancel.html",
+          "impl": "activity-cancel.html"
+        },
+        "history": {
+          "design": "history.html",
+          "impl": "history.html"
+        },
+        "about": {
+          "design": "about.html",
+          "impl": "about.html"
+        },
+        "about-update": {
+          "design": "about-update.html",
+          "impl": "about-update.html"
+        },
+        "about-release-notes": {
+          "design": "about-release-notes.html",
+          "impl": "about-release-notes.html"
+        },
+        "home-recent-runs": {
+          "design": "home-recent-runs.html",
+          "impl": "home-recent-runs.html"
+        }
+      }
+    },
     "sync-page": {
       "designDir": ".tmp/design/sync-page",
       "screens": {
@@ -3353,6 +3386,337 @@
       "label": "预览·回退范围选项",
       "only": [
         "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "tp.aCard",
+      "label": "运行中·任务卡",
+      "design": "[data-slot=\"main\"] .tp-card",
+      "impl": "[class*=\"runsCenter\"] [class*=\"card\"]",
+      "layout": true,
+      "only": [
+        "activity",
+        "activity-cancel"
+      ]
+    },
+    {
+      "id": "tp.aCardHead",
+      "label": "运行中·卡头",
+      "design": "[data-slot=\"main\"] .tp-chead",
+      "impl": "[class*=\"runsCardHead\"]",
+      "layout": true,
+      "only": [
+        "activity",
+        "activity-cancel"
+      ]
+    },
+    {
+      "id": "tp.aCardTitle",
+      "label": "运行中·卡标题",
+      "design": "[data-slot=\"main\"] .tp-ctitle",
+      "impl": "[class*=\"runsCardTitle\"]",
+      "only": [
+        "activity",
+        "activity-cancel"
+      ]
+    },
+    {
+      "id": "tp.aTime",
+      "label": "运行中·时间",
+      "design": "[data-slot=\"main\"] .tp-time",
+      "impl": "[class*=\"runsCardTime\"]",
+      "only": [
+        "activity",
+        "activity-cancel"
+      ]
+    },
+    {
+      "id": "tp.aProgress",
+      "label": "运行中·进度条",
+      "design": "[data-slot=\"main\"] .tp-progress",
+      "impl": "[class*=\"progressBar\"]",
+      "layout": true,
+      "only": [
+        "activity",
+        "activity-cancel"
+      ]
+    },
+    {
+      "id": "tp.aProgressMeta",
+      "label": "运行中·进度说明",
+      "design": "[data-slot=\"main\"] .tp-pmeta",
+      "impl": "[class*=\"progressMeta\"]",
+      "only": [
+        "activity",
+        "activity-cancel"
+      ]
+    },
+    {
+      "id": "tp.aCounts",
+      "label": "运行中·结果计数",
+      "design": "[data-slot=\"main\"] .tp-counts",
+      "impl": "[class*=\"runsCounts\"]",
+      "only": [
+        "activity",
+        "activity-cancel"
+      ]
+    },
+    {
+      "id": "tp.aDangerBtn",
+      "label": "运行中·危险按钮",
+      "design": "[data-slot=\"main\"] .tp-btn-danger",
+      "impl": "button[class*=\"dangerButton\"]",
+      "geometry": true,
+      "only": [
+        "activity",
+        "activity-cancel"
+      ]
+    },
+    {
+      "id": "tp.hRow",
+      "label": "历史·行",
+      "design": "[data-slot=\"main\"] .tp-logrow",
+      "impl": "[class*=\"rowListItem\"]:not([class*=\"rowListItemMain\"])",
+      "layout": true,
+      "only": [
+        "history"
+      ]
+    },
+    {
+      "id": "tp.hTime",
+      "label": "历史·时间列",
+      "design": "[data-slot=\"main\"] .tp-ltime",
+      "impl": "[class*=\"historyTime\"]",
+      "only": [
+        "history"
+      ]
+    },
+    {
+      "id": "tp.hSummary",
+      "label": "历史·摘要列",
+      "design": "[data-slot=\"main\"] .tp-lsum",
+      "impl": "[class*=\"historySummary\"]:not([class*=\"historySummaryText\"])",
+      "only": [
+        "history"
+      ]
+    },
+    {
+      "id": "tp.hSections",
+      "label": "历史·分区列",
+      "design": "[data-slot=\"main\"] .tp-lsec",
+      "impl": "[class*=\"historySections\"]",
+      "only": [
+        "history"
+      ]
+    },
+    {
+      "id": "tp.hResult",
+      "label": "历史·结果列",
+      "design": "[data-slot=\"main\"] .tp-lres",
+      "impl": "[class*=\"historyRow\"] [class*=\"badge\"]",
+      "only": [
+        "history"
+      ]
+    },
+    {
+      "id": "tp.hGroupTitle",
+      "label": "历史·分组标题",
+      "design": "[data-slot=\"main\"] .tp-head2",
+      "impl": "[class*=\"historyGroupTitle\"]",
+      "only": [
+        "history"
+      ]
+    },
+    {
+      "id": "tp.hGroupCount",
+      "label": "历史·分组计数",
+      "design": "[data-slot=\"main\"] .tp-hcount",
+      "impl": "[class*=\"historyGroupCount\"]",
+      "only": [
+        "history"
+      ]
+    },
+    {
+      "id": "tp.hToolbar",
+      "label": "历史·工具条",
+      "design": "[data-slot=\"main\"] .tp-toolbar",
+      "impl": "[class*=\"actionRow\"]",
+      "layout": true,
+      "only": [
+        "history"
+      ]
+    },
+    {
+      "id": "tp.hFilter",
+      "label": "历史·筛选下拉",
+      "design": "[data-slot=\"main\"] .tp-filter",
+      "impl": "[class*=\"selectTrigger\"]",
+      "geometry": true,
+      "only": [
+        "history"
+      ]
+    },
+    {
+      "id": "tp.hCard",
+      "label": "历史·卡",
+      "design": "[data-slot=\"main\"] .tp-card",
+      "impl": "[class*=\"card\"]",
+      "layout": true,
+      "only": [
+        "history"
+      ]
+    },
+    {
+      "id": "tp.abCard",
+      "label": "关于·卡",
+      "design": "[data-slot=\"main\"] .tp-card",
+      "impl": "[class*=\"card\"]",
+      "layout": true,
+      "only": [
+        "about",
+        "about-update",
+        "about-release-notes"
+      ]
+    },
+    {
+      "id": "tp.abBadge",
+      "label": "关于·徽章",
+      "design": "[data-slot=\"main\"] .tp-badge",
+      "impl": "[class*=\"statRow\"] [class*=\"badge\"]",
+      "only": [
+        "about",
+        "about-update",
+        "about-release-notes"
+      ]
+    },
+    {
+      "id": "tp.abCardTitle",
+      "label": "关于·卡标题",
+      "design": "[data-slot=\"main\"] .tp-ctitle",
+      "impl": "[class*=\"groupLabel\"]",
+      "only": [
+        "about",
+        "about-update",
+        "about-release-notes"
+      ]
+    },
+    {
+      "id": "tp.abDesc",
+      "label": "关于·说明行",
+      "design": "[data-slot=\"main\"] .tp-cdesc",
+      "impl": "[class*=\"hint\"]",
+      "only": [
+        "about",
+        "about-update",
+        "about-release-notes"
+      ]
+    },
+    {
+      "id": "tp.abBtn",
+      "label": "关于·次按钮",
+      "design": "[data-slot=\"main\"] .tp-btn-sm",
+      "impl": "button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "about",
+        "about-update",
+        "about-release-notes"
+      ]
+    },
+    {
+      "id": "tp.abSectionTitle",
+      "label": "关于·区块标题",
+      "design": "[data-slot=\"main\"] .tp-ctitle",
+      "impl": "h3[class*=\"sectionTitle\"]",
+      "only": [
+        "about",
+        "about-update",
+        "about-release-notes"
+      ]
+    },
+    {
+      "id": "tp.rCard",
+      "label": "最近活动·卡",
+      "design": "[data-slot=\"main\"] .hm-card",
+      "impl": "[class*=\"activityCard\"]",
+      "layout": true,
+      "only": [
+        "home-recent-runs"
+      ]
+    },
+    {
+      "id": "tp.rCardHead",
+      "label": "最近活动·卡头",
+      "design": "[data-slot=\"main\"] .hm-card-head",
+      "impl": "[class*=\"activityHeader\"]",
+      "layout": true,
+      "only": [
+        "home-recent-runs"
+      ]
+    },
+    {
+      "id": "tp.rCardTitle",
+      "label": "最近活动·标题",
+      "design": "[data-slot=\"main\"] .hm-card-title",
+      "impl": "[class*=\"activityTitle\"]",
+      "only": [
+        "home-recent-runs"
+      ]
+    },
+    {
+      "id": "tp.rRow",
+      "label": "最近活动·行",
+      "design": "[data-slot=\"main\"] .hm-row",
+      "impl": "[class*=\"activityRow\"]:not([class*=\"activityRows\"]):not([class*=\"activityRowAction\"])",
+      "layout": true,
+      "only": [
+        "home-recent-runs"
+      ]
+    },
+    {
+      "id": "tp.rTime",
+      "label": "最近活动·时间",
+      "design": "[data-slot=\"main\"] .hm-time",
+      "impl": "[class*=\"activityTime\"]",
+      "only": [
+        "home-recent-runs"
+      ]
+    },
+    {
+      "id": "tp.rKind",
+      "label": "最近活动·动作",
+      "design": "[data-slot=\"main\"] .hm-kind",
+      "impl": "[class*=\"activityKind\"]",
+      "only": [
+        "home-recent-runs"
+      ]
+    },
+    {
+      "id": "tp.rSummary",
+      "label": "最近活动·详情",
+      "design": "[data-slot=\"main\"] .hm-sum",
+      "impl": "[class*=\"activitySummary\"]:not([class*=\"activitySummaryText\"])",
+      "only": [
+        "home-recent-runs"
+      ]
+    },
+    {
+      "id": "tp.rBadge",
+      "label": "最近活动·结果",
+      "design": "[data-slot=\"main\"] .hm-badge",
+      "impl": "[class*=\"activityBadge\"]",
+      "only": [
+        "home-recent-runs"
+      ]
+    },
+    {
+      "id": "tp.rSeeAll",
+      "label": "最近活动·查看全部",
+      "design": "[data-slot=\"main\"] .hm-card-act",
+      "impl": "[class*=\"activityHeader\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "home-recent-runs"
       ]
     }
   ]

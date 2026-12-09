@@ -30,6 +30,8 @@ import { renderHomePageScreen } from './home-page-screens.tsx'
 import { renderSyncPageScreen } from './sync-page-screens.tsx'
 /* market-chat 空间夹具（12 屏 → 压缩后约 23 页）同样单独成文件。 */
 import { renderMarketPageScreen } from './market-page-screens.tsx'
+/* three-pages 空间夹具（7 屏：运行中 2 / 迁移历史 1 / 关于 3 / 首页最近活动 1）同样单独成文件。 */
+import { renderThreePagesScreen } from './three-pages-screens.tsx'
 
 const baseline = new Date('2026-12-07T23:30:00').getTime()
 const RealDate = Date
@@ -616,6 +618,8 @@ function render() {
   }
 
   if (renderHomePageScreen(screen, root, t, uiT)) return
+
+  if (renderThreePagesScreen(screen, root, t, uiT)) return
 
   if (renderSyncPageScreen(screen, root, t, uiT)) return
 
