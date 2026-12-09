@@ -9019,6 +9019,8 @@ button.profileRowMain:hover {
   border-radius: var(--cm-r-2);
 }
 
+.v2LogBlock { max-height: 240px; overflow: auto; } /* SY-13 执行日志：不共用冲突预览的 120px —— 日志行更多 */
+
 .v2TaskHead {
   display: flex;
   flex-wrap: wrap;
