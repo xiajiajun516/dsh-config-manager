@@ -90,8 +90,11 @@ test('M-6：MoreMenu 的 command 模式用 menuitem 且不带 aria-checked；nav
   assert.match(src, /export type MoreMenuMode = 'nav' \| 'command'/, '必须有 nav/command 两种模式')
   assert.match(src, /mode = 'nav'/, '默认值必须是 nav（既有调用方不传就保持旧行为）')
   assert.match(src, /role=\{command \? 'menuitem' : 'menuitemradio'\}/, '命令项用 menuitem，导航项保持 menuitemradio')
-  assert.match(src, /aria-checked=\{command \? undefined : option\.value === activeId\}/, '命令项不得带 aria-checked')
-  assert.match(src, /data-danger=\{command && items\[index\]\?\.danger === true \? '' : undefined\}/, '危险项只在命令模式标红')
+  // 2026-12-09：`MoreMenu` 加 separator 条目后，比较基准从 `option.value` 换成 `item.id`
+  // （separator 没有 option）。语义未变：命令模式仍不带 aria-checked，导航模式仍是单选。
+  assert.match(src, /aria-checked=\{command \? undefined : item\.id === activeId\}/, '命令项不得带 aria-checked')
+  // 同上：`items[index]?.danger` → `item.danger`（separator 分支提前 return，循环体内已 narrowed）
+  assert.match(src, /data-danger=\{command && item\.danger === true \? '' : undefined\}/, '危险项只在命令模式标红')
 
   // 导航形态原样：页签外观 + 文案 + chevron
   assert.match(src, /className=\{command \? css\.iconBtn : css\.navMore\}/, '导航用 .navMore 页签外观，命令用 .iconBtn 图标钮')
