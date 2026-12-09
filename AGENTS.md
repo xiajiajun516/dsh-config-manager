@@ -21,7 +21,8 @@
 - **EOL 由根 `.gitattributes` 钉死**，源码字面量守卫须在读取入口折 LF；pnpm 11 `minimumReleaseAge` 会让 `@latest` 装旧版 —— 用精确版本或设 0。
 - **`import` 均带 `.ts`**；`import type` 强制（`verbatimModuleSyntax`）；类型合并用 `declare module` + `import type{}`。
 - **依赖**：运行时只有 `js-yaml`（peer 是 DSH 官方包）；不加 UI/CSS/图标/动画/工具库，不引已准入库的同类替代；新增后同步 `package.json` + `package-lock.json`（两处 + 根对象）。
-- **复用优先**：新建 Component/Hook/Utility/Style/Type/API 前 ①Reuse ②Extend ③Refactor ④Create；查库序 `src/client/common/*` → `src/ui/*` → `src/core/*` → `src/utils/*` → `src/security/*` → `DESIGN.md`。
+- **复用优先**：新建 Component/Hook/Utility/Style/Type/API 前 ①Reuse ②Extend ③Refactor ④Create；查库序 `src/client/common/`（六子目录）→ `src/ui/` → `src/core/` → `src/utils/` → `src/security/` → `DESIGN.md`。
+- **`src/ui/` 按流程分 14 个目录**（阶段 5.5）：`sync/` `import/` `export/` `session/` `rollback/` `backup/` `selection/` `coverage/` `i18n/` `library/` `profiles/` `overview/` `foreign/` `shell/`；新文件先判归属流程，不属于任何流程才进 `shell/`。
 - **根目录只放**对外文档（`README*`/`CHANGELOG`/`SECURITY`/`LICENSE`）与协作规范，其余进 `docs/`。
 
 ### 安全不变量（不得破坏）
