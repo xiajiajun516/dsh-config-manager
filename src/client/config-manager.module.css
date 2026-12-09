@@ -7981,6 +7981,23 @@ button.profileRowMain:hover {
   height: 14px;
   accent-color: var(--cm-accent);
 }
+/* 分区行（稿 .sy-sec-row → pickerTreeRow）：弹窗走 Portal，作用域必须用 .dialogSync。 */
+/* 弹窗里的按钮：弹窗走 Portal，`.syncPage` 的作用域够不到 —— 按钮四件套要在这里再声明一次。
+   排除 `data-size="sm"`：小按钮有自己的档位（autosync 的弹窗用它），拉成 32 会把那一屏改歪。 */
+.dialogSync .ghostButton:not([data-size='sm']),
+.dialogSync .primaryButton:not([data-size='sm']) {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--cm-r-3);
+  font-size: 13px;
+  line-height: 1;
+}
+.dialogSync .pickerTreeRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+}
 /* 稿只用**颜色**分轻重（内联 --sy-warn / --sy-danger），没有底色药丸。
    文字色走 -label 档：--cm-warn / --cm-error 是填充色，直接当文字在浅底上对比度不够。 */
 .syncCardStatus[data-tone='warn'] { color: var(--cm-warn-label); }
