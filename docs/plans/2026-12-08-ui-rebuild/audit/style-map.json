@@ -75,6 +75,10 @@
           "design": "import.html",
           "impl": "import.html"
         },
+        "import-detail": {
+          "design": "import-detail.html",
+          "impl": "import-detail.html"
+        },
         "foreign": {
           "design": "foreign.html",
           "impl": "foreign.html"
@@ -2411,6 +2415,103 @@
       "impl": "[class*=\"hint\"]",
       "only": [
         "sync-channel-config"
+      ]
+    },
+    {
+      "id": "idt.card",
+      "label": "冲突卡",
+      "design": "[data-slot=\"main\"] .hm-conflict",
+      "impl": "[class*=\"conflictItem\"]",
+      "layout": true,
+      "only": [
+        "import-detail"
+      ]
+    },
+    {
+      "id": "idt.cardHead",
+      "label": "冲突卡头",
+      "design": "[data-slot=\"main\"] .hm-conflict-head",
+      "impl": "[class*=\"conflictHead\"]",
+      "layout": true,
+      "only": [
+        "import-detail"
+      ]
+    },
+    {
+      "id": "idt.cardName",
+      "label": "冲突卡名",
+      "design": "[data-slot=\"main\"] .hm-comp-name",
+      "impl": "[class*=\"conflictGroupTitle\"]",
+      "only": [
+        "import-detail"
+      ]
+    },
+    {
+      "id": "idt.cardMeta",
+      "label": "冲突卡说明行",
+      "design": "[data-slot=\"main\"] .hm-comp-meta",
+      "impl": "[class*=\"conflictId\"]",
+      "only": [
+        "import-detail"
+      ]
+    },
+    {
+      "id": "idt.badge",
+      "label": "冲突徽章",
+      "design": "[data-slot=\"main\"] .sy-pd-badge",
+      "impl": "[class*=\"severityError\"]",
+      "only": [
+        "import-detail"
+      ]
+    },
+    {
+      "id": "idt.choices",
+      "label": "选边按钮组",
+      "design": "[data-slot=\"main\"] .hm-choice",
+      "impl": "[class*=\"conflictChoices\"]",
+      "layout": true,
+      "only": [
+        "import-detail"
+      ]
+    },
+    {
+      "id": "idt.choiceBtn",
+      "label": "选边按钮",
+      "design": "[data-slot=\"main\"] .hm-choice .sy-btn",
+      "impl": "[class*=\"choiceCard\"]",
+      "geometry": true,
+      "only": [
+        "import-detail"
+      ]
+    },
+    {
+      "id": "idt.footer",
+      "label": "决策页页脚",
+      "design": "[data-slot=\"main\"] .hm-action-row",
+      "impl": "[class*=\"actionRow\"]",
+      "layout": true,
+      "only": [
+        "import-detail"
+      ]
+    },
+    {
+      "id": "idt.footerPrimary",
+      "label": "决策页主按钮",
+      "design": "[data-slot=\"main\"] .hm-action-row .sy-btn-primary",
+      "impl": "[class*=\"actionRow\"] button[class*=\"primaryButton\"]",
+      "geometry": true,
+      "only": [
+        "import-detail"
+      ]
+    },
+    {
+      "id": "idt.footerGhost",
+      "label": "决策页次按钮",
+      "design": "[data-slot=\"main\"] .hm-action-row .sy-btn:not(.sy-btn-primary)",
+      "impl": "[class*=\"actionRow\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "import-detail"
       ]
     }
   ]

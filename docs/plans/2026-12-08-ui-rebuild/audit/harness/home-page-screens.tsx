@@ -22,6 +22,7 @@ import { ExportView } from '../../../../../src/client/export/ExportView.tsx'
 import { ImportWizardView } from '../../../../../src/client/import/ImportWizardView.tsx'
 import { ForeignImportView } from '../../../../../src/client/import/ForeignImportView.tsx'
 import { runStore as store } from '../../../../../src/client/run-store.ts'
+import { ConflictCollector } from '../../../../../src/ui/sync/conflict-view.ts'
 
 /* ---------- 时间冻结（覆盖 entry.tsx 那份 23:30，换成本空间稿的 21:32） ----------
    **必须在渲染时再冻一次**，不能在模块顶层：entry.tsx 的 `Date = FrozenDate(23:30)`
@@ -342,34 +343,41 @@ const importAnalysis: any = {
   /* sessionFormats 必须整个缺省：它的形状是 { target, unreadable, sampled, skipped }，
      给一个 [] 会让 sessionFormatFactsFromAnalysis 读数组的 .target 再 .length → 整页崩。 */
 }
+/* 稿逐条：设置 卡带「错误」徽章 → severity 'error'；说明文字照稿逐字（「本机 newer」不是「本机较新」）。 */
 const importPlan: any = {
   estimatedActions: { settings: 30, prompts: 74 },
   missingSecrets: ['mcp.servers#0.token', 'mcp.servers#1.token'],
   needsRestart: true,
   items: [
-    { id: 'c1', kind: 'Conflict', target: 'settings', adapter: 'settings', description: '本机与备份都改过同一键（本机较新）', severity: 'warning', sections: ['settings'], paths: [] },
+    { id: 'c1', kind: 'Conflict', target: 'settings', adapter: 'settings', description: '本机与备份都有改动（本机 newer）', severity: 'error', sections: ['settings'], paths: [] },
     { id: 'c2', kind: 'Conflict', target: 'prompts/system.md', adapter: 'prompts', description: '内容不同，两边都没改过基线', severity: 'warning', sections: ['prompts'], paths: [] },
   ],
 }
 
-function ImportDetailScreen({ t, uiT }: { t: any, uiT: UiT }) {
+function ImportDetailScreen({ t }: { t: any }) {
+  /* 渲染分支的真条件是 `phase === 'conflicts' && step === 'preview'`，而 hook 里
+     `const step = imp.step` 取的是 **store**，不是 ImportWizard 实例的私有字段。
+     所以两处都要写：store（命中分支）+ 实例（防止后续任何一次 syncWizard() 把 step 覆盖回 'select'）。
+     顺序也不能反：syncWizard() 会用实例快照覆盖 store.step，先 sync 再 patch。 */
+  const wizard: any = store.importWizard(importApi)
+  wizard.zipPath = 'fixture/backup.zip'
+  wizard.analysis = importAnalysis
+  wizard.plan = importPlan
+  wizard.step = 'preview'
+  store.syncWizard()
   store.patch({
     import: {
       zipPath: 'fixture/backup.zip',
       selectedFileName: 'save-2026-12-05.zip',
-      phase: 'conflicts',
       analysis: importAnalysis,
       plan: importPlan,
+      step: 'preview',
+      phase: 'conflicts',
+      /* 分支守卫：phase==='conflicts' 且 collector/plan 为 null 时组件直接 return null。
+         collector 由 enterConflicts 在正常流程里创建，夹具自己造一个等价实例。 */
+      conflictCollector: new ConflictCollector(importPlan),
     },
   })
-  /* wizard 的 step 是 ImportWizard 内部状态（只随它的方法推进，不跟 store.phase），
-     所以这里直接把它播到 preview：否则 phase 是 conflicts、step 仍是 select，渲染的还是选文件页。 */
-  store.syncWizard()
-  const w: any = store.importWizard(importApi)
-  w.zipPath = 'fixture/backup.zip'
-  w.analysis = importAnalysis
-  w.plan = importPlan
-  w.step = 'preview'
   return <ImportWizardView api={importApi} t={t} />
 }
 
