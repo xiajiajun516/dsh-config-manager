@@ -34,9 +34,16 @@ export function StatTile({ value, label }: StatTileProps) {
 export interface StatTilesProps {
   /** 磁贴组（2–4 个为宜；超过 4 个改用 RowList 或表格） */
   children: ReactNode
+  /**
+   * 数值提一档（`.factGrid[data-emph] .factValue`，2026-12-09 DS 官 W117）。
+   *
+   * 只在该组数字是**这一屏的主结论**时打开（同步页概览四格）；普通事实行不用它 ——
+   * 到处提档等于没有档。它只换字号，不改字重与行高。
+   */
+  emph?: boolean
 }
 
 /** 磁贴组容器（`auto-fit` 网格，与 `.factGrid` 同一条列规则）。 */
-export function StatTiles({ children }: StatTilesProps) {
-  return <div className={css.factGrid}>{children}</div>
+export function StatTiles({ children, emph }: StatTilesProps) {
+  return <div className={css.factGrid} {...(emph === true ? { 'data-emph': '' } : {})}>{children}</div>
 }

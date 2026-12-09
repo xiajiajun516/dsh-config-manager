@@ -161,9 +161,11 @@ export function SyncV2TaskProgress({
                         </span>
                       </div>
                       {logShown && (
-                        // 等宽块复用冲突预览的类（`pre-wrap` + 限高内滚）；行文本渲染前过 redact ——
-                        // 日志里的命令行可能内嵌远端地址与用户名（契约要求渲染层负责脱敏）。
-                        <pre className={css.conflictPreviewText}>
+                        // 两个类叠加，各管一件事（都已在样式表里，本轮零新增 CSS）：
+                        //  - `v2LogBlock`（DS 官 W117）：只是 `max-height: 240px; overflow: auto`；
+                        //  - `conflictPreviewText`：等宽 + `pre-wrap` + `word-break`，日志行才不挤成一行。
+                        // 行文本渲染前过 redact —— 命令行可能内嵌远端地址与用户名（契约要求渲染层脱敏）。
+                        <pre className={css.v2LogBlock + ' ' + css.conflictPreviewText}>
                           {log.lines.map((line) => redact(line)).join('\n')}
                         </pre>
                       )}

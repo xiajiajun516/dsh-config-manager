@@ -153,6 +153,8 @@ export const zh = {
   'syncflow.overviewUnreadable': '差异读不出',
   // 页面级冲突条的动作（SY-08）：进入逐项裁决
   'syncflow.alertResolve': '去处理',
+  // 失败条的「看详情」：滚到操作日志（受控 scrollTop，不是 scrollIntoView）
+  'syncflow.alertShowLog': '看详情',
   'syncflow.syncing': '正在同步…',
   // 阶段文案：一键同步先拉远端快照做只读合并预览（最慢的一步），必须有可见反馈
   'syncflow.checkingRemote': '正在检查远端变更…',
@@ -161,6 +163,11 @@ export const zh = {
   'syncflow.conflictRemote': '远端',
   'syncflow.conflictAncestor': '共同祖先',
   'syncflow.conflictDiff': '差异',
+  // SY-11 冲突详情（2026-12-09）：「读不出」必须说出来（此前整块不渲染，空白会被读成「没有内容」）
+  'syncflow.conflictUnreadable': '三方内容读不出 · 只有这一项的摘要',
+  // 对象级逐字段对比：数据源不存在（F-3），如实说，不画假哈希
+  'syncflow.conflictObjectLevel': '对象级逐字段对比',
+  'syncflow.conflictNoSource': '暂无数据源 · 差异引擎还没把三侧内容落到对象级，这一块读不出',
   'syncflow.syncFailed': '同步失败',
   // 快照行（2026-11-14 恢复：用户要求把「选择历史快照」下拉与刷新按钮放回页面）
   'syncflow.snapshotOption': '（{date} · {count} 分区）',
@@ -903,6 +910,8 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.overviewUnreadable': 'Changes unreadable',
   // Action on the page-level conflict banner (SY-08)
   'syncflow.alertResolve': 'Review',
+  // "Details" on the failure banner: scrolls to the operation log (controlled scrollTop)
+  'syncflow.alertShowLog': 'Details',
   'syncflow.syncing': 'Syncing…',
   'syncflow.checkingRemote': 'Checking remote changes…',
   // Three-way labels for conflict items (restored 2026-12-05)
@@ -910,6 +919,11 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.conflictRemote': 'Remote',
   'syncflow.conflictAncestor': 'Common ancestor',
   'syncflow.conflictDiff': 'Diff',
+  // SY-11 conflict detail (2026-12-09): "unreadable" must be said out loud
+  'syncflow.conflictUnreadable': 'Three-way content unreadable; only this item\'s summary is available',
+  // Per-object comparison: no data source today (F-3), say so instead of faking hashes
+  'syncflow.conflictObjectLevel': 'Per-object comparison',
+  'syncflow.conflictNoSource': 'No data source yet: the diff engine does not expose three-way content per object, so this part cannot be read',
   'syncflow.syncFailed': 'Sync failed',
   'syncflow.snapshotOption': '({date} · {count} sections)',
   'syncflow.selectSnapshot': 'Select snapshot',

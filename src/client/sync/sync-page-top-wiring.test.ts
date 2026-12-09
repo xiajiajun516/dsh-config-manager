@@ -170,7 +170,8 @@ test('P-11 执行日志的展开态在装配层，视图只读 props', () => {
 
 test('P-12 日志行渲染前过 redact，且用现成的等宽块类', () => {
   assert.match(PROGRESS_CODE, /redact\(line\)/, '命令行里的远端地址与用户名必须脱敏')
-  assert.match(PROGRESS_CODE, /className=\{css\.conflictPreviewText\}/, '等宽块复用现成类，不新增 CSS')
+  // 两个类各管一件事：v2LogBlock 定高（DS 官 W117）、conflictPreviewText 给等宽与 pre-wrap
+  assert.match(PROGRESS_CODE, /css\.v2LogBlock \+ ' ' \+ css\.conflictPreviewText/, '限高用 W117 落地的 v2LogBlock')
   // 没有日志就没有折叠头
   assert.match(PROGRESS_CODE, /log !== null && onToggleLog !== undefined/)
   // 反向自检

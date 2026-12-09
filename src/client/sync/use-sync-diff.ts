@@ -94,6 +94,18 @@ export interface SyncPageTopState {
 }
 
 /**
+ * 「看详情」的滚动信号（SY-08 → SY-13 日志区）。
+ *
+ * 放在本文件而不是 `SyncPanel`：主文件只剩 1 行余量（1589 / 上限 1590）。
+ * 与概览那两个 hook 同属「同步页装配层的交互状态」，所以同文件不算错放。
+ */
+export function useSyncLogScroll(): { readonly signal: number; readonly request: () => void } {
+  const [signal, setSignal] = useState(0)
+  const request = useCallback((): void => { setSignal((n) => n + 1) }, [])
+  return { signal, request }
+}
+
+/**
  * 页头与概览带的**派生量**集中在一处。
  *
  * 为什么从 `SyncPanel` 搬到这里：主文件有体量棘轮（≤1590 行），而这几行是纯派生

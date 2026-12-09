@@ -734,3 +734,98 @@ actual:   aria-checked={command ? undefined : item.id === activeId}
 | M6 | 投影丢掉 `?? []` | `P-13` |
 | M7 | `⚠` 不并入失败位 | `T-03` |
 | M8 | 空日志也出折叠头 | `T-01` |
+
+---
+
+## 14. Phase B 第 5 片：SY-11 冲突详情 + 「看详情」受控滚动（2026-12-09）
+
+> `module.css` 零改动。`src/sync/**`（禁区）一行未碰。`SyncPanel.tsx` 1589 行（上限 1590）。
+
+### 14.1 改了什么
+
+| 文件 | 内容 |
+| --- | --- |
+| `src/client/sync/SyncConflictDetail.tsx`（新） | 分区三方对比 + **对象级诚实占位**；读不出时说出读不出 |
+| `src/client/sync/sync-conflict-wiring.test.ts`（新） | 9 条（`C-01`–`C-09`） |
+| `src/client/sync/SyncConfirmView.tsx` | 内联三方块（22 行）→ `<SyncConflictDetail>`；少 21 行 |
+| `src/client/sync/SyncLogList.tsx` | `scrollSignal` + 受控 `scrollTop`（**不调 `scrollIntoView`**） |
+| `src/client/sync/SyncPageTop.tsx` | 失败条加「看详情」；四格开 `emph` |
+| `src/client/sync/SyncPanel.tsx` | 接 `useSyncLogScroll`（+1 行） |
+| `src/client/sync/use-sync-diff.ts` | `useSyncLogScroll`（放这里是为了不再占主文件的行） |
+| `src/client/sync/v2/SyncV2TaskProgress.tsx` | 日志块换 `v2LogBlock`（W117）＋ 保留等宽那套 |
+| `src/client/common/controls/StatTile.tsx` | `StatTiles` 加 `emph?: boolean`（`.factGrid[data-emph]`，W117） |
+| `src/client/sync/sync-confirm-view.test.ts` | `SCV-12` 的前三条断言随块体移到子组件（语义未变） |
+| `src/client/sync/sync-locales.ts` | 5 个新键 × zh/en |
+
+### 14.2 SY-11 的三个分支
+
+| 分支 | 判据 | 界面 |
+| --- | --- | --- |
+| 读得出 | `hasConflictPreview(conflict)` 为真 | 三段全文（本地 / 远端 / 祖先）+ diff，逐块 `redact` |
+| 读不出 | 同上为假 | 一条「三方内容读不出 · 只有这一项的摘要」—— **不留空白** |
+| 对象级 | 恒不可读（F-3） | 「对象级逐字段对比 · 暂无数据源 + 为什么」，**不画假哈希、不画点了没用的复选框** |
+
+**为什么「读不出」要单独一条**：此前整块不渲染，用户看到的是「这一项没有内容」；而事实是这一项**有**冲突、只是文本拿不到。空白与「读不出」是两件事。
+
+### 14.3 SY-10 的接线状态（复核，未改）
+
+`POST /sync/v2/diff`（`src/routes/sync-v2.ts:495`）→ `SyncApi.previewDiff` → `SyncDiffDialog` → `SyncDiffView`，这条链在第 1 片已接完（§10），本轮只复核没动。
+
+两个入口：**都通**。
+- 「先看差异」：`SyncPageTop.onOpenDiff` → `SyncPanel.setDiffOpen(true)` → `<SyncDiffDialog open={diffOpen}>`（`W-06` 钉住）
+- 「回到某一版」：`SyncPageTop.onOpenRestore` → `setRestoreOpen(true)` + `loadSnapshots` → `<SyncRestoreDialog>`（`W-06` 钉住）
+
+**每行的「看三方」不加**：它的目的是打开对象级三侧详情，而那份数据不存在（F-3）。入口通向一个恒空的视图，比没有入口更糟。
+
+### 14.4 「看详情」为什么必须是受控滚动
+
+`scrollIntoView` 会连带滚动**所有**可滚动祖先（`MoreMenu.tsx` 头注释记的 2026-10-03 真机教训「选快照时整页跳走」）。本轮的实现：
+
+1. `SyncLogList` 在**有行**那个分支挂 `ref`（加载中 / 出错 / 空列表不挂）；
+2. 信号变化时向上找**第一个** `scrollHeight > clientHeight` 的祖先；
+3. 位移按**两棵 `getBoundingClientRect` 的差**算（不用 `offsetTop` —— 它相对 `offsetParent`，多一层 `position: relative` 就算错）；
+4. 只改那一个容器的 `scrollTop`，其它祖先一个都不动。
+
+`C-07` 钉「不含 `scrollIntoView`、含 `scrollTop +=`」，`C-09` 钉「`ref` 只挂一处」。
+
+### 14.5 DS 官两条落地已接
+
+| 落地 | 用在哪 |
+| --- | --- |
+| `.v2LogBlock { max-height: 240px; overflow: auto }`（W117） | 日志块。**两个类叠加**：`v2LogBlock` 定高与滚动，`conflictPreviewText` 给等宽 + `pre-wrap`（它没有字体与换行规则，单用会把日志挤成一行） |
+| `.factGrid[data-emph] .factValue`（W117） | 概览四格。`StatTiles` 加 `emph?: boolean`，只在「这一屏的主结论」时打开 |
+| `MoreMenu` 的 `kind: 'separator'`（W109） | 通道卡 `⋯` 菜单（第 4 片已接） |
+
+### 14.6 这一片仍没解决的
+
+1. **对象级三侧 hash** —— F-3，数据源不存在。等 v2 差异引擎把 `diff` 的三侧信息落到对象级。
+2. **SY-11 独立屏的承载** —— 现在是 `SyncConfirmView` 内的组件（任务面板内一态），不是独立二级页。
+   按已裁决口径（`sync-plan §4`）「产品用弹窗/面板、Mockup 用二级页」**不算差距**。
+3. **真实点击链路未验** —— 受控滚动需要真 DOM，本机无插件渲染路径。`C-07`–`C-09` 是源码级断言。
+
+### 14.7 变异测试 8/8 变红（`.tmp/sync-s01/mutate3.mjs`）
+
+第一次跑 M5 **没红**，原因是我把变异写成注释（守卫用 `stripComments` 剥注释，所以看不见）。改成真代码后红 —— 这条记下来：**变异必须落在会被断言的形态上**。
+
+| # | 拆掉什么 | 应红的断言 |
+| --- | --- | --- |
+| M1 | 「读不出」那句删掉 | `C-01` |
+| M2 | 对象级编一个假 `sha256` | `C-02` |
+| M3 | 冲突详情视图塞 `useState` | `C-03` |
+| M4 | 三段不脱敏 | `C-04` |
+| M5 | 内联块又回来 | `C-05` |
+| M6 | 滚动退回 `scrollIntoView` | `C-07` |
+| M7 | 滚动信号断在页面层 | `C-08` |
+| M8 | 日志块丢掉 `v2LogBlock` | `P-12` |
+
+### 14.8 一条**不是本轮的** typecheck 红（附判据）
+
+```text
+src/client/market/MarketImportReview.tsx(272,9): error TS6133: 'renderSectionRows' is declared but its value is never read.
+```
+
+- `git status --porcelain src/client/market/MarketImportReview.tsx` → **`M`**（工作区有未提交改动）
+- `LastWriteTime` → **2026-12-09 02:11:02**
+- 我本轮的 `git diff --name-only` 里没有这个文件
+
+改的是市场页，属另一位；这是一个「声明了没用的局部函数」，删掉或接上即可。

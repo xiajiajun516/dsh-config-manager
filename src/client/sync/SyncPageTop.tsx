@@ -62,6 +62,8 @@ export interface SyncPageTopProps {
   alerts: readonly SyncPageAlert[]
   /** 冲突条的「去处理」：壳层 = 打开合并裁决视图 */
   onResolveConflict: () => void
+  /** 失败条的「看详情」：壳层 = 滚到操作日志（受控 scrollTop，不是 scrollIntoView） */
+  onShowLog: () => void
   /** 页头刷新：状态 + 概览一起重取 */
   onRefresh: () => void
   /** 刷新在飞（图标按钮的 `disabled` 与 `aria-busy`） */
@@ -81,6 +83,7 @@ export function SyncPageTop({
   overview,
   alerts,
   onResolveConflict,
+  onShowLog,
   onRefresh,
   refreshing,
   onOpenDiff,
@@ -117,8 +120,10 @@ export function SyncPageTop({
       ) : (
         // 失败条只说两句：这一轮没成 + 原因原文（已过 redact）。
         // 「没有文件被改动」这类边界声明**没有**数据源（宿主不回传「改了没改」），所以不写。
+        // 「看详情」滚到操作日志（受控 scrollTop）—— 不调 scrollIntoView（会连带滚所有祖先）。
         <Banner key="failure" kind="error">
-          {t('syncflow.syncFailed') + t('common.labelSeparator') + alert.reason}
+          <span>{t('syncflow.syncFailed') + t('common.labelSeparator') + alert.reason}</span>
+          <Button size="sm" onClick={onShowLog}>{t('syncflow.alertShowLog')}</Button>
         </Banner>
       ))}
       <Toolbar>
@@ -133,7 +138,7 @@ export function SyncPageTop({
           `loading` 只在首次进入时出现一瞬；四格全 0（total 为 0）时页头已说「已是最新」，不重复出格。 */}
       {overview.kind === 'loading' && <Spinner label={t('common.loading')} />}
       {overview.kind === 'ready' && overview.total > 0 && (
-        <StatTiles>
+        <StatTiles emph>
           {overview.tiles.map((tile) => (
             <StatTile key={tile.id} value={tile.count} label={t(TILE_LABEL_KEY[tile.id])} />
           ))}

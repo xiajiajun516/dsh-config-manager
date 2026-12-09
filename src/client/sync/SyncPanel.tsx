@@ -107,7 +107,7 @@ import { SyncV2Section } from './v2/SyncV2Section.tsx'
 import { SyncDiffDialog } from './SyncDiffDialog.tsx'
 import { SyncRestoreDialog } from './SyncRestoreDialog.tsx'
 import { SyncPageTop } from './SyncPageTop.tsx'
-import { useSyncPageTopState } from './use-sync-diff.ts'
+import { useSyncLogScroll, useSyncPageTopState } from './use-sync-diff.ts'
 import css from '../config-manager.module.css'
 
 export interface SyncPanelProps {
@@ -1248,6 +1248,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
 
   /** 概览带（SY-01）：派生量全在 `useSyncPageTopState` 里（只喂当前通道，别的通道拿 undefined）。 */
   const pageTop = useSyncPageTopState(api, state.statusInfo, state.channel, state.busy === 'sync')
+  const logScroll = useSyncLogScroll()
 
   const renderChannelCard = (channel: SyncChannel): ReactNode => {
     // 2026-11-14：只渲染**已配置**的通道卡（判据只有 remoteReadyOf 一处），其余进 AddChannelCard
@@ -1385,7 +1386,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
       {/* SY-01 顶部：页头 + 两个入口 + 概览带（文案与四格口径全在 `ui/sync-overview.ts`）。 */}
       <SyncPageTop
         t={t} headline={pageTop.headline} overview={pageTop.overview} alerts={pageTop.alerts}
-        onResolveConflict={() => { void runSyncSmart(state.channel) }}
+        onResolveConflict={() => { void runSyncSmart(state.channel) }} onShowLog={logScroll.request}
         onRefresh={() => { void loadStatus(); pageTop.reload() }}
         refreshing={state.loading || pageTop.refreshing}
         onOpenDiff={() => { setDiffOpen(true) }}
@@ -1486,7 +1487,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
           {/* v3：页面级的加密/解密/快照列表卡已移入各自的通道卡（见 renderChannelCard）。 */}
           {/* 同步记录（只留操作日志）。2026-11-14 用户要求删掉原先那条「在产物库查看远端快照」
               指路按钮：远端快照本来就在产物库的来源页签里，页面不必另递一只手指过去。 */}
-          <SyncLogList api={api} t={t} sectionName={(id) => sectionName(id as SectionId)} />
+          <SyncLogList api={api} t={t} sectionName={(id) => sectionName(id as SectionId)} scrollSignal={logScroll.signal} />
 
           {/* P0-②：push 前只读预览确认弹窗（「将推送什么」→ 确认后才真正上传；Radix Modal） */}
           <Modal
