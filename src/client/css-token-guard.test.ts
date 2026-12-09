@@ -220,3 +220,65 @@ test('tsx-03 反自检：四类形状必须真的被抓到（防止正则失效�
     assert.equal(rule.re.test(commented), false, '注释内容不得被扫描（会逼人删掉注释里的反例）')
   }
 })
+
+/* ================================================================
+ * token-06：**用而未定义**的 --cm-*（悬空引用）
+ *
+ * 为什么前五条抓不到：token-01/02 管「--dsw-* 裸用」，token-04 管「四态 token 定义而不用」。
+ * 反方向（`var(--cm-xxx)` 写出来但 `--cm-xxx:` 从未定义）没有任何检查 —— 浏览器把
+ * 无法解析的 var() 整条声明**丢弃**，于是颜色/边框静默消失，没有任何报错。
+ *
+ * 实例：`--cm-danger`（2026-12-09，`.diffUnifiedLine[data-kind='del']`）—— 本仓库四态词表
+ * 只有 ok / warn / error / accent，没有 danger。同时 L3268 已有一条注释在警告这件事，
+ * 说明是第二次踩；所以落成守卫，而不是再写一条注释。
+ *
+ * 范围：只管 `--cm-*`（我们自己的层）。`--dsw-*` / `--dsh-*` 由宿主运行时给，不在本表。
+ * ================================================================ */
+
+/** 所有 `var(--cm-x)` 引用（返回 name→出现行号）。 */
+function collectCmRefs(css: string): Map<string, number[]> {
+  const refs = new Map<string, number[]>()
+  css.split('\n').forEach((line, i) => {
+    for (const m of line.matchAll(/var\(\s*(--cm-[\w-]+)/g)) {
+      const list = refs.get(m[1]) ?? []
+      list.push(i + 1)
+      refs.set(m[1], list)
+    }
+  })
+  return refs
+}
+
+/**
+ * 所有 `--cm-x:` 定义（含 body 与 §17 的局部重定义）。
+ *
+ * 判据必须先把 `var(...)` 整段替换掉：
+ *   ① 同一行可以写多个定义（`--cm-h-sm: 24px; --cm-h-md: 28px; --cm-h-lg: 32px;`），
+ *      只看行首会漏掉第二、三条 —— 第一版守卫就是这样误报了 8 个已存在的 token。
+ *   ② `var(--cm-x)` 里的名字不是定义，不剥掉会被当成定义行（假绿）。
+ */
+function collectCmDefs(css: string): Set<string> {
+  const withoutRefs = css.replace(/var\([^)]*\)/g, 'VAR')
+  const defs = new Set<string>()
+  for (const m of withoutRefs.matchAll(/(--cm-[\w-]+)\s*:/g)) defs.add(m[1])
+  return defs
+}
+
+test('token-06 每个 var(--cm-*) 引用都必须有对应的 --cm-* 定义行（悬空引用 = 静默失效）', () => {
+  const body = STRIPPED // 已剥注释：注释里提到 token 名不算引用
+  const refs = collectCmRefs(body)
+  const defs = collectCmDefs(body)
+  const dangling: string[] = []
+  for (const [name, lines] of refs) {
+    if (!defs.has(name)) dangling.push(`${name}（引用 ${lines.length} 处：L${lines.join(', L')}）`)
+  }
+  assert.deepEqual(dangling, [], '这些 --cm-* 只有引用没有定义（浏览器会整条丢弃）：\n  ' + dangling.join('\n  '))
+})
+
+test('token-06b 反自检：注入一个未定义的 --cm-* 必须被抓到', () => {
+  const poisoned = STRIPPED.replace('.section {', '.section {\n  color: var(--cm-not-a-real-token);')
+  const refs = collectCmRefs(poisoned)
+  const defs = collectCmDefs(poisoned)
+  assert.ok(refs.has('--cm-not-a-real-token'), '引用提取失效')
+  assert.ok(!defs.has('--cm-not-a-real-token'), '这个假 token 不该被当成已定义')
+})
+

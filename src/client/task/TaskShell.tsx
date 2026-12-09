@@ -74,7 +74,7 @@ export function TaskShell({ title, backLabel, onBack, escToClose = false, traili
       <header className={css.taskHead}>
         <Button size="sm" onClick={onBack}>{backLabel}</Button>
         <span className={css.taskTitle}>{title}</span>
-        <span className={css.spacer} />
+        <span className={css.statusSpacer} />
         {trailing}
       </header>
       <div ref={bodyRef} className={css.taskBody}>{children}</div>

@@ -121,11 +121,41 @@ while (changed) {
 
 const orphans = [...allDefined].filter((c) => !reachable.has(c)).sort();
 
+/* ---------- 已登记孤儿白名单（**只减不增**）----------
+ *
+ * 为什么需要白名单：孤儿检查器按**单个类名**计数，而「复合选择器组」里的类名可能
+ * 只有一部分被 TSX 直接引用。2026-12-09 的实例：
+ *   `.metaText, .previewScopeOff, .coverageDot { color: var(--cm-text-3) }`
+ * 后两个在用、`.metaText` 还没接线（裁定「随页 Phase B 落地」）→ 规则零冗余，
+ * 但 `.metaText` 被算成孤儿。
+ *
+ * 留着它而不用临时删掉的理由：三页组已被告知接线时换 `.metaText`，
+ * 类名不存在会造成**静默无样式**（写了个不存在的类不报错、不渲染），比一个登记过的孤儿贵得多。
+ *
+ * 纪律：
+ *   - 每条写清 类名 / 谁会用 / 归零条件。
+ *   - **出现第二条即算违规** —— 那时说明「先建类后接线」成了常态，机制要重审。
+ *   - 条目对应的类一旦真被引用（不再孤儿），本脚本会提示删掉条目（下面 DEAD_ALLOW 存档报）。
+ */
+const ALLOWED_ORPHANS = [
+  {
+    cls: 'metaText',
+    why: 'page-shell-triage.md §5.1：4 处元数据文字的统一类；三页组随页 Phase B 换用',
+    until: '4 处全换成 .metaText 后归零',
+  },
+];
+
+const allowedSet = new Set(ALLOWED_ORPHANS.map((a) => a.cls));
+const orphansAfterAllow = orphans.filter((c) => !allowedSet.has(c));
+/** 白名单里已经不孤儿了的条目（补上了忘记删 = 白名单会掩盖下一个缺口）。 */
+const deadAllow = ALLOWED_ORPHANS.filter((a) => !orphans.includes(a.cls));
+
+
 /* ---------- 分档：DESIGN.md 是否在描述 ---------- */
 const design = existsSync(DESIGN) ? readFileSync(DESIGN, 'utf8') : '';
 const documented = [];
 const undocumented = [];
-for (const cls of orphans) {
+for (const cls of orphansAfterAllow) {
   const re = new RegExp('\\.' + cls + '(?![A-Za-z0-9_-])');
   (re.test(design) ? documented : undocumented).push(cls);
 }
@@ -146,7 +176,11 @@ const report = {
   defined: allDefined.size,
   referenced: referenced.size,
   reachableAfterClosure: reachable.size,
-  orphanTotal: orphans.length,
+  orphanTotal: orphansAfterAllow.length,
+  /** 被白名单吃掉的孤儿（应只有登记的那几条）。 */
+  allowed: orphans.filter((c) => allowedSet.has(c)),
+  /** 白名单里的死条目（已不 orphan，应删条目）。 */
+  deadAllowEntries: deadAllow.map((a) => a.cls),
   documented: documented.map((c) => ({ cls: c, lines: orphanLines.get(c) ?? [] })),
   undocumented: undocumented.map((c) => ({ cls: c, lines: orphanLines.get(c) ?? [] })),
 };
@@ -158,6 +192,9 @@ if (JSON_MODE) {
 
 console.log(`[css-orphans] 定义 ${report.defined} 类 / 代码引用 ${report.referenced} / 闭包后可达 ${report.reachableAfterClosure}`);
 console.log(`[css-orphans] 孤儿 ${report.orphanTotal} 类：文档在描述 ${documented.length} + 可随时删 ${undocumented.length}`);
+if (report.allowed.length) {
+  console.log(`[css-orphans] 白名单吃掉 ${report.allowed.length} 条（已登记，不计入孤儿）：${report.allowed.map((c) => '.' + c).join(' ')}`);
+}
 
 if (documented.length) {
   console.log('\n[文档在描述] 删之前先同步 DESIGN.md（否则文档漂移）：');
@@ -167,10 +204,21 @@ if (undocumented.length) {
   console.log('\n[可随时删] 代码与文档都没有：');
   for (const c of report.undocumented) console.log(`  .${c.cls.padEnd(24)} L${c.lines.join(',')}`);
 }
-if (!orphans.length) console.log('\n[css-orphans] 无孤儿类。');
+if (report.deadAllowEntries.length) {
+  console.log(`\n[白名单死条目] 这些类已不孤儿，请从 ALLOWED_ORPHANS 删掉：${report.deadAllowEntries.join(' ')}`);
+}
+if (!orphansAfterAllow.length) console.log('\n[css-orphans] 无孤儿类（白名单之外）。');
 
-if (FAIL_MODE && orphans.length) {
-  console.error(`\n[css-orphans] --fail：仍有 ${orphans.length} 个孤儿类`);
+/* 白名单纪律：登记超过一条即算违规 —— 说明「先建类后接线」成了常态。 */
+const ALLOW_LIMIT = 1;
+const overLimit = report.allowed.length > ALLOW_LIMIT;
+
+if (FAIL_MODE && (orphansAfterAllow.length || deadAllow.length || overLimit)) {
+  console.error(
+    `\n[css-orphans] --fail：孤儿 ${orphansAfterAllow.length} 个`
+    + (deadAllow.length ? ` / 白名单死条目 ${deadAllow.length} 个` : '')
+    + (overLimit ? ` / 白名单 ${report.allowed.length} 条超过上限 ${ALLOW_LIMIT}` : ''),
+  );
   process.exit(1);
 }
 console.log('\n[css-orphans] 报告模式（不阻断）。加 --fail 可升为阻断。');

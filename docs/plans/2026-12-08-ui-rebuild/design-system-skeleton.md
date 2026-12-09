@@ -618,3 +618,33 @@ const CONTROL_TIER = new Set(['24px','28px','32px'])   // --cm-h-sm/md/lg，DESI
 剩下 2 处（`activityResultOk` 等）**本轮不改 JSX** —— 按总队长裁定「随页落地」：
 哪页 Phase B 重写到那处，哪页负责换 `className`。
 
+### 13.5 `scripts/split-css-hunks.mjs`（CSS 分拣工具，正规化）
+
+**机制原因，不是流程偏好**：`git commit <单个文件>` 提交的是**整个文件状态**，不是几个 hunk。
+`config-manager.module.css` 是多人共享的工作区 —— 产物库组写时间线类、历史页组写组头类、
+同步页写在途的类，全落在同一个文件里，且常常过不了守卫（`scale-04` / `scale-05`）。
+
+所以「我改了三处、直接 add 整文件」= 把别人的半成品一起提交，且没有 authorship 记录。
+2026-12-09 的 `a5fc28d7` 就是这么把 12 个别人的文件带进我的提交的。
+
+**做法**：以 HEAD 为基线，逐条应用「本轮我的改动」，写出只含我改动的版本 → 提交 →
+从备份恢复别人的版本（他们的改动仍在工作区，只是已经有一份进了 HEAD）。
+
+```bash
+node scripts/split-css-hunks.mjs --patches .tmp/my-patches.json --check     # 先验证命中
+node scripts/split-css-hunks.mjs --patches .tmp/my-patches.json             # 写工作区
+node scripts/split-css-hunks.mjs --patches … --restore .tmp/backup.css      # 提交后还回别人的版本
+```
+
+每条 patch 在基线里必须**恰好命中一次**：命中 0 次说明 HEAD 变了（别人先提交），
+命中多次说明锚点太短 —— 都中止，不猜。
+
+### 13.6 收编口径与报告纪律
+
+别人往 `module.css` 里写 CSS **不算违规**（那是需求单的草稿形态），但要同时给一条需求单；
+我负责过守卫、归位、提交。
+
+**每轮报告必须列「本轮收编了谁的哪些类」** —— 否则这些类永远不知道自己被谁提交了。
+
+数值实例：`a1f4f120`（产物库组）自提交了史页组头 4 类，本轮 `ref-01` 复测缺失 0；
+本轮真正收编的是 `artifactDetail`（产物库组漏的一个容器类，补 1 行）。

@@ -1220,7 +1220,7 @@ body {
 .diffUnifiedHead { padding: 4px 10px; font-size: var(--cm-fs-meta); color: var(--cm-text-3); background: color-mix(in srgb, var(--cm-text-1) 4%, transparent); }
 .diffUnifiedLine { display: flex; gap: 6px; padding: 4px 10px; font-size: var(--cm-fs-base); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .diffUnifiedSign { flex: none; width: 8px; }
-.diffUnifiedLine[data-kind='del'] { background: color-mix(in srgb, var(--cm-danger) 12%, transparent); color: var(--cm-danger); }
+.diffUnifiedLine[data-kind='del'] { background: color-mix(in srgb, var(--cm-error) 12%, transparent); color: var(--cm-error); }
 .diffUnifiedLine[data-kind='add'] { background: color-mix(in srgb, var(--cm-ok) 12%, transparent); color: var(--cm-ok); }
 .diffUnifiedLine[data-kind='ctx'] { color: var(--cm-text-3); }
 
@@ -2424,6 +2424,11 @@ body {
 }
 
 /* —— 键值行 —— */
+/* 产物详情的键值组容器（`library/ArtifactDetail.tsx`）：只是一列 `kvRow`，没有自己的视觉。
+   之前这个类在 TSX 里被引用、CSS 里不存在 —— `className={undefined}` 不报错也不渲染，
+   表现是详情行紧贴在产物行下方、没有行距。`css-ref-guard` 的 ref-01 就是为这类缺口建的。 */
+.artifactDetail { display: flex; flex-direction: column; gap: var(--cm-sp-1); }
+
 .kvRow {
   display: flex;
   align-items: baseline;
