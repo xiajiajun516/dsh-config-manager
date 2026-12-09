@@ -283,3 +283,56 @@
 | `channel-config` 的 24.7pp 归因 | **PASS**：截图时机（未挂载帧 54.63 vs 稳定帧 25.25），并排除遮罩/底页/档位 |
 | 两屏能否进门 | **FAIL**：19.69 / 26.86，均 > 10% |
 | 稳定帧下 `market-dialogs` 再改弹窗的空间 | **NOT VERIFIED**（推算上限 5.27pp，未实测） |
+
+---
+
+## 7. `repos` mock 补齐 + 两屏弹窗存在性（本轮）
+
+### 7.1 缺的是什么（根因在夹具，不在实现）
+
+`SyncRepositoryPicker`（`src/client/sync/views/SyncRepositoryPicker.tsx:73`）打开时调 `api.githubListRepositories()`，取 `res.repos`。
+
+夹具的 `syncApi` 是 `lazyApi(...)`（`sync-page-screens.tsx:159`）——**未实现的方法一律返回 `() => Promise.resolve(null)`**。这一条没实现 ⇒ `res` 是 `null` ⇒ `res.repos` 抛 `Cannot read properties of null (reading 'repos')` ⇒ 弹窗正文直接渲染成红字错误态。
+
+补法：按 `GithubRepositoriesResponse` / `GithubRepositorySummary`（`api/sync-api.ts:962`，八字段）补三条（两条私有 + 一条公开，公开的会被 `repoPickerRepos` 过滤，顺带验过滤），时间用夹具冻结基准 `2026-12-07T23:30:00` 往前推。
+
+### 7.2 结果：**补 mock 后像素反而变差 +4.27pp**
+
+| 状态 | 稳定帧差异 | 说明 |
+| --- | ---: | --- |
+| 错误态（无 mock，旧） | **25.25%** | 正文只有一行红字 |
+| **补齐 mock（现）** | **29.52%** | 下拉 + 仓库行真正渲染出来 |
+| 未挂载帧（陷阱 6） | 54.63% | 已作废 |
+
+**为什么变差**：错误态**元素更少**，恰好更接近稿的布局；一旦渲染真实列表（下拉 + 两条仓库 + 推送时间行），元素变多、行高变化，差异反而增大。这是「**像素会惩罚正确结构**」的第三次实例（前两次：`env-health-attention` 的 todo、`market-dialogs` 的宽度）。
+
+**建议保留 mock**，理由与 todo 那条一致：错误态**不是产品行为**，而夹具的职责是还原真实渲染。可引用值随之改为 **29.52%**（faithful fixture、稳定帧）；`54.63`（未挂载帧）、`25.25`（错误态）、`29.9`（来源不明）三者全部作废。
+
+### 7.3 `sync-diff` / `sync-restore`：实现侧**有**弹窗
+
+| 屏 | `[data-cm-dialog]` | 盒子 | pin |
+| --- | --- | --- | --- |
+| `sync-diff` | **有** | 522×411 @ (−49,−33) | `margin-left:-49px`（旧值） |
+| `sync-restore` | **有** | 522×279 @ (−49,−33) | `margin-left:-49px`（旧值） |
+
+⇒ 上一轮「改 pin 无收益」这句要补上前提：**这两屏实现侧确实渲染弹窗，只是稿侧那两屏没有对应的弹窗容器**（稿是页内区块）——所以是**结构差**，不是「没有弹窗」。pin 仍应从 −49 改成 −73（口径一致），但**在稿补上对应容器之前，改它不会降像素**。
+
+### 7.4 回归（重建 harness 未波及别的屏）
+
+| 屏 | 重建后 | 结论 |
+| --- | ---: | --- |
+| `sync-settings` | **12.46%** | 与重建前逐位相同，未被波及 |
+
+> 注：`harness.js` 是 gitignore 的产物；这次重建会把工作区里**他人未提交**的 `market-page-screens.tsx` 改动一并打进包里（不提交、但影响本地读数）。明天任何人复测前先 `node …/harness/build.mjs` 重建一次，保证同一份包。
+
+### 7.5 判定
+
+| 项 | 判定 |
+| --- | --- |
+| `repos` 缺口根因（lazyApi 返回 null） | **PASS**：源码行号 + 实际抛错误文本对照 |
+| mock 形状 | **PASS**：八字段照 `GithubRepositorySummary`；含公开仓库验证过滤 |
+| 补 mock 后稳定帧 | **PASS（数字）**：25.25 → **29.52%（+4.27，变差）** |
+| 变差的原因 | **PASS（机制）**：错误态元素更少，恰好更接近稿 |
+| `sync-diff` / `sync-restore` 弹窗存在性 | **PASS**：两屏都有 `[data-cm-dialog]`，pin 仍是 −49 |
+| 补齐后 `channel-config` 能否进门 | **FAIL**：29.52%，离门 19.5pp |
+| 29.52 的块级构成 | **NOT VERIFIED**（未按弹窗内/外重拆一次） |

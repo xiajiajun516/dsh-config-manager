@@ -194,6 +194,47 @@ const syncApi = lazyApi({
     return Promise.resolve(r)
   },
   syncHistory: () => Promise.resolve({ entries: [] }),
+  /* `SyncRepositoryPicker` 打开时会调 `api.githubListRepositories()` 拉「我的仓库」。
+     夹具此前没实现这一条 ⇒ `lazyApi` 对未实现方法返回 **null** ⇒ `res.repos` 抛
+     「Cannot read properties of null (reading 'repos')」，弹窗正文直接渲染成红字错误态
+     （`sync-channel-config` 稳定帧 16.51pp 的弹窗内残差里就含这块）。
+     形状照 `GithubRepositoriesResponse`（`GithubRepositorySummary` 八个字段，见 api/sync-api.ts:962）；
+     两条私有 + 一条公开（公开的会被 `repoPickerRepos` 过滤掉，顺带验过滤逻辑）。 */
+  githubListRepositories: () => Promise.resolve({
+    ok: true,
+    repos: [
+      {
+        fullName: 'you/dsh-config',
+        htmlUrl: 'https://github.com/you/dsh-config',
+        cloneUrl: 'https://github.com/you/dsh-config.git',
+        defaultBranch: 'main',
+        private: true,
+        fork: false,
+        pushedAt: '2026-12-07T21:30:00',
+        updatedAt: '2026-12-07T21:30:00',
+      },
+      {
+        fullName: 'you/dsh-backup',
+        htmlUrl: 'https://github.com/you/dsh-backup',
+        cloneUrl: 'https://github.com/you/dsh-backup.git',
+        defaultBranch: 'main',
+        private: true,
+        fork: false,
+        pushedAt: '2026-12-05T10:12:00',
+        updatedAt: '2026-12-05T10:12:00',
+      },
+      {
+        fullName: 'you/public-notes',
+        htmlUrl: 'https://github.com/you/public-notes',
+        cloneUrl: 'https://github.com/you/public-notes.git',
+        defaultBranch: 'main',
+        private: false,
+        fork: false,
+        pushedAt: '2026-12-06T08:00:00',
+        updatedAt: '2026-12-06T08:00:00',
+      },
+    ],
+  }),
 })
 
 /* ---------------- 单元 ---------------- */
