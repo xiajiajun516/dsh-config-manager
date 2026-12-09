@@ -1,0 +1,1656 @@
+{
+  "space": "library-page",
+  "screen": "library",
+  "slot": {
+    "width": 562,
+    "height": 664,
+    "raw": "610x688",
+    "padding": "0px 24px 24px 24px"
+  },
+  "designBaseline": {
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "color": "rgb(15, 17, 21)"
+  },
+  "implBaseline": {
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "color": "rgb(15, 17, 21)"
+  },
+  "counts": {
+    "changed": 66,
+    "style": 66,
+    "geometry": 0,
+    "missing": 1,
+    "extra": 1,
+    "folded": 18,
+    "accepted": 23
+  },
+  "entries": [
+    {
+      "id": "list.scroll",
+      "label": "列表滚动区",
+      "design": ".lb-scroll",
+      "impl": "[data-scroll-region=\"artifact\"]",
+      "geometry": true,
+      "layout": true,
+      "note": "稿 .lb-scroll 包 .lb-list；实现合成一个 ul —— overflow / padding-bottom 差异在这里显形",
+      "accept": [
+        {
+          "property": "padding-bottom",
+          "reason": "实现末尾留 4px 呼吸，避免滚动条出现时末行被底栏 1px 线切断（2026-11-01 视觉 pass，用户实测过）"
+        },
+        {
+          "property": "height",
+          "reason": "同上 4px 的下游结果"
+        }
+      ]
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "design": ".lb-row",
+      "impl": "li[class*=\"artifactRow\"]",
+      "geometry": true,
+      "layout": true,
+      "note": "稿 gap 10 / nowrap；实现 gap 0 10 + wrap（详情区要换到第二行，wrap 是刻意）",
+      "accept": [
+        {
+          "property": "flex-wrap",
+          "reason": "实现的行尾还有展开详情区（第三个子项），必须换到第二行；稿没有详情区"
+        },
+        {
+          "property": "row-gap",
+          "reason": "同一原因：单行时 row-gap 不可见，换行时详情区自带 margin"
+        }
+      ]
+    },
+    {
+      "id": "row.axis",
+      "label": "时间线左列",
+      "design": ".lb-axis",
+      "impl": "[class*=\"artifactAxis\"]",
+      "geometry": true,
+      "layout": true
+    },
+    {
+      "id": "row.dot",
+      "label": "时间线轴点",
+      "design": ".lb-dot",
+      "impl": "[class*=\"artifactDot\"]",
+      "geometry": true
+    },
+    {
+      "id": "row.head",
+      "label": "行头",
+      "design": ".lb-head",
+      "impl": "[class*=\"artifactRowHead\"]",
+      "geometry": true,
+      "layout": true,
+      "note": "min-height 42 + padding 5px 2px 5px 0"
+    },
+    {
+      "id": "row.main",
+      "label": "行主列",
+      "design": ".lb-main",
+      "impl": "[class*=\"artifactMain\"]",
+      "layout": true
+    },
+    {
+      "id": "row.title",
+      "label": "标题行",
+      "design": ".lb-title",
+      "impl": "[class*=\"artifactTitle\"]",
+      "layout": true
+    },
+    {
+      "id": "row.tag",
+      "label": "来源标签（Chip）",
+      "design": ".lb-tag",
+      "impl": "[class*=\"chip\"]",
+      "geometry": true,
+      "note": "叶子只剩文本：display/align-items 是 blockify 噪音，不比"
+    },
+    {
+      "id": "row.name",
+      "label": "标题文本",
+      "design": ".lb-name:not(.lb-mono)",
+      "impl": "[class*=\"artifactName\"]:not([class*=\"artifactNameMono\"])",
+      "note": "14px/500：时间型标题"
+    },
+    {
+      "id": "row.nameMono",
+      "label": "标题文本（文件名·等宽）",
+      "design": ".lb-name.lb-mono",
+      "impl": "[class*=\"artifactNameMono\"]",
+      "note": "12.5px/400 等宽：只该给文件名",
+      "accept": [
+        {
+          "property": "font-family",
+          "reason": "两套等宽栈在 Windows/macOS 上都落到 Consolas / SF Mono，字形一致；改栈没有视觉收益"
+        }
+      ]
+    },
+    {
+      "id": "row.chevron",
+      "label": "展开键",
+      "design": ".lb-chev",
+      "impl": "[class*=\"artifactExpand\"]",
+      "geometry": true,
+      "iconOnly": true
+    },
+    {
+      "id": "row.meta",
+      "label": "元数据行",
+      "design": ".lb-meta",
+      "impl": "[class*=\"artifactMeta\"]",
+      "note": "12.5px muted"
+    },
+    {
+      "id": "row.badges",
+      "label": "徽章组",
+      "design": ".lb-badges",
+      "impl": "[class*=\"artifactBadges\"]",
+      "layout": true
+    },
+    {
+      "id": "row.badge.warn",
+      "label": "徽章（warn）",
+      "design": ".lb-badge-warn",
+      "impl": "[class*=\"badge\"][data-kind=\"warn\"]",
+      "geometry": true
+    },
+    {
+      "id": "row.badge.ok",
+      "label": "徽章（ok）",
+      "design": ".lb-badge-ok",
+      "impl": "[class*=\"badge\"][data-kind=\"ok\"]",
+      "geometry": true
+    },
+    {
+      "id": "row.actions",
+      "label": "行内动作组",
+      "design": ".lb-acts",
+      "impl": "[class*=\"artifactActions\"]",
+      "layout": true
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "design": ".lb-btn",
+      "impl": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"]",
+      "geometry": true,
+      "note": "稿 26 高 / 500 12.5px / color muted / border transparent；实现走 ghostButton 原语"
+    },
+    {
+      "id": "row.more",
+      "label": "行内更多（⋯）",
+      "design": ".lb-icobtn",
+      "impl": "[class*=\"artifactActions\"] button[class*=\"iconBtn\"]",
+      "geometry": true,
+      "iconOnly": true,
+      "note": "稿 26×26 + border transparent；实现 iconBtn 28×28 无边框"
+    },
+    {
+      "id": "filter.row",
+      "label": "筛选行",
+      "design": ".lb-filters",
+      "impl": "[class*=\"libraryFilters\"]",
+      "layout": true
+    },
+    {
+      "id": "filter.chip",
+      "label": "筛选片",
+      "design": ".lb-chip",
+      "impl": "button[class*=\"libraryFilter\"]",
+      "geometry": true,
+      "layout": true,
+      "note": "必须加 button：libraryFilterRow / libraryFilters / libraryFilterCount 都含 libraryFilter"
+    },
+    {
+      "id": "filter.chipCount",
+      "label": "筛选片计数",
+      "design": ".lb-chip-n",
+      "impl": "[class*=\"libraryFilterCount\"]",
+      "geometry": true
+    },
+    {
+      "id": "filter.sort",
+      "label": "排序键",
+      "design": ".lb-sort",
+      "impl": "[class*=\"librarySort\"]",
+      "geometry": true,
+      "layout": true,
+      "note": "margin-left:auto 由布局算出来，不比 margin"
+    },
+    {
+      "id": "search.field",
+      "label": "搜索框",
+      "design": ".lb-search",
+      "impl": "[class*=\"librarySearchWrap\"]",
+      "geometry": true,
+      "layout": true
+    },
+    {
+      "id": "foot.root",
+      "label": "底栏",
+      "design": ".lb-foot",
+      "impl": "[class*=\"libraryFooter\"]",
+      "geometry": true,
+      "layout": true
+    },
+    {
+      "id": "foot.button",
+      "label": "底栏按钮",
+      "design": ".lb-foot .sy-btn:not(.sy-btn-primary)",
+      "impl": "[class*=\"libraryFooter\"] button[class*=\"ghostButton\"]",
+      "geometry": true
+    },
+    {
+      "id": "foot.buttonPrimary",
+      "label": "底栏主按钮",
+      "design": ".lb-foot .sy-btn-primary",
+      "impl": "[class*=\"libraryFooter\"] button[class*=\"primaryButton\"]",
+      "geometry": true
+    }
+  ],
+  "folded": [
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[0]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][0]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false,
+      "count": 9,
+      "samples": [
+        ".lb-btn[0]",
+        ".lb-btn[1]",
+        ".lb-btn[2]"
+      ]
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[0]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][0]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false,
+      "count": 9,
+      "samples": [
+        ".lb-btn[0]",
+        ".lb-btn[1]",
+        ".lb-btn[2]"
+      ]
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[0]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][0]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false,
+      "count": 9,
+      "samples": [
+        ".lb-btn[0]",
+        ".lb-btn[1]",
+        ".lb-btn[2]"
+      ]
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[0]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][0]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false,
+      "count": 9,
+      "samples": [
+        ".lb-btn[0]",
+        ".lb-btn[1]",
+        ".lb-btn[2]"
+      ]
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[0]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][0]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false,
+      "count": 9,
+      "samples": [
+        ".lb-btn[0]",
+        ".lb-btn[1]",
+        ".lb-btn[2]"
+      ]
+    },
+    {
+      "id": "foot.button",
+      "label": "底栏按钮",
+      "selector": ".lb-foot .sy-btn:not(.sy-btn-primary)[0]",
+      "implSelector": "[class*=\"libraryFooter\"] button[class*=\"ghostButton\"][0]",
+      "property": "line-height",
+      "design": "13px",
+      "impl": "16.25px",
+      "action": "改",
+      "designText": "从文件导入",
+      "implText": "从文件导入",
+      "geometry": false,
+      "count": 3,
+      "samples": [
+        ".lb-foot .sy-btn:not(.sy-btn-primary)[0]",
+        ".lb-foot .sy-btn:not(.sy-btn-primary)[1]",
+        ".lb-foot .sy-btn:not(.sy-btn-primary)[2]"
+      ]
+    },
+    {
+      "id": "row.badges",
+      "label": "徽章组",
+      "selector": ".lb-badges[0]",
+      "implSelector": "[class*=\"artifactBadges\"][0]",
+      "property": "row-gap",
+      "design": "4px",
+      "impl": "2px",
+      "action": "改",
+      "designText": "当前基线",
+      "implText": "当前基线",
+      "geometry": false,
+      "count": 3,
+      "samples": [
+        ".lb-badges[0]",
+        ".lb-badges[1]",
+        ".lb-badges[2]"
+      ]
+    },
+    {
+      "id": "row.badges",
+      "label": "徽章组",
+      "selector": ".lb-badges[0]",
+      "implSelector": "[class*=\"artifactBadges\"][0]",
+      "property": "column-gap",
+      "design": "4px",
+      "impl": "2px",
+      "action": "改",
+      "designText": "当前基线",
+      "implText": "当前基线",
+      "geometry": false,
+      "count": 3,
+      "samples": [
+        ".lb-badges[0]",
+        ".lb-badges[1]",
+        ".lb-badges[2]"
+      ]
+    },
+    {
+      "id": "row.badge.warn",
+      "label": "徽章（warn）",
+      "selector": ".lb-badge-warn[0]",
+      "implSelector": "[class*=\"badge\"][data-kind=\"warn\"][0]",
+      "property": "color",
+      "design": "rgb(143, 84, 6)",
+      "impl": "rgb(148, 99, 15)",
+      "action": "改",
+      "designText": "work",
+      "implText": "work",
+      "geometry": false,
+      "count": 2,
+      "samples": [
+        ".lb-badge-warn[0]",
+        ".lb-badge-warn[1]"
+      ]
+    },
+    {
+      "id": "row.badge.warn",
+      "label": "徽章（warn）",
+      "selector": ".lb-badge-warn[0]",
+      "implSelector": "[class*=\"badge\"][data-kind=\"warn\"][0]",
+      "property": "background-color",
+      "design": "rgb(143, 84, 6 / 0.1)",
+      "impl": "rgb(245, 158, 11 / 0.12)",
+      "action": "改",
+      "designText": "work",
+      "implText": "work",
+      "geometry": false,
+      "count": 2,
+      "samples": [
+        ".lb-badge-warn[0]",
+        ".lb-badge-warn[1]"
+      ]
+    },
+    {
+      "id": "filter.sort",
+      "label": "排序键",
+      "selector": ".lb-sort",
+      "implSelector": "[class*=\"librarySort\"]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "时间倒序",
+      "implText": "时间倒序",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-sort"
+      ]
+    },
+    {
+      "id": "filter.sort",
+      "label": "排序键",
+      "selector": ".lb-sort",
+      "implSelector": "[class*=\"librarySort\"]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "时间倒序",
+      "implText": "时间倒序",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-sort"
+      ]
+    },
+    {
+      "id": "filter.sort",
+      "label": "排序键",
+      "selector": ".lb-sort",
+      "implSelector": "[class*=\"librarySort\"]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "时间倒序",
+      "implText": "时间倒序",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-sort"
+      ]
+    },
+    {
+      "id": "filter.sort",
+      "label": "排序键",
+      "selector": ".lb-sort",
+      "implSelector": "[class*=\"librarySort\"]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "时间倒序",
+      "implText": "时间倒序",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-sort"
+      ]
+    },
+    {
+      "id": "foot.buttonPrimary",
+      "label": "底栏主按钮",
+      "selector": ".lb-foot .sy-btn-primary",
+      "implSelector": "[class*=\"libraryFooter\"] button[class*=\"primaryButton\"]",
+      "property": "line-height",
+      "design": "13px",
+      "impl": "16.25px",
+      "action": "改",
+      "designText": "手动导出",
+      "implText": "手动导出",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-foot .sy-btn-primary"
+      ]
+    },
+    {
+      "id": "foot.root",
+      "label": "底栏",
+      "selector": ".lb-foot",
+      "implSelector": "[class*=\"libraryFooter\"]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "手动导出 从文件导入 逛市场 发布到市场",
+      "implText": "手动导出从文件导入逛市场发布到市场",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-foot"
+      ]
+    },
+    {
+      "id": "row.badge.ok",
+      "label": "徽章（ok）",
+      "selector": ".lb-badge-ok",
+      "implSelector": "[class*=\"badge\"][data-kind=\"ok\"]",
+      "property": "color",
+      "design": "rgb(21, 122, 70)",
+      "impl": "rgb(25, 116, 61)",
+      "action": "改",
+      "designText": "当前基线",
+      "implText": "当前基线",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-badge-ok"
+      ]
+    },
+    {
+      "id": "row.badge.ok",
+      "label": "徽章（ok）",
+      "selector": ".lb-badge-ok",
+      "implSelector": "[class*=\"badge\"][data-kind=\"ok\"]",
+      "property": "background-color",
+      "design": "rgb(21, 122, 70 / 0.1)",
+      "impl": "rgb(34, 197, 94 / 0.1)",
+      "action": "改",
+      "designText": "当前基线",
+      "implText": "当前基线",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-badge-ok"
+      ]
+    }
+  ],
+  "accepted": [
+    {
+      "id": "list.scroll",
+      "label": "列表滚动区",
+      "property": "padding-bottom",
+      "design": "0px",
+      "impl": "4px",
+      "reason": "实现末尾留 4px 呼吸，避免滚动条出现时末行被底栏 1px 线切断（2026-11-01 视觉 pass，用户实测过）"
+    },
+    {
+      "id": "list.scroll",
+      "label": "列表滚动区",
+      "property": "height",
+      "design": "536px",
+      "impl": "532px",
+      "reason": "同上 4px 的下游结果"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "row-gap",
+      "design": "10px",
+      "impl": "0px",
+      "reason": "同一原因：单行时 row-gap 不可见，换行时详情区自带 margin"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "reason": "实现的行尾还有展开详情区（第三个子项），必须换到第二行；稿没有详情区"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "row-gap",
+      "design": "10px",
+      "impl": "0px",
+      "reason": "同一原因：单行时 row-gap 不可见，换行时详情区自带 margin"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "reason": "实现的行尾还有展开详情区（第三个子项），必须换到第二行；稿没有详情区"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "row-gap",
+      "design": "10px",
+      "impl": "0px",
+      "reason": "同一原因：单行时 row-gap 不可见，换行时详情区自带 margin"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "reason": "实现的行尾还有展开详情区（第三个子项），必须换到第二行；稿没有详情区"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "row-gap",
+      "design": "10px",
+      "impl": "0px",
+      "reason": "同一原因：单行时 row-gap 不可见，换行时详情区自带 margin"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "reason": "实现的行尾还有展开详情区（第三个子项），必须换到第二行；稿没有详情区"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "row-gap",
+      "design": "10px",
+      "impl": "0px",
+      "reason": "同一原因：单行时 row-gap 不可见，换行时详情区自带 margin"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "reason": "实现的行尾还有展开详情区（第三个子项），必须换到第二行；稿没有详情区"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "row-gap",
+      "design": "10px",
+      "impl": "0px",
+      "reason": "同一原因：单行时 row-gap 不可见，换行时详情区自带 margin"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "reason": "实现的行尾还有展开详情区（第三个子项），必须换到第二行；稿没有详情区"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "row-gap",
+      "design": "10px",
+      "impl": "0px",
+      "reason": "同一原因：单行时 row-gap 不可见，换行时详情区自带 margin"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "reason": "实现的行尾还有展开详情区（第三个子项），必须换到第二行；稿没有详情区"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "row-gap",
+      "design": "10px",
+      "impl": "0px",
+      "reason": "同一原因：单行时 row-gap 不可见，换行时详情区自带 margin"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "reason": "实现的行尾还有展开详情区（第三个子项），必须换到第二行；稿没有详情区"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "row-gap",
+      "design": "10px",
+      "impl": "0px",
+      "reason": "同一原因：单行时 row-gap 不可见，换行时详情区自带 margin"
+    },
+    {
+      "id": "row.root",
+      "label": "产物行（四源共用）",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "reason": "实现的行尾还有展开详情区（第三个子项），必须换到第二行；稿没有详情区"
+    },
+    {
+      "id": "row.nameMono",
+      "label": "标题文本（文件名·等宽）",
+      "property": "font-family",
+      "design": "sf mono,jetbrains mono,fira code,consolas,menlo,monospace",
+      "impl": "ui-monospace,sfmono-regular,menlo,consolas,monospace",
+      "reason": "两套等宽栈在 Windows/macOS 上都落到 Consolas / SF Mono，字形一致；改栈没有视觉收益"
+    },
+    {
+      "id": "row.nameMono",
+      "label": "标题文本（文件名·等宽）",
+      "property": "font-family",
+      "design": "sf mono,jetbrains mono,fira code,consolas,menlo,monospace",
+      "impl": "ui-monospace,sfmono-regular,menlo,consolas,monospace",
+      "reason": "两套等宽栈在 Windows/macOS 上都落到 Consolas / SF Mono，字形一致；改栈没有视觉收益"
+    },
+    {
+      "id": "row.nameMono",
+      "label": "标题文本（文件名·等宽）",
+      "property": "font-family",
+      "design": "sf mono,jetbrains mono,fira code,consolas,menlo,monospace",
+      "impl": "ui-monospace,sfmono-regular,menlo,consolas,monospace",
+      "reason": "两套等宽栈在 Windows/macOS 上都落到 Consolas / SF Mono，字形一致；改栈没有视觉收益"
+    }
+  ],
+  "results": [
+    {
+      "id": "row.name",
+      "label": "标题文本",
+      "selector": ".lb-name:not(.lb-mono)",
+      "implSelector": "[class*=\"artifactName\"]:not([class*=\"artifactNameMono\"])",
+      "property": "(元素数)",
+      "design": "6",
+      "impl": "5",
+      "action": "缺",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "row.nameMono",
+      "label": "标题文本（文件名·等宽）",
+      "selector": ".lb-name.lb-mono",
+      "implSelector": "[class*=\"artifactNameMono\"]",
+      "property": "(元素数)",
+      "design": "3",
+      "impl": "4",
+      "action": "多",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "row.badges",
+      "label": "徽章组",
+      "selector": ".lb-badges[0]",
+      "implSelector": "[class*=\"artifactBadges\"][0]",
+      "property": "row-gap",
+      "design": "4px",
+      "impl": "2px",
+      "action": "改",
+      "designText": "当前基线",
+      "implText": "当前基线",
+      "geometry": false
+    },
+    {
+      "id": "row.badges",
+      "label": "徽章组",
+      "selector": ".lb-badges[0]",
+      "implSelector": "[class*=\"artifactBadges\"][0]",
+      "property": "column-gap",
+      "design": "4px",
+      "impl": "2px",
+      "action": "改",
+      "designText": "当前基线",
+      "implText": "当前基线",
+      "geometry": false
+    },
+    {
+      "id": "row.badges",
+      "label": "徽章组",
+      "selector": ".lb-badges[1]",
+      "implSelector": "[class*=\"artifactBadges\"][1]",
+      "property": "row-gap",
+      "design": "4px",
+      "impl": "2px",
+      "action": "改",
+      "designText": "work",
+      "implText": "work",
+      "geometry": false
+    },
+    {
+      "id": "row.badges",
+      "label": "徽章组",
+      "selector": ".lb-badges[1]",
+      "implSelector": "[class*=\"artifactBadges\"][1]",
+      "property": "column-gap",
+      "design": "4px",
+      "impl": "2px",
+      "action": "改",
+      "designText": "work",
+      "implText": "work",
+      "geometry": false
+    },
+    {
+      "id": "row.badges",
+      "label": "徽章组",
+      "selector": ".lb-badges[2]",
+      "implSelector": "[class*=\"artifactBadges\"][2]",
+      "property": "row-gap",
+      "design": "4px",
+      "impl": "2px",
+      "action": "改",
+      "designText": "加密",
+      "implText": "加密",
+      "geometry": false
+    },
+    {
+      "id": "row.badges",
+      "label": "徽章组",
+      "selector": ".lb-badges[2]",
+      "implSelector": "[class*=\"artifactBadges\"][2]",
+      "property": "column-gap",
+      "design": "4px",
+      "impl": "2px",
+      "action": "改",
+      "designText": "加密",
+      "implText": "加密",
+      "geometry": false
+    },
+    {
+      "id": "row.badge.warn",
+      "label": "徽章（warn）",
+      "selector": ".lb-badge-warn[0]",
+      "implSelector": "[class*=\"badge\"][data-kind=\"warn\"][0]",
+      "property": "color",
+      "design": "rgb(143, 84, 6)",
+      "impl": "rgb(148, 99, 15)",
+      "action": "改",
+      "designText": "work",
+      "implText": "work",
+      "geometry": false
+    },
+    {
+      "id": "row.badge.warn",
+      "label": "徽章（warn）",
+      "selector": ".lb-badge-warn[0]",
+      "implSelector": "[class*=\"badge\"][data-kind=\"warn\"][0]",
+      "property": "background-color",
+      "design": "rgb(143, 84, 6 / 0.1)",
+      "impl": "rgb(245, 158, 11 / 0.12)",
+      "action": "改",
+      "designText": "work",
+      "implText": "work",
+      "geometry": false
+    },
+    {
+      "id": "row.badge.warn",
+      "label": "徽章（warn）",
+      "selector": ".lb-badge-warn[1]",
+      "implSelector": "[class*=\"badge\"][data-kind=\"warn\"][1]",
+      "property": "color",
+      "design": "rgb(143, 84, 6)",
+      "impl": "rgb(148, 99, 15)",
+      "action": "改",
+      "designText": "加密",
+      "implText": "加密",
+      "geometry": false
+    },
+    {
+      "id": "row.badge.warn",
+      "label": "徽章（warn）",
+      "selector": ".lb-badge-warn[1]",
+      "implSelector": "[class*=\"badge\"][data-kind=\"warn\"][1]",
+      "property": "background-color",
+      "design": "rgb(143, 84, 6 / 0.1)",
+      "impl": "rgb(245, 158, 11 / 0.12)",
+      "action": "改",
+      "designText": "加密",
+      "implText": "加密",
+      "geometry": false
+    },
+    {
+      "id": "row.badge.ok",
+      "label": "徽章（ok）",
+      "selector": ".lb-badge-ok",
+      "implSelector": "[class*=\"badge\"][data-kind=\"ok\"]",
+      "property": "color",
+      "design": "rgb(21, 122, 70)",
+      "impl": "rgb(25, 116, 61)",
+      "action": "改",
+      "designText": "当前基线",
+      "implText": "当前基线",
+      "geometry": false
+    },
+    {
+      "id": "row.badge.ok",
+      "label": "徽章（ok）",
+      "selector": ".lb-badge-ok",
+      "implSelector": "[class*=\"badge\"][data-kind=\"ok\"]",
+      "property": "background-color",
+      "design": "rgb(21, 122, 70 / 0.1)",
+      "impl": "rgb(34, 197, 94 / 0.1)",
+      "action": "改",
+      "designText": "当前基线",
+      "implText": "当前基线",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[0]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][0]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[0]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][0]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[0]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][0]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[0]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][0]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[0]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][0]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[1]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][1]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "导入",
+      "implText": "导入",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[1]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][1]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "导入",
+      "implText": "导入",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[1]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][1]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "导入",
+      "implText": "导入",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[1]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][1]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "导入",
+      "implText": "导入",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[1]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][1]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "导入",
+      "implText": "导入",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[2]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][2]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "拉取",
+      "implText": "拉取",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[2]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][2]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "拉取",
+      "implText": "拉取",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[2]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][2]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "拉取",
+      "implText": "拉取",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[2]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][2]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "拉取",
+      "implText": "拉取",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[2]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][2]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "拉取",
+      "implText": "拉取",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[3]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][3]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[3]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][3]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[3]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][3]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[3]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][3]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[3]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][3]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[4]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][4]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "解锁后导入",
+      "implText": "解锁后导入",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[4]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][4]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "解锁后导入",
+      "implText": "解锁后导入",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[4]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][4]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "解锁后导入",
+      "implText": "解锁后导入",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[4]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][4]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "解锁后导入",
+      "implText": "解锁后导入",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[4]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][4]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "解锁后导入",
+      "implText": "解锁后导入",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[5]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][5]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "拉取",
+      "implText": "拉取",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[5]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][5]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "拉取",
+      "implText": "拉取",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[5]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][5]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "拉取",
+      "implText": "拉取",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[5]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][5]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "拉取",
+      "implText": "拉取",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[5]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][5]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "拉取",
+      "implText": "拉取",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[6]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][6]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[6]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][6]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[6]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][6]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[6]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][6]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[6]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][6]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "恢复",
+      "implText": "恢复",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[7]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][7]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "导入",
+      "implText": "导入",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[7]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][7]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "导入",
+      "implText": "导入",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[7]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][7]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "导入",
+      "implText": "导入",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[7]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][7]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "导入",
+      "implText": "导入",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[7]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][7]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "导入",
+      "implText": "导入",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[8]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][8]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "安装",
+      "implText": "安装",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[8]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][8]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "安装",
+      "implText": "安装",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[8]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][8]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "安装",
+      "implText": "安装",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[8]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][8]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "安装",
+      "implText": "安装",
+      "geometry": false
+    },
+    {
+      "id": "row.button",
+      "label": "行内主操作",
+      "selector": ".lb-btn[8]",
+      "implSelector": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"][8]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(0, 0, 0 / 0.12)",
+      "action": "改",
+      "designText": "安装",
+      "implText": "安装",
+      "geometry": false
+    },
+    {
+      "id": "filter.sort",
+      "label": "排序键",
+      "selector": ".lb-sort",
+      "implSelector": "[class*=\"librarySort\"]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "时间倒序",
+      "implText": "时间倒序",
+      "geometry": false
+    },
+    {
+      "id": "filter.sort",
+      "label": "排序键",
+      "selector": ".lb-sort",
+      "implSelector": "[class*=\"librarySort\"]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "时间倒序",
+      "implText": "时间倒序",
+      "geometry": false
+    },
+    {
+      "id": "filter.sort",
+      "label": "排序键",
+      "selector": ".lb-sort",
+      "implSelector": "[class*=\"librarySort\"]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "时间倒序",
+      "implText": "时间倒序",
+      "geometry": false
+    },
+    {
+      "id": "filter.sort",
+      "label": "排序键",
+      "selector": ".lb-sort",
+      "implSelector": "[class*=\"librarySort\"]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "时间倒序",
+      "implText": "时间倒序",
+      "geometry": false
+    },
+    {
+      "id": "foot.root",
+      "label": "底栏",
+      "selector": ".lb-foot",
+      "implSelector": "[class*=\"libraryFooter\"]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(0, 0, 0 / 0.04)",
+      "action": "改",
+      "designText": "手动导出 从文件导入 逛市场 发布到市场",
+      "implText": "手动导出从文件导入逛市场发布到市场",
+      "geometry": false
+    },
+    {
+      "id": "foot.button",
+      "label": "底栏按钮",
+      "selector": ".lb-foot .sy-btn:not(.sy-btn-primary)[0]",
+      "implSelector": "[class*=\"libraryFooter\"] button[class*=\"ghostButton\"][0]",
+      "property": "line-height",
+      "design": "13px",
+      "impl": "16.25px",
+      "action": "改",
+      "designText": "从文件导入",
+      "implText": "从文件导入",
+      "geometry": false
+    },
+    {
+      "id": "foot.button",
+      "label": "底栏按钮",
+      "selector": ".lb-foot .sy-btn:not(.sy-btn-primary)[1]",
+      "implSelector": "[class*=\"libraryFooter\"] button[class*=\"ghostButton\"][1]",
+      "property": "line-height",
+      "design": "13px",
+      "impl": "16.25px",
+      "action": "改",
+      "designText": "逛市场",
+      "implText": "逛市场",
+      "geometry": false
+    },
+    {
+      "id": "foot.button",
+      "label": "底栏按钮",
+      "selector": ".lb-foot .sy-btn:not(.sy-btn-primary)[2]",
+      "implSelector": "[class*=\"libraryFooter\"] button[class*=\"ghostButton\"][2]",
+      "property": "line-height",
+      "design": "13px",
+      "impl": "16.25px",
+      "action": "改",
+      "designText": "发布到市场",
+      "implText": "发布到市场",
+      "geometry": false
+    },
+    {
+      "id": "foot.buttonPrimary",
+      "label": "底栏主按钮",
+      "selector": ".lb-foot .sy-btn-primary",
+      "implSelector": "[class*=\"libraryFooter\"] button[class*=\"primaryButton\"]",
+      "property": "line-height",
+      "design": "13px",
+      "impl": "16.25px",
+      "action": "改",
+      "designText": "手动导出",
+      "implText": "手动导出",
+      "geometry": false
+    }
+  ],
+  "notes": []
+}
