@@ -32,6 +32,9 @@ export const zh = {
   'channel.gist': 'GitHub Gist',
   // 通道入口卡（弹窗驱动：点按钮 → 弹窗内配置通道）
   'channel.open': '配置',
+  // 卡头的 `⋯` 菜单（2026-12-09 同步页主屏）：低频动作从并排按钮收进命令菜单
+  'channel.actions': '通道操作',
+  'channel.retryUnlanded': '重试未落地的 {n} 个',
   // 断开通道配置（用户实测要求：配置过就必须能删掉，否则打不通的通道会永久占位）
   'channel.expand': '展开通道详情',
   'channel.collapse': '收起通道详情',
@@ -144,6 +147,10 @@ export const zh = {
   // 方向说明（悬停 title，挂在动作行）：只下行 + 双向该去哪儿；常驻成行会与按钮名重复（DESIGN.md §7）
   // 方案 A：有基线且三方合并全部 skip = 远端与本机一致，不必同步
   'syncflow.upToDate': '已是最新，无需同步',
+  // 页头副标题与概览带（2026-12-09 同步页主屏）：待推数只等于 v2/diff 的「仅本地」，
+  // 冲突与「无法判定」都不并进来（并进来就会让用户按一次必然报错的推送）
+  'syncflow.pendingCount': '{n} 个待推',
+  'syncflow.overviewUnreadable': '差异读不出',
   'syncflow.syncing': '正在同步…',
   // 阶段文案：一键同步先拉远端快照做只读合并预览（最慢的一步），必须有可见反馈
   'syncflow.checkingRemote': '正在检查远端变更…',
@@ -775,6 +782,9 @@ export const en: Record<keyof typeof zh, string> = {
   'channel.gist': 'GitHub Gist',
   // Channel entry card (dialog-driven: click the button → configure the channel in the dialog)
   'channel.open': 'Configure',
+  // `⋯` menu on the channel card header (2026-12-09 sync main screen)
+  'channel.actions': 'Channel actions',
+  'channel.retryUnlanded': 'Retry the {n} not landed',
   // Disconnect channel config (user report: once configured there was no way out)
   'channel.expand': 'Expand channel details',
   'channel.collapse': 'Collapse channel details',
@@ -879,6 +889,10 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.button': 'Merge from remote',
   // Plan A: with a baseline, an all-skip three-way merge means local and remote already match
   'syncflow.upToDate': 'Already up to date; nothing to sync',
+  // Page-header subtitle and overview strip (2026-12-09 sync main screen): the pending count
+  // is only the `local-only` class; conflicts and "cannot determine" are never folded in.
+  'syncflow.pendingCount': '{n} pending',
+  'syncflow.overviewUnreadable': 'Changes unreadable',
   'syncflow.syncing': 'Syncing…',
   'syncflow.checkingRemote': 'Checking remote changes…',
   // Three-way labels for conflict items (restored 2026-12-05)

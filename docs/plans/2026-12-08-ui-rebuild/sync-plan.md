@@ -499,3 +499,106 @@ Mockup 的「五类」实际是数据面的**六类**（`SYNC_V2_DIFF_CLASSES`�
 **为什么不塞进同一轮**：六屏各自都要动组件结构与文案（SY-01 还要把 v2 进度提到卡内），
 一次改六处会让「谁改坏了什么」无法定位；而它们的缺口彼此独立，适合按屏一轮。
 **没有一条是因为「难」而跳过**，是排期取舍。
+
+---
+
+## 12. Phase B 第 3 片：SY-01 主屏 + SY-02 通道卡（2026-12-09）
+
+> **`module.css` 零改动**（设计系统官单写者）。所有样式复用现成类与布局原语。
+> `src/sync/**`（禁区）一行未碰。`SyncPanel.tsx` 1586 行（棘轮上限 1590）。
+
+### 12.1 改了什么
+
+| 文件 | 内容 |
+| --- | --- |
+| `src/ui/sync-overview.ts`（新） | 纯模型：`syncOverviewOf`（四格口径 + 五种结论）、`syncHeadline`（页头副标题优先级） |
+| `src/ui/sync-overview.test.ts`（新） | 8 条（`O-01`–`O-08`），核心是 `O-04`「读不出不说已是最新」 |
+| `src/client/sync/SyncPageTop.tsx`（新） | 页头 + 两个入口 + 概览带（**零状态**，输入全是纯模型的结论） |
+| `src/client/sync/use-sync-diff.ts`（新） | 取数 hook：`useSyncDiff` + 派生 `useSyncPageTopState`（口径全在纯模型，本层只打包） |
+| `src/client/sync/sync-page-top-wiring.test.ts`（新） | 9 条（`P-01`–`P-09`） |
+| `src/client/sync/SyncChannelEntryCard.tsx` | 5 颗并排按钮 → `MoreMenu mode='command'`；卡头加「N 个待推」徽章；+`onOpenSettings` / `pendingCount` |
+| `src/client/sync/SyncPanel.tsx` | 标题区与入口行搬走，挂 `<SyncPageTop>`；`SectionTitle` / `actionRowTop` 不再自绘 |
+| `src/client/sync/sync-locales.ts` | 4 个新键 × zh/en |
+| `src/client/sync/sync-diff-wiring.test.ts` | `W-06` 断言跟着入口一起移到 `SyncPageTop`（语义未变） |
+
+### 12.2 概览为什么是**四**格，不是 Mockup 的五格
+
+| Mockup 格 | 本轮 | 依据 |
+| --- | --- | --- |
+| 本地待推 | ✔ `local-only` | `v2/diff` 的「仅本地」就是待推对象 |
+| 远端待拉 | ✔ `remote-only` | 同上 |
+| 冲突 | ✔ `conflict` | 单列，**不并入待推**（见 12.3） |
+| 失败 | ✘ | 失败数属任务队列（v2 区块已有），概览里再取一次就是第二个真相源 |
+| 设备 | ✘ | 同上（`SyncV2Devices` 在 v2 区块） |
+
+`both`（两侧一致）与 `new`（本版无生产者）**都不出格**：前者恒是「不用管」的，后者今天恒 0。
+给恒 0 的类画一格，等于编造一类事实。
+
+**只有当前生效通道有 diff 事实**（`v2/diff` 比的是 `sync-config.json` 的单一 `transport`）。
+其它通道卡拿 `undefined`（不传 ≠ 0）：给它们各塞一个「无改动」就是编数据。
+`P-06` 钉住这一点。
+
+### 12.3 待推数 = `local-only`，冲突不并入
+
+冲突要先裁决才能上行；「无法判定」是判不了。
+三者相加会得到一个「12 个待推」，其中 1 个点了推送只会报错、1 个根本不该推。
+`O-03` 钉住：`pending` 不等于三者之和。
+
+### 12.4 页头副标题的优先级（一句话，五支）
+
+**在飞 → 上次失败 → N 个待推 → 引擎查过且全一致（已是最新）→ 读不出 → 上次同步时间 → 空。**
+
+- 「已是最新」只在 `available:true` 且 `total === 0` 时出现（`O-05`）。
+- 读不出**不许**落进「已是最新」（`O-04`）—— 那是本屏最贵的一句假话。
+- 「读不出」排在「上次同步时间」之前：时间不回答「现在能不能推」，而这是用户此刻要的。
+
+### 12.5 通道卡 `⋯` 菜单（`sync-channel-menu.html`）
+
+六项：配置 / 设置（同步内容与加密）/ 自动同步 / 裁决冲突 / 重试未落地的 N 个 / 断开（danger）。
+
+- 后两项**按条件出现**：没有待落地分区就没有那一项，没有待裁决冲突就没有那一项
+  （给恒在的菜单项，用户点一次才发现「没什么可做的」）。
+- 断开恒在且是 danger：危险动作不进折叠、不躲二级页（`AGENTS.md` §8.11）。
+- 承载从并排按钮换成命令菜单：并排时每颗都像主行动，而卡上真正的主行动是下方两枚方向按钮。
+
+**Assumption**：「自动同步」项从「仅失败时出现」改为恒在。
+Reason：Mockup 菜单里它是常驻项；自动同步是设置，不该只在出错后才进得去。
+先前的 `showAutosyncAction` 判据保留未删（徽章行仍在用它判失败态）。
+
+### 12.6 守卫遵守
+
+| 守卫 | 本轮怎么守 |
+| --- | --- |
+| `file-size-ratchet` | `SyncPanel.tsx` 1586 ≤ 1590（中途一度 1609，把派生量整体下沉到 `use-sync-diff.ts` 后回线内） |
+| `css-layout-only-guard` | `module.css` 零改动 |
+| `sync-v2-views` `view-01`/`view-04` | 新视图**不在**那 4 个受审文件里，但仍按同口径：`SyncPageTop` 零状态、零 `style=`（`P-01`） |
+| `i18n-hardcoded-guard` | 全部文案走字典；`P-04` 另钉 4 个新键 zh/en 与 `{n}` 占位 |
+| `engine-locale` 冻结基线 | 4 个新键是**追加**，既有键逐字未动（该测试 35/35 绿） |
+| `bundle-selfcontained` | 未新增运行时依赖（`lib/client.js` require 白名单不变） |
+| `arch:check` | 0 违规（798 modules / 4823 deps） |
+
+### 12.7 这一片仍没解决的（不许当成已完成）
+
+1. **`syncing` 态的 7/12 进度与取消**（W-5）—— 需 `GET /sync/v2/tasks` 找当前 running id，
+   属新增请求族。本轮页头只说「正在同步…」，不编造百分比。
+2. **页面级失败条**（SY-08 ⑤）—— 属下一屏，本轮未动。
+3. **设备一行 / 「最近操作与回滚」折叠**（Mockup 底部两项）—— 前者在 v2 区块，后者是 `SyncLogList`。
+   两者位置本轮未调整。
+4. **卡内文件列表**（`config/cordis.patch.yml 修改`）—— Mockup 有，本轮未做：
+   `v2/diff` 给的是对象路径 + 类别，但卡内逐行渲染会与「先看差异」弹窗重复表达同一份内容。
+   要不要在卡内摘要前两条，需要先裁决（属 SY-01 `pending` 态的最后一块）。
+5. **真实点击链路未验** —— 本机无插件渲染路径；`P-01`–`P-09` 是源码级守卫，
+   纯模型有 8 条断言，中间那一跳（真宿主返回真 diff）没有截图或实测。
+   能起页面时用 `look_design` 过一遍四格换行与 564px 下的卡头密度。
+
+### 12.8 变异测试（手改 → 应红 → 还原）
+
+| # | 拆掉什么 | 应红的断言 |
+| --- | --- | --- |
+| M1 | `syncHeadline` 里把 `unavailable` 并进 `upToDate` | `O-04` |
+| M2 | `pending` 改成 `local-only + conflict + unknown` | `O-03` |
+| M3 | 四格加回 `both` | `O-02` |
+| M4 | `pendingOf` 去掉 `target === channel` 收窄 | `P-06` |
+| M5 | `SyncPageTop` 里塞一个 `useState` | `P-01` |
+| M6 | `pendingCount > 0` 改成 `>= 0` | `P-09` |
+| M7 | 命令菜单换回并排按钮（恢复 `css.actionRowTop`） | `P-08` |

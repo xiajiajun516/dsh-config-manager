@@ -44,7 +44,7 @@ import type { ReactNode } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { SyncPullReport, SyncPushReport } from '../../sync/sync-engine.ts'
 import type { SectionId } from '../../schema/types.ts'
-import { Badge, Banner, Button, Card, Checkbox, SectionTitle, Spinner } from '../common/ui.tsx'
+import { Badge, Banner, Button, Card, Checkbox, Spinner } from '../common/ui.tsx'
 import { ErrorBanner } from '../common/ErrorBanner.tsx'
 import { Select } from '../common/Select.tsx'
 import { RefreshIcon } from '../common/Icon.tsx'
@@ -106,6 +106,8 @@ import { deviceLabel } from './remote-device-view.ts'
 import { SyncV2Section } from './v2/SyncV2Section.tsx'
 import { SyncDiffDialog } from './SyncDiffDialog.tsx'
 import { SyncRestoreDialog } from './SyncRestoreDialog.tsx'
+import { SyncPageTop } from './SyncPageTop.tsx'
+import { useSyncPageTopState } from './use-sync-diff.ts'
 import css from '../config-manager.module.css'
 
 export interface SyncPanelProps {
@@ -1244,6 +1246,9 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   /** 折叠体 id（与入口卡的 aria-controls 配对；Collapse 的 id 恒有值） */
   const channelContentId = (c: SyncChannel): string => 'sync-channel-' + c
 
+  /** 概览带（SY-01）：派生量全在 `useSyncPageTopState` 里（只喂当前通道，别的通道拿 undefined）。 */
+  const pageTop = useSyncPageTopState(api, state.statusInfo, state.channel, state.busy === 'sync')
+
   const renderChannelCard = (channel: SyncChannel): ReactNode => {
     // 2026-11-14：只渲染**已配置**的通道卡（判据只有 remoteReadyOf 一处），其余进 AddChannelCard
     if (!remoteReadyOf(channel)) return null
@@ -1261,6 +1266,8 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
           onRetryUnlanded={() => { void retryUnlanded(channel) }}
           busy={busy}
           onOpenAutosync={() => { openSyncSettingsFor(channel, 'settings') }}
+          onOpenSettings={() => { openSyncSettingsFor(channel) }}
+          pendingCount={pageTop.pendingOf(channel)}
           unlanded={{ show: channel === state.channel, sectionName, retrying: state.busy === 'retry' }}
           expanded={ready ? isChannelExpanded(channel) : undefined}
           contentId={ready ? channelContentId(channel) : undefined}
@@ -1375,23 +1382,15 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   /* ------------------------------------------------ 渲染 */
   return (
     <div className={css.viewBody}>
-      <SectionTitle title={t('section.label')} tooltip={t('section.description')} />
-
-          {/* SY-10 差异预览入口（只读）。未配置通道时没有可比对象 —— 按钮留着但禁用，
-              比「点了弹出一个空弹窗」诚实。 */}
-          <div className={css.actionRowTop}>
-            <Button variant="ghost" disabled={state.statusInfo?.configured !== true} onClick={() => { setDiffOpen(true) }}>
-              {t('syncflow.previewDiff')}
-            </Button>
-            {/* SY-12：入口先拉一次快照列表（与通道卡里的快照下拉同一份数据，不另开请求族） */}
-            <Button
-              variant="ghost"
-              disabled={state.statusInfo?.configured !== true}
-              onClick={() => { setRestoreOpen(true); void loadSnapshots(undefined, state.channel) }}
-            >
-              {t('syncflow.restoreEntry')}
-            </Button>
-          </div>
+      {/* SY-01 顶部：页头 + 两个入口 + 概览带（文案与四格口径全在 `ui/sync-overview.ts`）。 */}
+      <SyncPageTop
+        t={t} headline={pageTop.headline} overview={pageTop.overview}
+        onRefresh={() => { void loadStatus(); pageTop.reload() }}
+        refreshing={state.loading || pageTop.refreshing}
+        onOpenDiff={() => { setDiffOpen(true) }}
+        onOpenRestore={() => { setRestoreOpen(true); void loadSnapshots(undefined, state.channel) }}
+        configured={state.statusInfo?.configured === true}
+      />
 
           {/* M-16：页面级加载失败就地提示（此前 loadError 只写不读，宿主不可达时整页显示「未配置」假象）。
               ErrorBanner 必须常驻到重试成功 —— 它是**页面是否可用**的前提，不能交给会自动消失的 Toast。 */}

@@ -120,12 +120,15 @@ test('W-05 unknown 有自己的键与提示，不许折进别的类', () => {
   assert.doesNotMatch(VIEW_CODE, /class === 'unknown' \? 'both'/, '不许把 unknown 归到 both')
 })
 
-test('W-06 页面只挂一个差异预览弹窗，且用类型化 api', () => {
+test('W-06 页面只挂一个差异预览弹窗，且入口用字典键', () => {
   assert.equal((PANEL.match(/<SyncDiffDialog\b/g) ?? []).length, 1)
   assert.match(PANEL, /<SyncDiffDialog open=\{diffOpen\} api=\{api\}/)
-  assert.match(PANEL, /t\('syncflow\.previewDiff'\)/, '入口按钮用字典键，不硬编码中文')
-  // 反向自检：硬编码中文按钮文案必须能被 i18n 守卫口径抓到（这里只钉「用了键」）
-  assert.equal(PANEL.includes('先看差异'), false, '禁止硬编码文案')
+  // 2026-12-09（SY-01 主屏）：入口按钮随页头一起搬进 `SyncPageTop`，键不许因此丢掉
+  const pageTop = read('SyncPageTop.tsx')
+  assert.match(pageTop, /t\('syncflow\.previewDiff'\)/, '入口按钮用字典键，不硬编码中文')
+  // 反向自检：硬编码中文按钮文案必须能被 i18n 守卫口径抓到（这里只钉「用了键」）。
+  // 比的是**去注释后的代码**：组件头部说明里会引用这两个中文名，那是解释不是文案。
+  assert.equal(PANEL.includes('先看差异') || stripComments(read('SyncPageTop.tsx')).includes('先看差异'), false, '禁止硬编码文案')
 })
 
 test('W-07 两个新文件用到的每个 css.X 都在样式表里有定义', () => {
