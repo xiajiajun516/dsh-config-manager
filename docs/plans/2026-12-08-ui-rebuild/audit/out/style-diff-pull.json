@@ -1,0 +1,2544 @@
+{
+  "space": "library-page",
+  "screen": "pull",
+  "slot": {
+    "width": 562,
+    "height": 664,
+    "raw": "610x688",
+    "padding": "0px 24px 24px 24px"
+  },
+  "designBaseline": {
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "color": "rgb(15, 17, 21)"
+  },
+  "implBaseline": {
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "color": "rgb(15, 17, 21)"
+  },
+  "counts": {
+    "changed": 78,
+    "style": 67,
+    "geometry": 11,
+    "missing": 0,
+    "extra": 1,
+    "folded": 78,
+    "accepted": 0
+  },
+  "entries": [
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "design": ".lb-dlg",
+      "impl": "[data-cm-dialog]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "design": ".sy-dialog-head",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.title",
+      "label": "弹窗标题",
+      "design": ".sy-dialog-title",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "design": ".sy-dialog-body",
+      "impl": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "design": ".sy-dialog-foot",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "layout": true,
+      "geometry": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "design": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.footPrimary",
+      "label": "弹窗主按钮",
+      "design": ".sy-dialog-foot .sy-btn-primary",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"primaryButton\"]",
+      "geometry": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "pull.meta",
+      "label": "拉取·状态行",
+      "design": ".lb-pull",
+      "impl": "[data-cm-dialog] [class*=\"pullMeta\"]",
+      "layout": true,
+      "only": [
+        "pull"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "design": ".lb-spin",
+      "impl": "[data-cm-dialog] [class*=\"spinner\"]",
+      "geometry": true,
+      "only": [
+        "pull"
+      ]
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "design": ".lb-pull-file",
+      "impl": "[data-cm-dialog] [class*=\"pullName\"]",
+      "only": [
+        "pull"
+      ]
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "design": ".lb-track",
+      "impl": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "pull"
+      ]
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "design": ".lb-track > i",
+      "impl": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "geometry": true,
+      "only": [
+        "pull"
+      ]
+    }
+  ],
+  "folded": [
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "12.5px",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导 dsh-config-remote-2026120",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-body"
+      ]
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导 dsh-config-remote-2026120",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-body"
+      ]
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "row-gap",
+      "design": "12px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导 dsh-config-remote-2026120",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-body"
+      ]
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "column-gap",
+      "design": "12px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导 dsh-config-remote-2026120",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-body"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "padding-top",
+      "design": "12px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "padding-bottom",
+      "design": "12px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "align-items",
+      "design": "normal",
+      "impl": "center",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "width",
+      "design": "426px",
+      "impl": "482px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "height",
+      "design": "32px",
+      "impl": "28px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "line-height",
+      "design": "13px",
+      "impl": "15px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "opacity",
+      "design": "1",
+      "impl": "0.4",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "padding-right",
+      "design": "14px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "padding-left",
+      "design": "14px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-top-left-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-top-right-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-bottom-right-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-bottom-left-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "width",
+      "design": "56px",
+      "impl": "46px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "height",
+      "design": "32px",
+      "impl": "28px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "selector": ".sy-dialog-head",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "property": "width",
+      "design": "418px",
+      "impl": "474px",
+      "action": "改",
+      "designText": "拉取快照",
+      "implText": "拉取远端快照同步中",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-head"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-top-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-right-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-bottom-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-left-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "box-shadow",
+      "design": "rgba(0, 0, 0, 0.28) 0px 24px 64px 0px",
+      "impl": "rgba(0, 0, 0, 0.16) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.04) 0px 3px 8px 0px, rgba(0, 0, 0, 0.05) 0px 0px 20px 0px",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "overflow",
+      "design": "hidden",
+      "impl": "visible",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "width",
+      "design": "460px",
+      "impl": "514px",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "height",
+      "design": "219.25px",
+      "impl": "168px",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "selector": ".lb-track > i",
+      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "12.5px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-track > i"
+      ]
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "selector": ".lb-track > i",
+      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "property": "color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-track > i"
+      ]
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "selector": ".lb-track > i",
+      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "property": "border-top-left-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-track > i"
+      ]
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "selector": ".lb-track > i",
+      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "property": "border-top-right-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-track > i"
+      ]
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "selector": ".lb-track > i",
+      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "property": "border-bottom-right-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-track > i"
+      ]
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "selector": ".lb-track > i",
+      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "property": "border-bottom-left-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-track > i"
+      ]
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "selector": ".lb-track > i",
+      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "property": "width",
+      "design": "142.109px",
+      "impl": "161.156px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".lb-track > i"
+      ]
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "selector": ".lb-pull-file",
+      "implSelector": "[data-cm-dialog] [class*=\"pullName\"]",
+      "property": "font-family",
+      "design": "sf mono,jetbrains mono,fira code,consolas,menlo,monospace",
+      "impl": "ui-monospace,sfmono-regular,menlo,consolas,monospace",
+      "action": "改",
+      "designText": "dsh-config-remote-20261206-234108.zip",
+      "implText": "dsh-config-remote-20261206-234100.zip",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-pull-file"
+      ]
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "selector": ".lb-pull-file",
+      "implSelector": "[data-cm-dialog] [class*=\"pullName\"]",
+      "property": "font-size",
+      "design": "12.5px",
+      "impl": "11px",
+      "action": "改",
+      "designText": "dsh-config-remote-20261206-234108.zip",
+      "implText": "dsh-config-remote-20261206-234100.zip",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-pull-file"
+      ]
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "selector": ".lb-pull-file",
+      "implSelector": "[data-cm-dialog] [class*=\"pullName\"]",
+      "property": "line-height",
+      "design": "18.75px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "dsh-config-remote-20261206-234108.zip",
+      "implText": "dsh-config-remote-20261206-234100.zip",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-pull-file"
+      ]
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "selector": ".lb-pull-file",
+      "implSelector": "[data-cm-dialog] [class*=\"pullName\"]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(129, 133, 140)",
+      "action": "改",
+      "designText": "dsh-config-remote-20261206-234108.zip",
+      "implText": "dsh-config-remote-20261206-234100.zip",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-pull-file"
+      ]
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "selector": ".lb-pull-file",
+      "implSelector": "[data-cm-dialog] [class*=\"pullName\"]",
+      "property": "white-space",
+      "design": "normal",
+      "impl": "nowrap",
+      "action": "改",
+      "designText": "dsh-config-remote-20261206-234108.zip",
+      "implText": "dsh-config-remote-20261206-234100.zip",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-pull-file"
+      ]
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "selector": ".lb-pull-file",
+      "implSelector": "[data-cm-dialog] [class*=\"pullName\"]",
+      "property": "text-overflow",
+      "design": "clip",
+      "impl": "ellipsis",
+      "action": "改",
+      "designText": "dsh-config-remote-20261206-234108.zip",
+      "implText": "dsh-config-remote-20261206-234100.zip",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-pull-file"
+      ]
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "selector": ".lb-pull-file",
+      "implSelector": "[data-cm-dialog] [class*=\"pullName\"]",
+      "property": "overflow",
+      "design": "visible",
+      "impl": "hidden",
+      "action": "改",
+      "designText": "dsh-config-remote-20261206-234108.zip",
+      "implText": "dsh-config-remote-20261206-234100.zip",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-pull-file"
+      ]
+    },
+    {
+      "id": "pull.meta",
+      "label": "拉取·状态行",
+      "selector": ".lb-pull",
+      "implSelector": "[data-cm-dialog] [class*=\"pullMeta\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "12.5px",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-pull"
+      ]
+    },
+    {
+      "id": "pull.meta",
+      "label": "拉取·状态行",
+      "selector": ".lb-pull",
+      "implSelector": "[data-cm-dialog] [class*=\"pullMeta\"]",
+      "property": "line-height",
+      "design": "19.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-pull"
+      ]
+    },
+    {
+      "id": "pull.meta",
+      "label": "拉取·状态行",
+      "selector": ".lb-pull",
+      "implSelector": "[data-cm-dialog] [class*=\"pullMeta\"]",
+      "property": "color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-pull"
+      ]
+    },
+    {
+      "id": "pull.meta",
+      "label": "拉取·状态行",
+      "selector": ".lb-pull",
+      "implSelector": "[data-cm-dialog] [class*=\"pullMeta\"]",
+      "property": "justify-content",
+      "design": "normal",
+      "impl": "space-between",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-pull"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "font-weight",
+      "design": "400",
+      "impl": "500",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "line-height",
+      "design": "19.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-top-width",
+      "design": "2px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-right-width",
+      "design": "2px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-bottom-width",
+      "design": "2px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-left-width",
+      "design": "2px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-top-color",
+      "design": "rgb(65, 118, 230)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-top-left-radius",
+      "design": "50%",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-top-right-radius",
+      "design": "50%",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-bottom-right-radius",
+      "design": "50%",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-bottom-left-radius",
+      "design": "50%",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "width",
+      "design": "14px",
+      "impl": "112.766px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "height",
+      "design": "14px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".lb-spin"
+      ]
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "12.5px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-track"
+      ]
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-track"
+      ]
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "background-color",
+      "design": "rgb(235, 238, 242)",
+      "impl": "rgb(0, 0, 0 / 0.031)",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-track"
+      ]
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "border-top-left-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-track"
+      ]
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "border-top-right-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-track"
+      ]
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "border-bottom-right-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-track"
+      ]
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "border-bottom-left-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-track"
+      ]
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "width",
+      "design": "418px",
+      "impl": "474px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".lb-track"
+      ]
+    }
+  ],
+  "accepted": [],
+  "results": [
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-top-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-right-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-bottom-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-left-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "box-shadow",
+      "design": "rgba(0, 0, 0, 0.28) 0px 24px 64px 0px",
+      "impl": "rgba(0, 0, 0, 0.16) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.04) 0px 3px 8px 0px, rgba(0, 0, 0, 0.05) 0px 0px 20px 0px",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "overflow",
+      "design": "hidden",
+      "impl": "visible",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "width",
+      "design": "460px",
+      "impl": "514px",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": true
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "height",
+      "design": "219.25px",
+      "impl": "168px",
+      "action": "改",
+      "designText": "拉取快照 正在拉取，完成后进入导入向导 dsh-config-remote-20",
+      "implText": "拉取远端快照同步中正在拉取并导入…正在拉取并导入…dsh-config-remo",
+      "geometry": true
+    },
+    {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "selector": ".sy-dialog-head",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "property": "width",
+      "design": "418px",
+      "impl": "474px",
+      "action": "改",
+      "designText": "拉取快照",
+      "implText": "拉取远端快照同步中",
+      "geometry": true
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "12.5px",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导 dsh-config-remote-2026120",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导 dsh-config-remote-2026120",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "row-gap",
+      "design": "12px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导 dsh-config-remote-2026120",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "column-gap",
+      "design": "12px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导 dsh-config-remote-2026120",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "padding-top",
+      "design": "12px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "padding-bottom",
+      "design": "12px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "align-items",
+      "design": "normal",
+      "impl": "center",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "width",
+      "design": "426px",
+      "impl": "482px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": true
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "height",
+      "design": "32px",
+      "impl": "28px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": true
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "line-height",
+      "design": "13px",
+      "impl": "15px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "opacity",
+      "design": "1",
+      "impl": "0.4",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "padding-right",
+      "design": "14px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "padding-left",
+      "design": "14px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-top-left-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-top-right-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-bottom-right-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-bottom-left-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "width",
+      "design": "56px",
+      "impl": "46px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": true
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "height",
+      "design": "32px",
+      "impl": "28px",
+      "action": "改",
+      "designText": "关闭",
+      "implText": "关闭",
+      "geometry": true
+    },
+    {
+      "id": "pull.meta",
+      "label": "拉取·状态行",
+      "selector": ".lb-pull",
+      "implSelector": "[data-cm-dialog] [class*=\"pullMeta\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "12.5px",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false
+    },
+    {
+      "id": "pull.meta",
+      "label": "拉取·状态行",
+      "selector": ".lb-pull",
+      "implSelector": "[data-cm-dialog] [class*=\"pullMeta\"]",
+      "property": "line-height",
+      "design": "19.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false
+    },
+    {
+      "id": "pull.meta",
+      "label": "拉取·状态行",
+      "selector": ".lb-pull",
+      "implSelector": "[data-cm-dialog] [class*=\"pullMeta\"]",
+      "property": "color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false
+    },
+    {
+      "id": "pull.meta",
+      "label": "拉取·状态行",
+      "selector": ".lb-pull",
+      "implSelector": "[data-cm-dialog] [class*=\"pullMeta\"]",
+      "property": "justify-content",
+      "design": "normal",
+      "impl": "space-between",
+      "action": "改",
+      "designText": "正在拉取，完成后进入导入向导",
+      "implText": "正在拉取并导入…正在拉取并导入…dsh-config-remote-202612",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "(元素数)",
+      "design": "1",
+      "impl": "5",
+      "action": "多",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "font-weight",
+      "design": "400",
+      "impl": "500",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "line-height",
+      "design": "19.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-top-width",
+      "design": "2px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-right-width",
+      "design": "2px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-bottom-width",
+      "design": "2px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-left-width",
+      "design": "2px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-top-color",
+      "design": "rgb(65, 118, 230)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-top-left-radius",
+      "design": "50%",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-top-right-radius",
+      "design": "50%",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-bottom-right-radius",
+      "design": "50%",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "border-bottom-left-radius",
+      "design": "50%",
+      "impl": "0px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": false
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "width",
+      "design": "14px",
+      "impl": "112.766px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": true
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "selector": ".lb-spin",
+      "implSelector": "[data-cm-dialog] [class*=\"spinner\"]",
+      "property": "height",
+      "design": "14px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "",
+      "implText": "正在拉取并导入…",
+      "geometry": true
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "selector": ".lb-pull-file",
+      "implSelector": "[data-cm-dialog] [class*=\"pullName\"]",
+      "property": "font-family",
+      "design": "sf mono,jetbrains mono,fira code,consolas,menlo,monospace",
+      "impl": "ui-monospace,sfmono-regular,menlo,consolas,monospace",
+      "action": "改",
+      "designText": "dsh-config-remote-20261206-234108.zip",
+      "implText": "dsh-config-remote-20261206-234100.zip",
+      "geometry": false
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "selector": ".lb-pull-file",
+      "implSelector": "[data-cm-dialog] [class*=\"pullName\"]",
+      "property": "font-size",
+      "design": "12.5px",
+      "impl": "11px",
+      "action": "改",
+      "designText": "dsh-config-remote-20261206-234108.zip",
+      "implText": "dsh-config-remote-20261206-234100.zip",
+      "geometry": false
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "selector": ".lb-pull-file",
+      "implSelector": "[data-cm-dialog] [class*=\"pullName\"]",
+      "property": "line-height",
+      "design": "18.75px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "dsh-config-remote-20261206-234108.zip",
+      "implText": "dsh-config-remote-20261206-234100.zip",
+      "geometry": false
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "selector": ".lb-pull-file",
+      "implSelector": "[data-cm-dialog] [class*=\"pullName\"]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(129, 133, 140)",
+      "action": "改",
+      "designText": "dsh-config-remote-20261206-234108.zip",
+      "implText": "dsh-config-remote-20261206-234100.zip",
+      "geometry": false
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "selector": ".lb-pull-file",
+      "implSelector": "[data-cm-dialog] [class*=\"pullName\"]",
+      "property": "white-space",
+      "design": "normal",
+      "impl": "nowrap",
+      "action": "改",
+      "designText": "dsh-config-remote-20261206-234108.zip",
+      "implText": "dsh-config-remote-20261206-234100.zip",
+      "geometry": false
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "selector": ".lb-pull-file",
+      "implSelector": "[data-cm-dialog] [class*=\"pullName\"]",
+      "property": "text-overflow",
+      "design": "clip",
+      "impl": "ellipsis",
+      "action": "改",
+      "designText": "dsh-config-remote-20261206-234108.zip",
+      "implText": "dsh-config-remote-20261206-234100.zip",
+      "geometry": false
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "selector": ".lb-pull-file",
+      "implSelector": "[data-cm-dialog] [class*=\"pullName\"]",
+      "property": "overflow",
+      "design": "visible",
+      "impl": "hidden",
+      "action": "改",
+      "designText": "dsh-config-remote-20261206-234108.zip",
+      "implText": "dsh-config-remote-20261206-234100.zip",
+      "geometry": false
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "12.5px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "background-color",
+      "design": "rgb(235, 238, 242)",
+      "impl": "rgb(0, 0, 0 / 0.031)",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "border-top-left-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "border-top-right-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "border-bottom-right-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "border-bottom-left-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "selector": ".lb-track",
+      "implSelector": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "property": "width",
+      "design": "418px",
+      "impl": "474px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": true
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "selector": ".lb-track > i",
+      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "12.5px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "selector": ".lb-track > i",
+      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "property": "color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "selector": ".lb-track > i",
+      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "property": "border-top-left-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "selector": ".lb-track > i",
+      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "property": "border-top-right-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "selector": ".lb-track > i",
+      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "property": "border-bottom-right-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "selector": ".lb-track > i",
+      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "property": "border-bottom-left-radius",
+      "design": "2px",
+      "impl": "999px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": false
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "selector": ".lb-track > i",
+      "implSelector": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "property": "width",
+      "design": "142.109px",
+      "impl": "161.156px",
+      "action": "改",
+      "designText": "",
+      "implText": "",
+      "geometry": true
+    }
+  ],
+  "notes": [
+    "映射表选择器在设计稿里 0 命中：dlg.footPrimary .sy-dialog-foot .sy-btn-primary（映射表要改）"
+  ]
+}

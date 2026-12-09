@@ -2,10 +2,10 @@
 
 - 设计稿：`.tmp/design/library-page/library.html`（视口 1280x800，槽位 610x688，内容区 562×664）
 - 实现：`docs\plans\2026-12-08-ui-rebuild\audit\harness\library.html`（视口 562×664）
-- 映射表：`style-map.json` 39 条组件 / 本屏参与 26 条
+- 映射表：`style-map.json` 68 条组件 / 本屏参与 26 条
 - 稿声明状态：default:有产物 / filtered:来源+搜索筛选 / nomatch:搜索无结果 / empty:全空 / loading:首屏骨架 / sourcefail:来源读取失败 / expanded:行展开 / menu:行内更多菜单（本工具目前只比**默认状态**；其余状态要有夹具页才能比）
 
-**「改」0 行**（样式 0 / 尺寸 0），折叠成 **0 条待改声明** · 缺 0 · 多 0 · ✓ 未列
+**「改」0 行**（样式 0 / 尺寸 0），折叠成 **0 条待改声明** · 缺 0 · 多 0 · 文案 0 · ✓ 未列
 
 ## 待改声明（折叠后）
 

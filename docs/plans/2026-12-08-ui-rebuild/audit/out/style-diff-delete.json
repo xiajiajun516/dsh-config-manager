@@ -1,0 +1,2116 @@
+{
+  "space": "library-page",
+  "screen": "delete",
+  "slot": {
+    "width": 562,
+    "height": 664,
+    "raw": "610x688",
+    "padding": "0px 24px 24px 24px"
+  },
+  "designBaseline": {
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "color": "rgb(15, 17, 21)"
+  },
+  "implBaseline": {
+    "fontFamily": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "color": "rgb(15, 17, 21)"
+  },
+  "counts": {
+    "changed": 64,
+    "style": 55,
+    "geometry": 9,
+    "missing": 2,
+    "extra": 0,
+    "folded": 64,
+    "accepted": 0
+  },
+  "entries": [
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "design": ".lb-dlg",
+      "impl": "[data-cm-dialog]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "design": ".sy-dialog-head",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.title",
+      "label": "弹窗标题",
+      "design": ".sy-dialog-title",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "design": ".sy-dialog-body",
+      "impl": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "layout": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "design": ".sy-dialog-foot",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "layout": true,
+      "geometry": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "design": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.footPrimary",
+      "label": "弹窗主按钮",
+      "design": ".sy-dialog-foot .sy-btn-primary",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"primaryButton\"]",
+      "geometry": true,
+      "only": [
+        "restore",
+        "consult",
+        "inspect",
+        "delete",
+        "pull"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "design": ".sy-dialog-foot .sy-btn-danger",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "geometry": true,
+      "only": [
+        "delete"
+      ]
+    },
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "design": ".lb-page .sy-hint",
+      "impl": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "only": [
+        "delete"
+      ]
+    },
+    {
+      "id": "delete.file",
+      "label": "删除·文件名",
+      "design": ".lb-mono",
+      "impl": "[data-cm-dialog] [class*=\"confirmMessage\"] [class*=\"mono\"]",
+      "only": [
+        "delete"
+      ],
+      "note": "稿有一行等宽文件名；实现若没有会报「缺」（结构差）"
+    }
+  ],
+  "folded": [
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "property": "font-size",
+      "design": "12px",
+      "impl": "12.5px",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-page .sy-hint"
+      ]
+    },
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "property": "line-height",
+      "design": "18px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-page .sy-hint"
+      ]
+    },
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-page .sy-hint"
+      ]
+    },
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "property": "white-space",
+      "design": "normal",
+      "impl": "pre-line",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-page .sy-hint"
+      ]
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "12.5px",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-body"
+      ]
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-body"
+      ]
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "padding-top",
+      "design": "0px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-body"
+      ]
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "padding-right",
+      "design": "20px",
+      "impl": "16px",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-body"
+      ]
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "padding-bottom",
+      "design": "16px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-body"
+      ]
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "padding-left",
+      "design": "20px",
+      "impl": "16px",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-body"
+      ]
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "row-gap",
+      "design": "12px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-body"
+      ]
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "column-gap",
+      "design": "12px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-body"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "padding-top",
+      "design": "12px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "取消 删除",
+      "implText": "取消删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "padding-bottom",
+      "design": "12px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "取消 删除",
+      "implText": "取消删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "align-items",
+      "design": "normal",
+      "impl": "center",
+      "action": "改",
+      "designText": "取消 删除",
+      "implText": "取消删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "action": "改",
+      "designText": "取消 删除",
+      "implText": "取消删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "width",
+      "design": "386px",
+      "impl": "482px",
+      "action": "改",
+      "designText": "取消 删除",
+      "implText": "取消删除",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "height",
+      "design": "32px",
+      "impl": "28px",
+      "action": "改",
+      "designText": "取消 删除",
+      "implText": "取消删除",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "line-height",
+      "design": "13px",
+      "impl": "15px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "padding-right",
+      "design": "14px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "padding-left",
+      "design": "14px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-top-left-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-top-right-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-bottom-right-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-bottom-left-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "width",
+      "design": "56px",
+      "impl": "46px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "height",
+      "design": "32px",
+      "impl": "28px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "line-height",
+      "design": "13px",
+      "impl": "15px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "color",
+      "design": "rgb(255, 255, 255)",
+      "impl": "rgb(192, 19, 19)",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "background-color",
+      "design": "rgb(173, 33, 25)",
+      "impl": "rgb(0, 0, 0 / 0)",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "padding-right",
+      "design": "14px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "padding-left",
+      "design": "14px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(236, 19, 19 / 0.45)",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(236, 19, 19 / 0.45)",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(236, 19, 19 / 0.45)",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(236, 19, 19 / 0.45)",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-top-left-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-top-right-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-bottom-right-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-bottom-left-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "width",
+      "design": "56px",
+      "impl": "46px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "height",
+      "design": "32px",
+      "impl": "28px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-foot .sy-btn-danger"
+      ]
+    },
+    {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "selector": ".sy-dialog-head",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "property": "padding-top",
+      "design": "16px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-head"
+      ]
+    },
+    {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "selector": ".sy-dialog-head",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "property": "padding-right",
+      "design": "20px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-head"
+      ]
+    },
+    {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "selector": ".sy-dialog-head",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "property": "padding-bottom",
+      "design": "10px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-head"
+      ]
+    },
+    {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "selector": ".sy-dialog-head",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "property": "padding-left",
+      "design": "20px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-head"
+      ]
+    },
+    {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "selector": ".sy-dialog-head",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "property": "width",
+      "design": "378px",
+      "impl": "486px",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-head"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-top-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-right-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-bottom-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-left-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "box-shadow",
+      "design": "rgba(0, 0, 0, 0.28) 0px 24px 64px 0px",
+      "impl": "rgba(0, 0, 0, 0.16) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.04) 0px 3px 8px 0px, rgba(0, 0, 0, 0.05) 0px 0px 20px 0px",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "overflow",
+      "design": "hidden",
+      "impl": "visible",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "width",
+      "design": "420px",
+      "impl": "514px",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "height",
+      "design": "183.75px",
+      "impl": "144px",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": true,
+      "count": 1,
+      "samples": [
+        ".lb-dlg"
+      ]
+    },
+    {
+      "id": "dlg.title",
+      "label": "弹窗标题",
+      "selector": ".sy-dialog-title",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "property": "font-size",
+      "design": "15px",
+      "impl": "13px",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-title"
+      ]
+    },
+    {
+      "id": "dlg.title",
+      "label": "弹窗标题",
+      "selector": ".sy-dialog-title",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "property": "font-weight",
+      "design": "600",
+      "impl": "500",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-title"
+      ]
+    },
+    {
+      "id": "dlg.title",
+      "label": "弹窗标题",
+      "selector": ".sy-dialog-title",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "property": "line-height",
+      "design": "22.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": false,
+      "count": 1,
+      "samples": [
+        ".sy-dialog-title"
+      ]
+    }
+  ],
+  "accepted": [],
+  "results": [
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-top-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-right-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-bottom-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-left-width",
+      "design": "1px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0.12)",
+      "impl": "rgb(15, 17, 21)",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "box-shadow",
+      "design": "rgba(0, 0, 0, 0.28) 0px 24px 64px 0px",
+      "impl": "rgba(0, 0, 0, 0.16) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.04) 0px 3px 8px 0px, rgba(0, 0, 0, 0.05) 0px 0px 20px 0px",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "overflow",
+      "design": "hidden",
+      "impl": "visible",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": false
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "width",
+      "design": "420px",
+      "impl": "514px",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": true
+    },
+    {
+      "id": "dlg.root",
+      "label": "弹窗",
+      "selector": ".lb-dlg",
+      "implSelector": "[data-cm-dialog]",
+      "property": "height",
+      "design": "183.75px",
+      "impl": "144px",
+      "action": "改",
+      "designText": "删除备份文件 确认删除这份备份文件？删除后不可恢复。 dsh-config-20",
+      "implText": "删除备份文件确认删除备份文件「dsh-config-2026-12-07-213",
+      "geometry": true
+    },
+    {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "selector": ".sy-dialog-head",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "property": "padding-top",
+      "design": "16px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": false
+    },
+    {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "selector": ".sy-dialog-head",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "property": "padding-right",
+      "design": "20px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": false
+    },
+    {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "selector": ".sy-dialog-head",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "property": "padding-bottom",
+      "design": "10px",
+      "impl": "0px",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": false
+    },
+    {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "selector": ".sy-dialog-head",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "property": "padding-left",
+      "design": "20px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": false
+    },
+    {
+      "id": "dlg.head",
+      "label": "弹窗头",
+      "selector": ".sy-dialog-head",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "property": "width",
+      "design": "378px",
+      "impl": "486px",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": true
+    },
+    {
+      "id": "dlg.title",
+      "label": "弹窗标题",
+      "selector": ".sy-dialog-title",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "property": "font-size",
+      "design": "15px",
+      "impl": "13px",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": false
+    },
+    {
+      "id": "dlg.title",
+      "label": "弹窗标题",
+      "selector": ".sy-dialog-title",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "property": "font-weight",
+      "design": "600",
+      "impl": "500",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": false
+    },
+    {
+      "id": "dlg.title",
+      "label": "弹窗标题",
+      "selector": ".sy-dialog-title",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "property": "line-height",
+      "design": "22.5px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "删除备份文件",
+      "implText": "删除备份文件",
+      "geometry": false
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "font-size",
+      "design": "14px",
+      "impl": "12.5px",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "color",
+      "design": "rgb(15, 17, 21)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "padding-top",
+      "design": "0px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "padding-right",
+      "design": "20px",
+      "impl": "16px",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "padding-bottom",
+      "design": "16px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "padding-left",
+      "design": "20px",
+      "impl": "16px",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "row-gap",
+      "design": "12px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false
+    },
+    {
+      "id": "dlg.body",
+      "label": "弹窗正文",
+      "selector": ".sy-dialog-body",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "property": "column-gap",
+      "design": "12px",
+      "impl": "normal",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。 dsh-config-2026-12-0",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "padding-top",
+      "design": "12px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "取消 删除",
+      "implText": "取消删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "padding-bottom",
+      "design": "12px",
+      "impl": "14px",
+      "action": "改",
+      "designText": "取消 删除",
+      "implText": "取消删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "align-items",
+      "design": "normal",
+      "impl": "center",
+      "action": "改",
+      "designText": "取消 删除",
+      "implText": "取消删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "flex-wrap",
+      "design": "nowrap",
+      "impl": "wrap",
+      "action": "改",
+      "designText": "取消 删除",
+      "implText": "取消删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "width",
+      "design": "386px",
+      "impl": "482px",
+      "action": "改",
+      "designText": "取消 删除",
+      "implText": "取消删除",
+      "geometry": true
+    },
+    {
+      "id": "dlg.foot",
+      "label": "弹窗底栏",
+      "selector": ".sy-dialog-foot",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "property": "height",
+      "design": "32px",
+      "impl": "28px",
+      "action": "改",
+      "designText": "取消 删除",
+      "implText": "取消删除",
+      "geometry": true
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "line-height",
+      "design": "13px",
+      "impl": "15px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "padding-right",
+      "design": "14px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "padding-left",
+      "design": "14px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-top-left-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-top-right-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-bottom-right-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "border-bottom-left-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "width",
+      "design": "56px",
+      "impl": "46px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": true
+    },
+    {
+      "id": "dlg.footBtn",
+      "label": "弹窗底栏按钮",
+      "selector": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "property": "height",
+      "design": "32px",
+      "impl": "28px",
+      "action": "改",
+      "designText": "取消",
+      "implText": "取消",
+      "geometry": true
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "font-size",
+      "design": "13px",
+      "impl": "12px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "line-height",
+      "design": "13px",
+      "impl": "15px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "color",
+      "design": "rgb(255, 255, 255)",
+      "impl": "rgb(192, 19, 19)",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "background-color",
+      "design": "rgb(173, 33, 25)",
+      "impl": "rgb(0, 0, 0 / 0)",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "padding-right",
+      "design": "14px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "padding-left",
+      "design": "14px",
+      "impl": "10px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-top-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(236, 19, 19 / 0.45)",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-right-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(236, 19, 19 / 0.45)",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-bottom-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(236, 19, 19 / 0.45)",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-left-color",
+      "design": "rgb(0, 0, 0 / 0)",
+      "impl": "rgb(236, 19, 19 / 0.45)",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-top-left-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-top-right-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-bottom-right-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "border-bottom-left-radius",
+      "design": "12px",
+      "impl": "8px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": false
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "width",
+      "design": "56px",
+      "impl": "46px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": true
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "selector": ".sy-dialog-foot .sy-btn-danger",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "property": "height",
+      "design": "32px",
+      "impl": "28px",
+      "action": "改",
+      "designText": "删除",
+      "implText": "删除",
+      "geometry": true
+    },
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "property": "(元素数)",
+      "design": "2",
+      "impl": "1",
+      "action": "缺",
+      "designText": "",
+      "implText": ""
+    },
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "property": "font-size",
+      "design": "12px",
+      "impl": "12.5px",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false
+    },
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "property": "line-height",
+      "design": "18px",
+      "impl": "21px",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false
+    },
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "property": "color",
+      "design": "rgb(91, 96, 104)",
+      "impl": "rgb(97, 102, 107)",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false
+    },
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "selector": ".lb-page .sy-hint",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "property": "white-space",
+      "design": "normal",
+      "impl": "pre-line",
+      "action": "改",
+      "designText": "确认删除这份备份文件？删除后不可恢复。",
+      "implText": "确认删除备份文件「dsh-config-2026-12-07-2130.zip」",
+      "geometry": false
+    },
+    {
+      "id": "delete.file",
+      "label": "删除·文件名",
+      "selector": ".lb-mono",
+      "implSelector": "[data-cm-dialog] [class*=\"confirmMessage\"] [class*=\"mono\"]",
+      "property": "(元素)",
+      "design": "1 个",
+      "impl": "0 个",
+      "action": "缺",
+      "designText": "",
+      "implText": ""
+    }
+  ],
+  "notes": [
+    "映射表选择器在设计稿里 0 命中：dlg.footPrimary .sy-dialog-foot .sy-btn-primary（映射表要改）",
+    "delete.file: 实现侧 0 命中 [data-cm-dialog] [class*=\"confirmMessage\"] [class*=\"mono\"] —— 要么元素缺失，要么选择器要改"
+  ]
+}

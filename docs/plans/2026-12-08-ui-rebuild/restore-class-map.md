@@ -14,9 +14,12 @@ node docs/plans/2026-12-08-ui-rebuild/audit/style-diff.mjs --space library-page 
 # → 重写 audit/style-map.generated.md；把它的表格段落覆盖到本文 §2
 ```
 
-条目总数：**39 条组件**。其中 26 条只在 `library` 屏参与（`only:['library']`：列表、行、筛选、底栏）；
-13 条只在弹窗屏参与（`only:[restore, consult, inspect, delete, pull]`：弹窗壳 + 恢复计划内部件）。
-两类不重叠的原因见 §6 —— 同一空间里，列表屏与弹窗屏几乎不共用组件。
+条目总数：**68 条组件**。三类按屏参与，互不重叠（`only` 字段）：
+列表屏 26 条（列表、行、筛选、底栏）、弹窗壳 5 条（弹窗/头/标题/正文/底栏 + 按钮）、
+每个弹窗屏各自的内部件（restore 恢复计划、consult 维度卡、inspect 分组、delete 正文、pull 进度）。
+两类完全不重叠的原因见 §6 —— 同一空间里，列表屏与弹窗屏几乎不共用组件。
+
+**先把工作量看一遍**：`restore-workload.md`（6 屏三分法分解 + 根因聚合 + 状态乘数）。
 
 ## 1 三条实现侧规则（不守就会配错、报假差异）
 
@@ -64,12 +67,12 @@ node docs/plans/2026-12-08-ui-rebuild/audit/style-diff.mjs --space library-page 
 
 | 屏 | 稿 | 夹具 | 状态 |
 | --- | --- | --- | --- |
-| `library` | `library.html` | `harness/library.html` | ✅ 已比（默认状态）—— 66 行「改」→ **0 行**，`compare_design` 2.4% → **0.7%** |
-| `restore` | `library-restore.html` | `harness/restore.html` | ✅ 已比（默认状态）—— 316 行「改」，**结构未实现**（见 §6） |
-| `consult` | `library-consult.html` | — | ⬜ 无夹具 |
-| `inspect` | `library-inspect.html` | — | ⬜ 无夹具 |
-| `delete` | `library-delete.html` | — | ⬜ 无夹具 |
-| `pull` | `library-pull.html` | — | ⬜ 无夹具 |
+| `library` | `library.html` | `harness/library.html` | ✅ 66 行「改」→ **0**，`compare_design` 2.4% → **0.7%** |
+| `restore` | `library-restore.html` | `harness/restore.html` | ✅ 已量：305 行 / 115 条声明 / 结构差 6 / 文案 12 |
+| `consult` | `library-consult.html` | `harness/consult.html` | ✅ 已量：276 / 121 / 1 / 13 |
+| `inspect` | `library-inspect.html` | `harness/inspect.html` | ✅ 已量：468 / 170 / 10 / 18 |
+| `delete` | `library-delete.html` | `harness/delete.html` | ✅ 已量：64 / 64 / 2 / 1 |
+| `pull` | `library-pull.html` | `harness/pull.html` | ✅ 已量：78 / 78 / 1 / 2 |
 
 稿的 `library.html` 自己还声明了 8 种状态（`default` / `filtered` / `nomatch` / `empty` / `loading` /
 `sourcefail` / `expanded` / `menu`），夹具目前只渲 `default` —— 其余 7 种状态没有可比的实现页，
@@ -85,7 +88,7 @@ node docs/plans/2026-12-08-ui-rebuild/audit/style-diff.mjs --space library-page 
 | 4 | 分隔线色：稿 `--dsh-line` = rgba(0,0,0,.12)，实现 `--cm-line-1` = rgba(0,0,0,.04) | ✅ 已修：`.librarySort` 与 `.libraryFooter` 的 `border` 改用 `--cm-line-3` |
 | 5 | 徽章色：稿 warn `#8f5406` / ok `#157a46`，实现 color-mix 出的 ≈`#94630f` / `#19743d` | ✅ 已修：`.badge[data-kind='ok'\|'warn']` 改用 `--cm-lib-ok/-warn`（含 soft tint），见 `DESIGN.md` §颜色 |
 | 6 | 底栏按钮 `line-height`：稿 `13px/1`，原语 1.25 | ✅ 已修：`.libraryFooter .ghostButton/.primaryButton { line-height: 1 }` |
-| 7 | **`restore` 屏结构未实现**：稿是「分组卡片 + 组头 + 行内 +/- 分栏」，实现是平铺行（`restorePlanRow`），且弹窗宽度受 `.dialogWide` 压到 514 而非稿的 520 | ⬜ 未修（不在本批 18 条内，属结构差异，需单独立项） |
+| 7 | ~~**`restore` 屏结构未实现**~~ **（2026-12-09 更正，误判）** 实际 `restorePlanCard` 分组卡、组头、行、行内 +/- **都在**；34% 来自弹窗宽度 514 vs 520、数据行数不同、壳与正文排版值 | ⬜ 已拆进 `restore-workload.md` §2/§7；真结构缺只有 `delete` 的两段正文 |
 
 ## 5 已知边界
 

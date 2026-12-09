@@ -2,10 +2,10 @@
 
 - 设计稿：`.tmp/design/library-page/library-restore.html`（视口 1280x800，槽位 610x688，内容区 562×664）
 - 实现：`docs\plans\2026-12-08-ui-rebuild\audit\harness\restore.html`（视口 562×664）
-- 映射表：`style-map.json` 39 条组件 / 本屏参与 13 条
+- 映射表：`style-map.json` 68 条组件 / 本屏参与 13 条
 - 稿声明状态：plan:计划分组 / diff:逐行对照 / report:执行报告（本工具目前只比**默认状态**；其余状态要有夹具页才能比）
 
-**「改」316 行**（样式 303 / 尺寸 13），折叠成 **126 条待改声明** · 缺 5 · 多 3 · ✓ 未列
+**「改」305 行**（样式 292 / 尺寸 13），折叠成 **115 条待改声明** · 缺 5 · 多 1 · 文案 12 · ✓ 未列
 
 按组件聚合（先改行数最多的，44 屏同时受益）：
 
@@ -17,7 +17,6 @@
 | 行内路径 | 21 |
 | 分组名 | 20 |
 | 弹窗 | 12 |
-| 弹窗标题 | 11 |
 | 弹窗正文 | 4 |
 | 计划统计行 | 4 |
 | 弹窗头 | 1 |
@@ -100,17 +99,6 @@
 | 弹窗 | overflow | hidden | visible | 1 | `.lb-dlg` |
 | 弹窗 | width | 520px | 514px | 1 | `.lb-dlg` |
 | 弹窗 | height | 691.5px | 530px | 1 | `.lb-dlg` |
-| 弹窗标题 | font-size | 15px | 14px | 1 | `.sy-dialog-title` |
-| 弹窗标题 | font-weight | 600 | 400 | 1 | `.sy-dialog-title` |
-| 弹窗标题 | line-height | 22.5px | 21px | 1 | `.sy-dialog-title` |
-| 弹窗标题 | padding-top | 0px | 16px | 1 | `.sy-dialog-title` |
-| 弹窗标题 | padding-right | 0px | 20px | 1 | `.sy-dialog-title` |
-| 弹窗标题 | padding-bottom | 0px | 10px | 1 | `.sy-dialog-title` |
-| 弹窗标题 | padding-left | 0px | 20px | 1 | `.sy-dialog-title` |
-| 弹窗标题 | row-gap | normal | 8px | 1 | `.sy-dialog-title` |
-| 弹窗标题 | column-gap | normal | 8px | 1 | `.sy-dialog-title` |
-| 弹窗标题 | display | block | flex | 1 | `.sy-dialog-title` |
-| 弹窗标题 | align-items | normal | center | 1 | `.sy-dialog-title` |
 | 行内 +/- | color | rgb(91, 96, 104) | rgb(192, 19, 19) | 1 | `.lb-prow-stat[1]` |
 | 行内 +/- | background-color | rgb(0, 0, 0 / 0) | rgb(236, 19, 19 / 0.1) | 1 | `.lb-prow-stat[1]` |
 | 行内 +/- | border-top-color | rgb(91, 96, 104) | rgb(192, 19, 19 / 0.15) | 1 | `.lb-prow-stat[1]` |
@@ -153,6 +141,23 @@
 | 计划统计行 | row-gap | 6px | 8px | 1 | `.lb-stats` |
 | 计划统计行 | column-gap | 6px | 8px | 1 | `.lb-stats` |
 
+## 文案差（元素与样式都在，只是文字不同 —— 改文案/数据口径，不是改 CSS）
+
+| 组件 | 稿 | 实现 | 命中 | 选择器 |
+| --- | --- | --- | --- | --- |
+| 计划统计徽章 | 将还原 12 | 将被还原 15 | 1 | `.lb-stat[0]` |
+| 计划统计徽章 | 新增 3 | 将被删除 1 | 1 | `.lb-stat[1]` |
+| 计划统计徽章 | 删除 1 | 卸载插件 1 | 1 | `.lb-stat[2]` |
+| 计划统计徽章 | 卸载插件 1 | 需人工处理 1 | 1 | `.lb-stat[3]` |
+| 计划统计徽章 | 需人工 1 | 无动作 284 | 1 | `.lb-stat[4]` |
+| 分组名 | 变更 | 将被还原 | 1 | `.lb-group-name[0]` |
+| 分组名 | 删除 | 将被删除 | 1 | `.lb-group-name[1]` |
+| 分组名 | 插件 | 卸载插件 | 1 | `.lb-group-name[2]` |
+| 分组名 | 需人工 | 需人工处理 | 1 | `.lb-group-name[3]` |
+| 行内路径 | plugins/legacy-bridge/manifest.json | misc/file-4.json | 1 | `.lb-prow-path[4]` |
+| 行内路径 | @old/legacy-bridge | misc/file-5.json | 1 | `.lb-prow-path[5]` |
+| 行内路径 | mcp/servers.json | misc/file-6.json | 1 | `.lb-prow-path[6]` |
+
 ## 缺 / 多（元素数不一致）
 
 | 选择器 | 实现选择器 | 稿 | 实现 | 动作 |
@@ -162,8 +167,6 @@
 | `.lb-stat` | `[data-cm-dialog] [class*="restorePlanStatBadge"]` | 13 | 5 | 缺 |
 | `.lb-group-name` | `[data-cm-dialog] [class*="groupLabel"]` | 5 | 4 | 缺 |
 | `.lb-prow-stat` | `[data-cm-dialog] [class*="restorePlanStat"]` | 7 | 5 | 缺 |
-| `.sy-dialog-head` | `[data-cm-dialog] [class*="dialogHead"], [data-cm-dialog] [class*="dialogHeader"]` | 1 | 2 | 多 |
-| `.sy-dialog-title` | `[data-cm-dialog] [class*="dialogHeader"]` | 1 | 2 | 多 |
 | `.lb-prow-path` | `[data-cm-dialog] [class*="restorePlanPath"]` | 7 | 18 | 多 |
 
 基线（继承源）：稿 .dsh-app -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif / 14px / lh 21px / rgb(15, 17, 21)

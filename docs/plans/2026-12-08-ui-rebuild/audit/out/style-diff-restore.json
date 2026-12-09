@@ -20,12 +20,12 @@
     "color": "rgb(15, 17, 21)"
   },
   "counts": {
-    "changed": 316,
-    "style": 303,
+    "changed": 305,
+    "style": 292,
     "geometry": 13,
     "missing": 5,
-    "extra": 3,
-    "folded": 126,
+    "extra": 1,
+    "folded": 115,
     "accepted": 0
   },
   "entries": [
@@ -48,7 +48,7 @@
       "id": "dlg.head",
       "label": "弹窗头",
       "design": ".sy-dialog-head",
-      "impl": "[data-cm-dialog] [class*=\"dialogHead\"], [data-cm-dialog] [class*=\"dialogHeader\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -63,7 +63,7 @@
       "id": "dlg.title",
       "label": "弹窗标题",
       "design": ".sy-dialog-title",
-      "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
       "layout": true,
       "only": [
         "restore",
@@ -137,11 +137,7 @@
       "impl": "[data-cm-dialog] [class*=\"statRow\"]",
       "layout": true,
       "only": [
-        "restore",
-        "consult",
-        "inspect",
-        "delete",
-        "pull"
+        "restore"
       ]
     },
     {
@@ -151,11 +147,7 @@
       "impl": "[data-cm-dialog] [class*=\"restorePlanStatBadge\"]",
       "geometry": true,
       "only": [
-        "restore",
-        "consult",
-        "inspect",
-        "delete",
-        "pull"
+        "restore"
       ]
     },
     {
@@ -165,11 +157,7 @@
       "impl": "[data-cm-dialog] [class*=\"restorePlanGroupHead\"]",
       "layout": true,
       "only": [
-        "restore",
-        "consult",
-        "inspect",
-        "delete",
-        "pull"
+        "restore"
       ]
     },
     {
@@ -178,11 +166,7 @@
       "design": ".lb-group-name",
       "impl": "[data-cm-dialog] [class*=\"groupLabel\"]",
       "only": [
-        "restore",
-        "consult",
-        "inspect",
-        "delete",
-        "pull"
+        "restore"
       ]
     },
     {
@@ -191,11 +175,7 @@
       "design": ".lb-prow-path",
       "impl": "[data-cm-dialog] [class*=\"restorePlanPath\"]",
       "only": [
-        "restore",
-        "consult",
-        "inspect",
-        "delete",
-        "pull"
+        "restore"
       ]
     },
     {
@@ -204,11 +184,7 @@
       "design": ".lb-prow-stat",
       "impl": "[data-cm-dialog] [class*=\"restorePlanStat\"]",
       "only": [
-        "restore",
-        "consult",
-        "inspect",
-        "delete",
-        "pull"
+        "restore"
       ]
     }
   ],
@@ -1355,7 +1331,7 @@
       "id": "dlg.head",
       "label": "弹窗头",
       "selector": ".sy-dialog-head",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHead\"], [data-cm-dialog] [class*=\"dialogHeader\"]",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
       "property": "width",
       "design": "478px",
       "impl": "474px",
@@ -1570,193 +1546,6 @@
       "count": 1,
       "samples": [
         ".lb-dlg"
-      ]
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "font-size",
-      "design": "15px",
-      "impl": "14px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-title"
-      ]
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "font-weight",
-      "design": "600",
-      "impl": "400",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-title"
-      ]
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "line-height",
-      "design": "22.5px",
-      "impl": "21px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-title"
-      ]
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "padding-top",
-      "design": "0px",
-      "impl": "16px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-title"
-      ]
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "padding-right",
-      "design": "0px",
-      "impl": "20px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-title"
-      ]
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "padding-bottom",
-      "design": "0px",
-      "impl": "10px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-title"
-      ]
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "padding-left",
-      "design": "0px",
-      "impl": "20px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-title"
-      ]
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "row-gap",
-      "design": "normal",
-      "impl": "8px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-title"
-      ]
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "column-gap",
-      "design": "normal",
-      "impl": "8px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-title"
-      ]
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "display",
-      "design": "block",
-      "impl": "flex",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-title"
-      ]
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "align-items",
-      "design": "normal",
-      "impl": "center",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false,
-      "count": 1,
-      "samples": [
-        ".sy-dialog-title"
       ]
     },
     {
@@ -2619,19 +2408,7 @@
       "id": "dlg.head",
       "label": "弹窗头",
       "selector": ".sy-dialog-head",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHead\"], [data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "(元素数)",
-      "design": "1",
-      "impl": "2",
-      "action": "多",
-      "designText": "",
-      "implText": ""
-    },
-    {
-      "id": "dlg.head",
-      "label": "弹窗头",
-      "selector": ".sy-dialog-head",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHead\"], [data-cm-dialog] [class*=\"dialogHeader\"]",
+      "implSelector": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
       "property": "width",
       "design": "478px",
       "impl": "474px",
@@ -2639,161 +2416,6 @@
       "designText": "恢复计划预览",
       "implText": "恢复计划预览",
       "geometry": true
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "(元素数)",
-      "design": "1",
-      "impl": "2",
-      "action": "多",
-      "designText": "",
-      "implText": ""
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "font-size",
-      "design": "15px",
-      "impl": "14px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "font-weight",
-      "design": "600",
-      "impl": "400",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "line-height",
-      "design": "22.5px",
-      "impl": "21px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "padding-top",
-      "design": "0px",
-      "impl": "16px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "padding-right",
-      "design": "0px",
-      "impl": "20px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "padding-bottom",
-      "design": "0px",
-      "impl": "10px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "padding-left",
-      "design": "0px",
-      "impl": "20px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "row-gap",
-      "design": "normal",
-      "impl": "8px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "column-gap",
-      "design": "normal",
-      "impl": "8px",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "display",
-      "design": "block",
-      "impl": "flex",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false
-    },
-    {
-      "id": "dlg.title",
-      "label": "弹窗标题",
-      "selector": ".sy-dialog-title",
-      "implSelector": "[data-cm-dialog] [class*=\"dialogHeader\"]",
-      "property": "align-items",
-      "design": "normal",
-      "impl": "center",
-      "action": "改",
-      "designText": "恢复计划预览",
-      "implText": "恢复计划预览",
-      "geometry": false
     },
     {
       "id": "dlg.body",
