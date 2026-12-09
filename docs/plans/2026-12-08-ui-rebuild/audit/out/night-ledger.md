@@ -119,3 +119,64 @@
 - **PASS**：sync 14 屏两轮逐屏一致（548 / 602）@`188beb9e`；`pp.item` 落地后 push-preview 改 87→67、像素 45.6→44.3%（**条数降、像素也降**）；env 12 屏用入仓脚本的最终数；表 A/B/C 按新标准重排；「CSS 已到顶」清单 17 条带实测百分比。
 - **FAIL**：表 C 只剩 4 条，且 3 条同源；达标仍 3 屏；`sync-settings` 33.6%。
 - **NOT VERIFIED**：29 屏未跑像素；`sync-restore-objects`（54 条）与 `market-detail` 无像素；`env-health` 那 8pp 只归因到「内容+字体」未逐字拆；`about-release-notes` 补数据后仍是待测。
+
+---
+
+# 终版 3（2026-12-09 23:5x · 结算 `ed311fa9`）
+
+## 一、本轮更新
+
+| 项 | 值 | 口径 / 来源 |
+| --- | ---: | --- |
+| sync 13 屏「改」 | **548** | 两轮逐屏一致 @`ed311fa9`（`sync-settings=139` 起） |
+| `sync-settings` 像素 | **20.0%** | 我本轮用 `compare_design` 复核（工兵报 20.1，差 0.1pp）；`071e952f` 的 `min-height:740px` 子类 |
+| `sync-autosync` 像素 | **31.3%（回归 +3.0）** | 28.3 → 31.3；归因：夹具 `sync-page-screens.tsx:405` 的 `setTimeout(openAutosyncTab, 260)` 晚于抓图 ⇒ `tab` 仍是 `'content'`、`dialogSyncSettings` 被错挂。修法：压到 ≤60ms（同步页重构在改） |
+| 「改」总条数 | **6887** | home 2388 / env 1396 / three-pages 1192 / market 758 / library 605 / sync 548 |
+
+## 二、「CSS 侧已榨干」用哪些数字支撑（逐条可核）
+
+十一批施工里，**只有 4 批让像素真的动**：
+
+| 批次 | 条数变化 | 像素变化 |
+| --- | ---: | ---: |
+| **设置弹窗 740 高**（`min-height` 子类） | 139（不变） | **33.6 → 20.0（−13.6pp）** |
+| 推送预览明细行（`.pushPreviewCard .reportList>li`） | 87 → 67 | 45.6 → 44.3（−1.3） |
+| env 组 E + 栅格约束 | −44 | 15.9 → 14.96（−0.94） |
+| sync-main 页面栅格 | −40 | 19.6 → 18.3（−1.3） |
+
+其余批次**条数降、像素零**：market 徽章 **−208 条 → 像素 +0.1**（25.3→25.4）、sync 徽章 −110 条、`.mono` −59、`.envPage` 23 条（−44 条）、`hint` 拆条 −157 条、`dialogSync` 坐标修正（autosync −8.0pp 属位置、settings 无效）、`pp.item` 前半批。
+
+另两条上界：
+
+- **env 全量注入天花板**：把 `env-health` 剩余 22 条声明一次性注入，只换来 **0.14pp**（14.96 → 14.82）。
+- **market 徽章**：−208 条声明，像素 **+0.1pp**。
+
+**规律（已写进 `night-css-ceiling.md`）**：越靠近**容器/盒模型**的改动，像素收益越大（一条 `min-height` = 十一批里最大单项 −13.6pp）；越靠近**文字参数**的改动，收益趋零。
+
+## 三、试点顺序（回应裁决 ①）
+
+**同意把第二屏换成 `env-rollback-preview`**，但补一条：**`env-rollback` 同一轮做对照测量（不改代码）**。
+
+理由：两屏同族，mask 值分别是 **34.2 / 36.5pp**。如果假设成立，两屏应各自下降约等于自己的 mask 值；若只有 preview 降、rollback 不降，说明主块不是 mask。只测一屏拿不到这个判别力。
+
+同时说清试点目标：**验证假设，不是进门**。注入实验给的落点是 preview ~26.1%、rollback ~22.2%，两屏都到不了 10%；preview 还多一块「文件表缺」。
+
+## 四、一句话结论：与台账**有一处对不上**，必须改口径
+
+原句：「剩下 13 屏卡在同一个 `Modal` 原语上」——**不准确**。
+
+按 `night-dialog-family.md` 的取证，`Modal` 原语相关的是 **10 屏**：
+`library` 5（inspect/consult/restore/pull/delete）、`sync-diff`、`sync-restore`、env 4 屏里去掉 incident-drawer = `env-rollback` / `env-rollback-preview` / `env-profile-drawer`、`about-release-notes`、`activity-cancel`、`sync-push-preview`。
+
+**另外 4 类与原语无关**，是缺渲染单元：
+`sync-main`（概览卡 + 进度条）、`history`（2 个筛选控件 + 导出键）、`activity`（页头）、`market-browse` / `market-myconfigs`（面包屑）+ `market-detail`（事实块 26 组 ↔ 11 组）。
+
+`sync-settings` / `autosync` / `channel-config` 三屏虽同用原语，但主块是**弹窗高度**（已有 `min-height` 子类），不是遮罩，页内化不会让它们进门。
+
+**建议改成**：「纯 CSS 到此为止；剩 13 屏里 **10 屏卡在同一个 `Modal` 原语**（方案已就绪、试点 2 屏、需用户点头动 tsx），另有 **4 类是缺渲染单元**（概览卡/工具条/页头/面包屑/信息密度），需同样点头。」
+
+## 五、终版 3 的 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：sync 13 屏两轮同值 548 @`ed311fa9`；`sync-settings` 20.0% 复核；「CSS 榨干」四条数字逐条点名；试点顺序给判别设计与目标；一句话结论的对不上之处逐屏点名。
+- **FAIL**：`sync-autosync` 回归 +3.0pp（夹具时序，修法已定未验）；`sync-settings` 仍 20.0%。
+- **NOT VERIFIED**：autosync 修好后能否回到 28.3%；试点两屏的真实 pp（全是注入实验推算）。
