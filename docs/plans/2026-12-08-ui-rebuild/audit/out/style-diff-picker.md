@@ -2,7 +2,7 @@
 
 - 设计稿：`.tmp/design/home-page/picker.html`（视口 1280x800，槽位 610x688，内容区 562×664）
 - 实现：`docs\plans\2026-12-08-ui-rebuild\audit\harness\picker.html`（视口 562×664）
-- 映射表：`style-map.json` 152 条组件 / 本屏参与 14 条
+- 映射表：`style-map.json` 148 条组件 / 本屏参与 14 条
 - 稿声明状态：tree:树状 / search:搜索命中 / none:全不选（本工具目前只比**默认状态**；其余状态要有夹具页才能比）
 
 **「改」441 行**（样式 429 / 尺寸 12），折叠成 **110 条待改声明** · 缺 4 · 多 2 · 文案 28 · ✓ 未列
