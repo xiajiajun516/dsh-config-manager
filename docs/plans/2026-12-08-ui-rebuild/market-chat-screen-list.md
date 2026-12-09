@@ -1,141 +1,116 @@
-# market / chat 设计稿屏清单（第二版，2026-12-09）
+# market / chat 设计稿屏清单（第三版，2026-12-09）
 
 设计空间：`.tmp/design/market-chat/`（第 6 个设计空间，独立目录）。
 
-**进度：9 屏 / 47 个状态全排完，另出 3 屏暗色版（同一份内容 + `data-theme="dark"`）。
-12 个 HTML 文件，实测 65 个「屏 × 状态」实例全部量过。**
+**进度：9 屏 / 48 个状态 + 3 屏暗色版（18 态）= 12 个 HTML 文件、66 个「屏×状态」实例，
+全部 `check_design` 量过（1280×800），全部 `look_design` 抽查实看。**
 
-## 0 冲突与偏离（先说清）
+## 0 冲突与有意偏离
 
 **冲突 1（已按本轮口径）**：`market-chat-screen-gap.md` §三.1 写画幅 `564×720`；本轮要求
-`1280×800`（槽位 `610×688`），本次按 `1280×800`。564×720 会裁掉外壳。
+`1280×800`（槽位 `610×688`），本次按 `1280×800`。
 
-**偏离 1（有意，需用户确认）**：chat 三屏（`chat-entry` / `chat-rollback-preview` /
-`chat-rollback-diff`）**画在会话区**（外壳的 `.dsh-chat`），并把设置弹窗收起。
-理由：回退入口的真实宿主位置是 `conversation.chat.node` 槽位，不在设置分区里；画在设置槽位里是错的曲面。
-代价：`check_design` 会对这三屏报「外壳被改动」（外壳结构里多了内容节点），这是**预期**，不是缺陷。
-若要求 checker 零命中，只能改画在设置槽位里 —— 那就不是真实位置了，需要用户二选一。
+**偏离 1（裁决 1：真实位置优先）**：chat 三屏画在**会话区 / 右侧栏**（外壳的 `.dsh-chat`），
+并把设置弹窗收起。chat 的真实曲面不是 `settings.section`，是 `conversation.chat.node` 与
+`sidebar.right.pane.tab`；塞进设置槽位虽能让 checker 归零，但画出来不是用户看到的样子。
 
-**偏离 2（有意，已标注）**：导入页 6 态含「选择文件」与「执行中」，市场复核 5 步没有这两步
-（文件由市场下载、执行与确认同一动作）。稿里每一屏的 provenance 注释都写了这行差异。
+**偏离 2**：导入页 6 态含「选择文件」与「执行中」，市场复核 5 步没有这两步
+（文件由市场下载、执行与确认同一动作）。每屏的`provenance` 注释都写了这一行。
 
-## 1 九屏 / 47 状态
+## 1 已知豁免（checker 命中，但不改画面）
+
+`check_design` 对这 5 个文件报「外壳被改动」（`div.dsh-app` 的结构里多了内容节点）。
+判定标准未降低 —— 这是**已知豁免**，逐条如下：
+
+| 文件 | 命中状态数 | 为什么是有意偏离 |
+|---|---|---|
+| `chat-entry.html` | 6 | 用户消息节点渲染在 `.dsh-chat`（`conversation.chat.node` 槽位），不在设置分区 |
+| `chat-rollback-preview.html` | 5 | 回退预览是盖在会话上的弹窗，背后必须是会话区 |
+| `chat-rollback-diff.html` | 4 | 「查看差异」进 `sidebar.right.pane.tab`（右侧栏形态）或弹在会话上 |
+| `chat-rollback-preview-dark.html` | 5 | 同上（暗色副本） |
+| **合计** | **20** | 全部为「动作行 / 回退对话框 / 差异栏不在设置槽位里」这一件事 |
+
+实现侧依据：外壳文件一行未改（`_shell.html` 原样读入），只在本空间的 chat 屏里用一条
+`html[data-surface="chat"] .dsh-scrim/.dsh-modal { display:none }` 收起弹窗，并把内容放进 `.dsh-chat`。
+
+## 2 共用源待改（不是我的私有权）
+
+1. **`sync-ui.css` 的 `.sy-btn-danger` 暗色对比度不足**：白字压 `var(--sy-danger)`，暗色下
+   `--sy-danger = #ff9d94`，实测 **2:1**（要求 ≥ 4.5:1）。本空间已加私有补丁
+   `[data-theme="dark"] [data-slot="main"] .sy-btn-danger { color:#2b0d0a }`，**源头仍要修**；
+   产物库等用同一套类的空间同样受影响。
+   产品侧等价物（`Button variant="danger"` / `.dangerButton`）是否同一个问题，需要设计系统官查。
+
+## 3 待办（登记，不在本批）
+
+- **`.hm-chip` 收敛到 `Badge`**：两种徽章形态并存（`Badge` 19px pill / `.hm-chip` 12px 方角 6px）。
+  收敛方向是 `.hm-chip` → `Badge`（`Badge` 有守卫、有 DESIGN.md 名册；`.hm-chip` 是导入页私有类）。
+  属导入页重构，不在本批；市场条目行**保持 `Badge`，不改**。
+
+## 4 九屏 / 48 状态
 
 | # | 文件 | 屏名 | 状态数 | 状态 | 依据 |
 |---|---|---|---|---|---|
-| M-1 | `market-browse.html` | 配置市场 · 浏览 | **5** | 有数据 / 分区筛选生效 / 读取中骨架 / 市场为空 / 目录读取失败 | Stitch `T-04` + `MarketPanel.tsx` browse 分支 |
-| M-2 | `market-detail.html` | 条目详情 · 导入复核 | **8** | 分析结果 / 选择内容 / 解决冲突 / 确认导入 / 导入结果 / 下载并校验中 / 校验未通过 / 下载失败 | **全部照导入页**：`import.html` analyze·decide·confirm·done + `picker.html` + `import-detail.html` conflicts |
-| M-3 | `market-myconfigs.html` | 我的配置 | **7** | 有数据 / 行内更多菜单 / 登录检查中 / 未登录 / 等待设备授权 / 已登录但空 / 列表拉取失败 | Stitch `T-05` + `MyConfigsView`/`LoginCard`/`List` |
-| M-4 | `market-upload.html` | 上传 / 更新向导（页面级） | **6** | 选包 / 校验未通过 / 填表 / 更新模式 / 上传中 / 上传完成 | `MyConfigsWizard.tsx`；页面级是裁决 3 后的新形态 |
-| M-5 | `market-install.html` | 装回本地 | **3** | 下载中 / 下载失败 / 五步对映 | `MyConfigsInstall.tsx`；五步不重画，指向 M-2（裁决 4） |
-| M-6 | `market-dialogs.html` | 免责 / 删除确认 | **4** | 下载前免责 / 装回本地前免责 / 删除确认 / 删除中 | `ConfirmDialog` 三处免责 + 删除二次确认；Stitch `D-38` |
-| C-1 | `chat-entry.html` | 用户消息 · 回退入口 | **6** | 可点 / 读取中 / 无点可回 / 回合未结束 / 收尾状态未知 / 渲染失败兜底 | `ChatEntryView.tsx` 动作行 + `chat-entry-view.ts` 六个禁用码；**无既有稿** |
+| M-1 | `market-browse.html` | 配置市场 · 浏览 | **5** | 有数据 / 分区筛选生效 / 读取中骨架 / 市场为空 / 目录读取失败 | Stitch `T-04` + `MarketPanel.tsx` |
+| M-2 | `market-detail.html` | 条目详情 · 导入复核 | **8** | 分析结果 / 选择内容 / 解决冲突 / 确认导入 / 导入结果 / 下载并校验中 / 校验未通过 / 下载失败 | **照导入页**：`import.html` analyze·decide·confirm·done + `picker.html` + `import-detail.html` |
+| M-3 | `market-myconfigs.html` | 我的配置 | **7** | 有数据 / 行内更多菜单 / 登录检查中 / 未登录 / 等待设备授权 / 已登录但空 / 列表拉取失败 | Stitch `T-05` + 三个子组件 |
+| M-4 | `market-upload.html` | 上传 / 更新向导（页面级） | **6** | 选包 / 校验未通过 / 填表 / 更新模式 / 上传中 / 上传完成 | `MyConfigsWizard.tsx`；页面级 = 裁决 3 |
+| M-5 | `market-install.html` | 装回本地 | **3** | 下载中 / 下载失败 / 五步对映 | `MyConfigsInstall.tsx`；6 步 = 下载 + 同一套五步 |
+| M-6 | `market-dialogs.html` | 免责 / 删除确认 | **4** | 下载前免责 / 装回本地前免责 / 删除确认 / 删除中 | `ConfirmDialog` + Stitch `D-38` |
+| C-1 | `chat-entry.html` | 用户消息 · 回退入口 | **6** | 可点 / 读取中 / 无点可回 / 回合未结束 / 收尾状态未知 / 渲染失败兜底 | `ChatEntryView.tsx` 动作行 + 六个禁用码；**无既有稿** |
 | C-2 | `chat-rollback-preview.html` | 回退预览对话框 | **5** | 预览 / 无点可回 / 回退中 / 失败 / 已回退 | `RollbackReviewDialog.tsx`；Stitch `D-24` 近似 |
-| C-3 | `chat-rollback-diff.html` | 回滚差异 | **3** | 有差异 / 无差异 / 差异过大截断 | `RollbackDiffTab.tsx` + `RollbackDiffPane`；Stitch `D-05` 近似 |
+| C-3 | `chat-rollback-diff.html` | 回滚差异 | **4** | 右侧栏形态 / 弹窗形态有差异 / 无差异 / 差异过大截断 | `RollbackDiffTab.tsx` + `RollbackDiffPane`；Stitch `D-05` 近似 |
 
-暗色版：`market-browse-dark.html`（5 态）、`market-detail-dark.html`（8 态）、
-`chat-rollback-preview-dark.html`（5 态），都是同一份 body + `<html data-theme="dark">`。
+暗色：`market-browse-dark.html`（5）、`market-detail-dark.html`（8）、`chat-rollback-preview-dark.html`（5）。
 
-## 2 导入页样式复用（用户 2026-12-09 硬约束）
+## 5 2026-12-09 第二轮裁决的落地
 
-`build-pages.mjs` 现在生成**三份**共享样式，唯一源都在别的空间：
-
-| 生成文件 | 唯一源 |
+| 裁决 | 落地 |
 |---|---|
-| `dsh-shell.css` | `.tmp/design/sync-page/dsh-shell.css` |
-| `sync-ui.css` | `.tmp/design/sync-page/sync-ui.css` |
-| `home-ui.css` | **`.tmp/design/home-page/home-ui.css`（本轮新增）** |
+| 1 真实位置优先 | 见 §1；20 条「外壳被改动」登记为已知豁免 |
+| 2 供应链警示用明细行 | `market-detail.html` 的 `preview` 态：`sy-alert-warn` 只留一句结论，下面用 `.hm-comp-row` 四行（审核 / 来源 / 下载时间 / 作者自述） |
+| 3 徽章不收敛 | 条目行保持 `Badge`（`.mc-badge`）；`.hm-chip` 收敛登记为待办（§3） |
+| 4 一键回滚右移 | `result` 态：`完成`（primary）在左、`一键回滚`（danger）在它右侧，说明文字先出现在最左 |
 
-M-2 / M-4 / M-5 的每一块都直接用 `home-ui.css` 的现成类，私有层里**没有一件重画**：
+**C-1 可评审性修复**（本轮必修）：设置弹窗收起 → 会话区 + 输入区完整可见；顶部一行图例说明动作行由
+「时刻 + 复制 + ↺」组成；两条用户消息对照（更早的那条用虚线占位写「动作行（悬停才显）」）；
+右对齐标注指着 ↺ 说「最后一条常亮、↺ 就是回退入口」。
 
-| 画面 | 用的类 | 出处 |
-|---|---|---|
-| 步骤条 | `.hm-wire-steps` / `.hm-wire-step.is-on/.is-done` / `.hm-wire-n` / `.hm-wire-t` / `.hm-wire-line` | `import.html` |
-| 页面标题块 | `.sy-head` / `.sy-title` / `.sy-meta` + `.sy-dot` | `import.html` |
-| 卡片 | `.sy-card.hm-card.hm-card-auto` + `.hm-card-head/-title/-hint/-foot` | `import.html` |
-| 明细行 | `.hm-comp-row` / `.hm-comp-name` / `.hm-comp-meta` | `import.html` |
-| 摘要芯片 | `.hm-chip-row` / `.hm-chip` / `.hm-chip-info` / `.hm-chip-ok` | `import.html` |
-| 勾选树 | `.hm-tools` / `.hm-rows.hm-rows-cap` / `.hm-tgroup` / `.hm-trow` / `.hm-tchild` / `.hm-chev` / `.hm-tname` / `.hm-tmeta` | `picker.html` |
-| 冲突决策 | `.hm-scroll` / `.hm-conflict` / `.hm-conflict-head` / `.hm-choice` / `.hm-choice-on` | `import-detail.html` |
-| 进度与日志 | `.hm-run-head` / `.hm-run-row2` / `.hm-run-bar` / `.hm-run-mark` / `.hm-log` / `.hm-log-line` | `import.html` running |
-| 动作行 | `.hm-action-row` | `import.html` |
-| 拖放区 | `.hm-drop` | `import.html` select |
-| 表单 | `.hm-field` / `.hm-field-label` / `.hm-input` / `.sy-input` | `home-ui.css` |
+**C-3 形态补齐**：新增 `sidebar` 态（右侧栏 `sidebar.right.pane.tab`，不弹窗）；
+`files / empty / truncated` 保留弹窗形态（背后模糊）。
 
-私有层 `market-chat-ui.css` 只剩市场与聊天独有的块：仓库行、条目行（5 类徽章）、登录卡、上传卡、
-我的配置行、免责弹窗修饰、聊天动作行、宿主渲染位、文件清单、diff 块。
+## 6 导入页样式复用（硬约束）
 
-## 3 组件必须是实现里真有的那几个
+`build-pages.mjs` 生成三份共享样式，唯一源都在别的空间：
+`dsh-shell.css` / `sync-ui.css` ← `.tmp/design/sync-page/`；**`home-ui.css` ← `.tmp/design/home-page/`**。
 
-`MarketImportReview.tsx` 现用：`Badge` / `Banner` / `Button` / `Chip` / `Empty` / `Segmented` /
-`Stepper` / `ContentPicker` / `ConflictList`。稿里的对应关系：
+M-2 / M-4 / M-5 的每一块都用 `home-ui.css` 现成类，私有层没重画一件：
+`.hm-wire-steps`（步骤条）/ `.sy-head`（标题块）/ `.hm-card*`（卡片）/ `.hm-comp-row`（明细行，
+含供应链警示的四行）/ `.hm-chip-row`（摘要芯片）/ `.hm-tree`+`.hm-tgroup/.hm-trow/.hm-tchild`（勾选树）/
+`.hm-conflict`+`.hm-choice`（冲突）/ `.hm-run-*`+`.hm-log*`（进度与日志）/ `.hm-action-row` / `.hm-drop` /
+`.hm-field`（表单）。
+
+私有层只剩市场与聊天独有的：仓库行、条目行、登录卡、上传卡、我的配置行、免责弹窗修饰、
+聊天动作行 / 图例 / 评审标注 / 宿主渲染位、文件清单、diff 块、右侧栏、深色危险按钮补丁。
+
+## 7 组件对映（实现里真有的那几个）
 
 | 实现原语 | 稿里画成 |
 |---|---|
-| `Badge` | `.mc-badge`（19px pill，四态色）+ `.hm-chip`（导入页的摘要芯片） |
+| `Badge` | `.mc-badge`（19px pill，四态色） |
 | `Banner` | `.sy-alert`（warn / danger / info） |
-| `Button` | `.sy-btn` / `.sy-btn-primary` / `.sy-btn-danger` / `.sy-link-btn` |
-| `Chip` | `.hm-chip` / `.mc-badge`（中性） |
+| `Button` | `.sy-btn` / `-primary` / `-danger` / `.sy-link-btn` |
+| `Chip` | `.hm-chip`（导入页摘要芯片） |
 | `Empty` | `.hm-empty` / `.mc-empty` |
-| `Segmented` | `.mc-seg`（T-04/T-05 的描边胶囊） |
-| `Stepper` | `.hm-wire-steps`（导入页的步骤条） |
-| `ContentPicker` | `.hm-tree`（`.hm-tgroup/.hm-trow/.hm-tchild`） |
+| `Segmented` | `.mc-seg`（两个描边胶囊） |
+| `Stepper` | `.hm-wire-steps`（**以导入页稿为准**；实现需把 `Stepper` 的渲染对齐这套外观） |
+| `ContentPicker` | `.hm-tree` |
 | `ConflictList` | `.hm-conflict` + `.hm-choice` |
 
-**注意**：导入页稿的步骤条是 `.hm-wire-steps`，不是 `common/ui.tsx` 的 `Stepper` 原语形态 ——
-按用户约束「以导入页稿为准」，稿里画 `hm-wire-steps`，并在 `market-detail.html` 的注释里标了
-「实现需把 `Stepper` 的渲染对齐这套外观（或 `Stepper` 输出同结构的类）」。
-
-## 4 待确认
-
-1. **chat 三屏画在会话区**（设置弹窗收起）→ `check_design` 报「外壳被改动」。要真实位置还是要 checker 零命中？
-2. **供应链警示的逐条来源行**（非官方审核 / 来源 URL / 下载时间 / 作者自述）导入页无对应块 ——
-   稿里只画了 `sy-alert-warn` 横幅，逐条清单的载体要定（卡片？明细行？）
-3. **`.mc-badge`（19px pill）** 与导入页 `.hm-chip`（12px/18px 方角 6px）是两种徽章形态。
-   市场条目行沿用 `Badge` 原语 → 保留 pill；若要求全套统一成 `hm-chip`，条目行要重排。
-4. **`result` 态的一键回滚是实心红**（`Button variant="danger"`），导入页 done 态没有这颗按钮 ——
-   它是市场安全管道独有的回滚入口，位置与形态要不要压到次要层？
-
-## 5 排稿口径
+## 8 排稿口径
 
 - 画幅 `dshplugin 1280x800`，槽位 `610×688`，内容区 `562×666`。
 - 多状态一律 `<meta name="dsh-states">` + `[data-state] [data-for~=…]` 分流，不拆文件。
 - 样式三份全部生成（勿手改）+ 一份私有；私有层每条选择器以 `[data-slot="main"]` 开头，
   颜色只走 `--sy-*` / `--dsh-*`。
-- 暗色：`<html data-theme="dark">`（`dsh-shell.css` 与 `sync-ui.css` 都有对应覆盖，
-  `home-ui.css` 全部消费变量，无需额外规则）。
-
----
-
-## 6 定稿（2026-12-09，用户确认）
-
-**用户原话：「market + chat 已经可以了，这个版本可以定稿了。」**
-
-定稿对象：`.tmp/design/market-chat/` 的 **9 屏 + 3 暗色 = 12 个 HTML / 47 浅色态 + 18 暗色态**。
-从这一刻起，这些稿是 market / chat 两页**实现的唯一视觉依据**；要改必须先经用户同意。
-
-### 已验收的 5 处修复（本轮）
-
-| 修复 | 证据 |
-| --- | --- |
-| 删掉两处区块 `h3`（「配置市场」/「我的配置」） | 页签已表明当前视图，只剩面包屑 → 页签 → 内容三段 |
-| 每行实心红「删除」收进 `⋯` | 行内只留 更新 / 装回本地 / `⋯`；4 个红块消失 |
-| 上传 / 更新向导改页面级 | 5 步页面级，不用 Modal |
-| M-2 与 M-5 不合并，五步只画一次 | `market-install.html` 的 `same` 态即对映表 |
-| C-1 只画动作行，气泡不画 | 稿里标注正文是宿主 `renderFactorySlot` 渲染 |
-
-另 3 处自查修复也已验收：列表卡底边不再切半行、空作者不留孤立 `·`、登录卡三行改为 ok·中性·ok 有层级。
-
-### 一条未结的技术债（不影响定稿，影响实现）
-
-**`chat-entry.html` 的稿面在评审截图里仍不可读**：设置弹窗占满左侧，chat 内容只剩右侧的时间戳与两个图标。
-稿内的结构（6 个状态、动作行三元素）是对的，但**视觉排布看不出来**。
-
-处理方式：不重画稿，改为**把 C-1 的动作行规格写死成文字**，实现按文字 + 稿内结构走：
-
-- 元素与顺序：`时刻` → `复制` → `回退`（↺），横排
-- 间距：三元素之间 8px；动作行与正文间距 6px
-- 尺寸：图标按钮 18px（`IconButton` 的 `sm` 档），时刻用 `--cm-fs-meta`
-- 6 个状态各自置灰哪一个：`pending` 全灰 / `nopoint` 只剩复制 / `turnopen` 只剩复制 / `sessionunknown` 只剩复制 / `fallback` 全灰 + 一行兜底文案
-
-**实现方按这段文字 + `ChatEntryView.tsx` 现有结构落地**，不再等新的稿。
+- 暗色：`<html data-theme="dark">`。
