@@ -184,3 +184,70 @@ market-chat 是**实测**（66 → 23，35%）；其余空间是**按同比例�
 | 加调试 / 返工（×1.6，sync 的实际系数） | **约 7–8 小时 ≈ 1 个工作日** |
 
 **这比按 57 屏估（≈20 页 × 8 分钟 × 1.6 ≈ 4 小时）只多一倍，不是 3.6 倍** —— 因为「一态一页」被证伪了。
+
+
+---
+
+## 9 造 market-chat 前先复核：三条推翻 §8 估算的发现（2026-12-09）
+
+按「造第一页就复核同树判定」的纪律，我先探了实现侧组件面（没造页）。**三条发现让 §8 的
+「23 页 × 8 分钟」站不住**，先报再动手。
+
+### 9.1 `market-detail` 的 8 态不由一个组件承担 —— 是「1 组 5 步 + 3 个下载态」
+
+| 稿的态 | 实现 | 结论 |
+| --- | --- | --- |
+| `preview` / `select` / `conflict` / `confirm` / `result` | **同一个** `MarketImportReview`（`useState<MarketReviewStep>('preview')` + `setStep`） | **5 态是同一棵树**，靠组件内 state 切换 |
+| `loading` / `invalid` / `failed` | **不在** `MarketImportReview` 里（它只有 5 个 step 常量：`review.step.*`），属于下载/校验阶段 | 3 态在**另一个组件**（`MarketPanel` 或 `MyConfigsInstall` 那条链） |
+
+**推翻了我 §8.1 的判定**：我当时写「`preview` / `select` / `conflict` 体不同 → 各一页」，
+理由是稿把它们写成 8 个独立 `div.mc-b`。**但稿的 DOM 容器 ≠ 实现的组件树。**
+实现是一个组件的 step 分支 ⇒ **同树**，1 页 + 点击 4 次就能覆盖 5 步（若 style-diff 允许一页多态，
+可只造 1 页并把点击次数写成参数）。
+
+**修正**：`market-detail` 不是 5 页，而是「**5 步 1 页**（点击切步）+ **下载 3 态另算**」。
+—— 这正是 §8.3 记的那条教训的第二次实证：**判同树要看实现侧组件树，不是稿的 DOM 结构。**
+
+### 9.2 `chat-entry` 不是普通组件 —— 是工厂槽渲染器
+
+`ChatEntryView` 的签名是：
+
+```ts
+function ChatEntryView(name: string, props: unknown, options?: { fallback?: ReactNode })
+```
+
+它服务 `renderFactorySlot('conversation.chat.user.content', …)`（AGENTS.md 里那条「接管聊天用户消息后
+正文不得自绘」的落点）。**要造它的夹具，得模拟宿主的 factory slot 调用**，不是给组件传 props。
+
+⇒ 我 §8.1 判的「`chat-entry` 1 页覆盖 5 态」在**页数**上仍成立（6 态同树），但**成本**远高于一页：
+要先造一个宿主 slot 的替身。
+
+### 9.3 market-chat 的 props 面比 sync 重 3–5 倍（速率修正）
+
+| 组件 | props | 依赖的重形状 |
+| --- | ---: | --- |
+| `SyncPanel`（sync 的主组件） | **3** | 无（`api` / `t` / `cmT`） |
+| `MarketImportReview` | **15** | `ImportPlan` / `Selection` / `MarketReviewSource` / `ImportResult` 四个 |
+| `ChatEntryView` | 4（但形态是槽函数） | 宿主 factory slot 替身 |
+
+sync 那 11 页之所以能 8 分钟/页，是因为 **`SyncPanel` 只要 3 个 props**、数据是扁平对象。
+market-chat 的组件要 `ImportPlan`（嵌套 plan/items/actions）这种形状 ⇒ **单页成本估计 25–40 分钟**（含照抄调用点、造数据、调试）。
+
+### 9.4 修正后的工期
+
+| 项 | 原估（§8.5） | **修正** |
+| --- | ---: | ---: |
+| 单页耗时 | 8 分钟 | **25–40 分钟**（market-chat 这一段） |
+| market-chat 23 页 | ≈3 人时 | **10–15 人时** |
+| 3 人并行 | ≈1 小时 | **3.5–5 小时** |
+| 全量 100 页 | ≈13 人时 | **40–65 人时**（若其余空间也是重 props 面） |
+| 3 人并行 | ≈1 个工作日 | **2–3 个工作日** |
+
+**§8.5 的「1 个工作日」偏乐观，原因是我只按 sync（props 面最轻的那个空间）测的速率外推。**
+这是「用一个空间的速率推全部」的典型错误 —— 与「按屏数估工期」是同一类错误，只是换了个维度。
+
+### 9.5 建议的下一步（按成本递增）
+
+1. **先造 `market-dialogs` 的 1 页**（2 页里最简：两个 disclaimer 同构）—— 它没有 plan/selection 那种重形状，用来**测真实速率**，比继续探更值
+2. 用这一页的真实耗时**重算 23 页与 100 页**
+3. 再决定要不要把 `chat-entry`（需宿主 slot 替身）降级为「不量」
