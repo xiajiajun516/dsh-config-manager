@@ -2,7 +2,7 @@
 
 - 设计稿：`.tmp/design/environment-page/env-space.html`（视口 1280x800，槽位 610x688，内容区 562×664）
 - 实现：`docs\plans\2026-12-08-ui-rebuild\audit\harness\env-space.html`（视口 562×664）
-- 映射表：`style-map.json` 150 条组件 / 本屏参与 22 条
+- 映射表：`style-map.json` 162 条组件 / 本屏参与 22 条
 
 **「改」284 行**（样式 255 / 尺寸 29），折叠成 **131 条待改声明** · 缺 7 · 多 7 · 文案 29 · ✓ 未列
 

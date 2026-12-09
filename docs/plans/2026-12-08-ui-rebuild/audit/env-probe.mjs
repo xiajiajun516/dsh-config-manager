@@ -61,6 +61,9 @@ for (const screen of screens) {
       text: (root?.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 600),
       classes: [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
       segItems: [...document.querySelectorAll('#root [role="group"] button, #root button')].slice(0, 12).map((b) => b.textContent.trim()).filter((s) => s !== ''),
+      /* 弹层类屏可能在 portal 里（挂在 document.body），#root 里看不见 —— 单独查一遍 */
+      dialogs: document.querySelectorAll('[data-cm-dialog]').length,
+      dialogText: [...document.querySelectorAll('[data-cm-dialog]')].map((d) => (d.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 240)),
     }
   })
 
@@ -71,6 +74,7 @@ for (const screen of screens) {
   for (const e of errors.slice(0, 6)) console.log(`  ! ${e}`)
   console.log(`  text: ${info.text}`)
   console.log(`  buttons: ${info.segItems.join(' | ')}`)
+  console.log(`  dialogs: ${String(info.dialogs)} ${info.dialogText.join(" || ")}`)
   console.log('  classes:')
   for (const [name, count] of info.classes.slice(0, 60)) console.log(`    ${String(count).padStart(3)}  ${name}`)
 }

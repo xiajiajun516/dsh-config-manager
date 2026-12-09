@@ -269,3 +269,89 @@ node audit/style-diff.mjs --space environment-page --screens env-profiles,env-he
 16 条来自「卡片」一个类（改 1 次覆盖 2 屏），18 条来自「行内按钮」一个原语（改 1 次覆盖 12 屏）。
 **声明数 ≠ 规则数**：按 `[data-variant]` 与原语归并后，真正要动的 CSS 规则数远小于 142。
 
+---
+
+# 第三批：规则折叠 + 弹层夹具
+
+## 21 `env-cleanup` 能出数了（弹层夹具成立）
+
+`ConfirmDialog` 由 `DiskUsageCard` 内部 `confirmOpen` state 驱动，静态夹具点不开。
+解法：夹具挂载后**替用户点一下「立即清理」**（`entry.tsx` 里 20 次重试 × 150ms，等数据落地）。
+
+```tsx
+if (screen === 'env-cleanup') { /* 轮询找到「立即清理」按钮再 click */ }
+```
+
+弹层渲染在 **portal** 里（挂在 `document.body`，不在 `#root`）—— 所以自检脚本 `env-probe.mjs`
+必须单独查 `document.querySelectorAll('[data-cm-dialog]')`，只看 `#root` 会误报「没渲染」。
+
+实测：`rendered=true / dialogs=1 / console error=0`，
+弹层文案「清理磁盘占用 / 将删除可重建的缓存与暂存… / 取消 / 清理」与稿的 confirm 态对得上。
+
+**「改」65 行 / 65 条折叠声明 / 缺 3 / 多 0 / 文案 1。**
+
+两条真差：
+
+| # | 差 | 说明 |
+| --- | --- | --- |
+| 1 | `.p-du` 3 行 → `confirmMessage` 1 段 | 稿把「动到什么」列成 3 行清单（名称·大小·策略）；实现只有一句话 |
+| 2 | 稿的危险按钮 → 实现 0 命中 `dangerButton` | 稿「清理」是 danger 变体；实现的「清理」不是危险样式 —— **危险操作没穿危险外观** |
+
+## 22 规则施工单（本批最重要）
+
+```powershell
+node audit/env-rules.mjs --md out/env-rules.md
+```
+
+折叠口径三步：**长写归并**（4 个角 → `border-radius`、4 条边 → `padding`/`margin`、`row-gap`+`column-gap` → `gap`）
++ **跨屏合并**（同组件同规则只算一次）+ **尺寸派生剔除**（`width`/`height` 由父容器与内容决定，是布局结果不是可写规则）。
+
+| 台账 | 3 屏 | 4 屏（+ env-cleanup） |
+| --- | --- | --- |
+| 待改声明 | 219 | **284** |
+| 折叠后规则 | 163 | **206** |
+| 其中可施工 | 97 规则 / 130 声明 | **134 规则 / 189 声明** |
+| 待定（seg/子页） | 21 规则 / 27 声明 | 18 规则 / 27 声明 |
+| 公共骨架 | 8 规则 / 11 声明 | 8 规则 / 11 声明 |
+| 映射占位 | 21 规则 / 32 声明 | 21 规则 / 32 声明 |
+| 尺寸派生 | — | 25 规则 / 25 声明 |
+
+**结论：声明 → 规则平均压掉 27%，可施工 134 条规则覆盖 189 条声明。**
+不是原先猜的「10–15 条规则」——因为每条规则都带**具体设定值**（`badge` 的 `border-radius` 与 `card` 的
+`border-radius` 是两条规则，值不同就不能合并）。真正能合并的是**同组件同属性的长写与跨屏重复**。
+
+施工单前 10 条（按消声明数排序，全部来自共享原语，改 1 次 12 屏受益）：
+
+| 序 | 组件 | 规则（稿 → 实现） | 消声明 |
+| --- | --- | --- | --- |
+| 1 | 徽章 | `border-radius: 8px` → `5px 0px` | 4 |
+| 2 | 行内按钮 | `border-radius: 12px` → `8px` | 4 |
+| 3 | 行内更多 | `border-radius: 12px` → `8px` | 4 |
+| 4 | 档案行 | `border-color: rgba(0,0,0,.12)` → `rgba(0,0,0,.04)` | 4 |
+| 5 | 档案行 | `border-radius: 16px` → `12px` | 4 |
+| 6 | 卡片 | `padding: 14px 16px` → `12px` | 4 |
+| 7 | 卡片 | `border-color: rgba(0,0,0,.12)` → `rgba(0,0,0,.04)` | 4 |
+| 8 | 卡片 | `border-radius: 16px` → `12px` | 4 |
+| 9 | 行内按钮 | `border-color: rgb(15,17,21)` → `rgba(0,0,0,0)` | 4 |
+| 10 | 徽章 | `padding: 6px` → `0px` | 2 |
+
+**施工前必读的一条警告**：施工单里 `徽章` / `覆盖计数` / `占用行` 三个家族的**部分规则是错配产物**
+（稿 6 行 vs 实现 14 行、稿 3 桶 vs 实现 10 计数，按序配对会串行）。
+典型信号：`徽章 color rgb(143,84,6) → rgb(21,122,70)`（warn 色对上了 ok 色）。
+这三族要在补齐结构后复测，别直接照单改。
+
+## 23 测量范围收敛（Chief 裁定）与「推断未实测」标记
+
+| 屏 | 状态 |
+| --- | --- |
+| `env-profiles` / `env-health` / `env-space` | ✅ 已实测 |
+| `env-cleanup` | ✅ 已实测（本批新增） |
+| `env-rollback` | ⬜ 待造（台账在 `consumeRollbackLedgerOpen()` 后面，需 `rollbackPoints` 4 会话 + 3 点形状） |
+| `env-repair` / `env-repair-layout` / `env-repair-sessions` | ⏸ **等 W154**（实现里没有组件，测不出东西） |
+| `env-health-attention` | 🔶 **推断未实测**：依据 = 与 `env-health` 同结构，差异只多一张 `.p-todo` 卡 + band 变 danger |
+| `env-profile-drawer` | 🔶 **推断未实测**：依据 = 底页与 `env-profiles` 同一个 `snapshotList`+`profileRow`，只多 `aside.p-drawer` |
+| `env-rollback-preview` | 🔶 **推断未实测**：依据 = 与 `env-rollback` 共用 `RollbackCard` 的预览子态，只多 `table.p-table` |
+| `env-incident-drawer` | 🔶 **推断未实测**：依据 = `RecoveryPanel` 内的 `Stepper` + `snapshotRow` 已在线（`env-health` 里渲染过），抽屉只是外层容器 |
+
+**这 4 屏的数字没有实测支撑，别当已测用。**
+

@@ -45,6 +45,10 @@
         "env-space": {
           "design": "env-space.html",
           "impl": "env-space.html"
+        },
+        "env-cleanup": {
+          "design": "env-cleanup.html",
+          "impl": "env-cleanup.html"
         }
       }
     },
@@ -1704,6 +1708,88 @@
       "note": "稿的遗留行是「等宽路径 + 等宽大小 + 策略」三列、比分区行窄；实现直接复用分区行 duRow ⇒ 两种行型合并成一种。",
       "only": [
         "env-space"
+      ]
+    },
+    {
+      "id": "cf.root",
+      "label": "清理确认弹层",
+      "design": ".ev-card.p-dialog",
+      "impl": "[data-cm-dialog]",
+      "geometry": true,
+      "layout": true,
+      "note": "稿的 .p-confirm 里塞了 confirm + done 两个弹层（后者 display:none），:visible 过滤后只剩 confirm；实现是 ConfirmDialog（Modal 的 data-cm-dialog）",
+      "only": [
+        "env-cleanup"
+      ]
+    },
+    {
+      "id": "cf.head",
+      "label": "弹层头行",
+      "design": ".p-dialog .ev-card-head",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "layout": true,
+      "only": [
+        "env-cleanup"
+      ]
+    },
+    {
+      "id": "cf.title",
+      "label": "弹层标题",
+      "design": ".p-dialog .ev-label",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "only": [
+        "env-cleanup"
+      ]
+    },
+    {
+      "id": "cf.msg",
+      "label": "弹层正文·会删什么",
+      "design": ".p-dialog .p-du",
+      "impl": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "layout": true,
+      "note": "稿把「动到什么」列成 3 行清单（名称/大小/策略）；实现是一段 confirmMessage 文本 —— 结构差，属「稿有清单、实现只有句子」",
+      "only": [
+        "env-cleanup"
+      ]
+    },
+    {
+      "id": "cf.desc",
+      "label": "弹层正文·说明句",
+      "design": ".p-dialog .ev-hint",
+      "impl": "[data-cm-dialog] [class*=\"confirmDescription\"]",
+      "only": [
+        "env-cleanup"
+      ]
+    },
+    {
+      "id": "cf.acts",
+      "label": "弹层动作行",
+      "design": ".p-dialog-acts",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "env-cleanup"
+      ]
+    },
+    {
+      "id": "cf.btnGhost",
+      "label": "弹层取消按钮",
+      "design": ".p-dialog-acts .ev-btn[data-variant=\"ghost\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "geometry": true,
+      "only": [
+        "env-cleanup"
+      ]
+    },
+    {
+      "id": "cf.btnDanger",
+      "label": "弹层危险按钮",
+      "design": ".p-dialog-acts .ev-btn[data-variant=\"danger\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "geometry": true,
+      "only": [
+        "env-cleanup"
       ]
     }
   ]

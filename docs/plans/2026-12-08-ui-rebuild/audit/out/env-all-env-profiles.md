@@ -2,7 +2,7 @@
 
 - 设计稿：`.tmp/design/environment-page/env-profiles.html`（视口 1280x800，槽位 610x688，内容区 562×664）
 - 实现：`docs\plans\2026-12-08-ui-rebuild\audit\harness\env-profiles.html`（视口 562×664）
-- 映射表：`style-map.json` 150 条组件 / 本屏参与 23 条
+- 映射表：`style-map.json` 162 条组件 / 本屏参与 23 条
 
 **「改」471 行**（样式 427 / 尺寸 44），折叠成 **183 条待改声明** · 缺 4 · 多 2 · 文案 19 · ✓ 未列
 

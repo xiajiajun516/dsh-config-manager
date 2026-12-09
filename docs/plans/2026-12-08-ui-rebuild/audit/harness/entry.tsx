@@ -429,9 +429,20 @@ function render() {
   /* 环境页三屏：同一棵 EnvironmentPanel 树，只切 subView。
      env-profiles → 档案 seg（subView='list'）
      env-health / env-space → 维护与诊断 seg（subView='maintenance'），差别在 api 数据 */
-  if (screen === 'env-profiles' || screen === 'env-health' || screen === 'env-space') {
+  if (screen === 'env-profiles' || screen === 'env-health' || screen === 'env-space' || screen === 'env-cleanup') {
     runStore.patch({ profiles: { subView: screen === 'env-profiles' ? 'list' : 'maintenance' } })
     createRoot(root).render(<EnvBody />)
+    /* env-cleanup：稿的默认态就是「清理确认弹层」，而 ConfirmDialog 由 DiskUsageCard 内部
+       `confirmOpen` state 驱动 —— 静态夹具点不开，只能在数据落地后**替用户点一下「立即清理」**。
+       与 README 记的「弹窗按相对坐标重放」同一类做法：只重放交互，不碰生产 CSS。 */
+    if (screen === 'env-cleanup') {
+      const tryClick = (attempt: number): void => {
+        const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('立即清理'))
+        if (btn !== undefined) { btn.click(); return }
+        if (attempt < 20) setTimeout(() => { tryClick(attempt + 1) }, 150)
+      }
+      setTimeout(() => { tryClick(0) }, 200)
+    }
     return
   }
 

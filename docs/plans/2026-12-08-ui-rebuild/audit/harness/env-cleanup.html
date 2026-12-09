@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>env-cleanup · 环境 · 空间 · 清理确认</title>
+<link rel="stylesheet" href="./styles/tokens.css">
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+  #dsh-config-manager-root { display: flex; flex-direction: column; width: 100%; height: 100%; font: 400 14px/21px var(--dsw-font-family); letter-spacing: 0; }
+  #root { display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; }
+
+  /* 弹窗屏（同 library.html 的第 3 条陷阱）：稿的弹层居中于 1280 整窗（fixed 50%/50%），
+     而 compare 用的是 562 宽的槽位视口 —— 按「稿弹层在槽位坐标系里的位置」重放。
+     数值按 env-cleanup 稿的 .p-dialog 实测位置填；先给 0，跑完 style-diff 校正。 */
+  [data-cm-dialog] { left: 0 !important; top: 0 !important; transform: none !important; margin-left: 0; margin-top: 0; }
+</style>
+<script>window.process = { env: { NODE_ENV: 'production' } }; window.__SCREEN__ = 'env-cleanup';</script>
+</head>
+<body>
+<div id="dsh-config-manager-root"><div id="root"></div></div>
+<script src="./harness.js"></script>
+</body>
+</html>

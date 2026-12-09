@@ -2,7 +2,7 @@
 
 - 设计稿：`.tmp/design/environment-page/env-health.html`（视口 1280x800，槽位 610x688，内容区 562×664）
 - 实现：`docs\plans\2026-12-08-ui-rebuild\audit\harness\env-health.html`（视口 562×664）
-- 映射表：`style-map.json` 150 条组件 / 本屏参与 13 条
+- 映射表：`style-map.json` 162 条组件 / 本屏参与 13 条
 
 **「改」102 行**（样式 92 / 尺寸 10），折叠成 **79 条待改声明** · 缺 6 · 多 3 · 文案 9 · ✓ 未列
 
