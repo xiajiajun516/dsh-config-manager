@@ -81,6 +81,26 @@ role="region"
 
 ---
 
+## 4.5 待用户决定 · `role`（**不要自己改**）
+
+| 选项 | 具体做法 | 好处 | 代价 | 读屏播报 |
+| --- | --- | --- | --- | --- |
+| **A 保留 `dialog`** | `role="dialog"` 不变（现状），仍不设 `aria-modal` | 零改动；非模态 dialog 是 WAI-ARIA 认可的合法形态 | 对页内块暗示「这是个对话框」，与「页内区块」的实际形态不符 | 「对话框」 |
+| **B 改 `region`** | `inline === true` 时 `role="region"`，保留 `aria-label={title}` | 与仓库既有页内面板**逐字一致**（`TaskShell.tsx:62-63`）；不暗示模态 | 需改 `Modal.tsx` 一行（按 `inline` 分支） | 「区域」 |
+
+**技术视角的建议：B（改 `region`）**，三条理由：
+1. `TaskShell.tsx:62-63` 的注释与 `inline` 处境**逐字对应**——「导航条仍可点，这不是模态对话；`aria-modal` 也会谎报语义」；
+2. `inline` 下遮罩、焦点陷阱、滚动锁、`aria-hidden` **四项全无**（本轮实测），模态语义一件都不成立；
+3. **改 role 不会打断任何东西**：全仓 `role="dialog"` / `[role=dialog]` 在 `src/**` 的 `.ts/.tsx/.css` **0 命中**（实测）。
+
+**但这是无障碍语义决定，不由实现方拍板**：
+- 若用户选 A，则「页内块也是 dialog」这条要写进 `DESIGN.md`，后续所有页内化屏照此执行；
+- 若用户选 B，改 `Modal.tsx` 一处（`role={inline ? 'region' : 'dialog'}`），并补一句单测断言两种模式下 role 不同。
+
+**当前状态：未改。** 现网 `inline` 与模态**都是 `role="dialog"`**，等用户点头后再动。
+
+---
+
 ## 5. 给用户点头用的四条（逐条附本轮实测）
 
 | 语义 | 问题 | 本轮实测 | 建议 |
@@ -99,7 +119,7 @@ role="region"
 | ESC 关闭（真按键） | **PASS（验了）**：两侧都能关 |
 | Tab 焦点循环（真按键 + 外部聚焦判据） | **PASS（验了）**：inline 不困、modal 仍困 |
 | 遮罩 / `aria-hidden` / 滚动锁 | **PASS（验了）**：inline 三项全无、modal 三项全有 |
-| `role` 建议 | **PASS**：建议 `region`，有 `TaskShell:62-63` 同源理由、grep 0 依赖 |
+| `role` 建议 | **PASS**：建议 `region`，有 `TaskShell:62-63` 同源理由、grep 0 依赖；**当前未改**，待用户点头（§4.5） |
 | 关闭后焦点还原 | **NOT VERIFIED**：夹具无 `Dialog.Trigger`，两侧都落 `body`，属夹具伪差；真机未验 |
 | 其余 17 个弹窗零影响 | **PASS（引工兵实测）**：`sync-settings` / `library` 对照组在 0.8pp / 0.03pp 内 |
 | `env-rollback` 剩余 15.9% 构成 | **NOT VERIFIED**：本轮未拆 |
