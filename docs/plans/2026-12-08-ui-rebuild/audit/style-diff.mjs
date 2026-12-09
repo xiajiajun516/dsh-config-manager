@@ -151,7 +151,7 @@ const EXTRACT = (el, props) => {
   const out = {}
   for (const p of props) out[p] = cs.getPropertyValue(p)
   const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim()
-  return { style: out, text: text.slice(0, 40), tag: el.tagName.toLowerCase() }
+  return { style: out, text: text.slice(0, 40), tag: el.tagName.toLowerCase(), isLeaf: el.children.length === 0 }
 }
 
 /** 设计稿槽位的**内容区**尺寸 —— 夹具页按它开视口，两边宽度才一致。 */
@@ -211,6 +211,7 @@ await implPage.waitForTimeout(300)
 
 const props = STYLE_PROPS
 const results = []
+const textRows = []
 const acceptedRows = []
 const notes = []
 
@@ -241,6 +242,15 @@ for (const c of entries) {
     const d = await dLoc.nth(i).evaluate(EXTRACT, propsFor.extract)
     const m = await iLoc.nth(i).evaluate(EXTRACT, propsFor.extract)
     const suffix = n > 1 ? `[${String(i)}]` : ''
+    /* 文案差：**只在叶子元素上比**（容器的 textContent 是子元素文本的拼接，会重复计数），
+       且忽略空白差异（稿的 HTML 有换行缩进，实现是 JSX 直出）。 */
+    if (d.isLeaf && m.isLeaf) {
+      const dText = d.text.replace(/\s+/g, '')
+      const mText = m.text.replace(/\s+/g, '')
+      if (dText !== '' && mText !== '' && dText !== mText) {
+        textRows.push({ id: c.id, label: c.label, selector: `${c.design}${suffix}`, design: d.text, impl: m.text })
+      }
+    }
     /* 边框色差只有在**两边都没有可见边框**时才可以忽略：
        一侧有宽度且不透明才算看得见。两侧都 0 宽、或都全透明 ⇒ 纯声明差异。 */
     const borderVisible = (side) => {
@@ -337,7 +347,7 @@ if (designStates !== null) {
   lines.push(`- 稿声明状态：${designStates.join(' / ')}（本工具目前只比**默认状态**；其余状态要有夹具页才能比）`)
 }
 lines.push('')
-lines.push(`**「改」${changed.length} 行**（样式 ${styleChanged.length} / 尺寸 ${geometryChanged.length}），折叠成 **${folded.length} 条待改声明** · 缺 ${missing.length} · 多 ${extra.length} · ✓ 未列`)
+lines.push(`**「改」${changed.length} 行**（样式 ${styleChanged.length} / 尺寸 ${geometryChanged.length}），折叠成 **${folded.length} 条待改声明** · 缺 ${missing.length} · 多 ${extra.length} · 文案 ${textRows.length} · ✓ 未列`)
 lines.push('')
 if (ranked.length > 0) {
   lines.push('按组件聚合（先改行数最多的，44 屏同时受益）：')
@@ -354,6 +364,20 @@ lines.push('| --- | --- | --- | --- | --- | --- |')
 const cell = (v) => String(v).replace(/\|/g, '\\|')
 for (const g of folded) {
   lines.push(`| ${cell(g.label)} | ${cell(g.property)} | ${cell(g.design)} | ${cell(g.impl)} | ${g.count} | \`${cell(g.samples[0])}\` |`)
+}
+if (textRows.length > 0) {
+  const seenText = new Map()
+  for (const r of textRows) {
+    const key = `${r.id}\u0000${r.design}\u0000${r.impl}`
+    if (!seenText.has(key)) seenText.set(key, { ...r, count: 1 })
+    else seenText.get(key).count += 1
+  }
+  lines.push('')
+  lines.push('## 文案差（元素与样式都在，只是文字不同 —— 改文案/数据口径，不是改 CSS）')
+  lines.push('')
+  lines.push('| 组件 | 稿 | 实现 | 命中 | 选择器 |')
+  lines.push('| --- | --- | --- | --- | --- |')
+  for (const r of seenText.values()) lines.push(`| ${cell(r.label)} | ${cell(r.design)} | ${cell(r.impl)} | ${r.count} | \`${cell(r.selector)}\` |`)
 }
 if (missing.length > 0 || extra.length > 0) {
   lines.push('')

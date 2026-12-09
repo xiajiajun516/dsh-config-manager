@@ -13,7 +13,9 @@
  */
 import { createRoot } from 'react-dom/client'
 import { LibraryPanel } from '../../../../../src/client/library/LibraryPanel.tsx'
+import { LibraryActions } from '../../../../../src/client/library/LibraryActions.tsx'
 import { RestorePlanView } from '../../../../../src/client/library/RestorePlanView.tsx'
+import { toArtifactRows } from '../../../../../src/ui/library/artifact-view.ts'
 import { Modal } from '../../../../../src/client/common/primitives/Modal.tsx'
 import { zh } from '../../../../../src/client/locales.ts'
 import { makeUiT } from '../../../../../src/ui/i18n/i18n.ts'
@@ -73,12 +75,86 @@ const api: any = {
   snapshotsDetailed: () => Promise.resolve({ snapshots, unreadable: null }),
   listBackupFiles: () => Promise.resolve(backupFiles),
   status: () => Promise.resolve({ profile: 'desktop' }),
+  // 咨询 / 查看对比两屏由 LibraryActions 触发，它还会读 api.t 取标题
+  t,
 }
 const syncApi: any = {
   status: () => Promise.resolve({ configured: true, lastSyncChannel: 'git', repoUrl: 'https://example.invalid/x.git', gitUrl: 'https://example.invalid/x.git' }),
   snapshotsList: () => Promise.resolve({ snapshots: remoteSnapshots, currentSnapshotId: 'remote-a' }),
+  // 拉取进行中态：返回永不落地的 Promise —— 稿那一屏就是「正在拉取」的进度态
+  download: () => new Promise(() => {}),
 }
 const marketApi: any = { browse: () => Promise.resolve({ items: marketItems }) }
+
+/* ---------- 弹窗屏（consult / inspect / delete / pull）----------
+   四屏都是 `LibraryBody` + `LibraryActions` 同一个组合，区别只在 target 的 capability。
+   行由同一份 fixture 经**真实** toArtifactRows 生成（不是手搓对象），保证弹窗标题/文件名与列表一致。 */
+const artifactRows = toArtifactRows(
+  { snapshots, backupFiles, remoteSnapshots, remoteCurrentId: 'remote-a', remoteChannel: 'git', marketItems },
+  uiT,
+)
+const fileRow = artifactRows.find((r) => r.kind === 'backup-file')
+const remoteRow = artifactRows.find((r) => r.kind === 'remote-snapshot')
+
+/* 咨询报告：照稿 consult 屏的 89 分 / 建议可导入 / 需处理 2 / 4 个维度反推。 */
+const consultReport: any = {
+  source: { kind: 'backup', name: 'dsh-config-2026-12-07-2130.zip' },
+  healthScore: 89,
+  verdict: 'warn',
+  recommendation: 'review',
+  blockerCount: 0,
+  attentionCount: 2,
+  recommendationReasons: [
+    '2 条 MCP 连接的凭据不在备份里，导入后要补填',
+    '2 条 MCP 连接的凭据不在备份里，导入后要补填',
+    '插件 @old/legacy-bridge 本机未安装，导入会排入安装队列',
+  ],
+  dimensions: [
+    { id: 'integrity', score: 96, verdict: 'ok', issues: [{ severity: 'info', message: 'settings / ui / providers 三个分区都在，且版本可识别' }] },
+    { id: 'compatibility', score: 78, verdict: 'warn', issues: [
+      { severity: 'warning', message: '1 个插件本机未安装（导入会排入安装队列）' },
+      { severity: 'warning', message: '1 个插件版本更低，导入后需重启生效' },
+    ] },
+    { id: 'sensitive', score: 84, verdict: 'warn', issues: [{ severity: 'warning', message: '2 条 MCP 连接的凭据不在备份里' }] },
+    { id: 'migratability', score: 100, verdict: 'ok', issues: [] },
+  ],
+  willApply: { sections: ['settings', 'ui', 'providers', 'plugins', 'prompts', 'skills', 'mcp', 'workspaces'], itemCount: 1482, conflicts: 1, risks: 2, overwritten: 0, dryRun: true },
+  bound: {},
+  generatedAt: '2026-12-07T23:30:00.000Z',
+}
+api.consult = () => Promise.resolve(consultReport)
+
+/* 查看与对比：照稿 inspect 屏的分区徽章 / 摘要 / 三个分组（冲突 1、变更 3、路径映射 1）反推。 */
+const planItem = (kind: string, adapter: string, description: string, id: string) => ({ id, kind, target: id, adapter, description })
+const inspectResult: any = {
+  analysis: {
+    sectionsInZip: ['settings', 'ui', 'providers', 'plugins', 'prompts', 'skills', 'mcp', 'workspaces'],
+    pathIssues: [{ from: '~/claude', to: 'D:/claude' }],
+  },
+  plan: {
+    estimatedActions: { settings: 30, ui: 12, providers: 6, plugins: 96, prompts: 74, skills: 128, mcp: 6, workspaces: 3 },
+    missingSecrets: ['mcp.servers#0.token', 'mcp.servers#1.token'],
+    needsRestart: true,
+    items: [
+      planItem('Conflict', 'settings', '本机与备份都改过同一键（本机较新），导入时逐个决定留哪边', 'c1'),
+      planItem('Update', 'ui', 'theme.json：light → dark', 'u1'),
+      planItem('Create', 'prompts', '新增 review.md（38 行）', 'u2'),
+      planItem('Create', 'skills', '新增 audit/index.md（64 行）', 'u3'),
+      planItem('PathMapping', 'mcp', '~/claude → D:/claude（可自动重定基）', 'p1'),
+      ...Array.from({ length: 290 }, (_, i) => planItem('Skip', 'settings', `已一致 ${String(i)}`, `s${String(i)}`)),
+    ],
+  },
+}
+api.inspectBackup = () => Promise.resolve(inspectResult)
+
+/** 四个动作屏的 target（模块级 = 引用稳定，LibraryActions 按引用去重派发）。 */
+const dialogTargets: Record<string, any> = {
+  consult: { capability: 'consult', row: fileRow },
+  inspect: { capability: 'inspect', row: fileRow },
+  delete: { capability: 'delete', row: fileRow },
+  pull: { capability: 'pull', row: remoteRow },
+}
+
 
 /* 恢复计划：照稿的统计（将还原 12 / 新增 3 / 删除 1 / 卸载插件 1 / 需人工 1 / 无动作 284）
    与逐行 +/-（合计 +128 −24）构造。 */
@@ -147,6 +223,25 @@ function LibraryBody() {
 function render() {
   const root = document.getElementById('root')
   if (!root) return
+
+  if (dialogTargets[screen] !== undefined) {
+    createRoot(root).render(
+      <>
+        <LibraryBody />
+        <LibraryActions
+          api={api}
+          syncApi={syncApi}
+          t={t}
+          target={dialogTargets[screen]}
+          onDone={() => {}}
+          onChanged={() => {}}
+          onOpenTask={() => {}}
+          onPendingChange={() => {}}
+        />
+      </>,
+    )
+    return
+  }
 
   if (screen === 'restore') {
     const plan = buildPlan()

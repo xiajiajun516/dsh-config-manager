@@ -15,19 +15,19 @@
         },
         "consult": {
           "design": "library-consult.html",
-          "impl": null
+          "impl": "consult.html"
         },
         "inspect": {
           "design": "library-inspect.html",
-          "impl": null
+          "impl": "inspect.html"
         },
         "delete": {
           "design": "library-delete.html",
-          "impl": null
+          "impl": "delete.html"
         },
         "pull": {
           "design": "library-pull.html",
-          "impl": null
+          "impl": "pull.html"
         }
       }
     }
@@ -356,7 +356,7 @@
       "id": "dlg.head",
       "label": "弹窗头",
       "design": ".sy-dialog-head",
-      "impl": "[data-cm-dialog] [class*=\"dialogHead\"], [data-cm-dialog] [class*=\"dialogHeader\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -371,7 +371,7 @@
       "id": "dlg.title",
       "label": "弹窗标题",
       "design": ".sy-dialog-title",
-      "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
       "layout": true,
       "only": [
         "restore",
@@ -445,11 +445,7 @@
       "impl": "[data-cm-dialog] [class*=\"statRow\"]",
       "layout": true,
       "only": [
-        "restore",
-        "consult",
-        "inspect",
-        "delete",
-        "pull"
+        "restore"
       ]
     },
     {
@@ -459,11 +455,7 @@
       "impl": "[data-cm-dialog] [class*=\"restorePlanStatBadge\"]",
       "geometry": true,
       "only": [
-        "restore",
-        "consult",
-        "inspect",
-        "delete",
-        "pull"
+        "restore"
       ]
     },
     {
@@ -473,11 +465,7 @@
       "impl": "[data-cm-dialog] [class*=\"restorePlanGroupHead\"]",
       "layout": true,
       "only": [
-        "restore",
-        "consult",
-        "inspect",
-        "delete",
-        "pull"
+        "restore"
       ]
     },
     {
@@ -486,11 +474,7 @@
       "design": ".lb-group-name",
       "impl": "[data-cm-dialog] [class*=\"groupLabel\"]",
       "only": [
-        "restore",
-        "consult",
-        "inspect",
-        "delete",
-        "pull"
+        "restore"
       ]
     },
     {
@@ -499,11 +483,7 @@
       "design": ".lb-prow-path",
       "impl": "[data-cm-dialog] [class*=\"restorePlanPath\"]",
       "only": [
-        "restore",
-        "consult",
-        "inspect",
-        "delete",
-        "pull"
+        "restore"
       ]
     },
     {
@@ -512,10 +492,285 @@
       "design": ".lb-prow-stat",
       "impl": "[data-cm-dialog] [class*=\"restorePlanStat\"]",
       "only": [
-        "restore",
-        "consult",
-        "inspect",
-        "delete",
+        "restore"
+      ]
+    },
+    {
+      "id": "dlg.footDanger",
+      "label": "弹窗危险按钮",
+      "design": ".sy-dialog-foot .sy-btn-danger",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "geometry": true,
+      "only": [
+        "delete"
+      ]
+    },
+    {
+      "id": "consult.file",
+      "label": "咨询·文件名",
+      "design": ".lb-mono",
+      "impl": "[data-cm-dialog] [class*=\"dialogBody\"] [class*=\"hint\"]",
+      "only": [
+        "consult"
+      ],
+      "note": "稿是等宽文件名行；实现是 .hint 文本"
+    },
+    {
+      "id": "consult.statRow",
+      "label": "咨询·统计行",
+      "design": ".lb-stats",
+      "impl": "[data-cm-dialog] [class*=\"statRow\"]",
+      "layout": true,
+      "only": [
+        "consult"
+      ]
+    },
+    {
+      "id": "consult.stat",
+      "label": "咨询·统计徽章",
+      "design": ".lb-stat",
+      "impl": "[data-cm-dialog] [class*=\"badge\"]",
+      "geometry": true,
+      "only": [
+        "consult"
+      ]
+    },
+    {
+      "id": "consult.alert",
+      "label": "咨询·建议横幅",
+      "design": ".sy-alert",
+      "impl": "[data-cm-dialog] [class*=\"banner\"]",
+      "layout": true,
+      "only": [
+        "consult"
+      ]
+    },
+    {
+      "id": "consult.reason",
+      "label": "咨询·触发项",
+      "design": ".lb-reason",
+      "impl": "[data-cm-dialog] [class*=\"reasonLine\"]",
+      "only": [
+        "consult"
+      ]
+    },
+    {
+      "id": "consult.dims",
+      "label": "咨询·维度容器",
+      "design": ".lb-dims",
+      "impl": "[data-cm-dialog] [class*=\"consultDimensionScroll\"]",
+      "layout": true,
+      "only": [
+        "consult"
+      ]
+    },
+    {
+      "id": "consult.dim",
+      "label": "咨询·维度卡",
+      "design": ".lb-dim",
+      "impl": "[data-cm-dialog] [class*=\"consultDimension\"]:not([class*=\"consultDimensionScroll\"]):not([class*=\"consultDimensionRow\"]):not([class*=\"consultDimensionName\"])",
+      "only": [
+        "consult"
+      ]
+    },
+    {
+      "id": "consult.dimName",
+      "label": "咨询·维度名",
+      "design": ".lb-dim-name",
+      "impl": "[data-cm-dialog] [class*=\"consultDimensionName\"]",
+      "only": [
+        "consult"
+      ]
+    },
+    {
+      "id": "consult.dimScore",
+      "label": "咨询·维度分",
+      "design": ".lb-dim-score",
+      "impl": "[data-cm-dialog] [class*=\"consultDimensionRow\"] [class*=\"badge\"]",
+      "geometry": true,
+      "only": [
+        "consult"
+      ]
+    },
+    {
+      "id": "consult.dimIssue",
+      "label": "咨询·维度问题",
+      "design": ".lb-dim-issue",
+      "impl": "[data-cm-dialog] [class*=\"consultDimension\"] li",
+      "only": [
+        "consult"
+      ]
+    },
+    {
+      "id": "inspect.name",
+      "label": "查看·文件名",
+      "design": ".lb-mono",
+      "impl": "[data-cm-dialog] [data-testid=\"inspect-backup-name\"]",
+      "only": [
+        "inspect"
+      ]
+    },
+    {
+      "id": "inspect.badge",
+      "label": "查看·分区徽章",
+      "design": ".lb-badge",
+      "impl": "[data-cm-dialog] [class*=\"inspectBadge\"]",
+      "geometry": true,
+      "only": [
+        "inspect"
+      ]
+    },
+    {
+      "id": "inspect.stat",
+      "label": "查看·摘要徽章",
+      "design": ".lb-stat",
+      "impl": "[data-cm-dialog] [class*=\"inspectBadge\"]",
+      "only": [
+        "inspect"
+      ]
+    },
+    {
+      "id": "inspect.group",
+      "label": "查看·分组卡",
+      "design": ".lb-group",
+      "impl": "[data-cm-dialog] [class*=\"inspectSubGroup\"]",
+      "only": [
+        "inspect"
+      ]
+    },
+    {
+      "id": "inspect.groupHead",
+      "label": "查看·组头",
+      "design": ".lb-group-head",
+      "impl": "[data-cm-dialog] [class*=\"groupHeader\"]",
+      "layout": true,
+      "only": [
+        "inspect"
+      ]
+    },
+    {
+      "id": "inspect.groupName",
+      "label": "查看·组名",
+      "design": ".lb-group-name",
+      "impl": "[data-cm-dialog] [class*=\"groupLabel\"]",
+      "only": [
+        "inspect"
+      ]
+    },
+    {
+      "id": "inspect.groupCount",
+      "label": "查看·组计数",
+      "design": ".lb-group-n",
+      "impl": "[data-cm-dialog] [class*=\"groupHeader\"] [class*=\"badge\"]",
+      "geometry": true,
+      "only": [
+        "inspect"
+      ]
+    },
+    {
+      "id": "inspect.item",
+      "label": "查看·明细行",
+      "design": ".lb-item",
+      "impl": "[data-cm-dialog] [class*=\"inspectItem\"]",
+      "layout": true,
+      "only": [
+        "inspect"
+      ]
+    },
+    {
+      "id": "inspect.itemDot",
+      "label": "查看·行前点",
+      "design": ".lb-item-dot",
+      "impl": "[data-cm-dialog] [class*=\"inspectDot\"]",
+      "geometry": true,
+      "only": [
+        "inspect"
+      ]
+    },
+    {
+      "id": "inspect.itemAd",
+      "label": "查看·分区名",
+      "design": ".lb-item-ad",
+      "impl": "[data-cm-dialog] [class*=\"inspectAdapter\"]",
+      "only": [
+        "inspect"
+      ]
+    },
+    {
+      "id": "inspect.itemDesc",
+      "label": "查看·行描述",
+      "design": ".lb-item-desc",
+      "impl": "[data-cm-dialog] [class*=\"inspectDesc\"]",
+      "only": [
+        "inspect"
+      ]
+    },
+    {
+      "id": "delete.message",
+      "label": "删除·正文",
+      "design": ".lb-page .sy-hint",
+      "impl": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "only": [
+        "delete"
+      ]
+    },
+    {
+      "id": "delete.file",
+      "label": "删除·文件名",
+      "design": ".lb-mono",
+      "impl": "[data-cm-dialog] [class*=\"confirmMessage\"] [class*=\"mono\"]",
+      "only": [
+        "delete"
+      ],
+      "note": "稿有一行等宽文件名；实现若没有会报「缺」（结构差）"
+    },
+    {
+      "id": "pull.meta",
+      "label": "拉取·状态行",
+      "design": ".lb-pull",
+      "impl": "[data-cm-dialog] [class*=\"pullMeta\"]",
+      "layout": true,
+      "only": [
+        "pull"
+      ]
+    },
+    {
+      "id": "pull.spin",
+      "label": "拉取·转圈",
+      "design": ".lb-spin",
+      "impl": "[data-cm-dialog] [class*=\"spinner\"]",
+      "geometry": true,
+      "only": [
+        "pull"
+      ]
+    },
+    {
+      "id": "pull.file",
+      "label": "拉取·文件名",
+      "design": ".lb-pull-file",
+      "impl": "[data-cm-dialog] [class*=\"pullName\"]",
+      "only": [
+        "pull"
+      ]
+    },
+    {
+      "id": "pull.track",
+      "label": "拉取·进度轨",
+      "design": ".lb-track",
+      "impl": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "geometry": true,
+      "layout": true,
+      "only": [
+        "pull"
+      ]
+    },
+    {
+      "id": "pull.bar",
+      "label": "拉取·进度条",
+      "design": ".lb-track > i",
+      "impl": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "geometry": true,
+      "only": [
         "pull"
       ]
     }
