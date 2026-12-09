@@ -10,23 +10,23 @@
  * 弹窗首屏必然装不下；行式把九行压进 306px，一屏收完（见 .settingsRow 注释）。
  */
 import { useEffect, useId, useMemo, useState } from 'react'
-import type { TranslateNS } from '../client-types.ts'
-import type { UiT } from '../../ui/i18n/i18n.ts'
-import { Badge, Button, Switch } from '../common/primitives/ui.tsx'
-import { Select } from '../common/primitives/Select.tsx'
+import type { TranslateNS } from '../../client-types.ts'
+import type { UiT } from '../../../ui/i18n/i18n.ts'
+import { Badge, Button, Switch } from '../../common/primitives/ui.tsx'
+import { Select } from '../../common/primitives/Select.tsx'
 import {
   autosyncEffectiveOptions, autosyncFailureMessage, autosyncLastCheckText, autosyncSkipDetail,
   autoApplyScopeSummary, autosyncStatusText, computeAutosyncCountdown, effectiveAutosyncCycleMs,
   encryptAutosyncNoticeKey, formatIntervalDuration,
-} from './sync-view.ts'
+} from '../store/sync-view.ts'
 // 展示文本渲染前统一脱敏（与 ErrorBanner/ReportView 同规矩）
-import { redact } from '../../security/redaction.ts'
-import type { AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval } from './sync-api.ts'
-import type { ChannelSyncState, SyncSectionOption } from './sync-view.ts'
-import type { SectionId } from '../../schema/types.ts'
-import { autosyncIntervalKey } from '../../ui/sync/sync-settings-view.ts'
-import type { SyncAutosyncIntervalKey } from '../../ui/sync/sync-settings-view.ts'
-import css from '../config-manager.module.css'
+import { redact } from '../../../security/redaction.ts'
+import type { AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval } from '../api/sync-api.ts'
+import type { ChannelSyncState, SyncSectionOption } from '../store/sync-view.ts'
+import type { SectionId } from '../../../schema/types.ts'
+import { autosyncIntervalKey } from '../../../ui/sync/sync-settings-view.ts'
+import type { SyncAutosyncIntervalKey } from '../../../ui/sync/sync-settings-view.ts'
+import css from '../../config-manager.module.css'
 
 /**
  * 倒计时本地推进的节拍（15s）。

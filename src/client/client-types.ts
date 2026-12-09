@@ -19,7 +19,7 @@ export type { TranslateNS }
 export interface ConfigManagerSectionInjected {
   api: import('./api.ts').ConfigManagerApi
   /** 远程同步 API（备份与迁移页第 4 个 tab 使用，主 section 注册时注入） */
-  syncApi: import('./sync/sync-api.ts').SyncApi
+  syncApi: import('./sync/api/sync-api.ts').SyncApi
   /** 远程同步 locale（config-manager-sync 命名空间，主 section 注册时注入） */
   syncT: import('@deepseek-ai/dsh-client-ui-slots').TranslateNS<'config-manager-sync'>
   /** 配置市场 API（备份与迁移页第 5 个 tab 使用，主 section 注册时注入） */

@@ -21,15 +21,15 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { TranslateNS } from '../client-types.ts'
-import type { SyncApi, SyncProbeResult, SyncPushPayload } from './sync-api.ts'
-import { Badge, Banner, Button, Spinner } from '../common/primitives/ui.tsx'
-import { ProbeIcon } from '../common/primitives/Icon.tsx'
-import { projectProbeResult } from './probe-view.ts'
-import { toast } from '../common/feedback/toast-store.ts'
-import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { redact } from '../../security/redaction.ts'
-import css from '../config-manager.module.css'
+import type { TranslateNS } from '../../client-types.ts'
+import type { SyncApi, SyncProbeResult, SyncPushPayload } from '../api/sync-api.ts'
+import { Badge, Banner, Button, Spinner } from '../../common/primitives/ui.tsx'
+import { ProbeIcon } from '../../common/primitives/Icon.tsx'
+import { projectProbeResult } from '../store/probe-view.ts'
+import { toast } from '../../common/feedback/toast-store.ts'
+import { ErrorBanner } from '../../common/feedback/ErrorBanner.tsx'
+import { redact } from '../../../security/redaction.ts'
+import css from '../../config-manager.module.css'
 
 export interface SyncProbeRowProps {
   api: SyncApi

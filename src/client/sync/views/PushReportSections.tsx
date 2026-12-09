@@ -7,7 +7,7 @@
  * 单独成文件是 t42 物理拆分的延续：SyncPanel 已贴体量棘轮上限
  * （tests/file-size-ratchet.test.ts），新增渲染段一律新开文件。
  */
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 export interface PushReportSectionsProps {
   /** 分区 id 列表（顺序即宿主返回顺序）。 */

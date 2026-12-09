@@ -8,18 +8,18 @@
  * 六类里的 `unknown` 是唯一会骗人的一类：它**必须**以自己的组出现，并在有内容时出那条提示。
  * 一旦它被折进「无差异」或别的类，用户就会把「读不了」读成「没变化」——同步域里这是会推错东西的。
  */
-import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Card, Empty, Segmented } from '../common/primitives/ui.tsx'
-import css from '../config-manager.module.css'
-import type { SyncKey } from './sync-locales.ts'
-import type { SyncV2DiffClass, SyncV2DiffView } from '../../ui/sync-v2/read-models.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import { Badge, Banner, Card, Empty, Segmented } from '../../common/primitives/ui.tsx'
+import css from '../../config-manager.module.css'
+import type { SyncKey } from '../i18n/sync-locales.ts'
+import type { SyncV2DiffClass, SyncV2DiffView } from '../../../ui/sync-v2/read-models.ts'
 import {
   diffEmpty,
   diffGroups,
   diffUnknownCount,
   visibleDiffFilterItems,
   type SyncDiffFilter,
-} from '../../ui/sync/sync-diff.ts'
+} from '../../../ui/sync/sync-diff.ts'
 
 export interface SyncDiffViewProps {
   /** 数据面答案的可读那一支（`available:false` 由装配层交给 `SyncV2UnavailableNote`，不进这里）。 */

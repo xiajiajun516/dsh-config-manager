@@ -11,7 +11,7 @@
  *  - `0`         → 既有键 `syncflow.pushFirstBaseline`（**逐字不动**：确知为空才是首次推送）
  *  - 正数        → 既有数字档 `probe.snapshotCount`（「远端现有快照：N 份」）
  */
-import type { TranslateNS } from '../client-types.ts';
+import type { TranslateNS } from '../../client-types.ts';
 
 /** 提示带档位：未知与「确知为空」都要警示（这次推送不是普通增量），正数只是信息。 */
 export type RemoteCountTone = 'warn' | 'info';

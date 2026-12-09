@@ -10,15 +10,15 @@
  * 3. **默认一个都不选**：恢复是写操作，不做「默认全选」。
  */
 import { useMemo, useState } from 'react'
-import type { TranslateNS } from '../client-types.ts'
-import { Banner, Button, Spinner } from '../common/primitives/ui.tsx'
-import { Modal } from '../common/primitives/Modal.tsx'
-import { redact } from '../../security/redaction.ts'
-import css from '../config-manager.module.css'
-import type { SyncApi, SyncSnapshotLite } from './sync-api.ts'
-import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts'
-import type { SyncV2Result, SyncV2Unavailable } from '../../ui/sync-v2/availability.ts'
-import type { SyncV2RestoreResult } from '../../ui/sync-v2/read-models.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import { Banner, Button, Spinner } from '../../common/primitives/ui.tsx'
+import { Modal } from '../../common/primitives/Modal.tsx'
+import { redact } from '../../../security/redaction.ts'
+import css from '../../config-manager.module.css'
+import type { SyncApi, SyncSnapshotLite } from '../api/sync-api.ts'
+import type { SyncV2SnapshotObjects } from '../../../sync/v2/view-types.ts'
+import type { SyncV2Result, SyncV2Unavailable } from '../../../ui/sync-v2/availability.ts'
+import type { SyncV2RestoreResult } from '../../../ui/sync-v2/read-models.ts'
 import {
   EMPTY_RESTORE_SELECTION,
   restoreCandidates,
@@ -31,9 +31,9 @@ import {
   type RestoreItemOutcome,
   type RestoreRunResult,
   type RestoreSelection,
-} from '../../ui/sync/sync-restore.ts'
-import { SyncV2UnavailableNote } from './v2/SyncV2UnavailableNote.tsx'
-import { RestoreConfirmBody, RestoreObjectPicker, RestoreResultBody, RestoreSnapshotPicker } from './SyncRestoreViews.tsx'
+} from '../../../ui/sync/sync-restore.ts'
+import { SyncV2UnavailableNote } from '../v2/SyncV2UnavailableNote.tsx'
+import { RestoreConfirmBody, RestoreObjectPicker, RestoreResultBody, RestoreSnapshotPicker } from '../views/SyncRestoreViews.tsx'
 
 export interface SyncRestoreDialogProps {
   open: boolean

@@ -11,15 +11,36 @@
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { en, zh } from './sync-locales.ts'
+import { en, zh } from '../i18n/sync-locales.ts'
 
 const DIR = dirname(fileURLToPath(import.meta.url))
 
-const read = (file: string): string => readFileSync(join(DIR, file), 'utf8')
+/**
+ * 阶段 5.7 起 `client/sync` 按职责分目录，被读的部件不再与守卫同层。
+ * 因此按**文件名**在整棵 `client/sync` 下递归定位 —— 以后再分目录也不会静默读空。
+ */
+const SYNC_ROOT = join(DIR, '..')
+function findSyncSource(dir: string, name: string): string | null {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name)
+    if (e.isDirectory()) {
+      const hit = findSyncSource(p, name)
+      if (hit !== null) return hit
+    } else if (e.name === name) return p
+  }
+  return null
+}
+const read = (file: string): string => {
+  const direct = join(SYNC_ROOT, file)
+  if (existsSync(direct)) return readFileSync(direct, 'utf8')
+  const hit = findSyncSource(SYNC_ROOT, file.split('/').pop() ?? file)
+  if (hit === null) throw new Error('client/sync 树下找不到源文件: ' + file)
+  return readFileSync(hit, 'utf8')
+}
 
 /** 去注释再看形状：文件头说明会引用被禁的 API 名与中文示例，那是解释不是代码。 */
 const stripComments = (code: string): string =>

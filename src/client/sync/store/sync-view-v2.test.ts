@@ -5,14 +5,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import type { ApplyItemsResponse, AutosyncStatusResponse, SyncConfirmItem } from './sync-api.ts'
+import type { ApplyItemsResponse, AutosyncStatusResponse, SyncConfirmItem } from '../api/sync-api.ts'
 import {
   applyItemsReportView, autosyncIntervalMs, autosyncLastCheckText, autosyncStatusText, buildAdoptions,
   confirmListSummary, computeAutosyncCountdown, GIST_LARGE_SECTION_HINT_KEY, gistSessionsRiskKey, hasBulkDecidable,
   isBulkDecidable, isReviewItem, isToolchainChangeItem,
   keepLocalAll, needsGitToken, reviewItems, summarizeConfirmItems, useRemoteAll,
 } from './sync-view.ts'
-import { zhUiT } from '../../ui/i18n/i18n.ts'
+import { zhUiT } from '../../../ui/i18n/i18n.ts'
 
 /* ---------------------------------------------------------------- 一键同步差异确认 */
 

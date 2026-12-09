@@ -12,26 +12,26 @@
  * 回调由壳层绑定（每个回调都已经绑好了通道），所以这里一个网络调用、一个状态都不持有。
  */
 import type { ReactNode } from 'react'
-import type { TranslateNS } from '../client-types.ts'
-import type { SectionId } from '../../schema/types.ts'
-import type { UiT } from '../../ui/i18n/i18n.ts'
-import { Badge, Banner, Button, Card, Spinner } from '../common/primitives/ui.tsx'
-import { Select } from '../common/primitives/Select.tsx'
-import { RefreshIcon } from '../common/primitives/Icon.tsx'
-import { Collapse } from '../common/primitives/Motion.tsx'
-import type { SyncApi, SyncPushPayload, SyncStatusResponse } from './sync-api.ts'
-import type { ChannelSyncState, SyncChannel } from './sync-view.ts'
-import { computeSyncButtons, gistSessionsRiskKey } from './sync-view.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import type { SectionId } from '../../../schema/types.ts'
+import type { UiT } from '../../../ui/i18n/i18n.ts'
+import { Badge, Banner, Button, Card, Spinner } from '../../common/primitives/ui.tsx'
+import { Select } from '../../common/primitives/Select.tsx'
+import { RefreshIcon } from '../../common/primitives/Icon.tsx'
+import { Collapse } from '../../common/primitives/Motion.tsx'
+import type { SyncApi, SyncPushPayload, SyncStatusResponse } from '../api/sync-api.ts'
+import type { ChannelSyncState, SyncChannel } from '../store/sync-view.ts'
+import { computeSyncButtons, gistSessionsRiskKey } from '../store/sync-view.ts'
 import {
   computeEncryptInvalid, hasSelectedSections, pickSyncPrimary,
-} from '../../ui/sync/sync-settings-view.ts'
+} from '../../../ui/sync/sync-settings-view.ts'
 import { SyncChannelEntryCard } from './SyncChannelEntryCard.tsx'
-import { SyncActivityBar } from './SyncActivityBar.tsx'
-import { SyncProbeRow } from './SyncProbeRow.tsx'
+import { SyncActivityBar } from '../views/SyncActivityBar.tsx'
+import { SyncProbeRow } from '../views/SyncProbeRow.tsx'
 import { WorkDirCard } from './WorkDirCard.tsx'
-import { UnreadableSnapshotsBanner } from './UnreadableSnapshotsBanner.tsx'
-import { deviceLabel } from './remote-device-view.ts'
-import css from '../config-manager.module.css'
+import { UnreadableSnapshotsBanner } from '../views/UnreadableSnapshotsBanner.tsx'
+import { deviceLabel } from '../store/remote-device-view.ts'
+import css from '../../config-manager.module.css'
 
 /** 壳层绑好通道的回调集合（每个都已绑定该卡的 channel，本组件不再判断）。 */
 export interface SyncChannelCardHandlers {

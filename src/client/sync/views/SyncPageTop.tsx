@@ -12,17 +12,17 @@
  *  - 零新增 CSS 类：页头 `headRow`、入口行 `actionRow`、四格 `factGrid` 全部复用既有规则
  *    （`PageHeader` / `Toolbar` / `StatTiles` 三件布局原语的内部类名）。
  */
-import type { TranslateNS } from '../client-types.ts'
-import { Banner, Button, Spinner } from '../common/primitives/ui.tsx'
-import { PageHeader, Toolbar } from '../common/layout/index.ts'
-import { StatTile, StatTiles } from '../common/controls/index.ts'
-import { RefreshIcon } from '../common/primitives/Icon.tsx'
-import { redact } from '../../security/redaction.ts'
-import { formatSyncStatusTimestamp } from '../../ui/sync/sync-settings-view.ts'
-import type { SyncHeadline, SyncOverview, SyncOverviewTileId, SyncPageAlert } from '../../ui/sync/sync-overview.ts'
-import { unavailableReasonKey } from './v2/v2-labels.ts'
-import type { SyncKey } from './sync-locales.ts'
-import css from '../config-manager.module.css'
+import type { TranslateNS } from '../../client-types.ts'
+import { Banner, Button, Spinner } from '../../common/primitives/ui.tsx'
+import { PageHeader, Toolbar } from '../../common/layout/index.ts'
+import { StatTile, StatTiles } from '../../common/controls/index.ts'
+import { RefreshIcon } from '../../common/primitives/Icon.tsx'
+import { redact } from '../../../security/redaction.ts'
+import { formatSyncStatusTimestamp } from '../../../ui/sync/sync-settings-view.ts'
+import type { SyncHeadline, SyncOverview, SyncOverviewTileId, SyncPageAlert } from '../../../ui/sync/sync-overview.ts'
+import { unavailableReasonKey } from '../v2/v2-labels.ts'
+import type { SyncKey } from '../i18n/sync-locales.ts'
+import css from '../../config-manager.module.css'
 
 /** 四格的标签（复用差异筛选的同一批键：同一件事不许两个词） */
 const TILE_LABEL_KEY: Readonly<Record<SyncOverviewTileId, SyncKey>> = {

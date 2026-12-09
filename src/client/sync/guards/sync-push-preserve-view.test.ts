@@ -16,19 +16,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { zhUiT } from '../../ui/i18n/i18n.ts';
-import { formatBytes } from '../../ui/shell/report.ts';
-import type { SectionId } from '../../schema/types.ts';
-import type { SyncPushPreview, SyncPushPreviewSection } from '../../sync/sync-engine.ts';
-import { en as syncEn, zh as syncZh } from './sync-locales.ts';
-import type { SyncPushPreviewSectionView, SyncPushPreviewView } from './sync-api.ts';
+import { zhUiT } from '../../../ui/i18n/i18n.ts';
+import { formatBytes } from '../../../ui/shell/report.ts';
+import type { SectionId } from '../../../schema/types.ts';
+import type { SyncPushPreview, SyncPushPreviewSection } from '../../../sync/sync-engine.ts';
+import { en as syncEn, zh as syncZh } from '../i18n/sync-locales.ts';
+import type { SyncPushPreviewSectionView, SyncPushPreviewView } from '../api/sync-api.ts';
 import {
   PUSH_PREVIEW_WARN_TOTAL_BYTES,
   PUSH_PREVIEW_WARN_UNIT_BYTES,
   pushPreviewView,
   pushRowStatusKey,
   type SyncTextFn,
-} from './sync-view.ts';
+} from '../store/sync-view.ts';
 
 /** 类型层守卫（编译期）：引擎契约必须能原样交给客户端镜像。
  *  任何一侧字段名 / 可选性漂移（比如引擎把 `preserved` 改成必填、或镜像里写错 `droppedRemoteSections`）
@@ -202,7 +202,7 @@ test('字典两侧齐备：zh 逐字、en 镜像、占位符与列表分隔符�
 });
 
 test('组件只渲染字段：提示原文与行状态键都不得写进 .tsx', () => {
-  const card = readFileSync(join(HERE, 'PushPreviewCard.tsx'), 'utf8').replace(/\r\n/g, '\n');
+  const card = readFileSync(join(HERE, '../cards/PushPreviewCard.tsx'), 'utf8').replace(/\r\n/g, '\n');
   // ① 提示与徽章都来自渲染模型
   assert.match(card, /view\.remoteDropHint !== ''/, '窄化提示必须按字段是否为空渲染');
   assert.match(card, /<Banner kind="info">\{view\.remoteDropHint\}<\/Banner>/, '语气 = 提示（info），不是错误');

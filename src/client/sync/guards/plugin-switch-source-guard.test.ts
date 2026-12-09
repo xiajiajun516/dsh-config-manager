@@ -14,8 +14,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const panel = readFileSync(new URL('./SyncPanel.tsx', import.meta.url), 'utf8');
-const dialog = readFileSync(new URL('./SyncSettingsDialog.tsx', import.meta.url), 'utf8');
+const panel = readFileSync(new URL('../views/SyncPanel.tsx', import.meta.url), 'utf8');
+const dialog = readFileSync(new URL('../dialogs/SyncSettingsDialog.tsx', import.meta.url), 'utf8');
 
 test('plugin-switch-source-guard: 两个插件开关按 key 分档，值不得写进另一档', () => {
   // G-1：合并后的 setter 只按 key 决定写哪个字段（顺序写死，防止有人改成「先写 install 再覆盖」）

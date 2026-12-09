@@ -7,10 +7,10 @@
  *  2. 其它 `ok:false`：真的失败，原样展示宿主文案（经 redact）。
  * 规则与上报分离：`describePreviewFailure` 是纯函数（可逐条单测），`reportPreviewFailure` 只负责弹通知。
  */
-import { toast } from '../common/feedback/toast-store.ts'
-import { redact } from '../../security/redaction.ts'
-import type { TranslateNS } from '../client-types.ts'
-import type { SyncStartResponse } from './sync-api.ts'
+import { toast } from '../../common/feedback/toast-store.ts'
+import { redact } from '../../../security/redaction.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import type { SyncStartResponse } from '../api/sync-api.ts'
 
 /** 本模块会读的响应字段（宿主 reason 目前只有 `'remote-empty'`）。 */
 export type PreviewFailureInput = Pick<SyncStartResponse, 'reason' | 'message'>

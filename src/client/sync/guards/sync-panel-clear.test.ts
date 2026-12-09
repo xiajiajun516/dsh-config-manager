@@ -12,8 +12,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const panel = readFileSync(new URL('./SyncPanel.tsx', import.meta.url), 'utf8');
-const guard = readFileSync(new URL('./config-clear-guard.ts', import.meta.url), 'utf8');
+const panel = readFileSync(new URL('../views/SyncPanel.tsx', import.meta.url), 'utf8');
+const guard = readFileSync(new URL('../store/config-clear-guard.ts', import.meta.url), 'utf8');
 
 test('G-1 断开走 prepareClear（取消防抖 + 丢载荷 + 等在途落定）', () => {
   assert.ok(panel.includes('beforeClear={() => prepareClear({'), '断开前必须用 prepareClear');

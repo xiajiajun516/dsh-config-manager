@@ -17,27 +17,27 @@
 import type { ReactNode } from 'react'
 import { useMemo, useState } from 'react'
 
-import { redact } from '../../security/redaction.ts'
-import { Badge, Banner, Button, Checkbox, Stepper } from '../common/primitives/ui.tsx'
-import { Collapse } from '../common/primitives/Motion.tsx'
-import { ExpandChevron } from '../common/primitives/Icon.tsx'
-import { toast } from '../common/feedback/toast-store.ts'
-import type { SyncApi, SyncConfirmItem } from './sync-api.ts'
+import { redact } from '../../../security/redaction.ts'
+import { Badge, Banner, Button, Checkbox, Stepper } from '../../common/primitives/ui.tsx'
+import { Collapse } from '../../common/primitives/Motion.tsx'
+import { ExpandChevron } from '../../common/primitives/Icon.tsx'
+import { toast } from '../../common/feedback/toast-store.ts'
+import type { SyncApi, SyncConfirmItem } from '../api/sync-api.ts'
 import { SyncConflictDetail } from './SyncConflictDetail.tsx'
 import {
   buildAdoptions, confirmListSummary, hasBulkDecidable, isBulkDecidable, keepLocalAll, kindLabel, reviewItems, severityLabel,
   summarizeConfirmItems, useRemoteAll, type BulkDecision, type SyncConflictResolution,
-} from './sync-view.ts'
-import type { ApplyItemsResponse, SyncRollbackResponse } from './sync-api.ts'
-import { applySkippedNotice, applySkippedText } from './apply-skipped.ts'
-import type { TranslateNS } from '../client-types.ts'
-import type { SyncConfirmDecisions } from '../run-store.ts'
-import { compatibilityBadgeKind, compatibilityLevel, type CompatibilityLevel } from '../../ui/import/import-wizard.ts'
+} from '../store/sync-view.ts'
+import type { ApplyItemsResponse, SyncRollbackResponse } from '../api/sync-api.ts'
+import { applySkippedNotice, applySkippedText } from '../store/apply-skipped.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import type { SyncConfirmDecisions } from '../../run-store.ts'
+import { compatibilityBadgeKind, compatibilityLevel, type CompatibilityLevel } from '../../../ui/import/import-wizard.ts'
 import {
   syncConfirmStepperModel, type SyncConfirmPhase, type SyncConfirmStage, type SyncConfirmStepKey,
-} from '../../ui/sync/sync-confirm-stepper.ts'
-import { countBulkDecidable, groupSyncConfirmItems, type SyncConfirmGroupKey } from '../../ui/sync/sync-confirm-groups.ts'
-import css from '../config-manager.module.css'
+} from '../../../ui/sync/sync-confirm-stepper.ts'
+import { countBulkDecidable, groupSyncConfirmItems, type SyncConfirmGroupKey } from '../../../ui/sync/sync-confirm-groups.ts'
+import css from '../../config-manager.module.css'
 
 /**
  * 兼容性等级 → sync 字典键（sync 命名空间与 config-manager 命名空间是两本字典：

@@ -5,9 +5,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import type { PullChange, SyncPullReport, SyncPushReport } from '../../sync/sync-engine.ts'
-import type { SectionId } from '../../schema/types.ts'
-import type { AutosyncStatusResponse, GithubPollResponse, SyncSectionInfo, SyncStatusResponse } from './sync-api.ts'
+import type { PullChange, SyncPullReport, SyncPushReport } from '../../../sync/sync-engine.ts'
+import type { SectionId } from '../../../schema/types.ts'
+import type { AutosyncStatusResponse, GithubPollResponse, SyncSectionInfo, SyncStatusResponse } from '../api/sync-api.ts'
 import {
   autosyncEffectiveOptions, autosyncIntervalMs, channelAutosyncBadgeView, computeAutosyncCountdown, computeGithubLoginView, computeSyncButtons,
   computeSyncStatus, DEFAULT_SYNC_SESSIONS_LIMIT, defaultChannelSyncState, effectiveAutosyncCycleMs, encryptAutosyncNoticeKey, formatDateTime,
@@ -23,10 +23,10 @@ import {
   DEFAULT_AUTOSYNC_CONFLICT_POLICY,
   DEFAULT_AUTOSYNC_REALTIME,
   DEFAULT_AUTOSYNC_REMOTE_CHECK_MS,
-} from '../../sync/autosync-config.ts'
+} from '../../../sync/autosync-config.ts'
 import type { SyncTextFn } from './sync-view.ts'
-import { en as syncEn, zh as syncZh } from './sync-locales.ts'
-import { zhUiT } from '../../ui/i18n/i18n.ts'
+import { en as syncEn, zh as syncZh } from '../i18n/sync-locales.ts'
+import { zhUiT } from '../../../ui/i18n/i18n.ts'
 
 /* ---------------------------------------------------------------- sessions 可选分区 */
 

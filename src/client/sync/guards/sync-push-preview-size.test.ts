@@ -15,12 +15,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { zhUiT } from '../../ui/i18n/i18n.ts';
-import { formatBytes } from '../../ui/shell/report.ts';
-import { ATTACHMENT_WARN_TOTAL_BYTES, ATTACHMENT_WARN_UNIT_BYTES } from '../../adapters/attachments/attachments.ts';
-import type { SyncPushPreviewSection } from '../../sync/sync-engine.ts';
-import type { SyncPushPreviewView } from './sync-api.ts';
-import { PUSH_PREVIEW_WARN_TOTAL_BYTES, PUSH_PREVIEW_WARN_UNIT_BYTES, pushPreviewView } from './sync-view.ts';
+import { zhUiT } from '../../../ui/i18n/i18n.ts';
+import { formatBytes } from '../../../ui/shell/report.ts';
+import { ATTACHMENT_WARN_TOTAL_BYTES, ATTACHMENT_WARN_UNIT_BYTES } from '../../../adapters/attachments/attachments.ts';
+import type { SyncPushPreviewSection } from '../../../sync/sync-engine.ts';
+import type { SyncPushPreviewView } from '../api/sync-api.ts';
+import { PUSH_PREVIEW_WARN_TOTAL_BYTES, PUSH_PREVIEW_WARN_UNIT_BYTES, pushPreviewView } from '../store/sync-view.ts';
 
 const t = zhUiT;
 

@@ -9,18 +9,18 @@
  *  - `forcePush` 仍由壳层持有（它与 agent 侧的 `force` 是同一个开关，只是给了等价入口，issue 140）；
  *  - 结果弹窗的 `cardStyle` 宽度 640 / `85vh` 与正文 `70vh` 是**既有值**，原样搬。
  */
-import type { TranslateNS } from '../client-types.ts'
-import type { SectionId } from '../../schema/types.ts'
-import type { UiT } from '../../ui/i18n/i18n.ts'
-import type { SyncPushPreviewView, SyncPushReport } from './sync-api.ts'
-import type { PushReportView } from './sync-view.ts'
-import { pushPreviewBlocked } from './sync-view.ts'
-import { Banner, Button, Checkbox } from '../common/primitives/ui.tsx'
-import { Modal } from '../common/primitives/Modal.tsx'
-import { redact } from '../../security/redaction.ts'
-import { PushPreviewCard } from './PushPreviewCard.tsx'
+import type { TranslateNS } from '../../client-types.ts'
+import type { SectionId } from '../../../schema/types.ts'
+import type { UiT } from '../../../ui/i18n/i18n.ts'
+import type { SyncPushPreviewView, SyncPushReport } from '../api/sync-api.ts'
+import type { PushReportView } from '../store/sync-view.ts'
+import { pushPreviewBlocked } from '../store/sync-view.ts'
+import { Banner, Button, Checkbox } from '../../common/primitives/ui.tsx'
+import { Modal } from '../../common/primitives/Modal.tsx'
+import { redact } from '../../../security/redaction.ts'
+import { PushPreviewCard } from '../cards/PushPreviewCard.tsx'
 import { PushReportSections } from './PushReportSections.tsx'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 export interface SyncPushDialogsProps {
   t: TranslateNS<'config-manager-sync'>

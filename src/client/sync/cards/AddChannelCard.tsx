@@ -10,13 +10,13 @@
  * 「入口卡 + 选择弹窗」，与装配逻辑无关。
  */
 import { useState } from 'react'
-import type { TranslateNS } from '../client-types.ts'
-import { Icon } from '../common/primitives/Icon.tsx'
-import { Modal } from '../common/primitives/Modal.tsx'
-import type { SyncChannel } from './sync-view.ts'
-import { SYNC_CHANNEL_LABEL_KEY } from './sync-view.ts'
-import type { SyncKey } from './sync-locales.ts'
-import css from '../config-manager.module.css'
+import type { TranslateNS } from '../../client-types.ts'
+import { Icon } from '../../common/primitives/Icon.tsx'
+import { Modal } from '../../common/primitives/Modal.tsx'
+import type { SyncChannel } from '../store/sync-view.ts'
+import { SYNC_CHANNEL_LABEL_KEY } from '../store/sync-view.ts'
+import type { SyncKey } from '../i18n/sync-locales.ts'
+import css from '../../config-manager.module.css'
 
 /** 每个通道一句话用途：只用通道实际支持的服务名，不写宣传语（names 与 WEBDAV_PRESETS / S3_PROVIDER_LABEL_KEY 一致） */
 const PURPOSE_KEY: Record<SyncChannel, SyncKey> = {

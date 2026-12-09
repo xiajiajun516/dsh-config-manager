@@ -25,14 +25,14 @@
  * 约定同其余渲染段（t42）：只接收渲染所需的数据 + 回调，状态与网络调用仍在壳层。
  */
 import { useId, useState } from 'react'
-import type { TranslateNS } from '../client-types.ts'
-import type { SectionId } from '../../schema/types.ts'
-import { Badge, Button, Switch } from '../common/primitives/ui.tsx'
-import { Modal } from '../common/primitives/Modal.tsx'
-import { autoApplyHiddenPicked, autoApplyOptionState, autoApplyScopeSummary, autoApplySelectableIds, autoApplyVisibleOptions } from './sync-view.ts'
-import type { SyncSectionOption } from './sync-view.ts'
-import type { AutosyncAutoApplyTier } from './sync-api.ts'
-import css from '../config-manager.module.css'
+import type { TranslateNS } from '../../client-types.ts'
+import type { SectionId } from '../../../schema/types.ts'
+import { Badge, Button, Switch } from '../../common/primitives/ui.tsx'
+import { Modal } from '../../common/primitives/Modal.tsx'
+import { autoApplyHiddenPicked, autoApplyOptionState, autoApplyScopeSummary, autoApplySelectableIds, autoApplyVisibleOptions } from '../store/sync-view.ts'
+import type { SyncSectionOption } from '../store/sync-view.ts'
+import type { AutosyncAutoApplyTier } from '../api/sync-api.ts'
+import css from '../../config-manager.module.css'
 
 /** 风险徽章：只有 low / medium 会进候选面，high 已被宿主判成不候选 —— 不画一个永不出现的档。 */
 function riskBadge(option: SyncSectionOption, t: TranslateNS<'config-manager-sync'>): JSX.Element | null {

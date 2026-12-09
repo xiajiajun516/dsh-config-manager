@@ -9,16 +9,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import type { TranslateNS } from '../client-types.ts';
-import type { SyncHistoryEntry } from './sync-api.ts';
-import { en as syncEn, zh as syncZh } from './sync-locales.ts';
+import type { TranslateNS } from '../../client-types.ts';
+import type { SyncHistoryEntry } from '../api/sync-api.ts';
+import { en as syncEn, zh as syncZh } from '../i18n/sync-locales.ts';
 import {
   autosyncBadgeKind, autosyncStatusLabel, describeSkipReason, directionLabel, formatDateTime,
   formatDateTimeFull, midEllipsis, projectAutosyncEntry, projectSyncHistoryEntries, skipReasonKey,
   summarizeSyncHistory,
 } from './history-model.ts';
-import { historyExportFileName } from '../history/export-filename.ts';
-import type { AutosyncHistoryEntry } from './sync-api.ts';
+import { historyExportFileName } from '../../history/export-filename.ts';
+import type { AutosyncHistoryEntry } from '../api/sync-api.ts';
 
 /**
  * 字典对象 → TranslateNS（支持 {name} 占位符；缺键回退键本身，与运行时同口径）。

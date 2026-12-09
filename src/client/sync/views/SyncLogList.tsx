@@ -14,18 +14,18 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { SyncApi, SyncHistoryEntry, AutosyncHistoryEntry } from './sync-api.ts'
+import type { SyncApi, SyncHistoryEntry, AutosyncHistoryEntry } from '../api/sync-api.ts'
 import {
   formatDateTime, formatDateTimeFull, midEllipsis, projectAutosyncEntry,
   projectSyncHistoryEntries, summarizeSyncHistory,
-} from './history-model.ts'
-import type { TranslateNS } from '../client-types.ts'
-import { Badge, Button, Card, Empty, SectionTitle } from '../common/primitives/ui.tsx'
-import { RefreshIcon } from '../common/primitives/Icon.tsx'
-import { SkeletonTable } from '../common/feedback/Skeleton.tsx'
-import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { redact } from '../../security/redaction.ts'
-import css from '../config-manager.module.css'
+} from '../store/history-model.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import { Badge, Button, Card, Empty, SectionTitle } from '../../common/primitives/ui.tsx'
+import { RefreshIcon } from '../../common/primitives/Icon.tsx'
+import { SkeletonTable } from '../../common/feedback/Skeleton.tsx'
+import { ErrorBanner } from '../../common/feedback/ErrorBanner.tsx'
+import { redact } from '../../../security/redaction.ts'
+import css from '../../config-manager.module.css'
 
 export interface SyncLogListProps {
   api: SyncApi

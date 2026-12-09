@@ -9,7 +9,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { decideSyncEntry, hasMergeBaseline, normalizeDecision } from './merge-view.ts'
-import type { MergePreviewResponse, MergePreviewSection, MergeSectionDecision } from './sync-api.ts'
+import type { MergePreviewResponse, MergePreviewSection, MergeSectionDecision } from '../api/sync-api.ts'
 
 test('merge-view: normalizeDecision —— 未知值 fail-closed 归入「需裁决」，不静默当无变化', () => {
   assert.equal(normalizeDecision('useRemote'), 'useRemote')

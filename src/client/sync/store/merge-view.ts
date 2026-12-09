@@ -15,7 +15,7 @@
  *
  * 本文件只依赖类型：既能直接在 node:test 里跑，也不会把宿主 node 模块带进浏览器 bundle。
  */
-import type { MergePreviewResponse } from './sync-api.ts'
+import type { MergePreviewResponse } from '../api/sync-api.ts'
 
 /** 分区级合并决策（与 `src/sync/merge.ts` 的 `MergeDecision` + `'conflict'` 同口径）。 */
 export type MergeDecision = 'useRemote' | 'keepLocal' | 'merge' | 'skip' | 'conflict'

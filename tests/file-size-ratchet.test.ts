@@ -101,7 +101,7 @@ const CEILINGS: Record<string, number> = {
   // analyzeBundleWith 并与分区提取合并成一次 inflate（新模组 core/analyzer-integrity.ts），
   // 1505 → 1368 行，已低于 1400 阈值 —— 按 F-02 的口径出表；要它重新受棘轮约束，
   // 得等它再涨回 1400 以上并同轮登记新上限。
-  'src/client/sync/SyncPanel.tsx': 1590,
+  'src/client/sync/views/SyncPanel.tsx': 1590,
   // src/cli/actions.ts 不再登记：2026-11-13 审计修复把只读事实层与写入门下沉到
   // src/cli/control-state.ts / src/cli/write-gates.ts，本文件 1610 → 1355 行，已低于 1400 阈值。
   // 1582 → 1530（2026-12-08，env-D09/D10 长上去后回线内）：路径格式化下沉到

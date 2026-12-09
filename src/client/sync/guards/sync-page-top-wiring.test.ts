@@ -12,16 +12,37 @@
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { en, zh } from './sync-locales.ts'
+import { en, zh } from '../i18n/sync-locales.ts'
 
 const DIR = dirname(fileURLToPath(import.meta.url))
-const CSS_PATH = join(DIR, '../config-manager.module.css')
+const CSS_PATH = join(DIR, '../../config-manager.module.css')
 
-const read = (file: string): string => readFileSync(join(DIR, file), 'utf8')
+/**
+ * 阶段 5.7 起 `client/sync` 按职责分目录，被读的部件不再与守卫同层。
+ * 因此按**文件名**在整棵 `client/sync` 下递归定位 —— 以后再分目录也不会静默读空。
+ */
+const SYNC_ROOT = join(DIR, '..')
+function findSyncSource(dir: string, name: string): string | null {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name)
+    if (e.isDirectory()) {
+      const hit = findSyncSource(p, name)
+      if (hit !== null) return hit
+    } else if (e.name === name) return p
+  }
+  return null
+}
+const read = (file: string): string => {
+  const direct = join(SYNC_ROOT, file)
+  if (existsSync(direct)) return readFileSync(direct, 'utf8')
+  const hit = findSyncSource(SYNC_ROOT, file.split('/').pop() ?? file)
+  if (hit === null) throw new Error('client/sync 树下找不到源文件: ' + file)
+  return readFileSync(hit, 'utf8')
+}
 
 /** 去注释再看形状：组件头部的说明会引用被禁的 API 名，那是解释不是代码。 */
 const stripComments = (code: string): string =>
@@ -50,10 +71,11 @@ test('P-01 页头与概览是视图：无状态、无定时器、不发请求', 
 })
 
 test('P-02 复用布局与控件原语，不自绘页面骨架', () => {
-  assert.match(PAGE_TOP_CODE, /from '\.\.\/common\/layout\/index\.ts'/, '页头必须走 layout 原语')
+  assert.match(PAGE_TOP_CODE, /from '[^']*common\/layout\/index\.ts'/, '页头必须走 layout 原语')
+
   assert.match(PAGE_TOP_CODE, /<PageHeader\b/)
   assert.match(PAGE_TOP_CODE, /<Toolbar\b/)
-  assert.match(PAGE_TOP_CODE, /from '\.\.\/common\/controls\/index\.ts'/, '四格必须走 controls 原语')
+  assert.match(PAGE_TOP_CODE, /from '[^']*common\/controls\/index\.ts'/, '四格必须走 controls 原语')
   assert.match(PAGE_TOP_CODE, /<StatTiles\b/)
   // 不自绘 statusSpacer（PageHeader/Toolbar 内部已给）
   assert.doesNotMatch(PAGE_TOP_CODE, /statusSpacer/)
@@ -142,7 +164,7 @@ const PROGRESS = read('v2/SyncV2TaskProgress.tsx')
 const PROGRESS_CODE = stripComments(PROGRESS)
 const V2_SECTION = read('v2/SyncV2Section.tsx')
 const V2_SECTION_CODE = stripComments(V2_SECTION)
-const READ_MODELS = readFileSync(join(DIR, '../../ui/sync-v2/read-models.ts'), 'utf8')
+const READ_MODELS = readFileSync(join(DIR, '../../../ui/sync-v2/read-models.ts'), 'utf8')
 
 test('P-10 页头渲染两条提示条，冲突条带去处理动作', () => {
   assert.match(PAGE_TOP_CODE, /\{alerts\.map\(/)

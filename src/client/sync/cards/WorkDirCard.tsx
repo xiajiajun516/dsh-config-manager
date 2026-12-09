@@ -13,18 +13,18 @@
  * 调用方只传「渲染所需的数据 + 变更通知」；判定在 `src/ui/sync-settings-view.ts`（可测）。
  */
 import { useState } from 'react'
-import type { TranslateNS } from '../client-types.ts'
-import type { SyncApi, SyncStatusResponse } from './sync-api.ts'
-import { Badge, Button, Card } from '../common/primitives/ui.tsx'
-import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
-import { toast } from '../common/feedback/toast-store.ts'
-import { redact } from '../../security/redaction.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import type { SyncApi, SyncStatusResponse } from '../api/sync-api.ts'
+import { Badge, Button, Card } from '../../common/primitives/ui.tsx'
+import { ConfirmDialog } from '../../common/primitives/ConfirmDialog.tsx'
+import { toast } from '../../common/feedback/toast-store.ts'
+import { redact } from '../../../security/redaction.ts'
 import {
   canAdoptWorkdir, canRecloneWorkdir, formatSyncUrlPreview, needsWorkdirRelink, workdirBacklog, workdirStateBadgeKind,
   workdirStateKey,
-} from '../../ui/sync/sync-settings-view.ts'
-import { formatDateTime } from './history-model.ts'
-import css from '../config-manager.module.css'
+} from '../../../ui/sync/sync-settings-view.ts'
+import { formatDateTime } from '../store/history-model.ts'
+import css from '../../config-manager.module.css'
 
 /** 三种出口各自的终局回执（zh/en 都在 sync-locales，禁止在这里拼用户可见文案）。 */
 const WORKDIR_TOAST = {

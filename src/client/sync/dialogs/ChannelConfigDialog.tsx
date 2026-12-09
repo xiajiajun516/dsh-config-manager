@@ -6,23 +6,23 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
-import type { TranslateNS } from '../client-types.ts'
-import type { UiT } from '../../ui/i18n/i18n.ts'
-import { Badge, Banner, Button, Checkbox } from '../common/primitives/ui.tsx'
-import { Modal } from '../common/primitives/Modal.tsx'
-import { Select } from '../common/primitives/Select.tsx'
-import { SYNC_CREDENTIAL_REF, SYNC_WEBDAV_CREDENTIAL_REF } from './sync-api.ts'
-import type { SyncApi, SyncStatusResponse } from './sync-api.ts'
-import { SyncRepositoryPicker } from './SyncRepositoryPicker.tsx'
+import type { TranslateNS } from '../../client-types.ts'
+import type { UiT } from '../../../ui/i18n/i18n.ts'
+import { Badge, Banner, Button, Checkbox } from '../../common/primitives/ui.tsx'
+import { Modal } from '../../common/primitives/Modal.tsx'
+import { Select } from '../../common/primitives/Select.tsx'
+import { SYNC_CREDENTIAL_REF, SYNC_WEBDAV_CREDENTIAL_REF } from '../api/sync-api.ts'
+import type { SyncApi, SyncStatusResponse } from '../api/sync-api.ts'
+import { SyncRepositoryPicker } from '../views/SyncRepositoryPicker.tsx'
 import {
   cloudIssueKey, cloudSecretRefName, presetById, presetIdForUrl, privateRepoHint,
   S3_PROVIDER_LABEL_KEY, SYNC_CHANNEL_LABEL_KEY, WEBDAV_PRESETS,
-} from './sync-view.ts'
-import { GIST_LARGE_SECTION_HINT_KEY } from './sync-view.ts'
-import type { GithubLoginView } from './sync-view.ts'
-import { S3_PROVIDERS } from '../../ui/sync/sync-settings-view.ts'
-import type { CloudFormIssue, SyncFormSnapshot } from '../../ui/sync/sync-settings-view.ts'
-import css from '../config-manager.module.css'
+} from '../store/sync-view.ts'
+import { GIST_LARGE_SECTION_HINT_KEY } from '../store/sync-view.ts'
+import type { GithubLoginView } from '../store/sync-view.ts'
+import { S3_PROVIDERS } from '../../../ui/sync/sync-settings-view.ts'
+import type { CloudFormIssue, SyncFormSnapshot } from '../../../ui/sync/sync-settings-view.ts'
+import css from '../../config-manager.module.css'
 
 /**
  * 静默自动保存的「已保存」徽章在弹窗里停留多久（ms）。

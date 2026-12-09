@@ -13,13 +13,13 @@
  * —— ConfirmDialog 用 `result.finally()` 收尾 onConfirm 的返回值，抛出的拒绝会变成
  * unhandled rejection（Node 下一个事件循环会打警告，浏览器只在控制台可见），用户什么也看不到。
  */
-import type { TranslateNS } from '../client-types.ts'
-import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
-import { Banner } from '../common/primitives/ui.tsx'
-import { toast } from '../common/feedback/toast-store.ts'
-import { redact } from '../../security/redaction.ts'
-import type { SyncApi } from './sync-api.ts'
-import { SYNC_CHANNEL_LABEL_KEY, type SyncChannel } from './sync-view.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import { ConfirmDialog } from '../../common/primitives/ConfirmDialog.tsx'
+import { Banner } from '../../common/primitives/ui.tsx'
+import { toast } from '../../common/feedback/toast-store.ts'
+import { redact } from '../../../security/redaction.ts'
+import type { SyncApi } from '../api/sync-api.ts'
+import { SYNC_CHANNEL_LABEL_KEY, type SyncChannel } from '../store/sync-view.ts'
 
 export function ChannelClearConfirmDialog({ open, channel, api, t, onCancel, onCleared, beforeClear }: {
   open: boolean

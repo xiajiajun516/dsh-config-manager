@@ -11,12 +11,12 @@
  * `SyncPanel` 打开它只是一次 `task` patch，不搬运数据。
  */
 import { useSyncExternalStore } from 'react'
-import type { SectionId } from '../../schema/types.ts'
-import type { SyncApi } from './sync-api.ts'
-import type { TranslateNS } from '../client-types.ts'
-import { sectionLabeler } from '../common/data/section-labels.ts'
-import { runStore } from '../run-store.ts'
-import type { SyncStoreSlice } from '../run-store.ts'
+import type { SectionId } from '../../../schema/types.ts'
+import type { SyncApi } from '../api/sync-api.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import { sectionLabeler } from '../../common/data/section-labels.ts'
+import { runStore } from '../../run-store.ts'
+import type { SyncStoreSlice } from '../../run-store.ts'
 import { SyncConfirmView } from './SyncConfirmView.tsx'
 
 export interface SyncMergeTaskProps {

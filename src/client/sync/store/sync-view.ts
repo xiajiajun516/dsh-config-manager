@@ -5,19 +5,19 @@
  * 状态行写什么 / 私有仓库提示怎么展示」做成无副作用纯函数，node --test 直接测，
  * React 组件只做装配。文案直接用中文（项目源语言），组件不重复造。
  */
-import type { PlanItem, PlanItemKind } from '../../core/types.ts';
-import type { SectionId } from '../../schema/types.ts';
-import { sectionMetaOf, type SectionRiskTier } from '../../schema/section-registry.ts';
+import type { PlanItem, PlanItemKind } from '../../../core/types.ts';
+import type { SectionId } from '../../../schema/types.ts';
+import { sectionMetaOf, type SectionRiskTier } from '../../../schema/section-registry.ts';
 // 渲染前脱敏（仓库铁律：UI 展示错误 / 报告原文前一律过 redact()，本文件也不例外）
-import { redact } from '../../security/redaction.ts';
-import type { PullChange, SyncPullReport, SyncPushPreview, SyncPushReport } from '../../sync/sync-engine.ts';
-import { DEFAULT_CATEGORIES } from '../../ui/export/export-flow.ts';
-import { formatBytes } from '../../ui/shell/report.ts';
-import { EXPORT_GROUPS, type ExportGroup } from '../../ui/shell/types.ts';
+import { redact } from '../../../security/redaction.ts';
+import type { PullChange, SyncPullReport, SyncPushPreview, SyncPushReport } from '../../../sync/sync-engine.ts';
+import { DEFAULT_CATEGORIES } from '../../../ui/export/export-flow.ts';
+import { formatBytes } from '../../../ui/shell/report.ts';
+import { EXPORT_GROUPS, type ExportGroup } from '../../../ui/shell/types.ts';
 import type {
   ApplyItemsResponse, AutosyncInterval, AutosyncStatusResponse, GithubPollResponse, SyncConfirmItem, SyncSelectionPayload,
   SyncItemAdoption, SyncPushPreviewView, SyncSectionInfo, SyncSnapshotLite, SyncStatusResponse,
-} from './sync-api.ts';
+} from '../api/sync-api.ts';
 // 通道枚举与自动同步默认值的唯一声明处（**零依赖**，可被浏览器半运行时 import）：前后端同源不漂移。
 import {
   clampRemoteCheckMs,
@@ -28,16 +28,16 @@ import {
   SYNC_CHANNELS,
   type AutosyncAutoApplyTier,
   type AutosyncConflictPolicy,
-} from '../../utils/shared-constants.ts';
+} from '../../../utils/shared-constants.ts';
 // zh 源目录按**值**引入：本文件的渲染模型（UiT 字典不含 syncflow.* 键）需要为「回滚未完成」
 // 这类 sync 命名空间文案取词；组件可经 syncText 参数注入自己的翻译器（缺省 = zh 源）。
-import { en as syncEnCatalog, zh as syncZhCatalog, type SyncKey } from './sync-locales.ts';
+import { en as syncEnCatalog, zh as syncZhCatalog, type SyncKey } from '../i18n/sync-locales.ts';
 // 跳过原因码 → 字典键的唯一映射（与同步历史共用；绝不各自维护一份 switch）
 import { skipReasonKey } from './history-model.ts';
-import type { CloudConfigIssueCode } from '../../ui/sync/sync-settings-view.ts';
-import type { S3CompatProvider } from '../../sync/sync-config.ts';
-import { currentUiLanguage, type UiT } from '../../ui/i18n/i18n.ts';
-import { formatMinuteStamp, parseDateInput } from '../../utils/time.ts';
+import type { CloudConfigIssueCode } from '../../../ui/sync/sync-settings-view.ts';
+import type { S3CompatProvider } from '../../../sync/sync-config.ts';
+import { currentUiLanguage, type UiT } from '../../../ui/i18n/i18n.ts';
+import { formatMinuteStamp, parseDateInput } from '../../../utils/time.ts';
 
 /* ---------------------------------------------------------------- 私有仓库提示 */
 
@@ -278,7 +278,7 @@ export const S3_PROVIDER_LABEL_KEY: Record<S3CompatProvider, SyncKey> = {
  * （与宿主 sync-config.ts 的 cloudSecretRef() 读同一张表），本文件只 re-export，
  * 既有 import 路径（./sync-view.ts）不变；结构守卫见 sync/sync-config.test.ts 的 t88。
  */
-export { cloudSecretRefName } from '../../utils/shared-constants.ts';
+export { cloudSecretRefName } from '../../../utils/shared-constants.ts';
 
 /**
  * 云端点校验码 → 字典键（键名与码同名，形如 `cloud.endpointRequired`）。

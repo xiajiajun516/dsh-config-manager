@@ -16,12 +16,12 @@
  * 零新 CSS：三段用 `conflictDetail` / `conflictPreviewRow` / `conflictPreviewLabel` /
  * `conflictPreviewText` / `diffScroll`，都是既有类。
  */
-import type { TranslateNS } from '../client-types.ts'
-import { Banner } from '../common/primitives/ui.tsx'
-import { redact } from '../../security/redaction.ts'
-import { conflictPreviewSections, hasConflictPreview } from '../../ui/sync/sync-conflict-preview.ts'
-import type { ConflictPreviewInput } from '../../ui/sync/sync-conflict-preview.ts'
-import css from '../config-manager.module.css'
+import type { TranslateNS } from '../../client-types.ts'
+import { Banner } from '../../common/primitives/ui.tsx'
+import { redact } from '../../../security/redaction.ts'
+import { conflictPreviewSections, hasConflictPreview } from '../../../ui/sync/sync-conflict-preview.ts'
+import type { ConflictPreviewInput } from '../../../ui/sync/sync-conflict-preview.ts'
+import css from '../../config-manager.module.css'
 
 export interface SyncConflictDetailProps {
   t: TranslateNS<'config-manager-sync'>

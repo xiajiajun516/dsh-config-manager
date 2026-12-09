@@ -35,7 +35,7 @@ test('compat-label: 导入向导不得再自持一份评分键映射（必须走
 })
 
 test('compat-label: 同步确认页不得渲染裸枚举，且复用 ui 层的等级/语义色判定', () => {
-  const sync = read('../../sync/SyncConfirmView.tsx')
+  const sync = read('../../sync/views/SyncConfirmView.tsx')
   assert.doesNotMatch(sync, /\{compatibility\}/, '不得把裸枚举当文案渲染（界面显示 partial 这类机器 token 是回归）')
   assert.match(sync, /compatibilityLevel\(compatibility\)/, '等级判定必须走 src/ui 的纯函数')
   assert.match(sync, /compatibilityBadgeKind\(/, 'Badge 语义色必须走 src/ui 的纯函数（unsupported 不能画成中性色）')

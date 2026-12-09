@@ -8,8 +8,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import type { TranslateNS } from '../client-types.ts';
-import { en as syncEn, zh as syncZh } from './sync-locales.ts';
+import type { TranslateNS } from '../../client-types.ts';
+import { en as syncEn, zh as syncZh } from '../i18n/sync-locales.ts';
 import { describePreviewFailure } from './preview-failure.ts';
 
 /** 字典对象 → TranslateNS（与 history-model.test.ts 同口径；缺键回退键本身）。 */

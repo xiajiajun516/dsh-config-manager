@@ -7,17 +7,17 @@
  * 由本组件自己持有才不必给壳层再添一对 state/props（棘轮 0 余量）。
  */
 import { useState } from 'react'
-import type { TranslateNS } from '../client-types.ts'
-import { Badge, Button, Card } from '../common/primitives/ui.tsx'
-import { ExpandChevron } from '../common/primitives/Icon.tsx'
-import { MoreMenu } from '../common/primitives/MoreMenu.tsx'
-import type { MoreMenuItem } from '../common/primitives/MoreMenu.tsx'
-import type { SectionId } from '../../schema/types.ts'
-import type { SyncStatusResponse } from './sync-api.ts'
-import type { SyncChannel } from './sync-view.ts'
-import { formatSyncStatusTimestamp, formatSyncUrlPreview, workdirStateKey, workdirStateBadgeKind } from '../../ui/sync/sync-settings-view.ts'
-import { channelAutosyncBadgeView, needsGitToken, SYNC_CHANNEL_LABEL_KEY, unlandedReasonText } from './sync-view.ts'
-import css from '../config-manager.module.css'
+import type { TranslateNS } from '../../client-types.ts'
+import { Badge, Button, Card } from '../../common/primitives/ui.tsx'
+import { ExpandChevron } from '../../common/primitives/Icon.tsx'
+import { MoreMenu } from '../../common/primitives/MoreMenu.tsx'
+import type { MoreMenuItem } from '../../common/primitives/MoreMenu.tsx'
+import type { SectionId } from '../../../schema/types.ts'
+import type { SyncStatusResponse } from '../api/sync-api.ts'
+import type { SyncChannel } from '../store/sync-view.ts'
+import { formatSyncStatusTimestamp, formatSyncUrlPreview, workdirStateKey, workdirStateBadgeKind } from '../../../ui/sync/sync-settings-view.ts'
+import { channelAutosyncBadgeView, needsGitToken, SYNC_CHANNEL_LABEL_KEY, unlandedReasonText } from '../store/sync-view.ts'
+import css from '../../config-manager.module.css'
 
 /** 通道卡 `⋯` 菜单的动作 id（命令语义，点一次执行一次）。 */
 const MENU_CONFIG = 'config'

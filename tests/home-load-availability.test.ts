@@ -102,7 +102,7 @@ test('L-04 workDir detail 开关贯通四层：默认完整、按需降级', () 
     host.includes('inspectWorkDir({ detail: opts.detail !== false })'),
     '宿主缺省仍做完整自检（opts.detail !== false），避免漏传参数悄悄丢掉三项事实',
   );
-  const api = read('src/client/sync/sync-api.ts');
+  const api = read('src/client/sync/api/sync-api.ts');
   assert.ok(
     api.includes("workDirDetail === false ? SYNC_API.status + '?detail=0' : SYNC_API.status"),
     '客户端只在显式 workDirDetail:false 时降级',

@@ -7,10 +7,10 @@ import assert from 'node:assert/strict'
 
 import { describeSyncV2Run, resolveSmartSync, runV2SyncAndClassify } from './sync-entry.ts'
 import type { SyncV2RunSummary, SyncV2RunTone } from './sync-entry.ts'
-import type { MergePreviewResponse, SyncApi, SyncV2RunReport, SyncV2RunResponse } from './sync-api.ts'
-import type { SyncV2Result } from '../../ui/sync-v2/availability.ts'
-import type { SyncV2TaskRow } from '../../ui/sync-v2/read-models.ts'
-import type { TranslateNS } from '../client-types.ts'
+import type { MergePreviewResponse, SyncApi, SyncV2RunReport, SyncV2RunResponse } from '../api/sync-api.ts'
+import type { SyncV2Result } from '../../../ui/sync-v2/availability.ts'
+import type { SyncV2TaskRow } from '../../../ui/sync-v2/read-models.ts'
+import type { TranslateNS } from '../../client-types.ts'
 
 /** 假 api：只记录 mergePreview 的调用次数（其余成员本测试用不到）。 */
 function fakeApi(result: MergePreviewResponse | Error): { api: SyncApi; calls: () => number } {

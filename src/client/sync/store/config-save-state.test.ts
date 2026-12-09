@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 
 import { savedConfigState } from './config-save-state.ts';
 import type { SavedConfigState } from './config-save-state.ts';
-import type { SyncConfigSaveResponse, SyncStatusResponse } from './sync-api.ts';
+import type { SyncConfigSaveResponse, SyncStatusResponse } from '../api/sync-api.ts';
 
 const status = {
   ok: true,

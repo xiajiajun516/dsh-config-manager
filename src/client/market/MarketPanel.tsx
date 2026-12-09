@@ -37,7 +37,7 @@ import { toast } from '../common/feedback/toast-store.ts'
 import { BUILTIN_MARKET_URL } from '../../market/builtin.ts'
 import type { MarketApi } from './market-api.ts'
 import type { MyConfigsApi } from './my-configs-api.ts'
-import type { SyncApi } from '../sync/sync-api.ts'
+import type { SyncApi } from '../sync/api/sync-api.ts'
 import { MyConfigsView } from './MyConfigsView.tsx'
 import type { MyItemEntry } from './my-configs-api.ts'
 import type {

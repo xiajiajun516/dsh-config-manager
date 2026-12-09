@@ -105,9 +105,9 @@ function collectTsx(dir: string, out: string[] = []): string[] {
 const PAGE_ENTRIES = [
   'home/HomePanel.tsx',
   'library/LibraryPanel.tsx',
-  'sync/SyncPanel.tsx',
-  'sync/SyncChannelCard.tsx',
-  'sync/SyncPushDialogs.tsx',
+  'sync/views/SyncPanel.tsx',
+  'sync/cards/SyncChannelCard.tsx',
+  'sync/views/SyncPushDialogs.tsx',
   'environment/EnvironmentPanel.tsx',
 ] as const
 

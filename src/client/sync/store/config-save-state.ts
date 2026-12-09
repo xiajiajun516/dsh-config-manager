@@ -8,7 +8,7 @@
  * 口径（不得放宽）：只清空**本次确实写出去**的 password / token / secret ——
  * 保存期间用户又改了输入则保留新值；响应的凭据字段只有布尔，绝无 secret 值。
  */
-import type { SyncConfigSaveResponse, SyncPushPayload, SyncStatusResponse } from './sync-api.ts'
+import type { SyncConfigSaveResponse, SyncPushPayload, SyncStatusResponse } from '../api/sync-api.ts'
 
 /** 参与合并的 state 结构子集（不依赖 SyncUiState 全量定义，避免循环 import）。 */
 export interface SavedConfigState {

@@ -12,17 +12,17 @@
  *  - 数据面阶段：`available:false` + 原因码 → 交给 `SyncV2UnavailableNote` 说人话。
  */
 import { useCallback, useEffect, useState } from 'react'
-import type { TranslateNS } from '../client-types.ts'
-import { Banner, Button, Spinner } from '../common/primitives/ui.tsx'
-import { Modal } from '../common/primitives/Modal.tsx'
-import { redact } from '../../security/redaction.ts'
-import css from '../config-manager.module.css'
-import type { SyncApi, SyncDiffFetch } from './sync-api.ts'
-import type { SyncV2Result } from '../../ui/sync-v2/availability.ts'
-import type { SyncV2DiffView } from '../../ui/sync-v2/read-models.ts'
-import type { SyncDiffFilter } from '../../ui/sync/sync-diff.ts'
-import { SyncDiffView } from './SyncDiffView.tsx'
-import { SyncV2UnavailableNote } from './v2/SyncV2UnavailableNote.tsx'
+import type { TranslateNS } from '../../client-types.ts'
+import { Banner, Button, Spinner } from '../../common/primitives/ui.tsx'
+import { Modal } from '../../common/primitives/Modal.tsx'
+import { redact } from '../../../security/redaction.ts'
+import css from '../../config-manager.module.css'
+import type { SyncApi, SyncDiffFetch } from '../api/sync-api.ts'
+import type { SyncV2Result } from '../../../ui/sync-v2/availability.ts'
+import type { SyncV2DiffView } from '../../../ui/sync-v2/read-models.ts'
+import type { SyncDiffFilter } from '../../../ui/sync/sync-diff.ts'
+import { SyncDiffView } from '../views/SyncDiffView.tsx'
+import { SyncV2UnavailableNote } from '../v2/SyncV2UnavailableNote.tsx'
 
 export interface SyncDiffDialogProps {
   open: boolean

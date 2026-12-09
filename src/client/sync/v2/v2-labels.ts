@@ -14,7 +14,7 @@
 import type { SyncPhase, SyncTask } from '../../../sync/v2/contracts.ts'
 import type { SyncV2UnavailableReason } from '../../../ui/sync-v2/availability.ts'
 import type { SyncV2TaskAction } from '../../../ui/sync-v2/task-actions.ts'
-import type { SyncKey } from '../sync-locales.ts'
+import type { SyncKey } from '../i18n/sync-locales.ts'
 
 /** 四态语义（与 `Badge` 的 `BadgeKind` 同形）。 */
 export type SyncV2Tone = 'info' | 'ok' | 'warn' | 'error'

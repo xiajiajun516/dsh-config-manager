@@ -5,10 +5,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ConfigManagerApiError } from '../api.ts';
+import { ConfigManagerApiError } from '../../api.ts';
 import { SYNC_API, SYNC_WEBDAV_CREDENTIAL_REF, SyncApi } from './sync-api.ts';
-import { SYNC_V2_API } from '../common/infra/routes.ts';
-import { zhUiT } from '../../ui/i18n/i18n.ts';
+import { SYNC_V2_API } from '../../common/infra/routes.ts';
+import { zhUiT } from '../../../ui/i18n/i18n.ts';
 
 interface FetchCall {
   url: string;

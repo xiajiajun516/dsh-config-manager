@@ -23,7 +23,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { TranslateNS } from '../../client-types.ts'
-import type { SyncApi } from '../sync-api.ts'
+import type { SyncApi } from '../api/sync-api.ts'
 import { Collapse } from '../../common/primitives/Motion.tsx'
 import { ExpandChevron } from '../../common/primitives/Icon.tsx'
 import { ConfirmDialog } from '../../common/primitives/ConfirmDialog.tsx'

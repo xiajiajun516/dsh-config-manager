@@ -9,7 +9,7 @@
  *
  * 组件只消费本投影；规则变更只需改这里 + 改测试。
  */
-import type { SyncProbeResult } from './sync-api.ts'
+import type { SyncProbeResult } from '../api/sync-api.ts'
 
 /**
  * 投影结果：tone = 横幅语义（与 common/ui 的 Banner 四态同值域）。

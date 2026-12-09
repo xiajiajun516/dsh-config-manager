@@ -65,14 +65,14 @@ import type {
 } from '../profiles/dsh-profile-shared.ts'
 import type { MarketListItem, MarketDownloadResult } from '../market/types.ts'
 // 推送/拉取报告与预览视图统一从 sync-api 取：预览的 remoteSnapshotCount 可缺（未知 ≠ 0，ADV2-B-2）
-import type { SyncPullReport, SyncPushPreviewView, SyncPushReport, SyncStartResponse } from './sync/sync-api.ts'
-import type { ChannelSyncState, SyncChannel } from './sync/sync-view.ts'
-import { channelMapOf, DEFAULT_SYNC_SESSIONS_LIMIT, defaultChannelSyncState } from './sync/sync-view.ts'
+import type { SyncPullReport, SyncPushPreviewView, SyncPushReport, SyncStartResponse } from './sync/api/sync-api.ts'
+import type { ChannelSyncState, SyncChannel } from './sync/store/sync-view.ts'
+import { channelMapOf, DEFAULT_SYNC_SESSIONS_LIMIT, defaultChannelSyncState } from './sync/store/sync-view.ts'
 import { isRecord } from '../utils/guards.ts'
 
 import type { MyItemEntry } from './market/my-configs-api.ts'
 import type { MyInstallSlice, MyWizardSlice } from './market/my-configs-view.ts'
-import type { SyncConflictResolution } from './sync/sync-view.ts'
+import type { SyncConflictResolution } from './sync/store/sync-view.ts'
 import type { RecoveryPreview, RecoveryStatus, RecoveryVerifyResult } from '../ui/shell/types.ts'
 
 /* ---------------------------------------------------------------- 基础类型 */

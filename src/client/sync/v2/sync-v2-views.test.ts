@@ -18,7 +18,7 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { en, zh } from '../sync-locales.ts'
+import { en, zh } from '../i18n/sync-locales.ts'
 import {
   COUNTDOWN_LABEL_KEYS,
   ELAPSED_LABEL_KEYS,

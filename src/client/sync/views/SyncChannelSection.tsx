@@ -6,8 +6,8 @@
  * 骨架形状由 src/ui 的 syncChannelSkeletonPlan 决定（与真实渲染同一条就绪判据）。
  */
 import type { ReactNode } from 'react'
-import type { SyncChannelSkeletonPlan } from '../../ui/sync/sync-settings-view.ts'
-import { SyncChannelSkeleton } from './SyncChannelSkeleton.tsx'
+import type { SyncChannelSkeletonPlan } from '../../../ui/sync/sync-settings-view.ts'
+import { SyncChannelSkeleton } from '../cards/SyncChannelSkeleton.tsx'
 
 /**
  * skeleton 非 null = 首次加载窗口：只铺骨架（真实内容还在路上，插进来就会抖）。

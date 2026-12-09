@@ -5,11 +5,11 @@
  * 方案 A 扩展：/sync/history 现返回 { entries: SyncHistoryEntry[] }（快照 kind=apply
  * + 自动同步 kind=autosync），投影需统一处理两源，并生成自动同步跳过冲突的可读明细。
  */
-import type { AutosyncHistoryEntry, SyncHistoryEntry } from './sync-api.ts'
+import type { AutosyncHistoryEntry, SyncHistoryEntry } from '../api/sync-api.ts'
 // 跳过原因码 → 字典键的映射键类型（**type-only**：不把 zh/en 目录按值带进本条 import）
-import type { SyncKey } from './sync-locales.ts'
-import { formatMinuteStamp, parseDateInput } from '../../utils/time.ts'
-import type { TranslateNS } from '../client-types.ts'
+import type { SyncKey } from '../i18n/sync-locales.ts'
+import { formatMinuteStamp, parseDateInput } from '../../../utils/time.ts'
+import type { TranslateNS } from '../../client-types.ts'
 
 /** 同步命名空间翻译器（本文件的标签一律走它 —— 硬编码中文在英文界面下会原样透出）。 */
 export type SyncTranslate = TranslateNS<'config-manager-sync'>;
@@ -187,7 +187,7 @@ export interface AutosyncHistoryRow {
  * `ui/snapshots-view.ts`、`HomePanel.tsx`（原 OverviewPanel）逐字相同的实现，默认 `max = 26`）。
  * 此处保留同名再导出，让既有调用点（`./SyncLogList.tsx` 与本目录单测）按原路径引用。
  */
-export { midEllipsis } from '../../ui/shell/mid-ellipsis.ts';
+export { midEllipsis } from '../../../ui/shell/mid-ellipsis.ts';
 
 /**
  * 自动同步状态 → Badge 语义色。

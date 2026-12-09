@@ -10,15 +10,15 @@
  * 约定（与 AutosyncCard / WorkDirCard 一致）：只接收「渲染所需的数据」；
  * 渲染模型仍来自 `./sync-view.ts` 的 `pushPreviewView`（纯函数、node 单测覆盖），本文件零逻辑。
  */
-import type { TranslateNS } from '../client-types.ts'
-import type { SyncPushPreviewView } from './sync-api.ts'
-import type { UiT } from '../../ui/i18n/i18n.ts'
-import type { SectionId } from '../../schema/types.ts'
-import { Banner, Card, Chip } from '../common/primitives/ui.tsx'
-import { pushPreviewItemTotal, pushPreviewView, pushRowStatusKey } from './sync-view.ts'
-import { remoteCountText, remoteCountTone } from './remote-count.ts'
-import { formatDateTime } from './history-model.ts'
-import css from '../config-manager.module.css'
+import type { TranslateNS } from '../../client-types.ts'
+import type { SyncPushPreviewView } from '../api/sync-api.ts'
+import type { UiT } from '../../../ui/i18n/i18n.ts'
+import type { SectionId } from '../../../schema/types.ts'
+import { Banner, Card, Chip } from '../../common/primitives/ui.tsx'
+import { pushPreviewItemTotal, pushPreviewView, pushRowStatusKey } from '../store/sync-view.ts'
+import { remoteCountText, remoteCountTone } from '../store/remote-count.ts'
+import { formatDateTime } from '../store/history-model.ts'
+import css from '../../config-manager.module.css'
 
 /** P0-②：push 预览内容（绑 src/ui/i18n.ts 的 UiT 文案；纯展示，无敏感字段）。 */
 export function PushPreviewCard({ preview, t, uiT, sectionName, latestSnapshot }: {

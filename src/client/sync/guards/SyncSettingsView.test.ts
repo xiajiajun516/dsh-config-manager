@@ -11,6 +11,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /* ------------------------------- 结构守卫：SyncPanel.tsx 的分层边界（t42） */
@@ -23,10 +24,30 @@ import { fileURLToPath } from 'node:url'
  * 的源码守卫同源思路）：断言只锚**真实代码结构**（函数定义 / JSX 用法 / import / 逻辑片段），
  * 不锚注释文本，注释里出现同名字符串不会让守卫假绿。
  */
-const VIEW_PATH = fileURLToPath(new URL('./SyncPanel.tsx', import.meta.url))
-const LOGIC_PATH = fileURLToPath(new URL('../../ui/sync/sync-settings-view.ts', import.meta.url))
+const VIEW_PATH = fileURLToPath(new URL('../views/SyncPanel.tsx', import.meta.url))
+const LOGIC_PATH = fileURLToPath(new URL('../../../ui/sync/sync-settings-view.ts', import.meta.url))
 /** 统一换行（守卫要按 `\n` 跨行匹配，避免 CRLF 让断言静默失真）。 */
 const readSource = (file: string): string => fs.readFileSync(file, 'utf8').split('\r\n').join('\n')
+/**
+ * 阶段 5.7 起 `client/sync` 按职责分目录，下沉件散在 `views/` `cards/` `dialogs/`。
+ * 按**文件名**在整棵 `client/sync` 下递归定位 —— 以后再分目录也不会静默读空。
+ */
+const SYNC_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+function findSyncSource(dir: string, name: string): string | null {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name)
+    if (e.isDirectory()) {
+      const hit = findSyncSource(p, name)
+      if (hit !== null) return hit
+    } else if (e.name === name) return p
+  }
+  return null
+}
+const readUnit = (name: string): string => {
+  const hit = findSyncSource(SYNC_ROOT, name)
+  if (hit === null) throw new Error('client/sync 树下找不到源文件: ' + name)
+  return readSource(hit)
+}
 const viewSource = readSource(VIEW_PATH)
 const logicSource = readSource(LOGIC_PATH)
 /**
@@ -35,8 +56,8 @@ const logicSource = readSource(LOGIC_PATH)
  * 所以「装配层必须渲染某单元」「某处理器必须接上」这类断言要打在**并集**上 ——
  * 打在单文件上只会保证「它曾经在那一行」，而不是「它确实被装配」。
  */
-const cardSource = readSource(fileURLToPath(new URL('./SyncChannelCard.tsx', import.meta.url)))
-const dialogsSource = readSource(fileURLToPath(new URL('./SyncPushDialogs.tsx', import.meta.url)))
+const cardSource = readSource(fileURLToPath(new URL('../cards/SyncChannelCard.tsx', import.meta.url)))
+const dialogsSource = readSource(fileURLToPath(new URL('../views/SyncPushDialogs.tsx', import.meta.url)))
 const assemblySource = viewSource + '\n' + cardSource + '\n' + dialogsSource
 
 /**
@@ -45,9 +66,9 @@ const assemblySource = viewSource + '\n' + cardSource + '\n' + dialogsSource
  */
 
 test('t42: 纯逻辑在 ui 模块，且 ui 模块保持框架无关（不反向依赖 client / React）', () => {
-  assert.match(viewSource, /from '\.\.\/\.\.\/ui\/sync\/sync-settings-view\.ts'/, '组件必须从 ui/sync/sync-settings-view.ts 引入纯逻辑')
+  assert.match(viewSource, /from '[^']*ui\/sync\/sync-settings-view\.ts'/, '组件必须从 ui/sync/sync-settings-view.ts 引入纯逻辑')
   assert.doesNotMatch(logicSource, /from 'react'/, 'ui 逻辑模块不得 import React')
-  assert.doesNotMatch(logicSource, /from '\.\.\/client\//, 'ui 逻辑模块不得反向 import client')
+  assert.doesNotMatch(logicSource, /from '[^']*client\//, 'ui 逻辑模块不得反向 import client')
 })
 
 test('t42: 已下沉的逻辑不得在组件里重新实现（每条独立 → 单独回退单独变红）', () => {
@@ -80,24 +101,24 @@ test('t42: 组件按职责物理拆分成独立文件（各自导出 + 主文件
   ]
   for (const [name, file] of units) {
     // 装配层（主文件 + 两个下沉件）：必须 import 并渲染该单元
-    assert.match(assemblySource, new RegExp("from '\\./" + file.replace('.', '\\.') + "'"), name + ' 必须从独立文件导入')
+    assert.match(assemblySource, new RegExp("from '[^']*" + file.replace('.', '\\.') + "'"), name + ' 必须从独立文件导入')
     assert.match(assemblySource, new RegExp('<' + name + '[\\s/>]'), name + ' 必须被装配层渲染')
     // 单元文件：必须存在、导出该组件、且不反向 import 主文件（避免环）
-    const unitSource = readSource(fileURLToPath(new URL('./' + file, import.meta.url)))
+    const unitSource = readUnit(file)
     assert.match(unitSource, new RegExp('export function ' + name + '\\('), name + ' 必须在自己的文件里导出')
-    assert.doesNotMatch(unitSource, /from '\.\/SyncPanel\.tsx'/, name + ' 不得反向 import 主文件')
+    assert.doesNotMatch(unitSource, /from '[^']*SyncPanel\.tsx'/, name + ' 不得反向 import 主文件')
   }
   // 2026-11-14：安全段由**弹窗**装配（不是主文件），单独断言 —— 不把上面那条规则放宽成
   // 「任一层 import 即可」，否则「弹窗不再渲染安全段」这种回退不会变红。
-  const dialogSource = readSource(fileURLToPath(new URL('./SyncSettingsDialog.tsx', import.meta.url)))
-  assert.match(dialogSource, /from '\.\/SyncSecuritySection\.tsx'/, 'SyncSecuritySection 必须从独立文件导入')
+  const dialogSource = readSource(fileURLToPath(new URL('../dialogs/SyncSettingsDialog.tsx', import.meta.url)))
+  assert.match(dialogSource, /from '[^']*SyncSecuritySection\.tsx'/, 'SyncSecuritySection 必须从独立文件导入')
   assert.match(dialogSource, /<SyncSecuritySection[\s/>]/, 'SyncSecuritySection 必须被弹窗渲染')
-  const securitySource = readSource(fileURLToPath(new URL('./SyncSecuritySection.tsx', import.meta.url)))
+  const securitySource = readSource(fileURLToPath(new URL('../views/SyncSecuritySection.tsx', import.meta.url)))
   assert.match(securitySource, /export function SyncSecuritySection\(/, 'SyncSecuritySection 必须在自己的文件里导出')
-  assert.doesNotMatch(securitySource, /from '\.\/SyncPanel\.tsx'/, 'SyncSecuritySection 不得反向 import 主文件')
+  assert.doesNotMatch(securitySource, /from '[^']*SyncPanel\.tsx'/, 'SyncSecuritySection 不得反向 import 主文件')
   // 2026-11-14 用户要求：自动同步表单也从通道卡搬进弹窗 —— 与安全段同一条口径：
   // 弹窗必须装配它，否则「搬回去」这种回退不会变红。
-  assert.match(dialogSource, /from '\.\/AutosyncCard\.tsx'/, 'AutosyncCard 必须从独立文件导入')
+  assert.match(dialogSource, /from '[^']*AutosyncCard\.tsx'/, 'AutosyncCard 必须从独立文件导入')
   assert.match(dialogSource, /<AutosyncCard[\s/>]/, 'AutosyncCard 必须被弹窗渲染')
   assert.doesNotMatch(viewSource, /<AutosyncCard[\s/>]/, '自动同步不得再渲染进通道卡（用户要求移到弹窗）')
   // 已迁出的渲染不再出现在主文件（整文件级断言：搬出后必然为真，回退即变红）
@@ -167,7 +188,7 @@ test('工作副本「重建」按钮必须在请求在途时转加载态（用�
   // 真机用户报告：点「重新克隆工作副本」后整卡没有任何变化，只有结束时才跳出 toast —— reclone 要删目录 +
   // 重新 clone（可达数十秒），期间用户无从判断是否在执行。守卫钉住三条：在途态由本卡自持、两个出口都转
   // 加载态并互相禁用、失败也必须收掉加载态；任一条回退即变红。
-  const src = readSource(fileURLToPath(new URL('./WorkDirCard.tsx', import.meta.url)))
+  const src = readSource(fileURLToPath(new URL('../cards/WorkDirCard.tsx', import.meta.url)))
   assert.match(src, /const \[pending, setPending\] = useState<'relink' \| 'adopt' \| 'reclone' \| null>\(null\)/, '在途态必须是本卡自持的 relink/reclone 判别式状态')
   assert.match(src, /loading=\{pending === 'reclone'\}/, '重新克隆按钮必须在自身请求在途时显示加载态')
   assert.match(src, /loading=\{pending === 'relink'\}/, '重指向按钮同理')
@@ -209,11 +230,11 @@ test('GitHub 登录成功必须立刻给出 toast（用户报告：成功后界�
 
 test('仓库列表在登录成功那一刻自动加载，不必用户先点开下拉（2026-11-08 用户反馈）', () => {
   // 判定收在 ui 纯逻辑里（可单测），组件只负责调用 —— 组件里不得再出现「地址为空就 return」这类内联规则。
-  const picker = readSource(fileURLToPath(new URL('./SyncRepositoryPicker.tsx', import.meta.url)))
+  const picker = readSource(fileURLToPath(new URL('../views/SyncRepositoryPicker.tsx', import.meta.url)))
   assert.match(picker, /shouldAutoLoadRepos\(\{ open, signedIn, loaded, loading, failed: loadError !== null, repoUrl \}\)/, '自动加载必须经 ui/sync-repository-picker.ts 的 shouldAutoLoadRepos 判定')
   assert.doesNotMatch(picker, /if \(repoUrl\.trim\(\) === ''\) return/, '旧的「地址为空就不加载」内联规则必须撤掉（登录成功也要能拉列表）')
   assert.match(picker, /signedIn: boolean \| null/, '选择器必须接收登录态')
-  const dialog = readSource(fileURLToPath(new URL('./ChannelConfigDialog.tsx', import.meta.url)))
+  const dialog = readSource(fileURLToPath(new URL('../dialogs/ChannelConfigDialog.tsx', import.meta.url)))
   assert.match(dialog, /signedIn=\{githubSignedIn\}/, '弹窗必须把登录态传给仓库选择器（登录成功后翻 true ⇒ 自动加载）')
 })
 
@@ -221,7 +242,7 @@ test('静默自动保存必须有可见回执（四通道共用：输入防抖�
   // 主文件：保存成功（唯一路径 = 自动保存）→ 计数 +1；弹窗据此闪一次「已保存」徽章。
   assert.match(viewSource, /setSaveTick\(\(n\) => n \+ 1\)/, '自动保存成功后必须递增 saveTick（不进 SyncUiState 契约）')
   assert.match(viewSource, /<ChannelConfigDialog[\s\S]*?saveTick=\{saveTick\}/, 'saveTick 必须传给配置弹窗')
-  const dialog = readSource(fileURLToPath(new URL('./ChannelConfigDialog.tsx', import.meta.url)))
+  const dialog = readSource(fileURLToPath(new URL('../dialogs/ChannelConfigDialog.tsx', import.meta.url)))
   assert.match(dialog, /\{savedVisible && <span className=\{css\.savedTick\}>/, '弹窗必须渲染「已保存」回执')
   assert.match(dialog, /t\('config\.savedTick'\)/, '回执文案必须走字典（i18n 禁硬编码）')
   assert.match(dialog, /SAVED_TICK_MS = 2400/, '回执是瞬时提示（2.4s 后隐藏），不得常驻')
@@ -232,14 +253,14 @@ test('静默自动保存必须有可见回执（四通道共用：输入防抖�
 })
 
 test('F 项：开启加密时安全段与自动同步段都必须渲染人工接管提示（不得悄悄失效）', () => {
-  const security = readSource(fileURLToPath(new URL('./SyncSecuritySection.tsx', import.meta.url)))
-  const autosyncCard = readSource(fileURLToPath(new URL('./AutosyncCard.tsx', import.meta.url)))
+  const security = readSource(fileURLToPath(new URL('../views/SyncSecuritySection.tsx', import.meta.url)))
+  const autosyncCard = readSource(fileURLToPath(new URL('../cards/AutosyncCard.tsx', import.meta.url)))
   assert.match(security, /encryptAutosyncNoticeKey\(settings\.encrypt\)/, '安全段开启加密时必须渲染自动同步停用/改手动提示')
   assert.match(autosyncCard, /encryptAutosyncNoticeKey\(settings\.encrypt\)/, '自动同步段开启加密时必须同步提示')
 })
 
 test('K 项：仅手动同步分区（sessions/workspaces）勾选时在内容页与自动同步开关处明示排除范围', () => {
-  const settingsDialog = readSource(fileURLToPath(new URL('./SyncSettingsDialog.tsx', import.meta.url)))
+  const settingsDialog = readSource(fileURLToPath(new URL('../dialogs/SyncSettingsDialog.tsx', import.meta.url)))
   assert.match(settingsDialog, /isManualOnlySyncSection\(s\.id\)/, '分区行必须标注「仅手动同步」徽章')
   assert.match(settingsDialog, /t\('mode\.sectionManualOnly'\)/)
   assert.match(settingsDialog, /manualSyncOnlySectionIds\(sections\)/)
@@ -247,7 +268,7 @@ test('K 项：仅手动同步分区（sessions/workspaces）勾选时在内容�
 })
 
 test('审计 F-5/F-8/F-12：picker 只对 selectable 渲染勾选态、open=false 不挂 Portal、写盘期间 busy', () => {
-  const picker = readSource(fileURLToPath(new URL('./AutoApplyPickerDialog.tsx', import.meta.url)))
+  const picker = readSource(fileURLToPath(new URL('../dialogs/AutoApplyPickerDialog.tsx', import.meta.url)))
   assert.match(picker, /const checked = state === 'selectable' && draft\.includes\(option\.id\)/,
     '置灰行（未在「同步内容」放行）不得显示成已勾选 —— 勾了也不会生效')
   assert.match(picker, /autoApplyStaleNote/, '仍留在白名单的置灰行必须明说「已选但本次不会生效」')
@@ -256,7 +277,7 @@ test('审计 F-5/F-8/F-12：picker 只对 selectable 渲染勾选态、open=fals
   assert.match(picker, /<Modal\.Body/, 'picker 只产出内容：Modal.Body')
   assert.match(picker, /<Modal\.Footer/, 'picker 只产出内容：Modal.Footer')
   assert.doesNotMatch(picker, /<Modal\s/, 'picker 不得自渲染 Modal：切视图时根元素从 Modal 换成别的会整棵重挂、重播遮罩与卡片入场动画（用户反馈「闪一下」）')
-  const shell = readSource(fileURLToPath(new URL('./SyncSettingsDialog.tsx', import.meta.url)))
+  const shell = readSource(fileURLToPath(new URL('../dialogs/SyncSettingsDialog.tsx', import.meta.url)))
   assert.match(shell, /busy=\{autoApplyPending\}/, '外壳 Modal 必须按 picker 上报的进行态 busy')
   assert.match(shell, /onPendingChange=\{setAutoApplyPending\}/, '外壳必须把 setAutoApplyPending 传给 picker')
   // 2026-12-09：SY-05 增加第四个视图「插件数据」（p4 的诚实占位），视图数 3 → 4。
@@ -268,7 +289,7 @@ test('审计 F-5/F-8/F-12：picker 只对 selectable 渲染勾选态、open=fals
 })
 
 test('审计 F-6/F-11：未落地清单只给激活通道，展开态是函数式更新的纯展示状态', () => {
-  const card = readSource(fileURLToPath(new URL('./SyncChannelEntryCard.tsx', import.meta.url)))
+  const card = readSource(fileURLToPath(new URL('../cards/SyncChannelEntryCard.tsx', import.meta.url)))
   // 2026-12-09：通道卡的装配搬到 `SyncChannelCard`，绑定语句随之变成对象属性 —— 判据不变。
   assert.match(assemblySource, /showUnlanded=\{channel === state\.channel\}/,
     '一份设备级 unlanded 状态只能给当前激活通道渲染（不得复制到四张卡）')
@@ -279,7 +300,7 @@ test('审计 F-6/F-11：未落地清单只给激活通道，展开态是函数�
 })
 
 test('审计 AC-4：未落地重试走宿主自动同步端点，不复用手动合并确认（applyItems 恒整体回滚）', () => {
-  const card = readSource(fileURLToPath(new URL('./SyncChannelEntryCard.tsx', import.meta.url)))
+  const card = readSource(fileURLToPath(new URL('../cards/SyncChannelEntryCard.tsx', import.meta.url)))
   assert.match(viewSource, /const retryUnlanded = async \(channel: SyncChannel\)/, '重试必须有独立处理器')
   assert.match(viewSource, /await api\.autosyncRun\(channel\)/, '重试必须打 /sync/autosync/run（真跑一轮自动同步）')
   // 2026-12-09：装配下沉到 `SyncChannelCard`，绑定语句变成对象属性（判据不变：卡片的 onRetryUnlanded 就是那个处理器）
@@ -297,8 +318,8 @@ test('审计 AC-4：未落地重试走宿主自动同步端点，不复用手动
 })
 
 test('审计 AC2-2/AC2-4/AC2-5：隐藏存量必须可见、重试自带进行态、跳过原因不再静默', () => {
-  const picker = readSource(fileURLToPath(new URL('./AutoApplyPickerDialog.tsx', import.meta.url)))
-  const card = readSource(fileURLToPath(new URL('./SyncChannelEntryCard.tsx', import.meta.url)))
+  const picker = readSource(fileURLToPath(new URL('../dialogs/AutoApplyPickerDialog.tsx', import.meta.url)))
+  const card = readSource(fileURLToPath(new URL('../cards/SyncChannelEntryCard.tsx', import.meta.url)))
   // AC2-2：旧宿主（无 riskTier）+ 白名单 ['plugins'] 时，候选行一行都渲染不出来 —— 存量必须另有一行只读披露
   assert.match(picker, /autoApplyHiddenPicked\(catalog, selectedSyncSections, autoApplySections\)/,
     '白名单里不在候选面的分区必须经纯函数算出来（不得在组件里再写一份过滤）')
@@ -318,7 +339,7 @@ test('审计 AC2-2/AC2-4/AC2-5：隐藏存量必须可见、重试自带进行�
   assert.match(viewSource, /skipReasonKey\(res\.skipReason\) \?\? 'history\.autosyncReasonUnknown'/,
     '跳过原因一律经 skipReasonKey 取字典键（未知码才回落「未知」）')
   // FC-1：宿主真回传的 running / disabled 必须有映射，否则上面那条「未知」兜底就成了常态
-  const historyLogic = readSource(fileURLToPath(new URL('./history-model.ts', import.meta.url)))
+  const historyLogic = readSource(fileURLToPath(new URL('../store/history-model.ts', import.meta.url)))
   assert.match(historyLogic, /case 'disabled': return 'history\.autosyncReasonDisabled'/,
     'disabled（自动同步未开启）必须映射 —— 这是未落地重试最常见的落点')
   assert.match(historyLogic, /case 'running': return 'history\.autosyncReasonRunning'/,
@@ -332,8 +353,8 @@ test('审计 AC2-2/AC2-4/AC2-5：隐藏存量必须可见、重试自带进行�
 })
 
 test('审计 AC-1：未落地展开区先给「本轮原因」行，空原因不渲染，且文本经 redact()', () => {
-  const card = readSource(fileURLToPath(new URL('./SyncChannelEntryCard.tsx', import.meta.url)))
-  const logic = readSource(fileURLToPath(new URL('./sync-view.ts', import.meta.url)))
+  const card = readSource(fileURLToPath(new URL('../cards/SyncChannelEntryCard.tsx', import.meta.url)))
+  const logic = readSource(fileURLToPath(new URL('../store/sync-view.ts', import.meta.url)))
   assert.match(card, /const unlandedReason = unlanded\?\.show === true \? unlandedReasonText\(statusInfo, channel\) : null/,
     '原因只对激活通道取，且走纯函数（不在此处拼原始字符串）')
   assert.match(card, /\{unlandedReason !== null && \(/, '空原因不渲染这一行（不得渲染成「原因：无」）')

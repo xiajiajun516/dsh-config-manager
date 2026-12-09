@@ -203,7 +203,7 @@ const RENDER_POINTS: RenderPoint[] = [
   /* ---------------- 同步差异确认 ---------------- */
   {
     id: 'sync-confirm-description',
-    file: 'src/client/sync/SyncConfirmView.tsx',
+    file: 'src/client/sync/views/SyncConfirmView.tsx',
     redacted: R('<span className={css.confirmItemDesc}>{redact(it.description)}</span>'),
     bare: R('<span className={css.confirmItemDesc}>{it.description}</span>'),
     why: '同步差异项描述（引擎/宿主拼装；2026-10-04 收紧为确认列表的 .confirmItemDesc 描述列）',
@@ -276,7 +276,7 @@ const RENDER_POINTS: RenderPoint[] = [
   /* ---------------- 同步：仓库选择器（选择已有仓库 / 新建仓库） ---------------- */
   {
     id: 'sync-repo-picker-load-error',
-    file: 'src/client/sync/SyncRepositoryPicker.tsx',
+    file: 'src/client/sync/views/SyncRepositoryPicker.tsx',
     // t3：括号改走字典（common.parens，英文界面不得出现全角括号），脱敏点不变
     redacted: R("{t('repoPicker.loadFailed')}{t('common.parens', { text: redact(loadError) })}"),
     bare: R("{t('repoPicker.loadFailed')}{t('common.parens', { text: loadError })}"),
@@ -284,7 +284,7 @@ const RENDER_POINTS: RenderPoint[] = [
   },
   {
     id: 'sync-repo-picker-create-error',
-    file: 'src/client/sync/SyncRepositoryPicker.tsx',
+    file: 'src/client/sync/views/SyncRepositoryPicker.tsx',
     redacted: R('{createError !== null && <span className={css.formError}>{redact(createError)}</span>}'),
     bare: R('{createError !== null && <span className={css.formError}>{createError}</span>}'),
     why: '新建仓库失败文本（GitHub 校验消息可能回显仓库名/URL）',
@@ -364,21 +364,21 @@ const RENDER_POINTS: RenderPoint[] = [
   },
   {
     id: 'sync-confirm-apply-error-state',
-    file: 'src/client/sync/SyncConfirmView.tsx',
+    file: 'src/client/sync/views/SyncConfirmView.tsx',
     redacted: R("    } catch (err) {\n      setPhase('failed');\n      setError(redact(err instanceof Error ? err.message : String(err)));\n    }\n  };\n\n  const runCancel"),
     bare: R("    } catch (err) {\n      setPhase('failed');\n      setError(err instanceof Error ? err.message : String(err));\n    }\n  };\n\n  const runCancel"),
     why: '一致性应用失败原因（api.applyItems 抛出的宿主文本）由 Banner 直接渲染',
   },
   {
     id: 'sync-confirm-rollback-error-state',
-    file: 'src/client/sync/SyncConfirmView.tsx',
+    file: 'src/client/sync/views/SyncConfirmView.tsx',
     redacted: R("    } catch (err) {\n      setPhase('failed');\n      setError(redact(err instanceof Error ? err.message : String(err)));\n    }\n  };\n\n  const busy"),
     bare: R("    } catch (err) {\n      setPhase('failed');\n      setError(err instanceof Error ? err.message : String(err));\n    }\n  };\n\n  const busy"),
     why: '回滚失败原因（api.rollback 抛出的宿主文本）由 Banner 直接渲染',
   },
   {
     id: 'sync-confirm-result-warnings',
-    file: 'src/client/sync/SyncConfirmView.tsx',
+    file: 'src/client/sync/views/SyncConfirmView.tsx',
     redacted: R('result.warnings.map((w, i) => <li key={i}>{redact(w)}</li>)'),
     bare: R('result.warnings.map((w, i) => <li key={i}>{w}</li>)'),
     why: '应用结果 warnings（宿主按分区拼装，可能回显本地配置值/路径）逐条渲染',
@@ -386,7 +386,7 @@ const RENDER_POINTS: RenderPoint[] = [
   {
     id: 'sync-panel-push-warnings',
     // 2026-12-09：推送的两个弹窗下沉到 SyncPushDialogs，渲染点跟着搬（脱敏要求不变）
-    file: 'src/client/sync/SyncPushDialogs.tsx',
+    file: 'src/client/sync/views/SyncPushDialogs.tsx',
     redacted: R('reportView.warnings.map((w, i) => <li key={i}>{redact(w)}</li>)'),
     bare: R('reportView.warnings.map((w, i) => <li key={i}>{w}</li>)'),
     why: '推送结果 warnings 逐条渲染（同一类宿主文本）',

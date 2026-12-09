@@ -33,9 +33,9 @@ import {
   makeAnalysis, makeExportReport, makeImportResult, makeManifest, makePlan,
   makePlanItem,
 } from '../ui/shell/test-helpers.ts'
-import type { SyncConfirmItem, SyncStartResponse } from './sync/sync-api.ts'
-import { channelMapOf, defaultChannelSyncState } from './sync/sync-view.ts'
-import type { ChannelSyncState, SyncChannel } from './sync/sync-view.ts'
+import type { SyncConfirmItem, SyncStartResponse } from './sync/api/sync-api.ts'
+import { channelMapOf, defaultChannelSyncState } from './sync/store/sync-view.ts'
+import type { ChannelSyncState, SyncChannel } from './sync/store/sync-view.ts'
 import { SYNC_CHANNELS } from '../utils/shared-constants.ts'
 import type { MarketListItem, MarketDownloadResult } from '../market/types.ts'
 

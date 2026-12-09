@@ -7,9 +7,9 @@
  * 是最需要单测的地方，而组件层在本仓库没有测试框架（见 AGENTS.md）。
  */
 import { decideSyncEntry, hasMergeBaseline } from './merge-view.ts'
-import type { MergePreviewResponse, SyncApi, SyncPushPayload, SyncV2RunResponse } from './sync-api.ts'
-import type { TranslateNS } from '../client-types.ts'
-import type { SectionId } from '../../schema/types.ts'
+import type { MergePreviewResponse, SyncApi, SyncPushPayload, SyncV2RunResponse } from '../api/sync-api.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import type { SectionId } from '../../../schema/types.ts'
 
 export interface SmartSyncDeps {
   api: SyncApi

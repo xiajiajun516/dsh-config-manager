@@ -23,7 +23,7 @@ import path from 'node:path'
 
 import { midEllipsis } from './mid-ellipsis.ts'
 import { midEllipsis as fromSnapshotsView } from '../backup/snapshots-view.ts'
-import { midEllipsis as fromHistoryModel } from '../../client/sync/history-model.ts'
+import { midEllipsis as fromHistoryModel } from '../../client/sync/store/history-model.ts'
 
 /** 定义点形状（函数声明 / 函数表达式赋值）；使用前必须剥注释，勿直接 indexOf 锚字符串。 */
 const DEFINITION_RE = /\b(?:export\s+)?(?:function|const|let|var)\s+midEllipsis\b/
@@ -146,8 +146,8 @@ test('收敛守卫：原定义点改为引用（两处再导出；第三处调�
     'snapshots-view.ts 应以再导出引用唯一实现',
   )
   assert.match(
-    read('client/sync/history-model.ts'),
-    /export\s*\{\s*midEllipsis\s*\}\s*from\s*'\.\.\/\.\.\/ui\/shell\/mid-ellipsis\.ts'/,
+    read('client/sync/store/history-model.ts'),
+    /export\s*\{\s*midEllipsis\s*\}\s*from\s*'[^']*ui\/shell\/mid-ellipsis\.ts'/,
     'history-model.ts 应以再导出引用唯一实现',
   )
   // UI v3（2026-10-06）：首页与设置弹窗的「备份位置」整组下线（用户要求），HomePanel 不再渲染

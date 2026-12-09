@@ -25,10 +25,10 @@ import {
   normalizeApplySkipped,
 } from './apply-skipped.ts';
 import type { ApplySkippedTranslate } from './apply-skipped.ts';
-import { en as syncEn, zh as syncZh } from './sync-locales.ts';
+import { en as syncEn, zh as syncZh } from '../i18n/sync-locales.ts';
 
 // EOL 归一：源码守卫在入口折 LF，避免 CRLF 检出把整段字面量拆开。
-const confirmView = readFileSync(new URL('./SyncConfirmView.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const confirmView = readFileSync(new URL('../views/SyncConfirmView.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 /**
  * 复刻宿主 `translate()` 的插值（`dsh-client-locale/lib/client.js` 只有
@@ -140,7 +140,7 @@ test('apply-skipped-copy: 两条分支逐字、en 零 CJK 无 plural、m=0 不�
   assert.doesNotMatch(applySkippedText({ n: 1, m: 0 }, enText), /plugin/i);
 
   // 判据与宿主同源：前缀必须等于 `src/adapters/plugins.ts` 的 `PLUGIN_NPM_ITEM_PREFIX`
-  const hostPlugins = readFileSync(new URL('../../adapters/plugin/plugins.ts', import.meta.url), 'utf8');
+  const hostPlugins = readFileSync(new URL('../../../adapters/plugin/plugins.ts', import.meta.url), 'utf8');
   assert.match(hostPlugins, /PLUGIN_NPM_ITEM_PREFIX = 'plugin:'/, '宿主前缀常量已变，客户端判据须同步');
   assert.equal(isPluginSkipItemId('plugin:a'), true);
   assert.equal(isPluginSkipItemId('plugin'), false);

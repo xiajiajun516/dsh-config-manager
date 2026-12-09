@@ -8,11 +8,11 @@
  * 四段：选快照 → 选对象 → 确认 → 结果。不可逆操作，所以每段都把「写什么、留没留副本、
  * 哪几个失败」说到能被代码逐条证明为止。
  */
-import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, Card, Checkbox, Empty } from '../common/primitives/ui.tsx'
-import css from '../config-manager.module.css'
-import type { SyncSnapshotLite } from './sync-api.ts'
-import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import { Badge, Banner, Button, Card, Checkbox, Empty } from '../../common/primitives/ui.tsx'
+import css from '../../config-manager.module.css'
+import type { SyncSnapshotLite } from '../api/sync-api.ts'
+import type { SyncV2SnapshotObjects } from '../../../sync/v2/view-types.ts'
 import {
   failedItems,
   restoreCoverage,
@@ -22,7 +22,7 @@ import {
   type RestorePlanSummary,
   type RestoreRunResult,
   type RestoreSelection,
-} from '../../ui/sync/sync-restore.ts'
+} from '../../../ui/sync/sync-restore.ts'
 
 export interface RestoreSnapshotPickerProps {
   snapshots: readonly SyncSnapshotLite[]

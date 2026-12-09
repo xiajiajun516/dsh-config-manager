@@ -189,7 +189,7 @@ test('i18n-08 英文字典不留 (s)/(ies) 括号式复数（今日起由 plural
     .filter((name) => name.endsWith('.ts'))
     .sort()
     .map((name) => '../../client/locales/' + name);
-  for (const rel of [...splitDicts, '../../client/sync/sync-locales.ts', '../../client/market/market-locales.ts', '../../client/recovery/recovery-locales.ts']) {
+  for (const rel of [...splitDicts, '../../client/sync/i18n/sync-locales.ts', '../../client/market/market-locales.ts', '../../client/recovery/recovery-locales.ts']) {
     const text = readFileSync(new URL(rel, import.meta.url), 'utf8');
     for (const line of text.split('\n')) {
       if (/\((s|ies)\)/.test(line) && !/http\(s\)/.test(line) && /:\s*'/.test(line)) offenders.push(rel + ' :: ' + line.trim());

@@ -160,3 +160,29 @@ foreign/claude-sessions.ts                    ← 没移
 **为什么根上留 29 而不是再切一层**：剩余全是**同步分区适配器 + 横切件**（`settings` `providers` `prompts`
 `skills` `ui` `units` `credentials` 各自一个分区一个文件），按分区再开 12 个单文件目录只会让
 `index.ts` 的 import 面碎成 12 段、收益为负。等根真超 40 再按 `sections/` 收。
+
+---
+
+## 5.7 `src/client/sync/` 76 源码文件 → 8 个职责目录（2026-12-09 落表）
+
+**先纠一个数**：物理文件 82，其中 6 个 `.dsh-ops-update-*.lock` 被 `.gitignore:56` 忽略、未追踪，
+不是源码。`check-layout` 按 `CODE_EXT` 计数 ⇒ **源码平铺数是 76**，`LEGACY_FLAT` 原来那座数是对的。
+迁完平铺归零，登记行整行删除。
+
+| 目标目录 | 文件数 | 成员 |
+| --- | ---: | --- |
+| `store/` | 27 | 纯逻辑（无 JSX）：`config-*` `history-model` `merge-*` `preview-failure` `probe-view` `remote-*` `apply-skipped` `sync-entry` `sync-view`（含各自测试，`SyncHistoryView.test.ts` 实测测 `history-model.ts` 故归此） |
+| `views/` | 17 | 整屏与段视图：`SyncPanel` `SyncPageTop` `SyncConfirmView` `SyncDiffView` `SyncMergeTask` `SyncConflictDetail` `SyncRestoreViews` `SyncChannelSection` `SyncSecuritySection` `SyncRepositoryPicker` `SyncPushDialogs` `SyncLogList` `SyncProbeRow` `SyncActivityBar` `PushReportSections` `UnreadableSnapshotsBanner` + `sync-confirm-view.test.ts` |
+| `guards/` | 13 | **跨文件**源码级守卫（无单一被测实现）：4 个 `*-wiring.test` + `SyncSettingsView.test` + `sync-sy0*` ×2 + `sync-panel-clear` + `sync-push-*` ×3 + `sync-settings-plugin-data` + `plugin-switch-source-guard` |
+| `cards/` | 7 | `*Card.tsx` + `SyncChannelSkeleton` |
+| `dialogs/` | 6 | 6 个 `*Dialog.tsx` |
+| `api/` | 2 | `sync-api.ts` + 测试（唯一 fetch 面） |
+| `hooks/` | 2 | `use-sync-diff` / `use-sync-progress` |
+| `i18n/` | 2 | `sync-locales.ts` + 测试（`i18n-scan` 的两张清单同步改） |
+| **合计** | **76** | 根上不留文件 |
+| `v2/` | 10 | **原样不动**（既有结构） |
+
+分组轴 = 职责；测试跟被测实现同目录（AGENTS「`*.test.ts` 与实现同目录」），只有**跨文件**守卫进 `guards/`。
+
+**docs 里的旧路径不刷**：`docs/archive/*` 是只读存档；`docs/evidence/*`、`docs/plans/*` 是当时记录，
+改掉会让「那一刻的事实」失去可核性。代码与守卫（会红的）与 `AGENTS.md` 同轮改。

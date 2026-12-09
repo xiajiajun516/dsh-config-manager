@@ -771,9 +771,9 @@ test('t88 跨侧常量守卫：S3 兼容商清单与云端点密钥槽位引用�
   assert.ok(cfgSrc.includes('export { S3_COMPAT_PROVIDERS, GIST_PROVIDER, CLOUD_SYNC_PROVIDERS };'), 'sync-config.ts 必须 re-export 兼容商清单');
   const uiSrc = await fs.readFile(path.join(srcRoot, 'ui', 'sync', 'sync-settings-view.ts'), 'utf8');
   assert.ok(!uiSrc.includes(providerNeedle), 'UI 侧不得再抄一份兼容商字面量（必须是共享常量别名）');
-  const viewSrc = await fs.readFile(path.join(srcRoot, 'client', 'sync', 'sync-view.ts'), 'utf8');
+  const viewSrc = await fs.readFile(path.join(srcRoot, 'client', 'sync', 'store', 'sync-view.ts'), 'utf8');
   assert.ok(
-    viewSrc.includes("export { cloudSecretRefName } from '../../utils/shared-constants.ts';"),
+    viewSrc.includes('export { cloudSecretRefName } from') && viewSrc.includes('utils/shared-constants.ts'),
     'client 侧必须 re-export 共享派生函数（不得自己再实现一遍）',
   );
 });

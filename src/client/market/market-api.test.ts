@@ -221,7 +221,7 @@ test('M-09 源码守卫：市场两文件不再出现 error.syncTimeout（改走
 
 test('M-10 源码守卫：sync-api.ts 仍用 error.syncTimeout（同步族语义不扩散）', () => {
   assert.ok(
-    readRelative('../sync/sync-api.ts').includes("timeoutKey: 'error.syncTimeout'"),
+    readRelative('../sync/api/sync-api.ts').includes("timeoutKey: 'error.syncTimeout'"),
     'sync-api.ts 必须保留同步族超时键 timeoutKey: error.syncTimeout',
   );
 });

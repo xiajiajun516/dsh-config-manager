@@ -32,7 +32,7 @@ const API_FILES = [
   'src/client/market/market-api.ts',
   'src/client/market/my-configs-api.ts',
   'src/client/recovery/recovery-api.ts',
-  'src/client/sync/sync-api.ts',
+  'src/client/sync/api/sync-api.ts',
 ] as const;
 
 /**

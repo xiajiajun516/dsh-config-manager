@@ -49,7 +49,8 @@ const LEGACY_FLAT = new Map([
   // `ui` 已切割（2026-12-09，119 → 14 个流程子目录：sync / import / overview / session /
   // backup / profiles / rollback / selection / library / shell / coverage / i18n / foreign / export），
   // 平铺 0 —— 登记行随之删除（棘轮只许降）。
-  ['client/sync', 76],
+  // `client/sync` 已切割（2026-12-09，76 → 8 个职责目录 store / views / guards / cards / dialogs /
+  // api / hooks / i18n，`v2/` 原样保留），平铺 0 —— 登记行随之删除（棘轮只许降）。
   ['utils', 59], // 75 → 59（2026-12-09：`session-*` 16 文件已进 `utils/session/`）
   // `adapters` 已切割（2026-12-09，58 → 8 个域目录 plugin / attachments / sessions / files /
   // workspaces / extras / mcp / self），平铺 29 ≤ 上限 40 —— 登记行随之删除（棘轮只许降）。

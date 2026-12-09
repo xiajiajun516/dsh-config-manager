@@ -13,7 +13,7 @@
  *  3. **取数失败静默**：进度是锦上添花的反馈，取不到不能影响同步本身。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { SyncApi } from './sync-api.ts'
+import type { SyncApi } from '../api/sync-api.ts'
 
 /** 轮询间隔：1 s。同步在飞期间才跑，用户正盯着这一段。 */
 export const SYNC_PROGRESS_POLL_MS = 1000

@@ -12,9 +12,9 @@
  * 并且给出「取消」。**进度条本身仍是不定态** —— 确定态要写内联宽度，而整块视图只许一处
  * `style=`（`view-04`），那一处已经给了任务卡的进度条。
  */
-import type { TranslateNS } from '../client-types.ts'
-import { Button } from '../common/primitives/ui.tsx'
-import css from '../config-manager.module.css'
+import type { TranslateNS } from '../../client-types.ts'
+import { Button } from '../../common/primitives/ui.tsx'
+import css from '../../config-manager.module.css'
 
 export interface SyncActivityBarProps {
   /** 'preview' = 正在拉远端快照做合并预览（最慢）；'sync' = 正在导入/同步。 */

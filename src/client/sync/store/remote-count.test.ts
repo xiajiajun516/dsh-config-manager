@@ -12,11 +12,11 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { TranslateNS } from '../client-types.ts';
-import { zhUiT } from '../../ui/i18n/i18n.ts';
-import { en as syncEn, zh as syncZh } from './sync-locales.ts';
+import type { TranslateNS } from '../../client-types.ts';
+import { zhUiT } from '../../../ui/i18n/i18n.ts';
+import { en as syncEn, zh as syncZh } from '../i18n/sync-locales.ts';
 import { remoteCountText, remoteCountTone } from './remote-count.ts';
-import type { SyncPushPreviewView } from './sync-api.ts';
+import type { SyncPushPreviewView } from '../api/sync-api.ts';
 import { pushPreviewView } from './sync-view.ts';
 
 /** 字典对象 → TranslateNS（支持 {name}；缺键回退键名，与运行时同口径）。与 history-model.test.ts 同款。 */

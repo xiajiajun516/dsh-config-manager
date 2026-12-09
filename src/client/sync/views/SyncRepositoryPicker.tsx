@@ -18,17 +18,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 
-import type { TranslateNS } from '../client-types.ts'
-import { redact } from '../../security/redaction.ts'
-import { Button } from '../common/primitives/ui.tsx'
-import { Select } from '../common/primitives/Select.tsx'
-import { toast } from '../common/feedback/toast-store.ts'
-import type { SyncApi } from './sync-api.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import { redact } from '../../../security/redaction.ts'
+import { Button } from '../../common/primitives/ui.tsx'
+import { Select } from '../../common/primitives/Select.tsx'
+import { toast } from '../../common/feedback/toast-store.ts'
+import type { SyncApi } from '../api/sync-api.ts'
 import {
   formatRepoUpdatedAt, repoCreateBody, repoNameError, repoPickerOptions, repoPickerRepos,
   repoPickerValueFor, shouldAutoLoadRepos, REPO_PICKER_CREATE_VALUE, type RepoNameError, type RepoPickerRepo,
-} from '../../ui/sync/sync-repository-picker.ts'
-import css from '../config-manager.module.css'
+} from '../../../ui/sync/sync-repository-picker.ts'
+import css from '../../config-manager.module.css'
 
 export interface SyncRepositoryPickerProps {
   /** 弹窗是否打开：关闭时收起新建表单（与 SyncSectionPickerDialog 的视图复位同款纪律） */

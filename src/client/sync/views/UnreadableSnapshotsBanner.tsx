@@ -8,8 +8,8 @@
  * 为什么单独成文件（t42 物理拆分约定）：主文件 `SyncPanel.tsx` 有行数棘轮，展示段一律拆出去；
  * 与 `SyncChannelEntryCard` / `SecurityOptionsCard` 等渲染段同级平铺。
  */
-import type { TranslateNS } from '../client-types.ts'
-import { Banner } from '../common/primitives/ui.tsx'
+import type { TranslateNS } from '../../client-types.ts'
+import { Banner } from '../../common/primitives/ui.tsx'
 
 /** 展示用：只留文件名（宿主回传的是快照文件路径，目录部分对用户无意义）。 */
 function baseName(file: string): string {

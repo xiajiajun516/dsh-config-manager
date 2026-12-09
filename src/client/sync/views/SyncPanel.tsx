@@ -41,35 +41,35 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { TranslateNS } from '../client-types.ts'
-import type { SyncPullReport, SyncPushReport } from '../../sync/sync-engine.ts'
-import type { SectionId } from '../../schema/types.ts'
-import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { toast } from '../common/feedback/toast-store.ts'
-import { redact } from '../../security/redaction.ts'
-import { copyTextToClipboard } from '../common/infra/clipboard.ts'
-import { sectionLabeler } from '../common/data/section-labels.ts'
-import { runStore, toSyncStoreSlice, type SyncConfirmDecisions, type SyncStoreSlice } from '../run-store.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import type { SyncPullReport, SyncPushReport } from '../../../sync/sync-engine.ts'
+import type { SectionId } from '../../../schema/types.ts'
+import { ErrorBanner } from '../../common/feedback/ErrorBanner.tsx'
+import { toast } from '../../common/feedback/toast-store.ts'
+import { redact } from '../../../security/redaction.ts'
+import { copyTextToClipboard } from '../../common/infra/clipboard.ts'
+import { sectionLabeler } from '../../common/data/section-labels.ts'
+import { runStore, toSyncStoreSlice, type SyncConfirmDecisions, type SyncStoreSlice } from '../../run-store.ts'
 import type {
   AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, SyncApi,
   SyncPushPayload, SyncPushPreviewView, SyncStartResponse, SyncStatusResponse,
-} from './sync-api.ts'
-import { describeSyncV2Run, runV2SyncAndClassify } from './sync-entry.ts'
-import { skipReasonKey } from './history-model.ts'
-import { consumeMergeDecision } from './merge-request.ts'
-import { reportPreviewFailure } from './preview-failure.ts'
-import { savedConfigState } from './config-save-state.ts'
-import { formPatchFromStatus, markDirty, resetDirty } from './config-dirty.ts'
-import { clearedChannelFormFields, prepareClear, shouldDiscardSaveResult } from './config-clear-guard.ts'
+} from '../api/sync-api.ts'
+import { describeSyncV2Run, runV2SyncAndClassify } from '../store/sync-entry.ts'
+import { skipReasonKey } from '../store/history-model.ts'
+import { consumeMergeDecision } from '../store/merge-request.ts'
+import { reportPreviewFailure } from '../store/preview-failure.ts'
+import { savedConfigState } from '../store/config-save-state.ts'
+import { formPatchFromStatus, markDirty, resetDirty } from '../store/config-dirty.ts'
+import { clearedChannelFormFields, prepareClear, shouldDiscardSaveResult } from '../store/config-clear-guard.ts'
 import {
   channelMapOf, channelStateMap, computeGithubLoginView, defaultChannelSyncState,
   githubPollMessage, isClientChannel, pushDoneToastKey, pushReportView, readStoredChannel, sectionCountsOf,
   initialSyncSections, normalizeSessionsLimit, syncSectionOptions, writeStoredChannel, SYNC_CHANNEL_ORDER,
   failureDetailSuffix, isAutosyncUnavailable,
-} from './sync-view.ts'
+} from '../store/sync-view.ts'
 import type {
   ChannelSyncState, GithubLoginPhase, SyncChannel, SyncSectionOption,
-} from './sync-view.ts'
+} from '../store/sync-view.ts'
 // t42：可测纯逻辑下沉到 src/ui（框架无关、node 可测）；本组件只做装配。
 import {
   buildSelectionRequest, buildSyncChannelBody, buildSyncConfigBody, buildSyncPushBody,
@@ -78,26 +78,26 @@ import {
   needsSessionInventory, saveQueueOnFlush, saveQueueOnRequest, saveQueueOnSettled, syncChannelSkeletonPlan, toggleSectionSelection,
   validateCloudForm, DEFAULT_S3_PROVIDER,
   SYNC_CONFIG_SAVE_DEBOUNCE_MS,
-} from '../../ui/sync/sync-settings-view.ts'
-import type { CloudFormIssue, SaveQueueState, SyncChannelSkeletonPlan, SyncFormSnapshot } from '../../ui/sync/sync-settings-view.ts'
+} from '../../../ui/sync/sync-settings-view.ts'
+import type { CloudFormIssue, SaveQueueState, SyncChannelSkeletonPlan, SyncFormSnapshot } from '../../../ui/sync/sync-settings-view.ts'
 // t42 物理拆分：渲染段各自成文件（本领域目录平铺，不新增子目录），主文件只做装配
-import { SyncChannelCard } from './SyncChannelCard.tsx'
+import { SyncChannelCard } from '../cards/SyncChannelCard.tsx'
 import { SyncChannelSection } from './SyncChannelSection.tsx'
-import { AddChannelCard } from './AddChannelCard.tsx'
-import { ChannelConfigDialog } from './ChannelConfigDialog.tsx'
-import { ChannelClearConfirmDialog } from './ChannelClearConfirmDialog.tsx'
-import { SyncSettingsDialog } from './SyncSettingsDialog.tsx'
-import type { SelectionSection } from '../../ui/selection/selection-model.ts'
-import type { ExportPreviewResponse } from '../api.ts'
+import { AddChannelCard } from '../cards/AddChannelCard.tsx'
+import { ChannelConfigDialog } from '../dialogs/ChannelConfigDialog.tsx'
+import { ChannelClearConfirmDialog } from '../dialogs/ChannelClearConfirmDialog.tsx'
+import { SyncSettingsDialog } from '../dialogs/SyncSettingsDialog.tsx'
+import type { SelectionSection } from '../../../ui/selection/selection-model.ts'
+import type { ExportPreviewResponse } from '../../api.ts'
 import { SyncLogList } from './SyncLogList.tsx'
 import { SyncPushDialogs } from './SyncPushDialogs.tsx'
-import { SyncV2Section } from './v2/SyncV2Section.tsx'
-import { SyncDiffDialog } from './SyncDiffDialog.tsx'
-import { SyncRestoreDialog } from './SyncRestoreDialog.tsx'
+import { SyncV2Section } from '../v2/SyncV2Section.tsx'
+import { SyncDiffDialog } from '../dialogs/SyncDiffDialog.tsx'
+import { SyncRestoreDialog } from '../dialogs/SyncRestoreDialog.tsx'
 import { SyncPageTop } from './SyncPageTop.tsx'
-import { useSyncLogScroll, useSyncPageTopState } from './use-sync-diff.ts'
-import { useSyncV2LiveProgress } from './use-sync-progress.ts'
-import css from '../config-manager.module.css'
+import { useSyncLogScroll, useSyncPageTopState } from '../hooks/use-sync-diff.ts'
+import { useSyncV2LiveProgress } from '../hooks/use-sync-progress.ts'
+import css from '../../config-manager.module.css'
 
 export interface SyncPanelProps {
   api: SyncApi

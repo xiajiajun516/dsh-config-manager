@@ -222,7 +222,7 @@ export const KNOWN_CATALOG_FILES: readonly string[] = [
   'src/client/history/history-locales.ts',   // historyZh/historyEn
   'src/client/market/market-locales.ts',     // marketZh/marketEn
   'src/client/recovery/recovery-locales.ts', // recoveryZh/recoveryEn
-  'src/client/sync/sync-locales.ts',         // syncZh/syncEn
+  'src/client/sync/i18n/sync-locales.ts',         // syncZh/syncEn
   'src/migrations/messages-migrations.ts',   // zh/en 由 src/core/messages-core.ts 的 registerMessageCatalog 注册
   'src/client/chat/chat-locales.ts',         // 聊天内「↺ 回退」入口的独立字典（captain 登记 2026-10-10）
   // tech-debt #22（2026-11）拆分：src/client/locales.ts 按页面域拆成下面 15 本，聚合器仍在清单首条。
@@ -611,7 +611,7 @@ export const EN_CATALOG_FILES: readonly string[] = [
   'src/client/history/history-locales.ts',
   'src/client/market/market-locales.ts',
   'src/client/recovery/recovery-locales.ts',
-  'src/client/sync/sync-locales.ts',
+  'src/client/sync/i18n/sync-locales.ts',
   'src/client/chat/chat-locales.ts',
   'locale/en.json',
 ];

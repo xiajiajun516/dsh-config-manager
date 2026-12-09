@@ -26,27 +26,27 @@
  *  - 错误消息由 Host 侧已脱敏（GitTransport 统一 [REDACTED]），UI 侧再经 ErrorBanner redact 兜底；
  *  - 本文件不 import 任何 node 模块（纯浏览器 bundle；sync-engine 仅作 type-only 引用）。
  */
-import type { SyncPullReport, SyncPushPreview, SyncPushReport } from '../../sync/sync-engine.ts';
-import type { SyncTransportType as HostSyncTransportType } from '../../sync/sync-config.ts';
+import type { SyncPullReport, SyncPushPreview, SyncPushReport } from '../../../sync/sync-engine.ts';
+import type { SyncTransportType as HostSyncTransportType } from '../../../sync/sync-config.ts';
 // 云端点通道的**回传视图**（只带 secretStored 布尔，绝无密钥值）：类型直接取宿主声明处，
 // type-only 引用打包时被擦除，不会把 sync-config.ts 的 node:fs 带进浏览器产物。
-import type { CloudGistChannelView, CloudS3ChannelView } from '../../sync/sync-config.ts';
-import type { PathMapping, PlanItemKind, SessionFormatDisposition } from '../../core/types.ts';
-import type { SectionId } from '../../schema/types.ts';
+import type { CloudGistChannelView, CloudS3ChannelView } from '../../../sync/sync-config.ts';
+import type { PathMapping, PlanItemKind, SessionFormatDisposition } from '../../../core/types.ts';
+import type { SectionId } from '../../../schema/types.ts';
 // 风险等级只在类型位置出现（type-only ⇒ 打包时擦除，不会把注册表实现带进浏览器产物）
-import type { SectionRiskTier } from '../../schema/section-registry.ts';
-import type { ConsultReport } from '../../core/migration-consult.ts';
-import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/infra/http.ts';
-import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/infra/routes.ts';
-import type { SyncV2Result } from '../../ui/sync-v2/availability.ts';
-import type { SyncV2DashboardView, SyncV2DevicesView, SyncV2DiffView, SyncV2RestoreResult, SyncV2TaskRow } from '../../ui/sync-v2/read-models.ts'
+import type { SectionRiskTier } from '../../../schema/section-registry.ts';
+import type { ConsultReport } from '../../../core/migration-consult.ts';
+import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../../common/infra/http.ts';
+import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../../common/infra/routes.ts';
+import type { SyncV2Result } from '../../../ui/sync-v2/availability.ts';
+import type { SyncV2DashboardView, SyncV2DevicesView, SyncV2DiffView, SyncV2RestoreResult, SyncV2TaskRow } from '../../../ui/sync-v2/read-models.ts'
 // 快照对象清单的形状在零依赖的 `src/sync/v2/view-types.ts`（与 `restore` 的入参同一份契约）；
 // type-only 引用打包时被擦除，不会把引擎实现带进浏览器产物。
-import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts';
-import type { SyncV2TaskAction } from '../../ui/sync-v2/task-actions.ts';
-import type { ExportPreviewResponse } from '../api.ts';
-import type { UiT } from '../../ui/i18n/i18n.ts';
-import { repoCreateBody } from '../../ui/sync/sync-repository-picker.ts';
+import type { SyncV2SnapshotObjects } from '../../../sync/v2/view-types.ts';
+import type { SyncV2TaskAction } from '../../../ui/sync-v2/task-actions.ts';
+import type { ExportPreviewResponse } from '../../api.ts';
+import type { UiT } from '../../../ui/i18n/i18n.ts';
+import { repoCreateBody } from '../../../ui/sync/sync-repository-picker.ts';
 
 /** 同步端点常量：**唯一来源** = `common/routes.ts`（W4 单点化），此处重导出保持既有导入面。 */
 export { SYNC_API };

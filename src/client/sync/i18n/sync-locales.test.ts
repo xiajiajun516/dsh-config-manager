@@ -12,7 +12,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { en as syncEn, zh as syncZh } from './sync-locales.ts'
-import { skipReasonKey } from './history-model.ts'
+import { skipReasonKey } from '../store/history-model.ts'
 
 /** ICU 复数段：`{name, plural, …}`（宿主不解析，任何语言的值里都不该出现）。 */
 const PLURAL = /\{\w+,\s*plural,/

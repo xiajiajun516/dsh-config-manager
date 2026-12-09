@@ -30,7 +30,7 @@ import {
  * 语义是通用的「原因 token → 人话」（running / conflict / locked / network…）——
  * 备份与同步的跳过原因同域，所以这里直接复用，**不另建第二份**。
  */
-import { describeSkipReason } from '../sync/history-model.ts'
+import { describeSkipReason } from '../sync/store/history-model.ts'
 import { runStore } from '../run-store.ts'
 import { beginFlight, isInFlight, useFlight } from '../in-flight.ts'
 import type { ConfigManagerApi } from '../api.ts'
