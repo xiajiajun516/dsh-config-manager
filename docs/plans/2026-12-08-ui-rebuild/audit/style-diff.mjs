@@ -28,7 +28,7 @@ const HARNESS_DIR = join(HERE, 'harness')
 
 /* ---------- 参数 ---------- */
 function parseArgs(argv) {
-  const out = { space: 'library-page', screen: 'library', screens: null, only: null, json: null, md: null, emitMap: false, designViewport: '1280x800', verbose: false }
+  const out = { space: 'library-page', screen: 'library', screens: null, only: null, json: null, md: null, emitMap: false, designViewport: '1280x800', settle: 300, verbose: false }
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]
     const next = () => argv[++i]
@@ -40,6 +40,8 @@ function parseArgs(argv) {
     else if (a === '--emit-map') out.emitMap = true
     else if (a === '--design-viewport') out.designViewport = next()
     else if (a === '--screens') out.screens = next()
+    /* 交互重放型夹具（点开弹窗 / 台账 / 预览）要等它点完才发现：默认 300ms 只够静态屏 */
+    else if (a === '--settle') out.settle = Number(next())
     else if (a === '--verbose') out.verbose = true
     else if (a === '--help' || a === '-h') { console.log(readFileSync(import.meta.filename, 'utf8').split('*/')[0]); process.exit(0) }
     else throw new Error(`unknown arg: ${a}`)
@@ -224,7 +226,7 @@ if (args.verbose) console.log(`slot ${slot.raw} padding=${slot.padding} → 夹�
 const implPage = await browser.newPage({ viewport: { width: slot.width, height: slot.height }, deviceScaleFactor: 1 })
 await implPage.goto(implUrl)
 await implPage.waitForFunction(() => document.querySelector('#root')?.children.length > 0, null, { timeout: 10000 })
-await implPage.waitForTimeout(300)
+await implPage.waitForTimeout(args.settle)
 
 const props = STYLE_PROPS
 const results = []

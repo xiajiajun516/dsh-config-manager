@@ -229,7 +229,8 @@ const envApi: any = {
     templates: envTemplates,
     currentSessionFormatVersion: 2,
   }),
-  profileDetail: () => Promise.resolve(null),
+  /* 稿「档案 · 抽屉」要 web 的正文；其余档案按实现口径返回 null（详情只读一次） */
+  profileDetail: (name: string) => Promise.resolve(name === 'web' ? envProfileDetail : null),
   getDiskUsage: () => Promise.resolve(envDiskReport),
   cleanupDiskUsage: () => Promise.resolve({ cleaned: [], errors: [] }),
   runCoverageAudit: () => Promise.resolve({
@@ -260,16 +261,16 @@ const envRecoveryApi: any = {
   clearSafeMode: () => Promise.resolve({ ok: true, cleared: false }),
   repairSession: () => Promise.resolve({ ok: true }),
   rollbackSessionRepair: () => Promise.resolve({ ok: true }),
-  rollbackPoints: () => Promise.resolve(envRollback),
-  rollbackPrefs: () => Promise.resolve({ rollbackEnabled: false, maxPerSession: 20, maxTotal: 50 }),
-  rollbackPointStorage: () => Promise.resolve({ rollbackEnabled: false, pointsBytes: Math.round(38.2 * MB_E), pointCount: 24 }),
+  rollbackPoints: () => Promise.resolve(envRollbackList),
+  rollbackPrefs: () => Promise.resolve({ ok: true, rollbackEnabled: true, rollbackActive: false, maxRecordsPerSession: 20, maxRecords: 50 }),
+  rollbackPointStorage: () => Promise.resolve(envRollbackList.storage),
   setRollbackEnabled: () => Promise.resolve({ ok: true }),
-  rollbackPointPreview: () => Promise.resolve(null),
+  rollbackPointPreview: () => Promise.resolve(envRollbackPreview),
   rollbackPointFileDiff: () => Promise.resolve({ changes: [] }),
   restoreRollbackPoint: () => Promise.resolve({ ok: true }),
   removeRollbackPoint: () => Promise.resolve({ ok: true }),
   purgeRollbackPoints: () => Promise.resolve({ removed: 0 }),
-  layoutRepairSessions: () => Promise.resolve({ ok: true, applied: 0 }),
+  layoutRepairSessions: () => Promise.resolve(envLayoutPlan),
 }
 
 const envIncidentApi: any = {
@@ -279,13 +280,161 @@ const envIncidentApi: any = {
   rescueOff: () => Promise.resolve({ ok: true }),
 }
 
-/** 三个环境屏共用这一棵树；差别只在 store 的 subView 与 api 数据。 */
-function EnvBody() {
+/* ================= 第二批（夜间）：另外 8 屏的数据 =================
+   12 屏 → 6 个渲染单元（照 `.tmp/design/environment-page/` 逐条抄）：
+     A 健康：静态 / 有事态（band alert + 4 条待办 + 4 张卡换数） → env-health / env-health-attention
+     B 事故处置：健康页 + 选中一条 incident                     → env-incident-drawer
+     C 档案：列表 / 列表 + 详情                                 → env-profiles / env-profile-drawer
+     D 修复首页（3 张进入卡 + 子页头）                          → env-repair
+     E 修复子页：布局归位 / 会话体检                            → env-repair-layout / env-repair-sessions
+     F 回滚：台账 / 回退预览                                    → env-rollback / env-rollback-preview
+   实现侧现状：A 有（缺 band 与待办），B 有卡无抽屉，C 是弹窗不是侧抽屉，
+   D/E/F **没有子页** —— 它们渲染的是「维护与诊断」整页。这三类差异里的「缺」是 W154 的范围，
+   不是 CSS 能补的，报告里单独归类。 */
+
+/** 稿「布局归位」计划：归位 2（隔离 1 · 待选定 1）· 只报告 1。
+    注意：实现把「待选定」这条算成不可执行（applies=false），`sessionLayoutPlanActionableRows`
+    只数 applies 的条 → 卡上会写「待归位 1 条」而稿写 2 条。这是口径差，照实报，不调数据凑。 */
+const envLayoutPlan: any = {
+  ok: true,
+  readOnly: true,
+  summary: { scanned: 6, ok: 0, move: 0, rewriteMove: 0, skip: 1, keep: 1, quarantine: 1, duplicates: 1 },
+  actions: [
+    { unitId: 'ghost/sess-g7h8', sessionId: 'sess-g7h8', kind: 'quarantine', fromProjectKey: 'ghost', reason: 'duplicate-id', applies: true },
+    { unitId: 'old-lab/sess-c3d4', sessionId: 'sess-c3d4', kind: 'quarantine', fromProjectKey: 'old-lab', reason: 'duplicate-id', applies: false },
+    { unitId: 'lab/sess-i9j0', sessionId: 'sess-i9j0', kind: 'skip', fromProjectKey: 'lab', reason: 'no-cwd', applies: false },
+  ],
+  needsAttention: true,
+  needsKeep: ['sess-c3d4'],
+}
+
+/** 稿台账：整理会议记录 12 点 / 实验分支对比 6 / 迁移前咨询 4 / 新会话 2 = 24 点。
+    稿页头写「6 个会话」，与它自己 4 行台账矛盾 → 照 4 行抄（矛盾记进报告，不算还原度）。 */
+const envRollbackPoints: any[] = (() => {
+  const base = new Date('2026-12-08T09:12:00').getTime()
+  const groups = [
+    { sessionId: 'sess-a1b2', title: '整理会议记录', count: 12, firstTurn: 1, unit: 'dsh/projects' },
+    { sessionId: 'sess-c3d4', title: '实验分支对比', count: 6, firstTurn: 7, unit: 'dsh/projects' },
+    { sessionId: 'sess-e5f6', title: '迁移前咨询', count: 4, firstTurn: 13, unit: 'dsh/projects' },
+    { sessionId: 'sess-g7h8', title: '新会话', count: 2, firstTurn: 17, unit: 'dsh/home' },
+  ]
+  const rows: any[] = []
+  let step = 0
+  for (const g of groups) {
+    for (let i = 0; i < g.count; i += 1) {
+      step += 1
+      const turn = g.firstTurn + g.count - 1 - i
+      rows.push({
+        id: `rp-${g.sessionId}-${String(i + 1)}`,
+        createdAt: base - step * 3 * 3600 * 1000,
+        sessionId: g.sessionId,
+        unitId: `${g.unit}/${g.sessionId}`,
+        title: g.title,
+        turn,
+        boundarySeq: turn * 10,
+        kind: i === 1 ? 'guard' : 'auto',
+        protected: false,
+        incomplete: i === 2,
+        note: null,
+        spreadMs: 1200,
+        segments: [
+          { state: 'ok', label: 'workspace', restorable: true, badgeKind: 'ok', entries: 18 - i, cursorBytes: 4096, reason: null, skippedCount: 0, truncated: false },
+        ],
+      })
+    }
+  }
+  return rows
+})()
+
+/** 稿：「磁盘已开启，本进程未生效」+ 台账 38.2 MB · 上限 每会话 20 / 全局 50。 */
+const envRollbackList: any = {
+  ok: true,
+  points: envRollbackPoints,
+  storage: {
+    available: true,
+    root: 'D:\\DSH\\data\\dsh-config-manager\\rollback',
+    rollbackEnabled: true,
+    rollbackActive: false,
+    ledger: { records: 24, bytes: Math.round(38.2 * MB_E), budgetBytes: 512 * MB_E, evicted: 0 },
+  },
+  maxRecords: 50,
+  maxRecordsPerSession: 20,
+}
+
+/** 稿「回退预览」：覆盖 3 项 · 其中 1 项内容不同；4 行文件表在稿里是 4 条改动记录。 */
+const envRollbackPreview: any = {
+  ok: true,
+  id: 'rp-sess-a1b2-1',
+  storage: envRollbackList.storage,
+  workspace: {
+    overwrite: { count: 3, known: true },
+    different: { count: 1, known: true },
+    missing: { count: 0, known: true },
+    removals: [],
+    removalsCount: { count: 0, known: true },
+  },
+  session: null,
+  canRestore: true,
+  canRemove: true,
+}
+
+/** 稿「健康 · 有事态」：3 条事故 + 1 个残留锁 + 安全模式 + 1 个中断复制残留 = 4 件事。 */
+const envRecoveryAttention: any = {
+  incidents: [
+    { operationId: 'op-rollback-1', operationType: 'rollback', state: 'NEEDS_ATTENTION', decision: 'rollback-recommended', snapshotId: 'snap-2026-12-08', reason: '回退中断：目标目录被占用', createdAt: '2026-12-08T09:02:00' },
+    { operationId: 'op-import-2', operationType: 'import', state: 'NEEDS_ATTENTION', decision: 'rollback-continue', snapshotId: 'snap-2026-12-07', reason: '导入中断，可续跑回滚', createdAt: '2026-12-07T21:40:00' },
+    { operationId: 'op-sync-3', operationType: 'sync', state: 'NEEDS_ATTENTION', decision: 'needs-attention', snapshotId: null, reason: '快照不可信，需人工确认', createdAt: '2026-12-06T18:05:00' },
+  ],
+  running: [],
+  live: [],
+  lock: { state: 'STALE_LOCK_DETECTED', attention: true },
+  safeMode: { blocked: true, clearable: false },
+  incompleteCopies: [{ name: 'lab-copy', dir: 'D:\\DSH\\profiles\\lab-copy', sourceName: 'lab', startedAt: '2026-12-07T23:41:00' }],
+  incompleteCopiesUnreadable: false,
+}
+
+/** 稿「有事态」的会话体检：128 条里 3 条需处理（健康态 0 条）。 */
+const envSessionsAttention: any = {
+  ...envSessions,
+  summary: { ...envSessions.summary, bySeverity: { ok: 125, warn: 3, error: 0 } },
+}
+
+/** 稿「档案 · 抽屉」：web 的详情正文（package.json 与 cordis.patch.yml 原文照抄）。 */
+const envProfileDetail: any = {
+  ...envProfileList[0],
+  manifest: '{\n  "name": "web",\n  "dsh": { "bundles": ["dsh-base"] }\n}',
+  patch: 'plugins:\n  config-manager:\n    enabled: true',
+}
+
+/** 12 屏 → subView + 数据模式。表驱动，免得一个屏一个 if。 */
+const ENV_SCREENS: Record<string, { view: 'list' | 'health' | 'space' | 'maintenance'; mode?: 'attention'; incident?: string; profile?: string; click?: string[] }> = {
+  'env-profiles': { view: 'list' },
+  'env-profile-drawer': { view: 'list', profile: 'web' },
+  'env-health': { view: 'health' },
+  'env-health-attention': { view: 'health', mode: 'attention' },
+  /* 稿是「健康页 + 事故处置抽屉」；实现的处置 UI 长在维护与诊断页里（无抽屉） → 落 maintenance */
+  'env-incident-drawer': { view: 'maintenance', mode: 'attention', incident: 'op-rollback-1' },
+  'env-space': { view: 'space' },
+  'env-cleanup': { view: 'space', click: ['立即清理'] },
+  /* 修复首页 / 三个子页 / 回滚两屏：实现没有子页，都落到「维护与诊断」整页。 */
+  'env-repair': { view: 'maintenance' },
+  'env-repair-layout': { view: 'maintenance' },
+  'env-repair-sessions': { view: 'maintenance' },
+  'env-rollback': { view: 'maintenance', click: ['查看回滚点'] },
+  /* 回退预览在台账弹窗里再点一次「预览回退」才出 */
+  'env-rollback-preview': { view: 'maintenance', click: ['查看回滚点', '预览回退'] },
+}
+
+/** 全部 12 屏共用这一棵树；差别只在 store 的 subView 与 api 数据。 */
+function EnvBody({ mode = 'normal' }: { mode?: 'normal' | 'attention' }) {
+  const recoveryApi: any = mode === 'attention'
+    ? { ...envRecoveryApi, status: () => Promise.resolve(envRecoveryAttention), sessions: () => Promise.resolve(envSessionsAttention) }
+    : envRecoveryApi
   return (
     <EnvironmentPanel
       api={envApi}
       t={t}
-      recoveryApi={envRecoveryApi}
+      recoveryApi={recoveryApi}
       recoveryT={recoveryT}
       incidentApi={envIncidentApi}
     />
@@ -430,22 +579,38 @@ function render() {
   const root = document.getElementById('root')
   if (!root) return
 
-  /* 环境页三屏：同一棵 EnvironmentPanel 树，只切 subView（2026-12-09 导航改 3 段后的映射）。
-     env-profiles → 档案（list）· env-health → 健康（health）· env-space / env-cleanup → 空间（space） */
-  if (screen === 'env-profiles' || screen === 'env-health' || screen === 'env-space' || screen === 'env-cleanup') {
-    const envView = screen === 'env-profiles' ? 'list' : screen === 'env-health' ? 'health' : 'space'
-    runStore.patch({ profiles: { subView: envView } })
-    createRoot(root).render(<EnvBody />)
-    /* env-cleanup：稿的默认态就是「清理确认弹层」，而 ConfirmDialog 由 DiskUsageCard 内部
-       `confirmOpen` state 驱动 —— 静态夹具点不开，只能在数据落地后**替用户点一下「立即清理」**。
-       与 README 记的「弹窗按相对坐标重放」同一类做法：只重放交互，不碰生产 CSS。 */
-    if (screen === 'env-cleanup') {
-      const tryClick = (attempt: number): void => {
-        const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('立即清理'))
-        if (btn !== undefined) { btn.click(); return }
-        if (attempt < 20) setTimeout(() => { tryClick(attempt + 1) }, 150)
+  /* 夹具必须**屏内自洽**：runStore 会把 profiles.selectedName 等写进 sessionStorage，
+     而自检/style-diff 复用同一个浏览器上下文 → 上一屏的「详情已打开」会漏到下一屏
+     （实测 env-profile-drawer 把详情带进了 env-profiles）。每屏开渲前清一次。 */
+  try { sessionStorage.clear() } catch { /* file:// 下个别引擎禁 sessionStorage：忽略 */ }
+
+  /* 环境页 12 屏：表驱动（见 ENV_SCREENS）。subView 由表决定，数据模式见 mode。
+     交互重放（只重放点击，不碰生产 CSS）：
+       - env-cleanup：稿默认态就是清理确认弹层，点「立即清理」；
+       - env-rollback / env-rollback-preview：台账与预览在实现里是弹窗，点「查看回滚点」。 */
+  const envScreen = ENV_SCREENS[screen]
+  if (envScreen !== undefined) {
+    runStore.patch({
+      /* selectedName 显式写 null：只有 drawer 那一屏给值，其余屏必须关掉详情弹窗 */
+      profiles: { subView: envScreen.view, selectedName: envScreen.profile ?? null },
+      ...(envScreen.incident !== undefined ? { recovery: { selectedOperationId: envScreen.incident } } : { recovery: { selectedOperationId: null } }),
+    })
+    createRoot(root).render(<EnvBody mode={envScreen.mode ?? 'normal'} />)
+    const triggers = envScreen.click ?? []
+    if (triggers.length > 0) {
+      /* 顺序重放：每个触发器轮询找按钮（数据要先落地），点完再等下一个。
+         只重放交互，不碰生产 CSS —— 与 README 记的「弹窗按相对坐标重放」同一类做法。 */
+      const step = (index: number): void => {
+        if (index >= triggers.length) return
+        const wanted = triggers[index]
+        const tryClick = (attempt: number): void => {
+          const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes(wanted))
+          if (btn !== undefined) { btn.click(); setTimeout(() => { step(index + 1) }, 250); return }
+          if (attempt < 20) setTimeout(() => { tryClick(attempt + 1) }, 150)
+        }
+        setTimeout(() => { tryClick(0) }, 200)
       }
-      setTimeout(() => { tryClick(0) }, 200)
+      step(0)
     }
     return
   }

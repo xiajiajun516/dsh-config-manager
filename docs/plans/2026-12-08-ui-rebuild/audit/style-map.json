@@ -49,6 +49,38 @@
         "env-cleanup": {
           "design": "env-cleanup.html",
           "impl": "env-cleanup.html"
+        },
+        "env-health-attention": {
+          "design": "env-health-attention.html",
+          "impl": "env-health-attention.html"
+        },
+        "env-incident-drawer": {
+          "design": "env-incident-drawer.html",
+          "impl": "env-incident-drawer.html"
+        },
+        "env-profile-drawer": {
+          "design": "env-profile-drawer.html",
+          "impl": "env-profile-drawer.html"
+        },
+        "env-repair": {
+          "design": "env-repair.html",
+          "impl": "env-repair.html"
+        },
+        "env-repair-layout": {
+          "design": "env-repair-layout.html",
+          "impl": "env-repair-layout.html"
+        },
+        "env-repair-sessions": {
+          "design": "env-repair-sessions.html",
+          "impl": "env-repair-sessions.html"
+        },
+        "env-rollback": {
+          "design": "env-rollback.html",
+          "impl": "env-rollback.html"
+        },
+        "env-rollback-preview": {
+          "design": "env-rollback-preview.html",
+          "impl": "env-rollback-preview.html"
         }
       }
     },
@@ -896,7 +928,15 @@
       "only": [
         "env-profiles",
         "env-health",
-        "env-space"
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer",
+        "env-profile-drawer",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
       ]
     },
     {
@@ -910,7 +950,15 @@
       "only": [
         "env-profiles",
         "env-health",
-        "env-space"
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer",
+        "env-profile-drawer",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
       ]
     },
     {
@@ -925,7 +973,15 @@
       "only": [
         "env-profiles",
         "env-health",
-        "env-space"
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer",
+        "env-profile-drawer",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
       ]
     },
     {
@@ -938,7 +994,15 @@
       "only": [
         "env-profiles",
         "env-health",
-        "env-space"
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer",
+        "env-profile-drawer",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
       ]
     },
     {
@@ -951,7 +1015,15 @@
       "only": [
         "env-profiles",
         "env-health",
-        "env-space"
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer",
+        "env-profile-drawer",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
       ]
     },
     {
@@ -964,7 +1036,9 @@
       "note": "稿的 .ev-card 是通用容器；实现同语义的类名就是 card，另有 diskUsageCard / activityCard / coverageCard 三个子类要排掉",
       "only": [
         "env-profiles",
-        "env-space"
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer"
       ]
     },
     {
@@ -974,7 +1048,9 @@
       "impl": "[class*=\"groupHeader\"]",
       "layout": true,
       "only": [
-        "env-space"
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer"
       ]
     },
     {
@@ -985,7 +1061,15 @@
       "only": [
         "env-profiles",
         "env-health",
-        "env-space"
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer",
+        "env-profile-drawer",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
       ]
     },
     {
@@ -1121,7 +1205,15 @@
       "only": [
         "env-profiles",
         "env-health",
-        "env-space"
+        "env-space",
+        "env-health-attention",
+        "env-incident-drawer",
+        "env-profile-drawer",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
       ]
     },
     {
@@ -1167,61 +1259,62 @@
       "layout": true,
       "note": "稿 .p-band 是横向色带（dot + 文案 + meta）；实现 statusLine 是状态行，形态不同",
       "only": [
-        "env-health"
+        "env-health",
+        "env-health-attention"
       ]
     },
     {
       "id": "metric.grid",
       "label": "指标卡网格（实现缺）",
-      "group": "missing-component",
       "design": ".p-metrics",
       "impl": "[class*=\"metricGrid\"]",
       "layout": true,
       "note": "稿「健康」= 4 张导航卡网格；实现是一整页连续诊断块 ⇒ 恒「缺」。结构差（env-inventory.md §6 S2）。",
       "only": [
-        "env-health"
+        "env-health",
+        "env-health-attention"
       ]
     },
     {
       "id": "metric.card",
       "label": "指标卡（实现缺）",
-      "group": "missing-component",
       "design": ".p-metric-card",
       "impl": "[class*=\"metricCard\"]",
       "geometry": true,
       "layout": true,
       "only": [
-        "env-health"
+        "env-health",
+        "env-health-attention"
       ]
     },
     {
       "id": "metric.value",
       "label": "指标卡·主数字（实现缺）",
-      "group": "missing-component",
       "design": ".p-metric-v",
       "impl": "[class*=\"metricCard\"] [class*=\"metricValue\"]",
       "only": [
-        "env-health"
+        "env-health",
+        "env-health-attention"
       ]
     },
     {
       "id": "metric.line",
       "label": "指标卡·说明行（实现缺）",
-      "group": "missing-component",
       "design": ".p-metric-line",
       "impl": "[class*=\"metricCard\"] [class*=\"metricLine\"]",
       "only": [
-        "env-health"
+        "env-health",
+        "env-health-attention"
       ]
     },
     {
       "id": "metric.enter",
       "label": "指标卡·进入（实现缺）",
-      "group": "missing-component",
       "design": ".p-enter",
       "impl": "[class*=\"metricCard\"] [class*=\"metricEnter\"]",
       "only": [
-        "env-health"
+        "env-health",
+        "env-health-attention"
       ]
     },
     {
@@ -2512,6 +2605,508 @@
       "geometry": true,
       "only": [
         "import-detail"
+      ]
+    },
+    {
+      "id": "inc.steps",
+      "design": ".p-steps",
+      "impl": "[class*=\"stepper\"]",
+      "label": "事故处置·流程步骤",
+      "group": "pending",
+      "only": [
+        "env-incident-drawer"
+      ]
+    },
+    {
+      "id": "inc.plan",
+      "design": ".p-plan",
+      "impl": "[class*=\"snapshotRow\"]:not([class*=\"snapshotRowHeader\"]):not([class*=\"snapshotRowMain\"]):not([class*=\"snapshotRowMeta\"]):not([class*=\"snapshotRowName\"]):not([class*=\"snapshotRowText\"]):not([class*=\"snapshotRowFacts\"])",
+      "label": "事故处置·事故行",
+      "only": [
+        "env-incident-drawer"
+      ]
+    },
+    {
+      "id": "inc.planId",
+      "design": ".p-plan-id",
+      "impl": "[class*=\"snapshotRowName\"]",
+      "label": "事故处置·事故 ID",
+      "only": [
+        "env-incident-drawer"
+      ]
+    },
+    {
+      "id": "inc.hint",
+      "design": ".ev-hint",
+      "impl": "[class*=\"hint\"]",
+      "label": "提示句",
+      "only": [
+        "env-incident-drawer",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "inc.acts",
+      "design": ".p-dialog-acts",
+      "impl": "[class*=\"actionRow\"]",
+      "label": "动作行",
+      "only": [
+        "env-incident-drawer"
+      ]
+    },
+    {
+      "id": "inc.btnGhost",
+      "design": ".p-dialog-acts .ev-btn[data-variant=\"ghost\"]",
+      "impl": "[class*=\"actionRow\"] button[class*=\"ghostButton\"]",
+      "label": "次按钮",
+      "only": [
+        "env-incident-drawer",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "inc.btnDanger",
+      "design": ".p-dialog-acts .ev-btn[data-variant=\"danger\"]",
+      "impl": "[class*=\"dangerButton\"]",
+      "label": "危险按钮",
+      "only": [
+        "env-incident-drawer",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "inc.sub",
+      "design": ".p-sub",
+      "impl": "[class*=\"collapse\"]",
+      "label": "事故处置·补充块（实现是折叠区）",
+      "group": "missing-component",
+      "only": [
+        "env-incident-drawer"
+      ]
+    },
+    {
+      "id": "pd.head",
+      "design": ".p-drawer-head",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "label": "档案详情·头行",
+      "only": [
+        "env-profile-drawer"
+      ]
+    },
+    {
+      "id": "pd.name",
+      "design": ".p-drawer-name",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "label": "档案详情·档案名",
+      "only": [
+        "env-profile-drawer"
+      ]
+    },
+    {
+      "id": "pd.kv",
+      "design": ".ev-kv",
+      "impl": "[data-cm-dialog] [class*=\"kvRow\"]",
+      "label": "档案详情·键值行",
+      "only": [
+        "env-profile-drawer"
+      ]
+    },
+    {
+      "id": "pd.key",
+      "design": ".ev-kv-key",
+      "impl": "[data-cm-dialog] [class*=\"kvKey\"]",
+      "label": "档案详情·键",
+      "only": [
+        "env-profile-drawer"
+      ]
+    },
+    {
+      "id": "pd.val",
+      "design": ".ev-kv-val",
+      "impl": "[data-cm-dialog] [class*=\"kvValue\"]",
+      "label": "档案详情·值",
+      "only": [
+        "env-profile-drawer"
+      ]
+    },
+    {
+      "id": "pd.pre",
+      "design": ".p-pre",
+      "impl": "[data-cm-dialog] [class*=\"reportText\"]",
+      "label": "档案详情·原文块",
+      "only": [
+        "env-profile-drawer"
+      ]
+    },
+    {
+      "id": "pd.label",
+      "design": ".p-drawer .ev-label",
+      "impl": "[data-cm-dialog] [class*=\"groupLabel\"]",
+      "label": "档案详情·小节标签",
+      "only": [
+        "env-profile-drawer"
+      ]
+    },
+    {
+      "id": "pd.btn",
+      "design": ".p-drawer .ev-btn",
+      "impl": "[data-cm-dialog] button[class*=\"ghostButton\"]",
+      "label": "档案详情·按钮",
+      "only": [
+        "env-profile-drawer"
+      ]
+    },
+    {
+      "id": "pd.badge",
+      "design": ".p-drawer .ev-badge",
+      "impl": "[data-cm-dialog] [class*=\"badge\"]",
+      "label": "档案详情·徽章",
+      "only": [
+        "env-profile-drawer"
+      ]
+    },
+    {
+      "id": "rp.head",
+      "design": ".p-repairhead",
+      "impl": "[class*=\"sectionTitleRow\"]",
+      "label": "子页头（修复/布局归位/会话体检/回滚点）",
+      "group": "pending",
+      "only": [
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback"
+      ],
+      "note": "W154：稿两层导航（段→子页），实现一层；改导航一起解决"
+    },
+    {
+      "id": "rp.headTitle",
+      "design": ".p-repairhead h1",
+      "impl": "[class*=\"sectionTitle\"]",
+      "label": "子页标题",
+      "group": "pending",
+      "only": [
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions",
+        "env-rollback"
+      ]
+    },
+    {
+      "id": "rp.card",
+      "design": ".ev-card.p-clickable",
+      "impl": "button[class*=\"card\"]",
+      "label": "进入卡",
+      "only": [
+        "env-repair"
+      ]
+    },
+    {
+      "id": "rp.cardLabel",
+      "design": ".p-clickable .ev-label",
+      "impl": "button[class*=\"card\"] [class*=\"groupLabel\"]",
+      "label": "进入卡·标题",
+      "only": [
+        "env-repair"
+      ]
+    },
+    {
+      "id": "rp.enter",
+      "design": ".p-clickable .p-enter",
+      "impl": "button[class*=\"card\"] [class*=\"metricEnter\"]",
+      "label": "进入卡·进入",
+      "only": [
+        "env-repair"
+      ]
+    },
+    {
+      "id": "lay.keep",
+      "design": ".p-keep",
+      "impl": "[class*=\"choiceCard\"]",
+      "label": "重复 id 选择块",
+      "only": [
+        "env-repair-layout"
+      ]
+    },
+    {
+      "id": "lay.keepHead",
+      "design": ".p-keep-head",
+      "impl": "[class*=\"choiceTitle\"]",
+      "label": "重复 id 选择块·头",
+      "only": [
+        "env-repair-layout"
+      ]
+    },
+    {
+      "id": "lay.radio",
+      "design": ".p-radio",
+      "impl": "[class*=\"conflictChoices\"] button",
+      "label": "副本单选行",
+      "only": [
+        "env-repair-layout"
+      ]
+    },
+    {
+      "id": "lay.plan",
+      "design": ".p-plan",
+      "impl": "[class*=\"shRow\"]:not([class*=\"shRowId\"]):not([class*=\"shRowMeta\"]):not([class*=\"shRowTop\"])",
+      "label": "归位计划行",
+      "only": [
+        "env-repair-layout"
+      ]
+    },
+    {
+      "id": "lay.planId",
+      "design": ".p-plan-id",
+      "impl": "[class*=\"shRowId\"]",
+      "label": "归位计划行·路径",
+      "only": [
+        "env-repair-layout"
+      ]
+    },
+    {
+      "id": "lay.meta",
+      "design": ".p-plan .ev-meta",
+      "impl": "[class*=\"shRowMeta\"]",
+      "label": "归位计划行·元信息",
+      "only": [
+        "env-repair-layout"
+      ]
+    },
+    {
+      "id": "sh.stats",
+      "design": ".p-stats",
+      "impl": "[class*=\"statRow\"]",
+      "label": "体征条容器",
+      "only": [
+        "env-repair-sessions",
+        "env-repair",
+        "env-rollback"
+      ]
+    },
+    {
+      "id": "sh.count",
+      "design": ".p-count",
+      "impl": "[class*=\"stat\"]:not([class*=\"statRow\"]):not([class*=\"status\"])",
+      "label": "体征计数",
+      "group": "placeholder",
+      "only": [
+        "env-repair-sessions"
+      ]
+    },
+    {
+      "id": "sh.countL",
+      "design": ".p-count-l",
+      "impl": "[class*=\"statLabel\"]",
+      "label": "体征计数·标签",
+      "group": "placeholder",
+      "only": [
+        "env-repair-sessions"
+      ]
+    },
+    {
+      "id": "sh.countV",
+      "design": ".p-count-v",
+      "impl": "[class*=\"stat\"] strong",
+      "label": "体征计数·值",
+      "group": "placeholder",
+      "only": [
+        "env-repair-sessions"
+      ]
+    },
+    {
+      "id": "sh.rows",
+      "design": ".p-rows",
+      "impl": "[class*=\"snapshotList\"]",
+      "label": "待处理会话列表",
+      "only": [
+        "env-repair-sessions"
+      ]
+    },
+    {
+      "id": "sh.row",
+      "design": ".p-rows .ev-row",
+      "impl": "[class*=\"snapshotRow\"]:not([class*=\"snapshotRowHeader\"]):not([class*=\"snapshotRowMain\"]):not([class*=\"snapshotRowMeta\"]):not([class*=\"snapshotRowName\"]):not([class*=\"snapshotRowText\"]):not([class*=\"snapshotRowFacts\"])",
+      "label": "待处理会话行",
+      "group": "missing-component",
+      "only": [
+        "env-repair-sessions"
+      ],
+      "note": "实现只在会话体检弹窗里出行"
+    },
+    {
+      "id": "rb.ledger",
+      "design": ".p-ledger",
+      "impl": "[data-cm-dialog] [class*=\"rollbackLedger\"]",
+      "label": "回滚台账·双栏",
+      "only": [
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "rb.sessions",
+      "design": ".p-sess",
+      "impl": "[data-cm-dialog] [class*=\"rollbackSessions\"]",
+      "label": "回滚台账·会话栏",
+      "only": [
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "rb.sessRow",
+      "design": ".p-sess-row",
+      "impl": "[data-cm-dialog] [class*=\"rollbackSessionItem\"]",
+      "label": "回滚台账·会话行",
+      "only": [
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "rb.sessTitle",
+      "design": ".p-sess-title",
+      "impl": "[data-cm-dialog] [class*=\"rollbackSessionId\"]",
+      "label": "回滚台账·会话名",
+      "only": [
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "rb.sessSub",
+      "design": ".p-sess-sub",
+      "impl": "[data-cm-dialog] [class*=\"rollbackSessionMeta\"]",
+      "label": "回滚台账·会话副行",
+      "only": [
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "rb.points",
+      "design": ".p-points",
+      "impl": "[data-cm-dialog] [class*=\"rollbackPoints\"]:not([class*=\"PointsScroll\"])",
+      "label": "回滚台账·点列表",
+      "only": [
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "rb.point",
+      "design": ".p-point",
+      "impl": "[data-cm-dialog] [class*=\"rollbackPoint\"]:not([class*=\"Points\"]):not([class*=\"PointTop\"]):not([class*=\"PointMeta\"]):not([class*=\"PointActions\"]):not([class*=\"PointTurn\"])",
+      "label": "回滚台账·点行",
+      "only": [
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "rb.pointTop",
+      "design": ".p-point-top",
+      "impl": "[data-cm-dialog] [class*=\"rollbackPointTop\"]",
+      "label": "回滚台账·点行头",
+      "only": [
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "rb.pointTurn",
+      "design": ".p-point-top .ev-meta",
+      "impl": "[data-cm-dialog] [class*=\"rollbackPointTurn\"]",
+      "label": "回滚台账·回合",
+      "only": [
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "rb.pointMeta",
+      "design": ".p-point-sub .ev-meta",
+      "impl": "[data-cm-dialog] [class*=\"rollbackPointMeta\"]",
+      "label": "回滚台账·点副行",
+      "only": [
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "rb.pointActs",
+      "design": ".p-point .ev-btn",
+      "impl": "[data-cm-dialog] [class*=\"rollbackPointActions\"] button",
+      "label": "回滚台账·点动作",
+      "only": [
+        "env-rollback",
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "rb.summary",
+      "design": ".ev-card .ev-meta",
+      "impl": "[class*=\"rollbackSummary\"]",
+      "label": "回滚卡·摘要行",
+      "only": [
+        "env-rollback",
+        "env-repair",
+        "env-repair-layout",
+        "env-repair-sessions"
+      ]
+    },
+    {
+      "id": "rb.switchRow",
+      "design": ".p-switchrow",
+      "impl": "[class*=\"rollbackToolbar\"]",
+      "label": "回滚卡·开关行",
+      "only": [
+        "env-rollback"
+      ]
+    },
+    {
+      "id": "rb.switch",
+      "design": ".p-switch",
+      "impl": "[class*=\"switchTrack\"]",
+      "label": "回滚卡·开关",
+      "only": [
+        "env-rollback"
+      ]
+    },
+    {
+      "id": "pv.title",
+      "design": ".ev-title h1",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]",
+      "label": "预览·标题（两弹窗叠着，命中取首个）",
+      "group": "placeholder",
+      "only": [
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "pv.table",
+      "design": ".p-table",
+      "impl": "[data-cm-dialog] [class*=\"reportScroll\"]",
+      "label": "预览·文件表（实现无表）",
+      "group": "missing-component",
+      "only": [
+        "env-rollback-preview"
+      ]
+    },
+    {
+      "id": "pv.scope",
+      "design": "[role=\"radiogroup\"] .p-radio",
+      "impl": "[data-cm-dialog] [class*=\"previewChoiceRow\"]",
+      "label": "预览·回退范围选项",
+      "only": [
+        "env-rollback-preview"
       ]
     }
   ]
