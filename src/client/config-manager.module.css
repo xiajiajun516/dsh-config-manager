@@ -8539,6 +8539,26 @@ button.profileRowMain:hover {
   font-size: var(--cm-fs-base);
 }
 
+/* —— 条目行 79 → 78（2026-12-10 夜间批；稿 computed 实测，规格见 night-market-row78.md）——
+   稿的纵向栈：head 19 + mt2 + desc 18 + mt4 + meta 19 = **62** ⇒ item 62 + pad16 = **78**；
+   实现是 head **21** + 2 + 18 + 4 + meta **18** = 63 ⇒ 79。
+   **是 +2/−1 的组合差，不是单一值差**：
+   ① 稿 .mc-item-name{font-size:12.5; line-height:18.75} + head{align-items:center}
+      ⇒ head = max(18.75, badge 19) = 19；实现 head 继承根行高 21 ⇒ 21（+2）。
+   ② 稿 .mc-badge{height:19}；实现基类 .badge{height:18} ⇒ meta 行 18（−1）。
+   作用域只 .marketView：不动 .marketItemHead 基类（myconfigs 同用），
+   也不动下方与 .myconfigsView 共用的那条 badge 声明。 */
+/* —— 条目行徽章 18 → 19（2026-12-10 夜间批；稿 computed 实测，见 night-market-row78.md）——
+   稿 `.mc-badge{height:19}`，实现基类 `.badge{height:18}` ⇒ meta 行 18（−1）。
+   这条是**真实收益**：只改它，整槽位 18.75 → **17.71（−1.04pp）**。
+   **同时证伪了「行高 79→78」这条路**：把 head 的 line-height 压到稿的 18.75 后，
+   行高确实回到 78，但整槽位反而 **20.07（+1.32pp）**——head 内的字号 12.5 基线随之下移，
+   字形错位大于省下那 1px。⇒ 行高差是**基线差的副产物**，不是可独立消除的项。
+   作用域：只收在 `.marketItem` 内（卡头也有 badge，涨 1px 会把整张列表下移 1px，实测 +0.81）。 */
+.marketView .marketItem .badge {
+  height: 19px;
+}
+
 /* 作者 · 描述：12px、单行省略（稿：mt2 / truncate） */
 .marketItemDesc {
   display: block;
