@@ -15,7 +15,7 @@ import type { ReactNode } from 'react'
 import type { TranslateNS } from '../../client-types.ts'
 import type { SectionId } from '../../../schema/types.ts'
 import type { UiT } from '../../../ui/i18n/i18n.ts'
-import { Badge, Banner, Button, Card, Spinner } from '../../common/primitives/ui.tsx'
+import { Badge, Banner, Card, Spinner } from '../../common/primitives/ui.tsx'
 import { Select } from '../../common/primitives/Select.tsx'
 import { RefreshIcon } from '../../common/primitives/Icon.tsx'
 import { Collapse } from '../../common/primitives/Motion.tsx'
@@ -41,6 +41,8 @@ export interface SyncChannelCardHandlers {
   onRetryUnlanded: () => void
   /** 打开同步设置弹窗（`settings` 页签 = 自动同步与加密） */
   onOpenSettings: (tab?: 'content' | 'settings') => void
+  /** 打开「回到某一版」（SY-12）：稿把入口收在通道卡的 ⋯ 菜单里 */
+  onOpenRestore: () => void
   onSwitchChannel: () => void
   onPushPreview: () => void
   /** 选某一份历史快照（`undefined` = 最新） */
@@ -101,8 +103,6 @@ export function SyncChannelCard({
   webdavUrl,
   s3Endpoint,
   gistId,
-  catalogCount,
-  loadError,
   busy,
   syncPhase,
   githubBusy,
@@ -131,6 +131,7 @@ export function SyncChannelCard({
         busy={busyAny}
         onOpenAutosync={() => { handlers.onOpenSettings('settings') }}
         onOpenSettings={() => { handlers.onOpenSettings() }}
+        onOpenRestore={handlers.onOpenRestore}
         pendingCount={pendingCount}
         unlanded={{ show: showUnlanded, sectionName: handlers.sectionName, retrying: busy === 'retry' }}
         expanded={expanded}
@@ -138,45 +139,33 @@ export function SyncChannelCard({
         onToggleExpanded={handlers.onToggleExpanded}
       />
       <Collapse open={expanded} id={contentId} className={css.syncChannelBody}>
-        <Card>
-          {/* 摘要行（2026-11-14 用户要求：分区 / 加密 / 解密三块收进「同步设置」弹窗，卡内只留一行）。
-              留下的是 push 之前**必须看见**的两个判断依据：选了多少分区、加密开没开。 */}
-          <div className={css.sectionPickerRow}>
-            <span className={css.groupLabel}>{t('mode.title')}</span>
-            <span className={css.categoryDesc}>
-              {loadError !== null ? t('load.failed')
-                : catalogCount === 0 ? t('common.loading')
-                  : t('mode.selectedCount', { n: String(cs.syncSections.length), total: String(catalogCount) })}
-            </span>
-            <Badge kind={cs.encrypt ? 'ok' : 'info'}>{cs.encrypt ? t('mode.encryptOn') : t('mode.encryptOff')}</Badge>
-            <Button className={css.pickerBtn} onClick={() => { handlers.onOpenSettings() }} disabled={busyAny}>
-              {t('mode.settingsOpen')}
-            </Button>
-          </div>
+        <Card className={css.syCard}>
+          {/* 稿（sync-main.html）的通道卡里**没有**「同步分区」摘要行：分区 / 加密 / 设置入口
+              全在「同步设置」弹窗内，卡内只留一行动作。这一行删掉即与稿对齐，
+              同一条事实不再在卡上占 40px（信息仍在弹窗里，功能没少）。 */}
           {cs.syncSections.length === 0 && <Banner kind="warn">{t('mode.atLeastOne')}</Banner>}
           {gistRiskKey !== null && <Banner kind="warn">{t(gistRiskKey)}</Banner>}
-          {/* 动作行（方案 A）：用户只面对两个方向；按已确证远端事实只让一个落在 primary
-              （issue 115：并排两个都亮看不出按哪个）。两枚平分整行宽，右边缘才不参差。 */}
-          <div className={css.actionRow} data-split>
-            <Button
-              className={css.splitBtn}
-              variant={primary === 'sync' ? 'primary' : 'ghost'}
+          {/* 动作行：稿是一行三枚（从远端拉取 / 推送到远端 / 先看差异），这里先落两枚方向按钮
+              + 快照选择同排。旧实现是 `actionRow`（两枚等分整行），与稿的 32px 小按钮不同高。 */}
+          <div className={css.syActs}>
+            <button
+              type="button"
+              className={`${css.syBtn} ${css.syBtnDir} ${primary === 'sync' ? css.syBtnPrimary : ''}`}
               disabled={busyAny}
-              loading={busy === 'sync'}
               onClick={handlers.onRunSyncSmart}
             >
               {busy === 'sync'
                 ? (syncPhase === 'preview' ? t('syncflow.checkingRemote') : t('syncflow.syncing'))
                 : t('syncflow.button')}
-            </Button>
-            <Button
-              className={css.splitBtn}
-              variant={primary === 'push' ? 'primary' : 'ghost'}
+            </button>
+            <button
+              type="button"
+              className={`${css.syBtn} ${css.syBtnDir} ${primary === 'push' ? css.syBtnPrimary : ''}`}
               disabled={!canPush || githubBusy || !hasSelectedSections(cs) || computeEncryptInvalid(cs)}
               onClick={() => { handlers.onSwitchChannel(); handlers.onPushPreview() }}
             >
               {computeSyncButtons(busy, true, uiT).pushLabel}
-            </Button>
+            </button>
           </div>
           {/* 同步在途的活动条：按钮 Spinner 只在按钮上，这条横条让「正在拉远端快照」在整张卡上可见。
               拿到 v2 任务的真实 done/total 时标签换成那两个数，并给「取消」。 */}

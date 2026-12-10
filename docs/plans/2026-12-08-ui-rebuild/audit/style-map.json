@@ -280,7 +280,7 @@
       "id": "row.root",
       "label": "产物行（四源共用）",
       "design": ".lb-row",
-      "impl": "li[class*=\"artifactRow\"]",
+      "impl": "li[class*=\"artifactRow\" i]",
       "geometry": true,
       "layout": true,
       "note": "稿 gap 10 / nowrap；实现 gap 0 10 + wrap（详情区要换到第二行，wrap 是刻意）",
@@ -302,7 +302,7 @@
       "id": "row.axis",
       "label": "时间线左列",
       "design": ".lb-axis",
-      "impl": "[class*=\"artifactAxis\"]",
+      "impl": "[class*=\"artifactAxis\" i]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -313,7 +313,7 @@
       "id": "row.dot",
       "label": "时间线轴点",
       "design": ".lb-dot",
-      "impl": "[class*=\"artifactDot\"]",
+      "impl": "[class*=\"artifactDot\" i]",
       "geometry": true,
       "only": [
         "library"
@@ -323,7 +323,7 @@
       "id": "row.head",
       "label": "行头",
       "design": ".lb-head",
-      "impl": "[class*=\"artifactRowHead\"]",
+      "impl": "[class*=\"artifactRowHead\" i]",
       "geometry": true,
       "layout": true,
       "note": "min-height 42 + padding 5px 2px 5px 0",
@@ -335,7 +335,7 @@
       "id": "row.main",
       "label": "行主列",
       "design": ".lb-main",
-      "impl": "[class*=\"artifactMain\"]",
+      "impl": "[class*=\"artifactMain\" i]",
       "layout": true,
       "only": [
         "library"
@@ -345,7 +345,7 @@
       "id": "row.title",
       "label": "标题行",
       "design": ".lb-title",
-      "impl": "[class*=\"artifactTitle\"]",
+      "impl": "[class*=\"artifactTitle\" i]",
       "layout": true,
       "only": [
         "library"
@@ -355,7 +355,7 @@
       "id": "row.tag",
       "label": "来源标签（Chip）",
       "design": ".lb-tag",
-      "impl": "[class*=\"chip\"]",
+      "impl": "[class*=\"chip\" i]",
       "geometry": true,
       "note": "叶子只剩文本：display/align-items 是 blockify 噪音，不比",
       "only": [
@@ -366,7 +366,7 @@
       "id": "row.name",
       "label": "标题文本",
       "design": ".lb-name:not(.lb-mono)",
-      "impl": "[class*=\"artifactName\"]:not([class*=\"artifactNameMono\"])",
+      "impl": "[class*=\"artifactName\" i]:not([class*=\"artifactNameMono\" i])",
       "note": "14px/500：时间型标题",
       "only": [
         "library"
@@ -376,7 +376,7 @@
       "id": "row.nameMono",
       "label": "标题文本（文件名·等宽）",
       "design": ".lb-name.lb-mono",
-      "impl": "[class*=\"artifactNameMono\"]",
+      "impl": "[class*=\"artifactNameMono\" i]",
       "note": "12.5px/400 等宽：只该给文件名",
       "accept": [
         {
@@ -392,7 +392,7 @@
       "id": "row.chevron",
       "label": "展开键",
       "design": ".lb-chev",
-      "impl": "[class*=\"artifactExpand\"]",
+      "impl": "[class*=\"artifactExpand\" i]",
       "geometry": true,
       "iconOnly": true,
       "only": [
@@ -403,7 +403,7 @@
       "id": "row.meta",
       "label": "元数据行",
       "design": ".lb-meta",
-      "impl": "[class*=\"artifactMeta\"]",
+      "impl": "[class*=\"artifactMeta\" i]",
       "note": "12.5px muted",
       "only": [
         "library"
@@ -413,7 +413,7 @@
       "id": "row.badges",
       "label": "徽章组",
       "design": ".lb-badges",
-      "impl": "[class*=\"artifactBadges\"]",
+      "impl": "[class*=\"artifactBadges\" i]",
       "layout": true,
       "only": [
         "library"
@@ -423,7 +423,7 @@
       "id": "row.badge.warn",
       "label": "徽章（warn）",
       "design": ".lb-badge-warn",
-      "impl": "[class*=\"badge\"][data-kind=\"warn\"]",
+      "impl": "[class*=\"badge\" i][data-kind=\"warn\"]",
       "geometry": true,
       "only": [
         "library"
@@ -433,7 +433,7 @@
       "id": "row.badge.ok",
       "label": "徽章（ok）",
       "design": ".lb-badge-ok",
-      "impl": "[class*=\"badge\"][data-kind=\"ok\"]",
+      "impl": "[class*=\"badge\" i][data-kind=\"ok\"]",
       "geometry": true,
       "only": [
         "library"
@@ -443,7 +443,7 @@
       "id": "row.actions",
       "label": "行内动作组",
       "design": ".lb-acts",
-      "impl": "[class*=\"artifactActions\"]",
+      "impl": "[class*=\"artifactActions\" i]",
       "layout": true,
       "only": [
         "library"
@@ -453,7 +453,7 @@
       "id": "row.button",
       "label": "行内主操作",
       "design": ".lb-btn",
-      "impl": "[class*=\"artifactActions\"] button[class*=\"ghostButton\"], [class*=\"artifactActions\"] button[class*=\"dangerButton\"]",
+      "impl": "[class*=\"artifactActions\" i] button[class*=\"ghostButton\" i], [class*=\"artifactActions\" i] button[class*=\"dangerButton\" i]",
       "geometry": true,
       "note": "稿 26 高 / 500 12.5px / color muted / border transparent；实现走 ghostButton 原语",
       "only": [
@@ -464,7 +464,7 @@
       "id": "row.more",
       "label": "行内更多（⋯）",
       "design": ".lb-icobtn",
-      "impl": "[class*=\"artifactActions\"] button[class*=\"iconBtn\"]",
+      "impl": "[class*=\"artifactActions\" i] button[class*=\"iconBtn\" i]",
       "geometry": true,
       "iconOnly": true,
       "note": "稿 26×26 + border transparent；实现 iconBtn 28×28 无边框",
@@ -476,7 +476,7 @@
       "id": "filter.row",
       "label": "筛选行",
       "design": ".lb-filters",
-      "impl": "[class*=\"libraryFilters\"]",
+      "impl": "[class*=\"libraryFilters\" i]",
       "layout": true,
       "only": [
         "library"
@@ -486,7 +486,7 @@
       "id": "filter.chip",
       "label": "筛选片",
       "design": ".lb-chip",
-      "impl": "button[class*=\"libraryFilter\"]",
+      "impl": "button[class*=\"libraryFilter\" i]",
       "geometry": true,
       "layout": true,
       "note": "必须加 button：libraryFilterRow / libraryFilters / libraryFilterCount 都含 libraryFilter",
@@ -498,7 +498,7 @@
       "id": "filter.chipCount",
       "label": "筛选片计数",
       "design": ".lb-chip-n",
-      "impl": "[class*=\"libraryFilterCount\"]",
+      "impl": "[class*=\"libraryFilterCount\" i]",
       "geometry": true,
       "only": [
         "library"
@@ -508,7 +508,7 @@
       "id": "filter.sort",
       "label": "排序键",
       "design": ".lb-sort",
-      "impl": "[class*=\"librarySort\"]",
+      "impl": "[class*=\"librarySort\" i]",
       "geometry": true,
       "layout": true,
       "note": "margin-left:auto 由布局算出来，不比 margin",
@@ -520,7 +520,7 @@
       "id": "search.field",
       "label": "搜索框",
       "design": ".lb-search",
-      "impl": "[class*=\"librarySearchWrap\"]",
+      "impl": "[class*=\"librarySearchWrap\" i]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -531,7 +531,7 @@
       "id": "foot.root",
       "label": "底栏",
       "design": ".lb-foot",
-      "impl": "[class*=\"libraryFooter\"]",
+      "impl": "[class*=\"libraryFooter\" i]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -542,7 +542,7 @@
       "id": "foot.button",
       "label": "底栏按钮",
       "design": ".lb-foot .sy-btn:not(.sy-btn-primary)",
-      "impl": "[class*=\"libraryFooter\"] button[class*=\"ghostButton\"]",
+      "impl": "[class*=\"libraryFooter\" i] button[class*=\"ghostButton\" i]",
       "geometry": true,
       "only": [
         "library"
@@ -552,7 +552,7 @@
       "id": "foot.buttonPrimary",
       "label": "底栏主按钮",
       "design": ".lb-foot .sy-btn-primary",
-      "impl": "[class*=\"libraryFooter\"] button[class*=\"primaryButton\"]",
+      "impl": "[class*=\"libraryFooter\" i] button[class*=\"primaryButton\" i]",
       "geometry": true,
       "only": [
         "library"
@@ -577,7 +577,7 @@
       "id": "dlg.head",
       "label": "弹窗头",
       "design": ".sy-dialog-head",
-      "impl": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeaderRow\" i]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -592,7 +592,7 @@
       "id": "dlg.title",
       "label": "弹窗标题",
       "design": ".sy-dialog-title",
-      "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeader\" i]:not([class*=\"dialogHeaderRow\" i])",
       "layout": true,
       "only": [
         "restore",
@@ -606,7 +606,7 @@
       "id": "dlg.body",
       "label": "弹窗正文",
       "design": ".sy-dialog-body",
-      "impl": "[data-cm-dialog] [class*=\"dialogBody\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogBody\" i]",
       "layout": true,
       "only": [
         "restore",
@@ -620,7 +620,7 @@
       "id": "dlg.foot",
       "label": "弹窗底栏",
       "design": ".sy-dialog-foot",
-      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\" i]",
       "layout": true,
       "geometry": true,
       "only": [
@@ -635,7 +635,7 @@
       "id": "dlg.footBtn",
       "label": "弹窗底栏按钮",
       "design": ".sy-dialog-foot .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
-      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\" i] button[class*=\"ghostButton\" i]",
       "geometry": true,
       "only": [
         "restore",
@@ -649,7 +649,7 @@
       "id": "dlg.footPrimary",
       "label": "弹窗主按钮",
       "design": ".sy-dialog-foot .sy-btn-primary",
-      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"primaryButton\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\" i] button[class*=\"primaryButton\" i]",
       "geometry": true,
       "only": [
         "restore",
@@ -663,7 +663,7 @@
       "id": "plan.statRow",
       "label": "计划统计行",
       "design": ".lb-stats",
-      "impl": "[data-cm-dialog] [class*=\"statRow\"]",
+      "impl": "[data-cm-dialog] [class*=\"statRow\" i]",
       "layout": true,
       "only": [
         "restore"
@@ -673,7 +673,7 @@
       "id": "plan.statBadge",
       "label": "计划统计徽章",
       "design": ".lb-stat",
-      "impl": "[data-cm-dialog] [class*=\"restorePlanStatBadge\"]",
+      "impl": "[data-cm-dialog] [class*=\"restorePlanStatBadge\" i]",
       "geometry": true,
       "only": [
         "restore"
@@ -683,7 +683,7 @@
       "id": "plan.groupHead",
       "label": "分组头",
       "design": ".lb-group-head",
-      "impl": "[data-cm-dialog] [class*=\"restorePlanGroupHead\"]",
+      "impl": "[data-cm-dialog] [class*=\"restorePlanGroupHead\" i]",
       "layout": true,
       "only": [
         "restore"
@@ -693,7 +693,7 @@
       "id": "plan.groupName",
       "label": "分组名",
       "design": ".lb-group-name",
-      "impl": "[data-cm-dialog] [class*=\"groupLabel\"]",
+      "impl": "[data-cm-dialog] [class*=\"groupLabel\" i]",
       "only": [
         "restore"
       ]
@@ -702,7 +702,7 @@
       "id": "plan.path",
       "label": "行内路径",
       "design": ".lb-prow-path",
-      "impl": "[data-cm-dialog] [class*=\"restorePlanPath\"]",
+      "impl": "[data-cm-dialog] [class*=\"restorePlanPath\" i]",
       "only": [
         "restore"
       ]
@@ -711,7 +711,7 @@
       "id": "plan.stat",
       "label": "行内 +/-",
       "design": ".lb-prow-stat",
-      "impl": "[data-cm-dialog] [class*=\"restorePlanStat\"]",
+      "impl": "[data-cm-dialog] [class*=\"restorePlanStat\" i]",
       "only": [
         "restore"
       ]
@@ -720,7 +720,7 @@
       "id": "dlg.footDanger",
       "label": "弹窗危险按钮",
       "design": ".sy-dialog-foot .sy-btn-danger",
-      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\" i] button[class*=\"dangerButton\" i]",
       "geometry": true,
       "only": [
         "delete"
@@ -730,7 +730,7 @@
       "id": "consult.file",
       "label": "咨询·文件名",
       "design": ".lb-mono",
-      "impl": "[data-cm-dialog] [class*=\"dialogBody\"] [class*=\"hint\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogBody\" i] [class*=\"hint\" i]",
       "only": [
         "consult"
       ],
@@ -740,7 +740,7 @@
       "id": "consult.statRow",
       "label": "咨询·统计行",
       "design": ".lb-stats",
-      "impl": "[data-cm-dialog] [class*=\"statRow\"]",
+      "impl": "[data-cm-dialog] [class*=\"statRow\" i]",
       "layout": true,
       "only": [
         "consult"
@@ -750,7 +750,7 @@
       "id": "consult.stat",
       "label": "咨询·统计徽章",
       "design": ".lb-stat",
-      "impl": "[data-cm-dialog] [class*=\"badge\"]",
+      "impl": "[data-cm-dialog] [class*=\"badge\" i]",
       "geometry": true,
       "only": [
         "consult"
@@ -760,7 +760,7 @@
       "id": "consult.alert",
       "label": "咨询·建议横幅",
       "design": ".sy-alert",
-      "impl": "[data-cm-dialog] [class*=\"banner\"]",
+      "impl": "[data-cm-dialog] [class*=\"banner\" i]",
       "layout": true,
       "only": [
         "consult"
@@ -770,7 +770,7 @@
       "id": "consult.reason",
       "label": "咨询·触发项",
       "design": ".lb-reason",
-      "impl": "[data-cm-dialog] [class*=\"reasonLine\"]",
+      "impl": "[data-cm-dialog] [class*=\"reasonLine\" i]",
       "only": [
         "consult"
       ]
@@ -779,7 +779,7 @@
       "id": "consult.dims",
       "label": "咨询·维度容器",
       "design": ".lb-dims",
-      "impl": "[data-cm-dialog] [class*=\"consultDimensionScroll\"]",
+      "impl": "[data-cm-dialog] [class*=\"consultDimensionScroll\" i]",
       "layout": true,
       "only": [
         "consult"
@@ -789,7 +789,7 @@
       "id": "consult.dim",
       "label": "咨询·维度卡",
       "design": ".lb-dim",
-      "impl": "[data-cm-dialog] [class*=\"consultDimension\"]:not([class*=\"consultDimensionScroll\"]):not([class*=\"consultDimensionRow\"]):not([class*=\"consultDimensionName\"])",
+      "impl": "[data-cm-dialog] [class*=\"consultDimension\" i]:not([class*=\"consultDimensionScroll\" i]):not([class*=\"consultDimensionRow\" i]):not([class*=\"consultDimensionName\" i])",
       "only": [
         "consult"
       ]
@@ -798,7 +798,7 @@
       "id": "consult.dimName",
       "label": "咨询·维度名",
       "design": ".lb-dim-name",
-      "impl": "[data-cm-dialog] [class*=\"consultDimensionName\"]",
+      "impl": "[data-cm-dialog] [class*=\"consultDimensionName\" i]",
       "only": [
         "consult"
       ]
@@ -807,7 +807,7 @@
       "id": "consult.dimScore",
       "label": "咨询·维度分",
       "design": ".lb-dim-score",
-      "impl": "[data-cm-dialog] [class*=\"consultDimensionRow\"] [class*=\"badge\"]",
+      "impl": "[data-cm-dialog] [class*=\"consultDimensionRow\" i] [class*=\"badge\" i]",
       "geometry": true,
       "only": [
         "consult"
@@ -817,7 +817,7 @@
       "id": "consult.dimIssue",
       "label": "咨询·维度问题",
       "design": ".lb-dim-issue",
-      "impl": "[data-cm-dialog] [class*=\"consultDimension\"] li",
+      "impl": "[data-cm-dialog] [class*=\"consultDimension\" i] li",
       "only": [
         "consult"
       ]
@@ -835,7 +835,7 @@
       "id": "inspect.badge",
       "label": "查看·分区徽章",
       "design": ".lb-badge",
-      "impl": "[data-cm-dialog] [class*=\"inspectBadge\"]",
+      "impl": "[data-cm-dialog] [class*=\"inspectBadge\" i]",
       "geometry": true,
       "only": [
         "inspect"
@@ -845,7 +845,7 @@
       "id": "inspect.stat",
       "label": "查看·摘要徽章",
       "design": ".lb-stat",
-      "impl": "[data-cm-dialog] [class*=\"inspectBadge\"]",
+      "impl": "[data-cm-dialog] [class*=\"inspectBadge\" i]",
       "only": [
         "inspect"
       ]
@@ -854,7 +854,7 @@
       "id": "inspect.group",
       "label": "查看·分组卡",
       "design": ".lb-group",
-      "impl": "[data-cm-dialog] [class*=\"inspectSubGroup\"]",
+      "impl": "[data-cm-dialog] [class*=\"inspectSubGroup\" i]",
       "only": [
         "inspect"
       ]
@@ -863,7 +863,7 @@
       "id": "inspect.groupHead",
       "label": "查看·组头",
       "design": ".lb-group-head",
-      "impl": "[data-cm-dialog] [class*=\"groupHeader\"]",
+      "impl": "[data-cm-dialog] [class*=\"groupHeader\" i]",
       "layout": true,
       "only": [
         "inspect"
@@ -873,7 +873,7 @@
       "id": "inspect.groupName",
       "label": "查看·组名",
       "design": ".lb-group-name",
-      "impl": "[data-cm-dialog] [class*=\"groupLabel\"]",
+      "impl": "[data-cm-dialog] [class*=\"groupLabel\" i]",
       "only": [
         "inspect"
       ]
@@ -882,7 +882,7 @@
       "id": "inspect.groupCount",
       "label": "查看·组计数",
       "design": ".lb-group-n",
-      "impl": "[data-cm-dialog] [class*=\"groupHeader\"] [class*=\"badge\"]",
+      "impl": "[data-cm-dialog] [class*=\"groupHeader\" i] [class*=\"badge\" i]",
       "geometry": true,
       "only": [
         "inspect"
@@ -892,7 +892,7 @@
       "id": "inspect.item",
       "label": "查看·明细行",
       "design": ".lb-item",
-      "impl": "[data-cm-dialog] [class*=\"inspectItem\"]",
+      "impl": "[data-cm-dialog] [class*=\"inspectItem\" i]",
       "layout": true,
       "only": [
         "inspect"
@@ -902,7 +902,7 @@
       "id": "inspect.itemDot",
       "label": "查看·行前点",
       "design": ".lb-item-dot",
-      "impl": "[data-cm-dialog] [class*=\"inspectDot\"]",
+      "impl": "[data-cm-dialog] [class*=\"inspectDot\" i]",
       "geometry": true,
       "only": [
         "inspect"
@@ -912,7 +912,7 @@
       "id": "inspect.itemAd",
       "label": "查看·分区名",
       "design": ".lb-item-ad",
-      "impl": "[data-cm-dialog] [class*=\"inspectAdapter\"]",
+      "impl": "[data-cm-dialog] [class*=\"inspectAdapter\" i]",
       "only": [
         "inspect"
       ]
@@ -921,7 +921,7 @@
       "id": "inspect.itemDesc",
       "label": "查看·行描述",
       "design": ".lb-item-desc",
-      "impl": "[data-cm-dialog] [class*=\"inspectDesc\"]",
+      "impl": "[data-cm-dialog] [class*=\"inspectDesc\" i]",
       "only": [
         "inspect"
       ]
@@ -930,7 +930,7 @@
       "id": "delete.message",
       "label": "删除·正文",
       "design": ".lb-page .sy-hint",
-      "impl": "[data-cm-dialog] [class*=\"confirmMessage\"], [data-cm-dialog] [class*=\"confirmDescription\"] [class*=\"hint\"]",
+      "impl": "[data-cm-dialog] [class*=\"confirmMessage\" i], [data-cm-dialog] [class*=\"confirmDescription\" i] [class*=\"hint\" i]",
       "only": [
         "delete"
       ]
@@ -939,7 +939,7 @@
       "id": "delete.file",
       "label": "删除·文件名",
       "design": ".lb-mono",
-      "impl": "[data-cm-dialog] [class*=\"confirmDescription\"] code",
+      "impl": "[data-cm-dialog] [class*=\"confirmDescription\" i] code",
       "only": [
         "delete"
       ],
@@ -949,7 +949,7 @@
       "id": "pull.meta",
       "label": "拉取·状态行",
       "design": ".lb-pull",
-      "impl": "[data-cm-dialog] [class*=\"pullMeta\"]",
+      "impl": "[data-cm-dialog] [class*=\"pullMeta\" i]",
       "layout": true,
       "only": [
         "pull"
@@ -959,7 +959,7 @@
       "id": "pull.spin",
       "label": "拉取·转圈",
       "design": ".lb-spin",
-      "impl": "[data-cm-dialog] [class*=\"spinner\"]",
+      "impl": "[data-cm-dialog] [class*=\"spinner\" i]",
       "geometry": true,
       "only": [
         "pull"
@@ -969,7 +969,7 @@
       "id": "pull.file",
       "label": "拉取·文件名",
       "design": ".lb-pull-file",
-      "impl": "[data-cm-dialog] [class*=\"pullName\"]",
+      "impl": "[data-cm-dialog] [class*=\"pullName\" i]",
       "only": [
         "pull"
       ]
@@ -978,7 +978,7 @@
       "id": "pull.track",
       "label": "拉取·进度轨",
       "design": ".lb-track",
-      "impl": "[data-cm-dialog] [class*=\"pullTrack\"]",
+      "impl": "[data-cm-dialog] [class*=\"pullTrack\" i]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -989,7 +989,7 @@
       "id": "pull.bar",
       "label": "拉取·进度条",
       "design": ".lb-track > i",
-      "impl": "[data-cm-dialog] [class*=\"pullBar\"]",
+      "impl": "[data-cm-dialog] [class*=\"pullBar\" i]",
       "geometry": true,
       "only": [
         "pull"
@@ -1000,7 +1000,7 @@
       "label": "环境页根",
       "group": "skeleton",
       "design": ".ev-body",
-      "impl": "[class*=\"viewBody\"]",
+      "impl": "[class*=\"viewBody\" i]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -1022,7 +1022,7 @@
       "label": "分段导航行",
       "group": "skeleton",
       "design": ".p-views",
-      "impl": "[class*=\"viewBody\"] > [class*=\"actionRow\"]:first-child",
+      "impl": "[class*=\"viewBody\" i] > [class*=\"actionRow\" i]:first-child",
       "layout": true,
       "note": "actionRow 在实现里出现 3~7 次，只取 viewBody 的第一个子元素（就是放 Segmented 的那一行）",
       "only": [
@@ -1043,7 +1043,7 @@
       "id": "env.seg",
       "label": "分段导航",
       "design": ".ev-seg",
-      "impl": "[class*=\"segGroup\"]",
+      "impl": "[class*=\"segGroup\" i]",
       "geometry": true,
       "layout": true,
       "note": "结构已 3 段（Chief 裁决 2026-12-09）：本组差异是纯样式值，进待改",
@@ -1065,7 +1065,7 @@
       "id": "env.segItem",
       "label": "分段项",
       "design": ".ev-seg-item",
-      "impl": "[class*=\"segItem\"]",
+      "impl": "[class*=\"segItem\" i]",
       "geometry": true,
       "only": [
         "env-profiles",
@@ -1086,7 +1086,7 @@
       "id": "env.segItemOn",
       "label": "分段项·选中",
       "design": ".ev-seg-item[data-active]",
-      "impl": "[class*=\"segItem\"][data-active]",
+      "impl": "[class*=\"segItem\" i][data-active]",
       "geometry": true,
       "only": [
         "env-profiles",
@@ -1107,7 +1107,7 @@
       "id": "env.card",
       "label": "卡片",
       "design": ".ev-card",
-      "impl": "[class*=\"card\"]:not([class*=\"diskUsageCard\"]):not([class*=\"activityCard\"]):not([class*=\"coverageCard\"])",
+      "impl": "[class*=\"card\" i]:not([class*=\"diskUsageCard\" i]):not([class*=\"activityCard\" i]):not([class*=\"coverageCard\" i])",
       "geometry": true,
       "layout": true,
       "note": "稿的 .ev-card 是通用容器；实现同语义的类名就是 card，另有 diskUsageCard / activityCard / coverageCard 三个子类要排掉",
@@ -1122,7 +1122,7 @@
       "id": "env.cardHead",
       "label": "卡片头行",
       "design": ".ev-card-head",
-      "impl": "[class*=\"groupHeader\"]",
+      "impl": "[class*=\"groupHeader\" i]",
       "layout": true,
       "only": [
         "env-space",
@@ -1134,7 +1134,7 @@
       "id": "env.cardLabel",
       "label": "卡片标签",
       "design": ".ev-label",
-      "impl": "[class*=\"groupLabel\"]",
+      "impl": "[class*=\"groupLabel\" i]",
       "only": [
         "env-profiles",
         "env-health",
@@ -1153,7 +1153,7 @@
       "id": "bar.top",
       "label": "档案顶栏",
       "design": ".p-topbar",
-      "impl": "[class*=\"listHeaderRow\"]",
+      "impl": "[class*=\"listHeaderRow\" i]",
       "geometry": true,
       "layout": true,
       "note": "稿顶栏 = 标签 + spacer + 刷新 + 新建档案；实现 listHeaderRow = 标签 + 计数 + 刷新，新建表单是独立一张卡（结构差）",
@@ -1166,7 +1166,7 @@
       "label": "运行状态行",
       "group": "placeholder",
       "design": ".p-runrow",
-      "impl": "[class*=\"kvRow\"]",
+      "impl": "[class*=\"kvRow\" i]",
       "layout": true,
       "note": "稿 .p-runband 是独立带（带底/分隔线）；实现是 Card 里的 kvRow，没有带容器",
       "only": [
@@ -1178,7 +1178,7 @@
       "label": "运行行·档案名",
       "group": "placeholder",
       "design": ".p-run-name",
-      "impl": "[class*=\"kvKey\"]",
+      "impl": "[class*=\"kvKey\" i]",
       "only": [
         "env-profiles"
       ]
@@ -1188,7 +1188,7 @@
       "label": "运行行·端口与来源",
       "group": "placeholder",
       "design": ".p-run-meta",
-      "impl": "[class*=\"kvValue\"]",
+      "impl": "[class*=\"kvValue\" i]",
       "only": [
         "env-profiles"
       ]
@@ -1197,7 +1197,7 @@
       "id": "row.listWrap",
       "label": "档案列表容器",
       "design": ".ev-list",
-      "impl": "[class*=\"snapshotList\"]",
+      "impl": "[class*=\"snapshotList\" i]",
       "layout": true,
       "only": [
         "env-profiles"
@@ -1207,7 +1207,7 @@
       "id": "row.root",
       "label": "档案行",
       "design": ".ev-row.p-row",
-      "impl": "[class*=\"profileRow\"]:not([class*=\"profileRowHeader\"]):not([class*=\"profileRowMain\"]):not([class*=\"profileRowMeta\"]):not([class*=\"profileRowName\"]):not([class*=\"profileRowTitle\"])",
+      "impl": "[class*=\"profileRow\" i]:not([class*=\"profileRowHeader\" i]):not([class*=\"profileRowMain\" i]):not([class*=\"profileRowMeta\" i]):not([class*=\"profileRowName\" i]):not([class*=\"profileRowTitle\" i])",
       "geometry": true,
       "layout": true,
       "only": [
@@ -1218,7 +1218,7 @@
       "id": "row.head",
       "label": "档案行·头",
       "design": ".ev-row-head",
-      "impl": "[class*=\"profileRowHeader\"]",
+      "impl": "[class*=\"profileRowHeader\" i]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -1229,7 +1229,7 @@
       "id": "row.main",
       "label": "档案行·主按钮",
       "design": ".ev-row-main",
-      "impl": "[class*=\"profileRowMain\"]",
+      "impl": "[class*=\"profileRowMain\" i]",
       "layout": true,
       "only": [
         "env-profiles"
@@ -1239,7 +1239,7 @@
       "id": "row.title",
       "label": "档案行·标题行",
       "design": ".ev-row-title",
-      "impl": "[class*=\"profileRowTitle\"]",
+      "impl": "[class*=\"profileRowTitle\" i]",
       "layout": true,
       "only": [
         "env-profiles"
@@ -1249,7 +1249,7 @@
       "id": "row.name",
       "label": "档案行·档案名",
       "design": ".ev-mono.ev-row-name",
-      "impl": "[class*=\"profileRowName\"]",
+      "impl": "[class*=\"profileRowName\" i]",
       "only": [
         "env-profiles"
       ]
@@ -1258,7 +1258,7 @@
       "id": "row.meta",
       "label": "档案行·元信息",
       "design": ".ev-row-meta",
-      "impl": "[class*=\"profileRowMeta\"]",
+      "impl": "[class*=\"profileRowMeta\" i]",
       "only": [
         "env-profiles"
       ]
@@ -1267,7 +1267,7 @@
       "id": "row.badges",
       "label": "档案行·徽章组",
       "design": ".ev-badges",
-      "impl": "[class*=\"badgeRow\"]",
+      "impl": "[class*=\"badgeRow\" i]",
       "layout": true,
       "only": [
         "env-profiles"
@@ -1277,7 +1277,7 @@
       "id": "row.badge",
       "label": "徽章",
       "design": ".ev-badge",
-      "impl": "[class*=\"badge\"]",
+      "impl": "[class*=\"badge\" i]",
       "geometry": true,
       "only": [
         "env-profiles",
@@ -1297,7 +1297,7 @@
       "id": "row.more",
       "label": "行内更多（⋯）",
       "design": ".p-morebtn",
-      "impl": "[class*=\"navMoreRoot\"] button",
+      "impl": "[class*=\"navMoreRoot\" i] button",
       "geometry": true,
       "iconOnly": true,
       "only": [
@@ -1308,7 +1308,7 @@
       "id": "row.button",
       "label": "行内按钮",
       "design": ".ev-btn",
-      "impl": "button[class*=\"ghostButton\"], button[class*=\"primaryButton\"]",
+      "impl": "button[class*=\"ghostButton\" i], button[class*=\"primaryButton\" i]",
       "geometry": true,
       "only": [
         "env-profiles"
@@ -1319,7 +1319,7 @@
       "label": "行内动作组（实现缺容器）",
       "group": "missing-component",
       "design": ".ev-row-acts",
-      "impl": "[class*=\"profileRowActs\"]",
+      "impl": "[class*=\"profileRowActs\" i]",
       "layout": true,
       "note": "实现没有动作组容器：按钮直接是 profileRowHeader 的子元素 ⇒ 恒「缺」。属结构差，不是样式差。",
       "only": [
@@ -1331,7 +1331,7 @@
       "label": "状态带",
       "group": "placeholder",
       "design": ".p-band",
-      "impl": "[class*=\"statusLine\"]",
+      "impl": "[class*=\"statusLine\" i]",
       "geometry": true,
       "layout": true,
       "note": "稿 .p-band 是横向色带（dot + 文案 + meta）；实现 statusLine 是状态行，形态不同",
@@ -1344,7 +1344,7 @@
       "id": "metric.grid",
       "label": "指标卡网格",
       "design": ".p-metrics",
-      "impl": "[class*=\"metricGrid\"]",
+      "impl": "[class*=\"metricGrid\" i]",
       "layout": true,
       "note": "稿「健康」= 4 张导航卡网格；实现是一整页连续诊断块 ⇒ 恒「缺」。结构差（env-inventory.md §6 S2）。",
       "only": [
@@ -1356,7 +1356,7 @@
       "id": "metric.card",
       "label": "指标卡",
       "design": ".p-metric-card",
-      "impl": "[class*=\"metricCard\"]",
+      "impl": "[class*=\"metricCard\" i]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -1368,7 +1368,7 @@
       "id": "metric.value",
       "label": "指标卡·主数字",
       "design": ".p-metric-v",
-      "impl": "[class*=\"metricCard\"] [class*=\"metricValue\"]",
+      "impl": "[class*=\"metricCard\" i] [class*=\"metricValue\" i]",
       "only": [
         "env-health",
         "env-health-attention"
@@ -1378,7 +1378,7 @@
       "id": "metric.line",
       "label": "指标卡·说明行",
       "design": ".p-metric-line",
-      "impl": "[class*=\"metricCard\"] [class*=\"metricLine\"]",
+      "impl": "[class*=\"metricCard\" i] [class*=\"metricLine\" i]",
       "only": [
         "env-health",
         "env-health-attention"
@@ -1388,7 +1388,7 @@
       "id": "metric.enter",
       "label": "指标卡·进入",
       "design": ".p-enter",
-      "impl": "[class*=\"metricCard\"] [class*=\"metricEnter\"]",
+      "impl": "[class*=\"metricCard\" i] [class*=\"metricEnter\" i]",
       "only": [
         "env-health",
         "env-health-attention"
@@ -1398,7 +1398,7 @@
       "id": "du.row",
       "label": "占用行",
       "design": ".p-du",
-      "impl": "[class*=\"duRow\"]:not([class*=\"duRowName\"]):not([class*=\"duRowSize\"]):not([class*=\"duRowPolicy\"]):not([class*=\"duRowNote\"])",
+      "impl": "[class*=\"duRow\" i]:not([class*=\"duRowName\" i]):not([class*=\"duRowSize\" i]):not([class*=\"duRowPolicy\" i]):not([class*=\"duRowNote\" i])",
       "geometry": true,
       "layout": true,
       "note": "稿 6 行分区 + 2 行遗留子行（.p-subline，两种行）；实现 13 个分区 + 遗留共用同一种 duRow ⇒ 行数必然不等",
@@ -1410,7 +1410,7 @@
       "id": "du.name",
       "label": "占用行·名称",
       "design": ".p-du-name",
-      "impl": "[class*=\"duRowName\"]",
+      "impl": "[class*=\"duRowName\" i]",
       "only": [
         "env-space"
       ]
@@ -1419,7 +1419,7 @@
       "id": "du.size",
       "label": "占用行·大小",
       "design": ".p-du-size",
-      "impl": "[class*=\"duRowSize\"]",
+      "impl": "[class*=\"duRowSize\" i]",
       "only": [
         "env-space"
       ]
@@ -1428,7 +1428,7 @@
       "id": "du.policy",
       "label": "占用行·策略",
       "design": ".p-du-policy",
-      "impl": "[class*=\"duRowPolicy\"]",
+      "impl": "[class*=\"duRowPolicy\" i]",
       "only": [
         "env-space"
       ]
@@ -1437,7 +1437,7 @@
       "id": "du.total",
       "label": "占用合计行",
       "design": ".p-du + .p-du-name:first-of-type",
-      "impl": "[class*=\"cellMeta\"]",
+      "impl": "[class*=\"cellMeta\" i]",
       "note": "占位映射：稿合计在《盘上有什么》卡第一行，实现是 cellMeta 一行；只比字号/颜色",
       "only": [
         "env-space"
@@ -1447,7 +1447,7 @@
       "id": "cov.count",
       "label": "覆盖计数",
       "design": ".p-bucket",
-      "impl": "[class*=\"coverageCount\"]",
+      "impl": "[class*=\"coverageCount\" i]",
       "layout": true,
       "only": [
         "env-space"
@@ -1457,7 +1457,7 @@
       "id": "cov.label",
       "label": "覆盖计数·标签",
       "design": ".p-count-l",
-      "impl": "[class*=\"coverageCountLabel\"]",
+      "impl": "[class*=\"coverageCountLabel\" i]",
       "only": [
         "env-space"
       ]
@@ -1466,7 +1466,7 @@
       "id": "cov.value",
       "label": "覆盖计数·值",
       "design": ".p-count-v",
-      "impl": "[class*=\"coverageCountValue\"]",
+      "impl": "[class*=\"coverageCountValue\" i]",
       "only": [
         "env-space"
       ]
@@ -1475,7 +1475,7 @@
       "id": "clean.bar",
       "label": "清理勾选行",
       "design": ".p-cleanbar",
-      "impl": "[class*=\"cleanupLines\"]",
+      "impl": "[class*=\"cleanupLines\" i]",
       "layout": true,
       "only": [
         "env-space"
@@ -1485,7 +1485,7 @@
       "id": "clean.opt",
       "label": "清理勾选项",
       "design": ".ev-check",
-      "impl": "[class*=\"cleanupOption\"]",
+      "impl": "[class*=\"cleanupOption\" i]",
       "layout": true,
       "only": [
         "env-space"
@@ -1495,7 +1495,7 @@
       "id": "clean.action",
       "label": "立即清理按钮",
       "design": ".ev-btn[data-variant=\"danger\"]",
-      "impl": "button[class*=\"cleanupAction\"]",
+      "impl": "button[class*=\"cleanupAction\" i]",
       "geometry": true,
       "only": [
         "env-space"
@@ -1505,7 +1505,7 @@
       "id": "dlg.mask",
       "label": "弹窗遮罩",
       "design": ".sy-veil",
-      "impl": "[class*=\"dialogMask\"]",
+      "impl": "[class*=\"dialogMask\" i]",
       "geometry": true,
       "note": "稿铺满 1280 整窗；夹具视口 562×664，尺寸差不参与判定",
       "only": [
@@ -1528,7 +1528,7 @@
       "id": "hp.page",
       "label": "页面容器",
       "design": ".hm-page",
-      "impl": "[class*=\"viewBody\"]",
+      "impl": "[class*=\"viewBody\" i]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -1539,7 +1539,7 @@
       "id": "hp.strip",
       "label": "状态条",
       "design": ".hm-strip",
-      "impl": "[class*=\"statStrip\"]",
+      "impl": "[class*=\"statStrip\" i]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -1550,7 +1550,7 @@
       "id": "hp.health",
       "label": "健康徽章",
       "design": ".hm-health",
-      "impl": "[class*=\"statHealth\"]",
+      "impl": "[class*=\"statHealth\" i]",
       "layout": true,
       "only": [
         "home"
@@ -1560,7 +1560,7 @@
       "id": "hp.seg",
       "label": "状态段",
       "design": ".hm-seg",
-      "impl": "button[class*=\"statSeg\"]",
+      "impl": "button[class*=\"statSeg\" i]",
       "layout": true,
       "only": [
         "home"
@@ -1570,7 +1570,7 @@
       "id": "hp.segDim",
       "label": "状态段附注",
       "design": ".hm-seg-dim",
-      "impl": "[class*=\"statSegDim\"]",
+      "impl": "[class*=\"statSegDim\" i]",
       "only": [
         "home"
       ]
@@ -1579,7 +1579,7 @@
       "id": "hp.tools",
       "label": "工具条",
       "design": ".hm-tools",
-      "impl": "[class*=\"toolRow\"]",
+      "impl": "[class*=\"toolRow\" i]",
       "layout": true,
       "only": [
         "home"
@@ -1590,7 +1590,7 @@
       "id": "hp.toolPrimary",
       "label": "工具条主按钮",
       "design": ".hm-tools .sy-btn-primary",
-      "impl": "[class*=\"toolRow\"] button[class*=\"primaryButton\"]",
+      "impl": "[class*=\"toolRow\" i] button[class*=\"primaryButton\" i]",
       "geometry": true,
       "only": [
         "home"
@@ -1600,7 +1600,7 @@
       "id": "hp.toolGhost",
       "label": "工具条次按钮",
       "design": ".hm-tools .sy-btn:not(.sy-btn-primary)",
-      "impl": "[class*=\"toolRow\"] button[class*=\"ghostButton\"]",
+      "impl": "[class*=\"toolRow\" i] button[class*=\"ghostButton\" i]",
       "geometry": true,
       "only": [
         "home"
@@ -1610,7 +1610,7 @@
       "id": "hp.card",
       "label": "活动卡",
       "design": ".hm-card",
-      "impl": "[class*=\"activityCard\"]",
+      "impl": "[class*=\"activityCard\" i]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -1621,7 +1621,7 @@
       "id": "hp.cardHead",
       "label": "活动卡头",
       "design": ".hm-card-head",
-      "impl": "[class*=\"activityHeader\"]",
+      "impl": "[class*=\"activityHeader\" i]",
       "layout": true,
       "only": [
         "home"
@@ -1631,7 +1631,7 @@
       "id": "hp.cardTitle",
       "label": "活动卡标题",
       "design": ".hm-card-title",
-      "impl": "[class*=\"activityTitle\"]",
+      "impl": "[class*=\"activityTitle\" i]",
       "only": [
         "home"
       ]
@@ -1640,7 +1640,7 @@
       "id": "hp.tableHead",
       "label": "活动表头",
       "design": ".hm-head",
-      "impl": "[class*=\"activityHead\"]:not([class*=\"activityHeader\"])",
+      "impl": "[class*=\"activityHead\" i]:not([class*=\"activityHeader\" i])",
       "layout": true,
       "only": [
         "home"
@@ -1650,7 +1650,7 @@
       "id": "hp.rows",
       "label": "活动行容器",
       "design": ".hm-rows",
-      "impl": "[class*=\"activityRows\"]",
+      "impl": "[class*=\"activityRows\" i]",
       "layout": true,
       "only": [
         "home"
@@ -1660,7 +1660,7 @@
       "id": "hp.row",
       "label": "活动行",
       "design": ".hm-row",
-      "impl": "[class*=\"activityRow\"]:not([class*=\"activityRowAction\"]):not([class*=\"activityRows\"])",
+      "impl": "[class*=\"activityRow\" i]:not([class*=\"activityRowAction\" i]):not([class*=\"activityRows\" i])",
       "layout": true,
       "only": [
         "home"
@@ -1670,7 +1670,7 @@
       "id": "hp.time",
       "label": "活动时间",
       "design": ".hm-time",
-      "impl": "[class*=\"activityTime\"]",
+      "impl": "[class*=\"activityTime\" i]",
       "only": [
         "home"
       ]
@@ -1679,7 +1679,7 @@
       "id": "hp.kind",
       "label": "活动动作",
       "design": ".hm-kind",
-      "impl": "[class*=\"activityKind\"]",
+      "impl": "[class*=\"activityKind\" i]",
       "only": [
         "home"
       ]
@@ -1688,7 +1688,7 @@
       "id": "hp.sum",
       "label": "活动详情",
       "design": ".hm-sum",
-      "impl": "[class*=\"activitySummary\"]:not([class*=\"activitySummaryText\"])",
+      "impl": "[class*=\"activitySummary\" i]:not([class*=\"activitySummaryText\" i])",
       "only": [
         "home"
       ]
@@ -1697,7 +1697,7 @@
       "id": "hp.sumText",
       "label": "活动详情文本",
       "design": ".hm-sum > span",
-      "impl": "[class*=\"activitySummaryText\"]",
+      "impl": "[class*=\"activitySummaryText\" i]",
       "only": [
         "home"
       ]
@@ -1706,7 +1706,7 @@
       "id": "hp.badge",
       "label": "活动结果列",
       "design": ".hm-badge",
-      "impl": "[class*=\"activityBadge\"]",
+      "impl": "[class*=\"activityBadge\" i]",
       "layout": true,
       "only": [
         "home"
@@ -1716,7 +1716,7 @@
       "id": "hp.ok",
       "label": "活动结果（ok）",
       "design": ".hm-ok",
-      "impl": "[class*=\"activityResultOk\"]",
+      "impl": "[class*=\"activityResultOk\" i]",
       "layout": true,
       "only": [
         "home"
@@ -1726,7 +1726,7 @@
       "id": "hp.pickerBar",
       "label": "选择器工具条",
       "design": ".hm-tools",
-      "impl": "[class*=\"pickerToolbar\"]",
+      "impl": "[class*=\"pickerToolbar\" i]",
       "layout": true,
       "only": [
         "picker"
@@ -1736,7 +1736,7 @@
       "id": "hp.pickerSearch",
       "label": "选择器搜索框",
       "design": ".hm-search",
-      "impl": "[class*=\"pickerToolbar\"] input",
+      "impl": "[class*=\"pickerToolbar\" i] input",
       "geometry": true,
       "only": [
         "picker"
@@ -1746,7 +1746,7 @@
       "id": "hp.pickerBtn",
       "label": "选择器全选/全不选",
       "design": ".hm-tools .sy-btn",
-      "impl": "[class*=\"pickerToolbar\"] button[class*=\"ghostButton\"]",
+      "impl": "[class*=\"pickerToolbar\" i] button[class*=\"ghostButton\" i]",
       "geometry": true,
       "only": [
         "picker"
@@ -1756,7 +1756,7 @@
       "id": "hp.pickerCount",
       "label": "选择器已选计数",
       "design": ".hm-count",
-      "impl": "[class*=\"pickerToolbarCount\"]",
+      "impl": "[class*=\"pickerToolbarCount\" i]",
       "only": [
         "picker"
       ]
@@ -1765,7 +1765,7 @@
       "id": "hp.tree",
       "label": "选择器树",
       "design": ".hm-tree",
-      "impl": "[class*=\"pickerList\"]",
+      "impl": "[class*=\"pickerList\" i]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -1776,7 +1776,7 @@
       "id": "hp.tgroup",
       "label": "树分组标题",
       "design": ".hm-tgroup",
-      "impl": "[class*=\"pickerGroupTitle\"]",
+      "impl": "[class*=\"pickerGroupTitle\" i]",
       "layout": true,
       "only": [
         "picker"
@@ -1786,7 +1786,7 @@
       "id": "hp.tgroupName",
       "label": "树分组名",
       "design": ".hm-tgroup",
-      "impl": "[class*=\"pickerGroupTitleName\"]",
+      "impl": "[class*=\"pickerGroupTitleName\" i]",
       "only": [
         "picker"
       ]
@@ -1795,7 +1795,7 @@
       "id": "hp.trow",
       "label": "树行",
       "design": ".hm-trow",
-      "impl": "[class*=\"pickerTreeRow\"]",
+      "impl": "[class*=\"pickerTreeRow\" i]",
       "layout": true,
       "only": [
         "picker"
@@ -1805,7 +1805,7 @@
       "id": "hp.tname",
       "label": "树行名",
       "design": ".hm-tname",
-      "impl": "[class*=\"categoryName\"]",
+      "impl": "[class*=\"categoryName\" i]",
       "only": [
         "picker"
       ]
@@ -1814,7 +1814,7 @@
       "id": "hp.tmeta",
       "label": "树行计数·体积",
       "design": ".hm-tmeta",
-      "impl": "[class*=\"pickerTreeRow\"] [class*=\"pickerCount\"]",
+      "impl": "[class*=\"pickerTreeRow\" i] [class*=\"pickerCount\" i]",
       "only": [
         "picker"
       ]
@@ -1823,7 +1823,7 @@
       "id": "hp.tchild",
       "label": "插件子行",
       "design": ".hm-tchild",
-      "impl": "[class*=\"pickerUnit\"]:not([class*=\"pickerUnitName\"]):not([class*=\"pickerUnitDetail\"])",
+      "impl": "[class*=\"pickerUnit\" i]:not([class*=\"pickerUnitName\" i]):not([class*=\"pickerUnitDetail\" i])",
       "layout": true,
       "only": [
         "picker"
@@ -1833,7 +1833,7 @@
       "id": "hp.footSum",
       "label": "选择器页脚合计",
       "design": ".hm-foot-sum",
-      "impl": "[class*=\"pickerFooter\"]",
+      "impl": "[class*=\"pickerFooter\" i]",
       "only": [
         "picker"
       ]
@@ -1842,7 +1842,7 @@
       "id": "hp.secCard",
       "label": "分区卡",
       "design": ".sy-dialog",
-      "impl": "[class*=\"card\"]:not([class*=\"dialogCard\"])",
+      "impl": "[class*=\"card\" i]:not([class*=\"dialogCard\" i])",
       "geometry": true,
       "layout": true,
       "note": "稿是 520×740 居中弹窗；实现是同层 Card（BackupSectionsPicker 文件头写明复用外层 Modal）",
@@ -1854,7 +1854,7 @@
       "id": "hp.secHead",
       "label": "分区卡头",
       "design": ".sy-dialog-head",
-      "impl": "[class*=\"groupHeader\"]",
+      "impl": "[class*=\"groupHeader\" i]",
       "layout": true,
       "only": [
         "schedule"
@@ -1864,7 +1864,7 @@
       "id": "hp.secTitle",
       "label": "分区卡标题",
       "design": ".sy-dialog-title",
-      "impl": "[class*=\"groupLabel\"]",
+      "impl": "[class*=\"groupLabel\" i]",
       "only": [
         "schedule"
       ]
@@ -1873,7 +1873,7 @@
       "id": "hp.secList",
       "label": "分区列表",
       "design": ".sy-list",
-      "impl": "[class*=\"pickerList\"]",
+      "impl": "[class*=\"pickerList\" i]",
       "layout": true,
       "only": [
         "schedule"
@@ -1883,7 +1883,7 @@
       "id": "hp.secGroup",
       "label": "分区组标题",
       "design": ".sy-sec-title",
-      "impl": "[class*=\"pickerGroupTitle\"]",
+      "impl": "[class*=\"pickerGroupTitle\" i]",
       "layout": true,
       "only": [
         "schedule"
@@ -1893,7 +1893,7 @@
       "id": "hp.secRow",
       "label": "分区行",
       "design": ".sy-sec-row",
-      "impl": "[class*=\"pickerTreeRow\"]",
+      "impl": "[class*=\"pickerTreeRow\" i]",
       "layout": true,
       "only": [
         "schedule"
@@ -1903,7 +1903,7 @@
       "id": "hp.secName",
       "label": "分区名",
       "design": ".sy-sec-name",
-      "impl": "[class*=\"categoryName\"]",
+      "impl": "[class*=\"categoryName\" i]",
       "only": [
         "schedule"
       ]
@@ -1912,7 +1912,7 @@
       "id": "hp.secCheck",
       "label": "分区勾选框",
       "design": ".sy-sec-id.hm-check",
-      "impl": "[class*=\"checkboxRow\"] input",
+      "impl": "[class*=\"checkboxRow\" i] input",
       "geometry": true,
       "iconOnly": true,
       "only": [
@@ -1923,7 +1923,7 @@
       "id": "hp.secFoot",
       "label": "分区卡底栏",
       "design": ".sy-dialog-foot",
-      "impl": "[class*=\"actionRow\"]",
+      "impl": "[class*=\"actionRow\" i]",
       "layout": true,
       "only": [
         "schedule"
@@ -1934,7 +1934,7 @@
       "label": "遗留数据块（实现无独立容器）",
       "group": "missing-component",
       "design": ".p-sub",
-      "impl": "[class*=\"legacyBlock\"]",
+      "impl": "[class*=\"legacyBlock\" i]",
       "layout": true,
       "note": "稿把「遗留数据」做成独立块（.ev-label + .p-sub 子行表）；实现是 groupLabel + hint + 又一个 duList，没有块容器。结构差。",
       "only": [
@@ -1946,7 +1946,7 @@
       "label": "遗留数据子行（实现无独立行型）",
       "group": "missing-component",
       "design": ".p-subline",
-      "impl": "[class*=\"duSubline\"]",
+      "impl": "[class*=\"duSubline\" i]",
       "geometry": true,
       "note": "稿的遗留行是「等宽路径 + 等宽大小 + 策略」三列、比分区行窄；实现直接复用分区行 duRow ⇒ 两种行型合并成一种。",
       "only": [
@@ -1969,7 +1969,7 @@
       "id": "cf.head",
       "label": "弹层头行",
       "design": ".p-dialog .ev-card-head",
-      "impl": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeaderRow\" i]",
       "layout": true,
       "only": [
         "env-cleanup"
@@ -1979,7 +1979,7 @@
       "id": "cf.title",
       "label": "弹层标题",
       "design": ".p-dialog .ev-label",
-      "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeader\" i]:not([class*=\"dialogHeaderRow\" i])",
       "only": [
         "env-cleanup"
       ]
@@ -1988,7 +1988,7 @@
       "id": "cf.msg",
       "label": "弹层正文·会删什么",
       "design": ".p-dialog .p-du",
-      "impl": "[data-cm-dialog] [class*=\"confirmMessage\"]",
+      "impl": "[data-cm-dialog] [class*=\"confirmMessage\" i]",
       "layout": true,
       "note": "稿把「动到什么」列成 3 行清单（名称/大小/策略）；实现是一段 confirmMessage 文本 —— 结构差，属「稿有清单、实现只有句子」",
       "only": [
@@ -1999,7 +1999,7 @@
       "id": "cf.desc",
       "label": "弹层正文·说明句",
       "design": ".p-dialog .ev-hint",
-      "impl": "[data-cm-dialog] [class*=\"confirmDescription\"]",
+      "impl": "[data-cm-dialog] [class*=\"confirmDescription\" i]",
       "only": [
         "env-cleanup"
       ]
@@ -2008,7 +2008,7 @@
       "id": "cf.acts",
       "label": "弹层动作行",
       "design": ".p-dialog-acts",
-      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\" i]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -2019,7 +2019,7 @@
       "id": "cf.btnGhost",
       "label": "弹层取消按钮",
       "design": ".p-dialog-acts .ev-btn[data-variant=\"ghost\"]",
-      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\" i] button[class*=\"ghostButton\" i]",
       "geometry": true,
       "only": [
         "env-cleanup"
@@ -2029,7 +2029,7 @@
       "id": "cf.btnDanger",
       "label": "弹层危险按钮",
       "design": ".p-dialog-acts .ev-btn[data-variant=\"danger\"]",
-      "impl": "[data-cm-dialog] [class*=\"dialogFooter\"] button[class*=\"dangerButton\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogFooter\" i] button[class*=\"dangerButton\" i]",
       "geometry": true,
       "only": [
         "env-cleanup"
@@ -2039,7 +2039,7 @@
       "id": "hp.xHead",
       "label": "导出·标题块",
       "design": ".sy-head",
-      "impl": "[class*=\"sectionTitleBlock\"]",
+      "impl": "[class*=\"sectionTitleBlock\" i]",
       "layout": true,
       "only": [
         "export"
@@ -2049,7 +2049,7 @@
       "id": "hp.xTools",
       "label": "导出·工具条",
       "design": ".hm-action-row",
-      "impl": "[class*=\"actionRow\"]",
+      "impl": "[class*=\"actionRow\" i]",
       "layout": true,
       "only": [
         "export"
@@ -2059,7 +2059,7 @@
       "id": "hp.xToolPrimary",
       "label": "导出·开始导出",
       "design": ".hm-action-row .sy-btn-primary",
-      "impl": "[class*=\"actionRow\"] button[class*=\"primaryButton\"]",
+      "impl": "[class*=\"actionRow\" i] button[class*=\"primaryButton\" i]",
       "geometry": true,
       "only": [
         "export"
@@ -2069,7 +2069,7 @@
       "id": "hp.xToolGhost",
       "label": "导出·选择内容",
       "design": ".hm-action-row .sy-btn:not(.sy-btn-primary)",
-      "impl": "[class*=\"actionRow\"] button[class*=\"ghostButton\"]",
+      "impl": "[class*=\"actionRow\" i] button[class*=\"ghostButton\" i]",
       "geometry": true,
       "only": [
         "export"
@@ -2079,7 +2079,7 @@
       "id": "hp.xOpts",
       "label": "导出·安全选项行",
       "design": ".hm-options",
-      "impl": "[class*=\"optionsRow\"]",
+      "impl": "[class*=\"optionsRow\" i]",
       "layout": true,
       "only": [
         "export"
@@ -2089,7 +2089,7 @@
       "id": "hp.xTwoCol",
       "label": "导出·命名两列",
       "design": ".hm-two-col",
-      "impl": "[class*=\"secretFields\"]",
+      "impl": "[class*=\"secretFields\" i]",
       "layout": true,
       "only": [
         "export"
@@ -2099,7 +2099,7 @@
       "id": "hp.xField",
       "label": "导出·字段",
       "design": ".sy-form-row",
-      "impl": "[class*=\"field\"]:not([class*=\"fieldLabel\"])",
+      "impl": "[class*=\"field\" i]:not([class*=\"fieldLabel\" i])",
       "layout": true,
       "only": [
         "export"
@@ -2109,7 +2109,7 @@
       "id": "hp.xInput",
       "label": "导出·输入框",
       "design": ".sy-input",
-      "impl": "input[class*=\"input\"]",
+      "impl": "input[class*=\"input\" i]",
       "geometry": true,
       "only": [
         "export"
@@ -2119,7 +2119,7 @@
       "id": "hp.xCard",
       "label": "导出·构成卡",
       "design": ".hm-card",
-      "impl": "[class*=\"fillViewport\"]",
+      "impl": "[class*=\"fillViewport\" i]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -2130,7 +2130,7 @@
       "id": "hp.xCardHead",
       "label": "导出·构成卡头",
       "design": ".hm-card-head",
-      "impl": "[class*=\"groupHeader\"]",
+      "impl": "[class*=\"groupHeader\" i]",
       "layout": true,
       "only": [
         "export"
@@ -2140,7 +2140,7 @@
       "id": "hp.xCardTitle",
       "label": "导出·构成卡标题",
       "design": ".hm-card-title",
-      "impl": "[class*=\"groupLabel\"]",
+      "impl": "[class*=\"groupLabel\" i]",
       "only": [
         "export"
       ]
@@ -2149,7 +2149,7 @@
       "id": "hp.xCardHint",
       "label": "导出·构成卡合计",
       "design": ".hm-card-hint",
-      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
+      "impl": "[class*=\"hint\" i], [class*=\"Hint\" i]",
       "only": [
         "export"
       ]
@@ -2158,7 +2158,7 @@
       "id": "hp.xRows",
       "label": "导出·分区清单",
       "design": ".hm-rows",
-      "impl": "[class*=\"compositionViewport\"]",
+      "impl": "[class*=\"compositionViewport\" i]",
       "layout": true,
       "only": [
         "export"
@@ -2168,7 +2168,7 @@
       "id": "hp.xRow",
       "label": "导出·分区行",
       "design": ".hm-comp-row",
-      "impl": "[class*=\"sectionRow\"]",
+      "impl": "[class*=\"sectionRow\" i]",
       "layout": true,
       "only": [
         "export"
@@ -2178,7 +2178,7 @@
       "id": "hp.xName",
       "label": "导出·分区名",
       "design": ".hm-comp-name",
-      "impl": "[class*=\"sectionName\"]",
+      "impl": "[class*=\"sectionName\" i]",
       "only": [
         "export"
       ]
@@ -2187,7 +2187,7 @@
       "id": "hp.xMetaCount",
       "label": "导出·分区条目数",
       "design": ".hm-comp-meta",
-      "impl": "[class*=\"sectionCount\"]",
+      "impl": "[class*=\"sectionCount\" i]",
       "note": "稿把 adapter · 条目数 · 体积写成一个 meta span；实现拆成 count + size 两个 span，因此同名条目比两次",
       "only": [
         "export"
@@ -2197,7 +2197,7 @@
       "id": "hp.xMetaSize",
       "label": "导出·分区体积",
       "design": ".hm-comp-meta",
-      "impl": "[class*=\"sectionSize\"]",
+      "impl": "[class*=\"sectionSize\" i]",
       "only": [
         "export"
       ]
@@ -2206,7 +2206,7 @@
       "id": "hp.iHead",
       "label": "导入·标题块",
       "design": ".sy-head",
-      "impl": "[class*=\"sectionTitleBlock\"]",
+      "impl": "[class*=\"sectionTitleBlock\" i]",
       "layout": true,
       "only": [
         "import"
@@ -2216,7 +2216,7 @@
       "id": "hp.iTitle",
       "label": "导入·标题",
       "design": ".sy-title",
-      "impl": "[class*=\"sectionTitle\"]:not([class*=\"sectionTitleBlock\"]):not([class*=\"sectionTitleRow\"])",
+      "impl": "[class*=\"sectionTitle\" i]:not([class*=\"sectionTitleBlock\" i]):not([class*=\"sectionTitleRow\" i])",
       "only": [
         "import"
       ]
@@ -2225,7 +2225,7 @@
       "id": "hp.iSteps",
       "label": "导入·步骤条",
       "design": ".hm-wire-steps",
-      "impl": "[class*=\"stepper\"]:not([class*=\"stepperStep\"]):not([class*=\"stepperDot\"]):not([class*=\"stepperLabel\"]):not([class*=\"stepperConnector\"])",
+      "impl": "[class*=\"stepper\" i]:not([class*=\"stepperStep\" i]):not([class*=\"stepperDot\" i]):not([class*=\"stepperLabel\" i]):not([class*=\"stepperConnector\" i])",
       "layout": true,
       "only": [
         "import"
@@ -2235,7 +2235,7 @@
       "id": "hp.iStep",
       "label": "导入·步骤",
       "design": ".hm-wire-step",
-      "impl": "[class*=\"stepperStep\"]",
+      "impl": "[class*=\"stepperStep\" i]",
       "layout": true,
       "only": [
         "import"
@@ -2245,7 +2245,7 @@
       "id": "hp.iStepN",
       "label": "导入·步骤序号",
       "design": ".hm-wire-n",
-      "impl": "[class*=\"stepperDot\"]",
+      "impl": "[class*=\"stepperDot\" i]",
       "only": [
         "import"
       ]
@@ -2254,7 +2254,7 @@
       "id": "hp.iStepT",
       "label": "导入·步骤名",
       "design": ".hm-wire-t",
-      "impl": "[class*=\"stepperLabel\"]",
+      "impl": "[class*=\"stepperLabel\" i]",
       "only": [
         "import"
       ]
@@ -2263,7 +2263,7 @@
       "id": "hp.iDrop",
       "label": "导入·拖放区",
       "design": ".hm-drop",
-      "impl": "[class*=\"dropZone\"]:not([class*=\"dropZoneIcon\"])",
+      "impl": "[class*=\"dropZone\" i]:not([class*=\"dropZoneIcon\" i])",
       "geometry": true,
       "layout": true,
       "only": [
@@ -2274,7 +2274,7 @@
       "id": "hp.fHead",
       "label": "外部来源·标题块",
       "design": ".sy-head",
-      "impl": "[class*=\"sectionTitleBlock\"]",
+      "impl": "[class*=\"sectionTitleBlock\" i]",
       "layout": true,
       "only": [
         "foreign"
@@ -2284,7 +2284,7 @@
       "id": "hp.fTitle",
       "label": "外部来源·标题",
       "design": ".sy-title",
-      "impl": "[class*=\"sectionTitle\"]:not([class*=\"sectionTitleBlock\"]):not([class*=\"sectionTitleRow\"])",
+      "impl": "[class*=\"sectionTitle\" i]:not([class*=\"sectionTitleBlock\" i]):not([class*=\"sectionTitleRow\" i])",
       "only": [
         "foreign"
       ]
@@ -2293,7 +2293,7 @@
       "id": "hp.fCard",
       "label": "外部来源·来源卡",
       "design": ".hm-card",
-      "impl": "[class*=\"marketReviewPage\"]",
+      "impl": "[class*=\"marketReviewPage\" i]",
       "geometry": true,
       "layout": true,
       "only": [
@@ -2304,7 +2304,7 @@
       "id": "hp.fCardHead",
       "label": "外部来源·卡头",
       "design": ".hm-card-head",
-      "impl": "[class*=\"sectionTitleRow\"]",
+      "impl": "[class*=\"sectionTitleRow\" i]",
       "layout": true,
       "only": [
         "foreign"
@@ -2314,7 +2314,7 @@
       "id": "hp.fCardHint",
       "label": "外部来源·来源计数",
       "design": ".hm-card-hint",
-      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
+      "impl": "[class*=\"hint\" i], [class*=\"Hint\" i]",
       "only": [
         "foreign"
       ]
@@ -2323,7 +2323,7 @@
       "id": "hp.fRows",
       "label": "外部来源·来源列表",
       "design": ".hm-rows",
-      "impl": "[class*=\"sourceList\"]",
+      "impl": "[class*=\"sourceList\" i]",
       "layout": true,
       "only": [
         "foreign"
@@ -2333,7 +2333,7 @@
       "id": "hp.fRow",
       "label": "外部来源·来源行",
       "design": ".hm-src-row",
-      "impl": "[class*=\"sourceRow\"]:not([class*=\"sourceRowHead\"]):not([class*=\"sourceRowMain\"]):not([class*=\"sourceRowName\"])",
+      "impl": "[class*=\"sourceRow\" i]:not([class*=\"sourceRowHead\" i]):not([class*=\"sourceRowMain\" i]):not([class*=\"sourceRowName\" i])",
       "geometry": true,
       "layout": true,
       "only": [
@@ -2344,7 +2344,7 @@
       "id": "hp.fName",
       "label": "外部来源·来源名",
       "design": ".sy-sec-name",
-      "impl": "[class*=\"sourceRowName\"]",
+      "impl": "[class*=\"sourceRowName\" i]",
       "only": [
         "foreign"
       ]
@@ -2353,7 +2353,7 @@
       "id": "hp.fPath",
       "label": "外部来源·命中路径",
       "design": ".hm-src-path",
-      "impl": "[class*=\"sourcePaths\"]",
+      "impl": "[class*=\"sourcePaths\" i]",
       "only": [
         "foreign"
       ]
@@ -2362,7 +2362,7 @@
       "id": "hp.fActions",
       "label": "外部来源·动作行",
       "design": ".hm-action-row",
-      "impl": "[class*=\"actionRow\"]",
+      "impl": "[class*=\"actionRow\" i]",
       "layout": true,
       "only": [
         "foreign"
@@ -2372,7 +2372,7 @@
       "id": "hp.fBtn",
       "label": "外部来源·动作按钮",
       "design": ".hm-action-row .sy-btn",
-      "impl": "[class*=\"actionRow\"] button",
+      "impl": "[class*=\"actionRow\" i] button",
       "geometry": true,
       "only": [
         "foreign"
@@ -2382,64 +2382,64 @@
       "id": "sync-page",
       "label": "页面栅格",
       "design": "[data-slot=\"main\"] .sy",
-      "impl": "[class*=\"viewBody\"]",
+      "impl": "[class*=\"viewBody\" i]",
       "layout": true
     },
     {
       "id": "sync-head",
       "label": "页头行",
       "design": "[data-slot=\"main\"] .sy-head",
-      "impl": "[class*=\"headRow\"], [class*=\"taskHead\"]",
+      "impl": "[class*=\"headRow\" i], [class*=\"taskHead\" i]",
       "layout": true
     },
     {
       "id": "sync-title",
       "label": "页标题",
       "design": "[data-slot=\"main\"] .sy-title",
-      "impl": "h3[class*=\"sectionTitle\"], [class*=\"taskTitle\"]"
+      "impl": "h3[class*=\"sectionTitle\" i], [class*=\"taskTitle\" i]"
     },
     {
       "id": "sync-meta",
       "label": "页副标题",
       "design": "[data-slot=\"main\"] .sy-meta",
-      "impl": "[class*=\"sectionSubtitle\"]"
+      "impl": "[class*=\"sectionSubtitle\" i]"
     },
     {
       "id": "sync-alert",
       "label": "警告提示带",
       "design": "[data-slot=\"main\"] .sy-alert-warn",
-      "impl": "[class*=\"banner\"][data-kind=\"warn\"]"
+      "impl": "[class*=\"banner\" i][data-kind=\"warn\"]"
     },
     {
       "id": "sync-card",
       "label": "卡容器",
       "design": "[data-slot=\"main\"] .sy-card",
-      "impl": "[class*=\"card\"]",
+      "impl": "[class*=\"card\" i]",
       "layout": true
     },
     {
       "id": "sync-card-title",
       "label": "卡标题",
       "design": "[data-slot=\"main\"] .sy-card-title",
-      "impl": "[class*=\"cardTitleRow\"] [class*=\"groupLabel\"]"
+      "impl": "[class*=\"cardTitleRow\" i] [class*=\"groupLabel\" i]"
     },
     {
       "id": "sync-card-desc",
       "label": "卡说明",
       "design": "[data-slot=\"main\"] .sy-card-desc",
-      "impl": "[class*=\"categoryDesc\"]"
+      "impl": "[class*=\"categoryDesc\" i]"
     },
     {
       "id": "sync-badge",
       "label": "状态徽章",
       "design": "[data-slot=\"main\"] .sy-ch-badge",
-      "impl": "[class*=\"badge\"]"
+      "impl": "[class*=\"badge\" i]"
     },
     {
       "id": "sync-hint",
       "label": "灰色说明",
       "design": "[data-slot=\"main\"] .sy-hint",
-      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
+      "impl": "[class*=\"hint\" i], [class*=\"Hint\" i]",
       "only": [
         "sync-autosync",
         "sync-confirm",
@@ -2455,13 +2455,13 @@
       "id": "sync-file",
       "label": "等宽路径",
       "design": "[data-slot=\"main\"] .sy-file",
-      "impl": "[class*=\"mono\"]"
+      "impl": "[class*=\"mono\" i]"
     },
     {
       "id": "sync-stat-row",
       "label": "指标行",
       "design": "[data-slot=\"main\"] .sy-stat-row",
-      "impl": "[class*=\"statRow\"]",
+      "impl": "[class*=\"statRow\" i]",
       "layout": true
     },
     {
@@ -2478,7 +2478,7 @@
       "id": "sync-set-dialog-title",
       "label": "弹窗标题",
       "design": "[data-slot=\"main\"] .sy-dialog-title",
-      "impl": "[class*=\"dialogHeader\"]",
+      "impl": "[class*=\"dialogHeader\" i]",
       "only": [
         "sync-settings"
       ]
@@ -2487,7 +2487,7 @@
       "id": "sync-set-dialog-body",
       "label": "弹窗正文",
       "design": "[data-slot=\"main\"] .sy-dialog-body",
-      "impl": "[class*=\"dialogBody\"]",
+      "impl": "[class*=\"dialogBody\" i]",
       "only": [
         "sync-settings"
       ],
@@ -2497,7 +2497,7 @@
       "id": "sync-set-row",
       "label": "设置行",
       "design": "[data-slot=\"main\"] .sy-sec-row",
-      "impl": "[class*=\"sectionOptionRow\"]",
+      "impl": "[class*=\"sectionOptionRow\" i]",
       "only": [
         "sync-settings"
       ],
@@ -2507,7 +2507,7 @@
       "id": "sync-set-row-label",
       "label": "设置行标签",
       "design": "[data-slot=\"main\"] .sy-sec-name",
-      "impl": "[class*=\"categoryName\"]",
+      "impl": "[class*=\"categoryName\" i]",
       "only": [
         "sync-settings"
       ]
@@ -2516,7 +2516,7 @@
       "id": "sync-set-group-title",
       "label": "分组标题",
       "design": "[data-slot=\"main\"] .sy-pd-gname",
-      "impl": "[class*=\"settingsGroupTitle\"]",
+      "impl": "[class*=\"settingsGroupTitle\" i]",
       "only": [
         "sync-settings"
       ]
@@ -2525,7 +2525,7 @@
       "id": "sync-set-hint",
       "label": "灰色说明",
       "design": "[data-slot=\"main\"] .sy-hint",
-      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
+      "impl": "[class*=\"hint\" i], [class*=\"Hint\" i]",
       "only": [
         "sync-settings"
       ]
@@ -2554,7 +2554,7 @@
       "id": "sync-cc-title",
       "label": "弹窗标题",
       "design": "[data-slot=\"main\"] .sy-dialog-title",
-      "impl": "[class*=\"dialogHeader\"]",
+      "impl": "[class*=\"dialogHeader\" i]",
       "only": [
         "sync-channel-config"
       ]
@@ -2563,7 +2563,7 @@
       "id": "sync-cc-form-row",
       "label": "表单行",
       "design": "[data-slot=\"main\"] .sy-form-row",
-      "impl": "[class*=\"field\"]:not([class*=\"fieldLabel\"])",
+      "impl": "[class*=\"field\" i]:not([class*=\"fieldLabel\" i])",
       "only": [
         "sync-channel-config"
       ],
@@ -2573,7 +2573,7 @@
       "id": "sync-cc-form-label",
       "label": "表单标签",
       "design": "[data-slot=\"main\"] .sy-form-label",
-      "impl": "[class*=\"fieldLabel\"]",
+      "impl": "[class*=\"fieldLabel\" i]",
       "only": [
         "sync-channel-config"
       ]
@@ -2582,7 +2582,7 @@
       "id": "sync-cc-input",
       "label": "输入框",
       "design": "[data-slot=\"main\"] .sy-input",
-      "impl": "[class*=\"input\"]",
+      "impl": "[class*=\"input\" i]",
       "only": [
         "sync-channel-config"
       ],
@@ -2592,7 +2592,7 @@
       "id": "sync-cc-hint",
       "label": "字段说明",
       "design": "[data-slot=\"main\"] .sy-form-hint",
-      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
+      "impl": "[class*=\"hint\" i], [class*=\"Hint\" i]",
       "only": [
         "sync-channel-config"
       ]
@@ -2601,7 +2601,7 @@
       "id": "idt.card",
       "label": "冲突卡",
       "design": "[data-slot=\"main\"] .hm-conflict",
-      "impl": "[class*=\"conflictItem\"]",
+      "impl": "[class*=\"conflictItem\" i]",
       "layout": true,
       "only": [
         "import-detail"
@@ -2611,7 +2611,7 @@
       "id": "idt.cardHead",
       "label": "冲突卡头",
       "design": "[data-slot=\"main\"] .hm-conflict-head",
-      "impl": "[class*=\"conflictHead\"]",
+      "impl": "[class*=\"conflictHead\" i]",
       "layout": true,
       "only": [
         "import-detail"
@@ -2621,7 +2621,7 @@
       "id": "idt.cardName",
       "label": "冲突卡名",
       "design": "[data-slot=\"main\"] .hm-comp-name",
-      "impl": "[class*=\"conflictGroupTitle\"]",
+      "impl": "[class*=\"conflictGroupTitle\" i]",
       "only": [
         "import-detail"
       ]
@@ -2630,7 +2630,7 @@
       "id": "idt.cardMeta",
       "label": "冲突卡说明行",
       "design": "[data-slot=\"main\"] .hm-comp-meta",
-      "impl": "[class*=\"conflictId\"]",
+      "impl": "[class*=\"conflictId\" i]",
       "only": [
         "import-detail"
       ]
@@ -2639,7 +2639,7 @@
       "id": "idt.badge",
       "label": "冲突徽章",
       "design": "[data-slot=\"main\"] .sy-pd-badge",
-      "impl": "[class*=\"severityError\"]",
+      "impl": "[class*=\"severityError\" i]",
       "only": [
         "import-detail"
       ]
@@ -2648,7 +2648,7 @@
       "id": "idt.choices",
       "label": "选边按钮组",
       "design": "[data-slot=\"main\"] .hm-choice",
-      "impl": "[class*=\"conflictChoices\"]",
+      "impl": "[class*=\"conflictChoices\" i]",
       "layout": true,
       "only": [
         "import-detail"
@@ -2658,7 +2658,7 @@
       "id": "idt.choiceBtn",
       "label": "选边按钮",
       "design": "[data-slot=\"main\"] .hm-choice .sy-btn",
-      "impl": "[class*=\"choiceCard\"]",
+      "impl": "[class*=\"choiceCard\" i]",
       "geometry": true,
       "only": [
         "import-detail"
@@ -2668,7 +2668,7 @@
       "id": "idt.footer",
       "label": "决策页页脚",
       "design": "[data-slot=\"main\"] .hm-action-row",
-      "impl": "[class*=\"actionRow\"]",
+      "impl": "[class*=\"actionRow\" i]",
       "layout": true,
       "only": [
         "import-detail"
@@ -2678,7 +2678,7 @@
       "id": "idt.footerPrimary",
       "label": "决策页主按钮",
       "design": "[data-slot=\"main\"] .hm-action-row .sy-btn-primary",
-      "impl": "[class*=\"actionRow\"] button[class*=\"primaryButton\"]",
+      "impl": "[class*=\"actionRow\" i] button[class*=\"primaryButton\" i]",
       "geometry": true,
       "only": [
         "import-detail"
@@ -2688,7 +2688,7 @@
       "id": "idt.footerGhost",
       "label": "决策页次按钮",
       "design": "[data-slot=\"main\"] .hm-action-row .sy-btn:not(.sy-btn-primary)",
-      "impl": "[class*=\"actionRow\"] button[class*=\"ghostButton\"]",
+      "impl": "[class*=\"actionRow\" i] button[class*=\"ghostButton\" i]",
       "geometry": true,
       "only": [
         "import-detail"
@@ -2708,7 +2708,7 @@
       "id": "as.head",
       "label": "弹窗头行",
       "design": "[data-slot=\"main\"] .sy-dialog-head",
-      "impl": "[class*=\"dialogHeaderRow\"]",
+      "impl": "[class*=\"dialogHeaderRow\" i]",
       "layout": true,
       "only": [
         "sync-autosync"
@@ -2718,7 +2718,7 @@
       "id": "as.title",
       "label": "弹窗标题",
       "design": "[data-slot=\"main\"] .sy-dialog-title",
-      "impl": "[class*=\"dialogHeader\"]:not([class*=\"Row\"])",
+      "impl": "[class*=\"dialogHeader\" i]:not([class*=\"Row\" i])",
       "only": [
         "sync-autosync"
       ]
@@ -2727,7 +2727,7 @@
       "id": "as.body",
       "label": "弹窗正文",
       "design": "[data-slot=\"main\"] .sy-dialog-body",
-      "impl": "[class*=\"dialogBody\"]",
+      "impl": "[class*=\"dialogBody\" i]",
       "layout": true,
       "only": [
         "sync-autosync"
@@ -2737,7 +2737,7 @@
       "id": "as.row",
       "label": "设置行",
       "design": "[data-slot=\"main\"] .sy-auto-row",
-      "impl": "[class*=\"settingsRow\"]:not([class*=\"Main\"]):not([class*=\"Label\"]):not([class*=\"Control\"])",
+      "impl": "[class*=\"settingsRow\" i]:not([class*=\"Main\" i]):not([class*=\"Label\" i]):not([class*=\"Control\" i])",
       "layout": true,
       "only": [
         "sync-autosync"
@@ -2747,7 +2747,7 @@
       "id": "as.label",
       "label": "设置行标签",
       "design": "[data-slot=\"main\"] .sy-form-label",
-      "impl": "[class*=\"settingsRowLabel\"]",
+      "impl": "[class*=\"settingsRowLabel\" i]",
       "only": [
         "sync-autosync"
       ]
@@ -2756,7 +2756,7 @@
       "id": "as.switch",
       "label": "总开关",
       "design": "[data-slot=\"main\"] .sy-switch",
-      "impl": "[class*=\"switchRoot\"]",
+      "impl": "[class*=\"switchRoot\" i]",
       "geometry": true,
       "only": [
         "sync-autosync"
@@ -2766,7 +2766,7 @@
       "id": "as.select",
       "label": "下拉触发器",
       "design": "[data-slot=\"main\"] .sy-select",
-      "impl": "[class*=\"selectTrigger\"]",
+      "impl": "[class*=\"selectTrigger\" i]",
       "geometry": true,
       "only": [
         "sync-autosync"
@@ -2776,7 +2776,7 @@
       "id": "as.selectLabel",
       "label": "下拉文字",
       "design": "[data-slot=\"main\"] .sy-select-label",
-      "impl": "[class*=\"selectLabel\"]",
+      "impl": "[class*=\"selectLabel\" i]",
       "only": [
         "sync-autosync"
       ]
@@ -2785,7 +2785,7 @@
       "id": "as.badge",
       "label": "运行状态徽章",
       "design": "[data-slot=\"main\"] .sy-ch-badge",
-      "impl": "[class*=\"badge\"]",
+      "impl": "[class*=\"badge\" i]",
       "only": [
         "sync-autosync"
       ]
@@ -2794,7 +2794,7 @@
       "id": "as.hint",
       "label": "灰色说明",
       "design": "[data-slot=\"main\"] .sy-hint",
-      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
+      "impl": "[class*=\"hint\" i], [class*=\"Hint\" i]",
       "only": [
         "sync-autosync"
       ]
@@ -2803,7 +2803,7 @@
       "id": "as.btn",
       "label": "行内次按钮",
       "design": "[data-slot=\"main\"] .sy-btn",
-      "impl": "[class*=\"ghostButton\"]",
+      "impl": "[class*=\"ghostButton\" i]",
       "geometry": true,
       "only": [
         "sync-autosync"
@@ -2823,7 +2823,7 @@
       "id": "pp.head",
       "label": "弹窗头行",
       "design": "[data-slot=\"main\"] .sy-dialog-head",
-      "impl": "[class*=\"dialogHeaderRow\"]",
+      "impl": "[class*=\"dialogHeaderRow\" i]",
       "layout": true,
       "only": [
         "sync-push-preview"
@@ -2833,7 +2833,7 @@
       "id": "pp.title",
       "label": "弹窗标题",
       "design": "[data-slot=\"main\"] .sy-dialog-title",
-      "impl": "[class*=\"dialogHeader\"]:not([class*=\"Row\"])",
+      "impl": "[class*=\"dialogHeader\" i]:not([class*=\"Row\" i])",
       "only": [
         "sync-push-preview"
       ]
@@ -2842,7 +2842,7 @@
       "id": "pp.close",
       "label": "关闭按钮",
       "design": "[data-slot=\"main\"] .sy-icon-btn",
-      "impl": "[class*=\"dialogClose\"]",
+      "impl": "[class*=\"dialogClose\" i]",
       "geometry": true,
       "iconOnly": true,
       "only": [
@@ -2853,7 +2853,7 @@
       "id": "pp.body",
       "label": "弹窗正文",
       "design": "[data-slot=\"main\"] .sy-dialog-body",
-      "impl": "[class*=\"dialogBody\"]",
+      "impl": "[class*=\"dialogBody\" i]",
       "layout": true,
       "only": [
         "sync-push-preview"
@@ -2863,7 +2863,7 @@
       "id": "pp.hint",
       "label": "灰色说明",
       "design": "[data-slot=\"main\"] .sy-hint",
-      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
+      "impl": "[class*=\"hint\" i], [class*=\"Hint\" i]",
       "only": [
         "sync-push-preview"
       ]
@@ -2872,7 +2872,7 @@
       "id": "pp.list",
       "label": "分区滚动区",
       "design": "[data-slot=\"main\"] .sy-list",
-      "impl": "[class*=\"planScroll\"]",
+      "impl": "[class*=\"planScroll\" i]",
       "layout": true,
       "geometry": true,
       "only": [
@@ -2883,7 +2883,7 @@
       "id": "pp.item",
       "label": "分区行",
       "design": "[data-slot=\"main\"] .sy-item",
-      "impl": "[class*=\"reportList\"] li",
+      "impl": "[class*=\"reportList\" i] li",
       "layout": true,
       "only": [
         "sync-push-preview"
@@ -2893,7 +2893,7 @@
       "id": "pp.foot",
       "label": "弹窗底行",
       "design": "[data-slot=\"main\"] .sy-dialog-foot",
-      "impl": "[class*=\"dialogFooter\"]",
+      "impl": "[class*=\"dialogFooter\" i]",
       "layout": true,
       "only": [
         "sync-push-preview"
@@ -2903,7 +2903,7 @@
       "id": "pp.btn",
       "label": "取消按钮",
       "design": "[data-slot=\"main\"] .sy-dialog-foot .sy-btn:not(.sy-btn-primary)",
-      "impl": "[class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "impl": "[class*=\"dialogFooter\" i] button[class*=\"ghostButton\" i]",
       "geometry": true,
       "only": [
         "sync-push-preview"
@@ -2913,7 +2913,7 @@
       "id": "pp.btnPrimary",
       "label": "确认推送按钮",
       "design": "[data-slot=\"main\"] .sy-dialog-foot .sy-btn-primary",
-      "impl": "[class*=\"dialogFooter\"] button[class*=\"primaryButton\"]",
+      "impl": "[class*=\"dialogFooter\" i] button[class*=\"primaryButton\" i]",
       "geometry": true,
       "only": [
         "sync-push-preview"
@@ -2923,7 +2923,7 @@
       "id": "pp.field",
       "label": "强制推送勾选行",
       "design": "[data-slot=\"main\"] .sy-field",
-      "impl": "[class*=\"checkboxRow\"]",
+      "impl": "[class*=\"checkboxRow\" i]",
       "layout": true,
       "only": [
         "sync-push-preview"
@@ -2932,7 +2932,7 @@
     {
       "id": "inc.steps",
       "design": ".p-steps",
-      "impl": "[class*=\"stepper\"]",
+      "impl": "[class*=\"stepper\" i]",
       "label": "事故处置·流程步骤",
       "group": "pending",
       "only": [
@@ -2943,7 +2943,7 @@
     {
       "id": "inc.plan",
       "design": ".p-plan",
-      "impl": "[class*=\"snapshotRow\"]:not([class*=\"snapshotRowHeader\"]):not([class*=\"snapshotRowMain\"]):not([class*=\"snapshotRowMeta\"]):not([class*=\"snapshotRowName\"]):not([class*=\"snapshotRowText\"]):not([class*=\"snapshotRowFacts\"])",
+      "impl": "[class*=\"snapshotRow\" i]:not([class*=\"snapshotRowHeader\" i]):not([class*=\"snapshotRowMain\" i]):not([class*=\"snapshotRowMeta\" i]):not([class*=\"snapshotRowName\" i]):not([class*=\"snapshotRowText\" i]):not([class*=\"snapshotRowFacts\" i])",
       "label": "事故处置·事故行",
       "only": [
         "env-incident-drawer"
@@ -2952,7 +2952,7 @@
     {
       "id": "inc.planId",
       "design": ".p-plan-id",
-      "impl": "[class*=\"snapshotRowName\"]",
+      "impl": "[class*=\"snapshotRowName\" i]",
       "label": "事故处置·事故 ID",
       "only": [
         "env-incident-drawer"
@@ -2961,7 +2961,7 @@
     {
       "id": "inc.hint",
       "design": ".ev-hint",
-      "impl": "[class*=\"hint\"], [class*=\"Hint\"]",
+      "impl": "[class*=\"hint\" i], [class*=\"Hint\" i]",
       "label": "提示句",
       "only": [
         "env-incident-drawer",
@@ -2974,7 +2974,7 @@
     {
       "id": "inc.acts",
       "design": ".p-dialog-acts",
-      "impl": "[class*=\"actionRow\"]",
+      "impl": "[class*=\"actionRow\" i]",
       "label": "动作行",
       "only": [
         "env-incident-drawer"
@@ -2983,7 +2983,7 @@
     {
       "id": "inc.btnGhost",
       "design": ".p-dialog-acts .ev-btn[data-variant=\"ghost\"]",
-      "impl": "[class*=\"actionRow\"] button[class*=\"ghostButton\"]",
+      "impl": "[class*=\"actionRow\" i] button[class*=\"ghostButton\" i]",
       "label": "次按钮",
       "only": [
         "env-incident-drawer",
@@ -2996,7 +2996,7 @@
     {
       "id": "inc.btnDanger",
       "design": ".p-dialog-acts .ev-btn[data-variant=\"danger\"]",
-      "impl": "[class*=\"dangerButton\"]",
+      "impl": "[class*=\"dangerButton\" i]",
       "label": "危险按钮",
       "only": [
         "env-incident-drawer",
@@ -3006,7 +3006,7 @@
     {
       "id": "inc.sub",
       "design": ".p-sub",
-      "impl": "[class*=\"collapse\"]",
+      "impl": "[class*=\"collapse\" i]",
       "label": "事故处置·补充块（实现是折叠区）",
       "group": "missing-component",
       "only": [
@@ -3016,7 +3016,7 @@
     {
       "id": "pd.head",
       "design": ".p-drawer-head",
-      "impl": "[data-cm-dialog] [class*=\"dialogHeaderRow\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeaderRow\" i]",
       "label": "档案详情·头行",
       "only": [
         "env-profile-drawer"
@@ -3025,7 +3025,7 @@
     {
       "id": "pd.name",
       "design": ".p-drawer-name",
-      "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeader\" i]:not([class*=\"dialogHeaderRow\" i])",
       "label": "档案详情·档案名",
       "only": [
         "env-profile-drawer"
@@ -3034,7 +3034,7 @@
     {
       "id": "pd.kv",
       "design": ".ev-kv",
-      "impl": "[data-cm-dialog] [class*=\"kvRow\"]",
+      "impl": "[data-cm-dialog] [class*=\"kvRow\" i]",
       "label": "档案详情·键值行",
       "only": [
         "env-profile-drawer"
@@ -3043,7 +3043,7 @@
     {
       "id": "pd.key",
       "design": ".ev-kv-key",
-      "impl": "[data-cm-dialog] [class*=\"kvKey\"]",
+      "impl": "[data-cm-dialog] [class*=\"kvKey\" i]",
       "label": "档案详情·键",
       "only": [
         "env-profile-drawer"
@@ -3052,7 +3052,7 @@
     {
       "id": "pd.val",
       "design": ".ev-kv-val",
-      "impl": "[data-cm-dialog] [class*=\"kvValue\"]",
+      "impl": "[data-cm-dialog] [class*=\"kvValue\" i]",
       "label": "档案详情·值",
       "only": [
         "env-profile-drawer"
@@ -3061,7 +3061,7 @@
     {
       "id": "pd.pre",
       "design": ".p-pre",
-      "impl": "[data-cm-dialog] [class*=\"reportText\"]",
+      "impl": "[data-cm-dialog] [class*=\"reportText\" i]",
       "label": "档案详情·原文块",
       "only": [
         "env-profile-drawer"
@@ -3070,7 +3070,7 @@
     {
       "id": "pd.label",
       "design": ".p-drawer .ev-label",
-      "impl": "[data-cm-dialog] [class*=\"groupLabel\"]",
+      "impl": "[data-cm-dialog] [class*=\"groupLabel\" i]",
       "label": "档案详情·小节标签",
       "only": [
         "env-profile-drawer"
@@ -3079,7 +3079,7 @@
     {
       "id": "pd.btn",
       "design": ".p-drawer .ev-btn",
-      "impl": "[data-cm-dialog] button[class*=\"ghostButton\"]",
+      "impl": "[data-cm-dialog] button[class*=\"ghostButton\" i]",
       "label": "档案详情·按钮",
       "only": [
         "env-profile-drawer"
@@ -3088,7 +3088,7 @@
     {
       "id": "pd.badge",
       "design": ".p-drawer .ev-badge",
-      "impl": "[data-cm-dialog] [class*=\"badge\"]",
+      "impl": "[data-cm-dialog] [class*=\"badge\" i]",
       "label": "档案详情·徽章",
       "only": [
         "env-profile-drawer"
@@ -3097,7 +3097,7 @@
     {
       "id": "rp.head",
       "design": ".p-repairhead",
-      "impl": "[class*=\"sectionTitleRow\"]",
+      "impl": "[class*=\"sectionTitleRow\" i]",
       "label": "子页头（修复/布局归位/会话体检/回滚点）",
       "group": "pending",
       "only": [
@@ -3111,7 +3111,7 @@
     {
       "id": "rp.headTitle",
       "design": ".p-repairhead h1",
-      "impl": "[class*=\"sectionTitle\"]",
+      "impl": "[class*=\"sectionTitle\" i]",
       "label": "子页标题",
       "group": "pending",
       "only": [
@@ -3124,7 +3124,7 @@
     {
       "id": "rp.card",
       "design": ".ev-card.p-clickable",
-      "impl": "button[class*=\"card\"]",
+      "impl": "button[class*=\"card\" i]",
       "label": "进入卡",
       "only": [
         "env-repair"
@@ -3133,7 +3133,7 @@
     {
       "id": "rp.cardLabel",
       "design": ".p-clickable .ev-label",
-      "impl": "button[class*=\"card\"] [class*=\"groupLabel\"]",
+      "impl": "button[class*=\"card\" i] [class*=\"groupLabel\" i]",
       "label": "进入卡·标题",
       "only": [
         "env-repair"
@@ -3142,7 +3142,7 @@
     {
       "id": "rp.enter",
       "design": ".p-clickable .p-enter",
-      "impl": "button[class*=\"card\"] [class*=\"metricEnter\"]",
+      "impl": "button[class*=\"card\" i] [class*=\"metricEnter\" i]",
       "label": "进入卡·进入",
       "only": [
         "env-repair"
@@ -3151,7 +3151,7 @@
     {
       "id": "lay.keep",
       "design": ".p-keep",
-      "impl": "[class*=\"choiceCard\"]",
+      "impl": "[class*=\"choiceCard\" i]",
       "label": "重复 id 选择块",
       "only": [
         "env-repair-layout"
@@ -3160,7 +3160,7 @@
     {
       "id": "lay.keepHead",
       "design": ".p-keep-head",
-      "impl": "[class*=\"choiceTitle\"]",
+      "impl": "[class*=\"choiceTitle\" i]",
       "label": "重复 id 选择块·头",
       "only": [
         "env-repair-layout"
@@ -3169,7 +3169,7 @@
     {
       "id": "lay.radio",
       "design": ".p-radio",
-      "impl": "[class*=\"conflictChoices\"] button",
+      "impl": "[class*=\"conflictChoices\" i] button",
       "label": "副本单选行",
       "only": [
         "env-repair-layout"
@@ -3178,7 +3178,7 @@
     {
       "id": "lay.plan",
       "design": ".p-plan",
-      "impl": "[class*=\"shRow\"]:not([class*=\"shRowId\"]):not([class*=\"shRowMeta\"]):not([class*=\"shRowTop\"])",
+      "impl": "[class*=\"shRow\" i]:not([class*=\"shRowId\" i]):not([class*=\"shRowMeta\" i]):not([class*=\"shRowTop\" i])",
       "label": "归位计划行",
       "only": [
         "env-repair-layout"
@@ -3187,7 +3187,7 @@
     {
       "id": "lay.planId",
       "design": ".p-plan-id",
-      "impl": "[class*=\"shRowId\"]",
+      "impl": "[class*=\"shRowId\" i]",
       "label": "归位计划行·路径",
       "only": [
         "env-repair-layout"
@@ -3196,7 +3196,7 @@
     {
       "id": "lay.meta",
       "design": ".p-plan .ev-meta",
-      "impl": "[class*=\"shRowMeta\"]",
+      "impl": "[class*=\"shRowMeta\" i]",
       "label": "归位计划行·元信息",
       "only": [
         "env-repair-layout"
@@ -3205,7 +3205,7 @@
     {
       "id": "sh.stats",
       "design": ".p-stats",
-      "impl": "[class*=\"statRow\"]",
+      "impl": "[class*=\"statRow\" i]",
       "label": "体征条容器",
       "only": [
         "env-repair-sessions",
@@ -3216,7 +3216,7 @@
     {
       "id": "sh.count",
       "design": ".p-count",
-      "impl": "[class*=\"stat\"]:not([class*=\"statRow\"]):not([class*=\"status\"])",
+      "impl": "[class*=\"stat\" i]:not([class*=\"statRow\" i]):not([class*=\"status\" i])",
       "label": "体征计数",
       "group": "placeholder",
       "only": [
@@ -3226,7 +3226,7 @@
     {
       "id": "sh.countL",
       "design": ".p-count-l",
-      "impl": "[class*=\"statLabel\"], [class*=\"stat\"] span:first-child",
+      "impl": "[class*=\"statLabel\" i], [class*=\"stat\" i] span:first-child",
       "label": "体征计数·标签",
       "group": "placeholder",
       "only": [
@@ -3236,7 +3236,7 @@
     {
       "id": "sh.countV",
       "design": ".p-count-v",
-      "impl": "[class*=\"stat\"] strong",
+      "impl": "[class*=\"stat\" i] strong",
       "label": "体征计数·值",
       "group": "placeholder",
       "only": [
@@ -3246,7 +3246,7 @@
     {
       "id": "sh.rows",
       "design": ".p-rows",
-      "impl": "[class*=\"snapshotList\"]",
+      "impl": "[class*=\"snapshotList\" i]",
       "label": "待处理会话列表",
       "only": [
         "env-repair-sessions"
@@ -3255,7 +3255,7 @@
     {
       "id": "sh.row",
       "design": ".p-rows .ev-row",
-      "impl": "[class*=\"snapshotRow\"]:not([class*=\"snapshotRowHeader\"]):not([class*=\"snapshotRowMain\"]):not([class*=\"snapshotRowMeta\"]):not([class*=\"snapshotRowName\"]):not([class*=\"snapshotRowText\"]):not([class*=\"snapshotRowFacts\"])",
+      "impl": "[class*=\"snapshotRow\" i]:not([class*=\"snapshotRowHeader\" i]):not([class*=\"snapshotRowMain\" i]):not([class*=\"snapshotRowMeta\" i]):not([class*=\"snapshotRowName\" i]):not([class*=\"snapshotRowText\" i]):not([class*=\"snapshotRowFacts\" i])",
       "label": "待处理会话行",
       "group": "missing-component",
       "only": [
@@ -3266,7 +3266,7 @@
     {
       "id": "rb.ledger",
       "design": ".p-ledger",
-      "impl": "[data-cm-dialog] [class*=\"rollbackLedger\"]",
+      "impl": "[data-cm-dialog] [class*=\"rollbackLedger\" i]",
       "label": "回滚台账·双栏",
       "only": [
         "env-rollback",
@@ -3276,7 +3276,7 @@
     {
       "id": "rb.sessions",
       "design": ".p-sess",
-      "impl": "[data-cm-dialog] [class*=\"rollbackSessions\"]",
+      "impl": "[data-cm-dialog] [class*=\"rollbackSessions\" i]",
       "label": "回滚台账·会话栏",
       "only": [
         "env-rollback",
@@ -3286,7 +3286,7 @@
     {
       "id": "rb.sessRow",
       "design": ".p-sess-row",
-      "impl": "[data-cm-dialog] [class*=\"rollbackSessionItem\"]",
+      "impl": "[data-cm-dialog] [class*=\"rollbackSessionItem\" i]",
       "label": "回滚台账·会话行",
       "only": [
         "env-rollback",
@@ -3296,7 +3296,7 @@
     {
       "id": "rb.sessTitle",
       "design": ".p-sess-title",
-      "impl": "[data-cm-dialog] [class*=\"rollbackSessionId\"]",
+      "impl": "[data-cm-dialog] [class*=\"rollbackSessionId\" i]",
       "label": "回滚台账·会话名",
       "only": [
         "env-rollback",
@@ -3306,7 +3306,7 @@
     {
       "id": "rb.sessSub",
       "design": ".p-sess-sub",
-      "impl": "[data-cm-dialog] [class*=\"rollbackSessionMeta\"]",
+      "impl": "[data-cm-dialog] [class*=\"rollbackSessionMeta\" i]",
       "label": "回滚台账·会话副行",
       "only": [
         "env-rollback",
@@ -3316,7 +3316,7 @@
     {
       "id": "rb.points",
       "design": ".p-points",
-      "impl": "[data-cm-dialog] [class*=\"rollbackPoints\"]:not([class*=\"PointsScroll\"])",
+      "impl": "[data-cm-dialog] [class*=\"rollbackPoints\" i]:not([class*=\"PointsScroll\" i])",
       "label": "回滚台账·点列表",
       "only": [
         "env-rollback",
@@ -3326,7 +3326,7 @@
     {
       "id": "rb.point",
       "design": ".p-point",
-      "impl": "[data-cm-dialog] [class*=\"rollbackPoint\"]:not([class*=\"Points\"]):not([class*=\"PointTop\"]):not([class*=\"PointMeta\"]):not([class*=\"PointActions\"]):not([class*=\"PointTurn\"])",
+      "impl": "[data-cm-dialog] [class*=\"rollbackPoint\" i]:not([class*=\"Points\" i]):not([class*=\"PointTop\" i]):not([class*=\"PointMeta\" i]):not([class*=\"PointActions\" i]):not([class*=\"PointTurn\" i])",
       "label": "回滚台账·点行",
       "only": [
         "env-rollback",
@@ -3336,7 +3336,7 @@
     {
       "id": "rb.pointTop",
       "design": ".p-point-top",
-      "impl": "[data-cm-dialog] [class*=\"rollbackPointTop\"]",
+      "impl": "[data-cm-dialog] [class*=\"rollbackPointTop\" i]",
       "label": "回滚台账·点行头",
       "only": [
         "env-rollback",
@@ -3346,7 +3346,7 @@
     {
       "id": "rb.pointTurn",
       "design": ".p-point-top .ev-meta",
-      "impl": "[data-cm-dialog] [class*=\"rollbackPointTurn\"]",
+      "impl": "[data-cm-dialog] [class*=\"rollbackPointTurn\" i]",
       "label": "回滚台账·回合",
       "only": [
         "env-rollback",
@@ -3356,7 +3356,7 @@
     {
       "id": "rb.pointMeta",
       "design": ".p-point-sub .ev-meta",
-      "impl": "[data-cm-dialog] [class*=\"rollbackPointMeta\"]",
+      "impl": "[data-cm-dialog] [class*=\"rollbackPointMeta\" i]",
       "label": "回滚台账·点副行",
       "only": [
         "env-rollback",
@@ -3366,7 +3366,7 @@
     {
       "id": "rb.pointActs",
       "design": ".p-point .ev-btn",
-      "impl": "[data-cm-dialog] [class*=\"rollbackPointActions\"] button",
+      "impl": "[data-cm-dialog] [class*=\"rollbackPointActions\" i] button",
       "label": "回滚台账·点动作",
       "only": [
         "env-rollback",
@@ -3376,7 +3376,7 @@
     {
       "id": "rb.summary",
       "design": ".ev-card .ev-meta",
-      "impl": "[class*=\"rollbackSummary\"]",
+      "impl": "[class*=\"rollbackSummary\" i]",
       "label": "回滚卡·摘要行",
       "only": [
         "env-rollback",
@@ -3388,7 +3388,7 @@
     {
       "id": "rb.switchRow",
       "design": ".p-switchrow",
-      "impl": "[class*=\"rollbackToolbar\"]",
+      "impl": "[class*=\"rollbackToolbar\" i]",
       "label": "回滚卡·开关行",
       "only": [
         "env-rollback"
@@ -3397,7 +3397,7 @@
     {
       "id": "rb.switch",
       "design": ".p-switch",
-      "impl": "[class*=\"switchTrack\"]",
+      "impl": "[class*=\"switchTrack\" i]",
       "label": "回滚卡·开关",
       "only": [
         "env-rollback"
@@ -3406,7 +3406,7 @@
     {
       "id": "pv.title",
       "design": ".ev-title h1",
-      "impl": "[data-cm-dialog] [class*=\"dialogHeader\"]",
+      "impl": "[data-cm-dialog] [class*=\"dialogHeader\" i]",
       "label": "预览·标题（两个弹窗叠着，命中取首个）",
       "group": "placeholder",
       "only": [
@@ -3416,7 +3416,7 @@
     {
       "id": "pv.table",
       "design": ".p-table",
-      "impl": "[data-cm-dialog] [class*=\"reportScroll\"]",
+      "impl": "[data-cm-dialog] [class*=\"reportScroll\" i]",
       "label": "预览·文件表（实现无表）",
       "group": "missing-component",
       "only": [
@@ -3426,7 +3426,7 @@
     {
       "id": "pv.scope",
       "design": "[role=\"radiogroup\"] .p-radio",
-      "impl": "[data-cm-dialog] [class*=\"previewChoiceRow\"]",
+      "impl": "[data-cm-dialog] [class*=\"previewChoiceRow\" i]",
       "label": "预览·回退范围选项",
       "only": [
         "env-rollback-preview"
@@ -3436,7 +3436,7 @@
       "id": "tp.aCard",
       "label": "运行中·任务卡",
       "design": "[data-slot=\"main\"] .tp-card",
-      "impl": "[class*=\"runsCenter\"] [class*=\"card\"]",
+      "impl": "[class*=\"runsCenter\" i] [class*=\"card\" i]",
       "layout": true,
       "only": [
         "activity",
@@ -3447,7 +3447,7 @@
       "id": "tp.aCardHead",
       "label": "运行中·卡头",
       "design": "[data-slot=\"main\"] .tp-chead",
-      "impl": "[class*=\"runsCardHead\"]",
+      "impl": "[class*=\"runsCardHead\" i]",
       "layout": true,
       "only": [
         "activity",
@@ -3458,7 +3458,7 @@
       "id": "tp.aCardTitle",
       "label": "运行中·卡标题",
       "design": "[data-slot=\"main\"] .tp-ctitle",
-      "impl": "[class*=\"runsCardTitle\"]",
+      "impl": "[class*=\"runsCardTitle\" i]",
       "only": [
         "activity",
         "activity-cancel"
@@ -3468,7 +3468,7 @@
       "id": "tp.aTime",
       "label": "运行中·时间",
       "design": "[data-slot=\"main\"] .tp-time",
-      "impl": "[class*=\"runsCardTime\"]",
+      "impl": "[class*=\"runsCardTime\" i]",
       "only": [
         "activity",
         "activity-cancel"
@@ -3478,7 +3478,7 @@
       "id": "tp.aProgress",
       "label": "运行中·进度条",
       "design": "[data-slot=\"main\"] .tp-progress",
-      "impl": "[class*=\"progressBar\"]",
+      "impl": "[class*=\"progressBar\" i]",
       "layout": true,
       "only": [
         "activity",
@@ -3489,7 +3489,7 @@
       "id": "tp.aProgressMeta",
       "label": "运行中·进度说明",
       "design": "[data-slot=\"main\"] .tp-pmeta",
-      "impl": "[class*=\"progressMeta\"]",
+      "impl": "[class*=\"progressMeta\" i]",
       "only": [
         "activity",
         "activity-cancel"
@@ -3499,7 +3499,7 @@
       "id": "tp.aCounts",
       "label": "运行中·结果计数",
       "design": "[data-slot=\"main\"] .tp-counts",
-      "impl": "[class*=\"runsCounts\"]",
+      "impl": "[class*=\"runsCounts\" i]",
       "only": [
         "activity",
         "activity-cancel"
@@ -3509,7 +3509,7 @@
       "id": "tp.aDangerBtn",
       "label": "运行中·危险按钮",
       "design": "[data-slot=\"main\"] .tp-btn-danger",
-      "impl": "button[class*=\"dangerButton\"]",
+      "impl": "button[class*=\"dangerButton\" i]",
       "geometry": true,
       "only": [
         "activity",
@@ -3520,7 +3520,7 @@
       "id": "tp.hRow",
       "label": "历史·行",
       "design": "[data-slot=\"main\"] .tp-logrow",
-      "impl": "[class*=\"rowListItem\"]:not([class*=\"rowListItemMain\"])",
+      "impl": "[class*=\"rowListItem\" i]:not([class*=\"rowListItemMain\" i])",
       "layout": true,
       "only": [
         "history"
@@ -3530,7 +3530,7 @@
       "id": "tp.hTime",
       "label": "历史·时间列",
       "design": "[data-slot=\"main\"] .tp-ltime",
-      "impl": "[class*=\"historyTime\"]",
+      "impl": "[class*=\"historyTime\" i]",
       "only": [
         "history"
       ]
@@ -3539,7 +3539,7 @@
       "id": "tp.hSummary",
       "label": "历史·摘要列",
       "design": "[data-slot=\"main\"] .tp-lsum",
-      "impl": "[class*=\"historySummary\"]:not([class*=\"historySummaryText\"])",
+      "impl": "[class*=\"historySummary\" i]:not([class*=\"historySummaryText\" i])",
       "only": [
         "history"
       ]
@@ -3548,7 +3548,7 @@
       "id": "tp.hSections",
       "label": "历史·分区列",
       "design": "[data-slot=\"main\"] .tp-lsec",
-      "impl": "[class*=\"historySections\"]",
+      "impl": "[class*=\"historySections\" i]",
       "only": [
         "history"
       ]
@@ -3557,7 +3557,7 @@
       "id": "tp.hResult",
       "label": "历史·结果列",
       "design": "[data-slot=\"main\"] .tp-lres",
-      "impl": "[class*=\"historyRow\"] [class*=\"badge\"]",
+      "impl": "[class*=\"historyRow\" i] [class*=\"badge\" i]",
       "only": [
         "history"
       ]
@@ -3566,7 +3566,7 @@
       "id": "tp.hGroupTitle",
       "label": "历史·分组标题",
       "design": "[data-slot=\"main\"] .tp-head2",
-      "impl": "[class*=\"historyGroupTitle\"]",
+      "impl": "[class*=\"historyGroupTitle\" i]",
       "only": [
         "history"
       ]
@@ -3575,7 +3575,7 @@
       "id": "tp.hGroupCount",
       "label": "历史·分组计数",
       "design": "[data-slot=\"main\"] .tp-hcount",
-      "impl": "[class*=\"historyGroupCount\"]",
+      "impl": "[class*=\"historyGroupCount\" i]",
       "only": [
         "history"
       ]
@@ -3584,7 +3584,7 @@
       "id": "tp.hToolbar",
       "label": "历史·工具条",
       "design": "[data-slot=\"main\"] .tp-toolbar",
-      "impl": "[class*=\"actionRow\"]",
+      "impl": "[class*=\"actionRow\" i]",
       "layout": true,
       "only": [
         "history"
@@ -3594,7 +3594,7 @@
       "id": "tp.hFilter",
       "label": "历史·筛选下拉",
       "design": "[data-slot=\"main\"] .tp-filter",
-      "impl": "[class*=\"selectTrigger\"]",
+      "impl": "[class*=\"selectTrigger\" i]",
       "geometry": true,
       "only": [
         "history"
@@ -3604,7 +3604,7 @@
       "id": "tp.hCard",
       "label": "历史·卡",
       "design": "[data-slot=\"main\"] .tp-card",
-      "impl": "[class*=\"card\"]",
+      "impl": "[class*=\"card\" i]",
       "layout": true,
       "only": [
         "history"
@@ -3614,7 +3614,7 @@
       "id": "tp.abCard",
       "label": "关于·卡",
       "design": "[data-slot=\"main\"] .tp-card",
-      "impl": "[class*=\"card\"]",
+      "impl": "[class*=\"card\" i]",
       "layout": true,
       "only": [
         "about",
@@ -3626,7 +3626,7 @@
       "id": "tp.abBadge",
       "label": "关于·徽章",
       "design": "[data-slot=\"main\"] .tp-badge",
-      "impl": "[class*=\"statRow\"] [class*=\"badge\"]",
+      "impl": "[class*=\"statRow\" i] [class*=\"badge\" i]",
       "only": [
         "about",
         "about-update",
@@ -3637,7 +3637,7 @@
       "id": "tp.abCardTitle",
       "label": "关于·卡标题",
       "design": "[data-slot=\"main\"] .tp-ctitle",
-      "impl": "[class*=\"groupLabel\"]",
+      "impl": "[class*=\"groupLabel\" i]",
       "only": [
         "about",
         "about-update",
@@ -3648,7 +3648,7 @@
       "id": "tp.abDesc",
       "label": "关于·说明行",
       "design": "[data-slot=\"main\"] .tp-cdesc",
-      "impl": "[class*=\"hint\"]",
+      "impl": "[class*=\"hint\" i]",
       "only": [
         "about",
         "about-update",
@@ -3659,7 +3659,7 @@
       "id": "tp.abBtn",
       "label": "关于·次按钮",
       "design": "[data-slot=\"main\"] .tp-btn-sm",
-      "impl": "button[class*=\"ghostButton\"]",
+      "impl": "button[class*=\"ghostButton\" i]",
       "geometry": true,
       "only": [
         "about",
@@ -3671,7 +3671,7 @@
       "id": "tp.abSectionTitle",
       "label": "关于·区块标题",
       "design": "[data-slot=\"main\"] .tp-ctitle",
-      "impl": "h3[class*=\"sectionTitle\"]",
+      "impl": "h3[class*=\"sectionTitle\" i]",
       "only": [
         "about",
         "about-update",
@@ -3682,7 +3682,7 @@
       "id": "tp.rCard",
       "label": "最近活动·卡",
       "design": "[data-slot=\"main\"] .hm-card",
-      "impl": "[class*=\"activityCard\"]",
+      "impl": "[class*=\"activityCard\" i]",
       "layout": true,
       "only": [
         "home-recent-runs"
@@ -3692,7 +3692,7 @@
       "id": "tp.rCardHead",
       "label": "最近活动·卡头",
       "design": "[data-slot=\"main\"] .hm-card-head",
-      "impl": "[class*=\"activityHeader\"]",
+      "impl": "[class*=\"activityHeader\" i]",
       "layout": true,
       "only": [
         "home-recent-runs"
@@ -3702,7 +3702,7 @@
       "id": "tp.rCardTitle",
       "label": "最近活动·标题",
       "design": "[data-slot=\"main\"] .hm-card-title",
-      "impl": "[class*=\"activityTitle\"]",
+      "impl": "[class*=\"activityTitle\" i]",
       "only": [
         "home-recent-runs"
       ]
@@ -3711,7 +3711,7 @@
       "id": "tp.rRow",
       "label": "最近活动·行",
       "design": "[data-slot=\"main\"] .hm-row",
-      "impl": "[class*=\"activityRow\"]:not([class*=\"activityRows\"]):not([class*=\"activityRowAction\"])",
+      "impl": "[class*=\"activityRow\" i]:not([class*=\"activityRows\" i]):not([class*=\"activityRowAction\" i])",
       "layout": true,
       "only": [
         "home-recent-runs"
@@ -3721,7 +3721,7 @@
       "id": "tp.rTime",
       "label": "最近活动·时间",
       "design": "[data-slot=\"main\"] .hm-time",
-      "impl": "[class*=\"activityTime\"]",
+      "impl": "[class*=\"activityTime\" i]",
       "only": [
         "home-recent-runs"
       ]
@@ -3730,7 +3730,7 @@
       "id": "tp.rKind",
       "label": "最近活动·动作",
       "design": "[data-slot=\"main\"] .hm-kind",
-      "impl": "[class*=\"activityKind\"]",
+      "impl": "[class*=\"activityKind\" i]",
       "only": [
         "home-recent-runs"
       ]
@@ -3739,7 +3739,7 @@
       "id": "tp.rSummary",
       "label": "最近活动·详情",
       "design": "[data-slot=\"main\"] .hm-sum",
-      "impl": "[class*=\"activitySummary\"]:not([class*=\"activitySummaryText\"])",
+      "impl": "[class*=\"activitySummary\" i]:not([class*=\"activitySummaryText\" i])",
       "only": [
         "home-recent-runs"
       ]
@@ -3748,7 +3748,7 @@
       "id": "tp.rBadge",
       "label": "最近活动·结果",
       "design": "[data-slot=\"main\"] .hm-badge",
-      "impl": "[class*=\"activityBadge\"]",
+      "impl": "[class*=\"activityBadge\" i]",
       "only": [
         "home-recent-runs"
       ]
@@ -3757,7 +3757,7 @@
       "id": "tp.rSeeAll",
       "label": "最近活动·查看全部",
       "design": "[data-slot=\"main\"] .hm-card-act",
-      "impl": "[class*=\"activityHeader\"] button[class*=\"ghostButton\"]",
+      "impl": "[class*=\"activityHeader\" i] button[class*=\"ghostButton\" i]",
       "geometry": true,
       "only": [
         "home-recent-runs"
@@ -3767,7 +3767,7 @@
       "id": "mc.item",
       "label": "市场·条目行",
       "design": "[data-slot=\"main\"] .mc-item",
-      "impl": "[class*=\"marketItem\"]:not([class*=\"marketItemMain\"]):not([class*=\"marketItemHead\"]):not([class*=\"marketItemDesc\"]):not([class*=\"marketItemMeta\"]):not([class*=\"marketItemList\"])",
+      "impl": "[class*=\"marketItem\" i]:not([class*=\"marketItemMain\" i]):not([class*=\"marketItemHead\" i]):not([class*=\"marketItemDesc\" i]):not([class*=\"marketItemMeta\" i]):not([class*=\"marketItemList\" i])",
       "layout": true,
       "only": [
         "market-browse",
@@ -3778,7 +3778,7 @@
       "id": "mc.itemMain",
       "label": "市场·条目主体",
       "design": "[data-slot=\"main\"] .mc-item-main",
-      "impl": "[class*=\"marketItemMain\"]",
+      "impl": "[class*=\"marketItemMain\" i]",
       "layout": true,
       "only": [
         "market-browse",
@@ -3789,7 +3789,7 @@
       "id": "mc.itemHead",
       "label": "市场·条目头",
       "design": "[data-slot=\"main\"] .mc-item-head",
-      "impl": "[class*=\"marketItemHead\"]",
+      "impl": "[class*=\"marketItemHead\" i]",
       "layout": true,
       "only": [
         "market-browse",
@@ -3800,7 +3800,7 @@
       "id": "mc.itemDesc",
       "label": "市场·条目描述",
       "design": "[data-slot=\"main\"] .mc-item-desc",
-      "impl": "[class*=\"marketItemDesc\"]",
+      "impl": "[class*=\"marketItemDesc\" i]",
       "only": [
         "market-browse",
         "market-browse-dark"
@@ -3810,7 +3810,7 @@
       "id": "mc.itemMeta",
       "label": "市场·条目元信息",
       "design": "[data-slot=\"main\"] .mc-item-meta",
-      "impl": "[class*=\"marketItemMeta\"]",
+      "impl": "[class*=\"marketItemMeta\" i]",
       "only": [
         "market-browse",
         "market-browse-dark"
@@ -3820,7 +3820,7 @@
       "id": "mc.badge",
       "label": "市场·徽章",
       "design": "[data-slot=\"main\"] .mc-badge",
-      "impl": "[class*=\"viewBody\"] [class*=\"badge\"]",
+      "impl": "[class*=\"viewBody\" i] [class*=\"badge\" i]",
       "only": [
         "market-browse",
         "market-browse-dark",
@@ -3831,7 +3831,7 @@
       "id": "mc.listCard",
       "label": "市场·列表卡",
       "design": "[data-slot=\"main\"] .mc-list-card",
-      "impl": "[class*=\"marketListCard\"]",
+      "impl": "[class*=\"marketListCard\" i]",
       "layout": true,
       "only": [
         "market-browse",
@@ -3842,7 +3842,7 @@
       "id": "mc.filterGrid",
       "label": "市场·筛选栅格",
       "design": "[data-slot=\"main\"] .mc-filter-grid",
-      "impl": "[class*=\"marketFilterGrid\"]",
+      "impl": "[class*=\"marketFilterGrid\" i]",
       "layout": true,
       "only": [
         "market-browse",
@@ -3853,7 +3853,7 @@
       "id": "mc.search",
       "label": "市场·搜索框",
       "design": "[data-slot=\"main\"] .mc-search",
-      "impl": "[class*=\"marketSearchBox\"]",
+      "impl": "[class*=\"marketSearchBox\" i]",
       "geometry": true,
       "only": [
         "market-browse",
@@ -3864,7 +3864,7 @@
       "id": "mc.filterMeta",
       "label": "市场·筛选结果计数",
       "design": "[data-slot=\"main\"] .mc-filter-meta",
-      "impl": "[class*=\"marketFilterMeta\"]",
+      "impl": "[class*=\"marketFilterMeta\" i]",
       "only": [
         "market-browse",
         "market-browse-dark"
@@ -3874,7 +3874,7 @@
       "id": "mc.segItem",
       "label": "市场·分段切换",
       "design": "[data-slot=\"main\"] .mc-seg-item",
-      "impl": "[class*=\"segItem\"]",
+      "impl": "[class*=\"segItem\" i]",
       "geometry": true,
       "only": [
         "market-browse",
@@ -3885,7 +3885,7 @@
       "id": "mc.select",
       "label": "市场·筛选下拉",
       "design": "[data-slot=\"main\"] .sy-select",
-      "impl": "[class*=\"selectTrigger\"]",
+      "impl": "[class*=\"selectTrigger\" i]",
       "geometry": true,
       "only": [
         "market-browse",
@@ -3896,7 +3896,7 @@
       "id": "mc.loginRow",
       "label": "我的配置·登录行",
       "design": "[data-slot=\"main\"] .mc-login-row",
-      "impl": "[class*=\"marketLoginRow\"]",
+      "impl": "[class*=\"marketLoginRow\" i]",
       "layout": true,
       "only": [
         "market-myconfigs"
@@ -3906,7 +3906,7 @@
       "id": "mc.loginCard",
       "label": "我的配置·登录卡",
       "design": "[data-slot=\"main\"] .mc-login-card",
-      "impl": "[class*=\"marketLoginCard\"]",
+      "impl": "[class*=\"marketLoginCard\" i]",
       "layout": true,
       "only": [
         "market-myconfigs"
@@ -3916,7 +3916,7 @@
       "id": "mc.myItem",
       "label": "我的配置·条目行",
       "design": "[data-slot=\"main\"] .mc-myitem",
-      "impl": "[class*=\"marketMyItem\"]:not([class*=\"marketMyItemTop\"]):not([class*=\"marketMyItemTitle\"]):not([class*=\"marketMyItemActions\"]):not([class*=\"marketMyItemMeta\"]):not([class*=\"marketMyItemList\"])",
+      "impl": "[class*=\"marketMyItem\" i]:not([class*=\"marketMyItemTop\" i]):not([class*=\"marketMyItemTitle\" i]):not([class*=\"marketMyItemActions\" i]):not([class*=\"marketMyItemMeta\" i]):not([class*=\"marketMyItemList\" i])",
       "layout": true,
       "only": [
         "market-myconfigs"
@@ -3926,7 +3926,7 @@
       "id": "mc.myItemTop",
       "label": "我的配置·条目头",
       "design": "[data-slot=\"main\"] .mc-myitem-top",
-      "impl": "[class*=\"marketMyItemTop\"]",
+      "impl": "[class*=\"marketMyItemTop\" i]",
       "layout": true,
       "only": [
         "market-myconfigs"
@@ -3936,7 +3936,7 @@
       "id": "mc.myItemTitle",
       "label": "我的配置·条目标题",
       "design": "[data-slot=\"main\"] .mc-myitem-title",
-      "impl": "[class*=\"marketMyItemTitle\"]",
+      "impl": "[class*=\"marketMyItemTitle\" i]",
       "only": [
         "market-myconfigs"
       ]
@@ -3945,7 +3945,7 @@
       "id": "mc.myItemActs",
       "label": "我的配置·条目动作",
       "design": "[data-slot=\"main\"] .mc-myitem-acts",
-      "impl": "[class*=\"marketMyItemActions\"]",
+      "impl": "[class*=\"marketMyItemActions\" i]",
       "layout": true,
       "only": [
         "market-myconfigs"
@@ -3955,7 +3955,7 @@
       "id": "mc.myItemMeta",
       "label": "我的配置·条目元信息",
       "design": "[data-slot=\"main\"] .mc-myitem-meta",
-      "impl": "[class*=\"marketMyItemMeta\"]",
+      "impl": "[class*=\"marketMyItemMeta\" i]",
       "only": [
         "market-myconfigs"
       ]
@@ -3964,7 +3964,7 @@
       "id": "mc.uploadCard",
       "label": "我的配置·上传卡",
       "design": "[data-slot=\"main\"] .mc-upload-card",
-      "impl": "[class*=\"marketUploadCard\"]",
+      "impl": "[class*=\"marketUploadCard\" i]",
       "layout": true,
       "only": [
         "market-myconfigs"
@@ -3974,7 +3974,7 @@
       "id": "mc.myListCard",
       "label": "我的配置·列表卡",
       "design": "[data-slot=\"main\"] .mc-mylist-card",
-      "impl": "[class*=\"marketMyListCard\"]",
+      "impl": "[class*=\"marketMyListCard\" i]",
       "layout": true,
       "only": [
         "market-myconfigs"
@@ -3984,7 +3984,7 @@
       "id": "mc.myListHead",
       "label": "我的配置·列表头",
       "design": "[data-slot=\"main\"] .mc-mylist-head",
-      "impl": "[class*=\"marketMyListHead\"]",
+      "impl": "[class*=\"marketMyListHead\" i]",
       "layout": true,
       "only": [
         "market-myconfigs"
@@ -3994,7 +3994,7 @@
       "id": "md.reviewPage",
       "label": "复核·整页滚动区",
       "design": "[data-slot=\"main\"] .mc-b",
-      "impl": "[class*=\"marketReviewPage\"]",
+      "impl": "[class*=\"marketReviewPage\" i]",
       "layout": true,
       "only": [
         "market-detail",
@@ -4006,7 +4006,7 @@
       "id": "md.stepper",
       "label": "复核·步骤条",
       "design": "[data-slot=\"main\"] .hm-wire-steps",
-      "impl": "[class*=\"stepper\"]:not([class*=\"stepperStep\"]):not([class*=\"stepperDot\"]):not([class*=\"stepperLabel\"]):not([class*=\"stepperConnector\"])",
+      "impl": "[class*=\"stepper\" i]:not([class*=\"stepperStep\" i]):not([class*=\"stepperDot\" i]):not([class*=\"stepperLabel\" i]):not([class*=\"stepperConnector\" i])",
       "layout": true,
       "only": [
         "market-detail",
@@ -4018,7 +4018,7 @@
       "id": "md.step",
       "label": "复核·步骤",
       "design": "[data-slot=\"main\"] .hm-wire-step",
-      "impl": "[class*=\"stepperStep\"]",
+      "impl": "[class*=\"stepperStep\" i]",
       "layout": true,
       "only": [
         "market-detail",
@@ -4030,7 +4030,7 @@
       "id": "md.stepN",
       "label": "复核·步骤序号",
       "design": "[data-slot=\"main\"] .hm-wire-n",
-      "impl": "[class*=\"stepperDot\"]",
+      "impl": "[class*=\"stepperDot\" i]",
       "only": [
         "market-detail",
         "market-detail-dark",
@@ -4041,7 +4041,7 @@
       "id": "md.stepT",
       "label": "复核·步骤名",
       "design": "[data-slot=\"main\"] .hm-wire-t",
-      "impl": "[class*=\"stepperLabel\"]",
+      "impl": "[class*=\"stepperLabel\" i]",
       "only": [
         "market-detail",
         "market-detail-dark",
@@ -4052,7 +4052,7 @@
       "id": "md.head",
       "label": "复核·页头块",
       "design": "[data-slot=\"main\"] .sy-head",
-      "impl": "[class*=\"sectionTitleBlock\"]",
+      "impl": "[class*=\"sectionTitleBlock\" i]",
       "layout": true,
       "only": [
         "market-detail",
@@ -4064,7 +4064,7 @@
       "id": "md.title",
       "label": "复核·页标题",
       "design": "[data-slot=\"main\"] .sy-title",
-      "impl": "h3[class*=\"sectionTitle\"]",
+      "impl": "h3[class*=\"sectionTitle\" i]",
       "only": [
         "market-detail",
         "market-detail-dark",
@@ -4075,7 +4075,7 @@
       "id": "md.meta",
       "label": "复核·页副标题",
       "design": "[data-slot=\"main\"] .sy-meta",
-      "impl": "[class*=\"sectionSubtitle\"]",
+      "impl": "[class*=\"sectionSubtitle\" i]",
       "only": [
         "market-detail",
         "market-detail-dark",
@@ -4086,7 +4086,7 @@
       "id": "md.card",
       "label": "复核·卡",
       "design": "[data-slot=\"main\"] .sy-card",
-      "impl": "[class*=\"card\"]",
+      "impl": "[class*=\"card\" i]",
       "layout": true,
       "only": [
         "market-detail",
@@ -4098,7 +4098,7 @@
       "id": "md.factGrid",
       "label": "复核·事实栅格",
       "design": "[data-slot=\"main\"] .hm-rows",
-      "impl": "[class*=\"factGrid\"]",
+      "impl": "[class*=\"factGrid\" i]",
       "layout": true,
       "only": [
         "market-detail",
@@ -4110,7 +4110,7 @@
       "id": "md.factCell",
       "label": "复核·事实项",
       "design": "[data-slot=\"main\"] .hm-comp-row",
-      "impl": "[class*=\"factCell\"]",
+      "impl": "[class*=\"factCell\" i]",
       "layout": true,
       "only": [
         "market-detail",
@@ -4122,7 +4122,7 @@
       "id": "md.factLabel",
       "label": "复核·事实标签",
       "design": "[data-slot=\"main\"] .hm-comp-name",
-      "impl": "[class*=\"factLabel\"]",
+      "impl": "[class*=\"factLabel\" i]",
       "only": [
         "market-detail",
         "market-detail-dark",
@@ -4133,7 +4133,7 @@
       "id": "md.factValue",
       "label": "复核·事实值",
       "design": "[data-slot=\"main\"] .hm-comp-meta",
-      "impl": "[class*=\"factValue\"]",
+      "impl": "[class*=\"factValue\" i]",
       "only": [
         "market-detail",
         "market-detail-dark",
@@ -4144,7 +4144,7 @@
       "id": "md.alert",
       "label": "复核·提示带",
       "design": "[data-slot=\"main\"] .sy-alert",
-      "impl": "[class*=\"banner\"]",
+      "impl": "[class*=\"banner\" i]",
       "layout": true,
       "only": [
         "market-detail",
@@ -4156,7 +4156,7 @@
       "id": "md.actionRow",
       "label": "复核·页脚动作行",
       "design": "[data-slot=\"main\"] .hm-action-row",
-      "impl": "[class*=\"actionRow\"]",
+      "impl": "[class*=\"actionRow\" i]",
       "layout": true,
       "only": [
         "market-detail",
@@ -4168,7 +4168,7 @@
       "id": "md.primary",
       "label": "复核·主按钮",
       "design": "[data-slot=\"main\"] .hm-action-row .sy-btn-primary",
-      "impl": "[class*=\"actionRow\"] button[class*=\"primaryButton\"]",
+      "impl": "[class*=\"actionRow\" i] button[class*=\"primaryButton\" i]",
       "geometry": true,
       "only": [
         "market-detail",
@@ -4180,7 +4180,7 @@
       "id": "md.ghost",
       "label": "复核·次按钮",
       "design": "[data-slot=\"main\"] .hm-action-row .sy-btn:not(.sy-btn-primary)",
-      "impl": "[class*=\"actionRow\"] button[class*=\"ghostButton\"]",
+      "impl": "[class*=\"actionRow\" i] button[class*=\"ghostButton\" i]",
       "geometry": true,
       "only": [
         "market-detail",
@@ -4192,7 +4192,7 @@
       "id": "sync-main-desc",
       "label": "卡内灰色说明",
       "design": "[data-slot=\"main\"] .sy-card-desc",
-      "impl": "[class*=\"hint\"]",
+      "impl": "[class*=\"hint\" i]",
       "only": [
         "sync-main"
       ],
@@ -4202,7 +4202,7 @@
       "id": "mc.dlgMask",
       "label": "弹窗·遮罩",
       "design": "[data-slot=\"main\"] .sy-veil",
-      "impl": "[class*=\"dialogMask\"]",
+      "impl": "[class*=\"dialogMask\" i]",
       "layout": true,
       "only": [
         "market-dialogs"
@@ -4212,7 +4212,7 @@
       "id": "mc.dlgCard",
       "label": "弹窗·卡片",
       "design": "[data-slot=\"main\"] .sy-dialog",
-      "impl": "[class*=\"dialogCard\"]",
+      "impl": "[class*=\"dialogCard\" i]",
       "geometry": true,
       "only": [
         "market-dialogs"
@@ -4222,7 +4222,7 @@
       "id": "mc.dlgHead",
       "label": "弹窗·头行",
       "design": "[data-slot=\"main\"] .sy-dialog-head",
-      "impl": "[class*=\"dialogHeaderRow\"]",
+      "impl": "[class*=\"dialogHeaderRow\" i]",
       "layout": true,
       "only": [
         "market-dialogs"
@@ -4232,7 +4232,7 @@
       "id": "mc.dlgTitle",
       "label": "弹窗·标题",
       "design": "[data-slot=\"main\"] .sy-dialog-title",
-      "impl": "[class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "impl": "[class*=\"dialogHeader\" i]:not([class*=\"dialogHeaderRow\" i])",
       "only": [
         "market-dialogs"
       ]
@@ -4241,7 +4241,7 @@
       "id": "mc.dlgBody",
       "label": "弹窗·正文",
       "design": "[data-slot=\"main\"] .sy-dialog-body",
-      "impl": "[class*=\"dialogBody\"]",
+      "impl": "[class*=\"dialogBody\" i]",
       "layout": true,
       "only": [
         "market-dialogs"
@@ -4251,7 +4251,7 @@
       "id": "mc.dlgFoot",
       "label": "弹窗·页脚",
       "design": "[data-slot=\"main\"] .sy-dialog-foot",
-      "impl": "[class*=\"dialogFooter\"]",
+      "impl": "[class*=\"dialogFooter\" i]",
       "layout": true,
       "only": [
         "market-dialogs"
@@ -4261,7 +4261,7 @@
       "id": "mc.dlgClose",
       "label": "弹窗·关闭按钮",
       "design": "[data-slot=\"main\"] .sy-icon-btn",
-      "impl": "[class*=\"dialogClose\"]",
+      "impl": "[class*=\"dialogClose\" i]",
       "geometry": true,
       "only": [
         "market-dialogs"
@@ -4271,7 +4271,7 @@
       "id": "mc.dlgPrimary",
       "label": "弹窗·主按钮",
       "design": "[data-slot=\"main\"] .sy-btn-primary",
-      "impl": "[class*=\"dialogCard\"] button[class*=\"primaryButton\"]",
+      "impl": "[class*=\"dialogCard\" i] button[class*=\"primaryButton\" i]",
       "geometry": true,
       "only": [
         "market-dialogs"
@@ -4281,7 +4281,7 @@
       "id": "mc.dlgGhost",
       "label": "弹窗·次按钮",
       "design": "[data-slot=\"main\"] .sy-btn:not(.sy-btn-primary)",
-      "impl": "[class*=\"dialogCard\"] button[class*=\"ghostButton\"]",
+      "impl": "[class*=\"dialogCard\" i] button[class*=\"ghostButton\" i]",
       "geometry": true,
       "only": [
         "market-dialogs"
@@ -4301,7 +4301,7 @@
       "id": "sro.head",
       "label": "弹窗头行",
       "design": "[data-slot=\"main\"] .sy-dialog-head",
-      "impl": "[class*=\"dialogHeaderRow\"]",
+      "impl": "[class*=\"dialogHeaderRow\" i]",
       "layout": true,
       "only": [
         "sync-restore-objects"
@@ -4311,7 +4311,7 @@
       "id": "sro.title",
       "label": "弹窗标题",
       "design": "[data-slot=\"main\"] .sy-dialog-title",
-      "impl": "[class*=\"dialogHeader\"]:not([class*=\"Row\"])",
+      "impl": "[class*=\"dialogHeader\" i]:not([class*=\"Row\" i])",
       "only": [
         "sync-restore-objects"
       ]
@@ -4320,7 +4320,7 @@
       "id": "sro.item",
       "label": "对象行",
       "design": "[data-slot=\"main\"] .sy-rs-item",
-      "impl": "[class*=\"checkboxRow\"]",
+      "impl": "[class*=\"checkboxRow\" i]",
       "layout": true,
       "only": [
         "sync-restore-objects"
@@ -4330,7 +4330,7 @@
       "id": "sro.groupHead",
       "label": "对象分组头",
       "design": "[data-slot=\"main\"] .sy-rs-ghead",
-      "impl": "[class*=\"groupLabel\"]",
+      "impl": "[class*=\"groupLabel\" i]",
       "only": [
         "sync-restore-objects"
       ]
@@ -4339,7 +4339,7 @@
       "id": "sro.foot",
       "label": "弹窗底行",
       "design": "[data-slot=\"main\"] .sy-dialog-foot",
-      "impl": "[class*=\"dialogFooter\"]",
+      "impl": "[class*=\"dialogFooter\" i]",
       "layout": true,
       "only": [
         "sync-restore-objects"
@@ -4349,7 +4349,7 @@
       "id": "sro.ghost",
       "label": "底行次按钮",
       "design": "[data-slot=\"main\"] .sy-dialog-foot .sy-btn:not(.sy-btn-primary)",
-      "impl": "[class*=\"dialogFooter\"] button[class*=\"ghostButton\"]",
+      "impl": "[class*=\"dialogFooter\" i] button[class*=\"ghostButton\" i]",
       "geometry": true,
       "only": [
         "sync-restore-objects"
@@ -4359,7 +4359,7 @@
       "id": "sro.primary",
       "label": "恢复按钮",
       "design": "[data-slot=\"main\"] .sy-dialog-foot .sy-btn-primary",
-      "impl": "[class*=\"dialogFooter\"] button[class*=\"primaryButton\"]",
+      "impl": "[class*=\"dialogFooter\" i] button[class*=\"primaryButton\" i]",
       "geometry": true,
       "only": [
         "sync-restore-objects"
@@ -4369,7 +4369,7 @@
       "id": "cr.dlgMask",
       "label": "回退预览·遮罩",
       "design": "[data-slot=\"main\"] .sy-veil",
-      "impl": "[class*=\"dialogMask\"]",
+      "impl": "[class*=\"dialogMask\" i]",
       "layout": true,
       "only": [
         "chat-rollback-preview"
@@ -4379,7 +4379,7 @@
       "id": "cr.dlgCard",
       "label": "回退预览·卡片",
       "design": "[data-slot=\"main\"] .sy-dialog",
-      "impl": "[class*=\"dialogCard\"]",
+      "impl": "[class*=\"dialogCard\" i]",
       "geometry": true,
       "only": [
         "chat-rollback-preview"
@@ -4389,7 +4389,7 @@
       "id": "cr.dlgHead",
       "label": "回退预览·头行",
       "design": "[data-slot=\"main\"] .sy-dialog-head",
-      "impl": "[class*=\"dialogHeaderRow\"]",
+      "impl": "[class*=\"dialogHeaderRow\" i]",
       "layout": true,
       "only": [
         "chat-rollback-preview"
@@ -4399,7 +4399,7 @@
       "id": "cr.dlgTitle",
       "label": "回退预览·标题",
       "design": "[data-slot=\"main\"] .sy-dialog-title",
-      "impl": "[class*=\"dialogHeader\"]:not([class*=\"dialogHeaderRow\"])",
+      "impl": "[class*=\"dialogHeader\" i]:not([class*=\"dialogHeaderRow\" i])",
       "only": [
         "chat-rollback-preview"
       ]
@@ -4408,7 +4408,7 @@
       "id": "cr.dlgBody",
       "label": "回退预览·正文",
       "design": "[data-slot=\"main\"] .sy-dialog-body",
-      "impl": "[class*=\"dialogBody\"]",
+      "impl": "[class*=\"dialogBody\" i]",
       "layout": true,
       "only": [
         "chat-rollback-preview"
@@ -4418,7 +4418,7 @@
       "id": "cr.dlgFoot",
       "label": "回退预览·页脚",
       "design": "[data-slot=\"main\"] .sy-dialog-foot",
-      "impl": "[class*=\"dialogFooter\"]",
+      "impl": "[class*=\"dialogFooter\" i]",
       "layout": true,
       "only": [
         "chat-rollback-preview"
@@ -4428,7 +4428,7 @@
       "id": "cr.dlgClose",
       "label": "回退预览·关闭",
       "design": "[data-slot=\"main\"] .sy-icon-btn",
-      "impl": "[class*=\"dialogClose\"]",
+      "impl": "[class*=\"dialogClose\" i]",
       "geometry": true,
       "only": [
         "chat-rollback-preview"
@@ -4438,7 +4438,7 @@
       "id": "cr.hint",
       "label": "回退预览·说明行",
       "design": "[data-slot=\"main\"] .sy-hint",
-      "impl": "[class*=\"dialogBody\"] [class*=\"hint\"], [class*=\"empty\"]",
+      "impl": "[class*=\"dialogBody\" i] [class*=\"hint\" i], [class*=\"empty\" i]",
       "only": [
         "chat-rollback-preview"
       ]
@@ -4447,7 +4447,7 @@
       "id": "cr.ghost",
       "label": "回退预览·次按钮",
       "design": "[data-slot=\"main\"] .sy-btn:not(.sy-btn-primary):not(.sy-btn-danger)",
-      "impl": "[class*=\"dialogCard\"] button[class*=\"ghostButton\"]",
+      "impl": "[class*=\"dialogCard\" i] button[class*=\"ghostButton\" i]",
       "geometry": true,
       "only": [
         "chat-rollback-preview"
@@ -4457,7 +4457,7 @@
       "id": "sync-alert-soft",
       "label": "非警告提示带",
       "design": "[data-slot=\"main\"] .sy-alert:not(.sy-alert-warn)",
-      "impl": "[class*=\"banner\"]:not([data-kind=\"warn\"])",
+      "impl": "[class*=\"banner\" i]:not([data-kind=\"warn\"])",
       "layout": true
     }
   ]

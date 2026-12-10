@@ -75,6 +75,9 @@ const statusBase: SyncStatusResponse = {
   credentialConfigured: true,
   credentialWritable: true,
   lastSyncAt: '2026-12-03T21:30:00',
+  // 稿 sync-main 主态：「1 个文件有冲突，需要你选保留哪一边」——提示条依赖这条事实，
+  // 缺了整块就少 44px，下面所有区块跟着上移（实测这是像素差的主要来源之一）。
+  pendingMerge: { sections: ['settings'], since: '2026-12-03T21:30:00' },
   sectionCount: 12,
   lastSyncChannel: 'git',
   transport: { type: 'git', ref: 'git' },

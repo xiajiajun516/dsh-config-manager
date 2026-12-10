@@ -8,7 +8,7 @@
  */
 import { useState } from 'react'
 import type { TranslateNS } from '../../client-types.ts'
-import { Button, Card } from '../../common/primitives/ui.tsx'
+import { Button } from '../../common/primitives/ui.tsx'
 import { ExpandChevron } from '../../common/primitives/Icon.tsx'
 import { MoreMenu } from '../../common/primitives/MoreMenu.tsx'
 import type { MoreMenuItem } from '../../common/primitives/MoreMenu.tsx'
@@ -26,9 +26,11 @@ const MENU_AUTOSYNC = 'autosync'
 const MENU_MERGE = 'merge'
 const MENU_RETRY = 'retry'
 const MENU_CLEAR = 'clear'
+/** 「回到某一版」（SY-12）：稿把它放在通道卡的 ⋯ 菜单里（主态页面上没有这一行）。 */
+const MENU_RESTORE = 'restore'
 
 /** 同步通道入口卡：通道名（标题）+ 配置状态 + 状态事实行 + 打开配置弹窗 + 断开该通道配置。 */
-export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repoUrl, webdavUrl, s3Endpoint, gistId, onOpen, onClear, onRunSync, onRetryUnlanded, busy, onOpenAutosync, onOpenSettings, pendingCount, expanded, contentId, onToggleExpanded, unlanded }: {
+export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repoUrl, webdavUrl, s3Endpoint, gistId, onOpen, onClear, onRunSync, onRetryUnlanded, busy, onOpenAutosync, onOpenSettings, onOpenRestore, pendingCount, expanded, contentId, onToggleExpanded, unlanded }: {
   t: TranslateNS<'config-manager-sync'>
   channel: SyncChannel
   statusInfo: SyncStatusResponse | null
@@ -59,6 +61,8 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
    * 想的是两件事（「我要改同步范围」/「我要看它为什么没跑」）。
    */
   onOpenSettings?: () => void
+  /** 打开「回到某一版」弹窗（SY-12）；`undefined` = 不出这条菜单项 */
+  onOpenRestore?: () => void
   /**
    * 本通道的本地待推对象数（`v2/diff` 的 `local-only`）。
    *
@@ -114,7 +118,7 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
   // 可读事实可放 —— 收成一行 ≈56px，四张卡才读得出「哪条没配」。断开与折叠体只属于已配置态。
   if (!remoteReady) {
     return (
-      <Card>
+      <div className={css.syCard}>
         <div className={`${css.cardTitleRow} ${css.channelCompactRow ?? ''}`}>
           <span className={css.groupLabel}>{t(SYNC_CHANNEL_LABEL_KEY[channel])}</span>
           <span className={css.syncCardStatus} data-tone="warn">{t('channel.notConfigured')}</span>
@@ -123,7 +127,7 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
             {t('channel.open')}
           </Button>
         </div>
-      </Card>
+      </div>
     )
   }
   /**
@@ -151,6 +155,7 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
       { id: MENU_RETRY, label: t('channel.retryUnlanded', { n: String(unlandedSections.length) }) },
     )
   }
+  if (onOpenRestore !== undefined) menuItems.push({ id: MENU_RESTORE, label: t('syncflow.restoreEntry') })
   menuItems.push({ kind: 'separator' }, { id: MENU_CLEAR, label: t('channel.clear'), danger: true })
 
   /** 菜单命令分发：每支都只是把回调转一次，本卡不发请求、不改状态。 */
@@ -161,12 +166,13 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
       case MENU_AUTOSYNC: if (onOpenAutosync !== undefined) onOpenAutosync(); return
       case MENU_MERGE: if (onRunSync !== undefined) onRunSync(); return
       case MENU_RETRY: if (onRetryUnlanded !== undefined) onRetryUnlanded(); return
+      case MENU_RESTORE: if (onOpenRestore !== undefined) onOpenRestore(); return
       case MENU_CLEAR: onClear(); return
       default: return
     }
   }
   return (
-    <Card>
+    <div className={css.syCard}>
       <div className={css.cardTitleRow}>
         <span className={css.groupLabel}>{t(SYNC_CHANNEL_LABEL_KEY[channel])}</span>
         {/* 「N 个待推」贴名称右端（Mockup 卡头）：它是这张卡上唯一会随时间变的数字，
@@ -292,6 +298,6 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
           </span>
         </div>
       </div>
-    </Card>
+    </div>
   )
 }

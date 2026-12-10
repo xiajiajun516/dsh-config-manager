@@ -150,6 +150,16 @@ export const zh = {
   // 页头副标题与概览带（2026-12-09 同步页主屏）：待推数只等于 v2/diff 的「仅本地」，
   // 冲突与「无法判定」都不并进来（并进来就会让用户按一次必然报错的推送）
   'syncflow.pendingCount': '{n} 个待推',
+  // 概览卡（sync-main.html 主态）：卡头两枚徽章 + 五计数 + 任务行
+  'syncflow.overview': '概览',
+  // 页标题（稿 h1 = 「同步」；`section.label` 是导航用的「远程同步」，两者不是同一处文案）
+  'syncflow.pageTitle': '同步',
+  'syncflow.needsAttention': '{n} 项需要处理',
+  'syncflow.tilePending': '本地待推',
+  'syncflow.tileRemote': '远端待拉',
+  'syncflow.tileFailed': '失败',
+  'syncflow.tileDevices': '设备',
+  'syncflow.taskPushQueued': '推送 · 排队中',
   'syncflow.overviewUnreadable': '差异读不出',
   // 页面级冲突条的动作（SY-08）：进入逐项裁决
   'syncflow.alertResolve': '去处理',
@@ -929,6 +939,14 @@ export const en: Record<keyof typeof zh, string> = {
   // Page-header subtitle and overview strip (2026-12-09 sync main screen): the pending count
   // is only the `local-only` class; conflicts and "cannot determine" are never folded in.
   'syncflow.pendingCount': '{n} pending',
+  'syncflow.overview': 'Overview',
+  'syncflow.pageTitle': 'Sync',
+  'syncflow.needsAttention': '{n} need attention',
+  'syncflow.tilePending': 'Local pending',
+  'syncflow.tileRemote': 'Remote pending',
+  'syncflow.tileFailed': 'Failed',
+  'syncflow.tileDevices': 'Devices',
+  'syncflow.taskPushQueued': 'Push · queued',
   'syncflow.overviewUnreadable': 'Changes unreadable',
   // Action on the page-level conflict banner (SY-08)
   'syncflow.alertResolve': 'Review',

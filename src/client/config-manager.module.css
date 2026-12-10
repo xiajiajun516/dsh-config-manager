@@ -9085,3 +9085,246 @@ button.profileRowMain:hover {
   color: var(--cm-text-3);
   line-height: 1.5;
 }
+
+/* ==== @section kind=page id=sync num=20 title=Sync 页（sync-page 13 屏还原） ====
+ *
+ * 设计源：`.tmp/design/sync-page/*.html`（13 屏，1280×800，槽位内容区 562×664）。
+ * 类名从稿的 `.sy-*` 改成 camelCase（CSS Modules 习惯），值逐条对稿；
+ * 颜色不硬编码：稿的 `--sy-*` 与 `--cm-lib-*` 同值（#5b6068 / #157a46 / #8f5406 / #ad2119 / #4a4f57），
+ * `--dsh-line|card|hover|fg` → `--cm-line-1|surface-1|hover|text-1`，圆角 sm/md/lg → `--cm-r-2|r-3|r-surface`。
+ */
+
+/* ── 页面骨架 ── */
+.syPage { display: grid; gap: 12px; padding-top: 10px; }
+.syHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.syTitle { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; color: var(--cm-text-1); }
+.syMeta { margin: 3px 0 0; font-size: 13px; color: var(--cm-lib-muted); display: flex; align-items: center; gap: 6px; }
+.syDot { width: 6px; height: 6px; border-radius: 50%; background: var(--cm-lib-ok); flex: none; display: inline-block; }
+.syDotWarn { background: var(--cm-lib-warn); }
+.syDotDanger { background: var(--cm-lib-danger); }
+.syDotIdle { background: var(--cm-lib-muted); }
+
+.syIconBtn {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  box-sizing: border-box;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  border-radius: var(--cm-r-2);
+  background: transparent;
+  color: var(--cm-lib-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  transition: background 150ms var(--cm-motion-ease-out), color 150ms var(--cm-motion-ease-out);
+}
+.syIconBtn:hover { background: var(--cm-hover); color: var(--cm-text-1); }
+.syIconBtn:active { transform: scale(0.92); }
+/* 两个图标并成一组，与前面的徽章/状态拉开（稿 sync-main.html 同一条） */
+.syChHead > .syIconBtn + .syIconBtn { margin-left: -4px; }
+.sySvg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ── 提示条 ── */
+.syAlert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  box-sizing: border-box;
+  border-radius: var(--cm-r-3);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.syAlertWarn { background: var(--cm-lib-warn-soft); color: var(--cm-lib-warn); }
+.syAlertDanger { background: color-mix(in srgb, var(--cm-lib-danger) 8%, transparent); color: var(--cm-lib-danger); }
+.syAlertText { flex: 1 1 auto; min-width: 0; }
+.syAlertGo {
+  font-weight: 500;
+  flex: none;
+  font-size: 12.5px;
+  text-decoration: none;
+  color: inherit;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+/* ── 卡片与卡头 ── */
+.syCard {
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-surface);
+  background: var(--cm-surface-1);
+  overflow: hidden;
+  /* 页面根是 `display:grid`：块级 grid item 的 auto 高度在本仓被算成 0（实测 section 104 → 2），
+     显式给 max-content 才能让卡按内容撑开。 */
+  height: max-content;
+}
+/* 同一机制也吃掉了同步页里原有的卡片（实测 .card 138 → 26）：一并按内容撑开。
+   只作用于 `.syncPage` 的直接子元素，不碰别的页面。 */
+.syncPage > .syCard,
+.syncPage > .card,
+.syncPage > .addChannelCard,
+.syncPage > .fillCard,
+.syncPage > .v2Card { height: max-content; }
+
+/* 通道卡与概览卡复用了旧原语 `<Card>`（渲染成 `class="card syCard"`），而同步页里
+   `.syncPage .card` 是**两段选择器**，优先级压过单段的 `.syCard`（padding/gap/背景/边框全被它拿回去）。
+   这里用同样的两段选择器把稿的值重述一次，让稿的卡真的生效。 */
+.syncPage .syCard {
+  display: block;
+  gap: normal;
+  padding: 0;
+  border: 1px solid var(--cm-line-3);
+  border-radius: var(--cm-r-surface);
+  background: var(--cm-surface-1);
+  overflow: hidden;
+  height: max-content;
+}
+.syChHead { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 16px; position: relative; color: inherit; text-decoration: none; }
+.syChName { font-size: 14px; font-weight: 600; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.syChBadge { font-size: 12px; line-height: 1.5; color: var(--cm-lib-muted); flex: none; }
+.syState { font-size: 12.5px; color: var(--cm-lib-muted); flex: none; display: flex; align-items: center; gap: 7px; }
+.syStateLive { color: var(--cm-lib-ok); }
+.syChBody { border-top: 1px solid var(--cm-line-1); }
+
+/* ── 概览：五计数（等宽数字，列对齐） ── */
+.syCounts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 4px 16px 12px; }
+.syCount { display: grid; gap: 2px; }
+.syCountV { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.syCountL { font-size: 12px; color: var(--cm-lib-muted); }
+/* 计数着色走 `data-tone`（页头守卫禁止条件类名：`sync-page-top-wiring.test.ts`） */
+.syCount[data-tone="warn"] .syCountV { color: var(--cm-lib-warn); }
+.syCount[data-tone="danger"] .syCountV { color: var(--cm-lib-danger); }
+
+/* ── 概览里的任务行（纵向固定：分流会把它设成 flex，否则进度轨道被挤成 0 宽） ── */
+.syTask {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 16px 12px;
+  border-top: 1px solid var(--cm-line-1);
+  text-decoration: none;
+  color: inherit;
+}
+.syTask:hover { background: var(--cm-hover); }
+.syTaskTop { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--cm-lib-muted); }
+.syTaskTop .syChBadge { margin-left: auto; }
+.syTaskGo { width: 14px; height: 14px; margin-left: 2px; color: var(--cm-lib-muted); }
+/* 轨道加内描边：0% 的排队态也要看得出「这里有一条进度」 */
+.syTrackLg { height: 6px; border-radius: 3px; background: var(--cm-hover); overflow: hidden; box-shadow: inset 0 0 0 1px var(--cm-line-1); }
+.syFill { height: 100%; border-radius: 2px; background: var(--cm-accent); }
+
+/* ── 卡内块 ── */
+.syCardHead { padding: 14px 18px 10px; }
+.syCardTitle { margin: 0; font-size: 15px; font-weight: 600; }
+.syCardDesc { margin: 3px 0 0; font-size: 13px; color: var(--cm-lib-muted); }
+.syFileRow { display: flex; align-items: center; gap: 10px; padding: 7px 18px; font-size: 13px; }
+.syFileRow + .syFileRow { border-top: 1px solid var(--cm-line-1); }
+.syFile {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.syTag { flex: none; font-size: 12px; padding: 1px 7px; border-radius: 6px; line-height: 17px; }
+.syTagMod { color: var(--cm-lib-tag); background: var(--cm-hover); }
+.syTagAdd { color: var(--cm-lib-ok); background: var(--cm-lib-ok-soft); }
+.syMore { padding: 6px 18px 8px; font-size: 12.5px; color: var(--cm-lib-muted); border-top: 1px solid var(--cm-line-1); }
+
+/* ── 动作行 ── */
+.syActs { display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-top: 1px solid var(--cm-line-1); }
+.syBtn {
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 14px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: transparent;
+  color: var(--cm-text-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: transform 160ms var(--cm-motion-ease-out), background 150ms var(--cm-motion-ease-out);
+  flex: none;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.syBtn:hover { background: var(--cm-hover); }
+.syBtn:active { transform: scale(0.97); }
+.syBtnPrimary { background: var(--cm-primary-fill); color: var(--cm-text-on-accent); border-color: transparent; }
+.syBtnDir { min-width: 104px; }
+.sySnap { position: relative; margin-left: auto; display: flex; align-items: center; gap: 2px; flex: none; }
+.sySelect {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  box-sizing: border-box;
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-2);
+  background: var(--cm-surface-1);
+  color: var(--cm-text-1);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1;
+}
+.sySelect:hover { background: var(--cm-hover); }
+.sySelectSm { height: 28px; }
+.sySelect .sySvg { width: 14px; height: 14px; }
+.syAdd {
+  width: 100%;
+  margin-top: 8px;
+  height: 34px;
+  box-sizing: border-box;
+  cursor: pointer;
+  border: 1px dashed var(--cm-line-1);
+  border-radius: var(--cm-r-surface);
+  background: transparent;
+  color: var(--cm-lib-muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 150ms var(--cm-motion-ease-out), color 150ms var(--cm-motion-ease-out);
+}
+.syAdd:hover { background: var(--cm-hover); color: var(--cm-text-1); }
+
+/* 稿的 `--dsh-line` 是 rgba(0,0,0,0.12)，项目里对应 `--cm-line-3`（#0000001f = 0.1216）。
+   `--cm-line-1` 只有 0.04 —— 用在卡与分隔线上会「看不出边」，所以同步页这套类统一走 l3。 */
+.syCard,
+.syChBody,
+.syChHead,
+.syActs,
+.syTask,
+.syTrackLg,
+.syFileRow + .syFileRow,
+.sySelect { border-color: var(--cm-line-3); }

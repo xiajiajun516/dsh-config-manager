@@ -1274,6 +1274,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
           onRunSyncSmart: () => { void runSyncSmart(channel) },
           onRetryUnlanded: () => { void retryUnlanded(channel) },
           onOpenSettings: (tab?: 'content' | 'settings') => { openSyncSettingsFor(channel, tab) },
+          onOpenRestore: () => { setRestoreOpen(true); void loadSnapshots(undefined, channel) },
           onSwitchChannel: () => { switchChannel(channel) },
           onPushPreview: () => { void runPushPreview() },
           onRunSnapshot: (id) => { void runSync(id) },
@@ -1296,15 +1297,18 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   /* ------------------------------------------------ 渲染 */
   return (
     <div className={`${css.viewBody} ${css.syncPage}`}>
-      {/* SY-01 顶部：页头 + 两个入口 + 概览带（文案与四格口径全在 `ui/sync-overview.ts`）。 */}
+      {/* SY-01 顶部：页头 + 提示条 + 概览卡（文案与计数口径全在 `ui/sync-overview.ts`）。 */}
       <SyncPageTop
-        t={t} headline={pageTop.headline} overview={pageTop.overview} alerts={pageTop.alerts}
+        t={t} headline={pageTop.headline} lastSyncAt={state.statusInfo?.lastSyncAt} overview={pageTop.overview} alerts={pageTop.alerts}
         onResolveConflict={() => { void runSyncSmart(state.channel) }} onShowLog={logScroll.request}
         onRefresh={() => { void loadStatus(); pageTop.reload() }}
         refreshing={state.loading || pageTop.refreshing}
         onOpenDiff={() => { setDiffOpen(true) }}
         onOpenRestore={() => { setRestoreOpen(true); void loadSnapshots(undefined, state.channel) }}
         configured={state.statusInfo?.configured === true}
+        task={liveProgress.progress === null
+          ? null
+          : { label: t('syncflow.taskPushQueued'), done: liveProgress.progress.done, total: liveProgress.progress.total }}
       />
 
           {/* M-16：页面级加载失败就地提示（此前 loadError 只写不读，宿主不可达时整页显示「未配置」假象）。
