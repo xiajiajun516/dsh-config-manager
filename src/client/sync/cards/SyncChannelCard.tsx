@@ -23,7 +23,7 @@ import type { SyncApi, SyncPushPayload, SyncStatusResponse } from '../api/sync-a
 import type { ChannelSyncState, SyncChannel } from '../store/sync-view.ts'
 import { computeSyncButtons, gistSessionsRiskKey } from '../store/sync-view.ts'
 import {
-  computeEncryptInvalid, hasSelectedSections, pickSyncPrimary,
+  computeEncryptInvalid, hasSelectedSections, pickSyncPrimary, workdirStateKey,
 } from '../../../ui/sync/sync-settings-view.ts'
 import { SyncChannelEntryCard } from './SyncChannelEntryCard.tsx'
 import { SyncActivityBar } from '../views/SyncActivityBar.tsx'
@@ -121,6 +121,9 @@ export function SyncChannelCard({
   const canPush = computeSyncButtons(busy, true, uiT).canPush
   const primary = pickSyncPrimary(statusInfo, channel)
   const gistRiskKey = gistSessionsRiskKey(channel, cs.syncSections)
+  /** 工作副本只在**异常**时进主流程（稿 sync-workdir.html 就是异常态；正常态卡上没有它）。 */
+  const workdirState = workdirStateKey(statusInfo?.workDir)
+  const showWorkdirCard = channel === 'git' && workdirState !== null && workdirState !== 'workdir.match'
   return (
     <>
       <SyncChannelEntryCard
@@ -185,16 +188,9 @@ export function SyncChannelCard({
             <button type="button" className={css.syBtn} onClick={handlers.onOpenDiff}>
               {t('syncflow.previewDiff')}
             </button>
-          </div>
-          {/* 同步在途的活动条：按钮 Spinner 只在按钮上，这条横条让「正在拉远端快照」在整张卡上可见。
-              拿到 v2 任务的真实 done/total 时标签换成那两个数，并给「取消」。 */}
-          {syncPhase !== null && (
-            <SyncActivityBar phase={syncPhase} t={t} progress={progress} onCancel={onCancelSync} />
-          )}
-          {/* 选择历史快照（该通道的远端快照；缺省 = 最新）。点开即刷新 + 主动刷新按钮，两个入口都留。 */}
-          <div className={css.snapshotPickerRow}>
-            <label className={css.field} style={{ flex: '1 1 auto', minWidth: 0 }}>
-              <span className={css.fieldLabel}>{t('syncflow.selectSnapshot')}</span>
+            {/* 稿：快照下拉 + 刷新 + 测试连接贴在动作行右端（`margin-left:auto` 的 `.sySnap`），
+                不另占一行。标签省略 —— 下拉本身写「最新快照」就说明了它是什么。 */}
+            <span className={css.sySnap}>
               <Select
                 value={cs.selectedSnapshotId}
                 disabled={busyAny}
@@ -212,27 +208,26 @@ export function SyncChannelCard({
                   })),
                 ]}
               />
-            </label>
-            {/* 工具组：刷新与只读自检都是低频诊断动作、都只服务这一行，收成两枚图标按钮
-                （与下拉同高、同组右对齐；此前刷新是宽文字按钮，把下拉压到约 380px）。 */}
-            <span className={css.pickerAction}>
-              <button type="button" className={css.iconBtn} onClick={handlers.onRefreshSnapshots}
+              <button type="button" className={css.syIconBtn} onClick={handlers.onRefreshSnapshots}
                 disabled={busyAny} aria-label={t('syncflow.refreshSnapshots')} title={t('syncflow.refreshSnapshots')}
                 aria-busy={cs.loadingSnapshots === true || undefined}>
                 {cs.loadingSnapshots === true ? <Spinner /> : <RefreshIcon size={16} />}
               </button>
               <SyncProbeRow t={t} api={api} presentation="icon" remoteReady busy={busyAny} body={probeBody} />
-            </span>
-            {/* 空态 = 选快照这一行的状态，跟控件同排（徽章），不另占一行 */}
-            {cs.snapshots.length === 0 && cs.loadingSnapshots !== true && (
-              <span className={css.pickerAction}>
+              {cs.snapshots.length === 0 && cs.loadingSnapshots !== true && (
                 <Badge kind="info">{t('syncflow.noSnapshots')}</Badge>
-              </span>
-            )}
+              )}
+            </span>
           </div>
+          {/* 同步在途的活动条：按钮 Spinner 只在按钮上，这条横条让「正在拉远端快照」在整张卡上可见。
+              拿到 v2 任务的真实 done/total 时标签换成那两个数，并给「取消」。 */}
+          {syncPhase !== null && (
+            <SyncActivityBar phase={syncPhase} t={t} progress={progress} onCancel={onCancelSync} />
+          )}
+          {/* 快照下拉 + 刷新 + 测试连接已并进上面的动作行右端（`.sySnap`），这里不再单独占一行。 */}
         </Card>
         {/* issue #79：工作副本（git 专属；确认弹窗 / 宿主调用 / 回执全在 WorkDirCard） */}
-        {channel === 'git' && (
+        {showWorkdirCard && (
           <WorkDirCard t={t} api={api} workDir={statusInfo?.workDir} busy={busyAny} onChanged={handlers.onWorkDirChanged} />
         )}
         {/* issue #59：远端快照列表不完整时的常驻告知（push 报成功但列表为空时，这里是唯一线索） */}
