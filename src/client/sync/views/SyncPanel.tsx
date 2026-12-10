@@ -1275,6 +1275,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
           onRetryUnlanded: () => { void retryUnlanded(channel) },
           onOpenSettings: (tab?: 'content' | 'settings') => { openSyncSettingsFor(channel, tab) },
           onOpenRestore: () => { setRestoreOpen(true); void loadSnapshots(undefined, channel) },
+          onOpenDiff: () => { setDiffOpen(true) },
           onSwitchChannel: () => { switchChannel(channel) },
           onPushPreview: () => { void runPushPreview() },
           onRunSnapshot: (id) => { void runSync(id) },

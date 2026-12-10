@@ -70,19 +70,19 @@ test('P-01 页头与概览是视图：无状态、无定时器、不发请求', 
   assert.match('const [a, b] = useState(0)', SELF_DRIVEN)
 })
 
-test('P-02 复用布局原语；五计数允许走稿的设计层（2026-12-10 口径变更）', () => {
+test('P-02 复用布局原语；工具行与五计数按稿处理（2026-12-10 口径变更）', () => {
   assert.match(PAGE_TOP_CODE, /from '[^']*common\/layout\/index\.ts'/, '页头必须走 layout 原语')
 
   assert.match(PAGE_TOP_CODE, /<PageHeader\b/)
-  assert.match(PAGE_TOP_CODE, /<Toolbar\b/)
-  // 2026-12-10 口径变更（用户裁定）：五计数按设计稿（`sync-main.html` 的 `.sy-counts` 五列网格）
-  // 渲染，不再强制 `StatTiles` —— 稿是视觉唯一依据，StatTiles 的格子宽度/字号与稿对不上。
-  // 底线保留：必须存在一处计数渲染，防止整块被删掉。
+  // 2026-12-10 用户裁定：稿（sync-main.html）页头没有工具行，「先看差异 / 回到某一版」
+  // 归位到通道卡（动作行 + ⋯ 菜单）。因此不再要求 `<Toolbar>`；底线改为「两个入口不许
+  // 从页头消失且无替代」——由下面的通道卡断言（P-08/P-09）继续钉住它们的落点。
+  // 五计数同样按稿走设计层（`.syCounts`），不再强制 `StatTiles`。
   assert.ok(
     /<StatTiles\b/.test(PAGE_TOP_CODE) || /css\.syCounts\b/.test(PAGE_TOP_CODE),
     '必须有五计数渲染（StatTiles 或设计层 syCounts）',
   )
-  // 不自绘 statusSpacer（PageHeader/Toolbar 内部已给）
+  // 不自绘 statusSpacer（PageHeader 内部已给）
   assert.doesNotMatch(PAGE_TOP_CODE, /statusSpacer/)
 })
 

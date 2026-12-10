@@ -9176,6 +9176,24 @@ button.profileRowMain:hover {
 .syncPage > .fillCard,
 .syncPage > .v2Card { height: max-content; }
 
+/* 稿是**一张卡**（`section.sy-card` > 卡头 + 卡体），实现里卡头（入口卡）与卡体（Collapse 内）
+   是两个兄弟盒子，中间还隔着页面 grid 的 12px gap。这里把它们拼成一张：
+   · 卡头下两角抹平、下边框透明；
+   · Collapse 的 wrapper 用负 margin 吃掉 grid gap；
+   · 卡体上两角抹平、上边框去掉。
+   Collapse 收起时 wrapper 不渲染，卡头自动恢复完整圆角（`+` 选择器失配）。 */
+.syncPage .syCard:has(+ .syncChannelBody) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-bottom-color: transparent;
+}
+.syncPage .syncChannelBody { margin-top: -12px; }
+.syncPage .syncChannelBody .syCard {
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
 /* 通道卡与概览卡复用了旧原语 `<Card>`（渲染成 `class="card syCard"`），而同步页里
    `.syncPage .card` 是**两段选择器**，优先级压过单段的 `.syCard`（padding/gap/背景/边框全被它拿回去）。
    这里用同样的两段选择器把稿的值重述一次，让稿的卡真的生效。 */

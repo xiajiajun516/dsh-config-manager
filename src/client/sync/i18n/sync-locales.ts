@@ -160,6 +160,8 @@ export const zh = {
   'syncflow.tileFailed': '失败',
   'syncflow.tileDevices': '设备',
   'syncflow.taskPushQueued': '推送 · 排队中',
+  // 通道卡体的标题（稿是「12 个文件等待推送」；数据面只有分区级清单，没有逐文件，所以按分区说）
+  'syncflow.pendingSections': '{n} 个分区等待推送',
   'syncflow.overviewUnreadable': '差异读不出',
   // 页面级冲突条的动作（SY-08）：进入逐项裁决
   'syncflow.alertResolve': '去处理',
@@ -947,6 +949,7 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.tileFailed': 'Failed',
   'syncflow.tileDevices': 'Devices',
   'syncflow.taskPushQueued': 'Push · queued',
+  'syncflow.pendingSections': '{n} sections pending push',
   'syncflow.overviewUnreadable': 'Changes unreadable',
   // Action on the page-level conflict banner (SY-08)
   'syncflow.alertResolve': 'Review',

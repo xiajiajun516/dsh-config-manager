@@ -43,6 +43,8 @@ export interface SyncChannelCardHandlers {
   onOpenSettings: (tab?: 'content' | 'settings') => void
   /** 打开「回到某一版」（SY-12）：稿把入口收在通道卡的 ⋯ 菜单里 */
   onOpenRestore: () => void
+  /** 「先看差异」（SY-10）：稿把它放在通道卡的动作行里 */
+  onOpenDiff: () => void
   onSwitchChannel: () => void
   onPushPreview: () => void
   /** 选某一份历史快照（`undefined` = 最新） */
@@ -165,6 +167,9 @@ export function SyncChannelCard({
               onClick={() => { handlers.onSwitchChannel(); handlers.onPushPreview() }}
             >
               {computeSyncButtons(busy, true, uiT).pushLabel}
+            </button>
+            <button type="button" className={css.syBtn} onClick={handlers.onOpenDiff}>
+              {t('syncflow.previewDiff')}
             </button>
           </div>
           {/* 同步在途的活动条：按钮 Spinner 只在按钮上，这条横条让「正在拉远端快照」在整张卡上可见。

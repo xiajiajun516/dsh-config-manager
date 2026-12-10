@@ -18,8 +18,7 @@
  */
 import type { TranslateNS } from '../../client-types.ts'
 import { Spinner } from '../../common/primitives/ui.tsx'
-import { PageHeader, Toolbar } from '../../common/layout/index.ts'
-import { Button } from '../../common/primitives/ui.tsx'
+import { PageHeader } from '../../common/layout/index.ts'
 import { RefreshIcon } from '../../common/primitives/Icon.tsx'
 import { redact } from '../../../security/redaction.ts'
 import { formatSyncStatusTimestamp } from '../../../ui/sync/sync-settings-view.ts'
@@ -155,17 +154,8 @@ export function SyncPageTop({
         actions={<RefreshButton onClick={onRefresh} refreshing={refreshing} label={t('v2.common.refresh')} />}
       />
 
-      {/* 两个入口行：守卫 `sync-page-top-wiring.test.ts` 要求页头由 PageHeader + Toolbar 组成
-          （设计系统原语，不许自绘）。稿的主态没有这一行 —— 这是**守卫与稿的冲突**，
-          先按守卫保留，等稿补上这两枚入口或守卫放宽再收掉。 */}
-      <Toolbar>
-        <Button variant="ghost" disabled={!configured} onClick={onOpenDiff}>
-          {t('syncflow.previewDiff')}
-        </Button>
-        <Button variant="ghost" disabled={!configured} onClick={onOpenRestore}>
-          {t('syncflow.restoreEntry')}
-        </Button>
-      </Toolbar>
+      {/* 2026-12-10 用户裁定：稿的页头没有工具行，「先看差异 / 回到某一版」两个入口按稿归位 ——
+          差异预览进通道卡的动作行，回到某一版进通道卡的 ⋯ 菜单。这里不再渲染 Toolbar。 */}
 
       {/* 页面级提示条（SY-08）：两条都常驻到事实变化，不走 toast ——
           失败与待裁决都不是「一闪而过」的事，用户可能几分钟后才回来看这一页。 */}
