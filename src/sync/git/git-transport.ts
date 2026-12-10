@@ -89,6 +89,23 @@ export interface GitWorkDirFacts {
    * 只有 detail 自检时给出；无远端跟踪分支 / 读不出 → null。
    */
   remoteSnapshots: number | null;
+  /**
+   * 未上行的本地提交清单（F-2，2026-12-11）：`ahead` 只说「有几个」，用户要签字的是「哪些」——
+   * `reclone` 会**丢弃**这些提交，而 `recloneConfirmMessage` 只警告「会被丢弃」，不给内容。
+   *
+   * 口径（与 `ahead` 严格同源）：`HEAD` 可达、任何远端跟踪引用都不可达的提交，最多 5 条，
+   * 只读本地对象库（`git log`，不发网络）。因此：
+   *  - 只在 detail 自检、且 `ahead > 0` 时才跑那条命令（`ahead === 0` 时零调用，不白开进程）；
+   *  - `ahead` 读不出 → null；`ahead > 0` 但 `git log` 失败 → null（读不出 ≠ 没有）；
+   *  - `ahead === 0` → `[]`（确知为空）；非 detail 自检 → null（未查询，不是「没有」）。
+   */
+  commits: readonly GitWorkDirCommit[] | null;
+}
+
+/** 一条未推提交：`sha` 是短 sha（`%h`），`subject` 是提交标题首行。 */
+export interface GitWorkDirCommit {
+  sha: string;
+  subject: string;
 }
 
 /**
@@ -109,6 +126,17 @@ export interface GitWorkDirFacts {
  */
 const INSPECT_FACTS_TTL_MS = 10_000;
 const inspectFactsCache = new Map<string, { at: number; detail: boolean; facts: GitWorkDirFacts }>();
+
+/**
+ * 未推提交清单的最大条数（F-2，2026-12-11）。
+ *
+ * 为什么封顶 5 条：这张卡回答的是「`reclone` 会丢掉什么」，不是「我的全部历史」。
+ * 超过 5 条时界面写「另有 N 个未列出」——比截断后假装完整更诚实，也不让一张卡被历史撑长。
+ */
+const WORKDIR_COMMIT_LIST_MAX = 5;
+
+/** `git log` 的字段分隔符（U+001F）：提交标题里可能带空格，普通空格分隔会切错。 */
+const COMMIT_FIELD_SEP = '\u001f';
 
 /**
  * 只读自检等锁的上限（2026-10-27）。
@@ -1086,7 +1114,7 @@ export class GitTransport implements SyncTransport {
   private async inspectWorkDirLocked(opts: { detail?: boolean } = {}): Promise<GitWorkDirFacts> {
     const fsx = createSnapshotFs();
     if (!(await fsx.exists(path.join(this.o.workDir, '.git')))) {
-      return { path: this.o.workDir, exists: false, origin: null, pushUrl: null, match: false, ahead: null, dirty: null, remoteSnapshots: null };
+      return { path: this.o.workDir, exists: false, origin: null, pushUrl: null, match: false, ahead: null, dirty: null, remoteSnapshots: null, commits: null };
     }
     const originRes = await this.runGit(['remote', 'get-url', 'origin'], { allowNonZero: true });
     const origin = originRes.code === 0 ? originRes.stdout.trim() : '';
@@ -1095,11 +1123,16 @@ export class GitTransport implements SyncTransport {
     let ahead: number | null = null;
     let dirty: boolean | null = null;
     let remoteSnapshots: number | null = null;
+    let commits: GitWorkDirCommit[] | null = null;
     if (opts.detail === true) {
       // 未上行的本地提交：HEAD 可达、但任何远端跟踪引用都不可达的提交数（无 upstream 也能算）
       const aheadRes = await this.runGit(['rev-list', '--count', 'HEAD', '--not', '--remotes'], { allowNonZero: true });
       const parsed = aheadRes.code === 0 ? Number.parseInt(aheadRes.stdout.trim(), 10) : Number.NaN;
       ahead = Number.isFinite(parsed) ? parsed : null;
+      // F-2（2026-12-11）：条数不够 —— `reclone` 丢的是「哪些」，所以真要丢的时候得列出来。
+      // ahead === 0 ⇒ 确知为空（[]，不跑命令）；ahead 读不出 ⇒ null（不猜）；只有 ahead > 0 才发这条只读 git log。
+      if (ahead === 0) commits = [];
+      else if (ahead !== null) commits = await this.readAheadCommits();
       const statusRes = await this.runGit(['status', '--porcelain'], { allowNonZero: true });
       dirty = statusRes.code === 0 ? statusRes.stdout.trim() !== '' : null;
       // issue #104 建议 3：远端分支上到底有几个快照。只读 refs/remotes/origin/<branch>
@@ -1135,7 +1168,38 @@ export class GitTransport implements SyncTransport {
       ahead,
       dirty,
       remoteSnapshots,
+      commits,
     };
+  }
+
+  /**
+   * 未上行提交的清单（F-2）：`HEAD` 可达、任何远端跟踪引用都不可达的前 N 条。
+   *
+   * 为什么与 `ahead` 用同一组 `--not --remotes` 参数：两处口径必须能相互解释 —— 清单长度 ≤ ahead，
+   * 清单被截断时界面写「另有 N 个未列出」，N 就是 `ahead - 清单长度`。判据不同源会出现
+   * 「说有 2 个没推、列出 3 个」这种自相矛盾的卡片。
+   *
+   * 只读本地对象库：不发网络、不 fetch、不改任何引用。读失败返回 null（读不出 ≠ 没有）。
+   */
+  private async readAheadCommits(): Promise<GitWorkDirCommit[] | null> {
+    const res = await this.runGit(
+      ['log', `-n${String(WORKDIR_COMMIT_LIST_MAX)}`, `--format=%h${COMMIT_FIELD_SEP}%s`, 'HEAD', '--not', '--remotes'],
+      { allowNonZero: true },
+    );
+    if (res.code !== 0) return null;
+    const rows: GitWorkDirCommit[] = [];
+    for (const line of res.stdout.split('\n')) {
+      const trimmed = line.replace(/\r$/, '');
+      if (trimmed === '') continue;
+      const at = trimmed.indexOf(COMMIT_FIELD_SEP);
+      // 形状对不上就当这一行没解析出来（不把半行塞进清单，也不因此判整次读不出）
+      if (at <= 0) continue;
+      const sha = trimmed.slice(0, at).trim();
+      const subject = trimmed.slice(at + 1).trim();
+      if (sha === '') continue;
+      rows.push({ sha, subject });
+    }
+    return rows;
   }
 
   /**

@@ -2203,3 +2203,84 @@ test('issue #131：adopt 只看 <subdir>/ 子树 —— 仓库根有其他工具
   });
 });
 
+/* ------------------------------------------------- F-2：未推提交清单（2026-12-11） */
+
+/**
+ * F-2 判据（三条，缺一即假）：
+ * 1. `ahead > 0` 时清单与 `ahead` **同源**（同一组 `--not --remotes`），否则会出现「说有 2 个、列出 3 个」；
+ * 2. `ahead === 0` 时**不跑** `git log`（确知为空，不白开进程）；
+ * 3. `git log` 失败 → `null`（读不出 ≠ 没有）。
+ */
+test('F-2 detail 自检：ahead > 0 时给出未推提交清单（sha + subject，与 ahead 同源）', async (t) => {
+  const dir = await makeGitWorkDir(t);
+  clearInspectFactsCache();
+  const calls: CallRecord[] = [];
+  const exec: GitExecFn = async (_cmd, args): Promise<GitExecResult> => {
+    calls.push({ cmd: 'git', args });
+    const joined = args.join(' ');
+    if (joined.includes('rev-list --count')) return { stdout: '2\n', stderr: '', code: 0 };
+    if (joined.includes('status --porcelain')) return { stdout: '', stderr: '', code: 0 };
+    if (joined.includes('rev-parse --abbrev-ref')) return { stdout: 'main\n', stderr: '', code: 0 };
+    if (joined.includes('--format=')) {
+      // 字段分隔符是 U+001F（提交标题里可能带空格，用空格分隔会切错）
+      return { stdout: 'a41f9c2\u001fSync: settings 3 items\nb7e0d11\u001fSync: plugins 1 item\n', stderr: '', code: 0 };
+    }
+    return { stdout: '', stderr: '', code: 0 };
+  };
+  const transport = new GitTransport(makeOptions({ workDir: dir, exec }));
+
+  const facts = await transport.inspectWorkDir({ detail: true });
+  assert.equal(facts.ahead, 2);
+  assert.deepEqual(facts.commits, [
+    { sha: 'a41f9c2', subject: 'Sync: settings 3 items' },
+    { sha: 'b7e0d11', subject: 'Sync: plugins 1 item' },
+  ], '清单必须逐条给出 sha 与标题（标题里的空格不得被切）');
+
+  const logCall = calls.find((call) => call.args.join(' ').includes('--format='));
+  assert.ok(logCall !== undefined, 'ahead > 0 时必须真的跑一次 git log');
+  assert.ok(logCall.args.includes('--not') && logCall.args.includes('--remotes'),
+    '清单与 ahead 必须同一组 --not --remotes 判据');
+  assert.ok(logCall.args.some((arg) => /^-n\d+$/.test(arg)), '必须带条数上限（不拉全量历史）');
+});
+
+test('F-2 detail 自检：ahead = 0 → 空清单且不发 git log；非 detail → null（未查询 ≠ 没有）', async (t) => {
+  const dir = await makeGitWorkDir(t);
+  clearInspectFactsCache();
+  const calls: CallRecord[] = [];
+  const exec: GitExecFn = async (_cmd, args): Promise<GitExecResult> => {
+    calls.push({ cmd: 'git', args });
+    const joined = args.join(' ');
+    if (joined.includes('rev-list --count')) return { stdout: '0\n', stderr: '', code: 0 };
+    if (joined.includes('status --porcelain')) return { stdout: '', stderr: '', code: 0 };
+    if (joined.includes('rev-parse --abbrev-ref')) return { stdout: 'main\n', stderr: '', code: 0 };
+    return { stdout: '', stderr: '', code: 0 };
+  };
+  const transport = new GitTransport(makeOptions({ workDir: dir, exec }));
+
+  const detail = await transport.inspectWorkDir({ detail: true });
+  assert.deepEqual(detail.commits, [], 'ahead = 0 ⇒ 确知为空');
+  assert.equal(calls.some((call) => call.args.join(' ').includes('--format=')), false,
+    'ahead = 0 时不得起 git log 子进程');
+
+  clearInspectFactsCache();
+  const plain = await transport.inspectWorkDir();
+  assert.equal(plain.commits, null, '非 detail 自检不查清单 ⇒ null，不是 []');
+  assert.equal(plain.ahead, null);
+});
+
+test('F-2：git log 失败 → null（读不出清单 ≠ 没有提交）', async (t) => {
+  const dir = await makeGitWorkDir(t);
+  clearInspectFactsCache();
+  const exec: GitExecFn = async (_cmd, args): Promise<GitExecResult> => {
+    const joined = args.join(' ');
+    if (joined.includes('rev-list --count')) return { stdout: '3\n', stderr: '', code: 0 };
+    if (joined.includes('--format=')) return { stdout: '', stderr: 'fatal: bad object HEAD', code: 128 };
+    return { stdout: '', stderr: '', code: 0 };
+  };
+  const transport = new GitTransport(makeOptions({ workDir: dir, exec }));
+
+  const facts = await transport.inspectWorkDir({ detail: true });
+  assert.equal(facts.ahead, 3);
+  assert.equal(facts.commits, null, 'log 读不出必须回 null，不得回落成空数组冒充「没有」');
+});
+

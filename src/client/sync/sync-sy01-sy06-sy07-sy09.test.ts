@@ -108,12 +108,19 @@ test('K-08 SY-09 running 态说「不显示逐条进度」，不画时间线', (
   assert.doesNotMatch(CONFIRM, /applyTimeline|timelineRow/)
 })
 
-test('K-09 SY-06 有未推提交时说不显示清单 + 为什么', () => {
-  assert.match(WORKDIR, /backlog\.kind === 'ahead' && \(/)
-  assert.match(WORKDIR, /t\('workdir\.noCommitList'\)/)
-  assert.match(WORKDIR, /t\('workdir\.noCommitListWhy'\)/)
+test('K-09 SY-06 有未推提交时列出「哪几个」（F-2 接线后：从占位改为真清单）', () => {
+  // 渲染条件：ahead 读得出且 > 0（null = 读不出/没查 detail，不画这一块）
+  assert.match(WORKDIR, /aheadCount !== null && aheadCount > 0 && \(/)
+  // 清单行：sha 用等宽字体，标题跟在后面
+  assert.match(WORKDIR, /<span className=\{css\.mono\}>\{row\.sha\}<\/span>/)
+  // 读不出就说读不出（不装成「没有」）
+  assert.match(WORKDIR, /commitRows === null[\s\S]{0,120}workdir\.commitsUnreadable/)
+  // 截断诚实：还有几个未列出 = ahead - 清单长度
+  assert.match(WORKDIR, /t\('workdir\.commitsMore', \{ count: String\(aheadCount - commitRows\.length\) \}\)/)
   // 反向自检：不许给一个空列表容器（那会被读成「没有提交」）
   assert.doesNotMatch(WORKDIR, /<ul[^>]*>\s*<\/ul>/)
+  // 旧占位已撤：卡片里再出现「本版不显示」就是假话（键本身仍留在字典里，指纹冻结不许删）
+  assert.doesNotMatch(WORKDIR, /noCommitList/)
 })
 
 test('K-10 新键 zh/en 都在且非空', () => {
@@ -121,8 +128,10 @@ test('K-10 新键 zh/en 都在且非空', () => {
     'syncflow.applyNoTimeline',
     'syncflow.pushPreviewTotal',
     'syncflow.pushPreviewLatestRemote',
-    'workdir.noCommitList',
-    'workdir.noCommitListWhy',
+    // F-2（2026-12-11）：工作副本卡的未推提交清单
+    'workdir.commitsTitle',
+    'workdir.commitsMore',
+    'workdir.commitsUnreadable',
   ] as const
   const zhMissing = KEYS.filter((key) => typeof zh[key] !== 'string' || zh[key].trim() === '')
   const enMissing = KEYS.filter((key) => typeof en[key] !== 'string' || en[key].trim() === '')

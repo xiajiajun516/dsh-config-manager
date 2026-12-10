@@ -179,6 +179,13 @@ export interface SyncWorkDirFacts {
   dirty: boolean | null;
   /** 远端分支上的快照数（仅 detail 自检时给出，否则 null；issue #104 建议 3） */
   remoteSnapshots: number | null;
+  /**
+   * 未上行的本地提交清单（F-2，2026-12-11；最多 5 条）：
+   *  - `ahead > 0` 且读得到 → 数组（可能被截断，差额由 `ahead - length` 得）；
+   *  - `ahead === 0` → `[]`（确知为空）；
+   *  - 读不出 / 非 detail 自检 → null（**不是**「没有」）。
+   */
+  commits: { sha: string; subject: string }[] | null;
 }
 
 /** 同步密码的保存状态（只回布尔；密码值永不回传浏览器）。 */

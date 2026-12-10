@@ -60,6 +60,9 @@ export function WorkDirCard({ t, api, workDir, busy, onChanged }: {
   const stateKey = workdirStateKey(workDir)
   const badgeKind = workdirStateBadgeKind(stateKey)
   const facts = workDir !== undefined && 'facts' in workDir ? workDir.facts : null
+  /** F-2（2026-12-11）：未推提交清单（`null` = 读不出，或本轮没查 detail）；`ahead` 同理 */
+  const commitRows = facts?.commits ?? null
+  const aheadCount = typeof facts?.ahead === 'number' ? facts.ahead : null
   /** issue #104 建议 3：本地攒了提交、远端却一个快照都没有 —— 这一条必须显式喊出来 */
   const backlog = workdirBacklog(workDir)
   const backlogBadge = backlog.kind === 'never-synced'
@@ -102,14 +105,24 @@ export function WorkDirCard({ t, api, workDir, busy, onChanged }: {
       {healedAt !== null && (
         <div className={css.hint}>{t('workdir.healedAt', { time: formatDateTime(healedAt) })}</div>
       )}
-      {/* SY-06 `commits` 态（2026-12-09，F-2 已裁）：Mockup 要「sha · 同步了什么 · 多久前」三行。
-          宿主只回 `ahead` 计数，清单没有 —— 而要清单就得在 `/sync/status` 里跑 `git log`，
-          那是轮询端点（仓库规矩：只读端点不在 GET 里起子进程）。所以这里如实说「不显示 + 为什么」，
-          而不是留一个空位让人以为是加载失败。reclone 会**丢弃**这些提交，所以这句必须常驻。 */}
-      {backlog.kind === 'ahead' && (
+      {/* SY-06 `commits` 态：`reclone` 会**丢弃**这些提交，而确认框只警告「会被丢弃」不给内容 ——
+          所以清单要在这里，且必须在 danger 按钮旁（F-2，2026-12-11；此前是「本版不显示」的占位）。
+          清单只取 detail 自检（宿主侧 `git log`，最多 5 条）：读不出就说读不出，截断就说还有几个，
+          不把「没查」画成「没有」。 */}
+      {aheadCount !== null && aheadCount > 0 && (
         <div className={css.hint}>
-          <div>{t('workdir.noCommitList')}</div>
-          <div>{t('workdir.noCommitListWhy')}</div>
+          <div>{t('workdir.commitsTitle')}</div>
+          {commitRows === null
+            ? <div>{t('workdir.commitsUnreadable')}</div>
+            : commitRows.map((row) => (
+              <div key={row.sha}>
+                <span className={css.mono}>{row.sha}</span>
+                {row.subject === '' ? null : ' ' + row.subject}
+              </div>
+            ))}
+          {commitRows !== null && aheadCount > commitRows.length && (
+            <div>{t('workdir.commitsMore', { count: String(aheadCount - commitRows.length) })}</div>
+          )}
         </div>
       )}
       {workDir === undefined ? (

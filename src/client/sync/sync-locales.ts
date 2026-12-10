@@ -793,6 +793,10 @@ export const zh = {
   'v2.state.failed': '已失败',
   'v2.state.cancelled': '已取消',
   'v2.state.dead': '已放弃',
+  // F-2（2026-12-11）：工作副本卡列出「重新克隆会丢掉的那几个提交」
+  'workdir.commitsTitle': '还没上传的提交',
+  'workdir.commitsMore': '另有 {count} 个未列出',
+  'workdir.commitsUnreadable': '提交清单读不出，无法逐条列出',
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -1543,6 +1547,10 @@ export const en: Record<keyof typeof zh, string> = {
   'v2.state.failed': 'Failed',
   'v2.state.cancelled': 'Cancelled',
   'v2.state.dead': 'Given up',
+  // F-2 (2026-12-11): the working-copy card lists the commits a re-clone would drop
+  'workdir.commitsTitle': 'Commits not pushed yet',
+  'workdir.commitsMore': '{count} more not listed',
+  'workdir.commitsUnreadable': 'Commit list unreadable, so it cannot be listed here',
 };
 
 /** 字典键联合（注册处 compile-time 校验） */
