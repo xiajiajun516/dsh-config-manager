@@ -66,7 +66,6 @@ import {
   rollbackPreviewWarnings,
   rollbackRewindCounts,
   rollbackRewindRows,
-  rollbackRetentionLimits,
   rollbackSkippedSegments,
   rollbackStateKey,
   type RollbackListResult,
@@ -861,38 +860,4 @@ test('A/B 选择模型：默认排除别的对话改过的文件；全选时不�
   assert.equal(rollbackSelectionBlocksSubmit(rows, fallback), false)
   assert.deepEqual(rollbackSelectionRows(null), [])
   assert.deepEqual(rollbackSelectionRows({ workspace: { files: 'nope' } } as unknown as import('./rollback-view.ts').RollbackPreviewResult), [])
-})
-
-/* ------------------- env-D10：保留上限的生效值必须来自宿主 ------------------- */
-
-/**
- * 缺陷：面板的保留上限提示用编译期常量（每会话 20 / 全局 50），而宿主 `list()` 已回传引擎真实
- * `maxRecords / maxRecordsPerSession / maxGuards`（引擎可注入）。宿主调过上限时，用户会按界面上的
- * 错数字判断该删哪些回滚点。判据：宿主值优先，字段缺失才回落常量；`guardsPerSession` 无宿主字段。
- */
-test('env-D10：保留上限取宿主回传值，缺失才回落常量', () => {
-  // ① 老宿主 / 未接线（null 或缺字段）→ 常量
-  assert.deepEqual(rollbackRetentionLimits(null), {
-    perSession: ROLLBACK_MAX_POINTS_PER_SESSION,
-    total: ROLLBACK_MAX_POINTS_TOTAL,
-    guardsPerSession: ROLLBACK_MAX_POINTS_GUARDS_PER_SESSION,
-    guards: ROLLBACK_MAX_POINTS_GUARDS_TOTAL,
-  })
-
-  // ② 宿主回传真实值 → 一律以宿主为准（含比常量更小的注入值）
-  const host = { ...list([]), maxRecords: 7, maxRecordsPerSession: 3, maxGuards: 9 }
-  assert.deepEqual(rollbackRetentionLimits(host), {
-    perSession: 3,
-    total: 7,
-    guardsPerSession: ROLLBACK_MAX_POINTS_GUARDS_PER_SESSION,
-    guards: 9,
-  })
-
-  // ③ 部分字段缺失 → 逐项回落（不做整体降级）
-  const partial = { ...list([]), maxRecords: 12 } as RollbackListResult
-  delete (partial as { maxRecordsPerSession?: number }).maxRecordsPerSession
-  const limits = rollbackRetentionLimits(partial)
-  assert.equal(limits.total, 12, '有值的字段必须用宿主值')
-  assert.equal(limits.perSession, ROLLBACK_MAX_POINTS_PER_SESSION, '缺的字段逐项回落常量')
-  assert.equal(limits.guards, ROLLBACK_MAX_POINTS_GUARDS_TOTAL)
 })

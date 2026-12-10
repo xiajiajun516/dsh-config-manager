@@ -1045,38 +1045,6 @@ body {
   overflow: hidden;
 }
 
-/* 筛选条 + 排序同一行（2026-12-08 D2）：排序不是筛选维度（它不减少行数），
-   所以放在来源筛选条外侧、同高低、靠右；两档来回切，不做下拉。 */
-.libraryFilterRow {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  flex: none;
-}
-
-.librarySort {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  height: 30px;
-  margin: 8px 0 0 auto;
-  padding: 0 8px;
-  box-sizing: border-box;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--cm-r-3);
-  background: var(--dsw-alias-bg-layer-2);
-  font: inherit;
-  font-size: var(--cm-fs-table);
-  color: var(--dsw-alias-label-secondary);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.librarySort:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
 .libraryFilter {
   display: inline-flex;
   align-items: center;

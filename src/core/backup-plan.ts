@@ -44,8 +44,6 @@
 import { engineMsg } from './messages-core.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { homedir } from 'node:os';
-import { scanDeclaredDataSourcesVia } from './plugin-data-declared.ts';
 import { listRecursiveFollowingLinks } from '../utils/recursive-walk.ts';
 import type { ListRecursiveOptions, SkippedLink } from '../utils/recursive-walk.ts';
 import { assertNotAborted, isIoControlError, withIoTimeout } from '../utils/io-control.ts';
@@ -70,7 +68,7 @@ export const DEFAULT_BACKUP_SECTIONS: readonly SectionId[] = [
  * 需**显式选中**才收集的分区（deviceSpecific：文件内容不受控，可能含明文凭据）。
  * 与 GUI 侧 `pluginFiles.defaultIncluded = false` 严格对齐。
  */
-export const OPT_IN_BACKUP_SECTIONS: readonly SectionId[] = ['pluginFiles', 'pluginData'] as const;
+export const OPT_IN_BACKUP_SECTIONS: readonly SectionId[] = ['pluginFiles'] as const;
 
 /** 全部可离线收集的分区（默认 ∪ 显式选中） */
 export const OFFLINE_BACKUP_SECTIONS: readonly SectionId[] = [
@@ -89,7 +87,7 @@ export const OFFLINE_BACKUP_SECTIONS: readonly SectionId[] = [
  * `extras` 同理：它的收集面是「哪些 home 顶层条目未被其它分区归属」，该判定要跑完所有文件类
  * 分区的收集面（含 DSH 门面读值），离线侧无从得知 ⇒ 同样显式不适用。
  */
-export const OFFLINE_EXCLUDED_SECTIONS: readonly SectionId[] = ['pluginAssets', 'extras'] as const;
+export const OFFLINE_EXCLUDED_SECTIONS: readonly SectionId[] = ['pluginData', 'pluginAssets', 'extras'] as const;
 
 /**
  * 离线**无法**收集的分区（需要 DSH Service 门面读值/权威脱敏）。仅用于报告与参数校验，
@@ -170,11 +168,6 @@ interface SectionCollectSpec {
   label: string;
   /** 收集该分区时必须提示的风险（第三方插件文件不受控） */
   risk?: string;
-  /**
-   * 动态区域：目录不是静态声明，而是由「已装插件自述声明」推导（`pluginData`）。
-   * 离线侧复用同一份扫描器（`core/plugin-data-declared.ts`），不手抄区域表。
-   */
-  dynamic?: 'pluginData';
 }
 
 /**
@@ -220,13 +213,7 @@ const SECTION_SPECS: Partial<Record<SectionId, SectionCollectSpec>> = {
     label: "Other Plugins' Loose Files",
     get risk() { return engineMsg('core.backupPlan.pluginFilesRisk') },
   },
-  // adapters/plugin-data.ts（区域 = 内置来源表 + 已装插件自述 dsh.dataDirs；离线复用同一扫描器）——deviceSpecific
-  pluginData: {
-    baseDir: '',
-    label: 'Plugin data dirs',
-    dynamic: 'pluginData',
-    get risk() { return engineMsg('core.backupPlan.pluginDataRisk') },
-  },  // adapters/self.ts（baseDir='dsh-config-manager'，SELF_CONFIG_FILES 白名单）
+  // adapters/self.ts（baseDir='dsh-config-manager'，SELF_CONFIG_FILES 白名单）
   self: {
     baseDir: 'dsh-config-manager',
     files: SELF_OFFLINE_FILES,
@@ -366,64 +353,6 @@ export interface CollectBackupOptions {
   readonly ioTimeoutMs?: number;
   /** 断点续扫游标：跳过小于等于该 home 相对路径的条目 */
   readonly resumeAfterRel?: string;
-  /** profile 名：`pluginData` 的区域表取本 profile 实际安装的插件声明（缺省 `web`） */
-  readonly profile?: string;
-  /** 区域级白名单（键形 `pluginData:<relPath>`）；缺省 = 该 profile 全部声明区域 */
-  readonly includeItems?: readonly string[];
-  /** OS 主目录（`pluginData` 的 `osHome` 根；缺省 `os.homedir()`，测试可注入） */
-  readonly osHomeDir?: string;
-}
-
-interface PluginDataAreaTarget {
-  readonly root: 'osHome' | 'dshHome';
-  readonly relPath: string;
-  readonly base: string;
-}
-
-/**
- * 解析离线要收的插件数据区域。
- *
- * 区域表复用 GUI 同一份扫描器（`core/plugin-data-declared.ts` 的端口版），**不手抄**：
- *  - 声明被忽略（版本不支持 / 形状非法）→ 逐条 `pluginDataDropped` 告警；
- *  - `absolute` 区域离线不收（越出主目录的路径不进归档，安全不变量）；
- *  - 声明了 `envOverrides` 且该环境变量确实被设置 → 位置由环境决定，离线不复现，跳过并告警。
- */
-async function resolvePluginDataAreas(
-  homeDir: string,
-  options: CollectBackupOptions,
-  warnings: string[],
-): Promise<{ areas: PluginDataAreaTarget[]; excluded: number }> {
-  const read = (rel: string): Promise<Uint8Array> =>
-    fs.readFile(path.join(homeDir, ...normalizePath(rel).split('/')));
-  const scan = await scanDeclaredDataSourcesVia(read, options.profile);
-  for (const d of scan.dropped) {
-    warnings.push(engineMsg('core.backupPlan.pluginDataDropped', { packageName: d.packageName, path: d.path, reason: d.reason }));
-  }
-  const want = options.includeItems === undefined ? null : new Set(options.includeItems);
-  const osHome = options.osHomeDir ?? homedir();
-  const areas: PluginDataAreaTarget[] = [];
-  let excluded = 0;
-  for (const src of scan.sources) {
-    for (const area of src.areas) {
-      if (want !== null && !want.has('pluginData:' + area.relPath)) continue;
-      if (area.root === 'absolute') {
-        warnings.push(engineMsg('core.backupPlan.pluginDataAbsoluteSkipped', { path: area.relPath }));
-        excluded += 1;
-        continue;
-      }
-      const overridden = (area.envOverrides ?? []).some((name) => {
-        const v = process.env[name];
-        return v !== undefined && v !== '';
-      });
-      if (overridden) {
-        warnings.push(engineMsg('core.backupPlan.pluginDataEnvOverridden', { path: area.relPath }));
-        excluded += 1;
-        continue;
-      }
-      areas.push({ root: area.root, relPath: area.relPath, base: area.root === 'dshHome' ? homeDir : osHome });
-    }
-  }
-  return { areas, excluded };
 }
 
 /**
@@ -511,37 +440,6 @@ export async function collectBackupEntries(
       const dirAbs = path.join(homeDir, ...normalizePath(dirRel).split('/'));
       const rels = await listFilesRecursive(dirAbs, homeDir, warnings, { signal, ioTimeoutMs, resumeAfterRel });
       for (const homeRel of rels) await consider(homeRel);
-    }
-
-    // 2b) 动态区域（pluginData）：区域 = 内置来源 + 已装插件自述 dsh.dataDirs，路径带 root 段
-    //     （两个根下同名 relPath 是不同区域，包内必须能分开，否则撞名）。
-    if (spec.dynamic === 'pluginData') {
-      const resolved = await resolvePluginDataAreas(homeDir, options, warnings);
-      excluded += resolved.excluded;
-      for (const area of resolved.areas) {
-        assertNotAborted(signal, `backup-plan:${sectionId}:${area.relPath}`);
-        const areaRel = normalizePath(area.relPath);
-        const rels = await listFilesRecursive(
-          path.join(area.base, ...areaRel.split('/')), area.base, warnings, { signal, ioTimeoutMs, resumeAfterRel },
-        );
-        for (const baseRel of rels) {
-          const norm = normalizePath(baseRel);
-          if (isReservedInternalRel(norm) || isSensitivePluginFile(norm)) {
-            excluded += 1;
-            continue;
-          }
-          try {
-            const data = await withIoTimeout(
-              fs.readFile(path.join(area.base, ...norm.split('/'))), ioTimeoutMs, `readFile:${norm}`, signal,
-            );
-            // `norm` 已相对 `area.base`（含区域 relPath），归档名只需再补 root 段
-            push(norm, `${prefix}${area.root}/${norm}`, new Uint8Array(data));
-          } catch (err) {
-            if (isIoControlError(err)) throw err;
-            warnings.push(engineMsg('core.backupPlan.readFailed', { path: norm, reason: err instanceof Error ? err.message : String(err) }));
-          }
-        }
-      }
     }
 
     // 3) 内容级凭据脱敏与默认排除（W8 / #164 同一实现）

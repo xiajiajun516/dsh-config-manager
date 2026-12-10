@@ -20,7 +20,6 @@
 | 改同步通道、合并、自动同步 | `docs/architecture/sync.md` |
 | 改 agent 工具面 / 判断某能力该不该给模型 | `docs/architecture/agent-tools.md` |
 | 改回退、回滚点、救援台、CLI 写入门 | `docs/architecture/recovery.md` |
-| 查恢复域那 13 条硬判据（从 `AGENTS.md` 迁出的原文） | `docs/architecture/recovery-rules.md` |
 | 改外部来源导入（30 个来源） | `docs/architecture/foreign-import.md` |
 | 改 React 壳、页面、状态、i18n、样式 | `docs/architecture/client-ui.md` + `docs/architecture/client-dependencies.md` + `DESIGN.md` |
 | 改离线救急台（`dcm web`） | `docs/architecture/cli-rescue-console.md` + `DESIGN.md` |

@@ -18,9 +18,7 @@
  * 将执行什么 → 用户确认 → 执行 → 验证 → 最终状态。
  */
 import { useEffect, useRef, useState } from 'react'
-import type {
-  RecoveryLockRecoverResult, RecoveryPreview, RecoveryStatus, RecoveryVerifyResult,
-} from '../../ui/types.ts'
+import type { RecoveryPreview, RecoveryStatus, RecoveryVerifyResult } from '../../ui/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import {
   Badge, Banner, Button, Card, FoldToggle, SectionTitle, Spinner, StatusDot,
@@ -39,7 +37,7 @@ import { CoverageAuditCard } from './CoverageAuditCard.tsx'
 import { IncompleteCopiesSection } from './IncompleteCopiesSection.tsx'
 import { SessionHealthCard } from './SessionHealthCard.tsx'
 import type { LayoutRecoveryApi } from './recovery-api.ts'
-import { WRITE_KEY, useRecoveryWriteKeys, withRecoveryWrite } from './use-recovery-write.ts'
+import { WRITE_KEY, useRecoveryWriteKey, withRecoveryWrite } from './use-recovery-write.ts'
 import {
   crashAdviceKey,
   crashReasonKey,
@@ -60,15 +58,6 @@ import css from '../config-manager.module.css'
  * 单列成一行：plan-text-redaction.test.ts 的「按渲染点」登记表需要一个唯一锚点。
  */
 const redactErrorText = (err: unknown): string => redact(err instanceof Error ? err.message : String(err))
-
-/**
- * 锁回收被拒时宿主回传的人话原因（`reason`）。
- *
- * 字段由 `RecoveryLockRecoverResult.reason` 声明（env-D09）；这里只做「有值才用」与 redact。
- */
-const lockRefusalReason = (res: RecoveryLockRecoverResult): string => {
-  return typeof res.reason === 'string' ? redact(res.reason) : ''
-}
 
 /**
  * 维护与诊断「折叠卡」的折叠体 id（aria-controls 恒有值 —— Collapse 容器始终存在）。
@@ -149,8 +138,7 @@ function toSlice(s: PanelState): RecoveryStoreSlice {
     error: s.error,
     actionError: s.actionError,
     // 写盘瞬态不进面板 state（只对具体动作的按钮有意义，由 `use-recovery-write.ts` 直接读）：
-    // 原值透传，patch 合并时才不会把别处刚登记的进行中态抹掉。
-    writes: runStore.getSnapshot().recovery.writes,
+    // 原值透传，patch 合并时才不会把别处刚登记的进行中态抹成 null。
     write: runStore.getSnapshot().recovery.write,
   }
 }
@@ -250,27 +238,14 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
   const [crash, setCrash] = useState<CrashReport | null>(null)
   const [rescue, setRescue] = useState<RescueStatus | null>(null)
   /**
-   * 事故处置查询的**可见**失败（env-I12）。此前两个 rejection 是空函数 ⇒ 读不到与「确实没有」同形。
-   * 存原始 error（不存字符串）：ErrorBanner 用 `toActionableError` 按语言给标题与建议动作。
-   */
-  const [incidentError, setIncidentError] = useState<unknown>(null)
-  /** 每一轮加载一个代次：慢的旧失败不得覆盖新一轮成功（同 preview 的 previewGeneration 口径）。 */
-  const incidentGeneration = useRef(0)
-  /**
    * 进行中的写盘动作（一个动作一个 key，见 `use-recovery-write.ts`）。
-   * 本面板有 4 个：锁回收、SAFE MODE 解除、进救援、退救援 —— 同族（env-lock / rescue）互斥，
-   * 跨族可并行（env-I11）。读**集合**而不是单个 key：多族并行时单 key 只有一个，另一族的按钮会误判空闲。
+   * 本面板有 4 个：锁回收、SAFE MODE 解除、进救援、退救援 —— 四者互斥，单槽即可。
    */
-  const writeKeys = useRecoveryWriteKeys()
-  /**
-   * 本面板内的互斥提示：只看自己那个 key 会让「同族另一个动作在写」时按钮仍可点 ——
-   * 点下去也只会被 `withRecoveryWrite` 拒绝。跨族（如磁盘清理在飞）不在这里挡。
-   */
-  const anyWrite = writeKeys.length > 0
-  const lockBusy = writeKeys.includes(WRITE_KEY.lockRecover)
-  const safeModeBusy = writeKeys.includes(WRITE_KEY.safeModeClear)
-  const rescueOn = writeKeys.includes(WRITE_KEY.rescueOn)
-  const rescueOff = writeKeys.includes(WRITE_KEY.rescueOff)
+  const writeKey = useRecoveryWriteKey()
+  const lockBusy = writeKey === WRITE_KEY.lockRecover
+  const safeModeBusy = writeKey === WRITE_KEY.safeModeClear
+  const rescueOn = writeKey === WRITE_KEY.rescueOn
+  const rescueOff = writeKey === WRITE_KEY.rescueOff
   const rescueBusy = rescueOn || rescueOff
   /** 救援模式说明的折叠态（缺省收起：紧急功能不占常驻高度，主操作在标题行恒可达） */
   const [rescueOpen, setRescueOpen] = useState(false)
@@ -305,40 +280,16 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
 
   useEffect(load, [recoveryApi])
 
-  /**
-   * 事故处置数据加载（崩溃归因 + 救援状态）。
-   *
-   * env-I12：两个失败分支此前是空函数 ⇒ 读不到时两块整块消失，与「确实没有崩溃 / 救援模式未开启」
-   * 完全同形。现在失败落 `incidentError`（页面顶部 ErrorBanner + 重试），并把该块数据清空 ——
-   * 宁可显示「读不到」，也不留上一轮的旧值冒充「现在没有」。
-   */
+  /** 事故处置数据加载（崩溃归因 + 救援状态）：失败静默 —— 不干扰恢复主流程。 */
   const loadIncident = (): void => {
-    const generation = incidentGeneration.current + 1
-    incidentGeneration.current = generation
-    setIncidentError(null)
-    incidentApi.crash().then(
-      (next) => { if (generation === incidentGeneration.current) setCrash(next) },
-      (err) => {
-        if (generation !== incidentGeneration.current) return
-        setCrash(null)
-        setIncidentError(err)
-      },
-    )
-    incidentApi.rescueStatus().then(
-      (next) => { if (generation === incidentGeneration.current) setRescue(next) },
-      (err) => {
-        if (generation !== incidentGeneration.current) return
-        setRescue(null)
-        setIncidentError(err)
-      },
-    )
+    incidentApi.crash().then(setCrash, () => { /* 归因不可用不影响恢复 */ })
+    incidentApi.rescueStatus().then(setRescue, () => { /* 同上 */ })
   }
 
   useEffect(loadIncident, [incidentApi])
 
   /** 进入救援模式（高风险写盘：改写两层 cordis.patch.yml + 收窄 dsh.profile.bundles）。 */
   const enterRescue = (): void => {
-    if (anyWrite) return
     setRescueConfirmOpen(false)
     void withRecoveryWrite(WRITE_KEY.rescueOn, async () => {
       try {
@@ -354,7 +305,6 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
 
   /** 退出救援模式（从进入时的备份逐字节还原）。 */
   const exitRescue = (): void => {
-    if (anyWrite) return
     void withRecoveryWrite(WRITE_KEY.rescueOff, async () => {
       try {
         const res = await incidentApi.rescueOff()
@@ -476,19 +426,13 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
   /** issue #31：显式回收 stale 残留锁（确认弹窗后）。成功/拒绝都靠 status 重拉刷新锁态——
    *  拒绝时保留卡片并给出原因（绝不假装成功）。 */
   const recoverLock = (): void => {
-    if (anyWrite) return
+    if (lockBusy) return
     setLockConfirmOpen(false)
     void withRecoveryWrite(WRITE_KEY.lockRecover, async () => {
       try {
         const res = await recoveryApi.recoverStaleLock(true)
-        /* env-I08：判据是 `removed`，不是 `ok` —— `ok` 只说明「判定跑完了」，`removed` 才说明锁真被移走。
-           `ok=true, removed=false` 此前照样弹「已回收」，是假报。 */
-        if (res.ok && res.removed === true) {
-          toast.ok(t('recovery.lock.done'))
-        } else {
-          const reason = lockRefusalReason(res)
-          toast.error(reason === '' ? t('recovery.lock.refused') : t('recovery.lock.refused') + ' — ' + reason)
-        }
+        if (res.ok) toast.ok(t('recovery.lock.done'))
+        else toast.error(t('recovery.lock.refused'))
         load()
       } catch (err) {
         toast.error(redactErrorText(err))
@@ -502,7 +446,7 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
    * 此时界面给出「先处理下面的恢复事项」而不是假装成功（`cleared=false` 也算成功响应）。
    */
   const clearSafeMode = (): void => {
-    if (anyWrite) return
+    if (safeModeBusy) return
     setSafeModeConfirmOpen(false)
     void withRecoveryWrite(WRITE_KEY.safeModeClear, async () => {
       try {
@@ -563,16 +507,10 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
           )}
           {rescue?.active !== true && (
             <div className={css.actionRow}>
-              <Button variant="danger" disabled={anyWrite} loading={rescueOn} onClick={() => { setRescueConfirmOpen(true) }}>{t('recovery.rescue.enter')}</Button>
+              <Button variant="danger" disabled={rescueBusy} loading={rescueOn} onClick={() => { setRescueConfirmOpen(true) }}>{t('recovery.rescue.enter')}</Button>
             </div>
           )}
         </Banner>
-      )}
-
-      {/* env-I12：事故处置数据读不到 ≠ 没有崩溃 / 救援模式未开启 —— 显式给错误与重试，
-          不再让两块整块静默消失（ErrorBanner 自带本地化标题、原因、建议动作与重试）。 */}
-      {incidentError !== null && (
-        <ErrorBanner error={incidentError} onRetry={loadIncident} t={diskApi.t} />
       )}
 
       {/* —— 状态与待处理事项（先异常、后诊断）：三块诊断卡在下方，缺省只展开磁盘占用 —— */}
@@ -599,7 +537,7 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
         <Card className={css.card}>
           <div className={css.groupLabel} title={t('recovery.safeMode.detail')}>{t('recovery.safeMode.title')}</div>
           <div className={css.actionRow}>
-            <Button variant="danger" disabled={anyWrite} loading={safeModeBusy} onClick={() => { setSafeModeConfirmOpen(true) }}>
+            <Button variant="danger" disabled={safeModeBusy} loading={safeModeBusy} onClick={() => { setSafeModeConfirmOpen(true) }}>
               {safeModeBusy ? t('recovery.safeMode.busy') : t('recovery.safeMode.action')}
             </Button>
           </div>
@@ -623,7 +561,7 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
           </div>
           <div className={css.actionRow}>
             {/* 加载图标由 Button 原语按 loading 自动渲染（此前只换文案 = 没有任何进行中反馈） */}
-            <Button variant="danger" disabled={anyWrite} loading={lockBusy} onClick={() => { setLockConfirmOpen(true) }}>
+            <Button variant="danger" disabled={lockBusy} loading={lockBusy} onClick={() => { setLockConfirmOpen(true) }}>
               {lockBusy ? t('recovery.lock.busy') : t('recovery.lock.action')}
             </Button>
           </div>
@@ -855,8 +793,8 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
             {/* 危险动作留在**标题行**：折叠只收起「这个功能做什么」的说明，主操作与状态徽章永远可达
                 （紧急功能不该藏在一次点击后面）；不可逆改写的完整说明在确认弹窗里逐条给出。 */}
             {rescue.active
-              ? <Button variant="danger" disabled={anyWrite} loading={rescueOff} onClick={exitRescue}>{t('recovery.rescue.exit')}</Button>
-              : <Button variant="danger" disabled={anyWrite} onClick={() => { setRescueConfirmOpen(true) }}>{t('recovery.rescue.enter')}</Button>}
+              ? <Button variant="danger" disabled={rescueBusy} loading={rescueOff} onClick={exitRescue}>{t('recovery.rescue.exit')}</Button>
+              : <Button variant="danger" disabled={rescueBusy} onClick={() => { setRescueConfirmOpen(true) }}>{t('recovery.rescue.enter')}</Button>}
             {/* 折叠开关只在**真有明细**（已开启 → 生效状态与提示）时渲染：空折叠体是纯噪音 */}
             {rescue.active && (
               <FoldToggle

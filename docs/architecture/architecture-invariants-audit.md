@@ -201,7 +201,7 @@ routes 目录下的 10 个直接触 fs 的文件：`import.ts`（上传落盘、
 | INV-FS-005 | 严格规则表自成一份、与默认语义解耦 | utils/paths | SATISFIED | P3 | `paths.ts:79-99`；仅 `extras.ts:80,95,875,961` 消费；S13×3 实跑 |
 | INV-FS-006 | 大条目旁路落盘的临时名不得由条目名决定 | core/analyzer-integrity | PARTIALLY_SATISFIED | P2 | `analyzer-integrity.ts:273` 用 `sha256(name)` 前缀；无断言该命名 |
 | INV-FS-007 | 解压后逐条 lstat 复查 + 失败全量清理在生产链路生效 | security/zip-security | NOT_APPLICABLE | P2 | `zip-security.ts:77-111` `safeExtractHardened` **生产零调用**（仅 `security.test.ts:521,537`） |
-| INV-FS-008 | 目标侧真实路径围栏覆盖**所有**写入口 | core/restore vs adapters | SATISFIED（原判 VIOLATED，2026-12-08 复验） | **P0** | 围栏在 `file-collection.ts:183-188` → `target-safety.ts:101,123-125`，9 处写点全部收口；真门面用例 `tests/host/import-write-fence.test.ts:67-69`（断言「必须跑真实门面」）+ `:126,184,214,255`（只断言 outside 侧真实磁盘零写入），8/8 零 skip。**与 P0-4 收集侧闸（`file-collection.ts:583-586`）是两道不同的门，互不覆盖** |
+| INV-FS-008 | 目标侧真实路径围栏覆盖**所有**写入口 | core/restore vs adapters | VIOLATED | **P0** | 恢复有 `restore.ts:333,391`（`:922` 调用）；导入写盘 `file-collection.ts:715-718` 只查 `isReservedInternalRel`，`:770` 无 realpath/symlink 判定 |
 | INV-FS-009 | 围栏在写入的同一次调用内执行 | core/restore | PARTIALLY_SATISFIED | P2 | `restore.ts:964` 内部先 `planRestore`（成立）；执行期 `:1049,1069` `atomicCopyFile` 默认 `symlink:'follow'`，写前无复查 |
 | INV-FS-010 | 敏感写路径统一 `symlink:'reject'` | utils/atomic-write | PARTIALLY_SATISFIED | P2 | `atomic-write.ts:307` 默认 follow；显式 reject 仅 6 处（`journal.ts:244`、`migration-history.ts:272`、`rollback-point.ts:2142`、`market/git-file-writer.ts:296`、`routes/import.ts:176`）；恢复目标写入不在其中 |
 | INV-FS-011 | 所有落盘走同目录 tmp + fsync + rename | utils/atomic-write | PARTIALLY_SATISFIED | P2 | 60+ 处用 `atomicWriteFile`；手写 tmp+rename 无 fsync：`file-collection.ts:735-738`、`utils/zip.ts:313`；`atomic-write.ts:433` `writeHostFile` 零调用 |
@@ -323,7 +323,7 @@ routes 目录下的 10 个直接触 fs 的文件：`import.ts`（上传落盘、
 | INV-RESTORE-004 | 单文件操作原子性在所有落盘路径成立 | 两条执行通道 | PARTIALLY_SATISFIED | P2 | core `restore.ts:1049,1069` `atomicCopyFile`；GUI `route-support.ts:818` `host.fs.writeFile`（实现不在本仓）→ 该半 `UNVERIFIED`；删除 `:1057,1077` 不可逆 |
 | INV-RESTORE-005 | 单项失败不中断其余，且失败可见（`report.failed` + WAL `attention`） | restore/route-support | PARTIALLY_SATISFIED | P2 | `restore.ts:1089-1092,1118-1125`；`restore-failure-state.test.ts:145-190` 未跑 |
 | INV-RESTORE-006 | 整笔恢复原子性（任一失败 → 全量回滚） | restore.ts | NOT_IMPLEMENTED | P1 | 无回滚路径；`backup-restore.md:132-133` 自述一致 |
-| INV-RESTORE-007 | 终态必须与执行报告一致：含 `failed` 不得记 `COMMITTED` / `validated:true` | phase3-host + restore | SATISFIED（原判 VIOLATED，2026-12-08 复验） | **P0** | `phase3-host.ts:461-468` 有失败项即 `NEEDS_ATTENTION`，仅 else 分支写 `validated:true`；断言 `restore-failure-state.test.ts:225`（用例名）+ `:260-261`（「COMMITTED 等于假成功」）+ `:263`（`journal.commit.at` 必须为 null） |
+| INV-RESTORE-007 | 终态必须与执行报告一致：含 `failed` 不得记 `COMMITTED` / `validated:true` | phase3-host + restore | VIOLATED | **P0** | `restore.ts:1118-1126` 吞失败正常返回；`phase3-host.ts:429-436` 无条件 `COMMITTED` + `validated:true`，不读 report（作者已亲自核对 `:435`） |
 | INV-RESTORE-008 | 崩溃后可按 WAL 判真实状态，绝不静默 `recovered` | phase3-host | PARTIALLY_SATISFIED | P1 | `phase3-host.ts:200-217`；`phase3-p2b-fingerprint.test.ts:36-80`、`phase4-crash-injection.test.ts` 未跑 |
 | INV-RESTORE-009 | 恢复必须带 WAL，或显式拒绝；不得静默降级 | restore-resume | VIOLATED | P2 | `restore-resume.ts:391,413`（`phase3` 有、`lockCtx` 无 → 直接 `execute(undefined,…)`）；`restore-wal.ts:111-114` 同类静默 |
 
@@ -333,7 +333,7 @@ routes 目录下的 10 个直接触 fs 的文件：`import.ts`（上传落盘、
 |---|---|---|---|---|---|
 | INV-CONCURRENCY-001 | 所有 destructive mutation 经同一把跨进程 GLOBAL 锁 | routes/core/CLI | PARTIALLY_SATISFIED | P0 | `index.ts:2251`、`model-tools.ts:390-853`、`backup-scheduler.ts:270`、`autosync-scheduler.ts:854`；例外 `index.ts:2874` 导出只取进程内锁 |
 | INV-CONCURRENCY-002 | Export 与 Import 进程内单互斥、冲突即拒绝不排队 | export-import-lock | SATISFIED | P3 | `export-import-lock.ts:67-99`、`routes/import.ts:231-243`、`export-gate.ts:44-58`；实跑 60/60 组内含 |
-| INV-CONCURRENCY-003 | Export 与 Restore / Sync-apply / autosync-apply 互斥 | 导出侧 | SATISFIED（进程内；原判 VIOLATED，2026-12-08 复验） | **P0** | `restore.ts:1149-1156` 与 `export-gate.ts:101` 同一把锁；断言 `export-restore-mutex.test.ts:74`（`an export started during restore must be refused`）+ `:77,91`（反向：export 持锁时 restore 拒）；跨进程互斥仍只靠 GLOBAL env-lock，未验 |
+| INV-CONCURRENCY-003 | Export 与 Restore / Sync-apply / autosync-apply 互斥 | 导出侧 | VIOLATED | **P0** | 导出 `index.ts:2874` 只取 `export-import-lock`；restore `routes/snapshots.ts:105` 取 `runWithMutationLock`；无共享锁 |
 | INV-CONCURRENCY-004 | 跨进程 Export 互斥 | export-import-lock | NOT_IMPLEMENTED | P2 | `export-import-lock.ts:52` 模块级变量，无锁文件 |
 | INV-CONCURRENCY-005 | 同 kind 并发 run 必须被拒 | run-registry | SATISFIED | P2 | `run-registry.ts:172-195,310-318`；实跑 60/60 |
 | INV-CONCURRENCY-006 | 锁释放在 durable terminal 之后 | transaction-coordinator | PARTIALLY_SATISFIED | P2 | `transaction-coordinator.ts:212-220,289-302`；测试未跑 |

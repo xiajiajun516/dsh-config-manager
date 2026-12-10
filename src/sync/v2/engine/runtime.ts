@@ -40,7 +40,7 @@ import { makeSyncV2Groups } from './groups.ts'
 import { getSyncV2Queue } from './queue-registry.ts'
 import { createSyncV2Engine } from './port.ts'
 import type { SyncV2Engine } from './port.ts'
-import { enqueueSyncTask, runPending, sectionOfTask, triggerOfTask } from './runner.ts'
+import { enqueueSyncTask, runPending, sectionOfTask } from './runner.ts'
 import type { RunPendingReport } from './runner.ts'
 import type { PersistentTaskQueue } from '../state/task-queue.ts'
 import type { SyncV2HostDiffOptions } from './host-diff.ts'
@@ -200,10 +200,8 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     // 观测先于基线：观测失败就别去读基线，避免「观测不可用」被后续步骤掩盖。
     const remote = await observe()
     const baseline = await store.read(task.groupId)
-    // 触发档的解析**只有一处**（`runner.ts` 的 `triggerOfTask`）：队列 payload 的形状由那个文件
-    // 定义（写入方 `enqueueSyncTask` 也在这里），在运行时再写一份就等于两份口径，缺省值迟早漂。
-    // 缺省语义：payload 没有 trigger = `timer`（自动档，fail-closed）；没有任务上下文 = manual。
-    const trigger = triggerOfTask(task)
+    const payload = task.payload as { trigger?: unknown } | null
+    const trigger = typeof payload?.trigger === 'string' ? (payload.trigger as TriggerSource) : 'timer'
     return {
       groupId: task.groupId,
       runKey: task.id,

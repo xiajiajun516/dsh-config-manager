@@ -457,7 +457,7 @@ test('T2-P6 parseSectionsArg：未知/离线不可用分区一律拒绝并列出
   }
   const empty = parseSectionsArg('   ');
   assert.equal(empty.ok, false, '空值应拒绝');
-  assert.deepEqual([...OFFLINE_BACKUP_SECTIONS].sort(), ['agentInstructions', 'agentPresets', 'pluginData', 'pluginFiles', 'self', 'skills'].sort(),
+  assert.deepEqual([...OFFLINE_BACKUP_SECTIONS].sort(), ['agentInstructions', 'agentPresets', 'pluginFiles', 'self', 'skills'].sort(),
     '可离线收集分区清单须与 CLI help 文案一致');
 });
 

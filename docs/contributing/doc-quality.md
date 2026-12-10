@@ -54,8 +54,6 @@
 
 **踩过的坑**：在说明文字里写一个**不存在的**路径时，不要用反引号包起来——脚本会把它当引用判失效。要举例就写「（不存在）」或干脆改写句子。
 
-**反例（2026-12-08）**：引「文件:行号」却不带符号名，代码一动守卫就红一次，而**精确是假的**——行号只在写下的那一刻准。`docs/architecture/data-dirs-v3-migration-plan.md` 曾用 messages.ts:60/167（故意不加反引号，否则本文件自己就成了新的漂移源）指 `adapter.pluginDataOwnerConvergeable` 键；`messages.ts` 被人改动后行号漂走，`check-doc-paths` 报 `missing=1`，与改动者无关却要他背。正解：写 `messages.ts` 的 `adapter.pluginDataOwnerConvergeable` 键——符号名不漂。
-
 ### 2.4 check-doc-versions
 
 `docs/contracts/compat-matrix.md` 顶部有一行版本声明，必须与 `package.json.version` 一致。`npm version` 不会自动改它，所以有这道门。
@@ -70,8 +68,6 @@ npm run docs:links         # 外链（发版前跑）
 ```
 
 四条全绿才算改完。删文档、挪文档、改文件名之后**必须**跑前三条：`check-doc-paths` 是唯一能发现「有人还在引用已删除文件」的机制。
-
-**改 `AGENTS.md` 之前先 grep `tests/`**：带数字的声明（「N 条」「N 个」）是**测试的对账锚点**，不是散文，不能当填充词删。`tests/route/route-parity.test.ts` 的 W1 parity 要求 `AGENTS.md` 同时保留「窗口守卫钉住的 N 条」「其余 N 条（合计 N 条）」三条计数声明，删任一条即 fail——它防的正是「删掉计数声明就假绿」（2026-12-08 有人把「（合计 93 条）」当冗余删了，正好撞上）。同审 `docs/overview.md`：它在同一份 `claimsFiles` 里。
 
 ## 4 围栏修复的正确模型
 

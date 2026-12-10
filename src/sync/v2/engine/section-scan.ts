@@ -12,45 +12,10 @@
  * 同步组落地后再补。
  */
 import type { ConfigAdapter } from '../../../core/types.ts'
-import type { ExportOptions, HostContext } from '../../../core/types.ts'
+import type { HostContext } from '../../../core/types.ts'
 import type { SectionId } from '../../../schema/types.ts'
-import { assertPluginDataSectionBytes, PLUGIN_DATA_SYNC_MAX_BYTES } from '../../plugin-data-limit.ts'
 import { createLocalScanner } from './scan.ts'
 import type { LocalScanResult, LocalScanSectionSurface } from './scan.ts'
-
-/**
- * pluginData 分区字节上限与超限错误（实现与取值理由见 `../plugin-data-limit.ts`）。
- * 这里只转出：v2 扫描与 v1 `section-export.ts` 必须用**同一条**判据。
- */
-export {
-  PLUGIN_DATA_SYNC_MAX_BYTES,
-  PLUGIN_DATA_TOO_LARGE_CODE,
-  PluginDataSectionTooLargeError,
-} from '../../plugin-data-limit.ts'
-
-/** 分区级字节闸门：只对 pluginData 生效，其余分区零行为变化。 */
-function assertSectionBytes(
-  section: SectionId,
-  files: ReadonlyMap<string, Uint8Array>,
-  limit: number,
-): void {
-  assertPluginDataSectionBytes(section, [...files.values()].map((bytes) => bytes.byteLength), limit)
-}
-
-/**
- * 适配器导出参数。
- *
- * `slice === undefined` 时必须**逐字**返回 `{ includeSecrets: false }` —— 这是「用户没勾插件数据
- * 时，载荷与改造前逐字节一致」的实现口径：多带一个 `includeItems: {}` 也会让基类走另一条分支。
- */
-function exportOptionsFor(
-  section: SectionId,
-  includeItems: Partial<Record<SectionId, string[]>> | undefined,
-): ExportOptions {
-  const slice = includeItems?.[section]
-  if (slice === undefined) return { includeSecrets: false }
-  return { includeSecrets: false, includeItems: { [section]: [...slice] } }
-}
 
 export interface SectionScanHost {
   /** 原样透传给 `adapter.export`；适配器只用到它自己的那几个字段。 */
@@ -60,34 +25,8 @@ export interface SectionScanHost {
   readonly now?: () => number
 }
 
-/**
- * 本次扫描允许的分区面（活取）。
- *
- * 为什么是 provider 而不是值：组合根只构造一次，而用户会改勾选 —— 传值等于把用户改动冻结在
- * 启动那一刻（C6 同款竞态）。provider 在每次 scan 开头求值。
- */
-export interface ScanScope {
-  /** 允许进载荷的分区；缺省 = 传进来的全部适配器（改造前行为）。 */
-  readonly sections?: readonly SectionId[]
-  /** 分区级白名单（`pluginData:<relPath>` 区域清单）。 */
-  readonly includeItems?: Partial<Record<SectionId, string[]>>
-  /** 被挡下的分区与原因码（只作报告用，扫描器不据此改行为）。 */
-  readonly excluded?: readonly { readonly section: SectionId; readonly reason: string }[]
-}
-
-export type ScanScopeProvider = () => ScanScope | Promise<ScanScope>
-
 export interface SectionScanOptions extends SectionScanHost {
   readonly adapters: readonly ConfigAdapter<unknown>[]
-  /** 作用域 provider（缺省 = 全部适配器全量，逐字等于改造前）。 */
-  readonly scope?: ScanScopeProvider
-  /**
-   * 分区级白名单（当前只有 pluginData 会用到：`pluginData:<relPath>` 区域清单）。
-   * 缺省 = 不传 `includeItems`（= 改造前的收集面逐字节不变）。
-   */
-  readonly includeItems?: Partial<Record<SectionId, string[]>>
-  /** pluginData 分区字节上限；缺省 {@link PLUGIN_DATA_SYNC_MAX_BYTES}（测试用来压低阈值）。 */
-  readonly pluginDataMaxBytes?: number
 }
 
 interface SectionFiles {
@@ -98,23 +37,14 @@ interface SectionFiles {
 async function collectSectionFiles(
   adapters: readonly ConfigAdapter<unknown>[],
   host: HostContext,
-  scope: ScanScope | undefined,
-  fallbackIncludeItems: Partial<Record<SectionId, string[]>> | undefined,
-  pluginDataMaxBytes: number,
 ): Promise<Map<SectionId, SectionFiles>> {
-  const allowed = scope?.sections
-  const includeItems = scope?.includeItems ?? fallbackIncludeItems
   const out = new Map<SectionId, SectionFiles>()
   for (const adapter of adapters) {
-    // 作用域收窄发生在 **export 之前**：不在作用域里的分区连目录都不扫（省 I/O，也不给
-    // 「扫了又丢」留静默路径）。
-    if (allowed !== undefined && !allowed.includes(adapter.id)) continue
-    const section = await adapter.export(host, exportOptionsFor(adapter.id, includeItems))
+    const section = await adapter.export(host, { includeSecrets: false })
     const entries = section.files ?? []
     if (entries.length === 0) continue
     const files = new Map<string, Uint8Array>()
     for (const entry of entries) files.set(entry.relativePath, entry.data)
-    assertSectionBytes(adapter.id, files, pluginDataMaxBytes)
     out.set(adapter.id, { files })
   }
   return out
@@ -123,10 +53,6 @@ async function collectSectionFiles(
 export interface SectionSurfaceOptions {
   readonly adapters: readonly ConfigAdapter<unknown>[]
   readonly host: HostContext
-  /** 同 {@link SectionScanOptions.includeItems}。 */
-  readonly includeItems?: Partial<Record<SectionId, string[]>>
-  /** 同 {@link SectionScanOptions.pluginDataMaxBytes}。 */
-  readonly pluginDataMaxBytes?: number
 }
 
 /**
@@ -142,14 +68,12 @@ export function makeSectionSurfaceOf(
 ): (section: SectionId) => LocalScanSectionSurface | undefined {
   const adapterById = new Map<SectionId, ConfigAdapter<unknown>>()
   for (const adapter of options.adapters) adapterById.set(adapter.id, adapter)
-  const pluginDataMaxBytes = options.pluginDataMaxBytes ?? PLUGIN_DATA_SYNC_MAX_BYTES
   const cache = new Map<SectionId, { surface: LocalScanSectionSurface; files: Promise<Map<string, Uint8Array>> }>()
 
   const filesOf = (adapter: ConfigAdapter<unknown>): Promise<Map<string, Uint8Array>> => {
-    return adapter.export(options.host, exportOptionsFor(adapter.id, options.includeItems)).then((section) => {
+    return adapter.export(options.host, { includeSecrets: false }).then((section) => {
       const files = new Map<string, Uint8Array>()
       for (const entry of section.files ?? []) files.set(entry.relativePath, entry.data)
-      assertSectionBytes(adapter.id, files, pluginDataMaxBytes)
       return files
     })
   }
@@ -190,14 +114,7 @@ export function makeSectionScanLocal(
   const deviceId = options.deviceId ?? 'local-device'
 
   return async (_groupId: string | null): Promise<LocalScanResult> => {
-    const scope = options.scope === undefined ? undefined : await options.scope()
-    const collected = await collectSectionFiles(
-      options.adapters,
-      options.host,
-      scope,
-      options.includeItems,
-      options.pluginDataMaxBytes ?? PLUGIN_DATA_SYNC_MAX_BYTES,
-    )
+    const collected = await collectSectionFiles(options.adapters, options.host)
     const sections = [...collected.keys()]
     const surfaces = new Map<SectionId, LocalScanSectionSurface>()
     for (const [section, sectionFiles] of collected) {

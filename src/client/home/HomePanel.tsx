@@ -392,36 +392,23 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
   const emptyState = overviewEmptyState(inputs)
 
 
-  /** 指标段渲染模型（名词在前：label dim + 值 bold；附注**四段都给**，只放「上次那件事」）。
-   *
-   *  2026-12-07：附注此前只在「告警类 4 个 key」和「备份文件段」渲染，于是 scheduleOn /
-   *  scheduleOff / syncOn / syncOff / never 五个 key 永远不显示（模型算了、文案写了、没人用）。
-   *  现在只要模型给出 metaKey 就渲染；无附注的状态由模型返回 metaKey=null 表达。 */
+  /** 指标段渲染模型（名词在前：label dim + 值 bold；附注仅时间/告警）。 */
   const segModels = metrics.map((m) => {
-    const value = m.kind === 'state' && m.valueKey !== undefined
-      ? t(STATE_KEY[m.valueKey])
+    const value = m.kind === 'state'
+      ? (m.valueKey === 'state.on' ? t('overview.state.on') : t('overview.state.off'))
       : m.value
+    let dim: string | null = null
+    if (m.metaKey === 'meta.scheduleFail' || m.metaKey === 'meta.autosyncFail' || m.metaKey === 'meta.autosyncFailCount' || m.metaKey === 'meta.autosyncPending') {
+      dim = renderMetaShort(m.metaKey, m.metaParams['time'] !== undefined ? Number(m.metaParams['time']) : null, t, m.metaParams)
+    } else if (m.key === 'backups' && m.metaParams['time'] !== undefined) {
+      dim = renderRelTime(Number(m.metaParams['time']), t)
+    }
+    // 同步状态读取失败（超时/不可用）：值留空、附注如实写「读取超时」——
+    // 落到 sync=null 的「无值」上会读成「没配置」，与真实原因相反。
     if (m.key === 'sync' && syncState === 'failed') {
-      // 同步状态读取失败（超时/不可用）：值留空、附注如实写「读取超时」——
-      // 落到 sync=null 的「无值」上会读成「没配置」，与真实原因相反。
-      return { key: m.key, label: t(METRIC_LABEL[m.key]), title: t(METRIC_LABEL_FULL[m.key]), value: '—', dim: t('overview.meta.syncUnavailable') }
+      return { key: m.key, label: t(METRIC_LABEL[m.key]), value: '—', dim: t('overview.meta.syncUnavailable') }
     }
-    const dim = m.metaKey === null
-      ? null
-      : renderMetaShort(
-        m.metaKey,
-        m.metaParams['time'] !== undefined ? Number(m.metaParams['time']) : null,
-        t,
-        m.metaParams,
-      )
-    return {
-      key: m.key,
-      label: t(METRIC_LABEL[m.key]),
-      /** 两字简称只是状态条单行的宽度妥协；全称挂 title，鼠标停一秒与读屏都能拿到。 */
-      title: t(METRIC_LABEL_FULL[m.key]),
-      value,
-      dim: dim === '' ? null : dim,
-    }
+    return { key: m.key, label: t(METRIC_LABEL[m.key]), value, dim }
   })
 
   /** 某指标段是否仍在等数据：同步段只看自己的加载态，其余三段/四段看首屏快请求。 */
@@ -498,8 +485,6 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
             key={seg.key}
             type="button"
             className={css.statSeg}
-            title={seg.title}
-            aria-label={seg.title}
             onClick={() => { navMetric(seg.key) }}
           >
             <span>{seg.label}</span>
@@ -700,28 +685,12 @@ function renderMetaShort(
   }
 }
 
-/** 指标段标签 key 映射（overview-view 的 key → locale key）。两字简称：状态条单行用。 */
-const METRIC_LABEL: Record<OverviewMetricKey, `overview.metricShort.${OverviewMetricKey}`> = {
-  backups: 'overview.metricShort.backups',
-  snapshots: 'overview.metricShort.snapshots',
-  schedule: 'overview.metricShort.schedule',
-  sync: 'overview.metricShort.sync',
-}
-
-/** 全称（title / 读屏）：两字简称在单行里够读，但「定时」「同步」离开上下文会含糊。 */
-const METRIC_LABEL_FULL: Record<OverviewMetricKey, `overview.metric.${OverviewMetricKey}`> = {
+/** 指标段标签 key 映射（overview-view 的 key → locale key）。 */
+const METRIC_LABEL: Record<OverviewMetricKey, `overview.metric.${OverviewMetricKey}`> = {
   backups: 'overview.metric.backups',
   snapshots: 'overview.metric.snapshots',
   schedule: 'overview.metric.schedule',
   sync: 'overview.metric.sync',
-}
-
-/** 状态值 key 映射：开关类 on/off，连接类 configured/unconfigured。 */
-const STATE_KEY: Record<'state.on' | 'state.off' | 'state.configured' | 'state.unconfigured', ConfigManagerKey> = {
-  'state.on': 'overview.state.on',
-  'state.off': 'overview.state.off',
-  'state.configured': 'overview.state.configured',
-  'state.unconfigured': 'overview.state.unconfigured',
 }
 
 /** 活动行 kind key → locale 文案（kindKey 由 overview-view.ts 归一，全部键在字典登记）。 */

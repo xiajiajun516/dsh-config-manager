@@ -167,15 +167,14 @@ const PATH_RESTORE = '/api/dsh-config-manager/sync/v2/restore'
 const PATH_CONFLICT = '/api/dsh-config-manager/sync/v2/conflict'
 const PATH_UNDO = '/api/dsh-config-manager/sync/v2/undo'
 const PATH_RUN = '/api/dsh-config-manager/sync/v2/run'
-const PATH_SNAPSHOT_OBJECTS = '/api/dsh-config-manager/sync/v2/snapshot-objects'
 
 const HASH = 'sha256:' + 'a'.repeat(64)
 
 /* ------------------------------------------------------------ 声明与端口 */
 
-test('9 条 exact 路由的 path/methods 与 SYNC_V2_ROUTE_PATHS 逐条对位', () => {
+test('8 条 exact 路由的 path/methods 与 SYNC_V2_ROUTE_PATHS 逐条对位', () => {
   const routes = syncV2Routes({} as never)
-  assert.equal(routes.length, 9)
+  assert.equal(routes.length, 8)
   assert.deepEqual(routes.map((route) => routeSpecOf(route)?.path), [...SYNC_V2_ROUTE_PATHS])
   for (const route of routes) {
     const spec = routeSpecOf(route)
@@ -183,7 +182,7 @@ test('9 条 exact 路由的 path/methods 与 SYNC_V2_ROUTE_PATHS 逐条对位', 
     assert.equal(spec.kind, 'exact')
   }
   assert.deepEqual(routeSpecOf(routeByPath(routes, PATH_TASKS))?.methods, ['GET', 'POST'])
-  for (const path of [PATH_DASHBOARD, PATH_DEVICES, PATH_SNAPSHOT_OBJECTS]) {
+  for (const path of [PATH_DASHBOARD, PATH_DEVICES]) {
     assert.deepEqual(routeSpecOf(routeByPath(routes, path))?.methods, ['GET'])
   }
   for (const path of [PATH_DIFF, PATH_RESTORE, PATH_CONFLICT, PATH_UNDO, PATH_RUN]) {
@@ -755,11 +754,11 @@ test('POST /run：sections 缺省 / 空 / 非字符串一律 400（绝不猜「�
 })
 
 test('POST /run：enqueue 只入队；run 再消费一轮，busy 原样带出（并发不是错误）', async () => {
-  const seen: Array<{ sections: readonly string[]; trigger?: string }> = []
+  const seen: Array<{ sections: readonly string[] }> = []
   let rounds = 0
   const run = {
-    enqueue: async (intent: { readonly sections: readonly string[]; readonly trigger?: 'manual' | 'timer' }) => {
-      seen.push({ sections: intent.sections, ...(intent.trigger === undefined ? {} : { trigger: intent.trigger }) })
+    enqueue: async (intent: { readonly sections: readonly string[] }) => {
+      seen.push({ sections: intent.sections })
       return intent.sections.map((section, index) => ({ id: `${section}-${index}` }))
     },
     runOnce: async (options?: { readonly maxTasks?: number }) => {
@@ -792,8 +791,6 @@ test('POST /run：enqueue 只入队；run 再消费一轮，busy 原样带出（
     assert.deepEqual(ran.body['data'], { enqueued: ['settings-0'], busy: true, report: null })
     assert.equal(rounds, 1)
     assert.deepEqual(seen.map((item) => [...item.sections]), [['settings', 'skills'], ['settings']])
-    // 用户点出来的那一轮必须自报 manual：payload 缺 trigger 会被引擎当自动档，手动专属分区被剥。
-    assert.deepEqual(seen.map((item) => item.trigger), ['manual', 'manual'])
   } finally {
     await harness.cleanup()
   }
@@ -821,153 +818,6 @@ test('POST /run：运行时抛 channel-unconfigured → 503，detail 是原因�
     assert.equal(answer.status, 503)
     assert.equal(answer.body['reason'], 'state-unreadable')
     assert.equal(answer.body['detail'], 'channel-unconfigured', 'UI 要按原因码分支，detail 不能是自由文本')
-  } finally {
-    await harness.cleanup()
-  }
-})
-
-/* ------------------------------------------- GET /snapshot-objects（恢复的数据源） */
-
-/**
- * 在 harness 的 `<syncDir>/snapshots/<id>/` 下造一份最小 v1 快照。
- *
- * 布局照 v1 `layout.ts`：文件类分区按注册表 `filePrefix`（skills = `custom/skills/`）、
- * JSON 分区按 `zipPath`（settings = `config/settings.json`）。**不**用 `env.snapshotsDir`：
- * harness 没给，端点会按 `<syncDir>/snapshots` 推导 —— 正好把那条推导也验了。
- */
-async function writeRouteSnapshot(
-  syncDir: string,
-  snapshotId: string,
-  options: { encrypted?: boolean; manifest?: string } = {},
-): Promise<void> {
-  const dir = join(syncDir, 'snapshots', snapshotId)
-  await mkdir(join(dir, 'custom', 'skills'), { recursive: true })
-  await mkdir(join(dir, 'config'), { recursive: true })
-  await writeFile(join(dir, 'custom', 'skills', 'a.md'), 'alpha', 'utf8')
-  await writeFile(join(dir, 'config', 'settings.json'), '{"a":1}', 'utf8')
-  const manifest = options.manifest ?? JSON.stringify({
-    id: snapshotId,
-    createdAt: '2026-12-08T10:00:00.000Z',
-    manifest: { sectionIds: ['skills', 'settings'] },
-    sectionHashes: {},
-  })
-  await writeFile(join(dir, 'manifest.json'), manifest, 'utf8')
-  if (options.encrypted === true) {
-    await writeFile(
-      join(dir, 'sections.encrypted.json'),
-      JSON.stringify({ encrypted: { info: { format: 'aes-256-gcm' }, data: 'AAAA' } }),
-      'utf8',
-    )
-  }
-}
-
-test('GET /snapshot-objects：缺 snapshotId → 400 invalid-request（不猜「最近那份」）', async () => {
-  const harness = await makeHarness()
-  try {
-    const route = routeByPath(syncV2Routes(harness.env), PATH_SNAPSHOT_OBJECTS)
-    const answer = await call(route, fakeRequest({ method: 'GET', url: PATH_SNAPSHOT_OBJECTS }))
-    assert.equal(answer.status, 400)
-    assert.equal(answer.body['available'], false)
-    assert.equal(answer.body['reason'], 'invalid-request')
-  } finally {
-    await harness.cleanup()
-  }
-})
-
-test('GET /snapshot-objects：快照不存在 → 404 + 机器码 snapshot-not-found（不是空数组）', async () => {
-  const harness = await makeHarness()
-  try {
-    const route = routeByPath(syncV2Routes(harness.env), PATH_SNAPSHOT_OBJECTS)
-    const answer = await call(
-      route,
-      fakeRequest({ method: 'GET', url: PATH_SNAPSHOT_OBJECTS + '?snapshotId=sync-nope' }),
-    )
-    assert.equal(answer.status, 404)
-    assert.equal(answer.body['available'], false)
-    assert.equal(answer.body['reason'], 'not-found')
-    assert.match(String(answer.body['detail']), /^snapshot-not-found(:|$)/)
-    assert.equal(answer.body['data'], undefined, '说出不的时候不得带 data（否则界面会当空清单渲染）')
-  } finally {
-    await harness.cleanup()
-  }
-})
-
-test('GET /snapshot-objects：加密快照 → 503 + snapshot-encrypted-locked（绝不假装里面没有对象）', async () => {
-  const harness = await makeHarness()
-  try {
-    await writeRouteSnapshot(harness.syncDir, 'sync-locked', { encrypted: true })
-    const route = routeByPath(syncV2Routes(harness.env), PATH_SNAPSHOT_OBJECTS)
-    const answer = await call(
-      route,
-      fakeRequest({ method: 'GET', url: PATH_SNAPSHOT_OBJECTS + '?snapshotId=sync-locked' }),
-    )
-    assert.equal(answer.status, 503)
-    assert.equal(answer.body['reason'], 'state-unreadable')
-    assert.match(String(answer.body['detail']), /^snapshot-encrypted-locked(:|$)/)
-  } finally {
-    await harness.cleanup()
-  }
-})
-
-test('GET /snapshot-objects：真盘快照 → 200 available + path→sha256 清单；不经写门（只读）', async () => {
-  const harness = await makeHarness()
-  try {
-    await writeRouteSnapshot(harness.syncDir, 'sync-ok')
-    const route = routeByPath(syncV2Routes(harness.env), PATH_SNAPSHOT_OBJECTS)
-    const answer = await call(
-      route,
-      fakeRequest({ method: 'GET', url: PATH_SNAPSHOT_OBJECTS + '?snapshotId=sync-ok' }),
-    )
-    assert.equal(answer.status, 200, answer.raw)
-    assert.equal(answer.body['available'], true)
-    const data = answer.body['data'] as {
-      snapshotId: string
-      objects: Array<{ path: string; hash: string; size: number | null }>
-      nonObjectSections: string[]
-      skipped: Record<string, number>
-    }
-    assert.equal(data.snapshotId, 'sync-ok')
-    assert.equal(data.objects.length, 1, JSON.stringify(data.objects))
-    assert.equal(data.objects[0]?.path, 'skills/a.md')
-    assert.match(data.objects[0]?.hash as string, /^sha256:[0-9a-f]{64}$/)
-    // JSON 分区必须单列：objects 不是快照的全部内容这件事要能被界面说出来
-    assert.deepEqual(data.nonObjectSections, ['settings'])
-    assert.deepEqual(data.skipped, { redacted: 0, excluded: 0, other: 0 })
-    // 只读端点不占写门：日志/锁都不该被它碰
-    assert.deepEqual(harness.gates, [], 'snapshot-objects 是只读端点，不得经过写入门')
-  } finally {
-    await harness.cleanup()
-  }
-})
-
-test('GET /snapshot-objects：manifest 损坏 → 503 + snapshot-manifest-corrupt（有成因可查）', async () => {
-  const harness = await makeHarness()
-  try {
-    await writeRouteSnapshot(harness.syncDir, 'sync-broken', { manifest: '{"id": ' })
-    const route = routeByPath(syncV2Routes(harness.env), PATH_SNAPSHOT_OBJECTS)
-    const answer = await call(
-      route,
-      fakeRequest({ method: 'GET', url: PATH_SNAPSHOT_OBJECTS + '?snapshotId=sync-broken' }),
-    )
-    assert.equal(answer.status, 503)
-    assert.equal(answer.body['reason'], 'state-unreadable')
-    assert.match(String(answer.body['detail']), /^snapshot-manifest-corrupt: /)
-  } finally {
-    await harness.cleanup()
-  }
-})
-
-test('GET /snapshot-objects：id 带分隔符 → 400 + snapshot-id-invalid（不给 ../ 逃逸机会）', async () => {
-  const harness = await makeHarness()
-  try {
-    const route = routeByPath(syncV2Routes(harness.env), PATH_SNAPSHOT_OBJECTS)
-    const answer = await call(
-      route,
-      fakeRequest({ method: 'GET', url: PATH_SNAPSHOT_OBJECTS + '?snapshotId=' + encodeURIComponent('../sync') }),
-    )
-    assert.equal(answer.status, 400)
-    assert.equal(answer.body['reason'], 'invalid-request')
-    assert.equal(answer.body['detail'], 'snapshot-id-invalid: snapshotId must be a single directory name')
   } finally {
     await harness.cleanup()
   }

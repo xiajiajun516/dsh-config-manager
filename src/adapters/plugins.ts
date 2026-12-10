@@ -19,7 +19,6 @@ import type { PackLocalPluginsResult } from '../core/local-plugin-pack.ts';
 import { msgOf, zhMsg } from '../core/messages.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import { engineMsg } from './messages.ts';
-import { getEngineLocale } from '../core/engine-locale.ts';
 import { stringifyJsonSafe } from '../utils/json.ts';
 import { isPathSafe, normalizePath } from '../utils/paths.ts';
 import { isENOENT } from '../utils/guards.ts';
@@ -39,10 +38,9 @@ import type {
   ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
   ImportContext, PlanItem, PluginAreaRef, SectionPreview, SensitiveHit, ValidationResult,
 } from '../core/types.ts';
-import { areasForSection, resolveAreaLabel } from '../core/plugin-data-registry.ts';
+import { BUILTIN_PLUGIN_DATA_SOURCES, areasForSection } from '../core/plugin-data-registry.ts';
 import type { PluginDataArea, PluginDataSource } from '../core/plugin-data-registry.ts';
-import { PluginDataAdapter } from './plugin-data.ts';
-import { declaredProfileName } from '../core/plugin-data-declared.ts';
+import { declaredProfileName, scanDeclaredDataSources } from './plugin-data-declared.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import { validateJsonSection } from './json-section.ts';
 
@@ -198,15 +196,28 @@ const previewTarballBytes = new WeakMap<object, Map<string, number>>();
  */
 const relatedAreasByData = new WeakMap<object, Map<string, PluginAreaRef[]>>();
 
-/**
- * 复用 `PluginDataAdapter` 的完整来源解析链路（P1-02）：
- * 包含 `applyPosition`（`env` / `resolve` / `allowOutsideHome`）、内置阴影与三阶段非父子重叠检测，
- * 保证 GUI 插件树展示的区域路径/单元与实际导出/导入完全同源。
- */
-const sharedPluginDataResolver = new PluginDataAdapter('pluginData');
+/** 内置来源 + 自述声明的扫描缓存（TTL 内的同一 home/profile 只扫一次；/export-preview 一趟会问两次） */
+const declaredSourcesMemo: { key: string; at: number; sources: readonly PluginDataSource[] } =
+  { key: '', at: 0, sources: [] };
+const DECLARED_MEMO_TTL_MS = 5_000;
 
+/**
+ * 本机可归属的插件数据来源 = 内置来源表 + 已安装插件自述声明。
+ *
+ * 缓存键必须带 homeDir + profile：同一台机器换 profile 就是另一批已安装插件，拿旧声明画树
+ * 会让用户看到不属于当前 profile 的数据区域。
+ */
 async function pluginDataSources(ctx: HostContext): Promise<readonly PluginDataSource[]> {
-  return sharedPluginDataResolver.resolveEffectiveSources(ctx);
+  const key = ctx.homeDir + '|' + declaredProfileName(ctx.profile);
+  const now = Date.now();
+  if (declaredSourcesMemo.key === key && now - declaredSourcesMemo.at < DECLARED_MEMO_TTL_MS) {
+    return declaredSourcesMemo.sources;
+  }
+  const sources = [...BUILTIN_PLUGIN_DATA_SOURCES, ...(await scanDeclaredDataSources(ctx)).sources];
+  declaredSourcesMemo.key = key;
+  declaredSourcesMemo.at = now;
+  declaredSourcesMemo.sources = sources;
+  return sources;
 }
 
 /**
@@ -219,8 +230,8 @@ async function pluginDataSources(ctx: HostContext): Promise<readonly PluginDataS
  * 只产出「注册表说它应该在哪儿」，不代表磁盘上真有 —— 界面必须把两者分开渲染。
  */
 function resolvedLabel(area: PluginDataArea): string | undefined {
-  // 内置来源给字典键（跟随界面语言），声明方给字面量或多语言映射（按当前语言解析）
-  if (area.label !== undefined) return resolveAreaLabel(area.label, getEngineLocale());
+  // 内置来源给字典键（跟随界面语言），声明方给字面量（原样呈现）
+  if (area.label !== undefined) return area.label;
   return area.labelKey !== undefined ? engineMsg(area.labelKey) : undefined;
 }
 
@@ -239,7 +250,7 @@ async function relatedAreasOf(ctx: HostContext): Promise<Map<string, PluginAreaR
             section,
             root: entry.area.root,
             relPath: entry.area.relPath,
-            role: section === 'pluginAssets' ? 'assets' : 'config',
+            role: entry.area.role === 'assets' ? 'assets' : entry.area.role === 'memory' ? 'memory' : 'config',
             ...(resolvedLabel(entry.area) !== undefined ? { label: resolvedLabel(entry.area) } : {}),
             ...(entry.area.areaId !== undefined ? { areaId: entry.area.areaId } : {}),
             ...(declared ? { source: { packageName: pkg, profile } } : {}),

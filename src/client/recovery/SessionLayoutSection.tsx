@@ -26,7 +26,7 @@ import {
 import type { SessionHealthResponse } from '../../ui/session-inventory-view.ts'
 import { sessionIssuesText } from '../../ui/session-issue-labels.ts'
 import { redact } from '../../security/redaction.ts'
-import { WRITE_KEY, useRecoveryWriteKeys, withRecoveryWrite } from './use-recovery-write.ts'
+import { WRITE_KEY, useRecoveryWriteKey, withRecoveryWrite } from './use-recovery-write.ts'
 import type { LayoutRecoveryApi } from './recovery-api.ts'
 import css from '../config-manager.module.css'
 
@@ -63,14 +63,12 @@ export function SessionLayoutSection({ recoveryApi, t, response, onScan }: Sessi
   const [keep, setKeep] = useState<Record<string, string>>({})
   /**
    * 写盘进行中态登记在 runStore（不是组件 state）：切页回来还显示「正在归位」，也不会被再点一次。
-   * 两个动作各自一个 key —— 按钮文案据此区分「预览中」与「写入中」。
-   * `busy` 只看**同族**（`session`）：会话修复/布局归位在飞时本节两个按钮 disabled；
-   * 跨族（磁盘清理 / 锁回收 / 回滚台账）不挡（env-I11 族级互斥）。
+   * 两个动作互斥，各自一个 key —— 于是按钮文案能如实区分「预览中」与「写入中」。
    */
-  const writeKeys = useRecoveryWriteKeys()
-  const previewing = writeKeys.includes(WRITE_KEY.sessionLayoutPreview)
-  const applying = writeKeys.includes(WRITE_KEY.sessionLayoutApply)
-  const busy = writeKeys.length > 0
+  const writeKey = useRecoveryWriteKey()
+  const previewing = writeKey === WRITE_KEY.sessionLayoutPreview
+  const applying = writeKey === WRITE_KEY.sessionLayoutApply
+  const busy = previewing || applying
   /** 客户端/传输层失败（宿主的拒绝走结果里的机器码，不进这里） */
   const [failure, setFailure] = useState<string | null>(null)
 

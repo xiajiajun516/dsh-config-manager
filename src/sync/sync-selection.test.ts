@@ -10,9 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
-  AUTO_SYNC_OPT_IN_SECTIONS, defaultSyncSelection, effectiveSections, normalizePluginDataInclude,
-  normalizeSessionsInclude, normalizeSessionsLimit, OPT_IN_SYNC_SECTIONS, PLUGIN_DATA_UNIT_PREFIX,
-  readSyncSelection, seedPluginDataIncludeFromBackup, writeSyncSelection,
+  AUTO_SYNC_OPT_IN_SECTIONS, defaultSyncSelection, effectiveSections, normalizeSessionsInclude, normalizeSessionsLimit, OPT_IN_SYNC_SECTIONS,
+  readSyncSelection, writeSyncSelection,
   readAllSyncSelections, readAllSyncSelectionsSync, DEFAULT_SYNC_SESSIONS_LIMIT, SYNC_SELECTION_FILE, SYNC_SELECTION_SCHEMA_VERSION,
 } from './sync-selection.ts';
 import { OPT_IN_SYNC_SECTION_IDS } from '../schema/section-registry.ts';
@@ -372,7 +371,7 @@ test('install-plugins-legacy-file: 旧文件缺字段 ⇒ installPlugins=true，
 
 test('OPT_IN_SYNC_SECTIONS: 只含需要用户显式勾选的可选分区，凭据类分区永不入选', () => {
   // 单一事实源 = 分区注册表（issue #78：此前是本文件手写的 ['sessions']，与注册表字段两份字面量、零护栏）
-  assert.deepEqual([...OPT_IN_SYNC_SECTIONS], ['mcp', 'workspaces', 'sessions', 'pluginData']);
+  assert.deepEqual([...OPT_IN_SYNC_SECTIONS], ['mcp', 'workspaces', 'sessions']);
   assert.deepEqual([...OPT_IN_SYNC_SECTIONS], [...OPT_IN_SYNC_SECTION_IDS], '必须与注册表派生视图逐项一致');
   for (const forbidden of ['credentialsStatus', 'secrets', 'settings'] as const) {
     assert.ok(!OPT_IN_SYNC_SECTIONS.includes(forbidden), '可选分区白名单不得含 ' + forbidden);
@@ -383,65 +382,4 @@ test('AUTO_SYNC_OPT_IN_SECTIONS: 自动同步只放行 auto 档 —— mcp 在�
   assert.deepEqual([...AUTO_SYNC_OPT_IN_SECTIONS], ['mcp']);
   assert.ok(!AUTO_SYNC_OPT_IN_SECTIONS.includes('sessions' as SectionId), 'sessions 只允许手动 push/pull');
   assert.ok(OPT_IN_SYNC_SECTIONS.includes('mcp' as SectionId), 'mcp 必须是可选分区（默认错过通道）');
-});
-
-// ── pluginData：手工可选档 + 自己一份区域白名单 ──────────────────────────────
-
-test('pluginData：进手工可选档、绝不进自动同步档（自动同步不带插件数据）', () => {
-  assert.ok(OPT_IN_SYNC_SECTIONS.includes('pluginData' as SectionId), 'pluginData 必须可由用户显式勾选');
-  assert.ok(!AUTO_SYNC_OPT_IN_SECTIONS.includes('pluginData' as SectionId), '自动同步绝不带插件数据');
-  // 与 sessions 同档：两者都是「内容/设备相关，只跟随手动 push/pull」
-  assert.equal(OPT_IN_SYNC_SECTIONS.includes('sessions' as SectionId), true);
-});
-
-test('normalizePluginDataInclude：只收 pluginData:<relPath> 键形，裸 relPath 一律丢弃并去重', () => {
-  assert.equal(PLUGIN_DATA_UNIT_PREFIX, 'pluginData:');
-  assert.deepEqual(
-    normalizePluginDataInclude(['pluginData:.a/data', '.bare/path', 'pluginData:', 'pluginData:.a/data', 42, null, 'pluginData:id:dsh/main']),
-    ['pluginData:.a/data', 'pluginData:id:dsh/main'],
-  );
-  assert.deepEqual(normalizePluginDataInclude(undefined), []);
-  assert.deepEqual(normalizePluginDataInclude('pluginData:.a/data'), []);
-});
-
-test('pluginDataInclude：未播种时缺省 undefined，落盘不写该键（区分「没播种」与「用户清空」）', async () => {
-  assert.equal(defaultSyncSelection().pluginDataInclude, undefined, '缺省 = 尚未播种，绝不能是 []');
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-selection-pd-absent-'));
-  try {
-    await writeSyncSelection(dir, 'git', defaultSyncSelection());
-    const raw = JSON.parse(await fs.readFile(path.join(dir, SYNC_SELECTION_FILE), 'utf8'));
-    assert.equal('pluginDataInclude' in raw.channels.git, false, 'undefined 绝不能写成 []（否则首启复制永不发生）');
-    assert.equal((await readSyncSelection(dir, 'git')).pluginDataInclude, undefined);
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
-});
-
-test('pluginDataInclude：写入 → 读回逐项一致，且空数组可原样落盘', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-selection-pd-rt-'));
-  try {
-    const sel = { ...defaultSyncSelection(), pluginDataInclude: ['pluginData:.a/data', 'pluginData:id:dsh/main'] };
-    await writeSyncSelection(dir, 'git', sel);
-    assert.deepEqual((await readSyncSelection(dir, 'git')).pluginDataInclude, ['pluginData:.a/data', 'pluginData:id:dsh/main']);
-    const raw = JSON.parse(await fs.readFile(path.join(dir, SYNC_SELECTION_FILE), 'utf8'));
-    assert.deepEqual(raw.channels.git.pluginDataInclude, ['pluginData:.a/data', 'pluginData:id:dsh/main']);
-
-    // 用户显式清空：[] 必须落盘并被读回成 []（不是 undefined）
-    await writeSyncSelection(dir, 'git', { ...sel, pluginDataInclude: [] });
-    assert.deepEqual((await readSyncSelection(dir, 'git')).pluginDataInclude, []);
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
-});
-
-test('seedPluginDataIncludeFromBackup：首启从备份复制一次，之后改备份不再影响同步侧', () => {
-  const fresh = defaultSyncSelection();
-  const seeded = seedPluginDataIncludeFromBackup(fresh, ['pluginData:.a/data', '.bad']);
-  assert.deepEqual(seeded.pluginDataInclude, ['pluginData:.a/data'], '只复制合法键形');
-  assert.equal(fresh.pluginDataInclude, undefined, '不得就地改写入参');
-
-  // 已播种（含用户清空成 []）→ 一律原样返回：备份后来加了区域也不会复活
-  const cleared = { ...fresh, pluginDataInclude: [] as string[] };
-  assert.deepEqual(seedPluginDataIncludeFromBackup(cleared, ['pluginData:.a/data']).pluginDataInclude, []);
-  const pinned = { ...fresh, pluginDataInclude: ['pluginData:.a/data'] };
-  assert.deepEqual(seedPluginDataIncludeFromBackup(pinned, ['pluginData:.b/other']).pluginDataInclude, ['pluginData:.a/data']);
-
-  // 备份没有 pluginData 白名单（undefined / 空）→ 播种成空数组（= 已初始化但什么都不带）
-  assert.deepEqual(seedPluginDataIncludeFromBackup(fresh, undefined).pluginDataInclude, []);
 });

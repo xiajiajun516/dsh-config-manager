@@ -49,7 +49,6 @@ import type { ImportStep } from '../ui/types.ts'
 import { isQuickRecommended } from '../ui/types.ts'
 import type { RunProgress } from './common/progress-view.ts'
 import type { BackupScheduleDraft } from '../ui/backup-schedule.ts'
-import { beginWriteSlot, endWriteSlot, oldestWrite, type RecoveryWriteSlot } from './recovery/write-slots.ts'
 import type {
   GlobalConflictStrategy, ImportAnalysis, ImportDecisions, ImportPlan, ImportResult,
   ItemResolution, PathMapping,
@@ -376,9 +375,16 @@ export interface RecoveryStoreSlice {
   /** 已 redact 的错误文本 */
   error: string | null
   actionError: string | null
-  /** 在飞的**短写盘**动作（env-I11 族级互斥，可多族并行；族表与转换在 `recovery/write-slots.ts`）。内存瞬态，不进落盘白名单。 */
-  writes: RecoveryWriteSlot[]
-  /** 兼容字段：最早那个在飞动作（`ConfigManagerSection` 按 `!== null` 判），恒等于 `writes[0]`。 */
+  /**
+   * 进行中的**短写盘**动作（会话修复 apply / 批量修复 / 布局归位 / SAFE MODE 解除 / 锁回收 / 救援开关）。
+   *
+   * 这些动作没有宿主 run（`RunKind` 里只有 `'recovery'` 这类长任务），此前「进行中」只活在组件的
+   * useState 里 —— 切一下 tab 就没了，用户既看不到还在写，回来还能再点一次。登记到这里后，进行中态
+   * 跟着模块级单例走：切页保留、重挂即读回。
+   *
+   * **内存瞬态**：`toPersistedState()` 的白名单**不含**本字段（与 `running` 同一条理由 —— 浏览器存储
+   * 绝不作 destructive 动作的状态源）；刷新后一律回 null，不会把「正在写」从上一会话带到新会话。
+   */
   write: { key: string; startedAt: number } | null
 }
 
@@ -388,7 +394,7 @@ export interface RecoveryStoreSlice {
  * 单独起类型而不是在 `toPersistedState()` 里补 `write: null`：类型本身就是证据 ——
  * 「这个字段不该进 sessionStorage」写在形状里，将来谁往白名单里加都会先撞上它。
  */
-export type PersistedRecoveryState = Omit<RecoveryStoreSlice, 'write' | 'writes'>
+export type PersistedRecoveryState = Omit<RecoveryStoreSlice, 'write'>
 
 /* ------------------------------------------------- 持久化（非敏感）状态形状 */
 
@@ -746,7 +752,6 @@ function defaultRecoveryState(): RecoveryStoreSlice {
     running: false,
     error: null,
     actionError: null,
-    writes: [],
     write: null,
   }
 }
@@ -893,7 +898,6 @@ export function toRecoveryStoreSlice(s: RecoveryStoreSlice): RecoveryStoreSlice 
     running: s.running,
     error: s.error,
     actionError: s.actionError,
-    writes: s.writes,
     write: s.write,
   }
 }
@@ -1177,12 +1181,11 @@ export function parsePersistedState(raw: string): PersistedState | null {
     // 旧值 'profiles' → 'list'；维护视图仍按持久化值恢复（命令面板直达时由 needMaintenance 强制）
     subView: needMaintenance || profilesRaw.subView === 'maintenance' ? 'maintenance' : 'list',
   }
-  // recovery.writes / recovery.write 是内存瞬态（`toPersistedState` 不写它们）：新旧载荷都不带，
-  // 这里显式补空值而不是依赖 `undefined` —— 组件读的是 `writes.some(...)`，但默认值归位后切片形状才完整。
+  // recovery.write 是内存瞬态（`toPersistedState` 不写它）：新旧载荷都不带，这里显式补 null 而不是
+  // 依赖 `undefined` —— 组件读的是 `write?.key`，但默认值归位后切片形状才是完整的。
   const recovery: RecoveryStoreSlice = {
     ...defaultRecoveryState(),
     ...(isRecord(p['recovery']) ? p['recovery'] as Partial<PersistedRecoveryState> : {}),
-    writes: [],
     write: null,
   }
   const libraryRaw = isRecord(p['library']) ? p['library'] as unknown as LibraryStoreSlice : defaultLibraryState()
@@ -1889,15 +1892,17 @@ export class RunStore {
   /* -------------------------------------------- recovery 短写盘动作（内存瞬态） */
 
   /**
-   * 登记一个进行中的恢复面板写盘动作（tech-debt #7 + env-I11）：**按族互斥**，同族只允许一个在飞、
-   * 跨族并行；判定与登记在同一同步段内（中间没有 `await`），两次点击不可能同时通过检查。
-   * 族表与槽位转换在 `recovery/write-slots.ts`（本文件有体量棘轮，逻辑不放这里）。
+   * 登记一个进行中的恢复面板写盘动作（tech-debt #7）。
+   *
+   * 为什么不是宿主 run：这些动作（会话修复 apply / 布局归位 / SAFE MODE 解除 / 锁回收 / 救援开关）
+   * 都是一次同步写盘 + 一个响应，没有 `RunKind` 槽位（`src/core/run-registry.ts` 是固定联合，
+   * 加 kind 要同时改宿主路由），也没有进度可轮询。它们要的只是「切页回来还知道自己在写」。
+   *
+   * 同一时刻只留一个动作：面板上的这些按钮本就互斥（都在同一个恢复面板里），
+   * 单槽让「当前在写什么」永远只有唯一答案，而不是一堆可能互相矛盾的布尔。
    */
-  beginRecoveryWrite(key: string, family: string): boolean {
-    const { ok, next } = beginWriteSlot(this.state.recovery.writes ?? [], key, family, Date.now())
-    if (!ok) return false
-    this.patch({ recovery: { writes: next, write: oldestWrite(next) } })
-    return true
+  beginRecoveryWrite(key: string): void {
+    this.patch({ recovery: { write: { key, startedAt: Date.now() } } })
   }
 
   /**
@@ -1906,9 +1911,8 @@ export class RunStore {
    * 「正在写」的显示抹掉，让用户以为写完了。
    */
   endRecoveryWrite(key: string): void {
-    const next = endWriteSlot(this.state.recovery.writes ?? [], key)
-    if (next === null) return
-    this.patch({ recovery: { writes: next, write: oldestWrite(next) } })
+    if (this.state.recovery.write?.key !== key) return
+    this.patch({ recovery: { write: null } })
   }
 
   /**

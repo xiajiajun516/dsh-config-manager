@@ -13,8 +13,6 @@ type CommonKey =
   | 'history.loading'
   | 'history.corruptedBanner'
   | 'history.corruptedCount'
-  | 'history.corruptedList'
-  | 'history.corruptedHint'
   | 'history.stats.total'
   | 'history.stats.success'
   | 'history.stats.failed'
@@ -26,7 +24,6 @@ type CommonKey =
   | 'history.filter.recent.50'
   | 'history.filter.recent.200'
   | 'history.search.placeholder'
-  | 'history.window.hint'
   | 'history.export.json'
   | 'history.export.markdown'
   | 'history.exported'
@@ -56,8 +53,6 @@ export const zh = {
   'history.loading': '加载迁移历史…',
   'history.corruptedBanner': '检测到无法读取/可能被篡改的历史条目',
   'history.corruptedCount': '{count} 条已跳过 · 不参与导出',
-  'history.corruptedList': '损坏的历史文件',
-  'history.corruptedHint': '插件不读取、也不删除这些文件；需要处理只能手动清理。',
   'history.stats.total': '总数',
   'history.stats.success': '成功',
   'history.stats.failed': '失败',
@@ -69,7 +64,6 @@ export const zh = {
   'history.filter.recent.50': '最近 50 条',
   'history.filter.recent.200': '最近 200 条',
   'history.search.placeholder': '搜索摘要 / 错误 / 分区…',
-  'history.window.hint': '只显示最近 {shown} 条（共 {total} 条）；导出按当前筛选条件生成。',
   'history.export.json': '导出 JSON',
   'history.export.markdown': '导出 Markdown',
   'history.exported': '已导出',
@@ -117,8 +111,6 @@ export const en = {
   'history.loading': 'Loading migration history…',
   'history.corruptedBanner': 'Detected unreadable or possibly tampered history entries',
   'history.corruptedCount': '{count} skipped · not exported',
-  'history.corruptedList': 'Corrupted history files',
-  'history.corruptedHint': 'The plugin neither reads nor deletes these files; clean them up manually if needed.',
   'history.stats.total': 'Total',
   'history.stats.success': 'Success',
   'history.stats.failed': 'Failed',
@@ -130,7 +122,6 @@ export const en = {
   'history.filter.recent.50': 'Latest 50',
   'history.filter.recent.200': 'Latest 200',
   'history.search.placeholder': 'Search summary / error / section…',
-  'history.window.hint': 'Showing the latest {shown} of {total} entries; export follows the current filters.',
   'history.export.json': 'Export JSON',
   'history.export.markdown': 'Export Markdown',
   'history.exported': 'Exported',

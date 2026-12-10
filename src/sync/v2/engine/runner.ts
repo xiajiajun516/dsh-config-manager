@@ -21,7 +21,6 @@ import type { TriggerSource } from '../coordinator/types.ts';
 import { classifyError, toTaskError } from '../coordinator/errors.ts';
 
 import type { SectionProgressEvent } from './executor.ts'
-import { scanTriggerOf, withScanTriggerAsync } from './run-trigger.ts';
 
 /** 只依赖 `runSync` 的结构面：`port.ts` 的 `SyncV2Engine` 天然满足，测试也不必造整个端口。 */
 export interface SyncRunnerEngine {
@@ -74,17 +73,6 @@ export function sectionOfTask(task: SyncTask): SectionId | null {
   const payload = task.payload as { sectionId?: unknown } | null;
   const sectionId = payload?.sectionId;
   return typeof sectionId === 'string' ? (sectionId as SectionId) : null;
-}
-
-/**
- * 从任务恢复出「这一条是谁触发的」。
- *
- * 缺省 `timer`（= 自动档）：队列里没有 trigger 字段的历史任务不可能是用户刚点的那一下，
- * 按自动档处理才是 fail-closed —— 少带插件数据可以补一次手动同步，多带一次则是隐私事故。
- */
-export function triggerOfTask(task: SyncTask): TriggerSource {
-  const payload = task.payload as { trigger?: unknown } | null;
-  return typeof payload?.trigger === 'string' ? (payload.trigger as TriggerSource) : 'timer';
 }
 
 export interface RunPendingOptions {
@@ -224,10 +212,7 @@ export async function runPending(
     });
 
     try {
-      // 触发档跟着**这一条任务**走：自动档下扫描作用域必须按 'auto' 求值（可选分区只放行 auto 档），
-      // 手动任务按 'manual'。用 ALS 而不是改签名，是因为扫描在 diff 下面好几层（见 run-trigger.ts）。
-      const triggerMode = scanTriggerOf(triggerOfTask(task));
-      const result = await withScanTriggerAsync(triggerMode, async () => await engine.runSync(await options.buildRequest(task)));
+      const result = await engine.runSync(await options.buildRequest(task));
       options.onTaskResult?.(task, result);
       await flush();
       const failure = verdictFailure(result);

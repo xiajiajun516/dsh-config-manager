@@ -717,14 +717,7 @@ export interface MergeResolution {
   action: MergeResolutionActionWire;
 }
 
-/**
- * POST /sync/apply-merge 请求 / 响应形状（写动作；过 mutation gate）。
- *
- * 客户端方法 `SyncApi.applyMerge` 已随死代码清理删除（全仓零调用），**宿主端点仍在**
- * （`src/routes/sync.ts` 的 apply-merge）。类型保留：`tests/sync-merge/contract.test.ts`
- * 用它们钉住宿主字段形状，删类型等于连这份契约守卫一起删掉。
- * knip 会把这两个 interface 列为 unused export —— 是为契约保留，不是遗漏。
- */
+/** POST /sync/apply-merge 请求体（写动作；过 mutation gate）。 */
 export interface MergeApplyPayload extends MergePreviewPayload {
   resolutions: MergeResolution[];
 }
@@ -1169,6 +1162,11 @@ export class SyncApi {  readonly t: UiT
     return postJson<SyncPushPreviewView>(SYNC_API.push, { ...payload, preview: true }, this.t, SYNC_OPTS);
   }
 
+  /** 拉取差异预览：拉取远端最新快照 → 只读分析（绝不执行导入） */
+  async pull(payload: SyncPullPayload): Promise<SyncPullReport> {
+    return postJson<SyncPullReport>(SYNC_API.pull, payload, this.t, SYNC_OPTS);
+  }
+
   /**
    * 「拉取即导入」：把远端快照**落地成本机 ZIP**，返回它的路径。
    * 拿到路径后交给导入向导 —— 与从备份文件导入**同一条路径**（可解锁、可选内容、可回滚），
@@ -1327,6 +1325,16 @@ export class SyncApi {  readonly t: UiT
    */
   async mergePreview(payload: MergePreviewPayload = {}): Promise<MergePreviewResponse> {
     return postJson<MergePreviewResponse>(SYNC_API.mergePreview, payload, this.t, SYNC_OPTS);
+  }
+
+  /**
+   * T-ui-merge：按逐项裁决执行合并（写动作，宿主侧过 mutation gate）。
+   *
+   * 返回 pendingConflicts = 执行后**仍**待裁决的分区：界面据此告诉用户
+   * 「跳过 ≠ 已解决，下次同步仍会出现」，而不是把一次带 skip 的执行报成「已解决」。
+   */
+  async applyMerge(payload: MergeApplyPayload): Promise<MergeApplyResponse> {
+    return postJson<MergeApplyResponse>(SYNC_API.applyMerge, payload, this.t, SYNC_OPTS);
   }
 
   /** Phase 7 迁移前咨询（只读健康评分 + 建议）：对远端快照生成咨询报告。 */

@@ -99,10 +99,8 @@ export interface OverviewMetric {
   kind: 'count' | 'state'
   /** 主数字（kind='count'；'—' = 未加载）。 */
   value: string
-  /** 状态文案 key（kind='state' 时必有；UI 用 `overview.state.*` 渲染）。
-   *  开关类（定时备份）用 on/off，连接类（远程同步）用 configured/unconfigured ——
-   *  后者读作「已配置 / 未配置」，比「开启 / 关闭」准确（同步没有开关语义）。 */
-  valueKey?: 'state.on' | 'state.off' | 'state.configured' | 'state.unconfigured'
+  /** 状态文案 key（kind='state' 时必有；UI 用 `overview.state.*` 渲染）。 */
+  valueKey?: 'state.on' | 'state.off'
   metaKey: OverviewMetaKey | null
   /** 附注插值参数（metaParams.time 是 ms 数字字符串，组件层渲染为相对时间）。 */
   metaParams: Record<string, string>
@@ -236,10 +234,9 @@ export function buildOverviewMetrics(inputs: OverviewInputs): OverviewMetric[] {
       key: 'sync',
       kind: 'state',
       value: '',
-      valueKey: sync.configured ? 'state.configured' : 'state.unconfigured',
-      // 未配置时**不给附注**：值已经是「未配置」，再挂一句「未配置」是重复文案。
+      valueKey: sync.configured ? 'state.on' : 'state.off',
       metaKey: !sync.configured
-        ? null
+        ? 'meta.syncOff'
         : autosyncFailed
           ? (failCount >= 2 ? 'meta.autosyncFailCount' : 'meta.autosyncFail')
           : pendingCount > 0

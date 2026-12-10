@@ -1,14 +1,14 @@
 /**
  * Migration History 纯渲染模型单测（node:test，零依赖）。
  * 覆盖：resultBadgeKind 语义、kindLabelKey、分组（空组过滤 / 组内时间倒序）、
- * 统计、最近 N 条过滤、文本子串过滤、保留上限档位。
+ * 统计、最近 N 条过滤、文本子串过滤、filterToQuery。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { StoredMigrationHistoryEntry } from '../core/migration-history.ts';
 import {
   resultBadgeKind, kindLabelKey, groupByKind, summarize, applyRecent, filterByText,
-  retentionPresetValues, collectHistoryKinds, collectHistoryResults, filterByKindResult,
+  filterToQuery, collectHistoryKinds, collectHistoryResults, filterByKindResult,
   formatHistorySections,
   HISTORY_KIND_OPTIONS, HISTORY_RESULT_OPTIONS,
 } from './history-model.ts';
@@ -120,33 +120,9 @@ test('filterByText：按 summary/error/kind/sections 子串匹配（大小写不
   assert.equal(filterByText(entries, '不存在').length, 0);
 });
 
-/* ---------------- A7：保留上限档位按服务端区间收窄 ---------------- */
-
-test('retentionPresetValues：allowedMax 收窄 → 高于上限的档不出现（选了必被 400 拒）', () => {
-  assert.deepEqual(retentionPresetValues(1000, { allowedMin: 0, allowedMax: 2000 }), [0, 500, 1000]);
-});
-
-test('retentionPresetValues：allowedMin 收窄 → 低于下限的档不出现（0 = 不限制同样受区间约束）', () => {
-  assert.deepEqual(retentionPresetValues(500, { allowedMin: 100, allowedMax: 100_000 }), [500, 1000, 5000, 10_000]);
-});
-
-test('retentionPresetValues：当前值越界也保留在档位里（不静默改用户已生效的策略）', () => {
-  assert.deepEqual(retentionPresetValues(8000, { allowedMin: 0, allowedMax: 2000 }), [0, 500, 1000, 8000]);
-  // 已在预设里时不重复
-  assert.deepEqual(retentionPresetValues(500, { allowedMin: 0, allowedMax: 2000 }), [0, 500, 1000]);
-});
-
-test('retentionPresetValues：区间缺失/非法（老宿主 / NaN / min>max）→ 不收窄，退回全预设', () => {
-  const all = [0, 500, 1000, 5000, 10_000];
-  assert.deepEqual(retentionPresetValues(1000, undefined), all);
-  assert.deepEqual(retentionPresetValues(1000, {}), all);
-  assert.deepEqual(retentionPresetValues(1000, { allowedMin: 5000, allowedMax: 100 }), all);
-  assert.deepEqual(retentionPresetValues(1000, { allowedMin: Number.NaN, allowedMax: 2000 }), all);
-});
-
-test('retentionPresetValues：0（不限制）与「未设置」可区分 —— 0 只在区间允许时出现', () => {
-  assert.equal(retentionPresetValues(0, { allowedMin: 0, allowedMax: 100_000 }).includes(0), true);
-  assert.equal(retentionPresetValues(1000, { allowedMin: 100, allowedMax: 100_000 }).includes(0), false);
+test('filterToQuery：只映射已选过滤器', () => {
+  assert.deepEqual(filterToQuery({ query: '' }), {});
+  assert.deepEqual(filterToQuery({ query: 'x', kind: 'import', result: 'success' }), { kind: 'import', result: 'success' });
 });
 
 test('sensitive：纯模型不泄露 secret（kind/results 为枚举）', () => {

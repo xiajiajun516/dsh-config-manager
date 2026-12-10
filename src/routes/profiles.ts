@@ -211,13 +211,7 @@ export function profileRoutes(env: RoutesEnv): WebRoute[] {
       const name = typeof body['name'] === 'string' ? body['name'].trim() : ''
       const allowCurrent = body['allowCurrent'] === true
       try {
-        // 只拦「别的实例」。当前档案的心跳就是本进程自己 —— 它必然在跑，若不排除，
-        // allowCurrent 会被永久遮蔽（env-P07：勾了「仍要删除当前档案」也永远收到
-        // 「请先停止再删除」，而停止按钮并不存在，stopExternal 对自己同样抛 currentProfile）。
-        // 删当前档案的后果由 removeAsync 的 currentProfile + allowCurrent 表达，
-        // 文案已写明「删除后本次运行仍可用，但重启会失败」。
-        const busy = runningView().find((r) => r.name === name && r.current !== true)
-        if (busy !== undefined) throw new DshProfileError('instanceRunning')
+        if (runningView().some((r) => r.name === name)) throw new DshProfileError('instanceRunning')
         // 档案目录是整仓最大的树：异步删除，别让事件循环停摆十几秒（审计 P11-9）。
         await profiles.removeAsync(name, { allowCurrent })
         const historyError = await tryAppendHistory({

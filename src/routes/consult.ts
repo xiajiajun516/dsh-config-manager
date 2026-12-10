@@ -25,7 +25,7 @@ import { dirname, join } from 'node:path'
 /**
  * routes-R1（t47）：受控区**内**的读失败也必须结构化 —— 此前 fs 原文会原样回给浏览器
  * （`ENOENT: no such file or directory, open 'C:\…\staging\staged.zip '`），既泄漏服务端绝对路径，
- * 又把「路径不可用」误报成 5xx。与快照侧同一口径：**机器可读码 + 固定文案**，
+ * 又把「路径不可用」误报成 5xx。与 /snapshots/pin（e2e-F4）同一口径：**机器可读码 + 固定文案**，
  * 永不回显原始 message（含目录自身 → EISDIR 这类「存在但读不了」）。
  *
  * 覆盖 t30 登记的 5 种形态：尾随空格 / 尾随点 / ADS `x.zip:evil` / 区内不存在的文件 → 404；

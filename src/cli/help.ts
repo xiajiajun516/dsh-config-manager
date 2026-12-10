@@ -359,7 +359,7 @@ export const COMMAND_HELP: readonly CommandHelp[] = [
     title: '离线文件级备份',
     usage: 'backup',
     summary: '离线文件级备份（写出后自动自检）',
-    usageLines: ['backup [--sections <a,b,c>] [--include-items <k,k>] [--profile <name>] [--out <path>] [--dry-run] [--data-dir <dir>] [--data-root <dir>]'],
+    usageLines: ['backup [--sections <a,b,c>] [--out <path>] [--dry-run] [--data-dir <dir>] [--data-root <dir>]'],
     description: [
       '把不需要 DSH 运行时就能读的分区打包成 ZIP，结构与 GUI 导出一致：',
       'manifest.json + integrity/checksums.json + 分区目录；落盘后立刻用 verify 同一引擎自检。',
@@ -372,9 +372,7 @@ export const COMMAND_HELP: readonly CommandHelp[] = [
         title: '选项',
         entries: [
           { flag: '--sections <a,b,c>', desc: '分区白名单（缺省 ' + DEFAULT_BACKUP_SECTIONS.join(',') + '）' },
-          { flag: '--include-items <k,k>', desc: '区域级白名单，键形 pluginData:<relPath>（缺省收全部声明区域）' },
-  { flag: '--profile <name>', desc: '读哪个档案安装的插件声明（缺省 web）' },
-  { flag: '--out <path>', desc: '输出 ZIP 路径（缺省导出目录自动命名，绝不覆盖既有文件）' },
+          { flag: '--out <path>', desc: '输出 ZIP 路径（缺省导出目录自动命名，绝不覆盖既有文件）' },
           { flag: '--dry-run', desc: '只打印待打包清单，零写入' },
           { flag: '--data-dir <dir>', desc: '导出目录（缺省 $DSH_HOME/dsh-config-manager/exports）' },
           { flag: '--data-root <dir>', desc: '插件数据根 dataDir（自定义时必须显式传）' },

@@ -407,14 +407,8 @@ export interface RecoveryLockStatus {
 /** POST /recovery/lock/recover 响应（显式回收 stale 残留锁；拒绝时 ok=false）。 */
 export interface RecoveryLockRecoverResult {
   ok: boolean;
-  /** 是否**真的**移除了 stale inode（ok=true 时才可能为 true；界面判据必须看它，不看 ok） */
   removed: boolean;
   state: string;
-  /**
-   * 拒绝时的人话原因（`core/recovery-orchestrator.ts` 的拒绝分支回传，已按界面语言本地化）。
-   * 成功时缺省。此前类型没声明它，客户端只能按可选字段硬读；env-D09 起由类型钉住。
-   */
-  reason?: string;
 }
 
 /**
