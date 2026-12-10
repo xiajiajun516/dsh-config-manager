@@ -1,0 +1,510 @@
+{
+  "settle": 1600,
+  "threshold": 8,
+  "passedNote": {
+    "library": 0.7,
+    "import": 4.4,
+    "library-delete": 7.7,
+    "env-health": 7.19,
+    "market-install": 8.64,
+    "sync-v2-tasks": 9.34,
+    "env-repair": 9.33
+  },
+  "rows": [
+    {
+      "screen": "about",
+      "space": "three-pages",
+      "cur": 15.15,
+      "ink": 9.04,
+      "gap": 5.15,
+      "room": 6.11,
+      "band": "A",
+      "note": "CSS 仍有可能"
+    },
+    {
+      "screen": "about-release-notes",
+      "space": "three-pages",
+      "cur": 27.94,
+      "ink": 26.41,
+      "gap": 17.94,
+      "room": 1.53,
+      "band": "C",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "about-update",
+      "space": "three-pages",
+      "cur": 60.78,
+      "ink": 57.46,
+      "gap": 50.78,
+      "room": 3.32,
+      "band": "C",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "activity",
+      "space": "three-pages",
+      "cur": 14.38,
+      "ink": 9,
+      "gap": 4.38,
+      "room": 5.38,
+      "band": "A",
+      "note": "CSS 仍有可能"
+    },
+    {
+      "screen": "activity-cancel",
+      "space": "three-pages",
+      "cur": 37.31,
+      "ink": 35.64,
+      "gap": 27.31,
+      "room": 1.67,
+      "band": "C",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "chat-entry",
+      "space": "market-chat",
+      "cur": 8.49,
+      "ink": 8.47,
+      "gap": -1.51,
+      "room": 0.02,
+      "band": "A",
+      "note": "CSS 仍有可能"
+    },
+    {
+      "screen": "chat-rollback-preview",
+      "space": "market-chat",
+      "cur": 26.86,
+      "ink": 26.86,
+      "gap": 16.86,
+      "room": 0,
+      "band": "C",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "env-cleanup",
+      "space": "environment-page",
+      "cur": 88.11,
+      "ink": 88.11,
+      "gap": 78.11,
+      "room": 0,
+      "band": "C",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "env-health",
+      "space": "environment-page",
+      "cur": 20.97,
+      "ink": 14.04,
+      "gap": 10.97,
+      "room": 6.93,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "env-health-attention",
+      "space": "environment-page",
+      "cur": 26.17,
+      "ink": 15.95,
+      "gap": 16.17,
+      "room": 10.22,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "env-incident-drawer",
+      "space": "environment-page",
+      "cur": 29.01,
+      "ink": 12.96,
+      "gap": 19.01,
+      "room": 16.05,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "env-profile-drawer",
+      "space": "environment-page",
+      "cur": 42.66,
+      "ink": 42.66,
+      "gap": 32.66,
+      "room": 0,
+      "band": "C",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "env-profiles",
+      "space": "environment-page",
+      "cur": 22.56,
+      "ink": 15.04,
+      "gap": 12.56,
+      "room": 7.52,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "env-repair",
+      "space": "environment-page",
+      "cur": 12.59,
+      "ink": 7.34,
+      "gap": 2.59,
+      "room": 5.25,
+      "band": "A",
+      "note": "CSS 仍有可能"
+    },
+    {
+      "screen": "env-repair-layout",
+      "space": "environment-page",
+      "cur": 19.6,
+      "ink": 14.95,
+      "gap": 9.6,
+      "room": 4.65,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "env-repair-sessions",
+      "space": "environment-page",
+      "cur": 19.92,
+      "ink": 14.8,
+      "gap": 9.92,
+      "room": 5.12,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "env-rollback",
+      "space": "environment-page",
+      "cur": 18.55,
+      "ink": 13.89,
+      "gap": 8.55,
+      "room": 4.66,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "env-rollback-preview",
+      "space": "environment-page",
+      "cur": 23.58,
+      "ink": 19.05,
+      "gap": 13.58,
+      "room": 4.53,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "env-space",
+      "space": "environment-page",
+      "cur": 19.96,
+      "ink": 14.05,
+      "gap": 9.96,
+      "room": 5.91,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "export",
+      "space": "home-page",
+      "cur": 11.73,
+      "ink": 7.77,
+      "gap": 1.73,
+      "room": 3.96,
+      "band": "A",
+      "note": "CSS 仍有可能"
+    },
+    {
+      "screen": "foreign",
+      "space": "home-page",
+      "cur": 14.83,
+      "ink": 5.77,
+      "gap": 4.83,
+      "room": 9.06,
+      "band": "A",
+      "note": "CSS 仍有可能"
+    },
+    {
+      "screen": "history",
+      "space": "three-pages",
+      "cur": 25.79,
+      "ink": 9.67,
+      "gap": 15.79,
+      "room": 16.12,
+      "band": "A",
+      "note": "CSS 仍有可能"
+    },
+    {
+      "screen": "home",
+      "space": "home-page",
+      "cur": 17.05,
+      "ink": 9.99,
+      "gap": 7.05,
+      "room": 7.06,
+      "band": "A",
+      "note": "CSS 仍有可能"
+    },
+    {
+      "screen": "home-recent-runs",
+      "space": "three-pages",
+      "cur": 16.98,
+      "ink": 10.04,
+      "gap": 6.98,
+      "room": 6.94,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "import",
+      "space": "home-page",
+      "cur": 4.4,
+      "ink": 2.92,
+      "gap": -5.6,
+      "room": 1.48,
+      "band": "A",
+      "note": "CSS 仍有可能"
+    },
+    {
+      "screen": "import-detail",
+      "space": "home-page",
+      "cur": 16.47,
+      "ink": 7.48,
+      "gap": 6.47,
+      "room": 8.99,
+      "band": "A",
+      "note": "CSS 仍有可能"
+    },
+    {
+      "screen": "library",
+      "space": "library-page",
+      "cur": 0.73,
+      "ink": 10.7,
+      "gap": -9.27,
+      "room": -9.97,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "market-browse",
+      "space": "market-chat",
+      "cur": 15.72,
+      "ink": 13.84,
+      "gap": 5.72,
+      "room": 1.88,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "market-browse-dark",
+      "space": "market-chat",
+      "cur": 99.41,
+      "ink": 98.33,
+      "gap": 89.41,
+      "room": 1.08,
+      "band": "C",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "market-detail",
+      "space": "market-chat",
+      "cur": 22.46,
+      "ink": 12.56,
+      "gap": 12.46,
+      "room": 9.9,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "market-detail-dark",
+      "space": "market-chat",
+      "cur": 99.59,
+      "ink": 99.52,
+      "gap": 89.59,
+      "room": 0.07,
+      "band": "C",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "market-dialogs",
+      "space": "market-chat",
+      "cur": 16.92,
+      "ink": 12.11,
+      "gap": 6.92,
+      "room": 4.81,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "market-install",
+      "space": "market-chat",
+      "cur": 12.95,
+      "ink": 3.83,
+      "gap": 2.95,
+      "room": 9.12,
+      "band": "A",
+      "note": "CSS 仍有可能"
+    },
+    {
+      "screen": "market-myconfigs",
+      "space": "market-chat",
+      "cur": 25.53,
+      "ink": 15.74,
+      "gap": 15.53,
+      "room": 9.79,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "picker",
+      "space": "home-page",
+      "cur": 35.55,
+      "ink": 35.55,
+      "gap": 25.55,
+      "room": 0,
+      "band": "C",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "schedule",
+      "space": "home-page",
+      "cur": 31.33,
+      "ink": 26.67,
+      "gap": 21.33,
+      "room": 4.66,
+      "band": "C",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "sync-autosync",
+      "space": "sync-page",
+      "cur": 24.49,
+      "ink": 24.04,
+      "gap": 14.49,
+      "room": 0.45,
+      "band": "C",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "sync-banners",
+      "space": "sync-page",
+      "cur": 37.49,
+      "ink": 36.6,
+      "gap": 27.49,
+      "room": 0.89,
+      "band": "C",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "sync-channel-config",
+      "space": "sync-page",
+      "cur": 29.52,
+      "ink": 29.01,
+      "gap": 19.52,
+      "room": 0.51,
+      "band": "C",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "sync-channel-menu",
+      "space": "sync-page",
+      "cur": 13.45,
+      "ink": 12.36,
+      "gap": 3.45,
+      "room": 1.09,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "sync-confirm",
+      "space": "sync-page",
+      "cur": 12.86,
+      "ink": 8.37,
+      "gap": 2.86,
+      "room": 4.49,
+      "band": "A",
+      "note": "CSS 仍有可能"
+    },
+    {
+      "screen": "sync-conflict",
+      "space": "sync-page",
+      "cur": 10.45,
+      "ink": 5.88,
+      "gap": 0.45,
+      "room": 4.57,
+      "band": "A",
+      "note": "CSS 仍有可能"
+    },
+    {
+      "screen": "sync-diff",
+      "space": "sync-page",
+      "cur": 22.56,
+      "ink": 21.7,
+      "gap": 12.56,
+      "room": 0.86,
+      "band": "C",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "sync-main",
+      "space": "sync-page",
+      "cur": 18.66,
+      "ink": 17.87,
+      "gap": 8.66,
+      "room": 0.79,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "sync-push-preview",
+      "space": "sync-page",
+      "cur": 41.98,
+      "ink": 41.16,
+      "gap": 31.98,
+      "room": 0.82,
+      "band": "C",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "sync-restore",
+      "space": "sync-page",
+      "cur": 16.55,
+      "ink": 15.43,
+      "gap": 6.55,
+      "room": 1.12,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "sync-settings",
+      "space": "sync-page",
+      "cur": 12.46,
+      "ink": 12.37,
+      "gap": 2.46,
+      "room": 0.09,
+      "band": "B",
+      "note": "CSS 数学上封闭"
+    },
+    {
+      "screen": "sync-v2-tasks",
+      "space": "sync-page",
+      "cur": 9.34,
+      "ink": 8.25,
+      "gap": -0.66,
+      "room": 1.09,
+      "band": "A",
+      "note": "CSS 仍有可能"
+    },
+    {
+      "screen": "sync-workdir",
+      "space": "sync-page",
+      "cur": 10.42,
+      "ink": 9.3,
+      "gap": 0.42,
+      "room": 1.12,
+      "band": "A",
+      "note": "CSS 仍有可能"
+    }
+  ],
+  "bands": {
+    "A": 15,
+    "B": 19,
+    "C": 15
+  }
+}
