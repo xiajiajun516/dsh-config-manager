@@ -19,11 +19,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { ConfigManagerApi } from '../api.ts'
-import { Badge, Banner, Button, Card } from '../common/primitives/ui.tsx'
-import { SectionCard } from '../common/layout/index.ts'
-import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { Skeleton } from '../common/feedback/Skeleton.tsx'
-import { CopyButton } from '../common/primitives/CopyButton.tsx'
+import { Badge, Banner, Button, Card } from '../common/ui.tsx'
+import { ErrorBanner } from '../common/ErrorBanner.tsx'
+import { Skeleton } from '../common/Skeleton.tsx'
+import { CopyButton } from '../common/CopyButton.tsx'
 import { ABOUT_CLI, ABOUT_LINKS, ABOUT_META, aboutStatusRows, aboutUpdateView, buildFeedbackSnippet } from './about-view.ts'
 import type { AboutStatusRows, AboutUpdateView } from './about-view.ts'
 import { ReleaseNotesDialog } from './ReleaseNotesDialog.tsx'
@@ -70,12 +69,6 @@ function writeAppliedVersion(version: string, storage: Pick<Storage, 'setItem'> 
 export interface AboutPanelProps {
   api: ConfigManagerApi
   t: TranslateNS<'config-manager'>
-  /**
-   * 打开「环境 → 维护与诊断」子视图（由壳层注入，与命令面板 `maintenance.open` 同一条路径）。
-   * 不传 → 那颗钮不渲染（老调用方零改动）。
-   * 为什么放在「访问范围」卡：换入口读不到数据时，用户下一站就是维护与诊断（issue #126 的排查路径）。
-   */
-  onOpenMaintenance?: () => void
 }
 
 interface AboutUiState {
@@ -88,7 +81,7 @@ interface AboutUiState {
 
 const initial: AboutUiState = { loading: true, loadError: null, rows: null }
 
-export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
+export function AboutPanel({ api, t }: AboutPanelProps) {
   const [state, setState] = useState<AboutUiState>(initial)
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false)
   const patch = (p: Partial<AboutUiState>): void => setState((s) => ({ ...s, ...p }))
@@ -207,7 +200,8 @@ export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
       {/* 插件版本更新检查（2026-09）：只读探测 npm latest + 给一条可复制的升级命令。
           为什么放在「关于」页：这是用户唯一会主动查看「我装的是哪一版」的地方；
           检查失败如实显示原因并允许重试，绝不显示成「已是最新」。 */}
-      <SectionCard title={t('about.update.title')} tooltip={t('about.update.offline')}>
+      <Card>
+        <span className={css.groupLabel} title={t('about.update.offline')}>{t('about.update.title')}</span>
         <div className={css.statRow}>
           {state.rows !== null && (
             <Badge kind="info">{t('about.update.current', { version: state.rows.version })}</Badge>
@@ -265,10 +259,11 @@ export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
             {updateChecked.cached ? t('about.update.sourceCached') : t('about.update.sourceFresh')}
           </div>
         )}
-      </SectionCard>
+      </Card>
 
       {/* 相关链接卡：Star 主按钮 + 仓库/文档/Issues 链接行 + 作者行（全部外链） */}
-      <SectionCard title={t('about.links')}>
+      <Card>
+        <span className={css.groupLabel}>{t('about.links')}</span>
         <div className={css.actionRow}>
           {/* 只有一颗 primary 的纪律：本页的 primary 属于「立即更新」（更新卡），
               Star 是外链邀请、与更新抢同一层强调时，用户会先看见「去点赞」而错过更新。
@@ -292,10 +287,11 @@ export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
             {ABOUT_META.author}
           </a>
         </div>
-      </SectionCard>
+      </Card>
 
       {/* P1-⑩：CLI 救援工具引导卡（GUI 里唯一能发现 CLI 的地方；独立安装、DSH 挂了也能用） */}
-      <SectionCard title={t('about.cli.title')} tooltip={t('about.cli.hint')}>
+      <Card>
+        <span className={css.groupLabel} title={t('about.cli.hint')}>{t('about.cli.title')}</span>
         <pre className={css.cliCommand}>{ABOUT_CLI.installCommand}</pre>
         {/* A3：约 60 字符的安装命令此前只能手选；复制按钮与「复制升级命令」同款原语 */}
         <div className={css.actionRow}>
@@ -314,20 +310,14 @@ export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
         <div className={css.actionRow}>
           <Button href={ABOUT_CLI.docsUrl}>{t('about.cli.docs')}</Button>
         </div>
-      </SectionCard>
+      </Card>
 
       {/* issue #126：访问范围（宿主 --host 局域网地址 / 反代 → 页面能开、数据读不到）。
           放在 CLI 卡之后：两者回答同一个问题「换个入口还能不能用」，用户排查时一起看到。 */}
-      <SectionCard title={t('about.access.title')}>
+      <Card>
+        <span className={css.groupLabel}>{t('about.access.title')}</span>
         <div className={css.hint}>{t('about.access.hint')}</div>
-        {/* 稿上的「去维护与诊断」：换入口读不到数据时，下一站就是维护与诊断（磁盘 / 会话体检 / 救援）。
-            去向必须是**维护子视图**，只把用户送到环境页的档案列表等于没送到（§4.4 同一条纪律）。 */}
-        {onOpenMaintenance !== undefined && (
-          <div className={css.actionRow}>
-            <Button onClick={onOpenMaintenance}>{t('about.access.open')}</Button>
-          </div>
-        )}
-      </SectionCard>
+      </Card>
 
       {/* 版本更新内容弹窗（支持向下无限滚动加载） */}
       <ReleaseNotesDialog

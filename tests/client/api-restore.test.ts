@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ConfigManagerApi, CONFIG_MANAGER_API, ConfigManagerApiError } from '../../src/client/api.ts';
-import { zhUiT } from '../../src/ui/i18n/i18n.ts';
+import { zhUiT } from '../../src/ui/i18n.ts';
 import type { SnapshotMeta } from '../../src/core/restore.ts';
 
 interface FetchCall {

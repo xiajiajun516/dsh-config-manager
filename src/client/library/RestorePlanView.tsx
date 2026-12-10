@@ -16,14 +16,14 @@ import type { RestorePlan } from '../../core/restore.ts'
 import type { ChangeStatSkipReason, RestoreChangeSummary, SnapshotFileDiff, SnapshotFileDiffReason } from '../../core/snapshot-diff.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { toRestorePlanView, withLoadedStatus, type RestorePlanRow } from '../../ui/backup/restore-plan-view.ts'
-import { DiffTable } from '../common/data/DiffTable.tsx'
-import { formatBytes } from '../../ui/shell/report.ts'
-import { Badge, Banner, Chip } from '../common/primitives/ui.tsx'
-import type { BadgeKind } from '../../ui/shell/badge-tone.ts'
-import { SkeletonTable } from '../common/feedback/Skeleton.tsx'
-import { ExpandChevron } from '../common/primitives/Icon.tsx'
-import { Collapse } from '../common/primitives/Motion.tsx'
+import { toRestorePlanView, withLoadedStatus, type RestorePlanRow } from '../../ui/restore-plan-view.ts'
+import { DiffTable } from '../common/DiffTable.tsx'
+import { formatBytes } from '../../ui/report.ts'
+import { Badge, Banner, Chip } from '../common/ui.tsx'
+import type { BadgeKind } from '../../ui/badge-tone.ts'
+import { SkeletonTable } from '../common/Skeleton.tsx'
+import { ExpandChevron } from '../common/Icon.tsx'
+import { Collapse } from '../common/Motion.tsx'
 import css from '../config-manager.module.css'
 
 /** 单文件差异加载状态（打开行时懒加载）。 */
@@ -126,12 +126,10 @@ function DiffPane({ state, t }: { state: DiffState; t: TranslateNS<'config-manag
   return (
     <div className={css.diffPane}>
       {diff.degraded && <div className={css.hint}>{t('snapshots.plan.diffDegraded')}</div>}
-      {/* 单列统一差异（2026-12-08 用户定案）：与同步页 `.sy-rs-diff` 同形 —— 红减绿增、
-          等宽、左缩进，不再画左右两栏。回滚点那边仍用双栏（`DiffTable` 的缺省布局），
-          所以这里是**按调用方选布局**，不是把共享原语改成单列。 */}
       <DiffTable
         hunks={diff.hunks}
-        layout="unified"
+        beforeLabel={t('snapshots.plan.beforeLabel')}
+        afterLabel={t('snapshots.plan.afterLabel')}
         sanitize={redact}
       />
     </div>
@@ -180,12 +178,12 @@ export function RestorePlanView({ api, t, snapshotId, plan, changeSummary }: Res
       <div className={css.statRow}>
         {/* 摘要徽章：稿上是 4px 方角 + 同色细描边。只叠屏私有修饰类（.restorePlanStatBadge），
             .badge 本体的药丸形态是全站基线，不在这里改。 */}
-        {stats.changed > 0 && <Badge kind="info" size="stat">{t('snapshots.plan.changed', { count: String(stats.changed) })}</Badge>}
-        {stats.added > 0 && <Badge kind="ok" size="stat">{t('snapshots.plan.added', { count: String(stats.added) })}</Badge>}
-        {stats.deleted > 0 && <Badge kind="error" size="stat">{t('snapshots.plan.deleted', { count: String(stats.deleted) })}</Badge>}
-        {stats.plugins > 0 && <Badge kind="warn" size="stat">{t('snapshots.plan.plugins', { count: String(stats.plugins) })}</Badge>}
-        {stats.hints > 0 && <Badge kind="warn" size="stat">{t('snapshots.plan.hints', { count: String(stats.hints) })}</Badge>}
-        {stats.skips > 0 && <Badge kind="info" size="stat">{t('snapshots.plan.skips', { count: String(stats.skips) })}</Badge>}
+        {stats.changed > 0 && <Badge kind="info" className={css.restorePlanStatBadge}>{t('snapshots.plan.changed', { count: String(stats.changed) })}</Badge>}
+        {stats.added > 0 && <Badge kind="ok" className={css.restorePlanStatBadge}>{t('snapshots.plan.added', { count: String(stats.added) })}</Badge>}
+        {stats.deleted > 0 && <Badge kind="error" className={css.restorePlanStatBadge}>{t('snapshots.plan.deleted', { count: String(stats.deleted) })}</Badge>}
+        {stats.plugins > 0 && <Badge kind="warn" className={css.restorePlanStatBadge}>{t('snapshots.plan.plugins', { count: String(stats.plugins) })}</Badge>}
+        {stats.hints > 0 && <Badge kind="warn" className={css.restorePlanStatBadge}>{t('snapshots.plan.hints', { count: String(stats.hints) })}</Badge>}
+        {stats.skips > 0 && <Badge kind="info" className={css.restorePlanStatBadge}>{t('snapshots.plan.skips', { count: String(stats.skips) })}</Badge>}
         {(stats.addedLines > 0 || stats.removedLines > 0) && (
           <span className={css.diffStatTotal}>
             <span className={css.diffStatAdd}>+{stats.addedLines}</span>

@@ -31,7 +31,7 @@ import type { ExecutedItem, ImportIneffectiveItem, ImportPlan } from '../core/ty
 import type { MsgFunc } from '../core/msg-types.ts';
 import { registerMessageCatalog } from '../core/engine-locale.ts';
 import { planItemsNeedRestart } from '../core/analyzer-ineffective.ts';
-import { PLUGIN_NPM_ITEM_PREFIX } from '../adapters/plugin/plugins.ts';
+import { PLUGIN_NPM_ITEM_PREFIX } from '../adapters/plugins.ts';
 import type { MergeConflict } from './merge-types.ts';
 import type { GranularMergeHooks, GranularMergeOutcome } from './workspace-merge.ts';
 import { isBundlesOnlyEntry } from '../core/plugin-cli.ts';
@@ -349,7 +349,7 @@ export function mergePluginsSection(
  * 一个计划项是否走 **npm 安装/升级通道**（issue #152 / D-6 的唯一判据，审计 AUD-D2-1）。
  *
  * `plugin:<pkg>` 是 `PluginsAdapter.applyItem` 自己用来分派到安装分支的既有形状
- * （`adapters/plugin/plugins.ts` 导出的 `PLUGIN_NPM_ITEM_PREFIX`），这里复用同一个常量、不另立第二套前缀判断。
+ * （`adapters/plugins.ts` 导出的 `PLUGIN_NPM_ITEM_PREFIX`），这里复用同一个常量、不另立第二套前缀判断。
  * 插件分区里还有两种**非 npm** 的 `Update`，绝不能连带摘掉（它们是配置写入）：
  * - `patch:<lineId>` → 写 `cordis.patch.yml` 的行（adapter 也按 `patch:` 前缀分派）；
  * - `plugins:pnpm-workspace` → 写 `pnpm-workspace.yaml`；
@@ -403,7 +403,7 @@ export interface SkippedApplyItem {
 }
 
 // issue #154：未生效项按类别分句（逐项原因照旧，这条只说清规模）。
-// 第四档 `bundle-declare`（宿主自带层只声明、不进 npm 通道）来自 `src/adapters/plugin/plugins.ts` 的
+// 第四档 `bundle-declare`（宿主自带层只声明、不进 npm 通道）来自 `src/adapters/plugins.ts` 的
 // `BUNDLE_DECLARE_CATEGORY`：同值两处；该常量未随适配器导出，这里保留本地副本。
 const BUNDLE_DECLARE_CATEGORY = 'bundle-declare';
 const zh = {

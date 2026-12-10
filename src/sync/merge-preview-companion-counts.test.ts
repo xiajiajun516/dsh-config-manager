@@ -27,7 +27,7 @@ import type { MergePreviewSectionView } from './merge-preview-view.ts';
 import type { SyncSnapshot, SyncSnapshotMeta, SyncTransport } from './transport.ts';
 import { computeSnapshotMeta } from './transport.ts';
 import { createAdapters } from '../adapters/index.ts';
-import { AttachmentsAdapter, resetAttachmentsScanCache } from '../adapters/attachments/attachments.ts';
+import { AttachmentsAdapter, resetAttachmentsScanCache } from '../adapters/attachments.ts';
 import { makeContext, MemSnapshotStore } from '../adapters/test-helpers.ts';
 import { Importer } from '../core/importer.ts';
 import type { ConfigAdapter, HostContext } from '../core/types.ts';

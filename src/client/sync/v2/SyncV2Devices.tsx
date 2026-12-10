@@ -10,7 +10,7 @@
  */
 
 import type { TranslateNS } from '../../client-types.ts'
-import { Badge, Card, Empty } from '../../common/primitives/ui.tsx'
+import { Badge, Card, Empty } from '../../common/ui.tsx'
 import css from '../../config-manager.module.css'
 import { SyncV2UnavailableNote } from './SyncV2UnavailableNote.tsx'
 import { ELAPSED_LABEL_KEYS } from './v2-labels.ts'

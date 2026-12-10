@@ -6,7 +6,7 @@
  * 回滚时 existed=true 的条目如实标记「值需人工补录」。
  */
 import { engineMsg } from './messages-core.ts';
-import { splitRootRef, storedAbsoluteToOsPath } from './plugin-data-registry.ts';
+import { splitRootRef } from './plugin-data-registry.ts';
 import fs from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -252,10 +252,6 @@ export function resolveFileTarget(ctx: HostContext, adapter: SectionId, ref: str
   if (sectionFileRoot(adapter) === 'osHome') {
     const parsed = splitRootRef(ref);
     if (parsed !== null && parsed.root === 'dshHome') return path.join(ctx.homeDir, parsed.rel);
-    if (parsed !== null && parsed.root === 'absolute') {
-      const osPath = storedAbsoluteToOsPath(parsed.rel);
-      if (osPath !== null) return path.resolve(osPath);
-    }
     return path.join(osHomeDirOf(ctx), FILE_BASES[adapter] ?? '', parsed !== null ? parsed.rel : ref);
   }
   // plugins 分区的 pnpm-workspace.yaml：位于 profiles/<profile>/ 下（非 FILE_BASES 静态基准）
@@ -287,18 +283,6 @@ export function resolveFileTargetWithFs(
   const parsed = sectionFileRoot(adapter) === 'osHome' ? splitRootRef(ref) : null;
   if (parsed !== null && parsed.root === 'dshHome') {
     return { fs: ctx.fs, abs: path.join(ctx.homeDir, parsed.rel), rel: parsed.rel };
-  }
-  if (parsed !== null && parsed.root === 'absolute') {
-    const osPath = storedAbsoluteToOsPath(parsed.rel);
-    if (osPath === null) {
-      throw new Error(engineMsg('adapter.pluginDataPathNotAllowed', { path: ref }));
-    }
-    const abs = path.resolve(osPath);
-    const fsFacade = ctx.absoluteFsOf?.(path.dirname(abs));
-    if (fsFacade === undefined) {
-      throw new Error(engineMsg('adapter.pluginDataAbsoluteUnsupported', { path: parsed.rel }));
-    }
-    return { fs: fsFacade, abs, rel: path.basename(abs) };
   }
   return {
     fs: fsForSection(ctx, adapter),

@@ -21,8 +21,7 @@
 - **EOL 由根 `.gitattributes` 钉死**，源码字面量守卫须在读取入口折 LF；pnpm 11 `minimumReleaseAge` 会让 `@latest` 装旧版 —— 用精确版本或设 0。
 - **`import` 均带 `.ts`**；`import type` 强制（`verbatimModuleSyntax`）；类型合并用 `declare module` + `import type{}`。
 - **依赖**：运行时只有 `js-yaml`（peer 是 DSH 官方包）；不加 UI/CSS/图标/动画/工具库，不引已准入库的同类替代；新增后同步 `package.json` + `package-lock.json`（两处 + 根对象）。
-- **复用优先**：新建 Component/Hook/Utility/Style/Type/API 前 ①Reuse ②Extend ③Refactor ④Create；查库序 `src/client/common/`（六子目录）→ `src/ui/` → `src/core/` → `src/utils/` → `src/security/` → `DESIGN.md`。
-- **`src/ui/` 按流程分 14 个目录**（阶段 5.5）：`sync/` `import/` `export/` `session/` `rollback/` `backup/` `selection/` `coverage/` `i18n/` `library/` `profiles/` `overview/` `foreign/` `shell/`；新文件先判归属流程，不属于任何流程才进 `shell/`。
+- **复用优先**：新建 Component/Hook/Utility/Style/Type/API 前 ①Reuse ②Extend ③Refactor ④Create；查库序 `src/client/common/*` → `src/ui/*` → `src/core/*` → `src/utils/*` → `src/security/*` → `DESIGN.md`。
 - **根目录只放**对外文档（`README*`/`CHANGELOG`/`SECURITY`/`LICENSE`）与协作规范，其余进 `docs/`。
 
 ### 安全不变量（不得破坏）
@@ -85,7 +84,7 @@
 - **分区放行逐分区、不是布尔**：`syncSectionCatalog` 由注册表派生；放行只看构造期 `optInSections`；自动同步与 model-tools 只传 `'auto'` 档。
 - **索引条件写**：远端改过即中止、绝不覆盖别人；gist 例外 = 不做条件头（PATCH 回 400），改写后复核、冲突报 `index-conflict`。
 - **快照不进机器专属路径**（导出剥 store/cache、写回保留本机）；S3 授权头逐字序列化；祖先副本只落密文。
-- **「本地有改动」与导出载荷须同一份字节**：`hasLocalChanges` 比 `hashSection(export())` ⇒ 比对里剔掉的易变字段须同时从载荷剔除，否则每轮轮询都真推一次；身份字节只有 `src/adapters/files/file-collection.ts` 的 `comparableContent()` 一处。
+- **「本地有改动」与导出载荷须同一份字节**：`hasLocalChanges` 比 `hashSection(export())` ⇒ 比对里剔掉的易变字段须同时从载荷剔除，否则每轮轮询都真推一次；身份字节只有 `src/adapters/file-collection.ts` 的 `comparableContent()` 一处。
 - **脱敏剥空的叶子不覆盖本机明文**：patch 行带 `redactedPaths`（缺省=未知→保守）；导入为空、本机非空且未逐行确认时保留本机并告警（给行 id 与路径、不含值）；合并不得用全局 `replace` 兜底未裁决叶级 Conflict，留下的进 `review`，终态不得「成功且零告警」（判据 → `docs/evidence/sync-channel.md`）。
 - **会话管理五条**：远端保留接 GFS（刚 push 恒保留）；重定基贯通（`sourceHome`，缺则不猜）；`sessionsInclude` 优先于 `sessionsLimit`；blob 仓缺 blob 硬失败、加密快照永不外置；墓碑不删本机数据。
 - **git 通道只碰同步内容**：clone 走 partial+sparse（sparse 面 = `SYNC_ROOT_DIRS`，与 `ADOPT_ROOT_ALLOW` 同源），老 git 回落全量；`--filter` 只给 promisor 副本。

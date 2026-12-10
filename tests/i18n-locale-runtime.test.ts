@@ -21,7 +21,7 @@ import {
   uiZh,
   zhUiT,
   type UiTextKey,
-} from '../src/ui/i18n/i18n.ts';
+} from '../src/ui/i18n.ts';
 
 /** 一组覆盖不同分组的键（值 zh/en 都不同，能区分两种语言）。 */
 const SAMPLE_KEYS: readonly UiTextKey[] = [

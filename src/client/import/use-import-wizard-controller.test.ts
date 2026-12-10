@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-import { ConfigManagerApiError } from '../common/infra/http.ts'
+import { ConfigManagerApiError } from '../common/http.ts'
 import {
   consultFailureError,
   unlockArchiveThenAnalyze,

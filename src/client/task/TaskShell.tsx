@@ -19,7 +19,7 @@
  */
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
-import { Button } from '../common/primitives/ui.tsx'
+import { Button } from '../common/ui.tsx'
 import css from '../config-manager.module.css'
 
 export interface TaskShellProps {
@@ -74,7 +74,7 @@ export function TaskShell({ title, backLabel, onBack, escToClose = false, traili
       <header className={css.taskHead}>
         <Button size="sm" onClick={onBack}>{backLabel}</Button>
         <span className={css.taskTitle}>{title}</span>
-        <span className={css.statusSpacer} />
+        <span className={css.spacer} />
         {trailing}
       </header>
       <div ref={bodyRef} className={css.taskBody}>{children}</div>

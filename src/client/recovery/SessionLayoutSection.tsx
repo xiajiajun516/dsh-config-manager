@@ -8,7 +8,7 @@
  */
 import { useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, StatusDot } from '../common/primitives/ui.tsx'
+import { Badge, Banner, Button, StatusDot } from '../common/ui.tsx'
 import {
   sessionLayoutApplyItems,
   sessionLayoutCandidates,
@@ -22,9 +22,9 @@ import {
   sessionLayoutSectionState,
   type SessionLayoutApplyView,
   type SessionLayoutPlanView,
-} from '../../ui/session/session-layout-view.ts'
-import type { SessionHealthResponse } from '../../ui/session/session-inventory-view.ts'
-import { sessionIssuesText } from '../../ui/session/session-issue-labels.ts'
+} from '../../ui/session-layout-view.ts'
+import type { SessionHealthResponse } from '../../ui/session-inventory-view.ts'
+import { sessionIssuesText } from '../../ui/session-issue-labels.ts'
 import { redact } from '../../security/redaction.ts'
 import { WRITE_KEY, useRecoveryWriteKeys, withRecoveryWrite } from './use-recovery-write.ts'
 import type { LayoutRecoveryApi } from './recovery-api.ts'
@@ -46,7 +46,7 @@ const redactErrorText = (err: unknown): string => redact(err instanceof Error ? 
  * 不同 —— 靠门前置 + 索引刷新必须成功 + 失败逐条回滚；宿主没给索引刷新端口时**一条也不执行**。
  *
  * 硬约束：**本组件不做任何业务判断** —— 候选筛选 / keep 完整性 / 可否提交 / 逐条状态与计数全在
- * `ui/session/session-layout-view.ts`（含「未执行 / 已回滚不得算成功」的判定），组件只装配与渲染。
+ * `ui/session-layout-view.ts`（含「未执行 / 已回滚不得算成功」的判定），组件只装配与渲染。
  */
 interface SessionLayoutSectionProps {
   recoveryApi: LayoutRecoveryApi

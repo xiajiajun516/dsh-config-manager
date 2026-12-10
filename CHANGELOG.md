@@ -95,12 +95,6 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
-- **导出页「本次将导出」的三列现在共用同一条左边缘**：分区名、条目数、体积各成一列，每个数字都落在固定的列位上；以前每行按自己的分区名长度分配空隙，一列数字看起来像手写清单。
-  **The "what will be exported" rows now share one left edge per column**: section name, item count and size each sit in a fixed column, so the numbers line up down the list instead of drifting with each section name's length.
-
-- **产物库的每一行现在都能展开**：以前展开键被行内的「导入」按钮压住，点它其实点到了导入，24 行全部展不开；现在详情稳定展开在本行下方，点整行也能开合。
-  **Every artifact row now expands**: the expand control used to sit underneath the row's "Import" button, so clicking it triggered import instead and no row in the library could open; details now open below the row, and clicking the row itself toggles it too.
-
 - **当前运行中的档案不再显示「重命名」按钮**：宿主的改名对当前档案一律拒绝（同一个进程正在用它），点开、填名、提交只会得到一句失败；现在这一行不给这个入口，想看细节仍可点开只读详情，删除自己的出口也照旧保留。
   **The running profile no longer offers "Rename"**: the host always rejects renaming the profile the current process runs on, so the entry opened a form that could never succeed; it is now omitted for that row, while read-only details and the "delete this profile" path stay available.
 

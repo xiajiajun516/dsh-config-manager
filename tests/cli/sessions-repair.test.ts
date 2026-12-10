@@ -13,7 +13,7 @@ import path from 'node:path';
 
 import { parseCli, runCli, type CliIo } from '../../src/cli/index.ts';
 import { encodeZstdFrame } from '../../src/utils/zstd-frame.ts';
-import { readLogCwdFromBytes } from '../../src/utils/session/session-log.ts';
+import { readLogCwdFromBytes } from '../../src/utils/session-log.ts';
 
 /**
  * 不带 DSH_HOME 的登记环境。

@@ -20,19 +20,19 @@
 import { useEffect, useRef, useState } from 'react'
 import type {
   RecoveryLockRecoverResult, RecoveryPreview, RecoveryStatus, RecoveryVerifyResult,
-} from '../../ui/shell/types.ts'
+} from '../../ui/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import {
-  Badge, Banner, Button, Card, FoldToggle, SectionTitle, Spinner, StatusDot, Stepper,
-} from '../common/primitives/ui.tsx'
-import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { recoveryFlowSteps } from './recovery-flow.ts'
-import { RefreshIcon } from '../common/primitives/Icon.tsx'
-import { Collapse } from '../common/primitives/Motion.tsx'
+  Badge, Banner, Button, Card, FoldToggle, SectionTitle, Spinner, StatusDot,
+} from '../common/ui.tsx'
+import { ErrorBanner } from '../common/ErrorBanner.tsx'
+import { RefreshIcon } from '../common/Icon.tsx'
+import { Collapse } from '../common/Motion.tsx'
+import { DiskUsageCard } from '../environment/maintenance/DiskUsageCard.tsx'
 import { RollbackCard } from './RollbackCard.tsx'
-import { SkeletonList } from '../common/feedback/Skeleton.tsx'
-import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
-import { toast } from '../common/feedback/toast-store.ts'
+import { SkeletonList } from '../common/Skeleton.tsx'
+import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
+import { toast } from '../common/toast-store.ts'
 import { runStore, type RecoveryStoreSlice } from '../run-store.ts'
 import type { CrashReport, IncidentApi, RescueStatus } from './incident-api.ts'
 import { CoverageAuditCard } from './CoverageAuditCard.tsx'
@@ -687,27 +687,6 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
             </div>
           </Card>
 
-          {/* 事故处置 5 步流程指示（稿 D-20 ①②③④⑤）。Stepper 是**只读**指示器，
-              「现在第几步」由 `recovery-flow.ts` 的纯函数给（有 node 单测），组件不自行推断。 */}
-          <Stepper
-            ariaLabel={t('recovery.flow.label')}
-            steps={recoveryFlowSteps(
-              {
-                selected: state.selectedOperationId !== null,
-                confirming: confirmOpen,
-                running: state.running,
-                verified: state.verifyResult !== null,
-              },
-              {
-                list: t('recovery.flow.list'),
-                preview: t('recovery.flow.preview'),
-                confirm: t('recovery.flow.confirm'),
-                execute: t('recovery.flow.execute'),
-                verify: t('recovery.flow.verify'),
-              },
-            )}
-          />
-
           {/* 选中 incident 的详情 + 预览 + 执行 */}
           {selected !== undefined && (
             <Card className={css.card}>
@@ -929,7 +908,11 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
           </div>
         </Card>
       )}
-      {/* —— 诊断三块（磁盘占用卡已按稿移到「空间」段，不在这里重复）—— */}
+
+      {/* —— 诊断四块（磁盘占用与覆盖面体检常显；会话体检与回滚卡缺省收起，摘要与开关留在标题行）——
+           磁盘占用与清理（m-disk-usage）：三条硬边界一字不动（候选集只有可重建区 + 显式勾选的过期导出；snapshots/sync 永不在候选集；
+           界面数字由渲染行现算）—— 实现全在 DiskUsageCard 与 ui/disk-usage-view.ts 里。 */}
+      <DiskUsageCard api={props.diskApi} />
 
       {/* S8：覆盖面体检（只读）—— 紧跟磁盘占用：一张说「盘上有什么」，一张说「哪些会被带走」，
            用户问「我的东西都带上了吗」时两条答案同屏。整卡**不折叠**（计划 §3j + DESIGN.md:418-425：

@@ -20,9 +20,9 @@
  *  - 不按 `pickLatestSessionUnits` 之类的预算反推：那份预算漏父链、也会带上被 2 GiB 闸门
  *    整单元剔除的会话；「实际入包」只能由导出产物本身证明。
  *
- * 零 node 依赖（只借 `adapters/sessions/session-units.ts` 的单元 id 规则），宿主两半都可 import。
+ * 零 node 依赖（只借 `adapters/session-units.ts` 的单元 id 规则），宿主两半都可 import。
  */
-import { sessionUnitIdsOf } from '../adapters/sessions/session-units.ts';
+import { sessionUnitIdsOf } from '../adapters/session-units.ts';
 import type { FilesSection, SectionId } from '../schema/types.ts';
 
 /**
@@ -60,7 +60,7 @@ export function withCompanions(sectionIds: readonly SectionId[]): SectionId[] {
 
 /**
  * 会话单元 id 规则 = `<projectKey>/<sessionDir>`，实现只有一份：
- * `src/adapters/sessions/session-units.ts` 的 `sessionUnitIdOf` / `sessionUnitIdsOf`
+ * `src/adapters/session-units.ts` 的 `sessionUnitIdOf` / `sessionUnitIdsOf`
  * （`SessionsAdapter.unitIdOf` 现在也转调它）。这里**不**再写第二份镜像 ——
  * 两套规则一旦分叉就是「包里有会话、白名单却少一个单元」的静默缺附件。
  *

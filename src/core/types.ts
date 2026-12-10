@@ -38,6 +38,15 @@ export interface ExportOptions {
    */
   includeItems?: Partial<Record<SectionId, string[]>>;
   /**
+   * 本次导出是不是「默认选择」（没点名分区，即 `only` 缺省）。
+   *
+   * #163：文件类分区据此收窄自己的**默认**收集面 —— `pluginData` 默认只收 `role === 'memory'`
+   * 的区域（记忆），配置/资产仍要用户显式勾选。导出器按 `only` 判定后显式传这一个布尔；
+   * 只有 `true` 触发收窄，缺省 / `false`（调用方自己点名了该分区，例如直接调 adapter 的单测）
+   * 一律收全部区域。
+   */
+  defaultSelection?: boolean;
+  /**
    * 会话分区按数量筛选（issue #39 Feature 1；**键缺省 = 现有行为**，旧调用方零改动）。
    *
    * 语义（档位与宿主界面一致）：
@@ -98,7 +107,7 @@ export interface ExportSection<T = unknown> {
    *  - 其余分区按各自 `unitIdOf` 的语义，只填 `unitId`（单元 id 本身就是路径前缀，再抄成员没有新信息）。
    *
    * 不变量：**有剔除 ⇒ 该次导出不得是「成功且零告警」** —— `warnings` 里必须同时有
-   * `adapter.fileSectionByteLimit` 那一条（产出点见 `src/adapters/files/file-collection.ts` 的 `collect()`）。
+   * `adapter.fileSectionByteLimit` 那一条（产出点见 `src/adapters/file-collection.ts` 的 `collect()`）。
    */
   droppedUnits?: { unitId: string; paths?: string[] }[];
   /**
@@ -136,14 +145,10 @@ export interface ExportSection<T = unknown> {
   diagnostics?: ReportDiagnostic[];
 }
 
-/** 报告里的结构化诊断条目（P2-1 / F1-15 / P1-4：机器可检索、绝不含凭据值） */
+/** 报告里的结构化诊断条目（P2-1 / F1-15：机器可检索、绝不含凭据值） */
 export interface ReportDiagnostic {
   readonly code: string;
-  readonly severity?: 'error' | 'warning' | 'info';
   readonly section?: SectionId;
-  readonly packageName?: string;
-  readonly areaId?: string;
-  readonly field?: string;
   readonly detail?: Readonly<Record<string, string | number | boolean>>;
   readonly message?: string;
 }
@@ -151,7 +156,7 @@ export interface ReportDiagnostic {
 /**
  * 「数据没进备份」的结构化原因（P1-12）。
  *
- * 三种 kind 对应用户能采取的三类动作，**界面文案由字典决定**（`src/ui/i18n/i18n.ts` 的
+ * 三种 kind 对应用户能采取的三类动作，**界面文案由字典决定**（`src/ui/i18n.ts` 的
  * `hint.dataDir.*`），这里只带事实：
  *  - `droppedRule`：声明里的某条子规则写法不合法被丢弃 ⇒ 用户改 `field`；
  *  - `envOverride`：区域位置被环境变量改写 ⇒ 用户改/删 `envVar`；
@@ -305,8 +310,8 @@ export interface PluginAreaRef {
   root?: 'osHome' | 'dshHome' | 'absolute';
   /** home 相对 POSIX 路径 —— 就是该分区单元的 id 后缀（\`pluginData:.mnemon/runtime\` 的末段） */
   relPath: string;
-  /** 区域角色：config 归 pluginData，assets 归 pluginAssets */
-  role: 'config' | 'assets';
+  /** 区域角色：`memory` 是 issue #163 起的记忆类区域（仍归 pluginData，但默认路径只带它） */
+  role: 'config' | 'memory' | 'assets';
   /** 声明方给的显示名（缺省 = 没写）。展示用，绝不参与勾选/导出契约。 */
   label?: string;
   /**
@@ -645,7 +650,7 @@ export interface FileSystemFacade {
    * 与 listRecursive 相同的遍历，但**跟随**目录 junction / 符号链接，并附带被跳过的链接清单
    * （issue #37）。可选：未实现时调用方回退到 listRecursive（行为与旧版一致）。
    */
-  listRecursiveDetailed?(dir: string, options?: { readonly followLinks?: boolean; readonly pruneDirs?: readonly string[] }): Promise<RecursiveListing>;
+  listRecursiveDetailed?(dir: string): Promise<RecursiveListing>;
   /**
    * 文件最后修改时间（毫秒时间戳；文件不存在 / 读不到 → null）。
    *
@@ -786,14 +791,6 @@ export interface HostContext {
    */
   homeFs?: FileSystemFacade;
   /**
-   * 为主目录之外的已授权绝对目录（`allowOutsideHome: true`）构造受限文件门面。
-   *
-   * 每次调用只构造「栅栏严格收敛在 `absRootDir` 之内」的门面，绝不开放 `/` 或盘根；
-   * 若 `absRootDir` 落入禁区（系统目录/盘根/主目录祖先）返回 undefined。
-   * 缺省（旧宿主 / 未接入测试 mock）= undefined，适配器按旧口径跳过并报 `adapter.pluginDataAbsoluteUnsupported`。
-   */
-  absoluteFsOf?(absRootDir: string): FileSystemFacade | undefined;
-  /**
    * 会话存储端口（issue #45 会话归位；宿主注入对应 `ctx.sessionPersistence`）。
    *
    * 可选：缺省时归位功能整体不可用（依赖它的调用点必须报「宿主未提供会话存储」而不是静默成功）。
@@ -871,7 +868,7 @@ export type GlobalConflictStrategy = 'merge' | 'replace' | 'skipExisting';
  * 会话格式处置（T1）：导入/同步遇到「本机读不了的会话」时怎么办。
  *
  * 是 client ↔ host 的**线上契约**（请求体字段 `sessionFormatDisposition`），因此登记在 core
- * （与 ItemResolution / GlobalConflictStrategy 同级），由 `src/ui/session/session-format-disposition.ts`
+ * （与 ItemResolution / GlobalConflictStrategy 同级），由 `src/ui/session-format-disposition.ts`
  * 提供判定与展示逻辑；core 引擎本身不消费它（由路由在计划阶段判定，core 只负责把
  * 「哪条会话读不了」标到 PlanItem.formatUnsupported 上）。
  */

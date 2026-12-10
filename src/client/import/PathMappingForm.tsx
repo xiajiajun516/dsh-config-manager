@@ -1,5 +1,5 @@
 /**
- * 路径映射表单（规范 §12，绑 src/ui/shell/types.ts 的 PathMappingDraft 形状）。
+ * 路径映射表单（规范 §12，绑 src/ui/types.ts 的 PathMappingDraft 形状）。
  *
  * 浏览器半不能引 node:path，所以这里只做「收集用户输入」：输入输出形状与 core 的
  * PathMapping 完全一致（oldPrefix/newPrefix/appliesTo），实际前缀替换由 Host 侧 core 在
@@ -10,8 +10,8 @@ import { useMemo, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import type { PathIssue, PathMapping } from '../../core/types.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { Banner, Button, IconButton } from '../common/primitives/ui.tsx'
-import { FolderOpenIcon } from '../common/primitives/Icon.tsx'
+import { Banner, Button, IconButton } from '../common/ui.tsx'
+import { FolderOpenIcon } from '../common/Icon.tsx'
 import { PathPickerDialog } from './PathPickerDialog.tsx'
 import type { PathBrowsePort } from './PathPickerDialog.tsx'
 import css from '../config-manager.module.css'

@@ -683,43 +683,20 @@ test('读侧告警：历史 payload 的 trigger 形状不对时只记 warn，不
  * 计划 §10 A3：自动检测 200 ms —— 终审判 NOT VERIFIED，因为找不到对应计时用例。
  * 判据（功能队长）：任务入队后**立刻** claim 必须取到它，且这段墙钟耗时 < 200 ms。
  * 刻意不 sleep：sleep 只会证明「等够了就能取到」，与本条要钉的「入队即可见」相反。
- *
- * 2026-12-09 两次修正，过程记在案：
- *  ① 先改成「claim ≤ 同队列 get 的 10 倍 + 50 ms」——**仍然是 flaky**。全量并发跑时
- *     `claim=104.75 ms / 基线=0.04 ms`：`get()` 读的是已加载的内存 Map（同步返回，不落盘），
- *     `claim()` 要追加 journal + 写快照，两者**不是同量级的 I/O**，比值在分母趋近 0 时失去意义，
- *     实际闸门只剩那个 50 ms 常数项。
- *  ② 本轮彻底去掉墙钟断言：**测行为，不测时间**。
- *     判据本体是「入队即可见、不用等」，它可由三条结构性事实证明，且与 CPU 负载无关：
- *       a. 读回来就是 `queued`（不是 pending/loading，没有被推后）；
- *       b. **没有退避**：`nextAttemptAt` 缺失或不晚于当前时钟 —— 有退避就得等，那才是「要轮询」；
- *       c. **第一次** `claim()` 就取到它（不sleep、不重试）。
- *     真回归（在 claim 前插 sleep / 轮询等待）会让 (c) 直接失败或让 (b) 出现未来时刻。
- *     ——「断言墙钟」在这条判据上是错误的度量，任何形式的阈值（含比值）都会在负载下假红。
  */
-test('A3：任务入队后立刻可 claim（行为断言：queued 可见 / 无退避 / 首次 claim 即命中，不测墙钟）', async () => {
+test('A3：任务入队后一次 claim() 在 200 ms 内取到它（墙钟阈值 200 ms，不 sleep）', async () => {
   const { open, dir } = await makeQueue();
   const queue = open();
   const enqueued = await queue.enqueue(taskInput('a3-latency-probe'));
 
-  // a. 入队即可见
-  const visible = await queue.get(enqueued.id);
-  assert.equal(visible?.state, 'queued', '入队后立刻读回来必须是 queued（看不到 = 最终一致，判据不成立）');
-
-  // b. 没有退避：新入队任务的 nextAttemptAt 不得指向未来（有退避就必须等，判据不成立）
-  const nextAttemptAt = (visible as { nextAttemptAt?: string | null } | null)?.nextAttemptAt;
-  if (typeof nextAttemptAt === 'string' && nextAttemptAt !== '') {
-    assert.ok(
-      Date.parse(nextAttemptAt) <= BASE_MS,
-      `新入队任务不得有未来退避时刻：nextAttemptAt=${nextAttemptAt}（≥ 队列时钟 ${new Date(BASE_MS).toISOString()}）`,
-    );
-  }
-
-  // c. 第一次 claim 就取到（不 sleep、不重试）
+  const startedAt = performance.now();
   const claimed = await queue.claim();
-  assert.ok(claimed !== null, '入队后立刻 claim 必须取到任务（首次调用，不轮询）');
+  const elapsedMs = performance.now() - startedAt;
+
+  assert.ok(claimed !== null, '入队后立刻 claim 必须取到任务');
   assert.equal(claimed.id, enqueued.id, 'claim 取到的必须是刚入队那个任务');
   assert.equal(claimed.state, 'running', 'claim 即转 running');
+  assert.ok(elapsedMs < 200, `claim 耗时必须 < 200 ms，实测 ${elapsedMs.toFixed(2)} ms`);
 
   await fs.rm(dir, { recursive: true, force: true });
 });

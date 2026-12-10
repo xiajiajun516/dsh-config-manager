@@ -27,7 +27,7 @@ export {
 import type { MarketItemDetail, MarketListItem } from '../../market/types.ts';
 import type { ImportAnalysis, ImportPlan, PlanItemKind } from '../../core/types.ts';
 import type { SectionId } from '../../schema/types.ts';
-import type { UiT } from '../../ui/i18n/i18n.ts';
+import type { UiT } from '../../ui/i18n.ts';
 import { isOfficialMarket } from '../../market/builtin.ts';
 import { formatMinuteStamp, parseDateInput } from '../../utils/time.ts';
 
@@ -254,10 +254,10 @@ export function marketDetailView(
  *
  * 已删除「分区级布尔批准表」（MarketApprovals / defaultApprovals / buildApprovedPlan /
  * approvalRows）与「高风险分区默认不勾」的严格分层信任默认：市场通道现在与导入页**完全同一套**
- * 选择语义（`src/ui/selection/selection-model.ts` 的 Selection：默认全选、「全选」含高风险分区），
+ * 选择语义（`src/ui/selection-model.ts` 的 Selection：默认全选、「全选」含高风险分区），
  * 由 `MarketImportReview` + 级联树承载，风险改由「就地高风险警示 + 免责声明 + 导入前快照 +
  * 导入后一键回滚」承担。市场特有的展示关切（逐项摘要 / 已勾选高风险分区）在
- * `src/ui/import/market-import.ts`，选择逻辑本身不在这里再实现一遍。
+ * `src/ui/market-import.ts`，选择逻辑本身不在这里再实现一遍。
  * ------------------------------------------------------------------------- */
 
 /* ------------------------------------------------- P1-⑥ 市场条目「装后会动什么」摘要 */

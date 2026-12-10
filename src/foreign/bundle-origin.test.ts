@@ -24,7 +24,7 @@ import { CHECKSUMS_FILE, MANIFEST_FILE, parseManifest } from '../schema/manifest
 import { verifyChecksums } from '../utils/hashing.ts';
 import { parseZip } from '../utils/zip.ts';
 import { writeForeignBundle } from './bundle.ts';
-import { convertClaudeCode } from './readers/claude-code/claude-code.ts';
+import { convertClaudeCode } from './claude-code.ts';
 import type { ForeignImportResult, ForeignOrigin } from './types.ts';
 import type { ManifestForeignOrigin } from '../schema/types.ts';
 

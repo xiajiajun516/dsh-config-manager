@@ -137,15 +137,8 @@ function replaceSensitiveField(text: string, re: RegExp, blacklist: readonly str
  * 现在只由调用方决定正则实例的生命周期（模块级常量 / 每次预编译），流水线本身不再有副本。
  */
 function redactPipeline(
-  text: string | null | undefined, blacklist: readonly string[], json: RegExp, quotedColon: RegExp, kv: RegExp, colon: RegExp,
+  text: string, blacklist: readonly string[], json: RegExp, quotedColon: RegExp, kv: RegExp, colon: RegExp,
 ): string {
-  /**
-   * 空入参直接返回空串：`redact()` 是安全层，输入常来自外部（市场条目 manifest、宿主错误文本）。
-   * 曾经缺这一道守卫 ⇒ `undefined.replace` 抛 TypeError，界面整页白屏（2026-12-09 实测：
-   * `MarketImportReview` 少传 `itemName` 时崩在 `replaceSensitiveField`，而不是降级成空文案）。
-   * 降级成空串不会泄露任何东西，只少一段展示文本。
-   */
-  if (text === null || text === undefined || text === '') return ''
   // 1. 结构化字段形态（顺序：JSON → 带引号 colon → kv → 裸 colon）；
   //    JSON 键不会被后续形态二次命中；带引号 colon 先跑，免得裸 colon 吃掉收尾引号。
   let out = replaceSensitiveField(text, json, blacklist);
@@ -165,7 +158,7 @@ function redactPipeline(
  * 文本脱敏（幂等）。blacklist 为**附加**规范化字段名（小写无分隔符，如 'clientsecret'）。
  * 输出仍保留结构化形态（JSON 行合法）。
  */
-export function redact(text: string | null | undefined, blacklist: readonly string[] = []): string {
+export function redact(text: string, blacklist: readonly string[] = []): string {
   return redactPipeline(text, blacklist, JSON_FIELD_RE, QUOTED_COLON_FIELD_RE, KV_FIELD_RE, COLON_FIELD_RE);
 }
 
@@ -186,12 +179,12 @@ export function redactValue(value: unknown, blacklist: readonly string[] = []): 
  * 正则实例**在创建时**各复制一份：模块级常量若与本函数共享，多线程无害但会让「谁动了 lastIndex」
  * 不可追溯；复制成本只有一次，换来每个脱敏器实例自持状态。
  */
-export function createRedactor(blacklist: readonly string[] = []): (text: string | null | undefined) => string {
+export function createRedactor(blacklist: readonly string[] = []): (text: string) => string {
   const json = new RegExp(JSON_FIELD_RE.source, 'g');
   const quotedColon = new RegExp(QUOTED_COLON_FIELD_RE.source, 'g');
   const kv = new RegExp(KV_FIELD_RE.source, 'g');
   const colon = new RegExp(COLON_FIELD_RE.source, 'g');
-  return (text: string | null | undefined): string => redactPipeline(text, blacklist, json, quotedColon, kv, colon);
+  return (text: string): string => redactPipeline(text, blacklist, json, quotedColon, kv, colon);
 }
 
 /** 默认名单（文档用；redact 的默认附加名单为空，内置判定已含 DEFAULT_SECRET_FIELD_NAMES） */

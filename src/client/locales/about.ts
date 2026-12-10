@@ -55,9 +55,6 @@ export const zh = {
   'about.update.sourceCached': '缓存结果',
   // issue #126：内嵌面板的访问边界（宿主 --host 局域网地址 / 反代会被围栏拒绝，不是数据坏了）
   'about.access.title': '访问范围',
-  /* 「去维护与诊断」：稿 about.html 的访问范围卡末尾那颗钮。去向是环境页的**维护与诊断子视图**
-     （`maintenance.open` 同一条路径），不是干巴巴把用户送到环境页的档案列表。 */
-  'about.access.open': '去维护与诊断',
   'about.access.hint': '本面板只接受两种来源：本机回环地址（127.0.0.1 / localhost），或宿主已信任的地址与已登录的 dsh web 会话。用 dsh web --host <局域网地址> 启动后从别的机器打开时，页面能加载但读不到本机数据——改用 ssh -L 3080:127.0.0.1:3080 隧道从 localhost 打开即可。CLI 与 agent 工具不受此限制。',
 } as const;
 
@@ -110,6 +107,5 @@ export const en: Record<keyof typeof zh, string> = {
   'about.update.sourceCached': 'cached result',
   // issue #126: the panel's access boundary (host --host LAN address / reverse proxy is fenced)
   'about.access.title': 'Access scope',
-  'about.access.open': 'Open maintenance & diagnostics',
   'about.access.hint': 'This panel accepts only two sources: loopback on this machine (127.0.0.1 / localhost), or an address and signed-in dsh web session the host already trusts. Started with dsh web --host <LAN address> and opened from another machine, the page loads but cannot read local data — open it through an ssh -L 3080:127.0.0.1:3080 tunnel via localhost instead. The CLI and agent tools are not affected.',
 };

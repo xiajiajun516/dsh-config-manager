@@ -1,7 +1,7 @@
 /**
  * Recovery 浏览器半 —— `/api/dsh-config-manager/recovery/*` 的类型化 fetch 封装。
  *
- * 实现 `src/ui/shell/types.ts` 的 `RecoveryPort` 契约（§10.3）：recovery 无现有 port，
+ * 实现 `src/ui/types.ts` 的 `RecoveryPort` 契约（§10.3）：recovery 无现有 port，
  * 本文件是唯一实现；`recovery-view.ts` 纯渲染模型消费本端口返回的渲染数据。
  *
  * 端点契约（Host 半 src/index.ts 的 makeRoutes 按此实现）：
@@ -35,13 +35,13 @@ import type {
   RecoveryConfirmResult, RecoveryDismissResult, RecoveryExecuteResult,
   RecoveryLockRecoverResult, RecoveryPort, RecoveryPreview, RecoverySafeModeClearResult,
   RecoveryStatus, RecoveryVerifyResult,
-} from '../../ui/shell/types.ts';
+} from '../../ui/types.ts';
 import type {
   SessionHealthResponse,
   SessionRepairResult,
   SessionRepairRollbackResult,
-} from '../../ui/session/session-inventory-view.ts';
-import type { SessionLayoutPort, SessionLayoutResponse } from '../../ui/session/session-layout-view.ts'
+} from '../../ui/session-inventory-view.ts';
+import type { SessionLayoutPort, SessionLayoutResponse } from '../../ui/session-layout-view.ts'
 import type {
   RollbackDetailResult,
   RollbackFileDiffResult,
@@ -54,12 +54,12 @@ import type {
   RollbackPrefsResult,
   RollbackPurgeResult,
   RollbackStorageStatus,
-} from '../../ui/rollback/rollback-view.ts';
-import { ConfigManagerApiError, getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/infra/http.ts';
-import type { UiT } from '../../ui/i18n/i18n.ts';
-import { RECOVERY_API } from '../common/infra/routes.ts';
+} from '../../ui/rollback-view.ts';
+import { ConfigManagerApiError, getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/http.ts';
+import type { UiT } from '../../ui/i18n.ts';
+import { RECOVERY_API } from '../common/routes.ts';
 
-/** recovery 端点常量：**唯一来源** = `common/infra/routes.ts`（W4 单点化），此处重导出保持导入面。 */
+/** recovery 端点常量：**唯一来源** = `common/routes.ts`（W4 单点化），此处重导出保持导入面。 */
 export { RECOVERY_API };
 
 /** recovery 请求选项（长操作 15 分钟；超时文案沿用 `error.recoveryTimeout`，分钟插值）。 */
@@ -68,13 +68,13 @@ const RECOVERY_OPTS: RequestOptions = { timeoutMs: LONG_REQUEST_TIMEOUT_MS, time
 /**
  * 恢复面板用的端口组合 = `RecoveryPort` 的**可选**扩展（tech-debt #7 拆分后三个子组件与主面板共用）。
  *
- * 为什么是 Partial（E2 口径不变）：`src/ui/shell/types.ts` 的 RecoveryPort 契约不含布局归位与回滚点，
+ * 为什么是 Partial（E2 口径不变）：`src/ui/types.ts` 的 RecoveryPort 契约不含布局归位与回滚点，
  * 而注入的实现（本文件下方的 `RecoveryApi`）才带它们。可选形态让所有既有调用点（按 RecoveryPort 传值）
  * 原样可编译；运行时若真缺失，面板走 `sessions.layout.apiMissing` 如实提示并且**一条也不执行**。
  */
 export type LayoutRecoveryApi = RecoveryPort & Partial<SessionLayoutPort> & Partial<RollbackPointPort>
 
-/* 请求封装（readJson / getJson / postJson：统一超时 + 取消 + 错误映射）见 common/infra/http.ts。 */
+/* 请求封装（readJson / getJson / postJson：统一超时 + 取消 + 错误映射）见 common/http.ts。 */
 
 /** operationId 严格 UUID 校验（与 Host 侧 isValidOperationId 一致；防路径穿越）。 */
 const OPERATION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -85,7 +85,7 @@ const OPERATION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
  * 只接受 `[A-Za-z0-9._-]{1,128}`：id 是宿主生成的，这里**只做形态收窄**（与 operationId 的
  * UUID 校验同一条理由 —— 防路径穿越）；不合形态的 id 直接抛，**绝不回显原始 id**、绝不拼进 URL
  * 让宿主去兜。路径由 `RECOVERY_API.rollbackPoints` **派生**（路由常量是唯一来源；源码级守卫
- * `http-usage-guard` 也只允许 `common/infra/routes.ts` 出现 `/api/dsh-config-manager…` 字面量）。
+ * `http-usage-guard` 也只允许 `common/routes.ts` 出现 `/api/dsh-config-manager…` 字面量）。
  */
 const ROLLBACK_POINT_ID_RE = /^[A-Za-z0-9._-]{1,128}$/
 function rollbackPointUrl(id: string): string {
@@ -100,7 +100,7 @@ function rollbackPointPath(id: string, sub: string): string {
 /**
  * E2：`POST /recovery/sessions/layout`（布局归位 / 重复 id 隔离）。
  *
- * 路径由 `RECOVERY_API.sessions` **派生**（路由常量是唯一来源，避免第二处字面量；`common/infra/routes.ts`
+ * 路径由 `RECOVERY_API.sessions` **派生**（路由常量是唯一来源，避免第二处字面量；`common/routes.ts`
  * 不在本次改动范围内）。它与 `/sessions`（GET 只读体检）、`/sessions/repair`（字节级修复）同族，
  * 都由 recovery prefix 路由内部按 path 分发，不新增围栏面。
  */
@@ -183,7 +183,7 @@ export class RecoveryApi implements RecoveryPort, RollbackPointPort {
    * 回传两态将覆盖多少项、其中多少项内容不同、多少项当前已不存在、多少项是该点**未记录**的
    * （`removals` = 会被删除的、`createdSkipped` = 按安全判据拒删的；两者都只是**读回来的清单**，
  * 本方法零写入），以及会话边界（from → to）与回合号；`canRestore` / `canRemove`
-   * 是宿主给出的权威判定，界面据此决定按钮可用性（展示判定见 `src/ui/rollback/rollback-view.ts`）。
+   * 是宿主给出的权威判定，界面据此决定按钮可用性（展示判定见 `src/ui/rollback-view.ts`）。
    */
   async rollbackPointPreview(id: string): Promise<RollbackPreviewResult> {
     return getJson<RollbackPreviewResult>(rollbackPointPath(id, 'preview'), this.t, RECOVERY_OPTS)

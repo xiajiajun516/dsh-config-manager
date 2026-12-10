@@ -21,7 +21,7 @@ import {
   phaseTone,
   unavailableReasonKey,
 } from './v2-labels.ts'
-import { en as syncEn, zh as syncZh } from '../i18n/sync-locales.ts'
+import { en as syncEn, zh as syncZh } from '../sync-locales.ts'
 
 /** 每条键都必须在两本字典里存在且非空（缺一个就会在界面上露出 `v2.phase.xxx`）。 */
 function assertKeysExist(keys: readonly string[], label: string): void {

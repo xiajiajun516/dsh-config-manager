@@ -1,5 +1,5 @@
 /**
- * 冲突决策列表（规范 §11，绑 src/ui/sync/conflict-view.ts 的 ConflictCollector）。
+ * 冲突决策列表（规范 §11，绑 src/ui/conflict-view.ts 的 ConflictCollector）。
  *
  * Workbench Rebuild（2026-09）：
  * - 每个冲突渲染为「选边卡片」：保留当前 / 使用备份 两个并排可点选块，
@@ -12,7 +12,7 @@
  * 分组（2026-11-28，计划 §4-A4 / §1-D3/D5）：
  * - 列表此前是计划项顺序的平铺流：几十项里要自己找「这条属于哪个分区」，而需逐项确认的
  *   可执行面（脚本 / 启动配置 / 带 scripts 的插件清单）混在中间，既不显眼也没有自己的操作位。
- * - 现按分区聚合（定序见 `src/ui/sync/conflict-groups.ts`：applyOrder 分区 → unknown → danger 固定最后），
+ * - 现按分区聚合（定序见 `src/ui/conflict-groups.ts`：applyOrder 分区 → unknown → danger 固定最后），
  *   组头 = 分区名 + 计数 + 折叠开关，**默认全部展开**；可执行面组标题「包含可执行文件」。
  * - 每个分区组头都带「本组全部保留当前配置 / 本组全部使用备份配置」两枚按钮，只作用于本组
  *   （`collector.resolveMany`，写出的仍是逐项决议）；顶部整批显式带 `{ includePerItem: true }`
@@ -31,17 +31,17 @@
  * - 渲染点由 `src/client/common/plan-text-redaction.test.ts` 源码守卫**按渲染点**钉死（G-05 修正过期路径）。
  */
 import { useState } from 'react'
-import { ConflictCollector } from '../../ui/sync/conflict-view.ts'
-import { groupConflictViews, pendingConflictCount } from '../../ui/sync/conflict-groups.ts'
-import type { ConflictGroupKey } from '../../ui/sync/conflict-groups.ts'
+import { ConflictCollector } from '../../ui/conflict-view.ts'
+import { groupConflictViews, pendingConflictCount } from '../../ui/conflict-groups.ts'
+import type { ConflictGroupKey } from '../../ui/conflict-groups.ts'
 import type { ItemResolution } from '../../core/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { BOOT_CRITICAL_RELS } from '../../core/boot-paths.ts'
 import { redact } from '../../security/redaction.ts'
-import { Banner, Button, Chip } from '../common/primitives/ui.tsx'
-import { Collapse } from '../common/primitives/Motion.tsx'
-import { ExpandChevron } from '../common/primitives/Icon.tsx'
-import { sectionLabel } from '../common/data/section-labels.ts'
+import { Banner, Button, Chip } from '../common/ui.tsx'
+import { Collapse } from '../common/Motion.tsx'
+import { ExpandChevron } from '../common/Icon.tsx'
+import { sectionLabel } from '../common/section-labels.ts'
 import css from '../config-manager.module.css'
 
 export interface ConflictListProps {
@@ -68,7 +68,7 @@ const IMPORTED_MARK = ' imported='
  *   `行 12 current=… imported=…`（prompts 适配器，带行号前缀）
  * 也可能完全不含 `current=`（如 plugins 的本地化文案「当前 1.1 vs 导入 1.6」）。
  *
- * 刻意不放进 src/ui/sync/conflict-view.ts：这不是业务判定，只是渲染前把一行文本拆成
+ * 刻意不放进 src/ui/conflict-view.ts：这不是业务判定，只是渲染前把一行文本拆成
  * 三段、以便各自换行（原来用 <pre> 时 white-space:pre 不换行 → 横向滚动条），
  * 属纯展示层关切，跨端（node）复用无意义。
  *

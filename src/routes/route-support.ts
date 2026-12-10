@@ -129,7 +129,7 @@ export function isControlledPath(target: string, roots: string[]): boolean {
  * 2026-11 整包上限 256 MiB → 2 GiB 后改为 15 分钟：真机 2 GiB 包导出 67–83 秒、导入
  * 70–92 秒、300 MiB 约 9 秒（见 docs/evidence/sessions-import-export.md），15 分钟留
  * ≈10 倍余量，同时仍是「卡死」的可判定上限。**必须**与客户端
- * `src/client/common/infra/http.ts` 的 `LONG_REQUEST_TIMEOUT_MS` 保持同一值（tests/route-timeout-parity.test.ts 钉住），
+ * `src/client/common/http.ts` 的 `LONG_REQUEST_TIMEOUT_MS` 保持同一值（tests/route-timeout-parity.test.ts 钉住），
  * 否则客户端先弃等、宿主还在写盘（ADV-2 时序）。
  */
 export const ROUTE_TIMEOUT_MS = 15 * 60 * 1000;

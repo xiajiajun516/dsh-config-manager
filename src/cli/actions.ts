@@ -30,8 +30,8 @@ import { readTextSafe } from '../profiles/dsh-profile-io.ts'
 import {
   AUTO_BACKUP_PREFIX, DEFAULT_BACKUP_RETENTION, listBackupFiles, type BackupFileMeta,
 } from '../sync/backup-files.ts'
-import { scanSessionHealth, type SessionHealthScanResult } from '../utils/session/session-health-scan.ts'
-import type { SessionVerifyResult } from '../utils/session/session-verify.ts'
+import { scanSessionHealth, type SessionHealthScanResult } from '../utils/session-health-scan.ts'
+import type { SessionVerifyResult } from '../utils/session-verify.ts'
 import { formatDateStamp } from '../utils/time.ts'
 
 // 只读事实层与写入门已拆到独立模块（体量棘轮：本文件曾顶格 1574 行），re-export 保持既有调用点不变。
@@ -346,7 +346,7 @@ export interface InlineRepairOutcome {
 /* ----------------------------------------------- 会话修复行的文案（纯函数，可单测） */
 
 /**
- * 真 codec 复验结论 → 一句人话（**三态**；服务层 utils/session/session-verify.ts 的定义为准）。
+ * 真 codec 复验结论 → 一句人话（**三态**；服务层 utils/session-verify.ts 的定义为准）。
  *
  *  · verified && equivalentToReadPath   → 「现役读盘可读」= header.version === catalog.currentVersion === 已装版本，
  *                                          DSH 的现役读盘路径此刻就能直接读它；
@@ -457,7 +457,7 @@ export async function repairSessionLogInline(
     })
     if (!gate.ok) return { ...base, ok: false, error: gate.reason }
   }
-  const svc = await import('../utils/session/session-repair-service.ts')
+  const svc = await import('../utils/session-repair-service.ts')
   const rows: SessionLogRepairRow[] = []
   for (const unitId of options.unitIds.slice(0, 50)) {
     if (!options.apply) {

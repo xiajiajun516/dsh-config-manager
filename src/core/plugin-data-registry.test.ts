@@ -18,8 +18,8 @@ import {
   encodeRootRef, ownerCoverage,
   isDeductedRel, isExcludedByDeclaration, isExcludedRel, isForbiddenAbsolutePath, isUnderCacheHole,
   isWithinAnyPrefix, MAX_DECLARED_AREAS_PER_PACKAGE, MAX_TOTAL_DECLARED_AREAS,
-  normalizeAreaLabel, normalizeHomeRel, ownerOfRef, parseDeclaredAreas,
-  parseDeclaredDataDirs, relInArea, resolveAreaLabel, resolveAreaPosition, resolveDeclaredOverlaps, reservedRootSources, sectionOfRole, splitRootRef,
+  normalizeHomeRel, ownerOfRef, parseDeclaredAreas,
+  parseDeclaredDataDirs, relInArea, resolveAreaPosition, resolveDeclaredOverlaps, reservedRootSources, sectionOfRole, splitRootRef,
 } from './plugin-data-registry.ts';
 import type { PluginDataArea, PluginDataSource } from './plugin-data-registry.ts';
 
@@ -83,8 +83,10 @@ test('root：旧内置来源逐条标 osHome，dshHome 来源逐条标 dshHome',
   assert.equal(botCache?.relPath, 'bot/chat-index.sqlite');
 });
 
-test('角色 → 分区：config 进 pluginData，assets 进 pluginAssets，cache 两个都不进', () => {
+test('角色 → 分区：config/memory 进 pluginData，assets 进 pluginAssets，cache 两个都不进', () => {
   assert.equal(sectionOfRole('config'), 'pluginData');
+  // issue #163：记忆本身也进 pluginData（默认包含路径只放行 memory 区域）
+  assert.equal(sectionOfRole('memory'), 'pluginData');
   assert.equal(sectionOfRole('assets'), 'pluginAssets');
   assert.equal(sectionOfRole('cache'), null);
 
@@ -94,8 +96,8 @@ test('角色 → 分区：config 进 pluginData，assets 进 pluginAssets，cach
   assert.ok(config.includes('.mnemon/runtime'));
   assert.ok(!config.includes('.dsh-wallpaper-engine/uploads'), '大资产不得出现在配置分区');
   assert.ok(assets.includes('.dsh-wallpaper-engine/uploads'));
-  assert.ok(config.includes('.mnemon/data'), 'mnemon/data 归 pluginData');
-  assert.ok(config.includes('.mnemon/documents'), 'mnemon/documents 归 pluginData');
+  assert.ok(config.includes('.mnemon/data'), 'memory 区域归 pluginData');
+  assert.ok(config.includes('.mnemon/documents'), 'memory 区域归 pluginData');
   assert.ok(!assets.includes('.mnemon/data'), '记忆不是大资产，不得落 pluginAssets');
   assert.ok(assets.includes('.mnemon/skills'), 'mnemon 的技能台账（ledger.json）是用户资产');
   assert.ok(assets.includes('.dsh/.dsh-any-background-data'), '主题壁纸/视频/字体是用户资产，不是配置');
@@ -103,13 +105,20 @@ test('角色 → 分区：config 进 pluginData，assets 进 pluginAssets，cach
   assert.ok(![...config, ...assets].includes('.dsh-wallpaper-engine/cache'), '缓存永不进任何分区');
 });
 
-test('mnemon 的内置区域角色对齐三角色契约：data/documents/runtime 均属 config，skills 属 assets', () => {
+test('issue #163 · mnemon 的记忆区域角色：data/documents = memory，runtime 仍是 config', () => {
   const areas = BUILTIN_PLUGIN_DATA_SOURCES.find((s) => s.id === 'mnemon')?.areas ?? [];
   const roleOf = (relPath: string): string | undefined => areas.find((a) => a.relPath === relPath)?.role;
-  assert.equal(roleOf('.mnemon/data'), 'config');
-  assert.equal(roleOf('.mnemon/documents'), 'config');
-  assert.equal(roleOf('.mnemon/runtime'), 'config');
-  assert.equal(roleOf('.mnemon/skills'), 'assets');
+  assert.equal(roleOf('.mnemon/data'), 'memory');
+  assert.equal(roleOf('.mnemon/documents'), 'memory');
+  assert.equal(roleOf('.mnemon/runtime'), 'config', '运行时状态可重建，不该跟着默认集走');
+
+  // 其它插件不得借着这次改动被默认带走
+  const wallpaper = BUILTIN_PLUGIN_DATA_SOURCES.find((s) => s.id === 'wallpaper-engine')?.areas ?? [];
+  assert.ok(!wallpaper.some((a) => a.role === 'memory'), 'wallpaper 的设置与上传都不是记忆');
+  const nonMemory = areasForSection(BUILTIN_PLUGIN_DATA_SOURCES, 'pluginData')
+    .filter((e) => e.area.role !== 'memory')
+    .map((e) => e.area.relPath);
+  assert.ok(nonMemory.length > 0, '默认集必须存在「不默认带走」的区域，否则收窄规则形同虚设');
 });
 
 test('mnemon skills 与 any-background 临时文件的排除（含通配形态）', () => {
@@ -572,11 +581,10 @@ test('parseDeclaredAreas：include / exclude / env 里的非法项逐项进 warn
   const area = parsed.areas[0];
   assert.equal(parsed.areas.length, 1, '写错一项不丢区域');
   assert.deepEqual(area?.includeRel, ['ok/sub']);
-  assert.deepEqual(area?.envOverrides, ['MY_DIR'], '空串与非字符串均应被过滤并告警');
+  assert.deepEqual(area?.envOverrides, ['MY_DIR'], '空串等于「没设」，既不告警也不留');
   assert.deepEqual(area?.excludeRel, ['fine']);
   assert.deepEqual(parsed.warnings, [
     { path: '.x', field: 'include', value: 'a/' },
-    { path: '.x', field: 'env', value: '' },
     { path: '.x', field: 'env', value: '42' },
     { path: '.x', field: 'exclude', value: 'cache/' },
     { path: '.x', field: 'exclude', value: '/abs' },
@@ -592,18 +600,14 @@ test('parseDeclaredAreas：单项告警有上限（一条坏声明不该把报�
   assert.equal(parsed.areas.length, 1, '告警被截断，区域不受影响');
 });
 
-test('parseDeclaredAreas：children 按父相对解析路径，子身份派生成 <父id>/<相对段>', () => {
+test('parseDeclaredAreas：parent 按父相对解析路径，子身份派生成 <父id>/<相对段>', () => {
+  // 子写在父之前：解析必须按 parent 链求值，不能「按数组顺序一遍过」。
   const parsed = parseDeclaredAreas('pkg-a', {
     dsh: {
       dataDirs: [
-        {
-          path: '.pkg-a',
-          id: 'main',
-          children: [
-            { path: 'media/assets', role: 'assets' },
-            { path: 'cache', role: 'cache', id: 'cache' },
-          ],
-        },
+        { path: 'media/assets', parent: 'main', role: 'assets' },
+        { path: '.pkg-a', id: 'main' },
+        { path: 'cache', parent: 'main', role: 'cache', id: 'cache' },
       ],
     },
   });
@@ -612,18 +616,20 @@ test('parseDeclaredAreas：children 按父相对解析路径，子身份派生�
   assert.equal(byPath.get('.pkg-a')?.areaId, 'main');
   assert.equal(byPath.get('.pkg-a')?.declaredId, 'main');
   // 多段相对段照样相对父：拼成完整 home 相对路径
-  assert.equal(byPath.get('.pkg-a/media/assets')?.parentIndex, 0);
+  assert.equal(byPath.get('.pkg-a/media/assets')?.parentId, 'main');
   assert.equal(byPath.get('.pkg-a/media/assets')?.areaId, 'main/media/assets');
   assert.equal(byPath.get('.pkg-a/media/assets')?.declaredId, undefined);
   // 自己写了 id 就用自己写的
   assert.equal(byPath.get('.pkg-a/cache')?.areaId, 'cache');
 
   // V3-D-01 父子扣除：同一个 ref 在**全部分区**里只能归一个区域。
+  // 扣除前 `.pkg-a`（config → pluginData）会把子区 `.pkg-a/media/assets`（assets → pluginAssets）
+  // 的文件再收一遍，同一份字节进两个分区；`.pkg-a/cache` 声明成缓存也照旧跟着父区域走。
   const sources: PluginDataSource[] = [
-    { id: 'declared:pkg-a', packages: ['pkg-a'], evidence: 'fixture', areas: parsed.areas },
+    { id: 'pkg-a', packages: ['pkg-a'], evidence: 'fixture', areas: parsed.areas },
   ];
   const allAreas = ([...(['pluginData', 'pluginAssets'] as const)].flatMap(
-    (section) => areasForSection(sources, section),
+    (section) => areasForSection(sources, section, { parentDeduction: true }),
   ));
   const ownersOf = (ref: string): AreaEntry[] =>
     allAreas.filter((e) => relInArea(e.area, ref) && !isExcludedRel(e.area, ref));
@@ -632,66 +638,33 @@ test('parseDeclaredAreas：children 按父相对解析路径，子身份派生�
   assert.equal(ownersOf('.pkg-a/cache/blob.bin').length, 0, '缓存子区不得跟着父区域进包');
 });
 
-test('parseDeclaredAreas：children 支持无父 id、skip/cache 容器、父 include 白名单与子独立策略，并拦截非法 children / 超深 / 父字面 exclude 冲突', () => {
-  // 1. 无父 id + backup:skip / role:cache 容器均可合法挂 children
-  const container = parseDeclaredAreas('pkg-container', {
-    dsh: {
-      dataDirs: [
-        {
-          path: '.pkg-c',
-          backup: 'skip',
-          children: [{ path: 'presets', role: 'config' }],
-        },
-        {
-          path: '.pkg-cache-root',
-          role: 'cache',
-          children: [{ path: 'keep', role: 'assets' }],
-        },
-      ],
-    },
-  });
-  assert.equal(container.dropped.length, 0);
-  assert.deepEqual(
-    container.areas.map((a) => a.relPath),
-    ['.pkg-c', '.pkg-c/presets', '.pkg-cache-root', '.pkg-cache-root/keep'],
-  );
-
-  // 2. 非法 children / 父字面 exclude 冲突 / 超过 maxDepth=5 / 非法子 path
+test('parseDeclaredAreas：parent 的四类非法（不存在 / 成环 / 父是缓存 / 不在父内）只丢子条', () => {
   const parsed = parseDeclaredAreas('pkg-b', {
     dsh: {
       dataDirs: [
-        {
-          path: '.pkg-b',
-          exclude: ['uploads', '*.log'],
-          children: [
-            { path: 'uploads', role: 'assets' },
-            { path: '../escape' },
-            { path: 'ok', role: 'assets', children: [] },
-            {
-              path: 'l2',
-              children: [{
-                path: 'l3',
-                children: [{
-                  path: 'l4',
-                  children: [{
-                    path: 'l5',
-                    children: [{ path: 'l6' }],
-                  }],
-                }],
-              }],
-            },
-          ],
-        },
+        { path: '.pkg-b', id: 'main' },
+        { path: 'x', parent: 'nope' },
+        { path: 'a', id: 'a', parent: 'b' },
+        { path: 'b', id: 'b', parent: 'a' },
+        { path: '.pkg-b/cached', id: 'cached', role: 'cache' },
+        { path: 'sub', parent: 'cached' },
+        { path: '../escape', parent: 'main' },
       ],
     },
   });
   const reasons = parsed.dropped.map((d) => d.reason);
-  assert.ok(reasons.includes('child-excluded-by-parent'), '父字面 exclude 直接覆盖子 path 必须拦截');
+  assert.ok(reasons.includes('unknown-parent'));
+  assert.equal(reasons.filter((r) => r === 'parent-cycle').length, 2);
+  assert.ok(reasons.includes('parent-is-cache'));
+  // `../escape` 连 path 校验都过不了（先被 invalid-path 拦下），所以这里不会出现 parent-not-ancestor；
+  // 真正的「不在父内」只能由 normalizeHomeRel 放过的形状触发，见下一条断言。
   assert.ok(reasons.includes('invalid-path'));
-  assert.ok(reasons.includes('invalid-children'), '空 children 数组非法');
-  assert.ok(reasons.includes('max-depth-exceeded'), '超过 5 层嵌套必须拦截');
-  assert.ok(parsed.areas.some((a) => a.relPath === '.pkg-b/l2/l3/l4/l5'), '第 5 层仍合法');
-  assert.equal(parsed.areas.some((a) => a.relPath.endsWith('/l6')), false, '第 6 层被拦截');
+  // 父与子是同一个路径段时也拦：子路径 = 父路径 + '/' + 段，恒真；这里核「父自己没写 id」
+  assert.deepEqual(
+    parsed.dropped.filter((d) => d.reason === 'unknown-parent').map((d) => d.path),
+    ['x'],
+  );
+  assert.equal(parsed.areas.length, 2, '父与缓存区域本身照常保留');
 });
 
 test('parseDeclaredAreas：resolve 只认 ~ 首段与顶层 key；allowOutsideHome 只认严格 true', () => {
@@ -833,8 +806,8 @@ test('V3-D-01 跨分区父子：子区文件只归子区，父区不再收录同
     { root: 'osHome', relPath: '.pkg-x', role: 'config', excludeRel: ['tmp'] },
     { root: 'osHome', relPath: '.pkg-x/assets', role: 'assets' },
   ])];
-  const config = areasForSection(sources, 'pluginData');
-  const assets = areasForSection(sources, 'pluginAssets');
+  const config = areasForSection(sources, 'pluginData', { parentDeduction: true });
+  const assets = areasForSection(sources, 'pluginAssets', { parentDeduction: true });
   const all = [...config, ...assets];
   assert.equal(all.length, 2);
   // 跨分区：父在 pluginData、子在 pluginAssets，同一路径只能有一个 owner
@@ -844,6 +817,7 @@ test('V3-D-01 跨分区父子：子区文件只归子区，父区不再收录同
   const parent = config[0]!.area;
   assert.deepEqual(parent.deductedRel, ['assets']);
   assert.deepEqual(parent.excludeRel, ['tmp']);
+  assert.equal(parent.deductionApplied, true);
   assert.equal(isExcludedRel(parent, '.pkg-x/assets/hero.png'), true);
   assert.equal(isExcludedRel(parent, '.pkg-x/tmp/x.bin'), true, '手写排除照旧');
   assert.equal(isExcludedByDeclaration(parent, '.pkg-x/assets/hero.png'), false, '这不是作者写的排除');
@@ -868,20 +842,18 @@ test('V3-D-01 同长度重叠：同来源重复声明按后到者优先，两来
   assert.throws(() => ownerOfRef('osHome', '.dup/x.json', both), /duplicate-owner/);
 });
 
-test('V3-D-01 / P0-1 父子扣除为 v1 固定语义：cache 与 backup:skip 子区域同样从父区扣除', () => {
+test('V3-D-01 剪枝开关缺省关：区域表与旧行为完全一致，但归属收敛数照常可数', () => {
   const sources = [sourceOf('pkg-z', [
     { root: 'osHome', relPath: '.pkg-z', role: 'config' },
     { root: 'osHome', relPath: '.pkg-z/assets', role: 'assets' },
-    { root: 'osHome', relPath: '.pkg-z/cache', role: 'cache' },
-    { root: 'osHome', relPath: '.pkg-z/logs', role: 'config', backup: 'skip' },
   ])];
   const config = areasForSection(sources, 'pluginData');
   assert.equal(config.length, 1);
-  assert.equal(config[0]!.area.excludeRel, undefined, '不改写作者手写的 excludeRel');
-  assert.deepEqual(config[0]!.area.deductedRel, ['assets', 'cache', 'logs']);
-  assert.equal(isExcludedRel(config[0]!.area, '.pkg-z/assets/hero.png'), true);
-  assert.equal(isExcludedRel(config[0]!.area, '.pkg-z/cache/thumb.bin'), true);
-  assert.equal(isExcludedRel(config[0]!.area, '.pkg-z/logs/app.log'), true);
+  assert.equal(config[0]!.area.excludeRel, undefined, '缺省不追加扣除项（包体积不变）');
+  assert.equal(isExcludedRel(config[0]!.area, '.pkg-z/assets/hero.png'), false, '文件仍按旧行为收录');
+  // 但报告要能在开关关着时数出「本该收敛」的数量，否则用户看不到解释
+  assert.deepEqual(config[0]!.area.deductedRel, ['assets']);
+  assert.equal(config[0]!.area.deductionApplied, false);
 });
 
 test('V3-D-01 扣除只沿同一 root：osHome 与 dshHome 同名路径互不扣除', () => {
@@ -890,7 +862,7 @@ test('V3-D-01 扣除只沿同一 root：osHome 与 dshHome 同名路径互不扣
     { root: 'dshHome', relPath: '.pkg-r', role: 'config' },
     { root: 'dshHome', relPath: '.pkg-r/assets', role: 'assets' },
   ])];
-  const home = areasForSection(sources, 'pluginData');
+  const home = areasForSection(sources, 'pluginData', { parentDeduction: true });
   const osArea = home.find((e) => e.area.root === 'osHome');
   const dshArea = home.find((e) => e.area.root === 'dshHome');
   assert.equal(osArea?.area.excludeRel, undefined, 'osHome 的区域不该被 dshHome 的子区扣掉');
@@ -899,7 +871,7 @@ test('V3-D-01 扣除只沿同一 root：osHome 与 dshHome 同名路径互不扣
 
 test('P1-2 覆盖集三分组：内置 / 声明 / absolute 各自独立，cache 不产生覆盖', () => {
   const builtin = sourceOf('mnemon', [
-    { root: 'osHome', relPath: '.mnemon/data', role: 'config' },
+    { root: 'osHome', relPath: '.mnemon/data', role: 'memory' },
     { root: 'osHome', relPath: '.mnemon/cache', role: 'cache' },
   ]);
   const declared = sourceOf('declared:dsh-x', [
@@ -916,7 +888,7 @@ test('P1-2 覆盖集三分组：内置 / 声明 / absolute 各自独立，cache 
 });
 
 test('P1-2 全来源收敛：内置优先，被盖的一方点名，绝不静默挑一个', () => {
-  const builtin = sourceOf('mnemon', [{ root: 'osHome', relPath: '.mnemon/data', role: 'config' }]);
+  const builtin = sourceOf('mnemon', [{ root: 'osHome', relPath: '.mnemon/data', role: 'memory' }]);
   const declared = sourceOf('declared:dsh-x', [{ root: 'osHome', relPath: '.mnemon/data', role: 'config' }], ['dsh-x']);
   const result = convergeOwners([builtin, declared]);
   assert.equal(result.drops.length, 1, '每一次丢都要有记录');
@@ -958,7 +930,7 @@ test('P1-10 声明读法统一：无效枚举/类型错回落缺省并进 warnin
           role: 'assets',
           backup: 'skip',
           id: 'good',
-          children: undefined,
+          parent: undefined,
           include: ['sub'],
           exclude: ['tmp'],
           env: ['P10_DIR'],
@@ -1004,35 +976,5 @@ test('P2-11/F4-16 区域规模上限：单包超 MAX_DECLARED_AREAS_PER_PACKAGE 
   const parsed = parseDeclaredAreas('pkg-cap', { dsh: { dataDirs: dirs } });
   assert.equal(parsed.areas.length, MAX_DECLARED_AREAS_PER_PACKAGE);
   assert.equal(parsed.areasTruncated, 20, '超出的 20 个区域必须记入 areasTruncated');
-});
-
-test('label 多语言支持：接受单字符串与 DSH 语言键对象，按精确→主语言→en→zh→首项回退', () => {
-  assert.equal(normalizeAreaLabel('主题'), '主题');
-  assert.deepEqual(normalizeAreaLabel({ zh: '主题', en: 'Themes' }), { zh: '主题', en: 'Themes' });
-  assert.equal(normalizeAreaLabel({}), undefined, '空对象非法');
-  assert.equal(normalizeAreaLabel({ 'bad key': 'x' }), undefined, '非法语言键拒收');
-  assert.equal(normalizeAreaLabel({ zh: '' }), undefined, '空文案拒收');
-
-  const multi = { zh: '上传素材', en: 'Uploads', ja: 'アップロード' };
-  assert.equal(resolveAreaLabel(multi, 'zh'), '上传素材');
-  assert.equal(resolveAreaLabel(multi, 'zh-CN'), '上传素材', '主语言前缀回退');
-  assert.equal(resolveAreaLabel(multi, 'en'), 'Uploads');
-  assert.equal(resolveAreaLabel(multi, 'en-US'), 'Uploads');
-  assert.equal(resolveAreaLabel(multi, 'ja'), 'アップロード');
-  assert.equal(resolveAreaLabel(multi, 'fr'), 'Uploads', '未知语言优先回退 en');
-  assert.equal(resolveAreaLabel({ 'zh-CN': '中文' }, 'zh'), '中文', 'zh 命中 zh-CN');
-  assert.equal(resolveAreaLabel('Plain', 'en'), 'Plain');
-
-  const parsed = parseDeclaredAreas('pkg-i18n', {
-    dsh: {
-      dataDirs: [
-        { path: '.i18n', label: { zh: '配置', en: 'Config' } },
-        { path: '.i18n-bad', label: { zh: '' } },
-      ],
-    },
-  });
-  assert.deepEqual(parsed.areas[0]?.label, { zh: '配置', en: 'Config' });
-  assert.equal(parsed.areas[1]?.label, undefined);
-  assert.ok(parsed.warnings.some((w) => w.path === '.i18n-bad' && w.field === 'label'));
 });
 

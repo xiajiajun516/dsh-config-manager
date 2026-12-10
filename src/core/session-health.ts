@@ -3,7 +3,7 @@
  *
  * 分层纪律（AGENTS.md）：core 不得 import 会话字节工具（`utils/session-log*` / `utils/zstd-frame`）。
  * 所以本模块只消费**已经读出来的事实**（首帧 header 字段 / 结构扫描结论 / 可选深度校验结论），
- * 真正的读字节在宿主侧 `utils/session/session-health-scan.ts`。
+ * 真正的读字节在宿主侧 `utils/session-health-scan.ts`。
  *
  * 严重级排序（设计稿 §10.4，最高在前）：
  *   blocksStartup > unloadable > nextRequestFails > invisible > ok
@@ -277,7 +277,7 @@ export function sessionHealthIssues(input: SessionHealthInput, ctx: SessionHealt
  *
  * 这是「问题没有自带 severity 时」的静态默认，不是唯一事实源：行档采集器对四类生命周期问题
  * （缺 message id / 空 tool-call id / 悬空 tool-call / 重复 tool-call id）会用**真 codec 实测**
- * 出的严重级覆盖它（见 `utils/session/session-health-scan.ts` 的校准注释）。
+ * 出的严重级覆盖它（见 `utils/session-health-scan.ts` 的校准注释）。
  */
 const DEEP_SEVERITY: Partial<Record<SessionHealthIssueCode, SessionHealthSeverity>> = {
   'unparsable-event': 'unloadable',

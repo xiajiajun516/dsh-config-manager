@@ -3,7 +3,7 @@
  *
  * 为什么不并进 `dsh-profile-shared.ts`：那个模块被**浏览器半**import
  * （`src/client/run-store.ts`、`src/client/api.ts`、`src/client/profiles/ProfilesPanel.tsx`、
- * `src/ui/profiles/dsh-profiles-view.ts`），必须保持零依赖；本模块用 `node:fs` 的 `readFileSync`
+ * `src/ui/dsh-profiles-view.ts`），必须保持零依赖；本模块用 `node:fs` 的 `readFileSync`
  * （档案数量级为个位数，同步读最简单），并进去就会把 node: 依赖打进 client bundle。
  *
  * 此前 `dsh-profile-manager.ts` / `dsh-profile-runtime.ts` / `dsh-profile-launcher.ts`

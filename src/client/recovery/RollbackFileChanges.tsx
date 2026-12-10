@@ -18,7 +18,7 @@
  *  · 形状读不出（`status` 不在取值域）⇒ 不画语义色条（宁可不画，也不按猜测上色）。
  */
 import type { TranslateNS } from '../client-types.ts'
-import { rollbackPreviewFileLabel, splitRollbackPath } from '../../ui/rollback/rollback-view.ts'
+import { rollbackPreviewFileLabel, splitRollbackPath } from '../../ui/rollback-view.ts'
 import { RollbackFileIcon, type RollbackFileIconRenderer } from '../chat/RollbackFileIcon.tsx'
 import {
   previewFileStatusKnown,
@@ -57,7 +57,7 @@ export interface RollbackFileChangesProps {
   selection?: RollbackFileSelection
 }
 
-/** 逐文件勾选的渲染参数（判定全在 src/ui/rollback/rollback-view.ts，这里只画） */
+/** 逐文件勾选的渲染参数（判定全在 src/ui/rollback-view.ts，这里只画） */
 export interface RollbackFileSelection {
   /** 已勾选的路径 */
   selected: readonly string[]
@@ -76,7 +76,7 @@ export interface RollbackFileSelection {
  * 两侧都可信时**两个数字都给**（新增与删除是两件事，用户两个都要看）。
  *
  * 例外：**整文件删除写「删除」**，不写 `+0 −N`。判据只看引擎给的 `status === 'delete'`
- * （取值域在 src/ui/rollback/rollback-view.ts，契约里已有），**绝不**从 `added === 0` 反推删除 ——
+ * （取值域在 src/ui/rollback-view.ts，契约里已有），**绝不**从 `added === 0` 反推删除 ——
  * 一个文件被清空成 0 行同样是 `+0 −N`，那是另一件事。
  */
 function FileStat({ status, added, removed, unknown, deleted, skipped, rt }: {

@@ -22,7 +22,7 @@ import {
   repackSessionLogZstd,
 } from '../../src/utils/zstd-repack.ts';
 import { decodeZstdFrame, scanZstdFrames } from '../../src/utils/zstd-frame.ts';
-import { verifySessionLogBytes } from '../../src/utils/session/session-verify.ts';
+import { verifySessionLogBytes } from '../../src/utils/session-verify.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..', '..');

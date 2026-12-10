@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { ROUTE_TIMEOUT_MS } from '../src/routes/route-support.ts';
-import { LONG_REQUEST_TIMEOUT_MS } from '../src/client/common/infra/http.ts';
+import { LONG_REQUEST_TIMEOUT_MS } from '../src/client/common/http.ts';
 
 const MINUTE = 60_000;
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -29,7 +29,7 @@ test('route-timeout: 宿主 ROUTE_TIMEOUT_MS 与客户端 LONG_REQUEST_TIMEOUT_M
 });
 
 test('route-timeout: 客户端常量是整分钟表达，超时文案插值不会与真实时限错位', () => {
-  const client = fs.readFileSync(path.join(repoRoot, 'src/client/common/infra/http.ts'), 'utf8');
+  const client = fs.readFileSync(path.join(repoRoot, 'src/client/common/http.ts'), 'utf8');
   assert.match(
     client,
     /export const LONG_REQUEST_TIMEOUT_MS = \d+ \* 60 \* 1000;/,
@@ -40,7 +40,7 @@ test('route-timeout: 客户端常量是整分钟表达，超时文案插值不�
 });
 
 test('route-timeout: 客户端注释指向宿主真实来源（route-support.ts），不再错指 src/index.ts', () => {
-  const client = fs.readFileSync(path.join(repoRoot, 'src/client/common/infra/http.ts'), 'utf8');
+  const client = fs.readFileSync(path.join(repoRoot, 'src/client/common/http.ts'), 'utf8');
   assert.match(client, /与宿主 `src\/routes\/route-support\.ts` 的 ROUTE_TIMEOUT_MS 对齐/);
   assert.doesNotMatch(client, /与宿主 `src\/index\.ts` 的 ROUTE_TIMEOUT_MS 对齐/);
   // 宿主侧：常量必须仍然是「分钟」表达，且文案由常量插值（改时限 → 文案自动跟着走）

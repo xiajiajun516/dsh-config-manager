@@ -48,10 +48,6 @@ export const zh = {
   'foreign.source.dsh': 'DSH 会话日志（V0-V3 代次）',
   // 导入过程（复用既有向导：宿主把外部配置翻译成临时 bundle 后走同一条流水线）
   'foreign.action.import': '开始导入',
-  // 打包中（稿 D 的 packing 态）：宿主不回报打包进度（一次 RPC），只表达「在动」
-  'foreign.packing.title': '正在生成备份包',
-  'foreign.packing.badge': '处理中',
-  'foreign.packing.hint': '读取来源目录并写入一份临时 ZIP；宿主不回报打包进度，所以这里不显示百分比。完成后自动进入导入向导。',
   'foreign.action.refresh': '重新检测',
   'foreign.importFailed': '导入失败：{reason}',
   'foreign.previewTitle': '将导入的内容',
@@ -61,7 +57,7 @@ export const zh = {
   // 并留下可见反馈 —— 否则用户会以为结果被静默吞掉。
   'foreign.previewReset': '来源已变化：上一次的产包结果作废，请重新「开始导入」。',
   // 三类已知有损（F-5）的**卡片 chrome**（标题 / 导语 / 适用性徽章）；逐条文案在
-  // src/ui/i18n/i18n.ts（由 src/ui/foreign/foreign-view.ts 的 foreignLossyRows 渲染）。
+  // src/ui/i18n.ts（由 src/ui/foreign-view.ts 的 foreignLossyRows 渲染）。
   'foreign.lossy.title': '已知有损',
   'foreign.lossy.hint': '下面三条是「外部配置 → bundle → 导入」这条流水线的既有行为：都不阻断导入，兼容性评分也不会为它们给出原因。',
   'foreign.lossy.applies': '本包适用',
@@ -148,9 +144,6 @@ export const en: Record<keyof typeof zh, string> = {
   'foreign.source.vibe': 'Vibe',
   'foreign.source.dsh': 'DSH session logs (V0-V3)',
   'foreign.action.import': 'Start import',
-  'foreign.packing.title': 'Building the backup package',
-  'foreign.packing.badge': 'Working',
-  'foreign.packing.hint': 'Reading the source directory and writing a temporary ZIP. The host reports no packing progress, so no percentage is shown. The import wizard opens automatically when it finishes.',
   'foreign.action.refresh': 'Detect again',
   'foreign.importFailed': 'Import failed: {reason}',
   'foreign.previewTitle': 'What will be imported',

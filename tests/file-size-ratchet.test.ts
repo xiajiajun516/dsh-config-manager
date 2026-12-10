@@ -5,46 +5,31 @@
  * 但一次性拆分风险高。这里先把每个大文件的**当前行数**钉成上限 ——
  * 谁再往这些文件里加代码，测试就红，被迫先想「这点逻辑该放这吗」。
  *
- * 2026-12-09 阶段 6 CSS 拆分（W174 Step C）：
- *   样式从 1 个 9115 行的聚合层拆成 13 个 module.css。棘轮跟着换形态：
- *   ① 单文件上限从 CEILINGS 挪到独立的 CSS_CEILINGS（每个 module 一条，**含小分片**）
- *   ② 新增 **总行数上限** —— 拆完不能变成「每个文件都不超、加起来超了」
- *   ③ 新增「src/client 下每个 *.module.css 都必须登记」—— 新开分片不许绕开棘轮
- *
  * 规则：
  * - 拆小了就把这里的天花板一起下调（棘轮只往下走）。
  * - 真要上调，必须同时写清理由与拆解计划，并在 `docs/known-issues/tech-debt.md` 记一笔。
+ *   （上调记录：rollback-point 5963 → 5980，D3 内置敏感文件排除，见 tech-debt #3；
+ *    run-store 2166 → 2221，恢复面板「写盘进行中」瞬态切片 + 4 处共用的登记 hook，
+ *    这是 tech-debt #7 的修法本体，不是新增功能；locales 曾上调到 1797，本轮已按页面域
+ *    拆成 `src/client/locales/*.ts`，聚合器回落 63 行并从本表移除（tech-debt #22）。）
  * - 新文件超过 1400 行也要登记进来（否则它会绕开棘轮继续长）。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** 路径 → 行数上限（当前实测值，只许下调）。
- *
- *  `src/client/config-manager.module.css` 已移出本表（进 CSS_CEILINGS）：
- *  拆分完成后它会整体删除，届时那条登记也一起删。 */
+/** 路径 → 行数上限（当前实测值，只许下调）。 */
 const CEILINGS: Record<string, number> = {
-  // 9239 → 9231（2026-12-08，DS-S2 分节重排）：只改注释与锚点、未动任何声明块 ——
-  // 文件头索引 16 行压到 11 行、两处多行节头各压 1 行，净 −8；棘轮只许下调，同轮跟随。
-  // 9231 → 9124（2026-12-08，DS-S2 删孤岛类）：删掉 16 个「代码零引用 + DESIGN.md 零描述」
-  // 的遗留类（16 条规则 / 91 行 + 尾随空行合计 −107），同步下调上限 —— 这是棘轮正向工作的证明：
-  // 清理让上限跟着降，而不是给人腾出继续长的空间。
-  // 9124 → 9115（2026-12-09）：15 个 `merge*` / `settingsTab*` 死类随合并面板下线一并删除
-  // （`85b3e2fc`，DESIGN.md:1087-1092 有记账），同轮把上限降到实测值。
-  // 另有 15 个孤儿类的历史见 docs/plans/2026-12-08-ui-rebuild/css-budget.md。
-  // 本文件的口径（9115）随阶段 6 拆分移入 CSS_CEILINGS：拆分后它是待删除的聚合层，
-  // 由 CSS_CEILINGS / CSS_TOTAL_CEILING 一起守（总行数上限已经包含了它，删掉后自然下降）。
 
   // 1368 → 1402（2026-11-29，审计 AU-2）：带根 ref 的快照/回滚必须走「按根换门面」的解析，
   // `fileTargetFor` 改用新的 resolveFileTargetWithFs（含 import 展开成多行、一行 try 内的两次取值）；
   // 是真缺陷（@$/… 的 ref 原先会读到系统 home 下同名路径、快照等于没备）的修复本体，不是新功能。
   // 降回 1400 的拆解口径：`fileTargetFor` / `fileFp` 可整体下沉到 core/file-target.ts（留后续票）。
-  'src/core/analyzer.ts': 1402,  'src/core/rollback/rollback-point.ts': 5980,
+  'src/core/analyzer.ts': 1402,  'src/core/rollback-point.ts': 5980,
   // 4389 → 4135（2026-11-04）：调度/心跳/缓存清理下沉到 src/core/host-schedulers/，
   // parseSyncBody 家族下沉 route-support.ts；理由与残留见 tech-debt #23。
   // 4135 → 4128（2026-11-07）：环境锁装配（含失败留痕回调）下沉到 core/env-lock-lifecycle.ts 的
@@ -102,14 +87,14 @@ const CEILINGS: Record<string, number> = {
   // analyzeBundleWith 并与分区提取合并成一次 inflate（新模组 core/analyzer-integrity.ts），
   // 1505 → 1368 行，已低于 1400 阈值 —— 按 F-02 的口径出表；要它重新受棘轮约束，
   // 得等它再涨回 1400 以上并同轮登记新上限。
-  'src/client/sync/views/SyncPanel.tsx': 1590,
+  'src/client/sync/SyncPanel.tsx': 1590,
   // src/cli/actions.ts 不再登记：2026-11-13 审计修复把只读事实层与写入门下沉到
   // src/cli/control-state.ts / src/cli/write-gates.ts，本文件 1610 → 1355 行，已低于 1400 阈值。
   // 1582 → 1530（2026-12-08，env-D09/D10 长上去后回线内）：路径格式化下沉到
-  // src/ui/rollback/rollback-path.ts（纯字符串、零 import），数值/清单归一与脱敏清单下沉到
-  // src/ui/rollback/rollback-normalize.ts（入参走结构类型，不 import 本族类型）；两份导出面均原样再导出。
-  'src/ui/rollback/rollback-view.ts': 1530,
-  'src/core/rollback/rollback-ledger.ts': 1462,
+  // src/ui/rollback-path.ts（纯字符串、零 import），数值/清单归一与脱敏清单下沉到
+  // src/ui/rollback-normalize.ts（入参走结构类型，不 import 本族类型）；两份导出面均原样再导出。
+  'src/ui/rollback-view.ts': 1530,
+  'src/core/rollback-ledger.ts': 1462,
   // 1460 → 1478（2026-11-13，审计 P11-5）：CLI reinstall 的 --wipe-config 以前绕过「DSH 未运行」这道门
   // （会删掉运行中实例的 profiles / sessions），修法 = 清空前过 checkWriteGates（1 处调用 + 5 行注释）；
   // 拆解计划见 tech-debt #25（runReinstall 整体外提后移出本表）。
@@ -133,97 +118,6 @@ function lineCount(path: string): number {
 const DEMOTED: Record<string, number> = {
   'src/cli/actions.ts': 1400,     // 2026-11-13 审计修复：1610 → 1357
 };
-
-/* ================================================================
- * CSS 分片棘轮（阶段 6 Step C）
- *
- * 拆分把「一个 9115 行的文件」变成「13 个文件加起来 18078 行」——
- * 单文件上限管不住总量，所以这里三条一起守：
- *   ① 每个分片各自的上限（含小于 1400 行的小分片，否则它们是棘轮外的自由区）
- *   ② 全部 module.css 的**总行数上限**（拆完不许变成「每个都不超、加起来超了」）
- *   ③ 每个存在的 *.module.css 都必须在表里（新开分片不许绕开棘轮）
- *
- * 总量口径：18078 = 拆分过渡期（旧聚合层 8968 仍在 + 12 个分片）。
- * 删掉聚合层后（Step 6）总量应落到 ≈9110，届时**必须把 TOTAL 下调到实测值**。
- * ================================================================ */
-const CSS_CEILINGS: Record<string, number> = {
-  'src/client/base.module.css': 3954,
-  // 主文件的上限仍是 **9115**（历史预算，不是「当前实测」）：57 屏施工在途，还原工兵随时在写，
-  // 棘轮钉「实测」会每两分钟红一次、把人训练成忽略它。超预算的办法见
-  // docs/plans/2026-12-08-ui-rebuild/css-split.md §11.10（可腾约 780 行的实测清单）。
-  'src/client/config-manager.module.css': 9115,
-  'src/client/legacy.module.css': 504,
-  'src/client/mirror-chat.module.css': 543,
-  'src/client/page-backups.module.css': 125,
-  'src/client/page-export-import.module.css': 1214,
-  'src/client/page-foreign-import.module.css': 151,
-  'src/client/page-home.module.css': 757,
-  // 368 → 370（2026-12-09 22:20）：文件头加了两行「Step B 推迟（4bd5a10f），按 css-split.md §11.3 接线」的
-  // 说明。是**待命状态的标记**，不是新规则；Step B 重启重切时这一份会整体替换，上限届时按实测重设。
-  'src/client/page-library.module.css': 370,
-  'src/client/widget-consult.module.css': 332,
-  'src/client/widget-coverage.module.css': 322,
-  'src/client/widget-merge-market.module.css': 549,
-  'src/client/widget-rollback.module.css': 291,
-};
-
-/** 全部 module.css 行数之和的上限（只许下调）。
- *
- *  口径 = **预算**，不是「当下实测」：主文件按自己的预算上限 9115 计，
- *  12 个分片按实测（合计 9112）计 —— 18227。用预算而不是实测，
- *  是因为 57 屏施工在途，钉实测会让这个测试每两分钟红一次。 */
-const CSS_TOTAL_CEILING = 18227;
-
-/** src/client 下实际存在的所有 *.module.css（递归，相对路径）。 */
-function collectModuleCss(rel: string, out: string[] = []): string[] {
-  const abs = join(repoRoot, rel);
-  for (const entry of readdirSync(abs, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
-    const childRel = `${rel}/${entry.name}`;
-    if (entry.isDirectory()) collectModuleCss(childRel, out);
-    else if (entry.name.endsWith('.module.css')) out.push(childRel);
-  }
-  return out;
-}
-
-test('F-04 每个 CSS 分片不得超过各自上限', () => {
-  const offenders: string[] = [];
-  for (const [rel, ceiling] of Object.entries(CSS_CEILINGS)) {
-    const abs = join(repoRoot, rel);
-    assert.ok(existsSync(abs), `CSS 棘轮登记的分片已不存在：${rel}（删了就把条目一起删，并下调总上限）`);
-    const lines = lineCount(abs);
-    if (lines > ceiling) offenders.push(`${rel}: ${lines} 行 > 上限 ${ceiling} 行`);
-  }
-  assert.deepEqual(
-    offenders,
-    [],
-    '以下分片越过体量棘轮 —— 请把规则搬去更合适的 module，或先删死类，而不是继续堆：\n' + offenders.join('\n'),
-  );
-});
-
-test('F-05 全部 module.css 的总行数不得超过上限（拆完不许「每个都不超、加起来超了」）', () => {
-  const files = collectModuleCss('src/client').sort();
-  let total = 0;
-  const per: string[] = [];
-  for (const rel of files) {
-    const n = lineCount(join(repoRoot, rel));
-    total += n;
-    per.push(`${rel}: ${n}`);
-  }
-  assert.ok(
-    total <= CSS_TOTAL_CEILING,
-    `样式总行数 ${total} > 上限 ${CSS_TOTAL_CEILING}（拆分不是总量增长的许可）：\n  ${per.join('\n  ')}`,
-  );
-});
-
-test('F-06 每个 *.module.css 都必须在棘轮表里（新开分片不许绕开棘轮）', () => {
-  const files = collectModuleCss('src/client').sort();
-  const unregistered = files.filter((rel) => CSS_CEILINGS[rel] === undefined);
-  assert.deepEqual(unregistered, [], '这些分片没有登记上限（新文件会绕开棘轮继续长）：' + JSON.stringify(unregistered));
-  const stale = Object.keys(CSS_CEILINGS).filter((rel) => !files.includes(rel));
-  assert.deepEqual(stale, [], '棘轮表里登记了不存在的分片（删文件时忘了删条目）：' + JSON.stringify(stale));
-});
-
 
 test('F-01 巨型文件不得超过登记上限（棘轮只许下调）', () => {
   const offenders: string[] = [];

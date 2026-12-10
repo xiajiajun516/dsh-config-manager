@@ -3,7 +3,7 @@
  *
  * 为什么要有它：迁移/导入时用户最常问的就是「我的东西都带上了吗」。宿主跑一份覆盖体检，
  * 把每个落点归进**三桶**（已覆盖 / 已跳过 / 未知），并列出一页逐条明细 —— 这张卡是这份报告的
- * 唯一界面。判定全在 `src/ui/coverage/coverage-audit-view.ts`（纯函数、node 可测）：本组件只做装配。
+ * 唯一界面。判定全在 `src/ui/coverage-audit-view.ts`（纯函数、node 可测）：本组件只做装配。
  *
  * ## 形态：整卡不可折叠（计划 §3j / DESIGN.md:418-425）
  *  - 卡头常驻「三桶计数 + partial 标记 + 重新体检」：计数是结论，收起来用户就得多点一次；
@@ -30,15 +30,15 @@ import {
   buildEntryRows,
   computePageSlice,
   summarizeSkips,
-} from '../../ui/coverage/coverage-audit-view.ts'
-import type { AuditReportInput, CoverageCount } from '../../ui/coverage/coverage-audit-view.ts'
-import type { UiTextKey } from '../../ui/i18n/i18n.ts'
-import { formatBytes } from '../../ui/shell/report.ts'
+} from '../../ui/coverage-audit-view.ts'
+import type { AuditReportInput, CoverageCount } from '../../ui/coverage-audit-view.ts'
+import type { UiTextKey } from '../../ui/i18n.ts'
+import { formatBytes } from '../../ui/report.ts'
 import type { ConfigManagerApi } from '../api.ts'
-import { Badge, Banner, Button, Card, Empty, IconButton } from '../common/primitives/ui.tsx'
-import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { SkeletonList } from '../common/feedback/Skeleton.tsx'
-import { RefreshIcon } from '../common/primitives/Icon.tsx'
+import { Badge, Banner, Button, Card, Empty, IconButton } from '../common/ui.tsx'
+import { ErrorBanner } from '../common/ErrorBanner.tsx'
+import { SkeletonList } from '../common/Skeleton.tsx'
+import { RefreshIcon } from '../common/Icon.tsx'
 import css from '../config-manager.module.css'
 
 /** 一页条目数：钉在视图模型的缺省值上（宿主也按它夹取），翻页只改 offset */

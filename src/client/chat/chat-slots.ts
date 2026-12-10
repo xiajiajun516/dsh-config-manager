@@ -1,17 +1,11 @@
 /**
  * ui-chat 聊天槽位在本仓库的**类型镜像**（SlotMap / SessionStandardProps 声明合并）。
  *
- * 为什么需要这个文件：`conversation.chat.node` 的真实声明属于 `@deepseek-ai/dsh-client-ui-chat`，
- * 而本仓库的依赖里**没有**它（package.json 的 @deepseek-ai 只有 cordis / client-runtime /
- * client-locale / ui-settings / ui-slots / ui-primitives）。
+ * 为什么需要这个文件：`conversation.chat.node` 与 session 标准 props 的真实声明属于
+ * `@deepseek-ai/dsh-client-ui-chat`（+ `dsh-client-ui-session`），而本仓库的依赖里**没有**它们
+ * （package.json 的 @deepseek-ai 只有 cordis / client-runtime / client-locale / ui-settings / ui-slots）。
  * 不镜像就类型不过：ui-slots 的 `SlotMap` 只是个空合并点，`ctx.slots.register({ name })` 的 K 必须落在
  * SlotMap 里。
- *
- * session 标准 props（`SessionStandardProps`）的**真身**则由 `@deepseek-ai/dsh-client-runtime` 合并进来
- * （`lib/types/client/index.d.ts`：`sessionId: SessionId`、`useSession`、`useProjection`）——
- * 本文件只在它之上补一个**同口径**的 `sessionId` 席位，供「runtime 类型缺席」时仍能推导出会话 id；
- * 口径必须逐字对齐宿主（branded `SessionId`），否则两边声明合并即以 TS2717 响亮失败
- * （2026-12 就发生过一次：本文件原写 `string`，与 runtime 的 `SessionId` 打架）。
  *
  * ## 镜像来源（**逐条核过真机 app.asar，不是猜的**）
  *
@@ -62,20 +56,16 @@
  * **TS2717（重复声明类型不一致）**报错 —— 那是响亮失败而不是静默错用；届时删掉本文件里
  * 对应的那一条即可（组件 props 的推导全部走 SlotMap，无需改组件）。
  */
-import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   /**
-   * session 标准 props 在真实程序里由 `@deepseek-ai/dsh-client-runtime` 合并（含 `sessionId` /
-   * `useSession` / `useProjection`）。这里重复声明**同一个** `sessionId` 席位，只为让本文件在
-   * runtime 类型缺席时仍能推导出会话 id —— 因此类型必须与宿主逐字一致：
-   * `SessionId`（`@deepseek-ai/dsh-session` 的 branded 串），不是裸 `string`。
-   * `SessionIdOf` 随该类型解析为 `SessionId`（与宿主运行时一致）。
+   * ui-session 在真实程序里合并的 session 标准 props；本仓库未安装该包，这里只镜像组件真正用到的
+   * 那一个席位（会话 id）。`SessionIdOf` 因此解析为 `string`（与运行时一致：会话 id 是字符串）。
    */
   interface SessionStandardProps {
     /** 当前槽位所属会话（session scope 的标准 seat）。 */
-    sessionId: SessionId
+    sessionId: string
   }
 
   interface SlotMap {

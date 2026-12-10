@@ -2,7 +2,7 @@
  * Config Manager 设置页（settings.section 入口）—— Workbench Shell（2026-09 Full UI Rebuild）。
  *
  * 结构（画布 ≈ 564 × 720，800px 设置弹窗内）：
- *   ├ shellNav：图标 + 短标签页签（放不下的自动进「更多 ▾」，判定见 ui/shell/nav-model.ts）
+ *   ├ shellNav：图标 + 短标签页签（放不下的自动进「更多 ▾」，判定见 ui/nav-model.ts）
  *   │          + 右侧三个图标动作（⌘K / 活动 / 关于）
  *   ├ (SAFE MODE 横幅：仅恢复待处理时出现)
  *   ├ shellContent：页面（shellMain）与流程面板（taskPanel）共用这一块
@@ -25,37 +25,37 @@ import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ConfigManagerSectionInjected, TranslateNS } from './client-types.ts'
 import { runStore, type LibraryStoreSlice, type PanelId, type TaskState } from './run-store.ts'
-import { navLayout } from '../ui/shell/nav-model.ts'
-import { toast } from './common/feedback/toast-store.ts'
-import { COMMANDS, type CommandContext } from '../ui/shell/commands.ts'
-import { MoreMenu } from './common/primitives/MoreMenu.tsx'
-import { CommandPalette } from './common/primitives/CommandPalette.tsx'
+import { navLayout } from '../ui/nav-model.ts'
+import { toast } from './common/toast-store.ts'
+import { COMMANDS, type CommandContext } from '../ui/commands.ts'
+import { MoreMenu } from './common/MoreMenu.tsx'
+import { CommandPalette } from './common/CommandPalette.tsx'
 import { TaskShell } from './task/TaskShell.tsx'
 import { LibraryPanel } from './library/LibraryPanel.tsx'
 import { LibraryActions } from './library/LibraryActions.tsx'
 import type { ArtifactPendingAction } from './library/ArtifactRow.tsx'
-import type { ArtifactCapability, ArtifactRow } from '../ui/library/artifact-view.ts'
+import type { ArtifactCapability, ArtifactRow } from '../ui/artifact-view.ts'
 import { HomePanel } from './home/HomePanel.tsx'
 import { ExportView } from './export/ExportView.tsx'
 import { ImportWizardView } from './import/ImportWizardView.tsx'
 import { ForeignImportView } from './import/ForeignImportView.tsx'
-import { SyncPanel } from './sync/views/SyncPanel.tsx'
-import { SyncMergeTask } from './sync/views/SyncMergeTask.tsx'
+import { SyncPanel } from './sync/SyncPanel.tsx'
+import { SyncMergeTask } from './sync/SyncMergeTask.tsx'
 import { MarketPanel } from './market/MarketPanel.tsx'
 import { AboutPanel } from './about/AboutPanel.tsx'
 import { EnvironmentPanel } from './environment/EnvironmentPanel.tsx'
 import { HistoryPanel } from './history/HistoryPanel.tsx'
-import { RunsCenter } from './common/data/RunsCenter.tsx'
-import { recoveryBannerSpec, toRecoveryView } from './recovery/recovery-view.ts'
+import { RunsCenter } from './common/RunsCenter.tsx'
+import { toRecoveryView } from './recovery/recovery-view.ts'
 import { requestRollbackLedgerOpen } from './recovery/rollback-enabled.ts'
-import { ConfirmDialog } from './common/primitives/ConfirmDialog.tsx'
-import { MODAL_ROOT_ID } from './common/primitives/Modal.tsx'
-import { Banner, IconButton, StatusDot } from './common/primitives/ui.tsx'
-import { ActivityIcon, AboutIcon, ChevronDownIcon, HistoryIcon, Icon } from './common/primitives/Icon.tsx'
-import { evaluateStarPrompt } from '../ui/overview/star-prompt.ts'
-import { evaluateReleaseNotesPrompt } from '../ui/overview/release-notes-prompt.ts'
+import { ConfirmDialog } from './common/ConfirmDialog.tsx'
+import { MODAL_ROOT_ID } from './common/Modal.tsx'
+import { Banner, IconButton, StatusDot } from './common/ui.tsx'
+import { ActivityIcon, AboutIcon, ChevronDownIcon, HistoryIcon, Icon } from './common/Icon.tsx'
+import { evaluateStarPrompt } from '../ui/star-prompt.ts'
+import { evaluateReleaseNotesPrompt } from '../ui/release-notes-prompt.ts'
 import { ReleaseNotesDialog } from './about/ReleaseNotesDialog.tsx'
-import { ToastViewport } from './common/feedback/ToastViewport.tsx'
+import { ToastViewport } from './common/ToastViewport.tsx'
 import css from './config-manager.module.css'
 
 export type ConfigManagerSectionProps =
@@ -102,7 +102,7 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
    * v1 把「放不下」当成可发现性问题（隐藏滚动条 + 两侧渐隐遮罩），用户得按住 shift 才滚得动。
    * v2 承认它是**容量问题**：放不下就从末项开始移进「更多 ▾」，绝不把页签藏在视口外。
    *
-   * 判定在 `ui/shell/nav-model.ts`（纯函数 + 单测）；这里只负责**实测**宽度 —— 标签文案随语言变化，
+   * 判定在 `ui/nav-model.ts`（纯函数 + 单测）；这里只负责**实测**宽度 —— 标签文案随语言变化，
    * 按字数估算必然失准（中英混排、字号、系统缩放都会影响）。
    */
   const navRef = useRef<HTMLDivElement | null>(null)
@@ -297,9 +297,9 @@ const navLayoutResult = navWidths === null
     )
     return () => { cancelled = true }
   }, [recoveryStatus, recoveryApi])
-  const recoveryView = recoveryStatus !== null ? toRecoveryView(recoveryStatus) : null
-  const recoveryRequired = recoveryView !== null && recoveryView.recoveryRequired
-  const recoveryBanner = recoveryView !== null ? recoveryBannerSpec(recoveryView) : null
+  const recoveryRequired = recoveryStatus !== null
+    ? (toRecoveryView(recoveryStatus).recoveryRequired === true)
+    : false
 
   /* ---------------- 导航 ---------------- */
   /** 切页（v3：4 个一级页面；流程一律由 Task 面板承载，不再有「导入页」这种中间态）。 */
@@ -407,11 +407,11 @@ const navLayoutResult = navWidths === null
     return () => { window.removeEventListener('keydown', onKeyDown) }
   }, [])
 
-  /** 命令面板的可用性上下文（每次渲染现算；判定全在 ui/shell/commands.ts）。 */
+  /** 命令面板的可用性上下文（每次渲染现算；判定全在 ui/commands.ts）。 */
   const commandCtx: CommandContext = { recoveryRequired, runningCount }
 
   /**
-   * 命令分发：命令表是纯数据（ui/shell/commands.ts），执行落在这里 —— 只有壳层认识 store 与 api。
+   * 命令分发：命令表是纯数据（ui/commands.ts），执行落在这里 —— 只有壳层认识 store 与 api。
    * **命令表里的每个 id 这里都必须有一条**（认不出的 id 会静默什么都不做），反之亦然。
    */
   const runCommand = (id: string): void => {
@@ -465,8 +465,6 @@ const navLayoutResult = navWidths === null
           syncT={syncT}
           // 直达来源选择：开导入面板 + 把面板切到「从其它 agent 导入」那一步
           openForeignImport={() => { openTask('import', { foreign: true }) }}
-          // 「最近活动 → 查看全部」= 迁移历史面板（同一份持久审计数据，不是运行中心）
-          onOpenHistory={() => { openTask('history') }}
         />
       )
       break
@@ -575,11 +573,11 @@ const navLayoutResult = navWidths === null
         </div>
       </nav>
 
-      {/* 全局恢复横幅：有未解决恢复事项时跨页提示；写入未实际被阻断时不误报「配置修改已被保护」（issue #169） */}
-      {recoveryBanner !== null && (
+      {/* 全局 SAFE MODE 横幅：有未解决恢复事项时，无论当前页面都提示并引导去处理 */}
+      {recoveryRequired && (
         <div className={css.bannerSlot}>
-          <Banner kind={recoveryBanner.kind}>
-            {recoveryT(recoveryBanner.textKey)}
+          <Banner kind="error">
+            {recoveryT('recovery.banner')}
             <button
               type="button"
               className={css.ghostButton}
@@ -694,14 +692,7 @@ const navLayoutResult = navWidths === null
               />
             )}
             {activeTask.kind === 'history' && <HistoryPanel historyApi={historyApi} t={historyT} />}
-            {activeTask.kind === 'about' && (
-              <AboutPanel
-                api={api}
-                t={t}
-                // 「访问范围 → 去维护与诊断」：与命令面板 maintenance.open 同一条路径
-                onOpenMaintenance={openMaintenance}
-              />
-            )}
+            {activeTask.kind === 'about' && <AboutPanel api={api} t={t} />}
           </TaskShell>
         )}
       </div>

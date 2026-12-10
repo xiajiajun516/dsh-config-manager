@@ -2,69 +2,38 @@
  * 导入向导的各步骤视图（每个步骤一个具名子组件）
  *
  * t45 物理拆分：从 client/import/ImportWizardView.tsx 抽出。
- * 职责：只做渲染与交互接线（业务派生在 src/ui/import/import-wizard.ts，状态在 use-import-wizard-controller.ts）。
+ * 职责：只做渲染与交互接线（业务派生在 src/ui/import-wizard.ts，状态在 use-import-wizard-controller.ts）。
  * 行为与视觉保持不变（JSX 逐字搬运，仅参数化）。
  */
 import type { ChangeEvent, MutableRefObject } from 'react'
-import { ConflictCollector } from '../../ui/sync/conflict-view.ts'
-import { mergeSecretInput } from '../../ui/import/import-wizard.ts'
+import { ConflictCollector } from '../../ui/conflict-view.ts'
+import { mergeSecretInput } from '../../ui/import-wizard.ts'
 import type { ImportAnalysis, PathMapping } from '../../core/types.ts'
 import type { ConsultReport } from '../../core/migration-consult.ts'
 import type { TranslateNS } from '../client-types.ts'
-import type { UiT } from '../../ui/i18n/i18n.ts'
+import type { UiT } from '../../ui/i18n.ts'
 import type { PathBrowsePort } from './PathPickerDialog.tsx'
 import {
   Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle,
-} from '../common/primitives/ui.tsx'
-import { Skeleton } from '../common/feedback/Skeleton.tsx'
-import { ImportIcon } from '../common/primitives/Icon.tsx'
-import { ErrorBanner, ErrorList } from '../common/feedback/ErrorBanner.tsx'
-import { CopyButton } from '../common/primitives/CopyButton.tsx'
+} from '../common/ui.tsx'
+import { Skeleton } from '../common/Skeleton.tsx'
+import { ImportIcon } from '../common/Icon.tsx'
+import { ErrorBanner, ErrorList } from '../common/ErrorBanner.tsx'
+import { CopyButton } from '../common/CopyButton.tsx'
 import {
   SESSION_FORMAT_DOCTOR_COMMAND,
   sessionFormatNewest,
   type SessionFormatFacts,
-} from '../../ui/session/session-format-disposition.ts'
+} from '../../ui/session-format-disposition.ts'
 import type { SessionFormatDisposition } from '../../core/types.ts'
-import type { SessionCompareFacts } from '../../ui/session/session-compare-facts.ts'
-import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
-import type { RunProgress } from '../common/feedback/progress-view.ts'
+import type { SessionCompareFacts } from '../../ui/session-compare-facts.ts'
+import { ProgressBar } from '../common/ProgressBar.tsx'
+import type { RunProgress } from '../common/progress-view.ts'
 import { ConflictList } from './ConflictList.tsx'
 import { PathMappingForm } from './PathMappingForm.tsx'
 import { ConsultCard } from '../consult/ConsultCard.tsx'
 import { browseLabelKey, consumePickedFile } from './import-file-select.ts'
-import { sectionLabel } from '../common/data/section-labels.ts'
 import css from '../config-manager.module.css'
-
-/**
- * 分析页「备份包含的分区」卡（两列网格；与总览「分区构成」同模式）。
- *
- * 为什么在这里而不是 CompatibilityStep 里：`ImportWizardView.tsx` 有 810 行棘轮
- * （`import-wizard-split.test.ts` 的 t45 条），本轮给分析页加「条目数 / 体积」两行时超了；
- * 按仓库口径「超了下沉」—— 把这块纯展示（无脱敏登记点、无状态）搬过来，
- * 主文件只留 `<CompatibilitySectionsCard .../>` 一行。行为与视觉逐字不变。
- */
-export function CompatibilitySectionsCard(props: {
-  analysis: Pick<ImportAnalysis, 'sectionsInZip'>
-  t: TranslateNS<'config-manager'>
-}) {
-  const { analysis, t } = props
-  return (
-    <Card>
-      <div className={css.groupHeader}>
-        <span className={css.groupLabel}>{t('import.compatibility.sectionsTitle')}</span>
-        <span className={css.statusSpacer} />
-      </div>
-      <div className={css.sectionGrid}>
-        {analysis.sectionsInZip.map((s) => (
-          <div key={s} className={css.sectionRow}>
-            <span className={css.sectionName}>{sectionLabel(s, t)}</span>
-          </div>
-        ))}
-      </div>
-    </Card>
-  )
-}
 /**
  * 密钥补录表单（仅内存收集，值不外泄；onChange 写入 store 的仅内存字段）。
  *
@@ -282,7 +251,7 @@ export function ConflictsStage(props: {
   /**
    * 危险目标自 2026-11-28 起重新是可决策项：宿主把 extras 的危险目标标成 `Conflict`/`error`，
    * 本步按分区折叠成组、可执行面单独成组固定最后，逐项选边或点顶部整批。降级归一那层桥已删，
-   * 旧计划里的降级项按普通覆盖项留着（写侧只认逐项 useImported，见 `src/adapters/extras/extras.ts`）。
+   * 旧计划里的降级项按普通覆盖项留着（写侧只认逐项 useImported，见 `src/adapters/extras.ts`）。
    * 「下一步」的闸门仍是 `hasUnresolved`：没决策的冲突项不能跳过。
    */
   return (
@@ -372,7 +341,7 @@ export function SecretsStage(props: {
  * 列表里），而本插件是逐字节搬运，所以用户必须能在导入前显式决定：中止（缺省，零写入）/
  * 跳过这些会话（其余照常导入）/ 仅提示照常导入。三选一 + 结果回显缺一不可。
  *
- * 判据全部来自 `src/ui/session/session-format-disposition.ts`（与宿主 409 判定同一个纯函数）：
+ * 判据全部来自 `src/ui/session-format-disposition.ts`（与宿主 409 判定同一个纯函数）：
  * 组件只做渲染，不自己判断「读不了」。
  */
 export function SessionFormatDispositionField(props: {

@@ -82,12 +82,13 @@ test('P2-4 runCli doctor：合法声明退出码 0；坏声明输出第 N 条 / 
     const bCap = captureIo();
     assert.equal(await runCli(['doctor', badPkg], bCap.io), 1, '存在 drop 应返回退出码 1');
     const errText = bCap.err.join('\n');
+    const warnText = bCap.out.join('\n');
     // 核对四要素：第 N 条、字段、原因码、修改建议
     assert.match(errText, /第 2 条/, '需指出第几条');
     assert.match(errText, /"path"/, '需指出字段');
     assert.match(errText, /reserved-prefix/, '需指出机器码');
     assert.match(errText, /建议：/, '需给出修改建议');
-    assert.match(errText, /exculde/, '离线 doctor 应对拼错键名报 error 并点名');
+    assert.match(warnText, /exculde/, '未知键警告应点名拼错键名');
   });
 });
 

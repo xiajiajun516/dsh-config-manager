@@ -44,10 +44,6 @@ test('收尾无条件：endDelete() 直接放在 finally 里，不夹挂载守�
 })
 
 test('列表侧：被删那行显示行内 spinner，其余行禁用（都读同一个跨挂载载荷）', () => {
-  // 定稿裁决 2 之后「删除」不再是行内 Button，而是 `⋯` 里的菜单项：忙态把 `⋯` **触发器**
-  // 原地换成 `Spinner(删除)`（同 library/ArtifactRow.tsx）。判据不变 —— 只落在被删的那一行。
-  assert.match(LIST, /const deleting = deletingId === view\.id/, '忙态按条目 id 落到行')
-  assert.match(LIST, /\{deleting \? \(\s*<Spinner label=\{t\('market\.delete'\)\} \/>/,
-    '行级 spinner 只落在被删的条目上（⋯ 换成带动作名的转圈）')
-  assert.match(LIST, /disabled=\{deletingId !== null\}/, '删除进行中其余行的 ⋯ 一并禁用')
+  assert.match(LIST, /loading=\{deletingId === view\.id\}/, '行级 spinner 只落在被删的条目上')
+  assert.match(LIST, /disabled=\{deletingId !== null\}/, '删除进行中其余行的删除按钮一并禁用')
 })

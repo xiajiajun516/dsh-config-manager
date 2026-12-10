@@ -5,7 +5,7 @@
  * config.ts 的 SECTION_IDS / SECTION_JSON_PATHS / SECTION_FILE_PREFIXES / validateSectionData
  * switch、core/backup.ts 的 engineSnapshotEntry、core/backup-plan.ts 与 core/exporter.ts 的
  * buildSectionFlags、market/prepare.ts 的 SECTION_PORTABILITY、sync/risk.ts 风险表、
- * ui/export/export-flow.ts 目录元数据、core/analyzer.ts），任一处漏改都会产生「某分区被静默按另一
+ * ui/export-flow.ts 目录元数据、core/analyzer.ts），任一处漏改都会产生「某分区被静默按另一
  * 分区语义处理」的缺陷 —— 真实案例就在 `core/backup.ts` 的 `engineSnapshotEntry` default 分支
  * （未知分区被静默记成 settingsNamespace，导致该分区写入无法回滚）。
  *
@@ -18,11 +18,11 @@
  *          缺 id → TS2741；该条目需逐项填 displayName / group / payload（zipPath 或 filePrefix）/ dataVersion /
  *          applyOrder / portability / syncOptIn / defaultIncluded / **riskTier** / **configSnapshot**；
  *        - `core/backup.ts` 的 `const unhandled: never = target.adapter` 穷尽 switch → TS2322；
- *        - `client/common/data/section-labels.ts` 的 `SECTION_LABEL_KEY: Record<SectionId, ConfigManagerKey>` i18n 标签 → TS2741；
- *        - `ui/export/export-flow.ts` 的 `CATEGORY_DESCRIPTIONS: Record<Exclude<SectionId,'secrets'>, string>` → TS2741；
+ *        - `client/common/section-labels.ts` 的 `SECTION_LABEL_KEY: Record<SectionId, ConfigManagerKey>` i18n 标签 → TS2741；
+ *        - `ui/export-flow.ts` 的 `CATEGORY_DESCRIPTIONS: Record<Exclude<SectionId,'secrets'>, string>` → TS2741；
  *     ③ **4 处测试夹具**（同批强制，但非生产点）：`adapters/test-helpers.ts` 的 `makeManifest()` 内 `sections`、
  *        `sync/transport.test.ts` 的 `manifestSummaryFrom` 用例内 `sections`、
- *        `ui/shell/test-helpers.ts` 的 `makeManifest()` 内 `sections` 与 `makePlan()` 内 `estimatedActions`；
+ *        `ui/test-helpers.ts` 的 `makeManifest()` 内 `sections` 与 `makePlan()` 内 `estimatedActions`；
  *     ④ 实现该分区的 adapter。
  *     已被派生、**不再**是独立决策点的两处：`market/prepare.ts` 的可移植性表（t32 起取注册表）、
  *     `sync/risk.ts` 的风险分级（t34 起并入上面注册表条目）。
@@ -109,7 +109,7 @@ export type SectionPayload =
   | { readonly kind: 'files'; readonly filePrefix: string };
 
 /**
- * 导出分类目录的分组 id（Custom Export 树；id 集合必须能赋给 `ui/shell/types.ts` 的 `ExportGroup`——
+ * 导出分类目录的分组 id（Custom Export 树；id 集合必须能赋给 `ui/types.ts` 的 `ExportGroup`——
  * 这里只列**有分区归属**的组，`automation`（DSH 无对应配置）故意不在其中）。
  * 就地定义而不 import：本模块受「唯一 import 必须是 type { SectionId }」的静态守卫约束
  * （registry.test.ts 的零依赖用例 + client bundle 自包含铁律）。
@@ -124,10 +124,10 @@ export interface SectionMeta {
   readonly id: SectionId;
   /**
    * 分区显示名（英文规范名，与 client 字典 `section.<id>` 的 en 值逐字一致）。
-   * **唯一来源**：adapter 的 `displayName` 与 `ui/export/export-flow.ts` 的 `ExportCategory.label`
+   * **唯一来源**：adapter 的 `displayName` 与 `ui/export-flow.ts` 的 `ExportCategory.label`
    * 都从这里派生 —— 此前三处各写一份，且 credentialsStatus 已经漂移
    * （adapter 写 'Credentials'，目录写 'Credentials Status'）。UI 显示名仍只经
-   * `client/common/data/section-labels.ts` 的 i18n 映射，本字段供报告文本 / 日志 / 消息使用。
+   * `client/common/section-labels.ts` 的 i18n 映射，本字段供报告文本 / 日志 / 消息使用。
    */
   readonly displayName: string;
   /** 导出分类目录的分组（Custom Export 树的分组归属；顺序由 EXPORT_GROUPS 决定） */
@@ -179,7 +179,7 @@ export const SECTION_DATA_VERSION = 1 as const;
  * 字段来源（改动前分散在多处，现已收敛到此处）：
  *  - `zipPath` / `filePrefix` ← config.ts 的 SECTION_JSON_PATHS / SECTION_FILE_PREFIXES；
  *  - `portability` / `defaultIncluded` ← 各 adapter 的 `portability` / `defaultIncluded`，
- *    以及 `ui/export/export-flow.ts` 的内置目录、`market/prepare.ts` 的 SECTION_PORTABILITY
+ *    以及 `ui/export-flow.ts` 的内置目录、`market/prepare.ts` 的 SECTION_PORTABILITY
  *    （三者此前必须人工保持一致，现以本表为源）；
  *  - `syncOptIn` ← **本表声明**（mcp='auto' / workspaces='manual' / sessions='manual' / 其余 'off'），
  *    `sync/sync-selection.ts` 的 OPT_IN_SYNC_SECTIONS 与 `AUTO_SYNC_OPT_IN_SECTION_IDS` 都是它的派生视图
@@ -407,6 +407,10 @@ export const SECTION_REGISTRY: Record<SectionId, SectionMeta> = {
     // 自动同步绝不碰插件数据（白名单本体在 SyncSelection.pluginDataInclude）。
     syncOptIn: 'manual',
     defaultIncluded: false,
+    // 注意：这里的 defaultIncluded 只表示「GUI Quick Export 的推荐勾选」，与「全量导出 / 定时备份是否默认包含」
+    // 是两件事 —— 后者由 src/adapters/plugin-data.ts 的 defaultIncluded getter（按区域 role 推导）决定。
+    // 两者现在**故意不同**：翻 true 会让 GUI 推荐项自动勾上 pluginData，从而把非 memory 区域（壁纸/上传等）一起带走。
+    // 改任一处都要先看另一处（#163）。
     // 体量由用户数据主导（可能几百 MB），与 sessions 同理不进「配置状态」采集口径
     configSnapshot: false,
   },

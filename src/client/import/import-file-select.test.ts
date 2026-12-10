@@ -6,7 +6,7 @@
  *  - 选择/换选时清空 input value → 同一文件再次选择也会触发 onChange；
  *  - 未选文件（关闭对话框）保持原选择；取消选择回 idle。
  *
- * 与 src/client/sync/store/sync-view.test.ts 同模式：被测对象是 import-file-select.ts
+ * 与 src/client/sync/sync-view.test.ts 同模式：被测对象是 import-file-select.ts
  * 的无副作用纯函数；「选 A → 取消 → 换选 B → 提交 B」的接线用 RunStore +
  * ImportWizard + mock api 模拟组件驱动的真实流程（纯逻辑可测，无需浏览器）。
  */
@@ -16,8 +16,8 @@ import assert from 'node:assert/strict'
 import { RunStore } from '../run-store.ts'
 import type { ConfigManagerApi, UploadResponse } from '../api.ts'
 import type { RunState } from '../../core/run-registry.ts'
-import type { ImportWizard } from '../../ui/import/import-wizard.ts'
-import { makeAnalysis, makeImportResult, makePlan } from '../../ui/shell/test-helpers.ts'
+import type { ImportWizard } from '../../ui/import-wizard.ts'
+import { makeAnalysis, makeImportResult, makePlan } from '../../ui/test-helpers.ts'
 import {
   applyPickedFile,
   browseLabelKey,

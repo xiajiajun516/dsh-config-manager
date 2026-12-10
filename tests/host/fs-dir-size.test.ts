@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { DshFileSystemFacade } from '../../src/index.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const pluginsSource = fsSync.readFileSync(path.join(root, 'src/adapters/plugin/plugins.ts'), 'utf8');
+const pluginsSource = fsSync.readFileSync(path.join(root, 'src/adapters/plugins.ts'), 'utf8');
 
 /** 建一个「像本地源插件」的目录树：源码若干层 + 一个巨大的 node_modules。 */
 async function makePluginDir(base: string): Promise<void> {

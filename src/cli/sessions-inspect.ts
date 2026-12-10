@@ -8,7 +8,7 @@
  * 输出对齐设计稿 §10.2 的分类：按严重级分组，每行给会话 id / 问题码 / 版本 / 体积 / 归属。
  * --json 给机器可读结果（CI / 定时任务断言用）。
  */
-import { scanSessionHealth } from '../utils/session/session-health-scan.ts';
+import { scanSessionHealth } from '../utils/session-health-scan.ts';
 import type { SessionHealthRow, SessionHealthSeverity } from '../core/session-health.ts';
 import { SESSION_HEALTH_SEVERITIES } from '../core/session-health.ts';
 

@@ -123,14 +123,14 @@ const RENDER_POINTS: RenderPoint[] = [
   /* ---------------- 导入结果报告（2026-09 结构化结果页） ---------------- */
   {
     id: 'import-report-problem-item',
-    file: 'src/client/common/data/ReportView.tsx',
+    file: 'src/client/common/ReportView.tsx',
     redacted: R('<span className={css.reportProblemText}>{redact(p.itemId)}</span>'),
     bare: R('<span className={css.reportProblemText}>{p.itemId}</span>'),
     why: '结果页「需要你关注」的失败/警告项 id（宿主 executed 回传）',
   },
   {
     id: 'import-report-problem-reason',
-    file: 'src/client/common/data/ReportView.tsx',
+    file: 'src/client/common/ReportView.tsx',
     redacted: R('{redact(p.message ?? t(\'report.unknownReason\'))}'),
     bare: R('{p.message ?? t(\'report.unknownReason\')}'),
     why: '结果页失败/警告项的原因文本（适配器拼装，可能内联本地路径/配置片段）',
@@ -178,7 +178,7 @@ const RENDER_POINTS: RenderPoint[] = [
     // 2026-10-12：双栏差异表抽成共享原语（common/DiffTable.tsx，快照恢复计划与回滚点「查看」共用），
     // 脱敏从「调用方自己记得包」升级为**缺省即脱敏**（sanitize 缺省 = redact），登记点随之搬家。
     id: 'diff-table-cell',
-    file: 'src/client/common/data/DiffTable.tsx',
+    file: 'src/client/common/DiffTable.tsx',
     redacted: R('const cell = sanitize ?? ((text: string): string => redact(text))'),
     bare: R('const cell = sanitize ?? ((text: string): string => text)'),
     why: '逐行对照单元格正文（磁盘/快照文件原文，可能含明文凭据）',
@@ -203,7 +203,7 @@ const RENDER_POINTS: RenderPoint[] = [
   /* ---------------- 同步差异确认 ---------------- */
   {
     id: 'sync-confirm-description',
-    file: 'src/client/sync/views/SyncConfirmView.tsx',
+    file: 'src/client/sync/SyncConfirmView.tsx',
     redacted: R('<span className={css.confirmItemDesc}>{redact(it.description)}</span>'),
     bare: R('<span className={css.confirmItemDesc}>{it.description}</span>'),
     why: '同步差异项描述（引擎/宿主拼装；2026-10-04 收紧为确认列表的 .confirmItemDesc 描述列）',
@@ -215,21 +215,21 @@ const RENDER_POINTS: RenderPoint[] = [
   /* ---------------- 内容选择器（G-01：label 与 detail 同待遇） ---------------- */
   {
     id: 'picker-unit-label-decl',
-    file: 'src/client/common/data/ContentPicker.tsx',
+    file: 'src/client/common/ContentPicker.tsx',
     redacted: R('const safeLabel = redact(u.label)'),
     bare: R('const safeLabel = u.label'),
     why: '单元名（导入侧来自备份包内的单元名/会话名）',
   },
   {
     id: 'picker-unit-label-title',
-    file: 'src/client/common/data/ContentPicker.tsx',
+    file: 'src/client/common/ContentPicker.tsx',
     redacted: R('title={safeLabel}>{tailWeightedEllipsis(safeLabel, UNIT_NAME_MAX)}</span>'),
     bare: R('title={u.label}>{tailWeightedEllipsis(u.label, UNIT_NAME_MAX)}</span>'),
     why: '单元名的 title 与可见文本（先脱敏、后省略）',
   },
   {
     id: 'picker-unit-detail',
-    file: 'src/client/common/data/ContentPicker.tsx',
+    file: 'src/client/common/ContentPicker.tsx',
     redacted: R('{u.detail !== undefined && <span className={css.pickerUnitDetail}>{redact(u.detail)}</span>}'),
     bare: R('{u.detail !== undefined && <span className={css.pickerUnitDetail}>{u.detail}</span>}'),
     why: '单元副标题（宿主 listUnits 下发的版本/路径等）',
@@ -247,28 +247,28 @@ const RENDER_POINTS: RenderPoint[] = [
   /* ---------------- 进度条（G-03） ---------------- */
   {
     id: 'progress-label',
-    file: 'src/client/common/feedback/ProgressBar.tsx',
+    file: 'src/client/common/ProgressBar.tsx',
     redacted: R('<span className={css.progressLabel}>{redact(view.label)}</span>'),
     bare: R('<span className={css.progressLabel}>{view.label}</span>'),
     why: '进度阶段文案（宿主 /progress 回传）',
   },
   {
     id: 'progress-section-badge',
-    file: 'src/client/common/feedback/ProgressBar.tsx',
+    file: 'src/client/common/ProgressBar.tsx',
     redacted: R('{redact(view.sectionBadge.label)} · {view.sectionBadge.current}/{view.sectionBadge.total}'),
     bare: R('{view.sectionBadge.label} · {view.sectionBadge.current}/{view.sectionBadge.total}'),
     why: '分区徽章标签（宿主回传的分区名）',
   },
   {
     id: 'progress-count-badge',
-    file: 'src/client/common/feedback/ProgressBar.tsx',
+    file: 'src/client/common/ProgressBar.tsx',
     redacted: R('{view.countBadge.label !== \'\' ? `${redact(view.countBadge.label)} · ` : \'\'}'),
     bare: R('{view.countBadge.label !== \'\' ? `${view.countBadge.label} · ` : \'\'}'),
     why: '计数徽章标签（宿主回传的当前项名）',
   },
   {
     id: 'progress-detail',
-    file: 'src/client/common/feedback/ProgressBar.tsx',
+    file: 'src/client/common/ProgressBar.tsx',
     redacted: R('{view.detail !== null && <span className={css.progressDetail}>{redact(view.detail)}</span>}'),
     bare: R('{view.detail !== null && <span className={css.progressDetail}>{view.detail}</span>}'),
     why: '当前项名（宿主回传）',
@@ -276,7 +276,7 @@ const RENDER_POINTS: RenderPoint[] = [
   /* ---------------- 同步：仓库选择器（选择已有仓库 / 新建仓库） ---------------- */
   {
     id: 'sync-repo-picker-load-error',
-    file: 'src/client/sync/views/SyncRepositoryPicker.tsx',
+    file: 'src/client/sync/SyncRepositoryPicker.tsx',
     // t3：括号改走字典（common.parens，英文界面不得出现全角括号），脱敏点不变
     redacted: R("{t('repoPicker.loadFailed')}{t('common.parens', { text: redact(loadError) })}"),
     bare: R("{t('repoPicker.loadFailed')}{t('common.parens', { text: loadError })}"),
@@ -284,7 +284,7 @@ const RENDER_POINTS: RenderPoint[] = [
   },
   {
     id: 'sync-repo-picker-create-error',
-    file: 'src/client/sync/views/SyncRepositoryPicker.tsx',
+    file: 'src/client/sync/SyncRepositoryPicker.tsx',
     redacted: R('{createError !== null && <span className={css.formError}>{redact(createError)}</span>}'),
     bare: R('{createError !== null && <span className={css.formError}>{createError}</span>}'),
     why: '新建仓库失败文本（GitHub 校验消息可能回显仓库名/URL）',
@@ -328,7 +328,7 @@ const RENDER_POINTS: RenderPoint[] = [
   },
   {
     id: 'toast-error-text-runs',
-    file: 'src/client/common/data/RunsCenter.tsx',
+    file: 'src/client/common/RunsCenter.tsx',
     redacted: /const redactErrorText = \(err: unknown\): string => redact\(err instanceof Error \? err\.message : String\(err\)\)/,
     bare: /const redactErrorText = \(err: unknown\): string => err instanceof Error \? err\.message : String\(err\)/,
     why: '运行中心错误文本（2 处，同文件其它 3 处已脱敏）',
@@ -364,31 +364,30 @@ const RENDER_POINTS: RenderPoint[] = [
   },
   {
     id: 'sync-confirm-apply-error-state',
-    file: 'src/client/sync/views/SyncConfirmView.tsx',
+    file: 'src/client/sync/SyncConfirmView.tsx',
     redacted: R("    } catch (err) {\n      setPhase('failed');\n      setError(redact(err instanceof Error ? err.message : String(err)));\n    }\n  };\n\n  const runCancel"),
     bare: R("    } catch (err) {\n      setPhase('failed');\n      setError(err instanceof Error ? err.message : String(err));\n    }\n  };\n\n  const runCancel"),
     why: '一致性应用失败原因（api.applyItems 抛出的宿主文本）由 Banner 直接渲染',
   },
   {
     id: 'sync-confirm-rollback-error-state',
-    file: 'src/client/sync/views/SyncConfirmView.tsx',
+    file: 'src/client/sync/SyncConfirmView.tsx',
     redacted: R("    } catch (err) {\n      setPhase('failed');\n      setError(redact(err instanceof Error ? err.message : String(err)));\n    }\n  };\n\n  const busy"),
     bare: R("    } catch (err) {\n      setPhase('failed');\n      setError(err instanceof Error ? err.message : String(err));\n    }\n  };\n\n  const busy"),
     why: '回滚失败原因（api.rollback 抛出的宿主文本）由 Banner 直接渲染',
   },
   {
     id: 'sync-confirm-result-warnings',
-    file: 'src/client/sync/views/SyncConfirmView.tsx',
+    file: 'src/client/sync/SyncConfirmView.tsx',
     redacted: R('result.warnings.map((w, i) => <li key={i}>{redact(w)}</li>)'),
     bare: R('result.warnings.map((w, i) => <li key={i}>{w}</li>)'),
     why: '应用结果 warnings（宿主按分区拼装，可能回显本地配置值/路径）逐条渲染',
   },
   {
     id: 'sync-panel-push-warnings',
-    // 2026-12-09：推送的两个弹窗下沉到 SyncPushDialogs，渲染点跟着搬（脱敏要求不变）
-    file: 'src/client/sync/views/SyncPushDialogs.tsx',
-    redacted: R('reportView.warnings.map((w, i) => <li key={i}>{redact(w)}</li>)'),
-    bare: R('reportView.warnings.map((w, i) => <li key={i}>{w}</li>)'),
+    file: 'src/client/sync/SyncPanel.tsx',
+    redacted: R('pushView.warnings.map((w, i) => <li key={i}>{redact(w)}</li>)'),
+    bare: R('pushView.warnings.map((w, i) => <li key={i}>{w}</li>)'),
     why: '推送结果 warnings 逐条渲染（同一类宿主文本）',
   },
   /* ---------------- 「工作区 + 会话回滚」卡（t12：新组件登记） ---------------- */
@@ -547,13 +546,10 @@ test('安全守卫（按渲染点）：登记表本身可用（file 存在、id 
     const src = read(p.file) // 文件不存在会直接抛错
     assert.ok(src.length > 0, `${p.file} 为空`)
     assert.notEqual(p.redacted.source, p.bare.source, `[${p.id}] redacted 与 bare 不得相同`)
-    // 每个登记点所在文件都必须真的 import 了 redact（接线被删即红灯）。
-    // 期望的相对路径按**文件位置**算（2026-12-09：common 下分层后，同一条断言在
-    // `common/` 是 2 级、`common/data/` 是 3 级 —— 写死级别会让搬过家的登记点全红）。
-    const ups = '../'.repeat(p.file.split('/').length - 2)
+    // 每个登记点所在文件都必须真的 import 了 redact（接线被删即红灯）
     assert.match(
       src,
-      new RegExp("import \\{ redact \\} from '" + (ups + 'security/redaction.ts').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\//g, '\\/') + "'"),
+      /import \{ redact \} from '\.\.\/\.\.\/security\/redaction\.ts'/,
       `${p.file}：必须从 security/redaction.ts 导入 redact`,
     )
   }
@@ -697,7 +693,7 @@ test('反向守卫（P9-9）：判别式对裸形态必须命中（注入自检�
 })
 
 test('反向守卫（P9-9）：ErrorBanner 自身仍是脱敏边界', () => {
-  const src = read('src/client/common/feedback/ErrorBanner.tsx')
+  const src = read('src/client/common/ErrorBanner.tsx')
   assert.match(src, /const reason = redact\(actionable\.reason\)/, 'ErrorBanner 必须继续 redact 原因文本')
   assert.match(src, /\{redact\(actionable\.title\)\}/, 'ErrorBanner 必须继续 redact 标题')
   assert.match(src, /redact\(line\)/, 'ErrorList 必须继续 redact 每一行')

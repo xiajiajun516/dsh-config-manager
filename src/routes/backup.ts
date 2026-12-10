@@ -23,8 +23,8 @@ import {
 import type { CacheCleanupSection } from '../core/cache-cleaner.ts'
 import { scanDiskUsage } from '../core/disk-usage.ts'
 import type { DiskUsageArea, DiskUsageDirs, DiskUsagePolicyInput, DiskUsageReport } from '../core/disk-usage.ts'
-import type { DiskUsageCleanCategory } from '../ui/shell/types.ts'
-import { validateBackupScheduleDraft } from '../ui/backup/backup-schedule.ts'
+import type { DiskUsageCleanCategory } from '../ui/types.ts'
+import { validateBackupScheduleDraft } from '../ui/backup-schedule.ts'
 import { join as joinPath } from 'node:path'
 
 
@@ -174,28 +174,9 @@ export function backupRoutes(env: RoutesEnv): WebRoute[] {
         return
       }
       const current = await readBackupSchedule(syncRootDir)
-      const next: BackupScheduleConfig = {
-        ...current,
-        enabled: parsed.value.enabled,
-        interval: parsed.value.interval,
-        // m-retention：保留策略保存（草稿给了就用草稿值，否则保留既有；缺省由读取层补齐）
-        retention: parsed.value.retention ?? current.retention ?? { ...DEFAULT_RETENTION_POLICY },
-      }
-      if (parsed.value.customSchedule !== undefined) next.customSchedule = parsed.value.customSchedule
-      else if (parsed.value.interval !== 'custom') delete next.customSchedule
-      // 自定义备份分区：未传（undefined）= 恢复默认推荐，必须显式删除旧值
-      if (parsed.value.sections !== undefined) next.sections = parsed.value.sections
-      else delete next.sections
-      if (parsed.value.sections?.includes('sessions') && parsed.value.sessionsLimit !== undefined) {
-        next.sessionsLimit = parsed.value.sessionsLimit
-      } else {
-        delete next.sessionsLimit
-      }
-      if (parsed.value.includeItems !== undefined) {
-        next.includeItems = parsed.value.includeItems
-      } else {
-        delete next.includeItems
-      }
+      const next: BackupScheduleConfig = { ...current, ...parsed.value }
+      // m-retention：保留策略保存（草稿给了就用草稿值，否则保留既有；缺省由读取层补齐）
+      next.retention = parsed.value.retention ?? current.retention ?? { ...DEFAULT_RETENTION_POLICY }
       await writeBackupSchedule(syncRootDir, next)
       await backupScheduler.reload()
       writeJson(res, 200, { ok: true, schedule: next })

@@ -5,7 +5,7 @@
  * `[0, 500, 1000, 5000, 10000]` 铺下拉，完全无视服务端回的 `allowedMin` / `allowedMax`。
  * 今天区间是 0..100000，所以看不出问题；宿主一旦收窄（例如 allowedMax = 2000），
  * 下拉里仍然摆着 5000 / 10000，用户选中后 POST 必然被 400 拒 —— 控件给出的选项本身不可用。
- * 纯函数单测（ui/shell/history-model.test.ts）抓不到「组件不传区间」，类型检查也抓不到。
+ * 纯函数单测（ui/history-model.test.ts）抓不到「组件不传区间」，类型检查也抓不到。
  *
  * 反向断言（改回旧实现必须红灯）：
  *  - 面板不读 `retention.allowedMin` / `retention.allowedMax`；

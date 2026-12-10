@@ -26,24 +26,21 @@
 import { Component, Fragment, createElement, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { TranslateNS } from '../client-types.ts'
-import type { RollbackPointPort } from '../../ui/rollback/rollback-view.ts'
-import { CopyStateIcon, RefreshIcon } from '../common/primitives/Icon.tsx'
+import type { RollbackPointPort } from '../../ui/rollback-view.ts'
+import { CopyStateIcon, RefreshIcon } from '../common/Icon.tsx'
 import { isRollbackEntryEnabled, subscribeRollbackEntryEnabled } from '../recovery/rollback-enabled.ts'
-import { copyTextToClipboard } from '../common/infra/clipboard.ts'
+import { copyTextToClipboard } from '../common/clipboard.ts'
 import { RollbackReviewDialog } from './RollbackReviewDialog.tsx'
 import type { RollbackDiffOpenResult } from './rollback-diff-tab.ts'
 import {
   buildChatEntrySafeRow,
   buildChatEntryView,
   chatEntryButtonState,
-  chatEntryRollbackSlot,
-  formatChatEntryClock,
   projectChatEntryTextWithHost,
   chatEntryTurnPhase,
   planChatEntryAttachments,
   lookupPointForTurn,
   rawBlockText,
-  readChatEntryNodeData,
   CHAT_ENTRY_WARN_PREFIX,
   CHAT_USER_CONTENT_FACTORY,
   type ChatEntryBubbleView,
@@ -52,7 +49,7 @@ import {
   type ChatPointLookup,
 } from './chat-entry-view.ts'
 import { ChatPointWindowController, type ChatPointWindowState } from './chat-point-window.ts'
-import { hostFileTypeIcon, hostIcon, hostUserTextProjector } from '../common/primitives/host-primitives.ts'
+import { hostFileTypeIcon, hostIcon, hostUserTextProjector } from '../common/host-primitives.ts'
 import type { ArchiveOutcome } from './rollback-entry-view.ts'
 import type { ChildOpenState } from './rollback-entry-view.ts'
 import type { RollbackFileIconRenderer } from './RollbackFileIcon.tsx'
@@ -125,7 +122,7 @@ export type ChatEntryViewProps = PropsRuntime<'conversation.chat.node', 'user'> 
 /**
  * 文件卡：类型图标 + 文件名 + 体积。
  *
- * 类型图标**优先用宿主自己的** `FileTypeIcon`（ui-primitives，帧内惰取 —— 见 common/primitives/host-primitives.ts）；
+ * 类型图标**优先用宿主自己的** `FileTypeIcon`（ui-primitives，帧内惰取 —— 见 common/host-primitives.ts）；
  * 拿不到（老宿主）才回落我们自己的**扩展名徽标**（口径与宿主 fileExtension 一致，见 fileExtensionOf）。
  * 2026-10-15：此前一律走徽标，是因为「ui-primitives 包私有不可导入」只对**构建期 import** 成立 ——
  * 运行期 require 是生态通行做法（dsh-reedit / dsh-better-sidebar / 本仓 RollbackFileIcon 都这么做）。
@@ -226,7 +223,7 @@ interface ChatEntryBodyProps extends ChatEntryViewInjected {
  *    （见下方 `css.chatEntryReference` + `t('chat.entry.referenceSummary')` 那段，文案与宿主
  *    `引用会话 · {labels}` 逐字同义）。**仍有的差距**只有 chip 的**外观与可点开**（已追认）。
  *  · **技能（skillNames）与引用 chip**：2026-10-15 起正文**优先交给宿主自己的** `projectUserText`
- *    （ui-primitives 帧内惰取，见 common/primitives/host-primitives.ts）——技能与引用渲染成 chip，`openFile` /
+ *    （ui-primitives 帧内惰取，见 common/host-primitives.ts）——技能与引用渲染成 chip，`openFile` /
  *    `openSkill` 可用时还能点开；拿不到原语（老宿主）就回落我们的纯文本投影，**不编造内容、不留空白**。
  *  · 文件类型图标：同样优先宿主的 `FileTypeIcon`，拿不到才回落到**扩展名徽标**兜底；
  *  · 气泡底色：`--cm-chat-bubble`（= 宿主 `--dsw-specific-bubble`，2026-10-15 之前误用 `--cm-surface-2`
@@ -343,8 +340,6 @@ function ChatEntryBody({ node, sessionId, openFile, openSkill, renderMessageImag
     openSkill,
   })
   const reasonKey = button.kind === 'disabled' ? button.key : null
-  /** ↺ 槽的形态（C-1 定稿）：`hidden` = 已证实没有可回退的点，只剩复制 */
-  const rollbackSlot = chatEntryRollbackSlot(button)
 
   /**
    * **自绘气泡**（= 0.2.1 之前那条路径，style 与宿主 .userStack/.bubble 逐条对齐见本文件头注释）。
@@ -441,10 +436,8 @@ function ChatEntryBody({ node, sessionId, openFile, openSkill, renderMessageImag
           <button
             type="button"
             className={css.chatActionBtn}
-            disabled={rollbackSlot !== 'enabled'}
-            /* 原因两处都要有（稿的 caption 位置）：悬停读 title、读屏读 aria-label ——
-               置灰而不说原因，用户只会反复点一颗点不动的按钮 */
-            aria-label={reasonKey === null ? t('chat.entry.label') : t(reasonKey as 'chat.entry.disabled.noTurn')}
+            disabled={button.kind !== 'enabled'}
+            aria-label={t('chat.entry.label')}
             title={reasonKey === null ? t('chat.entry.label') : t(reasonKey as 'chat.entry.disabled.noTurn')}
             onClick={openDialog}
             /* 只读判据（零样式、零文案）：重试窗口开着时置位 —— 排障时一眼看出「正在读取」是暂态还是终态 */
@@ -525,24 +518,13 @@ export class ChatEntryErrorBoundary extends Component<ChatEntryBoundaryProps, Ch
     if (!this.state.failed) return this.props.children
     const text = this.state.row === null ? '' : this.state.row.text
     const names = this.state.row === null ? [] : this.state.row.fileNames
-    /**
-     * 稿 fallback 态（C-1 第六屏）：动作行**只留「时刻 + 复制」**，↺ 不出现 —— 这里已经证伪了
-     * 整条渲染路径，再去谈「有没有回退点」没有意义。时刻从节点 data.time 现算（不依赖已崩的投影），
-     * 读不到就整段不显示（与正常路径同一口径）。
-     */
-    const clock = formatChatEntryClock(readChatEntryNodeData(this.props.node).time)
     return (
-      <div className={css.chatEntryScope}>
-        <div className={css.chatEntryRow}>
-          <div className={`${css.chatBubble} ${css.chatFallbackBubble}`} data-chat-entry-fallback="">
-            <span className={css.chatBubbleText}>{text}</span>
-            {names.length > 0 && <span className={css.chatFileMeta}>{names.join(' / ')}</span>}
-          </div>
-          <div className={css.chatEntryActions}>
-            {clock !== null && <span className={css.chatEntryTime}>{clock}</span>}
-            <ChatEntryCopyAction text={text} t={this.props.t} />
-          </div>
-        </div>
+      <div
+        className={`${css.chatEntryScope} ${css.chatEntryRow} ${css.chatBubble} ${css.chatFallbackBubble}`}
+        data-chat-entry-fallback=""
+      >
+        <span className={css.chatBubbleText}>{text}</span>
+        {names.length > 0 && <span className={css.chatFileMeta}>{names.join(' / ')}</span>}
       </div>
     )
   }

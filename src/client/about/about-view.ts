@@ -14,7 +14,7 @@
  * 2026-09 追加：**插件版本更新检查**的展示模型（`aboutUpdateView` / `aboutUpgradeCommand`）——
  * 判定（是否真的有新版本、给不给终端命令）全在这里，面板只映射 kind → 文案与 Badge。
  */
-import type { PluginUpdateCheckResult } from '../../ui/shell/types.ts';
+import type { PluginUpdateCheckResult } from '../../ui/types.ts';
 import type { ConfigManagerKey } from '../locales.ts';
 import type { TranslateNS } from '../client-types.ts';
 

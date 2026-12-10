@@ -3,7 +3,7 @@
  * + 分组列表 + 导出（JSON/Markdown）。
  *
  * 数据流：`HistoryApi.list()` 读取（经 Host 侧 sanitizeEntry 已脱敏）；纯函数渲染模型
- * `src/ui/shell/history-model.ts`（node 可测）分组/统计/过滤；`HistoryPanel` 只做装配（渲染 + 交互）。
+ * `src/ui/history-model.ts`（node 可测）分组/统计/过滤；`HistoryPanel` 只做装配（渲染 + 交互）。
  * 状态组件内自持（useState）：低频面板不持久化列表（历史可随时重载）。
  *
  * 安全：所有 summary/error 文本渲染前过 redact() 兜底（存储已清洗，双保险）；
@@ -13,20 +13,19 @@ import { useEffect, useRef, useState } from 'react'
 import { redact } from '../../security/redaction.ts'
 import { HistoryApi, downloadText, type HistoryExportFormat, type HistoryListResult, type HistoryRetentionState } from './history-api.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, Card, Empty } from '../common/primitives/ui.tsx'
-import { Icon } from '../common/primitives/Icon.tsx'
-import { RowList, Toolbar } from '../common/layout/index.ts'
-import { Select } from '../common/primitives/Select.tsx'
-import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { toast } from '../common/feedback/toast-store.ts'
+import { Badge, Banner, Button, Card, Empty } from '../common/ui.tsx'
+import { Icon } from '../common/Icon.tsx'
+import { Select } from '../common/Select.tsx'
+import { ErrorBanner } from '../common/ErrorBanner.tsx'
+import { toast } from '../common/toast-store.ts'
 import {
   resultBadgeKind, kindLabelKey, groupByKind, summarize,
   filterByText, applyRecent, filterByKindResult,
   collectHistoryKinds, collectHistoryResults, formatHistorySections, retentionPresetValues,
   type HistoryFilter,
-} from '../../ui/shell/history-model.ts'
+} from '../../ui/history-model.ts'
 // 复用同步历史的时间格式化（本地紧凑时间 + 完整时间悬停）：两个历史视图的时间观感必须一致
-import { formatDateTime, formatDateTimeFull } from '../sync/store/history-model.ts'
+import { formatDateTime, formatDateTimeFull } from '../sync/history-model.ts'
 import { historyExportFileName } from './export-filename.ts'
 import type { StoredMigrationHistoryEntry } from '../../core/migration-history.ts'
 import css from '../config-manager.module.css'
@@ -153,19 +152,6 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
   const setFilter = (patch: Partial<HistoryFilter>): void => {
     setState((s) => ({ ...s, filter: { ...s.filter, ...patch } }))
   }
-
-  /**
-   * 当前是否有任何筛选条件在生效（含「时间范围」与搜索词）。
-   * 空态要据此分流：真有记录但被筛空 → 给条数与复位钮；一条都没有 → 只说「暂无记录」。
-   * 不区分这两个，用户会把「我筛没了」读成「历史被清空了」。
-   */
-  const hasFilter = state.filter.kind !== undefined
-    || state.filter.result !== undefined
-    || (state.filter.recent !== undefined && state.filter.recent > 0)
-    || state.filter.query !== ''
-
-  /** 清空全部筛选条件（复位到「全部 / 全部 / 全部 / 空搜索词」）。 */
-  const clearFilters = (): void => { setState((s) => ({ ...s, filter: { query: '' } })) }
 
   const handleExport = async (format: HistoryExportFormat): Promise<void> => {
     setState((s) => ({ ...s, exporting: format, exportFailure: null }))
@@ -374,10 +360,8 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
       <Card className={css.historyTightCard}>
         {/* 两行结构：第一行是「筛什么」（三个维度下拉 + 搜索），第二行是「拿到之后做什么」
             （刷新 / 导出）。挤成一行的直接后果是 564px 里 7 个控件换行成两行半，读不出分组。 */}
-        <Toolbar
-          filters={(
-            <>
-              <Select
+        <div className={css.historyControlRow}>
+          <Select
             value={state.filter.kind ?? ''}
             onChange={(next) => setFilter({ kind: next === '' ? undefined : next as never })}
             /* 「全部」复用已有字典键（此前是硬编码中文，英文界面下也显示中文） */
@@ -404,9 +388,6 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
               { value: '200', label: t('history.filter.recent.200') },
             ]}
           />
-            </>
-          )}
-          search={(
           <label className={css.historySearch}>
             <Icon name="inspect" size={12} />
             <input
@@ -418,8 +399,7 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
               onChange={(e) => setFilter({ query: e.target.value })}
             />
           </label>
-          )}
-        />
+        </div>
         <div className={css.historyControlRowEnd}>
           <Button
             onClick={() => void load(true)}
@@ -453,16 +433,9 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
         )}
       </Card>
 
-      {/* 空态：分两种。被筛空 → 第二句给**未过滤**的条数 + 一颗复位钮（稿 empty 态）；
-          真没记录 → 只说「暂无迁移记录」。混成一句会让用户以为历史被清空了。 */}
+      {/* 空态 */}
       {filtered.length === 0 ? (
-        <Empty>
-          <span>{t('history.empty')}</span>
-          {hasFilter && (
-            <span className={css.hint}>{t('history.emptyFiltered', { count: String(entries.length) })}</span>
-          )}
-          {hasFilter && <Button size="sm" onClick={clearFilters}>{t('history.clearFilters')}</Button>}
-        </Empty>
+        <Empty>{t('history.empty')}</Empty>
       ) : (
         <HistoryList groups={groups} t={t} />
       )}
@@ -475,22 +448,15 @@ function HistoryList({ groups, t }: { groups: ReturnType<typeof groupByKind>; t:
     <Card>
       {groups.map((g) => (
         <div key={g.kind} className={css.historyGroup}>
-          {/* 组头 = 小标题 + 细线 + 计数（§3-8 / 稿 hiGroup）：此前是两枚 Badge 并排，
-              蓝底药丸把「分组名」画成了一个状态，读起来像筛选器。细线负责把组间切开，
-              计数退成灰字跟在线上（不是状态，不该抢四态色）。 */}
-          <div className={css.historyGroupHead}>
-            <span className={css.historyGroupTitle}>{t(g.kindLabelKey)}</span>
-            <span className={css.historyGroupRule} aria-hidden="true" />
-            <span className={css.historyGroupCount}>{g.count}</span>
+          <div className={css.statRow}>
+            <Badge kind="info">{t(g.kindLabelKey)}</Badge>
+            <Badge kind="info">{g.count}</Badge>
           </div>
           {/* 行直接留在卡片里：每组分一个 380px 描边滚动盒，会让 564px 的面板出现
               「框里还有框、滚动条两套」；长列表的滚动交给面板正文，卡片只负责分隔。 */}
-          {/* 行交给通用行原语（RowList）：行高 / 悬停 / 密度 / role=listitem 由它统一，
-              我们只提供「元信息 + 摘要」两行内容 —— 此前每条行自己拼 historyRow/historyRowMain。 */}
-          <RowList
-            ariaLabel={t(g.kindLabelKey)}
-            items={g.entries.map((e) => ({ id: `${e.at}-${e.kind}`, content: <HistoryRow entry={e} t={t} /> }))}
-          />
+          {g.entries.map((e) => (
+            <HistoryRow key={e.at + e.kind} entry={e} t={t} />
+          ))}
         </div>
       ))}
     </Card>
@@ -504,16 +470,17 @@ function HistoryRow({ entry, t }: { entry: StoredMigrationHistoryEntry; t: Trans
   const timeTitle = formatDateTimeFull(entry.at)
   const sections = formatHistorySections(entry.sections)
   const summary = redact(entry.summary + (entry.error !== undefined ? ` — ${entry.error}` : ''))
-  // 两行结构：元信息（时间 · 结果 · 分区）+ 摘要独占一行 —— 摘要与元信息抢同一行时会被挤成碎片。
-  // 元素用 span：内容会落进 RowList 的 `.rowListItemMain`（span）里，嵌 div 会破坏 HTML 嵌套。
+  // 两行结构：元信息（时间 · 结果 · 分区）+ 摘要独占一行 —— 摘要与元信息抢同一行时会被挤成碎片
   return (
-    <span className={css.historyRowMain}>
-      <span className={css.historyMeta}>
-        <span className={css.historyTime} title={timeTitle !== '' ? timeTitle : undefined}>{time}</span>
-        {result}
-        {sections !== null && <span className={css.historySections}>{redact(sections)}</span>}
-      </span>
-      <span className={css.historySummary}>{summary}</span>
-    </span>
+    <div className={css.historyRow}>
+      <div className={css.historyRowMain}>
+        <div className={css.historyMeta}>
+          <span className={css.historyTime} title={timeTitle !== '' ? timeTitle : undefined}>{time}</span>
+          {result}
+          {sections !== null && <span className={css.historySections}>{redact(sections)}</span>}
+        </div>
+        <span className={css.historySummary}>{summary}</span>
+      </div>
+    </div>
   )
 }

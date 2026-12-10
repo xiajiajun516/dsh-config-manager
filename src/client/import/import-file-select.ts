@@ -4,7 +4,7 @@
  * 修复的 bug：导入向导选择文件后无法取消/换选 —— 没有入口，且文件 input 的
  * value 未清空（同一文件再次选择不触发 onChange）。
  *
- * 与 src/client/sync/store/sync-view.ts 同模式：无副作用纯函数，node --test 直接测，
+ * 与 src/client/sync/sync-view.ts 同模式：无副作用纯函数，node --test 直接测，
  * React 组件只做装配与 DOM 副作用（input value 的读写经 consumePickedFile
  * 收敛，传入真实 e.target 即可）。换选不变式：每次 onChange 都以最新选中的
  * 文件为准 —— 提交的永远是最新选中的文件。

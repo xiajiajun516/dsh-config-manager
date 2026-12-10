@@ -12,13 +12,13 @@ import { engineMsg } from './messages.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { isValidOperationId } from '../core/journal.ts'
-import { RollbackLedgerRefusedError, RollbackPointEngine } from '../core/rollback/rollback-point.ts'
-import { isRollbackEnabled, setRollbackEnabled } from '../core/rollback/rollback-gate.ts'
+import { RollbackLedgerRefusedError, RollbackPointEngine } from '../core/rollback-point.ts'
+import { isRollbackEnabled, setRollbackEnabled } from '../core/rollback-gate.ts'
 import { readRollbackEnabledSync, updateUiPrefs } from '../sync/ui-prefs.ts'
-import type { RollbackForkSeam, RollbackPreviewResult, RollbackRewindInput, RollbackRewindResult } from '../core/rollback/rollback-point.ts'
+import type { RollbackForkSeam, RollbackPreviewResult, RollbackRewindInput, RollbackRewindResult } from '../core/rollback-point.ts'
 import { reconcileForkSessions, type ForkReconcileChild, type ForkReconcileOutcome } from '../core/fork-reconcile.ts'
 import { runWithMutationLock } from '../utils/env-lock.ts'
-import { scanSessionHealth } from '../utils/session/session-health-scan.ts'
+import { scanSessionHealth } from '../utils/session-health-scan.ts'
 import { applySessionTitles } from '../core/session-meta.ts'
 import { applySessionLogTitles } from '../core/session-title.ts'
 import { isAbsolute, join, resolve } from 'node:path'
@@ -31,8 +31,8 @@ import {
   listSessionRepairs,
   previewSessionRepair,
   rollbackSessionRepair,
-} from '../utils/session/session-repair-service.ts'
-import { applySessionLayoutRepair, planSessionLayoutRepair } from '../utils/session/session-layout-repair-service.ts'
+} from '../utils/session-repair-service.ts'
+import { applySessionLayoutRepair, planSessionLayoutRepair } from '../utils/session-layout-repair-service.ts'
 import { sessionHealthNextSteps } from './route-support.ts'
 
 /**

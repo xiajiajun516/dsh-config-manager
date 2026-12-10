@@ -2,8 +2,8 @@
  * 定时全量备份设置卡（m-backup / m-retention）—— t43 从 SnapshotsPanel.tsx 物理拆出。
  *
  * 边界：本文件只做装配与副作用编排（加载/保存/立即备份/草稿镜像 runStore）；
- * 校验与派生逻辑在 `../../ui/backup/backup-schedule.ts`（草稿校验/脏判定/运行状态）与
- * `../../ui/backup/snapshots-view.ts`（间隔事实行形状与字典键）；**不新增任何用户可见文案**。
+ * 校验与派生逻辑在 `../../ui/backup-schedule.ts`（草稿校验/脏判定/运行状态）与
+ * `../../ui/snapshots-view.ts`（间隔事实行形状与字典键）；**不新增任何用户可见文案**。
  *
  * 状态自持；草稿镜像 runStore.snapshots.backupDraft（未保存修改切页/刷新保留），
  * 保存成功清草稿（宿主配置为权威）。
@@ -19,29 +19,28 @@ import {
   backupDraftDirty, backupRunBadgeKind, hasRetentionTiers, normalizeRetentionPolicy,
   validateBackupScheduleDraft,
   type BackupScheduleDraft, type BackupScheduleStatus, type RetentionPolicy,
-} from '../../ui/backup/backup-schedule.ts'
+} from '../../ui/backup-schedule.ts'
 // 展示层映射（字典键 / 时间格式化 / 间隔事实行）住在 snapshots-view.ts —— 与 v1 同源
 import {
   backupIntervalLabelKey, backupRunStatusLabelKey, formatRunTime,
   scheduleIntervalFact, weekdayLabelKey,
-} from '../../ui/backup/snapshots-view.ts'
+} from '../../ui/snapshots-view.ts'
 /**
- * 跳过原因 → 可读文本。实现住在 `client/sync/store/history-model.ts`（仓里唯一一份），
+ * 跳过原因 → 可读文本。实现住在 `client/sync/history-model.ts`（仓里唯一一份），
  * 语义是通用的「原因 token → 人话」（running / conflict / locked / network…）——
  * 备份与同步的跳过原因同域，所以这里直接复用，**不另建第二份**。
  */
-import { describeSkipReason } from '../sync/store/history-model.ts'
+import { describeSkipReason } from '../sync/history-model.ts'
 import { runStore } from '../run-store.ts'
 import { beginFlight, isInFlight, useFlight } from '../in-flight.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, Card, StatusDot, Switch } from '../common/primitives/ui.tsx'
-import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { Select } from '../common/primitives/Select.tsx'
-import { Skeleton } from '../common/feedback/Skeleton.tsx'
-import { toast } from '../common/feedback/toast-store.ts'
+import { Badge, Banner, Button, Card, StatusDot, Switch } from '../common/ui.tsx'
+import { ErrorBanner } from '../common/ErrorBanner.tsx'
+import { Select } from '../common/Select.tsx'
+import { Skeleton } from '../common/Skeleton.tsx'
+import { toast } from '../common/toast-store.ts'
 import { redact } from '../../security/redaction.ts'
-import { BackupSectionsPicker } from './BackupSectionsPicker.tsx'
 import css from '../config-manager.module.css'
 
 /**
@@ -83,8 +82,6 @@ export function BackupScheduleCard({ api, t, syncT, onBackupDone }: BackupSchedu
   const [draftError, setDraftError] = useState<string | null>(null)
   /** m-retention：保留策略草稿（三层；与 interval/customSchedule 同属草稿，随保存一起提交） */
   const [retentionDraft, setRetentionDraft] = useState<RetentionPolicy>(DEFAULT_RETENTION_POLICY)
-  /** 是否处于「选择备份分区」同层子视图（复用外层 Modal，不叠第二层遮罩） */
-  const [pickingSections, setPickingSections] = useState(false)
   /** 挂载守卫：切页卸载后异步回调只更新 store（草稿），不再 setState */
   const mountedRef = useRef(true)
 
@@ -102,9 +99,6 @@ export function BackupScheduleCard({ api, t, syncT, onBackupDone }: BackupSchedu
           enabled: schedule.enabled,
           interval: schedule.interval,
           ...(schedule.customSchedule !== undefined ? { customSchedule: schedule.customSchedule } : {}),
-          ...(schedule.sections !== undefined ? { sections: schedule.sections } : {}),
-          ...(schedule.sessionsLimit !== undefined ? { sessionsLimit: schedule.sessionsLimit } : {}),
-          ...(schedule.includeItems !== undefined ? { includeItems: schedule.includeItems } : {}),
           retention: normalizeRetentionPolicy(schedule.retention),
         })
         setRetentionDraft(normalizeRetentionPolicy(runStore.getSnapshot().snapshots.backupDraft?.retention ?? schedule.retention))
@@ -151,9 +145,6 @@ export function BackupScheduleCard({ api, t, syncT, onBackupDone }: BackupSchedu
           enabled: schedule.enabled,
           interval: schedule.interval,
           ...(schedule.customSchedule !== undefined ? { customSchedule: schedule.customSchedule } : {}),
-          ...(schedule.sections !== undefined ? { sections: schedule.sections } : {}),
-          ...(schedule.sessionsLimit !== undefined ? { sessionsLimit: schedule.sessionsLimit } : {}),
-          ...(schedule.includeItems !== undefined ? { includeItems: schedule.includeItems } : {}),
           retention: normalizeRetentionPolicy(schedule.retention),
         })
         setRetentionDraft(normalizeRetentionPolicy(schedule.retention))
@@ -228,42 +219,6 @@ export function BackupScheduleCard({ api, t, syncT, onBackupDone }: BackupSchedu
   const weekdayText = (day: number): string => {
     const key = weekdayLabelKey(day)
     return key === null ? String(day) : t(key)
-  }
-
-  /** 当前草稿的备份范围摘要文案（默认推荐 vs 自定义计数）。 */
-  const sectionsSummaryText = (): string => {
-    if (draft.sections === undefined) return t('backupSchedule.sectionsDefault')
-    const count = String(draft.sections.length)
-    if (draft.sections.includes('sessions') && draft.sessionsLimit !== undefined) {
-      return t('backupSchedule.sectionsCustomWithLimit', { count, limit: String(draft.sessionsLimit) })
-    }
-    return t('backupSchedule.sectionsCustom', { count })
-  }
-
-  if (pickingSections && status === 'ready') {
-    return (
-      <BackupSectionsPicker
-        api={api}
-        t={t}
-        sections={draft.sections}
-        sessionsLimit={draft.sessionsLimit}
-        includeItems={draft.includeItems}
-        onApply={({ sections, sessionsLimit, includeItems }) => {
-          const next: BackupScheduleDraft = {
-            enabled: draft.enabled,
-            interval: draft.interval,
-            ...(draft.customSchedule !== undefined ? { customSchedule: draft.customSchedule } : {}),
-            retention: retentionDraft,
-            ...(sections !== undefined ? { sections } : {}),
-            ...(sections !== undefined && sessionsLimit !== undefined ? { sessionsLimit } : {}),
-            ...(sections !== undefined && includeItems !== undefined ? { includeItems } : {}),
-          }
-          updateDraft(next)
-          setPickingSections(false)
-        }}
-        onCancel={() => { setPickingSections(false) }}
-      />
-    )
   }
 
   return (
@@ -404,19 +359,6 @@ export function BackupScheduleCard({ api, t, syncT, onBackupDone }: BackupSchedu
                 options={MINUTE_OPTIONS.map((m) => ({ value: String(m), label: String(m).padStart(2, '0') }))}
               />
             )}
-          </div>
-
-          {/* 备份范围（常驻行）：展示草稿当前分区摘要，点「选择分区」进入同层分区选择视图；
-              与间隔、保留策略共用同一份草稿，统一由右上角「保存设置」落盘。 */}
-          <div className={css.retentionSection}>
-            <div className={css.groupHeader}>
-              <span className={css.groupLabel} title={t('backupSchedule.sectionsHint')}>{t('backupSchedule.sectionsTitle')}</span>
-              <span className={css.statusSpacer} />
-              <span className={css.hint}>{sectionsSummaryText()}</span>
-              <Button size="sm" disabled={busy} onClick={() => { setPickingSections(true) }}>
-                {t('backupSchedule.sectionsPick')}
-              </Button>
-            </div>
           </div>
 
           {/* 保留策略（三层）：与间隔同属草稿，随「保存」一起提交。

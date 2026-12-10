@@ -40,7 +40,7 @@ import type { CommandResult as DshCommandResult } from '@deepseek-ai/dsh-command
 import './messages.ts'
 import { EnvironmentLockUnavailableError, runWithMutationLock } from '../utils/env-lock.ts'
 import type { MutationLockPort } from '../utils/env-lock.ts'
-import type { RollbackPointSummary, RollbackRewindResult, RollbackSegmentResult, RollbackSegmentSummary } from './rollback/rollback-point.ts'
+import type { RollbackPointSummary, RollbackRewindResult, RollbackSegmentResult, RollbackSegmentSummary } from './rollback-point.ts'
 
 /* ------------------------------------------------------------------ 夹具 */
 

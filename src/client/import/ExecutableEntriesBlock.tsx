@@ -18,11 +18,11 @@
 import { useId, useState } from 'react'
 import { executableEntriesFromAnalysis, UNKNOWN_SECTION } from '../../core/executable-entries.ts'
 import { redact } from '../../security/redaction.ts'
-import { groupExecutableEntries } from '../../ui/import/import-executables.ts'
+import { groupExecutableEntries } from '../../ui/import-executables.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { sectionLabeler } from '../common/data/section-labels.ts'
-import { ExpandChevron } from '../common/primitives/Icon.tsx'
-import { Collapse } from '../common/primitives/Motion.tsx'
+import { sectionLabeler } from '../common/section-labels.ts'
+import { ExpandChevron } from '../common/Icon.tsx'
+import { Collapse } from '../common/Motion.tsx'
 import css from '../config-manager.module.css'
 
 /**

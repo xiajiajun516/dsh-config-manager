@@ -21,7 +21,7 @@ import type { SyncSnapshot, SyncSnapshotMeta, SyncTransport } from './transport.
 import { computeSnapshotMeta } from './transport.ts';
 import { createAdapters } from '../adapters/index.ts';
 import { makeContext, MemSnapshotStore, sha256Hex } from '../adapters/test-helpers.ts';
-import { resetAttachmentsScanCache } from '../adapters/attachments/attachments.ts';
+import { resetAttachmentsScanCache } from '../adapters/attachments.ts';
 import { Importer } from '../core/importer.ts';
 import type { FilesSection, SectionData, SectionId } from '../schema/types.ts';
 

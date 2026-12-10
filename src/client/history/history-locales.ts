@@ -10,9 +10,6 @@ type ResultKey = `history.result.${MigrationResult}`;
 type CommonKey =
   | 'history.subtitle'
   | 'history.empty'
-  /* 筛选无结果时的第二句 + 复位动作（稿 history.html 的 empty 态）。 */
-  | 'history.emptyFiltered'
-  | 'history.clearFilters'
   | 'history.loading'
   | 'history.corruptedBanner'
   | 'history.corruptedCount'
@@ -56,10 +53,6 @@ export const zh = {
   'common.infoHint': '查看说明',
   'history.subtitle': '只可追加，不可修改或删除，跨重启持久。',
   'history.empty': '暂无迁移记录。',
-  /* 稿 empty 态：「换一个类型，或清掉搜索词。历史本身有 128 条。」——
-     这句话必须给出**未过滤**的条数，否则用户无法判断「是筛没了还是真没有」。 */
-  'history.emptyFiltered': '换一个类型，或清掉搜索词。历史本身有 {count} 条。',
-  'history.clearFilters': '清空筛选',
   'history.loading': '加载迁移历史…',
   'history.corruptedBanner': '检测到无法读取/可能被篡改的历史条目',
   'history.corruptedCount': '{count} 条已跳过 · 不参与导出',
@@ -121,8 +114,6 @@ export const en = {
   'common.infoHint': 'Show description',
   'history.subtitle': 'Append-only — entries cannot be edited or deleted, and persist across restarts.',
   'history.empty': 'No migration records yet.',
-  'history.emptyFiltered': 'Try another type, or clear the search term. History itself has {count} entries.',
-  'history.clearFilters': 'Clear filters',
   'history.loading': 'Loading migration history…',
   'history.corruptedBanner': 'Detected unreadable or possibly tampered history entries',
   'history.corruptedCount': '{count} skipped · not exported',

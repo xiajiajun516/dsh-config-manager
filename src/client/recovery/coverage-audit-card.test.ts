@@ -112,15 +112,13 @@ test('S8 失败口径：业务码走既有字典键，传输错误走 ErrorBanne
   assert.ok(CARD.includes('setReport(null)'), '失败必须清掉旧报告（不许把上一次数据挂在失败横幅下）');
 });
 
-test('S8 挂载位置：会话体检之前（磁盘占用卡 2026-12-09 已移到「空间」段，不再挂在维护页）', () => {
-  // 2026-12-09（env 3 段导航）：磁盘占用卡按稿移到环境页第三段「空间」，
-  // 维护页只剩诊断三块 —— 这里改钉「覆盖面体检仍在会话体检之前」，
-  // 并反向钉住「维护页不得重新渲染磁盘卡」（否则空间段会出现第二份）。
+test('S8 挂载位置：磁盘占用之后、会话体检之前，props 与 DiskUsageCard 同构', () => {
+  const disk = PANEL.indexOf('<DiskUsageCard api={props.diskApi} />');
   const coverage = PANEL.indexOf('<CoverageAuditCard api={props.diskApi} />');
   const sessions = PANEL.indexOf('<SessionHealthCard ');
-  assert.ok(coverage >= 0 && sessions >= 0, '两块诊断卡必须挂载');
+  assert.ok(disk >= 0 && coverage >= 0 && sessions >= 0, '三块诊断卡都必须挂载');
+  assert.ok(disk < coverage, '覆盖面体检必须挂在磁盘占用之后');
   assert.ok(coverage < sessions, '覆盖面体检必须挂在会话体检之前');
-  assert.equal(PANEL.includes('<DiskUsageCard'), false, '磁盘占用卡归「空间」段，维护页不得重复渲染');
   assert.ok(PANEL.includes("from './CoverageAuditCard.tsx'"), 'RecoveryPanel 必须 import 体检卡');
 });
 

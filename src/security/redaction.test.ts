@@ -194,33 +194,3 @@ test('redact：同一行多个 field: value 逐个判定（不因首个字段不
   assert.equal(redact('endpoint: https://h/a:b'), 'endpoint: https://h/a:b');
 });
 
-/**
- * 加固（2026-12-09）：`redact()` 的空入参守卫。
- *
- * 为什么要有：安全层吃**外部输入**（市场条目 manifest 的 `itemName`、宿主错误文本）。
- * 少传一个字段时旧实现会在 `replaceSensitiveField` 里对 `undefined` 调用 `.replace(...)` 抛
- * TypeError，界面整页白屏（实测：`MarketImportReview` 白屏，2026-12-09）。
- * 现在降级成空串 —— 不泄露任何东西，只少一段展示文本。
- */
-test('redact 加固：undefined / null / 空串都不抛错，返回空串', () => {
-  assert.doesNotThrow(() => redact(undefined));
-  assert.doesNotThrow(() => redact(null));
-  assert.equal(redact(undefined), '');
-  assert.equal(redact(null), '');
-  assert.equal(redact(''), '');
-});
-
-test('redact 加固：正常字符串的脱敏行为不变（回归）', () => {
-  assert.equal(redact('password: hunter2').includes('hunter2'), false);
-  assert.equal(redact('note: hello'), 'note: hello');
-});
-
-test('redact 加固：createRedactor 出来的实例同样吃空入参', () => {
-  const r = createRedactor();
-  assert.doesNotThrow(() => r(undefined));
-  assert.doesNotThrow(() => r(null));
-  assert.equal(r(undefined), '');
-  assert.equal(r(null), '');
-  assert.equal(r('token: abc').includes('abc'), false, '非空入参仍脱敏');
-});
-

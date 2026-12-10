@@ -85,7 +85,7 @@ export interface RecursiveListing {
    * 为什么必须留：内容由目标决定，但进包的名字是链接名，于是「按名字判敏感」会整条漏掉
    * （`skills/keys/x` → `~/.dsh/.credentials.yaml` 的字节会以 `x` 的名字进包，实测确认）。
    * 判据不能下沉到这里：敏感表在 `core/backup-plan.ts`，utils 层不得反向依赖 core；所以由本模块
-   * 只**如实记录目标**，敏感判定交给消费方（`adapters/files/file-collection.ts` 的 `dropSensitiveLinks`）。
+   * 只**如实记录目标**，敏感判定交给消费方（`adapters/file-collection.ts` 的 `dropSensitiveLinks`）。
    * 未实现该字段的宿主 / 旧 mock 视为「本次没有可复核的链接」。
    */
   followedFileLinks?: FollowedFileLink[];
@@ -97,17 +97,6 @@ export interface ListRecursiveOptions {
   readonly ioTimeoutMs?: number;
   /** 上次中断前最后处理到的 home 相对路径：仅包含严格大于该游标的新条目 */
   readonly resumeAfterRel?: string;
-  /**
-   * 是否跟随符号链接与目录 junction（缺省 `true`，保留 skills 等分区的既有行为）。
-   * 设为 `false` 时（例如 `dsh.dataDirs` MVP 安全策略）：不跟随任何目录/文件符号链接与
-   * Windows junction / 重解析点，遇到即记入 `skippedLinks`（reason: `'link'`）并安全跳过。
-   */
-  readonly followLinks?: boolean;
-  /**
-   * 扫描期剪枝的目录集合（homeDir 相对 POSIX 路径，如 `AppData/Roaming/MyPlugin/uploads`）。
-   * 命中时直接跳过该目录，不进入 `readdir`（用于父区域跳过已划给子区域的所有权子树，避免重复 I/O）。
-   */
-  readonly pruneDirs?: readonly string[];
 }
 
 /** 深度上限：防御病态目录树 / realpath 去重失效时的栈爆炸 */
@@ -167,18 +156,7 @@ export async function listRecursiveFollowingLinks(
   homeDir: string,
   options: ListRecursiveOptions = {},
 ): Promise<RecursiveListing> {
-  const { signal, ioTimeoutMs, resumeAfterRel, followLinks = true, pruneDirs } = options;
-  const pruneFold = process.platform === 'win32';
-  const pruneSet = pruneDirs !== undefined && pruneDirs.length > 0
-    ? new Set(pruneDirs.map((d) => {
-      const norm = normalizeSlashes(d).replace(/^\/+|\/+$/g, '');
-      return pruneFold ? norm.toLowerCase() : norm;
-    }))
-    : null;
-  const isPrunedDir = (entryRel: string): boolean => {
-    if (pruneSet === null) return false;
-    return pruneSet.has(pruneFold ? entryRel.toLowerCase() : entryRel);
-  };
+  const { signal, ioTimeoutMs, resumeAfterRel } = options;
   assertNotAborted(signal, 'recursive-walk', { paths: [], lastPath: resumeAfterRel });
   const base = path.resolve(baseDir);
   const home = path.resolve(homeDir);
@@ -220,12 +198,7 @@ export async function listRecursiveFollowingLinks(
   const walk = async (dir: string, depth: number, viaLink: string | null): Promise<boolean> => {
     checkAbort();
     const real = await withIoTimeout(realpathSafe(dir), ioTimeoutMs, `realpath:${rel(dir)}`, signal);
-    if (!isSameOrChild(real ?? path.resolve(dir), homeReal)) {
-      if (depth > 0 || viaLink !== null) {
-        skippedLinks.push({ path: viaLink ?? rel(dir), reason: 'outside-home' });
-      }
-      return false;
-    }
+    if (!isSameOrChild(real ?? path.resolve(dir), homeReal)) return false;
     if (depth > MAX_DEPTH) {
       // 深度上限必须**可见**（cli-F2）：此前只对链接记 too-deep —— **普通目录**超深时整块内容
       // 被裁掉却既不在 skippedLinks 也不在 unreadableDirs 里，备份照样报成功（issue #37 同类症状）。
@@ -275,7 +248,6 @@ export async function listRecursiveFollowingLinks(
         continue;
       }
       if (entry.isDirectory()) {
-        if (isPrunedDir(entryRel)) continue;
         if (shouldSkipByCursor(entryRel, true)) continue;
         await walk(abs, depth + 1, null);
       } else if (entry.isFile()) {
@@ -283,10 +255,6 @@ export async function listRecursiveFollowingLinks(
         paths.push(entryRel);
         lastPath = entryRel;
       } else if (entry.isSymbolicLink()) {
-        if (!followLinks) {
-          skippedLinks.push({ path: entryRel, reason: 'link' });
-          continue;
-        }
         // 目录 junction / 符号链接：跟随（issue #37 的核心修复）。
         // 注意：Dirent 对链接一律 isDirectory()===false，必须显式 stat 目标才知道类型。
         let st;
@@ -324,36 +292,6 @@ export async function listRecursiveFollowingLinks(
     }
     return true;
   };
-
-  if (!followLinks) {
-    // 校验 baseDir 及其在 homeDir 内的所有祖先段：任一段是符号链接 / junction / 重解析点时安全跳过，
-    // 绝不跟随进入（覆盖「区域根本身就是 junction/symlink」的场景）。
-    if (!isSameOrChild(base, home)) {
-      return { paths: [], skippedLinks, skippedDepDirs, followedLinks, unreadableDirs, followedFileLinks };
-    }
-    const relFromHome = normalizeSlashes(path.relative(home, base));
-    if (relFromHome !== '' && relFromHome !== '.') {
-      let cur = home;
-      for (const seg of relFromHome.split('/')) {
-        if (seg === '') continue;
-        cur = path.join(cur, seg);
-        try {
-          const lst = await withIoTimeout(fs.lstat(cur), ioTimeoutMs, `lstat:${rel(cur)}`, signal);
-          if (lst.isSymbolicLink()) {
-            skippedLinks.push({ path: rel(cur), reason: 'link' });
-            return { paths: [], skippedLinks, skippedDepDirs, followedLinks, unreadableDirs, followedFileLinks };
-          }
-        } catch (err) {
-          if (err instanceof Error && (err.name === 'IoTimeoutError' || err.name === 'IoAbortedError')) throw err;
-          if ((err as { code?: string } | null)?.code === 'ENOENT') {
-            return { paths: [], skippedLinks, skippedDepDirs, followedLinks, unreadableDirs, followedFileLinks };
-          }
-          unreadableDirs.push(rel(cur));
-          return { paths: [], skippedLinks, skippedDepDirs, followedLinks, unreadableDirs, followedFileLinks };
-        }
-      }
-    }
-  }
 
   await walk(base, 0, null);
   return { paths: paths.sort(), skippedLinks, skippedDepDirs, followedLinks, unreadableDirs, followedFileLinks };

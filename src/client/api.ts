@@ -2,7 +2,7 @@
  * Config Manager 浏览器半 —— `/api/dsh-config-manager/*` 的类型化 fetch 封装。
  *
  * 设计对齐 dsh-ssh 的 `src/client/api.ts` 范式（同源 fetch、readJson、query helper），
- * 但方法签名直接实现 `src/ui/shell/types.ts` 的 `ExportPort` / `ImportPort` 端口契约：
+ * 但方法签名直接实现 `src/ui/types.ts` 的 `ExportPort` / `ImportPort` 端口契约：
  * 客户端控制器（ExportFlow / ImportWizard）把本类实例当作 port 注入即可，
  * 无需任何额外适配层 —— 这是「直接绑定 src/ui，不重复实现」的关键。
  *
@@ -37,20 +37,20 @@ import type { DshProfileCopyResult, DshProfileDetail, DshProfileLaunchResult, Ds
 import type { RunState } from '../core/run-registry.ts';
 import type { ConsultReport } from '../core/migration-consult.ts';
 import type { Manifest, SectionId } from '../schema/types.ts';
-import type { BackupScheduleStatus, BackupRunResult, BackupScheduleDraft } from '../ui/backup/backup-schedule.ts';
+import type { BackupScheduleStatus, BackupRunResult, BackupScheduleDraft } from '../ui/backup-schedule.ts';
 import type { BackupFileMeta } from '../sync/backup-files.ts';
-import type { CoverageAuditRequest, CoverageAuditResponse, DiskUsageCleanupResult, PluginUpdateApplyResult, PluginUpdateCheckResult } from '../ui/shell/types.ts';
+import type { CoverageAuditRequest, CoverageAuditResponse, DiskUsageCleanupResult, PluginUpdateApplyResult, PluginUpdateCheckResult } from '../ui/types.ts';
 import type { SessionExportProbe } from './session-export/session-export-view.ts';
 import type { ForeignSkip } from '../foreign/types.ts';
-import type { ForeignSourcesResponse as ForeignSourcesViewInput } from '../ui/foreign/foreign-view.ts';
+import type { ForeignSourcesResponse as ForeignSourcesViewInput } from '../ui/foreign-view.ts';
 import type { DiskUsageReport } from '../core/disk-usage.ts';
 import type { BrowseResult } from '../core/path-browse.ts';
 import type { NativePickResult } from '../core/native-path-picker.ts';
-import type { UiT } from '../ui/i18n/i18n.ts';
-import type { SyncPushBody } from '../ui/sync/sync-settings-view.ts';
-import { failedSectionsFromResponse } from '../ui/export/export-flow.ts';
-import type { SessionFormatDisposition } from '../ui/session/session-format-disposition.ts';
-import { CONFIG_MANAGER_API } from './common/infra/routes.ts';
+import type { UiT } from '../ui/i18n.ts';
+import type { SyncPushBody } from '../ui/sync-settings-view.ts';
+import { failedSectionsFromResponse } from '../ui/export-flow.ts';
+import type { SessionFormatDisposition } from '../ui/session-format-disposition.ts';
+import { CONFIG_MANAGER_API } from './common/routes.ts';
 import {
   ConfigManagerApiError,
   getJson,
@@ -60,7 +60,7 @@ import {
   requestJson,
   type RequestOptions,
   type StreamHandle,
-} from './common/infra/http.ts';
+} from './common/http.ts';
 
 /** Host 半健康检查响应（plugin 版本 / DSH 版本 / 平台，用于主页横幅与兼容性说明） */
 export interface ServiceStatus {
@@ -86,7 +86,7 @@ export interface ServiceStatus {
 /**
  * 外部 agent 来源发现响应（`GET /foreign-sources`）。
  *
- * 复用 `src/ui/foreign/foreign-view.ts` 的输入类型 —— 响应形状的**唯一权威**在那边（视图模型只读它）。
+ * 复用 `src/ui/foreign-view.ts` 的输入类型 —— 响应形状的**唯一权威**在那边（视图模型只读它）。
  * 路径刻意在本文件重导出，避免组件同时 import 两处（同 `UploadResponse` 的做法）。
  */
 export type ForeignSourcesResponse = ForeignSourcesViewInput
@@ -163,7 +163,7 @@ export interface ExportPreviewResponse {
    * 「请求了但没回来」推断失败分区，可以直接精确标注。
    *
    * 向后兼容：**可选**字段 —— 旧宿主（或第三方实现）不回该字段时，客户端回退到
-   * 推断路径（见 `ui/export/export-flow.ts` 的 `failedSectionsFromResponse`）；
+   * 推断路径（见 `ui/export-flow.ts` 的 `failedSectionsFromResponse`）；
    * 旧客户端看到未知字段也会忽略，不受影响。
    */
   failedSections?: SectionId[];
@@ -177,7 +177,7 @@ export interface ExportPreviewResponse {
  * 两条来源合并：
  *  1. **宿主精确清单** `response.failedSections`（新增可选字段）：路由逐个分区 export 失败时
  *     点名的 id，最权威；
- *  2. **推断**（`requested` − `response.sections`，见 src/ui/export/export-flow.ts 的
+ *  2. **推断**（`requested` − `response.sections`，见 src/ui/export-flow.ts 的
  *     `failedSectionsFromResponse`）：旧宿主不回该字段时的兜底 —— 路由对每个请求过的分区
  *     要么回一条清单、要么计入失败，因此「没回来 = 失败」，与改造前行为完全一致。
  * 两者取并集（宿主正确时二者等价，故不会多报），保持 `requested` 顺序；
@@ -286,12 +286,12 @@ export interface ReleaseNotesPromptSaveResponse {
 
 /**
  * 路由族常量与请求封装的**唯一来源**都在 `common/` 下（W4 收敛）：
- *  - 路由常量 → `common/infra/routes.ts`；
- *  - `readJson` / `getJson` / `postJson`（超时 + 取消）与 `ConfigManagerApiError` → `common/infra/http.ts`。
+ *  - 路由常量 → `common/routes.ts`；
+ *  - `readJson` / `getJson` / `postJson`（超时 + 取消）与 `ConfigManagerApiError` → `common/http.ts`。
  * 此处重导出，保持既有导入面不变（`import { CONFIG_MANAGER_API } from '../client/api.ts'` 等）。
  */
 export { CONFIG_MANAGER_API };
-export { ConfigManagerApiError } from './common/infra/http.ts';
+export { ConfigManagerApiError } from './common/http.ts';
 
 /** 长操作请求选项（15 分钟 = LONG_REQUEST_TIMEOUT_MS；超时文案走默认键 `error.requestTimeout`，导出族另有专属键）。 */
 const LONG_OPTS: RequestOptions = { timeoutMs: LONG_REQUEST_TIMEOUT_MS };
@@ -365,7 +365,7 @@ export class ConfigManagerApi {
    * 绝不写入 manifest / 任何 DSH 配置 / localStorage。
    */
   exportPassword: string | null = null
-  /** 客户端展示层翻译器（zh 源 / en 镜像，见 ui/i18n/i18n.ts）。 */
+  /** 客户端展示层翻译器（zh 源 / en 镜像，见 ui/i18n.ts）。 */
   readonly t: UiT
   /**
    * DSH 自带目录选择器（桌面壳全局 `__DSH_DIRECTORY_PICKER__.pick` 或客户端服务 `ctx.get('uiWorkspace').pickDirectory`），
@@ -434,7 +434,7 @@ export class ConfigManagerApi {
 
   // ------------------------------------------------------------- export
   /** ExportPort.export：调用 Host 侧导出编排（core Exporter）。加密密码随请求体传输（仅内存）。
-   * 带 15 分钟超时（LONG_REQUEST_TIMEOUT_MS，AbortController 在 common/infra/http.ts）：宿主若卡死，客户端得到明确错误而不是永远停在进度条。 */
+   * 带 15 分钟超时（LONG_REQUEST_TIMEOUT_MS，AbortController 在 common/http.ts）：宿主若卡死，客户端得到明确错误而不是永远停在进度条。 */
   async export(options: ExportOptions): Promise<ExportResponse> {
     const body: ExportOptions & { password?: string } = {
       ...options,
@@ -454,7 +454,7 @@ export class ConfigManagerApi {
    * - saveDialog: true：优先 File System Access API 流式落盘（不占整文件内存），
    *   用户可在系统保存对话框中选择位置；不可用/取消时回退 Blob 下载。
    *
-   * 请求本身走 `common/infra/http.ts` 的 `openStream`（唯一封装）：headers 阶段有超时，
+   * 请求本身走 `common/http.ts` 的 `openStream`（唯一封装）：headers 阶段有超时，
    * 正文阶段是**空闲超时**（每读一块数据重置）——宿主卡死时下载明确失败而非永久转圈。
    */
   async download(
@@ -890,7 +890,7 @@ export class ConfigManagerApi {
    * 与 `/disk-usage` 同属**只读**体检：宿主侧 `core/coverage-audit.ts` 的 `AuditFs` 没有写入口，
    * 这份报告永远不会修改任何文件。分页参数进 body（`offset`/`limit`）—— 条目可能上万条，
    * 首页只回摘要 + 前 `limit` 条（§3b/§3d）；续页由调用方带新 offset 再来一次，
-   * 视图模型（`src/ui/coverage/coverage-audit-view.ts`）只计算「该请求哪一段」，自己不发请求。
+   * 视图模型（`src/ui/coverage-audit-view.ts`）只计算「该请求哪一段」，自己不发请求。
    *
    * 业务失败（体检跑不完 / 报告不合法）以 `{ ok: false, code }` 回传而不是抛异常：
    * 那是「这次体检没得出可信结论」这一正常结果，界面要显示原因而不是错误横幅。

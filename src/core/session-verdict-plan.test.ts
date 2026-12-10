@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { markSessionVerdicts } from './session-verdict-plan.ts';
 import { zhMsg } from './messages.ts';
 import { planItemWritesTarget } from './backup.ts';
-import { sessionFormatBlocksPlan, sessionFormatFactsFromPlan } from '../ui/session/session-format-disposition.ts';
+import { sessionFormatBlocksPlan, sessionFormatFactsFromPlan } from '../ui/session-format-disposition.ts';
 import type { PlanItem, SessionCompareRow } from './types.ts';
 
 function planItem(patch: Partial<PlanItem> & { id: string }): PlanItem {

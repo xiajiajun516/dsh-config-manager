@@ -13,11 +13,11 @@
  * 安全约束：错误文本由 Host 侧脱敏；进入救援模式是高风险写盘动作，confirm 必须由调用方在
  * 显式确认弹窗后传入 —— 本层绝不代填。本文件不 import 任何 node 模块（纯浏览器 bundle）。
  */
-import type { UiT } from '../../ui/i18n/i18n.ts'
-import { getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/infra/http.ts'
-import { INCIDENT_API } from '../common/infra/routes.ts'
+import type { UiT } from '../../ui/i18n.ts'
+import { getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/http.ts'
+import { INCIDENT_API } from '../common/routes.ts'
 
-/** 端点常量：唯一来源 = common/infra/routes.ts，此处重导出保持既有导入面。 */
+/** 端点常量：唯一来源 = common/routes.ts，此处重导出保持既有导入面。 */
 export { INCIDENT_API }
 
 /** 请求选项（与 recovery 一致的长操作超时；文案沿用 error.recoveryTimeout）。 */

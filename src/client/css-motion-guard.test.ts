@@ -24,7 +24,7 @@ import { stripJsComments } from '../utils/bundle-scan.ts';
 /** 仓库根（本文件位于 <root>/src/client/）。 */
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const STYLE_FILE = 'src/client/config-manager.module.css';
-const UI_FILE = 'src/client/common/primitives/ui.tsx';
+const UI_FILE = 'src/client/common/ui.tsx';
 
 /** 读取即折 LF（issue #70 同口径：锚点全是含 \n 的源码字面量）。 */
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n?/g, '\n');

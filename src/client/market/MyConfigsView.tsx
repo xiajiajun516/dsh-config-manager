@@ -21,7 +21,7 @@
  * 结构（t49 物理拆分，主文件 1151 → 823 行）：本文件只做状态编排 + 装配，四个 render 段各一个
  * 平铺子组件（不新增子目录）：MyConfigsLoginCard.tsx（登录卡 + 设备码）/ MyConfigsWizard.tsx
  * （上传·更新弹窗）/ MyConfigsList.tsx（已上传列表）/ MyConfigsInstall.tsx（装回本地向导页）；
- * 可测纯逻辑在 ../../ui/overview/my-configs-view.ts（t44 下沉），拆分结构由 my-configs-split.test.ts 守护。
+ * 可测纯逻辑在 ../../ui/my-configs-view.ts（t44 下沉），拆分结构由 my-configs-split.test.ts 守护。
  * 安全：token 只存宿主凭据槽；密码/表单无敏感字段；所有展示文本渲染前过 redact() 兜底；
  * 本文件不 import 任何 node 模块（纯浏览器 bundle）。
  */
@@ -33,13 +33,13 @@ import { MARKET_UPSTREAM_OWNER, MARKET_UPSTREAM_REPO } from '../../market/upstre
 import type { MarketApi } from './market-api.ts'
 import type { MyConfigsApi, MyItemEntry } from './my-configs-api.ts'
 import type { ListingStatusResponse } from '../../market/my-repo.ts'
-import type { SyncApi, GithubPollResponse } from '../sync/api/sync-api.ts'
-import { Button, Card, Checkbox, SectionTitle } from '../common/primitives/ui.tsx'
-import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
-import { toast } from '../common/feedback/toast-store.ts'
+import type { SyncApi, GithubPollResponse } from '../sync/sync-api.ts'
+import { Button, Card, Checkbox, SectionTitle } from '../common/ui.tsx'
+import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
+import { toast } from '../common/toast-store.ts'
 import { redact } from '../../security/redaction.ts'
 import { beginFlight, isInFlight, useFlightDetail } from '../in-flight.ts'
-import { githubPollMessage } from '../sync/store/sync-view.ts'
+import { githubPollMessage } from '../sync/sync-view.ts'
 import { readDisclaimerDismissed, writeDisclaimerDismissed } from './disclaimer.ts'
 import type { DisclaimerKey } from './disclaimer.ts'
 import {
@@ -50,14 +50,14 @@ import {
 import type {
   LoginView, MyConfigForm, MeStatusData, MyInstallSlice, MyInstallState, MyWizardSlice, MyWizardState,
 } from './my-configs-view.ts'
-import type { Selection } from '../../ui/selection/selection-model.ts'
+import type { Selection } from '../../ui/selection-model.ts'
 import {
   INITIAL_MY_GITHUB_FLOW, MY_LISTING_POLL_INTERVAL_MS, myEntryRepoUrl, myGithubFlowAfterCancel,
   myGithubFlowAfterFailure, myGithubFlowAfterPoll, myGithubFlowFromStart, myGithubFlowPolling,
   myGithubFlowStarting, myGithubStartDelayMs, myListingPollStep, myPickerSelection,
   myShouldResetWizardOnDisclaimerCancel,
-} from '../../ui/overview/my-configs-view.ts'
-import type { MyGithubFlowState } from '../../ui/overview/my-configs-view.ts'
+} from '../../ui/my-configs-view.ts'
+import type { MyGithubFlowState } from '../../ui/my-configs-view.ts'
 import { MyConfigsInstall } from './MyConfigsInstall.tsx'
 import { MyConfigsList } from './MyConfigsList.tsx'
 import { MyConfigsLoginCard } from './MyConfigsLoginCard.tsx'
@@ -98,7 +98,7 @@ export interface MyConfigsViewProps {
 
 /* -------------------------------- GitHub device flow 状态（仅内存，token 只存宿主）
  * 状态与迁移判定（starting/polling/waiting/error、轮询延时、取消）已下沉到
- * src/ui/overview/my-configs-view.ts（t44；框架无关、node 可测）。本组件只持定时器与请求编排。 */
+ * src/ui/my-configs-view.ts（t44；框架无关、node 可测）。本组件只持定时器与请求编排。 */
 
 /**
  * 上传/更新向导状态（全量模型在 my-configs-view.ts 的 MyWizardState；本组件持有的是
@@ -215,7 +215,7 @@ export function MyConfigsView({
     }
   }
   /** 取消免责弹窗：关闭，不打开操作弹窗；若向导处于 update 残留态则重置为上传初始态
-   *  （「是否重置」判定在 ui/overview/my-configs-view.ts 的 myShouldResetWizardOnDisclaimerCancel，node 可测） */
+   *  （「是否重置」判定在 ui/my-configs-view.ts 的 myShouldResetWizardOnDisclaimerCancel，node 可测） */
   const cancelDisclaimer = (): void => {
     setDisclaimerKey(null)
     if (myShouldResetWizardOnDisclaimerCancel(disclaimerKey, wizardRef.current.mode)) {
@@ -522,7 +522,7 @@ export function MyConfigsView({
     const doneFallback: ListingStatusResponse = { itemId, listing: 'done', prNumber: null, prUrl: null }
     const tick = (): void => {
       void (async () => {
-        // 步进判定在 src/ui/overview/my-configs-view.ts（t44 下沉；node 可测）：「请求抛错」与「远端明确回答
+        // 步进判定在 src/ui/my-configs-view.ts（t44 下沉；node 可测）：「请求抛错」与「远端明确回答
         // null」是两条不同分支，靠 networkFailed 区分（前者继续轮询，后者用 doneFallback 收尾）。
         let response: ListingStatusResponse | null = null
         let networkFailed = false
@@ -630,7 +630,7 @@ export function MyConfigsView({
 
   /**
    * 编辑中的勾选（绑 zipPath：换条目后旧选择自动失效 → 默认全选）。
-   * 判定在 src/ui/overview/my-configs-view.ts 的 myPickerSelection（内部走与 MarketPanel / 导入向导同一套
+   * 判定在 src/ui/my-configs-view.ts 的 myPickerSelection（内部走与 MarketPanel / 导入向导同一套
    * effectiveImportSelection）—— 组件侧不另写「陈旧选择」判定。
    */
   const pickerSelection: Selection | null = myPickerSelection(install)
@@ -644,11 +644,9 @@ export function MyConfigsView({
     authFailed: statusFailed,
   })
 
-  /** 删除确认的目标名（弹窗正文用；读不到给空串，渲染前一律 redact） */
-  const deleteTargetName = (myItems ?? []).find((it) => it.id === confirmDeleteId)?.name ?? ''
-
   /** 已上传条目投影（Host 状态 → 徽章模型） */
-  const itemViews = (myItems ?? []).map((entry) => {    const status = itemStatusFromHost(entry)
+  const itemViews = (myItems ?? []).map((entry) => {
+    const status = itemStatusFromHost(entry)
     const view = toMyItemView(entry, status, uiT)
     return { entry, view, badge: view.badge }
   })
@@ -661,7 +659,7 @@ export function MyConfigsView({
    *  renderWizard（上传·更新向导弹窗）      → ./MyConfigsWizard.tsx
    *  renderList（已上传条目列表）           → ./MyConfigsList.tsx
    *  renderInstall（装回本地向导页；installOpen 时整块取代列表，见文件末尾提前 return）→ ./MyConfigsInstall.tsx
-   *  判定逻辑归 ../../ui/overview/my-configs-view.ts（t44 下沉，node 可测）与 ./my-configs-view.ts（客户端装配模型），
+   *  判定逻辑归 ../../ui/my-configs-view.ts（t44 下沉，node 可测）与 ./my-configs-view.ts（客户端装配模型），
    *  展示原语归 ../common/ui.tsx —— 新增逻辑先归位到模型层，别再写进组件体。 */
 
   /** 登录卡（未登录 / token 失效 → device flow；已登录 → @login + 固定目标仓库只读展示）
@@ -695,7 +693,7 @@ export function MyConfigsView({
 
   /** 上传 / 更新向导卡片（选 zip → 校验 → 表单 → 结果）
    *  弹窗渲染已拆到 ./MyConfigsWizard.tsx（t49）；这里只装配状态与回调（PR 链接来源判定也在子组件内
-   *  复用 ui/overview/my-configs-view.ts 的 myPrLinkSource）。 */
+   *  复用 ui/my-configs-view.ts 的 myPrLinkSource）。 */
   const renderWizard = (): ReactNode => (
     <MyConfigsWizard
       wizard={wizard}
@@ -747,28 +745,14 @@ export function MyConfigsView({
         cmT={cmT}
         uiT={uiT}
         patchInstall={patchInstall}
-        onBack={closeInstall}
-        onRetry={() => {
-          const entry = pendingInstallEntry.current
-          if (entry !== null) void runDownload(entry)
-        }}
       />
     )
   }
 
-  /** 装回本地详情展示用的仓库 URL（取条目 repoUrl 兜底固定目标仓库）；规则见 ui/overview/my-configs-view.ts
+  /** 装回本地详情展示用的仓库 URL（取条目 repoUrl 兜底固定目标仓库）；规则见 ui/my-configs-view.ts
    *  的 myEntryRepoUrl：空串同样回落（原先 `??` 对空串不回落 → href="" 死链），唯一一处有意收紧。 */
   function entryRepoUrl(itemId: string): string {
     return myEntryRepoUrl(myItems ?? [], itemId, `https://github.com/${MARKET_UPSTREAM_OWNER}/${MARKET_UPSTREAM_REPO}`)
-  }
-
-  /**
-   * 上传 / 更新向导 = **页面级**（M-4 定稿，裁决 3）：它整块取代「我的配置」列表视图，
-   * 与「装回本地」向导页、市场条目详情同构（不再是 Modal 叠加）。所有 hooks 都在本行之前声明，
-   * 故此处提前 return 合法。
-   */
-  if (uploadOpen) {
-    return <div className={css.viewBody}>{renderWizard()}</div>
   }
 
   /**
@@ -781,7 +765,7 @@ export function MyConfigsView({
         <div className={css.headRow}>
           <SectionTitle title={t('detail.title')} subtitle={install.itemId} />
           <span className={css.statusSpacer} />
-          <Button disabled={install.importing} onClick={closeInstall}>{t('myconfigs.wizard.back')}</Button>
+          <Button disabled={install.importing} onClick={closeInstall}>{t('detail.back')}</Button>
         </div>
         {renderInstall()}
       </div>
@@ -791,8 +775,8 @@ export function MyConfigsView({
   return (
     /* .myconfigsView：与页签之间 10px（视觉稿 T-05 的 space-y-10；外层 .marketView 是 8px） */
     <div className={`${css.viewBody} ${css.myconfigsView}`}>
-      {/* 区块 h3 已删（2026-12-09 定稿）：页签已表明当前视图，同屏不再重复一遍区块标题。
-          登录说明仍由下面登录卡自己的标题承担（同一屏不出现两遍）。 */}
+      {/* 标题只留标题：登录说明紧挨着就在下面的登录卡标题 ⓘ 上，同一屏不再出现两遍 */}
+      <SectionTitle title={t('myconfigs.tab.myconfigs')} />
       {renderLoginCard()}
       {/* 已登录才允许上传 / 查看列表 / 装回本地 */}
       {loginView.kind === 'logged-in' && (
@@ -806,6 +790,8 @@ export function MyConfigsView({
             <Button variant="primary" onClick={openUpload}>{t('myconfigs.upload.run')}</Button>
           </Card>
           {renderList()}
+          {/* 弹窗：上传/更新向导（uploadOpen）—— 装回本地已改为页面级向导（见上方提前 return） */}
+          {uploadOpen && renderWizard()}
         </>
       )}
       {/* 免责弹窗（复用 ConfirmDialog + 「不再提示」勾选；三操作分开记） */}
@@ -820,16 +806,12 @@ export function MyConfigsView({
       >
         <Checkbox checked={dontAsk} onChange={setDontAsk} label={t('disclaimer.dontAsk')} />
       </ConfirmDialog>
-      {/* 删除确认弹窗（二次确认；不可恢复；确认执行中 busy 防重复提交）。
-          M-6 定稿（2026-12-09）：正文两段（后果 + 已收录会开下架 PR），删除中换成
-          「正在删除「X」…」并禁用一切关闭途径（ConfirmDialog 的 busy 已覆盖遮罩/Esc/取消）。 */}
+      {/* 删除确认弹窗（二次确认；不可恢复；确认执行中 busy 防重复提交） */}
       <ConfirmDialog
         open={confirmDeleteId !== null}
         title={t('myconfigs.delete.confirmTitle')}
-        message={deletingId !== null
-          ? t('myconfigs.delete.busyText', { name: redact(deleteTargetName) })
-          : t('myconfigs.delete.confirmText', { name: redact(deleteTargetName) })}
-        confirmLabel={deletingId !== null ? t('myconfigs.delete.busyConfirm') : t('myconfigs.delete.confirm')}
+        message={t('myconfigs.delete.confirmText')}
+        confirmLabel={t('myconfigs.delete.confirm')}
         cancelLabel={t('common.cancel')}
         danger
         busy={deletingId !== null}

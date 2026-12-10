@@ -30,26 +30,25 @@
  *    未显式放行也不会落入 sessionStorage；
  *  - runId 为 32-hex 不可猜标识，可安全持久化（/runs + /progress 的查询键）。
  */
-import { ConflictCollector } from '../ui/sync/conflict-view.ts'
-import { effectiveImportPlan, type ImportSelectionState } from '../ui/selection/selection-model.ts'
-import { DEFAULT_CATEGORIES, ExportFlow } from '../ui/export/export-flow.ts'
-import type { ExportRunResult } from '../ui/export/export-flow.ts'
-import { ImportWizard } from '../ui/import/import-wizard.ts'
+import { ConflictCollector } from '../ui/conflict-view.ts'
+import { effectiveImportPlan, type ImportSelectionState } from '../ui/selection-model.ts'
+import { DEFAULT_CATEGORIES, ExportFlow } from '../ui/export-flow.ts'
+import type { ExportRunResult } from '../ui/export-flow.ts'
+import { ImportWizard } from '../ui/import-wizard.ts'
 import {
   DEFAULT_SESSION_FORMAT_DISPOSITION,
   parseSessionFormatDisposition,
   type SessionFormatDisposition,
-} from '../ui/session/session-format-disposition.ts'
-import { renderExportReport } from '../ui/shell/report.ts'
+} from '../ui/session-format-disposition.ts'
+import { renderExportReport } from '../ui/report.ts'
 // 模块级单例没有「调用方」可以传 UiT：直接用**活**翻译器（随 DSH 语言变化，非 zh 一律 en）。
 // 此前这里的提示文案是硬编码中文，英文界面下原样透出。
-import { liveUiT } from '../ui/i18n/i18n.ts'
-import type { FlowPhase } from '../ui/shell/flow.ts'
-import type { ImportStep } from '../ui/shell/types.ts'
-import { isQuickRecommended } from '../ui/shell/types.ts'
-import type { RunProgress } from './common/feedback/progress-view.ts'
-import { mapRunProgress } from './common/feedback/run-progress.ts'
-import type { BackupScheduleDraft } from '../ui/backup/backup-schedule.ts'
+import { liveUiT } from '../ui/i18n.ts'
+import type { FlowPhase } from '../ui/flow.ts'
+import type { ImportStep } from '../ui/types.ts'
+import { isQuickRecommended } from '../ui/types.ts'
+import type { RunProgress } from './common/progress-view.ts'
+import type { BackupScheduleDraft } from '../ui/backup-schedule.ts'
 import { beginWriteSlot, endWriteSlot, oldestWrite, type RecoveryWriteSlot } from './recovery/write-slots.ts'
 import type {
   GlobalConflictStrategy, ImportAnalysis, ImportDecisions, ImportPlan, ImportResult,
@@ -65,15 +64,15 @@ import type {
 } from '../profiles/dsh-profile-shared.ts'
 import type { MarketListItem, MarketDownloadResult } from '../market/types.ts'
 // 推送/拉取报告与预览视图统一从 sync-api 取：预览的 remoteSnapshotCount 可缺（未知 ≠ 0，ADV2-B-2）
-import type { SyncPullReport, SyncPushPreviewView, SyncPushReport, SyncStartResponse } from './sync/api/sync-api.ts'
-import type { ChannelSyncState, SyncChannel } from './sync/store/sync-view.ts'
-import { channelMapOf, DEFAULT_SYNC_SESSIONS_LIMIT, defaultChannelSyncState } from './sync/store/sync-view.ts'
+import type { SyncPullReport, SyncPushPreviewView, SyncPushReport, SyncStartResponse } from './sync/sync-api.ts'
+import type { ChannelSyncState, SyncChannel } from './sync/sync-view.ts'
+import { channelMapOf, DEFAULT_SYNC_SESSIONS_LIMIT, defaultChannelSyncState } from './sync/sync-view.ts'
 import { isRecord } from '../utils/guards.ts'
 
 import type { MyItemEntry } from './market/my-configs-api.ts'
 import type { MyInstallSlice, MyWizardSlice } from './market/my-configs-view.ts'
-import type { SyncConflictResolution } from './sync/store/sync-view.ts'
-import type { RecoveryPreview, RecoveryStatus, RecoveryVerifyResult } from '../ui/shell/types.ts'
+import type { SyncConflictResolution } from './sync/sync-view.ts'
+import type { RecoveryPreview, RecoveryStatus, RecoveryVerifyResult } from '../ui/types.ts'
 
 /* ---------------------------------------------------------------- 基础类型 */
 
@@ -312,13 +311,11 @@ export interface ProfilesStoreSlice {
   /** 最近一次复制回执（内存瞬态：带 warnings，UI 据此给出安装命令；不落盘） */
   copyResult: DshProfileCopyResult | null
   /**
-   * 环境页子视图。分段器是**三段**（稿）：`health` 健康 / `list` 档案 / `space` 空间；
-   * `maintenance`（维护与诊断）不是分段而是**由健康段的卡片进入的详情态**。
-   *
-   * 它仍是**切片字段而不是组件私有 state**：命令面板（`maintenance.open` / `recovery.open`）
+   * 环境页子视图：档案列表（主视图）/ 维护与诊断（全屏）。
+   * 它是**切片字段而不是组件私有 state**：命令面板（`maintenance.open` / `recovery.open`）
    * 与 SAFE MODE 横幅只能写 store，却都要**直达**维护与诊断（§4.4）。
    */
-  subView: 'health' | 'list' | 'space' | 'maintenance'
+  subView: 'list' | 'maintenance'
 }
 
 export interface SnapshotsStoreSlice {
@@ -348,7 +345,7 @@ export interface SnapshotsStoreSlice {
  * **四项全部非敏感**（都是界面偏好，不含任何路径以外的用户数据），所以整体可持久化。
  * 展开的是哪一行也要留住 —— 用户切到同步页看一眼再回来，不该发现自己展开的行又合上了。
  */
-import type { ArtifactKind } from '../ui/library/artifact-view.ts'
+import type { ArtifactKind } from '../ui/artifact-view.ts'
 
 export interface LibraryStoreSlice {
   /** 来源筛选；null = 全部。**值域用「行 kind」而不是 '_all' 这类合成值** —— 少一套映射 */
@@ -430,18 +427,6 @@ export interface PersistedImportState {
   zipPath: string | null
   /** select 步骤已选备份文件名（换选/取消选择的 UI 状态；非敏感） */
   selectedFileName: string | null
-  /**
-   * select 步骤已选备份文件的**字节数**（`File.size`；非敏感，null = 不知道）。
-   *
-   * 为什么必须进切片而不是留在控制器：分析步要显示「体积」，而切页签会重挂面板 ——
-   * 控制器私有 state 一丢，就会出现「分区数与条目数都在、体积没了」的半截事实。
-   *
-   * **只用于显示**：不参与任何校验、限额或分支判断（有它没它，流程完全一样）；
-   * 渲染必须经 `formatBytes()` 格式化，绝不把裸字节数写给用户看。
-   * 三条来源：① 浏览器选文件（`File.size`）② 产物库「导入」入口（磁盘上的文件，未知 → null）
-   * ③ 旧持久化载荷（缺字段 → null）。
-   */
-  selectedSize: number | null
   /** 上传文件是否为整体加密备份容器（非敏感；UI 据此先进入解密容器阶段再分析） */
   containerEncrypted: boolean
   analysis: ImportAnalysis | null
@@ -449,7 +434,7 @@ export interface PersistedImportState {
   result: ImportResult | null
   rollbackOnError: boolean
   errors: string[]
-  /** UI 层流程阶段（wizard.step 之外的页面；见 src/ui/shell/flow.ts） */
+  /** UI 层流程阶段（wizard.step 之外的页面；见 src/ui/flow.ts） */
   phase: FlowPhase
   conflictStrategy: GlobalConflictStrategy
   conflictResolutions: Record<string, ItemResolution>
@@ -569,7 +554,7 @@ export interface StorePatch {
   task?: TaskState | null
 }
 
-/** 向导 step 的类型别名（与 src/ui/shell/types.ts 的 ImportStep 保持一致）。 */
+/** 向导 step 的类型别名（与 src/ui/types.ts 的 ImportStep 保持一致）。 */
 type ImportWizardStep = ImportStep
 
 /* ------------------------------------------------------------- 默认值 */
@@ -598,7 +583,6 @@ function defaultImportState(): ImportLiveState {
     step: 'select',
     zipPath: null,
     selectedFileName: null,
-    selectedSize: null,
     containerEncrypted: false,
     analysis: null,
     plan: null,
@@ -748,10 +732,8 @@ export function normalizeProfilesSlice(raw: unknown): ProfilesStoreSlice {
     createTemplate: typeof r['createTemplate'] === 'string' && r['createTemplate'] !== ''
       ? r['createTemplate']
       : base.createTemplate,
-    // 只接受四个已知取值（旧载荷 / 脏数据一律回档案列表，绝不把未校验的字符串当子视图用）
-    subView: r['subView'] === 'maintenance' || r['subView'] === 'health' || r['subView'] === 'space'
-      ? r['subView']
-      : 'list',
+    // 只接受两个已知取值（旧载荷 / 脏数据一律回主视图，绝不把未校验的字符串当子视图用）
+    subView: r['subView'] === 'maintenance' ? 'maintenance' : 'list',
   }
 }
 
@@ -978,7 +960,6 @@ export function toPersistedState(state: StoreState): PersistedState {
       step: imp.step,
       zipPath: imp.zipPath,
       selectedFileName: imp.selectedFileName,
-      selectedSize: imp.selectedSize,
       containerEncrypted: imp.containerEncrypted,
       analysis: redactPersistedValue(imp.analysis),
       plan: redactPersistedValue(imp.plan),
@@ -1274,6 +1255,55 @@ export function rebuildConflictCollector(
   return collector
 }
 
+/**
+ * RunState → RunProgress（m3 轮询进度回填）。
+ * - step/total = 内部计数（百分比条按 item/itemTotal 推进）；
+ * - section/sectionTotal 与 item/itemTotal 单独保留给分区徽章/内部计数徽章；
+ * - detail = 当前项名（导出时恒为分区名，ProgressBar 侧会去冗余）。
+ */
+/**
+ * 运行中心也用它：进度条/分区徽章/内部计数徽章的口径与导入向导页必须**完全一致**
+ * （两处各自手写一份映射，迟早会出现「同一 run 两个页面显示不同百分比」）。
+ */
+export function runStateProgress(state: RunState): RunProgress {
+  return mapRunProgress(state.kind, state)
+}
+
+/**
+ * run 类型 → 运行中的阶段文案 id（阶段表见 `src/ui/progress.ts` 的 STAGE_KEYS）。
+ *
+ * 为什么必须按类型分开：原先「非导出」一律映射成 `executing`，于是**定时备份 / 自动同步 /
+ * 快照恢复**在运行中心里全都显示「正在应用配置（插件安装可能需要较长时间）…」—— 那是导入的文案，
+ * 与用户正在做的事无关，观感上就是「一直卡在同一句话」（用户报告）。
+ */
+const RUN_STAGE: Record<RunKind, string> = {
+  export: 'exporting',
+  import: 'executing',
+  autosync: 'syncing',
+  'sync-apply': 'syncing',
+  'backup-schedule': 'backing-up',
+  restore: 'restoring',
+  'profile-switch': 'switching-profile',
+  recovery: 'recovering',
+}
+
+function mapRunProgress(kind: RunKind, state: RunState): RunProgress {
+  return {
+    // 已结束的 run 不再显示「正在进行」的文案：结论由状态徽章承担，进度行只描述结果
+    stage: state.status === 'running'
+      ? (RUN_STAGE[kind] ?? 'executing')
+      : state.status === 'done' ? 'done' : 'failed',
+    detail: state.detail ?? undefined,
+    step: state.item ?? undefined,
+    total: state.itemTotal ?? undefined,
+    section: state.section,
+    sectionTotal: state.sectionTotal,
+    item: state.item,
+    itemTotal: state.itemTotal,
+    log: state.log ?? [],
+  }
+}
+
 /* ------------------------------------------------------------------- store */
 
 export interface RunStoreOptions {
@@ -1509,14 +1539,6 @@ export class RunStore {
         ...parsed.import,
         // 旧版持久化载荷可能缺 selectedFileName（undefined）→ 归一到 null
         selectedFileName: parsed.import.selectedFileName ?? null,
-        // 旧版持久化载荷可能缺 selectedSize（undefined）/ 非数字 / 负数 → 归一到 null（「不知道」，
-        // 绝不猜一个数：体积只是显示用，猜错比不显示更糟）
-        selectedSize:
-          typeof parsed.import.selectedSize === 'number'
-            && Number.isFinite(parsed.import.selectedSize)
-            && parsed.import.selectedSize >= 0
-            ? parsed.import.selectedSize
-            : null,
         // 旧版持久化载荷可能缺 containerEncrypted（undefined）→ 归一到 false
         containerEncrypted: parsed.import.containerEncrypted === true,
         // 旧版持久化载荷可能缺 sessionFormatDisposition（undefined）/ 值非法 → 回到缺省 abort
@@ -1765,8 +1787,6 @@ export class RunStore {
           progress: null,
           conflictCollector: null,
           selectedFileName: null,
-          // 结果不可恢复 ⇒ 这份备份的「体积」也不再成立（`step` 退回 select，分析步不再渲染）
-          selectedSize: null,
           errors: [],
           error: liveUiT('run.importResultLost'),
         },
@@ -2113,8 +2133,6 @@ export class RunStore {
           phase: 'preview',
           conflictCollector: null,
           selectedFileName: null,
-          // 同上：进度丢失 ⇒ 这份备份的体积一并不再展示（避免下一个包看到上一个包的数字）
-          selectedSize: null,
           errors: [],
           error: liveUiT('run.progressLost'),
         },

@@ -16,7 +16,7 @@ import test from 'node:test';
 import { zstdCompressSync } from 'node:zlib';
 
 import { createAdapters } from '../adapters/index.ts';
-import { resetAttachmentsScanCache } from '../adapters/attachments/attachments.ts';
+import { resetAttachmentsScanCache } from '../adapters/attachments.ts';
 import { makeContext, MemSnapshotStore } from '../adapters/test-helpers.ts';
 import { Importer } from '../core/importer.ts';
 import type { SectionId } from '../schema/types.ts';

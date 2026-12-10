@@ -22,13 +22,9 @@
  */
 import { engineMsg } from './messages-core.ts';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 
-import {
-  normalizeDshVersion, normalizeOriginProfile, resolveFileTarget, sectionFileRoot, verifySnapshot,
-} from './backup.ts';
-import { isForbiddenAbsolutePath, splitRootRef, storedAbsoluteToOsPath } from './plugin-data-registry.ts';
+import { normalizeDshVersion, normalizeOriginProfile, resolveFileTarget, verifySnapshot } from './backup.ts';
 import { isPatchLayerRel } from './patch-layers.ts';
 import { expectedSessionRefs, sweepGhostSessions } from './ghost-sweep.ts';
 import { zhMsg } from './messages.ts';
@@ -53,7 +49,7 @@ import { sha256Hex } from '../utils/hashing.ts';
 import { exportImportBusyMessage, tryAcquireExportLock } from './export-import-lock.ts';
 import { isPathInside } from '../utils/paths.ts';
 import { isSec01HomeRel } from './sec01.ts';
-import { checkAncestorSymlinks, createTargetSafetyChecker, nearestExistingRealpath } from '../utils/target-safety.ts';
+import { createTargetSafetyChecker } from '../utils/target-safety.ts';
 import { atomicCopyFile, atomicWriteFile } from '../utils/atomic-write.ts';
 import { assertNotAborted, isIoControlError, withIoTimeout } from '../utils/io-control.ts';
 import type { SectionId } from '../schema/types.ts';
@@ -75,10 +71,8 @@ export interface RestoreAction {
   kind: RestoreActionKind;
   /** 人类可读描述 */
   description: string;
-  /** 目标：相对 $DSH_HOME 的 relPath（hostFile/file 类）、相对 osHome 的 relPath、或 `//<绝对路径>` 或插件名 */
+  /** 目标：相对 $DSH_HOME 的 relPath（hostFile/file 类）或插件名（pluginRemove） */
   target?: string;
-  /** 目标所在的根（缺省 = `'dshHome'`；仅 `pluginData`/`pluginAssets` 的非 `$DSH_HOME` 条目会标 `'osHome'` 或 `'absolute'`） */
-  targetRoot?: 'dshHome' | 'osHome' | 'absolute';
   /** hostFileRestore/fileRestore：快照内 blob 相对路径（相对 snapshotDir） */
   blobPath?: string;
   /** pluginRemove / pluginInstall：插件包名 */
@@ -132,8 +126,6 @@ export interface RestoreOptions {
   snapshotDir: string;
   /** $DSH_HOME（默认 ~/.dsh） */
   homeDir: string;
-  /** 系统主目录（默认 os.homedir()；用于还原 pluginData / pluginAssets 的 osHome 与 absolute 根条目） */
-  osHomeDir?: string;
   /** 管理的 DSH profile 名（插件卸载走 profiles/<profile>） */
   profile: string;
   /** 覆盖 settings 文件路径（默认探测 $DSH_HOME/settings.yaml → settings.json） */
@@ -220,10 +212,8 @@ export interface RestoreOptions {
  * （restore.test.ts R-03 / crash-injection A-3 都钉着它）。
  */
 export interface RestorePlanEntry {
-  /** 目标（相对 homeDir / osHomeDir，或 `//<绝对路径>`） */
+  /** 目标（相对 homeDir） */
   target: string;
-  /** 目标所在的根（缺省 = `'dshHome'`） */
-  targetRoot?: 'dshHome' | 'osHome' | 'absolute';
   /** 当时的动作种类（原始命令用；反向执行不按 kind 分支，只按 preCopy 有无决定） */
   kind: string;
   /** 反悔副本（相对 snapshotDir）；`null` = 本次执行前该目标**不存在**，反向执行应删掉它 */
@@ -372,64 +362,27 @@ const WRITE_TARGET_KINDS: ReadonlySet<RestoreActionKind> = new Set<RestoreAction
   'hostFileRestore', 'hostFileRemove', 'fileRestore', 'fileRemove',
 ]);
 
-/** 解析恢复动作的绝对目标路径与真实路径围栏根（支持 dshHome / osHome / absolute 三根）。 */
-function resolveActionTarget(
-  target: string,
-  targetRoot: RestoreAction['targetRoot'],
-  homeDir: string,
-  osHomeDir: string,
-  msg: MsgFunc,
-): { abs: string; fenceRoot: string } {
-  if (targetRoot === 'osHome') {
-    return { abs: homeAbs(osHomeDir, target, msg), fenceRoot: osHomeDir };
-  }
-  if (targetRoot === 'absolute') {
-    const parsed = splitRootRef(target);
-    const osPath = parsed?.root === 'absolute' ? storedAbsoluteToOsPath(parsed.rel) : null;
-    if (osPath === null) throw new Error(msg('restore.pathEscape', { path: target }));
-    const abs = path.resolve(osPath);
-    if (isForbiddenAbsolutePath(abs, osHomeDir)) throw new Error(msg('restore.pathEscape', { path: target }));
-    return { abs, fenceRoot: path.dirname(abs) };
-  }
-  return { abs: homeAbs(homeDir, target, msg), fenceRoot: homeDir };
-}
-
 /**
  * 计划期目标侧总闸：任一目标不安全就抛错（整笔拒绝）。
  * 字符串越界的目标在计划期已降级为 `skip`（不会走到这里），此处只补真实路径这一层。
  */
-function assertPlanTargetsSafe(actions: RestoreAction[], homeDir: string, osHomeDir: string, msg: MsgFunc): void {
-  const checkers = new Map<string, (absTarget: string) => string | null>();
+function assertPlanTargetsSafe(actions: RestoreAction[], homeDir: string, msg: MsgFunc): void {
+  const check = createTargetSafetyChecker(homeDir);
   for (const a of actions) {
     if (a.target === undefined || !WRITE_TARGET_KINDS.has(a.kind)) continue;
-    const { abs, fenceRoot } = resolveActionTarget(a.target, a.targetRoot, homeDir, osHomeDir, msg);
-    let check = checkers.get(fenceRoot);
-    if (check === undefined) {
-      check = createTargetSafetyChecker(fenceRoot);
-      checkers.set(fenceRoot, check);
-    }
+    const abs = path.resolve(homeDir, a.target);
+    if (!isPathInside(abs, homeDir)) continue;
     const unsafe = check(abs);
     if (unsafe !== null) {
       // 复用既有「路径越界」语义与错误码：planRestore 顶层抛出 ⇒ restore() 一个字节都没写。
       throw new Error(msg('restore.pathEscape', { path: a.target }));
     }
-    if (a.targetRoot === 'absolute') {
-      // P0-01：absolute 目标的 fenceRoot 为 path.dirname(abs)，必须额外核验所有祖先段的
-      // lstat（防符号链接/junction 穿透）与最近存在祖先的 realpath 禁区校验。
-      if (checkAncestorSymlinks(abs) !== null) {
-        throw new Error(msg('restore.pathEscape', { path: a.target }));
-      }
-      const nearestReal = nearestExistingRealpath(abs);
-      if (nearestReal === null || isForbiddenAbsolutePath(nearestReal, osHomeDir)) {
-        throw new Error(msg('restore.pathEscape', { path: a.target }));
-      }
-    }
   }
 }
 
-/** file 类条目的目标绝对路径（复用 backup.ts 的基准目录规则） */
-function resolveFileAbs(homeDir: string, osHomeDir: string, adapter: SectionId, ref: string): string {
-  return resolveFileTarget({ homeDir, osHomeDir } as unknown as HostContext, adapter, ref);
+/** file 类条目的目标绝对路径（复用 backup.ts 的基准目录规则；仅读 homeDir） */
+function resolveFileAbs(homeDir: string, adapter: SectionId, ref: string): string {
+  return resolveFileTarget({ homeDir } as unknown as HostContext, adapter, ref);
 }
 
 /** settings 文件 relPath：settingsPath 覆盖优先，否则探测 settings.yaml → settings.json */
@@ -673,7 +626,6 @@ const DSH_PACKAGE_NAME = '@deepseek-ai/dsh';
  */
 export async function planRestore(opts: RestoreOptions): Promise<RestorePlan> {
   const { snapshotDir, homeDir, profile } = opts;
-  const osHomeDir = opts.osHomeDir !== undefined && opts.osHomeDir !== '' ? opts.osHomeDir : os.homedir();
   const msg = opts.msg ?? zhMsg;
   // Phase 4 统一恢复校验（F4-01）：**缺省即校验**，不再依赖调用方传 snapshotsRoot。
   // 根从 snapshotDir 推导；两侧一律先 resolve 到同一坐标系 —— 含 `..` 的相对写法不 resolve 会把
@@ -836,35 +788,7 @@ export async function planRestore(opts: RestoreOptions): Promise<RestorePlan> {
   for (const entry of snapshotEntries(snapshot)) {
     switch (entry.kind) {
       case 'file': {
-        let rel = '';
-        let targetRoot: RestoreAction['targetRoot'];
-        let abs = '';
-        if (sectionFileRoot(entry.adapter) === 'osHome') {
-          const parsed = splitRootRef(entry.ref);
-          if (parsed?.root === 'dshHome') {
-            rel = toRelPath(homeDir, resolveFileAbs(homeDir, osHomeDir, entry.adapter, entry.ref));
-            if (rel !== '') abs = homeAbs(homeDir, rel, msg);
-          } else if (parsed?.root === 'absolute') {
-            const osPath = storedAbsoluteToOsPath(parsed.rel);
-            if (osPath !== null) {
-              const resolvedAbs = path.resolve(osPath);
-              if (!isForbiddenAbsolutePath(resolvedAbs, osHomeDir)) {
-                rel = '//' + parsed.rel;
-                targetRoot = 'absolute';
-                abs = resolvedAbs;
-              }
-            }
-          } else {
-            rel = toRelPath(osHomeDir, resolveFileAbs(homeDir, osHomeDir, entry.adapter, entry.ref));
-            if (rel !== '') {
-              targetRoot = 'osHome';
-              abs = homeAbs(osHomeDir, rel, msg);
-            }
-          }
-        } else {
-          rel = toRelPath(homeDir, resolveFileAbs(homeDir, osHomeDir, entry.adapter, entry.ref));
-          if (rel !== '') abs = homeAbs(homeDir, rel, msg);
-        }
+        const rel = toRelPath(homeDir, resolveFileAbs(homeDir, entry.adapter, entry.ref));
         if (rel === '') {
           actions.push({
             kind: 'skip',
@@ -873,7 +797,7 @@ export async function planRestore(opts: RestoreOptions): Promise<RestorePlan> {
           });
           continue;
         }
-        if (targetRoot === undefined && isSec01HomeRel(rel)) {
+        if (isSec01HomeRel(rel)) {
           actions.push({
             kind: 'skip',
             description: msg('restore.sec01Blocked', { path: rel }),
@@ -881,6 +805,7 @@ export async function planRestore(opts: RestoreOptions): Promise<RestorePlan> {
           });
           continue;
         }
+        const abs = homeAbs(homeDir, rel, msg);
         const currentExists = await fileExists(abs);
         if (entry.existed && entry.copiedTo) {
           if (!(await fileExists(blobAbs(snapshotDir, entry.copiedTo, msg)))) {
@@ -895,7 +820,6 @@ export async function planRestore(opts: RestoreOptions): Promise<RestorePlan> {
             kind: 'fileRestore',
             description: msg('restore.fileRestore', { path: rel, adapter: entry.adapter }),
             target: rel,
-            ...(targetRoot !== undefined ? { targetRoot } : {}),
             blobPath: entry.copiedTo,
             detail: currentExists ? msg('restore.backupBeforeWrite') : msg('restore.writeDirect'),
             ...(entry.mode !== undefined ? { mode: entry.mode } : {}),
@@ -907,7 +831,6 @@ export async function planRestore(opts: RestoreOptions): Promise<RestorePlan> {
               kind: 'fileRemove',
               description: msg('restore.fileRemove', { path: rel, adapter: entry.adapter }),
               target: rel,
-              ...(targetRoot !== undefined ? { targetRoot } : {}),
               detail: msg('restore.backupBeforeRemove'),
             });
           } else {
@@ -1007,7 +930,7 @@ export async function planRestore(opts: RestoreOptions): Promise<RestorePlan> {
 
   // D4：目标侧真实路径总闸（junction / 目录 symlink / 目标自身是 symlink）——
   // 任一目标不安全 ⇒ 整笔拒绝（抛错，零写入），绝不逐项跳过。
-  assertPlanTargetsSafe(actions, homeDir, osHomeDir, msg);
+  assertPlanTargetsSafe(actions, homeDir, msg);
 
   return {
     snapshotId: snapshot.id,
@@ -1160,7 +1083,6 @@ export async function restore(opts: RestoreOptions): Promise<RestoreReport> {
 async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
   const plan = await planRestore(opts);
   const { snapshotDir, homeDir, profile } = opts;
-  const osHomeDir = opts.osHomeDir !== undefined && opts.osHomeDir !== '' ? opts.osHomeDir : os.homedir();
   const msg = opts.msg ?? zhMsg;
   const preRoot = path.join(snapshotDir, 'pre-restore');
   const profileDir = resolveProfileDir(homeDir, profile);
@@ -1215,7 +1137,7 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
   function walAbsOf(action: RestoreAction): string | null {
     if (isExternalPluginKind(action.kind) || action.target === undefined) return null;
     try {
-      return resolveActionTarget(action.target, action.targetRoot, homeDir, osHomeDir, msg).abs;
+      return homeAbs(homeDir, action.target, msg);
     } catch {
       return null;
     }
@@ -1254,7 +1176,7 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
 
   /** 还原类动作的提交（staged 时源是 staging 副本并复核内容；非 staged 时源仍是 blob，逐字旧行为）。 */
   async function commitRestoreFile(action: RestoreAction, stagedInfo: StagedAction | undefined): Promise<void> {
-    const { abs } = resolveActionTarget(action.target!, action.targetRoot, homeDir, osHomeDir, msg);
+    const abs = homeAbs(homeDir, action.target!, msg);
     const existsBefore = await fileExists(abs);
     const priorMeta = existsBefore ? await readFileMetaSafe(abs) : {};
     const preCopy = existsBefore
@@ -1277,7 +1199,6 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
     await applyMtimeSafe(abs, action.mtimeMs);
     runEntries.push({
       target: action.target!,
-      ...(action.targetRoot !== undefined ? { targetRoot: action.targetRoot } : {}),
       kind: action.kind,
       preCopy: preCopy === null ? null : path.relative(snapshotDir, preCopy),
       ...(stagedInfo?.sha !== undefined ? { afterSha: stagedInfo.sha } : {}),
@@ -1289,7 +1210,7 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
 
   /** 删除类动作的提交（staged 模式下同样进区域账本，失败时按账本还原）。 */
   async function commitRemoveTarget(action: RestoreAction, stagedInfo: StagedAction | undefined): Promise<void> {
-    const { abs } = resolveActionTarget(action.target!, action.targetRoot, homeDir, osHomeDir, msg);
+    const abs = homeAbs(homeDir, action.target!, msg);
     let preCopy: string | null = null;
     if (await fileExists(abs)) {
       const priorMeta = await readFileMetaSafe(abs);
@@ -1302,7 +1223,6 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
       }
       runEntries.push({
         target: action.target!,
-        ...(action.targetRoot !== undefined ? { targetRoot: action.targetRoot } : {}),
         kind: action.kind,
         preCopy: path.relative(snapshotDir, preCopy),
         ...(priorMeta.mode !== undefined ? { priorMode: priorMeta.mode } : {}),
@@ -1313,16 +1233,12 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
   }
 
   const total = plan.actions.length;
-  // P1-6：执行期复查目标（按根分别持有一份 checker，与计划期 assertPlanTargetsSafe 同口径）。
-  const execTargetCheckers = new Map<string, (absTarget: string) => string | null>();
-  const execTargetSafetyOf = (fenceRoot: string): ((absTarget: string) => string | null) => {
-    let checker = execTargetCheckers.get(fenceRoot);
-    if (checker === undefined) {
-      checker = createTargetSafetyChecker(fenceRoot);
-      execTargetCheckers.set(fenceRoot, checker);
-    }
-    return checker;
-  };
+  // P1-6：执行期复查目标。计划期那道闸（assertPlanTargetsSafe）只看「规划那一刻」的真实落点，
+  // 而计划与写盘之间有一个真实窗口：用户或别的进程把**中间目录**换成 junction / 目录 symlink，
+  // 或把目标本身换成链接。`atomicCopyFile(...,{symlink:'reject'})` 只挡目标自身是链接那一半，
+  // 中间目录被换时照写不误（写穿到 home 之外且结构无痕）。判据复用同一份 checker，不造第二套。
+  // 命中 ⇒ 该动作按失败处理（WAL 记 attention，绝不记 done），一个字节都不写。
+  const execTargetSafety = createTargetSafetyChecker(homeDir);
   let actionIndex = 0;
   let ioControlFailure: Error | null = null;
   try {
@@ -1344,8 +1260,7 @@ async function restoreLocked(opts: RestoreOptions): Promise<RestoreReport> {
         // P1-6 执行期复查：就在写之前判（onAction 回调之后 ⇒ 覆盖「计划已出、尚未写」的整个窗口）。
         // 不安全 ⇒ 抛进下面的 catch：进 report.failed + WAL 记 attention，绝不冒充成功。
         if (action.target !== undefined && WRITE_TARGET_KINDS.has(action.kind)) {
-          const { abs, fenceRoot } = resolveActionTarget(action.target, action.targetRoot, homeDir, osHomeDir, msg);
-          const unsafeAtExec = execTargetSafetyOf(fenceRoot)(abs);
+          const unsafeAtExec = execTargetSafety(homeAbs(homeDir, action.target, msg));
           if (unsafeAtExec !== null) {
             throw new Error(msg('restore.targetUnsafeAtExec', { path: action.target, code: unsafeAtExec }));
           }
@@ -1626,13 +1541,11 @@ export async function setSnapshotPinned(snapshotsDir: string, id: string, pinned
 export async function revertRestore(opts: {
   snapshotDir: string;
   homeDir: string;
-  osHomeDir?: string;
   /** 保留字段：与 RestoreOptions 同形，反向执行本身不需要 profile。 */
   profile?: string;
   msg?: MsgFunc;
 }): Promise<RestoreRevertReport> {
   const msg = opts.msg ?? zhMsg;
-  const osHomeDir = opts.osHomeDir !== undefined && opts.osHomeDir !== '' ? opts.osHomeDir : os.homedir();
   const planPath = path.join(opts.snapshotDir, 'restore-plan.json');
   const report: RestoreRevertReport = { restored: [], failed: [] };
 
@@ -1653,7 +1566,7 @@ export async function revertRestore(opts: {
     // 逆序：同一目标被多次触碰时，恢复到**最早那次**之前的状态。
     for (const entry of parsed.entries.slice().reverse()) {
       try {
-        const { abs } = resolveActionTarget(entry.target, entry.targetRoot, opts.homeDir, osHomeDir, msg);
+        const abs = homeAbs(opts.homeDir, entry.target, msg);
         if (entry.preCopy === null) {
           await fs.rm(abs, { force: true });
         } else {

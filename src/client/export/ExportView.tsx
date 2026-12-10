@@ -1,5 +1,5 @@
 /**
- * 导出页（Export —— Workbench Rebuild 2026-09，绑 src/ui/export/export-flow.ts 的 ExportFlow 控制器）。
+ * 导出页（Export —— Workbench Rebuild 2026-09，绑 src/ui/export-flow.ts 的 ExportFlow 控制器）。
  *
  * 布局（564px 画布，致密单列；UI-26：旧描述里的「快速/自定义模式分段」与「预览弹窗」都不存在了）：
  *   1. 工具栏：「选择要导出的内容」（ghost）+「开始导出」（primary）+ 一行模式提示
@@ -25,38 +25,38 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ChangeEvent } from 'react'
-import { normalizeExportFileName } from '../../ui/export/export-flow.ts'
+import { normalizeExportFileName } from '../../ui/export-flow.ts'
 import {
   applySessionParentCoupling, applySessionWorkspaceCoupling, buildExportRequest, couplingInventorySections,
   pickerSummary, sameSelection,
   type Selection, type SelectionSection,
-} from '../../ui/selection/selection-model.ts'
-import { formatBytes } from '../../ui/shell/report.ts'
+} from '../../ui/selection-model.ts'
+import { formatBytes } from '../../ui/report.ts'
 import {
   confirmBadgeOf,
   newlyConfirmedUnits,
   revertConfirmedSelection,
-} from '../../ui/import/extras-confirm-view.ts'
-import type { ExtrasConfirmPrompt } from '../../ui/import/extras-confirm-view.ts'
+} from '../../ui/extras-confirm-view.ts'
+import type { ExtrasConfirmPrompt } from '../../ui/extras-confirm-view.ts'
 import type { SectionId } from '../../schema/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { resolveFailedSections } from '../api.ts'
 import type { ConfigManagerApi, ExportPreviewResponse } from '../api.ts'
 import { runStore } from '../run-store.ts'
-import { Banner, Button, Card, Checkbox, Chip } from '../common/primitives/ui.tsx'
-import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
-import { ContentPicker } from '../common/data/ContentPicker.tsx'
-import { SectionComposition } from '../common/data/SectionComposition.tsx'
-import { sectionLabel, sectionLabeler } from '../common/data/section-labels.ts'
-import { Modal } from '../common/primitives/Modal.tsx'
-import { PreviewIcon } from '../common/primitives/Icon.tsx'
-import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
-import { ReportView } from '../common/data/ReportView.tsx'
+import { Banner, Button, Card, Checkbox, Chip } from '../common/ui.tsx'
+import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
+import { ContentPicker } from '../common/ContentPicker.tsx'
+import { SectionComposition } from '../common/SectionComposition.tsx'
+import { sectionLabel, sectionLabeler } from '../common/section-labels.ts'
+import { Modal } from '../common/Modal.tsx'
+import { PreviewIcon } from '../common/Icon.tsx'
+import { ErrorBanner } from '../common/ErrorBanner.tsx'
+import { ProgressBar } from '../common/ProgressBar.tsx'
+import { ReportView } from '../common/ReportView.tsx'
 import { IdentityMigrationHint } from './IdentityMigrationHint.tsx'
-import type { UiT } from '../../ui/i18n/i18n.ts'
+import type { UiT } from '../../ui/i18n.ts'
 import type { IdentityMigrationPreview } from '../../core/selection-model.ts'
-import { toast } from '../common/feedback/toast-store.ts'
+import { toast } from '../common/toast-store.ts'
 import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
 
@@ -70,7 +70,7 @@ export interface ExportViewProps {
   api: ConfigManagerApi
   t: TranslateNS<'config-manager'>
   /**
-   * P1-1b：勾选迁移预览用的展示层翻译器（`ui/i18n/i18n.ts` 的 UiT）。
+   * P1-1b：勾选迁移预览用的展示层翻译器（`ui/i18n.ts` 的 UiT）。
    * 缺省时迁移提示整块不渲染（开关关着 / 旧宿主），导出页行为与改造前一致。
    */
   uiT?: UiT
@@ -126,7 +126,7 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
   /**
    * 清单**读取失败**的分区（逐分区记账，不是一个数字）。
    * 用途（UI-07）：失败分区行内标注「读取失败 · 将整体导出」并抑制误导性的「已选 0/0」——
-   * 引擎对清单缺失的分区按**整体导出**处理（见 src/ui/selection/selection-model.ts 的 buildExportRequest），
+   * 引擎对清单缺失的分区按**整体导出**处理（见 src/ui/selection-model.ts 的 buildExportRequest），
    * 界面必须如实陈述这一点。
    */
   const [invFailed, setInvFailed] = useState<SectionId[]>([])
@@ -315,7 +315,7 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
   const applyPicker = (next: Selection): void => {
     /**
      * 整棵顶层目录（`needsConfirm`）：先问一句再落库 —— 一次点击不该悄悄授权一整棵树。
-     * 判据在 `src/ui/import/extras-confirm-view.ts`（纯函数、已单测）：只认**本次新变选中**的单元，
+     * 判据在 `src/ui/extras-confirm-view.ts`（纯函数、已单测）：只认**本次新变选中**的单元，
      * 已勾着的不会因为别处改动而反复弹窗。
      */
     const prompt = newlyConfirmedUnits(pickerNodes, pickerValue, next)
@@ -428,7 +428,7 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
   }
 
   return (
-    <div className={`${css.viewBody} ${css.exportPage}`}>
+    <div className={css.viewBody}>
       {/* 1. 工具栏：选择内容 + 执行（原来还有「快速/自定义导出」二选一，已移除：
           勾选状态就是唯一事实，不再有第二套流程） */}
       <div className={css.actionRow}>

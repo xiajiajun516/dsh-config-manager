@@ -1,2 +1,0 @@
-# 构建产物：`node build.mjs` 生成（1.7 MB IIFE），不进版本库
-harness.js

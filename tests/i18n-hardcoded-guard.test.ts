@@ -257,9 +257,9 @@ test('S11 合法 zh 形状全部可归属（36 处，逐一声明归属方式）
   const base = ['src/core/messages.ts']; // 通道①：registerBaseMessageCatalog(
   const factory = ['src/sync/s3/messages.ts', 'src/sync/gist/messages.ts']; // 通道①：makeCatalogMsg(
   const knownFiles = [
-    'src/ui/i18n/i18n.ts', 'src/client/locales.ts', 'src/client/history/history-locales.ts',
+    'src/ui/i18n.ts', 'src/client/locales.ts', 'src/client/history/history-locales.ts',
     'src/client/market/market-locales.ts', 'src/client/recovery/recovery-locales.ts',
-    'src/client/sync/i18n/sync-locales.ts', 'src/migrations/messages-migrations.ts',
+    'src/client/sync/sync-locales.ts', 'src/migrations/messages-migrations.ts',
     'src/client/chat/chat-locales.ts',
     'src/client/locales/common.ts',
     'src/client/locales/overview.ts',

@@ -23,7 +23,7 @@ import {
   runDshReinstall, runSnapshotRestore, stopProfile, unlockEncryptedBackup, type RescuePaths,
 } from '../actions.ts'
 import { REINSTALL_ITEMS } from '../../core/reinstall.ts'
-import type { SessionHealthScanResult } from '../../utils/session/session-health-scan.ts'
+import type { SessionHealthScanResult } from '../../utils/session-health-scan.ts'
 import { createExec } from './exec.ts'
 import { writeHtml } from './http.ts'
 import {

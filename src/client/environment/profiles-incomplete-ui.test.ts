@@ -1,15 +1,14 @@
 /**
- * cross-F3（t50）客户端守卫：中断的档案复制残留必须以**独立形态**呈现，且**只给删除**。
+ * cross-F3（t50）客户端守卫：中断的档案复制残留必须以**独立形态**呈现，且只给删除。
  *
- * 2026-12-08 换判据：动作行原来的「复制 / 改名 / 删除」三颗并排按钮收进了 `⋯` 命令菜单
- * （`profile-row-menu.ts`），所以**旧的两条源码模式断言**（「字面出现 `caps.duplicate &&`」、
- * 「删除按钮紧跟 `caps.rename` 块闭合」）已随实现失效。换成**行为断言**，证的是旧断言证不到的三件事：
- *   ① 三个动作各自可达（由能力层给出的项逐个在）；
- *   ② 点下去写的是**三种不同**的 state 片段（不是同一个 handler 兜住三个按钮）；
- *   ③ 删除是危险项，且**不受能力限制**（残留行的唯一动作）。
- * 强度高于原断言：原断言只能证明「源码里有个字符串」，行为断言能证明「动作与状态片段的对应关系」。
+ * 本仓库 React 侧无组件测试框架，沿用 `src/client/common/*.test.ts` 的**源码守卫**模式
+ * （与 report-dismiss.test.ts / section-title-action.test.ts 同风格）：
+ *  1. 行内形态徽章必须走 `profileShapeLabelKey(profile)`（残留行 = 「未完成的副本」，不是 generic）；
+ *  2. 动作行里启动/停止、复制、改名三处必须由 `profileRowCapabilities` 的判据把守，**删除不得被把守**（它是残留行的唯一动作）；
+ *  3. 残留行必须给出 dir（经 `redact()`）、来源与开始时间；
+ *  4. 新增文案必须在 zh/en 两套字典里都存在且键集相等（禁止硬编码用户可见字符串）。
  *
- * 另保留 4 条**接线**断言（源码模式）：证明组件确实消费了能力层与纯函数，而不是自己另写一套判据。
+ * 纯函数行为断言在 `src/ui/dsh-profiles-view.test.ts`（cross-F3 段）；这里只钉「组件确实消费了那些判据」。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -18,8 +17,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { en, zh } from '../locales.ts'
-import { profileRowCapabilities } from '../../ui/profiles/dsh-profiles-view.ts'
-import { profileRowMenuItems, profileRowMenuPatch } from './profile-row-menu.ts'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 const PANEL = path.join(ROOT, 'src', 'client', 'environment', 'EnvironmentPanel.tsx')
@@ -52,28 +49,20 @@ test('cross-F3 UI：残留行的形态徽章走 profileShapeLabelKey（不是裸
     '行内不得再用裸 shapeLabelKey(profile.shape)（那样残留行会伪装成「自定义」档案）')
 })
 
-test('cross-F3 UI：动作行由能力层驱动（复制 / 改名 / 删除各自可达，删除不受限）', () => {
+test('cross-F3 UI：动作行三处把守 + 删除不被把守', () => {
   const block = actionRowBlock()
-  // 接线：菜单项来自能力层，组件不另写判据
-  assert.match(block, /profileRowMenuItems\(caps\)/, '行内动作菜单的项必须由 profileRowCapabilities 推导')
-  assert.match(block, /mode="command"/, '必须是命令语义（menuitem），不是导航用的 menuitemradio')
-  // 行为：三项各在，且删除恒在
-  const full = profileRowCapabilities({ incomplete: false, isCurrent: false })
-  assert.deepEqual(profileRowMenuItems(full).map((i) => i.id), ['duplicate', 'rename', 'delete'])
-  // 残留行：只剩删除（本文件的主题不变量）
-  const incomplete = profileRowCapabilities({ incomplete: true, isCurrent: false })
-  assert.deepEqual(profileRowMenuItems(incomplete).map((i) => i.id), ['delete'],
-    '残留行不得出现复制/改名（源清单没写完，注定失败）；删除必须仍在')
-  assert.equal(profileRowMenuItems(incomplete)[0]?.danger, true, '删除项必须是危险语义（红字）')
-})
-
-test('cross-F3 UI：三个动作写三种互不相同的 state 片段（不是同一个 handler）', () => {
-  const ctx = { name: 'web', copyName: 'web-copy', hasNodeModules: false }
-  const sigs = (['duplicate', 'rename', 'delete'] as const).map((id) => JSON.stringify(profileRowMenuPatch(id, ctx)))
-  assert.equal(new Set(sigs).size, 3, '三个动作的 payload 必须两两不同 —— 这是「接错 handler」的唯一静态判据')
-  assert.equal(profileRowMenuPatch('delete', ctx).deleteCurrentConfirmed, false, '删除必须先过二次确认位')
-  // 接线：组件确实用纯函数产出 payload，不自己拼字段
-  assert.match(panelSrc, /profileRowMenuPatch\(/, '组件必须调用 profileRowMenuPatch 产出状态片段')
+  assert.match(block, /caps\.launchOrStop && rowAction === 'launch'/, '启动按钮必须由 caps.launchOrStop 把守')
+  assert.match(block, /caps\.launchOrStop && rowAction === 'stop'/, '停止按钮必须由 caps.launchOrStop 把守')
+  assert.match(block, /caps\.duplicate &&/, '复制按钮必须由 caps.duplicate 把守')
+  assert.match(block, /caps\.rename &&/, '改名按钮必须由 caps.rename 把守')
+  // 删除是残留行的唯一动作：它必须出现在改名把守闭合之后，本身不带任何 caps 条件。
+  // 2026-11-04：删除收成图标按钮（行密度改造）；2026-11-14（W5 / 稿 P-04）：又回到文字按钮 ——
+  // 图标按钮与「复制」外形一致，而删除不可恢复，必须自带文字 + 红色描边（variant="danger"）。
+  // 判据不变：仍是「紧跟最后一个把守闭合 + 自身不带 caps 条件」。
+  assert.match(block, /caps\.rename &&[\s\S]*?\n\s*\)\}\s*<Button[\s\S]*?variant="danger"[\s\S]*?\{t\('profiles\.delete'\)\}/,
+    '删除控件必须紧跟最后一个把守闭合、自身不带条件（残留行也要能点删除），且是危险语义')
+  const deleteStart = block.lastIndexOf('<Button', block.indexOf("profiles.delete'"))
+  assert.ok(deleteStart > 0 && !/caps\./.test(block.slice(deleteStart)), '删除控件内部不得再夹 caps 条件')
 })
 
 test('cross-F3 UI：残留行展示来源 / 开始时间 / 目录（目录经 redact）', () => {

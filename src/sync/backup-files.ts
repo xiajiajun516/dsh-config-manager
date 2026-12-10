@@ -70,7 +70,7 @@ export interface ListBackupFilesOptions {
   withContainerKind?: boolean
 }
 
-/** 备注清单文件名（exports 目录内；可随 self 分区白名单迁移——见 src/adapters/self/self.ts） */
+/** 备注清单文件名（exports 目录内；可随 self 分区白名单迁移——见 src/adapters/self.ts） */
 export const BACKUP_NOTES_FILE = '.backup-notes.json'
 
 /** 文件名校验（导出自定义文件名复用）：非空、仅文件名、.zip 结尾；

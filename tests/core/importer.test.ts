@@ -488,7 +488,7 @@ test('IE-02: 未显式传 rollbackOnError → 引擎按单一缺省整体回滚�
 
 test('IE-02: 四个调用点引用同一缺省符号（不各写一份 true/false）', async () => {
   const repoRoot = path.resolve(import.meta.dirname, '..', '..');
-  const sites = ['src/core/importer.ts', 'src/routes/import.ts', 'src/ui/import/import-wizard.ts', 'src/sync/sync-engine.ts'];
+  const sites = ['src/core/importer.ts', 'src/routes/import.ts', 'src/ui/import-wizard.ts', 'src/sync/sync-engine.ts'];
   for (const rel of sites) {
     const text = await fs.readFile(path.join(repoRoot, rel), 'utf8');
     assert.ok(text.includes('DEFAULT_ROLLBACK_ON_ERROR'), `${rel} 必须引用同一缺省符号 DEFAULT_ROLLBACK_ON_ERROR`);

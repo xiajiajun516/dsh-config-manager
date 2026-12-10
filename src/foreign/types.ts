@@ -233,7 +233,7 @@ export interface ClaudeCodeInput {
   /** ~/.claude/projects/<项目>/<uuid>.jsonl 的原文（转码在翻译层做） */
   sessions?: ClaudeSessionInput[];
   /**
-   * 目标机 DSH 的 SESSION_FORMAT_VERSION（**必须由宿主解析后传入**，见 utils/session/session-format.ts）。
+   * 目标机 DSH 的 SESSION_FORMAT_VERSION（**必须由宿主解析后传入**，见 utils/session-format.ts）。
    * 缺省 = 不转码任何会话并逐条报 session-format-version-unknown，绝不猜版本。
    */
   targetSessionFormatVersion?: number;
@@ -396,7 +396,7 @@ export interface HermesInput {
   /** state.db（SQLite）里读出的会话（已归一记录；库读不到时回退 sessions/*.jsonl） */
   sessions?: HermesSessionInput[];
   /**
-   * 目标机 DSH 的 SESSION_FORMAT_VERSION（**必须由宿主解析后传入**，见 utils/session/session-format.ts）。
+   * 目标机 DSH 的 SESSION_FORMAT_VERSION（**必须由宿主解析后传入**，见 utils/session-format.ts）。
    * 缺省 = 不转码任何会话并逐条报 session-format-version-unknown，绝不猜版本。
    */
   targetSessionFormatVersion?: number;

@@ -7,7 +7,7 @@
  *
  * 三条纪律（逐条可在测试里验）：
  * 1. **不重写收集逻辑**：目录遍历语义（忽略规则、单文件分区收窄、二进制策略）全在本模块之外 ——
- *    `deps.surfaceOf(section)` 交进来的就是 v1 `src/adapters/files/file-collection.ts` 的
+ *    `deps.surfaceOf(section)` 交进来的就是 v1 `src/adapters/file-collection.ts` 的
  *    `listRelPaths()` / `comparableContent()` 那条面。这里只做「遍历 + 逐文件 hash + 组装 ObjectPath」。
  * 2. **「存在但读不出」必须显式**：只有 `ENOENT` 算「不存在」（文件在列举与读取之间消失）。
  *    `EACCES` / `EBUSY` / 解析失败一律进 `unreadable`，绝不当零文件（R-03 的根因就是

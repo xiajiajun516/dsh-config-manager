@@ -25,7 +25,7 @@ import { readUiPrefs, updateUiPrefs } from '../sync/ui-prefs.ts'
  * 屏幕看到的是 `filterByKindResult → applyRecent → filterByText`，导出的必须是同一批条目。
  * 另写一份等价实现就等于给「导出 ≠ 屏幕」留了漂移面。
  */
-import { applyRecent, filterByText } from '../ui/shell/history-model.ts'
+import { applyRecent, filterByText } from '../ui/history-model.ts'
 
 /** 列表接口的 limit 上限：防「?limit=99999999」把只读端点的读放大成拒绝服务面。 */
 const HISTORY_LIST_LIMIT_MAX = 5000

@@ -8,7 +8,7 @@
  * 只有「单次决策」类交互才用 Modal。
  *
  * 职责（严格按 AGENTS.md 的 UI 分层铁律）：
- *  · **本组件只装配**：判定与文案映射全在 `src/ui/foreign/foreign-view.ts` 的纯函数里（node 可测）；
+ *  · **本组件只装配**：判定与文案映射全在 `src/ui/foreign-view.ts` 的纯函数里（node 可测）；
  *  · **数据访问只走类型化 api 类**（`api.foreignSources` / `api.foreignImport`），组件内**不 fetch**；
  *  · 产出的 zipPath 经 `onReady` 上抛给既有导入向导（**绝不**新建第二套向导）。
  *
@@ -27,7 +27,7 @@
 import { useEffect, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { ConfigManagerApi, ForeignImportResponse } from '../api.ts'
-import type { UiT } from '../../ui/i18n/i18n.ts'
+import type { UiT } from '../../ui/i18n.ts'
 import {
   foreignAgentPrompt,
   foreignImportFailure,
@@ -37,15 +37,14 @@ import {
   foreignSourcesViewModel,
   type ForeignImportFailure,
   type ForeignSourceRow,
-} from '../../ui/foreign/foreign-view.ts'
-import { Badge, Banner, Button, Card, SectionTitle, Spinner } from '../common/primitives/ui.tsx'
-import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
-import { CopyButton } from '../common/primitives/CopyButton.tsx'
-import { SkeletonList } from '../common/feedback/Skeleton.tsx'
-import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
+} from '../../ui/foreign-view.ts'
+import { Badge, Banner, Button, Card, SectionTitle } from '../common/ui.tsx'
+import { CopyButton } from '../common/CopyButton.tsx'
+import { SkeletonList } from '../common/Skeleton.tsx'
+import { ErrorBanner } from '../common/ErrorBanner.tsx'
 import { redact } from '../../security/redaction.ts'
 import { beginFlight, isInFlight, useFlight } from '../in-flight.ts'
-import { sectionLabeler } from '../common/data/section-labels.ts'
+import { sectionLabeler } from '../common/section-labels.ts'
 import css from '../config-manager.module.css'
 
 export interface ForeignImportViewProps {
@@ -161,7 +160,7 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
   const producedSkips = foreignProducedSkips(produced?.skipped, uiT)
   /**
    * 三类已知有损的展示行（F-5）：尚未产包时 applicable=null（界面不渲染适用性徽章），
-   * 产包后按包内分区逐条标注是否适用。判定全在 src/ui/foreign/foreign-view.ts 的纯函数里。
+   * 产包后按包内分区逐条标注是否适用。判定全在 src/ui/foreign-view.ts 的纯函数里。
    */
   const lossyRows = foreignLossyRows(produced?.sections ?? null, uiT)
 
@@ -387,29 +386,6 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
             </>
           )}
         </Banner>
-      )}
-
-      {/* 打包中（稿 D 的 `packing` 态）：产包是**宿主写**，可能跑几十秒。
-          此前除了按钮转圈没有任何页面级反馈，用户看不出「正在生成包」这件事发生过。
-          与 library-pull 同一口径：宿主不回报打包进度（一次 RPC），所以只表达「在动」，
-          **不编百分比**；包名也要等产包返回才知道（`result.name`），产包前不写占位文件名。
-          不给「取消」——宿主没有中止能力，画一颗点了没用的按钮是假承诺。 */}
-      {importing && (
-        <Card>
-          <div className={css.groupHeader}>
-            <span className={css.groupLabel}>{t('foreign.packing.title')}</span>
-            <span className={css.statusSpacer} />
-            <Badge kind="info">{t('foreign.packing.badge')}</Badge>
-          </div>
-          <div className={css.pullMeta}>
-            <span className={css.pullStatus}>
-              <Spinner label={t('foreign.packing.title')} />
-              <span>{selectedRow?.label ?? ''}</span>
-            </span>
-          </div>
-          <ProgressBar event={null} active t={uiT} />
-          <div className={css.hint}>{t('foreign.packing.hint')}</div>
-        </Card>
       )}
 
       <div className={css.actionRow}>

@@ -21,7 +21,7 @@ const MAIN = 'MyConfigsView.tsx';
 /** 每段：文件名 + 导出组件名 + 只属于该段的特征串（正例：子组件里必须在；反例：主文件里必须没有） */
 const PARTS: readonly { file: string; component: string; markers: readonly string[] }[] = [
   { file: 'MyConfigsLoginCard.tsx', component: 'MyConfigsLoginCard', markers: ['renderDeviceCode', 'myconfigs.login.userCode'] },
-  { file: 'MyConfigsWizard.tsx', component: 'MyConfigsWizard', markers: ['css.marketReviewPage', 'css.wizardStepperRow', 'myconfigs.wizard.step.pick'] },
+  { file: 'MyConfigsWizard.tsx', component: 'MyConfigsWizard', markers: ['css.hiddenFile', 'css.radioLabel', 'Modal.Body'] },
   // T-05 按设计稿重排行结构后，列表段特征类名从 statRow/snapshotList/rowActions 换成自有类（2026-11-13）
   { file: 'MyConfigsList.tsx', component: 'MyConfigsList', markers: ['css.marketMyItemList', 'css.marketMyItemActions'] },
   { file: 'MyConfigsInstall.tsx', component: 'MyConfigsInstall', markers: ['marketDetailView(', 'detailView.canImport'] },
@@ -56,6 +56,4 @@ test('t49：行数预算（主文件 < 950 行；子组件 < 320 行）', () => 
   for (const part of PARTS) {
     assert.ok(lines(part.file) < 320, `${part.file} 不应长成新的单体组件`);
   }
-  // M-4 页面化后向导主体变长，表单段再拆一层（MyConfigsWizardForm），同样受 320 行预算约束
-  assert.ok(lines('MyConfigsWizardForm.tsx') < 320, 'MyConfigsWizardForm.tsx 不应长成新的单体组件');
 });

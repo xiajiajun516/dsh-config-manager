@@ -12,12 +12,12 @@
  *  ④ 时间线如实展示「文件数 / 是否有会话游标」：没有会话游标的点**只能回退工作区**，
  *     界面绝不暗示它会 fork 一个子会话。
  *
- * 业务判定全在 \`src/ui/rollback/rollback-view.ts\`（框架无关、node 可测）；本组件只做装配与交互状态。
+ * 业务判定全在 \`src/ui/rollback-view.ts\`（框架无关、node 可测）；本组件只做装配与交互状态。
  * 禁止组件直接 fetch：一律走 \`RecoveryApi\`（\`RecoveryPort & Partial<RollbackPointPort>\`）。
  */
 import { useEffect, useId, useRef, useState } from 'react'
-import { liveUiT, type UiT } from '../../ui/i18n/i18n.ts'
-import type { RecoveryPort } from '../../ui/shell/types.ts'
+import { liveUiT, type UiT } from '../../ui/i18n.ts'
+import type { RecoveryPort } from '../../ui/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import {
   ROLLBACK_MODES,
@@ -43,7 +43,7 @@ import {
   rollbackRowFileCount,
   rollbackRowHasSessionCursor,
   rollbackSkippedSegments,
-} from '../../ui/rollback/rollback-view.ts'
+} from '../../ui/rollback-view.ts'
 import type {
   RollbackListResult,
   RollbackMode,
@@ -52,20 +52,20 @@ import type {
   RollbackPointRowView,
   RollbackPreviewResult,
   RollbackRewindResult,
-} from '../../ui/rollback/rollback-view.ts'
+} from '../../ui/rollback-view.ts'
 import { redact } from '../../security/redaction.ts'
-import { Badge, Banner, Button, Card, Checkbox, Empty, IconButton, SectionTitle, Spinner, Switch } from '../common/primitives/ui.tsx'
-import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { Select } from '../common/primitives/Select.tsx'
-import { Icon } from '../common/primitives/Icon.tsx'
-import { Modal } from '../common/primitives/Modal.tsx'
-import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
-import { toast } from '../common/feedback/toast-store.ts'
+import { Badge, Banner, Button, Card, Checkbox, Empty, IconButton, SectionTitle, Spinner, Switch } from '../common/ui.tsx'
+import { ErrorBanner } from '../common/ErrorBanner.tsx'
+import { Select } from '../common/Select.tsx'
+import { Icon } from '../common/Icon.tsx'
+import { Modal } from '../common/Modal.tsx'
+import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
+import { toast } from '../common/toast-store.ts'
 // C7：删除 / 清理后要让聊天入口的列表缓存失效（否则 30 s 内按钮仍按旧列表判「可点」）
 import { resetChatPointCache } from '../chat/chat-entry-view.ts'
 import { readRollbackPreviewFiles, readRollbackPreviewRemovals } from '../chat/rollback-entry-view.ts'
-import { formatSessionBytes } from '../../ui/session/session-inventory-view.ts'
-import { rollbackEntryVisible } from '../../ui/rollback/rollback-view.ts'
+import { formatSessionBytes } from '../../ui/session-inventory-view.ts'
+import { rollbackEntryVisible } from '../../ui/rollback-view.ts'
 import {
   consumeRollbackLedgerOpen,
   setRollbackEntryEnabled,
@@ -403,7 +403,7 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
   const previewGuidance = rollbackPreviewGuidance(preview)
   /** 会被**改动** / 会被**删除**的文件：与聊天里的回退预览同一对读法（引擎 preview.workspace 的同一份数据）。 */
   const previewFiles = readRollbackPreviewFiles(preview?.workspace)
-  /** 可勾选行 / 勾选结果（判定全在 src/ui/rollback/rollback-view.ts） */
+  /** 可勾选行 / 勾选结果（判定全在 src/ui/rollback-view.ts） */
   const selectionRows = rollbackSelectionRows(preview)
   const selectionBlocked = rollbackSelectionBlocksSubmit(selectionRows, selectedPaths)
   const selectionForeign = selectionRows.filter((row) => row.foreign).map((row) => row.path)
@@ -560,7 +560,7 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
       {/* 台账弹窗（按会话分组：每条对话一块；条目再多也只在弹窗内滚，卡片不再被撑长）。
           与体检弹窗同一条挂载纪律：**只在打开时挂载** —— 关闭即卸载，卡片重渲染不再带着整屏内容走。 */}
       {open && (
-        <Modal open onClose={() => { setOpen(false) }} title={t('rollback.dialog.title')} wide busy={busy} inline>
+        <Modal open onClose={() => { setOpen(false) }} title={t('rollback.dialog.title')} wide busy={busy}>
           <Modal.Header
             title={t('rollback.dialog.title')}
             onClose={() => { setOpen(false) }}
@@ -751,7 +751,7 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
 
       {/* 预览 / 回退（同一弹窗：先只读预览 + 三选一范围，执行后就地显示逐段结果） */}
       {/* 「只读 / 零写入」常驻标题右侧（原 ⓘ 的位置）：这是「点了也不会改动磁盘」的唯一提示 */}
-      <Modal open={target !== null} onClose={closePreview} title={t('rollback.preview')} wide busy={busy} inline>
+      <Modal open={target !== null} onClose={closePreview} title={t('rollback.preview')} wide busy={busy}>
         <Modal.Header
           title={t('rollback.preview.title')}
           onClose={closePreview}

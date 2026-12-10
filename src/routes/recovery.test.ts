@@ -359,7 +359,7 @@ function makeRollbackHarness(): RollbackHarness {
 
 /** 留一个回滚点（与路由侧共用同一份台账；引擎实例按生产同款构造）。 */
 async function captureRollbackPoint(h: RollbackHarness, extra: Record<string, unknown> = {}): Promise<string> {
-  const { RollbackPointEngine } = await import('../core/rollback/rollback-point.ts');
+  const { RollbackPointEngine } = await import('../core/rollback-point.ts');
   const engine = new RollbackPointEngine({ dataDir: h.dataDir, homeDir: h.homeDir, sessionQuiescentMs: 0 });
   const result = await engine.capturePoint({
     chunks: [h.workspaceDir],

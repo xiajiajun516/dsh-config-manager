@@ -3,13 +3,13 @@
  *
  * 职责边界：卡片只留入口与一行摘要，整屏结果与全部动作都在 SessionHealthDialog。
  * 弹窗**只在打开时挂载**是刻意的：常驻会让卡片每次重渲染都拖着整屏内容一起走（真机反馈是整个设置页变空白）。
- * 本卡片不做业务判断：严重级 / 摘要 / 空态 / 截断全在 `ui/session/session-inventory-view.ts` 的纯函数里，
+ * 本卡片不做业务判断：严重级 / 摘要 / 空态 / 截断全在 `ui/session-inventory-view.ts` 的纯函数里，
  * 拆分前后渲染分支逐字未改。
  */
 import { useEffect, useRef, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Button, Card } from '../common/primitives/ui.tsx'
-import { sessionHealthSummaryView, sessionRepairEntries, type SessionHealthResponse } from '../../ui/session/session-inventory-view.ts'
+import { Badge, Button, Card } from '../common/ui.tsx'
+import { sessionHealthSummaryView, sessionRepairEntries, type SessionHealthResponse } from '../../ui/session-inventory-view.ts'
 import type { SessionExportProbe } from '../session-export/session-export-view.ts'
 import type { LayoutRecoveryApi } from './recovery-api.ts'
 import { SessionHealthDialog } from './SessionHealthDialog.tsx'
@@ -26,7 +26,7 @@ export interface SessionHealthCardProps {
 /**
  * 「会话体检」区块（T5）—— 事故恢复子 tab 的只读扫描。
  *
- * 数据流：`recoveryApi.sessions()`（只读路由）→ `ui/session/session-inventory-view.ts` 的展示模型 → 渲染。
+ * 数据流：`recoveryApi.sessions()`（只读路由）→ `ui/session-inventory-view.ts` 的展示模型 → 渲染。
  * **本组件不做任何业务判断**（严重级/摘要/空态/截断全在纯函数里），只装配 + 交互状态。
  *
  * 硬约束（known-gaps G-24 / T8 / T9）：应用内只做**能从字节证明**的修复 —— 零损失（重放重复行 /

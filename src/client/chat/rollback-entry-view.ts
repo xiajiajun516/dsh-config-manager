@@ -4,7 +4,7 @@
  * 职责边界：
  *  - 这里只做「判定 / 键映射 / 请求体成形 / 子会话导航」四件事，**不产出任何用户可见文案**
  *    （键在字典里：聊天独有 → `chat-locales.ts`；回退词汇 → recovery 字典的 `rollback.*`）。
- *  - 展示行的计算**复用** `src/ui/rollback/rollback-view.ts` 的既有实现（T2 产出，单一真相）：
+ *  - 展示行的计算**复用** `src/ui/rollback-view.ts` 的既有实现（T2 产出，单一真相）：
  *    预览计数 / mode ↔ 段映射 / code 白名单 / outcome / 逐段结果 / fork 子会话行。
  *    本模块只在上面加「聊天入口特有」的两块：回合 ↔ 回滚点的匹配，以及子会话打开与降级。
  *
@@ -49,7 +49,7 @@ import {
   type RollbackGuidanceRowView,
   type RollbackRewindResult,
   type RollbackState,
-} from '../../ui/rollback/rollback-view.ts'
+} from '../../ui/rollback-view.ts'
 
 /* ------------------------------------------------------------ 回合 ↔ 回滚点 */
 
@@ -74,7 +74,7 @@ export function findPointForTurn(
 /* ------------------------------------------------------------ mode → 段集合 */
 
 /**
- * mode → 请求体段集合（复用 `src/ui/rollback/rollback-view.ts` 的唯一映射实现）。
+ * mode → 请求体段集合（复用 `src/ui/rollback-view.ts` 的唯一映射实现）。
  *
  * 聊天入口**不再提供**三选一：对话框固定 `files+session`（=「回到这条消息之前」）。
  * 设置页的回滚卡仍走同一个 `rollbackModeSegments`（那是一份真相，不是两份）。
@@ -88,7 +88,7 @@ export function segmentsForMode(mode: string | null | undefined): RollbackState[
 /**
  * 一张预览里「会被改动」的文件（E1 引擎 `preview.workspace.files` 的**逐条对齐**读法）。
  *
- * 形状 = `src/ui/rollback/rollback-view.ts` 的 `RollbackPreviewFile`（**唯一一份形状**，本类型只是给它补上
+ * 形状 = `src/ui/rollback-view.ts` 的 `RollbackPreviewFile`（**唯一一份形状**，本类型只是给它补上
  * 运行时兜底态：读不出的 status 归 `'unknown'`，而不是编一个引擎取值）。三条不可越过的事实：
  *  · **只列会被改动的文件**（内容已一致的一个都不列 ⇒ 工作区与该回退点一致时是**空数组**）；
  *  · `added` / `removed` 可能是 **null**：单文件超上限 / 累计超限 / 步骤超限 / 非文本 / 对象仓读不出

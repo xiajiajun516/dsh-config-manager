@@ -3,8 +3,8 @@
  *
  * 为什么单独成文件而不是塞进 `ImportWizardView.tsx`：那个文件有 t45 拆分棘轮
  * （`src/client/import/import-wizard-split.test.ts` 钉 ≤800 行，拆分后 ≈750），
- * 加两个纯展示组件会把它顶回拆分前量级。判定仍在 `src/ui/import/import-gaps-view.ts` /
- * `src/ui/import/import-extras-view.ts`（纯函数 + node 测试），这里只装配。
+ * 加两个纯展示组件会把它顶回拆分前量级。判定仍在 `src/ui/import-gaps-view.ts` /
+ * `src/ui/import-extras-view.ts`（纯函数 + node 测试），这里只装配。
  */
 import type { ImportPlan } from '../../core/types.ts'
 import type { ImportGapKind } from '../../core/import-gaps.ts'
@@ -13,13 +13,13 @@ import {
   gapKindTextKey,
   isEmptyGapsView,
   outstandingGapsView,
-} from '../../ui/import/import-gaps-view.ts'
-import type { ImportGapViewItem } from '../../ui/import/import-gaps-view.ts'
-import { readOnlyItemText, readOnlyPlanItems } from '../../ui/import/import-extras-view.ts'
-import type { UiT } from '../../ui/i18n/i18n.ts'
+} from '../../ui/import-gaps-view.ts'
+import type { ImportGapViewItem } from '../../ui/import-gaps-view.ts'
+import { readOnlyItemText, readOnlyPlanItems } from '../../ui/import-extras-view.ts'
+import type { UiT } from '../../ui/i18n.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { redact } from '../../security/redaction.ts'
-import { Badge, Card, Chip } from '../common/primitives/ui.tsx'
+import { Badge, Card, Chip } from '../common/ui.tsx'
 import css from '../config-manager.module.css'
 
 /**
@@ -66,7 +66,7 @@ function gapBadgeKind(severity: ImportGapViewItem['severity']): 'error' | 'warn'
 /**
  * 导入结果页尾部的缺口清单（计划 §3b / §3j）：需要重启、需要人来做、本次没写入。
  *
- * 判定在 `src/ui/import/import-gaps-view.ts`（纯函数，与 core 引擎有 parity 测试），这里只装配：
+ * 判定在 `src/ui/import-gaps-view.ts`（纯函数，与 core 引擎有 parity 测试），这里只装配：
  * 组标题、逐条码 + 路径。**空则整块不渲染**；有缺口时收尾清单也不会说「全部完成」
  * （`importNextSteps().doneAllowed` 与 `outstandingGapsView()` 是同一判据）。
  */

@@ -160,7 +160,7 @@ test('契约 ②：路由按 kit 声明两条合并接口，并接到引擎的 p
 });
 
 test('契约 ③：客户端类型齐备，且旧响应类型仍在（旧字段未被移除）', async () => {
-  const src = await readSource('src/client/sync/api/sync-api.ts');
+  const src = await readSource('src/client/sync/sync-api.ts');
   assert.ok(src.includes('export interface MergePreviewResponse'), '缺少 MergePreviewResponse');
   assert.ok(src.includes('export interface MergeApplyResponse'), '缺少 MergeApplyResponse');
 

@@ -40,7 +40,7 @@ import { zhMsg } from '../../src/core/messages.ts';
 import { isFileSection } from '../../src/schema/section-registry.ts';
 import { rebuildBundle, listEntries, readEntryText } from './corpus.ts';
 import { encodeZstdFrame } from '../../src/utils/zstd-frame.ts';
-import { readLogHeaderFromBytes } from '../../src/utils/session/session-log.ts';
+import { readLogHeaderFromBytes } from '../../src/utils/session-log.ts';
 import { isSessionLogFileName } from '../../src/core/session-select.ts';
 import { repackSessionLogZstd } from '../../src/utils/zstd-repack.ts';
 import type { SectionId } from '../../src/schema/types.ts';

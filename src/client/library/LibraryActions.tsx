@@ -15,26 +15,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RestoreReport } from '../../core/restore.ts'
 import type { ConsultReport } from '../../core/migration-consult.ts'
-import type { ArtifactCapability, ArtifactRow } from '../../ui/library/artifact-view.ts'
-import { remoteSnapshotFileName } from '../../ui/library/artifact-view.ts'
-import { planHasExecutableActions } from '../../ui/backup/snapshots-view.ts'
+import type { ArtifactCapability, ArtifactRow } from '../../ui/artifact-view.ts'
+import { remoteSnapshotFileName } from '../../ui/artifact-view.ts'
+import { planHasExecutableActions } from '../../ui/snapshots-view.ts'
 import {
   buildSyncChannelBody, channelRemoteReady, cloudFormFromStatus,
   type SyncFormSnapshot, type SyncPushBody,
-} from '../../ui/sync/sync-settings-view.ts'
-import { isClientChannel, SYNC_CHANNEL_ORDER, type SyncChannel } from '../sync/store/sync-view.ts'
-import type { SyncStatusResponse } from '../sync/api/sync-api.ts'
+} from '../../ui/sync-settings-view.ts'
+import { isClientChannel, SYNC_CHANNEL_ORDER, type SyncChannel } from '../sync/sync-view.ts'
+import type { SyncStatusResponse } from '../sync/sync-api.ts'
 import { runStore } from '../run-store.ts'
 import type { ConfigManagerApi, BackupInspectResult } from '../api.ts'
-import type { SyncApi } from '../sync/api/sync-api.ts'
-import { formatDateTimeFull } from '../sync/store/history-model.ts'
+import type { SyncApi } from '../sync/sync-api.ts'
+import { formatDateTimeFull } from '../sync/history-model.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, Empty, Spinner } from '../common/primitives/ui.tsx'
-import { Icon } from '../common/primitives/Icon.tsx'
-import { Skeleton, SkeletonList, SkeletonTable } from '../common/feedback/Skeleton.tsx'
-import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
-import { Modal } from '../common/primitives/Modal.tsx'
-import { toast } from '../common/feedback/toast-store.ts'
+import { Badge, Banner, Button, Empty, Spinner } from '../common/ui.tsx'
+import { Icon } from '../common/Icon.tsx'
+import { Skeleton, SkeletonList, SkeletonTable } from '../common/Skeleton.tsx'
+import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
+import { Modal } from '../common/Modal.tsx'
+import { toast } from '../common/toast-store.ts'
 import { ConsultCard } from '../consult/ConsultCard.tsx'
 import type { ArtifactPendingAction } from './ArtifactRow.tsx'
 import { RestorePlanView } from './RestorePlanView.tsx'
@@ -398,16 +398,12 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
   return (
     <>
       {/* 迁移前咨询：单次决策 + 报告（§1 容器判据）→ Modal。
-          与「恢复计划预览」分开：来源与时机都不同，混在一个弹窗里会让人以为咨询是恢复的前置步骤。
-
-          **不要加 `wide`**（2026-12-09）：`wide` = `.dialogWide`（min(720, 100vw-48, 96%)），
-          与 `.dialogLibrary` 的 520 是同特异度的两条宽度规则，后者在文件里更靠前 ⇒ 永远是 wide 赢，
-          稿的 520 从没生效（实测 562 视口下 = 514）。库页 5 个弹窗统一走 className 里的稿宽度。 */}
+          与「恢复计划预览」分开：来源与时机都不同，混在一个弹窗里会让人以为咨询是恢复的前置步骤。 */}
       <Modal
         open={consult !== null}
         onClose={() => { if (consult?.loading !== true) setConsult(null) }}
         title={api.t('consult.title')}
-        className={css.dialogLibrary}
+        wide
         busy={consult?.loading === true}
       >
         <Modal.Header
@@ -439,7 +435,6 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
         open={pull !== null}
         onClose={() => { if (pull?.phase !== 'running') setPull(null) }}
         title={pullTitle(pull, t)}
-        className={`${css.dialogLibrary} ${css.dialogLibraryCompact}`}
         busy={pull?.phase === 'running'}
       >
         <Modal.Header
@@ -478,19 +473,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
                   <span className={css.progressBar + ' ' + css.progressIndeterminate + ' ' + css.pullBar} />
                 </span>
               )}
-              {pull.phase === 'failed' && pull.error !== null && (
-                <>
-                  <Banner kind="error">{pull.error}</Banner>
-                  {/* 失败后的**边界声明**（稿 D-04 失败态）：只说错误码等于让用户自己猜
-                      「是不是已经写了半个包 / 动过我的配置」。文案的边界按宿主实现校准过：
-                      `SyncEngine.downloadSnapshot` 先在临时目录打包、最后才 rename 到目标目录，
-                      所以失败时**至少**没有产出可用的备份文件；配置侧全程只读。
-                      因此这里写「没有产出可用的备份文件 + 本机配置与同步基线没变」，
-                      而**不写**「没有落地任何文件」—— copyFile 中途失败可能留下半包，
-                      那句话客户端证明不了（AGENTS.md「两侧诚实」）。 */}
-                  <div className={css.hint}>{t('library.pullFailedNoWrite')}</div>
-                </>
-              )}
+              {pull.phase === 'failed' && pull.error !== null && <Banner kind="error">{pull.error}</Banner>}
             </>
           )}
         </Modal.Body>
@@ -504,7 +487,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
         open={plan !== null}
         onClose={() => { if (!running) setPlan(null) }}
         title={t('snapshots.planTitle')}
-        className={css.dialogLibrary}
+        wide
         busy={running}
       >
         <Modal.Header
@@ -565,19 +548,10 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
               : t('snapshots.deleteConfirmTitle')}
         message={confirmDelete === null ? undefined
           : confirmDelete.kind === 'backup-file'
-            ? t('backupFiles.deleteConfirm')
+            ? t('backupFiles.deleteConfirm', { name: fileNameOf(confirmDelete) })
             : confirmDelete.kind === 'remote-snapshot'
               ? t('library.remoteDeleteConfirm', { time: timeText(confirmDelete) })
               : t('snapshots.deleteConfirm', { time: timeText(confirmDelete) })}
-        /* 稿的删除确认是三段：结论 → 等宽对象名 → 边界说明。
-           对象名单独成行（等宽、可整段读），不再塞进结论句里 —— 文件名长时那句话会被折成两行。 */
-        description={confirmDelete !== null && confirmDelete.kind === 'backup-file' ? (
-          <>
-            <code>{fileNameOf(confirmDelete)}</code>
-            <div className={css.hint}>{t('backupFiles.deleteBoundary')}</div>
-          </>
-        ) : undefined}
-        cardClassName={`${css.dialogLibrary} ${css.dialogLibraryNarrow}`}
         confirmLabel={confirmDelete === null ? t('snapshots.delete')
           : confirmDelete.kind === 'backup-file' ? t('backupFiles.delete')
             : confirmDelete.kind === 'remote-snapshot' ? t('library.delete')
@@ -598,7 +572,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
       </ConfirmDialog>
 
       {/* 查看与对比（只读，零写入） */}
-      <Modal open={inspect !== null} onClose={() => { setInspect(null) }} title={t('backupFiles.inspect')} className={css.dialogLibrary}>
+      <Modal open={inspect !== null} onClose={() => { setInspect(null) }} title={t('backupFiles.inspect')} wide>
         <Modal.Header title={t('backupFiles.inspect')} closeLabel={t('common.close')} onClose={() => { setInspect(null) }} />
         <Modal.Body scroll>
           {inspect !== null && <div className={css.hint} data-testid="inspect-backup-name">{inspect.name}</div>}
@@ -613,7 +587,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
       </Modal>
 
       {/* 执行恢复的报告（一次性回执，必须给显式退出入口） */}
-      <Modal open={report !== null} onClose={() => { setReport(null) }} title={t('snapshots.reportTitle')} className={css.dialogLibrary}>
+      <Modal open={report !== null} onClose={() => { setReport(null) }} title={t('snapshots.reportTitle')} wide>
         <Modal.Header title={t('snapshots.reportTitle')} closeLabel={t('common.close')} onClose={() => { setReport(null) }} />
         <Modal.Body scroll>
           {report !== null && (

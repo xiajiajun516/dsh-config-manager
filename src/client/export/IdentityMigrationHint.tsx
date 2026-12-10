@@ -1,13 +1,13 @@
 /**
  * 「勾选迁移」预览块（P1-1b 的渲染点）。
  *
- * 句子由 `ui/profiles/identity-migration.ts` 产出（纯函数、字典驱动），这里只排版。
+ * 句子由 `ui/identity-migration.ts` 产出（纯函数、字典驱动），这里只排版。
  * **没有迁移事实就整块不渲染**（`lines` 为空即 return null）—— 开关关着时界面必须与改造前
  * 逐字一致：不许出现空盒子，也不许出现「0 个勾选会迁移」这种废话。
  */
 import type { IdentityMigrationPreview } from '../../core/selection-model.ts'
-import type { UiT } from '../../ui/i18n/i18n.ts'
-import { renderIdentityMigration } from '../../ui/profiles/identity-migration.ts'
+import type { UiT } from '../../ui/i18n.ts'
+import { renderIdentityMigration } from '../../ui/identity-migration.ts'
 import css from '../config-manager.module.css'
 
 export interface IdentityMigrationHintProps {

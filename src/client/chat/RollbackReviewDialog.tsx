@@ -34,19 +34,19 @@
 import { useEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import type { TranslateNS } from '../client-types.ts'
-import { rollbackPreviewScope, rollbackSkippedSegments } from '../../ui/rollback/rollback-view.ts'
+import { rollbackPreviewScope, rollbackSkippedSegments } from '../../ui/rollback-view.ts'
 import type {
   RollbackPointPort,
   RollbackPreviewResult,
   RollbackRewindResult,
-} from '../../ui/rollback/rollback-view.ts'
-import { Badge, Banner, Button, Checkbox, Empty } from '../common/primitives/ui.tsx'
-import { SkeletonList } from '../common/feedback/Skeleton.tsx'
+} from '../../ui/rollback-view.ts'
+import { Badge, Banner, Button, Checkbox, Empty } from '../common/ui.tsx'
+import { SkeletonList } from '../common/Skeleton.tsx'
 import type { RollbackFileIconRenderer } from './RollbackFileIcon.tsx'
 import { RollbackDiffPane, type RollbackDiffState } from '../recovery/RollbackDiffPane.tsx'
 import { RollbackFileChanges } from '../recovery/RollbackFileChanges.tsx'
 import type { RollbackDiffOpenResult } from './rollback-diff-tab.ts'
-import { CloseIcon } from '../common/primitives/Icon.tsx'
+import { CloseIcon } from '../common/Icon.tsx'
 import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
 import {
@@ -297,7 +297,7 @@ export function RollbackReviewDialog({ sessionId, turn, port, rt, t, openChildSe
 
   const verdict = rollbackPreviewVerdict(preview)
   /**
-   * 预览态那句「工作区怎样怎样」= **一处实现**（src/ui/rollback/rollback-view.ts 的 rollbackPreviewNote）：
+   * 预览态那句「工作区怎样怎样」= **一处实现**（src/ui/rollback-view.ts 的 rollbackPreviewNote）：
    * 判据只来自 preview 字段 + 宿主 canRestore，四种情形说四句不同的话（③a 不含「无需恢复」——
    * 点下去真会 fork 子会话，说「无需恢复」是假尾句）。
    */
@@ -382,7 +382,7 @@ export function RollbackReviewDialog({ sessionId, turn, port, rt, t, openChildSe
           <div className={`${css.dialogBody} ${css.dialogBodyScroll}`}>
             {state === 'loading' && <SkeletonList count={3} label={t('chat.entry.loading')} />}
 
-            {state === 'nopoint' && <Empty>{t('chat.preview.nopoint')}</Empty>}
+            {state === 'nopoint' && <Empty>{t('chat.entry.noPoint')}</Empty>}
 
             {state === 'error' && (
               <Banner kind="error">
@@ -465,7 +465,7 @@ export function RollbackReviewDialog({ sessionId, turn, port, rt, t, openChildSe
                       <div className={css.inlineDiffBox}>
                         {inlineNotice !== null && <div className={css.hint}>{inlineNotice}</div>}
                         {/* 路径由差异表的文件头承载（.diffFileHead）：这里不再画第二遍 */}
-                        <RollbackDiffPane state={inlineDiff.state} rt={rt} title={inlineDiff.path} layout="unified" />
+                        <RollbackDiffPane state={inlineDiff.state} rt={rt} title={inlineDiff.path} />
                       </div>
                     )}
                   </>
@@ -585,14 +585,6 @@ export function RollbackReviewDialog({ sessionId, turn, port, rt, t, openChildSe
               </>
             )}
 
-            {/* 回退中态（稿 running）：正文一句说清这次在做什么 —— 页脚两颗按钮都已禁用时，
-                这句话是唯一的「还在动」的证据 */}
-            {busy && (
-              <div className={css.hint} data-cm-rewind-running="">
-                {t('chat.rewind.runningHint', { files: String(scope.files), removals: String(scope.removals) })}
-              </div>
-            )}
-
             {/* 写请求本身失败（端口抛错 / 客户端拦下）：文案 + code + detail */}
             {writeKey !== null && (
               <Banner kind="error">
@@ -601,15 +593,13 @@ export function RollbackReviewDialog({ sessionId, turn, port, rt, t, openChildSe
             )}
           </div>
 
-          {/* 稿（chat-rollback-preview）：取消在左、回退在右，且回退是**实心红**（危险操作的最终确认）；
-              running / result 两态只留「关闭」 */}
           <div className={`${css.actionRow} ${css.dialogFooter}`}>
-            <Button variant="ghost" disabled={busy} onClick={onClose}>{result === null ? rt('common.cancel') : t('chat.close')}</Button>
             {result === null && state === 'ready' && (
-              <Button variant="danger" disabled={!submitEnabled} loading={busy} onClick={() => { void submit() }}>
+              <Button variant="primary" disabled={!submitEnabled} loading={busy} onClick={() => { void submit() }}>
                 {busy ? t('chat.rewind.running') : t('chat.rewind.submit')}
               </Button>
             )}
+            <Button variant="ghost" disabled={busy} onClick={onClose}>{result === null ? rt('common.cancel') : t('chat.close')}</Button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

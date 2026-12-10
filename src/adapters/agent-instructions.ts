@@ -14,14 +14,14 @@
  * 现在 `export()` 与 `preview()` 都经 `collect()`，但清单来自同一个 `listRelPaths()` 白名单
  * —— 既快，又保证「预览说的」与「导出做的」逐项一致（这正是基类 preview() 的存在意义）。
  */
-import { FileCollectionAdapter } from './files/file-collection.ts';
+import { FileCollectionAdapter } from './file-collection.ts';
 import type { HostContext } from '../core/types.ts';
 import type { RecursiveListing } from '../utils/recursive-walk.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 
 export class AgentInstructionsAdapter extends FileCollectionAdapter {
   readonly id = 'agentInstructions' as const;
-  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export/export-flow.ts 的导出目录各写一份
+  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export-flow.ts 的导出目录各写一份
   readonly displayName = sectionMeta('agentInstructions').displayName;
   readonly defaultIncluded = sectionMeta('agentInstructions').defaultIncluded;
   readonly portability = sectionMeta('agentInstructions').portability;

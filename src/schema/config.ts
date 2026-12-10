@@ -41,7 +41,7 @@ export type {
  * core 侧修正「未知分区静默记成 settingsNamespace」时用它替代 default 分支。
  *
  * t7：本函数原在 `section-registry.ts`；该模块受「只 import 一个类型」的零依赖铁律约束
- * （client bundle 侧 `ui/export/export-flow.ts` 也在用它），故把唯一的用户可见文案抛出点迁到本文件
+ * （client bundle 侧 `ui/export-flow.ts` 也在用它），故把唯一的用户可见文案抛出点迁到本文件
  * （已持有本域消息目录）。public surface 不变：`config.ts` 与 `schema/index.ts` 仍照旧导出它。
  */
 export function requireSectionMeta(id: string): SectionMeta {

@@ -19,7 +19,7 @@ import {
   readRunningInstances, readSnapshots, recoverStaleEnvironmentLock, repairSessionLogInline, repairSessions,
   sessionRepairRowMessage, sessionVerifyNoteOf, stopProfile, unlockEncryptedBackup, type SessionLogRepairRow,
 } from './actions.ts'
-import type { SessionVerifyResult } from '../utils/session/session-verify.ts'
+import type { SessionVerifyResult } from '../utils/session-verify.ts'
 import { EnvironmentLockManager } from '../utils/env-lock.ts'
 import { parseZip } from '../utils/zip.ts'
 import { MANIFEST_FILE } from '../schema/manifest.ts'

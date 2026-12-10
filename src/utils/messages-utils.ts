@@ -118,7 +118,7 @@ export const zh = {
   'utils.proxy.refusedConnect': '代理拒绝 CONNECT（HTTP {status}）/ proxy refused CONNECT',
   'utils.proxy.closedDuringConnect': '代理连接在 CONNECT 完成前关闭 / proxy closed during CONNECT',
 
-  // ---------- utils/session/session-log-repair.ts：会话日志修复计划/告警 ----------
+  // ---------- utils/session-log-repair.ts：会话日志修复计划/告警 ----------
   'utils.sessionRepair.closerReferenced': '收尾块区间的 seq 被保留行引用 → 本次不丢弃该收尾块（避免把引用静默改指）',
   'utils.sessionRepair.truncateBreaksRefs': '截断会让保留行的引用失去目标或被改指（seq {seqs}）→ 拒绝本次修复',
   'utils.sessionRepair.keptRefersDropped': '保留行引用到本次将被丢弃的行（seq {seqs}）→ 拒绝本次修复',
@@ -231,7 +231,7 @@ export const en: Record<keyof typeof zh, string> = {
   'utils.proxy.refusedConnect': 'Proxy refused CONNECT (HTTP {status})',
   'utils.proxy.closedDuringConnect': 'Proxy connection closed before CONNECT completed',
 
-  // ---------- utils/session/session-log-repair.ts ----------
+  // ---------- utils/session-log-repair.ts ----------
   'utils.sessionRepair.closerReferenced': 'The seq range of the closer block is referenced by kept rows → this run will not drop that closer block (avoid silently redirecting references)',
   'utils.sessionRepair.truncateBreaksRefs': 'Truncation would leave references from kept rows without a target, or redirect them (seq {seqs}) → refusing this repair',
   'utils.sessionRepair.keptRefersDropped': 'Kept rows reference rows that would be dropped by this repair (seq {seqs}) → refusing this repair',

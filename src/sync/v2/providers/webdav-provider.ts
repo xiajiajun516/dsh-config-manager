@@ -1,7 +1,7 @@
 /**
  * WebDAV provider（WS-C）。
  *
- * 与 v1 的关系：`src/sync/webdav/webdav-transport.ts` 是**快照级**（list/upload/download/delete 一次
+ * 与 v1 的关系：`src/sync/webdav-transport.ts` 是**快照级**（list/upload/download/delete 一次
  * 搬整包），没有对象级语义，也没有条件写 / 版本读取；本文件因此按对象级协议重写，
  * 但复用了 v1 的三样东西：统一错误类与 HTTP 状态分类（`transport.ts`）、底层请求原语
  * （`utils/proxy.ts` 的 `requestOnce`，v1 通道的 `defaultRequest` 未导出）、以及「缺省

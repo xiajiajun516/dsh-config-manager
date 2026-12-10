@@ -15,13 +15,13 @@ import { useId } from 'react'
 import {
   ARTIFACT_BADGE_LABEL_KEY, ARTIFACT_CAPABILITY_LABEL_KEY, ARTIFACT_KIND_LABEL_KEY,
   type ArtifactBadge, type ArtifactCapability, type ArtifactRow,
-} from '../../ui/library/artifact-view.ts'
-import type { UiT } from '../../ui/i18n/i18n.ts'
+} from '../../ui/artifact-view.ts'
+import type { UiT } from '../../ui/i18n.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { relTime } from '../../ui/overview/overview-view.ts'
-import { Badge, Button, Chip, Spinner } from '../common/primitives/ui.tsx'
-import { ExpandChevron } from '../common/primitives/Icon.tsx'
-import { MoreMenu } from '../common/primitives/MoreMenu.tsx'
+import { midEllipsis } from '../../ui/mid-ellipsis.ts'
+import { Badge, Button, Chip, Spinner } from '../common/ui.tsx'
+import { ExpandChevron } from '../common/Icon.tsx'
+import { MoreMenu } from '../common/MoreMenu.tsx'
 import { ArtifactDetail } from './ArtifactDetail.tsx'
 import css from '../config-manager.module.css'
 
@@ -92,59 +92,42 @@ export function ArtifactRowView({
   const pendingPrimary = primary !== undefined && pending === primary
   const pendingRest = rest.find((capability) => capability === pending)
   const name = row.title.kind === 'text' ? row.title.value : formatTime(row.title.iso)
-  /**
-   * 相对时间（稿 2026-12-09）：**每一行**都补到元数据首项，不再只给「标题是文本」的行。
-   *
-   * 上一版按「快照标题就是时间，再写一遍算重复」把它挡掉了 —— 但稿的实际读法是
-   * 标题给绝对时间（`2026-12-07 21:30`）、元数据首项给相对时间（`2 小时前`），
-   * 两处服务于不同判断（哪一天 vs 多久以前），不是重复。
-   * 算不出来（`at` 缺失 / 超过 7 天）→ 整段不出现，绝不写「未知」占位。
-   */
-  const relative = row.at !== null ? relTimeLabel(row.at, t) : null
   /** 加密徽章的可访问说明（「导入前需解锁」= 安全类文案，必须可见可读，不能只靠颜色） */
   const encryptedHint = t('backupFiles.encryptedHint')
 
   return (
     <li className={css.artifactRow} data-expanded={expanded ? '' : undefined}>
-      {/* 时间线左列（2026-12-08 用户定案）：竖轴由 ::before 画，轴点按来源上色。
-          纯装饰 —— 来源已由标题行的 Chip 表达，所以整列 aria-hidden（读屏不念第二遍）。
-          竖轴同时**取代了行间分隔线**（分隔线由竖轴承担，行不再画 border-bottom）。 */}
-      <div className={css.artifactAxis} aria-hidden="true">
-        <span className={css.artifactDot} data-kind={row.kind} />
-      </div>
       <div className={css.artifactRowHead} onClick={onToggle}>
+        <button
+          type="button"
+          className={css.artifactExpand}
+          aria-expanded={expanded}
+          aria-controls={detailId}
+          aria-label={t('library.expand', { name })}
+          onClick={(event) => { event.stopPropagation(); onToggle() }}
+        >
+          <ExpandChevron open={expanded} />
+        </button>
         <div className={css.artifactMain}>
           <div className={css.artifactTitle}>
             {/* 来源标签上标题行（定案 B）：来源已由此表达，再放一个 kind 图标属重复表达 */}
             <Chip>{uiT(ARTIFACT_KIND_LABEL_KEY[row.kind])}</Chip>
-            {/* 文件名走等宽栈（稿 `.lb-name.lb-mono`）：稿在 540 宽的轴列内完整显示
-                `dsh-config-2026-12-07-2130.zip`，**不做中段省略** —— 上一版中段省略把
-                文件名截成 `dsh-config-20…-07-2130.zip`，稿里那一段是全文可读的。
-                过长时由 CSS 尾部 ellipsis 兜底。 */}
+            {/* 文件名走等宽栈 + 中段省略（DESIGN.md:93 / §9-5）：尾部才是区分信息
+                （同一分钟导出的两份备份只差尾部时间戳），尾部截断会让两行看起来一样。 */}
             <span
-              className={row.title.kind === 'text' && row.title.mono === true ? `${css.artifactName} ${css.artifactNameMono}` : css.artifactName}
+              className={row.title.kind === 'text' ? `${css.artifactName} ${css.mono}` : css.artifactName}
               title={name}
             >
-              {name}
+              {row.title.kind === 'text' ? midEllipsis(name) : name}
             </span>
-            {/* 展开开关挪到名称之后、淡显（定案：hover / 展开时才亮）：
-                键盘与读屏的唯一入口仍是这颗 button（整行点击只服务鼠标）。 */}
-            <button
-              type="button"
-              className={css.artifactExpand}
-              aria-expanded={expanded}
-              aria-controls={detailId}
-              aria-label={t('library.expand', { name })}
-              onClick={(event) => { event.stopPropagation(); onToggle() }}
-            >
-              <ExpandChevron open={expanded} />
-            </button>
           </div>
           {/* 元数据是**自由序列**而不是表格列：某一段没有（如快照没有体积）就整段不出现，
               绝不补一个「—」占位 —— 这里没有对齐问题，占位只会变成噪音（§3 第三条） */}
-          <div className={css.artifactMeta}>
-            {[...(relative === null ? [] : [relative]), ...row.meta, ...(deviceLabel === undefined ? [] : [deviceLabel])].join(' · ')}
-          </div>
+          {(row.meta.length > 0 || deviceLabel !== undefined) && (
+            <div className={css.artifactMeta}>
+              {[...row.meta, ...(deviceLabel === undefined ? [] : [deviceLabel])].join(' · ')}
+            </div>
+          )}
         </div>
         {(row.badges.length > 0 || originBadge !== undefined) && (
           <div className={css.artifactBadges}>
@@ -182,8 +165,6 @@ export function ArtifactRowView({
               onSelect={(id) => { onAction(id as ArtifactCapability, row) }}
               label={t('library.moreActions')}
               disabled={pending !== null}
-              // 2026-12-09 还原（稿）：行内更多是 26×26 的 `⋯` 图标键，不是带文字的「更多操作 ▾」
-              mode="command"
             />
           ) : (
             /* 走 ⋯ 的动作在跑：菜单已收起，把触发器原地换成「转圈 + 该动作文案」——
@@ -208,23 +189,4 @@ export function ArtifactRowView({
 function actionLabel(capability: ArtifactCapability, encrypted: boolean, uiT: UiT): string {
   if (capability === 'import' && encrypted) return uiT('library.cap.unlockImport')
   return uiT(ARTIFACT_CAPABILITY_LABEL_KEY[capability])
-}
-
-/**
- * ISO → 相对时间文案（「2 小时前」）；超过 7 天或时间读不出来 → null（整段不渲染）。
- *
- * 复用 `src/ui/overview-view.ts` 的 `relTime`（首页状态条同一个实现）——不在这里
- * 再写一份阈值，否则「几天算几天前」会出现两个口径。
- */
-function relTimeLabel(iso: string, t: TranslateNS<'config-manager'>): string | null {
-  const ms = Date.parse(iso)
-  if (!Number.isFinite(ms)) return null
-  const rt = relTime(Date.now(), ms)
-  if (rt === null) return null
-  if (rt.unit === 'now') return t('overview.time.now')
-  if (rt.unit === 'min') return t('overview.time.min', { n: rt.n })
-  if (rt.unit === 'hour') return t('overview.time.hour', { n: rt.n })
-  // 稿（2026-12-09）：7 天以上给「上周」—— 一周以内已有天数档，所以 n<=1 直接写「上周」不带数字
-  if (rt.unit === 'week') return rt.n <= 1 ? t('overview.time.lastWeek') : t('overview.time.week', { n: rt.n })
-  return t('overview.time.day', { n: rt.n })
 }

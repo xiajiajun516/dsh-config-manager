@@ -44,7 +44,7 @@ function stripEntry(entry: ProviderExportEntry): Record<string, unknown> {
 
 export class ProvidersAdapter implements ConfigAdapter<ProviderExportSection> {
   readonly id = 'providers' as const;
-  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export/export-flow.ts 的导出目录各写一份
+  // 元数据唯一来源 = 注册表（t31）：不再与 ui/export-flow.ts 的导出目录各写一份
   readonly displayName = sectionMeta('providers').displayName;
   readonly defaultIncluded = sectionMeta('providers').defaultIncluded;
   readonly portability = sectionMeta('providers').portability;

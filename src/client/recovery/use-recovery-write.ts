@@ -15,7 +15,7 @@
  * 拒绝而不是排队：排队会把用户当时点的动作悄悄延后到另一个动作之后执行，语义已经变了。
  */
 import { useSyncExternalStore } from 'react'
-import { runStore, type RecoveryStoreSlice } from '../run-store.ts'
+import { runStore } from '../run-store.ts'
 import { writeFamilyOf } from './write-slots.ts'
 
 /**
@@ -63,32 +63,9 @@ export function useRecoveryWriteKey(): string | null {
 }
 
 const EMPTY_KEYS: readonly string[] = []
+const selectWriteKeys = (): readonly string[] => runStore.getSnapshot().recovery.writes.map((slot) => slot.key)
 
-/**
- * 缓存：只有 `writes` 的**数组引用**变了才重建 keys。
- *
- * 为什么必须缓存：`useSyncExternalStore` 用 Object.is 比较 getSnapshot 的返回值，selector 每次
- * `.map()` 都出新数组 ⇒ React 判定「store 每轮都在变」⇒ 强制重渲染 ⇒ 抛 Maximum update depth
- * exceeded（#185，真机症状 = 点「环境 → 维护与诊断」整块白屏）。
- *
- * 引用比较在这里是**精确**的，不是近似：`writes` 是替换式更新（`beginWriteSlot`/`endWriteSlot`
- * 返回新数组，经 `runStore.beginRecoveryWrite`/`endRecoveryWrite` 落进 store），所以数组引用变了
- * 必然对应「真有一次动作开始或结束」；其余 patch 只换 `recovery` 外层对象，`writes` 引用原样透传。
- */
-let cachedWrites: RecoveryStoreSlice['writes'] | null = null
-let cachedKeys: readonly string[] = EMPTY_KEYS
-
-/** selector 本体（模块级常量，引用稳定）。导出供单测钉住「同状态同引用」。 */
-export function selectWriteKeys(): readonly string[] {
-  const writes = runStore.getSnapshot().recovery.writes
-  if (writes !== cachedWrites) {
-    cachedWrites = writes
-    cachedKeys = writes.map((slot) => slot.key)
-  }
-  return cachedKeys
-}
-
-/** 订阅「所有在飞动作的 key」（selector 引用稳定，subscribe 才能跳过无变化重渲染）。 */
+/** 订阅「所有在飞动作的 key」（数组引用只在 store 真变时换，subscribe 能跳过无变化重渲染）。 */
 export function useRecoveryWriteKeys(): readonly string[] {
   return useSyncExternalStore(runStore.subscribe, selectWriteKeys, () => EMPTY_KEYS)
 }

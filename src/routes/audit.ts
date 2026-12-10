@@ -3,7 +3,7 @@
  *
  * 为什么一个 path 两个方法（计划 D7 / §3d.4，不是笔误）：DSH webServer 的硬约束是
  * 「同一 path 只能注册一次」，而体检要同时服务两种调用形态 —— 浏览器的 `postJson`（参数在
- * body：`src/ui/shell/types.ts` 的 `CoverageAuditRequest`）与 CLI/调试的 `GET ?offset=&limit=`。
+ * body：`src/ui/types.ts` 的 `CoverageAuditRequest`）与 CLI/调试的 `GET ?offset=&limit=`。
  * 拆成两个 path 会平白多一条路由（计数、围栏面、parity 快照都要跟着涨），所以按既有先例
  * （`path-browse`、`star-prompt`）在**同一条声明**里按 `req.method` 分发。
  *
@@ -38,7 +38,7 @@ import type { AuditClock, AuditFs, AuditLimits, CoverageAuditCache } from '../co
 import { parseAuditReport } from '../schema/audit-report.ts'
 import type { AuditReport } from '../schema/audit-report.ts'
 import { DEFAULT_MAX_JSON_BYTES } from '../utils/json.ts'
-import type { CoverageAuditResponse } from '../ui/shell/types.ts'
+import type { CoverageAuditResponse } from '../ui/types.ts'
 
 /**
  * 本组唯一一条路由的路径（计数口径见 `src/routes/kit.ts` 头注释）。
@@ -57,7 +57,7 @@ export const HOME_PLACEHOLDER = '<dsh-home>'
 /** 请求体上限：与「外部喂进来的巨型 JSON」同一个闸门（`src/utils/json.ts` 的 64 MiB） */
 export const AUDIT_MAX_BODY_BYTES = DEFAULT_MAX_JSON_BYTES
 
-/** 单页上限（与 `src/ui/shell/types.ts` 的「宿主夹到 200」同一口径） */
+/** 单页上限（与 `src/ui/types.ts` 的「宿主夹到 200」同一口径） */
 export const AUDIT_PAGE_LIMIT_MAX = 200
 
 /** 单页缺省（同上） */
@@ -237,7 +237,7 @@ export function auditRoutes(env: RoutesEnv): WebRoute[] {
   return [
     // ---------------------------------------------------- coverage-audit
     // GET  ?offset=&limit=&sessions=0|1   —— CLI/调试形态（参数在 query）
-    // POST { offset?, limit?, includeSessions? } —— 浏览器形态（`postJson`，见 src/ui/shell/types.ts）
+    // POST { offset?, limit?, includeSessions? } —— 浏览器形态（`postJson`，见 src/ui/types.ts）
     // POST { mode: 'compare', a, b } —— 未实现（S6/S8），显式 501 而不是静默当成本机体检。
     endpoint({ path: '/api/dsh-config-manager/coverage-audit', methods: ['GET', 'POST'] }, async (req, res) => {
       const deps = auditDepsFrom(env)

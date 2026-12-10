@@ -38,8 +38,8 @@ import {
 } from '../../src/core/plugin-data-registry.ts';
 import { scanDeclaredDataSources } from '../../src/core/plugin-data-declared.ts';
 import { applyDuplicateTargetBlocks } from '../../src/core/target-fence.ts';
-import { PluginDataAdapter } from '../../src/adapters/plugin/plugin-data.ts';
-import { PluginsAdapter } from '../../src/adapters/plugin/plugins.ts';
+import { PluginDataAdapter } from '../../src/adapters/plugin-data.ts';
+import { PluginsAdapter } from '../../src/adapters/plugins.ts';
 import { Exporter } from '../../src/core/exporter.ts';
 import { Importer } from '../../src/core/importer.ts';
 import { FileSnapshotStore } from '../../src/core/backup.ts';

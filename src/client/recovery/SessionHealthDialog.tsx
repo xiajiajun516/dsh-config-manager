@@ -9,13 +9,13 @@
  */
 import { useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, Empty, IconButton, Spinner, StatusDot } from '../common/primitives/ui.tsx'
-import { Modal } from '../common/primitives/Modal.tsx'
-import { Icon } from '../common/primitives/Icon.tsx'
-import { CopyButton } from '../common/primitives/CopyButton.tsx'
-import { SkeletonTable } from '../common/feedback/Skeleton.tsx'
-import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
-import { toast } from '../common/feedback/toast-store.ts'
+import { Badge, Banner, Button, Empty, IconButton, Spinner, StatusDot } from '../common/ui.tsx'
+import { Modal } from '../common/Modal.tsx'
+import { Icon } from '../common/Icon.tsx'
+import { CopyButton } from '../common/CopyButton.tsx'
+import { SkeletonTable } from '../common/Skeleton.tsx'
+import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
+import { toast } from '../common/toast-store.ts'
 import {
   formatSessionBytes,
   sessionHealthEmpty,
@@ -34,8 +34,8 @@ import {
   type SessionRepairBatchEntryView,
   type SessionRepairEntryView,
   type SessionRepairResult,
-} from '../../ui/session/session-inventory-view.ts'
-import { sessionIssueKey, sessionIssuesText } from '../../ui/session/session-issue-labels.ts'
+} from '../../ui/session-inventory-view.ts'
+import { sessionIssueKey, sessionIssuesText } from '../../ui/session-issue-labels.ts'
 import {
   sessionExportEntryState,
   sessionExportReasonText,

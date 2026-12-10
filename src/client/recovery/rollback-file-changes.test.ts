@@ -18,7 +18,7 @@ const CHANGES = join(HERE, 'RollbackFileChanges.tsx')
 const CARD = join(HERE, 'RollbackCard.tsx')
 const DIALOG = join(HERE, '../chat/RollbackReviewDialog.tsx')
 const PANE = join(HERE, 'RollbackDiffPane.tsx')
-const TABLE = join(HERE, '../common/data/DiffTable.tsx')
+const TABLE = join(HERE, '../common/DiffTable.tsx')
 const TAB = join(HERE, '../chat/RollbackDiffTab.tsx')
 const CSS = join(HERE, '../config-manager.module.css')
 const PLAN = join(HERE, '../library/RestorePlanView.tsx')
@@ -106,10 +106,9 @@ test('差异表文件头：只画路径文字，不画文件类型图标（源�
 
 test('侧栏标签页吃满宿主高度：不再自带一道 vh/px 上限（源级）', () => {
   const tab = readFileSync(TAB, 'utf8')
-  // C-3 定稿（2026-12-09）：稿画的是单列统一 diff（红减绿增），两处都显式传 layout="unified"
-  assert.match(tab, /title=\{target\.path\} fill layout="unified" \/>/, '侧栏标签页：撑满那一屏 + 单列统一 diff')
+  assert.match(tab, /title=\{target\.path\} fill \/>/, '侧栏标签页：撑满那一屏')
   const dialog = readFileSync(DIALOG, 'utf8')
-  assert.match(dialog, /<RollbackDiffPane state=\{inlineDiff\.state\} rt=\{rt\} title=\{inlineDiff\.path\} layout="unified" \/>/, '弹窗内的降级通道照旧画差异（单列）')
+  assert.match(dialog, /<RollbackDiffPane state=\{inlineDiff\.state\} rt=\{rt\} title=\{inlineDiff\.path\} \/>/, '弹窗内的降级通道照旧画差异')
   assert.doesNotMatch(dialog, /RollbackDiffPane[^>]*\bfill\b/, '弹窗内的就地差异不给 fill（宿主面板高度不是它那一屏）')
   const css = readFileSync(CSS, 'utf8')
   assert.match(css, /\.diffPaneFill \{[\s\S]{0,120}?height: 100%/, 'fill 档必须 height:100% 才谈得上「= 侧栏大小」')

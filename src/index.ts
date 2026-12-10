@@ -90,7 +90,6 @@ import { msgOf, zhMsg, type MsgFunc } from './core/messages.ts'
 import { readService } from './core/host-service.ts'
 import { enrichExportUnits, enrichPreviewSessions, previewActivityTimes, previewAdapterIdentityMigration } from './core/unit-enrichment.ts'
 import { DshWorkspaceFacade } from './core/host-workspace-facade.ts'
-import { isForbiddenAbsolutePath } from './core/plugin-data-registry.ts'
 import {
   ANCESTOR_LOOKUP_MAX_DEPTH, PARENT_RELATIONS_CACHE_TTL_MS, SESSION_STORE_PURPOSE_KEY,
   WORKSPACE_ATTACH_ATTEMPTS, WORKSPACE_ATTACH_DIAGNOSTIC_REL, WORKSPACE_ATTACH_FAILED_ERROR_CODE,
@@ -104,10 +103,10 @@ import {
 } from './core/host-session-shapes.ts'
 import { createExitLockReleaser, createHostMutationLock, reclaimStaleLockAtStartup } from './core/env-lock-lifecycle.ts'
 import { engineMsg, getEngineLocale, setEngineLanguageSource, setEngineLocale } from './core/engine-locale.ts'
-import { RollbackAutoTracker, RollbackPointEngine, ROLLBACK_POINTS_DIR_NAME, rollbackSessionBindingOf, rollbackTrackedEventOf, type RollbackForkCarrier, type RollbackRewindResult } from './core/rollback/rollback-point.ts'
-import { ROLLBACK_ATTRIBUTION_FILE_NAME, RollbackWriteAttribution } from './core/rollback/rollback-attribution.ts'
-import { ROLLBACK_ACTIVITY_FILE_NAME, RollbackSessionActivity } from './core/rollback/rollback-activity.ts'
-import { isRollbackEnabled, onRollbackEnabledChange, setRollbackEnabled } from './core/rollback/rollback-gate.ts'
+import { RollbackAutoTracker, RollbackPointEngine, ROLLBACK_POINTS_DIR_NAME, rollbackSessionBindingOf, rollbackTrackedEventOf, type RollbackForkCarrier, type RollbackRewindResult } from './core/rollback-point.ts'
+import { ROLLBACK_ATTRIBUTION_FILE_NAME, RollbackWriteAttribution } from './core/rollback-attribution.ts'
+import { ROLLBACK_ACTIVITY_FILE_NAME, RollbackSessionActivity } from './core/rollback-activity.ts'
+import { isRollbackEnabled, onRollbackEnabledChange, setRollbackEnabled } from './core/rollback-gate.ts'
 // t3：宿主斜杠命令 /rollback（与 HTTP 路由同一道写入门；命令服务惰取，未组合时安静跳过）。
 import { agentSessionFactsOf, registerRollbackCommand, type CommandServiceLike, type RollbackCommandHost } from './core/command-rollback.ts'
 import { cleanupAbortedInstall, hasDshBundlePatch, installAnchorFromProfileContext, installErrorFor, uninstallViaCli, readInstalledVersion, reconcileBundlesAfterInstall, listInstalledPlugins, profileNameFromProfileContext, resolveProcessProfileName, resolveProfileDir, readProfileManifest, runDshPlugin, validateProfileName } from './core/plugin-cli.ts'
@@ -130,8 +129,8 @@ import { ENCRYPTED_CONTAINER_CODE, createEncryptionProvider, readContainerKind, 
 import { createHardenedZipParser } from './security/zip-security.ts'
 import { annotateSessionsPlanItems, readSessionMeta, readSessionMetaWithTitles } from './core/session-meta.ts'
 import { projectKeyOf, sessionIdKey } from './core/session-select.ts'
-import { PROJECT_KEY_RE, readLogCwdFromBytes, rewriteSessionLogDir } from './utils/session/session-log.ts'
-import { probeSessionFormats, resolveSessionFormatVersion } from './utils/session/session-format.ts'
+import { PROJECT_KEY_RE, readLogCwdFromBytes, rewriteSessionLogDir } from './utils/session-log.ts'
+import { probeSessionFormats, resolveSessionFormatVersion } from './utils/session-format.ts'
 import { describePatchYamlError, dumpPatchDocument, loadPatchDocument } from './utils/patch-yaml.ts'
 import { atomicCopyFile, atomicWriteFile, SYMLINK_REJECTED_CODE, writeHostFile } from './utils/atomic-write.ts'
 import { removeTree } from './utils/remove-tree.ts'
@@ -594,7 +593,7 @@ export class DshPluginsFacade implements PluginsFacade {
 
   async install(pkg: string, target?: string, signal?: AbortSignal): Promise<{ needsRestart: boolean; installedVersion?: string | null }> {
     const profileDir = resolveProfileDir(this.homeDir, this.profile)
-    // target 由调用方（adapters/plugin/plugins.ts 的 pluginInstallTarget）推导完毕，这里只执行：
+    // target 由调用方（adapters/plugins.ts 的 pluginInstallTarget）推导完毕，这里只执行：
     // registry 包带精确版本或「包名@spec」，pnpm 才不会静默沿用目标机既有 spec（issue #101）。
     // 缺省退化为裸包名（旧调用方）→ pnpm fetch-404，由 installErrorFor 给出可操作诊断。
     const spec = target !== undefined && target !== '' ? target : pkg
@@ -1107,7 +1106,7 @@ export class DshSessionStoreFacade implements SessionStoreFacade {
    * 按**路径**改写一个会话目录下全部 generation 的首帧 cwd（导入期跨机映射用，issue #45）。
    *
    * 与 rewriteCwd 的区别：这条不依赖会话存储的解析接口（导入刚写完时那里可能是坏的），只认路径。
-   * 安全序列与在线改写完全一致（utils/session/session-log.ts 的 rewriteSessionLogDir）：只换第 1 帧、
+   * 安全序列与在线改写完全一致（utils/session-log.ts 的 rewriteSessionLogDir）：只换第 1 帧、
    * 尾部逐字节流式拷贝、发布前自检、失败回滚其它 generation。
    */
   async rewriteLogDir(sessionDirRel: string, newCwd: string): Promise<SessionRewriteResult> {
@@ -1556,8 +1555,8 @@ export class DshFileSystemFacade implements FileSystemFacade {
    * 跟随 junction / 符号链接的遍历 + 被跳过链接清单（issue #37）。
    * 实现下沉到 utils/recursive-walk.ts（可用真实临时目录直接单测）。
    */
-  async listRecursiveDetailed(dir: string, options?: { readonly followLinks?: boolean; readonly pruneDirs?: readonly string[] }): Promise<RecursiveListing> {
-    return listRecursiveFollowingLinks(this.abs(dir), this.homeDir, options)
+  async listRecursiveDetailed(dir: string): Promise<RecursiveListing> {
+    return listRecursiveFollowingLinks(this.abs(dir), this.homeDir)
   }
 
   /**
@@ -1752,21 +1751,6 @@ export class ConfigManagerHostContext implements HostContext {
   readonly osHomeDir: string
   /** 以系统 home 为根的文件门面（同样越界即抛；只有上面两个分区能用） */
   readonly homeFs: FileSystemFacade
-  private readonly absoluteFsCache = new Map<string, FileSystemFacade>()
-
-  /** 为 `allowOutsideHome: true` 解析出的绝对目录构造受限文件门面（禁区返回 undefined）。 */
-  absoluteFsOf(absRootDir: string): FileSystemFacade | undefined {
-    if (typeof absRootDir !== 'string' || absRootDir.trim() === '') return undefined
-    if (isForbiddenAbsolutePath(absRootDir, this.osHomeDir)) return undefined
-    const root = resolve(absRootDir)
-    const key = process.platform === 'win32' ? root.toLowerCase() : root
-    let cached = this.absoluteFsCache.get(key)
-    if (cached === undefined) {
-      cached = new DshFileSystemFacade(root, this.msg)
-      this.absoluteFsCache.set(key, cached)
-    }
-    return cached
-  }
   /** 会话存储端口（issue #45 会话归位；对 ctx.sessionPersistence 的薄适配） */
   readonly sessions: SessionStoreFacade
   /**
@@ -3273,7 +3257,7 @@ export function apply(ctx: Context, config?: Config): void {
    * issue #88 / #89：回合自动留点（回滚点）**缺省关闭**。
    *
    * 同步读一次偏好（几百字节），因为「关闭」必须在**注册 `session/event` 订阅之前**就定下来 ——
-   * 晚一步注册就等于「订阅了什么都做」（见 src/core/rollback/rollback-gate.ts 的三条设计）。
+   * 晚一步注册就等于「订阅了什么都做」（见 src/core/rollback-gate.ts 的三条设计）。
    * 关闭后本进程不再留点、不再写台账；台账与回退路由本身仍可用（已有回滚点仍能查看 / 回退 / 清理）。
    */
   setRollbackEnabled(readRollbackEnabledSync(syncDir))
@@ -3468,7 +3452,7 @@ export function apply(ctx: Context, config?: Config): void {
     selfDir,
     // T1：本地源（link:/file:）插件打包 —— 这些 spec 指向本机路径，换机后必然不可达，
     // 曾导致插件被静默丢失。导出时用 npm pack 把源码包一并放进备份，
-    // 导入时用解包出的绝对路径重写 spec（见 adapters/plugin/plugins.ts 的 applyItem）。
+    // 导入时用解包出的绝对路径重写 spec（见 adapters/plugins.ts 的 applyItem）。
     localPluginPack: createLocalPluginPackHook({ homeDir, dataDir }),
   })
 

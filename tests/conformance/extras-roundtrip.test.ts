@@ -25,7 +25,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { createAdapters } from '../../src/adapters/index.ts';
-import { ExtrasAdapter, EXTRAS_MAX_HOME_PATH_CHARS } from '../../src/adapters/extras/extras.ts';
+import { ExtrasAdapter, EXTRAS_MAX_HOME_PATH_CHARS } from '../../src/adapters/extras.ts';
 import { MemSnapshotStore, makeContext, memFsExtrasIo, type MockHostContext } from '../../src/adapters/test-helpers.ts';
 import { APPLY_ORDER } from '../../src/core/analyzer.ts';
 import { AUDIT_LIMITS, runCoverageAudit, type AuditFs } from '../../src/core/coverage-audit.ts';

@@ -11,16 +11,16 @@
  *    （官方 dsh-config-market/index.json 含该 id）；已收录 > PR 待审核 > 未收录
  *    （官方已收录时即使存在 open PR 也以收录为准——PR 已合并后不应再显示待审核）；
  *  - open PR 匹配按固定分支 `dsh-market-sync/<itemId>`（§2.4 自动 PR 分支约定）；
- *  - 文案走 src/ui/i18n/i18n.ts 的 UiT（'myConfigs.*' 键，zh 源 / en 镜像），不硬编码中文。
+ *  - 文案走 src/ui/i18n.ts 的 UiT（'myConfigs.*' 键，zh 源 / en 镜像），不硬编码中文。
  *
  * 安全硬约束：本层只做展示推导，不接触 token / 凭据；PR URL 由调用方提供，
  * 渲染前仍过 redact() 兜底（与全站一致）。
  */
-import type { UiT } from '../../ui/i18n/i18n.ts'
+import type { UiT } from '../../ui/i18n.ts'
 import type { UploadResult } from '../../market/my-repo.ts'
 import type { MarketDownloadResult } from '../../market/types.ts'
 import type { ImportResult, ItemResolution } from '../../core/types.ts'
-import type { ImportSelectionState } from '../../ui/selection/selection-model.ts'
+import type { ImportSelectionState } from '../../ui/selection-model.ts'
 
 /* ---------------------------------------------------------------- 登录状态展示模型 */
 

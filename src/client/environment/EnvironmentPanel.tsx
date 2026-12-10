@@ -33,22 +33,17 @@ import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { runStore, toProfilesStoreSlice, type ProfilesStoreSlice } from '../run-store.ts'
 import { RecoveryPanel } from '../recovery/RecoveryPanel.tsx'
-import { DiskUsageCard } from './maintenance/DiskUsageCard.tsx'
-import { HealthCards } from './maintenance/HealthCards.tsx'
-import type { LayoutRecoveryApi } from '../recovery/recovery-api.ts'
+import type { RecoveryPort } from '../../ui/types.ts'
 import type { IncidentApi } from '../recovery/incident-api.ts'
-import { Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle, Segmented } from '../common/primitives/ui.tsx'
-import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { MoreMenu } from '../common/primitives/MoreMenu.tsx'
-import {
-  profileRowMenuItems, profileRowMenuLabelKey, profileRowMenuPatch, type ProfileRowMenuAction,
-} from './profile-row-menu.ts'
-import { Skeleton, SkeletonList } from '../common/feedback/Skeleton.tsx'
-import { Select } from '../common/primitives/Select.tsx'
-import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
-import { Modal } from '../common/primitives/Modal.tsx'
-import { toast } from '../common/feedback/toast-store.ts'
-import { copyTextToClipboard } from '../common/infra/clipboard.ts'
+import { Badge, Banner, Button, Card, Checkbox, Empty, IconButton, SectionTitle, Segmented } from '../common/ui.tsx'
+import { ErrorBanner } from '../common/ErrorBanner.tsx'
+import { Icon } from '../common/Icon.tsx'
+import { Skeleton, SkeletonList } from '../common/Skeleton.tsx'
+import { Select } from '../common/Select.tsx'
+import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
+import { Modal } from '../common/Modal.tsx'
+import { toast } from '../common/toast-store.ts'
+import { copyTextToClipboard } from '../common/clipboard.ts'
 import {
   bundleLines, canLaunchProfile, copyDurationText, copyWarningKey, countIncompleteProfileCopies, dependencyLines, formatBytes,
   formatProfileTime, incompleteCopyFacts, incompleteCopyStartedAtText, isIncompleteProfileCopy, issueLabelKey,
@@ -57,7 +52,7 @@ import {
   profileVersionFacts, sessionFormatRisk,
   restartCommand, runningRecordFor, runningStartedAtText, shapeLabelKey, sortProfilesForDisplay, stopResultKey, summarizeProfiles,
   suggestCopyName, validateProfileNameInput,
-} from '../../ui/profiles/dsh-profiles-view.ts'
+} from '../../ui/dsh-profiles-view.ts'
 import css from '../config-manager.module.css'
 
 export interface ProfilesPanelProps {
@@ -114,7 +109,7 @@ function profileErrorText(t: TranslateNS<'config-manager'>, error: unknown): str
   return t('profiles.error.generic', { message: redact(message) })
 }
 
-/** 复制文本到剪贴板（与 HomePanel 同一交互约定：结果以 Toast 反馈；剪贴板调用走 common/infra/clipboard.ts）。 */
+/** 复制文本到剪贴板（与 HomePanel 同一交互约定：结果以 Toast 反馈；剪贴板调用走 common/clipboard.ts）。 */
 function copyText(text: string, t: TranslateNS<'config-manager'>, okKey: 'profiles.copied' | 'profiles.launch.copiedUrl' | 'profiles.duplicate.copiedInstall' = 'profiles.copied'): void {
   void copyTextToClipboard(text).then((ok) => {
     if (ok) toast.ok(t(okKey))
@@ -123,14 +118,8 @@ function copyText(text: string, t: TranslateNS<'config-manager'>, okKey: 'profil
 }
 
 export interface EnvironmentPanelProps extends ProfilesPanelProps {
-  /**
-   * 维护与诊断需要的端口（磁盘体检 / 事故处理 / 会话健康 / 救援模式）。
-   *
-   * 类型是 `LayoutRecoveryApi`（= `RecoveryPort & Partial<SessionLayoutPort> & Partial<RollbackPointPort>`）：
-   * 健康段的两张卡要用「布局归位预演」与「回滚点列表」，这两个能力是**可选**的（Partial），
-   * 能力缺失时整张卡不渲染 —— 与「数据拿不到不占位」同一条规矩。
-   */
-  recoveryApi: LayoutRecoveryApi
+  /** 维护与诊断需要的端口（磁盘体检 / 事故处理 / 会话健康 / 救援模式） */
+  recoveryApi: RecoveryPort
   recoveryT: TranslateNS<'config-manager-recovery'>
   incidentApi: IncidentApi
 }
@@ -442,44 +431,27 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
   const copyDuration = copyResult === null ? '' : copyDurationText(copyResult.durationMs)
 
   return (
-    <div className={[css.viewBody, css.envPage].filter(Boolean).join(' ')}>
+    <div className={css.viewBody}>
 
-      {/* 子视图切换（稿 3 段：健康 / 档案 / 空间）。
-          「维护与诊断」**不占分段** —— 它是健康段卡片点进去的详情态（subView==='maintenance'），
-          分段高亮回落到「健康」（你从那儿进来的）。 */}
+      {/* 子视图切换：档案列表 ↔ 维护与诊断 */}
       <div className={css.actionRow}>
         <Segmented
           items={[
-            { id: 'health', label: t('environment.tab.health') },
             { id: 'list', label: t('environment.tab.profiles') },
-            { id: 'space', label: t('environment.tab.space') },
+            { id: 'maintenance', label: t('environment.tab.maintenance') },
           ]}
-          active={subView === 'list' ? 'list' : subView === 'space' ? 'space' : 'health'}
-          onChange={(id) => { patch({ subView: id === 'list' ? 'list' : id === 'space' ? 'space' : 'health' }) }}
+          active={subView}
+          onChange={(id) => { patch({ subView: id === 'maintenance' ? 'maintenance' : 'list' }) }}
           ariaLabel={t('environment.title')}
         />
         <span className={css.statusSpacer} />
       </div>
 
-      {/* 「空间」= 磁盘占用（稿第三段） */}
-      {subView === 'space' && <DiskUsageCard api={api} />}
-
-      {/* 「健康」= 四张摘要卡（稿 .p-metric-card）。卡片只做导航：点一下切到维护与诊断。 */}
-      {subView === 'health' && (
-        <HealthCards
-          api={api}
-          recoveryApi={recoveryApi}
-          t={t}
-          onOpen={() => { patch({ subView: 'maintenance' }) }}
-        />
-      )}
-
       {subView === 'maintenance' && (
         /* 维护与诊断 = 直接复用整个 RecoveryPanel（顺序在它内部，见该文件渲染段）：
            状态与待处理事项（异常优先）→ 事故处置（崩溃 / 救援模式）→ 残留 → 诊断三块
-           （会话体检与「工作区 + 会话回滚」缺省收起）。
-           拆成四张独立卡片就得把「确认 → 执行 → 验证」的状态机提到父级，反而更脆。
-           磁盘占用卡已按稿移到「空间」段，这里不再重复渲染。 */
+           （磁盘占用缺省展开，会话体检与「工作区 + 会话回滚」缺省收起）。
+           拆成四张独立卡片就得把「确认 → 执行 → 验证」的状态机提到父级，反而更脆。 */
         <RecoveryPanel
           recoveryApi={recoveryApi}
           t={recoveryT}
@@ -766,27 +738,41 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
                           {t('profiles.launch')}
                         </Button>
                       )}
-                      {/* 行内动作（稿 P-04 / EV-01）：启动·停止留在行内（每行都要扫），
-                          复制 / 改名 / 删除收进 `⋯` 命令菜单 —— driveline 四颗文字按钮在 564px 画布上
-                          会挤成一排。判定仍全部来自 `profileRowCapabilities`（经 `profileRowMenuItems`），
-                          组件不自行推断；删除项自带 danger（红字），且必须打开原有的确认弹窗。 */}
-                      <MoreMenu
-                        mode="command"
-                        label={t('profiles.rowMenu.label')}
-                        items={profileRowMenuItems(caps).map((item) => ({
-                          id: item.id,
-                          label: t(profileRowMenuLabelKey(item.id)),
-                          danger: item.danger,
-                        }))}
-                        disabled={state.copying || state.stopping !== null || state.launching !== null}
-                        onSelect={(id) => {
-                          patch(profileRowMenuPatch(id as ProfileRowMenuAction, {
-                            name: profile.name,
-                            copyName: suggestCopyName(profile.name, profileList.map((p) => p.name)),
-                            hasNodeModules: profile.hasNodeModules,
-                          }))
-                        }}
-                      />
+                      {/* 2026-11-14（W5 / 稿 P-04）：复制与删除回到**文字按钮** —— 行里同时出现
+                          「启动 / 停止」「复制」「删除」三处动作时，图标按钮要靠悬停才认得出哪个是删除，
+                          而删除是不可恢复操作：它必须自带「危险 → 红描边 + 文字」的自解释。
+                          改名仍是铅笔图标 + aria-label：它是低频操作，四颗文字按钮在 564px 画布上
+                          会挤成一排，扫读反而变慢（复制/删除是每行都要扫的，改名不是）。 */}
+                      {caps.duplicate && (
+                        <Button
+                          size="sm"
+                          disabled={state.copying}
+                          onClick={() => {
+                            patch({
+                              copyTargetName: profile.name,
+                              copyValue: suggestCopyName(profile.name, profileList.map((p) => p.name)),
+                              copyIncludeModules: profile.hasNodeModules,
+                              error: null,
+                            })
+                          }}
+                        >
+                          {t('profiles.duplicate')}
+                        </Button>
+                      )}
+                      {caps.rename && (
+                        <IconButton
+                          icon={<Icon name="pencil" />}
+                          label={t('profiles.rename')}
+                          onClick={() => { patch({ renameTargetName: profile.name, renameValue: profile.name, error: null }) }}
+                        />
+                      )}
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => { patch({ deleteTargetName: profile.name, deleteCurrentConfirmed: false, error: null }) }}
+                      >
+                        {t('profiles.delete')}
+                      </Button>
                     </span>
                   </div>
                 </div>

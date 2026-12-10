@@ -20,7 +20,7 @@
  *
  * ## relativePath 语义（与各 adapter 严格一致）
  * 各 adapter 的 `relativePath` 是**相对其 baseDir** 的路径（见
- * `adapters/files/file-collection.ts`：导出时把 home 相对路径裁掉 baseDir 前缀）。因此
+ * `adapters/file-collection.ts`：导出时把 home 相对路径裁掉 baseDir 前缀）。因此
  * 归档条目名 = `SECTION_FILE_PREFIXES[section] + (homeRel 去掉 baseDir 前缀)`，
  * 导入时 `path.join(baseDir, relativePath)` 才能精确还原原位置。
  *
@@ -98,7 +98,7 @@ export const OFFLINE_EXCLUDED_SECTIONS: readonly SectionId[] = ['pluginAssets', 
  */
 export const OFFLINE_UNAVAILABLE_SECTIONS: readonly SectionId[] = [
   'settings', 'ui', 'providers', 'plugins', 'mcp', 'prompts', 'workspaces', 'credentialsStatus',
-  // attachments 属用户数据、且**只允许带被选中会话引用过的对象**（见 adapters/attachments/attachments.ts）：
+  // attachments 属用户数据、且**只允许带被选中会话引用过的对象**（见 adapters/attachments.ts）：
   // 离线 CLI 本就不收集会话，拿不到引用集合就只剩「整库照搬」—— 正是产品明确不做的行为。
   // 因此这里显式归入「离线不可用」，让 `--sections attachments` 得到可执行提示（改用 GUI 导出）。
   'attachments',
@@ -186,7 +186,7 @@ interface SectionCollectSpec {
  *
  * **不含** `sync/sync-config.json` 与 `sync/sync-autosync.json`（SEC-01）：同步目标与自动同步开关是
  * 「目标机自己的决定」，跨机搬运等于让包决定把本机配置推到哪里。注意这与
- * `src/adapters/self/self.ts` 的 `SELF_IMPORT_BLOCKED_RELS` 是**两张故意分开的表**——那张管「包里有也
+ * `src/adapters/self.ts` 的 `SELF_IMPORT_BLOCKED_RELS` 是**两张故意分开的表**——那张管「包里有也
  * 不落地」（导入侧），这张管「根本不带走」（导出侧）；一边将来因别的理由变宽，不该连带解除另一边。
  */
 export const SELF_OFFLINE_FILES: readonly string[] = [
@@ -212,7 +212,7 @@ const SECTION_SPECS: Partial<Record<SectionId, SectionCollectSpec>> = {
   agentPresets: { baseDir: '.agent-presets', dirs: ['.agent-presets'], label: 'Agent Presets' },
   // adapters/agent-instructions.ts（baseDir=''，仅全局 AGENTS.md）
   agentInstructions: { baseDir: '', files: ['AGENTS.md'], label: 'Agent Instructions' },
-  // adapters/plugin/plugin-files.ts（baseDir=''，默认白名单 + 约定配置目录）——deviceSpecific
+  // adapters/plugin-files.ts（baseDir=''，默认白名单 + 约定配置目录）——deviceSpecific
   pluginFiles: {
     baseDir: '',
     files: PLUGIN_FILES_OFFLINE_FILES,
@@ -220,7 +220,7 @@ const SECTION_SPECS: Partial<Record<SectionId, SectionCollectSpec>> = {
     label: "Other Plugins' Loose Files",
     get risk() { return engineMsg('core.backupPlan.pluginFilesRisk') },
   },
-  // adapters/plugin/plugin-data.ts（区域 = 内置来源表 + 已装插件自述 dsh.dataDirs；离线复用同一扫描器）——deviceSpecific
+  // adapters/plugin-data.ts（区域 = 内置来源表 + 已装插件自述 dsh.dataDirs；离线复用同一扫描器）——deviceSpecific
   pluginData: {
     baseDir: '',
     label: 'Plugin data dirs',
@@ -315,7 +315,7 @@ async function listFilesRecursive(
     warnings.push(engineMsg('core.backupPlan.followedLinks', { count: listing.followedLinks }));
   }
   // P0-4c（F3-02 · CLI 侧）：链接目标命中凭据/私钥判据 ⇒ 该链接**按链接名收进来的目标内容**必须剔除。
-  // 为什么必须在这里补：GUI 那条路已由 `adapters/files/file-collection.ts` 的 `dropSensitiveLinks` 堵住，但 CLI
+  // 为什么必须在这里补：GUI 那条路已由 `adapters/file-collection.ts` 的 `dropSensitiveLinks` 堵住，但 CLI
   // 离线收集不走 adapter —— 它直接消费 walker 的 `paths`，而 `paths` 里放的是**链接名**，
   // `isSensitiveFileName(链接名)` 恒不命中，凭据明文会顶着 `x` 的名字进包（实测过）。
   // 判据与 GUI 同一份、不复制常量表：`utils/paths.ts` 的 isSensitiveHomeRel（凭据/token 形态）

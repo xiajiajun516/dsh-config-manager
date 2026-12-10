@@ -139,7 +139,7 @@ export function stripUserInfo(url: string): { url: string; stripped: boolean } {
 
 /**
  * 单个 server 定义 → McpServerEntry。
- * type 判定与 adapters/mcp/mcp.ts 的 extractMcpServers **同口径**：有非空 url 即 streamable-http，否则 stdio。
+ * type 判定与 adapters/mcp.ts 的 extractMcpServers **同口径**：有非空 url 即 streamable-http，否则 stdio。
  * 刻意**不写 sourceLineId**：缺省时 adapter 会用 newLineId(serverName) 生成，
  * 而自己编一个 id 有撞上目标机既有 patch 行 id 的风险。
  */

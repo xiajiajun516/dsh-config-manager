@@ -12,10 +12,10 @@
  */
 
 import type { TranslateNS } from '../../client-types.ts'
-import { Badge, Button, Card } from '../../common/primitives/ui.tsx'
+import { Badge, Button, Card } from '../../common/ui.tsx'
 import css from '../../config-manager.module.css'
 import { SyncV2UnavailableNote } from './SyncV2UnavailableNote.tsx'
-import type { SyncKey } from '../i18n/sync-locales.ts'
+import type { SyncKey } from '../sync-locales.ts'
 import type { SyncV2Result } from '../../../ui/sync-v2/availability.ts'
 import type { SyncV2DashboardCounts, SyncV2DashboardView } from '../../../ui/sync-v2/read-models.ts'
 

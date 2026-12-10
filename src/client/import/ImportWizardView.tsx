@@ -1,7 +1,7 @@
 /**
- * 导入九步向导（规范 §9 / §10 / §28，绑 src/ui/import/import-wizard.ts 的 ImportWizard 控制器）。
+ * 导入九步向导（规范 §9 / §10 / §28，绑 src/ui/import-wizard.ts 的 ImportWizard 控制器）。
  *
- * 步骤（对齐 ui/shell/types.ts 的 ImportStep）：
+ * 步骤（对齐 ui/types.ts 的 ImportStep）：
  *   Select ZIP → Analyzing → Compatibility → Preview
  *   → Resolve Conflicts（若有）→ Path Mapping（若有）→ Secrets 补录（若有）
  *   → Confirm → Importing → Result
@@ -26,42 +26,41 @@
  * 把控制器快照镜像进 store（非敏感字段持久化）。
  */
 import { useSyncExternalStore } from 'react'
-import { importStepperModel, importStepperSource, type ImportStageKey } from '../../ui/import/import-stepper.ts'
-import { importNextSteps } from '../../ui/overview/next-steps.ts'
+import { importStepperModel, importStepperSource, type ImportStageKey } from '../../ui/import-stepper.ts'
+import { importNextSteps } from '../../ui/next-steps.ts'
 import {
-  compatibilityBadgeKind, compatibilityLevel, compatibilityNotes, importBasePathNotices, importItemCount,
-  importPreviewStageAfter, isSkippablePluginInstall, pendingSecretRequests,
-} from '../../ui/import/import-wizard.ts'
-import { compatibilityScoreKey } from '../common/infra/compat-label.ts'
-import { pickerSummary, sectionsFromPlan, type Selection } from '../../ui/selection/selection-model.ts'
+  compatibilityBadgeKind, compatibilityLevel, compatibilityNotes, importBasePathNotices, importPreviewStageAfter,
+  isSkippablePluginInstall, pendingSecretRequests,
+} from '../../ui/import-wizard.ts'
+import { compatibilityScoreKey } from '../common/compat-label.ts'
+import { pickerSummary, sectionsFromPlan, type Selection } from '../../ui/selection-model.ts'
 import { ImportGapsPanel, ReadOnlyPlanCard } from './import-gap-panels.tsx'
 import {
   sessionFormatSkippedItems,
   type SessionFormatDisposition,
   type SessionFormatFacts,
-} from '../../ui/session/session-format-disposition.ts'
-import { sessionCompareFactsFromAnalysis } from '../../ui/session/session-compare-facts.ts'
-import type { ImportPreviewSummary } from '../../ui/shell/types.ts'
+} from '../../ui/session-format-disposition.ts'
+import { sessionCompareFactsFromAnalysis } from '../../ui/session-compare-facts.ts'
+import type { ImportPreviewSummary } from '../../ui/types.ts'
 import type { ImportAnalysis, ImportPlan, ImportResult } from '../../core/types.ts'
 import type { SectionId } from '../../schema/types.ts'
-import type { UiT } from '../../ui/i18n/i18n.ts'
+import type { UiT } from '../../ui/i18n.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { runStore } from '../run-store.ts'
 import {
   Badge, Banner, Button, Card, SectionTitle, Stepper,
-} from '../common/primitives/ui.tsx'
-import { ErrorBanner, ErrorList } from '../common/feedback/ErrorBanner.tsx'
-import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
-import type { RunProgress } from '../common/feedback/progress-view.ts'
-import { ReportView } from '../common/data/ReportView.tsx'
-import { ContentPicker } from '../common/data/ContentPicker.tsx'
-import { sectionLabel, sectionLabeler } from '../common/data/section-labels.ts'
-import { formatBytes } from '../../ui/shell/report.ts'
+} from '../common/ui.tsx'
+import { ErrorBanner, ErrorList } from '../common/ErrorBanner.tsx'
+import { ProgressBar } from '../common/ProgressBar.tsx'
+import type { RunProgress } from '../common/progress-view.ts'
+import { ReportView } from '../common/ReportView.tsx'
+import { ContentPicker } from '../common/ContentPicker.tsx'
+import { sectionLabel, sectionLabeler } from '../common/section-labels.ts'
 import { redact } from '../../security/redaction.ts'
 import { fileSelectModel, shouldRenderSelect } from './import-file-select.ts'
 import {
-  AnalyzingStep, CompatibilitySectionsCard, ConflictsStage, ConfirmStage, ConsultStage, DecryptArchiveStep,
+  AnalyzingStep, ConflictsStage, ConfirmStage, ConsultStage, DecryptArchiveStep,
   PathMappingStage, SecretsStage, SelectStep, SessionFormatDispositionField,
 } from './import-wizard-steps.tsx'
 import { useImportWizardController } from './use-import-wizard-controller.ts'
@@ -73,12 +72,12 @@ export interface ImportWizardViewProps {
   t: TranslateNS<'config-manager'>
 }
 
-/* 兼容性等级 → 字典键的映射统一在 ../common/infra/compat-label.ts（同步确认页共用同一份，
+/* 兼容性等级 → 字典键的映射统一在 ../common/compat-label.ts（同步确认页共用同一份，
  *  此前同步页直接渲染裸枚举 partial/excellent —— 那是给开发者看的机器 token）。 */
 
 
 /**
- * 导入/同步后收尾清单（P0-① / P2-⑪，绑 src/ui/overview/next-steps.ts 的 importNextSteps 纯函数）。
+ * 导入/同步后收尾清单（P0-① / P2-⑪，绑 src/ui/next-steps.ts 的 importNextSteps 纯函数）。
  * - 待重启项（Install 插件 / mcp 变更 → 重启 DSH 生效，逐项列出 id + 摘要）；
  * - 补录凭据（ref 名清单，非值；无值展示，安全不变量不破）；
  * - 失败/跳过项（count 传达「可重试」，明细仍在 ReportView 内联报告里）。
@@ -138,10 +137,6 @@ function NextStepsCard({ plan, result, t }: {
 /** 未选文件 / 已选待分析（step=select）：文件选择页。 */
 function CompatibilityStep(props: {
   analysis: ImportAnalysis
-  /** 条目数（`importItemCount`；null = 计划还没算出来，不渲染） */
-  itemCount: number | null
-  /** 已选包字节数（`File.size`；null = 不知道 → 不渲染）。仅显示，须经 formatBytes */
-  sizeBytes: number | null
   error: string | null
   busy: boolean
   onNext: () => void
@@ -149,7 +144,7 @@ function CompatibilityStep(props: {
   apiT: UiT
   t: TranslateNS<'config-manager'>
 }) {
-  const { analysis, itemCount, sizeBytes, error, busy, onNext, onReset, apiT, t } = props
+  const { analysis, error, busy, onNext, onReset, apiT, t } = props
   const level = compatibilityLevel(analysis.compatibility)
   const scoreKey = compatibilityScoreKey(level)
   /** 结构化原因 → 可渲染解释项（老宿主未回传 reasons → 空数组：不编原因，只显示评分） */
@@ -162,8 +157,6 @@ function CompatibilityStep(props: {
           {t('import.compatibility.score', { score: t(scoreKey) })}
         </Badge>
         <Badge kind="info">{t('import.compatibility.sections', { count: String(analysis.sectionsInZip.length) })}</Badge>
-        {itemCount !== null && <Badge kind="info">{t('import.compatibility.items', { count: String(itemCount) })}</Badge>}
-        {sizeBytes !== null && <Badge kind="info">{t('import.compatibility.size', { size: formatBytes(sizeBytes) })}</Badge>}
         <Badge kind="info">{t('import.compatibility.plugins', { installed: String(analysis.pluginSummary.installed), toInstall: String(analysis.pluginSummary.toInstall) })}</Badge>
         {analysis.pathIssues.length > 0 && <Badge kind="warn">{t('import.compatibility.paths', { count: String(analysis.pathIssues.length) })}</Badge>}
         {analysis.secretCount > 0 && <Badge kind="warn">{t('import.compatibility.secrets', { count: String(analysis.secretCount) })}</Badge>}
@@ -216,7 +209,20 @@ function CompatibilityStep(props: {
         </Card>
       )}
 
-      <CompatibilitySectionsCard analysis={analysis} t={t} />
+      {/* 备份包含的分区（两列网格；与总览「分区构成」同模式） */}
+      <Card>
+        <div className={css.groupHeader}>
+          <span className={css.groupLabel}>{t('import.compatibility.sectionsTitle')}</span>
+          <span className={css.statusSpacer} />
+        </div>
+        <div className={css.sectionGrid}>
+          {analysis.sectionsInZip.map((s) => (
+            <div key={s} className={css.sectionRow}>
+              <span className={css.sectionName}>{sectionLabel(s, t)}</span>
+            </div>
+          ))}
+        </div>
+      </Card>
       {busy && <Banner kind="info">{t('import.compatibility.planning')}</Banner>}
       {error !== null && <ErrorBanner error={error} onRetry={onNext} t={apiT} />}
       <div className={css.actionRow}>
@@ -538,8 +544,6 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
     return (
       <CompatibilityStep
         analysis={analysis}
-        itemCount={importItemCount(imp.plan)}
-        sizeBytes={imp.selectedSize}
         error={error}
         busy={planning}
         onNext={() => { void goPreview() }}
@@ -712,7 +716,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
   }
 
   if (step === 'importing') {
-    // 执行日志与跳过按钮的判定已下沉（ui/import/import-wizard.ts）：
+    // 执行日志与跳过按钮的判定已下沉（ui/import-wizard.ts）：
     // 跳过 = 宿主 kill 该插件子进程 + 清理半装状态 → 该项标记 user-skipped → 继续其余项。
     return (
       <ImportingStep
@@ -778,7 +782,7 @@ export function ImportWizardView(props: ImportWizardViewProps) {
   const { t } = props
   const state = useSyncExternalStore(runStore.subscribe, runStore.getSnapshot)
   const imp = state.import
-  // 阶段输入的选择规则见 ui/import/import-stepper.ts（step 进 importing/result 时以 step 为准，
+  // 阶段输入的选择规则见 ui/import-stepper.ts（step 进 importing/result 时以 step 为准，
   // 否则执行中与完成后都会卡在「4 确认」——用户报告）
   const model = importStepperModel(importStepperSource(imp.step, imp.phase))
   const labels = stageLabels(t)

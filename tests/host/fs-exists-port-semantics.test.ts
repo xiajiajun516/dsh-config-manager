@@ -25,7 +25,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { DshFileSystemFacade } from '../../src/index.ts';
-import { PluginsAdapter, PNPM_PROFILE_DIR, PNPM_WORKSPACE_REL } from '../../src/adapters/plugin/plugins.ts';
+import { PluginsAdapter, PNPM_PROFILE_DIR, PNPM_WORKSPACE_REL } from '../../src/adapters/plugins.ts';
 import { makeContext, makeImportContext } from '../../src/adapters/test-helpers.ts';
 import type { PluginsSection } from '../../src/schema/types.ts';
 

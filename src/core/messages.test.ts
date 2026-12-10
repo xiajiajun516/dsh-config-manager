@@ -1,5 +1,5 @@
 /**
- * 双语消息目录测试（core/messages.ts + ui/i18n/i18n.ts）：
+ * 双语消息目录测试（core/messages.ts + ui/i18n.ts）：
  *  - en 镜像必须覆盖 zh 全部键（编译期已有 Record 类型约束，此处做运行期断言）；
  *  - {param} 插值行为（命中/缺参保留）；
  *  - 未知键回退 zh → 键名（绝不抛错）；
@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { en, makeMsg, zh, zhMsg } from '../core/messages.ts';
-import { uiEn, uiZh, makeUiT, zhUiT } from '../ui/i18n/i18n.ts';
+import { uiEn, uiZh, makeUiT, zhUiT } from '../ui/i18n.ts';
 
 test('messages: en 镜像覆盖 zh 全部键（无缺键/多键）', () => {
   const zhKeys = Object.keys(zh);

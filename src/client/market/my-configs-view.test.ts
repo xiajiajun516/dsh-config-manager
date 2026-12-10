@@ -9,7 +9,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { makeUiT, zhUiT } from '../../ui/i18n/i18n.ts'
+import { makeUiT, zhUiT } from '../../ui/i18n.ts'
 import {
   autoFieldBadges, buildMyItemsView, deriveItemStatus, deriveLoginState, itemStatusBadge,
   itemStatusFromHost, MARKET_SYNC_PR_BRANCH_PREFIX, MY_CONFIG_AUTO_FIELDS, myConfigFormValid,

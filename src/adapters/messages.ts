@@ -111,18 +111,6 @@ export const zh = {
   'adapter.pwMachinePathStripped': '已剥离 {count} 条与本机路径绑定的 pnpm 设置（换机后会指向不存在的目录）：{keys}',
   'adapter.pwMachinePathKept': '保留本机原有的 {count} 条 pnpm 路径设置（不搬运来源机的路径）：{keys}',
   'adapter.pwLocalReadFailed': '读取本机 pnpm-workspace.yaml 失败：{reason}（未写入 —— 避免把本机自己的 pnpm 路径设置清掉）',
-  'adapter.pluginDataDropReason.unsupportedProtocolVersion': 'dsh.dataDirsVersion 协议版本不受当前宿主支持（当前仅支持版本 1）',
-  'adapter.pluginDataDropReason.invalidChildren': 'children 必须是非空数组',
-  'adapter.pluginDataDropReason.maxDepthExceeded': 'children 嵌套深度超过上限（最多 5 层）',
-  'adapter.pluginDataDropReason.childExcludedByParent': '父区域的静态 exclude 直接覆盖了该子区域路径（请删除冗余 exclude 或移除该子区域）',
-  'adapter.pluginDataDropReason.invalidDataDirs': 'dsh.dataDirs 必须是非空数组',
-  'adapter.pluginDataChildParentEscaped': '{name} 的子区域 {path} 解析后的位置不在父区域（{parent}）目录内或跨了不同根：已丢弃该子声明，不产生不确定归属',
-  'adapter.pluginDataChildParentUnavailable': '{name} 的子区域 {path} 所属父区域（{parent}）本轮不可用：已跳过该子区域',
-  'adapter.pluginDataTargetConflict': '恢复目标路径冲突：{path} 在同一导入计划中被多个分区/区域同时写入，已拒绝写入以防误覆盖',
-  'adapter.pluginDataOverlapConflict': '插件 {name} 的区域 {path} 与 {other}（{otherPath}）存在非父子路径重叠或无法确认安全归属（{reason}）：已跳过相关区域，避免重复收集或误覆盖',
-  'adapter.pluginDataEnvInvalid': '{name} 的 {path} 所配置的环境变量 {env} 路径规范化失败（{reason}）：已安全跳过该区域，不回退默认路径',
-  'adapter.pluginDataResolveFail.unsafePath': '配置文件路径不安全（格式非法、越界或经符号链接/junction），已拒绝读取',
-  'adapter.pluginDataResolveFail.invalidValue': '配置键值不是合法安全的路径',
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -215,18 +203,6 @@ export const en: Record<keyof typeof zh, string> = {
   'adapter.pwMachinePathStripped': 'Stripped {count} pnpm setting(s) bound to machine-specific paths (they would point to non-existent directories on another machine): {keys}',
   'adapter.pwMachinePathKept': "Kept this machine's own {count} pnpm path setting(s) (the source machine's paths are never carried over): {keys}",
   'adapter.pwLocalReadFailed': "Failed to read the local pnpm-workspace.yaml: {reason} (nothing was written, so this machine's own pnpm path settings are not dropped)",
-  'adapter.pluginDataDropReason.unsupportedProtocolVersion': 'dsh.dataDirsVersion protocol version is not supported by this host (only version 1 is supported)',
-  'adapter.pluginDataDropReason.invalidChildren': 'children must be a non-empty array',
-  'adapter.pluginDataDropReason.maxDepthExceeded': 'children nesting depth exceeds the limit (max 5 levels)',
-  'adapter.pluginDataDropReason.childExcludedByParent': 'parent static exclude directly covers this child area path (remove the conflicting exclude or the child area)',
-  'adapter.pluginDataDropReason.invalidDataDirs': 'dsh.dataDirs must be a non-empty array',
-  'adapter.pluginDataChildParentEscaped': '{name}: child area {path} resolved outside its parent area ({parent}) or across different roots; dropped to avoid indeterminate ownership',
-  'adapter.pluginDataChildParentUnavailable': '{name}: parent area ({parent}) of child area {path} is unavailable in this run; skipped',
-  'adapter.pluginDataTargetConflict': 'restore target path conflict: {path} is written by multiple sections/areas in the same import plan and was refused to prevent accidental overwrite',
-  'adapter.pluginDataOverlapConflict': 'area {path} of {name} overlaps non-parent-child area {otherPath} ({other}) or cannot be safely verified ({reason}); skipped to prevent duplicate collection or overwrite',
-  'adapter.pluginDataEnvInvalid': '{name}: environment variable {env} for {path} failed path normalization ({reason}); skipped safely without falling back to default path',
-  'adapter.pluginDataResolveFail.unsafePath': 'config file path is unsafe (invalid format, outside home, or via symlink/junction); read refused',
-  'adapter.pluginDataResolveFail.invalidValue': 'the configured key value is not a valid safe path',
 };
 
 registerMessageCatalog({ id: 'adapters-domain', zh, en });

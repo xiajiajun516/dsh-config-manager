@@ -21,9 +21,6 @@ export const zh = {
   'view.recovery': '恢复',
   // 全局 SAFE MODE 横幅（聚合优化：恢复并入「备份与快照」，跨 tab 可见兜底）
   'recovery.banner': '配置修改已被保护：存在未完成的恢复事项。请先处理后继续。',
-  // issue #169：有待处理恢复事项、但写入并未被阻断（safeMode.blocked=false 且无残留锁）时的横幅文案，
-  // 绝不使用「配置修改已被保护」误导用户。
-  'recovery.bannerItemsOnly': '存在待处理的恢复事项（当前写入未被暂停）。请前往处理。',
   'recovery.bannerAction': '去处理',
   // 「有待处理事项」≠「写操作已被暂停」：后者只有 safeMode.blocked 才成立（横幅文案另有一对键）。
   'recovery.requiredHint': '有需要处理的恢复事项',
@@ -42,13 +39,6 @@ export const zh = {
   'recovery.incident.reason': '原因',
   'recovery.incident.decision': '建议',
   'recovery.incident.state': '状态',
-  // 事故处置 5 步流程（Stepper 只画；「现在第几步」由 recovery-flow.ts 的纯函数给）
-  'recovery.flow.label': '事故处置流程',
-  'recovery.flow.list': '事故列表',
-  'recovery.flow.preview': '预览',
-  'recovery.flow.confirm': '确认',
-  'recovery.flow.execute': '执行',
-  'recovery.flow.verify': '校验',
   // 原始状态值 → 用户可懂的中文标签（RecoveryPanel 渲染 incident.state 时映射，未知名回退 unknown）
   'recovery.incident.state.recovering': '恢复中',
   'recovery.incident.state.needsAttention': '需人工处理',
@@ -188,7 +178,7 @@ export const zh = {
   'sessions.unreadableEntries': '读不出 {count}',
   // 问题码 → 用户可读短标签（known-gaps G-24 剩余未做项 ③）：此前直接把机器码
   // （location-mismatch / duplicate-id / format-newer …）拼上屏，中英用户都读不懂；
-  // 映射表在 src/ui/session/session-issue-labels.ts，未知码回落 sessions.issue.unknown，绝不裸渲染。
+  // 映射表在 src/ui/session-issue-labels.ts，未知码回落 sessions.issue.unknown，绝不裸渲染。
   'sessions.issue.duplicateId': '同一会话 id 出现在多个工作区',
   'sessions.issue.locationMismatch': '日志位置与所属工作区不一致',
   'sessions.issue.headerUnreadable': '会话头读不出来',
@@ -450,7 +440,7 @@ export const zh = {
   'rollback.preview.files.empty': '工作区与该回退点一致，无需恢复',
   /* —— T15：**预览态**（点「回退」之前那一屏）的四态文案 ——
    * 判据只来自 preview 字段（available / overwrite / different / missing / reasonCode /
-   * session.restorable + 宿主 canRestore），**禁止解析 detail**；判定函数 = src/ui/rollback/rollback-view.ts 的
+   * session.restorable + 宿主 canRestore），**禁止解析 detail**；判定函数 = src/ui/rollback-view.ts 的
    * rollbackPreviewNote()（一处实现，聊天对话框调用它）。
    * ③a 与 ①② 的「会话仍会回退」变体都**不含**「无需恢复」——点下去真会 fork 子会话，
    * 说「无需恢复」就是假尾句（假尾句禁令）。 */
@@ -626,7 +616,6 @@ export const en: Record<keyof typeof zh, string> = {
   'common.collapse': 'Collapse',
   'view.recovery': 'Recovery',
   'recovery.banner': 'Configuration changes are protected: there is an unfinished recovery item. Resolve it before continuing.',
-  'recovery.bannerItemsOnly': 'There are recovery items that need attention (configuration writes are not paused). Open recovery to handle them.',
   'recovery.bannerAction': 'Go to recovery',
   'recovery.requiredHint': 'Recovery items need handling',
   'recovery.rollbackRecommended': 'Rollback recommended',
@@ -643,12 +632,6 @@ export const en: Record<keyof typeof zh, string> = {
   'recovery.incident.reason': 'Reason',
   'recovery.incident.decision': 'Recommendation',
   'recovery.incident.state': 'State',
-  'recovery.flow.label': 'Incident recovery steps',
-  'recovery.flow.list': 'Incident list',
-  'recovery.flow.preview': 'Preview',
-  'recovery.flow.confirm': 'Confirm',
-  'recovery.flow.execute': 'Execute',
-  'recovery.flow.verify': 'Verify',
   'recovery.incident.state.recovering': 'Recovering',
   'recovery.incident.state.needsAttention': 'Manual action needed',
   'recovery.incident.state.rolledBack': 'Rolled back',

@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyMappingsToSections } from './analyzer.ts';
-import { SessionsAdapter } from '../adapters/sessions/sessions.ts';
+import { SessionsAdapter } from '../adapters/sessions.ts';
 import type { SectionId } from '../schema/types.ts';
 import type { PathMapping } from './types.ts';
 

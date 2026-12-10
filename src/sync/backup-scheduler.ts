@@ -27,7 +27,7 @@ import type { Logger } from '../utils/logger.ts';
 import { engineMsg } from './messages.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import type { RunRegistry } from '../core/run-registry.ts';
-import type { ConfigAdapter, ExportOptions, HostContext, SecretScanner } from '../core/types.ts';
+import type { ConfigAdapter, HostContext, SecretScanner } from '../core/types.ts';
 import type { MutationLockPort } from '../utils/env-lock.ts';
 import type { LockBlockReason } from '../utils/env-lock.ts';
 import { runWithMutationLock, EnvironmentLockUnavailableError, LOCK_BLOCK_MESSAGE, LOCK_BLOCK_BRIEF, lockSkipToken } from '../utils/env-lock.ts';
@@ -282,17 +282,10 @@ export class BackupScheduler {
         // 显式落 exportsDir（与 host 路由同构；Exporter 缺省 outPath 是相对文件名，不落目录）
         // auto 前缀 = 定时备份产物标识：列表来源 Badge + cache-cleaner 豁免 + 保留策略清理依据
         const outPath = join(this.exportsDir, `${AUTO_BACKUP_PREFIX}${formatDateStamp(this.now())}-${randomBytes(3).toString('hex')}.zip`);
-        const hasCustomSections = cfg.sections !== undefined && cfg.sections.length > 0;
-        const exportOpts: ExportOptions = {
+        const { report } = await exporter.export({
           includeSecrets: false, // 恒不含 secret（与自动同步同语义）
           outPath,
-          ...(hasCustomSections ? { only: cfg.sections } : {}),
-          ...(hasCustomSections && cfg.includeItems !== undefined ? { includeItems: cfg.includeItems } : {}),
-          ...(hasCustomSections && cfg.sections?.includes('sessions') && cfg.sessionsLimit !== undefined
-            ? { sessions: { limit: cfg.sessionsLimit } }
-            : {}),
-        };
-        const { report } = await exporter.export(exportOpts);
+        });
         const backupResult: BackupRunResult = {
           status: 'success',
           zip: report.file.name,
@@ -307,10 +300,6 @@ export class BackupScheduler {
           ...(cfg.customSchedule !== undefined ? { customSchedule: cfg.customSchedule } : {}),
           // m-retention：保留用户配置的 GFS 保留策略（同理，不能被运行结果覆盖丢失）
           ...(cfg.retention !== undefined ? { retention: cfg.retention } : {}),
-          // 保留用户自定义的备份分区、区域白名单与会话上限（同理，不能被运行结果覆盖丢失）
-          ...(cfg.sections !== undefined ? { sections: cfg.sections } : {}),
-          ...(cfg.sessionsLimit !== undefined ? { sessionsLimit: cfg.sessionsLimit } : {}),
-          ...(cfg.includeItems !== undefined ? { includeItems: cfg.includeItems } : {}),
           startupMinIntervalMs: cfg.startupMinIntervalMs,
           consecutiveFailures: 0,
           lastRunAt: this.now().toISOString(),

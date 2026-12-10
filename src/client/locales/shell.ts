@@ -17,25 +17,15 @@ export const zh = {
   // 重启之后不再让人重启（真机反馈）：这一句只陈述「本次启动的实际情况」
   'shell.running.restore': '快照恢复',
   'shell.status.idle': '就绪',
-  'shell.status.running': '{count} 个任务运行中',
+  'shell.status.running': '{count} 个任务进行中',
   'shell.status.recovery': '恢复待处理',
   // —— 运行中心（活动抽屉「进行中」段；终止 = 协作式取消）——
-  'shell.status.runningAction': '查看运行中的任务',
+  'shell.status.runningAction': '查看进行中的任务',
   'runs.loading': '正在读取任务列表…',
   'runs.loadFailed': '读取任务列表失败：{message}',
   'runs.empty': '近期没有任何任务（运行中的任务会实时出现在这里）',
-  /* 空态第二句（稿 activity.html 的 empty 态）：本页是内存瞬时态，持久审计在迁移历史 ——
-     不写这句，用户会把「这里空了」读成「记录被删了」。 */
-  'runs.emptyHistoryHint': '已经完成的操作记录在「迁移历史」里。',
-  /* 错误态的两件（稿 error 态）：一颗显式重读钮 + 一句「列表还在」的定心话。
-     产品靠 1.5s 轮询自愈，但没有这颗钮与这句话，用户只能以为整块挂了。 */
-  'runs.reread': '重新读取',
-  'runs.staleList': '列表仍在屏上，只是没能刷新。',
-  /* 执行日志折叠（稿 live 态的「收起」）：默认展开，逐卡记住。 */
-  'runs.logExpand': '展开执行日志',
-  'runs.logCollapse': '收起执行日志',
   'runs.retentionHint': '刚结束的任务只保留 30 分钟。',
-  'runs.runningBadge': '{count} 个运行中',
+  'runs.runningBadge': '{count} 个进行中',
   'runs.awaitingBadge': '{count} 个等待你选择',
   'runs.awaitingDecision': '等待你选择',
   'runs.decideNow': '去选择',
@@ -49,7 +39,7 @@ export const zh = {
   'runs.kind.restore': '快照恢复',
   'runs.kind.profile-switch': '档案切换',
   'runs.kind.recovery': '事故恢复',
-  'runs.status.running': '运行中',
+  'runs.status.running': '进行中',
   'runs.status.done': '已完成',
   'runs.status.failed': '失败',
   'runs.progress.running': '执行中',
@@ -105,11 +95,6 @@ export const en: Record<keyof typeof zh, string> = {
   'runs.loading': 'Loading tasks...',
   'runs.loadFailed': 'Failed to load tasks: {message}',
   'runs.empty': 'No recent tasks (running ones appear here live)',
-  'runs.emptyHistoryHint': 'Finished operations are recorded in Migration history.',
-  'runs.reread': 'Read again',
-  'runs.staleList': 'The list is still on screen; only the refresh failed.',
-  'runs.logExpand': 'Expand execution log',
-  'runs.logCollapse': 'Collapse execution log',
   'runs.retentionHint': 'Finished tasks are kept for 30 minutes only.',
   'runs.runningBadge': '{count} running',
   'runs.awaitingBadge': '{count} waiting for you',

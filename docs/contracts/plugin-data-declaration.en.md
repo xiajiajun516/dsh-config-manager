@@ -32,7 +32,7 @@ All three examples below can be pasted directly into `package.json` (JSON does n
 }
 ```
 
-**What happens**: During a **manual user export** or when explicitly selected in **scheduled backup settings**, DSH collects only files under `~/AppData/Local/MyPlugin/themes` (recursively) into the "Plugin Assets" (`pluginAssets`) section, displayed as "Themes" in the UI and export report. Automatic/scheduled backups do not include plugin data sections by default; users can pick whole sections or individual plugin data areas in the scheduled backup tree picker. Restore writes files back to the same location. If the directory does not exist and `required: true` is not set, it is silently skipped without error.
+**What happens**: During a **manual user export**, DSH collects only files under `~/AppData/Local/MyPlugin/themes` (recursively) into the "Plugin Assets" (`pluginAssets`) section, displayed as "Themes" in the UI and export report. Automatic/scheduled backups only collect built-in critical data (such as memory stores) by default and do not automatically pull in `dsh.dataDirs` declarations. Restore writes files back to the same location. If the directory does not exist and `required: true` is not set, it is silently skipped without error.
 
 ### Example B: Directory Relocated by an Environment Variable, with Exclusions
 
@@ -491,7 +491,7 @@ Built-in sources still shadow declared areas on the same path (`overlap.shadowed
 
 - Read only from **installed plugins** (`profiles/<profile>/node_modules/<pkg>/package.json`).
 - **Uninstalled residue visibility**: Previously declared areas are tracked in the local drift ledger; if a plugin is uninstalled while its data directory remains on disk, export reports surface it instead of silently losing track.
-- **Manual vs automatic backup boundary**: Both `dsh.dataDirs` declarations and built-in plugin data areas are excluded from automatic/scheduled backups by default; users can explicitly select `pluginData` / `pluginAssets` or specific areas under them in manual exports or the scheduled backup tree picker.
+- **Manual vs automatic backup boundary**: `dsh.dataDirs` participates in manual exports / explicit section selection; automatic/scheduled backups keep collecting only built-in `memory` areas by default.
 - **Deterministic area count caps and truncation order**:
   1. Plugins are sorted in code-point lexicographic order by `packageName` (independent of `dependencies` key order, filesystem traversal, or concurrency).
   2. Within each plugin, the original `dataDirs` array order is strictly preserved.

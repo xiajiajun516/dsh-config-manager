@@ -28,7 +28,7 @@ import type {
   RollbackPointSummary,
   RollbackRewindResult,
   RollbackSegmentResult,
-} from './rollback/rollback-point.ts'
+} from './rollback-point.ts'
 
 /**
  * 命令结果（与 @deepseek-ai/dsh-commands 的 `CommandResult` **逐字同形**）。

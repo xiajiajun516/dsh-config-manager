@@ -20,11 +20,11 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { en, zh } from '../i18n/sync-locales.ts'
+import { en, zh } from '../sync-locales.ts'
 
 const DIR = dirname(fileURLToPath(import.meta.url))
 const SECTION_PATH = join(DIR, 'SyncV2Section.tsx')
-const PANEL_PATH = join(DIR, '../views/SyncPanel.tsx')
+const PANEL_PATH = join(DIR, '../SyncPanel.tsx')
 const CSS_PATH = join(DIR, '../../config-manager.module.css')
 
 const sectionRaw = readFileSync(SECTION_PATH, 'utf8')
@@ -142,7 +142,7 @@ test('section-11：用到的类名都在样式表里（漏一个就是运行时�
 /* -------------------------------------------------------------- 挂载点 */
 
 test('section-12：SyncPanel 恰好挂载一次，且没有新增页面', () => {
-  assert.match(panel, /import \{ SyncV2Section \} from '[^']*v2\/SyncV2Section\.tsx'/)
+  assert.match(panel, /import \{ SyncV2Section \} from '\.\/v2\/SyncV2Section\.tsx'/)
   assert.equal(panel.match(/<SyncV2Section /g)?.length, 1)
   // 挂载点在根 div 内部（不在文件外、不是自成页面）
   assert.ok(panel.indexOf('<SyncV2Section ') < panel.lastIndexOf('</div>'))

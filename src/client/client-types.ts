@@ -19,7 +19,7 @@ export type { TranslateNS }
 export interface ConfigManagerSectionInjected {
   api: import('./api.ts').ConfigManagerApi
   /** 远程同步 API（备份与迁移页第 4 个 tab 使用，主 section 注册时注入） */
-  syncApi: import('./sync/api/sync-api.ts').SyncApi
+  syncApi: import('./sync/sync-api.ts').SyncApi
   /** 远程同步 locale（config-manager-sync 命名空间，主 section 注册时注入） */
   syncT: import('@deepseek-ai/dsh-client-ui-slots').TranslateNS<'config-manager-sync'>
   /** 配置市场 API（备份与迁移页第 5 个 tab 使用，主 section 注册时注入） */
@@ -39,8 +39,8 @@ export interface ConfigManagerSectionInjected {
   /** Migration History locale（config-manager-history 命名空间，主 section 注册时注入） */
   historyT: import('@deepseek-ai/dsh-client-ui-slots').TranslateNS<'config-manager-history'>
   /**
-   * 客户端展示层翻译器（`src/ui/i18n/i18n.ts` 的 UiT）：行内/报告类文案用它，设置页文案用 t。
+   * 客户端展示层翻译器（`src/ui/i18n.ts` 的 UiT）：行内/报告类文案用它，设置页文案用 t。
    * **两本字典键域不同**，同名键（如 library.title）在两边各写一次不算重复。
    */
-  uiT: import('../ui/i18n/i18n.ts').UiT
+  uiT: import('../ui/i18n.ts').UiT
 }

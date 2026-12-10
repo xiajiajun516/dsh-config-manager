@@ -8,11 +8,8 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  DATA_DIRS_PROTOCOL_VERSION,
   KNOWN_DECLARED_AREA_KEYS,
-  MAX_DECLARED_AREAS_PER_PACKAGE,
   parseDeclaredAreas,
-  type DataDirDiagnostic,
   type PluginDataDroppedArea,
 } from '../core/plugin-data-registry.ts';
 
@@ -32,7 +29,6 @@ export interface DoctorReport {
   readonly filesScanned: number;
   readonly validAreas: number;
   readonly issues: readonly DoctorIssue[];
-  readonly diagnostics: readonly DataDirDiagnostic[];
 }
 
 export interface DoctorRunOptions {
@@ -77,79 +73,52 @@ const DROP_REASON_GUIDE: Readonly<Record<PluginDataDroppedArea['reason'], { fiel
     reason: '同一插件内存在重复的 id',
     fix: '为重复的区域分配互不相同的 id',
   },
-  'invalid-children': {
-    field: 'children',
-    reason: 'children 必须是非空对象数组',
-    fix: '移除空的 children 字段，或填入至少一个子区域对象',
+  'unknown-parent': {
+    field: 'parent',
+    reason: 'parent 指向不存在或未显式声明 id 的父区域',
+    fix: '确保父区域在同一 dsh.dataDirs 中且已显式写出匹配的 id',
   },
-  'max-depth-exceeded': {
-    field: 'children',
-    reason: 'children 嵌套深度超过上限（最多 5 层）',
-    fix: '合并过深的路径段（例如直接写 "a/b/c"），保持嵌套不超过 5 层',
+  'parent-cycle': {
+    field: 'parent',
+    reason: 'parent 引用构成循环',
+    fix: '打破循环引用，保证父子声明呈严格树形结构',
   },
-  'child-excluded-by-parent': {
-    field: 'exclude',
-    reason: '父区域的静态 exclude 直接覆盖了该子区域路径',
-    fix: '删除父区域上与子区域冲突的 exclude 项，或移除该子区域声明',
+  'parent-not-ancestor': {
+    field: 'path',
+    reason: '子区域解析后的路径不在父区域目录内',
+    fix: '将子区域 path 设为父区域内部的相对子路径，或取消 parent 声明',
+  },
+  'parent-is-cache': {
+    field: 'parent',
+    reason: '父区域 role=cache，默认不进包，无法在其下划分区域',
+    fix: '将父区域改为 config/assets，或改为独立顶层声明',
   },
   'id-required': {
     field: 'id',
     reason: '设置了 allowOutsideHome: true 的区域必须提供固定 id',
     fix: '为该条目补写稳定的 "id" 字段',
   },
-  'unsupported-protocol-version': {
-    field: 'dsh.dataDirsVersion',
-    reason: `dsh.dataDirsVersion 协议版本不受当前宿主支持（当前仅支持版本 ${DATA_DIRS_PROTOCOL_VERSION}）`,
-    fix: `将 dsh.dataDirsVersion 设为 ${DATA_DIRS_PROTOCOL_VERSION} 或省略该字段`,
-  },
-  'invalid-data-dirs': {
-    field: 'dsh.dataDirs',
-    reason: 'dsh.dataDirs 必须是非空数组',
-    fix: '将 dsh.dataDirs 改为非空对象数组，每项至少包含 "path"',
-  },
 };
 
 function findItemIndex(rawItems: readonly unknown[], dropPath: string): number {
-  const m = /^\(dataDirs\[(\d+)\]/.exec(dropPath);
+  const m = /^\(dataDirs\[(\d+)\]\)$/.exec(dropPath);
   if (m !== null) return Number(m[1]) + 1;
-  const matchInTree = (node: unknown, prefix: string): boolean => {
-    if (node === null || typeof node !== 'object' || Array.isArray(node)) return false;
-    const rec = node as { path?: unknown; children?: unknown };
-    if (typeof rec.path === 'string') {
-      const full = prefix === '' ? rec.path : prefix + '/' + rec.path;
-      if (rec.path === dropPath || full === dropPath) return true;
-      if (Array.isArray(rec.children)) {
-        for (const child of rec.children) {
-          if (matchInTree(child, full)) return true;
-        }
-      }
-    }
-    return false;
-  };
   for (let i = 0; i < rawItems.length; i += 1) {
-    if (matchInTree(rawItems[i], '')) return i + 1;
+    const rec = rawItems[i] as { path?: unknown } | null;
+    if (rec !== null && typeof rec === 'object' && typeof rec.path === 'string' && rec.path === dropPath) {
+      return i + 1;
+    }
   }
   return 0;
 }
 
 function findItemIndexByPath(rawItems: readonly unknown[], relPath: string): number {
-  const matchInTree = (node: unknown, prefix: string): boolean => {
-    if (node === null || typeof node !== 'object' || Array.isArray(node)) return false;
-    const rec = node as { path?: unknown; children?: unknown };
-    if (typeof rec.path === 'string') {
-      const normSeg = rec.path.trim().replace(/\/+$/, '');
-      const full = prefix === '' ? normSeg : prefix + '/' + normSeg;
-      if (full === relPath || rec.path === relPath) return true;
-      if (Array.isArray(rec.children)) {
-        for (const child of rec.children) {
-          if (matchInTree(child, full)) return true;
-        }
-      }
-    }
-    return false;
-  };
   for (let i = 0; i < rawItems.length; i += 1) {
-    if (matchInTree(rawItems[i], '')) return i + 1;
+    const rec = rawItems[i] as { path?: unknown } | null;
+    if (rec !== null && typeof rec === 'object' && typeof rec.path === 'string') {
+      const norm = rec.path.replaceAll('\\', '/').replace(/\/+$/, '');
+      if (norm === relPath || rec.path === relPath) return i + 1;
+    }
   }
   return 0;
 }
@@ -183,36 +152,22 @@ export function inspectDeclaredManifest(packageName: string, manifest: unknown):
     });
     return { validAreas: 0, issues };
   }
-  const rawVersion = (dsh as { dataDirsVersion?: unknown }).dataDirsVersion;
-  if (rawVersion !== undefined && rawVersion !== DATA_DIRS_PROTOCOL_VERSION) {
-    const guide = DROP_REASON_GUIDE['unsupported-protocol-version'];
-    issues.push({
-      severity: 'error',
-      packageName,
-      index: 0,
-      field: guide.field,
-      code: 'unsupported-protocol-version',
-      reason: guide.reason,
-      fix: guide.fix,
-    });
-    return { validAreas: 0, issues };
-  }
   const raw = (dsh as { dataDirs?: unknown }).dataDirs;
   if (raw === undefined) return { validAreas: 0, issues };
-  if (!Array.isArray(raw) || raw.length === 0) {
+  if (!Array.isArray(raw)) {
     issues.push({
       severity: 'error',
       packageName,
       index: 0,
       field: 'dsh.dataDirs',
       code: 'invalid-data-dirs',
-      reason: 'dsh.dataDirs 必须是非空数组',
-      fix: '将 dsh.dataDirs 改为非空对象数组，每项至少包含 "path"',
+      reason: 'dsh.dataDirs 必须是数组',
+      fix: '将 dsh.dataDirs 改为对象数组，每项至少包含 "path"',
     });
     return { validAreas: 0, issues };
   }
 
-  const parsed = parseDeclaredAreas(packageName, manifest, { unlimitedWarnings: true });
+  const parsed = parseDeclaredAreas(packageName, manifest);
   for (const drop of parsed.dropped) {
     const guide = DROP_REASON_GUIDE[drop.reason];
     issues.push({
@@ -225,64 +180,40 @@ export function inspectDeclaredManifest(packageName: string, manifest: unknown):
       fix: guide.fix,
     });
   }
-  if (parsed.areasTruncated > 0) {
-    issues.push({
-      severity: 'error',
-      packageName,
-      index: 0,
-      field: 'dsh.dataDirs',
-      code: 'declaration.area-cap-exceeded',
-      reason: `声明区域总数超过单插件上限 ${MAX_DECLARED_AREAS_PER_PACKAGE}（超出 ${parsed.areasTruncated} 条将被截断）`,
-      fix: `合并过细的区域声明，使单插件总区域数不超过 ${MAX_DECLARED_AREAS_PER_PACKAGE}`,
-    });
-  }
 
   for (const warn of parsed.warnings) {
     const idx = findItemIndexByPath(raw, warn.path);
     if (warn.field === 'unknownKey') {
       issues.push({
-        severity: 'error',
+        severity: 'warning',
         packageName,
         index: idx,
         field: warn.value,
-        code: 'declaration.unknown-key',
+        code: 'unknown-key',
         reason: `存在未识别字段 "${warn.value}"（可能是拼写错误，运行时将被忽略）`,
         fix: `检查拼写并对照合法字段列表（${[...KNOWN_DECLARED_AREA_KEYS].join(', ')}）删除或更正`,
       });
     } else if (warn.field === 'include' || warn.field === 'exclude' || warn.field === 'env') {
       issues.push({
-        severity: 'error',
+        severity: 'warning',
         packageName,
         index: idx,
         field: warn.field,
-        code: 'declaration.pattern-ignored',
+        code: 'pattern-ignored',
         reason: `${warn.field} 中包含不生效项 "${warn.value}"`,
         fix: warn.field === 'env'
           ? 'env 数组只允许非空环境变量名字符串'
-          : 'include/exclude 只允许相对该区域路径的安全相对路径（不含反斜杠、?/[...]/{a,b}/前导 !）',
+          : 'include/exclude 只允许相对该区域路径的安全相对路径',
       });
     } else {
       issues.push({
-        severity: 'error',
+        severity: 'warning',
         packageName,
         index: idx,
         field: warn.field,
-        code: 'declaration.field-ignored',
+        code: 'field-ignored',
         reason: `字段 ${warn.field} 的值（${warn.value}）不合法，将按缺省值处理`,
         fix: `对照 docs/contracts/plugin-data-declaration.md 修正字段 ${warn.field} 的类型或枚举值`,
-      });
-    }
-  }
-  for (const area of parsed.areas) {
-    if (area.allowOutsideHome === true && area.envOverrides === undefined && area.resolve === undefined) {
-      issues.push({
-        severity: 'warning',
-        packageName,
-        index: findItemIndexByPath(raw, area.relPath),
-        field: 'allowOutsideHome',
-        code: 'declaration.unused-field',
-        reason: '声明了 allowOutsideHome: true，但未配置 env 或 resolve，该开关不会生效',
-        fix: '若目录可能被搬移到主目录外，请补充 env 或 resolve；否则删除 allowOutsideHome',
       });
     }
   }
@@ -372,14 +303,7 @@ export async function runDoctorCommand(
   }
 
   const ok = issues.every((i) => i.severity !== 'error');
-  const diagnostics: DataDirDiagnostic[] = issues.map((i) => ({
-    code: i.code,
-    severity: i.severity,
-    packageName: i.packageName,
-    field: i.field,
-    message: i.reason,
-  }));
-  const report: DoctorReport = { ok, filesScanned, validAreas, issues, diagnostics };
+  const report: DoctorReport = { ok, filesScanned, validAreas, issues };
   if (options.json === true) {
     io.log(JSON.stringify(report, null, 2));
   } else if (issues.length === 0) {

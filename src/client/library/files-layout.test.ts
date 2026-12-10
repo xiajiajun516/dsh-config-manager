@@ -56,9 +56,7 @@ test('布局-03 产物库的纵向 flex 链：列表可伸展填充、工具栏�
   const list = ruleBody('.artifactList');
   assert.ok(list !== null, '.artifactList 规则必须存在');
   // 2026-10-04 用户要求：列表高度**永远是最大状态**（哪怕只有一两行）+ 空态/加载态同契约
-  // 2026-12-09 还原：basis 必须 0 —— 实测 1 1 auto 以内容高为基准，只吃掉一部分剩余空间，
-  // 页脚因此比稿高 18px。语义仍是「列表吃掉剩余高度」，只是基准从内容改成 0。
-  assert.match(list, /flex:\s*1 1 0/, '列表必须吃掉剩余高度（basis 0：1 1 auto 会让页脚提前 18px）');
+  assert.match(list, /flex:\s*1 1 auto/, '列表必须吃掉剩余高度（否则行数少时底栏吊在半空、下面一大片空洞）');
   assert.match(list, /overflow-y:\s*auto/, '列表自己滚动（页面不整页滚）');
   assert.match(list, /min-height:\s*0/, 'flex 子项必须可收缩，否则溢出而不是滚动');
   // 工具栏（筛选 + 搜索）与底栏是 flex:none，只有列表吃掉剩余高度

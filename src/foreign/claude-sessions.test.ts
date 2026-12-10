@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { readSessionLogShapeFromBytes } from '../utils/session/session-log.ts';
+import { readSessionLogShapeFromBytes } from '../utils/session-log.ts';
 import { projectKeyOf } from '../core/session-select.ts';
 import { dshSessionLogName, transcodeClaudeSession } from './claude-sessions.ts';
 

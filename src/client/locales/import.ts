@@ -22,10 +22,6 @@ export const zh = {
   'import.select.file': '已选择：{name}',
   'import.compatibility.title': '兼容性',
   'import.compatibility.score': '兼容性评分：{score}',
-  // 包的规模两行（与分区数并列）：条目数 = 逐分区计划项求和；体积 = 已选 ZIP 的 File.size。
-  // 体积只显示、不参与任何判断，且必须经 formatBytes 格式化（禁止裸字节数）。
-  'import.compatibility.items': '条目 {count} 个',
-  'import.compatibility.size': '体积 {size}',
   // 评分口径（W3 R-4）：只列真正参与评分的四类原因；路径与密钥是独立徽章，不进评分。
   'import.compatibility.hint': '评分只看备份格式、DSH 版本方向、平台与包内缺失分区，不阻断导入；具体原因见下方逐条说明。',
   // —— 分析页「备份包含可执行文件」清单（默认折叠，标题同行给总数，展开后按分区分组） ——
@@ -145,8 +141,6 @@ export const en: Record<keyof typeof zh, string> = {
   'import.select.file': 'Selected: {name}',
   'import.compatibility.title': 'Compatibility',
   'import.compatibility.score': 'Compatibility score: {score}',
-  'import.compatibility.items': '{count} {count, plural, item|items}',
-  'import.compatibility.size': 'Size {size}',
   'import.compatibility.hint': 'The score only reflects the backup schema, DSH version direction, platform and sections missing from the package. It never blocks the import — see the reasons below.',
   'import.executableEntries.title': 'The backup contains executable files; this plugin will not run them',
   'import.executableEntries.count': '({count} files)',

@@ -1,17 +1,17 @@
 /**
  * 「我的配置」登录卡 —— t49 物理拆分：从 MyConfigsView.tsx 的 renderLoginCard 段（含
  * renderDeviceCode 片段）原样提取，行为/视觉不变。device flow 状态机在
- * ../../ui/overview/my-configs-view.ts（t44 下沉），请求编排与定时器仍在 MyConfigsView.tsx。
+ * ../../ui/my-configs-view.ts（t44 下沉），请求编排与定时器仍在 MyConfigsView.tsx。
  * 本文件无状态、不发起请求：只按 loginView / github 渲染，并把「开始 / 取消」上抛给容器。
  */
 import type { ReactNode } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import { MARKET_UPSTREAM_OWNER, MARKET_UPSTREAM_REPO } from '../../market/upstream.ts'
-import { computeGithubLoginView } from '../sync/store/sync-view.ts'
-import type { UiT } from '../../ui/i18n/i18n.ts'
-import type { MyGithubFlowState } from '../../ui/overview/my-configs-view.ts'
-import { Badge, Banner, Button, Card, Chip } from '../common/primitives/ui.tsx'
-import { Skeleton } from '../common/feedback/Skeleton.tsx'
+import { computeGithubLoginView } from '../sync/sync-view.ts'
+import type { UiT } from '../../ui/i18n.ts'
+import type { MyGithubFlowState } from '../../ui/my-configs-view.ts'
+import { Badge, Banner, Button, Card } from '../common/ui.tsx'
+import { Skeleton } from '../common/Skeleton.tsx'
 import type { LoginView } from './my-configs-view.ts'
 import css from '../config-manager.module.css'
 
@@ -82,11 +82,8 @@ export function MyConfigsLoginCard({ loginView, github, t, uiT, onStart, onCance
       <div className={css.marketLoginRow}>
         <Badge kind="ok">{t('myconfigs.login.loggedInAs', { login: loginView.login })}</Badge>
       </div>
-      {/* 中间行是**固定事实**（收录目标永远是官方市场仓库），不是状态 → 用中性 `Chip`（灰底），
-          与上下两行的绿 `Badge` 区分开。稿里三行是「绿 · 蓝灰 · 绿」；此前写 `kind="info"` 会读成
-          「这一行是某种状态」，三行同色反而让层级消失。Chip 与 Badge 盒模型逐字对齐（19px pill）。 */}
       <div className={css.marketLoginRow}>
-        <Chip>{t('myconfigs.login.targetRepo', { repo: targetRepo })}</Chip>
+        <Badge kind="info">{t('myconfigs.login.targetRepo', { repo: targetRepo })}</Badge>
       </div>
       <div className={css.marketLoginRow}>
         {loginView.repoExists

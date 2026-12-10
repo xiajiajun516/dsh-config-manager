@@ -36,7 +36,7 @@ import { fileURLToPath } from 'node:url';
 import { zstdCompressSync } from 'node:zlib';
 
 import { createAdapters } from '../adapters/index.ts';
-import { resetAttachmentsScanCache } from '../adapters/attachments/attachments.ts';
+import { resetAttachmentsScanCache } from '../adapters/attachments.ts';
 import { makeContext } from '../adapters/test-helpers.ts';
 import { Exporter } from '../core/exporter.ts';
 import { zhMsg } from '../core/messages.ts';

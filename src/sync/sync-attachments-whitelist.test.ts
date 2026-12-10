@@ -19,8 +19,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 
-import { AttachmentsAdapter, resetAttachmentsScanCache } from '../adapters/attachments/attachments.ts';
-import { SessionsAdapter } from '../adapters/sessions/sessions.ts';
+import { AttachmentsAdapter, resetAttachmentsScanCache } from '../adapters/attachments.ts';
+import { SessionsAdapter } from '../adapters/sessions.ts';
 import { makeContext } from '../adapters/test-helpers.ts';
 import { zhMsg } from '../core/messages.ts';
 import { encodeZstdFrame, zstdAvailable } from '../utils/zstd-frame.ts';
