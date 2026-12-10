@@ -33,6 +33,8 @@ import { renderMarketPageScreen } from './market-page-screens.tsx'
 /* 市场复核页的**带冲突变体**（单屏，独立文件：原 market-page-screens.tsx 当时有他人 staged 改动，
    不在它里面加屏，避免提交时卷走别人的数据）。 */
 import { renderMarketDetailConflictScreen, renderMarketDetailFidelityScreen } from './market-detail-conflict.tsx'
+/* market-install 的**下载中**变体：稿 baked 是 download 档，原夹具却渲染复核态（阶段不匹配）。 */
+import { renderMarketInstallDownloadScreen } from './market-install-download.tsx'
 /* three-pages 空间夹具（7 屏：运行中 2 / 迁移历史 1 / 关于 3 / 首页最近活动 1）同样单独成文件。 */
 import { renderThreePagesScreen } from './three-pages-screens.tsx'
 
@@ -628,6 +630,8 @@ function render() {
   if (renderThreePagesScreen(screen, root, t, uiT)) return
 
   if (renderSyncPageScreen(screen, root, t, uiT)) return
+
+  if (renderMarketInstallDownloadScreen(screen, root, t, uiT)) return
 
   if (renderMarketDetailConflictScreen(screen, root, t, uiT)) return
 

@@ -1,0 +1,55 @@
+{
+  "screen": "market-install-download",
+  "designScreen": "market-install",
+  "designState": "baked",
+  "space": "market-chat",
+  "slot": "562×664",
+  "slotDiffPct": 8.38,
+  "threshold": 8,
+  "blocks": [
+    {
+      "sel": ".mc-head",
+      "rect": "562×44 @(0,0)",
+      "areaPct": 6.63,
+      "bandDiffPct": 52.81,
+      "ppContribution": 3.5
+    },
+    {
+      "sel": ".sy-card",
+      "rect": "562×110 @(0,144)",
+      "areaPct": 16.57,
+      "bandDiffPct": 10.08,
+      "ppContribution": 1.67
+    },
+    {
+      "sel": ".sy-head",
+      "rect": "562×50 @(0,54)",
+      "areaPct": 7.53,
+      "bandDiffPct": 15.65,
+      "ppContribution": 1.18
+    },
+    {
+      "sel": ".hm-wire-steps",
+      "rect": "562×20 @(0,114)",
+      "areaPct": 3.01,
+      "bandDiffPct": 21.77,
+      "ppContribution": 0.66
+    },
+    {
+      "sel": ".sy-hint",
+      "rect": "562×18 @(0,263)",
+      "areaPct": 2.71,
+      "bandDiffPct": 16.2,
+      "ppContribution": 0.44
+    },
+    {
+      "sel": "稿末尾空白",
+      "rect": "562×383 @(0,281)",
+      "areaPct": 57.68,
+      "bandDiffPct": 0,
+      "ppContribution": 0
+    }
+  ],
+  "blocksSumPp": 7.45,
+  "uncoveredPp": 0.93
+}
