@@ -15,7 +15,7 @@ import type { ReactNode } from 'react'
 import type { TranslateNS } from '../../client-types.ts'
 import type { SectionId } from '../../../schema/types.ts'
 import type { UiT } from '../../../ui/i18n/i18n.ts'
-import { Badge, Banner, Card, Spinner } from '../../common/primitives/ui.tsx'
+import { Badge, Banner, Spinner } from '../../common/primitives/ui.tsx'
 import { Select } from '../../common/primitives/Select.tsx'
 import { RefreshIcon } from '../../common/primitives/Icon.tsx'
 import { Collapse } from '../../common/primitives/Motion.tsx'
@@ -125,8 +125,7 @@ export function SyncChannelCard({
   const workdirState = workdirStateKey(statusInfo?.workDir)
   const showWorkdirCard = channel === 'git' && workdirState !== null && workdirState !== 'workdir.match'
   return (
-    <>
-      <SyncChannelEntryCard
+    <SyncChannelEntryCard
         t={t} channel={channel} statusInfo={statusInfo} remoteReady
         repoUrl={repoUrl} webdavUrl={webdavUrl} s3Endpoint={s3Endpoint} gistId={gistId}
         onOpen={handlers.onOpenConfig}
@@ -142,9 +141,9 @@ export function SyncChannelCard({
         expanded={expanded}
         contentId={contentId}
         onToggleExpanded={handlers.onToggleExpanded}
-      />
-      <Collapse open={expanded} id={contentId} className={css.syncChannelBody}>
-        <Card className={css.syCard}>
+      >
+        <Collapse open={expanded} id={contentId} className={css.syncChannelBody}>
+        <div className={css.syChBody}>
           {/* 稿（sync-main.html）的通道卡里**没有**「同步分区」摘要行：分区 / 加密 / 设置入口
               全在「同步设置」弹窗内，卡内只留一行动作。这一行删掉即与稿对齐，
               同一条事实不再在卡上占 40px（信息仍在弹窗里，功能没少）。 */}
@@ -225,7 +224,7 @@ export function SyncChannelCard({
             <SyncActivityBar phase={syncPhase} t={t} progress={progress} onCancel={onCancelSync} />
           )}
           {/* 快照下拉 + 刷新 + 测试连接已并进上面的动作行右端（`.sySnap`），这里不再单独占一行。 */}
-        </Card>
+        </div>
         {/* issue #79：工作副本（git 专属；确认弹窗 / 宿主调用 / 回执全在 WorkDirCard） */}
         {showWorkdirCard && (
           <WorkDirCard t={t} api={api} workDir={statusInfo?.workDir} busy={busyAny} onChanged={handlers.onWorkDirChanged} />
@@ -233,6 +232,6 @@ export function SyncChannelCard({
         {/* issue #59：远端快照列表不完整时的常驻告知（push 报成功但列表为空时，这里是唯一线索） */}
         <UnreadableSnapshotsBanner items={cs.unreadableSnapshots} t={t} />
       </Collapse>
-    </>
+    </SyncChannelEntryCard>
   )
 }

@@ -8,6 +8,7 @@
  */
 import { useState } from 'react'
 import type { TranslateNS } from '../../client-types.ts'
+import type { ReactNode } from 'react'
 import { Button } from '../../common/primitives/ui.tsx'
 import { ExpandChevron } from '../../common/primitives/Icon.tsx'
 import { MoreMenu } from '../../common/primitives/MoreMenu.tsx'
@@ -30,7 +31,7 @@ const MENU_CLEAR = 'clear'
 const MENU_RESTORE = 'restore'
 
 /** 同步通道入口卡：通道名（标题）+ 配置状态 + 状态事实行 + 打开配置弹窗 + 断开该通道配置。 */
-export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repoUrl, webdavUrl, s3Endpoint, gistId, onOpen, onClear, onRunSync, onRetryUnlanded, busy, onOpenAutosync, onOpenSettings, onOpenRestore, pendingCount, expanded, contentId, onToggleExpanded, unlanded }: {
+export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repoUrl, webdavUrl, s3Endpoint, gistId, onOpen, onClear, onRunSync, onRetryUnlanded, busy, onOpenAutosync, onOpenSettings, onOpenRestore, children, pendingCount, expanded, contentId, onToggleExpanded, unlanded }: {
   t: TranslateNS<'config-manager-sync'>
   channel: SyncChannel
   statusInfo: SyncStatusResponse | null
@@ -61,6 +62,9 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
    * 想的是两件事（「我要改同步范围」/「我要看它为什么没跑」）。
    */
   onOpenSettings?: () => void
+  /** 卡体（折叠区）由壳层传入，渲染在**同一张卡的 DOM 里** —— 稿是 `section.sy-card > head + body`，
+      分成两个盒子就会出现「上下两段边框/两个圆角」的接缝。 */
+  children?: ReactNode
   /** 打开「回到某一版」弹窗（SY-12）；`undefined` = 不出这条菜单项 */
   onOpenRestore?: () => void
   /**
@@ -268,6 +272,7 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
           用户得比对两遍才知道是不是同一状态。 */}
       {/* 稿（sync-main.html 卡头）没有「当前地址」一行：远端地址在「配置」弹窗里看，
           卡头只留通道名 + 待推数 + 连接状态（用户裁定：按稿还原通道面板）。 */}
+      {children}
     </div>
   )
 }

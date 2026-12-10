@@ -9182,22 +9182,10 @@ button.profileRowMain:hover {
    · Collapse 的 wrapper 用负 margin 吃掉 grid gap；
    · 卡体上两角抹平、上边框去掉。
    Collapse 收起时 wrapper 不渲染，卡头自动恢复完整圆角（`+` 选择器失配）。 */
-.syncPage .syCard:has(+ .syncChannelBody) {
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
-  border-bottom-color: transparent;
-}
-.syncPage .syncChannelBody { margin-top: -12px; }
-.syncPage .syncChannelBody .syCard {
-  border-top: 0;
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
-  /* 卡体是 `<Card>`（原语自带 12px 内距 + 8px 子元素间距），稿的卡体没有内距：
-     标题/行/动作行各自带 14/18/10、7/18、10/18 的内距。不清掉会多出 12px 边和 8px 缝。 */
-  padding: 0;
-  display: block;
-  gap: normal;
-}
+/* 卡头与卡体现在是**同一个 DOM 盒子**（`section.sy-card` 内 head + body），
+   所以不需要拼缝用的圆角/负 margin 技巧：卡体只要一条上分隔线。 */
+.syncPage .syChBody { border-top: 1px solid var(--cm-line-3); }
+.syncPage .syncChannelBody { margin-top: 0; }
 
 /* 通道卡与概览卡复用了旧原语 `<Card>`（渲染成 `class="card syCard"`），而同步页里
    `.syncPage .card` 是**两段选择器**，优先级压过单段的 `.syCard`（padding/gap/背景/边框全被它拿回去）。
