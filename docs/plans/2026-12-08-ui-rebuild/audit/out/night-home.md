@@ -283,3 +283,45 @@ node docs/plans/2026-12-08-ui-rebuild/audit/style-diff.mjs --space home-page --s
 - `node audit/harness/build.mjs` → `0`
 - `node audit/style-diff.mjs --space home-page --screen import-detail` → `0`
 - 其余 6 屏为前几轮既有产物（同名 json/md 在 `audit/out/`），本轮未重跑，数字以盘上文件为准。
+
+
+---
+
+## 10 12-10 复测修订（本节取代 §2 / §4 的数字）
+
+**口径**：2026-12-10 19:22，以当前工作区 `module.css` 为准（工作区还有 market / sync 未提交改动，不涉本空间 7 屏的类）。
+命令（一次启动跑完 7 屏）：`node audit/style-diff.mjs --space home-page --screens home,picker,schedule,export,import,import-detail,foreign --md out/home-final.md`
+
+| 屏 | 改 | 折叠 | 缺/多 | 文案 | 与 12-09 比 |
+| --- | --- | --- | --- | --- | --- |
+| home | 544 | 131 | 0/0 | 11 | 持平 |
+| picker | 441 | 110 | 4/2 | 28 | 持平 |
+| schedule | 343 | 83 | 1/1 | 16 | −3 |
+| **export** | **122** | 81 | 4/0 | 33 | **−314（−29）** ← 已施工，页级 `.exportPage` + 内距/行档 |
+| import | 90 | 43 | 2/0 | 0 | 持平 |
+| import-detail | 139 | 79 | 3/0 | 5 | 持平 |
+| foreign | 395 | 113 | 2/0 | 16 | 持平 |
+| **合计** | **2 074** | **640** | **16 / 3** | **109** | 改 −317 |
+
+640 条折叠声明按「属性 + 稿值 + 实现值」去重 = **252 条规则候选**（12-09 是 254）。
+
+### 收益前 7 组（按规则命中行数，共 800 行 = 38.6%）
+
+| 命中 | 组件 | 屏 |
+| --- | --- | --- |
+| 201 | 外部来源·来源行 | foreign |
+| 164 | 分区行 | schedule |
+| 120 | 树行 | picker |
+| 116 | 活动行 | home |
+| 79 | 树分组标题 | picker |
+| 60 | 活动结果列 | home |
+| 60 | 树行名 | picker |
+
+### 施工顺序（更新）
+
+1. **5 个 token 值**（二级文本色 / 正文字号 / 行高 / 卡片描边 / 卡片 overflow）——约 300 行一起消，且同值也出现在 sync / env 空间
+2. **行盒模型**（`padding 14 → 10` + 行高）→ 吃 表里 4 组行（来源行 / 分区行 / 树行 / 活动行）约 600 行
+3. **卡片壳**（radius 16 / border .12 / overflow hidden）→ 覆盖 5 屏
+4. 各屏独有块最后做
+
+§4 的「前 6 组 1 128 行（47%）」是 12-09 口径（含已施工的 export 436 行），已不适用于当前代码。
