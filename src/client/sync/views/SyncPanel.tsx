@@ -91,7 +91,7 @@ import type { SelectionSection } from '../../../ui/selection/selection-model.ts'
 import type { ExportPreviewResponse } from '../../api.ts'
 // 同步历史面板按稿移除（用户裁定），`SyncLogList` 不再挂载；组件本身保留给任务面板复用。
 import { SyncPushDialogs } from './SyncPushDialogs.tsx'
-import { SyncV2Section } from '../v2/SyncV2Section.tsx'
+// Sync 2.0 区块按稿移除（用户裁定），`SyncV2Section` 不再挂载；组件本身保留。
 import { SyncDiffDialog } from '../dialogs/SyncDiffDialog.tsx'
 import { SyncRestoreDialog } from '../dialogs/SyncRestoreDialog.tsx'
 import { SyncPageTop } from './SyncPageTop.tsx'
@@ -337,7 +337,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   /** 一键同步阶段（null = 空闲）：'preview' 拉远端快照预览、'sync' 差异确认/导入；只驱动文案 */
   const [syncPhase, setSyncPhase] = useState<'preview' | 'sync' | null>(null)
   /** v2 任务卡的刷新信号：主按钮跑完一轮后 +1，让 Sync 2.0 区块重取任务（不新增轮询）。 */
-  const [v2Refresh, setV2Refresh] = useState(0)
+  // v2 区块已按稿移除，刷新信号随之停用（保留 setter 供未来的任务面板复用）。
   /** issue 140：确认弹窗里的「强制推送」（内容没变也新建快照）。只影响这一次推送，不持久化。 */
   const [forcePush, setForcePush] = useState(false)
   /**
@@ -1132,7 +1132,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
       else toast.error(notice.text)
       // v1 状态与 v2 任务卡都刷：用户在任一处看不到「刚发生了什么」，就等于没发生。
       await loadStatus()
-      setV2Refresh((tick) => tick + 1)
+      // v2 区块已按稿移除，这里不再触发它的刷新信号。
     } catch (err) {
       toast.error(t('toast.syncV2Unavailable', { reason: redact(err instanceof Error ? err.message : String(err)) }))
     }
@@ -1425,7 +1425,8 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
           {/* Sync 2.0（实验）：任务进度 / 概览 / 设备三块。缺省收起 —— 今天 6/10 条 v2 端点回
               「读不出」（缺数据源），摊开会是一屏读不出；展开才取数、手动刷新，无轮询。
               页落位不变：仍是 sync 页内的一个区块，不新增页面（DESIGN.md 四页约束）。 */}
-          <SyncV2Section api={api} t={t} refreshSignal={v2Refresh} />
+          {/* Sync 2.0（实验）区块按稿移除（用户裁定）：稿的同步页没有这一行。
+              组件 `SyncV2Section` 保留（任务面板 / 设备信息仍有落点）。 */}
 
           {/* SY-10：差异预览（只读；六类对象差异，`unknown` 单独成组） */}
           <SyncDiffDialog open={diffOpen} api={api} t={t} onClose={() => { setDiffOpen(false) }} />

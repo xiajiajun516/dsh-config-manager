@@ -45,7 +45,6 @@ export function AddChannelCard({ t, channels, onPick }: {
       <button type="button" className={css.addChannelCard} onClick={() => { setOpen(true) }}>
         <Icon name="probe" size={14} />
         <span className={css.addChannelLabel}>{t('addChannel.title')}</span>
-        <span className={css.addChannelHint}>{channels.map((c) => t(SYNC_CHANNEL_LABEL_KEY[c])).join(' / ')}</span>
       </button>
       <Modal open={open} onClose={() => { setOpen(false) }} title={t('addChannel.title')}>
         <Modal.Header title={t('addChannel.title')} onClose={() => { setOpen(false) }} closeLabel={t('common.close')} />
