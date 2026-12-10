@@ -816,3 +816,37 @@ CSS 批落地后从 12.46 降到 **11.73%**；预测 7.3~8.0 未兑现（见 §�
 - **PASS**：restore/diff 改判（含 classList 实证与对照组零影响）；sync 终盘四类合计 13；banners 迁移依据（34.88pp / 93%）；cleanup 12.31 下限与尺寸独值 12.87；profile-drawer 依据更正与方法论。
 - **FAIL**：restore 16.55 / diff 22.56 仍未进门；`sync-banners` 在 mock 补齐前不可引用。
 - **NOT VERIFIED**：两屏剩余块的构成（工兵在拆）；`width 562` 放开 `!important` 后的收益；补 `entries` mock 后 banners 的真实值。
+
+---
+
+# 终版 18（2026-12-10 01:2x · `sync-confirm` 改判 + 终盘四类更新）
+
+## 一、`sync-confirm`：从「结构差」改为「**夹具数据不足**」
+
+同步页重构查清：**手风琴 + 折叠实现里本来就有** —— `SyncConfirmView.tsx:136` `groupSyncConfirmItems(displayItems)`、`:138` `collapsed` 状态、`:331` `open = collapsed[group.key] !== true`；分组键就是 `item.adapter`（`sync-confirm-groups.ts:30` `SyncConfirmGroupKey = SectionId | 'danger' | 'unknown'`）。
+而夹具 11 项**全是 `adapter:'settings'`** ⇒ DOM 只出**一组「设置 11 项」**；稿是**三组**（配置 3 / 插件 4 / 会话 2，第 2 组折叠、item 高全 0）。
+
+⇒ 7.57pp 里最大一块是「1 组 ↔ 3 组」，**补夹具数据比改代码便宜、风险为零**（P1 只动夹具）。推算 **2~4pp**，而它差 **2.86pp** 就进门。
+P2/P3（批量按钮移到顶部、行内 tag + 行高 34/46）待 P1 实测后再定。
+
+**必带提醒**：补三组后列表从 557 矮到 ~420、底部按钮上移 ⇒ **整屏纵向重排**，验收必须**同时给整槽位与清单区两个口径**（第 8 个判据坑）。
+与 `sync-conflict` 的耦合：`SyncConflictDetail` 搜 `conflictGroup / conflictList / groupSyncConfirmItems` **0 命中**，只共用样式类名；P2/P3 新增类**不要叫 `conflictGroup*`**。
+
+## 二、`sync` 终盘四类（合计 13，最终版）
+
+| 类 | 数 | 屏 |
+| --- | ---: | --- |
+| 达标 | 1 | `sync-v2-tasks` 9.34 |
+| CSS 已到顶 | 1 | `sync-settings` 12.46（上界 1.7 < 缺口 2.46） |
+| **结构差** | **7** | conflict 10.45 / workdir 10.42 / channel-menu 13.45 / main 18.66 / autosync 24.49 / channel-config 29.52 / push-preview 41.98 |
+| **夹具数据不足** | **1** | `sync-confirm` 12.86（补三组即可，推算 2~4pp） |
+| 夹具限制 | 1 | `sync-banners` 37.49 |
+| 可比、部分改善 | 2 | `sync-restore` 16.55 / `sync-diff` 22.56 |
+
+**纯 CSS 只剩 settings 底部按钮 1.7pp，不够 2.46pp 缺口**；`sync-confirm` 是唯一「只动夹具就可能进门」的屏（差 2.86pp）。
+
+## 终版 18 的 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：`sync-confirm` 改判带三处源码定位（分组/折叠/键类型）与夹具数据事实；终盘四类合计 13 且结构差 8→7、新增夹具数据不足 1。
+- **FAIL**：`sync-confirm` 仍 12.86（P1 未落）。
+- **NOT VERIFIED**：P1 补三组后的真实像素（2~4pp 是推算）；`sync-diff` 的 12.56pp 缺口是否可能靠内容补齐（缺口 > 内容空间 11.46）。
