@@ -9192,6 +9192,11 @@ button.profileRowMain:hover {
   border-top: 0;
   border-top-left-radius: 0;
   border-top-right-radius: 0;
+  /* 卡体是 `<Card>`（原语自带 12px 内距 + 8px 子元素间距），稿的卡体没有内距：
+     标题/行/动作行各自带 14/18/10、7/18、10/18 的内距。不清掉会多出 12px 边和 8px 缝。 */
+  padding: 0;
+  display: block;
+  gap: normal;
 }
 
 /* 通道卡与概览卡复用了旧原语 `<Card>`（渲染成 `class="card syCard"`），而同步页里
@@ -9243,9 +9248,10 @@ button.profileRowMain:hover {
 
 /* ── 卡内块 ── */
 .syCardHead { padding: 14px 18px 10px; }
-.syCardTitle { margin: 0; font-size: 15px; font-weight: 600; }
+.syCardTitle { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.5; }
 .syCardDesc { margin: 3px 0 0; font-size: 13px; color: var(--cm-lib-muted); }
-.syFileRow { display: flex; align-items: center; gap: 10px; padding: 7px 18px; font-size: 13px; }
+/* 行高按稿给死：根继承是 21px（14/1.5），13px 的行会算成 7+21+7=35，比稿的 33 高 2px。 */
+.syFileRow { display: flex; align-items: center; gap: 10px; padding: 7px 18px; font-size: 13px; line-height: 1.5; }
 .syFileRow + .syFileRow { border-top: 1px solid var(--cm-line-1); }
 .syFile {
   flex: 1 1 auto;
