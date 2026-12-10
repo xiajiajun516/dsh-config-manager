@@ -100,6 +100,33 @@ node docs/plans/2026-12-08-ui-rebuild/audit/pixel-diff.mjs --screen env-health -
 - **28.3% 是旧夹具数据下的数**：同步页重构本轮改过 `sync-page-screens.tsx` 的 fixture 数据（时序之外还有其他改动），差值来自**夹具数据**，不是实现或 CSS；
 - 要复核需他们给出「改了哪些字段」，否则 28.3 不应再被引用。
 
+## 5 夹具与实现的耦合坑（`Modal inline` 必须知道的两条）
+
+**坑 1：夹具的 `!important` 会盖掉 `.dialogInline`。**
+
+夹具对 `[data-cm-dialog]` 普遍钉着：
+```css
+[data-cm-dialog] { position: absolute !important; left: -73px !important; top: -33px !important;
+                   transform: none !important; width: 520px !important; }
+```
+`!important` 优先于普通声明，所以页内化后 **`position` 读数仍是 `absolute`、宽度仍是 520**，
+`.dialogInline` 里的 `position: static / width: 100%` 在**夹具里**看不到效果。
+⇒ 在夹具里判 inline 是否生效，**别看 position/width，看 `classList` 与正文 `max-height`**。
+
+**坑 2：正文挂 `scroll` 变体时，卡高被正文夹子锁住。**
+
+`.dialogBodyScroll { max-height: 460px }` 会把卡高钉在 460，卡片自身任何高度规则都无效
+（`library-restore` 上先撞过、`sync-restore`/`sync-diff` 页内化后高度从 532/411 塌到 204/265 正是这条被放开）。
+已加：
+```css
+.dialogInline .dialogBodyScroll { max-height: none; }
+```
+
+**坑 3（我给自己的教训）：先确认测的是哪一屏。**
+我一度用 `restore.html`（**library** 屏）去验 `SyncRestoreDialog` 的 inline，得出「零效果」的错误结论；
+换回 `sync-restore.html` 后实测 **73.11 → 16.55**。
+⇒ **任何「改动无效」的结论，先贴一条 `classList` 或 DOM 证据再下。**
+
 ## 4 施工前的判断规则（今晚两次踩坑的沉淀）
 
 1. **先认主块**：拿 `compare_design` 的红块面积，判断主块是「共享原语的参数差」还是「结构/内容差」。
