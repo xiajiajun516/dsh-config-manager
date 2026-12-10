@@ -70,16 +70,35 @@
 
 ## ⑤ 给 P1 的顺序建议
 
+### ⑤.0 补充实测：`myconfigs` 与 `detail` **也都没有页头**
+
+| 屏 | `[class*="marketHead"]` | `#root` 首个子元素 |
+| --- | --- | --- |
+| `market-browse` | **有** | `marketHead` y=0 h=45 |
+| `market-myconfigs` | **无** | `segGroup` y=0 h=28 |
+| `market-detail` | **无** | `wizardStepperRow` y=0 h=25 |
+| `market-install`(download) | **无** | `skeletonRoot` y=8 h=49 |
+
+⇒ 工兵提交里「只在 `subView === 'browse'` 挂」的后果：**四屏里三屏没有页头**。
+
+但三屏的页头带残差差得很远，原因不是「有没有页头」，而是**那 44px 里现在站着什么**：
+
+| 屏 | 页头带（y0..44）里现有什么 | 页头带残差 | 折算 pp |
+| --- | --- | ---: | ---: |
+| `market-install` | 3 条骨架（y=8/27/46），几乎空 | **52.81%** | **3.50** |
+| `market-browse` | 页头本体（已挂） | 14.18% | 0.89 |
+| `market-detail` | 步骤条（y=0 h=25）+ 标题上半 | 13.49% | 0.89 |
+
+⇒ **页头带残差 ≈「那 44px 与稿页头内容的错位程度」**，与「有没有 marketHead」不是同一件事。detail 没页头但残差 13.49%，因为步骤条恰好占在相近位置。
+
 **P1 应先做 install（第 2 处挂载点），不是 browse。**
 
 | 屏 | 页头收益 | 依据 |
 | --- | ---: | --- |
-| `market-install` | **≈2.56pp**（推算） | 页头带残差 52.81%，缺整块 |
-| `market-browse` | 0.89pp（已兑现） | 页头带残差 14.18%，已在 |
-| `market-myconfigs` | 未测（页头已随第 1 处挂载覆盖？按 `0a62884d` 只在 `subView==='browse'` 挂，**myconfigs 没有**） | 需实测 |
-| `market-detail` | 未测（`MarketImportReview` 内部无页头，`22.72` 的位移扫描上限 −5.38pp 说明这里收益最大） | detail 的 40px 位移就是缺页头 |
-
-注意：工兵提交里写明「只在 `subView === 'browse'` 挂，myconfigs 按 §6.2 不动」——所以 **myconfigs 与 detail 目前都没有页头**，它们的页头带残差应与 install 同量级（未测）。
+| `market-install` | **≈2.56pp**（推算） | 页头带残差 52.81%，那块几乎空 |
+| `market-browse` | 0.89pp（已兑现） | 页头已在，残差 14.18% |
+| `market-detail` | ≈0（推算） | 残差 13.49% 已是 browse 量级，补页头只会把步骤条往下推 |
+| `market-myconfigs` | 未测 | 首元素是分段条，残差待量；但按 detail 的规律大概率也在 1pp 量级 |
 
 ## ⑥ PASS / FAIL / NOT VERIFIED
 
