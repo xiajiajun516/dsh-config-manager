@@ -763,3 +763,56 @@ CSS 批落地后从 12.46 降到 **11.73%**；预测 7.3~8.0 未兑现（见 §�
 - **PASS**：达标 7 屏（install 带四条限定）；cleanup 真值 33.66 与三类遮罩规则；profile-drawer 27.58；sync 13 屏终盘四类合计 13、workdir 改 10.42。
 - **FAIL**：`env-cleanup` 33.66% 无 CSS 可收（缺 done 结果渲染单元）；sync 仍只 1 屏达标。
 - **NOT VERIFIED**：cleanup 33.66 的三块构成（环境夹具在做）；install 三批落地后像素；`sync-diff/restore` 的 inline 结论。
+
+---
+
+# 终版 17（2026-12-10 01:3x · 最大一次翻案：inline 生效 + 四处修正）
+
+## 一、`sync-restore` / `sync-diff`：**inline 生效 → 可比、部分改善**
+
+上一轮「inline 零效果」是**测错了页面**：用 library 空间的 `restore.html`（classList 是 `dialogContentCenter dialogCard dialogWide dialogLibrary`）去验 `SyncRestoreDialog`。换回 `sync-restore.html` 后 classList 实测 **含 `dialogInline`**（`dialogInline dialogCard dialogSync`），正文 `max-height: none`。
+
+| 屏 | inline 前 | **inline 后** | 变化 |
+| --- | ---: | ---: | ---: |
+| **`sync-restore`** | 73.11% | **16.55%** | **−56.56pp** |
+| **`sync-diff`** | 66.27% | **22.56%** | **−43.71pp** |
+| 对照 `sync-settings` | 12.46% | 12.46% | 未变 |
+| 对照 `sync-conflict` | 10.45% | 10.45% | 未变 |
+
+两屏都**优于「遮罩改白」诊断值**（18.20 / 26.81）⇒ 页内化不只是消口径差，真把容器形态往稿挪了。
+**台账引用改为 16.55 / 22.56，性质「可比、部分改善」**；18.20 / 26.81 降为历史诊断口径。
+按环境夹具四档判据：两屏都落在「12~18 / 12~23 = 部分改善」、**未进门**。
+
+## 二、`sync` 终盘四类（更新后合计 13）
+
+| 类 | 数 | 屏 |
+| --- | ---: | --- |
+| 达标 | 1 | `sync-v2-tasks` 9.34 |
+| CSS 已到顶 | 1 | `sync-settings` 12.46（上界 1.7 < 缺口 2.46） |
+| **结构差** | **8** | conflict 10.45 / workdir 10.42 / confirm 12.86 / channel-menu 13.45 / main 18.66 / autosync 24.49 / channel-config 29.52 / push-preview 41.98 |
+| **夹具限制** | **1** | `sync-banners` 37.49 |
+| **可比、部分改善** | **2** | `sync-restore` 16.55 / `sync-diff` 22.56 |
+
+`sync-banners` 迁到夹具限制的依据：5 条告警合计 **34.88pp（93%）**，而稿把 5 条**互斥**告警并排画在一屏（真实 `status` 不可能同时满足），实现侧只渲染一条 `Cannot read properties of null (reading 'entries')` ⇒ **mock 不全**，不是实现差。
+
+## 三、`env-cleanup` 的理论下限 **≈12.31%**（单列）
+
+逐带（16% 按稿形状，`.ev-body` 562×582）：弹窗上方 9.69 + 弹窗区 7.49 + **稿弹窗多出带 13.86（主块，残差 84.04%）** + 弹窗下方 2.62 = 33.66。
+尺寸补齐后：+高 261 → **23.21（−10.45）**；再 +宽 464 → **20.79（−12.87）** ⇒ **尺寸独值 12.87pp**。
+
+**但弹窗上方 9.69 + 下方 2.62 = 12.31pp 与弹窗无关**（两侧都是底页，就是 `env-space` 那套内容）⇒ **即使弹窗完全对齐 + 补完结果渲染单元，cleanup 也不可能低于 ≈12.3%**。
+补结果渲染单元的理论落点：20.79 → **约 14~17%（推算）**。**别指望它进门。**
+
+**方法论反例**：32% 档下测出「宽 464 是负收益 +0.67」，16% 档下**翻转成 −2.42** ⇒ **浓度没对齐时测出的几何收益不可信**。
+
+## 四、`env-profile-drawer` 27.58 的依据更正
+
+不是「遮罩可见面积太小」——实测 **19.7%**（弹窗覆盖遮罩 80.3%），不小。16% 注入**确实生效**（computed `rgba(15,17,21,0.16)`），但 40.40 一分未变，原因是**逐通道阈值 8 的二值判定饱和**：32% → ≈178、16% → ≈217，与稿的差 ~77 / ~38，**都远超阈值 8** ⇒ 判定相同。
+
+**方法论**：**computed 变了 + 像素没变 = 二值判定饱和**，不是注入失效。先读 computed 确认落地，再解释像素。
+
+## 终版 17 的 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：restore/diff 改判（含 classList 实证与对照组零影响）；sync 终盘四类合计 13；banners 迁移依据（34.88pp / 93%）；cleanup 12.31 下限与尺寸独值 12.87；profile-drawer 依据更正与方法论。
+- **FAIL**：restore 16.55 / diff 22.56 仍未进门；`sync-banners` 在 mock 补齐前不可引用。
+- **NOT VERIFIED**：两屏剩余块的构成（工兵在拆）；`width 562` 放开 `!important` 后的收益；补 `entries` mock 后 banners 的真实值。
