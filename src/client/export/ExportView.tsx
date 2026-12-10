@@ -428,7 +428,7 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
   }
 
   return (
-    <div className={css.viewBody}>
+    <div className={`${css.viewBody} ${css.exportPage}`}>
       {/* 1. 工具栏：选择内容 + 执行（原来还有「快速/自定义导出」二选一，已移除：
           勾选状态就是唯一事实，不再有第二套流程） */}
       <div className={css.actionRow}>

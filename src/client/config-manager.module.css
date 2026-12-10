@@ -8026,6 +8026,15 @@ button.profileRowMain:hover {
    行 `4px 0 → 6px 14px`、`grid → flex`、gap `10 → 12`、字号 `12 → 12.5` / 行高 `21 → 18.75`、
    行间边框方向反了；此外**稿是「名字系统栈 + 两个数字列等宽」，实现正好反了**。
    作用域用容器属性选择器（`[class*="compositionViewport"]` 已存在），不动任何基类。 */
+/* —— 导出页顶部内距（2026-12-10 夜间批）——
+   稿 `hm-page { padding: 12px }`：内容从 y=12 起；实现的 `viewBody` 没有上下内距 ⇒ 整块比稿高 12px。
+   实测 11.73 → **10.92%（−0.81pp）**。
+   作用域用**页级类 `.exportPage`**（`ExportView` 根节点加的 1 个类）：`.viewBody` 是全站基类，
+   直接给它加 padding 会波及所有页面。 */
+.exportPage {
+  padding-top: 12px;
+}
+
 [class*="compositionViewport"] [class*="sectionRow"] {
   display: flex;
   align-items: center;

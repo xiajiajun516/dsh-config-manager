@@ -194,6 +194,13 @@ const syncApi = lazyApi({
     return Promise.resolve(r)
   },
   syncHistory: () => Promise.resolve({ entries: [] }),
+  /* `SyncLogList` 调的是 **`api.history()`**（见 `sync/views/SyncLogList.tsx:82`），
+     而夹具这里写的是 `syncHistory` —— 名字对不上 ⇒ `lazyApi` 对未实现方法返回 **null** ⇒
+     `data.entries` 抛 `Cannot read properties of null (reading 'entries')` ⇒
+     U1 组（main / banners / channel-menu / workdir / v2-tasks）全部渲染出一条
+     「操作失败 Cannot read properties…」的**假错误条**，那 56px 是「画错的墨」。
+     ⇒ 补齐端口名，假错误条消失（2026-12-10，`console-probe.mjs` 定位）。 */
+  history: () => Promise.resolve({ entries: [] }),
   /* `SyncRepositoryPicker` 打开时会调 `api.githubListRepositories()` 拉「我的仓库」。
      夹具此前没实现这一条 ⇒ `lazyApi` 对未实现方法返回 **null** ⇒ `res.repos` 抛
      「Cannot read properties of null (reading 'repos')」，弹窗正文直接渲染成红字错误态
