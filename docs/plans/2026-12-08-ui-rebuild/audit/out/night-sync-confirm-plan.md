@@ -18,6 +18,36 @@
 
 ---
 
+## 0.5 前提被证伪（本轮实测，**推翻上面那段**）
+
+**「补夹具数据就能拆三组」不成立。** 依据是三行源码 + 一次 DOM 实证：
+
+| 证据 | 内容 |
+| --- | --- |
+| `SyncConfirmView.tsx:128` | `const displayItems = useMemo(() => reviewItems(items), [items])` |
+| `sync-view.ts:1148` | `reviewItems = items.filter((it) => isListedItem(it))` |
+| `sync-view.ts:1143` | `isListedItem = CONFIRM_REVIEW_KINDS.has(it.kind) \|\| isToolchainChangeItem(it)` |
+
+即：**只有「需人工决策」的 kind 才进列表**；`Update` / `Create` 这类默认自动采用的项**根本不渲染**（`SyncConfirmView.tsx:127` 的注释原话：「仅需人工决策的项进入确认列表；非决策项（Create/Update 等）默认自动采用，不逐项展示」）。
+
+夹具的 9 项里只有 `c1` 是 `Conflict`，其余 8 条是 `Update` / `Create` ⇒ **只有 1 条进列表 ⇒ 只有 1 组**。DOM 实证（`sync-confirm.html`，包 `01:20:09`）：body 文本里**没有** `config/ui.json` / `sessions/2026-12-02-0905` / `wallpaper-engine`，只有「设置 11 项」那条内联冲突详情（11 = `config/settings.json` 里的 11 个键，来自 `c1.conflict`）。
+
+**⇒ 改 `adapter` 不会多出组。** 要出 3 组，必须让三个分区各有 ≥1 条 **review-kind** 项 —— 那等于**伪造 3 条冲突/密钥缺失**，与稿画的「修改 / 新增行」不是同一件事。按本组纪律（不靠造假数据换像素），**不做**。
+
+**真正的差是产品语义**：稿列**全量** 9 项（含「修改 / 新增」tag），实现只列**需决策**项。这是**结构/产品差**，需要用户点头（产品改成「列全量」）或改稿，不是夹具能修的。
+
+**附带一层**：即便产品改成列全量，实现按 `SectionId` 分组（settings / ui / plugins / sessions）会出 **4 组**，而稿是按类分 **3 组**（ui 并入「配置」）⇒ 分组口径还差一层。
+
+### 本轮补测（同一份包，`--settle 1600`）
+
+| 屏 | 口径 | 值 |
+| --- | --- | ---: |
+| `sync-confirm` | 整槽位 562×664 | **12.86%** |
+| `sync-confirm` | **清单区** `--clip .sy-conf-list`（562×420） | **14.09%** |
+| `sync-conflict`（对照） | 整槽位 | **10.45%**（未变） |
+
+---
+
 ## 1. 稿的形态取证（`sync-confirm.html`，`data-state=decide`，手测 DOM）
 
 ```
@@ -76,13 +106,11 @@
 
 ## 3. 改法：三批，按「成本 / 风险」排
 
-### P1（**先做，零实现风险**）：夹具补多分区数据
+### P1（**已证伪，不做**）：夹具补多分区数据
 
-把夹具的 11 项拆成稿的三组：`settings` 3 项 / `plugins` 4 项 / `sessions` 2 项；组头计数与稿一致（3 / 4 / 2）。
+原设想是把 11（实为 9）项按 `adapter` 拆成 settings 3 / plugins 4 / sessions 2。**实测不可行**：非 review-kind 的项不进列表（见 §0.5），改 adapter 只会改变「那一条 review 项落在哪个组」，不会多出组。
 
-- 改动面：**只动 `sync-page-screens.tsx` 的 confirm 数据**，不碰 `src/**`
-- 为什么先做：分组逻辑已在（`SyncConfirmGroupKey = SectionId`），一行数据就能出 3 组；这一步能把「组数」这个最大结构差消掉，且**不可能改坏实现**
-- 验收：DOM 里应出现 3 个 `conflictGroup`；`sy-conf-list` 块残差应显著下降；整槽位与「清单区」两个口径都要给（陷阱 8：整块纵向位移时整槽位失明）
+⇒ **这一批取消**。真正的前置是**产品决定**：列表要不要列全量（含修改/新增）。若点头，改的是 `isListedItem` 的可见性口径（§0.5 三行源码），不是数据。
 
 ### P2（要动 tsx，1 处）：把批量按钮从组头移到顶部
 
