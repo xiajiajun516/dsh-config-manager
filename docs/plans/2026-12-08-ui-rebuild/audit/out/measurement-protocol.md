@@ -257,6 +257,36 @@
 
 ---
 
+## 5.8 三条诊断硬规则（每条都有实测反例，都是「工具没生效被读成结论」）
+
+### R1 用 `--inject` 做诊断前，先跑一次生效性自检
+
+```powershell
+node …/pixel-diff.mjs --space <space> --screen <screen> --clip slot --settle 1600 --inject "#root{opacity:0.5}"
+```
+
+**判据**：读数必须**明显变化**（`sync-conflict` 实测 `10.45 → 8.99`，−1.46pp）。**没变 ⇒ 注入没生效，不是「这条 CSS 无效」。**
+
+为什么必须自检：哈希类名（`H87Y1q_dialogMask`）用字面类选择器写不命中；`--inject` 只是在 `<head>` 末尾追加 `<style>`，页面自己的 `<style>` 之后但**不影响特异性**（同特异性才靠后胜）。
+
+### R2 位移诊断只能用 `transform`，`padding` 挪不动内容
+
+`sync-conflict` 实测：`#root{padding-top:4/8/10/12px}` 四档，读数**全是 10.45（一分未变）**——`#root` 是满高 flex 容器，顶部内距只压缩内容盒、不移动子元素。同一屏用 `transform:translateY(Npx)` 立刻生效（+6 → 10.16、+10 → 10.30、+14 → 10.28、−6 → 10.38）。
+
+⇒ **位移扫描一律 `transform:translateY(...)`**，别用 padding / margin 白跑一轮。
+
+### R3 「稿有没有真遮罩」的判据：`.dsh-scrim` **不算**
+
+| 元素 | 出现在 | 定义 | 判定 |
+| --- | --- | --- | --- |
+| **`.dsh-scrim`** | **57/57 屏全部**（6 个空间逐个文件 grep：13/13、7/7、12/12、6/6、7/7、12/12） | `dsh-shell.css:113` `.dsh-app .dsh-scrim { position:absolute; inset:0; background: var(--dsh-scrim) }`（亮 24% / 暗 56%） | **画布外壳的一层，不是遮罩**；它在内容**之下**，`sync-conflict` 六个取样点两侧全 `255,255,255` |
+| `.sy-veil` / `.tp-veil` | 17 屏 | `rgba(15,17,21,.32)` + `blur(3px)`，1280×800 | **真遮罩**，与实现 `--cm-mask` 同浓度 ⇒ 可直接比 |
+| `.p-scrim`（`env-cleanup`） | 1 屏 | 16%、542×532 | 真遮罩但**尺寸/浓度都与实现不同** ⇒ 口径差 |
+
+⇒ 判「稿有真遮罩」时**先剔除 `.dsh-scrim`**，只认 `.sy-veil` / `.tp-veil` / `.p-scrim`。改白遮罩是**诊断口径**，**不许改 `--cm-mask`**（全局 token，会坏所有弹窗屏）。
+
+---
+
 ## 6. 引用格式
 ```
 屏 / 态 / 工具 / HEAD
