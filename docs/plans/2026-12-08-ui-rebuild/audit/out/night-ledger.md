@@ -850,3 +850,58 @@ P2/P3（批量按钮移到顶部、行内 tag + 行高 34/46）待 P1 实测后�
 - **PASS**：`sync-confirm` 改判带三处源码定位（分组/折叠/键类型）与夹具数据事实；终盘四类合计 13 且结构差 8→7、新增夹具数据不足 1。
 - **FAIL**：`sync-confirm` 仍 12.86（P1 未落）。
 - **NOT VERIFIED**：P1 补三组后的真实像素（2~4pp 是推算）；`sync-diff` 的 12.56pp 缺口是否可能靠内容补齐（缺口 > 内容空间 11.46）。
+
+---
+
+# 终版 19（2026-12-10 01:4x · 三处数字更新）
+
+## 一、`market-browse`：页面级间距收口，主战场转卡内
+
+七条尺寸**逐项命中稿值**（`box-probe` 实测）：页头 **44 @0** → 分段 **30 @54** → 筛选 **32 @94** → **卡顶 136**（一分不差）。
+
+| 口径 | 前 | **后** | 判定 |
+| --- | ---: | ---: | --- |
+| 整槽位 | 25.96% | **23.17%（−2.79pp）** | 真实收益 |
+| **卡区域（562×528）** | 27.38% | **28.23%（+0.85pp）** | **反而变差** |
+
+**卡区域变差的原因**：位置对到 136 之后，卡内每行从「偶然部分重叠」变成「**稳定错位**」（之前卡顶 127/130 时行与行碰巧压上几条）。
+⇒ 性质是「**位移对齐把内容差暴露出来**」，与 env 那批同型、不是改坏。
+**页面级间距到此收口**（卡顶与稿逐位一致）；**主战场转卡内 28.23%**（需拆行高/内距/徽章）。
+
+**落地时抓到一处真因**：`.marketView` 有**两块**规则，后置的 `gap: var(--cm-sp-4)`（8px）压掉了新加的 `row-gap:10px`（卡顶停在 130）；改成在原位把 `gap` 直接写 10、删掉重复声明（单一来源）才到 136。
+
+## 二、`sync-confirm` 定性第二次改：**产品语义待决**
+
+前一轮「夹具数据不足」也被证伪：三行源码 —— `SyncConfirmView.tsx:128` `displayItems = reviewItems(items)` → `sync-view.ts:1148` `reviewItems = items.filter(isListedItem)` → `:1143` `isListedItem = CONFIRM_REVIEW_KINDS.has(kind) || isToolchainChangeItem(it)`。
+⇒ **只有需人工决策的 kind 才进列表**，`Update`/`Create` 默认自动采用、不渲染；夹具 9 项里只有 1 条 `Conflict` ⇒ 只出 1 组。
+DOM 实证：body 里没有 `config/ui.json`、`sessions/2026-12-02-0905`、`wallpaper-engine`；「11 项」是 `config/settings.json` 里的 **11 个冲突键**，不是 11 个计划项。
+
+⇒ 真差是**产品语义**：稿列**全量 9 项**（含「修改/新增」tag）↔ 实现只列**需决策项**。**夹具改不动它。**
+
+**两条可选方案（明早一眼选）**：
+- **A 改产品**：`isListedItem` 的可见性口径改成列全量 ⇒ 才谈得上三组；届时实现按 `SectionId` 分是 **4 组**，稿按类分 3 组，分组口径还要再定。
+- **B 改稿**：把稿画成「只列需决策项」，向实现靠。
+
+本轮补测（同一份包 `01:20:09`、`--settle 1600`）：`sync-confirm` 整槽位 **12.86%** / 清单区（`.sy-conf-list` 562×420）**14.09%**；对照 `sync-conflict` **10.45% 未变**。
+
+## 三、`sync` 终盘四类（合计 13，第二次更新）
+
+| 类 | 数 | 屏 |
+| --- | ---: | --- |
+| 达标 | 1 | `sync-v2-tasks` 9.34 |
+| CSS 已到顶 | 1 | `sync-settings` 12.46 |
+| 结构差 | 7 | conflict / workdir / channel-menu / main / autosync / channel-config / push-preview |
+| **产品语义待决** | **1** | `sync-confirm` 12.86（A 改产品 / B 改稿） |
+| 夹具限制 | 1 | `sync-banners` 37.49 |
+| 可比、部分改善 | 2 | restore 16.55 / diff 22.56 |
+
+## 四、`market-install` 8.38 基线加限定
+
+install 分支**本来就有 `headRow`**（`MyConfigsView.tsx:778-789`：`SectionTitle`「条目详情」+ itemId + 按钮「返回我的配置」），而 `market-install-download` 夹具**直接渲染 `MyConfigsInstall`、绕开了它** ⇒ **8.38 里「页头带 52.81% / 3.50pp」含夹具偏差**，不能整块算作页头收益。
+⇒ 达标 7 屏那条的限定补一句：**「页头带 3.50pp 含夹具偏差，待夹具按真实 `:778-789` 路径修正后重测」**。
+
+## 终版 19 的 PASS / FAIL / NOT VERIFIED
+
+- **PASS**：三处数字更新（browse 两口径 + 收口结论；confirm 定性第二次改 + 两方案；install 基线限定）；sync 终盘四类合计 13；`.marketView` 双规则覆盖的真因记录。
+- **FAIL**：`market-browse` 卡区域 +0.85pp（内容差暴露）；`sync-confirm` 12.86 卡在产品决策。
+- **NOT VERIFIED**：卡内 28.23% 的构成（未拆）；夹具按真实路径修正后 install 的真基线；「列全量」若采纳后的真实像素。
