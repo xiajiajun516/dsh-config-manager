@@ -7979,12 +7979,32 @@ button.profileRowMain:hover {
    只改前三条会停在 139（页头多 1、卡片 mt 多 2），所以五条必须一起。
    作用域：`.segGroup/.segItem/.modeTabs` 是设置弹窗与环境页共用的，**一律加 `.marketView` 前缀**；
    本批只覆盖 browse（myconfigs 根是 `myconfigsView`），有意为之。 */
-/* 稿 `.mc-seg`：无底色无描边无内距的 30 高 flex 行（形态另批，本批只做尺寸） */
+/* 稿 `.mc-seg { display:flex; align-items:center; gap:8px; height:30px }`：
+   **无底色、无描边、无内距**的 30 高 flex 行（实现原来是「带底色的槽 + 2px 内距」，形态差）。 */
 .marketView .segGroup {
+  gap: 8px;
   padding: 0;
+  background: none;
 }
+/* 稿 `.mc-seg-item { height:30; box-sizing:border-box; padding:0 14px;
+   border:1px solid var(--dsh-line); border-radius:999px; background:transparent;
+   color:var(--sy-muted); font:500 12.5px/1 }` ⇒ 独立描边胶囊，不是槽里的白块。 */
 .marketView .segItem {
+  box-sizing: border-box;
   height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-pill);
+  background: transparent;
+  line-height: 1;
+}
+/* 稿 `.mc-seg-item[data-on] { background:var(--dsh-fg); border-color:transparent;
+   color:var(--dsh-bg) }` ⇒ **反色实心**（底取前景色、字取底色），并去掉实现的白块阴影。 */
+.marketView .segItem[data-active] {
+  background: var(--cm-text-1);
+  border-color: transparent;
+  color: var(--cm-surface-1);
+  box-shadow: none;
 }
 /* 稿筛选行的 32 高由按钮撑起（`.sy-btn{height:32}`），行本身无 height */
 .marketView .marketRepoRow button {
