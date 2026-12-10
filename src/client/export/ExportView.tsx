@@ -122,7 +122,6 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
    */
   const [invPending, setInvPending] = useState<SectionId[]>([])
   const invLoading = invPending.length > 0
-  const [invError, setInvError] = useState<string | null>(null)
   /**
    * 清单**读取失败**的分区（逐分区记账，不是一个数字）。
    * 用途（UI-07）：失败分区行内标注「读取失败 · 将整体导出」并抑制误导性的「已选 0/0」——
@@ -167,11 +166,11 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
        */
       const failedNow = resolveFailedSections(todo, result)
       setInvFailed((prev) => [...new Set([...prev.filter((s) => !todo.includes(s)), ...failedNow])])
-      setInvError(null)
-    } catch (err) {
-      // 请求整体失败（宿主异常 / 网络中断）：本次在途分区全部计为读取失败（UI-07 的复现路径）
+    } catch {
+      // 请求整体失败（宿主异常 / 网络中断 / 另一项操作正持锁）：本次在途分区全部计为读取失败
+      // （UI-07 的复现路径）。**不在这里弹横幅** —— 失败由行内「读取失败 · 将整体导出」表达，
+      // 弹窗顶部再压一条整段错误既盖住了分区树，又把「另一个操作正在跑」说成一次读取错误。
       setInvFailed((prev) => [...new Set([...prev.filter((s) => !todo.includes(s)), ...todo])])
-      setInvError(redactErrorText(err))
     } finally {
       for (const s of todo) invInFlight.current.delete(s)
       setInvPending((prev) => prev.filter((s) => !todo.includes(s)))
@@ -540,11 +539,10 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
         <Modal.Body scroll>
           {/* 固定高度容器（.pickerModalBody）：**弹窗几何不随任何内部内容变化**。
               上一版只把公告位做成恒高，仍然抖 —— 因为只要对话框高度由内容决定，
-              任何一个内部元素（错误 Banner / 读取失败提示 / 合计文案换行 / 列表条目增减）
+              任何一个内部元素（读取失败提示 / 合计文案换行 / 列表条目增减）
               变高变矮，垂直居中的对话框就会整体位移。逐个元素做恒高是打地鼠，
               这里改为把外层高度钉死，让「会变的内容」只吃内部弹性空间。 */}
           <div className={css.pickerModalBody}>
-            {invError !== null && <Banner kind="error">{invError}</Banner>}
             <ContentPicker
               nodes={pickerNodes}
               value={pickerValue}

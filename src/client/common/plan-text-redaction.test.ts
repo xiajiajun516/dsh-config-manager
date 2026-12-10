@@ -349,13 +349,6 @@ const RENDER_POINTS: RenderPoint[] = [
     why: '「查看与对比」失败原因存进 inspect.error 后由 Banner 直接渲染',
   },
   {
-    id: 'export-inventory-error-state',
-    file: 'src/client/export/ExportView.tsx',
-    redacted: R('setInvError(redactErrorText(err))'),
-    bare: R('setInvError(err instanceof Error ? err.message : String(err))'),
-    why: '分区清单读取失败文本（宿主异常 / 网络中断原文）由 Banner 直接渲染',
-  },
-  {
     id: 'path-picker-browse-error-state',
     file: 'src/client/import/PathPickerDialog.tsx',
     redacted: R('detail: redact(error instanceof Error ? error.message : String(error))'),

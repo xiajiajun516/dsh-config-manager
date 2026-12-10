@@ -95,6 +95,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- **「选择要导出的内容」弹窗不再在分区树上方压一条红字错误**：另一个导出 / 导入正在跑时读取清单会失败，以前这段整段错误会盖住列表、还会把「另一项操作正在跑」说成一次读取失败；现在失败只落在对应分区行上（「读取失败 · 将整体导出」），弹窗布局保持不动。
+  **The "Choose what to export" dialog no longer puts a red error banner above the section tree**: when another export or import is running, listing the sections fails, and that block used to cover the list and report "another operation is running" as a read error; the failure now shows only on the affected section rows ("Read failed · will export whole section"), and the dialog layout stays put.
+
 - **产物库的每一行现在都能展开**：以前展开键被行内的「导入」按钮压住，点它其实点到了导入，24 行全部展不开；现在详情稳定展开在本行下方，点整行也能开合。
   **Every artifact row now expands**: the expand control used to sit underneath the row's "Import" button, so clicking it triggered import instead and no row in the library could open; details now open below the row, and clicking the row itself toggles it too.
 
