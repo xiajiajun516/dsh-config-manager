@@ -2646,6 +2646,11 @@ body {
   max-height: none;
   animation: none;
 }
+/* 页内模式下正文也要放开高度夹子：正文挂 `scroll` 变体时 `.dialogBodyScroll{max-height:460px}`
+   会把卡高锁在 460，卡片自身的任何高度规则都无效（`library-restore` 上查过这个机制）。 */
+.dialogInline .dialogBodyScroll {
+  max-height: none;
+}
 
 @keyframes dialogIn {
   /* 只做透明度：不加 scale、也不加 translateY（理由见 .dialogContentCenter 的注释）。
