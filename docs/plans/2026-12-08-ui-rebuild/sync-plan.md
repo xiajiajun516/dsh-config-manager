@@ -1014,3 +1014,40 @@ SY-06 那句尤其要常驻 —— `reclone` 会**丢弃**这些提交（`workdi
 | SY-09 | 逐条写入时间线 | 宿主无中间进度 |
 | SY-11 | 对象级三侧对比 | F-3，数据源不存在 |
 | 全局 | 确定态进度条 | 与「视图零内联样式」绑定，`§17.5` 已写路径 |
+
+---
+
+## 18. 收口后补记（2026-12-11，夜间自主）
+
+> 只做「不需要产品裁决」的项。需扩契约 / 需改视觉裁决的一律不动，列在 §18.3。
+
+### 18.1 F-2 未推提交清单 —— §17.6 的「SY-06 未推提交清单」结清
+
+- **宿主**（`src/sync/git/git-transport.ts`）：`GitWorkDirFacts` 加 `commits`，只在 `detail` 自检、`ahead > 0` 时跑一次
+  `git log -n5 --format=%h␟%s HEAD --not --remotes`。与 `ahead` **同一组 `--not --remotes`** ⇒「清单长度 ≤ ahead」可自证。
+- **三态如实**：`ahead === 0` → `[]`（确知为空，零子进程）；`ahead > 0` 但 log 失败 → `null`（读不出 ≠ 没有）；非 detail → `null`（未查询）。
+  这也满足 `AGENTS.md` 那条「只读端点别在 GET 里 spawn 进程」的**指定出路**（按需 detail + 短 TTL 缓存，缓存已在 `inspectFactsCache`）。
+- **界面**（`WorkDirCard`）：逐条列 `sha + 标题`；超 5 条写「另有 N 个未列出」；读不出写「提交清单读不出」。
+  撤掉旧占位（「本版不显示」）的渲染 —— 它现在是假话。两枚旧键仍留在字典（指纹冻结只许追加）。
+- **判据**（`git-transport.test.ts` 3 条）：同源参数 / `ahead===0` 零 `git log` / log 失败回 `null`。
+- **没解决**：`%h` 是短哈希（超大仓库可能歧义）；只到 5 条，不做展开。
+
+### 18.2 视图零内联样式 + 确定态进度条 —— §17.5 写死的路径已执行
+
+- 原语新增 `ProgressFill`（`common/feedback/ProgressBar.tsx`）：只有「填充那一格」（宽度 + 类名），视图传 `percent`；
+  `ProgressBar` 内部改用它，行为与视觉不变。
+- `SyncV2TaskProgress` 的 `style={{ width }}` → `<ProgressFill percent={row.bar.percent} className={css.v2BarFill} />`（仍用 v2 细条类，视觉不变）。
+- 守卫 `view-04` 从「必须 1 处」收紧为「必须 0 处」，并加两条反向断言：宽度仍只在原语里、原语里零换算。
+- **没解决**：`ProgressBar` 的 block 形态（label + badges + track）与 v2 行内细条不是同一种东西，本轮只共用「填充」；
+  合并成一个组件是 redesign，须 `DESIGN.md` 裁决。
+
+### 18.3 仍未做（要裁或要契约）
+
+| 项 | 卡在哪 |
+| --- | --- |
+| SY-01 卡内文件列表 | 与「先看差异」弹窗重复表达，先裁要不要摘要 |
+| SY-08 ②③ 跳转按钮 | 「换通道」的**去处**未定义（切活跃通道？开通道配置？开添加通道？—— 三种产出都不同） | 
+| F-1 目录级勾选 | 扩 `includeItems` 会改冲突粒度，已裁「诚实占位」 |
+| F-3 对象级三侧 hash | 数据源不存在 |
+| v2 端点契约族 | 九条契约节 + conformance 用例，单独一轮 |
+| undo 账本 | 对象库 + `ledger/<txId>.jsonl` + 执行器，见 `2026-12-sync-2.0-rearchitecture.md` §16.3 |
