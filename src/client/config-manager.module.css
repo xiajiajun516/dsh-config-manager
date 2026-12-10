@@ -8539,6 +8539,24 @@ button.profileRowMain:hover {
   font-size: var(--cm-fs-base);
 }
 
+/* —— 卡头 chrome 145 → 156（2026-12-10 夜间批；稿 tree-probe 逐层实测，见 night-market-chrome.md）——
+   11px 落在**两层**，都不是 1px 级差：
+   ① 筛选格 3 行每行矮 2px（搜索 28↔30、两块下拉各 28↔30）⇒ 106 vs 100（−6）；
+   ② meta 行 24 vs 29：徽章 18↔19（−1）+ 底内距 6↔10（−4）⇒ −5。
+   作用域只 .marketView：.selectTrigger 与 .badge 都是全站原语，不裸改。 */
+.marketView .marketSearchBox {
+  height: 30px;
+}
+.marketView .selectTrigger {
+  height: 30px;
+}
+.marketView .marketFilterMeta {
+  padding-bottom: 10px;
+}
+.marketView .marketFilterMeta .badge {
+  height: 19px;
+}
+
 /* —— 条目行 79 → 78（2026-12-10 夜间批；稿 computed 实测，规格见 night-market-row78.md）——
    稿的纵向栈：head 19 + mt2 + desc 18 + mt4 + meta 19 = **62** ⇒ item 62 + pad16 = **78**；
    实现是 head **21** + 2 + 18 + 4 + meta **18** = 63 ⇒ 79。
