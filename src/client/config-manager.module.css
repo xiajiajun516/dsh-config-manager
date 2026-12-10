@@ -7974,6 +7974,33 @@ button.profileRowMain:hover {
 /* 稿 `.mc-page` 的 gap 是 10、实现 `viewBody` 是 8 —— 实测单独改这条会让 market-browse **变差 +0.56pp**，
    所以**不写**（稿的间距观感靠页头补齐，不靠拉大块间距）。 */
 
+/* —— market browse 的七项纵向尺寸（2026-12-10；值逐条取自稿，规格见 `night-market-list.md` / `c3944679`）——
+   算式：44（页头）+ 10 + 30（分段条）+ 10 + 32（筛选行）+ 10 = **136**，与稿的卡顶边逐位吻合。
+   只改前三条会停在 139（页头多 1、卡片 mt 多 2），所以五条必须一起。
+   作用域：`.segGroup/.segItem/.modeTabs` 是设置弹窗与环境页共用的，**一律加 `.marketView` 前缀**；
+   本批只覆盖 browse（myconfigs 根是 `myconfigsView`），有意为之。 */
+/* 稿 `.mc-seg`：无底色无描边无内距的 30 高 flex 行（形态另批，本批只做尺寸） */
+.marketView .segGroup {
+  padding: 0;
+}
+.marketView .segItem {
+  height: 30px;
+}
+/* 稿筛选行的 32 高由按钮撑起（`.sy-btn{height:32}`），行本身无 height */
+.marketView .marketRepoRow button {
+  min-height: 32px;
+}
+/* 稿 `.mc-head{height:44;box-sizing:border-box;border-bottom:1px}`：44 含边框 ⇒ 改成内阴影，页头不再多 1px */
+.marketView .marketHead,
+.marketReviewPage .marketHead {
+  border-bottom: none;
+  box-shadow: inset 0 -1px 0 var(--cm-line-1);
+}
+/* 稿的卡没有 margin，间距全由父 gap:10 给 */
+.marketView .marketListCard {
+  margin-top: 0;
+}
+
 /* —— 导出页「分区构成」作用域（2026-12-09 夜间批；值取自稿 computed，见 `night-export-breakdown.md` §4）——
    这一块占该屏差异的 77%（9.61pp / 12.46），而且**没有缺元素，全是值差**：
    行 `4px 0 → 6px 14px`、`grid → flex`、gap `10 → 12`、字号 `12 → 12.5` / 行高 `21 → 18.75`、
@@ -8331,7 +8358,8 @@ button.profileRowMain:hover {
 
 /* 两屏内容体：稿里页签→标题、标题→仓库行都是 8（.viewBody 缺省 10） */
 .marketView {
-  gap: var(--cm-sp-4);
+  /* 稿 `.mc-b{gap:10}`：块间一律 10（原 `--cm-sp-4` = 8，会让卡顶边少 6px）。 */
+  gap: 10px;
 }
 
 /* 「我的配置」内容体：与外层页签保持 10px（稿：space-y-10），内部间距沿用 .viewBody 的 10 */
