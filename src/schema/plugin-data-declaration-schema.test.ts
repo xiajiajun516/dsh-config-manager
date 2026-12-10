@@ -42,8 +42,15 @@ test('P2-3 validateDeclarationManifest：合法声明通过，拼错键/保留�
     name: 'dsh-sample',
     dsh: {
       dataDirs: [
-        { path: '.sample', id: 'main', role: 'config', exclude: ['tmp'] },
-        { path: 'cache', parent: 'main', role: 'cache', backup: 'skip' },
+        {
+          path: '.sample',
+          id: 'main',
+          role: 'config',
+          exclude: ['tmp'],
+          children: [
+            { path: 'cache', role: 'cache', backup: 'skip' },
+          ],
+        },
       ],
     },
   });
@@ -77,4 +84,96 @@ test('P2-3 validateDeclarationManifest：合法声明通过，拼错键/保留�
   });
   assert.equal(outsideNoId.ok, false);
   assert.ok(outsideNoId.errors.some((e) => e.code === 'id-required'));
+});
+
+test('v1 离线语义校验器职责：发现重复 id、空 children、超深嵌套、父字面 exclude 冲突，并放行 cache/skip 父容器', async () => {
+  const dupId = await validateManifest({
+    name: 'dsh-dup',
+    dsh: {
+      dataDirs: [
+        { path: '.a', id: 'same' },
+        { path: '.b', id: 'same' },
+      ],
+    },
+  });
+  assert.equal(dupId.ok, false);
+  assert.ok(dupId.errors.some((e) => e.code === 'duplicate-id'));
+
+  const emptyChildren = await validateManifest({
+    name: 'dsh-empty-children',
+    dsh: {
+      dataDirs: [{ path: '.a', children: [] }],
+    },
+  });
+  assert.equal(emptyChildren.ok, false);
+  assert.ok(emptyChildren.errors.some((e) => e.code === 'invalid-children'));
+
+  const excludedChild = await validateManifest({
+    name: 'dsh-excl-child',
+    dsh: {
+      dataDirs: [{
+        path: '.a',
+        exclude: ['uploads'],
+        children: [{ path: 'uploads', role: 'assets' }],
+      }],
+    },
+  });
+  assert.equal(excludedChild.ok, false);
+  assert.ok(excludedChild.errors.some((e) => e.code === 'child-excluded-by-parent'));
+
+  const tooDeep = await validateManifest({
+    name: 'dsh-deep',
+    dsh: {
+      dataDirs: [{
+        path: '.a',
+        children: [{
+          path: 'b',
+          children: [{
+            path: 'c',
+            children: [{
+              path: 'd',
+              children: [{
+                path: 'e',
+                children: [{ path: 'f' }],
+              }],
+            }],
+          }],
+        }],
+      }],
+    },
+  });
+  assert.equal(tooDeep.ok, false);
+  assert.ok(tooDeep.errors.some((e) => e.code === 'max-depth-exceeded'));
+
+  const cacheParent = await validateManifest({
+    name: 'dsh-cache-parent',
+    dsh: {
+      dataDirs: [
+        { path: '.c', role: 'cache', children: [{ path: 'sub', role: 'config' }] },
+      ],
+    },
+  });
+  assert.equal(cacheParent.ok, true);
+  assert.equal(cacheParent.areas, 2);
+
+  const i18nLabelOk = await validateManifest({
+    name: 'dsh-i18n-label',
+    dsh: {
+      dataDirs: [
+        { path: '.i18n', label: { zh: '配置', en: 'Config' } },
+      ],
+    },
+  });
+  assert.equal(i18nLabelOk.ok, true);
+
+  const i18nLabelBad = await validateManifest({
+    name: 'dsh-i18n-label-bad',
+    dsh: {
+      dataDirs: [
+        { path: '.i18n', label: { 'bad_key!': 'x' } },
+      ],
+    },
+  });
+  assert.equal(i18nLabelBad.ok, false);
+  assert.ok(i18nLabelBad.errors.some((e) => e.code === 'invalid-label'));
 });

@@ -109,9 +109,13 @@ test('SCV-12 冲突项渲染三方对比，但解决方式仍由勾选派生（�
   const view = source;
   // 2026-12-05 用户要求恢复三方对比：整文件级冲突只看「修改」判不出该选哪边。
   // 信息回来了，选择方式不变——勾上=用远端，不勾=保留本机。
-  assert.ok(view.includes('conflictDetail'), '冲突项必须渲染三方对比容器');
-  assert.ok(view.includes('diffScroll'), '三方对比放在既有限高滚动容器里');
-  assert.ok(view.includes('conflictPreviewSections'), '三侧内容由 ui/sync-conflict-preview 的纯函数给出');
+  // 2026-12-09（SY-11）：块体抽到 `SyncConflictDetail`（读不出时要说读不出），
+  // 所以「三方容器 / 限高滚动 / 纯函数」这三条改到子组件里断言，页面侧只断言**用了它**。
+  assert.ok(view.includes('<SyncConflictDetail'), '冲突项必须渲染三方对比（块体在 SyncConflictDetail）');
+  const detail = readFileSync(new URL('./SyncConflictDetail.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(detail.includes('conflictDetail'), '冲突项必须渲染三方对比容器');
+  assert.ok(detail.includes('diffScroll'), '三方对比放在既有限高滚动容器里');
+  assert.ok(detail.includes('conflictPreviewSections'), '三侧内容由 ui/sync-conflict-preview 的纯函数给出');
   assert.ok(!view.includes('type="radio"'), '不得再有逐项单选（选择方式仍是勾选）');
   assert.ok(!view.includes('syncflow.conflictUse'), '单选的两个文案键不再被引用');
   assert.ok(!view.includes('syncflow.conflictUnresolved'), '「未解决」校验随单选一起移除（勾选即已解决）');

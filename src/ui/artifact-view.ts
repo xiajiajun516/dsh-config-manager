@@ -27,6 +27,11 @@ export interface SnapshotInput {
   entryCount: number
   /** 快照**之前**已装的插件数 */
   beforePluginCount: number
+  /**
+   * 宿主的置顶标记：**接住但界面不读**（2026-12-08 D3 清残留）。
+   * 留字段是为了如实映射 `SnapshotMeta`，不给宿主数据造假；但要派生动作/徽章请先看
+   * `ArtifactBadge` 的注释 —— 置顶动作已下线，这里读它就是又开一条「做不到的入口」。
+   */
   pinned?: boolean
 }
 
@@ -88,10 +93,17 @@ export type ArtifactKind = 'snapshot' | 'backup-file' | 'remote-snapshot' | 'mar
 export type ArtifactCapability =
   | 'restore' | 'import' | 'pull' | 'install'
   | 'inspect' | 'download' | 'consult'
-  | 'pin' | 'unpin' | 'delete'
+  | 'delete'
 
-/** 徽章（`Badge` 四态的语义入口；颜色由渲染层按 §6.2 映射） */
-export type ArtifactBadge = 'pinned' | 'current' | 'encrypted' | 'unreadable'
+/**
+ * 徽章（`Badge` 四态的语义入口；颜色由渲染层按 §6.2 映射）。
+ *
+ * 2026-12-08（D3）：`'pinned'` 已移除 —— 置顶动作在 2026-10-04 就按用户要求下线，
+ * 但徽章与详情行一直留着，界面上看得见却做不到，最容易被当成 bug 报上来。
+ * 宿主快照仍可能带 `pinned` 字段（`core/restore.ts` 的 `setSnapshotPinned` 也没删），
+ * 界面**不再读它**：模型里留字段只为如实接住宿主数据，不派生任何动作或徽章。
+ */
+export type ArtifactBadge = 'current' | 'encrypted' | 'unreadable'
 
 /**
  * 主标识。`time` 是**标签**而不是格式化好的字符串：快照/远端快照的主标识就是时间，
@@ -166,7 +178,6 @@ export const ARTIFACT_KIND_LABEL_KEY: Record<ArtifactKind, UiTextKey> = {
 }
 
 export const ARTIFACT_BADGE_LABEL_KEY: Record<ArtifactBadge, UiTextKey> = {
-  'pinned': 'library.badge.pinned',
   'current': 'library.badge.current',
   'encrypted': 'library.badge.encrypted',
   'unreadable': 'library.badge.unreadable',
@@ -180,8 +191,6 @@ export const ARTIFACT_CAPABILITY_LABEL_KEY: Record<ArtifactCapability, UiTextKey
   'inspect': 'library.cap.inspect',
   'download': 'library.cap.download',
   'consult': 'library.cap.consult',
-  'pin': 'library.cap.pin',
-  'unpin': 'library.cap.unpin',
   'delete': 'library.cap.delete',
 }
 
@@ -207,8 +216,6 @@ export function toArtifactRows(input: ArtifactInput, t: UiT): ArtifactRow[] {
 }
 
 function snapshotRow(s: SnapshotInput, t: UiT): ArtifactRow {
-  const badges: ArtifactBadge[] = []
-  if (s.pinned === true) badges.push('pinned')
   return {
     key: `snapshot:${s.id}`,
     kind: 'snapshot',
@@ -218,7 +225,9 @@ function snapshotRow(s: SnapshotInput, t: UiT): ArtifactRow {
       t('library.meta.plugins', { count: group(s.beforePluginCount) }),
     ],
     at: s.createdAt,
-    badges,
+    // 2026-12-08（D3）：置顶徽章同时移除 —— 与 pin/unpin 能力一起下线，界面不再给
+    // 「看得见但做不到」的痕迹留位置（宿主字段仍接，见 ArtifactBadge 的注释）。
+    badges: [],
     // 恢复 = dry-run 计划预览（§6.8 ②）；「查看差异」与它同入口，故不单列
     // 置顶已移除（用户要求）：它只是一个排序偏好，却占了「更多」里的一格，收益不抵成本
   capabilities: ['restore', 'consult', 'delete'],
@@ -228,7 +237,6 @@ function snapshotRow(s: SnapshotInput, t: UiT): ArtifactRow {
       { label: t('library.detail.created'), value: '', iso: s.createdAt },
       { label: t('library.detail.entries'), value: group(s.entryCount) },
       { label: t('library.detail.plugins'), value: group(s.beforePluginCount) },
-      { label: t('library.detail.pinned'), value: s.pinned === true ? t('library.value.yes') : t('library.value.no') },
     ],
     // 检索词也属界面文案（按当前语言的用户输入匹配；字面量中文会让英文界面命中中文词）
     searchText: [s.id, 'snapshot', t('library.kind.snapshot')].join(' ').toLowerCase(),

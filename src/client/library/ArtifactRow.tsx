@@ -19,15 +19,15 @@ import {
 import type { UiT } from '../../ui/i18n.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { midEllipsis } from '../../ui/mid-ellipsis.ts'
-import { Badge, Button, Chip, Spinner } from '../common/ui.tsx'
-import { ExpandChevron } from '../common/Icon.tsx'
-import { MoreMenu } from '../common/MoreMenu.tsx'
+import { relTime } from '../../ui/overview-view.ts'
+import { Badge, Button, Chip, Spinner } from '../common/primitives/ui.tsx'
+import { ExpandChevron } from '../common/primitives/Icon.tsx'
+import { MoreMenu } from '../common/primitives/MoreMenu.tsx'
 import { ArtifactDetail } from './ArtifactDetail.tsx'
 import css from '../config-manager.module.css'
 
-/** 徽章 → Badge 四态（§6.2：置顶 info / 当前基线 ok / 加密 warn / 读不到 error） */
+/** 徽章 → Badge 四态（§6.2：当前基线 ok / 加密 warn / 读不到 error；置顶已随 D3 移除） */
 const BADGE_KIND: Record<ArtifactBadge, 'info' | 'ok' | 'warn' | 'error'> = {
-  'pinned': 'info',
   'current': 'ok',
   'encrypted': 'warn',
   'unreadable': 'error',
@@ -93,22 +93,27 @@ export function ArtifactRowView({
   const pendingPrimary = primary !== undefined && pending === primary
   const pendingRest = rest.find((capability) => capability === pending)
   const name = row.title.kind === 'text' ? row.title.value : formatTime(row.title.iso)
+  /**
+   * 相对时间（2026-12-08 定案：**并入元数据行首项**，不再单开一列 ——
+   * 用户反馈「时间文本与右边太生硬」）。
+   *
+   * 只给「标题是文本」的行补（备份文件 / 市场条目）：快照与远端快照的标题**就是**时间，
+   * 再补一次等于同一行说两遍时间。算不出来（`at` 缺失 / 超过 7 天）→ 整段不出现，
+   * 绝不写「未知」占位。
+   */
+  const relative = row.title.kind === 'text' && row.at !== null ? relTimeLabel(row.at, t) : null
   /** 加密徽章的可访问说明（「导入前需解锁」= 安全类文案，必须可见可读，不能只靠颜色） */
   const encryptedHint = t('backupFiles.encryptedHint')
 
   return (
     <li className={css.artifactRow} data-expanded={expanded ? '' : undefined}>
+      {/* 时间线左列（2026-12-08 用户定案）：竖轴由 ::before 画，轴点按来源上色。
+          纯装饰 —— 来源已由标题行的 Chip 表达，所以整列 aria-hidden（读屏不念第二遍）。
+          竖轴同时**取代了行间分隔线**（分隔线由竖轴承担，行不再画 border-bottom）。 */}
+      <div className={css.artifactAxis} aria-hidden="true">
+        <span className={css.artifactDot} data-kind={row.kind} />
+      </div>
       <div className={css.artifactRowHead} onClick={onToggle}>
-        <button
-          type="button"
-          className={css.artifactExpand}
-          aria-expanded={expanded}
-          aria-controls={detailId}
-          aria-label={t('library.expand', { name })}
-          onClick={(event) => { event.stopPropagation(); onToggle() }}
-        >
-          <ExpandChevron open={expanded} />
-        </button>
         <div className={css.artifactMain}>
           <div className={css.artifactTitle}>
             {/* 来源标签上标题行（定案 B）：来源已由此表达，再放一个 kind 图标属重复表达 */}
@@ -121,14 +126,24 @@ export function ArtifactRowView({
             >
               {row.title.kind === 'text' ? midEllipsis(name) : name}
             </span>
+            {/* 展开开关挪到名称之后、淡显（定案：hover / 展开时才亮）：
+                键盘与读屏的唯一入口仍是这颗 button（整行点击只服务鼠标）。 */}
+            <button
+              type="button"
+              className={css.artifactExpand}
+              aria-expanded={expanded}
+              aria-controls={detailId}
+              aria-label={t('library.expand', { name })}
+              onClick={(event) => { event.stopPropagation(); onToggle() }}
+            >
+              <ExpandChevron open={expanded} />
+            </button>
           </div>
           {/* 元数据是**自由序列**而不是表格列：某一段没有（如快照没有体积）就整段不出现，
               绝不补一个「—」占位 —— 这里没有对齐问题，占位只会变成噪音（§3 第三条） */}
-          {(row.meta.length > 0 || deviceLabel !== undefined) && (
-            <div className={css.artifactMeta}>
-              {[...row.meta, ...(deviceLabel === undefined ? [] : [deviceLabel])].join(' · ')}
-            </div>
-          )}
+          <div className={css.artifactMeta}>
+            {[...(relative === null ? [] : [relative]), ...row.meta, ...(deviceLabel === undefined ? [] : [deviceLabel])].join(' · ')}
+          </div>
         </div>
         {(row.badges.length > 0 || originBadge !== undefined) && (
           <div className={css.artifactBadges}>
@@ -190,4 +205,21 @@ export function ArtifactRowView({
 function actionLabel(capability: ArtifactCapability, encrypted: boolean, uiT: UiT): string {
   if (capability === 'import' && encrypted) return uiT('library.cap.unlockImport')
   return uiT(ARTIFACT_CAPABILITY_LABEL_KEY[capability])
+}
+
+/**
+ * ISO → 相对时间文案（「2 小时前」）；超过 7 天或时间读不出来 → null（整段不渲染）。
+ *
+ * 复用 `src/ui/overview-view.ts` 的 `relTime`（首页状态条同一个实现）——不在这里
+ * 再写一份阈值，否则「几天算几天前」会出现两个口径。
+ */
+function relTimeLabel(iso: string, t: TranslateNS<'config-manager'>): string | null {
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return null
+  const rt = relTime(Date.now(), ms)
+  if (rt === null) return null
+  if (rt.unit === 'now') return t('overview.time.now')
+  if (rt.unit === 'min') return t('overview.time.min', { n: rt.n })
+  if (rt.unit === 'hour') return t('overview.time.hour', { n: rt.n })
+  return t('overview.time.day', { n: rt.n })
 }

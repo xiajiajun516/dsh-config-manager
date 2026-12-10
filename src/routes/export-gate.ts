@@ -22,6 +22,7 @@ import {
   EXPORT_IMPORT_BUSY_CODE,
   exportImportBusyMessage,
   tryAcquireExportLock,
+  tryAcquireExportReadLock,
 } from '../core/export-import-lock.ts'
 import {
   EnvironmentLockUnavailableError,
@@ -146,11 +147,12 @@ export async function openExportRun(
 }
 
 /**
- * 只读导出（`POST /export-preview`）的门禁：预览与真导出同属「导出侧」，
- * 导入持锁期一律 409（不排队），**保持只读不进 GLOBAL 锁**。返回 null = 已写好 409。
+ * 只读导出（`POST /export-preview`）的门禁：使用只读共享锁 ——
+ * 导入 / 恢复持锁期一律 409（不排队），多个预览之间及预览与真导出之间允许共存，
+ * **保持只读不进 GLOBAL 锁**。返回 null = 已写好 409。
  */
 export function beginExportRead(res: ServerResponse, msg: MsgFunc): (() => void) | null {
-  const lock = tryAcquireExportLock('export')
+  const lock = tryAcquireExportReadLock()
   if (!lock.ok) {
     writeBusy(res, msg)
     return null

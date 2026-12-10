@@ -38,8 +38,8 @@ import { runStore } from '../run-store.ts'
 import { beginFlight, isInFlight, useFlight } from '../in-flight.ts'
 import { requestMergeDecision } from '../sync/merge-request.ts'
 import type { ArtifactKind } from '../../ui/artifact-view.ts'
-import { toast } from '../common/toast-store.ts'
-import { isAccessModeError } from '../common/access-mode.ts'
+import { toast } from '../common/feedback/toast-store.ts'
+import { isAccessModeError } from '../common/infra/access-mode.ts'
 import { toRecoveryView } from '../recovery/recovery-view.ts'
 import {
   buildOverviewMetrics,
@@ -51,11 +51,11 @@ import {
   type OverviewMetaKey,
   type OverviewMetricKey,
 } from '../../ui/overview-view.ts'
-import { Badge, Banner, Button, Card, StatusDot, Stepper } from '../common/ui.tsx'
-import { SkeletonActivityRows } from '../common/Skeleton.tsx'
-import { BackupIcon, ExportIcon, ImportIcon } from '../common/Icon.tsx'
-import { CopyButton } from '../common/CopyButton.tsx'
-import { Modal } from '../common/Modal.tsx'
+import { Badge, Banner, Button, Card, StatusDot, Stepper } from '../common/primitives/ui.tsx'
+import { SkeletonActivityRows } from '../common/feedback/Skeleton.tsx'
+import { BackupIcon, ExportIcon, ImportIcon } from '../common/primitives/Icon.tsx'
+import { CopyButton } from '../common/primitives/CopyButton.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
 import { BackupScheduleCard } from './BackupScheduleCard.tsx'
 import css from '../config-manager.module.css'
 
@@ -90,7 +90,13 @@ export interface HomePanelProps {
   t: TranslateNS<'config-manager'>
   /** 同步命名空间翻译器（透传给自动备份卡：跳过原因文案走 sync 字典；client-F1） */
   syncT: TranslateNS<'config-manager-sync'>
-  /** 「活动」入口打开 Shell 的只读面板（完整迁移历史） */
+  /**
+   * 打开「迁移历史」只读面板（`task.kind='history'`，由壳层注入）。
+   * 为什么必须是 history 而不是 runs：本页「最近活动」的数据来自 `historyApi.list()`
+   * （持久审计），而运行中心读的是宿主 `/runs` 的内存瞬时态 —— 跳错一处就是「点进去一行都对不上」。
+   * 不传 → 那颗「查看全部」不渲染（老调用方零改动）。
+   */
+  onOpenHistory?: () => void
   /**
    * 打开导入面板并**直接停在「从其它 agent 导入」**（t17；由壳层注入）。
    * 不传 → 该按钮不渲染（老调用方零改动）。
@@ -154,7 +160,7 @@ function displaySummary(summary: string, t: TranslateNS<'config-manager'>): stri
 /**
  * 总览页（控制中心）：状态条 + 动作工具栏 + 最近活动（最后一个数据块，吃掉剩余高度）。
  */
-export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImport }: HomePanelProps) {
+export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImport, onOpenHistory }: HomePanelProps) {
   /**
    * 「定时备份」不再是独立页签 —— 设置卡并进本页（§7）。
    * 状态行的「定时备份」段点击**开这个弹窗**，而不是跳页：
@@ -392,23 +398,36 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
   const emptyState = overviewEmptyState(inputs)
 
 
-  /** 指标段渲染模型（名词在前：label dim + 值 bold；附注仅时间/告警）。 */
+  /** 指标段渲染模型（名词在前：label dim + 值 bold；附注**四段都给**，只放「上次那件事」）。
+   *
+   *  2026-12-07：附注此前只在「告警类 4 个 key」和「备份文件段」渲染，于是 scheduleOn /
+   *  scheduleOff / syncOn / syncOff / never 五个 key 永远不显示（模型算了、文案写了、没人用）。
+   *  现在只要模型给出 metaKey 就渲染；无附注的状态由模型返回 metaKey=null 表达。 */
   const segModels = metrics.map((m) => {
-    const value = m.kind === 'state'
-      ? (m.valueKey === 'state.on' ? t('overview.state.on') : t('overview.state.off'))
+    const value = m.kind === 'state' && m.valueKey !== undefined
+      ? t(STATE_KEY[m.valueKey])
       : m.value
-    let dim: string | null = null
-    if (m.metaKey === 'meta.scheduleFail' || m.metaKey === 'meta.autosyncFail' || m.metaKey === 'meta.autosyncFailCount' || m.metaKey === 'meta.autosyncPending') {
-      dim = renderMetaShort(m.metaKey, m.metaParams['time'] !== undefined ? Number(m.metaParams['time']) : null, t, m.metaParams)
-    } else if (m.key === 'backups' && m.metaParams['time'] !== undefined) {
-      dim = renderRelTime(Number(m.metaParams['time']), t)
-    }
-    // 同步状态读取失败（超时/不可用）：值留空、附注如实写「读取超时」——
-    // 落到 sync=null 的「无值」上会读成「没配置」，与真实原因相反。
     if (m.key === 'sync' && syncState === 'failed') {
-      return { key: m.key, label: t(METRIC_LABEL[m.key]), value: '—', dim: t('overview.meta.syncUnavailable') }
+      // 同步状态读取失败（超时/不可用）：值留空、附注如实写「读取超时」——
+      // 落到 sync=null 的「无值」上会读成「没配置」，与真实原因相反。
+      return { key: m.key, label: t(METRIC_LABEL[m.key]), title: t(METRIC_LABEL_FULL[m.key]), value: '—', dim: t('overview.meta.syncUnavailable') }
     }
-    return { key: m.key, label: t(METRIC_LABEL[m.key]), value, dim }
+    const dim = m.metaKey === null
+      ? null
+      : renderMetaShort(
+        m.metaKey,
+        m.metaParams['time'] !== undefined ? Number(m.metaParams['time']) : null,
+        t,
+        m.metaParams,
+      )
+    return {
+      key: m.key,
+      label: t(METRIC_LABEL[m.key]),
+      /** 两字简称只是状态条单行的宽度妥协；全称挂 title，鼠标停一秒与读屏都能拿到。 */
+      title: t(METRIC_LABEL_FULL[m.key]),
+      value,
+      dim: dim === '' ? null : dim,
+    }
   })
 
   /** 某指标段是否仍在等数据：同步段只看自己的加载态，其余三段/四段看首屏快请求。 */
@@ -485,6 +504,8 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
             key={seg.key}
             type="button"
             className={css.statSeg}
+            title={seg.title}
+            aria-label={seg.title}
             onClick={() => { navMetric(seg.key) }}
           >
             <span>{seg.label}</span>
@@ -548,6 +569,19 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
           <Card className={css.activityCard + ' ' + css.activityCardFill}>
             <div className={css.activityHeader}>
               <span className={css.activityTitle}>{t('overview.activity.title')}</span>
+              {/* 数据来源标注（稿 home-recent-runs 的 X1）：这块读的是迁移历史（持久审计），
+                  与运行中心的内存态是两套数据 —— 不标出来，用户会以为两处应当一致。 */}
+              <span className={css.hint}>{t('overview.activity.fromHistory')}</span>
+              {/* 「查看全部」= 进迁移历史面板（不是运行中心）。去向由壳层注入，不传就不渲染。 */}
+              {onOpenHistory !== undefined && (
+                <Button
+                  size="sm"
+                  title={t('overview.activity.viewAllHint')}
+                  onClick={onOpenHistory}
+                >
+                  {t('overview.activity.viewAll')}
+                </Button>
+              )}
               {/* 加载态不写字（2026-11-04 用户第二条）：列头右侧原先挂「加载中…」，
                   现在骨架就是唯一反馈；加载语义仍由骨架的 role="status" + aria-busy + aria-label 承担。 */}
             </div>
@@ -685,12 +719,28 @@ function renderMetaShort(
   }
 }
 
-/** 指标段标签 key 映射（overview-view 的 key → locale key）。 */
-const METRIC_LABEL: Record<OverviewMetricKey, `overview.metric.${OverviewMetricKey}`> = {
+/** 指标段标签 key 映射（overview-view 的 key → locale key）。两字简称：状态条单行用。 */
+const METRIC_LABEL: Record<OverviewMetricKey, `overview.metricShort.${OverviewMetricKey}`> = {
+  backups: 'overview.metricShort.backups',
+  snapshots: 'overview.metricShort.snapshots',
+  schedule: 'overview.metricShort.schedule',
+  sync: 'overview.metricShort.sync',
+}
+
+/** 全称（title / 读屏）：两字简称在单行里够读，但「定时」「同步」离开上下文会含糊。 */
+const METRIC_LABEL_FULL: Record<OverviewMetricKey, `overview.metric.${OverviewMetricKey}`> = {
   backups: 'overview.metric.backups',
   snapshots: 'overview.metric.snapshots',
   schedule: 'overview.metric.schedule',
   sync: 'overview.metric.sync',
+}
+
+/** 状态值 key 映射：开关类 on/off，连接类 configured/unconfigured。 */
+const STATE_KEY: Record<'state.on' | 'state.off' | 'state.configured' | 'state.unconfigured', ConfigManagerKey> = {
+  'state.on': 'overview.state.on',
+  'state.off': 'overview.state.off',
+  'state.configured': 'overview.state.configured',
+  'state.unconfigured': 'overview.state.unconfigured',
 }
 
 /** 活动行 kind key → locale 文案（kindKey 由 overview-view.ts 归一，全部键在字典登记）。 */

@@ -1050,9 +1050,16 @@ function footerButtonElements(source: string): string[] {
   return elements
 }
 
-/** 主按钮元素（footer 里带 `variant="primary"` 的那一个）；找不到 ⇒ null（守卫按失败处理）。 */
+/**
+ * 主按钮元素（footer 里带 `variant="danger"` 的那一个；`variant="primary"` 兼容旧写法）。
+ *
+ * 2026-12-09（C-2 定稿）：稿（`chat-rollback-preview.html`）把「回退」画成**实心红** ——
+ * 它是不可恢复的危险操作，确认按钮就是危险语义。判据从「找 primary」放宽到「找 danger 或 primary」，
+ * 但**绑定要求一个字没松**：enablement 门与 submit 回调仍必须落在这颗元素里。
+ */
 function primaryButtonElement(source: string): string | null {
-  return footerButtonElements(source).find((el) => el.includes('variant="primary"')) ?? null
+  return footerButtonElements(source)
+    .find((el) => el.includes('variant="danger"') || el.includes('variant="primary"')) ?? null
 }
 
 /** 取消/关闭按钮元素（footer 里带 `onClose` 的那一个）。 */

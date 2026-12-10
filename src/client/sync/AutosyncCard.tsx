@@ -12,8 +12,8 @@
 import { useEffect, useId, useMemo, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { UiT } from '../../ui/i18n.ts'
-import { Badge, Button, Switch } from '../common/ui.tsx'
-import { Select } from '../common/Select.tsx'
+import { Badge, Button, Switch } from '../common/primitives/ui.tsx'
+import { Select } from '../common/primitives/Select.tsx'
 import {
   autosyncEffectiveOptions, autosyncFailureMessage, autosyncLastCheckText, autosyncSkipDetail,
   autoApplyScopeSummary, autosyncStatusText, computeAutosyncCountdown, effectiveAutosyncCycleMs,
@@ -131,6 +131,15 @@ export function AutosyncCard({ t, uiT, settings, busy, pendingMerge, autoApplyOp
   const enableId = useId()
   const realtimeId = useId()
   const rollbackId = useId()
+  /**
+   * 段头状态（SY-04，2026-12-09）：Mockup 把「运行中 / 已暂停」做成标题栏的一部分。
+   *
+   * 关掉开关时也要说：此前那条徽章只在 `autosyncEnabled` 分支里渲染 —— 关掉后标题栏只剩
+   * 「自动同步 + 开关」，读不出「现在到底是停着的还是从没开过」。这一条是**状态**，不是配置项。
+   */
+  const headStatus = settings.autosyncEnabled
+    ? { kind: (settings.autosync?.lastRunStatus === 'failed' ? 'error' : settings.autosync?.lastRunStatus === 'skipped' ? 'warn' : 'info') as 'error' | 'warn' | 'info', text: autosyncText }
+    : { kind: 'info' as const, text: t('autosync.paused') }
   return (
     /* 段（.settingsGroup）而不是卡：本段所在的弹窗已经是卡，卡里再套一张浮起来的卡会多出
        一圈边界（同 .syncSubBlock 当年的理由）；段与段之间靠 .settingsPage 的 14 间距 */
@@ -143,6 +152,8 @@ export function AutosyncCard({ t, uiT, settings, busy, pendingMerge, autoApplyOp
         <span className={css.settingsGroupTitle} title={t('autosync.description') + ' ' + t('autosync.retentionNotice')}>
           {t('autosync.title')}
         </span>
+        {/* 状态摆在标题与开关之间：标题说「这是什么」，状态说「此刻怎样」，开关是动作。 */}
+        <Badge kind={headStatus.kind}>{headStatus.text}</Badge>
         {/* 弹性开关（2026-11-14 用户要求）：单一布尔、拨动即落库 ⇒ 用 Switch 而不是勾选框 */}
         <Switch
           id={enableId}
@@ -258,9 +269,6 @@ export function AutosyncCard({ t, uiT, settings, busy, pendingMerge, autoApplyOp
             </span>
           </div>
           <div className={css.statRow}>
-            <Badge kind={settings.autosync?.lastRunStatus === 'failed' ? 'error' : settings.autosync?.lastRunStatus === 'skipped' ? 'warn' : 'info'}>
-              {autosyncText}
-            </Badge>
             {lastCheckText !== null && (
               <Badge kind="info">
                 {lastCheckText}

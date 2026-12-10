@@ -18,6 +18,7 @@ import {
   isExportImportBusy,
   resetExportImportLockForTests,
   tryAcquireExportLock,
+  tryAcquireExportReadLock,
   withExportLock,
 } from './export-import-lock.ts';
 
@@ -103,4 +104,70 @@ test('冲突文案按持锁方说话（导入挡住导出 / 导出挡住导入 /
 
 test('机器码只有一份：两侧宿主路由必须回同一个 code', () => {
   assert.equal(EXPORT_IMPORT_BUSY_CODE, 'export-import-busy');
+});
+
+test('只读预览共享锁：预览之间与真导出允许共存，但与导入 / 恢复严格互斥', () => {
+  resetExportImportLockForTests();
+
+  const r1 = tryAcquireExportReadLock();
+  const r2 = tryAcquireExportReadLock();
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+  assert.equal(isExportImportBusy(), true);
+  assert.equal(exportImportLockHolder(), 'export');
+
+  // 预览期间允许真导出，但拒绝写盘（import / restore）
+  const exp = tryAcquireExportLock('export');
+  assert.equal(exp.ok, true, '只读预览不应挡住真导出');
+  assert.deepEqual(tryAcquireExportLock('import'), { ok: false, code: 'busy', holder: 'export' });
+  assert.deepEqual(tryAcquireExportLock('restore'), { ok: false, code: 'busy', holder: 'export' });
+
+  // 真导出期间也允许新的只读预览
+  const r3 = tryAcquireExportReadLock();
+  assert.equal(r3.ok, true, '真导出期间应允许只读预览');
+
+  if (exp.ok) exp.release();
+  if (r1.ok) {
+    r1.release();
+    r1.release(); // 幂等
+  }
+  assert.equal(isExportImportBusy(), true, '仍有未释放的只读预览');
+  assert.deepEqual(tryAcquireExportLock('import'), { ok: false, code: 'busy', holder: 'export' });
+
+  if (r2.ok) r2.release();
+  if (r3.ok) r3.release();
+  assert.equal(isExportImportBusy(), false);
+  assert.equal(exportImportLockHolder(), null);
+
+  // 导入 / 恢复持锁期间拒绝只读预览
+  const imp = tryAcquireExportLock('import');
+  assert.equal(imp.ok, true);
+  assert.deepEqual(tryAcquireExportReadLock(), { ok: false, code: 'busy', holder: 'import' });
+  if (imp.ok) imp.release();
+
+  const res = tryAcquireExportLock('restore');
+  assert.equal(res.ok, true);
+  assert.deepEqual(tryAcquireExportReadLock(), { ok: false, code: 'busy', holder: 'restore' });
+  if (res.ok) res.release();
+});
+
+test('冲突文案同时区分持锁方与被拒绝方（导出挡住导出不得误报「本次导入已拒绝」）', () => {
+  resetExportImportLockForTests();
+
+  const exporter = tryAcquireExportLock('export');
+  const exportVsExport = exportImportBusyMessage(engineMsg, 'export');
+  assert.match(exportVsExport, /导出正在进行/);
+  assert.match(exportVsExport, /本次导出已拒绝/);
+  assert.doesNotMatch(exportVsExport, /本次导入已拒绝/);
+
+  const exportVsRestore = exportImportBusyMessage(engineMsg, 'restore');
+  assert.match(exportVsRestore, /导出正在进行/);
+  assert.match(exportVsRestore, /本次恢复已拒绝/);
+  if (exporter.ok) exporter.release();
+
+  const importer = tryAcquireExportLock('import');
+  const importVsImport = exportImportBusyMessage(engineMsg, 'import');
+  assert.match(importVsImport, /导入正在进行/);
+  assert.match(importVsImport, /本次导入已拒绝/);
+  if (importer.ok) importer.release();
 });

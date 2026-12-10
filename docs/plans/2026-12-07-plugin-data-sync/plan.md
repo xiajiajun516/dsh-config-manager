@@ -1,6 +1,6 @@
 # 插件数据（pluginData）纳入同步 + 离线 CLI 收录 — 方案
 
-日期：2026-12-07 ｜ 状态：切片 1 已落，切片 2 待开工
+日期：2026-12-07 ｜ 状态：切片 1 已落；切片 2 的**离线侧**已落（T3/T4/T5，HEAD `c93ba609`），**同步侧（T6）规划中**
 相关：`src/adapters/plugin-data.ts`、`src/adapters/plugin-data-declared.ts`、`src/core/backup-plan.ts`、`src/schema/section-registry.ts`
 
 ## 1 目标

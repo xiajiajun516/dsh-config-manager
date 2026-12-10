@@ -47,8 +47,10 @@ import { liveUiT } from '../ui/i18n.ts'
 import type { FlowPhase } from '../ui/flow.ts'
 import type { ImportStep } from '../ui/types.ts'
 import { isQuickRecommended } from '../ui/types.ts'
-import type { RunProgress } from './common/progress-view.ts'
+import type { RunProgress } from './common/feedback/progress-view.ts'
+import { mapRunProgress } from './common/feedback/run-progress.ts'
 import type { BackupScheduleDraft } from '../ui/backup-schedule.ts'
+import { beginWriteSlot, endWriteSlot, oldestWrite, type RecoveryWriteSlot } from './recovery/write-slots.ts'
 import type {
   GlobalConflictStrategy, ImportAnalysis, ImportDecisions, ImportPlan, ImportResult,
   ItemResolution, PathMapping,
@@ -375,16 +377,9 @@ export interface RecoveryStoreSlice {
   /** 已 redact 的错误文本 */
   error: string | null
   actionError: string | null
-  /**
-   * 进行中的**短写盘**动作（会话修复 apply / 批量修复 / 布局归位 / SAFE MODE 解除 / 锁回收 / 救援开关）。
-   *
-   * 这些动作没有宿主 run（`RunKind` 里只有 `'recovery'` 这类长任务），此前「进行中」只活在组件的
-   * useState 里 —— 切一下 tab 就没了，用户既看不到还在写，回来还能再点一次。登记到这里后，进行中态
-   * 跟着模块级单例走：切页保留、重挂即读回。
-   *
-   * **内存瞬态**：`toPersistedState()` 的白名单**不含**本字段（与 `running` 同一条理由 —— 浏览器存储
-   * 绝不作 destructive 动作的状态源）；刷新后一律回 null，不会把「正在写」从上一会话带到新会话。
-   */
+  /** 在飞的**短写盘**动作（env-I11 族级互斥，可多族并行；族表与转换在 `recovery/write-slots.ts`）。内存瞬态，不进落盘白名单。 */
+  writes: RecoveryWriteSlot[]
+  /** 兼容字段：最早那个在飞动作（`ConfigManagerSection` 按 `!== null` 判），恒等于 `writes[0]`。 */
   write: { key: string; startedAt: number } | null
 }
 
@@ -394,7 +389,7 @@ export interface RecoveryStoreSlice {
  * 单独起类型而不是在 `toPersistedState()` 里补 `write: null`：类型本身就是证据 ——
  * 「这个字段不该进 sessionStorage」写在形状里，将来谁往白名单里加都会先撞上它。
  */
-export type PersistedRecoveryState = Omit<RecoveryStoreSlice, 'write'>
+export type PersistedRecoveryState = Omit<RecoveryStoreSlice, 'write' | 'writes'>
 
 /* ------------------------------------------------- 持久化（非敏感）状态形状 */
 
@@ -433,6 +428,18 @@ export interface PersistedImportState {
   zipPath: string | null
   /** select 步骤已选备份文件名（换选/取消选择的 UI 状态；非敏感） */
   selectedFileName: string | null
+  /**
+   * select 步骤已选备份文件的**字节数**（`File.size`；非敏感，null = 不知道）。
+   *
+   * 为什么必须进切片而不是留在控制器：分析步要显示「体积」，而切页签会重挂面板 ——
+   * 控制器私有 state 一丢，就会出现「分区数与条目数都在、体积没了」的半截事实。
+   *
+   * **只用于显示**：不参与任何校验、限额或分支判断（有它没它，流程完全一样）；
+   * 渲染必须经 `formatBytes()` 格式化，绝不把裸字节数写给用户看。
+   * 三条来源：① 浏览器选文件（`File.size`）② 产物库「导入」入口（磁盘上的文件，未知 → null）
+   * ③ 旧持久化载荷（缺字段 → null）。
+   */
+  selectedSize: number | null
   /** 上传文件是否为整体加密备份容器（非敏感；UI 据此先进入解密容器阶段再分析） */
   containerEncrypted: boolean
   analysis: ImportAnalysis | null
@@ -589,6 +596,7 @@ function defaultImportState(): ImportLiveState {
     step: 'select',
     zipPath: null,
     selectedFileName: null,
+    selectedSize: null,
     containerEncrypted: false,
     analysis: null,
     plan: null,
@@ -752,6 +760,7 @@ function defaultRecoveryState(): RecoveryStoreSlice {
     running: false,
     error: null,
     actionError: null,
+    writes: [],
     write: null,
   }
 }
@@ -898,6 +907,7 @@ export function toRecoveryStoreSlice(s: RecoveryStoreSlice): RecoveryStoreSlice 
     running: s.running,
     error: s.error,
     actionError: s.actionError,
+    writes: s.writes,
     write: s.write,
   }
 }
@@ -964,6 +974,7 @@ export function toPersistedState(state: StoreState): PersistedState {
       step: imp.step,
       zipPath: imp.zipPath,
       selectedFileName: imp.selectedFileName,
+      selectedSize: imp.selectedSize,
       containerEncrypted: imp.containerEncrypted,
       analysis: redactPersistedValue(imp.analysis),
       plan: redactPersistedValue(imp.plan),
@@ -1181,11 +1192,12 @@ export function parsePersistedState(raw: string): PersistedState | null {
     // 旧值 'profiles' → 'list'；维护视图仍按持久化值恢复（命令面板直达时由 needMaintenance 强制）
     subView: needMaintenance || profilesRaw.subView === 'maintenance' ? 'maintenance' : 'list',
   }
-  // recovery.write 是内存瞬态（`toPersistedState` 不写它）：新旧载荷都不带，这里显式补 null 而不是
-  // 依赖 `undefined` —— 组件读的是 `write?.key`，但默认值归位后切片形状才是完整的。
+  // recovery.writes / recovery.write 是内存瞬态（`toPersistedState` 不写它们）：新旧载荷都不带，
+  // 这里显式补空值而不是依赖 `undefined` —— 组件读的是 `writes.some(...)`，但默认值归位后切片形状才完整。
   const recovery: RecoveryStoreSlice = {
     ...defaultRecoveryState(),
     ...(isRecord(p['recovery']) ? p['recovery'] as Partial<PersistedRecoveryState> : {}),
+    writes: [],
     write: null,
   }
   const libraryRaw = isRecord(p['library']) ? p['library'] as unknown as LibraryStoreSlice : defaultLibraryState()
@@ -1256,55 +1268,6 @@ export function rebuildConflictCollector(
     collector.resolve(id, resolution)
   }
   return collector
-}
-
-/**
- * RunState → RunProgress（m3 轮询进度回填）。
- * - step/total = 内部计数（百分比条按 item/itemTotal 推进）；
- * - section/sectionTotal 与 item/itemTotal 单独保留给分区徽章/内部计数徽章；
- * - detail = 当前项名（导出时恒为分区名，ProgressBar 侧会去冗余）。
- */
-/**
- * 运行中心也用它：进度条/分区徽章/内部计数徽章的口径与导入向导页必须**完全一致**
- * （两处各自手写一份映射，迟早会出现「同一 run 两个页面显示不同百分比」）。
- */
-export function runStateProgress(state: RunState): RunProgress {
-  return mapRunProgress(state.kind, state)
-}
-
-/**
- * run 类型 → 运行中的阶段文案 id（阶段表见 `src/ui/progress.ts` 的 STAGE_KEYS）。
- *
- * 为什么必须按类型分开：原先「非导出」一律映射成 `executing`，于是**定时备份 / 自动同步 /
- * 快照恢复**在运行中心里全都显示「正在应用配置（插件安装可能需要较长时间）…」—— 那是导入的文案，
- * 与用户正在做的事无关，观感上就是「一直卡在同一句话」（用户报告）。
- */
-const RUN_STAGE: Record<RunKind, string> = {
-  export: 'exporting',
-  import: 'executing',
-  autosync: 'syncing',
-  'sync-apply': 'syncing',
-  'backup-schedule': 'backing-up',
-  restore: 'restoring',
-  'profile-switch': 'switching-profile',
-  recovery: 'recovering',
-}
-
-function mapRunProgress(kind: RunKind, state: RunState): RunProgress {
-  return {
-    // 已结束的 run 不再显示「正在进行」的文案：结论由状态徽章承担，进度行只描述结果
-    stage: state.status === 'running'
-      ? (RUN_STAGE[kind] ?? 'executing')
-      : state.status === 'done' ? 'done' : 'failed',
-    detail: state.detail ?? undefined,
-    step: state.item ?? undefined,
-    total: state.itemTotal ?? undefined,
-    section: state.section,
-    sectionTotal: state.sectionTotal,
-    item: state.item,
-    itemTotal: state.itemTotal,
-    log: state.log ?? [],
-  }
 }
 
 /* ------------------------------------------------------------------- store */
@@ -1542,6 +1505,14 @@ export class RunStore {
         ...parsed.import,
         // 旧版持久化载荷可能缺 selectedFileName（undefined）→ 归一到 null
         selectedFileName: parsed.import.selectedFileName ?? null,
+        // 旧版持久化载荷可能缺 selectedSize（undefined）/ 非数字 / 负数 → 归一到 null（「不知道」，
+        // 绝不猜一个数：体积只是显示用，猜错比不显示更糟）
+        selectedSize:
+          typeof parsed.import.selectedSize === 'number'
+            && Number.isFinite(parsed.import.selectedSize)
+            && parsed.import.selectedSize >= 0
+            ? parsed.import.selectedSize
+            : null,
         // 旧版持久化载荷可能缺 containerEncrypted（undefined）→ 归一到 false
         containerEncrypted: parsed.import.containerEncrypted === true,
         // 旧版持久化载荷可能缺 sessionFormatDisposition（undefined）/ 值非法 → 回到缺省 abort
@@ -1790,6 +1761,8 @@ export class RunStore {
           progress: null,
           conflictCollector: null,
           selectedFileName: null,
+          // 结果不可恢复 ⇒ 这份备份的「体积」也不再成立（`step` 退回 select，分析步不再渲染）
+          selectedSize: null,
           errors: [],
           error: liveUiT('run.importResultLost'),
         },
@@ -1892,17 +1865,15 @@ export class RunStore {
   /* -------------------------------------------- recovery 短写盘动作（内存瞬态） */
 
   /**
-   * 登记一个进行中的恢复面板写盘动作（tech-debt #7）。
-   *
-   * 为什么不是宿主 run：这些动作（会话修复 apply / 布局归位 / SAFE MODE 解除 / 锁回收 / 救援开关）
-   * 都是一次同步写盘 + 一个响应，没有 `RunKind` 槽位（`src/core/run-registry.ts` 是固定联合，
-   * 加 kind 要同时改宿主路由），也没有进度可轮询。它们要的只是「切页回来还知道自己在写」。
-   *
-   * 同一时刻只留一个动作：面板上的这些按钮本就互斥（都在同一个恢复面板里），
-   * 单槽让「当前在写什么」永远只有唯一答案，而不是一堆可能互相矛盾的布尔。
+   * 登记一个进行中的恢复面板写盘动作（tech-debt #7 + env-I11）：**按族互斥**，同族只允许一个在飞、
+   * 跨族并行；判定与登记在同一同步段内（中间没有 `await`），两次点击不可能同时通过检查。
+   * 族表与槽位转换在 `recovery/write-slots.ts`（本文件有体量棘轮，逻辑不放这里）。
    */
-  beginRecoveryWrite(key: string): void {
-    this.patch({ recovery: { write: { key, startedAt: Date.now() } } })
+  beginRecoveryWrite(key: string, family: string): boolean {
+    const { ok, next } = beginWriteSlot(this.state.recovery.writes ?? [], key, family, Date.now())
+    if (!ok) return false
+    this.patch({ recovery: { writes: next, write: oldestWrite(next) } })
+    return true
   }
 
   /**
@@ -1911,8 +1882,9 @@ export class RunStore {
    * 「正在写」的显示抹掉，让用户以为写完了。
    */
   endRecoveryWrite(key: string): void {
-    if (this.state.recovery.write?.key !== key) return
-    this.patch({ recovery: { write: null } })
+    const next = endWriteSlot(this.state.recovery.writes ?? [], key)
+    if (next === null) return
+    this.patch({ recovery: { writes: next, write: oldestWrite(next) } })
   }
 
   /**
@@ -2137,6 +2109,8 @@ export class RunStore {
           phase: 'preview',
           conflictCollector: null,
           selectedFileName: null,
+          // 同上：进度丢失 ⇒ 这份备份的体积一并不再展示（避免下一个包看到上一个包的数字）
+          selectedSize: null,
           errors: [],
           error: liveUiT('run.progressLost'),
         },

@@ -975,8 +975,21 @@ export function pushPreviewView(
   };
 }
 
-export interface PullReportView {
-  kind: 'ok' | 'empty' | 'error';
+/**
+ * 本轮载荷的**项数合计**（预览卡上的「约 N 项」）。
+ *
+ * 为什么可以相加：`count` 是引擎逐分区给的真实条目数，求和只是把它合起来
+ * （与 dashboard 的 `attention = conflicts + failedTasks` 同一口径：只做加法，不估算）。
+ *
+ * 为什么排除沿用行：`preserved` 的分区**不是本轮导出的字节**，是远端最新快照的原样副本 ——
+ * 引擎那里的 `count` 是占位。算进来就会把「本轮要传多少」说大（ADV-15 的同一条）。
+ * 为什么说「项」不说「文件」：`count` 的语义是分区内的条目数，宿主没保证它是文件数。
+ */
+export function pushPreviewItemTotal(rows: readonly PushPreviewRow[]): number {
+  return rows.reduce((sum, row) => sum + (row.preserved === true ? 0 : row.count), 0)
+}
+
+export interface PullReportView {  kind: 'ok' | 'empty' | 'error';
   headline: string;
   summary: PullChangeSummary | null;
   /** 只读预览提示（ok 时非空：明确「预览不执行导入」） */

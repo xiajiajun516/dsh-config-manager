@@ -48,7 +48,7 @@ test('V3-A-01 命名空间：声明来源用包名，内置来源用来源 id（
   assert.equal(packageNamespaceOf(declared('declared:x', [], '@scope/pkg')), '@scope/pkg');
   assert.equal(packageNamespaceOf(sourceOf('mnemon', [])), 'mnemon');
   const builtin = sourceOf('mnemon', []);
-  assert.equal(identityOf(builtin, { root: 'osHome', relPath: '.mnemon/data', role: 'memory' }).key, 'id:mnemon/data');
+  assert.equal(identityOf(builtin, { root: 'osHome', relPath: '.mnemon/data', role: 'config' }).key, 'id:mnemon/data');
 });
 
 test('V3-A-01 派生段：取末段并归一，非法字符不留在身份里', () => {

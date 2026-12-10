@@ -8,8 +8,10 @@
  */
 import { useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Button, Card } from '../common/ui.tsx'
-import { ExpandChevron } from '../common/Icon.tsx'
+import { Badge, Button, Card } from '../common/primitives/ui.tsx'
+import { ExpandChevron } from '../common/primitives/Icon.tsx'
+import { MoreMenu } from '../common/primitives/MoreMenu.tsx'
+import type { MoreMenuItem } from '../common/primitives/MoreMenu.tsx'
 import type { SectionId } from '../../schema/types.ts'
 import type { SyncStatusResponse } from './sync-api.ts'
 import type { SyncChannel } from './sync-view.ts'
@@ -17,8 +19,16 @@ import { formatSyncStatusTimestamp, formatSyncUrlPreview, workdirStateKey, workd
 import { channelAutosyncBadgeView, needsGitToken, SYNC_CHANNEL_LABEL_KEY, unlandedReasonText } from './sync-view.ts'
 import css from '../config-manager.module.css'
 
+/** 通道卡 `⋯` 菜单的动作 id（命令语义，点一次执行一次）。 */
+const MENU_CONFIG = 'config'
+const MENU_SETTINGS = 'settings'
+const MENU_AUTOSYNC = 'autosync'
+const MENU_MERGE = 'merge'
+const MENU_RETRY = 'retry'
+const MENU_CLEAR = 'clear'
+
 /** 同步通道入口卡：通道名（标题）+ 配置状态 + 状态事实行 + 打开配置弹窗 + 断开该通道配置。 */
-export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repoUrl, webdavUrl, s3Endpoint, gistId, onOpen, onClear, onRunSync, onRetryUnlanded, busy, onOpenAutosync, expanded, contentId, onToggleExpanded, unlanded }: {
+export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repoUrl, webdavUrl, s3Endpoint, gistId, onOpen, onClear, onRunSync, onRetryUnlanded, busy, onOpenAutosync, onOpenSettings, pendingCount, expanded, contentId, onToggleExpanded, unlanded }: {
   t: TranslateNS<'config-manager-sync'>
   channel: SyncChannel
   statusInfo: SyncStatusResponse | null
@@ -43,6 +53,21 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
   busy?: boolean
   /** H 项：自动同步失败时打开通道的设置弹窗并定位「设置」页签 */
   onOpenAutosync?: () => void
+  /**
+   * 「同步内容与加密」：打开同一个设置弹窗的**内容**页签。
+   * 与 `onOpenAutosync` 是同一个弹窗的两个页签 —— 菜单里分成两条，因为用户找它们时
+   * 想的是两件事（「我要改同步范围」/「我要看它为什么没跑」）。
+   */
+  onOpenSettings?: () => void
+  /**
+   * 本通道的本地待推对象数（`v2/diff` 的 `local-only`）。
+   *
+   * 只有**当前生效通道**能给：diff 比的是 `sync-config.json` 的 `transport` 单一通道，
+   * 其它通道传 `undefined`（不传 ≠ 0）。传 0 表示「引擎查过，确实没有待推」——
+   * 这两种情况在界面上必须看得出区别，所以 0 不渲染徽章、`undefined` 同样不渲染，
+   * 差别体现在页头那句「已是最新」只由当前通道决定。
+   */
+  pendingCount?: number
   /**
    * v3 §2.2-3：通道卡可折叠（4 个通道全展开远超 564×720 画布）。
    * 未配置的通道走矮态、没有可折叠内容 —— 调用方只在 remoteReady 时传这三个 prop。
@@ -101,16 +126,86 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
       </Card>
     )
   }
+  /**
+   * `⋯` 菜单项（Mockup `sync-channel-menu.html` 的五条 + 产品独有的「裁决冲突」）。
+   *
+   * 用 `push` 而不是一次数组字面量，为的是**两条分隔线不会同时只剩一条**：
+   * 「重试未落地的 N 个」是条件项，它不在时那块分隔线也不该在。
+   * 分隔线是数据（`kind: 'separator'`，`MoreMenu` 2026-12-09 已支持），不是 CSS 伪元素 ——
+   * 伪元素会给**每个** danger 项都带线，而线只在分组前出现一次。
+   *
+   * - 「重试未落地的 N 个」只在真有待落地分区时出现：给一条恒在的菜单项会让用户点一次
+   *   才发现「没什么可重试的」；
+   * - 「裁决冲突」只在 `pendingMerge` 有值（`showMergeAction`）时出现，同一条纪律；
+   * - 断开恒在且是 danger —— 危险动作不进折叠、不躲在二级页（`AGENTS.md` §8.11）。
+   */
+  const menuItems: MoreMenuItem[] = [{ id: MENU_CONFIG, label: t('channel.open') }]
+  if (onOpenSettings !== undefined) menuItems.push({ id: MENU_SETTINGS, label: t('mode.settingsOpen') })
+  if (onOpenAutosync !== undefined) menuItems.push({ id: MENU_AUTOSYNC, label: t('channel.openAutosync') })
+  if (autosyncView.showMergeAction && onRunSync !== undefined) {
+    menuItems.push({ id: MENU_MERGE, label: t('channel.resolveConflict') })
+  }
+  if (unlanded?.show === true && unlandedSections.length > 0 && onRetryUnlanded !== undefined) {
+    menuItems.push(
+      { kind: 'separator' },
+      { id: MENU_RETRY, label: t('channel.retryUnlanded', { n: String(unlandedSections.length) }) },
+    )
+  }
+  menuItems.push({ kind: 'separator' }, { id: MENU_CLEAR, label: t('channel.clear'), danger: true })
+
+  /** 菜单命令分发：每支都只是把回调转一次，本卡不发请求、不改状态。 */
+  const onMenuSelect = (id: string): void => {
+    switch (id) {
+      case MENU_CONFIG: onOpen(); return
+      case MENU_SETTINGS: if (onOpenSettings !== undefined) onOpenSettings(); return
+      case MENU_AUTOSYNC: if (onOpenAutosync !== undefined) onOpenAutosync(); return
+      case MENU_MERGE: if (onRunSync !== undefined) onRunSync(); return
+      case MENU_RETRY: if (onRetryUnlanded !== undefined) onRetryUnlanded(); return
+      case MENU_CLEAR: onClear(); return
+      default: return
+    }
+  }
   return (
     <Card>
       <div className={css.cardTitleRow}>
         <span className={css.groupLabel}>{t(SYNC_CHANNEL_LABEL_KEY[channel])}</span>
+        {/* 「N 个待推」贴名称右端（Mockup 卡头）：它是这张卡上唯一会随时间变的数字，
+            放在徽章行里会和「已连接 / 令牌已保存」这类**不变**的事实混成一排。 */}
+        {pendingCount !== undefined && pendingCount > 0 && (
+          <Badge kind="warn">{t('syncflow.pendingCount', { n: String(pendingCount) })}</Badge>
+        )}
         {/* 上次同步是单条事实，贴标题行右端（见 .cardTitleRow 注释） */}
         <span className={css.statusSpacer} />
         <span className={css.factInline}>
           {t('syncStatus.lastSync')}{' '}
           {formatSyncStatusTimestamp(statusInfo?.lastSyncAt)}
         </span>
+        {/* 低频动作收进 `⋯`（此前是 5 颗并排按钮：配置 / 断开 / 裁决冲突 / 自动同步 / chevron）：
+            并排时每颗都像主行动，用户看不出先按哪颗；卡上真正的主行动是下方两枚方向按钮。 */}
+        <MoreMenu
+          mode="command"
+          label={t('channel.actions')}
+          items={menuItems}
+          onSelect={onMenuSelect}
+          disabled={busy === true}
+        />
+        {/* 展开/收起该通道的详情（内容区 / 加密 / 解密 / 自动同步）。
+            形态与 ContentPicker 的展开控件一致：原生 button + aria-expanded + aria-controls，
+            图标走 ExpandChevron 形变（折叠展开是它的合法用途）。 */}
+        {onToggleExpanded !== undefined && (
+          <button
+            type="button"
+            className={css.iconBtn}
+            data-size="sm"
+            aria-expanded={expanded === true}
+            aria-controls={contentId}
+            aria-label={expanded === true ? t('channel.collapse') : t('channel.expand')}
+            title={expanded === true ? t('channel.collapse') : t('channel.expand')}
+            onClick={onToggleExpanded}
+          >
+            <ExpandChevron open={expanded === true} size={14} />
+          </button>
+        )}
       </div>
       <div className={css.statRow}>
         <Badge kind="ok">{t('channel.configured')}</Badge>
@@ -194,49 +289,6 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
             </span>
           </span>
         </div>
-      </div>
-      <div className={css.actionRowTop}>
-        {/* ghost 而不是 primary（2026-11-01）：本页唯一的主行动是「把本地改动推上去 /
-            把远端拉下来」，而那是下方 pickSyncPrimary 决定的那颗按钮。
-            配置入口与它并列同填充时，用户在首屏看到两个「主按钮」，谁也不会先按。 */}
-        <Button variant="ghost" onClick={onOpen}>
-          {t('channel.open')}
-        </Button>
-        {/* 断开出口：走到这里的通道都已配置（未配置在上方早退），所以恒有可断开的东西。
-            危险操作用 danger 变体 + ConfirmDialog 二次确认（DESIGN.md §8.11）。 */}
-        <Button variant="danger" onClick={onClear}>
-          {t('channel.clear')}
-        </Button>
-        {autosyncView.showMergeAction && onRunSync !== undefined && (
-          <Button variant="ghost" onClick={onRunSync}>
-            {t('channel.resolveConflict')}
-          </Button>
-        )}
-        {autosyncView.showAutosyncAction && onOpenAutosync !== undefined && (
-          <Button variant="ghost" onClick={onOpenAutosync}>
-            {t('channel.openAutosync')}
-          </Button>
-        )}
-        {onToggleExpanded !== undefined && (
-          <>
-            <span className={css.statusSpacer} />
-            {/* 展开/收起该通道的详情（内容区 / 加密 / 解密 / 自动同步）。
-                形态与 ContentPicker 的展开控件一致：原生 button + aria-expanded + aria-controls，
-                图标走 ExpandChevron 形变（折叠展开是它的合法用途）。 */}
-            <button
-              type="button"
-              className={css.iconBtn}
-              data-size="sm"
-              aria-expanded={expanded === true}
-              aria-controls={contentId}
-              aria-label={expanded === true ? t('channel.collapse') : t('channel.expand')}
-              title={expanded === true ? t('channel.collapse') : t('channel.expand')}
-              onClick={onToggleExpanded}
-            >
-              <ExpandChevron open={expanded === true} size={14} />
-            </button>
-          </>
-        )}
       </div>
     </Card>
   )

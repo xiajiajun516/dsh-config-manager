@@ -12,9 +12,9 @@ import type { TranslateNS } from '../client-types.ts'
 import type { RollbackFileDiffResult } from '../../ui/rollback-view.ts'
 import { rollbackFileDiffComparable, rollbackFileDiffReasonKey } from '../../ui/rollback-view.ts'
 import { redact } from '../../security/redaction.ts'
-import { Banner } from '../common/ui.tsx'
-import { SkeletonTable } from '../common/Skeleton.tsx'
-import { DiffTable } from '../common/DiffTable.tsx'
+import { Banner } from '../common/primitives/ui.tsx'
+import { SkeletonTable } from '../common/feedback/Skeleton.tsx'
+import { DiffTable } from '../common/data/DiffTable.tsx'
 import css from '../config-manager.module.css'
 
 type RKey = Parameters<TranslateNS<'config-manager-recovery'>>[0]
@@ -39,9 +39,15 @@ export interface RollbackDiffPaneProps {
    * 表格自己吃掉剩余高度、滚动只发生在表格里；弹窗 / 计划列表里的就地差异不给（那些容器有别的约束）。
    */
   fill?: boolean
+  /**
+   * 差异布局（2026-12-09，C-3 定稿）：稿（`chat-rollback-diff.html`）画的是**单列统一 diff**
+   * ——「红行 = 回退前的当前内容、绿行 = 要还原回去的内容」，等宽、左缩进。
+   * 缺省 `side-by-side`：设置页恢复计划那一侧**零改动**（本组件被两处共用）。
+   */
+  layout?: 'side-by-side' | 'unified'
 }
 
-export function RollbackDiffPane({ state, rt, title, fill }: RollbackDiffPaneProps) {
+export function RollbackDiffPane({ state, rt, title, fill, layout = 'side-by-side' }: RollbackDiffPaneProps) {
   /**
    * 撑满档（只给侧栏标签页）下**每一个状态都套同一个整块容器**：只让「就绪且有差异」撑满时，
    * 加载 / 一致 / 看不了 / 读失败会突然缩成一行 —— 那同样是「预览高度不跟侧栏走」，
@@ -72,6 +78,7 @@ export function RollbackDiffPane({ state, rt, title, fill }: RollbackDiffPanePro
       {diff.degraded && <div className={css.hint}>{rt('rollback.diff.degraded')}</div>}
       <DiffTable
         hunks={diff.hunks}
+        layout={layout}
         title={title}
         beforeLabel={rt('rollback.diff.before')}
         afterLabel={rt('rollback.diff.after')}

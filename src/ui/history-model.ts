@@ -46,20 +46,14 @@ export interface HistoryFilter {
   query: string;
 }
 
-/** 把 UI 过滤模型转为后端 query 参数（kind/recent 转 kinds/recent 语义）。 */
-export function filterToQuery(f: HistoryFilter): Record<string, string | undefined> {
-  const q: Record<string, string | undefined> = {};
-  if (f.kind !== undefined) q['kind'] = f.kind;
-  if (f.result !== undefined) q['result'] = f.result;
-  return q;
-}
-
 /**
- * 客户端侧 kind/result 过滤（与后端 query 的关系）：
- * `filterToQuery` 描述的是**后端** `/history?kind=…&result=…` 的查询契约；HistoryPanel 目前
- * 一次性拉取全量条目（`historyApi.list()` 不带参数），因此分类筛选改由本纯函数在前端收敛。
- * 两者语义一致（kind / result 各自为空即不约束，同时给出时取交集），后端 query 保持可用，
- * 后续若改为服务端过滤可无缝切回 `filterToQuery`。
+ * 客户端侧 kind/result 过滤（history-A5：`filterToQuery` 删除后，这里是唯一的分类收敛点）。
+ *
+ * 为什么不再需要「HistoryFilter → 后端 query」的映射：列表已改成「一次拉窗口 + 前端收敛」
+ * （A2，`historyApi.list({ limit })`），导出则自己按 kind/result/recent/query 组参
+ * （A6，`history-api.ts` 的 `exportReport`）。那条映射没有任何生产调用方，留着只会让新读者
+ * 以为「服务端过滤已接」。后端 `/history?kind=&result=` 仍可用（`parseHistoryQuery`），
+ * 但不在面板这条链上。
  *
  * 规则：`undefined` 或 `''` 视为「不过滤」；保持输入顺序（不做排序）。
  */
@@ -182,6 +176,53 @@ export function filterByText(entries: StoredMigrationHistoryEntry[], query: stri
     (e.error ?? '').toLowerCase().includes(q) ||
     e.sections.some((s) => s.toLowerCase().includes(q)),
   );
+}
+
+/* ---------------- 保留上限档位（history-A7） ---------------- */
+
+/** 保留上限的预设档（0 = 不限制）。实际可选档位由 `retentionPresetValues` 按服务端区间收窄。 */
+export const HISTORY_RETENTION_PRESETS: readonly number[] = [0, 500, 1000, 5000, 10_000];
+
+/** 服务端允许的保留上限区间（GET /history/retention 的 allowedMin / allowedMax）。 */
+export interface RetentionBounds {
+  allowedMin: number;
+  allowedMax: number;
+}
+
+/** 保留上限下拉的实际档位（history-A7）。
+ *
+ * 为什么必须按服务端区间收窄：档位表是**界面给用户的承诺** —— 摆出来的每一档都必须能被
+ * `POST /history/retention` 接受。区间一旦收窄（宿主策略、将来调整上限），硬编码表就会摆出
+ * 必被 400 拒的档（例：allowedMax = 2000 仍给 5000 / 10000），用户选完只拿到一条错误。
+ *
+ * 两条边界：
+ *  - `current` 即使越界也保留并参与排序：控件显示的上限必须等于宿主**实际执行**的策略，
+ *    静默改值等于替用户改策略（ui-prefs.json 里手写过的非预设值正是这种情形）；
+ *  - 区间缺失 / 非法（老宿主不返回、NaN、min > max）→ 不收窄，退回全预设，
+ *    绝不因缺字段把下拉清空。
+ *
+ * @param current 当前生效的上限（`retention.maxEntries`）
+ * @param bounds 服务端区间；缺省 = 老宿主，不收窄
+ * @param presets 预设档（缺省 `HISTORY_RETENTION_PRESETS`）
+ */
+export function retentionPresetValues(
+  current?: number,
+  bounds?: Partial<RetentionBounds>,
+  presets: readonly number[] = HISTORY_RETENTION_PRESETS,
+): number[] {
+  const min = bounds?.allowedMin;
+  const max = bounds?.allowedMax;
+  let out: number[];
+  if (typeof min === 'number' && typeof max === 'number'
+    && Number.isFinite(min) && Number.isFinite(max) && min <= max) {
+    const lo = min;
+    const hi = max;
+    out = presets.filter((v) => v >= lo && v <= hi);
+  } else {
+    out = [...presets];
+  }
+  if (typeof current === 'number' && Number.isInteger(current) && !out.includes(current)) out.push(current);
+  return out.sort((a, b) => a - b);
 }
 
 /** 空态判定。 */

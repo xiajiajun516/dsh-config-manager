@@ -9,7 +9,7 @@
  * 与 `SyncChannelEntryCard` / `SecurityOptionsCard` 等渲染段同级平铺。
  */
 import type { TranslateNS } from '../client-types.ts'
-import { Banner } from '../common/ui.tsx'
+import { Banner } from '../common/primitives/ui.tsx'
 
 /** 展示用：只留文件名（宿主回传的是快照文件路径，目录部分对用户无意义）。 */
 function baseName(file: string): string {

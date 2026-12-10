@@ -35,22 +35,25 @@ import { runStore, toProfilesStoreSlice, type ProfilesStoreSlice } from '../run-
 import { RecoveryPanel } from '../recovery/RecoveryPanel.tsx'
 import type { RecoveryPort } from '../../ui/types.ts'
 import type { IncidentApi } from '../recovery/incident-api.ts'
-import { Badge, Banner, Button, Card, Checkbox, Empty, IconButton, SectionTitle, Segmented } from '../common/ui.tsx'
-import { ErrorBanner } from '../common/ErrorBanner.tsx'
-import { Icon } from '../common/Icon.tsx'
-import { Skeleton, SkeletonList } from '../common/Skeleton.tsx'
-import { Select } from '../common/Select.tsx'
-import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
-import { Modal } from '../common/Modal.tsx'
-import { toast } from '../common/toast-store.ts'
-import { copyTextToClipboard } from '../common/clipboard.ts'
+import { Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle, Segmented } from '../common/primitives/ui.tsx'
+import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
+import { MoreMenu } from '../common/primitives/MoreMenu.tsx'
 import {
-  bundleLines, canLaunchProfile, copyWarningKey, countIncompleteProfileCopies, dependencyLines, formatBytes,
+  profileRowMenuItems, profileRowMenuLabelKey, profileRowMenuPatch, type ProfileRowMenuAction,
+} from './profile-row-menu.ts'
+import { Skeleton, SkeletonList } from '../common/feedback/Skeleton.tsx'
+import { Select } from '../common/primitives/Select.tsx'
+import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
+import { toast } from '../common/feedback/toast-store.ts'
+import { copyTextToClipboard } from '../common/infra/clipboard.ts'
+import {
+  bundleLines, canLaunchProfile, copyDurationText, copyWarningKey, countIncompleteProfileCopies, dependencyLines, formatBytes,
   formatProfileTime, incompleteCopyFacts, incompleteCopyStartedAtText, isIncompleteProfileCopy, issueLabelKey,
   launchBlockReason, launchState, launchWarningKey, profileInstallCommand, profileRowAction, profileRowCapabilities,
   profileRowFacts, profileShapeLabelKey, profilesPanelPhase,
   profileVersionFacts, sessionFormatRisk,
-  restartCommand, runningRecordFor, shapeLabelKey, sortProfilesForDisplay, stopResultKey, summarizeProfiles,
+  restartCommand, runningRecordFor, runningStartedAtText, shapeLabelKey, sortProfilesForDisplay, stopResultKey, summarizeProfiles,
   suggestCopyName, validateProfileNameInput,
 } from '../../ui/dsh-profiles-view.ts'
 import css from '../config-manager.module.css'
@@ -77,19 +80,34 @@ function selectProfilesSlice(): PanelState {
 }
 
 /** host 侧 engine 错误码 → 文案（未知错误回退到通用模板，不显示裸英文码）。 */
-const ERROR_CODES = ['notLaunchable', 'launcherUnavailable', 'launchFailed', 'alreadyRunning', 'notRunning', 'stopFailed', 'instanceRunning', 'exists', 'notFound', 'currentProfile', 'invalidName', 'reservedName', 'unknownTemplate', 'managedProfile', 'deleteFailed'] as const
+const ERROR_CODES = ['notLaunchable', 'launcherUnavailable', 'launchFailed', 'alreadyRunning', 'notRunning', 'stopFailed', 'instanceRunning', 'exists', 'notFound', 'currentProfile', 'invalidName', 'invalidNameInput', 'reservedName', 'unknownTemplate', 'managedProfile', 'copyFailed', 'deleteFailed'] as const
 
+type ProfileErrorCode = (typeof ERROR_CODES)[number]
+
+/**
+ * **结构化 code 优先，字符串包含只作回落。**
+ *
+ * route 的回写形如 `{ error: message, code }`，`ConfigManagerApiError` 也透传 `code`；
+ * 但 deleteFailed / copyFailed 的 message 是裸 OS 文本（`EPERM: ...`、`copyFailed: EACCES ...`），
+ * 靠 `message.includes(code)` 对 deleteFailed 永远匹配不上 ⇒ 用户只看到 `EPERM…`，
+ * 不知道「档案仍在磁盘上」。按 code 查表才不依赖 message 的措辞。
+ */
 function profileErrorText(t: TranslateNS<'config-manager'>, error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
-  for (const code of ERROR_CODES) {
-    if (message === code || message.includes(code)) {
-      // launchFailed / stopFailed 的 message 形如 `<code>: <细节>`：细节是排障的唯一线索，不能吞掉
-      if ((code === 'launchFailed' || code === 'stopFailed' || code === 'deleteFailed') && message.includes(': ')) {
-        const tail = message.slice(message.indexOf(': ') + 2).trim()
-        return tail === '' ? t(`profiles.error.${code}`) : `${t(`profiles.error.${code}`)} — ${redact(tail)}`
-      }
-      return t(`profiles.error.${code}`)
+  const rawCode = (error as { code?: unknown } | null)?.code
+  const code: ProfileErrorCode | undefined =
+    typeof rawCode === 'string' && (ERROR_CODES as readonly string[]).includes(rawCode)
+      ? (rawCode as ProfileErrorCode)
+      : ERROR_CODES.find((c) => message === c || message.includes(c))
+  if (code !== undefined) {
+    // `launchFailed` / `stopFailed` / `deleteFailed` / `copyFailed` 的 message 形如 `<code>: <细节>`
+    // 或裸 OS 文本：细节是排障的唯一线索，不能吞掉
+    const withTail: readonly ProfileErrorCode[] = ['launchFailed', 'stopFailed', 'deleteFailed', 'copyFailed']
+    if (withTail.includes(code) && message.includes(': ')) {
+      const tail = message.slice(message.indexOf(': ') + 2).trim()
+      return tail === '' ? t(`profiles.error.${code}`) : `${t(`profiles.error.${code}`)} — ${redact(tail)}`
     }
+    return t(`profiles.error.${code}`)
   }
   return t('profiles.error.generic', { message: redact(message) })
 }
@@ -134,6 +152,14 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
   const [detail, setDetail] = useState<DshProfileDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
+  /**
+   * 本实例支持的会话格式版本（`GET /profiles` 的 `currentSessionFormatVersion`）。
+   *
+   * env-P03：这里**不能用当前档案行的 `sessionFormatVersion`** —— 那个值读的是该档案自己的
+   * `node_modules`，当前档案没装依赖时恒为 null，于是基准恒 null、版本风险徽章整列沉默。
+   * 它跟着列表响应走，故挂在一次性正文同一层（切片落位需改 run-store.ts，不在本批作用域）。
+   */
+  const [currentFormatVersion, setCurrentFormatVersion] = useState<number | null>(null)
 
   /**
    * 唯一的写入口：合并进单例（本组件即便已卸载，迟到的回执也照写）。
@@ -153,6 +179,10 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
         const profiles = snapshot.profiles ?? []
         const running = snapshot.running ?? []
         const templates = snapshot.templates ?? []
+        // env-P03：基准取**本实例回传**的格式版本，不是当前档案行（后者依赖该档案自己的 node_modules）
+        setCurrentFormatVersion(
+          typeof snapshot.currentSessionFormatVersion === 'number' ? snapshot.currentSessionFormatVersion : null,
+        )
         // 基线取 store 当前值（不是本闭包的旧快照）：迟到的回执/并发的目标都不该被旧值覆盖
         const cur = runStore.getSnapshot().profiles
         // 目标已消失 → 关闭详情/重命名/删除/停止会话，避免对着幽灵档案操作
@@ -375,9 +405,8 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
   const summary = summarizeProfiles(profileList)
   // cross-F3：未被完成的副本（中断的复制残留）单独计数 —— 它们不是「档案」，混进形态分布只会误导
   const incompleteCount = countIncompleteProfileCopies(profileList)
-  // 会话格式体检的基准 = 当前实例自己的格式版本（从当前档案行取；读不到就是 null → 不提示，不猜）。
-  // 为什么用它：DSH 对「读不出的会话格式」是静默跳过的，档案页必须让用户看见版本错配。
-  const currentFormatVersion = profileList.find((p) => p.isCurrent)?.sessionFormatVersion ?? null
+  // 会话格式体检的基准 = **本实例**回传的 currentSessionFormatVersion（见上面 state 的注释）。
+  // 为什么重要：DSH 对「读不出的会话格式」是静默跳过的，档案页必须让用户看见版本错配。
   const createIssue = state.createName.trim() === '' ? null : validateProfileNameInput(state.createName)
   // 弹窗目标按档案名即时解析：列表一刷新就自动跟随（目标消失 → 弹窗自己关掉）
   const renameTarget = state.renameTargetName === null
@@ -401,6 +430,8 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
     : launchBlockReason({ name: launchBlocked, shape: profileList.find((p) => p.name === launchBlocked)?.shape ?? 'generic' })
   /** 最近一次复制回执（切片字段的本地别名） */
   const copyResult = state.copyResult
+  // env-P09：耗时先算一次（回执里既是文案参数又是「要不要渲染」的判据，不在 JSX 里调两遍）
+  const copyDuration = copyResult === null ? '' : copyDurationText(copyResult.durationMs)
 
   return (
     <div className={css.viewBody}>
@@ -454,14 +485,30 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
             </span>
           </div>
         )}
-        {state.running.map((record) => (
+        {state.running.map((record) => {
+          // env-P08：启动时刻。同档案多开时（一个起两次 / 外部再起一个）端口与来源都一样，
+          // 只有「谁先起」能回答「哪个是我刚启动的那个」。心跳读不到 → null，整段不渲染。
+          const startedAtText = runningStartedAtText(record.startedAt)
+          return (
           <div key={record.name} className={css.kvRow}>
             <span className={css.kvKey + ' ' + css.mono} title={record.name}>{record.name}</span>
             <span className={css.kvValue}>
               {record.port !== null && <>{t('profiles.running.port', { port: record.port })}{' · '}</>}
               {t(record.current ? 'profiles.running.originCurrent' : record.owned ? 'profiles.running.originOwned' : 'profiles.running.originExternal')}
+              {startedAtText !== null && <>{' · '}{t('profiles.running.startedAt', { time: startedAtText })}</>}
             </span>
             {record.url !== null && <Button size="sm" href={record.url}>{t('profiles.running.open')}</Button>}
+            {/* env-P06：心跳来源（外部实例）没有 URL（别人的 token 不回传），原来这一行既不能打开也不能复制，
+                端口只是一串死文本。不伪造「打开」，至少让端口可复制 —— 用户能自己拼地址 */}
+            {record.url === null && record.port !== null && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => { copyText(String(record.port), t) }}
+              >
+                {t('profiles.running.copyPort')}
+              </Button>
+            )}
             {/* 当前实例不能停自己（进程会死在响应途中）：不渲染按钮，也不给禁用按钮。
                 disabled 的按钮在真实数据里只读作「这里有个坏掉的东西」（app-screens §11）；
                 这一行本来已经写着「当前实例」，缺的不是提示而是控件。 */}
@@ -478,7 +525,8 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
               </Button>
             )}
           </div>
-        ))}
+          )
+        })}
       </Card>
 
       {/* —— 「启动该档案」的反馈：就绪给带 token 的认证 URL；没就绪给告警 + 日志路径 —— */}
@@ -525,6 +573,8 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
       {copyResult !== null && (
         <Banner kind={copyResult.warnings.length > 0 ? 'warn' : 'ok'}>
           <div>{t('profiles.duplicate.done', { name: copyResult.name })}</div>
+          {/* env-P09：耗时是「等它值不值得」的唯一凭据 —— 285 MB / 30 s 不能看起来像瞬间完成 */}
+          {copyDuration !== '' && <div className={css.hint}>{t('profiles.duplicate.duration', { duration: copyDuration })}</div>}
           {copyResult.warnings.map((warning) => (
             <div key={warning}>
               <div>{t(copyWarningKey(warning))}</div>
@@ -691,41 +741,27 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
                           {t('profiles.launch')}
                         </Button>
                       )}
-                      {/* 2026-11-14（W5 / 稿 P-04）：复制与删除回到**文字按钮** —— 行里同时出现
-                          「启动 / 停止」「复制」「删除」三处动作时，图标按钮要靠悬停才认得出哪个是删除，
-                          而删除是不可恢复操作：它必须自带「危险 → 红描边 + 文字」的自解释。
-                          改名仍是铅笔图标 + aria-label：它是低频操作，四颗文字按钮在 564px 画布上
-                          会挤成一排，扫读反而变慢（复制/删除是每行都要扫的，改名不是）。 */}
-                      {caps.duplicate && (
-                        <Button
-                          size="sm"
-                          disabled={state.copying}
-                          onClick={() => {
-                            patch({
-                              copyTargetName: profile.name,
-                              copyValue: suggestCopyName(profile.name, profileList.map((p) => p.name)),
-                              copyIncludeModules: profile.hasNodeModules,
-                              error: null,
-                            })
-                          }}
-                        >
-                          {t('profiles.duplicate')}
-                        </Button>
-                      )}
-                      {caps.rename && (
-                        <IconButton
-                          icon={<Icon name="pencil" />}
-                          label={t('profiles.rename')}
-                          onClick={() => { patch({ renameTargetName: profile.name, renameValue: profile.name, error: null }) }}
-                        />
-                      )}
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        onClick={() => { patch({ deleteTargetName: profile.name, deleteCurrentConfirmed: false, error: null }) }}
-                      >
-                        {t('profiles.delete')}
-                      </Button>
+                      {/* 行内动作（稿 P-04 / EV-01）：启动·停止留在行内（每行都要扫），
+                          复制 / 改名 / 删除收进 `⋯` 命令菜单 —— driveline 四颗文字按钮在 564px 画布上
+                          会挤成一排。判定仍全部来自 `profileRowCapabilities`（经 `profileRowMenuItems`），
+                          组件不自行推断；删除项自带 danger（红字），且必须打开原有的确认弹窗。 */}
+                      <MoreMenu
+                        mode="command"
+                        label={t('profiles.rowMenu.label')}
+                        items={profileRowMenuItems(caps).map((item) => ({
+                          id: item.id,
+                          label: t(profileRowMenuLabelKey(item.id)),
+                          danger: item.danger,
+                        }))}
+                        disabled={state.copying || state.stopping !== null || state.launching !== null}
+                        onSelect={(id) => {
+                          patch(profileRowMenuPatch(id as ProfileRowMenuAction, {
+                            name: profile.name,
+                            copyName: suggestCopyName(profile.name, profileList.map((p) => p.name)),
+                            hasNodeModules: profile.hasNodeModules,
+                          }))
+                        }}
+                      />
                     </span>
                   </div>
                 </div>
@@ -763,6 +799,8 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
               <div className={css.kvRow}>
                 <span className={css.kvKey}>{t('profiles.dir')}</span>
                 <span className={css.kvValue}><span className={css.mono}>{detail.dir}</span></span>
+                {/* env-P10：同页其它可复制文本（安装命令 / 重启命令）都带复制，目录原来只能手选 */}
+                <Button size="sm" variant="ghost" onClick={() => { copyText(detail.dir, t) }}>{t('profiles.copy')}</Button>
               </div>
               {detail.issues.length > 0 && (
                 <Banner kind="warn">

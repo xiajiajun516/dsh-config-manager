@@ -14,9 +14,9 @@
  * unhandled rejection（Node 下一个事件循环会打警告，浏览器只在控制台可见），用户什么也看不到。
  */
 import type { TranslateNS } from '../client-types.ts'
-import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
-import { Banner } from '../common/ui.tsx'
-import { toast } from '../common/toast-store.ts'
+import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
+import { Banner } from '../common/primitives/ui.tsx'
+import { toast } from '../common/feedback/toast-store.ts'
 import { redact } from '../../security/redaction.ts'
 import type { SyncApi } from './sync-api.ts'
 import { SYNC_CHANNEL_LABEL_KEY, type SyncChannel } from './sync-view.ts'

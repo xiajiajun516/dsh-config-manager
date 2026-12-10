@@ -30,10 +30,17 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
+- 产物库现在能按名称排序：来源筛选条右侧多了一颗「时间倒序 / 名称」切换，选过一次就记住，下次打开还是这个顺序。
+  The artifact library can now sort by name: a Newest first / Name toggle sits right of the source filters, and your choice is remembered next time you open it.
+
+- 离线 CLI 的 `backup` 现在能收插件数据目录：`--sections pluginData` 会按已安装插件自己声明的 `dsh.dataDirs` 区域收集（区域表复用 GUI 同一份扫描器），`--profile` 选读哪个档案装的插件（backup 自此也接受该参数），`--include-items pluginData:<relPath>` 可按区域收窄（裸 relPath 自动补前缀），归档名带 `osHome/` / `dshHome/` 段，两个根下同名目录不会撞名；声明非法、绝对路径、被环境变量决定位置的区域一律跳过并逐条告警，绝不静默少收。
+
+- 定时备份现在支持按树状结构手动选择要备份的分区与插件数据区域：可按分组勾选分区或一键恢复默认，展开「插件数据目录 / 插件大文件」后可精确勾选某个插件的特定数据目录（如只备份 Mnemon 记忆数据而不带走其他插件配置），勾选「历史会话」后还可同时勾选被引用的附件并设置最近会话数量上限；同步移除了默认定时备份对内置记忆目录的隐式特判，所有插件数据统一由用户按需选择。
+  Scheduled backups now let you pick sections and individual plugin data areas in a tree picker: select by group or reset to defaults, expand Plugin data dirs / Plugin large files to pick specific areas (such as Mnemon memory data without pulling in other plugins' configs), and when including Sessions you can also opt in to referenced attachments and cap recent sessions. Removed the implicit default-backup special case for built-in memory areas so all plugin data follows explicit user selection.
 - 插件作者现在可以给自己的每个数据目录起名、编号、只挑几个子目录备份、标成「必须有」，导出报告还会提示「这次的声明和上次不一样」（改了目录名也还是同一份数据）。
   Plugin authors can now name each data directory, give it a stable id, back up only chosen subfolders, mark one as required, and the export report will say when a declaration changed since last time (a renamed folder is still the same data).
-- 插件的数据目录声明现在能表达真实的目录结构了：可以声明父目录下的子目录（子目录会从父目录的备份里自动扣掉，同一份文件只归属一个区域）、按插件自己配置文件里的路径找实际位置、用 `**` 一次排除整棵子树；主目录之外的数据目录（另一块盘、外置盘）也能声明，但要显式打开开关，指到系统目录一律不动。
-  A plugin's data-directory declaration can now describe its real layout: child directories under a parent (carved out of the parent's backup, each file belonging to exactly one area), a position read from the plugin's own config file, and `**` to exclude a whole subtree; data outside your home directory (another drive, an external disk) can be declared too, but only with an explicit opt-in, and system directories are never touched.
+- 插件的数据目录声明现在采用嵌套子目录写法，父目录只管自己留下的文件（可用白名单跳过大量缓存），子目录按各自策略独立备份且在扫描时直接跳过已划出的子树、不再重复遍历；支持按插件配置文件或环境变量把子目录搬到父目录之外或另一块盘，系统目录、符号链接根与跨机路径不匹配一律拒绝。
+  Plugin data-directory declarations now use nested child entries: a parent only filters its own files (so an include whitelist skips caches by default), children apply independent backup policies and are pruned during parent scans to avoid duplicate traversal, and a child relocated outside its parent or onto another drive via config/env works independently while system directories, symlink roots, and cross-machine path mismatches remain refused.
 - 同步页底部多了一个默认收起的「Sync 2.0（实验）」区块：展开能看到任务进度、整体概览与设备状态，读不出的那一块会自己说明原因，不会显示成 0 或空表；排队中的同步任务可以直接在卡片上取消或暂停，点一下先确认再发。
   The sync page gains a collapsed "Sync 2.0 (experimental)" section: expand it to see task progress, an overview and device status; whatever it cannot read says so on its own card instead of showing a zero or an empty table. Queued sync tasks can be cancelled or paused right on the card, after one confirmation.
 - Sync 2.0 的单个同步对象上限是 64 MiB：超出的文件不会被硬塞进内存，而是立刻报错并写明超了多少——一个超大附件不会再把整个后台拖到内存耗尽。
@@ -53,6 +60,14 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
+- **迁移历史页只读最近 1000 条，并在窗口小于总量时明说**：首屏不再为几千条历史等十几秒；导出仍按全量走，不受这个窗口限制。
+  **The migration history page reads at most the most recent 1000 entries and says so when the window is smaller than the total**: the list no longer waits on thousands of records, while export still runs over the full history and ignores the window.
+
+- 产物库空着时的说明改成了它自己的话：以前四类产物都没有时会显示「暂无备份文件」，现在写「暂无产物」并说清这一页汇总的是快照、备份文件、远端快照与市场配置。
+  The empty artifact library now speaks for itself: instead of "No backup files yet" it says there are no artifacts yet and spells out that this page gathers snapshots, backup files, remote snapshots and market configs.
+
+- 插件数据目录声明（`dsh.dataDirs`）收口为 MVP 公共协议：默认启用父子区域所有权扣除（不再把子目录重复收进父目录备份），统一 `cache` 默认跳过、其余默认备份且显式设置优先的规则，引入协议版本号（默认按版本 1 解释、未知版本明确拒绝），扫描时默认不跟随符号链接与目录 junction，恢复前拦截跨分区目标路径冲突并保持离线校验与运行时一致。
+  Finalized the `dsh.dataDirs` plugin data-directory contract for public MVP use: parent-child ownership deduction is now enabled by default so child folders are no longer duplicated in parent backups, backup defaults are unified (`cache` skips by default while explicit settings always win), protocol versioning (defaulting to version 1 and rejecting unknown versions) is enforced, directory symlinks and junctions are skipped by default during scans, duplicate restore target paths are blocked before writing, and offline validation now matches runtime rules.
 - 「第三方插件数据」在导出选择里改成说人话：分区与目录都不再用「数据目录 / 大文件」这类泛称，内置插件与第三方声明都能有自己的名字（没起名的就显示路径，悬停补全路径与来源档案）；多条声明区域重叠时同一份文件只进包一次，不再可能产出一份自己都读不了的包。
   Plugin data is stated plainly now: no more "data dir / large files" placeholders at the section or entry level — built-in plugins and third-party declarations can each have a real name (unnamed ones show their path, with path and origin profile on hover); when declared areas overlap, each file is packed only once, so a bundle can no longer be one this tool refuses to read.
 - 「第三方插件数据」认得更多真实位置了：插件的自述声明现在可以指向 DSH 自己的配置目录（`$DSH_HOME`）之内，DSH 的 `storages/` 与 ds-bot 的工作区会自动落到正确的分区，`$DSH_HOME/plugin-data/<包名>/` 也先留好了位置（DSH 目前还不往那里写）；同一个目录不会再被两个来源各收一份，`extras` 会给这些已被认领的顶层目录让位。跨版本提示：旧版本导入含这些新路径的备份包时，那部分插件数据不会恢复（见「已知限制」）。
@@ -80,6 +95,51 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- **产物库的每一行现在都能展开**：以前展开键被行内的「导入」按钮压住，点它其实点到了导入，24 行全部展不开；现在详情稳定展开在本行下方，点整行也能开合。
+  **Every artifact row now expands**: the expand control used to sit underneath the row's "Import" button, so clicking it triggered import instead and no row in the library could open; details now open below the row, and clicking the row itself toggles it too.
+
+- **当前运行中的档案不再显示「重命名」按钮**：宿主的改名对当前档案一律拒绝（同一个进程正在用它），点开、填名、提交只会得到一句失败；现在这一行不给这个入口，想看细节仍可点开只读详情，删除自己的出口也照旧保留。
+  **The running profile no longer offers "Rename"**: the host always rejects renaming the profile the current process runs on, so the entry opened a form that could never succeed; it is now omitted for that row, while read-only details and the "delete this profile" path stay available.
+
+- **恢复面板的写盘动作不再互相堵死，也不会两个同时写同一处**：互斥从「一把全局锁」改成按目标分组——磁盘清理在跑时仍能回收环境锁，反过来也一样；而写同一处的动作（会话修复 / 布局归位 / SAFE MODE 与锁回收 / 回滚台账）仍严格排队，且每个按钮只在**自己那组**在跑时转圈，不再出现「另一个动作一登记，前一个按钮就变回可点」。
+  **Recovery-panel writes no longer block each other, and no longer race on the same target**: exclusion is now per target group instead of one global lock — disk cleanup and lock recovery can run side by side, while actions that write the same place (session repair, layout relocation, safe-mode/lock recovery, rollback ledger) still queue strictly; each button shows progress only for its own group, so an earlier button no longer becomes clickable again when another action starts.
+
+- **关于页「已更新到 vX，待重启」的提示不再关面板就丢**：现在跨挂载保留，重开不会又弹「立即更新」再走一遍注定失败的安装。
+  **The about page's "updated to vX, restart pending" notice now survives closing the panel**: it is kept across mounts, so reopening no longer re-offers an install that cannot succeed.
+- **关于页的 CLI 安装命令与 4 条救援命令现在都能复制**：此前只能手选。
+  **The CLI install command and the four rescue commands on the about page are now copyable**: previously they had to be selected by hand.
+- **关于页「检查更新」现在说明上次检查时间与是否来自缓存**：10 分钟缓存内不再让人误以为刚刚查过。
+  **"Check for updates" now shows when it last checked and whether the answer came from cache**: within the 10-minute cache window it no longer looks like a fresh check.
+- **档案名不合法时给出具体判据，不再显示英文码**：现在会说清「不能为空 / 不能含 `/` / 最长 64 字符」等具体规则——此前显示 `invalidNameInput`。
+  **Invalid profile names now state the actual rule instead of an error code**: you get the concrete reason (cannot be empty, no `/`, at most 64 characters) instead of `invalidNameInput`.
+- **环境页的会话格式版本风险不再整列沉默**：基准改为取本实例回传的格式版本，不再从当前档案自己的 `node_modules` 推导——当前档案没装依赖时，风险提示会正常出现。
+  **Session-format version risk in the environment page no longer goes silent**: the baseline now comes from this instance's reported format version instead of being derived from the current profile's own `node_modules`, so the risk column still shows when that profile has no dependencies installed.
+- **「运行状态」里由其他实例启动的档案可以复制端口**：不再只是死文本，端口号可一键复制（不伪造一个打不开的链接）。
+  **Profiles started by another instance can now copy their port**: instead of a dead label, the port is copyable (no fake link is invented).
+- **详情里的档案目录可以一键复制**：与同页其它可复制文本一致，长路径不必手抄。
+  **The profile directory in the detail dialog is copyable**: consistent with the other copyable values on the page, so long paths no longer need hand-copying.
+- **回滚点台账的保留上限提示不再写死数字**：宿主调过上限时，界面跟随真实配置（缺省才回落默认值）——此前一直显示编译期的「每会话 20 / 全局 50」，用户会按错数字判断该删哪些。
+  **The rollback ledger's retention hint no longer hardcodes its numbers**: when the host changes the limits the UI follows the real configuration (falling back to defaults only when absent) — previously it always showed the compile-time 20 / 50, so users judged what to delete against the wrong numbers.
+- **档案复制与删除失败不再显示英文码或裸系统错误**：复制失败现在说「复制失败：已回滚，磁盘上不留半套副本」并附原因；删除失败说「档案仍在磁盘上」——此前两者分别显示 `copyFailed: EACCES…` 和 `EPERM…`，用户不知道发生了什么。
+  **Profile copy and delete failures no longer show raw error codes or bare system errors**: a failed copy now says the copy was rolled back and leaves nothing half-written, and a failed delete says the profile is still on disk — previously these surfaced as `copyFailed: EACCES…` and `EPERM…`.
+- **磁盘占用卡不再把「遗留数据」算出来却不显示**：旧检查点库这类插件已不再读取的目录现在单独成组列出，并说明不随清理删除、不计入上方合计——此前用户只看到「总计很小但磁盘在涨」。
+  **The disk usage card no longer computes leftover data without showing it**: directories plugins no longer read (such as the old checkpoints store) are listed as their own group with a note that cleanup does not remove them and they are excluded from the total — previously the card just looked too small while the disk kept growing.
+- **迁移历史页对损坏条目不再只给计数**：现在逐条列出文件名，并说明插件不读取也不删除这些文件、需要手动清理。
+  **Corrupted migration-history entries are no longer just a count**: each file name is listed, with a note that the plugin neither reads nor deletes them and cleanup is manual.
+- **恢复面板两处诚实性修正**：残留锁「未真正移除」时不再报「已回收」并给出宿主原因；崩溃归因与救援状态读取失败时不再静默消失，改为可见错误 + 重试。
+  **Two honesty fixes in the recovery panel**: a stale lock that was not actually removed no longer reports success and shows the host's reason; failing to read crash attribution or rescue status now surfaces a visible error with retry instead of silently dropping the whole block.
+- **迁移历史页的「导出 JSON」不再只提示成功却不生成文件**：现在真的下载带时间戳的 `.json` / `.md`，失败就在页内报错并可重试。
+  **"Export JSON" on the migration history page no longer claims success without producing a file**: it now downloads a timestamped `.json` / `.md`, and a failure is reported in the page with a retry.
+- **迁移历史页导出的内容现在和屏幕上看到的一致**：屏幕上的「最近 N 条」与搜索词都会带进导出，不再导出另一批条目。
+  **What you export from the migration history page now matches what you see**: the "recent N" window and the search term travel with the export instead of exporting a different set of entries.
+- **环境页的「删除当前档案」不再必然失败**：以前即使勾了「仍要删除当前档案」，也会被「实例正在运行」拦死——而那个实例就是你自己，停止按钮又不存在，等于没有出路。删其他正在运行的档案仍会被拒。
+  **Deleting the current profile from the environment page no longer always fails**: ticking "delete the current profile anyway" used to be blocked by "instance is running" — that instance being yourself, with no stop button to press, which left no way out. Deleting other running profiles is still refused.
+- **恢复面板的写盘动作不再能被并发触发**：任一动作进行中，其余写盘按钮一律禁用，被拒绝的第二个动作连任务体都不执行。
+  **Write actions in the recovery panel can no longer run concurrently**: while one is in flight every other write button is disabled, and a rejected second action does not run its task at all.
+- **导出内容选择器不再并发自撞报错，也不再误报「本次导入已拒绝」**：打开「选择要导出的内容」或展开分区读取清单时，只读预览不再与另一个预览或正在进行的导出互相拒绝（仍与导入/恢复写盘严格互斥）；当操作真正因互斥被拒绝时，提示语现在准确说明持锁方与被拒绝方。
+  **The export content picker no longer collides with itself or misreports "this import was refused"**: read-only previews when opening the content picker or expanding sections no longer refuse one another or an active export (while remaining strictly mutually exclusive with import and restore writes), and busy messages now accurately name both the active operation and the refused one.
+- **自动同步推送传输失败不再误造恢复事故**：自动同步或代理推送遇到网络抖动、超时、鉴权或本机 git 身份缺失等纯外部失败时，不再生成必须人工结案的恢复事项，也不会在下次启动后把全部配置写入锁成保护模式；同时当存在待处理恢复事项但写入实际未被暂停时，顶部横幅不再误报「配置修改已被保护」。（issue #169）
+  **Transient sync push failures no longer create blocking recovery incidents**: when automatic or agent-triggered sync push hits a network drop, timeout, auth error, or missing local git identity, it no longer leaves an active incident that requires manual dismissal or escalates to write-blocking SAFE MODE on the next restart; the top recovery banner also stops claiming configuration writes are paused when writes are not actually blocked.
 - 大于 500 MiB 的备份包不再被自检误判成「已损坏」：备份自检按备份包自己的体积上限（整包 2 GiB）来校验，而不是拿给外部来源准备的更严限额；截断包仍报损坏、缺文件仍报缺失，市场包与外部来源照旧守严格限额。
   Backups above 500 MiB are no longer reported as corrupt by the self-check: it now applies the bundle's own size ceilings (2 GiB per bundle) instead of the stricter ones meant for external sources, while a truncated archive still reports corruption and a missing file still reports missing.
 - 加密同步通道下，远端已有某个分区、本轮却拿不到它的明文副本时（加密、清单不可见），推送不再「成功」得静默：现在整轮拒绝、点名分区并给出两条出路，不会再上传一份少了它的快照把远端那份抹掉。
@@ -130,6 +190,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🗑️ 移除 · Removed
 
+- 产物库里不再出现「置顶」：快照行没有置顶徽章、展开后也没有「置顶：是/否」那一行 —— 这个动作早就下线了，留着痕迹只会让人以为点了有用。
+  The artifact library no longer shows "Pinned": snapshot rows carry no pinned badge and the expanded details no longer list a pinned state, because the action itself was retired long ago and the leftover traces only suggested it still did something.
+
 - 不再把 dsh-ops 的 `~/.fastctx/` 当作插件数据采集：那是它早期后台组件留下的旧目录，当前版本从不读写它，收进备份只会带上一份永不更新的旧数据。
   `~/.fastctx/` is no longer collected as dsh-ops plugin data: it is a leftover from its earlier background component, the current version never reads or writes it, and packing it only carried a copy of stale data.
 
@@ -140,6 +203,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > **Theme**: Bigger backups, sync that never pushes back, and every step stated plainly: the whole-package limit rises from 256 MiB to 2 GiB and large imports stream to disk (a 2 GiB session log now peaks near 0.6 GiB instead of 8.5 GiB), with 15-minute waits on both sides; sync carries the attachments your conversations actually used, keeps the remote copy of sections it cannot read or that never landed instead of deleting them, and puts an "unlanded" entry with a one-click retry on the channel card; new read-only `dcm audit` and `dcm audit --compare` reconcile what a migration would take; standing explanation text is gone, sync controls are grouped by type, and import conflicts are decided by section and group.
 
 ### 🆕 新增 · Added
+
+- The offline CLI `backup` can now collect plugin data directories: `--sections pluginData` gathers the areas declared by installed plugins' own `dsh.dataDirs` (same scanner as the GUI), `--profile` picks which profile's plugins (backup accepts that flag from now on) and `--include-items pluginData:<relPath>` narrows to chosen areas (a bare relPath gets the prefix added), archived under an `osHome/` or `dshHome/` segment so identical paths in the two roots never collide; invalid, absolute, and env-located areas are skipped with one warning each instead of silently dropping content.
 
 - 导出会话日志时按 4 MiB 明文块重打包（首帧逐字节原样、其余重编码），同样的历史对话占的 ZIP 体积大约减半；压不动或形状不可判的日志原样保留并附一条告警，降级的还会逐条说明原因并点名到具体文件。
   Session logs are now repacked in 4 MiB plaintext blocks on export (header frame kept byte-identical, the rest re-encoded); the same history takes roughly half the ZIP size, and logs that cannot be shrunk or are not safely repackable are kept as-is with a warning — each degraded log is now named with its reason.

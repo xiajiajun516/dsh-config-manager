@@ -15,8 +15,8 @@
  * → 本地极简 SVG。为什么不能顶层 import、为什么必须帧内取，见那个文件的头注释。
  */
 import type { ReactNode } from 'react'
-import { Icon } from '../common/Icon.tsx'
-import { hostFileTypeIcon } from '../common/host-primitives.ts'
+import { Icon } from '../common/primitives/Icon.tsx'
+import { hostFileTypeIcon } from '../common/primitives/host-primitives.ts'
 
 /** 装配点注入的「外部图标来源」（dsh-better-sidebar 的 `fileIcon`）；返回 null = 它不认这一条。 */
 export type RollbackFileIconRenderer = (path: string) => ReactNode | null

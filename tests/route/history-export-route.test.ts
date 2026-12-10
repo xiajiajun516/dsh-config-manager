@@ -104,7 +104,7 @@ async function seedThree(h: Harness): Promise<void> {
 function parseJsonExport(response: FakeResponse): {
   generatedAt: string
   text: string
-  parsed: { title: string; stats: { total: number; byKind: Record<string, number>; byResult: Record<string, number> }; entries: { kind: string; result: string; at: string }[] }
+  parsed: { title: string; stats: { total: number; byKind: Record<string, number>; byResult: Record<string, number> }; entries: { kind: string; result: string; at: string; sections?: string[] }[] }
 } {
   assert.equal(response.status, 200, 'body=' + response.body)
   const outer = JSON.parse(response.body) as { ok: boolean; generatedAt: string; text: string }
@@ -234,6 +234,74 @@ test('X-06 语言切换只改文案，不丢条目；导出文本过 redact（�
     assert.equal(markdown.status, 200)
     assert.ok(!markdown.body.includes(token), 'markdown 导出不得含明文 token')
     assert.ok(markdown.body.includes('2026-08-30T13:00:00.000Z'), '脱敏不得吃掉时间列')
+  } finally {
+    h.cleanup()
+  }
+})
+
+/* ---------------------------------------------------------------- 导出与屏幕一致（A6） */
+/**
+ * A6：导出必须带上屏幕上的「最近 N 条」与搜索词。
+ * 为什么必须钉：屏幕是「最近 50 条 + 搜索命中的 3 条」，导出却是 kind/result 过滤后的全集 ⇒
+ * 用户拿走的审计件与自己在屏幕上看到的不是同一批条目，且无从自证差异。
+ */
+
+test('X-08 导出带 recent：按时间倒序取前 N，stats 同源；0 / 非法值 = 不截断', async () => {
+  const h = harness()
+  try {
+    await seedThree(h)
+    const two = parseJsonExport(await call(h.route, EXPORT + '?recent=2'))
+    assert.equal(two.parsed.entries.length, 2, 'recent=2 必须只导出最新 2 条')
+    assert.deepEqual(
+      two.parsed.entries.map((e) => e.at),
+      ['2026-08-30T12:02:00.000Z', '2026-08-30T12:01:00.000Z'],
+      'recent 按时间倒序取前 N（与屏幕 applyRecent 同口径）',
+    )
+    assert.equal(two.parsed.stats.total, 2, 'stats 必须与截断后的 entries 同源')
+
+    // 0 = 全部（屏幕下拉的「全部」送的就是 0），绝不能当成「保留 0 条」
+    const all = parseJsonExport(await call(h.route, EXPORT + '?recent=0'))
+    assert.equal(all.parsed.entries.length, 3)
+    // 非法值忽略，不得把导出清空
+    const bogus = parseJsonExport(await call(h.route, EXPORT + '?recent=abc'))
+    assert.equal(bogus.parsed.entries.length, 3)
+  } finally {
+    h.cleanup()
+  }
+})
+
+test('X-09 导出带 query：summary / kind / sections 子串，大小写不敏感，可与 kind 叠乘', async () => {
+  const h = harness()
+  try {
+    await seedThree(h)
+    // summary = `${kind}-${result}`：'import-success' / 'import-failed' / 'sync-apply-success'
+    const bySummary = parseJsonExport(await call(h.route, EXPORT + '?query=FAILED'))
+    assert.deepEqual(bySummary.parsed.entries.map((e) => e.result), ['failed'], '大小写不敏感地命中 summary')
+
+    const byKind = parseJsonExport(await call(h.route, EXPORT + '?query=sync'))
+    assert.deepEqual(byKind.parsed.entries.map((e) => e.kind), ['sync-apply'], 'kind 也参与匹配（屏幕 filterByText 同口径）')
+
+    const bySection = parseJsonExport(await call(h.route, EXPORT + '?query=PLUGINS'))
+    assert.deepEqual(bySection.parsed.entries.map((e) => e.sections), [['plugins']], 'sections 也参与匹配')
+
+    const combined = parseJsonExport(await call(h.route, EXPORT + '?kind=import&query=failed'))
+    assert.equal(combined.parsed.entries.length, 1, 'query 与 kind 取交集')
+
+    const none = parseJsonExport(await call(h.route, EXPORT + '?query=zzz-not-present'))
+    assert.equal(none.parsed.entries.length, 0)
+    assert.equal(none.parsed.stats.total, 0)
+  } finally {
+    h.cleanup()
+  }
+})
+
+test('X-10 recent 先于文本过滤：与屏幕链路同序（否则「最近 N 条」会被命中数影响）', async () => {
+  const h = harness()
+  try {
+    await seedThree(h)
+    // 命中 'success' 的是 12:00 与 12:02。若先按文本过滤再取前 2 条 ⇒ 2 条；先取前 2 条再过滤 ⇒ 1 条。
+    const r = parseJsonExport(await call(h.route, EXPORT + '?recent=2&query=success'))
+    assert.equal(r.parsed.entries.length, 1, '顺序必须是 kind/result → recent → 文本')
   } finally {
     h.cleanup()
   }

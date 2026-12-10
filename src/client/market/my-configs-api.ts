@@ -25,8 +25,8 @@ import type {
   DeleteResult, ListingStatusResponse, MyItemEntry, MyRepoForm, UploadResult,
 } from '../../market/my-repo.ts';
 import type { UiT } from '../../ui/i18n.ts';
-import { LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/http.ts';
-import { MY_CONFIGS_API } from '../common/routes.ts';
+import { LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/infra/http.ts';
+import { MY_CONFIGS_API } from '../common/infra/routes.ts';
 
 // 便捷重导出：Host 半 my-repo.ts 领域类型（client 消费单一来源，避免漂移）
 export type { DeleteResult, ListingStatusResponse, MyItemEntry, MyRepoForm, UploadResult };

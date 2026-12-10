@@ -25,15 +25,15 @@ import type { TranslateNS } from '../client-types.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { ImportResult, ItemResolution } from '../../core/types.ts'
 import type { SectionId } from '../../schema/types.ts'
-import { Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle, Segmented } from '../common/ui.tsx'
-import { ErrorBanner } from '../common/ErrorBanner.tsx'
-import { InspectIcon } from '../common/Icon.tsx'
-import { Skeleton, SkeletonList } from '../common/Skeleton.tsx'
-import { Select } from '../common/Select.tsx'
+import { Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle, Segmented } from '../common/primitives/ui.tsx'
+import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
+import { InspectIcon } from '../common/primitives/Icon.tsx'
+import { Skeleton, SkeletonList } from '../common/feedback/Skeleton.tsx'
+import { Select } from '../common/primitives/Select.tsx'
 import { effectiveImportSelection, type Selection } from '../../ui/selection-model.ts'
 import type { ImportSelectionState } from '../../ui/selection-model.ts'
 import { MarketImportReview } from './MarketImportReview.tsx'
-import { toast } from '../common/toast-store.ts'
+import { toast } from '../common/feedback/toast-store.ts'
 import { BUILTIN_MARKET_URL } from '../../market/builtin.ts'
 import type { MarketApi } from './market-api.ts'
 import type { MyConfigsApi } from './my-configs-api.ts'
@@ -46,13 +46,13 @@ import type {
 import {
   collectCachedSections, collectCategories,
   filterBySource, filterMarketBySection, filterMarketItems, marketDetailView,
-  marketImpactSummary, marketListSummary, sortMarketItems, sourceBadgeKind,
+  marketListSummary, sortMarketItems, sourceBadgeKind,
 } from './market-view.ts'
 import type { MyInstallSlice, MyWizardSlice } from './my-configs-view.ts'
 import { readDisclaimerDismissed, writeDisclaimerDismissed } from './disclaimer.ts'
 import type { DisclaimerKey } from './disclaimer.ts'
-import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
-import { sectionLabel } from '../common/section-labels.ts'
+import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
+import { sectionLabel } from '../common/data/section-labels.ts'
 import { redact } from '../../security/redaction.ts'
 import { runStore, toMarketStoreSlice, type MarketStoreSlice } from '../run-store.ts'
 import css from '../config-manager.module.css'
@@ -415,10 +415,6 @@ export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, ope
   const detailView = detail !== null
     ? marketDetailView(detail, detail.repo ?? marketUrl, state.items.length > 0 || detail.status !== 'valid', uiT)
     : null
-  // P1-⑥：装了这个会动你哪些东西（dry-run plan + analysis 摘要）
-  const impact = detail !== null
-    ? marketImpactSummary(detail.plan, detail.analysis)
-    : null
   const cacheLabel = (cacheState: MarketListItem['cacheState']): string => {
     if (cacheState === 'cached') return t('list.cacheCached')
     if (cacheState === 'fresh') return t('list.cacheFresh')
@@ -470,7 +466,8 @@ export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, ope
       {/* 列表视图的表头与市场操作卡：进入条目向导页时整块让位（P2 起向导是**页面**，
           不再在列表之上叠弹窗） */}
       {!downloadOpen && (<>
-      <SectionTitle title={t('section.label')} tooltip={t('section.description')} />
+      {/* 区块 h3 已删（2026-12-09 定稿）：页签已表明当前视图，标题只剩「面包屑 → 页签 → 内容」三段，
+          这里再摆一个「配置市场」等于把页签名重复一遍（AGENTS §2 多余标签一律删）。 */}
 
       {/* 市场操作行（2026-11-01）：原为一张卡，卡里只有标题 + 两个按钮，右侧四百多像素永远空着
           （app-screens §4.2 卡内死空间，白吃约 50px）。改成标题与动作同一行 —— 它本来就是
@@ -505,66 +502,74 @@ export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, ope
             <span className={css.statusSpacer} />
             <Button disabled={state.importing} onClick={closeDownload}>{t('detail.back')}</Button>
           </div>
-          {/* R-21：失败详情走全局 Toast（原弹窗内 error Banner 移除）。
-              下方 Spinner 以 state.error 为「失败标记」守卫：下载失败时 detail 恒为 null，
-              若不守卫会一直旋转，让用户误以为仍在加载（与 MyConfigsView R-17 同款处理）。 */}
+          {/* 下载并校验中（稿 loading）：骨架 + 一句「只读解析、零写入」。
+              state.error 作失败标记守卫：失败时 detail 恒为 null，不守卫会一直显示骨架
+              （与 MyConfigsView R-17 同款处理）。 */}
           {state.detail === null && state.error === null && (
-            <Skeleton count={4} label={t('common.loading')} />
+            <>
+              <Skeleton count={4} label={t('common.loading')} />
+              <span className={css.hint}>{t('detail.previewHint')}</span>
+            </>
           )}
+
+          {/* 下载失败（稿 failed）：结论 + 零写入说明 + 返回列表 / 重试。
+              重试目标 = 最后一次点开的条目（pendingDownloadItem 在 openDownload 里记账）。 */}
           {state.detail === null && state.error !== null && (
-            <div className={css.statRow}><span className={css.hint}>{t('detail.failed')}</span></div>
-          )}
-          {state.detail !== null && detailView !== null && (<>
-          {/* 供应链警示：恒展示（硬约束），确认导入前必经 */}
-          <Banner kind="warn">
-            <strong>{t('detail.needReview')}</strong>
-          </Banner>
-          <div className={css.warnList}>
-            {detailView.warnings.map((w, i) => (
-              <li key={i} className={w.kind === 'warn' ? css.warnText : undefined}>
-                {w.text}
-              </li>
-            ))}
-          </div>
-
-          <div className={css.statRow}>
-            <Badge kind={detailView.badge.statusKind === 'ok' ? 'ok' : 'error'}>{detailView.badge.statusText}</Badge>
-            <Badge kind="info">{detailView.badge.sectionsText}</Badge>
-            {/* 「只读预览、尚未改动」是状态而不是说明：并入徽章行，不再用整条 Banner 讲安全管道机制 */}
-            <Badge kind="info">{t('detail.previewHint')}</Badge>
-            {state.detail.version !== undefined && <Badge kind="info">{t('detail.version', { version: state.detail.version })}</Badge>}
-          </div>
-
-          {detailView.errors.length > 0 && (<>
-            <span className={css.fieldLabel}>{t('detail.errors')}</span>
-            <div className={css.reportScroll}>
-              <ul className={css.warnList}>
-                {detailView.errors.map((e, i) => <li key={i}>{e}</li>)}
-              </ul>
-            </div>
-          </>)}
-
-          {/* P1-⑥：装了这个会动你哪些东西（基于 dry-run plan 的只读摘要） */}
-          {impact !== null && (
-            <div className={css.statRow}>
-              <Badge kind="info">{t('detail.impact.willChange', { count: String(impact.willChange) })}</Badge>
-              {impact.unchanged > 0 && <Badge kind="ok">{t('detail.impact.unchanged', { count: String(impact.unchanged) })}</Badge>}
-              {impact.conflicts > 0 && <Badge kind="error">{t('detail.impact.conflicts', { count: String(impact.conflicts) })}</Badge>}
-              {impact.secretsNeeded > 0 && <Badge kind="warn">{t('detail.impact.secrets', { count: String(impact.secretsNeeded) })}</Badge>}
-              {impact.pathMappingsNeeded > 0 && <Badge kind="warn">{t('detail.impact.paths', { count: String(impact.pathMappingsNeeded) })}</Badge>}
-              {impact.needsRestart && <Badge kind="warn">{t('detail.impact.restart')}</Badge>}
-            </div>
+            <>
+              <SectionTitle
+                title={t('review.failed.title')}
+                subtitle={pendingDownloadItem.current?.name ?? (state.downloadingId ?? '')}
+              />
+              <Banner kind="error">{t('review.failed.banner', { message: redact(state.error) })}</Banner>
+              <span className={css.hint}>{t('review.failed.hint')}</span>
+              <div className={css.actionRow}>
+                <Button onClick={closeDownload}>{t('detail.back')}</Button>
+                <span className={css.statusSpacer} />
+                <Button
+                  variant="primary"
+                  disabled={state.downloadingId !== null}
+                  onClick={() => {
+                    const item = pendingDownloadItem.current
+                    if (item !== null) void runDownload(item)
+                  }}
+                >
+                  {t('review.failed.retry')}
+                </Button>
+              </div>
+            </>
           )}
 
-          {/* 导入审阅（2026-09）：级联树勾选 + 就地高风险警示 + 逐项摘要 + 冲突决策 + 导入
-              + 导入后一键回滚。与「我的配置→装回本地」共用同一个组件（R4d：消灭两套勾选语义）。 */}
-          {detailView.canImport && detail !== null && pickerSelection !== null ? (
+          {/* 校验未通过（稿 invalid）：结论 + 原因清单 + 返回列表。
+              没有可导入分区时也走这里（原先只有一条空态 Banner，说不出为什么装不了）。 */}
+          {state.detail !== null && detailView !== null && !detailView.canImport && (
+            <>
+              <SectionTitle
+                title={t('review.invalid.title')}
+                subtitle={t('review.invalid.meta', { name: redact(state.detail.name) })}
+              />
+              <Banner kind="error"><strong>{t('review.invalid.banner')}</strong></Banner>
+              <Card>
+                <SectionTitle title={t('review.invalid.errors')} />
+                <ul className={css.warnList}>
+                  {detailView.errors.map((e, i) => <li key={i}>{e}</li>)}
+                </ul>
+              </Card>
+              <div className={css.actionRow}>
+                <Button onClick={closeDownload}>{t('detail.back')}</Button>
+              </div>
+            </>
+          )}
+
+          {/* 可导入（稿 preview → select →（conflict）→ confirm → result 五步）。
+              供应链警示、来源与审核、安装内容全部在**预览步**里（M-2 定稿），页头不再重复一遍；
+              与「我的配置→装回本地」共用同一个组件（R4d：消灭两套勾选语义）。 */}
+          {state.detail !== null && detailView !== null && detailView.canImport && pickerSelection !== null && (
             <MarketImportReview
               importApi={importApi}
               t={t}
               cmT={cmT}
-              zipPath={detail.zipPath}
-              plan={detail.plan}
+              zipPath={state.detail.zipPath}
+              plan={state.detail.plan}
               selection={pickerSelection}
               onSelectionChange={(next) => {
                 const zipPath = stateRef.current.detail?.zipPath
@@ -583,14 +588,18 @@ export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, ope
               result={state.importResult}
               onResultChange={(result) => { patch({ importResult: result }) }}
               onErrorChange={(message) => { patch({ error: message }) }}
-              itemName={detail.name}
+              itemName={state.detail.name}
+              source={{
+                warnings: state.detail.warnings,
+                repoUrl: state.detail.repo ?? marketUrl,
+                downloadedAt: state.detail.downloadedAt,
+                authorNote: [state.detail.author ?? '', state.detail.description ?? '']
+                  .filter((part) => part !== '').join(' · '),
+                version: state.detail.version,
+              }}
+              onBack={closeDownload}
             />
-          ) : (
-            <Banner kind="error">{t('detail.emptySections')}</Banner>
           )}
-
-          {/* R-06：导入结果已由全局 Toast 送达（原 importResult Banner 移除） */}
-          </>)}
         </>
       )}
 

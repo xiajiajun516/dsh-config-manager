@@ -25,6 +25,7 @@ import {
   buildChatEntrySafeRow,
   buildChatEntryView,
   chatEntryButtonState,
+  chatEntryRollbackSlot,
   chatEntryTurnPhase,
   CHAT_ENTRY_DISABLED_KEYS,
   CHAT_ENTRY_WARN_PREFIX,
@@ -346,7 +347,9 @@ test('icon-only：两个入口都只画图标（无文字标签、无边框按�
     assert.match(src, /RefreshIcon/, file + '：必须复用 common/Icon.tsx 的回退图标')
     // 与复制图标同一个观感/触达区（无边框、无文字）
     assert.match(src, /className=\{css\.chatActionBtn\}/, file + '：icon 入口必须用与复制图标同一颗 .chatActionBtn')
-    assert.match(src, /aria-label=\{t\('chat\.entry\.label'\)\}|aria-label=\{rt\('rollback\.preview\.turns'/, file + '：可见文案退到 aria-label，无障碍仍可读')
+    // 2026-12-09（C-1 二次修订）：aria-label 里除入口名，还要在禁用时带上**原因**
+    // （稿的 caption 位置；置灰不说原因 = 用户反复点一颗点不动的按钮）
+    assert.match(src, /aria-label=\{reasonKey === null \? t\('chat\.entry\.label'\) : t\(reasonKey/, file + '：可见文案退到 aria-label，禁用原因也必须在里面')
   }
   // 每条用户消息那颗按钮上不得再出现文字标签
   const entry = sourceOf('ChatEntryView.tsx')
@@ -509,7 +512,8 @@ test('气泡与动作行逐值对齐宿主：圆角 xl(20px) / 内边距 10·16 
   // ④ 时刻与文件卡
   const time = noComment.match(/\.chatEntryTime\s*\{[^}]*\}/)?.[0] ?? ''
   assert.notEqual(time, '', '必须能定位 .chatEntryTime 规则块')
-  assert.match(time, /font-size:\s*var\(--cm-fs-second\)/, '时刻必须用宿主的次级字号镜像（13px 档）')
+  // C-1 定稿（2026-12-09）：时刻走 `--cm-fs-meta`（11px 档）—— 稿动作行的规格
+  assert.match(time, /font-size:\s*var\(--cm-fs-meta\)/, '时刻必须用 meta 字号（11px 档，C-1 定稿）')
   assert.match(time, /padding-right:\s*var\(--cm-sp-6\)/, '时刻右侧必须留宿主的 12px')
   const card = noComment.match(/\.chatFileCard\s*\{[^}]*\}/)?.[0] ?? ''
   assert.notEqual(card, '', '必须能定位 .chatFileCard 规则块')
@@ -1606,6 +1610,43 @@ test('i18n: every chat entry key used by the new surface exists in zh and en (sa
     assert.ok(typeof chatEn[key as keyof typeof chatEn] === 'string', 'en missing ' + key)
   }
   assert.deepEqual(Object.keys(chatZh).sort(), Object.keys(chatEn).sort(), 'zh and en must stay mirror images')
+})
+
+/* ------------------------------------------------------------ C-1 动作行槽（shift 1：↺ 何时只剩复制） */
+
+test('C-1 ↺ 槽：可点 → enabled；读取中 → disabled（置灰仍占位，入口不随暂态漂移）', () => {
+  assert.equal(chatEntryRollbackSlot({ kind: 'enabled', turn: 3 }), 'enabled')
+  assert.equal(
+    chatEntryRollbackSlot({ kind: 'disabled', code: 'pointsPending', key: CHAT_ENTRY_DISABLED_KEYS.pointsPending }),
+    'disabled',
+    '还在读回退点 = 没有结论，入口留着但灰 —— 与稿 pending 态一致',
+  )
+})
+
+test('C-1 ↺ 槽：稿里的五种禁用态全部置灰 —— 入口不消失，原因在 title/aria 里', () => {
+  for (const code of ['noPoint', 'turnOpen', 'turnUnknown', 'noTurn', 'noSession'] as const) {
+    assert.equal(
+      chatEntryRollbackSlot({ kind: 'disabled', code, key: CHAT_ENTRY_DISABLED_KEYS[code] }),
+      'disabled',
+      `${code}：稿画的是「↺ 留在原位 + 原因写进 title/aria」，不是把它藏起来`,
+    )
+  }
+})
+
+test('C-1 ↺ 槽：稿未覆盖的两码同样置灰 —— 判据缺失不等于「已证实没有」', () => {
+  for (const code of ['noTurn', 'noSession'] as const) {
+    assert.equal(
+      chatEntryRollbackSlot({ kind: 'disabled', code, key: CHAT_ENTRY_DISABLED_KEYS[code] }),
+      'disabled',
+      `${code} 是「取不到判据」（稿六态之外），按最少改动保持置灰占位`,
+    )
+  }
+})
+
+test('C-1 ↺ 槽：hidden 只能由错误边界降级产出 —— 任何禁用码都不得隐藏入口', () => {
+  const codes = Object.keys(CHAT_ENTRY_DISABLED_KEYS) as ChatEntryDisabledCode[]
+  const hidden = codes.filter((code) => chatEntryRollbackSlot({ kind: 'disabled', code, key: CHAT_ENTRY_DISABLED_KEYS[code] }) === 'hidden')
+  assert.deepEqual(hidden, [], 'hidden 不是禁用码的出口（降级那一支根本不渲染这行内的 ↺）')
 })
 
 function rawTextOf(payload: unknown): string {

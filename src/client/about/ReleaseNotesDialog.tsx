@@ -11,9 +11,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import { redact } from '../../security/redaction.ts'
-import { Badge, Banner, Button, Spinner } from '../common/ui.tsx'
-import { SkeletonList } from '../common/Skeleton.tsx'
-import { Modal } from '../common/Modal.tsx'
+import { Badge, Banner, Button, Spinner } from '../common/primitives/ui.tsx'
+import { SkeletonList } from '../common/feedback/Skeleton.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
 import { ABOUT_META } from './about-view.ts'
 import {
   deriveReleasesUrl,

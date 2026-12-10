@@ -21,14 +21,23 @@ export const zh = {
   'overview.metric.snapshots': '安全快照',
   'overview.metric.schedule': '定时备份',
   'overview.metric.sync': '远程同步',
+  // 状态条单行用两字简称（四段 + 附注在 564 宽只有单行放得下）；全称留在上面四条里当 title/tooltip。
+  'overview.metricShort.backups': '备份',
+  'overview.metricShort.snapshots': '快照',
+  'overview.metricShort.schedule': '定时',
+  'overview.metricShort.sync': '同步',
   'overview.state.on': '开启',
   'overview.state.off': '关闭',
-  'overview.meta.lastBackup': '最近：{time}',
+  // 连接类状态（远程同步没有开关语义）
+  'overview.state.configured': '已配置',
+  'overview.state.unconfigured': '未配置',
+  // 附注：只放「上次那件事」，不再带「已开启 · 上次」这类与值重复的前缀（值已经说了状态）。
+  'overview.meta.lastBackup': '{time}',
   'overview.meta.noBackup': '尚无记录',
-  'overview.meta.scheduleOn': '已开启 · 上次 {time}',
-  'overview.meta.scheduleOff': '未开启（建议开启自动保护）',
+  'overview.meta.scheduleOn': '{time}',
+  'overview.meta.scheduleOff': '建议开启',
   'overview.meta.scheduleFail': '上次备份失败',
-  'overview.meta.syncOn': '已配置 · 上次 {time}',
+  'overview.meta.syncOn': '{time}',
   'overview.meta.syncOff': '未配置',
   'overview.meta.autosyncFail': '自动同步失败',
   'overview.meta.autosyncFailCount': '自动同步连续失败 {count} 次',
@@ -43,7 +52,7 @@ export const zh = {
   'overview.quick.backupDone': '备份完成',
   // issue #43：宿主对 skipped/failed 也回 200 + ok:true，提示通道由 run.status 决定（文案按 skipReason 区分）
   'overview.quick.backupSkippedDisabled': '已跳过：定时备份未启用（没有生成任何备份文件）',
-  'overview.quick.backupSkippedRunning': '已跳过：上一次备份仍在进行中',
+  'overview.quick.backupSkippedRunning': '已跳过：上一次备份仍在运行中',
   'overview.quick.backupSkippedConflict': '已跳过：另一项任务正在执行（防重）',
   // 分档后这句话只留给「真被另一项活任务持有」；残留锁/SAFE MODE/不可用各有自己的键（issue：locks 为空也说被占用）
   'overview.quick.backupSkippedLocked': '已跳过：另一个任务正在使用环境锁，稍后重试即可',
@@ -61,6 +70,12 @@ export const zh = {
   // P2：待裁决行是可点的 —— 说明点下去会去哪儿（不然用户只看到徽章变色）
   'overview.activity.openMerge': '有冲突分区等你裁决：点这一行到同步页处理',
   'overview.activity.unavailable': '活动记录读取失败（这不是「没有记录」）',
+  /* TP-07 局部稿（X1）新增的两件：数据来源标注 + 「查看全部」入口。
+     标注必须写「来自迁移历史」——这块读的是持久审计（history），不是运行中心（runs），
+     两套数据换一处就会「点进去一行都对不上」。 */
+  'overview.activity.fromHistory': '来自迁移历史',
+  'overview.activity.viewAll': '查看全部',
+  'overview.activity.viewAllHint': '打开迁移历史（与这块数据同一来源）',
   // 首屏 5 个只读请求有失败时如实说清（此前失败被吞成 null，页面仍显示绿色健康 + 空活动）
   'overview.loadFailed': '有 {count} 项数据读取失败：{message} —— 下面的指标可能不完整',
   // issue #126：访问方式（宿主 --host 局域网地址 / 反代）不满足围栏时，说清原因与下一步，且不给重试
@@ -108,14 +123,22 @@ export const en: Record<keyof typeof zh, string> = {
   'overview.metric.snapshots': 'Snapshots',
   'overview.metric.schedule': 'Auto backup',
   'overview.metric.sync': 'Sync',
+  // Short labels for the single-row strip: English full names already fit, so they double as short labels.
+  'overview.metricShort.backups': 'Backups',
+  'overview.metricShort.snapshots': 'Snapshots',
+  'overview.metricShort.schedule': 'Auto backup',
+  'overview.metricShort.sync': 'Sync',
   'overview.state.on': 'On',
   'overview.state.off': 'Off',
-  'overview.meta.lastBackup': 'Last: {time}',
+  'overview.state.configured': 'Configured',
+  'overview.state.unconfigured': 'Not configured',
+  // Notes carry only "when it last happened"; the value already states the status.
+  'overview.meta.lastBackup': '{time}',
   'overview.meta.noBackup': 'No records yet',
-  'overview.meta.scheduleOn': 'Enabled · last run {time}',
-  'overview.meta.scheduleOff': 'Disabled (enable for automatic protection)',
+  'overview.meta.scheduleOn': '{time}',
+  'overview.meta.scheduleOff': 'Enable it',
   'overview.meta.scheduleFail': 'Last backup failed',
-  'overview.meta.syncOn': 'Configured · last sync {time}',
+  'overview.meta.syncOn': '{time}',
   'overview.meta.syncOff': 'Not configured',
   'overview.meta.autosyncFail': 'Auto sync failed',
   'overview.meta.autosyncFailCount': 'Auto sync failed {count} times in a row',
@@ -148,6 +171,9 @@ export const en: Record<keyof typeof zh, string> = {
   // P2: the pending row is clickable — say where it goes
   'overview.activity.openMerge': 'Conflicted sections need your decision: open this row on the sync page',
   'overview.activity.unavailable': 'The activity log could not be read (this is not \"no activity\")',
+  'overview.activity.fromHistory': 'From migration history',
+  'overview.activity.viewAll': 'View all',
+  'overview.activity.viewAllHint': 'Open migration history (same source as this list)',
   // Say it plainly when some of the five read-only requests failed (failures used to be swallowed into null)
   'overview.loadFailed': '{count} data {count, plural, request|requests} failed: {message} — the metrics below may be incomplete',
   // issue #126: the host's --host (LAN) address or a reverse proxy sits outside the fence

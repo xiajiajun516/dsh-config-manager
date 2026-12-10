@@ -103,3 +103,18 @@ test('t45: 主文件行数棘轮（拆分后 ≈750 行 / 拆分前 1075 行）+
   assert.doesNotMatch(view, /#[0-9a-fA-F]{3,8}\b/, '不得硬编码颜色（DESIGN.md：走 --dsw-* token）')
   assert.doesNotMatch(view, /rgba?\(/, '不得硬编码 rgb/rgba 颜色')
 })
+
+test('t45-接线：分析页两行（条目数 / 体积）必须真的接上，且未知时不渲染 0', () => {
+  // ① 值的来源：条目数走纯函数（下拉求和），体积走 store 里选文件时留下的 File.size
+  assert.match(view, /itemCount=\{importItemCount\(imp\.plan\)\}/, '条目数必须由 importItemCount(plan) 提供')
+  assert.match(view, /sizeBytes=\{imp\.selectedSize\}/, '体积必须来自 imp.selectedSize（选文件时留存的 File.size）')
+  // ② 两者都必须走字典键（禁硬编码文案）且只在有值时渲染（null ≠ 0）
+  assert.match(view, /itemCount !== null &&[\s\S]{0,120}import\.compatibility\.items/, '条目数行必须在 itemCount 非 null 时渲染')
+  assert.match(view, /sizeBytes !== null &&[\s\S]{0,120}import\.compatibility\.size/, '体积行必须在 sizeBytes 非 null 时渲染')
+  // ③ 体积必须格式化（禁裸字节数）：只允许 formatBytes 包一层
+  assert.match(view, /import\.compatibility\.size', \{ size: formatBytes\(sizeBytes\) \}/, '体积必须经 formatBytes 格式化')
+  assert.doesNotMatch(view, /compatibility\.size', \{ size: String\(sizeBytes\)/, '不得把裸字节数写给用户')
+  // ④ 分区卡已按「超了下沉」搬到步骤文件；主文件必须仍然渲染它
+  assert.match(steps, /export function CompatibilitySectionsCard\(/, '分区卡必须搬到步骤文件导出')
+  assert.match(view, /<CompatibilitySectionsCard\b/, '主文件必须渲染 CompatibilitySectionsCard（搬走不等于删掉）')
+});

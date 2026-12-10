@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 
 import { ConfigManagerApiError } from '../api.ts';
 import { SYNC_API, SYNC_WEBDAV_CREDENTIAL_REF, SyncApi } from './sync-api.ts';
+import { SYNC_V2_API } from '../common/infra/routes.ts';
 import { zhUiT } from '../../ui/i18n.ts';
 
 interface FetchCall {
@@ -85,27 +86,6 @@ test('S-02 api.push()：POST /sync/push，请求体携带 repoUrl/token', async 
   assert.equal(sent['repoUrl'], 'https://github.com/u/r.git');
   assert.equal(sent['token'], 'ghp_secret');
   assert.equal(sent['gitBin'], undefined);
-});
-
-test('S-03 api.pull()：POST /sync/pull，strategy 缺省透传 merge，响应含差异摘要', async () => {
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, {
-      ok: true, snapshotId: 'sync-9',
-      changes: [{ id: 'a', adapter: 'settings', kind: 'Conflict', description: '冲突', severity: 'warning' }],
-      needsReview: true,
-    });
-  });
-
-  const api = new SyncApi(zhUiT);
-  const result = await api.pull({ repoUrl: 'https://github.com/u/r.git', strategy: 'merge' });
-  assert.equal(result.changes.length, 1);
-  assert.equal(result.changes[0]?.kind, 'Conflict');
-  assert.equal(result.needsReview, true);
-  assert.equal(calls[0]?.url, SYNC_API.pull);
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['strategy'], 'merge');
 });
 
 test('S-04 错误映射：4xx 携带 error → ConfigManagerApiError', async () => {
@@ -410,21 +390,6 @@ test('S-19 api.push()：transport=webdav → 请求体携带顶层扁平 url/use
   assert.equal(sent['repoUrl'], undefined, 'webdav 通道不应携带 git repoUrl');
 });
 
-test('S-20 api.pull()：transport=webdav 请求体透传扁平 webdav 配置', async () => {
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, { ok: true, snapshotId: 'sync-w1', changes: [], needsReview: false });
-  });
-  const api = new SyncApi(zhUiT);
-  await api.pull({ transport: 'webdav', url: 'https://dav.example.com/dav/config', username: 'alice', password: 'secret-pass' });
-  assert.equal(calls[0]?.url, SYNC_API.pull);
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['transport'], 'webdav');
-  assert.equal(sent['url'], 'https://dav.example.com/dav/config');
-  assert.equal(sent['webdav'], undefined, '不应再嵌套 webdav 对象');
-});
-
 test('S-21 git 通道缺省：不带 transport → 请求体仍只含 git 字段（向后兼容）', async () => {
   const calls: FetchCall[] = [];
   installFetchMock((call) => {
@@ -539,19 +504,6 @@ test('S-26 api.push()：加密快照 → 请求体携带 encrypt/encryptPassword
   assert.equal(sent['encrypt'], true);
   assert.equal(sent['encryptPassword'], 'pw-12345678');
   assert.equal(sent['includeSecrets'], true);
-});
-
-test('S-27 api.pull()：拉取加密快照 → 请求体携带 decryptPassword（仅内存传输）', async () => {
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, { ok: true, snapshotId: 'sync-enc', changes: [], needsReview: false });
-  });
-  const api = new SyncApi(zhUiT);
-  await api.pull({ repoUrl: 'https://github.com/u/r.git', decryptPassword: 'pw-12345678' });
-  assert.equal(calls[0]?.url, SYNC_API.pull);
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['decryptPassword'], 'pw-12345678');
 });
 
 test('S-28 api.status()：syncSelection 含 encrypt/includeSecrets 开关（UI 回填）', async () => {
@@ -681,4 +633,126 @@ test('S-34 api.rollback()：POST /sync/rollback 透传 full=false 与 failed（�
   assert.equal(calls[0]?.init?.method, 'POST')
   const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>
   assert.equal(sent['restoreId'], 'rest-9')
+});
+
+/* ------------------------------------------------ SY-10 差异预览（v2/diff） */
+
+test('S-35 api.previewDiff()：POST /sync/v2/diff，body 为空对象（groupId 按当前通道忽略）', async () => {
+  const view = {
+    total: 3,
+    byClass: { 'local-only': 1, 'remote-only': 0, both: 1, new: 0, conflict: 0, unknown: 1 },
+    entries: [{ path: 'a.json', class: 'local-only' }],
+  }
+  const calls: FetchCall[] = []
+  installFetchMock((call) => {
+    calls.push(call)
+    return jsonResponse(200, { available: true, data: view })
+  })
+  const api = new SyncApi(zhUiT)
+  const result = await api.previewDiff()
+  assert.equal(result.stage, 'answer')
+  if (result.stage !== 'answer') throw new Error('unreachable')
+  assert.equal(result.answer.available, true)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0]?.url, SYNC_V2_API.diff)
+  assert.equal(calls[0]?.init?.method, 'POST')
+  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>
+  assert.deepEqual(sent, {}, '不传 groupId：v2 尚无 group 注册表，宿主按当前通道处理')
+  if (!result.answer.available) throw new Error('unreachable')
+  assert.equal(result.answer.data.total, 3)
+  assert.equal(result.answer.data.byClass.unknown, 1, 'unknown 必须原样到界面，不被折')
+});
+
+test('S-36 api.previewDiff()：非 2xx 也是答案（501 + 原因码原样交回，不抛错）', async () => {
+  installFetchMock(() => jsonResponse(501, { available: false, reason: 'engine-not-implemented' }))
+  const api = new SyncApi(zhUiT)
+  const result = await api.previewDiff()
+  assert.equal(result.stage, 'answer')
+  if (result.stage !== 'answer') throw new Error('unreachable')
+  assert.equal(result.answer.available, false)
+  if (result.answer.available) throw new Error('unreachable')
+  assert.equal(result.answer.reason, 'engine-not-implemented')
+});
+
+test('S-37 api.previewDiff()：应答不是数据面信封 → shape-mismatch（不冒充「读不出」）', async () => {
+  installFetchMock(() => jsonResponse(200, { ok: true }))
+  const api = new SyncApi(zhUiT)
+  const result = await api.previewDiff()
+  assert.equal(result.stage, 'shape-mismatch')
+  if (result.stage !== 'shape-mismatch') throw new Error('unreachable')
+  assert.equal(result.status, 200, '状态码要带出去：代理兜底页与老宿主靠它区分')
+});
+
+test('S-38 api.previewDiff()：网络/超时 → request-failed（不压成「引擎未实现」）', async () => {
+  installFetchMock(() => {
+    throw new Error('network down')
+  })
+  const api = new SyncApi(zhUiT)
+  const result = await api.previewDiff()
+  assert.equal(result.stage, 'request-failed')
+  if (result.stage !== 'request-failed') throw new Error('unreachable')
+  assert.match(result.detail, /network down/)
+});
+
+/* ------------------------------------------------ SY-12 对象级恢复 */
+
+test('S-39 api.snapshotObjects()：GET ?snapshotId=（URL 编码），清单原样交回', async () => {
+  const data = {
+    snapshotId: 'sync a/b',
+    createdAt: '2026-12-08T10:00:00.000Z',
+    objects: [{ path: 'skills/alpha.md', hash: 'sha256:' + '1'.repeat(64), size: 26 }],
+    nonObjectSections: ['settings'],
+    skipped: { redacted: 0, excluded: 0, other: 0 },
+  }
+  const calls: FetchCall[] = []
+  installFetchMock((call) => {
+    calls.push(call)
+    return jsonResponse(200, { available: true, data })
+  })
+  const api = new SyncApi(zhUiT)
+  const result = await api.snapshotObjects('sync a/b')
+  assert.equal(result.available, true)
+  assert.equal(calls.length, 1)
+  assert.equal(
+    calls[0]?.url,
+    SYNC_V2_API.snapshotObjects + '?snapshotId=' + encodeURIComponent('sync a/b'),
+    'snapshotId 必须编码（含分隔符的 id 在宿主侧本就会被拒，但不能靠不编码兜底）',
+  )
+  assert.equal(calls[0]?.init?.method, undefined, 'GET 不设 method')
+  if (!result.available) throw new Error('unreachable')
+  assert.equal(result.data.objects.length, 1)
+  assert.equal(result.data.nonObjectSections[0], 'settings', '「不是全部内容」的事实必须透传')
+});
+
+test('S-40 api.restoreObject()：POST {path,hash}，返回点与安全副本凭证原样交回', async () => {
+  const calls: FetchCall[] = []
+  installFetchMock((call) => {
+    calls.push(call)
+    return jsonResponse(200, {
+      available: true,
+      data: { path: 'skills/alpha.md', hash: 'sha256:' + '1'.repeat(64), action: 'restored', safetyCopy: { token: 'pre-restore/20261209-010845-791', createdAt: '2026-12-09T00:08:45.796Z' } },
+    })
+  })
+  const api = new SyncApi(zhUiT)
+  const hash = 'sha256:' + '1'.repeat(64)
+  const result = await api.restoreObject('skills/alpha.md', hash)
+  assert.equal(calls[0]?.url, SYNC_V2_API.restore)
+  assert.equal(calls[0]?.init?.method, 'POST')
+  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>
+  assert.equal(sent['path'], 'skills/alpha.md')
+  assert.equal(sent['hash'], hash)
+  assert.equal(result.available, true)
+  if (!result.available) throw new Error('unreachable')
+  assert.equal(result.data.action, 'restored')
+  assert.equal(result.data.safetyCopy?.token, 'pre-restore/20261209-010845-791', '安全副本凭证必须能到界面（否则用户以为没有退路）')
+});
+
+test('S-41 api.restoreObject()：失败是答案不是异常（503 + 原因码原样交回）', async () => {
+  installFetchMock(() => jsonResponse(503, { available: false, reason: 'state-unreadable', detail: 'EACCES' }))
+  const api = new SyncApi(zhUiT)
+  const result = await api.restoreObject('skills/alpha.md', 'sha256:' + '1'.repeat(64))
+  assert.equal(result.available, false)
+  if (result.available) throw new Error('unreachable')
+  assert.equal(result.reason, 'state-unreadable')
+  assert.equal(result.detail, 'EACCES')
 });

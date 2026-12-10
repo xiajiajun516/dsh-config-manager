@@ -16,7 +16,7 @@ import {
 } from '../../ui/import-log.ts'
 import { redact } from '../../security/redaction.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { ChevronDownIcon } from '../common/Icon.tsx'
+import { ChevronDownIcon } from '../common/primitives/Icon.tsx'
 import css from '../config-manager.module.css'
 
 /** 项状态行文本：状态字形 + itemId（`✓ plugin:@scope/name`）。 */

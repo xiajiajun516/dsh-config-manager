@@ -21,10 +21,10 @@ import { useEffect, useRef, useState } from 'react'
 import type { BrowseErrorCode, BrowseResult } from '../../core/path-browse.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { Modal } from '../common/Modal.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
 import { redact } from '../../security/redaction.ts'
-import { Banner, Button, Spinner } from '../common/ui.tsx'
-import { FileIcon, FolderIcon } from '../common/Icon.tsx'
+import { Banner, Button, Spinner } from '../common/primitives/ui.tsx'
+import { FileIcon, FolderIcon } from '../common/primitives/Icon.tsx'
 import css from '../config-manager.module.css'
 
 /** 列举失败原因码 → 字典键（与 core 的 `BrowseErrorCode` 一一对应）。 */

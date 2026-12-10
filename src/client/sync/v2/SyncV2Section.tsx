@@ -24,10 +24,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { TranslateNS } from '../../client-types.ts'
 import type { SyncApi } from '../sync-api.ts'
-import { Collapse } from '../../common/Motion.tsx'
-import { ExpandChevron } from '../../common/Icon.tsx'
-import { ConfirmDialog } from '../../common/ConfirmDialog.tsx'
-import { Spinner } from '../../common/ui.tsx'
+import { Collapse } from '../../common/primitives/Motion.tsx'
+import { ExpandChevron } from '../../common/primitives/Icon.tsx'
+import { ConfirmDialog } from '../../common/primitives/ConfirmDialog.tsx'
+import { Spinner } from '../../common/primitives/ui.tsx'
 import css from '../../config-manager.module.css'
 import { SyncV2Dashboard } from './SyncV2Dashboard.tsx'
 import { SyncV2Devices } from './SyncV2Devices.tsx'
@@ -89,6 +89,17 @@ export function SyncV2Section({ api, t, refreshSignal = 0 }: SyncV2SectionProps)
   const [pending, setPending] = useState<PendingAction | null>(null)
   /** 上一次写动作的失败原因（原因码 + ASCII 机器碎片），成功后清空。 */
   const [actionError, setActionError] = useState<SyncV2Unavailable | null>(null)
+  /**
+   * 已展开执行日志的任务 id（SY-13 `log` 态）。
+   *
+   * 放这一层而不是视图里：`view-01` 钉死「v2 视图不自持状态」。它与 `open` 同性质 ——
+   * 纯查看状态、不进数据面、不跨渲染段共享，所以不持久化、切任务不影响。
+   */
+  const [logOpenIds, setLogOpenIds] = useState<readonly string[]>([])
+  const isLogOpen = (taskId: string): boolean => logOpenIds.includes(taskId)
+  const toggleLog = (taskId: string): void => {
+    setLogOpenIds((prev) => (prev.includes(taskId) ? prev.filter((id) => id !== taskId) : [...prev, taskId]))
+  }
 
   /** 卸载标记：await 回来后若已卸载就不再落状态（React 会对已卸载组件报警）。 */
   const alive = useRef(true)
@@ -205,6 +216,8 @@ export function SyncV2Section({ api, t, refreshSignal = 0 }: SyncV2SectionProps)
               t={t}
               now={stampedAt === null ? undefined : stampedAt}
               onAction={askAction}
+              logOpen={isLogOpen}
+              onToggleLog={toggleLog}
             />
             {actionError === null ? null : (
               <div className={css.v2ErrorText}>

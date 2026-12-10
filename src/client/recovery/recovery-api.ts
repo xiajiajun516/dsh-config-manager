@@ -55,9 +55,9 @@ import type {
   RollbackPurgeResult,
   RollbackStorageStatus,
 } from '../../ui/rollback-view.ts';
-import { ConfigManagerApiError, getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/http.ts';
+import { ConfigManagerApiError, getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/infra/http.ts';
 import type { UiT } from '../../ui/i18n.ts';
-import { RECOVERY_API } from '../common/routes.ts';
+import { RECOVERY_API } from '../common/infra/routes.ts';
 
 /** recovery 端点常量：**唯一来源** = `common/routes.ts`（W4 单点化），此处重导出保持导入面。 */
 export { RECOVERY_API };

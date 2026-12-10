@@ -5,10 +5,12 @@
  * 界面层会让依赖方向倒挂（depcruise `impl-layers-no-ui-no-react`）。这些形状只描述端口与
  * 视图之间交换的数据，既不碰 node 内置模块也不碰 React，因此放在两层之间。
  *
- * 本文件只允许 import `contracts.ts` 的纯类型；不得 import `src/ui/**`、`src/client/**`、
- * node 模块或 React。既有导出名由 `src/ui/sync-v2/` 两个模块 re-export，引用点不变。
+ * 本文件只允许 import `contracts.ts` 与 `src/schema/types.ts` 的纯类型（后者是 contracts.ts
+ * 自己也用的同一份纯类型，零运行时）；不得 import `src/ui/**`、`src/client/**`、node 模块或
+ * React。既有导出名由 `src/ui/sync-v2/` 两个模块 re-export，引用点不变。
  */
 
+import type { SectionId } from '../../schema/types.ts'
 import type { ContentHash, DeviceId, MergeConflictReason, ObjectPath } from './contracts.ts'
 
 /* -------------------------------------------------------------- Dashboard */
@@ -97,6 +99,38 @@ export interface SyncV2RestoreResult {
   /** `restored` = 已写入目标版本；`noop` = 目标内容已经就是这一版（不写盘）。 */
   action: 'restored' | 'noop'
   safetyCopy: { token: string; createdAt: string } | null
+}
+
+/* -------------------------------------------------- 快照对象清单（恢复的数据源） */
+
+/**
+ * 一份历史快照里的一个对象。
+ *
+ * `size` 为 null = **快照没记字节数**（外置引用或老快照），不拿 0 冒充空文件。
+ */
+export interface SyncV2SnapshotObject {
+  path: ObjectPath
+  hash: ContentHash
+  size: number | null
+}
+
+/**
+ * 「按 snapshotId 列对象」的答案（`POST /restore` 的 `(path, hash)` 入参就从此处来）。
+ *
+ * 三个字段一起才说得清「这份清单是不是全部」：
+ * - `objects` 只含**有对象形态且可恢复**的条目；
+ * - `nonObjectSections` 是快照里有、但 v2 里没有对象形态的分区（JSON 分区 = 整份 JSON），
+ *   非空 ⇒ 「objects 就是全部内容」这句话不成立；
+ * - `skipped` 是有对象形态却**不能**按对象恢复的条目数（脱敏 / 排除 / 基准未知 / 路径不安全）。
+ *   脱敏与排除的字节已不是本机原件，恢复它们等于把占位写回本机，因此**不进** `objects`。
+ */
+export interface SyncV2SnapshotObjects {
+  snapshotId: string
+  /** 快照自己的 createdAt（ISO-8601）；读不出就是 null。 */
+  createdAt: string | null
+  objects: SyncV2SnapshotObject[]
+  nonObjectSections: SectionId[]
+  skipped: { redacted: number; excluded: number; other: number }
 }
 
 /* ------------------------------------------------------------------ 缺失 */

@@ -9,13 +9,13 @@
  */
 import { useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, Empty, IconButton, Spinner, StatusDot } from '../common/ui.tsx'
-import { Modal } from '../common/Modal.tsx'
-import { Icon } from '../common/Icon.tsx'
-import { CopyButton } from '../common/CopyButton.tsx'
-import { SkeletonTable } from '../common/Skeleton.tsx'
-import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
-import { toast } from '../common/toast-store.ts'
+import { Badge, Banner, Button, Empty, IconButton, Spinner, StatusDot } from '../common/primitives/ui.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
+import { Icon } from '../common/primitives/Icon.tsx'
+import { CopyButton } from '../common/primitives/CopyButton.tsx'
+import { SkeletonTable } from '../common/feedback/Skeleton.tsx'
+import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
+import { toast } from '../common/feedback/toast-store.ts'
 import {
   formatSessionBytes,
   sessionHealthEmpty,
@@ -42,7 +42,7 @@ import {
   type SessionExportProbe,
 } from '../session-export/session-export-view.ts'
 import { redact } from '../../security/redaction.ts'
-import { WRITE_KEY, useRecoveryWriteKey, withRecoveryWrite } from './use-recovery-write.ts'
+import { WRITE_KEY, useRecoveryWriteKeys, withRecoveryWrite } from './use-recovery-write.ts'
 import { formatRecoveryTime } from './recovery-view.ts'
 import { SessionLayoutSection } from './SessionLayoutSection.tsx'
 import type { LayoutRecoveryApi } from './recovery-api.ts'
@@ -109,15 +109,15 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
   /**
    * 进行中的写盘动作（预览 / 应用 / 批量 / 回滚）。
    *
-   * 住在 runStore 的 recovery.write 切片（tech-debt #7）：**关掉弹窗或切页再回来，仍看得出「还在写」**，
+   * 住在 runStore 的 recovery.writes 切片（tech-debt #7）：**关掉弹窗或切页再回来，仍看得出「还在写」**，
    * 也点不了第二次。此前它只是组件 useState，一卸载就没了。
-   * 只占一个槽：这些动作本就互斥（都在同一个弹窗里），单槽让「当前在写什么」永远只有一个答案。
+   * 读集合：本弹窗的动作同属 `session` 族（同一棵会话树），族内互斥、跨族不挡（env-I11）。
    */
-  const writeKey = useRecoveryWriteKey()
-  const anyWrite = writeKey !== null
-  const batchRunning = writeKey === WRITE_KEY.sessionRepairAll
+  const writeKeys = useRecoveryWriteKeys()
+  const anyWrite = writeKeys.length > 0
+  const batchRunning = writeKeys.includes(WRITE_KEY.sessionRepairAll)
   /** 该会话是否正被单条动作（预览 / 应用 / 回滚）占着 */
-  const isBusy = (unitId: string): boolean => writeKey === WRITE_KEY.sessionRepair(unitId)
+  const isBusy = (unitId: string): boolean => writeKeys.includes(WRITE_KEY.sessionRepair(unitId))
   /**
    * F-2：正在下载原始日志的会话 id（进行中态住组件内 —— 弹窗不跨页签，无需进 runStore）。
    *
@@ -187,7 +187,7 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
     let failed = 0
     const results: SessionRepairBatchEntryView[] = []
     const done: string[] = []
-    await withRecoveryWrite(WRITE_KEY.sessionRepairAll, async () => {
+    const outcome = await withRecoveryWrite(WRITE_KEY.sessionRepairAll, async () => {
       for (const unitId of targets) {
         try {
           const plan = await recoveryApi.repairSession(unitId, false)
@@ -243,6 +243,8 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
         }
       }
     })
+    // 被全局互斥拒绝（另一个写盘动作在飞）：任务体没跑，绝不把「零结果」当成「跑完了零失败」。
+    if (!outcome.ran) return
     setBatch({ ok, failed, results })
     // **就地更新**：把修好的行标成「已修复」并从列表移除，不再整屏重扫（用户要最新全貌时自己点体检）
     if (done.length > 0) setRepairedUnits((prev) => new Set([...prev, ...done]))

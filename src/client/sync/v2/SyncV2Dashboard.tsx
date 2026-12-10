@@ -12,7 +12,7 @@
  */
 
 import type { TranslateNS } from '../../client-types.ts'
-import { Badge, Button, Card } from '../../common/ui.tsx'
+import { Badge, Button, Card } from '../../common/primitives/ui.tsx'
 import css from '../../config-manager.module.css'
 import { SyncV2UnavailableNote } from './SyncV2UnavailableNote.tsx'
 import type { SyncKey } from '../sync-locales.ts'

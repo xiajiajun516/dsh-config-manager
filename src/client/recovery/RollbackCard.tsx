@@ -20,10 +20,6 @@ import { liveUiT, type UiT } from '../../ui/i18n.ts'
 import type { RecoveryPort } from '../../ui/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import {
-  ROLLBACK_MAX_POINTS_GUARDS_PER_SESSION,
-  ROLLBACK_MAX_POINTS_GUARDS_TOTAL,
-  ROLLBACK_MAX_POINTS_PER_SESSION,
-  ROLLBACK_MAX_POINTS_TOTAL,
   ROLLBACK_MODES,
   rollbackChildSession,
   rollbackCodeKey,
@@ -39,6 +35,7 @@ import {
   rollbackOnlyPaths,
   rollbackPreviewVerdict,
   rollbackPreviewWarnings,
+  rollbackRetentionLimits,
   rollbackSelectionBlocksSubmit,
   rollbackSelectionRows,
   rollbackRewindCounts,
@@ -57,13 +54,13 @@ import type {
   RollbackRewindResult,
 } from '../../ui/rollback-view.ts'
 import { redact } from '../../security/redaction.ts'
-import { Badge, Banner, Button, Card, Checkbox, Empty, IconButton, SectionTitle, Spinner, Switch } from '../common/ui.tsx'
-import { ErrorBanner } from '../common/ErrorBanner.tsx'
-import { Select } from '../common/Select.tsx'
-import { Icon } from '../common/Icon.tsx'
-import { Modal } from '../common/Modal.tsx'
-import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
-import { toast } from '../common/toast-store.ts'
+import { Badge, Banner, Button, Card, Checkbox, Empty, IconButton, SectionTitle, Spinner, Switch } from '../common/primitives/ui.tsx'
+import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
+import { Select } from '../common/primitives/Select.tsx'
+import { Icon } from '../common/primitives/Icon.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
+import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
+import { toast } from '../common/feedback/toast-store.ts'
 // C7：删除 / 清理后要让聊天入口的列表缓存失效（否则 30 s 内按钮仍按旧列表判「可点」）
 import { resetChatPointCache } from '../chat/chat-entry-view.ts'
 import { readRollbackPreviewFiles, readRollbackPreviewRemovals } from '../chat/rollback-entry-view.ts'
@@ -74,7 +71,7 @@ import {
   setRollbackEntryEnabled,
   subscribeRollbackLedgerOpen,
 } from './rollback-enabled.ts'
-import { WRITE_KEY, useRecoveryWriteKey, withRecoveryWrite } from './use-recovery-write.ts'
+import { WRITE_KEY, useRecoveryWriteKeys, withRecoveryWrite } from './use-recovery-write.ts'
 import { RollbackDiffPane, type RollbackDiffState } from './RollbackDiffPane.tsx'
 import { RollbackFileChanges, type RollbackFileViewEntry } from './RollbackFileChanges.tsx'
 import css from '../config-manager.module.css'
@@ -127,8 +124,12 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
   const [error, setError] = useState<string | null>(null)
   const [list, setList] = useState<RollbackListResult | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const writeKey = useRecoveryWriteKey()
-  const busy = writeKey === WRITE_KEY.rollbackRewind || writeKey === WRITE_KEY.rollbackDelete
+  const writeKeys = useRecoveryWriteKeys()
+  /**
+   * 本卡四个动作同属 `rollback` 族（改同一份回滚台账）⇒ 族内有动作在飞时全部 disabled。
+   * 跨族（磁盘清理 / 锁回收 / 会话修复）不挡这里；`withRecoveryWrite` 只在同族被占时拒绝。
+   */
+  const busy = writeKeys.length > 0
   const [target, setTarget] = useState<RollbackPointRowView | null>(null)
   const [preview, setPreview] = useState<RollbackPreviewResult | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
@@ -167,11 +168,11 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
   /** 「刷新」在途：**保留旧内容**，只把刷新按钮置为在途（见 load 的 keep 语义） */
   const [refreshing, setRefreshing] = useState(false)
   /** 开关（issue #88）在途：置灰防重复点击，但不改开关的显示值（值只在宿主确认后变） */
-  const prefsBusy = writeKey === WRITE_KEY.rollbackPrefs
+  const prefsBusy = writeKeys.includes(WRITE_KEY.rollbackPrefs)
   /** 清理台账（issue #89）：确认弹窗 / 勾选 / 结果文案 */
   const [cleanupOpen, setCleanupOpen] = useState(false)
   const [cleanupGuards, setCleanupGuards] = useState(false)
-  const cleanupBusy = writeKey === WRITE_KEY.rollbackPurge
+  const cleanupBusy = writeKeys.includes(WRITE_KEY.rollbackPurge)
   const [cleanupNote, setCleanupNote] = useState<string | null>(null)
 
   const fail = (err: unknown): void => {
@@ -288,8 +289,10 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
       // 全选（或清单为空）⇒ onlyPaths 为 null ⇒ 不传字段，走既有全量口径
       ...(onlyPaths === null ? {} : { onlyPaths }),
     })).then(
-      (res) => {
+      (run) => {
+        if (!run.ran) return
         if (!mounted.current) return
+        const res = run.value
         setResult(res)
         const outcome = rollbackOutcome(res.outcome)
         if (outcome.badgeKind === 'ok') toast.ok(t(dyn(outcome.key)))
@@ -307,8 +310,10 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
     setDeleteTarget(null)
     setActionError(null)
     void withRecoveryWrite(WRITE_KEY.rollbackDelete, () => removeFn.call(recoveryApi, id, true)).then(
-      (res) => {
+      (outcome) => {
+        if (!outcome.ran) return
         if (!mounted.current) return
+        const res = outcome.value
         if (res.ok) {
           toast.ok(t('rollback.delete.done'))
           // C7：删掉的点可能正是聊天入口缓存里那条 → 清掉，否则 30 s 内入口仍按旧列表判「可点」，
@@ -329,11 +334,13 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
    */
   const togglePrefs = (next: boolean): void => {
     const setEnabledFn = recoveryApi.setRollbackEnabled
-    if (typeof setEnabledFn !== 'function' || prefsBusy) return
+    if (typeof setEnabledFn !== 'function' || busy) return
     setActionError(null)
     void withRecoveryWrite(WRITE_KEY.rollbackPrefs, () => setEnabledFn.call(recoveryApi, next)).then(
-      (res) => {
+      (outcome) => {
+        if (!outcome.ran) return
         if (!mounted.current) return
+        const res = outcome.value
         setList((prev) => (prev === null ? prev : {
           ...prev,
           storage: { ...prev.storage, rollbackEnabled: res.rollbackEnabled, rollbackActive: res.rollbackActive },
@@ -351,11 +358,13 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
    */
   const purge = (): void => {
     const purgeFn = recoveryApi.purgeRollbackPoints
-    if (typeof purgeFn !== 'function' || cleanupBusy) return
+    if (typeof purgeFn !== 'function' || busy) return
     setActionError(null)
     void withRecoveryWrite(WRITE_KEY.rollbackPurge, () => purgeFn.call(recoveryApi, { includeGuards: cleanupGuards })).then(
-      (res) => {
+      (outcome) => {
+        if (!outcome.ran) return
         if (!mounted.current) return
+        const res = outcome.value
         setCleanupOpen(false)
         const removed = res.removedRecords ?? 0
         setCleanupNote(removed === 0
@@ -371,6 +380,8 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
 
   const groups = rollbackPointGroups(list)
   const storage = list?.storage ?? null
+  /** 保留上限的生效值（env-D10）：宿主回传优先，字段缺失才回落常量（见 rollbackRetentionLimits）。 */
+  const retention = rollbackRetentionLimits(list)
   /** 开关当前值（issue #88）：只认宿主回传的布尔；缺字段（老宿主）显示为关闭，但那种宿主也不画开关 */
   /**
    * 开关当前值。**三态**：`null` = 台账还没读到（loading / 读失败）—— 那时**不能**显示成「关」：
@@ -565,10 +576,10 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
                   loading={refreshing}
                   onClick={() => { load({ keep: true }) }}
                   title={t('rollback.retention.hint', {
-                    perSession: ROLLBACK_MAX_POINTS_PER_SESSION,
-                    total: ROLLBACK_MAX_POINTS_TOTAL,
-                    guardsPerSession: ROLLBACK_MAX_POINTS_GUARDS_PER_SESSION,
-                    guards: ROLLBACK_MAX_POINTS_GUARDS_TOTAL,
+                    perSession: retention.perSession,
+                    total: retention.total,
+                    guardsPerSession: retention.guardsPerSession,
+                    guards: retention.guards,
                   })}
                 >
                   {t('rollback.refresh')}

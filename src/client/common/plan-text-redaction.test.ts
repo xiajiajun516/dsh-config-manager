@@ -385,9 +385,10 @@ const RENDER_POINTS: RenderPoint[] = [
   },
   {
     id: 'sync-panel-push-warnings',
-    file: 'src/client/sync/SyncPanel.tsx',
-    redacted: R('pushView.warnings.map((w, i) => <li key={i}>{redact(w)}</li>)'),
-    bare: R('pushView.warnings.map((w, i) => <li key={i}>{w}</li>)'),
+    // 2026-12-09：推送的两个弹窗下沉到 SyncPushDialogs，渲染点跟着搬（脱敏要求不变）
+    file: 'src/client/sync/SyncPushDialogs.tsx',
+    redacted: R('reportView.warnings.map((w, i) => <li key={i}>{redact(w)}</li>)'),
+    bare: R('reportView.warnings.map((w, i) => <li key={i}>{w}</li>)'),
     why: '推送结果 warnings 逐条渲染（同一类宿主文本）',
   },
   /* ---------------- 「工作区 + 会话回滚」卡（t12：新组件登记） ---------------- */

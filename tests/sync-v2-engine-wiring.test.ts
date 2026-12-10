@@ -21,6 +21,21 @@ import { join } from 'node:path'
 import { createSyncV2Engine } from '../src/sync/v2/engine/port.ts'
 import { PersistentTaskQueue } from '../src/sync/v2/state/task-queue.ts'
 import { resolveSyncV2Engine } from '../src/routes/sync-v2.ts'
+import type { SyncV2RouteEnv } from '../src/routes/sync-v2.ts'
+
+/**
+ * 最小 `SyncV2RouteEnv`：本文件只验证「端口能不能解出来」，锁与目录不参与解析。
+ * `syncV2Engine` 不在 `SyncV2RouteEnv` 的声明成员里（本构建恒为未接线），
+ * 所以用断言把测试用的临时引擎塞进去 —— 这正是 `resolveSyncV2Engine` 读取的形态。
+ */
+function routeEnvWith(engine: unknown): SyncV2RouteEnv {
+  const base: SyncV2RouteEnv = {
+    syncDir: '/tmp/sync-v2-fixture',
+    withMutationGate: ((_op: string, handler: unknown) => handler) as unknown as SyncV2RouteEnv['withMutationGate'],
+  }
+  return { ...base, syncV2Engine: engine } as SyncV2RouteEnv
+}
+
 
 async function withEngine<T>(run: (engine: ReturnType<typeof createSyncV2Engine>) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), 'dcm-v2-wiring-'))
@@ -34,15 +49,15 @@ async function withEngine<T>(run: (engine: ReturnType<typeof createSyncV2Engine>
 
 test('engine 实例通过路由侧形状检查（十个方法缺一个就整组端点 501）', async () => {
   await withEngine(async (engine) => {
-    const resolved = resolveSyncV2Engine({ syncV2Engine: engine })
+    const resolved = resolveSyncV2Engine(routeEnvWith(engine))
     assert.notEqual(resolved, undefined, 'createSyncV2Engine 的产物必须满足 PORT_METHODS 全部方法')
     assert.equal(resolved, engine, '形状检查必须原样交出同一实例，不得包装成新对象')
   })
 })
 
 test('缺省（未接线）时 resolveSyncV2Engine 返回 undefined：端点回 engine-not-implemented', async () => {
-  assert.equal(resolveSyncV2Engine({}), undefined)
-  assert.equal(resolveSyncV2Engine({ syncV2Engine: {} }), undefined, '形状不符一律当未接线')
+  assert.equal(resolveSyncV2Engine(routeEnvWith(undefined)), undefined)
+  assert.equal(resolveSyncV2Engine(routeEnvWith({})), undefined, '形状不符一律当未接线')
 })
 
 test('queue 有真源：空队列给真空列表，不是 capability-missing', async () => {

@@ -36,10 +36,13 @@ import type { SectionId } from '../../schema/types.ts';
 // 风险等级只在类型位置出现（type-only ⇒ 打包时擦除，不会把注册表实现带进浏览器产物）
 import type { SectionRiskTier } from '../../schema/section-registry.ts';
 import type { ConsultReport } from '../../core/migration-consult.ts';
-import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/http.ts';
-import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/routes.ts';
+import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/infra/http.ts';
+import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/infra/routes.ts';
 import type { SyncV2Result } from '../../ui/sync-v2/availability.ts';
-import type { SyncV2DashboardView, SyncV2DevicesView, SyncV2TaskRow } from '../../ui/sync-v2/read-models.ts';
+import type { SyncV2DashboardView, SyncV2DevicesView, SyncV2DiffView, SyncV2RestoreResult, SyncV2TaskRow } from '../../ui/sync-v2/read-models.ts'
+// 快照对象清单的形状在零依赖的 `src/sync/v2/view-types.ts`（与 `restore` 的入参同一份契约）；
+// type-only 引用打包时被擦除，不会把引擎实现带进浏览器产物。
+import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts';
 import type { SyncV2TaskAction } from '../../ui/sync-v2/task-actions.ts';
 import type { ExportPreviewResponse } from '../api.ts';
 import type { UiT } from '../../ui/i18n.ts';
@@ -717,7 +720,14 @@ export interface MergeResolution {
   action: MergeResolutionActionWire;
 }
 
-/** POST /sync/apply-merge 请求体（写动作；过 mutation gate）。 */
+/**
+ * POST /sync/apply-merge 请求 / 响应形状（写动作；过 mutation gate）。
+ *
+ * 客户端方法 `SyncApi.applyMerge` 已随死代码清理删除（全仓零调用），**宿主端点仍在**
+ * （`src/routes/sync.ts` 的 apply-merge）。类型保留：`tests/sync-merge/contract.test.ts`
+ * 用它们钉住宿主字段形状，删类型等于连这份契约守卫一起删掉。
+ * knip 会把这两个 interface 列为 unused export —— 是为契约保留，不是遗漏。
+ */
 export interface MergeApplyPayload extends MergePreviewPayload {
   resolutions: MergeResolution[];
 }
@@ -1022,6 +1032,17 @@ export interface SyncV2RunResponse {
   readonly report: SyncV2RunReport | null
 }
 
+/**
+ * `previewDiff()` 的返回：**三段互斥**，对应失败真正发生的那一层。
+ *
+ * 为什么不用一个 `Result` 包住异常：同步域里「没拿到应答」「拿到的不是数据面答案」「数据面说读不出」
+ * 的下一步处置完全不同（重试网络 / 升级宿主 / 看原因码），压成一句话用户无从下手。
+ */
+export type SyncDiffFetch =
+  | { readonly stage: 'answer'; readonly answer: SyncV2Result<SyncV2DiffView> }
+  | { readonly stage: 'request-failed'; readonly detail: string }
+  | { readonly stage: 'shape-mismatch'; readonly status: number }
+
 /** 远程同步浏览器半数据入口（备份与迁移页第 4 个 tab 的注入业务面） */
 export class SyncApi {  readonly t: UiT
   constructor(t: UiT) {
@@ -1066,10 +1087,70 @@ export class SyncApi {  readonly t: UiT
     );
   }
 
-  /** Sync 2.0：设备表（本机优先；`current` 由引擎指明，客户端不拿主机名猜）。缺数据源 → `available:false`。 */
+  /**
+   * Sync 2.0：设备表（本机优先；`current` 由引擎指明，客户端不拿主机名猜）。缺数据源 → `available:false`。
+   */
   async getSyncV2Devices(): Promise<SyncV2Result<SyncV2DevicesView>> {
     return syncV2Answer<SyncV2DevicesView>(
       await getJsonAnswer<unknown>(SYNC_V2_API.devices, this.t, SYNC_OPTS),
+      this.t,
+    );
+  }
+
+  /**
+   * Sync 2.0：**差异预览**（六类对象差异，只读）。
+   *
+   * 为什么返回值比另外三个读端点多一层：这一屏要回答「**哪一步**没说成话」，而失败发生在
+   * 三个互不相同的地方，混成一个布尔就没法给用户可执行的下一步 ——
+   * - `request-failed`：连应答都没拿到（网络 / 超时 / 应答不是 JSON / 网关兜底页）；
+   * - `shape-mismatch`：拿到了应答，但它不是数据面的信封（反代页 / 老宿主 / 路径被占）——
+   *   这一档**不许**冒充「读不出」，否则界面会把陌生 JSON 说成「引擎未实现」；
+   * - `answer`：真正的数据面答案（`available:false` 是**正常答案**，原因码原样往上传）。
+   *
+   * 三段由**控制流**分开（每一段各自 try/catch），不靠字符串匹配错误消息。
+   * `groupId` 不传：v2 尚无 group 注册表，`scanLocal` / `observeRemote` 一律按「当前生效通道」语义忽略它
+   * （见 `src/sync/v2/engine/section-scan.ts` 文件头）。
+   */
+  async previewDiff(): Promise<SyncDiffFetch> {
+    let raw: JsonAnswer<unknown>;
+    try {
+      raw = await postJsonAnswer<unknown>(SYNC_V2_API.diff, {}, this.t, SYNC_OPTS);
+    } catch (error) {
+      return { stage: 'request-failed', detail: error instanceof Error ? error.message : String(error) };
+    }
+    try {
+      return { stage: 'answer', answer: syncV2Answer<SyncV2DiffView>(raw, this.t) };
+    } catch {
+      return { stage: 'shape-mismatch', status: raw.status };
+    }
+  }
+
+  /**
+   * Sync 2.0：一份历史快照里的**对象清单**（`GET ?snapshotId=` → `path` / `hash` / `size`）。
+   *
+   * 这是「挑对象逐个恢复」的唯一数据源：`restoreObject` 的入参就是 `(path, hash)`，
+   * 没有这份清单就没法知道一份快照里有什么、能恢复什么。
+   * 读不出时 `available:false`：`nonObjectSections` 非空还意味「objects 不是全部内容」，
+   * 界面不许把空清单说成「这份快照没有东西」。
+   */
+  async snapshotObjects(snapshotId: string): Promise<SyncV2Result<SyncV2SnapshotObjects>> {
+    const path = SYNC_V2_API.snapshotObjects + '?snapshotId=' + encodeURIComponent(snapshotId);
+    return syncV2Answer<SyncV2SnapshotObjects>(await getJsonAnswer<unknown>(path, this.t, SYNC_OPTS), this.t);
+  }
+
+  /**
+   * Sync 2.0：恢复**单个对象**到指定版本（写路径，过宿主写入门）。
+   *
+   * 为什么一次只一个：宿主端口的入参就是 `(path, hash)`，没有批量端点。批量语义由调用方
+   * **串行**套（`ui/sync-restore.ts` 的 `runRestoreSerially`）—— 逐项结果各自回来，
+   * 已成功的项**不因后面的失败而回滚**（每项都是独立的一次写 + 它自己的安全副本）。
+   *
+   * 返回 `available:true` 时 `action` 区分 `restored`（真写了盘）与 `noop`（目标内容已经是这一版，
+   * 没写盘 → 也就没有安全副本）。失败是 `available:false` + 原因码，不是异常。
+   */
+  async restoreObject(path: string, hash: string): Promise<SyncV2Result<SyncV2RestoreResult>> {
+    return syncV2Answer<SyncV2RestoreResult>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.restore, { path, hash }, this.t, SYNC_OPTS),
       this.t,
     );
   }
@@ -1160,11 +1241,6 @@ export class SyncApi {  readonly t: UiT
    */
   async pushPreview(payload: SyncPushPayload): Promise<SyncPushPreviewView> {
     return postJson<SyncPushPreviewView>(SYNC_API.push, { ...payload, preview: true }, this.t, SYNC_OPTS);
-  }
-
-  /** 拉取差异预览：拉取远端最新快照 → 只读分析（绝不执行导入） */
-  async pull(payload: SyncPullPayload): Promise<SyncPullReport> {
-    return postJson<SyncPullReport>(SYNC_API.pull, payload, this.t, SYNC_OPTS);
   }
 
   /**
@@ -1325,16 +1401,6 @@ export class SyncApi {  readonly t: UiT
    */
   async mergePreview(payload: MergePreviewPayload = {}): Promise<MergePreviewResponse> {
     return postJson<MergePreviewResponse>(SYNC_API.mergePreview, payload, this.t, SYNC_OPTS);
-  }
-
-  /**
-   * T-ui-merge：按逐项裁决执行合并（写动作，宿主侧过 mutation gate）。
-   *
-   * 返回 pendingConflicts = 执行后**仍**待裁决的分区：界面据此告诉用户
-   * 「跳过 ≠ 已解决，下次同步仍会出现」，而不是把一次带 skip 的执行报成「已解决」。
-   */
-  async applyMerge(payload: MergeApplyPayload): Promise<MergeApplyResponse> {
-    return postJson<MergeApplyResponse>(SYNC_API.applyMerge, payload, this.t, SYNC_OPTS);
   }
 
   /** Phase 7 迁移前咨询（只读健康评分 + 建议）：对远端快照生成咨询报告。 */

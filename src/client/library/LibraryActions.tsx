@@ -29,12 +29,12 @@ import type { ConfigManagerApi, BackupInspectResult } from '../api.ts'
 import type { SyncApi } from '../sync/sync-api.ts'
 import { formatDateTimeFull } from '../sync/history-model.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, Empty, Spinner } from '../common/ui.tsx'
-import { Icon } from '../common/Icon.tsx'
-import { Skeleton, SkeletonList, SkeletonTable } from '../common/Skeleton.tsx'
-import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
-import { Modal } from '../common/Modal.tsx'
-import { toast } from '../common/toast-store.ts'
+import { Badge, Banner, Button, Empty, Spinner } from '../common/primitives/ui.tsx'
+import { Icon } from '../common/primitives/Icon.tsx'
+import { Skeleton, SkeletonList, SkeletonTable } from '../common/feedback/Skeleton.tsx'
+import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
+import { toast } from '../common/feedback/toast-store.ts'
 import { ConsultCard } from '../consult/ConsultCard.tsx'
 import type { ArtifactPendingAction } from './ArtifactRow.tsx'
 import { RestorePlanView } from './RestorePlanView.tsx'
@@ -473,7 +473,19 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
                   <span className={css.progressBar + ' ' + css.progressIndeterminate + ' ' + css.pullBar} />
                 </span>
               )}
-              {pull.phase === 'failed' && pull.error !== null && <Banner kind="error">{pull.error}</Banner>}
+              {pull.phase === 'failed' && pull.error !== null && (
+                <>
+                  <Banner kind="error">{pull.error}</Banner>
+                  {/* 失败后的**边界声明**（稿 D-04 失败态）：只说错误码等于让用户自己猜
+                      「是不是已经写了半个包 / 动过我的配置」。文案的边界按宿主实现校准过：
+                      `SyncEngine.downloadSnapshot` 先在临时目录打包、最后才 rename 到目标目录，
+                      所以失败时**至少**没有产出可用的备份文件；配置侧全程只读。
+                      因此这里写「没有产出可用的备份文件 + 本机配置与同步基线没变」，
+                      而**不写**「没有落地任何文件」—— copyFile 中途失败可能留下半包，
+                      那句话客户端证明不了（AGENTS.md「两侧诚实」）。 */}
+                  <div className={css.hint}>{t('library.pullFailedNoWrite')}</div>
+                </>
+              )}
             </>
           )}
         </Modal.Body>

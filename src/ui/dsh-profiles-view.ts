@@ -275,7 +275,7 @@ export function shapeLabelKey(shape: DshProfileShape): 'profiles.shape.web' | 'p
  * 判据**只有**宿主 `list()` 显式给出的 `incomplete: true` —— 绝不从 shape / bundles / 缺包名去猜：
  * 「generic + 空 bundles」同样可能是用户手工建的空档案，猜错就会把真档案标成残留（进而隐藏它的启动/改名入口）。
  */
-export function isIncompleteProfileCopy(profile: Pick<DshProfileMeta, 'incomplete'>): boolean {
+export function isIncompleteProfileCopy(profile: { incomplete?: boolean }): boolean {
   return profile.incomplete === true
 }
 
@@ -319,13 +319,23 @@ export interface ProfileRowCapabilities {
   delete: boolean
 }
 
-export function profileRowCapabilities(profile: Pick<DshProfileMeta, 'incomplete'>): ProfileRowCapabilities {
+/**
+ * 行能力层：**只回答「这一行该出现哪些动作」**，判据都在这里，组件不再自行推断。
+ *
+ * `rename` 要看 `current`：宿主对当前档案的改名一律以 `currentProfile` 拒绝（`P-14` 已测），
+ * 而停止按钮对当前档案本来就不渲染 —— 于是「改名」成了停止之外第二处**能点但永远失败**的入口。
+ * 不给按钮而不是给 disabled：`app-screens §11` 定过 disabled ≠ 可用提示。
+ */
+export function profileRowCapabilities(
+  profile: { incomplete?: boolean; isCurrent?: boolean },
+): ProfileRowCapabilities {
   const incomplete = isIncompleteProfileCopy(profile)
+  const current = profile.isCurrent === true
   return {
     detail: true,
     launchOrStop: !incomplete,
     duplicate: !incomplete,
-    rename: !incomplete,
+    rename: !incomplete && !current,
     delete: true,
   }
 }
@@ -370,6 +380,33 @@ export function issueLabelKey(issue: DshProfileIssue): 'profiles.issue.manifestI
 export function formatProfileTime(ms: number | null): string {
   const d = parseDateInput(ms)
   return d === null ? '' : formatMinuteStamp(d)
+}
+
+/**
+ * 运行中实例的启动时刻（env-P08）：心跳 `startedAt` 是 ISO 字符串，空串 = 读不到。
+ *
+ * 复用 `formatProfileTime` —— 与「更新于」「开始于」用同一套时间格式，页内不出现第二种写法。
+ * 读不到就给 null（调用方据此整段不渲染），绝不拿 `new Date()` 之类的当前时间冒充。
+ */
+export function runningStartedAtText(startedAt: string): string | null {
+  const ms = Date.parse(startedAt)
+  if (Number.isNaN(ms)) return null
+  return formatProfileTime(ms) || null
+}
+
+/**
+ * 复制耗时（env-P09）：毫秒 → `1m 20s` / `30s` / `<1s`；非法值给空串（调用方据此不渲染）。
+ *
+ * 285 MB 实测 ≈ 30 s：只回一句「已复制」会让用户以为按钮没生效，重复点或干脆去翻目录。
+ */
+export function copyDurationText(durationMs: number): string {
+  if (!Number.isFinite(durationMs) || durationMs < 0) return ''
+  const totalSeconds = Math.round(durationMs / 1000)
+  if (totalSeconds < 1) return '<1s'
+  if (totalSeconds < 60) return `${totalSeconds}s`
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`
 }
 
 /** 字节数 → 人类可读（B / KB / MB，保留一位小数）。 */

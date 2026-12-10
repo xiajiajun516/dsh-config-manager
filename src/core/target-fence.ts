@@ -18,12 +18,13 @@
  * 含 `pluginFiles`）。`plugins` 的 `patchFile:` / `pnpm-workspace.yaml` 等非文件类分区目标在写入期
  * 由写点收口把关，不在这里靠 ref 形状猜。
  */
+import path from 'node:path';
 import {
   osHomeDirOf, resolveFileTarget, resolveFileTargetRel, sectionFileRoot,
 } from './backup.ts';
-import { splitRootRef } from './plugin-data-registry.ts';
+import { isForbiddenAbsolutePath, splitRootRef, storedAbsoluteToOsPath } from './plugin-data-registry.ts';
 import { isFileSection } from '../schema/section-registry.ts';
-import { createTargetSafetyChecker } from '../utils/target-safety.ts';
+import { checkAncestorSymlinks, createTargetSafetyChecker, nearestExistingRealpath } from '../utils/target-safety.ts';
 import type { SectionId } from '../schema/types.ts';
 import type { ExecutedItem, HostContext, ImportPlan } from './types.ts';
 import type { MsgFunc } from './msg-types.ts';
@@ -51,11 +52,27 @@ const WRITING_KINDS = new Set(['Create', 'Update', 'Conflict']);
 
 /**
  * 该计划项的目标基准目录 —— 与 `resolveFileTarget` 的分支逐条对齐：
- * `@$/` 前缀 ⇒ `$DSH_HOME`；系统 home 分区（无前缀 / 绝对 ref）⇒ 系统 home；其余 ⇒ `$DSH_HOME`。
+ * `@$/` 前缀 ⇒ `$DSH_HOME`；`//` 绝对 ref ⇒ 目标父目录；系统 home 分区（无前缀）⇒ 系统 home；其余 ⇒ `$DSH_HOME`。
  */
 function rootOf(ctx: HostContext, adapter: SectionId, ref: string): string {
   if (sectionFileRoot(adapter) !== 'osHome') return ctx.homeDir;
-  return splitRootRef(ref)?.root === 'dshHome' ? ctx.homeDir : osHomeDirOf(ctx);
+  const parsed = splitRootRef(ref);
+  if (parsed?.root === 'dshHome') return ctx.homeDir;
+  if (parsed?.root === 'absolute') {
+    const osPath = storedAbsoluteToOsPath(parsed.rel);
+    if (osPath !== null) return path.dirname(path.resolve(osPath));
+  }
+  return osHomeDirOf(ctx);
+}
+
+/** 绝对 ref 的额外禁区与祖先链接检查：目标本身、祖先段链接或实际解析落点落入系统禁区/主目录祖先时直接阻断。 */
+function absoluteTargetForbidden(absTarget: string, osHome: string): string | null {
+  if (isForbiddenAbsolutePath(absTarget, osHome)) return 'forbidden-absolute';
+  const anc = checkAncestorSymlinks(absTarget);
+  if (anc !== null) return anc;
+  const nearestReal = nearestExistingRealpath(path.dirname(absTarget));
+  if (nearestReal !== null && isForbiddenAbsolutePath(nearestReal, osHome)) return 'parent-escape';
+  return null;
 }
 
 /**
@@ -88,13 +105,54 @@ export function applyTargetFence(
       check = createTargetSafetyChecker(root);
       checkers.set(root, check);
     }
-    const reason = check(resolveFileTarget(ctx, adapter, ref));
+    const absTarget = resolveFileTarget(ctx, adapter, ref);
+    let reason = check(absTarget);
+    if (reason === null && sectionFileRoot(adapter) === 'osHome' && splitRootRef(ref)?.root === 'absolute') {
+      reason = absoluteTargetForbidden(absTarget, osHomeDirOf(ctx));
+    }
     if (reason === null) continue;
     const rel = resolveFileTargetRel(adapter, ref, ctx.profile);
     item.kind = 'Error';
     item.severity = 'error';
     item.detail = `${TARGET_FENCE_CODE}:${reason}`;
     item.description = text(TARGET_FENCE_KEY, { path: rel });
+    blocked.push(rel);
+  }
+  return blocked;
+}
+
+/**
+ * 恢复前目标路径冲突检测（P0-4）：同一导入计划内若有多条写入项解析到同一个物理目标路径
+ * （例如旧包或畸形包中 `pluginData` 与 `pluginAssets` 含同一文件），在计划期全部标成 `Error`
+ * 以防后写静默覆盖先写。
+ */
+export function applyDuplicateTargetBlocks(
+  ctx: HostContext,
+  items: FenceableItem[],
+  text: MsgFunc,
+): string[] {
+  const byTarget = new Map<string, { rel: string; items: FenceableItem[] }>();
+  for (const item of items) {
+    const adapter = item.adapter as SectionId;
+    if (!isFileSection(adapter) || !WRITING_KINDS.has(item.kind)) continue;
+    const ref = item.target?.ref;
+    if (ref === undefined || ref === '') continue;
+    const abs = path.resolve(resolveFileTarget(ctx, adapter, ref));
+    const key = process.platform === 'win32' ? abs.toLowerCase() : abs;
+    const rel = resolveFileTargetRel(adapter, ref, ctx.profile);
+    const group = byTarget.get(key);
+    if (group === undefined) byTarget.set(key, { rel, items: [item] });
+    else group.items.push(item);
+  }
+  const blocked: string[] = [];
+  for (const { rel, items: group } of byTarget.values()) {
+    if (group.length < 2) continue;
+    for (const item of group) {
+      item.kind = 'Error';
+      item.severity = 'error';
+      item.detail = `target-conflict:${rel}`;
+      item.description = text('adapter.pluginDataTargetConflict', { path: rel });
+    }
     blocked.push(rel);
   }
   return blocked;

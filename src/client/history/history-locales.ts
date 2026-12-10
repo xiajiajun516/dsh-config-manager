@@ -10,9 +10,14 @@ type ResultKey = `history.result.${MigrationResult}`;
 type CommonKey =
   | 'history.subtitle'
   | 'history.empty'
+  /* 筛选无结果时的第二句 + 复位动作（稿 history.html 的 empty 态）。 */
+  | 'history.emptyFiltered'
+  | 'history.clearFilters'
   | 'history.loading'
   | 'history.corruptedBanner'
   | 'history.corruptedCount'
+  | 'history.corruptedList'
+  | 'history.corruptedHint'
   | 'history.stats.total'
   | 'history.stats.success'
   | 'history.stats.failed'
@@ -24,6 +29,7 @@ type CommonKey =
   | 'history.filter.recent.50'
   | 'history.filter.recent.200'
   | 'history.search.placeholder'
+  | 'history.window.hint'
   | 'history.export.json'
   | 'history.export.markdown'
   | 'history.exported'
@@ -50,9 +56,15 @@ export const zh = {
   'common.infoHint': '查看说明',
   'history.subtitle': '只可追加，不可修改或删除，跨重启持久。',
   'history.empty': '暂无迁移记录。',
+  /* 稿 empty 态：「换一个类型，或清掉搜索词。历史本身有 128 条。」——
+     这句话必须给出**未过滤**的条数，否则用户无法判断「是筛没了还是真没有」。 */
+  'history.emptyFiltered': '换一个类型，或清掉搜索词。历史本身有 {count} 条。',
+  'history.clearFilters': '清空筛选',
   'history.loading': '加载迁移历史…',
   'history.corruptedBanner': '检测到无法读取/可能被篡改的历史条目',
   'history.corruptedCount': '{count} 条已跳过 · 不参与导出',
+  'history.corruptedList': '损坏的历史文件',
+  'history.corruptedHint': '插件不读取、也不删除这些文件；需要处理只能手动清理。',
   'history.stats.total': '总数',
   'history.stats.success': '成功',
   'history.stats.failed': '失败',
@@ -64,6 +76,7 @@ export const zh = {
   'history.filter.recent.50': '最近 50 条',
   'history.filter.recent.200': '最近 200 条',
   'history.search.placeholder': '搜索摘要 / 错误 / 分区…',
+  'history.window.hint': '只显示最近 {shown} 条（共 {total} 条）；导出按当前筛选条件生成。',
   'history.export.json': '导出 JSON',
   'history.export.markdown': '导出 Markdown',
   'history.exported': '已导出',
@@ -108,9 +121,13 @@ export const en = {
   'common.infoHint': 'Show description',
   'history.subtitle': 'Append-only — entries cannot be edited or deleted, and persist across restarts.',
   'history.empty': 'No migration records yet.',
+  'history.emptyFiltered': 'Try another type, or clear the search term. History itself has {count} entries.',
+  'history.clearFilters': 'Clear filters',
   'history.loading': 'Loading migration history…',
   'history.corruptedBanner': 'Detected unreadable or possibly tampered history entries',
   'history.corruptedCount': '{count} skipped · not exported',
+  'history.corruptedList': 'Corrupted history files',
+  'history.corruptedHint': 'The plugin neither reads nor deletes these files; clean them up manually if needed.',
   'history.stats.total': 'Total',
   'history.stats.success': 'Success',
   'history.stats.failed': 'Failed',
@@ -122,6 +139,7 @@ export const en = {
   'history.filter.recent.50': 'Latest 50',
   'history.filter.recent.200': 'Latest 200',
   'history.search.placeholder': 'Search summary / error / section…',
+  'history.window.hint': 'Showing the latest {shown} of {total} entries; export follows the current filters.',
   'history.export.json': 'Export JSON',
   'history.export.markdown': 'Export Markdown',
   'history.exported': 'Exported',

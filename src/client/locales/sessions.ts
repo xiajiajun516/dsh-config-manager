@@ -17,7 +17,7 @@ export const zh = {
   'task.title.import': '导入配置',
   'task.title.market': '逛市场',
   'task.title.publish': '发布到市场',
-  'task.title.runs': '活动记录',
+  'task.title.runs': '运行中',
   'task.title.sync-merge': '从远端合并到本机',
   'task.back': '← 返回{page}',
   'common.infoHint': '查看说明',
@@ -36,6 +36,12 @@ export const zh = {
   'about.update.applied': '已更新到 {version}，重启 DSH 后生效',
   'about.update.dialog.title': '更新到 {version}',
   'about.update.dialog.from': '当前版本 {current}',
+  /* 稿 about-update.html 的「本次更新 · 日期」：日期来自 GitHub release 的 publishedDateStr
+     （ReleaseNotesDialog 一直在用同一个字段），此前弹窗只取了正文、把日期丢了。 */
+  'about.update.dialog.published': '本次更新 · {date}',
+  /* 稿上「装的是 npm 上的精确版本…装完提示重启，不会自己重启」：原有文案只说了「需重启」，
+     没说「装的是精确版本」这个安全语义（不跟 latest、不预发布）。 */
+  'about.update.dialog.exactHint': '装的是 npm 上的精确版本 {version}。装完这个弹窗会提示重启，不会自己重启 DSH。',
   'about.update.dialog.loadingNotes': '正在获取更新说明…',
   'about.update.dialog.notesFailed': '获取更新说明失败：{error}（不影响更新）',
   'about.update.dialog.noNotes': '未找到 v{version} 的发布说明，可直接更新。',
@@ -125,6 +131,14 @@ export const zh = {
   'library.snapshotReferenceUnreadable': '读不到恢复引用清单，已保守拒绝删除（请重试）',
   'library.retry': '重试',
   'library.emptyFiltered': '没有匹配的产物',
+  // 全空（四源都没有）：产物库自己的文案（D4）。此前借用 backupFiles.empty「暂无备份文件」，
+  // 而这一页同时装着快照 / 远端 / 市场 —— 拿一个来源的解释去说四个来源（台账 B2）。
+  'library.empty': '暂无产物',
+  'library.emptyHint': '本机快照、备份文件、远端快照与市场配置都汇总到这一页。先做一份备份，这里就有东西了。',
+  // 排序（D2）：两档切换，按钮上显示**当前**这一档
+  'library.sort.time': '时间倒序',
+  'library.sort.name': '名称',
+  'library.sort.hint': '切换排序：时间倒序 / 名称',
   'library.delete': '删除',
   'library.remoteDeleteTitle': '删除远端快照',
   'library.remoteDeleteConfirm': '确认删除远端快照 {time}？该文件将从远端仓库中删除，不可恢复。',
@@ -158,7 +172,7 @@ export const en: Record<keyof typeof zh, string> = {
   'task.title.import': 'Import config',
   'task.title.market': 'Browse market',
   'task.title.publish': 'Publish to market',
-  'task.title.runs': 'Activity log',
+  'task.title.runs': 'Running',
   'task.title.sync-merge': 'Merge from remote',
   'task.back': '← Back to {page}',
   'common.infoHint': 'Show description',
@@ -177,6 +191,8 @@ export const en: Record<keyof typeof zh, string> = {
   'about.update.applied': 'Updated to {version} — restart DSH to apply',
   'about.update.dialog.title': 'Update to {version}',
   'about.update.dialog.from': 'Current version {current}',
+  'about.update.dialog.published': 'This release · {date}',
+  'about.update.dialog.exactHint': 'Installs the exact version {version} from npm. When done, this dialog asks you to restart; it never restarts DSH by itself.',
   'about.update.dialog.loadingNotes': 'Loading release notes…',
   'about.update.dialog.notesFailed': 'Could not load release notes: {error} (you can still update)',
   'about.update.dialog.noNotes': 'No release notes found for v{version}. You can still update.',
@@ -264,6 +280,11 @@ export const en: Record<keyof typeof zh, string> = {
   'library.snapshotReferenceUnreadable': 'The recovery reference list could not be read — deletion conservatively refused (please retry)',
   'library.retry': 'Retry',
   'library.emptyFiltered': 'No matching artifacts',
+  'library.empty': 'No artifacts yet',
+  'library.emptyHint': 'Local snapshots, backup files, remote snapshots and market configs all land on this page. Make one backup and this page fills up.',
+  'library.sort.time': 'Newest first',
+  'library.sort.name': 'Name',
+  'library.sort.hint': 'Switch sorting: newest first / name',
   'library.delete': 'Delete',
   'library.remoteDeleteTitle': 'Delete remote snapshot',
   'library.remoteDeleteConfirm': 'Delete remote snapshot {time}? The file will be removed from the remote repository and cannot be recovered.',

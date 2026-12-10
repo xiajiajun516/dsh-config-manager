@@ -210,3 +210,65 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **锁**：restore handler 整体在 `src/routes/sync-v2.ts:467` 的 `withMutationGate` 内，`MutationLockContext` 无法跨层传进冻结的端口签名；host 侧注入的 `withMutationGate` 是**直通**（`async (_op, run) => run()`），不是重复上锁，否则会 double-acquire 死锁。
 - **判据**：`src/sync/v2/engine/host-restore.test.ts` 四条 —— 写后读回 hash 命中；已等于目标 hash 时 `noop` 且 mtime/字节不变；注入第一次 `writeFile` 抛错后旧字节回写并报 `restore-write-failed`；外层 `runWithMutationLock` 持锁调用只在最外层 acquire 一次、11.3 ms 完成。
 - **将来怎么办**：接远端 `provider.read` 作第二字节源、支持 JSON 分区的结构化写回、把 `journalCtx` 从路由传到执行器（届时直通门可换成真 `withMutationGate`）。
+
+## 28. 插件数据（`pluginData`）的收录面：CLI 与 GUI 不同，且只能按区域取舍
+
+> **类型：有意为之（离线侧守「绝不 import DSH 门面」与「绝不手抄区域表」两条硬约束）。**
+
+- **什么时候会遇到**：用离线 CLI（`dcm backup --sections pluginData`）搬插件数据；或这个分区里的插件恰好用到了 `absolute` 根 / `envOverrides`。
+- **症状**：同一个 `pluginData` 分区，GUI 导出与离线 CLI 收出来的条目数**可以不等**。两处差异：①`absolute` 根的区域 GUI 会收（按区域取受限门面 + 符号链接 / junction 逃逸校验），离线 CLI 直接跳过；②声明了 `envOverrides` 且该环境变量确实被设置的区域，GUI 按环境值重定位后读取，离线 CLI 不复现该重定位、跳过。两处都**逐区域告警**（`core.backupPlan.pluginDataAbsoluteSkipped` / `core.backupPlan.pluginDataEnvOverridden`），不静默。
+- **还有一条粒度限制**：`--include-items` **只能按区域**（`pluginData:<relPath>`），不能按文件。目录内是任意二进制，单文件级取舍会让导入与回退面爆炸。
+- **为什么**：「哪些区域存在」两侧不漂移 —— 区域表来自已装插件自述的 `dsh.dataDirs`，扫描器只有一份实现（`src/core/plugin-data-declared.ts:131` 的端口版，GUI 与 CLI 共用）。但**位置解析**（绝对路径授权、环境变量归一化）住在 adapter 里、要读 `HostContext`，而 CLI 的硬约束是绝不 import DSH 门面 ⇒ 离线侧只能跳过并如实报，不能猜一个位置。
+- **判据**：`src/core/backup-plan.ts:409-422`（两条跳过 + 告警）、`:529`（区域内部再筛敏感名与保留内部路径）；`src/core/plugin-data-offline.test.ts` 三条用例钉住「`--sections pluginData` 被接受」「归档名带 root 段」「白名单收窄」；键形在解析期拒绝见 `src/cli/index.ts:415-417`。
+- **怎么绕**：需要完整收录面时用 GUI 导出（按权威 adapter 语义走）；离线包当「保守子集」用，使用前先看 warnings 里被跳过的区域清单。
+
+## 29. `/sync/v2/undo` 不可用：能力缺失（v2 没有撤销账本）
+
+> **类型：能力缺失**。不是「产品决定不做」——是**数据不存在**：没有任何账本记「谁在什么时候把哪个对象从 A 改到 B」，`UndoPlan` 无从反推。
+
+- **什么时候会遇到**：调 `POST /api/dsh-config-manager/sync/v2/undo`（`src/routes/sync-v2.ts:569`），或有人在同步页提「撤销上一次同步」。
+- **症状**：路由**在**，但 handler 只调 `planUndo(txId)`——它**只算不做**（接口声明 `src/routes/sync-v2.ts:171-172`；`:566` 的注释原文就是「只算不做」，执行是另一步、那个另一步不存在）。数据面 `undo` 源缺失时按 `capability-missing` 回 503，绝不回空数组（空数组等于把「不知道」显示成「没有可撤销的」）。
+- **为什么**：v2 的写入路径（push 基线、restore、apply）都不留 before/after 哈希对，`txId` 也没有持久化的对象级明细。账本是新功能（每次写入记 `path` + 前后 hash + `txId`），不是一段接线；补它在本次范围之外。
+- **判据**：`src/routes/sync-v2.ts:171-172`（`planUndo(txId)` 端口签名）、`:566-569`（注释与路由）、`:186`（方法白名单）；端口缺源时的 503 语义与六处调用点见 §25。
+- **将来怎么办**：先落变更账本，再让 `planUndo` 读账本产出 `UndoPlan`，最后才谈「执行」。在那之前同步页**不提供** undo 入口（三份既有设计稿里也没有它）。
+
+## 30. `SyncApi.pull()` / `applyMerge()` 已删：客户端死方法清理，不是能力下线
+
+> **类型：清理（只删客户端）**。宿主端点、引擎方法、agent 工具全部保留 —— 被删的只有「没人调的浏览器侧方法」。
+
+- **什么时候会遇到**：读到旧文档/旧调用方在找 `SyncApi.pull()` 或 `SyncApi.applyMerge()`，或想知道「手动拉取」还在不在。
+- **症状**：客户端没有这两个方法了（commit `06cfccd2`，同时移除 `SYNC_API` 里只服务它们的两个常量与 `sync-api.test.ts` 的三例）。但**后端一切照旧**：
+  - `POST /api/dsh-config-manager/sync/pull` 端点在，内部调 `engine.pull(...)`（`src/routes/sync.ts:552`、`:573`）；
+  - agent 工具的 `config_sync_pull` 仍在用 `engine.pull`（`src/core/model-tools.ts:641`）；
+  - 引擎实现本身在 `src/sync/sync-engine.ts:1270`；
+  - `/sync/apply-merge` 端点同样保留（`src/routes/sync.ts:1440`）。
+- **为什么删**：`pull()` 全仓只有测试在调（`src/client/sync/sync-api.test.ts` 的 S-03/S-20/S-27），`applyMerge()` 零调用。留着会让人以为同步页有「手动拉取」「手动合并」入口，实际界面从来没有过。
+- **判据**：`src/client/sync/sync-api.ts:723` 的注释写明「客户端方法 `SyncApi.applyMerge` 已随死代码清理删除，**宿主端点仍在**」；`src/client/common/routes.ts:165-171` 的 `SYNC_V2_API` 只有 tasks/dashboard/devices/run，也没有这两个常量；后端存活由上面四处 file:line 逐条可证。
+- **将来怎么办**：界面真需要手动拉取/合并时，按 §31 一起接（新增客户端方法与界面入口），**不是**把旧方法恢复回来——旧方法没有界面语义。
+
+## 31. v2 的 `diff` / `conflict` / `restore` 界面入口规划中（数据源已补齐）
+
+> **类型：规划中（设计稿就绪，等用户逐屏点头）**。缺的那层数据源已补，界面仍未接。
+
+- **什么时候会遇到**：想在同步页看「这次会同步什么」「冲突三方是什么」「回到某一版」，或接手实现这三屏。
+- **现状**：三条界面端点在宿主侧**都是活的**——`/sync/v2/diff`、`/sync/v2/restore`、`/sync/v2/conflict`（`src/routes/sync-v2.ts` 里各自搜 `path: '/api/dsh-config-manager/sync/v2/diff'`、`…/restore'`、`…/conflict'`）；`/sync/v2/snapshot-objects`（同文件搜 `snapshot-objects`，声明 + 守卫数组两处）**宿主侧也已活**。但客户端 `SYNC_V2_API`（`src/client/common/routes.ts` 搜 `export const SYNC_V2_API`）现在只有**五**个键 `tasks` / `dashboard` / `devices` / `run` / `snapshotObjects` ⇒ `diff` / `conflict` / `restore` 三条**仍不在本族**，**界面没有入口**，接入属规划中。
+- **已补（W62 / `af643553`）**：`restore` 缺的「按 `snapshotId` 列对象 + hash」数据源，已由只读端点 `GET /api/dsh-config-manager/sync/v2/snapshot-objects?snapshotId=<快照目录名>` 补齐：
+  - **与 restore 同一份推导**：读的是 v1 同步快照目录 `<snapshotsDir>/<snapshotId>/`，复用 `readSnapshotFacts` + `resolveHomeBase` + `joinObjectPath`（`src/sync/v2/engine/snapshot-objects.ts` 搜 `listSnapshotObjects`），与 `POST /sync/v2/restore` 实际取字节的 `readObjectBytes`（`src/sync/v2/engine/local-readers.ts` 搜 `readObjectBytes`）同源 ⇒ **列得出 = 恢复得回**；`snapshotId` 就是目录名（与 v1 `POST /restore` 的 `join(snapshotsDir, snapshotId)` 同一约定）。
+  - **答案形状**：`available:true` + `data = { snapshotId, createdAt, objects: [{ path, hash, size | null }], nonObjectSections, skipped: { redacted, excluded, other } }`（类型 `SyncV2SnapshotObjects`，`src/sync/v2/view-types.ts` 搜 `interface SyncV2SnapshotObjects`）。
+  - **只有文件类分区有对象形态**：JSON 分区（`settings` 等）在 `nonObjectSections` 里单列，`objects` **不覆盖**它们 ⇒「objects 就是快照全部内容」这句话不成立。
+  - **脱敏 / 排除的条目不进 `objects`**，只计入 `skipped.redacted` / `skipped.excluded`：它们的字节已不是本机原件，恢复等于把占位写回本机。
+  - **加密快照回 `snapshot-encrypted-locked`，绝不回空清单**；远端独有对象仍不在支持面内（原说法不变）。
+  - **八种失败机器码**（写进 `detail`，形如 `<code>: <cause>`；常量 `SNAPSHOT_OBJECTS_FAILURE_CODES` 在 `snapshot-objects.ts` 搜同名）：`snapshot-id-invalid`（`invalid-request` / 400）、`sync-root-missing` / `snapshot-not-found` / `snapshot-manifest-foreign`（`not-found` / 404）、`snapshot-manifest-corrupt` / `snapshot-encrypted-locked` / `snapshot-unreadable` / `snapshot-hashes-incomplete`（`state-unreadable` / 503）。
+  - **历史成因**（已解决）：`/sync/v2/diff` 的条目只有 `path` + `class`、不带 hash（`SyncV2DiffEntry`）；hash 只出现在 `/sync/v2/conflict` 的三侧里；v1 `POST /sync/snapshots-list` 不回对象清单。这三条正是当初「没有数据源」的来源，现由新端点一次性解决。
+- **判据**：`src/routes/sync-v2.ts` 搜 `snapshot-objects`；`src/client/common/routes.ts` 搜 `snapshotObjects`；读取器 `src/sync/v2/engine/snapshot-objects.ts`（`listSnapshotObjects` / `isSnapshotDirName` / `SNAPSHOT_OBJECTS_FAILURE_CODES`）；类型 `src/sync/v2/view-types.ts` 的 `SyncV2SnapshotObjects`；实测 `node --test src/sync/v2/engine/snapshot-objects.test.ts`（11 pass）与 `node --test src/routes/sync-v2.test.ts`（33 pass）。三份设计稿在 `.tmp/design/sync-page/`（`sync-diff.html` / `sync-conflict.html` / `sync-restore.html`），`.tmp/` 不进仓（`.gitignore`），稿子本身不是契约、以端点为契约。
+- **将来怎么办**：界面只需消费 `snapshotObjects`，**不要**再新增第二个列对象端点；`restore` 屏仍按**单对象**逐个写、各留安全副本，**不要**画成「整份快照事务」。
+
+## 32. 回滚点四方法不是断线（已有调用方，别在同步页补重复入口）
+
+> **类型：澄清**。这四个客户端方法都**已接**，属「环境 › 回滚点卡片」，不在同步页范围。
+
+- **什么时候会遇到**：体检把 `rollbackPointStorage` / `rollbackPrefs` / `setRollbackEnabled` / `purgeRollbackPoints` 判成「无调用方」，于是有人打算在同步页补一个入口。
+- **症状 / 事实**：`rollbackPointStorage` 在 `src/client/index.ts:177` 有调用；`rollbackPrefs` 与 `setRollbackEnabled` 在 `src/client/recovery/RollbackCard.tsx:123`（`typeof` 守卫）、`:331` 与 `:334`（写开关）都接了；`purgeRollbackPoints` 在 `:124`（守卫）、`:353` 接了。
+- **为什么写进限制**：按「断线」去补，会在已经能用的回滚点卡片旁边再长一个**重复入口**，两处各写一次状态、互相打架。
+- **判据**：上面五个 file:line（`typeof` 守卫意味着宿主没提供该能力时卡片自动降级，而不是留着死按钮）。
+- **将来怎么办**：这四个方法要改就在回滚点卡片里改；同步页不碰。

@@ -38,15 +38,6 @@ export interface ExportOptions {
    */
   includeItems?: Partial<Record<SectionId, string[]>>;
   /**
-   * 本次导出是不是「默认选择」（没点名分区，即 `only` 缺省）。
-   *
-   * #163：文件类分区据此收窄自己的**默认**收集面 —— `pluginData` 默认只收 `role === 'memory'`
-   * 的区域（记忆），配置/资产仍要用户显式勾选。导出器按 `only` 判定后显式传这一个布尔；
-   * 只有 `true` 触发收窄，缺省 / `false`（调用方自己点名了该分区，例如直接调 adapter 的单测）
-   * 一律收全部区域。
-   */
-  defaultSelection?: boolean;
-  /**
    * 会话分区按数量筛选（issue #39 Feature 1；**键缺省 = 现有行为**，旧调用方零改动）。
    *
    * 语义（档位与宿主界面一致）：
@@ -145,10 +136,14 @@ export interface ExportSection<T = unknown> {
   diagnostics?: ReportDiagnostic[];
 }
 
-/** 报告里的结构化诊断条目（P2-1 / F1-15：机器可检索、绝不含凭据值） */
+/** 报告里的结构化诊断条目（P2-1 / F1-15 / P1-4：机器可检索、绝不含凭据值） */
 export interface ReportDiagnostic {
   readonly code: string;
+  readonly severity?: 'error' | 'warning' | 'info';
   readonly section?: SectionId;
+  readonly packageName?: string;
+  readonly areaId?: string;
+  readonly field?: string;
   readonly detail?: Readonly<Record<string, string | number | boolean>>;
   readonly message?: string;
 }
@@ -310,8 +305,8 @@ export interface PluginAreaRef {
   root?: 'osHome' | 'dshHome' | 'absolute';
   /** home 相对 POSIX 路径 —— 就是该分区单元的 id 后缀（\`pluginData:.mnemon/runtime\` 的末段） */
   relPath: string;
-  /** 区域角色：`memory` 是 issue #163 起的记忆类区域（仍归 pluginData，但默认路径只带它） */
-  role: 'config' | 'memory' | 'assets';
+  /** 区域角色：config 归 pluginData，assets 归 pluginAssets */
+  role: 'config' | 'assets';
   /** 声明方给的显示名（缺省 = 没写）。展示用，绝不参与勾选/导出契约。 */
   label?: string;
   /**
@@ -650,7 +645,7 @@ export interface FileSystemFacade {
    * 与 listRecursive 相同的遍历，但**跟随**目录 junction / 符号链接，并附带被跳过的链接清单
    * （issue #37）。可选：未实现时调用方回退到 listRecursive（行为与旧版一致）。
    */
-  listRecursiveDetailed?(dir: string): Promise<RecursiveListing>;
+  listRecursiveDetailed?(dir: string, options?: { readonly followLinks?: boolean; readonly pruneDirs?: readonly string[] }): Promise<RecursiveListing>;
   /**
    * 文件最后修改时间（毫秒时间戳；文件不存在 / 读不到 → null）。
    *
@@ -790,6 +785,14 @@ export interface HostContext {
    * 缺省 = 宿主未提供（旧宿主）→ 这两个分区**不收集也不写入**，由 adapter 如实报码。
    */
   homeFs?: FileSystemFacade;
+  /**
+   * 为主目录之外的已授权绝对目录（`allowOutsideHome: true`）构造受限文件门面。
+   *
+   * 每次调用只构造「栅栏严格收敛在 `absRootDir` 之内」的门面，绝不开放 `/` 或盘根；
+   * 若 `absRootDir` 落入禁区（系统目录/盘根/主目录祖先）返回 undefined。
+   * 缺省（旧宿主 / 未接入测试 mock）= undefined，适配器按旧口径跳过并报 `adapter.pluginDataAbsoluteUnsupported`。
+   */
+  absoluteFsOf?(absRootDir: string): FileSystemFacade | undefined;
   /**
    * 会话存储端口（issue #45 会话归位；宿主注入对应 `ctx.sessionPersistence`）。
    *

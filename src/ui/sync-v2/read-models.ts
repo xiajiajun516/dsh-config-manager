@@ -101,8 +101,20 @@ export interface SyncV2TaskRow {
   canCancel: boolean
   /** 可暂停：排队中且尚未暂停（`running` 会被队列拒成 `task-state`，故不算）。 */
   canPause: boolean
-  /** 可恢复：排队中且带 `pausedAt` 锚点（暂停过、还没被恢复）。 */
+  /**
+   * 可恢复：排队中且带 `pausedAt` 锚点（暂停过、还没被恢复）。
+   */
   canResume: boolean
+  /**
+   * 执行日志（`SyncTask.log` 原样投影，契约已限 ≤ 100 行）。
+   *
+   * 为什么投影它：它是「这一轮到底对哪些对象做了什么」的唯一留痕，而 Mockup SY-13 的 `log` 态
+   * 就是它。空数组 = 这个任务确实没写日志（引擎只在真正执行时追加），不是「读不出」。
+   *
+   * **行文本未脱敏**：契约要求渲染前过客户端 `redact()`（命令里可能内嵌远端地址与用户名），
+   * 所以投影层不动它 —— 投影只做白名单与排序，脱敏属渲染职责（与 `error.message` 同口径）。
+   */
+  log: readonly string[]
 }
 
 /** contracts §6.3 的四个 FSM 终态。 */
@@ -158,6 +170,7 @@ export function projectTaskRow(task: SyncTask & { readonly pausedAt?: string }):
     canPause: task.state === 'queued' && !paused,
     /* 恢复只对仍排队且带锚点的任务成立：取消不清理 `pausedAt`，故必须连带判状态。 */
     canResume: paused && task.state === 'queued',
+    log: task.log ?? [],
   }
 }
 

@@ -28,10 +28,10 @@ import { useEffect, useId, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { SectionId } from '../../schema/types.ts'
-import { Badge, Banner, Button, Card, Checkbox, Segmented, Switch } from '../common/ui.tsx'
-import { Modal } from '../common/Modal.tsx'
-import { ContentPicker } from '../common/ContentPicker.tsx'
-import { Skeleton } from '../common/Skeleton.tsx'
+import { Badge, Banner, Button, Card, Checkbox, Segmented, Switch } from '../common/primitives/ui.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
+import { ContentPicker } from '../common/data/ContentPicker.tsx'
+import { Skeleton } from '../common/feedback/Skeleton.tsx'
 import type { SelectionSection } from '../../ui/selection-model.ts'
 import {
   initialSessionPicks, pickedSessionIds, sessionPickerSelection,
@@ -104,7 +104,7 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
   /** 页签（关闭即复位到「同步内容」= 用户的心智入口） */
   const [tab, setTab] = useState<SyncSettingsTab>('content')
   /** 内容页内的三个视图：分区目录 / 会话逐项勾选 / 自动应用分区（同一 Modal，不嵌套第二个遮罩） */
-  const [view, setView] = useState<'sections' | 'sessions' | 'autoApply'>('sections')
+  const [view, setView] = useState<'sections' | 'sessions' | 'autoApply' | 'pluginData'>('sections')
   /** 自动应用分区写盘在途（picker 上报）：外壳 Modal 据此 busy，Esc / 遮罩不再关闭 */
   const [autoApplyPending, setAutoApplyPending] = useState(false)
   useEffect(() => {
@@ -171,8 +171,48 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
     )
   }
 
-  if (view === 'sessions') {
+  /**
+   * 插件数据（SY-05 的 p4）：Mockup 画的是「逐插件列目录 + 体积 + 勾选」。
+   *
+   * **不做**：同步侧选择面只有分区级（`SyncSelectionPayload` = `sections` + `sessionsInclude`），
+   * 没有 `includeItems` 维度。按目录勾选要扩契约，而它会牵动「分区级未裁决冲突」的粒度
+   * —— 那是同步引擎核心语义，不是本轮的 UI 面上能改的（已裁：诚实占位，不扩契约）。
+   *
+   * 所以这一页只做两件事：说清「本版只能按整个分区放行」，以及为什么。
+   * **不画点了没用的复选框**，也不列一个读不出的目录树。
+   */
+  if (view === 'pluginData') {
     return (
+      <Modal open={open} onClose={back} title={t('mode.pluginDataTitle')} wide>
+        <Modal.Header
+          title={t('mode.pluginDataTitle')}
+          closeLabel={t('common.close')}
+          onClose={back}
+        />
+        <Modal.Body scroll style={{ maxHeight: '66vh' }}>
+          <Banner kind="info">{t('mode.pluginDataNoSource')}</Banner>
+          <div className={css.hint}>{t('mode.pluginDataReason')}</div>
+          {/* 勾选状态如实说：勾了就是「整个插件分区」，没勾就是「不同步插件数据」。 */}
+          <div className={css.settingsRow}>
+            <span className={css.settingsRowMain}>
+              <span className={css.settingsRowLabel}>{t('mode.pluginDataScope')}</span>
+            </span>
+            <span className={css.settingsRowControl}>
+              <Badge kind={sections.includes('plugins') ? 'ok' : 'info'}>
+                {sections.includes('plugins') ? t('mode.pluginDataOn') : t('mode.pluginDataOff')}
+              </Badge>
+            </span>
+          </div>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button onClick={back}>{t('mode.pickerBack')}</Button>
+          <Button variant="primary" onClick={onClose}>{t('mode.pickerDone')}</Button>
+        </Modal.Footer>
+      </Modal>
+    )
+  }
+
+  if (view === 'sessions') {    return (
       <Modal open={open} onClose={back} title={t('mode.sessionsPickTitle')} wide>
         <Modal.Header
           title={t('mode.sessionsPickTitle')}
@@ -254,42 +294,6 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
               onPersistDecryptPassword={onPersistDecryptPassword}
               onClearSavedPassword={onClearSavedPassword}
             />
-            {/* issue 132：插件专属的「跟随远端删除」。原先挂在「插件」分区勾选框下面 ——
-                它是一条件随策略（勾了才会真的删），不是分区内容，所以搬到这一页。
-                仍然只在 plugins 已被勾选时出现：没勾这个分区，这条开关没有作用对象。 */}
-            {sections.includes('plugins') && (
-              <div className={css.settingsGroup}>
-                <div className={css.settingsGroupHead}>
-                  <span className={css.settingsGroupTitle} title={t('mode.pluginsGroupHint')}>{t('mode.pluginsGroup')}</span>
-                </div>
-                <div className={css.settingsRow}>
-                  <span className={css.settingsRowMain}>
-                    <label className={css.settingsRowLabel} htmlFor={installPluginsId} title={t('mode.installPluginsHint')}>{t('mode.installPlugins')}</label>
-                  </span>
-                  <span className={css.settingsRowControl}>
-                    <Switch
-                      id={installPluginsId}
-                      checked={installPlugins}
-                      onChange={(next) => onTogglePluginSwitch('installPlugins', next)}
-                      label={t('mode.installPlugins')}
-                    />
-                  </span>
-                </div>
-                <div className={css.settingsRow}>
-                  <span className={css.settingsRowMain}>
-                    <label className={css.settingsRowLabel} htmlFor={deletePluginsId} title={t('mode.deletePluginsHint')}>{t('mode.deletePlugins')}</label>
-                  </span>
-                  <span className={css.settingsRowControl}>
-                    <Switch
-                      id={deletePluginsId}
-                      checked={deletePlugins}
-                      onChange={(next) => onTogglePluginSwitch('deletePlugins', next)}
-                      label={t('mode.deletePlugins')}
-                    />
-                  </span>
-                </div>
-              </div>
-            )}
           </div>
         ) : catalog.length === 0 ? (
           <Skeleton count={4} label={t('common.loading')} />
@@ -362,6 +366,58 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
                 </div>
               </Card>
             ))}
+          </div>
+        )}
+        {tab === 'content' && catalog.length > 0 && (
+          /* 插件数据分组（Mockup 内容页 p1 的一段）：
+             「插件数据」入口行（→ p4）+ 两个条件随策略开关（issue 132）。 */
+          <div className={css.settingsGroup}>
+            <div className={css.settingsGroupHead}>
+              <span className={css.settingsGroupTitle} title={t('mode.pluginsGroupHint')}>{t('mode.pluginsGroup')}</span>
+            </div>
+            {/* 摘要只说勾没勾：Mockup 的「已选 2 个插件 · 5 个目录」需要目录级数据，本版没有 —— 不编。 */}
+            <div className={css.settingsRow}>
+              <span className={css.settingsRowMain}>
+                <span className={css.settingsRowLabel}>{t('mode.pluginData')}</span>
+              </span>
+              <span className={css.settingsRowControl}>
+                <Badge kind={sections.includes('plugins') ? 'ok' : 'info'}>
+                  {sections.includes('plugins') ? t('mode.pluginDataOn') : t('mode.pluginDataOff')}
+                </Badge>
+                <Button size="sm" onClick={() => { setView('pluginData') }}>{t('mode.pluginDataOpen')}</Button>
+              </span>
+            </div>
+            {/* 只在 plugins 已被勾选时出现：没勾这个分区，这两条开关没有作用对象。 */}
+            {sections.includes('plugins') && (
+              <>
+                <div className={css.settingsRow}>
+                  <span className={css.settingsRowMain}>
+                    <label className={css.settingsRowLabel} htmlFor={installPluginsId} title={t('mode.installPluginsHint')}>{t('mode.installPlugins')}</label>
+                  </span>
+                  <span className={css.settingsRowControl}>
+                    <Switch
+                      id={installPluginsId}
+                      checked={installPlugins}
+                      onChange={(next) => onTogglePluginSwitch('installPlugins', next)}
+                      label={t('mode.installPlugins')}
+                    />
+                  </span>
+                </div>
+                <div className={css.settingsRow}>
+                  <span className={css.settingsRowMain}>
+                    <label className={css.settingsRowLabel} htmlFor={deletePluginsId} title={t('mode.deletePluginsHint')}>{t('mode.deletePlugins')}</label>
+                  </span>
+                  <span className={css.settingsRowControl}>
+                    <Switch
+                      id={deletePluginsId}
+                      checked={deletePlugins}
+                      onChange={(next) => onTogglePluginSwitch('deletePlugins', next)}
+                      label={t('mode.deletePlugins')}
+                    />
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         )}
         {tab === 'content' && manualOnlySections.length > 0 && (

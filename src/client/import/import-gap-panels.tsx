@@ -19,7 +19,7 @@ import { readOnlyItemText, readOnlyPlanItems } from '../../ui/import-extras-view
 import type { UiT } from '../../ui/i18n.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { redact } from '../../security/redaction.ts'
-import { Badge, Card, Chip } from '../common/ui.tsx'
+import { Badge, Card, Chip } from '../common/primitives/ui.tsx'
 import css from '../config-manager.module.css'
 
 /**

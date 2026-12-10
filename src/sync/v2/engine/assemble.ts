@@ -139,6 +139,10 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
  * 集合点本来就是装配层，转出与 `makeSyncV2Engine` 同源的工厂不算多一层抽象。
  */
 export { makeSectionScanLocal } from './section-scan.ts'
+// 扫描作用域（勾选面 → 扫描面）与扫描器同源转出：组合根那一行里两个参数必须一起出现，
+// 分开 import 会多占 index.ts 的一行棘轮预算。
+export { makeScanScope } from './scan-scope.ts'
+export type { ScanScopeOptions, SyncScanScope } from './scan-scope.ts'
 
 // group 注册表在 `groups.ts`（runtime 与这里共用；放在这里会与 runtime 成环）。
 export { makeSyncV2Groups } from './groups.ts'

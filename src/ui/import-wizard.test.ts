@@ -9,14 +9,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ImportWizard, applicablePathIssues, compatibilityBadgeKind, compatibilityLevel, compatibilityNotes,
-  importApplicablePhases, importBasePathNotices, importFlowFlags,
+  importApplicablePhases, importBasePathNotices, importFlowFlags, importItemCount,
   importPreviewStageAfter, isSkippablePluginInstall, mergeSecretInput, nextImportPhase, pendingSecretRequests,
 } from './import-wizard.ts';
 import { MockImportPort, makeAnalysis, makeImportResult, makePlan, makePlanItem } from './test-helpers.ts';
 import { DEFAULT_ROLLBACK_ON_ERROR } from '../core/importer.ts';
 import type { ImportPlan, PathIssue } from '../core/types.ts';
 import type { SectionId } from '../schema/types.ts';
-import { ConfigManagerApiError } from '../client/common/http.ts';
+import { ConfigManagerApiError } from '../client/common/infra/http.ts';
 import { buildSelectedPlan, defaultSelectionFromPlan, type Selection } from './selection-model.ts';
 import { sessionFormatSkipUnits, sessionFormatSkippedItems } from './session-format-disposition.ts';
 
@@ -637,4 +637,25 @@ test('import-wizard: selectZip 换包时先作废旧 analysis（analyze 失败�
   const snap = wiz.snapshot();
   assert.equal(snap.zipPath, 'C:\\b.zip');
   assert.equal(snap.analysis, null, '上一份备份的结论不能当成新包的结论');
+});
+
+/* ---------------- 分析页「条目数」（importItemCount，2026-12-08 接线） ---------------- */
+
+test('importItemCount: 逐分区求和，0 值分区不影响合计', () => {
+  // makePlan() 的 estimatedActions = settings:2 + plugins:1 + mcp:1 + prompts:1 = 5（其余分区为 0）
+  assert.equal(importItemCount(makePlan()), 5, '必须按分区求和；0 值分区只贡献 0');
+  assert.equal(
+    importItemCount({ estimatedActions: { settings: 3, plugins: 2 } }),
+    5,
+    '未列出的分区视为 0（Record 只含真实条目）',
+  );
+});
+
+test('importItemCount: 计划未算出 → null，绝不回落 0', () => {
+  // 0 的语义是「一条也不动」，与「还不知道」相反 —— 界面据此决定那一行渲不渲染。
+  assert.equal(importItemCount(null), null);
+});
+
+test('importItemCount: 空计划是真正的 0（不是 null）', () => {
+  assert.equal(importItemCount({ estimatedActions: {} }), 0, '计划算完但没有任何条目 → 0 是真实结论');
 });

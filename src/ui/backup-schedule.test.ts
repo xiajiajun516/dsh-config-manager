@@ -4,12 +4,22 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  allBackupPrimarySectionIds,
   backupDraftDirty,
   backupRunBadgeKind,
   backupRunOutcome,
   backupRunSummary,
+  backupScheduleSectionsCatalog,
+  backupSectionsEquals,
+  backupTreeGroupState,
+  backupTreeSectionState,
+  buildBackupAreaTree,
+  defaultBackupSelectableSections,
+  isBackupTreeUnitChecked,
   normalizeRetentionPolicy,
   retentionPolicyEquals,
+  toggleBackupSection,
+  toggleBackupTreeUnits,
   validateBackupScheduleDraft,
   type BackupScheduleStatus,
 } from './backup-schedule.ts'
@@ -258,4 +268,205 @@ test('issue #43：failed → error 通道（带宿主错误文本；缺失则 nu
 test('issue #43：未知 status 落 error（fail-safe：绝不宣称成功）', () => {
   const weird = { status: 'weird', consecutiveFailures: 0 } as unknown as Parameters<typeof backupRunOutcome>[0]
   assert.deepEqual(backupRunOutcome(weird), { kind: 'error', message: null })
+})
+
+/* ---------------- 自定义定时备份分区 ---------------- */
+
+test('validateBackupScheduleDraft：自定义 sections 与 sessionsLimit 校验', () => {
+  // 合法子集：按 SECTION_IDS 顺序去重归一化
+  const ok = validateBackupScheduleDraft({
+    enabled: true,
+    interval: '24h',
+    sections: ['mcp', 'settings', 'mcp'],
+  })
+  assert.deepEqual(ok, {
+    ok: true,
+    value: { enabled: true, interval: '24h', sections: ['settings', 'mcp'] },
+  })
+
+  // sessions + attachments + sessionsLimit 合法
+  const withSessions = validateBackupScheduleDraft({
+    enabled: true,
+    interval: '24h',
+    sections: ['sessions', 'attachments'],
+    sessionsLimit: 20,
+  })
+  assert.deepEqual(withSessions, {
+    ok: true,
+    value: { enabled: true, interval: '24h', sections: ['sessions', 'attachments'], sessionsLimit: 20 },
+  })
+
+  // 空数组拒绝
+  assert.equal(validateBackupScheduleDraft({ enabled: true, interval: '24h', sections: [] }).ok, false)
+  // secrets 拒绝（安全不变量）
+  assert.equal(validateBackupScheduleDraft({ enabled: true, interval: '24h', sections: ['settings', 'secrets'] }).ok, false)
+  // 未知分区拒绝
+  assert.equal(validateBackupScheduleDraft({ enabled: true, interval: '24h', sections: ['settings', 'bogus'] }).ok, false)
+  // 孤立 attachments（不含 sessions）拒绝
+  assert.equal(validateBackupScheduleDraft({ enabled: true, interval: '24h', sections: ['settings', 'attachments'] }).ok, false)
+  // sessionsLimit 越界 / 非整数拒绝
+  assert.equal(validateBackupScheduleDraft({ enabled: true, interval: '24h', sections: ['sessions'], sessionsLimit: 0 }).ok, false)
+  assert.equal(validateBackupScheduleDraft({ enabled: true, interval: '24h', sections: ['sessions'], sessionsLimit: 10001 }).ok, false)
+  assert.equal(validateBackupScheduleDraft({ enabled: true, interval: '24h', sections: ['sessions'], sessionsLimit: 1.5 }).ok, false)
+})
+
+test('toggleBackupSection：取消 sessions 自动联动移除 attachments；无 sessions 时拒勾 attachments', () => {
+  const withoutSessions = toggleBackupSection(['settings'], 'attachments', true)
+  assert.deepEqual(withoutSessions, ['settings'])
+
+  const withBoth = toggleBackupSection(['settings', 'sessions'], 'attachments', true)
+  assert.deepEqual(withBoth, ['settings', 'sessions', 'attachments'])
+
+  const afterUncheckSessions = toggleBackupSection(withBoth, 'sessions', false)
+  assert.deepEqual(afterUncheckSessions, ['settings'])
+})
+
+test('backupScheduleSectionsCatalog：不含 secrets，且 attachments 不作为独立主行', () => {
+  const groups = backupScheduleSectionsCatalog()
+  const ids = groups.flatMap((g) => g.categories.map((c) => c.id))
+  assert.equal(ids.includes('secrets'), false)
+  assert.equal(ids.includes('attachments'), false)
+  assert.ok(ids.includes('sessions'))
+  assert.ok(ids.includes('settings'))
+  assert.deepEqual(ids.sort(), [...allBackupPrimarySectionIds()].sort())
+  assert.ok(defaultBackupSelectableSections().includes('settings'))
+})
+
+test('backupDraftDirty：自定义分区与 sessionsLimit 参与脏判定且忽略顺序差异', () => {
+  assert.equal(backupSectionsEquals(['mcp', 'settings'], ['settings', 'mcp']), true)
+  assert.equal(backupSectionsEquals(undefined, ['settings']), false)
+
+  const savedDefault: BackupScheduleStatus = {
+    enabled: true,
+    interval: '24h',
+    startupMinIntervalMs: 3600000,
+    consecutiveFailures: 0,
+  }
+  assert.equal(backupDraftDirty({ enabled: true, interval: '24h' }, savedDefault), false)
+  assert.equal(backupDraftDirty({ enabled: true, interval: '24h', sections: ['settings'] }, savedDefault), true)
+
+  const savedCustom: BackupScheduleStatus = {
+    ...savedDefault,
+    sections: ['settings', 'sessions'],
+    sessionsLimit: 10,
+  }
+  // 顺序不同不算脏
+  assert.equal(
+    backupDraftDirty({ enabled: true, interval: '24h', sections: ['sessions', 'settings'], sessionsLimit: 10 }, savedCustom),
+    false,
+  )
+  // sessionsLimit 变更算脏
+  assert.equal(
+    backupDraftDirty({ enabled: true, interval: '24h', sections: ['settings', 'sessions'], sessionsLimit: 20 }, savedCustom),
+    true,
+  )
+  // 恢复默认（sections=undefined）算脏
+  assert.equal(backupDraftDirty({ enabled: true, interval: '24h' }, savedCustom), true)
+})
+
+test('validateBackupScheduleDraft + 树形三态：pluginData/pluginAssets 的 includeItems 校验与联动', () => {
+  const ok = validateBackupScheduleDraft({
+    enabled: true,
+    interval: '24h',
+    sections: ['settings', 'pluginData'],
+    includeItems: { pluginData: ['pluginData:.mnemon/data', 'pluginData:.mnemon/documents'] },
+  })
+  assert.deepEqual(ok, {
+    ok: true,
+    value: {
+      enabled: true,
+      interval: '24h',
+      sections: ['settings', 'pluginData'],
+      includeItems: { pluginData: ['pluginData:.mnemon/data', 'pluginData:.mnemon/documents'] },
+    },
+  })
+
+  // 非白名单分区键拒绝
+  assert.equal(
+    validateBackupScheduleDraft({
+      enabled: true, interval: '24h', sections: ['settings'], includeItems: { settings: ['a'] },
+    }).ok,
+    false,
+  )
+  // 空数组拒绝
+  assert.equal(
+    validateBackupScheduleDraft({
+      enabled: true, interval: '24h', sections: ['pluginData'], includeItems: { pluginData: [] },
+    }).ok,
+    false,
+  )
+
+  const units = [
+    { id: 'pluginData:.mnemon/data', label: '.mnemon/data', sizeBytes: 10 },
+    { id: 'pluginData:.mnemon/documents', label: '.mnemon/documents', sizeBytes: 20 },
+    { id: 'pluginData:.mnemon/runtime', label: '.mnemon/runtime', sizeBytes: 5 },
+    { id: 'pluginData:id:dsh-probe/main', label: 'id:dsh-probe/main', sizeBytes: 40 },
+    { id: 'pluginData:@$storages/schedule.json', label: '@$storages/schedule.json', sizeBytes: 100 },
+  ]
+  const pluginUnits = [
+    {
+      id: 'plugin:dsh-mnemon',
+      label: 'dsh-mnemon',
+      sizeBytes: 0,
+      relatedAreas: [
+        { section: 'pluginData' as const, root: 'osHome' as const, relPath: '.mnemon/data', role: 'config' as const, label: 'Mnemon 记忆数据' },
+        { section: 'pluginData' as const, root: 'osHome' as const, relPath: '.mnemon/documents', role: 'config' as const, label: 'Mnemon 记忆文档' },
+        { section: 'pluginData' as const, root: 'osHome' as const, relPath: '.mnemon/runtime', role: 'config' as const, label: 'Mnemon 运行态' },
+      ],
+    },
+    {
+      id: 'plugin:dsh-probe',
+      label: 'dsh-probe',
+      sizeBytes: 0,
+      relatedAreas: [
+        {
+          section: 'pluginData' as const,
+          root: 'osHome' as const,
+          relPath: '.probe/main',
+          role: 'config' as const,
+          areaId: 'main',
+          label: '探测插件主配置',
+          source: { packageName: 'dsh-probe', profile: 'web' },
+        },
+        {
+          section: 'pluginData' as const,
+          root: 'osHome' as const,
+          relPath: '.probe/empty',
+          role: 'config' as const,
+          areaId: 'empty',
+          label: '空目录区域',
+          source: { packageName: 'dsh-probe', profile: 'web' },
+        },
+      ],
+    },
+  ]
+  const tree = buildBackupAreaTree('pluginData', units, pluginUnits)
+  assert.deepEqual(tree.groups.map((g) => g.label), ['dsh-mnemon', 'dsh-probe'])
+  assert.equal(tree.groups[0]!.leaves[0]!.displayName, 'Mnemon 记忆数据')
+  assert.equal(tree.groups[1]!.leaves[0]!.displayName, '探测插件主配置')
+  assert.equal(tree.groups[1]!.leaves[0]!.profile, 'web')
+  assert.equal(tree.groups[1]!.leaves[1]!.state, 'absent')
+  assert.deepEqual(tree.groups[1]!.presentIds, ['pluginData:id:dsh-probe/main'])
+  assert.deepEqual(tree.ungrouped.map((u) => u.unitId), ['pluginData:@$storages/schedule.json'])
+
+  const allIds = units.map((u) => u.id)
+  // 未勾选 pluginData 时直接勾 mnemon/data → 自动把 pluginData 加入 sections 并置半选态
+  const r1 = toggleBackupTreeUnits('pluginData', ['pluginData:.mnemon/data'], true, allIds, ['settings'], undefined)
+  assert.deepEqual(r1.sections, ['settings', 'pluginData'])
+  assert.deepEqual(r1.includeItems, { pluginData: ['pluginData:.mnemon/data'] })
+  assert.equal(backupTreeSectionState('pluginData', r1.sections, r1.includeItems, units), 'indeterminate')
+  assert.equal(backupTreeGroupState('pluginData', tree.groups[0]!.presentIds, r1.sections, r1.includeItems), 'indeterminate')
+  assert.equal(isBackupTreeUnitChecked('pluginData', 'pluginData:.mnemon/data', r1.sections, r1.includeItems), true)
+  assert.equal(isBackupTreeUnitChecked('pluginData', 'pluginData:id:dsh-probe/main', r1.sections, r1.includeItems), false)
+
+  // 全部勾选后收敛为 includeItems === undefined（整分区）
+  const r2 = toggleBackupTreeUnits('pluginData', allIds, true, allIds, r1.sections, r1.includeItems)
+  assert.equal(r2.includeItems, undefined)
+  assert.equal(backupTreeSectionState('pluginData', r2.sections, r2.includeItems, units), 'checked')
+
+  // 全部取消后自动把 pluginData 移出 sections
+  const r3 = toggleBackupTreeUnits('pluginData', allIds, false, allIds, r2.sections, r2.includeItems)
+  assert.deepEqual(r3.sections, ['settings'])
+  assert.equal(r3.includeItems, undefined)
+  assert.equal(backupTreeSectionState('pluginData', r3.sections, r3.includeItems, units), 'unchecked')
 })

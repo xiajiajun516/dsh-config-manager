@@ -66,6 +66,10 @@ export const zh = {
   'chat.preview.viewFailed': '打开右侧栏失败：{detail}',
   /** 回退请求在途 */
   'chat.rewind.running': '正在回退…',
+  // C-2 回退中态（稿 chat-rollback-preview 的 running）：正文一句说清这次在做什么
+  'chat.rewind.runningHint': '正在回退：写回 {files} 个文件、删除 {removals} 个文件、回溯对话…',
+  // C-2 无点可回态（稿的 nopoint）：比 C-1 的 title 更具体 —— 这里空间足够说原因
+  'chat.preview.nopoint': '这个回合没有可回退的点：那次回退点的写入没有成功，或已被清理。',
   /**
    * 简洁版预览对话框的**主按钮**文案（用户 2026-10-10：底部只有主按钮「回退」与「取消」）。
    * 与设置页回滚卡的 `rollback.rewind`（'回退到此处'）刻意分开：聊天入口的语境是
@@ -124,6 +128,8 @@ export const en: Record<keyof typeof zh, string> = {
   'chat.preview.viewInline': 'This client has no right sidebar, so the diff is shown here instead',
   'chat.preview.viewFailed': 'Could not open the right sidebar: {detail}',
   'chat.rewind.running': 'Rewinding\u2026',
+  'chat.rewind.runningHint': 'Rewinding: writing back {files} files, deleting {removals} files and restoring the conversation\u2026',
+  'chat.preview.nopoint': 'This turn has no rollback point: writing that point did not succeed, or it has been cleaned up.',
   'chat.rewind.submit': 'Rewind',
   'chat.close': 'Close',
   'chat.entry.copy': 'Copy this message',

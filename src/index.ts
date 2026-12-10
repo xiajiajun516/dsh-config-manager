@@ -59,7 +59,7 @@ import { installHostRequestTrust } from './routes/request-trust.ts'
 import type { RouteEnvInferred, SelectionView } from './routes/context.ts'
 export type { RouteEnvInferred }
 import { buildRoutes } from './routes/index.ts'
-import { makeSyncV2Engine, makeSectionScanLocal, makeHostRestoreVersion, makeLazySyncV2Groups, createSyncV2RunHost } from './sync/v2/engine/assemble.ts'
+import { makeSyncV2Engine, makeSectionScanLocal, makeScanScope, makeHostRestoreVersion, makeLazySyncV2Groups, createSyncV2RunHost } from './sync/v2/engine/assemble.ts'
 import { createAgentToolDeps } from './routes/model-tools-deps.ts'
 import { Exporter, FileSnapshotStore, Importer, verifySnapshot } from './core/index.ts'
 import { DshProfileLauncher, DshProfileManager, DshProfileRuntimeRegistry } from './profiles/index.ts'
@@ -90,6 +90,7 @@ import { msgOf, zhMsg, type MsgFunc } from './core/messages.ts'
 import { readService } from './core/host-service.ts'
 import { enrichExportUnits, enrichPreviewSessions, previewActivityTimes, previewAdapterIdentityMigration } from './core/unit-enrichment.ts'
 import { DshWorkspaceFacade } from './core/host-workspace-facade.ts'
+import { isForbiddenAbsolutePath } from './core/plugin-data-registry.ts'
 import {
   ANCESTOR_LOOKUP_MAX_DEPTH, PARENT_RELATIONS_CACHE_TTL_MS, SESSION_STORE_PURPOSE_KEY,
   WORKSPACE_ATTACH_ATTEMPTS, WORKSPACE_ATTACH_DIAGNOSTIC_REL, WORKSPACE_ATTACH_FAILED_ERROR_CODE,
@@ -274,7 +275,7 @@ export interface Config {
 /**
  * 本文件保留的 7 条路由的路径（被源码级守卫按文件窗口钉住，见下方 routesList 注释）。
  *
- * 其余 85 条路由的路径**声明在各自的组文件里**（src/routes/*.ts 的 endpoint({ path, methods })）——
+ * 其余 86 条路由的路径**声明在各自的组文件里**（src/routes/*.ts 的 endpoint({ path, methods })）——
  * 新增一条 API 只需那一条声明，不再有「常量表 + 路由对象」两处要同步。
  */
 export const API = {
@@ -1555,8 +1556,8 @@ export class DshFileSystemFacade implements FileSystemFacade {
    * 跟随 junction / 符号链接的遍历 + 被跳过链接清单（issue #37）。
    * 实现下沉到 utils/recursive-walk.ts（可用真实临时目录直接单测）。
    */
-  async listRecursiveDetailed(dir: string): Promise<RecursiveListing> {
-    return listRecursiveFollowingLinks(this.abs(dir), this.homeDir)
+  async listRecursiveDetailed(dir: string, options?: { readonly followLinks?: boolean; readonly pruneDirs?: readonly string[] }): Promise<RecursiveListing> {
+    return listRecursiveFollowingLinks(this.abs(dir), this.homeDir, options)
   }
 
   /**
@@ -1751,6 +1752,21 @@ export class ConfigManagerHostContext implements HostContext {
   readonly osHomeDir: string
   /** 以系统 home 为根的文件门面（同样越界即抛；只有上面两个分区能用） */
   readonly homeFs: FileSystemFacade
+  private readonly absoluteFsCache = new Map<string, FileSystemFacade>()
+
+  /** 为 `allowOutsideHome: true` 解析出的绝对目录构造受限文件门面（禁区返回 undefined）。 */
+  absoluteFsOf(absRootDir: string): FileSystemFacade | undefined {
+    if (typeof absRootDir !== 'string' || absRootDir.trim() === '') return undefined
+    if (isForbiddenAbsolutePath(absRootDir, this.osHomeDir)) return undefined
+    const root = resolve(absRootDir)
+    const key = process.platform === 'win32' ? root.toLowerCase() : root
+    let cached = this.absoluteFsCache.get(key)
+    if (cached === undefined) {
+      cached = new DshFileSystemFacade(root, this.msg)
+      this.absoluteFsCache.set(key, cached)
+    }
+    return cached
+  }
   /** 会话存储端口（issue #45 会话归位；对 ctx.sessionPersistence 的薄适配） */
   readonly sessions: SessionStoreFacade
   /**
@@ -2738,7 +2754,7 @@ function makeRoutes(deps: RoutesDeps): {
       syncDir,
       syncRootDir,
       syncScope,
-      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, scanLocal: makeSectionScanLocal({ adapters, host }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'work') }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir }) }),
+      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'work') }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir }) }),
       syncV2Run: createSyncV2RunHost({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'work') }),
       // issue #79：工作副本自检（只读，挂在 /sync/status）与显式重建（写动作，走 mutation gate）。
       // 路由只传 repoUrl/mode —— 路径、凭据与 git 调用口径都留在宿主这一处。
@@ -2790,7 +2806,7 @@ function makeRoutes(deps: RoutesDeps): {
   /**
    * 路由表：本文件只保留被源码级守卫按**文件窗口**钉住的 7 条（host-entry 审计 F-04 记录的
    * tests/host/**、src/core/model-tools.test.ts、src/core/phase1-wiring.test.ts 的窗口断言）。
-   * 其余 85 条已按域拆到 src/routes/*.ts，由 buildRoutes 组装。
+   * 其余 86 条已按域拆到 src/routes/*.ts，由 buildRoutes 组装。
    * 注册顺序不影响匹配：命名路由必须互不相同（webServer 契约）。
    */
   const routeEnv: RouteEnvInferred = makeRouteEnv()

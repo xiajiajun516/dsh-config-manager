@@ -11,8 +11,8 @@ import { redact } from '../../security/redaction.ts'
 import type { BackupInspectResult } from '../api.ts'
 import type { SectionId } from '../../schema/types.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { sectionLabel } from '../common/section-labels.ts'
-import { Badge } from '../common/ui.tsx'
+import { sectionLabel } from '../common/data/section-labels.ts'
+import { Badge } from '../common/primitives/ui.tsx'
 import css from '../config-manager.module.css'
 
 export interface BackupInspectViewProps {

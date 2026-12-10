@@ -12,7 +12,7 @@
  * 渲染模型仍在 `src/ui/sync-history-model.ts`（`projectSyncHistoryEntries` /
  * `summarizeSyncHistory`）—— 本组件只装配，判定一行不改。
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { SyncApi, SyncHistoryEntry, AutosyncHistoryEntry } from './sync-api.ts'
 import {
@@ -20,10 +20,10 @@ import {
   projectSyncHistoryEntries, summarizeSyncHistory,
 } from './history-model.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Button, Card, Empty, SectionTitle } from '../common/ui.tsx'
-import { RefreshIcon } from '../common/Icon.tsx'
-import { SkeletonTable } from '../common/Skeleton.tsx'
-import { ErrorBanner } from '../common/ErrorBanner.tsx'
+import { Badge, Button, Card, Empty, SectionTitle } from '../common/primitives/ui.tsx'
+import { RefreshIcon } from '../common/primitives/Icon.tsx'
+import { SkeletonTable } from '../common/feedback/Skeleton.tsx'
+import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
 
@@ -32,14 +32,47 @@ export interface SyncLogListProps {
   t: TranslateNS<'config-manager-sync'>
   /** 分区可读名映射（避免直接渲染裸 SectionId） */
   sectionName?: (id: string) => string
+  /**
+   * 受控滚动信号（2026-12-09）：页头失败条的「看详情」点一次 +1，本组件把**它所在的可滚动祖先**
+   * 滚到自己的位置。
+   *
+   * 为什么不用 `scrollIntoView`：它会连带滚动**所有**可滚动祖先（`MoreMenu.tsx` 头注释记的
+   * 2026-10-03 真机教训「选快照时整页跳走」）。这里只改一个容器的 `scrollTop`，
+   * 且只改第一个真正能滚的祖先 —— 其它祖先一个都不动。
+   */
+  scrollSignal?: number
 }
 
-export function SyncLogList({ api, t, sectionName }: SyncLogListProps): ReactNode {
+export function SyncLogList({ api, t, sectionName, scrollSignal }: SyncLogListProps): ReactNode {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [entries, setEntries] = useState<SyncHistoryEntry[]>([])
   /** 重载计数（错误态「重试」与卡头「刷新」都递增 → 重新拉一次 /sync/history） */
   const [reloadKey, setReloadKey] = useState(0)
+  /** 表格外层（真正有行的那个分支才挂）：受控滚动的坐标锚点 */
+  const rootRef = useRef<HTMLDivElement | null>(null)
+
+  /**
+   * 受控滚动：找第一个 `scrollHeight > clientHeight` 的祖先，按**两棵 rect 的差**算位移。
+   * 用 rect 差而不是 `offsetTop`：`offsetTop` 相对 `offsetParent`，未必就是那个滚动容器
+   * （页面里有一层 `position: relative` 就会算错）。
+   *
+   * `rootRef` 只在有行时挂上；加载中 / 出错 / 空列表时点「看详情」不动作 —— 那时也确实没有日志。
+   */
+  useEffect(() => {
+    if (scrollSignal === undefined || scrollSignal <= 0) return
+    const el = rootRef.current
+    if (el === null) return
+    let node: HTMLElement | null = el.parentElement
+    while (node !== null) {
+      if (node.scrollHeight > node.clientHeight + 1) {
+        const delta = el.getBoundingClientRect().top - node.getBoundingClientRect().top
+        node.scrollTop += delta - 8
+        return
+      }
+      node = node.parentElement
+    }
+  }, [scrollSignal])
 
   useEffect(() => {
     let cancelled = false
@@ -107,7 +140,7 @@ export function SyncLogList({ api, t, sectionName }: SyncLogListProps): ReactNod
         {stats.failed > 0 && <Badge kind="error">{t('history.stats.failed', { count: String(stats.failed) })}</Badge>}
         {stats.skipped > 0 && <Badge kind="warn">{t('history.stats.skipped', { count: String(stats.skipped) })}</Badge>}
       </div>
-      <div className={css.tableWrap}>
+      <div className={css.tableWrap} ref={rootRef}>
         <div className={css.tableScroll}>
           <table className={css.dataTable + ' ' + css.tableFixed + ' ' + css.tableCompact}>
             <thead>

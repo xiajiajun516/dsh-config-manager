@@ -9,8 +9,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  isSnapshotTrusted, isVerdictAttention, isVerdictSuccess, recoveryBlockReason, sortIncidentsByNewest,
-  toRecoveryPreviewView, toRecoveryView, verdictToUiState,
+  isSnapshotTrusted, isVerdictAttention, isVerdictSuccess, recoveryBannerSpec, recoveryBlockReason,
+  sortIncidentsByNewest, toRecoveryPreviewView, toRecoveryView, verdictToUiState,
 } from './recovery-view.ts';
 import type { RecoveryStatus } from '../../ui/types.ts';
 
@@ -257,4 +257,38 @@ test('recoveryBlockReason：与 actionable 严格互补（面板据此解释「�
   // 可执行 → 无阻塞原因
   assert.equal(recoveryBlockReason({ decision: 'rollback-recommended', snapshotId: 'snap-1' }), null);
   assert.equal(recoveryBlockReason({ decision: 'rollback-continue', snapshotId: 'snap-1' }), null);
+});
+
+test('issue #169：recoveryBannerSpec 区分「写入真被阻断」与「仅有待处理事项」', () => {
+  // 无恢复事项 → 不渲染横幅
+  assert.equal(recoveryBannerSpec(toRecoveryView(mkStatus())), null);
+  // SAFE MODE 阻断 → error + recovery.banner（「配置修改已被保护…」）
+  assert.deepEqual(
+    recoveryBannerSpec(toRecoveryView(mkStatus({ safeMode: { blocked: true, clearable: true } }))),
+    { kind: 'error', textKey: 'recovery.banner' },
+  );
+  // 残留锁阻断（即使 safeMode.blocked=false，锁同样拦写操作 423）→ error + recovery.banner
+  assert.deepEqual(
+    recoveryBannerSpec(toRecoveryView(mkStatus({ lock: { state: 'STALE_LOCK_DETECTED', attention: true } }))),
+    { kind: 'error', textKey: 'recovery.banner' },
+  );
+  // 有 incident 但 safeMode.blocked=false 且无锁 → warn + recovery.bannerItemsOnly（不误报「已被保护」）
+  assert.deepEqual(
+    recoveryBannerSpec(toRecoveryView(mkStatus({
+      incidents: [{
+        operationId: 'op-1', operationType: 'autosync-apply', state: 'NEEDS_ATTENTION',
+        decision: 'needs-attention', snapshotId: null, reason: 'network', createdAt: '2026-12-06T00:00:00.000Z',
+      }],
+      safeMode: { blocked: false, clearable: false },
+    }))),
+    { kind: 'warn', textKey: 'recovery.bannerItemsOnly' },
+  );
+  // 中断复制残留但写入未阻断 → warn + recovery.bannerItemsOnly
+  assert.deepEqual(
+    recoveryBannerSpec(toRecoveryView(mkStatus({
+      incompleteCopies: [{ name: 'copy-1', dir: '/tmp/copy-1', sourceName: null, startedAt: null }],
+      safeMode: { blocked: false, clearable: false },
+    }))),
+    { kind: 'warn', textKey: 'recovery.bannerItemsOnly' },
+  );
 });

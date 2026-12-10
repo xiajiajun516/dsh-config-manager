@@ -48,6 +48,10 @@ export const zh = {
   'foreign.source.dsh': 'DSH 会话日志（V0-V3 代次）',
   // 导入过程（复用既有向导：宿主把外部配置翻译成临时 bundle 后走同一条流水线）
   'foreign.action.import': '开始导入',
+  // 打包中（稿 D 的 packing 态）：宿主不回报打包进度（一次 RPC），只表达「在动」
+  'foreign.packing.title': '正在生成备份包',
+  'foreign.packing.badge': '处理中',
+  'foreign.packing.hint': '读取来源目录并写入一份临时 ZIP；宿主不回报打包进度，所以这里不显示百分比。完成后自动进入导入向导。',
   'foreign.action.refresh': '重新检测',
   'foreign.importFailed': '导入失败：{reason}',
   'foreign.previewTitle': '将导入的内容',
@@ -144,6 +148,9 @@ export const en: Record<keyof typeof zh, string> = {
   'foreign.source.vibe': 'Vibe',
   'foreign.source.dsh': 'DSH session logs (V0-V3)',
   'foreign.action.import': 'Start import',
+  'foreign.packing.title': 'Building the backup package',
+  'foreign.packing.badge': 'Working',
+  'foreign.packing.hint': 'Reading the source directory and writing a temporary ZIP. The host reports no packing progress, so no percentage is shown. The import wizard opens automatically when it finishes.',
   'foreign.action.refresh': 'Detect again',
   'foreign.importFailed': 'Import failed: {reason}',
   'foreign.previewTitle': 'What will be imported',

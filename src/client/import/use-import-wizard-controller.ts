@@ -26,7 +26,7 @@ import {
   planWriteSections, sectionsFromPlan, selectionHasItems, type Selection,
 } from '../../ui/selection-model.ts'
 import { applyPickedFile, cancelSelection, fileSelectModel } from './import-file-select.ts'
-import { ConfigManagerApiError } from '../common/http.ts'
+import { ConfigManagerApiError } from '../common/infra/http.ts'
 // 只 import 零依赖常量模块（utils/shared-constants）：这里若 import security/container-kind.ts，
 // 会把 security 桶 → encryption.ts（node:crypto/node:util）打进 lib/client.js，DSH 的 client loader
 // 直接报 "missed the module table"，整个插件不加载（仓库既有铁律 + 本轮实测）。
@@ -263,6 +263,9 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
         uploading: next.busy,
         error: null,
         selectedFileName: next.selectedName,
+        // 体积的**唯一来源**：浏览器给我们的 File 对象（`File.size`）。只用于显示，
+        // 不进任何校验/限额判断（见 run-store 的 PersistedImportState.selectedSize 注释）。
+        selectedSize: file.size,
         decryptPassword: '',
         decryptRefs: [],
         archiveUnlocked: false,
@@ -306,7 +309,9 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
   const cancelPick = (): void => {
     pickGeneration.current += 1
     const idle = cancelSelection(fileSelectModel(imp.selectedFileName, uploading))
-    runStore.patch({ import: { selectedFileName: idle.selectedName, uploading: idle.busy, error: null } })
+    runStore.patch({
+      import: { selectedFileName: idle.selectedName, selectedSize: null, uploading: idle.busy, error: null },
+    })
     if (fileInput.current !== null) fileInput.current.value = ''
   }
 
@@ -348,6 +353,9 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
         runId: null,
         error: null,
         selectedFileName: req.name,
+        // 这条入口直接对宿主磁盘上的 zipPath 分析，**没有 File 对象** ⇒ 体积未知 → null
+        // （明确写出来，免得上一份浏览器选择留下的字节数被当成这一份的体积）
+        selectedSize: null,
         conflictCollector: null,
         conflictStrategy: 'merge',
         conflictResolutions: {},

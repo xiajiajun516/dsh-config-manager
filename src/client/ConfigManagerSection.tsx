@@ -26,10 +26,10 @@ import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ConfigManagerSectionInjected, TranslateNS } from './client-types.ts'
 import { runStore, type LibraryStoreSlice, type PanelId, type TaskState } from './run-store.ts'
 import { navLayout } from '../ui/nav-model.ts'
-import { toast } from './common/toast-store.ts'
+import { toast } from './common/feedback/toast-store.ts'
 import { COMMANDS, type CommandContext } from '../ui/commands.ts'
-import { MoreMenu } from './common/MoreMenu.tsx'
-import { CommandPalette } from './common/CommandPalette.tsx'
+import { MoreMenu } from './common/primitives/MoreMenu.tsx'
+import { CommandPalette } from './common/primitives/CommandPalette.tsx'
 import { TaskShell } from './task/TaskShell.tsx'
 import { LibraryPanel } from './library/LibraryPanel.tsx'
 import { LibraryActions } from './library/LibraryActions.tsx'
@@ -45,17 +45,17 @@ import { MarketPanel } from './market/MarketPanel.tsx'
 import { AboutPanel } from './about/AboutPanel.tsx'
 import { EnvironmentPanel } from './environment/EnvironmentPanel.tsx'
 import { HistoryPanel } from './history/HistoryPanel.tsx'
-import { RunsCenter } from './common/RunsCenter.tsx'
-import { toRecoveryView } from './recovery/recovery-view.ts'
+import { RunsCenter } from './common/data/RunsCenter.tsx'
+import { recoveryBannerSpec, toRecoveryView } from './recovery/recovery-view.ts'
 import { requestRollbackLedgerOpen } from './recovery/rollback-enabled.ts'
-import { ConfirmDialog } from './common/ConfirmDialog.tsx'
-import { MODAL_ROOT_ID } from './common/Modal.tsx'
-import { Banner, IconButton, StatusDot } from './common/ui.tsx'
-import { ActivityIcon, AboutIcon, ChevronDownIcon, HistoryIcon, Icon } from './common/Icon.tsx'
+import { ConfirmDialog } from './common/primitives/ConfirmDialog.tsx'
+import { MODAL_ROOT_ID } from './common/primitives/Modal.tsx'
+import { Banner, IconButton, StatusDot } from './common/primitives/ui.tsx'
+import { ActivityIcon, AboutIcon, ChevronDownIcon, HistoryIcon, Icon } from './common/primitives/Icon.tsx'
 import { evaluateStarPrompt } from '../ui/star-prompt.ts'
 import { evaluateReleaseNotesPrompt } from '../ui/release-notes-prompt.ts'
 import { ReleaseNotesDialog } from './about/ReleaseNotesDialog.tsx'
-import { ToastViewport } from './common/ToastViewport.tsx'
+import { ToastViewport } from './common/feedback/ToastViewport.tsx'
 import css from './config-manager.module.css'
 
 export type ConfigManagerSectionProps =
@@ -297,9 +297,9 @@ const navLayoutResult = navWidths === null
     )
     return () => { cancelled = true }
   }, [recoveryStatus, recoveryApi])
-  const recoveryRequired = recoveryStatus !== null
-    ? (toRecoveryView(recoveryStatus).recoveryRequired === true)
-    : false
+  const recoveryView = recoveryStatus !== null ? toRecoveryView(recoveryStatus) : null
+  const recoveryRequired = recoveryView !== null && recoveryView.recoveryRequired
+  const recoveryBanner = recoveryView !== null ? recoveryBannerSpec(recoveryView) : null
 
   /* ---------------- 导航 ---------------- */
   /** 切页（v3：4 个一级页面；流程一律由 Task 面板承载，不再有「导入页」这种中间态）。 */
@@ -465,6 +465,8 @@ const navLayoutResult = navWidths === null
           syncT={syncT}
           // 直达来源选择：开导入面板 + 把面板切到「从其它 agent 导入」那一步
           openForeignImport={() => { openTask('import', { foreign: true }) }}
+          // 「最近活动 → 查看全部」= 迁移历史面板（同一份持久审计数据，不是运行中心）
+          onOpenHistory={() => { openTask('history') }}
         />
       )
       break
@@ -573,11 +575,11 @@ const navLayoutResult = navWidths === null
         </div>
       </nav>
 
-      {/* 全局 SAFE MODE 横幅：有未解决恢复事项时，无论当前页面都提示并引导去处理 */}
-      {recoveryRequired && (
+      {/* 全局恢复横幅：有未解决恢复事项时跨页提示；写入未实际被阻断时不误报「配置修改已被保护」（issue #169） */}
+      {recoveryBanner !== null && (
         <div className={css.bannerSlot}>
-          <Banner kind="error">
-            {recoveryT('recovery.banner')}
+          <Banner kind={recoveryBanner.kind}>
+            {recoveryT(recoveryBanner.textKey)}
             <button
               type="button"
               className={css.ghostButton}
@@ -676,7 +678,9 @@ const navLayoutResult = navWidths === null
               />
             )}
             {/* 三种只读视图（原抽屉内容，§5.9）。三者各有独立入口、面板内不再放切换控件：
-                导航「活动」图标 = 活动记录（运行）、「关于」图标 = 关于、首页的「迁移历史」按钮 = 本视图。
+                导航「运行中」图标 = 运行中心（runs）、「迁移历史」图标 = 迁移历史、「关于」图标 = 关于。
+                首页没有进入这三个视图的按钮 —— 此处曾写「首页的『迁移历史』按钮 = 本视图」，
+                但 HomePanel 从来没有这颗按钮（2026-12-08 逐行核实）；首页入口待接线。
                 **外壳不随 kind 重挂**：按 kind 重挂 = 旧面板卸载 + 新面板从 opacity:0 入场，
                 中间会露出一帧底下的页面（用户报告的「切换侧拉页面时闪烁」）；现在换视图 = 原地换内容。 */}
             {activeTask.kind === 'runs' && (
@@ -690,7 +694,14 @@ const navLayoutResult = navWidths === null
               />
             )}
             {activeTask.kind === 'history' && <HistoryPanel historyApi={historyApi} t={historyT} />}
-            {activeTask.kind === 'about' && <AboutPanel api={api} t={t} />}
+            {activeTask.kind === 'about' && (
+              <AboutPanel
+                api={api}
+                t={t}
+                // 「访问范围 → 去维护与诊断」：与命令面板 maintenance.open 同一条路径
+                onOpenMaintenance={openMaintenance}
+              />
+            )}
           </TaskShell>
         )}
       </div>

@@ -11,8 +11,8 @@
  */
 import { useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import { Icon } from '../common/Icon.tsx'
-import { Modal } from '../common/Modal.tsx'
+import { Icon } from '../common/primitives/Icon.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
 import type { SyncChannel } from './sync-view.ts'
 import { SYNC_CHANNEL_LABEL_KEY } from './sync-view.ts'
 import type { SyncKey } from './sync-locales.ts'

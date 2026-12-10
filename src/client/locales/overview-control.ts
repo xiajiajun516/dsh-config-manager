@@ -14,7 +14,7 @@ export const zh = {
   'overview.activity.copy': '复制',
   'overview.activity.redacted': '（文件名已脱敏）',
   'overview.sections.entries': '{count} 项',
-  'overview.nav.activity': '活动',
+  'overview.nav.activity': '运行中',
   'overview.nav.about': '关于',
 } as const;
 
@@ -27,6 +27,6 @@ export const en: Record<keyof typeof zh, string> = {
   'overview.activity.copy': 'Copy',
   'overview.activity.redacted': '(filename redacted)',
   'overview.sections.entries': '{count} {count, plural, item|items}',
-  'overview.nav.activity': 'Activity',
+  'overview.nav.activity': 'Running',
   'overview.nav.about': 'About',
 };

@@ -50,7 +50,7 @@ import type { UiT } from '../ui/i18n.ts';
 import type { SyncPushBody } from '../ui/sync-settings-view.ts';
 import { failedSectionsFromResponse } from '../ui/export-flow.ts';
 import type { SessionFormatDisposition } from '../ui/session-format-disposition.ts';
-import { CONFIG_MANAGER_API } from './common/routes.ts';
+import { CONFIG_MANAGER_API } from './common/infra/routes.ts';
 import {
   ConfigManagerApiError,
   getJson,
@@ -60,7 +60,7 @@ import {
   requestJson,
   type RequestOptions,
   type StreamHandle,
-} from './common/http.ts';
+} from './common/infra/http.ts';
 
 /** Host 半健康检查响应（plugin 版本 / DSH 版本 / 平台，用于主页横幅与兼容性说明） */
 export interface ServiceStatus {
@@ -291,7 +291,7 @@ export interface ReleaseNotesPromptSaveResponse {
  * 此处重导出，保持既有导入面不变（`import { CONFIG_MANAGER_API } from '../client/api.ts'` 等）。
  */
 export { CONFIG_MANAGER_API };
-export { ConfigManagerApiError } from './common/http.ts';
+export { ConfigManagerApiError } from './common/infra/http.ts';
 
 /** 长操作请求选项（15 分钟 = LONG_REQUEST_TIMEOUT_MS；超时文案走默认键 `error.requestTimeout`，导出族另有专属键）。 */
 const LONG_OPTS: RequestOptions = { timeoutMs: LONG_REQUEST_TIMEOUT_MS };

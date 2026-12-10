@@ -17,11 +17,12 @@
  *  - 差异按「稳定 id 优先、路径兜底」配对：同名同路径才算同一个区域，不猜相似路径；
  *  - 台账写坏 / 读不出 → 当作没有历史（只丢「上次声明」这一层提示，不丢区域、不阻塞收集）。
  */
-import type { PluginDataArea, PluginDataBackup, PluginDataRole } from './plugin-data-registry.ts';
+import type { PluginDataArea, PluginDataBackup, PluginDataRole, PluginDataRoot } from './plugin-data-registry.ts';
 
 /** 台账里一条区域记录（只保留判定漂移必需的字段） */
 export interface DeclaredAreaRecord {
   readonly areaId?: string;
+  readonly root?: PluginDataRoot;
   readonly relPath: string;
   readonly kind: PluginDataRole;
   readonly backup: PluginDataBackup;
@@ -45,9 +46,9 @@ export interface DeclarationDrift {
   readonly moved: readonly { readonly from: DeclaredAreaRecord; readonly to: DeclaredAreaRecord }[];
 }
 
-/** 台账上限：来源数 / 每来源区域数（防一次畸形 profile 把状态文件撑爆） */
-export const LEDGER_MAX_PACKAGES = 200;
-export const LEDGER_MAX_AREAS = 50;
+/** 台账上限：与声明扫描上限对齐（MAX_DECLARED_PACKAGES=300 / MAX_DECLARED_AREAS_PER_PACKAGE=100） */
+export const LEDGER_MAX_PACKAGES = 300;
+export const LEDGER_MAX_AREAS = 100;
 
 export const EMPTY_LEDGER: DeclarationLedger = { version: 1, packages: {} };
 
@@ -59,6 +60,7 @@ export function recordOf(area: PluginDataArea): DeclaredAreaRecord {
     relPath: area.relPath,
     kind: area.role,
     backup: area.backup ?? (area.role === 'cache' ? 'skip' : 'take'),
+    ...(area.root !== 'osHome' ? { root: area.root } : {}),
     ...(area.areaId !== undefined ? { areaId: area.areaId } : {}),
   };
 }
@@ -262,15 +264,18 @@ export function parseLedger(raw: unknown): DeclarationLedger {
     const areas: DeclaredAreaRecord[] = [];
     for (const item of entry.areas) {
       if (item === null || typeof item !== 'object') continue;
-      const area = item as { areaId?: unknown; relPath?: unknown; kind?: unknown; backup?: unknown };
+      const area = item as { areaId?: unknown; root?: unknown; relPath?: unknown; kind?: unknown; backup?: unknown };
       if (typeof area.relPath !== 'string' || area.relPath === '') continue;
       const kind: PluginDataRole =
         area.kind === 'assets' ? 'assets' : area.kind === 'cache' ? 'cache' : 'config';
       const backup: PluginDataBackup = area.backup === 'skip' ? 'skip' : 'take';
+      const root: PluginDataRoot | undefined =
+        area.root === 'absolute' || area.root === 'dshHome' || area.root === 'osHome' ? area.root : undefined;
       areas.push({
         relPath: area.relPath,
         kind,
         backup,
+        ...(root !== undefined && root !== 'osHome' ? { root } : {}),
         ...(typeof area.areaId === 'string' && area.areaId !== '' ? { areaId: area.areaId } : {}),
       });
     }

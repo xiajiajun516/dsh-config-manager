@@ -103,9 +103,15 @@ test('VEC-02（AC-D1 / AC-O1）：跨分区父子扣除黄金向量 —— 子�
   await withTmpDir(async (tmp) => {
     const ctx = makeHomeCtx('win32', 'C:\\Users\\alice');
     await seedDeclaredPkg(ctx, 'pkg-a', [
-      { path: '.pkg-a', id: 'main', role: 'config' },
-      { path: 'media/assets', parent: 'main', role: 'assets' },
-      { path: 'cache', parent: 'main', role: 'cache' },
+      {
+        path: '.pkg-a',
+        id: 'main',
+        role: 'config',
+        children: [
+          { path: 'media/assets', role: 'assets' },
+          { path: 'cache', role: 'cache' },
+        ],
+      },
     ]);
     await ctx.fs.writeFile('.pkg-a/config.json', Buffer.from('{"ok":true}', 'utf8'));
     await ctx.fs.writeFile('.pkg-a/media/assets/x.txt', Buffer.from('asset-payload', 'utf8'));
@@ -115,8 +121,8 @@ test('VEC-02（AC-D1 / AC-O1）：跨分区父子扣除黄金向量 —— 子�
     await new Exporter({
       ctx,
       adapters: [
-        new PluginDataAdapter('pluginData', { sources: [], env: {}, ownerDeduction: true }),
-        new PluginDataAdapter('pluginAssets', { sources: [], env: {}, ownerDeduction: true }),
+        new PluginDataAdapter('pluginData', { sources: [], env: {} }),
+        new PluginDataAdapter('pluginAssets', { sources: [], env: {} }),
       ],
       now: FIXED_NOW,
     }).export({ includeSecrets: false, only: ['pluginData', 'pluginAssets'], outPath: zip });
@@ -130,7 +136,7 @@ test('VEC-02（AC-D1 / AC-O1）：跨分区父子扣除黄金向量 —— 子�
   });
 });
 
-test('VEC-03（AC-O2 / AC-OB3）：内置覆盖声明产出完整 shadowedBy 诊断，ownerConvergence 收敛重目录只带一份', async () => {
+test('VEC-03（AC-O2 / AC-OB3 / P0-3）：内置覆盖声明产出完整 shadowedBy 诊断，非父子重叠产出 overlap.conflict 并安全跳过', async () => {
   await withTmpDir(async (tmp) => {
     const ctx = makeHomeCtx('linux', '/home/alice');
     await seedDeclaredPkg(ctx, 'dsh-shadow', [{ path: '.mnemon/data', role: 'config' }]);
@@ -159,7 +165,7 @@ test('VEC-03（AC-O2 / AC-OB3）：内置覆盖声明产出完整 shadowedBy 诊
     const zip = path.join(tmp, 'converge.zip');
     const out = await new Exporter({
       ctx,
-      adapters: [new PluginDataAdapter('pluginData', { sources: [builtinMnemon, sharedA, sharedB], env: {}, ownerConvergence: true })],
+      adapters: [new PluginDataAdapter('pluginData', { sources: [builtinMnemon, sharedA, sharedB], env: {} })],
       now: FIXED_NOW,
     }).export({ includeSecrets: false, only: ['pluginData'], outPath: zip });
 
@@ -169,11 +175,12 @@ test('VEC-03（AC-O2 / AC-OB3）：内置覆盖声明产出完整 shadowedBy 诊
     assert.equal(shadowDiag?.detail?.['shadowedByRoot'], 'osHome');
     assert.equal(shadowDiag?.detail?.['shadowedByPath'], '.mnemon');
 
-    assert.ok(out.report.warnings.some((w) => w.includes('shared-primary')), '全来源收敛必须点名胜出来源');
+    const conflictDiags = (out.report.diagnostics ?? []).filter((d) => d.code === 'overlap.conflict');
+    assert.equal(conflictDiags.length, 2, '非父子重叠双方均须产出 overlap.conflict 诊断');
     assert.deepEqual(
       (await listEntries(zip)).filter((n) => n.endsWith('.shared/item.json')),
-      ['plugin-data/.shared/item.json'],
-      '同一物理目录收敛后包内只出现一次',
+      [],
+      '冲突区域安全跳过，不静默选边收集',
     );
   });
 });

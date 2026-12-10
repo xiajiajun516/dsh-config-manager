@@ -56,6 +56,23 @@ export interface SyncSelection {
    * sessionsLimit** —— 见 SyncPushOptions.sessions.include 的语义说明。
    */
   sessionsInclude: string[];
+  /**
+   * 插件数据分区（pluginData）同步的**区域白名单**，键形 `pluginData:<relPath>`（与备份的
+   * `includeItems.pluginData` 同一形状、**两份独立副本**）。
+   *
+   * 三态语义（都必须是可区分的，别用 `?? []` 抹平）：
+   *  - `undefined` = 尚未播种 —— 首次启用时由 `seedPluginDataIncludeFromBackup()` 从备份的
+   *    `includeItems.pluginData` **复制一次**；
+   *  - `[]` = 用户显式清空 —— 此后改备份**不再**影响同步侧（否则用户清空后每次同步都被备份复活）；
+   *  - 非空 = 只带这些区域。
+   *
+   * 为什么必须存自己一份（而不直接读备份配置）：备份是「这台机器的整包快照」，同步是「跨机配置」，
+   * 两者的收窄意图会各自演进（用户可能想备份 8 个区域、只同步 2 个）。共用一个数组等于让改备份
+   * 悄悄改同步面。
+   *
+   * 与 `sessionsInclude` 的差别：那个由用户逐次同步时点名，本字段是**长期勾选面**，由同步设置页维护。
+   */
+  pluginDataInclude?: string[];
   /** 手动推送默认加密快照（开关持久化；密码本体存 DSH credentials，见 sync/selection 路由） */
   encrypt: boolean;
   /** 手动推送默认导出真实凭据值（安全：必须同时 encrypt；自动同步恒 false） */
@@ -110,6 +127,14 @@ export const AUTO_SYNC_OPT_IN_SECTIONS: readonly SectionId[] = AUTO_SYNC_OPT_IN_
 /** sessions 分区默认同步「最新 N 个会话」（用户可在弹窗里改；0 = 不带）。 */
 export const DEFAULT_SYNC_SESSIONS_LIMIT = 5;
 
+/**
+ * 插件数据区域的单元 id 前缀（`pluginData:<relPath>`）。
+ *
+ * 与备份 `includeItems.pluginData` 的键形**同一口径**（复用 `unitIdOf()` 的产物），
+ * 绝不另起一套命名 —— 两套键形意味着「备份里勾的」与「同步里勾的」永远对不上。
+ */
+export const PLUGIN_DATA_UNIT_PREFIX = 'pluginData:';
+
 /** sessionsLimit 归一化：非整数 / 缺失 / 负数 → 默认值；超大 → 上限钳制。 */
 export function normalizeSessionsLimit(value: unknown): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return DEFAULT_SYNC_SESSIONS_LIMIT;
@@ -155,6 +180,44 @@ export function normalizeSessionsInclude(value: unknown): string[] {
 }
 
 /**
+ * pluginData 区域白名单归一化：只留形如 `pluginData:<relPath>` 的字符串；
+ * 裸 `relPath` 一律**丢弃**（绝不在读盘路径上替用户猜前缀 —— 猜错就是同步了别的区域）；
+ * 按首次出现去重保序；上限 5000 条（同 `normalizeSessionsInclude` 的防篡改理由）。
+ *
+ * 只做形状归一化，不校验区域是否真实存在：区域可能在两次同步之间被插件卸载掉，
+ * 此时 adapter 的白名单自然匹配不到它（结果 = 少带一次，而不是整轮报错）。
+ */
+export function normalizePluginDataInclude(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    if (!item.startsWith(PLUGIN_DATA_UNIT_PREFIX)) continue;
+    if (item.length === PLUGIN_DATA_UNIT_PREFIX.length) continue;
+    if (seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= 5000) break;
+  }
+  return out;
+}
+
+/**
+ * 首次启用时把备份的 `includeItems.pluginData` **复制一次**进同步选择。
+ *
+ * 只播种 `pluginDataInclude === undefined`（= 从没播种过）的通道；已经有值（含 `[]`）一律原样返回。
+ * 这就是「同步存自己一份」的落地口径：复制发生在首次，之后两边各自演进、互不影响。
+ */
+export function seedPluginDataIncludeFromBackup(
+  sel: SyncSelection,
+  backupItems: readonly string[] | undefined,
+): SyncSelection {
+  if (sel.pluginDataInclude !== undefined) return sel;
+  return { ...sel, pluginDataInclude: normalizePluginDataInclude(backupItems ?? []) };
+}
+
+/**
  * 生效的同步分区范围：
  * - mode='advanced' 且 sections 非空 → sections（自定义导出）；
  * - 其余（default / advanced 但未勾选）→ undefined（= 全部 portable 推荐分区）。
@@ -175,6 +238,11 @@ function parseChannelSelection(obj: Record<string, unknown>): SyncSelection {
   }
   sel.sessionsLimit = normalizeSessionsLimit(obj['sessionsLimit']);
   sel.sessionsInclude = normalizeSessionsInclude(obj['sessionsInclude']);
+  // pluginDataInclude 必须区分「键缺失」(= 从未播种) 与「空数组」(= 用户显式清空)：
+  // 只在键真的是数组时才落值，缺键保持 undefined（否则「首启从备份复制一次」永远不会发生）。
+  if (Array.isArray(obj['pluginDataInclude'])) {
+    sel.pluginDataInclude = normalizePluginDataInclude(obj['pluginDataInclude']);
+  }
   if (typeof obj['encrypt'] === 'boolean') sel.encrypt = obj['encrypt'];
   if (typeof obj['includeSecrets'] === 'boolean') sel.includeSecrets = obj['includeSecrets'];
   // issue #152：缺字段 = 旧文件 = **开**（维持现状：改造前恢复就是尽力装/升级插件，
@@ -273,6 +341,11 @@ export async function writeSyncSelection(dir: string, channel: SyncTransportType
       // P0-3：显式点名的会话单元（空数组 = 「最新 N 个」模式）—— 落盘白名单必须含它，
       // 否则写回时被静默丢掉（读回永远是空 = 用户点名白点了）
       sessionsInclude: channels[ch].sessionsInclude,
+      // pluginData 区域白名单：缺省（undefined = 尚未播种）**不写**键 —— 写成 [] 会把
+      // 「从没播种过」变成「用户清空过」，首启的复制从此永不发生。
+      ...(channels[ch].pluginDataInclude === undefined
+        ? {}
+        : { pluginDataInclude: channels[ch].pluginDataInclude }),
       encrypt: channels[ch].encrypt,
       includeSecrets: channels[ch].includeSecrets,
       // issue #132：落盘白名单漏写 = 用户勾了开关、重启后静默变回关（P0-3 的同一类错）

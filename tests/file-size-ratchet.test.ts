@@ -24,6 +24,20 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** 路径 → 行数上限（当前实测值，只许下调）。 */
 const CEILINGS: Record<string, number> = {
+  // 9239 → 9231（2026-12-08，DS-S2 分节重排）：只改注释与锚点、未动任何声明块 ——
+  // 文件头索引 16 行压到 11 行、两处多行节头各压 1 行，净 −8；棘轮只许下调，同轮跟随。
+  // 9231 → 9124（2026-12-08，DS-S2 删孤岛类）：删掉 16 个「代码零引用 + DESIGN.md 零描述」
+  // 的遗留类（16 条规则 / 91 行 + 尾随空行合计 −107），同步下调上限 —— 这是棘轮正向工作的证明：
+  // 清理让上限跟着降，而不是给人腾出继续长的空间。
+  // 9124 → 9115（2026-12-09）：15 个 `merge*` / `settingsTab*` 死类随合并面板下线一并删除
+  // （`85b3e2fc`，DESIGN.md:1087-1092 有记账），同轮把上限降到实测值。
+  // 另有 15 个孤儿类的历史见 docs/plans/2026-12-08-ui-rebuild/css-budget.md。
+  // 登记时点刻意选在任何人动样式之前：若等重构完再登记，上限就是涨完之后的数，等于给增长背书。
+  // 口径 = 本文件 lineCount()（readFileSync utf8 后按 \n 计数、末行无换行补 1），实测 9115；
+  // 不要用 PowerShell 的 Get-Content -Raw 数，同一文件它会给出 8683 等错值。
+  // 这是全仓最大的单体文件（次大 src/core/rollback-point.ts 5980），也是「样式只进一个文件」
+  // 这条硬规则的长期代价处；本重构期只准往下走。
+  'src/client/config-manager.module.css': 9115,
 
   // 1368 → 1402（2026-11-29，审计 AU-2）：带根 ref 的快照/回滚必须走「按根换门面」的解析，
   // `fileTargetFor` 改用新的 resolveFileTargetWithFs（含 import 展开成多行、一行 try 内的两次取值）；
@@ -90,7 +104,10 @@ const CEILINGS: Record<string, number> = {
   'src/client/sync/SyncPanel.tsx': 1590,
   // src/cli/actions.ts 不再登记：2026-11-13 审计修复把只读事实层与写入门下沉到
   // src/cli/control-state.ts / src/cli/write-gates.ts，本文件 1610 → 1355 行，已低于 1400 阈值。
-  'src/ui/rollback-view.ts': 1558,
+  // 1582 → 1530（2026-12-08，env-D09/D10 长上去后回线内）：路径格式化下沉到
+  // src/ui/rollback-path.ts（纯字符串、零 import），数值/清单归一与脱敏清单下沉到
+  // src/ui/rollback-normalize.ts（入参走结构类型，不 import 本族类型）；两份导出面均原样再导出。
+  'src/ui/rollback-view.ts': 1530,
   'src/core/rollback-ledger.ts': 1462,
   // 1460 → 1478（2026-11-13，审计 P11-5）：CLI reinstall 的 --wipe-config 以前绕过「DSH 未运行」这道门
   // （会删掉运行中实例的 profiles / sessions），修法 = 清空前过 checkWriteGates（1 处调用 + 5 行注释）；

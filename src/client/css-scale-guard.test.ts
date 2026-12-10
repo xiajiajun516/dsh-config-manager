@@ -32,7 +32,20 @@ const SPACING_EXEMPT: { value: string; max: number; why: string }[] = [
   { value: '22px', max: 1, why: '同类深层缩进（布局偏移）' },
   { value: '-4px', max: 1, why: '图标与文字的负外边距对齐（布局偏移）' },
 ]
-const SPACING_PROPS = /^(padding|margin(-top|-bottom|-left|-right)?|gap|row-gap|column-gap)$/
+/**
+ * 间距属性面（2026-12-09 扩，审计 T-2）。
+ *
+ * **原来的写法只认简写**（`padding` / `margin` / `gap`），于是 `padding-left: 18px`
+ * 这类**单边声明**完全绕过九档约束 —— 实测文件里有 3 处 18px，守卫一条都没拦。
+ * 这不是小疏漏：任何人写单边间距都能静默越界，而单边恰恰是缩进类样式最常用的写法。
+ *
+ * 现在覆盖：简写 + 四条物理单边 + 逻辑属性（`inline` / `block` 及其 `-start` / `-end`）
+ * + 三种 gap。新写间距属性时，**先确认它在这条正则里** —— 不在的话守卫看不见它。
+ *
+ * 判据边界：`1px` 是发丝线（描边/分隔线），不算节奏档，故在 ALLOWED_SPACING 里单列；
+ * `18px` 不是 —— 九档里没有 18，它就是一个越界值。
+ */
+const SPACING_PROPS = /^(?:padding|margin)(?:-(?:top|bottom|left|right|inline|inline-start|inline-end|block|block-start|block-end))?$|^(?:gap|row-gap|column-gap)$/
 
 /** 收集全部声明：同一行可含多条（单行规则 `.x { a: 1; b: 2; }`）。 */
 function declarations(css: string): { prop: string; value: string; line: number }[] {
@@ -187,4 +200,35 @@ test('scale-06 反自检：注入越界值必须被抓到（防止守卫因解�
   const gap5 = decls.filter((d) => d.prop === 'gap' && !ALLOWED_SPACING.has(d.value.replace('px', '')))
   const zLit = decls.filter((d) => d.prop === 'z-index' && !d.value.startsWith('var(--cm-z-'))
   assert.ok(fs10.length > 0 && gap5.length > 0 && zLit.length > 0, '注入的越界值必须被三个检查分别命中')
+})
+
+/**
+ * scale-06b 反自检（2026-12-09，审计 T-2）：**单边间距属性必须被属性面接住**。
+ *
+ * 为什么单独一条：原来 `SPACING_PROPS` 只认简写，`padding-left: 18px` 这类声明
+ * **完全不进检查循环** —— 注入它不会让任何断言红，所以「反自检绿」也没能暴露盲区。
+ * 这条直接钉属性面本身：把每一类单边/逻辑属性各注入一条越界值，逐条断言被命中。
+ */
+test('scale-06b 反自检：单边与逻辑间距属性都在守卫面内（审计 T-2 的盲区）', () => {
+  const SIDES = [
+    'padding-left', 'padding-right', 'padding-top', 'padding-bottom',
+    'margin-left', 'margin-right', 'margin-top', 'margin-bottom',
+    'padding-inline', 'padding-inline-start', 'padding-inline-end',
+    'margin-inline', 'margin-inline-start', 'margin-inline-end',
+    'padding-block', 'padding-block-start', 'padding-block-end',
+    'margin-block', 'margin-block-start', 'margin-block-end',
+  ]
+  // ① 属性面：每一条都必须被 SPACING_PROPS 认领
+  const uncaughtProps = SIDES.filter((p) => !SPACING_PROPS.test(p))
+  assert.deepEqual(uncaughtProps, [], '这些间距属性不在守卫面内（写它们等于绕过九档）：' + JSON.stringify(uncaughtProps))
+  // ② 端到端：注入 padding-left: 18px，必须被 scale-05 的同一套判据抓出来
+  const mutated = STRIPPED.replace('.section {', '.section {\n  padding-left: 18px;')
+  assert.notEqual(mutated, STRIPPED, '注入锚点失效（.section { 不在文件里？）')
+  const bad = declarations(mutated)
+    .filter((d) => SPACING_PROPS.test(d.prop))
+    .flatMap((d) => [...d.value.matchAll(/(-?[\d.]+)px/g)]
+      .map((m) => m[1] + 'px')
+      .filter((v) => !ALLOWED_SPACING.has(v.replace('px', '')) && !SPACING_EXEMPT.some((e) => e.value === v))
+      .map((v) => d.prop + ': ' + v))
+  assert.ok(bad.includes('padding-left: 18px'), '注入的 padding-left: 18px 必须被抓到：' + JSON.stringify(bad))
 })

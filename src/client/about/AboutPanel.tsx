@@ -19,10 +19,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { ConfigManagerApi } from '../api.ts'
-import { Badge, Banner, Button, Card } from '../common/ui.tsx'
-import { ErrorBanner } from '../common/ErrorBanner.tsx'
-import { Skeleton } from '../common/Skeleton.tsx'
-import { CopyButton } from '../common/CopyButton.tsx'
+import { Badge, Banner, Button, Card } from '../common/primitives/ui.tsx'
+import { SectionCard } from '../common/layout/index.ts'
+import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
+import { Skeleton } from '../common/feedback/Skeleton.tsx'
+import { CopyButton } from '../common/primitives/CopyButton.tsx'
 import { ABOUT_CLI, ABOUT_LINKS, ABOUT_META, aboutStatusRows, aboutUpdateView, buildFeedbackSnippet } from './about-view.ts'
 import type { AboutStatusRows, AboutUpdateView } from './about-view.ts'
 import { ReleaseNotesDialog } from './ReleaseNotesDialog.tsx'
@@ -30,9 +31,51 @@ import { PluginUpdateDialog } from './PluginUpdateDialog.tsx'
 import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
 
+/**
+ * 「已安装、待重启」版本的持久化键（about-A2）。
+ *
+ * 为什么必须持久化：这个值原先只活在组件 state，关掉面板就丢 —— 重开后再点「检查更新」，
+ * 宿主仍报「有新版本」（新版本要重启才生效），于是又自动弹「立即更新」；用户照点一次，
+ * 走的是一遍注定失败的安装（同版本已在盘上）。键前缀沿用本仓 localStorage 的既有风格
+ * （`market/disclaimer.ts`、`sync/sync-view.ts`），带产品前缀避免与其他页面撞名。
+ */
+const APPLIED_VERSION_KEY = 'dsh-cm-about.appliedVersion'
+
+/** 浏览器 localStorage（SSR / 被禁用时返回 null）：只在调用时取，模块加载期不碰 window。 */
+function localStore(): Pick<Storage, 'getItem' | 'setItem'> | null {
+  try {
+    return globalThis.localStorage ?? null
+  } catch {
+    return null
+  }
+}
+
+/** 读回待重启版本；存储不可用/为空一律 null（下次仍会提示，安全侧保守）。 */
+function readAppliedVersion(storage: Pick<Storage, 'getItem'> | null): string | null {
+  if (storage === null) return null
+  try {
+    const raw = storage.getItem(APPLIED_VERSION_KEY)
+    return raw === null || raw === '' ? null : raw
+  } catch { return null }
+}
+
+/** 记住待重启版本；存储不可用则静默降级（本会话内仍按 state 走，绝不打断更新流程）。 */
+function writeAppliedVersion(version: string, storage: Pick<Storage, 'setItem'> | null): void {
+  if (storage === null) return
+  try {
+    storage.setItem(APPLIED_VERSION_KEY, version)
+  } catch { /* 隐私模式/禁用：忽略，行为退回旧语义（关面板即丢） */ }
+}
+
 export interface AboutPanelProps {
   api: ConfigManagerApi
   t: TranslateNS<'config-manager'>
+  /**
+   * 打开「环境 → 维护与诊断」子视图（由壳层注入，与命令面板 `maintenance.open` 同一条路径）。
+   * 不传 → 那颗钮不渲染（老调用方零改动）。
+   * 为什么放在「访问范围」卡：换入口读不到数据时，用户下一站就是维护与诊断（issue #126 的排查路径）。
+   */
+  onOpenMaintenance?: () => void
 }
 
 interface AboutUiState {
@@ -45,7 +88,7 @@ interface AboutUiState {
 
 const initial: AboutUiState = { loading: true, loadError: null, rows: null }
 
-export function AboutPanel({ api, t }: AboutPanelProps) {
+export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
   const [state, setState] = useState<AboutUiState>(initial)
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false)
   const patch = (p: Partial<AboutUiState>): void => setState((s) => ({ ...s, ...p }))
@@ -54,9 +97,14 @@ export function AboutPanel({ api, t }: AboutPanelProps) {
   const [updateView, setUpdateView] = useState<AboutUpdateView | null>(null)
   /** 「立即更新」弹窗开关（检测到新版本时自动打开） */
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false)
-  /** 本会话已安装完成、等待重启的版本（不重复弹窗，且卡片改显成功态） */
-  const [appliedVersion, setAppliedVersion] = useState<string | null>(null)
-  const appliedVersionRef = useRef<string | null>(null)
+  /** 本会话已安装完成、等待重启的版本（不重复弹窗，且卡片改显成功态；跨挂载从 localStorage 读回） */
+  const [appliedVersion, setAppliedVersion] = useState<string | null>(() => readAppliedVersion(localStore()))
+  const appliedVersionRef = useRef<string | null>(appliedVersion)
+  /**
+   * 上次检查结果的时间与来源（about-A6）：`force=false` 走宿主 10 分钟缓存，
+   * 不写清「什么时候查的、是不是缓存」，用户无法判断「已是最新」是不是 9 分钟前的旧结论。
+   */
+  const [updateChecked, setUpdateChecked] = useState<{ at: number; cached: boolean } | null>(null)
   const mountedRef = useRef(true)
   useEffect(() => () => { mountedRef.current = false }, [])
 
@@ -82,6 +130,8 @@ export function AboutPanel({ api, t }: AboutPanelProps) {
         if (!mountedRef.current) return
         const view = aboutUpdateView(result, { profile: state.rows?.diagnostics?.profile })
         setUpdateView(view)
+        // about-A6：缓存命中时 checkedAt 是「首查时间」，配合 cached 一起展示才算诚实。
+        setUpdateChecked(result.ok ? { at: result.checkedAt, cached: result.cached } : null)
         // 有新版本 → 自动弹出「更新到 vX」弹窗（GitHub 发布说明 + 一键更新）。
         // 两个前提下不弹：① command 为 null（desktop / 未知档案，注定装不了，走卡片提示）；
         // ② 本会话已经更新过同一版本（等待重启）——避免每次重新检查都打断用户。
@@ -97,6 +147,8 @@ export function AboutPanel({ api, t }: AboutPanelProps) {
           current: state.rows?.version ?? '',
           error: err instanceof Error ? err.message : String(err),
         })
+        // 失败没有可信的检查时间（请求本身没完成）→ 不显示「上次检查」，避免误导
+        setUpdateChecked(null)
         setUpdateChecking(false)
       },
     )
@@ -155,8 +207,7 @@ export function AboutPanel({ api, t }: AboutPanelProps) {
       {/* 插件版本更新检查（2026-09）：只读探测 npm latest + 给一条可复制的升级命令。
           为什么放在「关于」页：这是用户唯一会主动查看「我装的是哪一版」的地方；
           检查失败如实显示原因并允许重试，绝不显示成「已是最新」。 */}
-      <Card>
-        <span className={css.groupLabel} title={t('about.update.offline')}>{t('about.update.title')}</span>
+      <SectionCard title={t('about.update.title')} tooltip={t('about.update.offline')}>
         <div className={css.statRow}>
           {state.rows !== null && (
             <Badge kind="info">{t('about.update.current', { version: state.rows.version })}</Badge>
@@ -204,11 +255,20 @@ export function AboutPanel({ api, t }: AboutPanelProps) {
             {updateView === null ? t('about.update.check') : t('about.update.recheck')}
           </Button>
         </div>
-      </Card>
+
+        {/* about-A6：「已是最新」必须能自证是哪一刻的结论 —— force=false 走宿主 10 分钟缓存，
+            缓存命中时 checkedAt 是首查时间，所以要同时标出来源（刚查 / 缓存）。 */}
+        {updateChecked !== null && (
+          <div className={css.hint}>
+            {t('about.update.checkedAt', { time: new Date(updateChecked.at).toLocaleTimeString() })}
+            {' · '}
+            {updateChecked.cached ? t('about.update.sourceCached') : t('about.update.sourceFresh')}
+          </div>
+        )}
+      </SectionCard>
 
       {/* 相关链接卡：Star 主按钮 + 仓库/文档/Issues 链接行 + 作者行（全部外链） */}
-      <Card>
-        <span className={css.groupLabel}>{t('about.links')}</span>
+      <SectionCard title={t('about.links')}>
         <div className={css.actionRow}>
           {/* 只有一颗 primary 的纪律：本页的 primary 属于「立即更新」（更新卡），
               Star 是外链邀请、与更新抢同一层强调时，用户会先看见「去点赞」而错过更新。
@@ -232,16 +292,21 @@ export function AboutPanel({ api, t }: AboutPanelProps) {
             {ABOUT_META.author}
           </a>
         </div>
-      </Card>
+      </SectionCard>
 
       {/* P1-⑩：CLI 救援工具引导卡（GUI 里唯一能发现 CLI 的地方；独立安装、DSH 挂了也能用） */}
-      <Card>
-        <span className={css.groupLabel} title={t('about.cli.hint')}>{t('about.cli.title')}</span>
+      <SectionCard title={t('about.cli.title')} tooltip={t('about.cli.hint')}>
         <pre className={css.cliCommand}>{ABOUT_CLI.installCommand}</pre>
+        {/* A3：约 60 字符的安装命令此前只能手选；复制按钮与「复制升级命令」同款原语 */}
+        <div className={css.actionRow}>
+          <CopyButton text={ABOUT_CLI.installCommand} label={t('about.cli.copyInstall')} t={t} />
+        </div>
         <ul className={css.reportList}>
           {ABOUT_CLI.commands.map((c) => (
             <li key={c.command}>
               <code className={css.cliName}>{c.command}</code>
+              {/* A4：复制的是**命令本身**（不含描述），所以紧贴命令而不是行尾 */}
+              <CopyButton text={c.command} label={t('about.cli.copyCommand')} t={t} />
               {' — '}{t(c.descriptionKey)}
             </li>
           ))}
@@ -249,14 +314,20 @@ export function AboutPanel({ api, t }: AboutPanelProps) {
         <div className={css.actionRow}>
           <Button href={ABOUT_CLI.docsUrl}>{t('about.cli.docs')}</Button>
         </div>
-      </Card>
+      </SectionCard>
 
       {/* issue #126：访问范围（宿主 --host 局域网地址 / 反代 → 页面能开、数据读不到）。
           放在 CLI 卡之后：两者回答同一个问题「换个入口还能不能用」，用户排查时一起看到。 */}
-      <Card>
-        <span className={css.groupLabel}>{t('about.access.title')}</span>
+      <SectionCard title={t('about.access.title')}>
         <div className={css.hint}>{t('about.access.hint')}</div>
-      </Card>
+        {/* 稿上的「去维护与诊断」：换入口读不到数据时，下一站就是维护与诊断（磁盘 / 会话体检 / 救援）。
+            去向必须是**维护子视图**，只把用户送到环境页的档案列表等于没送到（§4.4 同一条纪律）。 */}
+        {onOpenMaintenance !== undefined && (
+          <div className={css.actionRow}>
+            <Button onClick={onOpenMaintenance}>{t('about.access.open')}</Button>
+          </div>
+        )}
+      </SectionCard>
 
       {/* 版本更新内容弹窗（支持向下无限滚动加载） */}
       <ReleaseNotesDialog
@@ -288,6 +359,8 @@ export function AboutPanel({ api, t }: AboutPanelProps) {
           onUpdated={(version) => {
             appliedVersionRef.current = version
             setAppliedVersion(version)
+            // about-A2：跨挂载保留 —— 重开面板不该再弹一次「立即更新」
+            writeAppliedVersion(version, localStore())
           }}
         />
       )}
