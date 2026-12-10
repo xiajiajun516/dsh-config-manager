@@ -83,11 +83,8 @@ body {
   --cm-accent-fill: var(--dsw-alias-button-info-fill);
   --cm-accent-hover: var(--dsw-alias-button-info-hover);
   --cm-ok: var(--dsw-alias-state-success-primary);
-  /* 2026-10-17 修正：DSH 主题**没有** --dsw-alias-state-info-primary 这个 token
-     （已对 ui-theme 产物逐条核对：四态只有 business / success / warn / error / idle）。
-     原来指向它 ⇒ 自定义属性「无效于计算值」⇒ 三处 var(--cm-info) 消费点（任务面板底色、
-     状态点、行首色条）静默退化成 unset/currentColor。DSH 的 info 语义就是 business 主色
-     （原生 Tag 的 info tone 用的也是 --dsw-alias-state-business-primary），故按同义别名接线。 */
+  /* 2026-10-17 修正：DSH 主题**没有** --dsw-alias-state-info- */
+/* → DESIGN.md §CSS 注释归档（第四批）：2026-10-17 修正：DSH 主题**没有** --dsw-alias-state-info- */
   --cm-info: var(--cm-accent);
   --cm-warn: var(--dsw-alias-state-warn-primary);
   --cm-error: var(--dsw-alias-state-error-primary);
@@ -147,21 +144,15 @@ body {
   /* 库页弹窗阴影（稿 .sy-dialog：`0 24px 64px rgba(0,0,0,.28)`）：比 --cm-shadow-2 更大更深，
      稿里所有 5 个库页弹窗共用这一条。 */
   --cm-shadow-dialog: 0 24px 64px color-mix(in srgb, var(--cm-text-1) 28%, transparent);;
-  /* 焦点环 = 宿主全局 :focus-visible 规则的**同一枚 token**：
-     宿主在指针输入模态下把 --dsw-focus-ring-color 置为 transparent
-     （html[data-input-modality=pointer] body :focus-visible:not(:read-write)），
-     所以鼠标点击不画环、键盘导航才画 —— 与原生组件完全一致；
-     老宿主没有该 token 时回落主色 2px 环，不会丢掉可见焦点（可访问性兜底）。 */
+  /* 焦点环 = 宿主全局 :focus-visible 规则的**同一枚 token**： */
+/* → DESIGN.md §CSS 注释归档（第四批）：焦点环 = 宿主全局 :focus-visible 规则的**同一枚 token**： */
   --cm-focus-width: var(--dsw-focus-ring-width, 2px);
   --cm-focus-color: var(--dsw-focus-ring-color, var(--cm-accent));
   /* 层级（6 档语义） */
   --cm-z-raise: 1; --cm-z-sticky: 2; --cm-z-task: 90; --cm-z-mask: 100;
   --cm-z-modal: 101; --cm-z-pop: 110; --cm-z-toast: 120;
-  /* 动效（3 档时长 + 2 条曲线；DESIGN.md §4「动效令牌统一」）
-     **2026-10-12 补齐**：这五个令牌在 token 作用域从 .section/:root 迁到 body 的那一次改动里被丢掉了
-     （全仓只剩 `var(--cm-motion-*)` 的引用、没有任何定义 ⇒ 每一条 `animation`/`transition-duration`
-     都在 computed-value 阶段失效：声明被丢掉、动效一律退化成「瞬变」——弹窗入场、页面入场、
-     折叠、通知全都静默不动）。定义回 body（与其余 --cm-* 同层，Portal 到 body 的弹窗才继承得到）。 */
+  /* 动效（3 档时长 + 2 条曲线；DESIGN.md §4「动效令牌统一」） */
+/* → DESIGN.md §CSS 注释归档（第四批）：动效（3 档时长 + 2 条曲线；DESIGN.md §4「动效令牌统一」） */
   --cm-motion-fast: 120ms;
   --cm-motion-base: 180ms;
   --cm-motion-slow: 300ms;
@@ -231,11 +222,8 @@ body {
 
 /* ==== @section kind=base id=shell num=2 title=Shell ==== */
 
-/* —— 顶部导航条：左侧页签（圆角分段条），右侧图标动作 ——
-   刻意**不铺背景色**：宿主设置面板底色随主题变化（暗色面板 = #2c2c2e，
-   而 --dsw-alias-bg-base = #151517），铺底色会在导航条两侧形成一条比面板更暗的
-   通栏色块（亮色下两者同为 #fff 才看不出来）。页签分组感由 .navStrip 自身的
-   底色 + 描边承担，与底部 .statusBar 的「不铺底色」保持一致。 */
+/* 顶部导航条：左侧页签（圆角分段条），右侧图标动作 */
+/* → DESIGN.md §CSS 注释归档（第四批）：顶部导航条：左侧页签（圆角分段条），右侧图标动作 */
 .shellNav {
   display: flex;
   align-items: center;
@@ -254,11 +242,8 @@ body {
   border: none;
   border-radius: var(--cm-r-3);
   background: var(--cm-hover);
-  /* **不得裁剪（不写 overflow: hidden）**：「更多 ▾」的弹层是它的后代（留在原地的 absolute，
-     见 common/MoreMenu.tsx 契约①）—— 分隔条一裁剪，菜单就只剩分隔条下沿那一条，
-     用户看到的是「点开『更多』什么都不显示」（2026-11-14 真机反馈，小视口下必现）。
-     溢出兜底改由 .section 的 overflow: hidden 承担（画布右边界仍然兜得住宿主布局）；
-     放不下的页签本来由 ui/nav-model.ts 移进「更多 ▾」，正常路径下这里不会溢出。 */
+  /* 不得裁剪（不写 overflow: hidden）**：「更多 ▾」的弹层是它的后代（留在原地的 a */
+/* → DESIGN.md §CSS 注释归档（第四批）：不得裁剪（不写 overflow: hidden）**：「更多 ▾」的弹层是它的后代（留在原地的 a */
 }
 
 /* v1 的 [data-overflow] 三条渐隐遮罩已随 nav-overflow.ts 一起删除 ——
@@ -491,11 +476,8 @@ body {
   gap: 10px;
 }
 
-/* —— 折叠容器（common/Motion.tsx 的 Collapse）——
-   展开/收起两端都要有高度动画：`height: auto` 不可插值，所以走 grid-template-rows
-   0fr ⇄ 1fr，内层 overflow: hidden 裁剪。内容因此**始终挂载**（组件注释里有代价说明）。
-   visibility 也参与过渡：展开时立即可见，收起时**延迟到高度动画结束**才隐藏 ——
-   否则收起过程会看到内容先消失、空白再塌陷。 */
+/* 折叠容器（common/Motion.tsx 的 Collapse） */
+/* → DESIGN.md §CSS 注释归档（第四批）：折叠容器（common/Motion.tsx 的 Collapse） */
 .collapse {
   display: grid;
   grid-template-rows: 0fr;
@@ -530,11 +512,8 @@ body {
   flex-direction: column;
 }
 
-/* 底色 = **面板色**（`--cm-surface-2` = `--dsw-alias-bg-layer-2`），与 `.shellNav` 同一条坑：
-   暗色下 layer-1 = #232324 而宿主设置面板 = #2c2c2e，铺 layer-1 会让整块内容区比周围深一档
-   （2026-11-28 用户反馈「很多页面有更深的背景色」）。卡片与面板同色、靠 `border-l1` 分界，
-   与宿主原生 `settings-card-fill`（= layer-2）+ 卡描边同口径。
-   必须是**不透明**色：底下的页面不卸载（见 TaskShell 头注释），透明会露出下层页面。 */
+/* 底色 = **面板色**（`--cm-surface-2` = `--dsw-alias-bg-la */
+/* → DESIGN.md §CSS 注释归档（第四批）：底色 = **面板色**（`--cm-surface-2` = `--dsw-alias-bg-la */
 .taskPanel {
   position: absolute;
   inset: 0;
@@ -847,11 +826,8 @@ body {
   font-size: var(--cm-fs-table);
 }
 
-/* —— 自定义下拉（common/Select.tsx） ——
-   为什么不是原生 <select>：`appearance: none` 只改触发器，**展开后的弹层仍是系统控件**
-   （深色主题下是亮底系统菜单），且它吃不到 --dsw-* token（§3 硬约束）。
-   这里全部自绘：触发器复刻 .input 的盒模型（28px / 6px 圆角 / input-major 底 / border-l2 描边），
-   弹层用 layer-2 底 + 阴影，选中项对勾 + 主色、高亮项走 hover 底。 */
+/* 自定义下拉（common/Select.tsx） */
+/* → DESIGN.md §CSS 注释归档（第四批）：自定义下拉（common/Select.tsx） */
 .selectRoot {
   position: relative;
   display: inline-block;
@@ -1052,11 +1028,8 @@ body {
 
 .libraryCount { font-size: var(--cm-fs-base); color: var(--cm-lib-muted); font-variant-numeric: tabular-nums; }
 
-/* —— 产物库（UI v2 §6）——
-   一张混合平铺列表：四源共用一个行结构，动作由 capabilities 分派。
-   三层必须分离（DESIGN.md「可点列表行 + 行内按钮」通则）：
-   整行只响应鼠标点击展开、**不加 role/tabIndex**；展开按钮是键盘与读屏的唯一入口；
-   行内动作全部 stopPropagation，否则会出现「想展开却删了」。 */
+/* 产物库（UI v2 §6） */
+/* → DESIGN.md §CSS 注释归档（第四批）：产物库（UI v2 §6） */
 .artifactList {
   list-style: none;
   margin: 0;
@@ -1571,11 +1544,8 @@ body {
   color: var(--cm-error-label);
 }
 
-/* 徽章尺寸档（2026-12-09 第三批）：稿有 3 档，实现原来只有「中档」一档。
-   档位只改盒模型与数字对齐，颜色仍由 data-kind 决定 —— 所以是变体，不是新组件。
-   - stat  ← 稿 .lb-stat（12/17、pad 1 7、r6、表格数字）：恢复计划统计、咨询统计、查看摘要
-   - score ← 稿 .lb-dim-score（12.5、pad 0 6、r4、表格数字）：咨询维度分
-   中档（12/18、pad 0 6、r5）= 稿 .lb-badge，已对齐，不动。 */
+/* 徽章尺寸档（2026-12-09 第三批）：稿有 3 档，实现原来只有「中档」一档。 */
+/* → DESIGN.md §CSS 注释归档（第四批）：徽章尺寸档（2026-12-09 第三批）：稿有 3 档，实现原来只有「中档」一档。 */
 .badge[data-size='stat'] { height: 17px; padding: 1px 7px; border-radius: 6px; line-height: 17px; font-variant-numeric: tabular-nums; }
 .badge[data-size='score'] { height: auto; padding: 0 6px; border-radius: 4px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
@@ -2071,11 +2041,8 @@ body {
 .sectionTitle[data-size='page'] { font-size: var(--cm-fs-metric); font-weight: 600; line-height: 1.5; letter-spacing: -0.01em; }
 
 /* 空态 */
-/* —— 一行式状态行（2026-11-04）——
- * 「暂无恢复事项」这类**已知为空**的结论只需要一行字 + 一个状态点，不需要虚线空框：
- * 空框有 24px 上下内边距 + 边框，视觉上读作「这里本该有内容却没加载出来」，
- * 而且它会把下面的磁盘占用 / 会话体检 / 回滚点整块推到首屏之外。
- * 用 .empty 的空态（如列表没数据、需要引导）继续用 .empty；只表达状态时用本类。 */
+/* 一行式状态行（2026-11-04） */
+/* → DESIGN.md §CSS 注释归档（第四批）：一行式状态行（2026-11-04） */
 .statusLine {
   display: flex;
   align-items: center;
@@ -2778,11 +2745,8 @@ body {
   max-height: min(620px, calc(100vh - 64px), 92%);
 }
 
-/* 顶部锚定变体（<Modal placement="top">，2026-11-14 D-30 命令面板）：
-   与默认的居中定位互斥 —— Modal 按 placement 二选一装配类名，所以这里**自带**整套定位与
-   入场动画，不依赖 .dialogContentCenter 的属性（两者叠挂会争同一批属性）。
-   顶距 80px：浮层贴画布上部、下方仍露出压暗的页面，读起来是「从顶部落下的一层面板」，
-   而不是又一个居中弹窗。max-height 按顶距留出下沿余量，矮窗口也不会顶出视口。 */
+/* 顶部锚定变体（<Modal placement="top">，2026-11-14 D-30 命令面 */
+/* → DESIGN.md §CSS 注释归档（第四批）：顶部锚定变体（<Modal placement="top">，2026-11-14 D-30 命令面 */
 .dialogTop {
   position: fixed;
   top: 80px;
@@ -2968,12 +2932,8 @@ body {
 
 /* v1 的右侧抽屉（.drawerMask/.drawerPanel/.drawerHeader/.d */
 /* → DESIGN.md §CSS 注释归档（第三批）：v1 的右侧抽屉（.drawerMask/.drawerPanel/.drawerHeader/.d */
-/* ------------------------------------------------------------------
-   运行中心（task 面板的「进行中」视图，2026-09）
-   为什么在这里：运行任务是**跨页面**的 —— 状态栏那句「N 个任务进行中」现在可点
-   （.statusAction），task 面板的「进行中」是正文。二者共用同一入口语义，样式也共用一套。
-   长列表纪律：日志尾部限高内滚（runsLogTail），禁止把面板撑成整页长条。
-   ------------------------------------------------------------------ */
+/*  */
+/* → DESIGN.md §CSS 注释归档（第四批）： */
 .statusAction {
   border: none;
   background: none;
@@ -3116,12 +3076,8 @@ body {
 /* 一行一条日志：不折行（折了就看不出「最后一行是哪条」），超出用省略号。 */
 .runsLogLine { overflow: hidden; white-space: pre; text-overflow: ellipsis; }
 
-/* 日志行级别着色（设计稿 tp-rl[data-k]，2026-12-09）：词表来自 `src/ui/runs-view.ts`
-   的 `RunLogLineKind`，本文件只给 4 个**有语义**的级别上色。
-   `skip` / `step` / 
-ote` 刻意留空 —— 「跳过 / 正在做 / 普通输出」不需要第三种红绿，
-   全部继承 .runsLogTail 的次级文字色；给它们上色会让一屏日志变成彩色噪声。
-   注意词表里是 `err` 不是 `fail`（与设计稿同字，改词表要同步 runs-view 的单测）。 */
+/* 日志行级别着色（设计稿 tp-rl[data-k]，2026-12-09）：词表来自 `src/ui */
+/* → DESIGN.md §CSS 注释归档（第四批）：日志行级别着色（设计稿 tp-rl[data-k]，2026-12-09）：词表来自 `src/ui */
 .runsLogLine[data-k='cmd'] { color: var(--cm-text-1); }
 .runsLogLine[data-k='ok'] { color: var(--cm-ok); }
 .runsLogLine[data-k='warn'] { color: var(--cm-warn); }
@@ -3259,12 +3215,8 @@ ote` 刻意留空 —— 「跳过 / 正在做 / 普通输出」不需要第三�
   margin: 10px 0 10px;
 }
 
-/* —— 两栏（layout/TwoColumn，2026-12-09） ——
-   环境页 / 同步页的骨架：左窄列（分区、通道）+ 右正文（当前项详情）。
-   宽度只有三档，不接受像素值 —— 一旦允许传数字，每个调用点都会挑一个「看着合适」的宽度，
-   两栏节奏立刻散掉（同字号 4 档、字重 4 档的纪律）。
-   纵向 gap 分两档：侧栏 8（卡片之间）、正文 10（区块之间，与 .viewBody 一致）——
-   正文那栏本身就是「一个页面」，不跟侧栏共用节奏。 */
+/* 两栏（layout/TwoColumn，2026-12-09） */
+/* → DESIGN.md §CSS 注释归档（第四批）：两栏（layout/TwoColumn，2026-12-09） */
 .twoCol {
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
@@ -3307,11 +3259,8 @@ ote` 刻意留空 —— 「跳过 / 正在做 / 普通输出」不需要第三�
   min-width: 0;
 }
 
-/* —— 行列表（layout/RowList，2026-12-09） ——
-   与 .activityRow 的分工：那是首页活动表专用的四列 grid（72/96/描述/动作，列宽写死），
-   只有两列的列表用它会左侧空一大片。这里是 flex 行：内容吃剩余宽度、动作贴右。
-   行高由 padding 给（§5「密度按行高 + 内边距一起调，不单独缩字号」）：
-   normal 8px 纵内边距 ≈ 36 行、compact 4px ≈ 28 行。 */
+/* 行列表（layout/RowList，2026-12-09） */
+/* → DESIGN.md §CSS 注释归档（第四批）：行列表（layout/RowList，2026-12-09） */
 .rowList {
   display: flex;
   flex-direction: column;
@@ -3372,11 +3321,8 @@ button.rowListItem:hover:not(:disabled) {
   gap: var(--cm-sp-1);
 }
 
-/* 独占一行的分段/页签行：与上方说明文案分行，自身作为独立行块。
-   （2026-09：同步页的「默认 / 高级」模式分段已移除 —— 分区恒为手动勾选；本类当前无调用点，
-   保留为原语，供后续需要独占一行的分段控件使用。）
-   注意：本类必须**自带分段控件外壳**（border/radius/padding/bg-base），
-   否则 `.modeTab[data-active]` 的选中底色（layer-2）会与 Card 底色相同而「隐形」。 */
+/* 独占一行的分段/页签行：与上方说明文案分行，自身作为独立行块。 */
+/* → DESIGN.md §CSS 注释归档（第四批）：独占一行的分段/页签行：与上方说明文案分行，自身作为独立行块。 */
 
 /* 卡头单行（标题 + 右侧动作/徽章）：标题左、其余右。
    与 .groupHeader 的区别：本类不做 baseline 对齐（按钮组需要居中），
@@ -3454,11 +3400,8 @@ button.rowListItem:hover:not(:disabled) {
   border-radius: var(--cm-r-3);
   background: var(--cm-surface-2);
   margin-bottom: 10px;
-  /* 放不下就**换行**，绝不隐藏：v1 的「隐藏滚动条 + 渐隐遮罩」已被真机判定为不可发现
-     （导航条因此改成「更多 ▾」）。状态条只有 5 段，换行是最诚实的处理
-     （2026-10-08 实测：英文 5 段 688px > 可用 530px，必然折行 —— 真机反馈「英文下该面板变形」）。
-     折行时两行**必须有呼吸**：row-gap + 段内上下 padding；否则两行文字会被挤进 32px 的框里、
-     第二行贴着下边框（原实现如此）。放得下时（单行）这两条都不生效，观感不变。 */
+  /* 放不下就**换行**，绝不隐藏：v1 的「隐藏滚动条 + 渐隐遮罩」已被真机判定为不可发现 */
+/* → DESIGN.md §CSS 注释归档（第四批）：放不下就**换行**，绝不隐藏：v1 的「隐藏滚动条 + 渐隐遮罩」已被真机判定为不可发现 */
   flex-wrap: wrap;
   row-gap: 6px;
   /* 绝不参与纵向收缩（2026-10-08 真机回归）：.viewBody 是 column flex 容器，子项默认 flex-shrink:1，
@@ -3636,11 +3579,8 @@ button.rowListItem:hover:not(:disabled) {
   min-height: 0;
 }
 
-/* 首页最近活动卡：**恒吃满剩余高度**（2026-11-14 用户反馈「骨架只铺到页面一半，数据到货后
-   卡片长高、整页往下推」）—— 骨架 / 空态 / 已加载三种状态同一个盒子，列表在内部滚动，
-   卡片边界不动，页面因此不发生位移。
-   为什么单开一个类而不是给 .activityCard 加 grow：那张类卡同时被 .diskUsageCard 复用
-   （环境页磁盘占用卡是**固定高度**，语义相反），grow 会溢出它的高度契约。 */
+/* 首页最近活动卡：**恒吃满剩余高度**（2026-11-14 用户反馈「骨架只铺到页面一半，数据到货 */
+/* → DESIGN.md §CSS 注释归档（第四批）：首页最近活动卡：**恒吃满剩余高度**（2026-11-14 用户反馈「骨架只铺到页面一半，数据到货 */
 .activityCardFill {
   flex: 1 1 auto;
 }
@@ -3801,11 +3741,8 @@ button.rowListItem:hover:not(:disabled) {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  /* 2026-11-01 视觉 pass：去掉列表自带的 1px 外框与 bg-base 深底。
-     卡已经是 .card（一层 1px 外框 + 表面色），列表再套一层 = 双圈边框；
-     而 bg-base 比卡片表面深一档，8 行记录下方的空余区被读成「表格还没加载完」
-     （app-screens §4.2：卡内 >40px 的空带读作未完成）。现在列表直接坐在卡片表面上，
-     只有行分隔线划分行。滚动条槽固定，避免滚动条出现时整行宽度跳一下。 */
+  /* 2026-11-01 视觉 pass：去掉列表自带的 1px 外框与 bg-base 深底。 */
+/* → DESIGN.md §CSS 注释归档（第四批）：2026-11-01 视觉 pass：去掉列表自带的 1px 外框与 bg-base 深底。 */
  
 }
 
@@ -3989,11 +3926,8 @@ button.rowListItem:hover:not(:disabled) {
   margin-left: auto;
 }
 
-/* D-01 事实网格的**外框**（2026-11-14 设计稿「带框卡格」）：
-   .factGrid 被 4 个文件共用（备份位置 / 同步通道 / 同步总开关 / 工作目录），给它加描边会连带
-   改掉那三张卡 —— 所以框只挂在 home 定时备份卡这一处，作为私有类与 .factGrid 并联使用
-   （同一个元素两个类，不为一个边框新增包裹层）。
-   前两格不再各自跨两列：外框定了边界之后，两格平分整行才是设计稿的比例。 */
+/* D-01 事实网格的**外框**（2026-11-14 设计稿「带框卡格」）： */
+/* → DESIGN.md §CSS 注释归档（第四批）：D-01 事实网格的**外框**（2026-11-14 设计稿「带框卡格」）： */
 .factBox {
   margin-top: 8px;
   padding: 10px 12px;
@@ -4003,11 +3937,8 @@ button.rowListItem:hover:not(:disabled) {
 
 .factGrid {
   display: grid;
-  /* 列数跟内容走（2026-11-01）：原来写死 4 列，而事实行实际只有「上次同步 / 可同步分区」
-     两项 —— 内容只占左边一半，右边是一列永远空着的轨道，整张卡被读成「右边还没加载完」。
-     app-screens §4.2 把「grid 不适配数据造成的死空间」列为最常见的版面失败。
-     auto-fit + 最小列宽让两格平分整行；只剩一格时（无 statusInfo）它独占整行也不会挤成窄条。
-     远端 URL 那格仍是 gridColumn: 1 / -1，跨满全部自动列。 */
+  /* 列数跟内容走（2026-11-01）：原来写死 4 列，而事实行实际只有「上次同步 / 可同步分区」 */
+/* → DESIGN.md §CSS 注释归档（第四批）：列数跟内容走（2026-11-01）：原来写死 4 列，而事实行实际只有「上次同步 / 可同步分区」 */
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 6px 12px;
 }
@@ -4101,11 +4032,8 @@ button.rowListItem:hover:not(:disabled) {
   margin-bottom: 8px;
 }
 
-/* 同步页渠道卡的标题（2026-12-09 夜间批 · 稿 .sy-card-title）：
-   同一个 .groupLabel 在别处是「分区小节标签」（11px/700/0.22em 灰），
-   在渠道卡里却是**卡标题**（稿 15px/600/1.5/无字距/正文黑）。
-   .cardTitleRow 只有同步页的 3 个卡在用（SyncChannelEntryCard / Skeleton / SyncV2Section），
-   所以覆写挂在这个容器上，不动共享的 .groupLabel 本体。 */
+/* 同步页渠道卡的标题（2026-12-09 夜间批 · 稿 .sy-card-title）： */
+/* → DESIGN.md §CSS 注释归档（第四批）：同步页渠道卡的标题（2026-12-09 夜间批 · 稿 .sy-card-title）： */
 .cardTitleRow > .groupLabel {
   margin-bottom: 0;
   font-size: 15px;
@@ -4120,11 +4048,8 @@ button.rowListItem:hover:not(:disabled) {
    宽容器（总览「分区构成」卡 / 导出页「本次将导出」数据块）仍是两列。 */
 .sectionGrid {
   display: grid;
-  /* 每列至少要装得下「分区名 + 计数 + 大小」三个字段（2026-11-01）：
-     原先 210px 的列在两列布局里只剩 ~107px 给名字，11px 等宽下只放得下 16 个字符 ——
-     "Config Manager settings"、"Agent Instructions" 全被截成前半截，
-     而右半边页面下方空着一大片（app-screens §4.2 的死空间）。
-     260px 起跳后 540px 画布上刚好只排一列，名字完整、计数与大小仍共用同一条右边缘。 */
+  /* 每列至少要装得下「分区名 + 计数 + 大小」三个字段（2026-11-01）： */
+/* → DESIGN.md §CSS 注释归档（第四批）：每列至少要装得下「分区名 + 计数 + 大小」三个字段（2026-11-01）： */
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 0 24px;
 }
@@ -4554,12 +4479,8 @@ button.rowListItem:hover:not(:disabled) {
   gap: 4px;
 }
 
-/* 「子代理会话」/「附件」这类**组行**：chevron + 勾选框 + 标题，与单元行同构。
-   （2026-11-21 用户实测两轮）第一版组行只有 chevron、没有勾选框，.pickerChildren 的 13px 推进
-   抵不过父行勾选框的 16px + gap 6px，标题反而比父行**左移 25px**（实测 80px → 55px），
-   看起来成了父级的兄弟行 —— 用户原话「看不出是对话的子集」；第二版补等宽占位后 +13px 合格，
-   但用户要求组行**真的能勾选**，占位因此换成真勾选框（Checkbox 自带 16px + label 内 gap 6px，
-   比占位版少 2px 行内 gap，padding-left 相应从 18px 收到 16px，实测仍差一层 13px）。 */
+/* 「子代理会话」/「附件」这类**组行**：chevron + 勾选框 + 标题，与单元行同构。 */
+/* → DESIGN.md §CSS 注释归档（第四批）：「子代理会话」/「附件」这类**组行**：chevron + 勾选框 + 标题，与单元行同构。 */
 .pickerChildGroupRow {
   display: flex;
   align-items: center;
@@ -4757,12 +4678,8 @@ button.rowListItem:hover:not(:disabled) {
   flex: none;
 }
 
-/* —— 决策页分组（T3，2026-11-28）——
-   为什么分组成块而不是给平铺列表加分隔线：一次导入几十条冲突时，用户真正要判断的是「这个
-   分区整体怎么办」，而平铺流把分区信息压成一个 Chip，读一屏也建立不起分区边界。分组后组头
-   = 分区名 + 计数 + 折叠开关；可执行面单独成组并固定最后（定序见 `src/ui/conflict-groups.ts`）。
-   折叠体 padding 挂在内层 `.conflictGroupBody`：Collapse 的 0fr 收缩靠 `.collapseInner` 裁剪，
-   padding 若落在 Collapse 元素上，收起态仍会留一条 12px 空带。 */
+/* 决策页分组（T3，2026-11-28） */
+/* → DESIGN.md §CSS 注释归档（第四批）：决策页分组（T3，2026-11-28） */
 .conflictGroup {
   border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
@@ -5267,12 +5184,8 @@ button.rowListItem:hover:not(:disabled) {
   margin-bottom: 10px;
 }
 
-/* 导出摘要徽章行（「已包含 n / 未包含 n / 不含密钥 / n 项已脱敏」）：
-   徽章行是卡片的**直接子级**，而 `.reportView` 自身不带内边距（内边距由正文
-   `.reportBody` 与页脚 `.reportFooter` 各自补），于是徽章胶囊贴着卡片左边框
-   （inset 仅 1px，即边框本身；与 `.consultScroll` 评分维度行的已修点同因）。
-   左右补 12px，与正文 / 页脚的左缘对齐；上下仍由 `.statRow` 自己的 margin 控制。
-   只命中直接子级 —— 导入分支的徽章行在 `.reportBody` 之内，已有内边距，不得重复叠加。 */
+/* 导出摘要徽章行（「已包含 n / 未包含 n / 不含密钥 / n 项已脱敏」）： */
+/* → DESIGN.md §CSS 注释归档（第四批）：导出摘要徽章行（「已包含 n / 未包含 n / 不含密钥 / n 项已脱敏」）： */
 .reportView > .statRow {
   padding: 0 12px;
 }
@@ -5721,11 +5634,8 @@ button.rowListItem:hover:not(:disabled) {
   max-height: 380px;
 }
 
-/* 侧栏标签页（fill）的正文高度：**必须排在 .diffPane .diffScroll 之后** —— 两者特异性都是 (0,2,0)，
-   顺序决定胜负；写在前面时那条 min(80vh, 800px) 会把这里的 max-height 盖掉，
-   侧栏比 800px / 80vh 高时差异区就停在那儿、不跟侧栏走（2026-10-15 用户：预览高度不随侧栏）。
-   这里只留「宿主没给高度」的视口兜底：宿主定高时 flex:1 自己吃满，max-height 不参与（100vh 减标签条
-   与面板内边距 ≈ 90px，与 .dialogCard 的 vh 口径同一风格）。 */
+/* 侧栏标签页（fill）的正文高度：**必须排在 .diffPane .diffScroll 之后** */
+/* → DESIGN.md §CSS 注释归档（第四批）：侧栏标签页（fill）的正文高度：**必须排在 .diffPane .diffScroll 之后** */
 .diffPaneFill .diffScroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -6049,12 +5959,8 @@ button.rowListItem:hover:not(:disabled) {
   color: var(--cm-text-3);
 }
 
-/* —— 迁移历史加载骨架（2026-11-14）——
- * 骨架**复用真实页的容器类**（.statRow / .historyTightCard / .historyControlRow /
- * .historyGroup / .historyRow / .historyMeta），这里只定义占位条的宽高。
- * 为什么这么做：旧骨架是独立的 SkeletonTable（3 列 5 行的表格盒），而真实页是
- * 「徽章行 + 两张单行控件卡 + 分组两行式行卡」—— 两套几何 ⇒ 数据到货时整页重排
- * （用户反馈「占位动画大小不对、加载后页面形变」）。容器类共用后几何不可能再漂移。 */
+/* 迁移历史加载骨架（2026-11-14） */
+/* → DESIGN.md §CSS 注释归档（第四批）：迁移历史加载骨架（2026-11-14） */
 .historySkeletonBadge {
   flex: none;
   width: 64px;
@@ -6803,12 +6709,8 @@ button.profileRowMain:hover {
      只改字号不够：21px 下 line-height:1.5 = 31.5px，宿主是 29px（22 + delta 7）⇒ 气泡比助手正文松 2.5px/行。
      --dsh-content-font-delta 同样由宿主定义在 body 上（= 内容字号 - 14px，缺档时 0px ⇒ 退化成 22px）。 */
   --cm-lh-base: calc(22px + var(--dsh-content-font-delta, 0px));
-  /* —— 2026-10-17：与宿主的 MessageItem / MessageIconActions **逐值对齐**（用户要求「完全一致」）。
-     取值全部从本机 app.asar 的 ui-chat 产物抽出（MessageItem：.userRow/.userStack/.bubble/
-     .attachmentRow/.fileCard/.fileIcon/.fileContent/.fileName/.fileMeta/.referenceSummary；
-     MessageIconActions：.actions/.timeStart/.action）。与上一条同一条纪律：**这些是「宿主活值的镜像」，
-     不是我们的新 scale 档位**；凡 `--dsw-*` 只出现在本定义块里（三层单向依赖）。
-     宿主 radius 档（ui-theme 抽出）：xs 4 / sm 8 / md 12 / lg 16 / **xl 20** —— 气泡与文件卡用的是 xl。 */
+  /* 2026-10-17：与宿主的 MessageItem / MessageIconActions * */
+/* → DESIGN.md §CSS 注释归档（第四批）：2026-10-17：与宿主的 MessageItem / MessageIconActions * */
   --cm-text-2: var(--dsw-alias-label-secondary);
   --cm-r-chat: var(--dsw-radius-xl, 20px);
   --cm-r-act: var(--dsw-radius-sm, 8px);
@@ -6858,11 +6760,8 @@ button.profileRowMain:hover {
   max-width: min(calc(var(--dsh-chat-content-width, 748px) * .702), 82%);
 }
 
-/* 用户气泡：与宿主 .bubble **逐值同式**（background / border-radius / max-width / padding /
-   white-space / word-break；字号与行高由 .chatEntryScope 的同名镜像给出）。
-   2026-10-17（用户要求「完全一致」）：① 圆角改成宿主那一档 `--dsw-radius-xl`（= 20px，不是此前登记的
-   8px 近似档）；② **去掉此前的 `display:flex; flex-direction:column; gap:6px`** —— 宿主那条气泡是**块**，
-   正文与技能/引用 chip 在同一行内流；flex 列会把每个 chip 挤成独立一行（消息一带技能就明显变形）。 */
+/* 用户气泡：与宿主 .bubble **逐值同式**（background / border-radi */
+/* → DESIGN.md §CSS 注释归档（第四批）：用户气泡：与宿主 .bubble **逐值同式**（background / border-radi */
 .chatBubble {
   max-width: 100%;
   padding: var(--cm-sp-5) var(--cm-sp-8);
@@ -6892,11 +6791,8 @@ button.profileRowMain:hover {
   max-width: 100%;
 }
 
-/* 文件卡：与宿主 .fileCard **逐值同式**（2026-10-17「完全一致」）——
-   宿主 = flex:0 0 240px + width:240px + min-height:64px + padding:8px 12px + gap:10px +
-   radius `--dsw-radius-xl`(20px) + border .5px `--dsw-alias-border-l2` + 底 `--dsw-specific-input-major`；
-   内部 = 28px 类型图标 + 右列（文件名 14px/500/22px、元信息 12px/15px）。
-   类型图标**优先宿主的 FileTypeIcon**（帧内惰取）；拿不到才回落 .chatFileExt 扩展名徽标。 */
+/* 文件卡：与宿主 .fileCard **逐值同式**（2026-10-17「完全一致」） */
+/* → DESIGN.md §CSS 注释归档（第四批）：文件卡：与宿主 .fileCard **逐值同式**（2026-10-17「完全一致」） */
 .chatFileCard {
   display: inline-flex;
   flex: 0 0 240px;
@@ -7047,11 +6943,8 @@ button.profileRowMain:hover {
   color: var(--cm-text-2);
 }
 
-/* 动作行的显现语义（宿主 MessageIconActions 同一条规则）：
-   在支持 hover 的设备上，**后面还有用户/steering 消息**的那几条默认把动作行藏起来（opacity 0），
-   指针进入或键盘焦点落到这一行时显现；最后一条用户消息的动作行则常亮。
-   用宿主自己的 `data-chat-flow-kind` 祖先属性表达「后面还有一条」——本节点就渲染在那个行的内部，
-   所以这条选择器与宿主对自家 .actions 用的是同一套结构（绝不自己数 DOM 节点）。 */
+/* 动作行的显现语义（宿主 MessageIconActions 同一条规则）： */
+/* → DESIGN.md §CSS 注释归档（第四批）：动作行的显现语义（宿主 MessageIconActions 同一条规则）： */
 @media (hover: hover) {
   :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])) .chatEntryActions {
     opacity: 0;
@@ -7193,11 +7086,8 @@ button.profileRowMain:hover {
   font-size: var(--cm-fs-table);
 }
 
-/* 「查看」= **路径那一格本身**（2026-10-12 用户要求：移除尾部独立按钮，点文件名直接跳转）。
-   为什么按钮不是整行：整行做热区会把右侧 `+N −M` 也变成可点区域，鼠标停在统计上像是要点它；
-   这里只有名字/目录可点。
-   无障碍：它是真 `<button>`（留在 tab 序里、Enter/Space 可触发），去掉了默认边框与内边距，
-   只在悬停/聚焦时把文字换成强调色 —— 一眼看出这行能点，又不喧宾夺主。 */
+/* 「查看」= **路径那一格本身**（2026-10-12 用户要求：移除尾部独立按钮，点文件名直接跳 */
+/* → DESIGN.md §CSS 注释归档（第四批）：「查看」= **路径那一格本身**（2026-10-12 用户要求：移除尾部独立按钮，点文件名直接跳 */
 .rollbackFilePath:is(button) {
   padding: 0;
   border: 0;
@@ -7521,11 +7411,8 @@ button.profileRowMain:hover {
   padding: 8px;
 }
 
-/* —— 回滚点加载骨架（2026-11-14）——
- * 骨架复用真实容器（.rollbackToolbar / .rollbackLedger / .rollbackSessions /
- * .rollbackLedgerMain / .rollbackGroup），只有占位条尺寸在此定义。
- * 旧骨架是三张 SkeletonList 卡（≈210px），真实卡只有一行工具栏（≈26px）+ 一行说明 ⇒
- * 卡片从 210 缩到 ~100，环境页整页往上跳（用户反馈「卡片大小与占位动画不符」）。 */
+/* 回滚点加载骨架（2026-11-14） */
+/* → DESIGN.md §CSS 注释归档（第四批）：回滚点加载骨架（2026-11-14） */
 .rollbackSkeletonSummary {
   flex: none;
   width: 42%;
@@ -7882,11 +7769,8 @@ button.profileRowMain:hover {
    间距只取 11 个允许值（9 档 + 0 + 1px 发丝线）；圆角走 --cm-r-*。
    ========================================================================== */
 
-/* 推送预览卡的明细行（2026-12-09 夜间批，规格由同步页重构给）：
-   稿那 3 行是**圆角行卡**（实测 padding 7/12、gap 10、flex、center、border-top 1px、四角 16），
-   实现是 `display:list-item` 的裸 li —— 肉眼可见的真差。
-   `.reportList` 有 12+ 处调用 / 8 个模块、`.planScroll` 也共享，所以基类不动，
-   靠 PushPreviewCard 根上新加的 `.pushPreviewCard` 做作用域。 */
+/* 推送预览卡的明细行（2026-12-09 夜间批，规格由同步页重构给）： */
+/* → DESIGN.md §CSS 注释归档（第四批）：推送预览卡的明细行（2026-12-09 夜间批，规格由同步页重构给）： */
 .pushPreviewCard .reportList > li {
   display: flex;
   align-items: center;
@@ -7974,11 +7858,8 @@ button.profileRowMain:hover {
 /* 稿 `.mc-page` 的 gap 是 10、实现 `viewBody` 是 8 —— 实测单独改这条会让 market-browse **变差 +0.56pp**，
    所以**不写**（稿的间距观感靠页头补齐，不靠拉大块间距）。 */
 
-/* —— market browse 的七项纵向尺寸（2026-12-10；值逐条取自稿，规格见 `night-market-list.md` / `c3944679`）——
-   算式：44（页头）+ 10 + 30（分段条）+ 10 + 32（筛选行）+ 10 = **136**，与稿的卡顶边逐位吻合。
-   只改前三条会停在 139（页头多 1、卡片 mt 多 2），所以五条必须一起。
-   作用域：`.segGroup/.segItem/.modeTabs` 是设置弹窗与环境页共用的，**一律加 `.marketView` 前缀**；
-   本批只覆盖 browse（myconfigs 根是 `myconfigsView`），有意为之。 */
+/* market browse 的七项纵向尺寸（2026-12-10；值逐条取自稿，规格见 `night */
+/* → DESIGN.md §CSS 注释归档（第四批）：market browse 的七项纵向尺寸（2026-12-10；值逐条取自稿，规格见 `night */
 /* 稿 `.mc-seg { display:flex; align-items:center; gap:8px; height:30px }`：
    **无底色、无描边、无内距**的 30 高 flex 行（实现原来是「带底色的槽 + 2px 内距」，形态差）。 */
 .marketView .segGroup {
@@ -8021,27 +7902,24 @@ button.profileRowMain:hover {
   margin-top: 0;
 }
 
-/* —— 导出页「分区构成」作用域（2026-12-09 夜间批；值取自稿 computed，见 `night-export-breakdown.md` §4）——
-   这一块占该屏差异的 77%（9.61pp / 12.46），而且**没有缺元素，全是值差**：
-   行 `4px 0 → 6px 14px`、`grid → flex`、gap `10 → 12`、字号 `12 → 12.5` / 行高 `21 → 18.75`、
-   行间边框方向反了；此外**稿是「名字系统栈 + 两个数字列等宽」，实现正好反了**。
-   作用域用容器属性选择器（`[class*="compositionViewport"]` 已存在），不动任何基类。 */
-/* —— 导出页顶部内距（2026-12-10 夜间批）——
-   稿 `hm-page { padding: 12px }`：内容从 y=12 起；实现的 `viewBody` 没有上下内距 ⇒ 整块比稿高 12px。
-   实测 11.73 → **10.92%（−0.81pp）**。
-   作用域用**页级类 `.exportPage`**（`ExportView` 根节点加的 1 个类）：`.viewBody` 是全站基类，
-   直接给它加 padding 会波及所有页面。 */
+/* 导出页「分区构成」作用域（2026-12-09 夜间批；值取自稿 computed，见 `night */
+/* → DESIGN.md §CSS 注释归档（第四批）：导出页「分区构成」作用域（2026-12-09 夜间批；值取自稿 computed，见 `night */
+/* 导出页顶部内距（2026-12-10 夜间批） */
+/* → DESIGN.md §CSS 注释归档（第四批）：导出页顶部内距（2026-12-10 夜间批） */
 .exportPage {
   padding-top: 12px;
 }
 
+/* 行仍用网格（2026-12-10）：改成 flex + space-between 后，自由空间按每行自己的
+   名字宽度均分 ⇒ 「21 项」落在 275px、「2075 项」落在 318px，一列数字左边缘参差。
+   三列要么全对齐要么看着像手写清单；数字列定宽 76/64 装得下 en 的 "2075 items"
+   与 "166.0 KB"，名字列 minmax(0,1fr) 吸收宽度差。 */
 [class*="compositionViewport"] [class*="sectionRow"] {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px 64px;
   align-items: center;
-  justify-content: space-between;
   padding: 6px 14px;
   column-gap: 12px;
-  row-gap: 12px;
   border-bottom: none;
   font-size: 12.5px;
   line-height: 18.75px;
@@ -8060,14 +7938,15 @@ button.profileRowMain:hover {
   overflow: visible;
   text-overflow: clip;
 }
-/* 数字列才是等宽：12/18、次要色（仓库没有 --cm-font-mono，沿用同步页那套字面量栈） */
+/* 数字列才是等宽：12/18、次要色（仓库没有 --cm-font-mono，沿用同步页那套字面量栈）。
+   定宽 + 不折行：折行会把 "166.0 KB" 拆成两行、行高又参差（同名字列的对齐理由）。 */
 [class*="compositionViewport"] [class*="sectionCount"],
 [class*="compositionViewport"] [class*="sectionSize"] {
   font-family: 'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, Menlo, monospace;
   font-size: 12px;
   line-height: 18px;
   color: var(--cm-text-2);
-  white-space: normal;
+  white-space: nowrap;
 }
 
 /* 待办块（todo，2026-12-09 夜间批；值取自稿 `.p-todo` 的 computed，清单见 `night-env-todo.md` §13.6）：
@@ -8106,20 +7985,14 @@ button.profileRowMain:hover {
   color: var(--cm-accent-label);
 }
 
-/* 分段条的下边距（2026-12-09 夜间批，环境夹具实测）：`.segGroup` 与 `.modeTabs` 共用
-   `margin: 0 0 10px`，而环境页稿的块间距来自 `.ev-body` 的 `row-gap:12px` ——
-   **间距被写了两遍**，整页因此比稿低 10px，350px 高的指标网格也跟着低 10px。
-   环境夹具用 `.actionRow{height:28px}` 硬压验证过：bin 到完全相同的 7.94 / 12.80，
-   证明那 10px 只有这一条来源。只在环境页根下清掉，.modeTabs 与其它空间不动。 */
+/* 分段条的下边距（2026-12-09 夜间批，环境夹具实测）：`.segGroup` 与 `.mod */
+/* → DESIGN.md §CSS 注释归档（第四批）：分段条的下边距（2026-12-09 夜间批，环境夹具实测）：`.segGroup` 与 `.mod */
 .envPage .segGroup {
   margin-bottom: 0;
 }
 
-/* 状态带（band，2026-12-09 夜间批；值由环境夹具实测，见 `night-env-band.md` §9.4）：
-   稿 health 542×33 / attention 542×38 —— 高度由内容自然得到，**不写死**。
-   描边取 tone 色 35%、底取 10%（ok）/ 8%（alert），字与圆点同色。
-   ok 色就是 `--cm-lib-ok`（#157a46，与稿 rgb(21,122,70) 逐位相同）；
-   alert 稿是 #ad2119，仓库没有等价 token，取 `--cm-error` 家族（差 1 档，见报告）。 */
+/* 状态带（band，2026-12-09 夜间批；值由环境夹具实测，见 `night-env-band */
+/* → DESIGN.md §CSS 注释归档（第四批）：状态带（band，2026-12-09 夜间批；值由环境夹具实测，见 `night-env-band */
 .envPage .band {
   display: flex;
   align-items: center;
@@ -8183,21 +8056,15 @@ button.profileRowMain:hover {
   line-height: 18px;
   white-space: nowrap;
 }
-/* 四张卡等高、等宽（2026-12-09 组 E 修栅格）：
-   `.metricGrid` 用 `1fr` 两列，而 `1fr` 的隐含最小值是 `auto` —— 组 E 给说明行加了
-   `white-space:nowrap` 后每张卡的 min-content 被撑大，栅格按内容分列，实测变成
-   225/305 不等宽（环境夹具四档实测：现状 15.9% → minmax 14.5% → minmax+169 等高 **13.6%**）。
-   所以列宽要显式 `minmax(0,1fr)`，行高钉 169px（稿实测卡高）。 */
+/* 四张卡等高、等宽（2026-12-09 组 E 修栅格）： */
+/* → DESIGN.md §CSS 注释归档（第四批）：四张卡等高、等宽（2026-12-09 组 E 修栅格）： */
 .envPage .metricGrid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: 169px;
 }
 
-/* —— 市场空间作用域：条目徽章（2026-12-09 夜间批）——
-   稿 `.mc-badge`（market-chat-ui.css:66）是**药丸**：19 高 / pad 0 8 / r999 / 500 / 12px 行高 1.25。
-   实现 `.badge` 是 18 / pad 0 6 / r5 / 400 / 行高 18 —— 所以**不是**压平，是把药丸参数对齐。
-   `.badge` 基类不动（sync 用文字态、env 用 8 圆角，各在各的作用域里）。
-   覆盖 market-browse 26 个徽章实例 + market-myconfigs 23 个。 */
+/* 市场空间作用域：条目徽章（2026-12-09 夜间批） */
+/* → DESIGN.md §CSS 注释归档（第四批）：市场空间作用域：条目徽章（2026-12-09 夜间批） */
 .marketView .badge,
 .myconfigsView .badge {
   font-weight: 500;
@@ -8287,12 +8154,8 @@ button.profileRowMain:hover {
   border-radius: var(--cm-r-surface);
   overflow: hidden;
 }
-/* —— 同步空间弹窗壳（稿 `.sy-dialog`，7 屏）——
-   520 宽 / 最高 740 / 1px 描边 .12 / 16 圆角 / 0 24 64 .28 阴影 / 裁剪。
-   与 library 那批同构：**必须同时**去掉消费者的 `wide`（否则 .dialogWide 同特异度胜）
-   并取消 `.dialogCard` 的 max-width 钳制（562 视口下会把 520 夹成 514）。
-   正文**不切 grid** —— library 那批实测 grid 会把卡片压到不足内容高（见 §CSS 注释归档），
-   同步弹窗里同样是成块的设置行，保留块级流 + 各自 margin。 */
+/* 同步空间弹窗壳（稿 `.sy-dialog`，7 屏） */
+/* → DESIGN.md §CSS 注释归档（第四批）：同步空间弹窗壳（稿 `.sy-dialog`，7 屏） */
 .dialogSync {
   width: 520px;
   max-width: none;
@@ -8378,12 +8241,8 @@ button.profileRowMain:hover {
   color: var(--cm-text-2);
 }
 
-/* ═══════════════════════════════════════════════════════════════════════════
-   T-04「配置市场」/ T-05「市场·我的配置」—— 视觉稿（.stitch-refactor）落地
-   ---------------------------------------------------------------------------
-   全部是本波两屏的自有类；共享原语（.primaryButton / .card / .badge /
-   .selectTrigger / .conflictHead）不覆写全局值，需要收紧盒模型的都挂在自己的类上。
-   ═══════════════════════════════════════════════════════════════════════════ */
+/* ══════════════════════════════════════════════════ */
+/* → DESIGN.md §CSS 注释归档（第四批）：══════════════════════════════════════════════════ */
 
 /* 两屏内容体：稿里页签→标题、标题→仓库行都是 8（.viewBody 缺省 10） */
 .marketView {
@@ -8548,11 +8407,8 @@ button.profileRowMain:hover {
   font-size: var(--cm-fs-base);
 }
 
-/* —— 卡头 chrome 145 → 156（2026-12-10 夜间批；稿 tree-probe 逐层实测，见 night-market-chrome.md）——
-   11px 落在**两层**，都不是 1px 级差：
-   ① 筛选格 3 行每行矮 2px（搜索 28↔30、两块下拉各 28↔30）⇒ 106 vs 100（−6）；
-   ② meta 行 24 vs 29：徽章 18↔19（−1）+ 底内距 6↔10（−4）⇒ −5。
-   作用域只 .marketView：.selectTrigger 与 .badge 都是全站原语，不裸改。 */
+/* 卡头 chrome 145 → 156（2026-12-10 夜间批；稿 tree-probe 逐层 */
+/* → DESIGN.md §CSS 注释归档（第四批）：卡头 chrome 145 → 156（2026-12-10 夜间批；稿 tree-probe 逐层 */
 .marketView .marketSearchBox {
   height: 30px;
 }
@@ -8566,22 +8422,10 @@ button.profileRowMain:hover {
   height: 19px;
 }
 
-/* —— 条目行 79 → 78（2026-12-10 夜间批；稿 computed 实测，规格见 night-market-row78.md）——
-   稿的纵向栈：head 19 + mt2 + desc 18 + mt4 + meta 19 = **62** ⇒ item 62 + pad16 = **78**；
-   实现是 head **21** + 2 + 18 + 4 + meta **18** = 63 ⇒ 79。
-   **是 +2/−1 的组合差，不是单一值差**：
-   ① 稿 .mc-item-name{font-size:12.5; line-height:18.75} + head{align-items:center}
-      ⇒ head = max(18.75, badge 19) = 19；实现 head 继承根行高 21 ⇒ 21（+2）。
-   ② 稿 .mc-badge{height:19}；实现基类 .badge{height:18} ⇒ meta 行 18（−1）。
-   作用域只 .marketView：不动 .marketItemHead 基类（myconfigs 同用），
-   也不动下方与 .myconfigsView 共用的那条 badge 声明。 */
-/* —— 条目行徽章 18 → 19（2026-12-10 夜间批；稿 computed 实测，见 night-market-row78.md）——
-   稿 `.mc-badge{height:19}`，实现基类 `.badge{height:18}` ⇒ meta 行 18（−1）。
-   这条是**真实收益**：只改它，整槽位 18.75 → **17.71（−1.04pp）**。
-   **同时证伪了「行高 79→78」这条路**：把 head 的 line-height 压到稿的 18.75 后，
-   行高确实回到 78，但整槽位反而 **20.07（+1.32pp）**——head 内的字号 12.5 基线随之下移，
-   字形错位大于省下那 1px。⇒ 行高差是**基线差的副产物**，不是可独立消除的项。
-   作用域：只收在 `.marketItem` 内（卡头也有 badge，涨 1px 会把整张列表下移 1px，实测 +0.81）。 */
+/* 条目行 79 → 78（2026-12-10 夜间批；稿 computed 实测，规格见 night */
+/* → DESIGN.md §CSS 注释归档（第四批）：条目行 79 → 78（2026-12-10 夜间批；稿 computed 实测，规格见 night */
+/* 条目行徽章 18 → 19（2026-12-10 夜间批；稿 computed 实测，见 night */
+/* → DESIGN.md §CSS 注释归档（第四批）：条目行徽章 18 → 19（2026-12-10 夜间批；稿 computed 实测，见 night */
 .marketView .marketItem .badge {
   height: 19px;
 }
@@ -9044,11 +8888,8 @@ button.profileRowMain:hover {
   letter-spacing: 0.04em;
   color: var(--cm-text-2);
 }
-/* 同步设置对话框的行（2026-12-09 夜间批 · 稿 .sy-auto-row）。
-   稿：flex / center / gap 10 / padding 0 / 13px，行间**无分隔线**，内容左起排（justify 缺省）。
-   实现原来是 space-between + 8px gap + 0.5px 底线 —— 控件靠右是靠 space-between 实现的，
-   所以改成 flex-start 时必须给 .settingsRowControl 补 margin-left:auto，否则控件会贴到标签右边。
-   .settingsRow 只有 SyncSettingsDialog 一个消费方（同步页专属），不影响其它空间。 */
+/* 同步设置对话框的行（2026-12-09 夜间批 · 稿 .sy-auto-row）。 */
+/* → DESIGN.md §CSS 注释归档（第四批）：同步设置对话框的行（2026-12-09 夜间批 · 稿 .sy-auto-row）。 */
 .settingsRow {
   display: flex;
   align-items: center;
