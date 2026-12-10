@@ -214,17 +214,23 @@ export function SyncPageTop({
               ))}
             </div>
           )}
-          {task !== null && (
+          {/* 任务行：稿在「有待推」时就画这一行（`推送 · 排队中` + 进度轨道）。
+              拿不到真实 `done / total` 时**只画空轨道**，不写数字 —— 分母为零给百分比就是编数
+              （用户裁定：按稿画空态）。 */}
+          {(task !== null || pending > 0) && (
             <div className={css.syTask}>
               <div className={css.syTaskTop}>
-                <span>{task.label}</span>
-                <span className={css.syChBadge}>{task.done} / {task.total}</span>
+                <span>{task === null ? t('syncflow.taskPushQueued') : task.label}</span>
+                {task !== null && <span className={css.syChBadge}>{task.done} / {task.total}</span>}
                 <svg className={`${css.sySvg} ${css.syTaskGo}`} viewBox="0 0 16 16" aria-hidden="true">
                   <path d="M6 3.5 10.5 8 6 12.5" />
                 </svg>
               </div>
               <div className={css.syTrackLg}>
-                <div className={css.syFill} style={{ width: `${String(Math.round((task.done / task.total) * 100))}%` }} />
+                <div
+                  className={css.syFill}
+                  style={{ width: task === null ? '0%' : `${String(Math.round((task.done / task.total) * 100))}%` }}
+                />
               </div>
             </div>
           )}

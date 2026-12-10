@@ -89,7 +89,7 @@ import { ChannelClearConfirmDialog } from '../dialogs/ChannelClearConfirmDialog.
 import { SyncSettingsDialog } from '../dialogs/SyncSettingsDialog.tsx'
 import type { SelectionSection } from '../../../ui/selection/selection-model.ts'
 import type { ExportPreviewResponse } from '../../api.ts'
-import { SyncLogList } from './SyncLogList.tsx'
+// 同步历史面板按稿移除（用户裁定），`SyncLogList` 不再挂载；组件本身保留给任务面板复用。
 import { SyncPushDialogs } from './SyncPushDialogs.tsx'
 import { SyncV2Section } from '../v2/SyncV2Section.tsx'
 import { SyncDiffDialog } from '../dialogs/SyncDiffDialog.tsx'
@@ -1405,7 +1405,8 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
           {/* v3：页面级的加密/解密/快照列表卡已移入各自的通道卡（见 renderChannelCard）。 */}
           {/* 同步记录（只留操作日志）。2026-11-14 用户要求删掉原先那条「在产物库查看远端快照」
               指路按钮：远端快照本来就在产物库的来源页签里，页面不必另递一只手指过去。 */}
-          <SyncLogList api={api} t={t} sectionName={(id) => sectionName(id as SectionId)} scrollSignal={logScroll.signal} />
+          {/* 同步历史面板按稿移除（用户裁定）：稿的同步页没有这张卡，操作日志改由任务面板承载。
+              注意：失败提示条的「看详情」原先滚到这里，现在没有落点（`logScroll` 保留但不生效）。 */}
 
           {/* P0-②：推送的两个弹窗（只读预览 + 结果报告）。块体在 `SyncPushDialogs.tsx`：
               两段都是纯展示 + 三个回调，与通道状态无耦合（2026-12-09 下沉）。 */}
