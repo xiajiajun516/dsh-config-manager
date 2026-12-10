@@ -11,7 +11,7 @@ import { redact } from '../../../security/redaction.ts'
 import type { UiT } from '../../../ui/i18n.ts'
 import { Button } from '../primitives/ui.tsx'
 import { ArrowRightIcon } from '../primitives/Icon.tsx'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 export interface ErrorBannerProps {
   /** 任意未知错误（Error / 字符串 / API 错误） */

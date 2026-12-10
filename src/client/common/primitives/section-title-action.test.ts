@@ -16,7 +16,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const UI_PATH = 'src/client/common/ui.tsx';
+const UI_PATH = 'src/client/common/primitives/ui.tsx';
 const RECOVERY_PATH = 'src/client/recovery/RecoveryPanel.tsx';
 
 /** 截出 SectionTitle 的函数体（到下一个顶层 `function` / `export function` 为止）。 */

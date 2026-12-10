@@ -25,7 +25,7 @@ import { Fragment } from 'react'
 import { redact } from '../../../security/redaction.ts'
 import { diffLineCounts, maxLineDigits, toSideBySide, type SideBySideRow } from '../../../ui/diff-view.ts'
 import type { DiffHunk } from '../../../utils/line-diff.ts'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 export interface DiffTableProps {
   hunks: readonly DiffHunk[]

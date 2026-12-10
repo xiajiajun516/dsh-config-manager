@@ -470,7 +470,7 @@ test('动作行图标走宿主原生（复制 → 对勾 → 回退），拿不�
   assert.match(entry, /copied \? <HostCheckIcon size=\{15\} \/> : <HostCopyIcon size=\{15\} \/>/, '复制反馈必须是宿主的**换图**（不是形变动画）')
   // 闸门只有一处：宿主图标必须经 common/host-primitives.ts 的 hostIcon（不许在组件里裸 require）
   assert.doesNotMatch(entry, /require\(['"]@deepseek-ai/, '组件里不得裸 require 宿主包（唯一出口 = host-primitives.ts）')
-  const gate = readFileSync(join(HERE, '..', 'common', 'host-primitives.ts'), 'utf8')
+  const gate = readFileSync(join(HERE, '..', 'common', 'primitives', 'host-primitives.ts'), 'utf8')
   assert.match(gate, /export function hostIcon\(name: DshIconName\)/, 'hostIcon 必须按闭集名字取图标')
   assert.match(gate, /type DshIconName = 'IconCopyOutlineRegular' \| 'IconCheckOutlineRegular' \| 'IconRefreshOutlineRegular'/, '闭集必须逐字列这三颗，不搬整张图标表')
 })

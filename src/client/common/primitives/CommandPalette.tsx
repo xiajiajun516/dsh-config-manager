@@ -21,7 +21,7 @@ import {
 import { edgeActiveIndex, stepActiveIndex, type SelectOption } from '../../../ui/select-model.ts'
 import { Modal } from './Modal.tsx'
 import type { TranslateNS } from '../../client-types.ts'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 export interface CommandPaletteProps {
   open: boolean

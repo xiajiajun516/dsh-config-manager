@@ -22,7 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** 仓库根（本文件位于 src/client/common/） */
-const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
 
 /** W4 收敛范围内的 api 文件（与 common/http.ts 一一对应）。 */
 const API_FILES = [
@@ -129,14 +129,14 @@ test('guard-02 7 个 api 文件：都 import 了统一封装 common/http.ts', ()
     const code = codeOnly(read(file));
     assert.match(
       code,
-      /from '\.\.?(\/\.\.)?\/common\/http\.ts'/,
+      /from '\.\.?(\/\.\.)?\/common\/infra\/http\.ts'/,
       `${file} 必须从 common/http.ts 取请求封装（否则 guard-01 会因「完全不请求」而假绿）`,
     );
   }
 });
 
 test('guard-03 唯一实现只存在于 common/http.ts（readJson/postJson/getJson 各一份）', () => {
-  const code = codeOnly(read('src/client/common/http.ts'));
+  const code = codeOnly(read('src/client/common/infra/http.ts'));
   assert.match(code, /export async function readJson<T>/, 'common/http.ts 必须是 readJson 的唯一实现');
   assert.match(code, /export function getJson<T>/, 'common/http.ts 必须是 getJson 的唯一实现');
   assert.match(code, /export function postJson<T>/, 'common/http.ts 必须是 postJson 的唯一实现');
@@ -148,7 +148,7 @@ test('guard-03 唯一实现只存在于 common/http.ts（readJson/postJson/getJs
       definitions.push(path.relative(ROOT, file).split(path.sep).join('/'));
     }
   }
-  assert.deepEqual(definitions, ['src/client/common/http.ts'], 'readJson/postJson/getJson 的定义点必须只剩一处');
+  assert.deepEqual(definitions, ['src/client/common/infra/http.ts'], 'readJson/postJson/getJson 的定义点必须只剩一处');
 });
 
 test('guard-04 路由前缀字面量只在 common/routes.ts（客户端单点化）', () => {
@@ -159,5 +159,5 @@ test('guard-04 路由前缀字面量只在 common/routes.ts（客户端单点化
       carriers.push(path.relative(ROOT, file).split(path.sep).join('/'));
     }
   }
-  assert.deepEqual(carriers, ['src/client/common/routes.ts'], '客户端只允许 routes.ts 持有路由字面量（其余一律引用常量）');
+  assert.deepEqual(carriers, ['src/client/common/infra/routes.ts'], '客户端只允许 routes.ts 持有路由字面量（其余一律引用常量）');
 });

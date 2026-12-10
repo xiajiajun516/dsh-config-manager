@@ -8,7 +8,7 @@
 import type { DataDirHint } from '../../../core/types.ts'
 import type { UiT } from '../../../ui/i18n.ts'
 import { renderDataDirHints } from '../../../ui/data-dir-hints.ts'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 export interface DataDirHintsProps {
   /** 结构化原因（`ExportSection.hints`；缺省 = 旧宿主 / 生产端未接 ⇒ 不渲染） */

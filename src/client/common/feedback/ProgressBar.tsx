@@ -15,7 +15,7 @@ import { computeProgressView, progressBarMode } from './progress-view.ts'
 import type { RunProgress } from './progress-view.ts'
 import type { UiT } from '../../../ui/i18n.ts'
 import { redact } from '../../../security/redaction.ts'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 export interface ProgressBarProps {
   /** 当前进度事件（null = 未开始）；普通 ProgressEvent 亦兼容 */

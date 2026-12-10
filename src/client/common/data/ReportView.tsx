@@ -28,7 +28,7 @@ import { redact } from '../../../security/redaction.ts'
 import type { UiT } from '../../../ui/i18n.ts'
 import { Badge, Button } from '../primitives/ui.tsx'
 import { DataDirHints } from './DataDirHints.tsx'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 export type ReportViewKind = 'export' | 'import'
 

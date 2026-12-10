@@ -66,9 +66,9 @@ test('UI-08 分区显示名：sectionLabel 经翻译器返回字典文案（缺�
  * `MarketImportReview` 这一个组件，所以只需登记它（两处调用点不再各写一棵树）。
  */
 const CALLERS = [
-  new URL('../export/ExportView.tsx', import.meta.url),
-  new URL('../import/ImportWizardView.tsx', import.meta.url),
-  new URL('../market/MarketImportReview.tsx', import.meta.url),
+  new URL('../../export/ExportView.tsx', import.meta.url),
+  new URL('../../import/ImportWizardView.tsx', import.meta.url),
+  new URL('../../market/MarketImportReview.tsx', import.meta.url),
 ]
 
 /** 抽取每个 `<ContentPicker` 的 JSX 片段（到 `/>` 或 `</ContentPicker>` 止）。 */

@@ -32,7 +32,7 @@ import { Modal } from '../primitives/Modal.tsx'
 import { ProgressBar } from '../feedback/ProgressBar.tsx'
 import { toast } from '../feedback/toast-store.ts'
 import { redact } from '../../../security/redaction.ts'
-import css from '../config-manager.module.css'
+import css from '../../config-manager.module.css'
 
 /**
  * 宿主/错误文本渲染前统一过 redact（AGENTS.md §UI 硬性规则 7；client-F4）。

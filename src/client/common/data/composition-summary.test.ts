@@ -23,8 +23,8 @@ import { fileURLToPath } from 'node:url'
 
 import { en, zh } from '../../locales.ts'
 
-const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
-const picker = fs.readFileSync(path.join(ROOT, 'src/client/common/ContentPicker.tsx'), 'utf8')
+const ROOT = fileURLToPath(new URL('../../../..', import.meta.url))
+const picker = fs.readFileSync(path.join(ROOT, 'src/client/common/data/ContentPicker.tsx'), 'utf8')
 const view = fs.readFileSync(path.join(ROOT, 'src/client/export/ExportView.tsx'), 'utf8')
 
 test('G-02 守卫：选择器 footer 与导出页卡片共用 export.compositionPartial（同一口径）', () => {

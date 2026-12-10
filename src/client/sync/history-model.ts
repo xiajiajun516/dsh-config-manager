@@ -53,7 +53,10 @@ export function formatDateTimeFull(iso: string): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
-  return d.toLocaleString();
+  // 2026-12-09 还原（library-page 稿）：稿写的是固定 `YYYY-MM-DD HH:mm`，
+  // 而 toLocaleString() 跟随系统 locale（zh-CN 会给 `2026/12/7 21:30:00`，秒与斜杠都不对）。
+  const pad = (v: number): string => String(v).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 /* ---------------------------------------------------------------- 自动同步记录投影 */
