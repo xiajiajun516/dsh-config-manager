@@ -26,6 +26,7 @@ import type { ConfigManagerApi } from '../api.ts'
 import type { ImportResult, ItemResolution } from '../../core/types.ts'
 import type { SectionId } from '../../schema/types.ts'
 import { Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle, Segmented } from '../common/primitives/ui.tsx'
+import { MarketPageHead } from './MarketPageHead.tsx'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { InspectIcon } from '../common/primitives/Icon.tsx'
 import { Skeleton, SkeletonList } from '../common/feedback/Skeleton.tsx'
@@ -431,6 +432,17 @@ export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, ope
           : `${css.viewBody} ${css.marketView}`
       }
     >
+      {/* 页头：稿 `.mc-head` 562×44。**本轮挂载已撤**：实测 market-browse 25.4 → 25.96（+0.56pp 变差）。
+          原因：稿的内容起点比实现低 62px，但实现顶上还多一条 `Segmented` 段条（稿在该位置只有面包屑），
+          只补 44px 页头会把已有内容推离、而不是对齐。组件与 CSS 已就绪（`MarketPageHead.tsx`），
+          等「段条是否也算稿的一部分」定了再挂。 */}
+      {state.subView === 'browse' && (
+        <MarketPageHead
+          backLabel={t('head.backLibrary')}
+          onBack={() => { runStore.patch({ panel: 'library' }) }}
+          title={t('section.label')}
+        />
+      )}
       {/* 子视图切换（§4.6）：浏览市场 / 我的配置（低频面板状态镜像 runStore，切 tab/刷新不丢） */}
       <Segmented
         items={[

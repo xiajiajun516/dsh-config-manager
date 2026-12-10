@@ -59,6 +59,8 @@ export const zh = {
   'detail.impact.restart': '需重启 DSH 生效',
   'detail.import': '确认导入',
   'detail.back': '返回列表',
+  'head.backLibrary': '返回产物库',
+  'head.backMyconfigs': '返回我的配置',
   // 条目导入审阅（2026-09：市场通道与导入页**同一套**选择语义 —— 级联树、默认全选、
   // 「全选」含高风险分区；风险由就地警示 + 免责声明 + 导入前快照 + 导入后回滚承担。
   // 原「逐分区批准（高风险默认不勾）」的 detail.approval.* / detail.noApproval 键随之删除。）
@@ -325,6 +327,8 @@ export const en: Record<keyof typeof zh, string> = {
   'detail.impact.restart': 'DSH restart required',
   'detail.import': 'Confirm import',
   'detail.back': 'Back to list',
+  'head.backLibrary': 'Back to artifacts',
+  'head.backMyconfigs': 'Back to my configs',
   // Item import review (2026-09: the market channel now shares the import page's selection
   // semantics — cascade tree, select-all by default, "Select all" includes high-risk sections;
   // risk is carried by the inline warning + disclaimer + pre-import snapshot + rollback).

@@ -7937,6 +7937,38 @@ button.profileRowMain:hover {
   box-shadow: 0 1px 2px color-mix(in srgb, var(--cm-text-1) 8%, transparent);
 }
 
+/* —— 市场页头（2026-12-10 夜间批；值取自稿 `.mc-head` DOM 实测，见 `night-market-list.md` §6.1）——
+   稿三屏（browse / detail / install）都有这条 562×44 页头，实现三屏都没有 ⇒ 下方整体上移 40~79px。
+   作用域挂在市场页根上（`.marketView` / `.marketReviewPage`），不动 `viewBody` 基类（19 处共用）。 */
+.marketView .marketHead,
+.marketReviewPage .marketHead {
+  display: flex;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 8px;
+  min-height: 44px;
+  padding: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--cm-line-1) 12%, transparent);
+}
+/* 稿：返回链 85×26（install 97）、12.5 / 500 / 行高 12.5 / 左右 10 */
+.marketView .marketHeadBack,
+.marketReviewPage .marketHeadBack {
+  min-height: 26px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 12.5px;
+}
+/* 稿：标题 15 / 600 / 行高 22.5（= 15 × 1.5，走比例避免新增 px 档） */
+.marketView .marketHeadTitle,
+.marketReviewPage .marketHeadTitle {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+/* 稿 `.mc-page` 的 gap 是 10、实现 `viewBody` 是 8 —— 实测单独改这条会让 market-browse **变差 +0.56pp**，
+   所以**不写**（稿的间距观感靠页头补齐，不靠拉大块间距）。 */
+
 /* —— 导出页「分区构成」作用域（2026-12-09 夜间批；值取自稿 computed，见 `night-export-breakdown.md` §4）——
    这一块占该屏差异的 77%（9.61pp / 12.46），而且**没有缺元素，全是值差**：
    行 `4px 0 → 6px 14px`、`grid → flex`、gap `10 → 12`、字号 `12 → 12.5` / 行高 `21 → 18.75`、
