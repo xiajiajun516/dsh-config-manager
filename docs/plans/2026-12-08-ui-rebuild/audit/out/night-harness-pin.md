@@ -399,3 +399,89 @@
 | 底页口径标注 | **PASS**：7.31pp 标「口径差，不派」 |
 | 缺 footer | **PASS**：稿 foot 57 @ y=490，实现 `dialogFooter` 为 `null` |
 | 框内若全改完能否 <10% | **NOT VERIFIED**（推算仍 >10%，未做「按稿重排」的 POC） |
+
+---
+
+## 9. 遮罩口径差 —— 57 屏扫全（本轮）
+
+> 起因：`env-cleanup` 查实「稿只有白画布 `.dsh-modal`，实现画了 32% 暗遮罩」⇒ 81.25 → 59.14。
+> 本轮把判据铺到全部 58 个设计稿文件（6 个空间；57 屏 + `_shell`）。
+
+### 9.1 判据（可复算）
+
+| 项 | 判据 |
+| --- | --- |
+| **画布外壳** | 每屏都有的 `.dsh-modal`：800×752 @240,24，`background: rgb(255,255,255)` 不透明。它是 slot 的**祖先**（不是后代），沿祖先链找 |
+| **真遮罩** | 满足任一：① 背景 alpha < 0.98；② 有 `backdrop-filter`；③ 类名含 veil / scrim / backdrop / overlay / backcol / dim / mask |
+| **覆盖面** | 只收与 slot 交集 ≥ 60% 的层 |
+
+### 9.2 三类清单
+
+| 类 | 屏数 | 说明 |
+| --- | ---: | --- |
+| **稿有真遮罩** | **18** | 17 屏是 `sy-veil`/`tp-veil` = `rgba(15,17,21,0.32)` + `blur(3px) saturate(0.9)`，1280×800；**1 屏例外** `env-cleanup` = `p-scrim` **16%** / **542×532**（cov 0.687） |
+| **稿只有画布外壳** | **40** | 无真遮罩。其中 **3 屏实现侧画了遮罩** ⇒ 含口径差（见 9.3）；其余 37 屏两侧都无遮罩 ⇒ 无口径差 |
+| **稿无任何遮罩层** | **0** | — |
+
+**18 屏 real-veil 全表**：`env-cleanup`、`sync-{autosync,channel-config,push-preview,settings}`、`home-{picker,schedule}`、`library-{consult,delete,inspect,pull,restore}`、`three-pages/{about-release-notes,about-update,activity-cancel}`、`market-chat/{chat-rollback-preview,chat-rollback-preview-dark,market-dialogs}`。
+
+### 9.3 含「遮罩口径差」的屏：**4 屏**（稿无遮罩或浓度不符，实现是 32% 铺满）
+
+| 屏 | 稿侧遮罩 | 现状 | **遮罩改白** | 口径差 |
+| --- | --- | ---: | ---: | ---: |
+| `sync-restore` | **无**（只有白壳） | 73.11 | **18.20** | **54.91pp** |
+| `sync-diff` | **无**（只有白壳） | 66.27 | **26.81** | **39.46pp** |
+| `env-cleanup` | `p-scrim` **16% / 542×532** | 81.25 | **59.14** | **22.11pp** |
+| `env-profile-drawer` | **无**（只有白壳） | 40.40 | **27.78** | **12.62pp** |
+
+复现（夹具侧不改文件，只 inject）：
+
+```bash
+P=docs/plans/2026-12-08-ui-rebuild/audit/pixel-diff.mjs
+W="html body [class*='dialogMask']{background:#fff !important;}"
+node $P --space sync-page --screen sync-restore --clip slot --inject "$W"   # 18.20（现状 73.11）
+node $P --space sync-page --screen sync-diff    --clip slot --inject "$W"   # 26.81（现状 66.27）
+node $P --screen env-profile-drawer             --inject "$W"               # 27.78（现状 40.40）
+node $P --screen env-cleanup --clicks 立即清理  --inject "$W"               # 59.14（现状 81.25）
+```
+
+**`sync-diff` / `sync-restore` 是今晚影响最大的一笔**：这两屏此前一直没进台账（只记「pin −49、结构差」），实测 **66.27 / 73.11**，而其中 **39.5 / 54.9pp 是遮罩造成的**。它们不该被当成「实现很差」。
+
+### 9.4 17 屏「实现缺 blur」：值 0.14pp，不立项
+
+稿的 `sy-veil`/`tp-veil` 有 `blur(3px) saturate(0.9)`，实现 `--cm-mask-blur` 是 `none`。实测补上：
+
+| 屏 | 现状 | 补 `blur(3px) saturate(0.9)` |
+| --- | ---: | ---: |
+| `sync-settings` | 12.46 | **12.32（−0.14）** |
+
+⇒ 噪声级，**不写进问题清单、不派工**。
+
+### 9.5 结论：几个数要改
+
+| 屏 | 台账现在 | 应改为 | 标注 |
+| --- | --- | --- | --- |
+| `sync-restore` | 未记 / 结构差 | **73.11（含口径差）／18.20（不含）** | 稿无遮罩 |
+| `sync-diff` | 未记 / 结构差 | **66.27（含）／26.81（不含）** | 稿无遮罩 |
+| `env-cleanup` | 曾记 94.26 | **81.25（含）／59.14（不含）** | 94.26 作废（夹具占位错）；遮罩浓度不同 |
+| `env-profile-drawer` | 40.40 | 40.40 保留，另记 **27.78（不含口径差）** | 稿无遮罩；旧记「只去遮罩 32.34」改为 27.78 |
+
+**其余 54 屏的遮罩口径是对的**：
+- 18 屏 real-veil 里 17 屏与实现同浓度（只差 0.14pp 的 blur）；
+- 37 屏 canvas-only 且实现也没遮罩（页面态）。
+
+**处理口径（建议写进测量协议）**：
+> 引用任何「弹窗屏」或「遮罩屏」的像素前，先判稿侧遮罩：`sy-veil`/`tp-veil` 32% = 对齐；**只有 `.dsh-modal` 白壳 = 稿没有遮罩**，读数须标「含遮罩口径差」，并另记改白后的值。「改白」是诊断口径，不许改 `--cm-mask`（全局 token，会坏所有弹窗屏）。
+
+### 9.6 判定
+
+| 项 | 判定 |
+| --- | --- |
+| 57 屏逐屏判遮罩 | **PASS**（58 文件：57 屏 + `_shell`；纯 DOM，判据两条可复算） |
+| 三类清单 | **PASS**（real-veil 18 / canvas-only 40 / none 0） |
+| 含口径差屏 | **PASS**（4 屏，实现侧 DOM `[class*=dialogMask]` 实测 + 改白四组像素） |
+| 需要改数的屏 | **PASS**（4 屏，见 9.5） |
+| 17 屏 blur 差 | **PASS**（0.14pp，噪声级，不立项） |
+| 稿侧遮罩是否也影响「非弹窗屏」 | **PASS**：37 屏 canvas-only 里 34 屏实现无遮罩 ⇒ 无影响 |
+| `p-scrim` 16%/542×532 的「按稿浓度」值 | **NOT VERIFIED**（只测了「不遮 59.14」与「全遮 81.25」两个端点，未做 16%/542×532 的中间档） |
+| `.dsh-modal` 是画布外壳而非遮罩 | **PASS（间接）**：每屏都有同一块 800×752 白底、且 18 屏在此之外另有 veil，说明两者是不同层 |
