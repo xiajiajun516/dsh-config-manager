@@ -37,10 +37,12 @@ const argv = process.argv.slice(2)
 const positional = []
 let settle = 900
 let props = PROPS
+let inject = null
 for (let i = 0; i < argv.length; i += 1) {
   const a = argv[i]
   if (a === '--settle') { settle = Number(argv[i + 1]); i += 1 }
   else if (a === '--props') { props = argv[i + 1].split(',').map((s) => s.trim()); i += 1 }
+  else if (a === '--inject') { inject = argv[i + 1]; i += 1 }
   else positional.push(a)
 }
 const [screen, ...restSel] = positional
@@ -54,6 +56,10 @@ const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 562, height: 664 } })
 await page.goto(pathToFileURL(join(HARNESS, `${screen}.html`)).href)
 await page.waitForTimeout(settle)
+if (inject !== null) {
+  await page.addStyleTag({ content: inject })
+  await page.waitForTimeout(180)
+}
 
 const out = await page.evaluate(({ sel, names }) => {
   const els = [...document.querySelectorAll(sel)]
