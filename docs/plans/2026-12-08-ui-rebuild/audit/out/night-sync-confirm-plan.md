@@ -1,0 +1,142 @@
+# `sync-confirm` 手风琴 + tag 结构方案（12.86%，差 2.86pp）
+
+- 只出方案，不改代码。基线 `HEAD 3d7fac12`（文档）/ 夹具包 `01:12:07`
+- 像素块级构成见 `night-sync-final.md` §3.5.1：`sy-conf-list` **7.57pp**（占屏 63.25%、块内残差 11.97%）是主块，其余四块合计 3.61 + 块外 1.68
+
+---
+
+## 0. 结论先行：**主块不是「缺手风琴」，是夹具只喂了一类分区**
+
+实现**已经有**分组 + 折叠 + 组头：
+
+- `SyncConfirmView.tsx:136` `groupSyncConfirmItems(displayItems)`；`:138` `const [collapsed, setCollapsed] = useState(...)`；`:331` `const open = collapsed[group.key] !== true`
+- `src/ui/sync/sync-confirm-groups.ts:30` `export type SyncConfirmGroupKey = SectionId | 'danger' | 'unknown'` —— **分组键就是 `SectionId`（= `item.adapter`）**，本来就是按分区分的
+
+而夹具的 11 项**全部 `adapter: 'settings'`**，所以 DOM 里只出**一组**「设置 11 项」；稿是**三组**（配置 3 / 插件 4 / 会话 2）。
+
+⇒ 7.57pp 里最大的一块是**夹具数据单分区**造成的「1 组 ↔ 3 组」，不是渲染单元缺失。**先补夹具数据的收益比改代码大、风险为零。**
+
+---
+
+## 1. 稿的形态取证（`sync-confirm.html`，`data-state=decide`，手测 DOM）
+
+```
+.sy-conf-list  grid / gap 8 / h 420 / rows 146.75 · 32.75 · 99.75
+├ .sy-conf-group  147   「配置 3 项」
+│   ├ .sy-conf-gh  31   pad 6px 10? → 实测 6px 12px / 12.5px / lh 18.75   ← 组头：分区名 + 计数
+│   ├ .sy-conf-item 46  pad 7px 12px / 13px / lh 19.5   「config/settings.json · 冲突 · 看三方」
+│   ├ .sy-conf-item 34  「config/ui.json · 修改」
+│   └ .sy-conf-item 34  「config/cordis.patch.yml · 修改」
+├ .sy-conf-group   33   「插件 4 项」  ← **折叠**：组头 31 在，4 个 item 高度全 0
+└ .sy-conf-group  100   「会话 2 项」
+    ├ .sy-conf-gh  31
+    ├ .sy-conf-item 33
+    └ .sy-conf-item 34
+```
+
+**要点**：
+
+| 项 | 值 |
+| --- | --- |
+| 组数 | **3**（配置 / 插件 / 会话） |
+| 组头 | **31 高**，`padding 6px 12px`，`12.5px / 18.75px`；内容 = **分区名 + 计数**（如「配置 3 项」） |
+| 行高 | **34**（普通）/ **46**（冲突行，多一个「看三方」按钮） |
+| 行内距 | `padding 7px 12px`，文字 `13px / 19.5px` |
+| 行内 tag | **三种**：`冲突` / `修改` / `新增`（跟在路径后面的小徽章） |
+| 折叠 | **有**：插件组只留组头 |
+| 批量动作位置 | **顶部独立一行** `.sy-conf-sum`（32 高：全部保留本地 / 全部用远端），**不在组头里** |
+
+---
+
+## 2. 实现的现状（`sync-confirm.html` 夹具，`sync-confirm` 空间）
+
+```
+[data-cm-dialog] → taskBody → viewBody 805
+├ wizardStepperRow 25   （步骤条 4 步：逐项确认 / 确认 / 执行 / 完成）
+├ blockStack 693
+│   ├ statRow 18        （4 枚 badge：兼容性：优秀 / 需人工决策 / 采用远端 8/9 / 警告 × 1）
+│   ├ hint 17           （勾选 = 导入该项…）
+│   ├ actionRow 28      （全部保留当前配置 / 全部使用备份配置 + hint）
+│   └ conflictList 557
+│       └ conflictGroup 557  **一组**：「设置 11 项 未采纳 | 全部保留本机 | 全部用远端 | 冲突 | 警告 | config/settings.json…」
+└ actionRow resultFooter 39  （下一步 / 取消）
+```
+
+| 稿 | 实现 | 差 |
+| --- | --- | --- |
+| 3 组（配置/插件/会话） | **1 组**（设置 11 项） | **夹具数据只有 settings** |
+| 组头 = 分区名 + 计数 | 组头 = 分区名 + 计数 + **未采纳** + **两枚批量按钮** | 组头内容多 3 项 |
+| 批量按钮在顶部 `.sy-conf-sum` | 批量按钮在**组头里**（顶部是 `statRow` 的 4 枚 badge） | 位置不同 |
+| 行 34 / 46，pad 7 12，13/19.5 | 未逐行量（`conflictGroup` 内部未展开） | **NOT VERIFIED** |
+| 行内 tag 冲突/修改/新增 | 未确认是否渲染 | **NOT VERIFIED** |
+| 有 `.sy-field`「出错时整体回滚」 | 未见（需核 `SyncConfirmView` 是否有该开关） | **NOT VERIFIED** |
+| 底部 34「取消 / 执行导入 9 项」 | 39「下一步 / 取消」 | 文案与高度 |
+
+---
+
+## 3. 改法：三批，按「成本 / 风险」排
+
+### P1（**先做，零实现风险**）：夹具补多分区数据
+
+把夹具的 11 项拆成稿的三组：`settings` 3 项 / `plugins` 4 项 / `sessions` 2 项；组头计数与稿一致（3 / 4 / 2）。
+
+- 改动面：**只动 `sync-page-screens.tsx` 的 confirm 数据**，不碰 `src/**`
+- 为什么先做：分组逻辑已在（`SyncConfirmGroupKey = SectionId`），一行数据就能出 3 组；这一步能把「组数」这个最大结构差消掉，且**不可能改坏实现**
+- 验收：DOM 里应出现 3 个 `conflictGroup`；`sy-conf-list` 块残差应显著下降；整槽位与「清单区」两个口径都要给（陷阱 8：整块纵向位移时整槽位失明）
+
+### P2（要动 tsx，1 处）：把批量按钮从组头移到顶部
+
+- 稿：组头只有「分区名 + 计数」；批量动作在顶部 `.sy-conf-sum`（32 高、两个按钮）
+- 实现：批量按钮在**每个组头**里（`SyncConfirmView.tsx:330` 起的组头 JSX），顶部是 4 枚 badge
+- 改法：组头删掉「未采纳 + 两枚按钮」；把 `全部保留当前配置 / 全部使用备份配置` 提到 `statRow` 下方一行（与稿的 `sy-conf-sum` 同位置）。`countBulkDecidable(group, isBulkDecidable)` **语义不变**，只是渲染位置变——注意 `isBulkDecidable` 的覆盖规则（§AGENTS「批量按钮覆盖全部确认项、只排除 Error」）不要顺手改
+- 风险：组头高度会从「带按钮」降到 31，等于把 3 个组头各缩一截——**这是纵向位移改动，必须两口径**
+
+### P3（要动 tsx，1 处）：行内 tag 与行高
+
+- tag：`SyncConfirmItem.kind: PlanItemKind` 已经能区分 `冲突 / 修改 / 新增`（`src/core/types.ts:863`），徽章文案走字典
+- 行高：稿 34（`padding 7px 12px` / `13px / 19.5px`），冲突行 46（多一个「看三方」）
+- 风险：行高是**全列表纵向位移**，先量 P1/P2 后的行高再定，不要一次把三批混做
+
+---
+
+## 4. 预期与能否进门
+
+差 2.86pp 就进门（10.00）。主块 `sy-conf-list` 7.57pp：
+
+| 批 | 收多少（推算） | 依据 |
+| --- | --- | --- |
+| P1 夹具补三组 | **2~4pp** | 组数 1↔3 是最大结构差；每缺一组 = 31 组头 + 若干行错位 |
+| P2 批量按钮归位 | 0.5~1.5pp | 3 个组头各少 2 枚按钮 + 顶部多一行 32 高 |
+| P3 tag + 行高 | 1~2pp | 行内徽章 + 行高 34/46 |
+
+⇒ **P1 单独就有可能把 12.86 推到 9~11**；P1+P2 进门的概率明显。但三项都是**推算**，按今晚规律（window 内多次落空），**必须以两口径实测为准**。
+
+**一条注意**：稿的 `sy-conf-list` 只 420 高（三组 + 折叠），实现 557（一组 11 行平铺）——补三组后实现会**变矮**，底部 `actionRow` 上移，**整屏纵向重排**。这正是「整槽位对纵向位移失明」的场景，验收必须同时给整槽位与清单区/卡区两个数。
+
+---
+
+## 5. 与 `sync-conflict` 的耦合判断（重要）
+
+**结论：CSS 外壳同名，但渲染路径不共用 —— 改 confirm 的分组渲染不会动 conflict。**
+
+| 证据 | 结果 |
+| --- | --- |
+| `SyncConflictDetail.tsx` 里搜 `conflictGroup` / `conflictList` / `groupSyncConfirmItems` | **0 命中** |
+| 共用的是**类名**（`css.conflictGroup`，`SyncConfirmView.tsx:326` 注释说明「conflictGroup* 外壳与同一套排序」指的是命名与排序，不是同一组件） | 只共样式类 |
+| `groupSyncConfirmItems` 只有 `SyncConfirmView` 一个消费者 | 分组逻辑单点 |
+
+⇒ 改组头/行渲染只影响 `sync-confirm`；**但若为 P2/P3 新增 CSS 类，命名不要落到 `conflictGroup` 上**（那会连带影响正在 10.45 的 `sync-conflict`），新类走 `confirm*` 前缀。
+
+---
+
+## 6. 判定
+
+| 项 | 判定 |
+| --- | --- |
+| 稿形态取证（3 组 / 组头 31 / 行 34·46 / pad 7 12 / tag 三种 / 折叠 / 批量在顶部） | **PASS**（DOM 实测，含第二组折叠 h=0） |
+| 实现现状（已有分组 + 折叠；组头多 3 项；1 组因为数据单分区） | **PASS**（`SyncConfirmView.tsx:136/138/331` + `sync-confirm-groups.ts:30` 源码定位） |
+| 分组键可用（`SectionId` = `adapter`） | **PASS**：`SyncConfirmGroupKey = SectionId \| 'danger' \| 'unknown'` |
+| 改法三批与验收 | **PASS**（P1 零实现风险） |
+| 与 conflict 的耦合 | **PASS**：`SyncConflictDetail` 0 命中，只共样式类名 |
+| 实现侧行高 / tag 是否渲染 / 「整体回滚」开关 | **NOT VERIFIED**（`conflictGroup` 内部未展开，需再探一层） |
+| 三批各自的真实像素 | **NOT VERIFIED**（全是推算） |
