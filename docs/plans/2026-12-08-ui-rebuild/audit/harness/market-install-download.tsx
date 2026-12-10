@@ -19,8 +19,11 @@
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { MyConfigsInstall } from '../../../../../src/client/market/MyConfigsInstall.tsx'
+import { MarketPageHead } from '../../../../../src/client/market/MarketPageHead.tsx'
+import { Button, SectionTitle } from '../../../../../src/client/common/primitives/ui.tsx'
 import { zh as marketZh } from '../../../../../src/client/market/market-locales.ts'
 import { makeUiT } from '../../../../../src/ui/i18n/i18n.ts'
+import css from '../../../../../src/client/config-manager.module.css'
 
 const uiT = makeUiT('zh')
 
@@ -86,12 +89,85 @@ function DownloadBody({ t, uiT: ui }: { t: any, uiT: any }) {
   )
 }
 
-export const MARKET_INSTALL_DOWNLOAD_SCREENS = ['market-install-download']
+export const MARKET_INSTALL_DOWNLOAD_SCREENS = ['market-install-download', 'market-install-real', 'market-install-head']
+
+/* =========================================================================
+ * 真实路径复现（2026-12-10 夜，Chief 要求）
+ *
+ * 为什么：`market-install-download` 直接渲染 `MyConfigsInstall`，**绕过了**
+ * `MyConfigsView.tsx:778-789` 的 installOpen 分支 —— 那条分支其实有一条 `headRow`
+ * （`SectionTitle('条目详情', itemId)` + 返回按钮「返回我的配置」）。所以旧夹具的 8.38% 里
+ * 「页头带 52.81%」含**夹具偏差**，不能全算成「补页头的收益」。
+ *
+ * 本文件因此给两个新变体，结构**照实现抄、不照稿**：
+ *   `market-install-real` —— 完全按 `:778-789` 复现：`viewBody > headRow > MyConfigsInstall`
+ *   `market-install-head` —— 同上，但把 `headRow` 换成 `MarketPageHead`（返回「返回我的配置」+ 「配置市场」）
+ *
+ * 两个变体只差 `headRow` ↔ `MarketPageHead` 这一处 ⇒ 它们的差就是**页头批次的真实收益**
+ * （并顺带含「返回按钮 28 → 26 高」那 2px）。
+ * ========================================================================= */
+function installNode(t: any, ui: any) {
+  return (
+    <MyConfigsInstall
+      install={install}
+      installRef={{ current: install }}
+      pickerSelection={null}
+      repoUrl="xiajiajun516/dsh-market"
+      importApi={api}
+      t={marketT}
+      cmT={t}
+      uiT={ui}
+      patchInstall={() => {}}
+      onBack={() => {}}
+      onRetry={() => {}}
+    />
+  )
+}
+
+/** 真实路径：照 `MyConfigsView.tsx:778-789` 逐行复现（title/subtitle/按钮文案都用实现里的键）。 */
+function RealBody({ t, uiT: ui }: { t: any, uiT: any }) {
+  return (
+    <div className={css.viewBody}>
+      <div className={css.headRow}>
+        <SectionTitle title={marketT('detail.title')} subtitle={install.itemId} />
+        <span className={css.statusSpacer} />
+        <Button disabled={false} onClick={() => {}}>{marketT('myconfigs.wizard.back')}</Button>
+      </div>
+      {installNode(t, ui)}
+    </div>
+  )
+}
+
+/** 真实路径 + 换成 `MarketPageHead`（页头批次落地后的样子）。 */
+function HeadBody({ t, uiT: ui }: { t: any, uiT: any }) {
+  return (
+    <div className={css.viewBody}>
+      <MarketPageHead
+        backLabel={marketT('myconfigs.wizard.back')}
+        onBack={() => {}}
+        title={marketT('section.label')}
+      />
+      {installNode(t, ui)}
+    </div>
+  )
+}
 
 export function renderMarketInstallDownloadScreen(screen: string, root: HTMLElement, t: any, uiTArg?: any): boolean {
-  if (screen !== 'market-install-download') return false
-  freezeClock()
-  const r: Root = createRoot(root)
-  r.render(<DownloadBody t={t} uiT={uiTArg ?? uiT} />)
-  return true
+  const ui = uiTArg ?? uiT
+  if (screen === 'market-install-download') {
+    freezeClock()
+    createRoot(root).render(<DownloadBody t={t} uiT={ui} />)
+    return true
+  }
+  if (screen === 'market-install-real') {
+    freezeClock()
+    createRoot(root).render(<RealBody t={t} uiT={ui} />)
+    return true
+  }
+  if (screen === 'market-install-head') {
+    freezeClock()
+    createRoot(root).render(<HeadBody t={t} uiT={ui} />)
+    return true
+  }
+  return false
 }
