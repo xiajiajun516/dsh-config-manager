@@ -741,3 +741,92 @@ node $P --screen env-cleanup --clicks 立即清理  --inject "$W"               
 | 16% 不生效的解释 | **PASS**：computed 已变（0.16）、像素不变 ⇒ 阈值二值判定饱和 |
 | 补结果渲染单元后的真实像素 | **NOT VERIFIED**（14~17 是推算） |
 | 32% 档下「宽负收益」与 16% 档「宽正收益」的矛盾 | **PASS 已解释**：浓度未对齐时几何收益不可信；但未做「浓度 × 宽度」全矩阵 |
+
+---
+
+## 13. `env-cleanup` 补 `done` 档结果渲染的规格（本轮，只出规格）
+
+> 前提：33.66 → 尺寸补齐（高 261 + 宽 464）**20.79**。剩 20.79 里，`done` 档没渲染是主块之一（第 340..436 带 13.86pp）。
+> 推算落点 **14~17%**（未做 POC）。理论下限 ~12.3（与弹窗无关的底页差）。
+
+### 13.1 稿 `done` 档要渲染什么（逐项，`.tmp/design/environment-page/env-cleanup.html:117-135`）
+
+| # | 元素 | 稿的内容 | 结构 |
+| --- | --- | --- | --- |
+| 1 | 头 label | `已清理` | `ev-card-head` 左 |
+| 2 | 头 badge | `释放 362 MB` | `ev-badge[data-kind=ok]` 右 |
+| 3 | meta 行 | `删除 758 个文件 · 跳过 2 项` | `ev-meta` |
+| 4 | 明细行 1 | `临时暂存\old.tmp` + `本来就不存在（不计失败）` | `p-plan`：mono 路径 + meta |
+| 5 | 明细行 2 | `市场缓存\lock` + `被占用，已跳过` | `p-plan`：mono 路径 + `badge[warn]` |
+| 6 | hint 行 | `遗留数据不参与清理，需自行处理 —— 去空间页` | `ev-hint` + `ev-link` |
+
+弹窗整体 **464×261**（§2 实测）。
+
+### 13.2 数据来源三分栏（源码已核）
+
+回执类型 `DiskUsageCleanupResult`（`src/ui/shell/types.ts:275-293`）：
+
+```ts
+removed: number          // 删除条目数（文件 + 目录）
+freedBytes: number       // 释放字节数
+freedByArea: Partial<Record<string, number>>  // 子区 id → 字节
+errors: number           // 单项失败数
+detail: string[]         // **逐条删除记录**（相对 dataDir 的描述 + 字节数）
+report: DiskUsageReport  // 清理后体检
+```
+
+| 稿元素 | 数据 | 判定 |
+| --- | --- | --- |
+| `释放 362 MB` | **`freedBytes`** | **现成**（`formatBytes` 已在用） |
+| `删除 758 个文件` | **`removed`** | **现成** |
+| `跳过 2 项` | **`errors`**（注释写「单项失败数」） | **现成**（语义即「跳过」；`cleanupOutcome` 的 `partial` 文案已在用） |
+| 明细行 1「本来就不存在（不计失败）」 | 需**逐项路径 + 分类**；`detail[]` 只记**已删除**的路径，不含被跳过项与原因 | **需新接口** |
+| 明细行 2「被占用，已跳过」 | 同上 | **需新接口** |
+| hint「遗留数据不参与清理」 | `report.legacy[]`（`DiskUsageLegacyEntry[]`，有 `relPath`/`path`/`unreadable`） | **需推导**：`legacy.length > 0` 即显示；文案需新字典键 |
+
+**⇒ 结论：三个数字全现成，两条明细行需宿主补 `skipped: { path, reason }[]`。**
+
+### 13.3 能画真数还是定态
+
+| 部分 | 能否真数 |
+| --- | --- |
+| 头部三处（已清理 / 释放量 / 删除+跳过） | **真数**（三个字段现成） |
+| 两条明细行 | **只能定态或省略**（路径与原因没有数据源）。若宿主补 `skipped[]`，可画真数 |
+| hint（遗留数据提示） | **真数**（`report.legacy` 判定），只需字典键 |
+
+### 13.4 建议字典键（zh/en 成对）
+
+| 键 | zh | en |
+| --- | --- | --- |
+| `environment.disk.clean.doneTitle` | `已清理` | `Cleaned` |
+| `environment.disk.clean.freed` | `释放 {size}` | `Freed {size}` |
+| `environment.disk.clean.counts` | `删除 {removed} 个文件 · 跳过 {skipped} 项` | `Removed {removed} files · skipped {skipped}` |
+| `environment.disk.clean.skippedAbsent` | `本来就不存在（不计失败）` | `Did not exist (not a failure)` |
+| `environment.disk.clean.skippedBusy` | `被占用，已跳过` | `In use, skipped` |
+| `environment.disk.clean.legacyHint` | `遗留数据不参与清理，需自行处理 —— ` | `Legacy data is not cleaned — ` |
+| `environment.disk.clean.legacyLink` | `去空间页` | `Open Space` |
+
+现有键 `diskUsage.clean.done` 只是 toast 文案（`{size}` + `{count}`），**不要复用**——它是「一句话」，稿这里是「结果卡」。
+
+### 13.5 结构改动清单（实施顺序）
+
+| 批 | 内容 | 验收 |
+| --- | --- | --- |
+| **P1** | 保留回执状态：`runCleanup` 成功后写 `lastCleanup = { removed, freedBytes, errors, report }`（现在只 `setReport` + toast）；`confirmOpen` 关闭后渲染结果块 | 结果块出现，三处真数正确 |
+| **P2** | 弹窗 `width 464 / height 261` + 结果块布局（`ev-card-head` / `ev-meta` / `p-plan` / `ev-hint` 同构） | 盒子 464×261；像素从 20.79 降 |
+| **P3** | hint 行（`report.legacy.length > 0` 时显示）+ 「去空间页」导航 | hint 出现且可点 |
+| **P4**（需宿主） | 回执补 `skipped: { path, reason: 'absent' \| 'busy' }[]`；两条明细行画真数 | 明细行有路径与原因 |
+
+**P1–P3 不依赖宿主改动，可先做；P4 需改宿主回执契约（`docs/contracts/`）**。
+
+### 13.6 判定
+
+| 项 | 判定 |
+| --- | --- |
+| 稿 `done` 档逐项 | **PASS**：6 项，含盒子 464×261 |
+| 数据来源三分栏 | **PASS**：`removed`/`freedBytes`/`errors` 现成；两条明细需新接口；hint 需推导 |
+| 能否真数 | **PASS**：三数是真数，明细只能定态或省略 |
+| 字典键建议 | **PASS**：7 键，zh/en 成对，不复用 toast 键 |
+| 分批 | **PASS**：P1–P3 不依赖宿主，P4 需契约变更 |
+| 补完后真实像素 | **NOT VERIFIED**：14~17 是推算（尺寸档 20.79 是实测上界） |
+| 明细行补真数后的收益 | **NOT VERIFIED**：未拆「两条明细」在 13.86pp 里的占比 |
