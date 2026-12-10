@@ -147,6 +147,20 @@ export function SyncChannelCard({
               同一条事实不再在卡上占 40px（信息仍在弹窗里，功能没少）。 */}
           {cs.syncSections.length === 0 && <Banner kind="warn">{t('mode.atLeastOne')}</Banner>}
           {gistRiskKey !== null && <Banner kind="warn">{t(gistRiskKey)}</Banner>}
+          {/* 卡体：稿是「标题 + 两行清单 + 一行动作」。清单按**分区**说 ——
+              数据面只有分区级（`pushPreview.sections`），没有逐文件清单，不编文件名。 */}
+          <div className={css.syCardHead}>
+            <h2 className={css.syCardTitle}>
+              {t('syncflow.pendingSections', { n: String(cs.syncSections.length) })}
+            </h2>
+          </div>
+          <div>
+            {cs.syncSections.slice(0, 2).map((id) => (
+              <div key={id} className={css.syFileRow}>
+                <span className={css.syFile}>{handlers.sectionName(id as SectionId)}</span>
+              </div>
+            ))}
+          </div>
           {/* 动作行：稿是一行三枚（从远端拉取 / 推送到远端 / 先看差异），这里先落两枚方向按钮
               + 快照选择同排。旧实现是 `actionRow`（两枚等分整行），与稿的 32px 小按钮不同高。 */}
           <div className={css.syActs}>

@@ -15,7 +15,7 @@ import type { MoreMenuItem } from '../../common/primitives/MoreMenu.tsx'
 import type { SectionId } from '../../../schema/types.ts'
 import type { SyncStatusResponse } from '../api/sync-api.ts'
 import type { SyncChannel } from '../store/sync-view.ts'
-import { formatSyncStatusTimestamp, formatSyncUrlPreview, workdirStateKey, workdirStateBadgeKind } from '../../../ui/sync/sync-settings-view.ts'
+import { formatSyncStatusTimestamp, workdirStateKey, workdirStateBadgeKind } from '../../../ui/sync/sync-settings-view.ts'
 import { channelAutosyncBadgeView, needsGitToken, SYNC_CHANNEL_LABEL_KEY, unlandedReasonText } from '../store/sync-view.ts'
 import css from '../../config-manager.module.css'
 
@@ -105,14 +105,7 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
   const unlandedReason = unlanded?.show === true ? unlandedReasonText(statusInfo, channel) : null
   /** 分区名解析：拿不到取词器才退回 id（不让 undefined 把整行抹掉） */
   const sectionLabel = (id: SectionId): string => (unlanded === undefined ? id : unlanded.sectionName(id))
-  /** 事实行里的「当前远端」预览：按通道取那个真正标识远端的字段（gist 用 id，没有 URL） */
-  const previewRemote = channel === 'webdav'
-    ? webdavUrl
-    : channel === 's3'
-      ? s3Endpoint
-      : channel === 'gist'
-        ? gistId
-        : repoUrl
+  /** 稿的卡头不显示远端地址（在「配置」弹窗里看），所以不再派生预览串。 */
   // 未配置 = 矮态单行（UI v2 §2.2-3）：通道名 + 未配置徽章 + 配置入口。
   // 三行（标题 / 徽章行 / 按钮行）在四张卡里叠出约 100px 的空骨架，而未配置卡没有任何
   // 可读事实可放 —— 收成一行 ≈56px，四张卡才读得出「哪条没配」。断开与折叠体只属于已配置态。
@@ -131,8 +124,7 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
     )
   }
   /**
-   * `⋯` 菜单项（Mockup `sync-channel-menu.html` 的五条 + 产品独有的「裁决冲突」）。
-   *
+   * `⋯` 菜单项（Mockup `sync-channel-menu.html` 的五条 + 产品独有的「裁决冲突」）。   *
    * 用 `push` 而不是一次数组字面量，为的是**两条分隔线不会同时只剩一条**：
    * 「重试未落地的 N 个」是条件项，它不在时那块分隔线也不该在。
    * 分隔线是数据（`kind: 'separator'`，`MoreMenu` 2026-12-09 已支持），不是 CSS 伪元素 ——
@@ -143,6 +135,15 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
    * - 「裁决冲突」只在 `pendingMerge` 有值（`showMergeAction`）时出现，同一条纪律；
    * - 断开恒在且是 danger —— 危险动作不进折叠、不躲在二级页（`AGENTS.md` §8.11）。
    */
+  /** 卡头告警：稿没有徽章行，全部压成一枚红点，文字进 `title`（悬停/读屏可读）。 */
+  const headAlerts: string[] = []
+  if (channel === 'git' && statusInfo?.credentialConfigured !== true && needsGitToken(statusInfo?.repoUrl ?? '')) {
+    headAlerts.push(t('config.tokenMissing'))
+  }
+  for (const badge of autosyncView.badges) headAlerts.push(t(badge.key, badge.params) ?? '')
+  if (showWorkdirBadge && workdirKey !== null) headAlerts.push(t(workdirKey) ?? '')
+  const headAlert = headAlerts.filter((line) => line !== '').join(' · ')
+
   const menuItems: MoreMenuItem[] = [{ id: MENU_CONFIG, label: t('channel.open') }]
   if (onOpenSettings !== undefined) menuItems.push({ id: MENU_SETTINGS, label: t('mode.settingsOpen') })
   if (onOpenAutosync !== undefined) menuItems.push({ id: MENU_AUTOSYNC, label: t('channel.openAutosync') })
@@ -182,6 +183,10 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
         {pendingCount !== undefined && pendingCount > 0 && (
           <span className={css.syncCardStatus}>{t('syncflow.pendingCount', { n: String(pendingCount) })}</span>
         )}
+        {/* 告警红点：稿的卡头没有徽章行，所有告警压成一枚点，文字在 `title` 里（用户裁定）。 */}
+        {headAlert !== '' && (
+          <span className={css.syDotDanger} title={headAlert} aria-label={headAlert} role="img" />
+        )}
         {/* 上次同步是单条事实，贴标题行右端（见 .cardTitleRow 注释） */}
         <span className={css.statusSpacer} />
         <span className={css.factInline}>
@@ -215,36 +220,9 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
           </button>
         )}
       </div>
-      <div className={css.statRow}>
-        <span className={css.syncCardStatus}>{t('channel.configured')}</span>
-        {channel === 'git' && statusInfo?.credentialConfigured === true && (
-          <span className={css.syncCardStatus}>{t('config.tokenSaved')}</span>
-        )}
-        {/* 未配置令牌：拉取公开仓库仍可匿名成功，推送必失败（真机 128「Invalid username or token」）——
-            在点推送之前就说清楚，别让用户先把错误撞一遍。仅 http(s) 远端提示（本地/ssh 不需要令牌）。 */}
-        {channel === 'git' && statusInfo?.credentialConfigured !== true
-          && needsGitToken(statusInfo?.repoUrl ?? '') && (
-          <span className={css.syncCardStatus} data-tone="warn">{t('config.tokenMissing')}</span>
-        )}
-        {channel === 'webdav' && statusInfo?.webdav?.passwordConfigured === true && (
-          <span className={css.syncCardStatus}>{t('webdav.passwordSaved')}</span>
-        )}
-        {/* 云端点通道：只回 secretStored 布尔（密钥值永不回传），据此显示「已保存」徽章 */}
-        {channel === 's3' && statusInfo?.s3?.secretStored === true && (
-          <span className={css.syncCardStatus}>{t('cloud.secretSaved')}</span>
-        )}
-        {channel === 'gist' && statusInfo?.gist?.secretStored === true && (
-          <span className={css.syncCardStatus}>{t('cloud.tokenSaved')}</span>
-        )}
-        {/* issue #79：改仓库地址后工作副本仍指旧地址（下一轮同步会自动重指向）—— 在卡上直接可见 */}
-        {showWorkdirBadge && workdirKey !== null && workdirKind !== null && (
-          <span className={css.syncCardStatus} data-tone={workdirKind === 'warn' ? 'warn' : 'danger'}>{t(workdirKey)}</span>
-        )}
-        {/* H 项：自动同步运行态与待裁决冲突在通道入口卡直接可见（不缩在折叠设置弹窗内） */}
-        {autosyncView.badges.map((b, idx) => (
-          <span key={idx} className={css.syncCardStatus} data-tone={b.kind === 'warn' ? 'warn' : 'danger'}>{t(b.key, b.params)}</span>
-        ))}
-      </div>
+      {/* 稿的卡头只有「12 个待推 ● 已连接」+ ⋯ + 展开箭头：原来的徽章行
+          （已配置 / 凭据 / 密码 / 密钥 / 工作副本 / 自动同步 / 待裁决）按用户裁定压成上面那枚红点，
+          详情在 tooltip 里。 */}
       {/* 未落地分区（2026-11-28）：默认只给一行汇总，点开才列名字 —— 正常态不占版面，
           但一旦出现就必须在用户看得到的地方（不是埋进设置弹窗的日志里）。重试由壳层发请求
           （`api.autosyncRun` 真跑一轮自动同步），本卡不发请求、也不自行清 unlanded。 */}
@@ -288,16 +266,8 @@ export function SyncChannelEntryCard({ t, channel, statusInfo, remoteReady, repo
       {/* 远端地址（Workbench：给硬事实）。
           配置状态只由上面那排徽章表达：同一张卡里用「徽章 + 事实行」两处说同一件事，
           用户得比对两遍才知道是不是同一状态。 */}
-      <div className={css.factGrid} style={{ marginTop: 8 }}>
-        <div className={css.factCell}>
-          <span className={css.factLabel}>{t('channel.currentUrl')}</span>
-          <span className={css.factValue}>
-            <span className={css.mono}>
-              {formatSyncUrlPreview(previewRemote)}
-            </span>
-          </span>
-        </div>
-      </div>
+      {/* 稿（sync-main.html 卡头）没有「当前地址」一行：远端地址在「配置」弹窗里看，
+          卡头只留通道名 + 待推数 + 连接状态（用户裁定：按稿还原通道面板）。 */}
     </div>
   )
 }
