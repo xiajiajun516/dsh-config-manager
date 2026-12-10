@@ -1,0 +1,62 @@
+{
+  "screen": "market-detail-fidelity",
+  "designScreen": "market-detail",
+  "designState": "baked",
+  "space": "market-chat",
+  "slot": "562×664",
+  "slotDiffPct": 31.21,
+  "threshold": 8,
+  "blocks": [
+    {
+      "sel": ".mc-b-scroll>section:nth-of-type(2)",
+      "rect": "562×294 @(0,370)",
+      "areaPct": 44.28,
+      "bandDiffPct": 31.28,
+      "ppContribution": 13.85
+    },
+    {
+      "sel": ".sy-alert-warn",
+      "rect": "562×40 @(0,144)",
+      "areaPct": 6.02,
+      "bandDiffPct": 97.12,
+      "ppContribution": 5.85
+    },
+    {
+      "sel": ".sy-head",
+      "rect": "562×50 @(0,84)",
+      "areaPct": 7.53,
+      "bandDiffPct": 62.63,
+      "ppContribution": 4.72
+    },
+    {
+      "sel": ".mc-b-scroll>section:nth-of-type(1)",
+      "rect": "562×167 @(0,193)",
+      "areaPct": 25.15,
+      "bandDiffPct": 14.18,
+      "ppContribution": 3.57
+    },
+    {
+      "sel": ".mc-head",
+      "rect": "562×44 @(0,0)",
+      "areaPct": 6.63,
+      "bandDiffPct": 13.49,
+      "ppContribution": 0.89
+    },
+    {
+      "sel": ".hm-wire-steps",
+      "rect": "562×20 @(0,54)",
+      "areaPct": 3.01,
+      "bandDiffPct": 21.54,
+      "ppContribution": 0.65
+    },
+    {
+      "sel": "稿末尾空白",
+      "rect": "562×0 @(0,664)",
+      "areaPct": 0,
+      "bandDiffPct": 98.22,
+      "ppContribution": 0
+    }
+  ],
+  "blocksSumPp": 29.53,
+  "uncoveredPp": 1.68
+}

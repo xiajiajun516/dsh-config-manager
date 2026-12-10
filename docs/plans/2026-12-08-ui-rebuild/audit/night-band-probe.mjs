@@ -30,6 +30,12 @@ const screen = arg('screen', null)
 const designScreen = arg('design-screen', screen)
 const designState = arg('design-state', null)
 const selectors = String(arg('selectors', '')).split(',').map((s) => s.trim()).filter(Boolean)
+/* 手工带：稿上**没有元素**覆盖的区域（如「稿末尾一片空白」）无法用选择器表达，用 label:x,y,w,h 手给。 */
+const extras = String(arg('extra', '')).split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
+  const [label, nums] = s.split(':')
+  const [x, y, w, h] = nums.split('x').join(',').split(',').map(Number)
+  return { label, x, y, w, h }
+})
 const threshold = Number(arg('threshold', '8'))
 const json = arg('json', null)
 if (screen === null) throw new Error('missing --screen')
@@ -88,6 +94,9 @@ const { slot, blocks } = await dp.evaluate((sels) => {
   }
   return { slot: s, blocks: out }
 }, selectors)
+
+/* 手工带并入块列表（同一条处理路径） */
+for (const e of extras) blocks.push({ sel: e.label, x: e.x, y: e.y, w: e.w, h: e.h })
 
 const designSlotShot = await dp.screenshot({ clip: { x: slot.x, y: slot.y, width: slot.w, height: slot.h } })
 
