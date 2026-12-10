@@ -131,6 +131,7 @@ export function SyncRestoreDialog({ open, api, t, snapshots, onClose }: SyncRest
       title={t('syncflow.restoreTitle')}
       className={css.dialogSync}
       busy={step === 'running'}
+      inline
     >
       <Modal.Header
         title={t('syncflow.restoreTitle')}

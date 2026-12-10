@@ -68,7 +68,7 @@ export function SyncDiffDialog({ open, api, t, onClose }: SyncDiffDialogProps) {
 
   return (
     <Modal open={open} onClose={onClose} title={t('syncflow.diffTitle')}
-        className={css.dialogSync}>
+        className={css.dialogSync} inline>
       <Modal.Header
         title={t('syncflow.diffTitle')}
         closeLabel={t('common.close')}
