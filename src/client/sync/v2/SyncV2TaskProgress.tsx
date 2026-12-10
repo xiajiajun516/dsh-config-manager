@@ -20,6 +20,7 @@ import { Badge, Button, Card, Empty } from '../../common/primitives/ui.tsx'
 import { ExpandChevron } from '../../common/primitives/Icon.tsx'
 import { redact } from '../../../security/redaction.ts'
 import css from '../../config-manager.module.css'
+import { ProgressFill } from '../../common/feedback/ProgressBar.tsx'
 import { SyncV2UnavailableNote } from './SyncV2UnavailableNote.tsx'
 import { ACTION_LABEL_KEYS, COUNTDOWN_LABEL_KEYS, STATE_LABEL_KEYS, phaseLabelKey, phaseTone } from './v2-labels.ts'
 import { taskLogView } from '../../../ui/sync-v2/task-log.ts'
@@ -82,9 +83,7 @@ function TaskBar({ row, t }: { row: SyncV2TaskProgressRow; t: TranslateNS<'confi
       aria-valuemax={100}
       aria-valuenow={row.bar.percent === null ? undefined : row.bar.percent}
     >
-      {row.bar.percent === null ? null : (
-        <div className={css.v2BarFill} style={{ width: `${String(row.bar.percent)}%` }} />
-      )}
+      {row.bar.percent === null ? null : <ProgressFill percent={row.bar.percent} className={css.v2BarFill} />}
     </div>
   )
 }

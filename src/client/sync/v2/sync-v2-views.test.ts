@@ -7,7 +7,7 @@
  * 2. props 里**没有**任何百分比类入参：`percent`/`ratio`/`done`/`total` 一个都不许出现在接口体里。
  * 3. 源码里不出现 `ratio`，也不出现 `×100`/`÷100`/`Math.round` —— 换算只有 `ui/sync-v2/progress-view.ts`
  *    一处，组件越权就等于第二个真相源。
- * 4. 整块视图只有一个 `style=`：进度条宽度，且它读的是**定稿后的** `bar.percent`。
+ * 4. 整块视图**零** `style=`：宽度那一处已收进原语 `ProgressFill`（`view-04` 反向钉住它仍在原语里）。
  * 5. 引用的每个字典键都在 zh/en 两侧存在；引用的每个类名都在样式表里存在（漏一个就是运行时空白）。
  *
  * 每个断言都带一条反向自检（往样本里塞违规片段必须被抓到），防止守卫因正则失效而永远绿灯。
@@ -99,14 +99,25 @@ test('view-03 组件源码不做比例换算（ratio 与 100 都不许出现）'
   assert.match('Math.round(ratio * 100)', /\bMath\.(round|floor|ceil)\(/)
 })
 
-test('view-04 整块视图只有一处 style=，就是进度条宽度', () => {
+test('view-04 视图文件零内联 style：唯一那处宽度收在原语 ProgressFill 里', () => {
   const styles = VIEWS.flatMap(({ file, raw }) =>
     [...raw.matchAll(/style=\{\{[\s\S]*?\}\}/g)].map((m) => ({ file, decl: m[0] })),
   )
-  assert.equal(styles.length, 1, 'style= 的处数变了：' + JSON.stringify(styles.map((s) => s.file)))
-  const only = styles[0]!
-  assert.match(only.decl, /width:/, '唯一的 style= 必须是宽度')
-  assert.match(only.decl, /bar\.percent/, '宽度只能来自定稿后的 bar.percent，不能是别处算的')
+  assert.deepEqual(styles.map((s) => s.file + ':' + s.decl), [],
+    '视图里不得再有 style=（宽度交给原语 ProgressFill，视图只传已定稿的数）')
+
+  // 原语侧反证①：那处宽度确实还在原语里
+  const primitive = readFileSync(join(DIR, '../../common/feedback/ProgressBar.tsx'), 'utf8')
+  assert.match(primitive, /style=\{\{ width: `\$\{String\(percent\)\}%` \}\}/, '原语的宽度落点没找到')
+  // 原语侧反证②：宽度组件里也不许出现换算（真相源仍只有 progress-view.ts）
+  assert.doesNotMatch(primitive, /ratio|\*\s*100|\/\s*100/, '原语里出现换算')
+
+  // 进原语的那个数必须是定稿后的 bar.percent（视图像素与数据面同一个真相源）
+  const taskProgress = stripComments(readView('SyncV2TaskProgress.tsx'))
+  assert.match(taskProgress, /<ProgressFill percent=\{row\.bar\.percent\} className=\{css\.v2BarFill\} \/>/)
+
+  // 反向自检：塞一处 style= 进样本必须被抓到（否则这条守卫会永远绿灯）
+  assert.equal([...'<div style={{ width: 1 }} />'.matchAll(/style=\{\{[\s\S]*?\}\}/g)].length, 1)
 })
 
 test('view-05 引用的字典键在 zh 与 en 两侧都存在', () => {

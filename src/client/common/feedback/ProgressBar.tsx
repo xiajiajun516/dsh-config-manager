@@ -31,6 +31,24 @@ export interface ProgressBarProps {
   t: UiT
 }
 
+export interface ProgressFillProps {
+  /** 填充百分比（0–100）。调用方给的一定是**已定稿**的数，本组件不做任何换算 */
+  percent: number
+  /** 填充的样式类（缺省是标准进度条主色；v2 任务行用自己的细条类，换原语不改视觉） */
+  className?: string
+}
+
+/**
+ * 只有「填充」那一格（宽度 + 样式类），没有轨道、没有文字、没有换算。
+ *
+ * 为什么单独导出（2026-12-11）：同步 v2 的视图守卫 `view-04` 要求视图文件**零内联 style**，
+ * 而「按百分比给宽度」天生只能写成 style —— 把唯一那处宽度收进原语，视图改传 `percent`，
+ * 守卫就能从「必须 1 处」收紧成「必须 0 处」，同时不产生第二份宽度算法。
+ */
+export function ProgressFill({ percent, className }: ProgressFillProps) {
+  return <div className={className ?? css.progressBar} style={{ width: `${String(percent)}%` }} />
+}
+
 /**
  * 进度条：阶段文字 + 分区/内部计数徽章 + 当前项名 + 百分比。
  *
@@ -72,7 +90,7 @@ export function ProgressBar({ event, active, failed, t }: ProgressBarProps) {
         ) : (
           // settled（已结束但宿主没上报过计数）：画一条**满格的静止条**，语义交给状态徽章；
           // 绝不画成 0% 空条 —— 那读起来像「还没开始」，而这些都是已经结束的任务。
-          <div className={fillClass} style={{ width: `${mode === 'settled' ? 100 : view.percent}%` }} />
+          <ProgressFill percent={mode === 'settled' ? 100 : (view.percent ?? 0)} className={fillClass} />
         )}
       </div>
     </div>
