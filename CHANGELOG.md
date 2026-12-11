@@ -60,6 +60,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
+- 环境页的「磁盘占用」与「覆盖面体检」不再让你对着两行骨架等几秒：这两份只读结果现在由宿主缓存，切页签回来、翻页、清理完再看都是立刻出数；数字最多旧十几秒，后台会自己续扫一轮，点卡片上的刷新则强制重算。首次打开也更快了 —— 磁盘占用扫描约快一倍，并且这两块改成**你打开环境页时才开始准备**，启动阶段一次都不扫盘。
+  The Environment page's Disk usage and Coverage audit no longer make you watch skeletons: both read-only results are now cached by the host, so returning to the tab, paging, or looking again after a cleanup shows numbers immediately. Values are at most a dozen seconds old, a background re-scan keeps them current, and the card's refresh button forces a recount. The first open is faster too — the disk scan runs about twice as fast, and both panels are now prepared only when you open the Environment page, so startup scans nothing.
+
 - **迁移历史页只读最近 1000 条，并在窗口小于总量时明说**：首屏不再为几千条历史等十几秒；导出仍按全量走，不受这个窗口限制。
   **The migration history page reads at most the most recent 1000 entries and says so when the window is smaller than the total**: the list no longer waits on thousands of records, while export still runs over the full history and ignores the window.
 
