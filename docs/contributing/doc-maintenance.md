@@ -3,7 +3,7 @@
 判定「这次改动要不要写文档、写到哪」的唯一出处。写法上只做**能当场判定的判据**，
 不追求覆盖率与形式完整；文档的价值是让下一个改这块的人（含 AI）少读错东西。
 
-> 与其它文档的分工：规则判据在 `AGENTS.md`（预算 28 KiB，只放一行 + 指针）；机制细则在 `DEVELOPERS.md`；
+> 与其它文档的分工：跨模块红线与路由表在 `AGENTS.md`（硬上限 12 KiB，由 `scripts/check-agents-budget.mjs` 拦截结构与预算）；单域硬判据在 `docs/architecture/*-rules.md`；机制细则在 `DEVELOPERS.md`；
 > UI/视觉数值在 `DESIGN.md`（唯一权威）；本页只管「文档本身怎么维护」。
 
 ---
@@ -110,8 +110,8 @@ rg -n "<改动的符号名|路由|错误码>" docs AGENTS.md DEVELOPERS.md DESIG
 | 对话回退/回滚点/救援台/CLI 写入门 | `docs/architecture/recovery.md` |
 | 外部来源导入（Claude Code / Codex / Cursor…） | `docs/architecture/foreign-import.md` |
 | 客户端/页面/样式/i18n | `docs/architecture/client-ui.md` + `DESIGN.md` |
-| 加路由/改分层/改入口 | `docs/architecture/core.md` + `AGENTS.md` §结构与分层 |
-| 发布/版本/CI | `DEVELOPERS.md` + `AGENTS.md` §发布 |
+| 加路由/改分层/改入口 | `docs/architecture/core.md` + `AGENTS.md`「架构与代码基线」 |
+| 发布/版本/CI | `DEVELOPERS.md` + `docs/architecture/profiles-and-packaging-rules.md` |
 
 **怎么找文档**：`docs/index.md` §1「我想做什么」是唯一起点；不要 grep 整个 `docs/` 猜。
 找不到对应文档 = 这块是空白 → 按 §3 判据决定扩写还是新建，不要默认「没文档就不用写」。
@@ -150,7 +150,7 @@ rg -n "<改动的符号名|路由|错误码>" docs AGENTS.md DEVELOPERS.md DESIG
 3. `docs/known-issues/tech-debt.md` 里「已修」条目是否都带提交或测试名。
 4. `docs/known-issues/known-limits.md` 是否有已经解禁的条目。
 5. `docs/architecture/core.md` §7 的裁决口径（优先序、抽象准入五问、平台强制边界）是否与当前实现冲突 —— 冲突时改 §7，不另立文档。
-6. `node scripts/check-agents-budget.mjs` 是否超过 26 KiB 警戒线（超了就把细节下移 `docs/`）。
+6. `node scripts/check-agents-budget.mjs` 是否超过 10 KiB 警戒线（超了就把单域细节下移 `docs/architecture/*-rules.md`）。
 
 #### 首次执行记录（2026-10-23）
 
@@ -183,4 +183,4 @@ rg -n "<改动的符号名|路由|错误码>" docs AGENTS.md DEVELOPERS.md DESIG
 - 不为每个源文件生成索引或说明（源码索引会立刻腐烂）。
 - 不引入文档生成器、frontmatter 校验、覆盖率指标等新系统（linter 不算：`markdownlint` 只判体例，不产出内容）。
 - 不把 `CHANGELOG.md` 当架构说明，不把 `docs/evidence/` 当规则清单。
-- 不在 `AGENTS.md` 里存证据（28 KiB 硬上限，只放判据与指针）。
+- 不在 `AGENTS.md` 里存证据或单域细则（12 KiB 硬上限，只放跨模块判据与路由表）。

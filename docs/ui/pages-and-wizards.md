@@ -80,9 +80,9 @@
   - **逐行差异是单列统一差异**（2026-12-08 用户定案，与同步页 `.sy-rs-diff` 同形）：红减绿增、等宽
     `--cm-fs-base`（12.5px）、左侧 20px 缩进、圆角描边（`.diffUnified` / `.diffUnifiedHead` /
     `.diffUnifiedLine` / `.diffUnifiedSign`，三档色由 `data-kind='del'|'add'|'ctx'` 承担）。
-    实现是共享原语 `common/DiffTable.tsx` 的 `layout="unified"` 分支 —— **回滚点「查看」与聊天回退预览
+    实现是共享原语 `common/data/DiffTable.tsx` 的 `layout="unified"` 分支 —— **回滚点「查看」与聊天回退预览
     仍用缺省的 `side-by-side` 双栏**（同一个组件的两种布局，不是两套实现），改这个组件必须同时跑
-    `src/ui/diff-view.test.ts` 与 `src/client/recovery/rollback-file-changes.test.ts`。
+    `src/ui/diff-view.test.ts` 与 `src/client/rollback/rollback-file-changes.test.ts`。
   - **分组头严格一行**（`.restorePlanGroupHead`）：`.groupLabel` 是卡内小节头（`display:block` +
     `margin-bottom:8px`），直接塞进 `.statRow` 会被下外边距顶得与徽章/行数不在同一视觉行，
     故分组头用独立类并复位 `.groupLabel` 的 `display`/外边距。
@@ -99,7 +99,7 @@
     一律变成「整块替换」＝用户看到的假信号）；预算的时间与内存实测（≤115 ms / RSS ≤+175 MB）与取证见
     `docs/evidence/recovery-console.md`，再往上要换线性空间算法而不是继续加预算；
     组件 `src/client/library/RestorePlanView.tsx` 只装配（v3 随产物库归位搬移）。
-  - **双栏表已抽成共享原语**（2026-10-12）：`src/client/common/DiffTable.tsx` —— 快照恢复计划与
+  - **双栏表已抽成共享原语**（2026-10-12）：`src/client/common/data/DiffTable.tsx` —— 快照恢复计划与
     「回退预览 → 查看」共用同一副骨架（`.diffTable` / `.diffScroll` / `.diffCell*` / `.diffHunkRow` /
     `.diffNoColW*`），单元格文本**缺省即 redact**（`sanitize` 的缺省值就是 `redact`，调用方只能换成别的脱敏器）。
     **2026-10-14 起多一个可选文件头** `title`（`.diffFileHead` = 路径 + `+A`/`−R`，行数由 `diffLineCounts` 现算；

@@ -13,7 +13,7 @@
 | 宿主接线 | `src/index.ts:4208` | 注入 fork seam、订阅 `session/event`（`:4221` 起）、注册 `/rollback` 命令（`:4293`）、卸载清理（`:4274-4279`） |
 | 会话 fork 与 cwd 归位 | `src/index.ts:4164-4195`（fork seam）、`src/index.ts:1000`（`fork.call`） | 调宿主 `sessionController.fork`、三档归位、写归位诊断 |
 | HTTP | `src/routes/recovery.ts:329` | 唯一 prefix 路由 + 子路径分派 + HTTP 码映射 |
-| 客户端 | `src/client/recovery/RollbackCard.tsx:102`、`src/client/chat/rollback-entry-view.ts` | 面板/聊天入口、有界重试、归档结果→文案键 |
+| 客户端 | `src/client/recovery/RollbackCard.tsx:102`、`src/client/rollback/rollback-entry-view.ts` | 面板/聊天入口、有界重试、归档结果→文案键 |
 | 纯函数视图层 | `src/ui/rollback-view.ts` | 行/分组/范围与上限常量（数字必须与引擎一致） |
 | 写入门（CLI/救急台） | `src/cli/actions.ts:438` `checkWriteGates` | SAFE MODE → 环境锁 → DSH 未运行 |
 | 离线救急台 | `src/cli/web/server.ts:94` | 一次性 token → HttpOnly cookie → 其余 403 |
@@ -57,8 +57,8 @@
 
 ### 2.3 客户端
 
-- 面板：`src/client/recovery/RollbackCard.tsx:102`，差异面板 `src/client/recovery/RollbackDiffPane.tsx`、变更列表 `src/client/recovery/RollbackFileChanges.tsx`。
-- 聊天回退：`src/client/chat/rollback-entry-view.ts`，模式常量 `CHAT_REWIND_MODE = 'files+session'`（`src/client/chat/rollback-entry-view.ts:380`），选项装配 `buildRewindOptions`（`:526`）、可提交判定 `canSubmitRewind`（`:516`）。
+- 面板：`src/client/recovery/RollbackCard.tsx:102`，差异面板 `src/client/rollback/RollbackDiffPane.tsx`、变更列表 `src/client/rollback/RollbackFileChanges.tsx`。
+- 聊天回退：`src/client/rollback/rollback-entry-view.ts`，模式常量 `CHAT_REWIND_MODE = 'files+session'`（`src/client/rollback/rollback-entry-view.ts:380`），选项装配 `buildRewindOptions`（`:526`）、可提交判定 `canSubmitRewind`（`:516`）。
 - **读点是暂态，必须有界重试**：自动留点发生在回合收尾**之后**，所以即时查询可能早于写入。窗口 `CHAT_POINT_LOOKUP_WINDOW_MS = 30_000`（`src/client/chat/chat-entry-view.ts:679`），退避 0.5/1.5/3/6/12 s（`src/client/chat/ChatEntryView.tsx:270`），窗口到期即结束、不无限轮询（`src/client/chat/chat-point-window.ts:59`）。
 
 ### 2.4 离线入口
@@ -86,7 +86,7 @@
 
 `rewind`（`src/core/rollback-point.ts:4383`）→ 三道门（`userConfirmed` 必须恰好 `true` `:4403`；保护点 `:4407`；记录不完整 `:4412`，`allowPartial` 才放行）→ 回退前 guard 点（`:4422`）→ `restoreWorkspace`（`:4832`）→ `restoreSession`（`:5319`）→ 引擎 `fork` seam → 路由侧封装 `forkSeamOf`（`src/routes/recovery.ts:220`）→ 宿主注入（`src/index.ts:4814`）→ `forkPort.forkSession`（`src/index.ts:4815`）→ `fork.call(controller, { sessionId, atSeq: boundarySeq })`（`src/index.ts:1086`）。
 
-为什么必须这样：宿主内存里的活动会话不重读磁盘，平台也没有 drop/reload API，所以「就地截断日志」在运行中的 DSH 里不可能生效（**平台行为判断，仓内不可证**：本仓库只能证明我们选了 fork + 归档，证不了宿主不重读）；能生效的只有「新会话替换旧会话 + 归档旧会话」（本段的取舍理由即此处记录，不再另设决策文档）。客户端把归档结果翻成文案键（`archiveHintKey`，`src/client/chat/rollback-entry-view.ts:894`）。
+为什么必须这样：宿主内存里的活动会话不重读磁盘，平台也没有 drop/reload API，所以「就地截断日志」在运行中的 DSH 里不可能生效（**平台行为判断，仓内不可证**：本仓库只能证明我们选了 fork + 归档，证不了宿主不重读）；能生效的只有「新会话替换旧会话 + 归档旧会话」（本段的取舍理由即此处记录，不再另设决策文档）。客户端把归档结果翻成文案键（`archiveHintKey`，`src/client/rollback/rollback-entry-view.ts:894`）。
 
 两个**硬性要求**：
 
@@ -176,7 +176,7 @@ HTTP 码映射集中在一处 `rollbackHttpStatus`（`src/routes/recovery.ts:59`
 | `src/cli/index-guards.test.ts:120` | CLI `restore` 在本机有 DSH 在跑时拒绝（G-06） | 钉住当前行为 |
 | `tests/cli/sessions-repair.test.ts` | `sessions repair` 的门与退出码 | 钉住当前行为 |
 | `src/cli/web/web.test.ts` | token 一次性、cookie、403、读路径只读 | 钉住当前行为 |
-| `src/client/chat/rollback-entry-view.test.ts` | 预览行/删除集/文案键/可提交判定 | 钉住当前行为 |
+| `src/client/rollback/rollback-entry-view.test.ts` | 预览行/删除集/文案键/可提交判定 | 钉住当前行为 |
 | `src/client/chat/chat-entry-view.test.ts:891` | 点查询窗口 30 s 且退避表落在窗内 | 钉住当前行为 |
 
 尚未覆盖的高风险分支（改这块前建议先补）：进程被 kill 时台账半写的端到端断言；`rewind` R1/R2 之间「对话在等锁期间启动」的并发对抗；20/50 上限与 256 MiB 预算的大规模实证（现有用例只用小参数）；救急台与 CLI 同一道门的跨入口对拍。

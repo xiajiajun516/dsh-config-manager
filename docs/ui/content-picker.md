@@ -5,7 +5,7 @@
 ## 结构与交互细则
 
 - **内容选择器**（ContentPicker，2026-09 Phase 1 条目级导出选择）：共享组件
-  `common/ContentPicker.tsx` + 纯逻辑 `src/ui/selection-model.ts`（**全部选择语义在后者**，
+  `common/data/ContentPicker.tsx` + 纯逻辑 `src/ui/selection-model.ts`（**全部选择语义在后者**，
   React 侧只装配，node 可测）。
   - 结构：`.pickerRoot`（纵向 flex）→ `.pickerToolbar`（搜索 + 全选/全不选）→
     `.pickerList`（**限高内滚**，与 `planScroll/reportScroll` 同规则，禁止把弹窗撑长）→

@@ -243,7 +243,7 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
   - 引擎实现本身在 `src/sync/sync-engine.ts:1270`；
   - `/sync/apply-merge` 端点同样保留（`src/routes/sync.ts:1440`）。
 - **为什么删**：`pull()` 全仓只有测试在调（`src/client/sync/sync-api.test.ts` 的 S-03/S-20/S-27），`applyMerge()` 零调用。留着会让人以为同步页有「手动拉取」「手动合并」入口，实际界面从来没有过。
-- **判据**：`src/client/sync/sync-api.ts:723` 的注释写明「客户端方法 `SyncApi.applyMerge` 已随死代码清理删除，**宿主端点仍在**」；`src/client/common/routes.ts:165-171` 的 `SYNC_V2_API` 只有 tasks/dashboard/devices/run，也没有这两个常量；后端存活由上面四处 file:line 逐条可证。
+- **判据**：`src/client/sync/sync-api.ts:723` 的注释写明「客户端方法 `SyncApi.applyMerge` 已随死代码清理删除，**宿主端点仍在**」；`src/client/common/infra/routes.ts:165-171` 的 `SYNC_V2_API` 只有 tasks/dashboard/devices/run，也没有这两个常量；后端存活由上面四处 file:line 逐条可证。
 - **将来怎么办**：界面真需要手动拉取/合并时，按 §31 一起接（新增客户端方法与界面入口），**不是**把旧方法恢复回来——旧方法没有界面语义。
 
 ## 31. v2 的 `diff` / `conflict` / `restore` 界面入口规划中（数据源已补齐）
@@ -251,7 +251,7 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 > **类型：规划中（设计稿就绪，等用户逐屏点头）**。缺的那层数据源已补，界面仍未接。
 
 - **什么时候会遇到**：想在同步页看「这次会同步什么」「冲突三方是什么」「回到某一版」，或接手实现这三屏。
-- **现状**：三条界面端点在宿主侧**都是活的**——`/sync/v2/diff`、`/sync/v2/restore`、`/sync/v2/conflict`（`src/routes/sync-v2.ts` 里各自搜 `path: '/api/dsh-config-manager/sync/v2/diff'`、`…/restore'`、`…/conflict'`）；`/sync/v2/snapshot-objects`（同文件搜 `snapshot-objects`，声明 + 守卫数组两处）**宿主侧也已活**。但客户端 `SYNC_V2_API`（`src/client/common/routes.ts` 搜 `export const SYNC_V2_API`）现在只有**五**个键 `tasks` / `dashboard` / `devices` / `run` / `snapshotObjects` ⇒ `diff` / `conflict` / `restore` 三条**仍不在本族**，**界面没有入口**，接入属规划中。
+- **现状**：三条界面端点在宿主侧**都是活的**——`/sync/v2/diff`、`/sync/v2/restore`、`/sync/v2/conflict`（`src/routes/sync-v2.ts` 里各自搜 `path: '/api/dsh-config-manager/sync/v2/diff'`、`…/restore'`、`…/conflict'`）；`/sync/v2/snapshot-objects`（同文件搜 `snapshot-objects`，声明 + 守卫数组两处）**宿主侧也已活**。但客户端 `SYNC_V2_API`（`src/client/common/infra/routes.ts` 搜 `export const SYNC_V2_API`）现在只有**五**个键 `tasks` / `dashboard` / `devices` / `run` / `snapshotObjects` ⇒ `diff` / `conflict` / `restore` 三条**仍不在本族**，**界面没有入口**，接入属规划中。
 - **已补（W62 / `af643553`）**：`restore` 缺的「按 `snapshotId` 列对象 + hash」数据源，已由只读端点 `GET /api/dsh-config-manager/sync/v2/snapshot-objects?snapshotId=<快照目录名>` 补齐：
   - **与 restore 同一份推导**：读的是 v1 同步快照目录 `<snapshotsDir>/<snapshotId>/`，复用 `readSnapshotFacts` + `resolveHomeBase` + `joinObjectPath`（`src/sync/v2/engine/snapshot-objects.ts` 搜 `listSnapshotObjects`），与 `POST /sync/v2/restore` 实际取字节的 `readObjectBytes`（`src/sync/v2/engine/local-readers.ts` 搜 `readObjectBytes`）同源 ⇒ **列得出 = 恢复得回**；`snapshotId` 就是目录名（与 v1 `POST /restore` 的 `join(snapshotsDir, snapshotId)` 同一约定）。
   - **答案形状**：`available:true` + `data = { snapshotId, createdAt, objects: [{ path, hash, size | null }], nonObjectSections, skipped: { redacted, excluded, other } }`（类型 `SyncV2SnapshotObjects`，`src/sync/v2/view-types.ts` 搜 `interface SyncV2SnapshotObjects`）。
@@ -260,7 +260,7 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
   - **加密快照回 `snapshot-encrypted-locked`，绝不回空清单**；远端独有对象仍不在支持面内（原说法不变）。
   - **八种失败机器码**（写进 `detail`，形如 `<code>: <cause>`；常量 `SNAPSHOT_OBJECTS_FAILURE_CODES` 在 `snapshot-objects.ts` 搜同名）：`snapshot-id-invalid`（`invalid-request` / 400）、`sync-root-missing` / `snapshot-not-found` / `snapshot-manifest-foreign`（`not-found` / 404）、`snapshot-manifest-corrupt` / `snapshot-encrypted-locked` / `snapshot-unreadable` / `snapshot-hashes-incomplete`（`state-unreadable` / 503）。
   - **历史成因**（已解决）：`/sync/v2/diff` 的条目只有 `path` + `class`、不带 hash（`SyncV2DiffEntry`）；hash 只出现在 `/sync/v2/conflict` 的三侧里；v1 `POST /sync/snapshots-list` 不回对象清单。这三条正是当初「没有数据源」的来源，现由新端点一次性解决。
-- **判据**：`src/routes/sync-v2.ts` 搜 `snapshot-objects`；`src/client/common/routes.ts` 搜 `snapshotObjects`；读取器 `src/sync/v2/engine/snapshot-objects.ts`（`listSnapshotObjects` / `isSnapshotDirName` / `SNAPSHOT_OBJECTS_FAILURE_CODES`）；类型 `src/sync/v2/view-types.ts` 的 `SyncV2SnapshotObjects`；实测 `node --test src/sync/v2/engine/snapshot-objects.test.ts`（11 pass）与 `node --test src/routes/sync-v2.test.ts`（33 pass）。三份设计稿在 `.tmp/design/sync-page/`（`sync-diff.html` / `sync-conflict.html` / `sync-restore.html`），`.tmp/` 不进仓（`.gitignore`），稿子本身不是契约、以端点为契约。
+- **判据**：`src/routes/sync-v2.ts` 搜 `snapshot-objects`；`src/client/common/infra/routes.ts` 搜 `snapshotObjects`；读取器 `src/sync/v2/engine/snapshot-objects.ts`（`listSnapshotObjects` / `isSnapshotDirName` / `SNAPSHOT_OBJECTS_FAILURE_CODES`）；类型 `src/sync/v2/view-types.ts` 的 `SyncV2SnapshotObjects`；实测 `node --test src/sync/v2/engine/snapshot-objects.test.ts`（11 pass）与 `node --test src/routes/sync-v2.test.ts`（33 pass）。三份设计稿在 `.tmp/design/sync-page/`（`sync-diff.html` / `sync-conflict.html` / `sync-restore.html`），`.tmp/` 不进仓（`.gitignore`），稿子本身不是契约、以端点为契约。
 - **将来怎么办**：界面只需消费 `snapshotObjects`，**不要**再新增第二个列对象端点；`restore` 屏仍按**单对象**逐个写、各留安全副本，**不要**画成「整份快照事务」。
 
 ## 32. 回滚点四方法不是断线（已有调用方，别在同步页补重复入口）

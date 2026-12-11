@@ -333,7 +333,7 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
 **判据：新组件先进本表再写实现。**「有现成的就扩展」只有靠这张表才可执行 —— 表里没有的才允许新建，
 表里有的必须扩展。名称 → 文件 → 用途 → props → 详述位置，五列缺一不登记。
 
-#### 原语层（`common/ui.tsx`，16 件，已落地）
+#### 原语层（`common/primitives/ui.tsx`，16 件，已落地）
 
 | 名称 | 用途 | 关键 props | 详述 |
 |---|---|---|---|
@@ -365,7 +365,7 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
 #### 布局层（`common/layout/`，7 件，规划中 → 2026-12-09 起建）
 
 **顺序即依赖顺序**：前三个是页面骨架三件套，每个页面第一眼就是它们；后四个是具体形态。
-样式仍只进 `config-manager.module.css`，页面层只准布局属性（`css-layout-only-guard.test.ts`）。
+样式仍只进 `src/client/styles/**/*.css`（经 `config-manager.module.css` 清单汇入），页面层只准布局属性（`css-layout-only-guard.test.ts`）。
 
 | 序 | 名称 | 用途 | 关键 props（规划） | 状态 |
 |---|---|---|---|---|
@@ -475,7 +475,7 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
     `t` 必须一路带下去（`renderExportReport(report, t)`），否则英文界面里报告正文会是中文。
   - **动作 id 不是文案**：`suggestedActions()` 之类返回的是动作 id（`done`/`fixIssues`），
     渲染前必须映射到字典键（导入结果页的收尾按钮走 `import.done`），禁止把 id 直接渲染进按钮。
-  - **分区显示名**：`SectionId → 文案` 的单一映射是 `common/section-labels.ts`
+  - **分区显示名**：`SectionId → 文案` 的单一映射是 `common/data/section-labels.ts`
     （`SECTION_LABEL_KEY` / `sectionLabel(id, t)` / `sectionLabeler(t)`，`Record<SectionId, …>`
     全量覆盖 ⇒ 新增分区忘配文案会编译失败）。导出选择器、导入选择器、兼容性页分区网格、
     分区构成卡一律传同一个 `sectionLabeler(t)`；`ExportFlow.categories[].label` 保留给
@@ -602,10 +602,10 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
 6. 固定高度容器内容不满（空黑块）——用 fit-content 或真实内容填充。
 7. 全同徽章列（同一状态重复 n 次）——降级为状态点。
 8. 同屏术语漂移（同一概念多个名字）。
-9. 手写文本符号图标（▣⇥⇤⟳◷⭳⌕✕⧉→ 等）——统一用 `common/Icon.tsx`（lucide-react）。
+9. 手写文本符号图标（▣⇥⇤⟳◷⭳⌕✕⧉→ 等）——统一用 `common/primitives/Icon.tsx`（lucide-react）。
    **已有防线**：`src/client/icon-layer-guard.test.ts` 扫全部 UI 源码的**字符串字面量**（注释与测试夹具除外），
    发现形状符号即失败 —— 这条规则此前只是散文，`RestorePlanView` 的 `▸/▾` 因此长期没被发现。
-10. 新建弹窗用手写 `dialogMask+dialogCard` 而无 focus trap——统一用 `common/Modal.tsx`（Radix Dialog）。
+10. 新建弹窗用手写 `dialogMask+dialogCard` 而无 focus trap——统一用 `common/primitives/Modal.tsx`（Radix Dialog）。
 11. 加载中的按钮**只把文案换掉（没有加载图标）**——进行中态必须给出可见的加载图标，
     新调用点直接传 `Button loading`（原语自动渲染图标 + 禁用 + aria-busy）。
     自造状态会让「有没有图标」「按钮多宽」随调用点漂移（用户实测：同一排按钮有的转圈有的不转）。
@@ -621,7 +621,7 @@ flex-direction:column }` 让内部 input 拉满。市场筛选用 `.marketFilter
 14. 骨架与转圈用反：用骨架替换**按钮内联 / 遮罩**里的进行中反馈（那里没有布局轮廓可给），
     或给整块首屏加载只留一个居中转圈（用户先看到一个空页面再整页跳变）。另外别把「加载中…」
     这类文案加回骨架旁边：骨架只留骨架，语义走 `role="status"` + `aria-busy` + `aria-label`
-    （守卫 `src/client/common/skeleton-guard.test.ts`）。判据见 §6 的 `Skeleton` 条。
+    （守卫 `src/client/common/feedback/skeleton-guard.test.ts`）。判据见 §6 的 `Skeleton` 条。
 15. 给「视图级切换」加动画却用 key 重建了**需要保状态**的容器（把带 `useState` 的向导主体、
     带进行中态的卡片塞进 key 变化的包装层）—— key 变化会卸载重挂整棵子树，本地态归零
     （与 AGENTS.md「进行中操作也算状态」是同一个坑）。判据：只对**分支渲染不同组件**的视图用

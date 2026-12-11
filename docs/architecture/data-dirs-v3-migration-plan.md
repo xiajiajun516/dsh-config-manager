@@ -608,14 +608,14 @@ core/backup.ts (901) 的 fsForSection()        分区根解析：pluginData/plug
 
 **V3-H-01 · 契约 §4 的失败情形在界面没有有效覆盖**
 
-- **当前实现**：`src/ui/i18n.ts` 对 `dataDirs` / `outsideHome` / `保留前缀` / `声明不是` grep **全空**；宿主消息键（`adapters/messages.ts:36-40,57-80,114-157`）覆盖约 14 条，其余无专属键。`pluginData` 在界面可勾选（按插件树渲染，`client/common/ContentPicker.tsx:229,839`），「缓存绝不收录」有文案（`i18n.ts:508` 一带），「环境变量覆盖即跳过」只有报告消息 `adapter.pluginDataEnvOverridden`（`messages.ts:39`），导出前无说明。
+- **当前实现**：`src/ui/i18n.ts` 对 `dataDirs` / `outsideHome` / `保留前缀` / `声明不是` grep **全空**；宿主消息键（`adapters/messages.ts:36-40,57-80,114-157`）覆盖约 14 条，其余无专属键。`pluginData` 在界面可勾选（按插件树渲染，`client/common/data/ContentPicker.tsx:229,839`），「缓存绝不收录」有文案（`i18n.ts:508` 一带），「环境变量覆盖即跳过」只有报告消息 `adapter.pluginDataEnvOverridden`（`messages.ts:39`），导出前无说明。
 - **预期**：契约 §4 列的每种情形，在用户/作者可见处都能读到「哪一条被丢弃、为什么、怎么改」。
 - **复现**：写一条 `role: "assets "`（尾空格）的声明 → 静默按 `config` 收（F1-03），界面零提示。
 - **影响**：开发者只能读宿主报告；普通用户看到「声明生效了」，而行为已被静默改写。
 - **根因**：诊断只落在「宿主消息」一个通道，UI 面从未接过 `pluginData` 的失败语义。
 - **推荐**：见 §9——按「宿主日志 / CLI 诊断 / UI 提示 / 插件作者可见验证错误」四通道分工；UI 只接「用户能改的」那部分。
 - **兼容**：纯新增文案；改既有 zh 值会命中 `engine-locale.test.ts` 键指纹冻结（AGENTS.md「只许追加」），需授权白名单。
-- **位置**：`ui/i18n.ts`（0 命中）；`client/common/ContentPicker.tsx:229,839`；`client/common/section-labels.ts:37-46`；`adapters/messages.ts:36-40,57-80,114-157`。
+- **位置**：`ui/i18n.ts`（0 命中）；`client/common/data/ContentPicker.tsx:229,839`；`client/common/data/section-labels.ts:37-46`；`adapters/messages.ts:36-40,57-80,114-157`。
 
 **H-H7 · 「首次确认」界面 0 文案 0 流程**
 

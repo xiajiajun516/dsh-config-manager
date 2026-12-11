@@ -2,7 +2,7 @@
 
 > 全局设计系统、token 表与组件名册见仓库根 `DESIGN.md`。本文件收录通用原语、`lucide-react` / `morphicons` 约束、表格/报告块与 Shell / 弹层细则。
 
-## Primitives（common/ui.tsx）
+## Primitives（common/primitives/ui.tsx）
 
 - `Button`（primary/ghost/danger × sm/md；`href` 外链同款外观）。**`loading=true` 时由原语自动前置
   `Spinner`**（同时自动 `disabled` + `aria-busy`）—— 调用方只给普通文案；既然图标由原语给，
@@ -30,7 +30,7 @@
   与常驻正文（用户当下必须看到才能做决定的那句）**；分界线仍是§7 那句「删掉这句用户还能不能做出同样的
   决定」。为什么不是自绘气泡：Portal 进插件根、宿主画布∪锚点夹紧、悬停/聚焦/点击固定四通道、Esc 不连带关
   外层弹窗、初始焦点不得抢 —— 这一整套只服务一个灰点图标，读起来还要用户先发现它。
-- `Select`（`common/Select.tsx`，2026-09 替换**全部**原生 `<select>`，15 处）：自绘下拉。
+- `Select`（`common/primitives/Select.tsx`，2026-09 替换**全部**原生 `<select>`，15 处）：自绘下拉。
   为什么必须自绘：`appearance: none` 只改触发器，**展开后的弹层仍是系统控件**（深色主题下是亮底
   系统菜单），且吃不到 `--dsw-*` token（§3 硬约束）。触发器复刻 `.input` 盒模型，弹层走
   layer-2 + 阴影 + 120ms 入场，chevron 180° 旋转标示展开态。
@@ -53,7 +53,7 @@
   2. **剩余工作已知且空间紧凑 → 确定态 `ProgressRing`**（与 `Spinner` 共用 24×24 SVG 网格、`r=9`，12 点钟起顺时针填充圆弧；显式挂 `role="progressbar"` + `aria-valuenow` / `aria-valuemin={0}` / `aria-valuemax={100}`，可见百分比与 `aria-valuenow` 取同一个 `clampProgressPercent()` 整数）；
   3. **有可读水平轨道空间 → 原生 HTML `<progress>` 线性条**（`ProgressBar` / `SyncActivityBar` / `LibraryActions`）：有百分比时传 `value={percent} max={100}`（与可见 `{percent}%` 同值），未知进度时省略 `value` 进入原生 `:indeterminate`（绝不编造百分比）。任何自定义进度填充（如 `ProgressFill`）也必须挂 `role="progressbar"` 与 `aria-valuenow`。
 
-- `Skeleton` / `SkeletonList` / `SkeletonTable` / `SkeletonRows`（`common/Skeleton.tsx`）：**整块内容首次加载**
+- `Skeleton` / `SkeletonList` / `SkeletonTable` / `SkeletonRows`（`common/feedback/Skeleton.tsx`）：**整块内容首次加载**
   的骨架占位（列表 / 表格 / 详情）。与 `Spinner` 的分工是**硬的**：**有布局轮廓可给 → 骨架**
   （首屏列表、数据表、详情正文、已知结构的卡片如同步页概览四格卡 / 定时备份卡）；**没有轮廓可给 → Spinner（带 `role="status"`）**（按钮内联的 `Button loading`、
   大分区读取遮罩 `.pickerOverlay`、轮询中的小区域）。加载中的区域（含 `Card`/`SectionCard` 的 `busy` 属性）标注 `aria-busy="true"`，数据到货后原位替换指示器并清除 `aria-busy`。骨架先给出「这里将出现什么」，
@@ -81,7 +81,7 @@
   按钮内联（`Button loading`）、`.pickerOverlay` 这类**读取遮罩**、以及
   **已有内容之上的局部刷新/轮询**（骨架会把已读内容清空，反而更差）。
 
-- `Collapse` / `ViewSwitch`（`common/Motion.tsx`）：**内容出现/消失**的两个动效原语。
+- `Collapse` / `ViewSwitch`（`common/primitives/Motion.tsx`）：**内容出现/消失**的两个动效原语。
   - `Collapse`（折叠容器）：`grid-template-rows` 0fr ⇄ 1fr + 内层 `overflow: hidden`，
     展开/收起**两端**都有高度动画（`height: auto` 不可插值；`{open && …}` 只能做出现一侧）。
     硬约定：内容**始终挂载**（收起时有高度可插值才谈得上动画），收起态靠
@@ -96,7 +96,7 @@
     否则子视图的 `flex: 1` 会失效、页面底部重新出现空洞。
     反例（禁用）：包住带 `useState` 的容器（如导入向导体）—— key 变化会把本地态归零（§9 #15）。
 
-- `FoldToggle`（`common/ui.tsx`）：**卡头行尾的折叠开关**（图标按钮 + `ExpandChevron` 形变，
+- `FoldToggle`（`common/primitives/ui.tsx`）：**卡头行尾的折叠开关**（图标按钮 + `ExpandChevron` 形变，
   2026-10-12 维护与诊断瘦身时抽出）。与 `Collapse` 成对使用：调用方自持 `open` 状态并用 `Collapse`
   包住正文，本原语只管触发器（`aria-expanded` + `aria-controls`，`aria-label`/`title` 取展开与收起
   两个方向的已翻译文案）。形态与 `ContentPicker` 分区行、`SyncChannelEntryCard` 完全一致。
@@ -115,7 +115,7 @@
 
 仅引入**无样式/行为级**原语，视觉仍 100% 走 `--dsw-*` token + 本文件规范，不引入第二套视觉体系：
 
-- **图标 = lucide-react**（`common/Icon.tsx`）：取代散落文本符号图标（跨平台字形/基线漂移）。
+- **图标 = lucide-react**（`common/primitives/Icon.tsx`）：取代散落文本符号图标（跨平台字形/基线漂移）。
   统一描边 **1.75** / `currentColor` 继承父级语义色。尺寸 **4 档**（`size` prop 直传像素，2026-12-09 立档）：
 
   | 档 | 值 | 用在哪 | 实测 |
@@ -134,7 +134,7 @@
   深路径无类型，由 `src/client/lucide-icons.d.ts` 全局 ambient 声明兜底
   （该文件刻意不含顶层 import，保持全局脚本态，否则 `declare module` 退化为 augmentation 而部分失效）。
   新增图标须同步登记 `Icon.tsx` 映射表 + `lucide-icons.d.ts`。
-- **图标形变 = morphicons**（`common/Icon.tsx` 的 `ExpandChevron` / `CopyStateIcon` + `common/morph-icons.ts`）：
+- **图标形变 = morphicons**（`common/primitives/Icon.tsx` 的 `ExpandChevron` / `CopyStateIcon` + `common/primitives/morph-icons.ts`）：
   MIT、零运行时依赖。它**不提供图标**，而是让状态切换时两个 stroke 图标做物理形变
   （2D Procrustes + 极坐标插值，旋转自动涌现）。体积：raw ≈ +40KB / gzip ≈ +13KB（**未压缩产物口径**；
   minified 约 8KB gzip —— 本仓库 bundle 不 minify，故按前者记账）。
@@ -147,10 +147,10 @@
   `RestorePlanView` 分组头（无动作分组，默认折叠）+ 行内差异展开、`ArtifactRow` 产物行、
   `SyncChannelEntryCard` 通道卡、`ChatEntryView` 聊天内回退入口、`ConflictList` 决策分组头
   （分组名 + 计数 + 组内批量留在标题行，行体进 `Collapse`）、`ExecutableEntriesBlock` 只读清单头
-  （导入预览页「包含可执行文件」清单，标题 + 计数留在 head 按钮、行体进 `Collapse`），以及 `FoldToggle`（`common/ui.tsx`；
+  （导入预览页「包含可执行文件」清单，标题 + 计数留在 head 按钮、行体进 `Collapse`），以及 `FoldToggle`（`common/primitives/ui.tsx`；
   调用点 = 磁盘占用 / 会话体检 / 救援模式 / 工作区 + 会话回滚）。实测 θ 恒为 90°、lnSigma = 0。
   `RestorePlanView` 两处此前是**手写文本符号 ▸/▾**（§9 反模式 #9 的最后残留），已一并收归形变层。
-  ② **复制 → 已复制**（2 处：`OverviewPanel` 的备份目录行与活动行，经 `common/CopyButton.tsx`）：
+  ② **复制 → 已复制**（2 处：`OverviewPanel` 的备份目录行与活动行，经 `common/primitives/CopyButton.tsx`）：
   空闲 copy ↔ 已复制 copy-check。
 
   **⚠ 复制对是特制几何，别「简化」它**：自然的 `copy`(2 条子路径) → `copy-check`(3 条) 是**拓扑不匹配** ——
@@ -160,7 +160,7 @@
   `copy-check` 的结构 + 一个**退化的「隐藏对勾」**（绕 (8,15) 缩到 4%，落进矩形左边框的描边带里，
   被 round cap 的圆点吞掉 → 空闲态与 lucide `copy` 视觉一致）。拓扑 3↔3 后：矩形与后板 `lnSigma = 0`、
   `res = 0`（纹丝不动），对勾 `lnSigma = 3.22`、`res = 0`（纯生长、零旋转）。
-  实测依据与三条断言见 `common/morph-icons.ts` 的 `HIDDEN_CHECK_D` 与 `morph-icons.test.ts`。
+  实测依据与三条断言见 `common/primitives/morph-icons.ts` 的 `HIDDEN_CHECK_D` 与 `morph-icons.test.ts`。
 
   **明确不适用（两类，别硬套）**：
   ① 无状态切换的语义图标（导航、删除、下载、信息…）—— 见上「纯亏」；
@@ -168,18 +168,18 @@
   MorphIcon 只做 **IconNode → IconNode** 的形变，跨组件（旋转环 ↔ 图形）不支持，且把环变成眼睛语义上也不对；
   这类用「条件渲染」+ 各自的静止态即可。
 
-  新增一处形变的配方（两步 + 一步验证）：① 图标对若不在 `MORPH_ICONS` 里，先在 `common/morph-icons.ts` 登记
-  （vanilla `lucide` 深路径 + `lucide-icons.d.ts` 补声明）；② 在 `common/Icon.tsx` 加一个**语义命名**的出口
+  新增一处形变的配方（两步 + 一步验证）：① 图标对若不在 `MORPH_ICONS` 里，先在 `common/primitives/morph-icons.ts` 登记
+  （vanilla `lucide` 深路径 + `lucide-icons.d.ts` 补声明）；② 在 `common/primitives/Icon.tsx` 加一个**语义命名**的出口
   （如 `ExpandChevron`），不要在调用点裸传图标名 —— 语义出口才能让「为什么这里用形变」留在代码里；
   ③ 用 `morph-icons.test.ts` 的纯核心断言这对图标形变成立（能建出计划、端点落在两个图标上）。
   两条硬约定：`reducedMotion="user"`（morphicons 缺省 `"never"` = **无视**系统减弱动效设置，
   必须显式覆盖）、`spring={MORPH_SPRING}`（临界阻尼 ζ=1.0 **无过冲**，刚度 k=420 ≈ **1.6 倍速**；
   不用 morphicons 的 `smooth`（太慢）也不用 `snappy`（ζ=0.73 有回弹）；参数与理由见
-  `common/morph-icons.ts`，由 `morph-icons.test.ts` 断言 ζ≈1 且 170 < k ≤ 700）。
+  `common/primitives/morph-icons.ts`，由 `morph-icons.test.ts` 断言 ζ≈1 且 170 < k ≤ 700）。
   数据走 vanilla `lucide` 深路径（`lucide/dist/esm/icons/<name>.mjs`，导出的是 IconNode **数据**而非组件，
   因为 `MorphIcon` 只吃数据）；`lucide` 与 `lucide-react` **必须同版本**，否则静态/形变两套图形
   （`morph-icons.test.ts` 断言相等）；深路径类型同样由 `lucide-icons.d.ts` 兜底。
-- **弹窗 = @radix-ui/react-dialog**（`common/Modal.tsx`）：统一原先两套弹窗
+- **弹窗 = @radix-ui/react-dialog**（`common/primitives/Modal.tsx`）：统一原先两套弹窗
   （ConfirmDialog 手写 focus trap + 各页内联 `dialogMask` 无 trap）为一套，获得成熟
   focus trap / Esc / 初始焦点与关闭后焦点还原 / body 滚动锁 / Portal 渲染。
   `Modal`（容器，`open/onClose/title/wide/busy/cardStyle/onOpenAutoFocus`）+
@@ -241,7 +241,7 @@
   （`KeyValueList` / `StatTile` / `BackupScheduleCard`），改它等于全站动，而这是一屏的诉求；
   为什么不新开「指标数字」字号档：§4.1 已把 18px 裁到 13px，新档要走文档先行 + 改 4 条守卫。
 - **键值行** `.kvRow`、**分区构成** `.sectionGrid/.sectionRow`（共享组件
-  `common/SectionComposition.tsx`，总览卡的「分区构成」与**导出页的「本次将导出」数据块**共用；
+  `export/SectionComposition.tsx`，总览卡的「分区构成」与**导出页的「本次将导出」数据块**共用；
   列用 `repeat(auto-fit, minmax(210px, 1fr))` 以便窄容器自动退化为单列）。
   组件带可选 `sectionLabel`（`SectionId → 文案`）：**用户可见场合一律传
   `sectionLabeler(t)`**（见 §7「分区显示名」），只有给开发者看的场合才允许省略。
@@ -386,13 +386,13 @@
   删抽屉的直接理由：① 它带遮罩却只占画布 71%（564px 里的 400px），遮罩之下那 164px 没有价值；
   ② 宽度绑的是**视口**而插件画布恒为 564px，同一个插件在不同窗口尺寸下是两副样子；
   ③ 运行中心与迁移历史都是数据表，400px 一直在挤。
-- **MoreMenu**（`common/MoreMenu.tsx`）：导航条溢出的「更多 ▾」。四条实现契约**照抄 Select**
+- **MoreMenu**（`common/primitives/MoreMenu.tsx`）：导航条溢出的「更多 ▾」。四条实现契约**照抄 Select**
   （absolute 不 portal / Esc 必须 `stopPropagation` / mousedown 关闭外部点击 / 高亮移动走
   `ui/select-model.ts`）；差异只有语义：`aria-haspopup="menu"` + `role="menu"` +
   `role="menuitemradio"` + `aria-checked`。弹层样式与 Select **共用** `.selectMenu/.selectOption`
-  （含 `[aria-checked='true']` 选中态），对齐量测共用 `common/menu-align.ts`
+  （含 `[aria-checked='true']` 选中态），对齐量测共用 `common/primitives/floating-bounds.ts`
   —— 宿主设置弹窗恒比视口窄，按 window 宽度判断必然误判（弹层会被 `.section` 裁掉）。
-- **CommandPalette**（`common/CommandPalette.tsx`）：`⌘/Ctrl+K`。命令表是**纯数据**
+- **CommandPalette**（`common/primitives/CommandPalette.tsx`）：`⌘/Ctrl+K`。命令表是**纯数据**
   （`src/ui/commands.ts` 的 `COMMANDS` + `filterCommands`，node 单测覆盖匹配优先级 / 跳过禁用 /
   稳定排序），组件只装配。走 `Modal`（Radix），focus trap / Esc / Portal 全部现成。
   空查询按**分组**渲染、有查询按**相关度**平铺（有查询还插分组标题会打乱排序语义）。
@@ -425,7 +425,7 @@
   - 长内容纪律：日志尾部 `.runsLogTail` 限高 108px 内滚（同 §2 长列表规则），卡片列表靠在面板
     自身的 `.taskBody` 滚动里，**不得**再嵌套一层滚动容器。
   - **进度轨道三态（真机 bug 修复，用户报告「定时备份 / 自动同步 一直在加载」）**：轨道形态由
-    `progressBarMode(view, active)`（纯函数，`src/client/common/progress-view.ts`）决定 ——
+    `progressBarMode(view, active)`（纯函数，`src/client/common/feedback/progress-view.ts`）决定 ——
     有百分比 → 定长；**无百分比且在跑** → `.progressIndeterminate` 不定态动画；
     **无百分比且已结束 → 静止满格条**（此前不看 `active`，只要没百分比就渲染无限动画，于是
     「已完成」的任务永远在滚动）。结束态默认 `.progressBarDone`（success 绿），失败时由

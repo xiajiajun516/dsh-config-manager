@@ -128,7 +128,7 @@
 
 ### E5 · 2026-12-05 · 波 1 交付与验收（W1 Q14 收紧 / W2 reject 错误码）
 
-**提交**：`ed6aa3c3`（W1，2 文件）/ `ea118bbc`（W2，2 文件）。各自只含自己的写集，其余 7 条为他人未提交的在飞改动（`src/client/sync/*` + `src/client/common/routes.ts`），未被带入。
+**提交**：`ed6aa3c3`（W1，2 文件）/ `ea118bbc`（W2，2 文件）。各自只含自己的写集，其余 7 条为他人未提交的在飞改动（`src/client/sync/*` + `src/client/common/infra/routes.ts`），未被带入。
 
 **队长自跑（不采信回执）**：`target-safety.test.ts` 9/9、`atomic-write.test.ts` 22/22、`restore-target-symlink.test.ts` 5/5、`tests/core/restore.test.ts` 18/18，全 exit 0；`typecheck` exit 0；`check:all` exit 0。
 

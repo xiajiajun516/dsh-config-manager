@@ -1,0 +1,29 @@
+# 会话 / 导入导出 / 外部来源：硬判据
+
+> 由 `AGENTS.md` 迁出（2026-12-11），判据语义与证据指针原样保留。
+> 改规则 = 改这里；实现形状 → `docs/architecture/backup-restore.md`、`docs/architecture/foreign-import.md`；实测证据 → `docs/evidence/sessions-import-export.md`、`docs/evidence/coverage-audit.md`。
+
+## 22 条
+
+- **只读预览与导出同口径**：共用 `collect()`；无内容形态不交给 exporter/importer/快照；收窄收集面须覆写 `listRelPaths()`；归档缓存只在只读入口读，`executeImportPlan` 均 refresh；限额按包族：本插件产物含同步快照 = BUNDLE_ZIP_LIMITS，市场/恢复/外部来源 = DEFAULT。
+- **凭据计划项：值的有无优先于本机状态**：有值均 `MissingSecret` 写回，无值才按 `isCredentialConfigured` 跳过；同步侧值相同 → `Skip`；`createImportPlan` 须收到 `decryptedCredentials`。
+- **磁盘清理候选只含可重建区 + 显式勾选的过期导出**：`snapshots`/`sync` 永不进候选；`categories` 是分区白名单；数字由渲染行现算；ENOENT 不计 errors。
+- **「读不出」≠「不存在」（收集与导入比对同一口径）**：走 `src/utils/recursive-walk.ts`（整棵跳过 `node_modules`，跳过项须告警）；只有 ENOENT 可判 `Create`、才算没有，其余 errno 均 `Error` 且不带 target；宿主整文件快照只跳过，绝不写 `existed:false`/`hostFileRemove`（判据 → `docs/evidence/sessions-import-export.md`）。
+- **整包 2 GiB 只开给备份包**：七道闸（分区累计 / 上传 / 解压总量·压缩量·单条目 / 重打包单文件 / 双侧超时）与内存预检 → `docs/evidence/sessions-import-export.md`「整包上限 256 MiB → 2 GiB」；市场包 / 恢复包 / 外部来源 / CLI 审计仍守 DEFAULT。
+- **会话日志改写与导出**：字节改写只在宿主侧；改写 header 须连目录归位（搬不动就回滚）、索引用 `reindexSessionHeader`；会话只改写首帧 cwd，导出会话须连带工作区。
+- **会话导出范围**：可见性由「包内实际带走的会话」驱动（每个 id 先试声明形态再试另一种命名）；白名单即权威、引擎绝不向下展开，但子代理须连带父对话。
+- **会话日志导出重打包（`compressSessions`，缺省关）**：首帧逐字节搬运、其余按 4 MiB 明文块异步 L9 重编码；13 条降级均原样搬运 + 告警；窗口按编码后字节 ≤983,040；导入侧 `identical`+无单边领先的 sessions 冲突改判 Skip（判据 → `docs/evidence/sessions-import-export.md`）。
+- **会话元数据与跳过项**：排序键先经 `sessionIdKey()` 归一化；journal `skipped` 只表示用户主动跳过（`warning`/`failed` 记 `attention`）；格式版本「单向兼容 + 静默跳过」，探针从 `installAnchor` 同树读，不拿 semver 猜。
+- **`readSessionMeta` 有 mtime 失效缓存**：任一 storage 文件读不到 mtime 就不缓存；测试用 `clearSessionMetaCache()`。
+- **v0 打包行不得当成 seq 空洞**：先展开跨度；形状不可判定 = 不透明（禁跨它下结论，计划 refuse）；未触及帧逐字节复用。
+- **会话检测口径按「代际 + 载体」分级**：缺 message id / 空 tool-call id / id 不一致 / 重复 advertised tool call 均前台拒读；版本读不出降 `nextRequestFails`（`codec-uncalibrated`），不得写成「transformed 容忍」。
+- **复核门与锚点链**：`unavailable` ≠ 成功验证（不标已验证、不写成功台账、不触发回滚，三态进可见输出）；catalog 按 `headerVersion` 重跑；真 codec 锚点链须外部显式给出，拿不到就 `unavailable`。
+- **外部来源合成会话**：行须满足 `assertMessageEventShape`（绝不产出空 callId）；按目标机版本写（不写最高，读不到不转），标题行不停 seq 0。
+- **面板侧布局归位与离线 CLI 不同**：`apply!==true` 零写入；每次移动后 `reindexSessionHeader` 须成功，失败搬回并报 `rolledBack`；差异须写进文案。
+- **两侧诚实**：UI 文案每句都要能被代码逐条证明；「未知」与「确知为空」须分开；入口扫过后始终可见。
+- **附件分区只带被引用过的对象**：判据只有 `"attachmentId":"sha256:<hex>"`（裸 `sha256:` 正则会误命中粘贴的源码）；降级均「退回整库 + 告警」，绝不把读不出当零引用；适配器须排在 `sessions` 之后（判据 → `docs/evidence/sessions-import-export.md`）。
+- **附件只挂在会话行下，分区行本身不渲染**：导出请求按「哪些对话被勾选」推导附件白名单（`buildExportRequest`），孤儿对象永不入包；引用面缓存键 `mtime+size`（判据 → `docs/evidence/sessions-import-export.md` G5/G6 节）。
+- **导入前逐条比对六态**：事件行比对前 JSON 键排序 + `cwd` 值归一成 `<cwd>`（否则跨机必误判 diverged）；解不出 → `skipped`/`unreadable`，绝不猜 `new`，覆盖暴露须报数。
+- **归档 / 置顶 / 工作区顺序都交给宿主**：两个集合按被选工作区的 `sessionIds` 收窄，缺字段的老包绝不做对应动作（不「对齐成空集」）；置顶须倒序调用（宿主前插）且归档优先；无能力只告警（判据 → `docs/evidence/sessions-import-export.md` 置顶节）。
+- **`extras` 收录边界**：只收未被其它分区认领的 home 顶层条目（排除法）、链接不跟随、载体在 `meta/extras/`；根是系统主目录（`HostContext.osHomeDir`/`homeFs`），不是 `$DSH_HOME`（判据 → `docs/evidence/coverage-audit.md`）。
+- **`extras` 导入决策**：缺省不覆盖、危险目标恢复逐项决策（写侧只认逐项 `useImported`，`replace` 不算许可）、敏感文件名任何决议不写（判据 → `docs/evidence/coverage-audit.md` §4.5–§6）。

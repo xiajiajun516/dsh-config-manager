@@ -81,12 +81,12 @@ client 需要：
 | `export-flow.ts` 的 `ExportFlow` / `DEFAULT_CATEGORIES` | `export/ExportView.tsx`（port=api） |
 | `types.ts` 的 `EXPORT_GROUPS` / `ProgressEvent` / `ImportPreviewSummary` | 导出勾选目录 / 进度条 / 预览摘要 |
 | `import-wizard.ts` 的 `ImportWizard` | `import/ImportWizardView.tsx`（port=api） |
-| `conflict-view.ts` 的 `ConflictCollector` | `import/ConflictList.tsx` |
-| `report.ts` 的 `renderExportReport` / `renderImportReport` / `renderRollbackReport` / `importSectionStats` / `importTotals` / `importProblems` | `common/ReportView.tsx` |
+| `conflict-view.ts` 的 `ConflictCollector` | `common/data/ConflictList.tsx` |
+| `report.ts` 的 `renderExportReport` / `renderImportReport` / `renderRollbackReport` / `importSectionStats` / `importTotals` / `importProblems` | `common/data/ReportView.tsx` |
 | `import-log.ts` 的 `buildImportLogModel` / `filterImportLogEntries` / `importLogLevelIcon` | `import/ImportLogPanel.tsx` |
 | `import-stepper.ts` 的 `importStepperModel` / `importStepperSource` | `import/ImportWizardView.tsx` |
-| `errors.ts` 的 `toActionableError` / `formatActionableError` | `common/ErrorBanner.tsx` |
-| `progress.ts` 的 `stageText` / `ProgressTracker` | `common/ProgressBar.tsx` |
+| `errors.ts` 的 `toActionableError` / `formatActionableError` | `common/feedback/ErrorBanner.tsx` |
+| `progress.ts` 的 `stageText` / `ProgressTracker` | `common/feedback/ProgressBar.tsx` |
 | `security/redaction.ts` 的 `redact` | 全部文本展示前的强制脱敏（双保险） |
 
 > 前缀映射只有**一份**实现在浏览器半：`import/PathMappingForm.tsx`，只收集用户输入（形状与 core

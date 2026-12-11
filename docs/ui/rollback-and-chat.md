@@ -70,7 +70,7 @@
      （`src/ui/rollback-view.ts` 的 `rollbackPreviewScope`）：行数只累加两侧都可信的（null 不计成 0）、
      删除集单独计数。语义色条 `.rollbackFileRow::before`（2px：create 绿 / overwrite 蓝 / delete 红）
      只在 `data-kind` 可判定时上色。
-  执行者：`src/client/chat/rollback-entry-view.test.ts`（源级：恰好一颗选择框 / 统计块类 / 删除键 / 图标 / 打开成功关弹窗 /
+  执行者：`src/client/rollback/rollback-entry-view.test.ts`（源级：恰好一颗选择框 / 统计块类 / 删除键 / 图标 / 打开成功关弹窗 /
   第二轮版式六条）+ `src/ui/rollback-view.test.ts`（`splitRollbackPath`、`rollbackPreviewScope` 的逐条口径）。
 - **会话体检弹窗**（环境 → 维护与诊断 → 会话体检，2026-10-12 重排，同一条用户反馈「UI 太丑」）：
   弹窗标题行（`Modal.Header` 的 `trailing` = 说明文字 + 主操作「开始体检 / 重新体检」）
@@ -127,7 +127,7 @@
   `renderMessageImages`（逐张一次调用，与宿主 `attachments.map` 同形），本仓库不自己实现图片渲染。
 - **错误边界是 class 组件**（`ChatEntryErrorBoundary`）：React 18 只有 class 能声明 `getDerivedStateFromError` / `componentDidCatch` —— 这是本仓「函数组件 + hooks，无 class」规范的
   **唯一显式例外**，**不得**照此扩大范围。降级 = **纯文本气泡**（`.chatFallbackBubble`，左侧一条警示线 + `data-chat-entry-fallback` 标记 + ASCII `console.warn`），语义是「用户消息绝不消失」。
-- **动作行的三颗图标 = DSH 原生的那三颗（2026-10-17 用户要求「复制 icon 和 icon 动画也使用 DSH 原生的」）**：经 `common/host-primitives.ts` 的 `hostIcon()`（**唯一出口**，闭集 `DshIconName`）取 `IconCopyOutlineRegular` / `IconCheckOutlineRegular` / `IconRefreshOutlineRegular`；拿不到（老宿主没有那份模块表 / 未来改名）一律回落本仓库的 `CopyStateIcon`（morphicons）与 `RefreshIcon`（lucide）——**绝不出现空白按钮**。宿主口径（ui-primitives 抽出）：三颗都是普通 `(props) => svg` 组件（`size` 缺省 16、`…OutlineRegular` = 1px 描边、`currentColor`）；宿主的复制反馈是 `IconCopyOutlineRegular → IconCheckOutlineRegular` 的**直接换图**（`.action svg` 没有任何 transition/animation）——宿主图标路径上**不播形变动画**，形变只留给回落路径的 `CopyStateIcon`。
+- **动作行的三颗图标 = DSH 原生的那三颗（2026-10-17 用户要求「复制 icon 和 icon 动画也使用 DSH 原生的」）**：经 `common/primitives/host-primitives.ts` 的 `hostIcon()`（**唯一出口**，闭集 `DshIconName`）取 `IconCopyOutlineRegular` / `IconCheckOutlineRegular` / `IconRefreshOutlineRegular`；拿不到（老宿主没有那份模块表 / 未来改名）一律回落本仓库的 `CopyStateIcon`（morphicons）与 `RefreshIcon`（lucide）——**绝不出现空白按钮**。宿主口径（ui-primitives 抽出）：三颗都是普通 `(props) => svg` 组件（`size` 缺省 16、`…OutlineRegular` = 1px 描边、`currentColor`）；宿主的复制反馈是 `IconCopyOutlineRegular → IconCheckOutlineRegular` 的**直接换图**（`.action svg` 没有任何 transition/animation）——宿主图标路径上**不播形变动画**，形变只留给回落路径的 `CopyStateIcon`。
 - **入口 = 只有图标（icon-only，2026-10-10 用户第二条要求）**：复用 `.chatActionBtn` 24px 无边框图标位 + `RefreshIcon`，与时间戳 / 复制图标同一行；**按钮内不得出现可见文字标签**，文案只走 `aria-label` / `title`。语义 = ghost（回退不是删除，不用 danger）；禁用原因走原生 `title`（`InfoHint` 的 Portal 钉在插件设置页根节点，聊天区不存在）。
 - **差距 ①② 已于 2026-10-15 收回**（生态既有做法：宿主模块表可以 `require` 到 ui-primitives，见下方那一条）：① 引用 / 技能 chip —— 正文交给宿主自己的 `projectUserText`（`openFile` / `openSkill` 在时可点开）；② 文件类型图标 —— 用宿主 `FileTypeIcon`，拿不到才回落 `.chatFileExt` 扩展名徽标。
   **2026-10-17（用户要求「与 DSH 原生气泡完全一致」）：上一版登记的近似档全部收回** —— 圆角 `--cm-r-3`=8px（宿主 `--dsw-radius-xl`=**20px**，旧注释里的「14px」是错的）、动作行 24px（宿主 28px+delta）、时刻 11px（宿主次级 13px 档）、附件行 gap 4px（宿主 8px）、文件卡「小 chip」（宿主 240×64 卡）、`.chatBubble` 的 `display:flex` 列（宿主是**块**，flex 会把技能/引用 chip 挤成独立行）。现在这些位置**逐值消费宿主的同一条变量**：`--cm-r-chat` = `var(--dsw-radius-xl,20px)`、`--cm-r-act` = `var(--dsw-radius-sm,8px)`、`--cm-chat-action` = `calc(28px + var(--dsh-content-font-delta,0px))`、`--cm-chat-glyph` = `calc(15px + …)`、`--cm-chat-card-bg` = `var(--dsw-specific-input-major,transparent)`、`--cm-chat-hover-bg` = `var(--dsw-alias-interactive-bg-hover, …)`、`--cm-fs-second` = `var(--dsh-content-font-size-secondary,13px)`、文件卡 `240px / min-height 64px / padding 8px 12px / gap 10px`；**动作行的显现语义**也照抄宿主（`:is([data-chat-flow-kind=user],…):has(~ :is(…)) ⟹ 默认`opacity:0`，`:hover`/`:focus-within` 才显）—— 即「后面还有用户消息的那几条默认收起，最后一条常亮」。
@@ -139,7 +139,7 @@
   —— **浅色主题下它 = `#fff`，而页面底 `--dsw-alias-bg-base` 也是 `#fff`** ⇒ 气泡与页面同色、用户消息看起来「没有气泡」（深色下两者恰好同为 bluish-850，所以只在浅色暴露）。
   现在新增 `--cm-chat-bubble`（§3 表）指向宿主那一档，带 `--dsw-alias-bg-layer-2` 兜底：宿主换主题/换档时自动跟随，宿主删档时不至于变透明。
   **同轮把文件卡描边也对齐到宿主那一档**：`.5px` + `--cm-line-2`（= `--dsw-alias-border-l2`，浅色 ≈10% 黑；此前用 `--cm-line-1` = ≈4% 黑，比宿主淡一档），`.chatEntryScope` 据此补声明 `--cm-line-2`。
-- **宿主原语复用（2026-10-15；全仓唯一入口 `src/client/common/host-primitives.ts`）**：正文与文件图标**优先用宿主自己的** `projectUserText` / `FileTypeIcon`（ui-primitives），
+- **宿主原语复用（2026-10-15；全仓唯一入口 `src/client/common/primitives/host-primitives.ts`）**：正文与文件图标**优先用宿主自己的** `projectUserText` / `FileTypeIcon`（ui-primitives），
   这样会话引用 / 技能 chip 与文件类型图标天然与 DSH 同款（G-39 差距①②据此收回）。**只能是帧内惰取 + try/catch + 回落**：该包由 DSH shell 的模块表作为 static module seed 预置（较新宿主才有），
   顶层 `import` 会被打包器改写成模块体顶层的 `require` —— 老宿主一抛就是**整个浏览器半加载失败**（设置页一起没）。取证：生态里 dsh-reedit / dsh-better-sidebar / dsh-agent-teams / dsh-mnemon 都这么做；
   本仓 `RollbackFileIcon` 自 2026-10-12 起也这么做。回落链：正文 → 我们自己的 `projectChatEntryText` 纯文本投影；图标 → `.chatFileExt` 扩展名徽标 → 本地极简 SVG。白名单登记 = `src/utils/bundle-scan.ts`。
