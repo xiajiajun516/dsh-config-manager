@@ -1,21 +1,15 @@
 /**
- * 一个已配置通道卡：入口卡（`SyncChannelEntryCard`）+ 折叠体（摘要行 / 两枚方向按钮 / 快照行 /
- * 工作副本 / 不可读快照告知）。
+ * 一个已配置通道卡（单张 Card）：卡头（`SyncChannelEntryCard`）+ 折叠体（状态文字行 / 合并动作行 /
+ * 按需工作副本 / 不可读快照告知）。
  *
- * 为什么从 `SyncPanel` 搬出来（2026-12-09，主文件余量 0）：
- *  - `SyncPanel.tsx` 已顶到体量棘轮上限（1590），下一屏必须先删再写，那会逼出坏取舍；
- *  - 主文件里那段是 `renderChannelCard` **渲染函数**，注释自证「必须是渲染函数而不是内联组件，
- *    否则每次渲染都是新标识、React 整棵子树重挂」。搬到**模块级组件**后这条隐患从根上消失
- *    （标识稳定），注释与理由一起搬走了。
- *
- * 本组件仍只做装配：判定全在 `ui/sync-settings-view.ts` 与 `sync-view.ts` 的纯函数里。
+ * 本组件只做装配：判定全在 `ui/sync-settings-view.ts` 与 `sync-view.ts` 的纯函数里。
  * 回调由壳层绑定（每个回调都已经绑好了通道），所以这里一个网络调用、一个状态都不持有。
  */
 import type { ReactNode } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { SectionId } from '../../schema/types.ts'
 import type { UiT } from '../../ui/i18n.ts'
-import { Badge, Banner, Button, Card, Spinner } from '../common/primitives/ui.tsx'
+import { Banner, Button, Card, Spinner } from '../common/primitives/ui.tsx'
 import { Select } from '../common/primitives/Select.tsx'
 import { RefreshIcon } from '../common/primitives/Icon.tsx'
 import { Collapse } from '../common/primitives/Motion.tsx'
@@ -41,6 +35,10 @@ export interface SyncChannelCardHandlers {
   onRetryUnlanded: () => void
   /** 打开同步设置弹窗（`settings` 页签 = 自动同步与加密） */
   onOpenSettings: (tab?: 'content' | 'settings') => void
+  /** 「先看差异」：切到本通道并打开差异预览弹窗 */
+  onOpenDiff: () => void
+  /** 「回到某一版」：切到本通道并打开对象级历史恢复弹窗 */
+  onOpenRestore: () => void
   onSwitchChannel: () => void
   onPushPreview: () => void
   /** 选某一份历史快照（`undefined` = 最新） */
@@ -67,7 +65,7 @@ export interface SyncChannelCardProps {
   webdavUrl: string
   s3Endpoint: string
   gistId: string
-  /** 分区目录（摘要行的「已选 N / M」要用总数） */
+  /** 分区目录（状态行显示已选分区数） */
   catalogCount: number
   loadError: string | null
   busy: 'sync' | 'push' | 'pull' | 'rollback' | 'retry' | null
@@ -89,7 +87,7 @@ export interface SyncChannelCardProps {
   handlers: SyncChannelCardHandlers
 }
 
-/** 已配置通道卡。 */
+/** 已配置通道卡（单卡形态：卡头 + 折叠体）。 */
 export function SyncChannelCard({
   t,
   uiT,
@@ -119,8 +117,29 @@ export function SyncChannelCard({
   const canPush = computeSyncButtons(busy, true, uiT).canPush
   const primary = pickSyncPrimary(statusInfo, channel)
   const gistRiskKey = gistSessionsRiskKey(channel, cs.syncSections)
+  const statusLine = loadError !== null
+    ? t('load.failed')
+    : pendingCount !== undefined && pendingCount > 0
+      ? t('syncflow.pendingCount', { n: String(pendingCount) })
+      : pendingCount === 0
+        ? t('syncflow.upToDate')
+        : catalogCount === 0
+          ? t('common.loading')
+          : t('mode.selectedCount', { n: String(cs.syncSections.length), total: String(catalogCount) })
+
+  const snapshotOptions = [
+    { value: '', label: t('syncflow.latestSnapshot') },
+    ...cs.snapshots.map((s) => ({
+      value: s.id,
+      label: s.id
+        + t('syncflow.snapshotOption', { date: s.createdAt.slice(0, 10), count: String(s.sectionCount) })
+        + (deviceLabel(s, (device) => t('syncflow.snapshotDevice', { device })) ?? ''),
+    })),
+  ]
+  const selectedSnapshotLabel = snapshotOptions.find((o) => o.value === cs.selectedSnapshotId)?.label
+
   return (
-    <>
+    <Card>
       <SyncChannelEntryCard
         t={t} channel={channel} statusInfo={statusInfo} remoteReady
         repoUrl={repoUrl} webdavUrl={webdavUrl} s3Endpoint={s3Endpoint} gistId={gistId}
@@ -129,8 +148,9 @@ export function SyncChannelCard({
         onRunSync={handlers.onRunSyncSmart}
         onRetryUnlanded={handlers.onRetryUnlanded}
         busy={busyAny}
-        onOpenAutosync={() => { handlers.onOpenSettings('settings') }}
-        onOpenSettings={() => { handlers.onOpenSettings() }}
+        onOpenContent={() => { handlers.onOpenSettings('content') }}
+        onOpenSettings={() => { handlers.onOpenSettings('settings') }}
+        onOpenRestore={handlers.onOpenRestore}
         pendingCount={pendingCount}
         unlanded={{ show: showUnlanded, sectionName: handlers.sectionName, retrying: busy === 'retry' }}
         expanded={expanded}
@@ -138,98 +158,66 @@ export function SyncChannelCard({
         onToggleExpanded={handlers.onToggleExpanded}
       />
       <Collapse open={expanded} id={contentId} className={css.syncChannelBody}>
-        <Card>
-          {/* 摘要行（2026-11-14 用户要求：分区 / 加密 / 解密三块收进「同步设置」弹窗，卡内只留一行）。
-              留下的是 push 之前**必须看见**的两个判断依据：选了多少分区、加密开没开。 */}
-          <div className={css.sectionPickerRow}>
-            <span className={css.groupLabel}>{t('mode.title')}</span>
-            <span className={css.categoryDesc}>
-              {loadError !== null ? t('load.failed')
-                : catalogCount === 0 ? t('common.loading')
-                  : t('mode.selectedCount', { n: String(cs.syncSections.length), total: String(catalogCount) })}
-            </span>
-            <Badge kind={cs.encrypt ? 'ok' : 'info'}>{cs.encrypt ? t('mode.encryptOn') : t('mode.encryptOff')}</Badge>
-            <Button className={css.pickerBtn} onClick={() => { handlers.onOpenSettings() }} disabled={busyAny}>
-              {t('mode.settingsOpen')}
-            </Button>
-          </div>
-          {cs.syncSections.length === 0 && <Banner kind="warn">{t('mode.atLeastOne')}</Banner>}
-          {gistRiskKey !== null && <Banner kind="warn">{t(gistRiskKey)}</Banner>}
-          {/* 动作行（方案 A）：用户只面对两个方向；按已确证远端事实只让一个落在 primary
-              （issue 115：并排两个都亮看不出按哪个）。两枚平分整行宽，右边缘才不参差。 */}
-          <div className={css.actionRow} data-split>
-            <Button
-              className={css.splitBtn}
-              variant={primary === 'sync' ? 'primary' : 'ghost'}
+        {/* 状态文字行（不列 2 条文件预览，只给简洁状态） */}
+        <div className={css.categoryDesc}>{statusLine}</div>
+        {cs.syncSections.length === 0 && <Banner kind="warn">{t('mode.atLeastOne')}</Banner>}
+        {gistRiskKey !== null && <Banner kind="warn">{t(gistRiskKey)}</Banner>}
+        {/* 合并动作行：左侧拉取 / 推送 / 先看差异；右侧快照下拉 + 刷新 + 连接自检 */}
+        <div className={css.actionRow}>
+          <Button
+            variant={primary === 'sync' ? 'primary' : 'ghost'}
+            disabled={busyAny}
+            loading={busy === 'sync'}
+            onClick={handlers.onRunSyncSmart}
+          >
+            {busy === 'sync'
+              ? (syncPhase === 'preview' ? t('syncflow.checkingRemote') : t('syncflow.syncing'))
+              : t('syncflow.button')}
+          </Button>
+          <Button
+            variant={primary === 'push' ? 'primary' : 'ghost'}
+            disabled={!canPush || githubBusy || !hasSelectedSections(cs) || computeEncryptInvalid(cs)}
+            onClick={() => { handlers.onSwitchChannel(); handlers.onPushPreview() }}
+          >
+            {computeSyncButtons(busy, true, uiT).pushLabel}
+          </Button>
+          <Button
+            variant="ghost"
+            disabled={busyAny}
+            onClick={handlers.onOpenDiff}
+          >
+            {t('syncflow.previewDiff')}
+          </Button>
+          <span className={css.statusSpacer} />
+          <span className={css.pickerAction}>
+            <Select
+              className={css.snapshotSelectCompact}
+              value={cs.selectedSnapshotId}
               disabled={busyAny}
-              loading={busy === 'sync'}
-              onClick={handlers.onRunSyncSmart}
-            >
-              {busy === 'sync'
-                ? (syncPhase === 'preview' ? t('syncflow.checkingRemote') : t('syncflow.syncing'))
-                : t('syncflow.button')}
-            </Button>
-            <Button
-              className={css.splitBtn}
-              variant={primary === 'push' ? 'primary' : 'ghost'}
-              disabled={!canPush || githubBusy || !hasSelectedSections(cs) || computeEncryptInvalid(cs)}
-              onClick={() => { handlers.onSwitchChannel(); handlers.onPushPreview() }}
-            >
-              {computeSyncButtons(busy, true, uiT).pushLabel}
-            </Button>
-          </div>
-          {/* 同步在途的活动条：按钮 Spinner 只在按钮上，这条横条让「正在拉远端快照」在整张卡上可见。
-              拿到 v2 任务的真实 done/total 时标签换成那两个数，并给「取消」。 */}
-          {syncPhase !== null && (
-            <SyncActivityBar phase={syncPhase} t={t} progress={progress} onCancel={onCancelSync} />
-          )}
-          {/* 选择历史快照（该通道的远端快照；缺省 = 最新）。点开即刷新 + 主动刷新按钮，两个入口都留。 */}
-          <div className={css.snapshotPickerRow}>
-            <label className={css.field} style={{ flex: '1 1 auto', minWidth: 0 }}>
-              <span className={css.fieldLabel}>{t('syncflow.selectSnapshot')}</span>
-              <Select
-                value={cs.selectedSnapshotId}
-                disabled={busyAny}
-                ariaLabel={t('syncflow.selectSnapshot')}
-                onOpen={handlers.onLoadSnapshots}
-                onChange={handlers.onSelectSnapshot}
-                options={[
-                  { value: '', label: t('syncflow.latestSnapshot') },
-                  ...cs.snapshots.map((s) => ({
-                    value: s.id,
-                    label: s.id
-                      + t('syncflow.snapshotOption', { date: s.createdAt.slice(0, 10), count: String(s.sectionCount) })
-                      // 设备身份：只有快照确实带 deviceName 时才追加（旧快照不显示占位空串）
-                      + (deviceLabel(s, (device) => t('syncflow.snapshotDevice', { device })) ?? ''),
-                  })),
-                ]}
-              />
-            </label>
-            {/* 工具组：刷新与只读自检都是低频诊断动作、都只服务这一行，收成两枚图标按钮
-                （与下拉同高、同组右对齐；此前刷新是宽文字按钮，把下拉压到约 380px）。 */}
-            <span className={css.pickerAction}>
-              <button type="button" className={css.iconBtn} onClick={handlers.onRefreshSnapshots}
-                disabled={busyAny} aria-label={t('syncflow.refreshSnapshots')} title={t('syncflow.refreshSnapshots')}
-                aria-busy={cs.loadingSnapshots === true || undefined}>
-                {cs.loadingSnapshots === true ? <Spinner /> : <RefreshIcon size={16} />}
-              </button>
-              <SyncProbeRow t={t} api={api} presentation="icon" remoteReady busy={busyAny} body={probeBody} />
-            </span>
-            {/* 空态 = 选快照这一行的状态，跟控件同排（徽章），不另占一行 */}
-            {cs.snapshots.length === 0 && cs.loadingSnapshots !== true && (
-              <span className={css.pickerAction}>
-                <Badge kind="info">{t('syncflow.noSnapshots')}</Badge>
-              </span>
-            )}
-          </div>
-        </Card>
-        {/* issue #79：工作副本（git 专属；确认弹窗 / 宿主调用 / 回执全在 WorkDirCard） */}
+              ariaLabel={t('syncflow.selectSnapshot')}
+              title={selectedSnapshotLabel}
+              onOpen={handlers.onLoadSnapshots}
+              onChange={handlers.onSelectSnapshot}
+              options={snapshotOptions}
+            />
+            <button type="button" className={css.iconBtn} onClick={handlers.onRefreshSnapshots}
+              disabled={busyAny} aria-label={t('syncflow.refreshSnapshots')} title={t('syncflow.refreshSnapshots')}
+              aria-busy={cs.loadingSnapshots === true || undefined}>
+              {cs.loadingSnapshots === true ? <Spinner decorative /> : <RefreshIcon size={16} />}
+            </button>
+            <SyncProbeRow t={t} api={api} presentation="icon" remoteReady busy={busyAny} body={probeBody} />
+          </span>
+        </div>
+        {/* 同步在途活动条（拿到 v2 真实 done/total 时显示计数与取消） */}
+        {syncPhase !== null && (
+          <SyncActivityBar phase={syncPhase} t={t} progress={progress} onCancel={onCancelSync} />
+        )}
+        {/* Git 工作副本：正常态由组件自隐，仅异常/刚重建时在动作行下方以单行提示/告警条出现 */}
         {channel === 'git' && (
           <WorkDirCard t={t} api={api} workDir={statusInfo?.workDir} busy={busyAny} onChanged={handlers.onWorkDirChanged} />
         )}
-        {/* issue #59：远端快照列表不完整时的常驻告知（push 报成功但列表为空时，这里是唯一线索） */}
         <UnreadableSnapshotsBanner items={cs.unreadableSnapshots} t={t} />
       </Collapse>
-    </>
+    </Card>
   )
 }

@@ -113,7 +113,7 @@ export function SyncProbeRow({ api, t, body, remoteReady, busy, presentation = '
       aria-busy={loading || undefined}
       title={t('probe.run')}
     >
-      {loading ? <Spinner /> : <ProbeIcon size={16} />}
+      {loading ? <Spinner decorative /> : <ProbeIcon size={16} />}
     </button>
   )
   const button = (

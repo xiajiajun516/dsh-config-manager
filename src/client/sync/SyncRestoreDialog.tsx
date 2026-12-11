@@ -11,7 +11,8 @@
  */
 import { useMemo, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import { Banner, Button, Spinner } from '../common/primitives/ui.tsx'
+import { Banner, Button, ProgressRing, Spinner } from '../common/primitives/ui.tsx'
+import { progressPercentFromRatio } from '../common/feedback/progress-view.ts'
 import { Modal } from '../common/primitives/Modal.tsx'
 import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
@@ -163,9 +164,13 @@ export function SyncRestoreDialog({ open, api, t, snapshots, onClose }: SyncRest
           />
         )}
         {step === 'confirm' && <RestoreConfirmBody summary={summary} t={t} />}
-        {step === 'running' && (
-          <Spinner label={t('syncflow.restoreRunning', { done: String(progress.done), total: String(progress.total) })} />
-        )}
+        {step === 'running' && (() => {
+          const runningLabel = t('syncflow.restoreRunning', { done: String(progress.done), total: String(progress.total) })
+          const percent = progressPercentFromRatio(progress.done, progress.total)
+          return percent !== null
+            ? <ProgressRing value={percent} label={runningLabel} showPercent />
+            : <Spinner label={runningLabel} />
+        })()}
         {step === 'result' && result !== null && <RestoreResultBody result={result} t={t} />}
       </Modal.Body>
       <Modal.Footer>

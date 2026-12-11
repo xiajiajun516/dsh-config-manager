@@ -12,9 +12,10 @@
 import { useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import { Icon } from '../common/primitives/Icon.tsx'
+import { Button } from '../common/primitives/ui.tsx'
 import { Modal } from '../common/primitives/Modal.tsx'
 import type { SyncChannel } from './sync-view.ts'
-import { SYNC_CHANNEL_LABEL_KEY } from './sync-view.ts'
+import { SYNC_CHANNEL_LABEL_KEY, SYNC_CHANNEL_ORDER } from './sync-view.ts'
 import type { SyncKey } from './sync-locales.ts'
 import css from '../config-manager.module.css'
 
@@ -40,6 +41,20 @@ export function AddChannelCard({ t, channels, onPick }: {
     setOpen(false)
     onPick(channel)
   }
+  const pickList = (
+    <div className={css.channelPickList}>
+      {channels.map((c) => (
+        <button key={c} type="button" className={css.channelPickRow} onClick={() => { pick(c) }}>
+          <span className={css.channelPickLabel}>{t(SYNC_CHANNEL_LABEL_KEY[c])}</span>
+          <span className={css.channelPickDesc}>{t(PURPOSE_KEY[c])}</span>
+        </button>
+      ))}
+    </div>
+  )
+  // 全未配置（empty 态）：直接把 4 个通道选项平铺在页面上，省掉用户先点「添加通道」再弹窗。
+  if (channels.length === SYNC_CHANNEL_ORDER.length) {
+    return pickList
+  }
   return (
     <>
       <button type="button" className={css.addChannelCard} onClick={() => { setOpen(true) }}>
@@ -49,16 +64,10 @@ export function AddChannelCard({ t, channels, onPick }: {
       </button>
       <Modal open={open} onClose={() => { setOpen(false) }} title={t('addChannel.title')}>
         <Modal.Header title={t('addChannel.title')} onClose={() => { setOpen(false) }} closeLabel={t('common.close')} />
-        <Modal.Body>
-          <div className={css.channelPickList}>
-            {channels.map((c) => (
-              <button key={c} type="button" className={css.channelPickRow} onClick={() => { pick(c) }}>
-                <span className={css.channelPickLabel}>{t(SYNC_CHANNEL_LABEL_KEY[c])}</span>
-                <span className={css.channelPickDesc}>{t(PURPOSE_KEY[c])}</span>
-              </button>
-            ))}
-          </div>
-        </Modal.Body>
+        <Modal.Body>{pickList}</Modal.Body>
+        <Modal.Footer>
+          <Button variant="primary" onClick={() => { setOpen(false) }}>{t('mode.pickerDone')}</Button>
+        </Modal.Footer>
       </Modal>
     </>
   )

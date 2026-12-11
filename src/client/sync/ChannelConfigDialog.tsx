@@ -477,6 +477,9 @@ export function ChannelConfigDialog({ open, onClose, api, t, uiT, form, cloudIss
       )}
 
       </Modal.Body>
+      <Modal.Footer>
+        <Button variant="primary" onClick={onClose} disabled={busy}>{t('mode.pickerDone')}</Button>
+      </Modal.Footer>
     </Modal>
   )
 }

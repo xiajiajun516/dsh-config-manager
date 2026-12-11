@@ -28,7 +28,8 @@ import { useEffect, useId, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { SectionId } from '../../schema/types.ts'
-import { Badge, Banner, Button, Card, Checkbox, Segmented, Switch } from '../common/primitives/ui.tsx'
+import { Badge, Banner, Button, Checkbox, Empty, Switch } from '../common/primitives/ui.tsx'
+import { redact } from '../../security/redaction.ts'
 import { Modal } from '../common/primitives/Modal.tsx'
 import { ContentPicker } from '../common/data/ContentPicker.tsx'
 import { Skeleton } from '../common/feedback/Skeleton.tsx'
@@ -54,7 +55,7 @@ type SyncSettingsTab = 'content' | 'settings'
  * 勾选与开关**即时生效并持久化**（与导出选择器一致的弹窗语义），因此底部只有「完成」——
  * 没有「取消」（取消会让用户以为改动被丢弃）。
  */
-export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName, catalog, sections, sessionsLimit, sessionsInclude, deletePlugins, installPlugins, sessionNode, sessionPending, sessionFailed, busy, settings, pendingMerge, onToggleSection, onSessionsLimit, onSessionsInclude, onTogglePluginSwitch, onToggleAutosync, onUpdateAutosyncInterval, onUpdateAutosyncOptions, onToggleEncrypt, onToggleIncludeSecrets, onPatchSettings, onPersistEncryptPassword, onPersistDecryptPassword, onClearSavedPassword, onClose }: {
+export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName, catalog, catalogLoading = false, catalogError = null, sections, sessionsLimit, sessionsInclude, deletePlugins, installPlugins, sessionNode, sessionPending, sessionFailed, busy, settings, pendingMerge, onToggleSection, onSessionsLimit, onSessionsInclude, onTogglePluginSwitch, onToggleAutosync, onUpdateAutosyncInterval, onUpdateAutosyncOptions, onToggleEncrypt, onToggleIncludeSecrets, onPatchSettings, onPersistEncryptPassword, onPersistDecryptPassword, onClearSavedPassword, onClose }: {
   t: TranslateNS<'config-manager-sync'>
   /** ui 命名空间的翻译器（UiT）：分区描述与分组说明的**字典键**由它解析（英文界面零中文） */
   uiT: UiT
@@ -65,6 +66,10 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
   initialTab?: SyncSettingsTab
   sectionName: (id: SectionId) => string
   catalog: SyncSectionOption[]
+  /** 同步状态仍在拉取中：仅此时空目录才显示骨架，避免拉取失败或空目录时骨架无限循环 */
+  catalogLoading?: boolean
+  /** 同步状态拉取失败时的错误原文（渲染前过 redact） */
+  catalogError?: string | null
   sections: readonly SectionId[]
   sessionsLimit: number
   /** 显式点名的会话单元 id（非空时优先于 sessionsLimit） */
@@ -101,21 +106,18 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
   onClearSavedPassword: () => void
   onClose: () => void
 }) {
-  /** 页签（关闭即复位到「同步内容」= 用户的心智入口） */
-  const [tab, setTab] = useState<SyncSettingsTab>('content')
-  /** 内容页内的三个视图：分区目录 / 会话逐项勾选 / 自动应用分区（同一 Modal，不嵌套第二个遮罩） */
+  /** 当前弹窗模式：'content' = 同步内容弹窗；'settings' = 同步设置弹窗（彼此独立，不再同窗切页签）。 */
+  const tab: SyncSettingsTab = initialTab ?? 'content'
+  /** 内容页/设置页的子视图：分区目录 / 会话逐项勾选 / 自动应用分区 / 插件数据（同一 Modal，不嵌套第二个遮罩） */
   const [view, setView] = useState<'sections' | 'sessions' | 'autoApply' | 'pluginData'>('sections')
   /** 自动应用分区写盘在途（picker 上报）：外壳 Modal 据此 busy，Esc / 遮罩不再关闭 */
   const [autoApplyPending, setAutoApplyPending] = useState(false)
   useEffect(() => {
     if (!open) {
-      setTab('content')
       setView('sections')
       setAutoApplyPending(false)
-      return
     }
-    if (initialTab !== undefined) setTab(initialTab)
-  }, [open, initialTab])
+  }, [open])
 
   const sessionIds = (sessionNode?.units ?? []).map((u) => u.id)
   const sessionNodes: SelectionSection[] = sessionNode === undefined ? [] : [sessionNode]
@@ -244,25 +246,20 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
     )
   }
 
+  const dialogTitle = tab === 'content' ? t('mode.tabContent') : t('mode.settingsTitle')
+  const headerTrailing = tab === 'content' && catalog.length > 0
+    ? <Badge kind="info">{t('mode.selectedCount', { n: String(sections.length), total: String(catalog.length) })}</Badge>
+    : undefined
+
   return (
-    <Modal open={open} onClose={onClose} title={t('mode.settingsTitle')} wide>
+    <Modal open={open} onClose={onClose} title={dialogTitle} wide>
       <Modal.Header
-        title={t('mode.settingsTitle')}
+        title={dialogTitle}
         closeLabel={t('common.close')}
         onClose={onClose}
+        {...(headerTrailing === undefined ? {} : { trailing: headerTrailing })}
       />
       <Modal.Body scroll style={{ maxHeight: '66vh' }}>
-        {/* 页签：两个目标都一屏装得下，用分段而不是并列的两张卡 —— 卡片会让「当前在哪一页」
-            变成依靠位置判断，而分段控件的选中态本身就在回答这个问题。 */}
-        <Segmented
-          items={[
-            { id: 'content', label: t('mode.tabContent') },
-            { id: 'settings', label: t('mode.tabAutosyncSecurity') },
-          ]}
-          active={tab}
-          onChange={(id) => { setTab(id as SyncSettingsTab) }}
-          ariaLabel={t('mode.settingsTitle')}
-        />
         {tab === 'settings' ? (
           /* 这条通道的全部策略一页装完（D-39）：自动同步（段头带总开关）→ 加密与密钥导出
              （段头带加密开关）→ 解密密码（段头带「已保存」）→ 插件（跟随远端删除）。
@@ -296,75 +293,89 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
             />
           </div>
         ) : catalog.length === 0 ? (
-          <Skeleton count={4} label={t('common.loading')} />
+          catalogLoading
+            ? <Skeleton count={4} label={t('common.loading')} />
+            : catalogError !== null
+              ? <Banner kind="error">{redact(catalogError)}</Banner>
+              : <Empty>{cmT('picker.empty')}</Empty>
         ) : (
-          /* 分组勾选目录：与「导出备份·自定义模式」同构（分组 Card + 名称/描述/徽章），
-             分区名走 section-labels 单一映射 —— 与导出选择器显示**同一个中文名**。 */
-          <div className={css.groupList}>
+          /* 分组勾选目录：统一用行式 .settingsPage + .settingsGroup（去嵌套卡片边框），
+             左列勾选 + 名称/说明两行，右列对齐徽章，扫描更清晰。 */
+          <div className={css.settingsPage}>
             {syncSectionGroups(catalog, uiT).map((g) => (
-              <Card key={g.group} className={css.groupCard}>
-                <div className={css.groupHeader}>
-                  <span className={css.groupLabel}>{g.label}</span>
+              <div key={g.group} className={css.settingsGroup}>
+                <div className={css.settingsGroupHead}>
+                  <span className={css.settingsGroupTitle}>{g.label}</span>
                 </div>
-                <div className={css.groupItems}>
-                  {g.items.map((s) => (
-                    <div key={s.id} className={css.sectionOptionRow}>
+                {g.items.map((s) => (
+                  <div key={s.id} className={css.syncSectionRow}>
+                    <div className={css.syncSectionMain}>
                       <Checkbox
                         checked={sections.includes(s.id)}
                         onChange={(checked) => { onToggleSection(s.id, checked) }}
                         label={
-                          <span className={css.categoryItem}>
+                          <span className={css.syncSectionText}>
                             {/* 分区显示名只经 sectionLabeler（禁止在本文件另建一套名字） */}
                             <span className={css.categoryName}>{sectionName(s.id)}</span>
                             <span className={css.categoryDesc}>{s.description}</span>
-                            {s.portability === 'portable' && <Badge kind="info">{t('mode.sectionPortable')}</Badge>}
-                            {s.portability === 'platformSpecific' && (
-                              <Badge kind="warn">{t('mode.sectionPlatformSpecific')}</Badge>
-                            )}
-                            {s.portability === 'deviceSpecific' && (
-                              <Badge kind="warn">{t('mode.sectionDeviceSpecific')}</Badge>
-                            )}
-                            {isManualOnlySyncSection(s.id) && (
-                              <Badge kind="warn">{t('mode.sectionManualOnly')}</Badge>
-                            )}
-                            {s.defaultIncluded && <Badge kind="ok">{t('mode.sectionRecommended')}</Badge>}
                           </span>
                         }
                       />
-                      {/* 历史会话专属参数：数量上限 + 逐会话点名。必须放在 Checkbox **之外** ——
-                          Checkbox 内部是 label 元素，把输入控件放进去会让点输入框也切换勾选。 */}
-                      {s.id === 'sessions' && sections.includes('sessions') && (
-                        <div className={css.field}>
-                          <div className={css.field}>
-                            <span className={css.fieldLabel} title={t('mode.sessionsLimitHint')}>{t('mode.sessionsLimit')}</span>
+                      <span className={css.syncSectionBadges}>
+                        {s.portability === 'portable' && <Badge kind="info">{t('mode.sectionPortable')}</Badge>}
+                        {s.portability === 'platformSpecific' && (
+                          <Badge kind="warn">{t('mode.sectionPlatformSpecific')}</Badge>
+                        )}
+                        {s.portability === 'deviceSpecific' && (
+                          <Badge kind="warn">{t('mode.sectionDeviceSpecific')}</Badge>
+                        )}
+                        {isManualOnlySyncSection(s.id) && (
+                          <Badge kind="warn">{t('mode.sectionManualOnly')}</Badge>
+                        )}
+                        {s.defaultIncluded && <Badge kind="ok">{t('mode.sectionRecommended')}</Badge>}
+                      </span>
+                    </div>
+                    {/* 历史会话专属参数：收成紧凑行式设置行，放在 Checkbox 之外避免点击输入框触发勾选。 */}
+                    {s.id === 'sessions' && sections.includes('sessions') && (
+                      <div className={css.syncSectionSub}>
+                        <div className={css.settingsRow}>
+                          <span className={css.settingsRowMain}>
+                            <span className={css.settingsRowLabel} title={t('mode.sessionsLimitHint')}>{t('mode.sessionsLimit')}</span>
+                          </span>
+                          <span className={css.settingsRowControl}>
                             <input aria-label={t('mode.sessionsLimit')}
                               type="number"
                               min={0}
                               max={10000}
-                              className={css.input}
+                              className={css.input + ' ' + css.settingsInput}
                               value={String(sessionsLimit)}
                               onChange={(e: ChangeEvent<HTMLInputElement>) => {
                                 onSessionsLimit(e.target.value === '' ? DEFAULT_SYNC_SESSIONS_LIMIT : Number(e.target.value))
                               }}
                             />
-                          </div>
-                          <div className={css.actionRowTop}>
-                            <Button size="sm" onClick={() => { setView('sessions') }}>{t('mode.sessionsPick')}</Button>
+                          </span>
+                        </div>
+                        <div className={css.settingsRow}>
+                          <span className={css.settingsRowMain}>
+                            <span className={css.settingsRowLabel}>{t('mode.sessionsPick')}</span>
                             {sessionsInclude.length > 0 && (
                               <Badge kind="info">{t('mode.sessionsPickCount', { n: String(sessionsInclude.length) })}</Badge>
                             )}
+                          </span>
+                          <span className={css.settingsRowControl}>
                             {sessionsInclude.length > 0 && (
                               <Button size="sm" onClick={() => { onSessionsInclude([]) }}>
                                 {t('mode.sessionsPickReset')}
                               </Button>
                             )}
-                          </div>
+                            <Button size="sm" onClick={() => { setView('sessions') }}>{t('mode.sessionsPick')}</Button>
+                          </span>
                         </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </Card>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
             ))}
           </div>
         )}

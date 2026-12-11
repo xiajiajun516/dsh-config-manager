@@ -121,13 +121,11 @@ test('W-05 结果页：三个数 + 失败逐条 + 安全副本，缺一条就红
   assert.match(VIEWS, /item\.detail === null \? item\.reason : item\.reason \+ ' · ' \+ item\.detail/)
 })
 
-test('W-06 页面挂一个恢复弹窗，用该通道已加载的快照，不硬编码文案', () => {
+test('W-06 页面挂一个恢复弹窗，入口在通道卡 ⋯ 菜单，打开前先拉该通道快照', () => {
   assert.equal((PANEL.match(/<SyncRestoreDialog\b/g) ?? []).length, 1)
   assert.match(PANEL, /snapshots=\{chState\.snapshots\}/)
-  // 2026-12-09（SY-01 主屏）：入口按钮随页头搬进 `SyncPageTop`，键不许因此丢掉；
-  // 打开入口仍必须先拉该通道的快照列表（这一跳留在壳层，不搬）。
-  assert.match(read('SyncPageTop.tsx'), /t\('syncflow\.restoreEntry'\)/)
-  assert.match(PANEL, /void loadSnapshots\(undefined, state\.channel\)/)
+  assert.match(read('SyncChannelEntryCard.tsx'), /t\('syncflow\.restoreEntry'\)/)
+  assert.match(PANEL, /void loadSnapshots\(undefined, channel\)/)
   assert.equal(PANEL.includes('回到某一版'), false, '禁止硬编码文案')
 })
 

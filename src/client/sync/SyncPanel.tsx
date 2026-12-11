@@ -89,13 +89,11 @@ import { ChannelClearConfirmDialog } from './ChannelClearConfirmDialog.tsx'
 import { SyncSettingsDialog } from './SyncSettingsDialog.tsx'
 import type { SelectionSection } from '../../ui/selection-model.ts'
 import type { ExportPreviewResponse } from '../api.ts'
-import { SyncLogList } from './SyncLogList.tsx'
 import { SyncPushDialogs } from './SyncPushDialogs.tsx'
-import { SyncV2Section } from './v2/SyncV2Section.tsx'
 import { SyncDiffDialog } from './SyncDiffDialog.tsx'
 import { SyncRestoreDialog } from './SyncRestoreDialog.tsx'
 import { SyncPageTop } from './SyncPageTop.tsx'
-import { useSyncLogScroll, useSyncPageTopState } from './use-sync-diff.ts'
+import { useSyncPageTopState } from './use-sync-diff.ts'
 import { useSyncV2LiveProgress } from './use-sync-progress.ts'
 import css from '../config-manager.module.css'
 
@@ -336,8 +334,6 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   const [clearTarget, setClearTarget] = useState<SyncChannel | null>(null)
   /** 一键同步阶段（null = 空闲）：'preview' 拉远端快照预览、'sync' 差异确认/导入；只驱动文案 */
   const [syncPhase, setSyncPhase] = useState<'preview' | 'sync' | null>(null)
-  /** v2 任务卡的刷新信号：主按钮跑完一轮后 +1，让 Sync 2.0 区块重取任务（不新增轮询）。 */
-  const [v2Refresh, setV2Refresh] = useState(0)
   /** issue 140：确认弹窗里的「强制推送」（内容没变也新建快照）。只影响这一次推送，不持久化。 */
   const [forcePush, setForcePush] = useState(false)
   /**
@@ -376,14 +372,14 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
     }
   }
 
-  /** 勾选会话分区 + 打开弹窗时补一次清单（清单未到货则先显示加载态）。 */
+  /** 勾选会话分区 + 打开同步内容弹窗时补一次清单（清单未到货则先显示加载态）。 */
   useEffect(() => {
-    if (!settingsOpen) return
+    if (!settingsOpen || settingsTab !== 'content') return
     if (!needsSessionInventory(state.byChannel[state.channel].syncSections)) return
     void fetchSessionInventory()
     // 只在「弹窗打开」与「是否勾了会话」变化时触发；fetchSessionInventory 自身幂等
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settingsOpen, state.byChannel[state.channel].syncSections])
+  }, [settingsOpen, settingsTab, state.byChannel[state.channel].syncSections])
 
   /**
    * 打开同步设置弹窗：同样先切到该通道 —— 弹窗内的勾选/会话点名/加密与密码都写进**该通道**的切片。
@@ -1072,6 +1068,13 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
    * 全部 skip 提示「已是最新」；无基准 / 请求失败 / ok=false 一律回退老导入确认路径（fail-safe）。
    */
   const runSyncSmart = async (channel: SyncChannel): Promise<void> => {
+    // 若用户在快照下拉里指定了某份历史快照，点击「从远端合并到本机」时按该快照拉取（选择下拉本身不自动触发）。
+    const selectedId = channelStateOf(channel).selectedSnapshotId
+    if (selectedId !== '') {
+      switchChannel(channel)
+      await runSync(selectedId)
+      return
+    }
     // 视觉反馈从**点击那一刻**开始：预览要拉远端快照（整条链最慢的一步），
     // 此前只有回退分支 runSync() 才设 busy ⇒ 点击后数秒界面毫无动静（用户以为没响应）。
     // 这里全程占用 busy（顺带挡住并发的 push/切换），并用 syncPhase 区分阶段文案。
@@ -1130,9 +1133,8 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
       if (notice.tone === 'ok') toast.ok(notice.text)
       else if (notice.tone === 'info') toast.info(notice.text)
       else toast.error(notice.text)
-      // v1 状态与 v2 任务卡都刷：用户在任一处看不到「刚发生了什么」，就等于没发生。
+      // 刷新同步状态（界面立刻反映本轮同步结果）
       await loadStatus()
-      setV2Refresh((tick) => tick + 1)
     } catch (err) {
       toast.error(t('toast.syncV2Unavailable', { reason: redact(err instanceof Error ? err.message : String(err)) }))
     }
@@ -1242,7 +1244,6 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
 
   /** 概览带（SY-01）：派生量全在 `useSyncPageTopState` 里（只喂当前通道，别的通道拿 undefined）。 */
   const pageTop = useSyncPageTopState(api, state.statusInfo, state.channel, state.busy === 'sync')
-  const logScroll = useSyncLogScroll()
   /** 一键同步在飞期间跟 v2 任务进度（active 一落就停；拿不到就 null，界面只写「正在同步…」）。 */
   const liveProgress = useSyncV2LiveProgress(api, state.busy === 'sync')
 
@@ -1274,6 +1275,8 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
           onRunSyncSmart: () => { void runSyncSmart(channel) },
           onRetryUnlanded: () => { void retryUnlanded(channel) },
           onOpenSettings: (tab?: 'content' | 'settings') => { openSyncSettingsFor(channel, tab) },
+          onOpenDiff: () => { switchChannel(channel); setDiffOpen(true) },
+          onOpenRestore: () => { switchChannel(channel); setRestoreOpen(true); void loadSnapshots(undefined, channel) },
           onSwitchChannel: () => { switchChannel(channel) },
           onPushPreview: () => { void runPushPreview() },
           onRunSnapshot: (id) => { void runSync(id) },
@@ -1282,7 +1285,6 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
           onSelectSnapshot: (next) => {
             patchChannelOf(channel, { selectedSnapshotId: next })
             switchChannel(channel)
-            void runSync(next === '' ? undefined : next)
           },
           onToggleExpanded: () => { toggleChannelExpanded(channel) },
           onWorkDirChanged: () => { void loadStatus() },
@@ -1296,14 +1298,12 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   /* ------------------------------------------------ 渲染 */
   return (
     <div className={css.viewBody}>
-      {/* SY-01 顶部：页头 + 两个入口 + 概览带（文案与四格口径全在 `ui/sync-overview.ts`）。 */}
+      {/* SY-01 顶部：页头 + 提示条 + 概览卡（文案与四格口径全在 `ui/sync-overview.ts`）。 */}
       <SyncPageTop
         t={t} headline={pageTop.headline} overview={pageTop.overview} alerts={pageTop.alerts}
-        onResolveConflict={() => { void runSyncSmart(state.channel) }} onShowLog={logScroll.request}
+        onResolveConflict={() => { void runSyncSmart(state.channel) }}
         onRefresh={() => { void loadStatus(); pageTop.reload() }}
         refreshing={state.loading || pageTop.refreshing}
-        onOpenDiff={() => { setDiffOpen(true) }}
-        onOpenRestore={() => { setRestoreOpen(true); void loadSnapshots(undefined, state.channel) }}
         configured={state.statusInfo?.configured === true}
       />
 
@@ -1371,6 +1371,8 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
             open={settingsOpen} initialTab={settingsTab}
             t={t} cmT={cmT} uiT={uiT} sectionName={sectionName}
             catalog={state.catalog}
+            catalogLoading={state.loading}
+            catalogError={state.loadError}
             sections={chState.syncSections}
             sessionsLimit={chState.sessionsLimit}
             sessionsInclude={chState.sessionsInclude}
@@ -1397,11 +1399,6 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
             onClearSavedPassword={() => { clearSavedDecryptPassword(state.channel) }}
             onClose={() => { setSettingsOpen(false) }}
           />
-          {/* v3：页面级的加密/解密/快照列表卡已移入各自的通道卡（见 renderChannelCard）。 */}
-          {/* 同步记录（只留操作日志）。2026-11-14 用户要求删掉原先那条「在产物库查看远端快照」
-              指路按钮：远端快照本来就在产物库的来源页签里，页面不必另递一只手指过去。 */}
-          <SyncLogList api={api} t={t} sectionName={(id) => sectionName(id as SectionId)} scrollSignal={logScroll.signal} />
-
           {/* P0-②：推送的两个弹窗（只读预览 + 结果报告）。块体在 `SyncPushDialogs.tsx`：
               两段都是纯展示 + 三个回调，与通道状态无耦合（2026-12-09 下沉）。 */}
           <SyncPushDialogs
@@ -1415,11 +1412,6 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
           />
           {/* 一键同步差异确认**不再是弹窗**（2026-11-30）：改由 `SyncMergeTask` 在任务面板里承载
               （`task.kind = 'sync-merge'`，见 ConfigManagerSection）。这里只负责在 /sync/sync 成功后开面板。 */}
-
-          {/* Sync 2.0（实验）：任务进度 / 概览 / 设备三块。缺省收起 —— 今天 6/10 条 v2 端点回
-              「读不出」（缺数据源），摊开会是一屏读不出；展开才取数、手动刷新，无轮询。
-              页落位不变：仍是 sync 页内的一个区块，不新增页面（DESIGN.md 四页约束）。 */}
-          <SyncV2Section api={api} t={t} refreshSignal={v2Refresh} />
 
           {/* SY-10：差异预览（只读；六类对象差异，`unknown` 单独成组） */}
           <SyncDiffDialog open={diffOpen} api={api} t={t} onClose={() => { setDiffOpen(false) }} />

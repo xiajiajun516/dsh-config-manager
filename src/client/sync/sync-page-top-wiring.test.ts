@@ -52,10 +52,10 @@ test('P-01 页头与概览是视图：无状态、无定时器、不发请求', 
 test('P-02 复用布局与控件原语，不自绘页面骨架', () => {
   assert.match(PAGE_TOP_CODE, /from '\.\.\/common\/layout\/index\.ts'/, '页头必须走 layout 原语')
   assert.match(PAGE_TOP_CODE, /<PageHeader\b/)
-  assert.match(PAGE_TOP_CODE, /<Toolbar\b/)
+  assert.match(PAGE_TOP_CODE, /<Card>/)
   assert.match(PAGE_TOP_CODE, /from '\.\.\/common\/controls\/index\.ts'/, '四格必须走 controls 原语')
   assert.match(PAGE_TOP_CODE, /<StatTiles\b/)
-  // 不自绘 statusSpacer（PageHeader/Toolbar 内部已给）
+  // 不自绘 statusSpacer（PageHeader 内部已给）
   assert.doesNotMatch(PAGE_TOP_CODE, /statusSpacer/)
 })
 
@@ -117,10 +117,11 @@ test('P-07 取数只在已配置时发生，且不轮询', () => {
 test('P-08 通道卡低频动作走 ⋯ 命令菜单，并排按钮行已删', () => {
   assert.match(CARD_CODE, /<MoreMenu\b[\s\S]*?mode="command"/, '通道卡必须用命令模式的 MoreMenu')
   assert.doesNotMatch(CARD_CODE, /css\.actionRowTop/, '旧的并排动作行必须删掉')
-  // 五项 + 产品独有的裁决冲突
-  for (const id of ['MENU_CONFIG', 'MENU_SETTINGS', 'MENU_AUTOSYNC', 'MENU_MERGE', 'MENU_RETRY', 'MENU_CLEAR']) {
+  // 配置 / 同步内容 / 同步设置 / 回到某一版 / 裁决冲突 / 重试未落地 / 断开（不含检查自动同步）
+  for (const id of ['MENU_CONFIG', 'MENU_CONTENT', 'MENU_SETTINGS', 'MENU_RESTORE', 'MENU_MERGE', 'MENU_RETRY', 'MENU_CLEAR']) {
     assert.ok(CARD_CODE.includes(id), '缺菜单项：' + id)
   }
+  assert.equal(CARD_CODE.includes('MENU_AUTOSYNC'), false, '已移除检查自动同步菜单项')
   // 断开是 danger，不进折叠、不躲二级页
   assert.match(CARD_CODE, /\{ id: MENU_CLEAR, label: t\('channel\.clear'\), danger: true \}/)
   // 分隔线是数据不是伪元素（MoreMenu 2026-12-09 支持 kind: 'separator'）
@@ -138,10 +139,6 @@ test('P-09 卡片上的「N 个待推」只在有数且大于 0 时出徽章', (
 
 /* ------------------------------------------------- SY-08 页面级提示条（2026-12-09） */
 
-const PROGRESS = read('v2/SyncV2TaskProgress.tsx')
-const PROGRESS_CODE = stripComments(PROGRESS)
-const V2_SECTION = read('v2/SyncV2Section.tsx')
-const V2_SECTION_CODE = stripComments(V2_SECTION)
 const READ_MODELS = readFileSync(join(DIR, '../../ui/sync-v2/read-models.ts'), 'utf8')
 
 test('P-10 页头渲染两条提示条，冲突条带去处理动作', () => {
@@ -159,23 +156,9 @@ test('P-10 页头渲染两条提示条，冲突条带去处理动作', () => {
   assert.doesNotMatch(PAGE_TOP_CODE, /toast\./)
 })
 
-test('P-11 执行日志的展开态在装配层，视图只读 props', () => {
-  assert.match(V2_SECTION_CODE, /const \[logOpenIds, setLogOpenIds\] = useState/)
-  assert.match(V2_SECTION_CODE, /logOpen=\{isLogOpen\}/)
-  assert.match(V2_SECTION_CODE, /onToggleLog=\{toggleLog\}/)
-  // 视图侧：不许自持状态（view-01 已管，这里钉日志这一块没破例）
-  assert.doesNotMatch(PROGRESS_CODE, /\buseState\b/)
-  assert.match(PROGRESS_CODE, /logOpen\?: \(taskId: string\) => boolean/)
-})
-
-test('P-12 日志行渲染前过 redact，且用现成的等宽块类', () => {
-  assert.match(PROGRESS_CODE, /redact\(line\)/, '命令行里的远端地址与用户名必须脱敏')
-  // 两个类各管一件事：v2LogBlock 定高（DS 官 W117）、conflictPreviewText 给等宽与 pre-wrap
-  assert.match(PROGRESS_CODE, /css\.v2LogBlock \+ ' ' \+ css\.conflictPreviewText/, '限高用 W117 落地的 v2LogBlock')
-  // 没有日志就没有折叠头
-  assert.match(PROGRESS_CODE, /log !== null && onToggleLog !== undefined/)
-  // 反向自检
-  assert.match('const x = redact(line)', /redact\(line\)/)
+test('P-11 同步页已移除底部 SyncV2Section 与 SyncLogList', () => {
+  assert.doesNotMatch(PANEL_CODE, /<SyncV2Section\b/)
+  assert.doesNotMatch(PANEL_CODE, /<SyncLogList\b/)
 })
 
 test('P-13 任务行投影带 log（契约字段不再丢在投影层）', () => {

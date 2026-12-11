@@ -14,6 +14,7 @@
  */
 import type { TranslateNS } from '../client-types.ts'
 import { Button } from '../common/primitives/ui.tsx'
+import { progressPercentFromRatio } from '../common/feedback/progress-view.ts'
 import css from '../config-manager.module.css'
 
 export interface SyncActivityBarProps {
@@ -28,18 +29,28 @@ export interface SyncActivityBarProps {
 
 export function SyncActivityBar({ phase, t, progress, onCancel }: SyncActivityBarProps) {
   const hasProgress = progress !== undefined && progress !== null && progress.total > 0
+  const percent = phase === 'sync' && hasProgress
+    ? progressPercentFromRatio(progress.done, progress.total)
+    : null
+  const label = phase === 'preview'
+    ? t('syncflow.checkingRemote')
+    : hasProgress
+      ? t('v2.progress.doneTotal', { done: String(progress.done), total: String(progress.total) })
+      : t('syncflow.syncing')
+
   return (
     <div className={css.syncActivity} role="status" aria-live="polite">
-      <span className={`${css.progressTrack} ${css.syncActivityTrack}`}>
-        <span className={`${css.progressBar} ${css.progressIndeterminate}`} />
-      </span>
-      <span className={css.syncActivityLabel}>
-        {phase === 'preview'
-          ? t('syncflow.checkingRemote')
-          : hasProgress
-            ? t('v2.progress.doneTotal', { done: String(progress.done), total: String(progress.total) })
-            : t('syncflow.syncing')}
-      </span>
+      <progress
+        className={`${css.progressNative} ${css.syncActivityTrack}`}
+        value={percent ?? undefined}
+        max={100}
+        aria-label={label}
+        aria-valuetext={percent !== null ? `${String(percent)}%` : label}
+      />
+      <div className={css.syncActivityMeta}>
+        <span className={css.syncActivityLabel}>{label}</span>
+        {percent !== null && <span className={css.progressPercent}>{percent}%</span>}
+      </div>
       {onCancel !== undefined && (
         <Button size="sm" onClick={onCancel}>{t('syncflow.cancel')}</Button>
       )}

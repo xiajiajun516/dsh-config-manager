@@ -33,8 +33,6 @@ const DETAIL = read('SyncConflictDetail.tsx')
 const DETAIL_CODE = stripComments(DETAIL)
 const CONFIRM = read('SyncConfirmView.tsx')
 const CONFIRM_CODE = stripComments(CONFIRM)
-const LOG_LIST = read('SyncLogList.tsx')
-const LOG_LIST_CODE = stripComments(LOG_LIST)
 const PAGE_TOP = read('SyncPageTop.tsx')
 const PAGE_TOP_CODE = stripComments(PAGE_TOP)
 const PANEL = read('SyncPanel.tsx')
@@ -94,32 +92,7 @@ test('C-06 新键 zh/en 都在', () => {
   assert.deepEqual(enMissing, [], 'en 缺键：' + JSON.stringify(enMissing))
 })
 
-/* ------------------------------------------------- 「看详情」的受控滚动 */
-
-test('C-07 日志区用受控 scrollTop，绝不 scrollIntoView', () => {
-  assert.equal(LOG_LIST_CODE.includes('scrollIntoView'), false, 'scrollIntoView 会连带滚所有祖先')
-  assert.match(LOG_LIST_CODE, /scrollTop \+=/, '只改一个容器的 scrollTop')
-  assert.match(LOG_LIST_CODE, /getBoundingClientRect/)
-  // 只滚第一个真正能滚的祖先
-  assert.match(LOG_LIST_CODE, /scrollHeight > node\.clientHeight/)
-  // 反向自检
-  assert.match('el.scrollIntoView()', /scrollIntoView/)
-})
-
-test('C-08 信号从页头一路接到日志区', () => {
-  assert.match(LOG_LIST_CODE, /scrollSignal\?: number/)
-  assert.match(LOG_LIST_CODE, /ref=\{rootRef\}/)
-  assert.match(PAGE_TOP_CODE, /t\('syncflow\.alertShowLog'\)/)
-  assert.match(PAGE_TOP_CODE, /onClick=\{onShowLog\}/)
-  assert.match(PANEL, /onShowLog=\{logScroll\.request\}/)
-  assert.match(PANEL, /scrollSignal=\{logScroll\.signal\}/)
-  // 反向自检：把信号断在页面层就不会有人滚动
-  assert.doesNotMatch(PANEL, /scrollSignal=\{0\}/)
-})
-
-test('C-09 日志区的滚动只在有行时生效（加载中 / 空列表不做动作）', () => {
-  // ref 只挂在有行那个分支（tableWrap），加载骨架与空态不挂
-  assert.equal((LOG_LIST_CODE.match(/ref=\{rootRef\}/g) ?? []).length, 1)
-  assert.match(LOG_LIST_CODE, /if \(scrollSignal === undefined \|\| scrollSignal <= 0\) return/)
-  assert.match(LOG_LIST_CODE, /if \(el === null\) return/)
+test('C-07 同步页已移除底部同步历史面板，失败条直接内联原因', () => {
+  assert.doesNotMatch(PANEL, /<SyncLogList\b/)
+  assert.match(PAGE_TOP_CODE, /alert\.reason/)
 })
