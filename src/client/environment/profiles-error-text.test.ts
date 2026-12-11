@@ -21,7 +21,9 @@ import { fileURLToPath } from 'node:url'
 import { en, zh } from '../locales.ts'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
-const PANEL = path.join(ROOT, 'src', 'client', 'environment', 'EnvironmentPanel.tsx')
+const PANEL_FILES = ['EnvironmentPanel.tsx', 'use-environment-profiles.ts', 'ProfileActionDialogs.tsx']
+  .map((f) => path.join(ROOT, 'src', 'client', 'environment', f))
+const readPanel = (): string => PANEL_FILES.map((p) => fs.readFileSync(p, 'utf8')).join('\n')
 
 /** 剥掉块注释与行注释（注释里提到同一处文字会造成假阳性）。 */
 function stripComments(src: string): string {
@@ -32,7 +34,7 @@ function stripComments(src: string): string {
     .join('\n')
 }
 
-const panelSrc = stripComments(fs.readFileSync(PANEL, 'utf8'))
+const panelSrc = stripComments(readPanel())
 
 const FN_START = panelSrc.indexOf('function profileErrorText(')
 

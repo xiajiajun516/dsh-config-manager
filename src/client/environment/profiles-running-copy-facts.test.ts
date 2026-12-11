@@ -19,7 +19,9 @@ import { en, zh } from '../locales.ts'
 import * as view from '../../ui/dsh-profiles-view.ts'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
-const PANEL = path.join(ROOT, 'src', 'client', 'environment', 'EnvironmentPanel.tsx')
+const PANEL_FILES = ['EnvironmentPanel.tsx', 'use-environment-profiles.ts', 'ProfileActionDialogs.tsx']
+  .map((f) => path.join(ROOT, 'src', 'client', 'environment', f))
+const readPanel = (): string => PANEL_FILES.map((p) => fs.readFileSync(p, 'utf8')).join('\n')
 
 /** 剥掉块注释与行注释（注释里的同名文字会造成假阳性）。 */
 function stripComments(src: string): string {
@@ -30,7 +32,7 @@ function stripComments(src: string): string {
     .join('\n')
 }
 
-const panelSrc = stripComments(fs.readFileSync(PANEL, 'utf8'))
+const panelSrc = stripComments(readPanel())
 
 test('env-P08 UI：运行卡每行渲染启动时刻（record.startedAt → runningStartedAtText）', () => {
   assert.match(panelSrc, /runningStartedAtText\(record\.startedAt\)/,

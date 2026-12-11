@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 
-const PANEL = new URL('./EnvironmentPanel.tsx', import.meta.url)
+const PANEL = new URL('./use-environment-profiles.ts', import.meta.url)
 const ROUTES_INDEX = new URL('../../routes/index.ts', import.meta.url)
 const OLD_WARMUP = new URL('../../routes/env-scan-warmup.ts', import.meta.url)
 

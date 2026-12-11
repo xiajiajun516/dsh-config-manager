@@ -9,7 +9,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const picker = readFileSync(new URL('./ContentPicker.tsx', import.meta.url), 'utf8');
+const picker = [
+  './ContentPicker.tsx',
+  './ContentPickerPluginTree.tsx',
+  './ContentPickerUnitRow.tsx',
+  './use-content-picker-state.ts',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const locales = readFileSync(new URL('../../locales/export.ts', import.meta.url), 'utf8');
 
 test('区域叶子：优先声明名，缺省回落 home 相对路径', () => {

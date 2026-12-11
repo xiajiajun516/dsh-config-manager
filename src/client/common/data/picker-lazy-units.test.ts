@@ -16,7 +16,10 @@ import { fileURLToPath } from 'node:url'
 
 /** 仓库根（本文件位于 src/client/common/） */
 const ROOT = fileURLToPath(new URL('../../../..', import.meta.url))
-const PICKER = fs.readFileSync(path.join(ROOT, 'src/client/common/data/ContentPicker.tsx'), 'utf8')
+const PICKER = [
+  'src/client/common/data/ContentPicker.tsx',
+  'src/client/common/data/ContentPickerUnitRow.tsx',
+].map((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')).join('\n')
 const EXPORT = fs.readFileSync(path.join(ROOT, 'src/client/export/ExportView.tsx'), 'utf8')
 
 test('选择器：未读分区照常渲染展开控件，展开时才按分区拉清单', () => {
