@@ -20,14 +20,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { stripJsComments } from '../utils/bundle-scan.ts';
+import { loadBundledCss } from '../../scripts/css-bundle.mjs';
 
 /** 仓库根（本文件位于 <root>/src/client/）。 */
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const STYLE_FILE = 'src/client/config-manager.module.css';
 const UI_FILE = 'src/client/common/primitives/ui.tsx';
 
-/** 读取即折 LF（issue #70 同口径：锚点全是含 \n 的源码字面量）。 */
-const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n?/g, '\n');
+/** 读取即折 LF（issue #70 同口径：锚点全是含 \n 的源码字面量）；样式入口按 @import 展开。 */
+const read = (rel: string): string =>
+  rel === STYLE_FILE
+    ? loadBundledCss(path.join(ROOT, rel))
+    : fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n?/g, '\n');
 
 /** 负向自检的改写：锚点必须命中（源码改了要同步守卫，而不是静默绿灯）。 */
 function mutate(text: string, from: string, to: string): string {

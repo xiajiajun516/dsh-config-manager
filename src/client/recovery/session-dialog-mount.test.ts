@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadBundledCss } from '../../../scripts/css-bundle.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const DIR = path.join(ROOT, 'src/client/recovery');
@@ -52,7 +53,7 @@ test('T14：SessionHealthDialog 的 state 声明必须在被使用之前（TDZ �
 });
 
 test('T15：会话体检的卡片与容器必须留白（真机反馈「挤在一起」）', () => {
-  const css = fs.readFileSync(path.join(ROOT, 'src/client/config-manager.module.css'), 'utf8');
+  const css = loadBundledCss(path.join(ROOT, 'src/client/config-manager.module.css'));
   // 卡片自身内边距：不再是 9px 12px
   const row = /\.snapshotRow \{[^}]*\}/.exec(css)?.[0] ?? '';
   assert.match(row, /padding: 12px 14px/, '卡片内边距必须加大');

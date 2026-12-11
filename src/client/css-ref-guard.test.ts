@@ -21,11 +21,12 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join, relative } from 'node:path'
+import { loadBundledCss } from '../../scripts/css-bundle.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CLIENT_DIR = HERE
 const CSS_PATH = join(HERE, 'config-manager.module.css')
-const CSS = readFileSync(CSS_PATH, 'utf8')
+const CSS = loadBundledCss(CSS_PATH)
 
 /**
  * 已知缺口白名单（**只减不增**）。

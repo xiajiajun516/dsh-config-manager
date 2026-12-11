@@ -1,0 +1,717 @@
+/* —— 复选 / 单选行 —— */
+.checkboxRow,
+.radioLabel {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  cursor: pointer;
+  font-size: var(--cm-fs-base);
+  color: var(--cm-text-1);
+}
+
+.checkboxRow input,
+.radioLabel input {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--cm-brand);
+  cursor: pointer;
+  flex: none;
+}
+
+.checkboxRow input:focus-visible,
+.radioLabel input:focus-visible {
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: 2px;
+}
+
+/* —— 勾选框自绘 + 勾形描边（2026-11-04 用户要求）——
+   为什么要自绘：原生 checkbox 的勾选过程由 UA 决定（Chrome/Edge 只有一次淡入），
+   ::before/::after 也画不进去 —— 「勾从左下角一路画到右上角」在原生控件里落不了地。
+
+   柱子怎么搭：appearance:none 接管盒子 → 勾形是一张 SVG 笔画的 **mask**（stroke 圆头），
+   再对 ::after 做 clip-path 从左往右揭开。视觉上笔尖正好从勾最左下的起笔点开始，
+   扫到最右上的收笔点，与真实手写的方向一致。
+
+   · 16×16 + **显式 border-box**：本仓库没有全局 `*{box-sizing}` 复位（见黑块溢出那条注释），
+     漏写就吃 UA 的 content-box ⇒ 18×18，行高被顶起来。
+   · 居中用 `inset: 2px` 而不是 `margin: auto`：scale 守卫只放行
+     padding/margin/gap ∈ {0,1,2,4,6,8,10,12,14,16,24}，`auto` 会被拦（css-scale-guard scale-05）。
+   · 不用 `opacity` 表达「未勾选」：clip-path 收到 0 宽即可，这样勾形始终在树里，
+     动画每次都从同一个基点起跑（勾选 → 取消 → 再勾选，动画能重放）。
+   · 单选（radio）保持原生：圆点的「描边」与打勾不是同一件事，硬套会像图钉。 */
+.section input[type='checkbox'] {
+  appearance: none;
+  box-sizing: border-box;
+  position: relative;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  vertical-align: middle;
+  border: 1px solid var(--cm-line-2);
+  border-radius: var(--cm-r-1);
+  background-color: var(--cm-input-bg);
+  cursor: pointer;
+  transition: background-color var(--cm-motion-fast) var(--cm-motion-ease), border-color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.section input[type='checkbox']:hover:not(:disabled) {
+  border-color: var(--cm-brand);
+}
+
+.section input[type='checkbox']:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.section input[type='checkbox']:checked {
+  border-color: var(--cm-brand);
+  background-color: var(--cm-brand);
+}
+
+.section input[type='checkbox']::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  background-color: var(--cm-text-on-accent);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 13.2 9.4 18.6 20 6.4'/%3E%3C/svg%3E");
+  mask-repeat: no-repeat;
+  mask-position: center;
+  mask-size: 100% 100%;
+  clip-path: inset(0 100% 0 0);
+}
+
+.section input[type='checkbox']:checked::after {
+  animation: checkStroke var(--cm-motion-draw) var(--cm-motion-ease-draw) forwards;
+}
+
+/* 部分选中（子树只勾了一部分）：与勾选同一套自绘管线，只把勾形换成一条粗横线。
+   为什么不用灰色方块：灰色会被读成「禁用」，而这里是「可点的第三种状态」——
+   背景仍是 brand 色，与勾选态同一强度，差别只在形（横线 vs 勾）。 */
+.section input[type='checkbox']:indeterminate {
+  border-color: var(--cm-brand);
+  background-color: var(--cm-brand);
+}
+
+.section input[type='checkbox']:indeterminate::after {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.4' stroke-linecap='round'%3E%3Cpath d='M5 12h14'/%3E%3C/svg%3E");
+  clip-path: inset(0 0 0 0);
+}
+
+@keyframes checkStroke {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.toggleLabel {
+  cursor: pointer;
+}
+
+/* —— 弹性开关（2026-11-14 用户要求）——
+   拨动时圆点从一端滑到另一端，弹簧缓动收尾（cubic-bezier 过冲约 0.4px），行进中不做变形。
+
+   为什么是 transition 不是 keyframes：浏览器在 click 那一刻就把 input.checked 翻好了，
+   React 的提交要晚一帧 —— keyframes 只能从 0% 重播，于是「先瞬移到终点、再倒回起点重跑」，
+   就是用户实测到的「圆点左右横跳」；而且 52% 那帧把位移钉在 8px、只放大 scaleX，
+   约 100ms 位移不前进，观感就是「中途停顿」。transition 没有起点重播，晚一帧同样从当前
+   位置插值，中途反向也只是从当前位置改道。实测对照见 .tmp/switch-probe.html：同一份 CSS 下
+   keyframes 版首帧 16 → 0.9 → 1.9 … 且 8px 处停 6 帧；transition 版 0 → 1.4 → … 单调到 16。
+
+   几何：轨道 32×18（1px 边框 + 2px 内缩，内宽 30），圆点 12×12，行程 16px；
+   轨道 overflow: hidden 把弹簧过冲裁在胶囊内（撞边挤压，不是出界）。 */
+.switchRoot {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  cursor: pointer;
+}
+
+.switchRootDisabled {
+  cursor: default;
+}
+
+/* 输入框只负责命中、键盘焦点与原生切换，视觉全交给同级轨道。
+
+   选择器为什么带 .section .switchRoot 前缀：全局 .section input[type='checkbox']
+   的特异度是 (0,2,1)，会把勾选框画成 16px 方块并 position: relative，直接压过单类
+   选择器 (0,1,0) —— 后果是输入框退回文档流、把 label 撑宽 16px，禁用态还会露出
+   半个半透明勾选框。这里用 (0,3,0) / (0,4,0) 把它逐项复位成「铺满 label 的透明
+   命中层」，勾形 ::after 也跟着 input 一起不可见。 */
+.section .switchRoot .switchInput {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  opacity: 0;
+  cursor: pointer;
+  transition: none;
+}
+
+.section .switchRoot .switchInput:checked,
+.section .switchRoot .switchInput:disabled {
+  border: 0;
+  background: none;
+}
+
+.section .switchRoot .switchInput:disabled {
+  opacity: 0;
+  cursor: default;
+}
+
+/* 焦点环只画在轨道上，输入框本身不留 UA 框 */
+.section .switchRoot .switchInput:focus-visible {
+  outline: none;
+}
+
+.switchTrack {
+  box-sizing: border-box;
+  position: relative;
+  display: block;
+  width: 32px;
+  height: 18px;
+  flex: none;
+  /* 弹簧过冲被胶囊裁掉：圆点撞到端点时被压出一点扁边，而不是露到轨道外 */
+  overflow: hidden;
+  border: 1px solid var(--cm-line-2);
+  border-radius: 999px;
+  background-color: var(--cm-input-bg);
+  transition: background-color var(--cm-motion-fast) var(--cm-motion-ease), border-color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.switchRoot:hover .switchTrack {
+  border-color: var(--cm-brand);
+}
+
+/* 焦点环画在轨道上：输入框是透明覆盖层，画在它身上看不见 */
+.switchInput:focus-visible + .switchTrack {
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: 2px;
+}
+
+.switchInput:checked + .switchTrack {
+  border-color: var(--cm-brand);
+  background-color: var(--cm-brand);
+}
+
+.switchRootDisabled .switchTrack {
+  opacity: 0.5;
+}
+
+.switchKnob {
+  box-sizing: border-box;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background-color: var(--cm-line-2);
+  transform: translateX(0);
+  /* 只动 transform（布局属性逐帧改会重排整块卡片）；弹簧曲线负责「落到位还带一点弹」 */
+  transition:
+    transform 240ms cubic-bezier(0.34, 1.28, 0.6, 1),
+    background-color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.switchInput:checked + .switchTrack .switchKnob {
+  transform: translateX(16px);
+  background-color: var(--cm-text-on-accent);
+}
+
+/* 减弱动效：开关只留瞬时切换（状态信息不丢，滑动与回弹都是装饰）。 */
+@media (prefers-reduced-motion: reduce) {
+  .switchTrack,
+  .switchKnob {
+    transition: none;
+  }
+}
+
+/* —— 徽章 —— */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 8px;
+  border-radius: var(--cm-r-pill);
+  font-size: var(--cm-fs-meta);
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  border: none;
+  color: var(--cm-text-3);
+}
+
+/* 四态 tone：与原生 Tag 同口径（同色 10% tint 作底，warning 用 12%）。
+   此前 ui.tsx 计算的 badgeOk/badgeInfo/... 类名在本表里**从未存在**，四态徽章看起来完全一样。 */
+.badge[data-kind='ok'] {
+  background: color-mix(in srgb, var(--cm-ok) 10%, transparent);
+  color: var(--cm-ok-label);
+}
+
+.badge[data-kind='info'] {
+  background: color-mix(in srgb, var(--cm-accent) 10%, transparent);
+  color: var(--cm-accent-label);
+}
+
+.badge[data-kind='warn'] {
+  background: color-mix(in srgb, var(--cm-warn) 12%, transparent);
+  color: var(--cm-warn-label);
+}
+
+.badge[data-kind='error'] {
+  background: color-mix(in srgb, var(--cm-error) 10%, transparent);
+  color: var(--cm-error-label);
+}
+
+/* 原生 Tag 路径下的 wrapper：只为承载 title 悬停提示（原生 Tag 不接受 title），
+   自身不产生盒模型效果（inline-flex 与 Tag 自身的 inline-flex 同形）。 */
+.badgeHost {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* —— 静默自动保存的「已保存」回执（ChannelConfigDialog footer） ——
+   四通道共用的输入防抖自动保存成功后闪一次：入场 180ms 淡入 + 轻微上浮，2.4s 后由组件隐藏。
+   本类**只管动画**，盒模型完全由里面的 .badge 提供（不在此重复字号/间距，避免第二套徽章）。 */
+.savedTick {
+  display: inline-flex;
+  animation: savedTickIn var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+@keyframes savedTickIn {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* —— 中性分类片（Chip，tech-debt #10 / 2026-11） ——
+   职责划分：**Badge = 状态语义**（四态只由 src/ui/badge-tone.ts 的 BadgeKind 定义）；
+   **Chip = 中性分类**（来源 / 形态 / 适配器 / 分区数 —— 没有轻重缓急，也不该有颜色）。
+   此前这条是第二套徽章 .kindTag（16px / r-1 / weight 600），与 .badge（19px / pill / 500）
+   并存 ⇒ 同屏两套「小片子」，用户读不出差别。现在两者盒模型逐字对齐，只有色调与职责不同：
+   分类片用中性灰底 + 次级文字色，状态片用四态 color-mix 淡底（见上方 .badge[data-kind]）。 */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 8px;
+  border-radius: var(--cm-r-pill);
+  background: var(--cm-hover);
+  font-size: var(--cm-fs-meta);
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--cm-text-2);
+  white-space: nowrap;
+}
+
+/* —— 横幅（四态；紧凑） —— */
+.banner {
+  animation: itemEnter var(--cm-motion-base) var(--cm-motion-ease-out);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 12px;
+  border-radius: var(--cm-r-3);
+  border: 0.5px solid var(--cm-line-2);
+  background: var(--cm-surface-2);
+  font-size: var(--cm-fs-base);
+  margin: 0 0 10px;
+  /* 通栏元素：flex 父容器（.viewBody 等）里不随内容收缩 */
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.banner[data-kind='ok'] {
+  border-color: color-mix(in srgb, var(--cm-ok) 35%, transparent);
+  background: color-mix(in srgb, var(--cm-ok) 10%, transparent);
+}
+
+.banner[data-kind='info'] {
+  border-color: color-mix(in srgb, var(--cm-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--cm-accent) 10%, transparent);
+}
+
+.banner[data-kind='warn'] {
+  border-color: color-mix(in srgb, var(--cm-warn) 40%, transparent);
+  background: color-mix(in srgb, var(--cm-warn) 12%, transparent);
+}
+
+.banner[data-kind='error'] {
+  border-color: color-mix(in srgb, var(--cm-error) 45%, transparent);
+  background: color-mix(in srgb, var(--cm-error) 10%, transparent);
+}
+
+/* —— Spinner —— */
+.spinnerWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+
+/*
+ * 加载环走 **SVG 几何**（见 ui.tsx 的 Spinner 注释）：旧实现是 13px 盒 + 2px 边框 +
+ * border-radius: 50%，边框占直径 15% 且只有 border-top 实色 —— 栅格化后形状读不出来
+ * （用户：「加载的 icon 不是圆形」）。改为两个 <circle>，几何与分辨率/DPR 无关。
+ *
+ * 颜色一律 **currentColor**（与 lucide 图标同一约定）：
+ * 此前写死 business-primary 蓝 —— 在**主色按钮**（蓝底）上等于用蓝色画蓝色，转圈完全看不见，
+ * 用户看到的只是「按钮变宽了却没有加载图标」（真机截图）。currentColor 让它在任意底色的
+ * 上下文（主色/危险/幽灵按钮、卡片）里都取该处的语义前景色。
+ */
+.spinner {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  flex: none;
+  vertical-align: middle;
+  transform-origin: 50% 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+/* 底环：完整圆、低对比 —— 让「这是个圆」一眼可辨（旧实现底色仅 25% 不透明度，形状读不出来） */
+.spinnerTrack {
+  fill: none;
+  stroke: color-mix(in srgb, currentColor 30%, transparent);
+  stroke-width: 3;
+}
+
+/* 25% 圆弧：实色扫掠段；旋转由 .spinner 的 spin 承担（不做二次自转）。
+   stroke-dasharray 不在这里手写 —— 由 ui.tsx 按 r 现算（改半径时弧长自动跟随，不会漂移）。 */
+.spinnerArc {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.spinnerLabel {
+  font-size: var(--cm-fs-table);
+  /* 跟随所在上下文的前景色（主色按钮上是前景白），略带降权但不至于读不出来 */
+  color: inherit;
+  opacity: 0.85;
+}
+
+/* —— ProgressRing（确定态圆形进度环；common/primitives/ui.tsx） —— */
+.progressRingWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+
+.progressRing {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  vertical-align: middle;
+  transform: rotate(-90deg);
+}
+
+.progressRingTrack {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cm-line-1) 80%, transparent);
+  stroke-width: 3;
+}
+
+.progressRingArc {
+  fill: none;
+  stroke: var(--cm-accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  transition: stroke-dashoffset var(--cm-motion-slow) var(--cm-motion-ease);
+}
+
+.progressRingPercent {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* —— Skeleton（加载骨架；common/Skeleton.tsx）——
+   场景：**整块内容的首次加载**（列表 / 表格 / 详情）。骨架先给出布局轮廓，数据到货时
+   不会整页跳动；按钮内联的进行中态仍用 Spinner —— 那里没有轮廓可给，转圈才是对的反馈。
+   着色只用「弱化文字色」的低透明 tint + 一条同色更亮的高光，不引入第二个色系。 */
+.skeletonRoot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+  contain: layout style paint;
+  animation: skeletonReveal var(--cm-motion-fast) var(--cm-motion-ease-out) var(--cm-motion-skeleton-delay) backwards;
+}
+
+.skeletonBars,
+.skeletonCards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  contain: layout style paint;
+}
+
+.skeletonBar {
+  position: relative;
+  overflow: hidden;
+  display: block;
+  border-radius: var(--cm-r-1);
+  background-color: var(--cm-skeleton);
+  animation: skeletonReveal var(--cm-motion-fast) var(--cm-motion-ease-out) var(--cm-motion-skeleton-delay) backwards;
+}
+
+/* 扫光放进伪元素走 GPU 合成的 transform: translateX，不再逐帧重绘 background-position（避免大量骨架拖慢滚动） */
+.skeletonBar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--cm-text-3) 26%, transparent),
+    transparent
+  );
+  transform: translateX(-100%);
+  animation: skeletonShimmer 1.3s var(--cm-motion-ease-in-out) infinite;
+  will-change: transform;
+}
+
+@keyframes skeletonReveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes skeletonShimmer {
+  to { transform: translateX(100%); }
+}
+
+/* 形态：标题 / 正文行 / 区块 / 行条目 */
+.skeletonTitle { height: 13px; width: 42%; border-radius: var(--cm-r-2); }
+.skeletonLine { height: 11px; }
+.skeletonBlock { height: 46px; border-radius: var(--cm-r-3); }
+.skeletonRow { height: 30px; border-radius: var(--cm-r-2); }
+
+/* 多行骨架的长短交错（全等宽看起来像表格）+ 逐条递进延迟（挂在 ::after 上，不覆盖外层 200ms 出现延迟） */
+.skeletonBars > .skeletonBar:nth-child(4n + 2) { width: 92%; }
+.skeletonBars > .skeletonBar:nth-child(4n + 3) { width: 78%; }
+.skeletonBars > .skeletonBar:nth-child(4n) { width: 64%; }
+.skeletonBars > .skeletonBar:nth-child(2)::after { animation-delay: 60ms; }
+.skeletonBars > .skeletonBar:nth-child(3)::after { animation-delay: 120ms; }
+.skeletonBars > .skeletonBar:nth-child(4)::after { animation-delay: 180ms; }
+.skeletonBars > .skeletonBar:nth-child(n + 5)::after { animation-delay: 240ms; }
+
+/* 条目卡骨架：与 .card 同款表面（bg-layer-2 + 细边框），骨架 → 真实卡片不跳变 */
+.skeletonCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+}
+
+.skeletonCard > .skeletonBar:nth-child(2) { width: 84%; }
+.skeletonCard > .skeletonBar:nth-child(3) { width: 56%; }
+
+/* 表格骨架：行高/内边距对齐 .dataTable，三列按「名称 / 说明 / 时间」分配宽度 */
+.skeletonTable {
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  overflow: hidden;
+  contain: layout style paint;
+}
+
+.skeletonTableRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--cm-line-1);
+}
+
+.skeletonTableRow:last-child {
+  border-bottom: none;
+}
+
+.skeletonTableCell {
+  flex: 1 1 0;
+  height: 11px;
+}
+
+.skeletonTableCell:first-child {
+  flex: 0 0 40%;
+}
+
+.skeletonTableCell:last-child {
+  flex: 0 0 20%;
+}
+
+/* 紧凑行骨架：行高/内边距与 .artifactRowHead 对齐（52px），数据到货时行距不跳变。
+   图标位 20px、标题/说明两行、右侧动作位 56px 都只是**形状**，不假装有内容。 */
+.skeletonRows {
+  display: flex;
+  flex-direction: column;
+  contain: layout style paint;
+}
+
+.skeletonRowItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--cm-line-1) 60%, transparent);
+}
+
+.skeletonRowItem:last-child {
+  border-bottom: none;
+}
+
+/* 逐行递进延迟：挂在 ::after 上，不覆盖外层 200ms 出现延迟 */
+.skeletonRowItem:nth-child(2) .skeletonBar::after { animation-delay: 60ms; }
+.skeletonRowItem:nth-child(3) .skeletonBar::after { animation-delay: 120ms; }
+.skeletonRowItem:nth-child(4) .skeletonBar::after { animation-delay: 180ms; }
+.skeletonRowItem:nth-child(n + 5) .skeletonBar::after { animation-delay: 240ms; }
+
+.skeletonRowIcon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.skeletonRowBody {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.skeletonRowTitle { height: 12px; width: 38%; }
+.skeletonRowMeta { height: 10px; width: 24%; }
+
+.skeletonRowAction {
+  flex: none;
+  width: 56px;
+  height: 20px;
+}
+
+/* —— 通道区首屏骨架（client/sync/SyncChannelSkeleton.tsx）——
+   形状由**真实容器类**给出（.card / .cardTitleRow / .statRow / .factGrid / .actionRowTop /
+   .syncChannelBody / .sectionPickerRow / .snapshotPickerRow / .addChannelCard 原样复用），
+   这里只补每个「文字 / 控件」占位块的宽高。高度取自真实元素的**行盒**：
+   .section 的 line-height: 1.5 是数字（按各自 font-size 相乘）⇒ 11px 文本 16.5px、
+   12px 文本 18px、12.5px 文本 18.75px；控件沿用 §3 的三档高度（--cm-h-md / 28px）
+   与 .badge 的 19px。于是骨架卡与真实卡的每一行同高 —— 数据到货时页面不抖。 */
+.skcCardTitle {
+  width: 78px;
+  height: 16.5px;
+  border-radius: var(--cm-r-2);
+}
+
+.skcInline {
+  width: 120px;
+  height: 16.5px;
+}
+
+.skcBadge {
+  width: 62px;
+  height: 19px;
+  border-radius: var(--cm-r-pill);
+}
+
+.skcFactLabel {
+  width: 48px;
+  height: 16.5px;
+}
+
+.skcFactValue {
+  width: 62%;
+  height: 18px;
+}
+
+/* 动作行 / 摘要行里的按钮位：与 Button（md = 28px）同高 */
+.skcBtn {
+  width: 64px;
+  height: var(--cm-h-md);
+}
+
+/* 折叠箭头位：与 .iconBtn[data-size='sm']（18px）同尺寸 */
+.skcIconSm {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--cm-r-1);
+}
+
+/* 快照行的两枚 28px 图标按钮（刷新 / 只读自检） */
+.skcIcon {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--cm-r-2);
+}
+
+.skcGroupLabel {
+  width: 40px;
+  height: 16.5px;
+}
+
+.skcCategoryDesc {
+  width: 88px;
+  height: 16.5px;
+}
+
+/* 快照下拉位：与 .selectTrigger 同高、撑满所在事实格 */
+.skcSelect {
+  width: 100%;
+  height: var(--cm-h-md);
+}
+
+/* 「添加通道」行：图标 14px（Icon size=14）、标题 12.5px 行盒、右端通道清单 11px 行盒 */
+.skcAddIcon {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--cm-r-1);
+}
+
+.skcAddLabel {
+  width: 64px;
+  height: 18.75px;
+}
+
+.skcAddHint {
+  margin-left: auto;
+  width: 46%;
+  height: 16.5px;
+}
+
+/* 指标段的「值」占位（首页状态条）：首屏数据没到时用一条骨架替代 <b> 的数字，
+   宽度只够表达「这里会有一个数」，高度与数值行一致。 */
+.statValueSkeleton {
+  display: inline-block;
+  width: 26px;
+  height: 12px;
+  border-radius: var(--cm-r-1);
+}

@@ -18,6 +18,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { loadBundledCss } from '../../../scripts/css-bundle.mjs';
 
 const CARD_PATH = 'src/client/recovery/CoverageAuditCard.tsx';
 const PANEL_PATH = 'src/client/recovery/RecoveryPanel.tsx';
@@ -25,7 +26,7 @@ const CSS_PATH = 'src/client/config-manager.module.css';
 
 const CARD = readFileSync(CARD_PATH, 'utf8');
 const PANEL = readFileSync(PANEL_PATH, 'utf8');
-const CSS = readFileSync(CSS_PATH, 'utf8');
+const CSS = loadBundledCss(CSS_PATH);
 
 /**
  * 卡片**组件体**（去掉文件头注释与 import）：顺序类断言只在这个窗口里找，

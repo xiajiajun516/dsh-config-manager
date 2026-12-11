@@ -22,11 +22,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { loadBundledCss } from '../../scripts/css-bundle.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const CLIENT = path.join(ROOT, 'src/client')
 const CSS_PATH = path.join(CLIENT, 'config-manager.module.css')
-const CSS = fs.readFileSync(CSS_PATH, 'utf8')
+const CSS = loadBundledCss(CSS_PATH)
 
 /** 去注释但保留行结构（换行留下，便于报行号）。 */
 function stripComments(css: string): string {
@@ -169,7 +170,6 @@ const EXCEPTIONS: Record<string, Entry> = {
   activityTitle: { group: 'C', reason: '行标题', base: { color: 1 } },
   categoryDesc: { group: 'C', reason: '分类说明', base: { color: 1 } },
   cellMeta: { group: 'C', reason: '行内次要元信息', base: { color: 1 } },
-  detailLines: { group: 'C', reason: '明细行（只写字号，已合规）', base: {} },
   kvKey: { group: 'C', reason: '键值行的键', base: { color: 1 } },
   kvRow: { group: 'C', reason: '键值行（只写字号，已合规）', base: {} },
   libraryCount: { group: 'C', reason: '计数文字', base: { color: 1 } },

@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { stripJsComments } from '../../../utils/bundle-scan.ts';
+import { loadBundledCss } from '../../../../scripts/css-bundle.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..');
 const SKELETON_FILE = 'src/client/common/feedback/Skeleton.tsx';
@@ -25,7 +26,10 @@ const SYNC_SETTINGS_FILE = 'src/client/sync/SyncSettingsDialog.tsx';
 const HISTORY_FILE = 'src/client/history/HistoryPanel.tsx';
 const STYLE_FILE = 'src/client/config-manager.module.css';
 
-const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n?/g, '\n');
+const read = (rel: string): string =>
+  rel === STYLE_FILE
+    ? loadBundledCss(path.join(ROOT, rel))
+    : fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n?/g, '\n');
 
 function mutate(text: string, from: string, to: string): string {
   assert.ok(text.includes(from), '负向自检锚点未命中（源码改写后需同步守卫）：' + from);

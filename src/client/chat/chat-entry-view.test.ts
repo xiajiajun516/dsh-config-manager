@@ -19,6 +19,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loadBundledCss } from '../../../scripts/css-bundle.mjs'
 
 import {
   buildChatEntryBubble,
@@ -358,7 +359,7 @@ test('icon-only：两个入口都只画图标（无文字标签、无边框按�
 })
 
 test('样式纪律：icon 入口与预览文件行只用既有 token/类，未引入第二套视觉体系', () => {
-  const cssSheet = readFileSync(join(HERE, '..', 'config-manager.module.css'), 'utf8')
+  const cssSheet = loadBundledCss(join(HERE, '..', 'config-manager.module.css'))
   // 新增的四个类都必须在唯一样式表里（组件里用了 css.* 却没定义就会渲染成 undefined）
   const used = new Set<string>()
   for (const file of readdirSync(HERE).filter((f) => f.endsWith('.tsx'))) {
@@ -367,7 +368,7 @@ test('样式纪律：icon 入口与预览文件行只用既有 token/类，未�
   }
   // 2026-10-12：预览文件行搬进了共享组件（src/client/recovery/RollbackFileChanges.tsx）——
   // 设置页回滚卡的预览弹窗要用同一份渲染，所以这几个类现在由那个文件用；扫描面跟着扩到那里。
-  const sharedFile = readFileSync(join(HERE, '..', 'recovery', 'RollbackFileChanges.tsx'), 'utf8')
+  const sharedFile = readFileSync(join(HERE, '..', 'rollback', 'RollbackFileChanges.tsx'), 'utf8')
   for (const m of sharedFile.matchAll(/css\.([A-Za-z0-9_]+)/g)) used.add(m[1] as string)
   for (const name of ['chatActionBtn', 'rollbackFileRow', 'rollbackFilePath', 'rollbackAdded', 'rollbackRemoved']) {
     assert.ok(used.has(name), '本任务新增/复用的类必须真的被组件用到：' + name)
@@ -384,7 +385,7 @@ test('样式纪律：icon 入口与预览文件行只用既有 token/类，未�
  * 深色下两者恰好同值，所以这条差距当时被误判成「可接受的近似档」。
  */
 test('气泡底色跟随宿主的 --dsw-specific-bubble（不得再用 --cm-surface-2 近似）', () => {
-  const cssSheet = readFileSync(join(HERE, '..', 'config-manager.module.css'), 'utf8')
+  const cssSheet = loadBundledCss(join(HERE, '..', 'config-manager.module.css'))
   // ① 定义行：宿主 token + **可见**兜底（无兜底的 var() 在宿主删档时会整条失效 → transparent；
   //    兜成 bg-layer-2 也没用 —— 浅色下它同样是 #fff，气泡照样消失）
   const defs = cssSheet.match(/--cm-chat-bubble:\s*var\(--dsw-specific-bubble,\s*color-mix\(in srgb, var\(--cm-text-1\) 12%, transparent\)\)/g) ?? []
@@ -405,7 +406,7 @@ test('气泡底色跟随宿主的 --dsw-specific-bubble（不得再用 --cm-surf
 
 /** 文件卡描边同轮对齐（2026-10-15）：宿主 = `.5px solid --dsw-alias-border-l2`，我们此前用更淡的 border-l1。 */
 test('文件卡描边与宿主同档：.5px + --cm-line-2（不是更淡的 --cm-line-1）', () => {
-  const cssSheet = readFileSync(join(HERE, '..', 'config-manager.module.css'), 'utf8')
+  const cssSheet = loadBundledCss(join(HERE, '..', 'config-manager.module.css'))
   // 注释里会出现 token 名（解释为什么改），负向断言必须先剥注释 —— 与 css-token-guard.test.ts 同法
   const card = cssSheet.replace(/\/\*[\s\S]*?\*\//g, '').match(/\.chatFileCard\s*\{[^}]*\}/)?.[0] ?? ''
   assert.match(card, /border:\s*0\.5px solid var\(--cm-line-2\)/, '文件卡描边必须与宿主一致：.5px + --cm-line-2')
@@ -426,7 +427,7 @@ test('文件卡描边与宿主同档：.5px + --cm-line-2（不是更淡的 --cm
  *   · `--dsh-chat-content-width` 定义在 ui-conversation 的聊天 body（.body / .embeddedBody）。
  */
 test('气泡字号/行高/限宽跟随宿主内容字号（不得再写死 12.5px 与固定 620px）', () => {
-  const cssSheet = readFileSync(join(HERE, '..', 'config-manager.module.css'), 'utf8')
+  const cssSheet = loadBundledCss(join(HERE, '..', 'config-manager.module.css'))
   // 注释里会引用这些取值（解释为什么改），负向断言必须先剥注释 —— 与 css-token-guard.test.ts 同法
   const noComment = cssSheet.replace(/\/\*[\s\S]*?\*\//g, '')
   const scope = noComment.match(/\.chatEntryScope\s*\{[^}]*\}/)?.[0] ?? ''
@@ -482,7 +483,7 @@ test('动作行图标走宿主原生（复制 → 对勾 → 回退），拿不�
  * 谁把圆角/内边距/动作行/文件卡改回「近似档」，这里立刻红。
  */
 test('气泡与动作行逐值对齐宿主：圆角 xl(20px) / 内边距 10·16 / 动作行 28+delta / 文件卡 240·64', () => {
-  const cssSheet = readFileSync(join(HERE, '..', 'config-manager.module.css'), 'utf8')
+  const cssSheet = loadBundledCss(join(HERE, '..', 'config-manager.module.css'))
   // 注释里会引用这些取值（解释为什么改），负向断言必须先剥注释 —— 与 css-token-guard 同法
   const noComment = cssSheet.replace(/\/\*[\s\S]*?\*\//g, '')
   const scope = noComment.match(/\.chatEntryScope\s*\{[^}]*\}/)?.[0] ?? ''

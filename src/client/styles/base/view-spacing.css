@@ -1,0 +1,39 @@
+/* ==== @section kind=base id=view-spacing num=9b title=页面主体区块间距 ==== */
+
+/* 页面主体（.viewBody = 纵向 flex）统一区块间距 10px（DESIGN §5「区块间距统一 10px」）。
+ *
+ * 为什么必须由容器接管：flex 容器**不折叠**外边距，而各区块自带的下外边距（.card/.banner/
+ * .actionRow/.statRow = 10px）只在上一个元素恰好有下外边距时才产生间距 —— 于是
+ * 「小节标题 → 面板」「说明文字 → 横幅」「列表首个子块 → 面板」这些位置恒为 0，
+ * 表现为面板/按钮紧贴上面的内容（用户实测：导入页路径映射的蓝色提示条贴着副标题、
+ * 多个页面的卡片直接顶在小节标题下）。
+ *
+ * 三条规则的分工：
+ *   ① gap 提供**唯一**的 10px 间距；
+ *   ② 直接子元素的上/下外边距归零（否则 gap + margin 双倍成 20px）；
+ *      .statRow 的 `:not(:last-child)` 特异性更高，必须单独点名；
+ *   ③ ::after 是一个**真实的盒子**：页面底部此前只剩「末元素的下外边距」，而
+ *      .pagePad/.viewBody 是 `flex:1 1 auto + min-height:0`（缩到视口高），
+ *      它们的 padding/外边距不进入滚动溢出区 —— 内容一长，最后一排按钮就被压到底部状态栏上
+ *      （用户实测：导入页「重新选择 / 下一步」与底部栏没有间距）。末尾放一个 8px 实盒，
+ *      它必然计入滚动溢出，滚动到底时恒留 10(gap) + 8 = 18px 呼吸区。
+ *
+ * 本块必须留在组件规则之后（同特异性的 margin 归零靠源序胜出）。 */
+.viewBody {
+  gap: 10px;
+}
+
+.viewBody > * {
+  margin-bottom: 0;
+}
+
+.viewBody > .statRow {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.viewBody::after {
+  content: '';
+  flex: none;
+  height: 8px;
+}

@@ -25,6 +25,7 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, relative, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadBundledCss } from './css-bundle.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CSS = join(ROOT, 'src/client/config-manager.module.css');
@@ -38,7 +39,7 @@ if (!existsSync(CSS)) {
   process.exit(1);
 }
 
-const raw = readFileSync(CSS, 'utf8');
+const raw = loadBundledCss(CSS);
 
 /** 去注释但保留行结构（报行号用）。 */
 function stripComments(s) {

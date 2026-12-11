@@ -1,0 +1,86 @@
+/* ==== @section kind=base id=motion num=15 title=Motion ==== */
+
+/* 减弱动效：prefers-reduced-motion: reduce
+ *
+ * 只关掉**装饰性**动效（入场 + 状态点脉冲）——它们是纯粹的观感修饰，关掉信息不丢。
+ *
+ * **刻意保留** `.spinner`（spin）与 `.progressIndeterminate`（indet）：它们承载
+ * 「正在进行」这个状态本身，关掉会让用户以为界面卡死（无障碍实践里的常见反例）。
+ *
+ * 形变层（common/Icon.tsx 的 ExpandChevron）不在此处兜底：SVG 内部的属性插值由
+ * morphicons 的 reducedMotion="user" 处理（在组件上显式指定），CSS 选择器管不到。
+ */
+@media (prefers-reduced-motion: reduce) {
+  .toast,
+  .statusDot[data-pulse] {
+    animation: none;
+  }
+  /* 页面入场 / 弹窗入场 / 骨架 shimmer 同样是纯装饰性动效 —— 一并关掉。
+     骨架在无动画时仍是**可见的静态占位块**（高光段去掉、只留底色），
+     「这里正在加载、将出现 N 行内容」这个信息不丢。 */
+  .pagePad,
+  .dialogMask,
+  .dialogContentCenter,
+  .snapshotList > *,
+  .dataTable tbody tr,
+  .viewEnter,
+  .pickerOverlay,
+  .pickerUnit,
+  .banner,
+  .empty,
+  .savedTick {
+    animation: none;
+  }
+  .statusDot,
+  .stepperDot,
+  .stepperLabel {
+    transition: none;
+  }
+  /* 自定义下拉：弹层入场与 chevron 旋转都是装饰性动效 —— 关掉后仍是瞬时展开/收起，
+     状态（展开与否、选中项）完全不变。 */
+  .selectMenu,
+  .selectChevron,
+  .popoverSurface,
+  .tooltipSurface {
+    animation: none;
+    transition: none;
+  }
+  /* 产物库行的展开/收回：高度过渡 + 内容淡入都是装饰性动效，关掉后仍是瞬时展开，
+      信息（详情内容、是否展开）完全不丢。注意 `grid-template-rows` 也必须一起归位 ——
+      只关 transition 会让「瞬间从 0fr 跳到 1fr」，视觉上仍是瞬时展开，符合预期。 */
+  .artifactDetailWrap,
+  .artifactDetailWrap > * {
+    transition: none;
+  }
+  /* 这两条的基础类规则关不掉它们（[data-state='closed'] 特异性更高），必须点名 */
+  .dialogMask[data-state='closed'],
+  .dialogContentCenter[data-state='closed'] {
+    animation: none;
+  }
+  .restorePlan {
+    animation: none;
+  }
+  /* 折叠容器：关掉高度过渡（瞬时展开/收起，功能不变）与 visibility 的延迟
+     （延迟与过渡绑定，过渡关掉后必须一起归零，否则收起会短暂留一层不可见高度）。 */
+  .collapse {
+    transition: none;
+  }
+  .skeletonRoot,
+  .skeletonBar {
+    animation: none;
+  }
+  .skeletonBar::after {
+    animation: none;
+    display: none;
+  }
+  /* 按压回弹：缩小 + 过冲都是纯装饰，关掉后点击仍有瞬时背景反馈（§3 的弹簧曲线不动其它过渡） */
+  .section :is(button, [data-pressable]):not(:disabled):active {
+    transform: none;
+  }
+  /* 勾形描边：关掉动画，但**必须**把揭开的终态一起写上 ——
+     基础态是 clip-path: inset(0 100% 0 0)（等于完全裁掉），只关 animation 会让勾形永远看不见。 */
+  .section input[type='checkbox']:checked::after {
+    animation: none;
+    clip-path: inset(0 0 0 0);
+  }
+}

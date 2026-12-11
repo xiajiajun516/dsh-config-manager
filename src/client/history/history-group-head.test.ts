@@ -9,10 +9,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { loadBundledCss } from '../../../scripts/css-bundle.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
 const PANEL = fs.readFileSync(path.join(ROOT, 'src/client/history/HistoryPanel.tsx'), 'utf8');
-const CSS = fs.readFileSync(path.join(ROOT, 'src/client/config-manager.module.css'), 'utf8');
+const CSS = loadBundledCss(path.join(ROOT, 'src/client/config-manager.module.css'));
 
 function rule(selector: string): string {
   const at = CSS.indexOf('\n' + selector + ' {');

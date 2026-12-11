@@ -18,6 +18,7 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loadBundledCss } from '../../../scripts/css-bundle.mjs'
 
 import { en, zh } from './sync-locales.ts'
 import { SYNC_V2_API } from '../common/infra/routes.ts'
@@ -40,7 +41,7 @@ const DIALOG_CODE = stripComments(DIALOG)
 const VIEW = read('SyncDiffView.tsx')
 const VIEW_CODE = stripComments(VIEW)
 const API = read('sync-api.ts')
-const PANEL = read('SyncPanel.tsx')
+const PANEL = [read('SyncPanel.tsx'), read('SyncDialogsHost.tsx'), read('use-sync-panel-controller.ts')].join('\n')
 
 /** 自持状态 / 网络：展示层一律不许出现。 */
 const SELF_DRIVEN = /\b(useState|useEffect|useReducer|useSyncExternalStore|setInterval|setTimeout|fetch\(|XMLHttpRequest)\b/
@@ -129,7 +130,7 @@ test('W-06 页面只挂一个差异预览弹窗，且入口在通道卡动作行
 })
 
 test('W-07 两个新文件用到的每个 css.X 都在样式表里有定义', () => {
-  const css = readFileSync(CSS_PATH, 'utf8')
+  const css = loadBundledCss(CSS_PATH)
   const used = new Set<string>()
   for (const src of [DIALOG_CODE, VIEW_CODE]) {
     for (const match of src.matchAll(/\bcss\.([A-Za-z0-9_]+)/g)) used.add(match[1]!)

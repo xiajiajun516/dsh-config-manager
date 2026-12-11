@@ -1,0 +1,278 @@
+/* ==== @section kind=widget id=rollback num=17 title=Rollback points（工作区 + 会话回滚时间线） ====
+
+   定位：环境 → 维护与诊断 → 「工作区 + 会话回滚」卡内的回滚点台账。
+   为什么单独一组类（2026-10-11 用户反馈「回滚面板 UI 太丑」）：
+   · 旧行 = `.actionRow[data-inline]`（通用横向操作行）：时间 / 回合 / 来源徽章 / 文件数 / 游标 / note /
+     两颗实体按钮**同权重**挤在一条 flex-wrap 行里，564px 画布下换行位置随机，元信息与按钮混成一片 11px 灰字；
+   · 现在 = 会话分组卡（`.rollbackGroup`）+ **两行式**行卡（`.rollbackPoint`）：
+     主行 = 回合号 + 来源/告警徽章 + 右侧操作；meta 行 = 时间 / 文件数 / 会话游标。
+   · 长句一律**短标签进屏 + 完整句进 title**（完整文案仍在字典里，界面上不再逐行重复整句）；
+     行卡左侧 2px 语义色条区分来源（auto = ok 绿 / guard = info 蓝 / 未知 = 弱化文字色）。
+   · 行卡与分组卡都**不加** `role="button"`（行内已有按钮，DESIGN.md §6 通则）。 */
+
+/* 预览弹窗的「该点的告警」块：标题一行、每条告警各占一行（原先挤在一条 flex-wrap 行里） */
+.rollbackWarnings {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  /* D-24（2026-11-14 设计稿）：告警与指引是「读一眼再决定」的同一类文本，收进一个浅灰提示块。
+     原先裸文本直接压在清单上方，两行 11px 灰字与下面的行卡同色同距，读起来像清单的一部分。 */
+  padding: 8px 10px;
+  border-radius: var(--cm-r-2);
+  background: color-mix(in srgb, var(--cm-text-1) 4%, transparent);
+}
+
+.rollbackToolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* 数据摘要（「共 N 个回滚点 · M 个会话」）：机制说明进 ⓘ，屏上只留数字 */
+.rollbackSummary {
+  font-size: var(--cm-fs-table);
+  font-weight: 600;
+  color: var(--cm-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 限高内滚容器（与 .planScroll 叠加使用）的内边距：旧代码把分组直接贴在描边上 */
+.rollbackScroll {
+  padding: 8px;
+}
+
+/* 单个会话分组：一块 layer-2 卡片，组头一条分隔线。
+   在台账弹窗右栏里它**吃掉整栏高度**（flex:1 + min-height:0），里面的列表再自己内滚 ——
+   这样组卡高度不随条目数变化，弹窗高度因此恒定。 */
+.rollbackGroup {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+}
+
+.rollbackGroupHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--cm-line-1);
+}
+
+/* 会话标题：等宽（配合 .mono）+ 可断行 —— 会话 id 在 Windows 上恒为长串 */
+.rollbackGroupTitle {
+  font-size: var(--cm-fs-table);
+  font-weight: 600;
+  color: var(--cm-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* 工作区路径（会话单元）：右对齐、单行省略、全文进 title */
+.rollbackGroupUnit {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+.rollbackPoints {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 回滚点行卡：两行结构 + 左侧来源色条 */
+.rollbackPoint {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--cm-line-1);
+  border-left-width: 2px;
+  border-radius: var(--cm-r-3);
+  background: var(--cm-bg-base);
+}
+
+.rollbackPoint[data-kind='auto'] {
+  border-left-color: var(--cm-ok);
+}
+
+.rollbackPoint[data-kind='guard'] {
+  border-left-color: var(--cm-info);
+}
+
+.rollbackPoint[data-kind='unknown'] {
+  border-left-color: var(--cm-text-3);
+}
+
+.rollbackPointTop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rollbackPointTurn {
+  font-size: var(--cm-fs-table);
+  font-weight: 600;
+  color: var(--cm-text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 操作区：恒右对齐、不换行（`margin-left:auto` 而非 spacer：flex-wrap 下 spacer 会被折行带走） */
+.rollbackPointActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+}
+
+.rollbackPointMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  color: var(--cm-text-3);
+}
+
+.rollbackMetaDot {
+  flex: none;
+  color: var(--cm-text-3);
+}
+
+/* 台账弹窗的左右分栏（2026-10-12 用户要求：左边选「拥有回滚点的对话」，右边看该对话自己的回滚点）。
+   左侧固定宽、自身内滚（选中的对话恒在视野内）；右侧吃掉剩余宽度，列表再限高内滚 —— 两侧都不撑长弹窗。
+   **高度锁死 340px**（2026-10-12 用户第二条反馈）：切换对话 / 选中一条只有一两个点的会话时，
+   弹窗高度必须不变 —— 否则弹窗居中重排，视觉上就是「整个页面抖动」。 */
+.rollbackLedger {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  height: 340px;
+}
+
+.rollbackSessions {
+  flex: 0 0 148px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: auto;
+}
+
+/* 单条对话：两行式（等宽会话 id 省略 + 计数/最新时间）；选中态用主色描边 + layer-2 底，
+   与行卡的语义色条区分开（那是「来源」，这是「当前选中」）。 */
+.rollbackSessionItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  text-align: left;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-2);
+  background: var(--cm-bg-base);
+  color: var(--cm-text-2);
+  cursor: pointer;
+}
+
+.rollbackSessionItem:hover {
+  background: var(--cm-surface-2);
+}
+
+.rollbackSessionItem[data-active] {
+  border-color: var(--cm-accent);
+  background: var(--cm-surface-2);
+  color: var(--cm-text-1);
+}
+
+.rollbackSessionId {
+  font-size: var(--cm-fs-table);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rollbackSessionMeta {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  color: var(--cm-text-3);
+}
+
+/* 右侧栏：该对话的回滚点（自身不再内滚，交给里面的列表容器） */
+.rollbackLedgerMain {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 右栏的点列表：吃掉组卡的剩余高度并自己内滚 —— 高度由 .rollbackLedger 锁死，与条目数无关 */
+.rollbackPointsScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+}
+
+/* —— 回滚点加载骨架（2026-11-14）——
+ * 骨架复用真实容器（.rollbackToolbar / .rollbackLedger / .rollbackSessions /
+ * .rollbackLedgerMain / .rollbackGroup），只有占位条尺寸在此定义。
+ * 旧骨架是三张 SkeletonList 卡（≈210px），真实卡只有一行工具栏（≈26px）+ 一行说明 ⇒
+ * 卡片从 210 缩到 ~100，环境页整页往上跳（用户反馈「卡片大小与占位动画不符」）。 */
+.rollbackSkeletonSummary {
+  flex: none;
+  width: 42%;
+  max-width: 220px;
+  height: 11px;
+}
+
+.rollbackSkeletonButton {
+  flex: none;
+  width: 72px;
+  height: 26px;
+  border-radius: var(--cm-r-2);
+}
+
+/* 台账弹窗内的左侧会话条目 / 右侧回滚点行 */
+.rollbackSkeletonSession {
+  width: 100%;
+  height: 42px;
+  border-radius: var(--cm-r-2);
+}
+
+.rollbackSkeletonPoint {
+  width: 100%;
+  height: 30px;
+  border-radius: var(--cm-r-2);
+}
+
+/* 用户自由文本（已脱敏）：单行省略，全文进 title */
+.rollbackPointNote {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -16,6 +16,7 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loadBundledCss } from '../../../scripts/css-bundle.mjs'
 
 import { en, zh } from './sync-locales.ts'
 import { SYNC_V2_API } from '../common/infra/routes.ts'
@@ -35,7 +36,7 @@ const DIALOG_RAW = read('SyncRestoreDialog.tsx')
 const DIALOG = stripComments(DIALOG_RAW)
 const VIEWS = stripComments(read('SyncRestoreViews.tsx'))
 const API = read('sync-api.ts')
-const PANEL_RAW = read('SyncPanel.tsx')
+const PANEL_RAW = [read('SyncPanel.tsx'), read('SyncDialogsHost.tsx'), read('use-sync-panel-controller.ts')].join('\n')
 const PANEL = stripComments(PANEL_RAW)
 const DIFF_VIEW = stripComments(read('SyncDiffView.tsx'))
 
@@ -141,7 +142,7 @@ test('W-07 新增字典键 zh/en 都在，且**两侧占位符集合相同**', (
 })
 
 test('W-08 两个新文件用到的每个 css.X 都在样式表里有定义', () => {
-  const cssText = readFileSync(CSS_PATH, 'utf8')
+  const cssText = loadBundledCss(CSS_PATH)
   const used = new Set<string>()
   for (const src of [DIALOG, VIEWS]) {
     for (const match of src.matchAll(/\bcss\.([A-Za-z0-9_]+)/g)) used.add(match[1]!)

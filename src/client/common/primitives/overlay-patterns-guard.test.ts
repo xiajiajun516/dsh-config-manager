@@ -9,6 +9,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { loadBundledCss } from '../../../../scripts/css-bundle.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n?/g, '\n')
@@ -17,7 +18,7 @@ const POPOVER = read('src/client/common/primitives/Popover.tsx')
 const MORE_MENU = read('src/client/common/primitives/MoreMenu.tsx')
 const TOOLTIP = read('src/client/common/primitives/Tooltip.tsx')
 const SELECT = read('src/client/common/primitives/Select.tsx')
-const CSS = read('src/client/config-manager.module.css')
+const CSS = loadBundledCss(path.join(ROOT, 'src/client/config-manager.module.css'))
 
 test('O-01 Popover 使用原生 HTML popover="auto" + popovertarget，锚定触发器并具备三类关闭行为', () => {
   assert.match(POPOVER, /popover="auto"/, 'Popover 必须声明原生 HTML popover="auto" 属性')

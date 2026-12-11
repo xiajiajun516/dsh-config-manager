@@ -1,0 +1,112 @@
+/* ==== @section kind=page id=backups num=8 title=Page: Backups ==== */
+
+.snapshotList {
+  display: flex;
+  flex-direction: column;
+  /* T15：行与行、行与容器之间都要有呼吸感 */
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.snapshotRow {
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+  /* T15：卡片内边距加大 —— 原先 9px 12px 让文字贴着圆角边框（用户反馈「挤在一起」） */
+  padding: 12px 14px;
+  /* T11：名称一行、元信息一行，动作按钮右对齐 —— 长会话名不再挤掉徽章/问题 */
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.snapshotRow[data-selected] {
+  border-color: var(--cm-accent);
+  background: color-mix(in srgb, var(--cm-accent) 7%, transparent);
+}
+
+.snapshotRowHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--cm-fs-table);
+}
+
+.snapshotRowMain {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* T11：会话体检行的**文字布局**（用户反馈「文字挤成一团」）。
+   名称独占一行（长名可换行、不截断关键信息）；徽章 / 问题码 / 元信息各占固定位置：
+   徽章定宽不挤压、问题码可伸缩（长列表不撑破）、元信息右对齐等宽稳定。 */
+.snapshotRowText {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.snapshotRowName {
+  font-weight: 500;
+  font-size: var(--cm-fs-base);
+  word-break: break-all;
+  line-height: 1.5;
+}
+
+.snapshotRowMeta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-2);
+}
+
+.snapshotRowFacts {
+  flex: 0 0 auto;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * T15：套了「限高内滚」的会话体检列表。
+ * 该容器自带 1px 描边 + 8px 圆角，若列表直接贴边，第一行/最后一行的卡片会与容器边线粘住
+ * （用户反馈「顶部、左右和底部挤在一起」）。这里给容器补上下 10px、左右 10px 的内边距，
+ * 并去掉列表自身的 margin-bottom（留白由容器负责，避免底部出现双份空白）。
+ * padding-right 额外留 2px 给滚动条，卡片不会压在滚动条上。
+ */
+.snapshotList.reportScroll {
+  padding: 10px 12px 10px 10px;
+  margin-bottom: 0;
+  background: var(--cm-surface-2);
+}
+
+/* 咨询卡「建议依据」：去重后每条独占一行。
+   flex-basis:100% 是必需的 —— .banner 是 flex+wrap，「建议依据」标题与
+   本列表是同一行的兄弟项，列表必须独占整行才谈得上「换行」。 */
+.reasonList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.reasonLine {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.reasonLine > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

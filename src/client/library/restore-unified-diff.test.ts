@@ -10,14 +10,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { loadBundledCss } from '../../../scripts/css-bundle.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 const TABLE = read('src/client/common/data/DiffTable.tsx')
 const PLAN = read('src/client/library/RestorePlanView.tsx')
-const ROLLBACK_PANE = read('src/client/recovery/RollbackDiffPane.tsx')
-const CSS = read('src/client/config-manager.module.css')
+const ROLLBACK_PANE = read('src/client/rollback/RollbackDiffPane.tsx')
+const CSS = loadBundledCss(path.join(ROOT, 'src/client/config-manager.module.css'))
 
 test('布局按调用方选：恢复计划与 chat 用 unified，recovery 侧保持缺省双栏', () => {
   assert.match(PLAN, /layout="unified"/, '恢复计划必须显式选 unified')

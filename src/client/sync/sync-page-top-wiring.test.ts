@@ -15,6 +15,7 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loadBundledCss } from '../../../scripts/css-bundle.mjs'
 
 import { en, zh } from './sync-locales.ts'
 
@@ -60,7 +61,7 @@ test('P-02 复用布局与控件原语，不自绘页面骨架', () => {
 })
 
 test('P-03 页头四格引用的每个 css.X 都在样式表里有定义', () => {
-  const css = readFileSync(CSS_PATH, 'utf8')
+  const css = loadBundledCss(CSS_PATH)
   const used = new Set<string>()
   for (const match of PAGE_TOP_CODE.matchAll(/\bcss\.([A-Za-z0-9_]+)/g)) used.add(match[1]!)
   assert.ok(used.size >= 2, '收集到的类名太少，正则可能失效：' + String(used.size))

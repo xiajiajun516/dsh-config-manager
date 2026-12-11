@@ -11,11 +11,11 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
 import path from 'node:path'
+import { loadBundledCss } from '../../scripts/css-bundle.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
-const CSS = fs.readFileSync(path.join(ROOT, 'src/client/config-manager.module.css'), 'utf8')
+const CSS = loadBundledCss(path.join(ROOT, 'src/client/config-manager.module.css'))
 
 /** 去注释但保留行结构（`/* *\/` 内的非换行字符替换为空格）。 */
 function stripComments(css: string): string {

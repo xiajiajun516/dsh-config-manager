@@ -1,0 +1,545 @@
+/* ==== @section kind=base id=data-display num=5 title=Data Display ==== */
+
+/* —— 数据表 —— */
+.tableWrap {
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+/* 表格用固定布局（.tableFixed）时列宽容易偏紧：给每列留一点水平呼吸，
+   避免内容差几个像素就触发单元格省略号（操作列的「…」即由此而来）。 */
+.tableFixed th,
+.tableFixed td {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+
+.tableScroll {
+  overflow: auto;
+  max-height: 420px;
+}
+
+.dataTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--cm-fs-table);
+}
+
+.dataTable th,
+.dataTable td {
+  box-sizing: border-box;
+}
+
+/* 固定布局变体：配合 th 宽度使用，主列内容省略不撑破（行内长文件名/路径场景） */
+.tableFixed {
+  table-layout: fixed;
+}
+
+.tableFixed td,
+.tableFixed th {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 紧凑变体：单元格 padding 8px（列多画布窄的场景） */
+.tableCompact th,
+.tableCompact td {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.dataTable td.dim {
+  white-space: nowrap;
+}
+
+.dataTable th {
+  position: sticky;
+  top: 0;
+  z-index: var(--cm-z-raise);
+  padding: 6px 10px;
+  text-align: left;
+  font-size: var(--cm-fs-meta);
+  font-weight: 600;
+  color: var(--cm-text-3);
+  background: var(--cm-surface-2);
+  border-bottom: 0.5px solid var(--cm-line-2);
+  white-space: nowrap;
+}
+
+.dataTable td {
+  padding: 6px 10px;
+  border-bottom: 0.5px solid var(--cm-line-2);
+  vertical-align: middle;
+  color: var(--cm-text-1);
+}
+
+.dataTable tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.dataTable tbody tr {
+  transition: background-color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.dataTable tbody tr:hover {
+  background: var(--cm-hover);
+}
+
+.dataTable tbody tr[data-selected] {
+  background: color-mix(in srgb, var(--cm-accent) 9%, transparent);
+}
+
+.dataTable .num {
+  text-align: right;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-table);
+  white-space: nowrap;
+}
+
+.dataTable .dim {
+  color: var(--cm-text-2);
+}
+
+.dataTable .cellActions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* 操作列内容优先完整展示：.tableFixed 给所有单元格都加了
+   `overflow:hidden; text-overflow:ellipsis`，列宽略紧时行内操作按钮后会被
+   浏览器补一个「…」省略号（备份页两张表都出现过）。操作列是按钮组，
+   宁可略微溢出也不截断，故这里单独放开省略号。 */
+.dataTable td.cellActions {
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* 表格主列：名称 + 内联元数据（固定最小高度，避免「有徽章/备注」与「无」的行高跳动） */
+.cellMain {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  min-height: 30px;
+}
+
+.cellTitle {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cellMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  overflow: hidden;
+  min-width: 0;
+}
+
+/* 备注文字本体：块级省略（text-overflow 需作用于可收缩的块/inline-block 文本元素） */
+.cellMetaNoteText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 页头行内的横幅：占满剩余宽度（刷新按钮靠右） */
+.actionRow .banner {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+.warnText {
+  color: var(--cm-warn);
+}
+
+/* —— 键值行 —— */
+/* 产物详情的键值组容器（`library/ArtifactDetail.tsx`）：只是一列 `kvRow`，没有自己的视觉。
+   之前这个类在 TSX 里被引用、CSS 里不存在 —— `className={undefined}` 不报错也不渲染，
+   表现是详情行紧贴在产物行下方、没有行距。`css-ref-guard` 的 ref-01 就是为这类缺口建的。 */
+.artifactDetail { display: flex; flex-direction: column; gap: var(--cm-sp-1); }
+
+.kvRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 0.5px solid var(--cm-line-2);
+  font-size: var(--cm-fs-table);
+  min-width: 0;
+}
+
+.kvRow:last-child {
+  border-bottom: none;
+}
+
+/* 分隔线（.kvRow 的下边框）之后紧跟的操作行：补 8px 上间距。
+   此前 .actionRow 只有下外边距、.kvRow 没有下外边距 → 两者相邻时按钮紧贴分隔线
+   （用户实测：档案页「运行状态」里那个「停止」按钮贴着上面的横线）。 */
+.kvRow + .actionRow {
+  margin-top: 8px;
+}
+
+/* 复选框行之后紧跟的操作行：补 10px 上间距（区块间距档）。
+   与上一条同因：.checkboxRow 没有下外边距、.actionRow 只有下外边距 → 两者相邻时按钮紧贴勾选框
+   （用户实测 2026-10-17：导入向导最后一步「失败时整体回滚」与「上一步 / 确认导入」挤在一起）。 */
+.checkboxRow + .actionRow {
+  margin-top: 10px;
+}
+
+.kvKey {
+  flex: none;
+  width: 88px;
+  color: var(--cm-text-3);
+  font-size: var(--cm-fs-meta);
+}
+
+.kvValue {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.kvValue.mono {
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-2);
+}
+
+/* —— 分段控件（页内子视图切换） —— */
+.segGroup,
+.modeTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: none;
+  border-radius: var(--cm-r-3);
+  background: var(--cm-hover);
+  margin: 0 0 10px;
+}
+
+.segItem,
+.modeTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--cm-r-2);
+  background: none;
+  font: inherit;
+  font-size: var(--cm-fs-table);
+  font-weight: 500;
+  color: var(--cm-text-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.segItem:hover,
+.modeTab:hover {
+  color: var(--cm-text-1);
+}
+
+.segItem:focus-visible,
+.modeTab:focus-visible {
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: 1px;
+}
+
+.segItem[data-active],
+.modeTab[data-active] {
+  background: var(--cm-surface-1);
+  color: var(--cm-text-1);
+  font-weight: 500;
+  box-shadow: var(--cm-shadow-1);
+}
+
+/* —— 步骤条（紧凑横向） —— */
+/* 步骤推进（select → … → done）时圆点与标签的状态色是瞬变的：加颜色过渡，
+   让「走到下一步」在视觉上可跟随，而不是硬切。 */
+.stepperDot,
+.stepperLabel {
+  transition:
+    background-color var(--cm-motion-fast) var(--cm-motion-ease),
+    border-color var(--cm-motion-fast) var(--cm-motion-ease),
+    color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  padding: 2px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.stepper::-webkit-scrollbar {
+  display: none;
+}
+
+.stepperStep {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.stepperDot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1.5px solid var(--cm-line-2);
+  font-size: var(--cm-fs-meta);
+  font-weight: 700;
+  color: var(--cm-text-3);
+  background: var(--cm-surface-2);
+  flex: none;
+}
+
+.stepperDot[data-state='current'] {
+  border-color: var(--cm-accent);
+  background: color-mix(in srgb, var(--cm-accent) 92%, var(--cm-text-1)); /* 白字压 accent 只 4.23:1；混向 text-1 在浅色压暗、深色提亮，两主题同向改善 */
+  color: var(--cm-text-on-accent);
+}
+
+.stepperDot[data-state='done'] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--cm-ok) 16%, transparent);
+  color: var(--cm-ok-label);
+}
+
+.stepperLabel {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  white-space: nowrap;
+}
+
+.stepperStep[data-state='current'] .stepperLabel {
+  color: var(--cm-text-1);
+  font-weight: 600;
+}
+
+.stepperStep[data-state='done'] .stepperLabel {
+  color: var(--cm-text-2);
+}
+
+.stepperConnector {
+  width: 14px;
+  height: 1.5px;
+  margin: 0 4px;
+  background: var(--cm-line-2);
+  flex: none;
+}
+
+.stepperStep[data-state='done'] .stepperConnector {
+  background: color-mix(in srgb, var(--cm-ok) 45%, transparent);
+}
+
+/* —— 进度条 —— */
+.progressBlock {
+  margin: 0 0 10px;
+}
+
+/* 原生 HTML <progress> 线性进度条（有可读轨道空间时的默认载体）：
+   自带 progressbar 语义与 aria-valuenow；无 value 属性时原生进入 :indeterminate，
+   用线性渐变背景位移动画表达「正在进行」（prefers-reduced-motion 下刻意保留）。 */
+.progressNative {
+  display: block;
+  width: 100%;
+  height: 5px;
+  border: 0;
+  border-radius: var(--cm-r-1);
+  background-color: color-mix(in srgb, var(--cm-line-1) 80%, transparent);
+  overflow: hidden;
+  appearance: none;
+  -webkit-appearance: none;
+  color: var(--cm-accent);
+}
+
+.progressNative::-webkit-progress-bar {
+  background-color: color-mix(in srgb, var(--cm-line-1) 80%, transparent);
+  border-radius: var(--cm-r-1);
+}
+
+.progressNative::-webkit-progress-value {
+  background-color: var(--cm-accent);
+  border-radius: var(--cm-r-1);
+  transition: width var(--cm-motion-slow) var(--cm-motion-ease);
+}
+
+.progressNative::-moz-progress-bar {
+  background-color: var(--cm-accent);
+  border-radius: var(--cm-r-1);
+  transition: width var(--cm-motion-slow) var(--cm-motion-ease);
+}
+
+.progressNative[data-state='done']::-webkit-progress-value {
+  background-color: var(--cm-ok);
+}
+
+.progressNative[data-state='done']::-moz-progress-bar {
+  background-color: var(--cm-ok);
+}
+
+.progressNative[data-state='failed']::-webkit-progress-value {
+  background-color: var(--cm-error);
+}
+
+.progressNative[data-state='failed']::-moz-progress-bar {
+  background-color: var(--cm-error);
+}
+
+.progressNative:indeterminate {
+  background-image: linear-gradient(90deg, var(--cm-accent), var(--cm-accent));
+  background-size: 34% 100%;
+  background-repeat: no-repeat;
+  animation: progressIndetSlide 1.15s var(--cm-motion-ease-in-out) infinite;
+}
+
+.progressNative:indeterminate::-webkit-progress-bar {
+  background-color: transparent;
+}
+
+.progressNative:indeterminate::-moz-progress-bar {
+  background-color: transparent;
+}
+
+@keyframes progressIndetSlide {
+  0% { background-position: -52% 0; }
+  100% { background-position: 152% 0; }
+}
+
+.progressTrack {
+  position: relative;
+  height: 5px;
+  border-radius: var(--cm-r-1);
+  background: color-mix(in srgb, var(--cm-line-1) 80%, transparent);
+  overflow: hidden;
+}
+
+.progressBar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: var(--cm-r-1);
+  background: var(--cm-accent);
+  transition: width var(--cm-motion-slow) var(--cm-motion-ease);
+}
+
+.progressBarDone {
+  background: var(--cm-ok);
+}
+
+/* 已结束但结论为失败：绝不沿用 success 绿（运行中心里失败的任务必须一眼看出不是「成功」） */
+.progressBarFailed {
+  background: var(--cm-error);
+}
+
+.progressIndeterminate {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 34%;
+  border-radius: var(--cm-r-1);
+  background: var(--cm-accent);
+  animation: indet 1.15s var(--cm-motion-ease-in-out) infinite;
+}
+
+@keyframes indet {
+  0% { left: -34%; }
+  100% { left: 100%; }
+}
+
+.progressMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-2);
+}
+
+.progressLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progressPercent {
+  flex: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--cm-text-3);
+}
+
+.progressBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+.progressBadgeCount {
+  padding: 0 4px;
+  border-radius: var(--cm-r-3);
+  background: color-mix(in srgb, var(--cm-info) 14%, transparent);
+  color: var(--cm-text-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.progressBadgeSection {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.progressDetail {
+  margin-top: 2px;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+/* 装在受框限高容器里的回滚清单（RollbackCard）：行自己只留「语义色条」那一档左内边距、
+   右侧不留（那是给**无框**清单定的规矩），直接贴框时会变成勾选框贴左边框、±行数贴右边框
+   （2026-11-14 用户截图：文字与边框紧贴）。受框的那种由容器补左右内边距。 */
+.planScrollPadded {
+  padding: var(--cm-sp-2) var(--cm-sp-4);
+}
+
+/* —— 限高滚动容器（大报告/列表通用） —— */
+.planScroll,
+.reportScroll,
+.confirmScroll,
+.diffScroll,
+.consultScroll {
+  overflow: auto;
+  max-height: 380px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-bg-base);
+}
+
+/* 咨询卡的评分维度：留出左右内边距 —— 维度行的徽章胶囊原本紧贴容器左边框
+   （实测仅 1px，即边框本身），右侧也贴着滚动条。 */
+.consultScroll {
+  padding: 0 6px;
+}
+
+.logScroll {
+  overflow: auto;
+  max-height: 220px;
+  background: var(--cm-bg-base);
+}

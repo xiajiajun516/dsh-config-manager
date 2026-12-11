@@ -18,6 +18,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { loadBundledCss } from '../../../../scripts/css-bundle.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CSS_PATH = join(HERE, '..', '..', 'config-manager.module.css')
@@ -52,7 +53,7 @@ test('C-02 控件不得写内联 style 字面量（颜色 / 字号 / 尺寸）',
 })
 
 test('C-03 只消费既有类，且这些类在 module.css 里真实存在', () => {
-  const cssText = readFileSync(CSS_PATH, 'utf8')
+  const cssText = loadBundledCss(CSS_PATH)
   for (const cls of ALLOWED_CSS) {
     assert.ok(cssText.includes(`.${cls}`), `module.css 里没有 .${cls}（类名写错了？）`)
   }
