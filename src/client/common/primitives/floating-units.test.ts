@@ -22,6 +22,9 @@ const ROOT = fileURLToPath(new URL('../../../..', import.meta.url))
 /** 所有会写视口/画布坐标的浮层实现（新增浮层请加进来）。 */
 const FLOATING_FILES = [
   'src/client/common/primitives/Select.tsx',
+  'src/client/common/primitives/MoreMenu.tsx',
+  'src/client/common/primitives/Popover.tsx',
+  'src/client/common/primitives/Tooltip.tsx',
 ]
 
 /** 剥掉注释：注释里的示例同样含 top/left 字样，会造成假阳性。 */

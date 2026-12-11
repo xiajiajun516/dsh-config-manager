@@ -27,12 +27,14 @@ export interface SectionCardProps {
   children: ReactNode
   /** 屏私有修饰类（可选）：只叠加形态，不改内部节奏 */
   className?: string
+  /** 加载中：透传给外层 `Card`，标注 `aria-busy="true"` */
+  busy?: boolean
 }
 
 /** 区块卡片（标题行 + 内容）。 */
-export function SectionCard({ title, subtitle, tooltip, actions, children, className }: SectionCardProps) {
+export function SectionCard({ title, subtitle, tooltip, actions, children, className, busy }: SectionCardProps) {
   return (
-    <Card className={className}>
+    <Card className={className} busy={busy}>
       <SectionTitle title={title} subtitle={subtitle} tooltip={tooltip} action={actions} />
       {children}
     </Card>

@@ -41,9 +41,19 @@ export interface StatTilesProps {
    * 到处提档等于没有档。它只换字号，不改字重与行高。
    */
   emph?: boolean
+  /** 固定列数（例如 4 格概览在 564px 画布下强制单行等分，不被 `minmax(150px, 1fr)` 折成两行） */
+  columns?: 4
 }
 
-/** 磁贴组容器（`auto-fit` 网格，与 `.factGrid` 同一条列规则）。 */
-export function StatTiles({ children, emph }: StatTilesProps) {
-  return <div className={css.factGrid} {...(emph === true ? { 'data-emph': '' } : {})}>{children}</div>
+/** 磁贴组容器（`auto-fit` 网格，与 `.factGrid` 同一条列规则；指定 `columns` 时按固定列等分）。 */
+export function StatTiles({ children, emph, columns }: StatTilesProps) {
+  return (
+    <div
+      className={css.factGrid}
+      {...(emph === true ? { 'data-emph': '' } : {})}
+      {...(columns !== undefined ? { 'data-cols': String(columns) } : {})}
+    >
+      {children}
+    </div>
+  )
 }

@@ -11,7 +11,7 @@
  * 所有换算逻辑在 progress-view.ts 的 computeProgressView()（纯函数，可单测）；
  * 本组件只做渲染。未知阶段回退显示 id 本身。
  */
-import { computeProgressView, progressBarMode } from './progress-view.ts'
+import { clampProgressPercent, computeProgressView, progressBarMode } from './progress-view.ts'
 import type { RunProgress } from './progress-view.ts'
 import type { UiT } from '../../../ui/i18n.ts'
 import { redact } from '../../../security/redaction.ts'
@@ -32,36 +32,49 @@ export interface ProgressBarProps {
 }
 
 export interface ProgressFillProps {
-  /** 填充百分比（0–100）。调用方给的一定是**已定稿**的数，本组件不做任何换算 */
+  /** 填充百分比（0–100）。调用方给的一定是**已定稿**的数，本组件只做边界收敛 */
   percent: number
   /** 填充的样式类（缺省是标准进度条主色；v2 任务行用自己的细条类，换原语不改视觉） */
   className?: string
+  /** 可选无障碍名称（自定义进度条暴露与可见百分比一致的 aria-valuenow） */
+  ariaLabel?: string
 }
 
 /**
- * 只有「填充」那一格（宽度 + 样式类），没有轨道、没有文字、没有换算。
+ * 自定义线性填充原语（宽度 + 样式类 + `role="progressbar"` 与 `aria-valuenow`）。
  *
- * 为什么单独导出（2026-12-11）：同步 v2 的视图守卫 `view-04` 要求视图文件**零内联 style**，
- * 而「按百分比给宽度」天生只能写成 style —— 把唯一那处宽度收进原语，视图改传 `percent`，
- * 守卫就能从「必须 1 处」收紧成「必须 0 处」，同时不产生第二份宽度算法。
+ * 常规线性进度条应优先用原生 HTML `<progress>`（`ProgressBar` 已迁原生）；
+ * 本原语留给需要自定义样式轨道的调用点，并保证 `aria-valuenow` 与可见百分比一致。
  */
-export function ProgressFill({ percent, className }: ProgressFillProps) {
-  return <div className={className ?? css.progressBar} style={{ width: `${String(percent)}%` }} />
+export function ProgressFill({ percent, className, ariaLabel }: ProgressFillProps) {
+  const clamped = clampProgressPercent(percent)
+  return (
+    <div
+      className={className ?? css.progressBar}
+      style={{ width: `${String(clamped)}%` }}
+      role="progressbar"
+      aria-valuenow={clamped}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label={ariaLabel}
+    />
+  )
 }
 
 /**
- * 进度条：阶段文字 + 分区/内部计数徽章 + 当前项名 + 百分比。
+ * 线性进度条：阶段文字 + 分区/内部计数徽章 + 当前项名 + 百分比 + 原生 HTML `<progress>`。
  *
- * 轨道形态由 `progressBarMode`（纯函数，可单测）决定：有百分比 → 定长；
- * 无百分比且在跑 → 不定态动画；**无百分比且已结束 → 静止条**（这条是 bugfix：
- * 此前「已完成」的任务因为没有百分比也走不定态分支，动画永不停 → 看起来一直在加载）。
+ * 轨道形态由 `progressBarMode`（纯函数，可单测）决定：
+ * - `determinate`：`<progress value={percent} max={100}>`（与可见 `{view.percent}%` 同值）；
+ * - `indeterminate`：`<progress max={100}>`（不传 `value`，原生不定态语义，绝不编造百分比）；
+ * - `settled`：`<progress value={100} max={100}>`（已结束且无计数上报 → 满格静止条，绿/红随结论）。
  */
 export function ProgressBar({ event, active, failed, t }: ProgressBarProps) {
   const view = computeProgressView(event, t)
   const mode = progressBarMode(view, active)
-  const fillClass = active
-    ? css.progressBar
-    : failed === true ? `${css.progressBar} ${css.progressBarFailed}` : `${css.progressBar} ${css.progressBarDone}`
+  const stateAttr = active ? undefined : failed === true ? 'failed' : 'done'
+  const accessibleLabel = view.label !== '' ? redact(view.label) : undefined
+  const value = mode === 'indeterminate' ? undefined : mode === 'settled' ? 100 : (view.percent ?? 0)
 
   return (
     <div className={css.progressBlock}>
@@ -84,15 +97,14 @@ export function ProgressBar({ event, active, failed, t }: ProgressBarProps) {
         {view.detail !== null && <span className={css.progressDetail}>{redact(view.detail)}</span>}
         {view.percent !== null && <span className={css.progressPercent}>{view.percent}%</span>}
       </div>
-      <div className={css.progressTrack}>
-        {mode === 'indeterminate' ? (
-          <div className={`${css.progressBar} ${css.progressIndeterminate}`} />
-        ) : (
-          // settled（已结束但宿主没上报过计数）：画一条**满格的静止条**，语义交给状态徽章；
-          // 绝不画成 0% 空条 —— 那读起来像「还没开始」，而这些都是已经结束的任务。
-          <ProgressFill percent={mode === 'settled' ? 100 : (view.percent ?? 0)} className={fillClass} />
-        )}
-      </div>
+      <progress
+        className={css.progressNative}
+        value={value}
+        max={100}
+        data-state={stateAttr}
+        aria-label={accessibleLabel}
+        aria-valuetext={view.percent !== null ? `${String(view.percent)}%` : undefined}
+      />
     </div>
   )
 }

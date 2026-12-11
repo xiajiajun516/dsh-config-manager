@@ -65,6 +65,18 @@ export function progressBarMode(view: ProgressView, active: boolean): ProgressBa
   return active ? 'indeterminate' : 'settled'
 }
 
+/** 把任意数值收敛为合法百分比整数（0–100）；非有限数回落 0。保证可见百分比与 aria-valuenow / <progress value> 同值。 */
+export function clampProgressPercent(value: number): number {
+  if (!Number.isFinite(value)) return 0
+  return Math.max(0, Math.min(100, Math.round(value)))
+}
+
+/** 按 done / total 换算百分比（0–100）；分母 <= 0 或非有限数返回 null（未知进度，绝不编造 0%）。 */
+export function progressPercentFromRatio(done: number, total: number): number | null {
+  if (!Number.isFinite(done) || !Number.isFinite(total) || total <= 0) return null
+  return clampProgressPercent((done / total) * 100)
+}
+
 /**
  * 把进度事件换算成渲染模型。
  * - percent：优先 ProgressEvent.step/total（控制器阶段进度 / 轮询的内部计数）；
@@ -86,9 +98,9 @@ export function computeProgressView(event: RunProgress | null, t: UiT): Progress
 
   const percent =
     event.step !== undefined && event.total !== undefined && event.total > 0
-      ? Math.round((event.step / event.total) * 100)
+      ? progressPercentFromRatio(event.step, event.total)
       : item !== null && itemTotal !== null && itemTotal > 0
-        ? Math.round((item / itemTotal) * 100)
+        ? progressPercentFromRatio(item, itemTotal)
         : null
 
   const sectionBadge: ProgressBadge | null =

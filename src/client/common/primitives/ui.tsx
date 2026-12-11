@@ -13,8 +13,10 @@
 import { useEffect, useRef } from 'react'
 import type { ChangeEvent, CSSProperties, ReactNode } from 'react'
 import { ExpandChevron } from './Icon.tsx'
+import { Tooltip } from './Tooltip.tsx'
 import { badgeTone, type BadgeKind } from '../../../ui/badge-tone.ts'
 import { hostTag } from './host-primitives.ts'
+import { clampProgressPercent } from '../feedback/progress-view.ts'
 import css from '../../config-manager.module.css'
 
 /* ---------------- Button ---------------- */
@@ -58,7 +60,7 @@ export function Button({ variant = 'ghost', size, disabled, loading = false, onC
    * 反馈，用户看到的是「按钮状态怪怪的」。图标走 Spinner 的 currentColor —— 主色按钮上
    * 的蓝色转圈压在蓝色底上等于看不见（本仓库实测过）。
    */
-  const content = loading ? (<><Spinner />{children}</>) : children
+  const content = loading ? (<><Spinner decorative />{children}</>) : children
   if (href !== undefined) {
     return (
       <a
@@ -114,18 +116,22 @@ export interface IconButtonProps {
 /** 图标按钮（导航条/工具栏图标动作；26px 触达区）。 */
 export function IconButton({ icon, label, onClick, disabled, active, danger, title }: IconButtonProps) {
   return (
-    <button
-      type="button"
-      className={css.iconBtn}
-      aria-label={label}
-      title={title ?? label}
-      data-active={active === true ? '' : undefined}
-      data-danger={danger === true ? '' : undefined}
-      disabled={disabled === true}
-      onClick={onClick}
-    >
-      {icon}
-    </button>
+    <Tooltip content={title ?? label}>
+      {(tip) => (
+        <button
+          {...tip}
+          type="button"
+          className={css.iconBtn}
+          aria-label={label}
+          data-active={active === true ? '' : undefined}
+          data-danger={danger === true ? '' : undefined}
+          disabled={disabled === true}
+          onClick={onClick}
+        >
+          {icon}
+        </button>
+      )}
+    </Tooltip>
   )
 }
 
@@ -152,18 +158,22 @@ export interface FoldToggleProps {
 export function FoldToggle({ open, controls, onToggle, expandLabel, collapseLabel }: FoldToggleProps) {
   const label = open ? collapseLabel : expandLabel
   return (
-    <button
-      type="button"
-      className={css.iconBtn}
-      data-size="sm"
-      aria-expanded={open}
-      aria-controls={controls}
-      aria-label={label}
-      title={label}
-      onClick={onToggle}
-    >
-      <ExpandChevron open={open} size={14} />
-    </button>
+    <Tooltip content={label}>
+      {(tip) => (
+        <button
+          {...tip}
+          type="button"
+          className={css.iconBtn}
+          data-size="sm"
+          aria-expanded={open}
+          aria-controls={controls}
+          aria-label={label}
+          onClick={onToggle}
+        >
+          <ExpandChevron open={open} size={14} />
+        </button>
+      )}
+    </Tooltip>
   )
 }
 
@@ -266,17 +276,34 @@ export interface CardProps {
   className?: string
   /** 少量布局微调（flex 填充等）；常规布局仍走 CSS 类 */
   style?: CSSProperties
+  /** 加载中：在卡片区域本身标注 `aria-busy="true"`，加载完成后自动移除 */
+  busy?: boolean
+  /** 加载态或卡片区域的无障碍名（可选） */
+  ariaLabel?: string
 }
 
 /** 卡片容器（bg-layer-2 + 细边框） */
-export function Card({ children, className, style }: CardProps) {
-  return <div className={className !== undefined ? `${css.card} ${className}` : css.card} style={style}>{children}</div>
+export function Card({ children, className, style, busy, ariaLabel }: CardProps) {
+  return (
+    <div
+      className={className !== undefined ? `${css.card} ${className}` : css.card}
+      style={style}
+      aria-busy={busy === true ? 'true' : undefined}
+      aria-label={ariaLabel}
+    >
+      {children}
+    </div>
+  )
 }
 
 /* ---------------- Spinner ---------------- */
 
 export interface SpinnerProps {
   label?: string
+  /** 无可见 `label` 时的无障碍名（挂 `aria-label`，配合 `role="status"`） */
+  ariaLabel?: string
+  /** 仅装饰（如按钮内联：外层 `<button>` 已带 `aria-busy="true"` 与自身名称，避免嵌套 `role="status"`） */
+  decorative?: boolean
 }
 
 /**
@@ -302,12 +329,18 @@ const SPINNER_R = 9
 const SPINNER_ARC_RATIO = 0.25
 /** 弧长按 2πr 现算 —— 改 `SPINNER_R` 时 `stroke-dasharray` 自动跟随，
  *  不会像手写常量那样与半径悄悄漂移（此前是 CSS 里手写的 `14.14 42.41`）。 */
-const SPINNER_ARC_LENGTH = 2 * Math.PI * SPINNER_R * SPINNER_ARC_RATIO
-const SPINNER_GAP_LENGTH = 2 * Math.PI * SPINNER_R - SPINNER_ARC_LENGTH
+const SPINNER_CIRCUMFERENCE = 2 * Math.PI * SPINNER_R
+const SPINNER_ARC_LENGTH = SPINNER_CIRCUMFERENCE * SPINNER_ARC_RATIO
+const SPINNER_GAP_LENGTH = SPINNER_CIRCUMFERENCE - SPINNER_ARC_LENGTH
 
-export function Spinner({ label }: SpinnerProps) {
+export function Spinner({ label, ariaLabel, decorative = false }: SpinnerProps) {
   return (
-    <span className={css.spinnerWrap}>
+    <span
+      className={css.spinnerWrap}
+      role={decorative ? undefined : 'status'}
+      aria-hidden={decorative ? 'true' : undefined}
+      aria-label={!decorative && label === undefined ? ariaLabel : undefined}
+    >
       <svg className={css.spinner} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <circle className={css.spinnerTrack} cx="12" cy="12" r={SPINNER_R} />
         <circle
@@ -319,6 +352,68 @@ export function Spinner({ label }: SpinnerProps) {
         />
       </svg>
       {label !== undefined && <span className={css.spinnerLabel}>{label}</span>}
+    </span>
+  )
+}
+
+/* ---------------- ProgressRing ---------------- */
+
+export interface ProgressRingProps {
+  /** 确定进度百分比（0–100，自动收敛并取整；与可见百分比及 aria-valuenow 恒同值）。 */
+  value: number
+  /** 可选随行文案（紧凑行内状态）。 */
+  label?: string
+  /** 是否在行内展示百分比数字（与 aria-valuenow 同一数值）。 */
+  showPercent?: boolean
+  /** 无障碍名称（未提供时回落 label）。 */
+  ariaLabel?: string
+  /** 可选无障碍值文本（缺省为 `{percent}%`）。 */
+  ariaValueText?: string
+}
+
+/**
+ * 确定态圆形进度环（compact circular determinate indicator）。
+ *
+ * 与 Spinner 共用 24×24 SVG 网格与 r=9 几何：
+ * - 剩余工作未知 → 用 `Spinner`（不定态旋转）；
+ * - 剩余工作已知且空间紧凑 → 用 `ProgressRing`（12 点钟起顺时针填充圆弧）；
+ * - 有足够水平轨道空间 → 用原生 HTML `<progress>`（`ProgressBar` / `SyncActivityBar`）。
+ *
+ * 无障碍：显式挂 `role="progressbar"` + `aria-valuenow` / `aria-valuemin` / `aria-valuemax`，
+ * 可见百分比与 `aria-valuenow` 取同一个 `percent` 值，杜绝视觉与读屏分叉。
+ */
+export function ProgressRing({
+  value,
+  label,
+  showPercent = false,
+  ariaLabel,
+  ariaValueText,
+}: ProgressRingProps) {
+  const percent = clampProgressPercent(value)
+  const offset = SPINNER_CIRCUMFERENCE * (1 - percent / 100)
+  return (
+    <span
+      className={css.progressRingWrap}
+      role="progressbar"
+      aria-valuenow={percent}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label={ariaLabel ?? label}
+      aria-valuetext={ariaValueText ?? `${String(percent)}%`}
+    >
+      <svg className={css.progressRing} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <circle className={css.progressRingTrack} cx="12" cy="12" r={SPINNER_R} />
+        <circle
+          className={css.progressRingArc}
+          cx="12"
+          cy="12"
+          r={SPINNER_R}
+          strokeDasharray={SPINNER_CIRCUMFERENCE.toFixed(2)}
+          strokeDashoffset={offset.toFixed(2)}
+        />
+      </svg>
+      {label !== undefined && <span className={css.spinnerLabel}>{label}</span>}
+      {showPercent && <span className={css.progressRingPercent}>{percent}%</span>}
     </span>
   )
 }
@@ -350,7 +445,9 @@ export interface FieldProps {
 export function Field({ label, hint, tooltip, children }: FieldProps) {
   return (
     <label className={css.field}>
-      <span className={css.fieldLabel} title={tooltip}>{label}</span>
+      <Tooltip content={tooltip}>
+        {(tip) => <span {...tip} className={css.fieldLabel}>{label}</span>}
+      </Tooltip>
       {children}
       {hint !== undefined && <span className={css.hint}>{hint}</span>}
     </label>
@@ -385,7 +482,9 @@ export function SectionTitle({ title, subtitle, tooltip, action }: SectionTitleP
   return (
     <div className={css.sectionTitleBlock}>
       <div className={css.sectionTitleRow}>
-        <h3 className={css.sectionTitle} title={tooltip}>{title}</h3>
+        <Tooltip content={tooltip}>
+          {(tip) => <h3 {...tip} className={css.sectionTitle}>{title}</h3>}
+        </Tooltip>
         {action !== undefined && (
           <>
             <span className={css.statusSpacer} />

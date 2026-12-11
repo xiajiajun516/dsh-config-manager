@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { TranslateNS } from '../../client-types.ts'
 import { toast } from '../feedback/toast-store.ts'
 import { CopyStateIcon } from './Icon.tsx'
+import { Tooltip } from './Tooltip.tsx'
 import { hostIcon } from './host-primitives.ts'
 import { copyTextToClipboard } from '../infra/clipboard.ts'
 import css from '../../config-manager.module.css'
@@ -74,17 +75,21 @@ export function CopyButton({ text, label, t }: CopyButtonProps) {
   const HostCheckIcon = hostIcon('IconCheckOutlineRegular')
 
   return (
-    <button
-      type="button"
-      className={css.copyBtn}
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      data-copy-state={copied ? 'copied' : 'idle'}
-    >
-      {HostCopyIcon !== null && HostCheckIcon !== null
-        ? (copied ? <HostCheckIcon size={12} /> : <HostCopyIcon size={12} />)
-        : <CopyStateIcon done={copied} size={12} />}
-    </button>
+    <Tooltip content={label}>
+      {(tip) => (
+        <button
+          {...tip}
+          type="button"
+          className={css.copyBtn}
+          aria-label={label}
+          onClick={onClick}
+          data-copy-state={copied ? 'copied' : 'idle'}
+        >
+          {HostCopyIcon !== null && HostCheckIcon !== null
+            ? (copied ? <HostCheckIcon size={12} /> : <HostCopyIcon size={12} />)
+            : <CopyStateIcon done={copied} size={12} />}
+        </button>
+      )}
+    </Tooltip>
   )
 }

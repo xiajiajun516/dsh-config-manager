@@ -156,14 +156,16 @@ body {
   /* 层级（6 档语义） */
   --cm-z-raise: 1; --cm-z-sticky: 2; --cm-z-task: 90; --cm-z-mask: 100;
   --cm-z-modal: 101; --cm-z-pop: 110; --cm-z-toast: 120;
-  /* 动效（3 档时长 + 2 条曲线；DESIGN.md §4「动效令牌统一」）
-     **2026-10-12 补齐**：这五个令牌在 token 作用域从 .section/:root 迁到 body 的那一次改动里被丢掉了
+  /* 动效（3 档时长 150/180/300ms + 4 条语义曲线；DESIGN.md §5「动效令牌统一」）
+     **2026-10-12 补齐**：这组令牌在 token 作用域从 .section/:root 迁到 body 的那一次改动里被丢掉了
      （全仓只剩 `var(--cm-motion-*)` 的引用、没有任何定义 ⇒ 每一条 `animation`/`transition-duration`
      都在 computed-value 阶段失效：声明被丢掉、动效一律退化成「瞬变」——弹窗入场、页面入场、
      折叠、通知全都静默不动）。定义回 body（与其余 --cm-* 同层，Portal 到 body 的弹窗才继承得到）。 */
-  --cm-motion-fast: 120ms;
+  --cm-motion-fast: 150ms;
   --cm-motion-base: 180ms;
   --cm-motion-slow: 300ms;
+  /* 骨架出现延迟：短于 200ms 的本地/缓存加载不闪骨架，同时容器立刻占位不引起布局跳动 */
+  --cm-motion-skeleton-delay: 200ms;
   /* 勾形描边的专用时长（2026-11-04 用户实测「没有动画、或者太快」）：
      180ms 的 base 放在 16px 方框上只是一闪，读不出「一路画过去」的行程；340ms 才看得见笔尖移动。
      **只给 checkStroke 用**，别扩散到其它过渡（其它动效的克制靠 fast/base/slow 三档）。 */
@@ -173,8 +175,10 @@ body {
      像先卡住再猛跳。这一支在 60/85/170/255ms 分别是 13%/23%/64%/91% —— 起笔立刻动、
      中段匀速、收笔收敛，才读得出是"画"出来的。 */
   --cm-motion-ease-draw: cubic-bezier(0.3, 0.05, 0.5, 1);
-  --cm-motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --cm-motion-ease-in-out: cubic-bezier(0.4, 0, 0.6, 1);
+  --cm-motion-ease: cubic-bezier(0.4, 0, 0.2, 1); /* UI 位移与状态过渡：快启柔落 */
+  --cm-motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1); /* 入场：减速落位 */
+  --cm-motion-ease-in: cubic-bezier(0.4, 0, 1, 1); /* 退场：加速离场 */
+  --cm-motion-ease-in-out: cubic-bezier(0.4, 0, 0.6, 1); /* 循环动效（脉冲/骨架/不定态） */
   /* 按压回弹的弹簧曲线（2026-11-04）：**只有按压回弹用它**，别扩散到其它过渡。
      linear() 允许进度超过 1 —— 这是 CSS 里唯一能表达「过冲到目标之外再回来」的缓动形态
      （三次贝塞尔的过冲量只有行程的 ~10%，在 28px 按钮上不到 0.2px，肉眼无感）。
@@ -186,7 +190,7 @@ body {
 .section :is(button, a, input, select, textarea, [role='tab']) {
   transition-property: background-color, border-color, color;
   transition-duration: var(--cm-motion-fast);
-  transition-timing-function: ease;
+  transition-timing-function: var(--cm-motion-ease);
 }
 
 /* —— 按压回弹（2026-11-04 用户要求：按下缩到 96%，松手过冲一点再落回 100%）——
@@ -203,12 +207,12 @@ body {
 .section :is(button, [data-pressable]) {
   transition-property: background-color, border-color, color, transform;
   transition-duration: var(--cm-motion-fast), var(--cm-motion-fast), var(--cm-motion-fast), var(--cm-motion-base);
-  transition-timing-function: ease, ease, ease, var(--cm-press-spring);
+  transition-timing-function: var(--cm-motion-ease), var(--cm-motion-ease), var(--cm-motion-ease), var(--cm-press-spring);
 }
 
 .section :is(button, [data-pressable]):not(:disabled):active {
   transform: scale(0.96);
-  transition-timing-function: ease, ease, ease, ease-out;
+  transition-timing-function: var(--cm-motion-ease), var(--cm-motion-ease), var(--cm-motion-ease), var(--cm-motion-ease-out);
 }
 
 /* 键盘焦点环：仅键盘导航（:focus-visible）触发 */
@@ -509,8 +513,8 @@ body {
   grid-template-rows: 0fr;
   visibility: hidden;
   transition:
-    grid-template-rows var(--cm-motion-base) var(--cm-motion-ease-out),
-    visibility 0s linear var(--cm-motion-base);
+    grid-template-rows var(--cm-motion-base) var(--cm-motion-ease-in),
+    visibility 0s step-end var(--cm-motion-base);
 }
 
 .collapse[data-open] {
@@ -672,7 +676,7 @@ body {
   color: var(--cm-idle);
   flex: none;
   /* 状态色随任务起停切换（idle → info → ok）：瞬变像「闪了一下」。 */
-  transition: color var(--cm-motion-fast) ease;
+  transition: color var(--cm-motion-fast) var(--cm-motion-ease);
 }
 
 .statusDot[data-kind='ok'] {
@@ -692,7 +696,7 @@ body {
 }
 
 .statusDot[data-pulse] {
-  animation: statusPulse 1.2s ease-in-out infinite;
+  animation: statusPulse 1.2s var(--cm-motion-ease-in-out) infinite;
 }
 
 .statusDot::after {
@@ -881,8 +885,8 @@ body {
   text-align: left;
   cursor: pointer;
   transition:
-    border-color var(--cm-motion-fast) ease,
-    box-shadow var(--cm-motion-fast) ease;
+    border-color var(--cm-motion-fast) var(--cm-motion-ease),
+    box-shadow var(--cm-motion-fast) var(--cm-motion-ease);
 }
 
 .selectTrigger:hover {
@@ -914,7 +918,7 @@ body {
 .selectChevron {
   flex: none;
   color: var(--cm-text-2);
-  transition: transform var(--cm-motion-fast) var(--cm-motion-ease-out);
+  transition: transform var(--cm-motion-fast) var(--cm-motion-ease);
 }
 
 .selectRoot[data-open] .selectChevron {
@@ -979,6 +983,88 @@ body {
   visibility: visible;
 }
 
+/* —— 原生 popover 顶层锚定变体（MoreMenu / Popover / Tooltip 共用顶层定位复位） ——
+   复位 UA 对 [popover] 的默认 inset:0 / margin:auto / border，使 useAnchoredOverlay 写入的
+   视口 top / left 精确锚定到触发器，且在量测完成前保持不可见（无首帧跳动）。 */
+.selectMenuAnchored {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 120px;
+  pointer-events: auto;
+  visibility: hidden;
+}
+
+.selectMenuAnchored[data-ready] {
+  visibility: visible;
+}
+
+.popoverAnchor {
+  display: inline-flex;
+  align-items: center;
+}
+
+.popoverSurface {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: var(--cm-z-pop);
+  max-width: 320px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--cm-r-surface);
+  background: var(--cm-menu-surface);
+  backdrop-filter: var(--cm-menu-backdrop);
+  box-shadow: var(--cm-shadow-2);
+  color: var(--cm-text-1);
+  font-size: var(--cm-fs-base);
+  line-height: 1.5;
+  pointer-events: auto;
+  visibility: hidden;
+  animation: selectMenuIn var(--cm-motion-fast) var(--cm-motion-ease-out);
+}
+
+.popoverSurface[data-ready] {
+  visibility: visible;
+}
+
+.popoverActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.tooltipSurface {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: var(--cm-z-pop);
+  max-width: 260px;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--cm-r-2);
+  background: var(--cm-tooltip-bg);
+  color: var(--cm-tooltip-fg);
+  box-shadow: var(--cm-shadow-1);
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  pointer-events: none;
+  visibility: hidden;
+  animation: selectMenuIn var(--cm-motion-fast) var(--cm-motion-ease-out);
+}
+
+.tooltipSurface[data-ready] {
+  visibility: visible;
+}
+
 @keyframes selectMenuIn {
   /* **只淡入 + 4px 轻位移，不缩放**：scale 会在动画期间改变弹层的可见尺寸，
      视觉上就是「一打开大小在缩放」（与 .dialogContentCenter 入场同一条教训，真机反馈）。
@@ -991,7 +1077,7 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px;
+  padding: 6px 12px;
   border-radius: var(--cm-r-3);
   font-size: var(--cm-fs-base);
   color: var(--cm-text-1);
@@ -1201,14 +1287,23 @@ body {
    轴点按来源上色，与行首 Chip 同一套来源语义。首末行把竖线内缩到轴点高度。 */
 .artifactRow {
   display: flex;
-  /* 详情区必须换到第二行：它是 flex 单行的第三个子项，不给换行就横向抢宽 ——
-     行头被压到 194px（标题名 0 宽），行内动作与展开键几何重叠，点展开落到「导入」上。 */
-  flex-wrap: wrap;
   gap: var(--cm-sp-3);
+  transition: background var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.artifactBody {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .artifactRow[data-expanded] {
   background: color-mix(in srgb, var(--cm-accent) 5%, transparent);
+}
+
+.artifactRow:hover {
+  background: var(--cm-hover);
 }
 
 .artifactAxis { position: relative; flex: none; display: flex; justify-content: center; width: 12px; }
@@ -1232,7 +1327,6 @@ body {
 
 /* 行高 52px = 标题 19 + 元数据 17 + 上下 padding 8（§6.2 的页面预算按它算） */
 .artifactRowHead {
-  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -1243,14 +1337,10 @@ body {
   cursor: pointer;
 }
 
-.artifactRowHead:hover {
-  background: var(--cm-hover);
-}
-
 /* 展开按钮：20×20，去掉按钮默认外观 —— 它在行首，是一个「控件」而不是一个动作 */
 /* 展开键在名称之后、淡显（定案）：hover 行 / 展开态才亮到可读亮度 */
 .artifactExpand { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: none; border-radius: var(--cm-r-1); background: none; color: var(--cm-text-2); opacity: 0.45; cursor: pointer; }
-.artifactRowHead:hover .artifactExpand,
+.artifactRow:hover .artifactExpand,
 .artifactRow[data-expanded] .artifactExpand,
 .artifactExpand:focus-visible { opacity: 1; }
 .artifactExpand:focus-visible { outline: var(--cm-focus-width) solid var(--cm-focus-color); outline-offset: 1px; }
@@ -1269,12 +1359,12 @@ body {
    primary —— 此刻它确实是这一行要做的事。过渡走 --cm-motion-fast，与全站一致。 */
 .artifactActions .rowPrimary {
   transition:
-    background var(--cm-motion-fast) ease,
-    border-color var(--cm-motion-fast) ease,
-    color var(--cm-motion-fast) ease;
+    background var(--cm-motion-fast) var(--cm-motion-ease),
+    border-color var(--cm-motion-fast) var(--cm-motion-ease),
+    color var(--cm-motion-fast) var(--cm-motion-ease);
 }
 
-.artifactRowHead:hover .artifactActions .rowPrimary,
+.artifactRow:hover .artifactActions .rowPrimary,
 .artifactRow[data-expanded] .artifactActions .rowPrimary {
   background: var(--cm-primary-fill);
   border-color: transparent;
@@ -1291,10 +1381,8 @@ body {
    **始终挂载**（组件里不再条件渲染）：条件渲染会让收回一侧没有收尾帧，动画播不出来。 */
 .artifactDetailWrap {
   display: grid;
-  /* 占满整行宽度（第二行）：宽度不参与横向压缩，行头才拿得到全部可用宽度 */
-  flex: 1 0 100%;
   grid-template-rows: 0fr;
-  transition: grid-template-rows var(--cm-motion-base) var(--cm-motion-ease-out);
+  transition: grid-template-rows var(--cm-motion-base) var(--cm-motion-ease);
 }
 
 .artifactRow[data-expanded] .artifactDetailWrap {
@@ -1304,13 +1392,13 @@ body {
 .artifactDetailInner {
   min-height: 0;
   overflow: hidden;
-  /* 内边距跟着展开态给：常驻会让未展开行多出 12px 空白 */
-  padding: 0 10px 0 38px;
-  transition: padding var(--cm-motion-base) var(--cm-motion-ease-out);
+  /* 内边距跟着展开态给：常驻会让未展开行多出空白；左边缘直接对齐 .artifactBody（行头标题起线） */
+  padding: 0 10px 0 0;
+  transition: padding var(--cm-motion-base) var(--cm-motion-ease);
 }
 
 .artifactRow[data-expanded] .artifactDetailInner {
-  padding: 2px 10px 10px 38px;
+  padding: 2px 10px 10px 0;
 }
 
 /* 内容淡入/淡出。透明度不影响布局，但两侧的**延时必须对称**：
@@ -1319,11 +1407,12 @@ body {
    现在：展开 → 内容延后 60ms 淡入（等高度先张开）；收回 → 内容**立刻**淡出（先于高度收合结束）。 */
 .artifactDetailInner > * {
   opacity: 0;
-  transition: opacity var(--cm-motion-fast) var(--cm-motion-ease-out);
+  transition: opacity var(--cm-motion-fast) var(--cm-motion-ease-in);
 }
 
 .artifactRow[data-expanded] .artifactDetailInner > * {
   opacity: 1;
+  transition-timing-function: var(--cm-motion-ease-out);
   transition-delay: 60ms;
 }
 
@@ -1494,7 +1583,7 @@ body {
   border-radius: var(--cm-r-1);
   background-color: var(--cm-input-bg);
   cursor: pointer;
-  transition: background-color var(--cm-motion-fast) ease, border-color var(--cm-motion-fast) ease;
+  transition: background-color var(--cm-motion-fast) var(--cm-motion-ease), border-color var(--cm-motion-fast) var(--cm-motion-ease);
 }
 
 .section input[type='checkbox']:hover:not(:disabled) {
@@ -1626,7 +1715,7 @@ body {
   border: 1px solid var(--cm-line-2);
   border-radius: 999px;
   background-color: var(--cm-input-bg);
-  transition: background-color var(--cm-motion-fast) ease, border-color var(--cm-motion-fast) ease;
+  transition: background-color var(--cm-motion-fast) var(--cm-motion-ease), border-color var(--cm-motion-fast) var(--cm-motion-ease);
 }
 
 .switchRoot:hover .switchTrack {
@@ -1661,7 +1750,7 @@ body {
   /* 只动 transform（布局属性逐帧改会重排整块卡片）；弹簧曲线负责「落到位还带一点弹」 */
   transition:
     transform 240ms cubic-bezier(0.34, 1.28, 0.6, 1),
-    background-color 140ms ease;
+    background-color var(--cm-motion-fast) var(--cm-motion-ease);
 }
 
 .switchInput:checked + .switchTrack .switchKnob {
@@ -1854,6 +1943,43 @@ body {
   opacity: 0.85;
 }
 
+/* —— ProgressRing（确定态圆形进度环；common/primitives/ui.tsx） —— */
+.progressRingWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+
+.progressRing {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  vertical-align: middle;
+  transform: rotate(-90deg);
+}
+
+.progressRingTrack {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cm-line-1) 80%, transparent);
+  stroke-width: 3;
+}
+
+.progressRingArc {
+  fill: none;
+  stroke: var(--cm-accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  transition: stroke-dashoffset var(--cm-motion-slow) var(--cm-motion-ease);
+}
+
+.progressRingPercent {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
 /* —— Skeleton（加载骨架；common/Skeleton.tsx）——
    场景：**整块内容的首次加载**（列表 / 表格 / 详情）。骨架先给出布局轮廓，数据到货时
    不会整页跳动；按钮内联的进行中态仍用 Spinner —— 那里没有轮廓可给，转圈才是对的反馈。
@@ -1864,6 +1990,8 @@ body {
   gap: 8px;
   width: 100%;
   margin-top: 8px;
+  contain: layout style paint;
+  animation: skeletonReveal var(--cm-motion-fast) var(--cm-motion-ease-out) var(--cm-motion-skeleton-delay) backwards;
 }
 
 .skeletonBars,
@@ -1871,26 +1999,41 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  contain: layout style paint;
 }
 
 .skeletonBar {
+  position: relative;
+  overflow: hidden;
   display: block;
   border-radius: var(--cm-r-1);
   background-color: var(--cm-skeleton);
+  animation: skeletonReveal var(--cm-motion-fast) var(--cm-motion-ease-out) var(--cm-motion-skeleton-delay) backwards;
+}
+
+/* 扫光放进伪元素走 GPU 合成的 transform: translateX，不再逐帧重绘 background-position（避免大量骨架拖慢滚动） */
+.skeletonBar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   background-image: linear-gradient(
     90deg,
     transparent,
     color-mix(in srgb, var(--cm-text-3) 26%, transparent),
     transparent
   );
-  background-repeat: no-repeat;
-  background-size: 160px 100%;
-  background-position: -160px 0;
+  transform: translateX(-100%);
   animation: skeletonShimmer 1.3s var(--cm-motion-ease-in-out) infinite;
+  will-change: transform;
+}
+
+@keyframes skeletonReveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @keyframes skeletonShimmer {
-  to { background-position: calc(100% + 160px) 0; }
+  to { transform: translateX(100%); }
 }
 
 /* 形态：标题 / 正文行 / 区块 / 行条目 */
@@ -1899,14 +2042,14 @@ body {
 .skeletonBlock { height: 46px; border-radius: var(--cm-r-3); }
 .skeletonRow { height: 30px; border-radius: var(--cm-r-2); }
 
-/* 多行骨架的长短交错（全等宽看起来像表格）+ 逐条递进延迟（像正在逐块填充，而不是整块齐闪） */
+/* 多行骨架的长短交错（全等宽看起来像表格）+ 逐条递进延迟（挂在 ::after 上，不覆盖外层 200ms 出现延迟） */
 .skeletonBars > .skeletonBar:nth-child(4n + 2) { width: 92%; }
 .skeletonBars > .skeletonBar:nth-child(4n + 3) { width: 78%; }
 .skeletonBars > .skeletonBar:nth-child(4n) { width: 64%; }
-.skeletonBars > .skeletonBar:nth-child(2) { animation-delay: 60ms; }
-.skeletonBars > .skeletonBar:nth-child(3) { animation-delay: 120ms; }
-.skeletonBars > .skeletonBar:nth-child(4) { animation-delay: 180ms; }
-.skeletonBars > .skeletonBar:nth-child(n + 5) { animation-delay: 240ms; }
+.skeletonBars > .skeletonBar:nth-child(2)::after { animation-delay: 60ms; }
+.skeletonBars > .skeletonBar:nth-child(3)::after { animation-delay: 120ms; }
+.skeletonBars > .skeletonBar:nth-child(4)::after { animation-delay: 180ms; }
+.skeletonBars > .skeletonBar:nth-child(n + 5)::after { animation-delay: 240ms; }
 
 /* 条目卡骨架：与 .card 同款表面（bg-layer-2 + 细边框），骨架 → 真实卡片不跳变 */
 .skeletonCard {
@@ -1927,6 +2070,7 @@ body {
   border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
   overflow: hidden;
+  contain: layout style paint;
 }
 
 .skeletonTableRow {
@@ -1959,6 +2103,7 @@ body {
 .skeletonRows {
   display: flex;
   flex-direction: column;
+  contain: layout style paint;
 }
 
 .skeletonRowItem {
@@ -1975,11 +2120,11 @@ body {
   border-bottom: none;
 }
 
-/* 逐行递进延迟：读起来像「正在一行行填」，而不是整块齐闪（与 .skeletonBars 同一手法） */
-.skeletonRowItem:nth-child(2) .skeletonBar { animation-delay: 60ms; }
-.skeletonRowItem:nth-child(3) .skeletonBar { animation-delay: 120ms; }
-.skeletonRowItem:nth-child(4) .skeletonBar { animation-delay: 180ms; }
-.skeletonRowItem:nth-child(n + 5) .skeletonBar { animation-delay: 240ms; }
+/* 逐行递进延迟：挂在 ::after 上，不覆盖外层 200ms 出现延迟 */
+.skeletonRowItem:nth-child(2) .skeletonBar::after { animation-delay: 60ms; }
+.skeletonRowItem:nth-child(3) .skeletonBar::after { animation-delay: 120ms; }
+.skeletonRowItem:nth-child(4) .skeletonBar::after { animation-delay: 180ms; }
+.skeletonRowItem:nth-child(n + 5) .skeletonBar::after { animation-delay: 240ms; }
 
 .skeletonRowIcon {
   flex: none;
@@ -2349,7 +2494,7 @@ body {
 }
 
 .dataTable tbody tr {
-  transition: background-color 100ms ease-out;
+  transition: background-color var(--cm-motion-fast) var(--cm-motion-ease);
 }
 
 .dataTable tbody tr:hover {
@@ -2539,9 +2684,9 @@ body {
 .stepperDot,
 .stepperLabel {
   transition:
-    background-color var(--cm-motion-fast) ease,
-    border-color var(--cm-motion-fast) ease,
-    color var(--cm-motion-fast) ease;
+    background-color var(--cm-motion-fast) var(--cm-motion-ease),
+    border-color var(--cm-motion-fast) var(--cm-motion-ease),
+    color var(--cm-motion-fast) var(--cm-motion-ease);
 }
 
 .stepper {
@@ -2622,6 +2767,75 @@ body {
   margin: 0 0 10px;
 }
 
+/* 原生 HTML <progress> 线性进度条（有可读轨道空间时的默认载体）：
+   自带 progressbar 语义与 aria-valuenow；无 value 属性时原生进入 :indeterminate，
+   用线性渐变背景位移动画表达「正在进行」（prefers-reduced-motion 下刻意保留）。 */
+.progressNative {
+  display: block;
+  width: 100%;
+  height: 5px;
+  border: 0;
+  border-radius: var(--cm-r-1);
+  background-color: color-mix(in srgb, var(--cm-line-1) 80%, transparent);
+  overflow: hidden;
+  appearance: none;
+  -webkit-appearance: none;
+  color: var(--cm-accent);
+}
+
+.progressNative::-webkit-progress-bar {
+  background-color: color-mix(in srgb, var(--cm-line-1) 80%, transparent);
+  border-radius: var(--cm-r-1);
+}
+
+.progressNative::-webkit-progress-value {
+  background-color: var(--cm-accent);
+  border-radius: var(--cm-r-1);
+  transition: width var(--cm-motion-slow) var(--cm-motion-ease);
+}
+
+.progressNative::-moz-progress-bar {
+  background-color: var(--cm-accent);
+  border-radius: var(--cm-r-1);
+  transition: width var(--cm-motion-slow) var(--cm-motion-ease);
+}
+
+.progressNative[data-state='done']::-webkit-progress-value {
+  background-color: var(--cm-ok);
+}
+
+.progressNative[data-state='done']::-moz-progress-bar {
+  background-color: var(--cm-ok);
+}
+
+.progressNative[data-state='failed']::-webkit-progress-value {
+  background-color: var(--cm-error);
+}
+
+.progressNative[data-state='failed']::-moz-progress-bar {
+  background-color: var(--cm-error);
+}
+
+.progressNative:indeterminate {
+  background-image: linear-gradient(90deg, var(--cm-accent), var(--cm-accent));
+  background-size: 34% 100%;
+  background-repeat: no-repeat;
+  animation: progressIndetSlide 1.15s var(--cm-motion-ease-in-out) infinite;
+}
+
+.progressNative:indeterminate::-webkit-progress-bar {
+  background-color: transparent;
+}
+
+.progressNative:indeterminate::-moz-progress-bar {
+  background-color: transparent;
+}
+
+@keyframes progressIndetSlide {
+  0% { background-position: -52% 0; }
+  100% { background-position: 152% 0; }
+}
+
 .progressTrack {
   position: relative;
   height: 5px;
@@ -2635,7 +2849,7 @@ body {
   inset: 0 auto 0 0;
   border-radius: var(--cm-r-1);
   background: var(--cm-accent);
-  transition: width var(--cm-motion-slow) var(--cm-motion-ease-out);
+  transition: width var(--cm-motion-slow) var(--cm-motion-ease);
 }
 
 .progressBarDone {
@@ -2798,11 +3012,11 @@ body {
    一条动画，关闭就有淡出；不支持时退化为原来的瞬时关闭，功能不受影响。
    注意这些规则的特异性高于基础类，prefers-reduced-motion 块里必须**再点名一次**。 */
 .dialogMask[data-state='closed'] {
-  animation: maskOut var(--cm-motion-fast) var(--cm-motion-ease-out);
+  animation: maskOut var(--cm-motion-fast) var(--cm-motion-ease-in);
 }
 
 .dialogContentCenter[data-state='closed'] {
-  animation: dialogOut var(--cm-motion-fast) var(--cm-motion-ease-out);
+  animation: dialogOut var(--cm-motion-fast) var(--cm-motion-ease-in);
 }
 
 @keyframes maskOut {
@@ -2905,7 +3119,7 @@ body {
 /* 关闭退场必须自带一条：居中变体的 dialogOut 收尾把 transform 拉回 translate(-50%,-50%)，
    顶部变体直接套用会在关闭的那一帧瞬移到屏幕中央。 */
 .dialogTop[data-state='closed'] {
-  animation: dialogOutTop var(--cm-motion-fast) var(--cm-motion-ease-out);
+  animation: dialogOutTop var(--cm-motion-fast) var(--cm-motion-ease-in);
 }
 
 /* —— 右滑抽屉（layout/Drawer，2026-12-09） ——
@@ -2925,11 +3139,11 @@ body {
   border-radius: 0;
   border-left: 0.5px solid var(--cm-line-1);
   z-index: var(--cm-z-modal);
-  animation: drawerIn var(--cm-motion-draw) var(--cm-motion-ease-draw);
+  animation: drawerIn var(--cm-motion-slow) var(--cm-motion-ease-out);
 }
 
 .dialogDrawer[data-state='closed'] {
-  animation: drawerOut var(--cm-motion-draw) var(--cm-motion-ease-draw);
+  animation: drawerOut var(--cm-motion-base) var(--cm-motion-ease-in);
 }
 
 @keyframes drawerIn {
@@ -4189,6 +4403,7 @@ button.rowListItem:hover:not(:disabled) {
 
 /* 页面级概览专用：值提到 title 档。为什么不动 .factValue —— 见 DESIGN.md「事实网格」。 */
 .factGrid[data-emph] .factValue { font-size: var(--cm-fs-title); }
+.factGrid[data-cols='4'] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 /* 保留策略段（issue #143）：这份设置同时管远程快照与定时备份，所以在「定时备份」卡里
    自成一段 —— 一条分隔线把它从上面的设置行里划出来，读起来不再像备份卡的第四项。
@@ -5078,7 +5293,7 @@ button.rowListItem:hover:not(:disabled) {
   font-weight: 500;
   color: var(--cm-text-2);
   cursor: pointer;
-  transition: border-color 120ms ease-out, background-color 120ms ease-out;
+  transition: border-color var(--cm-motion-fast) var(--cm-motion-ease), background-color var(--cm-motion-fast) var(--cm-motion-ease);
 }
 
 .choiceCard:hover {
@@ -5314,6 +5529,15 @@ button.rowListItem:hover:not(:disabled) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+/* 通道卡动作行右端的紧凑快照选择框：限制最大宽度并允许收缩，
+   让内部 .selectLabel 的单行省略（overflow:hidden / nowrap / ellipsis）真正生效，
+   长快照名不会把动作行撑换行或顶出卡片。 */
+.snapshotSelectCompact {
+  width: auto;
+  max-width: 140px;
+  min-width: 0;
 }
 
 /* 导入日志面板 */
@@ -6790,7 +7014,9 @@ button.profileRowMain:hover {
   /* 自定义下拉：弹层入场与 chevron 旋转都是装饰性动效 —— 关掉后仍是瞬时展开/收起，
      状态（展开与否、选中项）完全不变。 */
   .selectMenu,
-  .selectChevron {
+  .selectChevron,
+  .popoverSurface,
+  .tooltipSurface {
     animation: none;
     transition: none;
   }
@@ -6814,9 +7040,13 @@ button.profileRowMain:hover {
   .collapse {
     transition: none;
   }
+  .skeletonRoot,
   .skeletonBar {
     animation: none;
-    background-image: none;
+  }
+  .skeletonBar::after {
+    animation: none;
+    display: none;
   }
   /* 按压回弹：缩小 + 过冲都是纯装饰，关掉后点击仍有瞬时背景反馈（§3 的弹簧曲线不动其它过渡） */
   .section :is(button, [data-pressable]):not(:disabled):active {
@@ -7266,12 +7496,13 @@ button.profileRowMain:hover {
 @media (hover: hover) {
   :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])) .chatEntryActions {
     opacity: 0;
-    transition: opacity var(--cm-motion-fast);
+    transition: opacity var(--cm-motion-fast) var(--cm-motion-ease-in);
   }
 
   :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])):hover .chatEntryActions,
   :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])):focus-within .chatEntryActions {
     opacity: 1;
+    transition-timing-function: var(--cm-motion-ease-out);
   }
 }
 
@@ -7383,7 +7614,7 @@ button.profileRowMain:hover {
   /* 与基名（.rollbackFilePath:is(button)）**同一条过渡**：目录段此前没有 transition，
      悬停时它瞬间跳色、基名却淡入 ⇒ 同一个按钮里两半的节奏不一样（2026-10-12 用户反馈）。
      两处必须引用同一个动效令牌，改一处就一起变。 */
-  transition: color var(--cm-motion-fast) ease;
+  transition: color var(--cm-motion-fast) var(--cm-motion-ease);
 }
 
 /* 统计块：+N 与 −M（或「删除」/「行数未统计」）作为一个整体 —— grid 第三列，
@@ -7431,7 +7662,7 @@ button.profileRowMain:hover {
   color: var(--cm-text-1);
   text-align: left;
   cursor: pointer;
-  transition: color var(--cm-motion-fast) ease;
+  transition: color var(--cm-motion-fast) var(--cm-motion-ease);
 }
 
 .rollbackFilePath:is(button):hover:not(:disabled),
@@ -8120,6 +8351,13 @@ button.profileRowMain:hover {
   display: block;
 }
 
+.syncActivityMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .syncActivityLabel {
   font-size: var(--cm-fs-meta);
   line-height: 1.5;
@@ -8517,9 +8755,8 @@ button.profileRowMain:hover {
   color: var(--cm-text-3);
 }
 
-/* 不定态进度条：复用 .progressTrack / .progressIndeterminate（与一键同步活动条同一实现），
-   只把轨道压到稿上的 4px / 药丸圆角。不定态是**状态**而非装饰：reduced-motion 下保留
-   （见 §15 与 .progressIndeterminate 注释），不做减弱分支。 */
+/* 原生不定态 <progress>：把轨道压到稿上的 4px / 药丸圆角。不定态是**状态**而非装饰：
+   reduced-motion 下保留（见 §15），不做减弱分支。 */
 .pullTrack {
   display: block;
   height: 4px;
@@ -8527,7 +8764,9 @@ button.profileRowMain:hover {
   border-radius: var(--cm-r-pill);
 }
 
-.pullBar {
+.pullTrack::-webkit-progress-bar,
+.pullTrack::-webkit-progress-value,
+.pullTrack::-moz-progress-bar {
   border-radius: var(--cm-r-pill);
 }
 
@@ -8740,11 +8979,50 @@ button.profileRowMain:hover {
 .settingsPage {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+}
+.settingsPage > .settingsGroup + .settingsGroup {
+  padding-top: 12px;
+  border-top: 0.5px solid var(--cm-line-2);
 }
 .settingsGroup {
   display: flex;
   flex-direction: column;
+}
+/* 同步内容弹窗的分区行：左勾选+名称/说明两行，右对齐徽章组，避免描述与徽章挤在一起乱折行。 */
+.syncSectionRow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+  border-bottom: 0.5px solid var(--cm-line-2);
+}
+.syncSectionRow:last-child {
+  border-bottom: 0;
+}
+.syncSectionMain {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.syncSectionText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.syncSectionBadges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  flex: none;
+  padding-top: 2px;
+}
+.syncSectionSub {
+  padding: 2px 0 2px 24px;
 }
 .settingsGroupHead {
   display: flex;

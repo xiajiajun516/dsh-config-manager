@@ -33,7 +33,11 @@
  *      关掉整个弹窗或面板。
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react'
+import type {
+  CSSProperties,
+  FocusEvent as ReactFocusEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { resolveModalRoot } from './Modal.tsx'
 import { canvasBounds } from './floating-bounds.ts'
@@ -41,7 +45,13 @@ import {
   edgeActiveIndex, initialActiveIndex, selectDisplayLabel, stepActiveIndex,
   type SelectOption,
 } from '../../../ui/select-model.ts'
-import { MENU_GAP, MENU_MAX_HEIGHT, placeMenu, type MenuPlacement } from '../../../ui/menu-placement.ts'
+import {
+  MENU_GAP,
+  MENU_MAX_HEIGHT,
+  placeMenu,
+  shouldDismissOnFocusOut,
+  type MenuPlacement,
+} from '../../../ui/menu-placement.ts'
 import { ChevronDownIcon } from './Icon.tsx'
 import css from '../../config-manager.module.css'
 
@@ -303,12 +313,24 @@ export function Select(props: SelectProps) {
     }
   }
 
+  const onBlur = (event: ReactFocusEvent<HTMLDivElement>): void => {
+    if (!open) return
+    const next = event.relatedTarget
+    const hasNext = next instanceof Node
+    const containsNext = hasNext && (
+      rootRef.current?.contains(next) === true
+      || listRef.current?.contains(next) === true
+    )
+    if (shouldDismissOnFocusOut('menu', containsNext, hasNext)) close(false)
+  }
+
   return (
     <div
       ref={rootRef}
       className={className === undefined ? css.selectRoot : css.selectRoot + ' ' + className}
       style={style}
       data-open={open ? '' : undefined}
+      onBlur={onBlur}
     >
       <button
         type="button"

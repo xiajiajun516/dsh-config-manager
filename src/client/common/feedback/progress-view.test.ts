@@ -12,7 +12,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { computeProgressView, progressBarMode } from './progress-view.ts'
+import { clampProgressPercent, computeProgressView, progressBarMode, progressPercentFromRatio } from './progress-view.ts'
 import type { RunProgress } from './progress-view.ts'
 import { makeUiT } from '../../../ui/i18n.ts'
 
@@ -114,4 +114,27 @@ test('按 run 类型的阶段文案不再串台：备份 / 同步 / 恢复各有
   assert.equal(computeProgressView({ stage: 'restoring' }, zhT).label, '正在恢复快照…')
   assert.equal(computeProgressView({ stage: 'failed' }, zhT).label, '已失败')
   assert.equal(computeProgressView({ stage: 'done' }, zhT).label, '已完成')
+})
+
+test('clampProgressPercent / progressPercentFromRatio：边界收敛与零分母保护', () => {
+  assert.equal(clampProgressPercent(-12), 0)
+  assert.equal(clampProgressPercent(0), 0)
+  assert.equal(clampProgressPercent(33.4), 33)
+  assert.equal(clampProgressPercent(33.6), 34)
+  assert.equal(clampProgressPercent(145), 100)
+  assert.equal(clampProgressPercent(Number.NaN), 0)
+  assert.equal(clampProgressPercent(Number.POSITIVE_INFINITY), 0)
+
+  assert.equal(progressPercentFromRatio(0, 0), null, '分母为 0 必须返回 null（绝不编造 0%）')
+  assert.equal(progressPercentFromRatio(3, -5), null, '负分母必须返回 null')
+  assert.equal(progressPercentFromRatio(Number.NaN, 10), null)
+  assert.equal(progressPercentFromRatio(1, 3), 33)
+  assert.equal(progressPercentFromRatio(2, 3), 67)
+  assert.equal(progressPercentFromRatio(15, 10), 100, '超过总量时收敛到 100')
+  assert.equal(progressPercentFromRatio(-2, 10), 0, '负完成数收敛到 0')
+})
+
+test('computeProgressView：越界步数也收敛到 0–100（保证可见百分比与 <progress value> 同值）', () => {
+  assert.equal(computeProgressView({ stage: 'exporting', step: 15, total: 10 }, zhT).percent, 100)
+  assert.equal(computeProgressView({ stage: 'exporting', step: -1, total: 10 }, zhT).percent, 0)
 })

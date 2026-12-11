@@ -17,7 +17,7 @@
  * 用法：触发器保持 `aria-expanded`；`aria-controls` 引用本容器的 `id`（**恒有值**，
  * 因为容器始终存在，不再需要 `open ? id : undefined`）。
  */
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import css from '../../config-manager.module.css'
 
 export interface ViewSwitchProps {
@@ -55,8 +55,17 @@ export interface CollapseProps {
   children: ReactNode
 }
 
-/** 折叠容器：展开/收起两端都有高度动画（实现与代价见文件头）。 */
+/** 折叠容器：展开/收起两端都有高度动画（实现与代价见文件头）。
+ *
+ * 首次展开前**不挂载**子树：内容始终挂载只对「已经开过一次」的折叠体有意义（保留收起动画），
+ * 从未打开过的折叠体挂上去等于白付一次布局与绘制。真机实测：导出选择器一打开，11 个分区
+ * 折叠体里 281 行、301 个勾选框全部挂载，其中一行都看不见，却要 0.4~1.1 s 才画完。
+ */
 export function Collapse({ open, id, className, children }: CollapseProps) {
+  const [everOpened, setEverOpened] = useState(open)
+  // 渲染期同步（React 官方「派生 state」写法）：open 一旦为真就永久记住，收起后仍留在 DOM 里，
+  // 收起动画才有高度可插值 —— 这与文件头的取舍完全一致，只是不再为「从没展开过」付代价。
+  if (open && !everOpened) setEverOpened(true)
   return (
     <div
       id={id}
@@ -64,7 +73,7 @@ export function Collapse({ open, id, className, children }: CollapseProps) {
       data-open={open ? '' : undefined}
       aria-hidden={open ? undefined : true}
     >
-      <div className={css.collapseInner}>{children}</div>
+      <div className={css.collapseInner}>{everOpened ? children : null}</div>
     </div>
   )
 }
