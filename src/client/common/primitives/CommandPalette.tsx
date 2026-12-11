@@ -116,10 +116,10 @@ export function CommandPalette({ open, onClose, commands, ctx, onRun, t }: Comma
       open={open}
       onClose={onClose}
       title={t('palette.label')}
-      // D-30（2026-11-14）：顶部锚定 + 420 宽的单列浮层。原来借用 wide（720px 居中）——
+      // D-30（2026-11-14）：顶部锚定 + 420 宽（sm 档）的单列浮层。原来借用 720px 居中 ——
       // 命令面板只有「一条输入 + 一列结果」，撑到 720 会读成一个空表单。
       placement="top"
-      cardStyle={{ width: 'min(420px, calc(100vw - 48px))', maxHeight: 460 }}
+      size="sm"
       onOpenAutoFocus={(e) => {
         // 显式把初始焦点给输入框（Radix 默认落在第一个可聚焦元素上，这里指定更稳）
         e.preventDefault()

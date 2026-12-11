@@ -88,7 +88,7 @@ export function ConfirmDialog({
   }
 
   return (
-    <Modal open={open} onClose={handleBackdropClose} title={title} busy={busy} onOpenAutoFocus={onOpenAutoFocus} describedById={hasMessage ? messageId : undefined}>
+    <Modal open={open} onClose={handleBackdropClose} title={title} size="sm" busy={busy} onOpenAutoFocus={onOpenAutoFocus} describedById={hasMessage ? messageId : undefined}>
       {/* C-11（2026-11-14）：此前只有遮罩/Esc/取消三条关闭途径，鼠标用户找不到右上角的出口。
           busy 时 ✕ 仍在但禁用（与取消按钮同一口径），不做「操作中弹窗突变换高」的那种跳动。 */}
       {closeText === undefined
@@ -96,8 +96,11 @@ export function ConfirmDialog({
         : <Modal.Header title={title} onClose={handleBackdropClose} closeLabel={closeText} closeDisabled={busy} />}
       <Modal.Body scroll>
         {/* pre-line：调用点用 \n\n 分段（D-19「删除当前档案」两段后果说明），裸 div 会把两段压成一行 */}
-        {hasMessage && <div id={messageId} className={css.confirmMessage}>{message}</div>}
-        {children}
+        {/* confirmStack：说明与附加控件（输入框 / 勾选 / 注意盒）统一 10px 纵向间距，不再互相贴边 */}
+        <div className={css.confirmStack}>
+          {hasMessage && <div id={messageId} className={css.confirmMessage}>{message}</div>}
+          {children}
+        </div>
       </Modal.Body>
       {/* 按钮次序（2026-11-13 统一）：**取消在左、主操作在右**。
           此前这里是「确认在左、取消在右」，与自绘 Footer（LibraryActions / SyncPanel /

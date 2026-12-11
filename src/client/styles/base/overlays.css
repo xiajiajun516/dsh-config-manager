@@ -69,15 +69,14 @@
 }
 
 .dialogCard {
-  /* 弹窗尺寸（2026-09 放大）：旧值 380×480 在长内容（配置更改明细 / 分区构成）
-     下可读性差 —— 内容被压成很窄的一列、且正文很早就开始内滚。
-     现按宿主设置弹窗的可见范围（min(800px, 100vw-48px)）取整：宽 640、高 600
-     （接近插件画布 564×720 的观感），并给长行留足横向余量。
-     说明：Radix Portal 落在插件根节点内，而插件在宿主 800px 面板中，
-     因此 vw/vh 基准约等于面板尺寸；乘以 0.95/0.92 后再减去宿主导航余量兜底。 */
+  /* 尺寸三档（2026-12-11 统一，`<Modal size>` → `data-size`）：本规则是缺省的 md 档。
+     此前调用点各写内联宽高（640/85vh 写了三遍、正文 56~70vh 五种值），正文又被
+     .dialogBodyScroll 写死 460px —— 卡片还有余量时正文就开始内滚、下方留白。
+     现在高度只由卡片 max-height 收口，正文 flex 填满剩余空间。
+     680 上限：宿主设置弹窗 800 高，留出上下余量；矮窗口由 100vh - 64px 兜底。 */
   width: min(640px, calc(100vw - 48px), 95%);
   max-width: calc(100vw - 48px);
-  max-height: min(600px, calc(100vh - 64px), 92%);
+  max-height: min(680px, calc(100vh - 64px), 92%);
   display: flex;
   flex-direction: column;
   border: 0;
@@ -86,8 +85,19 @@
   box-shadow: var(--cm-shadow-2);
 }
 
+/* sm：确认框 / 单列选择 / 命令面板。一句话放在 640 宽的卡片里会拉成一条长线、右侧大片空白。 */
+.dialogCard[data-size='sm'] {
+  width: min(420px, calc(100vw - 48px), 95%);
+  max-height: min(480px, calc(100vh - 64px), 92%);
+}
+
+/* lg：计划预览 / 差异 / 分区勾选等密集内容。高度与 md 同档。 */
+.dialogCard[data-size='lg'] {
+  width: min(720px, calc(100vw - 48px), 96%);
+}
+
 .dialogHeader {
-  padding: 12px 16px 0;
+  padding: 14px 16px 0;
   font-size: var(--cm-fs-title);
   font-weight: 500;
   color: var(--cm-text-1);
@@ -97,7 +107,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 14px 0;
+  /* 左右 16 与正文 / 底栏对齐（此前 14，带 ✕ 的标题比正文向左偏 2px）；
+     上 12：行内含 26px 图标按钮，文字垂直居中后与独立标题行（上 14）落在同一高度。 */
+  padding: 12px 16px 0;
 }
 
 /* 标题行里的标题：`.dialogHeader` 原本是**独立块级标题行**（自带 padding），
@@ -129,16 +141,25 @@
   white-space: pre-line;
 }
 
-.dialogBodyScroll {
-  overflow-y: auto;
-  max-height: 460px;
-  /* 内滚条出现/消失时不再挤压内容宽度（否则弹窗入场那一瞬间会「横向抖一下」）。 */
-  scrollbar-gutter: stable;
+/* 确认弹窗正文：说明 + 调用方附加的输入框 / 勾选 / 注意盒按 10px 纵向节奏排布。
+   此前它们直接堆在正文里：说明与输入框 / 勾选紧贴，只有自带 margin 的注意盒有间距。
+   间距只由 gap 给，子项自带外边距归零（flex 不折叠 margin）。 */
+.confirmStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.dialogWide {
-  width: min(720px, calc(100vw - 48px), 96%);
-  max-height: min(620px, calc(100vh - 64px), 92%);
+.confirmStack > * {
+  margin: 0;
+}
+
+.dialogBodyScroll {
+  overflow-y: auto;
+  /* 不写 max-height：高度由 .dialogCard 收口、.dialogBody flex 填满（旧的 460px 会在卡片还有
+     余量时就内滚、下方留白）。 */
+  /* 内滚条出现/消失时不再挤压内容宽度（否则弹窗入场那一瞬间会「横向抖一下」）。 */
+  scrollbar-gutter: stable;
 }
 
 /* 顶部锚定变体（<Modal placement="top">，2026-11-14 D-30 命令面板）：
@@ -151,10 +172,15 @@
   top: 80px;
   left: 50%;
   transform: translateX(-50%);
-  /* 高度上限仍然叠沿用卡片自己的 600 档，只在顶距吃掉的空间上收口（112 = 顶 80 + 下沿 32）。 */
-  max-height: min(600px, calc(100vh - 112px));
   z-index: var(--cm-z-modal);
   animation: dialogIn var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+/* 顶部变体的高度收口：顶距 80 吃掉的空间在高度上扣回（112 = 顶 80 + 下沿 32）。
+   要压过 .dialogCard[data-size] 的 max-height，故用双类 + 属性同特异性并写在其后。
+   480 = sm 档高度（命令面板是唯一的顶部弹窗）。 */
+.dialogCard.dialogTop[data-size] {
+  max-height: min(480px, calc(100vh - 112px));
 }
 
 /* 关闭退场必须自带一条：居中变体的 dialogOut 收尾把 transform 拉回 translate(-50%,-50%)，

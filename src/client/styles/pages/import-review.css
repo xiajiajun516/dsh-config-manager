@@ -459,7 +459,7 @@
   max-height: min(80vh, 800px);
 }
 
-/* 弹窗里回落到列表量级：.dialogCard / .dialogWide 的 max-height 只有 600 / 620px，
+/* 弹窗里回落到列表量级：.dialogCard 的 max-height 只有 680px（三档同高），
    撑到 80vh 会溢出卡片（正文逃出卡片边框），弹窗这一档保持原样。 */
 .dialogCard .diffPane .diffScroll {
   max-height: 380px;

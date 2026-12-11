@@ -14,7 +14,7 @@
  * 不引入第二套视觉体系；仅把「行为/a11y」交给 Radix，外观仍由 config-manager.module.css 控制。
  *
  * 用法：
- *   <Modal open={open} onClose={close} title="标题" wide>
+ *   <Modal open={open} onClose={close} title="标题" size="lg">
  *     <Modal.Header onClose={close} />   // 可选：带关闭按钮的标题行
  *     <Modal.Body scroll>…内容…</Modal.Body>
  *     <Modal.Footer>…按钮…</Modal.Footer>
@@ -54,6 +54,15 @@ export function resolveModalRoot(): HTMLElement | null {
   return typeof document === 'undefined' ? null : document.getElementById(MODAL_ROOT_ID)
 }
 
+/**
+ * 卡片尺寸档位（2026-12-11 统一，`.dialogCard[data-size]`）：
+ *   - `sm` 420：确认框、单列选择、命令面板 —— 一句话 + 一两个控件；
+ *   - `md` 640（缺省）：表单、说明、版本更新等常规内容；
+ *   - `lg` 720：计划预览 / 差异 / 分区勾选等密集内容。
+ * 高度一律由卡片 `max-height` 收口、正文 flex 填满；调用点不得再写内联宽高。
+ */
+export type ModalSize = 'sm' | 'md' | 'lg'
+
 export interface ModalProps {
   /** 是否打开（受控） */
   open: boolean
@@ -61,8 +70,8 @@ export interface ModalProps {
   onClose: () => void
   /** 弹窗 accessible name（aria-label） */
   title?: string
-  /** 宽变体（480px，用于计划预览/差异查看等密集内容） */
-  wide?: boolean
+  /** 尺寸档位（缺省 `md`），见 {@link ModalSize} */
+  size?: ModalSize
   /** busy 时禁用一切关闭途径（防执行中误关） */
   busy?: boolean
   /** Radix 打开时的初始焦点重定向（如 ConfirmDialog 把焦点派发到取消按钮）。
@@ -78,15 +87,13 @@ export interface ModalProps {
    *  它自带位移入场，与居中弹窗的「零几何位移」刻意不同（见 CSS 注释）。
    *  不传即保持原居中行为（类名逐字不变），既有调用点不受影响。 */
   placement?: 'top' | 'center' | 'drawer'
-  /** 卡片额外内联样式（如 ReleaseNotes 的自定义宽度/最大高度）；常规布局仍走 CSS 类 */
-  cardStyle?: CSSProperties
   children?: ReactNode
 }
 
 /**
  * 统一弹窗容器（Radix Dialog）。busy 时禁用 Esc 与遮罩关闭。
  */
-export function Modal({ open, onClose, title, wide, busy, onOpenAutoFocus, placement, cardStyle, describedById, children }: ModalProps) {
+export function Modal({ open, onClose, title, size = 'md', busy, onOpenAutoFocus, placement, describedById, children }: ModalProps) {
   /**
    * Portal 容器解析 —— 三条纪律（顺序即重要性，别改回 useEffect）：
    *
@@ -127,8 +134,8 @@ export function Modal({ open, onClose, title, wide, busy, onOpenAutoFocus, place
             drawer 仍挂 `.dialogCard`（要它的表面 / 阴影 / flex 列），靠 `.dialogDrawer`
             后写在同特异性上覆盖 width / max-height / border-radius。 */}
         <Dialog.Content
-          className={`${placement === 'top' ? css.dialogTop : placement === 'drawer' ? css.dialogDrawer : css.dialogContentCenter} ${css.dialogCard}${wide === true ? ` ${css.dialogWide}` : ''}`}
-          style={cardStyle}
+          className={`${placement === 'top' ? css.dialogTop : placement === 'drawer' ? css.dialogDrawer : css.dialogContentCenter} ${css.dialogCard}`}
+          data-size={size}
           aria-label={title}
           // 说明文本（危险确认的后果）必须进无障碍树：Radix 只在存在 Dialog.Description 时
           // 自动接 aria-describedby，而我们的正文由调用方自渲染 —— 因此显式传 id（视觉零变化）。
