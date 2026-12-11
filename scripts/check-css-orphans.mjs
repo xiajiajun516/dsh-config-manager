@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CSS = join(ROOT, 'src/client/config-manager.module.css');
 const DESIGN = join(ROOT, 'DESIGN.md');
+const UI_DOCS_DIR = join(ROOT, 'docs/ui');
 const FAIL_MODE = process.argv.includes('--fail');
 const JSON_MODE = process.argv.includes('--json');
 
@@ -151,8 +152,14 @@ const orphansAfterAllow = orphans.filter((c) => !allowedSet.has(c));
 const deadAllow = ALLOWED_ORPHANS.filter((a) => !orphans.includes(a.cls));
 
 
-/* ---------- 分档：DESIGN.md 是否在描述 ---------- */
-const design = existsSync(DESIGN) ? readFileSync(DESIGN, 'utf8') : '';
+/* ---------- 分档：DESIGN.md / docs/ui/*.md 是否在描述 ---------- */
+const designParts = [existsSync(DESIGN) ? readFileSync(DESIGN, 'utf8') : ''];
+if (existsSync(UI_DOCS_DIR)) {
+  for (const name of readdirSync(UI_DOCS_DIR)) {
+    if (name.endsWith('.md')) designParts.push(readFileSync(join(UI_DOCS_DIR, name), 'utf8'));
+  }
+}
+const design = designParts.join('\n');
 const documented = [];
 const undocumented = [];
 for (const cls of orphansAfterAllow) {

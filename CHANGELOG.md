@@ -41,8 +41,6 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   Plugin authors can now name each data directory, give it a stable id, back up only chosen subfolders, mark one as required, and the export report will say when a declaration changed since last time (a renamed folder is still the same data).
 - 插件的数据目录声明现在采用嵌套子目录写法，父目录只管自己留下的文件（可用白名单跳过大量缓存），子目录按各自策略独立备份且在扫描时直接跳过已划出的子树、不再重复遍历；支持按插件配置文件或环境变量把子目录搬到父目录之外或另一块盘，系统目录、符号链接根与跨机路径不匹配一律拒绝。
   Plugin data-directory declarations now use nested child entries: a parent only filters its own files (so an include whitelist skips caches by default), children apply independent backup policies and are pruned during parent scans to avoid duplicate traversal, and a child relocated outside its parent or onto another drive via config/env works independently while system directories, symlink roots, and cross-machine path mismatches remain refused.
-- 同步页底部多了一个默认收起的「Sync 2.0（实验）」区块：展开能看到任务进度、整体概览与设备状态，读不出的那一块会自己说明原因，不会显示成 0 或空表；排队中的同步任务可以直接在卡片上取消或暂停，点一下先确认再发。
-  The sync page gains a collapsed "Sync 2.0 (experimental)" section: expand it to see task progress, an overview and device status; whatever it cannot read says so on its own card instead of showing a zero or an empty table. Queued sync tasks can be cancelled or paused right on the card, after one confirmation.
 - Sync 2.0 的单个同步对象上限是 64 MiB：超出的文件不会被硬塞进内存，而是立刻报错并写明超了多少——一个超大附件不会再把整个后台拖到内存耗尽。
   Sync 2.0 caps a single synced object at 64 MiB: anything larger is refused right away with the actual size rather than being loaded into memory, so one oversized attachment can no longer drag the whole backend into running out of memory.
 - 数据目录现在支持按「身份」而非目录路径记忆备份勾选，打开该能力后目录改名或搬家不再丢失勾选，勾选界面也会先预览「有多少旧勾选跟着走、有多少无法映射」再决定是否导出（本版默认关闭，勾选标识与行为与上一版一致；开启后旧的路径勾选会自动映射到新身份）。
@@ -59,6 +57,24 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   Export reports now include structured machine-readable diagnostic codes alongside prose warnings; memory-budget checks now trigger mid-section during file reads rather than after buffering an entire section, and directory scanning, export, and restore support optional timeouts, cancellation, and resumable cursor scans.
 
 ### 🔧 变更 · Changed
+
+- 优化了界面动效的缓动曲线与时长节奏：所有状态过渡与位移动效改用快启柔落曲线、入场与退场分别采用减速落位与加速离场曲线，并将界面过渡时长统一收口在 150–300ms 区间（仅连续加载转圈保留匀速循环）。
+  Refined interface animation easing and timing: UI moves and state transitions now use a fast-start, soft-landing curve, entrances decelerate and exits accelerate cleanly, and interface transitions stay within 150–300ms (reserving linear timing strictly for continuous loading spinners).
+
+- 优化了各处进度指示器与无障碍语义：导出、导入、运行中心、同步活动条与远端拉取统一使用原生 `<progress>` 线性进度条并在有真实进度时以同一百分比暴露给界面与读屏；按对象恢复进度改用确定态圆形进度环（无总量时回落不定态转圈）；底部紧凑状态栏改用不定态转圈。
+  Refined progress indicators and accessibility semantics: export, import, runs center, sync activity bar, and remote pull now use native `<progress>` linear bars exposing the same percentage visually and to assistive tech when known; object-level restore uses a determinate progress ring (falling back to an indeterminate spinner when total work is unknown); the compact footer status bar now uses an indeterminate spinner.
+
+- 统一了全局加载反馈与无障碍语义：已知布局的卡片区域（含同步页概览卡、定时备份卡、磁盘占用卡等）在加载期间标注 `aria-busy="true"` 并以同几何骨架占位避免数据到达时跳动，无固定形状的等待统一使用带 `role="status"` 的加载转圈，加载完成后原位替换。
+  Unified loading indicators and accessibility semantics: regions with known card layouts (including the sync overview card, scheduled backup card, and disk usage card) are marked `aria-busy="true"` with geometry-preserving skeletons while loading, shapeless waits use a spinner with `role="status"`, and either indicator is replaced once data arrives.
+
+- 同步页布局收敛为更紧凑的单屏结构：顶部概览四格收进单张概览卡，通道卡合并为单卡并将「拉取 / 推送 / 先看差异」与快照选择、刷新、自检收到同一动作行，「回到某一版」移入通道 `⋯` 菜单，Git 工作副本改为仅异常或积压时按需显示，零通道空态直接平铺全部通道选项，并移除了底部的同步历史面板与 Sync 2.0 折叠区。
+  Compact single-screen layout for the Sync page: the four-tile overview is grouped into a single overview card, each configured channel is consolidated into one card with pull/push/preview-diff and snapshot controls on a single action row, "Restore from a version" moves into the channel's `⋯` menu, the Git working copy panel appears only when attention is needed, the empty state lists all channels inline, and the bottom Sync History table and Sync 2.0 collapsible section have been removed.
+
+- 首页不再每次进来都闪一遍骨架：上一次看到的数据会留在内存里，切到别的页再回来立刻就有数（真机 520 ms 骨架 → 0 ms），后台照常刷新，只有本次打开后的第一次进入才等接口。
+  The home page no longer flashes skeletons every time you come back to it: the data you last saw stays in memory, so returning from another page shows numbers immediately (520 ms of skeleton down to none) while a background refresh keeps it current — only the first visit after opening the panel waits on the network.
+
+- 「选择要导出的内容」现在几乎瞬间打开：它不再把每个分区的条目一次全画出来（那些行本来也看不见），只画你点开的分区 —— 真机实测打开耗时从 1.1 秒降到 0.1 秒左右，展开某个分区的行仍照常显示，收起动画也不丢。
+  The "Choose what to export" dialog now opens almost instantly: it no longer draws every section's rows up front (they were invisible anyway) and only renders the sections you expand — 1.1 s down to about 0.1 s on a real machine, with expanded rows and the collapse animation unchanged.
 
 - 环境页的「磁盘占用」与「覆盖面体检」不再让你对着两行骨架等几秒：这两份只读结果现在由宿主缓存，切页签回来、翻页、清理完再看都是立刻出数；数字最多旧十几秒，后台会自己续扫一轮，点卡片上的刷新则强制重算。首次打开也更快了 —— 磁盘占用扫描约快一倍，并且这两块改成**你打开环境页时才开始准备**，启动阶段一次都不扫盘。
   The Environment page's Disk usage and Coverage audit no longer make you watch skeletons: both read-only results are now cached by the host, so returning to the tab, paging, or looking again after a cleanup shows numbers immediately. Values are at most a dozen seconds old, a background re-scan keeps them current, and the card's refresh button forces a recount. The first open is faster too — the disk scan runs about twice as fast, and both panels are now prepared only when you open the Environment page, so startup scans nothing.
@@ -97,6 +113,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   Plugin-data reports no longer silently swallow drift or config-read failures: when an uninstalled plugin's data directory remains on disk, exports now warn that the data is still there and excluded; invalid declaration fields, misspelled unknown keys, and all seven failure causes when reading a plugin's dynamic path config now surface distinct warnings while falling back safely to the declared default path.
 
 ### 🐛 修复 · Fixed
+
+- **产物库左侧的时间线竖轴与悬停高亮现在完整覆盖整行**：无论条目收起还是展开详情，各色点之间的竖线不再在行间或展开区断开，鼠标悬停时的背景高亮也会完整覆盖左侧时间线列。
+  **The artifact library's vertical timeline axis and row hover highlight now span each row cleanly**: the connecting line between colored dots stays continuous across both collapsed and expanded rows, and hover shading covers the left timeline column as well.
 
 - **「选择要导出的内容」弹窗不再在分区树上方压一条红字错误**：另一个导出 / 导入正在跑时读取清单会失败，以前这段整段错误会盖住列表、还会把「另一项操作正在跑」说成一次读取失败；现在失败只落在对应分区行上（「读取失败 · 将整体导出」），弹窗布局保持不动。
   **The "Choose what to export" dialog no longer puts a red error banner above the section tree**: when another export or import is running, listing the sections fails, and that block used to cover the list and report "another operation is running" as a read error; the failure now shows only on the affected section rows ("Read failed · will export whole section"), and the dialog layout stays put.
