@@ -58,6 +58,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
+- 统一了所有弹窗的尺寸档位与内部排版：确认框与轻量选择改用紧凑宽度不再拉宽留白，常规与预览弹窗的正文高度随卡片自动填满（不再提前截断内滚），标题与正文边缘对齐，确认框内的说明与输入/勾选控件之间补齐了统一间距。
+  Unified dialog size tiers and inner spacing: confirmations and compact pickers now use a tighter width instead of stretching wide, scrollable dialog bodies fill the available card height rather than truncating early, headers align cleanly with body padding, and confirmation messages sit at a consistent gap above inputs and checkboxes.
+
 - 优化了界面动效的缓动曲线与时长节奏：所有状态过渡与位移动效改用快启柔落曲线、入场与退场分别采用减速落位与加速离场曲线，并将界面过渡时长统一收口在 150–300ms 区间（仅连续加载转圈保留匀速循环）。
   Refined interface animation easing and timing: UI moves and state transitions now use a fast-start, soft-landing curve, entrances decelerate and exits accelerate cleanly, and interface transitions stay within 150–300ms (reserving linear timing strictly for continuous loading spinners).
 

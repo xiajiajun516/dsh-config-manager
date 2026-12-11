@@ -134,8 +134,10 @@ v3 删掉了页面级那张绑定「隐式当前通道」的分区卡（它此�
 - **同一执行者也管 TSX 内联样式**：`var(--dsw-`、`fontSize` 字面量 px、`color`/`background` 字面量色值、
   `padding`/`margin`/`gap` 字面量 px 在 `src/client` 的 TSX 里出现即红灯（tsx-01）。
   例外只能进 `TSX_STYLE_WHITELIST`，每条写明「为什么它不能进 CSS」且带 `max` 上限（只许减不许增，
-  迁干净后必须删条目 —— tsx-02 抓死条目）。`Modal.Body` 的 `maxHeight`、`gridColumn`、`width: auto`、
+  迁干净后必须删条目 —— tsx-02 抓死条目）。`gridColumn`、`width: auto`、
   `ProgressBar` 的动态宽度百分比、`Icon` 的 `style` 透传属于**合法最小补丁**，不是债。
+  **弹窗宽高不在此列**：只走 `<Modal size="sm|md|lg">` 三档（420 / 640 / 720），高度由卡片收口、正文填满，
+  调用点禁写内联宽高（2026-12-11，`modal-layout.test.ts`）。
 
 ---
 

@@ -190,8 +190,12 @@
   **已迁移（全部弹窗）**：ConfirmDialog、Profiles 切换预览、Market 条目详情、MyConfigs 上传向导 + 装回本地、
   Snapshots 恢复计划预览 + 备份查看、ReleaseNotes、关于页 `PluginUpdateDialog`（新版本 → 立即更新，2026-10）、
   **SyncSettingsView 全部 5 个弹窗**（通道配置 / 推送预览 /
-  推送结果 / 拉取差异 / 一键同步确认 —— 实测为同级独立弹窗而非嵌套，逐个迁为 `<Modal>`，自定义宽度走
-  `cardStyle`、限高走 `Modal.Body style`；通道配置弹窗的刷新快照按钮 `🔄` 亦改 Lucide `RefreshIcon`）。
+  推送结果 / 拉取差异 / 一键同步确认 —— 实测为同级独立弹窗而非嵌套，逐个迁为 `<Modal>`；通道配置弹窗的
+  刷新快照按钮 `🔄` 亦改 Lucide `RefreshIcon`）。
+  **尺寸只走 `<Modal size>` 三档（2026-12-11）**：`sm` 420（确认框 / 单列选择 / 命令面板，`ConfirmDialog` 固定此档）·
+  `md` 640（缺省）· `lg` 720（计划预览 / 差异 / 分区勾选），由 `.dialogCard[data-size]` 承载；高度只由卡片
+  `max-height`（md/lg 680、sm 480）收口，正文 flex 填满。调用点**不得**再写内联宽高（旧 `cardStyle` 已删、
+  `Modal.Body` 不写 `maxHeight`），守卫见 `src/client/common/primitives/modal-layout.test.ts`。
   迁移后全仓再无手写 `dialogMask+dialogCard` 弹窗（`grep css.dialogMask` 仅余注释）。
   **Release 正文渲染是共享原语**（`src/client/about/ReleaseBody.tsx`）：ReleaseNotes 与新版本弹窗共用同一份
   纯文本 Markdown 分块 + 行内格式渲染（零 `dangerouslySetInnerHTML`），**不得各自实现一份**。
@@ -322,9 +326,10 @@
     该底色**必须不透明**（底下的页面不卸载，透明会露出下层页面）。
     **深色「井」不清除**：`.logScroll/.diffScroll/.reportScroll` 等 `bg-base` 滚动区是**卡内局部**，
     宿主自己也这么做（`TaskManagerPage` / `ToolRow` / `FilesBody`），与页面级表面是两件事。
-- Dialog：`.dialogMask/.dialogCard(.dialogWide)/.dialogHeaderRow/.dialogHeader/.dialogBody(.dialogBodyScroll)
+- Dialog：`.dialogMask/.dialogCard([data-size=sm|lg])/.dialogHeaderRow/.dialogHeader/.dialogBody(.dialogBodyScroll)
   / .dialogFooter`，遮罩点击/Esc/取消三途径关闭，busy 禁闭，focus trap，焦点还原。
-  - **标题行缩进（UI-10）**：`.dialogHeader` 原本是**独立块级标题行**（自带 `padding: 12px 16px 0`），
+  标题 / 正文 / 底栏左右内边距同为 16px；确认框正文用 `.confirmStack`（说明与附加控件纵向 gap 10）。
+  - **标题行缩进（UI-10）**：`.dialogHeader` 原本是**独立块级标题行**（自带 `padding: 14px 16px 0`），
     在 `.dialogHeaderRow`（flex 行）里复用时内边距会与父级叠加 → 标题比正文多缩进 16px、下沉 12px。
     归零规则：`.dialogHeaderRow .dialogHeader { padding: 0 }`，缩进统一由行容器提供
     （只传 title 的弹窗走独立块分支，缩进本就正确）。
