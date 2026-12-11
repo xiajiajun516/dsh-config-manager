@@ -5,7 +5,7 @@
  * path/methods 就是唯一声明处；围栏、方法判定与顶层异常处理由 src/routes/kit.ts 在注册点统一提供。
  */
 
-import { endpoint, readJsonBody, writeJson } from './kit.ts'
+import { endpoint, queryParam, readJsonBody, writeJson } from './kit.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { deleteBackupFile, isValidBackupFileName, listBackupFiles } from '../sync/backup-files.ts'
@@ -23,6 +23,8 @@ import {
 import type { CacheCleanupSection } from '../core/cache-cleaner.ts'
 import { scanDiskUsage } from '../core/disk-usage.ts'
 import type { DiskUsageArea, DiskUsageDirs, DiskUsagePolicyInput, DiskUsageReport } from '../core/disk-usage.ts'
+import { createSwrCache } from '../utils/cache/scan-cache.ts'
+import type { SwrCache } from '../utils/cache/scan-cache.ts'
 import type { DiskUsageCleanCategory } from '../ui/types.ts'
 import { validateBackupScheduleDraft } from '../ui/backup-schedule.ts'
 import { join as joinPath } from 'node:path'
@@ -77,22 +79,79 @@ async function diskUsagePolicyOf(env: RoutesEnv): Promise<{ policy: DiskUsagePol
   }
 }
 
-/** 体检报告（GET /disk-usage 与清理后的刷新共用同一份组装） */
-async function diskUsageReportOf(env: RoutesEnv): Promise<DiskUsageReport> {
-  const dirs = diskUsageDirsOf(env)
+/**
+ * 体检报告（GET /disk-usage 与清理后的刷新共用同一份组装）。
+ *
+ * `usage`：已经扫好的结果（清理路径的「清理后复扫」直接喂进来，省掉一次整树遍历）。
+ * 不传就现扫一遍。
+ */
+async function diskUsageReportOf(env: RoutesEnv, usage?: DiskUsageReport): Promise<DiskUsageReport> {
   const { policy, retention } = await diskUsagePolicyOf(env)
-  const usage = await scanDiskUsage({ dirs, policy })
+  const scanned = usage ?? await scanDiskUsage({ dirs: diskUsageDirsOf(env), policy })
   // 定时备份产物的「保留最近 N 个」口径如实回传：界面要解释「为什么有的备份不会被自动回收」
   const backups = await listBackupFiles(env.exportsDir)
   const latest = backups[0]
   return {
-    ...usage,
+    ...scanned,
     backupRetention: {
       keepLast: retention.keepLast,
       latestBackupBytes: latest?.sizeBytes ?? 0,
       latestBackupAt: latest === undefined ? null : new Date(latest.mtimeMs).toISOString(),
     },
   }
+}
+
+/**
+ * 磁盘体检缓存的新鲜期。
+ *
+ * 10 s 的含义：同一屏上「点开环境页 → 点刷新 → 清理完自动刷新」这一串操作只走一次真实扫描；
+ * 超过 10 s 后**读路径仍然立即返回旧值**，只是同时排一轮后台续扫（见 `core/scan-cache.ts`）。
+ * 数字准确性由「过期续扫 + 写操作后 seed」保证，不靠让用户等。
+ */
+export const DISK_USAGE_CACHE_TTL_MS = 10_000
+
+/**
+ * 后台续扫的最小间隔：反复切页签回来不该把磁盘打满。
+ *
+ * 取值要小于 `DISK_USAGE_CACHE_TTL_MS`：否则「过期后立刻回来」会被冷却挡掉，
+ * 界面就一直显示旧数字（10 s 新鲜期 + 3 s 冷却 = 最坏 13 s 内必有一轮续扫）。
+ */
+const DISK_USAGE_REFRESH_COOLDOWN_MS = 3_000
+
+/** 按「目录布局」分桶缓存：不同 env（测试的临时目录、多个档案）不会互相命中。 */
+const diskUsageCaches = new Map<string, SwrCache<DiskUsageReport>>()
+
+function diskUsageCacheKey(env: RoutesEnv): string {
+  const dirs = diskUsageDirsOf(env)
+  // 这些目录决定「扫出来是什么」，任一变化（换档案 / 换 dataDir / 测试夹具）都必须是另一个 key
+  return [
+    dirs.dataDir,
+    dirs.exportsDir,
+    dirs.snapshotsDir,
+    dirs.syncDir,
+    dirs.marketCacheDir,
+    dirs.marketWorkDir,
+    dirs.tmpDir,
+  ].join('\u0000')
+}
+
+/** 取本 env 的体检缓存（首次访问时建） */
+export function diskUsageCacheOf(env: RoutesEnv): SwrCache<DiskUsageReport> {
+  const key = diskUsageCacheKey(env)
+  const cached = diskUsageCaches.get(key)
+  if (cached !== undefined) return cached
+  const cache = createSwrCache<DiskUsageReport>({
+    ttlMs: DISK_USAGE_CACHE_TTL_MS,
+    refreshCooldownMs: DISK_USAGE_REFRESH_COOLDOWN_MS,
+    run: () => diskUsageReportOf(env),
+  })
+  diskUsageCaches.set(key, cache)
+  return cache
+}
+
+/** 作废全部磁盘体检缓存（测试用；写操作走 `seed()` 而不是清空） */
+export function clearDiskUsageCache(): void {
+  diskUsageCaches.clear()
 }
 
 /**
@@ -142,7 +201,11 @@ async function runDiskUsageCleanup(env: RoutesEnv, categories: readonly DiskUsag
     freedByArea[area] = delta > 0 ? delta : 0
   }
 
-  const report = await diskUsageReportOf(env)
+  // 清理后的报告直接复用这次复扫结果：同一份目录再整树走第三遍纯属浪费
+  // （清理是用户盯着进度条的写操作，省下的每一秒都是可感知的）。
+  const report = await diskUsageReportOf(env, after)
+  // 顺手把缓存喂成「清理后」的真相：界面拿到回执与紧接着的 GET 不会回退到清理前的数字。
+  diskUsageCacheOf(env).seed(report)
   return {
     ok: true,
     requested: categories,
@@ -213,9 +276,20 @@ export function backupRoutes(env: RoutesEnv): WebRoute[] {
     //  ② report.legacy[]                   遗留数据（结构可容纳多条；当前一条 legacy-checkpoints =
     //                                      旧 checkpoints/ 目录，插件已不再读取、也不代删）。
     // 已超期/可回收字段只对 retained / regenerable 子区有值，这两块恒为空/undefined。
-    endpoint({ path: '/api/dsh-config-manager/disk-usage', methods: ['GET'] }, async (_req, res) => {
+    //
+    // 缓存（`core/scan-cache.ts`）：整树遍历是本插件最贵的只读动作（本机 19,295 文件 ≈ 1.4 s，
+    // 真机 home 通常更大），而界面每次切回环境页都会请求它。因此：
+    //  - 缺省：命中缓存立即返回；过期时**先回旧值**并排一轮后台续扫（用户不等第二轮扫描）；
+    //  - `?fresh=1`：用户点了「刷新」/「重新体检」—— 绕过缓存与新鲜期，本次必须重算；
+    //  - 写操作（清理）完成后 `seed()` 成清理后的真相，回执与下一次 GET 一致。
+    endpoint({ path: '/api/dsh-config-manager/disk-usage', methods: ['GET'] }, async (req, res) => {
       try {
-        writeJson(res, 200, { ok: true, report: await diskUsageReportOf(env) })
+        const cache = diskUsageCacheOf(env)
+        const url = new URL(req.url ?? '/', 'http://localhost')
+        const report = queryParam(url, 'fresh') === '1'
+          ? await cache.force()
+          : (await cache.read()).value
+        writeJson(res, 200, { ok: true, report })
       } catch (error) {
         writeJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
       }

@@ -35,6 +35,8 @@ import { withTimeout } from './route-support.ts'
 import { createHostAuditFs } from './audit-fs.ts'
 import { AUDIT_LIMITS, runCoverageAudit } from '../core/coverage-audit.ts'
 import type { AuditClock, AuditFs, AuditLimits, CoverageAuditCache } from '../core/coverage-audit.ts'
+import { createSwrCache } from '../utils/cache/scan-cache.ts'
+import type { SwrCache } from '../utils/cache/scan-cache.ts'
 import { parseAuditReport } from '../schema/audit-report.ts'
 import type { AuditReport } from '../schema/audit-report.ts'
 import { DEFAULT_MAX_JSON_BYTES } from '../utils/json.ts'
@@ -79,6 +81,14 @@ export interface CoverageAuditRequestParams {
   limit?: number | undefined
   /** 是否把 `sessions/` 算进覆盖（缺省 true） */
   includeSessions?: boolean | undefined
+  /**
+   * 强制重算（缺省 false）。
+   *
+   * 缺省路径走「缓存 + 过期后台续扫」：整棵 home 的结构遍历是本插件最贵的只读动作
+   * （本机 19.3k 文件 ≈ 3.9 s），而这张卡在每次打开环境页时都会请求一次。
+   * 用户在卡头点「重新体检」时传 true —— 那时他要的就是**现在**的数字，不给缓存。
+   */
+  fresh?: boolean | undefined
 }
 
 /**
@@ -97,6 +107,14 @@ export interface CoverageAuditDeps {
   clock?: AuditClock | undefined
   limits?: AuditLimits | undefined
   cache?: CoverageAuditCache | null | undefined
+  /**
+   * 覆盖体检结果的 SWR 缓存（缺省级：按 home/档案/入参分桶的模块级缓存）。
+   *
+   * - 传 `null` ⇒ 本次既不读也不写（测试构造用）；
+   * - 注入了 `fs`（伪造文件系统）时**默认不用缓存**：假 fs 的内容与 home 路径没有强对应关系，
+   *   按路径 memo 会把上一个用例的报告喂给下一个（真实 fs 才有「同一路径 = 同一棵树」的前提）。
+   */
+  scanCache?: SwrCache<AuditReport> | null | undefined
 }
 
 /** 传输层错误体（`{error, code}`，与 `kit.writeJsonError` 同形状） */
@@ -142,29 +160,100 @@ function clampInt(value: number, min: number, max: number): number {
   return value
 }
 
+/** 覆盖体检结果的新鲜期：结构不会每几秒变一次，翻页/切页签回来不该重走整棵树。 */
+export const COVERAGE_AUDIT_REPORT_TTL_MS = 30_000
+
+/**
+ * 后台续扫的最小间隔。取比新鲜期小得多：`sessions/` 的 mtime 几乎每轮对话都在变，
+ * 引擎的顶层摘要因此很容易失效 —— 冷却太长会让界面长时间停在旧数字上。
+ */
+const COVERAGE_AUDIT_REFRESH_COOLDOWN_MS = 5_000
+
+/** 按「home + 档案 + 扫描口径」分桶的整份报告缓存（分页在缓存之后做，不重复扫） */
+const reportCaches = new Map<string, SwrCache<AuditReport>>()
+
+function reportCacheKey(deps: CoverageAuditDeps, includeSessions: boolean, limits: AuditLimits): string {
+  return [
+    deps.homeDir,
+    deps.profile ?? '',
+    includeSessions ? '1' : '0',
+    [...deps.otherProfiles].sort().join(','),
+    `${limits.maxMs},${limits.maxEntries},${limits.maxDepth}`,
+  ].join('\u0000')
+}
+
+/**
+ * 取本份 home 的报告缓存。
+ *
+ * 缓存的是**整份**报告（未分页）：`totals`/`buckets` 本来就表达整机口径，分页只在它之后切；
+ * 于是翻页也不再触发第二次遍历 —— 而此前每翻一页都要等一次完整体检（引擎 60 s 缓存之外的翻页）。
+ */
+export function coverageReportCacheOf(
+  deps: CoverageAuditDeps,
+  includeSessions: boolean,
+  limits: AuditLimits,
+): SwrCache<AuditReport> {
+  const key = reportCacheKey(deps, includeSessions, limits)
+  const cached = reportCaches.get(key)
+  if (cached !== undefined) return cached
+  const cache = createSwrCache<AuditReport>({
+    ttlMs: COVERAGE_AUDIT_REPORT_TTL_MS,
+    refreshCooldownMs: COVERAGE_AUDIT_REFRESH_COOLDOWN_MS,
+    // force（用户在卡头点「重新体检」）= 连引擎的 60 s 缓存一起绕过，否则拿回来的还是同一份
+    run: (force) => scanCoverageReport(deps, includeSessions, limits, force),
+  })
+  reportCaches.set(key, cache)
+  return cache
+}
+
+/** 作废全部报告缓存（测试用；真实失效走引擎摘要与 TTL） */
+export function clearCoverageReportCache(): void {
+  reportCaches.clear()
+}
+
+/** 真跑一次引擎（可抛：根目录读不出时引擎自己 throw） */
+async function scanCoverageReport(
+  deps: CoverageAuditDeps,
+  includeSessions: boolean,
+  limits: AuditLimits,
+  force: boolean,
+): Promise<AuditReport> {
+  const auditFs = deps.fs ?? createHostAuditFs(deps.homeDir)
+  const clock = deps.clock ?? SYSTEM_CLOCK
+  return await runCoverageAudit(auditFs, clock, limits, {
+    otherProfiles: [...deps.otherProfiles],
+    includeSessions,
+    homeDir: deps.homeDir,
+    ...(deps.profile === undefined ? {} : { profile: deps.profile }),
+    // 强制重算：连引擎的 60 s TTL 缓存一起绕过（null = 本次既不读也不写引擎缓存）
+    ...(force ? { cache: null } : (deps.cache === undefined ? {} : { cache: deps.cache })),
+  })
+}
+
 /**
  * 跑一次体检并组装响应（纯逻辑，不碰 req/res —— 单测直接打这里）。
  *
  * 分页只切 `entries`：`totals`/`buckets`/`sections` 表达的是**整份体检**，如果连它们也按页算，
- * 客户端就没法知道「一共多少条、还剩多少」。
+ * 客户端就没法知道「一共多少条、还剩多少」。分页发生在缓存**之后**，所以翻页不再重扫。
  */
 export async function runCoverageAuditRoute(
   deps: CoverageAuditDeps,
   params: CoverageAuditRequestParams = {},
 ): Promise<CoverageAuditRouteResult> {
-  const clock = deps.clock ?? SYSTEM_CLOCK
   const limits = deps.limits ?? AUDIT_LIMITS
-  const auditFs = deps.fs ?? createHostAuditFs(deps.homeDir)
+  const includeSessions = params.includeSessions ?? true
+  // 注入 fs ⇒ 假文件系统；不按路径 memo（见 CoverageAuditDeps.scanCache）
+  const cache = deps.scanCache !== undefined
+    ? deps.scanCache
+    : (deps.fs === undefined ? coverageReportCacheOf(deps, includeSessions, limits) : null)
 
   let report: AuditReport
   try {
-    report = await runCoverageAudit(auditFs, clock, limits, {
-      otherProfiles: [...deps.otherProfiles],
-      includeSessions: params.includeSessions ?? true,
-      homeDir: deps.homeDir,
-      ...(deps.profile === undefined ? {} : { profile: deps.profile }),
-      ...(deps.cache === undefined ? {} : { cache: deps.cache }),
-    })
+    if (cache === null) {
+      report = await scanCoverageReport(deps, includeSessions, limits, params.fresh === true)
+    } else {
+      report = params.fresh === true ? await cache.force() : (await cache.read()).value
+    }
   } catch {
     // 引擎只在**根**目录读不出时抛（目录级失败会降级成 `skipped/unreadable` 继续跑）。
     // 「读不到 home」≠「home 是空的」：回 ok:false 让界面说清原因，绝不退化成空报告。
@@ -236,9 +325,12 @@ async function respond(
 export function auditRoutes(env: RoutesEnv): WebRoute[] {
   return [
     // ---------------------------------------------------- coverage-audit
-    // GET  ?offset=&limit=&sessions=0|1   —— CLI/调试形态（参数在 query）
-    // POST { offset?, limit?, includeSessions? } —— 浏览器形态（`postJson`，见 src/ui/types.ts）
+    // GET  ?offset=&limit=&sessions=0|1&fresh=0|1  —— CLI/调试形态（参数在 query）
+    // POST { offset?, limit?, includeSessions?, fresh? } —— 浏览器形态（`postJson`，见 src/ui/types.ts）
     // POST { mode: 'compare', a, b } —— 未实现（S6/S8），显式 501 而不是静默当成本机体检。
+    //
+    // 缓存语义见 `CoverageAuditRequestParams.fresh`：缺省走「缓存 + 过期后台续扫」，翻页与切页签
+    // 回来都不再重走整棵树；`fresh` 只有卡头的「重新体检」会带。
     endpoint({ path: '/api/dsh-config-manager/coverage-audit', methods: ['GET', 'POST'] }, async (req, res) => {
       const deps = auditDepsFrom(env)
       if (req.method === 'POST') {
@@ -260,6 +352,7 @@ export function auditRoutes(env: RoutesEnv): WebRoute[] {
           offset: toInt(body['offset']),
           limit: toInt(body['limit']),
           includeSessions: toBool(body['includeSessions']),
+          fresh: toBool(body['fresh']),
         })
         return
       }
@@ -268,6 +361,7 @@ export function auditRoutes(env: RoutesEnv): WebRoute[] {
         offset: toInt(queryParam(url, 'offset')),
         limit: toInt(queryParam(url, 'limit')),
         includeSessions: toBool(queryParam(url, 'sessions')),
+        fresh: toBool(queryParam(url, 'fresh')),
       })
     }),
   ]

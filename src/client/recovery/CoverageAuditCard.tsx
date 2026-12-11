@@ -75,15 +75,23 @@ export function CoverageAuditCard({ api }: CoverageAuditCardProps) {
   /**
    * 跑一次体检并落到一页。**同一时刻只允许一个**（inFlightRef）：体检本身不便宜，
    * 连点两下「下一页」不该让宿主同时跑两份。
+   *
+   * `fresh`：是否强制宿主重扫。只有卡头「重新体检」与失败后的「重试」传 true ——
+   * 翻页、切页签回来、首次挂载都走宿主缓存（过期也是「先给旧值 + 后台续扫」），
+   * 否则每翻一页都要等一整轮整树遍历（本机 ≈3.9 s）。
    */
-  const load = (nextOffset: number): void => {
+  const load = (nextOffset: number, fresh = false): void => {
     if (inFlightRef.current) return
     inFlightRef.current = true
     const seq = ++seqRef.current
     const keepTop = listRef.current === null ? null : listRef.current.scrollTop
     setLoading(true)
     setFailure(null)
-    api.runCoverageAudit({ offset: nextOffset, limit: PAGE_LIMIT }).then(
+    api.runCoverageAudit({
+      offset: nextOffset,
+      limit: PAGE_LIMIT,
+      ...(fresh ? { fresh: true } : {}),
+    }).then(
       (res) => {
         if (!aliveRef.current || seq !== seqRef.current) return
         if (!res.ok) {
@@ -194,7 +202,7 @@ export function CoverageAuditCard({ api }: CoverageAuditCardProps) {
         <IconButton
           icon={<RefreshIcon />}
           label={t('coverageAudit.refresh')}
-          onClick={() => { load(offset) }}
+          onClick={() => { load(offset, true) }}
           disabled={loading}
         />
       </div>
@@ -210,7 +218,7 @@ export function CoverageAuditCard({ api }: CoverageAuditCardProps) {
       {failure !== null && failure.kind === 'thrown' && <ErrorBanner error={failure.error} t={t} />}
       {failure !== null && (
         <div className={css.actionRow}>
-          <Button onClick={() => { load(offset) }} disabled={loading} loading={loading}>
+          <Button onClick={() => { load(offset, true) }} disabled={loading} loading={loading}>
             {t('coverageAudit.refresh')}
           </Button>
         </div>
@@ -322,7 +330,7 @@ export function CoverageAuditCard({ api }: CoverageAuditCardProps) {
 
           {(slice.total === 0 || rows.length === 0) && (
             <div className={css.actionRow}>
-              <Button onClick={() => { load(offset) }} disabled={loading} loading={loading}>
+              <Button onClick={() => { load(offset, true) }} disabled={loading} loading={loading}>
                 {t('coverageAudit.refresh')}
               </Button>
             </div>

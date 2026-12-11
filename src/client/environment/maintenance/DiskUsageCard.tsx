@@ -61,10 +61,17 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
     return () => { mountedRef.current = false }
   }, [])
 
-  const load = (): void => {
+  /**
+   * `fresh`：是否让宿主**跳过缓存重扫**。
+   *
+   * - 挂载（切页签回来/首次打开）传 false：宿主有缓存就立即回，过期了也是「先给旧值再后台续扫」
+   *   —— 用户看到的是数字，不是骨架；
+   * - 「刷新」按钮与加载失败后的「重试」传 true：用户明确要现在的数字，等一轮真扫描是应该的。
+   */
+  const load = (fresh = false): void => {
     setStatus('loading')
     setError(null)
-    api.getDiskUsage().then(
+    api.getDiskUsage(fresh).then(
       (next) => {
         if (!mountedRef.current) return
         setReport(next)
@@ -154,7 +161,7 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
           icon={<RefreshIcon size={14} />}
           label={t('diskUsage.refresh')}
           disabled={status === 'loading' || busy}
-          onClick={load}
+          onClick={() => { load(true) }}
         />
       </div>
 
@@ -164,7 +171,7 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
         <Banner kind="error">
           {t('diskUsage.loadFailed')}
           {error !== null && <span className={css.cellMetaNoteText}>{redact(error)}</span>}
-          <Button variant="primary" onClick={load}>{t('commonRetry')}</Button>
+          <Button variant="primary" onClick={() => { load(true) }}>{t('commonRetry')}</Button>
         </Banner>
       )}
 

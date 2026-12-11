@@ -868,9 +868,15 @@ export class ConfigManagerApi {
   }
 
   // ------------------------------------------------- 磁盘占用体检（快照 tab）
-  /** 磁盘占用体检（只读）：按子区回传字节/文件数 + 各保留期的「已到期」量。 */
-  async getDiskUsage(): Promise<DiskUsageReport> {
-    const body = await getJson<{ ok: boolean; report: DiskUsageReport }>(CONFIG_MANAGER_API.diskUsage, this.t);
+  /**
+   * 磁盘占用体检（只读）：按子区回传字节/文件数 + 各保留期的「已到期」量。
+   *
+   * `fresh=false`（缺省）走宿主缓存：命中即回；过期时宿主**先回旧值**再后台续扫。
+   * 卡头「刷新」传 true —— 用户明确要现在的数字，宿主必须重扫（整树遍历约 1.4 s 起）。
+   */
+  async getDiskUsage(fresh = false): Promise<DiskUsageReport> {
+    const url = fresh ? `${CONFIG_MANAGER_API.diskUsage}?fresh=1` : CONFIG_MANAGER_API.diskUsage;
+    const body = await getJson<{ ok: boolean; report: DiskUsageReport }>(url, this.t);
     return body.report;
   }
 
@@ -902,6 +908,8 @@ export class ConfigManagerApi {
       {
         ...(params.offset !== undefined ? { offset: params.offset } : {}),
         ...(params.limit !== undefined ? { limit: params.limit } : {}),
+        // 缺省不传：宿主的「缓存 + 过期后台续扫」就是靠这个分支生效的
+        ...(params.fresh === true ? { fresh: true } : {}),
       },
       this.t,
       LONG_OPTS,

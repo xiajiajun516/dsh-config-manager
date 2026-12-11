@@ -64,6 +64,33 @@ export interface ProfilesPanelProps {
 }
 
 /**
+ * 「本进程内是否已把环境页的两份只读体检排上」。
+ *
+ * 为什么放在模块作用域：`EnvironmentPanel` 每次切页签都会重新挂载，组件内 ref 会跟着重置，
+ * 于是每切回来一次就再打两枪（服务端有缓存去重，但请求本身是白发的）。这个开关的语义是
+ * **进程内一次**，与宿主缓存的生命周期同一量级。
+ */
+let envScansWarmed = false
+
+/**
+ * 打开环境页时顺手把两份只读体检排上（不等待、失败静默）。
+ *
+ * 为什么不放在宿主启动时（上一版做法）：那是**没人要求**的时候扫 19k–200k 个文件的目录树，
+ * 启动那几秒的 I/O 全砸在用户的第一个操作上。现在改成「你打开这一页，我才去准备」——
+ * 用户通常先落在「档案列表」，等切到「维护与诊断」时数字已经在缓存里；直接点进维护页时，
+ * 卡片自己的请求与这两枪在宿主侧**单飞**合并，仍然只扫一遍。
+ * `DCM_DISABLE_ENV_SCAN_WARMUP=1` 在宿主侧关不掉这里（那是宿主开关），这里的开关是本模块的
+ * 一次性标记 —— 想彻底不预热就删掉这个 effect。
+ */
+function warmEnvironmentScans(api: ConfigManagerApi): void {
+  if (envScansWarmed) return
+  envScansWarmed = true
+  // 只读、无副作用、失败静默：预热是加速手段，不是功能依赖（真请求各自有错误横幅）
+  void api.getDiskUsage().catch(() => undefined)
+  void api.runCoverageAudit({}).catch(() => undefined)
+}
+
+/**
  * 面板状态 = **run-store 的档案切片**（一一对应，组件不得再持有切片外的字段）：
  * 切片住在模块级单例里，所以切页签（组件卸载）**不丢任何字段** —— 这正是「启动中 /
  * 停止中 / 提交中」按钮态不再一卸载就归零的机制（真机 bug：切走再回来按钮变回「启动」，
@@ -171,6 +198,10 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
   }
 
   useEffect(() => () => { mountedRef.current = false }, [])
+
+  // 打开环境页就把两份只读体检排上（见 warmEnvironmentScans）：不放宿主启动时，
+  // 也就没有「没人在看却在扫盘」的那几秒。
+  useEffect(() => { warmEnvironmentScans(api) }, [api])
 
   const load = (): void => {
     patch({ loadError: null })

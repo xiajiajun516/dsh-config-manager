@@ -541,6 +541,13 @@ export interface CoverageAuditRequest {
   offset?: number;
   /** 单页上限（缺省 200；宿主夹到 200 —— 与 §3b 的「摘要行 ≤200」同一口径） */
   limit?: number;
+  /**
+   * 强制重算（缺省 false = 用宿主缓存，过期时先给旧值再后台续扫）。
+   *
+   * 只有卡头「重新体检」传 true：那时用户要的是**现在**的数字。
+   * 翻页、切页签回来、首次挂载都不传 —— 那些场景重走一遍整棵 home 是纯浪费（本机 ≈3.9 s）。
+   */
+  fresh?: boolean;
 }
 
 /**
