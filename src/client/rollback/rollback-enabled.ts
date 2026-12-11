@@ -68,3 +68,24 @@ export function subscribeRollbackLedgerOpen(listener: () => void): () => void {
     ledgerListeners.delete(listener)
   }
 }
+
+/* ---------------- 回滚点缓存失效信号（解耦 recovery → chat 反向依赖） ---------------- */
+
+const invalidationListeners = new Set<() => void>()
+
+export function notifyRollbackPointsInvalidated(): void {
+  for (const listener of [...invalidationListeners]) {
+    try {
+      listener()
+    } catch {
+      /* 单个订阅者异常不影响通知 */
+    }
+  }
+}
+
+export function subscribeRollbackPointsInvalidated(listener: () => void): () => void {
+  invalidationListeners.add(listener)
+  return () => {
+    invalidationListeners.delete(listener)
+  }
+}

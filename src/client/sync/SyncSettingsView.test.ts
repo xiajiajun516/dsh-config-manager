@@ -27,7 +27,11 @@ const VIEW_PATH = fileURLToPath(new URL('./SyncPanel.tsx', import.meta.url))
 const LOGIC_PATH = fileURLToPath(new URL('../../ui/sync-settings-view.ts', import.meta.url))
 /** 统一换行（守卫要按 `\n` 跨行匹配，避免 CRLF 让断言静默失真）。 */
 const readSource = (file: string): string => fs.readFileSync(file, 'utf8').split('\r\n').join('\n')
-const viewSource = readSource(VIEW_PATH)
+const viewSource = [
+  readSource(VIEW_PATH),
+  readSource(fileURLToPath(new URL('./SyncDialogsHost.tsx', import.meta.url))),
+  readSource(fileURLToPath(new URL('./use-sync-panel-controller.ts', import.meta.url))),
+].join('\n')
 const logicSource = readSource(LOGIC_PATH)
 /**
  * 2026-12-09（`SyncPanel` 体量下沉）：装配层现在**不是单个文件**了。

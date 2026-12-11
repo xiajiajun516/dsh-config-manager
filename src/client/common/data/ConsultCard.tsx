@@ -5,12 +5,12 @@
  * 组件只做装配。安全：所有展示文本渲染前过 redact() 兜底（REDACTED 不变量辅防线）。
  * 复用公共原语：Card / Badge / Banner / SectionTitle；维度明细限高内滚。
  */
-import type { ConsultReport } from '../../core/migration-consult.ts'
-import { consultReasonGroups, consultView } from '../../ui/migration-consult-view.ts'
-import type { UiT } from '../../ui/i18n.ts'
-import { Badge, Banner, Card, SectionTitle } from '../common/primitives/ui.tsx'
-import { redact } from '../../security/redaction.ts'
-import css from '../config-manager.module.css'
+import type { ConsultReport } from '../../../core/migration-consult.ts'
+import { consultReasonGroups, consultView } from '../../../ui/migration-consult-view.ts'
+import type { UiT } from '../../../ui/i18n.ts'
+import { Badge, Banner, Card, SectionTitle } from '../primitives/ui.tsx'
+import { redact } from '../../../security/redaction.ts'
+import css from '../../config-manager.module.css'
 
 export interface ConsultCardProps {
   report: ConsultReport

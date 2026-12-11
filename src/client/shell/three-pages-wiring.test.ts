@@ -25,7 +25,7 @@ import type { StoreStorage } from '../run-store.ts'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const read = (rel: string): string => fsSync.readFileSync(path.join(root, rel), 'utf8')
 
-const RUNS = read('src/client/common/data/RunsCenter.tsx')
+const RUNS = read('src/client/shell/RunsCenter.tsx')
 const HISTORY = read('src/client/history/HistoryPanel.tsx')
 const ABOUT = read('src/client/about/AboutPanel.tsx')
 const UPDATE = read('src/client/about/PluginUpdateDialog.tsx')

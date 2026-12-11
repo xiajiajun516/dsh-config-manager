@@ -40,7 +40,7 @@ import {
   sessionExportEntryState,
   sessionExportReasonText,
   type SessionExportProbe,
-} from '../session-export/session-export-view.ts'
+} from './session-export-view.ts'
 import { redact } from '../../security/redaction.ts'
 import { WRITE_KEY, useRecoveryWriteKeys, withRecoveryWrite } from './use-recovery-write.ts'
 import { formatRecoveryTime } from './recovery-view.ts'

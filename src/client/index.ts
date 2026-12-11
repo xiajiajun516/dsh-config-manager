@@ -47,10 +47,10 @@ import {
   startFreshSession,
   type ArchiveOutcome,
   type ChildOpenState,
-} from './chat/rollback-entry-view.ts'
+} from './rollback/rollback-entry-view.ts'
 import { CHAT_NODE_PRIORITY, CHAT_NODE_SLOT, CHAT_NODE_USER_KEY } from './chat/chat-entry-view.ts'
 import { registerChatNodeEntryWhenEnabled } from './chat/chat-node-registration.ts'
-import { isRollbackEntryEnabled, setRollbackEntryEnabled, subscribeRollbackEntryEnabled } from './recovery/rollback-enabled.ts'
+import { isRollbackEntryEnabled, setRollbackEntryEnabled, subscribeRollbackEntryEnabled } from './rollback/rollback-enabled.ts'
 import { rollbackEntryVisible } from '../ui/rollback-view.ts'
 import { RollbackDiffTab, RollbackDiffTabTitle } from './chat/RollbackDiffTab.tsx'
 import {

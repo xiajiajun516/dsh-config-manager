@@ -21,14 +21,14 @@ import { dirname, join } from 'node:path'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
-/** 布局七件（顺序即依赖顺序；与 index.ts 的导出顺序一致）。 */
-const COMPONENTS = ['PageHeader', 'Toolbar', 'SectionCard', 'TwoColumn', 'RowList', 'Drawer', 'DiffView'] as const
+/** 布局四件（顺序即依赖顺序；与 index.ts 的导出顺序一致）。 */
+const COMPONENTS = ['PageHeader', 'Toolbar', 'SectionCard', 'RowList'] as const
 
 function read(name: string): string {
   return readFileSync(join(HERE, `${name}.tsx`), 'utf8')
 }
 
-test('L-01 七个组件文件存在且全部从 index.ts 导出', () => {
+test('L-01 四个组件文件存在且全部从 index.ts 导出', () => {
   const files = new Set(readdirSync(HERE).filter((f) => f.endsWith('.tsx')))
   const barrel = readFileSync(join(HERE, 'index.ts'), 'utf8')
   for (const name of COMPONENTS) {

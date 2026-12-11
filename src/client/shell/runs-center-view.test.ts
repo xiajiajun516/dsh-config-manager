@@ -10,7 +10,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { dialogKeyOf, isDialogStillWaiting, isStaleResponse, pickWaitingRun, pruneDismissed } from './runs-center-view.ts'
-import type { RunState } from '../../../core/run-registry.ts'
+import type { RunState } from '../../core/run-registry.ts'
 
 /** 造一条 run（只写测试关心的字段，其余给稳定默认值）。 */
 function run(over: Partial<RunState> = {}): RunState {

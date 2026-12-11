@@ -46,7 +46,7 @@ import { Badge, Banner, Button, Card, Empty, SectionTitle, Segmented, Stepper } 
 import { KeyValueList } from '../common/controls/index.ts'
 import type { KeyValueItem } from '../common/controls/index.ts'
 import { ContentPicker } from '../common/data/ContentPicker.tsx'
-import { ConflictList } from '../import/ConflictList.tsx'
+import { ConflictList } from '../common/data/ConflictList.tsx'
 import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
 import { sectionLabeler } from '../common/data/section-labels.ts'
 import { toast } from '../common/feedback/toast-store.ts'

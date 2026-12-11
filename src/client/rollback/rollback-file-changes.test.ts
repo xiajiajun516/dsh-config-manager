@@ -12,17 +12,19 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { loadBundledCss } from '../../../scripts/css-bundle.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CHANGES = join(HERE, 'RollbackFileChanges.tsx')
-const CARD = join(HERE, 'RollbackCard.tsx')
+const CARD = join(HERE, '../recovery/RollbackPreviewModal.tsx')
+const CARD_HOOK = join(HERE, '../recovery/use-rollback-ledger.ts')
 const DIALOG = join(HERE, '../chat/RollbackReviewDialog.tsx')
 const PANE = join(HERE, 'RollbackDiffPane.tsx')
 const TABLE = join(HERE, '../common/data/DiffTable.tsx')
 const TAB = join(HERE, '../chat/RollbackDiffTab.tsx')
 const CSS = join(HERE, '../config-manager.module.css')
 const PLAN = join(HERE, '../library/RestorePlanView.tsx')
-const RECOVERY_LOCALES = join(HERE, 'recovery-locales.ts')
+const RECOVERY_LOCALES = join(HERE, '../recovery/recovery-locales.ts')
 const CLIENT_LOCALES = join(HERE, '../locales.ts')
 const PROXY = join(HERE, '../index.ts')
 
@@ -63,7 +65,7 @@ test('点文件名看差异：路径那一格是按钮，且只走调用方注�
 
 test('两处调用同一份渲染：聊天预览 + 设置页回滚卡预览（源级）', () => {
   const dialog = readFileSync(DIALOG, 'utf8')
-  const card = readFileSync(CARD, 'utf8')
+  const card = readFileSync(CARD, 'utf8') + '\n' + readFileSync(CARD_HOOK, 'utf8')
   assert.match(dialog, /<RollbackFileChanges/, '聊天预览必须用共享清单')
   assert.match(dialog, /renderFileIcon=\{renderFileIcon\}/, '聊天侧必须把外部图标来源传下去')
   assert.match(dialog, /onView: view,/, '聊天侧点文件名必须走同一个 view()（唯一打开入口）')
@@ -111,7 +113,7 @@ test('侧栏标签页吃满宿主高度：不再自带一道 vh/px 上限（源�
   const dialog = readFileSync(DIALOG, 'utf8')
   assert.match(dialog, /<RollbackDiffPane state=\{inlineDiff\.state\} rt=\{rt\} title=\{inlineDiff\.path\} layout="unified" \/>/, '弹窗内的降级通道照旧画差异（单列）')
   assert.doesNotMatch(dialog, /RollbackDiffPane[^>]*\bfill\b/, '弹窗内的就地差异不给 fill（宿主面板高度不是它那一屏）')
-  const css = readFileSync(CSS, 'utf8')
+  const css = loadBundledCss(CSS)
   assert.match(css, /\.diffPaneFill \{[\s\S]{0,120}?height: 100%/, 'fill 档必须 height:100% 才谈得上「= 侧栏大小」')
   assert.match(css, /\.diffPaneFill \.diffScroll \{[\s\S]{0,200}?min-height: 0/, 'flex 链必须允许收缩，否则内容顶破父容器（min-height:auto 陷阱）')
   // 撑满档整块取出来判定（块里现在还要容下 flex:auto 的依据注释，按字符窗口量距离会被注释挤爆）
@@ -121,7 +123,7 @@ test('侧栏标签页吃满宿主高度：不再自带一道 vh/px 上限（源�
   assert.match(css, /\.diffCell \{[\s\S]{0,80}?padding: 1px 6px/, '差异单元格上下内边距必须是 1px（20px 行高才装得进侧栏那一屏）')
 })
 test('侧栏标签页吃满宿主高度：整块高度跟侧栏走（源级，2026-10-15）', () => {
-  const css = readFileSync(CSS, 'utf8')
+  const css = loadBundledCss(CSS)
   // ① 正文限高必须排在「列表量级」那条**之后**：两条特异性同为 (0,2,0)，顺序决定胜负；
   //    写在前面时 min(80vh, 800px) 会盖掉它 —— 侧栏比它高时差异区就停在那儿，
   //    正是用户 2026-10-15 报的「预览高度不跟侧栏走」。
@@ -146,6 +148,6 @@ test('标签页芯片：[文件类型图标][文件名]，只经 title 位注册
   const index = readFileSync(PROXY, 'utf8')
   assert.match(index, /ROLLBACK_DIFF_TITLE_SLOT/, '装配点必须注册芯片位（宿主的 tab 定义没有 icon 字段）')
   assert.match(index, /name: ROLLBACK_DIFF_TITLE_SLOT,[\s\S]{0,80}?key: ROLLBACK_DIFF_TAB_ID/, '芯片位必须按正文同一个实现 id 注册（同一个 tab 才认领得到）')
-  const css = readFileSync(CSS, 'utf8')
+  const css = loadBundledCss(CSS)
   assert.match(css, /\.rollbackTabIcon \{[\s\S]{0,160}?margin-right: 6px/, '芯片图标与文件名之间要有间距（与 better-sidebar 的 chipIcon 同档）')
 })

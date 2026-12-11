@@ -42,9 +42,9 @@ import type {
 } from '../../ui/rollback-view.ts'
 import { Badge, Banner, Button, Checkbox, Empty } from '../common/primitives/ui.tsx'
 import { SkeletonList } from '../common/feedback/Skeleton.tsx'
-import type { RollbackFileIconRenderer } from './RollbackFileIcon.tsx'
-import { RollbackDiffPane, type RollbackDiffState } from '../recovery/RollbackDiffPane.tsx'
-import { RollbackFileChanges } from '../recovery/RollbackFileChanges.tsx'
+import type { RollbackFileIconRenderer } from '../rollback/RollbackFileIcon.tsx'
+import { RollbackDiffPane, type RollbackDiffState } from '../rollback/RollbackDiffPane.tsx'
+import { RollbackFileChanges } from '../rollback/RollbackFileChanges.tsx'
 import type { RollbackDiffOpenResult } from './rollback-diff-tab.ts'
 import { CloseIcon } from '../common/primitives/Icon.tsx'
 import { redact } from '../../security/redaction.ts'
@@ -79,7 +79,7 @@ import {
   type ArchiveOutcome,
   type ChildOpenState,
   type RewindDraft,
-} from './rollback-entry-view.ts'
+} from '../rollback/rollback-entry-view.ts'
 
 /** recovery 字典键的动态取键助手（键值来自判定层常量，形状已冻结）。 */
 type RKey = Parameters<TranslateNS<'config-manager-recovery'>>[0]

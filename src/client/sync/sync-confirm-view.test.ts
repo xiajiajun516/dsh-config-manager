@@ -86,7 +86,8 @@ test('SCV-9 分区组之间间距来自 conflictList（不再用带底色与限�
 });
 
 test('SCV-10 同步页只负责开会话与开面板，不再自己挂弹窗', () => {
-  const panel = readFileSync(new URL('./SyncPanel.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const panel = ['./SyncPanel.tsx', './SyncDialogsHost.tsx', './use-sync-panel-controller.ts']
+  .map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n').replace(/\r\n/g, '\n');
   assert.ok(
     panel.includes("runStore.patch({ task: { kind: 'sync-merge', origin: 'sync' } })"),
     '/sync/sync 成功后必须开 sync-merge 任务面板',

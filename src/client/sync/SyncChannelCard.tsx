@@ -24,7 +24,7 @@ import { SyncActivityBar } from './SyncActivityBar.tsx'
 import { SyncProbeRow } from './SyncProbeRow.tsx'
 import { WorkDirCard } from './WorkDirCard.tsx'
 import { UnreadableSnapshotsBanner } from './UnreadableSnapshotsBanner.tsx'
-import { deviceLabel } from './remote-device-view.ts'
+import { deviceLabel } from '../common/infra/remote-device-view.ts'
 import css from '../config-manager.module.css'
 
 /** 壳层绑好通道的回调集合（每个都已绑定该卡的 channel，本组件不再判断）。 */

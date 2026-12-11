@@ -27,7 +27,8 @@
  */
 import type { ReactNode } from 'react'
 import type { RollbackPointPort, RollbackPointSummary } from '../../ui/rollback-view.ts'
-import { findPointForTurn } from './rollback-entry-view.ts'
+import { findPointForTurn } from '../rollback/rollback-entry-view.ts'
+import { subscribeRollbackPointsInvalidated } from '../rollback/rollback-enabled.ts'
 
 /* ------------------------------------------------------------ 槽位常量 */
 
@@ -907,6 +908,7 @@ export function resetChatPointCache(): void {
   pointListCache.clear()
   pointListInflight.clear()
 }
+subscribeRollbackPointsInvalidated(resetChatPointCache)
 
 /**
  * 读该会话的回滚点列表 → 匹配（**复用** `findPointForTurn`：同会话 + 同回合 + 优先 auto，单一实现）。

@@ -19,12 +19,12 @@
  */
 import type { TranslateNS } from '../client-types.ts'
 import { rollbackPreviewFileLabel, splitRollbackPath } from '../../ui/rollback-view.ts'
-import { RollbackFileIcon, type RollbackFileIconRenderer } from '../chat/RollbackFileIcon.tsx'
+import { RollbackFileIcon, type RollbackFileIconRenderer } from './RollbackFileIcon.tsx'
 import {
   previewFileStatusKnown,
   rollbackPreviewFileKey,
   type ChatPreviewFileRow,
-} from '../chat/rollback-entry-view.ts'
+} from './rollback-entry-view.ts'
 import css from '../config-manager.module.css'
 
 type RKey = Parameters<TranslateNS<'config-manager-recovery'>>[0]

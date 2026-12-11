@@ -221,7 +221,7 @@ test('t6：英文界面下新 area 与遗留数据同样来自 en 字典（不�
 });
 
 test('源码级：DiskUsageCard.tsx 不 import node:*（client 半禁止 node 内置）', () => {
-  const src = readFileSync(join(process.cwd(), 'src/client/environment/maintenance/DiskUsageCard.tsx'), 'utf8');
+  const src = readFileSync(join(process.cwd(), 'src/client/recovery/DiskUsageCard.tsx'), 'utf8');
   const specs = [...src.matchAll(/from\s+'([^']+)'/g)].map((m) => m[1] ?? '');
   assert.ok(specs.length > 0, '解析不到 import 说明断言自身失效（假绿）');
   assert.deepEqual(specs.filter((s) => s.startsWith('node:')), [], '客户端组件不得 import node 模块');

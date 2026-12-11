@@ -11,7 +11,7 @@
  *     又满足弹框条件。按对象引用或 updatedAt 记「已忽略」必然失效（每轮都是新对象、新时间戳），
  *     框就会自己弹回来 —— 所以 key 只能由「run 身份 + 它等的那个决定」构成。
  */
-import type { RunState } from '../../../core/run-registry.ts'
+import type { RunState } from '../../core/run-registry.ts'
 
 /** 一次「等待用户决定」事件的稳定身份：同一 run 的同一等待状态跨轮询不变，忽略按它生效。 */
 export type DialogKey = string

@@ -33,7 +33,7 @@ const PREVIEW = stripComments(read('PushPreviewCard.tsx'))
 const DIALOGS = stripComments(read('SyncPushDialogs.tsx'))
 const CONFIRM = stripComments(read('SyncConfirmView.tsx'))
 const WORKDIR = stripComments(read('WorkDirCard.tsx'))
-const PANEL = read('SyncPanel.tsx')
+const PANEL = [read('SyncPanel.tsx'), read('SyncDialogsHost.tsx'), read('use-sync-panel-controller.ts')].join('\n')
 
 /* ------------------------------------------------------------ SY-01 进度 */
 

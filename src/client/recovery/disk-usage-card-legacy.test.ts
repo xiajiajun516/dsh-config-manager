@@ -15,7 +15,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const CARD_PATH = 'src/client/environment/maintenance/DiskUsageCard.tsx'
+const CARD_PATH = 'src/client/recovery/DiskUsageCard.tsx'
 const card = readFileSync(CARD_PATH, 'utf8')
 
 /** 截出遗留数据那段渲染块（从 `vm.legacy` 起 1400 字符；足够覆盖标题/说明/行/未统计分支） */

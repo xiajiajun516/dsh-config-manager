@@ -19,7 +19,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
 /** 被测源码（相对本测试文件：tests/client/ → 仓库根 → src/client/import/） */
-const FILE = new URL('../../src/client/import/ImportWizardView.tsx', import.meta.url)
+const FILE = new URL('../../src/client/import/import-wizard-outcome-steps.tsx', import.meta.url)
 
 /** 单个告警渲染回调体：从 `.map(...)` 的 `=>` 起，到首个 `)}` 止（本文件渲染点均为单行 JSX）。 */
 interface WarningRenderWindow {

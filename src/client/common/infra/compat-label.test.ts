@@ -29,7 +29,7 @@ test('compat-label: 四档等级各有一个客户端字典键', () => {
 })
 
 test('compat-label: 导入向导不得再自持一份评分键映射（必须走共享模块）', () => {
-  const view = read('../../import/ImportWizardView.tsx')
+  const view = read('../../import/ImportWizardView.tsx') + '\n' + read('../../import/import-wizard-outcome-steps.tsx')
   assert.match(view, /compatibilityScoreKey/, '导入向导必须复用共享映射')
   assert.doesNotMatch(view, /import\.compatibility\.score\./, '评分键字面量只能出现在 compat-label.ts')
 })

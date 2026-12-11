@@ -22,7 +22,7 @@ const UI_PRIMITIVES = stripComments(read('src/client/common/primitives/ui.tsx'))
 const SYNC_ACTIVITY = stripComments(read('src/client/sync/SyncActivityBar.tsx'))
 const LIBRARY_ACTIONS = stripComments(read('src/client/library/LibraryActions.tsx'))
 const RESTORE_DIALOG = stripComments(read('src/client/sync/SyncRestoreDialog.tsx'))
-const SECTION = stripComments(read('src/client/ConfigManagerSection.tsx'))
+const SECTION = stripComments(read('src/client/shell/ShellStatusBar.tsx'))
 
 test('P-01 ProgressBar 使用原生 HTML <progress>，且自定义 ProgressFill 挂 role="progressbar" + aria-valuenow', () => {
   assert.match(PROGRESS_BAR, /<progress\b[\s\S]*?className=\{css\.progressNative\}[\s\S]*?value=\{value\}[\s\S]*?max=\{100\}/)
@@ -65,7 +65,7 @@ test('P-05 底部 28px 紧凑状态栏（未知剩余工作）使用不定态 Sp
 })
 
 test('P-06 导入向导的执行/分析步骤不得硬编码 active=true（失败或结束后必须停动画并切失败态）', () => {
-  const wizard = stripComments(read('src/client/import/ImportWizardView.tsx'))
+  const wizard = stripComments(read('src/client/import/import-wizard-outcome-steps.tsx'))
   const steps = stripComments(read('src/client/import/import-wizard-steps.tsx'))
   assert.match(wizard, /<ProgressBar event=\{progress\} active=\{running\} failed=\{!running && error !== null\} t=\{apiT\} \/>/)
   assert.match(steps, /<ProgressBar event=\{progress\} active=\{error === null\} failed=\{error !== null\} t=\{apiT\} \/>/)

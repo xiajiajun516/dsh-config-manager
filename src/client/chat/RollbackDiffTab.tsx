@@ -12,8 +12,8 @@ import type { TranslateNS } from '../client-types.ts'
 import type { RollbackFileDiffResult, RollbackPointPort } from '../../ui/rollback-view.ts'
 import { Empty } from '../common/primitives/ui.tsx'
 import { parseRollbackDiffAddress, rollbackDiffBaseName } from './rollback-diff-tab.ts'
-import { RollbackFileIcon, type RollbackFileIconRenderer } from './RollbackFileIcon.tsx'
-import { RollbackDiffPane, type RollbackDiffState } from '../recovery/RollbackDiffPane.tsx'
+import { RollbackFileIcon, type RollbackFileIconRenderer } from '../rollback/RollbackFileIcon.tsx'
+import { RollbackDiffPane, type RollbackDiffState } from '../rollback/RollbackDiffPane.tsx'
 import css from '../config-manager.module.css'
 
 /** 装配点注入面（端口的读差异方法 + recovery 字典）。 */

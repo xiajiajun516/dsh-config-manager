@@ -17,6 +17,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loadBundledCss } from '../../../scripts/css-bundle.mjs'
 
 import {
   CHAT_REWIND_MODE,
@@ -61,7 +62,7 @@ import {
   type RewindDraft,
   type SessionNavigator,
 } from './rollback-entry-view.ts'
-import { en as chatEn, zh as chatZh } from './chat-locales.ts'
+import { en as chatEn, zh as chatZh } from '../chat/chat-locales.ts'
 import { ROLLBACK_CODES, ROLLBACK_CODE_UNKNOWN_KEY, type RollbackPointPort, type RollbackPreviewResult, type RollbackRewindResult } from '../../ui/rollback-view.ts'
 import { en as recoveryEn, zh as recoveryZh } from '../recovery/recovery-locales.ts'
 
@@ -513,7 +514,7 @@ test('降级文案诚实（T9-F1）：没有导航入口 / 还没进列表 / 导
 })
 
 test('组件降级提示用字面量键，且与 childOpenHintKey 的映射一致（防漂移）', () => {
-  const dialog = readFileSync(join(HERE, 'RollbackReviewDialog.tsx'), 'utf8')
+  const dialog = readFileSync(join(HERE, '../chat', 'RollbackReviewDialog.tsx'), 'utf8')
   for (const state of ['degraded', 'failed', 'unavailable'] as const) {
     const key = childOpenHintKey(state)
     assert.ok(key !== null)
@@ -540,13 +541,16 @@ test('服务惰取：navigationSourcesOf 只经 get()，异常/非对象一律�
 
 /** 组件 + 判定层里出现的文案键（源码级枚举，防止「用了没登记的键」）。 */
 function emittedKeys(): { chat: string[]; rollback: string[] } {
-  const files = readdirSync(HERE).filter((f) => (f.endsWith('.ts') || f.endsWith('.tsx')) && !f.endsWith('.test.ts') && f !== 'chat-locales.ts')
+  const dirs = [HERE, join(HERE, '../chat')]
   const chat: string[] = []
   const rollback: string[] = []
-  for (const file of files) {
-    const src = readFileSync(join(HERE, file), 'utf8')
-    for (const m of src.matchAll(/\bt\('(chat\.[A-Za-z0-9._]+)'/g)) chat.push(m[1] as string)
-    for (const m of src.matchAll(/\brt\('(rollback\.[A-Za-z0-9._-]+)'/g)) rollback.push(m[1] as string)
+  for (const dir of dirs) {
+    const files = readdirSync(dir).filter((f) => (f.endsWith('.ts') || f.endsWith('.tsx')) && !f.endsWith('.test.ts') && f !== 'chat-locales.ts')
+    for (const file of files) {
+      const src = readFileSync(join(dir, file), 'utf8')
+      for (const m of src.matchAll(/\bt\('(chat\.[A-Za-z0-9._]+)'/g)) chat.push(m[1] as string)
+      for (const m of src.matchAll(/\brt\('(rollback\.[A-Za-z0-9._-]+)'/g)) rollback.push(m[1] as string)
+    }
   }
   return { chat: [...new Set(chat)], rollback: [...new Set(rollback)] }
 }
@@ -579,7 +583,7 @@ test('回退词汇复用 recovery 字典：组件里的 rollback.* 键必须已�
 })
 
 test('T9-F3：不可回退但没给原因键时，不得渲染成「没有可回退的内容」', () => {
-  const dialog = readFileSync(join(HERE, 'RollbackReviewDialog.tsx'), 'utf8')
+  const dialog = readFileSync(join(HERE, '../chat', 'RollbackReviewDialog.tsx'), 'utf8')
   assert.doesNotMatch(dialog, /reasonKey \?\? 'rollback\.preview\.none'/, '不得回落成「该点没有可回退的内容」')
   assert.ok(dialog.includes("t('chat.preview.reasonUnknown')"), '必须给真实表述的「原因未知」')
   assert.ok(zhHas('chat.preview.reasonUnknown') === false, '「原因未知」属于聊天字典，不进 recovery 字典')
@@ -605,7 +609,7 @@ test('T9-F3：不可回退但没给原因键时，不得渲染成「没有可回
  * （键值仍留在字典里给设置页回滚卡用，所以这里断言的是**对话框源码**不引用它们）。
  */
 test('简洁版：对话框只渲染文件列表 + 两个按钮，被删的块一个都不在（源级）', () => {
-  const dialog = readFileSync(join(HERE, 'RollbackReviewDialog.tsx'), 'utf8')
+  const dialog = readFileSync(join(HERE, '../chat', 'RollbackReviewDialog.tsx'), 'utf8')
   // 保留：文件列表与行数、空列表那一行、结果一行摘要、失败原因 code 行
   // 2026-10-12（用户第二条要求）：这一行小节标题**去掉**了 —— 文件行自身（文件名 + 行数）已经说明一切，
   // 弹窗要的是 Cursor「Confirm Undo」那种一眼看完的观感；字典键保留（本仓既有先例：删渲染不删键）。
@@ -656,7 +660,7 @@ test('简洁版：对话框只渲染文件列表 + 两个按钮，被删的块�
  * 源级钉住两处描述性文案**真的**不在渲染路径上；键值仍留在字典里（删渲染不删键，本仓既有先例）。
  */
 test('描述清零：说明行与「行数未统计」说明段不再渲染，键值照旧保留（源级）', () => {
-  const dialog = readFileSync(join(HERE, 'RollbackReviewDialog.tsx'), 'utf8')
+  const dialog = readFileSync(join(HERE, '../chat', 'RollbackReviewDialog.tsx'), 'utf8')
   assert.doesNotMatch(dialog, /chat\.preview\.summary/, '「这次回退会做以下改动：」说明行不得回到对话框')
   assert.doesNotMatch(dialog, /rollback\.preview\.file\.unknownHint/, '「这些文件的行数没有统计出来…」整段不得回到对话框')
   assert.doesNotMatch(dialog, /chatFileChangeAvailable/, '没有任何可信行数时不再另加一句说明（该函数在对话框里已无用途）')
@@ -674,7 +678,7 @@ test('描述清零：说明行与「行数未统计」说明段不再渲染，�
  * 已有的「聊天字典：组件发出的 chat.* 键一个不缺」那条（emittedKeys 会扫到新键，zh/en 缺一即红）。
  */
 test('第二轮版式：汇总条 + 三列对齐 + 目录前缀 + 取消勾选不再整块变暗（源级）', () => {
-  const dialog = readFileSync(join(HERE, 'RollbackReviewDialog.tsx'), 'utf8')
+  const dialog = readFileSync(join(HERE, '../chat', 'RollbackReviewDialog.tsx'), 'utf8')
   // ① 汇总：三个数字同一份口径（rollbackPreviewScope），且挂在被它管辖的选择框那一行
   assert.match(dialog, /rollbackPreviewScope\(files, removals\)/, '汇总必须走 ui 层唯一实现（口径与文件行同源）')
   assert.match(dialog, /t\('chat\.preview\.scope\.files', \{ n: String\(scope\.files\) \}\)/, '汇总里「几个文件」必须走字典')
@@ -725,7 +729,7 @@ test('T13/F2 结果种类 → 是否渲染失败原因盒（判据只看 outcome
 })
 
 test('T13/F2 对话框接线：失败原因盒必须由 chatRewindFailed 门控（不得无条件渲染）', () => {
-  const dialog = readFileSync(join(HERE, 'RollbackReviewDialog.tsx'), 'utf8')
+  const dialog = readFileSync(join(HERE, '../chat', 'RollbackReviewDialog.tsx'), 'utf8')
   assert.match(dialog, /const failed = chatRewindFailed\(result\)/, '对话框必须先算 failed')
   assert.match(dialog, /\{failed && \(failure\.keys\.length > 0 \|\| failure\.detail !== null\)/, '失败盒必须带 failed 门控')
   assert.doesNotMatch(dialog, /\{failure\.keys\.length > 0 && \(/, '不得再出现无门控的失败盒（F2 的根因）')
@@ -834,7 +838,7 @@ test('T11 分派只读 status/reasonCode：**绝不解析 detail**（同 detail 
 })
 
 test('T11 对话框接线：no-record 摘要必须把**原因键的文本**插进 {reason}（不是键名、不是机器码）', () => {
-  const dialog = readFileSync(join(HERE, 'RollbackReviewDialog.tsx'), 'utf8')
+  const dialog = readFileSync(join(HERE, '../chat', 'RollbackReviewDialog.tsx'), 'utf8')
   assert.match(dialog, /summary\.kind === 'no-record'/, '对话框必须按 no-record 分支走带原因的渲染')
   assert.match(dialog, /reason: rt\(rk\(summary\.reasonKey\)\)/, '插值必须是该原因键**翻译后**的文本')
   assert.doesNotMatch(dialog, /reason: summary\.reasonKey/, '不得把字典键名（或机器码）当文案插进去')
@@ -959,7 +963,7 @@ test('R1 可点性回归（**真实初始态**）：defaultDraft(preview)（conf
 })
 
 test('R1 源级：对话框的 submitEnabled 走 enablement 判据，不依赖 draft.confirmed（绑定细节见 R2/F2）', () => {
-  const dialog = readFileSync(join(HERE, 'RollbackReviewDialog.tsx'), 'utf8')
+  const dialog = readFileSync(join(HERE, '../chat', 'RollbackReviewDialog.tsx'), 'utf8')
   assert.match(dialog, /const submitEnabled = submitButtonEnabled\(\{[^}]*pointId[^}]*\}\)/, 'enablement 必须走 submitButtonEnabled（不含确认、含 pointId）')
   assert.doesNotMatch(dialog, /submitEnabled = canSubmitRewind\(/, 'submitEnabled 不得再用「要求 confirmed」的提交判据（循环依赖的根因）')
   assert.doesNotMatch(dialog, /submitEnabled = [^\n]*draft\.confirmed/, 'submitEnabled 不得直接读 draft.confirmed')
@@ -1095,7 +1099,7 @@ function mutateButtons(source: string, primary: string, cancel: string): string 
 }
 
 test('R2/F2 + R3 判据绑到**主按钮元素**（位置敏感；变异矩阵 M1/M2/M9/M9b/M3/M4 红、M9c 绿）', () => {
-  const dialog = readFileSync(join(HERE, 'RollbackReviewDialog.tsx'), 'utf8')
+  const dialog = readFileSync(join(HERE, '../chat', 'RollbackReviewDialog.tsx'), 'utf8')
   assert.equal(submitButtonBound(dialog), true, 'BASE：主按钮元素同时受 enablement 门与 submit 回调约束，且 enablement 走含 pointId 的判据')
   // 反向断言：enablement 门只由**主按钮**承担 —— 取消按钮不得绑定 submit（它只负责关闭）；
   // 且「同一文本**只**出现在取消按钮上」不构成绑定（下面 M9/M9b 两格：守卫必须判失败）。
@@ -1167,7 +1171,7 @@ test('R2/F3 enablement 维度与执行体同宽：pointId === null 时主按钮�
   assert.equal(submitButtonEnabled({ draft, preview, pointId: 'p', busy: true }), false, '在途 ⇒ 禁用')
   const blocked = { ok: true, id: 'p', storage: { available: true }, canRestore: false, point: { id: 'p', createdAt: 1, protected: true } } as never
   assert.equal(submitButtonEnabled({ draft: defaultDraft(blocked), preview: blocked, pointId: 'p', busy: false }), false, '不可回退的点即使有 pointId 也仍禁用（不放宽）')
-  const dialog = readFileSync(join(HERE, 'RollbackReviewDialog.tsx'), 'utf8')
+  const dialog = readFileSync(join(HERE, '../chat', 'RollbackReviewDialog.tsx'), 'utf8')
   assert.match(dialog, /const submitEnabled = submitButtonEnabled\(\{[^}]*pointId[^}]*\}\)/, '对话框必须把 pointId 传进 enablement 判据（否则 F3 的维度又脱节）')
 })
 
@@ -1194,7 +1198,7 @@ test('R2/F4 同步幂等锁：同一 tick 的两次提交只发 1 次写请求�
 })
 
 test('R2/F4 源级：对话框写路径由同一把同步幂等锁包住（含反向自检）', () => {
-  const dialog = readFileSync(join(HERE, 'RollbackReviewDialog.tsx'), 'utf8')
+  const dialog = readFileSync(join(HERE, '../chat', 'RollbackReviewDialog.tsx'), 'utf8')
   const writePathLocked = (source: string): boolean =>
     /useRef\(createInFlightLock\(\)\)\.current/.test(source) && /submitLock\(async \(\) => \{/.test(source)
   assert.equal(writePathLocked(dialog), true, 'submit 必须走 submitLock（同一 tick 幂等）')
@@ -1263,7 +1267,7 @@ test('t8 文案：预览说明键与拒绝文案键都在 zh/en 字典里，且 
     assert.ok(typeof enDict[key] === 'string' && enDict[key] !== '', 'en 字典缺键：' + key)
   }
   // 弹窗里那句说明：键由常量给出、组件用 rt(rk(...)) 渲染（源码级断言，防「键写了但没渲染」）
-  const dialog = readFileSync(join(HERE, 'RollbackReviewDialog.tsx'), 'utf8')
+  const dialog = readFileSync(join(HERE, '../chat', 'RollbackReviewDialog.tsx'), 'utf8')
   assert.match(dialog, /CHAT_SESSION_ACTIVE_NOTE_KEY/, '弹窗必须渲染运行中说明')
   assert.match(dialog, /isSessionActive\(preview\)/, '弹窗必须按 preview 的 session.active 判定')
   // 结果码 'session-active' ⇒ 专门键（不落既有的「仅供参考」键）
@@ -1277,7 +1281,7 @@ test('t8 文案：预览说明键与拒绝文案键都在 zh/en 字典里，且 
 })
 
 test('T15 对话框接线（源级）：预览态句走 rollbackPreviewNote 一处实现 + 原因键插翻译文本', () => {
-  const dialog = readFileSync(join(HERE, 'RollbackReviewDialog.tsx'), 'utf8')
+  const dialog = readFileSync(join(HERE, '../chat', 'RollbackReviewDialog.tsx'), 'utf8')
   assert.match(dialog, /rollbackPreviewNote\(\{/, '对话框必须调用 ui 层的判定函数（一处实现）')
   assert.match(dialog, /reason: rt\(rk\(note\.reasonKey\)\)/, '原因必须插翻译后的文本')
   assert.match(dialog, /noteText !== null \? <div className=\{css\.hint\}>\{noteText\}<\/div> : null/, 'key=null 时宁可不说话')
@@ -1399,7 +1403,7 @@ test('客户端铁律：判定层不 import node 模块 / src/core，也不直�
 })
 
 test('组件用的每个 css.* 类都真实存在于唯一样式表（否则渲染成 undefined）', () => {
-  const sheet = readFileSync(join(HERE, '..', 'config-manager.module.css'), 'utf8')
+  const sheet = loadBundledCss(join(HERE, '..', 'config-manager.module.css'))
   const used = new Set<string>()
   for (const file of readdirSync(HERE).filter((f) => f.endsWith('.tsx'))) {
     const src = readFileSync(join(HERE, file), 'utf8')
@@ -1478,7 +1482,7 @@ test('第 6 条：删除清单读法（removals，不是 leftovers；引擎给�
 })
 
 test('第 5 条（源级）：「查看」开进右侧栏成功后必须顺手关掉弹窗；降级通道不得被删', () => {
-  const dialog = readFileSync(join(HERE, 'RollbackReviewDialog.tsx'), 'utf8')
+  const dialog = readFileSync(join(HERE, '../chat', 'RollbackReviewDialog.tsx'), 'utf8')
   assert.match(
     dialog,
     /if \(opened\.ok\) \{[\s\S]{0,600}?onClose\(\)/,

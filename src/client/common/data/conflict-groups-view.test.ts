@@ -15,7 +15,7 @@ const read = (rel: string): string =>
   fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8').split('\r\n').join('\n')
 
 const list = read('./ConflictList.tsx')
-const steps = read('./import-wizard-steps.tsx')
+const steps = read('../../import/import-wizard-steps.tsx')
 
 test('分区组头：每个组都渲染整组选边，危险组不再特判', () => {
   assert.doesNotMatch(

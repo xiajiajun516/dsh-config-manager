@@ -814,7 +814,7 @@ test('E1 类型与引擎逐字同形（源码级）：五字段 + 三种 status 
   // ④ workspace.files 必须是**可选**字段（向后兼容老响应）
   assert.match(ui, /files\?: RollbackPreviewFile\[\]/, 'files 必须是可选字段，缺省回落「没有这条信息」')
   // ⑤ 聊天侧不再自带一份重复形状（收敛成同一份类型）
-  const chat = fs.readFileSync(fileURLToPath(new URL('../client/chat/rollback-entry-view.ts', import.meta.url)), 'utf8')
+  const chat = fs.readFileSync(fileURLToPath(new URL('../client/rollback/rollback-entry-view.ts', import.meta.url)), 'utf8')
   assert.match(chat, /Omit<RollbackPreviewFile, 'status'>/, '聊天侧的预览文件行类型必须复用 UI 的唯一形状（只补运行时兜底态）')
   assert.match(chat, /type RollbackPreviewFile\b/, '复用必须来自 src/ui 的类型导入（不是又抄一份字段表）')
 })

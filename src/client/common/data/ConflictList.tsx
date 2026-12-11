@@ -31,18 +31,18 @@
  * - 渲染点由 `src/client/common/plan-text-redaction.test.ts` 源码守卫**按渲染点**钉死（G-05 修正过期路径）。
  */
 import { useState } from 'react'
-import { ConflictCollector } from '../../ui/conflict-view.ts'
-import { groupConflictViews, pendingConflictCount } from '../../ui/conflict-groups.ts'
-import type { ConflictGroupKey } from '../../ui/conflict-groups.ts'
-import type { ItemResolution } from '../../core/types.ts'
-import type { TranslateNS } from '../client-types.ts'
-import { BOOT_CRITICAL_RELS } from '../../core/boot-paths.ts'
-import { redact } from '../../security/redaction.ts'
-import { Banner, Button, Chip } from '../common/primitives/ui.tsx'
-import { Collapse } from '../common/primitives/Motion.tsx'
-import { ExpandChevron } from '../common/primitives/Icon.tsx'
-import { sectionLabel } from '../common/data/section-labels.ts'
-import css from '../config-manager.module.css'
+import { ConflictCollector } from '../../../ui/conflict-view.ts'
+import { groupConflictViews, pendingConflictCount } from '../../../ui/conflict-groups.ts'
+import type { ConflictGroupKey } from '../../../ui/conflict-groups.ts'
+import type { ItemResolution } from '../../../core/types.ts'
+import type { TranslateNS } from '../../client-types.ts'
+import { BOOT_CRITICAL_RELS } from '../../../core/boot-paths.ts'
+import { redact } from '../../../security/redaction.ts'
+import { Banner, Button, Chip } from '../primitives/ui.tsx'
+import { Collapse } from '../primitives/Motion.tsx'
+import { ExpandChevron } from '../primitives/Icon.tsx'
+import { sectionLabel } from './section-labels.ts'
+import css from '../../config-manager.module.css'
 
 export interface ConflictListProps {
   collector: ConflictCollector
