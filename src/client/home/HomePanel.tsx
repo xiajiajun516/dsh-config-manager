@@ -21,7 +21,7 @@
  * 纯函数（node 单测覆盖），本组件只做装配。
  * 安全：历史摘要渲染前 redact()（宿主侧已脱敏，此处仅做 [REDACTED] 可读化显示）。
  */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import type { SnapshotMeta } from '../../core/restore.ts'
 import { midEllipsis } from '../../ui/mid-ellipsis.ts'
@@ -122,6 +122,19 @@ const initialData: OverviewData = {
 }
 
 /**
+ * 上一次进入首页时成功拿到的数据（模块级，跟随页面生命周期，不落盘）。
+ *
+ * 为什么需要：首页在切页时是**整棵重建**的（壳层以 key={panel} 重挂），每次回来都从 null 起跑 ——
+ * 于是每次进首页都要再看一遍骨架，哪怕上一秒刚看过。真机实测：进入首页 → 骨架清空 431 ms，
+ * 其中接口只占 40 ms，其余是重新发请求 + 重挂 + 重排。有了这份快照，第二次起进入首页**立即有数**
+ * （0 ms 骨架），后台照常刷新（stale-while-revalidate），只有本次会话第一次进来才等接口。
+ *
+ * 只放内存、不放 sessionStorage：里面是备份文件名、快照名与同步通道信息，属设备相关展示数据，
+ * 没必要落盘（也就不用再过一遍 run-store 的持久化白名单）。
+ */
+let homeCache: OverviewData | null = null
+
+/**
  * 指标段点击直达页（UI v2 §7 按新 IA 重写）。
  *
  * v2 里「备份文件 / 安全快照」都住在**产物库**，用**来源筛选**定位而不是子页签
@@ -168,14 +181,25 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
    */
   const [scheduleOpen, setScheduleOpen] = useState(false)
   const store = useSyncExternalStore(runStore.subscribe, runStore.getSnapshot)
-  const [data, setData] = useState<OverviewData>(initialData)
-  /** 首屏 3 个毫秒级只读接口（backups/snapshots/schedule）是否仍在飞（决定状态条骨架）。 */
-  const [loading, setLoading] = useState(true)
+  const [data, setData] = useState<OverviewData>(() => homeCache ?? initialData)
+  /** 首屏 3 个毫秒级只读接口（backups/snapshots/schedule）是否仍在飞（决定状态条骨架）。
+   *  有上次快照时**不算在飞** —— 数据已经在屏幕上，骨架只会闪一下。 */
+  const [loading, setLoading] = useState(() => homeCache === null)
   /** 最近活动的独立加载态：/history 是**目录全量扫描**（真机冷 9.7s / 2360 条），
    *  绝不能再参与首屏骨架 —— 它没到之前活动卡自己铺骨架，其余页面照常可用。 */
   const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'failed'>('loading')
   /** 同步状态的独立加载态：'failed' 时指标段显示「读取超时」（绝不冒充「未配置」）。 */
   const [syncState, setSyncState] = useState<'loading' | 'ready' | 'failed'>('loading')
+  /** 每次数据变化就更新快照，供下一次进入首页直接复用。 */
+  useEffect(() => { homeCache = data }, [data])
+  /**
+   * 有上次快照时，在**首次绘制前**把两个独立通道标成 ready（`useLayoutEffect` 早于 paint，
+   * 不会闪一帧骨架）；没快照就保持 'loading'，首屏行为与改造前逐字一致。
+   */
+  useLayoutEffect(() => {
+    if (homeCache?.history != null) setHistoryState('ready')
+    if (homeCache?.sync != null) setSyncState('ready')
+  }, [])
   /** 首屏 5 个只读请求（3 个快请求 + 同步状态 + 最近活动）的失败情况（null = 全部成功 / 还没跑过）。
    *  为什么必须有它：此前 allSettled 把失败一律吞成 null，而健康判定对 null 不降级 ——
    *  宿主接口整体不可达时，用户看到的是绿色「配置健康」+「暂无操作记录」，
@@ -228,7 +252,7 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
     runFast(api.backupSchedule(), (value) => { setData((prev) => ({ ...prev, schedule: value })) })
     // 最近活动**独立通道**：/history 要按文件名扫历史目录，条目多时是秒级（真机冷 9.7s / 2360 条）。
     // 同桶时它把整页按在骨架上 —— 首页只会用到最近 30 条，所以按 limit 只读尾部，且绝不参与首屏骨架。
-    setHistoryState('loading')
+    setHistoryState(homeCache?.history != null ? 'ready' : 'loading')
     void historyApi.list({ limit: HOME_ACTIVITY_LIMIT }).then(
       (value) => {
         if (!aliveRef.current) return
@@ -246,7 +270,7 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
     // 同步状态**独立加载、绝不参与首屏骨架**：/sync/status 会碰 DSH credentials 服务与 git 工作副本
     // 自检，真机出现过 300 秒不返回。此前它与其余 4 个请求同桶 allSettled，一个挂住就把整页按在骨架上。
     // 超时取 30 秒档（客户端超时文案按时长插值，读作「30 秒」，与实测一致）。
-    setSyncState('loading')
+    setSyncState(homeCache?.sync != null ? 'ready' : 'loading')
     // workDirDetail: false —— 首页只用这一份填指标段，不渲染 WorkDirCard；关掉 ahead/dirty/
     // 远端快照数可省 5 次 git 子进程启动（Windows 每次约 80 ms，实测 730 ms → 170 ms）。
     void syncApi.status({ timeoutMs: HOME_SYNC_TIMEOUT_MS, workDirDetail: false }).then(
@@ -273,7 +297,8 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
    * 去掉它同时修掉「首屏被最慢请求拖住」的结构性隐患。
    */
   const load = useCallback(async (): Promise<void> => {
-    setLoading(true)
+    // 有上次快照时不回骨架：数据已经在屏幕上，闪一下骨架只会让页面看起来更慢
+    if (homeCache === null) setLoading(true)
     await loadFast()
   }, [loadFast])
 
@@ -506,6 +531,7 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
             className={css.statSeg}
             title={seg.title}
             aria-label={seg.title}
+            aria-busy={segLoading(seg.key) || undefined}
             onClick={() => { navMetric(seg.key) }}
           >
             <span>{seg.label}</span>
@@ -566,7 +592,7 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
               用户要求「骨架铺满整页、加载完成后不位移」：高度随内容时，骨架（5 行）只占半页，
               数据一到卡片长高、整页被推下去。现在卡片边界恒等于可用空间，行数多时列表内滚；
               卡内空带由行本身铺满（骨架按一屏行数生成），不再是「下半截空一条」。 */}
-          <Card className={css.activityCard + ' ' + css.activityCardFill}>
+          <Card className={css.activityCard + ' ' + css.activityCardFill} busy={historyState === 'loading'}>
             <div className={css.activityHeader}>
               <span className={css.activityTitle}>{t('overview.activity.title')}</span>
               {/* 数据来源标注（稿 home-recent-runs 的 X1）：这块读的是迁移历史（持久审计），
@@ -602,9 +628,8 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
               ? (
                 <div className={css.activityRows}>
                   {/* 骨架行与真实行同一 grid / 行高 / 分隔线，装在同一个滚动容器里。
-                      行数按**一屏**给（16 × 38.5px ≈ 616px，覆盖 564×720 画布的活动区），
-                      多出来的部分被滚动容器裁掉 —— 占位因此铺满整张卡，而不是只铺半页。 */}
-                  <SkeletonActivityRows count={16} label={t('common.loading')} />
+                      行数按可视视口给（10 × 38.5px ≈ 385px，铺满 564×720 画布的活动区且不额外堆积屏外动画层）。 */}
+                  <SkeletonActivityRows count={10} label={t('common.loading')} />
                 </div>
               )
               : activity.length === 0
@@ -689,6 +714,9 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
             }}
           />
         </Modal.Body>
+        <Modal.Footer>
+          <Button variant="primary" onClick={() => { setScheduleOpen(false) }}>{t('common.done')}</Button>
+        </Modal.Footer>
       </Modal>
     </div>
   )

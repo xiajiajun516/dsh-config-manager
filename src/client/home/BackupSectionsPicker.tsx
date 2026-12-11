@@ -283,8 +283,7 @@ export function BackupSectionsPicker({
     if (load.status === 'loading' || load.status === 'idle') {
       return (
         <div className={css.pickerTreeRow}>
-          <Spinner />
-          <span className={css.hint}>{t('backupSchedule.sectionsAreasLoading')}</span>
+          <Spinner label={t('backupSchedule.sectionsAreasLoading')} />
         </div>
       )
     }

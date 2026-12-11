@@ -50,9 +50,10 @@ import { recoveryBannerSpec, toRecoveryView } from './recovery/recovery-view.ts'
 import { requestRollbackLedgerOpen } from './recovery/rollback-enabled.ts'
 import { ConfirmDialog } from './common/primitives/ConfirmDialog.tsx'
 import { MODAL_ROOT_ID } from './common/primitives/Modal.tsx'
-import { Banner, IconButton, StatusDot } from './common/primitives/ui.tsx'
+import { Banner, IconButton, Spinner, StatusDot } from './common/primitives/ui.tsx'
 import { ActivityIcon, AboutIcon, ChevronDownIcon, HistoryIcon, Icon } from './common/primitives/Icon.tsx'
 import { evaluateStarPrompt } from '../ui/star-prompt.ts'
+import { runWhenIdle } from './common/idle.ts'
 import { evaluateReleaseNotesPrompt } from '../ui/release-notes-prompt.ts'
 import { ReleaseNotesDialog } from './about/ReleaseNotesDialog.tsx'
 import { ToastViewport } from './common/feedback/ToastViewport.tsx'
@@ -177,7 +178,8 @@ const navLayoutResult = navWidths === null
   useEffect(() => {
     if (starPromptChecked.current) return
     starPromptChecked.current = true
-    void (async () => {
+    // 弹窗判定不挡首屏：等首屏那几个只读请求先占到连接再问（见 common/idle.ts）
+    runWhenIdle(() => { void (async () => {
       try {
         const status = await api.starPromptStatus()
         const ev = evaluateStarPrompt(
@@ -196,7 +198,7 @@ const navLayoutResult = navWidths === null
       } catch {
         // 服务未就绪 / 挂载异常：不弹，静默（下次进入再判）
       }
-    })()
+    })() })
   }, [api])
 
   /** 去点 Star：打开仓库页 + 记 clicked（此后不再弹）。 */
@@ -234,7 +236,8 @@ const navLayoutResult = navWidths === null
   useEffect(() => {
     if (releaseNotesChecked.current) return
     releaseNotesChecked.current = true
-    void (async () => {
+    // 与 Star 引导同一条理由：更新说明弹窗晚问一句没有任何差别，别和首屏请求抢连接
+    runWhenIdle(() => { void (async () => {
       try {
         const status = await api.releaseNotesPromptStatus()
         const currentVer = status.currentVersion ?? ''
@@ -249,7 +252,7 @@ const navLayoutResult = navWidths === null
       } catch {
         // 服务未就绪 / 网络异常：不弹，静默
       }
-    })()
+    })() })
   }, [api])
 
   /** 确认：关闭弹窗 + 记录当前版本已读（下次更新到新版本时仍会提示）。 */
@@ -721,7 +724,7 @@ const navLayoutResult = navWidths === null
           >
             {statusText}
             {runningLabel !== null && <span className={css.statusTask}>{runningLabel}</span>}
-            <span className={css.statusProgress} aria-hidden="true" />
+            <Spinner decorative />
           </button>
         ) : (
           <span className={css.statusText}>{statusText}</span>

@@ -38,7 +38,6 @@ import type { TranslateNS } from '../client-types.ts'
 import { Badge, Banner, Button, Card, StatusDot, Switch } from '../common/primitives/ui.tsx'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { Select } from '../common/primitives/Select.tsx'
-import { Skeleton } from '../common/feedback/Skeleton.tsx'
 import { toast } from '../common/feedback/toast-store.ts'
 import { redact } from '../../security/redaction.ts'
 import { BackupSectionsPicker } from './BackupSectionsPicker.tsx'
@@ -267,7 +266,7 @@ export function BackupScheduleCard({ api, t, syncT, onBackupDone }: BackupSchedu
   }
 
   return (
-    <Card>
+    <Card busy={status === 'loading'}>
       <div className={css.groupHeader}>
         <span className={css.groupLabel} title={t('backupSchedule.hint')}>{t('backupSchedule.title')}</span>
         <span className={css.statusSpacer} />
@@ -288,7 +287,25 @@ export function BackupScheduleCard({ api, t, syncT, onBackupDone }: BackupSchedu
         </Button>
       </div>
 
-      {status === 'loading' && <Skeleton count={2} label={t('backupSchedule.loading')} />}
+      {/* 加载态复用就绪态的 .factGrid + .factBox 三格几何，数据到货原位替换不跳动 */}
+      {status === 'loading' && (
+        <div role="status" aria-busy="true" aria-label={t('backupSchedule.loading')}>
+          <div className={`${css.factGrid} ${css.factBox}`} aria-hidden="true">
+            <div className={css.factCell}>
+              <span className={css.skeletonBar + ' ' + css.skcFactLabel} />
+              <span className={css.skeletonBar + ' ' + css.skcFactValue} />
+            </div>
+            <div className={css.factCell}>
+              <span className={css.skeletonBar + ' ' + css.skcFactLabel} />
+              <span className={css.skeletonBar + ' ' + css.skcFactValue} />
+            </div>
+            <div className={css.factCell} style={{ gridColumn: '1 / -1' }}>
+              <span className={css.skeletonBar + ' ' + css.skcFactLabel} />
+              <span className={css.skeletonBar + ' ' + css.skcFactValue} />
+            </div>
+          </div>
+        </div>
+      )}
 
       {status === 'error' && (
         <ErrorBanner error={error ?? t('backupSchedule.error')} onRetry={load} t={api.t} />
