@@ -48,7 +48,7 @@ export function MyConfigsLoginCard({ loginView, github, t, uiT, onStart, onCance
 
   if (loginView.kind === 'loading') {
     return (
-      <Card className={css.marketLoginCard}>
+      <Card className={css.marketLoginCard} busy>
         <Skeleton count={2} label={t('myconfigs.login.checking')} />
       </Card>
     )

@@ -442,7 +442,7 @@ export function RollbackCard({ recoveryApi, t, uiT = liveUiT }: RollbackCardProp
 
   return (
     <>
-      <Card>
+      <Card busy={status === 'loading'}>
         {/* 卡头：标题 + 悬停说明（说明性文案挂在标题的 title 上，不再另起一行副标题）。
             2026-10-12 同一轮用户要求：本卡**退出折叠** —— 摘要与入口常驻可见，台账整块搬进弹窗。 */}
         <SectionTitle title={t('rollback.title')} tooltip={t('rollback.desc')} />

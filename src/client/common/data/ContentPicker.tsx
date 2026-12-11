@@ -1041,7 +1041,7 @@ export function ContentPicker({
       {/* 大分区读取中：半透明遮罩 + 加载动画。列表仍可见（用户要能看见自己刚勾了什么），
           但整块不可点 —— 读 sessions 这类大分区要很久，没有任何反馈会被当成卡死。 */}
       {busy && !loading && (
-        <div className={css.pickerOverlay} role="status" aria-live="polite">
+        <div className={css.pickerOverlay}>
           <Spinner label={t('picker.loadingItems')} />
         </div>
       )}

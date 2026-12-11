@@ -343,7 +343,7 @@ function ImportingStep(props: {
   const logLines = progress?.log ?? []
   return (
     <div className={css.viewBody}>
-      <ProgressBar event={progress} active t={apiT} />
+      <ProgressBar event={progress} active={running} failed={!running && error !== null} t={apiT} />
       <ImportLogPanel lines={logLines} t={t} />
       {isPluginInstall && (
         <div className={css.actionRow}>

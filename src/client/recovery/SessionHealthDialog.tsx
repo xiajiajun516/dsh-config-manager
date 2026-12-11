@@ -558,7 +558,7 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
                                   {/* F-2：下载该会话的原始日志 ZIP（**只读**；由 DSH 自己打包，含子会话与附件）。
                                       不可用时**禁用并给出原因**（不静默消失）—— 三态判定在 session-export-view.ts。 */}
                                   <IconButton
-                                    icon={zipBusy === row.sessionId ? <Spinner /> : <Icon name="download" />}
+                                    icon={zipBusy === row.sessionId ? <Spinner decorative /> : <Icon name="download" />}
                                     label={t('sessions.zip.action')}
                                     title={zipHint ?? t('sessions.zip.hint')}
                                     disabled={!zipState.enabled || zipBusy !== null}
@@ -645,6 +645,9 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
             </>
           )}
         </Modal.Body>
+        <Modal.Footer>
+          <Button variant="primary" onClick={onClose} disabled={anyWrite}>{t('common.done')}</Button>
+        </Modal.Footer>
       </Modal>
       {/*
         回滚确认（danger）：会把日志换回修复前的备份内容 —— 与其它危险动作同规，

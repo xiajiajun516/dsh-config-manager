@@ -187,7 +187,7 @@ export function AnalyzingStep(props: {
   const { progress, error, errors, onReset, apiT } = props
   return (
     <div className={css.viewBody}>
-      <ProgressBar event={progress} active t={apiT} />
+      <ProgressBar event={progress} active={error === null} failed={error !== null} t={apiT} />
       {error !== null && <ErrorBanner error={error} onRetry={onReset} t={apiT} />}
       <ErrorList errors={errors} />
     </div>

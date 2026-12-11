@@ -184,7 +184,6 @@ export function MyConfigsWizard({
             {wizard.validating ? (
               <div className={css.statRow}>
                 <Spinner label={t('myconfigs.wizard.validate.running')} />
-                <span className={css.hint}>{t('myconfigs.wizard.validate.running')}</span>
               </div>
             ) : (
               wizard.validationError !== null && (

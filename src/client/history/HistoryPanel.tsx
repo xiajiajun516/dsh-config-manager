@@ -194,8 +194,8 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
   // 两张单行控件卡 + 分组两行式行卡」，两套几何 ⇒ 数据一到整页重排、高矮差一多半。
   if (state.status === 'loading') {
     return (
-      <div className={css.viewBody}>
-        <div className={css.statRow} role="status" aria-busy="true" aria-label={t('history.loading')}>
+      <div className={css.viewBody} role="status" aria-busy="true" aria-label={t('history.loading')}>
+        <div className={css.statRow} aria-hidden="true">
           <span className={css.skeletonBar + ' ' + css.historySkeletonBadge} />
           <span className={css.skeletonBar + ' ' + css.historySkeletonBadge} />
           <span className={css.skeletonBar + ' ' + css.historySkeletonBadge} />
@@ -203,7 +203,7 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
         </div>
         {/* 自动清理卡：标签 + 上限下拉 + 当前条数徽章 + 行尾「立即清理」 */}
         <Card className={css.historyTightCard}>
-          <div className={css.historyControlRow}>
+          <div className={css.historyControlRow} aria-hidden="true">
             <span className={css.skeletonBar + ' ' + css.historySkeletonLabel} />
             <span className={css.skeletonBar + ' ' + css.historySkeletonControl} />
             <span className={css.skeletonBar + ' ' + css.historySkeletonBadge} />
@@ -213,20 +213,20 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
         </Card>
         {/* 过滤 + 导出卡：三个维度下拉 + 搜索框；第二行两颗按钮 */}
         <Card className={css.historyTightCard}>
-          <div className={css.historyControlRow}>
+          <div className={css.historyControlRow} aria-hidden="true">
             <span className={css.skeletonBar + ' ' + css.historySkeletonControl} />
             <span className={css.skeletonBar + ' ' + css.historySkeletonControl} />
             <span className={css.skeletonBar + ' ' + css.historySkeletonControl} />
             <span className={css.skeletonBar + ' ' + css.historySkeletonSearch} />
           </div>
-          <div className={css.historyControlRowEnd}>
+          <div className={css.historyControlRowEnd} aria-hidden="true">
             <span className={css.skeletonBar + ' ' + css.historySkeletonButton} />
             <span className={css.skeletonBar + ' ' + css.historySkeletonButton} />
           </div>
         </Card>
         {/* 列表卡：组头（类型 + 条数徽章）+ 两行式行卡 */}
         <Card>
-          <div className={css.historyGroup}>
+          <div className={css.historyGroup} aria-hidden="true">
             <div className={css.statRow}>
               <span className={css.skeletonBar + ' ' + css.historySkeletonBadge} />
               <span className={css.skeletonBar + ' ' + css.historySkeletonBadgeSm} />

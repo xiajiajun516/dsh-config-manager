@@ -113,7 +113,8 @@ export function ArtifactRowView({
       <div className={css.artifactAxis} aria-hidden="true">
         <span className={css.artifactDot} data-kind={row.kind} />
       </div>
-      <div className={css.artifactRowHead} onClick={onToggle}>
+      <div className={css.artifactBody}>
+        <div className={css.artifactRowHead} onClick={onToggle}>
         <div className={css.artifactMain}>
           <div className={css.artifactTitle}>
             {/* 来源标签上标题行（定案 B）：来源已由此表达，再放一个 kind 图标属重复表达 */}
@@ -192,9 +193,10 @@ export function ArtifactRowView({
       {/* **始终挂载**：展开/收回由 data-expanded 驱动 CSS 过渡。
           条件渲染会让「收回」没有收尾帧（节点先没了），动画根本播不出来。
           aria-hidden 让读屏在收起时不念到它；内容不可聚焦，所以不必加 inert。 */}
-      <div className={css.artifactDetailWrap} id={detailId} aria-hidden={!expanded}>
-        <div className={css.artifactDetailInner}>
-          <ArtifactDetail row={row} formatTime={formatTime} />
+        <div className={css.artifactDetailWrap} id={detailId} aria-hidden={!expanded}>
+          <div className={css.artifactDetailInner}>
+            <ArtifactDetail row={row} formatTime={formatTime} />
+          </div>
         </div>
       </div>
     </li>

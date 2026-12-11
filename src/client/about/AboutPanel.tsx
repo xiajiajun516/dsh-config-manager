@@ -163,7 +163,7 @@ export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
   return (
     <div className={css.viewBody}>
       {/* 项目信息卡：插件名 + 官方 Badge；版本 / DSH / 平台（动态，经 status()） + 查看更新内容 */}
-      <Card>
+      <Card busy={state.loading}>
         {state.loading && <Skeleton count={3} label={t('about.loading')} />}
         {state.loadError !== null && (
           <ErrorBanner error={redact(state.loadError)} onRetry={() => { void loadStatus() }} t={api.t} />

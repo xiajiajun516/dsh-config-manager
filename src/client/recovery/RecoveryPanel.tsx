@@ -31,7 +31,7 @@ import { RefreshIcon } from '../common/primitives/Icon.tsx'
 import { Collapse } from '../common/primitives/Motion.tsx'
 import { DiskUsageCard } from '../environment/maintenance/DiskUsageCard.tsx'
 import { RollbackCard } from './RollbackCard.tsx'
-import { SkeletonList } from '../common/feedback/Skeleton.tsx'
+import { Skeleton } from '../common/feedback/Skeleton.tsx'
 import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
 import { toast } from '../common/feedback/toast-store.ts'
 import { runStore, type RecoveryStoreSlice } from '../run-store.ts'
@@ -588,7 +588,8 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
         </Banner>
       )}
 
-      {state.status === 'loading' && <SkeletonList label={t('recovery.loading')} />}
+      {/* 就绪态在绝大多数情况下是一行紧凑状态条（.recoveryEmptyBar ≈ 36px），用单行骨架避免 3 张大卡塌陷跳动 */}
+      {state.status === 'loading' && <Skeleton shape="row" count={1} label={t('recovery.loading')} />}
 
       {state.status === 'error' && (
         <ErrorBanner error={state.error ?? t('common.unknownError')} onRetry={load} t={diskApi.t} />

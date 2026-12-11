@@ -454,24 +454,20 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
               <div className={css.pullMeta}>
                 <span className={css.pullStatus}>
                   {pull.phase === 'running' && (
-                    <>
-                      <Spinner label={pullProgressLabel(pull.mode, t)} />
-                      <span>{pullProgressLabel(pull.mode, t)}</span>
-                    </>
+                    <Spinner label={pullProgressLabel(pull.mode, t)} />
                   )}
                 </span>
                 <span className={css.pullName} title={fileNameOf(pull.row)}>{fileNameOf(pull.row)}</span>
               </div>
-              {/* 不定态进度条：宿主不回报分区级进度（/sync/pull 是一次 RPC），
-                  所以只表达「在动」，不编造百分比（稿上的 12/18 与 68% 无数据来源）。 */}
+              {/* 原生不定态 <progress>：宿主不回报分区级进度（/sync/pull 是一次 RPC），
+                  不传 value 表达「在动」，绝不编造百分比（稿上的 12/18 与 68% 无数据来源）。 */}
               {pull.phase === 'running' && (
-                <span
-                  className={css.progressTrack + ' ' + css.pullTrack}
-                  role="progressbar"
+                <progress
+                  className={`${css.progressNative} ${css.pullTrack}`}
+                  max={100}
+                  aria-label={pullProgressLabel(pull.mode, t)}
                   aria-valuetext={pullProgressLabel(pull.mode, t)}
-                >
-                  <span className={css.progressBar + ' ' + css.progressIndeterminate + ' ' + css.pullBar} />
-                </span>
+                />
               )}
               {pull.phase === 'failed' && pull.error !== null && (
                 <>

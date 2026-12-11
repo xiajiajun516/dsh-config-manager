@@ -37,7 +37,7 @@ import { formatBytes } from '../../ui/report.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import { Badge, Banner, Button, Card, Empty, IconButton } from '../common/primitives/ui.tsx'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { SkeletonList } from '../common/feedback/Skeleton.tsx'
+import { SkeletonRows } from '../common/feedback/Skeleton.tsx'
 import { RefreshIcon } from '../common/primitives/Icon.tsx'
 import css from '../config-manager.module.css'
 
@@ -183,7 +183,7 @@ export function CoverageAuditCard({ api }: CoverageAuditCardProps) {
   const unattributed = skips.unattributed.known && (skips.unattributed.count ?? 0) > 0
 
   return (
-    <Card className={css.card + ' ' + css.coverageCard}>
+    <Card className={css.card + ' ' + css.coverageCard} busy={report === null && loading}>
       {/* 卡头常驻：标题 · 三桶计数 · partial 标记 · 主操作（整卡不折叠，见文件头注释） */}
       <div className={css.groupHeader + ' ' + css.coverageHead}>
         <span className={css.groupLabel}>{t(summary.titleKey)}</span>
@@ -208,7 +208,7 @@ export function CoverageAuditCard({ api }: CoverageAuditCardProps) {
       </div>
       {partialSentence !== null && <div className={css.hint}>{t(partialSentence)}</div>}
 
-      {report === null && loading && <SkeletonList count={2} label={t('coverageAudit.loading')} />}
+      {report === null && loading && <SkeletonRows count={4} label={t('coverageAudit.loading')} />}
 
       {failure !== null && failure.kind === 'refused' && (
         <Banner kind={failure.code === 'audit-budget' ? 'warn' : 'error'}>

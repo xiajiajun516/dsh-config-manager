@@ -232,6 +232,7 @@ export const zh = {
   // T8：应用内会话修复（dry-run → 备份 → 原子换入 → 复验；回滚只认台账 repairId）
   'sessions.repair.none': '本次没有可应用内修复的会话。应用内可修：重放重复行 / 可证明的合成收尾块（零损失）、seq 空洞与不可解析行（截断，有损，需确认）；其余问题见下方离线命令。',
   'common.close': '关闭',
+  'common.done': '完成',
   'sessions.dialog.open': '打开会话体检',
   'sessions.dialog.lastScan.total': '共 {count} 条',
   'sessions.dialog.lastScan.issues': '需处理 {count} 条',
@@ -812,6 +813,7 @@ export const en: Record<keyof typeof zh, string> = {
   // T8: in-app session repair (dry-run -> backup -> atomic swap -> re-verify; rollback only by ledger repairId)
   'sessions.repair.none': 'No session can be repaired in-app this time. In-app repair covers: replayed duplicate rows / provable synthetic closer blocks (lossless), and seq gaps or unparsable rows (truncation, LOSSY, needs confirmation). Everything else is in the offline commands below.',
   'common.close': 'Close',
+  'common.done': 'Done',
   'sessions.dialog.open': 'Open session health check',
   'sessions.dialog.lastScan.total': '{count} sessions',
   'sessions.dialog.lastScan.issues': '{count} need attention',

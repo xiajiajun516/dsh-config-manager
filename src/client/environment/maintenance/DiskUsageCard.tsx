@@ -24,7 +24,7 @@ import { redact } from '../../../security/redaction.ts'
 import type { ConfigManagerApi } from '../../api.ts'
 import type { DiskUsageReport } from '../../../core/disk-usage.ts'
 import { Badge, Banner, Button, Card, Checkbox, IconButton } from '../../common/primitives/ui.tsx'
-import { SkeletonList } from '../../common/feedback/Skeleton.tsx'
+import { SkeletonRows } from '../../common/feedback/Skeleton.tsx'
 import { ConfirmDialog } from '../../common/primitives/ConfirmDialog.tsx'
 import { RefreshIcon } from '../../common/primitives/Icon.tsx'
 import { toast } from '../../common/feedback/toast-store.ts'
@@ -142,7 +142,7 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
   }
 
   return (
-    <Card className={css.activityCard + ' ' + css.diskUsageCard}>
+    <Card className={css.activityCard + ' ' + css.diskUsageCard} busy={status === 'loading'}>
       <div className={css.groupHeader}>
         <span
           className={css.groupLabel}
@@ -165,7 +165,7 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
         />
       </div>
 
-      {status === 'loading' && <SkeletonList label={t('diskUsage.loading')} />}
+      {status === 'loading' && <SkeletonRows count={6} label={t('diskUsage.loading')} />}
 
       {status === 'error' && (
         <Banner kind="error">

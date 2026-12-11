@@ -28,7 +28,7 @@ import type { SectionId } from '../../schema/types.ts'
 import { Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle, Segmented } from '../common/primitives/ui.tsx'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { InspectIcon } from '../common/primitives/Icon.tsx'
-import { Skeleton, SkeletonList } from '../common/feedback/Skeleton.tsx'
+import { Skeleton, SkeletonRows } from '../common/feedback/Skeleton.tsx'
 import { Select } from '../common/primitives/Select.tsx'
 import { effectiveImportSelection, type Selection } from '../../ui/selection-model.ts'
 import type { ImportSelectionState } from '../../ui/selection-model.ts'
@@ -695,7 +695,7 @@ export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, ope
               </Badge>
             </div>
           </>)}
-          {state.browsing && <SkeletonList label={t('list.loading')} />}
+          {state.browsing && <SkeletonRows count={5} label={t('list.loading')} />}
           {!state.browsing && state.loadError === null && state.items.length === 0 && <Empty>{t('list.noItems')}</Empty>}
           {/* 条目列表（视觉稿 T-04）：分隔线行 + 卡内滚动；名称/版本一行、作者·描述一行、徽章一行 */}
           {!state.browsing && state.loadError === null && filtered.length > 0 && (

@@ -43,6 +43,7 @@ export const zh = {
   'about.snippet.pluginDir': '- 插件清单目录 / Plugin dir: {dir}',
   // 公共
   'common.close': '关闭',
+  'common.done': '完成',
   'common.cancel': '取消',
   // 标点也属界面文案：英文界面不得出现全角冒号（label：value 形态的分隔符走这个词条）
   'common.labelSeparator': '：',
@@ -99,6 +100,7 @@ export const en: Record<keyof typeof zh, string> = {
   'about.snippet.platform': '- Platform: {platform}',
   'about.snippet.pluginDir': '- Plugin directory: {dir}',
   'common.close': 'Close',
+  'common.done': 'Done',
   'common.cancel': 'Cancel',
   'common.labelSeparator': ': ',
   'common.back': 'Back',

@@ -57,8 +57,12 @@ test('时间线：轴点 7px 实心圆，四来源各一档色', () => {
 test('时间线：分隔线由竖轴取代 —— .artifactRow 不再画 border-bottom', () => {
   const row = rule('.artifactRow')
   assert.match(row, /display: flex/, '行必须是 flex（轴 + 行体并排）')
+  assert.doesNotMatch(row, /flex-wrap:\s*wrap/, '.artifactRow 不得折行 —— 折行会让 row-gap 与展开详情区把左列竖轴截断')
   assert.doesNotMatch(row, /border-bottom/, '.artifactRow 不得再画 border-bottom（定案：竖轴取代分隔线）')
   assert.doesNotMatch(CSS, /\.artifactRow:last-child \{[^}]*border-bottom/, '「末行去边框」那条规则应一并删除')
+  assert.match(ROW, /<div className=\{css\.artifactBody\}>/, '行头与展开详情须同在 .artifactBody 列内，使左列 .artifactAxis 始终拉满整行高度')
+  const body = rule('.artifactBody')
+  assert.match(body, /flex-direction: column/, '.artifactBody 须纵向排布行头与展开详情')
 })
 
 test('时间线：相对时间并入元数据行首项，且不与「标题就是时间」的行重复', () => {
@@ -83,5 +87,8 @@ test('时间线：展开 chevron 挪到名称之后（键盘入口不变）', ()
   assert.match(ROW, /aria-controls=\{detailId\}/, 'aria-controls 仍在')
   const expand = rule('.artifactExpand')
   assert.match(expand, /opacity: 0\.45/, '常态淡显')
-  assert.match(CSS, /\.artifactRowHead:hover \.artifactExpand,/, 'hover 行才亮')
+  assert.match(CSS, /\.artifactRow:hover \.artifactExpand,/, 'hover 整行才亮')
+  const rowHover = rule('.artifactRow:hover')
+  assert.match(rowHover, /background: var\(--cm-hover\)/, '悬停背景须落在 .artifactRow 上以覆盖左侧时间线')
+  assert.equal(rule('.artifactRowHead:hover'), '', '悬停背景不得只落在 .artifactRowHead 上（会漏掉左侧时间线列）')
 })

@@ -18,7 +18,7 @@ import { redact } from '../../security/redaction.ts'
 import { Badge, Banner, Button, Card, Empty, Spinner } from '../common/primitives/ui.tsx'
 import { MoreMenu } from '../common/primitives/MoreMenu.tsx'
 import type { MoreMenuItem } from '../common/primitives/MoreMenu.tsx'
-import { SkeletonList } from '../common/feedback/Skeleton.tsx'
+import { SkeletonRows } from '../common/feedback/Skeleton.tsx'
 import { marketRowMenuIntent, marketRowMenuItems, marketRowMenuLabelKey } from './row-menu.ts'
 import type { MarketRowMenuAction } from './row-menu.ts'
 import css from '../config-manager.module.css'
@@ -83,7 +83,7 @@ export function MyConfigsList({
         </Button>
       </div>
       {myItemsError !== null && <Banner kind="error">{redact(myItemsError)}</Banner>}
-      {listLoading && myItems === null && <SkeletonList label={t('myconfigs.list.loading')} />}
+      {listLoading && myItems === null && <SkeletonRows count={5} label={t('myconfigs.list.loading')} />}
       {!listLoading && myItems !== null && myItems.length === 0 && <Empty>{t('myconfigs.list.empty')}</Empty>}
       {/* 视觉稿 T-05：每行「名称+版本 / 动作」一行，徽章行在下方；行间 1px 分隔，列表限高内滚 */}
       {!listLoading && itemViews.length > 0 && (
