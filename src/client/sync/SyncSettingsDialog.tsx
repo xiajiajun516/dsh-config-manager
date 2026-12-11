@@ -150,7 +150,7 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
 
   if (view === 'autoApply') {
     return (
-      <Modal open={open} onClose={back} title={t('autosync.autoApplyPickerTitle')} wide busy={autoApplyPending}>
+      <Modal open={open} onClose={back} title={t('autosync.autoApplyPickerTitle')} size="lg" busy={autoApplyPending}>
         <Modal.Header title={t('autosync.autoApplyPickerTitle')} closeLabel={t('common.close')} onClose={back} />
         <AutoApplyPickerDialog
           t={t}
@@ -185,13 +185,13 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
    */
   if (view === 'pluginData') {
     return (
-      <Modal open={open} onClose={back} title={t('mode.pluginDataTitle')} wide>
+      <Modal open={open} onClose={back} title={t('mode.pluginDataTitle')} size="lg">
         <Modal.Header
           title={t('mode.pluginDataTitle')}
           closeLabel={t('common.close')}
           onClose={back}
         />
-        <Modal.Body scroll style={{ maxHeight: '66vh' }}>
+        <Modal.Body scroll>
           <Banner kind="info">{t('mode.pluginDataNoSource')}</Banner>
           <div className={css.hint}>{t('mode.pluginDataReason')}</div>
           {/* 勾选状态如实说：勾了就是「整个插件分区」，没勾就是「不同步插件数据」。 */}
@@ -215,13 +215,13 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
   }
 
   if (view === 'sessions') {    return (
-      <Modal open={open} onClose={back} title={t('mode.sessionsPickTitle')} wide>
+      <Modal open={open} onClose={back} title={t('mode.sessionsPickTitle')} size="lg">
         <Modal.Header
           title={t('mode.sessionsPickTitle')}
           closeLabel={t('common.close')}
           onClose={back}
         />
-        <Modal.Body scroll style={{ maxHeight: '66vh' }}>
+        <Modal.Body scroll>
           {sessionFailed && <span className={css.hint}>{cmT('picker.unitsUnavailable')}</span>}
           {!sessionFailed && sessionNodes.length === 0 && sessionPending && (
             <Skeleton count={4} label={t('common.loading')} />
@@ -252,14 +252,14 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
     : undefined
 
   return (
-    <Modal open={open} onClose={onClose} title={dialogTitle} wide>
+    <Modal open={open} onClose={onClose} title={dialogTitle} size="lg">
       <Modal.Header
         title={dialogTitle}
         closeLabel={t('common.close')}
         onClose={onClose}
         {...(headerTrailing === undefined ? {} : { trailing: headerTrailing })}
       />
-      <Modal.Body scroll style={{ maxHeight: '66vh' }}>
+      <Modal.Body scroll>
         {tab === 'settings' ? (
           /* 这条通道的全部策略一页装完（D-39）：自动同步（段头带总开关）→ 加密与密钥导出
              （段头带加密开关）→ 解密密码（段头带「已保存」）→ 插件（跟随远端删除）。

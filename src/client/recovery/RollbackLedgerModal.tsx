@@ -32,7 +32,7 @@ export function RollbackLedgerModal({ ctrl, t }: RollbackLedgerModalProps) {
   } = ctrl
 
   return (
-    <Modal open onClose={() => { setOpen(false) }} title={t('rollback.dialog.title')} wide busy={busy}>
+    <Modal open onClose={() => { setOpen(false) }} title={t('rollback.dialog.title')} size="lg" busy={busy}>
       <Modal.Header
         title={t('rollback.dialog.title')}
         onClose={() => { setOpen(false) }}

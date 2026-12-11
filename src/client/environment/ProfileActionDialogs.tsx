@@ -26,7 +26,7 @@ export function ProfileActionDialogs({ ctrl, t }: ProfileActionDialogsProps) {
 
   return (
     <>
-      <Modal open={state.selectedName !== null} onClose={closeDetail} title={t('profiles.detail')} wide busy={detailLoading}>
+      <Modal open={state.selectedName !== null} onClose={closeDetail} title={t('profiles.detail')} size="lg" busy={detailLoading}>
         <Modal.Header
           title={state.selectedName !== null ? t('profiles.detailTitle', { name: state.selectedName }) : t('profiles.detail')}
           closeLabel={t('common.close')}

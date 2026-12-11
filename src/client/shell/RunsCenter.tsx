@@ -474,7 +474,7 @@ function RunCancelDialog(props: {
     ? t('runs.cancelCostUnknown')
     : t('runs.cancelCost', { applied: String(model.appliedCount), pending: String(model.pendingCount) })
   return (
-    <Modal open onClose={onCancel} title={t('runs.cancelTitle')} busy={busy}>
+    <Modal open onClose={onCancel} title={t('runs.cancelTitle')} size="sm" busy={busy}>
       <Modal.Header title={t('runs.cancelTitle')} onClose={onCancel} closeLabel={t('common.close')} closeDisabled={busy} />
       <Modal.Body scroll>
         <p className={css.hint}>{cost}</p>

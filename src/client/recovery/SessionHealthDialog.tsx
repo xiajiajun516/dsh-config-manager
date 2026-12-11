@@ -297,7 +297,7 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
 
   return (
     <>
-      <Modal open={open} onClose={onClose} title={t('sessions.title')} wide busy={anyWrite}>
+      <Modal open={open} onClose={onClose} title={t('sessions.title')} size="lg" busy={anyWrite}>
         <Modal.Header
           title={t('sessions.title')}
           onClose={onClose}

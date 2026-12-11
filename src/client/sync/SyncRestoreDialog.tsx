@@ -126,7 +126,7 @@ export function SyncRestoreDialog({ open, api, t, snapshots, onClose }: SyncRest
   }
 
   return (
-    <Modal open={open} onClose={step === 'running' ? () => { /* 执行中不可中断（串行写盘已开始） */ } : close} title={t('syncflow.restoreTitle')} wide busy={step === 'running'}>
+    <Modal open={open} onClose={step === 'running' ? () => { /* 执行中不可中断（串行写盘已开始） */ } : close} title={t('syncflow.restoreTitle')} size="lg" busy={step === 'running'}>
       <Modal.Header
         title={t('syncflow.restoreTitle')}
         closeLabel={t('common.close')}

@@ -5,9 +5,9 @@
  * 两段都是纯展示 + 三个回调，跟通道状态没有耦合 —— 壳层只传「已经投影好的视图」。
  *
  * 口径保持原样（搬移不改行为）：
- *  - 预览弹窗 `wide`：分区逐行 + force 勾选 + 「取消 / 确认推送」；
+ *  - 预览弹窗 `size="lg"`：分区逐行 + force 勾选 + 「取消 / 确认推送」；
  *  - `forcePush` 仍由壳层持有（它与 agent 侧的 `force` 是同一个开关，只是给了等价入口，issue 140）；
- *  - 结果弹窗的 `cardStyle` 宽度 640 / `85vh` 与正文 `70vh` 是**既有值**，原样搬。
+ *  - 结果弹窗走缺省 md 档（2026-12-11 弹窗尺寸统一，去掉了原先的内联 640 / 85vh / 70vh）。
  */
 import type { TranslateNS } from '../client-types.ts'
 import type { SectionId } from '../../schema/types.ts'
@@ -69,7 +69,7 @@ export function SyncPushDialogs({
         open={previewOpen}
         onClose={onClosePreview}
         title={t('syncflow.pushPreviewTitle')}
-        wide
+        size="lg"
         busy={busy}
       >
         <Modal.Header
@@ -104,15 +104,14 @@ export function SyncPushDialogs({
         </Modal.Footer>
       </Modal>
 
-      {/* 推送结果（Radix Modal）：宽度 / 高度是既有值，原样保留 */}
+      {/* 推送结果（Radix Modal）：缺省 md 档，正文高度随卡片 */}
       <Modal
         open={pushReport !== null && reportView !== null}
         onClose={onCloseReport}
         title={t('push.title')}
-        cardStyle={{ width: 'min(640px, 100%)', maxHeight: '85vh' }}
       >
         <Modal.Header title={t('push.title')} closeLabel={t('common.close')} onClose={onCloseReport} />
-        <Modal.Body scroll style={{ maxHeight: '70vh' }}>
+        <Modal.Body scroll>
           {reportView !== null && (<>
             <Banner kind={reportView.kind === 'ok' ? 'ok' : reportView.kind === 'skipped' ? 'info' : 'error'}>
               {reportView.headline}

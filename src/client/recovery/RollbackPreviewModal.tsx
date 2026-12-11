@@ -32,7 +32,7 @@ export function RollbackPreviewModal({ ctrl, t, uiT }: RollbackPreviewModalProps
   } = ctrl
 
   return (
-    <Modal open={target !== null} onClose={closePreview} title={t('rollback.preview')} wide busy={busy}>
+    <Modal open={target !== null} onClose={closePreview} title={t('rollback.preview')} size="lg" busy={busy}>
       <Modal.Header
         title={t('rollback.preview.title')}
         onClose={closePreview}

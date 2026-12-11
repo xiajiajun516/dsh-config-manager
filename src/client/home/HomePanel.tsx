@@ -695,7 +695,7 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
         open={scheduleOpen}
         onClose={() => { setScheduleOpen(false) }}
         title={t('home.schedule.title')}
-        wide
+        size="lg"
       >
         <Modal.Header
           title={t('home.schedule.title')}

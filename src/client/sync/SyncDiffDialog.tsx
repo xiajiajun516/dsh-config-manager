@@ -67,7 +67,7 @@ export function SyncDiffDialog({ open, api, t, onClose }: SyncDiffDialogProps) {
   const retry = (): void => { void load() }
 
   return (
-    <Modal open={open} onClose={onClose} title={t('syncflow.diffTitle')} wide>
+    <Modal open={open} onClose={onClose} title={t('syncflow.diffTitle')} size="lg">
       <Modal.Header
         title={t('syncflow.diffTitle')}
         closeLabel={t('common.close')}

@@ -56,7 +56,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
         open={consult !== null}
         onClose={() => { if (consult?.loading !== true) setConsult(null) }}
         title={api.t('consult.title')}
-        wide
+        size="lg"
         busy={consult?.loading === true}
       >
         <Modal.Header
@@ -132,7 +132,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
         open={plan !== null}
         onClose={() => { if (!running) setPlan(null) }}
         title={t('snapshots.planTitle')}
-        wide
+        size="lg"
         busy={running}
       >
         <Modal.Header
@@ -210,7 +210,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
         )}
       </ConfirmDialog>
 
-      <Modal open={inspect !== null} onClose={() => { setInspect(null) }} title={t('backupFiles.inspect')} wide>
+      <Modal open={inspect !== null} onClose={() => { setInspect(null) }} title={t('backupFiles.inspect')} size="lg">
         <Modal.Header title={t('backupFiles.inspect')} closeLabel={t('common.close')} onClose={() => { setInspect(null) }} />
         <Modal.Body scroll>
           {inspect !== null && <div className={css.hint} data-testid="inspect-backup-name">{inspect.name}</div>}
@@ -224,7 +224,7 @@ export function LibraryActions({ api, syncApi, t, target, onDone, onChanged, onO
         </Modal.Footer>
       </Modal>
 
-      <Modal open={report !== null} onClose={() => { setReport(null) }} title={t('snapshots.reportTitle')} wide>
+      <Modal open={report !== null} onClose={() => { setReport(null) }} title={t('snapshots.reportTitle')} size="lg">
         <Modal.Header title={t('snapshots.reportTitle')} closeLabel={t('common.close')} onClose={() => { setReport(null) }} />
         <Modal.Body scroll>
           {report !== null && (

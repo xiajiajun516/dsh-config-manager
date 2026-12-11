@@ -364,7 +364,8 @@ export function RollbackReviewDialog({ sessionId, turn, port, rt, t, openChildSe
       <Dialog.Portal>
         <Dialog.Overlay className={css.dialogMask} />
         <Dialog.Content
-          className={`${css.dialogContentCenter} ${css.dialogCard} ${css.dialogWide}`}
+          className={`${css.dialogContentCenter} ${css.dialogCard}`}
+          data-size="lg"
           aria-label={rt('rollback.preview.title')}
           data-cm-dialog=""
           onEscapeKeyDown={(e) => { if (busy) e.preventDefault() }}

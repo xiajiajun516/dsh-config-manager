@@ -117,11 +117,10 @@ export function PluginUpdateDialog({
       onClose={onClose}
       title={title}
       busy={applying}
-      cardStyle={{ width: 'min(640px, 100%)', maxHeight: '85vh' }}
     >
       <Modal.Header title={title} closeLabel={t('common.close')} onClose={onClose} closeDisabled={applying} />
 
-      <Modal.Body scroll style={{ maxHeight: '60vh' }}>
+      <Modal.Body scroll>
         {/* 版本行：当前 → 目标 */}
         <div className={css.updateVersionRow}>
           <span className={css.hint}>{t('about.update.dialog.from', { current })}</span>

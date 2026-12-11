@@ -115,7 +115,7 @@ export function ChannelConfigDialog({ open, onClose, api, t, uiT, form, cloudIss
       open={open}
       onClose={onClose}
       title={t('channel.title')}
-      wide
+      size="lg"
       busy={savingConfig}
     >
       <Modal.Header

@@ -103,7 +103,7 @@ export function AutoApplyPickerDialog({
   // 不自渲染 Modal：外壳（SyncSettingsDialog）已有一个，这里只给它的 Body + Footer（见文件头）
   return (
     <>
-      <Modal.Body scroll style={{ maxHeight: '66vh' }}>
+      <Modal.Body scroll>
         <div className={css.settingsPage}>
           <div className={css.settingsGroup}>
             <div className={css.settingsGroupHead}>

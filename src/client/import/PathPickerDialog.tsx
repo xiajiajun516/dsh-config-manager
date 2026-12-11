@@ -113,9 +113,9 @@ export function PathPickerDialog({ open, api, t, startPath, onPick, onClose }: P
   const pathLabel = atRoots ? t('import.paths.picker.thisPc') : (data?.path ?? trimmedStart)
 
   return (
-    <Modal open={open} onClose={onClose} title={t('import.paths.picker.title')} wide>
+    <Modal open={open} onClose={onClose} title={t('import.paths.picker.title')} size="lg">
       <Modal.Header title={t('import.paths.picker.title')} onClose={onClose} closeLabel={t('common.close')} />
-      <Modal.Body scroll style={{ maxHeight: '56vh' }}>
+      <Modal.Body scroll>
         <div className={css.pickerPath} title={pathLabel}>{pathLabel}</div>
         {state.kind === 'loading' && <Spinner label={t('common.loading')} />}
         {state.kind === 'failed' && <Banner kind="error">{state.detail}</Banner>}

@@ -8,7 +8,7 @@
  *   4. 进度条 / 结果报告 + 自动下载提示
  *   5. 页尾「本次将导出」构成卡（Card.fillViewport + .compositionViewport 内滚；
  *      承担 DESIGN.md 的 Canvas 纪律，数字与选择器 footer 同源）
- *   6. 内容选择弹窗（Modal wide + ContentPicker）：分区 → 最小可拆单元
+ *   6. 内容选择弹窗（Modal size="lg" + ContentPicker）：分区 → 最小可拆单元
  *
  * 业务能力：
  * - 默认勾选 = 推荐分区（ExportFlow.quickSelection()，可迁移、非设备专属），之后由内容选择器调整；
@@ -529,7 +529,7 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
         open={pickerOpen}
         onClose={() => { setPickerOpen(false) }}
         title={t('picker.title')}
-        wide
+        size="lg"
       >
         <Modal.Header
           title={t('picker.title')}
