@@ -15,7 +15,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const SRC = readFileSync(new URL('./RecoveryPanel.tsx', import.meta.url), 'utf8');
+const SRC = ['./RecoveryPanel.tsx', './use-recovery-panel.ts', './RecoveryDialogs.tsx']
+  .map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 test('env-I08：回收判据是 removed，不是 ok —— 不得把「未移除」说成已回收', () => {
   assert.match(SRC, /res\.ok && res\.removed === true/, '成功判据必须同时要求 ok 与 removed');

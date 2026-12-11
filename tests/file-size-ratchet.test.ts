@@ -24,20 +24,9 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** 路径 → 行数上限（当前实测值，只许下调）。 */
 const CEILINGS: Record<string, number> = {
-  // 9239 → 9231（2026-12-08，DS-S2 分节重排）：只改注释与锚点、未动任何声明块 ——
-  // 文件头索引 16 行压到 11 行、两处多行节头各压 1 行，净 −8；棘轮只许下调，同轮跟随。
-  // 9231 → 9124（2026-12-08，DS-S2 删孤岛类）：删掉 16 个「代码零引用 + DESIGN.md 零描述」
-  // 的遗留类（16 条规则 / 91 行 + 尾随空行合计 −107），同步下调上限 —— 这是棘轮正向工作的证明：
-  // 清理让上限跟着降，而不是给人腾出继续长的空间。
-  // 9124 → 9115（2026-12-09）：15 个 `merge*` / `settingsTab*` 死类随合并面板下线一并删除
-  // （`85b3e2fc`，DESIGN.md:1087-1092 有记账），同轮把上限降到实测值。
-  // 另有 15 个孤儿类的历史见 docs/plans/2026-12-08-ui-rebuild/css-budget.md。
-  // 登记时点刻意选在任何人动样式之前：若等重构完再登记，上限就是涨完之后的数，等于给增长背书。
-  // 口径 = 本文件 lineCount()（readFileSync utf8 后按 \n 计数、末行无换行补 1），实测 9115；
-  // 不要用 PowerShell 的 Get-Content -Raw 数，同一文件它会给出 8683 等错值。
-  // 这是全仓最大的单体文件（次大 src/core/rollback-point.ts 5980），也是「样式只进一个文件」
-  // 这条硬规则的长期代价处；本重构期只准往下走。
-  'src/client/config-manager.module.css': 9115,
+  // src/client/config-manager.module.css 不再登记（2026-12-11）：原 9,393 行单体已拆为
+  // src/client/styles/{base,pages,widgets,global}/*.css（21 个分片，均 < 1,000 行）+ 41 行
+  // @import 入口清单；分片结构与单文件 1,100 行上限由 src/client/css-structure-guard.test.ts 钉住。
 
   // 1368 → 1402（2026-11-29，审计 AU-2）：带根 ref 的快照/回滚必须走「按根换门面」的解析，
   // `fileTargetFor` 改用新的 resolveFileTargetWithFs（含 import 展开成多行、一行 try 内的两次取值）；
@@ -101,7 +90,8 @@ const CEILINGS: Record<string, number> = {
   // analyzeBundleWith 并与分区提取合并成一次 inflate（新模组 core/analyzer-integrity.ts），
   // 1505 → 1368 行，已低于 1400 阈值 —— 按 F-02 的口径出表；要它重新受棘轮约束，
   // 得等它再涨回 1400 以上并同轮登记新上限。
-  'src/client/sync/SyncPanel.tsx': 1590,
+  // src/client/sync/SyncPanel.tsx 已拆为 SyncPanel + SyncDialogsHost + use-sync-panel-controller（1426 → 125 行），
+  // 移入下方 DEMOTED 防止长回。
   // src/cli/actions.ts 不再登记：2026-11-13 审计修复把只读事实层与写入门下沉到
   // src/cli/control-state.ts / src/cli/write-gates.ts，本文件 1610 → 1355 行，已低于 1400 阈值。
   // 1582 → 1530（2026-12-08，env-D09/D10 长上去后回线内）：路径格式化下沉到
@@ -131,6 +121,7 @@ function lineCount(path: string): number {
  */
 const DEMOTED: Record<string, number> = {
   'src/cli/actions.ts': 1400,     // 2026-11-13 审计修复：1610 → 1357
+  'src/client/sync/SyncPanel.tsx': 1400, // 2026-12-11 前端拆分：1426 → 125
 };
 
 test('F-01 巨型文件不得超过登记上限（棘轮只许下调）', () => {

@@ -1,0 +1,930 @@
+import { useEffect, useRef, useState } from 'react'
+import type { TranslateNS } from '../client-types.ts'
+import type { SyncPullReport, SyncPushReport } from '../../sync/sync-engine.ts'
+import type { SectionId } from '../../schema/types.ts'
+import { toast } from '../common/feedback/toast-store.ts'
+import { redact } from '../../security/redaction.ts'
+import { copyTextToClipboard } from '../common/infra/clipboard.ts'
+import { sectionLabeler } from '../common/data/section-labels.ts'
+import { runStore, toSyncStoreSlice, type SyncConfirmDecisions, type SyncStoreSlice } from '../run-store.ts'
+import type {
+  AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, SyncApi,
+  SyncPushPayload, SyncPushPreviewView, SyncStartResponse, SyncStatusResponse,
+} from './sync-api.ts'
+import { describeSyncV2Run, runV2SyncAndClassify } from './sync-entry.ts'
+import { skipReasonKey } from './history-model.ts'
+import { consumeMergeDecision } from './merge-request.ts'
+import { reportPreviewFailure } from './preview-failure.ts'
+import { savedConfigState } from './config-save-state.ts'
+import { formPatchFromStatus, markDirty, resetDirty } from './config-dirty.ts'
+import { clearedChannelFormFields, shouldDiscardSaveResult } from './config-clear-guard.ts'
+import {
+  channelMapOf, channelStateMap, computeGithubLoginView, defaultChannelSyncState,
+  githubPollMessage, isClientChannel, pushDoneToastKey, pushReportView, readStoredChannel, sectionCountsOf,
+  initialSyncSections, normalizeSessionsLimit, syncSectionOptions, writeStoredChannel, SYNC_CHANNEL_ORDER,
+  failureDetailSuffix, isAutosyncUnavailable,
+} from './sync-view.ts'
+import type {
+  ChannelSyncState, GithubLoginPhase, SyncChannel, SyncSectionOption,
+} from './sync-view.ts'
+import {
+  buildSelectionRequest, buildSyncChannelBody, buildSyncConfigBody, buildSyncPushBody,
+  channelBackfillFromStatus, channelRemoteReady, encryptToggle,
+  githubPollDecision, includeSecretsToggle, isGithubFlowInFlight, resolveInitialChannel,
+  needsSessionInventory, saveQueueOnFlush, saveQueueOnRequest, saveQueueOnSettled, syncChannelSkeletonPlan, toggleSectionSelection,
+  validateCloudForm, DEFAULT_S3_PROVIDER,
+  SYNC_CONFIG_SAVE_DEBOUNCE_MS,
+} from '../../ui/sync-settings-view.ts'
+import type { CloudFormIssue, SaveQueueState, SyncChannelSkeletonPlan, SyncFormSnapshot } from '../../ui/sync-settings-view.ts'
+import type { SelectionSection } from '../../ui/selection-model.ts'
+import type { ExportPreviewResponse } from '../api.ts'
+import { useSyncPageTopState } from './use-sync-diff.ts'
+import { useSyncV2LiveProgress } from './use-sync-progress.ts'
+
+/** P0-②：push 前预览弹窗的视图数据（持久化切片；非敏感，刷新后可恢复确认态） */
+export interface PushPreviewSlice {
+  preview: SyncPushPreviewView | null
+  open: boolean
+}
+
+interface SelectionPatch {
+  sections?: SectionId[]
+  sessionsLimit?: number
+  sessionsInclude?: string[]
+  encrypt?: boolean
+  includeSecrets?: boolean
+  deletePlugins?: boolean
+  installPlugins?: boolean
+  encryptPassword?: string
+  decryptPassword?: string
+  clearEncryptPassword?: boolean
+  clearDecryptPassword?: boolean
+}
+
+export interface SyncUiState {
+  loading: boolean
+  loadError: string | null
+  statusInfo: SyncStatusResponse | null
+  channel: SyncChannel
+  repoUrl: string
+  gitSubdir: string
+  token: string
+  webdavUrl: string
+  webdavUsername: string
+  webdavPassword: string
+  s3Provider: string
+  s3Endpoint: string
+  s3Region: string
+  s3Bucket: string
+  s3Prefix: string
+  s3AccessKeyId: string
+  s3PathStyle: boolean
+  s3Secret: string
+  gistId: string
+  gistApiBaseUrl: string
+  gistFilePrefix: string
+  gistToken: string
+  byChannel: Record<SyncChannel, ChannelSyncState>
+  catalog: SyncSectionOption[]
+  savingConfig: boolean
+  busy: 'sync' | 'push' | 'pull' | 'rollback' | 'retry' | null
+  pushReport: SyncPushReport | null
+  pushSectionCounts: Record<string, number>
+  pushPreview: PushPreviewSlice
+  pullReport: SyncPullReport | null
+  confirmSession: SyncStartResponse | null
+  confirmDecisions: SyncConfirmDecisions | null
+  rollbackOnError: boolean
+  lastRestoreId: string | null
+  error: string | null
+  github: GithubUiState
+  githubSignedIn: boolean | null
+}
+
+interface GithubUiState {
+  phase: GithubLoginPhase
+  flowId: string
+  userCode: string
+  verificationUri: string
+  interval: number
+  error: string | null
+}
+
+const initialGithub: GithubUiState = {
+  phase: 'idle', flowId: '', userCode: '', verificationUri: '', interval: 5, error: null,
+}
+
+const initial: SyncUiState = {
+  loading: true,
+  loadError: null,
+  statusInfo: null,
+  channel: readStoredChannel() ?? 'git',
+  repoUrl: '',
+  gitSubdir: '',
+  token: '',
+  webdavUrl: '',
+  webdavUsername: '',
+  webdavPassword: '',
+  s3Provider: DEFAULT_S3_PROVIDER,
+  s3Endpoint: '',
+  s3Region: '',
+  s3Bucket: '',
+  s3Prefix: '',
+  s3AccessKeyId: '',
+  s3PathStyle: false,
+  s3Secret: '',
+  gistId: '',
+  gistApiBaseUrl: '',
+  gistFilePrefix: '',
+  gistToken: '',
+  byChannel: channelStateMap(),
+  catalog: [],
+  savingConfig: false,
+  busy: null,
+  pushReport: null,
+  pushSectionCounts: {},
+  pullReport: null,
+  pushPreview: { preview: null, open: false },
+  confirmSession: null,
+  confirmDecisions: null,
+  rollbackOnError: true,
+  lastRestoreId: null,
+  error: null,
+  github: initialGithub,
+  githubSignedIn: null,
+}
+
+function storedChannelState(
+  byChannel: SyncStoreSlice['byChannel'],
+  channel: SyncChannel,
+): Partial<ChannelSyncState> | undefined {
+  return (byChannel as Partial<Record<SyncChannel, Partial<ChannelSyncState>>>)[channel]
+}
+
+function initFromStore(): SyncUiState {
+  const s: SyncStoreSlice = runStore.getSnapshot().sync
+  return {
+    ...initial,
+    channel: resolveInitialChannel(s.channel, readStoredChannel()),
+    repoUrl: s.repoUrl,
+    gitSubdir: s.gitSubdir,
+    token: s.token,
+    webdavUrl: s.webdavUrl,
+    webdavUsername: s.webdavUsername,
+    webdavPassword: s.webdavPassword,
+    byChannel: channelMapOf((ch) => ({ ...defaultChannelSyncState(), ...storedChannelState(s.byChannel, ch) })),
+    busy: s.busy,
+    savingConfig: s.savingConfig,
+    pushReport: s.pushReport,
+    pushPreview: s.pushPreview ?? { preview: null, open: false },
+    confirmSession: s.confirmSession,
+    confirmDecisions: s.confirmDecisions,
+    rollbackOnError: s.rollbackOnError,
+    lastRestoreId: s.lastRestoreId,
+    error: s.error,
+    loadError: s.loadError,
+  }
+}
+
+export function formOfSyncUiState(s: SyncUiState): SyncFormSnapshot {
+  return {
+    channel: s.channel,
+    repoUrl: s.repoUrl,
+    gitSubdir: s.gitSubdir,
+    token: s.token,
+    webdavUrl: s.webdavUrl,
+    webdavUsername: s.webdavUsername,
+    webdavPassword: s.webdavPassword,
+    s3Provider: s.s3Provider,
+    s3Endpoint: s.s3Endpoint,
+    s3Region: s.s3Region,
+    s3Bucket: s.s3Bucket,
+    s3Prefix: s.s3Prefix,
+    s3AccessKeyId: s.s3AccessKeyId,
+    s3PathStyle: s.s3PathStyle,
+    s3Secret: s.s3Secret,
+    gistId: s.gistId,
+    gistApiBaseUrl: s.gistApiBaseUrl,
+    gistFilePrefix: s.gistFilePrefix,
+    gistToken: s.gistToken,
+  }
+}
+
+export function useSyncPanelController(
+  api: SyncApi,
+  t: TranslateNS<'config-manager-sync'>,
+  cmT: TranslateNS<'config-manager'>,
+) {
+  const [state, setState] = useState<SyncUiState>(initFromStore)
+  const uiT = api.t
+  const sectionName = sectionLabeler(cmT)
+  const stateRef = useRef<SyncUiState>(state)
+  const mountedRef = useRef(true)
+  const [channelOpen, setChannelOpen] = useState(false)
+  const [saveTick, setSaveTick] = useState(0)
+  const [clearTarget, setClearTarget] = useState<SyncChannel | null>(null)
+  const [syncPhase, setSyncPhase] = useState<'preview' | 'sync' | null>(null)
+  const [forcePush, setForcePush] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<'content' | 'settings'>('content')
+  const [sessionInv, setSessionInv] = useState<ExportPreviewResponse['sections'][number] | undefined>(undefined)
+  const [sessionInvPending, setSessionInvPending] = useState(false)
+  const sessionInvFailedRef = useRef(false)
+  const sessionInvInFlightRef = useRef(false)
+
+  const fetchSessionInventory = async (): Promise<void> => {
+    if (sessionInv !== undefined || sessionInvInFlightRef.current || sessionInvFailedRef.current) return
+    sessionInvInFlightRef.current = true
+    setSessionInvPending(true)
+    try {
+      const result = await api.exportPreview(['sessions'])
+      const node = result.sections.find((s) => s.section === 'sessions')
+      if (node === undefined) sessionInvFailedRef.current = true
+      else setSessionInv(node)
+    } catch {
+      sessionInvFailedRef.current = true
+    } finally {
+      sessionInvInFlightRef.current = false
+      setSessionInvPending(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!settingsOpen || settingsTab !== 'content') return
+    if (!needsSessionInventory(state.byChannel[state.channel].syncSections)) return
+    void fetchSessionInventory()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsOpen, settingsTab, state.byChannel[state.channel].syncSections])
+
+  const openSyncSettingsFor = (channel: SyncChannel, tab: 'content' | 'settings' = 'content'): void => {
+    switchChannel(channel)
+    setSettingsTab(tab)
+    setSettingsOpen(true)
+  }
+
+  const setSessionsInclude = (channel: SyncChannel, ids: string[]): void => {
+    patchChannelOf(channel, { sessionsInclude: ids })
+    void saveSelection(channel, { sessionsInclude: ids })
+  }
+
+  const commit = (next: SyncUiState): void => {
+    stateRef.current = next
+    if (mountedRef.current) setState(next)
+    runStore.patch({ sync: toSyncStoreSlice(next) })
+    runStore.patchSyncPasswords({ token: next.token, webdavPassword: next.webdavPassword })
+  }
+  const patch = (p: Partial<SyncUiState>): void => commit({ ...stateRef.current, ...p })
+  const patchChannelState = (ch: SyncChannel, p: Partial<ChannelSyncState>): void => commit({
+    ...stateRef.current,
+    byChannel: {
+      ...stateRef.current.byChannel,
+      [ch]: { ...stateRef.current.byChannel[ch], ...p },
+    },
+  })
+  const channelStateOf = (channel: SyncChannel = state.channel): ChannelSyncState => state.byChannel[channel]
+  const patchChannelOf = (channel: SyncChannel, p: Partial<ChannelSyncState>): void => patchChannelState(channel, p)
+  const patchChannel = (p: Partial<ChannelSyncState>): void => patchChannelOf(state.channel, p)
+  const chState: ChannelSyncState = channelStateOf()
+
+  const sessionPickerNode: SelectionSection | undefined = sessionInv === undefined
+    ? undefined
+    : {
+        section: 'sessions',
+        count: sessionInv.count,
+        sizeBytes: sessionInv.sizeBytes,
+        units: sessionInv.items,
+        portability: 'deviceSpecific',
+        sensitive: true,
+      }
+
+  const patchGithub = (p: Partial<GithubUiState>): void => commit({
+    ...stateRef.current,
+    github: { ...stateRef.current.github, ...p },
+  })
+  const githubPollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const saveQueueRef = useRef<SaveQueueState>({ inFlight: false, pending: null })
+  const dirtyRef = useRef<Set<string>>(new Set())
+  const epochRef = useRef(0)
+  const dropPendingSave = (keepInFlight: boolean): void => {
+    if (saveTimer.current !== null) { clearTimeout(saveTimer.current); saveTimer.current = null }
+    saveQueueRef.current = { inFlight: keepInFlight && saveQueueRef.current.inFlight, pending: null }
+  }
+  const loadingSnapshotsRef = useRef<Record<SyncChannel, boolean>>(channelMapOf(() => false))
+
+  const loadStatus = async (): Promise<void> => {
+    patch({ loading: true, loadError: null })
+    try {
+      const info = await api.status()
+      const savedTransport = info.transport?.type
+      const savedChannel: SyncChannel = isClientChannel(savedTransport) ? savedTransport : 'git'
+      const remembered: SyncChannel | null = isClientChannel(info.lastSyncChannel) ? info.lastSyncChannel : readStoredChannel()
+      const catalog = info.syncSections !== undefined ? syncSectionOptions(info.syncSections, uiT) : []
+      const selByCh = info.syncSelectionByChannel
+      const autoByCh = info.autosyncByChannel
+      const credByCh = info.syncCredentialsByChannel
+      const backfill = (ch: SyncChannel): Partial<ChannelSyncState> => {
+        const sel = selByCh?.[ch]
+        return channelBackfillFromStatus({
+          selection: sel,
+          autosync: autoByCh?.[ch],
+          credentials: credByCh?.[ch],
+          persistedSections: initialSyncSections(sel, info.syncSections ?? []),
+          sessionsLimit: normalizeSessionsLimit(sel?.sessionsLimit),
+        })
+      }
+      patch({
+        loading: false,
+        statusInfo: info,
+        channel: remembered ?? savedChannel,
+        catalog,
+        byChannel: channelMapOf((ch) => ({ ...stateRef.current.byChannel[ch], ...backfill(ch) })),
+        ...formPatchFromStatus(info, dirtyRef.current),
+      })
+      if (autoByCh === undefined) {
+        void loadAutosync()
+      }
+      const activeCh = remembered ?? savedChannel
+      if (info.configured && channelRemoteReady({ ...formOfSyncUiState(stateRef.current), channel: activeCh })) {
+        void loadSnapshots(undefined, activeCh)
+      }
+      void validateGithub()
+    } catch (err) {
+      patch({ loading: false, loadError: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  const loadAutosync = async (): Promise<void> => {
+    try {
+      const all = await api.autosyncStatusAll()
+      for (const ch of SYNC_CHANNEL_ORDER) {
+        const st = all[ch]
+        if (st !== undefined) {
+          patchChannelState(ch, {
+            autosync: st, autosyncEnabled: st.enabled, autosyncInterval: st.interval,
+            autosyncRealtime: st.realtime ?? true,
+          })
+        }
+      }
+    } catch (err) {
+      toast.error(t('toast.autosyncLoadFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
+    }
+  }
+
+  const announceUnreadable = (unreadable: { file: string; reason: string }[] | undefined): void => {
+    if (unreadable !== undefined && unreadable.length > 0) {
+      toast.error(t('toast.snapshotsUnreadable', { n: String(unreadable.length) }))
+    }
+  }
+
+  const loadSnapshots = async (urlOverride?: string, channelOverride?: SyncChannel, announce = false): Promise<void> => {
+    const ch = channelOverride ?? stateRef.current.channel
+    if (loadingSnapshotsRef.current[ch]) return
+    loadingSnapshotsRef.current[ch] = true
+    patchChannelState(ch, { loadingSnapshots: true })
+    try {
+      const s = stateRef.current
+      const form: SyncFormSnapshot = ch === 'webdav' && urlOverride !== undefined
+        ? { ...formOfSyncUiState(s), channel: 'webdav', webdavUrl: urlOverride }
+        : { ...formOfSyncUiState(s), channel: ch }
+      if (!channelRemoteReady(form)) return
+      const res = await api.snapshotsList(buildSyncChannelBody(form))
+      patchChannelState(ch, { snapshots: res.snapshots, unreadableSnapshots: res.unreadable ?? [] })
+      announceUnreadable(res.unreadable)
+      if (announce) toast.ok(t('toast.snapshotsRefreshed'))
+    } catch (err) {
+      toast.error(t('toast.snapshotsLoadFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
+    } finally {
+      loadingSnapshotsRef.current[ch] = false
+      patchChannelState(ch, { loadingSnapshots: false })
+    }
+  }
+
+  useEffect(() => {
+    void (async () => {
+      await loadStatus()
+      if (consumeMergeDecision() > 0) void runSyncSmart(stateRef.current.channel)
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => () => {
+    mountedRef.current = false
+    if (githubPollTimer.current !== null) clearTimeout(githubPollTimer.current)
+    if (saveTimer.current !== null) {
+      clearTimeout(saveTimer.current)
+      saveTimer.current = null
+    }
+    const pending = saveQueueRef.current.pending
+    if (pending !== null) {
+      void api.saveConfig(pending).catch(() => { /* 已卸载：静默 */ })
+    }
+    runStore.patch({ sync: toSyncStoreSlice(stateRef.current) })
+  }, [])
+
+  const payload = (): SyncPushPayload => buildSyncChannelBody(formOfSyncUiState(state))
+  const buildConfigPayload = (s: SyncUiState): SyncPushPayload | null => buildSyncConfigBody(formOfSyncUiState(s))
+
+  const doSaveConfig = async (payloadToSave: SyncPushPayload): Promise<void> => {
+    const decision = saveQueueOnRequest(saveQueueRef.current, payloadToSave)
+    saveQueueRef.current = decision.state
+    if (decision.action === 'queue') return
+    patch({ savingConfig: true })
+    const sendEpoch = epochRef.current
+    let stale = false
+    try {
+      const saved = await api.saveConfig(payloadToSave)
+      stale = shouldDiscardSaveResult(sendEpoch, epochRef.current)
+      if (stale) {
+        if (!saveQueueRef.current.inFlight) patch({ savingConfig: false })
+      } else {
+        const s = stateRef.current
+        const next: SyncUiState = { ...s, ...savedConfigState(s, saved, payloadToSave) }
+        commit(next)
+        dirtyRef.current = resetDirty()
+        setSaveTick((n) => n + 1)
+        if (payloadToSave.transport === 'git' && saved.credentialConfigured) void validateGithub()
+      }
+    } catch (err) {
+      toast.error(t('toast.configSaveFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
+      patch({ savingConfig: false })
+    } finally {
+      if (!stale) {
+        const settled = saveQueueOnSettled(saveQueueRef.current)
+        saveQueueRef.current = settled.state
+        if (settled.next !== null) void doSaveConfig(settled.next)
+      }
+    }
+  }
+
+  const scheduleConfigSave = (): void => {
+    const payloadToSave = buildConfigPayload(stateRef.current)
+    saveQueueRef.current = { ...saveQueueRef.current, pending: payloadToSave }
+    if (saveTimer.current !== null) clearTimeout(saveTimer.current)
+    if (payloadToSave === null) {
+      saveTimer.current = null
+      return
+    }
+    saveTimer.current = setTimeout(() => {
+      saveTimer.current = null
+      flushConfigSave()
+    }, SYNC_CONFIG_SAVE_DEBOUNCE_MS)
+  }
+
+  const flushConfigSave = (): void => {
+    if (saveTimer.current !== null) {
+      clearTimeout(saveTimer.current)
+      saveTimer.current = null
+    }
+    const flushed = saveQueueOnFlush(saveQueueRef.current, buildConfigPayload(stateRef.current))
+    saveQueueRef.current = flushed.state
+    if (flushed.payload === null) return
+    void doSaveConfig(flushed.payload)
+  }
+
+  const onChannelCleared = (channel: SyncChannel): void => {
+    setClearTarget(null)
+    dropPendingSave(false)
+    epochRef.current += 1
+    dirtyRef.current = resetDirty()
+    if (channel === 'git' && githubPollTimer.current !== null) {
+      clearTimeout(githubPollTimer.current)
+      githubPollTimer.current = null
+    }
+    patch({
+      ...(channel === 'git' ? { githubSignedIn: false, github: initialGithub } : {}),
+      ...clearedChannelFormFields(channel),
+    })
+    patchChannelOf(channel, { snapshots: [], selectedSnapshotId: '' })
+    void loadStatus()
+  }
+
+  const runGithubStart = async (): Promise<void> => {
+    patchGithub({ phase: 'starting', error: null })
+    try {
+      const info = await api.githubStart()
+      patchGithub({
+        phase: 'waiting',
+        flowId: info.flowId,
+        userCode: info.userCode,
+        verificationUri: info.verificationUri,
+        interval: info.interval,
+      })
+      void copyTextToClipboard(info.userCode).then((ok) => {
+        if (ok) toast.ok(t('toast.githubCodeCopied', { code: info.userCode }))
+        else toast.warn(t('toast.githubCodeCopyFailed'))
+      })
+      scheduleGithubPoll(info.flowId, Math.max(info.interval, 1) * 1000)
+    } catch (err) {
+      patchGithub({ phase: 'error', error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  const scheduleGithubPoll = (flowId: string, delayMs: number): void => {
+    if (githubPollTimer.current !== null) clearTimeout(githubPollTimer.current)
+    githubPollTimer.current = setTimeout(() => { void runGithubPoll(flowId) }, delayMs)
+  }
+
+  const runGithubPoll = async (flowId: string): Promise<void> => {
+    patchGithub({ phase: 'polling' })
+    try {
+      const poll = await api.githubPoll(flowId)
+      const decision = githubPollDecision(poll, state.github.interval)
+      if (decision.phase === 'waiting') {
+        patchGithub({ phase: 'waiting' })
+        scheduleGithubPoll(flowId, decision.delayMs ?? 0)
+        return
+      }
+      const message = githubPollMessage(poll, uiT)
+      if (poll.status === 'success') {
+        patch({ githubSignedIn: true, github: { ...stateRef.current.github, phase: 'success', error: null } })
+        toast.ok(message)
+        void loadStatus()
+      } else {
+        patchGithub({ phase: 'error', error: message })
+      }
+    } catch (err) {
+      patchGithub({ phase: 'error', error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  const runGithubCancel = async (): Promise<void> => {
+    if (githubPollTimer.current !== null) {
+      clearTimeout(githubPollTimer.current)
+      githubPollTimer.current = null
+    }
+    const flowId = state.github.flowId
+    patchGithub(initialGithub)
+    if (flowId !== '') {
+      try { await api.githubCancel(flowId) } catch { /* 取消失败无需打扰用户 */ }
+    }
+  }
+
+  const validateGithub = async (force = false): Promise<void> => {
+    if (force !== true && stateRef.current.githubSignedIn === true) return
+    try {
+      const res = await api.githubValidate()
+      patch({ githubSignedIn: res.configured && res.valid })
+    } catch {
+      // 校验失败维持现状
+    }
+  }
+
+  const openChannelDialogFor = (channel: SyncChannel): void => {
+    switchChannel(channel)
+    setChannelOpen(true)
+    const credMissing = channel === 'git' && stateRef.current.statusInfo?.credentialConfigured !== true
+    if (stateRef.current.githubSignedIn === null || credMissing) void validateGithub(credMissing)
+  }
+
+  const closeChannelDialog = (): void => {
+    if (stateRef.current.savingConfig) return
+    const phase = stateRef.current.github.phase
+    if (phase === 'starting' || phase === 'waiting' || phase === 'polling') {
+      void runGithubCancel()
+    }
+    dirtyRef.current = resetDirty(); setChannelOpen(false)
+  }
+
+  const onFormChange = (p: Partial<SyncUiState>): void => {
+    dirtyRef.current = markDirty(dirtyRef.current, Object.keys(p))
+    patch(p)
+    scheduleConfigSave()
+  }
+
+  const buildPushPayload = (): SyncPushPayload & { encryptPassword?: string } =>
+    buildSyncPushBody(formOfSyncUiState(state), chState)
+
+  const closePushPreview = (): void => { patch({ pushPreview: { preview: null, open: false } }) }
+  const closePushReport = (): void => { patch({ pushReport: null }) }
+
+  const runPushPreview = async (): Promise<void> => {
+    patch({ busy: 'push', pushReport: null })
+    try {
+      await persistEncryptPassword()
+      const preview = await api.pushPreview(buildPushPayload())
+      patch({ busy: null, pushPreview: { preview, open: true } })
+    } catch (err) {
+      patch({ busy: null })
+      toast.error(t('toast.pushPreviewFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
+    }
+  }
+
+  const runPush = async (): Promise<void> => {
+    const pushSectionCounts = sectionCountsOf(stateRef.current.pushPreview.preview?.sections)
+    patch({ busy: 'push', pushReport: null, pushSectionCounts })
+    try {
+      await persistEncryptPassword()
+      const report = await api.push({ ...buildPushPayload(), ...(forcePush ? { force: true } : {}) })
+      patch({
+        busy: null, pushReport: report, pushPreview: { preview: null, open: false },
+        ...(report.ok ? { token: '', webdavPassword: '' } : {}),
+      })
+      if (report.ok) {
+        patchChannel({ encryptPassword: '', encryptPasswordConfirm: '' })
+        toast.ok(t(pushDoneToastKey(report.skipped)))
+        void loadSnapshots()
+      } else {
+        toast.error(t('toast.pushFailed'))
+      }
+    } catch (err) {
+      patch({ busy: null })
+      toast.error(t('toast.pushFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
+    }
+  }
+
+  const saveSelection = async (channel: SyncChannel = stateRef.current.channel, p: SelectionPatch = {}): Promise<void> => {
+    const ch = channel
+    const cur = stateRef.current.byChannel[ch]
+    try {
+      const res = await api.saveSelection(buildSelectionRequest(ch, cur, p))
+      patchChannelState(ch, {
+        encryptPasswordSaved: res.encryptPasswordConfigured === true,
+        decryptPasswordSaved: res.decryptPasswordConfigured === true,
+      })
+    } catch (err) {
+      toast.error(t('toast.selectionSaveFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
+    }
+  }
+
+  const toggleSyncSection = (channel: SyncChannel, id: SectionId, checked: boolean): void => {
+    const cur = stateRef.current.byChannel[channel].syncSections
+    const next = toggleSectionSelection(cur, id, checked)
+    patchChannelOf(channel, { syncSections: next })
+    void saveSelection(channel, { sections: next })
+  }
+
+  const setSessionsLimit = (channel: SyncChannel, value: number): void => {
+    const next = normalizeSessionsLimit(value)
+    patchChannelOf(channel, { sessionsLimit: next })
+    void saveSelection(channel, { sessionsLimit: next })
+  }
+
+  const setEncrypt = (channel: SyncChannel, next: boolean): void => {
+    const linked = encryptToggle(next, channelStateOf(channel))
+    patchChannelOf(channel, linked.channelPatch)
+    void saveSelection(channel, linked.selectionPatch)
+  }
+
+  const setPluginSwitch = (channel: SyncChannel, key: 'deletePlugins' | 'installPlugins', next: boolean): void => {
+    const patch: SelectionPatch = key === 'deletePlugins' ? { deletePlugins: next } : { installPlugins: next }
+    patchChannelOf(channel, patch)
+    void saveSelection(channel, patch)
+  }
+
+  const setIncludeSecrets = (channel: SyncChannel, next: boolean): void => {
+    const linked = includeSecretsToggle(next, channelStateOf(channel))
+    patchChannelOf(channel, linked.channelPatch)
+    void saveSelection(channel, linked.selectionPatch)
+  }
+
+  const persistEncryptPassword = async (channel: SyncChannel = stateRef.current.channel): Promise<void> => {
+    const cs = stateRef.current.byChannel[channel]
+    if (cs.encryptPassword === '' || cs.encryptPassword !== cs.encryptPasswordConfirm) return
+    await saveSelection(channel, { encryptPassword: cs.encryptPassword })
+  }
+
+  const persistDecryptPassword = async (channel: SyncChannel = stateRef.current.channel): Promise<void> => {
+    const cs = stateRef.current.byChannel[channel]
+    if (cs.decryptPassword === '') return
+    await saveSelection(channel, { decryptPassword: cs.decryptPassword })
+  }
+
+  const clearSavedDecryptPassword = (channel: SyncChannel = stateRef.current.channel): void => {
+    patchChannelOf(channel, { decryptPassword: '', decryptPasswordSaved: false })
+    void saveSelection(channel, { clearDecryptPassword: true })
+  }
+
+  const runSync = async (snapshotId?: string): Promise<void> => {
+    if (state.confirmSession !== null) {
+      try { await api.cancel(state.confirmSession.syncSessionId) } catch { /* 尽力清理 */ }
+    }
+    patch({ busy: 'sync', confirmSession: null, confirmDecisions: null, lastRestoreId: null })
+    try {
+      await persistDecryptPassword()
+      const decrypt = chState.decryptPassword !== '' ? { decryptPassword: chState.decryptPassword } : {}
+      const session = await api.sync({
+        ...payload(),
+        ...(snapshotId !== undefined && snapshotId !== '' ? { snapshotId } : {}),
+        ...decrypt,
+        sessionFormatDisposition: 'guide',
+      })
+      if (!session.ok) {
+        patch({ busy: null })
+        reportPreviewFailure(session, t)
+        return
+      }
+      patch({ busy: null, confirmSession: session, confirmDecisions: null, token: '', webdavPassword: '' })
+      runStore.patch({ task: { kind: 'sync-merge', origin: 'sync' } })
+      patchChannel({ decryptPassword: '' })
+      void loadSnapshots()
+    } catch (err) {
+      patch({ busy: null })
+      toast.error(t('toast.syncStartFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
+    }
+  }
+
+  const runSyncSmart = async (channel: SyncChannel): Promise<void> => {
+    const selectedId = channelStateOf(channel).selectedSnapshotId
+    if (selectedId !== '') {
+      switchChannel(channel)
+      await runSync(selectedId)
+      return
+    }
+    patch({ busy: 'sync' })
+    setSyncPhase('preview')
+    try {
+      await dispatchSmartSync(channel)
+    } finally {
+      setSyncPhase(null)
+      patch({ busy: null })
+    }
+  }
+
+  const retryUnlanded = async (channel: SyncChannel): Promise<void> => {
+    patch({ busy: 'retry' })
+    try {
+      const res = await api.autosyncRun(channel)
+      if (res.status === 'failed' || res.status === 'partial') toast.error(t(res.status === 'partial' ? 'channel.autosyncPartial' : 'channel.autosyncFailed') + failureDetailSuffix(res.error, t('common.labelSeparator')))
+      if (res.status === 'skipped') toast.info(t(skipReasonKey(res.skipReason) ?? 'history.autosyncReasonUnknown'))
+      await loadStatus()
+    } catch (err) {
+      const missing = isAutosyncUnavailable(err)
+      toast.error(t(missing ? 'toast.autosyncRunUnavailable' : 'toast.autosyncRunFailed') + failureDetailSuffix(missing ? '' : err, t('common.labelSeparator')))
+    } finally {
+      patch({ busy: null })
+    }
+  }
+
+  const dispatchSmartSync = async (channel: SyncChannel): Promise<void> => {
+    switchChannel(channel)
+    const staleConfirm = stateRef.current.confirmSession
+    if (staleConfirm !== null) {
+      try { await api.cancel(staleConfirm.syncSessionId) } catch { /* 尽力清理 */ }
+      patch({ confirmSession: null, confirmDecisions: null })
+    }
+    const sections = channelStateOf(channel).syncSections
+    if (sections.length === 0) { toast.error(t('mode.atLeastOne')); return }
+    setSyncPhase('sync')
+    try {
+      const call = await runV2SyncAndClassify(api, sections)
+      const notice = describeSyncV2Run(call.summary, t)
+      if (notice.tone === 'ok') toast.ok(notice.text)
+      else if (notice.tone === 'info') toast.info(notice.text)
+      else toast.error(notice.text)
+      await loadStatus()
+    } catch (err) {
+      toast.error(t('toast.syncV2Unavailable', { reason: redact(err instanceof Error ? err.message : String(err)) }))
+    }
+  }
+
+  const switchChannel = (ch: SyncChannel): void => {
+    if (ch === state.channel || state.busy !== null) return
+    patch({ channel: ch })
+    dirtyRef.current = resetDirty()
+    writeStoredChannel(ch)
+    void api.saveUiPrefs({ lastSyncChannel: ch }).catch(() => { /* 保存失败不阻断切换 */ })
+    void loadSnapshots(undefined, ch)
+  }
+
+  const toggleAutosync = async (channel: SyncChannel, enabled: boolean): Promise<void> => {
+    patchChannelOf(channel, { autosyncEnabled: enabled })
+    try {
+      const updated = await api.autosyncUpdate({ transport: channel, enabled, interval: channelStateOf(channel).autosyncInterval })
+      patchChannelOf(channel, { autosync: updated, autosyncEnabled: updated.enabled, autosyncInterval: updated.interval })
+      toast.ok(t('toast.autosyncUpdated'))
+    } catch (err) {
+      toast.error(t('toast.autosyncUpdateFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
+    }
+  }
+
+  const updateAutosyncInterval = async (channel: SyncChannel, interval: AutosyncInterval): Promise<void> => {
+    patchChannelOf(channel, { autosyncInterval: interval })
+    try {
+      const updated = await api.autosyncUpdate({ transport: channel, enabled: channelStateOf(channel).autosyncEnabled, interval })
+      patchChannelOf(channel, { autosync: updated, autosyncEnabled: updated.enabled, autosyncInterval: updated.interval })
+      toast.ok(t('toast.autosyncUpdated'))
+    } catch (err) {
+      toast.error(t('toast.autosyncUpdateFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
+    }
+  }
+
+  const updateAutosyncOptions = async (
+    channel: SyncChannel,
+    optionsPatch: { realtime?: boolean; autoApplyTier?: AutosyncAutoApplyTier; conflictPolicy?: AutosyncConflictPolicy; autoApplySections?: SectionId[]; rollbackOnError?: boolean },
+  ): Promise<boolean> => {
+    const cs = channelStateOf(channel)
+    if (optionsPatch.realtime !== undefined) patchChannelOf(channel, { autosyncRealtime: optionsPatch.realtime })
+    try {
+      const updated = await api.autosyncUpdate({
+        transport: channel,
+        enabled: cs.autosyncEnabled,
+        interval: cs.autosyncInterval,
+        ...optionsPatch,
+      })
+      patchChannelOf(channel, {
+        autosync: updated,
+        autosyncEnabled: updated.enabled,
+        autosyncInterval: updated.interval,
+        autosyncRealtime: updated.realtime ?? true,
+      })
+      toast.ok(t('toast.autosyncUpdated'))
+      return true
+    } catch (err) {
+      toast.error(t('toast.autosyncUpdateFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
+      return false
+    }
+  }
+
+  const remoteReadyOf = (channel: SyncChannel): boolean => channelRemoteReady({ ...formOfSyncUiState(state), channel })
+  const cloudIssues: CloudFormIssue[] = validateCloudForm(formOfSyncUiState(state))
+  const pushView = pushReportView(state.pushReport, uiT, state.pushSectionCounts)
+  const githubView = computeGithubLoginView(
+    state.github.phase, state.github.userCode, state.github.verificationUri, state.github.error, uiT,
+  )
+  const githubBusy = isGithubFlowInFlight(state.github.phase)
+
+  const [channelExpanded, setChannelExpanded] = useState<Partial<Record<SyncChannel, boolean>>>({})
+  const [diffOpen, setDiffOpen] = useState(false)
+  const [restoreOpen, setRestoreOpen] = useState(false)
+  const isChannelExpanded = (c: SyncChannel): boolean => channelExpanded[c] ?? (c === state.channel)
+  const toggleChannelExpanded = (c: SyncChannel): void => {
+    setChannelExpanded((prev) => ({ ...prev, [c]: !(prev[c] ?? (c === state.channel)) }))
+  }
+  const channelContentId = (c: SyncChannel): string => 'sync-channel-' + c
+
+  const pageTop = useSyncPageTopState(api, state.statusInfo, state.channel, state.busy === 'sync')
+  const liveProgress = useSyncV2LiveProgress(api, state.busy === 'sync')
+  const channelSkeleton: SyncChannelSkeletonPlan | null =
+    state.loading && state.statusInfo === null ? syncChannelSkeletonPlan({ form: formOfSyncUiState(state), channel: state.channel }) : null
+
+  return {
+    state,
+    uiT,
+    sectionName,
+    chState,
+    channelStateOf,
+    patchChannelOf,
+    channelOpen,
+    saveTick,
+    clearTarget,
+    setClearTarget,
+    syncPhase,
+    forcePush,
+    setForcePush,
+    settingsOpen,
+    setSettingsOpen,
+    settingsTab,
+    sessionPickerNode,
+    sessionInvPending,
+    sessionInvFailed: sessionInvFailedRef.current,
+    saveQueueRef,
+    dropPendingSave,
+    loadStatus,
+    loadSnapshots,
+    onChannelCleared,
+    runGithubStart,
+    runGithubCancel,
+    openChannelDialogFor,
+    closeChannelDialog,
+    onFormChange,
+    openSyncSettingsFor,
+    closePushPreview,
+    closePushReport,
+    runPushPreview,
+    runPush,
+    toggleSyncSection,
+    setSessionsLimit,
+    setSessionsInclude,
+    setEncrypt,
+    setPluginSwitch,
+    setIncludeSecrets,
+    persistEncryptPassword,
+    persistDecryptPassword,
+    clearSavedDecryptPassword,
+    runSync,
+    runSyncSmart,
+    retryUnlanded,
+    switchChannel,
+    toggleAutosync,
+    updateAutosyncInterval,
+    updateAutosyncOptions,
+    remoteReadyOf,
+    cloudIssues,
+    pushView,
+    githubView,
+    githubBusy,
+    diffOpen,
+    setDiffOpen,
+    restoreOpen,
+    setRestoreOpen,
+    isChannelExpanded,
+    toggleChannelExpanded,
+    channelContentId,
+    pageTop,
+    liveProgress,
+    channelSkeleton,
+  }
+}
+
+export type SyncPanelController = ReturnType<typeof useSyncPanelController>

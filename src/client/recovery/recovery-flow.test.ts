@@ -65,7 +65,7 @@ test('R-F6：第一态全部 todo 除首步；终态前四步 done', () => {
 test('R-F7：RecoveryPanel 真的把 4 个真实状态字段接进 recoveryFlowSteps 并渲染 Stepper', async () => {
   const fs = await import('node:fs')
   const { fileURLToPath } = await import('node:url')
-  const src = fs.readFileSync(fileURLToPath(new URL('./RecoveryPanel.tsx', import.meta.url)), 'utf8')
+  const src = fs.readFileSync(fileURLToPath(new URL('./RecoveryIncidentSection.tsx', import.meta.url)), 'utf8')
 
   assert.match(src, /import \{[^}]*\bStepper\b[^}]*\} from '\.\.\/common\/primitives\/ui\.tsx'/, '必须从共享原语引入 Stepper，不得自绘')
   assert.match(src, /<Stepper\b/, '必须真的渲染 Stepper')

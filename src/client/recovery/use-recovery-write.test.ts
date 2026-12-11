@@ -218,11 +218,11 @@ test('env-I11：writeFamilyOf 覆盖每一个 WRITE_KEY，且未知 key 自成�
 
 test('env-I11 源码守卫：组件读集合（useRecoveryWriteKeys + includes），不退回单 key 比较', () => {
   const files = {
-    'RecoveryPanel.tsx': 'RecoveryPanel.tsx',
-    'RollbackCard.tsx': 'RollbackCard.tsx',
+    'use-recovery-panel.ts': 'use-recovery-panel.ts',
+    'use-rollback-ledger.ts': 'use-rollback-ledger.ts',
     'SessionLayoutSection.tsx': 'SessionLayoutSection.tsx',
     'SessionHealthDialog.tsx': 'SessionHealthDialog.tsx',
-    'DiskUsageCard.tsx': '../../client/environment/maintenance/DiskUsageCard.tsx',
+    'DiskUsageCard.tsx': 'DiskUsageCard.tsx',
   } as const;
   const read = (rel: string): string => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
@@ -236,7 +236,7 @@ test('env-I11 源码守卫：组件读集合（useRecoveryWriteKeys + includes�
   }
 
   // RecoveryPanel 的按钮 disabled 必须走「同族有在飞」的聚合（anyWrite 或 lockBusy/safeModeBusy）
-  const panel = read(files['RecoveryPanel.tsx']);
+  const panel = read('RecoveryPanel.tsx');
   assert.ok(
     (panel.match(/disabled=\{anyWrite\}/g) ?? []).length >= 4,
     'RecoveryPanel 至少 4 个写按钮按在飞状态禁用',

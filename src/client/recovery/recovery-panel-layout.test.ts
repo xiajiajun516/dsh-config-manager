@@ -12,6 +12,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { loadBundledCss } from '../../../scripts/css-bundle.mjs';
 
 const SOURCE_PATH = 'src/client/recovery/RecoveryPanel.tsx';
 
@@ -73,7 +74,13 @@ test('布局守卫：小节用卡片容器 + groupLabel 标题 + snapshotList/re
   );
 });
 
-const ROLLBACK_CARD_PATH = 'src/client/recovery/RollbackCard.tsx';
+const ROLLBACK_CARD_PATHS = [
+  'src/client/recovery/RollbackCard.tsx',
+  'src/client/recovery/RollbackLedgerModal.tsx',
+  'src/client/recovery/RollbackPreviewModal.tsx',
+  'src/client/recovery/use-rollback-ledger.ts',
+];
+const readRollbackModule = (): string => ROLLBACK_CARD_PATHS.map((p) => readFileSync(p, 'utf8')).join('\n');
 
 /* ---------------------------------------------- 回滚点时间线（2026-10-11 布局重构） */
 
@@ -93,7 +100,7 @@ const ROLLBACK_CARD_PATH = 'src/client/recovery/RollbackCard.tsx';
  *  ④ 台账与预览两个长列表仍限高内滚。
  */
 test('布局守卫：回滚点时间线 = 分组卡 + 两行式行卡（禁止退回 actionRow 字墙）', () => {
-  const src = readFileSync(ROLLBACK_CARD_PATH, 'utf8');
+  const src = readRollbackModule();
   for (const cls of [
     'rollbackGroup', 'rollbackGroupHead', 'rollbackGroupTitle',
     'rollbackPoints', 'rollbackPoint', 'rollbackPointTop', 'rollbackPointMeta',
@@ -124,7 +131,7 @@ test('布局守卫：回滚点时间线 = 分组卡 + 两行式行卡（禁止�
  * 谁把折叠加回来、或把台账塞回卡内正文，这里直接红灯。
  */
 test('两块诊断卡退出折叠：卡头无 FoldToggle/Collapse，回滚台账在条件挂载的弹窗内', () => {
-  const rollback = readFileSync(ROLLBACK_CARD_PATH, 'utf8');
+  const rollback = readRollbackModule();
   const sessions = functionBody('SessionHealthCard');
 
   for (const [name, src] of [['RollbackCard', rollback], ['SessionHealthCard', sessions]] as const) {
@@ -137,7 +144,7 @@ test('两块诊断卡退出折叠：卡头无 FoldToggle/Collapse，回滚台账
   assert.ok(rollback.includes("t('rollback.dialog.open')"), '卡上必须留一颗打开台账的按钮');
   assert.match(
     rollback,
-    /\{open && \(\s*<Modal open[\s\S]{0,400}title=\{t\('rollback\.dialog\.title'\)\}/,
+    /\{open && <RollbackLedgerModal[\s\S]*?<Modal open[\s\S]{0,400}title=\{t\('rollback\.dialog\.title'\)\}/,
     '台账必须进弹窗，且只在打开时挂载（关闭即卸载）',
   );
   assert.ok(rollback.includes('<Modal.Body scroll>'), '台账列表必须在弹窗正文内（限高内滚，不撑长页面）');
@@ -154,7 +161,7 @@ test('两块诊断卡退出折叠：卡头无 FoldToggle/Collapse，回滚台账
  *  ③ 预览弹窗正文必须包在 `Modal.Body` 里（否则文字与按钮贴边 —— 用户截图实证）。
  */
 test('台账弹窗分栏 / 刷新不抖 / 预览留白（2026-10-12 用户要求）', () => {
-  const src = readFileSync(ROLLBACK_CARD_PATH, 'utf8');
+  const src = readRollbackModule();
   for (const cls of ['rollbackLedger', 'rollbackSessions', 'rollbackSessionItem', 'rollbackSessionId', 'rollbackSessionMeta', 'rollbackLedgerMain']) {
     assert.ok(src.includes('css.' + cls), '分栏必须用 .' + cls + '（左栏会话列表 + 右栏回滚点）');
   }
@@ -168,7 +175,7 @@ test('台账弹窗分栏 / 刷新不抖 / 预览留白（2026-10-12 用户要求
   // ③ 预览弹窗正文留白（两个弹窗的正文都必须包在 Modal.Body 里）
   assert.ok((src.match(/<Modal.Body scroll>/g) ?? []).length >= 2, '台账与预览两个弹窗的正文都必须包在 Modal.Body 里');
   // ④ 弹窗高度**锁死**（2026-10-12 用户第二条反馈：切换对话 / 选到点数很少的会话时不得变高变矮）
-  const cssSheet = readFileSync('src/client/config-manager.module.css', 'utf8');
+  const cssSheet = loadBundledCss('src/client/config-manager.module.css');
   const ledgerRule = /\.rollbackLedger \{[^}]*\}/.exec(cssSheet)?.[0] ?? '';
   assert.match(ledgerRule, /height: 340px/, '分栏容器必须锁死高度（否则弹窗重排 = 整页抖动）');
   const sessionsRule = /\.rollbackSessions \{[^}]*\}/.exec(cssSheet)?.[0] ?? '';
