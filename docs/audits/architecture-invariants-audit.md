@@ -132,6 +132,8 @@
 
 **裁决**：落 `docs/architecture/`，理由有三——① 当轮任务书 §7 明确指定 `docs/architecture/architecture-invariants-audit.md`；② 本报告的被引对象是「现在的形状」，维护者改这块代码时会按 `docs/index.md` 的 30 秒表查到 `docs/architecture/`；③ 报告里 122 条 ID 一旦进 `archive` 就被冻结，后续整改无法回填状态。**代价**：违反 §2.5 的归档惯例，`docs/architecture/` 多一份「快照性质」文档。若维护者认为应归档，移动一次即可，README 那一行同步移动。
 
+**后续（2026-12-12 用户裁定，已执行）**：移到 `docs/audits/`。理由：`docs/architecture/` 的性质是「当前实现的形状」，放审计快照会让「改这块代码该读它」的读者读到的是一份带判定的历史；`docs/audits/` 既承认它是审计，又不进 `archive`（122 条 ID 仍可回填）。四条上游引用（`data-dirs-v3-migration-plan.md`、`p0-remediation-plan.md`、`p0-remediation-plan-review.md`）已同步改路径，`docs/architecture/README.md` 的索引行已删除。
+
 ### 2.6 Audit Limitations
 
 1. **`SATISFIED` 抽查记录（本报告作者亲自执行，不是采信成员自述）**——五条 P0/P1 判据逐个打开源码核对：

@@ -6,7 +6,7 @@
 >
 > **本轮改动面**：只改本文件。未改任何生产代码、测试、配置、Schema、契约；未 `git add` / `commit` / `push`（任务书 §2.2 明令禁止提交）。
 >
-> **增量口径（用户 2026-12-05 裁定：方案 B）**：本文件**叠加**在 `docs/architecture/architecture-invariants-audit.md`（80 KB / 12 章 / ≈120 条不变量）与 `docs/architecture/p0-remediation-ledger.md`（39 KB / 393 行）之上。重叠项只引用、不复述；本文件只对 `dsh.dataDirs` 独有的事实与新发现出结论。
+> **增量口径（用户 2026-12-05 裁定：方案 B）**：本文件**叠加**在 `docs/audits/architecture-invariants-audit.md`（80 KB / 12 章 / ≈120 条不变量）与 `docs/architecture/p0-remediation-ledger.md`（39 KB / 393 行）之上。重叠项只引用、不复述；本文件只对 `dsh.dataDirs` 独有的事实与新发现出结论。
 
 ---
 
