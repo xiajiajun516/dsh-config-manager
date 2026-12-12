@@ -338,7 +338,10 @@ export class BackupScheduler {
         // Phase 3 P0-A：backup export 记 intent journal（声明已接线，关闭 P1 gap）
         if (this.phase3Recovery !== undefined && lockCtx !== null) {
           return (await this.phase3Recovery.runExternalIntent({
-            operationType: 'backup-schedule', lockCtx,
+            // 手动与定时分开记（issue #174）：两者的失败档位相同（都是只读导出、都不阻断写入），
+            // 但 incident 要能看出是谁触发的 —— 用户在「立即备份」上点出来的失败，
+            // 不该和凌晨三点的定时任务混成同一条。
+            operationType: manual ? 'backup-manual' : 'backup-schedule', lockCtx,
             intent: { adapter: 'backup', ref: 'exports', kind: 'Backup' }, fn: doExport,
           })).result as BackupRunResult;
         }
