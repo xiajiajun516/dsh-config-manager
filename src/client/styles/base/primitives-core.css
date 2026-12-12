@@ -111,7 +111,8 @@
   border-color: color-mix(in srgb, var(--cm-accent) 40%, var(--cm-line-2));
 }
 
-.input:focus {
+.input:focus,
+.section .input:focus-visible {
   outline: none;
   border-color: var(--cm-accent);
 }
@@ -166,8 +167,9 @@
   border-color: color-mix(in srgb, var(--cm-accent) 40%, var(--cm-line-2));
 }
 
-/* 展开态与键盘焦点同一视觉（都是「这个控件当前活着」） */
+/* 展开态与键盘焦点同一视觉（都是「这个控件当前活着」）；挂 .section 压过全局 focus-visible 双框 */
 .selectTrigger:focus-visible,
+.section .selectTrigger:focus-visible,
 .selectRoot[data-open] .selectTrigger {
   outline: none;
   border-color: var(--cm-accent);
@@ -364,13 +366,12 @@
   background: var(--cm-hover);
 }
 
-/* 选中项：主色文字 + 左侧主色竖条；aria-checked 只属 nav 模式的 menuitemradio（命令项不带它）。 */
+/* 选中项：主色文字 + 选中底色；aria-checked 只属 nav 模式的 menuitemradio（命令项不带它）。 */
 .selectOption[aria-selected='true'],
 .selectOption[aria-checked='true'] {
   color: var(--cm-accent);
   font-weight: 600;
   background: var(--cm-ghost-active-fill);
-  box-shadow: inset 2px 0 0 var(--cm-accent);
 }
 
 .selectOption[data-disabled] {

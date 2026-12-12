@@ -312,11 +312,11 @@ export interface ProfilesStoreSlice {
   /** 最近一次复制回执（内存瞬态：带 warnings，UI 据此给出安装命令；不落盘） */
   copyResult: DshProfileCopyResult | null
   /**
-   * 环境页子视图：档案列表（主视图）/ 维护与诊断（全屏）。
+   * 环境页子视图：健康（maintenance，主视图）/ 档案（list）/ 空间（space）。
    * 它是**切片字段而不是组件私有 state**：命令面板（`maintenance.open` / `recovery.open`）
-   * 与 SAFE MODE 横幅只能写 store，却都要**直达**维护与诊断（§4.4）。
+   * 与 SAFE MODE 横幅只能写 store，却都要**直达**健康（维护与诊断）子视图（§4.4）。
    */
-  subView: 'list' | 'maintenance'
+  subView: 'maintenance' | 'list' | 'space'
 }
 
 export interface SnapshotsStoreSlice {
@@ -712,7 +712,7 @@ function defaultProfilesState(): ProfilesStoreSlice {
     copyIncludeModules: true,
     copying: false,
     copyResult: null,
-    subView: 'list',
+    subView: 'maintenance',
   }
 }
 
@@ -746,8 +746,12 @@ export function normalizeProfilesSlice(raw: unknown): ProfilesStoreSlice {
     createTemplate: typeof r['createTemplate'] === 'string' && r['createTemplate'] !== ''
       ? r['createTemplate']
       : base.createTemplate,
-    // 只接受两个已知取值（旧载荷 / 脏数据一律回主视图，绝不把未校验的字符串当子视图用）
-    subView: r['subView'] === 'maintenance' ? 'maintenance' : 'list',
+    // 只接受三个已知取值（旧载荷 'profiles' 迁至 'list'，脏数据一律回主视图 'maintenance'）
+    subView: r['subView'] === 'list' || r['subView'] === 'profiles'
+      ? 'list'
+      : r['subView'] === 'space'
+        ? 'space'
+        : 'maintenance',
   }
 }
 
@@ -1189,8 +1193,14 @@ export function parsePersistedState(raw: string): PersistedState | null {
   const profilesRaw = isRecord(p['profiles']) ? p['profiles'] as unknown as ProfilesStoreSlice : defaultProfilesState()
   const profiles: ProfilesStoreSlice = {
     ...profilesRaw,
-    // 旧值 'profiles' → 'list'；维护视图仍按持久化值恢复（命令面板直达时由 needMaintenance 强制）
-    subView: needMaintenance || profilesRaw.subView === 'maintenance' ? 'maintenance' : 'list',
+    // 旧值 'profiles' → 'list'；'space' 保留；健康/维护视图仍按持久化值恢复（命令面板直达时由 needMaintenance 强制）
+    subView: needMaintenance
+      ? 'maintenance'
+      : profilesRaw.subView === 'list' || (profilesRaw.subView as string) === 'profiles'
+        ? 'list'
+        : profilesRaw.subView === 'space'
+          ? 'space'
+          : 'maintenance',
   }
   // recovery.writes / recovery.write 是内存瞬态（`toPersistedState` 不写它们）：新旧载荷都不带，
   // 这里显式补空值而不是依赖 `undefined` —— 组件读的是 `writes.some(...)`，但默认值归位后切片形状才完整。

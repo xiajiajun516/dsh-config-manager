@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url'
 import { en, zh } from '../locales.ts'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
-const PANEL_FILES = ['EnvironmentPanel.tsx', 'use-environment-profiles.ts', 'ProfileActionDialogs.tsx']
+const PANEL_FILES = ['EnvironmentPanel.tsx', 'EnvironmentProfilesView.tsx', 'use-environment-profiles.ts', 'ProfileActionDialogs.tsx']
   .map((f) => path.join(ROOT, 'src', 'client', 'environment', f))
 const readPanel = (): string => PANEL_FILES.map((p) => fs.readFileSync(p, 'utf8')).join('\n')
 

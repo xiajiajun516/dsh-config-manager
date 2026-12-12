@@ -33,38 +33,89 @@ export interface TaskShellProps {
   /** 流程自己的 Stepper / 进度条（可选，渲染在标题右侧） */
   trailing?: ReactNode
   /**
-   * 视图标识（= `task.kind`）：变化时把正文滚回顶部。
-   * 为什么需要：外壳不再按 kind 重挂，滚动位置会跨视图残留（旧面板滚到底 → 新面板从中段开始）。
+   * 视图标识（= `task.kind`）：变化时重建正文容器以归零滚动并播正文切换入场（外壳不重挂）。
    */
   resetKey?: string
+  /** 退场中：播放 taskPanelOut 并在动画结束后调用 onCloseEnd 卸载。 */
+  closing?: boolean
+  /** 退场动画结束回调（reduced-motion 或超时兜底时也会触发）。 */
+  onCloseEnd?: () => void
   children: ReactNode
 }
 
-export function TaskShell({ title, backLabel, onBack, escToClose = false, trailing, resetKey, children }: TaskShellProps) {
+/** 退场动画兜底时长（比 --cm-motion-fast 150ms 略宽，防止动画事件未触发导致面板卡住）。 */
+const TASK_CLOSE_FALLBACK_MS = 220
+
+export function TaskShell({
+  title,
+  backLabel,
+  onBack,
+  escToClose = false,
+  trailing,
+  resetKey,
+  closing = false,
+  onCloseEnd,
+  children,
+}: TaskShellProps) {
   const rootRef = useRef<HTMLElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
+  const closeDoneRef = useRef(false)
+  const bodySwitchRef = useRef<{ key: string | undefined; switched: boolean }>({
+    key: resetKey,
+    switched: false,
+  })
+  if (bodySwitchRef.current.key !== resetKey) {
+    bodySwitchRef.current = { key: resetKey, switched: true }
+  }
 
   // 打开时把焦点移进面板：面板盖住了原来的内容，焦点留在底下的页面会让键盘用户「迷路」
   useEffect(() => {
     rootRef.current?.focus()
   }, [])
 
-  // 换视图（resetKey 变化）= 原地换内容，所以滚动位置必须显式归零（原先靠重挂自动归零）
+  // 换视图（resetKey 变化）= 原地换内容，所以滚动位置必须显式归零
   useEffect(() => {
     const body = bodyRef.current
     if (body !== null) body.scrollTop = 0
   }, [resetKey])
 
+  // 退场兜底：reduced-motion 下没有 animationend，或后台标签页暂停动画时按时卸载
+  useEffect(() => {
+    if (!closing) {
+      closeDoneRef.current = false
+      return
+    }
+    const finish = (): void => {
+      if (closeDoneRef.current) return
+      closeDoneRef.current = true
+      onCloseEnd?.()
+    }
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      finish()
+      return
+    }
+    const timer = setTimeout(finish, TASK_CLOSE_FALLBACK_MS)
+    return () => { clearTimeout(timer) }
+  }, [closing, onCloseEnd])
+
   return (
     <section
       ref={rootRef}
       className={css.taskPanel}
+      data-state={closing ? 'closed' : 'open'}
       // 不用 role="dialog"：导航条仍可点，这不是模态对话；aria-modal 也会谎报语义。
       role="region"
       aria-label={title}
+      aria-hidden={closing ? true : undefined}
       tabIndex={-1}
+      onAnimationEnd={(event) => {
+        if (!closing || event.target !== event.currentTarget) return
+        if (closeDoneRef.current) return
+        closeDoneRef.current = true
+        onCloseEnd?.()
+      }}
       onKeyDown={(event) => {
-        if (!escToClose || event.key !== 'Escape') return
+        if (closing || !escToClose || event.key !== 'Escape') return
         // 吞掉：外层可能是 Radix 弹窗，冒泡会把它一起关掉（与 Select/MoreMenu 同一条纪律）
         event.stopPropagation()
         event.preventDefault()
@@ -77,7 +128,13 @@ export function TaskShell({ title, backLabel, onBack, escToClose = false, traili
         <span className={css.statusSpacer} />
         {trailing}
       </header>
-      <div ref={bodyRef} className={css.taskBody}>{children}</div>
+      <div
+        ref={bodyRef}
+        key={resetKey}
+        className={bodySwitchRef.current.switched ? `${css.taskBody} ${css.taskBodyEnter}` : css.taskBody}
+      >
+        {children}
+      </div>
     </section>
   )
 }

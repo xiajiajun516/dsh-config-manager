@@ -59,6 +59,8 @@ export interface DiskUsageRow {
   desc: string
   /** 体积文本（未统计时为空串） */
   size: string
+  /** 原始字节数（未统计时为 0；用于排序） */
+  sizeBytes: number
   /** 文件数文本 */
   files: string
   /** 目录读不到（界面显示「未统计」而不是 0） */
@@ -87,6 +89,8 @@ export interface DiskUsageLegacyRow {
   label: string
   /** 体积文本（未统计时为空串） */
   size: string
+  /** 原始字节数（未统计时为 0；用于排序） */
+  sizeBytes: number
   /** 文件数文本（未统计时为空串） */
   files: string
   /** 读不到/不存在/被非目录占住 → 界面显示「未统计」而不是 0 字节 */
@@ -178,6 +182,7 @@ export function diskUsageViewModel(report: DiskUsageReport | null, deps: DiskUsa
       label: t(keys.label),
       desc: t(keys.desc),
       size: entry.unreadable ? '' : formatBytes(entry.sizeBytes),
+      sizeBytes: entry.unreadable ? 0 : entry.sizeBytes,
       files: entry.unreadable ? '' : t('diskUsage.files', { count: String(entry.fileCount) }),
       unreadable: entry.unreadable,
       policy: entry.policy,
@@ -186,6 +191,12 @@ export function diskUsageViewModel(report: DiskUsageReport | null, deps: DiskUsa
       reclaimable: entry.policy === 'regenerable',
     })
   }
+
+  // 按占用大小降序排列（大头优先可见）；未统计排在末尾，同大小保持原有稳定顺序。
+  rows.sort((a, b) => {
+    if (a.unreadable !== b.unreadable) return a.unreadable ? 1 : -1
+    return b.sizeBytes - a.sizeBytes
+  })
 
   /**
    * 遗留数据行：core 只报告（`policy` 恒 protected、**不计入**合计），界面如实分列。
@@ -199,6 +210,7 @@ export function diskUsageViewModel(report: DiskUsageReport | null, deps: DiskUsa
       relPath: entry.relPath,
       label: t('diskUsage.legacy.label'),
       size: entry.unreadable ? '' : formatBytes(entry.sizeBytes),
+      sizeBytes: entry.unreadable ? 0 : entry.sizeBytes,
       files: entry.unreadable ? '' : t('diskUsage.files', { count: String(entry.fileCount) }),
       unreadable: entry.unreadable,
       policy: 'protected',

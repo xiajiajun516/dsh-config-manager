@@ -8,6 +8,25 @@
   margin: 0 0 10px;
 }
 
+/* 吃满剩余高度的区块卡片（SectionCard fill 模式）：建立纵向 flex 内滚链，消灭底部空洞 */
+.sectionCardFill {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* 页面/向导固定底栏（PageFooter）：flex: none 恒贴底，0.5px 顶分隔线 */
+.pageFooter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--cm-line-1);
+}
+
 /* 分组标题（卡内小节头） */
 .groupLabel {
   display: block;

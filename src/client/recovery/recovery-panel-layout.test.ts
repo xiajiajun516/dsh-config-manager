@@ -24,7 +24,6 @@ const SOURCE_PATH = 'src/client/recovery/RecoveryPanel.tsx';
  */
 const COMPONENT_FILES: Record<string, string> = {
   RecoveryPanel: 'RecoveryPanel.tsx',
-  SessionHealthCard: 'SessionHealthCard.tsx',
   SessionHealthDialog: 'SessionHealthDialog.tsx',
   SessionLayoutSection: 'SessionLayoutSection.tsx',
 };
@@ -75,7 +74,7 @@ test('布局守卫：小节用卡片容器 + groupLabel 标题 + snapshotList/re
 });
 
 const ROLLBACK_CARD_PATHS = [
-  'src/client/recovery/RollbackCard.tsx',
+  'src/client/recovery/RollbackDetailView.tsx',
   'src/client/recovery/RollbackLedgerModal.tsx',
   'src/client/recovery/RollbackPreviewModal.tsx',
   'src/client/recovery/use-rollback-ledger.ts',
@@ -130,26 +129,17 @@ test('布局守卫：回滚点时间线 = 分组卡 + 两行式行卡（禁止�
  *  ② 回滚台账整块搬进**本页弹窗**（按会话分组），且与体检弹窗同一条挂载纪律：只在打开时挂载。
  * 谁把折叠加回来、或把台账塞回卡内正文，这里直接红灯。
  */
-test('两块诊断卡退出折叠：卡头无 FoldToggle/Collapse，回滚台账在条件挂载的弹窗内', () => {
+test('两块诊断视图退出折叠：无 FoldToggle/Collapse，回滚台账与会话体检均条件挂载于下钻视图', () => {
   const rollback = readRollbackModule();
-  const sessions = functionBody('SessionHealthCard');
+  const panel = functionBody('RecoveryPanel');
 
-  for (const [name, src] of [['RollbackCard', rollback], ['SessionHealthCard', sessions]] as const) {
-    assert.equal(src.includes('<FoldToggle'), false, name + ' 不得再渲染折叠开关（用户要求退出折叠）');
-    assert.equal(src.includes('<Collapse'), false, name + ' 不得再用折叠容器（内容常驻可见）');
-    assert.equal(src.includes('aria-expanded'), false, name + ' 卡内不得再有展开/收回语义');
-  }
+  assert.equal(rollback.includes('<FoldToggle'), false, 'RollbackDetailView 不得再渲染折叠开关');
+  assert.equal(rollback.includes('<Collapse'), false, 'RollbackDetailView 不得再用折叠容器');
+  assert.equal(rollback.includes('aria-expanded'), false, 'RollbackDetailView 内不得再有展开/收回语义');
 
-  // 卡上只留「打开台账」这一颗入口按钮；台账本体在 {open && …} 条件挂载的弹窗里
-  assert.ok(rollback.includes("t('rollback.dialog.open')"), '卡上必须留一颗打开台账的按钮');
-  assert.match(
-    rollback,
-    /\{open && <RollbackLedgerModal[\s\S]*?<Modal open[\s\S]{0,400}title=\{t\('rollback\.dialog\.title'\)\}/,
-    '台账必须进弹窗，且只在打开时挂载（关闭即卸载）',
-  );
-  assert.ok(rollback.includes('<Modal.Body scroll>'), '台账列表必须在弹窗正文内（限高内滚，不撑长页面）');
-  // 体检入口同样常驻卡上（不再是「收起后要展开才看得到」）
-  assert.ok(sessions.includes("t('sessions.dialog.open')"), '体检入口必须常驻卡上');
+  assert.ok(panel.includes("detailView === 'rollback'"), '回滚台账必须条件挂载在下钻视图内');
+  assert.ok(panel.includes("detailView === 'sessions'"), '会话体检必须条件挂载在下钻视图内');
+  assert.ok(rollback.includes('<Modal.Body scroll>'), '台账与预览弹窗正文必须使用 Modal.Body scroll');
 });
 
 /* ------------------- 2026-10-12：台账弹窗左右分栏 + 刷新不抖 + 预览弹窗留白 */
@@ -194,13 +184,35 @@ test('台账弹窗分栏 / 刷新不抖 / 预览留白（2026-10-12 用户要求
  * 故仍用源码守卫钉住：卡内不得再渲染该键，字典（zh/en）里也不得再有它。
  */
 test('会话体检卡不再渲染预扫描说明文案（用户 2026-10-12 要求）', () => {
-  const sessions = functionBody('SessionHealthCard');
-  assert.equal(sessions.includes('sessions.dialog.hint'), false, '预扫描说明文案不得再回到卡上');
-  // 摘要行必须保留（2026-10-27：整句摘要改成三个计数徽章），且只在真有扫描结果时渲染（首屏不得留空行）
-  assert.ok(sessions.includes("t('sessions.dialog.lastScan.total'"), '扫描摘要必须保留');
-  assert.ok(sessions.includes("t('sessions.dialog.lastScan.issues'"), '需处理计数必须保留');
-  assert.match(sessions, /<Badge kind=\{summary\.needsAttention > 0 \? 'warn' : 'ok'\}>/, '摘要以状态徽章表达（不再是一整句）');
-  assert.match(sessions, /summary !== null && response !== null &&/, '摘要只在有结果时渲染');
+  const panel = functionBody('RecoveryPanel');
+  assert.equal(panel.includes('sessions.dialog.hint'), false, '预扫描说明文案不得再回到卡上');
+  // 摘要行必须保留（2026-12：2×2 概览卡里以状态徽章 + 数字摘要表达）
+  assert.ok(panel.includes("t('env.health.card.sessions.total'"), '会话总数摘要必须保留');
+  assert.ok(panel.includes("t('env.health.card.sessions.issues'"), '需处理计数必须保留');
+  assert.match(panel, /<Badge kind=\{sessionsVm\.needsAttention > 0 \? 'warn' : 'ok'\}>/, '摘要以状态徽章表达');
+  assert.match(panel, /sessionsVm\.ready &&/, '摘要只在有结果时渲染');
   const locales = readFileSync('src/client/recovery/recovery-locales.ts', 'utf8');
   assert.equal(locales.includes("'sessions.dialog.hint'"), false, '字典里不得留下已删文案（zh 与 en 都要删）');
+});
+
+test('健康下钻四页统一布局：顶栏四页均有操作、下钻均走 inline 模式、回滚与明细自适应填高', () => {
+  const panel = functionBody('RecoveryPanel');
+  const cssSheet = loadBundledCss('src/client/config-manager.module.css');
+
+  // 顶栏 4 个下钻页全部提供刷新/动作入口（不再让 coverage 缺失顶栏动作）
+  assert.ok(panel.includes("detailView === 'layout' ?"), '布局归位下钻顶栏必须有动作');
+  assert.ok(panel.includes("detailView === 'coverage' ?"), '覆盖面体检下钻顶栏必须有动作');
+  assert.ok(panel.includes("detailView === 'sessions' ?"), '会话体检下钻顶栏必须有动作');
+
+  // 4 个下钻子视图均以 inline 下钻模式装配
+  assert.match(panel, /<SessionLayoutSection[\s\S]{0,200}\binline\b/, '布局归位下钻必须以 inline 模式挂载');
+  assert.match(panel, /<CoverageAuditCard[\s\S]{0,200}\binline\b/, '覆盖面体检下钻必须以 inline 模式挂载');
+  assert.match(panel, /<SessionHealthDialog[\s\S]{0,200}\binline\b/, '会话体检下钻必须以 inline 模式挂载');
+
+  // 死样式已清理 + 顶栏分隔线 + 下钻归零旧弹窗外边距 + 回滚与覆盖面自适应填高
+  assert.equal(cssSheet.includes('.envDrillHeader {'), false, '废弃样式 .envDrillHeader 不得残留');
+  assert.equal(cssSheet.includes('.envDrillTitle {'), false, '废弃样式 .envDrillTitle 不得残留');
+  assert.ok(cssSheet.includes('.envDrillShell > .headRow {'), '下钻顶栏必须有统一底部分隔线');
+  assert.ok(cssSheet.includes('.coverageSummary {'), '覆盖面体检下钻必须使用统一指标摘要块');
+  assert.ok(cssSheet.includes('.rollbackLedgerInline {'), '回滚台账下钻必须自适应填满剩余高度');
 });

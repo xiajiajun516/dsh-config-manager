@@ -66,28 +66,34 @@ export interface SessionRowFacts {
 }
 
 /**
+ * 从已解析的 JSON 对象提取行级事实（避免调用方重复 JSON.parse）。
+ */
+export function sessionRowFactsFromRecord(rec: Record<string, unknown>): SessionRowFacts {
+  const out: SessionRowFacts = {};
+  if (typeof rec['type'] === 'string' && rec['type'] !== '') out.type = rec['type'];
+  const seq = rec['seq'];
+  if (typeof seq === 'number' && Number.isSafeInteger(seq) && seq >= 0) out.seq = seq;
+  const data = rec['data'];
+  if (data !== null && typeof data === 'object' && !Array.isArray(data)) {
+    const turn = (data as Record<string, unknown>)['turn'];
+    if (typeof turn === 'number' && Number.isSafeInteger(turn) && turn >= 0) out.turn = turn;
+  }
+  if (out.type !== undefined && SESSION_PACKED_TYPES.has(out.type)) {
+    const seq0 = rec['seq0'];
+    if (typeof seq0 === 'number' && Number.isSafeInteger(seq0) && seq0 >= 0) out.packedSeq0 = seq0;
+    out.packedSpan = packedRowSpan(rec);
+  }
+  return out;
+}
+
+/**
  * 解析一行 JSON；不是对象 / 解析失败 → null（不猜，交给调用方记成「不可解析」事实）。
  */
 export function parseSessionRowFacts(line: string): SessionRowFacts | null {
   try {
     const parsed: unknown = JSON.parse(line);
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    const rec = parsed as Record<string, unknown>;
-    const out: SessionRowFacts = {};
-    if (typeof rec['type'] === 'string' && rec['type'] !== '') out.type = rec['type'];
-    const seq = rec['seq'];
-    if (typeof seq === 'number' && Number.isSafeInteger(seq) && seq >= 0) out.seq = seq;
-    const data = rec['data'];
-    if (data !== null && typeof data === 'object' && !Array.isArray(data)) {
-      const turn = (data as Record<string, unknown>)['turn'];
-      if (typeof turn === 'number' && Number.isSafeInteger(turn) && turn >= 0) out.turn = turn;
-    }
-    if (out.type !== undefined && SESSION_PACKED_TYPES.has(out.type)) {
-      const seq0 = rec['seq0'];
-      if (typeof seq0 === 'number' && Number.isSafeInteger(seq0) && seq0 >= 0) out.packedSeq0 = seq0;
-      out.packedSpan = packedRowSpan(rec);
-    }
-    return out;
+    return sessionRowFactsFromRecord(parsed as Record<string, unknown>);
   } catch {
     return null;
   }

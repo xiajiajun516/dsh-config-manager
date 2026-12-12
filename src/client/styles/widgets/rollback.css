@@ -167,6 +167,13 @@
   height: 340px;
 }
 
+/* 页内下钻模式：自适应填满剩余画布高度（消灭底部空洞），左右两栏各自独立内滚仍零抖动 */
+.rollbackLedgerInline {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 320px;
+}
+
 .rollbackSessions {
   flex: 0 0 148px;
   height: 100%;
@@ -174,6 +181,10 @@
   flex-direction: column;
   gap: 4px;
   overflow: auto;
+}
+
+.rollbackLedgerInline .rollbackSessions {
+  flex: 0 0 168px;
 }
 
 /* 单条对话：两行式（等宽会话 id 省略 + 计数/最新时间）；选中态用主色描边 + layer-2 底，

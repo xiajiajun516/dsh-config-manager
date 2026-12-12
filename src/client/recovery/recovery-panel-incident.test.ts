@@ -45,7 +45,7 @@ test('env-I12：事故处置读失败必须可见，且与「确实没有」不�
   // 慢的旧失败不得覆盖新一轮结果
   assert.ok(SRC.includes('incidentGeneration'), '每一轮加载需要代次守卫（过期失败不得覆盖新成功）');
   // 救援卡仍只在读到数据时渲染：null（含读失败）⇒ 不出卡，绝不说「未开启」
-  assert.ok(SRC.includes('{rescue !== null && ('), '救援卡必须只在真读到状态时渲染');
+  assert.ok(SRC.includes('{rescue !== null &&'), '救援卡必须只在真读到状态时渲染');
 });
 
 /* ------------------- env-D09：reason 由类型声明，不再靠 cast 硬读 ------------------- */

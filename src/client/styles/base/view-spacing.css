@@ -37,3 +37,22 @@
   flex: none;
   height: 8px;
 }
+
+/* 子视图内容栈：挂在 .viewBody 内部的子视图（如环境页子视图）使用，
+   提供同口径 10px 纵向节奏与 flex 填充链，不再嵌套第二层 .viewBody::after 呼吸区。 */
+.pageContent {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.pageContent > * {
+  margin-bottom: 0;
+}
+
+.pageContent > .statRow {
+  margin-top: 0;
+  margin-bottom: 0;
+}

@@ -4,7 +4,7 @@
  * 导航测量在 `shell/use-nav-overflow.ts`，弹窗提示在 `shell/use-shell-prompts.ts`，
  * 顶部导航与底部状态栏在 `shell/ShellNavBar.tsx` / `shell/ShellStatusBar.tsx`。
  */
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ConfigManagerSectionInjected, TranslateNS } from './client-types.ts'
@@ -33,6 +33,7 @@ import { requestRollbackLedgerOpen } from './rollback/rollback-enabled.ts'
 import { ConfirmDialog } from './common/primitives/ConfirmDialog.tsx'
 import { MODAL_ROOT_ID } from './common/primitives/Modal.tsx'
 import { Banner } from './common/primitives/ui.tsx'
+import { useNavDirection } from './common/primitives/Motion.tsx'
 import { ReleaseNotesDialog } from './about/ReleaseNotesDialog.tsx'
 import { ToastViewport } from './common/feedback/ToastViewport.tsx'
 import { NAV_ITEMS, NAV_TAB_ID, PAGE_PANEL_ID, useNavOverflow } from './shell/use-nav-overflow.ts'
@@ -46,10 +47,14 @@ export type ConfigManagerSectionProps =
   & ConfigManagerSectionInjected
   & { t: TranslateNS<'config-manager'> }
 
+const NAV_PANEL_ORDER: readonly PanelId[] = NAV_ITEMS.map((item) => item.id)
+
 export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigsApi, marketT, recoveryApi, recoveryT, historyApi, historyT, incidentApi, uiT, t }: ConfigManagerSectionProps) {
   const state = useSyncExternalStore(runStore.subscribe, runStore.getSnapshot)
   const panel: PanelId = state.panel
   const task = state.task
+  const mainRef = useRef<HTMLElement | null>(null)
+  const panelDir = useNavDirection(panel, NAV_PANEL_ORDER)
 
   const { navRef, navMeasureRef, visibleNav, overflowNav } = useNavOverflow(t)
   const prompts = useShellPrompts(api)
@@ -58,6 +63,12 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
   const [libraryAction, setLibraryAction] = useState<{ capability: ArtifactCapability; row: ArtifactRow } | null>(null)
   const [libraryTick, setLibraryTick] = useState(0)
   const [libraryPending, setLibraryPending] = useState<ArtifactPendingAction | null>(null)
+  const [exitingTask, setExitingTask] = useState<TaskState | null>(null)
+
+  // 换页时把主滚动区归零，避免前一页的滚动位置残留到新页面
+  useEffect(() => {
+    if (mainRef.current !== null) mainRef.current.scrollTop = 0
+  }, [panel])
 
   useEffect(() => {
     void runStore.resume(api)
@@ -218,7 +229,23 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
   }
 
   const activeTask = task !== null && task.origin === panel ? task : null
-  const taskOriginNav = activeTask === null ? undefined : NAV_ITEMS.find((item) => item.id === activeTask.origin)
+  const prevActiveTaskRef = useRef<TaskState | null>(activeTask)
+  if (prevActiveTaskRef.current !== activeTask) {
+    const prev = prevActiveTaskRef.current
+    prevActiveTaskRef.current = activeTask
+    if (activeTask !== null && exitingTask !== null) {
+      setExitingTask(null)
+    } else if (activeTask === null && prev !== null) {
+      setExitingTask(prev)
+    }
+  }
+  const renderedTask = activeTask ?? exitingTask
+  const taskClosing = activeTask === null && exitingTask !== null
+  const handleTaskCloseEnd = useCallback(() => {
+    setExitingTask(null)
+  }, [])
+
+  const taskOriginNav = renderedTask === null ? undefined : NAV_ITEMS.find((item) => item.id === renderedTask.origin)
   const taskOriginLabel = taskOriginNav === undefined
     ? t('section.label')
     : t(taskOriginNav.label as Parameters<TranslateNS<'config-manager'>>[0])
@@ -256,13 +283,20 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
 
       <div className={css.shellContent}>
         <main
+          ref={mainRef}
           className={css.shellMain}
           id={PAGE_PANEL_ID}
           role="tabpanel"
           aria-labelledby={NAV_TAB_ID(panel)}
           tabIndex={-1}
         >
-          <div className={css.pagePad} key={panel}>{page}</div>
+          <div
+            className={css.pagePad}
+            key={panel}
+            data-dir={panelDir === 'none' ? undefined : panelDir}
+          >
+            {page}
+          </div>
         </main>
         <LibraryActions
           api={api}
@@ -274,26 +308,28 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
           onPendingChange={setLibraryPending}
           onOpenTask={(kind, marketId) => { openTask(kind, marketId === undefined ? undefined : { marketId }) }}
         />
-        {activeTask !== null && (
+        {renderedTask !== null && (
           <TaskShell
-            title={t(`task.title.${activeTask.kind}`)}
+            title={t(`task.title.${renderedTask.kind}`)}
             backLabel={t('task.back', { page: taskOriginLabel })}
             onBack={closeTask}
-            escToClose={activeTask.kind === 'runs' || activeTask.kind === 'history' || activeTask.kind === 'about'}
-            resetKey={activeTask.kind}
+            escToClose={renderedTask.kind === 'runs' || renderedTask.kind === 'history' || renderedTask.kind === 'about'}
+            resetKey={renderedTask.kind}
+            closing={taskClosing}
+            onCloseEnd={handleTaskCloseEnd}
           >
-            {activeTask.kind === 'export' && <ExportView api={api} t={t} uiT={uiT} />}
-            {activeTask.kind === 'sync-merge' && (
+            {renderedTask.kind === 'export' && <ExportView api={api} t={t} uiT={uiT} />}
+            {renderedTask.kind === 'sync-merge' && (
               <SyncMergeTask api={syncApi} t={syncT} cmT={t} onClose={closeTask} />
             )}
-            {activeTask.kind === 'import' && (importTaskForeign(activeTask.payload) ? (
+            {renderedTask.kind === 'import' && (importTaskForeign(renderedTask.payload) ? (
               <ForeignImportView
                 api={api}
                 t={t}
                 uiT={uiT}
                 onReady={(result) => {
                   runStore.patch({
-                    task: { ...activeTask, payload: { foreign: false } },
+                    task: { ...renderedTask, payload: { foreign: false } },
                     library: {
                       pendingZip: { zipPath: result.zipPath, name: result.name },
                     },
@@ -303,7 +339,7 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
             ) : (
               <ImportWizardView api={api} t={t} />
             ))}
-            {activeTask.kind === 'market' && (
+            {renderedTask.kind === 'market' && (
               <MarketPanel
                 api={marketApi}
                 myConfigsApi={myConfigsApi}
@@ -311,11 +347,11 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
                 importApi={api}
                 t={marketT}
                 cmT={t}
-                openItemId={marketTaskItemId(activeTask.payload)}
-                initialSubView={marketTaskSubView(activeTask.payload)}
+                openItemId={marketTaskItemId(renderedTask.payload)}
+                initialSubView={marketTaskSubView(renderedTask.payload)}
               />
             )}
-            {activeTask.kind === 'runs' && (
+            {renderedTask.kind === 'runs' && (
               <RunsCenter
                 api={api}
                 recoveryApi={recoveryApi}
@@ -323,8 +359,8 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
                 defaultRollbackOnError={state.import.rollbackOnError}
               />
             )}
-            {activeTask.kind === 'history' && <HistoryPanel historyApi={historyApi} t={historyT} />}
-            {activeTask.kind === 'about' && (
+            {renderedTask.kind === 'history' && <HistoryPanel historyApi={historyApi} t={historyT} />}
+            {renderedTask.kind === 'about' && (
               <AboutPanel api={api} t={t} onOpenMaintenance={openMaintenance} />
             )}
           </TaskShell>

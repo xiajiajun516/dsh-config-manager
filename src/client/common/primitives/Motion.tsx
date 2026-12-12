@@ -17,12 +17,27 @@
  * 用法：触发器保持 `aria-expanded`；`aria-controls` 引用本容器的 `id`（**恒有值**，
  * 因为容器始终存在，不再需要 `open ? id : undefined`）。
  */
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
+import { resolveNavDirection, type NavDirection } from '../../../ui/nav-model.ts'
 import css from '../../config-manager.module.css'
+
+/**
+ * 追踪有序页签 / 子视图的切换方向：
+ * 同一 id 后续重渲染保持上次方向不变，避免 animation-name 变化导致已挂载节点重播闪烁。
+ */
+export function useNavDirection(currentId: string, order: readonly string[]): NavDirection {
+  const ref = useRef<{ id: string; dir: NavDirection }>({ id: currentId, dir: 'none' })
+  if (ref.current.id !== currentId) {
+    ref.current = { id: currentId, dir: resolveNavDirection(ref.current.id, currentId, order) }
+  }
+  return ref.current.dir
+}
 
 export interface ViewSwitchProps {
   /** 视图标识：变化即重放入场动画（同一个值不重放） */
   viewKey: string
+  /** 可选方向：与有序 Segmented 联动时传 forward/backward，缺省走柔和淡入上浮 */
+  direction?: NavDirection
   children: ReactNode
 }
 
@@ -38,9 +53,13 @@ export interface ViewSwitchProps {
  * 包装层透传纵向 flex 填充链（CSS `.viewEnter`），否则子视图的 `flex: 1` 会失效、
  * 页面底部重新出现空洞（DESIGN.md 的 canvas 纪律）。
  */
-export function ViewSwitch({ viewKey, children }: ViewSwitchProps) {
+export function ViewSwitch({ viewKey, direction, children }: ViewSwitchProps) {
   return (
-    <div key={viewKey} className={css.viewEnter}>
+    <div
+      key={viewKey}
+      className={css.viewEnter}
+      data-dir={direction !== undefined && direction !== 'none' ? direction : undefined}
+    >
       {children}
     </div>
   )

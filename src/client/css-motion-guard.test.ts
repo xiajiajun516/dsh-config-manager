@@ -278,7 +278,7 @@ function findEasingAndDurationViolations(css: string): string[] {
   }
 
   // 退场动画必须使用 --cm-motion-ease-in
-  for (const animName of ['maskOut', 'dialogOut', 'dialogOutTop', 'drawerOut']) {
+  for (const animName of ['maskOut', 'dialogOut', 'dialogOutTop', 'drawerOut', 'taskPanelOut']) {
     const re = new RegExp(`animation:\\s*${animName}\\s+([^;]+);`);
     const m = re.exec(clean);
     if (m === null) {

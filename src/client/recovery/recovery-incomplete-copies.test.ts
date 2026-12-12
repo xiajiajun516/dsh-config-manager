@@ -95,7 +95,7 @@ test('t54：恢复面板必须真的渲染该区块（源码级守卫：接线�
     '数据必须来自 toRecoveryView 的映射结果（不在组件里重新判定）',
   );
   assert.ok(panel.includes('onChanged={load}'), '处置成功后必须重拉 /recovery/status');
-  assert.ok(panel.includes('diskApi={props.diskApi}'), '删除必须走既有主 API（POST /profiles/delete）');
+  assert.ok(panel.includes('diskApi={diskApi}') || panel.includes('diskApi={props.diskApi}'), '删除必须走既有主 API（POST /profiles/delete）');
 });
 
 /* --------------------------------------- t89（S2-3）：枚举失败必须与「没有残留」不同形 */

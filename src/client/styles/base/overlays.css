@@ -619,6 +619,7 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  flex: none;
   margin: 0 0 10px;
 }
 

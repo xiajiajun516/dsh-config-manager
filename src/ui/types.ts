@@ -514,7 +514,7 @@ export interface RecoveryPort {
    * 且宿主把它挂在既有 recovery prefix 路由下（不新增注册路由条目）。
    * `limit` 只影响回传浏览器的行数（摘要里的 total 仍是全量口径）。
    */
-  sessions(limit?: number): Promise<SessionHealthResponse>;
+  sessions(limit?: number, options?: { fresh?: boolean }): Promise<SessionHealthResponse>;
   /**
    * POST /recovery/sessions/repair（T8）：应用内修复一份会话日志。
    *

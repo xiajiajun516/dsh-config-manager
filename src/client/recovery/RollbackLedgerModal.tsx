@@ -23,49 +23,28 @@ const sessionHoverText = (group: RollbackPointGroupView): string =>
 export interface RollbackLedgerModalProps {
   ctrl: RollbackLedgerController
   t: TranslateNS<'config-manager-recovery'>
+  /** 页内下钻模式：直接渲染台账内容，不包 Modal 外壳（2026-12 环境页健康重构）。 */
+  inline?: boolean
 }
 
-export function RollbackLedgerModal({ ctrl, t }: RollbackLedgerModalProps) {
+export function RollbackLedgerModal({ ctrl, t, inline = false }: RollbackLedgerModalProps) {
   const {
     dyn, status, error, actionError, busy, refreshing, retention,
     groups, total, activeGroup, load, setOpen, setSelectedSession, openPreview, setDeleteTarget,
   } = ctrl
 
-  return (
-    <Modal open onClose={() => { setOpen(false) }} title={t('rollback.dialog.title')} size="lg" busy={busy}>
-      <Modal.Header
-        title={t('rollback.dialog.title')}
-        onClose={() => { setOpen(false) }}
-        closeLabel={t('common.close')}
-        trailing={(
-          <span className={css.shHeaderTrailing}>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy || refreshing}
-              loading={refreshing}
-              onClick={() => { load({ keep: true }) }}
-              title={t('rollback.retention.hint', {
-                perSession: retention.perSession,
-                total: retention.total,
-                guardsPerSession: retention.guardsPerSession,
-                guards: retention.guards,
-              })}
-            >
-              {t('rollback.refresh')}
-            </Button>
-          </span>
-        )}
-      />
-      <Modal.Body scroll>
+  const ledgerClass = inline ? css.rollbackLedger + ' ' + css.rollbackLedgerInline : css.rollbackLedger
+
+  const bodyContent = (
+    <>
         {status === 'loading' && (
-          <div role="status" aria-busy="true" aria-label={t('recovery.loading')}>
+          <div className={inline ? css.envDrillContent : undefined} role="status" aria-busy="true" aria-label={t('recovery.loading')}>
             <div className={css.rollbackToolbar}>
               <span className={css.skeletonBar + ' ' + css.rollbackSkeletonSummary} />
               <span className={css.statusSpacer} />
               <span className={css.skeletonBar + ' ' + css.rollbackSkeletonButton} />
             </div>
-            <div className={css.rollbackLedger} aria-hidden="true">
+            <div className={ledgerClass} aria-hidden="true">
               <div className={css.rollbackSessions}>
                 {[0, 1, 2].map((i) => (
                   <span key={i} className={css.skeletonBar + ' ' + css.rollbackSkeletonSession} />
@@ -100,7 +79,7 @@ export function RollbackLedgerModal({ ctrl, t }: RollbackLedgerModalProps) {
             {total === 0
               ? <Empty>{t('rollback.list.empty')}</Empty>
               : (
-                <div className={css.rollbackLedger}>
+                <div className={ledgerClass}>
                   <div className={css.rollbackSessions} aria-label={t('rollback.sessions.title')}>
                     {groups.map((group) => {
                       const key = groupKeyOf(group)
@@ -204,7 +183,38 @@ export function RollbackLedgerModal({ ctrl, t }: RollbackLedgerModalProps) {
               )}
           </>
         )}
-      </Modal.Body>
+    </>
+  )
+
+  if (inline) return bodyContent
+
+  return (
+    <Modal open onClose={() => { setOpen(false) }} title={t('rollback.dialog.title')} size="lg" busy={busy}>
+      <Modal.Header
+        title={t('rollback.dialog.title')}
+        onClose={() => { setOpen(false) }}
+        closeLabel={t('common.close')}
+        trailing={(
+          <span className={css.shHeaderTrailing}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy || refreshing}
+              loading={refreshing}
+              onClick={() => { load({ keep: true }) }}
+              title={t('rollback.retention.hint', {
+                perSession: retention.perSession,
+                total: retention.total,
+                guardsPerSession: retention.guardsPerSession,
+                guards: retention.guards,
+              })}
+            >
+              {t('rollback.refresh')}
+            </Button>
+          </span>
+        )}
+      />
+      <Modal.Body scroll>{bodyContent}</Modal.Body>
     </Modal>
   )
 }

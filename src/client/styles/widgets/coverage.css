@@ -135,6 +135,120 @@
   }
 }
 
+/* —— 覆盖面体检页内下钻布局（与会话体检 .shSummary 统一视觉语言） —— */
+.coverageSummary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+  flex: none;
+}
+
+.coverageMetricsRow {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.coverageMetrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 24px;
+}
+
+.coverageMetric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.coverageMetricValue {
+  font-size: var(--cm-fs-title);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--cm-text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.coverageMetricValue[data-unknown] {
+  font-weight: 500;
+  color: var(--cm-text-3);
+}
+
+.coverageMetricLabel {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+.coverageSummaryBadge {
+  margin-left: auto;
+  flex: none;
+}
+
+.coverageMetaBar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--cm-line-1) 60%, transparent);
+}
+
+.coverageTotalsInline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.coverageNoticesInline {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.coverageSkipCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+  flex: none;
+}
+
+.coverageSkipCard .groupLabel {
+  margin-bottom: 0;
+}
+
+.coverageEntriesSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.coveragePageRowInline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.coverageTableScroll {
+  flex: 1 1 auto;
+  min-height: 180px;
+  max-height: none;
+}
+
 /* ── Sync 2.0 视图层（WS-F：概览 / 真实进度 / 设备）───────────────────────────────
    规则来源：DESIGN.md（唯一权威）+ docs/evidence/sync-v2-audit-ui.md §4.1。
    · 颜色只写 --cm-*，tint 一律 color-mix；字号/圆角/间距只取既有档位（css-scale-guard）。

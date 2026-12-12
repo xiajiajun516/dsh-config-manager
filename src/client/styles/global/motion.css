@@ -19,11 +19,15 @@
      骨架在无动画时仍是**可见的静态占位块**（高光段去掉、只留底色），
      「这里正在加载、将出现 N 行内容」这个信息不丢。 */
   .pagePad,
+  .pagePad[data-dir='forward'],
+  .pagePad[data-dir='backward'],
   .dialogMask,
   .dialogContentCenter,
   .snapshotList > *,
   .dataTable tbody tr,
   .viewEnter,
+  .viewEnter[data-dir='forward'],
+  .viewEnter[data-dir='backward'],
   .pickerOverlay,
   .pickerUnit,
   .banner,

@@ -19,9 +19,11 @@ import path from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import { backupRoutes } from './backup.ts'
+import { recoveryRoutes } from './recovery.ts'
 import { routeSpecOf } from './kit.ts'
 import type { WebRoute } from './kit.ts'
 import { runCoverageAuditRoute, clearCoverageReportCache } from './audit.ts'
+import { encodeZstdFrame, zstdAvailable } from '../utils/zstd-frame.ts'
 
 function routeByPath(routes: WebRoute[], p: string): WebRoute {
   const found = routes.find((r) => routeSpecOf(r)?.path === p)
@@ -189,5 +191,63 @@ test('/coverage-audit：翻页不重扫（同一份报告只看不同页）', as
   } finally {
     clearCoverageReportCache()
     await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('GET /recovery/sessions：连续两次只扫一次；?fresh=1 必须重扫（新会话立即可见）', { skip: !zstdAvailable() }, async () => {
+  const root = await makeRoot()
+  try {
+    const key = '--demo--'
+    const writeSession = async (id: string): Promise<void> => {
+      const dir = path.join(root, 'sessions', key, id)
+      await mkdir(dir, { recursive: true })
+      const header = encodeZstdFrame(Buffer.from(JSON.stringify({ version: 4, id, cwd: '/demo' }) + '\n', 'utf8'))
+      await writeFile(path.join(dir, 'session.jsonl.zstd'), header)
+    }
+    await writeSession('session-1')
+
+    let workspaceKeyReads = 0
+    const routes = recoveryRoutes({
+      dataDir: root,
+      snapshotsDir: path.join(root, 'snapshots'),
+      syncDir: path.join(root, 'sync'),
+      profiles: {},
+      host: { mutationLock: {}, safeModeIsBlocked: () => false, log: { warn: () => {} } },
+      recoveryOrchestrator: {},
+      makeRecoveryExecutors: () => ({}),
+      tryAppendHistory: async () => undefined,
+      sessionHealth: {
+        homeDir: root,
+        targetFormatVersion: () => 4,
+        workspaceKeys: async () => { workspaceKeyReads += 1; return new Set([key]) },
+        knownSessionIds: async () => new Set<string>(),
+        sessionMeta: async () => ({ bySessionId: new Map(), byProjectKey: new Map(), workspaceTitleByProjectKey: new Map() }),
+      },
+    } as never)
+    const route = routeByPath(routes, '/api/dsh-config-manager/recovery')
+
+    // 1. 首次请求：真扫（1 条）
+    const first = fakeResponse()
+    await route.handler(fakeRequest('/api/dsh-config-manager/recovery/sessions'), first.res)
+    assert.equal(first.status(), 200)
+    assert.equal((first.json() as { summary: { total: number } }).summary.total, 1)
+    assert.equal(workspaceKeyReads, 1)
+
+    // 2. 磁盘新增第 2 条会话，紧接着普通请求：命中 SWR 缓存（仍 1 条、未重复调 workspaceKeys）
+    await writeSession('session-2')
+    const cached = fakeResponse()
+    await route.handler(fakeRequest('/api/dsh-config-manager/recovery/sessions'), cached.res)
+    assert.equal(cached.status(), 200)
+    assert.equal((cached.json() as { summary: { total: number } }).summary.total, 1, '新鲜期内必须命中 SWR 缓存')
+    assert.equal(workspaceKeyReads, 1, '命中缓存不得重复拉取宿主上下文')
+
+    // 3. ?fresh=1 强刷：必须重扫，看到 2 条
+    const forced = fakeResponse()
+    await route.handler(fakeRequest('/api/dsh-config-manager/recovery/sessions?fresh=1'), forced.res)
+    assert.equal(forced.status(), 200)
+    assert.equal((forced.json() as { summary: { total: number } }).summary.total, 2, 'fresh=1 必须重扫磁盘')
+    assert.equal(workspaceKeyReads, 2)
+  } finally {
+    await rm(root, { recursive: true, force: true })
   }
 })

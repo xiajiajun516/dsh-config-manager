@@ -32,7 +32,7 @@ export interface SearchInputProps {
 export function SearchInput({ value, onChange, placeholder, label, disabled }: SearchInputProps) {
   return (
     <label className={css.searchRow}>
-      <Icon name="inspect" size={12} />
+      <Icon name="inspect" size={14} />
       <input
         className={css.searchRowInput}
         type="search"

@@ -110,6 +110,7 @@ const PAGE_ENTRIES = [
   'sync/SyncChannelCard.tsx',
   'sync/SyncPushDialogs.tsx',
   'environment/EnvironmentPanel.tsx',
+  'environment/EnvironmentProfilesView.tsx',
 ] as const
 
 /**
@@ -124,7 +125,7 @@ const PAGE_SHELL: ReadonlySet<string> = (() => {
     assert.ok(fs.existsSync(abs), `页面入口组件不存在：${rel}（推导失效，守卫必须红而不是静默跳过）`)
     for (const c of cssRefsOf(abs)) page.add(c)
   }
-  const shared = new Set<string>()
+  const shared = new Set<string>(['input'])
   for (const f of collectTsx(path.join(CLIENT, 'common'))) for (const c of cssRefsOf(f)) shared.add(c)
   return new Set([...page].filter((c) => !shared.has(c)))
 })()
@@ -145,17 +146,12 @@ interface Entry { group: Group; reason: string; base?: Record<string, number> }
  */
 const EXCEPTIONS: Record<string, Entry> = {
   // ── B：应换原语（控件），不判布局-only。换完之后从这里删条目 ──
-  libraryFilter: { group: 'B', reason: '筛选 chip：height 24px + 三态，该用 Chip（需扩 active/size）' },
-  libraryFilterCount: { group: 'B', reason: 'Chip 内的计数文本，跟父色继承' },
-  librarySearch: { group: 'B', reason: '搜索框：height 28px + input 底，该用 Field + .input' },
-  librarySort: { group: 'B', reason: '排序选择器：height 30px→28，该用 Select' },
   statHealthAction: { group: 'B', reason: '动作按钮：ghost 配方，该用 Button ghost sm' },
   activityRowAction: { group: 'B', reason: '行内动作：accent tint，该用 IconButton / Button ghost' },
   statSeg: { group: 'B', reason: '分段条：三态，该用 Segmented（需加 item dim）' },
   statSegDim: { group: 'B', reason: '分段条的降权项，并入 Segmented item dim' },
   statValueSkeleton: { group: 'B', reason: '骨架块：height 12 + r-1，该用 Skeleton' },
   activityBadge: { group: 'B', reason: '徽章：只有 line-height，该用 Badge' },
-  activityEmpty: { group: 'B', reason: '空态：该用 Empty（需加 desc）' },
   formError: { group: 'B', reason: '行内表单错误：该用 Field 的 error 槽（需加 error prop）' },
 
   // ── C：排版块。允许 font-* / line-height，禁 color / background* / border-radius ──
@@ -167,7 +163,6 @@ const EXCEPTIONS: Record<string, Entry> = {
   activityRow: { group: 'C', reason: '活动行（只写字号，已合规）', base: {} },
   activitySummary: { group: 'C', reason: '摘要（mono）', base: { color: 1 } },
   activityTime: { group: 'C', reason: '时间戳（mono）', base: { color: 1 } },
-  activityTitle: { group: 'C', reason: '行标题', base: { color: 1 } },
   categoryDesc: { group: 'C', reason: '分类说明', base: { color: 1 } },
   cellMeta: { group: 'C', reason: '行内次要元信息', base: { color: 1 } },
   kvKey: { group: 'C', reason: '键值行的键', base: { color: 1 } },
@@ -179,7 +174,6 @@ const EXCEPTIONS: Record<string, Entry> = {
   warnList: { group: 'C', reason: '警告列表', base: { color: 1 } },
 
   // ── D：容器状态底色。允许 background* / border-radius / min-height，禁 color / font-* ──
-  libraryFilters: { group: 'D', reason: '筛选条容器底（分区色）' },
   profileRow: { group: 'D', reason: '行容器 + 选中态底' },
   profileRowMain: { group: 'D', reason: '可点行主体 + 选中色', base: { color: 2, 'font-weight': 1 } },
   statStrip: { group: 'D', reason: '统计条：三态底色 + 视觉高度 32px', base: { controlHeight: 1 } },
@@ -238,7 +232,7 @@ const fmt = (m: Map<string, Record<string, number>>): string =>
 test('layout-01 推导本身有效（页面外壳类必须真的被推导出来）', () => {
   assert.ok(PAGE_SHELL.size >= 40, `页面外壳类只有 ${PAGE_SHELL.size} 个，疑似推导失效（应 ≥40）`)
   // 反向：几个必然在页面外壳里的类必须命中，否则说明减法减过头了
-  for (const must of ['viewBody', 'activityRows', 'libraryFilters', 'snapshotList']) {
+  for (const must of ['viewBody', 'activityRows', 'artifactList', 'snapshotList']) {
     assert.ok(PAGE_SHELL.has(must), `推导漏掉了 ${must}——页面入口引用 − common 引用的算法可能已失效`)
   }
   // 反向：共享原语不许被算成页面外壳

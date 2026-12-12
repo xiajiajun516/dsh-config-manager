@@ -57,7 +57,7 @@ Shell（`ConfigManagerSection`）：导航条 + 内容区（页面 / 流程面�
 | **首页** | `home` | 这台机器现在怎么样？我下一步做什么？ | 无（状态条 + 工具栏 + 最近活动表） |
 | **产物库** | `library` | 我手上有什么产物？能对它做什么？ | 源筛选（全部 + 四源） |
 | **同步** | `sync` | 跨机同步这条管道通不通？怎么配？ | 无（每通道一张卡：Git / WebDAV / S3 / Gist） |
-| **环境** | `environment` | 这台机器有哪些 DSH 实例？健康吗？ | 2 个：档案 / 维护与诊断 |
+| **环境** | `environment` | 这台机器有哪些 DSH 实例？健康吗？占了多少空间？ | 3 个：健康（2×2 诊断概览 + 页内下钻）/ 档案 / 空间 |
 
 三条**不得回退**的结构原则（v2 保留 + v3 修订）：
 
@@ -272,8 +272,7 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
   各处只引用变量，不再各写一遍毫秒值或裸 `ease`/`linear`（仅连续匀速循环如 `spin` 保留 `linear`）。现有动效清单：
   颜色与状态过渡 150ms `--cm-motion-ease`（含状态点 / 步骤条 / 按钮 / 表格行 / 选项卡）、进度条 300ms `--cm-motion-ease`、
   面板滑入与通知入场 180ms `--cm-motion-ease-out`、状态点脉冲 1.2s `--cm-motion-ease-in-out`、
-  **页面入场 180ms**（`.pagePad` 的 `pageEnter`：opacity + 4px 上浮；React 侧以 `key={panel}`
-  重建节点，换页时重放一次）、**弹窗入场/退场**（`.dialogMask` 淡入 150ms `--cm-motion-ease-out` + `.dialogContentCenter`
+  **页面入场 180ms**（`.pagePad`：首次打开走 `pageEnter` opacity + 6px 上浮，切页签按左右顺序走 `pageEnterForward`/`pageEnterBackward` opacity + ±14px 轻滑，与顶栏 `.navIndicator` 方向联动；React 侧以 `key={panel}` + `data-dir` 重建节点，换页时重放一次并回顶）、**任务面板开合与换页**（`.taskPanel` 入场 `taskPanelIn` 180ms `--cm-motion-ease-out`，关闭 `[data-state='closed']` 走 `taskPanelOut` 150ms `--cm-motion-ease-in` + `pointer-events: none`；面板内换视图不重挂外壳，正文容器按 `resetKey` 播 `.taskBodyEnter`）、**弹窗入场/退场**（`.dialogMask` 淡入 150ms `--cm-motion-ease-out` + `.dialogContentCenter`
   **纯淡入** 180ms `--cm-motion-ease-out`：`dialogIn` 的 keyframes 只写 opacity（2026-10-21 用户反馈「弹窗出现的时候有时候
   动画会发生形变」后，从「淡入 + 4px 上浮」改掉）—— **入场不得用 scale**（卡片靠 `translate(-50%,-50%)`
   自居中，scale 会改变可见尺寸/位置），**也不得用位移**（上浮让每帧落在非整数像素上，1px 外框与
@@ -282,7 +281,7 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
   `maskOut`/`dialogOut`/`dialogOutTop`（150ms `--cm-motion-ease-in`）与 `drawerOut`（180ms `--cm-motion-ease-in`；入场 `drawerIn` 为 300ms `--cm-motion-ease-out`）——
   Radix 的 Presence 会保持节点挂载并等 `animationend` 再卸载，所以退场只需写 CSS）、
   **折叠 180ms**（`.collapse`：`grid-template-rows` 0fr ⇄ 1fr，展开 `--cm-motion-ease-out`、收起 `--cm-motion-ease-in`，**展开与收起两端都有动画**；
-  用法见 §6 的 `Collapse`）、**视图切换入场**（`.viewEnter`：`ViewSwitch` 的 key 重放）、
+  用法见 §6 的 `Collapse`）、**视图切换入场**（`.viewEnter`：`ViewSwitch` 的 key 重放，支持 `direction` 方向感知 ±10px 轻滑淡入，已接入环境页与市场页子视图）、
   **列表/条目入场**（`.snapshotList > *`、`.dataTable tbody tr`、`.pickerUnit`、`.restorePlan`、
   `.banner`、`.empty`，前 4 项各递进 24ms）、**骨架 shimmer 1.3s**（`.skeletonBar`）、
   **自动保存回执 180ms**（`.savedTick`：`savedTickIn` 只写 opacity + 2px 上浮，2.4s 后由组件隐藏 ——
@@ -364,20 +363,18 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
 `ContentPicker`（内容选择）、`CommandPalette`、`RunsCenter`、`SectionComposition`。
 查它们去各自的 §6 小节 —— 本表只钉「叫什么、在哪、干什么」。
 
-#### 布局层（`common/layout/`，7 件，规划中 → 2026-12-09 起建）
+#### 布局层（`common/layout/`，5 件已建）
 
-**顺序即依赖顺序**：前三个是页面骨架三件套，每个页面第一眼就是它们；后四个是具体形态。
+**顺序即依赖顺序**：前三个是页面骨架三件套，每个页面第一眼就是它们；后两个是列表与底栏形态。
 样式仍只进 `src/client/styles/**/*.css`（经 `config-manager.module.css` 清单汇入），页面层只准布局属性（`css-layout-only-guard.test.ts`）。
 
-| 序 | 名称 | 用途 | 关键 props（规划） | 状态 |
+| 序 | 名称 | 用途 | 关键 props | 状态 |
 |---|---|---|---|---|
-| 1 | `PageHeader` | 页面标题区（标题+描述+右侧动作） | `title` `description` `actions` `tooltip` | 待建 |
-| 2 | `Toolbar` | 工具条（按钮组+筛选+搜索位） | `children` `filters` `search` `align` | 待建 |
-| 3 | `SectionCard` | 内容区卡片（标题+动作+内容） | `title` `actions` `children` `subtitle` `tooltip` | 待建 |
-| 4 | `TwoColumn` | 侧栏+正文两栏 | `sidebar` `children` `side`(left\|right) `width` | 待建 |
-| 5 | `RowList` | 行列表（统一行高/密度/悬停/选中） | `rows` `selectedId` `onSelect` `density` | 待建 |
-| 6 | `Drawer` | 右滑抽屉面板（Modal 薄壳） | `open` `onClose` `title` `children` `width` | 待建 |
-| 7 | `DiffView` | 差异视图（DiffTable + 文件列表） | `hunks` `beforeLabel` `afterLabel` `title` | 待建 |
+| 1 | `PageHeader` | 页面/下钻标题区（可选返回+标题+描述+右侧动作） | `title` `description` `tooltip` `onBack` `backLabel` `actions` | ✅ 已建 |
+| 2 | `Toolbar` | 工具条（按钮组+筛选+右侧搜索/尾随控件） | `children` `filters` `search` `trailing` `inline` | ✅ 已建 |
+| 3 | `SectionCard` | 内容区卡片（标题+徽章+动作+内容+可选视口填充） | `title` `subtitle` `tooltip` `badge` `actions` `fill` `busy` `children` | ✅ 已建 |
+| 4 | `RowList` | 行列表（统一行高/密度/悬停/选中） | `items` `selectedId` `onSelect` `density` `empty` | ✅ 已建 |
+| 5 | `PageFooter` | 固定底栏（左状态/次要动作 + 右主次按钮组） | `leading` `children` `className` | ✅ 已建 |
 
 #### 控件层（`common/controls/`，3 件已建 / 2 件裁决不建，2026-12-09）
 

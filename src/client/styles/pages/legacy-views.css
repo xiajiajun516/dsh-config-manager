@@ -155,23 +155,29 @@
   padding: 10px 12px;
 }
 
-/* 搜索框：图标在框内、输入框无边框（一套 28px 高的描边盒，而不是「图标 + 裸输入框」两个控件） */
+/* 搜索框：统一对齐全局搜索（.paletteSearchBar）的无框底线样式 ——
+   聚焦时底线与左侧图标同步亮起主色，内层 input 压掉全局焦点外框，避免双层蓝框。 */
 .historySearch, .searchRow {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex: 1 1 auto;
   min-width: 120px;
   height: 28px;
-  padding: 0 8px;
-  border: 0.5px solid var(--cm-line-4);
-  border-radius: var(--cm-r-2);
-  background: var(--cm-input-bg);
+  padding: 0 4px;
+  border: none;
+  border-bottom: 1px solid var(--cm-line-1);
+  border-radius: 0;
+  background: transparent;
   color: var(--cm-text-3);
+  transition:
+    border-color var(--cm-motion-fast) var(--cm-motion-ease),
+    color var(--cm-motion-fast) var(--cm-motion-ease);
 }
 
 .historySearch:focus-within, .searchRow:focus-within {
-  border-color: var(--cm-accent);
+  border-bottom-color: var(--cm-accent);
+  color: var(--cm-accent);
 }
 
 .historySearchInput, .searchRowInput {
@@ -179,15 +185,21 @@
   min-width: 0;
   padding: 0;
   border: none;
+  border-radius: 0;
   outline: none;
   background: transparent;
   font: inherit;
-  font-size: var(--cm-fs-table);
+  font-size: var(--cm-fs-base);
   color: var(--cm-text-1);
 }
 
+.section .historySearchInput:focus-visible,
+.section .searchRowInput:focus-visible {
+  outline: none;
+}
+
 .historySearchInput::placeholder, .searchRowInput::placeholder {
-  color: var(--cm-text-dimmed);
+  color: var(--cm-text-3);
 }
 
 .profileRow {

@@ -14,7 +14,8 @@
  * 类名全部复用既有 `.headRow` / `.sectionTitleBlock` / `.statusSpacer` —— 零新 CSS。
  */
 import type { ReactNode } from 'react'
-import { SectionTitle } from '../primitives/ui.tsx'
+import { Button, SectionTitle } from '../primitives/ui.tsx'
+import { Icon } from '../primitives/Icon.tsx'
 import css from '../../config-manager.module.css'
 
 export interface PageHeaderProps {
@@ -24,15 +25,25 @@ export interface PageHeaderProps {
   description?: string
   /** 说明性文案的悬停承载（挂标题的 title，界面零图标 —— §7） */
   tooltip?: string
+  /** 页内下钻返回回调（与 backLabel 成对使用） */
+  onBack?: () => void
+  /** 返回按钮文案（与 onBack 成对使用） */
+  backLabel?: string
   /** 右侧动作（按钮组 / 图标按钮）；多处时调用方自己包一层 flex */
   actions?: ReactNode
 }
 
-/** 页面标题区（标题 + 可选副标题 + 右侧动作）。 */
-export function PageHeader({ title, description, tooltip, actions }: PageHeaderProps) {
+/** 页面标题区（可选返回按钮 + 标题 + 可选副标题 + 右侧动作）。 */
+export function PageHeader({ title, description, tooltip, onBack, backLabel, actions }: PageHeaderProps) {
   const hasActions = actions !== undefined
   return (
     <div className={css.headRow}>
+      {onBack !== undefined && backLabel !== undefined && (
+        <Button size="sm" variant="ghost" onClick={onBack}>
+          <Icon name="chevronLeft" size={14} />
+          {backLabel}
+        </Button>
+      )}
       <SectionTitle title={title} subtitle={description} tooltip={tooltip} />
       {hasActions && <span className={css.statusSpacer} />}
       {actions}

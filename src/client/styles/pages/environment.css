@@ -1,0 +1,249 @@
+/* ==== @section kind=page id=environment num=20 title=Environment Page ==== */
+
+/* —— 顶部健康状态条（健康态绿底细条，右置上次体检时刻与低频动作） —— */
+.envHealthStatusBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--cm-r-2);
+  border: 1px solid color-mix(in srgb, var(--cm-ok) 28%, transparent);
+  background: color-mix(in srgb, var(--cm-ok) 9%, transparent);
+  min-height: 34px;
+}
+
+.envHealthStatusText {
+  font-size: var(--cm-fs-table);
+  font-weight: 500;
+  color: var(--cm-ok-label);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.envHealthLastCheck {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* —— 2×2 诊断概览卡网格 —— */
+.envHealthGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.envHealthCard {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  gap: 6px;
+  min-height: 156px;
+  padding: 14px;
+  border-radius: var(--cm-r-3);
+  border: 1px solid var(--cm-line-1);
+  background: var(--cm-surface-1);
+  color: var(--cm-text-1);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.envHealthCard:hover {
+  border-color: var(--cm-line-3);
+  background: var(--cm-surface-hover);
+}
+
+.envCardTitle {
+  font-size: var(--cm-fs-table);
+  font-weight: 500;
+  color: var(--cm-text-2);
+  line-height: 1.25;
+}
+
+.envCardMetric {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--cm-text-1);
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.envCardSkeletonMetric {
+  width: 96px;
+  height: 18px;
+}
+
+.envCardMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.envCardBadgeRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.envCardLine {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.envCardEnter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: var(--cm-fs-table);
+  font-weight: 500;
+  color: var(--cm-text-2);
+}
+
+.envHealthCard:hover .envCardEnter {
+  color: var(--cm-accent-label);
+}
+
+/* —— 页内下钻视图 —— */
+.envDrillShell {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.envDrillShell > .headRow {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--cm-line-1);
+  margin-bottom: 0;
+  flex: none;
+}
+
+.envDrillActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.envDrillBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.envDrillContent {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* 下钻页主体已由 flex gap 控距，归零旧弹窗区块自带的底部外边距避免双倍留白 */
+.envDrillContent > .shSummary,
+.envDrillContent > .shSectionHead,
+.envDrillContent > .shPanel,
+.envDrillContent > .shCommands {
+  margin-bottom: 0;
+}
+
+.envInlineBarCard {
+  padding: 8px 12px;
+  flex: none;
+}
+
+.envInlineBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.envLayoutStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--cm-fs-base);
+  color: var(--cm-text-1);
+}
+
+/* —— 独立「空间」子视图：双卡分区（上「磁盘占用」自适应滚动 + 下「释放空间」固定贴底） —— */
+.envSpaceBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.envSpaceCard {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 240px;
+  max-height: none;
+}
+
+.envCleanupCard {
+  flex: none;
+  margin-bottom: 0;
+}
+
+/* —— 「档案」子视图视觉对齐 —— */
+.envProfileCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.envProfileCardHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.envProfileCardHead .groupLabel {
+  margin-bottom: 0;
+}
+
+.envRunningRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--cm-line-1);
+}
+
+.envCreateRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.envCreateInput {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+@media (max-width: 420px) {
+  .envHealthGrid {
+    grid-template-columns: 1fr;
+  }
+}

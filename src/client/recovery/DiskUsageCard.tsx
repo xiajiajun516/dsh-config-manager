@@ -35,9 +35,11 @@ export interface DiskUsageCardProps {
   api: ConfigManagerApi
   /** 回收过期备份文件后通知外层刷新备份列表（否则产物库会短暂显示已删条目） */
   onBackupsChanged?: () => void
+  /** 独立「空间」子视图模式：吃满剩余画布高度，消除底部空洞。 */
+  fillViewport?: boolean
 }
 
-export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
+export function DiskUsageCard({ api, onBackupsChanged, fillViewport = false }: DiskUsageCardProps) {
   const t = api.t
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
@@ -141,9 +143,55 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
     )
   }
 
-  return (
-    <Card className={css.activityCard + ' ' + css.diskUsageCard} busy={status === 'loading'}>
-      <div className={css.groupHeader}>
+  const cleanupBlock = vm !== null && (
+    <>
+      <div className={css.duCleanupHead}>
+        <span className={css.groupLabel} title={t('diskUsage.clean.hint')}>{t('diskUsage.clean.title')}</span>
+      </div>
+
+      {/* 清理块三行一套（2026-11-14 用户要求重排位置与间距）：清什么 / 是否连带回收过期备份 /
+          释放多少 + 动手按钮。徽章一律紧跟它管辖的文案，卡右缘只留「立即清理」一颗按钮。 */}
+      <div className={css.cleanupLines}>
+        {tmpMarket !== undefined && (
+          <div className={css.cleanupScope}>
+            <span>{tmpMarket.label}</span>
+            <Badge kind={tmpMarket.bytes > 0 ? 'info' : 'ok'}>{tmpMarket.size}</Badge>
+          </div>
+        )}
+
+        {expiredExports !== undefined && (
+          <div className={css.cleanupOption}>
+            <Checkbox
+              checked={includeExpired}
+              onChange={(next) => { setIncludeExpired(next) }}
+              label={t('diskUsage.clean.includeExpired')}
+            />
+            {/* 勾选框已经说明了「回收什么」，这里只补可回收量；紧挨着它管辖的那句话，不顶到右缘 */}
+            <Badge kind={expiredExports.bytes > 0 ? 'warn' : 'ok'}>{expiredExports.size}</Badge>
+          </div>
+        )}
+      </div>
+
+      <div className={css.cleanupAction}>
+        <span className={css.cellMeta}>{t('diskUsage.clean.reclaimableLabel')}</span>
+        <span className={css.duReclaimValue + ' ' + css.mono}>{formatBytes(reclaimTargets)}</span>
+        <span className={css.statusSpacer} />
+        <Button
+          variant={includeExpired ? 'danger' : 'primary'}
+          disabled={busy || nothingToReclaim}
+          loading={cleanupBusy}
+          title={nothingToReclaim ? t('diskUsage.clean.nothing') : undefined}
+          onClick={() => { setConfirmOpen(true) }}
+        >
+          {cleanupBusy ? t('diskUsage.clean.cleaning') : t('diskUsage.clean.now')}
+        </Button>
+      </div>
+    </>
+  )
+
+  const usageCard = (
+    <Card className={css.activityCard + ' ' + css.diskUsageCard + (fillViewport ? ' ' + css.envSpaceCard : '')} busy={status === 'loading'}>
+      <div className={css.duHeader}>
         <span
           className={css.groupLabel}
           title={exportRetentionDays !== null
@@ -153,9 +201,17 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
             })
             : undefined}
         >{t('diskUsage.title')}</span>
-        {/* 保留期说明属「机制怎么工作」（MOVE 类）：挂在标题文字的 title 上，不再常驻占一行；
-            标题旁也不再挂一颗「合计」徽章 —— 下面那行已经是合计，同一个数同一屏出现两次
-            只会让人先去比对它们。 */}
+        {/* 合计（总占用 + 文件数）直接进卡头提亮展示；统计根路径属恒定上下文，进 title 不占行。 */}
+        {status === 'ready' && vm !== null && (
+          <span
+            className={css.duTotalSummary}
+            title={redact(vm.summary.dataDir)}
+            aria-label={t('diskUsage.total', { size: vm.summary.total, files: vm.summary.files })}
+          >
+            <span className={css.duTotalSize}>{vm.summary.total}</span>
+            <span className={css.duTotalFiles}>{vm.summary.files}</span>
+          </span>
+        )}
         <span className={css.statusSpacer} />
         <IconButton
           icon={<RefreshIcon size={14} />}
@@ -177,22 +233,14 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
 
       {status === 'ready' && vm !== null && (
         <>
-          {/* 合计一行给出这张卡的两个总数（占用 + 文件数）：逐行不再重复文件数（见下方行注释）。
-              统计根路径仍要可查（它决定「这些数字量的是哪里」），但它是**恒定的上下文**，
-              不是每次体检都变的结论 ⇒ 进 title，不占一行。 */}
-          <div className={css.cellMeta} title={redact(vm.summary.dataDir)}>
-            {t('diskUsage.total', { size: vm.summary.total, files: vm.summary.files })}
-          </div>
           {/* 读不到的子区如实说明：既不显示 0，也不整卡报错（硬边界：unreadable ≠ 0） */}
           {vm.summary.anyUnreadable && <div className={css.hint}>{t('diskUsage.partial')}</div>}
 
           {/*
-           * 单行式分区行（2026-11-14）：这张卡渲染的是 13 个真实分区，两行式每行 44px 时
-           * 一屏只放得下 8 行，且「比大小」被拆到两行（占用在首行、策略徽章在次行）。
-           * 现在一行 = 区域名（超长省略，全名在行 title）· 过期量 · 占用 · 回收策略，
-           * 13 行一屏读完。文件数不逐行渲染（它不改变「能不能删」这个决定），
-           * 总数在合计行、逐行明细留在行 title 里。
-           * desc 进 title：它说明「这块是哪来的」，不改变「能不能删」这个决定。
+           * 三列对齐单行式分区表（名称 | 右对齐体积 | 策略）：
+           *  - 列表已按占用大小降序排列（未统计排末尾），大头首屏可见；
+           *  - 体积与策略定宽对齐，扫读各分区大小不再左右锯齿；
+           *  - protected 策略精简为短标签，完整说明进 hover title。
            */}
           <div className={css.planScroll + ' ' + css.diskUsageScroll + ' ' + css.duList} role="list">
             {vm.rows.map((row) => (
@@ -202,36 +250,40 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
                 role="listitem"
                 title={row.unreadable ? row.desc : `${row.desc} · ${row.files}`}
               >
-                <span className={css.duRowName} title={row.label}>{row.label}</span>
-                {row.expired !== null && (
-                  <span className={css.duRowNote}>{t('diskUsage.expiredHint', { size: row.expired })}</span>
-                )}
+                <span className={css.duRowMain}>
+                  <span className={css.duRowName} title={row.label}>{row.label}</span>
+                  {row.expired !== null && (
+                    <span className={css.duRowNote}>{t('diskUsage.expiredHint', { size: row.expired })}</span>
+                  )}
+                </span>
                 <span className={css.duRowSize}>
                   {row.unreadable ? t('diskUsage.unreadable') : row.size}
                 </span>
-                {row.policy === 'regenerable' && <Badge kind="ok">{t('diskUsage.policy.regenerable')}</Badge>}
-                {row.policy === 'retained' && <Badge kind="info">{t('diskUsage.policy.retained', { retention: row.retention })}</Badge>}
-                {row.policy === 'protected' && <span className={css.duRowPolicy}>{t('diskUsage.policy.protected')}</span>}
+                <span className={css.duRowPolicyCell}>
+                  {row.policy === 'regenerable' && <Badge kind="ok">{t('diskUsage.policy.regenerable')}</Badge>}
+                  {row.policy === 'retained' && <Badge kind="info">{t('diskUsage.policy.retained', { retention: row.retention })}</Badge>}
+                  {row.policy === 'protected' && (
+                    <span className={css.duRowPolicy} title={t('diskUsage.policy.protected')}>
+                      {t('diskUsage.policy.protectedShort')}
+                    </span>
+                  )}
+                </span>
               </div>
             ))}
           </div>
 
           {/*
-           * 遗留数据（env-D01）：core 早就在体检 `LEGACY_DATA_DIRS`（当前一条：旧检查点库
-           * `dataDir/checkpoints`），`disk-usage-view` 也已把它投影成行 —— 但卡片此前**零读取**，
-           * 于是用户看到「合计很小、磁盘却在涨」，而且找不到那块占用。
-           *
-           * 单独成组、不并入上方合计：core 刻意分列（`report.legacy` 不计入 totalBytes），
-           * 插件**已不再读取**这些目录、也**不代删** —— 所以 hint 必须把这两件事说明白，
-           * 否则用户会以为点「立即清理」能腾出这块空间。
-           * 读不到时与分区行同口径显示「未统计」，绝不伪报 0 字节。
+           * 遗留数据（env-D01）：单独分隔区块，不并入上方合计；
+           * 顶部 1px 分隔线将它与上方滚动列表视觉隔开，避免截断行粘连。
            */}
           {vm.legacy.length > 0 && (
-            <>
-              <div className={css.groupLabel} title={t('diskUsage.legacy.hint')}>
-                {t('diskUsage.legacy.title')}
+            <div className={css.duLegacySection}>
+              <div className={css.duLegacyHead}>
+                <span className={css.duSubLabel} title={t('diskUsage.legacy.hint')}>
+                  {t('diskUsage.legacy.title')}
+                </span>
+                <span className={css.duLegacyHint}>{t('diskUsage.legacy.hint')}</span>
               </div>
-              <div className={css.hint}>{t('diskUsage.legacy.hint')}</div>
               <div className={css.duList} role="list">
                 {vm.legacy.map((row) => (
                   <div
@@ -241,59 +293,53 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
                     /* 行名是相对路径（`checkpoints` 这类「在哪儿」）：id 只作 key，绝不进文案 */
                     title={`${row.label} · ${row.relPath}`}
                   >
-                    <span className={css.duRowName + ' ' + css.mono} title={row.relPath}>{row.relPath}</span>
+                    <span className={css.duRowMain}>
+                      <span className={css.duRowName + ' ' + css.mono} title={row.relPath}>{row.relPath}</span>
+                    </span>
                     <span className={css.duRowSize}>
                       {row.unreadable ? t('diskUsage.unreadable') : row.size}
                     </span>
-                    <span className={css.duRowPolicy}>{t('diskUsage.policy.protected')}</span>
+                    <span className={css.duRowPolicyCell}>
+                      <span className={css.duRowPolicy} title={t('diskUsage.policy.protected')}>
+                        {t('diskUsage.policy.protectedShort')}
+                      </span>
+                    </span>
                   </div>
                 ))}
               </div>
-            </>
+            </div>
           )}
 
-          <div className={css.groupLabel} title={t('diskUsage.clean.hint')}>{t('diskUsage.clean.title')}</div>
-
-          {/* 清理块三行一套（2026-11-14 用户要求重排位置与间距）：清什么 / 是否连带回收过期备份 /
-              释放多少 + 动手按钮。改前每行是一条 `.actionRow[data-inline]`（margin 0）⇒ 行间零间距，
-              勾选框贴在前一行下沿；两枚体量徽章一枚紧跟文字、一枚被 spacer 顶到卡右缘 ⇒ 同一块两种摆法。
-              现在：统一行距的纵向栈，徽章一律紧跟它管辖的文案，卡右缘只留「立即清理」一颗按钮。 */}
-          <div className={css.cleanupLines}>
-            {tmpMarket !== undefined && (
-              <div className={css.cleanupScope}>
-                <span>{tmpMarket.label}</span>
-                <Badge kind={tmpMarket.bytes > 0 ? 'info' : 'ok'}>{tmpMarket.size}</Badge>
-              </div>
-            )}
-
-            {expiredExports !== undefined && (
-              <div className={css.cleanupOption}>
-                <Checkbox
-                  checked={includeExpired}
-                  onChange={(next) => { setIncludeExpired(next) }}
-                  label={t('diskUsage.clean.includeExpired')}
-                />
-                {/* 勾选框已经说明了「回收什么」，这里只补可回收量；紧挨着它管辖的那句话，不顶到右缘 */}
-                <Badge kind={expiredExports.bytes > 0 ? 'warn' : 'ok'}>{expiredExports.size}</Badge>
-              </div>
-            )}
-          </div>
-
-          <div className={css.cleanupAction}>
-            <span className={css.cellMeta}>{t('diskUsage.clean.reclaimableLabel')}</span>
-            <span className={css.mono}>{formatBytes(reclaimTargets)}</span>
-            <span className={css.statusSpacer} />
-            <Button
-              variant={includeExpired ? 'danger' : 'primary'}
-              disabled={busy || nothingToReclaim}
-              loading={cleanupBusy}
-              title={nothingToReclaim ? t('diskUsage.clean.nothing') : undefined}
-              onClick={() => { setConfirmOpen(true) }}
-            >
-              {cleanupBusy ? t('diskUsage.clean.cleaning') : t('diskUsage.clean.now')}
-            </Button>
-          </div>
+          {!fillViewport && <div className={css.duInlineCleanup}>{cleanupBlock}</div>}
         </>
+      )}
+
+      {/* 非 fillViewport 模式弹窗挂卡内；fillViewport 模式挂双卡容器内（两处只渲染一次） */}
+      {!fillViewport && (
+        <ConfirmDialog
+          open={confirmOpen}
+          title={t('diskUsage.clean.confirmTitle')}
+          message={t('diskUsage.clean.confirmMessage')}
+          confirmLabel={t('diskUsage.clean.confirm')}
+          cancelLabel={t('commonCancel')}
+          danger={includeExpired}
+          onConfirm={runCleanup}
+          onCancel={() => { if (!cleanupBusy) setConfirmOpen(false) }}
+        />
+      )}
+    </Card>
+  )
+
+  if (!fillViewport) return usageCard
+
+  return (
+    <div className={css.envSpaceBody}>
+      {usageCard}
+
+      {status === 'ready' && vm !== null && (
+        <Card className={css.envCleanupCard}>
+          {cleanupBlock}
+        </Card>
       )}
 
       {/* 清理二次确认（勾了过期导出 → danger；那是用户的备份文件） */}
@@ -307,6 +353,6 @@ export function DiskUsageCard({ api, onBackupsChanged }: DiskUsageCardProps) {
         onConfirm={runCleanup}
         onCancel={() => { if (!cleanupBusy) setConfirmOpen(false) }}
       />
-    </Card>
+    </div>
   )
 }

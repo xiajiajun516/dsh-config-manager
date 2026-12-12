@@ -86,16 +86,21 @@
   animation: checkStroke var(--cm-motion-draw) var(--cm-motion-ease-draw) forwards;
 }
 
-/* 部分选中（子树只勾了一部分）：与勾选同一套自绘管线，只把勾形换成一条粗横线。
-   为什么不用灰色方块：灰色会被读成「禁用」，而这里是「可点的第三种状态」——
-   背景仍是 brand 色，与勾选态同一强度，差别只在形（横线 vs 勾）。 */
+/* 部分选中（子树只勾了一部分）：描边方框 + 居中 8×8 品牌色实心正方形点（Ant Design Tree 口径）。
+   全选（实心底 + 勾形）、部分（描边框 + 正方形点）、未选（空框）三态一眼可辨。 */
 .section input[type='checkbox']:indeterminate {
+  border-color: var(--cm-line-2);
+  background-color: var(--cm-input-bg);
+}
+
+.section input[type='checkbox']:indeterminate:hover:not(:disabled) {
   border-color: var(--cm-brand);
-  background-color: var(--cm-brand);
 }
 
 .section input[type='checkbox']:indeterminate::after {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.4' stroke-linecap='round'%3E%3Cpath d='M5 12h14'/%3E%3C/svg%3E");
+  inset: 3px;
+  background-color: var(--cm-brand);
+  mask-image: none;
   clip-path: inset(0 0 0 0);
 }
 

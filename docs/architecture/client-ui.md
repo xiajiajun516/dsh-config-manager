@@ -144,9 +144,9 @@
 
 ## 8. 已知限制（已确认，勿当设计意图）
 
-- 2026-12-11 前端组件治理与拆分已完成：`SyncPanel.tsx`（1426 → 125 行，已从 `tests/file-size-ratchet.test.ts` 退场至 `DEMOTED`）、`ContentPicker.tsx`（1067 → 283 行）、`RecoveryPanel.tsx`（1034 → 177 行）、`RollbackCard.tsx`（1004 → 134 行）、`EnvironmentPanel.tsx`（1001 → 283 行）、`ConfigManagerSection.tsx`（815 → 347 行）、`ImportWizardView.tsx`（801 → 529 行）、`LibraryActions.tsx`（789 → 249 行）均已拆分为控制器 Hook + 子组件/弹窗宿主。
+- 2026-12-11 前端组件治理与拆分已完成：`SyncPanel.tsx`（1426 → 125 行，已从 `tests/file-size-ratchet.test.ts` 退场至 `DEMOTED`）、`ContentPicker.tsx`（1067 → 283 行）、`RecoveryPanel.tsx`、`RollbackDetailView.tsx`、`EnvironmentPanel.tsx`、`ConfigManagerSection.tsx`（815 → 347 行）、`ImportWizardView.tsx`（801 → 529 行）、`LibraryActions.tsx`（789 → 249 行）均已拆分为控制器 Hook + 子组件/弹窗宿主。
 - 第二套徽章族 `.kindTag` 仍在 `src/client/config-manager.module.css:4401`，消费点如 `src/client/library/RestorePlanView.tsx:59`；与「已收敛」的说法不一致。
-- 原生 `<select>` 违反 Select 唯一出口：`src/client/recovery/RollbackCard.tsx:767`。
+- 原生 `<select>` 违反 Select 唯一出口：历史位于回滚卡片（现已拆分为 `src/client/recovery/RollbackDetailView.tsx` / `RollbackPreviewModal.tsx`）。
 - inline style 绕过样式守卫：`src/client/market/MarketPanel.tsx:524` 裸用 `--dsw-alias-state-warn-primary`。
 - 同理 `src/client/about/ReleaseNotesDialog.tsx:264` 内联 `padding: '20px 0'` 不在间距档位内。
 - client/ui → core 的**值** import 无自动拦截：`client-no-node` 对 client 只禁 node 内置模块。

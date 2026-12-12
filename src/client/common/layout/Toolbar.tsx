@@ -22,23 +22,27 @@ export interface ToolbarProps {
   filters?: ReactNode
   /** 搜索框（推到最右） */
   search?: ReactNode
+  /** 右侧尾随控件（排序 / 刷新等，与 search 一同推到最右） */
+  trailing?: ReactNode
   /** `inline`：去掉下外边距（用于已经处在 `.actionRow[dra]` 容器内的场景） */
   inline?: boolean
   /** 屏私有修饰类（可选） */
   className?: string
 }
 
-/** 工具条（动作 + 筛选 + 搜索位）。 */
-export function Toolbar({ children, filters, search, inline, className }: ToolbarProps) {
+/** 工具条（动作 + 筛选 + 右侧搜索/尾随控件）。 */
+export function Toolbar({ children, filters, search, trailing, inline, className }: ToolbarProps) {
   const cls = [css.actionRow, className].filter((c) => c !== undefined).join(' ')
+  const hasRight = search !== undefined || trailing !== undefined
   return (
     <div className={cls} {...(inline === true ? { 'data-inline': '' } : {})}>
       {children}
       {filters}
-      {search !== undefined && (
+      {hasRight && (
         <>
           <span className={css.statusSpacer} />
           {search}
+          {trailing}
         </>
       )}
     </div>

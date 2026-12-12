@@ -13,7 +13,7 @@
 | 宿主接线 | `src/index.ts:4208` | 注入 fork seam、订阅 `session/event`（`:4221` 起）、注册 `/rollback` 命令（`:4293`）、卸载清理（`:4274-4279`） |
 | 会话 fork 与 cwd 归位 | `src/index.ts:4164-4195`（fork seam）、`src/index.ts:1000`（`fork.call`） | 调宿主 `sessionController.fork`、三档归位、写归位诊断 |
 | HTTP | `src/routes/recovery.ts:329` | 唯一 prefix 路由 + 子路径分派 + HTTP 码映射 |
-| 客户端 | `src/client/recovery/RollbackCard.tsx:102`、`src/client/rollback/rollback-entry-view.ts` | 面板/聊天入口、有界重试、归档结果→文案键 |
+| 客户端 | `src/client/recovery/RollbackDetailView.tsx`、`src/client/rollback/rollback-entry-view.ts` | 面板/聊天入口、有界重试、归档结果→文案键 |
 | 纯函数视图层 | `src/ui/rollback-view.ts` | 行/分组/范围与上限常量（数字必须与引擎一致） |
 | 写入门（CLI/救急台） | `src/cli/actions.ts:438` `checkWriteGates` | SAFE MODE → 环境锁 → DSH 未运行 |
 | 离线救急台 | `src/cli/web/server.ts:94` | 一次性 token → HttpOnly cookie → 其余 403 |
@@ -57,7 +57,7 @@
 
 ### 2.3 客户端
 
-- 面板：`src/client/recovery/RollbackCard.tsx:102`，差异面板 `src/client/rollback/RollbackDiffPane.tsx`、变更列表 `src/client/rollback/RollbackFileChanges.tsx`。
+- 面板：`src/client/recovery/RollbackDetailView.tsx`，差异面板 `src/client/rollback/RollbackDiffPane.tsx`、变更列表 `src/client/rollback/RollbackFileChanges.tsx`。
 - 聊天回退：`src/client/rollback/rollback-entry-view.ts`，模式常量 `CHAT_REWIND_MODE = 'files+session'`（`src/client/rollback/rollback-entry-view.ts:380`），选项装配 `buildRewindOptions`（`:526`）、可提交判定 `canSubmitRewind`（`:516`）。
 - **读点是暂态，必须有界重试**：自动留点发生在回合收尾**之后**，所以即时查询可能早于写入。窗口 `CHAT_POINT_LOOKUP_WINDOW_MS = 30_000`（`src/client/chat/chat-entry-view.ts:679`），退避 0.5/1.5/3/6/12 s（`src/client/chat/ChatEntryView.tsx:270`），窗口到期即结束、不无限轮询（`src/client/chat/chat-point-window.ts:59`）。
 

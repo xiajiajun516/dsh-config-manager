@@ -13,6 +13,7 @@
  */
 import type { ReactNode } from 'react'
 import { Card, SectionTitle } from '../primitives/ui.tsx'
+import css from '../../config-manager.module.css'
 
 export interface SectionCardProps {
   /** 卡片标题（必填） */
@@ -21,21 +22,30 @@ export interface SectionCardProps {
   subtitle?: string
   /** 说明性文案的悬停承载（挂标题 title —— §7） */
   tooltip?: string
+  /** 标题旁的内联状态徽章或计数（可选） */
+  badge?: ReactNode
   /** 标题行右端动作（刷新 / 体检这类只作用于本区块的控件） */
   actions?: ReactNode
   /** 卡片内容 */
   children: ReactNode
+  /** 吃满页面剩余高度并建立纵向 flex 内滚链（消灭底部空洞） */
+  fill?: boolean
   /** 屏私有修饰类（可选）：只叠加形态，不改内部节奏 */
   className?: string
   /** 加载中：透传给外层 `Card`，标注 `aria-busy="true"` */
   busy?: boolean
+  /** 卡片区域的无障碍名（可选） */
+  ariaLabel?: string
 }
 
 /** 区块卡片（标题行 + 内容）。 */
-export function SectionCard({ title, subtitle, tooltip, actions, children, className, busy }: SectionCardProps) {
+export function SectionCard({ title, subtitle, tooltip, badge, actions, children, fill, className, busy, ariaLabel }: SectionCardProps) {
+  const cls = [fill === true ? css.sectionCardFill : undefined, className]
+    .filter((c): c is string => c !== undefined && c !== '')
+    .join(' ')
   return (
-    <Card className={className} busy={busy}>
-      <SectionTitle title={title} subtitle={subtitle} tooltip={tooltip} action={actions} />
+    <Card className={cls === '' ? undefined : cls} busy={busy} ariaLabel={ariaLabel}>
+      <SectionTitle title={title} subtitle={subtitle} tooltip={tooltip} badge={badge} action={actions} />
       {children}
     </Card>
   )

@@ -266,6 +266,7 @@
 .shellMain {
   flex: 1 1 auto;
   min-height: 0;
+  overflow-x: clip;
   overflow-y: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
@@ -280,14 +281,32 @@
   flex-direction: column;
   min-height: 0;
   padding: 12px 16px 16px;
-  /* 页面入场（首次打开设置 / 切页签）：opacity + 4px 上浮。
+  /* 页面入场：首次打开设置走柔和上浮淡入，切页签时按页签左右顺序方向感知轻滑（与顶栏滑块联动）。
      React 侧以 key={panel} 重建本节点，因此每次换页重放一次；
      只动 opacity/transform 且**不写 forwards**，动画结束即回到基础样式（无残留 transform）。 */
   animation: pageEnter var(--cm-motion-base) var(--cm-motion-ease-out);
 }
 
+.pagePad[data-dir='forward'] {
+  animation: pageEnterForward var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+.pagePad[data-dir='backward'] {
+  animation: pageEnterBackward var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
 @keyframes pageEnter {
-  from { opacity: 0; transform: translateY(4px); }
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes pageEnterForward {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes pageEnterBackward {
+  from { opacity: 0; transform: translateX(-14px); }
   to { opacity: 1; transform: none; }
 }
 
@@ -331,6 +350,24 @@
      （备份页 files：磁盘占用卡 → 备份文件卡）会紧贴在一起：这两张卡是不同的组件、各自有自己的
      .viewBody，兄弟关系发生在**这一层**，只有这里能给出间距（用户实测：两卡之间没有间距）。 */
   gap: 10px;
+}
+
+.viewEnter[data-dir='forward'] {
+  animation: viewEnterForward var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+.viewEnter[data-dir='backward'] {
+  animation: viewEnterBackward var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+@keyframes viewEnterForward {
+  from { opacity: 0; transform: translateX(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes viewEnterBackward {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: none; }
 }
 
 /* —— 折叠容器（common/Motion.tsx 的 Collapse）——
@@ -388,11 +425,22 @@
   animation: taskPanelIn var(--cm-motion-base) var(--cm-motion-ease-out);
 }
 
+/* 退场：右滑淡出 + 释放指针事件（让用户无需等 150ms 就能点下层页面），forwards 防止卸载前闪回。 */
+.taskPanel[data-state='closed'] {
+  pointer-events: none;
+  animation: taskPanelOut var(--cm-motion-fast) var(--cm-motion-ease-in) forwards;
+}
+
 /* 入场只做 24px 轻位移：面板本身是满宽的，「整幅滑入」要在 180ms 内扫过 564px，看着像闪一下。
    与动画无关的信息一个字都不加（reduced-motion 下只关动画，布局不变）。 */
 @keyframes taskPanelIn {
   from { transform: translateX(24px); opacity: 0; }
   to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes taskPanelOut {
+  from { transform: translateX(0); opacity: 1; }
+  to { transform: translateX(24px); opacity: 0; }
 }
 
 .taskHead {
@@ -418,14 +466,24 @@
 .taskBody {
   flex: 1 1 auto;
   min-height: 0;
+  overflow-x: clip;
   overflow-y: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
   padding: 12px 16px 16px;
 }
 
+/* Task 面板内原地切换视图时的正文淡入（首次打开由 .taskPanel 整体滑入，不叠播）。 */
+.taskBodyEnter {
+  animation: pageEnter var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .taskPanel { animation: none; }
+  .taskPanel,
+  .taskPanel[data-state='closed'],
+  .taskBodyEnter {
+    animation: none;
+  }
 }
 
 /* —— 底部状态栏：与顶部页签条同款（圆角分段条 + 四周留白，不再通栏贴边） —— */

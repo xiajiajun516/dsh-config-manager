@@ -52,9 +52,15 @@ type Failure =
 export interface CoverageAuditCardProps {
   /** 直接收 `ConfigManagerApi`（不是收窄 port）：本卡同时要 `runCoverageAudit` 与 `t` */
   api: ConfigManagerApi
+  /** 页内下钻模式：去掉外层重复卡片与卡头，改用顶部指标摘要块 + 自适应填高表格 */
+  inline?: boolean
+  /** 外部顶栏刷新信号（递增时触发 fresh 重扫） */
+  refreshSignal?: number
+  /** 向外同步加载态（供下钻顶栏刷新按钮展示 loading） */
+  onLoadingChange?: (loading: boolean) => void
 }
 
-export function CoverageAuditCard({ api }: CoverageAuditCardProps) {
+export function CoverageAuditCard({ api, inline = false, refreshSignal = 0, onLoadingChange }: CoverageAuditCardProps) {
   const t = api.t
   const [offset, setOffset] = useState(0)
   const [report, setReport] = useState<AuditReportInput | null>(null)
@@ -66,6 +72,9 @@ export function CoverageAuditCard({ api }: CoverageAuditCardProps) {
   const listRef = useRef<HTMLDivElement | null>(null)
   /** 请求前的清单滚动位置：翻页后沿用它，别把用户视线踢回顶部（计划 §3j :299） */
   const scrollTopRef = useRef<number | null>(null)
+  const lastRefreshSignalRef = useRef(refreshSignal)
+  const offsetRef = useRef(offset)
+  offsetRef.current = offset
 
   const settle = (): void => {
     inFlightRef.current = false
@@ -140,6 +149,20 @@ export function CoverageAuditCard({ api }: CoverageAuditCardProps) {
   }, [api])
 
   useEffect(() => {
+    onLoadingChange?.(loading)
+  }, [loading, onLoadingChange])
+
+  useEffect(() => () => {
+    onLoadingChange?.(false)
+  }, [onLoadingChange])
+
+  useEffect(() => {
+    if (refreshSignal === lastRefreshSignalRef.current) return
+    lastRefreshSignalRef.current = refreshSignal
+    load(offsetRef.current, true)
+  }, [refreshSignal])
+
+  useEffect(() => {
     if (report === null) return
     const el = listRef.current
     const top = scrollTopRef.current
@@ -181,6 +204,175 @@ export function CoverageAuditCard({ api }: CoverageAuditCardProps) {
   }
   const bodyNotices = summary.notices.filter((key) => key !== 'coverageAudit.partial')
   const unattributed = skips.unattributed.known && (skips.unattributed.count ?? 0) > 0
+  const hasSkipBlock = skips.rows.length > 0 || unattributed
+
+  const failureBlock = failure !== null && (
+    <>
+      {failure.kind === 'refused' && (
+        <Banner kind={failure.code === 'audit-budget' ? 'warn' : 'error'}>
+          {t(failure.code === 'audit-budget' ? 'coverageAudit.budget' : 'coverageAudit.error.unreadable')}
+        </Banner>
+      )}
+      {failure.kind === 'thrown' && <ErrorBanner error={failure.error} t={t} />}
+      <div className={css.actionRow}>
+        <Button size={inline ? 'sm' : 'md'} onClick={() => { load(offset, true) }} disabled={loading} loading={loading}>
+          {t('coverageAudit.refresh')}
+        </Button>
+      </div>
+    </>
+  )
+
+  const entriesTable = !summary.entries.known ? (
+    <Empty>{t('coverageAudit.unknown')}</Empty>
+  ) : slice.total === 0 ? (
+    <Empty>{t('coverageAudit.empty.noEntries')}</Empty>
+  ) : rows.length === 0 ? (
+    <Empty>{t('coverageAudit.page.empty')}</Empty>
+  ) : (
+    <div className={inline ? css.tableScroll + ' ' + css.coverageTableScroll : css.tableScroll} ref={listRef}>
+      <table className={css.dataTable + ' ' + css.tableCompact + ' ' + css.coverageTable}>
+        <thead>
+          <tr>
+            <th scope="col">{t('coverageAudit.col.path')}</th>
+            <th scope="col">{t('coverageAudit.col.bucket')}</th>
+            <th scope="col">{t('coverageAudit.group.skips')}</th>
+            <th scope="col" className={css.num}>{t('coverageAudit.bytes')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.relPath + '|' + row.bucket}>
+              <td className={css.mono + ' ' + css.coveragePath} title={row.relPath}>{row.relPath}</td>
+              <td>{t(row.bucketKey)}</td>
+              <td>
+                <span className={css.coverageCellRow}>
+                  {row.skipKey !== null && <span>{t(row.skipKey)}</span>}
+                  {row.partial && <Badge kind="info">{t('coverageAudit.partial')}</Badge>}
+                  {row.unverified && <Badge kind="warn">{t('coverageAudit.compare.unverified')}</Badge>}
+                </span>
+              </td>
+              <td className={css.num}>
+                {row.sizeBytes === null ? t('coverageAudit.unknown') : formatBytes(row.sizeBytes)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+
+  if (inline) {
+    return (
+      <div className={css.envDrillContent} aria-busy={report === null && loading ? 'true' : undefined}>
+        {/* ① 顶部指标摘要块：与会话体检 .shSummary 同款视觉语言 */}
+        <div className={css.coverageSummary}>
+          <div className={css.coverageMetricsRow}>
+            <div className={css.coverageMetrics}>
+              {summary.buckets.map((row) => (
+                <div key={row.bucket} className={css.coverageMetric}>
+                  <span className={css.coverageMetricValue} data-unknown={row.count.known ? undefined : ''}>
+                    {countText(row.count)}
+                  </span>
+                  <span className={css.coverageMetricLabel}>{t(row.labelKey)}</span>
+                </div>
+              ))}
+            </div>
+            {summary.partial && (
+              <span className={css.coverageSummaryBadge}>
+                <Badge kind="warn">{t('coverageAudit.partial')}</Badge>
+              </span>
+            )}
+          </div>
+          {(report !== null || partialSentence !== null) && (
+            <div className={css.coverageMetaBar}>
+              {report !== null && (
+                <div className={css.cellMeta + ' ' + css.coverageTotalsInline}>
+                  <span>{t('coverageAudit.bytes')} <strong>{bytesText(summary.bytes)}</strong></span>
+                  <span className={css.coverageDot} aria-hidden="true">·</span>
+                  <span>{t('coverageAudit.dynamic')} <strong>{countText(summary.dynamic.count)}</strong></span>
+                </div>
+              )}
+              {(partialSentence !== null || bodyNotices.length > 0 || (report !== null && summary.scopeNoteKey !== null)) && (
+                <div className={css.coverageNoticesInline}>
+                  {partialSentence !== null && <div className={css.hint}>{t(partialSentence)}</div>}
+                  {bodyNotices.map((key) => (
+                    <div key={key} className={css.hint}>{t(key, noticeParams(key))}</div>
+                  ))}
+                  {report !== null && summary.scopeNoteKey !== null && (
+                    <div className={css.hint}>{t(summary.scopeNoteKey)}</div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {report === null && loading && <SkeletonRows count={4} label={t('coverageAudit.loading')} />}
+
+        {failureBlock}
+
+        {report !== null && (
+          <>
+            {/* ② 跳过原因统计（仅当前页口径） */}
+            {hasSkipBlock && (
+              <div className={css.coverageSkipCard}>
+                <div className={css.groupLabel}>{t(skips.titleKey)}</div>
+                <ul className={css.coverageSkipList}>
+                  {skips.rows.map((row) => (
+                    <li key={row.code} className={css.coverageSkipRow}>
+                      <span className={css.coverageSkipName} title={t(row.labelKey)}>{t(row.labelKey)}</span>
+                      <strong className={css.coverageSkipCount}>{countText(row.count)}</strong>
+                    </li>
+                  ))}
+                  {unattributed && (
+                    <li className={css.coverageSkipRow}>
+                      <span className={css.coverageSkipName}>{t('coverageAudit.skip.unattributed')}</span>
+                      <strong className={css.coverageSkipCount}>{countText(skips.unattributed)}</strong>
+                    </li>
+                  )}
+                </ul>
+              </div>
+            )}
+
+            {/* ③ 条目明细：标题 + 范围 + 翻页合并为单行工具条，表格自适应填高并内滚 */}
+            <div className={css.coverageEntriesSection}>
+              <div className={css.coveragePageRowInline}>
+                <span className={css.shSectionTitle}>{t('coverageAudit.group.entries')}</span>
+                <span className={css.cellMeta} role="status" aria-live="polite">
+                  {t(slice.rangeKey, slice.rangeParams)}
+                </span>
+                <span className={css.statusSpacer} />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={!slice.hasPrev || loading}
+                  onClick={() => { if (slice.hasPrev) load(slice.offset - slice.limit) }}
+                >
+                  {t('coverageAudit.page.prev')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={!slice.hasNext || loading}
+                  onClick={() => { if (slice.hasNext) load(slice.offset + slice.limit) }}
+                >
+                  {t('coverageAudit.page.next')}
+                </Button>
+              </div>
+              {entriesTable}
+              {(slice.total === 0 || rows.length === 0) && (
+                <div className={css.actionRow}>
+                  <Button size="sm" onClick={() => { load(offset, true) }} disabled={loading} loading={loading}>
+                    {t('coverageAudit.refresh')}
+                  </Button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    )
+  }
 
   return (
     <Card className={css.card + ' ' + css.coverageCard} busy={report === null && loading}>
@@ -210,19 +402,7 @@ export function CoverageAuditCard({ api }: CoverageAuditCardProps) {
 
       {report === null && loading && <SkeletonRows count={4} label={t('coverageAudit.loading')} />}
 
-      {failure !== null && failure.kind === 'refused' && (
-        <Banner kind={failure.code === 'audit-budget' ? 'warn' : 'error'}>
-          {t(failure.code === 'audit-budget' ? 'coverageAudit.budget' : 'coverageAudit.error.unreadable')}
-        </Banner>
-      )}
-      {failure !== null && failure.kind === 'thrown' && <ErrorBanner error={failure.error} t={t} />}
-      {failure !== null && (
-        <div className={css.actionRow}>
-          <Button onClick={() => { load(offset, true) }} disabled={loading} loading={loading}>
-            {t('coverageAudit.refresh')}
-          </Button>
-        </div>
-      )}
+      {failureBlock}
 
       {report !== null && (
         <>
@@ -242,7 +422,7 @@ export function CoverageAuditCard({ api }: CoverageAuditCardProps) {
 
           {/* 块的存在条件是「有明细或有未标注条数」：整页都无 skip code 时 unattributed 仍为真，
               只判 rows.length 会把「跳过了但没记原因」整块吞掉（诚实性缺口）。 */}
-          {(skips.rows.length > 0 || unattributed) && (
+          {hasSkipBlock && (
             <div className={css.coverageSkipBlock}>
               <div className={css.groupLabel}>{t(skips.titleKey)}</div>
               <ul className={css.coverageSkipList}>
@@ -289,44 +469,7 @@ export function CoverageAuditCard({ api }: CoverageAuditCardProps) {
 
           {/* 三空态必须分开：未知（没拿到总数）、确知为空（真的没有）、本页为空（页码落在数据外）——
               「0=真没有」与「没扫到」不许合流（AGENTS「两侧诚实」）。 */}
-          {!summary.entries.known ? (
-            <Empty>{t('coverageAudit.unknown')}</Empty>
-          ) : slice.total === 0 ? (
-            <Empty>{t('coverageAudit.empty.noEntries')}</Empty>
-          ) : rows.length === 0 ? (
-            <Empty>{t('coverageAudit.page.empty')}</Empty>
-          ) : (
-            <div className={css.tableScroll} ref={listRef}>
-              <table className={css.dataTable + ' ' + css.tableCompact + ' ' + css.coverageTable}>
-                <thead>
-                  <tr>
-                    <th scope="col">{t('coverageAudit.col.path')}</th>
-                    <th scope="col">{t('coverageAudit.col.bucket')}</th>
-                    <th scope="col">{t('coverageAudit.group.skips')}</th>
-                    <th scope="col" className={css.num}>{t('coverageAudit.bytes')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={row.relPath + '|' + row.bucket}>
-                      <td className={css.mono + ' ' + css.coveragePath} title={row.relPath}>{row.relPath}</td>
-                      <td>{t(row.bucketKey)}</td>
-                      <td>
-                        <span className={css.coverageCellRow}>
-                          {row.skipKey !== null && <span>{t(row.skipKey)}</span>}
-                          {row.partial && <Badge kind="info">{t('coverageAudit.partial')}</Badge>}
-                          {row.unverified && <Badge kind="warn">{t('coverageAudit.compare.unverified')}</Badge>}
-                        </span>
-                      </td>
-                      <td className={css.num}>
-                        {row.sizeBytes === null ? t('coverageAudit.unknown') : formatBytes(row.sizeBytes)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          {entriesTable}
 
           {(slice.total === 0 || rows.length === 0) && (
             <div className={css.actionRow}>

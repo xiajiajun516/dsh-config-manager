@@ -469,6 +469,8 @@ export interface SectionTitleProps {
    * 挂成标题的 `title` —— 鼠标停在这行标题上就能读到机制/边界/背景那几句话，界面不再有图标。
    */
   tooltip?: string
+  /** 标题旁的内联状态徽章或计数（可选） */
+  badge?: ReactNode
   /**
    * 标题行右端的动作控件（刷新 / 体检这类「只作用于本区块」的按钮）。
    * 2026-11-14：此前调用点只能把按钮塞进 `info` 槽并自己补 `statusSpacer`（见 SyncLogList），
@@ -478,14 +480,15 @@ export interface SectionTitleProps {
   action?: ReactNode
 }
 
-/** 区块标题（页面内二级标题 + 可选副标题 / 悬停说明 / 右侧动作） */
-export function SectionTitle({ title, subtitle, tooltip, action }: SectionTitleProps) {
+/** 区块标题（页面内二级标题 + 可选副标题 / 悬停说明 / 徽章 / 右侧动作） */
+export function SectionTitle({ title, subtitle, tooltip, badge, action }: SectionTitleProps) {
   return (
     <div className={css.sectionTitleBlock}>
       <div className={css.sectionTitleRow}>
         <Tooltip content={tooltip}>
           {(tip) => <h3 {...tip} className={css.sectionTitle}>{title}</h3>}
         </Tooltip>
+        {badge}
         {action !== undefined && (
           <>
             <span className={css.statusSpacer} />
@@ -502,11 +505,18 @@ export function SectionTitle({ title, subtitle, tooltip, action }: SectionTitleP
 
 export interface EmptyProps {
   children: ReactNode
+  /** 补充说明（弱化灰字，紧跟主文案下方） */
+  hint?: ReactNode
 }
 
 /** 空状态占位 */
-export function Empty({ children }: EmptyProps) {
-  return <div className={css.empty}>{children}</div>
+export function Empty({ children, hint }: EmptyProps) {
+  return (
+    <div className={css.empty}>
+      <div>{children}</div>
+      {hint !== undefined && <div className={css.hint}>{hint}</div>}
+    </div>
+  )
 }
 
 /* ---------------- Checkbox ---------------- */
@@ -541,7 +551,11 @@ export function Checkbox({ checked, onChange, label, disabled, indeterminate }: 
         type="checkbox"
         checked={checked}
         disabled={disabled}
-        onChange={(event: ChangeEvent<HTMLInputElement>) => { onChange(event.target.checked) }}
+        onChange={(event: ChangeEvent<HTMLInputElement>) => {
+          const next = event.target.checked
+          event.target.indeterminate = indeterminate === true
+          onChange(next)
+        }}
       />
       <span>{label}</span>
     </label>
@@ -632,7 +646,7 @@ export function Segmented({ items, active, onChange, ariaLabel }: SegmentedProps
           onClick={() => { onChange(item.id) }}
         >
           {item.label}
-          {item.count !== undefined && <span aria-hidden="true">·{item.count}</span>}
+          {item.count !== undefined && <span aria-hidden="true">{item.count}</span>}
         </button>
       ))}
     </div>

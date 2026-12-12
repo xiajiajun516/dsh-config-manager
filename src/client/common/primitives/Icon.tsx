@@ -22,6 +22,7 @@ import type { LucideIcon } from 'lucide-react'
 import ArrowRight from 'lucide-react/dist/esm/icons/arrow-right.mjs'
 import CheckCircle from 'lucide-react/dist/esm/icons/check-circle.mjs'
 import ChevronDown from 'lucide-react/dist/esm/icons/chevron-down.mjs'
+import ChevronLeft from 'lucide-react/dist/esm/icons/chevron-left.mjs'
 import ChevronRight from 'lucide-react/dist/esm/icons/chevron-right.mjs'
 import Clock from 'lucide-react/dist/esm/icons/clock.mjs'
 import CircleAlert from 'lucide-react/dist/esm/icons/circle-alert.mjs'
@@ -81,6 +82,7 @@ const ICONS = {
   view: Eye,
   copy: Copy,
   arrowRight: ArrowRight,
+  chevronLeft: ChevronLeft,
   chevronRight: ChevronRight,
   chevronDown: ChevronDown,
   preview: Eye,

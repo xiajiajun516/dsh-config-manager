@@ -18,7 +18,8 @@ import { readRollbackEnabledSync, updateUiPrefs } from '../sync/ui-prefs.ts'
 import type { RollbackForkSeam, RollbackPreviewResult, RollbackRewindInput, RollbackRewindResult } from '../core/rollback-point.ts'
 import { reconcileForkSessions, type ForkReconcileChild, type ForkReconcileOutcome } from '../core/fork-reconcile.ts'
 import { runWithMutationLock } from '../utils/env-lock.ts'
-import { scanSessionHealth } from '../utils/session-health-scan.ts'
+import { scanSessionHealth, type SessionHealthScanResult } from '../utils/session-health-scan.ts'
+import { createSwrCache, type SwrCache } from '../utils/cache/scan-cache.ts'
 import { applySessionTitles } from '../core/session-meta.ts'
 import { applySessionLogTitles } from '../core/session-title.ts'
 import { isAbsolute, join, resolve } from 'node:path'
@@ -470,6 +471,9 @@ async function exportPreRestoreZip(snapshotsDir: string, body: Record<string, un
   return { ok: true, zipPath, entries: entries.length, totalBytes: walked.totalBytes, skippedLinks: walked.skippedLinks }
 }
 
+const SESSION_HEALTH_CACHE_TTL_MS = 30_000
+const SESSION_HEALTH_REFRESH_COOLDOWN_MS = 30_000
+
 export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
   const {
     dataDir,
@@ -481,6 +485,36 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
     snapshotsDir,
     tryAppendHistory,
   } = env
+  // 会话体检 SWR 缓存（与 /disk-usage、/coverage-audit 同口径）：新鲜期零 I/O 直接命中，
+  // 过期先给旧值并后台续扫，?fresh=1 强刷（仍享单文件 mtime+size 增量缓存），写路由落盘即作废。
+  const sessionHealthCaches = new Map<string, SwrCache<SessionHealthScanResult>>()
+  const sessionHealthCacheOf = (): SwrCache<SessionHealthScanResult> => {
+    const targetFormatVersion = sessionHealth.targetFormatVersion()
+    const key = sessionHealth.homeDir + '\u0000' + String(targetFormatVersion ?? '')
+    const existing = sessionHealthCaches.get(key)
+    if (existing !== undefined) return existing
+    const cache = createSwrCache<SessionHealthScanResult>({
+      ttlMs: SESSION_HEALTH_CACHE_TTL_MS,
+      refreshCooldownMs: SESSION_HEALTH_REFRESH_COOLDOWN_MS,
+      run: async () => {
+        const [workspaceKeys, knownSessionIds] = await Promise.all([
+          sessionHealth.workspaceKeys(),
+          sessionHealth.knownSessionIds(),
+        ])
+        return await scanSessionHealth({
+          homeDir: sessionHealth.homeDir,
+          ...(targetFormatVersion !== undefined ? { targetFormatVersion } : {}),
+          workspaceKeys,
+          knownSessionIds,
+        })
+      },
+    })
+    sessionHealthCaches.set(key, cache)
+    return cache
+  }
+  const clearSessionHealthCache = (): void => {
+    for (const cache of sessionHealthCaches.values()) cache.clear()
+  }
   return [
     // ------------------------------------------------------------ recovery
     // Phase 5：recovery 编排（prefix 路由，内部按 path 分发）。
@@ -531,6 +565,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
                   const repairId = typeof body['repairId'] === 'string' ? body['repairId'] : ''
                   if (repairId === '') { writeJson(res, 400, { error: 'repairId required' }); return }
                   const result = await rollbackSessionRepair({ homeDir, dataDir, repairId })
+                  if (result.ok) clearSessionHealthCache()
                   await tryAppendHistory({ kind: 'recovery', result: result.ok ? 'success' : 'skipped', sections: [], source: 'recovery', summary: engineMsg('route.recoverySessionRepairRollback') })
                   writeJson(res, 200, result)
                   return
@@ -550,6 +585,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
                   ...(expect !== undefined ? { expect } : {}),
                   allowLossy: body['allowLossy'] === true,
                 })
+                if (result.ok) clearSessionHealthCache()
                 await tryAppendHistory({
                   kind: 'recovery',
                   result: result.ok ? 'success' : 'skipped',
@@ -608,6 +644,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
                   ...(unitIds !== undefined ? { unitIds } : {}),
                   ...(typeof reindex === 'function' ? { reindex: (sessionId: string) => reindex.call(host.sessions, sessionId) } : {}),
                 })
+                if (result.applied > 0) clearSessionHealthCache()
                 await tryAppendHistory({
                   kind: 'recovery',
                   result: result.ok ? 'success' : 'skipped',
@@ -633,15 +670,11 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
         const unitFilter = segments.length > 1 ? segments.slice(1).join('/') : undefined
         const limitRaw = url.searchParams.get('limit')
         const limit = limitRaw === null || limitRaw === '' ? undefined : Number(limitRaw)
+        const freshRaw = url.searchParams.get('fresh')
+        const fresh = freshRaw === '1' || freshRaw === 'true'
         try {
-          const result = await scanSessionHealth({
-            homeDir: sessionHealth.homeDir,
-            ...(sessionHealth.targetFormatVersion() !== undefined
-              ? { targetFormatVersion: sessionHealth.targetFormatVersion() }
-              : {}),
-            workspaceKeys: await sessionHealth.workspaceKeys(),
-            knownSessionIds: await sessionHealth.knownSessionIds(),
-          })
+          const cache = sessionHealthCacheOf()
+          const result = fresh ? await cache.force() : (await cache.read()).value
           const rows = unitFilter === undefined ? result.rows : result.rows.filter((row) => row.unitId === unitFilter)
           const slicedRaw = limit !== undefined && Number.isFinite(limit) && limit >= 0 ? rows.slice(0, limit) : rows
           /**
@@ -650,10 +683,11 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
            * 扫描器保持「只读字节事实」。读不到标题 → 不加该字段（界面回落显示目录名，绝不编造）。
            * **先切片再补**：逐会话投影是按需读的，只给要返回的这些行补（limit 之外的不读盘）。
            */
-          const sliced = applySessionTitles(
-            slicedRaw,
-            await sessionHealth.sessionMeta(slicedRaw.map((row) => row.sessionId)),
-          )
+          const [meta, repairsListed] = await Promise.all([
+            sessionHealth.sessionMeta(slicedRaw.map((row) => row.sessionId)),
+            listSessionRepairs(dataDir),
+          ])
+          const sliced = applySessionTitles(slicedRaw, meta)
           writeJson(res, 200, {
             ok: true,
             // 本次**扫描**只读（修复是另一条写路由 POST /sessions/repair，需显式确认）
@@ -668,8 +702,8 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
             /** 给用户的下一步（可复制；其它损坏类别仍走离线 CLI） */
             nextSteps: sessionHealthNextSteps(sliced.length, result.summary),
             /** T8：本机可回滚的修复（台账；**不含任何绝对路径**） */
-            repairs: await listSessionRepairs(dataDir).then((r) => r.repairs),
-            ...(await listSessionRepairs(dataDir).then((r) => (r.error !== undefined ? { repairsError: r.error } : {}))),
+            repairs: repairsListed.repairs,
+            ...(repairsListed.error !== undefined ? { repairsError: repairsListed.error } : {}),
           })
         } catch (error) {
           writeJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
