@@ -90,9 +90,12 @@ export function WorkDirCard({ t, api, workDir, busy, onChanged }: {
 
   const alertSummary = backlogBadge !== null
     ? t(backlogBadge.key) + (backlog.kind === 'ahead' ? ' ' + String(backlog.ahead) : '')
-    : stateKey !== null
-      ? t(stateKey)
-      : t('workdir.unknown')
+    // 读不出时横幅给**真实原因**（宿主原文）或该支自己的句子；不再两种失败共用一句「读不出工作副本状态」
+    : detail?.kind === 'unreadable'
+      ? unreadableReason ?? t(detail.reasonKey)
+      : stateKey !== null
+        ? t(stateKey)
+        : t('workdir.unknown')
 
   return (
     <>
@@ -148,12 +151,12 @@ export function WorkDirCard({ t, api, workDir, busy, onChanged }: {
             <span className={css.categoryDesc}>{t('workdir.unknown')}</span>
           ) : detail.kind === 'unreadable' ? (
             /* 读不出：**不伪造** path / origin 两行（修前那两行都是同一句状态文案）。
-               只给真实原因 + 下一步出口；原因缺失时回退兜底标签，绝不出现空白弹窗。 */
+               只给真实原因 + 下一步出口；原因缺失时用该支自己的句子（「还没回来」≠「报错了」），绝不出现空白弹窗。 */
             <>
               <div className={css.factGrid}>
                 <div className={css.factCell} style={{ gridColumn: '1 / -1' }}>
                   <span className={css.factLabel}>{t('workdir.reason')}</span>
-                  <span className={css.factValue}>{unreadableReason ?? t('workdir.unknown')}</span>
+                  <span className={css.factValue}>{unreadableReason ?? t(detail.reasonKey)}</span>
                 </div>
               </div>
               <div className={css.hint}>{t('workdir.unreadableHint')}</div>
@@ -163,14 +166,21 @@ export function WorkDirCard({ t, api, workDir, busy, onChanged }: {
               <div className={css.factCell} style={{ gridColumn: '1 / -1' }}>
                 <span className={css.factLabel}>{t('workdir.path')}</span>
                 <span className={css.factValue}>
-                  <span className={css.mono}>{formatSyncUrlPreview(facts?.path ?? t('workdir.unknown'))}</span>
+                  <span className={css.mono}>
+                    {/* 缺哪一项就说哪一项缺（`detail.fields.missing`），不再拿状态文案填数据行 */}
+                    {detail.fields.path === null
+                      ? t('workdir.diag.pathUnavailableReason')
+                      : formatSyncUrlPreview(detail.fields.path)}
+                  </span>
                 </span>
               </div>
               <div className={css.factCell} style={{ gridColumn: '1 / -1' }}>
                 <span className={css.factLabel}>{t('workdir.origin')}</span>
                 <span className={css.factValue}>
                   <span className={css.mono}>
-                    {facts === null || facts.origin === null ? t('workdir.unknown') : formatSyncUrlPreview(facts.origin)}
+                    {detail.fields.origin === null
+                      ? t('workdir.diag.originUnavailableReason')
+                      : formatSyncUrlPreview(detail.fields.origin)}
                   </span>
                 </span>
               </div>
@@ -184,8 +194,9 @@ export function WorkDirCard({ t, api, workDir, busy, onChanged }: {
           )}
         </Modal.Body>
         <Modal.Footer>
-          {/* 读不出时的第一出口：重新探一次（走调用方的 loadStatus → 工作副本自检；不写任何东西）。 */}
-          {detail?.kind === 'unreadable' && (
+          {/* 第一出口：重新探一次（走调用方的 loadStatus → 工作副本自检；不写任何东西）。
+              由 `detail.nextStep` 决定，于是「读不出」与「字段没读全」都能就地重试，不用各写一遍条件。 */}
+          {detail !== null && detail.nextStep.entry === 'retryProbe' && (
             <Button disabled={busy || pending !== null} onClick={() => { onChanged() }}>
               {t('workdir.retryProbe')}
             </Button>

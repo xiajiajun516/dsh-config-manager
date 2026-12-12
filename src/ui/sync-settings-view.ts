@@ -13,6 +13,9 @@ import type { SectionId } from '../schema/types.ts'
 import type { Selection } from './selection-model.ts'
 // 通道枚举：唯一声明处是**零依赖**的 utils/shared-constants.ts（宿主 sync-config.ts 只是 re-export）。
 import { SYNC_CHANNELS, S3_COMPAT_PROVIDERS } from '../utils/shared-constants.ts'
+// 出口脱敏（AGENTS.md「脱敏在出口」）：工作副本诊断里的 path / origin / error 原文都是宿主来的文本，
+// 展示副本一律过既有 redact()（与 src/ui/rollback-view.ts、session-inventory-view.ts 同一做法）。
+import { redact } from '../security/redaction.ts'
 // 仅取**类型**：宿主错误码 / 兼容商枚举是唯一声明处，客户端镜像它们并按穷尽检查钉住漂移。
 // type-only 引用打包时被完全擦除，不会把 sync-config.ts 的 node:fs 带进浏览器产物。
 import type { CloudConfigIssueCode, S3CompatProvider, SyncTransportType } from '../sync/sync-config.ts'
@@ -936,21 +939,159 @@ export function workdirStateBadgeKind(
  * - `null`：没有工作副本信息（非 git 通道 / 未配置）→ 调用方给一句兜底标签；
  * - `facts`：自检成功 → 路径 / origin / 积压都可信，照旧渲染事实网格；
  * - `unreadable`：读不出 → 只渲染**原因**（`reason` 为 null 时调用方回退兜底标签，绝不出现空白弹窗）。
+ *
+ * 2026-12-12 SYNC-DIAG-01 扩形状（**仍然只有这一份实现**，没有第二个平行模块）：两支都再给
+ *  - `stage`：这一步到底发生了什么（八类互斥）；「自检还没回来」与「自检报错」不再共用一句状态文案；
+ *  - `fields`：可展示的 path / origin（已过 `redact`）与 `missing`（缺什么就明确缺哪一项）；
+ *  - `nextStep`：出口只指**已有**入口（重试探测 / 重指向仓库地址），日志排查走既有 `workdir.unreadableHint`。
+ * 判定与展示分离：本函数只产出数据与键，不拼任何用户可见文案（文案在 `sync-locales.ts`）。
  */
+export type WorkdirDiagStage =
+  /** ① 没 facts 也没 error：自检结果还没回来（首次加载 / 请求超时前） */
+  | 'probe-pending'
+  /** ② 自检报了错：读不出 ≠ 不存在 */
+  | 'probe-failed'
+  /** ③ facts 明确说 `.git` 不存在：尚未创建（首次同步才 clone） */
+  | 'workdir-missing'
+  /** ④ 有 facts，但 `exists` / `match` 没给：连结论都拼不出来 */
+  | 'facts-incomplete'
+  /** ⑤ 有 facts，但路径缺失：展示不出工作副本在哪 */
+  | 'facts-partial-path'
+  /** ⑥ 有 facts、路径可读，但 origin 缺失：不知道它跟着哪个远端 */
+  | 'facts-partial-origin'
+  /** ⑦ 齐全，但 origin 未跟随当前仓库地址 */
+  | 'workdir-mismatch'
+  /** ⑧ 齐全且已跟随 */
+  | 'workdir-ok'
+
+/** 可展示事实（`null` = 取不到；`missing` 是同一条事实的显式清单，只列事实字段）。 */
+export interface WorkdirDiagFields {
+  readonly path: string | null
+  readonly origin: string | null
+  readonly missing: readonly ('path' | 'origin')[]
+}
+
+/**
+ * 下一步出口：**只允许既有入口**（重试探测 / 重指向仓库地址），键写成字面量联合，
+ * 于是「拼错键 / 指向不存在的按钮」在 typecheck 阶段就红，而不是在界面上变成点了没反应的死按钮。
+ */
+export interface WorkdirNextStep {
+  readonly entry: 'retryProbe' | 'relink' | 'none'
+  readonly key: 'workdir.retryProbe' | 'workdir.relink' | null
+  readonly hintKey: 'workdir.unreadableHint' | null
+}
+
+/** 自检成功时的 stage（`probe-*` 只出现在 unreadable 支）。 */
+export type WorkdirFactsStage = Exclude<WorkdirDiagStage, 'probe-pending' | 'probe-failed'>
+
 export type WorkdirDetail<F> =
-  | { readonly kind: 'facts'; readonly facts: F }
-  | { readonly kind: 'unreadable'; readonly reason: string | null }
+  | {
+      readonly kind: 'facts'
+      readonly facts: F
+      readonly stage: WorkdirFactsStage
+      readonly fields: WorkdirDiagFields
+      readonly nextStep: WorkdirNextStep
+    }
+  | {
+      readonly kind: 'unreadable'
+      readonly reason: string | null
+      readonly stage: 'probe-pending' | 'probe-failed'
+      /** 该支的原因文案键：pending 有自己的句子；failed 用既有「读不出的原因」标签 + 宿主原文 */
+      readonly reasonKey: 'workdir.diag.pendingReason' | 'workdir.reason'
+      readonly fields: WorkdirDiagFields
+      readonly nextStep: WorkdirNextStep
+    }
+
+const WORKDIR_RETRY_STEP: WorkdirNextStep = {
+  entry: 'retryProbe',
+  key: 'workdir.retryProbe',
+  hintKey: 'workdir.unreadableHint',
+}
+
+const WORKDIR_NO_STEP: WorkdirNextStep = { entry: 'none', key: null, hintKey: null }
+
+/** 非空字符串才算有值（空白串与空串按缺失处理，避免弹窗里出现一行空白）。 */
+function workdirTextOrNull(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed === '' ? null : trimmed
+}
+
+/** 事实的形状读法：`F` 保持自由泛型，这里按运行时形状取字段（缺字段/脏值都退化成 null，不抛异常）。 */
+interface WorkdirFactsRead {
+  readonly path: string | null
+  readonly origin: string | null
+  readonly exists: boolean | null
+  readonly match: boolean | null
+  readonly fields: WorkdirDiagFields
+}
+
+function readWorkdirFacts(facts: unknown): WorkdirFactsRead {
+  const record = typeof facts === 'object' && facts !== null ? (facts as Record<string, unknown>) : {}
+  // 展示副本一律过 redact：远端 URL 的 userinfo（https://oauth2:<token>@host）与 token= 一类 query 不得出现在界面
+  const path = workdirTextOrNull(record.path)
+  const origin = workdirTextOrNull(record.origin)
+  const missing: ('path' | 'origin')[] = []
+  if (path === null) missing.push('path')
+  if (origin === null) missing.push('origin')
+  return {
+    path: path === null ? null : redact(path),
+    origin: origin === null ? null : redact(origin),
+    exists: typeof record.exists === 'boolean' ? record.exists : null,
+    match: typeof record.match === 'boolean' ? record.match : null,
+    fields: { path: path === null ? null : redact(path), origin: origin === null ? null : redact(origin), missing },
+  }
+}
+
+/** 有 facts 时的 stage（顺序即优先级：先「在不在」，再「字段全不全」，最后才是 match 的两种结论）。 */
+function workdirFactsStage(read: WorkdirFactsRead): WorkdirFactsStage {
+  if (read.exists === false) return 'workdir-missing'
+  if (read.exists !== true) return 'facts-incomplete'
+  if (read.fields.missing.includes('path')) return 'facts-partial-path'
+  if (read.fields.missing.includes('origin')) return 'facts-partial-origin'
+  if (read.match === true) return 'workdir-ok'
+  if (read.match === false) return 'workdir-mismatch'
+  return 'facts-incomplete'
+}
+
+function workdirFactsNextStep(stage: WorkdirFactsStage): WorkdirNextStep {
+  switch (stage) {
+    // 还没有工作副本：第一次同步才会 clone，这里不给破坏性出口
+    case 'workdir-missing':
+    case 'workdir-ok':
+      return WORKDIR_NO_STEP
+    // 地址不一致：出口是「重指向仓库地址」（既有按钮）
+    case 'workdir-mismatch':
+      return { entry: 'relink', key: 'workdir.relink', hintKey: null }
+    default:
+      return WORKDIR_RETRY_STEP
+  }
+}
 
 export function workdirDetail<F>(
   workDir: { facts?: F; error?: string } | undefined,
 ): WorkdirDetail<F> | null {
   if (workDir === undefined) return null
   const facts = workDir.facts
-  if (facts !== undefined && facts !== null) return { kind: 'facts', facts }
+  // 只有**对象**才算自检事实：宿主回脏值（字符串 / 数字）时按「没有结论」处理，
+  // 绝不落进事实网格去渲染空 path / origin（与「读不出」同一支）。
+  if (typeof facts === 'object' && facts !== null) {
+    const read = readWorkdirFacts(facts)
+    const stage = workdirFactsStage(read)
+    return { kind: 'facts', facts, stage, fields: read.fields, nextStep: workdirFactsNextStep(stage) }
+  }
   const error = workDir.error
+  const reason = workdirTextOrNull(error)
+  // 原因文本是宿主原文：展示前过 redact（幂等；调用方再套一层也不会变形）
+  const masked = reason === null ? null : redact(reason)
   return {
     kind: 'unreadable',
-    reason: typeof error === 'string' && error.trim() !== '' ? error.trim() : null,
+    // 「还没回来」与「报错了」是两种不同的失败：stage 与文案键都分开，绝不回落成同一句
+    stage: masked === null ? 'probe-pending' : 'probe-failed',
+    reasonKey: masked === null ? 'workdir.diag.pendingReason' : 'workdir.reason',
+    reason: masked,
+    fields: { path: null, origin: null, missing: ['path', 'origin'] },
+    nextStep: WORKDIR_RETRY_STEP,
   }
 }
 

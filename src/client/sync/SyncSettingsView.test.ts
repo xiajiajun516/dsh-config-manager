@@ -167,6 +167,18 @@ test('t42: 通道卡必须是渲染函数（内联组件 = 每次渲染新类型
   assert.match(viewSource, /\{renderChannelCard\('webdav'\)\}/, 'webdav 通道卡必须经渲染函数调用')
 })
 
+test('SYNC-DIAG-01：工作副本明细不得把状态文案当数据行（缺哪项说哪项、出口走 nextStep）', () => {
+  // 用户实测「点明细只看到同一句状态文案」的回归守卫：path / origin 两行修前都回落到 workdir.unknown。
+  // 现在缺字段用各自那句「缺」，读不出的原因用该支自己的键，重探按钮由 detail.nextStep 决定。
+  const src = readSource(fileURLToPath(new URL('./WorkDirCard.tsx', import.meta.url)))
+  assert.doesNotMatch(src, /facts\?\.path \?\? t\('workdir\.unknown'\)/, '路径行不得再用状态文案兜数据')
+  assert.doesNotMatch(src, /facts === null \|\| facts\.origin === null \? t\('workdir\.unknown'\)/, 'origin 行同理')
+  assert.match(src, /t\('workdir\.diag\.pathUnavailableReason'\)/, '缺路径要有自己那句')
+  assert.match(src, /t\('workdir\.diag\.originUnavailableReason'\)/, '缺 origin 要有自己那句')
+  assert.match(src, /t\(detail\.reasonKey\)/, '读不出的原因文案必须由该支的键决定（pending ≠ failed）')
+  assert.match(src, /detail\.nextStep\.entry === 'retryProbe'/, '重探出口必须由 nextStep 驱动')
+})
+
 test('工作副本「重建」按钮必须在请求在途时转加载态（用户报告：点了没有任何反馈）', () => {
   // 真机用户报告：点「重新克隆工作副本」后整卡没有任何变化，只有结束时才跳出 toast —— reclone 要删目录 +
   // 重新 clone（可达数十秒），期间用户无从判断是否在执行。守卫钉住三条：在途态由本卡自持、两个出口都转

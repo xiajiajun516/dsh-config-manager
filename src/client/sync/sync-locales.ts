@@ -72,8 +72,11 @@ export const zh = {
   // 2026-12-12：读不出时不许再拿「读不出」当数据填进 path / origin 两行（明细弹窗里成了同一句话两遍）。
   // 弹窗改为「真实原因 + 出口」，这三条只在自检失败那一支被取用。
   'workdir.reason': '读不出的原因',
+  'workdir.diag.pendingReason': '自检结果还没回来（首次加载中，或请求超时前）',
   'workdir.unreadableHint': '工作副本自检没跑完：常见原因是另一项同步/推送正占着工作副本，或 git 命令报错。稍后点「重试探测」；一直读不出时，先结束正在进行的同步，再看 DSH 日志里的 git 报错。',
   'workdir.retryProbe': '重试探测',
+  'workdir.diag.pathUnavailableReason': '自检回了数据，但没给出工作副本路径',
+  'workdir.diag.originUnavailableReason': '自检回了数据，但 origin 读不出（常见于空仓库，或 .git/config 里没有 remote）',
   'workdir.relink': '重指向仓库地址',
   // issue #104：换仓库 / 远端历史被重写后，本地与远端两条历史不相交，pull --ff-only 永远失败。
   // adopt = 把远端历史合并进来（不改写本地提交，可 revert；冲突自动撤销），是 reclone 的非破坏替代。
@@ -871,8 +874,11 @@ export const en: Record<keyof typeof zh, string> = {
   // 2026-12-12: when the self-check fails, stop filling path/origin with the status label itself; the
   // dialog shows the real reason plus the exits. These three keys are only read on that branch.
   'workdir.reason': 'Why it could not be read',
+  'workdir.diag.pendingReason': 'The self-check result has not come back yet (first load, or before the request times out)',
   'workdir.unreadableHint': 'The working-copy self-check did not finish: usually another sync or push holds the working copy, or a git command failed. Click "Probe again" in a moment; if it keeps failing, finish the running sync first, then check the git error in the DSH log.',
   'workdir.retryProbe': 'Probe again',
+  'workdir.diag.pathUnavailableReason': 'The self-check returned data but no working-copy path',
+  'workdir.diag.originUnavailableReason': 'The self-check returned data, but the origin is unreadable (often an empty repository, or no remote in .git/config)',
   'workdir.relink': 'Re-point repository address',
   // issue #104: after a repository swap / rewritten remote history, local and remote histories are
   // unrelated, so pull --ff-only can never succeed. adopt merges the remote history in (no local commit
