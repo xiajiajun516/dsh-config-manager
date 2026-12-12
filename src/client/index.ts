@@ -149,7 +149,9 @@ export function apply(ctx: ClientContext): void {
   })
   const api = new ConfigManagerApi(uiT, pickDshDirectory)
   const syncT = ctx.locale.bind(SYNC_NS)
-  const syncApi = new SyncApi(uiT)
+  // SYNC-LOCK-03：sync 域翻译器一并注入，423 出口才能按 suggestedActionKey 分开说
+  // 「SAFE MODE」与「等一会就好」（两档各有自己的文案）。不传则回退 hintKey 白名单。
+  const syncApi = new SyncApi(uiT, syncT)
   const marketT = ctx.locale.bind(MARKET_NS)
   const marketApi = new MarketApi(uiT)
   const myConfigsApi = new MyConfigsApi(uiT)

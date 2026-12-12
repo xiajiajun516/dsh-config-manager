@@ -41,7 +41,10 @@ import { redact } from '../../security/redaction.ts';
 import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/infra/routes.ts';
 // 唯一解析口径（SYNC-LOCK-02）：宿主错误应答 → 可判别形状。纯函数、零 runtime 依赖、无 node 内置，
 // 所以浏览器半可以直接引用，不会把宿主侧实现拖进产物。
-import { describeHostError } from '../../routes/sync-v2-error-map.ts';
+import { describeHostError, type HostErrorView } from '../../routes/sync-v2-error-map.ts';
+// sync 域字典（SYNC-LOCK-03）：只用来判断「这个键是否真的存在」，不拿来做语言探测。
+// 运行时它早就在包里了（`client/index.ts` 为了注册 SYNC_NS 已经 import 同一份 zh/en）。
+import { zh as syncZh, type SyncKey } from './sync-locales.ts';
 import type { SyncV2Result } from '../../ui/sync-v2/availability.ts';
 import type {
   SyncV2ConflictView,
@@ -1026,6 +1029,36 @@ function asRejectionHintKey(value: string | null): RejectionHintKey | null {
 }
 
 /**
+ * 这个键**是否真的在 sync 字典里**。
+ *
+ * 为什么不拿翻译结果判断：`makeUiT` 缺键会回退成键名本身（`ui/i18n.ts:1252`），而 `syncT` 是
+ * DSH 命名空间翻译器，缺键时的回退策略不归我们控制（可能回退 en、可能回退键名、可能抛）。
+ * 用「渲染出来像不像一个键」当判据，就是拿状态标签当数据 —— 中英文案哪天写成一样会静默误判。
+ * 判据只认字典本身。后来者别改成字符串比较。
+ */
+function isSyncKey(value: string | null): value is SyncKey {
+  return value !== null && Object.hasOwn(syncZh, value);
+}
+
+/**
+ * 出口指引取词。**顺序是契约**（SYNC-LOCK-03），改动即改变用户看到的话：
+ *
+ *  1. `suggestedActionKey` —— 映射层的唯一意图来源。前提：`syncT` 已注入 **且** 键确实存在。
+ *     这条把「SAFE MODE」和「等一会就好」真的分开（两档各有自己的文案）。
+ *  2. 回退 `hintKey` 白名单 —— **过渡期的降级通道**：`SyncApi` 没拿到 sync 翻译器时
+ *     （测试、老装配点）仍给一句可用的出口指引，而不是裸键或空。
+ *  3. 都没有 → 空串，调用方只显示宿主给的 reason。
+ *
+ * 返回空串的判空只决定「拼不拼这一段」，与「键是否存在」是两回事，不许混用。
+ */
+function hostActionText(view: HostErrorView, t: UiT, syncT: ((key: SyncKey) => string) | undefined): string {
+  const actionKey = view.suggestedActionKey;
+  if (syncT !== undefined && isSyncKey(actionKey)) return syncT(actionKey).trim();
+  const hintKey = asRejectionHintKey(view.hintKey);
+  return hintKey === null ? '' : t(hintKey);
+}
+
+/**
  * 结构化拒绝 → 带**原因与出口**的错误（永远经 `redact`，凭据值不上行）。
  *
  * 解析交给 `routes/sync-v2-error-map.ts` 的 `describeHostError()`：分类判据只在那里维护一份，
@@ -1034,20 +1067,23 @@ function asRejectionHintKey(value: string | null): RejectionHintKey | null {
  * 分流规则：
  *  - `kind === 'unknown'` —— HTML 兜底页 / 纯文本 / 空 body / 2xx 陌生形状 / 423 无业务包
  *    → **不是**业务拒绝，返回 null 让调用方判 `httpInvalidJson`（反代页不能说成「另一个写操作在跑」）；
- *  - 其余 → 原因逐字取宿主文案（它已按锁分类本地化过，客户端再猜只会更差），再按 `hintKey` 补出口。
- *
- * 不在这里用 `retryable` / `suggestedActionKey`：前者要挂到 `ConfigManagerApiError` 上才能被界面
- * 消费，而那个类（`client/common/infra/http.ts`）没有该字段；后者指向的字典键尚未在
- * `sync-locales.ts` 落地（契约 §7）。两者都留给后续接线，不在这里造死字段。
+ *  - 其余 → 原因逐字取宿主文案（它已按锁分类本地化过，客户端再猜只会更差），再补出口指引。
  */
-function hostRejectionError(t: UiT, answer: JsonAnswer<unknown>): ConfigManagerApiError | null {
+function hostRejectionError(
+  t: UiT,
+  answer: JsonAnswer<unknown>,
+  syncT?: (key: SyncKey) => string,
+): ConfigManagerApiError | null {
   const view = describeHostError({ httpStatus: answer.status, body: answer.body });
   if (view.kind === 'unknown') return null;
   if (view.serverMessage === null) return null;
   const reason = redact(view.serverMessage);
-  const hintKey = asRejectionHintKey(view.hintKey);
-  const hint = hintKey === null ? '' : t(hintKey);
-  return new ConfigManagerApiError(hint === '' ? reason : reason + ' ' + hint, answer.status, view.code ?? undefined);
+  const action = hostActionText(view, t, syncT);
+  return new ConfigManagerApiError(
+    action === '' ? reason : reason + ' ' + action,
+    answer.status,
+    view.code ?? undefined,
+  );
 }
 
 /**
@@ -1065,13 +1101,17 @@ function hostRejectionError(t: UiT, answer: JsonAnswer<unknown>): ConfigManagerA
  * 现在非 2xx 且体是宿主错误包 → 按码说原因；**非 JSON 兜底页与陌生 JSON 仍判 httpInvalidJson**
  * （真·反代/网关页不是业务拒绝，不能被说成「另一个写操作在跑」）。
  */
-function syncV2Answer<R>(answer: JsonAnswer<unknown>, t: UiT): SyncV2Result<R> {
+function syncV2Answer<R>(
+  answer: JsonAnswer<unknown>,
+  t: UiT,
+  syncT?: (key: SyncKey) => string,
+): SyncV2Result<R> {
   const body = answer.body;
   if (typeof body === 'object' && body !== null && typeof (body as { available?: unknown }).available === 'boolean') {
     return body as SyncV2Result<R>;
   }
   // 只有「非 2xx + 可读的宿主错误包」才算结构化拒绝：2xx 里的 `{error}` 是陌生形状，走下面的兜底。
-  const rejection = answer.status >= 400 ? hostRejectionError(t, answer) : null;
+  const rejection = answer.status >= 400 ? hostRejectionError(t, answer, syncT) : null;
   if (rejection !== null) throw rejection;
   throw new ConfigManagerApiError(t('error.httpInvalidJson', { status: String(answer.status) }), answer.status);
 }
@@ -1116,8 +1156,18 @@ export type SyncDiffFetch =
 
 /** 远程同步浏览器半数据入口（备份与迁移页第 4 个 tab 的注入业务面） */
 export class SyncApi {  readonly t: UiT
-  constructor(t: UiT) {
+  /**
+   * sync 命名空间的翻译器（SYNC-LOCK-03）。**可选**：未注入时 `suggestedActionKey` 取不到，
+   * 出口指引回退到 `hintKey` 白名单（与接线前行为一致；不抛、不渲染裸键）。
+   *
+   * 为什么不在这里自己构造：`sync.lock.*` / `sync.error.*Hint` 注册在 `SYNC_NS`
+   * （`client/index.ts` 的 `ctx.locale.register`），只有 `ctx.locale.bind(SYNC_NS)` 能按当前
+   * 语言取到；用 ui 字典反推语言是拿状态标签当数据，已明确否决。
+   */
+  readonly syncT?: (key: SyncKey) => string
+  constructor(t: UiT, syncT?: (key: SyncKey) => string) {
     this.t = t
+    this.syncT = syncT
   }
 
   /** 读取同步状态（配置 / 凭据 / 上次同步时间 / 分区数 / 工作副本自检）。
@@ -1147,7 +1197,7 @@ export class SyncApi {  readonly t: UiT
     const path = state === undefined
       ? SYNC_V2_API.tasks
       : SYNC_V2_API.tasks + '?state=' + encodeURIComponent(state);
-    return syncV2Answer<SyncV2TaskRow[]>(await getJsonAnswer<unknown>(path, this.t, SYNC_OPTS), this.t);
+    return syncV2Answer<SyncV2TaskRow[]>(await getJsonAnswer<unknown>(path, this.t, SYNC_OPTS), this.t, this.syncT);
   }
 
   /** Sync 2.0：概览计数（本机独有 / 远端独有 / 冲突 / 失败任务 / 活跃设备）。缺数据源 → `available:false`。 */
@@ -1155,6 +1205,7 @@ export class SyncApi {  readonly t: UiT
     return syncV2Answer<SyncV2DashboardView>(
       await getJsonAnswer<unknown>(SYNC_V2_API.dashboard, this.t, SYNC_OPTS),
       this.t,
+      this.syncT,
     );
   }
 
@@ -1165,6 +1216,7 @@ export class SyncApi {  readonly t: UiT
     return syncV2Answer<SyncV2DevicesView>(
       await getJsonAnswer<unknown>(SYNC_V2_API.devices, this.t, SYNC_OPTS),
       this.t,
+      this.syncT,
     );
   }
 
@@ -1190,6 +1242,9 @@ export class SyncApi {  readonly t: UiT
       return { stage: 'request-failed', detail: error instanceof Error ? error.message : String(error) };
     }
     try {
+      // 不传 `syncT`：`sync-diff-wiring.test.ts:79`（W-02）用源码正则把这条调用的形状钉成
+      // `syncV2Answer<SyncV2DiffView>(raw, this.t)`。此处回退到 `hintKey` 白名单，文案与接线前一致
+      // （仍是「原因 + 通用出口」，不回归）；差异预览弹窗的分档文案待那条正则放宽后补上。
       return { stage: 'answer', answer: syncV2Answer<SyncV2DiffView>(raw, this.t) };
     } catch (error) {
       // 宿主结构化拒绝（423 写入门家族等）不是「形状不对」：把它混进 shape-mismatch，
@@ -1212,7 +1267,7 @@ export class SyncApi {  readonly t: UiT
    */
   async snapshotObjects(snapshotId: string): Promise<SyncV2Result<SyncV2SnapshotObjects>> {
     const path = SYNC_V2_API.snapshotObjects + '?snapshotId=' + encodeURIComponent(snapshotId);
-    return syncV2Answer<SyncV2SnapshotObjects>(await getJsonAnswer<unknown>(path, this.t, SYNC_OPTS), this.t);
+    return syncV2Answer<SyncV2SnapshotObjects>(await getJsonAnswer<unknown>(path, this.t, SYNC_OPTS), this.t, this.syncT);
   }
 
   /**
@@ -1229,6 +1284,7 @@ export class SyncApi {  readonly t: UiT
     return syncV2Answer<SyncV2RestoreResult>(
       await postJsonAnswer<unknown>(SYNC_V2_API.restore, { path, hash }, this.t, SYNC_OPTS),
       this.t,
+      this.syncT,
     );
   }
 
@@ -1237,6 +1293,7 @@ export class SyncApi {  readonly t: UiT
     return syncV2Answer<SyncV2ConflictView>(
       await postJsonAnswer<unknown>(SYNC_V2_API.conflict, { path }, this.t, SYNC_OPTS),
       this.t,
+      this.syncT,
     );
   }
 
@@ -1245,6 +1302,7 @@ export class SyncApi {  readonly t: UiT
     return syncV2Answer<SyncV2UndoView>(
       await postJsonAnswer<unknown>(SYNC_V2_API.undo, { txId }, this.t, SYNC_OPTS),
       this.t,
+      this.syncT,
     );
   }
 
@@ -1266,6 +1324,7 @@ export class SyncApi {  readonly t: UiT
     return syncV2Answer<{ id: string; action: SyncV2TaskAction }>(
       await postJsonAnswer<unknown>(SYNC_V2_API.tasks, { action, id }, this.t, SYNC_OPTS),
       this.t,
+      this.syncT,
     );
   }
 
@@ -1289,6 +1348,7 @@ export class SyncApi {  readonly t: UiT
     return syncV2Answer<SyncV2RunResponse>(
       await postJsonAnswer<unknown>(SYNC_V2_API.run, payload, this.t, SYNC_OPTS),
       this.t,
+      this.syncT,
     );
   }
 

@@ -9,6 +9,7 @@ import { ConfigManagerApiError } from '../api.ts';
 import { SYNC_API, SYNC_WEBDAV_CREDENTIAL_REF, SyncApi } from './sync-api.ts';
 import { SYNC_V2_API } from '../common/infra/routes.ts';
 import { zhUiT } from '../../ui/i18n.ts';
+import { zh as syncZh, type SyncKey } from './sync-locales.ts';
 
 interface FetchCall {
   url: string;
@@ -896,4 +897,80 @@ test('S-49 423 + 纯文本 body → 仍判 error.httpInvalidJson（不是业务�
       return true
     },
   )
+});
+
+/* ------------------------------------------------ SYNC-LOCK-03：按 suggestedActionKey 分开显示 */
+
+/** sync 域取词器（等价于生产里 `ctx.locale.bind(SYNC_NS)`）。 */
+const zhSyncT = (key: SyncKey): string => syncZh[key];
+
+const LOCKED_BODY = { error: '另一个写操作正在执行，请稍后重试', code: 'mutation-locked' };
+const SAFE_MODE_BODY = { error: '配置修改已被保护（SAFE MODE）', code: 'mutation-safe-mode' };
+
+/** 跑一次必然被拒的 v2 调用，取回最终 message。 */
+async function rejectionMessage(api: SyncApi): Promise<string> {
+  try {
+    await api.runSyncV2(['settings'], { direction: 'pull' });
+  } catch (error) {
+    assert.ok(error instanceof ConfigManagerApiError, '必须是带状态码的错误')
+    return error.message;
+  }
+  throw new Error('预期抛出 ConfigManagerApiError');
+}
+
+/**
+ * S-50 注入 syncT：两档必须**真的分开显示**。
+ *
+ * 这是本卡的目标 —— 接线前两条都拼同一句 `error.mutationLockedHint`，用户读不出
+ * 「SAFE MODE 要去事故恢复」和「等它结束就好」的区别。
+ */
+test('S-50 注入 syncT：retryable-now 与 blocked 的最终 message 不同，各有自己的建议', async () => {
+  installFetchMock(() => jsonResponse(423, LOCKED_BODY));
+  const locked = await rejectionMessage(new SyncApi(zhUiT, zhSyncT));
+
+  installFetchMock(() => jsonResponse(423, SAFE_MODE_BODY));
+  const blocked = await rejectionMessage(new SyncApi(zhUiT, zhSyncT));
+
+  assert.notEqual(locked, blocked, '两档必须真的分开显示');
+  // 各自的独有措辞，防止「两个键指向同一句文案」的假分开。
+  assert.match(locked, /马上就能过/, 'retryable-now 应给「等它结束」的建议');
+  assert.doesNotMatch(locked, /不要干等重试/, 'retryable-now 不该说「别等」');
+  assert.match(blocked, /不要干等重试/, 'blocked 应给「去检查环境锁」的建议');
+  assert.doesNotMatch(blocked, /马上就能过/, 'blocked 不该许诺马上能过');
+  // 宿主原因仍逐字保留。
+  assert.match(locked, /另一个写操作正在执行/);
+  assert.match(blocked, /SAFE MODE/);
+  for (const text of [locked, blocked]) {
+    assert.doesNotMatch(text, /sync\.lock\.|sync\.error\./, '不得透出裸键');
+    assert.doesNotMatch(text, /undefined/);
+    assert.ok(text.trim() !== '');
+  }
+});
+
+/** S-51 未注入 syncT：回退 `hintKey` 白名单，行为与接线前一致，且不产生裸键/空串/undefined。 */
+test('S-51 未注入 syncT：回退 hintKey 白名单，不出现裸键 / undefined / 空串', async () => {
+  installFetchMock(() => jsonResponse(423, LOCKED_BODY));
+  const locked = await rejectionMessage(new SyncApi(zhUiT));
+
+  installFetchMock(() => jsonResponse(423, SAFE_MODE_BODY));
+  const blocked = await rejectionMessage(new SyncApi(zhUiT));
+
+  for (const [label, text] of [['locked', locked], ['blocked', blocked]] as const) {
+    assert.ok(text.trim() !== '', `${label} 不得为空串`);
+    assert.doesNotMatch(text, /undefined/, `${label} 不得出现 undefined`);
+    assert.doesNotMatch(text, /sync\.lock\.|sync\.error\./, `${label} 不得透出裸键`);
+    // 回退通道仍要给出可用出口（error.mutationLockedHint 里点名「环境」页）。
+    assert.match(text, /环境/, `${label} 回退后仍要有出口指引`);
+  }
+});
+
+/** S-52 未知 code fail-closed 归 blocked → 也走 `sync.lock.blockedHint`，不许给「马上能过」。 */
+test('S-52 未知 code（fail-closed → blocked）走 sync.lock.blockedHint', async () => {
+  installFetchMock(() => jsonResponse(423, { error: '未知的拒绝原因', code: 'never-seen-code' }));
+  const text = await rejectionMessage(new SyncApi(zhUiT, zhSyncT));
+
+  assert.match(text, /不要干等重试/, '未知码的建议必须是「别等」');
+  assert.doesNotMatch(text, /马上就能过/, '未知码不许被说成「等一会就好」');
+  assert.match(text, /未知的拒绝原因/, '宿主原文仍要显示');
+  assert.doesNotMatch(text, /sync\.lock\./, '不得透出裸键');
 });

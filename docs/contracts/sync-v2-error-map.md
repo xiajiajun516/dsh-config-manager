@@ -128,9 +128,9 @@ interface HostErrorView {
 
 它**不是** `src/sync/autosync-backoff.ts` 的 `isTransientLockSkipReason()`——后者是**自动**退避调度判据（只认 `mutation-locked`，避免对不可用 / 残留空转）。两者不是同一问题，不许互相替代或合并。
 
-## 7. `suggestedActionKey`（待落地）
+## 7. `suggestedActionKey`
 
-每个 `kind` 配一个建议动作键。**这些键当前尚未存在于 `src/client/sync/sync-locales.ts`**，落地文案由队长统一收口；在它们落地前，客户端**不得**直接 `t()` 这些键（会渲染空串）。
+每个 `kind` 配一个建议动作键。10 个键**已落地**在 `src/client/sync/sync-locales.ts`（中英各一份），文案由「诊断条」收口；本契约只定义键名与语义，不持有文案。
 
 | kind | suggestedActionKey |
 |---|---|
@@ -145,7 +145,19 @@ interface HostErrorView {
 | `network` | `sync.error.networkHint` |
 | `unknown` | `sync.error.unknownHint` |
 
-与 `hintKey` 的分工：`hintKey` 是 **per-code** 的出口指引（已存在，粒度细）；`suggestedActionKey` 是 **per-kind** 的建议动作（待落地，粒度粗，用于按钮文案或徽标）。两者不互相替代。
+### 7.1 客户端取词顺序（契约）
+
+`src/client/sync/sync-api.ts` 的 `hostActionText()` 按此顺序取，改动即改变用户看到的话：
+
+1. `suggestedActionKey` —— **映射层的唯一意图来源**。前提：`syncT` 已注入 **且** 键确实在字典里。这条把「SAFE MODE」与「等一会就好」真的分成两句话。
+2. 回退 `hintKey` 白名单 —— **过渡期的降级通道**：`SyncApi` 没拿到 sync 翻译器时（测试 / 未注入的装配点）仍给一句可用出口，而不是裸键或空串。
+3. 都没有 → 只显示宿主给的 `serverMessage`。
+
+**判据只认字典，不认渲染结果**：`makeUiT` 缺键会回退成键名本身（`ui/i18n.ts:1252`），而 `syncT` 缺键的回退策略不归我们控制（可能回退 en、可能回退键名、可能抛）。用「渲染出来像不像一个键」当判据，就是拿状态标签当数据 —— 中英文案哪天写成一样会静默误判。实现用 `Object.hasOwn(syncZh, key)`，由 `S-51` 钉住「不出现裸键 / 空串 / undefined」。
+
+`syncT` 由 `src/client/index.ts` 注入（`ctx.locale.bind(SYNC_NS)`，`SYNC_NS = 'config-manager-sync'`）。不能用 `uiT` 顶替：它只读 `uiZh` / `uiEn`，取 sync 域键会回退成裸键。
+
+与 `hintKey` 的分工：`hintKey` 是 **per-code** 的出口指引（已存在，粒度细）；`suggestedActionKey` 是 **per-kind** 的建议动作（粒度粗，用于按钮文案或徽标）。两者不互相替代。
 
 ## 8. 判定顺序（不变量，改动即破坏客户端分流）
 
@@ -184,13 +196,16 @@ interface HostErrorView {
 | 位置 | 动作 | 状态 |
 |---|---|---|
 | `src/routes/kit.ts` 的 `writeMutationError()` | 写死的 `'mutation-locked'` 换成 `lockCodeOf(error.reason)`；`op/reason/detail` 仍只进 `log.warn` | **已接线**（SYNC-LOCK-02，`SYNC-LOCK-24/25` 钉住） |
-| `src/client/sync/sync-api.ts` 的 `syncV2Answer()` / `hostRejectionError()` | 改调 `describeHostError({ httpStatus, body })`；`kind === 'unknown'` → 不判业务拒绝；`hintKey` 经白名单收窄后交 `t()` | **已接线**（SYNC-LOCK-02，`S-48` 钉住） |
-| `src/client/sync/sync-locales.ts` | 队长收口：补 `sync.lock.retryHint` / `sync.lock.blockedHint` 等 §7 的键（本契约不落文案） | 待落地 |
+| `src/client/sync/sync-api.ts` 的 `syncV2Answer()` / `hostRejectionError()` | 改调 `describeHostError({ httpStatus, body })`；`kind === 'unknown'` → 不判业务拒绝；出口指引按 §7.1 顺序取 | **已接线**（SYNC-LOCK-02/03，`S-48` / `S-50` / `S-51` / `S-52` 钉住） |
+| `src/client/index.ts` 的 `new SyncApi(...)` | 注入 `syncT = ctx.locale.bind(SYNC_NS)`，让 `suggestedActionKey` 能按当前语言取 | **已接线**（SYNC-LOCK-03） |
+| `src/client/sync/sync-locales.ts` | 10 个 `sync.lock.*` / `sync.error.*Hint` 键（中英各一份） | **已落地**（由「诊断条」收口） |
 | `src/sync/autosync-backoff.ts` 的 `isTransientLockSkipReason()` | 保持现状；与本模块 `retryable` 是**两个问题**，不要合并 | 未动（本就不该动） |
 
 自动重试**不在**本契约范围内（已裁定本轮不加：客户端拿不到锁 age，短退避必空转，长退避等于静默循环）。本模块只负责把「可立即再试」这件事**表达**出来。
 
-客户端侧的 `retryable` / `suggestedActionKey` 目前**无消费者**：前者要挂到 `ConfigManagerApiError`（`client/common/infra/http.ts`）才能被界面读到，而那个类没有该字段；后者指向的键尚未落地。两者都在等后续接线，不在客户端造死字段。
+**已知缺口（一处）**：`previewDiff()` 的 `syncV2Answer<SyncV2DiffView>(raw, this.t)` **没有**注入 `syncT` —— `src/client/sync/sync-diff-wiring.test.ts` 的 `W-02` 用源码正则把这个调用的形状钉死了。该路径上出口指引回退 `hintKey`（文案与接线前一致，**不回归**），差异预览弹窗暂时看不到分档建议；放宽那条正则后即可补齐。
+
+`retryable` 仍无消费者：要挂到 `ConfigManagerApiError`（`client/common/infra/http.ts`）才能被界面读到，而那个类没有该字段。不在客户端造死字段。
 
 ## 12. 验证状态
 
@@ -198,11 +213,14 @@ interface HostErrorView {
 |---|---|---|
 | 423 出口逐值下发 | **已验证（单测）** | `SYNC-LOCK-24`（`reason=blocked` → `mutation-safe-mode`）、`SYNC-LOCK-25`（未知 reason → `mutation-lock-unavailable` 兜底） |
 | 客户端经 `describeHostError` 解析 | **已验证（单测）** | `S-48`：423 + 字符串化 JSON body 仍解析出原因与出口（旧实现对 `typeof body !== 'object'` 会判成「无效的 JSON 响应」） |
+| **两档在界面上真的分开** | **已验证（单测）** | `S-50`：注入 `syncT` 时 `mutation-locked` 与 `mutation-safe-mode` 的最终 message 不同，且各含自己建议的独有措辞（`马上就能过` / `不要干等重试`）；`S-52`：未知 code 同样走 `blocked` 建议 |
+| 未注入时安全回退 | **已验证（单测）** | `S-51`：回退 `hintKey` 白名单，message 不含裸键 / `undefined` / 空串，仍带出口指引 |
 | 既有行为未回退 | **已验证（单测）** | `S-42`（423 原因+出口）、`S-43`（未收敛事务）、`S-44`（HTML 兜底页）、`S-45`（空 body）、`S-46`（2xx 陌生 JSON）、`S-47`（`previewDiff` 走 request-failed）、`S-49`（纯文本 body） |
-| 客户端 `sync/*` 全量 | **已验证** | 368 例全绿（基线 365） |
-| 产物自包含 | **已验证** | `npm run build` 后 `src/client/bundle-selfcontained.test.ts` pass —— 浏览器半引用本模块不会把宿主实现拖进产物 |
-| 架构门 | **已验证** | `check:architecture` 0 违规（830 modules）；接线后本模块不再是孤立文件，`arch:unused` 的既有红一并消失 |
-| `suggestedActionKey` 键已存在 | **NOT VERIFIED** | 文案由队长在 `sync-locales.ts` 收口，本轮未落；键落地后跑一次中英双语渲染，确认 10 个键都命中（不出现裸键或空串） |
-| 端到端 toast 文案 | **NOT VERIFIED** | 需真机：在 SAFE MODE 下点「从远端合并到本机」，确认提示指向「事故恢复」而非「稍后重试」 |
+| 客户端 `sync/*` 全量 | **已验证** | 371 例全绿 |
+| 产物自包含 | **已验证** | `npm run build` 后 `src/client/bundle-selfcontained.test.ts` pass |
+| 架构门 | **已验证** | `check:architecture` 0 违规（830 modules / 5047 deps） |
+| `suggestedActionKey` 键存在 | **已验证（单测）** | `S-50` / `S-52` 经 `syncT = (k) => syncZh[k]` 取到真实文案；若键缺失会退化成裸键被断言拦下 |
+| `previewDiff` 路径的分档文案 | **NOT VERIFIED / 已知缺口** | 被 `sync-diff-wiring.test.ts` 的 `W-02` 源码正则挡住（见 §11）；放宽后补一次 `S-53` |
+| 端到端真机 toast | **NOT VERIFIED** | 需真机：SAFE MODE 下点「从远端合并到本机」，确认提示指向「事故恢复」而非「稍后重试」 |
 
-已由单测钉住：`tests/route/sync-v2-error-map.test.ts` 26 例（映射层 24 + 接线后 kit 出口 2）、`src/client/sync/sync-api.test.ts` 47 例（`S-42`–`S-49`）。
+已由单测钉住：`tests/route/sync-v2-error-map.test.ts` 26 例（映射层 24 + 接线后 kit 出口 2）、`src/client/sync/sync-api.test.ts` 50 例（`S-42`–`S-52`）。
