@@ -109,9 +109,72 @@ export const UNAVAILABLE_REASON_KEYS: Readonly<Record<SyncV2UnavailableReason | 
 }
 
 /** 运行时原因码 → 文案键（不认识的码一律落到 `unknown`，不显裸原因码）。 */
-export function unavailableReasonKey(reason: string): SyncKey {
+export function unavailableReasonKey(reason: string, detail?: string): SyncKey {
   const keys: Readonly<Record<string, SyncKey>> = UNAVAILABLE_REASON_KEYS
-  return keys[reason] ?? UNAVAILABLE_REASON_KEYS.unknown
+  const base = keys[reason] ?? UNAVAILABLE_REASON_KEYS.unknown
+  // 只有 state-unreadable 才按 detail 细分：别的 reason 的 detail 与「读不出本机状态」无关，
+  // 传了也不改键（旧的单参调用行为逐字不变，向后兼容）。
+  if (reason !== 'state-unreadable') return base
+  const tier = stateUnreadableTier(detail)
+  return tier === null ? base : STATE_UNREADABLE_TIER_KEYS[tier]
+}
+
+/* -------------------------------------------------------------- state-unreadable 的 detail 分档 */
+
+/**
+ * `state-unreadable` 的四档细分。
+ *
+ * 为什么必须分档：修前这句无条件写「文件损坏或权限不足」，而超时、权限、路径不存在、未识别是被
+ * **同一个 reason** 包住的四种完全不同的处境 —— 说成「损坏」会让用户去重装/重建，实际只是忙或没权限。
+ */
+export type StateUnreadableTier = 'timeout' | 'permission' | 'path' | 'unknown'
+
+/**
+ * 四档 → 文案键。
+ *
+ * `detail` 是宿主的 **ASCII 机器可读碎片**（errno / 字段名 / 被拒参数，见
+ * `src/ui/sync-v2/availability.ts:89`），不含人话；因此分档只认「首个 token 是哪个 errno」，
+ * 认不出就落 `unknown` 档（该档文案带 `{code}` 占位，由调用方传 detail）。
+ */
+export const STATE_UNREADABLE_TIER_KEYS: Readonly<Record<StateUnreadableTier, SyncKey>> = {
+  timeout: 'v2.unavailable.reason.stateUnreadableTimeout',
+  permission: 'v2.unavailable.reason.stateUnreadablePermission',
+  path: 'v2.unavailable.reason.stateUnreadablePath',
+  unknown: 'v2.unavailable.reason.stateUnreadableUnknown',
+}
+
+/**
+ * errno → 档（大小写不敏感；**只列判据里点名的码**，别的码不许猜）。
+ *
+ * - 超时：`ETIMEDOUT` / `TIMEOUT` / `ABORT` / `ERR_CANCELED`
+ * - 权限：`EACCES` / `EPERM`
+ * - 路径：`ENOENT` / `ENOTDIR`
+ */
+const STATE_UNREADABLE_CODES: Readonly<Record<string, StateUnreadableTier>> = {
+  etimedout: 'timeout',
+  timeout: 'timeout',
+  abort: 'timeout',
+  err_canceled: 'timeout',
+  eacces: 'permission',
+  eperm: 'permission',
+  enoent: 'path',
+  enotdir: 'path',
+}
+
+/**
+ * `detail` → 分档；`undefined` / 空串 / 全空白 → `null`（调用方回落到不分档的原键）。
+ *
+ * 判定只看 detail 的**首个 token**（截到 `:` / `=` / 空白为止），因此 `EACCES`、`eacces`、
+ * `EACCES: state.json`、`ENOENT (open)` 都能命中；`state file: EACCES` 这种「先人话后码」的形态
+ * 首 token 是 `state`，按判据落 `unknown` 档 —— 不猜。
+ */
+export function stateUnreadableTier(detail: string | undefined): StateUnreadableTier | null {
+  if (typeof detail !== 'string') return null
+  const trimmed = detail.trim()
+  if (trimmed === '') return null
+  const head = /^[A-Za-z_][A-Za-z0-9_]*/.exec(trimmed)?.[0]
+  const tier = head === undefined ? undefined : STATE_UNREADABLE_CODES[head.toLowerCase()]
+  return tier ?? 'unknown'
 }
 
 /* -------------------------------------------------------------- 时间差 / 倒计时 */

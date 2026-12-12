@@ -746,7 +746,12 @@ export const zh = {
   'v2.common.refreshing': '刷新中',
   // 五类「说不出」各有各的去处：装引擎 / 修状态文件 / 等一等 / 改参数 / 它已经没了
   'v2.unavailable.reason.engineNotImplemented': '这个构建没有接入 Sync 2.0 引擎，数据面读不到任何东西（不等于「没有差异」）',
-  'v2.unavailable.reason.stateUnreadable': '本机同步状态读不出来（文件损坏或权限不足）',
+  // state-unreadable 不再无条件断言「文件损坏」：宿主只给 ASCII detail，四档分开说（detail 认不出才用兜底句）。
+  'v2.unavailable.reason.stateUnreadable': '本机同步状态读不出来（原因未识别）',
+  'v2.unavailable.reason.stateUnreadableTimeout': '读取本机同步状态超时：宿主繁忙，或状态文件正被其它进程占着 —— 稍后重试',
+  'v2.unavailable.reason.stateUnreadablePermission': '没有权限读取本机同步状态：检查同步状态目录的权限（属主 / 只读挂载），修好后再试',
+  'v2.unavailable.reason.stateUnreadablePath': '本机同步状态的路径不存在或形态不对：确认数据目录没被移动或裁剪，再重新加载',
+  'v2.unavailable.reason.stateUnreadableUnknown': '本机同步状态读不出来（未识别的读取失败：{code}）',
   'v2.unavailable.reason.timeout': '读取超时：本机繁忙，或状态文件被其他进程占着',
   'v2.unavailable.reason.invalidRequest': '请求参数不合法，宿主已拒绝',
   'v2.unavailable.reason.notFound': '找不到这条记录，可能已经被清理',
@@ -1527,7 +1532,13 @@ export const en: Record<keyof typeof zh, string> = {
   'v2.common.refresh': 'Refresh',
   'v2.common.refreshing': 'Refreshing',
   'v2.unavailable.reason.engineNotImplemented': 'This build has no Sync 2.0 engine wired in, so the data plane can read nothing (that does not mean "no differences")',
-  'v2.unavailable.reason.stateUnreadable': 'Local sync state cannot be read (corrupt file or insufficient permission)',
+  // state-unreadable never asserts a corrupt file any more: the host only sends an ASCII detail,
+  // so the four tiers speak separately and the base key stays as the no-detail fallback.
+  'v2.unavailable.reason.stateUnreadable': 'Local sync state cannot be read (cause not identified)',
+  'v2.unavailable.reason.stateUnreadableTimeout': 'Reading the local sync state timed out: the host is busy, or another process holds the state file — retry shortly',
+  'v2.unavailable.reason.stateUnreadablePermission': 'No permission to read the local sync state: check the permissions of the sync state directory (owner / read-only mount), then retry',
+  'v2.unavailable.reason.stateUnreadablePath': 'The local sync state path is missing or has the wrong shape: make sure the data directory was not moved or pruned, then reload',
+  'v2.unavailable.reason.stateUnreadableUnknown': 'The local sync state cannot be read (unrecognized read failure: {code})',
   'v2.unavailable.reason.timeout': 'Read timed out: the machine is busy, or another process holds the state file',
   'v2.unavailable.reason.invalidRequest': 'Request parameters are invalid and the host rejected them',
   'v2.unavailable.reason.notFound': 'No such record; it may have been cleaned up already',
