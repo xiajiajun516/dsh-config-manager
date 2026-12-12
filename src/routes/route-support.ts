@@ -143,11 +143,33 @@ export function withImportReadTimeout<T>(pending: Promise<T>, msg: MsgFunc): Pro
   return withTimeout(pending, ROUTE_TIMEOUT_MS, msg('host.importTimeout', { minutes: Math.round(ROUTE_TIMEOUT_MS / 60_000) }));
 }
 
-/** 带超时的 Promise：超时以明确错误拒绝（promise 自身由调用方负责，此处只计时）。 */
+/**
+ * 超时错误的**类型判据**（SYNC-LOCK-05）。
+ *
+ * 为什么要有这个类：此前 `withTimeout` 只抛一个普通 `Error(message)`，调用方只能拿 message
+ * 字符串比对来认超时（`sync-v2.ts` 的 `TIMEOUT_MESSAGES` 白名单）。message 是给人看的文案，
+ * 拿它当判据等于用状态标签当数据：改一次文案、或换个没进白名单的调用点，超时就会被误判成
+ * 「读不出」（`state-unreadable`），而真相只是「读得慢」——两者的处置完全不同。
+ *
+ * **类型是判据，message 只是兼容**：`code` 取 `'ETIMEDOUT'`（与 Node 的同名 errno 一致），
+ * 这样只认 `code` 的既有逻辑、以及内层 transport 冒上来的同类错误，在外层也能被认成超时。
+ */
+export class WithTimeoutError extends Error {
+  /** 与 Node errno 同名：让「只认 code」的判据也能兜住它。 */
+  readonly code: string = 'ETIMEDOUT'
+  constructor(message: string) {
+    super(message)
+    this.name = 'WithTimeoutError'
+  }
+}
+
+/** 带超时的 Promise：超时以明确的 `WithTimeoutError` 拒绝（promise 自身由调用方负责，此处只计时）。 */
 export async function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), ms)
+    // 抛**带类型**的超时错误，不是普通 Error：调用方按类型 / `code` 认超时，
+    // `message` 只保留给兼容与日志（既有 message 白名单仍认得它，但不再是唯一判据）。
+    timer = setTimeout(() => reject(new WithTimeoutError(message)), ms)
   })
   try {
     return await Promise.race([promise, timeout])
