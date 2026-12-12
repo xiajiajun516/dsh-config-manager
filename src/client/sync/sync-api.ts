@@ -1242,10 +1242,8 @@ export class SyncApi {  readonly t: UiT
       return { stage: 'request-failed', detail: error instanceof Error ? error.message : String(error) };
     }
     try {
-      // 不传 `syncT`：`sync-diff-wiring.test.ts:79`（W-02）用源码正则把这条调用的形状钉成
-      // `syncV2Answer<SyncV2DiffView>(raw, this.t)`。此处回退到 `hintKey` 白名单，文案与接线前一致
-      // （仍是「原因 + 通用出口」，不回归）；差异预览弹窗的分档文案待那条正则放宽后补上。
-      return { stage: 'answer', answer: syncV2Answer<SyncV2DiffView>(raw, this.t) };
+      // 与其余 9 处同口径注入 `syncT`（SYNC-LOCK-04）：差异预览撞 SAFE MODE 时也要给出分档建议。
+      return { stage: 'answer', answer: syncV2Answer<SyncV2DiffView>(raw, this.t, this.syncT) };
     } catch (error) {
       // 宿主结构化拒绝（423 写入门家族等）不是「形状不对」：把它混进 shape-mismatch，
       // 弹窗就会说「应答不像数据面」，而真因（锁被占 / 保护中）明明就在 body 里。

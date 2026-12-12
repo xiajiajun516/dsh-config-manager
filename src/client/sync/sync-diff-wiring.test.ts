@@ -79,7 +79,7 @@ test('W-01 路由常量：SYNC_V2_API.diff 指向 /sync/v2/diff', () => {
 test('W-02 SyncApi.previewDiff 存在，且两段各自成段（request / shape 不混）', () => {
   assert.match(API, /async previewDiff\(\): Promise<SyncDiffFetch>/)
   assert.match(API, /postJsonAnswer<unknown>\(SYNC_V2_API\.diff/)
-  assert.match(API, /syncV2Answer<SyncV2DiffView>\(raw, this\.t\)/)
+  assert.match(API, /syncV2Answer<SyncV2DiffView>\(raw, this\.t[,)]/)
   // 三段互斥的判别联合必须声明出来（不是一个 Result 包异常）
   assert.match(API, /type SyncDiffFetch =/)
   assert.match(API, /readonly stage: 'answer'/)

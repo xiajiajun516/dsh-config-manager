@@ -203,7 +203,7 @@ interface HostErrorView {
 
 自动重试**不在**本契约范围内（已裁定本轮不加：客户端拿不到锁 age，短退避必空转，长退避等于静默循环）。本模块只负责把「可立即再试」这件事**表达**出来。
 
-**已知缺口（一处）**：`previewDiff()` 的 `syncV2Answer<SyncV2DiffView>(raw, this.t)` **没有**注入 `syncT` —— `src/client/sync/sync-diff-wiring.test.ts` 的 `W-02` 用源码正则把这个调用的形状钉死了。该路径上出口指引回退 `hintKey`（文案与接线前一致，**不回归**），差异预览弹窗暂时看不到分档建议；放宽那条正则后即可补齐。
+**`previewDiff()` 已同口径**（SYNC-LOCK-04）：它同样注入 `syncT`，与其余 9 处一致。此前被 `sync-diff-wiring.test.ts` 的 `W-02` 源码正则钉住调用形状（`\(raw, this\.t\)` 把参数个数也钉死了），已把该正则放宽为 `\(raw, this\.t[,)]` —— 保留「两段分离、以 `raw, this.t` 起头调用」的原意，不再约束参数个数。
 
 `retryable` 仍无消费者：要挂到 `ConfigManagerApiError`（`client/common/infra/http.ts`）才能被界面读到，而那个类没有该字段。不在客户端造死字段。
 
@@ -220,7 +220,7 @@ interface HostErrorView {
 | 产物自包含 | **已验证** | `npm run build` 后 `src/client/bundle-selfcontained.test.ts` pass |
 | 架构门 | **已验证** | `check:architecture` 0 违规（830 modules / 5047 deps） |
 | `suggestedActionKey` 键存在 | **已验证（单测）** | `S-50` / `S-52` 经 `syncT = (k) => syncZh[k]` 取到真实文案；若键缺失会退化成裸键被断言拦下 |
-| `previewDiff` 路径的分档文案 | **NOT VERIFIED / 已知缺口** | 被 `sync-diff-wiring.test.ts` 的 `W-02` 源码正则挡住（见 §11）；放宽后补一次 `S-53` |
+| `previewDiff` 路径的分档文案 | **已验证（单测）** | `S-53`：同一 423 下 `previewDiff` 的 `detail` 与 `runSyncV2` 的 message **逐字相同**，且不含裸键 / `undefined` / 空白 |
 | 端到端真机 toast | **NOT VERIFIED** | 需真机：SAFE MODE 下点「从远端合并到本机」，确认提示指向「事故恢复」而非「稍后重试」 |
 
-已由单测钉住：`tests/route/sync-v2-error-map.test.ts` 26 例（映射层 24 + 接线后 kit 出口 2）、`src/client/sync/sync-api.test.ts` 50 例（`S-42`–`S-52`）。
+已由单测钉住：`tests/route/sync-v2-error-map.test.ts` 26 例（映射层 24 + 接线后 kit 出口 2）、`src/client/sync/sync-api.test.ts` 51 例（`S-42`–`S-53`）。

@@ -974,3 +974,28 @@ test('S-52 未知 code（fail-closed → blocked）走 sync.lock.blockedHint', a
   assert.match(text, /未知的拒绝原因/, '宿主原文仍要显示');
   assert.doesNotMatch(text, /sync\.lock\./, '不得透出裸键');
 });
+
+/**
+ * S-53 `previewDiff()` 与 `syncV2Answer()` 同口径（SYNC-LOCK-04）。
+ *
+ * 前者此前没注入 `syncT`（被 W-02 的源码正则钉住形状），差异预览弹窗仍拼通用 hint。
+ * 现在两条路径用同一个 code 必须给出**同一句** message —— 取词口径只有一份。
+ */
+test('S-53 previewDiff 与 syncV2Answer 同口径：同一 423 的 message 逐字相同', async () => {
+  installFetchMock(() => jsonResponse(423, SAFE_MODE_BODY));
+  const result = await new SyncApi(zhUiT, zhSyncT).previewDiff();
+  assert.equal(result.stage, 'request-failed', '结构化拒绝不是 shape-mismatch');
+  if (result.stage !== 'request-failed') throw new Error('unreachable');
+  const detail = result.detail;
+
+  installFetchMock(() => jsonResponse(423, SAFE_MODE_BODY));
+  const runMessage = await rejectionMessage(new SyncApi(zhUiT, zhSyncT));
+
+  assert.equal(detail, runMessage, '两条路径的出口指引必须同源（hint 片段一致）');
+  assert.match(detail, /不要干等重试/, 'blocked 档的建议要到预览弹窗');
+  assert.doesNotMatch(detail, /马上就能过/);
+  assert.match(detail, /SAFE MODE/, '宿主原因仍逐字保留');
+  assert.doesNotMatch(detail, /sync\.lock\.|sync\.error\./, '不得透出裸键');
+  assert.doesNotMatch(detail, /undefined/);
+  assert.ok(detail.trim() !== '', '不得为空白');
+});
