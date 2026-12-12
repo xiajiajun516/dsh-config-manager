@@ -33,7 +33,7 @@ export interface SyncDiffSummary {
  */
 export function useSyncDiff(api: SyncApi, enabled: boolean): SyncDiffSummary {
   const [input, setInput] = useState<SyncOverviewInput>({ stage: 'idle' })
-  /** 已经取完过一次（成功或失败都算）：切换通道或重渲染不重复发请求。 */
+  /** 已经取完过一次（成功或失败都算）：重渲染不重复发请求。 */
   const fetched = useRef(false)
   /** 卸载标记：await 回来后若已卸载就不再落状态。 */
   const alive = useRef(true)
@@ -120,9 +120,26 @@ export function useSyncPageTopState(
   statusInfo: SyncStatusResponse | null,
   channel: SyncChannel,
   busy: boolean,
+  saveTick = 0,
 ): SyncPageTopState {
   const enabled = statusInfo?.configured === true
   const diff = useSyncDiff(api, enabled)
+  const reloadKeyRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!enabled) {
+      reloadKeyRef.current = null
+      return
+    }
+    const nextKey = `${channel}:${saveTick}`
+    if (reloadKeyRef.current === null) {
+      reloadKeyRef.current = nextKey
+      return
+    }
+    if (reloadKeyRef.current !== nextKey) {
+      reloadKeyRef.current = nextKey
+      diff.reload()
+    }
+  }, [enabled, channel, saveTick, diff.reload])
   const overview = syncOverviewOf(diff.input, enabled)
   const lastRunStatus = statusInfo?.autosyncByChannel?.[channel]?.lastRunStatus
   const headline = syncHeadline({

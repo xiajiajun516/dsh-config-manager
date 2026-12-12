@@ -74,7 +74,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
           onOpenDiff: () => { switchChannel(channel); setDiffOpen(true) },
           onOpenRestore: () => { switchChannel(channel); setRestoreOpen(true); void loadSnapshots(undefined, channel) },
           onSwitchChannel: () => { switchChannel(channel) },
-          onPushPreview: () => { void runPushPreview() },
+          onPushPreview: () => { void runPushPreview(channel) },
           onRunSnapshot: (id) => { void runSync(id) },
           onLoadSnapshots: () => { void loadSnapshots(undefined, channel) },
           onRefreshSnapshots: () => { void loadSnapshots(undefined, channel, true) },
@@ -97,7 +97,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
         headline={pageTop.headline}
         overview={pageTop.overview}
         alerts={pageTop.alerts}
-        onResolveConflict={() => { void runSyncSmart(state.channel) }}
+        onResolveConflict={() => { void runSync() }}
         onRefresh={() => { void loadStatus(); pageTop.reload() }}
         refreshing={state.loading || pageTop.refreshing}
         configured={state.statusInfo?.configured === true}

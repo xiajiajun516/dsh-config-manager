@@ -93,6 +93,8 @@ export function SyncRestoreDialog({ open, api, t, snapshots, onClose }: SyncRest
   }
 
   const pickSnapshot = async (id: string): Promise<void> => {
+    // P1-10：加载期间防重复点击并发竞态
+    if (load.kind === 'loading') return
     setSnapshotId(id)
     setSelection(EMPTY_RESTORE_SELECTION)
     setLoad({ kind: 'loading' })
@@ -137,7 +139,7 @@ export function SyncRestoreDialog({ open, api, t, snapshots, onClose }: SyncRest
         {step === 'pick' && (
           <RestoreSnapshotPicker snapshots={snapshots} t={t} onPick={(id) => { void pickSnapshot(id) }} />
         )}
-        {step !== 'pick' && load.kind === 'loading' && <Spinner label={t('syncflow.restoreLoading')} />}
+        {load.kind === 'loading' && <Spinner label={t('syncflow.restoreLoading')} />}
         {load.kind === 'failed' && load.stage === 'request-failed' && (
           <>
             <Banner kind="error">{t('syncflow.diffStageRequest')}</Banner>

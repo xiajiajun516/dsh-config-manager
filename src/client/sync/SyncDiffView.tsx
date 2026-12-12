@@ -9,7 +9,7 @@
  * 一旦它被折进「无差异」或别的类，用户就会把「读不了」读成「没变化」——同步域里这是会推错东西的。
  */
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Card, Empty, Segmented } from '../common/primitives/ui.tsx'
+import { Badge, Banner, Button, Card, Empty, Segmented } from '../common/primitives/ui.tsx'
 import css from '../config-manager.module.css'
 import type { SyncKey } from './sync-locales.ts'
 import type { SyncV2DiffClass, SyncV2DiffView } from '../../ui/sync-v2/read-models.ts'
@@ -28,6 +28,8 @@ export interface SyncDiffViewProps {
   filter: SyncDiffFilter
   /** 切筛选。 */
   onFilter: (next: SyncDiffFilter) => void
+  /** 点击冲突路径查看对象级三侧摘要（可选；未传时不渲染按钮）。 */
+  onInspectConflict?: (path: string) => void
   t: TranslateNS<'config-manager-sync'>
 }
 
@@ -58,7 +60,7 @@ function classTone(cls: SyncV2DiffClass): 'info' | 'warn' | 'error' | 'ok' {
 }
 
 /** 差异预览主体：统计行 + 六类筛选 + 按类分组 + 两种空态。 */
-export function SyncDiffView({ view, filter, onFilter, t }: SyncDiffViewProps) {
+export function SyncDiffView({ view, filter, onFilter, onInspectConflict, t }: SyncDiffViewProps) {
   const empty = diffEmpty(view, filter)
   const groups = diffGroups(view, filter)
   const unknownCount = diffUnknownCount(view)
@@ -99,6 +101,11 @@ export function SyncDiffView({ view, filter, onFilter, t }: SyncDiffViewProps) {
                   <li key={entry.path}>
                     {/* 对象路径是硬事实，等宽显示；不做脱敏以外的任何改写（路径本身不含凭据值） */}
                     <span className={css.mono}>{entry.path}</span>
+                    {group.cls === 'conflict' && onInspectConflict !== undefined ? (
+                      <Button variant="ghost" onClick={() => { onInspectConflict(entry.path) }}>
+                        {t('syncflow.conflictObjectLevel')}
+                      </Button>
+                    ) : null}
                   </li>
                 ))}
               </ul>

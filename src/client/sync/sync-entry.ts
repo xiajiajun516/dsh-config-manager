@@ -162,10 +162,11 @@ async function errorKindsOf(api: SyncApi, ids: readonly string[]): Promise<reado
 export async function runV2SyncAndClassify(
   api: SyncApi,
   sections: readonly SectionId[],
+  options?: { readonly direction?: 'pull' | 'push' | 'bidirectional' },
 ): Promise<SyncV2RunCall> {
   if (sections.length === 0) return { summary: { kind: 'empty-sections' }, enqueued: [] }
 
-  const answer = await api.runSyncV2(sections)
+  const answer = options === undefined ? await api.runSyncV2(sections) : await api.runSyncV2(sections, options)
   if (!answer.available) {
     return { summary: summarizeSyncV2Run({ available: false, reason: answer.reason }), enqueued: [] }
   }

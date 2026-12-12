@@ -39,7 +39,15 @@ import type { ConsultReport } from '../../core/migration-consult.ts';
 import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/infra/http.ts';
 import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/infra/routes.ts';
 import type { SyncV2Result } from '../../ui/sync-v2/availability.ts';
-import type { SyncV2DashboardView, SyncV2DevicesView, SyncV2DiffView, SyncV2RestoreResult, SyncV2TaskRow } from '../../ui/sync-v2/read-models.ts'
+import type {
+  SyncV2ConflictView,
+  SyncV2DashboardView,
+  SyncV2DevicesView,
+  SyncV2DiffView,
+  SyncV2RestoreResult,
+  SyncV2TaskRow,
+  SyncV2UndoView,
+} from '../../ui/sync-v2/read-models.ts'
 // 快照对象清单的形状在零依赖的 `src/sync/v2/view-types.ts`（与 `restore` 的入参同一份契约）；
 // type-only 引用打包时被擦除，不会把引擎实现带进浏览器产物。
 import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts';
@@ -1162,6 +1170,22 @@ export class SyncApi {  readonly t: UiT
     );
   }
 
+  /** Sync 2.0：读取单条对象路径的三侧冲突摘要（`POST /sync/v2/conflict`，只读）。 */
+  async getSyncV2Conflict(path: string): Promise<SyncV2Result<SyncV2ConflictView>> {
+    return syncV2Answer<SyncV2ConflictView>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.conflict, { path }, this.t, SYNC_OPTS),
+      this.t,
+    );
+  }
+
+  /** Sync 2.0：生成指定事务的精确撤销计划（`POST /sync/v2/undo`，只算不做）。 */
+  async planSyncV2Undo(txId: string): Promise<SyncV2Result<SyncV2UndoView>> {
+    return syncV2Answer<SyncV2UndoView>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.undo, { txId }, this.t, SYNC_OPTS),
+      this.t,
+    );
+  }
+
   /**
    * Sync 2.0：单个任务的写动作（取消 / 暂停 / 恢复）。
    *
@@ -1193,9 +1217,15 @@ export class SyncApi {  readonly t: UiT
    * **`sections` 为空不发请求**：由调用方（`runV2SyncAndClassify`）先拦，宿主侧也会 400 ——
    * 两侧都不猜「全部」，因为猜了就是替用户决定动哪些分区。
    */
-  async runSyncV2(sections: readonly SectionId[]): Promise<SyncV2Result<SyncV2RunResponse>> {
+  async runSyncV2(
+    sections: readonly SectionId[],
+    options?: { readonly direction?: 'pull' | 'push' | 'bidirectional' },
+  ): Promise<SyncV2Result<SyncV2RunResponse>> {
+    const payload = options?.direction === undefined
+      ? { action: 'run', sections }
+      : { action: 'run', sections, direction: options.direction };
     return syncV2Answer<SyncV2RunResponse>(
-      await postJsonAnswer<unknown>(SYNC_V2_API.run, { action: 'run', sections }, this.t, SYNC_OPTS),
+      await postJsonAnswer<unknown>(SYNC_V2_API.run, payload, this.t, SYNC_OPTS),
       this.t,
     );
   }

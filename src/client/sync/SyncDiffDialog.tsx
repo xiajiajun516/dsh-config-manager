@@ -19,7 +19,7 @@ import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
 import type { SyncApi, SyncDiffFetch } from './sync-api.ts'
 import type { SyncV2Result } from '../../ui/sync-v2/availability.ts'
-import type { SyncV2DiffView } from '../../ui/sync-v2/read-models.ts'
+import type { SyncV2ConflictView, SyncV2DiffView } from '../../ui/sync-v2/read-models.ts'
 import type { SyncDiffFilter } from '../../ui/sync-diff.ts'
 import { SyncDiffView } from './SyncDiffView.tsx'
 import { SyncV2UnavailableNote } from './v2/SyncV2UnavailableNote.tsx'
@@ -38,13 +38,21 @@ type DiffPanelState =
   | { readonly kind: 'failed'; readonly stage: 'request-failed'; readonly detail: string }
   | { readonly kind: 'failed'; readonly stage: 'shape-mismatch'; readonly status: number }
 
+type ConflictInspectState =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'loading'; readonly path: string }
+  | { readonly kind: 'ready'; readonly path: string; readonly answer: SyncV2Result<SyncV2ConflictView> }
+  | { readonly kind: 'error'; readonly path: string; readonly message: string }
+
 /** 差异预览弹窗（只读；打开即取一次，重试再取一次，无轮询）。 */
 export function SyncDiffDialog({ open, api, t, onClose }: SyncDiffDialogProps) {
   const [state, setState] = useState<DiffPanelState>({ kind: 'loading' })
   const [filter, setFilter] = useState<SyncDiffFilter>('all')
+  const [conflictState, setConflictState] = useState<ConflictInspectState>({ kind: 'idle' })
 
   const load = useCallback(async (): Promise<void> => {
     setState({ kind: 'loading' })
+    setConflictState({ kind: 'idle' })
     const result: SyncDiffFetch = await api.previewDiff()
     if (result.stage === 'answer') {
       setState({ kind: 'ready', answer: result.answer })
@@ -55,6 +63,20 @@ export function SyncDiffDialog({ open, api, t, onClose }: SyncDiffDialogProps) {
       return
     }
     setState({ kind: 'failed', stage: 'shape-mismatch', status: result.status })
+  }, [api])
+
+  const inspectConflict = useCallback(async (path: string): Promise<void> => {
+    setConflictState({ kind: 'loading', path })
+    try {
+      const answer = await api.getSyncV2Conflict(path)
+      setConflictState({ kind: 'ready', path, answer })
+    } catch (err) {
+      setConflictState({
+        kind: 'error',
+        path,
+        message: redact(err instanceof Error ? err.message : String(err)),
+      })
+    }
   }, [api])
 
   // 每次打开都重新取：差异是「此刻的事实」，缓存下来就会让人对着上一轮的结果决策。
@@ -87,7 +109,43 @@ export function SyncDiffDialog({ open, api, t, onClose }: SyncDiffDialogProps) {
         )}
         {state.kind === 'ready' && (
           state.answer.available ? (
-            <SyncDiffView view={state.answer.data} filter={filter} onFilter={setFilter} t={t} />
+            <>
+              <SyncDiffView
+                view={state.answer.data}
+                filter={filter}
+                onFilter={setFilter}
+                onInspectConflict={(path) => { void inspectConflict(path) }}
+                t={t}
+              />
+              {conflictState.kind === 'loading' && <Spinner label={conflictState.path} />}
+              {conflictState.kind === 'error' && (
+                <Banner kind="error">{redact(conflictState.message)}</Banner>
+              )}
+              {conflictState.kind === 'ready' && (
+                conflictState.answer.available ? (
+                  <div className={css.conflictDetail}>
+                    <div className={css.conflictPreviewRow}>
+                      <span className={css.conflictPreviewLabel}>{t('syncflow.conflictObjectLevel')}</span>
+                      <span className={css.mono}>{redact(conflictState.answer.data.path)}</span>
+                    </div>
+                    <div className={css.conflictPreviewRow}>
+                      <span className={css.conflictPreviewLabel}>{t('syncflow.conflictLocal')}</span>
+                      <span className={css.mono}>{conflictState.answer.data.local?.hash ?? '—'}</span>
+                    </div>
+                    <div className={css.conflictPreviewRow}>
+                      <span className={css.conflictPreviewLabel}>{t('syncflow.conflictRemote')}</span>
+                      <span className={css.mono}>{conflictState.answer.data.remote?.hash ?? '—'}</span>
+                    </div>
+                    <div className={css.conflictPreviewRow}>
+                      <span className={css.conflictPreviewLabel}>{t('syncflow.conflictAncestor')}</span>
+                      <span className={css.mono}>{conflictState.answer.data.ancestor?.hash ?? '—'}</span>
+                    </div>
+                  </div>
+                ) : (
+                  <SyncV2UnavailableNote answer={conflictState.answer} t={t} />
+                )
+              )}
+            </>
           ) : (
             <>
               <Banner kind="warn">{t('syncflow.diffStageData')}</Banner>

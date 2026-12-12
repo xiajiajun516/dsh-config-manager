@@ -156,13 +156,10 @@ export const SYNC_API = {
 } as const;
 
 /**
- * Sync 2.0 数据面路由族。
+ * Sync 2.0 数据面路由族（全量 9 条端点）。
  *
- * 已接：任务列表 / 概览计数 / 差异预览 / 设备表 / 运行入口 / 快照对象清单。
  * 答案形状恒为 `SyncV2Result`（判别联合）：**非 2xx 也是答案**（501/503 表达「我说不出」），
  * 所以读端点走 `getJsonAnswer` 而不是 `getJson` —— 详见 `common/http.ts` 的 `JsonAnswer`。
- * conflict / restore / undo 三条仍不在本族：界面今天不接（`v2/conflict` 的对象级三侧 hash 源不存在，
- * `v2/undo` 的账本无生产者；`v2/restore` 的真源在 `snapshotObjects` + 单对象写，见同步页计划）。
  */
 export const SYNC_V2_API = {
   tasks: `${API_BASE}/sync/v2/tasks`,
@@ -176,7 +173,11 @@ export const SYNC_V2_API = {
    */
   diff: `${API_BASE}/sync/v2/diff`,
   devices: `${API_BASE}/sync/v2/devices`,
-  /** 入队 + 消费一轮（`POST { action:'run', sections }`）：一键同步的 v2 执行路径。 */
+  /** 对象级冲突三侧摘要（`POST { path }` → ancestor / local / remote）。 */
+  conflict: `${API_BASE}/sync/v2/conflict`,
+  /** 撤销计划预览（`POST { txId }` → restores / deletions / skipped）。 */
+  undo: `${API_BASE}/sync/v2/undo`,
+  /** 入队 + 消费一轮（`POST { action:'run', sections, direction? }`）：v2 执行路径。 */
   run: `${API_BASE}/sync/v2/run`,
   /**
    * 一份历史快照里的对象（`GET ?snapshotId=<快照目录名>` → `path` / `hash` 清单）。

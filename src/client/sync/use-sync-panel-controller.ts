@@ -420,6 +420,7 @@ export function useSyncPanelController(
       void api.saveConfig(pending).catch(() => { /* 已卸载：静默 */ })
     }
     runStore.patch({ sync: toSyncStoreSlice(stateRef.current) })
+    runStore.patchSyncPasswords({ token: stateRef.current.token, webdavPassword: stateRef.current.webdavPassword })
   }, [])
 
   const payload = (): SyncPushPayload => buildSyncChannelBody(formOfSyncUiState(state))
@@ -592,17 +593,23 @@ export function useSyncPanelController(
     scheduleConfigSave()
   }
 
-  const buildPushPayload = (): SyncPushPayload & { encryptPassword?: string } =>
-    buildSyncPushBody(formOfSyncUiState(state), chState)
+  // P1-09：读 stateRef.current 与显式 channel，避免同 tick 切换通道后读到旧闭包串台。
+  const buildPushPayload = (channelOverride?: SyncChannel): SyncPushPayload & { encryptPassword?: string } => {
+    const s = stateRef.current
+    const ch = channelOverride ?? s.channel
+    return buildSyncPushBody({ ...formOfSyncUiState(s), channel: ch }, s.byChannel[ch])
+  }
 
   const closePushPreview = (): void => { patch({ pushPreview: { preview: null, open: false } }) }
   const closePushReport = (): void => { patch({ pushReport: null }) }
 
-  const runPushPreview = async (): Promise<void> => {
+  const runPushPreview = async (channelOverride?: SyncChannel): Promise<void> => {
+    const ch = channelOverride ?? stateRef.current.channel
+    if (ch !== stateRef.current.channel) switchChannel(ch)
     patch({ busy: 'push', pushReport: null })
     try {
-      await persistEncryptPassword()
-      const preview = await api.pushPreview(buildPushPayload())
+      await persistEncryptPassword(ch)
+      const preview = await api.pushPreview(buildPushPayload(ch))
       patch({ busy: null, pushPreview: { preview, open: true } })
     } catch (err) {
       patch({ busy: null })
@@ -611,25 +618,49 @@ export function useSyncPanelController(
   }
 
   const runPush = async (): Promise<void> => {
+    const ch = stateRef.current.channel
     const pushSectionCounts = sectionCountsOf(stateRef.current.pushPreview.preview?.sections)
     patch({ busy: 'push', pushReport: null, pushSectionCounts })
     try {
-      await persistEncryptPassword()
-      const report = await api.push({ ...buildPushPayload(), ...(forcePush ? { force: true } : {}) })
+      await persistEncryptPassword(ch)
+      const report = await api.push({ ...buildPushPayload(ch), ...(forcePush ? { force: true } : {}) })
       patch({
-        busy: null, pushReport: report, pushPreview: { preview: null, open: false },
+        pushReport: report, pushPreview: { preview: null, open: false },
         ...(report.ok ? { token: '', webdavPassword: '' } : {}),
       })
       if (report.ok) {
-        patchChannel({ encryptPassword: '', encryptPasswordConfirm: '' })
-        toast.ok(t(pushDoneToastKey(report.skipped)))
-        void loadSnapshots()
+        patchChannelOf(ch, { encryptPassword: '', encryptPasswordConfirm: '' })
+        const chCurrent = stateRef.current.byChannel[ch]
+        const sections = chCurrent.syncSections
+        // P0-04 / P1-04：Gist 不支持 v2 对象观测，加密通道暂不支持 v2 明文对象推送，均只走 v1。
+        const v2PushSupported = ch !== 'gist' && !chCurrent.encrypt && !chCurrent.encryptPasswordSaved
+        if (sections.length > 0 && v2PushSupported) {
+          try {
+            const v2Call = await runV2SyncAndClassify(api, sections, { direction: 'push' })
+            const v2Notice = describeSyncV2Run(v2Call.summary, t)
+            if (v2Notice.tone === 'ok') {
+              toast.ok(t(pushDoneToastKey(report.skipped)))
+            } else if (v2Notice.tone === 'info') {
+              toast.info(v2Notice.text)
+            } else {
+              toast.error(v2Notice.text)
+            }
+          } catch (v2Err) {
+            toast.error(t('toast.syncV2Unavailable', { reason: redact(v2Err instanceof Error ? v2Err.message : String(v2Err)) }))
+          }
+        } else {
+          toast.ok(t(pushDoneToastKey(report.skipped)))
+        }
+        void loadSnapshots(undefined, ch)
+        pageTop.reload()
       } else {
         toast.error(t('toast.pushFailed'))
       }
     } catch (err) {
-      patch({ busy: null })
       toast.error(t('toast.pushFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
+    } finally {
+      // P1-09：等 v1 与 v2 全链路收尾后再解锁 busy，防止并发重复点击。
+      patch({ busy: null })
     }
   }
 
@@ -725,10 +756,20 @@ export function useSyncPanelController(
   }
 
   const runSyncSmart = async (channel: SyncChannel): Promise<void> => {
-    const selectedId = channelStateOf(channel).selectedSnapshotId
-    if (selectedId !== '') {
-      switchChannel(channel)
-      await runSync(selectedId)
+    // P1-08：必须在置 busy 之前切换通道，否则 switchChannel 会因 state.busy !== null 短路失效。
+    switchChannel(channel)
+    const targetChState = stateRef.current.byChannel[channel]
+    const selectedId = targetChState.selectedSnapshotId
+    // P1-04 / P0-04：显式选了历史快照、Gist 通道或启用加密时，走 v1 合并确认流程。
+    const needsV1Merge =
+      selectedId !== ''
+      || channel === 'gist'
+      || targetChState.encrypt
+      || targetChState.encryptPasswordSaved
+      || targetChState.decryptPasswordSaved
+      || targetChState.decryptPassword !== ''
+    if (needsV1Merge) {
+      await runSync(selectedId === '' ? undefined : selectedId)
       return
     }
     patch({ busy: 'sync' })
@@ -757,22 +798,23 @@ export function useSyncPanelController(
   }
 
   const dispatchSmartSync = async (channel: SyncChannel): Promise<void> => {
-    switchChannel(channel)
     const staleConfirm = stateRef.current.confirmSession
     if (staleConfirm !== null) {
       try { await api.cancel(staleConfirm.syncSessionId) } catch { /* 尽力清理 */ }
       patch({ confirmSession: null, confirmDecisions: null })
     }
-    const sections = channelStateOf(channel).syncSections
+    const sections = stateRef.current.byChannel[channel].syncSections
     if (sections.length === 0) { toast.error(t('mode.atLeastOne')); return }
     setSyncPhase('sync')
     try {
-      const call = await runV2SyncAndClassify(api, sections)
+      await persistDecryptPassword(channel)
+      const call = await runV2SyncAndClassify(api, sections, { direction: 'pull' })
       const notice = describeSyncV2Run(call.summary, t)
       if (notice.tone === 'ok') toast.ok(notice.text)
       else if (notice.tone === 'info') toast.info(notice.text)
       else toast.error(notice.text)
       await loadStatus()
+      pageTop.reload()
     } catch (err) {
       toast.error(t('toast.syncV2Unavailable', { reason: redact(err instanceof Error ? err.message : String(err)) }))
     }
@@ -853,7 +895,7 @@ export function useSyncPanelController(
   }
   const channelContentId = (c: SyncChannel): string => 'sync-channel-' + c
 
-  const pageTop = useSyncPageTopState(api, state.statusInfo, state.channel, state.busy === 'sync')
+  const pageTop = useSyncPageTopState(api, state.statusInfo, state.channel, state.busy === 'sync', saveTick)
   const liveProgress = useSyncV2LiveProgress(api, state.busy === 'sync')
   const channelSkeleton: SyncChannelSkeletonPlan | null =
     state.loading && state.statusInfo === null ? syncChannelSkeletonPlan({ form: formOfSyncUiState(state), channel: state.channel }) : null
