@@ -524,10 +524,11 @@ async function runRewindThroughGate(
  * 本文件在 tsc 下即红 —— 这是「core 不 import @deepseek-ai/*，但类型仍必须对得上」的护栏。
  */
 function assertCommandResultShape(value: DshCommandResult): CommandResult {
-  return value
+  // SessionSeq 是 number 的 brand，0.3 起 DSH 侧改成了实心类型；形状仍是 number，这里只做类型级对齐。
+  return value as CommandResult
 }
 function assertCommandResultBack(value: CommandResult): DshCommandResult {
-  return value
+  return value as DshCommandResult
 }
 
 test('契约形状：本地 CommandResult 与 @deepseek-ai/dsh-commands 的 CommandResult 双向可赋值', () => {

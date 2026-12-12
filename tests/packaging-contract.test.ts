@@ -142,17 +142,18 @@ test('exports["./schema"] 指向 lib/schema/index.{js,d.ts}（而非纯类型产
  *   改前（^0.1.0-rc.6）+ runtime 0.2.0-rc.1 → INCOMPATIBLE（14 条 peer 全中）；
  *   改后 + runtime 0.1.5-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1 → 全部 COMPATIBLE。
  */
-const DSH_PEER_RANGE = '>=0.1.0-rc.6 <0.3.0-0';
+const DSH_PEER_RANGE = '>=0.3.0-rc.1 <0.4.0-0';
 
 /**
  * DSH peer 条数期望值（**恒定**，不是下界）。
  *
+ * 2026-12-13：16 → 17 —— DSH 0.3 把 JsonValue 从 dsh-tools 移到了 dsh-util-values（core 只取类型）。
  * 2026-10-12（captain 授权）：15 → 16 —— 宿主斜杠命令 /rollback 需要
  * `@deepseek-ai/dsh-commands` 的注册契约，故把它加进 peerDependencies（optional: true，
  * 未组合该服务的部署照常启动）。判据不变：条数恒定 + 每条都是显式上下界；
  * 放宽成 `>= 15` 会让「悄悄多加一条 peer」失去守卫。
  */
-const DSH_PEER_COUNT = 16;
+const DSH_PEER_COUNT = 17;
 
 test('P-3: 全部 @deepseek-ai/dsh* peer 都用显式上下界（不得回退到带预发布版的 caret）', () => {
   const dshPeers = Object.entries(pkg.peerDependencies ?? {})
@@ -166,7 +167,7 @@ test('P-3: 全部 @deepseek-ai/dsh* peer 都用显式上下界（不得回退到
     assert.equal(
       range,
       DSH_PEER_RANGE,
-      `${name} 的范围必须是 ${DSH_PEER_RANGE}（当前 ${range}）：带预发布版的 caret 上界是 <0.2.0-0，会把整条 0.2 线挡在兼容闸之外（issue #53）`,
+      `${name} 的范围必须是 ${DSH_PEER_RANGE}（当前 ${range}）：带预发布版的 caret 上界会截断所在次版本线，把后续兼容版本挡在兼容闸之外（issue #53）`,
     );
   }
 });
