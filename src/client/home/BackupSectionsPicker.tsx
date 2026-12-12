@@ -36,7 +36,8 @@ import type { TranslateNS } from '../client-types.ts'
 import { sectionLabeler } from '../common/data/section-labels.ts'
 import { ExpandChevron } from '../common/primitives/Icon.tsx'
 import { Collapse } from '../common/primitives/Motion.tsx'
-import { Badge, Banner, Button, Card, Checkbox, Spinner } from '../common/primitives/ui.tsx'
+import { Badge, Banner, Button, Checkbox, Empty, Spinner } from '../common/primitives/ui.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
 import css from '../config-manager.module.css'
 
 /** 与 ContentPicker 同一长度上限 */
@@ -108,6 +109,7 @@ export function BackupSectionsPicker({
     sessions: sections?.includes('sessions') ?? false,
   }))
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
+  const [query, setQuery] = useState('')
   const [pluginUnits, setPluginUnits] = useState<ExportUnit[]>([])
   const pluginsLoadedRef = useRef(false)
   const [areaLoads, setAreaLoads] = useState<Record<BackupIncludeItemsSection, AreaLoadState>>({
@@ -355,143 +357,174 @@ export function BackupSectionsPicker({
     )
   }
 
+  const trimmedQuery = query.trim().toLowerCase()
+  const visibleGroups = trimmedQuery === ''
+    ? groups
+    : groups
+      .map((g) => ({
+        ...g,
+        categories: g.categories.filter((c) => {
+          const name = sectionName(c.id).toLowerCase()
+          const desc = liveUiT(c.descriptionKey).toLowerCase()
+          return name.includes(trimmedQuery) || desc.includes(trimmedQuery)
+        }),
+      }))
+      .filter((g) => g.categories.length > 0)
+  const totalPrimary = allBackupPrimarySectionIds().length
+  const pickedPrimary = picked.filter((id) => id !== 'attachments').length
+
   return (
-    <Card>
-      <div className={css.groupHeader}>
-        <span className={css.groupLabel}>{t('backupSchedule.sectionsDialogTitle')}</span>
-        <span className={css.statusSpacer} />
-        <Button size="sm" onClick={handleSelectAll}>
-          {t('backupSchedule.sectionsSelectAll')}
-        </Button>
-        <Button size="sm" onClick={handleResetDefault}>
-          {t('backupSchedule.sectionsResetDefault')}
-        </Button>
-      </div>
-
-      <div className={css.pickerList} style={{ maxHeight: '52vh', marginTop: 8 }}>
-        {groups.map((g) => (
-          <div key={g.group} className={css.pickerGroup}>
-            <div className={css.pickerGroupTitle}>
-              <span className={css.pickerGroupTitleName}>{t(GROUP_TITLE_KEY[g.group])}</span>
+    <>
+      <Modal.Body scroll>
+        <div className={css.pickerModalBody}>
+          <div className={css.pickerRoot}>
+            <div className={css.pickerToolbar}>
+              <input
+                type="search"
+                className={css.input}
+                value={query}
+                placeholder={t('picker.search')}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => { setQuery(e.target.value) }}
+              />
+              <Button size="sm" onClick={handleSelectAll}>
+                {t('backupSchedule.sectionsSelectAll')}
+              </Button>
+              <Button size="sm" onClick={handleResetDefault}>
+                {t('backupSchedule.sectionsResetDefault')}
+              </Button>
+              <span className={css.pickerCount + ' ' + css.pickerToolbarCount}>
+                {t('picker.selectedOf', { selected: String(pickedPrimary), total: String(totalPrimary) })}
+              </span>
             </div>
-            {g.categories.map((c) => {
-              const areaSec = isBackupTreeItemSection(c.id) ? c.id : null
-              const expandable = areaSec !== null || (c.id === 'sessions' && sessionsChecked)
-              const open = expandedSections[c.id] ?? false
-              const treeState = areaSec !== null
-                ? backupTreeSectionState(
-                  areaSec,
-                  picked,
-                  pickedItems,
-                  areaLoads[areaSec].status === 'ready' ? areaLoads[areaSec].units : undefined,
-                )
-                : (picked.includes(c.id) ? 'checked' : 'unchecked')
-              const pickedAreaCount = areaSec !== null ? pickedItems?.[areaSec]?.length : undefined
 
-              return (
-                <div key={c.id}>
-                  <div className={css.pickerTreeRow}>
-                    {expandable ? (
-                      <button
-                        type="button"
-                        className={css.iconBtn}
-                        data-size="sm"
-                        aria-expanded={open}
-                        aria-label={open ? t('picker.collapse') : t('picker.expand')}
-                        title={open ? t('picker.collapse') : t('picker.expand')}
-                        onClick={() => { toggleExpandSection(c.id) }}
-                      >
-                        <ExpandChevron open={open} />
-                      </button>
-                    ) : (
-                      <span className={css.pickerChevronSpacer} />
-                    )}
-                    <Checkbox
-                      checked={treeState === 'checked'}
-                      indeterminate={treeState === 'indeterminate'}
-                      onChange={(nextChecked) => { handleToggleSection(c.id, nextChecked) }}
-                      label={(
-                        <span className={css.categoryItem} title={liveUiT(c.descriptionKey)}>
-                          <span className={css.categoryName}>{sectionName(c.id)}</span>
-                          {pickedAreaCount !== undefined && (
-                            <Badge kind="info">
-                              {t('backupSchedule.sectionsAreaPickedCount', { count: String(pickedAreaCount) })}
-                            </Badge>
-                          )}
-                          {c.defaultIncluded && <Badge kind="ok">{t('backupSchedule.sectionsRecommended')}</Badge>}
-                          {c.portability === 'platformSpecific' && (
-                            <Badge kind="warn">{t('backupSchedule.sectionsPlatformSpecific')}</Badge>
-                          )}
-                          {c.portability === 'deviceSpecific' && (
-                            <Badge kind="warn">{t('backupSchedule.sectionsDeviceSpecific')}</Badge>
-                          )}
-                        </span>
-                      )}
-                    />
-                  </div>
+            {visibleGroups.length === 0 ? (
+              <Empty>{t('picker.empty')}</Empty>
+            ) : (
+              <div className={css.pickerList}>
+                {visibleGroups.map((g) => (
+                  <div key={g.group} className={css.pickerGroup}>
+                    <div className={css.pickerGroupTitle}>
+                      <span className={css.pickerGroupTitleName}>{t(GROUP_TITLE_KEY[g.group])}</span>
+                    </div>
+                    {g.categories.map((c) => {
+                      const areaSec = isBackupTreeItemSection(c.id) ? c.id : null
+                      const expandable = areaSec !== null || (c.id === 'sessions' && sessionsChecked)
+                      const open = expandedSections[c.id] ?? false
+                      const treeState = areaSec !== null
+                        ? backupTreeSectionState(
+                          areaSec,
+                          picked,
+                          pickedItems,
+                          areaLoads[areaSec].status === 'ready' ? areaLoads[areaSec].units : undefined,
+                        )
+                        : (picked.includes(c.id) ? 'checked' : 'unchecked')
+                      const pickedAreaCount = areaSec !== null ? pickedItems?.[areaSec]?.length : undefined
 
-                  {areaSec !== null && (
-                    <Collapse open={open}>
-                      <div className={css.pickerChildren}>
-                        {renderPluginAreaSubtree(areaSec)}
-                      </div>
-                    </Collapse>
-                  )}
-
-                  {c.id === 'sessions' && sessionsChecked && (
-                    <Collapse open={open}>
-                      <div className={css.pickerChildren}>
-                        <div className={css.field}>
-                          <Checkbox
-                            checked={attachmentsChecked}
-                            onChange={(nextChecked) => { handleToggleSection('attachments', nextChecked) }}
-                            label={t('backupSchedule.sectionsIncludeAttachments')}
-                          />
-                          <div className={css.field}>
-                            <span className={css.fieldLabel}>{t('backupSchedule.sectionsSessionsLimit')}</span>
-                            <input
-                              aria-label={t('backupSchedule.sectionsSessionsLimit')}
-                              type="number"
-                              min={BACKUP_SESSIONS_LIMIT_MIN}
-                              max={BACKUP_SESSIONS_LIMIT_MAX}
-                              step={1}
-                              className={css.input}
-                              value={limitText}
-                              onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                                setIsDefault(false)
-                                setLimitText(e.target.value)
-                              }}
+                      return (
+                        <div key={c.id}>
+                          <div className={css.pickerTreeRow}>
+                            {expandable ? (
+                              <button
+                                type="button"
+                                className={css.iconBtn}
+                                data-size="sm"
+                                aria-expanded={open}
+                                aria-label={open ? t('picker.collapse') : t('picker.expand')}
+                                title={open ? t('picker.collapse') : t('picker.expand')}
+                                onClick={() => { toggleExpandSection(c.id) }}
+                              >
+                                <ExpandChevron open={open} />
+                              </button>
+                            ) : (
+                              <span className={css.pickerChevronSpacer} />
+                            )}
+                            <Checkbox
+                              checked={treeState === 'checked'}
+                              indeterminate={treeState === 'indeterminate'}
+                              onChange={(nextChecked) => { handleToggleSection(c.id, nextChecked) }}
+                              label={(
+                                <span className={css.categoryItem} title={liveUiT(c.descriptionKey)}>
+                                  <span className={css.categoryName}>{sectionName(c.id)}</span>
+                                  {pickedAreaCount !== undefined && (
+                                    <Badge kind="info">
+                                      {t('backupSchedule.sectionsAreaPickedCount', { count: String(pickedAreaCount) })}
+                                    </Badge>
+                                  )}
+                                  {c.defaultIncluded && <Badge kind="ok">{t('backupSchedule.sectionsRecommended')}</Badge>}
+                                  {c.portability === 'platformSpecific' && (
+                                    <Badge kind="warn">{t('backupSchedule.sectionsPlatformSpecific')}</Badge>
+                                  )}
+                                  {c.portability === 'deviceSpecific' && (
+                                    <Badge kind="warn">{t('backupSchedule.sectionsDeviceSpecific')}</Badge>
+                                  )}
+                                </span>
+                              )}
                             />
                           </div>
-                          <span className={css.hint}>{t('backupSchedule.sectionsSessionsWorkspacesNote')}</span>
-                          {attachmentsChecked && limitRaw !== '' && (
-                            <span className={css.hint}>{t('backupSchedule.sectionsAttachmentsLimitNote')}</span>
+
+                          {areaSec !== null && (
+                            <Collapse open={open}>
+                              <div className={css.pickerChildren}>
+                                {renderPluginAreaSubtree(areaSec)}
+                              </div>
+                            </Collapse>
+                          )}
+
+                          {c.id === 'sessions' && sessionsChecked && (
+                            <Collapse open={open}>
+                              <div className={css.pickerChildren}>
+                                <div className={css.field}>
+                                  <Checkbox
+                                    checked={attachmentsChecked}
+                                    onChange={(nextChecked) => { handleToggleSection('attachments', nextChecked) }}
+                                    label={t('backupSchedule.sectionsIncludeAttachments')}
+                                  />
+                                  <div className={css.field}>
+                                    <span className={css.fieldLabel}>{t('backupSchedule.sectionsSessionsLimit')}</span>
+                                    <input
+                                      aria-label={t('backupSchedule.sectionsSessionsLimit')}
+                                      type="number"
+                                      min={BACKUP_SESSIONS_LIMIT_MIN}
+                                      max={BACKUP_SESSIONS_LIMIT_MAX}
+                                      step={1}
+                                      className={css.input}
+                                      value={limitText}
+                                      onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                                        setIsDefault(false)
+                                        setLimitText(e.target.value)
+                                      }}
+                                    />
+                                  </div>
+                                  <span className={css.hint}>{t('backupSchedule.sectionsSessionsWorkspacesNote')}</span>
+                                  {attachmentsChecked && limitRaw !== '' && (
+                                    <span className={css.hint}>{t('backupSchedule.sectionsAttachmentsLimitNote')}</span>
+                                  )}
+                                </div>
+                              </div>
+                            </Collapse>
                           )}
                         </div>
-                      </div>
-                    </Collapse>
-                  )}
-                </div>
-              )
-            })}
+                      )
+                    })}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        ))}
-      </div>
 
-      {picked.length === 0 && (
-        <div style={{ marginTop: 8 }}>
-          <Banner kind="warn">{t('backupSchedule.sectionsAtLeastOne')}</Banner>
+          {picked.length === 0 && (
+            <Banner kind="warn">{t('backupSchedule.sectionsAtLeastOne')}</Banner>
+          )}
         </div>
-      )}
-
-      <div className={css.actionRow} style={{ marginTop: 12, marginBottom: 0, justifyContent: 'flex-end' }}>
-        <Button size="sm" onClick={onCancel}>
+      </Modal.Body>
+      <Modal.Footer>
+        <Button onClick={onCancel}>
           {t('backupSchedule.sectionsCancel')}
         </Button>
-        <Button variant="primary" size="sm" disabled={!canConfirm} onClick={handleConfirm}>
+        <Button variant="primary" disabled={!canConfirm} onClick={handleConfirm}>
           {t('backupSchedule.sectionsConfirm')}
         </Button>
-      </div>
-    </Card>
+      </Modal.Footer>
+    </>
   )
 }

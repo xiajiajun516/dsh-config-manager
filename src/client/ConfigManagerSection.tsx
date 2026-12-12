@@ -181,7 +181,6 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
           t={t}
           syncT={syncT}
           openForeignImport={() => { openTask('import', { foreign: true }) }}
-          onOpenHistory={() => { openTask('history') }}
         />
       )
       break

@@ -579,7 +579,7 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
         {/* UI-23：底部动作用 Modal.Footer（带分隔线的固定底栏）—— 原先是正文流里的按钮，
             会随内容滚动、条目多时被裁到折线以下。顶部关闭 X 并存是既有约定。 */}
         <Modal.Footer>
-          <Button variant="ghost" onClick={() => { setPickerOpen(false) }}>{t('common.close')}</Button>
+          <Button variant="primary" onClick={() => { setPickerOpen(false) }}>{t('common.done')}</Button>
         </Modal.Footer>
       </Modal>
 

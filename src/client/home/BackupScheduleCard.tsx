@@ -35,7 +35,8 @@ import { runStore } from '../run-store.ts'
 import { beginFlight, isInFlight, useFlight } from '../in-flight.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, Card, StatusDot, Switch } from '../common/primitives/ui.tsx'
+import { Badge, Banner, Button, StatusDot, Switch } from '../common/primitives/ui.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { Select } from '../common/primitives/Select.tsx'
 import { toast } from '../common/feedback/toast-store.ts'
@@ -59,11 +60,13 @@ export interface BackupScheduleCardProps {
   t: TranslateNS<'config-manager'>
   /** 同步命名空间翻译器（跳过原因文案走 sync 字典；client-F1） */
   syncT: TranslateNS<'config-manager-sync'>
+  /** 关闭弹窗（渲染在 Modal.Footer 底部） */
+  onClose?: () => void
   /** 「立即备份」完成后通知外层（首页刷新状态行、产物库重拉备份文件列表） */
   onBackupDone?: () => void
 }
 
-export function BackupScheduleCard({ api, t, syncT, onBackupDone }: BackupScheduleCardProps) {
+export function BackupScheduleCard({ api, t, syncT, onClose, onBackupDone }: BackupScheduleCardProps) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   const [draft, setDraft] = useState<BackupScheduleDraft>({ enabled: false, interval: '24h' })
@@ -266,18 +269,226 @@ export function BackupScheduleCard({ api, t, syncT, onBackupDone }: BackupSchedu
   }
 
   return (
-    <Card busy={status === 'loading'}>
-      <div className={css.groupHeader}>
-        <span className={css.groupLabel} title={t('backupSchedule.hint')}>{t('backupSchedule.title')}</span>
-        <span className={css.statusSpacer} />
-        {/* 次序按设计稿（2026-11-14 D-01）：立即备份（ghost）在左、保存（primary）在右 ——
-            主操作收在动作行右端，与 .actionRow / .dialogFooter 的既有收尾方向一致。 */}
-        <Button size="sm" loading={running} disabled={saving || !(saved?.enabled ?? false)} onClick={runNow}>
+    <>
+      <Modal.Body scroll>
+        <div aria-busy={status === 'loading' || undefined}>
+          {/* 加载态复用就绪态的 .factBox 单行三列几何，数据到货原位替换不跳动 */}
+          {status === 'loading' && (
+            <div role="status" aria-busy="true" aria-label={t('backupSchedule.loading')}>
+              <div className={css.factBox} aria-hidden="true">
+                <div className={css.factCell}>
+                  <span className={css.skeletonBar + ' ' + css.skcFactLabel} />
+                  <span className={css.skeletonBar + ' ' + css.skcFactValue} />
+                </div>
+                <div className={css.factCell}>
+                  <span className={css.skeletonBar + ' ' + css.skcFactLabel} />
+                  <span className={css.skeletonBar + ' ' + css.skcFactValue} />
+                </div>
+                <div className={css.factCell}>
+                  <span className={css.skeletonBar + ' ' + css.skcFactLabel} />
+                  <span className={css.skeletonBar + ' ' + css.skcFactValue} />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {status === 'error' && (
+            <ErrorBanner error={error ?? t('backupSchedule.error')} onRetry={load} t={api.t} />
+          )}
+
+          {status === 'ready' && (
+            <>
+              {/* 事实摘要行：状态 / 备份间隔 / 上次运行单行三列排布，消除右侧空列 */}
+              <div className={css.factBox}>
+                <div className={css.factCell}>
+                  <span className={css.factLabel}>{t('snapshots.status')}</span>
+                  <span className={css.factValue}>
+                    <span className={css.infoValue}>
+                      <StatusDot kind={(saved?.enabled ?? false) ? 'ok' : 'idle'} />
+                      {(saved?.enabled ?? false) ? t('overview.state.on') : t('overview.state.off')}
+                    </span>
+                  </span>
+                </div>
+                <div className={css.factCell}>
+                  <span className={css.factLabel}>{t('backupSchedule.interval')}</span>
+                  <span className={css.factValue}>{intervalFactText()}</span>
+                </div>
+                <div className={css.factCell}>
+                  <span className={css.factLabel}>{t('backupSchedule.lastRun')}</span>
+                  <span className={css.factValue}>
+                    {lastRun === undefined
+                      ? <span className={css.hint}>{t('backupSchedule.never')}</span>
+                      : (
+                        <span className={css.infoValue}>
+                          <Badge kind={backupRunBadgeKind(lastRun)}>{runStatusText(lastRun)}</Badge>
+                          <span className={css.mono}>
+                            {lastRunDetail !== null && lastRunDetail !== '' ? lastRunDetail : '—'}
+                          </span>
+                        </span>
+                      )}
+                  </span>
+                </div>
+              </div>
+
+              {/* 设置行：左开关与标签、右频率下拉（自定义档含星期/时/分） */}
+              <div className={css.retentionSection}>
+                <div className={css.scheduleControlRow}>
+                  <Switch
+                    id={enabledSwitchId}
+                    checked={draft.enabled}
+                    onChange={(checked: boolean) => { updateDraft({ ...draft, enabled: checked }) }}
+                    label={t('backupSchedule.enabled')}
+                    disabled={busy}
+                  />
+                  <label className={css.toggleLabel} htmlFor={enabledSwitchId} title={t('backupSchedule.enabledHint')}>{t('backupSchedule.enabled')}</label>
+                  <span className={css.statusSpacer} />
+                  {draft.enabled && (
+                    <Select
+                      value={draft.interval}
+                      disabled={busy}
+                      style={{ width: 'auto' }}
+                      ariaLabel={t('backupSchedule.interval')}
+                      onChange={(next) => { updateDraft({ ...draft, interval: next as BackupScheduleDraft['interval'] }) }}
+                      options={BACKUP_INTERVAL_OPTIONS.map((interval) => ({
+                        value: interval,
+                        label: t(backupIntervalLabelKey(interval)),
+                      }))}
+                    />
+                  )}
+                  {draft.enabled && draft.interval === 'custom' && (
+                    <Select
+                      value={String(draft.customSchedule?.dayOfWeek ?? 1)}
+                      disabled={busy}
+                      style={{ width: 'auto' }}
+                      ariaLabel={t('backupSchedule.weekday')}
+                      title={t('backupSchedule.customHint')}
+                      onChange={(next) => {
+                        updateDraft({
+                          ...draft,
+                          customSchedule: { dayOfWeek: Number(next), hour: draft.customSchedule?.hour ?? 3, minute: draft.customSchedule?.minute ?? 0 },
+                        })
+                      }}
+                      options={WEEKDAY_OPTIONS.map((w) => ({ value: String(w), label: weekdayText(w) }))}
+                    />
+                  )}
+                  {draft.enabled && draft.interval === 'custom' && (
+                    <Select
+                      value={String(draft.customSchedule?.hour ?? 3)}
+                      disabled={busy}
+                      style={{ width: 'auto' }}
+                      ariaLabel={t('backupSchedule.hour')}
+                      title={t('backupSchedule.customHint')}
+                      onChange={(next) => {
+                        updateDraft({
+                          ...draft,
+                          customSchedule: { dayOfWeek: draft.customSchedule?.dayOfWeek ?? 1, hour: Number(next), minute: draft.customSchedule?.minute ?? 0 },
+                        })
+                      }}
+                      options={Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: String(h).padStart(2, '0') + ':00' }))}
+                    />
+                  )}
+                  {draft.enabled && draft.interval === 'custom' && (
+                    <Select
+                      value={String(draft.customSchedule?.minute ?? 0)}
+                      disabled={busy}
+                      style={{ width: 'auto' }}
+                      ariaLabel={t('backupSchedule.minute')}
+                      title={t('backupSchedule.customHint')}
+                      onChange={(next) => {
+                        updateDraft({
+                          ...draft,
+                          customSchedule: { dayOfWeek: draft.customSchedule?.dayOfWeek ?? 1, hour: draft.customSchedule?.hour ?? 3, minute: Number(next) },
+                        })
+                      }}
+                      options={MINUTE_OPTIONS.map((m) => ({ value: String(m), label: String(m).padStart(2, '0') }))}
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* 备份范围（常驻行）：展示草稿当前分区摘要，点「选择分区」进入同层分区选择视图；
+                  与间隔、保留策略共用同一份草稿，统一由底部「保存设置」落盘。 */}
+              <div className={css.retentionSection}>
+                <div className={css.groupHeader}>
+                  <span className={css.groupLabel} title={t('backupSchedule.sectionsHint')}>{t('backupSchedule.sectionsTitle')}</span>
+                  <span className={css.statusSpacer} />
+                  <span className={css.hint}>{sectionsSummaryText()}</span>
+                  <Button size="sm" disabled={busy} onClick={() => { setPickingSections(true) }}>
+                    {t('backupSchedule.sectionsPick')}
+                  </Button>
+                </div>
+              </div>
+
+              {/* 保留策略（四层）：与间隔同属草稿，随「保存设置」一起提交。 */}
+              <div className={css.retentionSection}>
+                <div className={css.groupHeader}>
+                  <span className={css.groupLabel} title={t('retention.hint')}>{t('retention.titleScoped')}</span>
+                  <span className={css.statusSpacer} />
+                  <span className={css.hint}>{!hasRetentionTiers(retentionDraft) && t('retention.tiersOff')}</span>
+                </div>
+                <div
+                  className={css.retentionGrid}
+                  title={hasRetentionTiers(retentionDraft)
+                    ? [t('retention.keepDaysHint'), t('retention.keepLastHint'), t('retention.keepMonthlyHint'), t('retention.keepYearlyHint')].join(' · ')
+                    : undefined}
+                >
+                  {RETENTION_FIELDS.map((field) => {
+                    const limits = RETENTION_FIELD_LIMITS[field]
+                    const label = field === 'keepDays'
+                      ? t('retention.keepDays')
+                      : field === 'keepLast' ? t('retention.keepLast')
+                      : field === 'keepMonthly' ? t('retention.keepMonthly') : t('retention.keepYearly')
+                    const unit = field === 'keepDays'
+                      ? t('retention.days')
+                      : field === 'keepLast' ? t('retention.unit')
+                      : field === 'keepMonthly' ? t('retention.months') : t('retention.years')
+                    return (
+                      <label key={field} className={css.retentionCard}>
+                        <span className={css.retentionCardLabel}>{label}</span>
+                        <input
+                          className={css.input}
+                          type="number"
+                          min={limits.min}
+                          max={limits.max}
+                          step={1}
+                          value={retentionDraft[field]}
+                          disabled={busy}
+                          onChange={(event) => {
+                            const raw = event.target.value
+                            const parsed = raw === '' ? 0 : Number(raw)
+                            updateRetention({ ...retentionDraft, [field]: Number.isFinite(parsed) ? parsed : 0 })
+                          }}
+                        />
+                        <span className={css.hint}>{unit}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {(saved?.consecutiveFailures ?? 0) > 0 && (
+                <div style={{ marginTop: 8 }}>
+                  <Banner kind="error">
+                    {t('backupSchedule.consecutiveFailures', { count: String(saved?.consecutiveFailures ?? 0) })}
+                  </Banner>
+                </div>
+              )}
+            </>
+          )}
+
+          {draftError !== null && <Banner kind="error">{draftError}</Banner>}
+        </div>
+      </Modal.Body>
+      <Modal.Footer>
+        <Button loading={running} disabled={saving || !(saved?.enabled ?? false)} onClick={runNow}>
           {t('backupSchedule.runNow')}
         </Button>
+        <span className={css.statusSpacer} />
+        {onClose !== undefined && (
+          <Button onClick={onClose}>{t('common.done')}</Button>
+        )}
         <Button
           variant="primary"
-          size="sm"
           loading={saving}
           disabled={running || !dirty}
           onClick={save}
@@ -285,222 +496,7 @@ export function BackupScheduleCard({ api, t, syncT, onBackupDone }: BackupSchedu
         >
           {t('backupSchedule.save')}
         </Button>
-      </div>
-
-      {/* 加载态复用就绪态的 .factGrid + .factBox 三格几何，数据到货原位替换不跳动 */}
-      {status === 'loading' && (
-        <div role="status" aria-busy="true" aria-label={t('backupSchedule.loading')}>
-          <div className={`${css.factGrid} ${css.factBox}`} aria-hidden="true">
-            <div className={css.factCell}>
-              <span className={css.skeletonBar + ' ' + css.skcFactLabel} />
-              <span className={css.skeletonBar + ' ' + css.skcFactValue} />
-            </div>
-            <div className={css.factCell}>
-              <span className={css.skeletonBar + ' ' + css.skcFactLabel} />
-              <span className={css.skeletonBar + ' ' + css.skcFactValue} />
-            </div>
-            <div className={css.factCell} style={{ gridColumn: '1 / -1' }}>
-              <span className={css.skeletonBar + ' ' + css.skcFactLabel} />
-              <span className={css.skeletonBar + ' ' + css.skcFactValue} />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {status === 'error' && (
-        <ErrorBanner error={error ?? t('backupSchedule.error')} onRetry={load} t={api.t} />
-      )}
-
-      {status === 'ready' && (
-        <>
-          {/* 事实行：状态 / 间隔 / 上次运行（全部取宿主权威值，不受草稿影响） */}
-          {/* 带框卡格（D-01）：`.factBox` 与 `.factGrid` 挂在同一个元素上 —— 边框由 home 私有类提供，
-              共享的 .factGrid 本体未改（它还被同步/工作目录三张卡引用）。前两格不再各自跨两列。 */}
-          <div className={`${css.factGrid} ${css.factBox}`}>
-            <div className={css.factCell}>
-              <span className={css.factLabel}>{t('snapshots.status')}</span>
-              <span className={css.factValue}>
-                <span className={css.infoValue}>
-                  <StatusDot kind={(saved?.enabled ?? false) ? 'ok' : 'idle'} />
-                  {(saved?.enabled ?? false) ? t('overview.state.on') : t('overview.state.off')}
-                </span>
-              </span>
-            </div>
-            <div className={css.factCell}>
-              <span className={css.factLabel}>{t('backupSchedule.interval')}</span>
-              <span className={css.factValue}>{intervalFactText()}</span>
-            </div>
-            <div className={css.factCell} style={{ gridColumn: '1 / -1' }}>
-              <span className={css.factLabel}>{t('backupSchedule.lastRun')}</span>
-              <span className={css.factValue}>
-                {lastRun === undefined
-                  ? <span className={css.hint}>{t('backupSchedule.never')}</span>
-                  : (
-                    <span className={css.infoValue}>
-                      <Badge kind={backupRunBadgeKind(lastRun)}>{runStatusText(lastRun)}</Badge>
-                      <span className={css.mono}>
-                        {lastRunDetail !== null && lastRunDetail !== '' ? lastRunDetail : '—'}
-                      </span>
-                    </span>
-                  )}
-              </span>
-            </div>
-          </div>
-
-          {/* 设置行：开关 + 间隔（+ 自定义档的星期/时/分） */}
-          <div className={css.actionRow} style={{ marginTop: 10, marginBottom: 0 }}>
-            {/* 弹性开关（2026-11-14 用户要求）：这里是「定时备份是否启用」这个单一布尔。
-                注意它改的是**草稿**（本卡仍是「改完点保存」），拨动即时可见、落库仍在保存时 ——
-                与「拨动即生效」的开关惯例不同，按用户明确要求保留这个位置。 */}
-            <Switch
-              id={enabledSwitchId}
-              checked={draft.enabled}
-              onChange={(checked: boolean) => { updateDraft({ ...draft, enabled: checked }) }}
-              label={t('backupSchedule.enabled')}
-              disabled={busy}
-            />
-            <label className={css.toggleLabel} htmlFor={enabledSwitchId} title={t('backupSchedule.enabledHint')}>{t('backupSchedule.enabled')}</label>
-            {draft.enabled && (
-              <Select
-                value={draft.interval}
-                disabled={busy}
-                style={{ width: 'auto' }}
-                ariaLabel={t('backupSchedule.interval')}
-                onChange={(next) => { updateDraft({ ...draft, interval: next as BackupScheduleDraft['interval'] }) }}
-                options={BACKUP_INTERVAL_OPTIONS.map((interval) => ({
-                  value: interval,
-                  label: t(backupIntervalLabelKey(interval)),
-                }))}
-              />
-            )}
-            {draft.enabled && draft.interval === 'custom' && (
-              <Select
-                value={String(draft.customSchedule?.dayOfWeek ?? 1)}
-                disabled={busy}
-                style={{ width: 'auto' }}
-                ariaLabel={t('backupSchedule.weekday')}
-                title={t('backupSchedule.customHint')}
-                onChange={(next) => {
-                  updateDraft({
-                    ...draft,
-                    customSchedule: { dayOfWeek: Number(next), hour: draft.customSchedule?.hour ?? 3, minute: draft.customSchedule?.minute ?? 0 },
-                  })
-                }}
-                options={WEEKDAY_OPTIONS.map((w) => ({ value: String(w), label: weekdayText(w) }))}
-              />
-            )}
-            {draft.enabled && draft.interval === 'custom' && (
-              <Select
-                value={String(draft.customSchedule?.hour ?? 3)}
-                disabled={busy}
-                style={{ width: 'auto' }}
-                ariaLabel={t('backupSchedule.hour')}
-                title={t('backupSchedule.customHint')}
-                onChange={(next) => {
-                  updateDraft({
-                    ...draft,
-                    customSchedule: { dayOfWeek: draft.customSchedule?.dayOfWeek ?? 1, hour: Number(next), minute: draft.customSchedule?.minute ?? 0 },
-                  })
-                }}
-                options={Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: String(h).padStart(2, '0') + ':00' }))}
-              />
-            )}
-            {draft.enabled && draft.interval === 'custom' && (
-              <Select
-                value={String(draft.customSchedule?.minute ?? 0)}
-                disabled={busy}
-                style={{ width: 'auto' }}
-                ariaLabel={t('backupSchedule.minute')}
-                title={t('backupSchedule.customHint')}
-                onChange={(next) => {
-                  updateDraft({
-                    ...draft,
-                    customSchedule: { dayOfWeek: draft.customSchedule?.dayOfWeek ?? 1, hour: draft.customSchedule?.hour ?? 3, minute: Number(next) },
-                  })
-                }}
-                options={MINUTE_OPTIONS.map((m) => ({ value: String(m), label: String(m).padStart(2, '0') }))}
-              />
-            )}
-          </div>
-
-          {/* 备份范围（常驻行）：展示草稿当前分区摘要，点「选择分区」进入同层分区选择视图；
-              与间隔、保留策略共用同一份草稿，统一由右上角「保存设置」落盘。 */}
-          <div className={css.retentionSection}>
-            <div className={css.groupHeader}>
-              <span className={css.groupLabel} title={t('backupSchedule.sectionsHint')}>{t('backupSchedule.sectionsTitle')}</span>
-              <span className={css.statusSpacer} />
-              <span className={css.hint}>{sectionsSummaryText()}</span>
-              <Button size="sm" disabled={busy} onClick={() => { setPickingSections(true) }}>
-                {t('backupSchedule.sectionsPick')}
-              </Button>
-            </div>
-          </div>
-
-          {/* 保留策略（三层）：与间隔同属草稿，随「保存」一起提交。
-              issue #143：这份设置同时管远程快照与定时备份 —— 所以在这里自成一段（分隔线把
-              它从上面的设置行里划出来），标题本身说明覆盖面；豁免细则仍只在悬停 title 里。
-              仍与间隔共用同一份草稿：dirty 与「保存设置」都算上它，不另开提交入口。 */}
-          <div className={css.retentionSection}>
-            <div className={css.groupHeader}>
-              <span className={css.groupLabel} title={t('retention.hint')}>{t('retention.titleScoped')}</span>
-              <span className={css.statusSpacer} />
-              <span className={css.hint}>{!hasRetentionTiers(retentionDraft) && t('retention.tiersOff')}</span>
-            </div>
-            <div
-              className={css.actionRow}
-              style={{ marginBottom: 0 }}
-              title={hasRetentionTiers(retentionDraft)
-                ? [t('retention.keepDaysHint'), t('retention.keepLastHint'), t('retention.keepMonthlyHint'), t('retention.keepYearlyHint')].join(' · ')
-                : undefined}
-            >
-              {RETENTION_FIELDS.map((field) => {
-                const limits = RETENTION_FIELD_LIMITS[field]
-                /* 字段 → 标题/单位：四层后仍是显式分支（不做查表），键少、出错时类型检查能兜住 */
-                const label = field === 'keepDays'
-                  ? t('retention.keepDays')
-                  : field === 'keepLast' ? t('retention.keepLast')
-                  : field === 'keepMonthly' ? t('retention.keepMonthly') : t('retention.keepYearly')
-                const unit = field === 'keepDays'
-                  ? t('retention.days')
-                  : field === 'keepLast' ? t('retention.unit')
-                  : field === 'keepMonthly' ? t('retention.months') : t('retention.years')
-                return (
-                  /* 保留策略的数字卡（D-01）：标题跨满整行，「数字 + 单位」压在卡右下。
-                     卡格样式走 home 私有类 .retentionCard —— 共享 .field / .fieldLabel 本体未动。 */
-                  <label key={field} className={css.retentionCard}>
-                    <span className={css.retentionCardLabel}>{label}</span>
-                    <input
-                      className={css.input}
-                      type="number"
-                      min={limits.min}
-                      max={limits.max}
-                      step={1}
-                      value={retentionDraft[field]}
-                      disabled={busy}
-                      onChange={(event) => {
-                        const raw = event.target.value
-                        const parsed = raw === '' ? 0 : Number(raw)
-                        updateRetention({ ...retentionDraft, [field]: Number.isFinite(parsed) ? parsed : 0 })
-                      }}
-                    />
-                    <span className={css.hint}>{unit}</span>
-                  </label>
-                )
-              })}
-            </div>
-          </div>
-
-          {(saved?.consecutiveFailures ?? 0) > 0 && (
-            <div style={{ marginTop: 8 }}>
-              <Banner kind="error">
-                {t('backupSchedule.consecutiveFailures', { count: String(saved?.consecutiveFailures ?? 0) })}
-              </Banner>
-            </div>
-          )}
-        </>
-      )}
-
-      {draftError !== null && <Banner kind="error">{draftError}</Banner>}
-    </Card>
+      </Modal.Footer>
+    </>
   )
 }

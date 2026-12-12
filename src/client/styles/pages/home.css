@@ -22,6 +22,10 @@
      （改前的折行内容恰好 30px 能塞进 32px，所以只显拥挤不显裁切；加行距/内边距后立刻暴露）。
      状态条是页头行：必须按内容撑高，空间不够时由下方内容滚动，而不是把它压扁。 */
   flex: none;
+  /* 容器查询：宽度不足以单行容纳全部时间附注时，优先收起次要时间附注（.statSegDim），
+     让 5 段核心指标稳在单行；告警类附注（data-tone='warn'）不隐藏，悬停 title 仍含完整时间。 */
+  container-type: inline-size;
+  overflow: hidden;
 }
 
 /* 末段不被容器右缘裁切：与段内左右内边距同宽（8px），保证最后一个指标值完整可见 */
@@ -78,6 +82,7 @@
 .statSeg {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   padding: 4px 8px;
   border: none;
@@ -88,7 +93,10 @@
   color: var(--cm-text-2);
   white-space: nowrap;
   cursor: pointer;
-  flex: none;
+  /* 四段指标按内容宽度起算并平分剩余空间，消除右侧大块留白；
+     健康段保持 flex: none（高优先级），状态文案变长时优先占用自身所需宽度，
+     由四段指标让出多余留白而非触发换行。 */
+  flex: 1 1 auto;
 }
 
 /* 指标段标签：弱化、不换行，与加粗值形成清晰两级 */
@@ -118,6 +126,14 @@
 
 .statSegDim {
   color: var(--cm-text-3);
+}
+
+/* 窄屏（≤720px）下 5 段含全部相对时间附注时总宽约 640–700px 会触发折行；
+   自动隐藏非告警类时间附注后总宽收拢到 ~400–460px，中英文均可稳在单行。 */
+@container (max-width: 720px) {
+  .statSegDim:not([data-tone='warn']) {
+    display: none;
+  }
 }
 
 /* —— 动作工具栏：主操作 + ghost 按钮一行（描述入 tooltip） —— */
@@ -588,11 +604,15 @@
    改掉那三张卡 —— 所以框只挂在 home 定时备份卡这一处，作为私有类与 .factGrid 并联使用
    （同一个元素两个类，不为一个边框新增包裹层）。
    前两格不再各自跨两列：外框定了边界之后，两格平分整行才是设计稿的比例。 */
+/* 定时备份弹窗顶部的三列状态摘要条：状态 / 备份间隔 / 上次运行单行排布，避免右侧空列。 */
 .factBox {
-  margin-top: 8px;
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) minmax(110px, 1fr) minmax(180px, 2fr);
+  gap: 8px 16px;
   padding: 10px 12px;
   border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
 }
 
 .factGrid {
@@ -642,19 +662,30 @@
   border-top: 0.5px solid var(--cm-line-2);
 }
 
-/* D-01 保留策略的**三张数字卡**（2026-11-14 设计稿）：原先三个 label.field 是裸表单列并排，
-   读起来像一整行没对齐的输入框。现在每项自成一张带框卡格 —— 标题跨两列，「数字 + 单位」压在
-   卡右下。仍是 home 私有类：共享 .field / .fieldLabel / .input / .hint 的本体一个字没改。 */
+.scheduleControlRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.retentionGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* 保留策略的四张数字卡：标题占满首行，下方输入框占满剩余宽度、紧贴单位，消除左侧多余空隙。 */
 .retentionCard {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 6px;
-  flex: 1 1 0;
   min-width: 0;
   padding: 10px;
   border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
 }
 
 .retentionCardLabel {
@@ -664,11 +695,10 @@
   color: var(--cm-text-2);
 }
 
-/* 卡内数字框收窄贴右：88px 会把「个月 / 年」这类单位挤出卡格。 */
 .retentionCard > .input {
-  width: 64px;
-  justify-self: end;
-  text-align: right;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
 }
 
 .retentionCard > .hint {
