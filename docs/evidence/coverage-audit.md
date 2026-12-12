@@ -319,8 +319,7 @@ node lib/cli/index.js audit --compare .tmp/a1.json .tmp/a3.json --json         #
    - 后台失败保留旧值、只通知；`force()` 才会把失败上抛（用户明确要求重算时不许糊过去）。
 2. **路由层接线**：`GET /disk-usage`（ttl 10 s / 冷却 3 s）、`/coverage-audit`（ttl 30 s / 冷却 5 s）。
    两者都支持显式 `fresh`（`GET ?fresh=1` / `POST {fresh:true}`）供「刷新 / 重新体检」用 ——
-   否则用户点了刷新却拿到 10 s 前的数字。覆盖面体检的缓存键是 home + 档案 + `includeSessions`
-   + 其他档案名 + 预算；**分页发生在缓存之后**，所以翻页也不再触发遍历。注入 `fs`（假文件系统）
+   否则用户点了刷新却拿到 10 s 前的数字。覆盖面体检的缓存键是 home + 档案 + `includeSessions` + 其他档案名 + 预算；**分页发生在缓存之后**，所以翻页也不再触发遍历。注入 `fs`（假文件系统）
    时默认不用缓存：假 fs 与 home 路径没有强对应关系，按路径 memo 会把上个用例的报告喂给下一个。
 3. **写操作后 `seed()`**：`POST /disk-usage/cleanup` 的回执直接把「清理后复扫」的结果喂进缓存
    （同一份目录也不再走第三遍），紧接着的 GET 不会回退到清理前的数字。

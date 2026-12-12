@@ -54,3 +54,7 @@ undefined/
 
 # 文件编辑工具的临时锁文件（零字节、写完即删；漏留时别提交）
 .dsh-ops-update-*.lock
+
+# UI rebuild 审计的**生成产物**（每次跑 audit 脚本重写的截图与复核 md，76 个文件）：
+# 只保留 harness 脚本与人工结论文档；产物不入库，也不进 markdownlint 面。
+docs/plans/**/audit/out/
