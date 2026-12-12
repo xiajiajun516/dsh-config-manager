@@ -411,7 +411,9 @@ export const zh = {
   'history.autosyncReasonMutationLocked': '环境锁被另一个任务占用（稍后重试即可）',
   // 宿主分档后（lockSkipToken）：残留锁 / 不可用 / SAFE MODE 各有自己的处置方向，不再挤在「被占用」一句话里
   'history.autosyncReasonLockStale': '存在残留环境锁（上次任务异常退出留下，重试与重启都不会自愈）——请到「事故恢复」回收',
-  'history.autosyncReasonLockUnavailable': '环境锁暂时不可用（锁目录读写失败或状态未知），稍后重试',
+  // 环境锁 IO/权限不可用：映射层分不出「瞬时抖动」与「权限彻底坏掉」，按 fail-closed 归 blocked（retryable=false）。
+  // 文案必须与动作键一致 —— 不能写「稍后重试」，否则用户会对着一个可能永远不会好的按钮干等。
+  'history.autosyncReasonLockUnavailable': '环境锁不可用（锁目录读写失败，或权限不足 / 状态未知）：先检查环境锁目录的权限与占用；这一档不会自己好，干等没用',
   'history.autosyncReasonSafeMode': '处于 SAFE MODE（外部操作失败后自动阻断写入）——请到「事故恢复」处理后重试',
   'history.autosyncReasonUnknown': '未知',
   'history.autosyncReasonConflictKeptLocal': '已按策略保留本机并覆盖远端',
@@ -428,6 +430,19 @@ export const zh = {
   'history.autosyncReasonUnlandedDropped': '本轮未推送：未落地分区在远端已有新版本，上传会抹掉远端那份（未改动远端与基线；重新合并至干净落地后再推）',
   'history.autosyncReasonDisabled': '自动同步未开启',
   'history.autosyncReasonRunning': '上一轮还在跑，稍后重试',
+  // 建议动作（per-kind）：键来自 docs/contracts/sync-v2-error-map.md §7 的 suggestedActionKey。
+  // 粒度是「这一档该怎么处置」，与 per-code 的 hintKey 分工：这里给出口方向，不重复宿主错误码细节。
+  // 键存在性是跨层守卫 tests/i18n/sync-error-keys.test.ts 的判据 —— 映射层加 kind 忘落键会当场红。
+  'sync.lock.retryHint': '锁被另一项写入占着：等它结束后重试，这一档通常马上就能过（不需要改设置）',
+  'sync.lock.blockedHint': '写入被环境锁挡住：先检查环境锁目录的权限与占用（残留锁到「事故恢复」回收），不要干等重试',
+  'sync.error.authHint': '凭据无效或已过期：重新保存同步令牌 / 密码后再试',
+  'sync.error.notFoundHint': '目标不存在：核对仓库地址、分支与子目录前缀',
+  'sync.error.conflictHint': '远端已被别的设备推进：先合并或裁决冲突，再重新推送',
+  'sync.error.clientHint': '请求被拒绝：检查本机同步设置（分区选择 / 加密密码）后重新发起',
+  'sync.error.serverHint': '宿主内部错误：先重试一次；反复出现时把错误码与详情交给维护者',
+  'sync.error.timeoutHint': '操作超时：确认网络与远端可达后重试；仓库大就先缩小分区范围',
+  'sync.error.networkHint': '连不上远端：检查网络 / 代理 / DNS，恢复后重试',
+  'sync.error.unknownHint': '未识别的错误：先重试一次；仍失败时把错误码与详情交给维护者',
   'history.autosyncConflicted': '跳过冲突分区：{sections}',
   'history.autosyncApplied': '应用分区：{sections}',
   'history.autosyncError': '错误：{error}',
@@ -1189,7 +1204,9 @@ export const en: Record<keyof typeof zh, string> = {
   'history.autosyncReasonMutationLocked': 'The environment lock is held by another task — retry shortly',
   // Host-side split (lockSkipToken): stale / unavailable / SAFE MODE each carry their own remedy
   'history.autosyncReasonLockStale': 'A stale environment lock is left on disk (an earlier task died; retrying or restarting will not clear it) — reclaim it in Incident recovery',
-  'history.autosyncReasonLockUnavailable': 'The environment lock cannot be used right now (lock directory unreadable/unwritable or unknown state) — retry later',
+  // The lock directory is unusable: the mapper cannot tell a transient IO blip from broken permissions,
+  // so it fails closed as blocked (retryable=false). The copy must match the action key — never "retry later".
+  'history.autosyncReasonLockUnavailable': 'The environment lock is unavailable (its directory cannot be read or written, or permissions are insufficient / state unknown): check the lock directory permissions and holders first — this will not clear on its own, so waiting is pointless',
   'history.autosyncReasonSafeMode': 'The plugin is in SAFE MODE (writes are blocked after an external operation failed) — clear it in Incident recovery, then retry',
   'history.autosyncReasonUnknown': 'Unknown',
   'history.autosyncReasonConflictKeptLocal': 'Kept the local version and overwrote the remote as configured',
@@ -1202,6 +1219,19 @@ export const en: Record<keyof typeof zh, string> = {
   'history.autosyncReasonUnlandedDropped': 'Nothing pushed this run: the sections that did not land already have a newer version on the remote, so uploading would erase the remote copy (remote and baseline untouched; re-merge until they land cleanly, then push)',
   'history.autosyncReasonDisabled': 'Auto sync is off',
   'history.autosyncReasonRunning': 'A run is already in progress',
+  // Suggested action per kind — keys come from docs/contracts/sync-v2-error-map.md §7 (suggestedActionKey).
+  // Per-kind exit direction; the per-code hintKey keeps the finer detail. Key presence is guarded across
+  // layers by tests/i18n/sync-error-keys.test.ts (adding a kind without its copy turns that test red).
+  'sync.lock.retryHint': 'Another write holds the lock: try again once it finishes — this tier usually clears on the next attempt with no setting changes',
+  'sync.lock.blockedHint': 'Writes are blocked by the environment lock: check the lock directory permissions and holders first (reclaim a stale lock in Incident recovery) instead of waiting to retry',
+  'sync.error.authHint': 'The credential is invalid or expired: save the sync token / password again, then retry',
+  'sync.error.notFoundHint': 'The target does not exist: check the repository address, branch and subdirectory prefix',
+  'sync.error.conflictHint': 'Another device has advanced the remote: merge or resolve the conflict, then push again',
+  'sync.error.clientHint': 'The request was rejected: review local sync settings (section selection / encryption password) and try again',
+  'sync.error.serverHint': 'Internal host error: retry once; if it keeps happening, hand the error code and details to the maintainer',
+  'sync.error.timeoutHint': 'The operation timed out: confirm the network and remote are reachable, then retry; narrow the section scope for large repositories',
+  'sync.error.networkHint': 'Cannot reach the remote: check the network / proxy / DNS, then retry once it is back',
+  'sync.error.unknownHint': 'Unrecognized error: retry once; if it still fails, hand the error code and details to the maintainer',
   'history.autosyncConflicted': 'Skipped conflict sections: {sections}',
   'history.autosyncApplied': 'Applied sections: {sections}',
   'history.autosyncError': 'Error: {error}',
