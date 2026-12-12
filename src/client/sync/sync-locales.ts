@@ -443,6 +443,11 @@ export const zh = {
   'sync.error.timeoutHint': '操作超时：确认网络与远端可达后重试；仓库大就先缩小分区范围',
   'sync.error.networkHint': '连不上远端：检查网络 / 代理 / DNS，恢复后重试',
   'sync.error.unknownHint': '未识别的错误：先重试一次；仍失败时把错误码与详情交给维护者',
+  // 工作副本忙 = 状态不是错误（#W220 起宿主回 workdirLock）：三档分开说，末句给「会自己恢复」的定性。
+  'sync.busy.holding': '工作副本正在同步（占用者 {profile}）',
+  'sync.busy.waiting': '工作副本被占用：已排队 {seconds}s（占用者 {profile}）',
+  'sync.busy.unknown': '工作副本正在同步中',
+  'sync.busy.hint': '另一实例或上一轮同步还没结束；结束后会自己恢复，不用改设置',
   'history.autosyncConflicted': '跳过冲突分区：{sections}',
   'history.autosyncApplied': '应用分区：{sections}',
   'history.autosyncError': '错误：{error}',
@@ -1237,6 +1242,12 @@ export const en: Record<keyof typeof zh, string> = {
   'sync.error.timeoutHint': 'The operation timed out: confirm the network and remote are reachable, then retry; narrow the section scope for large repositories',
   'sync.error.networkHint': 'Cannot reach the remote: check the network / proxy / DNS, then retry once it is back',
   'sync.error.unknownHint': 'Unrecognized error: retry once; if it still fails, hand the error code and details to the maintainer',
+  // A busy working copy is a state, not an error (the host returns workdirLock as of #W220):
+  // three tiers speak separately and the last line states that it recovers on its own.
+  'sync.busy.holding': 'The working copy is syncing right now (held by {profile})',
+  'sync.busy.waiting': 'The working copy is held: queued for {seconds}s (held by {profile})',
+  'sync.busy.unknown': 'The working copy is busy syncing',
+  'sync.busy.hint': 'Another instance or the previous sync run has not finished; it recovers on its own once that ends — no settings to change',
   'history.autosyncConflicted': 'Skipped conflict sections: {sections}',
   'history.autosyncApplied': 'Applied sections: {sections}',
   'history.autosyncError': 'Error: {error}',

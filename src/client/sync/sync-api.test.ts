@@ -6,10 +6,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ConfigManagerApiError } from '../api.ts';
-import { SYNC_API, SYNC_WEBDAV_CREDENTIAL_REF, SyncApi } from './sync-api.ts';
+import {
+  SYNC_API, SYNC_WEBDAV_CREDENTIAL_REF, SyncApi, describeWorkdirBusy, isWorkdirBusyError,
+  workdirBusyFromStatus, type WorkdirLockInfo,
+} from './sync-api.ts';
 import { SYNC_V2_API } from '../common/infra/routes.ts';
 import { zhUiT } from '../../ui/i18n.ts';
-import { zh as syncZh, type SyncKey } from './sync-locales.ts';
+import { en as syncEn, zh as syncZh, type SyncKey } from './sync-locales.ts';
 
 interface FetchCall {
   url: string;
@@ -998,4 +1001,99 @@ test('S-53 previewDiff 与 syncV2Answer 同口径：同一 423 的 message 逐�
   assert.doesNotMatch(detail, /sync\.lock\.|sync\.error\./, '不得透出裸键');
   assert.doesNotMatch(detail, /undefined/);
   assert.ok(detail.trim() !== '', '不得为空白');
+});
+
+/* ---------------------------------- 工作副本忙 = 状态（SYNC-DIAG-05） ---------------------------------- */
+
+/** 一份完整的占用者描述（宿主 #W220 的只读字段形状）。 */
+function lockInfo(over: Partial<WorkdirLockInfo> = {}): WorkdirLockInfo {
+  return {
+    pid: 4321,
+    profile: 'desktop',
+    op: 'sync-push',
+    startedAtMs: 1_766_000_000_000,
+    waitedMs: 0,
+    ...over,
+  };
+}
+
+test('SYNC-DIAG-05：waitedMs=0 → holding（正在同步）；params 只有 profile', () => {
+  const busy = describeWorkdirBusy(lockInfo({ waitedMs: 0 }));
+  assert.equal(busy.key, 'sync.busy.holding');
+  assert.deepEqual(busy.params, { profile: 'desktop' });
+});
+
+test('SYNC-DIAG-05：waitedMs>0 → waiting（已排队 Ns）；秒数取整且不为 0', () => {
+  assert.deepEqual(describeWorkdirBusy(lockInfo({ waitedMs: 4200 })), {
+    key: 'sync.busy.waiting',
+    params: { profile: 'desktop', seconds: '4' },
+  });
+  // 0.3s 不能显示成「已排队 0s」（会让用户以为没在等）
+  assert.equal(describeWorkdirBusy(lockInfo({ waitedMs: 300 })).params.seconds, '1');
+});
+
+test('SYNC-DIAG-05：lock 为 null/缺省 → unknown，只说「同步进行中」，不猜持有还是排队', () => {
+  for (const lock of [null, undefined] as const) {
+    assert.deepEqual(describeWorkdirBusy(lock), { key: 'sync.busy.unknown', params: {} });
+  }
+  // 脏值（旧宿主 / 反序列化失败）同样退化 unknown，不抛异常
+  assert.equal(describeWorkdirBusy('oops' as unknown as WorkdirLockInfo).key, 'sync.busy.unknown');
+});
+
+test('SYNC-DIAG-05：三档键互不相同（防止又合并成一句）', () => {
+  const keys = [
+    describeWorkdirBusy(lockInfo({ waitedMs: 0 })).key,
+    describeWorkdirBusy(lockInfo({ waitedMs: 5000 })).key,
+    describeWorkdirBusy(null).key,
+  ];
+  assert.equal(new Set(keys).size, 3, '三档必须是三个键: ' + keys.join(' / '));
+});
+
+test('SYNC-DIAG-05：params 只含允许的字段（pid / op / startedAtMs 不得抄进文案参数）', () => {
+  const allowed = new Set(['profile', 'seconds']);
+  for (const lock of [lockInfo(), lockInfo({ waitedMs: 9000 })]) {
+    const params = describeWorkdirBusy(lock).params as Record<string, unknown>;
+    for (const key of Object.keys(params)) {
+      assert.ok(allowed.has(key), '文案参数不得出现 ' + key);
+    }
+    assert.equal(Object.prototype.hasOwnProperty.call(params, 'pid'), false, 'pid 只作排障，不进文案');
+    assert.ok(!Object.values(params).some((value) => String(value) === String(lock.pid)), 'pid 的值也不得混进参数');
+  }
+});
+
+test('SYNC-DIAG-05：旧宿主不返回 workdirLock → workdirBusyFromStatus 为 null（不误报「忙」）', () => {
+  assert.equal(workdirBusyFromStatus(undefined), null);
+  assert.equal(workdirBusyFromStatus(null), null);
+  assert.equal(workdirBusyFromStatus({}), null, '字段缺省 = 没人在占用');
+  assert.equal(workdirBusyFromStatus({ workdirLock: null }), null);
+  const busy = workdirBusyFromStatus({ workdirLock: lockInfo({ waitedMs: 2500 }) });
+  assert.deepEqual(busy, { key: 'sync.busy.waiting', params: { profile: 'desktop', seconds: '3' } });
+});
+
+test('SYNC-DIAG-05：忙错误按 code 认出来（workdir + busy/lock），环境锁与导出锁不得混为一类', () => {
+  assert.equal(isWorkdirBusyError(new ConfigManagerApiError('busy', 409, 'workdir-busy')), true);
+  assert.equal(isWorkdirBusyError(new ConfigManagerApiError('busy', 423, 'workdir-locked')), true);
+  // 同一道 423 上的其他门：环境锁 / SAFE MODE / 导出锁 —— 都不是「工作副本忙」
+  assert.equal(isWorkdirBusyError(new ConfigManagerApiError('locked', 423, 'mutation-locked')), false);
+  assert.equal(isWorkdirBusyError(new ConfigManagerApiError('busy', 409, 'export-import-busy')), false);
+  assert.equal(isWorkdirBusyError(new ConfigManagerApiError('no code', 423)), false, '没 code 不许猜');
+  assert.equal(isWorkdirBusyError(new Error('workdir-busy')), false, '不是宿主拒绝包就不归这里');
+  assert.equal(isWorkdirBusyError(null), false);
+});
+
+test('SYNC-DIAG-05：四句忙文案在 zh / en 里都存在、非空，且中文不出现「损坏」', () => {
+  const keys = ['sync.busy.holding', 'sync.busy.waiting', 'sync.busy.unknown', 'sync.busy.hint'] as const;
+  for (const key of keys) {
+    const zh = syncZh[key];
+    const en = syncEn[key];
+    assert.equal(typeof zh, 'string', key + ' 缺 zh');
+    assert.equal(typeof en, 'string', key + ' 缺 en');
+    assert.ok(zh.trim() !== '', key + ' zh 不得为空');
+    assert.ok(en.trim() !== '', key + ' en 不得为空');
+    assert.doesNotMatch(zh, /损坏/, key + ' 中文不得断言「损坏」：' + zh);
+    assert.doesNotMatch(en.toLowerCase(), /corrupt/, key + ' en 不得断言 corrupt：' + en);
+  }
+  // hint 必须给出「会自己恢复、不用改设置」的定性（这才是「忙是状态」的落点）
+  assert.match(syncZh['sync.busy.hint'], /自己恢复/);
+  assert.match(syncEn['sync.busy.hint'], /on its own/);
 });

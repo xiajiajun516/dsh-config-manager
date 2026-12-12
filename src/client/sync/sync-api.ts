@@ -112,6 +112,76 @@ export type SyncPushPreviewSectionView = SyncPushPreview['sections'][number];
 export type { SyncPullReport, SyncPushReport };
 
 /** GET /sync/status 响应：配置/凭据/上次同步的只读事实（无任何 secret 值） */
+/**
+ * 工作副本锁的占用者（`GET /sync/status` 的只读字段，宿主 #W220 提供）。
+ *
+ * 为什么值得单独成类型：这一支在界面上的形状是**状态**（「正在同步 / 已排队」），不是错误 ——
+ * 用户不需要「重试」按钮，只需要知道有人在用、用完会自己恢复。
+ * `pid` 只作排障线索，**不进文案**（文案只吃 `profile` 与秒数，见 `describeWorkdirBusy`）。
+ */
+export interface WorkdirLockInfo {
+  pid: number;
+  profile: string;
+  op: string;
+  startedAtMs: number;
+  waitedMs: number;
+}
+
+/** 工作副本「忙」的三档文案键（互不相同：holding = 正在跑，waiting = 已排队，unknown = 只知道在忙）。 */
+export type SyncBusyKey = 'sync.busy.holding' | 'sync.busy.waiting' | 'sync.busy.unknown';
+
+/**
+ * 文案参数：**只允许** `profile` 与 `seconds`。
+ *
+ * 纪律：`pid` / `op` / `startedAtMs` 是排障字段，不进用户可见文本（把 pid 抄进文案既无意义又泄露进程号）；
+ * 需要看它们时看日志。
+ */
+export interface SyncBusyParams {
+  profile?: string;
+  seconds?: string;
+}
+
+export interface SyncBusyDescription {
+  key: SyncBusyKey;
+  params: SyncBusyParams;
+}
+
+/**
+ * 工作副本锁 → 「忙」的文案键与参数（纯函数，不读时钟、不碰 DOM）。
+ *
+ * - `waitedMs === 0` → `holding`：本轮正持有锁（另一实例正在写，或上一轮还没结束）；
+ * - `waitedMs > 0` → `waiting`：已经在排队等锁，把等待秒数说清楚（用户据此判断要不要等）；
+ * - `null` / 缺省 → `unknown`：旧宿主不返回锁信息时只说「同步进行中」，**不猜**「持有 / 排队」。
+ *
+ * `profile` 缺空时用 `—` 占位（与 `formatSyncStatusTimestamp` 的缺省占位一致），避免界面露出 `{profile}`。
+ */
+export function describeWorkdirBusy(lock: WorkdirLockInfo | null | undefined): SyncBusyDescription {
+  if (lock === null || lock === undefined || typeof lock !== 'object') {
+    return { key: 'sync.busy.unknown', params: {} };
+  }
+  const rawProfile = typeof lock.profile === 'string' ? lock.profile.trim() : '';
+  const profile = rawProfile === '' ? '—' : rawProfile;
+  const rawWaited = typeof lock.waitedMs === 'number' && Number.isFinite(lock.waitedMs) ? lock.waitedMs : 0;
+  if (rawWaited <= 0) return { key: 'sync.busy.holding', params: { profile } };
+  // 0.4s 显示成「0s」会让用户以为没在等；向上取整到至少 1 秒
+  const seconds = String(Math.max(1, Math.round(rawWaited / 1000)));
+  return { key: 'sync.busy.waiting', params: { profile, seconds } };
+}
+
+/**
+ * 状态响应 → 「忙」的描述；`null` = 没人在占用（也包含旧宿主不返回该字段）。
+ *
+ * 接线用：`SyncActivityBar` / `use-sync-progress` 用它区分「忙（状态）」与「失败（错误）」，
+ * 于是工作副本忙不再走错误横幅 + 重试按钮。
+ */
+export function workdirBusyFromStatus(
+  status: Pick<SyncStatusResponse, 'workdirLock'> | null | undefined,
+): SyncBusyDescription | null {
+  if (status === null || status === undefined) return null;
+  const lock = status.workdirLock ?? null;
+  return lock === null ? null : describeWorkdirBusy(lock);
+}
+
 export interface SyncStatusResponse {
   ok: boolean;
   /**
@@ -174,6 +244,13 @@ export interface SyncStatusResponse {
    *  - `{ error }` = 自检读不出来（git 不可用 / 工作副本异常）——**如实回传**，不伪装成「不存在」
    */
   workDir?: { facts: SyncWorkDirFacts } | { error: string };
+  /**
+   * 工作副本锁的占用者（只读；#W220 起宿主在自检撞上锁时回这个字段，而不是把「忙」混成 `error`）。
+   *
+   * **缺省 / null 一律按「没有锁在挡着」处理**：旧宿主不返回该字段时不得误报「忙」，
+   * 界面据此把「忙」渲染成状态（`describeWorkdirBusy`），而不是错误横幅 + 重试按钮。
+   */
+  workdirLock?: WorkdirLockInfo | null;
 }
 
 /** git 工作副本自检事实（与宿主 GitWorkDirFacts 同形；无任何敏感值）。 */
@@ -1078,6 +1155,21 @@ export class SyncV2UnavailableError extends ConfigManagerApiError {
     this.unavailableReason = unavailableReason
     if (detail !== undefined) this.detail = detail
   }
+}
+
+/**
+ * 这个错误是不是「工作副本忙」（而不是一次失败）？
+ *
+ * 判据只看 `code`：同时含 `workdir` 与 `busy|lock`（例如 `workdir-busy` / `workdir-locked`）。
+ * 为什么不用 HTTP 状态判：忙在服务端可能以 409 / 423 表达（#W220 定），而 423 同时也是环境锁与
+ * SAFE MODE 的门 —— 只按状态码归类会把三道完全不同的门合并成同一句「失败」。
+ * 命中后调用方**不要**弹通用失败 + 重试：改读 `status.workdirLock` 用 `describeWorkdirBusy` 说「忙」。
+ */
+export function isWorkdirBusyError(error: unknown): error is ConfigManagerApiError {
+  if (!(error instanceof ConfigManagerApiError)) return false;
+  const code = (error.code ?? '').toLowerCase();
+  if (code === '') return false;
+  return code.includes('workdir') && (code.includes('busy') || code.includes('lock'));
 }
 
 /**
