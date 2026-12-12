@@ -46,7 +46,7 @@ import { promisify } from 'node:util'
 
 import type { Context } from '@deepseek-ai/cordis'
 import * as dshSettings from '@deepseek-ai/dsh-settings'
-import type { SettingsDescriptor, SettingsProvider } from '@deepseek-ai/dsh-settings'
+import type { SettingsDescriptor, SettingsForms } from '@deepseek-ai/dsh-settings'
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { dshHomePath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 // Type-only: pull the Cordis Context augmentations (webServer / workspaceRegistry) and the WebRoute contract without any runtime import.
@@ -453,7 +453,7 @@ class DshSettingsFacade implements SettingsFacade {
     this.ctx = ctx
   }
 
-  private provider(): SettingsProvider {
+  private provider(): SettingsForms {
     return this.ctx.settings
   }
 
@@ -3762,11 +3762,17 @@ export function apply(ctx: Context, config?: Config): void {
     return
   }
   // 端口就绪 → 重新自报一次心跳（其它实例的「运行中」徽章与端口信息靠它；token 永不落盘）。
-  webPort.value = webServer.port
+  // 0.3 起 WebServer.port 在 listen 之前是 undefined，未监听时就跳过这一段。
+  const listenPort = webServer.port
+  if (listenPort === undefined) {
+    host.log.warn('webServer 尚未监听端口：跳过端口自报与宿主请求信任装配')
+    return
+  }
+  webPort.value = listenPort
   // F-2：宿主自请求走这个端口（探测/代理 DSH 自己的 /api/session.export）；routeEnv 的
   // sessionExportPort 是**活 getter**（读 host.webPort），所以这里赋值对已构造好的路由表同样生效、
   // 无需重建；但必须早于注册（否则首次探测拿到 undefined 会如实降级）。端口变化只有重启才会发生。
-  host.webPort = webServer.port
+  host.webPort = listenPort
   profileRuntime.announce()
   installHostRequestTrust(ctx, host.log)
   ctx.effect(() => {

@@ -1355,8 +1355,8 @@ export interface SnapshotEntry {
   ref: string;
   /** patchLine 条目：原行所在层（相对 homeDir 的 POSIX 路径）。缺省 = 用户层（旧快照） */
   file?: string;
-  /** 原值（credential 条目不含值，仅 existed 标志） */
-  before: unknown;
+  /** 原值（credential 条目不含值，仅 existed 标志；file 条目不需要） */
+  before?: unknown;
   revision?: number;
   /** file 条目：原文件副本在快照存储中的位置 */
   copiedTo?: string;
