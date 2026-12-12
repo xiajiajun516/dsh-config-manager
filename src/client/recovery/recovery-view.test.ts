@@ -12,6 +12,8 @@ import {
   isSnapshotTrusted, isVerdictAttention, isVerdictSuccess, recoveryBannerSpec, recoveryBlockReason,
   sortIncidentsByNewest, toRecoveryPreviewView, toRecoveryView, verdictToUiState,
 } from './recovery-view.ts';
+import type { RecoveryView } from './recovery-view.ts';
+import { en as recoveryEn, zh as recoveryZh } from './recovery-locales.ts';
 import type { RecoveryStatus } from '../../ui/types.ts';
 
 function mkStatus(overrides: Partial<RecoveryStatus> = {}): RecoveryStatus {
@@ -291,4 +293,110 @@ test('issue #169：recoveryBannerSpec 区分「写入真被阻断」与「仅有
     }))),
     { kind: 'warn', textKey: 'recovery.bannerItemsOnly' },
   );
+});
+
+/* --------------- 横幅不谎报：只补守卫，不改实现与文案（SYNC-DIAG-04） --------------- */
+
+/** 直接构造 `recoveryBannerSpec` 的三个入参字段（不走 `toRecoveryView`，钉住函数自己的契约）。 */
+function bannerInput(
+  over: Partial<Pick<RecoveryView, 'recoveryRequired' | 'safeModeBlocked' | 'lock'>> = {},
+): Pick<RecoveryView, 'recoveryRequired' | 'safeModeBlocked' | 'lock'> {
+  return { recoveryRequired: true, safeModeBlocked: false, lock: null, ...over };
+}
+
+/** 一个真实的残留锁视图（同一个对象喂给三个用例，避免每处手写形状）。 */
+const STALE_LOCK = toRecoveryView(
+  mkStatus({ lock: { state: 'STALE_LOCK_DETECTED', attention: true } }),
+).lock;
+
+test('SYNC-DIAG-04：有事项但写入没被暂停 → warn + bannerItemsOnly，且**不是** recovery.banner', () => {
+  const spec = recoveryBannerSpec(bannerInput({ recoveryRequired: true, safeModeBlocked: false, lock: null }));
+  assert.deepEqual(spec, { kind: 'warn', textKey: 'recovery.bannerItemsOnly' });
+  // issue #169 的核心：这一态绝不能说「配置修改已被保护」
+  assert.notEqual(spec?.textKey, 'recovery.banner', '不得借用「已被保护」那句横幅');
+  assert.equal(spec?.kind, 'warn', '只有 warn 级才不会被读成「写入已停」');
+});
+
+test('SYNC-DIAG-04：SAFE MODE 正在阻断 → error + recovery.banner', () => {
+  assert.deepEqual(
+    recoveryBannerSpec(bannerInput({ recoveryRequired: true, safeModeBlocked: true, lock: null })),
+    { kind: 'error', textKey: 'recovery.banner' },
+  );
+});
+
+test('SYNC-DIAG-04：无 SAFE MODE 但存在残留锁 → 仍是 error + recovery.banner（锁同样拦写入）', () => {
+  assert.ok(STALE_LOCK !== null, '样本锁必须取自真实映射，不能是手搓的假对象');
+  // 口径：锁同样让写操作 423，所以不能因为 safeMode 关了就降级成 warn —— 降级等于告诉用户「可以继续写」
+  assert.deepEqual(
+    recoveryBannerSpec(bannerInput({ recoveryRequired: true, safeModeBlocked: false, lock: STALE_LOCK })),
+    { kind: 'error', textKey: 'recovery.banner' },
+    '残留锁阻断时必须留 error 档',
+  );
+});
+
+test('SYNC-DIAG-04：recoveryRequired=false → null（三种 blocked 组合都不渲染横幅）', () => {
+  assert.equal(recoveryBannerSpec(bannerInput({ recoveryRequired: false })), null);
+  assert.equal(
+    recoveryBannerSpec(bannerInput({ recoveryRequired: false, safeModeBlocked: true })),
+    null,
+    '没有待处理事项时，即便 safeModeBlocked 为真也不出横幅（本函数只回答「要不要提示」）',
+  );
+  assert.ok(STALE_LOCK !== null);
+  assert.equal(
+    recoveryBannerSpec(bannerInput({ recoveryRequired: false, lock: STALE_LOCK })),
+    null,
+    '没有待处理事项时，锁标记同样不触发横幅',
+  );
+});
+
+/**
+ * issue #169 的界面症状（守住它别回来）：旧版本只要 `recoveryRequired` 为真就渲染
+ * 「配置修改已被保护：存在未完成的恢复事项。请先处理后继续。」—— 而这一态下 transactions /
+ * safe-mode 可能压根不存在（例如只是中断的档案复制残留）。用户据此以为写入被暂停，实际还能正常保存。
+ * 本条单独列出「仅 incident、无 safeMode、无 lock」这一组，就是那次的原始场景。
+ */
+test('SYNC-DIAG-04（issue #169 原症状）：仅 incident、无 safeMode、无锁 → warn，不得说「已被保护」', () => {
+  const view = toRecoveryView(mkStatus({
+    incidents: [{
+      operationId: 'op-169', operationType: 'import-apply', state: 'NEEDS_ATTENTION',
+      decision: 'needs-attention', snapshotId: null, reason: 'interrupted', createdAt: '2026-12-12T00:00:00.000Z',
+    }],
+  }));
+  assert.equal(view.recoveryRequired, true, '有 incident 就要提示（横幅得出现）');
+  assert.equal(view.safeModeBlocked, false, '这一态写入并未被 SAFE MODE 暂停');
+  assert.equal(view.lock, null, '这一态也没有残留锁');
+  const spec = recoveryBannerSpec(view);
+  assert.deepEqual(spec, { kind: 'warn', textKey: 'recovery.bannerItemsOnly' });
+  assert.notEqual(spec?.textKey, 'recovery.banner', '这一态说「已被保护」就是谎报（#169）');
+});
+
+/**
+ * 文案核对：**直接 import 字典**而不是读源码文本。
+ *
+ * 取舍：读 `recovery-locales.ts` 的源码做字符串断言会对格式/换行/引号风格过敏（改个引号就红），
+ * 而字典本身就是界面真正消费的那份数据 —— import 到的值就是渲染值，断言更稳也更贴近事实。
+ */
+test('SYNC-DIAG-04：两句横幅文案在 zh / en 里都存在、互不相同，且 warn 句明说「写入未被暂停」', () => {
+  const zhBlocked = recoveryZh['recovery.banner'];
+  const zhItemsOnly = recoveryZh['recovery.bannerItemsOnly'];
+  const enBlocked = recoveryEn['recovery.banner'];
+  const enItemsOnly = recoveryEn['recovery.bannerItemsOnly'];
+  for (const [name, text] of [
+    ['zh recovery.banner', zhBlocked],
+    ['zh recovery.bannerItemsOnly', zhItemsOnly],
+    ['en recovery.banner', enBlocked],
+    ['en recovery.bannerItemsOnly', enItemsOnly],
+  ] as const) {
+    assert.equal(typeof text, 'string', name + ' 必须存在');
+    assert.ok(text.trim() !== '', name + ' 不得为空串');
+  }
+  // 防再次合并成一句（合并 = 两档在界面上看不出区别）
+  assert.notEqual(zhBlocked, zhItemsOnly, 'zh 两句必须不同');
+  assert.notEqual(enBlocked, enItemsOnly, 'en 两句必须不同');
+  // warn 句必须带「写入未被暂停」的语义；blocked 句才是「已被保护」
+  assert.ok(zhItemsOnly.includes('未'), 'warn 句必须有一个「未」：' + zhItemsOnly);
+  assert.ok(zhItemsOnly.includes('暂停'), 'warn 句必须提到「暂停」：' + zhItemsOnly);
+  assert.ok(zhBlocked.includes('保护'), 'blocked 句才是「保护」口径：' + zhBlocked);
+  assert.ok(enItemsOnly.includes('not paused'), 'en warn 句必须写 "not paused"：' + enItemsOnly);
+  assert.ok(enBlocked.includes('protected'), 'en blocked 句才是 "protected" 口径：' + enBlocked);
 });
