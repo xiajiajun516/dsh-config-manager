@@ -942,3 +942,61 @@ deviceId 不同；34 条快照历史里 `plugins/plugins.json` 被反复压小�
    断言 `preservableFromRemote('sessions', meta) === false` 的用例。建议补一条纯函数用例（本轮任务只改文档，未加测试）。
 4. **4 skipped 未逐条核对**：全量套件里那 4 条是既有环境条件跳过（外部来源目录缺失 / 能力探测一类），与本节改动无关，
    但本节没有逐条点名。
+
+## 同步页两个「说不出话」的现场：423 被说成「无效的 JSON 响应」、工作副本读不出却只剩标签（2026-12-12 真机）
+
+**规则判据（按本次结论回写口径）**：客户端的「非 2xx」处理**不许**把宿主的
+`{error, code}` 结构化拒绝降级成「无效的 JSON 响应」——那等于把「谁占着锁」这一句可操作信息丢掉；
+详情弹窗**不许**把状态标签当事实数据（读不出时 path / origin 两行填同一句「读不出工作副本状态」）。
+
+**现场一（423）**：用户首次进同步页点「从远端合并到本机」，toast 只有
+「v2 未执行：HTTP 423：无效的 JSON 响应」。宿主把这次拒绝正常写成 `423 {error, code:'mutation-locked'}`
+（`src/routes/kit.ts` 的 `writeMutationError`），客户端 `syncV2Answer` 只认 `available` 布尔，
+于是这条**有原因、有机器码**的应答被降级成 `error.httpInvalidJson`。
+
+**根因（不是客户端互撞）**：
+
+- 一次点击只发一条 `POST /sync/v2/run`（`sync-entry.ts` 的 `runV2SyncAndClassify`）；
+  同屏的 `/sync/status`、`/sync/v2/diff` 都是不过写入门（`probeOrFail` / `runDataPlane`）的只读请求，
+  不会先占 GLOBAL 锁 ⇒ 「同一动作两条请求争同一把锁」不成立。
+- 锁被**别项写操作**占着，日志逐条点名：`mutation lock blocked: op=sync-v2-run reason=locked detail=owner op=autosync pid=1876 (heartbeat fresh)`（2026-12-06）、
+  `op=sync-push … owner op=autosync`（2026-12-06）、`op=ui-prefs … owner op=autosync`（多次）。
+- 当场采样（23:22–23:23）：`~/.dsh/dsh-config-manager/locks/environment.lock` 记
+  `op:"sync-push"`、`pid:7676`（就是当时的 DSH web 宿主），heartbeat `seq` 从 43 一路刷到 68
+  （持有者确实活着，不是残留锁），持有约 73 s 后才释放；同一时刻 `Get-Process git` 为空
+  —— 那段时间它没有在跑 git，而是卡在别的 await 上。
+- 因此写入门是**非阻塞**的（`runWithMutationLock` 拿不到即抛），任何一次「另一项写操作正在跑」
+  的窗口里点合并都会立刻 423；用户侧唯一能避免这件事的办法是知道**为什么被挡、等谁结束**。
+
+**现场二（工作副本读不出）**：`GET /sync/status` 的 `workDir` 在自检失败时是 `{ error }`
+（没有 `facts`），而 `WorkDirCard` 只判 `workDir === undefined`，于是弹窗落进事实网格，
+路径与 origin 两行都渲染成 `workdir.unknown`。自检本身就是有界排队
+（`INSPECT_WORKDIR_LOCK_TIMEOUT_MS = 1500`，拿不到工作副本锁 → `sync.git.workdirBusy`），
+所以「读不出」有一条真实原因可显示，修前却一个字都没显示。
+
+**修复**：
+
+1. `src/client/sync/sync-api.ts`：`syncV2Answer` 改成结构化优先 —— 非 2xx 且体是 `{error, code}`
+   时按码给原因（原因逐字取宿主文案，再过 `redact`），并附「环境」页出口指引；
+   HTML 兜底页 / 空体 / 2xx 里的陌生 JSON 仍判 `error.httpInvalidJson`（真·反代页不是业务拒绝）。
+   `previewDiff` 同口径：结构化拒绝归 `request-failed`，不再冒充 `shape-mismatch`。
+2. `src/ui/sync-settings-view.ts` 新增 `workdirDetail`：`facts` / `unreadable(原因)` / `null` 三支；
+   `src/client/sync/WorkDirCard.tsx` 读不出时只渲染原因 + 出口（含「重试探测」按钮），不再伪造两行。
+3. 文案：`error.mutationLockedHint` / `error.transactionRecoveryHint`（`src/ui/i18n.ts`）、
+   `workdir.reason` / `workdir.unreadableHint` / `workdir.retryProbe`（`src/client/sync/sync-locales.ts`）。
+
+**验证**：`npm run typecheck` 0；`node --test src/client/sync/sync-api.test.ts` 45 pass
+（新增 S-42…S-47：423 锁拒绝说原因、事务未收敛指事故恢复、HTML 兜底页仍 httpInvalidJson、空体仍 httpInvalidJson、
+2xx 陌生 JSON 不冒充业务拒绝、diff 423 归 request-failed）；`src/ui/sync-settings-view.test.ts` 44 pass
+（新增 `workdirDetail` 一支）；`src/client/sync/*.test.ts` 365 pass；`npm run build` 0；
+`src/client/bundle-selfcontained.test.ts` 1 pass。
+
+**未做 / 已知缺口**：
+
+1. 宿主 `writeMutationError` 仍把 423 家族压成单一 `mutation-locked`
+   （`docs/audits/architecture-invariants-audit.md` 的 INV-ERROR-002）：客户端只能给「锁 / 安全模式 / 残留锁」
+   共用的指引。逐值区分要改 `routes/kit.ts`，与在飞改动同文件，本轮不动。
+2. 长持有者的身份只有日志（`op=… pid=…` 进 `host.log.warn`），界面拿不到「谁占着锁」，只能引导用户稍后重试。
+3. 全量 `npm test` 有一条**与本次无关**的既有失败：`src/client/common/primitives/section-title-action.test.ts`
+   的 P-05（恢复页 SectionTitle action 槽）——工作区里 `src/client/recovery/RecoveryPanel.tsx` 是他人未提交改动
+   （HEAD 该文件含 3 处 `SectionTitle`，工作区版本 0 处），本轮不碰。

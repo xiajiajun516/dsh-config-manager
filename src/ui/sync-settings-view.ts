@@ -926,6 +926,34 @@ export function workdirStateBadgeKind(
   }
 }
 
+/**
+ * 工作副本自检结果 → 详情弹窗该渲染哪一支（2026-12-12，用户实测「明细弹窗没有任何信息」）。
+ *
+ * 修前 `WorkDirCard` 只判 `workDir === undefined`，而自检失败是 `{ error }`（压根没有 facts）：
+ * 于是它落进事实网格，把「路径」「origin」两行都渲染成 `workdir.unknown`（「读不出工作副本状态」），
+ * 弹窗里同一句话出现两遍 —— 真正的原因（工作副本忙 / git 报错）在数据里，却一个字都没显示。
+ *
+ * - `null`：没有工作副本信息（非 git 通道 / 未配置）→ 调用方给一句兜底标签；
+ * - `facts`：自检成功 → 路径 / origin / 积压都可信，照旧渲染事实网格；
+ * - `unreadable`：读不出 → 只渲染**原因**（`reason` 为 null 时调用方回退兜底标签，绝不出现空白弹窗）。
+ */
+export type WorkdirDetail<F> =
+  | { readonly kind: 'facts'; readonly facts: F }
+  | { readonly kind: 'unreadable'; readonly reason: string | null }
+
+export function workdirDetail<F>(
+  workDir: { facts?: F; error?: string } | undefined,
+): WorkdirDetail<F> | null {
+  if (workDir === undefined) return null
+  const facts = workDir.facts
+  if (facts !== undefined && facts !== null) return { kind: 'facts', facts }
+  const error = workDir.error
+  return {
+    kind: 'unreadable',
+    reason: typeof error === 'string' && error.trim() !== '' ? error.trim() : null,
+  }
+}
+
 /** 是否需要给用户「重指向仓库地址」入口（只在自检成功、目录存在且地址不一致时）。 */
 export function needsWorkdirRelink(
   workDir: { facts?: { exists: boolean; match: boolean }; error?: string } | undefined,

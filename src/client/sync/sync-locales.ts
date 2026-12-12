@@ -69,6 +69,11 @@ export const zh = {
   'workdir.mismatch': '仍指向旧地址',
   'workdir.missing': '尚未创建（首次同步时克隆）',
   'workdir.unknown': '读不出工作副本状态',
+  // 2026-12-12：读不出时不许再拿「读不出」当数据填进 path / origin 两行（明细弹窗里成了同一句话两遍）。
+  // 弹窗改为「真实原因 + 出口」，这三条只在自检失败那一支被取用。
+  'workdir.reason': '读不出的原因',
+  'workdir.unreadableHint': '工作副本自检没跑完：常见原因是另一项同步/推送正占着工作副本，或 git 命令报错。稍后点「重试探测」；一直读不出时，先结束正在进行的同步，再看 DSH 日志里的 git 报错。',
+  'workdir.retryProbe': '重试探测',
   'workdir.relink': '重指向仓库地址',
   // issue #104：换仓库 / 远端历史被重写后，本地与远端两条历史不相交，pull --ff-only 永远失败。
   // adopt = 把远端历史合并进来（不改写本地提交，可 revert；冲突自动撤销），是 reclone 的非破坏替代。
@@ -204,6 +209,7 @@ export const zh = {
   'syncflow.rollbackOnErrorHint': '关掉后，已成功写入的分区会保留，失败项见结果里的明细',
   'syncflow.confirmImport': '确认导入',
   'syncflow.cancel': '取消',
+  'syncflow.cancelling': '正在取消…',
   'syncflow.adoptRemote': '采用远端',
   'syncflow.adoptHint': '勾选 = 导入该项；取消 = 跳过',
   'syncflow.needsReviewBadge': '需人工决策',
@@ -466,6 +472,8 @@ export const zh = {
   'toast.syncV2Conflict': 'v2 遇到条件写冲突：该分区未记为已同步，已写入的对象不会回滚',
   'toast.syncV2Rejected': 'v2 整轮被拒绝（安全门）：未写入任何内容',
   'toast.syncV2Busy': '已有一轮 v2 同步正在跑，本轮没有启动',
+  'toast.syncV2Cancelled': '已取消本轮同步：剩余分区没有再跑，已写入的 {succeeded} 个分区不会回滚',
+  'toast.syncCancelFailed': '取消没送达',
   'toast.syncV2NotWired': 'v2 未接线：宿主没有运行入口，未执行任何同步',
   'toast.syncV2Unavailable': 'v2 未执行：{reason}',
   'toast.syncV2Idle': 'v2 没有可执行的任务（该分区可能已在排队或运行中）',
@@ -860,6 +868,11 @@ export const en: Record<keyof typeof zh, string> = {
   'workdir.mismatch': 'Still pointing at the old address',
   'workdir.missing': 'Not created yet (cloned on first sync)',
   'workdir.unknown': 'Working-copy state unreadable',
+  // 2026-12-12: when the self-check fails, stop filling path/origin with the status label itself; the
+  // dialog shows the real reason plus the exits. These three keys are only read on that branch.
+  'workdir.reason': 'Why it could not be read',
+  'workdir.unreadableHint': 'The working-copy self-check did not finish: usually another sync or push holds the working copy, or a git command failed. Click "Probe again" in a moment; if it keeps failing, finish the running sync first, then check the git error in the DSH log.',
+  'workdir.retryProbe': 'Probe again',
   'workdir.relink': 'Re-point repository address',
   // issue #104: after a repository swap / rewritten remote history, local and remote histories are
   // unrelated, so pull --ff-only can never succeed. adopt merges the remote history in (no local commit
@@ -984,6 +997,7 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.rollbackOnErrorHint': 'When off, sections already written are kept; failed items are listed in the result',
   'syncflow.confirmImport': 'Confirm import',
   'syncflow.cancel': 'Cancel',
+  'syncflow.cancelling': 'Cancelling…',
   'syncflow.adoptRemote': 'Adopt remote',
   'syncflow.adoptHint': 'Check = import item; uncheck = skip',
   'syncflow.needsReviewBadge': 'Needs decision',
@@ -1223,6 +1237,8 @@ export const en: Record<keyof typeof zh, string> = {
   'toast.syncV2Conflict': 'v2 hit a conditional-write conflict: that section is not marked as landed, and objects already written are not rolled back',
   'toast.syncV2Rejected': 'v2 refused the whole run (safety gate): nothing was written',
   'toast.syncV2Busy': 'A v2 sync round is already running; this run did not start',
+  'toast.syncV2Cancelled': 'Round cancelled: the remaining sections did not run, and the {succeeded} sections already written are not rolled back',
+  'toast.syncCancelFailed': 'Cancel did not reach the host',
   'toast.syncV2NotWired': 'v2 is not wired: the host has no run entry point, nothing was synced',
   'toast.syncV2Unavailable': 'v2 did not run: {reason}',
   'toast.syncV2Idle': 'No v2 task to run (that section may already be queued or running)',

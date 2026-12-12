@@ -99,6 +99,11 @@ export const uiZh = {
   'error.notMounted': 'config-manager 服务未挂载（插件未加载）：请确认 profile 中已安装 dsh-config-manager 并重启 DSH',
   'error.apiPathMissed': '接口路径未命中（HTTP {status}）：请求前缀为 {base}，但该路径没有返回 JSON —— 若你经反向代理挂在子路径下，请检查代理是否转发了这个前缀（issue #108）',
   'error.httpInvalidJson': 'HTTP {status}: 无效的 JSON 响应',
+  // 写入门被挡（423/409 家族）：原因逐字取宿主给的 `{error}`，这里只补「出口在哪」。
+  // 为什么必须有：宿主写的是「另一个写操作正在执行」这类一句式原因，用户看完仍不知道下一步；
+  // 而 423 的可操作出口（回收残留锁 / 解除安全模式）只在「环境」页，错误文案里不点名等于没说。
+  'error.mutationLockedHint': '另一个写操作正在执行（或安全模式 / 残留锁在保护中）：等它结束后重试；一直不恢复时，到「环境」页处理环境锁或解除安全模式。',
+  'error.transactionRecoveryHint': '上一次写操作没有收尾：先在「环境」页完成事故恢复，再重试。',
   'error.fallback': '操作失败',
   'error.requestTimeout': '请求超时（{seconds} 秒）：未在时限内收到宿主响应，请重试',
   'error.downloadFailed': '下载失败：HTTP {status}',
@@ -720,6 +725,10 @@ export const uiEn: Record<UiTextKey, string> = {
   'error.notMounted': 'config-manager service is not mounted (plugin not loaded): make sure dsh-config-manager is installed in the profile and restart DSH',
   'error.apiPathMissed': 'API path not matched (HTTP {status}): the request prefix is {base} but that path did not return JSON — if you serve DSH under a reverse-proxy sub-path, check that this prefix is proxied (issue #108)',
   'error.httpInvalidJson': 'HTTP {status}: invalid JSON response',
+  // Write-gate rejections (423/409 family): the reason comes verbatim from the host's `{error}`;
+  // this hint only points at where the exit lives (Environment page: stale lock / SAFE MODE).
+  'error.mutationLockedHint': 'Another write operation is running (or SAFE MODE / a stale lock is protecting the environment): retry once it finishes; if it never recovers, handle the environment lock or clear SAFE MODE on the Environment page.',
+  'error.transactionRecoveryHint': 'The previous write operation never finished: complete incident recovery on the Environment page, then retry.',
   'error.fallback': 'Operation failed',
   'error.requestTimeout': 'Request timed out ({seconds}s): the host did not respond in time, please retry',
   'error.downloadFailed': 'Download failed: HTTP {status}',

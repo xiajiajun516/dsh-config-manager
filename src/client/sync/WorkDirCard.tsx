@@ -16,8 +16,8 @@ import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
 import { toast } from '../common/feedback/toast-store.ts'
 import { redact } from '../../security/redaction.ts'
 import {
-  canAdoptWorkdir, canRecloneWorkdir, formatSyncUrlPreview, needsWorkdirRelink, workdirBacklog, workdirStateBadgeKind,
-  workdirStateKey,
+  canAdoptWorkdir, canRecloneWorkdir, formatSyncUrlPreview, needsWorkdirRelink, workdirBacklog, workdirDetail,
+  workdirStateBadgeKind, workdirStateKey,
 } from '../../ui/sync-settings-view.ts'
 import { formatDateTime } from './history-model.ts'
 import css from '../config-manager.module.css'
@@ -48,7 +48,11 @@ export function WorkDirCard({ t, api, workDir, busy, onChanged }: {
   const [pending, setPending] = useState<'relink' | 'adopt' | 'reclone' | null>(null)
   const stateKey = workdirStateKey(workDir)
   const badgeKind = workdirStateBadgeKind(stateKey)
-  const facts = workDir !== undefined && 'facts' in workDir ? workDir.facts : null
+  /** 弹窗该渲染哪一支：自检成功给事实，读不出只给原因（见 `workdirDetail` 的文件头）。 */
+  const detail = workdirDetail(workDir)
+  /** 读不出的**真实原因**（`workDir.error`，宿主已脱敏，这里再过一道 `redact`）；null = 连原因都没有。 */
+  const unreadableReason = detail?.kind === 'unreadable' && detail.reason !== null ? redact(detail.reason) : null
+  const facts = detail?.kind === 'facts' ? detail.facts : null
   const commitRows = facts?.commits ?? null
   const aheadCount = typeof facts?.ahead === 'number' ? facts.ahead : null
   const backlog = workdirBacklog(workDir)
@@ -140,8 +144,20 @@ export function WorkDirCard({ t, api, workDir, busy, onChanged }: {
               )}
             </div>
           )}
-          {workDir === undefined ? (
+          {detail === null ? (
             <span className={css.categoryDesc}>{t('workdir.unknown')}</span>
+          ) : detail.kind === 'unreadable' ? (
+            /* 读不出：**不伪造** path / origin 两行（修前那两行都是同一句状态文案）。
+               只给真实原因 + 下一步出口；原因缺失时回退兜底标签，绝不出现空白弹窗。 */
+            <>
+              <div className={css.factGrid}>
+                <div className={css.factCell} style={{ gridColumn: '1 / -1' }}>
+                  <span className={css.factLabel}>{t('workdir.reason')}</span>
+                  <span className={css.factValue}>{unreadableReason ?? t('workdir.unknown')}</span>
+                </div>
+              </div>
+              <div className={css.hint}>{t('workdir.unreadableHint')}</div>
+            </>
           ) : (
             <div className={css.factGrid}>
               <div className={css.factCell} style={{ gridColumn: '1 / -1' }}>
@@ -168,6 +184,12 @@ export function WorkDirCard({ t, api, workDir, busy, onChanged }: {
           )}
         </Modal.Body>
         <Modal.Footer>
+          {/* 读不出时的第一出口：重新探一次（走调用方的 loadStatus → 工作副本自检；不写任何东西）。 */}
+          {detail?.kind === 'unreadable' && (
+            <Button disabled={busy || pending !== null} onClick={() => { onChanged() }}>
+              {t('workdir.retryProbe')}
+            </Button>
+          )}
           {needsWorkdirRelink(workDir) && (
             <Button disabled={busy || pending !== null} loading={pending === 'relink'} onClick={() => { void reset('relink') }}>
               {t('workdir.relink')}

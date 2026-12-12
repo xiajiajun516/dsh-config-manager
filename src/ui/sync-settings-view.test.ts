@@ -24,7 +24,7 @@ import {
   validateCloudEndpoint, validateCloudForm, validateCloudPrefix, validateCloudRegion, validateGistForm,
   validateGistId, validateS3Form, DEFAULT_S3_PROVIDER, S3_PROVIDERS,
   // issue #79：工作副本自检 → 状态 / 入口判定
-  workdirStateKey, workdirStateBadgeKind, needsWorkdirRelink, canRecloneWorkdir, canAdoptWorkdir,
+  workdirStateKey, workdirStateBadgeKind, needsWorkdirRelink, canRecloneWorkdir, canAdoptWorkdir, workdirDetail,
   type SaveQueueState, type SyncChannelSettings, type SyncFormSnapshot,
 
 } from './sync-settings-view.ts'
@@ -572,6 +572,37 @@ test('issue #79：workdirStateKey —— 一致/不一致/未创建/读不出来
   assert.equal(workdirStateKey(workdirFacts({ exists: false })), 'workdir.missing')
   assert.equal(workdirStateKey({ error: 'git 不可用' }), 'workdir.unknown', '读不出来 ≠ 不存在')
   assert.equal(workdirStateKey({ error: 'git 不可用' }), 'workdir.unknown')
+})
+
+/**
+ * 2026-12-12 修（用户实测「明细弹窗里没有任何有用信息」）：
+ * 读不出时弹窗必须给**原因**，不许把 `workdir.unknown` 这句状态当 path / origin 的数据填两遍。
+ */
+test('workdirDetail —— 自检失败给原因（不是伪造事实），成功给事实，压根没有信息才 null', () => {
+  assert.equal(workdirDetail(undefined), null, '非 git 通道 / 未配置 → 调用方给一句兜底标签')
+
+  const ok = workdirDetail({ facts: { path: '/w', exists: true, origin: 'https://github.com/u/r.git' } })
+  assert.equal(ok?.kind, 'facts')
+  if (ok?.kind !== 'facts') throw new Error('unreachable')
+  assert.equal(ok.facts.path, '/w', 'facts 原样带出（调用方不再自己判 `in`）')
+
+  // 真机形态：宿主读不出时回的是 `{ error }`，压根没有 facts 字段
+  const failed = workdirDetail({ error: '工作副本正被另一项同步占用，请稍后重试' })
+  assert.equal(failed?.kind, 'unreadable')
+  if (failed?.kind !== 'unreadable') throw new Error('unreachable')
+  assert.equal(failed.reason, '工作副本正被另一项同步占用，请稍后重试', '原因必须原样带出（这是弹窗唯一的信息源）')
+
+  // 运行时漏洞：既没 facts 也没 error —— 仍然走 unreadable，reason=null 由界面回退兜底标签，
+  // **绝不**落进事实网格去渲染空的 path / origin。
+  const blank = workdirDetail({ facts: undefined } as { facts?: undefined })
+  assert.equal(blank?.kind, 'unreadable')
+  if (blank?.kind !== 'unreadable') throw new Error('unreachable')
+  assert.equal(blank.reason, null, '没有原因时给 null（界面回退 workdir.unknown，不出空白弹窗）')
+
+  assert.equal(workdirDetail({ error: '   ' })?.kind, 'unreadable', '空白 error 不当原因')
+  const whitespace = workdirDetail({ error: '   ' })
+  if (whitespace?.kind !== 'unreadable') throw new Error('unreachable')
+  assert.equal(whitespace.reason, null)
 })
 
 test('issue #79：workdirStateBadgeKind —— 只有真的不一致才给警告色，未创建给 info', () => {

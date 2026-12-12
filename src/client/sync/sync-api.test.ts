@@ -756,3 +756,99 @@ test('S-41 api.restoreObject()：失败是答案不是异常（503 + 原因码�
   assert.equal(result.reason, 'state-unreadable')
   assert.equal(result.detail, 'EACCES')
 });
+
+/* ------------------------------------------------ 2026-12-12 真机：423 被说成「无效的 JSON 响应」 */
+
+/**
+ * 用户实测：首次进同步页点「从远端合并到本机」，宿主写入门以
+ * `423 {error, code:'mutation-locked'}` 挡回（宿主日志 `mutation lock blocked: op=sync-v2-run
+ * reason=locked detail=owner op=…`），客户端只认 `available` 布尔，于是把**有原因有机器码**的拒绝
+ * 降级成「HTTP 423: 无效的 JSON 响应」——真因当场丢失。
+ */
+test('S-42 api.runSyncV2()：423 写入门拒绝 → 说原因 + 出口（不再退化成「无效的 JSON 响应」）', async () => {
+  installFetchMock(() => jsonResponse(423, {
+    error: '另一个写操作正在执行，请稍后重试',
+    code: 'mutation-locked',
+  }))
+  const api = new SyncApi(zhUiT)
+  await assert.rejects(
+    () => api.runSyncV2(['settings'], { direction: 'pull' }),
+    (err: unknown) => {
+      assert.ok(err instanceof ConfigManagerApiError, '必须是带状态码的错误（界面按它分流）')
+      assert.equal(err.status, 423, '状态码必须保留')
+      assert.equal(err.code, 'mutation-locked', '机器码必须保留：界面/日志靠它区分锁 / SAFE MODE')
+      assert.match(err.message, /另一个写操作正在执行/, '宿主给的原因原样到界面')
+      assert.match(err.message, /环境/, '必须指向已有出口（「环境」页处理环境锁 / 解除安全模式）')
+      assert.doesNotMatch(err.message, /无效的 JSON/, '绝不能再把业务拒绝说成「无效的 JSON 响应」')
+      return true
+    },
+  )
+});
+
+test('S-43 同一路径：事务未收敛（423 transaction-recovery-required）→ 给事故恢复指引', async () => {
+  installFetchMock(() => jsonResponse(423, {
+    error: '上次写操作未收敛，需要先做事故恢复',
+    code: 'transaction-recovery-required',
+  }))
+  const api = new SyncApi(zhUiT)
+  await assert.rejects(
+    () => api.runSyncV2(['settings']),
+    (err: unknown) => {
+      assert.ok(err instanceof ConfigManagerApiError)
+      assert.equal(err.code, 'transaction-recovery-required')
+      assert.match(err.message, /事故恢复/)
+      return true
+    },
+  )
+});
+
+test('S-44 非 JSON 兜底页（反代 HTML）→ 仍判 error.httpInvalidJson（不是业务拒绝）', async () => {
+  installFetchMock(() => new Response('<html><body>502 Bad Gateway</body></html>', {
+    status: 502,
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+  }))
+  const api = new SyncApi(zhUiT)
+  await assert.rejects(
+    () => api.runSyncV2(['settings']),
+    (err: unknown) => {
+      assert.ok(err instanceof ConfigManagerApiError)
+      assert.equal(err.message, zhUiT('error.httpInvalidJson', { status: '502' }))
+      return true
+    },
+  )
+});
+
+test('S-45 空应答体（423 但无 body）→ 仍判 error.httpInvalidJson', async () => {
+  installFetchMock(() => new Response('', { status: 423 }))
+  const api = new SyncApi(zhUiT)
+  await assert.rejects(
+    () => api.runSyncV2(['settings']),
+    (err: unknown) => {
+      assert.ok(err instanceof ConfigManagerApiError)
+      assert.equal(err.message, zhUiT('error.httpInvalidJson', { status: '423' }))
+      return true
+    },
+  )
+});
+
+test('S-46 陌生 JSON（2xx 且有 error 字段但无 available）→ 仍判 httpInvalidJson，不冒充业务拒绝', async () => {
+  installFetchMock(() => jsonResponse(200, { error: 'whatever' }))
+  const api = new SyncApi(zhUiT)
+  await assert.rejects(
+    () => api.runSyncV2(['settings']),
+    (err: unknown) => {
+      assert.ok(err instanceof ConfigManagerApiError)
+      assert.equal(err.message, zhUiT('error.httpInvalidJson', { status: '200' }))
+      return true
+    },
+  )
+});
+
+test('S-47 api.previewDiff()：423 写入门拒绝 → request-failed 带原因（不是 shape-mismatch）', async () => {
+  installFetchMock(() => jsonResponse(423, { error: '另一个写操作正在执行，请稍后重试', code: 'mutation-locked' }))
+  const api = new SyncApi(zhUiT)
+  const result = await api.previewDiff()
+  assert.equal(result.stage, 'request-failed', '弹窗要说「为什么读不出」，不能说「应答形状不对」')
+  if (result.stage !== 'request-failed') throw new Error('unreachable')
+  assert.match(result.detail, /另一个写操作正在执行/)
+});

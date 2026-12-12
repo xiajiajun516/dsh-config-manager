@@ -37,6 +37,7 @@ import type { SectionId } from '../../schema/types.ts';
 import type { SectionRiskTier } from '../../schema/section-registry.ts';
 import type { ConsultReport } from '../../core/migration-consult.ts';
 import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/infra/http.ts';
+import { redact } from '../../security/redaction.ts';
 import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/infra/routes.ts';
 import type { SyncV2Result } from '../../ui/sync-v2/availability.ts';
 import type {
@@ -1007,17 +1008,69 @@ export interface GithubCreateRepositoryResponse {
 const SYNC_OPTS: RequestOptions = { timeoutMs: LONG_REQUEST_TIMEOUT_MS, timeoutKey: 'error.syncTimeout' };
 
 /**
+ * 宿主的统一错误包（`routes/kit.ts` 的 `{error, code?}`）→ 机器码对应的人话出口指引。
+ *
+ * 只收**写入门家族**这几个码：它们的处置入口在别处（「环境」页），不点名用户找不到。
+ * 其它码（`encrypted-container` 等）原因已够具体，不加指引，免得把一条精准信息泡成一段套话。
+ */
+const HOST_REJECTION_HINTS: Readonly<Record<string, 'error.mutationLockedHint' | 'error.transactionRecoveryHint'>> = {
+  'mutation-locked': 'error.mutationLockedHint',
+  // env-lock 的四值分类（`lockSkipToken`）：宿主暂未在 423 上逐值下发，客户端先认——一处都不许漏。
+  'mutation-safe-mode': 'error.mutationLockedHint',
+  'mutation-lock-stale': 'error.mutationLockedHint',
+  'mutation-lock-unavailable': 'error.mutationLockedHint',
+  'transaction-recovery-required': 'error.transactionRecoveryHint',
+};
+
+/** 应答体是不是宿主的结构化拒绝（`{error: 非空字符串, code?}`）；不是则返回 null。 */
+function hostRejectionOf(answer: JsonAnswer<unknown>): { error: string; code?: string } | null {
+  const body = answer.body;
+  if (typeof body !== 'object' || body === null) return null;
+  const record = body as Record<string, unknown>;
+  const rawError = record['error'];
+  if (typeof rawError !== 'string' || rawError.trim() === '') return null;
+  const rawCode = record['code'];
+  return typeof rawCode === 'string' && rawCode !== ''
+    ? { error: rawError, code: rawCode }
+    : { error: rawError };
+}
+
+/**
+ * 结构化拒绝 → 带**原因与出口**的错误（永远经 `redact`，凭据值不上行）。
+ *
+ * 原因逐字取宿主文案：它是宿主按锁分类本地化过的一句人话（「另一个写操作正在执行」
+ * /「安全模式已启用」/「残留锁」各不相同），客户端再猜一遍只会更差。
+ */
+function hostRejectionError(t: UiT, answer: JsonAnswer<unknown>, rejection: { error: string; code?: string }): ConfigManagerApiError {
+  const reason = redact(rejection.error.trim());
+  const hintKey = rejection.code === undefined ? undefined : HOST_REJECTION_HINTS[rejection.code];
+  const hint = hintKey === undefined ? '' : t(hintKey);
+  return new ConfigManagerApiError(hint === '' ? reason : reason + ' ' + hint, answer.status, rejection.code);
+}
+
+/**
  * 把「状态码 + 应答体」收成 `SyncV2Result`（Sync 2.0 数据面专用）。
  *
  * 形状判据只有一条：`available` 必须是布尔 —— 判别联合的其余部分由服务端与界面双方的类型钉住。
  * 形状不符说明这不是数据面的答案（反代兜底页、老宿主、路径被别人占了），此时**不猜**：
  * 抛带状态码的错误，让装配层如实报错，而不是把陌生 JSON 冒充成「读不出」。
+ *
+ * **结构化拒绝优先于形状不符**（2026-12-12 真机，用户实测）：首次进同步页点「从远端合并到本机」，
+ * `/sync/v2/run` 被写入门以 `423 {error, code:'mutation-locked'}` 挡回（宿主日志
+ * `mutation lock blocked: op=sync-v2-run reason=locked detail=owner op=…`）；修前这里只认
+ * `available` 布尔，于是**有原因、有机器码**的应答被降级成 `error.httpInvalidJson`
+ * 「HTTP 423: 无效的 JSON 响应」—— 真因（锁被谁占 / 保护中）当场丢失，用户只能反复点。
+ * 现在非 2xx 且体是宿主错误包 → 按码说原因；**非 JSON 兜底页与陌生 JSON 仍判 httpInvalidJson**
+ * （真·反代/网关页不是业务拒绝，不能被说成「另一个写操作在跑」）。
  */
 function syncV2Answer<R>(answer: JsonAnswer<unknown>, t: UiT): SyncV2Result<R> {
   const body = answer.body;
   if (typeof body === 'object' && body !== null && typeof (body as { available?: unknown }).available === 'boolean') {
     return body as SyncV2Result<R>;
   }
+  // 只有「非 2xx + 宿主错误包」才算结构化拒绝：2xx 里的 `{error}` 是陌生形状，走下面的兜底。
+  const rejection = answer.status >= 400 ? hostRejectionOf(answer) : null;
+  if (rejection !== null) throw hostRejectionError(t, answer, rejection);
   throw new ConfigManagerApiError(t('error.httpInvalidJson', { status: String(answer.status) }), answer.status);
 }
 
@@ -1136,7 +1189,13 @@ export class SyncApi {  readonly t: UiT
     }
     try {
       return { stage: 'answer', answer: syncV2Answer<SyncV2DiffView>(raw, this.t) };
-    } catch {
+    } catch (error) {
+      // 宿主结构化拒绝（423 写入门家族等）不是「形状不对」：把它混进 shape-mismatch，
+      // 弹窗就会说「应答不像数据面」，而真因（锁被占 / 保护中）明明就在 body 里。
+      if (error instanceof ConfigManagerApiError && error.status !== undefined && error.status >= 400
+        && error.code !== undefined) {
+        return { stage: 'request-failed', detail: error.message };
+      }
       return { stage: 'shape-mismatch', status: raw.status };
     }
   }
