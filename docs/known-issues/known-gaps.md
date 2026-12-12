@@ -30,6 +30,14 @@
 | G-38 | 渲染点脱敏登记表（`src/client/common/plan-text-redaction.test.ts`）覆盖不到「上游已脱敏」型渲染点：RollbackCard 有 5 处宿主文本在… | ⚠️ **已登记未修**：登记表只覆盖本插件自绘文本的脱敏，宿主上游已脱敏的文本不在登记面内，故靠 `redact()` 兜底（见本节 §已知边界） |
 | G-39 | 聊天 user 消息渲染器被本插件接管：剩余已追认差距（技能 chip 与引用 chip 的可点开外观未做、… | ⚠️ **已知边界 / 有意承担**（缺省形态「每条用户消息一个」；「整回合」档仍可切；复核发现的 5 处复刻偏差已于 2026-10-10 按宿主修齐；**2026-10-10 三修**：入口 icon-only、两档**互斥**（per-message 档回合尾入口一次都不注册）、聊天预览弹窗改简洁版（含「点回退即确认」的有意替换），见本节） |
 
+| G-46 | 活动面板：8 类 run 里只有 `import` 能终止/跳过（`canCancel`/`canSkip` 硬绑 `run.kind === 'import'`） | ⚠️ **仍未修（2026-12-12 复核）**：长跑的导出/恢复/切换档案只能干等；见 §3 G-46 |
+| G-47 | 活动面板：`runSummary().total` 算了但零渲染（只用 `running`/`awaiting`） | ⚠️ **仍未修（2026-12-12 复核）**：死字段，见 §3 G-47 |
+| G-48 | 活动面板无指向「迁移历史」的入口（只有一句 `runs.emptyHistoryHint` 文案） | ⚠️ **仍未修（2026-12-12 复核）**：看完成卡片想查持久审计要关面板再点图标，见 §3 G-48 |
+| G-49 | 迁移历史：服务端支持 `?from=&to=&sections=`，界面只有 kind/result/recent/query | ⚠️ **仍未修（2026-12-12 复核）**：「只看昨天 / 只看 sessions」只能靠文本搜索近似，见 §3 G-49 |
+| G-50 | 关于页：`ReleaseNotesDialog` **双挂载**（壳层自动弹 + 关于页手动开），两套 state/请求/「永不提示」 | ⚠️ **仍未修（2026-12-12 复核）**：同一份数据两份 UI，`onClose` 语义还不同，见 §3 G-50 |
+| G-51 | 关于页：访问范围卡只有一句 hint，无跳环境页入口 / 无复制 / 无诊断数据 | ⚠️ **仍未修（2026-12-12 复核）**：用户知道「可能读不到」但拿不到排查入口，见 §3 G-51 |
+| G-52 | 命名硬冲突：界面「活动」指内存瞬时 run，首页「最近活动」指持久 migration history | ⚠️ **仍未修（2026-12-12 复核）**：两套数据源同名，见 §3 G-52 |
+
 ### 0.2 已关闭（逐条取证与修复史见 git 历史）
 
 | 编号 | 主题 | 结论 |
@@ -286,6 +294,78 @@
 | 现状 | **本批有意不修**：applyItems 的历史语义（一键同步）与合并裁决是两条独立入口，让 applyItems 消费 pendingMerge 需要先定义「一键同步覆盖了冲突分区时 pendingMerge 如何折算」，属产品决策。 |
 | 建议 | 二选一：① 一键同步成功后按「本次实际应用的分区」从 pendingMerge 中剔除；② 界面在 apply-items 路径下明确忽略 pendingMerge（并在文案里说明「待裁决状态只由合并裁决维护」）。 |
 | 验证方式 | 源码：`src/sync/sync-engine.ts` 的 `recordBaseline` 参数 `pendingMerge`（缺省不动，line ~1761/1799）与 `applyItems`（line ~1983，不传该参数）；复现思路：apply-merge 留一条 pendingMerge → 跑 apply-items → 再读 `sync-state.json`，pendingMerge 仍在。 |
+
+> **2026-12-12 复核说明**：G-46–G-52 来自三页接线台账（`docs/evidence/activity-ui-wiring.md`、`history-ui-wiring.md`、`about-ui-wiring.md`、`three-pages-cross-flow.md`，均为 **2026-12-08 快照**）。复核时发现台账里已有 10 条被后续 UI 重建修掉（HIST-A2/A3/A5/A7/A8、ABOUT-A2/A3/A4/A6、RUN-A2/A4），**不要再按台账排查那 10 条**；台账保留原样不追改（它是当日证据，改了就不是证据）。
+
+### G-46 活动面板：8 类 run 里只有 `import` 能终止/跳过（2026-12-12 登记）
+
+| 项 | 内容 |
+|---|---|
+| 现象 | `RunKind` 有 8 类（`export`/`import`/`autosync`/`sync-apply`/`backup-schedule`/`restore`/`profile-switch`/`recovery`），但 `canCancel` / `canSkip` 都硬绑 `run.kind === 'import'` → 另外 7 类运行中的任务**零操作按钮**。 |
+| 影响 | 长跑的「恢复快照 / 导出 / 切换档案」只能干等；`/runs/cancel` 对它们只会回 409（文案 `runs.cancelUnsupported` 现在**有**引用，不再是死键）。 |
+| 现状 | 2026-12-08 台账 `docs/evidence/activity-ui-wiring.md` A1 提出，2026-12-12 复核仍在。属设计边界还是缺口未定：只有 import 建了协作式取消通道（`runCancels.set` 只在 `import.ts`），其余类型要支持终止需先给宿主加中断点。 |
+| 建议 | 二选一：① 给其余类型补 `runCancels` 通道（按类型逐个评估中断安全性）；② 保持只 import 可终止，但在卡片上明确「本类任务不支持终止」而不是让按钮消失。 |
+| 验证方式 | `Select-String -Path src/ui/runs-view.ts -Pattern "canCancel\|canSkip"`：仍应看到 `run.kind === 'import'`。 |
+
+### G-47 活动面板：`runSummary().total` 零渲染
+
+| 项 | 内容 |
+|---|---|
+| 现象 | `runSummary()` 返回 `{running, awaiting, total}`，顶行只渲染 `running` 与 `awaiting`；`total` 无任何渲染点。 |
+| 影响 | 纯死字段（无用户可见后果），但它让「窗口里到底有几条」不可知——与 G-49 的「窗口 ≠ 全量」是同一类问题。 |
+| 现状 | 2026-12-12 复核仍在（`RunsCenter.tsx` 只有 `summary.running`/`awaiting`）。 |
+| 建议 | 要么渲染（顶行第三枚徽章），要么从返回值里删掉。留着的成本是下一个人以为它有用。 |
+| 验证方式 | `Select-String -Path src/client/shell/RunsCenter.tsx -Pattern "summary\."`。 |
+
+### G-48 活动面板无指向「迁移历史」的入口
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 面板里没有 `openTask('history')` 类入口；空态只有一句 `runs.emptyHistoryHint` 文案。 |
+| 影响 | 看到「已完成」卡片后想查持久审计，必须关面板 → 点另一个图标（2 步）；空态那句文案指向的东西点不了。 |
+| 现状 | 2026-12-12 复核仍在。跨页互链总数为 0（见 `docs/evidence/three-pages-cross-flow.md` §5 X2）。 |
+| 建议 | 空态那句 hint 挂一个按钮（`openTask('history')`），成本 1 个按钮；跨页互链先做这一条。 |
+| 验证方式 | `Select-String -Path src/client/shell/RunsCenter.tsx -Pattern "openTask"`：应无命中。 |
+
+### G-49 迁移历史：无时间范围 / 分区过滤控件
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 服务端支持 `?from=&to=&sections=`（`src/core/migration-history.ts` 的查询面），界面 `HistoryFilter` 只有 kind/result/recent/query。 |
+| 影响 | 「只看昨天」「只看 sessions 分区」只能靠文本搜索近似；搜索框里打分区名会误命中摘要文本。 |
+| 现状 | 2026-12-12 复核仍在。注意 `filterToQuery()` **已接**（`HistoryPanel.tsx` 有生产调用），所以补控件不需要再改数据层。 |
+| 建议 | 过滤卡加「时间范围」两个日期 + 「分区」多选，直接透传 `filterToQuery`。 |
+| 验证方式 | `Select-String -Path src/client/history/HistoryPanel.tsx -Pattern "from:\|to:\|sections"`。 |
+
+### G-50 关于页：`ReleaseNotesDialog` 双挂载
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 壳层（`ConfigManagerSection.tsx`）与关于页（`AboutPanel.tsx`）各挂一个 `ReleaseNotesDialog`：两套 state、两条 GitHub 请求链、两套「永不提示」；且 `onClose` 语义不同（壳层 = 确认写 prefs，关于页 = 只关窗）。 |
+| 影响 | 同一份数据两份 UI；用户在两个「同一个弹窗」里按 Esc 得到不同结果（见 `docs/evidence/three-pages-cross-flow.md` I4）。 |
+| 现状 | 2026-12-12 复核仍在（两处 `ReleaseNotesDialog` 都在）。属架构级改动：需要把弹窗收成一个受控实例 + 明确「关闭 = 确认还是忽略」。 |
+| 建议 | 先定语义（关窗是否等于「不再提示」），再把两个实例合并成壳层唯一实例，关于页按钮改为 `openTask`/回调触发。 |
+| 验证方式 | `Select-String -Path src/client/ConfigManagerSection.tsx,src/client/about/AboutPanel.tsx -Pattern "ReleaseNotesDialog"`。 |
+
+### G-51 关于页：访问范围卡只有一句 hint
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 访问范围卡（issue #126）只渲染 `about.access.hint` 一段文字，没有跳「环境 › 维护与诊断」的入口、没有复制、没有诊断数据。 |
+| 影响 | 用户读完知道「可能读不到」，但拿不到任何排查入口；与 `three-pages-cross-flow.md` X3 是同一条断链。 |
+| 现状 | 2026-12-12 复核仍在。 |
+| 建议 | 卡上加一个按钮跳环境页（低成本）；诊断数据是否需要展示先问用户。 |
+| 验证方式 | `Select-String -Path src/client/about/AboutPanel.tsx -Pattern "about.access.hint"`。 |
+
+### G-52 命名硬冲突：「活动」指两套数据源
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 导航「活动」→ 内存瞬时 run（终态保留 30 分钟）；首页「最近活动」→ 持久 migration history（`limit:100`）。两者数据源完全不同（内存 vs 磁盘），界面用同一个词。 |
+| 影响 | 用户点「活动」看到运行任务，但他记忆里的「活动」可能是首页那张写满历史记录的表；改名会影响导航与文档措辞，属产品决策。 |
+| 现状 | 2026-12-12 复核仍在（`locales/overview-control.ts`、`locales/sessions.ts`、`locales/overview.ts` 三处仍是这三套词）。 |
+| 建议 | 定一个方案再动：①「活动」→「运行」，首页「最近活动」保留；② 首页改「最近历史」。两条都要同步字典与 `docs/evidence/*-ui-wiring.md` 的命名节。 |
+| 验证方式 | 三处 locale 键：`overview-control.ts` 的 `activity`、`sessions.ts` 的 `runs`/`history`、`overview.ts` 的 `recentActivity`。 |
 
 ## 4. 不是缺口、但已知的有损点
 

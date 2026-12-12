@@ -1,5 +1,7 @@
 # 关于页接线台账（2026-12-08）
 
+> **2026-12-12 复核**：本页是 2026-12-08 快照，其中部分条目已被后续 UI 重建修掉。**仍存在**的缺口与**已修**清单在 `docs/known-issues/known-gaps.md` 的 G-46–G-52 与复核说明。
+>
 > 作用域：`src/client/about/AboutPanel.tsx`（正文）+ `src/client/about/about-view.ts`（元数据/状态行/升级命令/更新视图纯函数）+ `src/client/about/ReleaseNotesDialog.tsx` + `src/client/about/PluginUpdateDialog.tsx` + `src/client/about/ReleaseBody.tsx`（共享正文渲染）+ `src/client/about/release-notes-view.ts`（GitHub Releases 客户端）+ `src/client/about/plugin-update-view.ts`（失败码映射）+ `src/ui/release-notes-prompt.ts`（自动弹判定）+ 壳层装配（`activeTask.kind === 'about'` **和** 壳层自己的 `ReleaseNotesDialog` 实例）。
 > 目的：回答「关于页上每一个能点的东西，点下去接了什��；哪些定义出来的能力到不了界面」。
 > 方法：`code-investigation` 口径 —— grep 定位 + 定点读；**未运行 `npm test` / `npm run build`**；**未在真机上逐个点击**（§6 给复验口径）。

@@ -11,8 +11,8 @@
 | 技能（按需加载） | 1 | 7352 | 2157 |
 | 根目录长文（按需打开） | 2 | 122165 | 35206 |
 | 根指令里提到过（按需打开） | 19 | 650990 | 188291 |
-| 无人点名（只有主动搜索才会打开） | 71 | 2537713 | 723954 |
-| **合计** | 104 | — | 973107 |
+| 无人点名（只有主动搜索才会打开） | 71 | 2546770 | 726554 |
+| **合计** | 104 | — | 975707 |
 
 根指令 `AGENTS.md`：6422 B ≈ 1808 token（占无条件上下文 100%）。
 
@@ -58,9 +58,9 @@
 | `docs/architecture/data-dirs-v3-migration-plan.md` | 无人点名（只有主动搜索才会打开） | 134608 | 38788 | 1504 | 13 | 207 |
 | `docs/archive/2026-10-known-pitfalls.md` | 无人点名（只有主动搜索才会打开） | 123026 | 35579 | 637 | 11 | 80 |
 | `docs/archive/2026-11-29-plugin-data-abc.md` | 无人点名（只有主动搜索才会打开） | 105203 | 29805 | 634 | 9 | 65 |
+| `docs/known-issues/known-gaps.md` | 无人点名（只有主动搜索才会打开） | 84790 | 24840 | 431 | 6 | 5 |
 | `docs/audits/architecture-invariants-audit.md` | 无人点名（只有主动搜索才会打开） | 81460 | 22961 | 635 | 12 | 31 |
 | `docs/archive/2026-10-05-ui-redesign-v3.md` | 无人点名（只有主动搜索才会打开） | 78919 | 21506 | 817 | 15 | 24 |
-| `docs/known-issues/known-gaps.md` | 无人点名（只有主动搜索才会打开） | 76617 | 22496 | 351 | 6 | 5 |
 | `docs/archive/2026-10-08-i18n-en-hardcoding.md` | 无人点名（只有主动搜索才会打开） | 74079 | 20837 | 974 | 11 | 48 |
 | `docs/archive/2026-11-28-sync-attachments.md` | 无人点名（只有主动搜索才会打开） | 73938 | 21220 | 427 | 12 | 56 |
 | `docs/evidence/sync-v2-audit-engine.md` | 无人点名（只有主动搜索才会打开） | 68125 | 19198 | 521 | 11 | 76 |
@@ -87,14 +87,14 @@
 | `docs/evidence/ui-design-system.md` | 无人点名（只有主动搜索才会打开） | 26347 | 7644 | 188 | 6 | 19 |
 | `docs/evidence/sync-v2-sources-review.md` | 无人点名（只有主动搜索才会打开） | 24166 | 6970 | 238 | 6 | 46 |
 | `docs/evidence/home-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 22364 | 6466 | 239 | 10 | 5 |
-| `docs/evidence/about-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 21176 | 5887 | 334 | 8 | 6 |
+| `docs/evidence/about-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 21397 | 5951 | 336 | 8 | 6 |
 | `docs/archive/2026-12-03-plugin-data-declaration-v1.md` | 无人点名（只有主动搜索才会打开） | 20600 | 6094 | 231 | 7 | 28 |
-| `docs/evidence/activity-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 19797 | 5586 | 280 | 8 | 9 |
+| `docs/evidence/activity-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 20018 | 5650 | 282 | 8 | 9 |
 | `docs/archive/2026-10-info-hint-migration.md` | 无人点名（只有主动搜索才会打开） | 19555 | 5559 | 184 | 6 | 4 |
 | `docs/ui/content-picker.md` | 无人点名（只有主动搜索才会打开） | 18790 | 5557 | 164 | 1 | 2 |
 | `docs/audits/agent-context-audit-2026-12-12.md` | 无人点名（只有主动搜索才会打开） | 18621 | 5375 | 206 | 9 | 10 |
 | `docs/contracts/headless-consumption.md` | 无人点名（只有主动搜索才会打开） | 18024 | 5137 | 314 | 8 | 15 |
-| `docs/evidence/history-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 17463 | 4936 | 259 | 8 | 11 |
+| `docs/evidence/history-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 17684 | 5000 | 261 | 8 | 11 |
 | `docs/archive/2026-10-18-claude-code-migration-v1-1.md` | 无人点名（只有主动搜索才会打开） | 16737 | 4855 | 151 | 10 | 13 |
 | `docs/contracts/market-index-v1.md` | 无人点名（只有主动搜索才会打开） | 16662 | 4850 | 252 | 10 | 26 |
 | `docs/evidence/sync-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 15142 | 4238 | 205 | 7 | 0 |
@@ -103,8 +103,8 @@
 | `docs/archive/2026-08-19-market-publish-design.md` | 无人点名（只有主动搜索才会打开） | 13791 | 4045 | 207 | 6 | 25 |
 | `docs/evidence/sessions-repair-diagnostics.md` | 无人点名（只有主动搜索才会打开） | 13591 | 3945 | 41 | 9 | 9 |
 | `docs/architecture/p0-remediation-phase1b-dispatch.md` | 无人点名（只有主动搜索才会打开） | 12968 | 3758 | 167 | 7 | 8 |
+| `docs/evidence/three-pages-cross-flow.md` | 无人点名（只有主动搜索才会打开） | 12474 | 3588 | 167 | 9 | 0 |
 | `docs/archive/2026-08-21-market-star-filter-sort-design.md` | 无人点名（只有主动搜索才会打开） | 12381 | 3546 | 211 | 6 | 38 |
-| `docs/evidence/three-pages-cross-flow.md` | 无人点名（只有主动搜索才会打开） | 12253 | 3524 | 165 | 9 | 0 |
 | `docs/archive/2026-08-19-about-tab-design.md` | 无人点名（只有主动搜索才会打开） | 11615 | 3265 | 194 | 9 | 41 |
 | `docs/evidence/plugin-data-migration.md` | 无人点名（只有主动搜索才会打开） | 11061 | 3248 | 116 | 6 | 10 |
 | `docs/ui/sync-and-merge.md` | 无人点名（只有主动搜索才会打开） | 10912 | 3228 | 103 | 2 | 11 |

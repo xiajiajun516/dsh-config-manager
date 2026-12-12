@@ -1,5 +1,7 @@
 # 活动记录接线台账（2026-12-08）
 
+> **2026-12-12 复核**：本页是 2026-12-08 快照，其中部分条目已被后续 UI 重建修掉。**仍存在**的缺口与**已修**清单在 `docs/known-issues/known-gaps.md` 的 G-46–G-52 与复核说明。
+>
 > 作用域：`src/client/common/RunsCenter.tsx`（正文）+ `src/client/common/runs-center-view.ts`（时序纯函数）+ `src/ui/runs-view.ts`（渲染模型）+ 壳层装配（`src/client/ConfigManagerSection.tsx` 的 `activeTask.kind === 'runs'` 分支）+ 它消费的 4 个端点（`GET /runs`、`POST /runs/cancel`、`POST /runs/cancel/decision`、`POST /execute/skip`）+ 1 个跨域读取（`POST /recovery/lock/recover`）。
 > 目的：回答「活动记录面板上每一个能点的东西，点下去接了什���；哪些定义出来的能力到不了界面」。三页 Mockup 以本台账为基准之一。
 > 方法：`code-investigation` 口径 —— grep 定位 + 定点读；**未运行 `npm test` / `npm run build`**；**未在真机上逐个点击**（§6 给出复验口径）。

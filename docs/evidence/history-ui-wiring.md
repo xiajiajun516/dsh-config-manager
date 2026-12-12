@@ -1,5 +1,7 @@
 # 迁移历史接线台账（2026-12-08）
 
+> **2026-12-12 复核**：本页是 2026-12-08 快照，其中部分条目已被后续 UI 重建修掉。**仍存在**的缺口与**已修**清单在 `docs/known-issues/known-gaps.md` 的 G-46–G-52 与复核说明。
+>
 > 作用域：`src/client/history/HistoryPanel.tsx`（正文）+ `src/client/history/history-api.ts`（类型化 fetch）+ `src/client/history/history-locales.ts`（文案命名空间）+ `src/ui/history-model.ts`（纯渲染模型）+ `src/core/migration-history.ts`（存储/查询/导出）+ `src/routes/history.ts`（3 条端点）+ 壳层装配（`activeTask.kind === 'history'`）。
 > 目的：回答「迁移历史面板上每一个能点的东西，点下去接了什��；哪些定义出来的能力到不了界面」。
 > 方法：`code-investigation` 口径 —— grep 定位 + 定点读；**未运行 `npm test` / `npm run build`**；**未在真机上逐个点击**（§6 给复验口径）。
