@@ -183,6 +183,7 @@ export class ProvidersAdapter implements ConfigAdapter<ProviderExportSection> {
           id, kind: 'Conflict', adapter: 'providers',
           description: msg('adapter.providerDiff', { route }),
           detail: `namespace=${entry.namespace} current=${JSON.stringify(current.value)} imported=${JSON.stringify(entry.raw ?? stripEntry(entry))}`.slice(0, 200),
+          conflictPreview: { local: current.value, remote: entry.raw ?? stripEntry(entry) },
           severity: 'warning', target: { adapter: 'providers', ref: entry.namespace },
         });
       }

@@ -38,6 +38,38 @@ import { validateJsonSection } from './json-section.ts';
 import { osHomeDirOf, sectionFileRoot } from '../core/backup.ts';
 import { homedir } from 'node:os';
 
+/** 冲突文本预览单侧最大读取字节数：UI 单侧截断在 600 字符，2 KiB 足以覆盖且不把大文件塞进响应。 */
+const TEXT_PREVIEW_SLICE_BYTES = 2048;
+
+/**
+ * 尝试把文件前段字节解码为可读 UTF-8 文本预览（纯展示用）。
+ * 含 NUL 字节或非法 UTF-8（二进制 / 压缩文件）返回 undefined；超过 2 KiB 时回退掉末尾可能被截断的
+ * 多字节 UTF-8 序列并加省略号，保证有效解码且不拖大计划响应。
+ */
+export function decodeTextPreview(bytes: Uint8Array): string | undefined {
+  const truncated = bytes.byteLength > TEXT_PREVIEW_SLICE_BYTES;
+  let end = truncated ? TEXT_PREVIEW_SLICE_BYTES : bytes.byteLength;
+  for (let i = 0; i < end; i++) {
+    if (bytes[i] === 0) return undefined;
+  }
+  if (truncated) {
+    let back = 0;
+    while (end > 0 && back < 3 && (bytes[end - 1]! & 0xc0) === 0x80) {
+      end -= 1;
+      back += 1;
+    }
+    if (end > 0 && (bytes[end - 1]! & 0x80) !== 0) {
+      end -= 1;
+    }
+  }
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, end));
+    return truncated ? text + '…' : text;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * 文件类分区导出的**单分区累计字节闸门**：分区内文件内容合计放不下的单元整块剔除（见 export()）。
  *
@@ -846,9 +878,20 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
         if (sha256Hex(this.comparableContent(file.relativePath, current)) === importedHash) {
           items.push({ id, unitId, kind: 'Skip', adapter: this.id, description: msg('adapter.fileSame', { path: file.relativePath }), severity: 'info' });
         } else {
+          const allowPreview = !isSensitiveFileName(file.relativePath) && !isSensitiveHomeRel(file.relativePath);
+          const localText = allowPreview ? decodeTextPreview(current) : undefined;
+          const remoteText = allowPreview ? decodeTextPreview(file.data) : undefined;
           items.push({
             id, unitId, kind: 'Conflict', adapter: this.id,
             description: msg('adapter.fileDiff', { path: file.relativePath }), severity: 'warning',
+            ...(localText !== undefined || remoteText !== undefined
+              ? {
+                  conflictPreview: {
+                    ...(localText !== undefined ? { local: localText } : {}),
+                    ...(remoteText !== undefined ? { remote: remoteText } : {}),
+                  },
+                }
+              : {}),
             target: { adapter: this.id, ref: file.relativePath },
           });
         }

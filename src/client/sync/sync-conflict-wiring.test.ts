@@ -48,12 +48,12 @@ test('C-01 读不出时说出读不出，不留空白块', () => {
   assert.doesNotMatch(DETAIL_CODE, /\{readable && \(/)
 })
 
-test('C-02 对象级三侧恒为「暂无数据源」，且不出现任何假哈希', () => {
-  assert.match(DETAIL_CODE, /t\('syncflow\.conflictObjectLevel'\)/)
-  assert.match(DETAIL_CODE, /t\('syncflow\.conflictNoSource'\)/)
-  // 不许编 sha256、不许画点了没用的复选框
-  assert.equal(/sha256/i.test(DETAIL_CODE), false, '这一块没有数据源，任何哈希都是编的')
+test('C-02 缺共同祖先时自动降级为两方对比，且不出现假哈希或冗余占位块', () => {
+  assert.match(DETAIL_CODE, /s\.side === 'ancestor' && s\.absent/)
+  // 不许编 sha256、不许画点了没用的复选框、不再每项追加「暂无数据源」噪声
+  assert.equal(/sha256/i.test(DETAIL_CODE), false, '不许编造任何假哈希')
   assert.doesNotMatch(DETAIL_CODE, /<Checkbox\b/)
+  assert.doesNotMatch(DETAIL_CODE, /syncflow\.conflictNoSource/)
   // 反向自检
   assert.match('sha256:7d10', /sha256/i)
 })
@@ -73,8 +73,8 @@ test('C-04 三段确实在渲染前脱敏，且三段标签沿用既有键', () 
   }
 })
 
-test('C-05 SyncConfirmView 改用组件，不再自己内联三方块', () => {
-  assert.match(CONFIRM_CODE, /<SyncConflictDetail t=\{t\} conflict=\{it\.conflict\} \/>/)
+test('C-05 SyncConfirmView 只对 Conflict 项渲染 SyncConflictDetail，不再把 Warning 误套成冲突框', () => {
+  assert.match(CONFIRM_CODE, /it\.kind === 'Conflict'\s*\?\s*\(\s*<SyncConflictDetail t=\{t\} conflict=\{it\.conflict\} \/>/)
   assert.equal(CONFIRM_CODE.includes('conflictPreviewSections'), false, '内联块必须删掉，否则同一件事两处实现')
   assert.equal(CONFIRM_CODE.includes('hasConflictPreview'), false)
 })

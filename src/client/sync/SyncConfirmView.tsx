@@ -401,10 +401,11 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
                                   {/* 同步差异项描述由宿主/引擎拼装，可能含本地配置值 → 渲染前过 redact（安全自查） */}
                                   <span className={css.confirmItemDesc}>{redact(it.description)}</span>
                                 </div>
-                                {/* 三方对比（2026-12-05 恢复）：整文件级冲突只看「修改」判不出该选哪边。
-                                    只补信息，不改选择方式——勾选仍是「用远端」、不勾仍是「保留本机」。
-                                    2026-12-09：块体抽到 `SyncConflictDetail`（SY-11），读不出时说出读不出。 */}
-                                <SyncConflictDetail t={t} conflict={it.conflict} />
+                                {/* 冲突对比（2026-12-05 恢复）：只对 Conflict 项渲染，不把 Warning/Error 项误套成冲突框；
+                                    缺共同祖先时自动只展示两方（本机 / 远端），选择方式仍是勾选=用远端、不勾=保留本机。 */}
+                                {it.kind === 'Conflict' ? (
+                                  <SyncConflictDetail t={t} conflict={it.conflict} />
+                                ) : null}
                               </div>
                             );
                           })}

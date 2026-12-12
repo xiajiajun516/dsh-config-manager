@@ -992,6 +992,13 @@ export interface PlanItem {
    */
   sessionVerdict?: SessionVerdictFlag;
   conflict?: ConflictDecision;
+  /** 冲突项的两方/三方展示快照（纯展示字段；由适配器填充，出口须脱敏，不参与执行契约）。 */
+  conflictPreview?: {
+    local?: unknown;
+    remote?: unknown;
+    ancestor?: unknown;
+    diff?: string;
+  };
   pathMapping?: PathMapping;
   missingDependency?: string;
   target?: SnapshotTarget;    // 该项将修改的目标（快照登记用）

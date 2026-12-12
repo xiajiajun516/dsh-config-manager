@@ -20,7 +20,7 @@ import path from 'node:path';
 import nodeFs from 'node:fs/promises';
 import nodeOs from 'node:os';
 
-import { FileCollectionAdapter, MAX_FILE_SECTION_BYTES } from './file-collection.ts';
+import { decodeTextPreview, FileCollectionAdapter, MAX_FILE_SECTION_BYTES } from './file-collection.ts';
 import { listRecursiveFollowingLinks } from '../utils/recursive-walk.ts';
 import { BUNDLE_MAX_BYTES } from '../utils/zip.ts';
 import { SkillsAdapter } from './skills.ts';
@@ -922,4 +922,55 @@ test('P2-6/F3-09：NFD 归档与本机 NFC 文件在 unitId 与幂等判定上�
   assert.equal(items.length, 1);
   assert.equal(items[0]?.kind, 'Skip', 'NFC/NFD 同内容应判 Skip');
   assert.equal(items[0]?.unitId, 'skills:caf\u00e9');
+});
+
+test('decodeTextPreview：UTF-8 文本正常解码、超长截断不破多字节字符、二进制与非法 UTF-8 返回 undefined', () => {
+  const enc = new TextEncoder();
+  assert.equal(decodeTextPreview(enc.encode('# AGENTS\nhello 世界')), '# AGENTS\nhello 世界');
+
+  // 超过 2048 字节的中文文本：按 UTF-8 边界回退后截断并加省略号，不抛错也不出替换符
+  const longCjk = '中'.repeat(1000); // 3000 bytes
+  const preview = decodeTextPreview(enc.encode(longCjk));
+  assert.ok(preview !== undefined && preview.endsWith('…'));
+  assert.equal(preview.includes('\uFFFD'), false);
+
+  // 含 NUL 字节的二进制 ⇒ undefined
+  assert.equal(decodeTextPreview(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01])), undefined);
+
+  // 非法 UTF-8 ⇒ undefined
+  assert.equal(decodeTextPreview(new Uint8Array([0xff, 0xfe, 0x80])), undefined);
+});
+
+test('文件类冲突：文本文件（如 AGENTS.md）带两方 conflictPreview，二进制与敏感文件不带', async () => {
+  const enc = new TextEncoder();
+  const localText = '# Local AGENTS\nrule-1';
+  const remoteText = '# Remote AGENTS\nrule-2';
+  const dst = makeContext('win32', 'C:\\Users\\alice');
+  await dst.fs.writeFile('AGENTS.md', enc.encode(localText));
+  await dst.fs.writeFile('skills/bin/a.bin', new Uint8Array([1, 2, 0, 3]));
+  await dst.fs.writeFile('skills/sec/.env', enc.encode('SECRET=local'));
+
+  const instItems = await new AgentInstructionsAdapter().analyzeImport(
+    { version: 1, files: [{ relativePath: 'AGENTS.md', data: enc.encode(remoteText), contentHash: sha256Hex(enc.encode(remoteText)) }] },
+    makeImportContext(dst, new Map()),
+  );
+  assert.equal(instItems[0]?.kind, 'Conflict');
+  assert.deepEqual(instItems[0]?.conflictPreview, { local: localText, remote: remoteText });
+
+  const skillItems = await new SkillsAdapter().analyzeImport(
+    {
+      version: 1,
+      files: [
+        { relativePath: 'bin/a.bin', data: new Uint8Array([9, 8, 0, 7]), contentHash: sha256Hex(new Uint8Array([9, 8, 0, 7])) },
+        { relativePath: 'sec/.env', data: enc.encode('SECRET=remote'), contentHash: sha256Hex(enc.encode('SECRET=remote')) },
+      ],
+    },
+    makeImportContext(dst, new Map()),
+  );
+  const binItem = skillItems.find((i) => i.id === 'skills:bin/a.bin');
+  const envItem = skillItems.find((i) => i.id === 'skills:sec/.env');
+  assert.equal(binItem?.kind, 'Conflict');
+  assert.equal(binItem?.conflictPreview, undefined, '二进制文件不生成文本预览');
+  assert.equal(envItem?.kind, 'Conflict');
+  assert.equal(envItem?.conflictPreview, undefined, '敏感文件名不生成文本预览');
 });

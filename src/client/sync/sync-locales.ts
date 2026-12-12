@@ -164,7 +164,7 @@ export const zh = {
   'syncflow.conflictAncestor': '共同祖先',
   'syncflow.conflictDiff': '差异',
   // SY-11 冲突详情（2026-12-09）：「读不出」必须说出来（此前整块不渲染，空白会被读成「没有内容」）
-  'syncflow.conflictUnreadable': '三方内容读不出 · 只有这一项的摘要',
+  'syncflow.conflictUnreadable': '对比内容不可用 · 仅显示摘要',
   // 对象级逐字段对比：数据源不存在（F-3），如实说，不画假哈希
   'syncflow.conflictObjectLevel': '对象级逐字段对比',
   'syncflow.conflictNoSource': '暂无数据源 · 差异引擎还没把三侧内容落到对象级，这一块读不出',
@@ -946,7 +946,7 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.conflictAncestor': 'Common ancestor',
   'syncflow.conflictDiff': 'Diff',
   // SY-11 conflict detail (2026-12-09): "unreadable" must be said out loud
-  'syncflow.conflictUnreadable': 'Three-way content unreadable; only this item\'s summary is available',
+  'syncflow.conflictUnreadable': 'Comparison content unavailable; only this item\'s summary is shown',
   // Per-object comparison: no data source today (F-3), say so instead of faking hashes
   'syncflow.conflictObjectLevel': 'Per-object comparison',
   'syncflow.conflictNoSource': 'No data source yet: the diff engine does not expose three-way content per object, so this part cannot be read',

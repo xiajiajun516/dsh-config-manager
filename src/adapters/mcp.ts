@@ -387,6 +387,7 @@ export class McpAdapter implements ConfigAdapter<McpExportSection> {
           id, kind: 'Conflict', adapter: 'mcp',
           description: msg('adapter.mcpDiff', { serverName: server.serverName }),
           detail: `current=${JSON.stringify(existingComparable)} imported=${JSON.stringify(comparable)}`.slice(0, 200),
+          conflictPreview: { local: existingComparable, remote: comparable },
           severity: 'warning',
           target: { adapter: 'mcp', ref: existing.sourceLineId, file: existing.sourceFile },
         });

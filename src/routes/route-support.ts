@@ -27,6 +27,7 @@ import { GitHubApiError } from '../market/github-repos.ts'
 import { MANIFEST_FILE, parseManifest } from '../schema/manifest.ts'
 import { collectCredentialRefs } from '../security/credentials-yaml.ts'
 import { decryptCredentials, SecurityError } from '../security/index.ts'
+import { redact, redactValue } from '../security/redaction.ts'
 import type { Manifest, SectionId } from '../schema/types.ts'
 import type { HostContext, ImportPlan, PlanItemKind } from '../core/types.ts'
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
@@ -458,19 +459,34 @@ export interface SyncConfirmItem {
   target?: { adapter: SectionId; ref: string }
 }
 
+/** 出口脱敏：把任意展示值中的敏感字段与密钥形状替换掉，确保冲突预览绝不回传凭据明文。 */
+function redactPreviewValue(value: unknown): unknown {
+  if (typeof value === 'string') return redact(value)
+  return redactValue(value)
+}
+
 /** 把 ImportPlan 投影为逐项可确认的差异项（默认采用 Create/Update/Install；人工项默认不采用）。 */
 export function planToConfirmItems(plan: ImportPlan): SyncConfirmItem[] {
   return plan.items.map((item) => {
     const manual = REVIEW_KINDS.has(item.kind)
     let conflict: SyncConfirmItem['conflict']
     if (item.kind === 'Conflict') {
-      const c = (item as { conflict?: { path?: string; kind?: string; local?: unknown; remote?: unknown; ancestor?: unknown } }).conflict
+      const c = (item as { conflict?: { path?: string; kind?: string; local?: unknown; remote?: unknown; ancestor?: unknown; diff?: string } }).conflict
+      const preview = item.conflictPreview
+      const local = preview?.local !== undefined ? preview.local : c?.local
+      const remote = preview?.remote !== undefined ? preview.remote : c?.remote
+      const ancestor = preview?.ancestor !== undefined ? preview.ancestor : c?.ancestor
+      const rawDiff = preview?.diff ?? c?.diff
+        ?? (local === undefined && remote === undefined && ancestor === undefined && typeof item.detail === 'string' && item.detail.trim() !== ''
+          ? item.detail
+          : undefined)
       conflict = {
         path: c?.path ?? '$',
         kind: c?.kind === 'file' ? 'file' : c?.kind === 'section' ? 'section' : 'key',
-        ...(c?.local !== undefined ? { local: c.local } : {}),
-        ...(c?.remote !== undefined ? { remote: c.remote } : {}),
-        ...(c?.ancestor !== undefined ? { ancestor: c.ancestor } : {}),
+        ...(local !== undefined ? { local: redactPreviewValue(local) } : {}),
+        ...(remote !== undefined ? { remote: redactPreviewValue(remote) } : {}),
+        ...(ancestor !== undefined ? { ancestor: redactPreviewValue(ancestor) } : {}),
+        ...(rawDiff !== undefined ? { diff: redact(rawDiff) } : {}),
       }
     }
     return {
