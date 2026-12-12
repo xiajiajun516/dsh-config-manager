@@ -62,8 +62,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
-- **导入与向导步骤时间线样式升级**：步骤条改版为横向时间线布局——已完成节点填充主色并描出白色对勾、当前节点主色描边加中心圆点与呼吸光环、待开始节点为灰描边序号；步骤推进或回退时连线以 `scaleX` 平滑伸缩并按到达时刻依次点亮或熄灭沿途节点，减弱动效偏好下直接切换。
-  **Import & wizard stepper timeline upgraded**: redesigned as a horizontal timeline where completed nodes fill with the accent color and stroke-draw a white check, the current node shows an accent ring with a center dot and breathing halo, and upcoming nodes show muted numbered rings; the continuous connector scales smoothly with `scaleX` while lighting or extinguishing intermediate nodes in sequence, switching immediately when reduced motion is preferred.
+- **导入与向导步骤时间线与切步体验升级**：步骤条改版为横向时间线（已完成主色填充并描出白色对勾、当前节点主色描边加中心圆点与呼吸光环、待开始灰描边序号，并显式复位正圆轮廓避免宿主 `corner-shape` 压成方圆）；步骤推进或回退时连线以 `scaleX` 平滑伸缩并依次点亮/熄灭沿途节点，页面正文按前进/回退方向柔和滑入；导入向导各步骤统一改为「上一步」逐步回退（不再一律重置回选文件），减弱动效偏好下直接切换。
+  **Import & wizard stepper timeline and step transitions upgraded**: redesigned as a horizontal timeline (completed nodes fill with accent and stroke-draw a white check, current node shows an accent ring with center dot and breathing halo, upcoming nodes show muted numbered circles with `corner-shape: round` so they stay true circles); connectors scale smoothly with `scaleX` while lighting or extinguishing intermediate nodes in sequence, step views glide in directionally on forward/back navigation, and all import steps now use "Back" to step back cleanly instead of resetting to file selection (immediate switching under reduced motion).
 
 - **导入页「选择备份文件」改版为拖放上传卡**：采用 16px 圆角表面卡片承载上方虚线拖放区（上传图标、提示文案与胶囊选择按钮，拖入文件时边框高亮主色并伴随图标轻跳）与下方固定高度任务行（显示文件名、真实上传百分比与进度条，传完 100% 时绿字提示「已完成 ✓」并自动进入下一步，取消选择可随时中止上传）。
   **Import "Select Backup File" redesigned as a drag-and-drop upload card**: wrapped in a 16px-radius surface card combining an upper dashed drop zone (upload icon, prompt copy, and pill button, highlighting in accent color with a subtle icon hop on drag-over) and a fixed-height task row showing the file name, live upload percentage, and progress bar that turns green ("Completed ✓") at 100% before advancing, with cancellation aborting the in-flight upload.
@@ -123,6 +123,12 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Single synced objects are capped at 64 MiB**: an oversized object is refused right away with the actual size instead of being loaded into memory, so one huge attachment cannot drag the whole backend down.
 
 ### 🐛 修复 · Fixed
+
+- **同步合并逐项确认不再对非冲突警告误显示「三方内容读不出」，冲突项缺祖先时自动展示本机与远端两方对比**：MCP、设置、模型提供商、工作区、提示词及文本文件类（如全局指令 `AGENTS.md`、配置管理器设置、技能与预设）冲突项现在直接展示脱敏后的本机与远端内容（不再出现冗余的「对象级逐字段对比：暂无数据源」占位块），警告类提示不再被误套冲突对比框。
+  **Sync merge review no longer shows "three-way content unreadable" on warnings and falls back to two-way local vs. remote comparison**: MCP, settings, provider, workspace, prompt, and text-file conflicts (such as `AGENTS.md`, config-manager settings, skills, and presets) now display redacted local and remote values directly without redundant placeholder blocks, and non-conflict warnings no longer render a conflict comparison box.
+
+- **导入预览页「插件」树现在完整展示各插件通过 `dsh.dataDirs` 声明的数据目录与资产**：导入分析阶段同步附带插件关联数据区域，导入内容选择器能将备份包内对应的 `pluginData` / `pluginAssets` 单元正确挂载到所属插件下，支持逐区域展开与独立勾选。
+  **Import preview plugin tree now displays each plugin's `dsh.dataDirs` data and asset areas**: import analysis now attaches plugin area references so the import content picker nests backed-up `pluginData` / `pluginAssets` units under their owning plugin for per-area expansion and toggling.
 
 - **同步页与 Sync v2 全链路安全与可靠性加固**：推送遇到无基线或远端已变更的对象不再静默覆盖，统一报冲突待处理；开启加密备份时不再明文上行 v2 对象，Gist 与加密通道自动沿用安全的快照合并路径；修复 WebDAV 漏扫子目录、认证 WebDAV/私有 Gist 概览报错、首次推送后概览计数恒为 0、切换通道沿用旧配置缓存、JSON 分区半写及 home 根分区跨分区误删等问题；工作副本锁与 sparse-checkout 与 v1 全面对齐；修复同步中点取消无效、非当前通道卡推送串台、顶部冲突条「去处理」失效及「回到某一版」无加载反馈等问题。
   **Hardened Sync page and Sync v2 end-to-end safety and reliability**: push now refuses to silently overwrite diverged or baseline-less remote objects and records conflicts; encrypted channels fail closed instead of uploading plaintext v2 objects while Gist and encrypted channels route through the snapshot merge flow; fixed WebDAV missing nested subdirectories, authenticated WebDAV/private Gist overview failures, overview counts sticking at zero after first push, stale channel config caching across switches, partial JSON section writes, and cross-section deletion of home-root files; aligned Git workdir locking and sparse-checkout with v1; and fixed non-functional cancel during sync, wrong-channel push from inactive cards, broken top conflict-banner resolve action, and missing loading feedback in version restore.
