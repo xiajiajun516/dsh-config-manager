@@ -182,6 +182,52 @@ export function workdirBusyFromStatus(
   return lock === null ? null : describeWorkdirBusy(lock);
 }
 
+/**
+ * 这次同步落在哪个作用域（`GET /sync/status` 的只读字段，宿主 #W224 提供）。
+ *
+ * 为什么客户端要显示它：两个不同 profile 若都兜底到同一个 `<home>/sync`，用户会以为「分档了」——
+ * 实际两条通道写的是同一份数据。把 profile 与 syncDir 摊开，才不会误判。
+ */
+export interface SyncScopeInfo {
+  profile: string;
+  syncDir: string;
+}
+
+/** 作用域行两档（有 scope / 宿主没给）。 */
+export type SyncScopeKey = 'sync.scope.current' | 'sync.scope.unknown';
+
+export interface SyncScopeDescription {
+  key: SyncScopeKey;
+  /** 文案参数：**只允许 profile**（syncDir 是路径，可能含用户名，不拼进文案）。 */
+  params: { profile?: string };
+  /**
+   * 是否要额外给一句「可能没分档」的提示。
+   *
+   * 判据（**当且仅当**）：`profile === 'web'` 且 `syncDir` 以 `sync` 结尾 —— 即宿主没拿到档案名、
+   * 兜底成默认档案 `web` 的默认作用域。其余情况一律 false，不拿提示打扰已经分好档的用户。
+   */
+  fallbackHint: boolean;
+}
+
+/**
+ * 作用域 → 文案键与参数（纯函数）。
+ *
+ * - 有 scope → `sync.scope.current` + profile 原文；
+ * - `null` / 缺省 / 脏值 → `sync.scope.unknown`（旧宿主不返回该字段时**不猜**档案名）。
+ */
+export function describeSyncScope(scope: SyncScopeInfo | null | undefined): SyncScopeDescription {
+  if (scope === null || scope === undefined || typeof scope !== 'object') {
+    return { key: 'sync.scope.unknown', params: {}, fallbackHint: false };
+  }
+  const rawProfile = typeof scope.profile === 'string' ? scope.profile.trim() : '';
+  const profile = rawProfile === '' ? '—' : rawProfile;
+  const rawDir = typeof scope.syncDir === 'string' ? scope.syncDir.trim() : '';
+  // 末尾分隔符先剪掉：`<home>/sync/` 与 `<home>/sync` 是同一个作用域
+  const dir = rawDir.replace(/[\\/]+$/, '');
+  const fallbackHint = rawProfile === 'web' && dir.toLowerCase().endsWith('sync');
+  return { key: 'sync.scope.current', params: { profile }, fallbackHint };
+}
+
 export interface SyncStatusResponse {
   ok: boolean;
   /**
@@ -251,6 +297,13 @@ export interface SyncStatusResponse {
    * 界面据此把「忙」渲染成状态（`describeWorkdirBusy`），而不是错误横幅 + 重试按钮。
    */
   workdirLock?: WorkdirLockInfo | null;
+  /**
+   * 本次同步的作用域（只读；#W224 起宿主回 `{ profile, syncDir }`）。
+   *
+   * **缺省 / null 一律按「宿主未返回」处理**：旧宿主不返回该字段时界面说「作用域未知」，
+   * 不得把空档案名说成某个具体 profile。`fallbackHint` 见 `describeSyncScope`。
+   */
+  scope?: SyncScopeInfo | null;
 }
 
 /** git 工作副本自检事实（与宿主 GitWorkDirFacts 同形；无任何敏感值）。 */

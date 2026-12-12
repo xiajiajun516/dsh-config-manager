@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 import { ConfigManagerApiError } from '../api.ts';
 import {
-  SYNC_API, SYNC_WEBDAV_CREDENTIAL_REF, SyncApi, describeWorkdirBusy, isWorkdirBusyError,
+  SYNC_API, SYNC_WEBDAV_CREDENTIAL_REF, SyncApi, describeSyncScope, describeWorkdirBusy, isWorkdirBusyError,
   workdirBusyFromStatus, type WorkdirLockInfo,
 } from './sync-api.ts';
 import { SYNC_V2_API } from '../common/infra/routes.ts';
@@ -1096,4 +1096,74 @@ test('SYNC-DIAG-05：四句忙文案在 zh / en 里都存在、非空，且中�
   // hint 必须给出「会自己恢复、不用改设置」的定性（这才是「忙是状态」的落点）
   assert.match(syncZh['sync.busy.hint'], /自己恢复/);
   assert.match(syncEn['sync.busy.hint'], /on its own/);
+});
+
+/* -------------------------------- 当前同步作用域（SYNC-DIAG-06） -------------------------------- */
+
+test('SYNC-DIAG-06：有 scope → current 档，params 用 profile 原文，默认作用域不给提示', () => {
+  const scope = describeSyncScope({ profile: 'desktop', syncDir: '/home/u/.dsh/sync' });
+  assert.equal(scope.key, 'sync.scope.current');
+  assert.deepEqual(scope.params, { profile: 'desktop' });
+  assert.equal(scope.fallbackHint, false, '已经有明确档案名 → 不打扰');
+});
+
+test('SYNC-DIAG-06：scope 为 null/缺省 → unknown 档，只有「宿主未返回」，不猜档案名', () => {
+  for (const value of [null, undefined] as const) {
+    const scope = describeSyncScope(value);
+    assert.equal(scope.key, 'sync.scope.unknown');
+    assert.deepEqual(scope.params, {});
+    assert.equal(scope.fallbackHint, false, '不知道作用域时不得再叠一条「没分档」的断言');
+  }
+});
+
+test('SYNC-DIAG-06：profile=web 且 syncDir 以 sync 结尾 → fallbackHint 为真（可能没分档）', () => {
+  for (const dir of ['/home/u/.dsh/sync', '/home/u/.dsh/sync/', 'C:\\Users\\u\\.dsh\\sync', 'sync']) {
+    const scope = describeSyncScope({ profile: 'web', syncDir: dir });
+    assert.equal(scope.key, 'sync.scope.current');
+    assert.deepEqual(scope.params, { profile: 'web' });
+    assert.equal(scope.fallbackHint, true, '默认作用域必须给提示: ' + dir);
+  }
+});
+
+test('SYNC-DIAG-06：fallbackHint 为假 —— 非 web 档案，或 web 但目录不是默认 sync', () => {
+  // 档案名明确不是 web：即使兜底目录长得一样，也不该说「没分档」
+  assert.equal(describeSyncScope({ profile: 'work', syncDir: '/home/u/.dsh/sync' }).fallbackHint, false);
+  // web 档案但目录已经分了档（不是以 sync 结尾）
+  assert.equal(describeSyncScope({ profile: 'web', syncDir: '/home/u/.dsh/profiles/web/data' }).fallbackHint, false);
+  // 以 sync 结尾但只是前缀相同（sync-other 不以 sync 结尾 → 不算默认作用域）
+  assert.equal(describeSyncScope({ profile: 'web', syncDir: '/home/u/.dsh/sync-other' }).fallbackHint, false);
+  // 口径按契约字面「以 sync 结尾」：`my-sync` 也算命中 —— 它确实是一个以 sync 结尾的自定义目录，
+  // 而 profile 已经是兜底 web（宿主没拿到档案名），多给一句提示只是提醒、不会误导。
+  assert.equal(describeSyncScope({ profile: 'web', syncDir: '/home/u/.dsh/my-sync' }).fallbackHint, true);
+});
+
+test('SYNC-DIAG-06：两档键互不相同，params 只含 profile（syncDir 不拼进文案）', () => {
+  const current = describeSyncScope({ profile: 'desktop', syncDir: '/home/u/.dsh/sync' });
+  const unknown = describeSyncScope(null);
+  assert.notEqual(current.key, unknown.key, '有/无作用域不能共用一句');
+  for (const scope of [current, unknown]) {
+    assert.deepEqual(Object.keys(scope.params), scope.params.profile === undefined ? [] : ['profile']);
+    assert.equal(Object.prototype.hasOwnProperty.call(scope.params, 'syncDir'), false, 'syncDir 是路径，不进文案参数');
+    const json = JSON.stringify(scope);
+    assert.ok(!json.includes('/home/u'), '任何参数值都不得把路径带出去');
+  }
+});
+
+test('SYNC-DIAG-06：三句作用域文案在 zh / en 里都存在、非空，且中文不出现「损坏」', () => {
+  const keys = ['sync.scope.current', 'sync.scope.unknown', 'sync.scope.fallbackHint'] as const;
+  for (const key of keys) {
+    const zh = syncZh[key];
+    const en = syncEn[key];
+    assert.equal(typeof zh, 'string', key + ' 缺 zh');
+    assert.equal(typeof en, 'string', key + ' 缺 en');
+    assert.ok(zh.trim() !== '' && en.trim() !== '', key + ' 不得为空串');
+    assert.doesNotMatch(zh, /损坏/, key + ' 中文不得断言「损坏」：' + zh);
+    assert.doesNotMatch(en.toLowerCase(), /corrupt/, key + ' en 不得断言 corrupt：' + en);
+  }
+  // current 档必须带 {profile} 占位（否则界面上看不出同步的是哪个档案）
+  assert.match(syncZh['sync.scope.current'], /\{profile\}/);
+  assert.match(syncEn['sync.scope.current'], /\{profile\}/);
+  // fallbackHint 必须给出可执行的出口（--profile）
+  assert.match(syncZh['sync.scope.fallbackHint'], /--profile/);
+  assert.match(syncEn['sync.scope.fallbackHint'], /--profile/);
 });
