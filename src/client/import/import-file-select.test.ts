@@ -22,9 +22,13 @@ import {
   applyPickedFile,
   browseLabelKey,
   cancelSelection,
+  clampUploadPercent,
   consumePickedFile,
   fileSelectModel,
+  isAbortError,
+  pickDroppedFile,
   shouldRenderSelect,
+  uploadTaskView,
   type FileSelectModel,
 } from './import-file-select.ts'
 
@@ -313,4 +317,54 @@ test('issue#55：明文备份不得被拖进解密阶段（缺字段一律按明
   const imp = store.getSnapshot().import
   assert.equal(imp.containerEncrypted, false)
   assert.notEqual(imp.phase, 'decrypt-archive', '明文备份不进解锁阶段')
+})
+
+/* ---------------- 拖放选择 + 上传任务行视图模型（scaleX 进度条） ---------------- */
+
+test('import-file-select: clampUploadPercent 边界与异常值归一到 0..100 整数', () => {
+  assert.equal(clampUploadPercent(-10), 0)
+  assert.equal(clampUploadPercent(0), 0)
+  assert.equal(clampUploadPercent(42.6), 43)
+  assert.equal(clampUploadPercent(100), 100)
+  assert.equal(clampUploadPercent(150), 100)
+  assert.equal(clampUploadPercent(Number.NaN), 0)
+  assert.equal(clampUploadPercent(Number.POSITIVE_INFINITY), 0)
+})
+
+test('import-file-select: uploadTaskView 四态推导与 scaleX 同源', () => {
+  assert.deepEqual(
+    uploadTaskView({ selectedName: null, uploading: false, percent: 50, done: false, hasError: false }),
+    { status: 'idle', fileName: null, percent: 0, scaleX: 0 },
+  )
+  assert.deepEqual(
+    uploadTaskView({ selectedName: 'backup.zip', uploading: true, percent: 65, done: false, hasError: false }),
+    { status: 'uploading', fileName: 'backup.zip', percent: 65, scaleX: 0.65 },
+  )
+  assert.deepEqual(
+    uploadTaskView({ selectedName: 'backup.zip', uploading: true, percent: 80, done: true, hasError: false }),
+    { status: 'done', fileName: 'backup.zip', percent: 100, scaleX: 1 },
+  )
+  assert.deepEqual(
+    uploadTaskView({ selectedName: 'backup.zip', uploading: false, percent: 40, done: false, hasError: true }),
+    { status: 'error', fileName: 'backup.zip', percent: 40, scaleX: 0.4 },
+  )
+})
+
+test('import-file-select: pickDroppedFile 优先取 .zip 文件，无匹配回落首项', () => {
+  assert.equal(pickDroppedFile(null), undefined)
+  assert.equal(pickDroppedFile([]), undefined)
+  const txt = new File(['hi'], 'notes.txt', { type: 'text/plain' })
+  const archive = new File(['pk'], 'dsh-config-2026.ZIP', { type: 'application/octet-stream' })
+  assert.equal(pickDroppedFile([txt, archive]), archive, '多文件拖入时优先选中 .zip（大小写不敏感）')
+  const mimeZip = new File(['pk'], 'bundle.bin', { type: 'application/zip' })
+  assert.equal(pickDroppedFile([txt, mimeZip]), mimeZip, '按 MIME 类型识别 ZIP')
+  assert.equal(pickDroppedFile([txt]), txt, '无 .zip 时回落首项以便宿主给出明确错误')
+})
+
+test('import-file-select: isAbortError 仅匹配 name === AbortError', () => {
+  const abortErr = new Error('aborted')
+  abortErr.name = 'AbortError'
+  assert.equal(isAbortError(abortErr), true)
+  assert.equal(isAbortError(new Error('network')), false)
+  assert.equal(isAbortError('AbortError'), false)
 })

@@ -11,6 +11,10 @@ export const zh = {
   // t17 的组件只做 key → 文案映射（禁止渲染裸机器码），因此这里必须逐码覆盖，缺一个即「用户看见机器码」。
   'foreign.source.title': '从其它 agent 导入',
   'foreign.source.hint': '读取本机已装的其它 agent 配置，先看清将导入什么，再交给既有的导入向导（分析只读，零写入）。',
+  'foreign.source.subtitle': '读取本机已装的其它 agent 配置 · 分析只读，零写入',
+  'foreign.source.detectedTitle': '检测到的来源',
+  'foreign.source.detectedCount': '{count} 个',
+  'foreign.source.undetectedToggle': '未检测到 {count} 个',
   'foreign.source.loading': '正在检测本机配置…',
   'foreign.source.empty': '未检测到任何可导入的其它 agent 配置。',
   'foreign.source.unknown': '未识别的来源。',
@@ -113,6 +117,10 @@ export const en: Record<keyof typeof zh, string> = {
   // ---------- Importing from other agents (2026-10-04) ----------
   'foreign.source.title': 'Import from another agent',
   'foreign.source.hint': 'Read the other agents installed on this machine, review what will be imported, then hand it to the existing import wizard (analysis is read-only, zero writes).',
+  'foreign.source.subtitle': 'Read other agents installed on this machine · read-only analysis, zero writes',
+  'foreign.source.detectedTitle': 'Detected sources',
+  'foreign.source.detectedCount': '{count}',
+  'foreign.source.undetectedToggle': '{count} not detected',
   'foreign.source.loading': 'Detecting local configuration…',
   'foreign.source.empty': 'No importable configuration from another agent was detected.',
   'foreign.source.unknown': 'Unrecognised source.',

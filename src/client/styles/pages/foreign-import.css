@@ -19,54 +19,120 @@
 
    零硬编码颜色：全部走 --dsw-* token（tint 一律 color-mix）。 */
 
-/* 来源列表：可选行的纵向容器（单选进入下一步） */
-.sourceList {
+/* 副标题行：绿点 + 只读说明 */
+.foreignSubtitle {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 6px;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
   margin-bottom: 10px;
 }
 
-/* 一行来源：左侧选择控件（t17 传入）+ 名称/状态 + 命中路径。
-   用 flex-start 而不是 center：命中路径可能折成多行，居中对齐会让左列控件浮在半空。 */
-.sourceRow {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 8px 10px;
+/* 单一分组卡片：头部「检测到的来源 / N 个」，内部分隔线单行列表 */
+.sourceCard {
   border: 1px solid var(--cm-line-1);
   border-radius: var(--cm-r-3);
   background: var(--cm-surface-2);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.sourceCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 0.5px solid var(--cm-line-2);
+}
+
+.sourceCardTitle {
+  font-size: var(--cm-fs-meta);
+  font-weight: 600;
+  color: var(--cm-text-2);
+}
+
+.sourceCardCount {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 来源列表：紧凑单行、发丝线分隔、长列表内部滚动 */
+.sourceList {
+  display: flex;
+  flex-direction: column;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+/* 一行来源：左勾选框 + 名称，右等宽主路径（悬停看完整命中路径） */
+.sourceRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  border-top: 0.5px solid var(--cm-line-2);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
   min-width: 0;
 }
 
-/* 选中态：与产物库/档案行的既有写法同款（业务色 1px + 7% 底色） */
+.sourceRow:first-child {
+  border-top: none;
+}
+
+.sourceRow:hover:not(:disabled) {
+  background: var(--cm-hover);
+}
+
+/* 选中态：浅底高亮，不另加边框破坏表格齐整 */
 .sourceRow[data-selected] {
-  border-color: var(--cm-accent);
-  background: color-mix(in srgb, var(--cm-accent) 7%, transparent);
+  background: color-mix(in srgb, var(--cm-accent) 8%, transparent);
 }
 
-/* 不可选（本机未检测到）：整体降一级对比度，但**不隐藏** —— 用户需要知道"这个来源我查过了" */
+/* 不可选（本机未检测到）：降对比度 */
 .sourceRow[data-disabled] {
-  opacity: 0.7;
+  opacity: 0.6;
+  cursor: default;
 }
 
-.sourceRowMain {
-  flex: 1 1 auto;
-  min-width: 0;
+/* 左侧方框选择指示器 */
+.sourceCheck {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-1);
+  background: var(--cm-surface-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
-/* 来源名 + 状态徽章一行（名称可省略，徽章不收缩） */
+.sourceCheck[data-checked] {
+  border-color: var(--cm-accent);
+  background: var(--cm-accent);
+  box-shadow: inset 0 0 0 2px var(--cm-surface-1);
+}
+
+/* 来源名 + 勾选框一行 */
 .sourceRowHead {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex: 0 1 auto;
 }
 
 .sourceRowName {
   font-size: var(--cm-fs-table);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--cm-text-1);
   min-width: 0;
   overflow: hidden;
@@ -74,19 +140,44 @@
   white-space: nowrap;
 }
 
-.sourceRowHead > *:not(.sourceRowName) {
-  flex: none;
-}
-
-/* 命中路径：等宽 + 允许在任意位置换行（Windows 长路径不得撑宽行、不得把徽章挤出视野） */
+/* 命中主路径：右对齐等宽单行，过长省略（完整列表在 title 中） */
 .sourcePaths {
-  display: block;
-  margin-top: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--cm-fs-meta);
   line-height: 1.5;
   color: var(--cm-text-3);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+
+/* 未检测到来源折叠区 & 已知有损折叠区 */
+.sourceUndetected {
+  border-top: 0.5px solid var(--cm-line-2);
+}
+
+.sourceDisclosure {
+  margin-bottom: 10px;
+}
+
+.sourceDisclosureBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  cursor: pointer;
+}
+
+.sourceDisclosureBtn:hover {
+  color: var(--cm-text-1);
 }
 
 /* 未迁移项列表：一行一项，左侧机器码、右侧解释 */

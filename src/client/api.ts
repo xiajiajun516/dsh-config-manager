@@ -58,8 +58,10 @@ import {
   openStream,
   postJson,
   requestJson,
+  uploadBinary,
   type RequestOptions,
   type StreamHandle,
+  type UploadOptions,
 } from './common/infra/http.ts';
 
 /** Host 半健康检查响应（plugin 版本 / DSH 版本 / 平台，用于主页横幅与兼容性说明） */
@@ -544,13 +546,13 @@ export class ConfigManagerApi {
 
   // ------------------------------------------------------------- import
   /** 上传用户选择的 ZIP 到 Host 受控临时目录，返回可引用的 zipPath（dsh-ssh 同款原始字节上传） */
-  async upload(file: File): Promise<UploadResponse> {
-    // 上传大 ZIP 可能较慢：长操作档位（15 分钟）。
-    return requestJson<UploadResponse>(
+  async upload(file: File, opts?: UploadOptions): Promise<UploadResponse> {
+    // 上传大 ZIP 可能较慢：长操作档位（15 分钟）；传入 onProgress 时走 XHR 上报真实字节进度。
+    return uploadBinary<UploadResponse>(
       CONFIG_MANAGER_API.upload + query({ name: file.name }),
-      { method: 'POST', body: file },
+      file,
       this.t,
-      LONG_OPTS,
+      { ...LONG_OPTS, ...opts },
     );
   }
 

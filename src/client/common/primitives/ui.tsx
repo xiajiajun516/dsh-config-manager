@@ -11,12 +11,13 @@
  *   - Segmented（页内子视图分段切换）
  */
 import { useEffect, useRef } from 'react'
-import type { ChangeEvent, CSSProperties, ReactNode } from 'react'
+import type { ChangeEvent, CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import { ExpandChevron } from './Icon.tsx'
 import { Tooltip } from './Tooltip.tsx'
 import { badgeTone, type BadgeKind } from '../../../ui/badge-tone.ts'
 import { hostTag } from './host-primitives.ts'
 import { clampProgressPercent } from '../feedback/progress-view.ts'
+import { stepperActiveIndex, stepperKeyTarget, stepperProgressRatio, stepperTransitionPlan } from './stepper-timeline.ts'
 import css from '../../config-manager.module.css'
 
 /* ---------------- Button ---------------- */
@@ -653,24 +654,113 @@ export interface StepperProps {
   steps: StepperStep[]
   /** 可访问性说明（如「第 2 步，共 6 步」）；存在时容器带 role=group + aria-label */
   ariaLabel?: string
+  /** 可选交互回调：传入时允许点击节点或按方向键切换步骤；省略时保持只读指示器语义。 */
+  onStepSelect?: (index: number, key: string) => void
 }
 
 /**
- * 向导步骤条（只读指示器，非导航）：紧凑圆点（序号/✓）+ 连接线 + 标签。
+ * 横向步骤时间线：
+ * - 已完成（done）：主色实心圆 + 白色描边对勾；
+ * - 当前（current）：主色描边 + 中心主色圆点 + 呼吸光环；
+ * - 待开始（todo）：灰描边 + 步骤序号；
+ * - 连续连线以 scaleX 平滑推进（0.35s + 每多跨一步 0.25s），沿途节点按到达时刻依次点亮/反向熄灭。
  * state 由调用方的纯函数模型给出；组件不做任何状态推断。
  */
-export function Stepper({ steps, ariaLabel }: StepperProps) {
+export function Stepper({ steps, ariaLabel, onStepSelect }: StepperProps) {
+  const activeIndex = stepperActiveIndex(steps)
+  const prevIndexRef = useRef(activeIndex)
+  const plan = stepperTransitionPlan(prevIndexRef.current, activeIndex)
+  useEffect(() => {
+    prevIndexRef.current = activeIndex
+  }, [activeIndex])
+
+  const ratio = stepperProgressRatio(activeIndex, steps.length)
+  const trackInsetPct = steps.length > 0 ? 100 / (steps.length * 2) : 0
+  const interactive = onStepSelect !== undefined
+
+  const handleKeyDown = (index: number) => (e: KeyboardEvent<HTMLButtonElement>): void => {
+    if (!interactive) return
+    const next = stepperKeyTarget(e.key, index, steps.length)
+    if (next === null || next === index) return
+    e.preventDefault()
+    const target = steps[next]
+    if (target !== undefined) onStepSelect(next, target.key)
+  }
+
   return (
     <div className={css.stepper} role={ariaLabel !== undefined ? 'group' : 'list'} aria-label={ariaLabel}>
-      {steps.map((step, i) => (
-        <span key={step.key} role="listitem" className={css.stepperStep} data-state={step.state}>
-          <span className={css.stepperDot} data-state={step.state} aria-hidden="true">
-            {step.state === 'done' ? '✓' : i + 1}
+      {steps.length > 1 && (
+        <div
+          className={css.stepperTrack}
+          style={{ left: `${trackInsetPct}%`, right: `${trackInsetPct}%` }}
+          aria-hidden="true"
+        >
+          <div
+            className={css.stepperTrackFill}
+            style={{
+              transform: `scaleX(${ratio})`,
+              transitionDuration: plan.durationMs > 0 ? `${plan.durationMs}ms` : undefined,
+            }}
+          />
+        </div>
+      )}
+      {steps.map((step, i) => {
+        const delayMs = plan.nodeDelaysMs.get(i) ?? 0
+        const nodeDelayStyle = delayMs > 0 ? { transitionDelay: `${delayMs}ms` } : undefined
+        const content = (
+          <>
+            <span
+              className={css.stepperDot}
+              data-state={step.state}
+              style={nodeDelayStyle}
+              aria-hidden="true"
+            >
+              {step.state === 'done' ? (
+                <svg viewBox="0 0 12 12" width="11" height="11" className={css.stepperCheck}>
+                  <path
+                    className={css.stepperCheckPath}
+                    d="M2.4 6.2 4.9 8.7 9.6 3.5"
+                    style={delayMs > 0 ? { animationDelay: `${delayMs}ms` } : undefined}
+                  />
+                </svg>
+              ) : step.state === 'current' ? (
+                <span className={css.stepperCurrentCore} />
+              ) : (
+                i + 1
+              )}
+            </span>
+            <span className={css.stepperLabel} style={nodeDelayStyle} title={step.label}>
+              {step.label}
+            </span>
+          </>
+        )
+        if (interactive) {
+          return (
+            <button
+              key={step.key}
+              type="button"
+              className={`${css.stepperStep} ${css.stepperStepButton}`}
+              data-state={step.state}
+              aria-current={step.state === 'current' ? 'step' : undefined}
+              onClick={() => { onStepSelect(i, step.key) }}
+              onKeyDown={handleKeyDown(i)}
+            >
+              {content}
+            </button>
+          )
+        }
+        return (
+          <span
+            key={step.key}
+            role="listitem"
+            className={css.stepperStep}
+            data-state={step.state}
+            aria-current={step.state === 'current' ? 'step' : undefined}
+          >
+            {content}
           </span>
-          <span className={css.stepperLabel}>{step.label}</span>
-          {i < steps.length - 1 && <span className={css.stepperConnector} aria-hidden="true" />}
-        </span>
-      ))}
+        )
+      })}
     </div>
   )
 }

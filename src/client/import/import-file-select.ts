@@ -54,6 +54,71 @@ export function browseLabelKey(hasSelection: boolean): ConfigManagerKey {
   return hasSelection ? 'import.select.reselect' : 'import.select.browse'
 }
 
+/** 上传任务行状态：idle 未选文件 / uploading 上传中 / done 已完成 / error 失败。 */
+export type UploadTaskStatus = 'idle' | 'uploading' | 'done' | 'error'
+
+/** 上传卡下方固定任务行的纯视图模型（百分比与 scaleX 同源）。 */
+export interface UploadTaskView {
+  status: UploadTaskStatus
+  fileName: string | null
+  /** 0..100 整数百分比 */
+  percent: number
+  /** 0..1 归一化比例，直接驱动 CSS transform: scaleX(...) */
+  scaleX: number
+}
+
+/** 将原始进度归一到 0..100 整数（NaN / 非有限值安全回落 0）。 */
+export function clampUploadPercent(raw: number): number {
+  if (!Number.isFinite(raw)) return 0
+  return Math.min(100, Math.max(0, Math.round(raw)))
+}
+
+/** 推导上传任务行视图模型（idle / uploading / done / error 四态互斥）。 */
+export function uploadTaskView(input: {
+  selectedName: string | null
+  uploading: boolean
+  percent: number
+  done: boolean
+  hasError: boolean
+}): UploadTaskView {
+  const { selectedName, uploading, percent, done, hasError } = input
+  if (selectedName === null) {
+    return { status: 'idle', fileName: null, percent: 0, scaleX: 0 }
+  }
+  const clamped = clampUploadPercent(percent)
+  if (hasError) {
+    return { status: 'error', fileName: selectedName, percent: clamped, scaleX: clamped / 100 }
+  }
+  if (done) {
+    return { status: 'done', fileName: selectedName, percent: 100, scaleX: 1 }
+  }
+  if (uploading) {
+    return { status: 'uploading', fileName: selectedName, percent: clamped, scaleX: clamped / 100 }
+  }
+  return { status: 'done', fileName: selectedName, percent: clamped > 0 ? clamped : 100, scaleX: clamped > 0 ? clamped / 100 : 1 }
+}
+
+/**
+ * 从拖放的 FileList 中选取备份文件：
+ * 优先取首个 `.zip` / `application/zip` 文件；若无匹配则回落首项，由宿主校验给出明确错误。
+ */
+export function pickDroppedFile(files: ArrayLike<File> | null | undefined): File | undefined {
+  if (files === null || files === undefined || files.length === 0) return undefined
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i]
+    if (file === undefined) continue
+    if (file.name.toLowerCase().endsWith('.zip') || file.type === 'application/zip' || file.type === 'application/x-zip-compressed') {
+      return file
+    }
+  }
+  return files[0]
+}
+
+/** 判断异常是否为主动取消（AbortError）。 */
+export function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError'
+}
+
 /**
  * select 步骤是否应渲染文件选择页。
  *

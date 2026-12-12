@@ -727,3 +727,156 @@
   font-size: var(--cm-fs-table);
   overflow-wrap: anywhere;
 }
+
+/* 拖放文件上传卡：全宽圆角 16px（--cm-r-surface）表面卡片，上方虚线拖放区 + 下方 46px 固定高度任务行。 */
+.uploadCard {
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-surface);
+  background: var(--cm-surface-2);
+}
+
+/* 上方虚线拖放区：图标 + 提示文案 + 胶囊选择按钮；拖入文件时边框转 --cm-accent 高亮且图标轻跳。 */
+.dropZone {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 16px;
+  border: 1px dashed var(--cm-line-2);
+  border-radius: var(--cm-r-3);
+  background: color-mix(in srgb, var(--cm-surface-1) 60%, transparent);
+  cursor: pointer;
+  transition: border-color var(--cm-motion-fast) var(--cm-motion-ease), background-color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.dropZone:hover {
+  border-color: color-mix(in srgb, var(--cm-accent) 45%, var(--cm-line-2));
+}
+
+.dropZone[data-dragging='true'] {
+  border-color: var(--cm-accent);
+  background: color-mix(in srgb, var(--cm-accent) 9%, transparent);
+}
+
+.dropZoneIcon {
+  color: var(--cm-text-3);
+  transition: color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.dropZone[data-dragging='true'] .dropZoneIcon {
+  color: var(--cm-accent);
+  animation: dropZoneHop var(--cm-motion-slow) var(--cm-motion-ease-out);
+}
+
+@keyframes dropZoneHop {
+  0% { transform: translateY(0); }
+  45% { transform: translateY(-4px); }
+  100% { transform: translateY(0); }
+}
+
+.dropZonePrompt {
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-2);
+  text-align: center;
+}
+
+.dropZonePill {
+  border-radius: var(--cm-r-pill);
+  padding-inline: 14px;
+}
+
+/* 下方 46px 固定高度任务行：文件名 + 百分比/完成态 + scaleX 进度条。 */
+.uploadTaskRow {
+  box-sizing: border-box;
+  height: 46px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-2);
+  background: var(--cm-surface-1);
+}
+
+.uploadTaskHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.uploadTaskName,
+.uploadTaskEmpty {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--cm-fs-table);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.uploadTaskName {
+  color: var(--cm-text-1);
+}
+
+.uploadTaskEmpty {
+  color: var(--cm-text-3);
+}
+
+.uploadTaskStatus {
+  flex: none;
+  font-size: var(--cm-fs-meta);
+  font-weight: 600;
+  color: var(--cm-text-2);
+  white-space: nowrap;
+}
+
+.uploadTaskStatus[data-status='idle'] {
+  color: var(--cm-text-3);
+  font-weight: 400;
+}
+
+.uploadTaskStatus[data-status='done'] {
+  color: var(--cm-ok-label);
+}
+
+.uploadTaskStatus[data-status='error'] {
+  color: var(--cm-error-label);
+}
+
+.uploadTaskTrack {
+  width: 100%;
+  height: 4px;
+  border-radius: var(--cm-r-pill);
+  background: color-mix(in srgb, var(--cm-line-2) 65%, transparent);
+  overflow: hidden;
+}
+
+.uploadTaskFill {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--cm-r-pill);
+  background: var(--cm-accent);
+  transform-origin: left center;
+  transition: transform var(--cm-motion-fast) var(--cm-motion-ease), background-color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.uploadTaskFill[data-status='done'] {
+  background: var(--cm-ok);
+}
+
+.uploadTaskFill[data-status='error'] {
+  background: var(--cm-error);
+}

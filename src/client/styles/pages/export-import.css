@@ -66,25 +66,7 @@
   min-height: 280px;
 }
 
-/* 选择 ZIP 的投放容器（W3 R-1）：与 .empty 同一套虚线观感 / token，但语义是「主按钮的
-   落点」而非空态，focus 态由容器内的主按钮自己表达，因此不复用 .empty 本体（它还有 4 处引用）。 */
-.dropZone {
-  box-sizing: border-box;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 24px 16px;
-  border: 1px dashed var(--cm-line-2);
-  border-radius: var(--cm-r-3);
-  background: var(--cm-surface-2);
-}
-
-.dropZoneIcon {
-  color: var(--cm-text-3);
-}
+/* 导入选择文件的拖放上传卡（.uploadCard / .dropZone / .uploadTask*）位于 import-review.css（避免本分片超 1100 行）。 */
 
 /* ------------------------------------------------------------------
    内容选择器（ContentPicker · Phase 1 条目级导出选择）

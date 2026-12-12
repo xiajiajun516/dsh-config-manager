@@ -169,6 +169,8 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
     progress,
     error,
     uploading,
+    uploadPercent,
+    uploadDone,
     running,
     rollbackOnError,
     conflictCollector,
@@ -238,6 +240,8 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         fileInput={fileInput}
         selectModel={fileSelectModel(imp.selectedFileName, uploading)}
         uploading={uploading}
+        uploadPercent={uploadPercent}
+        uploadDone={uploadDone}
         error={error}
         onCancel={cancelPick}
         onPickFile={(file) => { void onPickFile(file) }}

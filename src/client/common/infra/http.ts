@@ -76,6 +76,12 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** 二进制上传选项：在 RequestOptions 基础上增加真实上传进度回调（0..100）。 */
+export interface UploadOptions extends RequestOptions {
+  /** 浏览器 XHR 上报的真实上传百分比（0..100 整数）。 */
+  onProgress?: (percent: number) => void;
+}
+
 /**
  * 超时文案（统一注入 {minutes}/{seconds} 两个参数；各键的模板只取自己需要的那个 ——
  * 四个请求族键用 {minutes}，默认的 `error.requestTimeout` 用 {seconds}（30s 档位读作「30 秒」更准），
@@ -201,6 +207,126 @@ export function postJson<T>(path: string, body: unknown, t: UiT, opts?: RequestO
     t,
     opts,
   );
+}
+
+/** 构造与 fetch 同口径的 AbortError（兼容无 DOMException 的精简运行环境）。 */
+function makeAbortError(): Error {
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+/** 解析 XHR 文本响应，错误口径与 readJson 逐条一致。 */
+function parseJsonText<T>(status: number, ok: boolean, text: string, t: UiT): T {
+  const notMountedMessage = t('error.notMounted');
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    if (status === 404) {
+      throw new ConfigManagerApiError(t('error.apiPathMissed', { status: '404', base: API_BASE }), 404);
+    }
+    throw new ConfigManagerApiError(t('error.httpInvalidJson', { status: String(status) }));
+  }
+  if (!ok) {
+    const record = typeof body === 'object' && body !== null
+      ? (body as { message?: unknown; error?: unknown; code?: unknown })
+      : null;
+    const message =
+      typeof record?.message === 'string'
+        ? record.message
+        : typeof record?.error === 'string'
+          ? record.error
+          : status === 404
+            ? notMountedMessage
+            : `HTTP ${status}`;
+    throw new ConfigManagerApiError(message, status, typeof record?.code === 'string' ? record.code : undefined);
+  }
+  return body as T;
+}
+
+/**
+ * 上传原始二进制体（POST + JSON 解析），在浏览器环境且提供 onProgress 时走 XHR
+ * 上报真实字节进度（0..100）；无 XHR 或不关心进度时直接复用 requestJson。
+ */
+export function uploadBinary<T>(path: string, body: Blob, t: UiT, opts?: UploadOptions): Promise<T> {
+  const onProgress = opts?.onProgress;
+  if (onProgress === undefined || typeof XMLHttpRequest === 'undefined') {
+    return requestJson<T>(path, { method: 'POST', body }, t, opts);
+  }
+  const timeoutMs = opts?.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const key = opts?.timeoutKey ?? DEFAULT_TIMEOUT_KEY;
+  return new Promise<T>((resolve, reject) => {
+    if (opts?.signal?.aborted === true) {
+      reject(makeAbortError());
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+    let timedOut = false;
+    let lastPercent = -1;
+    const emitPercent = (pct: number): void => {
+      const clamped = Math.min(100, Math.max(0, Math.round(pct)));
+      if (clamped !== lastPercent) {
+        lastPercent = clamped;
+        onProgress(clamped);
+      }
+    };
+    const cleanup = (): void => {
+      clearTimeout(timer);
+      if (opts?.signal !== undefined) opts.signal.removeEventListener('abort', onAbort);
+    };
+    const finishResolve = (value: T): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+    const finishReject = (err: unknown): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+    const onAbort = (): void => {
+      xhr.abort();
+      finishReject(makeAbortError());
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      xhr.abort();
+      finishReject(new ConfigManagerApiError(timeoutMessage(t, timeoutMs, key)));
+    }, timeoutMs);
+    if (opts?.signal !== undefined) opts.signal.addEventListener('abort', onAbort, { once: true });
+
+    xhr.open('POST', path);
+    xhr.upload.onprogress = (ev: ProgressEvent): void => {
+      if (ev.lengthComputable && ev.total > 0) {
+        emitPercent((ev.loaded / ev.total) * 100);
+      }
+    };
+    xhr.onload = (): void => {
+      const ok = xhr.status >= 200 && xhr.status < 300;
+      try {
+        const parsed = parseJsonText<T>(xhr.status, ok, xhr.responseText, t);
+        emitPercent(100);
+        finishResolve(parsed);
+      } catch (err) {
+        finishReject(err);
+      }
+    };
+    xhr.onerror = (): void => {
+      finishReject(new TypeError('Failed to fetch'));
+    };
+    xhr.onabort = (): void => {
+      if (timedOut) {
+        finishReject(new ConfigManagerApiError(timeoutMessage(t, timeoutMs, key)));
+      } else {
+        finishReject(makeAbortError());
+      }
+    };
+    xhr.send(body);
+  });
 }
 
 /* ------------------------------------------- 非 2xx 也要读应答体的端点 */

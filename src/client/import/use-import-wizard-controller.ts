@@ -25,7 +25,7 @@ import {
   buildSelectedPlan, defaultSelectionFromPlan, effectiveImportPlan, effectiveImportSelection, excludedPlanItems,
   planWriteSections, sectionsFromPlan, selectionHasItems, type Selection,
 } from '../../ui/selection-model.ts'
-import { applyPickedFile, cancelSelection, fileSelectModel } from './import-file-select.ts'
+import { applyPickedFile, cancelSelection, fileSelectModel, isAbortError } from './import-file-select.ts'
 import { ConfigManagerApiError } from '../common/infra/http.ts'
 // 只 import 零依赖常量模块（utils/shared-constants）：这里若 import security/container-kind.ts，
 // 会把 security 桶 → encryption.ts（node:crypto/node:util）打进 lib/client.js，DSH 的 client loader
@@ -148,6 +148,11 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
    * 防止「取消后旧请求仍把向导推进/写错误」的竞态。
    */
   const pickGeneration = useRef(0)
+  /** 当前上传请求的取消句柄（取消选择 / 重选 / 重置向导时主动中止 XHR） */
+  const uploadAbortRef = useRef<AbortController | null>(null)
+  /** 真实上传进度（0..100，瞬态不持久化）与 100% 完成态 */
+  const [uploadPercent, setUploadPercent] = useState(0)
+  const [uploadDone, setUploadDone] = useState(false)
   /**
    * decrypt-archive 阶段（解锁加密容器）：一次「解密整套备份 + 接着分析」的宿主请求。
    * 用 `in-flight`（跨挂载保留）而不是本地 state —— 切页会以 `key={panel}` 重建整棵页面，
@@ -250,7 +255,13 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
    * 先进入「解锁加密备份」（decrypt-archive）阶段，解锁成功后再走 selectZip。 */
   const onPickFile = async (file: File | undefined): Promise<void> => {
     if (file === undefined) return
+    uploadAbortRef.current?.abort()
+    pickGeneration.current += 1
     const generation = pickGeneration.current
+    const controller = new AbortController()
+    uploadAbortRef.current = controller
+    setUploadPercent(0)
+    setUploadDone(false)
     const next = applyPickedFile(fileSelectModel(imp.selectedFileName, uploading), file)
     // 换文件 = 上一份备份的一切作废（含 plan/analysis）：先清内存态并 mirror 到 store，
     // 再开始上传。否则上传这几十秒里界面还挂着上一份备份的计划，而实例已经指向新文件
@@ -273,8 +284,18 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
       },
     })
     try {
-      const uploaded: UploadResponse = await api.upload(file)
+      const uploaded: UploadResponse = await api.upload(file, {
+        signal: controller.signal,
+        onProgress: (pct) => {
+          if (generation === pickGeneration.current) setUploadPercent(pct)
+        },
+      })
       if (generation !== pickGeneration.current) return // 用户已取消本次选择
+      setUploadPercent(100)
+      setUploadDone(true)
+      // 短暂展示「已完成 ✓」100% 状态后再切入解锁/分析，避免进度条瞬间跳走
+      await new Promise<void>((resolve) => { setTimeout(resolve, 260) })
+      if (generation !== pickGeneration.current) return
       if (uploaded.containerType === 'encrypted') {
         // 加密容器：告知向导（含容器路径，syncWizard 不会把 zipPath 覆盖回 null）
         // + 进入解锁阶段；analysis 留待解锁后
@@ -295,10 +316,12 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
       if (generation !== pickGeneration.current) return
       runStore.syncWizard()
     } catch (err) {
-      if (generation !== pickGeneration.current) return
+      if (generation !== pickGeneration.current || isAbortError(err)) return
+      setUploadDone(false)
       runStore.patch({ import: { error: err instanceof Error ? err.message : String(err) } })
       runStore.syncWizard()
     } finally {
+      if (uploadAbortRef.current === controller) uploadAbortRef.current = null
       if (generation === pickGeneration.current) {
         runStore.patch({ import: { uploading: false } })
       }
@@ -307,7 +330,11 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
 
   /** 取消当前选择：回 idle 并清空 input value（同一文件可再次选择触发 onChange）。 */
   const cancelPick = (): void => {
+    uploadAbortRef.current?.abort()
+    uploadAbortRef.current = null
     pickGeneration.current += 1
+    setUploadPercent(0)
+    setUploadDone(false)
     const idle = cancelSelection(fileSelectModel(imp.selectedFileName, uploading))
     runStore.patch({
       import: { selectedFileName: idle.selectedName, selectedSize: null, uploading: idle.busy, error: null },
@@ -642,7 +669,11 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
 
   /** 重置向导（重新导入） */
   const resetWizard = (): void => {
+    uploadAbortRef.current?.abort()
+    uploadAbortRef.current = null
     pickGeneration.current += 1
+    setUploadPercent(0)
+    setUploadDone(false)
     wizard.reset()
     runStore.syncWizard()
     runStore.patch({
@@ -681,6 +712,8 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
     progress,
     error,
     uploading,
+    uploadPercent,
+    uploadDone,
     /** 「生成导入计划」的 in-flight（兼容性页按钮的 loading 源，见 goPreview） */
     planning,
     running,

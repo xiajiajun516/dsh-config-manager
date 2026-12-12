@@ -20,6 +20,7 @@ import {
   readJson,
   REQUEST_TIMEOUT_MS,
   timeoutMessage,
+  uploadBinary,
 } from './http.ts';
 import { zhUiT } from '../../../ui/i18n.ts';
 import { API_BASE } from './routes.ts';
@@ -257,4 +258,67 @@ test('http-16 openStream：未超时时 mapTimeout 原样返回错误（不能�
   } finally {
     stream.close();
   }
+});
+
+/* ---------------------------------------------------------------- uploadBinary 进度上传 */
+
+test('http-17 uploadBinary：提供 onProgress 且存在 XMLHttpRequest 时上报真实进度并解析 JSON', async () => {
+  const origXhr = (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest;
+  const percents: number[] = [];
+  class FakeXhr {
+    status = 200;
+    responseText = JSON.stringify({ zipPath: '/tmp/a.zip', name: 'a.zip', sizeBytes: 100, containerType: 'zip' });
+    upload: { onprogress: ((ev: ProgressEvent) => void) | null } = { onprogress: null };
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    opened: [string, string] | null = null;
+    open(method: string, url: string): void { this.opened = [method, url]; }
+    abort(): void { this.onabort?.(); }
+    send(): void {
+      this.upload.onprogress?.({ lengthComputable: true, loaded: 25, total: 100 } as ProgressEvent);
+      this.upload.onprogress?.({ lengthComputable: true, loaded: 75, total: 100 } as ProgressEvent);
+      this.onload?.();
+    }
+  }
+  (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = FakeXhr;
+  test.after(() => { (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = origXhr; });
+
+  const res = await uploadBinary<{ zipPath: string }>(
+    '/api/dsh-config-manager/upload?name=a.zip',
+    new Blob(['zip']),
+    zhUiT,
+    { onProgress: (p) => { percents.push(p); } },
+  );
+  assert.equal(res.zipPath, '/tmp/a.zip');
+  assert.deepEqual(percents, [25, 75, 100], '按上传字节推进并在 2xx 完成时补齐 100%');
+});
+
+test('http-18 uploadBinary：signal 取消时中止 XHR 并抛出 AbortError', async () => {
+  const origXhr = (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest;
+  let aborted = false;
+  class HangingXhr {
+    status = 0;
+    responseText = '';
+    upload: { onprogress: ((ev: ProgressEvent) => void) | null } = { onprogress: null };
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    open(): void {}
+    abort(): void { aborted = true; this.onabort?.(); }
+    send(): void {}
+  }
+  (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = HangingXhr;
+  test.after(() => { (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = origXhr; });
+
+  const ac = new AbortController();
+  const promise = uploadBinary(
+    '/api/dsh-config-manager/upload?name=a.zip',
+    new Blob(['zip']),
+    zhUiT,
+    { signal: ac.signal, onProgress: () => {} },
+  );
+  ac.abort();
+  await assert.rejects(promise, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+  assert.equal(aborted, true, '必须实际调用 xhr.abort()');
 });
