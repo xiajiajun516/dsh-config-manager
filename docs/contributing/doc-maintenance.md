@@ -3,7 +3,7 @@
 判定「这次改动要不要写文档、写到哪」的唯一出处。写法上只做**能当场判定的判据**，
 不追求覆盖率与形式完整；文档的价值是让下一个改这块的人（含 AI）少读错东西。
 
-> 与其它文档的分工：跨模块红线与路由表在 `AGENTS.md`（硬上限 12 KiB，由 `scripts/check-agents-budget.mjs` 拦截结构与预算）；单域硬判据在 `docs/architecture/*-rules.md`；机制细则在 `DEVELOPERS.md`；
+> 与其它文档的分工：跨模块红线与路由表在 `AGENTS.md`（硬上限 12 KiB，由 `scripts/check-agents-budget.mjs` 拦截结构与预算，`scripts/check-prose-duplication.mjs` 拦截「把机制已钉住的结论写回文字」）；单域硬判据在 `docs/architecture/*-rules.md`；机制细则在 `DEVELOPERS.md`；
 > UI/视觉数值在 `DESIGN.md`（唯一权威）；本页只管「文档本身怎么维护」。
 
 ---
@@ -38,6 +38,7 @@
 | 真机事故、量化数据、复现脚本 | `docs/evidence/<域>.md` | `AGENTS.md`（只留一行判据 + 指针） |
 | 已知债、硬限制 | `docs/known-issues/tech-debt.md`、`known-limits.md` | 域文档（域文档指过来） |
 | 用户可见的功能/行为/修复 | `CHANGELOG.md` 的 `## [Unreleased]` | 域文档（域文档写行为，不写「本次更新」） |
+| 「这条约束该写成文字还是写成机制」、已转机制的清单、面向 agent 文本的盘点 | `docs/audits/agent-context-audit-2026-12-12.md` | `AGENTS.md`（那里只留「机制优先」一行） |
 
 ## 3. 新增功能
 

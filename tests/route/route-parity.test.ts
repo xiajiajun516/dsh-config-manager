@@ -356,18 +356,29 @@ test('W1 parity：路由计数散文必须与真实声明数一致（routes-F5 �
    * 也可能被「加两处重复散文」蒙过去；点名断言只认「这几句还在且数字对」——
    * 删掉或改写任一处即红灯，正是「少一条即静默少一道围栏」的对外叙述不能被静默删空。
    */
+  /**
+   * 2026-12-12（指令层审计）：原来的三条 requireClaim 要求 AGENTS.md 必须写出「钉住的 N 条 /
+   * 其余 N 条 / 合计 N 条」。但数字的真值已经由本文件上面的 assert（93 / 7 / 86）与快照清单逐条
+   * 钉住，AGENTS.md 再写一遍只是第二份真相 —— 它正是这一轮被当作「机制已拥有的结论」删掉的，
+   * 并由 `scripts/check-prose-duplication.mjs` 的 `route-count` 规则禁止写回。
+   *
+   * 这里改成要求 AGENTS.md **指出路由源在哪**：那才是文档不可替代的作用（读者得知道去哪看），
+   * 而「少一条即静默少一道围栏」由 route-fence 的行为断言守着，不靠散文。
+   */
+  const agentsText = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  assert.ok(
+    /src\/index\.ts/.test(agentsText) && /src\/routes\//.test(agentsText),
+    'AGENTS.md 必须指明宿主路由源（src/index.ts 与 src/routes/）：删掉读者就不知道去哪找围栏',
+  );
   const requireClaim = (file: string, label: string): void => {
     assert.ok(
       agentsClaims.some((c) => c.file === file && c.label === label),
       file + ' 里必须保留「' + label + '」这条计数声明（删掉即假绿）',
     );
   };
-  requireClaim('AGENTS.md', 'src/index.ts 保留条数（窗口守卫）');
-  requireClaim('AGENTS.md', '拆出条数');
-  requireClaim('AGENTS.md', '合计条数');
   requireClaim('docs/overview.md', 'src/index.ts 保留条数');
 
-  assert.ok(claims.length >= 4, '至少要扫到 4 处计数声明（扫不到即假绿），实际 ' + String(claims.length));
+  assert.ok(claims.length >= 3, '至少要扫到 3 处计数声明（扫不到即假绿），实际 ' + String(claims.length));
   assert.deepEqual(
     claims.filter((c) => c.stated !== c.expected).map((c) => c.file + ': ' + c.label + ' 写 ' + String(c.stated) + '，应为 ' + String(c.expected)),
     [],

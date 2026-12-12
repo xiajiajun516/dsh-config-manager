@@ -1,6 +1,6 @@
 # 架构护栏（dependency-cruiser + knip）
 
-> 本文是架构约束的**证据与机制**载体。硬判据只有一行在 `AGENTS.md`「架构与路由」节，指向本文。
+> 本文是架构约束的**证据与机制**载体。硬判据只有一行在 `AGENTS.md`「架构与代码基线」节，指向本文。
 > 规则与代码冲突时以代码为准，并当轮改本文件与那行判据。
 
 ## 1 为什么换工具
@@ -31,7 +31,7 @@ npm run check:architecture   # 两者串起来
 
 ## 3 规则表与来源
 
-规则文件 `.dependency-cruiser.cjs`，每条规则的 `comment` 写明理由。判据来源是 `AGENTS.md`「架构与路由」节 + `docs/architecture/core.md`。
+规则文件 `.dependency-cruiser.cjs`，每条规则的 `comment` 写明理由。判据来源是 `AGENTS.md`「架构与代码基线」节 + `docs/architecture/core.md`。
 
 | 规则名 | 约束 | 对应旧测试规则 |
 |---|---|---|
@@ -80,3 +80,15 @@ npm run check:architecture   # 两者串起来
 ## 7 与 CI 的关系
 
 `.github/actions/verify/action.yml` 的 LADDER 里跑 `check:architecture`。`tests/ci-workflow-contract.test.ts` 逐字钉住 LADDER 的顺序，改步骤必须同改那个测试的常量。
+
+## 8 指令层自己的守卫（2026-12-12 追加）
+
+代码之外还有一圈守卫，守的是「写给 agent 的文字」本身；审计与判定过程见 `docs/audits/agent-context-audit-2026-12-12.md`。
+
+| 守卫 | 守什么 | 入口 |
+|---|---|---|
+| `scripts/repo-shape.mjs` | 根目录条目、运行时依赖白名单、测试零依赖（`node:test`） | `npm run check:shape` |
+| `scripts/check-prose-duplication.mjs` | 禁止把已被机制钉住的结论写回指令文档 | `npm run check:prose` |
+| `scripts/audit-agent-context.mjs` | 盘点文本字节/token，生成结果须与磁盘一致 | `npm run audit:context` |
+
+口径：**能写成机制的约束不写成文字**；文字只留机制抓不住的判断。这三条都进 `check:all`，红了就是「你正在加第二条真相」。
