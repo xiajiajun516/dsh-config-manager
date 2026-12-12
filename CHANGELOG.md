@@ -30,199 +30,130 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
-- 产物库现在能按名称排序：来源筛选条右侧多了一颗「时间倒序 / 名称」切换，选过一次就记住，下次打开还是这个顺序。
-  The artifact library can now sort by name: a Newest first / Name toggle sits right of the source filters, and your choice is remembered next time you open it.
+- **插件数据目录声明（v1）**：插件作者可以给每个数据目录起名、给一个稳定编号、只挑几个子目录备份、标成「必须有」；子目录可以嵌套，也可以用配置文件或环境变量搬到父目录之外甚至另一块盘，系统目录、符号链接根与跨机器路径不匹配一律拒绝。
+  **Plugin data-directory declarations (v1)**: plugin authors can name each data directory, give it a stable id, back up only chosen subfolders and mark one as required; child entries nest, and a child can be relocated outside its parent — or onto another drive — via config or an environment variable, while system directories, symlink roots and cross-machine path mismatches are refused.
 
-- 离线 CLI 的 `backup` 现在能收插件数据目录：`--sections pluginData` 会按已安装插件自己声明的 `dsh.dataDirs` 区域收集（区域表复用 GUI 同一份扫描器），`--profile` 选读哪个档案装的插件（backup 自此也接受该参数），`--include-items pluginData:<relPath>` 可按区域收窄（裸 relPath 自动补前缀），归档名带 `osHome/` / `dshHome/` 段，两个根下同名目录不会撞名；声明非法、绝对路径、被环境变量决定位置的区域一律跳过并逐条告警，绝不静默少收。
+- **声明变了、写坏了、插件不在了，都会点名**：插件数据区域改名仍算同一份数据，导出报告会点明「这次的声明和上次不一样」；某条规则写错（多一个斜杠、以斜杠开头、含 `..`、把 `~/.xxx` 当路径）只跳过它自己，报告点名是哪条、为什么；插件卸载后声明目录仍留在磁盘上会提示「数据仍在但没进本次备份」，按插件配置解析目录失败也会说清原因并回退到声明路径继续收集；多个来源指向同一个物理目录时按内置来源优先收敛，并点名谁胜出。
+  **A changed declaration, a malformed one, or an uninstalled plugin is always named**: a renamed area still counts as the same data and the export report says the declaration changed; a malformed rule (a trailing slash, a leading slash, `..`, or `~/.xxx` written as a path) is skipped on its own while the rest of the declaration still applies, with the report naming which entry and why; an uninstalled plugin whose data directory is still on disk is reported as "data still there but not in this backup", a failed dynamic-path read falls back to the declared path with its cause stated, and when several sources point at one physical directory, built-in sources win and the report names the winner.
 
-- 定时备份现在支持按树状结构手动选择要备份的分区与插件数据区域：可按分组勾选分区或一键恢复默认，展开「插件数据目录 / 插件大文件」后可精确勾选某个插件的特定数据目录（如只备份 Mnemon 记忆数据而不带走其他插件配置），勾选「历史会话」后还可同时勾选被引用的附件并设置最近会话数量上限；同步移除了默认定时备份对内置记忆目录的隐式特判，所有插件数据统一由用户按需选择。
-  Scheduled backups now let you pick sections and individual plugin data areas in a tree picker: select by group or reset to defaults, expand Plugin data dirs / Plugin large files to pick specific areas (such as Mnemon memory data without pulling in other plugins' configs), and when including Sessions you can also opt in to referenced attachments and cap recent sessions. Removed the implicit default-backup special case for built-in memory areas so all plugin data follows explicit user selection.
-- 插件作者现在可以给自己的每个数据目录起名、编号、只挑几个子目录备份、标成「必须有」，导出报告还会提示「这次的声明和上次不一样」（改了目录名也还是同一份数据）。
-  Plugin authors can now name each data directory, give it a stable id, back up only chosen subfolders, mark one as required, and the export report will say when a declaration changed since last time (a renamed folder is still the same data).
-- 插件的数据目录声明现在采用嵌套子目录写法，父目录只管自己留下的文件（可用白名单跳过大量缓存），子目录按各自策略独立备份且在扫描时直接跳过已划出的子树、不再重复遍历；支持按插件配置文件或环境变量把子目录搬到父目录之外或另一块盘，系统目录、符号链接根与跨机路径不匹配一律拒绝。
-  Plugin data-directory declarations now use nested child entries: a parent only filters its own files (so an include whitelist skips caches by default), children apply independent backup policies and are pruned during parent scans to avoid duplicate traversal, and a child relocated outside its parent or onto another drive via config/env works independently while system directories, symlink roots, and cross-machine path mismatches remain refused.
-- Sync 2.0 的单个同步对象上限是 64 MiB：超出的文件不会被硬塞进内存，而是立刻报错并写明超了多少——一个超大附件不会再把整个后台拖到内存耗尽。
-  Sync 2.0 caps a single synced object at 64 MiB: anything larger is refused right away with the actual size rather than being loaded into memory, so one oversized attachment can no longer drag the whole backend into running out of memory.
-- 数据目录现在支持按「身份」而非目录路径记忆备份勾选，打开该能力后目录改名或搬家不再丢失勾选，勾选界面也会先预览「有多少旧勾选跟着走、有多少无法映射」再决定是否导出（本版默认关闭，勾选标识与行为与上一版一致；开启后旧的路径勾选会自动映射到新身份）。
-  Data directories can now retain backup selections by stable identity rather than folder path: once enabled, renaming or moving a directory no longer drops your selection and the export view previews how many saved selections move with the data or cannot be mapped before you run (off by default in this release, keeping existing selection keys and behavior unchanged; enabling it migrates saved path-based selections to the new identities).
-- 备份包现在会附带插件数据区域的归属清单，导入前会自动核对本机是否装有对应插件、以及声明位置是否已经改变，并逐条提示未匹配项；没有这份清单的旧备份包照常兼容导入。
-  Backup bundles now record the declared plugin-data areas they carry: before importing, the tool checks whether each plugin is installed locally and whether its declared path has changed, surfacing any mismatches clearly while still importing older bundles without that inventory as before.
-- 恢复快照时现在会同步写出一份不含任何文件内容明文的恢复回退计划，误恢复后可一键还原回恢复前的状态；同时恢复还会一并保存并还原文件权限位与修改时间，旧快照继续正常通过完整性校验。
-  Restoring a snapshot now also writes a machine-readable revert plan with no file contents in plaintext so a mistaken restore can be rolled back in one step, and snapshots now preserve and restore file permissions and modification times while keeping older snapshots passing integrity verification.
-- 导出预览现在会在界面上直接列出三类「数据没进备份」的可动作提示：哪条规则写错了、哪个位置被环境变量改写、以及哪个主目录外位置还没授权，并点明怎么改配置即可生效。
-  The export view now shows actionable hints whenever plugin data is left out of a backup — highlighting invalid declaration rules, locations overridden by environment variables, and unauthorized paths outside your home directory with the exact fix to make them take effect.
-- 新增 `dcm doctor` 命令行体检与离线声明规范校验：插件作者发布前即可离线检查数据目录声明，逐条给出第几条、出错字段、稳定原因码与修改建议；同时对单包超过 100 条或跨包超过 500 条的超大规模区域声明增加截断保护与明确提示，避免超大规模声明拖慢界面。
-  Added the `dcm doctor` CLI command and offline declaration validation: plugin authors can inspect data-directory declarations before release and get the entry index, offending field, reason code, and suggested fix for every issue; oversized declarations exceeding per-package (100) or total (500) scale caps are also truncated with an explicit warning so massive manifests cannot stall the UI.
-- 导出报告现附带可按原因码检索的结构化诊断列表；导出期间遇到内存紧张会提前在读取单个分区的过程中中止而不等整块读完，目录扫描、导出与恢复链路也支持可选超时、取消及扫描续跑控制。
-  Export reports now include structured machine-readable diagnostic codes alongside prose warnings; memory-budget checks now trigger mid-section during file reads rather than after buffering an entire section, and directory scanning, export, and restore support optional timeouts, cancellation, and resumable cursor scans.
+- **定时备份可以按树勾选到底**：可按分组勾选分区、一键恢复默认，展开「插件数据目录 / 插件大文件」后能精确选某个插件的特定目录（例如只备份记忆数据而不带走其他插件配置）；勾上历史会话后还能同时带上被引用的附件并限制最近会话数量。
+  **Scheduled backups can be picked down to the leaf**: tick sections by group or reset to defaults, expand plugin data dirs / plugin large files to choose one specific area (memory data without other plugins' configs), and when sessions are included you can also take the attachments they reference and cap how many recent sessions to keep.
+
+- **记忆数据默认跟着备份走**：记忆与文档现在随定时备份和默认导出一起走，不再需要手动勾「第三方插件数据」才带上——以前勾了又会顺带把壁纸、机器人工作区一起带走。（issue [#163](https://github.com/xiajiajun516/dsh-config-manager/issues/163)）
+  **Memory data now travels by default**: memory and documents go with a scheduled backup and a default export instead of needing "third-party plugin data" ticked by hand — which used to drag wallpapers and the bot workspace along with them. (issue [#163](https://github.com/xiajiajun516/dsh-config-manager/issues/163))
+
+- **备份勾选按数据身份记（默认关闭）**：打开后目录改名或搬家不再丢勾选；切换前会先预览「多少旧勾选跟着走、多少无法映射」，旧的路径勾选会自动映射到新身份。
+  **Backup selections keyed by data identity (off by default)**: once enabled, renaming or moving a directory no longer drops your selection, and the switch first previews how many saved selections move with the data or cannot be mapped; existing path-based selections migrate to the new identities automatically.
+
+- **离线命令行补了两件事**：`dcm backup` 能收插件数据目录并按插件自己声明的区域收集，非法或越界的声明跳过并逐条告警、绝不静默少收；`dcm doctor` 让插件作者在发布前离线体检数据目录声明，逐条给出第几条、哪个字段、原因与改法。
+  **Two additions to the offline CLI**: `dcm backup` now collects plugin data directories by each plugin's own declared areas — skipping invalid or out-of-bounds declarations with a warning per item instead of quietly collecting less — and `dcm doctor` lets authors audit declarations before release, naming the entry index, the field, the reason and the suggested fix.
+
+- **没进备份的东西会当场说清**：导出界面直接列出三类可动作提示——规则写错了、位置被环境变量改写、主目录外的位置还没授权——并说明怎么改配置才生效。
+  **What did not make it into a backup is stated right there**: the export view lists three actionable cases — an invalid rule, a location overridden by an environment variable, a path outside your home directory that is not authorized — with the fix that makes it take effect.
+
+- **备份包带一份插件数据归属清单**：导入前自动核对本机是否装了对应插件、声明位置是否已经改变，并逐条提示未匹配项；没有这份清单的旧包照常导入。
+  **Backup bundles carry a plugin-data inventory**: before importing, the tool checks whether each plugin is installed locally and whether its declared path has changed, listing every mismatch — while older bundles without the inventory still import as before.
+
+- **恢复可以一键反悔**：恢复快照时会同步写出一份不含文件内容明文的回退计划，误恢复能一步还原到恢复前；恢复还会保存并还原文件权限位与修改时间，旧快照照常通过完整性校验。
+  **A restore can be undone in one step**: restoring now writes a revert plan with no plaintext file contents so a mistaken restore rolls back in one step, and snapshots preserve and restore file permissions and modification times while older snapshots still pass integrity checks.
+
+- **恢复中途失败不再留半新半旧（默认关闭）**：打开后先在暂存区写完并校验每一块内容，提交时同一区域内一旦中途失败即整体回退；代价是恢复期间会临时多占一份待恢复数据的磁盘空间。
+  **A restore that fails midway no longer leaves half-new, half-old state (off by default)**: once enabled, payloads are staged and verified before commit and any mid-area failure rolls that area back cleanly, at the cost of temporarily using up to double disk space for the restored files.
 
 ### 🔧 变更 · Changed
 
-- 统一了所有弹窗的尺寸档位与内部排版：确认框与轻量选择改用紧凑宽度不再拉宽留白，常规与预览弹窗的正文高度随卡片自动填满（不再提前截断内滚），标题与正文边缘对齐，确认框内的说明与输入/勾选控件之间补齐了统一间距。
-  Unified dialog size tiers and inner spacing: confirmations and compact pickers now use a tighter width instead of stretching wide, scrollable dialog bodies fill the available card height rather than truncating early, headers align cleanly with body padding, and confirmation messages sit at a consistent gap above inputs and checkboxes.
+- **弹窗尺寸与内距统一**：确认框与轻量选择改用紧凑宽度不再拉宽留白，常规与预览弹窗的正文高度随卡片自动填满，标题与正文边缘对齐，确认说明与输入控件之间补齐统一间距。
+  **Dialog size tiers and inner spacing unified**: confirmations and compact pickers use a tighter width instead of stretching wide, scrollable bodies fill the available height rather than truncating early, headers align with body padding, and confirmation text sits a consistent gap above its inputs.
 
-- 优化了界面动效的缓动曲线与时长节奏：所有状态过渡与位移动效改用快启柔落曲线、入场与退场分别采用减速落位与加速离场曲线，并将界面过渡时长统一收口在 150–300ms 区间（仅连续加载转圈保留匀速循环）。
-  Refined interface animation easing and timing: UI moves and state transitions now use a fast-start, soft-landing curve, entrances decelerate and exits accelerate cleanly, and interface transitions stay within 150–300ms (reserving linear timing strictly for continuous loading spinners).
+- **界面动效统一节奏**：状态过渡与位移动效改用快启柔落曲线，入场减速落位、退场加速离场，界面过渡时长收口在 150–300ms，只有连续加载转圈保留匀速。
+  **Motion timing unified**: state transitions and moves use a fast-start soft-landing curve, entrances decelerate and exits accelerate, interface transitions stay within 150–300ms, and only continuous loading spinners keep linear timing.
 
-- 优化了各处进度指示器与无障碍语义：导出、导入、运行中心、同步活动条与远端拉取统一使用原生 `<progress>` 线性进度条并在有真实进度时以同一百分比暴露给界面与读屏；按对象恢复进度改用确定态圆形进度环（无总量时回落不定态转圈）；底部紧凑状态栏改用不定态转圈。
-  Refined progress indicators and accessibility semantics: export, import, runs center, sync activity bar, and remote pull now use native `<progress>` linear bars exposing the same percentage visually and to assistive tech when known; object-level restore uses a determinate progress ring (falling back to an indeterminate spinner when total work is unknown); the compact footer status bar now uses an indeterminate spinner.
+- **加载与进度的无障碍语义统一**：导出、导入、运行中心、同步活动条与远端拉取改用原生线性进度条，有真实进度时界面与读屏拿到同一个百分比；已知布局的卡片用同几何骨架占位并在加载期间标注忙碌，无固定形状的等待统一用带状态角色的转圈，数据到达后原位替换。
+  **Loading and progress semantics unified**: export, import, runs center, the sync activity bar and remote pull use native linear progress bars that expose the same percentage visually and to assistive tech; regions with known card layouts hold geometry-preserving skeletons marked busy while loading, shapeless waits use a spinner with a status role, and either is replaced in place once data arrives.
 
-- 统一了全局加载反馈与无障碍语义：已知布局的卡片区域（含同步页概览卡、定时备份卡、磁盘占用卡等）在加载期间标注 `aria-busy="true"` 并以同几何骨架占位避免数据到达时跳动，无固定形状的等待统一使用带 `role="status"` 的加载转圈，加载完成后原位替换。
-  Unified loading indicators and accessibility semantics: regions with known card layouts (including the sync overview card, scheduled backup card, and disk usage card) are marked `aria-busy="true"` with geometry-preserving skeletons while loading, shapeless waits use a spinner with `role="status"`, and either indicator is replaced once data arrives.
+- **同步页收敛为紧凑单屏**：顶部四格收进一张概览卡，每个通道合并为单卡并把拉取 / 推送 / 先看差异与快照控件收到同一动作行，「回到某一版」移进 `⋯` 菜单，Git 工作副本只在异常或积压时出现，零通道空态直接平铺全部选项，底部的同步历史表与 Sync 2.0 折叠区已移除。
+  **Sync page condensed into one screen**: the four-tile overview becomes a single card, each channel is one card with pull / push / preview-diff and snapshot controls on one action row, "Restore from a version" moves into the `⋯` menu, the Git working copy appears only when attention is needed, the empty state lists all channels inline, and the bottom history table and Sync 2.0 section are gone.
 
-- 同步页布局收敛为更紧凑的单屏结构：顶部概览四格收进单张概览卡，通道卡合并为单卡并将「拉取 / 推送 / 先看差异」与快照选择、刷新、自检收到同一动作行，「回到某一版」移入通道 `⋯` 菜单，Git 工作副本改为仅异常或积压时按需显示，零通道空态直接平铺全部通道选项，并移除了底部的同步历史面板与 Sync 2.0 折叠区。
-  Compact single-screen layout for the Sync page: the four-tile overview is grouped into a single overview card, each configured channel is consolidated into one card with pull/push/preview-diff and snapshot controls on a single action row, "Restore from a version" moves into the channel's `⋯` menu, the Git working copy panel appears only when attention is needed, the empty state lists all channels inline, and the bottom Sync History table and Sync 2.0 collapsible section have been removed.
+- **三处等待消失**：首页切走再回来立刻有数（骨架从 520 ms 降到 0），「选择要导出的内容」打开从约 1.1 秒降到 0.1 秒（只画你点开的分区），环境页的磁盘占用与覆盖面体检改由宿主缓存、回来立刻出数并在打开环境页时才开始准备。
+  **Three waits are gone**: the home page shows numbers the moment you come back (520 ms of skeleton down to none), "Choose what to export" opens in about 0.1 s instead of 1.1 s by drawing only the sections you expand, and the Environment page's disk usage and coverage audit are cached by the host so returning shows numbers immediately and startup scans nothing.
 
-- 首页不再每次进来都闪一遍骨架：上一次看到的数据会留在内存里，切到别的页再回来立刻就有数（真机 520 ms 骨架 → 0 ms），后台照常刷新，只有本次打开后的第一次进入才等接口。
-  The home page no longer flashes skeletons every time you come back to it: the data you last saw stays in memory, so returning from another page shows numbers immediately (520 ms of skeleton down to none) while a background refresh keeps it current — only the first visit after opening the panel waits on the network.
+- **迁移历史页只读最近 1000 条**：首屏不再为几千条历史等十几秒，窗口小于总量时会明说；导出仍按全量走，不受这个窗口限制。
+  **The migration history page reads at most the most recent 1000 entries**: the list no longer waits on thousands of records and says so when the window is smaller than the total, while export still runs over the full history.
 
-- 「选择要导出的内容」现在几乎瞬间打开：它不再把每个分区的条目一次全画出来（那些行本来也看不见），只画你点开的分区 —— 真机实测打开耗时从 1.1 秒降到 0.1 秒左右，展开某个分区的行仍照常显示，收起动画也不丢。
-  The "Choose what to export" dialog now opens almost instantly: it no longer draws every section's rows up front (they were invisible anyway) and only renders the sections you expand — 1.1 s down to about 0.1 s on a real machine, with expanded rows and the collapse animation unchanged.
+- **插件数据的两处呈现更贴实际**：分区与目录不再用「数据目录 / 大文件」这类泛称，内置插件与第三方声明都能有自己的名字（没起名的显示路径、悬停补全来源）；插件的声明可以指向 DSH 配置目录之内，DSH 的存储区与 ds-bot 工作区自动落到正确分区，声明区域重叠时同一份文件只进包一次；分类也更准——技能台账跟着走，壁纸、视频与字体按资产收录而不是配置，上传下载到一半的临时文件不再进包。
+  **Two parts of how plugin data is presented now match reality**: no more "data dir / large files" placeholders — built-in plugins and third-party declarations can each have a real name (unnamed ones show their path, with the origin on hover); declarations may point inside DSH's config directory, DSH storage and the ds-bot workspace land in the right section automatically, and overlapping areas pack each file only once. Classification is more accurate too: the skill ledger travels with your backup, wallpapers, videos and fonts count as assets rather than settings, and half-finished upload/download temp files are no longer packed.
 
-- 环境页的「磁盘占用」与「覆盖面体检」不再让你对着两行骨架等几秒：这两份只读结果现在由宿主缓存，切页签回来、翻页、清理完再看都是立刻出数；数字最多旧十几秒，后台会自己续扫一轮，点卡片上的刷新则强制重算。首次打开也更快了 —— 磁盘占用扫描约快一倍，并且这两块改成**你打开环境页时才开始准备**，启动阶段一次都不扫盘。
-  The Environment page's Disk usage and Coverage audit no longer make you watch skeletons: both read-only results are now cached by the host, so returning to the tab, paging, or looking again after a cleanup shows numbers immediately. Values are at most a dozen seconds old, a background re-scan keeps them current, and the card's refresh button forces a recount. The first open is faster too — the disk scan runs about twice as fast, and both panels are now prepared only when you open the Environment page, so startup scans nothing.
+- **「从远端合并到本机」每次走同一套分步向导**：逐项确认 → 确认 → 执行 → 完成，顶部有步骤条；逐项确认按分区归组、每组可折叠、可整组一次定夺；整套向导改成整页外壳，长清单随页面滚动，每个冲突项只留一行勾选；确认页还能关掉「任一项失败时整体回滚」——关掉后已成功写入的分区保留、失败的分区留到下一轮重试，失败项逐条列出名称与原因，不再只有一句「导入失败」。
+  **"Merge from remote" always runs the same step-by-step wizard**: review → confirm → apply → done with a step indicator; review groups items by section with collapsible groups settled all at once, the wizard is a full page now so long lists scroll with it, each conflict is a single tick, and the confirmation step can turn off all-or-nothing rollback — after which successfully written sections are kept, failed ones retry next round, and each failure is listed with its name and reason instead of a single "import failed".
 
-- **迁移历史页只读最近 1000 条，并在窗口小于总量时明说**：首屏不再为几千条历史等十几秒；导出仍按全量走，不受这个窗口限制。
-  **The migration history page reads at most the most recent 1000 entries and says so when the window is smaller than the total**: the list no longer waits on thousands of records, while export still runs over the full history and ignores the window.
+- **插件数据的采集口径固定下来**：声明里的环境变量决定位置而不再一律跳过（同一区域既有变量又有配置路径时以变量为准）；同一份数据既落在父目录又落在子目录时只保留一个副本，同一物理目录被多条来源认领时按内置优先收敛并点名胜出方，报告会写出有多少文件因归属收敛不再重复；指到主目录之外又没授权的位置跳过并在报告里点名，也不会在恢复时被塞回默认目录。
+  **How plugin data is collected is now fixed**: an environment variable in a declaration decides the location instead of skipping the area (it wins over a config-file path), data sitting in both a parent and a child directory keeps a single copy, a directory claimed by several sources converges with built-in first and the winner named, the report states how many files are no longer duplicated, and a location outside your home directory without opt-in is skipped and named rather than restored into the default directory later.
 
-- 产物库空着时的说明改成了它自己的话：以前四类产物都没有时会显示「暂无备份文件」，现在写「暂无产物」并说清这一页汇总的是快照、备份文件、远端快照与市场配置。
-  The empty artifact library now speaks for itself: instead of "No backup files yet" it says there are no artifacts yet and spells out that this page gathers snapshots, backup files, remote snapshots and market configs.
+- **备份与恢复跑起来能停、能看住内存**：导出报告除人话警告外还带一份可按原因码检索的结构化诊断；导出期间内存吃紧会在读取单个分区的过程中就停下，不等整块读完；目录扫描、导出与恢复都支持按需超时、取消，扫描中断后还能接着走。
+  **Backups and restores can be stopped and kept within memory**: alongside plain-language warnings, the export report carries a structured diagnosis you can search by reason code; a memory squeeze now halts mid-section instead of after buffering a whole section; and directory scanning, export and restore support optional timeouts, cancellation, and resuming a scan where it stopped.
 
-- 插件数据目录声明（`dsh.dataDirs`）收口为 MVP 公共协议：默认启用父子区域所有权扣除（不再把子目录重复收进父目录备份），统一 `cache` 默认跳过、其余默认备份且显式设置优先的规则，引入协议版本号（默认按版本 1 解释、未知版本明确拒绝），扫描时默认不跟随符号链接与目录 junction，恢复前拦截跨分区目标路径冲突并保持离线校验与运行时一致。
-  Finalized the `dsh.dataDirs` plugin data-directory contract for public MVP use: parent-child ownership deduction is now enabled by default so child folders are no longer duplicated in parent backups, backup defaults are unified (`cache` skips by default while explicit settings always win), protocol versioning (defaulting to version 1 and rejecting unknown versions) is enforced, directory symlinks and junctions are skipped by default during scans, duplicate restore target paths are blocked before writing, and offline validation now matches runtime rules.
-- 「第三方插件数据」在导出选择里改成说人话：分区与目录都不再用「数据目录 / 大文件」这类泛称，内置插件与第三方声明都能有自己的名字（没起名的就显示路径，悬停补全路径与来源档案）；多条声明区域重叠时同一份文件只进包一次，不再可能产出一份自己都读不了的包。
-  Plugin data is stated plainly now: no more "data dir / large files" placeholders at the section or entry level — built-in plugins and third-party declarations can each have a real name (unnamed ones show their path, with path and origin profile on hover); when declared areas overlap, each file is packed only once, so a bundle can no longer be one this tool refuses to read.
-- 「第三方插件数据」认得更多真实位置了：插件的自述声明现在可以指向 DSH 自己的配置目录（`$DSH_HOME`）之内，DSH 的 `storages/` 与 ds-bot 的工作区会自动落到正确的分区，`$DSH_HOME/plugin-data/<包名>/` 也先留好了位置（DSH 目前还不往那里写）；同一个目录不会再被两个来源各收一份，`extras` 会给这些已被认领的顶层目录让位。跨版本提示：旧版本导入含这些新路径的备份包时，那部分插件数据不会恢复（见「已知限制」）。
-  "Third-party plugin data" now recognizes more real locations: a plugin's own declaration may point inside DSH's config directory (`$DSH_HOME`), DSH's `storages/` and ds-bot's workspace land in the right section automatically, and `$DSH_HOME/plugin-data/<package>/` is reserved up front (DSH does not write there yet). The same directory is never collected by two sources, and `extras` yields to those claimed top-level directories. Cross-version note: older versions will not restore that plugin data when importing a bundle that uses these new paths (see known limits).
-- 插件数据的分类更准了：mnemon 的技能台账现在会跟着走，背景插件的壁纸、视频与字体按「资产」收录而不是「配置」，上传/下载到一半的临时文件不再进包。
-  Plugin data is now classified more accurately: mnemon's skill ledger travels with your backup, the background plugin's wallpapers, videos and fonts count as assets rather than settings, and half-finished upload/download temp files are no longer packed.
-- 「从远端合并到本机」现在**每次都**走同一套分步向导：逐项确认 → 确认 → 执行 → 完成，顶部有步骤条；逐项确认像导入页一样按分区归组、每组可折叠、可一次性「全部保留本机 / 全部用远端」，不再是一条条平铺的计划项清单。这套向导现在是**整页**（和导出/导入同一套外壳），不再挤在深色弹窗里、也不会被限定高度，分区组之间有正常间距，长清单随页面一起滚。每个冲突项只留一行：勾上就是用远端那份、不勾就是保留本机，下面那块「当前 / 备份」正文与两枚单选已经去掉 —— 一处决定不再挂两套控件。
-  "Merge from remote" now always runs through the same step-by-step wizard: review items → confirm → apply → done, with a step indicator on top; the review step groups items by section like the import page, each group collapses, and you can settle a whole group at once (keep all local / use all remote) instead of reading a flat list. The wizard is a full page now (same shell as export and import) instead of a dark modal with a capped height, its section groups are properly spaced, and long lists scroll with the page. Each conflicting item is a single row: tick it to take the remote copy, leave it unticked to keep the local one — the current/imported body and the two radios under it are gone, so one decision no longer lives on two sets of controls.
-- 插件声明的环境变量现在用来**决定位置**，不再一律跳过：变量指向哪儿就收哪儿（同一区域既配了变量又在配置文件里留了路径时，以变量为准）；指到主目录之外却没授权时按声明里的路径收，并在报告里点名。
-  An environment variable in a plugin declaration now decides the location instead of skipping the area outright: whatever the variable points at is what gets collected (the variable wins when an area also has a config-file path), and a target outside your home directory without opt-in falls back to the declared path with a note in the report.
-- 明文备份包里不再带私钥与凭据文件：SSH 私钥（`id_rsa`/`id_dsa`/`id_ecdsa`/`id_ed25519`）、证书与密钥库（`*.pem`/`*.key`/`*.p12`/`*.pfx`/`*.keystore`）、`.env` 与 `credentials.*`/`secrets.*` 这类文件名，**无论在哪个分区**都不再进包——把 `~/.ssh` 或 dotfiles 收进技能目录也照此办理；导出报告会逐条写明「已排除」和原因。用密码导出的加密备份不受影响，仍然整份带走。
-  A plaintext bundle no longer carries private keys or credential files: SSH private keys (`id_rsa`/`id_dsa`/`id_ecdsa`/`id_ed25519`), certificates and keystores (`*.pem`/`*.key`/`*.p12`/`*.pfx`/`*.keystore`), and names like `.env` or `credentials.*`/`secrets.*` are excluded from every section — dotfiles parked inside a skills directory included — and the export report lists each one as excluded with the reason. Password-protected (encrypted) backups are unaffected and still take everything.
-- 导入时也不会再把这类私钥写回本机：以前只认证书扩展名，SSH 私钥名会漏过去，现在与备份侧同一份判据。
-  Import also stops writing such private keys back to this machine: only certificate extensions used to be recognized, so SSH private-key names slipped through; both sides now share one criterion.
-- 备份报告现在会说清楚「有多少文件因归属收敛不再重复」：同一份数据既落在父目录又落在子目录时，它只该有一个副本。本版这个扣除开关默认关闭，包体积与上一版一致，先把解释交给你；打开后这些重复副本不再产生。
-  The backup report now says how many files are no longer duplicated because each file belongs to exactly one area: when the same data sits in both a parent and a child directory, it deserves a single copy. The deduction switch stays off by default in this release, so bundle size is unchanged and the explanation arrives first; once enabled, those duplicate copies stop being produced.
-- 插件把数据放在主目录之外、又没在声明里打开开关时，那块数据不再被「按默认路径」悄悄打进包：本次跳过，并在报告里说明它未授权；从另一块盘收到的数据不会在恢复时被塞回默认目录。
-  When a plugin keeps data outside your home directory without opting in, that data is no longer quietly packed from its default path: it is skipped this time and the report says it is unauthorized, so data living on another drive can no longer be restored into the default directory instead.
-- 新增跨来源的插件数据归属收敛能力：同一物理目录被多条来源同时认领时，可按内置来源优先于自述声明、再优先于主目录外绝对路径的顺序自动去重，并在报告里点名胜出方（本版默认关闭，各来源行为与上一版一致；开启后重复认领的区域不再在界面与包里重复出现）。
-  Added cross-source ownership convergence for plugin data: when multiple sources claim the same physical directory, built-in definitions take precedence over plugin declarations and outside-home absolute paths, naming the winning owner in the report (off by default in this release, leaving existing behavior unchanged; enabling it prevents duplicate entries across overlapping sources).
-- 恢复过程新增区域级暂存与写后完整性复核模式：先在暂存区写完并校验每一块内容，提交时同一区域内一旦中途失败即整体回退，不留下「半新半旧」的混合状态（本版默认关闭，恢复路径与上一版一致；开启后恢复期间会临时多占一份待恢复数据的磁盘空间）。
-  Added per-area staged recovery with post-write verification: payloads are staged and verified before commit, and any mid-area failure rolls that area back cleanly instead of leaving a half-updated directory (off by default in this release, keeping existing restore behavior unchanged; enabling it temporarily uses up to double disk space for the restored files).
-- 插件数据报告不再静默吞掉漂移与配置读取异常：插件卸载后原声明目录仍留在磁盘上时，导出报告会点名提示「数据仍在但未纳入本次备份」；声明里写错的枚举值、拼错的字段名以及按插件配置文件解析目录时的七类读取失败，都会给出具体原因并安全回退到默认声明路径继续收集。
-  Plugin-data reports no longer silently swallow drift or config-read failures: when an uninstalled plugin's data directory remains on disk, exports now warn that the data is still there and excluded; invalid declaration fields, misspelled unknown keys, and all seven failure causes when reading a plugin's dynamic path config now surface distinct warnings while falling back safely to the declared default path.
+- **同步单个对象上限 64 MiB**：超出的对象立刻报错并写明超了多少，不会被硬塞进内存——一个超大附件拖不到整个后台。
+  **Single synced objects are capped at 64 MiB**: an oversized object is refused right away with the actual size instead of being loaded into memory, so one huge attachment cannot drag the whole backend down.
 
 ### 🐛 修复 · Fixed
 
-- **产物库左侧的时间线竖轴与悬停高亮现在完整覆盖整行**：无论条目收起还是展开详情，各色点之间的竖线不再在行间或展开区断开，鼠标悬停时的背景高亮也会完整覆盖左侧时间线列。
-  **The artifact library's vertical timeline axis and row hover highlight now span each row cleanly**: the connecting line between colored dots stays continuous across both collapsed and expanded rows, and hover shading covers the left timeline column as well.
+- **产物库三处毛病一起收**：行内时间线竖轴与悬停高亮完整覆盖整行；每一行都能展开详情（以前展开键被「导入」按钮压住，点它就是点导入）；空着时的说明改成「暂无产物」并说清这一页汇总了什么。
+  **Three artifact-library fixes**: the vertical timeline axis and row hover shading span each row cleanly, every row expands its details (the control used to sit under the "Import" button, so clicking it ran an import), and the empty state now says there are no artifacts yet and what this page gathers.
 
-- **「选择要导出的内容」弹窗不再在分区树上方压一条红字错误**：另一个导出 / 导入正在跑时读取清单会失败，以前这段整段错误会盖住列表、还会把「另一项操作正在跑」说成一次读取失败；现在失败只落在对应分区行上（「读取失败 · 将整体导出」），弹窗布局保持不动。
-  **The "Choose what to export" dialog no longer puts a red error banner above the section tree**: when another export or import is running, listing the sections fails, and that block used to cover the list and report "another operation is running" as a read error; the failure now shows only on the affected section rows ("Read failed · will export whole section"), and the dialog layout stays put.
+- **导出选择器不再把错误横幅压在分区树上**：另一个导出或导入正在跑时，失败只落在对应分区行上（「读取失败 · 将整体导出」），弹窗布局保持不动，也不会再把「另一项操作正在跑」说成一次读取失败。
+  **The export picker no longer puts an error banner over the section tree**: when another export or import is running, the failure shows only on the affected section rows and the dialog layout stays put, instead of reporting "another operation is running" as a read error.
 
-- **产物库的每一行现在都能展开**：以前展开键被行内的「导入」按钮压住，点它其实点到了导入，24 行全部展不开；现在详情稳定展开在本行下方，点整行也能开合。
-  **Every artifact row now expands**: the expand control used to sit underneath the row's "Import" button, so clicking it triggered import instead and no row in the library could open; details now open below the row, and clicking the row itself toggles it too.
+- **恢复面板的写盘不再互相堵死，也不再假报**：互斥从一把全局锁改为按目标分组——磁盘清理在跑时仍能回收残留锁，反过来也一样，而写同一处的动作仍严格排队，每个按钮只在自己那组在跑时转圈；残留锁没真正移除时不再报「已回收」，崩溃归因或救援状态读不到时改为可见错误加重试。
+  **Recovery-panel writes no longer block each other, and no longer overstate success**: exclusion is per target group — disk cleanup and stale-lock recovery can run side by side while actions writing the same place still queue, and each button shows progress only for its own group; a lock that was not actually removed no longer reports success, and failing to read crash attribution or rescue status surfaces a visible error with retry.
 
-- **当前运行中的档案不再显示「重命名」按钮**：宿主的改名对当前档案一律拒绝（同一个进程正在用它），点开、填名、提交只会得到一句失败；现在这一行不给这个入口，想看细节仍可点开只读详情，删除自己的出口也照旧保留。
-  **The running profile no longer offers "Rename"**: the host always rejects renaming the profile the current process runs on, so the entry opened a form that could never succeed; it is now omitted for that row, while read-only details and the "delete this profile" path stay available.
+- **关于页三处**：「已更新到 vX，待重启」的提示跨挂载保留，重开不会再走一遍注定失败的安装；CLI 安装命令与四条救援命令都能复制；「检查更新」会说明上次检查时间以及是否来自缓存。
+  **Three About-page fixes**: the "updated to vX, restart pending" notice survives closing the panel instead of re-offering an install that cannot succeed, the CLI install command and the four rescue commands are copyable, and "Check for updates" says when it last checked and whether the answer came from cache.
 
-- **恢复面板的写盘动作不再互相堵死，也不会两个同时写同一处**：互斥从「一把全局锁」改成按目标分组——磁盘清理在跑时仍能回收环境锁，反过来也一样；而写同一处的动作（会话修复 / 布局归位 / SAFE MODE 与锁回收 / 回滚台账）仍严格排队，且每个按钮只在**自己那组**在跑时转圈，不再出现「另一个动作一登记，前一个按钮就变回可点」。
-  **Recovery-panel writes no longer block each other, and no longer race on the same target**: exclusion is now per target group instead of one global lock — disk cleanup and lock recovery can run side by side, while actions that write the same place (session repair, layout relocation, safe-mode/lock recovery, rollback ledger) still queue strictly; each button shows progress only for its own group, so an earlier button no longer becomes clickable again when another action starts.
+- **档案页五件事说清楚**：档案名不合法时给出具体判据而不是英文码；详情里的档案目录可一键复制；复制失败说「已回滚，磁盘上不留半套副本」、删除失败说「档案仍在磁盘上」；当前运行中的档案不再给「重命名」入口（宿主的改名一律拒绝它），但只读详情与删除自己的出口照旧保留；勾了「仍要删除当前档案」就真的能删，删其他运行中的档案仍被拒。
+  **Five things on the profiles page are now stated plainly**: an invalid name gives the concrete rule instead of an error code, the profile directory is copyable, a failed copy says it was rolled back and a failed delete says the profile is still on disk, the running profile no longer offers "Rename" (the host always refuses it) while read-only details and the "delete this profile" path stay available, and deleting the current profile actually works once you tick the confirmation (other running profiles are still refused).
 
-- **关于页「已更新到 vX，待重启」的提示不再关面板就丢**：现在跨挂载保留，重开不会又弹「立即更新」再走一遍注定失败的安装。
-  **The about page's "updated to vX, restart pending" notice now survives closing the panel**: it is kept across mounts, so reopening no longer re-offers an install that cannot succeed.
-- **关于页的 CLI 安装命令与 4 条救援命令现在都能复制**：此前只能手选。
-  **The CLI install command and the four rescue commands on the about page are now copyable**: previously they had to be selected by hand.
-- **关于页「检查更新」现在说明上次检查时间与是否来自缓存**：10 分钟缓存内不再让人误以为刚刚查过。
-  **"Check for updates" now shows when it last checked and whether the answer came from cache**: within the 10-minute cache window it no longer looks like a fresh check.
-- **档案名不合法时给出具体判据，不再显示英文码**：现在会说清「不能为空 / 不能含 `/` / 最长 64 字符」等具体规则——此前显示 `invalidNameInput`。
-  **Invalid profile names now state the actual rule instead of an error code**: you get the concrete reason (cannot be empty, no `/`, at most 64 characters) instead of `invalidNameInput`.
-- **环境页的会话格式版本风险不再整列沉默**：基准改为取本实例回传的格式版本，不再从当前档案自己的 `node_modules` 推导——当前档案没装依赖时，风险提示会正常出现。
-  **Session-format version risk in the environment page no longer goes silent**: the baseline now comes from this instance's reported format version instead of being derived from the current profile's own `node_modules`, so the risk column still shows when that profile has no dependencies installed.
-- **「运行状态」里由其他实例启动的档案可以复制端口**：不再只是死文本，端口号可一键复制（不伪造一个打不开的链接）。
-  **Profiles started by another instance can now copy their port**: instead of a dead label, the port is copyable (no fake link is invented).
-- **详情里的档案目录可以一键复制**：与同页其它可复制文本一致，长路径不必手抄。
-  **The profile directory in the detail dialog is copyable**: consistent with the other copyable values on the page, so long paths no longer need hand-copying.
-- **回滚点台账的保留上限提示不再写死数字**：宿主调过上限时，界面跟随真实配置（缺省才回落默认值）——此前一直显示编译期的「每会话 20 / 全局 50」，用户会按错数字判断该删哪些。
-  **The rollback ledger's retention hint no longer hardcodes its numbers**: when the host changes the limits the UI follows the real configuration (falling back to defaults only when absent) — previously it always showed the compile-time 20 / 50, so users judged what to delete against the wrong numbers.
-- **档案复制与删除失败不再显示英文码或裸系统错误**：复制失败现在说「复制失败：已回滚，磁盘上不留半套副本」并附原因；删除失败说「档案仍在磁盘上」——此前两者分别显示 `copyFailed: EACCES…` 和 `EPERM…`，用户不知道发生了什么。
-  **Profile copy and delete failures no longer show raw error codes or bare system errors**: a failed copy now says the copy was rolled back and leaves nothing half-written, and a failed delete says the profile is still on disk — previously these surfaced as `copyFailed: EACCES…` and `EPERM…`.
-- **磁盘占用卡不再把「遗留数据」算出来却不显示**：旧检查点库这类插件已不再读取的目录现在单独成组列出，并说明不随清理删除、不计入上方合计——此前用户只看到「总计很小但磁盘在涨」。
-  **The disk usage card no longer computes leftover data without showing it**: directories plugins no longer read (such as the old checkpoints store) are listed as their own group with a note that cleanup does not remove them and they are excluded from the total — previously the card just looked too small while the disk kept growing.
-- **迁移历史页对损坏条目不再只给计数**：现在逐条列出文件名，并说明插件不读取也不删除这些文件、需要手动清理。
-  **Corrupted migration-history entries are no longer just a count**: each file name is listed, with a note that the plugin neither reads nor deletes them and cleanup is manual.
-- **恢复面板两处诚实性修正**：残留锁「未真正移除」时不再报「已回收」并给出宿主原因；崩溃归因与救援状态读取失败时不再静默消失，改为可见错误 + 重试。
-  **Two honesty fixes in the recovery panel**: a stale lock that was not actually removed no longer reports success and shows the host's reason; failing to read crash attribution or rescue status now surfaces a visible error with retry instead of silently dropping the whole block.
-- **迁移历史页的「导出 JSON」不再只提示成功却不生成文件**：现在真的下载带时间戳的 `.json` / `.md`，失败就在页内报错并可重试。
-  **"Export JSON" on the migration history page no longer claims success without producing a file**: it now downloads a timestamped `.json` / `.md`, and a failure is reported in the page with a retry.
-- **迁移历史页导出的内容现在和屏幕上看到的一致**：屏幕上的「最近 N 条」与搜索词都会带进导出，不再导出另一批条目。
-  **What you export from the migration history page now matches what you see**: the "recent N" window and the search term travel with the export instead of exporting a different set of entries.
-- **环境页的「删除当前档案」不再必然失败**：以前即使勾了「仍要删除当前档案」，也会被「实例正在运行」拦死——而那个实例就是你自己，停止按钮又不存在，等于没有出路。删其他正在运行的档案仍会被拒。
-  **Deleting the current profile from the environment page no longer always fails**: ticking "delete the current profile anyway" used to be blocked by "instance is running" — that instance being yourself, with no stop button to press, which left no way out. Deleting other running profiles is still refused.
-- **恢复面板的写盘动作不再能被并发触发**：任一动作进行中，其余写盘按钮一律禁用，被拒绝的第二个动作连任务体都不执行。
-  **Write actions in the recovery panel can no longer run concurrently**: while one is in flight every other write button is disabled, and a rejected second action does not run its task at all.
-- **导出内容选择器不再并发自撞报错，也不再误报「本次导入已拒绝」**：打开「选择要导出的内容」或展开分区读取清单时，只读预览不再与另一个预览或正在进行的导出互相拒绝（仍与导入/恢复写盘严格互斥）；当操作真正因互斥被拒绝时，提示语现在准确说明持锁方与被拒绝方。
-  **The export content picker no longer collides with itself or misreports "this import was refused"**: read-only previews when opening the content picker or expanding sections no longer refuse one another or an active export (while remaining strictly mutually exclusive with import and restore writes), and busy messages now accurately name both the active operation and the refused one.
-- **自动同步推送传输失败不再误造恢复事故**：自动同步或代理推送遇到网络抖动、超时、鉴权或本机 git 身份缺失等纯外部失败时，不再生成必须人工结案的恢复事项，也不会在下次启动后把全部配置写入锁成保护模式；同时当存在待处理恢复事项但写入实际未被暂停时，顶部横幅不再误报「配置修改已被保护」。（issue #169）
-  **Transient sync push failures no longer create blocking recovery incidents**: when automatic or agent-triggered sync push hits a network drop, timeout, auth error, or missing local git identity, it no longer leaves an active incident that requires manual dismissal or escalates to write-blocking SAFE MODE on the next restart; the top recovery banner also stops claiming configuration writes are paused when writes are not actually blocked.
-- 大于 500 MiB 的备份包不再被自检误判成「已损坏」：备份自检按备份包自己的体积上限（整包 2 GiB）来校验，而不是拿给外部来源准备的更严限额；截断包仍报损坏、缺文件仍报缺失，市场包与外部来源照旧守严格限额。
-  Backups above 500 MiB are no longer reported as corrupt by the self-check: it now applies the bundle's own size ceilings (2 GiB per bundle) instead of the stricter ones meant for external sources, while a truncated archive still reports corruption and a missing file still reports missing.
-- 加密同步通道下，远端已有某个分区、本轮却拿不到它的明文副本时（加密、清单不可见），推送不再「成功」得静默：现在整轮拒绝、点名分区并给出两条出路，不会再上传一份少了它的快照把远端那份抹掉。
-  On an encrypted sync channel, when a section exists remotely but its plaintext copy cannot be obtained this round (encrypted, invisible section list), a push no longer half-succeeds silently: it refuses the whole round, names the sections and offers the two ways out, so a snapshot missing that section can never overwrite the remote copy.
-- 两个插件给自己的数据目录起了同一个稳定标识时，备份里的勾选不再互相串台：勾选状态现在按「包名 + 标识」区分。
-  Two plugins that use the same stable id for a data directory no longer share one tick box: selection is keyed by package name plus id.
-- 声明里某条子规则写错（结尾多一个斜杠、以斜杠开头、含 `..`）不再静默失效：这一项会被丢弃，导出报告会点名是哪个声明、哪个字段、哪一项，最多列 20 条，同一声明的其它规则照常生效。
-  A malformed sub-rule inside a declaration (a trailing slash, a leading slash, `..`) no longer fails silently: that entry is dropped, and the export report names the declaration, the field and the offending value — up to 20 entries — while the rest of the declaration still applies.
-- 记忆数据不再被漏在备份之外：mnemon 的 `data` 与 `documents` 现在默认跟着定时备份与默认导出一起走（此前要手动勾选「第三方插件数据」才会带，勾了又会把壁纸、机器人工作区一起带走）。同一个分区里别的插件数据仍按原样只在显式勾选时收录。（issue #163）
-  Memory data is no longer left out of backups: mnemon's `data` and `documents` now travel with a scheduled backup and a default export (previously you had to tick "third-party plugin data" manually, which also dragged in wallpapers and the bot workspace). Other plugins' data in the same section is still collected only when you tick that section yourself.
-- 插件声明里写 `~/.xxx` 时不再被悄悄收成「家目录下名叫 `~` 的文件夹」：这种写法现在直接判为无效声明、点名跳过，只收真正写下的相对路径。
-  A declaration that writes `~/.xxx` is no longer silently collected as a folder literally named `~` inside your home directory: such a declaration is reported as invalid and skipped, so only paths you really meant get collected.
-- 插件写坏一条数据目录声明时，不再把这个插件的所有目录一起丢掉：只跳过写坏的那一条，同一声明的其它目录照常收集，导出报告会点名是哪条路径、因为什么被跳过。
-  A single malformed data-directory declaration no longer takes the whole plugin down with it: only that one entry is skipped, the rest of the declaration is still collected, and the export report names the path and the reason it was skipped.
-- 同步在「上一轮有分区没落地、而远端已有这些分区的新版本」时不再说谎：不再报成「仍在等冲突裁决」，自动同步也不再把它记成通道故障、不弹连接失败通知，而是单独说明「按设计扣下」；手动强制推送现在真的推得动（并明确告知哪些分区被覆盖），有冲突要走的隔离推送也不再被同一条守卫二次拦下。（issue #158）
-  Sync no longer misreports the case where sections did not fully land last round while the remote already has newer copies: it is no longer described as "still waiting for conflict review", automatic sync no longer records it as a channel failure or raises a connection alert, and the reason is stated as a deliberate hold; a forced push now actually goes through (naming which sections get overwritten), and an isolating push that resolves conflicts is no longer blocked a second time by the same guard.
-- 手动「从远端合并到本机」不再一失败就整批回滚、也不再说不出哪项坏了：确认页上可以关掉「任一项失败时整体回滚」，关掉后已成功写入的分区会保留、失败的分区留到下一轮重试，失败项会逐条列出名称与原因，不再只有一句「导入失败」。
-- 崩溃横幅不再在「说不出原因」的时候建议你回滚：拿不到具体归因时，它现在改成引导你先看诊断与日志，而不是直接推一个可能丢数据的操作；另外启动检查若卡住不再把这次正常启动记成崩溃，超时会把启动状态落成成功，并把卡在哪一步写进日志。（issue #162）
-  The crash banner no longer recommends a rollback when it cannot name the cause: without a specific diagnosis it now points you at diagnostics and logs instead of pushing an operation that can lose data; and a startup check that stalls no longer records a healthy start as a crash — on timeout the boot state is settled as successful and the step it was stuck at goes into the log.
-- 修复了多项声明观测、台账淘汰与跨平台路径问题：插件声明台账读取不再截断 50 条之后的区域、写满时按时间淘汰最旧记录；超过 20 条的声明告警改出「另有 +N 条」汇总并点明覆盖该目录的内置来源及根位置；跨 macOS（NFD）与 Linux（NFC）仅字符组合形态不同的同名文件现在能识别为同一份配置而不改动包内文件名；网络共享路径（UNC）校验可达且跨平台路径越界判定统一按 Windows 路径形状折叠大小写；同时收窄了敏感文件排除与缓存提示的措辞边界。
-  Fixed declaration observability, ledger eviction, and cross-platform path consistency: declaration drift ledgers no longer truncate past 50 areas on read and evict oldest entries by timestamp when full; warnings past 20 items report an explicit "+N omitted" summary and overlapping declarations name the claiming built-in source and root; files differing only by Unicode NFC/NFD normalization between macOS and Linux match identically without changing archive filenames; UNC share paths are now properly checked and cross-platform containment checks apply Windows case folding by path shape; and prose for excluded credentials and cache notes has been narrowed to match exact behavior.
-- **恢复与安全模式状态收敛**：恢复发生崩溃或部分失败后，即便目标文件未被破坏也会进入待核查与安全模式锁定状态直至明确排除异常项，离线救急台恢复现也纳入统一恢复台账，不再留下无记录的半恢复现场。
-  **Recovery settlement and Safe Mode convergence**: After an interrupted or partially failed restore, Safe Mode and recovery locks now remain active even when files appear intact until outstanding issues are resolved, and offline rescue-console restores now record into the unified recovery journal instead of leaving untracked half-restored state.
+- **几处界面数字不再写死或藏起来**：回滚点台账的保留上限提示跟随宿主真实配置，不再显示编译期的固定数字；环境页里插件已不再读取的遗留目录单独成组列出，并说明清理不会删除它们、也不计入合计。
+  **Several on-screen numbers no longer hardcode or hide**: the rollback ledger's retention hint follows the host's real configuration instead of fixed compile-time values, and directories plugins no longer read (such as the old checkpoints store) are listed as their own group with a note that cleanup does not remove them and they are excluded from the total.
+
+- **迁移历史页的导出真的生成文件，而且和屏幕一致**：导出会下载带时间戳的文件，失败当场报错可重试；屏幕上的「最近 N 条」与搜索词一起带进导出；损坏条目逐条列出文件名，并说明插件不读取也不删除、需要手动清理。
+  **Migration-history export produces a real file and matches the screen**: it downloads a timestamped file with an in-page error and retry on failure, the "recent N" window and search term travel with the export, and corrupted entries are listed by name with a note that the plugin neither reads nor deletes them.
+
+- **崩溃横幅不再在你回滚时瞎指路**：拿不到具体归因时改为引导先看诊断与日志，不再推一个可能丢数据的操作；启动检查卡住也不再把这回正常启动记成崩溃——超时会把启动状态落成成功，并把卡在哪一步写进日志。（issue [#162](https://github.com/xiajiajun516/dsh-config-manager/issues/162)）
+  **The crash banner no longer points at a rollback it cannot justify**: without a specific diagnosis it points you at diagnostics and logs instead of pushing an operation that can lose data, and a stalled startup check no longer records a healthy start as a crash — on timeout the boot state settles as successful and the stuck step goes into the log. (issue [#162](https://github.com/xiajiajun516/dsh-config-manager/issues/162))
+
+- **同步不再假成功，也不再假报故障**：上一轮有分区没落地而远端已有新版本时，不再说成「仍在等冲突裁决」，自动同步不把它记成通道故障，手动强制推送真的推得动并说明覆盖了哪些分区（issue [#158](https://github.com/xiajiajun516/dsh-config-manager/issues/158)）；自动同步或代理推送遇到网络抖动、超时、鉴权失败这类纯外部故障时，不再生成必须人工结案的恢复事项、也不会把下次启动锁进保护模式，顶部横幅不再误报「配置修改已被保护」。（issue [#169](https://github.com/xiajiajun516/dsh-config-manager/issues/169)）
+  **Sync no longer half-succeeds or invents incidents**: when sections did not fully land last round while the remote already has newer copies, it is no longer described as waiting for conflict review, automatic sync does not record it as a channel failure, and a forced push actually goes through and names the sections it overwrote (issue [#158](https://github.com/xiajiajun516/dsh-config-manager/issues/158)); a network drop, timeout or auth failure on an automatic or agent-triggered push no longer leaves an incident requiring manual dismissal or escalates to write-blocking protection on the next start, and the banner stops claiming writes are paused when they are not. (issue [#169](https://github.com/xiajiajun516/dsh-config-manager/issues/169))
+
+- **加密通道下拿不到明文副本的分区，推送整轮拒绝**：远端已有某分区、本轮却读不到它的明文（加密、清单不可见）时，推送不再「成功」得静默——整轮拒绝、点名分区并给出两条出路，不会再上传一份少了它的快照把远端那份抹掉。（issue [#166](https://github.com/xiajiajun516/dsh-config-manager/issues/166)）
+  **On an encrypted channel a push refuses the whole round when a section's plaintext cannot be obtained**: it no longer half-succeeds silently — it refuses, names the sections and offers two ways out, so a snapshot missing that section can never overwrite the remote copy. (issue [#166](https://github.com/xiajiajun516/dsh-config-manager/issues/166))
+
+- **大于 500 MiB 的备份包不再被自检误判成损坏**：自检按整包自己的体积上限校验，截断包仍报损坏、缺文件仍报缺失，市场包与外部来源照旧守更严的限额。
+  **Backups above 500 MiB are no longer reported as corrupt by the self-check**: it applies the bundle's own size ceiling, while a truncated archive still reports corruption and a missing file still reports missing; market bundles and external sources keep their stricter limits.
+
+- **两个插件用同一个标识时勾选不再串台，声明观测也不再丢**：勾选状态按「包名 + 标识」区分；插件声明台账不再丢掉 50 条之后的区域、写满时按时间淘汰最旧记录，超量告警改出「另有 +N 条」汇总；仅在 Unicode 组合形态上不同的同名文件在 macOS 与 Linux 之间能认出是同一份配置，网络共享路径与跨平台越界判定也统一了口径。
+  **Two plugins sharing one id no longer share a tick box, and declaration tracking stops losing entries**: selection is keyed by package plus id, the declaration ledger keeps areas past the first 50 and evicts the oldest by time when full with a "+N more" summary, files differing only in Unicode normalization match across macOS and Linux, and UNC shares and cross-platform containment now apply one consistent rule.
+
+- **恢复与安全模式的收尾更严**：恢复崩溃或部分失败后，即便目标文件看起来完好也会保持待核查与保护状态，直至明确排除异常项；离线救援台的恢复也记进同一份台账，不再留下无记录的半恢复现场。
+  **Recovery and safe-mode settlement are stricter**: after an interrupted or partially failed restore, protection stays on until outstanding items are explicitly cleared even when files look intact, and offline rescue-console restores now record into the same journal instead of leaving untracked half-restored state.
 
 ### 🔐 安全 · Security
 
-- 恢复前的完整性校验不再依赖调用方传参：每次生成恢复计划都会先证明「快照里的字节与元数据一致」，快照根目录缺省从快照所在目录的上一级推导；旧的快照（没有 manifest）仍按既有口径、显式确认后可恢复。
-  Restoring no longer relies on the caller supplying the snapshot root: every restore plan first proves the snapshot's bytes match its metadata, deriving the root from the snapshot directory's parent when none is given; legacy snapshots without a manifest keep their existing explicit-confirmation path.
-- 插件数据里的令牌文件（如 `agent-token.txt`）不再进包：此前只挡得住 `token.json` 这类固定文件名，换个名字就会把令牌打进备份包。
-  Token files inside plugin data (such as `agent-token.txt`) are no longer packed: previously only fixed names like `token.json` were blocked, so a differently named token could end up in a backup bundle.
-- 备份包不再把目录里的令牌与私钥原样带走：技能等目录中的 `.json` / `.yaml` / `.toml` / `.env` 文本文件会先在包内把密钥值换成占位符，`.md` / `.txt` 这类改不了的文件只要命中就整份不进包；OAuth 凭据文件（如 `oauth.json`）与 `credentials*.json` 默认不进包。报告会逐条列出被脱敏、被跳过或因此跳过整份的路径与原因，不再出现「包里带着可用令牌、报告却说没敏感内容」。勾选「连凭据一起加密导出」时这条规则让路：这些文件会随加密包逐字带走，因为你已经选择用密码保管它们。（issue #164）
-  A backup bundle no longer carries tokens and private keys around verbatim: text files such as `.json` / `.yaml` / `.toml` / `.env` inside skills and other folders get their secret values replaced with placeholders before they are packed, and files that cannot be rewritten safely — `.md` / `.txt` — are left out entirely when they match. OAuth credential files (such as `oauth.json`) and `credentials*.json` are excluded by default. The report lists every redacted path, every skipped file and its reason, so a bundle can no longer hold a usable token while the report claims there is nothing sensitive in it. Tick "include credentials, encrypted" and this rule steps aside: those files travel verbatim inside the encrypted bundle, because you already chose to protect them with a password.
+- **明文备份与同步快照都不再带可用令牌**：技能等目录里的文本文件在进包或上行之前先把密钥值换成占位符，`.md` / `.txt` 这类改不了的文件只要命中就整份不进包，OAuth 凭据文件与 `credentials*.json` 默认不进包；无论走哪条同步入口（推送、合并落地、本地改动比对），实际传上去的字节与报告一致。（issue [#164](https://github.com/xiajiajun516/dsh-config-manager/issues/164) / [#165](https://github.com/xiajiajun516/dsh-config-manager/issues/165)）
+  **Plaintext bundles and sync snapshots no longer carry usable tokens**: text files inside skills and other folders get their secret values replaced with placeholders before packing or upload, files that cannot be rewritten safely (`.md` / `.txt`) are left out entirely when they match, OAuth credential files and `credentials*.json` stay out by default, and whichever sync path runs — push, landing a merge, or the local-changes comparison — the bytes that travel match what the report says. (issue [#164](https://github.com/xiajiajun516/dsh-config-manager/issues/164) / [#165](https://github.com/xiajiajun516/dsh-config-manager/issues/165))
 
-- 备份里不再出现「以链接名义带走的凭据文件」：目录里的符号链接 / 快捷方式如果指向 `~/.ssh/id_rsa`、`.credentials.yaml` 这类凭据文件，收集时整条跳过，不再把目标内容顶着链接自己的名字收进包；界面导出与离线 `dcm` 备份走同一判据、同一份链接清单，报告会点名是哪条链接、为什么没进备份。普通链接照旧跟随。
-  A backup no longer carries a credential file under a link's own name: when a symlink or shortcut points at a credential file such as `~/.ssh/id_rsa` or `.credentials.yaml`, the link is skipped at collection time instead of packing the target's contents under the link's name; the GUI export and the offline `dcm` backup use the same criterion and the same link inventory, and the report names each skipped link and why. Ordinary links are still followed.
-- 恢复写盘前会在执行那一刻再次复查目标及中间目录是否被替换成链接，命中风险立即中止该项并标为待处理；同时恢复与导出/导入共用同一把互斥锁，正在导出或导入时发起恢复会立即提示忙，不再并发写出半截快照。
-  Restore now re-checks right before writing that neither the target nor an intermediate directory was swapped for a link, halting and flagging that item immediately if unsafe; restore also shares the exclusive lock with export and import so concurrent runs fail fast as busy instead of writing torn state.
+- **私钥与凭据文件无论放在哪都不进包，顶着链接名义也不行**：SSH 私钥、证书与密钥库、`.env` 与 `credentials.*` 这类文件在哪个分区都排除，目录里指向它们的符号链接与快捷方式整条跳过（普通链接照旧跟随），界面导出与离线备份共用同一份判据和链接清单；加密包里「按文件名就知道是私钥」的文件会让报告如实写明含敏感内容；导入也不再把这类型私钥写回本机。
+  **Private keys and credential files stay out of bundles wherever they sit, including under a link's name**: SSH private keys, certificates and keystores, `.env` and `credentials.*` are excluded from every section, a symlink or shortcut pointing at them is skipped at collection time (ordinary links are still followed) with the GUI export and the offline backup sharing one criterion and one link inventory; a file that is a private key by name now makes an encrypted bundle's report say it contains secrets; and import no longer writes such keys back to this machine.
 
-- 加密备份里「按文件名就知道是私钥」的文件，现在会让报告如实写明「本包含有秘密」：此前只有内容里能扫出令牌才会置位，包里躺着 `id_rsa` 或 `*.p12` 容器时报告仍说没有敏感内容。
-  In an encrypted backup, a file that is a private key by name now makes the report say the bundle contains secrets: previously only a token the scanner could read set that flag, so a bundle holding `id_rsa` or a `*.p12` container still claimed to contain nothing sensitive.
-- **导出与配置写入并发锁护栏**：手动/定时导出、离线命令行备份（含只读预演除外）以及备份计划与同步配置的写入现均受全局环境互斥锁保护，导出超时后仍会等待后台写完并清理临时明文包再放锁，检测到 DSH 正在运行时离线备份默认拒绝写入。
-  **Global concurrency locks for exports and config writes**: Exports, offline CLI backups (except read-only dry runs), and small writes for backup schedules and sync configuration now share the global environment lock; timed-out export requests hold the lock until background writes finish and temporary plaintext archives are cleaned up, and offline CLI backups refuse to write while DSH is running.
-- **写入期符号链接拦截与同步配置保护**：导入文件类配置时在写盘落点同样拒绝写入符号链接目标以防越界写穿；备份导入与快照恢复现均禁止覆盖同步设置及云同步配置；离线命令行备份现也会对明文包内的文件分区秘密进行脱敏，并在加密备份时如实标记包内含敏感内容。
-  **Write-time symlink rejection, sync config protection, and CLI backup secret sanitization**: Importing file collections now rejects symlink targets at write time to prevent out-of-bounds overwrites, both bundle import and snapshot restore block overwriting sync and cloud-sync configuration files, and offline CLI backups now sanitize file-section secrets in plaintext archives and accurately report when encrypted backups carry secrets.
-
-- 同步快照也不再带着明文令牌：技能等目录里的文本文件在推给远端之前同样先脱敏，`.md` / `.txt` 这类改不了的只要命中凭据就整份不上行，OAuth 凭据文件与 `credentials*.json` 一概不进快照；无论走哪条同步入口（推送、合并落地、本地改动比对），实际传上去的字节与报告一致。（issue #165）
-  Sync snapshots no longer carry plaintext tokens either: text files inside skills and other folders are redacted before they are pushed, files that cannot be rewritten safely (`.md` / `.txt`) are left out of the upload entirely when they match, and OAuth credential files and `credentials*.json` never enter a snapshot; whichever sync path runs — push, landing a merge, or the local-changes comparison — the bytes that travel match what the report says.
+- **恢复与导入的写盘保护**：恢复在写盘那一刻复查目标及中间目录是否被换成链接，命中风险立即中止该项并标记待处理；导入文件类配置时同样拒绝写入链接目标；导入与恢复都不再能覆盖同步设置与云同步配置；手动与定时导出、离线备份（只读预演除外）、备份计划与同步配置的写入共用一个环境互斥锁，导出超时也会等后台写完并清掉临时明文包再放锁。
+  **Write-time protection for restore and import**: restore re-checks right before writing that neither the target nor an intermediate directory was swapped for a link, halting and flagging that item if unsafe; importing file collections also rejects symlink targets; neither import nor restore can overwrite sync and cloud-sync configuration; and exports, offline backups (except read-only dry runs), backup schedules and sync-config writes share one environment lock, where a timed-out export waits for its background write and cleans up temporary plaintext archives before releasing it.
 
 ### 🗑️ 移除 · Removed
 
-- 产物库里不再出现「置顶」：快照行没有置顶徽章、展开后也没有「置顶：是/否」那一行 —— 这个动作早就下线了，留着痕迹只会让人以为点了有用。
-  The artifact library no longer shows "Pinned": snapshot rows carry no pinned badge and the expanded details no longer list a pinned state, because the action itself was retired long ago and the leftover traces only suggested it still did something.
+- **产物库里不再出现「置顶」**：快照行没有置顶徽章、展开后也没有「置顶：是/否」那一行——这个动作早就下线了，留着痕迹只会让人以为点了有用。
+  **The artifact library no longer shows "Pinned"**: snapshot rows carry no pinned badge and the expanded details no longer list a pinned state, because the action itself was retired long ago and the leftover traces only suggested it still did something.
 
-- 不再把 dsh-ops 的 `~/.fastctx/` 当作插件数据采集：那是它早期后台组件留下的旧目录，当前版本从不读写它，收进备份只会带上一份永不更新的旧数据。
-  `~/.fastctx/` is no longer collected as dsh-ops plugin data: it is a leftover from its earlier background component, the current version never reads or writes it, and packing it only carried a copy of stale data.
+- **不再把 dsh-ops 的 `~/.fastctx/` 当作插件数据采集**：那是它早期后台组件留下的旧目录，当前版本从不读写它，收进备份只会带上一份永不更新的旧数据。
+  **`~/.fastctx/` is no longer collected as dsh-ops plugin data**: it is a leftover from its earlier background component, the current version never reads or writes it, and packing it only carried a copy of stale data.
 
 ## [0.13.0] - 2026-11-29
 

@@ -1,6 +1,6 @@
 # 插件数据目录声明 `dsh.dataDirs`
 
-> **语言 / Language**：中文 | [English](./plugin-data-declaration.en.md)
+> **语言 / Language**：中文（本协议只维护中文版；原英文镜像已删除，见 `docs/audits/agent-context-audit-2026-12-12.md` §7）
 >
 > **协议版本：`dsh.dataDirsVersion = 1`（MVP 公共协议基线）**。协议版本与 DSH 软件版本独立治理：未写 `dsh.dataDirsVersion` 时默认按 `1` 解释，未知版本会被宿主与离线校验器明确拒绝（错误码 `unsupported-protocol-version`）。
 >
