@@ -91,6 +91,7 @@ export function sectionFromItemId(itemId: string): SectionId | 'other' {
   if (itemId.startsWith('workspace:')) return 'workspaces';
   if (itemId.startsWith('secret:')) return 'credentialsStatus';
   if (itemId.startsWith('skills:')) return 'skills';
+  if (itemId.startsWith('sharedAgents:')) return 'sharedAgents';
   if (itemId.startsWith('agentPresets:')) return 'agentPresets';
   if (itemId.startsWith('agentInstructions:')) return 'agentInstructions';
   if (itemId.startsWith('pluginFiles:')) return 'pluginFiles';

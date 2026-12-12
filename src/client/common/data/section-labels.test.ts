@@ -29,6 +29,7 @@ const ALL_SECTIONS: readonly SectionId[] = [
   'credentialsStatus', 'secrets', 'sessions', 'self',
   'pluginData', 'pluginAssets', 'attachments',
   'extras',
+  'sharedAgents',
 ]
 
 test('UI-08 分区显示名：每个 SectionId 都有 zh/en 文案，且不复用同一个键', () => {

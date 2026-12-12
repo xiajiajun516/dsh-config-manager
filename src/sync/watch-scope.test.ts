@@ -128,3 +128,11 @@ test('targetAbsPath：home + posix 相对路径还原成本机绝对路径', () 
   assert.ok(target !== undefined);
   assert.equal(targetAbsPath(HOME, target!), path.join(HOME, 'profiles', 'web', 'patches'));
 });
+
+test('buildWatchTargets + targetAbsPath：给出 osHomeDir 时递归监听 ~/.agents', () => {
+  const osHome = path.join('C:', 'Users', 'alice');
+  const targets = buildWatchTargets({ homeDir: HOME, osHomeDir: osHome });
+  const agentsTarget = targets.find((t) => t.relPath === '.agents');
+  assert.ok(agentsTarget !== undefined && agentsTarget.root === 'osHome' && agentsTarget.kind === 'dir' && agentsTarget.recursive);
+  assert.equal(targetAbsPath(HOME, agentsTarget!, osHome), path.join(osHome, '.agents'));
+});

@@ -114,6 +114,7 @@ const CATEGORY_DESCRIPTION_KEY: Record<Exclude<SectionId, 'secrets'>, UiTextKey>
   mcp: 'export.category.mcp',
   prompts: 'export.category.prompts',
   skills: 'export.category.skills',
+  sharedAgents: 'export.category.sharedAgents',
   agentPresets: 'export.category.agentPresets',
   agentInstructions: 'export.category.agentInstructions',
   workspaces: 'export.category.workspaces',
