@@ -139,6 +139,8 @@ export interface RunPendingReport {
   /** 交回队列等退避的条数（可重试）。 */
   readonly retried: number;
   readonly stopped: 'idle' | 'limit' | 'aborted';
+  /** 仅当本轮为 pull 且远端尚未初始化 v2 清单（`remote.status === 'missing'`）时置 true，供前端平滑回退到 v1 合并向导。 */
+  readonly remoteMissing?: boolean;
 }
 
 /** 默认单轮上限。做成常量而不是散落魔数：调用方可用 `maxTasks` 覆盖。 */

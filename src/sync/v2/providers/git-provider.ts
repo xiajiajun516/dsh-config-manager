@@ -104,6 +104,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
   private readonly timeoutMs: number;
   private readonly commitMessage: string;
   private branch: string | undefined;
+  private lastFetchAtMs = 0;
   private signal: AbortSignal | undefined;
 
   constructor(options: GitProviderOptions) {
@@ -166,6 +167,10 @@ export class GitProvider implements SyncProvider, DetailedListing {
         }
         this.branch = name;
       }
+      // 同一轮多分区连续 connect() 时避免重复跑 sparse-checkout / git fetch（10 s TTL 复用本轮已拉取状态）
+      const nowMs = Date.now();
+      if (nowMs - this.lastFetchAtMs < 10_000) return;
+
       // P1-05：若工作副本启用了 sparse-checkout（v1 克隆），确保 objectsRoot 已纳入 cone，
       // 避免首次 pull/diff 时因目录未检出而误判远端 missing。
       const sparseFlag = await this.tryGit(['config', '--get', 'core.sparseCheckout']);
@@ -183,6 +188,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
           }
         }
       }
+      this.lastFetchAtMs = Date.now();
     });
   }
 

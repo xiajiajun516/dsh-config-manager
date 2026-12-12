@@ -328,7 +328,7 @@ test('e) 多分区 pull 且远端 missing：全部 PASS 不触发 remote-vanishe
   try {
     await runtime.enqueue({ sections: ['settings', 'ui'], direction: 'pull' })
     const report = await runtime.runOnce()
-    assert.deepEqual(report, { claimed: 2, succeeded: 2, failed: 0, retried: 0, stopped: 'idle' })
+    assert.deepEqual(report, { claimed: 2, succeeded: 2, failed: 0, retried: 0, stopped: 'idle', remoteMissing: true })
     assert.equal(harness.provider.writes(), 0, 'pull 绝不写远端')
     assert.equal(await runtime.baseline(), null, '远端 missing 时 pull 不得写本机基线')
   } finally {

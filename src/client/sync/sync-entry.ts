@@ -74,6 +74,7 @@ export type SyncV2RunSummary =
   | { kind: 'unavailable'; reason: string }
   | { kind: 'busy' }
   | { kind: 'idle' }
+  | { kind: 'remote-missing' }
   | { kind: 'rejected'; failed: number }
   | { kind: 'conflict'; failed: number }
   | { kind: 'failed'; succeeded: number; failed: number; retried: number }
@@ -121,6 +122,7 @@ export function summarizeSyncV2Run(signal: SyncV2RunSignal): SyncV2RunSummary {
     }
     return { kind: 'failed', succeeded: report.succeeded, failed: report.failed, retried: report.retried }
   }
+  if (report.remoteMissing === true) return { kind: 'remote-missing' }
   if (report.succeeded > 0) return { kind: 'succeeded', succeeded: report.succeeded }
   return { kind: 'idle' }
 }
@@ -203,6 +205,8 @@ export function describeSyncV2Run(
     case 'busy':
       return { tone: 'info', text: t('toast.syncV2Busy') }
     case 'idle':
+      return { tone: 'info', text: t('toast.syncV2Idle') }
+    case 'remote-missing':
       return { tone: 'info', text: t('toast.syncV2Idle') }
     case 'rejected':
       return { tone: 'error', text: t('toast.syncV2Rejected') }

@@ -809,6 +809,12 @@ export function useSyncPanelController(
     try {
       await persistDecryptPassword(channel)
       const call = await runV2SyncAndClassify(api, sections, { direction: 'pull' })
+      // 方案 A 平滑兼容：远端尚无 v2 清单时，自动回退到 v1 合并确认向导（有旧 v1 快照可直接拉回本机，纯空仓则引导先推送）
+      if (call.summary.kind === 'remote-missing') {
+        setSyncPhase(null)
+        await runSync()
+        return
+      }
       const notice = describeSyncV2Run(call.summary, t)
       if (notice.tone === 'ok') toast.ok(notice.text)
       else if (notice.tone === 'info') toast.info(notice.text)

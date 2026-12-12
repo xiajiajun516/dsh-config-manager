@@ -358,6 +358,8 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
         { manifest: ManifestV2; wroteRemote: boolean; initialManifestExpected: ExpectedCurrent }
       >()
       const lastRemoteByTask = new Map<string, OrchestratorObservation>()
+      let sawPullRemoteMissing = false
+      let sawAnyNonPullOrRemoteOk = false
       // P2-01：按单条任务（单分区）隔离撤销账本 txId，任务成功后立即 commitTx(.done)，
       // 避免多分区中某一条失败导致前序已改写本机的分区整轮失去撤销能力。
       let currentTaskLedger: { txId: string; seq: number; records: number } | undefined
@@ -425,7 +427,11 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
             lastRemoteByTask.delete(task.id)
             if (result.verdict !== 'PASS' || !result.baselineComplete) return
             // pull 且远端没有 v2 清单 ⇒ 双方未达成一致（远端为空且本轮只读），不得写本机基线
-            if (result.direction === 'pull' && remoteObs?.status !== 'ok') return
+            if (result.direction === 'pull' && remoteObs?.status !== 'ok') {
+              if (remoteObs?.status === 'missing') sawPullRemoteMissing = true
+              return
+            }
+            sawAnyNonPullOrRemoteOk = true
             const sectionId = sectionOfTask(task)
             if (sectionId === null) return
             const existingGroup = pendingByGroup.get(task.groupId)
@@ -455,6 +461,9 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
             await writeGuarded(provider, manifestKey, writeManifestV2(entry.manifest), entry.initialManifestExpected)
           }
           await store.write(targetGroupId, entry.manifest)
+        }
+        if (sawPullRemoteMissing && !sawAnyNonPullOrRemoteOk && report.failed === 0 && report.retried === 0) {
+          return { ...report, remoteMissing: true }
         }
         return report
       } finally {

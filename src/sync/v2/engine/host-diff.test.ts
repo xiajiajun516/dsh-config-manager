@@ -10,7 +10,7 @@ import test from 'node:test';
 
 import type { SyncProvider } from '../contracts.ts';
 import { makeManifest } from '../coordinator/test-fixtures.ts';
-import { makeHostDiffDeps } from './host-diff.ts';
+import { makeHostDiffDeps, resolveHostProviderSpec } from './host-diff.ts';
 import type { HostCredentialPort } from './host-diff.ts';
 
 async function makeSyncDir(): Promise<string> {
@@ -124,6 +124,26 @@ test('配置正常 ⇒ observe 返回三态之一，且 provider 的底层错误
     const view = await source.observe(null);
     assert.ok(['ok', 'missing', 'corrupt'].includes(view.remote.status));
     assert.equal(JSON.stringify(view).includes('secret-value'), false);
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
+});
+
+test('git 通道配置了 subdir ⇒ objectsRoot 自动落入 <subdir>/objects（不污染仓库根目录）', async () => {
+  const syncDir = await makeSyncDir();
+  try {
+    await writeFile(
+      join(syncDir, 'sync-config.json'),
+      JSON.stringify({ schemaVersion: 4, transport: 'git', git: { repoUrl: 'https://example.com/repo.git', subdir: 'backup/dsh' } }),
+      'utf8',
+    );
+    const spec = await resolveHostProviderSpec({
+      syncDir,
+      credentials: credentials({}),
+      gitWorkdir: join(syncDir, 'work'),
+    });
+    assert.ok(spec !== null && spec.kind === 'git');
+    assert.equal(spec.objectsRoot, 'backup/dsh/objects');
   } finally {
     await rm(syncDir, { recursive: true, force: true });
   }

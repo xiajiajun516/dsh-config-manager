@@ -147,7 +147,13 @@ async function specOf(
       if (options.gitWorkdir === undefined) {
         throw new SyncV2SourceError('provider-unavailable', 'channel=git reason=no-workdir')
       }
-      return { kind: 'git', workdir: options.gitWorkdir }
+      const rawSubdir = config.git?.subdir?.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '')
+      const objectsRoot = rawSubdir !== undefined && rawSubdir !== '' ? `${rawSubdir}/objects` : undefined
+      return {
+        kind: 'git',
+        workdir: options.gitWorkdir,
+        ...(objectsRoot === undefined ? {} : { objectsRoot }),
+      }
     }
   }
 }
