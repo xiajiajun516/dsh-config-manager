@@ -175,8 +175,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **恢复与安全模式的收尾更严**：恢复崩溃或部分失败后，即便目标文件看起来完好也会保持待核查与保护状态，直至明确排除异常项；离线救援台的恢复也记进同一份台账，不再留下无记录的半恢复现场。
   **Recovery and safe-mode settlement are stricter**: after an interrupted or partially failed restore, protection stays on until outstanding items are explicitly cleared even when files look intact, and offline rescue-console restores now record into the same journal instead of leaving untracked half-restored state.
 
-- **同步被写入门挡下时说出真实原因，不再只说「无效的 JSON 响应」**：另一个同步/推送正在跑、安全模式在保护、或上次写操作没收敛时，点「从远端合并到本机」会直接说清是哪一种挡住的，并指向「环境」页的回收残留锁 / 解除安全模式出口；只有真正的反向代理兜底页或空应答才仍报「无效的 JSON 响应」。
-  **A blocked sync now names the real reason instead of "invalid JSON response"**: when another sync or push is running, SAFE MODE is protecting the environment, or a previous write never settled, "Merge from remote" says which one blocked it and points at the Environment page exits (reclaim a stale lock / clear SAFE MODE); only a genuine reverse-proxy page or an empty body still reports "invalid JSON response".
+- **同步被写入门挡下时说出真实原因，不再只说「无效的 JSON 响应」或「另一个任务在跑」**：另一个同步/推送正在跑、安全模式在保护、残留锁没回收、或上次写操作没收敛时，点「从远端合并到本机」会说清是哪一种挡住的，并分清「马上能过」（持有者一释放就会成功，可立即重试）与「不要干等」（要先去「环境」页回收残留锁或解除安全模式）；只有真正的反向代理兜底页或空应答才仍报「无效的 JSON 响应」。
+  **A blocked sync now names the real reason instead of "invalid JSON response" or "another task is running"**: when another sync or push is running, SAFE MODE is protecting the environment, a stale lock was never reclaimed, or a previous write never settled, "Merge from remote" says which one blocked it and separates "try again now" (the holder is alive and will release it) from "do not sit and wait" (go to the Environment page to reclaim the stale lock or clear SAFE MODE); only a genuine reverse-proxy page or an empty body still reports "invalid JSON response".
 
 - **「读不出工作副本状态」的明细不再把状态文案当数据填两遍**：弹窗直接给出读不出的真实原因，并给一个「重试探测」按钮；路径与 origin 两行只在真的读到工作副本时出现。
   **The working-copy "state unreadable" detail no longer fills both rows with the status label**: the dialog states the actual reason and offers "Probe again", while the path and origin rows appear only when the working copy was really read.
