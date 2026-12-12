@@ -903,12 +903,17 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
 
     // 插件：包名唯一键；同版本 Skip / 未装 Install / 版本不同 Conflict
     const targetInstalled = await ctx.target.plugins.listInstalled();
+    // 与导出预览同源：把本机已知的数据目录声明（内置来源 + 插件自述 dsh.dataDirs）挂到对应
+    // plugin:<包名> 计划项上，导入预览页的插件树才能把 pluginData / pluginAssets 单元挂到插件名下。
+    const related = await relatedAreasOf(ctx.target);
     // issue #95：只在 dsh.profile.bundles 里声明的层（源机没有依赖声明）**不装 npm 包** ——
     // 它的名字只声明进目标机的 bundles，由 DSH 从自己的安装位置解析。只在真出现这类条目时才读
     // 目标清单（其余场景零额外 I/O，行为与改造前逐字一致）。
     const bundleView = data.plugins.some((p) => isBundlesOnlyEntry(p)) ? await this.targetBundles(ctx) : null;
     for (const p of data.plugins) {
       const id = `plugin:${p.name}`;
+      const areas = related.get(p.name);
+      const relatedField = areas !== undefined && areas.length > 0 ? { relatedAreas: areas } : {};
       if (isBundlesOnlyEntry(p)) {
         if (bundleView !== null && bundleView.state === 'ok' && bundleView.names.has(p.name)) {
           items.push({
@@ -916,6 +921,7 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
             description: msg('adapter.pluginHostBundleSame', { name: p.name }),
             detail: msg('adapter.pluginHostBundleDetail'),
             severity: 'info',
+            ...relatedField,
           });
         } else if (bundleView !== null && bundleView.state === 'ok') {
           items.push({
@@ -924,6 +930,7 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
             detail: msg('adapter.pluginHostBundleDetail'),
             severity: 'info',
             target: { adapter: 'plugins', ref: PLUGIN_PROFILE_MANIFEST_REF },
+            ...relatedField,
           });
         } else {
           // 清单缺 / 读不到 / 形态不符：**不猜也不重建**，如实告警（非致命，其余分区照常导入）
@@ -949,15 +956,17 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
           description: msg('adapter.pluginInstall', { name: p.name, version: p.version }),
           detail: p.isBundle ? msg('adapter.pluginBundleMember') : tarballHint,
           severity: 'info',
+          ...relatedField,
         });
       } else if (tp.version === p.version) {
-        items.push({ id, kind: 'Skip', adapter: 'plugins', description: msg('adapter.pluginSame', { name: p.name }), severity: 'info' });
+        items.push({ id, kind: 'Skip', adapter: 'plugins', description: msg('adapter.pluginSame', { name: p.name }), severity: 'info', ...relatedField });
       } else {
         items.push({
           id, kind: 'Conflict', adapter: 'plugins',
           description: msg('adapter.pluginDiff', { name: p.name }),
           detail: msg('adapter.pluginVersionDetail', { current: tp.version, imported: p.version }),
           severity: 'warning',
+          ...relatedField,
         });
       }
     }

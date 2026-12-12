@@ -1432,4 +1432,66 @@ test('按插件看：两个插件都写 id: "runtime" 时单元 id 带包名、�
   assert.notEqual(alphaAreas[0]!.unitId, betaAreas[0]!.unitId, '同 areaId 不同包名不得共用同一个单元')
 });
 
+test('导入选择模型：sectionsFromPlan 透传 plugin 的 relatedAreas，并在插件树中挂载包内存在的 dsh.dataDirs 区域', () => {
+  const probeSource = { packageName: 'dsh-data-dirs-probe', profile: 'desktop' } as const
+  const plan: ImportPlan = {
+    items: [
+      {
+        id: 'plugin:dsh-data-dirs-probe',
+        kind: 'Skip',
+        adapter: 'plugins',
+        description: 'same',
+        severity: 'info',
+        relatedAreas: [
+          { section: 'pluginData', root: 'osHome', relPath: '.probe/cfg', role: 'config', label: '探针配置', areaId: 'cfg', source: probeSource },
+          { section: 'pluginAssets', root: 'osHome', relPath: '.probe/assets', role: 'assets', label: '探针资产', source: probeSource },
+          // 不在本次备份包里的声明区域：导入侧不得渲染成未读取/无内容
+          { section: 'pluginData', root: 'osHome', relPath: '.probe/missing', role: 'config', areaId: 'missing', source: probeSource },
+        ],
+      },
+      {
+        id: 'pluginData:.probe/cfg/a.json',
+        unitId: 'pluginData:id:dsh-data-dirs-probe/cfg',
+        kind: 'Skip',
+        adapter: 'pluginData',
+        description: 'same',
+        severity: 'info',
+      },
+      {
+        id: 'pluginAssets:.probe/assets/pic.png',
+        unitId: 'pluginAssets:.probe/assets',
+        kind: 'Create',
+        adapter: 'pluginAssets',
+        description: 'create',
+        severity: 'info',
+      },
+    ],
+    globalStrategy: 'merge',
+    pathMappings: [],
+    missingSecrets: [],
+    needsRestart: true,
+    estimatedActions: { plugins: 1, pluginData: 1, pluginAssets: 1 } as ImportPlan['estimatedActions'],
+  }
+
+  const nodes = sectionsFromPlan(plan)
+  const tree = pluginTree(nodes)
+  const entry = tree.entries.find((e) => e.name === 'dsh-data-dirs-probe')
+  assert.ok(entry !== undefined, '插件树中必须出现 dsh-data-dirs-probe')
+  assert.deepEqual(
+    entry.areas.map((a) => ({ unitId: a.unitId, name: a.name, state: a.state })),
+    [
+      { unitId: 'pluginData:id:dsh-data-dirs-probe/cfg', name: '探针配置', state: 'present' },
+      { unitId: 'pluginAssets:.probe/assets', name: '探针资产', state: 'present' },
+    ],
+    '包内存在的 dsh.dataDirs 区域全部挂载为 present 叶子，不在包内的声明不产生幽灵行',
+  )
+
+  // 取消勾选某一个 dsh.dataDirs 区域 → buildSelectedPlan 精确剔除该区域计划项
+  const sel0 = defaultSelectionFromPlan(plan)
+  const sel1 = toggleUnit(sel0, nodes, 'pluginData:id:dsh-data-dirs-probe/cfg', false)
+  const filtered = buildSelectedPlan(plan, sel1)
+  assert.equal(filtered.items.some((i) => i.adapter === 'pluginData'), false, '取消勾选的 pluginData 区域被排除')
+  assert.equal(filtered.items.some((i) => i.adapter === 'pluginAssets'), true, '未取消的 pluginAssets 区域保留')
+});
+
 

@@ -967,6 +967,13 @@ export interface PlanItem {
    * sessions 的分区数据算出；算不出就不设字段（不猜）。
    */
   parentSessionId?: string;
+  /**
+   * 本插件声明的关联数据区域（`plugin:<包名>` 计划项专用；与 `ExportUnit.relatedAreas` 同源）。
+   *
+   * 导入预览页的「按插件看」树依赖它把 `pluginData` / `pluginAssets` 单元挂到对应插件名下；
+   * 缺省 = 该插件无关联区域，纯展示字段，不参与执行契约。
+   */
+  relatedAreas?: readonly PluginAreaRef[];
   kind: PlanItemKind;
   adapter: SectionId;
   description: string;

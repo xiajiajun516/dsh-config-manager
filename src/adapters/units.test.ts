@@ -180,6 +180,34 @@ test('plugins：「按插件看」的树骨架 —— 单元带上它声明的�
   assert.deepEqual(previewed.items, adapter.listUnits(previewed.section));
 });
 
+test('plugins.analyzeImport：计划项带上本机声明的 relatedAreas（供导入预览插件树挂载 dsh.dataDirs 区域）', async () => {
+  const ctx = makeContext('win32', HOME);
+  ctx.plugins.installed.set('dsh-mnemon', { name: 'dsh-mnemon', version: '1.0.0', enabled: true });
+  ctx.plugins.installed.set('pkg-a', { name: 'pkg-a', version: '1.0.0', enabled: true });
+  const adapter = new PluginsAdapter();
+  const data: PluginsSection = {
+    version: 1,
+    plugins: [
+      { name: 'dsh-mnemon', version: '1.0.0', enabled: true, isBundle: false, inBundles: [] },
+      { name: 'pkg-a', version: '1.0.0', enabled: true, isBundle: false, inBundles: [] },
+    ],
+    patch: [],
+  };
+  const items = await adapter.analyzeImport(data, makeImportContext(ctx, new Map([['plugins', data]])));
+  const mnemonItem = items.find((i) => i.id === 'plugin:dsh-mnemon');
+  assert.ok(mnemonItem !== undefined);
+  assert.deepEqual(
+    (mnemonItem.relatedAreas ?? []).map((r) => [r.section, r.relPath]),
+    [
+      ['pluginData', '.mnemon/runtime'],
+      ['pluginData', '.mnemon/data'],
+      ['pluginData', '.mnemon/documents'],
+      ['pluginAssets', '.mnemon/skills'],
+    ],
+  );
+  assert.equal(items.find((i) => i.id === 'plugin:pkg-a')?.relatedAreas, undefined);
+});
+
 test('plugins：pnpm-workspace.yaml ↔ patch 文件是原子组（lockedWith 双向声明）', () => {
   const adapter = new PluginsAdapter();
   const section: ExportSection<PluginsSection> = {
