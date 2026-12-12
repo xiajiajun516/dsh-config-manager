@@ -45,6 +45,7 @@ import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { runStore } from '../run-store.ts'
 import { Badge, Banner, Button, Card, SectionTitle, Stepper } from '../common/primitives/ui.tsx'
+import { PageFooter } from '../common/layout/index.ts'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { ContentPicker } from '../common/data/ContentPicker.tsx'
 import { sectionLabeler } from '../common/data/section-labels.ts'
@@ -143,8 +144,7 @@ function ContentSelectStage(props: {
           />
         </Card>
       )}
-      <div className={css.actionRow}>
-        <Button variant="ghost" onClick={onReset}>{t('common.back')}</Button>
+      <PageFooter leading={<Button variant="ghost" onClick={onReset}>{t('common.back')}</Button>}>
         {/* 阻断态下「下一步」不再是导航，而是「按新处置重新生成计划」——同一个动作，
             但按钮文案必须说清楚，否则用户会以为点了它会带着 abort 继续往下走。 */}
         <Button
@@ -155,7 +155,7 @@ function ContentSelectStage(props: {
         >
           {sessionFormatBlocked ? t('import.sessionFormat.retryPlan') : t('common.next')}
         </Button>
-      </div>
+      </PageFooter>
     </div>
   )
 }

@@ -24,8 +24,10 @@ import { formatDateTimeFull } from '../common/infra/date-format.ts'
 import { deviceLabelsById } from '../common/infra/remote-device-view.ts'
 import { isClientChannel, type SyncChannel } from '../sync/sync-view.ts'
 import { runStore, type LibraryStoreSlice } from '../run-store.ts'
-import { Badge, Button, Card, Empty } from '../common/primitives/ui.tsx'
-import { ChevronDownIcon } from '../common/primitives/Icon.tsx'
+import { Badge, Button, Card, Empty, Segmented } from '../common/primitives/ui.tsx'
+import { Select } from '../common/primitives/Select.tsx'
+import { SearchInput } from '../common/controls/index.ts'
+import { PageFooter, Toolbar } from '../common/layout/index.ts'
 import { snapshotOriginOf, snapshotOriginState } from '../../ui/snapshots-view.ts'
 import { SkeletonRows } from '../common/feedback/Skeleton.tsx'
 import { redact } from '../../security/redaction.ts'
@@ -137,7 +139,8 @@ export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpen
       })
     }))
     put(setMarket, marketApi.browse().then((res) => res.items))
-    // 当前档案：与上面四源并行、**失败不影响任何源的状态**（只是少一个对照值）
+    // 当前档案：与上面四源并行、**失败不影响任何源的状态**（只是少一个对照值）。
+    // 这是插件自身的 /status（只要一个档案名），与 /sync/status 的 workDir 自检无关。
     api.status().then(
       (status) => {
         if (!mounted.current) return
@@ -237,42 +240,41 @@ export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpen
           加载中或失败时只显示来源名，绝不显示 0（§6.6）。
           排序是**两档切换**（时间倒序 / 名称）：`library.sort` 此前只有模型与持久化、
           界面上到不了（台账 A1），这一颗按钮就是它唯一的写入点。 */}
-      <div className={css.libraryFilterRow}>
-        <div className={css.libraryFilters}>
-          {sourceOptions.map((option) => (
-            <button
-              key={option.id ?? 'all'}
-              type="button"
-              className={css.libraryFilter}
-              data-active={lib.sourceFilter === option.id ? '' : undefined}
-              onClick={() => { setSource(option.id) }}
-            >
-              {option.label}
-              {option.count !== null && <span className={css.libraryFilterCount}>{option.count}</span>}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          className={css.librarySort}
-          title={t('library.sort.hint')}
-          aria-label={t('library.sort.hint')}
-          onClick={() => { runStore.patch({ library: { sort: lib.sort === 'time' ? 'name' : 'time' } }) }}
-        >
-          {t(lib.sort === 'time' ? 'library.sort.time' : 'library.sort.name')}
-          <ChevronDownIcon size={12} className={css.selectChevron} />
-        </button>
-      </div>
-
-
-      <input
-        className={css.librarySearch}
-        type="search"
-        value={lib.query}
-        placeholder={t('library.searchPlaceholder')}
-        aria-label={t('library.searchPlaceholder')}
-        onChange={(event) => { runStore.patch({ library: { query: event.target.value } }) }}
+      <Toolbar
+        filters={(
+          <Segmented
+            items={sourceOptions.map((option) => ({
+              id: option.id ?? 'all',
+              label: option.label,
+              ...(option.count === null ? {} : { count: option.count }),
+            }))}
+            active={lib.sourceFilter ?? 'all'}
+            onChange={(id) => { setSource(id === 'all' ? null : id as SourceFilter) }}
+            ariaLabel={t('library.source.all')}
+          />
+        )}
+        trailing={(
+          <Select
+            value={lib.sort}
+            options={[
+              { value: 'time', label: t('library.sort.time') },
+              { value: 'name', label: t('library.sort.name') },
+            ]}
+            onChange={(next) => { runStore.patch({ library: { sort: next === 'name' ? 'name' : 'time' } }) }}
+            ariaLabel={t('library.sort.hint')}
+            title={t('library.sort.hint')}
+          />
+        )}
       />
+
+      <Toolbar>
+        <SearchInput
+          value={lib.query}
+          onChange={(next) => { runStore.patch({ library: { query: next } }) }}
+          placeholder={t('library.searchPlaceholder')}
+          label={t('library.searchPlaceholder')}
+        />
+      </Toolbar>
 
       {/* 快照目录读不出来（不是「没有快照」）：状态用 warn 徽章 + 行内原因，不写成一句话 */}
       {snapshotsUnreadable !== null && (
@@ -308,18 +310,9 @@ export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpen
 
       {!loading && !anySourcePending && filtered.length === 0 && (
         <div className={css.libraryListState + ' ' + css.libraryEmptyFill}>
-          <Empty>
-            {lib.query.trim() !== '' || lib.sourceFilter !== null
-              ? t('library.emptyFiltered')
-              // 2026-12-08（D4）：全空时用产物库自己的文案 —— 这一页同时装着快照/远端/市场，
-              // 再借用「暂无备份文件」等于拿一个来源的解释去说四个来源（台账 B2）。
-              : (
-                <>
-                  <div>{t('library.empty')}</div>
-                  <div className={css.hint}>{t('library.emptyHint')}</div>
-                </>
-              )}
-          </Empty>
+          {lib.query.trim() !== '' || lib.sourceFilter !== null
+            ? <Empty>{t('library.emptyFiltered')}</Empty>
+            : <Empty hint={t('library.emptyHint')}>{t('library.empty')}</Empty>}
         </div>
       )}
 
@@ -347,30 +340,25 @@ export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpen
       )}
 
       {/* 计数条：**不显示合计体积** —— 四源里只有备份文件有体积，求和会把「未知」混进「合计」（§6.8 ①） */}
-      <div className={css.libraryFooter}>
-        {/* 计数只在筛选/搜索生效时出现（2026-11-01）：无筛选时它与上方「全部 16」是同一个数
-            出现在同一屏的两处 —— app-screens §5「一个数字只出现一处」。筛掉多少要看得出
-            「眼前几条 / 一共几条」，所以这时写成分数而不是重复总数。 */}
-        {filtered.length !== rows.length && (
-          <span className={css.libraryCount}>
-            {t('library.summary.filtered', { shown: filtered.length, total: rows.length })}
-          </span>
+      <PageFooter
+        leading={(
+          <>
+            {filtered.length !== rows.length && (
+              <span className={css.libraryCount}>
+                {t('library.summary.filtered', { shown: filtered.length, total: rows.length })}
+              </span>
+            )}
+            {encryptedCount > 0 && (
+              <Badge kind="warn">{uiT('library.summary.encrypted', { count: encryptedCount })}</Badge>
+            )}
+          </>
         )}
-        {/* 加密计数只统计**当前筛选后**的行：此前用 rows（全部来源）⇒ 切到「本机快照」等
-            没有加密项的类别时底部仍显示「1 个加密」，与眼前看到的列表不符（真机反馈）。 */}
-        {encryptedCount > 0 && (
-          <Badge kind="warn">{uiT('library.summary.encrypted', { count: encryptedCount })}</Badge>
-        )}
-        <span className={css.statusSpacer} />
-        {/* 底栏四个入口，只有「导出」是这一页的产品级动作（把本机配置打成可分享的包）；
-            其余三个是「拿别人的东西进来 / 去别处找」。主按钮只留一个，否则整屏没有焦点
-            （app-screens §13：强调色应用在数据与至多一个控件上）。 */}
-        {/* 不再挂 backupFiles.hint：那句写的是备份文件的清理规则，与「把配置打成可分享的包」无关（issue #143）。 */}
+      >
         <Button size="sm" variant="primary" onClick={onOpenExport}>{t('library.new.export')}</Button>
         <Button size="sm" onClick={() => { onOpenTask('import') }}>{t('library.new.import')}</Button>
         <Button size="sm" onClick={() => { onOpenTask('market') }}>{t('library.new.market')}</Button>
         <Button size="sm" onClick={onOpenPublish}>{t('task.title.publish')}</Button>
-      </div>
+      </PageFooter>
     </div>
   )
 }

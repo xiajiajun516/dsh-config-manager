@@ -15,7 +15,7 @@ const VIEW = fs.readFileSync(path.join(ROOT, 'src/client/import/ForeignImportVie
 const LOCALES = fs.readFileSync(path.join(ROOT, 'src/client/locales/foreign.ts'), 'utf8');
 
 test('打包态：由 in-flight 驱动，且只有它出现在页面上', () => {
-  assert.match(VIEW, /\{importing && \(\s*\n\s*<Card>/, '打包态必须由 importing（in-flight）驱动并渲染成一张卡')
+  assert.match(VIEW, /\{importing && \(\s*\n\s*<(Card|SectionCard)\b/, '打包态必须由 importing（in-flight）驱动并渲染成一张卡')
   assert.match(VIEW, /t\('foreign\.packing\.title'\)/, '标题走字典键')
 })
 

@@ -21,6 +21,7 @@ type LucideIconNodeData = import('morphicons').IconNode
 declare module 'lucide-react/dist/esm/icons/arrow-right.mjs' { const i: LucideIconComponent; export default i }
 declare module 'lucide-react/dist/esm/icons/check-circle.mjs' { const i: LucideIconComponent; export default i }
 declare module 'lucide-react/dist/esm/icons/chevron-down.mjs' { const i: LucideIconComponent; export default i }
+declare module 'lucide-react/dist/esm/icons/chevron-left.mjs' { const i: LucideIconComponent; export default i }
 declare module 'lucide-react/dist/esm/icons/chevron-right.mjs' { const i: LucideIconComponent; export default i }
 declare module 'lucide-react/dist/esm/icons/clock.mjs' { const i: LucideIconComponent; export default i }
 declare module 'lucide-react/dist/esm/icons/copy.mjs' { const i: LucideIconComponent; export default i }

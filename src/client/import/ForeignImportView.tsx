@@ -39,6 +39,7 @@ import {
   type ForeignSourceRow,
 } from '../../ui/foreign-view.ts'
 import { Badge, Banner, Button, Card, SectionTitle, Spinner, StatusDot, Stepper } from '../common/primitives/ui.tsx'
+import { PageFooter, SectionCard } from '../common/layout/index.ts'
 import { importStepperModel, type ImportStageKey } from '../../ui/import-stepper.ts'
 import { ExpandChevron } from '../common/primitives/Icon.tsx'
 import { Collapse } from '../common/primitives/Motion.tsx'
@@ -381,18 +382,16 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
         const row = selectedRow
         if (row === null || row.skips.length === 0) return null
         return (
-          <Card>
-            <div className={css.headRow}>
-              <div className={css.groupLabel}>
-                {t('foreign.skipped', { count: String(row.skips.length) })}
-              </div>
-              <span className={css.statusSpacer} />
+          <SectionCard
+            title={t('foreign.skipped', { count: String(row.skips.length) })}
+            actions={(
               <CopyButton
                 text={foreignAgentPrompt({ label: row.label, paths: row.paths, skips: row.skips }, uiT)}
                 label={t('foreign.copyAgentPrompt')}
                 t={t}
               />
-            </div>
+            )}
+          >
             <ul className={css.skipList}>
               {row.skips.map((s, i) => (
                 <SkipLine
@@ -404,7 +403,7 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
                 />
               ))}
             </ul>
-          </Card>
+          </SectionCard>
         )
       })()}
 
@@ -484,12 +483,10 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
           **不编百分比**；包名也要等产包返回才知道（`result.name`），产包前不写占位文件名。
           不给「取消」——宿主没有中止能力，画一颗点了没用的按钮是假承诺。 */}
       {importing && (
-        <Card>
-          <div className={css.groupHeader}>
-            <span className={css.groupLabel}>{t('foreign.packing.title')}</span>
-            <span className={css.statusSpacer} />
-            <Badge kind="info">{t('foreign.packing.badge')}</Badge>
-          </div>
+        <SectionCard
+          title={t('foreign.packing.title')}
+          badge={<Badge kind="info">{t('foreign.packing.badge')}</Badge>}
+        >
           <div className={css.pullMeta}>
             <span className={css.pullStatus}>
               <Spinner label={t('foreign.packing.title')} />
@@ -498,18 +495,20 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
           </div>
           <ProgressBar event={null} active t={uiT} />
           <div className={css.hint}>{t('foreign.packing.hint')}</div>
-        </Card>
+        </SectionCard>
       )}
 
-      <div className={css.actionRow}>
-        <Button onClick={handleRefresh} disabled={importing}>
-          {t('foreign.action.refresh')}
-        </Button>
-        <span className={css.statusSpacer} />
+      <PageFooter
+        leading={(
+          <Button onClick={handleRefresh} disabled={importing}>
+            {t('foreign.action.refresh')}
+          </Button>
+        )}
+      >
         <Button variant="primary" loading={importing} onClick={() => { void runImport() }} disabled={selected === null}>
           {t('foreign.action.import')}
         </Button>
-      </div>
+      </PageFooter>
     </div>
   )
 }

@@ -123,6 +123,7 @@ export function ContentPickerPluginTree({
               </button>
               <Checkbox
                 checked={pickState === 'all'}
+                indeterminate={pickState === 'partial'}
                 onChange={(checked) => {
                   if (!checked) {
                     setPendingChecks((prev) => prev.filter((p) => p.key !== entry.name))
@@ -203,6 +204,7 @@ export function ContentPickerPluginTree({
         const open = expandedPlugins[key] === true
         const units = visibleUnits(bucket.units, unitPages[key] ?? 1)
         const bodyId = 'picker-bucket-' + bucket.section
+        const bucketState = sectionPickState(value, node)
         return (
           <div key={key} className={css.pickerGroup}>
             <div className={css.pickerTreeRow}>
@@ -226,12 +228,13 @@ export function ContentPickerPluginTree({
                 <span className={css.pickerChevronSpacer} aria-hidden="true" />
               )}
               <Checkbox
-                checked={sectionPickState(value, node) === 'all'}
+                checked={bucketState === 'all'}
+                indeterminate={bucketState === 'partial'}
                 onChange={(checked) => { commit(toggleSection(value, node, checked), focusOfSection(node.section)) }}
                 label={
                   <span className={css.categoryItem}>
                     <span className={css.pickerUnitName}>{bucketLabel(bucket.section)}</span>
-                    {sectionPickState(value, node) === 'partial' && <Badge kind="info">{t('picker.partial')}</Badge>}
+                    {bucketState === 'partial' && <Badge kind="info">{t('picker.partial')}</Badge>}
                     {node.portability === 'deviceSpecific' && <Badge kind="warn">{t('picker.deviceSpecific')}</Badge>}
                     {bucket.loaded && (
                       <span className={css.pickerCount}>
@@ -301,6 +304,7 @@ export function ContentPickerPluginTree({
           </button>
           <Checkbox
             checked={rootState === 'all'}
+            indeterminate={rootState === 'partial'}
             onChange={(checked) => {
               if (!checked) {
                 setPendingChecks((prev) => prev.filter((p) => p.kind !== 'root'))

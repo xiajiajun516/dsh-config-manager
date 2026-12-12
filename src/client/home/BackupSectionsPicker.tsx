@@ -33,6 +33,7 @@ import { redact } from '../../security/redaction.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { ConfigManagerKey } from '../locales.ts'
 import type { TranslateNS } from '../client-types.ts'
+import { SearchInput } from '../common/controls/index.ts'
 import { sectionLabeler } from '../common/data/section-labels.ts'
 import { ExpandChevron } from '../common/primitives/Icon.tsx'
 import { Collapse } from '../common/primitives/Motion.tsx'
@@ -379,12 +380,11 @@ export function BackupSectionsPicker({
         <div className={css.pickerModalBody}>
           <div className={css.pickerRoot}>
             <div className={css.pickerToolbar}>
-              <input
-                type="search"
-                className={css.input}
+              <SearchInput
                 value={query}
+                onChange={setQuery}
                 placeholder={t('picker.search')}
-                onChange={(e: ChangeEvent<HTMLInputElement>) => { setQuery(e.target.value) }}
+                label={t('picker.search')}
               />
               <Button size="sm" onClick={handleSelectAll}>
                 {t('backupSchedule.sectionsSelectAll')}

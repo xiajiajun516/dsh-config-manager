@@ -5,7 +5,7 @@
  * `ContentPickerUnitRow.tsx`，插件树在 `ContentPickerPluginTree.tsx`。
  */
 import { Fragment } from 'react'
-import type { ChangeEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { SectionId } from '../../../schema/types.ts'
 import type { TranslateNS } from '../../client-types.ts'
 import {
@@ -28,6 +28,7 @@ import type { ExportGroup } from '../../../ui/types.ts'
 import { formatBytes } from '../../../ui/report.ts'
 import { redact } from '../../../security/redaction.ts'
 import { Badge, Button, Checkbox, Empty, Spinner } from '../primitives/ui.tsx'
+import { SearchInput } from '../controls/index.ts'
 import { Skeleton } from '../feedback/Skeleton.tsx'
 import { Collapse } from '../primitives/Motion.tsx'
 import { ExpandChevron } from '../primitives/Icon.tsx'
@@ -92,12 +93,11 @@ export function ContentPicker({
   return (
     <div className={css.pickerRoot}>
       <div className={css.pickerToolbar}>
-        <input
-          type="search"
-          className={css.input}
+        <SearchInput
           value={query}
+          onChange={setQuery}
           placeholder={t('picker.search')}
-          onChange={(e: ChangeEvent<HTMLInputElement>) => { setQuery(e.target.value) }}
+          label={t('picker.search')}
         />
         <Button size="sm" onClick={() => { commit(selectAll(shownNodes, true)) }}>{t('picker.selectAll')}</Button>
         <Button size="sm" onClick={() => { commit(selectAll(shownNodes, false)) }}>{t('picker.selectNone')}</Button>
@@ -182,6 +182,7 @@ export function ContentPicker({
                       )}
                       <Checkbox
                         checked={pickState === 'all'}
+                        indeterminate={pickState === 'partial'}
                         onChange={(checked) => { commit(toggleSection(value, node, checked), focusOfSection(node.section)) }}
                         label={
                           <span className={css.categoryItem}>
@@ -238,6 +239,7 @@ export function ContentPicker({
                                   </button>
                                   <Checkbox
                                     checked={groupState === 'all'}
+                                    indeterminate={groupState === 'partial'}
                                     onChange={(checked) => { commit(toggleUnitGroup(value, node, group, checked), focusOfSection(node.section)) }}
                                     label={
                                       <span className={css.categoryItem}>

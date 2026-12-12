@@ -43,7 +43,8 @@ import type { TranslateNS } from '../client-types.ts'
 import { resolveFailedSections } from '../api.ts'
 import type { ConfigManagerApi, ExportPreviewResponse } from '../api.ts'
 import { runStore } from '../run-store.ts'
-import { Banner, Button, Card, Checkbox, Chip } from '../common/primitives/ui.tsx'
+import { Banner, Button, Checkbox, Chip } from '../common/primitives/ui.tsx'
+import { SectionCard, Toolbar } from '../common/layout/index.ts'
 import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
 import { ContentPicker } from '../common/data/ContentPicker.tsx'
 import { SectionComposition } from './SectionComposition.tsx'
@@ -428,11 +429,8 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
 
   return (
     <div className={css.viewBody}>
-      {/* 1. 工具栏：选择内容 + 执行（原来还有「快速/自定义导出」二选一，已移除：
-          勾选状态就是唯一事实，不再有第二套流程） */}
-      <div className={css.actionRow}>
-        {/* 用户要求：两个按钮**左对齐**（原先用 .statusSpacer 推到了右侧），
-            且**「开始导出」在前、「选择要导出的内容」在后**（主操作在左，选择内容在它右边）。 */}
+      {/* 1. 工具栏：选择内容 + 执行 */}
+      <Toolbar>
         <Button
           variant="primary"
           loading={running}
@@ -441,12 +439,10 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
         >
           {t('export.run')}
         </Button>
-        {/* 不再 size="sm"（2026-11-01）：同一工具栏里 28px 与 24px 混排，右边缘参差、
-            基线也对不齐（app-screens §8「同排控件同高」）。次要性由 ghost 承担，不由高度承担。 */}
         <Button loading={invLoading} disabled={running} title={t('picker.title')} onClick={openPicker}>
           {invLoading ? null : <PreviewIcon size={13} />} {t('picker.title')}
         </Button>
-      </div>
+      </Toolbar>
       {/* 公告位 = **恒定高度**槽位（.noticeSlot）：出现/消失时不能改变内容流高度，
           否则垂直居中的选择器弹窗会跳（用户实测反馈）。 */}
       <div className={css.noticeSlot}>{notice}</div>
@@ -653,33 +649,31 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
           数字与选择器 footer 同源（同一个 pickerSummary）。 */}
       {/* 该块**恒常渲染**（F-03/C 轮：nothingSelected 时不能整块消失，否则底部空洞回归 ——
           「无内容可导出」本身就是一条需要用户看到的状态，而不是留白）。 */}
-      <Card className={css.fillViewport}>
-        <div className={css.groupHeader}>
-          <span className={css.groupLabel}>{t('export.compositionTitle')}</span>
-          <span className={css.statusSpacer} />
-          {compositionRows.length > 0 && (
-            /* 有未读取分区时合计只报**下限**并显式标注（F-03）：宁可说「不少于」，也不虚报一个偏小的数 */
-            unreadCount > 0
-              ? (
-                <span className={css.hint}>
-                  {t('export.compositionPartial', {
-                    sections: String(summary.sections),
-                    units: String(summary.units),
-                    size: formatBytes(summary.sizeBytes),
-                  })}
-                </span>
-              )
-              : (
-                <span className={css.hint}>
-                  {t('picker.summary', {
-                    sections: String(summary.sections),
-                    units: String(summary.units),
-                    size: formatBytes(summary.sizeBytes),
-                  })}
-                </span>
-              )
-          )}
-        </div>
+      <SectionCard
+        title={t('export.compositionTitle')}
+        fill
+        actions={compositionRows.length > 0 ? (
+          unreadCount > 0
+            ? (
+              <span className={css.hint}>
+                {t('export.compositionPartial', {
+                  sections: String(summary.sections),
+                  units: String(summary.units),
+                  size: formatBytes(summary.sizeBytes),
+                })}
+              </span>
+            )
+            : (
+              <span className={css.hint}>
+                {t('picker.summary', {
+                  sections: String(summary.sections),
+                  units: String(summary.units),
+                  size: formatBytes(summary.sizeBytes),
+                })}
+              </span>
+            )
+        ) : undefined}
+      >
         <div className={css.compositionViewport}>
           {compositionRows.length === 0
             ? <div className={css.hint}>{t('export.compositionEmpty')}</div>
@@ -691,7 +685,7 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
               />
             )}
         </div>
-      </Card>
+      </SectionCard>
     </div>
   )
 }

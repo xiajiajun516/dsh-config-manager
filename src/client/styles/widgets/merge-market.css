@@ -746,3 +746,161 @@
   justify-content: flex-end;
   padding-top: 8px;
 }
+
+/* —— 差异预览弹窗（SyncDiffDialog / SyncDiffView） ——
+   去掉外层 .planScroll 嵌套滚动框（Modal.Body scroll 自身已是滚动视口，
+   再套 .planScroll + .card 会叠出双层外框与底部黑色露底条）；
+   分组按 .conflictGroup 同款卡片 + 分隔行高密度列表呈现，路径拆目录/文件名层级。 */
+.diffModalBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.diffModalBody > * {
+  margin: 0;
+}
+
+.diffLoading {
+  display: flex;
+  justify-content: center;
+  padding: 24px 0;
+}
+
+.diffSummaryBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.diffFilterBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.diffFilterBar > .segGroup {
+  margin: 0;
+  flex-wrap: wrap;
+}
+
+.diffGroupList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.diffGroupCard {
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-1);
+  overflow: hidden;
+}
+
+.diffGroupCard[data-tone='error'] {
+  border-color: color-mix(in srgb, var(--cm-error) 35%, transparent);
+}
+
+.diffGroupCard[data-tone='warn'] {
+  border-color: color-mix(in srgb, var(--cm-warn) 35%, transparent);
+}
+
+.diffGroupHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 0.5px solid var(--cm-line-2);
+  background: color-mix(in srgb, var(--cm-text-1) 3%, transparent);
+}
+
+.diffGroupTitle {
+  font-size: var(--cm-fs-table);
+  font-weight: 600;
+  color: var(--cm-text-1);
+  line-height: 1.25;
+}
+
+.diffEntryList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.diffEntryRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 0.5px solid var(--cm-line-2);
+  transition: background-color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.diffEntryRow:last-child {
+  border-bottom: none;
+}
+
+.diffEntryRow:hover {
+  background: var(--cm-hover);
+}
+
+.diffEntryPath {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-table);
+  line-height: 1.5;
+}
+
+.diffEntryDir {
+  color: var(--cm-text-3);
+}
+
+.diffEntryName {
+  color: var(--cm-text-1);
+  font-weight: 500;
+}
+
+.diffEntryAction {
+  flex: none;
+  margin-left: auto;
+}
+
+.diffConflictCard {
+  border: 1px solid color-mix(in srgb, var(--cm-error) 35%, transparent);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-1);
+  overflow: hidden;
+}
+
+.diffConflictRow {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 0.5px solid var(--cm-line-2);
+  font-size: var(--cm-fs-table);
+}
+
+.diffConflictRow:last-child {
+  border-bottom: none;
+}
+
+.diffConflictLabel {
+  font-size: var(--cm-fs-meta);
+  font-weight: 500;
+  color: var(--cm-text-3);
+}
+
+.diffConflictValue {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cm-text-1);
+}

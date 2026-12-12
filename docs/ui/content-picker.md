@@ -22,8 +22,8 @@
     避免「读 sessions 很久」被当成卡死）；`.pickerUnitDetail` = 单元副标题
     （`max-width: 220px` + 省略号，与 `.pickerUnitName` 的 280px 分工：副标题更弱、更短）；
     `.pickerCount` = 「已选 n/m」「N 个文件」这类计数（`font-variant-numeric: tabular-nums`）。
-  - 两级树：`.pickerTreeRow`（分区行；三态用「部分」徽章 + `已选 n/m` 表达 ——
-    `Checkbox` 只支持二态，**不为三态改造共享原语**）；`.pickerUnit`（单元行，左缩进 18px 表示从属）。
+  - 两级树：`.pickerTreeRow`（分区行；三态由 `Checkbox` 的 `indeterminate` 描边框 + 居中品牌色正方形点、
+    「部分」徽章与 `已选 n/m` 共同表达）；`.pickerUnit`（单元行，左缩进 18px 表示从属）。
   - **捆绑（lockedWith）**：必须与同组条目同进同出的项显示 `捆绑` 徽章（warn）+ tooltip
     （如 pnpm-workspace ↔ patch 文件，见 issue #35 与 `src/adapters/units.ts`）。
   - **不可细分分区**（`units: []`）不渲染展开按钮，自然退化为整体开关 —— 不写第二套分支。
@@ -131,8 +131,8 @@
   「每层 13px」完全一致。
   **组行现在能勾选（同日第二轮，用户原话「勾选框没有了我需要他们有」）**：勾它 = 对组内每条逐次
   `toggleUnit`（分区成员 / 稀疏排除 / 取消收口 / 附件白名单一字不改，组这一层不另写语义），部分选中时
-  `Checkbox` 显示 indeterminate（横线）。**indeterminate 不是 HTML 属性、点一下会被浏览器清空**，
-  所以 `Checkbox` 原语里每次 `checked` 变化都重设一次。
+  `Checkbox` 显示 `indeterminate`（居中品牌色正方形点）。**indeterminate 不是 HTML 属性、点一下会被浏览器清空**，
+  所以 `Checkbox` 原语里在 `onChange` 与每次 `checked` 变化时都会同步重设。
   **勾子行连带父对话**：`applyChildUnitParentCoupling` 沿 `parentUnitIds` 向上补父链，父一被勾上就带它的
   全部子单元（与「勾会话带附件」同一口径，界面与包内容不会各说各话）；取消子行不动父。批量动作
   （分区 / 分组 / 全选）`change` 缺省时只做正向闭包，绝不取消任何东西。

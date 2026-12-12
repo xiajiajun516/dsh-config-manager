@@ -6,7 +6,8 @@ import type { ImportAnalysis, ImportPlan, ImportResult } from '../../core/types.
 import type { SectionId } from '../../schema/types.ts'
 import type { UiT } from '../../ui/i18n.ts'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, Card, SectionTitle } from '../common/primitives/ui.tsx'
+import { Badge, Banner, Button, SectionTitle } from '../common/primitives/ui.tsx'
+import { PageFooter, SectionCard } from '../common/layout/index.ts'
 import { ErrorBanner, ErrorList } from '../common/feedback/ErrorBanner.tsx'
 import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
 import type { RunProgress } from '../common/feedback/progress-view.ts'
@@ -32,8 +33,7 @@ export function NextStepsCard({ plan, result, t }: {
   const steps = importNextSteps(plan, result)
   if (!steps.hasNextSteps) return steps.doneAllowed ? <Banner kind="ok">{t('nextSteps.done')}</Banner> : null
   return (
-    <Card className={css.card}>
-      <div className={css.groupLabel}>{t('nextSteps.title')}</div>
+    <SectionCard title={t('nextSteps.title')}>
       {steps.restartItems.length > 0 && (
         <div className={css.nextStepsGroup}>
           <div className={css.hint}>{t('nextSteps.restart.hint', { count: String(steps.restartItems.length) })}</div>
@@ -62,7 +62,7 @@ export function NextStepsCard({ plan, result, t }: {
           <div className={css.hint}>{t('nextSteps.unresolved.hint', { count: String(steps.unresolved.length) })}</div>
         </div>
       )}
-    </Card>
+    </SectionCard>
   )
 }
 
@@ -103,11 +103,7 @@ export function CompatibilityStep(props: {
       )}
       <ExecutableEntriesBlock analysis={analysis} t={t} />
       {(analysis.source !== undefined || notes.length > 0) && (
-        <Card>
-          <div className={css.groupHeader}>
-            <span className={css.groupLabel}>{t('import.source.title')}</span>
-            <span className={css.statusSpacer} />
-          </div>
+        <SectionCard title={t('import.source.title')}>
           <div className={css.statRow + ' ' + css.statRowWrap}>
             {analysis.source !== undefined && (
               <Badge kind="info">
@@ -136,16 +132,15 @@ export function CompatibilityStep(props: {
               </ul>
             </>
           )}
-        </Card>
+        </SectionCard>
       )}
 
       <CompatibilitySectionsCard analysis={analysis} t={t} />
       {busy && <Banner kind="info">{t('import.compatibility.planning')}</Banner>}
       {error !== null && <ErrorBanner error={error} onRetry={onNext} t={apiT} />}
-      <div className={css.actionRow}>
-        <Button variant="ghost" onClick={onReset} disabled={busy}>{t('common.back')}</Button>
+      <PageFooter leading={<Button variant="ghost" onClick={onReset} disabled={busy}>{t('common.back')}</Button>}>
         <Button variant="primary" onClick={onNext} loading={busy}>{t('common.next')}</Button>
-      </div>
+      </PageFooter>
     </div>
   )
 }
@@ -226,15 +221,15 @@ export function ResultStep(props: {
           />
         )}
       </div>
-      <div className={`${css.actionRow} ${css.resultFooter}`}>
-        {retryable > 0 && (
+      <PageFooter
+        leading={retryable > 0 ? (
           <Button disabled={running} onClick={onRetry}>
             {t('import.retrySkipped', { count: String(retryable) })}
           </Button>
-        )}
-        <span className={css.statusSpacer} />
+        ) : undefined}
+      >
         <Button variant="primary" onClick={onReset}>{t('import.done')}</Button>
-      </div>
+      </PageFooter>
     </div>
   )
 }

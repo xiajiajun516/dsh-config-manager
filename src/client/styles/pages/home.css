@@ -237,19 +237,17 @@
   max-height: var(--cm-disk-card-h);
 }
 
-/* 卡内明细表：占满卡片剩余高度并内部滚动（头部与清理操作区不被挤出视野） */
+/* 卡内明细表：占满卡片剩余高度并内部滚动（头部与操作区不被挤出视野） */
 .diskUsageScroll {
   flex: 1 1 auto;
   min-height: 0;
   max-height: none;
-  /* 2026-11-01：与首页活动列表同一个毛病 —— 卡片已有外框，滚动区再套一层
-     border + radius 就是双圈；它的 bg-base 又比卡面深一档，整块读作「卡片里挖了个洞」
-     （附带的边框线还让表头看起来像一条深色填充带，app-screens §7.2 明令无填充表头带）。
-     卡内滚动区应当是透明的：卡片面连续，只有滚动条提示「内容还没完」。 */
   border: none;
+  border-top: 1px solid var(--cm-line-1);
   border-radius: 0;
   background: transparent;
-  padding-right: 2px;
+  padding-right: 4px;
+  scrollbar-gutter: stable;
 }
 
 /* 卡片固定高度（420px）下，除明细表外的子项一律不参与压缩（2026-11-01 实测）：
@@ -265,25 +263,49 @@
   min-height: 0;
 }
 
-/* —— 磁盘明细：单行式分区行（2026-11-14，替换 11-04 的两行式）——
- *
- * 为什么再改：这张卡现在渲染的是**13 个真实分区**（不是稿里的 6 组合并行），两行式在
- * 564px 画布下每行 44px ⇒ 一屏只放得下 8 行左右，且「比大小」被拆到两行（占用在首行、
- * 策略徽章在次行），扫读顺序变成 Z 字。单行式把同一个决定压缩进一行：
- *
- *   区域名（省略号，全名进 title）· 过期量 · 占用 · 回收策略徽章
- *
- * 文件数不再逐行渲染：它不改变「能不能删」的决定，逐行重复 13 次只是噪声；
- * 总数与占用合计一起放在卡头下面那行（"合计 X · N 个文件"），逐行全量仍在 title 里。
- * 行高 28px（padding 6px + 13px 行盒子）≈ 两行式的 2/3，13 行不必滚也能读完；
- * 固定卡高（--cm-disk-card-h）不变，明细区照旧是唯一的滚动区。 */
+/* 卡头：标题 + 提亮汇总（总占用与文件数）+ 右置刷新 */
+.duHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.duHeader .groupLabel {
+  margin-bottom: 0;
+}
+
+.duTotalSummary {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.duTotalSize {
+  font-size: var(--cm-fs-title);
+  font-weight: 600;
+  color: var(--cm-text-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.duTotalFiles {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* —— 磁盘明细：三列对齐单行式分区表（名称 | 右对齐体积 | 右对齐策略） —— */
 .duList {
   display: flex;
   flex-direction: column;
 }
 
 .duRow {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px 128px;
   align-items: center;
   gap: 8px;
   padding: 6px 0;
@@ -294,8 +316,15 @@
   border-bottom: none;
 }
 
+.duRowMain {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .duRowName {
-  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -304,43 +333,81 @@
   color: var(--cm-text-1);
 }
 
-/* 过期量（"其中 4.8 KB 已到回收条件"）：只在存在时出现，紧贴占用左侧 */
+/* 过期量（"其中 4.8 KB 已到回收条件"）：只在存在时出现，紧跟名称不破坏右侧列对齐 */
 .duRowNote {
   flex: none;
   font-size: var(--cm-fs-meta);
   font-variant-numeric: tabular-nums;
   color: var(--cm-text-3);
+  white-space: nowrap;
 }
 
 .duRowSize {
-  flex: none;
+  text-align: right;
   font-size: var(--cm-fs-table);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--cm-text-1);
+  white-space: nowrap;
 }
 
-/* 无徽章的策略（"用户数据 / 安全网"）用纯文本，避免 13 行里 13 个同形徽章 */
+.duRowPolicyCell {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+/* 无徽章的策略（"不自动清理"）用纯文本，完整说明进 hover title */
 .duRowPolicy {
-  flex: none;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  white-space: nowrap;
+}
+
+/* 遗留数据分隔区块：1px 顶部分隔线与上方滚动明细严格隔离，避免截断行粘连 */
+.duLegacySection {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--cm-line-1);
+}
+
+.duLegacyHead {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.duSubLabel {
+  font-size: var(--cm-fs-table);
+  font-weight: 600;
+  color: var(--cm-text-2);
+}
+
+.duLegacyHint {
   font-size: var(--cm-fs-meta);
   color: var(--cm-text-3);
 }
 
-/* 卡内小节之间留出间隔（2026-11-01）：表格滚动区下方紧贴的「Legacy data」分组标签
-   原本与最后一行数据只差 2px，读起来像表格的又一行数据。 */
-.diskUsageCard .groupLabel {
-  margin-top: 10px;
+/* 非 fillViewport（单卡嵌入）时的内嵌清理区顶部分隔线 */
+.duInlineCleanup {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--cm-line-1);
 }
 
-/* —— 清理块（2026-11-14 用户要求重排「文字与按钮的位置和间距」）——
- *
- * 改前：三行各自是一条 `.actionRow[data-inline]`（`margin: 0`）⇒ 行间零垂直间距，
- * 勾选框贴着上一行标题的下沿，读起来像两句话挤成一段；体量徽章一个紧跟文字（3.0 MB）、
- * 一个被 `.statusSpacer` 顶到卡右缘（0 B），同一块里两种摆法；下面那行还有个按钮也贴着右缘 ⇒ 右缘两个东西错开高度，成锯齿。
- *
- * 改后：三行收进一个纵向栈（统一 6px 行距），徽章一律紧跟它管辖的那句文案，
- * 卡右缘只留「立即清理」这一颗按钮（右缘一条竖线）。
- * 只多花 14px 高：这张卡是固定高度（--cm-disk-card-h），多出来的高度由明细表让出（它是唯一可压缩子项）。 */
+.duCleanupHead {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.duCleanupHead .groupLabel {
+  margin-bottom: 0;
+}
+
+/* —— 清理块 —— */
 .cleanupLines {
   display: flex;
   flex-direction: column;
@@ -348,8 +415,7 @@
   margin: 0 0 var(--cm-sp-4);
 }
 
-/* 清理范围行：正文主色 —— 它说明「这次会清掉什么」，比下面的勾选项更要紧；
-   此前它吃 .actionRow 的继承色（次级灰），而勾选项文案是主色 ⇒ 主次颠倒。 */
+/* 清理范围行：正文主色 */
 .cleanupScope {
   display: flex;
   align-items: center;
@@ -360,7 +426,7 @@
   color: var(--cm-text-1);
 }
 
-/* 勾选项行：勾选框 · 文案 · 该勾选项自己的体量徽章，四者同一行、同一档字号。 */
+/* 勾选项行：勾选框 · 文案 · 该勾选项自己的体量徽章 */
 .cleanupOption {
   display: flex;
   align-items: center;
@@ -370,13 +436,21 @@
   color: var(--cm-text-1);
 }
 
-/* 「可立即释放 N」左、按钮右：与上方两行隔 8px（由 .cleanupLines 的下外边距给），
-   自身不再带 .actionRow 的 10px 下边距 —— 那是卡内最后一块。 */
+/* 「可立即释放 N」左、按钮右：浅分隔线收口底部操作栏 */
 .cleanupAction {
   display: flex;
   align-items: center;
   gap: var(--cm-sp-3);
   margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--cm-line-1);
+}
+
+.duReclaimValue {
+  font-size: var(--cm-fs-base);
+  font-weight: 600;
+  color: var(--cm-text-1);
+  font-variant-numeric: tabular-nums;
 }
 
 .activityHeader {

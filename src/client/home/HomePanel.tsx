@@ -51,7 +51,8 @@ import {
   type OverviewMetaKey,
   type OverviewMetricKey,
 } from '../../ui/overview-view.ts'
-import { Badge, Banner, Button, Card, StatusDot, Stepper } from '../common/primitives/ui.tsx'
+import { Badge, Banner, Button, Empty, StatusDot, Stepper } from '../common/primitives/ui.tsx'
+import { SectionCard, Toolbar } from '../common/layout/index.ts'
 import { SkeletonActivityRows } from '../common/feedback/Skeleton.tsx'
 import { BackupIcon, ExportIcon, ImportIcon } from '../common/primitives/Icon.tsx'
 import { CopyButton } from '../common/primitives/CopyButton.tsx'
@@ -556,7 +557,7 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
       {/* 2. 动作工具栏：立即备份 + 三张「任务域」入口（带走 / 装进 / 回去）。
            「立即备份」按用户要求放在**最左**（导出 ZIP 的左边）：它与「导出」是同一件事的
            两种强度 —— 先备份、再带走 —— 相邻放置比放在状态行右端更符合作业顺序。 */}
-      <div className={css.toolRow}>
+      <Toolbar>
         <Button
           variant="primary"
           loading={backupRunning}
@@ -577,13 +578,12 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
             <ImportIcon size={14} /> {t('foreign.source.title')}
           </Button>
         )}
-      </div>
+      </Toolbar>
 
       {emptyState ? (
         /* 首用空态：只交代顺序（备份 → 导出 → 导入），动作全交给上方工具栏 ——
            此前这里又放了一遍「立即备份 / 远程同步」，等于同一屏两个入口。 */
-        <Card className={css.activityCard + ' ' + css.activityCardFill}>
-          <span className={css.groupLabel}>{t('overview.empty.title')}</span>
+        <SectionCard title={t('overview.empty.title')} fill>
           <div className={css.emptySteps}>
             <Stepper
               steps={overviewFirstSteps().map((s, i) => ({
@@ -593,19 +593,11 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
               }))}
             />
           </div>
-        </Card>
+        </SectionCard>
       ) : (
         <>
-          {/* 3. 最近活动表（**首页最后一个数据块**）。2026-11-14：卡片重新吃满剩余高度 ——
-              用户要求「骨架铺满整页、加载完成后不位移」：高度随内容时，骨架（5 行）只占半页，
-              数据一到卡片长高、整页被推下去。现在卡片边界恒等于可用空间，行数多时列表内滚；
-              卡内空带由行本身铺满（骨架按一屏行数生成），不再是「下半截空一条」。 */}
-          <Card className={css.activityCard + ' ' + css.activityCardFill} busy={historyState === 'loading'}>
-            <div className={css.activityHeader}>
-              <span className={css.activityTitle}>{t('overview.activity.title')}</span>
-              {/* 加载态不写字（2026-11-04 用户第二条）：列头右侧原先挂「加载中…」，
-                  现在骨架就是唯一反馈；加载语义仍由骨架的 role="status" + aria-busy + aria-label 承担。 */}
-            </div>
+          {/* 3. 最近活动表（**首页最后一个数据块**）。吃满剩余高度，行数多时列表内滚。 */}
+          <SectionCard title={t('overview.activity.title')} fill busy={historyState === 'loading'}>
             {/* 列头提到三元之外（2026-11-04）：加载态与完成态共用同一行表头 ⇒ 列位、行高、
                 滚动条槽全部一致；数据到达时是「占位条原位换成文字」，不是整块重排。
                 空态/失败态不渲染表头（没有列可对，留着只会多一条空行）。 */}
@@ -628,7 +620,7 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
                 </div>
               )
               : activity.length === 0
-                ? <div className={css.activityEmpty}>{historyState === 'failed' || data.history === null ? t('overview.activity.unavailable') : t('overview.activity.empty')}</div>
+                ? <Empty>{historyState === 'failed' || data.history === null ? t('overview.activity.unavailable') : t('overview.activity.empty')}</Empty>
                 : (
                 /* 列头（含「时间 / 事件 / 详情 / 结果」四列，app-screens §7.2：有表头才读得懂列）
                    已在三元之外渲染，这里只剩数据行。 */
@@ -679,7 +671,7 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
                   })}
                 </div>
               )}
-          </Card>
+          </SectionCard>
         </>
       )}
 

@@ -20,14 +20,15 @@
  * 内容一律视为不可信，确认导入前 supply-chain 警示可见 & needsReview 恒 true（不允许默认信任）。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ChangeEvent } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { ImportResult, ItemResolution } from '../../core/types.ts'
 import type { SectionId } from '../../schema/types.ts'
 import { Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle, Segmented } from '../common/primitives/ui.tsx'
+import { PageFooter, PageHeader, SectionCard } from '../common/layout/index.ts'
+import { SearchInput } from '../common/controls/index.ts'
+import { useNavDirection, ViewSwitch } from '../common/primitives/Motion.tsx'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { InspectIcon } from '../common/primitives/Icon.tsx'
 import { Skeleton, SkeletonRows } from '../common/feedback/Skeleton.tsx'
 import { Select } from '../common/primitives/Select.tsx'
 import { effectiveImportSelection, type Selection } from '../../ui/selection-model.ts'
@@ -186,6 +187,8 @@ function initFromStore(): MarketUiState {
   }
 }
 
+const MARKET_SUBVIEW_ORDER: readonly string[] = ['browse', 'myconfigs']
+
 export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, openItemId, initialSubView }: MarketPanelProps) {
   const uiT = api.t // 展示层翻译器（zh/en）：供应链警示 / 状态行 / 徽章文本走 UiT（market.* 键）
   const [state, setState] = useState<MarketUiState>(() => {
@@ -193,6 +196,7 @@ export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, ope
     // v3：⌘K「发布到市场」/ 产物库「发布到市场」直达「我的配置」子视图（payload 传入）
     return initialSubView === undefined ? s : { ...s, subView: initialSubView }
   })
+  const subViewDir = useNavDirection(state.subView, MARKET_SUBVIEW_ORDER)
   /** 最新 state 镜像（commit/卸载 flush 读取，避免闭包过期值） */
   const stateRef = useRef<MarketUiState>(state)
   /** 挂载守卫：卸载后不再 setState（store 镜像仍执行，异步结果照常落库） */
@@ -442,6 +446,7 @@ export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, ope
         ariaLabel={t('section.label')}
       />
 
+      <ViewSwitch viewKey={state.subView} direction={subViewDir}>
       {/* 「我的配置」子视图（登录卡 / 上传向导 / 已上传列表 / 装回本地） */}
       {state.subView === 'myconfigs' ? (
         <MyConfigsView
@@ -494,14 +499,11 @@ export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, ope
           下载完成前 detail 为 null → 页内显示 loading。 */}
       {downloadOpen && (
         <>
-          <div className={css.headRow}>
-            <SectionTitle
-              title={t('detail.title')}
-              subtitle={state.detail !== null ? state.detail.name : (state.downloadingId ?? '')}
-            />
-            <span className={css.statusSpacer} />
-            <Button disabled={state.importing} onClick={closeDownload}>{t('detail.back')}</Button>
-          </div>
+          <PageHeader
+            title={t('detail.title')}
+            description={state.detail !== null ? state.detail.name : (state.downloadingId ?? '')}
+            actions={<Button disabled={state.importing} onClick={closeDownload}>{t('detail.back')}</Button>}
+          />
           {/* 下载并校验中（稿 loading）：骨架 + 一句「只读解析、零写入」。
               state.error 作失败标记守卫：失败时 detail 恒为 null，不守卫会一直显示骨架
               （与 MyConfigsView R-17 同款处理）。 */}
@@ -522,9 +524,7 @@ export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, ope
               />
               <Banner kind="error">{t('review.failed.banner', { message: redact(state.error) })}</Banner>
               <span className={css.hint}>{t('review.failed.hint')}</span>
-              <div className={css.actionRow}>
-                <Button onClick={closeDownload}>{t('detail.back')}</Button>
-                <span className={css.statusSpacer} />
+              <PageFooter leading={<Button onClick={closeDownload}>{t('detail.back')}</Button>}>
                 <Button
                   variant="primary"
                   disabled={state.downloadingId !== null}
@@ -535,7 +535,7 @@ export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, ope
                 >
                   {t('review.failed.retry')}
                 </Button>
-              </div>
+              </PageFooter>
             </>
           )}
 
@@ -548,15 +548,14 @@ export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, ope
                 subtitle={t('review.invalid.meta', { name: redact(state.detail.name) })}
               />
               <Banner kind="error"><strong>{t('review.invalid.banner')}</strong></Banner>
-              <Card>
-                <SectionTitle title={t('review.invalid.errors')} />
+              <SectionCard title={t('review.invalid.errors')}>
                 <ul className={css.warnList}>
                   {detailView.errors.map((e, i) => <li key={i}>{e}</li>)}
                 </ul>
-              </Card>
-              <div className={css.actionRow}>
+              </SectionCard>
+              <PageFooter>
                 <Button onClick={closeDownload}>{t('detail.back')}</Button>
-              </div>
+              </PageFooter>
             </>
           )}
 
@@ -630,14 +629,12 @@ export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, ope
             <div className={css.marketFilterGrid}>
               {/* 搜索 + 类别过滤 + 来源筛选 + 排序（2026-08-21 新增；状态镜像 runStore） */}
               {/* 搜索框：12px 放大镜内嵌 + 无描边 input（描边归外壳，聚焦时整框变色） */}
-              <div className={`${css.marketSearchBox} ${css.marketFilterSearch}`}>
-                <InspectIcon size={12} />
-                <input
-                  type="text"
-                  className={css.marketSearchInput}
+              <div className={css.marketFilterSearch}>
+                <SearchInput
                   value={state.search}
+                  onChange={(next) => { patch({ search: next }) }}
                   placeholder={t('list.searchPlaceholder')}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => { patch({ search: e.target.value }) }}
+                  label={t('list.searchPlaceholder')}
                 />
               </div>
               <Select
@@ -755,6 +752,7 @@ export function MarketPanel({ api, myConfigsApi, importApi, syncApi, t, cmT, ope
       </ConfirmDialog>
       </>
     )}
+      </ViewSwitch>
     </div>
   )
 }

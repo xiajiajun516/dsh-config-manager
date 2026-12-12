@@ -16,6 +16,7 @@ import type { TranslateNS } from '../client-types.ts'
 import { Badge, Banner, Button, Card, Empty } from '../common/primitives/ui.tsx'
 import { Icon } from '../common/primitives/Icon.tsx'
 import { RowList, Toolbar } from '../common/layout/index.ts'
+import { SearchInput } from '../common/controls/index.ts'
 import { Select } from '../common/primitives/Select.tsx'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { toast } from '../common/feedback/toast-store.ts'
@@ -407,17 +408,12 @@ export function HistoryPanel({ historyApi, t }: HistoryPanelProps) {
             </>
           )}
           search={(
-          <label className={css.historySearch}>
-            <Icon name="inspect" size={12} />
-            <input
-              className={css.historySearchInput}
-              type="search"
-              aria-label={t('history.search.placeholder')}
-              placeholder={t('history.search.placeholder')}
+            <SearchInput
               value={state.filter.query}
-              onChange={(e) => setFilter({ query: e.target.value })}
+              onChange={(next) => { setFilter({ query: next }) }}
+              placeholder={t('history.search.placeholder')}
+              label={t('history.search.placeholder')}
             />
-          </label>
           )}
         />
         <div className={css.historyControlRowEnd}>
