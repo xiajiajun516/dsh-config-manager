@@ -1,0 +1,193 @@
+/**
+ * Sync 2.0 API 可执行契约测试（对应 `docs/contracts/sync-v2-api-v1.md`）。
+ *
+ * 验证 9 条 `/sync/v2/*` 端点的核心对外契约：
+ * 1. 客户端 `SYNC_V2_API` 与宿主 `SYNC_V2_ROUTE_PATHS` 一一对应（9/9）；
+ * 2. `POST /sync/v2/run` 校验 `direction` 白名单（合法三值通过，非法 400 `invalid-request`）；
+ * 3. `POST /sync/v2/undo` 对未提交（缺 `.done`）事务返回 404 `not-found`，对已提交事务返回真实 `UndoPlan`；
+ * 4. `POST /sync/v2/conflict` 返回真实对象级三侧摘要，收敛后返回 404 `not-found`。
+ */
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import test from 'node:test';
+
+import { SYNC_V2_API } from '../../src/client/common/infra/routes.ts';
+import { SYNC_V2_ROUTE_PATHS, syncV2Routes } from '../../src/routes/sync-v2.ts';
+import { makeSyncV2Engine } from '../../src/sync/v2/engine/assemble.ts';
+import { createSyncV2ConflictStore } from '../../src/sync/v2/state/conflict-store.ts';
+import { createSyncV2Ledger } from '../../src/sync/v2/state/ledger.ts';
+import { SYNC_STATE_SCHEMA_VERSION } from '../../src/sync/sync-state.ts';
+import type { ContentHash, ObjectPath } from '../../src/sync/v2/contracts.ts';
+
+function fakeReq(method: string, url: string, body?: unknown): IncomingMessage {
+  const raw = body === undefined ? '' : JSON.stringify(body);
+  async function* chunks() {
+    if (raw !== '') yield Buffer.from(raw, 'utf8');
+  }
+  return Object.assign(chunks(), {
+    method,
+    url,
+    headers: { host: '127.0.0.1:64518', 'content-type': 'application/json' },
+    socket: { remoteAddress: '127.0.0.1' },
+  }) as unknown as IncomingMessage;
+}
+
+function fakeRes(): { res: ServerResponse; status: () => number; json: () => unknown } {
+  let code = 200;
+  let body = '';
+  const res = {
+    writeHead(s: number) {
+      code = s;
+      return res;
+    },
+    setHeader() {
+      return res;
+    },
+    end(chunk?: string | Buffer) {
+      if (chunk !== undefined) body += String(chunk);
+    },
+  } as unknown as ServerResponse;
+  return {
+    res,
+    status: () => code,
+    json: () => JSON.parse(body),
+  };
+}
+
+test('conformance: SYNC_V2_API 与 SYNC_V2_ROUTE_PATHS 九条路径一一对应', () => {
+  const clientSet = new Set(Object.values(SYNC_V2_API));
+  const hostSet = new Set(SYNC_V2_ROUTE_PATHS);
+  assert.equal(clientSet.size, 9);
+  assert.deepEqual([...clientSet].sort(), [...hostSet].sort());
+});
+
+test('conformance: POST /sync/v2/run 校验 direction 白名单并透传合法方向', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conf-v2-run-'));
+  try {
+    const seen: unknown[] = [];
+    const routes = syncV2Routes({
+      syncDir: dir,
+      withMutationGate: (_op, handler) => handler,
+      syncV2Run: {
+        enqueue: async (intent) => {
+          seen.push(intent);
+          return [{ id: 'task-1' }];
+        },
+        runOnce: async () => ({
+          kind: 'ran',
+          report: { claimed: 1, succeeded: 1, failed: 0, retried: 0, stopped: 'idle' },
+        }),
+      },
+    } as never);
+    const runRoute = routes.find((r) => r.path === '/api/dsh-config-manager/sync/v2/run');
+    assert.ok(runRoute !== undefined);
+
+    const bad = fakeRes();
+    await runRoute.handler(fakeReq('POST', runRoute.path, { action: 'run', sections: ['settings'], direction: 'sideways' }), bad.res);
+    assert.equal(bad.status(), 400);
+    assert.equal((bad.json() as { reason?: string }).reason, 'invalid-request');
+
+    const ok = fakeRes();
+    await runRoute.handler(fakeReq('POST', runRoute.path, { action: 'run', sections: ['settings'], direction: 'pull' }), ok.res);
+    assert.equal(ok.status(), 200);
+    assert.equal((ok.json() as { available?: boolean }).available, true);
+    assert.deepEqual(seen[0], { sections: ['settings'], trigger: 'manual', direction: 'pull' });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('conformance: /sync/v2/undo（.done 门槛）与 /sync/v2/conflict（对象级三侧）契约', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conf-v2-cu-'));
+  try {
+    const content = '# skill v2\n';
+    const path = 'skills/demo/SKILL.md' as ObjectPath;
+    const afterHash = `sha256:${createHash('sha256').update(content, 'utf8').digest('hex')}` as ContentHash;
+
+    // 建最小可读快照供 currentHashes 读取
+    await writeFile(join(dir, 'sync-state.json'), JSON.stringify({
+      schemaVersion: SYNC_STATE_SCHEMA_VERSION,
+      lastSyncAt: '2026-12-12T10:00:00.000Z',
+      sections: {},
+      lastSnapshotId: 'sync-1',
+      ancestorId: 'sync-1',
+      deviceId: 'dev-1',
+      deviceName: 'local',
+    }));
+    const snapDir = join(dir, 'snapshots', 'sync-1');
+    await mkdir(dirname(join(snapDir, 'custom', 'skills', 'demo', 'SKILL.md')), { recursive: true });
+    await writeFile(join(snapDir, 'manifest.json'), JSON.stringify({
+      id: 'sync-1',
+      createdAt: '2026-12-12T10:00:00.000Z',
+      manifest: { schemaVersion: 1, dshVersion: '0.15.0', platform: 'win32', sectionIds: ['skills'], containsSecrets: false, deviceId: 'dev-1' },
+      sectionHashes: {},
+    }));
+    await writeFile(join(snapDir, 'custom', 'skills', 'demo', 'SKILL.md'), content, 'utf8');
+
+    const ledger = createSyncV2Ledger({ syncDir: dir });
+    const beforeHash = await ledger.putBlob(new TextEncoder().encode('# skill v1\n'));
+    await ledger.appendRecord('tx-conf', {
+      seq: 1,
+      txId: 'tx-conf',
+      at: '2026-12-12T10:00:00.000Z',
+      path,
+      beforeHash,
+      afterHash,
+      source: 'remote',
+    });
+
+    const conflicts = createSyncV2ConflictStore({ syncDir: dir });
+    await conflicts.record({
+      path,
+      reason: 'both-modified-same-region',
+      detectedAt: '2026-12-12T10:01:00.000Z',
+      ancestor: { hash: beforeHash, modifiedAt: null },
+      local: { hash: afterHash, modifiedAt: null },
+      remote: { hash: beforeHash, modifiedAt: null },
+    });
+
+    const engine = makeSyncV2Engine(dir);
+    const routes = syncV2Routes({
+      syncDir: dir,
+      withMutationGate: (_op, handler) => handler,
+      syncV2Engine: engine,
+    } as never);
+    const undoRoute = routes.find((r) => r.path === '/api/dsh-config-manager/sync/v2/undo')!;
+    const conflictRoute = routes.find((r) => r.path === '/api/dsh-config-manager/sync/v2/conflict')!;
+
+    // 缺 .done → 404 not-found
+    const uncommitted = fakeRes();
+    await undoRoute.handler(fakeReq('POST', undoRoute.path, { txId: 'tx-conf' }), uncommitted.res);
+    assert.equal(uncommitted.status(), 404);
+    assert.equal((uncommitted.json() as { reason?: string }).reason, 'not-found');
+
+    // 写 .done → 200 + 真实 restores
+    await ledger.commitTx('tx-conf');
+    const committed = fakeRes();
+    await undoRoute.handler(fakeReq('POST', undoRoute.path, { txId: 'tx-conf' }), committed.res);
+    assert.equal(committed.status(), 200);
+    const undoBody = committed.json() as { available: boolean; data: { restores: { path: string }[] } };
+    assert.equal(undoBody.available, true);
+    assert.equal(undoBody.data.restores[0]?.path, path);
+
+    // 对象级冲突三侧返回 200
+    const conflictRes = fakeRes();
+    await conflictRoute.handler(fakeReq('POST', conflictRoute.path, { path }), conflictRes.res);
+    assert.equal(conflictRes.status(), 200);
+    const conflictBody = conflictRes.json() as { available: boolean; data: { local?: { hash: string | null } } };
+    assert.equal(conflictBody.available, true);
+    assert.equal(conflictBody.data.local?.hash, afterHash);
+
+    // 收敛后清除 → 404
+    await conflicts.resolve(path);
+    const cleared = fakeRes();
+    await conflictRoute.handler(fakeReq('POST', conflictRoute.path, { path }), cleared.res);
+    assert.equal(cleared.status(), 404);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

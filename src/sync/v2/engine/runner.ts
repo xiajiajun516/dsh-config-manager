@@ -17,7 +17,7 @@
 import type { SectionId } from '../../../schema/types.ts';
 import type { SyncTask, TaskQueue } from '../contracts.ts';
 import type { SyncRunInput, SyncRunResult } from '../coordinator/sync-group.ts';
-import type { TriggerSource } from '../coordinator/types.ts';
+import type { SyncDirection, TriggerSource } from '../coordinator/types.ts';
 import { classifyError, toTaskError } from '../coordinator/errors.ts';
 
 import type { SectionProgressEvent } from './executor.ts'
@@ -35,6 +35,8 @@ export interface SyncIntent {
   readonly sections: readonly SectionId[];
   /** 缺省 `manual`；必须是小写字母数字连字符（队列对 payload.trigger 收形）。 */
   readonly trigger?: TriggerSource;
+  /** 同步方向（pull / push / bidirectional）；缺省由运行时按既有默认（push）处理。 */
+  readonly direction?: SyncDirection;
   /** 缺省 1（0 最高）；队列按 priority → createdAt → id 取任务。 */
   readonly priority?: 0 | 1 | 2;
 }
@@ -62,7 +64,11 @@ export async function enqueueSyncTask(queue: TaskQueue, intent: SyncIntent): Pro
         providerId: intent.providerId,
         priority,
         idempotencyKey: idempotencyKeyOf(intent.groupId, intent.providerId, sectionId),
-        payload: { sectionId, trigger },
+        payload: {
+          sectionId,
+          trigger,
+          ...(intent.direction === undefined ? {} : { direction: intent.direction }),
+        },
       }),
     );
   }
@@ -87,6 +93,14 @@ export function triggerOfTask(task: SyncTask): TriggerSource {
   return typeof payload?.trigger === 'string' ? (payload.trigger as TriggerSource) : 'timer';
 }
 
+/** 从任务恢复出同步方向；历史/未显式声明方向的任务缺省按 `push` 处理（保持向后兼容）。 */
+export function directionOfTask(task: SyncTask): SyncDirection {
+  const payload = task.payload as { direction?: unknown } | null;
+  const raw = payload?.direction;
+  if (raw === 'pull' || raw === 'push' || raw === 'bidirectional') return raw;
+  return 'push';
+}
+
 export interface RunPendingOptions {
   /**
    * 把队列里的一条任务翻译成 `runSync` 的入参（远端观测、基线、执行计划都在这里成形）。
@@ -103,6 +117,8 @@ export interface RunPendingOptions {
   /** 中止信号：已 claim 的那一条会跑完并记账，队列里剩下的不动。 */
   readonly signal?: AbortSignal;
   readonly onTaskResult?: (task: SyncTask, result: SyncRunResult) => void;
+  /** 单条 PASS 任务落地后的异步收尾钩子（写基线/墓碑等）；抛错则该任务按失败记账，绝不假装完成。 */
+  readonly onTaskSuccess?: (task: SyncTask, result: SyncRunResult) => Promise<void>;
   /**
    * 把「本任务的进度通道」接到执行器上，返回清理函数（runPending 在该任务结束后调用）。
    *
@@ -232,6 +248,7 @@ export async function runPending(
       await flush();
       const failure = verdictFailure(result);
       if (failure === null) {
+        await options.onTaskSuccess?.(task, result);
         await queue.complete(task.id);
         succeeded += 1;
       } else {

@@ -39,6 +39,8 @@ import { createSyncV2Sources } from './sources.ts'
 import type { SyncV2DiffSource } from './port.ts'
 import type { SyncV2ConflictFacts } from './sources.ts'
 import type { ChangeRecord, ContentHash, ObjectPath } from '../contracts.ts'
+import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
+import { createSyncV2Ledger } from '../state/ledger.ts'
 import { createLazyHostDiffSource } from './host-diff.ts'
 import type { HostCredentialPort } from './host-diff.ts'
 import { getSyncV2Queue } from './queue-registry.ts'
@@ -96,6 +98,11 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     syncDir,
     ...(options.now === undefined ? {} : { now: options.now }),
   })
+  const ledger = createSyncV2Ledger({ syncDir })
+  const conflictStore = createSyncV2ConflictStore({
+    syncDir,
+    ...(options.now === undefined ? {} : { now: options.now }),
+  })
   const hostDiff: SyncV2DiffSource | undefined = options.diff ?? (
     options.credentials !== undefined && options.scanLocal !== undefined
       ? createLazyHostDiffSource({
@@ -106,21 +113,55 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
         })
       : undefined
   )
+  const liveCurrentHashes: (() => Promise<Readonly<Record<ObjectPath, ContentHash>>>) | undefined =
+    options.scanLocal === undefined
+      ? undefined
+      : async () => {
+          const scanned = await options.scanLocal!(null)
+          const out: Record<ObjectPath, ContentHash> = {}
+          for (const [path, entry] of Object.entries(scanned.manifest.objects)) {
+            out[path] = entry.hash
+          }
+          return out
+        }
+  const defaultReadConflict = async (path: ObjectPath): Promise<SyncV2ConflictFacts | null> => {
+    const stored = await conflictStore.get(path)
+    if (stored !== null) {
+      return {
+        path: stored.path,
+        reason: stored.reason,
+        ancestor: { hash: stored.ancestor?.hash ?? null, text: null },
+        local: { hash: stored.local?.hash ?? null, text: null },
+        remote: { hash: stored.remote?.hash ?? null, text: null },
+      }
+    }
+    return readers.readConflict(path)
+  }
+  const defaultReadObjectBytes = async (path: ObjectPath, hash: ContentHash): Promise<Uint8Array | null> => {
+    const fromLedger = await ledger.readBlob(hash)
+    if (fromLedger !== null) return fromLedger
+    return readers.readObjectBytes(path, hash)
+  }
+  const defaultReadChangeRecords = async (txId: string): Promise<readonly ChangeRecord[]> => {
+    const records = await ledger.readRecords(txId)
+    return records ?? []
+  }
   const sources = createSyncV2Sources({
     readDeviceRecords: readers.readDeviceRecords,
     countActiveDevices: readers.countActiveDevices,
     // 惰性：`sync-state.json` 要异步读，装配期同步函数拿不到值（见 `sources.ts` 该字段注释）。
     localDeviceId: readers.currentDeviceId,
     resolveVersion: readers.resolveVersion,
-    // 本机能取到真数据的三项：未裁决冲突（分区级事实）、当前 hash（最近可读快照）、
-    // 某一版对象字节（快照内的明文副本）。注入的同名项优先，用于宿主侧替换。
-    readConflict: options.readConflict ?? readers.readConflict,
-    readCurrentHashes: options.readCurrentHashes ?? readers.readCurrentHashes,
-    readObjectBytes: options.readObjectBytes ?? readers.readObjectBytes,
+    // 对象级冲突优先读 v2 conflict-store，回退 v1 分区级 pendingMerge；
+    // 当前 hash 有 scanLocal 时走实时扫描，否则回退最近可读快照；
+    // 字节优先读 ledger 对象库，回退快照副本。
+    readConflict: options.readConflict ?? defaultReadConflict,
+    readCurrentHashes: options.readCurrentHashes ?? liveCurrentHashes ?? readers.readCurrentHashes,
+    readObjectBytes: options.readObjectBytes ?? defaultReadObjectBytes,
+    readChangeRecords: options.readChangeRecords ?? defaultReadChangeRecords,
     ...(hostDiff === undefined ? {} : { diffSource: hostDiff }),
     ...(options.restoreVersion === undefined ? {} : { restoreVersion: options.restoreVersion }),
     ...(options.withMutationGate === undefined ? {} : { withMutationGate: options.withMutationGate }),
-    ...(options.readChangeRecords === undefined ? {} : { readChangeRecords: options.readChangeRecords }),
   })
   const engine = createSyncV2Engine({
     queue: getSyncV2Queue(syncDir),

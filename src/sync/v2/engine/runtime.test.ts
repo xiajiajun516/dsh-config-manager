@@ -193,7 +193,12 @@ test('b) runOnce 消费任务：变 succeeded、队列不再有排队项、provi
     assert.equal(tasks.length, 1)
     assert.equal(tasks[0]?.state, 'succeeded')
     assert.equal((await runtime.queue.list({ state: 'queued' })).length, 0)
-    assert.equal(harness.provider.writes(), 1, '真 engine 走到了 executor → writeGuarded → provider.write')
+    assert.equal(harness.provider.writes(), 2, '真 engine 走到了 executor 写对象 + 收尾写回远端 manifest.json')
+    const savedBaseline = await runtime.baseline()
+    assert.ok(savedBaseline !== null, 'PASS 后必须推进并持久化本机基线')
+    assert.equal(savedBaseline.generation, 2)
+    assert.equal(savedBaseline.parentGeneration, 1)
+    assert.ok(savedBaseline.objects['settings/a.json'] !== undefined)
   } finally {
     await rm(harness.dir, { recursive: true, force: true })
   }
@@ -308,5 +313,39 @@ test('d) 同步版 groups（index 用）：首轮 run 才装配，之后复用�
     assert.equal(groups('default'), second, '后续调用命中缓存，不再新建')
   } finally {
     await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('e) 多分区 pull 且远端 missing：全部 PASS 不触发 remote-vanished，且不写假基线', async () => {
+  const writableLocal: LocalSectionSource = {
+    ...localSource(),
+    writeObject: async () => undefined,
+  }
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'missing' })),
+    { local: writableLocal },
+  )
+  try {
+    await runtime.enqueue({ sections: ['settings', 'ui'], direction: 'pull' })
+    const report = await runtime.runOnce()
+    assert.deepEqual(report, { claimed: 2, succeeded: 2, failed: 0, retried: 0, stopped: 'idle' })
+    assert.equal(harness.provider.writes(), 0, 'pull 绝不写远端')
+    assert.equal(await runtime.baseline(), null, '远端 missing 时 pull 不得写本机基线')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('f) 多分区首次 push 且远端 missing：全部 PASS 不互绊安全门，收尾写 manifest 并推进基线', async () => {
+  const { runtime, harness } = await makeHarness(fakeObserver(async () => ({ status: 'missing' })))
+  try {
+    await runtime.enqueue({ sections: ['settings', 'ui'], direction: 'push' })
+    const report = await runtime.runOnce()
+    assert.deepEqual(report, { claimed: 2, succeeded: 2, failed: 0, retried: 0, stopped: 'idle' })
+    const baseline = await runtime.baseline()
+    assert.ok(baseline !== null, '首推全部落地后必须推进基线')
+    assert.ok(baseline.objects['settings/a.json'] !== undefined)
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
   }
 })

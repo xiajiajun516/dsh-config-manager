@@ -17,30 +17,41 @@
  * 加密通道同理：没有 `openSealed` 时 observer 返回 `corrupt/sealed-unreadable`，
  * 编排层按 R-02 拒绝，不会退化成明文比较。
  */
+import { randomUUID } from 'node:crypto'
 import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
 import type { SectionId } from '../../../schema/types.ts'
-import type { ManifestV2, SyncProvider, SyncTask } from '../contracts.ts'
+import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
+import type { ManifestV2, ObjectEntry, SyncProvider, SyncTask } from '../contracts.ts'
 import type { RemoteObservation as OrchestratorObservation } from '../coordinator/safety-gate.ts'
 import type { SyncRunInput, SyncGroup, SyncRunResult } from '../coordinator/sync-group.ts'
-import type { TriggerSource } from '../coordinator/types.ts'
+import type { SyncDirection, TriggerSource } from '../coordinator/types.ts'
 import { SyncTransportError } from '../../transport.ts'
+import { enforceTombstoneLimit, mergeTombstones2Way, validateManifestV2, writeManifestV2 } from '../model/manifest.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
 import { createGitObserver } from '../providers/observe-git.ts'
 import { createS3Observer } from '../providers/observe-s3.ts'
 import { createWebDavObserver } from '../providers/observe-webdav.ts'
 import { createGistObserver } from '../providers/observe-gist.ts'
+import { SYNC_V2_MANIFEST_KEY } from '../providers/observe.ts'
 import type { CapabilityAwareObserver } from '../providers/observe.ts'
-import { resolveHostProviderSpec } from './host-diff.ts'
+import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
+import { createSyncV2Ledger } from '../state/ledger.ts'
+import { hashBytes } from '../core/handlers/conflict.ts'
+import { writeGuarded } from '../providers/write-guard.ts'
+import type { ExpectedCurrent } from '../providers/write-guard.ts'
+import { isHostChannelEncrypted, resolveHostProviderSpec } from './host-diff.ts'
 import { createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
 import type { BaselineStore } from './baseline-store.ts'
-import { makeAdapterSectionSource } from './executor.ts'
-import type { LocalSectionSource, SectionProgressEvent } from './executor.ts'
+import { makeAdapterSectionSource, pathBelongsToSection } from './executor.ts'
+import type { LocalObjectChangeEvent, LocalSectionSource, SectionProgressEvent } from './executor.ts'
+import type { ScanScopeProvider } from './section-scan.ts'
 import { makeSyncV2Groups } from './groups.ts'
+import { createSyncV2LocalReaders } from './local-readers.ts'
 import { getSyncV2Queue } from './queue-registry.ts'
 import { createSyncV2Engine } from './port.ts'
 import type { SyncV2Engine } from './port.ts'
-import { enqueueSyncTask, runPending, sectionOfTask, triggerOfTask } from './runner.ts'
+import { directionOfTask, enqueueSyncTask, runPending, sectionOfTask, triggerOfTask } from './runner.ts'
 import type { RunPendingReport } from './runner.ts'
 import type { PersistentTaskQueue } from '../state/task-queue.ts'
 import type { SyncV2HostDiffOptions } from './host-diff.ts'
@@ -52,6 +63,8 @@ export interface SyncV2RuntimeOptions {
   readonly credentials: SyncV2HostDiffOptions['credentials']
   /** git 通道工作副本；缺省由 `host-diff` 报 `provider-unavailable`（不猜 `syncDir/work`）。 */
   readonly gitWorkdir?: string
+  /** 活取扫描作用域（提供 `includeItems` 白名单，使 run 与 dashboard/diff 扫描范围一致）。 */
+  readonly scope?: ScanScopeProvider
   /** 同步组 id；缺省 `default`（与 baseline-store 的默认组同名）。 */
   readonly groupId?: string
   /** 对象键前缀（相对 provider 的对象根），缺省空串。 */
@@ -70,6 +83,7 @@ export interface SyncV2RuntimeOptions {
 export interface SyncV2RuntimeIntent {
   readonly sections: readonly SectionId[]
   readonly trigger?: TriggerSource
+  readonly direction?: SyncDirection
   readonly priority?: 0 | 1 | 2
 }
 
@@ -146,6 +160,20 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       code: 'channel-unconfigured',
     })
   }
+  // P0-04 红线：v2 尚未接入端到端对象加密，检测到通道已配置加密密码时必须 fail-closed 拒绝，
+  // 绝不允许把用户期望加密的配置明文推送到远端或落盘明文账本。
+  const encrypted = await isHostChannelEncrypted({
+    syncDir: options.syncDir,
+    credentials: options.credentials,
+    ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
+  })
+  if (encrypted) {
+    throw new SyncTransportError('sync v2 does not support encrypted channels yet; refusing plaintext sync', {
+      kind: 'config',
+      retryable: false,
+      code: 'encrypted-channel-unsupported',
+    })
+  }
 
   // 收窄一次、之后一律用 `spec`：闭包里对 `providerSpec` 的收窄不可靠（会被判 possibly null）。
   const spec = providerSpec
@@ -164,18 +192,112 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     makeAdapterSectionSource({
       adapters: options.adapters,
       host: options.host,
+      ...(options.scope === undefined ? {} : { scope: options.scope }),
       ...(options.now === undefined ? {} : { now: options.now }),
     })
   // 执行器只认识一个 onProgress 回调；「它现在在跑哪条任务」由 runOnce 在每次 claim 后绑定。
   let activeProgress: ((event: SectionProgressEvent) => void) | undefined
+  let activeLocalChange: ((event: LocalObjectChangeEvent) => Promise<void>) | undefined
+  const localReaders = createSyncV2LocalReaders({
+    syncDir: options.syncDir,
+    ...(options.now === undefined ? {} : { now: options.now }),
+  })
+  const ledger = createSyncV2Ledger({ syncDir: options.syncDir })
+  const conflictStore = createSyncV2ConflictStore({
+    syncDir: options.syncDir,
+    ...(options.now === undefined ? {} : { now: options.now }),
+  })
   const groups = makeSyncV2Groups({
     providers: [provider],
     local,
     ...(options.objectsPrefix === undefined ? {} : { objectsPrefix: options.objectsPrefix }),
+    getBaseline: (gid) => store.read(gid),
+    readBaseBytes: async (path, hash) => {
+      const fromLedger = await ledger.readBlob(hash)
+      if (fromLedger !== null) return fromLedger
+      return localReaders.readObjectBytes(path, hash)
+    },
+    onLocalChange: async (event) => {
+      if (activeLocalChange !== undefined) await activeLocalChange(event)
+    },
+    onConflict: async (record) => {
+      await conflictStore.record(record)
+    },
+    onPathConverged: async (path) => {
+      await conflictStore.resolve(path)
+    },
     onProgress: (event) => activeProgress?.(event),
   })
   const engine = createSyncV2Engine({ queue: getSyncV2Queue(options.syncDir), groups })
   const queue = getSyncV2Queue(options.syncDir)
+  const nowIso = (): string => new Date((options.now ?? Date.now)()).toISOString()
+
+  async function computeNextBaseline(
+    prev: ManifestV2 | null,
+    targetGroupId: string,
+    sectionId: SectionId,
+    remoteObservation: OrchestratorObservation | undefined,
+  ): Promise<ManifestV2> {
+    const after = await local.scan(sectionId)
+    const baseManifest = prev ?? (remoteObservation?.status === 'ok' ? remoteObservation.manifest : null)
+    const nextGeneration = (baseManifest?.generation ?? 0) + 1
+    const parentGeneration = baseManifest?.generation ?? null
+    const at = nowIso()
+    const deviceId = (await localReaders.currentDeviceId()) ?? after.manifest.deviceId ?? 'local-device'
+
+    const mergedObjects: Record<string, ObjectEntry> = {}
+    if (baseManifest !== null) {
+      for (const [path, entry] of Object.entries(baseManifest.objects)) {
+        if (!pathBelongsToSection(path, sectionId)) {
+          mergedObjects[path] = entry
+        }
+      }
+    }
+    for (const [path, entry] of Object.entries(after.manifest.objects)) {
+      mergedObjects[path] = entry
+    }
+
+    const addedTombstones: ManifestV2['tombstones'] = {}
+    if (baseManifest !== null) {
+      for (const prevPath of Object.keys(baseManifest.objects)) {
+        if (pathBelongsToSection(prevPath, sectionId) && mergedObjects[prevPath] === undefined) {
+          addedTombstones[prevPath] = { at, deviceId, generation: nextGeneration }
+        }
+      }
+    }
+    const existingTombstones: ManifestV2['tombstones'] = {}
+    if (baseManifest !== null) {
+      for (const [path, tomb] of Object.entries(baseManifest.tombstones)) {
+        // 路径重新出现 ⇒ 撤销旧墓碑
+        if (mergedObjects[path] === undefined) {
+          existingTombstones[path] = tomb
+        }
+      }
+    }
+    const combinedTombstones = enforceTombstoneLimit(
+      mergeTombstones2Way(existingTombstones, addedTombstones),
+    ).kept
+
+    const mergedSections: Record<string, { hash: string; objectCount: number; encrypted: boolean }> = {
+      ...(baseManifest?.sections ?? {}),
+      ...(after.manifest.sections ?? {}),
+    }
+
+    return validateManifestV2({
+      schema: MANIFEST_V2_SCHEMA,
+      schemaVersion: MANIFEST_V2_VERSION,
+      groupId: targetGroupId,
+      generation: nextGeneration,
+      parentGeneration,
+      createdAt: at,
+      deviceId,
+      providerId: provider.id,
+      objects: mergedObjects,
+      tombstones: combinedTombstones,
+      sections: mergedSections,
+      capabilitiesUsed: [...provider.capabilities],
+    })
+  }
 
   async function observe(): Promise<OrchestratorObservation> {
     if (observer === undefined) {
@@ -204,11 +326,12 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     // 定义（写入方 `enqueueSyncTask` 也在这里），在运行时再写一份就等于两份口径，缺省值迟早漂。
     // 缺省语义：payload 没有 trigger = `timer`（自动档，fail-closed）；没有任务上下文 = manual。
     const trigger = triggerOfTask(task)
+    const direction = directionOfTask(task)
     return {
       groupId: task.groupId,
       runKey: task.id,
       trigger,
-      direction: 'push',
+      direction,
       baseline,
       remote,
       plan: [{ sectionId, providerId: task.providerId ?? provider.id }],
@@ -225,22 +348,118 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
         providerId: provider.id,
         sections: intent.sections,
         ...(intent.trigger === undefined ? {} : { trigger: intent.trigger }),
+        ...(intent.direction === undefined ? {} : { direction: intent.direction }),
         ...(intent.priority === undefined ? {} : { priority: intent.priority }),
       })
     },
     async runOnce(runOptions = {}): Promise<RunPendingReport> {
-      return await runPending(queue, engine, {
-        buildRequest,
-        // 绑定「当前任务」的进度通道：执行器回调只会打到当前这条任务上（串行消费）。
-        attachProgress: (_task, report) => {
-          activeProgress = report
-          return () => {
-            activeProgress = undefined
+      const pendingByGroup = new Map<
+        string,
+        { manifest: ManifestV2; wroteRemote: boolean; initialManifestExpected: ExpectedCurrent }
+      >()
+      const lastRemoteByTask = new Map<string, OrchestratorObservation>()
+      // P2-01：按单条任务（单分区）隔离撤销账本 txId，任务成功后立即 commitTx(.done)，
+      // 避免多分区中某一条失败导致前序已改写本机的分区整轮失去撤销能力。
+      let currentTaskLedger: { txId: string; seq: number; records: number } | undefined
+      const prefix = (options.objectsPrefix ?? '').replace(/^\/+/, '').replace(/\/+$/, '')
+      const manifestKey = prefix === '' ? SYNC_V2_MANIFEST_KEY : `${prefix}/${SYNC_V2_MANIFEST_KEY}`
+
+      const resolveInitialManifestExpected = async (
+        remoteObs: OrchestratorObservation | undefined,
+      ): Promise<ExpectedCurrent> => {
+        if (remoteObs?.status !== 'ok') return { kind: 'absent' }
+        if (provider.capabilities.has('read')) {
+          try {
+            const raw = await provider.read({ key: manifestKey })
+            return { kind: 'hash', hash: hashBytes(raw) }
+          } catch (err) {
+            if (err instanceof SyncTransportError && err.kind === 'notfound') return { kind: 'absent' }
+            throw err
           }
-        },
-        ...(runOptions.maxTasks === undefined ? {} : { maxTasks: runOptions.maxTasks }),
-        ...(runOptions.signal === undefined ? {} : { signal: runOptions.signal }),
-      })
+        }
+        return { kind: 'hash', hash: hashBytes(writeManifestV2(remoteObs.manifest)) }
+      }
+
+      activeLocalChange = async (event) => {
+        // 计划 §16.4 硬口径：加密分区不支持撤销
+        if (event.encrypted) return
+        if (currentTaskLedger === undefined) {
+          currentTaskLedger = {
+            txId: `tx-${(options.now ?? Date.now)()}-${randomUUID().slice(0, 8)}`,
+            seq: 0,
+            records: 0,
+          }
+        }
+        // 硬顺序：先写对象字节，后 append 记录，最后写 .done
+        let beforeHash = event.beforeHash
+        if (event.beforeBytes !== undefined) {
+          beforeHash = await ledger.putBlob(event.beforeBytes)
+        }
+        currentTaskLedger.seq += 1
+        await ledger.appendRecord(currentTaskLedger.txId, {
+          seq: currentTaskLedger.seq,
+          txId: currentTaskLedger.txId,
+          at: nowIso(),
+          path: event.path,
+          ...(beforeHash === undefined ? {} : { beforeHash }),
+          ...(event.afterHash === undefined ? {} : { afterHash: event.afterHash }),
+          source: event.source,
+        })
+        currentTaskLedger.records += 1
+      }
+      try {
+        const report = await runPending(queue, engine, {
+          buildRequest: async (task) => {
+            currentTaskLedger = undefined
+            const req = await buildRequest(task)
+            lastRemoteByTask.set(task.id, req.remote)
+            return req
+          },
+          onTaskSuccess: async (task, result) => {
+            const finishedLedger = currentTaskLedger
+            currentTaskLedger = undefined
+            if (finishedLedger !== undefined && finishedLedger.records > 0) {
+              await ledger.commitTx(finishedLedger.txId)
+            }
+            const remoteObs = lastRemoteByTask.get(task.id)
+            lastRemoteByTask.delete(task.id)
+            if (result.verdict !== 'PASS' || !result.baselineComplete) return
+            // pull 且远端没有 v2 清单 ⇒ 双方未达成一致（远端为空且本轮只读），不得写本机基线
+            if (result.direction === 'pull' && remoteObs?.status !== 'ok') return
+            const sectionId = sectionOfTask(task)
+            if (sectionId === null) return
+            const existingGroup = pendingByGroup.get(task.groupId)
+            const current = existingGroup?.manifest ?? (await store.read(task.groupId))
+            const updated = await computeNextBaseline(current, task.groupId, sectionId, remoteObs)
+            const initialManifestExpected =
+              existingGroup?.initialManifestExpected ?? (await resolveInitialManifestExpected(remoteObs))
+            pendingByGroup.set(task.groupId, {
+              manifest: updated,
+              wroteRemote: (existingGroup?.wroteRemote === true) || result.direction !== 'pull',
+              initialManifestExpected,
+            })
+          },
+          // 绑定「当前任务」的进度通道：执行器回调只会打到当前这条任务上（串行消费）。
+          attachProgress: (_task, progressReport) => {
+            activeProgress = progressReport
+            return () => {
+              activeProgress = undefined
+            }
+          },
+          ...(runOptions.maxTasks === undefined ? {} : { maxTasks: runOptions.maxTasks }),
+          ...(runOptions.signal === undefined ? {} : { signal: runOptions.signal }),
+        })
+        // 收尾顺序：先条件写远端 manifest.json（P0-07：走 writeGuarded 绝不裸写覆盖并发更新），再落本机 baseline
+        for (const [targetGroupId, entry] of pendingByGroup.entries()) {
+          if (entry.wroteRemote && provider.capabilities.has('write')) {
+            await writeGuarded(provider, manifestKey, writeManifestV2(entry.manifest), entry.initialManifestExpected)
+          }
+          await store.write(targetGroupId, entry.manifest)
+        }
+        return report
+      } finally {
+        activeLocalChange = undefined
+      }
     },
     observe,
     buildRequestFor: buildRequest,

@@ -145,3 +145,32 @@ test('执行器侧（makeSectionSurfaceOf）同样受闸门与白名单约束', 
 test('上限常量与 v2 对象级闸门同值（64 MiB）', () => {
   assert.equal(PLUGIN_DATA_SYNC_MAX_BYTES, 64 * 1024 * 1024)
 })
+
+test('JSON 分区（settings 等）产出规范对象路径与确定性字节，不再报 home-base-unknown', async () => {
+  const jsonAdapter: ConfigAdapter<unknown> = {
+    id: 'settings',
+    displayName: 'Settings',
+    defaultIncluded: true,
+    portability: 'portable',
+    export: async () => ({
+      sectionId: 'settings',
+      data: { b: 2, a: { z: true, y: 1 } },
+      counts: { namespaces: 2 },
+      warnings: [],
+    }),
+  } as unknown as ConfigAdapter<unknown>
+
+  const scan = makeSectionScanLocal({ adapters: [jsonAdapter], host: HOST })
+  const result = await scan(null)
+  assert.deepEqual(Object.keys(result.manifest.objects), ['config/settings.json'])
+  assert.equal(result.manifest.sections['settings']?.objectCount, 1)
+
+  const surface = makeSectionSurfaceOf({ adapters: [jsonAdapter], host: HOST })('settings')
+  assert.ok(surface !== undefined)
+  assert.deepEqual(await surface.listRelPaths(), ['config/settings.json'])
+  const bytes = await surface.readBytes('config/settings.json')
+  assert.equal(
+    new TextDecoder().decode(bytes),
+    '{\n  "a": {\n    "y": 1,\n    "z": true\n  },\n  "b": 2\n}\n',
+  )
+})

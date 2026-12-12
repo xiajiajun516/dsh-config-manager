@@ -236,15 +236,18 @@ const LATEST_REL = 'latest';
  * 内容没变 = 文件路径已存在 = 一个字都不写、也不进本次 diff。
  */
 const BLOBS_REL = 'blobs';
+/** v2 对象级同步根（与 v1 快照共生于同一工作副本；纳入 adopt 白名单与 sparse 面避免 v1/v2 互斥）。 */
+const OBJECTS_REL = 'objects';
 /**
- * 同步仓库（git 通道）顶层**只可能出现**这四个条目。issue #104 的 `adopt` 模式拿它当安全判据：
+ * 同步仓库（git 通道）顶层**只可能出现**这五个条目。issue #104 的 `adopt` 模式拿它当安全判据：
  * 远端分支的顶层出现别的名字 = 这不是本插件的同步仓库，合并它等于把别人的仓库内容搬进工作副本。
  * `latest/` 只是承认「这是本插件写的派生视图」（issue #141），读取路径一律不碰它。
+ * `objects/` 是 Sync v2 的对象根（P1-05），纳入后 v1 adopt 与 sparse clone 不再与 v2 冲突。
  *
  * 老版本客户端不知道 `latest/` ⇒ 只有在换仓库/远端历史重写时的 adopt 会 fail-closed 拒收
  * （docs/known-issues/known-limits.md 有记录）。
  */
-const ADOPT_ROOT_ALLOW = new Set<string>([SNAPSHOTS_REL, SNAPSHOTS_ENCRYPTED_REL, BLOBS_REL, LATEST_REL]);
+const ADOPT_ROOT_ALLOW = new Set<string>([SNAPSHOTS_REL, SNAPSHOTS_ENCRYPTED_REL, BLOBS_REL, LATEST_REL, OBJECTS_REL]);
 /**
  * 同步仓库只在这四个顶层目录里写内容 ⇒ partial clone 的 sparse-checkout 面与它同源（issue #122）。
  * 远端仓库比同步内容大几个数量级时（报告者现场：1.8 GB 仓库 / 6 MB 内容），全量 clone 与全量 fetch
@@ -1675,7 +1678,7 @@ export class GitTransport implements SyncTransport {
    * 任何一处漏加前缀都会让「写入 A、读取 B」（issue #131 的失败面）。
    */
   private syncDirs(): string[] {
-    return [this.relDir(SNAPSHOTS_REL), this.relDir(SNAPSHOTS_ENCRYPTED_REL), this.relDir(BLOBS_REL), this.relDir(LATEST_REL)];
+    return [this.relDir(SNAPSHOTS_REL), this.relDir(SNAPSHOTS_ENCRYPTED_REL), this.relDir(BLOBS_REL), this.relDir(LATEST_REL), this.relDir(OBJECTS_REL)];
   }
 
   private blobsDir(): string {

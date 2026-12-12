@@ -125,11 +125,19 @@ async function specOf(
       if (!(await hasSecret(credentials, ref))) {
         throw new SyncV2SourceError('credential-missing', `channel=gist ref=${ref}`)
       }
+      // P1-04：与 v1 的 `dsh-sync` 前缀隔离，防止 listDetailed 把 v1 快照 JSON 当 v2 对象扫出。
+      const rawPrefix = gist.filePrefix?.trim()
+      const filePrefix =
+        rawPrefix === undefined || rawPrefix === ''
+          ? undefined
+          : rawPrefix.endsWith('-v2')
+            ? rawPrefix
+            : `${rawPrefix}-v2`
       return {
         kind: 'gist',
         gistId: gist.gistId,
         ...(gist.apiBaseUrl === undefined ? {} : { apiBaseUrl: gist.apiBaseUrl }),
-        ...(gist.filePrefix === undefined ? {} : { filePrefix: gist.filePrefix }),
+        ...(filePrefix === undefined ? {} : { filePrefix }),
         credentials: {
           getToken: async () => await requiredSecret(credentials, ref, 'gist'),
         },
@@ -142,6 +150,21 @@ async function specOf(
       return { kind: 'git', workdir: options.gitWorkdir }
     }
   }
+}
+
+/** 通道是否加密：只看该通道加密密码槽位是否有值（同时供 runtime.ts 复用）。 */
+export async function isHostChannelEncrypted(options: {
+  readonly syncDir: string
+  readonly credentials: HostCredentialPort
+  readonly readConfig?: (dir: string) => Promise<SyncConfig | null>
+}): Promise<boolean> {
+  const readConfig = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
+  const config = await readConfig(options.syncDir)
+  if (config === null) return false
+  return await channelEncrypted(config, options.credentials, {
+    syncDir: options.syncDir,
+    credentials: options.credentials,
+  })
 }
 
 /** 通道是否加密：只看该通道加密密码槽位是否有值。 */
@@ -187,6 +210,7 @@ export async function makeHostDiffDeps(
     const provider = factory(spec)
     const source = provider as unknown as {
       id: string
+      connect?: () => Promise<void>
       listDetailed?: (prefix: string) => Promise<unknown>
       read: SyncProvider['read']
     }
@@ -195,6 +219,10 @@ export async function makeHostDiffDeps(
     }
     let remote: RemoteObservation
     try {
+      // P1-03：WebDAV / Gist 凭据在 connect() 中预取，调用前未 connect 会丢失 Authorization 头。
+      if (typeof source.connect === 'function') {
+        await source.connect()
+      }
       remote = await observeRemote({
         source: {
           id: source.id,
@@ -223,26 +251,29 @@ export async function makeHostDiffDeps(
 
 /**
  * 同步装配点用的包装：配置文件是异步读的，而 `makeSyncV2Engine` 是同步 API。
- * 首次 `observe` 时解析配置；未配置 ⇒ `diff-undetermined`（端口 503），绝不返回空差异。
+ *
+ * P1-02：每次 `observe` 重新解析最新通道配置与加密状态（绝不永久缓存 `undefined` 或旧通道），
+ * 确保首配通道、切换通道、修改地址或开关加密后立即生效；同一轮的 `observe → preview`
+ * 复用本次解析出的差异源，保证两步口径一致。
  */
 export function createLazyHostDiffSource(options: SyncV2HostDiffOptions): SyncV2DiffSource {
-  let pending: Promise<SyncV2DiffSource | undefined> | null = null
-  const resolve = (): Promise<SyncV2DiffSource | undefined> => {
-    pending ??= makeHostDiffDeps(options)
-    return pending
-  }
+  const lastByGroup = new Map<string, SyncV2DiffSource>()
+  const keyOf = (groupId: string | null): string => groupId ?? ''
+
   return {
     async observe(groupId) {
-      const source = await resolve()
+      const source = await makeHostDiffDeps(options)
       if (source === undefined) {
+        lastByGroup.delete(keyOf(groupId))
         throw new SyncV2SourceError('diff-undetermined', 'sync channel not configured or scanLocal missing')
       }
+      lastByGroup.set(keyOf(groupId), source)
       return source.observe(groupId)
     },
     async preview(groupId) {
-      const source = await resolve()
+      const source = lastByGroup.get(keyOf(groupId))
       if (source === undefined) {
-        throw new SyncV2SourceError('diff-undetermined', 'sync channel not configured or scanLocal missing')
+        throw new SyncV2SourceError('diff-undetermined', 'sync channel not configured or observe not called')
       }
       return source.preview(groupId)
     },

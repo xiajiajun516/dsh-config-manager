@@ -40,6 +40,7 @@ import { hashBytes } from '../core/handlers/conflict.ts';
 import { classifyNetworkErrorText, isSyncTransportError, SyncTransportError } from '../../transport.ts';
 import { defaultGitExec } from '../../git/git-transport.ts';
 import type { GitAuthor, GitExecFn } from '../../git/git-transport.ts';
+import { withWorkdirLock } from '../../../utils/workdir-lock.ts';
 import { listCorrupt, listOk } from './listing.ts';
 import type { DetailedListing, ObjectListOutcome } from './listing.ts';
 
@@ -136,30 +137,53 @@ export class GitProvider implements SyncProvider, DetailedListing {
     this.signal = signal;
   }
 
-  /** 建立会话：确认工作副本是 git 仓库并解析分支。 */
+  private async withLock<T>(fn: () => Promise<T>): Promise<T> {
+    return await withWorkdirLock(this.workdir, fn, { timeoutMs: this.timeoutMs });
+  }
+
+  /** 建立会话：确认工作副本是 git 仓库并解析分支；若存在远端则按需补齐 sparse cone 并快进同步。 */
   async connect(): Promise<void> {
-    const inside = await this.git(['rev-parse', '--is-inside-work-tree']);
-    if (inside.stdout.trim() !== 'true') {
-      throw new SyncTransportError(`working copy is not a git repository: ${this.workdir}`, {
-        kind: 'config',
-        retryable: false,
-        code: 'git-not-a-repository',
-      });
-    }
-    if (this.configuredBranch !== undefined) {
-      this.branch = this.configuredBranch;
-    } else {
-      const head = await this.git(['rev-parse', '--abbrev-ref', 'HEAD']);
-      const name = head.stdout.trim();
-      if (name === '' || name === 'HEAD') {
-        throw new SyncTransportError('working copy is on a detached HEAD; cannot determine the push branch', {
+    await this.withLock(async () => {
+      const inside = await this.git(['rev-parse', '--is-inside-work-tree']);
+      if (inside.stdout.trim() !== 'true') {
+        throw new SyncTransportError(`working copy is not a git repository: ${this.workdir}`, {
           kind: 'config',
           retryable: false,
-          code: 'git-detached-head',
+          code: 'git-not-a-repository',
         });
       }
-      this.branch = name;
-    }
+      if (this.configuredBranch !== undefined) {
+        this.branch = this.configuredBranch;
+      } else {
+        const head = await this.git(['rev-parse', '--abbrev-ref', 'HEAD']);
+        const name = head.stdout.trim();
+        if (name === '' || name === 'HEAD') {
+          throw new SyncTransportError('working copy is on a detached HEAD; cannot determine the push branch', {
+            kind: 'config',
+            retryable: false,
+            code: 'git-detached-head',
+          });
+        }
+        this.branch = name;
+      }
+      // P1-05：若工作副本启用了 sparse-checkout（v1 克隆），确保 objectsRoot 已纳入 cone，
+      // 避免首次 pull/diff 时因目录未检出而误判远端 missing。
+      const sparseFlag = await this.tryGit(['config', '--get', 'core.sparseCheckout']);
+      if (sparseFlag?.stdout.trim() === 'true') {
+        await this.tryGit(['sparse-checkout', 'add', this.objectsRoot]);
+      }
+      // P1-05：存在远端时尝试 fetch + merge --ff-only（严格遵守 sync-rules 禁 git pull）；
+      // 仅在远端已有该分支且本地工作树干净时快进，不阻断首次空仓推送。
+      if (this.remote !== '' && this.branch !== undefined) {
+        const remoteUrl = await this.tryGit(['remote', 'get-url', this.remote]);
+        if (remoteUrl !== undefined && remoteUrl.stdout.trim() !== '') {
+          const fetched = await this.tryGit(['fetch', this.remote, this.branch]);
+          if (fetched !== undefined) {
+            await this.tryGit(['merge', '--ff-only', `${this.remote}/${this.branch}`]);
+          }
+        }
+      }
+    });
   }
 
   /** 自检：仓库可读 + 远端是否配置。 */
@@ -287,20 +311,22 @@ export class GitProvider implements SyncProvider, DetailedListing {
   ): Promise<RemoteObjectRef> {
     void opts;
     this.throwIfAborted();
-    const abs = this.absOf(key);
-    try {
-      await mkdir(dirname(abs), { recursive: true });
-      await writeFile(abs, body);
-    } catch (err) {
-      throw this.fsFailure(`write ${key}`, err);
-    }
-    await this.stageAndCommit(key, `write ${key}`);
-    await this.push();
+    return await this.withLock(async () => {
+      const abs = this.absOf(key);
+      try {
+        await mkdir(dirname(abs), { recursive: true });
+        await writeFile(abs, body);
+      } catch (err) {
+        throw this.fsFailure(`write ${key}`, err);
+      }
+      await this.stageAndCommit(key, `write ${key}`);
+      await this.push();
 
-    const ref: RemoteObjectRef = { key, size: body.byteLength };
-    const version = await this.getVersion(key);
-    if (version !== undefined) ref.version = version;
-    return ref;
+      const ref: RemoteObjectRef = { key, size: body.byteLength };
+      const version = await this.getVersion(key);
+      if (version !== undefined) ref.version = version;
+      return ref;
+    });
   }
 
   /** 删对象：删除 → 暂存删除 → 提交 → 推送。 */
@@ -313,15 +339,17 @@ export class GitProvider implements SyncProvider, DetailedListing {
       );
     }
     this.throwIfAborted();
-    const abs = this.absOf(key);
-    try {
-      await rm(abs, { force: false });
-    } catch (err) {
-      if (isEnoent(err)) return; // 幂等
-      throw this.fsFailure(`delete ${key}`, err);
-    }
-    await this.stageAndCommit(key, `delete ${key}`);
-    await this.push();
+    await this.withLock(async () => {
+      const abs = this.absOf(key);
+      try {
+        await rm(abs, { force: false });
+      } catch (err) {
+        if (isEnoent(err)) return; // 幂等
+        throw this.fsFailure(`delete ${key}`, err);
+      }
+      await this.stageAndCommit(key, `delete ${key}`);
+      await this.push();
+    });
   }
 
   /** 版本：该路径最后一次提交的 sha（真正的对象级版本）；HEAD 里没有该路径则无版本。 */
@@ -368,7 +396,12 @@ export class GitProvider implements SyncProvider, DetailedListing {
   /** 暂存 + 提交；「没有改动」按成功处理（内容相同＝已经是目标状态）。 */
   private async stageAndCommit(key: string, what: string): Promise<void> {
     const rel = `${this.objectsRoot}/${key}`;
-    const added = await this.git(['add', '-A', '--', rel]);
+    let added = await this.git(['add', '-A', '--', rel]);
+    if (added.code !== 0 && /sparse-checkout/i.test(added.stderr)) {
+      // v1 工作副本默认启用 sparse cone（只含 snapshots/blobs/latest），按需把 objectsRoot 纳入 cone 后重试
+      await this.git(['sparse-checkout', 'add', this.objectsRoot]);
+      added = await this.git(['add', '-A', '--', rel]);
+    }
     if (added.code !== 0) {
       throw this.gitFailure(`stage ${rel}`, added.stderr);
     }

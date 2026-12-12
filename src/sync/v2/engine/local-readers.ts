@@ -20,7 +20,7 @@ import { loadSyncState } from '../../sync-state.ts'
 import { resolveHomeBase } from '../migrate/home-base.ts'
 import { asContentHash, joinObjectPath } from '../migrate/manifest-build.ts'
 import { readSnapshotFacts } from '../migrate/v1-snapshots.ts'
-import { SECTION_FILE_PREFIXES, SECTION_IDS } from '../../../schema/section-registry.ts'
+import { SECTION_FILE_PREFIXES, SECTION_IDS, SECTION_JSON_PATHS } from '../../../schema/section-registry.ts'
 import type { SectionId } from '../../../schema/types.ts'
 import { SyncV2SourceError } from './sources.ts'
 import type { SyncV2ConflictFacts, SyncV2DeviceRecord } from './sources.ts'
@@ -313,21 +313,23 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
    * 本文件不复制 `FILE_BASES`。
    */
   const locateObject = (path: ObjectPath): { section: SectionId; relativePath: string } | null => {
+    if (path === '') return null
+    if (Object.values(SECTION_JSON_PATHS).includes(path)) return null
+    // 先匹配显式非空基准目录（skills / .agent-presets / sessions / attachments / dsh-config-manager）
     for (const section of SECTION_IDS) {
       if (SECTION_FILE_PREFIXES[section] === undefined) continue
       const base = resolveHomeBase(section)
-      if (typeof base !== 'string') continue
-      if (base === '') {
-        // home 根下的分区：路径本身就是相对路径（空串不是合法对象）。
-        if (path !== '' && !path.includes('/')) return { section, relativePath: path }
-        continue
-      }
+      if (typeof base !== 'string' || base === '') continue
       if (!path.startsWith(`${base}/`)) continue
       const relativePath = path.slice(base.length + 1)
       if (relativePath === '') continue
       return { section, relativePath }
     }
-    return null
+    // home 根分区：AGENTS.md / CLAUDE.md 归 agentInstructions；其余嵌套或顶层路径归 pluginData（P1-10）
+    if (path === 'AGENTS.md' || path === 'CLAUDE.md') {
+      return { section: 'agentInstructions', relativePath: path }
+    }
+    return { section: 'pluginData', relativePath: path }
   }
 
   const objectPathOf = (section: SectionId, relativePath: string): ObjectPath | null => {

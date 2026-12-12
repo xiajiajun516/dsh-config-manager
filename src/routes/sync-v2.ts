@@ -46,6 +46,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { endpoint, errorMessage, requireJsonObject, writeJson } from './kit.ts'
 import type { WebRoute } from './kit.ts'
 import { withTimeout } from './route-support.ts'
+import { isSectionId, SECTION_REGISTRY } from '../schema/section-registry.ts'
+import { redact } from '../security/redaction.ts'
 import type { ContentHash, ObjectPath, SyncTask } from '../sync/v2/contracts.ts'
 import {
   SYNC_V2_STATE_DIRNAME,
@@ -210,10 +212,13 @@ export interface SyncV2RunHostPort {
   enqueue(intent: {
     readonly sections: readonly string[]
     readonly trigger?: 'manual' | 'timer'
+    readonly direction?: 'pull' | 'push' | 'bidirectional'
   }): Promise<readonly { readonly id: string }[]>
   runOnce(options?: { readonly maxTasks?: number }): Promise<
     { readonly kind: 'ran'; readonly report: SyncV2RunReportView } | { readonly kind: 'busy' }
   >
+  /** 中止当前正在执行的轮次（无阻塞，P1-11）。 */
+  abort?(): void
 }
 
 /**
@@ -238,7 +243,7 @@ export function resolveSyncV2RunHost(env: SyncV2RouteEnv): SyncV2RunHostPort | u
  */
 function runFailureDetail(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code
-  return typeof code === 'string' ? code : errorMessage(error)
+  return typeof code === 'string' ? redact(code) : redact(errorMessage(error))
 }
 
 /* ------------------------------------------------------------ 盘面探测 */
@@ -331,8 +336,8 @@ async function runDataPlane<T>(
       : await withTimeout(pending, request.timeoutMs, request.timeoutMessage ?? DATA_TIMEOUT_MESSAGE)
     return { status: 200, body: available(data, request.state) }
   } catch (error) {
-    if (error instanceof SyncV2NotFoundError) return failure('not-found', request.state, error.message)
-    return failure(reasonFromError(error), request.state, errorMessage(error))
+    if (error instanceof SyncV2NotFoundError) return failure('not-found', request.state, redact(error.message))
+    return failure(reasonFromError(error), request.state, redact(errorMessage(error)))
   }
 }
 
@@ -341,7 +346,7 @@ async function probeOrFail(res: ServerResponse, env: SyncV2RouteEnv): Promise<Sy
   try {
     return await probeState(env)
   } catch (error) {
-    const answer = failure(reasonFromError(error), undefined, errorMessage(error))
+    const answer = failure(reasonFromError(error), undefined, redact(errorMessage(error)))
     writeJson(res, answer.status, answer.body)
     return undefined
   }
@@ -369,7 +374,7 @@ function isContentHash(value: unknown): value is ContentHash {
  */
 function isObjectPath(value: unknown): value is ObjectPath {
   if (typeof value !== 'string' || value.length === 0) return false
-  if (value.startsWith('/') || value.includes('\\')) return false
+  if (value.startsWith('/') || value.includes('\\') || /^[A-Za-z]:/.test(value)) return false
   return value.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')
 }
 
@@ -448,9 +453,15 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         return
       }
 
+      // P1-11：先解析请求体，若为 cancel 则在入锁前无阻塞中止在途 sync-v2-run；
+      // 其余参数校验与写动作仍完整在 withMutationGate 内执行（保持既有写入门审计契约）。
+      const body = await requireJsonObject(req)
+      if (body['action'] === 'cancel' && isNonEmptyText(body['id'])) {
+        resolveSyncV2RunHost(env)?.abort?.()
+      }
+
       // 写动作：排队 / 暂停 / 恢复都改队列状态 → 过写入门；没有引擎就不该占锁，也不该留审计条目。
-      await withMutationGate('sync-v2-task-action', async (gatedReq, gatedRes) => {
-        const body = await requireJsonObject(gatedReq)
+      await withMutationGate('sync-v2-task-action', async (_gatedReq, gatedRes) => {
         const action = body['action']
         const id = body['id']
         if (!isTaskAction(action)) {
@@ -621,7 +632,28 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
             rejectInvalid(gatedRes, 'every section id must be a non-empty string', state)
             return
           }
-          sections.push(raw.trim())
+          const trimmed = raw.trim()
+          // P1-06：校验 SectionId 合法性并禁止 syncOptIn === 'off' 的非 portable 分区绕过同步红线。
+          if (!isSectionId(trimmed)) {
+            rejectInvalid(gatedRes, `unknown section id: ${trimmed}`, state)
+            return
+          }
+          const meta = SECTION_REGISTRY[trimmed]
+          if (meta.portability !== 'portable' && meta.syncOptIn === 'off') {
+            rejectInvalid(gatedRes, `section not allowed in sync: ${trimmed}`, state)
+            return
+          }
+          sections.push(trimmed)
+        }
+
+        const rawDirection = body['direction']
+        let direction: 'pull' | 'push' | 'bidirectional' | undefined
+        if (rawDirection !== undefined) {
+          if (rawDirection !== 'pull' && rawDirection !== 'push' && rawDirection !== 'bidirectional') {
+            rejectInvalid(gatedRes, `unsupported run direction: ${String(rawDirection)}`, state)
+            return
+          }
+          direction = rawDirection
         }
 
         const rawMaxTasks = body['maxTasks']
@@ -643,13 +675,18 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           // 这个端点是**用户点出来的**（POST /run）：档位必须是 manual。
           // 不传的话任务 payload 没有 trigger ⇒ 引擎按 `timer`（自动档）处理 ⇒ 用户勾的
           // sessions / workspaces / pluginData 在载荷里被剥掉，而界面看不出原因。
-          const enqueued = await host.enqueue({ sections, trigger: 'manual' })
+          const enqueued = await host.enqueue({
+            sections,
+            trigger: 'manual',
+            ...(direction === undefined ? {} : { direction }),
+          })
           const taskIds = enqueued.map((task) => task.id)
           if (action === 'enqueue') {
             writeJson(gatedRes, 200, available({ enqueued: taskIds, busy: false, report: null }, state))
             return
           }
-          const outcome = await host.runOnce(rawMaxTasks === undefined ? {} : { maxTasks: rawMaxTasks })
+          const runMaxTasks = rawMaxTasks ?? (sections.length > 10 ? Math.min(sections.length, 64) : undefined)
+          const outcome = await host.runOnce(runMaxTasks === undefined ? {} : { maxTasks: runMaxTasks })
           writeJson(
             gatedRes,
             200,
@@ -713,7 +750,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         )
         writeJson(res, answer.status, answer.body)
       } catch (error) {
-        const answer = failure(reasonFromError(error), undefined, errorMessage(error))
+        const answer = failure(reasonFromError(error), undefined, redact(errorMessage(error)))
         writeJson(res, answer.status, answer.body)
       }
     }),

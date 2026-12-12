@@ -560,6 +560,8 @@ function buildDiffSource(input: SyncV2SourcesInput): SyncV2DiffSource | undefine
 
   // 同一 groupId 的 observe 结果给 preview 复用：端口是「先 observe 过门、再 preview」，
   // 两次各读一遍会读到不同的远端瞬间（中间远端可能变了），差异就会自相矛盾。
+  // F7：限制缓存条数，防常驻进程多 group 观测无限累积内存。
+  const MAX_OBSERVED_GROUPS = 8;
   const observed = new Map<string, { facts: SyncV2BaselineFacts; remote: SyncV2RemoteFacts }>();
   const keyOf = (groupId: string | null): string => groupId ?? '';
 
@@ -567,7 +569,13 @@ function buildDiffSource(input: SyncV2SourcesInput): SyncV2DiffSource | undefine
     async observe(groupId) {
       const facts = await readBaseline();
       const remote = await observeRemote(groupId);
-      observed.set(keyOf(groupId), { facts, remote });
+      const key = keyOf(groupId);
+      observed.delete(key);
+      observed.set(key, { facts, remote });
+      if (observed.size > MAX_OBSERVED_GROUPS) {
+        const oldest = observed.keys().next().value;
+        if (oldest !== undefined) observed.delete(oldest);
+      }
       const view: SyncV2RemoteView = {
         baseline: facts.baseline,
         remote: remote.remote,

@@ -7,6 +7,7 @@
 | `bundle-format-v1.md` | 备份包（config.zip）v1 的 ZIP 布局、manifest 字段、分区语义、加密与向前兼容 |
 | `bundle-manifest.schema.json` | manifest 的机器可读 schema（上一份的配套文件，非 md） |
 | `sync-channel-v1.md` | 同步通道的索引/快照/能力矩阵 |
+| `sync-v2-api-v1.md` | Sync 2.0 数据面与执行 API（9 条 `/sync/v2/*` 端点、统一信封、账本与冲突契约） |
 | `market-index-v1.md` | 第三方市场仓库 `index.json` 的字段、校验规则与安全边界 |
 | `plugin-data-declaration.md` | 插件通过 `dsh.dataDirs` 自述数据目录的声明格式（v1 公共 MVP 协议；只维护中文版） |
 | `plugin-data-reserved-root.md` | `$DSH_HOME/plugin-data/<pkg>/` 预留根的目录形状、包名校验、身份与兼容边界（DSH 尚未落地） |

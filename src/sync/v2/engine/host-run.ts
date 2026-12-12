@@ -14,7 +14,9 @@
  * 本文件不碰 v1（`src/sync/*.ts`）、不改同步主按钮走向：它只多出一个可显式调用的入口。
  */
 import type { SyncTask } from '../contracts.ts'
+import { readSyncConfig } from '../../sync-config.ts'
 import { SyncTransportError } from '../../transport.ts'
+import { isHostChannelEncrypted } from './host-diff.ts'
 import { makeSyncV2Runtime } from './runtime.ts'
 import type { SyncV2RuntimeIntent, SyncV2RuntimeOptions } from './runtime.ts'
 import type { RunPendingReport } from './runner.ts'
@@ -53,6 +55,8 @@ export interface SyncV2RunHost {
   enqueue(intent: SyncV2RuntimeIntent): Promise<SyncTask[]>
   /** 消费一轮；已有轮在跑时回 `busy`。 */
   runOnce(options?: { readonly maxTasks?: number; readonly signal?: AbortSignal }): Promise<SyncV2RunOutcome>
+  /** 中止当前活跃轮次（无阻塞；不在跑时 no-op，解决 P1-11 取消被写锁阻塞问题）。 */
+  abort(): void
   /** 诊断用：当前是否有轮在跑。 */
   readonly isRunning: () => boolean
 }
@@ -74,16 +78,38 @@ export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHos
   const factory: SyncV2RuntimeFactory = runtimeFactory ?? ((runtimeOptions) => makeSyncV2Runtime(runtimeOptions))
 
   let initialised: Promise<SyncV2RunRuntime> | undefined
+  let cachedFingerprint: string | undefined
   let running = false
+  let activeController: AbortController | null = null
 
-  const runtime = (): Promise<SyncV2RunRuntime> => {
-    if (initialised !== undefined) return initialised
+  const computeFingerprint = async (): Promise<string | undefined> => {
+    // 测试注入了自定义 runtimeFactory 时，沿用原先「成功即复用」语义，避免破坏纯桩测试。
+    if (runtimeFactory !== undefined) return undefined
+    const readConfig = runtimeOptions.readConfig ?? ((dir: string) => readSyncConfig(dir))
+    const cfg = await readConfig(runtimeOptions.syncDir).catch(() => null)
+    const encrypted = await isHostChannelEncrypted({
+      syncDir: runtimeOptions.syncDir,
+      credentials: runtimeOptions.credentials,
+      ...(runtimeOptions.readConfig === undefined ? {} : { readConfig: runtimeOptions.readConfig }),
+    }).catch(() => false)
+    return JSON.stringify({ cfg, encrypted })
+  }
+
+  const runtime = async (): Promise<SyncV2RunRuntime> => {
+    const fingerprint = await computeFingerprint()
+    if (initialised !== undefined && (fingerprint === undefined || fingerprint === cachedFingerprint)) {
+      return initialised
+    }
+    cachedFingerprint = fingerprint
     const pending = factory(runtimeOptions)
     initialised = pending
-    // 失败不缓存：`channel-unconfigured` 是用户改配置就能修好的状态，
+    // 失败不缓存：`channel-unconfigured` / `encrypted-channel-unsupported` 是用户改配置就能修好的状态，
     // 缓存住它等于要求用户重启宿主；重置后下一次调用会重新读配置。
     void pending.catch(() => {
-      if (initialised === pending) initialised = undefined
+      if (initialised === pending) {
+        initialised = undefined
+        cachedFingerprint = undefined
+      }
     })
     return pending
   }
@@ -99,13 +125,34 @@ export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHos
       // 先进位再 await：并发的第二次调用必须在**初始化期间**就看到「有轮在跑」。
       if (running) return { kind: 'busy' }
       running = true
+      const controller = new AbortController()
+      activeController = controller
+      const externalSignal = runOptions.signal
+      const onExternalAbort = (): void => {
+        controller.abort()
+      }
+      if (externalSignal !== undefined) {
+        if (externalSignal.aborted) controller.abort()
+        else externalSignal.addEventListener('abort', onExternalAbort, { once: true })
+      }
       try {
         const resolved = await runtime()
-        const report = await resolved.runOnce(runOptions)
+        const report = await resolved.runOnce({
+          ...(runOptions.maxTasks === undefined ? {} : { maxTasks: runOptions.maxTasks }),
+          signal: controller.signal,
+        })
         return { kind: 'ran', report }
       } finally {
+        if (externalSignal !== undefined) {
+          externalSignal.removeEventListener('abort', onExternalAbort)
+        }
+        if (activeController === controller) activeController = null
         running = false
       }
+    },
+
+    abort(): void {
+      activeController?.abort()
     },
 
     isRunning: () => running,

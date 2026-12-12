@@ -237,3 +237,206 @@ test('c) 条件写被抢先改：报 conflict 且 provider 的 write 调用 0 �
   assert.deepEqual(result.baselineAdvance, [])
   assert.equal(result.outcomes[0]?.failure?.class, 'conflict')
 })
+
+function writableLocalOf(initial: Record<string, string>): {
+  readonly source: LocalSectionSource
+  readonly store: Map<string, Uint8Array>
+} {
+  const store = new Map<string, Uint8Array>()
+  for (const [path, text] of Object.entries(initial)) {
+    store.set(path, enc(text))
+  }
+  const source: LocalSectionSource = {
+    async scan(_section: SectionId) {
+      const objects: Record<string, ObjectEntry> = {}
+      for (const [path, body] of store.entries()) {
+        objects[path] = { path, hash: hashBytes(body), size: body.byteLength, kind: 'file' }
+      }
+      const manifest: ManifestV2 = {
+        schema: MANIFEST_V2_SCHEMA,
+        schemaVersion: MANIFEST_V2_VERSION,
+        groupId: 'local',
+        providerId: 'local',
+        deviceId: 'device-a',
+        createdAt: '2026-12-04T00:00:00.000Z',
+        generation: 1,
+        parentGeneration: null,
+        objects,
+        tombstones: {},
+        sections: {} as ManifestV2['sections'],
+        capabilitiesUsed: ['list', 'read'],
+      }
+      return {
+        manifest,
+        async read(path: ObjectPath): Promise<Uint8Array> {
+          const hit = store.get(path)
+          if (hit === undefined) throw new Error(`missing local object: ${path}`)
+          return hit
+        },
+      }
+    },
+    async writeObject(_section, path, body, expectedHash) {
+      const current = store.get(path)
+      const currentHash = current === undefined ? null : hashBytes(current)
+      if (currentHash !== expectedHash) {
+        throw new SyncTransportError(`local conflict on ${path}`, { kind: 'conflict', retryable: false })
+      }
+      store.set(path, body)
+    },
+    async removeObject(_section, path, expectedHash) {
+      const current = store.get(path)
+      if (current === undefined) return
+      if (hashBytes(current) !== expectedHash) {
+        throw new SyncTransportError(`local delete conflict on ${path}`, { kind: 'conflict', retryable: false })
+      }
+      store.delete(path)
+    },
+  }
+  return { source, store }
+}
+
+function manifestFor(files: Record<string, string>): ManifestV2 {
+  const objects: Record<string, ObjectEntry> = {}
+  for (const [path, text] of Object.entries(files)) {
+    const body = enc(text)
+    objects[path] = { path, hash: hashBytes(body), size: body.byteLength, kind: 'file' }
+  }
+  return {
+    schema: MANIFEST_V2_SCHEMA,
+    schemaVersion: MANIFEST_V2_VERSION,
+    groupId: 'group-a',
+    providerId: 'provider-a',
+    deviceId: 'device-a',
+    createdAt: '2026-12-04T00:00:00.000Z',
+    generation: 1,
+    parentGeneration: null,
+    objects,
+    tombstones: {},
+    sections: {} as ManifestV2['sections'],
+    capabilitiesUsed: ['list', 'read'],
+  }
+}
+
+test('d) pull：远端新增与远端单侧改动落盘到本机，保留本机独占文件', async () => {
+  const remoteStore = new Map<string, Uint8Array>([
+    ['skills/remote-new.md', enc('# remote new')],
+    ['skills/shared.md', enc('# remote updated')],
+  ])
+  const provider = stubProvider({ store: remoteStore })
+  const local = writableLocalOf({
+    'skills/shared.md': '# base',
+    'skills/local-only.md': '# keep me',
+  })
+  const baseline = manifestFor({ 'skills/shared.md': '# base' })
+  const executor = createSectionExecutor({
+    providers: [provider],
+    local: local.source,
+    getBaseline: async () => baseline,
+  })
+  const group = createSyncGroup({ groupId: 'group-a', mode: 'independent', providers: [provider], executor })
+  const result = await group.run({
+    trigger: 'manual',
+    direction: 'pull',
+    baseline,
+    remote: { status: 'ok', manifest: manifestFor({ 'skills/remote-new.md': '# remote new', 'skills/shared.md': '# remote updated' }) },
+    plan: [{ sectionId: 'skills', providerId: 'provider-a' }],
+  })
+  assert.equal(result.verdict, 'PASS')
+  assert.equal(new TextDecoder().decode(local.store.get('skills/remote-new.md')), '# remote new')
+  assert.equal(new TextDecoder().decode(local.store.get('skills/shared.md')), '# remote updated')
+  assert.equal(new TextDecoder().decode(local.store.get('skills/local-only.md')), '# keep me')
+})
+
+test('e) bidirectional 三方合并：双方改 JSON 不同键自动合并并同步到两侧', async () => {
+  const baseText = '{\n  "a": 1,\n  "b": 2\n}\n'
+  const localText = '{\n  "a": 10,\n  "b": 2\n}\n'
+  const remoteText = '{\n  "a": 1,\n  "b": 20\n}\n'
+  const remoteStore = new Map<string, Uint8Array>([['config/settings.json', enc(remoteText)]])
+  const provider = stubProvider({ store: remoteStore })
+  const local = writableLocalOf({ 'config/settings.json': localText })
+  const baseline = manifestFor({ 'config/settings.json': baseText })
+  const baseHash = hashBytes(enc(baseText))
+
+  const executor = createSectionExecutor({
+    providers: [provider],
+    local: local.source,
+    getBaseline: async () => baseline,
+    readBaseBytes: async (path, hash) => (path === 'config/settings.json' && hash === baseHash ? enc(baseText) : null),
+  })
+  const group = createSyncGroup({ groupId: 'group-a', mode: 'independent', providers: [provider], executor })
+  const result = await group.run({
+    trigger: 'manual',
+    direction: 'bidirectional',
+    baseline,
+    remote: { status: 'ok', manifest: manifestFor({ 'config/settings.json': remoteText }) },
+    plan: [{ sectionId: 'settings', providerId: 'provider-a' }],
+  })
+  assert.equal(result.verdict, 'PASS')
+  const mergedLocal = JSON.parse(new TextDecoder().decode(local.store.get('config/settings.json'))) as Record<string, number>
+  const mergedRemote = JSON.parse(new TextDecoder().decode(remoteStore.get('config/settings.json'))) as Record<string, number>
+  assert.deepEqual(mergedLocal, { a: 10, b: 20 })
+  assert.deepEqual(mergedRemote, { a: 10, b: 20 })
+})
+
+test('f) pull 无共同基线且两侧内容不同：按 R-07 报 CONFLICT，绝不静默覆盖本机', async () => {
+  const remoteStore = new Map<string, Uint8Array>([['skills/a.md', enc('remote')]])
+  const provider = stubProvider({ store: remoteStore })
+  const local = writableLocalOf({ 'skills/a.md': 'local' })
+  const executor = createSectionExecutor({ providers: [provider], local: local.source })
+  const group = createSyncGroup({ groupId: 'group-a', mode: 'independent', providers: [provider], executor })
+  const result = await group.run({
+    trigger: 'manual',
+    direction: 'pull',
+    baseline: null,
+    remote: { status: 'ok', manifest: manifestFor({ 'skills/a.md': 'remote' }) },
+    plan: [{ sectionId: 'skills', providerId: 'provider-a' }],
+  })
+  assert.equal(result.verdict, 'CONFLICT')
+  assert.equal(new TextDecoder().decode(local.store.get('skills/a.md')), 'local', '冲突时绝不覆盖本机')
+})
+
+test('g) pull 跟随远端删除：本机未动时删除本机文件；本机改过时报 delete-vs-modify 冲突', async () => {
+  const kept = {
+    'skills/k1.md': '1',
+    'skills/k2.md': '2',
+    'skills/k3.md': '3',
+    'skills/k4.md': '4',
+  }
+  const remoteStore = new Map<string, Uint8Array>(Object.entries(kept).map(([k, v]) => [k, enc(v)]))
+  const provider = stubProvider({ store: remoteStore })
+  const localClean = writableLocalOf({ ...kept, 'skills/old.md': 'v1' })
+  const baseline = manifestFor({ ...kept, 'skills/old.md': 'v1' })
+  const remoteManifest = manifestFor(kept)
+  const execClean = createSectionExecutor({
+    providers: [provider],
+    local: localClean.source,
+    getBaseline: async () => baseline,
+  })
+  const groupClean = createSyncGroup({ groupId: 'group-a', mode: 'independent', providers: [provider], executor: execClean })
+  const resClean = await groupClean.run({
+    trigger: 'manual',
+    direction: 'pull',
+    baseline,
+    remote: { status: 'ok', manifest: remoteManifest },
+    plan: [{ sectionId: 'skills', providerId: 'provider-a' }],
+  })
+  assert.equal(resClean.verdict, 'PASS')
+  assert.equal(localClean.store.has('skills/old.md'), false)
+
+  const localDirty = writableLocalOf({ ...kept, 'skills/old.md': 'local-edited' })
+  const execDirty = createSectionExecutor({
+    providers: [provider],
+    local: localDirty.source,
+    getBaseline: async () => baseline,
+  })
+  const groupDirty = createSyncGroup({ groupId: 'group-a', mode: 'independent', providers: [provider], executor: execDirty })
+  const resDirty = await groupDirty.run({
+    trigger: 'manual',
+    direction: 'pull',
+    baseline,
+    remote: { status: 'ok', manifest: remoteManifest },
+    plan: [{ sectionId: 'skills', providerId: 'provider-a' }],
+  })
+  assert.equal(resDirty.verdict, 'CONFLICT')
+  assert.equal(new TextDecoder().decode(localDirty.store.get('skills/old.md')), 'local-edited')
+})

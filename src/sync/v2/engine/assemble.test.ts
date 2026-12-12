@@ -14,6 +14,8 @@ import { dirname, join } from 'node:path'
 import test from 'node:test'
 
 import { SYNC_STATE_SCHEMA_VERSION } from '../../sync-state.ts'
+import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
+import { createSyncV2Ledger } from '../state/ledger.ts'
 import { makeSyncV2Engine } from './assemble.ts'
 import type { ContentHash, ObjectPath } from '../contracts.ts'
 
@@ -97,7 +99,7 @@ test('versions 已接线（resolve 面）：本机存在的版本判 true，不�
   })
 })
 
-test('未接线的源如实报缺：diff / undo 仍是 capability-missing；conflicts 已接线、无 pending 走 not-found', async (t) => {
+test('未接线的源如实报缺：diff 仍是 capability-missing；conflicts 与 undo 已接线、无记录走 not-found', async (t) => {
   const syncDir = await makeSyncDir(t)
   await seedDisk(syncDir)
   const engine = makeSyncV2Engine(syncDir)
@@ -107,15 +109,14 @@ test('未接线的源如实报缺：diff / undo 仍是 capability-missing；conf
     assert.match(error.message, /diff/)
     return true
   })
-  // conflicts 已接本机读入器：该路径没有 pendingMerge ⇒ 「确知没有」⇒ not-found（404），
-  // 不再是 capability-missing（那表示「这个能力根本不存在」），也不是 503 读不出。
+  // conflicts 已接本机读入器 + v2 conflict-store：该路径无冲突 ⇒ 「确知没有」⇒ not-found（404）
   await assert.rejects(engine.conflictTriple(SKILL_PATH), (error: Error) => {
     assert.equal(error.name, 'SyncV2NotFoundError')
     return true
   })
-  await assert.rejects(engine.planUndo('tx-1'), (error: Error & { code?: string }) => {
-    assert.equal(error.code, 'capability-missing')
-    assert.match(error.message, /undo/)
+  // undo 已接 v2 账本三件套：不存在或未提交(.done)的 tx ⇒ not-found（404）
+  await assert.rejects(engine.planUndo('tx-1'), (error: Error) => {
+    assert.equal(error.name, 'SyncV2NotFoundError')
     return true
   })
   // 仪表盘依赖 diff：它必须整体报缺，不得只把差异数当 0 交出去。
@@ -130,4 +131,47 @@ test('装配是惰性单例：同一 syncDir 两次调用是同一个引擎实�
   const syncDir = await makeSyncDir(t)
   await seedDisk(syncDir)
   assert.equal(makeSyncV2Engine(syncDir), makeSyncV2Engine(syncDir))
+})
+
+test('undo 与对象级冲突端到端接线：已提交账本产出 UndoPlan，冲突记录产出三侧 hash', async (t) => {
+  const syncDir = await makeSyncDir(t)
+  await seedDisk(syncDir)
+
+  const ledger = createSyncV2Ledger({ syncDir })
+  const prevBytes = new TextEncoder().encode('# old skill\n')
+  const prevHash = await ledger.putBlob(prevBytes)
+  await ledger.appendRecord('tx-e2e-1', {
+    seq: 1,
+    txId: 'tx-e2e-1',
+    at: '2026-12-12T10:00:00.000Z',
+    path: SKILL_PATH,
+    beforeHash: prevHash,
+    afterHash: SKILL_HASH,
+    source: 'remote',
+  })
+  await ledger.commitTx('tx-e2e-1')
+
+  const conflicts = createSyncV2ConflictStore({ syncDir })
+  await conflicts.record({
+    path: SKILL_PATH,
+    reason: 'both-modified-same-region',
+    detectedAt: '2026-12-12T10:01:00.000Z',
+    ancestor: { hash: prevHash, modifiedAt: null },
+    local: { hash: SKILL_HASH, modifiedAt: null },
+    remote: { hash: prevHash, modifiedAt: null },
+  })
+
+  const engine = makeSyncV2Engine(syncDir)
+  const plan = await engine.planUndo('tx-e2e-1')
+  assert.equal(plan.txId, 'tx-e2e-1')
+  assert.equal(plan.restores.length, 1)
+  assert.equal(plan.restores[0]?.path, SKILL_PATH)
+  assert.equal(plan.restores[0]?.expectedCurrentHash, SKILL_HASH)
+  assert.equal(new TextDecoder().decode(plan.restores[0]?.bytes), '# old skill\n')
+
+  const triple = await engine.conflictTriple(SKILL_PATH)
+  assert.equal(triple.path, SKILL_PATH)
+  assert.equal(triple.reason, 'both-modified-same-region')
+  assert.equal(triple.ancestor?.hash, prevHash)
+  assert.equal(triple.local?.hash, SKILL_HASH)
 })

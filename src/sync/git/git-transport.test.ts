@@ -1279,7 +1279,7 @@ test('issue #122：首次 clone 走 partial clone + sparse-checkout，只 materi
   assert.ok(sparse !== undefined, '必须设置 sparse-checkout');
   assert.equal(
     stripProtocolGuards(sparse.args.join(' ')),
-    'sparse-checkout set --cone snapshots snapshots-encrypted blobs latest',
+    'sparse-checkout set --cone snapshots snapshots-encrypted blobs latest objects',
     'sparse 面必须与同步目录同源: ' + sparse.args.join(' '),
   );
   assert.equal(calls.filter((c) => c.args.includes('checkout')).length, 1, 'sparse 之后必须 checkout 一次');

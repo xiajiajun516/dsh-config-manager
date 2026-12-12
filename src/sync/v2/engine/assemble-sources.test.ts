@@ -91,13 +91,13 @@ test('A assemble: 没有 restoreVersion 时恢复报结构化错误（读侧仍�
   }
 });
 
-test('A assemble: 没有账本时 undo 仍是 capability-missing（不造假源）', async () => {
+test('A assemble: undo 已接账本三件套，无该 tx 走 not-found（不再是 capability-missing）', async () => {
   const syncDir = await makeSyncDir();
   try {
     const engine = makeSyncV2Engine(syncDir, { readers: fakeReaders() });
     await assert.rejects(
       () => engine.planUndo('tx-1'),
-      (error: unknown) => error instanceof SyncV2EngineError && error.code === 'capability-missing',
+      (error: unknown) => error instanceof Error && error.name === 'SyncV2NotFoundError',
     );
   } finally {
     await rm(syncDir, { recursive: true, force: true });

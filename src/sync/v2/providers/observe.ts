@@ -264,7 +264,17 @@ export async function observeRemote(options: ObserveOptions): Promise<RemoteObse
   }
 
   const parsed = readManifestV2(plaintext);
-  if (parsed.kind === 'ok') return { status: 'ok', manifest: parsed.manifest, objects: objects ?? [] };
+  if (parsed.kind === 'ok') {
+    // P1-01：各通道 listDetailed() 仅返回元数据（不读每个对象正文算 sha256），
+    // 当远端 manifest.json 已通过校验时，用 manifest.objects[key].hash 补全缺省 hash，
+    // 否则 diff-source 会把全部已同步对象判成 unknown、dashboard 计数恒为 0。
+    const enriched: RemoteObjectRef[] = (objects ?? []).map((ref) => {
+      if (ref.hash !== undefined) return ref;
+      const declared = parsed.manifest.objects[ref.key]?.hash;
+      return declared === undefined ? ref : { ...ref, hash: declared };
+    });
+    return { status: 'ok', manifest: parsed.manifest, objects: enriched };
+  }
   if (parsed.kind === 'missing') return withObjects({ status: 'missing', reason: 'not-found' }, objects);
   return withObjects({ status: 'corrupt', reason: 'unparsable' }, objects);
 }
