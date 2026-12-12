@@ -21,8 +21,8 @@ import type { TranslateNS } from '../client-types.ts'
 import { midEllipsis } from '../../ui/mid-ellipsis.ts'
 import { relTime } from '../../ui/overview-view.ts'
 import { Badge, Button, Chip, Spinner } from '../common/primitives/ui.tsx'
-import { ExpandChevron } from '../common/primitives/Icon.tsx'
-import { MoreMenu } from '../common/primitives/MoreMenu.tsx'
+import { ExpandChevron, type IconName } from '../common/primitives/Icon.tsx'
+import { MoreMenu, type MoreMenuItem } from '../common/primitives/MoreMenu.tsx'
 import { ArtifactDetail } from './ArtifactDetail.tsx'
 import css from '../config-manager.module.css'
 
@@ -31,6 +31,18 @@ const BADGE_KIND: Record<ArtifactBadge, 'info' | 'ok' | 'warn' | 'error'> = {
   'current': 'ok',
   'encrypted': 'warn',
   'unreadable': 'error',
+}
+
+/** 产物能力 → 下拉菜单图标（全部取自 Icon.tsx 统一词表） */
+const CAPABILITY_ICON: Record<ArtifactCapability, IconName> = {
+  restore: 'snapshot',
+  import: 'import',
+  pull: 'sync',
+  install: 'ok',
+  inspect: 'view',
+  download: 'download',
+  consult: 'message',
+  delete: 'delete',
 }
 
 /**
@@ -160,11 +172,29 @@ export function ArtifactRowView({
           </div>
         )}
         <div className={css.artifactActions} onClick={(event) => { event.stopPropagation() }}>
-          {primary !== undefined && (
+          {pendingRest !== undefined ? (
+            /* 走下拉菜单的动作在跑：菜单已收起，把入口原地换成「转圈 + 该动作文案」，
+               同时阻止同行的主操作与其余菜单项连点。 */
+            <Spinner label={actionLabel(pendingRest, encrypted, uiT)} />
+          ) : primary !== undefined && rest.length > 0 ? (
+            <MoreMenu
+              mode="split"
+              primary={{
+                label: actionLabel(primary, encrypted, uiT),
+                onClick: () => { onAction(primary, row) },
+                loading: pendingPrimary,
+                disabled: pending !== null && !pendingPrimary,
+                danger: primary === 'delete',
+              }}
+              items={buildArtifactMenuItems(rest, encrypted, uiT)}
+              onSelect={(id) => { onAction(id as ArtifactCapability, row) }}
+              label={t('library.moreActions')}
+              disabled={pending !== null}
+            />
+          ) : primary !== undefined ? (
             <Button
               size="sm"
-              // 常态 ghost：八行八颗实心按钮会把 accent 变成壁纸，整屏最亮的是 chrome。
-              // 悬停/展开时由 CSS（.rowPrimary）升到 primary —— 那时它才真是「这一行要做的事」。
+              // 单动作行（如市场条目仅「安装」）：常态 ghost，悬停/展开时由 .rowPrimary 升到 primary。
               variant={primary === 'delete' ? 'danger' : 'ghost'}
               className={primary === 'delete' ? undefined : css.rowPrimary}
               // 进行中图标由 Button 原语按 loading 自动渲染（DESIGN §14.11：不要手写 Spinner）
@@ -174,20 +204,7 @@ export function ArtifactRowView({
             >
               {actionLabel(primary, encrypted, uiT)}
             </Button>
-          )}
-          {rest.length > 0 && (pendingRest === undefined ? (
-            <MoreMenu
-              items={rest.map((capability) => ({ id: capability, label: actionLabel(capability, encrypted, uiT) }))}
-              activeId=""
-              onSelect={(id) => { onAction(id as ArtifactCapability, row) }}
-              label={t('library.moreActions')}
-              disabled={pending !== null}
-            />
-          ) : (
-            /* 走 ⋯ 的动作在跑：菜单已收起，把触发器原地换成「转圈 + 该动作文案」——
-               只留一个圈的话，用户看不出跑的是「下载」还是「迁移前咨询」 */
-            <Spinner label={actionLabel(pendingRest, encrypted, uiT)} />
-          ))}
+          ) : null}
         </div>
       </div>
       {/* **始终挂载**：展开/收回由 data-expanded 驱动 CSS 过渡。
@@ -207,6 +224,36 @@ export function ArtifactRowView({
 function actionLabel(capability: ArtifactCapability, encrypted: boolean, uiT: UiT): string {
   if (capability === 'import' && encrypted) return uiT('library.cap.unlockImport')
   return uiT(ARTIFACT_CAPABILITY_LABEL_KEY[capability])
+}
+
+/**
+ * 产物行下拉菜单项构造：常规操作在前，删除等破坏性操作置于分隔线下方并标红。
+ * 分隔线仅在「同时存在常规项与危险项」时插入，避免孤立分隔线。
+ */
+export function buildArtifactMenuItems(
+  rest: readonly ArtifactCapability[],
+  encrypted: boolean,
+  uiT: UiT,
+): MoreMenuItem[] {
+  const regular = rest.filter((capability) => capability !== 'delete')
+  const destructive = rest.filter((capability) => capability === 'delete')
+  const items: MoreMenuItem[] = regular.map((capability) => ({
+    id: capability,
+    label: actionLabel(capability, encrypted, uiT),
+    icon: CAPABILITY_ICON[capability],
+  }))
+  if (regular.length > 0 && destructive.length > 0) {
+    items.push({ kind: 'separator' })
+  }
+  for (const capability of destructive) {
+    items.push({
+      id: capability,
+      label: actionLabel(capability, encrypted, uiT),
+      icon: CAPABILITY_ICON[capability],
+      danger: true,
+    })
+  }
+  return items
 }
 
 /**

@@ -34,29 +34,11 @@ const SHELL = read('src/client/ConfigManagerSection.tsx')
 
 /* ================================================================ A 接线 */
 
-test('W-01 TP-07：首页活动卡必须有「来自迁移历史」标注与「查看全部」入口', () => {
-  assert.ok(
-    HOME.includes('onOpenHistory?: () => void'),
-    'HomePanel 必须接受 onOpenHistory（否则按钮无处可去，只能做成空壳）',
-  )
-  assert.ok(HOME.includes("t('overview.activity.fromHistory')"), '必须渲染数据来源标注')
-  assert.ok(HOME.includes("t('overview.activity.viewAll')"), '必须渲染「查看全部」')
-  assert.ok(HOME.includes('onClick={onOpenHistory}'), '「查看全部」必须真的调那个注入的回调')
-  assert.ok(
-    /css\.activityTitle\}>?\{t\('overview\.activity\.title'\)\}[\s\S]{0,600}t\('overview\.activity\.fromHistory'\)/.test(HOME),
-    '来源标注必须与标题同处一个卡头（css.activityHeader）',
-  )
-})
-
-test('W-02 TP-07 去向：必须是 task.kind=history，绝不是 runs', () => {
-  assert.ok(
-    SHELL.includes("onOpenHistory={() => { openTask('history') }}"),
-    '壳层必须把「查看全部」接到 history —— 本页数据来自持久审计，跳运行中心会一行都对不上',
-  )
-  assert.ok(
-    !/onOpenHistory=\{[^}]*openTask\('runs'\)/.test(SHELL),
-    '「查看全部」不得接到 runs（那是内存瞬时态，另一套数据）',
-  )
+test('W-01 首页活动卡头已移除「来自迁移历史」标注与「查看全部」入口', () => {
+  assert.ok(!HOME.includes('onOpenHistory'), 'HomePanel 不再接受 onOpenHistory')
+  assert.ok(!HOME.includes("t('overview.activity.fromHistory')"), '不再渲染「来自迁移历史」标注')
+  assert.ok(!HOME.includes("t('overview.activity.viewAll')"), '不再渲染「查看全部」按钮')
+  assert.ok(!SHELL.includes('onOpenHistory'), '壳层不再向 HomePanel 注入 onOpenHistory')
 })
 
 test('W-03 TP-04：「访问范围」卡必须能给出去维护与诊断的入口', () => {

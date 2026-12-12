@@ -386,6 +386,151 @@
   white-space: nowrap;
 }
 
+.selectOptionIcon {
+  flex: none;
+  color: var(--cm-menu-icon);
+}
+
+.selectOption[data-danger] .selectOptionIcon {
+  color: inherit;
+}
+
+/* —— 分割触发下拉菜单（MoreMenu mode='split'，产物库行内合并主操作 + 更多操作） —— */
+.splitMenuRoot {
+  flex: none;
+}
+
+.splitMenuGroup {
+  display: inline-flex;
+  align-items: stretch;
+  height: var(--cm-h-lg);
+  box-sizing: border-box;
+  border: 0.5px solid var(--cm-line-3);
+  border-radius: var(--cm-r-2);
+  background: var(--cm-surface-2);
+}
+
+.splitMenuPrimary,
+.splitMenuToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--cm-fs-table);
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.splitMenuPrimary {
+  gap: 6px;
+  padding: 0 10px;
+  border-top-left-radius: var(--cm-r-2);
+  border-bottom-left-radius: var(--cm-r-2);
+  color: var(--cm-text-1);
+}
+
+.splitMenuPrimary:hover:not(:disabled) {
+  background: var(--cm-hover);
+}
+
+.splitMenuPrimary:active:not(:disabled) {
+  background: var(--cm-active);
+}
+
+.splitMenuPrimary[data-danger] {
+  color: var(--cm-error-label);
+}
+
+.splitMenuPrimary[data-danger]:hover:not(:disabled) {
+  background: var(--cm-hover-danger);
+  color: var(--cm-error);
+}
+
+.splitMenuToggle {
+  width: 28px;
+  padding: 0;
+  border-left: 0.5px solid var(--cm-line-3);
+  border-top-right-radius: var(--cm-r-2);
+  border-bottom-right-radius: var(--cm-r-2);
+  color: var(--cm-text-2);
+}
+
+.splitMenuToggle:hover:not(:disabled) {
+  background: var(--cm-hover);
+  color: var(--cm-text-1);
+}
+
+.splitMenuToggle:active:not(:disabled) {
+  background: var(--cm-active);
+}
+
+.selectRoot[data-open] .splitMenuToggle {
+  background: var(--cm-hover);
+  color: var(--cm-accent);
+}
+
+.selectRoot[data-open] .splitMenuToggle .selectChevron {
+  color: var(--cm-accent);
+}
+
+/* 分割按钮内部两半不单独做 scale(0.96) 缩放，避免按压时中间分隔线裂开；保留背景态反馈 */
+.section .splitMenuPrimary:not(:disabled):active,
+.section .splitMenuToggle:not(:disabled):active {
+  transform: none;
+}
+
+.splitMenuPrimary:focus-visible,
+.splitMenuToggle:focus-visible {
+  position: relative;
+  z-index: var(--cm-z-raise);
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: 1px;
+}
+
+.splitMenuPrimary:disabled,
+.splitMenuToggle:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.splitMenuSurface {
+  min-width: 176px;
+  padding: 6px;
+  border-radius: var(--cm-r-3);
+  transform-origin: top right;
+  animation: splitMenuPop 340ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.splitMenuSurface[data-side='top'] {
+  transform-origin: bottom right;
+}
+
+.splitMenuSurface .selectOption {
+  padding: 7px 10px;
+  border-radius: var(--cm-r-2);
+}
+
+.splitMenuSurface .selectMenuSeparator {
+  margin: 4px 2px;
+}
+
+@keyframes splitMenuPop {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
 /* 来源筛选条：与 .navStrip 同款分段条语言，但它是**筛选**不是导航，故不带 role=tablist */
 .libraryFilters {
   display: flex;
@@ -696,16 +841,38 @@
 
 /* —— 命令面板（⌘K，UI v2 §5.3）——
    它挂在 Modal（Radix Dialog）里，所以遮罩/focus trap/Esc 都是现成的；这里只管内容排版。 */
-/* D-30（2026-11-14 设计稿）：浮层顶部的**无框**输入条 —— 只留一条底边分隔线。
-   原先是一个完整描边输入框（h32 + 1px 边框 + 圆角 + 输入底色），放进 420 宽的顶部浮层后
-   读起来像「小浮层里又嵌了一个搜索框」；设计稿要的是「浮层本身就是一条搜索栏」。 */
-.paletteInput {
-  width: 100%;
-  box-sizing: border-box;
-  height: 44px;
-  padding: 0 10px;
-  border: 0;
+/* 浮层顶部的搜索栏容器：左侧放大镜 + 居中无框输入 + 右侧清空钮或 Esc 键帽；
+   聚焦时只点亮底部分隔线，避免外框焦点环紧贴圆角卡片产生生硬方框。 */
+.paletteSearchBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 2px 4px;
   border-bottom: 1px solid var(--cm-line-1);
+  transition: border-color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.paletteSearchBar:focus-within {
+  border-bottom-color: var(--cm-accent);
+}
+
+.paletteSearchIcon {
+  color: var(--cm-text-3);
+  transition: color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.paletteSearchBar:focus-within .paletteSearchIcon {
+  color: var(--cm-accent);
+}
+
+.paletteInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 38px;
+  padding: 0;
+  border: 0;
   border-radius: 0;
   background: transparent;
   font: inherit;
@@ -713,10 +880,47 @@
   color: var(--cm-text-1);
 }
 
-/* 无框输入条画不了整圈焦点环（四周没有框可描）：只把底边点亮。 */
-.paletteInput:focus-visible {
+.paletteInput::placeholder {
+  color: var(--cm-text-3);
+}
+
+/* 必须挂在 .section 下以压过 tokens.css 的 `.section :is(input):focus-visible`（0,2,1）：
+   否则输入条四周会被画出一圈直角蓝色焦点框。聚焦反馈改由父级 .paletteSearchBar 底线承担。 */
+.section .paletteInput:focus-visible {
   outline: none;
-  border-bottom-color: var(--cm-accent);
+}
+
+.paletteClearBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--cm-r-1);
+  background: none;
+  color: var(--cm-text-3);
+  cursor: pointer;
+  flex: none;
+}
+
+.paletteClearBtn:hover {
+  background: var(--cm-hover);
+  color: var(--cm-text-1);
+}
+
+.paletteKbd {
+  flex: none;
+  padding: 2px 6px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-1);
+  background: var(--cm-hover);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-meta);
+  line-height: 1.25;
+  color: var(--cm-text-3);
+  user-select: none;
 }
 
 /* 限高内滚：与 planScroll / reportScroll / pickerList 同一条长列表纪律。
@@ -736,7 +940,7 @@
    **它必须一眼看出不是可选项**（历史反馈：用户把这些灰标题当成「灰掉了点不动的选项」）：
    所以比条目更小、更淡、不可选中，且每个非首组先起一条分隔线 —— 标题与条目不再同节奏排列。 */
 .paletteGroup {
-  padding: 8px 8px 4px;
+  padding: 8px 10px 4px;
   font-size: var(--cm-fs-meta);
   font-weight: 500;
   letter-spacing: 0.02em;
@@ -753,7 +957,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px;
+  padding: 7px 10px;
   border-radius: var(--cm-r-2);
   font-size: var(--cm-fs-base);
   color: var(--cm-text-1);
@@ -762,6 +966,7 @@
 
 .paletteItem[data-active] {
   background: var(--cm-hover);
+  font-weight: 500;
 }
 
 /* 不可用的命令仍然列出（灰显）：让用户知道它存在，只是当前上下文用不了 */

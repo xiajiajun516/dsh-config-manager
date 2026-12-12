@@ -1,28 +1,29 @@
 /* ==== @section kind=base id=shell num=2 title=Shell ==== */
 
-/* —— 顶部导航条：左侧页签（圆角分段条），右侧图标动作 ——
+/* —— 顶部导航条：42px 底线导航栏（左/中页签 + 0.38s 主色短条弹簧滑块，右 ⌘K 与快捷菜单）——
    刻意**不铺背景色**：宿主设置面板底色随主题变化（暗色面板 = #2c2c2e，
-   而 --dsw-alias-bg-base = #151517），铺底色会在导航条两侧形成一条比面板更暗的
-   通栏色块（亮色下两者同为 #fff 才看不出来）。页签分组感由 .navStrip 自身的
-   底色 + 描边承担，与底部 .statusBar 的「不铺底色」保持一致。 */
+   而 --dsw-alias-bg-base = #151517），铺底色会在导航条形成比面板更暗的通栏色块。
+   底部分界由 1px 发丝线（--cm-line-1）承担，与页面内容平滑衔接。 */
 .shellNav {
+  position: relative;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   flex: none;
-  padding: 8px;
+  height: 42px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--cm-line-1);
 }
 
 .navStrip {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 2px;
+  align-items: stretch;
+  gap: 4px;
   flex: 1 1 auto;
   min-width: 0;
-  padding: 2px;
-  border: none;
-  border-radius: var(--cm-r-3);
-  background: var(--cm-hover);
+  height: 100%;
   /* **不得裁剪（不写 overflow: hidden）**：「更多 ▾」的弹层是它的后代（留在原地的 absolute，
      见 common/MoreMenu.tsx 契约①）—— 分隔条一裁剪，菜单就只剩分隔条下沿那一条，
      用户看到的是「点开『更多』什么都不显示」（2026-11-14 真机反馈，小视口下必现）。
@@ -30,12 +31,8 @@
      放不下的页签本来由 ui/nav-model.ts 移进「更多 ▾」，正常路径下这里不会溢出。 */
 }
 
-/* v1 的 [data-overflow] 三条渐隐遮罩已随 nav-overflow.ts 一起删除 ——
-   v2 不再用滚动承载溢出，而是把放不下的项移进「更多 ▾」（见 ui/nav-model.ts）。 */
-
-/* 页签：分段条内的圆角药丸，激活态 = 主色淡底 + 主色描边。
-   `.navMore`（「更多 ▾」）与它**共用下面全部四条规则** —— 它们同处一个分段条，必须长得一模一样；
-   分成两套写必然会漂移。 */
+/* 页签：顶栏底线式文字页签，激活态由底部主色短条（.navIndicator）弹簧滑动标示。
+   `.navMore`（「更多 ▾」）与它**共用下面全部规则** —— 同处一个导航条，必须长得一模一样。 */
 .navTab,
 .navMore {
   position: relative;
@@ -43,7 +40,7 @@
   align-items: center;
   gap: 4px;
   flex: none;
-  height: 24px;
+  height: 100%;
   padding: 0 10px;
   border: none;
   border-radius: var(--cm-r-2);
@@ -59,7 +56,6 @@
 .navTab:hover:not(:disabled),
 .navMore:hover:not(:disabled) {
   color: var(--cm-text-1);
-  background: var(--cm-hover);
 }
 
 /* 禁用态（产物库行内 ⋯：同一行有动作在跑时它不可点，DESIGN §8.11）——
@@ -72,16 +68,32 @@
 .navTab:focus-visible,
 .navMore:focus-visible {
   outline: var(--cm-focus-width) solid var(--cm-focus-color);
-  outline-offset: 1px;
+  outline-offset: -2px;
   border-radius: var(--cm-r-2);
 }
 
 .navTab[data-active],
 .navMore[data-active] {
-  background: var(--cm-ghost-active-fill);
-  box-shadow: inset 0 0 0 1px var(--cm-ghost-active-border);
   color: var(--cm-text-1);
   font-weight: 600;
+}
+
+/* 激活页签下方主色短条：首次测量直落，切页时 380ms 弹簧滑到目标项 */
+.navIndicator {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: var(--cm-r-pill);
+  background: var(--cm-accent);
+  pointer-events: none;
+  transform-origin: left center;
+}
+
+.navIndicator[data-animated] {
+  transition:
+    transform var(--cm-motion-tab-slide) var(--cm-motion-tab-spring),
+    width var(--cm-motion-tab-slide) var(--cm-motion-tab-spring);
 }
 
 /* 页签上的告警点（如恢复待处理） */
@@ -93,35 +105,90 @@
   flex: none;
 }
 
+/* 导航条里的「更多 ▾」根节点：.selectRoot 缺省 `flex: 0 1 auto`（可收缩），
+   在 flex 条里空间一紧就会被压扁 —— 而 navLayout 已经算准了它能放下，被压扁就白算了。 */
+.navMoreRoot {
+  display: inline-flex;
+  align-items: stretch;
+  flex: none;
+}
+
 /* 宽度实测容器（`src/ui/nav-model.ts` 的输入就来自它）：
    absolute + 移出视口，完全不参与布局，也不可点。
    里面必须放**与真实页签逐字节同构**的副本（同一批 class、同一段文案），
    否则量出来的宽度不是真实宽度 —— 布局判定就建立在假数据上。 */
-/* 导航条里的「更多 ▾」根节点：.selectRoot 缺省 `flex: 0 1 auto`（可收缩），
-   在 flex 条里空间一紧就会被压扁 —— 而 navLayout 已经算准了它能放下，被压扁就白算了。 */
-.navMoreRoot {
-  flex: none;
-}
-
 .navMeasure {
   position: absolute;
   left: -9999px;
   top: 0;
   display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
+  align-items: stretch;
+  gap: 4px;
+  height: 42px;
   visibility: hidden;
   pointer-events: none;
 }
 
-/* 导航条右侧图标动作 */
+/* 导航条右侧图标动作（⌘K + 快捷菜单） */
 .navActions {
   display: flex;
   align-items: center;
   gap: 4px;
   flex: none;
-  margin-left: 4px;
+}
+
+/* 快捷下拉面板：从顶栏下方展开，收在插件画布内不出框 */
+.navQuickMenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 12px;
+  z-index: var(--cm-z-pop);
+  min-width: 176px;
+  max-width: calc(100% - 24px);
+  padding: 4px;
+  border-radius: var(--cm-r-3);
+  background: var(--cm-menu-surface);
+  backdrop-filter: var(--cm-menu-backdrop);
+  box-shadow: var(--cm-shadow-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: navQuickMenuIn var(--cm-motion-fast) var(--cm-motion-ease-out);
+}
+
+@keyframes navQuickMenuIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.navQuickItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--cm-r-2);
+  background: none;
+  font: inherit;
+  font-size: var(--cm-fs-table);
+  font-weight: 500;
+  color: var(--cm-text-2);
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.navQuickItem:hover {
+  background: var(--cm-hover);
+  color: var(--cm-text-1);
+}
+
+.navQuickItem[data-active] {
+  background: color-mix(in srgb, var(--cm-accent) 12%, transparent);
+  color: var(--cm-accent-label);
+  font-weight: 600;
 }
 
 /* 导航条动作按钮激活态（面板打开时对应按钮高亮） */
@@ -182,6 +249,11 @@
 .iconBtn[data-danger],
 .selectOption[data-danger] {
   color: var(--cm-error-label);
+}
+
+.selectOption[data-danger][data-active] {
+  background: var(--cm-hover-danger);
+  color: var(--cm-error);
 }
 
 .iconBtn[data-danger]:hover {

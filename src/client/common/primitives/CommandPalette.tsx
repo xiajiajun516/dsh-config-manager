@@ -19,6 +19,7 @@ import {
   type CommandContext, type CommandGroup, type CommandItem, type CommandMatch,
 } from '../../../ui/commands.ts'
 import { edgeActiveIndex, stepActiveIndex, type SelectOption } from '../../../ui/select-model.ts'
+import { CloseIcon, InspectIcon } from './Icon.tsx'
 import { Modal } from './Modal.tsx'
 import type { TranslateNS } from '../../client-types.ts'
 import css from '../../config-manager.module.css'
@@ -128,22 +129,41 @@ export function CommandPalette({ open, onClose, commands, ctx, onRun, t }: Comma
     >
       {/* Body 走纵向 flex：输入条定高、列表独占剩余空间内滚、提示行吸底（D-30 三段布局）。 */}
       <Modal.Body style={{ display: 'flex', flexDirection: 'column' }}>
-        <input
-          ref={inputRef}
-          className={css.paletteInput}
-          type="text"
-          value={query}
-          placeholder={t('palette.placeholder')}
-          aria-label={t('palette.placeholder')}
-          role="combobox"
-          aria-expanded
-          aria-controls={listId}
-          aria-activedescendant={safeActive >= 0 ? `${listId}-opt-${safeActive}` : undefined}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(event) => { setQuery(event.target.value); setActive(0) }}
-          onKeyDown={onInputKeyDown}
-        />
+        <div className={css.paletteSearchBar}>
+          <InspectIcon size={14} className={css.paletteSearchIcon} />
+          <input
+            ref={inputRef}
+            className={css.paletteInput}
+            type="text"
+            value={query}
+            placeholder={t('palette.placeholder')}
+            aria-label={t('palette.placeholder')}
+            role="combobox"
+            aria-expanded
+            aria-controls={listId}
+            aria-activedescendant={safeActive >= 0 ? `${listId}-opt-${safeActive}` : undefined}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => { setQuery(event.target.value); setActive(0) }}
+            onKeyDown={onInputKeyDown}
+          />
+          {query !== '' ? (
+            <button
+              type="button"
+              className={css.paletteClearBtn}
+              aria-label={t('common.close')}
+              onClick={() => {
+                setQuery('')
+                setActive(0)
+                inputRef.current?.focus()
+              }}
+            >
+              <CloseIcon size={13} />
+            </button>
+          ) : (
+            <kbd className={css.paletteKbd} aria-hidden="true">Esc</kbd>
+          )}
+        </div>
         <div id={listId} className={css.paletteList} role="listbox" aria-label={t('palette.label')}>
           {ordered.length === 0 && <div className={css.paletteEmpty}>{t('palette.empty')}</div>}
           {ordered.map((hit, index) => (

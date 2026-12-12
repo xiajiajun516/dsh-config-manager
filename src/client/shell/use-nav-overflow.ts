@@ -16,7 +16,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'environment', label: 'environment.title' },
 ]
 
-const NAV_GAP = 2
+const NAV_GAP = 4
 
 export const NAV_TAB_ID = (id: PanelId): string => 'cm-nav-tab-' + id
 export const PAGE_PANEL_ID = 'cm-page-panel'

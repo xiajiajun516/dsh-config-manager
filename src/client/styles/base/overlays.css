@@ -165,22 +165,20 @@
 /* 顶部锚定变体（<Modal placement="top">，2026-11-14 D-30 命令面板）：
    与默认的居中定位互斥 —— Modal 按 placement 二选一装配类名，所以这里**自带**整套定位与
    入场动画，不依赖 .dialogContentCenter 的属性（两者叠挂会争同一批属性）。
-   顶距 80px：浮层贴画布上部、下方仍露出压暗的页面，读起来是「从顶部落下的一层面板」，
-   而不是又一个居中弹窗。max-height 按顶距留出下沿余量，矮窗口也不会顶出视口。 */
+   顶距按居中 800px 宿主设置弹窗上缘（50% - 400px）向下缩进 100px（即 50% - 300px），
+   并由 max(56px, ...) 兜底矮视口：大屏下完整落在设置弹窗中上部、不再越出弹窗上缘。 */
 .dialogTop {
   position: fixed;
-  top: 80px;
+  top: max(56px, calc(50% - 300px));
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--cm-z-modal);
   animation: dialogIn var(--cm-motion-base) var(--cm-motion-ease-out);
 }
 
-/* 顶部变体的高度收口：顶距 80 吃掉的空间在高度上扣回（112 = 顶 80 + 下沿 32）。
-   要压过 .dialogCard[data-size] 的 max-height，故用双类 + 属性同特异性并写在其后。
-   480 = sm 档高度（命令面板是唯一的顶部弹窗）。 */
+/* 顶部变体的高度收口：给矮视口留出上下余量，同时保持命令面板紧凑比例。 */
 .dialogCard.dialogTop[data-size] {
-  max-height: min(480px, calc(100vh - 112px));
+  max-height: min(460px, calc(100vh - 112px));
 }
 
 /* 关闭退场必须自带一条：居中变体的 dialogOut 收尾把 transform 拉回 translate(-50%,-50%)，

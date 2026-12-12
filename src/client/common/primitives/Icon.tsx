@@ -37,6 +37,7 @@ import HardDriveDownload from 'lucide-react/dist/esm/icons/hard-drive-download.m
 import History from 'lucide-react/dist/esm/icons/history.mjs'
 import Info from 'lucide-react/dist/esm/icons/info.mjs'
 import Lock from 'lucide-react/dist/esm/icons/lock.mjs'
+import Menu from 'lucide-react/dist/esm/icons/menu.mjs'
 import MessageSquare from 'lucide-react/dist/esm/icons/message-square.mjs'
 import PackageCheck from 'lucide-react/dist/esm/icons/package-check.mjs'
 import Pencil from 'lucide-react/dist/esm/icons/pencil.mjs'
@@ -67,6 +68,7 @@ const ICONS = {
   probe: Plug,
   info: Info,
   lock: Lock,
+  menu: Menu,
   message: MessageSquare,
   pencil: Pencil,
   close: X,
@@ -256,5 +258,6 @@ export const CheckIcon = (p: Omit<IconProps, 'name'>): JSX.Element => <Icon name
 export const WarnIcon = (p: Omit<IconProps, 'name'>): JSX.Element => <Icon name="warn" {...p} />
 export const ErrorIcon = (p: Omit<IconProps, 'name'>): JSX.Element => <Icon name="error" {...p} />
 export const InfoIcon = (p: Omit<IconProps, 'name'>): JSX.Element => <Icon name="info" {...p} />
+export const MenuIcon = (p: Omit<IconProps, 'name'>): JSX.Element => <Icon name="menu" {...p} />
 /** 加密容器标注（issue #55：备份列表里区分「整包加密」的产物）。 */
 export const LockIcon = (p: Omit<IconProps, 'name'>): JSX.Element => <Icon name="lock" {...p} />

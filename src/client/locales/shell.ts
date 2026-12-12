@@ -13,6 +13,7 @@ export const zh = {
   'nav.import': '导入',
   'nav.sync': '同步',
   'nav.market': '市场',
+  'nav.quickMenu': '快捷菜单',
   // 快照详情弹窗（点快照卡片打开；只读）
   // 重启之后不再让人重启（真机反馈）：这一句只陈述「本次启动的实际情况」
   'shell.running.restore': '快照恢复',
@@ -94,6 +95,7 @@ export const en: Record<keyof typeof zh, string> = {
   'nav.import': 'Import',
   'nav.sync': 'Sync',
   'nav.market': 'Market',
+  'nav.quickMenu': 'Quick menu',
   // Snapshot detail dialog (opened by clicking a snapshot card; read-only)
   // After the restart the banner must stop asking for one (real-machine feedback)
   'shell.running.restore': 'Snapshot restore',

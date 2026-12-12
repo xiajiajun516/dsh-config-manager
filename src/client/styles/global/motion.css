@@ -33,15 +33,23 @@
   }
   .statusDot,
   .stepperDot,
-  .stepperLabel {
+  .stepperLabel,
+  .stepperTrackFill {
     transition: none;
+  }
+  .stepperDot[data-state='current']::after,
+  .stepperCheckPath {
+    animation: none;
   }
   /* 自定义下拉：弹层入场与 chevron 旋转都是装饰性动效 —— 关掉后仍是瞬时展开/收起，
      状态（展开与否、选中项）完全不变。 */
   .selectMenu,
   .selectChevron,
+  .splitMenuSurface,
   .popoverSurface,
-  .tooltipSurface {
+  .tooltipSurface,
+  .navIndicator,
+  .navQuickMenu {
     animation: none;
     transition: none;
   }
@@ -59,6 +67,12 @@
   }
   .restorePlan {
     animation: none;
+  }
+  .dropZone[data-dragging='true'] .dropZoneIcon {
+    animation: none;
+  }
+  .uploadTaskFill {
+    transition: none;
   }
   /* 折叠容器：关掉高度过渡（瞬时展开/收起，功能不变）与 visibility 的延迟
      （延迟与过渡绑定，过渡关掉后必须一起归零，否则收起会短暂留一层不可见高度）。 */

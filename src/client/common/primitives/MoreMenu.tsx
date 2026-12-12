@@ -30,7 +30,8 @@ import {
   overlayDismissAction,
   shouldDismissOnFocusOut,
 } from '../../../ui/menu-placement.ts'
-import { ChevronDownIcon } from './Icon.tsx'
+import { ChevronDownIcon, Icon, type IconName } from './Icon.tsx'
+import { Spinner } from './ui.tsx'
 // 体积纪律同 Icon.tsx：从独立模块路径取，不走桶导出。
 import MoreHorizontal from 'lucide-react/dist/esm/icons/more-horizontal.mjs'
 import { useAnchoredOverlay } from './use-anchored-overlay.ts'
@@ -38,12 +39,14 @@ import css from '../../config-manager.module.css'
 
 export type MoreMenuItem =
   | {
-      /** 页面 id（`mode='nav'`）或动作 id（`mode='command'`） */
+      /** 页面 id（`mode='nav'`）或动作 id（`mode='command' | 'split'`） */
       id: string
       /** 已本地化的文案 */
       label: string
+      /** 可选前置图标（`Icon.tsx` 统一词表） */
+      icon?: IconName
       /**
-       * 仅 `mode='command'` 生效：该项是破坏性动作（红字 + `data-danger`）。
+       * 仅 `mode='command' | 'split'` 生效：该项是破坏性动作（红字 + `data-danger`）。
        * 导航模式忽略本字段 —— 页签没有「危险」可言。
        */
       danger?: boolean
@@ -63,9 +66,23 @@ export type MoreMenuItem =
 /**
  * 语义分流：
  *  - `nav`（默认）：导航溢出，项是单选 ⇒ `role="menuitemradio"` + `aria-checked`；
- *  - `command`：行内动作菜单，项是命令 ⇒ `role="menuitem"`，不带 `aria-checked`。
+ *  - `command`：行内动作菜单，项是命令 ⇒ `role="menuitem"`，不带 `aria-checked`；
+ *  - `split`：分割主操作 + 下拉菜单，左侧直达主操作，右侧箭头展开命令菜单（`role="menuitem"`）。
  */
-export type MoreMenuMode = 'nav' | 'command'
+export type MoreMenuMode = 'nav' | 'command' | 'split'
+
+export interface MoreMenuPrimaryAction {
+  /** 主操作文案（分割按钮左半显示） */
+  label: string
+  onClick: () => void
+  /** 主操作进行中：内置 Spinner + 禁用 */
+  loading?: boolean
+  /** 仅禁用主操作 */
+  disabled?: boolean
+  /** 破坏性主操作着色 */
+  danger?: boolean
+  title?: string
+}
 
 export interface MoreMenuProps {
   /** 菜单项（至少一项；为空时调用方不该渲染本组件） */
@@ -73,15 +90,17 @@ export interface MoreMenuProps {
   /** 当前页 id：命中时按钮高亮，菜单里对应项标选中（仅 nav 模式使用） */
   activeId?: string
   onSelect: (id: string) => void
-  /** 按钮与菜单的无障碍名（如「更多页面」） */
+  /** 按钮与菜单的无障碍名（如「更多页面」或「更多操作」） */
   label: string
-  /** 禁用整个入口 */
+  /** 禁用整个入口（split 模式下禁用下拉触发器；主操作禁用由 `primary.disabled` 或本字段共同决定） */
   disabled?: boolean
-  /** 语义与触发器形态：`nav` = 页签「更多 ▾」；`command` = 图标 `⋯`。默认 `nav`。 */
+  /** 语义与触发器形态：`nav` = 页签「更多 ▾」；`command` = 图标 `⋯`；`split` = 分割触发按钮。默认 `nav`。 */
   mode?: MoreMenuMode
+  /** 仅 `mode='split'` 使用：左半主操作按钮配置 */
+  primary?: MoreMenuPrimaryAction
 }
 
-export function MoreMenu({ items, activeId, onSelect, label, disabled = false, mode = 'nav' }: MoreMenuProps) {
+export function MoreMenu({ items, activeId, onSelect, label, disabled = false, mode = 'nav', primary }: MoreMenuProps) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -89,7 +108,8 @@ export function MoreMenu({ items, activeId, onSelect, label, disabled = false, m
   const listRef = useRef<HTMLDivElement | null>(null)
   const menuId = useId()
 
-  const command = mode === 'command'
+  const split = mode === 'split' && primary !== undefined
+  const command = mode === 'command' || split
   /**
    * 可选项 = items 去掉分隔线。**options 只从 selectable 生成** —— 于是键盘导航、
    * `initialActiveIndex`、`commit` 全部自动跳过 separator，不需要在每处再判一次类型。
@@ -101,7 +121,7 @@ export function MoreMenu({ items, activeId, onSelect, label, disabled = false, m
 
   const { placement, anchorWidth } = useAnchoredOverlay(
     open,
-    triggerRef,
+    split ? rootRef : triggerRef,
     listRef,
     {
       preferredSide: 'bottom',
@@ -244,48 +264,90 @@ export function MoreMenu({ items, activeId, onSelect, label, disabled = false, m
 
   const activeItemId = open && active >= 0 ? `${menuId}-item-${active}` : undefined
 
+  const primaryDisabled = split && (disabled || primary.disabled === true || primary.loading === true)
+
   return (
     <div
       ref={rootRef}
       // navMoreRoot 只做一件事：在 .navStrip 里 flex: none（.selectRoot 是可收缩的）
-      className={`${css.selectRoot} ${css.navMoreRoot}`}
+      className={split ? `${css.selectRoot} ${css.splitMenuRoot}` : `${css.selectRoot} ${css.navMoreRoot}`}
       data-open={open ? '' : undefined}
       onBlur={onBlur}
     >
-      <button
-        ref={triggerRef}
-        type="button"
-        className={command ? css.iconBtn : css.navMore}
-        // 当前页被藏进「更多」时按钮高亮：与 .navTab[data-active] 同一套视觉（命令模式无此概念）
-        data-active={activeInOverflow ? '' : undefined}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        aria-activedescendant={activeItemId}
-        aria-label={label}
-        title={label}
-        disabled={disabled}
-        onClick={() => { if (disabled) return; if (open) close(false); else openMenu() }}
-        onKeyDown={onKeyDown}
-      >
-        {command
-          // 命令模式：图标 `⋯`（不改用 .navMore 的页签外观——那是导航条的语义）
-          ? <MoreHorizontal size={14} aria-hidden="true" />
-          : (
-            <>
-              {label}
-              <ChevronDownIcon size={12} className={css.selectChevron} />
-            </>
-          )}
-      </button>
+      {split ? (
+        <div className={css.splitMenuGroup}>
+          <button
+            type="button"
+            className={css.splitMenuPrimary}
+            data-danger={primary.danger === true ? '' : undefined}
+            aria-busy={primary.loading === true || undefined}
+            title={primary.title}
+            disabled={primaryDisabled}
+            onClick={() => {
+              if (primaryDisabled) return
+              if (open) close(false)
+              primary.onClick()
+            }}
+          >
+            {primary.loading === true && <Spinner decorative />}
+            {primary.label}
+          </button>
+          <button
+            ref={triggerRef}
+            type="button"
+            className={css.splitMenuToggle}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-controls={open ? menuId : undefined}
+            aria-activedescendant={activeItemId}
+            aria-label={label}
+            title={label}
+            disabled={disabled}
+            onClick={() => { if (disabled) return; if (open) close(false); else openMenu() }}
+            onKeyDown={onKeyDown}
+          >
+            <ChevronDownIcon size={13} className={css.selectChevron} />
+          </button>
+        </div>
+      ) : (
+        <button
+          ref={triggerRef}
+          type="button"
+          className={command ? css.iconBtn : css.navMore}
+          // 当前页被藏进「更多」时按钮高亮：与 .navTab[data-active] 同一套视觉（命令模式无此概念）
+          data-active={activeInOverflow ? '' : undefined}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? menuId : undefined}
+          aria-activedescendant={activeItemId}
+          aria-label={label}
+          title={label}
+          disabled={disabled}
+          onClick={() => { if (disabled) return; if (open) close(false); else openMenu() }}
+          onKeyDown={onKeyDown}
+        >
+          {command
+            // 命令模式：图标 `⋯`（不改用 .navMore 的页签外观——那是导航条的语义）
+            ? <MoreHorizontal size={14} aria-hidden="true" />
+            : (
+              <>
+                {label}
+                <ChevronDownIcon size={12} className={css.selectChevron} />
+              </>
+            )}
+        </button>
+      )}
       <div
         ref={listRef}
         id={menuId}
         popover="manual"
-        className={`${css.selectMenu} ${css.selectMenuAnchored}`}
+        className={split
+          ? `${css.selectMenu} ${css.selectMenuAnchored} ${css.splitMenuSurface}`
+          : `${css.selectMenu} ${css.selectMenuAnchored}`}
         role="menu"
         aria-label={label}
         data-ready={open && placement !== null ? '' : undefined}
+        data-side={placement?.side}
         onKeyDown={onKeyDown}
         style={open && placement !== null ? {
           left: placement.left + 'px',
@@ -316,6 +378,7 @@ export function MoreMenu({ items, activeId, onSelect, label, disabled = false, m
               onMouseDown={(event) => { event.preventDefault() }}
               onClick={() => { commit(index) }}
             >
+              {item.icon !== undefined && <Icon name={item.icon} size={14} className={css.selectOptionIcon} />}
               <span className={css.selectOptionLabel}>{item.label}</span>
             </div>
           )

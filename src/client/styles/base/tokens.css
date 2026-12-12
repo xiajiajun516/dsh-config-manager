@@ -145,6 +145,9 @@ body {
   --cm-motion-fast: 150ms;
   --cm-motion-base: 180ms;
   --cm-motion-slow: 300ms;
+  /* 顶部导航主色短条滑块：380ms 弹簧过冲曲线（仅用于 .navIndicator 位置与宽度滑动） */
+  --cm-motion-tab-slide: 380ms;
+  --cm-motion-tab-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
   /* 骨架出现延迟：短于 200ms 的本地/缓存加载不闪骨架，同时容器立刻占位不引起布局跳动 */
   --cm-motion-skeleton-delay: 200ms;
   /* 勾形描边的专用时长（2026-11-04 用户实测「没有动画、或者太快」）：
