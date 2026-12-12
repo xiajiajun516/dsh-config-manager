@@ -39,6 +39,9 @@ import type { ConsultReport } from '../../core/migration-consult.ts';
 import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/infra/http.ts';
 import { redact } from '../../security/redaction.ts';
 import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/infra/routes.ts';
+// 唯一解析口径（SYNC-LOCK-02）：宿主错误应答 → 可判别形状。纯函数、零 runtime 依赖、无 node 内置，
+// 所以浏览器半可以直接引用，不会把宿主侧实现拖进产物。
+import { describeHostError } from '../../routes/sync-v2-error-map.ts';
 import type { SyncV2Result } from '../../ui/sync-v2/availability.ts';
 import type {
   SyncV2ConflictView,
@@ -1008,44 +1011,43 @@ export interface GithubCreateRepositoryResponse {
 const SYNC_OPTS: RequestOptions = { timeoutMs: LONG_REQUEST_TIMEOUT_MS, timeoutKey: 'error.syncTimeout' };
 
 /**
- * 宿主的统一错误包（`routes/kit.ts` 的 `{error, code?}`）→ 机器码对应的人话出口指引。
+ * 写入门家族的出口指引键（**白名单**，不是映射表）。
  *
- * 只收**写入门家族**这几个码：它们的处置入口在别处（「环境」页），不点名用户找不到。
- * 其它码（`encrypted-container` 等）原因已够具体，不加指引，免得把一条精准信息泡成一段套话。
+ * `code → hint` 的映射只有一份，在 `routes/sync-v2-error-map.ts` 的描述符表里；
+ * 这里只把它的 `hintKey`（string）收窄成 `t()` 能接受的键联合类型，并挡住
+ * 「模块加了新键但文案还没落地」的情况（否则 `t()` 会渲染空串）。
  */
-const HOST_REJECTION_HINTS: Readonly<Record<string, 'error.mutationLockedHint' | 'error.transactionRecoveryHint'>> = {
-  'mutation-locked': 'error.mutationLockedHint',
-  // env-lock 的四值分类（`lockSkipToken`）：宿主暂未在 423 上逐值下发，客户端先认——一处都不许漏。
-  'mutation-safe-mode': 'error.mutationLockedHint',
-  'mutation-lock-stale': 'error.mutationLockedHint',
-  'mutation-lock-unavailable': 'error.mutationLockedHint',
-  'transaction-recovery-required': 'error.transactionRecoveryHint',
-};
+const REJECTION_HINT_KEYS = ['error.mutationLockedHint', 'error.transactionRecoveryHint'] as const
+type RejectionHintKey = typeof REJECTION_HINT_KEYS[number]
 
-/** 应答体是不是宿主的结构化拒绝（`{error: 非空字符串, code?}`）；不是则返回 null。 */
-function hostRejectionOf(answer: JsonAnswer<unknown>): { error: string; code?: string } | null {
-  const body = answer.body;
-  if (typeof body !== 'object' || body === null) return null;
-  const record = body as Record<string, unknown>;
-  const rawError = record['error'];
-  if (typeof rawError !== 'string' || rawError.trim() === '') return null;
-  const rawCode = record['code'];
-  return typeof rawCode === 'string' && rawCode !== ''
-    ? { error: rawError, code: rawCode }
-    : { error: rawError };
+function asRejectionHintKey(value: string | null): RejectionHintKey | null {
+  if (value === null) return null
+  return (REJECTION_HINT_KEYS as readonly string[]).includes(value) ? value as RejectionHintKey : null
 }
 
 /**
  * 结构化拒绝 → 带**原因与出口**的错误（永远经 `redact`，凭据值不上行）。
  *
- * 原因逐字取宿主文案：它是宿主按锁分类本地化过的一句人话（「另一个写操作正在执行」
- * /「安全模式已启用」/「残留锁」各不相同），客户端再猜一遍只会更差。
+ * 解析交给 `routes/sync-v2-error-map.ts` 的 `describeHostError()`：分类判据只在那里维护一份，
+ * 客户端不再自己拼「什么算宿主错误包」的条件（此前两处各拼一次，必然漂移）。
+ *
+ * 分流规则：
+ *  - `kind === 'unknown'` —— HTML 兜底页 / 纯文本 / 空 body / 2xx 陌生形状 / 423 无业务包
+ *    → **不是**业务拒绝，返回 null 让调用方判 `httpInvalidJson`（反代页不能说成「另一个写操作在跑」）；
+ *  - 其余 → 原因逐字取宿主文案（它已按锁分类本地化过，客户端再猜只会更差），再按 `hintKey` 补出口。
+ *
+ * 不在这里用 `retryable` / `suggestedActionKey`：前者要挂到 `ConfigManagerApiError` 上才能被界面
+ * 消费，而那个类（`client/common/infra/http.ts`）没有该字段；后者指向的字典键尚未在
+ * `sync-locales.ts` 落地（契约 §7）。两者都留给后续接线，不在这里造死字段。
  */
-function hostRejectionError(t: UiT, answer: JsonAnswer<unknown>, rejection: { error: string; code?: string }): ConfigManagerApiError {
-  const reason = redact(rejection.error.trim());
-  const hintKey = rejection.code === undefined ? undefined : HOST_REJECTION_HINTS[rejection.code];
-  const hint = hintKey === undefined ? '' : t(hintKey);
-  return new ConfigManagerApiError(hint === '' ? reason : reason + ' ' + hint, answer.status, rejection.code);
+function hostRejectionError(t: UiT, answer: JsonAnswer<unknown>): ConfigManagerApiError | null {
+  const view = describeHostError({ httpStatus: answer.status, body: answer.body });
+  if (view.kind === 'unknown') return null;
+  if (view.serverMessage === null) return null;
+  const reason = redact(view.serverMessage);
+  const hintKey = asRejectionHintKey(view.hintKey);
+  const hint = hintKey === null ? '' : t(hintKey);
+  return new ConfigManagerApiError(hint === '' ? reason : reason + ' ' + hint, answer.status, view.code ?? undefined);
 }
 
 /**
@@ -1068,9 +1070,9 @@ function syncV2Answer<R>(answer: JsonAnswer<unknown>, t: UiT): SyncV2Result<R> {
   if (typeof body === 'object' && body !== null && typeof (body as { available?: unknown }).available === 'boolean') {
     return body as SyncV2Result<R>;
   }
-  // 只有「非 2xx + 宿主错误包」才算结构化拒绝：2xx 里的 `{error}` 是陌生形状，走下面的兜底。
-  const rejection = answer.status >= 400 ? hostRejectionOf(answer) : null;
-  if (rejection !== null) throw hostRejectionError(t, answer, rejection);
+  // 只有「非 2xx + 可读的宿主错误包」才算结构化拒绝：2xx 里的 `{error}` 是陌生形状，走下面的兜底。
+  const rejection = answer.status >= 400 ? hostRejectionError(t, answer) : null;
+  if (rejection !== null) throw rejection;
   throw new ConfigManagerApiError(t('error.httpInvalidJson', { status: String(answer.status) }), answer.status);
 }
 

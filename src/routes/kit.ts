@@ -28,6 +28,7 @@ import { LOOPBACK_ONLY_CODE } from '../core/access-mode.ts'
 import { invalidateEngineLocale } from '../core/engine-locale.ts'
 import { TransactionRecoveryRequiredError } from '../core/phase3-host.ts'
 import { EnvironmentLockUnavailableError } from '../utils/env-lock.ts'
+import { lockCodeOf } from './sync-v2-error-map.ts'
 import { engineMsg } from './messages.ts'
 
 /* --------------------------------------------------------------- 路由形状 */
@@ -144,7 +145,10 @@ export interface MutationLogSink {
 export function writeMutationError(res: ServerResponse, host: MutationLogSink, error: unknown): boolean {
   if (error instanceof EnvironmentLockUnavailableError) {
     host.log.warn(`mutation lock blocked: op=${error.op} reason=${error.reason}${error.detail !== undefined ? ` detail=${error.detail}` : ''}`)
-    writeJsonError(res, 423, error.message, 'mutation-locked')
+    // **逐值下发分类**（SYNC-LOCK-02）：此前这里写死 'mutation-locked'，于是 SAFE MODE / 残留锁 /
+    // 锁不可用全被说成「另一个任务在跑，稍后重试」——那三类等多久都不会好，出口在「事故恢复」。
+    // 响应体仍是 `{error, code}` 两字段、顺序不变；op/reason/detail 仍只进上面这条日志。
+    writeJsonError(res, 423, error.message, lockCodeOf(error.reason))
     return true
   }
   if (error instanceof TransactionRecoveryRequiredError) {

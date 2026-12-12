@@ -852,3 +852,48 @@ test('S-47 api.previewDiff()：423 写入门拒绝 → request-failed 带原因�
   if (result.stage !== 'request-failed') throw new Error('unreachable')
   assert.match(result.detail, /另一个写操作正在执行/)
 });
+
+/**
+ * S-48 钉「解析真的换成了 describeHostError」（SYNC-LOCK-02）。
+ *
+ * 用 `body` 是**字符串化 JSON** 的应答：`response.json()` 得到 string，
+ * 旧的 `hostRejectionOf()` 只认 `typeof body === 'object'`，会把它判成
+ * 「无效的 JSON 响应」；`describeHostError()` 会再解析一次，认出这是业务拒绝。
+ * 这是能证明走了新路径、而不是碰巧复用了旧分支的最小差异。
+ */
+test('S-48 423 + 字符串化 JSON body → 仍解析出原因与出口（证明确实经 describeHostError）', async () => {
+  installFetchMock(() => jsonResponse(423, JSON.stringify({
+    error: '环境锁被另一个任务占用，请稍后重试',
+    code: 'mutation-locked',
+  })))
+  const api = new SyncApi(zhUiT)
+  await assert.rejects(
+    () => api.runSyncV2(['settings'], { direction: 'pull' }),
+    (err: unknown) => {
+      assert.ok(err instanceof ConfigManagerApiError)
+      assert.equal(err.status, 423)
+      assert.equal(err.code, 'mutation-locked', '机器码必须从字符串化 body 里读出来')
+      assert.match(err.message, /环境锁被另一个任务占用/, '原因原样到界面')
+      assert.match(err.message, /环境/, '出口指引也要补上')
+      assert.doesNotMatch(err.message, /无效的 JSON/, '不能被判成「无效的 JSON 响应」')
+      return true
+    },
+  )
+});
+
+/** S-49 回归护栏：非 JSON 兜底页仍是 httpInvalidJson（这条链路由 `runAnswer` 保证，接线不得弄坏）。 */
+test('S-49 423 + 纯文本 body → 仍判 error.httpInvalidJson（不是业务拒绝）', async () => {
+  installFetchMock(() => new Response('Locked by upstream proxy', {
+    status: 423,
+    headers: { 'content-type': 'text/plain; charset=utf-8' },
+  }))
+  const api = new SyncApi(zhUiT)
+  await assert.rejects(
+    () => api.runSyncV2(['settings']),
+    (err: unknown) => {
+      assert.ok(err instanceof ConfigManagerApiError)
+      assert.equal(err.message, zhUiT('error.httpInvalidJson', { status: '423' }))
+      return true
+    },
+  )
+});

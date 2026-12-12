@@ -12,6 +12,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import type { ServerResponse } from 'node:http'
 
 import {
   describeHostError,
@@ -21,7 +22,8 @@ import {
   type HostErrorKind,
   type MutationLockCode,
 } from '../../src/routes/sync-v2-error-map.ts'
-import { lockSkipToken, type LockBlockReason } from '../../src/utils/env-lock.ts'
+import { writeMutationError, type MutationLogSink } from '../../src/routes/kit.ts'
+import { EnvironmentLockUnavailableError, lockSkipToken, type LockBlockReason } from '../../src/utils/env-lock.ts'
 
 /* -------------------------------------------------- 423 家族：保真与逐值可判 */
 
@@ -367,4 +369,50 @@ test('SYNC-LOCK-23 未见过的一批 code：不许有一个漏进 retryable-now
   // 判据只能来自 code：同一个 code 无论 message 写什么都不许改变档位。
   const withScaryMessage = describeHostError({ httpStatus: 423, body: { error: 'SAFE MODE 已启用', code: 'mutation-locked' } })
   assert.equal(withScaryMessage.kind, 'retryable-now', '档位只由 code 决定，msg 只是展示文案')
+})
+
+/* -------------------------------------------------- 接线后：kit 的 423 出口真的逐值下发 */
+
+interface CapturedResponse {
+  status: number
+  body: string
+}
+
+/** 只实现 `writeJson` 会碰的两个方法，记录状态码与载荷。 */
+function captureResponse(): { res: ServerResponse; read: () => CapturedResponse } {
+  let status = 0
+  let body = ''
+  const res = {
+    headersSent: false,
+    writeHead(next: number) { status = next; return res },
+    end(payload?: string) { body = payload ?? ''; return res },
+  }
+  return { res: res as unknown as ServerResponse, read: () => ({ status, body }) }
+}
+
+function sinkHost(): MutationLogSink {
+  return { log: { warn: () => {} } }
+}
+
+test('SYNC-LOCK-24 接线后：reason=blocked 经 kit 出口下发 mutation-safe-mode（不再写死 mutation-locked）', () => {
+  const { res, read } = captureResponse()
+  const error = new EnvironmentLockUnavailableError('sync-v2-run', 'blocked', 'detail=holder-op')
+  assert.equal(writeMutationError(res, sinkHost(), error), true)
+  const { status, body } = read()
+  assert.equal(status, 423)
+  const parsed = JSON.parse(body) as Record<string, unknown>
+  // 响应体仍是 `{error, code}` 两字段且顺序不变（有别的测试整份钉住，这里只防串味）。
+  assert.deepEqual(Object.keys(parsed), ['error', 'code'])
+  assert.equal(parsed['code'], 'mutation-safe-mode', 'reason=blocked 必须落成 safe-mode')
+  assert.ok(!body.includes('detail=holder-op'), '内部诊断只进日志，不进用户可见文案')
+})
+
+test('SYNC-LOCK-25 接线后：未知 reason 兜底成 mutation-lock-unavailable（不谎称被占用）', () => {
+  const { res, read } = captureResponse()
+  // 模拟「env-lock 将来新增第六种 reason、映射表还没跟上」。
+  const error = new EnvironmentLockUnavailableError('sync-v2-run', 'future-reason' as LockBlockReason)
+  assert.equal(writeMutationError(res, sinkHost(), error), true)
+  const parsed = JSON.parse(read().body) as Record<string, unknown>
+  assert.equal(parsed['code'], 'mutation-lock-unavailable')
+  assert.equal(parsed['code'], lockSkipToken(undefined), '兜底口径必须与 lockSkipToken 的 default 一致')
 })

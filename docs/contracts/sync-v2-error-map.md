@@ -181,23 +181,28 @@ interface HostErrorView {
 
 ## 11. 接线卡
 
-| 位置 | 动作 |
-|---|---|
-| `src/routes/kit.ts` 的 `writeMutationError()` | 把写死的 `'mutation-locked'` 换成 `lockCodeOf(error.reason)`（一行）；`op/reason/detail` 仍只进 `log.warn` |
-| `src/client/sync/sync-api.ts` 的 `syncV2Answer()` / `hostRejectionOf()` | 改调 `describeHostError({ httpStatus, body })`，据 `kind` / `retryable` / `suggestedActionKey` 分流 |
-| `src/client/sync/sync-locales.ts` | 队长收口：补 `sync.lock.retryHint` / `sync.lock.blockedHint` 等 §7 的键（本契约不落文案） |
-| `src/sync/autosync-backoff.ts` 的 `isTransientLockSkipReason()` | 保持现状；与本模块 `retryable` 是**两个问题**，不要合并 |
+| 位置 | 动作 | 状态 |
+|---|---|---|
+| `src/routes/kit.ts` 的 `writeMutationError()` | 写死的 `'mutation-locked'` 换成 `lockCodeOf(error.reason)`；`op/reason/detail` 仍只进 `log.warn` | **已接线**（SYNC-LOCK-02，`SYNC-LOCK-24/25` 钉住） |
+| `src/client/sync/sync-api.ts` 的 `syncV2Answer()` / `hostRejectionError()` | 改调 `describeHostError({ httpStatus, body })`；`kind === 'unknown'` → 不判业务拒绝；`hintKey` 经白名单收窄后交 `t()` | **已接线**（SYNC-LOCK-02，`S-48` 钉住） |
+| `src/client/sync/sync-locales.ts` | 队长收口：补 `sync.lock.retryHint` / `sync.lock.blockedHint` 等 §7 的键（本契约不落文案） | 待落地 |
+| `src/sync/autosync-backoff.ts` 的 `isTransientLockSkipReason()` | 保持现状；与本模块 `retryable` 是**两个问题**，不要合并 | 未动（本就不该动） |
 
 自动重试**不在**本契约范围内（已裁定本轮不加：客户端拿不到锁 age，短退避必空转，长退避等于静默循环）。本模块只负责把「可立即再试」这件事**表达**出来。
 
-## 12. NOT VERIFIED
+客户端侧的 `retryable` / `suggestedActionKey` 目前**无消费者**：前者要挂到 `ConfigManagerApiError`（`client/common/infra/http.ts`）才能被界面读到，而那个类没有该字段；后者指向的键尚未落地。两者都在等后续接线，不在客户端造死字段。
 
-| 项 | 为什么未验证 | 怎么继续验 |
+## 12. 验证状态
+
+| 项 | 状态 | 依据 / 怎么继续验 |
 |---|---|---|
-| 423 出口真的逐值下发 | `src/routes/kit.ts` 属共享文件，本轮只读未改 | 接线后跑 `tests/route/kit-mutation-error.test.ts`，补一例断言 SAFE MODE → `mutation-safe-mode`；再真机点「从远端合并到本机」看 toast 是否说清 SAFE MODE |
-| 客户端已按 `kind` 分流 | `src/client/sync/sync-api.ts` 属他人改动区 | 接线后把 S-42 / S-43 改为经 `describeHostError`，并补「423 + HTML → 不判 retryable-now」一例 |
-| `suggestedActionKey` 键已存在 | 文案由队长在 `sync-locales.ts` 收口，本轮未落 | 键落地后跑一次中英双语渲染，确认 10 个键都命中（不出现裸键或空串） |
-| 端到端 toast 文案 | 上面几处都未接线，链路仍是旧的 | 接线完成后，真机跑一次 SAFE MODE 下的同步合并，确认提示指向「事故恢复」而非「稍后重试」 |
-| `npm run arch:unused` 干净 | 该命令在本次改动**之前**就 exit 1（既有未使用导出/文件），非本模块引入 | 接线后重跑，确认输出里不出现 `sync-v2-error-map` |
+| 423 出口逐值下发 | **已验证（单测）** | `SYNC-LOCK-24`（`reason=blocked` → `mutation-safe-mode`）、`SYNC-LOCK-25`（未知 reason → `mutation-lock-unavailable` 兜底） |
+| 客户端经 `describeHostError` 解析 | **已验证（单测）** | `S-48`：423 + 字符串化 JSON body 仍解析出原因与出口（旧实现对 `typeof body !== 'object'` 会判成「无效的 JSON 响应」） |
+| 既有行为未回退 | **已验证（单测）** | `S-42`（423 原因+出口）、`S-43`（未收敛事务）、`S-44`（HTML 兜底页）、`S-45`（空 body）、`S-46`（2xx 陌生 JSON）、`S-47`（`previewDiff` 走 request-failed）、`S-49`（纯文本 body） |
+| 客户端 `sync/*` 全量 | **已验证** | 368 例全绿（基线 365） |
+| 产物自包含 | **已验证** | `npm run build` 后 `src/client/bundle-selfcontained.test.ts` pass —— 浏览器半引用本模块不会把宿主实现拖进产物 |
+| 架构门 | **已验证** | `check:architecture` 0 违规（830 modules）；接线后本模块不再是孤立文件，`arch:unused` 的既有红一并消失 |
+| `suggestedActionKey` 键已存在 | **NOT VERIFIED** | 文案由队长在 `sync-locales.ts` 收口，本轮未落；键落地后跑一次中英双语渲染，确认 10 个键都命中（不出现裸键或空串） |
+| 端到端 toast 文案 | **NOT VERIFIED** | 需真机：在 SAFE MODE 下点「从远端合并到本机」，确认提示指向「事故恢复」而非「稍后重试」 |
 
-已由单测钉住的部分：24 例，覆盖 423 四值逐值档位、未收敛事务、423 + HTML、423 + 纯文本、2xx 陌生形状、2xx 带 code、未知 code fail-closed（含批量 6 个未见过 code）、状态码大类、缺 code 只有 message、空 body 三态、超时、断连、字符串化 JSON、片段截断与三形态脱敏、`lockSkipToken` 一致性、描述符穷举、`kind`↔`retryable` 一致、`suggestedActionKey` 穷举不撞键、纯函数性。
+已由单测钉住：`tests/route/sync-v2-error-map.test.ts` 26 例（映射层 24 + 接线后 kit 出口 2）、`src/client/sync/sync-api.test.ts` 47 例（`S-42`–`S-49`）。
