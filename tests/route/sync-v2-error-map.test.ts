@@ -17,19 +17,21 @@ import {
   describeHostError,
   lockCodeOf,
   MUTATION_REJECTION_DESCRIPTORS,
+  SUGGESTED_ACTION_KEY,
+  type HostErrorKind,
   type MutationLockCode,
 } from '../../src/routes/sync-v2-error-map.ts'
 import { lockSkipToken, type LockBlockReason } from '../../src/utils/env-lock.ts'
 
 /* -------------------------------------------------- 423 家族：保真与逐值可判 */
 
-test('SYNC-LOCK-01 423 + mutation-locked：原文保真，且给原因键与出口键', () => {
+test('SYNC-LOCK-01 423 + mutation-locked：原文保真，且给原因键、出口键与建议动作', () => {
   const view = describeHostError({
     httpStatus: 423,
     body: { error: '另一个写操作正在执行，请稍后重试', code: 'mutation-locked' },
   })
   assert.equal(view.ok, false)
-  assert.equal(view.kind, 'lock')
+  assert.equal(view.kind, 'retryable-now', '锁被活着的写操作占用 = 等它释放就能成功')
   assert.equal(view.httpStatus, 423)
   assert.equal(view.code, 'mutation-locked')
   // 宿主文案逐字保留：客户端再猜一遍只会更差。
@@ -38,39 +40,45 @@ test('SYNC-LOCK-01 423 + mutation-locked：原文保真，且给原因键与出�
   assert.equal(view.reasonKey, 'history.autosyncReasonMutationLocked')
   assert.equal(view.hintKey, 'error.mutationLockedHint')
   assert.equal(view.retryable, true)
+  assert.equal(view.suggestedActionKey, 'sync.lock.retryHint')
 })
 
-test('SYNC-LOCK-02 423 四值逐值：原因键各不相同，只有「等一会能好」的才可重试', () => {
-  const cases: ReadonlyArray<{ code: MutationLockCode; reasonKey: string; retryable: boolean; message: string }> = [
+test('SYNC-LOCK-02 423 四值逐值：只有「被活着的写操作占用」才是 retryable-now', () => {
+  const cases: ReadonlyArray<{ code: MutationLockCode; kind: string; reasonKey: string; retryable: boolean; message: string }> = [
     {
       code: 'mutation-locked',
+      kind: 'retryable-now',
       reasonKey: 'history.autosyncReasonMutationLocked',
       retryable: true,
       message: '另一个写操作正在执行，请稍后重试',
     },
     {
       code: 'mutation-safe-mode',
+      kind: 'blocked',
       reasonKey: 'history.autosyncReasonSafeMode',
       retryable: false,
       message: '配置修改已被保护（SAFE MODE）',
     },
     {
       code: 'mutation-lock-stale',
+      kind: 'blocked',
       reasonKey: 'history.autosyncReasonLockStale',
       retryable: false,
       message: '检测到残留的环境锁',
     },
     {
+      // 锁 IO/权限不可用：映射层分不出「瞬时抖动」与「权限坏掉」，按 fail-closed 归 blocked。
       code: 'mutation-lock-unavailable',
+      kind: 'blocked',
       reasonKey: 'history.autosyncReasonLockUnavailable',
-      retryable: true,
+      retryable: false,
       message: '环境锁暂时不可用',
     },
   ]
   const seenReasonKeys = new Set<string>()
   for (const item of cases) {
     const view = describeHostError({ httpStatus: 423, body: { error: item.message, code: item.code } })
-    assert.equal(view.kind, 'lock', `${item.code} 必须落在 lock 家族`)
+    assert.equal(view.kind, item.kind, `${item.code} 的档位判错`)
     assert.equal(view.code, item.code)
     assert.equal(view.reasonKey, item.reasonKey, `${item.code} 的原因键不许串档`)
     assert.equal(view.retryable, item.retryable, `${item.code} 的重试语义必须是逐值判定的`)
@@ -80,16 +88,17 @@ test('SYNC-LOCK-02 423 四值逐值：原因键各不相同，只有「等一会
   assert.equal(seenReasonKeys.size, cases.length)
 })
 
-test('SYNC-LOCK-03 423 transaction-recovery-required：进 lock 家族但不给原因键（用宿主原文）', () => {
+test('SYNC-LOCK-03 423 transaction-recovery-required：blocked，不给原因键（用宿主原文）', () => {
   const view = describeHostError({
     httpStatus: 423,
     body: { error: '存在未收敛的事务 op=17，需人工 reconcile', code: 'transaction-recovery-required' },
   })
-  assert.equal(view.kind, 'lock')
+  assert.equal(view.kind, 'blocked', '未收敛事务等不会好，必须归 blocked')
   assert.equal(view.code, 'transaction-recovery-required')
   assert.equal(view.reasonKey, null)
   assert.equal(view.hintKey, 'error.transactionRecoveryHint')
   assert.equal(view.retryable, false)
+  assert.equal(view.suggestedActionKey, 'sync.lock.blockedHint')
   assert.match(String(view.serverMessage), /未收敛/)
 })
 
@@ -133,10 +142,13 @@ test('SYNC-LOCK-07 2xx 里出现 {error, code}：不当业务拒绝（与 sync-a
   assert.equal(view.retryable, false)
 })
 
-test('SYNC-LOCK-08 未知 code：kind 归 unknown，code 原文不吞', () => {
+test('SYNC-LOCK-08 未知 code：fail-closed 归 blocked，绝不归 retryable-now', () => {
   const view = describeHostError({ httpStatus: 409, body: { error: 'plan 已变化', code: 'plan-changed' } })
-  assert.equal(view.kind, 'unknown')
-  assert.equal(view.code, 'plan-changed')
+  // 硬规则：让用户等一个永远不会来的重试，比直接说「被挡住了」更糟。
+  assert.equal(view.kind, 'blocked')
+  assert.equal(view.retryable, false)
+  assert.equal(view.suggestedActionKey, 'sync.lock.blockedHint')
+  assert.equal(view.code, 'plan-changed', '原文不吞，便于升级宿主/提 issue')
   assert.equal(view.serverMessage, 'plan 已变化')
   assert.equal(view.reasonKey, null, '未知码不许套用锁家族的文案键')
 })
@@ -221,7 +233,7 @@ test('SYNC-LOCK-15 字符串化 JSON body 也能识别（客户端可直接丢�
     body: '{"error":"另一个写操作正在执行","code":"mutation-locked"}',
   })
   assert.equal(view.bodyKind, 'json-object')
-  assert.equal(view.kind, 'lock')
+  assert.equal(view.kind, 'retryable-now')
   assert.equal(view.code, 'mutation-locked')
   assert.equal(view.serverMessage, '另一个写操作正在执行')
 })
@@ -265,7 +277,10 @@ test('SYNC-LOCK-18 描述符表覆盖 lockCodeOf 的全部输出（穷举守卫�
     const code = lockCodeOf(reason)
     const descriptor = MUTATION_REJECTION_DESCRIPTORS[code]
     assert.ok(descriptor !== undefined, `${code} 必须在描述符表里，否则客户端拿不到原因/出口`)
-    assert.equal(descriptor.kind, 'lock')
+    assert.ok(
+      descriptor.kind === 'retryable-now' || descriptor.kind === 'blocked',
+      `${code} 的档位必须是两档之一（实际 ${descriptor.kind}）`,
+    )
     assert.ok(descriptor.hintKey.length > 0, `${code} 必须有出口键`)
   }
 })
@@ -298,4 +313,58 @@ test('SYNC-LOCK-20 纯函数：不改输入、同输入同输出、任何输入�
   for (const value of junk) {
     assert.doesNotThrow(() => describeHostError({ body: value }))
   }
+})
+
+/* -------------------------------------------------- 两档锁裁决的一致性守卫 */
+
+test('SYNC-LOCK-21 kind 与 retryable 不许打架：retryable-now ⇒ true，blocked ⇒ false', () => {
+  for (const [code, descriptor] of Object.entries(MUTATION_REJECTION_DESCRIPTORS)) {
+    const view = describeHostError({ httpStatus: 423, body: { error: 'x', code } })
+    assert.equal(view.kind, descriptor.kind, `${code} 的 view.kind 与描述符不一致`)
+    assert.equal(view.retryable, descriptor.retryable, `${code} 的 view.retryable 与描述符不一致`)
+    if (view.kind === 'retryable-now') {
+      assert.equal(view.retryable, true, `${code} 判为 retryable-now 却不可重试`)
+    }
+    if (view.kind === 'blocked') {
+      assert.equal(view.retryable, false, `${code} 判为 blocked 却仍声称可重试`)
+    }
+  }
+  // 未知 code 同样受这条约束。
+  const unseen = describeHostError({ httpStatus: 423, body: { error: 'x', code: 'never-seen-before' } })
+  assert.equal(unseen.kind, 'blocked')
+  assert.equal(unseen.retryable, false)
+})
+
+test('SYNC-LOCK-22 suggestedActionKey：每个 kind 都有非空键且互不重复', () => {
+  const kinds: HostErrorKind[] = [
+    'retryable-now', 'blocked', 'auth', 'not-found', 'conflict',
+    'client', 'server', 'timeout', 'network', 'unknown',
+  ]
+  for (const kind of kinds) {
+    const key = SUGGESTED_ACTION_KEY[kind]
+    assert.ok(typeof key === 'string' && key.length > 0, `${kind} 缺建议动作键`)
+  }
+  // 两档锁用 sync.lock.* 命名空间（文案由队长在 sync-locales.ts 统一收口）。
+  assert.equal(SUGGESTED_ACTION_KEY['retryable-now'], 'sync.lock.retryHint')
+  assert.equal(SUGGESTED_ACTION_KEY.blocked, 'sync.lock.blockedHint')
+  // 键不许重复：撞键等于两档显示同一句动作，档位就白分了。
+  assert.equal(new Set(Object.values(SUGGESTED_ACTION_KEY)).size, kinds.length)
+  // 具体某条应答必须带出它所归档位的键。
+  const shared = describeHostError({ httpStatus: 423, body: { error: 'x', code: 'mutation-locked' } })
+  assert.equal(shared.suggestedActionKey, 'sync.lock.retryHint')
+})
+
+test('SYNC-LOCK-23 未见过的一批 code：不许有一个漏进 retryable-now', () => {
+  const unseen = ['sync-v2-paused', 'rate-limited', 'quota-exceeded', 'lock', 'mutation', '  ']
+  for (const code of unseen) {
+    const view = describeHostError({ httpStatus: 423, body: { error: 'x', code } })
+    assert.notEqual(
+      view.kind,
+      'retryable-now',
+      `未见过 code=${JSON.stringify(code)} 被当成「可立即再试」，会让用户空等`,
+    )
+  }
+  // 判据只能来自 code：同一个 code 无论 message 写什么都不许改变档位。
+  const withScaryMessage = describeHostError({ httpStatus: 423, body: { error: 'SAFE MODE 已启用', code: 'mutation-locked' } })
+  assert.equal(withScaryMessage.kind, 'retryable-now', '档位只由 code 决定，msg 只是展示文案')
 })

@@ -22,8 +22,18 @@ import type { LockBlockReason } from '../utils/env-lock.ts'
 
 /** 客户端分流用的顶类：决定「界面上给什么处置」，不是给人看的文案。 */
 export type HostErrorKind =
-  /** 写入门家族：环境锁被占 / SAFE MODE / 残留锁 / 锁不可用 / 未收敛事务 */
-  | 'lock'
+  /**
+   * 锁被**活着的写操作**短暂占用：持有者释放后重试成功概率高。
+   *
+   * 判据只许来自 `code`（`mutation-locked`）——**不许**依据锁 age / heartbeat / 进程存活去猜：
+   * 客户端在 423 处只拿得到 `{error, code}`，那些证据根本不在手上。
+   */
+  | 'retryable-now'
+  /**
+   * 被挡住且**等不会好**：残留锁 / SAFE MODE / 锁不可用 / 未收敛事务，
+   * 以及**任何未知 code**（fail-closed，见 `describeHostError`）。
+   */
+  | 'blocked'
   /** 401 / 403 */
   | 'auth'
   /** 404 */
@@ -38,7 +48,7 @@ export type HostErrorKind =
   | 'timeout'
   /** 其余传输层失败（断连 / DNS / 证书…） */
   | 'network'
-  /** 判不出来：空 body、非 JSON、形状不符、未知 code —— 一律不猜 */
+  /** 判不出来：空 body、非 JSON、形状不符、2xx 陌生形状、423 无业务包 —— 一律不猜 */
   | 'unknown'
 
 /** 应答体是什么（与 `kind` 正交：`kind` 说语义，`bodyKind` 说证据形态）。 */
@@ -76,15 +86,15 @@ export function lockCodeOf(reason: unknown): MutationLockCode {
 
 /** 已知 code 的处置描述符。`reasonKey` / `hintKey` 是**客户端字典键**（本模块不持有文案）。 */
 export interface MutationRejectionDescriptor {
-  readonly kind: 'lock'
+  readonly kind: 'retryable-now' | 'blocked'
   /** 原因文案键；`null` = 该码没有独立原因键，客户端应直接用 `serverMessage`。 */
   readonly reasonKey: string | null
   /** 出口指引键（处置入口在哪一页）。 */
   readonly hintKey: string
   /**
-   * **用户手动重试**是否有意义。注意与 `sync/autosync-backoff.ts` 的
-   * `isTransientLockSkipReason()` 不是同一问题：那个判据决定要不要排**自动**补偿重试
-   * （只认瞬时占用，避免对不可用/残留空转）；这里回答的是「界面该不该给『重试』」。
+   * **用户手动重试**是否有意义。必须与 `kind` 一致：`retryable-now` ⇒ true，`blocked` ⇒ false
+   * （由 SYNC-LOCK-21 钉住）。注意它与 `sync/autosync-backoff.ts` 的
+   * `isTransientLockSkipReason()` 不是同一问题：那个判据决定要不要排**自动**补偿重试。
    */
   readonly retryable: boolean
 }
@@ -96,37 +106,65 @@ export interface MutationRejectionDescriptor {
  * 不新造字典；`hintKey` 复用 `ui/i18n.ts` 的 `error.*Hint`。
  */
 export const MUTATION_REJECTION_DESCRIPTORS: Readonly<Record<string, MutationRejectionDescriptor>> = {
+  // 唯一表示「被活着的写操作持有」的码（env-lock 的 reason=locked）：写入门是非阻塞取锁，
+  // 持有者一释放就成功，所以这一档才叫 retryable-now。
   'mutation-locked': {
-    kind: 'lock',
+    kind: 'retryable-now',
     reasonKey: 'history.autosyncReasonMutationLocked',
     hintKey: 'error.mutationLockedHint',
     retryable: true,
   },
+  // SAFE MODE 不是时间问题：等多久都不会自己解除，必须人处理。
   'mutation-safe-mode': {
-    kind: 'lock',
+    kind: 'blocked',
     reasonKey: 'history.autosyncReasonSafeMode',
     hintKey: 'error.mutationLockedHint',
     retryable: false,
   },
+  // 残留锁重试与重启都不自愈，只能显式回收。
   'mutation-lock-stale': {
-    kind: 'lock',
+    kind: 'blocked',
     reasonKey: 'history.autosyncReasonLockStale',
     hintKey: 'error.mutationLockedHint',
     retryable: false,
   },
+  // 锁 IO/权限不可用：映射层**无法**区分「瞬时抖动」与「权限彻底坏掉」，按 fail-closed 归 blocked。
+  // 宁可说「被挡住了，去检查环境锁」，也不让用户对着一个可能永远不会好的重试按钮点。
   'mutation-lock-unavailable': {
-    kind: 'lock',
+    kind: 'blocked',
     reasonKey: 'history.autosyncReasonLockUnavailable',
     hintKey: 'error.mutationLockedHint',
-    retryable: true,
+    retryable: false,
   },
+  // 未收敛事务需人工 reconcile，重试只会撞同一道门。
   'transaction-recovery-required': {
-    kind: 'lock',
+    kind: 'blocked',
     // 没有独立原因键：宿主 message 本身就是「存在未收敛的事务 op=…，需人工 reconcile」。
     reasonKey: null,
     hintKey: 'error.transactionRecoveryHint',
     retryable: false,
   },
+}
+
+/**
+ * 每个 `kind` 的建议动作键（纯字符串，不含文案）。
+ *
+ * **这些键目前尚不存在**：落地文案由队长在 `src/client/sync/sync-locales.ts` 统一收口。
+ * 在它们落地之前，客户端**不得**直接 `t()` 这些键（会渲染空串）；接线顺序见契约 §5.2。
+ *
+ * `Record<HostErrorKind, string>` 是编译期穷举守卫：新增 kind 而漏给建议动作会当场编译失败。
+ */
+export const SUGGESTED_ACTION_KEY: Readonly<Record<HostErrorKind, string>> = {
+  'retryable-now': 'sync.lock.retryHint',
+  blocked: 'sync.lock.blockedHint',
+  auth: 'sync.error.authHint',
+  'not-found': 'sync.error.notFoundHint',
+  conflict: 'sync.error.conflictHint',
+  client: 'sync.error.clientHint',
+  server: 'sync.error.serverHint',
+  timeout: 'sync.error.timeoutHint',
+  network: 'sync.error.networkHint',
+  unknown: 'sync.error.unknownHint',
 }
 
 /** 输入：一条失败的应答（`body` 可以是原始文本，也可以是已解析对象）。 */
@@ -154,6 +192,8 @@ export interface HostErrorView {
   readonly reasonKey: string | null
   readonly hintKey: string | null
   readonly retryable: boolean
+  /** 这个 kind 的建议动作键（待落地的字典键，见 `SUGGESTED_ACTION_KEY`）。 */
+  readonly suggestedActionKey: string
 }
 
 const SNIPPET_MAX = 160
@@ -264,9 +304,9 @@ function statusKind(status: number): HostErrorKind {
   return 'unknown'
 }
 
-/** 无描述符时的重试判断：5xx / 超时 / 断连可重试；其余不猜。 */
+/** 无描述符时的重试判断：锁被短暂占用 / 5xx / 超时 / 断连可重试；其余不猜。 */
 function defaultRetryable(kind: HostErrorKind): boolean {
-  return kind === 'server' || kind === 'timeout' || kind === 'network'
+  return kind === 'retryable-now' || kind === 'server' || kind === 'timeout' || kind === 'network'
 }
 
 /**
@@ -276,7 +316,7 @@ function defaultRetryable(kind: HostErrorKind): boolean {
  *  1. `transportError` 在 → `timeout` / `network`（没有应答可读，不假装读到了业务码）。
  *  2. 非 2xx + 宿主错误包里有 `code` → 按 code 精确分类；未知 code → `unknown` 且保留原文。
  *  3. 其余 → 按状态码大类兜底，**但 423 必须留白**：状态码单独不能证明「是被锁挡的」，
- *     反代/网关的 423 错误页与宿主写入门是两回事，误判成 lock 会把用户引向「等一会」。
+ *     反代/网关的 423 错误页与宿主写入门是两回事，误判成 retryable-now 会把用户引向「等一会」。
  */
 export function describeHostError(input?: HostErrorInput): HostErrorView {
   const httpStatus = normalizeStatus(input?.httpStatus)
@@ -297,6 +337,7 @@ export function describeHostError(input?: HostErrorInput): HostErrorView {
       reasonKey: null,
       hintKey: null,
       retryable: defaultRetryable(kind),
+      suggestedActionKey: SUGGESTED_ACTION_KEY[kind],
     }
   }
 
@@ -319,11 +360,14 @@ export function describeHostError(input?: HostErrorInput): HostErrorView {
         reasonKey: descriptor.reasonKey,
         hintKey: descriptor.hintKey,
         retryable: descriptor.retryable,
+        suggestedActionKey: SUGGESTED_ACTION_KEY[descriptor.kind],
       }
     }
+    // **硬规则（fail-closed）**：没见过的 code 一律归 blocked，绝不归 retryable-now。
+    // 让用户等一个永远不会来的重试，比直接说「被挡住了」更糟。
     return {
       ok: false,
-      kind: 'unknown',
+      kind: 'blocked',
       httpStatus,
       code,
       serverMessage,
@@ -332,6 +376,7 @@ export function describeHostError(input?: HostErrorInput): HostErrorView {
       reasonKey: null,
       hintKey: null,
       retryable: false,
+      suggestedActionKey: SUGGESTED_ACTION_KEY.blocked,
     }
   }
 
@@ -349,5 +394,6 @@ export function describeHostError(input?: HostErrorInput): HostErrorView {
     reasonKey: null,
     hintKey: null,
     retryable: defaultRetryable(kind),
+    suggestedActionKey: SUGGESTED_ACTION_KEY[kind],
   }
 }

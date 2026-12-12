@@ -20,6 +20,8 @@
 
 第 3 步是真问题：分类能力（`src/utils/env-lock.ts` 的 `lockSkipToken()`）与客户端字典键都已存在，缺的只是保真转换。后果不是显示难看，而是**处置方向错**：SAFE MODE 被说成「另一个任务在跑，稍后重试」，用户重试一百次也不会好——它的出口在「事故恢复」。
 
+现场证据（2026-12-12 实测，可作为判据基线）：历史日志 `mutation lock blocked: op=sync-v2-run reason=locked detail=owner op=autosync pid=1876 (heartbeat fresh)`；当场采样 `environment.lock` 的 `op` 是 `sync-push`、`pid` 7676，heartbeat 持续刷新，约 73s 后释放。也就是说这一类确实「等一会就好」，而 SAFE MODE / 残留锁不是。
+
 ## 2. 输入与输出
 
 ```ts
@@ -37,9 +39,10 @@ interface HostErrorView {
   readonly serverMessage: string | null // 宿主 error 原文
   readonly bodyKind: BodyKind       // 证据形态
   readonly snippet: string | null   // 脱敏 + 截断的诊断片段
-  readonly reasonKey: string | null // 客户端字典键：原因
-  readonly hintKey: string | null   // 客户端字典键：出口指引
+  readonly reasonKey: string | null // 客户端字典键：原因（per-code，已存在）
+  readonly hintKey: string | null   // 客户端字典键：出口（per-code，已存在）
   readonly retryable: boolean       // 「用户手动重试」是否有意义
+  readonly suggestedActionKey: string // 建议动作键（per-kind，待落地）
 }
 ```
 
@@ -49,7 +52,8 @@ interface HostErrorView {
 
 | kind | 含义 | 典型来源 |
 |---|---|---|
-| `lock` | 写入门家族：环境锁被占 / SAFE MODE / 残留锁 / 锁不可用 / 未收敛事务 | 423 + 已知 code |
+| `retryable-now` | 锁被**活着的写操作**短暂占用，持有者释放后重试成功概率高 | `mutation-locked` |
+| `blocked` | 被挡住且**等不会好**：残留锁 / SAFE MODE / 锁不可用 / 未收敛事务，以及任何未知 code | 其余 423 + 未知 code |
 | `auth` | 需要身份或权限 | 401 / 403 |
 | `not-found` | 目标不存在 | 404 |
 | `conflict` | 状态冲突，需裁决或重取 | 409 |
@@ -57,9 +61,9 @@ interface HostErrorView {
 | `server` | 服务端失败 | 5xx |
 | `timeout` | 传输层超时（含主动中止） | `TimeoutError` / `ETIMEDOUT` / `ABORT_ERR` |
 | `network` | 其余传输层失败 | 断连 / DNS / 证书 |
-| `unknown` | **判不出来**：空 body、非 JSON、形状不符、2xx 陌生形状、未知 code | — |
+| `unknown` | **判不出来**：空 body、非 JSON、2xx 陌生形状、423 无业务包 | — |
 
-`unknown` 是一等公民，不是兜底垃圾场：它明确表示「不要据此猜处置」。
+`retryable-now` 与 `blocked` 是**互斥且穷尽**的两档锁结论：一条 423 应答要么「等一会就好」，要么「等也没用」。不存在第三档，也不许用 `unknown` 偷懒代替（`unknown` 只留给「连是不是业务拒绝都判不出来」的场景）。
 
 ## 4. `bodyKind` 全集
 
@@ -73,42 +77,89 @@ interface HostErrorView {
 
 `bodyKind` 与 `kind` 正交：前者是证据形态，后者是语义结论。
 
-## 5. 错误码表（423 家族）
+## 5. 判据表
+
+### 5.1 哪个 code 归哪一档
+
+| 输入证据 | kind | 依据 |
+|---|---|---|
+| `code = mutation-locked` | `retryable-now` | `env-lock` 的 `reason=locked` 唯一表示「被**活着的**写操作持有」；写入门是非阻塞取锁，持有者释放即成功 |
+| `code = mutation-safe-mode` | `blocked` | SAFE MODE 是**状态**不是时间问题，等多久都不会自解除 |
+| `code = mutation-lock-stale` | `blocked` | 残留锁重试与重启都不自愈，只能显式回收 |
+| `code = mutation-lock-unavailable` | `blocked` | 映射层**分不出**「瞬时 IO 抖动」与「权限彻底坏掉」，按 fail-closed 归 blocked |
+| `code = transaction-recovery-required` | `blocked` | 需人工 reconcile，重试只会撞同一道门 |
+| **任何其它 code** | `blocked` | **fail-closed 硬规则**，见 5.2 |
+| 423 但无宿主错误包（HTML / 纯文本 / 空） | `unknown` | 反代 / 网关的 423 错误页不是宿主写入门；状态码单独不构成证据 |
+| 2xx + 陌生形状（含无 `available`） | `unknown` | 不是业务拒绝 |
+| 有 `transportError` | `timeout` / `network` | 没有应答可读 |
+| 其它 4xx / 5xx 且无 `code` | `auth` / `not-found` / `conflict` / `client` / `server` | 状态码大类兜底 |
+
+### 5.2 fail-closed 硬规则
+
+**未知 `code` 一律归 `blocked`，绝不归 `retryable-now`。**
+
+让用户等一个永远不会来的重试，比直接说「被挡住了」更糟：前者消耗的是「再点一次」的耐心，后者至少指向处置入口。这条由 `SYNC-LOCK-08` 与 `SYNC-LOCK-23` 钉住。
+
+### 5.3 判据**不许**来自什么
+
+分类只许用 `httpStatus` / `code` / body 字段三样。以下证据客户端在 423 处**根本拿不到**，也不许据此猜：
+
+- 锁文件的 `age`、`heartbeat` 时间戳、持有者进程是否存活、持有者 `pid` / `op`；
+- `serverMessage` 的文案内容（`SAFE MODE 已启用` 写在 `mutation-locked` 的 message 里也不改变档位——文案只展示，不参与分类）；
+- 「最近一次是否刚重试过」之类的调用侧状态。
+
+## 6. 错误码表（423 家族）
 
 | code | kind | reasonKey | hintKey | retryable |
 |---|---|---|---|---|
-| `mutation-locked` | `lock` | `history.autosyncReasonMutationLocked` | `error.mutationLockedHint` | true |
-| `mutation-safe-mode` | `lock` | `history.autosyncReasonSafeMode` | `error.mutationLockedHint` | false |
-| `mutation-lock-stale` | `lock` | `history.autosyncReasonLockStale` | `error.mutationLockedHint` | false |
-| `mutation-lock-unavailable` | `lock` | `history.autosyncReasonLockUnavailable` | `error.mutationLockedHint` | true |
-| `transaction-recovery-required` | `lock` | `null`（用 `serverMessage`） | `error.transactionRecoveryHint` | false |
+| `mutation-locked` | `retryable-now` | `history.autosyncReasonMutationLocked` | `error.mutationLockedHint` | true |
+| `mutation-safe-mode` | `blocked` | `history.autosyncReasonSafeMode` | `error.mutationLockedHint` | false |
+| `mutation-lock-stale` | `blocked` | `history.autosyncReasonLockStale` | `error.mutationLockedHint` | false |
+| `mutation-lock-unavailable` | `blocked` | `history.autosyncReasonLockUnavailable` | `error.mutationLockedHint` | false |
+| `transaction-recovery-required` | `blocked` | `null`（用 `serverMessage`） | `error.transactionRecoveryHint` | false |
 
 - 四个 `reasonKey` 复用 `src/client/sync/history-model.ts` 已在用的键，不新造字典；`hintKey` 复用 `src/ui/i18n.ts`。
-- 未列出的 code **一律 `unknown`**，`code` / `serverMessage` 原文保留，不套用锁家族文案。
-- 锁分类 → 机器码的映射在 `src/routes/sync-v2-error-map.ts` 的 `lockCodeOf()`，与 `src/utils/env-lock.ts` 的 `lockSkipToken()` 逐值一致（由 SYNC-LOCK-17 钉住）。
+- 未列出的 code 按 5.2 归 `blocked`，`code` / `serverMessage` 原文保留，不套用锁家族文案键。
+- 锁分类 → 机器码的映射在 `lockCodeOf()`，与 `src/utils/env-lock.ts` 的 `lockSkipToken()` 逐值一致（`SYNC-LOCK-17` 钉住）。
 
-### `retryable` 的口径
+### 6.1 `retryable` 的口径
 
-`retryable` 回答的是「**用户手动重试**有没有意义」，不是「要不要自动补偿」。
+`retryable` 回答「**用户手动重试**有没有意义」，必须与 `kind` 一致：`retryable-now` ⇒ true，`blocked` ⇒ false（`SYNC-LOCK-21` 钉住）。
 
-`src/sync/autosync-backoff.ts` 的 `isTransientLockSkipReason()` 只认 `mutation-locked`——那是**自动**退避调度的判据，避免对「不可用 / 残留」空转。两者不是同一问题，不许互相替代：
+它**不是** `src/sync/autosync-backoff.ts` 的 `isTransientLockSkipReason()`——后者是**自动**退避调度判据（只认 `mutation-locked`，避免对不可用 / 残留空转）。两者不是同一问题，不许互相替代或合并。
 
-- `mutation-lock-unavailable` 文案本身写着「稍后重试」，所以手动重试有意义（true），但它不排自动补偿（false）。
-- `mutation-safe-mode` / `mutation-lock-stale` 手动重试也无意义（false）：入口在「事故恢复」。
+## 7. `suggestedActionKey`（待落地）
 
-## 6. 判定顺序（不变量，改动即破坏客户端分流）
+每个 `kind` 配一个建议动作键。**这些键当前尚未存在于 `src/client/sync/sync-locales.ts`**，落地文案由队长统一收口；在它们落地前，客户端**不得**直接 `t()` 这些键（会渲染空串）。
 
-1. 有 `transportError` → `timeout` / `network`，`httpStatus` 保留但 `code` 恒 `null`（没有应答可读时不许从 body 取业务码）。
-2. 非 2xx（或状态码缺失）+ 宿主错误包有非空 `code` → 按 code 精确分类；未知 code → `unknown` 且保留原文。
+| kind | suggestedActionKey |
+|---|---|
+| `retryable-now` | `sync.lock.retryHint` |
+| `blocked` | `sync.lock.blockedHint` |
+| `auth` | `sync.error.authHint` |
+| `not-found` | `sync.error.notFoundHint` |
+| `conflict` | `sync.error.conflictHint` |
+| `client` | `sync.error.clientHint` |
+| `server` | `sync.error.serverHint` |
+| `timeout` | `sync.error.timeoutHint` |
+| `network` | `sync.error.networkHint` |
+| `unknown` | `sync.error.unknownHint` |
+
+与 `hintKey` 的分工：`hintKey` 是 **per-code** 的出口指引（已存在，粒度细）；`suggestedActionKey` 是 **per-kind** 的建议动作（待落地，粒度粗，用于按钮文案或徽标）。两者不互相替代。
+
+## 8. 判定顺序（不变量，改动即破坏客户端分流）
+
+1. 有 `transportError` → `timeout` / `network`，`code` 恒 `null`（没有应答可读时不许从 body 取业务码）。
+2. 非 2xx（或状态码缺失）+ 宿主错误包有非空 `code` → 查描述符表；命中按表，未命中 → `blocked`（5.2）。
 3. 其余 → 按状态码大类兜底，**但 423 必须留白为 `unknown`**。
 
-第 3 步的 423 例外是硬规则：状态码单独不能证明「是被锁挡的」。反代 / 网关的 423 错误页与宿主写入门是两回事，误判成 `lock` 会把用户引向「等一会」而不是「去处理」。
+第 3 步的 423 例外是硬规则：状态码单独不能证明「是被锁挡的」。反代 / 网关的 423 错误页与宿主写入门是两回事，误判成 `retryable-now` 会把用户引向「等一会」而不是「去处理」。
 
-## 7. 客户端必须保留的字段
+## 9. 客户端必须保留的字段
 
-失败应答**至少**要保留这七项，缺一项就必然丢失可诊断性：
+失败应答**至少**要保留这八项，缺一项就必然丢失可诊断性：
 
-`kind`、`httpStatus`、`code`、`serverMessage`、`bodyKind`、`reasonKey`、`hintKey`。
+`kind`、`httpStatus`、`code`、`serverMessage`、`bodyKind`、`reasonKey`、`hintKey`、`suggestedActionKey`（外加 `retryable`）。
 
 具体约束：
 
@@ -117,32 +168,36 @@ interface HostErrorView {
 - `snippet` 只用于诊断，**不得直接渲染给用户**（它含原始结构、可能带路径；虽已脱敏但不保证全净）。
 - 不得把 `HostErrorView` 压成一个字符串再往上抛——那正是当前 bug 的形态。
 
-## 8. 禁止的压平行为
+## 10. 禁止的压平行为
 
 1. 把四值锁码合并成一个（例如统一写 `mutation-locked`）。
 2. 用状态码 423 反推「被锁挡」。
 3. 把 HTML / 纯文本兜底页说成业务拒绝（「另一个写操作在跑」是最坏的一种误判）。
 4. 吞掉未知 code，或把它塞进锁家族套用别人家的文案键。
-5. 在 2xx 上按 `code` 分流（2xx 带 `{error, code}` 是陌生形状）。
-6. 用 `reasonKey` 覆盖 `serverMessage`：前者是客户端字典键，后者是宿主按分类本地化的真相。
+5. **把未知 code 归进 `retryable-now`**（fail-closed 的底线）。
+6. 在 2xx 上按 `code` 分流（2xx 带 `{error, code}` 是陌生形状）。
+7. 用 `reasonKey` 覆盖 `serverMessage`：前者是客户端字典键，后者是宿主按分类本地化的真相。
+8. 依据锁 age / heartbeat / 进程存活改变档位（客户端拿不到这些证据）。
 
-## 9. 接线卡
+## 11. 接线卡
 
 | 位置 | 动作 |
 |---|---|
 | `src/routes/kit.ts` 的 `writeMutationError()` | 把写死的 `'mutation-locked'` 换成 `lockCodeOf(error.reason)`（一行）；`op/reason/detail` 仍只进 `log.warn` |
-| `src/client/sync/sync-api.ts` 的 `syncV2Answer()` / `hostRejectionOf()` | 改调 `describeHostError({ httpStatus, body })`，据 `kind` / `retryable` 分流 |
+| `src/client/sync/sync-api.ts` 的 `syncV2Answer()` / `hostRejectionOf()` | 改调 `describeHostError({ httpStatus, body })`，据 `kind` / `retryable` / `suggestedActionKey` 分流 |
+| `src/client/sync/sync-locales.ts` | 队长收口：补 `sync.lock.retryHint` / `sync.lock.blockedHint` 等 §7 的键（本契约不落文案） |
 | `src/sync/autosync-backoff.ts` 的 `isTransientLockSkipReason()` | 保持现状；与本模块 `retryable` 是**两个问题**，不要合并 |
 
-两处接线都不在本契约的改动范围内（共享文件各有写者），本模块只提供纯函数与表。
+自动重试**不在**本契约范围内（已裁定本轮不加：客户端拿不到锁 age，短退避必空转，长退避等于静默循环）。本模块只负责把「可立即再试」这件事**表达**出来。
 
-## 10. NOT VERIFIED
+## 12. NOT VERIFIED
 
 | 项 | 为什么未验证 | 怎么继续验 |
 |---|---|---|
 | 423 出口真的逐值下发 | `src/routes/kit.ts` 属共享文件，本轮只读未改 | 接线后跑 `tests/route/kit-mutation-error.test.ts`，补一例断言 SAFE MODE → `mutation-safe-mode`；再真机点「从远端合并到本机」看 toast 是否说清 SAFE MODE |
-| 客户端已按 `kind` 分流 | `src/client/sync/sync-api.ts` 属他人改动区 | 接线后把 S-42 / S-43 改为经 `describeHostError`，并补「423 + HTML → 不判 lock」一例 |
-| 端到端 toast 文案 | 上面两处都未接线，链路仍是旧的 | 两处接线完成后，真机跑一次 SAFE MODE 下的同步合并，确认提示指向「事故恢复」而非「稍后重试」 |
-| `npm run arch:unused` 干净 | 该命令在本轮改动**之前**就 exit 1（既有未使用导出/文件），非本模块引入 | 接线后重跑，确认输出里不出现 `sync-v2-error-map` |
+| 客户端已按 `kind` 分流 | `src/client/sync/sync-api.ts` 属他人改动区 | 接线后把 S-42 / S-43 改为经 `describeHostError`，并补「423 + HTML → 不判 retryable-now」一例 |
+| `suggestedActionKey` 键已存在 | 文案由队长在 `sync-locales.ts` 收口，本轮未落 | 键落地后跑一次中英双语渲染，确认 10 个键都命中（不出现裸键或空串） |
+| 端到端 toast 文案 | 上面几处都未接线，链路仍是旧的 | 接线完成后，真机跑一次 SAFE MODE 下的同步合并，确认提示指向「事故恢复」而非「稍后重试」 |
+| `npm run arch:unused` 干净 | 该命令在本次改动**之前**就 exit 1（既有未使用导出/文件），非本模块引入 | 接线后重跑，确认输出里不出现 `sync-v2-error-map` |
 
-已由单测钉住的部分：21 例，覆盖 423 四值逐值、未收敛事务、423 + HTML、423 + 纯文本、2xx 陌生形状、2xx 带 code、未知 code、状态码大类、缺 code 只有 message、空 body 三态、超时、断连、字符串化 JSON、片段截断与三形态脱敏、与 `lockSkipToken` 的一致性、描述符穷举、纯函数性。
+已由单测钉住的部分：24 例，覆盖 423 四值逐值档位、未收敛事务、423 + HTML、423 + 纯文本、2xx 陌生形状、2xx 带 code、未知 code fail-closed（含批量 6 个未见过 code）、状态码大类、缺 code 只有 message、空 body 三态、超时、断连、字符串化 JSON、片段截断与三形态脱敏、`lockSkipToken` 一致性、描述符穷举、`kind`↔`retryable` 一致、`suggestedActionKey` 穷举不撞键、纯函数性。
