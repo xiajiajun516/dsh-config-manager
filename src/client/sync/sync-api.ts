@@ -191,6 +191,15 @@ export function workdirBusyFromStatus(
 export interface SyncScopeInfo {
   profile: string;
   syncDir: string;
+  /**
+   * 档案名的**来源**（宿主 #W224 提供；旧宿主不返回 → undefined）。
+   *
+   * - `config` / `profileContext` / `env` = 宿主真的拿到了档案名（谁给的）；
+   * - `default` = **谁都没提供**，宿主兜底成默认档案 `web`。
+   *
+   * 客户端拿不到来源时就只能猜路径 —— 那正是本字段存在的理由（见 `describeSyncScope`）。
+   */
+  source?: 'config' | 'profileContext' | 'env' | 'default';
 }
 
 /** 作用域行两档（有 scope / 宿主没给）。 */
@@ -201,10 +210,14 @@ export interface SyncScopeDescription {
   /** 文案参数：**只允许 profile**（syncDir 是路径，可能含用户名，不拼进文案）。 */
   params: { profile?: string };
   /**
-   * 是否要额外给一句「可能没分档」的提示。
+   * 是否要额外给一句「用的是默认档案」的提示。
    *
-   * 判据（**当且仅当**）：`profile === 'web'` 且 `syncDir` 以 `sync` 结尾 —— 即宿主没拿到档案名、
-   * 兜底成默认档案 `web` 的默认作用域。其余情况一律 false，不拿提示打扰已经分好档的用户。
+   * 判据（**只认来源**）：`source === 'default'` —— 宿主明确说「谁都没提供档案名，兜底 web」。
+   *
+   * 为什么不再猜路径（SYNC-DIAG-07）：旧判据是「`profile === 'web'` 且 `syncDir` 以 `sync` 结尾」，
+   * 它把两种相反的情况混成一类 —— 宿主**确实**提供了 `web`（`source: 'config'`）而目录叫
+   * `<home>/my-sync` 时也会弹「宿主没有提供档案名」，纯属误报。客户端没有来源就不可能判准，
+   * 所以现在：**source 缺失一律保守为 false**（宁可少说一句，不可误报），也不设「不确定」第三档。
    */
   fallbackHint: boolean;
 }
@@ -213,7 +226,8 @@ export interface SyncScopeDescription {
  * 作用域 → 文案键与参数（纯函数）。
  *
  * - 有 scope → `sync.scope.current` + profile 原文；
- * - `null` / 缺省 / 脏值 → `sync.scope.unknown`（旧宿主不返回该字段时**不猜**档案名）。
+ * - `null` / 缺省 / 脏值 → `sync.scope.unknown`（旧宿主不返回该字段时**不猜**档案名）；
+ * - `fallbackHint` 只看 `source === 'default'`（来源判定，不猜路径；缺失即 false）。
  */
 export function describeSyncScope(scope: SyncScopeInfo | null | undefined): SyncScopeDescription {
   if (scope === null || scope === undefined || typeof scope !== 'object') {
@@ -221,10 +235,8 @@ export function describeSyncScope(scope: SyncScopeInfo | null | undefined): Sync
   }
   const rawProfile = typeof scope.profile === 'string' ? scope.profile.trim() : '';
   const profile = rawProfile === '' ? '—' : rawProfile;
-  const rawDir = typeof scope.syncDir === 'string' ? scope.syncDir.trim() : '';
-  // 末尾分隔符先剪掉：`<home>/sync/` 与 `<home>/sync` 是同一个作用域
-  const dir = rawDir.replace(/[\\/]+$/, '');
-  const fallbackHint = rawProfile === 'web' && dir.toLowerCase().endsWith('sync');
+  // 只认来源：`default` = 宿主明确兜底；source 缺失（旧宿主）保守为 false，不拿路径猜。
+  const fallbackHint = scope.source === 'default';
   return { key: 'sync.scope.current', params: { profile }, fallbackHint };
 }
 

@@ -1116,25 +1116,34 @@ test('SYNC-DIAG-06：scope 为 null/缺省 → unknown 档，只有「宿主未�
   }
 });
 
-test('SYNC-DIAG-06：profile=web 且 syncDir 以 sync 结尾 → fallbackHint 为真（可能没分档）', () => {
-  for (const dir of ['/home/u/.dsh/sync', '/home/u/.dsh/sync/', 'C:\\Users\\u\\.dsh\\sync', 'sync']) {
-    const scope = describeSyncScope({ profile: 'web', syncDir: dir });
+test('SYNC-DIAG-06：profile=web + 默认目录，但来源是 config → fallbackHint 为假（这条就是反误报）', () => {
+  // SYNC-DIAG-07 钉死的误报：宿主**确实**提供了档案名 web（source=config），只是目录恰好以 sync 结尾。
+  // 旧判据（profile==='web' && syncDir 以 sync 结尾）会给这一态弹「宿主没有提供档案名」——纯属误报。
+  const scope = describeSyncScope({ profile: 'web', syncDir: '/home/u/.dsh/sync', source: 'config' });
+  assert.equal(scope.key, 'sync.scope.current');
+  assert.equal(scope.fallbackHint, false, '来源是 config ⇒ 档案名是宿主给的，不得说「没提供」');
+});
+
+test('SYNC-DIAG-06：source=default → fallbackHint 为真（只在宿主明确兜底时提示）', () => {
+  for (const dir of ['/home/u/.dsh/sync', '/home/u/.dsh/sync/', 'C:\\Users\\u\\.dsh\\sync', '/home/u/.dsh/my-sync']) {
+    const scope = describeSyncScope({ profile: 'web', syncDir: dir, source: 'default' });
     assert.equal(scope.key, 'sync.scope.current');
     assert.deepEqual(scope.params, { profile: 'web' });
-    assert.equal(scope.fallbackHint, true, '默认作用域必须给提示: ' + dir);
+    assert.equal(scope.fallbackHint, true, '来源是 default ⇒ 必须提示（路径形态无关）: ' + dir);
   }
 });
 
-test('SYNC-DIAG-06：fallbackHint 为假 —— 非 web 档案，或 web 但目录不是默认 sync', () => {
-  // 档案名明确不是 web：即使兜底目录长得一样，也不该说「没分档」
-  assert.equal(describeSyncScope({ profile: 'work', syncDir: '/home/u/.dsh/sync' }).fallbackHint, false);
-  // web 档案但目录已经分了档（不是以 sync 结尾）
-  assert.equal(describeSyncScope({ profile: 'web', syncDir: '/home/u/.dsh/profiles/web/data' }).fallbackHint, false);
-  // 以 sync 结尾但只是前缀相同（sync-other 不以 sync 结尾 → 不算默认作用域）
-  assert.equal(describeSyncScope({ profile: 'web', syncDir: '/home/u/.dsh/sync-other' }).fallbackHint, false);
-  // 口径按契约字面「以 sync 结尾」：`my-sync` 也算命中 —— 它确实是一个以 sync 结尾的自定义目录，
-  // 而 profile 已经是兜底 web（宿主没拿到档案名），多给一句提示只是提醒、不会误导。
-  assert.equal(describeSyncScope({ profile: 'web', syncDir: '/home/u/.dsh/my-sync' }).fallbackHint, true);
+test('SYNC-DIAG-07：来源判定 —— 缺 source / profileContext / env 一律 false（宁可少说不可误报）', () => {
+  // 旧宿主不返回 source：即使档案名是 web、目录以 sync 结尾，也不再猜（保守不提示）
+  assert.equal(describeSyncScope({ profile: 'web', syncDir: '/home/u/.dsh/sync' }).fallbackHint, false, 'source 缺失必须保守');
+  // 宿主真的拿到了档案名（来自 profile 上下文 / 环境变量）→ 不提示
+  assert.equal(
+    describeSyncScope({ profile: 'web', syncDir: '/home/u/.dsh/sync', source: 'profileContext' }).fallbackHint,
+    false,
+  );
+  assert.equal(describeSyncScope({ profile: 'web', syncDir: '/home/u/.dsh/sync', source: 'env' }).fallbackHint, false);
+  // 非 web 档案即便 source=default 也不该说「web 兜底」之外的废话：这里只断言不抛、键仍是 current
+  assert.equal(describeSyncScope({ profile: 'work', syncDir: '/x', source: 'default' }).key, 'sync.scope.current');
 });
 
 test('SYNC-DIAG-06：两档键互不相同，params 只含 profile（syncDir 不拼进文案）', () => {

@@ -451,7 +451,8 @@ export const zh = {
   // 当前同步作用域（#W224 的只读 scope 字段）：分档没落地时用户会误以为两个 profile 各写一份。
   'sync.scope.current': '当前同步作用域：{profile}',
   'sync.scope.unknown': '当前同步作用域未知（宿主未返回）',
-  'sync.scope.fallbackHint': '宿主没有提供档案名，已按默认档案 web 同步；若你的实例用的是别的档案，请用 --profile 启动后再同步',
+  // 只在宿主明确回 source='default' 时出现：语义确定（谁都没给档案名），不再按路径猜。
+  'sync.scope.fallbackHint': '本次同步使用默认档案 web（宿主没拿到档案名）；若你的实例用的是别的档案，请用 --profile 启动后再同步',
   'history.autosyncConflicted': '跳过冲突分区：{sections}',
   'history.autosyncApplied': '应用分区：{sections}',
   'history.autosyncError': '错误：{error}',
@@ -1256,7 +1257,8 @@ export const en: Record<keyof typeof zh, string> = {
   // profiles silently write the same place, which looks like "already separated".
   'sync.scope.current': 'Current sync scope: {profile}',
   'sync.scope.unknown': 'Current sync scope is unknown (the host did not report it)',
-  'sync.scope.fallbackHint': 'The host did not receive a profile name and is syncing as the default profile "web"; if your instance uses another profile, start it with --profile and sync again',
+  // Only shown when the host explicitly reports source='default', so the wording is a fact, not a guess.
+  'sync.scope.fallbackHint': 'This sync uses the default profile "web" (the host received no profile name); if your instance uses another profile, start it with --profile and sync again',
   'history.autosyncConflicted': 'Skipped conflict sections: {sections}',
   'history.autosyncApplied': 'Applied sections: {sections}',
   'history.autosyncError': 'Error: {error}',
