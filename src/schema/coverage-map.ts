@@ -91,6 +91,8 @@ export const COVERAGE_ROOTS: Record<
   attachments: { roots: ['attachments/'] },
   // 附加文件 = 未被其它分区归属的 home 顶层条目（逐个由适配器按排除表判定）。
   extras: { dynamic: 'unowned-top-level' },
+  // 共享 Agents 目录落在系统主目录（~/.agents/skills + ~/.agents/AGENTS.md），非 $DSH_HOME。
+  sharedAgents: { dynamic: 'os-home-shared-agents' },
 };
 
 /**
@@ -118,6 +120,7 @@ export const COVERAGE_LANDING: Record<SectionId, string> = {
   pluginAssets: 'OS home dir/<plugin asset dir> (HostContext.osHomeDir)',
   attachments: 'attachments/ (only objects referenced by sessions)',
   extras: 'home top-level entries not owned by any other section',
+  sharedAgents: 'OS home dir/.agents/ (HostContext.osHomeDir)',
 };
 
 /**
@@ -148,6 +151,7 @@ export const PARTIALLY_COVERED_BY: Record<SectionId, SectionId[]> = {
   attachments: ['sessions'],
   // 未归属顶层里仍可能夹着别的分区只带走一部分的目录（如 storages/ 只归 workspaces 一个文件）。
   extras: ['workspaces', 'sessions', 'self'],
+  sharedAgents: [],
 };
 
 /** 结构扫描的固定跳过目录（与 `src/utils/recursive-walk.ts` 的 node_modules 跳过同口径） */

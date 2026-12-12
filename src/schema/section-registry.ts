@@ -435,8 +435,8 @@ export const SECTION_REGISTRY: Record<SectionId, SectionMeta> = {
     group: 'extensions',
     payload: { kind: 'files', filePrefix: 'extras/' },
     dataVersion: SECTION_DATA_VERSION,
-    // 末位：既满足「连续且从 1 起」，又让写回与文本扫描排在其它分区之后
-    applyOrder: 19,
+    // 末位：既满足「连续且从 1 起」，又让写回与文本扫描排在其它分区之后（extras 恒为末位）
+    applyOrder: 20,
     // 目标路径不确定（未归属顶层条目可以是任意文件）⇒ 与 pluginFiles 同级 high
     riskTier: 'high',
     // 绝对路径 / 机器相关：换机后同一条目未必存在、内容也未必有意义
@@ -458,6 +458,19 @@ export const SECTION_REGISTRY: Record<SectionId, SectionMeta> = {
     syncOptIn: 'off',
     defaultIncluded: false,
     configSnapshot: false,
+  },
+  sharedAgents: {
+    id: 'sharedAgents',
+    displayName: 'Shared Agents (~/.agents)',
+    group: 'customization',
+    payload: { kind: 'files', filePrefix: 'custom/shared-agents/' },
+    dataVersion: SECTION_DATA_VERSION,
+    applyOrder: 19,
+    riskTier: 'low',
+    portability: 'platformSpecific',
+    syncOptIn: 'auto',
+    defaultIncluded: false,
+    configSnapshot: true,
   },
 };
 

@@ -87,7 +87,7 @@ export const OFFLINE_BACKUP_SECTIONS: readonly SectionId[] = [
  * `extras` 同理：它的收集面是「哪些 home 顶层条目未被其它分区归属」，该判定要跑完所有文件类
  * 分区的收集面（含 DSH 门面读值），离线侧无从得知 ⇒ 同样显式不适用。
  */
-export const OFFLINE_EXCLUDED_SECTIONS: readonly SectionId[] = ['pluginData', 'pluginAssets', 'extras'] as const;
+export const OFFLINE_EXCLUDED_SECTIONS: readonly SectionId[] = ['pluginData', 'pluginAssets', 'extras', 'sharedAgents'] as const;
 
 /**
  * 离线**无法**收集的分区（需要 DSH Service 门面读值/权威脱敏）。仅用于报告与参数校验，

@@ -37,18 +37,21 @@ export function skillServiceRel(name: string): string {
 }
 
 /**
- * 该来源的技能能否进本分区备份（issue #102）。
+ * 该来源的技能能否进本分区备份（issue #102；另排除 user-agents）。
  *
- * `bundled` = 插件包 / DSH 内置目录里随插件发行的技能（宿主的 `SkillSummaryView.source`）。
- * 技能服务端口只暴露 **SKILL.md 文本**（`ctx.skills.get()` 返回 name/description/content），
- * 技能的 `scripts/`、模板、资源文件一律拿不到 —— 备份出来必然是**残缺影子**；导入后它还会以
- * 同名同 rank 落在 `$DSH_HOME/skills`，跟插件自己的版本争谁生效，且不随插件升级更新。
- * 正确姿势是「装/升级对应的插件」，不是搬 SKILL.md。
+ * - `bundled` = 插件包 / DSH 内置目录里随插件发行的技能（宿主的 `SkillSummaryView.source`）。
+ *   技能服务端口只暴露 **SKILL.md 文本**（`ctx.skills.get()` 返回 name/description/content），
+ *   技能的 `scripts/`、模板、资源文件一律拿不到 —— 备份出来必然是**残缺影子**；导入后它还会以
+ *   同名同 rank 落在 `$DSH_HOME/skills`，跟插件自己的版本争谁生效，且不随插件升级更新。
+ *   正确姿势是「装/升级对应的插件」，不是搬 SKILL.md。
+ * - `user-agents` = `~/.agents/skills` 下的跨工具共享技能，现由独立分区 `sharedAgents`
+ *   整目录（含 scripts / references 等附属文件）迁移并写回 `~/.agents/skills`；
+ *   若留在这里兜底，会产生不完整影子且写错到 `$DSH_HOME/skills`。
  *
  * `source === undefined`（旧宿主不报来源）必须当**可迁移**：否则旧宿主上一个技能都备份不到。
  */
 export function isMigratableSkillSource(source?: string): boolean {
-  return source !== 'bundled';
+  return source !== 'bundled' && source !== 'user-agents';
 }
 
 /**
@@ -266,7 +269,7 @@ export class SkillsAdapter extends FileCollectionAdapter {
     let bundled: Set<string>;
     try {
       const summaries = await ctx.target.skills.list();
-      bundled = new Set(summaries.filter((s) => !isMigratableSkillSource(s.source)).map((s) => s.name));
+      bundled = new Set(summaries.filter((s) => s.source === 'bundled').map((s) => s.name));
     } catch (err) {
       ctx.log.warn(`技能服务列举失败（无法识别 bundled 技能，按旧行为导入）: ${err instanceof Error ? err.message : String(err)}`);
       return items;

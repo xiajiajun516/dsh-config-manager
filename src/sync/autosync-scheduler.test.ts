@@ -3039,7 +3039,7 @@ test('X-1 · 空值白名单 autoApplySections=[] ⇒ 零本地写入、零上�
 
 test('X-2 · 满值白名单 ≡ autoApplyTier=medium（白名单优先于 tier）', async () => {
   const allCandidates = autoApplyCandidates(SECTION_IDS).map((c) => c.id);
-  assert.equal(allCandidates.length, 10, '候选面本身变了就得重估这条等价性');
+  assert.equal(allCandidates.length, 11, '候选面本身变了就得重估这条等价性');
   const planIds = allCandidates.map((id) => [id, 'useRemote'] as [string, MergeSectionResult['decision']]);
   const capture = async (tier?: AutosyncConfig['autoApplyTier']) => {
     const cfg: AutosyncConfig = {

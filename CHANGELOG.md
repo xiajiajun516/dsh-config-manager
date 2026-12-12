@@ -30,6 +30,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
+- **共享 Agents 目录同步**：新增默认不勾选的「共享 Agents 目录」分区，勾选后可手动或自动同步整个 `~/.agents` 目录（含 `skills/` 完整技能包、`AGENTS.md` 等共享文件，自动排除系统垃圾与敏感凭据文件）；同时避免「技能」分区将 `~/.agents/skills` 以残缺影子重复写进 `~/.dsh/skills`。
+  **Shared Agents directory sync**: Added an opt-in "Shared Agents (~/.agents)" section (off by default; supports both manual and auto-sync once enabled) to sync the `~/.agents` directory (including full skill bundles, `AGENTS.md`, and other shared files, excluding OS junk and sensitive credential files), while preventing the DSH Skills section from writing incomplete shadow copies into `~/.dsh/skills`.
 - 插件作者现在可以给自己的每个数据目录起名、编号、只挑几个子目录备份、标成「必须有」，导出报告还会提示「这次的声明和上次不一样」（改了目录名也还是同一份数据）。
   Plugin authors can now name each data directory, give it a stable id, back up only chosen subfolders, mark one as required, and the export report will say when a declaration changed since last time (a renamed folder is still the same data).
 - 插件的数据目录声明现在能表达真实的目录结构了：可以声明父目录下的子目录（子目录会从父目录的备份里自动扣掉，同一份文件只归属一个区域）、按插件自己配置文件里的路径找实际位置、用 `**` 一次排除整棵子树；主目录之外的数据目录（另一块盘、外置盘）也能声明，但要显式打开开关，指到系统目录一律不动。

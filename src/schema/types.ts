@@ -23,7 +23,9 @@ export type SectionId =
   // P1（2026-11-21）：被会话引用过的附件（图片 / 文件对象），只带对话真正用到的
   | 'attachments'
   // 附加文件（2026-11-24）：未被其它分区归属的 home 顶层条目，仅显式勾选时携带
-  | 'extras';
+  | 'extras'
+  // 共享 Agents 目录（~/.agents/skills + ~/.agents/AGENTS.md）：跨工具共享，同步设置里显式勾选（手动 + 自动）
+  | 'sharedAgents';
 
 /** 加密备份的算法参数（非秘密：salt/iv/authTag 仅用于解密与完整性校验） */
 export interface EncryptionInfo {

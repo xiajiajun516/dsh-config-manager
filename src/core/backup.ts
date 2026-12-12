@@ -173,6 +173,8 @@ export const FILE_BASES: Readonly<Partial<Record<SectionId, string>>> = {
   // 附加文件：baseDir '' = home 根，ref 是**完整的 home 相对路径**
   // （未被其它分区归属的顶层条目，如 notes/ 或 todo.md）
   extras: '',
+  // 共享 Agents 目录：以系统 home 为根，基准目录 '.agents'（~/.agents/skills + ~/.agents/AGENTS.md）
+  sharedAgents: '.agents',
   self: 'dsh-config-manager',
 };
 
@@ -215,7 +217,9 @@ function profileDirOf(ctx: HostContext): string {
  * （`~/.dsh-wallpaper-engine/`、`~/.mnemon/` …）。这两个分区的路径解析与 I/O 门面都换根，
  * 其余分区一字不动 —— 单根不变量只在**这两个分区**上被显式放宽，且仍然只允许白名单区域。
  */
-export const OS_HOME_FILE_SECTIONS: ReadonlySet<SectionId> = new Set<SectionId>(['pluginData', 'pluginAssets']);
+export const OS_HOME_FILE_SECTIONS: ReadonlySet<SectionId> = new Set<SectionId>([
+  'pluginData', 'pluginAssets', 'sharedAgents',
+]);
 
 /** 该分区文件目标的根（`dsh` = $DSH_HOME；`osHome` = 系统 home） */
 export function sectionFileRoot(adapter: SectionId): 'dsh' | 'osHome' {
@@ -284,10 +288,12 @@ export function resolveFileTargetWithFs(
   if (parsed !== null && parsed.root === 'dshHome') {
     return { fs: ctx.fs, abs: path.join(ctx.homeDir, parsed.rel), rel: parsed.rel };
   }
+  const inner = parsed !== null ? parsed.rel : ref;
+  const base = sectionFileRoot(adapter) === 'osHome' ? (FILE_BASES[adapter] ?? '') : '';
   return {
     fs: fsForSection(ctx, adapter),
     abs: resolveFileTarget(ctx, adapter, ref),
-    rel: parsed !== null ? parsed.rel : ref,
+    rel: base === '' ? inner : normalizePath(path.join(base, inner)),
   };
 }
 
@@ -302,8 +308,11 @@ export function resolveFileTargetWithFs(
  * 指纹恒为 null，crash 后 reconcile 无法证明该项是否已应用（保守但可避免的精度损失）。
  */
 export function resolveFileTargetRel(adapter: SectionId, ref: string, profile?: string): string {
-  // 系统 home 根的分区：ref 本身就是「根相对路径」，原样归一即可
-  if (sectionFileRoot(adapter) === 'osHome') return normalizePath(ref);
+  // 系统 home 根的分区：存在基准目录（如 sharedAgents → '.agents'）时拼上基准，否则 ref 本身就是根相对路径
+  if (sectionFileRoot(adapter) === 'osHome') {
+    const base = FILE_BASES[adapter] ?? '';
+    return normalizePath(base === '' ? ref : path.join(base, ref));
+  }
   if (adapter === 'plugins') {
     const profileDir = `profiles/${profile !== undefined && profile !== '' ? profile : 'web'}`;
     if (ref === 'pnpm-workspace.yaml') return normalizePath(`${profileDir}/pnpm-workspace.yaml`);
@@ -458,6 +467,7 @@ async function engineSnapshotEntry(ctx: HostContext, target: SnapshotTarget): Pr
     case 'skills':
     case 'agentPresets':
     case 'agentInstructions':
+    case 'sharedAgents':
     case 'pluginFiles':
     case 'pluginData':
     case 'pluginAssets':

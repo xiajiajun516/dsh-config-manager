@@ -2482,6 +2482,7 @@ function makeRoutes(deps: RoutesDeps): {
     // 真·自动同步：本地配置文件监听（realtime 通道）以 $DSH_HOME 为基准；
     // 监听清单由 sync/watch-scope.ts 静态派生，已排除 sessions/ 与调度器自写文件（避免自激）。
     homeDir: host.homeDir,
+    ...(host.osHomeDir === undefined ? {} : { osHomeDir: host.osHomeDir }),
     ...(host.profile === undefined ? {} : { profile: host.profile }),
     // Phase 6：autosync 既写 sync-history.json（既有语义），也写统一迁移历史（COMPLETE 不变量）。
     appendHistoryFn: async (entry) => {

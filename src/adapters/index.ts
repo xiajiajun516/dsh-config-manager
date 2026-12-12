@@ -15,6 +15,7 @@ import { PluginsAdapter, type LocalPluginPackHook } from './plugins.ts';
 import { McpAdapter } from './mcp.ts';
 import { PromptsAdapter } from './prompts.ts';
 import { SkillsAdapter } from './skills.ts';
+import { SharedAgentsAdapter } from './shared-agents.ts';
 import { AgentPresetsAdapter } from './agent-presets.ts';
 import { AgentInstructionsAdapter } from './agent-instructions.ts';
 import { WorkspacesAdapter } from './workspaces.ts';
@@ -65,6 +66,7 @@ export function createAdapters(options: AdapterRegistryOptions = {}): ConfigAdap
     new SkillsAdapter(),
     new AgentPresetsAdapter(),
     new AgentInstructionsAdapter(),
+    new SharedAgentsAdapter(),
     new WorkspacesAdapter(),
     new CredentialsAdapter({ namespaces, refs: options.credentialsRefs }),
     new PluginFilesAdapter(options.pluginFiles, options.pluginFilesDir),
@@ -105,6 +107,7 @@ export type { LocalPluginPackHook } from './plugins.ts';
 export { McpAdapter, extractMcpServers, buildMcpPatchLine, type McpExportEntry, type McpExportSection } from './mcp.ts';
 export { PromptsAdapter, extractPrompts, mergePromptIntoLine, buildPromptLine, type PromptExportEntry, type PromptsExportSection } from './prompts.ts';
 export { SkillsAdapter } from './skills.ts';
+export { SharedAgentsAdapter, isAllowedSharedAgentsRel } from './shared-agents.ts';
 export { AgentPresetsAdapter } from './agent-presets.ts';
 export { AgentInstructionsAdapter } from './agent-instructions.ts';
 export { WorkspacesAdapter } from './workspaces.ts';
