@@ -68,6 +68,16 @@
 
 **有没有「catch 后重写成通用错误」的分支？有，四处**：`sync-entry.ts:182` 上游两处 catch（push/pull）、`ui/sync-restore.ts:176-183`（逐项）、`use-sync-progress.ts:101-103`（进度轮询，`catch` 后直接清空进度）。前三处保留了文字、丢了机器码；第四处连文字都丢。
 
+### 3.1 引擎侧有没有「前置拦截或改写 423」？（问题 2 的直接答案）
+
+**当前：没有。423 原样冒到路由层，且根本不在引擎内产生。** 三条事实：
+
+1. **引擎不取锁**。`/restore` 的门由路由持有（`sync-v2.ts:549`），注入给 `assemble` 的 `withMutationGate` 来自 `makeHostRestoreVersion`，是**恒等 passthrough**：`src/sync/v2/engine/host-restore.ts:176` `async (_operation, run) => await run()`（文件头 `:6-11` 写明「锁由路由层持有，本层只执行，不 acquire」）。因此 `sources.ts:691` 那一次 `withMutationGate('sync-v2-restore-version', …)` 不会产生 423。
+2. **`/run` 的宿主入口不碰锁**。`createSyncV2RunHost`（`host-run.ts:75-159`）全文无锁相关代码，只有 `running` 布尔做并发防重；423 只可能来自路由门（`sync-v2.ts:621`）。
+3. **但改写入口已经存在，只是被 passthrough 关着**：`runDataPlane` 的 catch（`sync-v2.ts:339-342`）把除 `SyncV2NotFoundError` 外的**任何**异常压成 `state-unreadable`。注入点 `SyncV2AssembleOptions.withMutationGate`（`assemble.ts:80`）是公开可选成员 —— 一旦有人把**真** gate 注入 `assemble`（而不是 `host-restore` 的 passthrough），引擎内抛出的 423 家族会在 `sync-v2.ts:341` 被改写成 `503 state-unreadable`，`code` 只能残留在 `detail` 里。**这是「前置改写」的唯一入口，属结构风险，当前不可达。**（强度：已读源码）
+
+`/run` 自己的 catch（`sync-v2.ts:707-710`）不会二次改写 423：门的 423 在 `index.ts:2285` 就 `return` 了，进不到 handler 的 catch。
+
 ## 4 超时：`withTimeout` 到底罩住了谁
 
 `withTimeout` 全仓唯一实现在 `src/routes/route-support.ts:147-157`（`Promise.race` + 清 timer；**不取消底层 promise**）。`src/sync/v2/engine/**` 里 **`withTimeout` 命中数为 0**（只有 `executor.ts:333` 的 `kind:'timeout'` 字面量，那是取消的误标，见 §5-E4）。
@@ -120,6 +130,7 @@
 | SYNC-DATA-E9 | `local-readers.ts:189-196` | `identityOnce ??=` 同样缓存 rejected promise；`:255-258` 的 `void identity().then(...)` **无 `.catch`** | `sync-state.json` 读坏一次 ⇒ `/devices`、`/dashboard` 在本次进程内永久 `state-unreadable`；且该 `void` 分支一旦 reject 就是未处理拒绝 | 已读源码（粘滞）/ 需运行时日志（未处理拒绝是否真被触发） |
 | SYNC-DATA-E10 | `executor.ts:698-715`、`:747-750` | 回滚失败被吞两次：`adapter.applyItem(...).catch(() => undefined)`、`finalizeApply(...).catch(() => undefined)`、外层 `catch {}` 无日志 | 原错误照旧上抛，但「回滚也没成功 ⇒ 本机可能处于半写状态」这条**永不出现在任何出口** | 已读源码 |
 | SYNC-DATA-E11 | `assemble.ts:53` `engines` 单例 + `runtime.ts` 独立实例 | `syncV2Engine`（`index.ts:2757`）与 `syncV2Run`（`:2758`）各建一套 runtime（两个 `makeSyncV2Runtime` / `makeLazySyncV2Groups`），只有队列按 `syncDir` 共用（`queue-registry.ts`） | 同一时刻 `/devices` 的观测与 `/run` 的观测来自两套 observer/基线实例；错误也是一半一半。不是本文主诉，但与「错误口径唯一」直接相关 | 已读源码 |
+| SYNC-DATA-E12 | `port.ts:206-208` `describeError`、`kit.ts:93-95` `errorMessage` | 两处都是 `error instanceof Error ? error.message : String(error)`：把异常**降维成字符串**，`code` / `kind` / `retryable` / `errno` 全部消失。`wrapSourceError`（`port.ts:230`）再把它塞进 `sync-v2-engine:<code>: <字符串>`，之后谁都拿不回原结构 | 路由只能把整个字符串当 `detail` 交出去；客户端无法按码分支。**唯一正面反例**：`sync-v2.ts:245-248` 的 `runFailureDetail` 先读 `error.code` 再退回 `errorMessage` —— 这条口径应推广，而不是只用在 `/run` 的一个 catch 里 | 已读源码 |
 
 ## 6 客户端：形状判据只有一条，所以只剩三档
 
@@ -150,8 +161,42 @@
 
 另：`/run`、`/restore` 在无宿主预算的情况下跑到 15 min 客户端弃等之后宿主侧究竟停在哪一步 —— 静态只能说「不会停」，停在哪属 `UNVERIFIED`。
 
-## 8 给「锁口径」的输入（三条）
+## 8 给锁口径的输入：客户端必须识别的错误形状
 
-1. **信封判据要加第二条**：`available` 布尔之外，把「非 2xx 且 `code` 属于锁家族」的应答**升格为一等结果**（保留 `code` 一直到 UI），而不是拼进 `toast.syncV2Unavailable` 的一句人话；否则 `mutationLockedHint` / `transactionRecoveryHint`（`src/ui/i18n.ts:105-106`）永远到不了用户眼前。
-2. **`reason` 只允许来自契约那五个码**：客户端应对 `reason` 做闭集校验（`SYNC_V2_UNAVAILABLE_REASONS`），闭集外一律落 `unknown` 而不是把裸 token 打出去（修 C4）；别名/拼写漂移才不会再漏到界面。
-3. **`detail` 必须是可分支的机器码前缀**：现在它是自由字符串（`reasonFromError` 只看 message 全等，`sync-v2.ts:294`）。给 `detail` 定 `<code>: <自由文本>` 形状并要求客户端只按前缀分支，才能把「引擎可重试超时」与「状态损坏」在同一个 `state-unreadable` 里分开（修 SYNC-DATA-01 / 06）。
+> **参考件、非契约。** 当前契约有两份：`docs/contracts/sync-v2-api-v1.md`（信封与状态码）与 `docs/contracts/sync-v2-error-map.md`（失败应答 → 客户端可判别形状，`SYNC-LOCK-01`，commit `1c9fec8c`）。本节是本文的**派生产物**，供「锁口径」起草形状判据与接线时取用；与那两份冲突时以契约为准。
+> 已与 `sync-v2-error-map.md` 的三条硬规则对齐：423 在缺 `code` 时必须留白为 `unknown`（§6 第 3 步）、不得用状态码反推「被锁挡」（§8 第 2 条）、未知 `code` 保留原文（§5 末条）。本文的差异只在**范围**：那一份定义「怎么读失败应答」，本文补「哪些应答压根不是信封、以及原因码在哪一跳被丢掉」。
+> 判据列（`httpStatus` / `是否 JSON` / `code` / `message`）都在工作区快照上逐行核过。
+
+| # | 场景 | 谁写出 | httpStatus | 是 JSON | body 关键字段 | `code` | `message` 内容 | 客户端当前落点 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| F1 | 写门被占 / SAFE MODE / 残留锁 | `kit.ts:147` | **423** | 是 | `{error, code}` | `mutation-locked` | 宿主本地化人话（不含 op/reason/detail） | `hostRejectionError`：码保留、附 `error.mutationLockedHint`；push/pull 路径丢码（§3 第 7 跳） |
+| F2 | 事务未收敛 | `kit.ts:152` | **423** | 是 | `{error, code}` | `transaction-recovery-required` | 事故恢复指引 | 同上，附 `error.transactionRecoveryHint` |
+| F3 | 锁分类四值中的另外三个 | **宿主尚未下发** | 423（预期） | 是 | `{error, code}` | `mutation-safe-mode` / `mutation-lock-stale` / `mutation-lock-unavailable` | — | 客户端**已建映射**（`sync-api.ts:1019-1021`）、**已能产生**（`env-lock.ts:1607` `lockSkipToken`），但热路径的 423 上行恒为 `mutation-locked` ⇒ **口径缺口在宿主侧，不在客户端** |
+| F4 | 参数非法 | `sync-v2.ts:357-360` 等 | 400 / 404 / 501 / 503 | 是 | **信封** `{available:false, reason, detail?, state?}` | 无（用 `reason`） | `reason` ∈ 契约五码 | 正常答案，`v2-labels.ts:102-109` 映射人话 |
+| F5 | 请求体不是 JSON 对象 | `kit.ts:193` → `writeRouteError` | **400** | 是 | `{error}` | **无** | `invalid JSON body` | 非信封。按 `error-map` 落 `kind:'client'`（可分流、不可细分）；`/diff` 仍显示「宿主回的不是差异数据」（C1）。**建议补 `code`**（如 `body-invalid`）——这是契约外的输入建议，不是契约要求 |
+| F6 | 方法不在白名单 | `kit.ts:313` | **405** | 是 | `{error}` | **无** | `method not allowed: <METHOD>` | 同 F5 |
+| F7 | 访问面拒绝 | `kit.ts:309` | **401 / 403** | 是 | `{error, code}` | `loopback-only` 家族（`core/access-mode.ts`） | 人话 | 码保留但无 hint（不在 `HOST_REJECTION_HINTS`） |
+| F8 | 宿主未接线 | `sync-v2.ts:332`、`:674` | **501** | 是 | **信封** `engine-not-implemented` | 无 | `detail` = ASCII 碎片 | `not-wired`（`toast.syncV2NotWired`） |
+| F9 | 读不出 / 超时 | `sync-v2.ts:294-297` | **503** | 是 | **信封** `state-unreadable` / `timeout` | 无 | `detail` = 异常原文 | 人话；但引擎超时也被归到 `state-unreadable`（SYNC-DATA-01） |
+| F10 | 写完再写（窄口） | `kit.ts:100-107` | **不可靠** | 可能否 | 可能空体 | — | — | `error.httpInvalidJson` 或连接层错误 —— **UNVERIFIED**（§7-U1） |
+| F11 | 反代/网关兜底页 | 非本插件 | 任意 | **否** | 无 | — | — | 404 → `error.apiPathMissed`；其余 → `error.httpInvalidJson`（`http.ts:367-371`） |
+
+由该表推出的三条判据建议（供锁口径取舍，非契约条文）：
+
+1. **信封判据要加第二条**：`available` 布尔之外，把「非 2xx 且 `code` 属锁家族（F1–F3）」升格为一等结果，把 `code` 带到 UI；现在 `runSyncV2` 的 423 在 push/pull 两处 catch 被压成 `toast.syncV2Unavailable`，F1/F2 的出口指引永远到不了用户眼前。
+2. **`reason` 做闭集校验**：只认 `SYNC_V2_UNAVAILABLE_REASONS` 五码，闭集外落 `unknown`；现在 `sync-entry.ts:213-215` 把裸码直出成「v2 未执行：state-unreadable」。
+3. **`detail` 定形状** `<code>: <自由文本>`，客户端只按前缀分支：`reasonFromError` 现在用**消息全等**比三条常量（`sync-v2.ts:294`），所以引擎/provider 超时全落 `state-unreadable`。
+
+## 附录：取证与复核
+
+| 用途 | 命令 | 真实退出码 |
+| --- | --- | --- |
+| 基线确认 | `git rev-parse --short HEAD`（`08e00938`）、`git status --porcelain` | 0 |
+| 改动范围确认 | `git status --porcelain -- src/sync/v2 src/routes/sync-v2.ts src/client/sync docs/evidence`、`git diff --stat -- src/sync/v2/engine src/routes/sync-v2.ts src/client/sync/sync-api.ts` | 0 |
+| 逐行取证 | `read` / `grep`（只读，无子进程） | 0 |
+| 交付后快照 | `node "$env:USERPROFILE\.dsh\scripts\git-checkpoint.mjs" snapshot "SYNC-DATA-01 交付后补快照（改前快照未取，见汇报）"` → `refs/agent-checkpoints/20261212-234534-SYNC-DATA-01` | 0 |
+| 只对本文件的 markdownlint | `npm run docs:lint` 输出中筛本文件名 | 0 命中 |
+| 文档路径与索引 | `node scripts/check-doc-paths.mjs` | 1（`missing=0`；`partition-unlisted=3`：本文件 + 他人 `sync-workdir-diagnostics.md` + `sync-v2-error-map.md`，索引行归队长） |
+| 契约一致性复核 | `read docs/contracts/sync-v2-error-map.md`（`SYNC-LOCK-01`，commit `1c9fec8c`） | 0（F1–F3 与 §5 码表、§6 判定顺序一致） |
+
+**取证缺口（如实记）**：任务书要求的「改前快照」未取 —— 收到派工前本文已写完并提交（`ac9c52f8`），补的是交付后快照。若需「动手之前」的状态，用该 ref 的前一个受管提交 `08e00938` 即可，未跟踪文件无法回溯，只能以 `ad6775c64daaf` 为准。
