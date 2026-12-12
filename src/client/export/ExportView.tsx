@@ -571,6 +571,7 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
               /* 未勾选的分区同样可展开：展开时按需读它的清单（惰性 —— 不预读 sessions 这类大分区）。
                  会话分区还要顺带把工作区清单读出来（勾选联动的数据源在它身上，见 couplingInventorySections）。 */
               onRequestUnits={(id) => { void fetchInventory(couplingInventorySections([id])) }}
+              hideFooter
             />
             {/* 与页面共用同一个恒定高度公告位（原因见页面处注释） */}
             <div className={css.noticeSlot}>{notice}</div>
@@ -579,6 +580,14 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
         {/* UI-23：底部动作用 Modal.Footer（带分隔线的固定底栏）—— 原先是正文流里的按钮，
             会随内容滚动、条目多时被裁到折线以下。顶部关闭 X 并存是既有约定。 */}
         <Modal.Footer>
+          <span className={css.hint}>
+            {t(unreadCount > 0 ? 'export.compositionPartial' : 'picker.summary', {
+              sections: String(summary.sections),
+              units: String(summary.units),
+              size: formatBytes(summary.sizeBytes),
+            })}
+          </span>
+          <span className={css.statusSpacer} />
           <Button variant="primary" onClick={() => { setPickerOpen(false) }}>{t('common.done')}</Button>
         </Modal.Footer>
       </Modal>

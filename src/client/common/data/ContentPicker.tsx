@@ -66,11 +66,13 @@ export interface ContentPickerProps {
   highRisk?: (id: SectionId) => boolean
   unitBadge?: (section: SectionId, unitId: string) => ReactNode
   mode?: 'export' | 'import'
+  /** 隐藏组件内部底部合计行（当外层 Modal.Footer 承载合计时使用） */
+  hideFooter?: boolean
 }
 
 export function ContentPicker({
   nodes, value, onChange, t, sectionLabel, loading = false, failedSections = [], mode = 'export',
-  busy = false, pendingSections = [], highRisk, unitBadge, onRequestUnits,
+  busy = false, pendingSections = [], highRisk, unitBadge, onRequestUnits, hideFooter = false,
 }: ContentPickerProps) {
   const pickerState = useContentPickerState({
     nodes,
@@ -313,18 +315,20 @@ export function ContentPicker({
         </div>
       )}
 
-      <div className={css.pickerFooter}>
-        {t(
-          mode === 'import'
-            ? 'picker.summaryImport'
-            : unreadSections > 0 ? 'export.compositionPartial' : 'picker.summary',
-          {
-            sections: String(summary.sections),
-            units: String(summary.units),
-            size: formatBytes(summary.sizeBytes),
-          },
-        )}
-      </div>
+      {!hideFooter && (
+        <div className={css.pickerFooter}>
+          {t(
+            mode === 'import'
+              ? 'picker.summaryImport'
+              : unreadSections > 0 ? 'export.compositionPartial' : 'picker.summary',
+            {
+              sections: String(summary.sections),
+              units: String(summary.units),
+              size: formatBytes(summary.sizeBytes),
+            },
+          )}
+        </div>
+      )}
     </div>
   )
 }
