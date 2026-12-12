@@ -24,6 +24,7 @@ import {
 } from '../../src/routes/sync-v2-error-map.ts'
 import { writeMutationError, type MutationLogSink } from '../../src/routes/kit.ts'
 import { EnvironmentLockUnavailableError, lockSkipToken, type LockBlockReason } from '../../src/utils/env-lock.ts'
+import { SYNC_V2_UNAVAILABLE_REASONS } from '../../src/ui/sync-v2/availability.ts'
 
 /* -------------------------------------------------- 423 家族：保真与逐值可判 */
 
@@ -415,4 +416,75 @@ test('SYNC-LOCK-25 接线后：未知 reason 兜底成 mutation-lock-unavailable
   const parsed = JSON.parse(read().body) as Record<string, unknown>
   assert.equal(parsed['code'], 'mutation-lock-unavailable')
   assert.equal(parsed['code'], lockSkipToken(undefined), '兜底口径必须与 lockSkipToken 的 default 一致')
+})
+
+/* -------------------------------------------------- SYNC-LOCK-06：数据面信封 {available:false, reason} */
+
+test('SYNC-LOCK-06-01 503 + reason=timeout：必须被读成 timeout（不是 server），detail 原样透传', () => {
+  const view = describeHostError({
+    httpStatus: 503,
+    body: { available: false, reason: 'timeout', detail: 'observe-timeout' },
+  })
+  assert.equal(view.kind, 'timeout', '数据面说 timeout，就不许退化成 server')
+  assert.equal(view.retryable, true)
+  assert.equal(view.unavailableReason, 'timeout')
+  assert.equal(view.detail, 'observe-timeout', 'detail 必须上行，界面要靠它区分「等太久」与「被取消」')
+  assert.equal(view.code, null, '数据面信封没有宿主 code，不许编一个')
+  assert.equal(view.suggestedActionKey, 'sync.error.timeoutHint')
+})
+
+test('SYNC-LOCK-06-02 503 + reason=state-unreadable + detail=EACCES：不可重试，原因与 detail 都在', () => {
+  const view = describeHostError({
+    httpStatus: 503,
+    body: { available: false, reason: 'state-unreadable', detail: 'EACCES' },
+  })
+  assert.equal(view.unavailableReason, 'state-unreadable')
+  assert.equal(view.detail, 'EACCES')
+  assert.equal(view.retryable, false, '读不出不是时间问题，别让用户干等')
+  assert.equal(view.kind, 'server', '非 timeout 的 reason 保持状态码大类')
+})
+
+test('SYNC-LOCK-06-03 detail 优先于 reason：provider-aborted 是取消，不许算可重试', () => {
+  const aborted = describeHostError({
+    httpStatus: 503,
+    body: { available: false, reason: 'timeout', detail: 'provider-aborted' },
+  })
+  assert.equal(aborted.unavailableReason, 'timeout', 'reason 仍是 timeout')
+  assert.equal(aborted.retryable, false, 'detail=provider-aborted 说明是被取消，再试只会立刻再取消')
+
+  const observed = describeHostError({
+    httpStatus: 503,
+    body: { available: false, reason: 'state-unreadable', detail: 'observe-timeout' },
+  })
+  assert.equal(observed.retryable, true, 'detail=observe-timeout 说明确实是观察超时')
+
+  // 对照：同一 reason 去掉 detail → 回到 reason 判据。
+  const plain = describeHostError({ httpStatus: 503, body: { available: false, reason: 'timeout' } })
+  assert.equal(plain.retryable, true)
+})
+
+test('SYNC-LOCK-06-04 423 但没有 mutation-* code（反代/网关）：不许归进锁家族', () => {
+  const view = describeHostError({ httpStatus: 423, body: { error: 'Locked by nginx', code: 'upstream-423' } })
+  assert.notEqual(view.kind, 'retryable-now', '非 mutation 码不许被说成「等一会就好」')
+  assert.equal(view.reasonKey, null, '不许套用锁家族的原因键')
+  assert.equal(view.kind, 'blocked', 'fail-closed：仍然算「被挡住」，但走通用建议')
+  assert.equal(view.suggestedActionKey, 'sync.lock.blockedHint')
+  assert.equal(view.code, 'upstream-423', '原文保留，便于排查是谁挡的')
+})
+
+test('SYNC-LOCK-06-05 中文超时文案也要认（webdav 的「请求超时（…ms）」没有 timed out 字样）', () => {
+  const view = describeHostError({ transportError: new Error('请求超时（120000ms）') })
+  assert.equal(view.kind, 'timeout', '只认英文正则会把它判成「读不出」')
+  assert.equal(view.retryable, true)
+})
+
+test('SYNC-LOCK-06-06 五种 reason 全部识别（与 SYNC_V2_UNAVAILABLE_REASONS 逐值一致）', () => {
+  for (const reason of SYNC_V2_UNAVAILABLE_REASONS) {
+    const view = describeHostError({ httpStatus: 503, body: { available: false, reason } })
+    assert.equal(view.unavailableReason, reason, `${reason} 被信封分支漏掉了`)
+    assert.equal(view.retryable, reason === 'timeout', `${reason} 的可重试判断不许漂移`)
+  }
+  // 白名单外的 reason：不冒充数据面信封，走状态码兜底（unknown 语义由 kinds 表说话）。
+  const rogue = describeHostError({ httpStatus: 503, body: { available: false, reason: 'future-reason' } })
+  assert.equal(rogue.unavailableReason, undefined)
 })

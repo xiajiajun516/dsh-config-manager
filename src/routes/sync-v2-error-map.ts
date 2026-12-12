@@ -19,6 +19,7 @@
  *     凭据值一旦上行就收不回来）。
  */
 import type { LockBlockReason } from '../utils/env-lock.ts'
+import type { SyncV2UnavailableReason } from '../ui/sync-v2/availability.ts'
 
 /** 客户端分流用的顶类：决定「界面上给什么处置」，不是给人看的文案。 */
 export type HostErrorKind =
@@ -53,6 +54,28 @@ export type HostErrorKind =
 
 /** 应答体是什么（与 `kind` 正交：`kind` 说语义，`bodyKind` 说证据形态）。 */
 export type BodyKind = 'empty' | 'html' | 'text' | 'json-object' | 'json-other'
+
+/**
+ * 数据面包封的 reason 白名单（`{available:false, reason}`）。
+ *
+ * 用 `Record<SyncV2UnavailableReason, true>` 而不是抄一个数组：`availability.ts` 新增第六种
+ * reason 时这里会**编译失败**，不会静默放行一个客户端读不懂的值。生产侧保持零 runtime 依赖
+ * （只 `import type`），与 `SYNC_V2_UNAVAILABLE_REASONS` 的逐值一致性由单测钉住。
+ */
+const KNOWN_UNAVAILABLE_REASONS: Readonly<Record<SyncV2UnavailableReason, true>> = {
+  'engine-not-implemented': true,
+  'state-unreadable': true,
+  timeout: true,
+  'invalid-request': true,
+  'not-found': true,
+}
+
+function isUnavailableReason(value: unknown): value is SyncV2UnavailableReason {
+  return typeof value === 'string' && Object.hasOwn(KNOWN_UNAVAILABLE_REASONS, value)
+}
+
+/** 数据面 `detail` 的可接受形状：ASCII 标识符碎片（不含 `/`、空格、中文），结构上不可能带出路径。 */
+const SAFE_DETAIL = /^[A-Za-z][A-Za-z0-9_-]{1,63}$/
 
 /** 423 家族的机器码（四值与 `env-lock.ts` 的 `lockSkipToken()` 逐值对应）。 */
 export type MutationLockCode =
@@ -194,6 +217,13 @@ export interface HostErrorView {
   readonly retryable: boolean
   /** 这个 kind 的建议动作键（待落地的字典键，见 `SUGGESTED_ACTION_KEY`）。 */
   readonly suggestedActionKey: string
+  /**
+   * 数据面包封的机器原因（`{available:false, reason}` 才有）。非数据面应答为 `undefined` ——
+   * **可选**，既有 10 个 kind 的 `Record` 穷举守卫不受影响。
+   */
+  readonly unavailableReason?: SyncV2UnavailableReason
+  /** 数据面包封的诊断碎片（`{available:false, detail}`，已按 ASCII 形状校验，不含路径/文案）。 */
+  readonly detail?: string
 }
 
 const SNIPPET_MAX = 160
@@ -291,7 +321,53 @@ function isTimeoutError(error: unknown): boolean {
   const code = (error as { code?: unknown }).code
   if (code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT' || code === 'ABORT_ERR') return true
   const message = (error as { message?: unknown }).message
-  return typeof message === 'string' && /timed?\s*out|timeout/i.test(message)
+  // 中文也必须认：webdav 的文案是「请求超时（{timeout}ms）」（`src/core/messages.ts`），
+  // 里面没有 `timed out` / `timeout` 字样 —— 只认英文正则会把它判成「读不出」。
+  return typeof message === 'string' && /timed?\s*out|timeout|超时/i.test(message)
+}
+
+/** 数据面「说不出」信封的解析结果。 */
+interface UnavailableEnvelope {
+  readonly reason: SyncV2UnavailableReason
+  readonly detail: string | null
+  readonly retryable: boolean
+}
+
+/**
+ * 读数据面信封 `{available:false, reason, detail?}`。
+ *
+ * 为什么要在映射层读它：数据面 503 的 body **没有** `code`，只有 `reason`。只认 `code` 的旧实现
+ * 会把它归成 `kind:'server'`，于是客户端既看不到 `timeout`，也拿不到 `detail` —— 超时文案与
+ * 诊断键全部落空（「读不出」与「太慢」又一次混成一句）。
+ *
+ * `retryable` 的判据顺序（写死）：
+ *  1. `detail === 'provider-aborted'` → **false**：这是**取消**，再试只会立刻再取消；
+ *  2. `detail === 'observe-timeout'` → true；
+ *  3. 否则看 `reason`：只有 `'timeout'` 可重试，其余（读不出 / 参数错 / 不存在）都不猜。
+ */
+function readUnavailableEnvelope(record: Record<string, unknown>): UnavailableEnvelope | null {
+  let available: unknown
+  try {
+    available = record['available']
+  } catch {
+    return null
+  }
+  if (available !== false) return null
+  let reason: unknown
+  try {
+    reason = record['reason']
+  } catch {
+    return null
+  }
+  if (!isUnavailableReason(reason)) return null
+  const rawDetail = textField(record, 'detail')
+  const detail = rawDetail !== null && SAFE_DETAIL.test(rawDetail) ? rawDetail : null
+  const retryable = detail === 'provider-aborted'
+    ? false
+    : detail === 'observe-timeout'
+      ? true
+      : reason === 'timeout'
+  return { reason, detail, retryable }
 }
 
 /** 状态码大类（仅在「没有宿主错误包」时兜底用；423 不走这里，见 `describeHostError`）。 */
@@ -314,8 +390,10 @@ function defaultRetryable(kind: HostErrorKind): boolean {
  *
  * 判定顺序（顺序本身是契约，改动即破坏客户端分流）：
  *  1. `transportError` 在 → `timeout` / `network`（没有应答可读，不假装读到了业务码）。
- *  2. 非 2xx + 宿主错误包里有 `code` → 按 code 精确分类；未知 code → `unknown` 且保留原文。
- *  3. 其余 → 按状态码大类兜底，**但 423 必须留白**：状态码单独不能证明「是被锁挡的」，
+ *  2. 数据面「说不出」信封 `{available:false, reason}` → 按 `reason` 判（`timeout` 可重试），
+ *     并把 `unavailableReason` / `detail` 带出去。它**没有** `code`，漏读就会被状态码兜底成 server。
+ *  3. 非 2xx + 宿主错误包里有 `code` → 按 code 精确分类；未知 code → `blocked` 且保留原文。
+ *  4. 其余 → 按状态码大类兜底，**但 423 必须留白**：状态码单独不能证明「是被锁挡的」，
  *     反代/网关的 423 错误页与宿主写入门是两回事，误判成 retryable-now 会把用户引向「等一会」。
  */
 export function describeHostError(input?: HostErrorInput): HostErrorView {
@@ -338,6 +416,30 @@ export function describeHostError(input?: HostErrorInput): HostErrorView {
       hintKey: null,
       retryable: defaultRetryable(kind),
       suggestedActionKey: SUGGESTED_ACTION_KEY[kind],
+    }
+  }
+
+  // 数据面信封优先于「按状态码兜底」：`{available:false, reason}` 是有明确语义的答案，
+  // 而 503 只说明「服务端没给数据」。漏读它，一个纯超时就会被说成 server。
+  if (body.record !== null) {
+    const envelope = readUnavailableEnvelope(body.record)
+    if (envelope !== null) {
+      const kind: HostErrorKind = envelope.reason === 'timeout' ? 'timeout' : statusKind(httpStatus ?? 503)
+      return {
+        ok: false,
+        kind,
+        httpStatus,
+        code: null,
+        serverMessage: null,
+        bodyKind: body.kind,
+        snippet,
+        reasonKey: null,
+        hintKey: null,
+        retryable: envelope.retryable,
+        suggestedActionKey: SUGGESTED_ACTION_KEY[kind],
+        unavailableReason: envelope.reason,
+        detail: envelope.detail ?? undefined,
+      }
     }
   }
 

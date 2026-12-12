@@ -206,7 +206,8 @@ test('T8：SAFE MODE 生效时，修复被 423 拒绝（与其它写路由同一
     h.safeMode.blocked = true;
     const res = await call(h, { method: 'POST', sub: '/sessions/repair', body: { unitId: UNIT_ID, apply: true } });
     assert.equal(res.status, 423);
-    assert.equal(res.json['code'], 'mutation-locked');
+    // SAFE MODE → mutation-safe-mode（SYNC-LOCK-02 起逐值下发；mutation-locked 只表示锁真被占用）
+    assert.equal(res.json['code'], 'mutation-safe-mode');
     const scan = await call(h, { method: 'GET' });
     assert.equal(scan.status, 200, '体检本身（只读）不受 SAFE MODE 影响');
   } finally {

@@ -45,7 +45,7 @@ import { describeHostError, type HostErrorView } from '../../routes/sync-v2-erro
 // sync 域字典（SYNC-LOCK-03）：只用来判断「这个键是否真的存在」，不拿来做语言探测。
 // 运行时它早就在包里了（`client/index.ts` 为了注册 SYNC_NS 已经 import 同一份 zh/en）。
 import { zh as syncZh, type SyncKey } from './sync-locales.ts';
-import type { SyncV2Result } from '../../ui/sync-v2/availability.ts';
+import type { SyncV2Result, SyncV2UnavailableReason } from '../../ui/sync-v2/availability.ts';
 import type {
   SyncV2ConflictView,
   SyncV2DashboardView,
@@ -1059,6 +1059,28 @@ function hostActionText(view: HostErrorView, t: UiT, syncT: ((key: SyncKey) => s
 }
 
 /**
+ * 数据面「说不出」的拒绝：在通用 API 错误上附带**机器原因**与诊断碎片。
+ *
+ * 为什么要子类：`ConfigManagerApiError`（`client/common/infra/http.ts`）只有 `status` / `code`，
+ * 而数据面 503 的 body 里根本没有 `code` —— 它给的是 `{available:false, reason, detail?}`。
+ * 把 reason 丢掉，界面就只剩「服务器错误」，`unavailableReasonKey(reason, detail)` 无从下手。
+ *
+ * `message` 只是 `Error` 构造要求：**界面必须用 `unavailableReasonKey(reason, detail)` 渲染文案**，
+ * 不要读这里的 message（那是机器码占位，不是人话）。
+ */
+export class SyncV2UnavailableError extends ConfigManagerApiError {
+  readonly unavailableReason: SyncV2UnavailableReason
+  readonly detail?: string
+
+  constructor(status: number | undefined, unavailableReason: SyncV2UnavailableReason, detail?: string) {
+    super(unavailableReason, status)
+    this.name = 'SyncV2UnavailableError'
+    this.unavailableReason = unavailableReason
+    if (detail !== undefined) this.detail = detail
+  }
+}
+
+/**
  * 结构化拒绝 → 带**原因与出口**的错误（永远经 `redact`，凭据值不上行）。
  *
  * 解析交给 `routes/sync-v2-error-map.ts` 的 `describeHostError()`：分类判据只在那里维护一份，
@@ -1067,6 +1089,8 @@ function hostActionText(view: HostErrorView, t: UiT, syncT: ((key: SyncKey) => s
  * 分流规则：
  *  - `kind === 'unknown'` —— HTML 兜底页 / 纯文本 / 空 body / 2xx 陌生形状 / 423 无业务包
  *    → **不是**业务拒绝，返回 null 让调用方判 `httpInvalidJson`（反代页不能说成「另一个写操作在跑」）；
+ *  - 带 `unavailableReason`（数据面 `{available:false, reason}`）→ 抛 `SyncV2UnavailableError`，
+ *    原因与 detail 原样上行，由界面按 `unavailableReasonKey` 说话（这里不拼人话文案）；
  *  - 其余 → 原因逐字取宿主文案（它已按锁分类本地化过，客户端再猜只会更差），再补出口指引。
  */
 function hostRejectionError(
@@ -1076,6 +1100,9 @@ function hostRejectionError(
 ): ConfigManagerApiError | null {
   const view = describeHostError({ httpStatus: answer.status, body: answer.body });
   if (view.kind === 'unknown') return null;
+  if (view.unavailableReason !== undefined) {
+    return new SyncV2UnavailableError(answer.status, view.unavailableReason, view.detail);
+  }
   if (view.serverMessage === null) return null;
   const reason = redact(view.serverMessage);
   const action = hostActionText(view, t, syncT);
