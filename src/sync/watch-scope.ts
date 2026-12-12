@@ -32,20 +32,27 @@ import type { SectionId } from '../schema/types.ts';
 /** 监听目标的形态：单个文件，或（递归）目录。 */
 export type WatchTargetKind = 'file' | 'dir';
 
+/** 监听目标的根：默认 `$DSH_HOME`（`dshHome`）；系统主目录文件类分区（如 `sharedAgents`）走 `osHome`。 */
+export type WatchTargetRoot = 'dshHome' | 'osHome';
+
 export interface WatchTarget {
-  /** home 相对路径，posix 分隔符（Windows 上也用 `/`，便于比较与日志） */
+  /** 根内相对路径，posix 分隔符（Windows 上也用 `/`，便于比较与日志） */
   relPath: string;
   kind: WatchTargetKind;
   /** 目录目标是否递归（file 恒 false） */
   recursive: boolean;
   /** 该路径承载的分区（诊断/日志用，不参与「是否触发」判定） */
   sections: readonly SectionId[];
+  /** 路径基准根；缺省 `'dshHome'`（`$DSH_HOME`） */
+  root?: WatchTargetRoot;
 }
 
 /** 组装监听目标所需的宿主事实（只读）。 */
 export interface WatchScopeInput {
   /** `$DSH_HOME` 绝对路径 */
   homeDir: string;
+  /** 系统主目录（`~`）绝对路径；给出后补充 `~/.agents/skills` 与 `~/.agents/AGENTS.md` 监听目标 */
+  osHomeDir?: string;
   /** 当前 profile（决定 plugins / prompts / mcp 的落盘位置）；缺省 'web'（与 core/backup.ts 一致） */
   profile?: string;
 }
@@ -65,7 +72,7 @@ export function buildWatchTargets(input: WatchScopeInput): WatchTarget[] {
   const profile = input.profile !== undefined && input.profile !== '' ? input.profile : 'web';
   const profileDir = `profiles/${profile}`;
   const dataBase = 'dsh-config-manager';
-  return [
+  const targets: WatchTarget[] = [
     // settings / providers / ui：同一个 settings.yaml 的顶层 namespace
     { relPath: 'settings.yaml', kind: 'file', recursive: false, sections: ['settings', 'providers', 'ui'] },
     // prompts / mcp：两层组合 patch 的 home 层 + MCP 连接器独立存储（src/adapters/mcp.ts:257）
@@ -90,6 +97,13 @@ export function buildWatchTargets(input: WatchScopeInput): WatchTarget[] {
     { relPath: `${dataBase}/market/market-config.json`, kind: 'file', recursive: false, sections: ['self'] },
     { relPath: `${dataBase}/exports/.backup-notes.json`, kind: 'file', recursive: false, sections: ['self'] },
   ];
+  if (input.osHomeDir !== undefined && input.osHomeDir !== '') {
+    // sharedAgents：递归监听系统主目录下的 ~/.agents
+    targets.push(
+      { relPath: '.agents', kind: 'dir', recursive: true, sections: ['sharedAgents'], root: 'osHome' },
+    );
+  }
+  return targets;
 }
 
 /** 把任一绝对路径转成 home 相对 posix 路径；不在 home 内 → null。 */
@@ -115,7 +129,8 @@ export function isNoiseRelPath(relPath: string): boolean {
   return TMP_FILE_RE.test(base);
 }
 
-/** 监视目标的绝对路径。 */
-export function targetAbsPath(homeDir: string, target: WatchTarget): string {
-  return path.join(homeDir, target.relPath.split('/').join(path.sep));
+/** 监视目标的绝对路径（osHome 目标以 `osHomeDir` 为根，缺省退回 `homeDir`）。 */
+export function targetAbsPath(homeDir: string, target: WatchTarget, osHomeDir?: string): string {
+  const rootDir = target.root === 'osHome' && osHomeDir !== undefined && osHomeDir !== '' ? osHomeDir : homeDir;
+  return path.join(rootDir, target.relPath.split('/').join(path.sep));
 }

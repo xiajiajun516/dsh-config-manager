@@ -246,6 +246,7 @@ export interface AutosyncRunOptions {
 /** watcher 工厂入参（缺省实现 = 真实 SyncWatcher；测试注入内存实现）。 */
 export interface WatcherFactoryOptions {
   homeDir: string;
+  osHomeDir?: string;
   profile: string | undefined;
   log: Logger;
   /** 一批本地改动落地（已去抖）→ 交给调度器触发一轮同步。 */
@@ -316,6 +317,8 @@ export interface AutoSyncSchedulerOptions {
    * 缺省（测试/未接线）→ 只靠定时器与远端轮询，行为退化为改造前。
    */
   homeDir?: string;
+  /** 系统主目录（`~`）：提供时自动补充 `~/.agents/skills` 与 `~/.agents/AGENTS.md` 监听。 */
+  osHomeDir?: string;
   /** 当前 profile（决定监听 profiles/<profile>/ 下的组合 patch 与插件清单）。 */
   profile?: string;
   /** 注入 watcher 工厂（缺省 = 真实 SyncWatcher；测试可传内存实现）。 */
@@ -378,6 +381,7 @@ export class AutoSyncScheduler {
   /** 因最小间隔被推迟的触发（每通道至多一个）。 */
   private readonly gapTimers = new Map<SyncTransportType, ReturnType<typeof setTimeout>>();
   private readonly homeDir: string | undefined;
+  private readonly osHomeDir: string | undefined;
   private readonly profile: string | undefined;
   private readonly makeWatcher: ((opts: WatcherFactoryOptions) => SyncWatcher) | undefined;
   private readonly minTriggerGapMs: number;
@@ -426,6 +430,7 @@ export class AutoSyncScheduler {
     this.detectRemoteNew = opts.detectRemoteNew ?? defaultDetectRemoteNew;
     this.detectLocalChange = opts.detectLocalChange ?? defaultDetectLocalChange;
     this.homeDir = opts.homeDir;
+    this.osHomeDir = opts.osHomeDir;
     this.profile = opts.profile;
     this.makeWatcher = opts.makeWatcher ?? defaultMakeWatcher;
     this.minTriggerGapMs = opts.minTriggerGapMs ?? 3000;
@@ -704,6 +709,7 @@ export class AutoSyncScheduler {
     if (this.watcher === null) {
       this.watcher = this.makeWatcher({
         homeDir: this.homeDir,
+        ...(this.osHomeDir === undefined ? {} : { osHomeDir: this.osHomeDir }),
         profile: this.profile,
         log: this.host.log,
         onFlush: (changed) => this.onLocalChange(changed),
@@ -1749,7 +1755,8 @@ async function defaultDetectRemoteNew(engine: SyncEngine, listed?: readonly Sync
 function defaultMakeWatcher(opts: WatcherFactoryOptions): SyncWatcher {
   return new SyncWatcher({
     homeDir: opts.homeDir,
-    targets: buildWatchTargets({ homeDir: opts.homeDir, profile: opts.profile }),
+    ...(opts.osHomeDir === undefined ? {} : { osHomeDir: opts.osHomeDir }),
+    targets: buildWatchTargets({ homeDir: opts.homeDir, osHomeDir: opts.osHomeDir, profile: opts.profile }),
     log: opts.log,
     onFlush: opts.onFlush,
   });

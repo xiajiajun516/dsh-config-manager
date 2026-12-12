@@ -52,8 +52,9 @@ function skillsSection(files: FileEntry[]): FilesSection {
 
 /* ------------------------------------------------------------ 判据 */
 
-test('isMigratableSkillSource：只有 bundled 不可迁移；undefined（旧宿主）必须放行', () => {
+test('isMigratableSkillSource：bundled 与 user-agents 不可走 skills 兜底；undefined（旧宿主）必须放行', () => {
   assert.equal(isMigratableSkillSource('bundled'), false);
+  assert.equal(isMigratableSkillSource('user-agents'), false, '~/.agents/skills 归 sharedAgents 分区整目录迁移，不走残缺 SKILL.md 兜底');
   assert.equal(isMigratableSkillSource(undefined), true, '旧宿主不报来源 —— 判成不可迁移会让技能分区恒空');
   assert.equal(isMigratableSkillSource('user-dsh'), true);
   assert.equal(isMigratableSkillSource('custom'), true);

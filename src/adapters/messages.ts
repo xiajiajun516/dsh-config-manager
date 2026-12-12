@@ -112,6 +112,9 @@ export const zh = {
   'adapter.pwMachinePathStripped': '已剥离 {count} 条与本机路径绑定的 pnpm 设置（换机后会指向不存在的目录）：{keys}',
   'adapter.pwMachinePathKept': '保留本机原有的 {count} 条 pnpm 路径设置（不搬运来源机的路径）：{keys}',
   'adapter.pwLocalReadFailed': '读取本机 pnpm-workspace.yaml 失败：{reason}（未写入 —— 避免把本机自己的 pnpm 路径设置清掉）',
+  // ---------- sharedAgents（~/.agents） ----------
+  'adapter.sharedAgentsPathNotAllowed': '路径不在共享 Agents 目录（~/.agents）允许范围内，已拒绝写入: {path}',
+  'adapter.sharedAgentsNoOsHome': '共享 Agents 目录位于系统主目录（~/.agents）下，当前宿主未提供系统主目录文件通道（旧版本宿主）：本次不读取也不导入',
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -205,6 +208,8 @@ export const en: Record<keyof typeof zh, string> = {
   'adapter.pwMachinePathStripped': 'Stripped {count} pnpm setting(s) bound to machine-specific paths (they would point to non-existent directories on another machine): {keys}',
   'adapter.pwMachinePathKept': "Kept this machine's own {count} pnpm path setting(s) (the source machine's paths are never carried over): {keys}",
   'adapter.pwLocalReadFailed': "Failed to read the local pnpm-workspace.yaml: {reason} (nothing was written, so this machine's own pnpm path settings are not dropped)",
+  'adapter.sharedAgentsPathNotAllowed': 'The path is outside the allowed scope of the shared Agents directory (~/.agents) and was refused: {path}',
+  'adapter.sharedAgentsNoOsHome': 'The shared Agents directory lives under the system home (~/.agents), but this host offers no file channel for it (older host): nothing is read or imported this time',
 };
 
 registerMessageCatalog({ id: 'adapters-domain', zh, en });

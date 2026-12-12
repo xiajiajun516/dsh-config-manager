@@ -371,15 +371,16 @@ test('install-plugins-legacy-file: 旧文件缺字段 ⇒ installPlugins=true，
 
 test('OPT_IN_SYNC_SECTIONS: 只含需要用户显式勾选的可选分区，凭据类分区永不入选', () => {
   // 单一事实源 = 分区注册表（issue #78：此前是本文件手写的 ['sessions']，与注册表字段两份字面量、零护栏）
-  assert.deepEqual([...OPT_IN_SYNC_SECTIONS], ['mcp', 'workspaces', 'sessions']);
+  assert.deepEqual([...OPT_IN_SYNC_SECTIONS], ['mcp', 'workspaces', 'sessions', 'sharedAgents']);
   assert.deepEqual([...OPT_IN_SYNC_SECTIONS], [...OPT_IN_SYNC_SECTION_IDS], '必须与注册表派生视图逐项一致');
   for (const forbidden of ['credentialsStatus', 'secrets', 'settings'] as const) {
     assert.ok(!OPT_IN_SYNC_SECTIONS.includes(forbidden), '可选分区白名单不得含 ' + forbidden);
   }
 });
 
-test('AUTO_SYNC_OPT_IN_SECTIONS: 自动同步只放行 auto 档 —— mcp 在、sessions 不在（会话绝不悄悄上下行）', () => {
-  assert.deepEqual([...AUTO_SYNC_OPT_IN_SECTIONS], ['mcp']);
+test('AUTO_SYNC_OPT_IN_SECTIONS: 自动同步只放行 auto 档 —— mcp / sharedAgents 在、sessions 不在（会话绝不悄悄上下行）', () => {
+  assert.deepEqual([...AUTO_SYNC_OPT_IN_SECTIONS], ['mcp', 'sharedAgents']);
   assert.ok(!AUTO_SYNC_OPT_IN_SECTIONS.includes('sessions' as SectionId), 'sessions 只允许手动 push/pull');
   assert.ok(OPT_IN_SYNC_SECTIONS.includes('mcp' as SectionId), 'mcp 必须是可选分区（默认错过通道）');
+  assert.ok(OPT_IN_SYNC_SECTIONS.includes('sharedAgents' as SectionId), 'sharedAgents 必须是可选分区');
 });
