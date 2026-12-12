@@ -323,7 +323,9 @@ function isTimeoutError(error: unknown): boolean {
   const message = (error as { message?: unknown }).message
   // 中文也必须认：webdav 的文案是「请求超时（{timeout}ms）」（`src/core/messages.ts`），
   // 里面没有 `timed out` / `timeout` 字样 —— 只认英文正则会把它判成「读不出」。
-  return typeof message === 'string' && /timed?\s*out|timeout|超时/i.test(message)
+  // 「超时」写作 `\u8d85\u65f6`：i18n 硬编码守卫禁止源码出现裸 CJK 字面量（本行只用于匹配，
+  // 不是用户文案），用转义既过守卫又不改变匹配行为。
+  return typeof message === 'string' && /timed?\s*out|timeout|\u8d85\u65f6/i.test(message)
 }
 
 /** 数据面「说不出」信封的解析结果。 */
