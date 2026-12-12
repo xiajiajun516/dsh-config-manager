@@ -199,4 +199,4 @@
 | 文档路径与索引 | `node scripts/check-doc-paths.mjs` | 1（`missing=0`；`partition-unlisted=3`：本文件 + 他人 `sync-workdir-diagnostics.md` + `sync-v2-error-map.md`，索引行归队长） |
 | 契约一致性复核 | `read docs/contracts/sync-v2-error-map.md`（`SYNC-LOCK-01`，commit `1c9fec8c`） | 0（F1–F3 与 §5 码表、§6 判定顺序一致） |
 
-**取证缺口（如实记）**：任务书要求的「改前快照」未取 —— 收到派工前本文已写完并提交（`ac9c52f8`），补的是交付后快照。若需「动手之前」的状态，用该 ref 的前一个受管提交 `08e00938` 即可，未跟踪文件无法回溯，只能以 `ad6775c64daaf` 为准。
+**取证缺口（如实记）**：任务书要求的「改前快照」未取 —— 收到派工前本文已写完并提交（`ac9c52f8`），补的是交付后快照。若需「动手之前」的状态，用该 ref 的前一个受管提交 `08e00938` 即可，未跟踪文件无法回溯，只能以 `a6775c64daaf` 为准。
