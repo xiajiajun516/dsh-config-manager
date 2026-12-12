@@ -62,6 +62,33 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
+- **导入与向导步骤时间线样式升级**：步骤条改版为横向时间线布局——已完成节点填充主色并描出白色对勾、当前节点主色描边加中心圆点与呼吸光环、待开始节点为灰描边序号；步骤推进或回退时连线以 `scaleX` 平滑伸缩并按到达时刻依次点亮或熄灭沿途节点，减弱动效偏好下直接切换。
+  **Import & wizard stepper timeline upgraded**: redesigned as a horizontal timeline where completed nodes fill with the accent color and stroke-draw a white check, the current node shows an accent ring with a center dot and breathing halo, and upcoming nodes show muted numbered rings; the continuous connector scales smoothly with `scaleX` while lighting or extinguishing intermediate nodes in sequence, switching immediately when reduced motion is preferred.
+
+- **导入页「选择备份文件」改版为拖放上传卡**：采用 16px 圆角表面卡片承载上方虚线拖放区（上传图标、提示文案与胶囊选择按钮，拖入文件时边框高亮主色并伴随图标轻跳）与下方固定高度任务行（显示文件名、真实上传百分比与进度条，传完 100% 时绿字提示「已完成 ✓」并自动进入下一步，取消选择可随时中止上传）。
+  **Import "Select Backup File" redesigned as a drag-and-drop upload card**: wrapped in a 16px-radius surface card combining an upper dashed drop zone (upload icon, prompt copy, and pill button, highlighting in accent color with a subtle icon hop on drag-over) and a fixed-height task row showing the file name, live upload percentage, and progress bar that turns green ("Completed ✓") at 100% before advancing, with cancellation aborting the in-flight upload.
+
+- **顶部导航栏与命令面板交互优化**：去掉灰色胶囊页签框，改为 42px 底线式顶栏并在激活页签下方加入 0.38s 弹簧滑动的主色短条，右侧保留命令面板（`⌘K`）与菜单图标以展开快捷下拉面板收纳活动记录、迁移历史与关于入口；同时调整命令面板（`⌘K`）浮层位置使其完整落在设置弹窗内，并为搜索栏补齐前置放大镜图标、清空按钮与底线聚焦态，消除原先紧贴圆角卡片的直角蓝框。
+  **Top navigation bar and command palette polish**: replaced the pill-box tab strip with a 42px bottom-bordered bar featuring a 0.38s spring-sliding accent indicator and a right-side quick menu dropdown for Activity, History, and About; repositioned the `⌘K` command palette cleanly inside the settings dialog and refined its search bar with a leading search icon, clear button, and bottom-line focus state without the harsh rectangular focus ring.
+
+- **产物库行内操作合并为分割下拉按钮**：将每行右侧的主操作按钮与「更多操作」收拢为一体式分割按钮，左侧一键直达主操作，右侧箭头展开浮层菜单并在分隔线下方红字高亮删除项。
+  **Library row actions merged into a split dropdown button**: each row's primary action and "More actions" menu now sit in a single split button — click the left half for the primary action or open the right chevron for secondary actions with a divider above the danger delete item.
+
+- **「从其它 agent 导入」页改版为紧凑表格卡片**：顶部接入 6 步导入步骤条与只读副标题，检测到的来源收进单张带表头（含计数）的简洁单行列表（左勾选框 + 来源名、右等宽主路径，悬停看完整命中路径），未检测到项与已知有损默认折叠，底部左右分布「重新检测」与「开始导入」。
+  **"Import from another agent" redesigned as a compact table card**: added the 6-step import stepper and read-only subtitle, consolidated detected sources into one clean single-row list card with header count (checkbox + name on left, primary path on right, full paths on hover), collapsed undetected sources and lossy notes by default, and aligned "Re-detect" / "Start import" at the bottom.
+
+- **三处分区选择弹窗样式与布局统一**：导出内容选择、定时备份分区选择、同步内容选择三个弹窗统一为同一套固定高度容器、顶部搜索与批量操作栏（含已选计数）、带边框的分组单行勾选树及底部固定操作栏，同步内容弹窗的分组标题同步中英双语化，定时备份分区选择不再叠套内层卡片。
+  **Unified layout across all three section-picker modals**: the Export content picker, Scheduled Backup section picker, and Sync content picker now share the same fixed-height container, top search + bulk-action toolbar with selected count, bordered single-row grouped tree, and unified modal footer; Sync content group headings are now properly localized and Scheduled Backup no longer wraps the tree in an inner card.
+
+- **首页定时备份弹窗布局收拢**：去掉弹窗内多余的嵌套卡片边框与重复标题，将状态/备份间隔/上次运行合并为单行三列摘要，启用开关与频率选择左右对齐，保留策略四格输入框铺满对齐，并将「立即备份 / 完成 / 保存设置」统一收口到弹窗底栏。
+  **Home scheduled-backup modal layout tightened**: removed the redundant inner card frame and duplicate heading, condensed status / interval / last-run into a single 3-column summary row, aligned the enable toggle and interval controls, filled out the four retention input cards cleanly, and unified "Back up now / Done / Save" in the modal footer.
+
+- **首页状态条窄屏防折行**：宽度放不下全部相对时间附注时自动收起次要时间文字（悬停仍可查看完整时间），告警附注保持可见，让健康状态与四项指标稳在同一行。
+  **Home status strip stays single-row on narrower widths**: secondary relative-time notes collapse automatically when the strip is too narrow (still shown on hover), while warning notes remain visible so the health status and all four metrics stay on one line.
+
+- **首页「最近活动」标题栏精简**：移除卡片右上角的「来自迁移历史」提示文字与「查看全部」按钮，保持标题栏简洁。
+  **Home "Recent activity" header simplified**: removed the "From migration history" label and "View all" button from the top-right of the card header.
+
 - **弹窗尺寸与内距统一**：确认框与轻量选择改用紧凑宽度不再拉宽留白，常规与预览弹窗的正文高度随卡片自动填满，标题与正文边缘对齐，确认说明与输入控件之间补齐统一间距。
   **Dialog size tiers and inner spacing unified**: confirmations and compact pickers use a tighter width instead of stretching wide, scrollable bodies fill the available height rather than truncating early, headers align with body padding, and confirmation text sits a consistent gap above its inputs.
 
@@ -96,6 +123,12 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Single synced objects are capped at 64 MiB**: an oversized object is refused right away with the actual size instead of being loaded into memory, so one huge attachment cannot drag the whole backend down.
 
 ### 🐛 修复 · Fixed
+
+- **同步页与 Sync v2 全链路安全与可靠性加固**：推送遇到无基线或远端已变更的对象不再静默覆盖，统一报冲突待处理；开启加密备份时不再明文上行 v2 对象，Gist 与加密通道自动沿用安全的快照合并路径；修复 WebDAV 漏扫子目录、认证 WebDAV/私有 Gist 概览报错、首次推送后概览计数恒为 0、切换通道沿用旧配置缓存、JSON 分区半写及 home 根分区跨分区误删等问题；工作副本锁与 sparse-checkout 与 v1 全面对齐；修复同步中点取消无效、非当前通道卡推送串台、顶部冲突条「去处理」失效及「回到某一版」无加载反馈等问题。
+  **Hardened Sync page and Sync v2 end-to-end safety and reliability**: push now refuses to silently overwrite diverged or baseline-less remote objects and records conflicts; encrypted channels fail closed instead of uploading plaintext v2 objects while Gist and encrypted channels route through the snapshot merge flow; fixed WebDAV missing nested subdirectories, authenticated WebDAV/private Gist overview failures, overview counts sticking at zero after first push, stale channel config caching across switches, partial JSON section writes, and cross-section deletion of home-root files; aligned Git workdir locking and sparse-checkout with v1; and fixed non-functional cancel during sync, wrong-channel push from inactive cards, broken top conflict-banner resolve action, and missing loading feedback in version restore.
+
+- **同步页「从远端合并到本机」与「推送到远端」全面打通 Sync v2 双向能力、对象级冲突查看与撤销账本**：修复点击合并时设置、界面偏好、模型提供商等 JSON 配置分区一律报错导致「部分落地」的问题，所有勾选分区均支持从远端拉取合并或推送并推进同步基线；差异预览中的冲突项可直接查看本机、远端与共同祖先三侧摘要，同步写入同步留存撤销账本。
+  **Sync "Merge from remote" and "Push to remote" now complete Sync v2 pull/push, conflict inspection, and undo ledger**: fixed JSON config sections failing with partial-landing errors during v2 sync; all selected sections now support pulling with three-way merge or pushing with baseline advancement, diff conflict items expose local/remote/ancestor summaries, and local sync writes record an undo ledger.
 
 - **产物库三处毛病一起收**：行内时间线竖轴与悬停高亮完整覆盖整行；每一行都能展开详情（以前展开键被「导入」按钮压住，点它就是点导入）；空着时的说明改成「暂无产物」并说清这一页汇总了什么。
   **Three artifact-library fixes**: the vertical timeline axis and row hover shading span each row cleanly, every row expands its details (the control used to sit under the "Import" button, so clicking it ran an import), and the empty state now says there are no artifacts yet and what this page gathers.
