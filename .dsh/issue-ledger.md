@@ -6,13 +6,15 @@
 
 | issue | 症状 | 状态 | 修复提交 | 更新 |
 |---|---|---|---|---|
-| 158 | 未落地守卫缺出口：force 不免除、状态位借 conflict、加密通道盲区 | awaiting-release | d155547a | 2026-11-30 |
 | 164 | 文件类分区只 warning 不脱敏，ZIP 内含可用 OAuth token | awaiting-release | 54559bf5 | 2026-12-02 |
 | 163 | 记忆数据默认不随自动备份导出（memory role 缺失） | awaiting-release | 58434b60 | 2026-12-02 |
 | 162 | boot-state 恒 ok:false，空原因误给 restore-last-good | awaiting-release | 76c46310 | 2026-12-02 |
 | 165 | 同步通道文件类分区仍上游明文（与 164 同根因另一半） | awaiting-release | e87552ee | 2026-12-02 |
 | 166 | ADV-15：加密远端清单不可见时 push 未整轮拒绝（预先存在红） | awaiting-release | 842d7218 | 2026-12-02 |
-| 169 | 自动同步 push 纯传输失败每次新造 NEEDS_ATTENTION 事故并在重启后升 SAFE MODE；未阻断时横幅误报「配置修改已被保护」 | awaiting-release | pending | 2026-12-06 |
+| 169 | 自动同步 push 纯传输失败每次新造 NEEDS_ATTENTION 事故并在重启后升 SAFE MODE；未阻断时横幅误报「配置修改已被保护」 | **代码未修**（confirmed + ready-for-agent，已立项与 174 同族） | — | 2026-12-13 |
+| 174 | 面板「立即备份」失败一次整库锁进 SAFE MODE（0.13.0 仍复现，与 #76 不同成因） | needs-triage → 已立项（与 169 同族，失败分档） | — | 2026-12-13 |
+| 178 | 基线过旧时「跟随远端删除」静默失效 | needs-triage（欠分类回复） | — | 2026-12-13 |
+| 180 | workspaces 分区三方合并丢 `archivedSessionIds` / `pinnedSessionIds` | needs-triage（欠分类回复） | — | 2026-12-13 |
 
 ## 环境页 backlog（非 GitHub issue，待立项）
 
