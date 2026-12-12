@@ -8,7 +8,7 @@
 - **根指令瘦身 20%**：`AGENTS.md` 7650 B → 6117 B，条数 19 条，全部保留项都是「机制抓不住的判断」。删掉的 10 条全是对已有测试/编译选项的复述。
 - **5 个新机制**：仓库形状守卫、复述守卫（反向 lint）、验收探针、上下文盘点器、消融跑手。前两个已进 `check:all`。
 - **消融实验未执行**：本机 `headless` profile 没有模型凭证，跑手在 preflight 就拒绝空跑（§6）。判据、条件、探针、跑手已冻结并可复算，缺的只是凭证。
-- **9 份死文档已删除**：只被自己的索引行提到、没有任何规则/代码/测试依赖它们（217,643 B）——已按你的决定 git rm，并清掉三份分区 README 的索引行（§7）。
+- **10 份死文档已删、其中 4 份撤回**：判据是「只被自己的索引行提到、没有任何规则/代码/测试依赖」（§7）；4 份 UI 接线台账因含未修的能力缺口清单已整体恢复（§7.2）。净删 6 份 / 163,581 B。
 - **指令层真正的成本不是字节，是「必读」**：1 份注入（`AGENTS.md`）+ 9 行路由表强制 5 份域规则文档。§6 的 B/C 两组就是为量这件事设计的。
 
 ## 1 方法
@@ -160,6 +160,14 @@ node scripts/ablation-agent-docs.mjs --report
 移动的连带改动：`docs/architecture/README.md` 删索引行；4 处交叉引用改路径（`data-dirs-v3-migration-plan.md`、`p0-remediation-plan.md`、`p0-remediation-plan-review.md`）；文档自身 §2.5 的落位裁决追加「2026-12-12 已改判并执行」。**不进 `archive`**：那会让 122 条 ID 冻结，`docs/audits/` 允许回填。
 
 **防复发**：`scripts/repo-shape.mjs` 新增分区纯度检查——`docs/architecture/` 里出现 `audit|handoff|dispatch|preflight|-plan-review|ledger|migration-plan` 命名的新文件即红（存量 5 份进基线棘轮，只减不增）。这条就是「反复出现的失败模式转成 lint」的那个 lint。
+
+### 7.2 撤回：4 份 UI 接线台账已恢复（2026-12-12，用户要求）
+
+`about-ui-wiring.md`、`activity-ui-wiring.md`、`history-ui-wiring.md`、`three-pages-cross-flow.md`（合计 70,689 B）已按原字节恢复，`docs/evidence/README.md` 的 4 行索引同步恢复。
+
+撤回理由（比删除判据更硬）：这 4 份不是「过程叙述」，而是**能力缺口台账**——每份都列着「定义出来但到不了界面」的 A1–A7 类条目（例：导出 JSON 返回值被丢弃＝点了没产出、`filterToQuery` 零生产调用、`total/scanned/limit` 零渲染）。这类结论一旦只在 git 历史里，下一次改这些页面的人不会知道哪些坑还没填。它们的「接线细节」可以过时，缺口清单不会。
+
+剩余删除量：163,581 B（6 份：3 份交接/派工稿、1 份 Phase 0 基线复核、1 份一次性代码审计、1 份契约英文镜像）。
 
 ## 8 风险与未做
 
