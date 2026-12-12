@@ -242,13 +242,13 @@ export type ImportPreviewStage = 'consult' | 'select'
 
 /**
  * 预览步状态转移：换备份/重走流程 → 回咨询页（不让上一份备份的选择残留）；
- * 点「下一步」→ 内容选择页（已在该页时保持）。
+ * 点「下一步」→ 内容选择页；点「上一步」→ 回到咨询页。
  */
 export function importPreviewStageAfter(
-  event: 'new-zip' | 'next',
+  event: 'new-zip' | 'next' | 'back',
   current: ImportPreviewStage,
 ): ImportPreviewStage {
-  if (event === 'new-zip') return 'consult'
+  if (event === 'new-zip' || event === 'back') return 'consult'
   return current === 'consult' ? 'select' : current
 }
 
@@ -346,6 +346,13 @@ export class ImportWizard {
 
   get currentStep(): ImportStep {
     return this.step;
+  }
+
+  /** 从预览步退回兼容性分析步（已有 analysis 时生效，不丢弃已加载的包与分析结果）。 */
+  backToCompatibility(): void {
+    if (this.analysis !== null) {
+      this.step = 'compatibility';
+    }
   }
 
   /**

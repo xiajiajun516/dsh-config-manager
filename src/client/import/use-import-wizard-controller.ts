@@ -162,10 +162,14 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
   const [archiveUnlockError, setArchiveUnlockError] = useState<string | null>(null)
   /** 解锁阶段密码输入（本地 state，不上报 store 的敏感持久化键） */
   const [archivePassword, setArchivePassword] = useState('')
-  /** Phase 7 迁移前咨询：预览步的咨询报告（本地 state，非敏感） */
+  /** Phase 7 迁移前咨询：预览步的咨询报告（本地 state，非敏感；按 zipPath 缓存避免来回切步重复闪烁） */
   const [consultReport, setConsultReport] = useState<ConsultReport | null>(null)
+  /** 已完成咨询拉取的 zipPath（同包从分析↔预览来回切步时直接复用，不再插入骨架抖动） */
+  const [consultedZipPath, setConsultedZipPath] = useState<string | null>(null)
   /** 咨询请求本身可能跑几十秒（要读快照内容打分）：跨挂载保留，理由同 `unlocking` */
   const consultLoading = useFlight('import.consult')
+  /** 预览步首帧尚未进入 effect 前也按加载态展示骨架，避免先闪 1 帧「不支持咨询」横幅再跳成骨架 */
+  const consultPending = consultLoading || (imp.zipPath !== null && consultedZipPath !== imp.zipPath && consultReport === null)
   /**
    * 预览步的两页：先「迁移前咨询」（只读结论 + 依据），点下一步才是「选择要导入的内容」。
    * 本地 state（不持久化）：换备份或重走流程时回到咨询页（见下方 zipPath effect）。
@@ -442,13 +446,21 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
    *  用户看到的是「咨询失败」而不是「没有结论」。咨询本身是建议性的，不阻断导入。 */
   useEffect(() => {
     if (step !== 'preview' || imp.zipPath === null) return
+    if (consultedZipPath === imp.zipPath) return
+    const targetZip = imp.zipPath
     let cancelled = false
     const endConsult = beginFlight('import.consult')
-    api.consult({ type: 'export-zip', id: imp.zipPath })
-      .then((report) => { if (!cancelled) setConsultReport(report) })
+    api.consult({ type: 'export-zip', id: targetZip })
+      .then((report) => {
+        if (!cancelled) {
+          setConsultReport(report)
+          setConsultedZipPath(targetZip)
+        }
+      })
       .catch((err: unknown) => {
         if (cancelled) return
         setConsultReport(null)
+        setConsultedZipPath(targetZip)
         const message = consultFailureError(err)
         if (message !== null) {
           runStore.patch({ import: { error: message } })
@@ -459,10 +471,12 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
       // 否则切回来的按钮永远停在「咨询中」
       .finally(() => { endConsult() })
     return () => { cancelled = true }
-  }, [step, imp.zipPath, api])
+  }, [step, imp.zipPath, consultedZipPath, api])
 
-  /** 换了一份备份（或重新开始）→ 回到「迁移前咨询」这一页，而不是直接落到内容选择 */
+  /** 换了一份备份（或重新开始）→ 清空上一份咨询缓存并回到「迁移前咨询」这一页 */
   useEffect(() => {
+    setConsultReport(null)
+    setConsultedZipPath(null)
     setPreviewStage((current) => importPreviewStageAfter('new-zip', current))
   }, [imp.zipPath])
 
@@ -513,6 +527,14 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
     } finally {
       endPlan()
     }
+  }
+
+  /** 从预览步退回兼容性分析步（保留当前已上传与已分析的备份，不重新上传）。 */
+  const backToCompatibility = (): void => {
+    wizard.adopt({ zipPath: imp.zipPath, analysis: imp.analysis, plan: imp.plan })
+    wizard.backToCompatibility()
+    runStore.syncWizard()
+    runStore.patch({ import: { phase: 'preview', error: null } })
   }
 
   /** 进入 conflicts 阶段（先创建 collector） */
@@ -740,6 +762,7 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
     onPickFile,
     cancelPick,
     goPreview,
+    backToCompatibility,
     enterConflicts,
     finishConflicts,
     finishPathMapping,
@@ -755,7 +778,7 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
     setArchivePassword,
     consultReport,
     setConsultReport,
-    consultLoading,
+    consultLoading: consultPending,
     previewStage,
     setPreviewStage,
     /** T1：会话格式处置（当前值 / setter / 事实 / 阻断态） */

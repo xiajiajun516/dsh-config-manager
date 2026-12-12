@@ -291,14 +291,16 @@ export function ConsultStage(props: {
   return (
     <div className={css.viewBody}>
       <SectionTitle title={t('import.preview.title')} tooltip={t('import.consult.hint')} />
-      {consultLoading && <Skeleton shape="line" count={5} label={apiT('consult.loading')} />}
-      {consultReport !== null && <ConsultCard report={consultReport} t={apiT} />}
-      {!consultLoading && consultReport === null && error === null && (
+      {consultReport !== null ? (
+        <ConsultCard report={consultReport} t={apiT} />
+      ) : consultLoading ? (
+        <Skeleton shape="line" count={5} label={apiT('consult.loading')} />
+      ) : error === null ? (
         <Banner kind="info">{t('import.consult.unavailable')}</Banner>
-      )}
+      ) : null}
       {error !== null && <ErrorBanner error={error} onRetry={onNext} t={apiT} />}
       <div className={css.actionRow}>
-        <Button variant="ghost" onClick={onReset}>{t('import.select.reselect')}</Button>
+        <Button variant="ghost" onClick={onReset}>{t('common.back')}</Button>
         <Button variant="primary" onClick={onNext}>
           {t('common.next')}
         </Button>
@@ -338,7 +340,7 @@ export function DecryptArchiveStep(props: {
         />
         {unlockError !== null && <ErrorBanner error={unlockError} t={apiT} />}
         <div className={css.actionRow} style={{ marginBottom: 0 }}>
-          <Button variant="ghost" onClick={onReset}>{t('import.select.reselect')}</Button>
+          <Button variant="ghost" onClick={onReset}>{t('common.back')}</Button>
           <Button
             variant="primary"
             loading={unlocking}

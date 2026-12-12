@@ -71,6 +71,11 @@
   .dropZone[data-dragging='true'] .dropZoneIcon {
     animation: none;
   }
+  .wizardStepEnter,
+  .wizardStepEnter[data-dir='forward'],
+  .wizardStepEnter[data-dir='backward'] {
+    animation: none;
+  }
   .uploadTaskFill {
     transition: none;
   }

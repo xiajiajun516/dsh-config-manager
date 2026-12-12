@@ -25,7 +25,7 @@
  * 控制器实例（ImportWizard）由 store 缓存复用；每次 wizard 动作后 syncWizard()
  * 把控制器快照镜像进 store（非敏感字段持久化）。
  */
-import { useSyncExternalStore } from 'react'
+import { useRef, useSyncExternalStore } from 'react'
 import { importStepperModel, importStepperSource, type ImportStageKey } from '../../ui/import-stepper.ts'
 import {
   importBasePathNotices, importItemCount, importPreviewStageAfter, isSkippablePluginInstall, pendingSecretRequests,
@@ -144,7 +144,7 @@ function ContentSelectStage(props: {
         </Card>
       )}
       <div className={css.actionRow}>
-        <Button variant="ghost" onClick={onReset}>{t('import.select.reselect')}</Button>
+        <Button variant="ghost" onClick={onReset}>{t('common.back')}</Button>
         {/* 阻断态下「下一步」不再是导航，而是「按新处置重新生成计划」——同一个动作，
             但按钮文案必须说清楚，否则用户会以为点了它会带着 abort 继续往下走。 */}
         <Button
@@ -192,6 +192,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
     onPickFile,
     cancelPick,
     goPreview,
+    backToCompatibility,
     planning,
     enterConflicts,
     finishConflicts,
@@ -229,13 +230,61 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
   // P3：逐会话比对事实（口径全在纯函数里；null = 没比对过，确认页整块不渲染）
   const sessionCompareFacts = sessionCompareFactsFromAnalysis(imp.analysis)
 
+  // 计算当前渲染视图的唯一 key 与顺序，驱动步骤切换时的方向性滑入动效
+  const viewMeta: { key: string; order: number } = shouldRenderSelect(step, phase)
+    ? { key: 'select', order: 0 }
+    : phase === 'decrypt-archive'
+      ? { key: 'decrypt-archive', order: 1 }
+      : step === 'analyzing'
+        ? { key: 'analyzing', order: 2 }
+        : step === 'compatibility'
+          ? { key: 'compatibility', order: 3 }
+          : step === 'preview' && phase === 'preview'
+            ? (previewStage === 'consult' ? { key: 'preview:consult', order: 4 } : { key: 'preview:select', order: 5 })
+            : phase === 'conflicts' && step === 'preview'
+              ? { key: 'conflicts', order: 6 }
+              : phase === 'path-mapping' && step === 'preview'
+                ? { key: 'path-mapping', order: 7 }
+                : phase === 'secrets' && step === 'preview'
+                  ? { key: 'secrets', order: 8 }
+                  : phase === 'confirm' && step === 'preview'
+                    ? { key: 'confirm', order: 9 }
+                    : step === 'importing'
+                      ? { key: 'importing', order: 10 }
+                      : { key: 'result', order: 11 }
+  const transitionRef = useRef<{ key: string; order: number; dir: 'forward' | 'backward' | 'none' }>({
+    key: viewMeta.key,
+    order: viewMeta.order,
+    dir: 'none',
+  })
+  // 同一视图 key 后续重渲染（如 consultLoading / planning 状态变化）必须保持同一 data-dir，
+  // 否则 animation-name 从 forward 切回 none 会让已挂载节点重新从 opacity:0 闪播一次。
+  if (transitionRef.current.key !== viewMeta.key) {
+    const dir: 'forward' | 'backward' | 'none' =
+      viewMeta.order > transitionRef.current.order
+        ? 'forward'
+        : viewMeta.order < transitionRef.current.order
+          ? 'backward'
+          : 'none'
+    transitionRef.current = { key: viewMeta.key, order: viewMeta.order, dir }
+  }
+  const enterDir = transitionRef.current.dir
+
+  const wrapStep = (node: JSX.Element): JSX.Element => (
+    <div className={css.wizardStepStage}>
+      <div key={viewMeta.key} className={css.wizardStepEnter} data-dir={enterDir}>
+        {node}
+      </div>
+    </div>
+  )
+
   /* ---------- 各步骤渲染 ---------- */
 
   // decrypt-archive（解锁整体加密容器）发生在任何分析之前（step 仍可能是 select）：
   // shouldRenderSelect 保证此时渲染解锁页而非文件选择页（import-decrypt-archive-render 回归）。
   if (shouldRenderSelect(step, phase)) {
     // 换选模型：由 store 的 selectedFileName/uploading 推导（import-file-reselection）
-    return (
+    return wrapStep(
       <SelectStep
         fileInput={fileInput}
         selectModel={fileSelectModel(imp.selectedFileName, uploading)}
@@ -248,26 +297,26 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onReset={resetWizard}
         apiT={api.t}
         t={t}
-      />
+      />,
     )
   }
 
   if (step === 'analyzing') {
-    return (
+    return wrapStep(
       <AnalyzingStep
         progress={progress}
         error={error}
         errors={imp.errors}
         onReset={resetWizard}
         apiT={api.t}
-      />
+      />,
     )
   }
 
   if (step === 'compatibility') {
     const analysis = imp.analysis
     if (analysis === null) return null
-    return (
+    return wrapStep(
       <CompatibilityStep
         analysis={analysis}
         itemCount={importItemCount(imp.plan)}
@@ -278,7 +327,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onReset={resetWizard}
         apiT={api.t}
         t={t}
-      />
+      />,
     )
   }
 
@@ -297,19 +346,19 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
      * 才进入「选择要导入的内容」。因此这里把咨询卡从内容选择页挪出来。
      */
     if (previewStage === 'consult') {
-      return (
+      return wrapStep(
         <ConsultStage
           consultLoading={consultLoading}
           consultReport={consultReport}
           error={error}
           onNext={() => { setPreviewStage(importPreviewStageAfter('next', previewStage)) }}
-          onReset={resetWizard}
+          onReset={backToCompatibility}
           apiT={api.t}
           t={t}
-        />
+        />,
       )
     }
-    return (
+    return wrapStep(
       <ContentSelectStage
         summary={summary}
         rebaseNotices={importBasePathNotices(imp.plan)}
@@ -332,10 +381,10 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
           if (next === 'conflicts') enterConflicts()
         }}
         onRetryPlan={() => { void goPreview() }}
-        onReset={resetWizard}
+        onReset={() => { setPreviewStage(importPreviewStageAfter('back', previewStage)) }}
         apiT={api.t}
         t={t}
-      />
+      />,
     )
   }
 
@@ -344,7 +393,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
   // 无反应——confirm 页一直挡着，要回退一步才露出结果）。
   // 解密容器阶段（decrypt-archive）：发生在任何分析之前（step 可能仍是 select）。
   if (phase === 'decrypt-archive') {
-    return (
+    return wrapStep(
       <DecryptArchiveStep
         password={archivePassword}
         onPasswordChange={(next) => {
@@ -357,13 +406,13 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onReset={resetWizard}
         apiT={api.t}
         t={t}
-      />
+      />,
     )
   }
 
   if (phase === 'conflicts' && step === 'preview') {
     if (conflictCollector === null || imp.plan === null) return null
-    return (
+    return wrapStep(
       <ConflictsStage
         collector={conflictCollector}
         onChanged={() => {
@@ -375,12 +424,12 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onBack={() => { setPhase('preview') }}
         onNext={finishConflicts}
         t={t}
-      />
+      />,
     )
   }
 
   if (phase === 'path-mapping' && step === 'preview') {
-    return (
+    return wrapStep(
       <PathMappingStage
         issues={applicableIssues}
         mappings={pathMappings}
@@ -391,14 +440,14 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onNext={finishPathMapping}
         t={t}
         api={api}
-      />
+      />,
     )
   }
 
   if (phase === 'secrets' && step === 'preview') {
     // 加密备份：解密已覆盖的凭据（decryptRefs）由备份密码恢复，不再要求补录
     // Phase 2：只补录**仍会导入**的凭据 —— 用户取消的插件不该再索要它的密钥
-    return (
+    return wrapStep(
       <SecretsStage
         missing={pendingSecretRequests(selectedPlan, decryptRefs)}
         value={secretInputs}
@@ -406,7 +455,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onBack={() => { setPhase('preview') }}
         onNext={finishSecrets}
         t={t}
-      />
+      />,
     )
   }
 
@@ -415,7 +464,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
      * UI-14：确认页是最后一道闸门，必须能核对「将导入什么」——
      * 口径与选择器 footer **同源**（同一个 pickerSummary + 同一份 selectionNodes/selectionValue）。
      */
-    return (
+    return wrapStep(
       <ConfirmStage
         rollbackOnError={rollbackOnError}
         onRollbackChange={(v) => {
@@ -439,14 +488,14 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onExecute={() => { void execute() }}
         apiT={api.t}
         t={t}
-      />
+      />,
     )
   }
 
   if (step === 'importing') {
     // 执行日志与跳过按钮的判定已下沉（ui/import-wizard.ts）：
     // 跳过 = 宿主 kill 该插件子进程 + 清理半装状态 → 该项标记 user-skipped → 继续其余项。
-    return (
+    return wrapStep(
       <ImportingStep
         progress={progress}
         isPluginInstall={isSkippablePluginInstall(progress?.detail, running, imp.skipRequested)}
@@ -458,7 +507,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onRetry={() => { void execute() }}
         apiT={api.t}
         t={t}
-      />
+      />,
     )
   }
 
@@ -468,7 +517,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
     // 重试：只重跑「失败 + 用户跳过」的项（ReportView 内联报告已有明细）。
     // plan 传**裁剪后的子计划**：收尾清单（需重启 / 需补录）只列本次真的导入的项 ——
     // 整份计划会让用户看到自己取消掉的分区。
-    return (
+    return wrapStep(
       <ResultStep
         result={result}
         plan={selectedPlan}
@@ -480,7 +529,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onRetry={() => { void execute({ retry: true }) }}
         apiT={api.t}
         t={t}
-      />
+      />,
     )
   }
 

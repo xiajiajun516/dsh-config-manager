@@ -331,7 +331,12 @@
   justify-content: center;
   width: 20px;
   height: 20px;
+  aspect-ratio: 1;
+  padding: 0;
+  line-height: 1;
   border-radius: 50%;
+  /* 宿主主题对圆角容器施加 corner-shape: superellipse/squircle 时会把 50% 圆压成方圆，这里显式复位为真圆 */
+  corner-shape: round;
   border: 1.5px solid var(--cm-line-2);
   font-size: var(--cm-fs-meta);
   font-weight: 700;
@@ -351,6 +356,7 @@
   position: absolute;
   inset: -4px;
   border-radius: 50%;
+  corner-shape: round;
   border: 1.5px solid color-mix(in srgb, var(--cm-accent) 42%, transparent);
   background: color-mix(in srgb, var(--cm-accent) 14%, transparent);
   pointer-events: none;
@@ -361,6 +367,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--cm-accent);
 }
 

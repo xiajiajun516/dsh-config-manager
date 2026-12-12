@@ -143,7 +143,7 @@ export function CompatibilityStep(props: {
       {busy && <Banner kind="info">{t('import.compatibility.planning')}</Banner>}
       {error !== null && <ErrorBanner error={error} onRetry={onNext} t={apiT} />}
       <div className={css.actionRow}>
-        <Button variant="ghost" onClick={onReset} disabled={busy}>{t('import.select.reselect')}</Button>
+        <Button variant="ghost" onClick={onReset} disabled={busy}>{t('common.back')}</Button>
         <Button variant="primary" onClick={onNext} loading={busy}>{t('common.next')}</Button>
       </div>
     </div>

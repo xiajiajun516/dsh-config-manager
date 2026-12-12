@@ -659,3 +659,21 @@ test('importItemCount: 计划未算出 → null，绝不回落 0', () => {
 test('importItemCount: 空计划是真正的 0（不是 null）', () => {
   assert.equal(importItemCount({ estimatedActions: {} }), 0, '计划算完但没有任何条目 → 0 是真实结论');
 });
+
+test('importPreviewStageAfter & backToCompatibility: 预览步支持逐步回退', async () => {
+  assert.equal(importPreviewStageAfter('next', 'consult'), 'select');
+  assert.equal(importPreviewStageAfter('back', 'select'), 'consult');
+  assert.equal(importPreviewStageAfter('back', 'consult'), 'consult');
+
+  const port = new MockImportPort();
+  const wiz = new ImportWizard({ port });
+  wiz.backToCompatibility();
+  assert.equal(wiz.currentStep, 'select', '未分析时不得退回 compatibility');
+
+  await wiz.selectZip('C:\\a.zip');
+  await wiz.confirmCompatibility();
+  assert.equal(wiz.currentStep, 'preview');
+  wiz.backToCompatibility();
+  assert.equal(wiz.currentStep, 'compatibility', '从 preview 点上一步回到 compatibility 并保留 analysis');
+  assert.notEqual(wiz.snapshot().analysis, null);
+});

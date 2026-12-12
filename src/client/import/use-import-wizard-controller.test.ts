@@ -148,10 +148,10 @@ test('回归：阶段推进必须顺带清空 import.error（陈旧错误不许�
   )
 })
 
-test('回归：动作入口用 store 快照补齐实例（goPreview / execute 各一次 adopt）', () => {
+test('回归：动作入口用 store 快照补齐实例（goPreview / backToCompatibility / execute 各一次 adopt）', () => {
   const src = fs.readFileSync(CONTROLLER, 'utf8')
   const adoptCalls = src.match(/wizard\.adopt\(\{ zipPath: imp\.zipPath, analysis: imp\.analysis, plan: imp\.plan \}\)/g) ?? []
-  assert.equal(adoptCalls.length, 2, '「生成计划」与「确认导入」两个入口都要自愈')
+  assert.equal(adoptCalls.length, 3, '「生成计划」「退回分析」「确认导入」三个入口都要自愈')
   // goPreview：adopt 必须在 planning 闸门之后、请求之前（闸门读的是跨挂载 store，不是本地 state）
   assert.match(src, /if \(isInFlight\('import\.plan'\)\) return[\s\S]{0,300}?wizard\.adopt\(/, 'goPreview 先自愈再发请求')
   // execute：adopt 必须在置 running 之前（否则失败一次就再也补不上）

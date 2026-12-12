@@ -880,3 +880,41 @@
 .uploadTaskFill[data-status='error'] {
   background: var(--cm-error);
 }
+
+/* 向导步骤舞台：裁剪横向位移动画的越界像素，避免切步瞬间触发横向滚动条抖动。 */
+.wizardStepStage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+/* 向导步骤切换容器：透传纵向 flex 填充链，按前进/回退方向播放柔和滑入与淡入动效。 */
+.wizardStepEnter {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  animation: itemEnter var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+.wizardStepEnter[data-dir='forward'] {
+  animation: wizardStepInForward var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+.wizardStepEnter[data-dir='backward'] {
+  animation: wizardStepInBackward var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+@keyframes wizardStepInForward {
+  from { opacity: 0; transform: translateX(8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes wizardStepInBackward {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
