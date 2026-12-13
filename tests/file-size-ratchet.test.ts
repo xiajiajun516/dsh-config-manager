@@ -47,7 +47,13 @@ const CEILINGS: Record<string, number> = {
   // 3796 → 3782（2026-12-13，SYNC-SCOPE-01 回线内）：档案名解析/来源判定、来源随 scope 下发、
   // 兜底留痕文案整体下沉到 src/sync/sync-scope-status.ts，宿主入口只留一处解析 + 三处调用；
   // 同时把「第二次 resolveProfileName 解析」换成复用同一次结果（值相同，少算一次回落链）。
-  'src/index.ts': 3782,
+  // 3782 → 3551（2026-12-13，下行拆分 S1）：`DshFileSystemFacade`（node:fs 端口 + home 根围栏，
+  // 零 @deepseek-ai 依赖）搬到 src/adapters/host/fs-facade.ts；index.ts 只留 import + 再导出保兼容。
+  // 3551 → 2854（2026-12-13，下行拆分 S2）：`DshSessionStoreFacade`（686 行，会话列举/归位/fork）
+  // 搬到 src/adapters/host/session-store-facade.ts，宿主依赖收成 `ServiceGetter` 结构端口。
+  // 2854 → 2669（2026-12-13，下行拆分 S3）：`DshPatchFileFacade`（162 行，patch 两层读写 + 生效链缓存）
+  // 搬到 src/adapters/host/patch-file-facade.ts；patch 方言接线守卫随之改指该文件（判据不变）。
+  'src/index.ts': 2669,
   // 2213 → 2209（2026-11-14，同步缺陷 P2）：待裁决的纯状态写入下沉到 src/sync/pending-merge.ts，
   // 引擎只留 3 行委托（recordPendingMerge / pendingMergeFor / writeMergeBaseline）。
   // 2209 → 2237（2026-11-25，issue #155 / D-4）：未落地分区不得回推 —— 纯逻辑全部下沉到

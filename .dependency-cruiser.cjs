@@ -92,6 +92,16 @@ module.exports = {
       to: { path: '^(react|react-dom|src/client/|src/ui/)' },
     },
     {
+      name: 'impl-layers-no-routes',
+      severity: 'error',
+      comment:
+        '实现层（adapters / sync / market / foreign）不得依赖 src/routes —— 路由是上层装配，' +
+        '下层依赖上层会破坏「adapters 可独立测试」的边界，并埋下循环依赖。' +
+        '需要共享的纯函数要下沉到 utils/core，routes 侧改 re-export 保持调用方不变。',
+      from: { path: '^src/(adapters|sync|market|foreign)/' },
+      to: { path: '^src/routes/' },
+    },
+    {
       name: 'dsh-package-placement',
       severity: 'error',
       comment:

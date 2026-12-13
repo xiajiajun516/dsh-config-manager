@@ -34,7 +34,7 @@ import { createHostRemoteReader } from './host-diff.ts'
 import type { HostCredentialPort } from './host-diff.ts'
 import { createSyncV2LocalReaders } from './local-readers.ts'
 import { SyncV2SourceError } from './sources.ts'
-import { executeRestorePlan, makeRestoreExecutor } from '../../../routes/route-support.ts'
+import { executeRestorePlan, makeRestoreExecutor } from '../../../core/restore/exec.ts'
 import { canonicalJsonBytes } from './section-scan.ts'
 
 /** 只依赖 `host.fs` 的这四个方法（home-relative）；其余字段不碰。 */

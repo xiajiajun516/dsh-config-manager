@@ -11,9 +11,9 @@
  * 判据只认 `facts.busy`：busy 时 `exists / match / ahead` 一条都不可信 —— 这次自检
  * 根本没拿到锁，一条 git 命令都没跑过。
  */
-import type { MsgFunc } from '../core/messages.ts'
-import { GitTransportError, busyMessageParams, type GitWorkDirFacts } from './git/git-transport.ts'
-import { readWorkdirLockHolder, WorkdirLockError } from '../utils/workdir-lock.ts'
+import type { MsgFunc } from '../../core/messages.ts'
+import { GitTransportError, busyMessageParams, type GitWorkDirFacts } from '../git/git-transport.ts'
+import { readWorkdirLockHolder, WorkdirLockError } from '../../utils/workdir-lock.ts'
 
 /** 重建模式：relink 非破坏；adopt 合并远端历史；reclone 删目录重克隆（调用方必须先取得用户确认）。 */
 export type WorkdirRebuildMode = 'relink' | 'adopt' | 'reclone'
