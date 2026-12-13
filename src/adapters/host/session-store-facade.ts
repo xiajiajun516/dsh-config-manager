@@ -29,7 +29,7 @@ import {
 } from '../../core/host-session-shapes.ts'
 import { zhMsg, type MsgFunc } from '../../core/messages.ts'
 import type { SessionMoveResult, SessionParentRelation, SessionRewriteResult, SessionStoreFacade } from '../../core/types.ts'
-import { errorMessage } from '../../routes/kit.ts'
+import { errorMessage } from '../../utils/error-message.ts'
 import { createLogger, type Logger } from '../../utils/logger.ts'
 import { isRecord } from '../../utils/guards.ts'
 import { isSameOrChild } from '../../utils/paths.ts'
