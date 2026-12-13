@@ -21,10 +21,18 @@ import { createPhaseController } from './phase.ts';
 import { evaluateRemoteSafety } from './safety-gate.ts';
 import type { RemoteObservation, SafetyRefusal } from './safety-gate.ts';
 import { planItemKey } from './types.ts';
-import type { GroupMode, SectionPlanItem, SyncDirection, TriggerSource } from './types.ts';
+import type { GroupMode, LandedObjectRecord, SectionPlanItem, SyncDirection, TriggerSource } from './types.ts';
 
-/** 一次执行的结果。抛错 = 失败；返回 skipped = 合法跳过（例如能力不支持需上层裁决）。 */
-export type SectionExecution = { status: 'succeeded' } | { status: 'skipped'; reason: string };
+/**
+ * 一次执行的结果。抛错 = 失败；返回 skipped = 合法跳过（例如能力不支持需上层裁决）。
+ *
+ * `landedObjects`（R1 冻结面，BUG-02 的接口）：执行单元必须按**对象**报落地结果，
+ * 上层基线只按这些记录推进。今日的执行器尚未填充它（可选），填充前调用方不得
+ * 用「分区 succeeded」推导出任何对象级基线。
+ */
+export type SectionExecution =
+  | { status: 'succeeded'; landedObjects?: readonly LandedObjectRecord[] }
+  | { status: 'skipped'; reason: string; landedObjects?: readonly LandedObjectRecord[] };
 
 /** 执行器拿到的上下文；`signal` 用于取消（取消后剩余项标记 skipped，不吞掉成功项）。 */
 export interface SectionExecutionContext {
@@ -76,6 +84,11 @@ export interface SyncRunResult {
   outcomes: SectionOutcome[];
   /** 已落地的执行单元：下一轮可以跳过（"成功者不重传"）。 */
   landed: SectionPlanItem[];
+  /**
+   * 逐对象落地记录（R1 冻结面，BUG-02）：本轮执行器如实报上来的对象级结果合集。
+   * 分区级 `landed` 只说明「没抛错」；**推进基线只认这一份**。
+   */
+  landedObjects?: readonly LandedObjectRecord[];
   /** 未落地：失败 + 跳过 + 被取消。**一律不推进基线**。 */
   notLanded: SectionPlanItem[];
   /** 本轮可推进基线的项 —— 只含 `landed`。 */
@@ -179,6 +192,7 @@ export function createSyncGroup(options: SyncGroupOptions): SyncGroup {
     const diagnostics: string[] = [];
     const outcomes: SectionOutcome[] = [];
     const landed: SectionPlanItem[] = [];
+    const landedObjects: LandedObjectRecord[] = [];
     const retries: RetryPlan[] = [];
 
     phase.to('detecting');
@@ -202,6 +216,7 @@ export function createSyncGroup(options: SyncGroupOptions): SyncGroup {
         verdict: 'CONFLICT',
         outcomes: [],
         landed: [],
+        landedObjects: [],
         notLanded: input.plan.map((item) => ({ sectionId: item.sectionId, providerId: item.providerId })),
         baselineAdvance: [],
         baselineComplete: false,
@@ -303,6 +318,10 @@ export function createSyncGroup(options: SyncGroupOptions): SyncGroup {
             skipReason: execution.reason,
           });
         }
+        // 逐对象记录只为**已落地**的执行单元收集：失败的单元即便报了记录也不得进基线。
+        if (execution.status === 'succeeded' && execution.landedObjects !== undefined) {
+          landedObjects.push(...execution.landedObjects);
+        }
       } catch (error) {
         const failure = classifyError(error);
         outcomes.push({
@@ -370,6 +389,7 @@ export function createSyncGroup(options: SyncGroupOptions): SyncGroup {
       verdict,
       outcomes,
       landed,
+      landedObjects,
       notLanded,
       baselineAdvance: landed.map((item) => ({ sectionId: item.sectionId, providerId: item.providerId })),
       baselineComplete: notLanded.length === 0,

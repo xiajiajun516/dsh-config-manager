@@ -161,6 +161,27 @@ export function pathBelongsToSection(path: ObjectPath, section: SectionId): bool
   return true;
 }
 
+/**
+ * 对象的**显式分区归属**（R1 冻结面：BUG-06 的消费面）。
+ *
+ * 今天归属只能由 `pathBelongsToSection` 从路径前缀反推，而 `pluginData` / `pluginFiles` /
+ * `pluginAssets` / `extras` 四个分区的对象根是同一条 `''`，于是互相串台：只推 `extras`
+ * 会把远端的 `pluginData` 对象纳入本分区，再按「本机没有 = 本机删了」把它们删掉。
+ *
+ * 归属的**持久化**由队列在 `ObjectEntry` 上落 `sectionId`（`model/manifest.ts`）；
+ * 执行层只读这一份，读不到就返回 `null`，由调用方退回路径判定 —— 绝不靠猜。
+ */
+export interface SectionTaggedObjectEntry extends ObjectEntry {
+  /** 对象所属分区。缺省 = 老清单没落该字段（此时必须退回路径判定）。 */
+  readonly sectionId?: SectionId;
+}
+
+/** 读对象的显式分区归属；没有就是 `null`（不是空串，也不猜）。 */
+export function sectionIdOfEntry(entry: ObjectEntry | SectionTaggedObjectEntry): SectionId | null {
+  const tagged = (entry as SectionTaggedObjectEntry).sectionId;
+  return typeof tagged === 'string' ? tagged : null;
+}
+
 function asLister(provider: SyncProvider): DetailedLister {
   const candidate = provider as Partial<DetailedLister>;
   if (typeof candidate.listDetailed !== 'function') {
