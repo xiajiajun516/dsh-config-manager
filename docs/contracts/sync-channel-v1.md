@@ -73,12 +73,14 @@ v2 通道的清单是 `ManifestV2`（`src/sync/v2/contracts.ts:70` 起，`schema
 |---|---|---|---|
 | `minTombstoneGeneration` | `number`（整数 ≥ 0） | 0 | **墓碑水位**：本清单保证「任何 `generation ≤ minTombstoneGeneration` 的墓碑，若不在 `tombstones` 里，都是本端按上限主动淘汰的，不是复活」。对端据此**不得**把「缺失」读成「复活尝试」 |
 
-四条实现口径（`src/sync/v2/model/manifest.ts`）：
+五条实现口径（`src/sync/v2/model/manifest.ts`）：
 
-1. **缺失即 0**：`tombstoneWatermarkOf`（`:54`）对缺失或形状不合法一律返回 0 —— 旧清单 = 从未淘汰过任何墓碑。读侧不抛错，真正的拒绝留到新写入侧的 `validateManifestV2`（`:310`，`requireInteger(..., 0)`）。
-2. **0 不是「未知」**：`validateTombstone` 强制墓碑 `generation ≥ 1`（`:363` 起 `requireInteger(..., 1)`），0 落在值域下界之外，因此它只能表示「没有任何墓碑被淘汰」。这是可证明安全的 fail-closed 默认，**不得**解释成「水位未知」。
-3. **只增不减**：`enforceTombstoneLimit` 把水位抬到 `max(上一轮水位, 被淘汰墓碑的最大 generation)`（`:706` 起）。
-4. **水位为 0 时不写出该字段**：序列化在 `minTombstoneGeneration === 0` 时省略（`:330`；规范化路径 `:411` 直接 `delete`）。所以「没淘汰过墓碑的清单」字节与加字段之前完全一致 —— 这是 byte-level 兼容的依据。
+1. **写侧：缺失即 0**：`tombstoneWatermarkOf`（`:54`）对缺失或形状不合法一律返回 0 —— 本机清单缺这个字段 = **我从没淘汰过任何墓碑**。写侧不抛错，形状校验留到 `validateManifestV2`（`:310`，`requireInteger(..., 0)`）。
+2. **写侧的 0 不是「未知」**：`validateTombstone` 强制墓碑 `generation ≥ 1`（`:363` 起 `requireInteger(..., 1)`），0 落在值域下界之外，因此它只能表示「没有任何墓碑被淘汰」。这是写侧可证明安全的默认。
+3. **读侧必须走 `tombstoneFloorOf`，缺失 = `null` = 水位未知**：`src/sync/v2/engine/landed-baseline.ts:302` 的 `tombstoneFloorOf` 对「字段缺失」返回 `null`，语义是**水位未知** —— 调用方必须按「无法判定是否被截断」保守处理，**绝不得当成 0，不得据此判「墓碑被合法淘汰」**。
+   **两侧口径故意不对称**：写侧 `tombstoneWatermarkOf(缺失) = 0`（我自己的清单，我知道自己没淘汰过）／读侧 `tombstoneFloorOf(缺失) = null`（对端的清单，我不能替它保证）。把读侧也当成 0，等于替对端宣称「它从没淘汰过」，会把真复活静默吞掉。
+4. **只增不减**：`enforceTombstoneLimit` 把水位抬到 `max(上一轮水位, 被淘汰墓碑的最大 generation)`（jsdoc `:706`，函数体 `:710` 起）。
+5. **水位为 0 时不写出该字段**：`validateManifestV2` 在 0 时返回**不含该键**的对象（`:330`）；序列化 `serializeManifestV2` 再显式 `delete` 一次（`:411`）。所以「没淘汰过墓碑的清单」字节与加字段之前完全一致 —— 这是 byte-level 兼容的依据。
 
 兼容矩阵（向后 / 向前 / 字节）见 `compat-matrix.md` §5.2。
 
