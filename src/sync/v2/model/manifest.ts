@@ -311,23 +311,23 @@ export function validateManifestV2(input: unknown): ManifestV2 {
   const minTombstoneGeneration =
     watermarkRaw === undefined ? 0 : requireInteger(watermarkRaw, 'minTombstoneGeneration', 0);
 
-  return Object.assign(
-    {
-      schema: MANIFEST_V2_SCHEMA,
-      schemaVersion: MANIFEST_V2_VERSION,
-      groupId,
-      generation,
-      parentGeneration,
-      createdAt,
-      deviceId,
-      providerId,
-      objects,
-      tombstones,
-      sections,
-      capabilitiesUsed,
-    } satisfies ManifestV2,
-    { minTombstoneGeneration },
-  );
+  const base = {
+    schema: MANIFEST_V2_SCHEMA,
+    schemaVersion: MANIFEST_V2_VERSION,
+    groupId,
+    generation,
+    parentGeneration,
+    createdAt,
+    deviceId,
+    providerId,
+    objects,
+    tombstones,
+    sections,
+    capabilitiesUsed,
+  } satisfies ManifestV2;
+  // 0 不写回对象：与序列化侧同一口径（省略 = 0）。写 0 会让「读→校验→再写」的往返
+  // 凭空多出一个键，既有基线快照测试的 `deepEqual` 就是这样炸的（BUG-04 回归）。
+  return minTombstoneGeneration === 0 ? base : Object.assign(base, { minTombstoneGeneration });
 }
 
 function validateObjectEntry(raw: unknown, path: ObjectPath): ObjectEntry {
@@ -402,9 +402,14 @@ function requireInteger(raw: unknown, where: string, min: number): number {
  * 数组不排序（顺序是语义，例如 `capabilitiesUsed` 的声明顺序）。
  */
 export function serializeManifestV2(manifest: ManifestV2): string {
-  // 水位**总是**写出去（缺失归一成 0）：清单字节是内容寻址与「有没有改动」的判据，
-  // 「有的清单有这一行、有的没有」会让同一语义的两份清单得到不同字节。
-  const normalized = { ...manifest, minTombstoneGeneration: tombstoneWatermarkOf(manifest) };
+  // 水位**只在 > 0 时写**（BUG-04 序列化口径，队长裁定 (b)）。理由两条：
+  // 1. 老清单字节兼容：旧对端生成的清单没有该键。恒写 `0` 会让同一语义的清单字节变掉，
+  //    升级后第一轮同步就凭空多出一次「清单变化」；省略 0 让新旧字节一致。
+  // 2. 省略即 0（`tombstoneWatermarkOf` 归一口径），语义不丢，只是不占字节。
+  const normalized: Record<string, unknown> = { ...manifest };
+  const floor = tombstoneWatermarkOf(manifest);
+  if (floor === 0) delete normalized['minTombstoneGeneration'];
+  else normalized['minTombstoneGeneration'] = floor;
   const text = `${JSON.stringify(sortKeysDeep(normalized), null, 2)}\n`;
   // 清单本身也是「一个对象」：超过单对象上限说明调用方塞进了不该进清单的东西，
   // 必须显式拒绝而不是把一份超限清单写进通道。按 UTF-8 字节计，不按字符数。

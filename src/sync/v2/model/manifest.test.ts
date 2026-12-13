@@ -19,6 +19,8 @@ import {
   writeManifestV2,
 } from './manifest.ts';
 import type { ManifestWithWatermark } from './manifest.ts';
+import { tombstoneWatermarkOf } from './manifest.ts';
+import { tombstoneFloorOf } from '../engine/landed-baseline.ts';
 import type { TombstoneMap } from './manifest.ts';
 
 const HASH_A = `sha256:${'a'.repeat(64)}`;
@@ -32,7 +34,7 @@ const SECTIONS_FIXTURE = {
   settings: { hash: HASH_A, objectCount: 1, encrypted: false },
 } as unknown as ManifestV2['sections'];
 
-function makeManifest(overrides: Partial<ManifestWithWatermark> = {}): ManifestWithWatermark {
+function makeManifest(overrides: Partial<ManifestV2> = {}): ManifestV2 {
   return {
     schema: 'dsh-sync-manifest',
     schemaVersion: 2,
@@ -48,10 +50,13 @@ function makeManifest(overrides: Partial<ManifestWithWatermark> = {}): ManifestW
     tombstones: {},
     sections: { ...SECTIONS_FIXTURE },
     capabilitiesUsed: ['list', 'read', 'write'],
-    // 水位总是写出去（缺失归一 0）：往返相等要靠它，见 serializeManifestV2 的注释。
-    minTombstoneGeneration: 0,
     ...overrides,
   };
+}
+
+/** 水位 = 0 时序列化**省略**该键（BUG-04 口径），故夹具默认不带它，需要时显式加。 */
+function withWatermark(floor: number): ManifestWithWatermark {
+  return { ...makeManifest(), minTombstoneGeneration: floor };
 }
 
 test('readManifestV2：合法清单往返（write → read）后逐字段相等', () => {
@@ -288,12 +293,14 @@ test('enforceTombstoneLimit（R-13）：按 at 淘汰最旧并报告 overflow；
 
   assert.throws(() => enforceTombstoneLimit(tombstones, -1), RangeError);
 });
-
 /* ------------------------------------------------------------------ BUG-04 墓碑水位（清单侧） */
 
-test('BUG-04 水位：minTombstoneGeneration 往返不丢；旧清单缺失按 0 处理（不静默填别的值）', () => {
-  const withWatermark = makeManifest({ minTombstoneGeneration: 7 });
-  const roundTrip = readManifestV2(writeManifestV2(withWatermark));
+test('BUG-04 水位：> 0 才写出该键、0 省略（老清单字节兼容）；> 0 往返不丢', () => {
+  const floor7 = withWatermark(7);
+  const parsed = JSON.parse(serializeManifestV2(floor7)) as Record<string, unknown>;
+  assert.equal(parsed['minTombstoneGeneration'], 7, '> 0 必须写出且值正确');
+
+  const roundTrip = readManifestV2(writeManifestV2(floor7));
   assert.equal(roundTrip.kind, 'ok');
   if (roundTrip.kind !== 'ok') return;
   assert.equal(
@@ -301,20 +308,32 @@ test('BUG-04 水位：minTombstoneGeneration 往返不丢；旧清单缺失按 0
     7,
     '水位必须往返（清单往返一次就丢字段，等于淘汰信息只活一轮）',
   );
+  assert.equal(tombstoneWatermarkOf(roundTrip.manifest), 7);
 
-  // 旧清单：字段缺失 ⇒ 0（= 从未淘汰过任何墓碑，安全默认）
-  const legacy = JSON.parse(serializeManifestV2(withWatermark)) as Record<string, unknown>;
-  delete legacy['minTombstoneGeneration'];
-  const readLegacy = readManifestV2(`${JSON.stringify(legacy)}\n`);
-  assert.equal(readLegacy.kind, 'ok');
-  if (readLegacy.kind !== 'ok') return;
-  assert.equal((readLegacy.manifest as ManifestWithWatermark).minTombstoneGeneration, 0);
+  // 0 ⇒ 键不出现。恒写 0 会让旧对端生成的同一份语义清单字节变掉，
+  // 升级后第一轮同步凭空多出一次「清单变化」。
+  const zero = JSON.parse(serializeManifestV2(makeManifest())) as Record<string, unknown>;
+  assert.ok(!('minTombstoneGeneration' in zero), '0 必须省略该键');
 
-  // 形状不合法必须拒：水位是「复活 vs 淘汰」的判据，读歪一次就把真复活吞了
+  const explicitZero = JSON.parse(serializeManifestV2(withWatermark(0))) as Record<string, unknown>;
+  assert.ok(!('minTombstoneGeneration' in explicitZero), '显式 0 同样省略（口径只看值）');
+});
+
+test('BUG-04 水位：字段缺失 ⇒ 校验不报错；写侧语义 = 0，远端守卫侧 = 未知', () => {
+  const text = serializeManifestV2(makeManifest());
+  const result = readManifestV2(text);
+  assert.equal(result.kind, 'ok', '缺失不是 corrupt：旧清单照常可读');
+  if (result.kind !== 'ok') return;
+  assert.equal(tombstoneWatermarkOf(result.manifest), 0, '写侧：缺失 = 从未淘汰过任何墓碑');
+  assert.equal(tombstoneFloorOf(result.manifest), null, '远端守卫侧：缺失 = 水位未知，不得当成 0');
+
   for (const bad of [-1, 1.5, '7', null]) {
-    const broken = { ...JSON.parse(serializeManifestV2(withWatermark)) as Record<string, unknown>, minTombstoneGeneration: bad };
-    const result = readManifestV2(`${JSON.stringify(broken)}\n`);
-    assert.equal(result.kind, 'corrupt', `minTombstoneGeneration=${JSON.stringify(bad)} 必须判 corrupt`);
+    const broken = { ...(JSON.parse(text) as Record<string, unknown>), minTombstoneGeneration: bad };
+    assert.equal(
+      readManifestV2(`${JSON.stringify(broken)}\n`).kind,
+      'corrupt',
+      `minTombstoneGeneration=${JSON.stringify(bad)} 必须判 corrupt`,
+    );
   }
 });
 
@@ -328,9 +347,8 @@ test('BUG-04 水位：enforceTombstoneLimit 必须返回 dropped/overflow 并把
   const trimmed = enforceTombstoneLimit(tombstones, 2);
   assert.equal(trimmed.overflow, true, '溢出必须被报告，不许静默截断');
   assert.deepEqual(trimmed.dropped, ['old.yml'], '淘汰了哪条必须回给调用方');
-  assert.equal(trimmed.minTombstoneGeneration, 900, '水位取已淘汰项的最大 generation（跨设备不可比但同一键可比）');
+  assert.equal(trimmed.minTombstoneGeneration, 900, '水位取已淘汰项的最大 generation');
 
-  // 只增不减：水位不会因为这次没溢出而回退
   const untouched = enforceTombstoneLimit(tombstones, TOMBSTONE_SOFT_LIMIT, 900);
   assert.equal(untouched.overflow, false);
   assert.deepEqual(untouched.dropped, []);
@@ -347,16 +365,13 @@ test('BUG-04 水位：mergeTombstonesThreeWay 不把「按上限淘汰」误报�
     'evicted.yml': { at: '2026-12-01T00:00:00.000Z', deviceId: 'device-1', generation: 5 },
   };
 
-  // 本地缺失且水位 = 5 ⇒ 认定淘汰，不报冲突（否则容量淘汰把用户永久钉在冲突页）
   const evicted = mergeTombstonesThreeWay(base, {}, remoteOnly, { localFloor: 5 });
   assert.equal(evicted.conflicts.length, 0, '水位覆盖的缺失不算复活');
   assert.ok(evicted.merged['evicted.yml'] !== undefined, '对端墓碑仍然保留（两侧收敛到删除）');
 
-  // 水位不够 ⇒ 仍是真复活，必须报冲突
   const realResurrection = mergeTombstonesThreeWay(base, {}, remoteOnly, { localFloor: 4 });
   assert.equal(realResurrection.conflicts.length, 1);
   assert.equal(realResurrection.conflicts[0]?.reason, 'resurrected');
 
-  // 不传 floors 时行为与旧版一致（向后兼容）
-  assert.equal(mergeTombstonesThreeWay(base, {}, remoteOnly).conflicts.length, 1);
+  assert.equal(mergeTombstonesThreeWay(base, {}, remoteOnly).conflicts.length, 1, '不传 floors 时与旧版一致');
 });
