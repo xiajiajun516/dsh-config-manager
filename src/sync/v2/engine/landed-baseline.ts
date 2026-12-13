@@ -89,39 +89,6 @@ export interface RemoteManifestBuildInput {
 }
 
 /**
- * 墓碑守卫结论（BUG-04 执行侧）。
- *
- * 删除语义只有一条合法路径：远端已提交清单里**显式存在**该路径的墓碑，且本机未相对基线改动。
- * 其余一切情形（无墓碑、墓碑历史被截断、本机改过）都必须 `refuse` 并转冲突 —— 零删除。
- */
-export type TombstoneGuardVerdict =
-  | { readonly kind: 'delete-allowed'; readonly tombstoneGeneration: number }
-  | {
-      readonly kind: 'refuse';
-      readonly reason: 'tombstone-missing' | 'tombstone-truncated' | 'local-modified';
-      readonly detail: string;
-    };
-
-/** 单个对象的墓碑守卫输入。 */
-export interface TombstoneGuardInput {
-  /** 远端已提交 manifest（`null` = 远端尚无清单）。 */
-  readonly remote: ManifestV2 | null;
-  /** 本机基线；`null` = 无祖先（按首次配对保守处理，不推断删除）。 */
-  readonly baseline: ManifestV2 | null;
-  readonly path: ObjectPath;
-  /** 本机该对象当前摘要（`null` = 本机此后无此对象）。 */
-  readonly localHash: ContentHash | null;
-}
-
-function notFrozenYet(what: string, owner: string): never {
-  throw new SyncTransportError(`${what} is not wired yet (R1-0 contract freeze; owner: ${owner})`, {
-    kind: 'protocol',
-    retryable: false,
-    code: 'not-implemented',
-  });
-}
-
-/**
  * 旧本机基线 + 本轮落地记录 ⇒ 新的本机基线。
  *
  * 推进规则只有四条，其余一律「基线不动」：
@@ -286,25 +253,19 @@ export function buildRemoteManifest(input: RemoteManifestBuildInput): ManifestV2
 }
 
 /**
- * 单个对象是否允许跟随远端删除。
- *
- * 空壳（R1-0）：实现由 BUG-04 执行侧接手（`executor.ts` 是唯一调用点）。
- */
-export function evaluateTombstoneGuard(_input: TombstoneGuardInput): TombstoneGuardVerdict {
-  return notFrozenYet('evaluateTombstoneGuard', 'BUG-04');
-}
-
-/**
  * 读远端清单的墓碑保留水位（`minTombstoneGeneration`）。
  *
- * 字段由队列落在 `ManifestV2` 上（`model/manifest.ts`）。未落盘的老清单返回 `null` = **水位未知**：
- * 调用方必须按「无法判定是否被截断」保守处理，绝不得当成 `0`（那等于宣称「从没截断过」）。
+ * 唯一职责：给执行侧的 `remoteTombstones.minTombstoneGeneration` 填值。
+ * 口径（`docs/contracts/compat-matrix.md` §5.2，故意与写侧不对称）：
+ * - 合法整数 ≥ 0 ⇒ 返回该值（`0` = 从未淘汰，照实返回 0，不折成 null）；
+ * - 字段缺失 / 类型不合法 ⇒ `null` = **水位未知**，调用方按「可能已被截断」保守处理，
+ *   **绝不得当成 0**（那等于宣称「从没截断过」，正是 PROBE-10 的入口）；
+ * - `manifest === null`（远端尚无清单）⇒ `null`。
  *
- * TODO(BUG-04)：`ManifestV2.minTombstoneGeneration` 落盘后改为直接读字段，删除本处 cast；
- * 缺字段仍返回 `null`，不得回落 `0`。
+ * 删除判定本身不在本文件：执行期唯一口径是 `executor.ts` 的 `evaluateRemoteDeletion`。
  */
 export function tombstoneFloorOf(manifest: ManifestV2 | null): number | null {
   if (manifest === null) return null;
-  const raw = (manifest as ManifestV2 & { minTombstoneGeneration?: unknown }).minTombstoneGeneration;
+  const raw: unknown = manifest.minTombstoneGeneration;
   return typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 ? raw : null;
 }

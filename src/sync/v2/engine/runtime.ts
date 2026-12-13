@@ -22,7 +22,7 @@ import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
 import type { SectionId } from '../../../schema/types.ts'
 import type { ManifestV2, SealedBlob, SyncProvider, SyncTask } from '../contracts.ts'
 import type { LandedObjectRecord } from '../coordinator/types.ts'
-import { advanceLocalBaseline, buildRemoteManifest } from './landed-baseline.ts'
+import { advanceLocalBaseline, buildRemoteManifest, tombstoneFloorOf } from './landed-baseline.ts'
 import type { SectionDigest } from './landed-baseline.ts'
 import type { RemoteObservation as OrchestratorObservation } from '../coordinator/safety-gate.ts'
 import type { SyncRunInput, SyncGroup, SyncRunResult } from '../coordinator/sync-group.ts'
@@ -47,7 +47,7 @@ import type { ProviderStackEncryption } from '../security/provider-stack.ts'
 import { createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
 import type { BaselineStore } from './baseline-store.ts'
 import { makeAdapterSectionSource } from './executor.ts'
-import type { LocalObjectChangeEvent, LocalSectionSource, SectionProgressEvent } from './executor.ts'
+import type { LocalObjectChangeEvent, LocalSectionSource, SectionProgressEvent, RemoteTombstoneFacts } from './executor.ts'
 import type { ScanScopeProvider } from './section-scan.ts'
 import { makeSyncV2Groups } from './groups.ts'
 import { createSyncV2LocalReaders } from './local-readers.ts'
@@ -306,7 +306,9 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     syncDir: options.syncDir,
     ...(options.now === undefined ? {} : { now: options.now }),
   })
-  const groups = makeSyncV2Groups({
+/** 执行前捕获的远端墓碑事实：`buildRequest` 里绑一次，整个任务期间由执行器按需读取。 */
+let activeRemoteTombstones: RemoteTombstoneFacts | undefined
+const groups = makeSyncV2Groups({
     providers: [provider],
     local,
     ...(options.objectsPrefix === undefined ? {} : { objectsPrefix: options.objectsPrefix }),
@@ -326,6 +328,9 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       await conflictStore.resolve(path)
     },
     onProgress: (event) => activeProgress?.(event),
+    // BUG-04：删除判定的事实来源只能是「执行前捕获的已提交远端清单」（DD-05）。
+    // 用 getter 而不是值：组/执行器在装配期就建好，而事实是**每轮**才有的。
+    remoteTombstones: () => activeRemoteTombstones,
   })
   // BUG-09：队列首开要回收崩溃残留；端口用 getter —— host.mutationLock 比 v2 引擎更晚赋值
   const queue = getSyncV2Queue(options.syncDir, { mutationLock: () => options.host.mutationLock })
@@ -397,6 +402,16 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     }
     // 观测先于基线：观测失败就别去读基线，避免「观测不可用」被后续步骤掩盖。
     const remote = await observe()
+    // BUG-04：把**执行前**这份已提交远端清单的墓碑事实绑给执行器（DD-05）。
+    // 观测不是 ok（missing / corrupt）就不给事实 —— 执行器按「无法证明删除」保守拒绝。
+    activeRemoteTombstones =
+      remote.status === 'ok'
+        ? {
+            tombstones: remote.manifest.tombstones,
+            // 读侧口径：字段缺失 ⇒ null = 水位未知（保守）；0 ⇒ 0 = 从未淘汰。
+            minTombstoneGeneration: tombstoneFloorOf(remote.manifest),
+          }
+        : undefined
     const baseline = await store.read(task.groupId)
     // 触发档的解析**只有一处**（`runner.ts` 的 `triggerOfTask`）：队列 payload 的形状由那个文件
     // 定义（写入方 `enqueueSyncTask` 也在这里），在运行时再写一份就等于两份口径，缺省值迟早漂。
@@ -635,6 +650,8 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
         throw error
       } finally {
         activeLocalChange = undefined
+        // 墓碑事实只在「本轮执行前那份观测」有效：留着会被下一轮误当成当前远端。
+        activeRemoteTombstones = undefined
       }
     },
     observe,

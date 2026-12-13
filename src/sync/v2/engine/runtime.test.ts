@@ -786,6 +786,115 @@ test('l) PROBE-03 反向断言：连续两次 pull 后，未推送的本机新�
   }
 })
 
+test('o) BUG-04：已提交墓碑 + 本机未改 ⇒ 允许跟随远端删除本机文件', async () => {
+  const shared = {
+    'settings/a.md': 'A0',
+    'settings/b.md': 'B0',
+    'settings/c.md': 'C0',
+    'settings/d.md': 'D0',
+  }
+  const kept = {
+    'settings/a.md': 'A0',
+    'settings/b.md': 'B0',
+    'settings/c.md': 'C0',
+  }
+  const local = mutableLocalSource(shared)
+  const baseline = snapshotOf(shared)
+  // 远端：d.md 已删，并留下**已提交墓碑**（generation 1 ≤ 基线 1）；4→3 只掉 25%，不触发安全门。
+  const remoteManifest = snapshotOf(kept, {
+    tombstones: { 'settings/d.md': { at: '2026-12-04T00:00:00.000Z', deviceId: 'device-remote', generation: 1 } },
+  })
+
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
+    { local: local.source },
+  )
+  const store = createBaselineStore({ syncDir: harness.dir })
+  await store.write('default', baseline)
+
+  try {
+    for (const [path, text] of Object.entries(kept)) harness.provider.seed(path, enc(text))
+    harness.provider.seed('manifest.json', writeManifestV2(remoteManifest))
+
+    await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
+    const report = await runtime.runOnce()
+    assert.equal(report.failed, 0, `有墓碑的删除不该失败 :: ${JSON.stringify(report)}`)
+    assert.equal(local.store.has('settings/d.md'), false, '有效墓碑 + 本机未改 ⇒ 才允许删本机')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('p) BUG-04：远端缺失但**没有墓碑** ⇒ 报冲突且本机零删除', async () => {
+  const shared = {
+    'settings/a.md': 'A0',
+    'settings/b.md': 'B0',
+    'settings/c.md': 'C0',
+    'settings/d.md': 'D0',
+  }
+  const kept = { 'settings/a.md': 'A0', 'settings/b.md': 'B0', 'settings/c.md': 'C0' }
+  const local = mutableLocalSource(shared)
+  const baseline = snapshotOf(shared)
+  // 远端 d.md 消失但 tombstones 为空：这是观测事故，不是删除意图。
+  const remoteManifest = snapshotOf(kept)
+
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
+    { local: local.source },
+  )
+  const store = createBaselineStore({ syncDir: harness.dir })
+  await store.write('default', baseline)
+
+  try {
+    for (const [path, text] of Object.entries(kept)) harness.provider.seed(path, enc(text))
+    harness.provider.seed('manifest.json', writeManifestV2(remoteManifest))
+
+    await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
+    const report = await runtime.runOnce()
+    assert.equal(report.failed, 1, `无墓碑的缺失必须报冲突 :: ${JSON.stringify(report)}`)
+    assert.equal(
+      new TextDecoder().decode(local.store.get('settings/d.md')),
+      'D0',
+      '无墓碑 ⇒ 一个字节都不许删（PROBE-10 反向断言）',
+    )
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('q) BUG-04：水位截断（baseline.generation < minTombstoneGeneration）⇒ 报冲突零删除', async () => {
+  const shared = {
+    'settings/a.md': 'A0',
+    'settings/b.md': 'B0',
+    'settings/c.md': 'C0',
+    'settings/d.md': 'D0',
+  }
+  const kept = { 'settings/a.md': 'A0', 'settings/b.md': 'B0', 'settings/c.md': 'C0' }
+  const local = mutableLocalSource(shared)
+  const baseline = snapshotOf(shared)
+  // 远端水位 5 > 基线代次 1：墓碑历史被截断，「没有墓碑」也可能只是被淘汰了。
+  const remoteManifest = snapshotOf(kept, { minTombstoneGeneration: 5 })
+
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
+    { local: local.source },
+  )
+  const store = createBaselineStore({ syncDir: harness.dir })
+  await store.write('default', baseline)
+
+  try {
+    for (const [path, text] of Object.entries(kept)) harness.provider.seed(path, enc(text))
+    harness.provider.seed('manifest.json', writeManifestV2(remoteManifest))
+
+    await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
+    const report = await runtime.runOnce()
+    assert.equal(report.failed, 1, `水位截断必须报冲突 :: ${JSON.stringify(report)}`)
+    assert.equal(new TextDecoder().decode(local.store.get('settings/d.md')), 'D0', '截断时不许静默删除')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
 test('m) pull 保留的本机编辑，下一轮必须走「单侧本机改 → push」，不得再进三方合并（永不收敛）', async () => {
   const shared = {
     'settings/a.md': 'A0',

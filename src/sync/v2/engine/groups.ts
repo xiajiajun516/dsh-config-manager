@@ -15,6 +15,7 @@ import {
   createSectionExecutor,
   type LocalObjectChangeEvent,
   type LocalSectionSource,
+  type RemoteTombstoneFacts,
   type SectionProgressEvent,
 } from './executor.ts'
 
@@ -37,6 +38,14 @@ export interface SyncV2GroupsOptions {
   readonly onPathConverged?: (path: ObjectPath) => Promise<void>
   /** 逐对象进度（由运行时把它接到「当前任务」上；见 `runtime.ts` 的 attachProgress）。 */
   readonly onProgress?: (event: SectionProgressEvent) => void
+  /**
+   * BUG-04：**执行前**捕获的远端墓碑事实（删除判定的唯一事实来源）。
+   *
+   * 用 getter 而不是值：组与执行器在装配期只建一次，而事实是**每轮**才有的
+   * （`runtime.ts` 在 `buildRequest` 里绑、轮末清）。没给 / getter 返回 undefined
+   * ⇒ 执行器按「无法证明远端真的删了」保守拒绝。
+   */
+  readonly remoteTombstones?: () => RemoteTombstoneFacts | undefined
 }
 
 export function makeSyncV2Groups(options: SyncV2GroupsOptions): (groupId: string) => SyncGroup | undefined {
@@ -50,6 +59,20 @@ export function makeSyncV2Groups(options: SyncV2GroupsOptions): (groupId: string
     ...(options.onConflict === undefined ? {} : { onConflict: options.onConflict }),
     ...(options.onPathConverged === undefined ? {} : { onPathConverged: options.onPathConverged }),
     ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
+    // BUG-04：执行器只认一份静态形状，而事实是每轮的 ⇒ 用 getter 转发，
+    // 每次读取都取当前那一轮的值（`facts === undefined` 时读取方按「无事实」保守拒绝）。
+    ...(options.remoteTombstones === undefined
+      ? {}
+      : {
+          remoteTombstones: {
+            get tombstones() {
+              return options.remoteTombstones?.()?.tombstones ?? {}
+            },
+            get minTombstoneGeneration() {
+              return options.remoteTombstones?.()?.minTombstoneGeneration ?? null
+            },
+          } satisfies RemoteTombstoneFacts,
+        }),
   })
   const groups = new Map<string, SyncGroup>()
   return (groupId: string): SyncGroup => {
