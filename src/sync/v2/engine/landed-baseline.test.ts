@@ -50,6 +50,42 @@ function landed(record: Partial<LandedObjectRecord> & { path: string }): LandedO
   } as LandedObjectRecord;
 }
 
+test('BUG-06：落地记录带 sectionId ⇒ 基线条目带上它；不带 ⇒ 字段不出现', () => {
+  const next = advanceLocalBaseline({
+    groupId: 'default',
+    previous: null,
+    landed: [
+      landed({
+        path: 'shared/a.json',
+        action: 'in-sync',
+        localHash: H('a'),
+        remoteHash: H('a'),
+        size: 10,
+        kind: 'file',
+        sectionId: 'pluginData',
+      }),
+      landed({
+        path: 'shared/b.json',
+        action: 'in-sync',
+        localHash: H('b'),
+        remoteHash: H('b'),
+        size: 10,
+        kind: 'file',
+      }),
+    ],
+    deviceId: 'device-a',
+    providerId: 'git',
+    capabilitiesUsed: [],
+    at: '2026-12-13T00:00:00.000Z',
+  });
+  assert.equal(next.objects['shared/a.json']?.sectionId, 'pluginData', '归属必须随落地记录进基线');
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(next.objects['shared/b.json'], 'sectionId'),
+    false,
+    '记录没带就不许凭空写该字段（读侧按未知回退前缀）',
+  );
+});
+
 test('未推送的本机新建绝不进基线（PROBE-03 反向断言）', () => {
   // 旧基线只有 A；本轮落地记录也只报了 A（in-sync）。
   // 本机另有 B（新建、未推送）——它不在 landed 里，就绝不能出现在新基线里。

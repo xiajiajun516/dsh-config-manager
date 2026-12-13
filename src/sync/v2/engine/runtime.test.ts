@@ -33,6 +33,7 @@ import { makeSyncV2Runtime } from './runtime.ts'
 import type { SyncV2RuntimeOptions } from './runtime.ts'
 import { createBaselineStore } from './baseline-store.ts'
 import type { LocalSectionSource } from './executor.ts'
+import { sectionIdOfEntry } from './executor.ts'
 import type { ObjectListOutcome } from '../providers/listing.ts'
 import type { SectionId } from '../../../schema/types.ts'
 
@@ -594,6 +595,31 @@ test('k) BUG-08：连续 3 次 CAS 冲突 ⇒ 抛 CONFLICT，远端/基线/队�
     assert.notEqual(after?.state, 'succeeded', '清单没提交成功，任务不许记成成功')
   } finally {
     await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('n) BUG-06 端到端：push 写出的远端清单自带 sectionId，读回后归属仍正确', async () => {
+  const { runtime, harness } = await makeHarness(fakeObserver(async () => ({ status: 'missing' })))
+  try {
+    await runtime.enqueue({ sections: ['settings'], direction: 'push' })
+    assert.equal((await runtime.runOnce()).succeeded, 1)
+
+    const bytes = harness.provider.peek('manifest.json')
+    assert.ok(bytes !== undefined, '首推必须写出远端清单')
+    const parsed = readManifestV2(bytes)
+    assert.equal(parsed.kind, 'ok')
+    if (parsed.kind !== 'ok') return
+
+    const entry = parsed.manifest.objects['settings/a.json']
+    assert.ok(entry !== undefined)
+    assert.equal(
+      entry.sectionId,
+      'settings',
+      '远端清单必须自带归属：对端读回来才不用靠路径前缀猜（四面同根会串台）',
+    )
+    assert.equal(sectionIdOfEntry(entry), 'settings', '清单往返之后归属仍然正确')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
   }
 })
 

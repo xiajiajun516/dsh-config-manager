@@ -166,6 +166,8 @@ export function advanceLocalBaseline(input: LocalBaselineAdvanceInput): Manifest
       kind: record.kind,
       ...(record.mode === undefined ? {} : { mode: record.mode }),
       ...(record.mtimeMs === undefined ? {} : { mtimeMs: record.mtimeMs }),
+      // BUG-06：落地记录带了分区就写进基线；没带就不写（读侧按「未知」回退路径前缀）。
+      ...(record.sectionId === undefined ? {} : { sectionId: record.sectionId }),
     };
     // 路径重新出现 ⇒ 撤销旧墓碑
     delete tombstones[record.path];
@@ -241,6 +243,8 @@ export function buildRemoteManifest(input: RemoteManifestBuildInput): ManifestV2
       kind: record.kind,
       ...(record.mode === undefined ? {} : { mode: record.mode }),
       ...(record.mtimeMs === undefined ? {} : { mtimeMs: record.mtimeMs }),
+      // BUG-06：远端清单必须带归属，否则对端读回来只能靠路径前缀猜（四面同根会串台）。
+      ...(record.sectionId === undefined ? {} : { sectionId: record.sectionId }),
     };
     // 路径重新出现 ⇒ 撤销旧墓碑
     delete tombstones[record.path];

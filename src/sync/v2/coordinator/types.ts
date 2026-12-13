@@ -87,4 +87,12 @@ export interface LandedObjectRecord {
   readonly kind?: 'file' | 'symlink';
   readonly mode?: number;
   readonly mtimeMs?: number;
+  /**
+   * 该对象所属分区（BUG-06）：执行上下文本来就知道自己在跑哪个分区，随落地记录一起上报，
+   * 由 `advanceLocalBaseline` / `buildRemoteManifest` 写进 `ObjectEntry.sectionId`。
+   *
+   * 缺失 = 该记录的来源不认识分区（外部构造的记录）；此时清单里不写该字段，
+   * 读侧按「未知」回退路径前缀，绝不猜一个默认分区。
+   */
+  readonly sectionId?: SectionId;
 }

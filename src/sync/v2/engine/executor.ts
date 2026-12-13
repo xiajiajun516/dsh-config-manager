@@ -452,6 +452,8 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           action,
           localHash,
           remoteHash,
+          // BUG-06：归属由执行上下文给出，不靠后续按路径反推。
+          sectionId: item.sectionId,
           ...(shape === undefined
             ? {}
             : {
