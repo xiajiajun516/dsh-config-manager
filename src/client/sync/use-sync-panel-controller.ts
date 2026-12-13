@@ -41,7 +41,7 @@ import type { SelectionSection } from '../../ui/selection-model.ts'
 import type { ExportPreviewResponse } from '../api.ts'
 import { useSyncPageTopState } from './use-sync-diff.ts'
 import { useSyncV2LiveProgress } from './use-sync-progress.ts'
-import { evaluateBaselineStaleness } from '../../ui/sync-v2/baseline-staleness.ts'
+import { evaluateBaselineStaleness } from '../../sync/baseline/staleness.ts'
 import type { BaselineStaleNotice } from './SyncChannelCard.tsx'
 
 /** P0-②：push 前预览弹窗的视图数据（持久化切片；非敏感，刷新后可恢复确认态） */
