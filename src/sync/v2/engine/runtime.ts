@@ -21,7 +21,7 @@ import { randomUUID } from 'node:crypto'
 import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
 import type { SectionId } from '../../../schema/types.ts'
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
-import type { ManifestV2, ObjectEntry, SyncProvider, SyncTask } from '../contracts.ts'
+import type { ManifestV2, ObjectEntry, SealedBlob, SyncProvider, SyncTask } from '../contracts.ts'
 import type { RemoteObservation as OrchestratorObservation } from '../coordinator/safety-gate.ts'
 import type { SyncRunInput, SyncGroup, SyncRunResult } from '../coordinator/sync-group.ts'
 import type { SyncDirection, TriggerSource } from '../coordinator/types.ts'
@@ -40,7 +40,9 @@ import { createSyncV2Ledger } from '../state/ledger.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
 import { writeGuarded } from '../providers/write-guard.ts'
 import type { ExpectedCurrent } from '../providers/write-guard.ts'
-import { isHostChannelEncrypted, resolveHostProviderSpec } from './host-diff.ts'
+import { isHostChannelEncrypted, resolveHostChannelCipher, resolveHostProviderSpec } from './host-diff.ts'
+import { wrapEncryptedProvider } from '../security/encrypted-provider.ts'
+import { wrapChunkedProvider } from '../providers/chunked-provider.ts'
 import { createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
 import type { BaselineStore } from './baseline-store.ts'
 import { makeAdapterSectionSource, pathBelongsToSection } from './executor.ts'
@@ -106,17 +108,21 @@ export interface SyncV2Runtime {
 function observerFor(
   spec: ProviderSpec,
   objectsPrefix: string | undefined,
+  openSealed?: (blob: SealedBlob) => Promise<Uint8Array>,
 ): CapabilityAwareObserver | undefined {
-  const prefix = objectsPrefix === undefined ? {} : { objectsPrefix }
+  const extra = {
+    ...(objectsPrefix === undefined ? {} : { objectsPrefix }),
+    ...(openSealed === undefined ? {} : { openSealed }),
+  }
   switch (spec.kind) {
     case 'git':
-      return createGitObserver({ ...spec, ...prefix })
+      return createGitObserver({ ...spec, ...extra })
     case 'webdav':
-      return createWebDavObserver({ ...spec, ...prefix })
+      return createWebDavObserver({ ...spec, ...extra })
     case 's3':
-      return createS3Observer({ ...spec, ...prefix })
+      return createS3Observer({ ...spec, ...extra })
     case 'gist':
-      return createGistObserver({ ...spec })
+      return createGistObserver({ ...spec, ...(openSealed === undefined ? {} : { openSealed }) })
     default:
       return undefined
   }
@@ -167,20 +173,31 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     credentials: options.credentials,
     ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
   })
-  if (encrypted) {
-    throw new SyncTransportError('sync v2 does not support encrypted channels yet; refusing plaintext sync', {
-      kind: 'config',
-      retryable: false,
-      code: 'encrypted-channel-unsupported',
-    })
-  }
-
   // 收窄一次、之后一律用 `spec`：闭包里对 `providerSpec` 的收窄不可靠（会被判 possibly null）。
   const spec = providerSpec
-  const provider = (options.providerFactory ?? createProvider)(spec)
+  let openSealed: ((blob: SealedBlob) => Promise<Uint8Array>) | undefined
+  let provider = (options.providerFactory ?? createProvider)(spec)
+  if (encrypted) {
+    const resolvedCipher = await resolveHostChannelCipher({
+      syncDir: options.syncDir,
+      credentials: options.credentials,
+      ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
+    })
+    if (resolvedCipher === null) {
+      throw new SyncTransportError('encrypted sync channel requires password in credentials slot', {
+        kind: 'auth',
+        retryable: false,
+        code: 'credential-missing',
+      })
+    }
+    openSealed = (blob) => resolvedCipher.cipher.open(blob)
+    provider = wrapEncryptedProvider(provider, resolvedCipher.cipher, resolvedCipher.keyId)
+  }
+  // Phase 4：在加密层外侧叠加 16 MiB 分块（先分块、再加密），避免超大对象触发 64 MiB 内存峰值
+  provider = wrapChunkedProvider(provider)
   const observer =
     options.observerFactory === undefined
-      ? observerFor(spec, options.objectsPrefix)
+      ? observerFor(spec, options.objectsPrefix, openSealed)
       : options.observerFactory(spec, options.objectsPrefix ?? '')
   const groupId = options.groupId ?? DEFAULT_BASELINE_GROUP
   const store: BaselineStore = createBaselineStore({

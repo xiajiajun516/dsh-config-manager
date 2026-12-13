@@ -44,8 +44,16 @@ import {
 } from '../../ui/sync-settings-view.ts'
 import type { SyncChannelSettingsPatch } from '../../ui/sync-settings-view.ts'
 import type { UiT } from '../../ui/i18n.ts'
-import { DEFAULT_SYNC_SESSIONS_LIMIT, autosyncEffectiveOptions, isManualOnlySyncSection, manualSyncOnlySectionIds, syncSectionGroups } from './sync-view.ts'
-import type { ChannelSyncState, SyncSectionOption } from './sync-view.ts'
+import {
+  DEFAULT_SYNC_SESSIONS_LIMIT,
+  GIST_LARGE_SECTION_HINT_KEY,
+  autosyncEffectiveOptions,
+  isManualOnlySyncSection,
+  isSectionUnsupportedOnChannel,
+  manualSyncOnlySectionIds,
+  syncSectionGroups,
+} from './sync-view.ts'
+import type { ChannelSyncState, SyncChannel, SyncSectionOption } from './sync-view.ts'
 import { SyncSecuritySection } from './SyncSecuritySection.tsx'
 import { AutosyncCard } from './AutosyncCard.tsx'
 import { AutoApplyPickerDialog } from './AutoApplyPickerDialog.tsx'
@@ -73,13 +81,15 @@ const SYNC_GROUP_TITLE_KEY: Record<ExportGroup, ConfigManagerKey> = {
  * 勾选与开关**即时生效并持久化**（与导出选择器一致的弹窗语义），因此底部只有「完成」——
  * 没有「取消」（取消会让用户以为改动被丢弃）。
  */
-export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName, catalog, catalogLoading = false, catalogError = null, sections, sessionsLimit, sessionsInclude, deletePlugins, installPlugins, sessionNode, sessionPending, sessionFailed, busy, settings, pendingMerge, onToggleSection, onSessionsLimit, onSessionsInclude, onTogglePluginSwitch, onToggleAutosync, onUpdateAutosyncInterval, onUpdateAutosyncOptions, onToggleEncrypt, onToggleIncludeSecrets, onPatchSettings, onPersistEncryptPassword, onPersistDecryptPassword, onClearSavedPassword, onClose }: {
+export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sectionName, catalog, catalogLoading = false, catalogError = null, sections, sessionsLimit, sessionsInclude, deletePlugins, installPlugins, sessionNode, sessionPending, sessionFailed, busy, settings, pendingMerge, onToggleSection, onSessionsLimit, onSessionsInclude, onTogglePluginSwitch, onToggleAutosync, onUpdateAutosyncInterval, onUpdateAutosyncOptions, onToggleEncrypt, onToggleIncludeSecrets, onPatchSettings, onPersistEncryptPassword, onPersistDecryptPassword, onClearSavedPassword, onClose }: {
   t: TranslateNS<'config-manager-sync'>
   /** ui 命名空间的翻译器（UiT）：分区描述与分组说明的**字典键**由它解析（英文界面零中文） */
   uiT: UiT
   /** config-manager 命名空间的翻译器：ContentPicker 的搜索/全选/合计文案来自它 */
   cmT: TranslateNS<'config-manager'>
   open: boolean
+  /** 当前弹窗所属同步通道（用于通道级能力前置拦截，如 Gist 禁选 attachments） */
+  channel?: SyncChannel
   /** 弹窗打开时定位到的初始页签（缺省回落 'content'；失败直达 'settings' 用） */
   initialTab?: SyncSettingsTab
   sectionName: (id: SectionId) => string
@@ -283,6 +293,7 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
 
   const handleSelectAllSyncSections = (): void => {
     for (const s of catalog) {
+      if (isSectionUnsupportedOnChannel(channel, s.id)) continue
       if (!sections.includes(s.id)) onToggleSection(s.id, true)
     }
   }
@@ -370,6 +381,7 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
                       </div>
                       {g.items.map((s) => {
                         const checked = sections.includes(s.id)
+                        const unsupportedOnChannel = isSectionUnsupportedOnChannel(channel, s.id)
                         const expandable = s.id === 'sessions' && checked
                         return (
                           <div key={s.id}>
@@ -391,12 +403,17 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
                               )}
                               <Checkbox
                                 checked={checked}
+                                disabled={unsupportedOnChannel && !checked}
                                 onChange={(next) => {
+                                  if (unsupportedOnChannel && next) return
                                   if (s.id === 'sessions' && next) setSessionsExpanded(true)
                                   onToggleSection(s.id, next)
                                 }}
                                 label={(
-                                  <span className={css.categoryItem} title={s.description}>
+                                  <span
+                                    className={css.categoryItem}
+                                    title={unsupportedOnChannel ? t(GIST_LARGE_SECTION_HINT_KEY) : s.description}
+                                  >
                                     {/* 分区显示名只经 sectionLabeler（禁止在本文件另建一套名字） */}
                                     <span className={css.categoryName}>{sectionName(s.id)}</span>
                                     {s.defaultIncluded && <Badge kind="ok">{t('mode.sectionRecommended')}</Badge>}

@@ -30,6 +30,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
+- **Sync v1 → v2 升级隔离与全套兼容性护栏落地**：Sync v2 远端默认启用独立命名空间（Git 独立分支 `dsh-sync-v2`、WebDAV/S3 `/v2` 隔离前缀、Gist `-v2` 前缀），防止老版本采纳拒收与双数据面分裂；v2 通道现已支持密码加密同步与 16 MiB 大对象自动分块，突破 64 MiB 单对象上限；同时新增前后端版本不一致重启提醒、Gist 通道附件分区前置禁选、三段式迁移受控重建出口与多设备旧版兼容过滤。
+  **Sync v1-to-v2 upgrade isolation and full compatibility guardrails**: Sync v2 now isolates remote storage by default (dedicated `dsh-sync-v2` Git branch, `/v2` prefix for WebDAV/S3, and `-v2` prefix for Gist) to prevent legacy `adopt` rejections and split-brain sync; v2 now supports password-encrypted channels and automatic 16 MiB object chunking beyond the 64 MiB cap, alongside host/UI version mismatch banners, upfront Gist attachment guards, three-phase migration reset exits, and multi-device legacy peer checks.
+
 - **同步 v2 单对象恢复现已支持 JSON 配置分区与远端拉取，同步页新增「最近同步操作」三段式精确撤销**：在「回到某一版」弹窗中可直接勾选明文 JSON 配置分区（如设置文件）与文件类对象逐项恢复，并在本机缺失时按校验和从远端通道拉取；同步页底部新增「最近同步操作」撤销入口，支持预览待恢复/删除/跳过清单后加锁执行，自动跳过同步后被修改的文件并保留恢复前安全副本。
   **Sync v2 single-object restore now exposes JSON config sections with remote fallback, plus a Recent Sync Operations three-phase undo entry**: the "Restore an earlier version" dialog now lists plaintext JSON config sections alongside file objects and falls back to verified remote reads when local snapshots are absent; the Sync page adds a Recent Sync Operations undo card that previews restores/deletions/skips and applies under lock without overwriting files modified since the sync.
 

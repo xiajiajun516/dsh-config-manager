@@ -339,6 +339,18 @@ export function gistSessionsRiskKey(channel: SyncChannel, sections: readonly Sec
 }
 
 /**
+ * 通道物理不支持的分区（Phase 1.4 / G-34）：
+ * Gist 通道单文件 JSON + base64 放大无法承载 `attachments`，推送必定硬失败，
+ * 因此在同步内容选择弹窗里前置拦截，不允许新勾选或被全选带入。
+ */
+export function isSectionUnsupportedOnChannel(
+  channel: SyncChannel | undefined,
+  sectionId: SectionId,
+): boolean {
+  return channel === 'gist' && sectionId === 'attachments'
+}
+
+/**
  * 按通道构造 `Record<SyncChannel, T>`（缺省值由 `make` 给出）。
  *
  * 为什么要有它：`{ git: …, webdav: … }` 这种手写字面量在加通道时会**静默少一项**

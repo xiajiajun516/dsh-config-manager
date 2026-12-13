@@ -68,6 +68,7 @@ export function SyncDialogsHost({ api, t, cmT, ctrl }: SyncDialogsHostProps) {
 
       <SyncSettingsDialog
         open={settingsOpen}
+        channel={state.channel}
         initialTab={settingsTab}
         t={t}
         cmT={cmT}

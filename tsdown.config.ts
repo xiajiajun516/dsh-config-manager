@@ -20,11 +20,15 @@
  *   client.js — no separate css asset is ever loaded);
  * - `clean: false` so tsdown never wipes the tsc-built host lib/.
  */
+import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { defineConfig } from 'tsdown'
 import type { Plugin } from 'rolldown'
 import { transform as transformCss } from 'lightningcss'
 import { loadCssBundle } from './scripts/css-bundle.mjs'
+
+/** 构建期注入客户端版本号（与 package.json 同源，供宿主/前端一致性校验）。 */
+const PKG_VERSION = String((JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { version?: unknown }).version ?? '')
 
 /** Loader id must match the package name (dsh-ssh uses "@linxin666/dsh-ssh"). */
 const LOADER_ID = 'dsh-config-manager'
@@ -96,6 +100,9 @@ export default defineConfig({
   format: 'cjs',
   platform: 'browser',
   target: 'es2022',
+  define: {
+    __DCM_CLIENT_VERSION__: JSON.stringify(PKG_VERSION),
+  },
   deps: {
     neverBundle: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime'],
     // lucide-react / @radix-ui/* are runtime `dependencies`, which tsdown would
