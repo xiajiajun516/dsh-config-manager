@@ -19,6 +19,7 @@ import { useMemo, useState } from 'react'
 
 import { redact } from '../../security/redaction.ts'
 import { Badge, Banner, Button, Checkbox, Stepper } from '../common/primitives/ui.tsx'
+import { PageFooter, Toolbar } from '../common/layout/index.ts'
 import { Collapse } from '../common/primitives/Motion.tsx'
 import { ExpandChevron } from '../common/primitives/Icon.tsx'
 import { toast } from '../common/feedback/toast-store.ts'
@@ -249,11 +250,11 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
     return (
       <div className={css.viewBody}>
         <Banner kind="ok">{t('syncflow.empty')}</Banner>
-        <div className={`${css.actionRow} ${css.resultFooter}`}>
+        <PageFooter>
           <Button disabled={busy} onClick={() => { void runCancel() }}>
             {t('common.close')}
           </Button>
-        </div>
+        </PageFooter>
       </div>
     );
   }
@@ -309,7 +310,7 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
 
             {/* 批量决策（快捷方式，一律 ghost —— primary 只留给弹窗底部真正的主操作「确认导入」）。
                 作用范围标在按钮行尾：能批量决策几项、错误项为什么只能逐项处理。 */}
-            <div className={css.actionRow}>
+            <Toolbar>
               <Button variant="ghost" disabled={busy || !bulkDecidable} onClick={() => { applyBulkDecision(keepLocalAll(items)) }}>
                 {t('syncflow.keepLocalAll')}
               </Button>
@@ -320,7 +321,7 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
                 {t('syncflow.bulkHint', { n: String(bulkCount) })}
                 {summary.error > 0 && <> · {t('syncflow.bulkErrorNote')}</>}
               </span>
-            </div>
+            </Toolbar>
 
             {/* 逐项差异列表（仅需人工决策的项）：**按分区聚合、可折叠**，与导入决策页同一个
                 `conflictGroup*` 外壳与同一套排序（见 src/ui/sync-confirm-groups.ts）。
@@ -467,27 +468,25 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
             )}
           </div>
         )}
-      <div className={`${css.actionRow} ${css.resultFooter}`}>
-        {!settled && (
+      <PageFooter
+        leading={!settled ? (
+          <Button disabled={busy} onClick={() => { void runCancel() }}>
+            {t('syncflow.cancel')}
+          </Button>
+        ) : undefined}
+      >
+        {!settled && stage === 'decide' && (
+          <Button variant="primary" disabled={busy || summary.adopted === 0} onClick={() => { setStage('confirm') }}>
+            {t('common.next')}
+          </Button>
+        )}
+        {!settled && stage === 'confirm' && (
           <>
-            {/* 分步导航（ghost）：primary 只留给当前屏真正的主操作 */}
-            {stage === 'decide' && (
-              <Button variant="primary" disabled={busy || summary.adopted === 0} onClick={() => { setStage('confirm') }}>
-                {t('common.next')}
-              </Button>
-            )}
-            {stage === 'confirm' && (
-              <>
-                <Button variant="ghost" disabled={busy} onClick={() => { setStage('decide') }}>
-                  {t('common.back')}
-                </Button>
-                <Button variant="primary" loading={phase === 'applying'} disabled={busy || summary.adopted === 0} onClick={() => { void runApply() }}>
-                  {t('syncflow.confirmImport')}
-                </Button>
-              </>
-            )}
-            <Button disabled={busy} onClick={() => { void runCancel() }}>
-              {t('syncflow.cancel')}
+            <Button variant="ghost" disabled={busy} onClick={() => { setStage('decide') }}>
+              {t('common.back')}
+            </Button>
+            <Button variant="primary" loading={phase === 'applying'} disabled={busy || summary.adopted === 0} onClick={() => { void runApply() }}>
+              {t('syncflow.confirmImport')}
             </Button>
           </>
         )}
@@ -496,7 +495,7 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
             {t('common.close')}
           </Button>
         )}
-      </div>
+      </PageFooter>
     </div>
   );
 }

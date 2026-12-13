@@ -96,63 +96,81 @@ export function SyncDiffDialog({ open, api, t, onClose }: SyncDiffDialogProps) {
         onClose={onClose}
       />
       <Modal.Body scroll>
-        {state.kind === 'loading' && <Spinner label={t('syncflow.diffLoading')} />}
-        {state.kind === 'failed' && state.stage === 'request-failed' && (
-          <>
-            <Banner kind="error">{t('syncflow.diffStageRequest')}</Banner>
-            {/* 诊断碎片是宿主/网络给的原文，渲染前过 redact（与全仓错误口径一致） */}
-            <div className={css.categoryDesc}>{redact(state.detail)}</div>
-          </>
-        )}
-        {state.kind === 'failed' && state.stage === 'shape-mismatch' && (
-          <Banner kind="error">{t('syncflow.diffStageShape', { status: String(state.status) })}</Banner>
-        )}
-        {state.kind === 'ready' && (
-          state.answer.available ? (
+        <div className={css.diffModalBody}>
+          {state.kind === 'loading' && (
+            <div className={css.diffLoading}>
+              <Spinner label={t('syncflow.diffLoading')} />
+            </div>
+          )}
+          {state.kind === 'failed' && state.stage === 'request-failed' && (
             <>
-              <SyncDiffView
-                view={state.answer.data}
-                filter={filter}
-                onFilter={setFilter}
-                onInspectConflict={(path) => { void inspectConflict(path) }}
-                t={t}
-              />
-              {conflictState.kind === 'loading' && <Spinner label={conflictState.path} />}
-              {conflictState.kind === 'error' && (
-                <Banner kind="error">{redact(conflictState.message)}</Banner>
-              )}
-              {conflictState.kind === 'ready' && (
-                conflictState.answer.available ? (
-                  <div className={css.conflictDetail}>
-                    <div className={css.conflictPreviewRow}>
-                      <span className={css.conflictPreviewLabel}>{t('syncflow.conflictObjectLevel')}</span>
-                      <span className={css.mono}>{redact(conflictState.answer.data.path)}</span>
-                    </div>
-                    <div className={css.conflictPreviewRow}>
-                      <span className={css.conflictPreviewLabel}>{t('syncflow.conflictLocal')}</span>
-                      <span className={css.mono}>{conflictState.answer.data.local?.hash ?? '—'}</span>
-                    </div>
-                    <div className={css.conflictPreviewRow}>
-                      <span className={css.conflictPreviewLabel}>{t('syncflow.conflictRemote')}</span>
-                      <span className={css.mono}>{conflictState.answer.data.remote?.hash ?? '—'}</span>
-                    </div>
-                    <div className={css.conflictPreviewRow}>
-                      <span className={css.conflictPreviewLabel}>{t('syncflow.conflictAncestor')}</span>
-                      <span className={css.mono}>{conflictState.answer.data.ancestor?.hash ?? '—'}</span>
-                    </div>
+              <Banner kind="error">{t('syncflow.diffStageRequest')}</Banner>
+              {/* 诊断碎片是宿主/网络给的原文，渲染前过 redact（与全仓错误口径一致） */}
+              <div className={css.categoryDesc}>{redact(state.detail)}</div>
+            </>
+          )}
+          {state.kind === 'failed' && state.stage === 'shape-mismatch' && (
+            <Banner kind="error">{t('syncflow.diffStageShape', { status: String(state.status) })}</Banner>
+          )}
+          {state.kind === 'ready' && (
+            state.answer.available ? (
+              <>
+                <SyncDiffView
+                  view={state.answer.data}
+                  filter={filter}
+                  onFilter={setFilter}
+                  onInspectConflict={(path) => { void inspectConflict(path) }}
+                  t={t}
+                />
+                {conflictState.kind === 'loading' && (
+                  <div className={css.diffLoading}>
+                    <Spinner label={conflictState.path} />
                   </div>
-                ) : (
-                  <SyncV2UnavailableNote answer={conflictState.answer} t={t} />
-                )
-              )}
-            </>
-          ) : (
-            <>
-              <Banner kind="warn">{t('syncflow.diffStageData')}</Banner>
-              <SyncV2UnavailableNote answer={state.answer} t={t} />
-            </>
-          )
-        )}
+                )}
+                {conflictState.kind === 'error' && (
+                  <Banner kind="error">{redact(conflictState.message)}</Banner>
+                )}
+                {conflictState.kind === 'ready' && (
+                  conflictState.answer.available ? (
+                    <div className={css.diffConflictCard}>
+                      <div className={css.diffConflictRow}>
+                        <span className={css.diffConflictLabel}>{t('syncflow.conflictObjectLevel')}</span>
+                        <span className={`${css.mono} ${css.diffConflictValue}`} title={redact(conflictState.answer.data.path)}>
+                          {redact(conflictState.answer.data.path)}
+                        </span>
+                      </div>
+                      <div className={css.diffConflictRow}>
+                        <span className={css.diffConflictLabel}>{t('syncflow.conflictLocal')}</span>
+                        <span className={`${css.mono} ${css.diffConflictValue}`} title={conflictState.answer.data.local?.hash ?? '—'}>
+                          {conflictState.answer.data.local?.hash ?? '—'}
+                        </span>
+                      </div>
+                      <div className={css.diffConflictRow}>
+                        <span className={css.diffConflictLabel}>{t('syncflow.conflictRemote')}</span>
+                        <span className={`${css.mono} ${css.diffConflictValue}`} title={conflictState.answer.data.remote?.hash ?? '—'}>
+                          {conflictState.answer.data.remote?.hash ?? '—'}
+                        </span>
+                      </div>
+                      <div className={css.diffConflictRow}>
+                        <span className={css.diffConflictLabel}>{t('syncflow.conflictAncestor')}</span>
+                        <span className={`${css.mono} ${css.diffConflictValue}`} title={conflictState.answer.data.ancestor?.hash ?? '—'}>
+                          {conflictState.answer.data.ancestor?.hash ?? '—'}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <SyncV2UnavailableNote answer={conflictState.answer} t={t} />
+                  )
+                )}
+              </>
+            ) : (
+              <>
+                <Banner kind="warn">{t('syncflow.diffStageData')}</Banner>
+                <SyncV2UnavailableNote answer={state.answer} t={t} />
+              </>
+            )
+          )}
+        </div>
       </Modal.Body>
       <Modal.Footer>
         <Button variant="ghost" onClick={retry}>{t('syncflow.diffRetry')}</Button>

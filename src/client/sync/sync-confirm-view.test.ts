@@ -77,7 +77,7 @@ test('SCV-8 确认页不再被弹窗包裹：页面骨架 + 底部固定操作�
   assert.ok(!source.includes('<Modal'), '不得再渲染 Modal（黑底与 85vh 限高的来源）');
   assert.ok(!source.includes('maxHeight'), '不得给正文写死高度上限');
   assert.ok(source.includes('className={css.viewBody}'), '改用页面骨架 viewBody（与导出/导入同一套）');
-  assert.ok(source.includes('`${css.actionRow} ${css.resultFooter}`'), '底部操作栏固定在面板底部');
+  assert.ok(source.includes('<PageFooter'), '底部操作栏使用 PageFooter 固定在面板底部');
 });
 
 test('SCV-9 分区组之间间距来自 conflictList（不再用带底色与限高的 confirmScroll）', () => {

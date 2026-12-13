@@ -9,7 +9,7 @@
  * 一旦它被折进「无差异」或别的类，用户就会把「读不了」读成「没变化」——同步域里这是会推错东西的。
  */
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, Card, Empty, Segmented } from '../common/primitives/ui.tsx'
+import { Badge, Banner, Button, Empty, Segmented, StatusDot } from '../common/primitives/ui.tsx'
 import css from '../config-manager.module.css'
 import type { SyncKey } from './sync-locales.ts'
 import type { SyncV2DiffClass, SyncV2DiffView } from '../../ui/sync-v2/read-models.ts'
@@ -17,6 +17,7 @@ import {
   diffEmpty,
   diffGroups,
   diffUnknownCount,
+  splitDiffPath,
   visibleDiffFilterItems,
   type SyncDiffFilter,
 } from '../../ui/sync-diff.ts'
@@ -66,22 +67,24 @@ export function SyncDiffView({ view, filter, onFilter, onInspectConflict, t }: S
   const unknownCount = diffUnknownCount(view)
   return (
     <>
-      <div className={css.statRow}>
+      <div className={css.diffSummaryBar}>
         <Badge kind="info">{t('syncflow.diffTotal', { n: String(view.total) })}</Badge>
         <span className={css.categoryDesc}>{t('syncflow.diffReadOnly')}</span>
       </div>
       {/* 只渲染计数非 0 的类（AGENTS §2：不改变决定的界面元素一律删）；
           `all` 恒在。计数为 0 的类，引擎有生产者时它自己会出现 */}
-      <Segmented
-        items={visibleDiffFilterItems(view).map((item) => ({
-          id: item.id,
-          label: t(filterLabelKey(item.id)),
-          count: item.count,
-        }))}
-        active={filter}
-        onChange={(id) => { if (id !== filter) onFilter(id as SyncDiffFilter) }}
-        ariaLabel={t('syncflow.diffFilterLabel')}
-      />
+      <div className={css.diffFilterBar}>
+        <Segmented
+          items={visibleDiffFilterItems(view).map((item) => ({
+            id: item.id,
+            label: t(filterLabelKey(item.id)),
+            count: item.count,
+          }))}
+          active={filter}
+          onChange={(id) => { if (id !== filter) onFilter(id as SyncDiffFilter) }}
+          ariaLabel={t('syncflow.diffFilterLabel')}
+        />
+      </div>
       {/* 「无法判定」必须显式说出来：它不等于「没有差异」。0 条时不出，免得占版面 */}
       {unknownCount === 0 ? null : (
         <Banner kind="warn">{t('syncflow.diffUnknownHint', { n: String(unknownCount) })}</Banner>
@@ -89,28 +92,43 @@ export function SyncDiffView({ view, filter, onFilter, onInspectConflict, t }: S
       {empty !== null ? (
         <Empty>{empty === 'no-diff' ? t('syncflow.diffNoEntry') : t('syncflow.diffFilterEmpty')}</Empty>
       ) : (
-        <div className={css.planScroll}>
-          {groups.map((group) => (
-            <Card key={group.cls}>
-              <div className={css.groupHeader}>
-                <span className={css.groupLabel}>{t(CLASS_LABEL_KEYS[group.cls])}</span>
-                <Badge kind={classTone(group.cls)}>{String(group.entries.length)}</Badge>
-              </div>
-              <ul className={css.reportList}>
-                {group.entries.map((entry) => (
-                  <li key={entry.path}>
-                    {/* 对象路径是硬事实，等宽显示；不做脱敏以外的任何改写（路径本身不含凭据值） */}
-                    <span className={css.mono}>{entry.path}</span>
-                    {group.cls === 'conflict' && onInspectConflict !== undefined ? (
-                      <Button variant="ghost" onClick={() => { onInspectConflict(entry.path) }}>
-                        {t('syncflow.conflictObjectLevel')}
-                      </Button>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          ))}
+        <div className={css.diffGroupList}>
+          {groups.map((group) => {
+            const tone = classTone(group.cls)
+            return (
+              <section key={group.cls} className={css.diffGroupCard} data-tone={tone}>
+                <div className={css.diffGroupHead}>
+                  <StatusDot kind={tone} />
+                  <span className={css.diffGroupTitle}>{t(CLASS_LABEL_KEYS[group.cls])}</span>
+                  <Badge kind={tone}>{String(group.entries.length)}</Badge>
+                </div>
+                <ul className={css.diffEntryList}>
+                  {group.entries.map((entry) => {
+                    const { dir, name } = splitDiffPath(entry.path)
+                    return (
+                      <li key={entry.path} className={css.diffEntryRow}>
+                        {/* 对象路径是硬事实，等宽显示；不做脱敏以外的任何改写（路径本身不含凭据值） */}
+                        <span className={css.diffEntryPath} title={entry.path}>
+                          {dir !== '' ? <span className={css.diffEntryDir}>{dir}</span> : null}
+                          <span className={css.diffEntryName}>{name}</span>
+                        </span>
+                        {group.cls === 'conflict' && onInspectConflict !== undefined ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className={css.diffEntryAction}
+                            onClick={() => { onInspectConflict(entry.path) }}
+                          >
+                            {t('syncflow.conflictObjectLevel')}
+                          </Button>
+                        ) : null}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </section>
+            )
+          })}
         </div>
       )}
     </>

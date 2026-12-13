@@ -156,6 +156,13 @@
   max-height: 300px;
 }
 
+/* 页内下钻模式且无修复计划面板打开时，释放高度上限以填满画布剩余空间 */
+.snapshotList.shScroll.shScrollInline {
+  flex: 1 1 auto;
+  min-height: 180px;
+  max-height: none;
+}
+
 .shRow {
   display: flex;
   flex-direction: column;
@@ -312,4 +319,26 @@
   overflow-wrap: anywhere;
   font-size: var(--cm-fs-meta);
   color: var(--cm-text-2);
+}
+
+/* 下钻页内的离线命令折叠块：次级信息默认收起，不抢占主列表高度 */
+.shOfflineCard {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+  flex: none;
+}
+
+.shOfflineHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shCommandsInline {
+  margin: 8px 0 0;
+  background: var(--cm-bg-base);
 }

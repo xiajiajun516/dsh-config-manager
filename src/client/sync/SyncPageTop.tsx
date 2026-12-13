@@ -13,7 +13,7 @@
  */
 import type { TranslateNS } from '../client-types.ts'
 import { Badge, Banner, Button, Card, Spinner } from '../common/primitives/ui.tsx'
-import { PageHeader } from '../common/layout/index.ts'
+import { SectionCard, Toolbar } from '../common/layout/index.ts'
 import { StatTile, StatTiles } from '../common/controls/index.ts'
 import { RefreshIcon } from '../common/primitives/Icon.tsx'
 import { redact } from '../../security/redaction.ts'
@@ -80,14 +80,13 @@ export function SyncPageTop({
   refreshing,
   configured,
 }: SyncPageTopProps) {
+  const headlineStr = headlineText(headline, t)
+  const showTopBar = headlineStr !== undefined || configured
   return (
     <>
-      <PageHeader
-        title={t('section.label')}
-        {...(headlineText(headline, t) === undefined ? {} : { description: headlineText(headline, t) })}
-        tooltip={t('section.description')}
-        {...(configured ? {
-          actions: (
+      {showTopBar && (
+        <Toolbar
+          trailing={configured ? (
             <button
               type="button"
               className={css.iconBtn}
@@ -99,9 +98,13 @@ export function SyncPageTop({
             >
               {refreshing ? <Spinner decorative /> : <RefreshIcon size={16} />}
             </button>
-          ),
-        } : {})}
-      />
+          ) : undefined}
+        >
+          {headlineStr !== undefined && (
+            <span className={css.hint} title={t('section.description')}>{headlineStr}</span>
+          )}
+        </Toolbar>
+      )}
       {/* 页面级提示条（SY-08）：常驻到事实变化，不走 toast ——
           失败与待裁决都不是「一闪而过」的事，用户可能几分钟后才回来看这一页。 */}
       {alerts.map((alert) => alert.kind === 'conflict' ? (
@@ -135,21 +138,20 @@ export function SyncPageTop({
         </Card>
       )}
       {overview.kind === 'ready' && (
-        <Card>
-          <div className={css.cardTitleRow}>
-            <span className={css.groupLabel}>{t('v2.dashboard.title')}</span>
-            {overview.pending > 0
-              ? <Badge kind="warn">{t('syncflow.pendingCount', { n: String(overview.pending) })}</Badge>
-              : overview.total === 0
-                ? <Badge kind="ok">{t('syncflow.upToDate')}</Badge>
-                : null}
-          </div>
+        <SectionCard
+          title={t('v2.dashboard.title')}
+          badge={overview.pending > 0
+            ? <Badge kind="warn">{t('syncflow.pendingCount', { n: String(overview.pending) })}</Badge>
+            : overview.total === 0
+              ? <Badge kind="ok">{t('syncflow.upToDate')}</Badge>
+              : undefined}
+        >
           <StatTiles emph columns={4}>
             {overview.tiles.map((tile) => (
               <StatTile key={tile.id} value={tile.count} label={t(TILE_LABEL_KEY[tile.id])} />
             ))}
           </StatTiles>
-        </Card>
+        </SectionCard>
       )}
       {/* 三档「说得出哪里没说成话」：请求 / 形状 / 数据面，与差异预览弹窗同一套口径，
           因为下一步处置不同（重试 / 查宿主版本与代理 / 看原因码）。 */}

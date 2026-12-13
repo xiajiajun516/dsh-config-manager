@@ -104,3 +104,10 @@ export function diffEmpty(view: SyncV2DiffView, filter: SyncDiffFilter): SyncDif
 export function diffUnknownCount(view: SyncV2DiffView): number {
   return view.byClass.unknown
 }
+
+/** 将对象路径拆成「目录前缀（含末尾分隔符）」与「文件名」，便于列表弱化目录、突出文件名。 */
+export function splitDiffPath(path: string): { readonly dir: string; readonly name: string } {
+  const idx = path.lastIndexOf('/')
+  if (idx < 0 || idx === path.length - 1) return { dir: '', name: path }
+  return { dir: path.slice(0, idx + 1), name: path.slice(idx + 1) }
+}

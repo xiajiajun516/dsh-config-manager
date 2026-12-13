@@ -16,6 +16,7 @@ import {
   diffGroups,
   diffUnknownCount,
   isSyncDiffFilter,
+  splitDiffPath,
 } from './sync-diff.ts'
 
 /** 一份六类齐活的真实投影（走 `projectDiff`，不用手写 byClass，免得测出假数据）。 */
@@ -109,4 +110,15 @@ test('D-07 byClass 恒含六个键（模型不需要「缺键补 0」的兜底�
   assert.equal(Object.keys(VIEW.byClass).length, 6)
   assert.equal(Object.keys(EMPTY_VIEW.byClass).length, 6)
   for (const count of Object.values(EMPTY_VIEW.byClass)) assert.equal(count, 0)
+})
+
+test('D-08 splitDiffPath：拆目录前缀与文件名且拼接恒等于原路径', () => {
+  assert.deepEqual(splitDiffPath('ai/providers.json'), { dir: 'ai/', name: 'providers.json' })
+  assert.deepEqual(splitDiffPath('a/b/c.json'), { dir: 'a/b/', name: 'c.json' })
+  assert.deepEqual(splitDiffPath('settings.json'), { dir: '', name: 'settings.json' })
+  assert.deepEqual(splitDiffPath('dir/'), { dir: '', name: 'dir/' })
+  for (const sample of ['ai/providers.json', 'a/b/c.json', 'settings.json', 'dir/']) {
+    const parts = splitDiffPath(sample)
+    assert.equal(parts.dir + parts.name, sample)
+  }
 })

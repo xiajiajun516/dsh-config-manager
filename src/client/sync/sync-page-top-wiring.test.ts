@@ -51,12 +51,12 @@ test('P-01 页头与概览是视图：无状态、无定时器、不发请求', 
 })
 
 test('P-02 复用布局与控件原语，不自绘页面骨架', () => {
-  assert.match(PAGE_TOP_CODE, /from '\.\.\/common\/layout\/index\.ts'/, '页头必须走 layout 原语')
-  assert.match(PAGE_TOP_CODE, /<PageHeader\b/)
-  assert.match(PAGE_TOP_CODE, /<Card>/)
+  assert.match(PAGE_TOP_CODE, /from '\.\.\/common\/layout\/index\.ts'/, '顶部状态栏与概览卡必须走 layout 原语')
+  assert.match(PAGE_TOP_CODE, /<Toolbar\b/)
+  assert.match(PAGE_TOP_CODE, /<SectionCard\b/)
   assert.match(PAGE_TOP_CODE, /from '\.\.\/common\/controls\/index\.ts'/, '四格必须走 controls 原语')
   assert.match(PAGE_TOP_CODE, /<StatTiles\b/)
-  // 不自绘 statusSpacer（PageHeader 内部已给）
+  // 不自绘 statusSpacer（Toolbar 内部已给）
   assert.doesNotMatch(PAGE_TOP_CODE, /statusSpacer/)
 })
 

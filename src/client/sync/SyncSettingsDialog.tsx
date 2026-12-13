@@ -29,6 +29,7 @@ import type { ChangeEvent } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { SectionId } from '../../schema/types.ts'
 import { Badge, Banner, Button, Checkbox, Empty, Switch } from '../common/primitives/ui.tsx'
+import { SearchInput } from '../common/controls/index.ts'
 import { ExpandChevron } from '../common/primitives/Icon.tsx'
 import { Collapse } from '../common/primitives/Motion.tsx'
 import type { ConfigManagerKey } from '../locales.ts'
@@ -345,12 +346,11 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
           <div className={css.pickerModalBody}>
             <div className={css.pickerRoot}>
               <div className={css.pickerToolbar}>
-                <input
-                  type="search"
-                  className={css.input}
+                <SearchInput
                   value={contentQuery}
+                  onChange={setContentQuery}
                   placeholder={cmT('picker.search')}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => { setContentQuery(e.target.value) }}
+                  label={cmT('picker.search')}
                 />
                 <Button size="sm" onClick={handleSelectAllSyncSections}>{cmT('picker.selectAll')}</Button>
                 <Button size="sm" onClick={handleResetDefaultSyncSections}>{cmT('backupSchedule.sectionsResetDefault')}</Button>
