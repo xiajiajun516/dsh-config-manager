@@ -192,6 +192,12 @@ export interface MergePreview {
   pluginRemovals?: { name: string; version: string }[];
   /** 远端删了、本机却改过 → 不删，等人工裁决（与 conflict 清单同语义，这里为插件专列） */
   pluginRemovalConflicts?: { name: string; ancestorVersion: string; localVersion: string }[];
-  /** 考察过但没删的条目及原因（含开关关闭 = 'switch-off'，界面据此如实说明） */
-  pluginRemovalSkipped?: { name: string; reason: string }[];
+  /**
+   * 考察过但没删的条目及原因（含开关关闭 = 'switch-off'，界面据此如实说明）。
+   *
+   * issue #176：`ancestorVersion` / `localVersion` 是**可选**字段（与 `sync/plugin-removals.ts`
+   * 的 `PluginRemovalKept` 逐字一致），只在那一侧确实有版本时出现 —— 缺字段 = 不知道，不是「0」。
+   * 保留项的展示模型见 `ui/plugin-kept-view.ts`（4 类逐条 + still-in-remote 一句汇总）。
+   */
+  pluginRemovalSkipped?: { name: string; reason: string; ancestorVersion?: string; localVersion?: string }[];
 }

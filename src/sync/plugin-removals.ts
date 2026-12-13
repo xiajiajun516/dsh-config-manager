@@ -51,6 +51,24 @@ export interface PluginRemoval {
 /** 未删的原因：每一条都要能对用户解释（报告里逐项列出，绝不静默跳过）。 */
 export type PluginRemovalKeptReason = 'still-in-remote' | 'self' | 'bundles-only' | 'not-installed' | 'switch-off';
 
+/**
+ * 一条「考察过但没删」的记录（issue #176：界面要能回答「为什么没删这个插件」）。
+ *
+ * 版本字段是**可选且只在能证明时出现**：
+ *  - `ancestorVersion` = 祖先快照里该条目的版本；
+ *  - `localVersion` = 本机已装版本（`not-installed` 时本机没有这个包，于是**没有**该字段 ——
+ *    绝不拿远端版本或空串顶替）。
+ * 两者相等时也照实带上（数据层不替展示层决定「要不要画箭头」，那是 `ui/plugin-kept-view.ts` 的事）；
+ * 版本方向（`0.5.1 → 0.5.3`）只可能来自本机改过版本的情形，那些条目按判据落 `conflicts`，
+ * 见 `PluginRemovalConflict`。
+ */
+export interface PluginRemovalKept {
+  name: string;
+  reason: PluginRemovalKeptReason;
+  ancestorVersion?: string;
+  localVersion?: string;
+}
+
 export interface PluginRemovalConflict {
   name: string;
   reason: 'version-changed';
@@ -78,7 +96,7 @@ export interface PluginRemovalPlan {
   /** 本机改过、远端删了 → 交人裁决（不删也不静默保留） */
   conflicts: PluginRemovalConflict[];
   /** 考察过但不删的条目及原因 */
-  kept: { name: string; reason: PluginRemovalKeptReason }[];
+  kept: PluginRemovalKept[];
   /**
    * 尝试卸载但失败的项（缺省/空 = 没有失败，或还没执行）。
    *
@@ -144,6 +162,24 @@ function byName<T extends { name: string }>(list: readonly T[] | undefined): Map
   return map;
 }
 
+/**
+ * 一条 kept 记录（issue #176）：版本只在「这一侧确实有这个值」时带上。
+ * 空串是 adapter 对「版本未知」的既有表示（见 `pluginEntriesOf`），不算证据，一律不带。
+ */
+function keptOf(
+  ancestor: PluginRemovalEntry,
+  reason: PluginRemovalKeptReason,
+  local?: PluginRemovalEntry,
+): PluginRemovalKept {
+  const localVersion = local?.version;
+  return {
+    name: ancestor.name,
+    reason,
+    ...(typeof ancestor.version === 'string' && ancestor.version !== '' ? { ancestorVersion: ancestor.version } : {}),
+    ...(typeof localVersion === 'string' && localVersion !== '' ? { localVersion } : {}),
+  };
+}
+
 /** 判定「该不该删」。调用方只在 `applied` 含 plugins 时才真正执行。 */
 export function planPluginRemovals(input: PluginRemovalInput): PluginRemovalPlan {
   const plan: PluginRemovalPlan = { removals: [], conflicts: [], kept: [] };
@@ -153,15 +189,15 @@ export function planPluginRemovals(input: PluginRemovalInput): PluginRemovalPlan
   for (const a of input.ancestor) {
     const name = a.name;
     if (typeof name !== 'string' || name === '') continue;
-    if (remote.has(name)) { plan.kept.push({ name, reason: 'still-in-remote' }); continue; }
-    if (input.selfName !== undefined && name === input.selfName) { plan.kept.push({ name, reason: 'self' }); continue; }
+    if (remote.has(name)) { plan.kept.push(keptOf(a, 'still-in-remote')); continue; }
+    if (input.selfName !== undefined && name === input.selfName) { plan.kept.push(keptOf(a, 'self', local.get(name))); continue; }
     const l = local.get(name);
     if (isBundlesOnlyEntry(a) || (l !== undefined && isBundlesOnlyEntry(l))) {
-      plan.kept.push({ name, reason: 'bundles-only' });
+      plan.kept.push(keptOf(a, 'bundles-only', l));
       continue;
     }
-    if (l === undefined) { plan.kept.push({ name, reason: 'not-installed' }); continue; }
-    if (!input.enabled) { plan.kept.push({ name, reason: 'switch-off' }); continue; }
+    if (l === undefined) { plan.kept.push(keptOf(a, 'not-installed')); continue; }
+    if (!input.enabled) { plan.kept.push(keptOf(a, 'switch-off', l)); continue; }
     if (l.version !== a.version) {
       plan.conflicts.push({ name, reason: 'version-changed', ancestorVersion: a.version, localVersion: l.version });
       continue;

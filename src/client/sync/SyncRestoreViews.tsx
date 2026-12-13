@@ -10,9 +10,11 @@
  */
 import type { TranslateNS } from '../client-types.ts'
 import { Badge, Banner, Button, Card, Checkbox, Empty } from '../common/primitives/ui.tsx'
+import { CopyButton } from '../common/primitives/CopyButton.tsx'
 import css from '../config-manager.module.css'
 import type { SyncSnapshotLite } from './sync-api.ts'
 import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts'
+import type { PluginKeptView } from '../../ui/plugin-kept-view.ts'
 import {
   failedItems,
   restoreCoverage,
@@ -142,6 +144,15 @@ export function RestoreConfirmBody({ summary, t }: RestoreConfirmBodyProps) {
 export interface RestoreResultBodyProps {
   result: RestoreRunResult
   t: TranslateNS<'config-manager-sync'>
+  /**
+   * issue #176：「保留的插件（N）+ 为什么没删」的展示模型（`ui/plugin-kept-view.ts` 造）。
+   *
+   * 缺省 = 本轮没有插件保留项（或调用方还没接上）→ 整节不出现；空清单由 `PluginKeptSection`
+   * 自己吞掉（渲染「保留 0 个」的空卡片比如实不显示更糟）。
+   */
+  pluginKept?: PluginKeptView
+  /** 复制回执文案所在的 locale 命名空间（与 `CopyButton` 同约定；与 `pluginKept` 成对出现） */
+  pluginKeptCopyT?: TranslateNS<'config-manager'>
 }
 
 /** 结果导语：三个数 + 失败逐条 + 安全副本清单。 */
@@ -150,7 +161,7 @@ function outcomeText(item: Extract<RestoreItemOutcome, { kind: 'failed' }>): str
 }
 
 /** ④ 结果：已写入 / 已是最新 / 失败 三数并列，失败与副本都逐条列。 */
-export function RestoreResultBody({ result, t }: RestoreResultBodyProps) {
+export function RestoreResultBody({ result, t, pluginKept, pluginKeptCopyT }: RestoreResultBodyProps) {
   const failed = failedItems(result)
   const restored = restoredItems(result)
   return (
@@ -193,6 +204,46 @@ export function RestoreResultBody({ result, t }: RestoreResultBodyProps) {
           </ul>
         </div>
       )}
+      {pluginKept === undefined || pluginKeptCopyT === undefined
+        ? null
+        : <PluginKeptSection view={pluginKept} copyT={pluginKeptCopyT} />}
     </>
+  )
+}
+
+export interface PluginKeptSectionProps {
+  /** 已本地化的展示模型（`buildPluginKeptView` 的产物）：空清单整节不渲染。 */
+  view: PluginKeptView
+  /** 复制回执（`CopyButton` 的 toast 文案）所在的 locale 命名空间。 */
+  copyT: TranslateNS<'config-manager'>
+}
+
+/**
+ * ⑤「保留的插件（N）+ 为什么没删」（issue #176）。
+ *
+ * 口径落在纯函数 `ui/plugin-kept-view.ts` 里，本组件只做装配：
+ *  - 4 类真保留原因逐条一行（自身 / 外壳层 / 开关关着 / 本机没装），版本改过的也在其中；
+ *  - `still-in-remote` 折成一句汇总（含条数），**不逐条列**；
+ *  - 复制粒度是**整节**（一个按钮复制标题 + 全部行 + 汇总句），不做逐条复制；
+ *  - 空清单整节消失 —— 本组件对 `view.isEmpty` 直接返回 null，调用方无需自己判。
+ *
+ * `data-plugin-kept` 是给面板侧测试与真机验收用的锚点（与 `data-sync-notice` 同一手法）：
+ * 有这个属性 = 本节确实上屏了。
+ */
+export function PluginKeptSection({ view, copyT }: PluginKeptSectionProps) {
+  if (view.isEmpty) return null
+  return (
+    <div data-plugin-kept="section">
+      <div className={css.statRow}>
+        <span className={css.fieldLabel}>{view.title}</span>
+        <CopyButton text={view.copyText} label={view.copyLabel} t={copyT} />
+      </div>
+      <ul className={css.reportList}>
+        {view.rows.map((row) => (
+          <li key={row.name} data-plugin-kept-row={row.reason}>{row.line}</li>
+        ))}
+      </ul>
+      {view.summary === null ? null : <div className={css.hint}>{view.summary}</div>}
+    </div>
   )
 }

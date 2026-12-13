@@ -32,7 +32,7 @@ test('planPluginRemovals: 开关关闭 → 一个都不删，候选降级为 swi
     selfName: SELF,
   });
   assert.deepEqual(plan.removals, []);
-  assert.deepEqual(plan.kept, [{ name: 'alpha', reason: 'switch-off' }]);
+  assert.deepEqual(plan.kept, [{ name: 'alpha', reason: 'switch-off', ancestorVersion: '1.2.0', localVersion: '1.2.0' }]);
 });
 
 test('planPluginRemovals: 祖先有、远端没有、本机未改 → 删（issue 行为表 A→B）', () => {
@@ -80,6 +80,7 @@ test('planPluginRemovals: bundlesOnly 条目永不删（它由 DSH 自身安装�
     selfName: SELF,
   });
   assert.deepEqual(plan.removals, []);
+  // 两侧版本都是空串（bundlesOnly 条目的既有形态）=「版本未知」，不是证据 ⇒ 两个版本字段都不出现（#176）
   assert.deepEqual(plan.kept, [{ name: 'host-layer', reason: 'bundles-only' }]);
 });
 
@@ -92,7 +93,7 @@ test('planPluginRemovals: 本插件自己永不删（删了等于把正在跑的
     selfName: SELF,
   });
   assert.deepEqual(plan.removals, []);
-  assert.deepEqual(plan.kept, [{ name: SELF, reason: 'self' }]);
+  assert.deepEqual(plan.kept, [{ name: SELF, reason: 'self', ancestorVersion: '0.2.0', localVersion: '0.2.0' }]);
 });
 
 test('planPluginRemovals: 远端仍装着 → 不删', () => {
@@ -104,7 +105,7 @@ test('planPluginRemovals: 远端仍装着 → 不删', () => {
     selfName: SELF,
   });
   assert.deepEqual(plan.removals, []);
-  assert.deepEqual(plan.kept, [{ name: 'alpha', reason: 'still-in-remote' }]);
+  assert.deepEqual(plan.kept, [{ name: 'alpha', reason: 'still-in-remote', ancestorVersion: '1.2.0' }]);
 });
 
 test('planPluginRemovals: 本机根本没装 → 无需卸载（不产生动作，也不报错）', () => {
@@ -116,7 +117,51 @@ test('planPluginRemovals: 本机根本没装 → 无需卸载（不产生动作�
     selfName: SELF,
   });
   assert.deepEqual(plan.removals, []);
-  assert.deepEqual(plan.kept, [{ name: 'alpha', reason: 'not-installed' }]);
+  // 本机没有这个包 ⇒ 只有祖先版本这一侧可证；`localVersion` 必须缺席，不许拿空串或远端版本顶替（#176）
+  assert.deepEqual(plan.kept, [
+    { name: 'alpha', reason: 'not-installed', ancestorVersion: '1.2.0' },
+  ]);
+});
+
+/* ------------------------------------------- issue #176：保留项的版本证据（界面出口的数据源） */
+
+test('planPluginRemovals #176：kept 带上两侧版本，且只带「能证明」的那一侧', () => {
+  const plan = planPluginRemovals({
+    enabled: false,
+    ancestor: [entry('alpha', '1.2.0'), entry('beta', '0.4.0')],
+    remote: [],
+    local: [entry('alpha', '1.2.0')],
+    selfName: SELF,
+  });
+  const kept = new Map(plan.kept.map((k) => [k.name, k] as const));
+
+  const alpha = kept.get('alpha');
+  assert.equal(alpha?.reason, 'switch-off');
+  assert.equal(alpha?.ancestorVersion, '1.2.0');
+  assert.equal(alpha?.localVersion, '1.2.0', '两侧都在、值相等 → 都照实带上（画不画箭头由展示层决定）');
+
+  const beta = kept.get('beta');
+  assert.equal(beta?.reason, 'not-installed');
+  assert.equal(beta?.ancestorVersion, '0.4.0');
+  assert.equal(Object.prototype.hasOwnProperty.call(beta ?? {}, 'localVersion'), false, '本机没装 → 没有 localVersion');
+});
+
+test('planPluginRemovals #176：版本方向不从 kept 编造 —— 本机改过版本只落 conflicts', () => {
+  const plan = planPluginRemovals({
+    enabled: true,
+    ancestor: [entry('dsh-any-background', '0.5.1')],
+    remote: [],
+    local: [entry('dsh-any-background', '0.5.3')],
+    selfName: SELF,
+  });
+  const keptOfChanged = plan.kept;
+  assert.deepEqual(plan.kept, [], '版本改过的条目不是「保留原因」，而是待裁决的冲突');
+  assert.deepEqual(plan.conflicts, [{
+    name: 'dsh-any-background', reason: 'version-changed', ancestorVersion: '0.5.1', localVersion: '0.5.3',
+  }]);
+  // 只有冲突这一侧提供真实方向（0.5.1 → 0.5.3）；kept 里没有任何版本数字可供展示层拿。
+  assert.equal(keptOfChanged.length, 0);
+  assert.equal(keptOfChanged.some((k) => k.ancestorVersion !== undefined), false);
 });
 
 test('planPluginRemovals: 没有祖先（首次同步）→ 一律不删（无法区分「对方删了」与「本机独有」）', () => {
