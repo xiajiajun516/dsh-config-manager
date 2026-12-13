@@ -21,7 +21,7 @@
  * 文案：本模块只产出**词典键 + 已本地化文本**（`translate` 由调用方注入，与
  * `ui/session-issue-labels.ts` 同一手法），不硬编码任何用户可见文案。
  */
-import type { PluginRemovalConflict, PluginRemovalKept, PluginRemovalKeptReason } from '../../sync/plugin-removals.ts'
+import type { PluginRemovalKeptReason } from '../../sync/plugin-removals.ts'
 
 /**
  * 一行保留项的展示原因。
@@ -97,10 +97,17 @@ export interface PluginKeptView {
 }
 
 export interface PluginKeptInput {
-  /** `PluginRemovalPlan.kept`（缺省 = 没有计划） */
-  readonly kept?: readonly PluginRemovalKept[] | undefined
-  /** `PluginRemovalPlan.conflicts`（缺省 = 无冲突） */
-  readonly conflicts?: readonly PluginRemovalConflict[] | undefined
+  /**
+   * 本轮保留项（缺省 = 没有计划）。
+   *
+   * 为什么按**线上形状**收（`reason: string`）而不是计划里的联合类型：这一节吃的是
+   * 应用结果 JSON（宿主 / 旧版本 / 未来新增原因码都在内），按联合类型收会让调用方
+   * 为了通过类型检查去伪造一个 `reason`。未知原因码在下面 `isRowReason` 处被丢掉，
+   * 不会渲染成 `[object Object]`。
+   */
+  readonly kept?: readonly { name: string; reason: string; ancestorVersion?: string; localVersion?: string }[] | undefined
+  /** 待人工确认项（远端删了、本机改过版本）：只要名字与两侧版本，不要求 `reason` 字段 */
+  readonly conflicts?: readonly { name: string; ancestorVersion: string; localVersion: string; reason?: string }[] | undefined
 }
 
 /** 自有键判定：脏数据（`__proto__` / 未来新增码）一律不进本节，而不是渲染成 `[object Object]`。 */

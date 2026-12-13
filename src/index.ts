@@ -143,6 +143,7 @@ import { Phase3Recovery, mapLockStateForStartup } from './core/phase3-host.ts'
 import type { JournalRunContext } from './core/phase3-host.ts'
 import { classifyStartup, FAIL_CLOSED_STARTUP, resolveStartupSafeMode } from './core/startup-barrier.ts'
 import { GitTransport, type GitWorkDirFacts } from './sync/git/git-transport.ts'
+import { rebuildWorkdirChecked } from './sync/workdir-rebuild-guard.ts'
 import { WebDavTransport } from './sync/webdav/webdav-transport.ts'
 import { S3Transport } from './sync/s3/s3-transport.ts'
 import { GistTransport } from './sync/gist/gist-transport.ts'
@@ -2736,7 +2737,7 @@ function makeRoutes(deps: RoutesDeps): {
       syncDir,
       syncRootDir,
       syncScope,
-      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir }) }),
+      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'work') }) }),
       syncV2Run: createSyncV2RunHost({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }),
       // issue #79：工作副本自检（只读，挂在 /sync/status）与显式重建（写动作，走 mutation gate）。
       // 路由只传 repoUrl/mode —— 路径、凭据与 git 调用口径都留在宿主这一处。
@@ -2754,12 +2755,11 @@ function makeRoutes(deps: RoutesDeps): {
           }
         },
         // 重建：relink 非破坏；adopt 合并远端历史（不改写本地提交，issue #104）；
-        // reclone 删目录重克隆（调用方必须先取得用户确认）
-        rebuild: async (repoUrl: string, mode: 'relink' | 'adopt' | 'reclone', subdir?: string): Promise<GitWorkDirFacts> => {
-          const transport = makeGitTransport(repoUrl, subdir)
-          await transport.rebuildWorkDir(mode)
-          return await transport.inspectWorkDir()
-        },
+        // reclone 删目录重克隆（调用方必须先取得用户确认）。
+        // 「收尾自检撞锁 ⇒ 不许当成功」的判定下沉在 `sync/workdir-rebuild-guard.ts`（SYNC-BUSY-03）——
+        // 本文件受巨型文件棘轮约束（只许降），判定逻辑不在此处复述。
+        rebuild: (repoUrl: string, mode: 'relink' | 'adopt' | 'reclone', subdir?: string): Promise<GitWorkDirFacts> =>
+          rebuildWorkdirChecked(makeGitTransport(repoUrl, subdir), mode, msg),
       },
       syncPasswordConfigured,
       syncSectionCatalog,

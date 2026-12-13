@@ -28,6 +28,14 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+### 🆕 新增 · Added
+
+- **同步 v2 单对象恢复现已支持 JSON 配置分区与远端拉取，同步页新增「最近同步操作」三段式精确撤销**：在「回到某一版」弹窗中可直接勾选明文 JSON 配置分区（如设置文件）与文件类对象逐项恢复，并在本机缺失时按校验和从远端通道拉取；同步页底部新增「最近同步操作」撤销入口，支持预览待恢复/删除/跳过清单后加锁执行，自动跳过同步后被修改的文件并保留恢复前安全副本。
+  **Sync v2 single-object restore now exposes JSON config sections with remote fallback, plus a Recent Sync Operations three-phase undo entry**: the "Restore an earlier version" dialog now lists plaintext JSON config sections alongside file objects and falls back to verified remote reads when local snapshots are absent; the Sync page adds a Recent Sync Operations undo card that previews restores/deletions/skips and applies under lock without overwriting files modified since the sync.
+
+- **二进制/不可读冲突详情现展示三侧只读内容指纹**：当冲突文件无法按文本预览时，详情区在诚实提示的基础上展示本地、远端与共同祖先的截断内容哈希，便于辨别版本差异。
+  **Read-only content hashes for unreadable/binary conflict details**: when a conflicted file cannot be rendered as text, the detail panel now displays truncated content hashes for local, remote, and ancestor sides alongside the unreadable notice.
+
 ### 🔧 变更 · Changed
 
 - **插件数与备份里的条数差 1，现在有句话解释**：分区构成里插件那一行注明「插件数不含备份插件自身（dsh-config-manager）」，市场「已安装 (N)」与备份 N−1 条的口径差异当场可见，不必再自己对着三种数字排查。（issue [#177](https://github.com/xiajiajun516/dsh-config-manager/issues/177)）

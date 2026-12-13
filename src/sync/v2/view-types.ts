@@ -11,7 +11,7 @@
  */
 
 import type { SectionId } from '../../schema/types.ts'
-import type { ContentHash, DeviceId, MergeConflictReason, ObjectPath } from './contracts.ts'
+import type { ContentHash, DeviceId, MergeConflictReason, ObjectPath, UndoPlan } from './contracts.ts'
 
 /* -------------------------------------------------------------- Dashboard */
 
@@ -99,6 +99,59 @@ export interface SyncV2RestoreResult {
   /** `restored` = 已写入目标版本；`noop` = 目标内容已经就是这一版（不写盘）。 */
   action: 'restored' | 'noop'
   safetyCopy: { token: string; createdAt: string } | null
+}
+
+/** 精确撤销（`POST /sync/v2/undo { action: 'apply', txId, planId }`）的执行报告。 */
+export interface SyncV2UndoApplyResult {
+  txId: string
+  planId: string
+  restored: SyncV2RestoreResult[]
+  deleted: ObjectPath[]
+  skipped: Array<{ path: ObjectPath; reason: 'moved-on' | 'missing' | 'conflict' | 'not-recreatable' }>
+  failed: Array<{ path: ObjectPath; reason: string }>
+}
+
+/** 一条已提交可撤销同步事务的只读摘要（`POST /sync/v2/undo { action: 'list' }`）。 */
+export interface SyncV2UndoTxSummary {
+  txId: string
+  /** 事务记录里的最新时间戳（ISO-8601）；读不到时为 null。 */
+  at: string | null
+  /** 事务触及的去重对象路径总数。 */
+  objectCount: number
+  /** 前几条代表性路径（升序，供列表展示）。 */
+  paths: ObjectPath[]
+}
+
+/**
+ * 纯 JS 确定性撤销计划指纹（零 Node 依赖，engine / route / ui 共用）。
+ *
+ * 覆盖 `txId` + 排序后的 `restores` / `deletions` / `skipped`：盘面一旦变化（某个路径变为 `moved-on` 或 hash 改变），
+ * `planId` 必然变化，写门内重算比对即可拦住过期确认。
+ */
+export function computeUndoPlanId(plan: UndoPlan): string {
+  const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+  const parts: string[] = [`tx:${plan.txId}`]
+  const restores = [...plan.restores].sort((a, b) => cmp(a.path, b.path))
+  for (const r of restores) {
+    parts.push(`R:${r.path}:${r.expectedCurrentHash ?? 'null'}:${r.bytes === undefined ? 'null' : String(r.bytes.byteLength)}`)
+  }
+  const deletions = [...plan.deletions].sort((a, b) => cmp(a.path, b.path))
+  for (const d of deletions) {
+    parts.push(`D:${d.path}:${d.expectedCurrentHash ?? 'null'}`)
+  }
+  const skipped = [...plan.skipped].sort((a, b) => cmp(a.path, b.path))
+  for (const s of skipped) {
+    parts.push(`S:${s.path}:${s.reason}`)
+  }
+  const text = parts.join('\n')
+  let h1 = 0x811c9dc5
+  let h2 = 0x01000193
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0
+    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b) >>> 0
+  }
+  return `undo-${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`
 }
 
 /* -------------------------------------------------- 快照对象清单（恢复的数据源） */

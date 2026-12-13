@@ -18,6 +18,17 @@ export interface ConflictPreviewInput {
   remote?: unknown
   ancestor?: unknown
   diff?: string
+  /** 可选对象级三侧内容哈希（二进制或无法渲染文本时，供只读 norender 态展示）。 */
+  hashes?: {
+    readonly local?: string | null
+    readonly remote?: string | null
+    readonly ancestor?: string | null
+  }
+}
+
+export interface ConflictHashRow {
+  readonly side: ConflictSide
+  readonly shortHash: string
 }
 
 /** 三侧标识（固定顺序：本地 → 远端 → 祖先）。 */
@@ -64,4 +75,25 @@ export function hasConflictPreview(input: ConflictPreviewInput | undefined): boo
   if (input === undefined) return false
   if (typeof input.diff === 'string' && input.diff.trim() !== '') return true
   return input.local !== undefined || input.remote !== undefined || input.ancestor !== undefined
+}
+
+function shortenHash(hash: string): string {
+  const trimmed = hash.trim()
+  if (trimmed.length <= 16) return trimmed
+  return trimmed.slice(0, 15) + '…'
+}
+
+/** 二进制/不可读冲突的三侧只读哈希行（固定顺序：本地 → 远端 → 祖先；缺省侧省略）。 */
+export function conflictHashRows(input: ConflictPreviewInput | undefined): ConflictHashRow[] {
+  const hashes = input?.hashes
+  if (hashes === undefined) return []
+  const sides: readonly ConflictSide[] = ['local', 'remote', 'ancestor']
+  const rows: ConflictHashRow[] = []
+  for (const side of sides) {
+    const raw = hashes[side]
+    if (typeof raw === 'string' && raw.trim() !== '') {
+      rows.push({ side, shortHash: shortenHash(raw) })
+    }
+  }
+  return rows
 }

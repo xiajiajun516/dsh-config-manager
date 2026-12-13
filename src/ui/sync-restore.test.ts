@@ -132,18 +132,29 @@ test('R-06 串行执行：顺序严格、失败不中断、已成功的项不回
   assert.deepEqual(result.items[0], { kind: 'restored', path: 'a', safetyCopy: { token: 'tok-a', createdAt: '2026-12-09T12:41:00.000Z' } })
 })
 
-test('R-07 抛错（网络/超时）只算该项失败，不把整批带走', async () => {
-  const result = await runRestoreSerially(['x', 'y'], async (path) => {
+test('R-07 抛错（网络/超时/423）只算该项失败，不把整批带走，且保留错误 code', async () => {
+  const result = await runRestoreSerially(['x', 'lock', 'y'], async (path) => {
     if (path === 'x') throw new Error('network down')
+    if (path === 'lock') {
+      const err = Object.assign(new Error('safe mode blocked'), { code: 'mutation-safe-mode' })
+      throw err
+    }
     return { kind: 'noop', path }
   })
-  assert.equal(result.failed, 1)
+  assert.equal(result.failed, 2)
   assert.equal(result.noop, 1)
   const first = result.items[0]
   assert.equal(first?.kind, 'failed')
   if (first?.kind === 'failed') {
     assert.equal(first.reason, 'request-failed')
     assert.match(first.detail ?? '', /network down/)
+    assert.equal(first.code, undefined)
+  }
+  const second = result.items[1]
+  assert.equal(second?.kind, 'failed')
+  if (second?.kind === 'failed') {
+    assert.equal(second.reason, 'request-failed')
+    assert.equal(second.code, 'mutation-safe-mode')
   }
 })
 

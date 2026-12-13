@@ -12,7 +12,7 @@
 import type { TranslateNS } from '../client-types.ts'
 import { Banner } from '../common/primitives/ui.tsx'
 import { redact } from '../../security/redaction.ts'
-import { conflictPreviewSections, hasConflictPreview } from '../../ui/sync-conflict-preview.ts'
+import { conflictHashRows, conflictPreviewSections, hasConflictPreview } from '../../ui/sync-conflict-preview.ts'
 import type { ConflictPreviewInput } from '../../ui/sync-conflict-preview.ts'
 import css from '../config-manager.module.css'
 
@@ -32,6 +32,7 @@ export function SyncConflictDetail({ t, conflict }: SyncConflictDetailProps) {
   const visibleSections = hasAnySide
     ? allSections.filter((s) => !(s.side === 'ancestor' && s.absent))
     : []
+  const hashRows = conflictHashRows(conflict)
   return (
     <div className={css.conflictDetail}>
       {readable ? (
@@ -54,8 +55,24 @@ export function SyncConflictDetail({ t, conflict }: SyncConflictDetailProps) {
           ) : null}
         </div>
       ) : (
-        // 连两方内容都拿不到时（例如二进制文件），诚实说明而非留空白。
-        <Banner kind="info">{t('syncflow.conflictUnreadable')}</Banner>
+        // 连两方内容都拿不到时（例如二进制文件），诚实说明并展示可用三侧只读哈希。
+        <>
+          <Banner kind="info">{t('syncflow.conflictUnreadable')}</Banner>
+          {hashRows.length > 0 ? (
+            <div className={css.diffScroll}>
+              {hashRows.map((row) => (
+                <div key={row.side} className={css.conflictPreviewRow}>
+                  <span className={css.conflictPreviewLabel}>
+                    {row.side === 'local' ? t('syncflow.conflictLocal')
+                      : row.side === 'remote' ? t('syncflow.conflictRemote')
+                        : t('syncflow.conflictAncestor')}
+                  </span>
+                  <pre className={css.conflictPreviewText}>{row.shortHash}</pre>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </>
       )}
     </div>
   )

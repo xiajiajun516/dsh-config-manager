@@ -55,7 +55,7 @@ import {
   pluginRemovalPreviewOf,
   recordPluginRemovalUndo,
 } from './plugin-removal-apply.ts';
-import type { PluginRemovalReportItem } from './plugin-removal-apply.ts';
+import type { PluginRemovalConflictItem, PluginRemovalReportItem, PluginRemovalSkippedItem } from './plugin-removal-apply.ts';
 import type { PluginRemovalPlan } from './plugin-removals.ts';
 import { gatePluginInstalls, pluginInstallsLanded, projectApplyReport } from './plugin-removals.ts';
 import type { SkippedApplyItem } from './plugin-removals.ts';
@@ -345,6 +345,13 @@ export interface ApplyReport {
    * snapshot/rollback 钩子），界面与报告必须能逐条说清「删了哪个版本、哪个没删成、为什么」。
    */
   pluginRemovals?: PluginRemovalReportItem[];
+  /**
+   * issue #176：本轮**保留**了哪些插件、为什么（应用结果里「保留的插件（N）」这一节就吃它）。
+   * 缺省 = 这一轮没跑插件判据（不是「全删了」也不是「全留了」）——渲染侧据此整节不出现。
+   */
+  pluginRemovalSkipped?: PluginRemovalSkippedItem[];
+  /** issue #176：远端删了、本机改过版本 ⇒ 交人裁决的那些（与 kept 同源同轮） */
+  pluginRemovalConflicts?: PluginRemovalConflictItem[];
   /** 删过插件 → 必须重启（与安装同语义；导入结果说不用也不能吞） */
   needsRestart?: boolean;
   /** 本次应用**没有落地**的计划项（issue #154；Importer 报的 + 卸载失败的；空数组 = 明确「没有」） */
@@ -421,6 +428,10 @@ export interface ApplyItemsReport {
   ineffective: ImportIneffectiveItem[];
   /** 透传 executeImportPlan 结果 */
   result: ImportResult | null;
+  /** issue #176：本轮保留的插件与原因（缺省 = 没跑插件判据 ⇒ 界面整节不出现） */
+  pluginRemovalSkipped?: PluginRemovalSkippedItem[];
+  /** issue #176：远端删了、本机改过版本 ⇒ 待人工确认的那些 */
+  pluginRemovalConflicts?: PluginRemovalConflictItem[];
   needsRestart?: boolean;
   /**
    * 关掉整体回滚（`rollbackOnError:false`）且本轮**真的写了又失败**（需求 2）：`applied` 只含干净落地
@@ -2010,6 +2021,8 @@ export class SyncEngine {
           review: heldReview,
           warnings: [...(result.warnings ?? []), ...redactionWarnings, ...pluginStep.warnings, ...undoWarnings, ...heldWarnings, ...projection.warnings, ...(settled.warnings ?? []), ...(settled.landed === null ? [this.msg('sync.baselineRexportFailed', { sections: appliedIds.join(', ') })] : [])],
           ...(restartNeeded ? { ...(pluginStep.removals.length === 0 ? {} : { pluginRemovals: pluginStep.removals }), needsRestart: true } : {}),
+          ...(pluginStep.skipped.length === 0 ? {} : { pluginRemovalSkipped: pluginStep.skipped }),
+          ...(pluginStep.conflicts.length === 0 ? {} : { pluginRemovalConflicts: pluginStep.conflicts }),
           ineffective: settled.ineffective,
           skipped: projection.skipped,
           ...(settled.unlanded !== undefined ? { unlandedSections: settled.unlanded } : {}),
@@ -2038,6 +2051,8 @@ export class SyncEngine {
         review: heldReview,
         warnings: [...(result.warnings ?? []), ...redactionWarnings, ...pluginStep.warnings, ...undoWarnings, ...heldWarnings, ...projection.warnings],
         ...(restartNeeded ? { ...(pluginStep.removals.length === 0 ? {} : { pluginRemovals: pluginStep.removals }), needsRestart: true } : {}),
+        ...(pluginStep.skipped.length === 0 ? {} : { pluginRemovalSkipped: pluginStep.skipped }),
+        ...(pluginStep.conflicts.length === 0 ? {} : { pluginRemovalConflicts: pluginStep.conflicts }),
         ineffective: projection.ineffective,
         skipped: projection.skipped,
       });

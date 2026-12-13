@@ -15,6 +15,7 @@
  * `encrypted` 由「该通道的加密密码槽位是否有值」判断（槽位名走 `syncPasswordRef`，按 syncDir
  * 推导 profile）；只做布尔判定，不取密码值本身。
  */
+import { createHash } from 'node:crypto'
 import { basename, dirname } from 'node:path'
 
 import type { ConfigAdapter } from '../../../core/types.ts'
@@ -25,7 +26,7 @@ import type { RemoteObservation } from '../providers/observe.ts'
 import { observeRemote, observerCapabilitiesOf } from '../providers/observe.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
-import type { SyncProvider } from '../contracts.ts'
+import type { ContentHash, ObjectPath, SyncProvider } from '../contracts.ts'
 import { SyncV2SourceError } from './sources.ts'
 import { createLocalDiffDeps } from './local-diff-deps.ts'
 import type { SyncV2DiffSource } from './port.ts'
@@ -195,6 +196,74 @@ export async function resolveHostProviderSpec(options: SyncV2HostDiffOptions): P
   const config = await readConfig(options.syncDir)
   if (config === null) return null
   return await specOf(config, options.credentials, options)
+}
+
+/** 远端对象读源（供单对象恢复作为本机快照之后的第二字节来源）。 */
+export interface HostRemoteObjectReader {
+  hasObject(path: ObjectPath, hash: ContentHash): Promise<boolean>
+  readObjectBytes(path: ObjectPath, hash: ContentHash): Promise<Uint8Array | null>
+}
+
+export interface HostRemoteReaderOptions {
+  readonly syncDir: string
+  readonly credentials: HostCredentialPort
+  readonly gitWorkdir?: string
+  readonly readConfig?: (dir: string) => Promise<SyncConfig | null>
+  readonly providerFactory?: (spec: ProviderSpec) => SyncProvider
+}
+
+function sha256Prefixed(bytes: Uint8Array): ContentHash {
+  return `sha256:${createHash('sha256').update(bytes).digest('hex')}`
+}
+
+/**
+ * 构造远端对象读源：按配置构造 SyncProvider，经 `provider.list` + `provider.read` 拉取对象字节并强校验 sha256。
+ *
+ * 未配置通道或加密通道（远端密文不可直接当作明文对象字节）返回 `false`/`null`，绝不把错版本或密文写回本机。
+ */
+export function createHostRemoteReader(options: HostRemoteReaderOptions): HostRemoteObjectReader {
+  const readConfig = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
+  const factory = options.providerFactory ?? createProvider
+
+  async function openProvider(): Promise<SyncProvider | null> {
+    const config = await readConfig(options.syncDir)
+    if (config === null) return null
+    if (await channelEncrypted(config, options.credentials, options)) return null
+    const spec = await specOf(config, options.credentials, options)
+    const provider = factory(spec)
+    if (typeof provider.connect === 'function') {
+      await provider.connect()
+    }
+    return provider
+  }
+
+  async function findMatchingBytes(path: ObjectPath, hash: ContentHash): Promise<Uint8Array | null> {
+    const provider = await openProvider()
+    if (provider === null) return null
+    const refs = await provider.list('')
+    const ref = refs.find((entry) => entry.key === path || entry.key.endsWith(`/${path}`))
+    if (ref === undefined) return null
+    if (ref.hash !== undefined && ref.hash !== hash) return null
+    const bytes = await provider.read(ref)
+    if (sha256Prefixed(bytes) !== hash) return null
+    return bytes
+  }
+
+  return {
+    async hasObject(path: ObjectPath, hash: ContentHash): Promise<boolean> {
+      const provider = await openProvider()
+      if (provider === null) return false
+      const refs = await provider.list('')
+      const ref = refs.find((entry) => entry.key === path || entry.key.endsWith(`/${path}`))
+      if (ref === undefined) return false
+      if (ref.hash !== undefined) return ref.hash === hash
+      const bytes = await provider.read(ref)
+      return sha256Prefixed(bytes) === hash
+    },
+    async readObjectBytes(path: ObjectPath, hash: ContentHash): Promise<Uint8Array | null> {
+      return await findMatchingBytes(path, hash)
+    },
+  }
 }
 
 /**

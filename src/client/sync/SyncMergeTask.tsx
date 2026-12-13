@@ -71,6 +71,7 @@ export function SyncMergeTask({ api, t, cmT, onClose }: SyncMergeTaskProps) {
       }}
       onRollbackDone={() => { patchSync({ lastRestoreId: null }) }}
       sectionName={(id) => sectionName(id as SectionId)}
+      cmT={cmT}
     />
   )
 }

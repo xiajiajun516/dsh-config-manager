@@ -144,12 +144,24 @@ test('v2 归类：501 engine-not-implemented → not-wired（明说未接线，�
   assert.equal(taskCalls(), 0, '未接线时不必再读任务卡')
 })
 
-test('v2 归类：其它 unavailable → unavailable + 原因码原样带出', async () => {
+test('v2 归类：其它 unavailable → unavailable + 原因码与 detail 原样带出', async () => {
   const { api } = fakeRunApi({ available: false, reason: 'state-unreadable', detail: 'channel-unconfigured' })
   assert.deepEqual(await runV2SyncAndClassify(api, [...SECTIONS]), {
-    summary: { kind: 'unavailable', reason: 'state-unreadable' },
+    summary: { kind: 'unavailable', reason: 'state-unreadable', detail: 'channel-unconfigured' },
     enqueued: [],
   })
+})
+
+test('describeSyncV2Run：unavailable 的 reason 经 unavailableReasonKey 映射，不直出裸机器码', () => {
+  const seenParams: Array<{ key: string; params?: Record<string, string> }> = []
+  const t = ((key: string, params?: Record<string, string>) => {
+    seenParams.push({ key, ...(params === undefined ? {} : { params }) })
+    if (key === 'toast.syncV2Unavailable') return `MSG:${params?.['reason'] ?? ''}`
+    return `LOCALIZED(${key}${params?.['code'] ? `:${params['code']}` : ''})`
+  }) as unknown as TranslateNS<'config-manager-sync'>
+  const out = describeSyncV2Run({ kind: 'unavailable', reason: 'state-unreadable', detail: 'EACCES' }, t)
+  assert.equal(out.tone, 'error')
+  assert.equal(out.text, 'MSG:LOCALIZED(v2.unavailable.reason.stateUnreadablePermission:EACCES)')
 })
 
 test('v2 归类：busy → busy（正常结果，不读任务、不重试）', async () => {

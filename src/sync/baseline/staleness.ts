@@ -20,7 +20,7 @@
  */
 import type { SectionId } from '../../schema/types.ts';
 import type { SyncState } from '../sync-state.ts';
-import { normalizeUnlandedSections } from '../unlanded.ts';
+import { normalizeUnlandedSections } from './unlanded-shape.ts';
 
 /**
  * 过期阈值：某分区**连续未落地轮数 ≥ 2** 才算基线过期。

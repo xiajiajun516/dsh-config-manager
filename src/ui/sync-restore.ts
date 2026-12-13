@@ -118,7 +118,7 @@ export function restoreCoverage(data: SyncV2SnapshotObjects): RestoreCoverage {
 export type RestoreItemOutcome =
   | { readonly kind: 'restored'; readonly path: string; readonly safetyCopy: { readonly token: string; readonly createdAt: string } | null }
   | { readonly kind: 'noop'; readonly path: string }
-  | { readonly kind: 'failed'; readonly path: string; readonly reason: string; readonly detail: string | null }
+  | { readonly kind: 'failed'; readonly path: string; readonly reason: string; readonly detail: string | null; readonly code?: string | null }
 
 /** 一批执行的总账。三个数相加恒等于 `items.length`。 */
 export interface RestoreRunResult {
@@ -174,11 +174,14 @@ export async function runRestoreSerially(
     try {
       item = await restore(path)
     } catch (error) {
+      const rawCode = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
+      const code = typeof rawCode === 'string' && rawCode !== '' ? rawCode : null
       item = {
         kind: 'failed',
         path,
         reason: 'request-failed',
         detail: error instanceof Error ? error.message : String(error),
+        ...(code !== null ? { code } : {}),
       }
     }
     items.push(item)

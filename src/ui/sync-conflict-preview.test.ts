@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   CONFLICT_PREVIEW_MAX_CHARS,
+  conflictHashRows,
   conflictPreviewSections,
   hasConflictPreview,
 } from './sync-conflict-preview.ts'
@@ -50,4 +51,20 @@ test('hasConflictPreview：全空为 false，有 diff 或有任一侧为 true', 
   assert.equal(hasConflictPreview({ diff: '   ' }), false)
   assert.equal(hasConflictPreview({ diff: '- a\n+ b' }), true)
   assert.equal(hasConflictPreview({ ancestor: null }), true)
+});
+
+test('conflictHashRows：过滤空侧、按 local→remote→ancestor 排序并截断超长 sha256', () => {
+  assert.deepEqual(conflictHashRows(undefined), [])
+  assert.deepEqual(conflictHashRows({}), [])
+  const rows = conflictHashRows({
+    hashes: {
+      ancestor: null,
+      remote: 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      local: 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    },
+  })
+  assert.deepEqual(rows, [
+    { side: 'local', shortHash: 'sha256:aaaaaaaa…' },
+    { side: 'remote', shortHash: 'sha256:bbbbbbbb…' },
+  ])
 });

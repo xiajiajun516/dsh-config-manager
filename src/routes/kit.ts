@@ -99,6 +99,7 @@ export function errorMessage(error: unknown): string {
 
 /** JSON 响应（唯一写出点：content-type + no-referrer 头只在这一处维护）。 */
 export function writeJson(res: ServerResponse, status: number, body: unknown): void {
+  if (res.headersSent || res.writableEnded) return
   const payload = JSON.stringify(body)
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',

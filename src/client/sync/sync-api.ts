@@ -39,9 +39,10 @@ import type { ConsultReport } from '../../core/migration-consult.ts';
 import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/infra/http.ts';
 import { redact } from '../../security/redaction.ts';
 import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/infra/routes.ts';
-// 唯一解析口径（SYNC-LOCK-02）：宿主错误应答 → 可判别形状。纯函数、零 runtime 依赖、无 node 内置，
-// 所以浏览器半可以直接引用，不会把宿主侧实现拖进产物。
-import { describeHostError, type HostErrorView } from '../../routes/sync-v2-error-map.ts';
+// 唯一解析口径（SYNC-LOCK-02）：宿主错误应答 → 可判别形状。
+// **直接指 ui 层**（SYNC-BUSY-03）：该模块是纯函数、零 node 运行时依赖；此前经由
+// `routes/sync-v2-error-map.ts` 值导入，把一整片服务端模块（23 个）拖进了浏览器包。
+import { describeHostError, type HostErrorView } from '../../ui/sync-v2/host-error.ts';
 // sync 域字典（SYNC-LOCK-03）：只用来判断「这个键是否真的存在」，不拿来做语言探测。
 // 运行时它早就在包里了（`client/index.ts` 为了注册 SYNC_NS 已经 import 同一份 zh/en）。
 import { zh as syncZh, type SyncKey } from './sync-locales.ts';
@@ -57,7 +58,8 @@ import type {
 } from '../../ui/sync-v2/read-models.ts'
 // 快照对象清单的形状在零依赖的 `src/sync/v2/view-types.ts`（与 `restore` 的入参同一份契约）；
 // type-only 引用打包时被擦除，不会把引擎实现带进浏览器产物。
-import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts';
+import type { SyncV2SnapshotObjects, SyncV2UndoApplyResult, SyncV2UndoTxSummary } from '../../sync/v2/view-types.ts';
+export type { SyncV2UndoApplyResult, SyncV2UndoTxSummary };
 import type { SyncV2TaskAction } from '../../ui/sync-v2/task-actions.ts';
 import type { ExportPreviewResponse } from '../api.ts';
 import type { UiT } from '../../ui/i18n.ts';
@@ -836,6 +838,13 @@ export interface ApplyItemsResponse {
   skipped?: ApplySkippedWire[];
   needsRestart: boolean;
   warnings: string[];
+  /**
+   * issue #176：本轮**保留**了哪些插件、为什么（应用结果里「保留的插件（N）」这一节吃它）。
+   * 缺省 = 这一轮没跑插件判据（旧宿主同样不回该字段）⇒ 整节不出现，不渲染成「保留 0 个」。
+   */
+  pluginRemovalSkipped?: { name: string; reason: string; ancestorVersion?: string; localVersion?: string }[];
+  /** issue #176：远端删了、本机改过版本 ⇒ 待人工确认的那些（与 kept 同源同轮） */
+  pluginRemovalConflicts?: { name: string; ancestorVersion: string; localVersion: string }[];
   /** 应用前快照 id（UI 一键回滚用） */
   restoreId: string;
   /** 任一失败是否整体回滚 */
@@ -1553,10 +1562,9 @@ export class SyncApi {  readonly t: UiT
       // 与其余 9 处同口径注入 `syncT`（SYNC-LOCK-04）：差异预览撞 SAFE MODE 时也要给出分档建议。
       return { stage: 'answer', answer: syncV2Answer<SyncV2DiffView>(raw, this.t, this.syncT) };
     } catch (error) {
-      // 宿主结构化拒绝（423 写入门家族等）不是「形状不对」：把它混进 shape-mismatch，
-      // 弹窗就会说「应答不像数据面」，而真因（锁被占 / 保护中）明明就在 body 里。
-      if (error instanceof ConfigManagerApiError && error.status !== undefined && error.status >= 400
-        && error.code !== undefined) {
+      // 宿主结构化拒绝（423 写入门家族、400 invalid JSON body、405 method not allowed 等）不是「形状不对」：
+      // 只要是 4xx/5xx 的业务错误对象（`syncV2Answer` 已过滤非对象与 2xx），就归入 request-failed。
+      if (error instanceof ConfigManagerApiError && error.status !== undefined && error.status >= 400) {
         return { stage: 'request-failed', detail: error.message };
       }
       return { stage: 'shape-mismatch', status: raw.status };
@@ -1603,10 +1611,29 @@ export class SyncApi {  readonly t: UiT
     );
   }
 
-  /** Sync 2.0：生成指定事务的精确撤销计划（`POST /sync/v2/undo`，只算不做）。 */
+  /** Sync 2.0：列出最近已提交（含 `.done`）的可撤销同步事务摘要（`POST /sync/v2/undo { action: 'list' }`，只读）。 */
+  async listSyncV2UndoTxs(limit?: number): Promise<SyncV2Result<{ txs: SyncV2UndoTxSummary[] }>> {
+    const body = limit === undefined ? { action: 'list' } : { action: 'list', limit };
+    return syncV2Answer<{ txs: SyncV2UndoTxSummary[] }>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.undo, body, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：生成指定事务的精确撤销计划（`POST /sync/v2/undo`，只算不做，产出 `planId`）。 */
   async planSyncV2Undo(txId: string): Promise<SyncV2Result<SyncV2UndoView>> {
     return syncV2Answer<SyncV2UndoView>(
       await postJsonAnswer<unknown>(SYNC_V2_API.undo, { txId }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：三段式精确撤销执行（`POST /sync/v2/undo { action: 'apply', txId, planId }`，过写门）。 */
+  async applySyncV2Undo(txId: string, planId: string): Promise<SyncV2Result<SyncV2UndoApplyResult>> {
+    return syncV2Answer<SyncV2UndoApplyResult>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.undo, { action: 'apply', txId, planId }, this.t, SYNC_OPTS),
       this.t,
       this.syncT,
     );

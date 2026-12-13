@@ -200,16 +200,16 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **判据**：`object-size-cap.test.ts` 五条用例 —— 恰好 64 MiB 往返逐字节一致；64 MiB + 1 被拒且 `detail=bytes=67108865 limit=67108864`；拒绝后 1 MiB 仍成功；**反向自检** 65 MiB 调用后内存增量 < 8 MiB（证明上限检查发生在 `cipher.update` 之前，实测 0.01 MiB）；清单上限按 UTF-8 字节判定（`中文名` 3 字符 = 9 字节）。
 - **将来怎么办**：v2.1 若引入流式 `read`/`write`（改 `contracts.ts` 的 `RemoteObjectRef` 体积签名），撤掉这三个上限检查并改回「流式处理 + 分块校验」；在那之前不要为了「支持大文件」放宽常量。
 
-## 27. Sync 2.0 单对象恢复只支持「本机快照里存在、且未加密」的版本
+## 27. Sync 2.0 单对象恢复的加密与 WAL 边界（JSON 分区与远端 `provider.read` 已支持）
 
-> **类型：有意为之（本轮范围）**。`restoreVersion` 的字节来源只有 `<syncDir>/snapshots/*`；远端独有版本、加密快照、JSON 分区都不在支持面内。
+> **类型：有意为之（加密快照与崩溃 WAL 边界）**。明文文件类分区、JSON 分区（经适配器结构化写回）与非加密远端 `provider.read` 第二字节源均已支持；加密快照与崩溃 WAL 仍在支持面外。
 
-- **什么时候会遇到**：对 v2 的 `POST /sync/v2/restore` 传入一个只能从远端拿到的版本 hash、或落在 JSON 分区（如 `settings.json`）的路径、或本机快照是加密的。
-- **症状**：前者与加密快照在 `readObjectBytes` 阶段报 `object-bytes-undetermined`（端口翻成 `restore-aborted`）；JSON 分区路径在 `locateObject` 阶段返回 `null`（→ `not-found`）。**绝不**拿整份 JSON 或密文冒充单对象字节。
-- **为什么**：`readObjectBytes`（`src/sync/v2/engine/local-readers.ts`）只按文件类分区、只读未加密快照；远端对象字节要接 `provider.read`，属下一轮。恢复的写路径复用 v1 `RestoreExecutor` 的 `savePreRestore` + `writeHome`（`src/routes/route-support.ts:631-656`/`:789`），崩溃 WAL 需要 `journalCtx`，端口签名拿不到 ⇒ 本轮只有 `pre-restore/` 副本，没有可 reconcile 的 journal。
-- **锁**：restore handler 整体在 `src/routes/sync-v2.ts:467` 的 `withMutationGate` 内，`MutationLockContext` 无法跨层传进冻结的端口签名；host 侧注入的 `withMutationGate` 是**直通**（`async (_op, run) => run()`），不是重复上锁，否则会 double-acquire 死锁。
-- **判据**：`src/sync/v2/engine/host-restore.test.ts` 四条 —— 写后读回 hash 命中；已等于目标 hash 时 `noop` 且 mtime/字节不变；注入第一次 `writeFile` 抛错后旧字节回写并报 `restore-write-failed`；外层 `runWithMutationLock` 持锁调用只在最外层 acquire 一次、11.3 ms 完成。
-- **将来怎么办**：接远端 `provider.read` 作第二字节源、支持 JSON 分区的结构化写回、把 `journalCtx` 从路由传到执行器（届时直通门可换成真 `withMutationGate`）。
+- **什么时候会遇到**：对 v2 的 `POST /sync/v2/restore` 传入落在加密快照里的版本 hash，或本机无快照且远端通道已加密/未配置。
+- **症状**：加密快照在 `readObjectBytes` 阶段报 `object-bytes-undetermined`（端口翻成 `restore-aborted`）；远端返回被篡改字节报 `object-bytes-unusable`（硬拒不写盘）。**绝不**拿密文冒充明文对象字节。
+- **为什么**：本机快照 → ledger 对象库 → 远端 `provider.read` 三级读源均要求明文字节并强校验 sha256；JSON 分区复用 `applyJsonSectionPayload` 经适配器 `validate/analyzeImport/applyItem/finalizeApply` 结构化写回并留 `pre-restore/<section>.json` 安全副本；文件类分区复用 v1 `RestoreExecutor` 的 `savePreRestore` + `writeHome`。崩溃 WAL 需要 `journalCtx`，端口签名暂未透传 ⇒ 本轮只有 `pre-restore/` 副本。
+- **锁**：restore handler 整体在 `src/routes/sync-v2.ts` 的 `withMutationGate` 内，`MutationLockContext` 无法跨层传进冻结的端口签名；host 侧注入的 `withMutationGate` 是**直通**（`async (_op, run) => run()`），不是重复上锁，否则会 double-acquire 死锁。
+- **判据**：`src/sync/v2/engine/host-restore.test.ts` 七条 —— 文件类写后读回 hash 命中、noop、写失败回滚、真锁单次 acquire、JSON 分区适配器写回与 noop、远端 `provider.read` 第二字节源与篡改硬拒、以及 `removeLocalObject` 前置校验。
+- **将来怎么办**：如需支持加密快照单对象恢复，需在会话内存态透传解密密钥并验明文 hash；如需崩溃 WAL，需将 `journalCtx` 接入执行器。
 
 ## 28. 插件数据（`pluginData`）的收录面：CLI 与 GUI 不同，且只能按区域取舍
 
@@ -222,15 +222,13 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **判据**：`src/core/backup-plan.ts:409-422`（两条跳过 + 告警）、`:529`（区域内部再筛敏感名与保留内部路径）；`src/core/plugin-data-offline.test.ts` 三条用例钉住「`--sections pluginData` 被接受」「归档名带 root 段」「白名单收窄」；键形在解析期拒绝见 `src/cli/index.ts:415-417`。
 - **怎么绕**：需要完整收录面时用 GUI 导出（按权威 adapter 语义走）；离线包当「保守子集」用，使用前先看 warnings 里被跳过的区域清单。
 
-## 29. `/sync/v2/undo` 不可用：能力缺失（v2 没有撤销账本）
+## 29. `/sync/v2/undo` 已全链路闭环（含同步页「最近同步操作」撤销入口）
 
-> **类型：能力缺失**。不是「产品决定不做」——是**数据不存在**：没有任何账本记「谁在什么时候把哪个对象从 A 改到 B」，`UndoPlan` 无从反推。
+> **类型：已闭环（记录演进锚点）**。撤销账本（`<syncDir>/v2/ledger/`）、三段式接口（`action: 'list' | 'preview' | 'apply'` + `planId`）与同步页底部「最近同步操作」撤销卡片均已落地。
 
-- **什么时候会遇到**：调 `POST /api/dsh-config-manager/sync/v2/undo`（`src/routes/sync-v2.ts:569`），或有人在同步页提「撤销上一次同步」。
-- **症状**：路由**在**，但 handler 只调 `planUndo(txId)`——它**只算不做**（接口声明 `src/routes/sync-v2.ts:171-172`；`:566` 的注释原文就是「只算不做」，执行是另一步、那个另一步不存在）。数据面 `undo` 源缺失时按 `capability-missing` 回 503，绝不回空数组（空数组等于把「不知道」显示成「没有可撤销的」）。
-- **为什么**：v2 的写入路径（push 基线、restore、apply）都不留 before/after 哈希对，`txId` 也没有持久化的对象级明细。账本是新功能（每次写入记 `path` + 前后 hash + `txId`），不是一段接线；补它在本次范围之外。
-- **判据**：`src/routes/sync-v2.ts:171-172`（`planUndo(txId)` 端口签名）、`:566-569`（注释与路由）、`:186`（方法白名单）；端口缺源时的 503 语义与六处调用点见 §25。
-- **将来怎么办**：先落变更账本，再让 `planUndo` 读账本产出 `UndoPlan`，最后才谈「执行」。在那之前同步页**不提供** undo 入口（三份既有设计稿里也没有它）。
+- **什么时候会遇到**：在同步页底部「最近同步操作」列表点击「撤销」，或调用 `POST /api/dsh-config-manager/sync/v2/undo`。
+- **行为**：`action: 'list'` 只读列出最近已提交事务摘要；`action: 'preview'`（缺省）返回带 `planId` 的 `SyncV2UndoView`（缺 `.done` 返 404）；`action: 'apply'` 必带 `planId` 并过 `withMutationGate`，盘面变化时返 HTTP 409 `plan-changed`，已人工改动的 `moved-on` 路径进 `skipped` 绝不覆盖。
+- **判据**：`tests/conformance/sync-v2-api.test.ts`、`src/sync/v2/engine/assemble.test.ts`、`src/ui/sync-v2/undo-view.test.ts` 与 `src/client/sync/sync-api.test.ts`。
 
 ## 30. `SyncApi.pull()` / `applyMerge()` 已删：客户端死方法清理，不是能力下线
 
@@ -255,7 +253,7 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **已补（W62 / `af643553`）**：`restore` 缺的「按 `snapshotId` 列对象 + hash」数据源，已由只读端点 `GET /api/dsh-config-manager/sync/v2/snapshot-objects?snapshotId=<快照目录名>` 补齐：
   - **与 restore 同一份推导**：读的是 v1 同步快照目录 `<snapshotsDir>/<snapshotId>/`，复用 `readSnapshotFacts` + `resolveHomeBase` + `joinObjectPath`（`src/sync/v2/engine/snapshot-objects.ts` 搜 `listSnapshotObjects`），与 `POST /sync/v2/restore` 实际取字节的 `readObjectBytes`（`src/sync/v2/engine/local-readers.ts` 搜 `readObjectBytes`）同源 ⇒ **列得出 = 恢复得回**；`snapshotId` 就是目录名（与 v1 `POST /restore` 的 `join(snapshotsDir, snapshotId)` 同一约定）。
   - **答案形状**：`available:true` + `data = { snapshotId, createdAt, objects: [{ path, hash, size | null }], nonObjectSections, skipped: { redacted, excluded, other } }`（类型 `SyncV2SnapshotObjects`，`src/sync/v2/view-types.ts` 搜 `interface SyncV2SnapshotObjects`）。
-  - **只有文件类分区有对象形态**：JSON 分区（`settings` 等）在 `nonObjectSections` 里单列，`objects` **不覆盖**它们 ⇒「objects 就是快照全部内容」这句话不成立。
+  - **文件类分区与明文 JSON 分区均已纳入 `objects`**：明文 JSON 分区（如 `config/settings.json`）在磁盘存在时直接作为可恢复对象列出；仅缺少对象文件或无 JSON 路径声明的分区归入 `nonObjectSections`。
   - **脱敏 / 排除的条目不进 `objects`**，只计入 `skipped.redacted` / `skipped.excluded`：它们的字节已不是本机原件，恢复等于把占位写回本机。
   - **加密快照回 `snapshot-encrypted-locked`，绝不回空清单**；远端独有对象仍不在支持面内（原说法不变）。
   - **八种失败机器码**（写进 `detail`，形如 `<code>: <cause>`；常量 `SNAPSHOT_OBJECTS_FAILURE_CODES` 在 `snapshot-objects.ts` 搜同名）：`snapshot-id-invalid`（`invalid-request` / 400）、`sync-root-missing` / `snapshot-not-found` / `snapshot-manifest-foreign`（`not-found` / 404）、`snapshot-manifest-corrupt` / `snapshot-encrypted-locked` / `snapshot-unreadable` / `snapshot-hashes-incomplete`（`state-unreadable` / 503）。

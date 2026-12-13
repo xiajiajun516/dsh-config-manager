@@ -330,7 +330,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
       for (const path of paths) {
         if (context.signal?.aborted === true) {
           throw new SyncTransportError(`execution cancelled before ${path}`, {
-            kind: 'timeout',
+            kind: 'protocol',
             retryable: false,
             code: 'provider-aborted',
           });
@@ -647,7 +647,7 @@ function buildJsonImportContext(host: HostContext, section: SectionId, data: unk
   };
 }
 
-async function applyJsonSectionPayload(
+export async function applyJsonSectionPayload(
   adapter: ConfigAdapter<unknown>,
   host: HostContext,
   section: SectionId,
@@ -704,13 +704,17 @@ async function applyJsonSectionPayload(
         if (!appliedIds.has(rbItem.id)) continue;
         if (rbItem.kind === 'Skip' || rbItem.kind === 'Error' || rbItem.kind === 'MissingDependency') continue;
         if (rbItem.kind === 'Conflict') rollbackCtx.resolutions[rbItem.id] = 'useImported';
-        await adapter.applyItem(rbItem, rollbackCtx).catch(() => undefined);
+        await adapter.applyItem(rbItem, rollbackCtx).catch((rbErr) => {
+          host.log.warn(`sync-v2 json rollback applyItem failed (${section}/${rbItem.id}): ${rbErr instanceof Error ? rbErr.message : String(rbErr)}`);
+        });
       }
       if (adapter.finalizeApply !== undefined) {
-        await adapter.finalizeApply(rollbackCtx).catch(() => undefined);
+        await adapter.finalizeApply(rollbackCtx).catch((rbErr) => {
+          host.log.warn(`sync-v2 json rollback finalizeApply failed (${section}): ${rbErr instanceof Error ? rbErr.message : String(rbErr)}`);
+        });
       }
-    } catch {
-      // 尽力回滚；原始失败仍由调用方上抛
+    } catch (rbErr) {
+      host.log.warn(`sync-v2 json rollback failed (${section}): ${rbErr instanceof Error ? rbErr.message : String(rbErr)}`);
     }
   };
 

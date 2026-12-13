@@ -22,11 +22,12 @@
  * 加密快照**绝不**退化成「里面没有对象」—— 那是把「读不出」说成「确知为空」。
  */
 
-import { stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { SectionId } from '../../../schema/types.ts'
-import { SECTION_FILE_PREFIXES } from '../../../schema/section-registry.ts'
+import { SECTION_FILE_PREFIXES, SECTION_JSON_PATHS } from '../../../schema/section-registry.ts'
 import { resolveHomeBase } from '../migrate/home-base.ts'
 import { asContentHash, joinObjectPath } from '../migrate/manifest-build.ts'
 import { readSnapshotFacts } from '../migrate/v1-snapshots.ts'
@@ -153,13 +154,36 @@ export async function listSnapshotObjects(options: SnapshotObjectsOptions): Prom
 
   const { redacted, excluded } = redactionSets(facts)
   const nonObjectSections: SectionId[] = []
-  for (const fact of facts.sectionFacts) {
-    // v2 的对象形态只存在于文件类分区：JSON 分区是「整份 JSON」，没有逐对象字节。
-    if (SECTION_FILE_PREFIXES[fact.section] === undefined) nonObjectSections.push(fact.section)
-  }
-
   const objects: SyncV2SnapshotObject[] = []
   const skipped = { redacted: 0, excluded: 0, other: 0 }
+
+  for (const fact of facts.sectionFacts) {
+    if (SECTION_FILE_PREFIXES[fact.section] !== undefined) continue
+    // 明文 JSON 分区（如 settings → config/settings.json）：若快照目录内存在该文件，
+    // 直接按对象形态列出（path + sha256 + size），供「回到某一版」逐项勾选并通过适配器恢复；
+    // 磁盘缺失该文件或无 JSON 路径声明的分区仍归入 nonObjectSections，绝不编造假对象。
+    const jsonRelPath = SECTION_JSON_PATHS[fact.section]
+    if (jsonRelPath === undefined) {
+      nonObjectSections.push(fact.section)
+      continue
+    }
+    let bytes: Uint8Array
+    try {
+      bytes = new Uint8Array(await readFile(join(snapshotDir, ...jsonRelPath.split('/'))))
+    } catch (error) {
+      if (isENOENT(error)) {
+        nonObjectSections.push(fact.section)
+        continue
+      }
+      return fail('snapshot-unreadable', `${fact.section}/${jsonRelPath}`)
+    }
+    const hash = asContentHash(createHash('sha256').update(bytes).digest('hex'))
+    if (hash === null) {
+      return fail('snapshot-hashes-incomplete', `${fact.section}/${jsonRelPath}`)
+    }
+    objects.push({ path: jsonRelPath, hash, size: bytes.byteLength })
+  }
+
   for (const file of facts.files) {
     const key = `${file.section}\u0000${file.relativePath}`
     if (redacted.has(key)) {

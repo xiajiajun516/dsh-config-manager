@@ -171,14 +171,33 @@ test('conformance: /sync/v2/undo（.done 门槛）与 /sync/v2/conflict（对象
     assert.equal(uncommitted.status(), 404);
     assert.equal((uncommitted.json() as { reason?: string }).reason, 'not-found');
 
-    // 写 .done → 200 + 真实 restores
+    // 写 .done → 200 + 真实 restores + planId
     await ledger.commitTx('tx-conf');
+    const listed = fakeRes();
+    await undoRoute.handler(fakeReq('POST', undoRoute.path, { action: 'list', limit: 10 }), listed.res);
+    assert.equal(listed.status(), 200);
+    const listBody = listed.json() as { available: boolean; data: { txs: Array<{ txId: string; objectCount: number; paths: string[] }> } };
+    assert.equal(listBody.available, true);
+    assert.equal(listBody.data.txs[0]?.txId, 'tx-conf');
+    assert.equal(listBody.data.txs[0]?.objectCount, 1);
+    assert.deepEqual(listBody.data.txs[0]?.paths, [path]);
+
     const committed = fakeRes();
     await undoRoute.handler(fakeReq('POST', undoRoute.path, { txId: 'tx-conf' }), committed.res);
     assert.equal(committed.status(), 200);
-    const undoBody = committed.json() as { available: boolean; data: { restores: { path: string }[] } };
+    const undoBody = committed.json() as { available: boolean; data: { planId?: string; restores: { path: string }[] } };
     assert.equal(undoBody.available, true);
     assert.equal(undoBody.data.restores[0]?.path, path);
+    assert.match(undoBody.data.planId ?? '', /^undo-[0-9a-f]{16}$/);
+
+    // 拿过期 planId 执行 apply → 409 plan-changed（三段式防过期确认）
+    const staleApply = fakeRes();
+    await undoRoute.handler(
+      fakeReq('POST', undoRoute.path, { txId: 'tx-conf', action: 'apply', planId: 'undo-0000000000000000' }),
+      staleApply.res,
+    );
+    assert.equal(staleApply.status(), 409);
+    assert.equal((staleApply.json() as { detail?: string }).detail, 'plan-changed');
 
     // 对象级冲突三侧返回 200
     const conflictRes = fakeRes();
