@@ -109,15 +109,10 @@ export interface AnalyzerOptions {
   parseZipOverride?: (buf: Uint8Array, limits?: ZipSafetyLimits) => ZipArchive;
   /** 消息翻译器（缺省 ctx.msg ?? zh） */
   msg?: MsgFunc;
-  /**
-   * 会话格式探针（宿主注入；**core 不解析 DSH 存储格式**，只消费探针结果）。
-   *
-   * 缺省 = 不做会话格式体检（旧调用方零改动）。
-   */
+  /** 会话格式探针（宿主注入；core 不解析 DSH 存储格式；缺省不做体检） */
   sessionFormatProbe?: (files: readonly { relativePath: string; data: Uint8Array }[]) => SessionFormatProbeResult;
   /** SEC-05：按分区豁免「表外条目阻断」（缺省空 = 严格）；判据见 security/unverified-file-blocks.ts */
   extraEntryExemptSections?: readonly SectionId[];
-  /** 可选已知分区白名单注入点（缺省 = `SECTION_IDS`；用于模拟旧版本读新分区包） */
   knownSectionIds?: readonly string[];
 }
 
@@ -350,9 +345,7 @@ export class Analyzer {
       checksums: bundle.checksums,
       externalDir,
       externalizable: new Set(this.adapters.filter((a) => a.supportsExternalEntries === true).map((a) => a.id)),
-      msg: this.msg,
-      tap,
-      knownSectionIds: this.knownSectionIds,
+      msg: this.msg, tap, knownSectionIds: this.knownSectionIds,
     });
     const externalEntries = extraction.externalEntries;
     const { sections } = extraction;
