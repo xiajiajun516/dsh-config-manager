@@ -293,15 +293,15 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **判据**：`node --test src/sync/v2/engine/host-restore.test.ts`（现有七条：文件类写后读回 hash、noop、写失败回滚、真锁单次 acquire、JSON 分区适配器写回、远端第二字节源与篡改硬拒、`removeLocalObject` 前置校验）。**尚未**覆盖 osHome 分区的落位，所以这条限制目前没有测试钉住，只有本文件登记。
 - **将来怎么办**：R3 给 `makeRestoreExecutor` 接 `fsForPath`（根来源就是 `fsForSection`），补一条「`pluginData` 恢复到系统 home、`$DSH_HOME` 下零写入」的用例；在那之前不要在恢复侧「顺手」改 `host.fs` 的语义。
 
-## 35. 四面同根分区的对象归属：`sectionId` 还没进清单契约，仍按路径前缀判
+## 35. 四面同根分区的对象归属：`sectionId` 已进契约（原缺口已闭合，残留一条 R2 项）
 
-> **类型：可接受的遗留（等 BUG-06 收尾）**。运行期已有显式归属，但它没有进**持久化**契约，所以从远端清单读回来的对象仍然只能按路径前缀判归属。
+> **类型：已闭合（`3230d3cf` + `a1b9d2cf`）**。本节原先登记的是「`sectionId` 没进持久化契约，从远端清单读回来的对象仍只能按前缀判归属」；该缺口已修：字段进 `ObjectEntry`、`validateObjectEntry` 原样往返、生产者链（`markLanded` → 本机基线与远端清单两边都写）已接。下面保留原现场，末尾记唯一残留。
 
 - **什么时候会遇到**：`pluginData` / `pluginFiles` / `pluginAssets` / `extras` 四个分区的对象根都是空串（`resolveSyncV2ObjectBase`，`src/sync/v2/engine/section-scan.ts:114`），远端清单里同一层路径**用前缀区分不开**。
 - **症状**：判归属时四个分区互相串台 —— 例如只推 `extras`，会把远端的 `pluginData` 对象当成「本机已删」的候选，继而按删除传播处理。
-- **现状（分两层看）**：
-  - 运行期：已有 `sectionId` 这一显式归属（`SectionTaggedObjectEntry`，`executor.ts:240`；`sectionIdOfEntry` `:246`；判定 `ownsObject` `:260-269` 是「有字段只认它、无字段才回退 `pathBelongsToSection`」）。
-  - 持久化：`contracts.ts:34-42` 的 `ObjectEntry` **没有**该字段，而 `validateObjectEntry`（`src/sync/v2/model/manifest.ts`）只挑白名单字段重建条目 ⇒ 清单**写**（`writeManifestV2` 先 `validateManifestV2`）与**读**（`readManifestV2`）都会把 `sectionId` 丢掉。
-- **影响边界**：凡是「从远端清单读对象再判归属」的路径（observer → manifest → `ownsObject`）都拿不到 `sectionId`，只能回退路径前缀。所以四面同根串台**不止老清单**：新写的清单往返之后同样没有该字段。内存态的本机扫描（`LocalSectionSnapshot`）不受影响。
-- **出口**：把 `sectionId` 正式写进 `contracts.ts` 的 `ObjectEntry` 并让 `validateObjectEntry` 原样保留（BUG-06 收尾），同时**保留**「无字段回退路径前缀」的读侧兼容；不填默认值、不按路径猜归属。
-- **判据**：`node --test src/sync/v2/engine/executor.test.ts`（四面同根 tagged 用例，`executor.test.ts:908`）。清单往返目前**没有**判据，BUG-06 落地时需补一条「写 → 读 → `sectionId` 仍在」。
+- **现在的口径**：
+  - 契约：`ObjectEntry.sectionId?: SectionId`（`contracts.ts:50`，可选，缺省 = 未知）；`validateObjectEntry` 校验后**原样保留**（`model/manifest.ts:360-368`），缺失不拒绝整份清单。
+  - 生产者：`markLanded`（`executor.ts:443`）带 `item.sectionId` → `LandedObjectRecord.sectionId?`（`coordinator/types.ts:97`）→ `advanceLocalBaseline`（`landed-baseline.ts:170`）与 `buildRemoteManifest`（`:247`）两边都写，**有才写、没有不写**。
+  - 消费：`sectionIdOfEntry`（`executor.ts:246`）→ `ownsObject`（`:260`）「有字段只认它、无字段才回退 `pathBelongsToSection`」。
+- **唯一残留（归 R2）**：远端 listing 里**首次出现、且基线/本机都没有该路径**的对象 —— `RemoteObjectRef` 不带 `sectionId`，`execute` 拿不到远端清单，只能回退前缀。彻底消掉需把远端清单传进 `execute` 按 `manifest.objects[path].sectionId` 反查（接口扩展）。**旧清单回退前缀是兼容要求，不是缺口。**
+- **判据**：`runtime.test.ts` 的 `n)`（真 push → 读回清单 → `sectionId === 'settings'` 且 `sectionIdOfEntry` 仍正确）、`landed-baseline.test.ts`（不带 ⇒ `hasOwnProperty` 为 false）、`manifest.test.ts`（往返 + 旧清单读回 `undefined`）、`executor.test.ts`（四同根 tagged 用例）。

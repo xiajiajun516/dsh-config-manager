@@ -150,17 +150,24 @@ v2 通道把一个对象**直接放在对象根下**，远端键就是 `ObjectPa
 
 **问题**：`pluginData` / `pluginFiles` / `pluginAssets` / `extras` 四个分区的对象根都是同一条 `''`。只靠路径前缀反推归属会**串台** —— 只推 `extras` 会把远端的 `pluginData` 对象算进本分区，再按「本机没有 = 本机删了」把它们删掉。
 
-**修法**：归属由**对象记录自己**带（`ObjectEntry.sectionId`），执行层只读这一份；读不到返回 `null`，由调用方退回路径判定 —— 绝不靠猜。
+**字段**：`ObjectEntry.sectionId?: SectionId`（`contracts.ts:50`）。**可选**，缺省 = **归属未知**：消费侧不得填默认值、不得按路径猜、也不强制升级清单。
 
-- 读入口 `sectionIdOfEntry(entry)`（`src/sync/v2/engine/executor.ts:246`）：没有该字段返回 `null`（不是空串，也不猜）。
-- 判定 `ownsObject(candidate, path, section)`（`:260`）两条路**不可混用**：
-  - 记录带 `sectionId`（新清单 / 新落地记录）⇒ **只认它**，绝不再拿路径前缀投票；
-  - 记录没有 `sectionId`（BUG-06 之前写下的旧清单）⇒ 回退路径前缀。这是**向后兼容路径**，不因为「新代码要干净」就把旧清单的对象丢掉或错判。
-- 两个消费点：`:417`（评估集准入）与 `:430`（基线侧对象过滤）。
+**往返**：`validateObjectEntry`（`model/manifest.ts:360-368`）把它**原样保留** —— 不是「放过未知字段」，而是校验后写回条目（且必须是已注册分区 id）；缺失不拒绝整份清单。所以远端清单能带住归属。
 
-**兼容口径**：旧清单缺该字段 = **归属未知**，按路径回退；**不静默填默认值**（填成某个分区就等于替对端认领对象）、**不强制升级清单**（旧清单继续可读）。属于「破坏性变更需 compat 判断」那一类，见 `compat-matrix.md` §5.4。
+**生产者（两边都写）**：执行单元本来就知道自己扫哪个分区 ⇒ `markLanded`（`executor.ts:443`）带上 `item.sectionId`，`LandedObjectRecord.sectionId?`（`coordinator/types.ts:97`）一路传到：
 
-**正面证据**：四个同根分区不串台 —— 同一份同名对象（路径完全相同）分别落在这四个分区时，归属各归各的，见 `src/sync/v2/engine/executor.test.ts` 的用例 `m)`（`:902`）。
+- `advanceLocalBaseline`（本机基线）：`landed-baseline.ts:170`；
+- `buildRemoteManifest`（远端清单）：`landed-baseline.ts:247`。
+
+两处都是「**有才写、没有不写**」（`...(record.sectionId === undefined ? {} : { sectionId: record.sectionId })`），所以无归属的对象不会凭空多出一个键（`hasOwnProperty('sectionId') === false` 有断言钉住）。
+
+**消费**：`sectionIdOfEntry(entry)`（`executor.ts:246`）读它；`ownsObject(candidate, path, section)`（`:260`）两条路**不可混用** —— 有字段**只认它**，无字段才回退 `pathBelongsToSection`（`:267-268`）。两个消费点：`:417`（评估集准入）与 `:430`（基线侧对象过滤）。
+
+**唯一残留（归 R2）**：远端 listing 里**首次出现、且基线/本机都没有该路径**的对象 —— `RemoteObjectRef` 不带 `sectionId`，`execute` 也拿不到远端清单，只能回退前缀。彻底消掉要把远端清单传进 `execute`、按 `manifest.objects[path].sectionId` 反查，属接口扩展。**旧清单（无该字段）回退前缀是兼容要求，不是缺口。**
+
+**兼容口径**：无字段 = **归属未知**，按路径回退；**不静默填默认值**（填成某个分区就等于替对端认领对象）、**不强制升级清单**。双向矩阵见 `compat-matrix.md` §5.4。
+
+**正面证据**：`runtime.test.ts` 的 `n)` 端到端（真 push → 读回 `manifest.json` → `objects['settings/a.json'].sectionId === 'settings'`，且 `sectionIdOfEntry` 对读回来的条目仍返回 `'settings'`）；`landed-baseline.test.ts` 的「不带 ⇒ `hasOwnProperty` 为 false」；`manifest.test.ts` 的往返与「旧清单读回仍是 `undefined`」；`executor.test.ts` 的 `m)` 四同根分区不串台。
 
 ## 3. 内容寻址外置（大文件分区）
 

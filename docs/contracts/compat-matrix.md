@@ -323,15 +323,18 @@ v2 的对象字节是「跨机可比」的**身份字节**：单机易变字段�
 
 兼容结论：**向后兼容** —— 老备份带 `revision` / `secrets` 照常读，只是它们不参与身份；**向前兼容** —— 新版本产出的对象缺这两个字段，老版本读到「缺失」按「未知」处理，不得当成 0 或空数组。不触发 M5。
 
-### 5.4 `ObjectEntry.sectionId` 的缺失语义（BUG-06）
+### 5.4 `ObjectEntry.sectionId` 的双向兼容（BUG-06）
+
+字段**已进契约且会落盘**：`ObjectEntry.sectionId?: SectionId`（`contracts.ts:50`，可选），`validateObjectEntry` 校验后**原样保留**（`model/manifest.ts:360-368`），缺失不拒绝整份清单。
 
 | 方向 | 情形 | 结论 | 依据 |
 | --- | --- | --- | --- |
-| **向后**（新版本读老清单） | 对象缺 `sectionId` | **兼容，但归属未知**：按路径前缀回退判定；**不静默填默认值**、**不强制升级清单** | `sectionIdOfEntry` 返回 `null`（`src/sync/v2/engine/executor.ts:246`），`ownsObject` 回退 `pathBelongsToSection`（`:260-268`） |
-| **向前**（老版本读新清单） | 对象多出 `sectionId` | **兼容**：老版本按未知字段忽略，仍按路径前缀判定 | `validateManifestV2` 的 `validateObjectEntry` 只校验 `path` / `hash` / `size` / `kind` 与可选 `mode` / `mtimeMs`，不因未知字段失败（`src/sync/v2/model/manifest.ts:333` 起） |
-| **破坏性判断** | —— | **不触发 M5**，但**必须保留回退路径**：删掉回退会让旧清单的对象全部「归属未知」，`pluginData` 等四个同根分区在混用新老清单时会漏对象或错删 | 同上 |
+| **向后**（新版本读老清单） | 对象缺 `sectionId` | **兼容，归属未知**：读侧回退路径前缀判定；**不填默认值**、**不强制升级** | 缺失不拒绝（`manifest.ts:362`）；`ownsObject` 回退（`executor.ts:267-268`） |
+| **向前**（老版本读新清单） | 对象多出 `sectionId` | **兼容**：老版本按未知字段忽略，仍按路径前缀判定 | `validateManifestV2` 不因未知字段失败 |
+| **字节兼容** | 无 `sectionId`（旧清单 / 来源不认识分区） | **逐字节相同**：该键根本不写出 | `landed-baseline.ts:170`、`:247` 的「有才写、没有不写」；`hasOwnProperty === false` 有断言 |
+| **破坏性判断** | —— | **不触发 M5**，但**必须保留回退路径**：删掉回退会让无字段的对象全部「归属未知」 | 同上 |
 
-为什么这个字段是必须的：`pluginData` / `pluginFiles` / `pluginAssets` / `extras` 四个分区的对象根都是同一条 `''`，路径前缀分不开它们；只推 `extras` 会把远端的 `pluginData` 对象当成「本机已删」删掉。字段语义与两个消费点见 `sync-channel-v1.md` §2.4。
+为什么这个字段是必须的：`pluginData` / `pluginFiles` / `pluginAssets` / `extras` 四个分区的对象根都是同一条 `''`，路径前缀分不开它们；只推 `extras` 会把远端的 `pluginData` 对象当成「本机已删」删掉。字段语义、生产者链与唯一残留见 `sync-channel-v1.md` §2.4。
 
 ---
 
