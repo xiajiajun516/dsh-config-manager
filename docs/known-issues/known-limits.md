@@ -282,16 +282,11 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **判据**：`node --test src/sync/workspace-merge.test.ts`（含 `#180` 九条：远端新增并集、本地新增保留、无祖先并集、两侧都读不到不出字段、单侧读得到如实取、置顶同款、坏值按读不到、计数、通用入口不判冲突）。
 - **将来怎么办**：要做「取消归档也能同步」，先给这两个集合加可证明的变更来源（谁在什么时候取消的），再谈合并；不要在并集上叠「按长度取大」或「按时间取新」这种猜法。
 
-## 34. 恢复路径的落位仍按 `$DSH_HOME`：`pluginData` / `pluginAssets` 会恢复到错误目录（R3 处理）
+## 34. 恢复路径的 osHome 分区落位已闭合（`pluginData` / `pluginAssets` 恢复到系统 home）
 
-> **类型：已知限制（R3 随 `index.ts` 一起收口）**。同步的写 / 删路径已按分区选根，**恢复路径还没有**——它落在 R1 冻结面里，本轮不动。**已知、非静默**。
+> **类型：已闭合（R3，`b2a7da92`）**。`makeRestoreExecutor`（`src/core/restore/exec.ts:199`）与 `executeRestorePlan`（`src/core/restore/exec.ts:59`）已按 `RestoreAction.targetRoot` 分流文件系统门面：`targetRoot === 'osHome'` 经 `fsForSection(host, 'pluginData')` 走系统 home（`host.homeFs` + `osHomeDirOf(host)`），缺 `homeFs` 时 fail-closed 拒绝，绝不静默写进 `$DSH_HOME`。
 
-- **什么时候会遇到**：从快照恢复 `pluginData` 或 `pluginAssets` 里的文件。这两个分区的文件根是**系统 home**，不是 `$DSH_HOME`（`src/core/backup.ts:218` 的 `OS_HOME_FILE_SECTIONS`）。
-- **症状**：文件被写进 `$DSH_HOME` 下同名相对路径，而不是系统 home；目标机的插件读不到自己的数据，且 `$DSH_HOME` 里可能被同名文件占位。
-- **为什么本轮不修**：`makeRestoreExecutor` 的实现不在 `host-restore.ts`，在 `src/core/restore/exec.ts:189`；两个调用点是 `src/index.ts:1532` 与 `src/routes/snapshots.ts:136`，两处都在 R1 冻结面（`index.ts` 有 file-size 棘轮，`routes/**` 会在 R2 由裁决通道重写）。
-- **正确口径已经在别处落地**：`fsForSection`（`src/core/backup.ts:236`）按 `sectionFileRoot` 选门面 —— `dsh` 分区用 `ctx.fs`、`osHome` 分区用 `ctx.homeFs`。同步写 / 删侧已改走 `localTargetOf`（`src/sync/v2/engine/executor.ts:1078`，调用点 `:1185`、`:1202`，commit `68dcfed1`）；恢复侧仍是 `host.fs` 直达（`core/restore/exec.ts:217-219` 的 `existsHome` / `writeHome` / `removeHome`，`absPath` 固定 `join(host.homeDir, …)` `:216`）。
-- **判据**：`node --test src/sync/v2/engine/host-restore.test.ts`（现有七条：文件类写后读回 hash、noop、写失败回滚、真锁单次 acquire、JSON 分区适配器写回、远端第二字节源与篡改硬拒、`removeLocalObject` 前置校验）。**尚未**覆盖 osHome 分区的落位，所以这条限制目前没有测试钉住，只有本文件登记。
-- **将来怎么办**：R3 给 `makeRestoreExecutor` 接 `fsForPath`（根来源就是 `fsForSection`），补一条「`pluginData` 恢复到系统 home、`$DSH_HOME` 下零写入」的用例；在那之前不要在恢复侧「顺手」改 `host.fs` 的语义。
+- **判据**：`src/core/restore/exec.test.ts` 两条用例（`pluginData` 恢复落进 `homeFs`、`$DSH_HOME` 零写入；缺 `homeFs` 报错且 `$DSH_HOME` 零写入）+ `src/sync/v2/engine/host-restore.test.ts` 的 BUG-17 用例。
 
 ## 35. 四面同根分区的对象归属：`sectionId` 已进契约（原缺口已闭合，残留一条 R2 项）
 
