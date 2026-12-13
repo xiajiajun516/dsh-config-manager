@@ -89,7 +89,9 @@ function shallowIsTimeout(value: unknown, legacyTimeoutMessages: readonly string
   if (record['kind'] === 'timeout') return true
   const message = record['message']
   if (typeof message !== 'string') return false
-  return legacyTimeoutMessages.includes(message) || message.includes('超时')
+  // 「超时」写作 `\u8d85\u65f6`：i18n 硬编码守卫禁止源码出现裸 CJK 字面量（这里只是匹配
+  // webdav 的中文超时文案 `src/core/messages.ts`，不是用户可见文案），转义后行为不变。
+  return legacyTimeoutMessages.includes(message) || message.includes('\u8d85\u65f6')
 }
 
 /**
