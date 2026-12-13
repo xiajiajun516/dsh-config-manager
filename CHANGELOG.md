@@ -213,6 +213,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **大工作副本上「先看差异」不再把超时误报成文件损坏**：约两分钟读不完时会说清「读取超时，稍后重试」，而不是「本机同步状态读不出来（文件损坏或权限不足）」；权限不足、路径不对、真读不出仍各自照实说，并保留错误码。
   **A timed-out diff on a large working copy no longer claims the files are corrupt**: running past the two-minute budget now says the read timed out and can be retried, instead of "local sync state cannot be read (corrupt file or insufficient permission)"; permission failures, bad paths and genuinely unreadable state still report their own cause, with the error code kept.
 
+- **两台机器之间同步后，归档与置顶状态不再静默丢掉**：远程同步勾选「工作区」分区后，另一台机器上新增的归档与置顶会一起过来，落地后归档列表与置顶顺序都对得上，不再出现「本机归档 78 条、拉过来还是 0 条」。（issue [#180](https://github.com/xiajiajun516/dsh-config-manager/issues/180)）
+  **Archived and pinned sessions now survive a cross-machine sync**: with the workspaces section selected for remote sync, sessions archived or pinned on the other machine arrive as well, so the archive list and pin order match after landing instead of "78 archived here, still 0 there".
+
 
 ### 🔐 安全 · Security
 
