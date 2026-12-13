@@ -383,6 +383,10 @@ export interface ChannelSyncState {
   sessionsLimit: number
   /** 显式点名的会话单元 id（持久化；非空时优先于 sessionsLimit，空 = 「最新 N 个」模式） */
   sessionsInclude: string[]
+  /** pluginData 区域白名单（`pluginData:<relPath>`；undefined = 尚未播种；[] = 明确不带任何区域） */
+  pluginDataInclude?: string[]
+  /** pluginAssets 区域白名单（`pluginAssets:<relPath>`；undefined = 尚未播种；[] = 明确不带任何区域） */
+  pluginAssetsInclude?: string[]
   /** 手动推送默认加密快照（持久化开关；密码不持久化） */
   encrypt: boolean
   /** 手动推送默认导出真实凭据值（持久化开关；必须同时 encrypt） */

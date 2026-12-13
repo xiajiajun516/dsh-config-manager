@@ -15,10 +15,11 @@ import {
   defaultSelectionFromPlan, effectiveImportPlan, effectiveImportSelection, filterSections,
   filterPluginTree, groupPickState, groupSelectedCount, groupUnits, HIGH_RISK_ADAPTERS, isHighRiskAdapter,
   isPlanItemExcluded, isPluginTreeSection, isUnitSelected, PLUGIN_TREE_SECTIONS,
-  pluginEntryLeaves, pluginEntryPickState, pluginEntrySelectedCount, pluginEntryUnreadSections, pluginTree,
-  pluginEntryTotalCount, pluginTreeLeafCount, pluginTreePickState, pluginTreeSelectedCount, pluginTreeTotalCount,
+  pluginEntryLeaves, pluginEntryPickState, pluginEntryRoleGroups, pluginEntrySelectedCount, pluginEntryUnreadSections, pluginTree,
+  pluginEntryTotalCount, pluginRoleGroupPickState, pluginRoleGroupSelectedCount, pluginRoleGroupTotalCount,
+  pluginRoleGroupUnreadSections, pluginTreeLeafCount, pluginTreePickState, pluginTreeSelectedCount, pluginTreeTotalCount,
   pluginTreeUnreadSections,
-  togglePluginEntry, togglePluginTree,
+  togglePluginEntry, togglePluginRoleGroup, togglePluginTree,
   planWriteSections,
   tailWeightedEllipsis, pickerSummary,
   sectionCountState, sectionExpandable, sectionPickState, sectionsFromPlan, sectionsFromPreview, selectedUnitCount, selectAll,
@@ -1134,6 +1135,56 @@ test('待补勾：清单没到齐时留在队列（绝不假装已勾），到�
   const alpha = tree2.entries.find((e) => e.name === 'alpha')!
   assert.equal(pluginEntrySelectedCount(done.selection, alpha), 3, '补齐后 = 该插件名下全部叶子')
   assert.equal(pluginEntryPickState(done.selection, alpha), 'all')
+})
+
+test('按 role 归组：config 与 assets 各自成树，支持独立计数/三态/勾选与待补勾', () => {
+  const nodes = treeNodes()
+  nodes[0]!.units[0] = {
+    ...nodes[0]!.units[0]!,
+    relatedAreas: [
+      { section: 'pluginData', relPath: '.alpha/runtime', role: 'config', label: '运行时' },
+      { section: 'pluginData', relPath: '.alpha/prefs', role: 'config', label: '偏好' },
+      { section: 'pluginAssets', relPath: '.alpha/uploads', role: 'assets', label: '上传媒体' },
+    ],
+  }
+  nodes[1]!.units.push({ id: 'pluginData:.alpha/prefs', label: '.alpha/prefs', sizeBytes: 4 })
+  // nodes[2] 为 unread 的 pluginAssets
+  const t1 = pluginTree(nodes)
+  const alpha1 = t1.entries.find((e) => e.name === 'alpha')!
+  const groups1 = pluginEntryRoleGroups(alpha1)
+  assert.deepEqual(groups1.map((g) => g.role), ['config', 'assets'])
+  assert.deepEqual(groups1[0]!.leaves.map((l) => l.unitId), ['pluginData:.alpha/runtime', 'pluginData:.alpha/prefs'])
+  assert.deepEqual(groups1[1]!.leaves.map((l) => l.unitId), ['pluginAssets:.alpha/uploads'])
+  assert.deepEqual(pluginRoleGroupUnreadSections(groups1[0]!.leaves), [])
+  assert.deepEqual(pluginRoleGroupUnreadSections(groups1[1]!.leaves), ['pluginAssets'])
+
+  // 只勾选 config 组中的第一条 → partial；全勾 → all
+  let sel: Selection = { sections: ['plugins'], excluded: [] }
+  assert.equal(pluginRoleGroupPickState(sel, groups1[0]!.leaves), 'none')
+  sel = toggleUnit(sel, nodes, 'pluginData:.alpha/runtime', true)
+  assert.equal(pluginRoleGroupSelectedCount(sel, groups1[0]!.leaves), 1)
+  assert.equal(pluginRoleGroupTotalCount(groups1[0]!.leaves), 2)
+  assert.equal(pluginRoleGroupPickState(sel, groups1[0]!.leaves), 'partial')
+
+  sel = togglePluginRoleGroup(sel, nodes, groups1[0]!.leaves, true)
+  assert.equal(pluginRoleGroupPickState(sel, groups1[0]!.leaves), 'all')
+  assert.equal(pluginRoleGroupSelectedCount(sel, groups1[0]!.leaves), 2)
+
+  // 待补勾：勾未读的 assets 组 → 到货前留在队列，到货后只补勾 assets 组
+  const rolePending = [{ key: 'alpha\u0000assets', kind: 'role' as const, role: 'assets' as const }]
+  assert.equal(samePendingChecks(rolePending, [{ key: 'alpha\u0000config', kind: 'role', role: 'config' }]), false)
+  const waitRole = applyPluginPendingChecks(sel, nodes, t1, rolePending)
+  assert.deepEqual(waitRole.remaining, rolePending)
+
+  nodes[2] = {
+    section: 'pluginAssets', count: 1, sizeBytes: 9,
+    units: [{ id: 'pluginAssets:.alpha/uploads', label: '.alpha/uploads', sizeBytes: 9 }],
+  }
+  const t2 = pluginTree(nodes)
+  const doneRole = applyPluginPendingChecks(sel, nodes, t2, rolePending)
+  assert.deepEqual(doneRole.remaining, [])
+  const assetsGroup2 = pluginEntryRoleGroups(t2.entries.find((e) => e.name === 'alpha')!)[1]!
+  assert.equal(pluginRoleGroupPickState(doneRole.selection, assetsGroup2.leaves), 'all')
 })
 
 test('samePendingChecks：队列内容等价即视为同一队列（审计 P9-1 回归，防 effect 自激）', () => {

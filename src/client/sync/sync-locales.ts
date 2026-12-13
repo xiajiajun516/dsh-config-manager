@@ -260,8 +260,8 @@ export const zh = {
   'mode.atLeastOne': '请至少勾选一个同步分区',
   'mode.sectionPortable': '可移植 · 默认同步',
   'mode.sectionRecommended': '推荐',
-  'mode.sectionDeviceSpecific': '设备相关 · 默认不同步',
-  'mode.sectionPlatformSpecific': '平台相关 · 默认不同步',
+  'mode.sectionDeviceSpecific': '仅本机',
+  'mode.sectionPlatformSpecific': '跨平台注意',
   'mode.sectionManualOnly': '仅手动同步',
   'mode.manualOnlyAutosyncWarn': '「{sections}」仅在手动推送/拉取时生效，后台自动同步不会自动携带。',
   'mode.mcpHint': 'MCP 服务器按 patch 行写回（导入时落回原层）。按包安装的 stdio 服务器（npx / uvx / pipx）配置本身可跨机；若 command / args / cwd 里是绝对路径，或目标机没装对应运行时，导入分析会给出提示 —— 配置会照常写入，但服务器在目标机可能起不来。',
@@ -694,7 +694,7 @@ export const zh = {
   'probe.unsupported': '该通道不提供连通性自检',
   // ---- 2026-11-14 同步设置弹窗收成两页签（用户要求：自动同步与密码合一页）----
   'mode.tabAutosyncSecurity': '设置',
-  'mode.pluginsGroup': '插件',
+  'mode.pluginsGroup': '插件同步策略',
   'mode.decryptGroup': '解密密码',
   // 行式设置行里这行标签只放「是什么」（长括注会把 240 宽控件挤到第二行），机制挂在 mode.decryptPasswordHint 的 title 上
   'mode.decryptPasswordShort': '解密密码',
@@ -1118,8 +1118,8 @@ export const en: Record<keyof typeof zh, string> = {
   'mode.atLeastOne': 'Select at least one section to sync',
   'mode.sectionPortable': 'Portable · synced by default',
   'mode.sectionRecommended': 'Recommended',
-  'mode.sectionDeviceSpecific': 'Device-specific · off by default',
-  'mode.sectionPlatformSpecific': 'Platform-dependent · off by default',
+  'mode.sectionDeviceSpecific': 'This device only',
+  'mode.sectionPlatformSpecific': 'Cross-platform notice',
   'mode.sectionManualOnly': 'Manual sync only',
   'mode.manualOnlyAutosyncWarn': '"{sections}" only sync on manual push/pull — background auto sync does not include them automatically.',
   'mode.mcpHint': 'MCP servers are written back as patch lines (restored to their original layer on import). Stdio servers installed from a package (npx / uvx / pipx) are portable by themselves; if command / args / cwd contain absolute paths, or the target machine lacks the runtime, the import analysis will say so — the config is still written, but the server may fail to start there.',
@@ -1532,7 +1532,7 @@ export const en: Record<keyof typeof zh, string> = {
   'probe.unsupported': 'This channel does not offer a connectivity self-check',
   // ---- 2026-11-14 settings dialog collapsed to two tabs (auto sync + passwords merged) ----
   'mode.tabAutosyncSecurity': 'Settings',
-  'mode.pluginsGroup': 'Plugins',
+  'mode.pluginsGroup': 'Plugin sync policy',
   'mode.decryptGroup': 'Decryption password',
   'mode.decryptPasswordShort': 'Decryption password',
   // Hover text for section titles and row labels (2026-11-14: every title on the sync page must be readable on hover)

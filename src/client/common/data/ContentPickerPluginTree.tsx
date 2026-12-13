@@ -3,9 +3,14 @@ import type { SectionId } from '../../../schema/types.ts'
 import type { TranslateNS } from '../../client-types.ts'
 import {
   pluginEntryPickState,
+  pluginEntryRoleGroups,
   pluginEntrySelectedCount,
   pluginEntryTotalCount,
   pluginEntryUnreadSections,
+  pluginRoleGroupPickState,
+  pluginRoleGroupSelectedCount,
+  pluginRoleGroupTotalCount,
+  pluginRoleGroupUnreadSections,
   pluginTreePickState,
   pluginTreeSelectedCount,
   pluginTreeTotalCount,
@@ -14,6 +19,7 @@ import {
   selectedUnitCount,
   tailWeightedEllipsis,
   togglePluginEntry,
+  togglePluginRoleGroup,
   togglePluginTree,
   toggleSection,
   toggleUnit,
@@ -74,6 +80,41 @@ export function ContentPickerPluginTree({
       : section === 'pluginFiles' ? t('picker.bucketLooseFiles') : label(section)
   )
 
+  const renderLeafRow = (leaf: PluginTreeLeaf) => {
+    const leafName = leaf.kind === 'plugin'
+      ? t('picker.pluginLeafPlugin')
+      : redact(leaf.name ?? leaf.label)
+    if (leaf.state !== 'present') {
+      return (
+        <div key={leaf.unitId} className={css.pickerUnit + ' ' + css.pickerUnitNested}>
+          <span className={css.pickerChevronSpacer} aria-hidden="true" />
+          <span className={css.categoryItem}>
+            <span className={css.pickerUnitName} title={leafTitle(leaf) + leafOrigin(leaf)}>{leafName}</span>
+            <span className={css.pickerCount}>
+              {leaf.state === 'unread' ? t('picker.pluginAreaUnread') : t('picker.pluginAreaAbsent')}
+            </span>
+          </span>
+        </div>
+      )
+    }
+    return (
+      <div key={leaf.unitId} className={css.pickerUnit + ' ' + css.pickerUnitNested}>
+        <span className={css.pickerChevronSpacer} aria-hidden="true" />
+        <Checkbox
+          checked={unitChecked(value, leaf.section, leaf.unitId)}
+          onChange={(checked) => { commit(toggleUnit(value, nodes, leaf.unitId, checked)) }}
+          label={
+            <span className={css.categoryItem}>
+              <span className={css.pickerUnitName} title={leafTitle(leaf) + leafOrigin(leaf)}>{leafName}</span>
+              {leaf.detail !== undefined && <span className={css.pickerUnitDetail}>{redact(leaf.detail)}</span>}
+              {leaf.sizeBytes > 0 && <span className={css.sectionSize + ' ' + css.mono}>{formatBytes(leaf.sizeBytes)}</span>}
+            </span>
+          }
+        />
+      </div>
+    )
+  }
+
   const rootKey = PLUGIN_ROOT_KEY
   const rootOpen = expandedPlugins[rootKey] === true || query.trim() !== ''
   const rootState = pluginTreePickState(value, tree)
@@ -96,13 +137,15 @@ export function ContentPickerPluginTree({
         && tree.buckets.every((b) => b.units.length === 0)
         && <Empty>{t('picker.empty')}</Empty>}
       {tree.entries.map((entry) => {
-        const open = expandedPlugins[entry.name] === true
+        const open = expandedPlugins[entry.name] === true || query.trim() !== ''
         const pickState = pluginEntryPickState(value, entry)
         const picked = pluginEntrySelectedCount(value, entry)
         const total = pluginEntryTotalCount(entry)
         const unread = pluginEntryUnreadSections(entry)
         const entrySize = entry.leaves.reduce((n, l) => n + l.sizeBytes, 0)
         const bodyId = 'picker-plugin-' + entry.name
+        const mainLeaf = entry.leaves.find((l) => l.kind === 'plugin')
+        const roleGroups = pluginEntryRoleGroups(entry)
         return (
           <div key={entry.name} className={css.pickerGroup}>
             <div className={css.pickerTreeRow}>
@@ -126,7 +169,7 @@ export function ContentPickerPluginTree({
                 indeterminate={pickState === 'partial'}
                 onChange={(checked) => {
                   if (!checked) {
-                    setPendingChecks((prev) => prev.filter((p) => p.key !== entry.name))
+                    setPendingChecks((prev) => prev.filter((p) => p.key !== entry.name && !p.key.startsWith(`${entry.name}\u0000`)))
                     commit(togglePluginEntry(value, nodes, entry, false))
                     return
                   }
@@ -153,37 +196,73 @@ export function ContentPickerPluginTree({
             </div>
             <Collapse open={open} id={bodyId}>
               <div className={css.pickerChildren}>
-                {entry.leaves.map((leaf) => {
-                  const leafName = leaf.kind === 'plugin'
-                    ? t('picker.pluginLeafPlugin')
-                    : redact(leaf.name ?? leaf.label)
-                  if (leaf.state !== 'present') {
-                    return (
-                      <div key={leaf.unitId} className={css.pickerUnit + ' ' + css.pickerUnitNested}>
-                        <span className={css.pickerChevronSpacer} aria-hidden="true" />
-                        <span className={css.categoryItem}>
-                          <span className={css.pickerUnitName} title={leafTitle(leaf) + leafOrigin(leaf)}>{leafName}</span>
-                          <span className={css.pickerCount}>
-                            {leaf.state === 'unread' ? t('picker.pluginAreaUnread') : t('picker.pluginAreaAbsent')}
-                          </span>
-                        </span>
-                      </div>
-                    )
-                  }
+                {mainLeaf !== undefined && renderLeafRow(mainLeaf)}
+                {roleGroups.map((group) => {
+                  const roleKey = `${entry.name}:role:${group.role}`
+                  const roleOpen = expandedPlugins[roleKey] === true || query.trim() !== ''
+                  const roleState = pluginRoleGroupPickState(value, group.leaves)
+                  const rolePicked = pluginRoleGroupSelectedCount(value, group.leaves)
+                  const roleTotal = pluginRoleGroupTotalCount(group.leaves)
+                  const roleUnread = pluginRoleGroupUnreadSections(group.leaves)
+                  const roleSize = group.leaves.reduce((n, l) => n + l.sizeBytes, 0)
+                  const roleBodyId = `picker-plugin-${entry.name}-role-${group.role}`
+                  const roleLabel = group.role === 'config' ? label('pluginData') : label('pluginAssets')
+                  const pendingKey = `${entry.name}\u0000${group.role}`
                   return (
-                    <div key={leaf.unitId} className={css.pickerUnit + ' ' + css.pickerUnitNested}>
-                      <span className={css.pickerChevronSpacer} aria-hidden="true" />
-                      <Checkbox
-                        checked={unitChecked(value, leaf.section, leaf.unitId)}
-                        onChange={(checked) => { commit(toggleUnit(value, nodes, leaf.unitId, checked)) }}
-                        label={
-                          <span className={css.categoryItem}>
-                            <span className={css.pickerUnitName} title={leafTitle(leaf) + leafOrigin(leaf)}>{leafName}</span>
-                            {leaf.detail !== undefined && <span className={css.pickerUnitDetail}>{redact(leaf.detail)}</span>}
-                            {leaf.sizeBytes > 0 && <span className={css.sectionSize + ' ' + css.mono}>{formatBytes(leaf.sizeBytes)}</span>}
-                          </span>
-                        }
-                      />
+                    <div key={roleKey}>
+                      <div className={css.pickerTreeRow}>
+                        <button
+                          type="button"
+                          className={css.iconBtn}
+                          data-size="sm"
+                          aria-expanded={roleOpen}
+                          aria-controls={roleBodyId}
+                          aria-label={roleOpen ? t('picker.collapse') : t('picker.expand')}
+                          title={roleOpen ? t('picker.collapse') : t('picker.expand')}
+                          onClick={() => {
+                            if (!roleOpen) for (const s of roleUnread) onRequestUnits?.(s)
+                            setExpandedPlugins({ ...expandedPlugins, [roleKey]: !roleOpen })
+                          }}
+                        >
+                          <ExpandChevron open={roleOpen} />
+                        </button>
+                        <Checkbox
+                          checked={roleState === 'all'}
+                          indeterminate={roleState === 'partial'}
+                          onChange={(checked) => {
+                            if (!checked) {
+                              setPendingChecks((prev) => prev.filter((p) => p.key !== pendingKey))
+                              commit(togglePluginRoleGroup(value, nodes, group.leaves, false))
+                              return
+                            }
+                            for (const s of roleUnread) onRequestUnits?.(s)
+                            if (roleUnread.length > 0) {
+                              setPendingChecks((prev) => (
+                                prev.some((p) => p.key === pendingKey && p.kind === 'role')
+                                  ? prev
+                                  : [...prev, { key: pendingKey, kind: 'role', role: group.role }]
+                              ))
+                            }
+                            commit(togglePluginRoleGroup(value, nodes, group.leaves, true))
+                          }}
+                          label={
+                            <span className={css.categoryItem}>
+                              <span className={css.pickerUnitName}>{roleLabel}</span>
+                              {roleState === 'partial' && <Badge kind="info">{t('picker.partial')}</Badge>}
+                              <span className={css.pickerCount}>
+                                {t('picker.selectedOf', { selected: String(rolePicked), total: String(roleTotal) })}
+                              </span>
+                              {roleSize > 0 && <span className={css.sectionSize + ' ' + css.mono}>{formatBytes(roleSize)}</span>}
+                              {roleUnread.length > 0 && <span className={css.pickerCount}>{t('picker.pluginAreaUnread')}</span>}
+                            </span>
+                          }
+                        />
+                      </div>
+                      <Collapse open={roleOpen} id={roleBodyId}>
+                        <div className={css.pickerChildren}>
+                          {group.leaves.map((leaf) => renderLeafRow(leaf))}
+                        </div>
+                      </Collapse>
                     </div>
                   )
                 })}
@@ -307,7 +386,7 @@ export function ContentPickerPluginTree({
             indeterminate={rootState === 'partial'}
             onChange={(checked) => {
               if (!checked) {
-                setPendingChecks((prev) => prev.filter((p) => p.kind !== 'root'))
+                setPendingChecks([])
                 commit(togglePluginTree(value, nodes, tree, false))
                 return
               }
@@ -331,10 +410,12 @@ export function ContentPickerPluginTree({
           />
         </div>
         <Collapse open={rootOpen} id="picker-plugin-root">
-          <div className={css.pickerChildren}>{body}</div>
+          <div className={css.pickerChildren}>
+            {body}
+            {bucketsBody}
+          </div>
         </Collapse>
       </div>
-      {bucketsBody}
     </>
   )
 }

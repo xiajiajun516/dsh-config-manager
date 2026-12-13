@@ -335,6 +335,22 @@ export function buildBackupAreaTree(
 /** 三态判定：某组/分区在当前勾选集合下的状态（checked / indeterminate / unchecked）。 */
 export type BackupTreeCheckState = 'checked' | 'indeterminate' | 'unchecked'
 
+/** 归入「插件」父树下的分区集合（其余同组分区如 self / extras 留在外层同级）。 */
+export const PLUGIN_TREE_CHILD_SECTIONS: ReadonlySet<SectionId> = new Set([
+  'plugins',
+  'pluginFiles',
+  'pluginData',
+  'pluginAssets',
+])
+
+/** 汇总多个子节点三态为父节点三态：全选 → checked、全未选 → unchecked、其余 → indeterminate。 */
+export function combineTreeCheckStates(states: readonly BackupTreeCheckState[]): BackupTreeCheckState {
+  if (states.length === 0) return 'unchecked'
+  if (states.every((s) => s === 'checked')) return 'checked'
+  if (states.every((s) => s === 'unchecked')) return 'unchecked'
+  return 'indeterminate'
+}
+
 /** 计算 pluginData / pluginAssets 分区行在树中的三态。 */
 export function backupTreeSectionState(
   sec: BackupIncludeItemsSection,

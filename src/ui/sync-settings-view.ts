@@ -85,6 +85,10 @@ export interface SyncChannelSettings {
    * 与导出选择器的单元 id 同命名空间（sessions:<projectKey>/<sessionId>）。
    */
   sessionsInclude: readonly string[]
+  /** pluginData 区域白名单（`pluginData:<relPath>`；undefined = 尚未播种；[] = 明确不带任何区域） */
+  pluginDataInclude?: readonly string[]
+  /** pluginAssets 区域白名单（`pluginAssets:<relPath>`；undefined = 尚未播种；[] = 明确不带任何区域） */
+  pluginAssetsInclude?: readonly string[]
   encrypt: boolean
   includeSecrets: boolean
   /**
@@ -129,6 +133,10 @@ export interface SyncPushBody {
    * （Host 侧安全默认：未提供则按非 portable 分区跳过）。绝不悄悄携带。
    */
   sessions?: { limit?: number; include?: string[] }
+  /** pluginData 区域白名单（与 sync-selection.json 同形，仅勾选 pluginData 时携带） */
+  pluginDataInclude?: string[]
+  /** pluginAssets 区域白名单（与 sync-selection.json 同形，仅勾选 pluginAssets 时携带） */
+  pluginAssetsInclude?: string[]
   /* ---- 云端点通道（s3 / gist）的扁平字段：与宿主 parseSyncBody / parseCloudS3Body 同形 ---- */
   /** s3：具体兼容商 */
   provider?: string
@@ -162,6 +170,8 @@ export interface SyncSelectionRequestBody {
   sections: SectionId[]
   sessionsLimit: number
   sessionsInclude: string[]
+  pluginDataInclude?: string[]
+  pluginAssetsInclude?: string[]
   encrypt: boolean
   includeSecrets: boolean
   deletePlugins: boolean
@@ -178,6 +188,8 @@ export interface SyncSelectionPatch {
   sections?: SectionId[]
   sessionsLimit?: number
   sessionsInclude?: string[]
+  pluginDataInclude?: string[]
+  pluginAssetsInclude?: string[]
   encrypt?: boolean
   includeSecrets?: boolean
   deletePlugins?: boolean
@@ -193,6 +205,8 @@ export interface SyncChannelSettingsPatch {
   syncSections?: SectionId[]
   sessionsLimit?: number
   sessionsInclude?: string[]
+  pluginDataInclude?: string[]
+  pluginAssetsInclude?: string[]
   encrypt?: boolean
   includeSecrets?: boolean
   deletePlugins?: boolean
@@ -210,6 +224,8 @@ export interface SyncChannelBackfill {
   syncSections: SectionId[]
   sessionsLimit: number
   sessionsInclude: string[]
+  pluginDataInclude?: string[]
+  pluginAssetsInclude?: string[]
   encrypt: boolean
   includeSecrets: boolean
   deletePlugins: boolean
@@ -224,6 +240,8 @@ export interface SyncChannelBackfill {
 export interface SyncSelectionLike {
   sessionsLimit?: number
   sessionsInclude?: string[]
+  pluginDataInclude?: string[]
+  pluginAssetsInclude?: string[]
   encrypt?: boolean
   includeSecrets?: boolean
   deletePlugins?: boolean
@@ -598,11 +616,19 @@ export function buildSyncPushBody(form: SyncFormSnapshot, settings: SyncChannelS
         },
       }
     : {}
+  const pluginDataOpt = {
+    ...(sections.includes('pluginData') && settings.pluginDataInclude !== undefined
+      ? { pluginDataInclude: [...settings.pluginDataInclude] }
+      : {}),
+    ...(sections.includes('pluginAssets') && settings.pluginAssetsInclude !== undefined
+      ? { pluginAssetsInclude: [...settings.pluginAssetsInclude] }
+      : {}),
+  }
   const cryptoOpts =
     settings.encrypt || settings.includeSecrets
       ? { encrypt: true, encryptPassword: settings.encryptPassword, includeSecrets: settings.includeSecrets }
       : {}
-  return { ...buildSyncChannelBody(form), ...selection, ...sessionsOpt, ...cryptoOpts }
+  return { ...buildSyncChannelBody(form), ...selection, ...sessionsOpt, ...pluginDataOpt, ...cryptoOpts }
 }
 
 /**
@@ -617,12 +643,24 @@ export function buildSelectionRequest(
   current: SyncChannelSettings,
   patch: SyncSelectionPatch = {},
 ): SyncSelectionRequestBody {
+  const pluginDataInclude = patch.pluginDataInclude !== undefined
+    ? [...patch.pluginDataInclude]
+    : current.pluginDataInclude !== undefined
+      ? [...current.pluginDataInclude]
+      : undefined
+  const pluginAssetsInclude = patch.pluginAssetsInclude !== undefined
+    ? [...patch.pluginAssetsInclude]
+    : current.pluginAssetsInclude !== undefined
+      ? [...current.pluginAssetsInclude]
+      : undefined
   return {
     transport: channel,
     mode: 'advanced',
     sections: [...(patch.sections ?? current.syncSections)],
     sessionsLimit: patch.sessionsLimit ?? current.sessionsLimit,
     sessionsInclude: [...(patch.sessionsInclude ?? current.sessionsInclude)],
+    ...(pluginDataInclude === undefined ? {} : { pluginDataInclude }),
+    ...(pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude }),
     encrypt: patch.encrypt ?? current.encrypt,
     includeSecrets: patch.includeSecrets ?? current.includeSecrets,
     deletePlugins: patch.deletePlugins ?? current.deletePlugins,
@@ -703,6 +741,224 @@ export function sessionPickerSelection(unitIds: readonly string[], picks: readon
 export function pickedSessionIds(sel: Selection, unitIds: readonly string[]): string[] {
   if (!sel.sections.includes('sessions')) return []
   return unitIds.filter((id) => !sel.excluded.includes(id))
+}
+
+/** 同步侧 pluginData 分区行三态（与备份不同：空数组 = 0 个目录，绝不退化成全选）。 */
+export type SyncPluginDataCheckState = 'checked' | 'indeterminate' | 'unchecked'
+
+/** 同步侧 pluginData + pluginAssets 合并树的当前激活单元 id 集合。 */
+function activeSyncPluginAreaSet(
+  sections: readonly SectionId[],
+  pluginDataInclude: readonly string[] | undefined,
+  pluginAssetsInclude?: readonly string[] | undefined,
+): Set<string> {
+  const out = new Set<string>()
+  if (sections.includes('pluginData')) {
+    for (const id of pluginDataInclude ?? []) out.add(id)
+  }
+  if (sections.includes('pluginAssets')) {
+    for (const id of pluginAssetsInclude ?? []) out.add(id)
+  }
+  return out
+}
+
+export function syncPluginDataSectionState(
+  sections: readonly SectionId[],
+  pluginDataInclude: readonly string[] | undefined,
+  loadedUnitIds: readonly string[] | undefined,
+  pluginAssetsInclude?: readonly string[] | undefined,
+): SyncPluginDataCheckState {
+  const active = activeSyncPluginAreaSet(sections, pluginDataInclude, pluginAssetsInclude)
+  if (active.size === 0) return 'unchecked'
+  if (loadedUnitIds !== undefined && loadedUnitIds.length > 0) {
+    const hit = loadedUnitIds.filter((id) => active.has(id)).length
+    if (hit === 0) return 'unchecked'
+    if (hit === loadedUnitIds.length) return 'checked'
+  }
+  return 'indeterminate'
+}
+
+export function isSyncPluginDataUnitChecked(
+  unitId: string,
+  sections: readonly SectionId[],
+  pluginDataInclude: readonly string[] | undefined,
+  pluginAssetsInclude?: readonly string[] | undefined,
+): boolean {
+  return activeSyncPluginAreaSet(sections, pluginDataInclude, pluginAssetsInclude).has(unitId)
+}
+
+export function syncPluginDataGroupState(
+  presentIds: readonly string[],
+  sections: readonly SectionId[],
+  pluginDataInclude: readonly string[] | undefined,
+  pluginAssetsInclude?: readonly string[] | undefined,
+): SyncPluginDataCheckState {
+  if (presentIds.length === 0) return 'unchecked'
+  const active = activeSyncPluginAreaSet(sections, pluginDataInclude, pluginAssetsInclude)
+  const hit = presentIds.filter((id) => active.has(id)).length
+  if (hit === 0) return 'unchecked'
+  if (hit === presentIds.length) return 'checked'
+  return 'indeterminate'
+}
+
+function splitPluginAreaSelection(
+  baseSections: readonly SectionId[],
+  activeIds: Iterable<string>,
+): { sections: SectionId[]; pluginDataInclude: string[]; pluginAssetsInclude: string[] } {
+  const dataIds: string[] = []
+  const assetIds: string[] = []
+  for (const id of activeIds) {
+    if (id.startsWith('pluginAssets:')) assetIds.push(id)
+    else if (id.startsWith('pluginData:')) dataIds.push(id)
+  }
+  let nextSections: SectionId[] = baseSections.filter((s) => s !== 'pluginData' && s !== 'pluginAssets')
+  if (dataIds.length > 0) nextSections = toggleSectionSelection(nextSections, 'pluginData', true)
+  if (assetIds.length > 0) nextSections = toggleSectionSelection(nextSections, 'pluginAssets', true)
+  return { sections: nextSections, pluginDataInclude: dataIds, pluginAssetsInclude: assetIds }
+}
+
+/**
+ * 同步侧切换插件数据/资产区域叶子或插件分组（纯函数）：
+ * - 按前缀自动分流到 `pluginData` / `pluginAssets` 分区与对应白名单；
+ * - 全部取消时移出对应分区并写入明确 `[]`（不再触发首启从备份播种）。
+ */
+export function toggleSyncPluginDataUnits(
+  targetIds: readonly string[],
+  checked: boolean,
+  sections: readonly SectionId[],
+  pluginDataInclude: readonly string[] | undefined,
+  pluginAssetsInclude?: readonly string[] | undefined,
+): { sections: SectionId[]; pluginDataInclude: string[]; pluginAssetsInclude: string[] } {
+  const activeSet = activeSyncPluginAreaSet(sections, pluginDataInclude, pluginAssetsInclude)
+  for (const id of targetIds) {
+    if (checked) activeSet.add(id)
+    else activeSet.delete(id)
+  }
+  return splitPluginAreaSelection(sections, activeSet)
+}
+
+/**
+ * 同步侧点击顶层 `pluginData` 复选框（纯函数）：
+ * - 取消：同时移出 `pluginData` 与 `pluginAssets` 并明确清空为 `[]`；
+ * - 勾选：已加载出磁盘现存目录时按前缀全选 `pluginData` / `pluginAssets`，否则加入 `pluginData` 等待加载。
+ */
+export function toggleSyncPluginDataSection(
+  checked: boolean,
+  loadedPresentIds: readonly string[] | undefined,
+  sections: readonly SectionId[],
+  pluginDataInclude: readonly string[] | undefined,
+  pluginAssetsInclude?: readonly string[] | undefined,
+): { sections: SectionId[]; pluginDataInclude: string[] | undefined; pluginAssetsInclude: string[] | undefined } {
+  if (!checked) {
+    return {
+      sections: sections.filter((s) => s !== 'pluginData' && s !== 'pluginAssets'),
+      pluginDataInclude: [],
+      pluginAssetsInclude: [],
+    }
+  }
+  if (loadedPresentIds !== undefined && loadedPresentIds.length > 0) {
+    return splitPluginAreaSelection(sections, loadedPresentIds)
+  }
+  return {
+    sections: toggleSectionSelection(sections, 'pluginData', true),
+    pluginDataInclude: pluginDataInclude === undefined ? undefined : [...pluginDataInclude],
+    pluginAssetsInclude: pluginAssetsInclude === undefined ? undefined : [...pluginAssetsInclude],
+  }
+}
+
+/** 同步侧支持按目录细选的两个插件区域分区（各自独立展开与勾选，与定时备份保持一致）。 */
+export type SyncPluginAreaSection = 'pluginData' | 'pluginAssets'
+
+export function isSyncPluginAreaSection(id: SectionId): id is SyncPluginAreaSection {
+  return id === 'pluginData' || id === 'pluginAssets'
+}
+
+export function syncPluginAreaSectionState(
+  sec: SyncPluginAreaSection,
+  sections: readonly SectionId[],
+  include: readonly string[] | undefined,
+  loadedUnitIds: readonly string[] | undefined,
+): SyncPluginDataCheckState {
+  if (!sections.includes(sec)) return 'unchecked'
+  const picked = include ?? []
+  if (picked.length === 0) return 'unchecked'
+  if (loadedUnitIds !== undefined && loadedUnitIds.length > 0) {
+    const pickedSet = new Set(picked)
+    const hit = loadedUnitIds.filter((id) => pickedSet.has(id)).length
+    if (hit === 0) return 'unchecked'
+    if (hit === loadedUnitIds.length) return 'checked'
+  }
+  return 'indeterminate'
+}
+
+export function isSyncPluginAreaUnitChecked(
+  sec: SyncPluginAreaSection,
+  unitId: string,
+  sections: readonly SectionId[],
+  include: readonly string[] | undefined,
+): boolean {
+  return sections.includes(sec) && (include ?? []).includes(unitId)
+}
+
+export function syncPluginAreaGroupState(
+  sec: SyncPluginAreaSection,
+  presentIds: readonly string[],
+  sections: readonly SectionId[],
+  include: readonly string[] | undefined,
+): SyncPluginDataCheckState {
+  if (presentIds.length === 0 || !sections.includes(sec)) return 'unchecked'
+  const pickedSet = new Set(include ?? [])
+  const hit = presentIds.filter((id) => pickedSet.has(id)).length
+  if (hit === 0) return 'unchecked'
+  if (hit === presentIds.length) return 'checked'
+  return 'indeterminate'
+}
+
+export function toggleSyncPluginAreaUnits(
+  sec: SyncPluginAreaSection,
+  targetIds: readonly string[],
+  checked: boolean,
+  sections: readonly SectionId[],
+  include: readonly string[] | undefined,
+): { sections: SectionId[]; include: string[] } {
+  const activeSet = new Set<string>(sections.includes(sec) ? (include ?? []) : [])
+  for (const id of targetIds) {
+    if (checked) activeSet.add(id)
+    else activeSet.delete(id)
+  }
+  if (activeSet.size === 0) {
+    return {
+      sections: sections.filter((s) => s !== sec),
+      include: [],
+    }
+  }
+  return {
+    sections: toggleSectionSelection(sections, sec, true),
+    include: [...activeSet],
+  }
+}
+
+export function toggleSyncPluginAreaSection(
+  sec: SyncPluginAreaSection,
+  checked: boolean,
+  loadedPresentIds: readonly string[] | undefined,
+  sections: readonly SectionId[],
+  include: readonly string[] | undefined,
+): { sections: SectionId[]; include: string[] | undefined } {
+  if (!checked) {
+    return {
+      sections: sections.filter((s) => s !== sec),
+      include: [],
+    }
+  }
+  const nextSections = toggleSectionSelection(sections, sec, true)
+  if (loadedPresentIds !== undefined && loadedPresentIds.length > 0) {
+    return { sections: nextSections, include: [...loadedPresentIds] }
+  }
+  return {
+    sections: nextSections,
+    include: include === undefined ? undefined : [...include],
+  }
 }
 
 /**
@@ -792,6 +1048,8 @@ export function channelBackfillFromStatus(input: {
     syncSections: [...persistedSections],
     sessionsLimit,
     sessionsInclude: [...(selection?.sessionsInclude ?? [])],
+    ...(selection?.pluginDataInclude === undefined ? {} : { pluginDataInclude: [...selection.pluginDataInclude] }),
+    ...(selection?.pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: [...selection.pluginAssetsInclude] }),
     encrypt: selection?.encrypt ?? false,
     includeSecrets: selection?.includeSecrets ?? false,
     deletePlugins: selection?.deletePlugins ?? false,

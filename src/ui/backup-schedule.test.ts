@@ -14,6 +14,8 @@ import {
   backupTreeGroupState,
   backupTreeSectionState,
   buildBackupAreaTree,
+  combineTreeCheckStates,
+  PLUGIN_TREE_CHILD_SECTIONS,
   defaultBackupSelectableSections,
   isBackupTreeUnitChecked,
   normalizeRetentionPolicy,
@@ -468,5 +470,18 @@ test('validateBackupScheduleDraft + 树形三态：pluginData/pluginAssets 的 i
   const r3 = toggleBackupTreeUnits('pluginData', allIds, false, allIds, r2.sections, r2.includeItems)
   assert.deepEqual(r3.sections, ['settings'])
   assert.equal(r3.includeItems, undefined)
+
+  // 插件父节点三态汇总与子分区白名单
+  assert.equal(PLUGIN_TREE_CHILD_SECTIONS.has('plugins'), true)
+  assert.equal(PLUGIN_TREE_CHILD_SECTIONS.has('pluginFiles'), true)
+  assert.equal(PLUGIN_TREE_CHILD_SECTIONS.has('pluginData'), true)
+  assert.equal(PLUGIN_TREE_CHILD_SECTIONS.has('pluginAssets'), true)
+  assert.equal(PLUGIN_TREE_CHILD_SECTIONS.has('self'), false)
+  assert.equal(PLUGIN_TREE_CHILD_SECTIONS.has('extras'), false)
+  assert.equal(combineTreeCheckStates([]), 'unchecked')
+  assert.equal(combineTreeCheckStates(['checked', 'checked']), 'checked')
+  assert.equal(combineTreeCheckStates(['unchecked', 'unchecked']), 'unchecked')
+  assert.equal(combineTreeCheckStates(['checked', 'unchecked']), 'indeterminate')
+  assert.equal(combineTreeCheckStates(['unchecked', 'indeterminate']), 'indeterminate')
   assert.equal(backupTreeSectionState('pluginData', r3.sections, r3.includeItems, units), 'unchecked')
 })

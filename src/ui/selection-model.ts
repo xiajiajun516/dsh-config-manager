@@ -1288,6 +1288,14 @@ export function effectiveImportPlan(
 /** 树上一个叶子的种类：插件清单条目 / 配置类数据区域 / 大文件区域 */
 export type PluginLeafKind = 'plugin' | 'config' | 'assets'
 
+/** 数据区域按 role 归组的两种分类（插件清单条目不在其列，留在插件节点顶层） */
+export type PluginAreaRole = 'config' | 'assets'
+
+export interface PluginRoleGroup {
+  role: PluginAreaRole
+  leaves: PluginTreeLeaf[]
+}
+
 export interface PluginTreeLeaf {
   kind: PluginLeafKind
   section: SectionId
@@ -1568,10 +1576,65 @@ export function pluginTreeUnreadSections(tree: PluginTree): SectionId[] {
   return out
 }
 
-/** 一条待补勾请求（键 = 「插件」一级区块，或某个插件名）。 */
+/** 勾上该插件名下某 role 分组前还需要读取哪些分区的清单。 */
+export function pluginRoleGroupUnreadSections(leaves: readonly PluginTreeLeaf[]): SectionId[] {
+  const out: SectionId[] = []
+  for (const leaf of leaves) {
+    if (leaf.state === 'unread' && !out.includes(leaf.section)) out.push(leaf.section)
+  }
+  return out
+}
+
+/** 将单个插件的数据区域按 role（config / assets）分组，保留宿主声明顺序。 */
+export function pluginEntryRoleGroups(entry: PluginTreeEntry): PluginRoleGroup[] {
+  const config = entry.leaves.filter((l) => l.kind === 'config')
+  const assets = entry.leaves.filter((l) => l.kind === 'assets')
+  const groups: PluginRoleGroup[] = []
+  if (config.length > 0) groups.push({ role: 'config', leaves: config })
+  if (assets.length > 0) groups.push({ role: 'assets', leaves: assets })
+  return groups
+}
+
+export function pluginRoleGroupPresentLeaves(leaves: readonly PluginTreeLeaf[]): PluginTreeLeaf[] {
+  return leaves.filter((l) => l.state === 'present')
+}
+
+export function pluginRoleGroupKnownLeaves(leaves: readonly PluginTreeLeaf[]): PluginTreeLeaf[] {
+  return leaves.filter((l) => l.state !== 'absent')
+}
+
+export function pluginRoleGroupTotalCount(leaves: readonly PluginTreeLeaf[]): number {
+  return pluginRoleGroupKnownLeaves(leaves).length
+}
+
+export function pluginRoleGroupSelectedCount(sel: Selection, leaves: readonly PluginTreeLeaf[]): number {
+  return pluginRoleGroupPresentLeaves(leaves).reduce((n, l) => n + (unitChecked(sel, l.section, l.unitId) ? 1 : 0), 0)
+}
+
+export function pluginRoleGroupPickState(sel: Selection, leaves: readonly PluginTreeLeaf[]): SectionPickState {
+  const known = pluginRoleGroupKnownLeaves(leaves)
+  if (known.length === 0) return 'none'
+  const picked = pluginRoleGroupSelectedCount(sel, leaves)
+  if (picked === 0) return 'none'
+  return picked === known.length ? 'all' : 'partial'
+}
+
+export function togglePluginRoleGroup(
+  sel: Selection,
+  nodes: SelectionSection[],
+  leaves: readonly PluginTreeLeaf[],
+  checked: boolean,
+): Selection {
+  let out = sel
+  for (const leaf of pluginRoleGroupPresentLeaves(leaves)) out = toggleUnit(out, nodes, leaf.unitId, checked)
+  return out
+}
+
+/** 一条待补勾请求（键 = 「插件」一级区块、某个插件名，或插件下的某个 role 分组）。 */
 export interface PluginPendingCheck {
   key: string
-  kind: 'root' | 'entry'
+  kind: 'root' | 'entry' | 'role'
+  role?: PluginAreaRole
 }
 
 /**
@@ -1601,6 +1664,20 @@ export function applyPluginPendingChecks(
       out = togglePluginTree(out, nodes, tree, true)
       continue
     }
+    if (p.kind === 'role') {
+      const entryName = p.key.split('\u0000')[0]
+      const entry = tree.entries.find((e) => e.name === entryName)
+      const group = entry === undefined || p.role === undefined
+        ? undefined
+        : pluginEntryRoleGroups(entry).find((g) => g.role === p.role)
+      if (group === undefined) continue
+      if (pluginRoleGroupUnreadSections(group.leaves).length > 0) {
+        remaining.push(p)
+        continue
+      }
+      out = togglePluginRoleGroup(out, nodes, group.leaves, true)
+      continue
+    }
     const entry = tree.entries.find((e) => e.name === p.key)
     if (entry === undefined) continue
     if (pluginEntryUnreadSections(entry).length > 0) {
@@ -1625,7 +1702,7 @@ export function samePendingChecks(
 ): boolean {
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i += 1) {
-    if (a[i]!.key !== b[i]!.key || a[i]!.kind !== b[i]!.kind) return false
+    if (a[i]!.key !== b[i]!.key || a[i]!.kind !== b[i]!.kind || a[i]!.role !== b[i]!.role) return false
   }
   return true
 }

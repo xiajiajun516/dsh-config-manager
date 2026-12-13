@@ -54,6 +54,8 @@ interface SelectionPatch {
   sections?: SectionId[]
   sessionsLimit?: number
   sessionsInclude?: string[]
+  pluginDataInclude?: string[]
+  pluginAssetsInclude?: string[]
   encrypt?: boolean
   includeSecrets?: boolean
   deletePlugins?: boolean
@@ -316,6 +318,24 @@ export function useSyncPanelController(
   const setSessionsInclude = (channel: SyncChannel, ids: string[]): void => {
     patchChannelOf(channel, { sessionsInclude: ids })
     void saveSelection(channel, { sessionsInclude: ids })
+  }
+
+  const setPluginDataSelection = (
+    channel: SyncChannel,
+    sections: SectionId[],
+    pluginDataInclude: string[] | undefined,
+    pluginAssetsInclude?: string[] | undefined,
+  ): void => {
+    patchChannelOf(channel, {
+      syncSections: sections,
+      ...(pluginDataInclude === undefined ? {} : { pluginDataInclude }),
+      ...(pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude }),
+    })
+    void saveSelection(channel, {
+      sections,
+      ...(pluginDataInclude === undefined ? {} : { pluginDataInclude }),
+      ...(pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude }),
+    })
   }
 
   const commit = (next: SyncUiState): void => {
@@ -772,6 +792,8 @@ export function useSyncPanelController(
       patchChannelState(ch, {
         encryptPasswordSaved: res.encryptPasswordConfigured === true,
         decryptPasswordSaved: res.decryptPasswordConfigured === true,
+        ...(res.pluginDataInclude === undefined ? {} : { pluginDataInclude: res.pluginDataInclude }),
+        ...(res.pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: res.pluginAssetsInclude }),
       })
     } catch (err) {
       toast.error(t('toast.selectionSaveFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
@@ -1060,6 +1082,7 @@ export function useSyncPanelController(
     toggleSyncSection,
     setSessionsLimit,
     setSessionsInclude,
+    setPluginDataSelection,
     setEncrypt,
     setPluginSwitch,
     setIncludeSecrets,

@@ -487,6 +487,10 @@ export interface SyncSelectionPayload {
    * 与导出选择器的单元 id 同一命名空间（sessions:<projectKey>/<sessionId>）。
    */
   sessionsInclude?: string[];
+  /** pluginData 区域白名单（`pluginData:<relPath>`；undefined = 未播种；[] = 不带任何区域） */
+  pluginDataInclude?: string[];
+  /** pluginAssets 区域白名单（`pluginAssets:<relPath>`；undefined = 未播种；[] = 不带任何区域） */
+  pluginAssetsInclude?: string[];
   /** 手动推送默认加密快照（开关持久化；密码存 DSH credentials，见下） */
   encrypt?: boolean;
   /** 手动推送默认导出真实凭据值（必须同时 encrypt） */
@@ -593,6 +597,10 @@ export interface SyncPushPayload {
   password?: string;
   /** 仅同步指定分区（缺省 = 全部 portable 推荐分区；即「默认/快速导出」vs「自定义导出」） */
   sections?: SectionId[];
+  /** pluginData 区域白名单（与 sync-selection.json 同形，仅勾选 pluginData 时携带） */
+  pluginDataInclude?: string[];
+  /** pluginAssets 区域白名单（与 sync-selection.json 同形，仅勾选 pluginAssets 时携带） */
+  pluginAssetsInclude?: string[];
   /**
    * sessions（历史会话）分区选项。**只有显式提供它**，sessions 才被允许进入同步通道；
    * limit = 只带「最新 N 个会话」（缺省 5；0 = 不带）。未提供 → 会话分区按普通

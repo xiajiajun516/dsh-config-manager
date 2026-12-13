@@ -25,7 +25,7 @@ export function SyncDialogsHost({ api, t, cmT, ctrl }: SyncDialogsHostProps) {
     saveQueueRef, dropPendingSave, onChannelCleared,
     runGithubStart, runGithubCancel, closeChannelDialog, onFormChange,
     closePushPreview, closePushReport, runPush,
-    toggleSyncSection, setSessionsLimit, setSessionsInclude,
+    toggleSyncSection, setSessionsLimit, setSessionsInclude, setPluginDataSelection,
     setEncrypt, setPluginSwitch, setIncludeSecrets,
     persistEncryptPassword, persistDecryptPassword, clearSavedDecryptPassword,
     toggleAutosync, updateAutosyncInterval, updateAutosyncOptions,
@@ -80,14 +80,20 @@ export function SyncDialogsHost({ api, t, cmT, ctrl }: SyncDialogsHostProps) {
         sections={chState.syncSections}
         sessionsLimit={chState.sessionsLimit}
         sessionsInclude={chState.sessionsInclude}
+        pluginDataInclude={chState.pluginDataInclude}
+        pluginAssetsInclude={chState.pluginAssetsInclude}
         deletePlugins={chState.deletePlugins}
         installPlugins={chState.installPlugins}
         sessionNode={sessionPickerNode}
         sessionPending={sessionInvPending}
         sessionFailed={sessionInvFailed}
+        loadPluginDataPreview={() => api.exportPreview(['plugins', 'pluginData', 'pluginAssets'])}
         onToggleSection={(id, checked) => { toggleSyncSection(state.channel, id, checked) }}
         onSessionsLimit={(value) => { setSessionsLimit(state.channel, value) }}
         onSessionsInclude={(ids) => { setSessionsInclude(state.channel, ids) }}
+        onPluginDataSelection={(nextSections, nextDataInclude, nextAssetsInclude) => {
+          setPluginDataSelection(state.channel, nextSections, nextDataInclude, nextAssetsInclude)
+        }}
         onTogglePluginSwitch={(key, next) => { setPluginSwitch(state.channel, key, next) }}
         busy={state.busy !== null}
         onToggleAutosync={(enabled) => { void toggleAutosync(state.channel, enabled) }}

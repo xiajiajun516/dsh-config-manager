@@ -24,23 +24,41 @@
  * 别的组件，Radix 会整棵重挂并重播遮罩/卡片入场动画，观感是「先关掉设置弹窗、再开一个」（用户反馈
  * 「打开自动应用分区时闪一下」）。子视图只产出 `Modal.Body` + `Modal.Footer`。
  */
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import type { TranslateNS } from '../client-types.ts'
+import type { ExportUnit } from '../../core/types.ts'
 import type { SectionId } from '../../schema/types.ts'
-import { Badge, Banner, Button, Checkbox, Empty, Switch } from '../common/primitives/ui.tsx'
+import { Badge, Banner, Button, Checkbox, Empty, Spinner, Switch } from '../common/primitives/ui.tsx'
 import { SearchInput } from '../common/controls/index.ts'
 import { ExpandChevron } from '../common/primitives/Icon.tsx'
 import { Collapse } from '../common/primitives/Motion.tsx'
 import type { ConfigManagerKey } from '../locales.ts'
-import type { ExportGroup } from '../../ui/backup-schedule.ts'
+import {
+  PLUGIN_TREE_CHILD_SECTIONS,
+  buildBackupAreaTree,
+  combineTreeCheckStates,
+  type BackupAreaTreeLeaf,
+  type ExportGroup,
+} from '../../ui/backup-schedule.ts'
+import { formatBytes } from '../../ui/report.ts'
 import { redact } from '../../security/redaction.ts'
 import { Modal } from '../common/primitives/Modal.tsx'
 import { ContentPicker } from '../common/data/ContentPicker.tsx'
 import { Skeleton } from '../common/feedback/Skeleton.tsx'
-import type { SelectionSection } from '../../ui/selection-model.ts'
+import { tailWeightedEllipsis, type SelectionSection } from '../../ui/selection-model.ts'
+import type { ExportPreviewResponse } from '../api.ts'
 import {
-  initialSessionPicks, pickedSessionIds, sessionPickerSelection,
+  initialSessionPicks,
+  isSyncPluginAreaSection,
+  isSyncPluginAreaUnitChecked,
+  pickedSessionIds,
+  sessionPickerSelection,
+  syncPluginAreaGroupState,
+  syncPluginAreaSectionState,
+  toggleSyncPluginAreaSection,
+  toggleSyncPluginAreaUnits,
+  type SyncPluginAreaSection,
 } from '../../ui/sync-settings-view.ts'
 import type { SyncChannelSettingsPatch } from '../../ui/sync-settings-view.ts'
 import type { UiT } from '../../ui/i18n.ts'
@@ -76,12 +94,15 @@ const SYNC_GROUP_TITLE_KEY: Record<ExportGroup, ConfigManagerKey> = {
   optional: 'group.optional',
 }
 
+/** 与 ContentPicker / BackupSectionsPicker 同一叶子显示名长度上限 */
+const UNIT_NAME_MAX = 44
+
 /**
  * 同步设置弹窗（Radix Modal，与通道配置弹窗同一体系）。
  * 勾选与开关**即时生效并持久化**（与导出选择器一致的弹窗语义），因此底部只有「完成」——
  * 没有「取消」（取消会让用户以为改动被丢弃）。
  */
-export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sectionName, catalog, catalogLoading = false, catalogError = null, sections, sessionsLimit, sessionsInclude, deletePlugins, installPlugins, sessionNode, sessionPending, sessionFailed, busy, settings, pendingMerge, onToggleSection, onSessionsLimit, onSessionsInclude, onTogglePluginSwitch, onToggleAutosync, onUpdateAutosyncInterval, onUpdateAutosyncOptions, onToggleEncrypt, onToggleIncludeSecrets, onPatchSettings, onPersistEncryptPassword, onPersistDecryptPassword, onClearSavedPassword, onClose }: {
+export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sectionName, catalog, catalogLoading = false, catalogError = null, sections, sessionsLimit, sessionsInclude, pluginDataInclude, pluginAssetsInclude, deletePlugins, installPlugins, sessionNode, sessionPending, sessionFailed, busy, settings, pendingMerge, loadPluginDataPreview, onToggleSection, onSessionsLimit, onSessionsInclude, onPluginDataSelection, onTogglePluginSwitch, onToggleAutosync, onUpdateAutosyncInterval, onUpdateAutosyncOptions, onToggleEncrypt, onToggleIncludeSecrets, onPatchSettings, onPersistEncryptPassword, onPersistDecryptPassword, onClearSavedPassword, onClose }: {
   t: TranslateNS<'config-manager-sync'>
   /** ui 命名空间的翻译器（UiT）：分区描述与分组说明的**字典键**由它解析（英文界面零中文） */
   uiT: UiT
@@ -102,6 +123,10 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
   sessionsLimit: number
   /** 显式点名的会话单元 id（非空时优先于 sessionsLimit） */
   sessionsInclude: readonly string[]
+  /** pluginData 区域白名单（`pluginData:<relPath>`；undefined = 尚未播种；[] = 明确不带任何区域） */
+  pluginDataInclude?: readonly string[]
+  /** pluginAssets 区域白名单（`pluginAssets:<relPath>`；undefined = 尚未播种；[] = 明确不带任何区域） */
+  pluginAssetsInclude?: readonly string[]
   /** 跟随远端删除插件（issue 132；只在 plugins 分区被勾选时可操作） */
   deletePlugins: boolean
   /** 恢复时安装/升级插件（issue 152；缺省开，关掉 = 只写配置、不碰插件环境） */
@@ -116,10 +141,18 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
   settings: Pick<ChannelSyncState, 'encrypt' | 'includeSecrets' | 'encryptPassword' | 'encryptPasswordConfirm' | 'encryptPasswordSaved' | 'decryptPassword' | 'decryptPasswordSaved' | 'autosync' | 'autosyncEnabled' | 'autosyncInterval'>
   /** P2：宿主 sync-state.pendingMerge（有分区等人裁决）；透传给 AutosyncCard 显示状态 */
   pendingMerge?: { sections: string[]; since: string }
+  /** 拉取 plugins + pluginData 预览，用于构造插件 → 目录树 */
+  loadPluginDataPreview?: () => Promise<ExportPreviewResponse>
   onToggleSection: (id: SectionId, checked: boolean) => void
   onSessionsLimit: (value: number) => void
   /** 点名结果（空数组 = 回到「最新 N 个」模式） */
   onSessionsInclude: (ids: string[]) => void
+  /** 同步更新 pluginData / pluginAssets 分区勾选与区域白名单 */
+  onPluginDataSelection?: (
+    nextSections: SectionId[],
+    nextDataInclude: string[] | undefined,
+    nextAssetsInclude?: string[] | undefined,
+  ) => void
   onTogglePluginSwitch: (key: 'deletePlugins' | 'installPlugins', next: boolean) => void
   /** 自动同步（2026-11-14 从通道卡搬进本弹窗；文案与倒计时仍由 AutosyncCard 派生） */
   onToggleAutosync: (enabled: boolean) => void
@@ -136,19 +169,125 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
 }) {
   /** 当前弹窗模式：'content' = 同步内容弹窗；'settings' = 同步设置弹窗（彼此独立，不再同窗切页签）。 */
   const tab: SyncSettingsTab = initialTab ?? 'content'
-  /** 内容页/设置页的子视图：分区目录 / 会话逐项勾选 / 自动应用分区 / 插件数据（同一 Modal，不嵌套第二个遮罩） */
-  const [view, setView] = useState<'sections' | 'sessions' | 'autoApply' | 'pluginData'>('sections')
+  /** 内容页/设置页的子视图：分区目录 / 会话逐项勾选 / 自动应用分区（同一 Modal，不嵌套第二个遮罩） */
+  const [view, setView] = useState<'sections' | 'sessions' | 'autoApply'>('sections')
   /** 自动应用分区写盘在途（picker 上报）：外壳 Modal 据此 busy，Esc / 遮罩不再关闭 */
   const [autoApplyPending, setAutoApplyPending] = useState(false)
   const [contentQuery, setContentQuery] = useState('')
   const [sessionsExpanded, setSessionsExpanded] = useState(() => sections.includes('sessions'))
+  const [pluginRootExpanded, setPluginRootExpanded] = useState(
+    () => sections.includes('pluginData') || sections.includes('pluginAssets'),
+  )
+  const [pluginSectionsExpanded, setPluginSectionsExpanded] = useState<Record<SyncPluginAreaSection, boolean>>(() => ({
+    pluginData: sections.includes('pluginData'),
+    pluginAssets: sections.includes('pluginAssets'),
+  }))
+  const [pluginDataGroupsExpanded, setPluginDataGroupsExpanded] = useState<Record<string, boolean>>({})
+  const [pluginDataLoad, setPluginDataLoad] = useState<{
+    status: 'idle' | 'loading' | 'ready' | 'error'
+    pluginData: ExportUnit[]
+    pluginAssets: ExportUnit[]
+    pluginUnits: ExportUnit[]
+  }>({ status: 'idle', pluginData: [], pluginAssets: [], pluginUnits: [] })
+  const pendingSelectAllRef = useRef<Record<SyncPluginAreaSection, boolean>>({
+    pluginData: false,
+    pluginAssets: false,
+  })
+  const sectionsRef = useRef(sections)
+  sectionsRef.current = sections
+  const pluginDataIncludeRef = useRef(pluginDataInclude)
+  pluginDataIncludeRef.current = pluginDataInclude
+  const pluginAssetsIncludeRef = useRef(pluginAssetsInclude)
+  pluginAssetsIncludeRef.current = pluginAssetsInclude
+  const mountedRef = useRef(true)
+  useEffect(() => () => { mountedRef.current = false }, [])
+
+  const applyPluginAreaSelection = (
+    sec: SyncPluginAreaSection,
+    nextSections: SectionId[],
+    nextInclude: string[] | undefined,
+  ): void => {
+    if (onPluginDataSelection === undefined) {
+      onToggleSection(sec, nextSections.includes(sec))
+      return
+    }
+    if (sec === 'pluginData') {
+      onPluginDataSelection(nextSections, nextInclude, pluginAssetsIncludeRef.current === undefined ? undefined : [...pluginAssetsIncludeRef.current])
+    } else {
+      onPluginDataSelection(nextSections, pluginDataIncludeRef.current === undefined ? undefined : [...pluginDataIncludeRef.current], nextInclude)
+    }
+  }
+
+  const loadPluginDataAreas = (): void => {
+    if (loadPluginDataPreview === undefined) return
+    setPluginDataLoad((prev) => (prev.status === 'loading' ? prev : { ...prev, status: 'loading' }))
+    loadPluginDataPreview().then(
+      (res) => {
+        if (!mountedRef.current) return
+        const pluginUnits = res.sections.find((s) => s.section === 'plugins')?.items ?? []
+        const dataUnits = res.sections.find((s) => s.section === 'pluginData')?.items ?? []
+        const assetUnits = res.sections.find((s) => s.section === 'pluginAssets')?.items ?? []
+        setPluginDataLoad({ status: 'ready', pluginData: dataUnits, pluginAssets: assetUnits, pluginUnits })
+        const pendingData = pendingSelectAllRef.current.pluginData
+        const pendingAssets = pendingSelectAllRef.current.pluginAssets
+        pendingSelectAllRef.current = { pluginData: false, pluginAssets: false }
+        if ((pendingData || pendingAssets) && onPluginDataSelection !== undefined) {
+          let nextSections = [...sectionsRef.current]
+          let nextData = pluginDataIncludeRef.current === undefined ? undefined : [...pluginDataIncludeRef.current]
+          let nextAssets = pluginAssetsIncludeRef.current === undefined ? undefined : [...pluginAssetsIncludeRef.current]
+          if (pendingData) {
+            const tData = buildBackupAreaTree('pluginData', dataUnits, pluginUnits)
+            const ids = [
+              ...tData.groups.flatMap((g) => g.presentIds),
+              ...tData.ungrouped.filter((l) => l.state === 'present').map((l) => l.unitId),
+            ]
+            if (ids.length > 0) {
+              const r = toggleSyncPluginAreaSection('pluginData', true, ids, nextSections, nextData)
+              nextSections = r.sections
+              nextData = r.include
+            }
+          }
+          if (pendingAssets) {
+            const tAssets = buildBackupAreaTree('pluginAssets', assetUnits, pluginUnits)
+            const ids = [
+              ...tAssets.groups.flatMap((g) => g.presentIds),
+              ...tAssets.ungrouped.filter((l) => l.state === 'present').map((l) => l.unitId),
+            ]
+            if (ids.length > 0) {
+              const r = toggleSyncPluginAreaSection('pluginAssets', true, ids, nextSections, nextAssets)
+              nextSections = r.sections
+              nextAssets = r.include
+            }
+          }
+          onPluginDataSelection(nextSections, nextData, nextAssets)
+        }
+      },
+      () => {
+        if (!mountedRef.current) return
+        pendingSelectAllRef.current = { pluginData: false, pluginAssets: false }
+        setPluginDataLoad((prev) => ({ ...prev, status: 'error' }))
+      },
+    )
+  }
+
   useEffect(() => {
     if (!open) {
       setView('sections')
       setAutoApplyPending(false)
       setContentQuery('')
+      pendingSelectAllRef.current = { pluginData: false, pluginAssets: false }
+      return
     }
-  }, [open])
+    if (tab === 'content' && (sections.includes('pluginData') || sections.includes('pluginAssets'))) {
+      setPluginRootExpanded(true)
+      setPluginSectionsExpanded((prev) => ({
+        pluginData: prev.pluginData || sections.includes('pluginData'),
+        pluginAssets: prev.pluginAssets || sections.includes('pluginAssets'),
+      }))
+      if (pluginDataLoad.status === 'idle') loadPluginDataAreas()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, tab])
 
   const sessionIds = (sessionNode?.units ?? []).map((u) => u.id)
   const sessionNodes: SelectionSection[] = sessionNode === undefined ? [] : [sessionNode]
@@ -204,48 +343,8 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
     )
   }
 
-  /**
-   * 插件数据（SY-05 的 p4）：Mockup 画的是「逐插件列目录 + 体积 + 勾选」。
-   *
-   * **不做**：同步侧选择面只有分区级（`SyncSelectionPayload` = `sections` + `sessionsInclude`），
-   * 没有 `includeItems` 维度。按目录勾选要扩契约，而它会牵动「分区级未裁决冲突」的粒度
-   * —— 那是同步引擎核心语义，不是本轮的 UI 面上能改的（已裁：诚实占位，不扩契约）。
-   *
-   * 所以这一页只做两件事：说清「本版只能按整个分区放行」，以及为什么。
-   * **不画点了没用的复选框**，也不列一个读不出的目录树。
-   */
-  if (view === 'pluginData') {
+  if (view === 'sessions') {
     return (
-      <Modal open={open} onClose={back} title={t('mode.pluginDataTitle')} size="lg">
-        <Modal.Header
-          title={t('mode.pluginDataTitle')}
-          closeLabel={t('common.close')}
-          onClose={back}
-        />
-        <Modal.Body scroll>
-          <Banner kind="info">{t('mode.pluginDataNoSource')}</Banner>
-          <div className={css.hint}>{t('mode.pluginDataReason')}</div>
-          {/* 勾选状态如实说：勾了就是「整个插件分区」，没勾就是「不同步插件数据」。 */}
-          <div className={css.settingsRow}>
-            <span className={css.settingsRowMain}>
-              <span className={css.settingsRowLabel}>{t('mode.pluginDataScope')}</span>
-            </span>
-            <span className={css.settingsRowControl}>
-              <Badge kind={sections.includes('plugins') ? 'ok' : 'info'}>
-                {sections.includes('plugins') ? t('mode.pluginDataOn') : t('mode.pluginDataOff')}
-              </Badge>
-            </span>
-          </div>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button onClick={back}>{t('mode.pickerBack')}</Button>
-          <Button variant="primary" onClick={onClose}>{t('mode.pickerDone')}</Button>
-        </Modal.Footer>
-      </Modal>
-    )
-  }
-
-  if (view === 'sessions') {    return (
       <Modal open={open} onClose={back} title={t('mode.sessionsPickTitle')} size="lg">
         <Modal.Header
           title={t('mode.sessionsPickTitle')}
@@ -291,9 +390,185 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
     }))
     .filter((g) => g.items.length > 0)
 
+  const includeOfPluginSec = (sec: SyncPluginAreaSection): readonly string[] | undefined => (
+    sec === 'pluginData' ? pluginDataInclude : pluginAssetsInclude
+  )
+
+  const pluginAreaTrees: Record<SyncPluginAreaSection, ReturnType<typeof buildBackupAreaTree> | null> = {
+    pluginData: pluginDataLoad.status === 'ready'
+      ? buildBackupAreaTree('pluginData', pluginDataLoad.pluginData, pluginDataLoad.pluginUnits)
+      : null,
+    pluginAssets: pluginDataLoad.status === 'ready'
+      ? buildBackupAreaTree('pluginAssets', pluginDataLoad.pluginAssets, pluginDataLoad.pluginUnits)
+      : null,
+  }
+
+  const presentIdsOfPluginSec = (sec: SyncPluginAreaSection): string[] | undefined => {
+    const tree = pluginAreaTrees[sec]
+    if (tree === null) return undefined
+    return [
+      ...tree.groups.flatMap((g) => g.presentIds),
+      ...tree.ungrouped.filter((l) => l.state === 'present').map((l) => l.unitId),
+    ]
+  }
+
+  const toggleExpandPluginSec = (sec: SyncPluginAreaSection): void => {
+    const nextOpen = !pluginSectionsExpanded[sec]
+    setPluginSectionsExpanded((prev) => ({ ...prev, [sec]: nextOpen }))
+    if (nextOpen && pluginDataLoad.status === 'idle') loadPluginDataAreas()
+  }
+
+  const handleTogglePluginAreaSection = (sec: SyncPluginAreaSection, nextChecked: boolean): void => {
+    if (nextChecked) {
+      setPluginSectionsExpanded((prev) => ({ ...prev, [sec]: true }))
+      if (pluginDataLoad.status !== 'ready') {
+        pendingSelectAllRef.current[sec] = true
+        loadPluginDataAreas()
+      }
+    } else {
+      pendingSelectAllRef.current[sec] = false
+    }
+    const next = toggleSyncPluginAreaSection(
+      sec,
+      nextChecked,
+      presentIdsOfPluginSec(sec),
+      sections,
+      includeOfPluginSec(sec),
+    )
+    applyPluginAreaSelection(sec, next.sections, next.include)
+  }
+
+  const handleTogglePluginAreaUnits = (
+    sec: SyncPluginAreaSection,
+    targetIds: readonly string[],
+    nextChecked: boolean,
+  ): void => {
+    pendingSelectAllRef.current[sec] = false
+    const next = toggleSyncPluginAreaUnits(sec, targetIds, nextChecked, sections, includeOfPluginSec(sec))
+    applyPluginAreaSelection(sec, next.sections, next.include)
+  }
+
+  const pluginDataLeafTooltip = (leaf: BackupAreaTreeLeaf): string => {
+    const base = leaf.displayName === leaf.relPath
+      ? redact(leaf.relPath)
+      : `${redact(leaf.displayName)} · ${redact(leaf.relPath)}`
+    return leaf.profile !== undefined ? `${base} · ${redact(leaf.profile)}` : base
+  }
+
+  const renderPluginAreaLeaf = (sec: SyncPluginAreaSection, leaf: BackupAreaTreeLeaf) => {
+    const safeName = tailWeightedEllipsis(redact(leaf.displayName), UNIT_NAME_MAX)
+    const tooltip = pluginDataLeafTooltip(leaf)
+    if (leaf.state !== 'present') {
+      return (
+        <div key={leaf.unitId} className={css.pickerTreeRow}>
+          <span className={css.pickerChevronSpacer} aria-hidden="true" />
+          <span className={css.categoryItem}>
+            <span className={css.pickerUnitName} title={tooltip}>{safeName}</span>
+            <span className={css.pickerCount}>{cmT('picker.pluginAreaAbsent')}</span>
+          </span>
+        </div>
+      )
+    }
+    const leafChecked = isSyncPluginAreaUnitChecked(sec, leaf.unitId, sections, includeOfPluginSec(sec))
+    return (
+      <div key={leaf.unitId} className={css.pickerTreeRow}>
+        <span className={css.pickerChevronSpacer} aria-hidden="true" />
+        <Checkbox
+          checked={leafChecked}
+          onChange={(nextChecked) => { handleTogglePluginAreaUnits(sec, [leaf.unitId], nextChecked) }}
+          label={(
+            <span className={css.categoryItem}>
+              <span className={css.pickerUnitName} title={tooltip}>{safeName}</span>
+              {leaf.detail !== undefined && <span className={css.pickerUnitDetail}>{redact(leaf.detail)}</span>}
+              {leaf.sizeBytes > 0 && <span className={css.sectionSize + ' ' + css.mono}>{formatBytes(leaf.sizeBytes)}</span>}
+            </span>
+          )}
+        />
+      </div>
+    )
+  }
+
+  const renderPluginAreaSubtree = (sec: SyncPluginAreaSection) => {
+    if (pluginDataLoad.status === 'loading' || pluginDataLoad.status === 'idle') {
+      return (
+        <div className={css.pickerTreeRow}>
+          <Spinner label={cmT('backupSchedule.sectionsAreasLoading')} />
+        </div>
+      )
+    }
+    if (pluginDataLoad.status === 'error') {
+      return (
+        <div className={css.pickerTreeRow}>
+          <span className={css.hint}>{cmT('backupSchedule.sectionsAreasFailed')}</span>
+          <Button size="sm" onClick={loadPluginDataAreas}>
+            {cmT('backupSchedule.sectionsAreasRetry')}
+          </Button>
+        </div>
+      )
+    }
+    const tree = pluginAreaTrees[sec]
+    if (tree === null || (tree.groups.length === 0 && tree.ungrouped.length === 0)) {
+      return (
+        <div className={css.pickerTreeRow}>
+          <span className={css.hint}>{cmT('backupSchedule.sectionsAreasEmpty')}</span>
+        </div>
+      )
+    }
+    return (
+      <>
+        {tree.groups.map((grp) => {
+          const groupKey = `${sec}:${grp.key}`
+          const groupOpen = pluginDataGroupsExpanded[groupKey] ?? false
+          const groupState = syncPluginAreaGroupState(sec, grp.presentIds, sections, includeOfPluginSec(sec))
+          const safeGroupLabel = tailWeightedEllipsis(redact(grp.label), UNIT_NAME_MAX)
+          const groupSize = grp.leaves.reduce((acc, l) => acc + l.sizeBytes, 0)
+          return (
+            <div key={groupKey}>
+              <div className={css.pickerTreeRow}>
+                <button
+                  type="button"
+                  className={css.iconBtn}
+                  data-size="sm"
+                  aria-expanded={groupOpen}
+                  aria-label={groupOpen ? cmT('picker.collapse') : cmT('picker.expand')}
+                  title={groupOpen ? cmT('picker.collapse') : cmT('picker.expand')}
+                  onClick={() => { setPluginDataGroupsExpanded((prev) => ({ ...prev, [groupKey]: !groupOpen })) }}
+                >
+                  <ExpandChevron open={groupOpen} />
+                </button>
+                <Checkbox
+                  checked={groupState === 'checked'}
+                  indeterminate={groupState === 'indeterminate'}
+                  disabled={grp.presentIds.length === 0}
+                  onChange={(nextChecked) => { handleTogglePluginAreaUnits(sec, grp.presentIds, nextChecked) }}
+                  label={(
+                    <span className={css.categoryItem}>
+                      <span className={css.pickerUnitName} title={redact(grp.label)}>{safeGroupLabel}</span>
+                      {groupSize > 0 && <span className={css.sectionSize + ' ' + css.mono}>{formatBytes(groupSize)}</span>}
+                    </span>
+                  )}
+                />
+              </div>
+              <Collapse open={groupOpen}>
+                <div className={css.pickerChildren}>
+                  {grp.leaves.map((leaf) => renderPluginAreaLeaf(sec, leaf))}
+                </div>
+              </Collapse>
+            </div>
+          )
+        })}
+        {tree.ungrouped.map((leaf) => renderPluginAreaLeaf(sec, leaf))}
+      </>
+    )
+  }
+
   const handleSelectAllSyncSections = (): void => {
     for (const s of catalog) {
       if (isSectionUnsupportedOnChannel(channel, s.id)) continue
+      if (isSyncPluginAreaSection(s.id)) {
+        handleTogglePluginAreaSection(s.id, true)
+        continue
+      }
       if (!sections.includes(s.id)) onToggleSection(s.id, true)
     }
   }
@@ -301,8 +576,145 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
   const handleResetDefaultSyncSections = (): void => {
     for (const s of catalog) {
       const want = s.defaultIncluded
+      if (isSyncPluginAreaSection(s.id)) {
+        if (sections.includes(s.id) !== want) handleTogglePluginAreaSection(s.id, want)
+        continue
+      }
       if (sections.includes(s.id) !== want) onToggleSection(s.id, want)
     }
+  }
+
+  const syncSectionTreeStateOf = (id: SectionId) => {
+    const areaSec = isSyncPluginAreaSection(id) ? id : null
+    return areaSec !== null
+      ? syncPluginAreaSectionState(areaSec, sections, includeOfPluginSec(areaSec), presentIdsOfPluginSec(areaSec))
+      : (sections.includes(id) ? 'checked' as const : 'unchecked' as const)
+  }
+
+  const handleToggleSyncPluginRoot = (childIds: readonly SectionId[], nextChecked: boolean): void => {
+    for (const id of childIds) {
+      if (isSectionUnsupportedOnChannel(channel, id) && nextChecked) continue
+      if (isSyncPluginAreaSection(id)) {
+        handleTogglePluginAreaSection(id, nextChecked)
+        continue
+      }
+      if (sections.includes(id) !== nextChecked) onToggleSection(id, nextChecked)
+    }
+  }
+
+  const renderSyncSectionRow = (s: SyncSectionOption) => {
+    const checked = sections.includes(s.id)
+    const areaSec = isSyncPluginAreaSection(s.id) ? s.id : null
+    const unsupportedOnChannel = isSectionUnsupportedOnChannel(channel, s.id)
+    const expandable = areaSec !== null || (s.id === 'sessions' && checked)
+    const rowOpen = areaSec !== null ? pluginSectionsExpanded[areaSec] : sessionsExpanded
+    const pluginAreaState = areaSec !== null
+      ? syncPluginAreaSectionState(areaSec, sections, includeOfPluginSec(areaSec), presentIdsOfPluginSec(areaSec))
+      : null
+    return (
+      <div key={s.id}>
+        <div className={css.pickerTreeRow}>
+          {expandable ? (
+            <button
+              type="button"
+              className={css.iconBtn}
+              data-size="sm"
+              aria-expanded={rowOpen}
+              aria-label={rowOpen ? cmT('picker.collapse') : cmT('picker.expand')}
+              title={rowOpen ? cmT('picker.collapse') : cmT('picker.expand')}
+              onClick={() => {
+                if (areaSec !== null) toggleExpandPluginSec(areaSec)
+                else setSessionsExpanded((prev) => !prev)
+              }}
+            >
+              <ExpandChevron open={rowOpen} />
+            </button>
+          ) : (
+            <span className={css.pickerChevronSpacer} />
+          )}
+          <Checkbox
+            checked={pluginAreaState !== null ? pluginAreaState === 'checked' : checked}
+            indeterminate={pluginAreaState === 'indeterminate'}
+            disabled={unsupportedOnChannel && !checked}
+            onChange={(next) => {
+              if (unsupportedOnChannel && next) return
+              if (areaSec !== null) {
+                handleTogglePluginAreaSection(areaSec, next)
+                return
+              }
+              if (s.id === 'sessions' && next) setSessionsExpanded(true)
+              onToggleSection(s.id, next)
+            }}
+            label={(
+              <span
+                className={css.categoryItem}
+                title={unsupportedOnChannel ? t(GIST_LARGE_SECTION_HINT_KEY) : s.description}
+              >
+                {/* 分区显示名只经 sectionLabeler（禁止在本文件另建一套名字） */}
+                <span className={css.categoryName}>{sectionName(s.id)}</span>
+                {s.portability === 'platformSpecific' && (
+                  <Badge kind="warn">{t('mode.sectionPlatformSpecific')}</Badge>
+                )}
+                {isManualOnlySyncSection(s.id) ? (
+                  <Badge kind="warn">{t('mode.sectionManualOnly')}</Badge>
+                ) : s.portability === 'deviceSpecific' ? (
+                  <Badge kind="warn">{t('mode.sectionDeviceSpecific')}</Badge>
+                ) : null}
+              </span>
+            )}
+          />
+        </div>
+        {/* 插件数据 / 插件资产区域树：各自内联展开（与定时备份分区选择器同结构）。 */}
+        {areaSec !== null && (
+          <Collapse open={pluginSectionsExpanded[areaSec]}>
+            <div className={css.pickerChildren}>
+              {renderPluginAreaSubtree(areaSec)}
+            </div>
+          </Collapse>
+        )}
+        {/* 历史会话专属参数：折叠在会话行下（与定时备份分区选择器同结构）。 */}
+        {s.id === 'sessions' && checked && (
+          <Collapse open={sessionsExpanded}>
+            <div className={css.pickerChildren}>
+              <div className={css.settingsRow}>
+                <span className={css.settingsRowMain}>
+                  <span className={css.settingsRowLabel} title={t('mode.sessionsLimitHint')}>{t('mode.sessionsLimit')}</span>
+                </span>
+                <span className={css.settingsRowControl}>
+                  <input
+                    aria-label={t('mode.sessionsLimit')}
+                    type="number"
+                    min={0}
+                    max={10000}
+                    className={css.input + ' ' + css.settingsInput}
+                    value={String(sessionsLimit)}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                      onSessionsLimit(e.target.value === '' ? DEFAULT_SYNC_SESSIONS_LIMIT : Number(e.target.value))
+                    }}
+                  />
+                </span>
+              </div>
+              <div className={css.settingsRow}>
+                <span className={css.settingsRowMain}>
+                  <span className={css.settingsRowLabel}>{t('mode.sessionsPick')}</span>
+                  {sessionsInclude.length > 0 && (
+                    <Badge kind="info">{t('mode.sessionsPickCount', { n: String(sessionsInclude.length) })}</Badge>
+                  )}
+                </span>
+                <span className={css.settingsRowControl}>
+                  {sessionsInclude.length > 0 && (
+                    <Button size="sm" onClick={() => { onSessionsInclude([]) }}>
+                      {t('mode.sessionsPickReset')}
+                    </Button>
+                  )}
+                  <Button size="sm" onClick={() => { setView('sessions') }}>{t('mode.sessionsPick')}</Button>
+                </span>
+              </div>
+            </div>
+          </Collapse>
+        )}
+      </div>
+    )
   }
 
   return (
@@ -374,164 +786,101 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
                 <Empty>{cmT('picker.empty')}</Empty>
               ) : (
                 <div className={css.pickerList}>
-                  {visibleSyncGroups.map((g) => (
-                    <div key={g.group} className={css.pickerGroup}>
-                      <div className={css.pickerGroupTitle}>
-                        <span className={css.pickerGroupTitleName}>{cmT(SYNC_GROUP_TITLE_KEY[g.group])}</span>
-                      </div>
-                      {g.items.map((s) => {
-                        const checked = sections.includes(s.id)
-                        const unsupportedOnChannel = isSectionUnsupportedOnChannel(channel, s.id)
-                        const expandable = s.id === 'sessions' && checked
-                        return (
-                          <div key={s.id}>
+                  {visibleSyncGroups.map((g) => {
+                    const pluginChildren = g.group === 'extensions'
+                      ? g.items.filter((s) => PLUGIN_TREE_CHILD_SECTIONS.has(s.id))
+                      : []
+                    const siblingItems = g.group === 'extensions'
+                      ? g.items.filter((s) => !PLUGIN_TREE_CHILD_SECTIONS.has(s.id))
+                      : g.items
+                    const pluginRootOpen = trimmedContentQuery !== '' || pluginRootExpanded
+                    const pluginChildStates = pluginChildren.map((s) => syncSectionTreeStateOf(s.id))
+                    const pluginRootState = combineTreeCheckStates(pluginChildStates)
+                    const pluginSelectedCount = pluginChildStates.filter((st) => st !== 'unchecked').length
+
+                    return (
+                      <div key={g.group} className={css.pickerGroup}>
+                        <div className={css.pickerGroupTitle}>
+                          <span className={css.pickerGroupTitleName}>{cmT(SYNC_GROUP_TITLE_KEY[g.group])}</span>
+                        </div>
+                        {pluginChildren.length > 0 && (
+                          <div>
                             <div className={css.pickerTreeRow}>
-                              {expandable ? (
-                                <button
-                                  type="button"
-                                  className={css.iconBtn}
-                                  data-size="sm"
-                                  aria-expanded={sessionsExpanded}
-                                  aria-label={sessionsExpanded ? cmT('picker.collapse') : cmT('picker.expand')}
-                                  title={sessionsExpanded ? cmT('picker.collapse') : cmT('picker.expand')}
-                                  onClick={() => { setSessionsExpanded((prev) => !prev) }}
-                                >
-                                  <ExpandChevron open={sessionsExpanded} />
-                                </button>
-                              ) : (
-                                <span className={css.pickerChevronSpacer} />
-                              )}
+                              <button
+                                type="button"
+                                className={css.iconBtn}
+                                data-size="sm"
+                                aria-expanded={pluginRootOpen}
+                                aria-label={pluginRootOpen ? cmT('picker.collapse') : cmT('picker.expand')}
+                                title={pluginRootOpen ? cmT('picker.collapse') : cmT('picker.expand')}
+                                onClick={() => { setPluginRootExpanded((prev) => !prev) }}
+                              >
+                                <ExpandChevron open={pluginRootOpen} />
+                              </button>
                               <Checkbox
-                                checked={checked}
-                                disabled={unsupportedOnChannel && !checked}
+                                checked={pluginRootState === 'checked'}
+                                indeterminate={pluginRootState === 'indeterminate'}
                                 onChange={(next) => {
-                                  if (unsupportedOnChannel && next) return
-                                  if (s.id === 'sessions' && next) setSessionsExpanded(true)
-                                  onToggleSection(s.id, next)
+                                  handleToggleSyncPluginRoot(pluginChildren.map((s) => s.id), next)
                                 }}
                                 label={(
-                                  <span
-                                    className={css.categoryItem}
-                                    title={unsupportedOnChannel ? t(GIST_LARGE_SECTION_HINT_KEY) : s.description}
-                                  >
-                                    {/* 分区显示名只经 sectionLabeler（禁止在本文件另建一套名字） */}
-                                    <span className={css.categoryName}>{sectionName(s.id)}</span>
-                                    {s.defaultIncluded && <Badge kind="ok">{t('mode.sectionRecommended')}</Badge>}
-                                    {s.portability === 'portable' && <Badge kind="info">{t('mode.sectionPortable')}</Badge>}
-                                    {s.portability === 'platformSpecific' && (
-                                      <Badge kind="warn">{t('mode.sectionPlatformSpecific')}</Badge>
-                                    )}
-                                    {s.portability === 'deviceSpecific' && (
-                                      <Badge kind="warn">{t('mode.sectionDeviceSpecific')}</Badge>
-                                    )}
-                                    {isManualOnlySyncSection(s.id) && (
-                                      <Badge kind="warn">{t('mode.sectionManualOnly')}</Badge>
-                                    )}
+                                  <span className={css.categoryItem}>
+                                    <span className={css.categoryName}>{cmT('picker.pluginRoot')}</span>
+                                    <span className={css.pickerCount}>
+                                      {cmT('picker.selectedOf', { selected: String(pluginSelectedCount), total: String(pluginChildren.length) })}
+                                    </span>
                                   </span>
                                 )}
                               />
                             </div>
-                            {/* 历史会话专属参数：折叠在会话行下（与定时备份分区选择器同结构）。 */}
-                            {expandable && (
-                              <Collapse open={sessionsExpanded}>
-                                <div className={css.pickerChildren}>
-                                  <div className={css.settingsRow}>
-                                    <span className={css.settingsRowMain}>
-                                      <span className={css.settingsRowLabel} title={t('mode.sessionsLimitHint')}>{t('mode.sessionsLimit')}</span>
-                                    </span>
-                                    <span className={css.settingsRowControl}>
-                                      <input
-                                        aria-label={t('mode.sessionsLimit')}
-                                        type="number"
-                                        min={0}
-                                        max={10000}
-                                        className={css.input + ' ' + css.settingsInput}
-                                        value={String(sessionsLimit)}
-                                        onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                                          onSessionsLimit(e.target.value === '' ? DEFAULT_SYNC_SESSIONS_LIMIT : Number(e.target.value))
-                                        }}
-                                      />
-                                    </span>
-                                  </div>
-                                  <div className={css.settingsRow}>
-                                    <span className={css.settingsRowMain}>
-                                      <span className={css.settingsRowLabel}>{t('mode.sessionsPick')}</span>
-                                      {sessionsInclude.length > 0 && (
-                                        <Badge kind="info">{t('mode.sessionsPickCount', { n: String(sessionsInclude.length) })}</Badge>
-                                      )}
-                                    </span>
-                                    <span className={css.settingsRowControl}>
-                                      {sessionsInclude.length > 0 && (
-                                        <Button size="sm" onClick={() => { onSessionsInclude([]) }}>
-                                          {t('mode.sessionsPickReset')}
-                                        </Button>
-                                      )}
-                                      <Button size="sm" onClick={() => { setView('sessions') }}>{t('mode.sessionsPick')}</Button>
-                                    </span>
-                                  </div>
-                                </div>
-                              </Collapse>
-                            )}
+                            <Collapse open={pluginRootOpen}>
+                              <div className={css.pickerChildren}>
+                                {pluginChildren.map((s) => renderSyncSectionRow(s))}
+                              </div>
+                            </Collapse>
                           </div>
-                        )
-                      })}
-                    </div>
-                  ))}
+                        )}
+                        {siblingItems.map((s) => renderSyncSectionRow(s))}
+                      </div>
+                    )
+                  })}
                 </div>
               )}
             </div>
           </div>
         )}
-        {tab === 'content' && catalog.length > 0 && (
-          /* 插件数据分组（Mockup 内容页 p1 的一段）：
-             「插件数据」入口行（→ p4）+ 两个条件随策略开关（issue 132）。 */
+        {tab === 'content' && catalog.length > 0 && sections.includes('plugins') && (
+          /* 插件同步策略分组：只在 plugins 分区被勾选时出现（恢复时安装/升级、跟随远端删除）。 */
           <div className={css.settingsGroup}>
             <div className={css.settingsGroupHead}>
               <span className={css.settingsGroupTitle} title={t('mode.pluginsGroupHint')}>{t('mode.pluginsGroup')}</span>
             </div>
-            {/* 摘要只说勾没勾：Mockup 的「已选 2 个插件 · 5 个目录」需要目录级数据，本版没有 —— 不编。 */}
             <div className={css.settingsRow}>
               <span className={css.settingsRowMain}>
-                <span className={css.settingsRowLabel}>{t('mode.pluginData')}</span>
+                <label className={css.settingsRowLabel} htmlFor={installPluginsId} title={t('mode.installPluginsHint')}>{t('mode.installPlugins')}</label>
               </span>
               <span className={css.settingsRowControl}>
-                <Badge kind={sections.includes('plugins') ? 'ok' : 'info'}>
-                  {sections.includes('plugins') ? t('mode.pluginDataOn') : t('mode.pluginDataOff')}
-                </Badge>
-                <Button size="sm" onClick={() => { setView('pluginData') }}>{t('mode.pluginDataOpen')}</Button>
+                <Switch
+                  id={installPluginsId}
+                  checked={installPlugins}
+                  onChange={(next) => onTogglePluginSwitch('installPlugins', next)}
+                  label={t('mode.installPlugins')}
+                />
               </span>
             </div>
-            {/* 只在 plugins 已被勾选时出现：没勾这个分区，这两条开关没有作用对象。 */}
-            {sections.includes('plugins') && (
-              <>
-                <div className={css.settingsRow}>
-                  <span className={css.settingsRowMain}>
-                    <label className={css.settingsRowLabel} htmlFor={installPluginsId} title={t('mode.installPluginsHint')}>{t('mode.installPlugins')}</label>
-                  </span>
-                  <span className={css.settingsRowControl}>
-                    <Switch
-                      id={installPluginsId}
-                      checked={installPlugins}
-                      onChange={(next) => onTogglePluginSwitch('installPlugins', next)}
-                      label={t('mode.installPlugins')}
-                    />
-                  </span>
-                </div>
-                <div className={css.settingsRow}>
-                  <span className={css.settingsRowMain}>
-                    <label className={css.settingsRowLabel} htmlFor={deletePluginsId} title={t('mode.deletePluginsHint')}>{t('mode.deletePlugins')}</label>
-                  </span>
-                  <span className={css.settingsRowControl}>
-                    <Switch
-                      id={deletePluginsId}
-                      checked={deletePlugins}
-                      onChange={(next) => onTogglePluginSwitch('deletePlugins', next)}
-                      label={t('mode.deletePlugins')}
-                    />
-                  </span>
-                </div>
-              </>
-            )}
+            <div className={css.settingsRow}>
+              <span className={css.settingsRowMain}>
+                <label className={css.settingsRowLabel} htmlFor={deletePluginsId} title={t('mode.deletePluginsHint')}>{t('mode.deletePlugins')}</label>
+              </span>
+              <span className={css.settingsRowControl}>
+                <Switch
+                  id={deletePluginsId}
+                  checked={deletePlugins}
+                  onChange={(next) => onTogglePluginSwitch('deletePlugins', next)}
+                  label={t('mode.deletePlugins')}
+                />
+              </span>
+            </div>
           </div>
         )}
         {tab === 'content' && manualOnlySections.length > 0 && (

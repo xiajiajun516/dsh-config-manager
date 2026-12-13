@@ -949,6 +949,8 @@ export function toPersistedState(state: StoreState): PersistedState {
     syncSections: [...c.syncSections],
     sessionsLimit: c.sessionsLimit,
     sessionsInclude: [...c.sessionsInclude], // 显式点名清单（非敏感；空 = 「最新 N 个」模式）
+    ...(c.pluginDataInclude === undefined ? {} : { pluginDataInclude: [...c.pluginDataInclude] }),
+    ...(c.pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: [...c.pluginAssetsInclude] }),
     encrypt: c.encrypt,
     includeSecrets: c.includeSecrets,
     deletePlugins: c.deletePlugins, installPlugins: c.installPlugins, // issue 132/152：用户配置、非敏感，必须落盘（丢了 = 重启后静默翻转成缺省）

@@ -17,6 +17,8 @@ import {
   channelBackfillFromStatus, computeEncryptInvalid, encryptToggle, formatSyncStatusTimestamp,
   formatSyncUrlPreview, githubPollDecision, hasSelectedSections, includeSecretsToggle,
   initialSessionPicks, pickedSessionIds, sessionPickerSelection,
+  isSyncPluginDataUnitChecked, syncPluginDataGroupState, syncPluginDataSectionState,
+  toggleSyncPluginDataSection, toggleSyncPluginDataUnits,
   isGithubFlowInFlight, resolveInitialChannel, saveQueueOnFlush, saveQueueOnRequest, saveQueueOnSettled,
   toggleSectionSelection, SYNC_CONFIG_SAVE_DEBOUNCE_MS,
   // 云端点通道（t12）：表单校验与请求体组装
@@ -353,6 +355,93 @@ test('install-plugins-patch-merge: 只传 { installPlugins } 时其余字段（�
   assert.equal(buildSelectionRequest('git', current, { sections: ['settings'] }).installPlugins, true)
   // 缺省 settings（未显式给）走 SyncChannelSettings 缺省开
   assert.equal(buildSelectionRequest('webdav', settings()).installPlugins, true)
+})
+
+test('pluginDataInclude：请求体组装、推送体与状态回填保留三态语义', () => {
+  // undefined（未播种）→ 不写 pluginDataInclude 键
+  assert.equal('pluginDataInclude' in buildSelectionRequest('git', settings()), false)
+  assert.equal('pluginDataInclude' in buildSyncPushBody(form(), settings({ syncSections: ['pluginData'] })), false)
+
+  // 显式 [] → 携带空数组（绝不抹掉）
+  const cleared = buildSelectionRequest('git', settings(), { sections: ['settings'], pluginDataInclude: [] })
+  assert.deepEqual(cleared.pluginDataInclude, [])
+
+  // 非空白名单 → push 勾选 pluginData 时携带，未勾 pluginData 时不带
+  const withAreas = settings({ syncSections: ['settings', 'pluginData'], pluginDataInclude: ['pluginData:.a/data'] })
+  assert.deepEqual(buildSyncPushBody(form(), withAreas).pluginDataInclude, ['pluginData:.a/data'])
+  const withoutSec = settings({ syncSections: ['settings'], pluginDataInclude: ['pluginData:.a/data'] })
+  assert.equal('pluginDataInclude' in buildSyncPushBody(form(), withoutSec), false)
+
+  // channelBackfillFromStatus：有值回填，缺省不写键
+  const filled = channelBackfillFromStatus({
+    selection: { pluginDataInclude: ['pluginData:.a/data'] },
+    autosync: undefined,
+    credentials: undefined,
+    persistedSections: ['settings', 'pluginData'],
+    sessionsLimit: 5,
+  })
+  assert.deepEqual(filled.pluginDataInclude, ['pluginData:.a/data'])
+})
+
+test('pluginData 树三态与切换：空数组绝不退化成全选，勾叶子自动加分区，全取消移出分区并落 []', () => {
+  const all = ['pluginData:.a/1', 'pluginData:.a/2', 'pluginData:.b/1']
+  // 未勾分区 → 全部 unchecked
+  assert.equal(syncPluginDataSectionState(['settings'], all, all), 'unchecked')
+  assert.equal(syncPluginDataGroupState(['pluginData:.a/1'], ['settings'], all), 'unchecked')
+  assert.equal(isSyncPluginDataUnitChecked('pluginData:.a/1', ['settings'], all), false)
+
+  // 勾了分区但白名单为空 → 仍是 unchecked（绝不退化成全选）
+  assert.equal(syncPluginDataSectionState(['pluginData'], [], all), 'unchecked')
+  assert.equal(syncPluginDataSectionState(['pluginData'], undefined, all), 'unchecked')
+
+  // 部分选中 → indeterminate；全选 → checked
+  assert.equal(syncPluginDataSectionState(['pluginData'], ['pluginData:.a/1'], all), 'indeterminate')
+  assert.equal(syncPluginDataSectionState(['pluginData'], all, all), 'checked')
+  assert.equal(syncPluginDataGroupState(['pluginData:.a/1', 'pluginData:.a/2'], ['pluginData'], ['pluginData:.a/1']), 'indeterminate')
+  assert.equal(syncPluginDataGroupState(['pluginData:.a/1', 'pluginData:.a/2'], ['pluginData'], ['pluginData:.a/1', 'pluginData:.a/2']), 'checked')
+
+  // 未勾分区时直接勾单个目录 → 自动加入 pluginData 分区
+  const pickedOne = toggleSyncPluginDataUnits(['pluginData:.a/1'], true, ['settings'], undefined)
+  assert.deepEqual(pickedOne.sections, ['settings', 'pluginData'])
+  assert.deepEqual(pickedOne.pluginDataInclude, ['pluginData:.a/1'])
+
+  // 取消最后一个目录 → 移出 pluginData 分区并明确落 []
+  const clearedAll = toggleSyncPluginDataUnits(['pluginData:.a/1'], false, ['settings', 'pluginData'], ['pluginData:.a/1'])
+  assert.deepEqual(clearedAll.sections, ['settings'])
+  assert.deepEqual(clearedAll.pluginDataInclude, [])
+
+  // 顶层勾选：已加载目录则全选；取消则移出分区并落 []
+  const secOn = toggleSyncPluginDataSection(true, all, ['settings'], undefined)
+  assert.deepEqual(secOn.sections, ['settings', 'pluginData'])
+  assert.deepEqual(secOn.pluginDataInclude, all)
+  const secOff = toggleSyncPluginDataSection(false, all, ['settings', 'pluginData'], all)
+  assert.deepEqual(secOff.sections, ['settings'])
+  assert.deepEqual(secOff.pluginDataInclude, [])
+  assert.deepEqual(secOff.pluginAssetsInclude, [])
+
+  // 合并树：同时勾 pluginData 与 pluginAssets 叶子时自动分流到各自白名单与分区
+  const mixed = toggleSyncPluginDataUnits(
+    ['pluginData:.a/cfg', 'pluginAssets:.a/media'],
+    true,
+    ['settings'],
+    undefined,
+    undefined,
+  )
+  assert.deepEqual(mixed.sections, ['settings', 'pluginData', 'pluginAssets'])
+  assert.deepEqual(mixed.pluginDataInclude, ['pluginData:.a/cfg'])
+  assert.deepEqual(mixed.pluginAssetsInclude, ['pluginAssets:.a/media'])
+
+  // 只取消 pluginData 叶子时保留 pluginAssets 分区
+  const onlyAssetLeft = toggleSyncPluginDataUnits(
+    ['pluginData:.a/cfg'],
+    false,
+    mixed.sections,
+    mixed.pluginDataInclude,
+    mixed.pluginAssetsInclude,
+  )
+  assert.deepEqual(onlyAssetLeft.sections, ['settings', 'pluginAssets'])
+  assert.deepEqual(onlyAssetLeft.pluginDataInclude, [])
+  assert.deepEqual(onlyAssetLeft.pluginAssetsInclude, ['pluginAssets:.a/media'])
 })
 
 test('sync-settings-view: 保存防重入状态机 —— 在途期间的改动结束后补发，flush 优先待发', () => {

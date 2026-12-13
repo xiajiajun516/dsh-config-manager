@@ -16,6 +16,7 @@ import {
   samePendingChecks,
   sameSelection,
   sessionChildUnits,
+  type PluginPendingCheck,
   type Selection,
   type SelectionSection,
   type SessionParentChange,
@@ -50,7 +51,7 @@ export function useContentPickerState({
   const [expandedPlugins, setExpandedPlugins] = useState<Record<string, boolean>>({})
   const [expandedUnits, setExpandedUnits] = useState<Record<string, boolean>>({})
   const [expandedChildGroups, setExpandedChildGroups] = useState<Record<string, boolean>>({})
-  const [pendingChecks, setPendingChecks] = useState<{ key: string; kind: 'root' | 'entry' }[]>([])
+  const [pendingChecks, setPendingChecks] = useState<PluginPendingCheck[]>([])
 
   const shownNodes = useMemo(() => {
     const out: SelectionSection[] = []

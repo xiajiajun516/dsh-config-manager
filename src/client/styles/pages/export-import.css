@@ -247,6 +247,12 @@
   border-left: 1px solid var(--cm-line-1);
 }
 
+/* 三/四层深嵌套子树收紧左侧推进，避免窄弹窗里长目录名挤占右侧体积列 */
+.pickerChildren .pickerChildren {
+  margin-left: 6px;
+  padding-left: 2px;
+}
+
 /* 子单元行：左缘由 .pickerChildren 提供，这里只保留勾选框前的等宽占位与行内间距 */
 .pickerUnitNested {
   gap: 4px;
