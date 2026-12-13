@@ -30,6 +30,7 @@ import { SYNC_V2_MANIFEST_KEY } from '../providers/observe.ts';
 import { removeGuarded, writeGuarded } from '../providers/write-guard.ts';
 import { SyncTransportError } from '../../transport.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
+import type { DomainHashRef } from '../security/integrity.ts';
 import { mergeObject } from '../core/merge.ts';
 import { createLocalScanner } from './scan.ts';
 import type { LocalScanSectionSurface } from './scan.ts';
@@ -236,11 +237,29 @@ async function readRemoteObject(
   return { bytes, hash: hashBytes(bytes) };
 }
 
+/**
+ * 引用上的**明文域身份哈希**（BUG-14：对象身份只有一个域）。
+ *
+ * 栈会把身份投影到 `logicalHash`，而 `hash` 可能是密文摘要或分块指针摘要
+ * （`hashDomain` 为 `ciphertext` / `chunked`）。拿物理域摘要当身份的后果不是「误判一次」：
+ * `remoteInfo.hash !== baselineHash` 恒成立，两侧明明一致也会被判成「远端改过」，
+ * pull 于是用同一份内容覆盖本机；`writeGuarded` / `removeGuarded` 的 CAS 期望值也一起错域。
+ *
+ * 取不到明文身份时返回 `undefined`，由调用方按能力读回明文自算（读不了就 fail-closed 报冲突）。
+ */
+function plaintextIdentityOf(ref: RemoteObjectRef): ContentHash | undefined {
+  const annotated = ref as DomainHashRef;
+  if (annotated.logicalHash !== undefined) return annotated.logicalHash;
+  if (annotated.hashDomain === undefined || annotated.hashDomain === 'plaintext') return ref.hash;
+  return undefined;
+}
+
 async function resolveRemoteInfo(
   provider: SyncProvider,
   ref: RemoteObjectRef,
 ): Promise<{ readonly hash: ContentHash; readonly bytes?: Uint8Array }> {
-  if (ref.hash !== undefined) return { hash: ref.hash };
+  const identity = plaintextIdentityOf(ref);
+  if (identity !== undefined) return { hash: identity };
   if (!provider.capabilities.has('read')) {
     throw providerConflict(
       provider.id,

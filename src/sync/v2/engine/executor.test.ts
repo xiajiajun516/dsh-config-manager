@@ -604,3 +604,53 @@ test('k) pulled 记录的尺寸取自远端 listing，不是本地字节长度�
   assert.equal(pulled.size, 999, '尺寸取远端 listing 的真值，不拿本地字节长度冒充')
   assert.equal(pulled.kind, 'file', 'writeObject 落盘的就是普通文件，这里的 kind 不是猜的')
 })
+
+test('l) BUG-14：listing 报来的物理域摘要不得被当成对象身份（必须读回明文自算）', async () => {
+  // 形态来自 `ciphertextPrimaryRef` / `physicalRef`：`hash` 是密文（或分块指针）摘要，
+  // 真正的对象身份是明文摘要。拿 `hash` 当身份的比较**永远**不会相等 ⇒ 两边明明一致，
+  // 也会被判成「远端改过、本机没改」，pull 就会把本机好文件覆盖掉。
+  const path = 'skills/a.md'
+  const body = 'identical-on-both-sides'
+  const remoteStore = new Map<string, Uint8Array>([[path, enc(body)]])
+  const inner = stubProvider({ store: remoteStore })
+  const physicalHash = hashBytes(enc('<ciphertext-or-pointer-bytes>'))
+  const provider: StubProvider = {
+    ...inner,
+    async listDetailed(): Promise<ObjectListOutcome> {
+      return {
+        kind: 'ok',
+        objects: [
+          {
+            key: path,
+            hash: physicalHash,
+            hashDomain: 'ciphertext',
+            physicalHash,
+          },
+        ] as unknown as RemoteObjectRef[],
+      }
+    },
+  }
+  const local = writableLocalOf({ [path]: body })
+  const baseline = manifestFor({ [path]: body })
+  const executor = createSectionExecutor({
+    providers: [provider],
+    local: local.source,
+    getBaseline: async () => baseline,
+  })
+  const group = createSyncGroup({ groupId: 'group-a', mode: 'independent', providers: [provider], executor })
+  const result = await group.run({
+    trigger: 'manual',
+    direction: 'bidirectional',
+    baseline,
+    remote: { status: 'ok', manifest: manifestFor({ [path]: body }) },
+    plan: [{ sectionId: 'skills', providerId: 'provider-a' }],
+  })
+
+  assert.equal(result.verdict, 'PASS')
+  const landed = (result.landedObjects ?? []).find((record) => record.path === path)
+  assert.ok(landed, '收敛的对象也要留记录')
+  assert.equal(landed.action, 'in-sync', '两侧明文相同 ⇒ 判 in-sync，不是「远端改过」')
+  assert.equal(landed.remoteHash, hashBytes(enc(body)), '记录里的远端身份必须是明文域摘要')
+  assert.equal(inner.writeCalls(), 0, '内容已一致 ⇒ 一次远端都不写')
+  assert.equal(new TextDecoder().decode(local.store.get(path)), body, '本机字节不得被覆盖')
+})
