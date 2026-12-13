@@ -327,8 +327,9 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     },
     onProgress: (event) => activeProgress?.(event),
   })
-  const engine = createSyncV2Engine({ queue: getSyncV2Queue(options.syncDir), groups })
-  const queue = getSyncV2Queue(options.syncDir)
+  // BUG-09：队列首开要回收崩溃残留；端口用 getter —— host.mutationLock 比 v2 引擎更晚赋值
+  const queue = getSyncV2Queue(options.syncDir, { mutationLock: () => options.host.mutationLock })
+  const engine = createSyncV2Engine({ queue, groups })
   const nowIso = (): string => new Date((options.now ?? Date.now)()).toISOString()
 
   async function computeNextBaseline(
