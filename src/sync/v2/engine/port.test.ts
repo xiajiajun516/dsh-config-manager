@@ -24,6 +24,8 @@ import type {
 } from '../../../ui/sync-v2/read-models.ts';
 import { SyncV2EngineError, createSyncV2Engine } from './port.ts';
 import type { SyncV2DiffSource, SyncV2RemoteView, SyncV2TaskQueueSource } from './port.ts';
+import { computeUndoPlanId } from '../view-types.ts';
+import { SyncV2SourceError } from './sources.ts';
 
 const HASH_A = hashOf(1);
 const HASH_C = hashOf(3);
@@ -447,4 +449,52 @@ test('runSync rejects a missing run key and an unknown group with structured cod
     .then(() => null, (caught: unknown) => engineError(caught));
   assert.ok(unknownGroup !== null);
   assert.equal(unknownGroup.code, 'run-unknown-group');
+});
+
+test('BUG-23a：applyUndo 必须把 expectedCurrentHash 前置条件传给 versions.restore', async () => {
+  const seenExpected: Array<{ readonly current: string | null } | undefined> = [];
+  const targetBytes = new TextEncoder().encode('before-undo-bytes');
+  const plan = {
+    txId: 'tx-precond',
+    restores: [{ path: 'a.txt', expectedCurrentHash: HASH_A, bytes: targetBytes }],
+    deletions: [],
+    skipped: [],
+  };
+  const engine = createSyncV2Engine({
+    queue: { list: async () => [], cancel: async () => undefined },
+    undo: { plan: async () => plan },
+    versions: {
+      resolve: async () => true,
+      restore: async (_path, _hash, expected) => {
+        seenExpected.push(expected);
+        throw new SyncV2SourceError('version-precondition-failed', 'a.txt changed');
+      },
+    },
+  });
+  const result = await engine.applyUndo!('tx-precond', computeUndoPlanId(plan));
+  assert.deepEqual(seenExpected, [{ current: HASH_A }], 'applyUndo 必须把 expectedCurrentHash 透传给 versions.restore');
+  assert.equal(result.restored.length, 0);
+  assert.equal(result.failed.length, 1);
+  assert.equal(result.failed[0]?.path, 'a.txt');
+});
+
+test('BUG-23b：restoreVersion 透传 expected 前置条件并将 version-precondition-failed 翻成 restore-precondition-failed', async () => {
+  let received: { readonly current: string | null } | undefined;
+  const engine = createSyncV2Engine({
+    queue: { list: async () => [], cancel: async () => undefined },
+    versions: {
+      resolve: async () => true,
+      restore: async (_path, _hash, expected) => {
+        received = expected;
+        throw new SyncV2SourceError('version-precondition-failed', 'a.txt expected absent');
+      },
+    },
+  });
+  const err = await engine.restoreVersion('a.txt', HASH_A, { current: null }).then(
+    () => null,
+    (caught: unknown) => engineError(caught),
+  );
+  assert.deepEqual(received, { current: null });
+  assert.ok(err !== null);
+  assert.equal(err.code, 'restore-precondition-failed');
 });

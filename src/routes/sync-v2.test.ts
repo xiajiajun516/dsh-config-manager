@@ -1008,3 +1008,42 @@ test('GET /snapshot-objects：id 带分隔符 → 400 + snapshot-id-invalid（�
     await harness.cleanup()
   }
 })
+
+test('BUG-23c：POST /restore 校验 expectedCurrentHash 并将前置条件不满足翻成 HTTP 409', async () => {
+  let seenExpected: { readonly current: string | null } | undefined
+  const harness = await makeHarness(fakeEngine({
+    restoreVersion: async (_path, _hash, expected) => {
+      seenExpected = expected
+      throw Object.assign(new Error('sync-v2-engine:restore-precondition-failed: changed'), {
+        code: 'restore-precondition-failed',
+      })
+    },
+  }))
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_RESTORE)
+    // 非法 expectedCurrentHash → 400
+    const bad = await call(
+      route,
+      fakeRequest({
+        method: 'POST',
+        body: JSON.stringify({ path: 'a.json', hash: HASH, expectedCurrentHash: 'not-a-hash' }),
+      }),
+    )
+    assert.equal(bad.status, 400)
+
+    // 合法 expectedCurrentHash 但前置条件不满足 → 409
+    const conflict = await call(
+      route,
+      fakeRequest({
+        method: 'POST',
+        body: JSON.stringify({ path: 'a.json', hash: HASH, expectedCurrentHash: HASH }),
+      }),
+    )
+    assert.deepEqual(seenExpected, { current: HASH })
+    assert.equal(conflict.status, 409)
+    assert.equal(conflict.body['available'], false)
+    assert.equal(conflict.body['detail'], 'precondition-failed')
+  } finally {
+    await harness.cleanup()
+  }
+})

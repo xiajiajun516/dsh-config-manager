@@ -281,7 +281,7 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
         )
       }
 
-      const written = new Uint8Array(await options.fs.readFile(path))
+      const written = new Uint8Array(await targetFs.readFile(path))
       if (sha256Hex(written) !== hash.slice('sha256:'.length)) {
         await rollback(path, previous)
         throw new SyncV2SourceError('restore-verify-failed', `${path}: hash mismatch after write`)

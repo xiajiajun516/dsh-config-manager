@@ -601,11 +601,40 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           rejectInvalid(gatedRes, 'hash must match sha256:<64 hex>')
           return
         }
-        const answer = await runDataPlane(env, {
-          timeoutMs: null,
-          call: async (port) => projectRestoreResult(await port.restoreVersion(targetPath, hash)),
-        })
-        writeJson(gatedRes, answer.status, answer.body)
+        const rawExpected = body['expectedCurrentHash']
+        let expected: { readonly current: ContentHash | null } | undefined
+        if (rawExpected !== undefined) {
+          if (rawExpected !== null && !isContentHash(rawExpected)) {
+            rejectInvalid(gatedRes, 'expectedCurrentHash must be null or match sha256:<64 hex>')
+            return
+          }
+          expected = { current: rawExpected }
+        }
+        if (engine === undefined) {
+          const out = failure('engine-not-implemented')
+          writeJson(gatedRes, out.status, out.body)
+          return
+        }
+        try {
+          const result = expected === undefined
+            ? await engine.restoreVersion(targetPath, hash)
+            : await engine.restoreVersion(targetPath, hash, expected)
+          writeJson(gatedRes, 200, available(projectRestoreResult(result)))
+        } catch (error) {
+          if (error instanceof SyncV2NotFoundError) {
+            const out = failure('not-found')
+            writeJson(gatedRes, out.status, out.body)
+            return
+          }
+          const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
+          if (code === 'restore-precondition-failed' || code === 'version-precondition-failed') {
+            writeJson(gatedRes, 409, unavailable('invalid-request', { detail: 'precondition-failed' }))
+            return
+          }
+          const reason = reasonFromError(error)
+          const out = failure(reason, undefined, composeEngineDetail(error))
+          writeJson(gatedRes, out.status, out.body)
+        }
       }, { journaled: engine !== undefined })(req, res)
     }),
 

@@ -66,8 +66,12 @@ export interface SyncV2EnginePort {
   listDevices(): Promise<SyncV2Device[]>
   /** 审计 §3.3 第 6 项；该 path 没有冲突抛 `SyncV2NotFoundError`。 */
   conflictTriple(path: ObjectPath): Promise<SyncV2ConflictTriple>
-  /** 审计 §3.3 第 5 项：按 `(path, hash)` 恢复一版内容，并交出恢复前安全副本的凭证。 */
-  restoreVersion(path: ObjectPath, hash: ContentHash): Promise<SyncV2RestoreResult>
+  /** 审计 §3.3 第 5 项：按 `(path, hash)` 恢复一版内容，并交出恢复前安全副本的凭证（可选带写前条件）。 */
+  restoreVersion(
+    path: ObjectPath,
+    hash: ContentHash,
+    expected?: { readonly current: ContentHash | null },
+  ): Promise<SyncV2RestoreResult>
   /** 计划 §10 A10 `planUndo`；tx 不存在抛 `SyncV2NotFoundError`。 */
   planUndo(txId: string): Promise<UndoPlan>
   /** 精确撤销执行（三段式：锁内按当前盘面重算 planId 比对，不符即拒）。 */
@@ -88,6 +92,7 @@ export type SyncV2EngineErrorCode =
   | 'undo-plan-changed'
   | 'undo-apply-unavailable'
   | 'restore-aborted'
+  | 'restore-precondition-failed'
   | 'restore-source-failed'
   | 'task-pause-unsupported'
   | 'run-unknown-group'
@@ -167,7 +172,11 @@ export interface SyncV2ConflictSource {
  */
 export interface SyncV2VersionSource {
   resolve(path: ObjectPath, hash: ContentHash): Promise<boolean>;
-  restore(path: ObjectPath, hash: ContentHash): Promise<SyncV2RestoreResult>;
+  restore(
+    path: ObjectPath,
+    hash: ContentHash,
+    expected?: { readonly current: ContentHash | null },
+  ): Promise<SyncV2RestoreResult>;
 }
 
 export interface SyncV2UndoSource {
@@ -424,7 +433,7 @@ export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
       return triple;
     },
 
-    async restoreVersion(path, hash) {
+    async restoreVersion(path, hash, expected) {
       const versions = requireSource(options.versions, 'versions');
       let known: boolean;
       try {
@@ -434,8 +443,15 @@ export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
       }
       if (!known) throw new SyncV2NotFoundError(`sync-v2-engine:version-not-found: ${path}`);
       try {
-        return await versions.restore(path, hash);
+        return expected === undefined
+          ? await versions.restore(path, hash)
+          : await versions.restore(path, hash, expected);
       } catch (error) {
+        if (errorCodeOf(error) === 'version-precondition-failed') {
+          throw new SyncV2EngineError('restore-precondition-failed', `${path}@${hash}: ${describeError(error)}`, {
+            cause: error,
+          });
+        }
         // 半写风险：不重试、不返回成功结果；是否已还原由版本源自己保证/报告。
         throw new SyncV2EngineError('restore-aborted', `${path}@${hash}: ${describeError(error)}`, {
           cause: error,
@@ -482,7 +498,8 @@ export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
         }
         const targetHash = hashBytes(item.bytes);
         try {
-          const res = await versions.restore(item.path, targetHash);
+          // BUG-23：恢复每条撤销项时必带 expectedCurrentHash 前置条件，绝不覆盖中途人工改动。
+          const res = await versions.restore(item.path, targetHash, { current: item.expectedCurrentHash });
           restored.push(res);
         } catch (error) {
           failed.push({ path: item.path, reason: describeError(error) });
