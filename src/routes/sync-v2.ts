@@ -624,24 +624,55 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
       writeJson(res, answer.status, answer.body)
     }),
 
-    /* ------------------------------------------------ 7. 撤销计划与三段式执行 */
+    /* ------------------------------------------------ 7. 撤销列表、预览与三段式执行 */
     /**
+     * - `action === 'list'`：只读列出最近已提交（含 `.done`）的可撤销事务摘要，不过写入门；
      * - 缺省或 `action === 'preview'`：只算不做，产出带 `planId` 的 `SyncV2UndoView`，不过写入门；
      * - `action === 'apply'`：必带 `planId`，过写入门并在锁内重算比对；盘面变更返 HTTP 409 (`plan-changed`)。
      */
     endpoint({ path: '/api/dsh-config-manager/sync/v2/undo', methods: ['POST'] }, async (req, res) => {
       const body = await requireJsonObject(req)
+      const rawAction = body['action']
+      if (rawAction !== undefined && rawAction !== 'preview' && rawAction !== 'apply' && rawAction !== 'list') {
+        rejectInvalid(res, 'action must be list, preview, or apply')
+        return
+      }
+      const action = rawAction ?? 'preview'
+      if (action === 'list') {
+        const rawLimit = body['limit']
+        let limit: number | undefined
+        if (rawLimit !== undefined) {
+          if (typeof rawLimit !== 'number' || !Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 50) {
+            rejectInvalid(res, 'limit must be an integer between 1 and 50')
+            return
+          }
+          limit = rawLimit
+        }
+        const answer = await runDataPlane(env, {
+          timeoutMs: DATA_READ_TIMEOUT_MS,
+          call: async (port) => {
+            if (typeof port.listUndoTxs !== 'function') {
+              throw Object.assign(new Error('undo-list-not-wired'), { code: 'capability-missing' })
+            }
+            const txs = await port.listUndoTxs(limit)
+            return {
+              txs: txs.map((tx) => ({
+                txId: tx.txId,
+                at: tx.at,
+                objectCount: tx.objectCount,
+                paths: [...tx.paths],
+              })),
+            }
+          },
+        })
+        writeJson(res, answer.status, answer.body)
+        return
+      }
       const txId = body['txId']
       if (!isNonEmptyText(txId)) {
         rejectInvalid(res, 'txId is required')
         return
       }
-      const rawAction = body['action']
-      if (rawAction !== undefined && rawAction !== 'preview' && rawAction !== 'apply') {
-        rejectInvalid(res, 'action must be preview or apply')
-        return
-      }
-      const action = rawAction ?? 'preview'
       if (action === 'preview') {
         const answer = await runDataPlane(env, {
           timeoutMs: DATA_READ_TIMEOUT_MS,

@@ -958,11 +958,16 @@ test('GET /snapshot-objects：真盘快照 → 200 available + path→sha256 清
       skipped: Record<string, number>
     }
     assert.equal(data.snapshotId, 'sync-ok')
-    assert.equal(data.objects.length, 1, JSON.stringify(data.objects))
-    assert.equal(data.objects[0]?.path, 'skills/a.md')
-    assert.match(data.objects[0]?.hash as string, /^sha256:[0-9a-f]{64}$/)
-    // JSON 分区必须单列：objects 不是快照的全部内容这件事要能被界面说出来
-    assert.deepEqual(data.nonObjectSections, ['settings'])
+    assert.equal(data.objects.length, 2, JSON.stringify(data.objects))
+    assert.deepEqual(
+      data.objects.map((entry) => entry.path),
+      ['config/settings.json', 'skills/a.md'],
+    )
+    for (const entry of data.objects) {
+      assert.match(entry.hash, /^sha256:[0-9a-f]{64}$/)
+    }
+    // 明文 JSON 分区（settings）现已直接进 objects 供逐项勾选恢复
+    assert.deepEqual(data.nonObjectSections, [])
     assert.deepEqual(data.skipped, { redacted: 0, excluded: 0, other: 0 })
     // 只读端点不占写门：日志/锁都不该被它碰
     assert.deepEqual(harness.gates, [], 'snapshot-objects 是只读端点，不得经过写入门')

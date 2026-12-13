@@ -27,6 +27,7 @@ import type {
   SyncV2Device,
   SyncV2RestoreResult,
   SyncV2UndoApplyResult,
+  SyncV2UndoTxSummary,
 } from '../view-types.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
 
@@ -71,6 +72,8 @@ export interface SyncV2EnginePort {
   planUndo(txId: string): Promise<UndoPlan>
   /** 精确撤销执行（三段式：锁内按当前盘面重算 planId 比对，不符即拒）。 */
   applyUndo?(txId: string, planId: string): Promise<SyncV2UndoApplyResult>
+  /** 列出最近已提交（含 `.done`）的可撤销事务摘要（供同步历史「撤销」入口使用）。 */
+  listUndoTxs?(limit?: number): Promise<readonly SyncV2UndoTxSummary[]>
 }
 
 /** 端口自身的失败码。安全门拒绝时直接用 `SafetyRefusal.code`（远程清空/骤降/加密等）。 */
@@ -178,6 +181,8 @@ export interface SyncV2EngineOptions {
   readonly conflicts?: SyncV2ConflictSource;
   readonly versions?: SyncV2VersionSource;
   readonly undo?: SyncV2UndoSource;
+  /** 列出最近已提交可撤销事务摘要；缺省时 `listUndoTxs` 报 `capability-missing`。 */
+  readonly listUndoTxs?: (limit?: number) => Promise<readonly SyncV2UndoTxSummary[]>;
   /** 撤销删除写路径（校验 expectedCurrentHash 后删除）；缺省时仅允许不含 deletions 的撤销。 */
   readonly removeLocalObject?: (path: ObjectPath, expectedHash: ContentHash) => Promise<void>;
   /** groupId → SyncGroup（`createSyncGroup` 的产物）；只给 runSync 用。 */
@@ -509,6 +514,15 @@ export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
         skipped: plan.skipped.map((entry) => ({ path: entry.path, reason: entry.reason })),
         failed,
       };
+    },
+
+    async listUndoTxs(limit?: number) {
+      const reader = requireSource(options.listUndoTxs, 'undo');
+      try {
+        return await reader(limit);
+      } catch (error) {
+        wrapSourceError(error, 'undo-source-failed', 'listUndoTxs');
+      }
     },
 
     async runSync(request) {

@@ -222,14 +222,13 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **判据**：`src/core/backup-plan.ts:409-422`（两条跳过 + 告警）、`:529`（区域内部再筛敏感名与保留内部路径）；`src/core/plugin-data-offline.test.ts` 三条用例钉住「`--sections pluginData` 被接受」「归档名带 root 段」「白名单收窄」；键形在解析期拒绝见 `src/cli/index.ts:415-417`。
 - **怎么绕**：需要完整收录面时用 GUI 导出（按权威 adapter 语义走）；离线包当「保守子集」用，使用前先看 warnings 里被跳过的区域清单。
 
-## 29. `/sync/v2/undo` 已支持三段式预览与执行（界面交互入口待定）
+## 29. `/sync/v2/undo` 已全链路闭环（含同步页「最近同步操作」撤销入口）
 
-> **类型：后端闭环 / UI 入口待接入**。撤销账本（`<syncDir>/v2/ledger/`）与三段式执行（`action: 'preview' | 'apply'` + `planId`）均已落地；同步页尚未挂载独立的「撤销上一次同步」按钮。
+> **类型：已闭环（记录演进锚点）**。撤销账本（`<syncDir>/v2/ledger/`）、三段式接口（`action: 'list' | 'preview' | 'apply'` + `planId`）与同步页底部「最近同步操作」撤销卡片均已落地。
 
-- **什么时候会遇到**：调 `POST /api/dsh-config-manager/sync/v2/undo` 预览或执行撤销，或查找界面上的撤销入口。
-- **症状**：`action: 'preview'`（缺省）返回带 `planId` 的 `SyncV2UndoView`（缺 `.done` 返 404）；`action: 'apply'` 必带 `planId` 并过 `withMutationGate`，盘面变化时返 HTTP 409 `plan-changed`，已人工改动的 `moved-on` 路径进 `skipped` 绝不覆盖。客户端 `SyncApi.planSyncV2Undo` / `applySyncV2Undo` 已就绪，但同步页尚未暴露按钮。
-- **判据**：`tests/conformance/sync-v2-api.test.ts`、`src/sync/v2/engine/assemble.test.ts` 与 `src/client/sync/sync-api.test.ts`。
-- **将来怎么办**：待产品确定撤销入口的展示位置与确认交互后，直接消费 `planSyncV2Undo` + `applySyncV2Undo`。
+- **什么时候会遇到**：在同步页底部「最近同步操作」列表点击「撤销」，或调用 `POST /api/dsh-config-manager/sync/v2/undo`。
+- **行为**：`action: 'list'` 只读列出最近已提交事务摘要；`action: 'preview'`（缺省）返回带 `planId` 的 `SyncV2UndoView`（缺 `.done` 返 404）；`action: 'apply'` 必带 `planId` 并过 `withMutationGate`，盘面变化时返 HTTP 409 `plan-changed`，已人工改动的 `moved-on` 路径进 `skipped` 绝不覆盖。
+- **判据**：`tests/conformance/sync-v2-api.test.ts`、`src/sync/v2/engine/assemble.test.ts`、`src/ui/sync-v2/undo-view.test.ts` 与 `src/client/sync/sync-api.test.ts`。
 
 ## 30. `SyncApi.pull()` / `applyMerge()` 已删：客户端死方法清理，不是能力下线
 
@@ -254,7 +253,7 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **已补（W62 / `af643553`）**：`restore` 缺的「按 `snapshotId` 列对象 + hash」数据源，已由只读端点 `GET /api/dsh-config-manager/sync/v2/snapshot-objects?snapshotId=<快照目录名>` 补齐：
   - **与 restore 同一份推导**：读的是 v1 同步快照目录 `<snapshotsDir>/<snapshotId>/`，复用 `readSnapshotFacts` + `resolveHomeBase` + `joinObjectPath`（`src/sync/v2/engine/snapshot-objects.ts` 搜 `listSnapshotObjects`），与 `POST /sync/v2/restore` 实际取字节的 `readObjectBytes`（`src/sync/v2/engine/local-readers.ts` 搜 `readObjectBytes`）同源 ⇒ **列得出 = 恢复得回**；`snapshotId` 就是目录名（与 v1 `POST /restore` 的 `join(snapshotsDir, snapshotId)` 同一约定）。
   - **答案形状**：`available:true` + `data = { snapshotId, createdAt, objects: [{ path, hash, size | null }], nonObjectSections, skipped: { redacted, excluded, other } }`（类型 `SyncV2SnapshotObjects`，`src/sync/v2/view-types.ts` 搜 `interface SyncV2SnapshotObjects`）。
-  - **只有文件类分区有对象形态**：JSON 分区（`settings` 等）在 `nonObjectSections` 里单列，`objects` **不覆盖**它们 ⇒「objects 就是快照全部内容」这句话不成立。
+  - **文件类分区与明文 JSON 分区均已纳入 `objects`**：明文 JSON 分区（如 `config/settings.json`）在磁盘存在时直接作为可恢复对象列出；仅缺少对象文件或无 JSON 路径声明的分区归入 `nonObjectSections`。
   - **脱敏 / 排除的条目不进 `objects`**，只计入 `skipped.redacted` / `skipped.excluded`：它们的字节已不是本机原件，恢复等于把占位写回本机。
   - **加密快照回 `snapshot-encrypted-locked`，绝不回空清单**；远端独有对象仍不在支持面内（原说法不变）。
   - **八种失败机器码**（写进 `detail`，形如 `<code>: <cause>`；常量 `SNAPSHOT_OBJECTS_FAILURE_CODES` 在 `snapshot-objects.ts` 搜同名）：`snapshot-id-invalid`（`invalid-request` / 400）、`sync-root-missing` / `snapshot-not-found` / `snapshot-manifest-foreign`（`not-found` / 404）、`snapshot-manifest-corrupt` / `snapshot-encrypted-locked` / `snapshot-unreadable` / `snapshot-hashes-incomplete`（`state-unreadable` / 503）。

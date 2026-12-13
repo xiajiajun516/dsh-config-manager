@@ -111,6 +111,17 @@ export interface SyncV2UndoApplyResult {
   failed: Array<{ path: ObjectPath; reason: string }>
 }
 
+/** 一条已提交可撤销同步事务的只读摘要（`POST /sync/v2/undo { action: 'list' }`）。 */
+export interface SyncV2UndoTxSummary {
+  txId: string
+  /** 事务记录里的最新时间戳（ISO-8601）；读不到时为 null。 */
+  at: string | null
+  /** 事务触及的去重对象路径总数。 */
+  objectCount: number
+  /** 前几条代表性路径（升序，供列表展示）。 */
+  paths: ObjectPath[]
+}
+
 /**
  * 纯 JS 确定性撤销计划指纹（零 Node 依赖，engine / route / ui 共用）。
  *

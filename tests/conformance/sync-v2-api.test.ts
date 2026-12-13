@@ -173,6 +173,15 @@ test('conformance: /sync/v2/undo（.done 门槛）与 /sync/v2/conflict（对象
 
     // 写 .done → 200 + 真实 restores + planId
     await ledger.commitTx('tx-conf');
+    const listed = fakeRes();
+    await undoRoute.handler(fakeReq('POST', undoRoute.path, { action: 'list', limit: 10 }), listed.res);
+    assert.equal(listed.status(), 200);
+    const listBody = listed.json() as { available: boolean; data: { txs: Array<{ txId: string; objectCount: number; paths: string[] }> } };
+    assert.equal(listBody.available, true);
+    assert.equal(listBody.data.txs[0]?.txId, 'tx-conf');
+    assert.equal(listBody.data.txs[0]?.objectCount, 1);
+    assert.deepEqual(listBody.data.txs[0]?.paths, [path]);
+
     const committed = fakeRes();
     await undoRoute.handler(fakeReq('POST', undoRoute.path, { txId: 'tx-conf' }), committed.res);
     assert.equal(committed.status(), 200);

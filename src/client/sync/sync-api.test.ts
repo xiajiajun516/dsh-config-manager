@@ -1040,6 +1040,26 @@ test('api.applySyncV2Undo()：三段式 POST /sync/v2/undo { action: apply, txId
   }
 });
 
+test('api.listSyncV2UndoTxs()：POST /sync/v2/undo { action: list, limit } 返回已提交可撤销事务列表', async () => {
+  const calls: Array<{ url: string; body: string }> = [];
+  installFetchMock((call) => {
+    calls.push({ url: call.url, body: typeof call.init?.body === 'string' ? call.init.body : '' });
+    return jsonResponse(200, {
+      available: true,
+      data: { txs: [{ txId: 'tx-1', at: '2026-12-13T00:00:00.000Z', objectCount: 2, paths: ['config/settings.json'] }] },
+    });
+  });
+  const api = new SyncApi(zhUiT, zhSyncT);
+  const res = await api.listSyncV2UndoTxs(8);
+  assert.equal(res.available, true);
+  if (res.available) {
+    assert.equal(res.data.txs.length, 1);
+    assert.equal(res.data.txs[0]?.txId, 'tx-1');
+  }
+  assert.equal(calls[0]?.url, SYNC_V2_API.undo);
+  assert.deepEqual(JSON.parse(calls[0]?.body ?? '{}'), { action: 'list', limit: 8 });
+});
+
 /* ---------------------------------- 工作副本忙 = 状态（SYNC-DIAG-05） ---------------------------------- */
 
 /** 一份完整的占用者描述（宿主 #W220 的只读字段形状）。 */

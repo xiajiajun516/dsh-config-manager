@@ -28,9 +28,9 @@
 | 4 | `GET /api/dsh-config-manager/sync/v2/devices` | 否 | — | `SyncV2DevicesView` |
 | 5 | `POST /api/dsh-config-manager/sync/v2/restore` | 是 | `{ "path": ObjectPath, "hash": ContentHash }` | `SyncV2RestoreResult`（含 `safetyCopy`） |
 | 6 | `POST /api/dsh-config-manager/sync/v2/conflict` | 否 | `{ "path": ObjectPath }` | `SyncV2ConflictView`（`ancestor`/`local`/`remote` 三侧） |
-| 7 | `POST /api/dsh-config-manager/sync/v2/undo` | `preview` 否 / `apply` 是 | `{ "txId": string, "action"?: "preview"\|"apply", "planId"?: string }` | `preview` 返回带 `planId` 的 `SyncV2UndoView`（缺 `.done` 报 404）；`apply` 锁内校验 `planId` 后返回 `SyncV2UndoApplyResult`（盘面变更返 409 `plan-changed`） |
+| 7 | `POST /api/dsh-config-manager/sync/v2/undo` | `list`/`preview` 否 / `apply` 是 | `{ "action"?: "list"\|"preview"\|"apply", "txId"?: string, "planId"?: string, "limit"?: number }` | `list` 返回最近已提交事务摘要 `{ txs }`；`preview` 返回带 `planId` 的 `SyncV2UndoView`（缺 `.done` 报 404）；`apply` 锁内校验 `planId` 后返回 `SyncV2UndoApplyResult`（盘面变更返 409 `plan-changed`） |
 | 8 | `POST /api/dsh-config-manager/sync/v2/run` | 是 | `{ "action": "enqueue"\|"run", "sections": SectionId[], "direction"?: "pull"\|"push"\|"bidirectional", "maxTasks"?: number }` | `{ "enqueued": string[], "busy": boolean, "report": SyncV2RunReportView \| null }` |
-| 9 | `GET /api/dsh-config-manager/sync/v2/snapshot-objects` | 否 | `?snapshotId=<dirName>` | `SyncV2SnapshotObjects` |
+| 9 | `GET /api/dsh-config-manager/sync/v2/snapshot-objects` | 否 | `?snapshotId=<dirName>` | `SyncV2SnapshotObjects`（含文件类与明文 JSON 分区对象） |
 
 ## 3. 安全与持久化不变量
 

@@ -30,8 +30,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
-- **同步 v2 单对象恢复现已支持 JSON 配置分区与远端拉取，并补齐三段式精确撤销执行**：单对象版本恢复不再局限于本机文件类快照，现可通过适配器安全写回 JSON 配置分区并在本机缺失时按校验和从远端通道拉取；撤销能力支持「预览生成计划指纹 → 加锁核验盘面后执行」，跳过已被后续修改的文件并保留恢复前安全副本。
-  **Sync v2 single-object restore now supports JSON config sections and remote fallback, with three-phase precise undo execution**: single-object restore can now write back JSON config sections safely via adapters and fall back to verified remote reads when local snapshots are absent; undo supports previewing a plan fingerprint and applying under lock while skipping files modified since the transaction and preserving pre-restore safety copies.
+- **同步 v2 单对象恢复现已支持 JSON 配置分区与远端拉取，同步页新增「最近同步操作」三段式精确撤销**：在「回到某一版」弹窗中可直接勾选明文 JSON 配置分区（如设置文件）与文件类对象逐项恢复，并在本机缺失时按校验和从远端通道拉取；同步页底部新增「最近同步操作」撤销入口，支持预览待恢复/删除/跳过清单后加锁执行，自动跳过同步后被修改的文件并保留恢复前安全副本。
+  **Sync v2 single-object restore now exposes JSON config sections with remote fallback, plus a Recent Sync Operations three-phase undo entry**: the "Restore an earlier version" dialog now lists plaintext JSON config sections alongside file objects and falls back to verified remote reads when local snapshots are absent; the Sync page adds a Recent Sync Operations undo card that previews restores/deletions/skips and applies under lock without overwriting files modified since the sync.
 
 - **二进制/不可读冲突详情现展示三侧只读内容指纹**：当冲突文件无法按文本预览时，详情区在诚实提示的基础上展示本地、远端与共同祖先的截断内容哈希，便于辨别版本差异。
   **Read-only content hashes for unreadable/binary conflict details**: when a conflicted file cannot be rendered as text, the detail panel now displays truncated content hashes for local, remote, and ancestor sides alongside the unreadable notice.

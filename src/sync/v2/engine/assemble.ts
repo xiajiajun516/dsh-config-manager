@@ -48,7 +48,7 @@ import { getSyncV2Queue } from './queue-registry.ts'
 // 供宿主组合根（src/index.ts）一行内取用：index 行数有棘轮，这里 re-export 不新增 index 行。
 export { makeHostRestoreVersion } from './host-restore.ts'
 export type { HostRestore, HostRestoreFs, HostRestoreOptions } from './host-restore.ts'
-import type { SyncV2RestoreResult } from '../view-types.ts'
+import type { SyncV2RestoreResult, SyncV2UndoTxSummary } from '../view-types.ts'
 
 const engines = new Map<string, SyncV2Engine>()
 
@@ -176,6 +176,38 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     const records = await ledger.readRecords(txId)
     return records ?? []
   }
+  const defaultListUndoTxs = async (limit = 20): Promise<readonly SyncV2UndoTxSummary[]> => {
+    const cap = Math.max(1, Math.min(50, Math.floor(limit)))
+    const txIds = await ledger.listCommittedTxIds()
+    const out: SyncV2UndoTxSummary[] = []
+    for (const txId of txIds) {
+      if (out.length >= cap) break
+      let records: readonly ChangeRecord[] | null
+      try {
+        records = await ledger.readRecords(txId)
+      } catch {
+        // 单条损坏账本不拖垮其余可撤销事务列表（R-14）
+        continue
+      }
+      if (records === null || records.length === 0) continue
+      const uniquePaths = new Set<ObjectPath>()
+      let latestAt: string | null = null
+      for (const rec of records) {
+        uniquePaths.add(rec.path)
+        if (typeof rec.at === 'string' && rec.at !== '' && (latestAt === null || rec.at > latestAt)) {
+          latestAt = rec.at
+        }
+      }
+      const sortedPaths = [...uniquePaths].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      out.push({
+        txId,
+        at: latestAt,
+        objectCount: sortedPaths.length,
+        paths: sortedPaths.slice(0, 3),
+      })
+    }
+    return out
+  }
   const sources = createSyncV2Sources({
     readDeviceRecords: readers.readDeviceRecords,
     countActiveDevices: readers.countActiveDevices,
@@ -195,6 +227,7 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
   })
   const engine = createSyncV2Engine({
     queue: getSyncV2Queue(syncDir),
+    listUndoTxs: defaultListUndoTxs,
     ...(options.removeLocalObject === undefined ? {} : { removeLocalObject: options.removeLocalObject }),
     ...(options.groups === undefined ? {} : { groups: options.groups }),
     ...sources,

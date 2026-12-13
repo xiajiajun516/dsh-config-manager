@@ -57,8 +57,8 @@ import type {
 } from '../../ui/sync-v2/read-models.ts'
 // 快照对象清单的形状在零依赖的 `src/sync/v2/view-types.ts`（与 `restore` 的入参同一份契约）；
 // type-only 引用打包时被擦除，不会把引擎实现带进浏览器产物。
-import type { SyncV2SnapshotObjects, SyncV2UndoApplyResult } from '../../sync/v2/view-types.ts';
-export type { SyncV2UndoApplyResult };
+import type { SyncV2SnapshotObjects, SyncV2UndoApplyResult, SyncV2UndoTxSummary } from '../../sync/v2/view-types.ts';
+export type { SyncV2UndoApplyResult, SyncV2UndoTxSummary };
 import type { SyncV2TaskAction } from '../../ui/sync-v2/task-actions.ts';
 import type { ExportPreviewResponse } from '../api.ts';
 import type { UiT } from '../../ui/i18n.ts';
@@ -1605,6 +1605,16 @@ export class SyncApi {  readonly t: UiT
   async getSyncV2Conflict(path: string): Promise<SyncV2Result<SyncV2ConflictView>> {
     return syncV2Answer<SyncV2ConflictView>(
       await postJsonAnswer<unknown>(SYNC_V2_API.conflict, { path }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：列出最近已提交（含 `.done`）的可撤销同步事务摘要（`POST /sync/v2/undo { action: 'list' }`，只读）。 */
+  async listSyncV2UndoTxs(limit?: number): Promise<SyncV2Result<{ txs: SyncV2UndoTxSummary[] }>> {
+    const body = limit === undefined ? { action: 'list' } : { action: 'list', limit };
+    return syncV2Answer<{ txs: SyncV2UndoTxSummary[] }>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.undo, body, this.t, SYNC_OPTS),
       this.t,
       this.syncT,
     );
