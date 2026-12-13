@@ -26,7 +26,10 @@ import { utilsMsg } from './messages-utils.ts';
 // ---------- 常量 ----------
 
 /** 目录 fsync 在 Windows 不被 Node 支持：打开目录会抛错 → 平台跳过 */
-const WINDOWS = process.platform === 'win32';
+// 顶层求值必须对「没有 `process` 的运行环境」也安全：本模块会被客户端 bundle 间接引入
+// （`client → routes/sync-v2-error-map → … → sync/state-writes`），而浏览器里没有 `process`。
+// 显式 `typeof` 守卫让打包器保留判断、不在模块求值时抛 ReferenceError。
+const WINDOWS = typeof process !== 'undefined' && process.platform === 'win32';
 
 /** 新文件默认 mode（open 时叠加进程 umask） */
 const DEFAULT_FILE_MODE = 0o666;
