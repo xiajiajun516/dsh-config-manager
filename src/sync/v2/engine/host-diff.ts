@@ -194,6 +194,7 @@ async function specOf(
         kind: 'git',
         workdir: options.gitWorkdir,
         branch: GIT_V2_DEFAULT_BRANCH,
+        isolatedBranch: true,
         ...(objectsRoot === undefined ? {} : { objectsRoot }),
       }
     }

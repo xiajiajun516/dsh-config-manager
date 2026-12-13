@@ -38,6 +38,8 @@ export type SyncV2RuntimeFactory = (options: SyncV2RuntimeOptions) => Promise<Sy
 export interface SyncV2RunHostOptions extends SyncV2RuntimeOptions {
   /** 测试注入：替代 `makeSyncV2Runtime`（用于断言惰性次数与并发行为）。 */
   readonly runtimeFactory?: SyncV2RuntimeFactory
+  /** BUG-13：v2 首轮激活时通知宿主停用 v1 `AutoSyncScheduler`，避免双调度器抢同一仓库/分支。 */
+  readonly onV2Active?: () => void
 }
 
 /**
@@ -73,8 +75,8 @@ function assertSections(intent: SyncV2RuntimeIntent): void {
 }
 
 export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHost {
-  // 拆开注入项：`runtimeFactory` 只属于本层，不该被当运行时配置往下传。
-  const { runtimeFactory, ...runtimeOptions } = options
+  // 拆开注入项：`runtimeFactory` 与 `onV2Active` 只属于本层，不该被当运行时配置往下传。
+  const { runtimeFactory, onV2Active, ...runtimeOptions } = options
   const factory: SyncV2RuntimeFactory = runtimeFactory ?? ((runtimeOptions) => makeSyncV2Runtime(runtimeOptions))
 
   let initialised: Promise<SyncV2RunRuntime> | undefined
@@ -136,6 +138,7 @@ export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHos
         else externalSignal.addEventListener('abort', onExternalAbort, { once: true })
       }
       try {
+        onV2Active?.()
         const resolved = await runtime()
         const report = await resolved.runOnce({
           ...(runOptions.maxTasks === undefined ? {} : { maxTasks: runOptions.maxTasks }),

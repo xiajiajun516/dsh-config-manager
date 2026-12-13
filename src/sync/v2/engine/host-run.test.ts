@@ -18,6 +18,8 @@ import type { SyncTask } from '../contracts.ts'
 import { SyncTransportError } from '../../transport.ts'
 import { getSyncV2Queue } from './queue-registry.ts'
 import { createSyncV2RunHost } from './host-run.ts'
+import { resolveHostProviderSpec } from './host-diff.ts'
+import { AutoSyncScheduler } from '../../autosync-scheduler.ts'
 import type { SyncV2RunRuntime } from './host-run.ts'
 import type { SyncV2RuntimeIntent } from './runtime.ts'
 import type { RunPendingReport } from './runner.ts'
@@ -158,4 +160,61 @@ test('触发档透传：enqueue 的 trigger 原样交给运行时（本层不自
     { sections: ['sessions'], trigger: 'manual' },
     { sections: ['settings'] },
   ], '显式档位原样下传；没给就保持未设置（由引擎按缺省口径判）')
+})
+
+test('BUG-13：v2 激活时触发 onV2Active 停用 v1 调度器，git spec 带 isolatedBranch=true，存在 v2 基线时 v1 AutoSyncScheduler 自抑', async () => {
+  let stoppedV1 = 0
+  const host = createSyncV2RunHost({
+    ...baseOptions(path.join(os.tmpdir(), 'dsh-v2-host-bug13')),
+    onV2Active: () => {
+      stoppedV1 += 1
+    },
+    runtimeFactory: async () => fakeRuntime(),
+  })
+  const out = await host.runOnce()
+  assert.equal(out.kind, 'ran')
+  assert.equal(stoppedV1, 1, 'v2 runOnce 必须回调 onV2Active 停用 v1 调度器')
+
+  // git provider spec 必带 isolatedBranch: true
+  const syncDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-bug13-'))
+  try {
+    const spec = await resolveHostProviderSpec({
+      syncDir,
+      credentials: { resolve: async () => undefined },
+      gitWorkdir: path.join(syncDir, 'v2', 'work'),
+      readConfig: async () => ({
+        schemaVersion: 2,
+        transport: 'git',
+        git: { repoUrl: 'https://example.com/repo.git' },
+      }),
+    })
+    assert.ok(spec !== null && spec.kind === 'git')
+    assert.equal(spec.isolatedBranch, true, 'v2 git 通道必须启用 isolatedBranch 防止污染 v1 分支')
+    assert.equal(spec.workdir, path.join(syncDir, 'v2', 'work'))
+
+    // 存在 v2/baseline/*.json 时，v1 AutoSyncScheduler.start() 必须自停不排定时器
+    await fs.mkdir(path.join(syncDir, 'v2', 'baseline'), { recursive: true })
+    await fs.writeFile(path.join(syncDir, 'v2', 'baseline', 'default.json'), '{}', 'utf8')
+    let timerScheduled = 0
+    const scheduler = new AutoSyncScheduler({
+      syncDir,
+      msg: (k) => k,
+      host: {
+        log: { level: 'info', debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+      },
+      runs: { register: () => undefined, isRunning: () => false } as never,
+      makeSyncEngine: () => {
+        throw new Error('v1 sync engine must not be constructed when v2 baseline exists')
+      },
+      setTimer: () => {
+        timerScheduled += 1
+        return 1 as unknown as ReturnType<typeof setTimeout>
+      },
+      clearTimer: () => {},
+    })
+    scheduler.start()
+    assert.equal(timerScheduled, 0, 'v2 基线已存在时 v1 AutoSyncScheduler 不得排任何定时器')
+  } finally {
+    await fs.rm(syncDir, { recursive: true, force: true })
+  }
 })

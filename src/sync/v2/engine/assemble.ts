@@ -71,7 +71,7 @@ export interface SyncV2AssembleOptions {
   readonly credentials?: HostCredentialPort
   /** 本机扫描器（host 传，通常来自 `makeSectionScanLocal`）；缺省时不构造差异源。 */
   readonly scanLocal?: (groupId: string | null) => Promise<import('./scan.ts').LocalScanResult>
-  /** git 通道工作副本；缺省 `join(syncDir, 'work')`（v1 约定）。 */
+  /** git 通道工作副本；缺省 `join(syncDir, 'v2', 'work')`（BUG-13：与 v1 `work` 隔离）。 */
   readonly gitWorkdir?: string
   /** 冲突源：按对象路径取未裁决冲突；缺省时 `conflicts` 报 `capability-missing`。 */
   readonly readConflict?: (path: ObjectPath) => Promise<SyncV2ConflictFacts | null>
@@ -112,7 +112,7 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
           syncDir,
           credentials: options.credentials,
           scanLocal: options.scanLocal,
-          gitWorkdir: options.gitWorkdir ?? join(syncDir, 'work'),
+          gitWorkdir: options.gitWorkdir ?? join(syncDir, 'v2', 'work'),
         })
       : undefined
   )
@@ -144,7 +144,7 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     ? createHostRemoteReader({
         syncDir,
         credentials: options.credentials,
-        gitWorkdir: options.gitWorkdir ?? join(syncDir, 'work'),
+        gitWorkdir: options.gitWorkdir ?? join(syncDir, 'v2', 'work'),
       })
     : null
   const defaultResolveVersion = async (path: ObjectPath, hash: ContentHash): Promise<boolean> => {

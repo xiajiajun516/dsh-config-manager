@@ -45,6 +45,8 @@
  * 连续失败 ≥ 3 → host.log.warn 通知 + 记 notifiedAt。
  */
 import crypto from 'node:crypto';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 import type { Logger } from '../utils/logger.ts';
 import type { MsgFunc } from '../core/messages.ts';
@@ -86,6 +88,15 @@ import {
   isScheduledTriggerDuringBackoff,
   isTransientLockSkipReason,
 } from './autosync-backoff.ts';
+
+/** BUG-13：检测 `<syncDir>/v2/baseline/*.json` 是否存在；存在说明 Sync v2 已激活，应互斥停用 v1 调度器。 */
+function hasV2BaselineOnDisk(syncDir: string): boolean {
+  try {
+    return readdirSync(join(syncDir, 'v2', 'baseline')).some((name) => name.endsWith('.json'));
+  } catch {
+    return false;
+  }
+}
 
 /** 间隔 → ms 换算（§4.3） */
 export function intervalToMs(interval: AutosyncInterval): number {
@@ -494,6 +505,11 @@ export class AutoSyncScheduler {
   /** 启动：读两个通道配置 → enabled 通道各自排定时器 → 对每个 enabled 通道执行一次启动触发。 */
   start(): void {
     if (this.stopped) return;
+    if (hasV2BaselineOnDisk(this.syncDir)) {
+      this.stop();
+      this.host.log.info('Sync v2 baseline detected; v1 AutoSyncScheduler suppressed to prevent dual-scheduler contention');
+      return;
+    }
     this.refreshTimers();
     void this.startupRuns();
   }
@@ -521,6 +537,10 @@ export class AutoSyncScheduler {
   /** 重新加载配置（路由 POST /sync/autosync 后调用；重排所有通道定时器）。 */
   async reload(): Promise<void> {
     if (this.stopped) return;
+    if (hasV2BaselineOnDisk(this.syncDir)) {
+      this.stop();
+      return;
+    }
     this.nextRetryAtMs.clear();
     this.refreshTimers();
   }
