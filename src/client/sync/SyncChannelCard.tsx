@@ -52,6 +52,19 @@ export interface SyncChannelCardHandlers {
   sectionName: (id: SectionId) => string
 }
 
+/**
+ * issue #178：基线（祖先）过期时「跟随远端删除」静默失效的提示。
+ *
+ * 只收**已经算好的两个字符串**：文案键与占位参数由壳层（`SyncPanel` / 控制器）用同步字典解析，
+ * 分区名也由壳层映射（不渲染裸 `SectionId`）。本组件不持任何文案，同一句话不会在两层各写一遍。
+ */
+export interface BaselineStaleNotice {
+  /** 主行：基线过期 ⇒ **本轮不会执行跟随删除**（说的是能力缺失，不是「正在忙」） */
+  readonly message: string
+  /** 明细行：哪几个分区、各连续几轮未落地 */
+  readonly detail: string
+}
+
 export interface SyncChannelCardProps {
   t: TranslateNS<'config-manager-sync'>
   /** ui 层翻译器（`computeSyncButtons` 的按钮文案） */
@@ -82,6 +95,12 @@ export interface SyncChannelCardProps {
   pendingCount: number | undefined
   /** 未落地分区是否属于这条卡（同一份清单，只挂当前通道） */
   showUnlanded: boolean
+  /**
+   * issue #178：基线过期提示。`undefined` = 未过期 / 未知 —— **未知不出提示**，
+   * 但也绝不因为它缺席而对外宣称「跟随删除可用」（那是判定层的 `stale !== true` 之外的事）。
+   * 挂法与 `showUnlanded` 一致：同一条事实只挂承载它的那张卡，由壳层决定。
+   */
+  baselineStale?: BaselineStaleNotice
   expanded: boolean
   contentId: string
   /**
@@ -119,6 +138,7 @@ export function SyncChannelCard({
   cancelPending = false,
   pendingCount,
   showUnlanded,
+  baselineStale,
   expanded,
   contentId,
   workdirBusy = false,
@@ -174,6 +194,14 @@ export function SyncChannelCard({
       <Collapse open={expanded} id={contentId} className={css.syncChannelBody}>
         {/* 状态文字行（不列 2 条文件预览，只给简洁状态） */}
         <div className={css.categoryDesc}>{statusLine}</div>
+        {/* issue #178：基线过期 ⇒ 本轮不会执行跟随删除。刻意**不进忙块**：忙是「正在跑」，
+            这里说的是「这一轮的能力缺失」，两者同时为真也不能互相顶替。文案由壳层给。 */}
+        {baselineStale !== undefined && (
+          <div className={css.hint} data-sync-baseline-stale="true">
+            <div className={css.warnText}>{baselineStale.message}</div>
+            <div>{baselineStale.detail}</div>
+          </div>
+        )}
         {cs.syncSections.length === 0 && <Banner kind="warn">{t('mode.atLeastOne')}</Banner>}
         {gistRiskKey !== null && <Banner kind="warn">{t(gistRiskKey)}</Banner>}
         {/* 合并动作行：左侧拉取 / 推送 / 先看差异；右侧快照下拉 + 刷新 + 连接自检 */}
