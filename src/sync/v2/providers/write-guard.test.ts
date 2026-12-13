@@ -239,3 +239,68 @@ test('条件删走 ifMatch；内容不符时拒绝删除', async () => {
   assert.equal(ok.guard, 'conditional');
   assert.equal(provider.store.has('a.json'), false);
 });
+
+test('BUG-22：read 与 getVersion 之间远端被并发改写 ⇒ writeGuarded 必须报 conflict，绝不拿新版本覆盖别人', async () => {
+  const base = memoryProvider({ capabilities: ['read', 'write', 'conditional-write', 'object-version'] });
+  const oldBytes = new TextEncoder().encode('old');
+  const intruderBytes = new TextEncoder().encode('intruder-wrote-between-read-and-version');
+  await base.write('a.json', oldBytes);
+  const expected = hashBytes(oldBytes);
+
+  let injected = false;
+  const racingProvider: SyncProvider = {
+    ...base,
+    async read(ref) {
+      const bytes = await base.read(ref);
+      // 模拟并发窗口：read 返回旧内容后、getVersion 之前，他机把远端改成 intruderBytes + 新 version
+      if (!injected && ref.key === 'a.json') {
+        injected = true;
+        await base.write('a.json', intruderBytes);
+      }
+      return bytes;
+    },
+  };
+
+  await assert.rejects(
+    () => writeGuarded(racingProvider, 'a.json', new TextEncoder().encode('mine'), { kind: 'hash', hash: expected }),
+    isConflict,
+    'read 与 getVersion 之间远端已推进，必须报 conflict 而非用新 version 覆写',
+  );
+  assert.equal(
+    new TextDecoder().decode(base.store.get('a.json')?.bytes),
+    'intruder-wrote-between-read-and-version',
+    '他机写入绝不可被覆盖',
+  );
+});
+
+test('BUG-22：read 与 getVersion 之间远端被并发改写 ⇒ removeGuarded 必须报 conflict，绝不误删他机新版本', async () => {
+  const base = memoryProvider({ capabilities: ['read', 'write', 'delete', 'conditional-write', 'object-version'] });
+  const oldBytes = new TextEncoder().encode('old');
+  const intruderBytes = new TextEncoder().encode('intruder-new');
+  await base.write('a.json', oldBytes);
+  const expected = hashBytes(oldBytes);
+
+  let injected = false;
+  const racingProvider: SyncProvider = {
+    ...base,
+    async read(ref) {
+      const bytes = await base.read(ref);
+      if (!injected && ref.key === 'a.json') {
+        injected = true;
+        await base.write('a.json', intruderBytes);
+      }
+      return bytes;
+    },
+  };
+
+  await assert.rejects(
+    () => removeGuarded(racingProvider, 'a.json', { kind: 'hash', hash: expected }),
+    isConflict,
+    'read 与 getVersion 之间远端已推进，必须报 conflict 而非删除新版本',
+  );
+  assert.equal(
+    new TextDecoder().decode(base.store.get('a.json')?.bytes),
+    'intruder-new',
+    '他机新版本绝不可被删除',
+  );
+});

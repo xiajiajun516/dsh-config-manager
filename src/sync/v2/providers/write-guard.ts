@@ -141,6 +141,63 @@ async function versionOf(provider: SyncProvider, key: string): Promise<string | 
   }
 }
 
+/**
+ * 原子化校验期望内容并绑定版本令牌（BUG-22）。
+ *
+ * 旧实现先 `read()` 验 hash、再 `getVersion()` 取 ETag：两步之间若他机推进了远端，
+ * `getVersion()` 会拿到**他机的新版本**，随后的 `ifMatch` 就会成功覆盖别人。
+ *
+ * 这里用「读前取版本 → 读并验内容 → 读后复核版本一致」把内容与版本钉死在同一快照上：
+ * - 任一窗口有并发改写，`versionBefore !== versionAfter` 立刻报 conflict；
+ * - 若 provider 自身提供单次原子 `readWithVersion`，优先直走单次调用。
+ */
+interface AtomicVersionReader {
+  readWithVersion(ref: RemoteObjectRef): Promise<{ readonly bytes: Uint8Array; readonly version: string | undefined }>;
+}
+
+function hasAtomicVersionReader(provider: SyncProvider): provider is SyncProvider & AtomicVersionReader {
+  return typeof (provider as Partial<AtomicVersionReader>).readWithVersion === 'function';
+}
+
+async function verifyExpectedAndPinVersion(
+  provider: SyncProvider,
+  key: string,
+  expected: ExpectedCurrent,
+): Promise<string | undefined> {
+  if (hasAtomicVersionReader(provider) && expected.kind === 'hash') {
+    let snapshot: { readonly bytes: Uint8Array; readonly version: string | undefined };
+    try {
+      snapshot = await provider.readWithVersion({ key });
+    } catch (err) {
+      if (isSyncTransportError(err) && err.kind === 'notfound') {
+        throw providerConflict(
+          provider.id,
+          key,
+          `expected remote content ${expected.hash}, but the object is gone`,
+        );
+      }
+      throw err;
+    }
+    const actual = hashBytes(snapshot.bytes);
+    if (actual !== expected.hash) {
+      throw providerConflict(provider.id, key, `expected remote content ${expected.hash}, found ${actual}`);
+    }
+    return snapshot.version;
+  }
+
+  const versionBefore = await versionOf(provider, key);
+  await assertExpectedCurrent(provider, key, expected);
+  const versionAfter = await versionOf(provider, key);
+  if (versionBefore !== versionAfter) {
+    throw providerConflict(
+      provider.id,
+      key,
+      `remote version changed during pre-write verification (${versionBefore ?? 'absent'} -> ${versionAfter ?? 'absent'})`,
+    );
+  }
+  return versionBefore;
+}
+
 /** 降级路径的写后复核：远端必须等于刚写的字节，否则说明被别人覆盖。 */
 async function recheckAfterWrite(
   provider: SyncProvider,
@@ -182,13 +239,13 @@ export async function writeGuarded(
   const strategy = resolveMirrorWriteStrategy(provider.capabilities);
 
   if (strategy.kind === 'conditional') {
-    await assertExpectedCurrent(provider, key, expected);
     // 期望「不存在」时不需要版本令牌：`If-None-Match: *` 本身就是完整的 CAS 断言。
     if (expected.kind === 'absent') {
+      await assertExpectedCurrent(provider, key, expected);
       const ref = await provider.write(key, body, { ifNoneMatch: '*' });
       return { ref, guard: 'conditional', degraded: false, notice: undefined };
     }
-    const version = await versionOf(provider, key);
+    const version = await verifyExpectedAndPinVersion(provider, key, expected);
     if (version !== undefined) {
       const ref = await provider.write(key, body, { ifMatch: version });
       return { ref, guard: 'conditional', degraded: false, notice: undefined };
@@ -223,15 +280,16 @@ export async function removeGuarded(
   expected: ExpectedCurrent,
 ): Promise<GuardedRemoveResult> {
   assertCapability(provider, 'delete');
-  await assertExpectedCurrent(provider, key, expected);
   const strategy = resolveMirrorWriteStrategy(provider.capabilities);
 
   if (strategy.kind === 'conditional') {
-    const version = await versionOf(provider, key);
+    const version = await verifyExpectedAndPinVersion(provider, key, expected);
     if (version !== undefined) {
       await provider.remove(key, { ifMatch: version });
       return { guard: 'conditional', degraded: false, notice: undefined };
     }
+  } else {
+    await assertExpectedCurrent(provider, key, expected);
   }
 
   try {
