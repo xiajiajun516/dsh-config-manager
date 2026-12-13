@@ -82,6 +82,53 @@ v2 通道的清单是 `ManifestV2`（`src/sync/v2/contracts.ts:70` 起，`schema
 
 兼容矩阵（向后 / 向前 / 字节）见 `compat-matrix.md` §5.2。
 
+### 2.2 v2 远端对象布局与提交序（BUG-08 / BUG-14）
+
+v2 通道把一个对象**直接放在对象根下**，远端键就是 `ObjectPath` 本身（`config/settings.json`、`mcp/servers.json`），**不做内容寻址重命名**。对象根由通道实现决定（git 通道缺省 `objects/`，`src/sync/v2/providers/git-provider.ts` 的 `GIT_DEFAULT_OBJECTS_ROOT` / `objectsRoot`）；清单固定为根下的 `manifest.json`（`src/sync/v2/providers/observe.ts:76` 的 `SYNC_V2_MANIFEST_KEY`）。
+
+| 位置 | 内容 | 谁写 |
+|---|---|---|
+| `<对象根>/<ObjectPath>` | 对象字节；分块时是**指针 JSON** | 执行器逐对象条件写 |
+| `<对象根>/manifest.json` | `ManifestV2`（对象表 + 墓碑 + 分区摘要 + 墓碑水位，见 §2.1） | **只有收尾那一次 CAS 写**（`runtime.ts:482`） |
+| `<对象根>/chunks/<域段>/<32hex>` | 分块字节 | 分块层（`chunked-provider.ts`） |
+
+**提交序是硬约束**，代码与注释逐行对应（`src/sync/v2/engine/runtime.ts:590`）：
+
+`执行器逐对象写入` → `buildRemoteManifest`（`:470`）→ `writeGuarded(manifestKey, …)` 条件写清单（`:482`，期望值是**执行前**观测捕获的 `manifestHash`，BUG-07 灭 TOCTOU）→ **清单写成功才** `store.write(groupId, 本地基线)`（`:597`）→ `queue.complete(taskId)`（`:602`）。
+
+由此推出三条读侧口径：
+
+- **清单是唯一提交点**：对象字节先落地、清单后提交。清单没更新 = 本轮没发生，读侧不得把「孤立的对象文件」当已同步对象。
+- **CAS 失败不推进基线**：`:591` 的注释写明「写失败就不许 `store.write`」—— 基线推进了而远端没接受，下一轮会按「远端未改」误判。
+- **任务完成晚于清单**：`queue.complete` 在清单提交之后，中途崩溃只会留一条未完成任务，不会留一条「已完成但远端没有」的任务。
+
+#### 分块层（`chunks/`）
+
+分块是**可选**一层，只对超过单对象上限的对象启用；启用后 `<对象根>/<ObjectPath>` 存的是指针 JSON，不是明文。
+
+| 项 | 值 | 出处 |
+|---|---|---|
+| 命名空间根 | `chunks/`（`SYNC_V2_CHUNKS_PREFIX`） | `chunked-provider.ts:43` |
+| 按密钥域隔离 | 实际前缀 `chunks/<domainSegment(域id)>/` | `chunked-provider.ts:301` |
+| 块名 | 128 位随机十六进制（`^[0-9a-f]{32}$`），与路径和内容都无关 | `chunked-provider.ts:59`、`:65` |
+| 域 id 缺省派生 | 通道 id + 观测前缀的 sha256 前 8 字节，形如 `git-x#1a2b3c4d` | `security/provider-stack.ts:96` |
+
+指针结构与校验（`chunked-provider.ts:75` 的 `ChunkedObjectPointer`）：
+
+| 字段 | 语义 |
+|---|---|
+| `schema` / `schemaVersion` | 固定 `dcm-sync-chunked-object` / `1`（`:52`、`:53`）；不匹配即视为「不是指针」 |
+| `totalSize` / `totalHash` | 逻辑字节总数与**明文**总摘要；读回后逐块拼完复核，不符 fail-closed（`:365`） |
+| `chunkSize` / `chunks[]` | 每块 `{ key, hash, size }`；`hash` 是该块**分块层字节**（即加密层解密后的明文片）的 sha256（`:420`） |
+| 上限 | 逻辑对象 ≤ 2 GiB（`:50`）；块数 ≤ 1,000,000（`:56`） |
+
+四条实现约束：
+
+- **块先落地、指针后写**（`:440` 注释）：绝不留下悬空指针；指针写成功才返回逻辑域摘要。
+- **同对象内重复块只传一次**（`:421`）：按块摘要去重，但块名仍是随机名 —— 去重不泄露「重复出现在哪里」。
+- **块名与内容无关，指针字节进物理域**：写回值是 `plaintextPrimaryRef`（`:441`），`hash` = 明文总摘要、`physicalHash` = 指针字节摘要、`hashDomain: "chunked"`（见 `sync-v2-api-v1.md` §4）。
+- **读侧不信任指针**：`detectChunkedPointer`（`:104`）只做形状识别；真正拒绝发生在块名形状（`CHUNK_NAME_PATTERN` `:59`）、内容摘要形状（`CONTENT_HASH_PATTERN` `:62`）、逐块 `size`/`hash` 校验（`:350`）与 `totalSize`/`totalHash` 复核（`:365`）。
+
 ## 3. 内容寻址外置（大文件分区）
 
 **目的**：会话日志是「大且多数 push 不变」的内容。内联进每份快照会让 WebDAV 通道
