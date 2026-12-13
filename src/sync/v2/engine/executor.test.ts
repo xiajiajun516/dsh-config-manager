@@ -84,6 +84,8 @@ interface StubOptions {
   readonly failWriteAt?: number
   /** 从第 2 次 read 起返回这份字节（模拟「读完之后被别人改」）。 */
   readonly mutateAfterFirstRead?: Uint8Array
+  /** `listDetailed` 对这些 key 报出的 size（模拟通道自带大小与本地字节长度不一致）。 */
+  readonly refSizes?: Record<string, number>
 }
 
 interface StubProvider extends SyncProvider, DetailedLister {
@@ -107,7 +109,13 @@ function stubProvider(options: StubOptions = {}): StubProvider {
       return { ok: true, message: 'ok', capabilities }
     },
     async listDetailed(_prefix: string): Promise<ObjectListOutcome> {
-      return { kind: 'ok', objects: [...store.keys()].map((key) => ({ key, size: store.get(key)?.byteLength ?? 0 })) }
+      return {
+        kind: 'ok',
+        objects: [...store.keys()].map((key) => ({
+          key,
+          size: options.refSizes?.[key] ?? store.get(key)?.byteLength ?? 0,
+        })),
+      }
     },
     async list(_prefix: string): Promise<RemoteObjectRef[]> {
       return [...store.keys()].map((key) => ({ key }))
@@ -550,4 +558,49 @@ test('i) 同分区 1 干净 + 1 冲突：已落地对象的记录不得随失败
   assert.equal(clean.action, 'pushed')
   assert.equal(clean.remoteHash, hashBytes(enc('A1')))
   assert.equal(clean.localHash, hashBytes(enc('A1')))
+})
+
+test('j) 方向不允许而跳过的本机对象也要留 skipped 记录（C6-B）', async () => {
+  const remoteStore = new Map<string, Uint8Array>([['skills/r.md', enc('remote')]])
+  const provider = stubProvider({ store: remoteStore })
+  // pull + 无基线：本机独占文件既不会被拉也不会被推 —— 属于「合法跳过」，但必须留痕。
+  const local = writableLocalOf({ 'skills/local-only.md': 'keep' })
+  const group = groupOf(provider, local.source)
+  const result = await group.run({
+    trigger: 'manual',
+    direction: 'pull',
+    baseline: null,
+    remote: { status: 'ok', manifest: manifestFor({ 'skills/r.md': 'remote' }) },
+    plan: [{ sectionId: 'skills', providerId: 'provider-a' }],
+  })
+  assert.equal(result.verdict, 'PASS')
+
+  const skippedRecord = (result.landedObjects ?? []).find((record) => record.path === 'skills/local-only.md')
+  assert.ok(skippedRecord, '跳过的对象也要留记录，否则分不清「对象不存在」与「执行器漏报」')
+  assert.equal(skippedRecord.action, 'skipped')
+  assert.equal(skippedRecord.remoteHash, null)
+  assert.equal(skippedRecord.localHash, hashBytes(enc('keep')))
+  assert.equal(new TextDecoder().decode(local.store.get('skills/local-only.md')), 'keep', '跳过不得改动本机')
+})
+
+test('k) pulled 记录的尺寸取自远端 listing，不是本地字节长度（C6-D）', async () => {
+  // listing 报 999：模拟通道自带大小与本地读回的字节长度不一致。
+  const remoteStore = new Map<string, Uint8Array>([['skills/a.md', enc('remote')]])
+  const provider = stubProvider({ store: remoteStore, refSizes: { 'skills/a.md': 999 } })
+  const local = writableLocalOf({})
+  const group = groupOf(provider, local.source)
+  const result = await group.run({
+    trigger: 'manual',
+    direction: 'pull',
+    baseline: null,
+    remote: { status: 'ok', manifest: manifestFor({ 'skills/a.md': 'remote' }) },
+    plan: [{ sectionId: 'skills', providerId: 'provider-a' }],
+  })
+  assert.equal(result.verdict, 'PASS')
+
+  const pulled = (result.landedObjects ?? []).find((record) => record.path === 'skills/a.md')
+  assert.ok(pulled, '远端单侧新增必须留 pulled 记录')
+  assert.equal(pulled.action, 'pulled')
+  assert.equal(pulled.size, 999, '尺寸取远端 listing 的真值，不拿本地字节长度冒充')
+  assert.equal(pulled.kind, 'file', 'writeObject 落盘的就是普通文件，这里的 kind 不是猜的')
 })

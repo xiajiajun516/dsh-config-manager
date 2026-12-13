@@ -448,6 +448,9 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                   continue;
                 }
               }
+              // C6-B：合法跳过也要留痕（方向不允许 / 本机不支持删除），
+              // 否则上层分不清「对象不存在」与「执行器漏报」。
+              markLanded(path, 'skipped', localEntry.hash, null);
               done += 1;
               report(`\u2013 ${path}`);
               continue;
@@ -461,6 +464,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               done += 1;
               report(`\u2713 ${path}`);
             } else {
+              markLanded(path, 'skipped', localEntry.hash, null);
               done += 1;
               report(`\u2013 ${path}`);
             }
@@ -488,6 +492,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                 done += 1;
                 report(`\u2713 ${path}`);
               } else {
+                markLanded(path, 'skipped', null, remoteInfo.hash);
                 done += 1;
                 report(`\u2013 ${path}`);
               }
@@ -508,12 +513,16 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               markLanded(path, 'pulled', afterHash, afterHash, {
                 path,
                 hash: afterHash,
-                size: remoteBytes.length,
+                // C6-D：尺寸优先取远端 listing 的真值；listing 不给才用刚读到/写下的字节长度。
+                size: remoteRef.size ?? remoteBytes.length,
+                // `LocalSectionSource.writeObject` 落盘的是普通文件（写的是字节，不建符号链接），
+                // 所以这里的 kind 是写入动作的结果，不是对远端形态的猜测。
                 kind: 'file',
               });
               done += 1;
               report(`\u2713 ${path}`);
             } else {
+              markLanded(path, 'skipped', null, remoteInfo.hash);
               done += 1;
               report(`\u2013 ${path}`);
             }
@@ -574,7 +583,8 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             markLanded(path, 'pulled', afterHash, afterHash, {
               path,
               hash: afterHash,
-              size: remoteBytes.length,
+              // C6-D：尺寸取远端 listing 真值；listing 不给才退回字节长度。
+              size: remoteOk.size ?? remoteBytes.length,
               kind: 'file',
             });
             done += 1;
@@ -592,6 +602,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               done += 1;
               report(`\u2713 ${path}`);
             } else {
+              markLanded(path, 'skipped', localOk.hash, remoteInfo.hash);
               done += 1;
               report(`\u2013 ${path}`);
             }
