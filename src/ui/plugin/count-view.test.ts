@@ -11,7 +11,7 @@ import {
   PLUGINS_EXCLUDES_SELF_KEY,
   PLUGIN_SECTION,
   pluginCountView,
-} from './plugin-count-view.ts'
+} from './count-view.ts'
 
 test('只有备份条数（总览/导出页）：出「不含自身」口径说明，不谈差值', () => {
   const view = pluginCountView({ backupCount: 22 })

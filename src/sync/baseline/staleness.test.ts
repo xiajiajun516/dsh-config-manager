@@ -13,9 +13,9 @@ import assert from 'node:assert/strict';
 import {
   BASELINE_STALE_MIN_ROUNDS,
   evaluateBaselineStaleness,
-} from './baseline-staleness.ts';
-import type { UnlandedRound } from './baseline-staleness.ts';
-import type { SectionId } from '../schema/types.ts';
+} from './staleness.ts';
+import type { UnlandedRound } from './staleness.ts';
+import type { SectionId } from '../../schema/types.ts';
 
 /** 一轮观测：`undefined` = 该轮没有任何未落地分区（干净一轮）。 */
 function round(...sections: SectionId[]): UnlandedRound {

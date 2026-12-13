@@ -18,7 +18,7 @@ import {
   PLUGIN_KEPT_TEXT,
   buildPluginKeptView,
   type PluginKeptTextKey,
-} from './plugin-kept-view.ts'
+} from './kept-view.ts'
 
 /** 假词典：键 → 模板（参数用 {name} 占位，与真实词典同约定）。 */
 const DICT: Record<PluginKeptTextKey, string> = {

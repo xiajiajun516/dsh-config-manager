@@ -18,20 +18,20 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { readSnapshotFromDir, SNAPSHOT_MANIFEST_FILE, writeSnapshotToDir } from './layout.ts';
-import { deserializeSnapshot, serializeSnapshot } from './snapshot-json.ts';
-import { computeSnapshotMeta, manifestSummaryFrom } from './transport.ts';
-import type { ManifestSummary, SyncSnapshot, SyncSnapshotMeta, SyncTransport } from './transport.ts';
-import { decryptSectionsPayload } from './snapshot-crypto.ts';
-import { recordBaseline } from './baseline-record.ts';
-import { createSnapshotFs } from './fs.ts';
-import { SyncEngine } from './sync-engine.ts';
-import { createAdapters } from '../adapters/index.ts';
-import { makeContext, MemSnapshotStore } from '../adapters/test-helpers.ts';
-import { Importer } from '../core/importer.ts';
-import { zhMsg } from '../core/messages.ts';
-import type { FileEntry, FilesSection, Manifest, SectionData, SectionId } from '../schema/types.ts';
-import { sha256Hex } from '../utils/hashing.ts';
+import { readSnapshotFromDir, SNAPSHOT_MANIFEST_FILE, writeSnapshotToDir } from '../src/sync/layout.ts';
+import { deserializeSnapshot, serializeSnapshot } from '../src/sync/snapshot-json.ts';
+import { computeSnapshotMeta, manifestSummaryFrom } from '../src/sync/transport.ts';
+import type { ManifestSummary, SyncSnapshot, SyncSnapshotMeta, SyncTransport } from '../src/sync/transport.ts';
+import { decryptSectionsPayload } from '../src/sync/snapshot-crypto.ts';
+import { recordBaseline } from '../src/sync/baseline-record.ts';
+import { createSnapshotFs } from '../src/sync/fs.ts';
+import { SyncEngine } from '../src/sync/sync-engine.ts';
+import { createAdapters } from '../src/adapters/index.ts';
+import { makeContext, MemSnapshotStore } from '../src/adapters/test-helpers.ts';
+import { Importer } from '../src/core/importer.ts';
+import { zhMsg } from '../src/core/messages.ts';
+import type { FileEntry, FilesSection, Manifest, SectionData, SectionId } from '../src/schema/types.ts';
+import { sha256Hex } from '../src/utils/hashing.ts';
 
 const NOW = '2026-12-13T00:00:00.000Z';
 /** 形状命中：`sk-` 前缀 → 文本可脱敏；`.md` 不可脱敏 → 整文件排除 */

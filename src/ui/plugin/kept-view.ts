@@ -21,7 +21,7 @@
  * 文案：本模块只产出**词典键 + 已本地化文本**（`translate` 由调用方注入，与
  * `ui/session-issue-labels.ts` 同一手法），不硬编码任何用户可见文案。
  */
-import type { PluginRemovalConflict, PluginRemovalKept, PluginRemovalKeptReason } from '../sync/plugin-removals.ts'
+import type { PluginRemovalConflict, PluginRemovalKept, PluginRemovalKeptReason } from '../../sync/plugin-removals.ts'
 
 /**
  * 一行保留项的展示原因。

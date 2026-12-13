@@ -14,7 +14,7 @@ import { CopyButton } from '../common/primitives/CopyButton.tsx'
 import css from '../config-manager.module.css'
 import type { SyncSnapshotLite } from './sync-api.ts'
 import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts'
-import type { PluginKeptView } from '../../ui/plugin-kept-view.ts'
+import type { PluginKeptView } from '../../ui/plugin/kept-view.ts'
 import {
   failedItems,
   restoreCoverage,

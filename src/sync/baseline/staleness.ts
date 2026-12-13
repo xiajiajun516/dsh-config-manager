@@ -18,9 +18,9 @@
  * 为什么单独成模块：`sync-engine.ts` 已顶在体量棘轮上限，而这段判定与 IO、与引擎状态都无关
  * （参照 `unlanded.ts` / `pending-merge.ts` 的分层理由）。
  */
-import type { SectionId } from '../schema/types.ts';
-import type { SyncState } from './sync-state.ts';
-import { normalizeUnlandedSections } from './unlanded.ts';
+import type { SectionId } from '../../schema/types.ts';
+import type { SyncState } from '../sync-state.ts';
+import { normalizeUnlandedSections } from '../unlanded.ts';
 
 /**
  * 过期阈值：某分区**连续未落地轮数 ≥ 2** 才算基线过期。
