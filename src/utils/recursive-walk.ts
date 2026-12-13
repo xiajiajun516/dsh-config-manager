@@ -198,7 +198,22 @@ export async function listRecursiveFollowingLinks(
   /** 已进入过的目录 realpath（防环 / 防同一目标被两条链接重复收集） */
   const visited = new Set<string>();
 
+  /** 相对**调用方拼写**的 home：`entryRel` / 诊断文案的口径，跟着入参走（不改既有输出）。 */
   const rel = (abs: string): string => normalizeSlashes(path.relative(home, abs));
+  /**
+   * 相对 **realpath 形态**的 home：只给「链接目标」这种本身已是 realpath 的坐标用。
+   *
+   * 为什么必须分开：`target`（下方 `realpathSafe(abs)`）是长名/展开形态，而 `home` 是调用方拼写。
+   * 两者形态不同（Windows 8.3 短名 `C:\Users\RUNNER~1\…`、macOS 未展开 `/var`、或经目录链接拼写）
+   * ⇒ `path.relative` 剥不掉共同前缀，退化成 `../../../../../runneradmin/…` 链
+   * （P0-4b ③ 在 GitHub windows-latest / macos-latest 上实测；本机长名 home 不复现）。
+   * 这与 recovery-rules「围栏两侧须同一坐标系」同源，也与上方边界判定
+   * `isSameOrChild(target, homeReal)` 用的是同一个基准。
+   *
+   * 反过来，`entryRel` **不能**改用它：`entryRel` 的相对基准必须是调用方传的 home，
+   * 否则 home 经链接拼写时归档路径会变成 `../xxx/skills/…`（实测）。
+   */
+  const relReal = (abs: string): string => normalizeSlashes(path.relative(homeReal, abs));
 
   let lastPath = resumeAfterRel;
   const checkAbort = (): void => {
@@ -315,7 +330,7 @@ export async function listRecursiveFollowingLinks(
           followedLinks += 1;
           // 如实记录「链接名 → 目标」：内容由目标决定，但名字是链接名，只按名字判敏感会整条漏。
           // 敏感判定不在这里做（判据在 core，utils 不得反向依赖），见 RecursiveListing.followedFileLinks。
-          followedFileLinks.push({ path: entryRel, target: rel(target) });
+          followedFileLinks.push({ path: entryRel, target: relReal(target) });
         } else {
           skippedLinks.push({ path: entryRel, reason: 'unreadable' });
         }

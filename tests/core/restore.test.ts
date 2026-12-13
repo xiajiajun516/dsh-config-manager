@@ -580,14 +580,34 @@ test('R-ghost-unreadable 会话根读不出（ENOTDIR）：不得断言磁盘无
     // <homeDir>/sessions 是普通文件 ⇒ readdir 抛 ENOTDIR（EACCES 同理）
     await fs.writeFile(path.join(f.homeDir, 'sessions'), 'not a directory\n', 'utf8');
 
-    const report = await restore({ snapshotDir: f.snapshotDir, homeDir: f.homeDir, profile: 'web' });
+    if (process.platform === 'win32') {
+      // Windows 事实（`target-safety.ts` 的 errno 注释已记）：对「路径中某段是普通文件」，
+      // POSIX 抛 ENOTDIR，Windows 抛 ERROR_PATH_NOT_FOUND ⇒ ENOENT。产品把 ENOENT 当
+      // 「目标不存在」照常规划，于是**真的走到** ghost-sweep 才读不出 —— 这正是本用例原名要证的。
+      const report = await restore({ snapshotDir: f.snapshotDir, homeDir: f.homeDir, profile: 'web' });
 
-    assert.equal(
-      report.ghostSessions, undefined,
-      '读不出 ≠ 空目录：既不能写成「没有幽灵」，也不能把每个期望会话断言成幽灵（未知就是未知）',
+      assert.equal(
+        report.ghostSessions, undefined,
+        '读不出 ≠ 空目录：既不能写成「没有幽灵」，也不能把每个期望会话断言成幽灵（未知就是未知）',
+      );
+      assert.ok(report.failed.some((x) => x.item === 'ghost-sweep'), '读不出的失败必须显式进报告');
+      assert.ok(!report.skipped.some((s) => s.includes('幽灵会话')), '不得把期望会话名单送进「幽灵会话…需人工清理」文案');
+      return;
+    }
+
+    // POSIX：ENOTDIR 自 Q14 起 fail-closed（`utils/target-safety.ts` 判据「只有 ENOENT 视为不存在」），
+    // 路径形状坏了 ⇒ 计划期整笔拒绝（`assertPlanTargetsSafe` 抛 `restore.pathEscape`），
+    // **根本到不了 ghost-sweep**。这不是缺陷也不是放过：它比「报告未知」更强 —— 一个字节都没写。
+    // 所以同一意图改由「零写入」证明：那句占位的 'not a directory' 必须原样还在。
+    await assert.rejects(
+      () => restore({ snapshotDir: f.snapshotDir, homeDir: f.homeDir, profile: 'web' }),
+      '路径形状坏（ENOTDIR）必须在计划期整笔拒绝，而不是把「读不出」当成「磁盘无文件」继续走',
     );
-    assert.ok(report.failed.some((x) => x.item === 'ghost-sweep'), '读不出的失败必须显式进报告');
-    assert.ok(!report.skipped.some((s) => s.includes('幽灵会话')), '不得把期望会话名单送进「幽灵会话…需人工清理」文案');
+    assert.equal(
+      await fs.readFile(path.join(f.homeDir, 'sessions'), 'utf8'),
+      'not a directory\n',
+      '拒绝必须发生在任何写入之前：占位内容原样保留',
+    );
   });
 });
 

@@ -902,6 +902,50 @@ test('P0-4b ③：真实符号链接指向凭据（真盘 + 真 walker，POSIX�
   }
 });
 
+test('P0-4b ④：home 拼写与 realpath 形态不同（8.3 短名 / 目录链接）时，链接目标仍须是 home 相对', async (t) => {
+  // 回归 P0-4b ③ 在 GitHub windows-latest / macos-latest 上的红：
+  // 链接目标取自 `realpathSafe`（长名形态），而相对基准曾用调用方拼写的 home。
+  // 两侧形态不同 ⇒ `path.relative` 剥不掉共同前缀，结果退化成 `../../../../../runneradmin/…` 链。
+  // 这与 recovery-rules「围栏两侧须同一坐标系」同源。
+  //
+  // 构造要点：**不能用大小写错位**（`path.win32.relative` 内部会折小写，测不出来），
+  // 也不能靠真实 8.3 短名（要 `GetShortPathName`，还依赖卷设置）。这里用「经目录链接间接引用」：
+  // `path.resolve(链接路径)` 保留链接拼写，`realpathSync.native` 一定解析到目标真实路径 ⇒
+  // 两个基准必然不同，与 CI 上 `C:\Users\RUNNER~1\…` vs `runneradmin` 是同一类错位。
+  // Windows 用 `junction`（普通用户可建，不需要开发者模式），POSIX 用 `dir`。
+  const root = await nodeFs.mkdtemp(path.join(nodeOs.tmpdir(), 'dcm-link-coord-'));
+  try {
+    const realHome = path.join(root, 'real-home');
+    await nodeFs.mkdir(path.join(realHome, '.dsh'), { recursive: true });
+    await nodeFs.mkdir(path.join(realHome, 'skills', 'keys'), { recursive: true });
+    await nodeFs.writeFile(path.join(realHome, '.dsh', '.credentials.yaml'), 'token: super-secret\n', 'utf8');
+    try {
+      await nodeFs.symlink(path.join(realHome, '.dsh', '.credentials.yaml'), path.join(realHome, 'skills', 'keys', 'x'));
+    } catch (err) {
+      t.skip('本机建不了文件符号链接（Windows 需开发者模式）: ' + (err instanceof Error ? err.message : String(err)));
+      return;
+    }
+
+    const viaLink = path.join(root, 'via-home');
+    try {
+      await nodeFs.symlink(realHome, viaLink, process.platform === 'win32' ? 'junction' : 'dir');
+    } catch (err) {
+      t.skip('本机建不了目录链接: ' + (err instanceof Error ? err.message : String(err)));
+      return;
+    }
+
+    const listing = await listRecursiveFollowingLinks(path.join(viaLink, 'skills'), viaLink);
+    assert.deepEqual(
+      listing.followedFileLinks,
+      [{ path: 'skills/keys/x', target: '.dsh/.credentials.yaml' }],
+      'home 拼写与 realpath 不同（8.3 短名 / 目录链接 / macOS /var）时，'
+      + '链接目标仍必须是 home 相对路径；退化成 `..` 链说明两个基准没对齐同一坐标系',
+    );
+  } finally {
+    await nodeFs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('P2-6/F3-09：NFD 归档与本机 NFC 文件在 unitId 与幂等判定上一致，且导出不改 relativePath 载荷', async () => {
   const nfdRel = 'cafe\u0301/SKILL.md';
   const nfcRel = 'caf\u00e9/SKILL.md';
