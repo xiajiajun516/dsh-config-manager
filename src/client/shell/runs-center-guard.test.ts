@@ -116,3 +116,11 @@ test('L-05 活锁无条件在运行中心展示，环境页不再渲染「正在
     '环境页不再渲染「正在执行的操作」卡片，所有运行中操作统一归口运行中心',
   );
 });
+
+test('N-01 运行中心卡片点击跳转：按 card.target 决定可点击性，内部按钮防冒泡且壳层已接线', () => {
+  assert.ok(source.includes('const clickable = target !== null && onNavigate !== undefined'), '无目标卡片不得标记可点击');
+  assert.ok(source.includes('isNestedInteractive(event.target, event.currentTarget)'), '点击内部按钮时不得触发整卡跳转');
+  assert.ok(source.includes('className={css.runsCardActions} onClick={(e) => { e.stopPropagation() }}'), '动作按钮区必须阻止事件冒泡');
+  const section = fsSync.readFileSync(path.join(root, 'src/client/ConfigManagerSection.tsx'), 'utf8');
+  assert.ok(section.includes('onNavigate={navigateRunCard}'), 'ConfigManagerSection 必须为 RunsCenter 接线 onNavigate');
+});

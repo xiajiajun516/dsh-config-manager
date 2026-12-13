@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { cancelDialogModel, KNOWN_RUN_OPS, relativeTimeLabel, runCards, runKindLabelKey, runLogLineKind, runSummary, RUN_CARD_LOG_TAIL, runsCenterState } from './runs-view.ts';
+import { cancelDialogModel, KNOWN_RUN_OPS, relativeTimeLabel, runCards, runCardTarget, runKindLabelKey, runLogLineKind, runSummary, RUN_CARD_LOG_TAIL, runsCenterState } from './runs-view.ts';
 import { en as shellEn, zh as shellZh } from '../client/locales/shell.ts';
 import type { RunState } from '../core/run-registry.ts';
 
@@ -211,4 +211,53 @@ test('runKindLabelKey：通用 operation 按已知 op 映射到 runs.op.<op>，�
     assert.ok(zhKeys.has(key), `zh 字典缺少 ${key}`);
     assert.ok(enKeys.has(key), `en 字典缺少 ${key}`);
   }
+});
+
+test('runCardTarget：运行中按专属详情页路由，无专属页不可点击（null）', () => {
+  assert.deepEqual(runCardTarget({ kind: 'import', status: 'running' }), { type: 'task', kind: 'import' });
+  assert.deepEqual(runCardTarget({ kind: 'export', status: 'running' }), { type: 'task', kind: 'export' });
+  assert.deepEqual(runCardTarget({ kind: 'autosync', status: 'running' }), { type: 'panel', panel: 'sync' });
+  assert.deepEqual(runCardTarget({ kind: 'operation', op: 'sync-push', status: 'running' }), { type: 'panel', panel: 'sync' });
+  assert.deepEqual(runCardTarget({ kind: 'operation', op: 'sync-v2-run', status: 'running' }), { type: 'panel', panel: 'sync' });
+  assert.deepEqual(runCardTarget({ kind: 'restore', status: 'running' }), { type: 'panel', panel: 'library' });
+  assert.deepEqual(runCardTarget({ kind: 'operation', op: 'snapshot-delete', status: 'running' }), { type: 'panel', panel: 'library' });
+  assert.deepEqual(runCardTarget({ kind: 'recovery', status: 'running' }), { type: 'panel', panel: 'environment', envSubView: 'maintenance' });
+  assert.deepEqual(runCardTarget({ kind: 'operation', op: 'rollback-rewind', status: 'running' }), { type: 'panel', panel: 'environment', envSubView: 'maintenance' });
+  assert.deepEqual(runCardTarget({ kind: 'profile-switch', status: 'running' }), { type: 'panel', panel: 'environment', envSubView: 'list' });
+  assert.deepEqual(runCardTarget({ kind: 'operation', op: 'profile-delete', status: 'running' }), { type: 'panel', panel: 'environment', envSubView: 'list' });
+  assert.deepEqual(runCardTarget({ kind: 'operation', op: 'disk-usage-cleanup', status: 'running' }), { type: 'panel', panel: 'environment', envSubView: 'space' });
+  assert.deepEqual(runCardTarget({ kind: 'backup-schedule', status: 'running' }), { type: 'panel', panel: 'home' });
+
+  // 无专属详情页的操作：不可点击
+  assert.equal(runCardTarget({ kind: 'operation', op: 'model-backup', status: 'running' }), null);
+  assert.equal(runCardTarget({ kind: 'operation', op: 'plugin-update', status: 'running' }), null);
+  assert.equal(runCardTarget({ kind: 'operation', op: 'history-retention', status: 'running' }), null);
+  assert.equal(runCardTarget({ kind: 'operation', op: 'unknown-op', status: 'running' }), null);
+});
+
+test('runCardTarget：已结束卡片仅在有迁移历史时跳迁移历史，否则不可点击（null）', () => {
+  assert.deepEqual(runCardTarget({ kind: 'import', status: 'done' }), { type: 'task', kind: 'history' });
+  assert.deepEqual(runCardTarget({ kind: 'autosync', status: 'failed' }), { type: 'task', kind: 'history' });
+  assert.deepEqual(runCardTarget({ kind: 'restore', status: 'done' }), { type: 'task', kind: 'history' });
+  assert.deepEqual(runCardTarget({ kind: 'recovery', status: 'done' }), { type: 'task', kind: 'history' });
+  assert.deepEqual(runCardTarget({ kind: 'operation', op: 'profile-delete', status: 'done' }), { type: 'task', kind: 'history' });
+  assert.deepEqual(runCardTarget({ kind: 'operation', op: 'sync-apply', status: 'failed' }), { type: 'task', kind: 'history' });
+  assert.deepEqual(runCardTarget({ kind: 'operation', op: 'rollback-rewind', status: 'done' }), { type: 'task', kind: 'history' });
+
+  // 不写迁移历史的操作：不可点击
+  assert.equal(runCardTarget({ kind: 'export', status: 'done' }), null);
+  assert.equal(runCardTarget({ kind: 'backup-schedule', status: 'done' }), null);
+  assert.equal(runCardTarget({ kind: 'operation', op: 'sync-push', status: 'done' }), null);
+  assert.equal(runCardTarget({ kind: 'operation', op: 'sync-v2-run', status: 'failed' }), null);
+  assert.equal(runCardTarget({ kind: 'operation', op: 'disk-usage-cleanup', status: 'done' }), null);
+  assert.equal(runCardTarget({ kind: 'operation', op: 'model-backup', status: 'done' }), null);
+  assert.equal(runCardTarget({ kind: 'operation', op: 'plugin-update', status: 'done' }), null);
+
+  // runCards 透出 target
+  const cards = runCards([
+    run({ runId: 'imp-running', kind: 'import', status: 'running' }),
+    run({ runId: 'exp-done', kind: 'export', status: 'done' }),
+  ]);
+  assert.deepEqual(cards.find((c) => c.runId === 'imp-running')?.target, { type: 'task', kind: 'import' });
+  assert.equal(cards.find((c) => c.runId === 'exp-done')?.target, null);
 });

@@ -11,7 +11,7 @@
  *   - Segmented（页内子视图分段切换）
  */
 import { useEffect, useRef } from 'react'
-import type { ChangeEvent, CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import type { ChangeEvent, CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { ExpandChevron } from './Icon.tsx'
 import { Tooltip } from './Tooltip.tsx'
 import { badgeTone, type BadgeKind } from '../../../ui/badge-tone.ts'
@@ -281,16 +281,26 @@ export interface CardProps {
   busy?: boolean
   /** 加载态或卡片区域的无障碍名（可选） */
   ariaLabel?: string
+  /** 可点击卡片的语义角色（如 'button'） */
+  role?: string
+  /** 键盘聚焦顺序（可点击卡片传 0） */
+  tabIndex?: number
+  onClick?: (event: MouseEvent<HTMLDivElement>) => void
+  onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void
 }
 
 /** 卡片容器（bg-layer-2 + 细边框） */
-export function Card({ children, className, style, busy, ariaLabel }: CardProps) {
+export function Card({ children, className, style, busy, ariaLabel, role, tabIndex, onClick, onKeyDown }: CardProps) {
   return (
     <div
       className={className !== undefined ? `${css.card} ${className}` : css.card}
       style={style}
       aria-busy={busy === true ? 'true' : undefined}
       aria-label={ariaLabel}
+      role={role}
+      tabIndex={tabIndex}
+      onClick={onClick}
+      onKeyDown={onKeyDown}
     >
       {children}
     </div>

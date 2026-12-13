@@ -30,6 +30,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
+- **「运行中」页面的任务卡片支持点击直达详情页或迁移历史**：点击运行中的任务卡片（如导入、导出、同步、快照恢复、档案或健康修复等）会直接跳转到对应的执行/详情页查看完整进度，点击已结束且留有迁移历史记录的卡片会跳转到「迁移历史」；无专属详情页或无迁移历史的操作不可点击，点击卡片内的操作按钮（展开日志、跳过插件、去选择、终止）不会误触发整卡跳转。
+  **Clickable task cards in the Running panel**: clicking an in-progress task card (such as import, export, sync, snapshot restore, profile, or health repair) now jumps straight to its detail/progress view, and clicking a finished card with a migration history entry opens Migration History; tasks without a dedicated detail view or history entry remain non-clickable, and clicking card buttons (toggle log, skip plugin, decide, terminate) does not trigger card navigation.
+
 - **Sync v2 新增对象级冲突三段式裁决入口，并补齐三方合并祖先仓、重命名对齐与恢复/撤销前置条件校验**：同步页现会直接列出未裁决的对象级冲突，支持在预览核对后选择「保留本机」「采用远端」或「删除本机」（盘面变化时自动拦截并刷新）；双向同步在收敛后自动保留共同祖先副本（加密通道仅落密文）以支持后续自动三方合并，文件单侧重命名叠加对侧编辑时不再误报冲突；同步任务中途失败或取消后仍可撤销已落地改动，差异预览、单对象恢复与精确撤销均严格核验当前文件状态，避免误报冲突或覆盖中途修改。
   **Sync v2 adds three-phase object-level conflict resolution, ancestor storage for 3-way merges, rename alignment, and restore/undo precondition checks**: the Sync page now lists unresolved object conflicts with preview-verified actions ("Keep local", "Use remote", or "Delete local", automatically blocking and refreshing if state changes); converged syncs persist common-ancestor copies (ciphertext-only on encrypted channels) so subsequent non-overlapping edits auto-merge, and one-sided renames paired with edits on the other side no longer raise false conflicts; partial writes from failed or cancelled runs remain undoable, and diff preview, single-object restore, and precise undo now verify current file state to avoid false conflicts or overwriting concurrent edits.
 

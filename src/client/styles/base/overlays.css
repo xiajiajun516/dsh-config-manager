@@ -539,6 +539,19 @@
 
 .runsCardStack > * { margin: 0; }
 
+.runsCardClickable {
+  cursor: pointer;
+}
+
+.runsCardClickable:hover {
+  border-color: var(--cm-accent);
+}
+
+.runsCardClickable:focus-visible {
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: 1px;
+}
+
 /* 进度条与右端状态标签同排：条撑满剩余宽度，标签固定右侧并与条底对齐。 */
 .runsProgressRow { display: flex; align-items: flex-end; gap: 10px; }
 

@@ -28,6 +28,7 @@ import { AboutPanel } from './about/AboutPanel.tsx'
 import { EnvironmentPanel } from './environment/EnvironmentPanel.tsx'
 import { HistoryPanel } from './history/HistoryPanel.tsx'
 import { RunsCenter } from './shell/RunsCenter.tsx'
+import type { RunCardTarget } from '../ui/runs-view.ts'
 import { recoveryBannerSpec, toRecoveryView } from './recovery/recovery-view.ts'
 import { requestRollbackLedgerOpen } from './rollback/rollback-enabled.ts'
 import { ConfirmDialog } from './common/primitives/ConfirmDialog.tsx'
@@ -127,6 +128,18 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
 
   const openMaintenance = (): void => {
     runStore.patch({ panel: 'environment', profiles: { subView: 'maintenance' } })
+  }
+
+  const navigateRunCard = (target: RunCardTarget): void => {
+    if (target.type === 'task') {
+      openTask(target.kind)
+      return
+    }
+    runStore.patch({
+      panel: target.panel,
+      task: null,
+      ...(target.envSubView === undefined ? {} : { profiles: { subView: target.envSubView } }),
+    })
   }
 
   const runningLabel = state.export.running
@@ -386,6 +399,7 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
                 recoveryApi={recoveryApi}
                 t={t}
                 defaultRollbackOnError={state.import.rollbackOnError}
+                onNavigate={navigateRunCard}
               />
             )}
             {renderedTask.kind === 'history' && <HistoryPanel historyApi={historyApi} t={historyT} />}

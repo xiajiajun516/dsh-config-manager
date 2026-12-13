@@ -63,6 +63,95 @@ export function runKindLabelKey(run: Pick<RunState, 'kind' | 'op'>): string {
   return `runs.kind.${run.kind}`
 }
 
+/**
+ * 运行中心卡片的点击跳转目标（`null` = 不可点击）。
+ *  - `task`：切换到对应任务面板（如导入向导、导出页、迁移历史）；
+ *  - `panel`：关闭运行中心并切到对应主页面（环境页支持直达子视图）。
+ */
+export type RunCardTarget =
+  | { type: 'task'; kind: 'import' | 'export' | 'history' }
+  | { type: 'panel'; panel: 'home' | 'library' | 'sync' | 'environment'; envSubView?: 'maintenance' | 'list' | 'space' }
+
+/** 会写入「迁移历史」的专用 run kind（已结束卡片据此决定能否跳迁移历史）。 */
+const HISTORY_KINDS = new Set<RunKind>(['import', 'autosync', 'restore', 'recovery', 'profile-switch', 'sync-apply'])
+
+/** 会写入「迁移历史」的通用 `operation` 入口名（与各路由 `tryAppendHistory` 对齐）。 */
+const HISTORY_OPS = new Set<string>([
+  'sync-apply',
+  'sync-rollback',
+  'profile-create',
+  'profile-copy',
+  'profile-rename',
+  'profile-delete',
+  'snapshot-delete',
+  'session-repair',
+  'session-layout-repair',
+  'rollback-cleanup',
+  'rollback-rewind',
+  'rollback-delete',
+  'fork-reconcile',
+  'recovery-verify',
+  'recovery-dismiss',
+])
+
+/** 运行中通用 `operation` 的专属详情页落点；未收录的入口（如 `model-*`）无专属页，不可点击。 */
+const RUNNING_OP_TARGETS: Readonly<Record<string, RunCardTarget>> = {
+  'backup-schedule-put': { type: 'panel', panel: 'home' },
+  'disk-usage-cleanup': { type: 'panel', panel: 'environment', envSubView: 'space' },
+  'backup-file-delete': { type: 'panel', panel: 'library' },
+  'snapshot-delete': { type: 'panel', panel: 'library' },
+  'profile-create': { type: 'panel', panel: 'environment', envSubView: 'list' },
+  'profile-copy': { type: 'panel', panel: 'environment', envSubView: 'list' },
+  'profile-rename': { type: 'panel', panel: 'environment', envSubView: 'list' },
+  'profile-delete': { type: 'panel', panel: 'environment', envSubView: 'list' },
+  'sync-v2-restore': { type: 'panel', panel: 'sync' },
+  'sync-v2-conflict-resolve': { type: 'panel', panel: 'sync' },
+  'sync-v2-undo-apply': { type: 'panel', panel: 'sync' },
+  'sync-v2-run': { type: 'panel', panel: 'sync' },
+  'sync-workdir-reset': { type: 'panel', panel: 'sync' },
+  'sync-push': { type: 'panel', panel: 'sync' },
+  'sync-snapshot-delete': { type: 'panel', panel: 'sync' },
+  'sync-apply': { type: 'panel', panel: 'sync' },
+  'sync-rollback': { type: 'panel', panel: 'sync' },
+  'sync-merge-apply': { type: 'panel', panel: 'sync' },
+  'session-repair': { type: 'panel', panel: 'environment', envSubView: 'maintenance' },
+  'session-layout-repair': { type: 'panel', panel: 'environment', envSubView: 'maintenance' },
+  'rollback-cleanup': { type: 'panel', panel: 'environment', envSubView: 'maintenance' },
+  'rollback-rewind': { type: 'panel', panel: 'environment', envSubView: 'maintenance' },
+  'rollback-delete': { type: 'panel', panel: 'environment', envSubView: 'maintenance' },
+  'fork-reconcile': { type: 'panel', panel: 'environment', envSubView: 'maintenance' },
+  'recovery-confirm': { type: 'panel', panel: 'environment', envSubView: 'maintenance' },
+  'recovery-verify': { type: 'panel', panel: 'environment', envSubView: 'maintenance' },
+  'recovery-dismiss': { type: 'panel', panel: 'environment', envSubView: 'maintenance' },
+}
+
+/**
+ * 解析运行中心卡片的点击跳转目标（`null` = 不可点击）：
+ *  - `running`：有专属详情/执行页则直达（如导入卡片 → 导入详情页看完整进度），无专属页不可点击；
+ *  - `done` / `failed`：有对应迁移历史记录的跳「迁移历史」，否则不可点击。
+ */
+export function runCardTarget(run: Pick<RunState, 'kind' | 'op' | 'status'>): RunCardTarget | null {
+  if (run.status !== 'running') {
+    if (run.kind === 'operation') {
+      return typeof run.op === 'string' && HISTORY_OPS.has(run.op)
+        ? { type: 'task', kind: 'history' }
+        : null
+    }
+    return HISTORY_KINDS.has(run.kind) ? { type: 'task', kind: 'history' } : null
+  }
+  switch (run.kind) {
+    case 'import': return { type: 'task', kind: 'import' }
+    case 'export': return { type: 'task', kind: 'export' }
+    case 'autosync':
+    case 'sync-apply': return { type: 'panel', panel: 'sync' }
+    case 'restore': return { type: 'panel', panel: 'library' }
+    case 'recovery': return { type: 'panel', panel: 'environment', envSubView: 'maintenance' }
+    case 'profile-switch': return { type: 'panel', panel: 'environment', envSubView: 'list' }
+    case 'backup-schedule': return { type: 'panel', panel: 'home' }
+    case 'operation': return typeof run.op === 'string' ? (RUNNING_OP_TARGETS[run.op] ?? null) : null
+  }
+}
+
 /** 终止决策（与宿主 /runs/cancel/decision 的取值一一对应）。 */
 export type CancelDecision = 'rollback' | 'keep'
 
@@ -108,6 +197,8 @@ export interface RunCardModel {
    * 用户只能得出「一直在加载」的结论（真机报告）。
    */
   time: { key: string; params?: { n: string } }
+  /** 点击整张卡片时的跳转目标（`null` = 不可点击）。 */
+  target: RunCardTarget | null
 }
 
 /** 日志尾部保留行数（卡片里只给「最近发生了什么」，完整日志在所属页面）。 */
@@ -190,6 +281,7 @@ export function runCards(
         logTail: log.slice(-Math.max(0, tail)),
         updatedAt: run.updatedAt,
         time: relativeTimeLabel(run.updatedAt, now),
+        target: runCardTarget(run),
       }
     })
 }

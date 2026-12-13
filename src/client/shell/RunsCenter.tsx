@@ -14,13 +14,14 @@
  * 数据：一次 GET /runs?scope=recent（含 running 与刚结束的），1.5s 轮询；面板关闭即卸载即停表。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { KeyboardEvent, MouseEvent } from 'react'
 import type { RunState } from '../../core/run-registry.ts'
 import type { TranslateNS } from '../client-types.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { RecoveryApi } from '../recovery/recovery-api.ts'
 import type { RecoveryLockStatus } from '../../ui/types.ts'
 import { cancelDialogModel, runCards, runLogLineKind, runSummary, runsCenterState } from '../../ui/runs-view.ts'
-import type { CancelDecision, CancelDialogModel, RunCardModel } from '../../ui/runs-view.ts'
+import type { CancelDecision, CancelDialogModel, RunCardModel, RunCardTarget } from '../../ui/runs-view.ts'
 import { runStateProgress } from '../common/feedback/run-progress.ts'
 import { dialogKeyOf, isDialogStillWaiting, isStaleResponse, pickWaitingRun, pruneDismissed } from './runs-center-view.ts'
 import type { DialogKey } from './runs-center-view.ts'
@@ -57,6 +58,15 @@ export interface RunsCenterProps {
   t: TranslateNS<'config-manager'>
   /** 用户此前勾选的「失败不回滚」偏好：决策框默认选项跟随它（不推翻既有心智）。 */
   defaultRollbackOnError: boolean
+  /** 点击可跳转的任务卡片时回调（由壳层切到对应任务页 / 主页面 / 迁移历史）。 */
+  onNavigate?: (target: RunCardTarget) => void
+}
+
+/** 判断事件是否发生在卡片内部的交互按钮上（命中时不触发整卡跳转）。 */
+function isNestedInteractive(target: EventTarget | null, cardEl: HTMLElement): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const hit = target.closest('button, a, input, select, textarea, [role="button"]')
+  return hit !== null && hit !== cardEl
 }
 
 function badgeKind(status: RunCardModel['status']): 'ok' | 'info' | 'error' {
@@ -65,7 +75,7 @@ function badgeKind(status: RunCardModel['status']): 'ok' | 'info' | 'error' {
   return 'info'
 }
 
-export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError }: RunsCenterProps) {
+export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError, onNavigate }: RunsCenterProps) {
   /** null = 首次加载中（与「空列表」区分：空列表不该闪 loading）。 */
   const [runs, setRuns] = useState<RunState[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -333,8 +343,31 @@ export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError }: Runs
       {cards.map((card) => {
         const run = (runs ?? []).find((r) => r.runId === card.runId)
         if (run === undefined) return null
+        const target = card.target
+        const clickable = target !== null && onNavigate !== undefined
+        const handleCardClick = clickable
+          ? (event: MouseEvent<HTMLDivElement>): void => {
+            if (isNestedInteractive(event.target, event.currentTarget)) return
+            onNavigate(target)
+          }
+          : undefined
+        const handleCardKeyDown = clickable
+          ? (event: KeyboardEvent<HTMLDivElement>): void => {
+            if (event.key !== 'Enter' && event.key !== ' ') return
+            if (isNestedInteractive(event.target, event.currentTarget)) return
+            event.preventDefault()
+            onNavigate(target)
+          }
+          : undefined
         return (
-          <Card key={card.runId} className={css.runsCardStack}>
+          <Card
+            key={card.runId}
+            className={clickable ? `${css.runsCardStack} ${css.runsCardClickable}` : css.runsCardStack}
+            role={clickable ? 'button' : undefined}
+            tabIndex={clickable ? 0 : undefined}
+            onClick={handleCardClick}
+            onKeyDown={handleCardKeyDown}
+          >
             <div className={css.runsCardHead}>
               <span className={css.runsCardTitle}>{t(card.kindLabelKey as CmKey)}</span>
               <Badge kind={badgeKind(card.status)}>{t(card.statusLabelKey as CmKey)}</Badge>
@@ -346,13 +379,15 @@ export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError }: Runs
               {card.logTail.length > 0 && (
                 <>
                   <span className={css.statusSpacer} />
-                  <FoldToggle
-                    open={!collapsedLogs.has(card.runId)}
-                    controls={logBodyId(card.runId)}
-                    onToggle={() => { toggleLog(card.runId) }}
-                    expandLabel={t('runs.logExpand')}
-                    collapseLabel={t('runs.logCollapse')}
-                  />
+                  <span onClick={(e) => { e.stopPropagation() }}>
+                    <FoldToggle
+                      open={!collapsedLogs.has(card.runId)}
+                      controls={logBodyId(card.runId)}
+                      onToggle={() => { toggleLog(card.runId) }}
+                      expandLabel={t('runs.logExpand')}
+                      collapseLabel={t('runs.logCollapse')}
+                    />
+                  </span>
                 </>
               )}
             </div>
@@ -411,7 +446,7 @@ export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError }: Runs
               </div>
             )}
             {(card.canCancel || card.canSkip || card.awaitingDecision) && (
-              <div className={css.runsCardActions}>
+              <div className={css.runsCardActions} onClick={(e) => { e.stopPropagation() }}>
                 {card.canSkip && (
                   <Button size="sm" disabled={busyId === card.runId} onClick={() => { void skipCurrent(card.runId) }}>
                     {t('import.skipCurrent')}
