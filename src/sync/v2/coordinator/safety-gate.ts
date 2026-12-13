@@ -15,9 +15,15 @@
  */
 import type { ContentHash, IntegrityVerdict, ManifestV2, ObjectPath } from '../contracts.ts';
 
-/** 远端观测三态。`corrupt` 必须由 Provider 显式给出（WS-C 的 `list` 三态）。 */
+/**
+ * 远端观测三态。`corrupt` 必须由 Provider 显式给出（WS-C 的 `list` 三态）。
+ *
+ * `manifestHash`（BUG-07）：观测那一刻远端清单的**内容摘要**，由观测方在**执行前**捕获。
+ * 收尾写清单时直接拿它当 CAS 期望值 —— 绝不在执行后重读远端再算（那次重读会把「执行期间
+ * 别人改了远端」读成「这就是我该覆盖的旧值」，正是 TOCTOU）。
+ */
 export type RemoteObservation =
-  | { status: 'ok'; manifest: ManifestV2 }
+  | { status: 'ok'; manifest: ManifestV2; manifestHash?: ContentHash }
   | { status: 'missing' }
   | { status: 'corrupt'; reason: string };
 

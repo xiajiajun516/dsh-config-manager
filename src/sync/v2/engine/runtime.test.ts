@@ -24,13 +24,16 @@ import type {
   SyncProvider,
 } from '../contracts.ts'
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
-import type { HostContext } from '../../../core/types.ts'
+import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
 import { SyncTransportError } from '../../transport.ts'
 import type { CapabilityAwareObserver } from '../providers/observe.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
+import { readManifestV2, writeManifestV2 } from '../model/manifest.ts'
 import { makeSyncV2Runtime } from './runtime.ts'
 import type { SyncV2RuntimeOptions } from './runtime.ts'
+import { createBaselineStore } from './baseline-store.ts'
 import type { LocalSectionSource } from './executor.ts'
+import { sectionIdOfEntry } from './executor.ts'
 import type { ObjectListOutcome } from '../providers/listing.ts'
 import type { SectionId } from '../../../schema/types.ts'
 
@@ -67,12 +70,80 @@ function localSource(): LocalSectionSource {
   }
 }
 
+const enc = (text: string): Uint8Array => new TextEncoder().encode(text)
+
+/** 一份清单：给定文件表 ⇒ 同 hash 的 objects（本机/远端/基线三面都用它对齐）。 */
+function snapshotOf(files: Record<string, string>, overrides: Partial<ManifestV2> = {}): ManifestV2 {
+  const objects: Record<string, ObjectEntry> = {}
+  for (const [path, text] of Object.entries(files)) {
+    const bytes = enc(text)
+    objects[path] = { path, hash: hashBytes(bytes), size: bytes.byteLength, kind: 'file' }
+  }
+  return { ...emptyRemoteManifest(), objects, ...overrides }
+}
+
+/**
+ * 可写本机面（pull 会写它、跟随删除会删它）。
+ *
+ * CAS 语义与生产 `makeAdapterSectionSource` 一致：摘要不符就抛 `local-changed-during-sync`，
+ * 绝不静默覆盖 —— 否则「本机改动是否被吞」根本测不出来。
+ */
+function mutableLocalSource(initial: Record<string, string>): {
+  readonly source: LocalSectionSource
+  readonly store: Map<string, Uint8Array>
+} {
+  const store = new Map<string, Uint8Array>()
+  for (const [path, text] of Object.entries(initial)) store.set(path, enc(text))
+
+  const localChanged = (path: string): never => {
+    throw new SyncTransportError(`local object changed during sync: ${path}`, {
+      kind: 'protocol',
+      retryable: false,
+      code: 'local-changed-during-sync',
+    })
+  }
+
+  const source: LocalSectionSource = {
+    async scan(_section: SectionId) {
+      const objects: Record<string, ObjectEntry> = {}
+      for (const [path, bytes] of store) {
+        objects[path] = { path, hash: hashBytes(bytes), size: bytes.byteLength, kind: 'file' }
+      }
+      return {
+        manifest: snapshotOf({}, { objects, groupId: 'local', providerId: 'local', deviceId: 'device-a' }),
+        async read(path: ObjectPath): Promise<Uint8Array> {
+          const bytes = store.get(path)
+          if (bytes === undefined) throw new Error(`missing local object: ${path}`)
+          return bytes
+        },
+      }
+    },
+    async writeObject(_section, path, body, expectedHash): Promise<void> {
+      const current = store.get(path)
+      const actual = current === undefined ? null : hashBytes(current)
+      if (actual !== expectedHash) localChanged(path)
+      store.set(path, body)
+    },
+    async removeObject(_section, path, expectedHash): Promise<void> {
+      const current = store.get(path)
+      if (current === undefined) return
+      if (hashBytes(current) !== expectedHash) localChanged(path)
+      store.delete(path)
+    },
+  }
+  return { source, store }
+}
+
 interface FakeProvider extends SyncProvider {
   readonly writes: () => number
+  /** 直接摆一份远端现状（不计入 `writes`，用来把 fixture 摆成「观测为 ok ⇔ 清单真在」。 */
+  seed(key: string, body: Uint8Array): void
+  /** 读回远端现状（只给断言用，不计入任何计数）。 */
+  peek(key: string): Uint8Array | undefined
   listDetailed(prefix: string): Promise<ObjectListOutcome>
 }
 
-function fakeProvider(): FakeProvider {
+function fakeProvider(hooks: { readonly afterWrite?: (key: string) => void } = {}): FakeProvider {
   const store = new Map<string, Uint8Array>()
   const capabilities: ReadonlySet<ProviderCapability> = new Set(['list', 'read', 'write'])
   let writes = 0
@@ -81,6 +152,12 @@ function fakeProvider(): FakeProvider {
     kind: 'git',
     capabilities,
     writes: () => writes,
+    seed(key: string, body: Uint8Array): void {
+      store.set(key, body)
+    },
+    peek(key: string): Uint8Array | undefined {
+      return store.get(key)
+    },
     async connect() {
       return
     },
@@ -101,6 +178,7 @@ function fakeProvider(): FakeProvider {
     async write(key: string, body: Uint8Array): Promise<RemoteObjectRef> {
       writes += 1
       store.set(key, body)
+      hooks.afterWrite?.(key)
       return { key }
     },
     async remove(key: string): Promise<void> {
@@ -185,6 +263,9 @@ test('a) enqueue 后 queue.list() 有任务（queued），且 providerId 与运�
 test('b) runOnce 消费任务：变 succeeded、队列不再有排队项、provider 真被写过', async () => {
   const { runtime, harness } = await makeHarness(fakeObserver(async () => ({ status: 'ok', manifest: emptyRemoteManifest() })))
   try {
+    // BUG-07：观测为 ok 就必须真有那份清单 —— 收尾的 CAS 期望值来自观测那一刻的捕获，
+    // 远端没有清单时那是「create」，不该假装是「hash 匹配」。
+    harness.provider.seed('manifest.json', writeManifestV2(emptyRemoteManifest()))
     await runtime.enqueue({ sections: ['settings'] })
     const report = await runtime.runOnce()
     assert.deepEqual(report, { claimed: 1, succeeded: 1, failed: 0, retried: 0, stopped: 'idle' })
@@ -336,6 +417,212 @@ test('e) 多分区 pull 且远端 missing：全部 PASS 不触发 remote-vanishe
   }
 })
 
+test('i) BUG-07：收尾 CAS 用执行前捕获的 hash，执行期间远端被推进 ⇒ 冲突而非静默覆盖', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-v2-runtime-toctou-'))
+  const observed = emptyRemoteManifest()
+  // 执行期间「另一台设备」推进了远端清单。
+  const concurrent: ManifestV2 = {
+    ...emptyRemoteManifest(),
+    generation: 9,
+    parentGeneration: 8,
+    createdAt: '2026-12-05T00:00:00.000Z',
+  }
+  let hooked: FakeProvider | undefined
+  hooked = fakeProvider({
+    afterWrite: (key) => {
+      if (key === 'manifest.json') return
+      // 只在「写对象」之后动手：那一刻观测早已完成、收尾还没开始。
+      hooked?.seed('manifest.json', writeManifestV2(concurrent))
+    },
+  })
+  const provider = hooked
+  try {
+    provider.seed('manifest.json', writeManifestV2(observed))
+    const runtime = await makeSyncV2Runtime({
+      syncDir: dir,
+      adapters: [],
+      host: {} as HostContext,
+      credentials: { resolve: async () => undefined },
+      readConfig: async () => ({ transport: 'git' }) as never,
+      gitWorkdir: dir,
+      providerFactory: () => provider,
+      observerFactory: () => fakeObserver(async () => ({ status: 'ok', manifest: observed })),
+      local: localSource(),
+    })
+    await runtime.enqueue({ sections: ['settings'], direction: 'push' })
+    await assert.rejects(
+      () => runtime.runOnce(),
+      (error: unknown) => {
+        assert.ok(error instanceof SyncTransportError, `必须是带码的传输错误，实际 ${String(error)}`)
+        assert.equal(
+          error.kind,
+          'conflict',
+          '执行前的期望值对不上 ⇒ 必须报冲突；若这里成功，说明收尾又重读了一次远端（TOCTOU 未灭）',
+        )
+        return true
+      },
+    )
+    // 远端清单仍是别人推进的那份：一个字节都没被覆盖。
+    assert.deepEqual(
+      provider.peek('manifest.json'),
+      writeManifestV2(concurrent),
+      '并发推进的远端清单不得被静默覆盖',
+    )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('j) BUG-08：CAS 冲突一次后重观测重算成功（attempts=2），新清单建在新观测上', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-v2-runtime-cas-'))
+  const observedA = emptyRemoteManifest()
+  const concurrentB: ManifestV2 = {
+    ...emptyRemoteManifest(),
+    generation: 9,
+    parentGeneration: 8,
+    createdAt: '2026-12-05T00:00:00.000Z',
+  }
+  let hooked: FakeProvider | undefined
+  hooked = fakeProvider({
+    afterWrite: (key) => {
+      if (key === 'manifest.json') return
+      // 执行期间另一台设备推进远端：收尾第一次 CAS 必然对不上。
+      hooked?.seed('manifest.json', writeManifestV2(concurrentB))
+    },
+  })
+  const provider = hooked
+  const readRemote = (): Awaited<ReturnType<CapabilityAwareObserver['observe']>> => {
+    const bytes = provider.peek('manifest.json')
+    if (bytes === undefined) return { status: 'missing' }
+    const parsed = readManifestV2(bytes)
+    return parsed.kind === 'ok' ? { status: 'ok', manifest: parsed.manifest } : { status: 'corrupt', reason: 'unparsable' }
+  }
+  try {
+    provider.seed('manifest.json', writeManifestV2(observedA))
+    const runtime = await makeSyncV2Runtime({
+      syncDir: dir,
+      adapters: [],
+      host: {} as HostContext,
+      credentials: { resolve: async () => undefined },
+      readConfig: async () => ({ transport: 'git' }) as never,
+      gitWorkdir: dir,
+      providerFactory: () => provider,
+      observerFactory: () => fakeObserver(async () => readRemote()),
+      local: localSource(),
+    })
+    await runtime.enqueue({ sections: ['settings'], direction: 'push' })
+    const report = await runtime.runOnce()
+    assert.equal(report.succeeded, 1)
+    assert.equal(report.manifestCasAttempts, 2, '一次冲突后必须重观测重算再试，且把尝试次数报出来')
+
+    const finalBytes = provider.peek('manifest.json')
+    assert.ok(finalBytes !== undefined)
+    const parsedFinal = readManifestV2(finalBytes)
+    assert.equal(parsedFinal.kind, 'ok')
+    if (parsedFinal.kind === 'ok') {
+      assert.equal(
+        parsedFinal.manifest.parentGeneration,
+        9,
+        '新清单必须建在**重观测**到的远端代次上（用旧观测重算会把别人的提交抹掉）',
+      )
+      assert.ok(
+        parsedFinal.manifest.objects['settings/a.json'] !== undefined,
+        '同一批 committed 必须原样进新清单',
+      )
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('k) BUG-08：连续 3 次 CAS 冲突 ⇒ 抛 CONFLICT，远端/基线/队列三者都不许被写成成功', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-v2-runtime-cas-fail-'))
+  const base = fakeProvider()
+  let bump = 0
+  // 每次读清单都先换一份新的：CAS 永远对不上，逼出「三次仍冲突」这条分支。
+  const provider: FakeProvider = {
+    ...base,
+    async read(ref: RemoteObjectRef): Promise<Uint8Array> {
+      if (ref.key === 'manifest.json') {
+        bump += 1
+        base.seed(
+          'manifest.json',
+          writeManifestV2({
+            ...emptyRemoteManifest(),
+            generation: 10 + bump,
+            parentGeneration: 9 + bump,
+            createdAt: '2026-12-06T00:00:00.000Z',
+          }),
+        )
+      }
+      return await base.read(ref)
+    },
+  }
+  const readRemote = (): Awaited<ReturnType<CapabilityAwareObserver['observe']>> => {
+    const bytes = provider.peek('manifest.json')
+    if (bytes === undefined) return { status: 'missing' }
+    const parsed = readManifestV2(bytes)
+    return parsed.kind === 'ok' ? { status: 'ok', manifest: parsed.manifest } : { status: 'corrupt', reason: 'unparsable' }
+  }
+  try {
+    provider.seed('manifest.json', writeManifestV2(emptyRemoteManifest()))
+    const runtime = await makeSyncV2Runtime({
+      syncDir: dir,
+      adapters: [],
+      host: {} as HostContext,
+      credentials: { resolve: async () => undefined },
+      readConfig: async () => ({ transport: 'git' }) as never,
+      gitWorkdir: dir,
+      providerFactory: () => provider,
+      observerFactory: () => fakeObserver(async () => readRemote()),
+      local: localSource(),
+    })
+    const [task] = await runtime.enqueue({ sections: ['settings'], direction: 'push' })
+    assert.ok(task !== undefined)
+
+    await assert.rejects(
+      () => runtime.runOnce(),
+      (error: unknown) => {
+        assert.ok(error instanceof SyncTransportError)
+        assert.equal(error.kind, 'conflict', '三次仍冲突必须如实报冲突')
+        return true
+      },
+    )
+
+    assert.equal(provider.writes(), 1, '只写过对象；清单三次都没写成功，不许留下第四次无条件写')
+    assert.equal(await runtime.baseline(), null, '远端没接受 ⇒ 本机基线不许推进（否则下一轮按「远端未改」误判）')
+    const after = await runtime.queue.get(task.id)
+    assert.notEqual(after?.state, 'succeeded', '清单没提交成功，任务不许记成成功')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('n) BUG-06 端到端：push 写出的远端清单自带 sectionId，读回后归属仍正确', async () => {
+  const { runtime, harness } = await makeHarness(fakeObserver(async () => ({ status: 'missing' })))
+  try {
+    await runtime.enqueue({ sections: ['settings'], direction: 'push' })
+    assert.equal((await runtime.runOnce()).succeeded, 1)
+
+    const bytes = harness.provider.peek('manifest.json')
+    assert.ok(bytes !== undefined, '首推必须写出远端清单')
+    const parsed = readManifestV2(bytes)
+    assert.equal(parsed.kind, 'ok')
+    if (parsed.kind !== 'ok') return
+
+    const entry = parsed.manifest.objects['settings/a.json']
+    assert.ok(entry !== undefined)
+    assert.equal(
+      entry.sectionId,
+      'settings',
+      '远端清单必须自带归属：对端读回来才不用靠路径前缀猜（四面同根会串台）',
+    )
+    assert.equal(sectionIdOfEntry(entry), 'settings', '清单往返之后归属仍然正确')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
 test('f) 多分区首次 push 且远端 missing：全部 PASS 不互绊安全门，收尾写 manifest 并推进基线', async () => {
   const { runtime, harness } = await makeHarness(fakeObserver(async () => ({ status: 'missing' })))
   try {
@@ -345,6 +632,308 @@ test('f) 多分区首次 push 且远端 missing：全部 PASS 不互绊安全门
     const baseline = await runtime.baseline()
     assert.ok(baseline !== null, '首推全部落地后必须推进基线')
     assert.ok(baseline.objects['settings/a.json'] !== undefined)
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('g) 加密通道：SyncRunInput.encrypted 透传，manifest.sections[id].encrypted 为 true（BUG-12）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-v2-runtime-enc-'))
+  const provider = fakeProvider()
+  // 真适配器：让 `makeAdapterSectionSource` 走真实分区扫描（分区摘要才会被写进基线）。
+  const adapter = {
+    id: 'skills',
+    displayName: 'Skills',
+    defaultIncluded: true,
+    portability: 'portable',
+    async export() {
+      return {
+        sectionId: 'skills',
+        data: { files: [] },
+        files: [{ relativePath: 'a.md', data: BODY }],
+        counts: { files: 1 },
+        warnings: [],
+      }
+    },
+  } as unknown as ConfigAdapter<unknown>
+  try {
+    const runtime = await makeSyncV2Runtime({
+      syncDir: dir,
+      adapters: [adapter],
+      host: {} as HostContext,
+      // 加密通道的判据是「加密密码槽位有值」；密码只在内存派生密钥，不落盘、不回显。
+      credentials: {
+        resolve: async (ref: string) => (ref.includes('ENCRYPT') ? { value: 'secret-pass' } : undefined),
+      },
+      readConfig: async () => ({ transport: 'git' }) as never,
+      gitWorkdir: dir,
+      providerFactory: () => provider,
+      observerFactory: () => fakeObserver(async () => ({ status: 'missing' })),
+    })
+    const [task] = await runtime.enqueue({ sections: ['skills'], direction: 'push' })
+    assert.ok(task !== undefined)
+    const request = await runtime.buildRequestFor(task)
+    assert.equal(request.encrypted, true, 'SyncRunInput.encrypted 必须来自通道加密态，不得缺省成 false')
+
+    const report = await runtime.runOnce()
+    assert.equal(report.succeeded, 1, '加密通道首推必须正常落地')
+    const baseline = await runtime.baseline()
+    assert.ok(baseline !== null)
+    assert.equal(
+      baseline.sections.skills?.encrypted,
+      true,
+      'BUG-12：加密通道的分区摘要必须说 encrypted: true（否则撤销账本按明文分区记账）',
+    )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('h) 观测吃同一个 provider 栈：不再自建裸 provider（BUG-14）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-v2-runtime-observer-'))
+  const provider = fakeProvider()
+  let factoryCalls = 0
+  try {
+    // 远端真相：清单 + 一个逻辑对象 + 一个分块物理块（裸 provider 会把块当逻辑对象）。
+    await provider.write('manifest.json', writeManifestV2(emptyRemoteManifest()))
+    await provider.write('settings/a.json', BODY)
+    await provider.write('chunks/aa', new Uint8Array([1, 2, 3]))
+
+    const runtime = await makeSyncV2Runtime({
+      syncDir: dir,
+      adapters: [],
+      host: {} as HostContext,
+      credentials: { resolve: async () => undefined },
+      readConfig: async () => ({ transport: 'git' }) as never,
+      gitWorkdir: dir,
+      providerFactory: () => {
+        factoryCalls += 1
+        return provider
+      },
+      // 故意不给 observerFactory：走 `observerFor` 的真实分支。
+    })
+    const observation = await runtime.observe()
+    assert.equal(
+      observation.status,
+      'ok',
+      '观测必须落在注入的 provider 栈上；旧实现会另 new 一个 GitProvider 直接抛（工作副本不是 git 仓库）',
+    )
+    assert.equal(factoryCalls, 1, 'provider 栈只装配一次，观测不再自建第二个 provider')
+    if (observation.status === 'ok') {
+      assert.equal(observation.manifest.groupId, 'group-default', '清单读的是同一份远端对象')
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('l) PROBE-03 反向断言：连续两次 pull 后，未推送的本机新建与本地编辑 100% 完好', async () => {
+  const shared = {
+    'settings/a.md': 'A0',
+    'settings/b.md': 'B0',
+    'settings/c.md': 'C0',
+    'settings/d.md': 'D0',
+  }
+  // 本机：a.md 被本地改过（未推送），另有一个本地新建（未推送）。
+  const local = mutableLocalSource({
+    ...shared,
+    'settings/a.md': 'A1-local-edit',
+    'settings/local-new.md': 'LOCAL-NEW',
+  })
+  const baseline = snapshotOf(shared)
+  const remoteManifest = snapshotOf(shared)
+
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
+    { local: local.source },
+  )
+  const store = createBaselineStore({ syncDir: harness.dir })
+  await store.write('default', baseline)
+
+  try {
+    harness.provider.seed('manifest.json', writeManifestV2(remoteManifest))
+    // 远端真的持有这些对象字节：不摆进去，「远端没有」就会被读成「远端删了」，测的就不是 PROBE-03 了。
+    for (const [path, text] of Object.entries(shared)) harness.provider.seed(path, enc(text))
+
+    for (let round = 0; round < 2; round += 1) {
+      await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
+      const report = await runtime.runOnce()
+      const tasks = await runtime.queue.list()
+      const detail = JSON.stringify({ report, tasks })
+      assert.equal(report.failed, 0, `第 ${round + 1} 轮 pull 不得失败 :: ${detail}`)
+      assert.equal(report.succeeded, 1, `第 ${round + 1} 轮 pull 必须跑完一条任务 :: ${detail}`)
+
+      // 每一轮之后、以及第二轮之后都要完好 —— 这正是 PROBE-03 在旧实现上被删掉/回滚的时点。
+      assert.equal(
+        new TextDecoder().decode(local.store.get('settings/local-new.md')),
+        'LOCAL-NEW',
+        `第 ${round + 1} 轮 pull 不得删除未推送的本机新建文件`,
+      )
+      assert.equal(
+        new TextDecoder().decode(local.store.get('settings/a.md')),
+        'A1-local-edit',
+        `第 ${round + 1} 轮 pull 不得把本地编辑回滚成远端旧版`,
+      )
+    }
+
+    // 基线也不许把这些未推送内容记成「双端一致」（BUG-02 的根因就在这一步）。
+    const after = await runtime.baseline()
+    assert.ok(after !== null)
+    assert.equal(after.objects['settings/local-new.md'], undefined, '未推送的本机新建绝不进基线')
+    assert.equal(after.objects['settings/a.md']?.hash, hashBytes(enc('A0')), '本地编辑不覆盖基线条目')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('o) BUG-04：已提交墓碑 + 本机未改 ⇒ 允许跟随远端删除本机文件', async () => {
+  const shared = {
+    'settings/a.md': 'A0',
+    'settings/b.md': 'B0',
+    'settings/c.md': 'C0',
+    'settings/d.md': 'D0',
+  }
+  const kept = {
+    'settings/a.md': 'A0',
+    'settings/b.md': 'B0',
+    'settings/c.md': 'C0',
+  }
+  const local = mutableLocalSource(shared)
+  const baseline = snapshotOf(shared)
+  // 远端：d.md 已删，并留下**已提交墓碑**（generation 1 ≤ 基线 1）；4→3 只掉 25%，不触发安全门。
+  const remoteManifest = snapshotOf(kept, {
+    tombstones: { 'settings/d.md': { at: '2026-12-04T00:00:00.000Z', deviceId: 'device-remote', generation: 1 } },
+  })
+
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
+    { local: local.source },
+  )
+  const store = createBaselineStore({ syncDir: harness.dir })
+  await store.write('default', baseline)
+
+  try {
+    for (const [path, text] of Object.entries(kept)) harness.provider.seed(path, enc(text))
+    harness.provider.seed('manifest.json', writeManifestV2(remoteManifest))
+
+    await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
+    const report = await runtime.runOnce()
+    assert.equal(report.failed, 0, `有墓碑的删除不该失败 :: ${JSON.stringify(report)}`)
+    assert.equal(local.store.has('settings/d.md'), false, '有效墓碑 + 本机未改 ⇒ 才允许删本机')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('p) BUG-04：远端缺失但**没有墓碑** ⇒ 报冲突且本机零删除', async () => {
+  const shared = {
+    'settings/a.md': 'A0',
+    'settings/b.md': 'B0',
+    'settings/c.md': 'C0',
+    'settings/d.md': 'D0',
+  }
+  const kept = { 'settings/a.md': 'A0', 'settings/b.md': 'B0', 'settings/c.md': 'C0' }
+  const local = mutableLocalSource(shared)
+  const baseline = snapshotOf(shared)
+  // 远端 d.md 消失但 tombstones 为空：这是观测事故，不是删除意图。
+  const remoteManifest = snapshotOf(kept)
+
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
+    { local: local.source },
+  )
+  const store = createBaselineStore({ syncDir: harness.dir })
+  await store.write('default', baseline)
+
+  try {
+    for (const [path, text] of Object.entries(kept)) harness.provider.seed(path, enc(text))
+    harness.provider.seed('manifest.json', writeManifestV2(remoteManifest))
+
+    await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
+    const report = await runtime.runOnce()
+    assert.equal(report.failed, 1, `无墓碑的缺失必须报冲突 :: ${JSON.stringify(report)}`)
+    assert.equal(
+      new TextDecoder().decode(local.store.get('settings/d.md')),
+      'D0',
+      '无墓碑 ⇒ 一个字节都不许删（PROBE-10 反向断言）',
+    )
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('q) BUG-04：水位截断（baseline.generation < minTombstoneGeneration）⇒ 报冲突零删除', async () => {
+  const shared = {
+    'settings/a.md': 'A0',
+    'settings/b.md': 'B0',
+    'settings/c.md': 'C0',
+    'settings/d.md': 'D0',
+  }
+  const kept = { 'settings/a.md': 'A0', 'settings/b.md': 'B0', 'settings/c.md': 'C0' }
+  const local = mutableLocalSource(shared)
+  const baseline = snapshotOf(shared)
+  // 远端水位 5 > 基线代次 1：墓碑历史被截断，「没有墓碑」也可能只是被淘汰了。
+  const remoteManifest = snapshotOf(kept, { minTombstoneGeneration: 5 })
+
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
+    { local: local.source },
+  )
+  const store = createBaselineStore({ syncDir: harness.dir })
+  await store.write('default', baseline)
+
+  try {
+    for (const [path, text] of Object.entries(kept)) harness.provider.seed(path, enc(text))
+    harness.provider.seed('manifest.json', writeManifestV2(remoteManifest))
+
+    await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
+    const report = await runtime.runOnce()
+    assert.equal(report.failed, 1, `水位截断必须报冲突 :: ${JSON.stringify(report)}`)
+    assert.equal(new TextDecoder().decode(local.store.get('settings/d.md')), 'D0', '截断时不许静默删除')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('m) pull 保留的本机编辑，下一轮必须走「单侧本机改 → push」，不得再进三方合并（永不收敛）', async () => {
+  const shared = {
+    'settings/a.md': 'A0',
+    'settings/b.md': 'B0',
+    'settings/c.md': 'C0',
+    'settings/d.md': 'D0',
+  }
+  const local = mutableLocalSource({ ...shared, 'settings/a.md': 'A1-local-edit' })
+  const baseline = snapshotOf(shared)
+  const remoteManifest = snapshotOf(shared)
+
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
+    { local: local.source },
+  )
+  const store = createBaselineStore({ syncDir: harness.dir })
+  await store.write('default', baseline)
+
+  try {
+    harness.provider.seed('manifest.json', writeManifestV2(remoteManifest))
+    // 同上：远端必须真的持有这些对象字节，否则「远端没有」会被读成「远端删了」。
+    for (const [path, text] of Object.entries(shared)) harness.provider.seed(path, enc(text))
+
+    // 第一轮 pull：本机单侧改、远端未动 ⇒ 保留本机，基线不推进。
+    await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
+    assert.equal((await runtime.runOnce()).succeeded, 1)
+    assert.equal(new TextDecoder().decode(local.store.get('settings/a.md')), 'A1-local-edit')
+
+    // 第二轮 bidirectional：相对基线只有本机改了 ⇒ 必须 push 上去。
+    // 若基线被「扫本机现状」污染（旧 BUG-02），这里会判成 in-sync，远端永远收不到这次编辑。
+    await runtime.enqueue({ sections: ['settings'], direction: 'bidirectional', trigger: 'manual' })
+    assert.equal((await runtime.runOnce()).succeeded, 1)
+    assert.equal(
+      new TextDecoder().decode(harness.provider.peek('settings/a.md')),
+      'A1-local-edit',
+      '本机单侧改动必须在下一轮推上去，而不是被当成「双方都已一致」永远留在本机',
+    )
+    const after = await runtime.baseline()
+    assert.equal(after?.objects['settings/a.md']?.hash, hashBytes(enc('A1-local-edit')), '推成功后基线才推进到新 hash')
   } finally {
     await rm(harness.dir, { recursive: true, force: true })
   }

@@ -32,7 +32,6 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 - **同步设置支持按插件与目录细选「插件数据」与「插件资产」**：在「同步内容」弹窗中可直接分别展开「插件数据」与「插件资产」行，按插件与数据目录逐项勾选要手动同步的范围（首次启用时自动沿用定时备份的勾选，后续与备份互不影响；自动同步仍不带插件数据与资产），并移除底部重复的旧占位入口。
   **Per-plugin and per-directory selection for Plugin Data and Plugin Assets in Sync settings**: the "Sync content" dialog now expands the "Plugin data" and "Plugin assets" rows inline into separate plugin-to-directory trees for manual sync (seeding once from scheduled backup selections on first enable while evolving independently thereafter, and staying excluded from auto-sync), replacing the old bottom placeholder entry.
-
 - **Sync v1 → v2 升级隔离与全套兼容性护栏落地**：Sync v2 远端默认启用独立命名空间（Git 独立分支 `dsh-sync-v2`、WebDAV/S3 `/v2` 隔离前缀、Gist `-v2` 前缀），防止老版本采纳拒收与双数据面分裂；v2 通道现已支持密码加密同步与 16 MiB 大对象自动分块，突破 64 MiB 单对象上限；同时新增前后端版本不一致重启提醒、Gist 通道附件分区前置禁选、三段式迁移受控重建出口与多设备旧版兼容过滤。
   **Sync v1-to-v2 upgrade isolation and full compatibility guardrails**: Sync v2 now isolates remote storage by default (dedicated `dsh-sync-v2` Git branch, `/v2` prefix for WebDAV/S3, and `-v2` prefix for Gist) to prevent legacy `adopt` rejections and split-brain sync; v2 now supports password-encrypted channels and automatic 16 MiB object chunking beyond the 64 MiB cap, alongside host/UI version mismatch banners, upfront Gist attachment guards, three-phase migration reset exits, and multi-device legacy peer checks.
 
@@ -165,6 +164,33 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Large objects are no longer capped at 64 MiB**: on a Sync v2 channel anything above 16 MiB is uploaded in chunks so a huge attachment is never buffered whole; on the older channel an object above 64 MiB is still refused right away with the actual size.
 
 ### 🐛 修复 · Fixed
+
+- **插件数据与插件大文件分区现在真的会同步**：此前这两类分区扫描出来恒为 0 个文件，界面看着「没有改动」，实际从没上传过；现在按声明目录逐个对象比对。
+  **Plugin data and plugin large-file sections now actually sync**: these sections used to scan as zero files, so the UI showed "no changes" while nothing was ever uploaded; objects are now compared one by one against the declared directories.
+
+- **四个同根分区的对象不再互相串台**：插件数据、插件大文件、插件资产与第三方插件数据这四个分区共用同一个对象根，以前只推其中一个会把别的分区的对象当成「本机已删」删掉；现在每个对象带着自己的分区身份，各归各的。
+  **Objects in the four same-root sections no longer get mixed up**: plugin data, plugin large files, plugin assets and third-party plugin data share one object root, so pushing one of them used to delete another's objects as "missing locally"; each object now carries its own section identity.
+
+- **只同步了一部分时，没同步的对象不会被记成「已同步」**：基线只按本轮真正落地的对象推进，下一轮仍会把这些对象列为差异，不再出现「界面说已同步、远端却没有」。
+  **A partial sync no longer marks untouched objects as synced**: the baseline advances only by objects that actually landed this round, so the rest still show up as differences next time instead of looking synced while missing remotely.
+
+- **远端对象消失不会连本机文件一起删**：只有当远端清单里确实记着「这个对象被删了」时才跟随删除；远端因观测或清理短暂看不到时，本机文件保留并报冲突。
+  **A vanished remote object no longer deletes your local file**: deletion is followed only when the remote manifest actually records that the object was deleted; if the object is merely invisible for a moment, the local file stays and a conflict is reported.
+
+- **两个人同时推送不再互相覆盖**：清单写入用「推送前看到的那一版」做条件，冲突时最多重试三次仍不成功就明确报冲突，绝不改成无条件覆盖；任务也改为在清单真正写成功之后才算完成。
+  **Two people pushing at once no longer overwrite each other**: the manifest write is conditional on the version seen before the push, retries at most three times and then reports a conflict instead of falling back to an unconditional write; tasks are also marked done only after the manifest really landed.
+
+- **崩溃后某个分区不会再永久停止同步**：进程中断留下的「运行中」任务会在下次启动时自动回收重排，不再让该分区一直显示空闲却什么也不同步。
+  **A crash no longer parks a section forever**: tasks left "running" by an interrupted process are recovered and requeued on the next start, instead of leaving that section idle and silently unsynced.
+
+- **加密通道不再「每次都判冲突」，撤销记录也按加密分区记账**：对象身份统一用明文摘要比较，密文摘要只用于观测排障；加密通道上的分区摘要如实标记为加密。
+  **Encrypted channels no longer report a conflict every round, and undo records the encrypted section correctly**: object identity is compared in the plaintext domain while ciphertext digests are kept for diagnostics only, and sections on an encrypted channel are marked as encrypted.
+
+- **换一台机器不再因为本机易变字段每轮重复同步**：设置里的修订号与模型提供商的密钥字段不再参与「内容有没有变」的判定，缺失也算合法。
+  **Switching machines no longer re-syncs every round because of machine-local fields**: settings revision numbers and provider secret fields no longer count towards "did the content change", and their absence is accepted.
+
+- **插件数据恢复到正确目录，符号链接与内部保留路径一律拒绝**：插件数据与插件大文件回到系统主目录而不是配置目录，目标路径上的符号链接（含祖先目录）与保留的内部路径不再被穿透写入。
+  **Plugin data restores to the right directory, and symlinks or reserved internal paths are refused**: plugin data and large files land in the system home rather than the config directory, and symlinks anywhere on the target path (including ancestors) plus reserved internal paths are no longer written through.
 
 - **同步页「取消」真正能中止本轮同步**：点下去按钮立刻转为「正在取消…」并停用，不再被正在跑的那一轮挡住；中止后如实提示「已取消」（写出过几个分区会说数量、已写入的不回滚），取消请求没送达时给出明确错误而不是静默无反应。
   **Sync page "Cancel" now actually stops the running round**: the button switches to "Cancelling…" and disables immediately instead of being blocked by the round it is meant to stop; cancellation reports "cancelled" honestly (with the number of sections already written, and no rollback), and a cancel that does not reach the host raises an explicit error instead of looking like nothing happened.

@@ -39,6 +39,14 @@ export interface ObjectEntry {
   mode?: number;
   /** 辅助线索，不参与一致性判定（D-3） */
   mtimeMs?: number;
+  /**
+   * 对象所属分区（BUG-06）：四个同根分区（`pluginData` / `pluginFiles` / `pluginAssets` /
+   * `extras`）的对象路径前缀完全相同，只有这个字段能区分归属。
+   *
+   * 缺省 = **未知**（BUG-06 之前写下的旧清单）：消费侧不得填默认值、不得按路径猜、也不强制
+   * 升级；读侧没有该字段时按老规矩回退路径前缀判定。
+   */
+  sectionId?: SectionId;
 }
 
 /** manifest v2 的 schema 标识（与文件名、文档标题同源）。 */
@@ -82,6 +90,21 @@ export interface ManifestV2 {
   tombstones: Record<ObjectPath, { at: string; deviceId: DeviceId; generation: number }>;
   sections: Record<SectionId, { hash: ContentHash; objectCount: number; encrypted: boolean }>;
   capabilitiesUsed: ProviderCapability[];
+  /**
+   * 墓碑保留水位（BUG-04）：本清单保证「`generation ≤ 该值` 且**不在** `tombstones` 里的墓碑，
+   * 都是本端按上限主动淘汰的」，对端据此不得把「缺失」读成「复活尝试」。
+   *
+   * 三态口径（唯一出处；`model/manifest.ts` 只做读写，别处不许再编一套）：
+   * - **缺省 = 水位未知**（BUG-04 之前写下的清单）：远端守卫侧按保守处理
+   *   （`landed-baseline.ts` 的 `tombstoneFloorOf` → `null`），宁可报冲突也不静默删除；
+   * - **0 = 从未淘汰过任何墓碑**：可证明安全 —— `validateTombstone` 强制墓碑 `generation ≥ 1`，
+   *   所以 `generation ≤ 0` 的集合为空，任何缺失都不被赦免；
+   * - **> 0 = 已淘汰到该代次**：只增不减，由 `enforceTombstoneLimit` 抬到「已淘汰项的最大 generation」。
+   *
+   * 序列化只在 > 0 时写出（`serializeManifestV2`）：省略 0 让「没淘汰过」的清单与老版本逐字节一致，
+   * 否则升级后第一轮同步会凭空多出一次「清单变化」。
+   */
+  minTombstoneGeneration?: number;
 }
 
 // ─────────────────────────────────────────────────────────────

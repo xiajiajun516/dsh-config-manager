@@ -30,6 +30,24 @@ export type ManifestTombstone = ManifestV2['tombstones'][ObjectPath];
 /** 墓碑表。 */
 export type TombstoneMap = ManifestV2['tombstones'];
 
+/**
+ * 读取清单的墓碑水位（缺失 / 形状不合法 ⇒ 0）。
+ *
+ * 字段本身活在 `contracts.ts` 的 `ManifestV2.minTombstoneGeneration`（唯一出处），这里只读。
+ *
+ * 为什么「形状不合法也不抛」：这是消费侧读旧清单的路径，坏值不该让整轮同步炸掉；
+ * 真正的拒绝发生在 `validateManifestV2`（新写入侧），读侧只把不可信值当「没淘汰过」。
+ * 注意与远端守卫侧的口径区别：守卫侧要的是「未知」（`landed-baseline.ts` 的 `tombstoneFloorOf`
+ * → `null`），本轮写回才用 0 —— 两者都合法，但**不能混用**（缺席当 0 会让守卫误判复活）。
+ */
+export function tombstoneWatermarkOf(manifest: ManifestV2 | null | undefined): number {
+  if (manifest === null || manifest === undefined) return 0;
+  // 运行时守卫不信任外部对象：类型上是 `number | undefined`，实际可能来自未校验的 JSON。
+  const raw: unknown = manifest.minTombstoneGeneration;
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0) return 0;
+  return raw;
+}
+
 /** `corrupt` 的成因分类；进日志与 UI 诊断，不参与契约联合。 */
 export type ManifestCorruptReason =
   | 'empty'
@@ -276,7 +294,14 @@ export function validateManifestV2(input: unknown): ManifestV2 {
     capabilitiesUsed.push(item as ProviderCapability);
   }
 
-  return {
+  // 墓碑水位（BUG-04）：缺失按 0 处理，存在则必须是非负整数。旧清单因此照常可读，
+  // 但「写进去一个 -1 / 1.5 / 字符串」必须当场拒 —— 水位是判「复活」还是「淘汰」的判据，
+  // 读歪一次就会把真复活静默吞掉。
+  const watermarkRaw = input['minTombstoneGeneration'];
+  const minTombstoneGeneration =
+    watermarkRaw === undefined ? 0 : requireInteger(watermarkRaw, 'minTombstoneGeneration', 0);
+
+  const base = {
     schema: MANIFEST_V2_SCHEMA,
     schemaVersion: MANIFEST_V2_VERSION,
     groupId,
@@ -289,7 +314,10 @@ export function validateManifestV2(input: unknown): ManifestV2 {
     tombstones,
     sections,
     capabilitiesUsed,
-  };
+  } satisfies ManifestV2;
+  // 0 不写回对象：与序列化侧同一口径（省略 = 0）。写 0 会让「读→校验→再写」的往返
+  // 凭空多出一个键，既有基线快照测试的 `deepEqual` 就是这样炸的（BUG-04 回归）。
+  return minTombstoneGeneration === 0 ? base : Object.assign(base, { minTombstoneGeneration });
 }
 
 function validateObjectEntry(raw: unknown, path: ObjectPath): ObjectEntry {
@@ -318,6 +346,15 @@ function validateObjectEntry(raw: unknown, path: ObjectPath): ObjectEntry {
       fail('field-invalid', `objects.${path}.mtimeMs must be a finite number`);
     }
     entry.mtimeMs = mtimeMs;
+  }
+  // BUG-06：显式分区归属必须**原样往返**。缺失 = 未知（旧清单），既不填默认值也不按路径猜，
+  // 更不因此拒绝整份清单 —— 升级策略由用户决定，读侧回退 `pathBelongsToSection` 即可。
+  const sectionId = raw['sectionId'];
+  if (sectionId !== undefined) {
+    if (typeof sectionId !== 'string' || !SECTION_ID_SET.has(sectionId)) {
+      fail('field-invalid', `objects.${path}.sectionId must be a registered section id`);
+    }
+    entry.sectionId = sectionId as SectionId;
   }
   return entry;
 }
@@ -364,7 +401,15 @@ function requireInteger(raw: unknown, where: string, min: number): number {
  * 数组不排序（顺序是语义，例如 `capabilitiesUsed` 的声明顺序）。
  */
 export function serializeManifestV2(manifest: ManifestV2): string {
-  const text = `${JSON.stringify(sortKeysDeep(manifest), null, 2)}\n`;
+  // 水位**只在 > 0 时写**（BUG-04 序列化口径，队长裁定 (b)）。理由两条：
+  // 1. 老清单字节兼容：旧对端生成的清单没有该键。恒写 `0` 会让同一语义的清单字节变掉，
+  //    升级后第一轮同步就凭空多出一次「清单变化」；省略 0 让新旧字节一致。
+  // 2. 省略即 0（`tombstoneWatermarkOf` 归一口径），语义不丢，只是不占字节。
+  const normalized: Record<string, unknown> = { ...manifest };
+  const floor = tombstoneWatermarkOf(manifest);
+  if (floor === 0) delete normalized['minTombstoneGeneration'];
+  else normalized['minTombstoneGeneration'] = floor;
+  const text = `${JSON.stringify(sortKeysDeep(normalized), null, 2)}\n`;
   // 清单本身也是「一个对象」：超过单对象上限说明调用方塞进了不该进清单的东西，
   // 必须显式拒绝而不是把一份超限清单写进通道。按 UTF-8 字节计，不按字符数。
   assertSerializedSizeWithinLimit(text);
@@ -579,13 +624,19 @@ export function mergeTombstones2Way(left: TombstoneMap, right: TombstoneMap): To
  * - 三方都没有 ⇒ 无条目。
  * - 某一方「删掉了 base 里有的墓碑」⇒ 该方在复活这个路径。若另一方仍保留墓碑，
  *   记 `resurrected` 冲突并把墓碑留在结果里（**不**悄悄复活、也**不**悄悄继续删）。
+ * - **例外（BUG-04 水位）**：若「缺失」那一方的清单水位 `≥ base.generation`，
+ *   说明它是按上限主动淘汰的（见 `enforceTombstoneLimit`），不是复活 ⇒ 不报冲突，
+ *   直接采用另一方的墓碑。没有这条，容量淘汰会被永久误报成用户级冲突。
  * - 其余情况按两方并集 + `pickTombstone` 收敛。
  */
 export function mergeTombstonesThreeWay(
   base: TombstoneMap,
   local: TombstoneMap,
   remote: TombstoneMap,
+  options: { readonly localFloor?: number; readonly remoteFloor?: number } = {},
 ): { merged: TombstoneMap; conflicts: TombstoneConflict[] } {
+  const localFloor = options.localFloor ?? 0;
+  const remoteFloor = options.remoteFloor ?? 0;
   const paths = new Set<string>([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)]);
   const merged: TombstoneMap = {};
   const conflicts: TombstoneConflict[] = [];
@@ -594,11 +645,21 @@ export function mergeTombstonesThreeWay(
     const inLocal = local[path];
     const inRemote = remote[path];
     if (inBase !== undefined && inLocal === undefined && inRemote !== undefined) {
+      // 本地缺失：水位覆盖则是淘汰，不是复活。
+      if (localFloor >= inBase.generation) {
+        merged[path] = pickTombstone(inBase, inRemote);
+        continue;
+      }
       conflicts.push({ path, reason: 'resurrected', base: inBase, remote: inRemote });
       merged[path] = pickTombstone(inBase, inRemote);
       continue;
     }
     if (inBase !== undefined && inRemote === undefined && inLocal !== undefined) {
+      // 远端缺失：同上，按远端水位判淘汰。
+      if (remoteFloor >= inBase.generation) {
+        merged[path] = pickTombstone(inBase, inLocal);
+        continue;
+      }
       conflicts.push({ path, reason: 'resurrected', base: inBase, local: inLocal });
       merged[path] = pickTombstone(inBase, inLocal);
       continue;
@@ -625,6 +686,13 @@ export interface TombstoneLimitResult {
   dropped: ObjectPath[];
   /** 是否发生过溢出。调用方据此决定要不要做一次全量校准/压缩。 */
   overflow: boolean;
+  /**
+   * 淘汰后的墓碑水位（BUG-04）：调用方必须把它写回清单的 `minTombstoneGeneration`。
+   *
+   * 为什么由这个函数算而不是调用方自己算：只有这里知道「到底丢了哪几条」，
+   * 让调用方按 kept 反推等于把淘汰策略复制一遍，两份口径迟早漂。
+   */
+  minTombstoneGeneration: number;
 }
 
 /**
@@ -632,14 +700,27 @@ export interface TombstoneLimitResult {
  *
  * 为什么不用 `generation` 排序：`generation` 是**各设备自己的清单代次**，两台设备之间不可比
  * （设备 A 的第 3 代可能晚于设备 B 的第 300 代）。用 `generation` 淘汰会把"最近删的"提前丢掉。
- * `generation` 只在同一路径的冲突裁决里使用（见 `pickTombstone`）。
+ * `generation` 只在同一路径的冲突裁决里使用（见 `pickTombstone`）与水位累计里使用。
+ *
+ * 水位口径：`minTombstoneGeneration = max(previousFloor, 被淘汰墓碑的最大 generation)`。
+ * 取「已淘汰的最大值」而不是「保留项的最小值 − 1」：后者会把本端**从未见过**的中间代数
+ * 也一并赦免，那等于对真复活失明。
  */
-export function enforceTombstoneLimit(tombstones: TombstoneMap, limit: number = TOMBSTONE_SOFT_LIMIT): TombstoneLimitResult {
+export function enforceTombstoneLimit(
+  tombstones: TombstoneMap,
+  limit: number = TOMBSTONE_SOFT_LIMIT,
+  previousFloor = 0,
+): TombstoneLimitResult {
   if (!Number.isInteger(limit) || limit < 0) {
     throw new RangeError(`tombstone limit must be a non-negative integer, got ${String(limit)}`);
   }
+  if (!Number.isInteger(previousFloor) || previousFloor < 0) {
+    throw new RangeError(`tombstone floor must be a non-negative integer, got ${String(previousFloor)}`);
+  }
   const paths = Object.keys(tombstones);
-  if (paths.length <= limit) return { kept: { ...tombstones }, dropped: [], overflow: false };
+  if (paths.length <= limit) {
+    return { kept: { ...tombstones }, dropped: [], overflow: false, minTombstoneGeneration: previousFloor };
+  }
   const ordered = [...paths].sort((a, b) => {
     const ta = tombstones[a]?.at ?? '';
     const tb = tombstones[b]?.at ?? '';
@@ -653,5 +734,10 @@ export function enforceTombstoneLimit(tombstones: TombstoneMap, limit: number = 
     const tombstone = tombstones[path];
     if (tombstone !== undefined) kept[path] = tombstone;
   }
-  return { kept, dropped, overflow: true };
+  let floor = previousFloor;
+  for (const path of dropped) {
+    const generation = tombstones[path]?.generation;
+    if (typeof generation === 'number' && generation > floor) floor = generation;
+  }
+  return { kept, dropped, overflow: true, minTombstoneGeneration: floor };
 }

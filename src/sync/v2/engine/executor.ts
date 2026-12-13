@@ -13,8 +13,10 @@
  * 4. 写入：`writeGuarded`（`providers/write-guard.ts`）—— CAS 走 CAS，无 CAS 走
  *    「写前核对 + 写后复核」，并把降级如实标在返回值里（这里不吞掉 notice）。
  *
- * 失败粒度是**分区**：任一对象抛错就往外抛，由 `sync-group` 的 catch 记成该执行单元失败
- * （`landed` 不含它、基线不推进）。本轮不做删除语义与对象库/账本，也不做 mirror 特化。
+ * 失败粒度是**分区**，但失败用**返回值**表达（`status:'failed'` + `error` + `landedObjects`），
+ * 不抛错：`sync-group` 按返回值记账（`54c54e54` / DD-03）。抛错会让已落地对象失去基线推进
+ * 资格 —— 半写失败时整轮落地记录被当成「什么都没发生」。本轮不做删除语义与对象库/账本，
+ * 也不做 mirror 特化。
  */
 import type { ConfigAdapter, HostContext, ImportContext, PlanItem } from '../../../core/types.ts';
 import type { Manifest, SectionId } from '../../../schema/types.ts';
@@ -23,13 +25,19 @@ import { createLogger } from '../../../utils/logger.ts';
 import type { ContentHash, DeviceId, ManifestV2, MergeConflictReason, ObjectEntry, ObjectPath, RemoteObjectRef, SyncProvider } from '../contracts.ts';
 import type { StoredConflictRecord } from '../state/conflict-store.ts';
 import type { SectionExecution, SectionExecutionContext, SectionExecutor } from '../coordinator/sync-group.ts';
-import type { SectionPlanItem } from '../coordinator/types.ts';
+import type { LandedObjectRecord, SectionPlanItem } from '../coordinator/types.ts';
 import { providerConflict, unsupportedCapability } from '../providers/errors.ts';
 import type { ObjectListOutcome } from '../providers/listing.ts';
 import { SYNC_V2_MANIFEST_KEY } from '../providers/observe.ts';
 import { removeGuarded, writeGuarded } from '../providers/write-guard.ts';
 import { SyncTransportError } from '../../transport.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
+import type { DomainHashRef } from '../security/integrity.ts';
+import { relative, resolve, sep } from 'node:path';
+import { osHomeDirOf, resolveFileTargetWithFs } from '../../../core/backup.ts';
+import type { FileSystemFacade } from '../../../core/types.ts';
+import { createTargetSafetyChecker } from '../../../utils/target-safety.ts';
+import { isReservedInternalRel, normalizePath } from '../../../utils/paths.ts';
 import { mergeObject } from '../core/merge.ts';
 import { createLocalScanner } from './scan.ts';
 import type { LocalScanSectionSurface } from './scan.ts';
@@ -39,6 +47,56 @@ import type { ScanScopeProvider } from './section-scan.ts';
 /** 三态列表的结构面：六个 provider 都实现了它（契约之外的增量，不改冻结接口）。 */
 export interface DetailedLister {
   listDetailed(prefix: string): Promise<ObjectListOutcome>;
+}
+
+/**
+ * 已提交远端清单的墓碑事实（BUG-04 执行侧）。
+ *
+ * 为什么执行器要这份东西：**远端「缺失」不等于「远端删了」**。远端对象可能因为
+ * 观测窗口、GC、别人清空目录而消失；只有「已提交清单里有一条墓碑」才是删除意图的证明。
+ * 没有墓碑就删本机文件 = 用一次观测事故换用户数据丢失（PROBE-10 的反向断言）。
+ *
+ * 形状由 `runtime.ts` 从**执行前捕获的远端清单**填（`observed.tombstones` 与
+ * `tombstoneFloorOf(observed)`），执行器只消费、不自己推。
+ */
+export interface RemoteTombstoneFacts {
+  /** 已提交远端清单的墓碑表：`path → 墓碑代次`。 */
+  readonly tombstones: Readonly<Record<ObjectPath, { readonly generation: number }>>;
+  /** 墓碑保留水位；`null` = 水位未知（老清单），按「可能被截断」保守处理，绝不当成 0。 */
+  readonly minTombstoneGeneration: number | null;
+}
+
+/** 单个对象是否允许跟随远端删除（`allowed=false` 时 `reason` 进冲突文案与日志）。 */
+export type RemoteDeletionVerdict =
+  | { readonly allowed: true; readonly tombstoneGeneration: number }
+  | {
+      readonly allowed: false;
+      readonly reason: 'tombstone-facts-missing' | 'tombstone-truncated' | 'tombstone-missing';
+    };
+
+/**
+ * 删除守卫：墓碑表 + 水位 + 祖先代次三件事全过才允许（BUG-04）。
+ *
+ * - `facts === undefined`：调用方没给事实 ⇒ 不能证明「远端真的删了」⇒ 拒绝；
+ * - `minTombstoneGeneration !== null && baseline.generation < floor`：墓碑历史被截断，
+ *   「没有这条墓碑」既可解释为「从未删过」也可解释为「墓碑被淘汰了」⇒ 拒绝，禁止静默复活；
+ * - 没有该路径的墓碑 ⇒ 拒绝。
+ *
+ * 「本机未改」由调用方在进入本函数前用「本机哈希 === 基线哈希」判过（改了就是 delete-vs-modify）。
+ */
+export function evaluateRemoteDeletion(input: {
+  readonly facts: RemoteTombstoneFacts | undefined;
+  readonly path: ObjectPath;
+  readonly baselineGeneration: number;
+}): RemoteDeletionVerdict {
+  if (input.facts === undefined) return { allowed: false, reason: 'tombstone-facts-missing' };
+  const floor = input.facts.minTombstoneGeneration;
+  if (floor !== null && input.baselineGeneration < floor) {
+    return { allowed: false, reason: 'tombstone-truncated' };
+  }
+  const stone = input.facts.tombstones[input.path];
+  if (stone === undefined) return { allowed: false, reason: 'tombstone-missing' };
+  return { allowed: true, tombstoneGeneration: stone.generation };
 }
 
 /** 一次本机分区快照：清单（hash 口径来自 `scan.ts`）+ 按对象路径取同一份字节。 */
@@ -86,6 +144,11 @@ export interface SectionExecutorOptions {
   readonly local: LocalSectionSource;
   /** 对象键前缀（相对 provider 的对象根），缺省空串。 */
   readonly objectsPrefix?: string;
+  /**
+   * 已提交远端清单的墓碑事实（BUG-04）：缺省 = 无事实 ⇒ 一律不跟随远端删除（报冲突、零删除）。
+   * 由 `runtime.ts` 用「执行前捕获的远端清单」填，执行器只消费。
+   */
+  readonly remoteTombstones?: RemoteTombstoneFacts;
   /** 读取当前同步组的基线清单（用于三方合并判定单侧改动 / 删除 / 冲突）。 */
   readonly getBaseline?: (groupId: string) => Promise<ManifestV2 | null>;
   /** 可选：按 (path, hash) 读取祖先对象字节（双方均改时供 `mergeObject` 做内容级三方合并）。 */
@@ -161,6 +224,50 @@ export function pathBelongsToSection(path: ObjectPath, section: SectionId): bool
   return true;
 }
 
+/**
+ * 对象的**显式分区归属**（R1 冻结面：BUG-06 的消费面）。
+ *
+ * 今天归属只能由 `pathBelongsToSection` 从路径前缀反推，而 `pluginData` / `pluginFiles` /
+ * `pluginAssets` / `extras` 四个分区的对象根是同一条 `''`，于是互相串台：只推 `extras`
+ * 会把远端的 `pluginData` 对象纳入本分区，再按「本机没有 = 本机删了」把它们删掉。
+ *
+ * 归属的**持久化**由队列在 `ObjectEntry` 上落 `sectionId`（`model/manifest.ts`）；
+ * 执行层只读这一份，读不到就返回 `null`，由调用方退回路径判定 —— 绝不靠猜。
+ *
+ * TODO(BUG-06)：`sectionId` 正式落到 `contracts.ts` 的 `ObjectEntry` 之后，删除本过渡类型
+ * 与 `sectionIdOfEntry`，调用方直接读 `entry.sectionId`。
+ */
+export interface SectionTaggedObjectEntry extends ObjectEntry {
+  /** 对象所属分区。缺省 = 老清单没落该字段（此时必须退回路径判定）。 */
+  readonly sectionId?: SectionId;
+}
+
+/** 读对象的显式分区归属；没有就是 `null`（不是空串，也不猜）。 */
+export function sectionIdOfEntry(entry: ObjectEntry | SectionTaggedObjectEntry): SectionId | null {
+  const tagged = (entry as SectionTaggedObjectEntry).sectionId;
+  return typeof tagged === 'string' ? tagged : null;
+}
+
+/**
+ * 对象是否归属本分区（BUG-06 规则面）。
+ *
+ * 两条路**不可混用**：
+ * - 记录带了 `sectionId`（新清单 / 新落地记录）⇒ **只认它**，绝不再拿路径前缀投票；
+ *   四个同根分区（`pluginData` / `pluginFiles` / `pluginAssets` / `extras`）靠它才分得开。
+ * - 记录没有 `sectionId`（BUG-06 之前写下的旧清单）⇒ 回退路径前缀。这是向后兼容路径，
+ *   不会因为「新代码要干净」就把旧清单的对象丢掉或错判。
+ */
+function ownsObject(
+  candidate: SectionTaggedObjectEntry | undefined,
+  path: ObjectPath,
+  section: SectionId,
+): boolean {
+  const explicit = candidate === undefined ? null : sectionIdOfEntry(candidate);
+  if (explicit !== null) return explicit === section;
+  // ↓ 旧清单路径（无 `sectionId` 字段）：只能按路径反推。
+  return pathBelongsToSection(path, section);
+}
+
 function asLister(provider: SyncProvider): DetailedLister {
   const candidate = provider as Partial<DetailedLister>;
   if (typeof candidate.listDetailed !== 'function') {
@@ -182,14 +289,20 @@ function assertReadable(provider: SyncProvider): void {
 }
 
 /** 远端对象现状。`missing` = 对象根还不存在（首次推送）；`corrupt` 一律抛（R-03）。 */
-async function listRemote(lister: DetailedLister, prefix: string): Promise<Map<string, RemoteObjectRef>> {
+interface RemoteListing {
+  /** `missing` 只说明对象根不存在，**不能**用来证明「远端删掉了某对象」。 */
+  readonly kind: 'ok' | 'missing';
+  readonly objects: Map<string, RemoteObjectRef>;
+}
+
+async function listRemote(lister: DetailedLister, prefix: string): Promise<RemoteListing> {
   const outcome = await lister.listDetailed(prefix);
   if (outcome.kind === 'ok') {
     const map = new Map<string, RemoteObjectRef>();
     for (const ref of outcome.objects) map.set(ref.key, ref);
-    return map;
+    return { kind: 'ok', objects: map };
   }
-  if (outcome.kind === 'missing') return new Map();
+  if (outcome.kind === 'missing') return { kind: 'missing', objects: new Map() };
   throw new SyncTransportError(`object list unreadable: ${outcome.detail}`, {
     kind: 'protocol',
     retryable: false,
@@ -206,11 +319,29 @@ async function readRemoteObject(
   return { bytes, hash: hashBytes(bytes) };
 }
 
+/**
+ * 引用上的**明文域身份哈希**（BUG-14：对象身份只有一个域）。
+ *
+ * 栈会把身份投影到 `logicalHash`，而 `hash` 可能是密文摘要或分块指针摘要
+ * （`hashDomain` 为 `ciphertext` / `chunked`）。拿物理域摘要当身份的后果不是「误判一次」：
+ * `remoteInfo.hash !== baselineHash` 恒成立，两侧明明一致也会被判成「远端改过」，
+ * pull 于是用同一份内容覆盖本机；`writeGuarded` / `removeGuarded` 的 CAS 期望值也一起错域。
+ *
+ * 取不到明文身份时返回 `undefined`，由调用方按能力读回明文自算（读不了就 fail-closed 报冲突）。
+ */
+function plaintextIdentityOf(ref: RemoteObjectRef): ContentHash | undefined {
+  const annotated = ref as DomainHashRef;
+  if (annotated.logicalHash !== undefined) return annotated.logicalHash;
+  if (annotated.hashDomain === undefined || annotated.hashDomain === 'plaintext') return ref.hash;
+  return undefined;
+}
+
 async function resolveRemoteInfo(
   provider: SyncProvider,
   ref: RemoteObjectRef,
 ): Promise<{ readonly hash: ContentHash; readonly bytes?: Uint8Array }> {
-  if (ref.hash !== undefined) return { hash: ref.hash };
+  const identity = plaintextIdentityOf(ref);
+  if (identity !== undefined) return { hash: identity };
   if (!provider.capabilities.has('read')) {
     throw providerConflict(
       provider.id,
@@ -269,7 +400,8 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
       await provider.connect();
 
       const local = await options.local.scan(item.sectionId);
-      const remote = await listRemote(lister, prefix);
+      const remoteListing = await listRemote(lister, prefix);
+      const remote = remoteListing.objects;
       const baseline = options.getBaseline === undefined ? null : await options.getBaseline(context.groupId);
 
       const localMap = new Map<ObjectPath, ObjectEntry>();
@@ -281,15 +413,57 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
       // pull / bidirectional 纳入远端属于本分区的对象；push 也纳入基线中属于本分区且远端仍存在的对象以传播删除。
       for (const key of remote.keys()) {
         const path = objectPathFromKey(prefix, key);
-        if (path === null || !pathBelongsToSection(path, item.sectionId)) continue;
+        // BUG-06：归属优先读显式 `sectionId`（基线/本机记录里带的），旧清单才回退路径前缀。
+        if (path === null || !ownsObject(baseline?.objects[path] ?? localMap.get(path), path, item.sectionId)) {
+          continue;
+        }
         if (direction !== 'push' || baseline?.objects[path] !== undefined) {
           pathSet.add(path);
         }
       }
+      // C4（INV-03）：基线里有、本机与远端都没有的对象也必须进评估集。
+      // 否则它永远不在 `paths` 里 —— 基线条目永久占位，哪天任一侧重现就被误判成「单侧新增/删除」。
+      // 只在远端列举为 `ok` 时补：`missing`（对象根还不存在）证明不了「远端删掉了它」。
+      if (baseline !== null && remoteListing.kind === 'ok') {
+        for (const path of Object.keys(baseline.objects)) {
+          // BUG-06：同上 —— 显式 `sectionId` 优先，旧清单才回退前缀。
+          if (!ownsObject(baseline.objects[path], path, item.sectionId)) continue;
+          if (localMap.has(path)) continue;
+          if (remote.has(objectKeyOf(prefix, path))) continue;
+          pathSet.add(path);
+        }
+      }
       const paths = [...pathSet].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
-
       const total = paths.length;
       let done = 0;
+      // BUG-02：逐对象落地记录是基线推进的唯一增量来源（不再事后重扫本机当基线）。
+      // 只记录「本执行器真的看过并处理完」的对象；未收敛（单侧为 null 或两侧不等）也照实记，
+      // 由 `advanceLocalBaseline` 判定「不推进」，绝不在这里就地猜。
+      const landed: LandedObjectRecord[] = [];
+      const markLanded = (
+        path: ObjectPath,
+        action: LandedObjectRecord['action'],
+        localHash: ContentHash | null,
+        remoteHash: ContentHash | null,
+        shape?: ObjectEntry,
+      ): void => {
+        landed.push({
+          path,
+          action,
+          localHash,
+          remoteHash,
+          // BUG-06：归属由执行上下文给出，不靠后续按路径反推。
+          sectionId: item.sectionId,
+          ...(shape === undefined
+            ? {}
+            : {
+                size: shape.size,
+                kind: shape.kind,
+                ...(shape.mode === undefined ? {} : { mode: shape.mode }),
+                ...(shape.mtimeMs === undefined ? {} : { mtimeMs: shape.mtimeMs }),
+              }),
+        });
+      };
       const report = (line?: string): void => {
         options.onProgress?.({
           sectionId: item.sectionId,
@@ -342,6 +516,9 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
 
         try {
           if (localEntry === undefined && remoteRef === undefined) {
+            // C4：两侧都不存在 = 双端一致地「没有」。落一条 both-null 记录，让
+            // `advanceLocalBaseline` 走「落墓碑 + 从 objects 移除」，把僵尸条目清掉。
+            markLanded(path, 'in-sync', null, null);
             done += 1;
             report(`\u2013 ${path}`);
             continue;
@@ -361,6 +538,22 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               }
               // 远端单侧删除，本机未动
               if (direction === 'pull' || direction === 'bidirectional') {
+                // BUG-04（PROBE-10）：远端「缺失」不是删除意图的证明，只有**已提交墓碑**才是。
+                // 没有墓碑就删本机文件 = 拿一次观测事故换用户数据；这里一律报冲突、零删除。
+                const deletion = evaluateRemoteDeletion({
+                  facts: options.remoteTombstones,
+                  path,
+                  baselineGeneration: baseline?.generation ?? 0,
+                })
+                if (!deletion.allowed) {
+                  await recordConflictAndThrow(
+                    path,
+                    key,
+                    'delete-vs-modify',
+                    `remote object ${path} is missing without a committed tombstone (${deletion.reason}); keeping the local file`,
+                    { ancestorHash: baselineHash, localHash: localEntry.hash },
+                  );
+                }
                 if (removeLocal !== undefined) {
                   const beforeBytes = await readLocalChecked(local, path, localEntry.hash);
                   await options.onLocalChange?.({
@@ -372,11 +565,15 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                   });
                   await removeLocal(item.sectionId, path, localEntry.hash);
                   await options.onPathConverged?.(path);
+                  markLanded(path, 'removed-local', null, null);
                   done += 1;
                   report(`\u2713 ${path}`);
                   continue;
                 }
               }
+              // C6-B：合法跳过也要留痕（方向不允许 / 本机不支持删除），
+              // 否则上层分不清「对象不存在」与「执行器漏报」。
+              markLanded(path, 'skipped', localEntry.hash, null);
               done += 1;
               report(`\u2013 ${path}`);
               continue;
@@ -386,9 +583,11 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               const body = await readLocalChecked(local, path, localEntry.hash);
               await writeGuarded(provider, key, body, { kind: 'absent' });
               await options.onPathConverged?.(path);
+              markLanded(path, 'pushed', localEntry.hash, localEntry.hash, localEntry);
               done += 1;
               report(`\u2713 ${path}`);
             } else {
+              markLanded(path, 'skipped', localEntry.hash, null);
               done += 1;
               report(`\u2013 ${path}`);
             }
@@ -412,9 +611,11 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               if ((direction === 'push' || direction === 'bidirectional') && provider.capabilities.has('delete')) {
                 await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash });
                 await options.onPathConverged?.(path);
+                markLanded(path, 'removed-remote', null, null);
                 done += 1;
                 report(`\u2713 ${path}`);
               } else {
+                markLanded(path, 'skipped', null, remoteInfo.hash);
                 done += 1;
                 report(`\u2013 ${path}`);
               }
@@ -432,9 +633,19 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               });
               await writeLocal!(item.sectionId, path, remoteBytes, null);
               await options.onPathConverged?.(path);
+              markLanded(path, 'pulled', afterHash, afterHash, {
+                path,
+                hash: afterHash,
+                // C6-D：尺寸优先取远端 listing 的真值；listing 不给才用刚读到/写下的字节长度。
+                size: remoteRef.size ?? remoteBytes.length,
+                // `LocalSectionSource.writeObject` 落盘的是普通文件（写的是字节，不建符号链接），
+                // 所以这里的 kind 是写入动作的结果，不是对远端形态的猜测。
+                kind: 'file',
+              });
               done += 1;
               report(`\u2713 ${path}`);
             } else {
+              markLanded(path, 'skipped', null, remoteInfo.hash);
               done += 1;
               report(`\u2013 ${path}`);
             }
@@ -447,6 +658,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           const remoteInfo = await resolveRemoteInfo(provider, remoteOk);
           if (remoteInfo.hash === localOk.hash) {
             await options.onPathConverged?.(path);
+            markLanded(path, 'in-sync', localOk.hash, localOk.hash, localOk);
             done += 1;
             report(`\u2013 ${path}`);
             continue;
@@ -469,6 +681,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             const body = await readLocalChecked(local, path, localOk.hash);
             await writeGuarded(provider, key, body, { kind: 'hash', hash: remoteInfo.hash });
             await options.onPathConverged?.(path);
+            markLanded(path, 'pushed', localOk.hash, localOk.hash, localOk);
             done += 1;
             report(`\u2713 ${path}`);
             continue;
@@ -490,6 +703,13 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             });
             await writeLocal!(item.sectionId, path, remoteBytes, localOk.hash);
             await options.onPathConverged?.(path);
+            markLanded(path, 'pulled', afterHash, afterHash, {
+              path,
+              hash: afterHash,
+              // C6-D：尺寸取远端 listing 真值；listing 不给才退回字节长度。
+              size: remoteOk.size ?? remoteBytes.length,
+              kind: 'file',
+            });
             done += 1;
             report(`\u2713 ${path}`);
             continue;
@@ -501,9 +721,11 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               const body = await readLocalChecked(local, path, localOk.hash);
               await writeGuarded(provider, key, body, { kind: 'hash', hash: remoteInfo.hash });
               await options.onPathConverged?.(path);
+              markLanded(path, 'pushed', localOk.hash, localOk.hash, localOk);
               done += 1;
               report(`\u2713 ${path}`);
             } else {
+              markLanded(path, 'skipped', localOk.hash, remoteInfo.hash);
               done += 1;
               report(`\u2013 ${path}`);
             }
@@ -540,6 +762,39 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             );
           }
           if (merged.outcome.kind === 'deleted') {
+            // BUG-04（聚合删除）：两侧都解析成删除时，口径与单侧删除**完全一致** ——
+            // 「本机未改」+「已提交墓碑」两个条件缺一不可（DD-05：读侧只认已提交清单，
+            // 本机基线只回答「本机改没改」）。
+            //
+            // 可达性说明（**本分支当前不可达**，别误以为这里被覆盖了）：
+            // `mergeObject` 的生产者 `deleted` 只有三处（`core/merge.ts:105` 两侧都缺、
+            // `:115` 取到的一侧缺失、`:128` 留下的一侧等于 base），而执行器调它时
+            // local/remote 都是读出来的实体字节；「某一侧等于 base」又已被上游两处截走
+            // （`executor.ts` 的 `localOk.hash === baselineHash` 与 `remoteInfo.hash === baselineHash`）。
+            // 守卫按口径留下：一旦 merge 的删除语义被放宽，这里不会成为第二个无围栏的删除点。
+            if (baselineHash === undefined || localOk.hash !== baselineHash) {
+              await recordConflictAndThrow(
+                path,
+                key,
+                'delete-vs-modify',
+                `both sides resolved to deletion but the local copy diverged from the baseline: ${path}`,
+                { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
+              );
+            }
+            const deletion = evaluateRemoteDeletion({
+              facts: options.remoteTombstones,
+              path,
+              baselineGeneration: baseline?.generation ?? 0,
+            });
+            if (!deletion.allowed) {
+              await recordConflictAndThrow(
+                path,
+                key,
+                'delete-vs-modify',
+                `both sides resolved to deletion without a committed tombstone (${deletion.reason}): ${path}`,
+                { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
+              );
+            }
             if (removeLocal !== undefined) {
               await options.onLocalChange?.({
                 path,
@@ -554,6 +809,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash });
             }
             await options.onPathConverged?.(path);
+            markLanded(path, 'merged', null, null);
             done += 1;
             report(`\u2713 ${path}`);
             continue;
@@ -576,17 +832,26 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             await writeGuarded(provider, key, mergedBytes, { kind: 'hash', hash: remoteInfo.hash });
           }
           await options.onPathConverged?.(path);
+          markLanded(
+            path,
+            'merged',
+            mergedHash,
+            direction === 'bidirectional' ? mergedHash : remoteInfo.hash,
+            { path, hash: mergedHash, size: mergedBytes.length, kind: 'file' },
+          );
           done += 1;
           report(`\u2713 ${path}`);
         } catch (error) {
-          // 失败对象也计入 done（它是「处理过」的），并先留一行 ✗ 再抛 —— 用户要看到卡在哪个对象。
+          // 失败对象也计入 done（它是「处理过」的），并先留一行 ✗ 再结束 —— 用户要看到卡在哪个对象。
           done += 1;
           const code = error instanceof SyncTransportError ? (error.code ?? error.kind) : 'write-failed';
           report(`\u2717 ${path} \u2014 ${code}`);
-          throw error;
+          // C5（DD-03）：用返回值而不是 `throw` 表达失败，把**已处理完**对象的落地记录带出去。
+          // 否则同分区后面一个冲突就让前面已改写本机的对象永远进不了基线（BUG-10 形态）。
+          return { status: 'failed', error, landedObjects: landed };
         }
       }
-      return { status: 'succeeded' };
+      return { status: 'succeeded', landedObjects: landed };
     },
   };
 }
@@ -599,6 +864,11 @@ export interface AdapterSectionSourceOptions {
   /** 缺省 `local-device`（清单里的设备身份，不参与内容判定）。 */
   readonly deviceId?: DeviceId;
   readonly now?: () => number;
+  /**
+   * 通道加密态（BUG-12）：必须与 `SyncRunInput.encrypted` 同源。
+   * 缺省 `false` 会让 `manifest.sections[id].encrypted` 说假话，撤销账本按「明文分区」记账。
+   */
+  readonly encrypted?: boolean;
 }
 
 function assertSafeRelativePath(path: ObjectPath): void {
@@ -760,11 +1030,95 @@ export async function applyJsonSectionPayload(
  * 字节只 export 一次并缓存：同一次 scan 里 `listRelPaths` 与 `readBytes` 问的是同一份数据，
  * 二次 export 会让「hash 用 A 份、写入用 B 份」——那正是 R-02 要灭的错位。
  */
+/* ------------------------------------------------------------ BUG-17：本机落盘目标的围栏 */
+
+/**
+ * v2 自己的状态目录（`<syncDir>/v2/**`，含分档案作用域）。
+ *
+ * 为什么单独列：`isReservedInternalRel()` 收的是控制面（快照 / 事务 / 锁 / safe-mode / vault），
+ * 不含 v2 状态目录本身；而 v2 的账本、基线、队列全在这一层，一旦被镜像对象写进来，
+ * 下一次同步就不是「配置不一致」，而是「状态被投毒」。
+ */
+const V2_STATE_REL = /^dsh-config-manager\/(?:sync|sync-profiles\/[^/]+)\/v2(?:\/|$)/;
+
+/** 本机落盘目标的拒绝码（与 `atomic-write` 的 `SYMLINK_REJECTED`、`IMPORT_PATH_ESCAPE` 同族不同源）。 */
+export const LOCAL_TARGET_REJECTED_CODE = 'LOCAL_TARGET_REJECTED' as const;
+
+function localTargetRejected(section: SectionId, path: ObjectPath, reason: string): SyncTransportError {
+  return new SyncTransportError(`refusing to touch local object ${path} in ${section}: ${reason}`, {
+    kind: 'protocol',
+    retryable: false,
+    code: LOCAL_TARGET_REJECTED_CODE,
+  });
+}
+
+/** 目标该落在哪个根：`osHome` 分区是系统 home，其余是 `$DSH_HOME`（取最长前缀，避免 homeDir 嵌在 osHome 里时判错）。 */
+function rootAbsOf(host: HostContext, abs: string): string | null {
+  const candidates = [osHomeDirOf(host), host.homeDir]
+    .filter((entry) => typeof entry === 'string' && entry !== '')
+    .map((entry) => resolve(entry))
+    .sort((left, right) => right.length - left.length);
+  for (const candidate of candidates) {
+    if (abs === candidate || abs.startsWith(`${candidate}${sep}`)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * 一个本机对象路径的落盘目标：**门面 + 根内相对路径**，并且三处围栏都在这里合上。
+ *
+ * BUG-17 的三条缺陷都源于「写路径自己猜」：
+ * 1. 根：`pluginData` / `pluginAssets` 的根是**系统 home**（`sectionFileRoot()`），拿 `host.fs`
+ *    （`$DSH_HOME`）去写会落进错误目录，还会让 `self` 的 `comparableContent` 哈希对不上；
+ *    根选择只走 `core/backup.ts` 的 `resolveFileTargetWithFs`（`fsForSection` 内部按
+ *    `sectionFileRoot` 选门面，osHome 缺 `homeFs` 时**显式抛错**而不是退回 `ctx.fs`）。
+ * 2. symlink / junction：门面写入口的 `symlink: 'reject'` 只挡**目标自身**那一段；祖先目录被换成
+ *    链接（含 Windows junction）仍能逃出根。判据用 `utils/target-safety.ts` 的单一实现。
+ * 3. 保留内部路径：落在 `$DSH_HOME` 的控制面（快照 / 事务 / 锁 / safe-mode / vault）与 v2 状态目录
+ *    一律拒绝 —— 远端对象不得改写本机的同步账本。
+ */
+function localTargetOf(
+  host: HostContext,
+  section: SectionId,
+  objectPath: ObjectPath,
+): { readonly fs: FileSystemFacade; readonly rel: string; readonly abs: string; readonly rootAbs: string } {
+  const base = resolveSyncV2ObjectBase(section);
+  const basePath = base === null || base === undefined
+    ? ''
+    : base.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
+  const ref = basePath !== '' && objectPath.startsWith(`${basePath}/`)
+    ? objectPath.slice(basePath.length + 1)
+    : objectPath;
+
+  const { fs, abs } = resolveFileTargetWithFs(host, section, ref);
+  const rootAbs = rootAbsOf(host, abs);
+  if (rootAbs === null) {
+    throw localTargetRejected(section, objectPath, 'target is outside both the DSH home and the OS home');
+  }
+
+  const homeAbs = resolve(host.homeDir);
+  if (abs === homeAbs || abs.startsWith(`${homeAbs}${sep}`)) {
+    const relToHome = normalizePath(relative(homeAbs, abs));
+    if (isReservedInternalRel(relToHome) || V2_STATE_REL.test(relToHome)) {
+      throw localTargetRejected(section, objectPath, `reserved internal path ${relToHome}`);
+    }
+  }
+
+  const denied = createTargetSafetyChecker(rootAbs)(abs);
+  if (denied !== null) {
+    throw localTargetRejected(section, objectPath, `unsafe target (${denied})`);
+  }
+
+  return { fs, rel: normalizePath(relative(rootAbs, abs)), abs, rootAbs };
+}
+
 export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): LocalSectionSource {
   const surfaceOf = makeSectionSurfaceOf({
     adapters: options.adapters,
     host: options.host,
     ...(options.scope === undefined ? {} : { scope: options.scope }),
+    // BUG-12：执行器侧的分区面必须与扫描侧同域，否则两边对同一分区说法不一致。
+    ...(options.encrypted === undefined ? {} : { encrypted: options.encrypted }),
   });
   const adapterById = new Map<SectionId, ConfigAdapter<unknown>>();
   for (const adapter of options.adapters) adapterById.set(adapter.id, adapter);
@@ -828,14 +1182,16 @@ export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): 
         return;
       }
 
-      const exists = await options.host.fs.exists(path);
-      const currentHash = exists ? hashBytes(new Uint8Array(await options.host.fs.readFile(path))) : null;
+      // BUG-17：根由分区决定（osHome 分区是 `~`），门面与相对路径都从这里取；
+      // 目标自身/祖先的 symlink 与保留内部路径已在 `localTargetOf` 里判完。
+      const target = localTargetOf(options.host, section, path);
+      const exists = await target.fs.exists(target.rel);
+      const currentHash = exists ? hashBytes(new Uint8Array(await target.fs.readFile(target.rel))) : null;
       if (currentHash !== expectedHash) {
         throw providerConflict('local', path, `local file ${path} changed before write`);
       }
-      await options.host.fs.writeFile(path, body);
+      await target.fs.writeFile(target.rel, body, { symlink: 'reject' });
     },
-
     async removeObject(
       section: SectionId,
       path: ObjectPath,
@@ -845,13 +1201,14 @@ export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): 
       if (!isFileSection(section)) {
         throw unsupportedCapability('local', 'delete', `cannot remove whole json section object: ${section}`);
       }
-      const exists = await options.host.fs.exists(path);
+      const target = localTargetOf(options.host, section, path);
+      const exists = await target.fs.exists(target.rel);
       if (!exists) return;
-      const currentHash = hashBytes(new Uint8Array(await options.host.fs.readFile(path)));
+      const currentHash = hashBytes(new Uint8Array(await target.fs.readFile(target.rel)));
       if (currentHash !== expectedHash) {
         throw providerConflict('local', path, `local file ${path} changed before delete`);
       }
-      await options.host.fs.remove(path);
+      await target.fs.remove(target.rel);
     },
   };
 }

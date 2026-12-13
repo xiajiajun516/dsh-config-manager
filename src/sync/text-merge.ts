@@ -410,6 +410,32 @@ function joinTexts(entries: LineEntry[]): string {
 }
 
 /**
+ * 在 base 的 [start, end) 上重建单侧完整内容：把该侧 hunk 逐段套回基线，
+ * hunk 之间与两端没被改动的基线行原样保留。
+ *
+ * 为什么必须有它（BUG-03 / INV-01）：重叠簇里只拼接 `hunk.lines` 会丢掉「一侧仍保留、
+ * 另一侧改/删」的基线行，两侧于是看起来「逐字相同」而被误判收敛，静默删掉用户数据。
+ * hunks 必须按 baseStart 升序、彼此不相交，且都落在 [start, end] 内。
+ */
+function reconstructSpan(base: LineEntry[], hunks: ChangeHunk[], start: number, end: number): LineEntry[] {
+  const out: LineEntry[] = [];
+  let cursor = start;
+  for (const hunk of hunks) {
+    for (let k = cursor; k < hunk.baseStart; k++) {
+      const line = base[k];
+      if (line) out.push(line);
+    }
+    for (const line of hunk.lines) out.push(line);
+    cursor = Math.max(cursor, hunk.baseEnd);
+  }
+  for (let k = cursor; k < end; k++) {
+    const line = base[k];
+    if (line) out.push(line);
+  }
+  return out;
+}
+
+/**
  * 行级三方合并：base→local、base→remote 各自算变更区间，不重叠的全部应用；
  * 重叠区间两侧结果逐字相同 → 收敛为一份，否则冲突（path='line X-Y'）。
  */
@@ -492,10 +518,9 @@ function mergeTextLines(ancestor: string, local: string, remote: string): TextMe
       }
       if (!grew) break;
     }
-    const localLines: LineEntry[] = [];
-    for (let k = i; k <= ai; k++) localLines.push(...localHunks[k]!.lines);
-    const remoteLines: LineEntry[] = [];
-    for (let k = j; k <= bj; k++) remoteLines.push(...remoteHunks[k]!.lines);
+    // 两侧各自的完整片段（含 hunk 之间没被这一侧改动的基线行）——只拼 hunk.lines 会漏行（BUG-03）。
+    const localLines = reconstructSpan(base, localHunks.slice(i, ai + 1), start, end);
+    const remoteLines = reconstructSpan(base, remoteHunks.slice(j, bj + 1), start, end);
     for (let k = cursor; k < start; k++) {
       const line = base[k];
       if (line) out.push(line);

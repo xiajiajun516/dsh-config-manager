@@ -39,3 +39,77 @@
 - **撤销账本硬顺序**：`<syncDir>/v2/ledger/blobs/<hex>` 先写字节 → `<txId>.jsonl` 追加记录 → `<txId>.done` 标记完成；缺 `.done` 整事务不可见（404）。
 - **对象级冲突持久化**：`<syncDir>/v2/conflicts.json` 记录未裁决冲突的三侧摘要，对象收敛成功后自动清除。
 - **可执行契约副本**：见 `tests/conformance/sync-v2-api.test.ts`。
+
+## 4. 对象引用的双域哈希与统一包装栈（BUG-14）
+
+### 4.1 引用上的三个域字段
+
+远端对象引用在 `RemoteObjectRef` 之上多了三个可选字段（`src/sync/v2/security/integrity.ts` 的 `DomainHashRef`，`:60`）：
+
+| 字段 | 取值 | 语义 | 可否当对象身份 |
+| --- | --- | --- | --- |
+| `hashDomain` | `'plaintext' \| 'ciphertext' \| 'chunked'` | 声明 `hash` 落在**哪个域**：明文域、密文域，或分块指针字节（物理域的一种） | 否。它是标签，不是身份 |
+| `logicalHash` | `ContentHash` | **明文域**摘要，恒等于 `read()` 回来字节的摘要 | **是对象身份**（与 `hashDomain: 'plaintext'` 时的 `hash` 同值） |
+| `physicalHash` | `ContentHash` | **物理域**摘要（密文或分块指针 JSON） | 否。只用于 R-02 观测与排障 |
+
+判定口径（`integrity.ts` 的 `compareDomainHash` `:86`、`assertSameHashDomain` `:95`）：
+
+- `hash` **只有**在 `hashDomain === 'plaintext'` 时才是对象身份；`hashDomain` 缺失按明文域处理（历史引用形状；判据在 `executor.ts:335`，写回统一在 `asStackWritten`：`provider-stack.ts:113`）。
+- 比较先看域再看值：跨域即使两个摘要字符串碰巧相等，也返回 `{ "verdict": "mismatch", "reason": "hash-domain-mismatch" }`，不判 `ok`。「碰巧相等」不可依赖。
+- 调用方拿错域是**实现错误**：`assertSameHashDomain` 直接抛 `SyncTransportError`（`kind: "protocol"`、`retryable: false`、`code: "hash-domain-mismatch"`），而不是静默比较。
+
+### 4.2 `listDetailed` 为什么可以只给物理摘要
+
+分块层把所有列举结果降级成物理域引用 `physicalRef(ref, 'chunked')`（`src/sync/v2/providers/chunked-provider.ts:314` 与 `:320`），只保留 `key` / `version` / `physicalHash`。
+
+理由：列举阶段**不读对象字节**。加密或分块对象读一次要解密或逐块拼接，列举只回答「远端那坨字节变了没有」，不该有读放大。
+
+所以消费方要**对象身份**必须走包装栈给的入口（`src/sync/v2/security/provider-stack.ts:221`）：
+
+- `stack.logicalHashOf(ref)` —— 真读一次并算明文域摘要；
+- `stack.readLogical(ref)` —— 一次拿全 `{ bytes, hash }`，供 remote reader / observer 用。
+
+拿 `physicalHash` 去和本地明文摘要比，就是 BUG-14 的原始症状：加密通道上每次都判「永远冲突」。
+
+### 4.3 包装栈的唯一装配点与层序
+
+`composeProviderStack(inner, { objectsPrefix?, encryption?, chunking? })`（`src/sync/v2/security/provider-stack.ts:131`）是**唯一**决定层序与块命名空间的地方。生产侧三个调用点：`host-diff.ts:332`、`host-diff.ts:394`、`runtime.ts:271`（`composeProviderStack` 调用点）。别处不要再直接 `wrapEncryptedProvider` / `wrapChunkedProvider`。
+
+**层序：先分块，后逐块加密。** 代码顺序是先用 `encryption` 包 `inner`、再用 `chunking` 包外层（`provider-stack.ts:145`），因此一次写是「切块 → 每块过加密层 → 各块落远端」，读则反向。
+
+| 项 | 值 | 出处 |
+| --- | --- | --- |
+| 块命名空间根 | `chunks/`（`SYNC_V2_CHUNKS_PREFIX`） | `providers/chunked-provider.ts:43` |
+| 本域实际写入前缀 | `chunks/<domainSegment(keyDomainId)>/` | `providers/chunked-provider.ts:301` |
+| 密钥域 id 缺省派生 | `<provider.id>#<sha256("dcm-sync-v2-chunk-domain-v1:" + id + "\0" + objectsPrefix) 前 8 字节 hex>` | `security/provider-stack.ts:96` |
+| 块名 | 前缀 + `newChunkName()`（不含对象路径与任何摘要） | `providers/chunked-provider.ts:65`、`:424` |
+
+两条可依赖的性质：
+
+- **块名不含明文信息**：块名与对象路径、明文摘要都无关；同一通道不同 `objectsPrefix`、或不同通道，派生出不同密钥域（`security/provider-stack.test.ts:95` 钉住），跨档案不会互相覆盖同一批块。
+- **写回值统一为明文域**：`asStackWritten`（`provider-stack.ts:109`）把包装层给回的引用改写成「`hash` = 明文摘要、物理摘要留 `physicalHash`」，所以上层（`executor` / `writeGuarded`）看见的 `hash` 恒为对象身份。
+
+## 5. `SyncRunResult.landedObjects` 是必填（BUG-02）
+
+`SyncRunResult` 的 `landedObjects` 是**必填**字段（`src/sync/v2/coordinator/sync-group.ts:102` 起）：本轮执行器如实报上来的**逐对象**落地记录合集。
+
+- **分区级 `landed` 只说明「没抛错」，不说明对象层面发生了什么**；推进基线**只认** `landedObjects`。
+- 执行器不上报 = 协议错误，调用方按 `landed-objects-missing` 抛。**绝不把「没上报」当成「本轮零落地」** —— 那会推进出一条没有依据的基线（BUG-02 的原始症状）。
+- 记录形状（`src/sync/v2/coordinator/types.ts:77` 的 `LandedObjectRecord`）：`path` / `action` / `localHash` / `remoteHash`，外加落地后的清单形状面 `size?` / `kind?` / `mode?` / `mtimeMs?`。双侧收敛（`localHash === remoteHash` 且非 null）时 `size` / `kind` 必填，缺失即 fail-closed。
+- `action` 取值（`types.ts:55` 起）：`pushed` / `pulled` / `merged` / `in-sync` / `skipped` / `removed-local` / `removed-remote`。只有「真的处理过」的对象才出现；失败对象不得记成落地。
+- 与执行终态解耦：`execute()` 失败用返回值表达（`status: 'failed'` + `error` + `landedObjects`），**不抛错** —— 抛错会让同分区前面已落地的对象整批失去基线推进资格（`54c54e54` / DD-03）。
+
+## 6. 清单条件写的期望值来自「执行前观测」（BUG-07）
+
+远端清单（`manifest.json`）的写入是**一次 CAS**，期望值取**执行前那次观测**捕获的 `manifestHash`，不是「执行完再读一次远端算出来的 hash」。
+
+- 顺序：`执行器逐对象写入` → `buildRemoteManifest` → `writeGuarded(manifestKey, …, { kind: 'hash', hash: <观测时的 manifestHash> })` → 成功才落本机基线。
+- 为什么不能执行后重读：读与写之间别人可能推进了远端，重读会把「别人的提交」当成自己的期望值，于是**覆盖掉别人的提交**而 CAS 判成功（TOCTOU）。
+- 冲突（412）时按 `sync-channel-v1.md` §2.2 的提交序重试：重观测取新 `manifestHash` 与新清单，用**同一批 `landedObjects` + 同一份 baseline** 重算，最多 3 次；第 3 次仍冲突就原样抛 `conflict`，**不降级成无条件写**。
+- 可观测：`RunPendingReport.manifestCasAttempts`，仅 >1 时出现。
+
+## 7. 加密态透传：`SyncRunInput.encrypted` 与 `manifest.sections[id].encrypted`（BUG-12）
+
+- `SyncRunInput.encrypted` 由运行时按「该通道的加密密码槽位是否有值」填，**不得缺省成 `false`**（赋值点：`runtime.ts:295`）。
+- 它一路透传到分区扫描（`src/sync/v2/engine/section-scan.ts`），决定 `manifest.sections[id].encrypted`。这个字段是**读侧判据**，不是装饰：撤销账本 `activeLocalChange` 的 `event.encrypted` 就取自它（`activeLocalChange` 的加密分支：`runtime.ts:522`）；说成 `false` 会让加密通道的撤销按明文分区记账。
+- 对照：同一分区在明文通道上必须 `encrypted: false`，且远端字节逐字节等于明文；加密通道上远端**任何**对象（含清单）都不得出现明文。这两条已作为正面证据钉在 `tests/sync-v2-redteam-fixes.test.ts`（P0-04 含无密码对照组）。

@@ -300,6 +300,42 @@ react, react/jsx-runtime, react-dom, react-dom/client,
 3. **R7（client seed 表）** —— 影响面 100%，但触发条件是 React 主版本变化，节奏可预测。
 4. **R11 / R12（peer 校验 / `0.2.x`）** —— 一旦触发是「装不上」，比「装上了但坏」更好定位。
 
+### 5.2 `ManifestV2.minTombstoneGeneration` 的双向兼容判定（BUG-04）
+
+判据取自代码，不取设计意图（`src/sync/v2/model/manifest.ts`）。
+
+| 方向 | 情形 | 结论 | 依据 |
+|---|---|---|---|
+| **向后**（新版本读老清单） | 清单缺该字段 | **兼容**，但两侧语义**故意不对称**：**写侧**缺省 = 0 = 我从没淘汰过墓碑（`tombstoneWatermarkOf` `:54`）；**读侧**缺失 = `null` = **水位未知**（`landed-baseline.ts:302` 的 `tombstoneFloorOf`），调用方须按「无法判定是否被截断」保守处理，**绝不得当成 0、不得据此判「墓碑被合法淘汰」** | `validateTombstone` 要求墓碑 `generation ≥ 1`（`:363`），0 落在值域下界之外，故写侧的 0 只可能表示「没淘汰过」 |
+| **向前**（老版本读新清单） | 水位 > 0 时多出一个顶层字段 | **兼容**：老版本按普通对象解析、忽略未知顶层字段，不判 corrupt | `validateManifestV2`（`:220` 起）不因未知顶层字段失败；只有 `schema` / `schemaVersion` / 已知字段形状才进拒绝分支 |
+| **字节兼容** | 水位 = 0 | **逐字节相同**：该字段根本不写出 | `validateManifestV2` 在 0 时返回**不含该键**的对象（`:330`）；`serializeManifestV2` 再显式 `delete`（`:411`） |
+
+结论：**不触发 M5**。加这个字段既不改「旧版本能否读新版本产出的备份」，也不改「新版本能否读旧备份」；只有水位 > 0（确实淘汰过墓碑）时清单多一个字段。至于「字段缺失时到底怎么读」，写侧看 `tombstoneWatermarkOf`（=0）、读侧看 `tombstoneFloorOf`（=`null` = 未知）——**两侧不对称，见第一行**。字段语义与序列化口径见 `sync-channel-v1.md` §2.1。
+
+### 5.3 `settings` / `providers` 的 validate 放宽与 `secrets` 剥离（BUG-16）
+
+v2 的对象字节是「跨机可比」的**身份字节**：单机易变字段必须先剥离再算 hash，否则同一份配置在两台机器上永远判「有改动」，每轮都在同步。两条具体放宽：
+
+| 分区 | 规则 | 出处 |
+| --- | --- | --- |
+| `settings` | `namespaces.<name>.revision` **缺失合法**（身份字节已剥离该字段）；**存在时仍须 number**，否则 validate 报错 | `src/adapters/settings.ts:243-247` |
+| `providers` | `secrets` 在导出与比较时**剥离**（`stripEntry`），不参与相等判定；validate 不再要求它存在 | `src/adapters/providers.ts:37`、`:63`、`:171` |
+
+兼容结论：**向后兼容** —— 老备份带 `revision` / `secrets` 照常读，只是它们不参与身份；**向前兼容** —— 新版本产出的对象缺这两个字段，老版本读到「缺失」按「未知」处理，不得当成 0 或空数组。不触发 M5。
+
+### 5.4 `ObjectEntry.sectionId` 的双向兼容（BUG-06）
+
+字段**已进契约且会落盘**：`ObjectEntry.sectionId?: SectionId`（`contracts.ts:50`，可选），`validateObjectEntry` 校验后**原样保留**（`model/manifest.ts:360-368`），缺失不拒绝整份清单。
+
+| 方向 | 情形 | 结论 | 依据 |
+| --- | --- | --- | --- |
+| **向后**（新版本读老清单） | 对象缺 `sectionId` | **兼容，归属未知**：读侧回退路径前缀判定；**不填默认值**、**不强制升级** | 缺失不拒绝（`manifest.ts:362`）；`ownsObject` 回退（`executor.ts:267-268`） |
+| **向前**（老版本读新清单） | 对象多出 `sectionId` | **兼容**：老版本按未知字段忽略，仍按路径前缀判定 | `validateManifestV2` 不因未知字段失败 |
+| **字节兼容** | 无 `sectionId`（旧清单 / 来源不认识分区） | **逐字节相同**：该键根本不写出 | `landed-baseline.ts:170`、`:247` 的「有才写、没有不写」；`hasOwnProperty === false` 有断言 |
+| **破坏性判断** | —— | **不触发 M5**，但**必须保留回退路径**：删掉回退会让无字段的对象全部「归属未知」 | 同上 |
+
+为什么这个字段是必须的：`pluginData` / `pluginFiles` / `pluginAssets` / `extras` 四个分区的对象根都是同一条 `''`，路径前缀分不开它们；只推 `extras` 会把远端的 `pluginData` 对象当成「本机已删」删掉。字段语义、生产者链与唯一残留见 `sync-channel-v1.md` §2.4。
+
 ---
 
 ## 6. 「什么情况下必须升 major」判定规则

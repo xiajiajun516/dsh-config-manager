@@ -220,7 +220,9 @@ export class ProvidersAdapter implements ConfigAdapter<ProviderExportSection> {
           if (typeof entry.namespace !== 'string' || entry.namespace === '') {
             issues.push({ path: `providers.${route}.namespace`, message: msg('adapter.validate.sourceNamespace'), severity: 'error' });
           }
-          if (typeof entry.revision !== 'number') {
+          // `revision` 缺失 = 未知（v2 身份字节已剥离该单机易变字段，见 BUG-16）：
+          // 不填默认值、不据此推断任何东西；存在则仍必须是数字（乐观锁不认字符串版本号）。
+          if (entry.revision !== undefined && typeof entry.revision !== 'number') {
             issues.push({ path: `providers.${route}.revision`, message: msg('adapter.validate.number', { subject: 'revision' }), severity: 'error' });
           }
         }

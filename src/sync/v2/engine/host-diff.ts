@@ -28,7 +28,9 @@ import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
 import { GIT_V2_DEFAULT_BRANCH } from '../providers/git-provider.ts'
 import type { ContentHash, ObjectPath, SealedBlob, SnapshotCipher, SyncProvider } from '../contracts.ts'
-import { CHANNEL_PASSWORD_KEY_ID, createPasswordSnapshotCipher, wrapEncryptedProvider } from '../security/encrypted-provider.ts'
+import { CHANNEL_PASSWORD_KEY_ID, createPasswordSnapshotCipher } from '../security/encrypted-provider.ts'
+import { composeProviderStack } from '../security/provider-stack.ts'
+import type { ProviderStackEncryption } from '../security/provider-stack.ts'
 import { SyncV2SourceError } from './sources.ts'
 import { createLocalDiffDeps } from './local-diff-deps.ts'
 import type { SyncV2DiffSource } from './port.ts'
@@ -283,6 +285,24 @@ export interface HostRemoteReaderOptions {
   readonly providerFactory?: (spec: ProviderSpec) => SyncProvider
 }
 
+/**
+ * 通道加密参数（缺省 = 明文通道）。
+ *
+ * 密码只经 `resolveHostChannelCipher` 在内存派生，绝不落盘/回显；返回 `undefined` 既表示
+ * 「通道没加密」，也表示「配了加密槽位但取不到密码」—— 调用点按自己的语义区分（远端读取
+ * 用前者当明文、后者返回 `null` 不猜）。
+ */
+async function channelEncryption(
+  options: SyncV2HostDiffOptions,
+): Promise<ProviderStackEncryption | undefined> {
+  const resolved = await resolveHostChannelCipher({
+    syncDir: options.syncDir,
+    credentials: options.credentials,
+    ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
+  })
+  return resolved === null ? undefined : { cipher: resolved.cipher, keyId: resolved.keyId }
+}
+
 function sha256Prefixed(bytes: Uint8Array): ContentHash {
   return `sha256:${createHash('sha256').update(bytes).digest('hex')}`
 }
@@ -301,16 +321,19 @@ export function createHostRemoteReader(options: HostRemoteReaderOptions): HostRe
     if (config === null) return null
     const encrypted = await channelEncrypted(config, options.credentials, options)
     const spec = await specOf(config, options.credentials, options)
-    let provider = factory(spec)
+    // BUG-14：与运行时同一套栈（`chunked → encrypted → inner`）。这里少叠分块层，
+    // >16 MiB 的对象就永远读不回来；层序叠反则密文摘要与明文摘要互换，`hasObject` 恒判 false。
+    let encryption: ProviderStackEncryption | undefined
     if (encrypted) {
-      const resolvedCipher = await resolveHostChannelCipher({
-        syncDir: options.syncDir,
-        credentials: options.credentials,
-        ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
-      })
-      if (resolvedCipher === null) return null
-      provider = wrapEncryptedProvider(provider, resolvedCipher.cipher, resolvedCipher.keyId)
+      encryption = await channelEncryption(options)
+      // 配了加密槽位却取不到密码 ⇒ 如实「读不了」，绝不用明文通道去猜。
+      if (encryption === undefined) return null
     }
+    const stack = composeProviderStack(factory(spec), {
+      ...(encryption === undefined ? {} : { encryption }),
+      chunking: true,
+    })
+    const provider = stack.provider
     if (typeof provider.connect === 'function') {
       await provider.connect()
     }
@@ -362,37 +385,25 @@ export async function makeHostDiffDeps(
 
   const observeRemoteFacts = async (): Promise<RemoteObservation> => {
     const spec = await specOf(config, options.credentials, options)
-    const provider = factory(spec)
-    const source = provider as unknown as {
-      id: string
-      connect?: () => Promise<void>
-      listDetailed?: (prefix: string) => Promise<unknown>
-      read: SyncProvider['read']
-    }
-    if (typeof source.listDetailed !== 'function') {
+    const inner = factory(spec)
+    if (typeof (inner as { listDetailed?: unknown }).listDetailed !== 'function') {
       throw new SyncV2SourceError('provider-unavailable', `channel=${config.transport} reason=no-list-detailed`)
     }
+    // BUG-14：差异预览与运行时必须看**同一份**清单 —— 观测吃同一个栈，`chunks/*` 才不进清单。
+    const encryption = encrypted ? await channelEncryption(options) : undefined
+    const stack = composeProviderStack(inner, {
+      ...(encryption === undefined ? {} : { encryption }),
+      chunking: true,
+    })
+    const provider = stack.provider
+    const openSealed: ((blob: SealedBlob) => Promise<Uint8Array>) | undefined =
+      encryption === undefined ? undefined : (blob) => encryption.cipher.open(blob)
     let remote: RemoteObservation
     try {
       // P1-03：WebDAV / Gist 凭据在 connect() 中预取，调用前未 connect 会丢失 Authorization 头。
-      if (typeof source.connect === 'function') {
-        await source.connect()
-      }
-      const resolvedCipher = encrypted
-        ? await resolveHostChannelCipher({
-          syncDir: options.syncDir,
-          credentials: options.credentials,
-          ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
-        })
-        : null
-      const openSealed: ((blob: SealedBlob) => Promise<Uint8Array>) | undefined =
-        resolvedCipher === null ? undefined : (blob) => resolvedCipher.cipher.open(blob)
+      await provider.connect()
       remote = await observeRemote({
-        source: {
-          id: source.id,
-          listDetailed: source.listDetailed.bind(source) as never,
-          read: source.read.bind(source),
-        },
+        source: provider,
         capabilities: observerCapabilitiesOf(provider),
         ...(openSealed === undefined ? {} : { openSealed }),
       })

@@ -15,11 +15,15 @@ import {
   TASK_JOURNAL_FILE,
   TASK_METADATA_MAX_BYTES,
   TASK_PAYLOAD_MAX_STRING_LENGTH,
+  TASK_RECOVERY_DEFERRED_PREFIX,
   TASK_SNAPSHOT_FILE,
   TaskQueueError,
 } from './task-queue.ts';
-import type { TaskBackoffPolicy, TaskQueueOptions } from './task-queue.ts';
+import type { TaskBackoffPolicy, TaskQueueOptions, RecoveryLockGuard } from './task-queue.ts';
 import type { SyncTask } from '../contracts.ts';
+import { SYNC_V2_QUEUE_RECOVER_OP, getSyncV2Queue } from '../engine/queue-registry.ts';
+import { EnvironmentLockUnavailableError, runWithMutationLock } from '../../../utils/env-lock.ts';
+import type { MutationLockPort } from '../../../utils/env-lock.ts';
 
 const BASE_MS = Date.parse('2026-12-02T10:00:00.000Z');
 
@@ -56,29 +60,180 @@ async function makeQueue(opts: { backoff?: Partial<TaskBackoffPolicy> } = {}): P
   };
 }
 
-test('重启恢复：running 任务经 recover() 回到 queued，attempts 跨重启保留', async () => {
+/**
+ * 首开回收守卫（BUG-09）：真跑 `runWithMutationLock` + 假端口。
+ *
+ * 为什么不用直通 `(run) => run()`：那样「自愈必须在写入门内」这条不变量在测试里根本不存在，
+ * 实现把守卫去掉也照样绿。假端口只替代「锁宿主」，写入门本身是真的。
+ */
+function recoveryGuard() {
+  const ops: string[] = [];
+  const token = { tokenId: 'tok-recovery', managerId: 'test-manager', instanceId: 'test-instance', acquiredAt: 1 };
+  const port: MutationLockPort = {
+    async acquire(opts) {
+      ops.push(opts.op);
+      return { state: 'ACQUIRED', token };
+    },
+    async release() {
+      // no-op：本用例只关心「进没进过门」
+    },
+    validate(value): value is typeof token {
+      return value === token;
+    },
+  };
+  const guard = async <T>(run: () => Promise<T>): Promise<T> =>
+    await runWithMutationLock(port, { op: 'sync-v2-queue-recover' }, run);
+  return { guard, ops, port };
+}
+
+test('重启恢复：上一进程遗留的 running 在首次载入即回收，attempts 跨重启保留（recover() 仍幂等）', async () => {
   const { open } = await makeQueue();
+  const { guard } = recoveryGuard();
   const first = open();
   const enqueued = await first.enqueue(taskInput('k-restart'));
   const claimed = await first.claim();
   assert.equal(claimed?.id, enqueued.id);
   assert.equal(claimed?.state, 'running');
 
-  // 模拟进程被杀：新实例读同一目录
-  const second = open();
-  const stillRunning = await second.list({ state: 'running' });
-  assert.equal(stillRunning.length, 1, '重启后必须还能看见崩溃时在跑的任务');
-  assert.equal(stillRunning[0]?.attempts, 1);
-
-  await second.recover();
-  assert.equal((await second.list({ state: 'running' })).length, 0);
+  // 模拟进程被杀：新实例读同一目录。**不调 recover()** —— BUG-09 的判据正是「没人调它也得自愈」，
+  // 旧版这条用例先断言「重启后还能看见 running」再手工 recover()，等于把缺陷写成了期望值。
+  const second = open({ withRecoveryLock: guard });
+  assert.equal(
+    (await second.list({ state: 'running' })).length,
+    0,
+    '僵尸 running 必须在首次载入就收回 queued（生产里 0 处调 recover()，否则该分区永久死锁）',
+  );
   const requeued = await second.list({ state: 'queued' });
   assert.equal(requeued.length, 1);
+  assert.equal(requeued[0]?.attempts, 1, 'attempts 必须跨重启保留（重复崩溃仍会触顶）');
   assert.equal(requeued[0]?.nextAttemptAt, undefined, '崩溃不是失败，不该继承退避');
+
+  // 显式 recover() 保留且幂等：自愈过的盘面不得被第二次改写。
+  await second.recover();
+  assert.equal((await second.list({ state: 'queued' })).length, 1);
 
   const reclaimed = await second.claim();
   assert.equal(reclaimed?.id, enqueued.id);
   assert.equal(reclaimed?.attempts, 2, 'attempts 必须跨重启累计');
+});
+
+test('BUG-09 崩溃自愈：强杀留下的 running 在首次打开即回收，无需任何人调 recover()（PROBE-08 反向断言）', async () => {
+  const { dir, open } = await makeQueue();
+  const { guard, ops: lockOps } = recoveryGuard();
+  const crashed = open();
+  const enqueued = await crashed.enqueue(taskInput('k-zombie'));
+  const claimed = await crashed.claim();
+  assert.equal(claimed?.state, 'running');
+
+  // 新实例 = 重启后的进程。只做一次读，不调 recover()。
+  const revived = open({ withRecoveryLock: guard });
+  const visible = await revived.list();
+  assert.deepEqual(
+    visible.map((task) => task.id),
+    [enqueued.id],
+    '重启后任务必须在册，不能被静默丢弃',
+  );
+  assert.equal(visible[0]?.state, 'queued', '僵尸 running 必须在载入时归位 queued');
+  assert.equal((await revived.list({ state: 'running' })).length, 0, '归位后不得残留 running');
+  const anchor = await revived.get(enqueued.id);
+  assert.equal(anchor?.claimedAt, undefined, '在飞锚点必须清掉，否则 UI 仍显示「正在跑」');
+  assert.equal(anchor?.attempts, 1);
+
+  // 账本里必须留下可回放的自愈事件（诊断接口按账本读「发生过什么」）。
+  const journal = await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8');
+  const ops = journal
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => (JSON.parse(line) as { op: string }).op);
+  assert.ok(ops.includes('recover'), `自愈必须写进账本，实际 ops=${ops.join(',')}`);
+  assert.deepEqual(lockOps, ['sync-v2-queue-recover'], '自愈必须在跨进程写入门内做一次（不是裸写账本）');
+
+  // 下一轮能真的取到它 —— 死锁解除的行为判据（不是「字段看起来对」）。
+  const next = await revived.claim();
+  assert.equal(next?.id, enqueued.id, '自愈后下一轮必须能取到同一条任务');
+  assert.equal(next?.attempts, 2);
+});
+
+test('BUG-09 机制自足：未注入锁端口也要回收（否则「谁忘了接线」就是缺陷复发）', async () => {
+  const { open } = await makeQueue();
+  const crashed = open();
+  const enqueued = await crashed.enqueue(taskInput('k-no-port'));
+  await crashed.claim();
+
+  // 生产的 `assemble` 只构造不注入；那时锁由上层 `sync-v2-run` 的门持有。
+  // 队列不许因为「没人给我端口」就放着僵尸不动。
+  const booted = open();
+  const revived = await booted.claim();
+  assert.equal(revived?.id, enqueued.id, '未注入端口时也必须自愈，否则 BUG-09 原样复发');
+  assert.equal(revived?.attempts, 2);
+  assert.equal(booted.lastRecoveryDeferral, null);
+});
+
+test('BUG-09 锁被别处持有：不裸写账本、只记 deferred；下一次 claim 持锁后自愈', async () => {
+  const { dir, open } = await makeQueue();
+  const crashed = open();
+  const enqueued = await crashed.enqueue(taskInput('k-late-lock'));
+  await crashed.claim();
+
+  const { guard } = recoveryGuard();
+  let locked = true;
+  const gated: RecoveryLockGuard = async (run) => {
+    if (locked) throw new EnvironmentLockUnavailableError('sync-v2-queue-recover', 'locked');
+    return await guard(run);
+  };
+
+  const booted = open({ withRecoveryLock: gated });
+  assert.equal(
+    (await booted.list({ state: 'running' })).length,
+    1,
+    '锁不在手上时不许裸写账本：残留先按原样保留',
+  );
+  assert.equal(booted.lastRecoveryDeferral, 'locked', '推迟原因必须可诊断（不能静默不动）');
+  assert.equal(await booted.claim(), null, '未自愈时 claim 拿不到它 —— 这正是 BUG-09 的死锁形态');
+
+  // 下一轮拿到锁：claim 前必须自己把僵尸捞回来。
+  locked = false;
+  const revived = await booted.claim();
+  assert.equal(revived?.id, enqueued.id, '持锁后的第一轮必须自愈并取到僵尸任务');
+  assert.equal(revived?.attempts, 2);
+  assert.equal(booted.lastRecoveryDeferral, null, '自愈成功后推迟痕迹必须清掉');
+
+  const journal = await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8');
+  assert.ok(
+    journal.includes(TASK_RECOVERY_DEFERRED_PREFIX),
+    '推迟过的痕迹要写进账本（生产上「为什么这轮没自愈」只有账本能回答）',
+  );
+});
+
+test('BUG-09 journal 残行修复：崩溃留下的末尾半行被截掉，后续追加不得被粘成中间坏行', async () => {
+  const { dir, open } = await makeQueue();
+  const journalPath = path.join(dir, TASK_JOURNAL_FILE);
+  const first = open();
+  const seeded = await first.enqueue(taskInput('k-tail'));
+
+  // 崩溃现场：一条完整事件 + 末尾半行（**没有**换行结尾）。追加写在崩溃瞬间被切断就是这样。
+  await fs.appendFile(journalPath, '{"seq":999,"at":"2026-12-02T10:00:01.000Z","op":"claim","ta', 'utf8');
+
+  const second = open();
+  const loaded = await second.list();
+  assert.deepEqual(
+    loaded.map((task) => task.id),
+    [seeded.id],
+    '半行事件要丢弃，但快照里已有的任务一条都不能丢',
+  );
+
+  // 关键：残行必须被截掉。否则下一次追加会粘成 `{半行}{新行}`，那一行落在**中间**，
+  // 下次载入就是 queue-corrupt —— 队列再也打不开。
+  await second.enqueue(taskInput('k-after-repair'));
+  const third = open();
+  const after = await third.list();
+  assert.equal(after.length, 2, '修好残行后重新打开必须能读全账本');
+
+  const text = await fs.readFile(journalPath, 'utf8');
+  assert.ok(text.endsWith('\n'), '账本必须以完整行结尾（否则下一次追加又会被粘）');
+  for (const line of text.split('\n').filter((row) => row !== '')) {
+    assert.doesNotThrow(() => JSON.parse(line), `每一行都必须是完整 JSON：${line.slice(0, 48)}`);
+  }
 });
 
 test('重复入队合并：同 idempotencyKey 只留一条，优先级取更高、payload 取最新', async () => {
@@ -205,7 +360,7 @@ test('顺序：优先级升序（0 最高），同优先级按 createdAt FIFO', 
   assert.deepEqual(order, [urgent.id, lowFirst.id, lowSecond.id]);
 });
 
-test('账本回放：快照丢失后仍能从 journal 重建 running 任务', async () => {
+test('账本回放：快照丢失后仍能从 journal 重建任务（回放证据取 claim 事件，不靠状态字符串）', async () => {
   const { dir, open } = await makeQueue();
   const first = open();
   const enqueued = await first.enqueue(taskInput('replay'));
@@ -214,8 +369,10 @@ test('账本回放：快照丢失后仍能从 journal 重建 running 任务', as
   await fs.rm(path.join(dir, TASK_SNAPSHOT_FILE));
   const second = open();
   const rebuilt = await second.get(enqueued.id);
-  assert.equal(rebuilt?.state, 'running', '快照丢了不代表事件丢了');
-  assert.equal(rebuilt?.attempts, 1);
+  assert.ok(rebuilt !== null, '快照丢了不代表事件丢了：任务必须能从账本重建出来');
+  assert.equal(rebuilt?.attempts, 1, '回放证据是 claim 事件里的 attempts');
+  // 载入即自愈（BUG-09）会把回放出来的 running 归位 queued —— 这不属于回放语义，由自愈用例钉。
+  assert.equal(rebuilt?.state, 'queued', '回放出来的僵尸 running 在首开就被归位');
 });
 
 test('账本中间坏行：拒绝加载，绝不当空队列继续跑', async () => {
@@ -722,4 +879,115 @@ test('A3：任务入队后立刻可 claim（行为断言：queued 可见 / 无�
   assert.equal(claimed.state, 'running', 'claim 即转 running');
 
   await fs.rm(dir, { recursive: true, force: true });
+});
+
+
+/* ------------------------------------------------------------------ queue-registry 集成：生产唯一构造点 */
+
+/**
+ * 假 lock 端口：替代「锁宿主」，门本身仍是真 `runWithMutationLock`（由 registry 自己进）。
+ * `held` 断言防止「自愈在锁内再抢一次锁」——那在生产上就是自己把自己挡死。
+ */
+function fakeLockPort(options: { readonly holding?: boolean } = {}) {
+  const ops: string[] = [];
+  let held = false;
+  const token = { tokenId: 'tok-registry', managerId: 'test-manager', instanceId: 'test-instance', acquiredAt: 1 };
+  const port: MutationLockPort & { readonly isHolding?: boolean } = {
+    // `isHolding = true` 模拟「本进程已经在 sync-v2-run 的写入门内」：
+    // registry 必须直通执行，不许再 acquire（再 acquire 会被自己挡成 LOCKED）。
+    ...(options.holding === true ? { isHolding: true } : {}),
+    async acquire(opts) {
+      assert.equal(held, false, '不得重复 acquire（自愈不许在锁内再抢一次锁）');
+      held = true;
+      ops.push(opts.op);
+      return { state: 'ACQUIRED', token };
+    },
+    async release() {
+      held = false;
+    },
+    validate(value): value is typeof token {
+      return value === token;
+    },
+  };
+  return { port, ops };
+}
+
+test('BUG-09 queue-registry 集成：生产唯一构造点首次打开即回收僵尸任务（自愈由 registry 自己进写入门）', async () => {
+  const syncDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-v2-queue-registry-'));
+  const queueDir = path.join(syncDir, 'v2');
+
+  // 上一个进程：入队 + claim 之后被强杀。用同目录的直连实例伪造那份盘面。
+  const crashed = new PersistentTaskQueue({ dir: queueDir, now: () => BASE_MS });
+  const enqueued = await crashed.enqueue(taskInput('registry-zombie'));
+  const killed = await crashed.claim();
+  assert.equal(killed?.state, 'running');
+
+  const { port, ops } = fakeLockPort();
+  const queue = getSyncV2Queue(syncDir, { mutationLock: port });
+  const tasks = await queue.list();
+
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0]?.id, enqueued.id);
+  assert.equal(tasks[0]?.state, 'queued', 'getSyncV2Queue 首次打开必须自己把僵尸 running 回收');
+  assert.deepEqual(ops, [SYNC_V2_QUEUE_RECOVER_OP], '自愈必须在跨进程写入门内做一次');
+  assert.equal(getSyncV2Queue(syncDir), queue, '同一 syncDir 必须复用同一个实例（单写者）');
+
+  await fs.rm(syncDir, { recursive: true, force: true });
+});
+
+test('BUG-09 journal 尾行完整但缺换行 ⇒ 补换行而不是截断（合法事件不得凭「缺换行」被丢）', async () => {
+  const { dir, open } = await makeQueue();
+  const journalPath = path.join(dir, TASK_JOURNAL_FILE);
+
+  const first = open();
+  const enqueued = await first.enqueue(taskInput('k-tail-newline'));
+  await first.claim(); // 最后一条事件是 claim
+
+  // 崩溃现场：JSON 完整，只有结尾 `\n` 没落盘；同时删掉快照，让账本成为唯一真源。
+  const text = await fs.readFile(journalPath, 'utf8');
+  assert.ok(text.endsWith('\n'));
+  await fs.writeFile(journalPath, text.slice(0, -1));
+  await fs.rm(path.join(dir, TASK_SNAPSHOT_FILE), { force: true });
+
+  const second = open();
+  // 载入即自愈：尾行被保留 ⇒ 回放出 running ⇒ 再被首开回收成 queued。
+  // attempts=1 就是「这一行真的被回放了」的行为判据 —— 截断派会读到 0。
+  const anchor = await second.get(enqueued.id);
+  assert.equal(anchor?.attempts, 1, '尾行的 claim 事件必须被回放（不许凭「缺换行」丢掉合法状态变更）');
+  assert.equal(anchor?.state, 'queued', '回放到 running 后由首开自愈归位');
+  assert.ok((await fs.readFile(journalPath, 'utf8')).endsWith('\n'), '修复方式是补一个换行');
+
+  // ↑ 这一条 endsWith 只是代理判据，**单独不可信**：首开自愈会追一条 `recover` 行，
+  // 它自带 `\n`，于是「没补换行」的文件也以换行结尾（实测：关掉修复这条断言照样绿）。
+  // 真正的判据是「下一次追加没有被粘成中间行」——那才是用户可见的故障
+  // （粘出来的 `{claim}{recover}` 落在中间，再打开就是 queue-corrupt，队列永久打不开）。
+  await second.enqueue(taskInput('k-tail-newline-next'));
+  const third = open();
+  const rows = await third.list();
+  assert.equal(rows.length, 2, '粘行时这里会抛 queue-corrupt —— 两次入队都必须读得回来');
+  const repaired = await fs.readFile(journalPath, 'utf8');
+  for (const line of repaired.split('\n').filter((row) => row !== '')) {
+    assert.doesNotThrow(() => JSON.parse(line), `每一行都必须是完整 JSON（粘行即是坏行）：${line.slice(0, 48)}`);
+  }
+
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('BUG-09 queue-registry：本进程已持锁（isHolding）时直通执行、不再 acquire —— 否则 sync-v2-run 门内自锁', async () => {
+  const syncDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-v2-queue-registry-held-'));
+  const queueDir = path.join(syncDir, 'v2');
+
+  const crashed = new PersistentTaskQueue({ dir: queueDir, now: () => BASE_MS });
+  const enqueued = await crashed.enqueue(taskInput('registry-held'));
+  await crashed.claim();
+
+  const { port, ops } = fakeLockPort({ holding: true });
+  const queue = getSyncV2Queue(syncDir, { mutationLock: port });
+  const tasks = await queue.list();
+
+  assert.equal(tasks[0]?.id, enqueued.id);
+  assert.equal(tasks[0]?.state, 'queued', '已经在写入门内时也必须回收（门内的写仍在锁内）');
+  assert.deepEqual(ops, [], '已在锁内不许再 acquire：再抢会把自己挡成 LOCKED，僵尸永久回收不了');
+
+  await fs.rm(syncDir, { recursive: true, force: true });
 });

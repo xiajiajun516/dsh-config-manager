@@ -120,6 +120,12 @@ export interface RunPendingOptions {
   /** 单条 PASS 任务落地后的异步收尾钩子（写基线/墓碑等）；抛错则该任务按失败记账，绝不假装完成。 */
   readonly onTaskSuccess?: (task: SyncTask, result: SyncRunResult) => Promise<void>;
   /**
+   * 把「PASS 任务的完成」推迟给调用方（BUG-08）：给了这个回调就**不**立刻 `queue.complete`，
+   * 由调用方在远端清单 CAS 提交成功之后再完成。清单没提交却把任务记成 done，
+   * 会让「任务成功、远端没接受」这种半写状态再也无法被发现。
+   */
+  readonly deferCompletion?: (taskId: string) => void;
+  /**
    * 把「本任务的进度通道」接到执行器上，返回清理函数（runPending 在该任务结束后调用）。
    *
    * 为什么是这个形状：执行器只认一个 `onProgress` 回调（D4），但它不知道自己在跑哪条任务；
@@ -141,6 +147,11 @@ export interface RunPendingReport {
   readonly stopped: 'idle' | 'limit' | 'aborted';
   /** 仅当本轮为 pull 且远端尚未初始化 v2 清单（`remote.status === 'missing'`）时置 true，供前端平滑回退到 v1 合并向导。 */
   readonly remoteMissing?: boolean;
+  /**
+   * 远端清单 CAS 的实际尝试次数（BUG-08）；仅 >1（发生过冲突重试）时出现。
+   * 留给 R4 崩溃注入与诊断：重试是收敛行为，不是错误，但必须可观测。
+   */
+  readonly manifestCasAttempts?: number;
 }
 
 /** 默认单轮上限。做成常量而不是散落魔数：调用方可用 `maxTasks` 覆盖。 */
@@ -295,7 +306,10 @@ export async function runPending(
       if (failure === null) {
         await options.onTaskSuccess?.(task, result);
         // 被取消的任务不记成功：队列已是 `cancelled`，这里只是不把异常抛出去。
-        if (await settle(() => queue.complete(task.id))) succeeded += 1;
+        if (options.deferCompletion !== undefined) {
+          options.deferCompletion(task.id);
+          succeeded += 1;
+        } else if (await settle(() => queue.complete(task.id))) succeeded += 1;
       } else if (isAborted(options.signal)) {
         // 中止被报成 verdict 失败（执行器把剩下的对象记成 failed 而不是抛）：同样是取消，
         // 不能记进 failed —— 否则界面先弹「同步失败」再弹「已取消」。

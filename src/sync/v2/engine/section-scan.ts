@@ -12,7 +12,7 @@
  * 同步组落地后再补。
  */
 import type { ConfigAdapter, ExportOptions, ExportSection, HostContext } from '../../../core/types.ts'
-import type { SectionId } from '../../../schema/types.ts'
+import type { FilesSection, SectionId } from '../../../schema/types.ts'
 import { isFileSection, jsonPathOf } from '../../../schema/section-registry.ts'
 import { assertPluginDataSectionBytes, PLUGIN_DATA_SYNC_MAX_BYTES } from '../../plugin-data-limit.ts'
 import { resolveHomeBase } from '../migrate/home-base.ts'
@@ -89,6 +89,16 @@ export interface SectionScanOptions extends SectionScanHost {
   readonly includeItems?: Partial<Record<SectionId, string[]>>
   /** pluginData 分区字节上限；缺省 {@link PLUGIN_DATA_SYNC_MAX_BYTES}（测试用来压低阈值）。 */
   readonly pluginDataMaxBytes?: number
+  /**
+   * 本次同步通道是否加密（`SyncRunInput.encrypted` 原样透传，BUG-12）。
+   *
+   * 为什么必须透传：分区面交出的字节就是**落盘字节**，加密通道下它是密文；面上一律写死
+   * `encrypted: false` 会让 `manifest.sections[id].encrypted` 说假话，撤销账本就按「这是明文」
+   * 把解密后的明文字节写进 `v2/ledger/blobs/`（R-02 安全门因此恒不触发）。
+   *
+   * 缺省 `false` = 改造前行为（未加密通道）。
+   */
+  readonly encrypted?: boolean
 }
 
 interface SectionFiles {
@@ -120,11 +130,97 @@ function canonicalizeJsonValue(value: unknown): unknown {
   return out
 }
 
+/**
+ * JSON 分区里「同一份内容、不同机器必然不同」的**观测字段**（BUG-16）：
+ * - `revision`：本机乐观锁计数，每次本机写入自增，跨设备毫无可比性；
+ * - `secrets`：本机密钥槽观测（`[{ path, set }]`，`set` 是本机是否已配置）。
+ *
+ * 不剥离的后果是**哈希漂移**：两台机器值一模一样，v2 对象 hash 却不同 ⇒ 每轮都判「本地有改动」，
+ * push/pull 无限循环、并把同一份配置算成假冲突。
+ *
+ * 剥离方式是**删字段**而不是填默认值：`revision: 0` 是伪造一个本机从未观测到的值，
+ * 读侧无法区分「没见过」与「真的是 0」（缺失 = 未知，绝不猜）。为此 `settings.validate`
+ * 已放宽为「`revision` 缺省合法、存在则必须是数字」（同队改动，见该文件注释）。
+ *
+ * 为什么按**形状**判而不是按名字全删：providers 的记录是 `{ route, namespace, revision,
+ * secrets, ...provider 配置, raw }` 展开而来，用户配置里同名的键是**真实内容**，
+ * 只有在它长得像观测字段（数字 / `{path,set}` 数组）时才剥离。
+ *
+ * 覆盖两个分区组：`namespaces[*]`（settings / ui）与 `providers[*]`（providers）。两边的
+ * `validate()` 都按同一口径放宽为「`revision` 缺省合法、存在则必须是数字」。
+ */
+function stripVolatileRecordField(record: unknown): unknown {
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) return record
+  const source = record as Record<string, unknown>
+  let out: Record<string, unknown> | null = null
+  const secrets = source.secrets
+  const looksLikeObservation = secrets === undefined
+    || (Array.isArray(secrets) && secrets.every((entry) => entry === null || typeof entry === 'object'))
+  if (typeof source.revision === 'number') {
+    out = { ...(out ?? source) }
+    delete out.revision
+  }
+  if (secrets !== undefined && looksLikeObservation) {
+    out = { ...(out ?? source) }
+    delete out.secrets
+  }
+  return out ?? record
+}
+
+/**
+ * 身份投影：只作用于 settings/ui 的 `namespaces[*]` 与 providers 的 `providers[*]` 记录。
+ *
+ * 绝不递归进 `value` / `raw`：用户配置里同名的 `revision`、`secrets` 键是**真实内容**，
+ * 按名字全局清洗会把用户数据改掉（这类「为了对齐哈希而改内容」比漂移更严重）。
+ */
+function projectJsonIdentity(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+  const source = value as Record<string, unknown>
+  let out: Record<string, unknown> | null = null
+  for (const groupKey of ['namespaces', 'providers'] as const) {
+    const group = source[groupKey]
+    if (group === null || typeof group !== 'object' || Array.isArray(group)) continue
+    out ??= { ...source }
+    out[groupKey] = Object.fromEntries(
+      Object.entries(group as Record<string, unknown>)
+        .map(([name, record]) => [name, stripVolatileRecordField(record)]),
+    )
+  }
+  return out ?? value
+}
+
 const UTF8_ENCODER = new TextEncoder()
 
-/** 把 JSON 分区数据编成确定性 UTF-8 字节（2 空格缩进 + 尾换行，便于字段级与行级合并）。 */
+/**
+ * 把 JSON 分区数据编成确定性 UTF-8 字节（2 空格缩进 + 尾换行，便于字段级与行级合并）。
+ *
+ * 这里同时是 **v2 身份字节**的唯一出口：导出载荷、执行器写前复核（`applyJsonSectionPayload`）、
+ * 恢复 side 的 noop 判定（`host-restore`）都走它。三处必须同域，否则「本机当前 hash」与
+ * 「远端对象 hash」永远不相等，落地判定就失效 —— 因此易变字段剥离必须落在这一层（BUG-16）。
+ */
 export function canonicalJsonBytes(value: unknown): Uint8Array {
-  return UTF8_ENCODER.encode(`${JSON.stringify(canonicalizeJsonValue(value), null, 2)}\n`)
+  return UTF8_ENCODER.encode(`${JSON.stringify(canonicalizeJsonValue(projectJsonIdentity(value)), null, 2)}\n`)
+}
+
+/**
+ * 一次 `ExportSection` 里真正的文件条目（BUG-01）。
+ *
+ * 事实源是 `data.files`：`FileCollectionAdapter.export()` 返回
+ * `{ sectionId, data: { version: 1, files: [...] }, counts, warnings }`，ZIP 打包侧
+ * （`core/exporter.ts`）也是从 `section.data.files` 取的。顶层可选字段 `ExportSection.files`
+ * 在生产里**没有任何生产者**：只读它等于把所有文件类分区扫成 0 文件 —— 有基线时还会被 diff
+ * 判成「本机把这些文件都删了」，进而批量删除远端对象。因此以 `data.files` 为准，
+ * 顶层字段只作旧调用方 / 手工构造载荷的兼容回退（两者都缺 = 真的没有文件）。
+ */
+function fileEntriesOf(exported: ExportSection<unknown>): readonly { relativePath: string; data: Uint8Array }[] {
+  const data = exported.data as Partial<FilesSection> | null | undefined
+  const fromPayload = data !== null && typeof data === 'object' && Array.isArray(data.files) ? data.files : undefined
+  const legacy = exported.files
+  if (fromPayload === undefined) return legacy ?? []
+  if (legacy === undefined || legacy.length === 0) return fromPayload
+  // 两个位置都有条目（手工构造的载荷）：载荷是事实源，顶层只补载荷里没有的路径。
+  const seen = new Set(fromPayload.map((entry) => entry.relativePath))
+  return [...fromPayload, ...legacy.filter((entry) => !seen.has(entry.relativePath))]
 }
 
 /** 从一次 `adapter.export()` 提取该分区的全部 v2 对象（文件类 + JSON 类统一口径）。 */
@@ -134,14 +230,14 @@ export function extractSectionObjects(
 ): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>()
   if (isFileSection(sectionId)) {
-    for (const entry of exported.files ?? []) files.set(entry.relativePath, entry.data)
+    for (const entry of fileEntriesOf(exported)) files.set(entry.relativePath, entry.data)
     return files
   }
   const jsonPath = jsonPathOf(sectionId)
   if (jsonPath !== null && exported.data !== undefined) {
     files.set(jsonPath, canonicalJsonBytes(exported.data))
   }
-  for (const entry of exported.files ?? []) {
+  for (const entry of fileEntriesOf(exported)) {
     if (!files.has(entry.relativePath)) files.set(entry.relativePath, entry.data)
   }
   return files
@@ -180,6 +276,8 @@ export interface SectionSurfaceOptions {
   readonly includeItems?: Partial<Record<SectionId, string[]>>
   /** 同 {@link SectionScanOptions.pluginDataMaxBytes}。 */
   readonly pluginDataMaxBytes?: number
+  /** 同 {@link SectionScanOptions.encrypted}（执行器侧必须与扫描侧同域，否则两边对同一分区说法不一致）。 */
+  readonly encrypted?: boolean
 }
 
 /**
@@ -200,6 +298,7 @@ export function makeSectionSurfaceOf(
   const adapterById = new Map<SectionId, ConfigAdapter<unknown>>()
   for (const adapter of options.adapters) adapterById.set(adapter.id, adapter)
   const pluginDataMaxBytes = options.pluginDataMaxBytes ?? PLUGIN_DATA_SYNC_MAX_BYTES
+  const encrypted = options.encrypted === true
 
   const filesOf = async (adapter: ConfigAdapter<unknown>): Promise<Map<string, Uint8Array>> => {
     const scope = options.scope === undefined ? undefined : await options.scope()
@@ -220,7 +319,7 @@ export function makeSectionSurfaceOf(
     }
     return {
       section,
-      encrypted: false,
+      encrypted,
       listRelPaths: async () => [...(await getFiles()).keys()],
       readBytes: async (relativePath: string) => {
         const bytes = (await getFiles()).get(relativePath)
@@ -244,6 +343,8 @@ export function makeSectionScanLocal(
   options: SectionScanOptions,
 ): (groupId: string | null) => Promise<LocalScanResult> {
   const deviceId = options.deviceId ?? 'local-device'
+  // 通道加密态（BUG-12）：manifest.sections[id].encrypted 必须由它决定，不是默认 false。
+  const encrypted = options.encrypted === true
 
   return async (_groupId: string | null): Promise<LocalScanResult> => {
     const scope = options.scope === undefined ? undefined : await options.scope()
@@ -259,7 +360,7 @@ export function makeSectionScanLocal(
     for (const [section, sectionFiles] of collected) {
       surfaces.set(section, {
         section,
-        encrypted: false,
+        encrypted,
         listRelPaths: async () => [...sectionFiles.files.keys()],
         readBytes: async (relativePath: string) => {
           const bytes = sectionFiles.files.get(relativePath)

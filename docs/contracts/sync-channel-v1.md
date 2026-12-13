@@ -65,6 +65,110 @@ git 通道在**同一次提交**里额外维护 `<subdir>/latest/`：当前最�
 | `deviceId` | `string?` | 无 | 产生该快照的**设备稳定标识**（UUID）。首次推送时生成并持久化在推送机的设备侧状态里；换主机名 / 改机器名都不变。供同步历史展示「哪台设备推的」。缺字段 = 旧快照 / 未记录（读侧不猜） |
 | `deviceName` | `string?` | 无 | 该设备的人类可读名（缺省取主机名；取不到时由实现回落到本地化兜底文案）。与 `deviceId` 同源，**仅供展示**，不参与任何判定 |
 
+### 2.1 sync v2 清单的墓碑水位（`minTombstoneGeneration`）
+
+v2 通道的清单是 `ManifestV2`（`src/sync/v2/contracts.ts:70` 起，`schema: "dsh-sync-manifest"`、`schemaVersion: 2`），比 v1 的 `ManifestSummary` 多一个顶层字段：
+
+| 字段 | 类型 | 缺省 | 语义 |
+|---|---|---|---|
+| `minTombstoneGeneration` | `number`（整数 ≥ 0） | 0 | **墓碑水位**：本清单保证「任何 `generation ≤ minTombstoneGeneration` 的墓碑，若不在 `tombstones` 里，都是本端按上限主动淘汰的，不是复活」。对端据此**不得**把「缺失」读成「复活尝试」 |
+
+五条实现口径（`src/sync/v2/model/manifest.ts`）：
+
+1. **写侧：缺失即 0**：`tombstoneWatermarkOf`（`:54`）对缺失或形状不合法一律返回 0 —— 本机清单缺这个字段 = **我从没淘汰过任何墓碑**。写侧不抛错，形状校验留到 `validateManifestV2`（`:310`，`requireInteger(..., 0)`）。
+2. **写侧的 0 不是「未知」**：`validateTombstone` 强制墓碑 `generation ≥ 1`（`:363` 起 `requireInteger(..., 1)`），0 落在值域下界之外，因此它只能表示「没有任何墓碑被淘汰」。这是写侧可证明安全的默认。
+3. **读侧必须走 `tombstoneFloorOf`，缺失 = `null` = 水位未知**：`src/sync/v2/engine/landed-baseline.ts:302` 的 `tombstoneFloorOf` 对「字段缺失」返回 `null`，语义是**水位未知** —— 调用方必须按「无法判定是否被截断」保守处理，**绝不得当成 0，不得据此判「墓碑被合法淘汰」**。
+   **两侧口径故意不对称**：写侧 `tombstoneWatermarkOf(缺失) = 0`（我自己的清单，我知道自己没淘汰过）／读侧 `tombstoneFloorOf(缺失) = null`（对端的清单，我不能替它保证）。把读侧也当成 0，等于替对端宣称「它从没淘汰过」，会把真复活静默吞掉。
+4. **只增不减**：`enforceTombstoneLimit` 把水位抬到 `max(上一轮水位, 被淘汰墓碑的最大 generation)`（jsdoc `:706`，函数体 `:710` 起）。
+5. **水位为 0 时不写出该字段**：`validateManifestV2` 在 0 时返回**不含该键**的对象（`:330`）；序列化 `serializeManifestV2` 再显式 `delete` 一次（`:411`）。所以「没淘汰过墓碑的清单」字节与加字段之前完全一致 —— 这是 byte-level 兼容的依据。
+
+兼容矩阵（向后 / 向前 / 字节）见 `compat-matrix.md` §5.2。
+
+### 2.2 v2 远端对象布局与提交序（BUG-08 / BUG-14）
+
+v2 通道把一个对象**直接放在对象根下**，远端键就是 `ObjectPath` 本身（`config/settings.json`、`mcp/servers.json`），**不做内容寻址重命名**。对象根由通道实现决定（git 通道缺省 `objects/`，`src/sync/v2/providers/git-provider.ts` 的 `GIT_DEFAULT_OBJECTS_ROOT` / `objectsRoot`）；清单固定为根下的 `manifest.json`（`src/sync/v2/providers/observe.ts:76` 的 `SYNC_V2_MANIFEST_KEY`）。
+
+| 位置 | 内容 | 谁写 |
+|---|---|---|
+| `<对象根>/<ObjectPath>` | 对象字节；分块时是**指针 JSON** | 执行器逐对象条件写 |
+| `<对象根>/manifest.json` | `ManifestV2`（对象表 + 墓碑 + 分区摘要 + 墓碑水位，见 §2.1） | **只有收尾那一次 CAS 写**（`runtime.ts:482`） |
+| `<对象根>/chunks/<域段>/<32hex>` | 分块字节 | 分块层（`chunked-provider.ts`） |
+
+**提交序是硬约束**，代码与注释逐行对应（`src/sync/v2/engine/runtime.ts:590`）：
+
+`执行器逐对象写入` → `buildRemoteManifest`（`:470`）→ `writeGuarded(manifestKey, …)` 条件写清单（`:482`，期望值是**执行前**观测捕获的 `manifestHash`，BUG-07 灭 TOCTOU）→ **清单写成功才** `store.write(groupId, 本地基线)`（`:597`）→ `queue.complete(taskId)`（`:602`）。
+
+由此推出三条读侧口径：
+
+- **清单是唯一提交点**：对象字节先落地、清单后提交。清单没更新 = 本轮没发生，读侧不得把「孤立的对象文件」当已同步对象。
+- **CAS 失败不推进基线**：`:591` 的注释写明「写失败就不许 `store.write`」—— 基线推进了而远端没接受，下一轮会按「远端未改」误判。
+- **任务完成晚于清单**：`queue.complete` 在清单提交之后，中途崩溃只会留一条未完成任务，不会留一条「已完成但远端没有」的任务。
+
+#### 分块层（`chunks/`）
+
+分块是**可选**一层，只对超过单对象上限的对象启用；启用后 `<对象根>/<ObjectPath>` 存的是指针 JSON，不是明文。
+
+| 项 | 值 | 出处 |
+|---|---|---|
+| 命名空间根 | `chunks/`（`SYNC_V2_CHUNKS_PREFIX`） | `chunked-provider.ts:43` |
+| 按密钥域隔离 | 实际前缀 `chunks/<domainSegment(域id)>/` | `chunked-provider.ts:301` |
+| 块名 | 128 位随机十六进制（`^[0-9a-f]{32}$`），与路径和内容都无关 | `chunked-provider.ts:59`、`:65` |
+| 域 id 缺省派生 | 通道 id + 观测前缀的 sha256 前 8 字节，形如 `git-x#1a2b3c4d` | `security/provider-stack.ts:96` |
+
+指针结构与校验（`chunked-provider.ts:75` 的 `ChunkedObjectPointer`）：
+
+| 字段 | 语义 |
+|---|---|
+| `schema` / `schemaVersion` | 固定 `dcm-sync-chunked-object` / `1`（`:52`、`:53`）；不匹配即视为「不是指针」 |
+| `totalSize` / `totalHash` | 逻辑字节总数与**明文**总摘要；读回后逐块拼完复核，不符 fail-closed（`:365`） |
+| `chunkSize` / `chunks[]` | 每块 `{ key, hash, size }`；`hash` 是该块**分块层字节**（即加密层解密后的明文片）的 sha256（`:420`） |
+| 上限 | 逻辑对象 ≤ 2 GiB（`:50`）；块数 ≤ 1,000,000（`:56`） |
+
+四条实现约束：
+
+- **块先落地、指针后写**（`:440` 注释）：绝不留下悬空指针；指针写成功才返回逻辑域摘要。
+- **同对象内重复块只传一次**（`:421`）：按块摘要去重，但块名仍是随机名 —— 去重不泄露「重复出现在哪里」。
+- **块名与内容无关，指针字节进物理域**：写回值是 `plaintextPrimaryRef`（`:441`），`hash` = 明文总摘要、`physicalHash` = 指针字节摘要、`hashDomain: "chunked"`（见 `sync-v2-api-v1.md` §4）。
+- **读侧不信任指针**：`detectChunkedPointer`（`:104`）只做形状识别；真正拒绝发生在块名形状（`CHUNK_NAME_PATTERN` `:59`）、内容摘要形状（`CONTENT_HASH_PATTERN` `:62`）、逐块 `size`/`hash` 校验（`:350`）与 `totalSize`/`totalHash` 复核（`:365`）。
+
+### 2.3 远端删除只认「已提交墓碑」（BUG-04 执行侧）
+
+远端对象「不在了」≠「远端删了」。观测窗口、GC、别人清空目录都会让对象消失；只有**已提交清单里有一条墓碑**才是删除意图的证明。执行器据此判定（`src/sync/v2/engine/executor.ts:87` 的 `evaluateRemoteDeletion`）：
+
+| 情形 | 判定 | 结果 |
+|---|---|---|
+| 调用方没给墓碑事实（`facts === undefined`） | `refuse: tombstone-facts-missing` | **保留本机文件**，转冲突 |
+| 水位已知且 `baseline.generation < floor`（墓碑历史被截断） | `refuse: tombstone-truncated` | 同上。「没有这条墓碑」既可能是从没删过、也可能是墓碑被淘汰，**禁止静默复活** |
+| 该路径没有墓碑 | `refuse: tombstone-missing` | 同上 |
+| 有墓碑且水位不挡 | `allowed` + `tombstoneGeneration` | 才允许跟随远端删除 |
+
+事实由 `runtime.ts` 用**执行前捕获的远端清单**填（`observed.tombstones` + `tombstoneFloorOf(observed)`，形状见 `executor.ts:62` 的 `RemoteTombstoneFacts`），执行器只消费、不自己推。水位为 `null`（老清单）按「可能被截断」保守处理 —— 与 §2.1 第 3 条同一条口径，**绝不当成 0**。
+
+一句话：**没有墓碑就删本机文件 = 用一次观测事故换用户数据丢失**。所以「零删除」是默认，删除是例外且必须有证据（`cc0d948c`）。
+
+### 2.4 对象的显式分区归属：`ObjectEntry.sectionId`（BUG-06）
+
+**问题**：`pluginData` / `pluginFiles` / `pluginAssets` / `extras` 四个分区的对象根都是同一条 `''`。只靠路径前缀反推归属会**串台** —— 只推 `extras` 会把远端的 `pluginData` 对象算进本分区，再按「本机没有 = 本机删了」把它们删掉。
+
+**字段**：`ObjectEntry.sectionId?: SectionId`（`contracts.ts:50`）。**可选**，缺省 = **归属未知**：消费侧不得填默认值、不得按路径猜、也不强制升级清单。
+
+**往返**：`validateObjectEntry`（`model/manifest.ts:360-368`）把它**原样保留** —— 不是「放过未知字段」，而是校验后写回条目（且必须是已注册分区 id）；缺失不拒绝整份清单。所以远端清单能带住归属。
+
+**生产者（两边都写）**：执行单元本来就知道自己扫哪个分区 ⇒ `markLanded`（`executor.ts:443`）带上 `item.sectionId`，`LandedObjectRecord.sectionId?`（`coordinator/types.ts:97`）一路传到：
+
+- `advanceLocalBaseline`（本机基线）：`landed-baseline.ts:170`；
+- `buildRemoteManifest`（远端清单）：`landed-baseline.ts:247`。
+
+两处都是「**有才写、没有不写**」（`...(record.sectionId === undefined ? {} : { sectionId: record.sectionId })`），所以无归属的对象不会凭空多出一个键（`hasOwnProperty('sectionId') === false` 有断言钉住）。
+
+**消费**：`sectionIdOfEntry(entry)`（`executor.ts:246`）读它；`ownsObject(candidate, path, section)`（`:260`）两条路**不可混用** —— 有字段**只认它**，无字段才回退 `pathBelongsToSection`（`:267-268`）。两个消费点：`:417`（评估集准入）与 `:430`（基线侧对象过滤）。
+
+**唯一残留（归 R2）**：远端 listing 里**首次出现、且基线/本机都没有该路径**的对象 —— `RemoteObjectRef` 不带 `sectionId`，`execute` 也拿不到远端清单，只能回退前缀。彻底消掉要把远端清单传进 `execute`、按 `manifest.objects[path].sectionId` 反查，属接口扩展。**旧清单（无该字段）回退前缀是兼容要求，不是缺口。**
+
+**兼容口径**：无字段 = **归属未知**，按路径回退；**不静默填默认值**（填成某个分区就等于替对端认领对象）、**不强制升级清单**。双向矩阵见 `compat-matrix.md` §5.4。
+
+**正面证据**：`runtime.test.ts` 的 `n)` 端到端（真 push → 读回 `manifest.json` → `objects['settings/a.json'].sectionId === 'settings'`，且 `sectionIdOfEntry` 对读回来的条目仍返回 `'settings'`）；`landed-baseline.test.ts` 的「不带 ⇒ `hasOwnProperty` 为 false」；`manifest.test.ts` 的往返与「旧清单读回仍是 `undefined`」；`executor.test.ts` 的 `m)` 四同根分区不串台。
+
 ## 3. 内容寻址外置（大文件分区）
 
 **目的**：会话日志是「大且多数 push 不变」的内容。内联进每份快照会让 WebDAV 通道

@@ -30,6 +30,13 @@
  *    理由：队列是明文历史，一条旧记录不该让整条队列打不开（R-14 同族口径：历史读失败不得
  *    拖垮整轮）；真正的拒绝发生在写入侧（第 3 条），新数据进不来。同一条告警按「任务 id +
  *    告警内容」去重，重启不会无限追加。
+ * 5. **打开即自愈（BUG-09）**：`recover()` 原来只在单测里被调用，生产里崩溃残留的 `running`
+ *    任务永远不会被重排队 —— `enqueue()` 见同 `idempotencyKey` 处于 `running` 就合并（保持
+ *    `running`），`claim()` 只认 `queued` 恒回 `null`，该分区静默空转（`claimed: 0, idle`）。
+ *    现在首次读盘结束时自动回收一次。注入 `withRecoveryLock` 时回收在跨进程锁内执行
+ *    （`engine/queue-registry.ts` 组装）；未注入时按「调用方已持锁」的口径直接回收 ——
+ *    机制必须自足，不能靠「谁记得注入端口」。锁被别处持有时记 deferred、本次操作照常放行、
+ *    下一次 `claim()` 再试。
  *
  * 退避（§6.4）：`base 1s × 2^(attempts-1)`，封顶 1h，抖动 ±20%，`attempts >= 8 → dead`。
  * `attempts` 在 `claim()` 时自增（一次 claim 就是一次尝试），故首次失败等 1s，第二次 2s……
@@ -39,6 +46,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { atomicWriteFile } from '../../../utils/atomic-write.ts';
+import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts';
 import { isENOENT } from '../../../utils/guards.ts';
 import type { SyncPhase, SyncTask, TaskQueue } from '../contracts.ts';
 
@@ -208,6 +216,15 @@ export interface TaskBackoffPolicy {
   readonly maxAttempts: number;
 }
 
+/**
+ * 首开崩溃回收的守卫（BUG-09）：包住一次 `recoverLocked()`。
+ *
+ * 生产注入的是 `runWithMutationLock` 端口（`engine/queue-registry.ts` 组装）；测试可直接给直通。
+ * **未注入 = 无锁环境**：仍会回收（机制自足），锁由调用方持有 —— `sync-v2-run` 的门本来就是
+ * 全程持锁的；注入端口的意义是让队列**自己核验**，覆盖 `GET /tasks` 这类不在门内的首开。
+ */
+export type RecoveryLockGuard = <T>(run: () => Promise<T>) => Promise<T>;
+
 /** 队列构造参数。 */
 export interface TaskQueueOptions {
   /** 落盘目录（生产为 `<DSH_HOME>/sync/v2`，测试为临时目录） */
@@ -218,6 +235,8 @@ export interface TaskQueueOptions {
   readonly random?: () => number;
   /** 退避策略覆盖 */
   readonly backoff?: Partial<TaskBackoffPolicy>;
+  /** 首开回收守卫（见 `RecoveryLockGuard`）；缺省按「调用方已持锁」直接回收 */
+  readonly withRecoveryLock?: RecoveryLockGuard;
 }
 
 type JournalOp =
@@ -285,6 +304,14 @@ export class PersistentTaskQueue implements TaskQueue {
   private progressWritesSinceSnapshot = 0;
   private loaded = false;
   private chain: Promise<unknown> = Promise.resolve();
+  /** 首开回收守卫（可后置注入，见 `attachRecoveryLock`）；undefined = 无锁环境。 */
+  private withRecoveryLock: RecoveryLockGuard | undefined;
+  /** 首开回收是否已了结（成功或确认无残留）；false 时每次 `claim()` 都会重试。 */
+  private recoverySettled = false;
+  /** 最近一次回收被推迟的原因（`null` = 没推迟）；诊断面，测试也按它断言。 */
+  private recoveryDeferred: string | null = null;
+  /** 读到的历史告警键（任务 id + 告警内容），避免同一条告警重启后反复追加。 */
+  private warnedNotes: Set<string> = new Set();
 
   constructor(opts: TaskQueueOptions) {
     this.dir = opts.dir;
@@ -293,6 +320,24 @@ export class PersistentTaskQueue implements TaskQueue {
     this.now = opts.now ?? Date.now;
     this.random = opts.random ?? Math.random;
     this.policy = { ...DEFAULT_POLICY, ...(opts.backoff ?? {}) };
+    this.withRecoveryLock = opts.withRecoveryLock;
+  }
+
+  /**
+   * 注入/更新首开回收守卫（BUG-09）。
+   *
+   * 为什么允许后置：`assemble` 在 boot 期就 `getSyncV2Queue(syncDir)` 建了实例，
+   * 那时 `host.mutationLock` 还没赋值（`index.ts` 锁在更后面才创建）；真正的端口是
+   * `runtime` 首轮跑之前才拿得到的。后置注入让同一个实例在拿到锁之后补上守卫，
+   * 不必为了一个端口把队列拆成两代实例（那会让「一条任务只被跑一次」失效）。
+   */
+  attachRecoveryLock(guard: RecoveryLockGuard): void {
+    this.withRecoveryLock = guard;
+  }
+
+  /** 诊断：上一次首开回收被推迟的原因（`null` = 未推迟过）。 */
+  get lastRecoveryDeferral(): string | null {
+    return this.recoveryDeferred;
   }
 
   async enqueue(task: Omit<SyncTask, 'id' | 'attempts' | 'state' | 'createdAt' | 'updatedAt'>): Promise<SyncTask> {
@@ -433,6 +478,10 @@ export class PersistentTaskQueue implements TaskQueue {
 
   private async claimLocked(): Promise<PersistedSyncTask | null> {
     await this.ensureLoaded();
+    // 首开那次可能因为锁不在手上被推迟（见 `autoRecover`）：claim 是「僵尸能不能复活」的
+    // 唯一关口，每次到这里都再试一次 —— 生产里的形状是「首开在门内被推迟、下一轮拿到锁后自愈」，
+    // 只试一次等于把 P0 原样留下。
+    await this.autoRecover();
     const nowMs = this.now();
     const candidates = [...this.tasks.values()].filter(
       (task) => task.state === 'queued' && task.pausedAt === undefined && isDue(task, nowMs),
@@ -590,7 +639,7 @@ export class PersistentTaskQueue implements TaskQueue {
       for (const task of snapshot.tasks) this.tasks.set(task.id, task);
     }
 
-    const journal = await readJournal(this.journalPath);
+    const { entries: journal, repair } = await readJournal(this.journalPath);
     // 已发过的告警（task id + 内容）用来去重：重启不该把同一条历史告警反复追加进账本。
     const warned = new Set<string>();
     for (const entry of journal) {
@@ -606,7 +655,73 @@ export class PersistentTaskQueue implements TaskQueue {
       this.tasks.set(entry.task.id, entry.task);
     }
     this.loaded = true;
+    this.warnedNotes = warned;
+    // 残行修复必须早于任何 append：`appendLine` 是 `'a'` 直写，残行还在时下一次追加会把
+    // 残行和新行粘成一行 —— 那一行既非首行也非尾行，下次加载按「中间行坏」直接
+    // `queue-corrupt` 把整队 fail-closed。崩溃两次就永久坏，故在这里当场修掉。
+    await applyJournalRepair(this.journalPath, repair);
     await this.warnPayloadAnomalies(warned);
+    // 首开崩溃回收（BUG-09）：必须放在 `loaded = true` 之后，否则 `recoverLocked()`
+    // 会再进一次 `ensureLoaded()`（这里已是 loaded，直接返回，不会递归）。
+    await this.autoRecover();
+  }
+
+  /**
+   * 首次加载后的崩溃残留回收（BUG-09 的真正接线点）。
+   *
+   * 为什么必须在这里、而不是「启动时调一次 `recover()`」：队列实例是**惰性**打开的
+   * （`assemble` 只构造、首次 `claim()/enqueue()/list()` 才读盘），生产里没有任何一个
+   * 「启动时」能保证跑在 claim 之前。把它挂在首开上，等价于「打开 = 自愈」。
+   *
+   * 语义：
+   * - 无 `running` 残留 → 直接了结，不取锁（不给正常路径加一次跨进程 IO）。
+   * - 有残留 → 走守卫（生产是跨进程环境锁）：**锁在手上才重排队**。理由：v2 跑一轮会全程
+   *   持同一把锁（`withMutationGate('sync-v2-run')`），所以「我拿到了锁」就等于「没有
+   *   别的进程真的在跑这条任务」，此时残留只可能是崩溃留下的僵尸。
+   * - **未注入守卫 ≠ 不回收**：机制必须自足（否则「谁忘了注入端口」就等于缺陷复发）。
+   *   未注入时按既有口径直接回收 —— 此时锁由调用方持有（`sync-v2-run` 的门、
+   *   `utils/env-lock` 的约定），队列不替它再抢一次。
+   * - 守卫抛 `EnvironmentLockUnavailableError`（锁被别处持有 / 残留锁 / 端口还没就绪）→
+   *   记 deferred 并**放行本次操作**：一次并发的正常写不该把队列读挂掉；下一次 `claim()`
+   *   还会再试（见 `claimLocked`）。这与 `queue-corrupt` 的上抛口径不同：坏文件必须炸，
+   *   锁竞争只是「这次没轮到」。
+   */
+  private async autoRecover(): Promise<void> {
+    if (this.recoverySettled) return;
+    const running = [...this.tasks.values()].filter((task) => task.state === 'running');
+    if (running.length === 0) {
+      this.recoverySettled = true;
+      this.recoveryDeferred = null;
+      return;
+    }
+    const guard: RecoveryLockGuard = this.withRecoveryLock ?? (async <T>(run: () => Promise<T>) => await run());
+    const carrier = running[0];
+    const deferred = this.recoveryDeferred;
+    try {
+      await guard(async () => {
+        await this.recoverLocked();
+        // 「上次因为没锁所以没自愈」这条痕迹要在**持锁时**写进账本（告警行也是写），
+        // 否则生产的不可诊断性问题只是从一个静默点挪到另一个静默点。
+        if (deferred !== null && carrier !== undefined) await this.appendRecoveryNotice(carrier, deferred);
+      });
+    } catch (error) {
+      if (error instanceof EnvironmentLockUnavailableError) {
+        this.recoveryDeferred = error.reason;
+        return;
+      }
+      throw error;
+    }
+    this.recoverySettled = true;
+    this.recoveryDeferred = null;
+  }
+
+  /** 把「回收被推迟」记成一条账本告警（只在持锁调用路径里用；同一条按任务 id + 内容去重）。 */
+  private async appendRecoveryNotice(task: PersistedSyncTask, reason: string): Promise<void> {
+    const note = `${TASK_RECOVERY_DEFERRED_PREFIX}${reason}`;
+    const key = warnKey(task.id, note);
+    if (this.warnedNotes.has(key)) return;
+    this.warnedNotes.add(key);
+    await this.appendWarning(task, note);
   }
 
   /**
@@ -782,6 +897,14 @@ function assertPayloadWhitelisted(payload: unknown): void {
 /** 读侧告警前缀（journal `warn` 行 `note` 的可检索标记；测试与诊断按它定位）。 */
 export const TASK_PAYLOAD_WARNING_PREFIX = 'payload-not-whitelisted: ';
 
+/**
+ * 「崩溃残留回收被推迟」的告警前缀（BUG-09 的可观测面）。
+ *
+ * 只在**持锁**时写：没有锁就写账本等于把 INV-11 反过来踩。它回答的是生产上最要紧的那个
+ * 问题——「明明有僵尸任务，为什么这一轮没自愈」。
+ */
+export const TASK_RECOVERY_DEFERRED_PREFIX = 'recovery-deferred: ';
+
 /** 告警去重键：任务 id + 告警内容（同一任务的不同告警互不吞并）。 */
 function warnKey(taskId: string, note: string): string {
   return `${taskId}\u0000${note}`;
@@ -903,18 +1026,34 @@ function parseSnapshot(raw: unknown, file: string): SnapshotFile {
   };
 }
 
-async function readJournal(file: string): Promise<JournalEntry[]> {
-  let text: string;
+/**
+ * 账本尾行需要做的修复（`null` = 文件末尾已是一条完整行，不用动）。
+ *
+ * 为什么必须有这一步：`appendLine` 用 `'a'` 直写 `JSON + '\n'`。崩溃留下的半行若不被修掉，
+ * 下一次追加会把它和新行**粘成一行**；这一行既不是首行也不是尾行，回放时按「中间行坏」
+ * 抛 `queue-corrupt`，整条队列 fail-closed —— 崩两次就永久坏（BUG-09 现场的一部分）。
+ * 读侧原来只是 `break` 跳过，等于把损坏留给下一次 append。
+ */
+type JournalRepair = null | { readonly kind: 'append-newline' } | { readonly kind: 'truncate'; readonly bytes: number };
+
+interface JournalRead {
+  readonly entries: JournalEntry[];
+  readonly repair: JournalRepair;
+}
+
+async function readJournal(file: string): Promise<JournalRead> {
+  let buffer: Buffer;
   try {
-    text = await fs.readFile(file, 'utf8');
+    buffer = await fs.readFile(file);
   } catch (err) {
-    if (isENOENT(err)) return [];
+    if (isENOENT(err)) return { entries: [], repair: null };
     throw err;
   }
-  if (text === '') return [];
+  if (buffer.length === 0) return { entries: [], repair: null };
 
+  const text = buffer.toString('utf8');
+  const endsWithNewline = buffer[buffer.length - 1] === 0x0a;
   const lines = text.split('\n');
-  const endsWithNewline = text.endsWith('\n');
   const entries: JournalEntry[] = [];
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
@@ -923,13 +1062,29 @@ async function readJournal(file: string): Promise<JournalEntry[]> {
     try {
       entries.push(parseJournalEntry(JSON.parse(line), `${file}:${index + 1}`));
     } catch (err) {
-      // 追加写的唯一可预期残缺是文件末尾半行；中间行坏 ⇒ 账本不可信，直接 fail-closed。
-      if (isTailFragment) break;
+      // 追加写的唯一可预期残缺是文件末尾半行：**修掉**（截断回最后一个换行），不是跳过。
+      if (isTailFragment) {
+        const lastNewline = buffer.lastIndexOf(0x0a);
+        return { entries, repair: { kind: 'truncate', bytes: lastNewline < 0 ? 0 : lastNewline + 1 } };
+      }
       if (err instanceof TaskQueueError) throw err;
       throw new TaskQueueError('queue-corrupt', `malformed journal line ${index + 1} in ${file}`);
     }
+    // 尾行能解析但缺换行（写了一半后崩溃：JSON 完整、`\n` 没落盘）：补一个换行即可，
+    // 不要截断 —— 截断会丢掉一条合法事件。
+    if (isTailFragment) return { entries, repair: { kind: 'append-newline' } };
   }
-  return entries;
+  return { entries, repair: null };
+}
+
+/** 按 `readJournal` 的结论就地修复尾行（幂等：修完再读就是 `repair = null`）。 */
+async function applyJournalRepair(file: string, repair: JournalRepair): Promise<void> {
+  if (repair === null) return;
+  if (repair.kind === 'append-newline') {
+    await fs.appendFile(file, '\n');
+    return;
+  }
+  await fs.truncate(file, repair.bytes);
 }
 
 function parseJournalEntry(raw: unknown, where: string): JournalEntry {

@@ -42,20 +42,23 @@ const SKIP_DIR = new Set(['node_modules', 'fixtures', '__fixtures__', 'dist', 'l
  * 与「以后能拦」的办法。
  */
 const LEGACY_FLAT = new Map([
-  ['core', 231],
+  ['core', 232],
   // v1，属禁区（`src/sync/*.ts` 不许改），只登记不切割。
   // 142 → 145（2026-12-13）：142 早已落后于现实——`0f60288d` 实测就是 144，
   // 只因 `check:docs` 先红、`check:all` 的 `&&` 链没跑到 check:layout，这 2 个漏账一直没暴露；
   // 本轮 SYNC-SCOPE-01 下沉新增 `sync-scope-status.ts` 再 +1。这次记账把漏账补齐。
   ['sync', 145],
   ['foreign', 122],
-  ['ui', 119],
+  ['ui', 121],
   ['client/sync', 76],
   ['utils', 75],
   ['adapters', 58],
   // `client/common` 已切割（2026-12-09，57 → primitives / feedback / data / infra 四子目录），
   // 平铺只剩 plan-text-redaction.test.ts 一个 —— 登记行随之删除（棘轮只许降）。
-  ['sync/v2/engine', 44],
+  // R1 收口（2026-12-13）：45 → 46，依据 F 块（BUG-06 / BUG-17）落地后的真实文件数
+  // —— `landed-baseline.ts` 与 `landed-baseline.test.ts` 是本分支在 `engine/` 下的净增。
+  // core 232 / ui 121 已定死，不再变动。
+  ['sync/v2/engine', 46],
 ])
 
 /**

@@ -281,3 +281,27 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **连带后果**：置顶集因此不保证「最近置顶在前」的全局顺序（本地在前、远端独有按原序追加）。要恢复成「一端说了算」必须引入可证明的变更来源（tombstone / 时间戳），那是另一条设计，不在并集口径里。
 - **判据**：`node --test src/sync/workspace-merge.test.ts`（含 `#180` 九条：远端新增并集、本地新增保留、无祖先并集、两侧都读不到不出字段、单侧读得到如实取、置顶同款、坏值按读不到、计数、通用入口不判冲突）。
 - **将来怎么办**：要做「取消归档也能同步」，先给这两个集合加可证明的变更来源（谁在什么时候取消的），再谈合并；不要在并集上叠「按长度取大」或「按时间取新」这种猜法。
+
+## 34. 恢复路径的落位仍按 `$DSH_HOME`：`pluginData` / `pluginAssets` 会恢复到错误目录（R3 处理）
+
+> **类型：已知限制（R3 随 `index.ts` 一起收口）**。同步的写 / 删路径已按分区选根，**恢复路径还没有**——它落在 R1 冻结面里，本轮不动。**已知、非静默**。
+
+- **什么时候会遇到**：从快照恢复 `pluginData` 或 `pluginAssets` 里的文件。这两个分区的文件根是**系统 home**，不是 `$DSH_HOME`（`src/core/backup.ts:218` 的 `OS_HOME_FILE_SECTIONS`）。
+- **症状**：文件被写进 `$DSH_HOME` 下同名相对路径，而不是系统 home；目标机的插件读不到自己的数据，且 `$DSH_HOME` 里可能被同名文件占位。
+- **为什么本轮不修**：`makeRestoreExecutor` 的实现不在 `host-restore.ts`，在 `src/core/restore-exec.ts:189`；两个调用点是 `src/index.ts:1532` 与 `src/routes/snapshots.ts:136`，两处都在 R1 冻结面（`index.ts` 有 file-size 棘轮，`routes/**` 会在 R2 由裁决通道重写）。
+- **正确口径已经在别处落地**：`fsForSection`（`src/core/backup.ts:236`）按 `sectionFileRoot` 选门面 —— `dsh` 分区用 `ctx.fs`、`osHome` 分区用 `ctx.homeFs`。同步写 / 删侧已改走 `localTargetOf`（`src/sync/v2/engine/executor.ts:1078`，调用点 `:1185`、`:1202`，commit `68dcfed1`）；恢复侧仍是 `host.fs` 直达（`restore-exec.ts:217-219` 的 `existsHome` / `writeHome` / `removeHome`，`absPath` 固定 `join(host.homeDir, …)` `:216`）。
+- **判据**：`node --test src/sync/v2/engine/host-restore.test.ts`（现有七条：文件类写后读回 hash、noop、写失败回滚、真锁单次 acquire、JSON 分区适配器写回、远端第二字节源与篡改硬拒、`removeLocalObject` 前置校验）。**尚未**覆盖 osHome 分区的落位，所以这条限制目前没有测试钉住，只有本文件登记。
+- **将来怎么办**：R3 给 `makeRestoreExecutor` 接 `fsForPath`（根来源就是 `fsForSection`），补一条「`pluginData` 恢复到系统 home、`$DSH_HOME` 下零写入」的用例；在那之前不要在恢复侧「顺手」改 `host.fs` 的语义。
+
+## 35. 四面同根分区的对象归属：`sectionId` 已进契约（原缺口已闭合，残留一条 R2 项）
+
+> **类型：已闭合（`3230d3cf` + `a1b9d2cf`）**。本节原先登记的是「`sectionId` 没进持久化契约，从远端清单读回来的对象仍只能按前缀判归属」；该缺口已修：字段进 `ObjectEntry`、`validateObjectEntry` 原样往返、生产者链（`markLanded` → 本机基线与远端清单两边都写）已接。下面保留原现场，末尾记唯一残留。
+
+- **什么时候会遇到**：`pluginData` / `pluginFiles` / `pluginAssets` / `extras` 四个分区的对象根都是空串（`resolveSyncV2ObjectBase`，`src/sync/v2/engine/section-scan.ts:114`），远端清单里同一层路径**用前缀区分不开**。
+- **症状**：判归属时四个分区互相串台 —— 例如只推 `extras`，会把远端的 `pluginData` 对象当成「本机已删」的候选，继而按删除传播处理。
+- **现在的口径**：
+  - 契约：`ObjectEntry.sectionId?: SectionId`（`contracts.ts:50`，可选，缺省 = 未知）；`validateObjectEntry` 校验后**原样保留**（`model/manifest.ts:360-368`），缺失不拒绝整份清单。
+  - 生产者：`markLanded`（`executor.ts:443`）带 `item.sectionId` → `LandedObjectRecord.sectionId?`（`coordinator/types.ts:97`）→ `advanceLocalBaseline`（`landed-baseline.ts:170`）与 `buildRemoteManifest`（`:247`）两边都写，**有才写、没有不写**。
+  - 消费：`sectionIdOfEntry`（`executor.ts:246`）→ `ownsObject`（`:260`）「有字段只认它、无字段才回退 `pathBelongsToSection`」。
+- **唯一残留（归 R2）**：远端 listing 里**首次出现、且基线/本机都没有该路径**的对象 —— `RemoteObjectRef` 不带 `sectionId`，`execute` 拿不到远端清单，只能回退前缀。彻底消掉需把远端清单传进 `execute` 按 `manifest.objects[path].sectionId` 反查（接口扩展）。**旧清单回退前缀是兼容要求，不是缺口。**
+- **判据**：`runtime.test.ts` 的 `n)`（真 push → 读回清单 → `sectionId === 'settings'` 且 `sectionIdOfEntry` 仍正确）、`landed-baseline.test.ts`（不带 ⇒ `hasOwnProperty` 为 false）、`manifest.test.ts`（往返 + 旧清单读回 `undefined`）、`executor.test.ts`（四同根 tagged 用例）。

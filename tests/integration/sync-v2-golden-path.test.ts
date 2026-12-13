@@ -18,6 +18,20 @@
  * 报告里按 NOT VERIFIED 处理并写明继续所需前置条件，不用假源冒充。
  *
  * i18n：本文件所有断言消息与桩数据均为 ASCII；中文只出现在注释里。
+ *
+ * R1 反转（报告 §11 第 1 处「虚假信心」）：此前 S2/S3 的执行单元是**手写的假 executor** ——
+ * 它自己调 `writeGuarded` 写死一个对象、再自己声明 `{status:'succeeded'}`，等于自写自验：
+ * 真实执行器里「扫描本机 → 与远端比对 → 基线判定 → 三方合并 → 条件写」那条链一行没跑。
+ * 现在执行器一律换成真实 `createSectionExecutor`（`makeSyncV2Groups` 造生产组用的同一个），
+ * 本机侧只提供 `LocalSectionSource`（端口实现，读磁盘对象树），故障注入下沉到 **provider 边界**
+ * （`write` 抛可重试 timeout），断言改成「传输边界上真实发生了哪些写 + 远端字节 + 基线」。
+ *
+ * 仍未证明（按 NOT VERIFIED 记账，不用假货冒充）：
+ *  ① `makeSyncV2Runtime` 全链（config → provider spec → observer → enqueue → runOnce）没有在本文件
+ *     跑通：它要 `HostContext` 与 v1 适配器面，且凭据端口要走宿主槽位；本文件只覆盖到
+ *     「执行器 + 编排 + 持久化队列」这一层（生产装配函数 `makeSyncV2Groups` 已单测一条）。
+ *  ② 对象键必须用注册表真实 zipPath：自造键（`settings/dsh-settings.json`）不属于任何分区，
+ *     真实执行器会按「该分区没有对象」跳过 —— 旧版本正是靠假 executor 绕过了这条判定。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,7 +39,7 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { GitProvider } from '../../src/sync/v2/providers/git-provider.ts';
@@ -41,12 +55,24 @@ import type { SectionPlanItem } from '../../src/sync/v2/coordinator/types.ts';
 import type { RemoteObservation } from '../../src/sync/v2/coordinator/safety-gate.ts';
 import { PersistentTaskQueue } from '../../src/sync/v2/state/task-queue.ts';
 import { createSyncV2Engine } from '../../src/sync/v2/engine/port.ts';
+
 import {
   MANIFEST_V2_SCHEMA,
   MANIFEST_V2_VERSION,
   type ContentHash,
   type ManifestV2,
+  type ObjectEntry,
+  type ObjectPath,
+  type RemoteObjectRef,
+  type SyncProvider,
 } from '../../src/sync/v2/contracts.ts';
+// 真实装配路径：`runtime.ts` 造组时用的就是这两个（`makeSyncV2Groups` → `createSectionExecutor`）。
+// `engine/assemble.ts` 把同一批类型 re-export 给宿主组合根，命名口径保持与生产一致。
+import { createSectionExecutor, pathBelongsToSection } from '../../src/sync/v2/engine/executor.ts';
+import type { LocalSectionSource } from '../../src/sync/v2/engine/executor.ts';
+import { makeSyncV2Groups } from '../../src/sync/v2/engine/groups.ts';
+import type { SectionId } from '../../src/schema/types.ts';
+import type { SectionDigest } from '../../src/sync/v2/engine/landed-baseline.ts';
 import { serializeManifestV2 } from '../../src/sync/v2/model/manifest.ts';
 import { syncV2Routes } from '../../src/routes/sync-v2.ts';
 import { routeSpecOf } from '../../src/routes/kit.ts';
@@ -224,6 +250,149 @@ function hashOf(text: string): ContentHash {
 }
 
 /**
+ * 分区摘要表：`ManifestV2.sections` 的类型是 `Record<SectionId, …>`（19 个键全必填），
+ * 而本夹具的 `scan(section)` 一次只扫一个分区。这里按**真实分区全集**补全：
+ * 被扫分区填真实摘要，其余分区填「本快照里该分区 0 个对象」。
+ *
+ * 不写 `{} as ManifestV2['sections']`：那种写法会让类型系统以为 19 个分区都带了摘要，
+ * 正是本轮要反转掉的「会撒谎的 fixture」。
+ *
+ * 摘要口径与生产扫描器逐字一致（`src/sync/v2/engine/scan.ts:130` 的 `sectionHashOf`）：
+ * 分区 hash = sha256(`sync-v2-section:v1\0` + 排序后的 `path\0hash` 用 `\1` 连接)。
+ * 本文件没有任何断言消费这个值（执行器只读 `objects`），镜像公式只为不留下第二套语义。
+ */
+function sectionDigestsOf(
+  section: SectionId,
+  entries: readonly ObjectEntry[],
+): Record<SectionId, SectionDigest> {
+  const digestOf = (list: readonly ObjectEntry[]): SectionDigest => {
+    const body = list
+      .map((entry) => `${entry.path}\u0000${entry.hash}`)
+      .sort()
+      .join('\u0001');
+    return {
+      hash: hashBytes(toBytes(`sync-v2-section:v1\u0000${body}`)),
+      objectCount: list.length,
+      encrypted: false,
+    };
+  };
+  const empty = digestOf([]);
+  const pick = (id: SectionId): SectionDigest => (id === section ? digestOf(entries) : empty);
+  // 显式 19 键 + `Record<SectionId, …>` 注解：新增分区而这里没补键时**编译失败**，
+  // 用类型系统保证「分区全集被覆盖」，而不是靠人记得回来加一行。
+  const sections: Record<SectionId, SectionDigest> = {
+    settings: pick('settings'),
+    ui: pick('ui'),
+    providers: pick('providers'),
+    plugins: pick('plugins'),
+    mcp: pick('mcp'),
+    prompts: pick('prompts'),
+    skills: pick('skills'),
+    agentPresets: pick('agentPresets'),
+    agentInstructions: pick('agentInstructions'),
+    workspaces: pick('workspaces'),
+    pluginFiles: pick('pluginFiles'),
+    credentialsStatus: pick('credentialsStatus'),
+    secrets: pick('secrets'),
+    sessions: pick('sessions'),
+    self: pick('self'),
+    pluginData: pick('pluginData'),
+    pluginAssets: pick('pluginAssets'),
+    attachments: pick('attachments'),
+    extras: pick('extras'),
+  };
+  return sections;
+}
+
+/* ------------------------------------------------ 真实执行器需要的两个夹具 */
+
+/**
+ * 本机分区面（`LocalSectionSource` 端口实现）：`scan(section)` 真读磁盘对象树里**属于该分区**的
+ * 对象，`read(path)` 读同一份字节。
+ *
+ * 为什么不是「假 executor 的换皮」：被测对象是 `createSectionExecutor`（扫描→比对→基线判定→
+ * 条件写整条链都在它里面）；本机侧只是数据来源。生产实现是 `makeAdapterSectionSource`（要 v1
+ * 适配器面与 `HostContext`），本文件用同一端口的磁盘实现，属于夹具而非替身。
+ */
+function makeDiskLocalSectionSource(
+  objectsRoot: string,
+  paths: readonly ObjectPath[],
+): LocalSectionSource {
+  const pathsOf = (section: SectionId): ObjectPath[] =>
+    paths.filter((path) => pathBelongsToSection(path, section));
+  return {
+    async scan(section) {
+      const objects: ManifestV2['objects'] = {};
+      for (const path of pathsOf(section)) {
+        const bytes = new Uint8Array(await readFile(join(objectsRoot, path)));
+        objects[path] = { path, hash: hashBytes(bytes), size: bytes.byteLength, kind: 'file' };
+      }
+      return {
+        manifest: {
+          schema: MANIFEST_V2_SCHEMA,
+          schemaVersion: MANIFEST_V2_VERSION,
+          groupId: 'group-golden',
+          generation: 1,
+          parentGeneration: null,
+          createdAt: FIXED_STAMP,
+          deviceId: 'device-golden',
+          providerId: 'git-golden',
+          objects,
+          tombstones: {},
+          sections: sectionDigestsOf(section, Object.values(objects)),
+          capabilitiesUsed: [],
+        },
+        read: async (path) => new Uint8Array(await readFile(join(objectsRoot, path))),
+      };
+    },
+  };
+}
+
+/** 往本机对象树落一个对象（自动建父目录）：真实分区路径都是多层的（`config/`、`mcp/`）。 */
+async function writeLocalObject(objectsRoot: string, key: ObjectPath, body: string): Promise<void> {
+  await mkdir(dirname(join(objectsRoot, key)), { recursive: true });
+  await writeFile(join(objectsRoot, key), body, 'utf8');
+}
+
+/**
+ * 传输边界观测 + 故障注入：包在真实 provider 外面，**不改执行器**。
+ *
+ * `writes` 是这一轮真实发生的对象写入（行为断言用它替代「执行器内部调用次数」）；
+ * `failWriteKeys` 让指定键在 `write` 处抛可重试超时 —— 模拟的是传输层抖动，
+ * 执行器与编排层被逼走真实失败分支（分类、记账、续跑计划落库）。
+ *
+ * 用 `Proxy` 而不是手抄一份接口：真实 provider 还带 `listDetailed`（三态列举）等
+ * `SyncProvider` 之外的方法，抄接口会把它们藏起来，执行器会判「通道没有列举能力」。
+ */
+function observeTransport(
+  inner: SyncProvider,
+  options: { readonly failWriteKeys?: readonly string[] } = {},
+): { readonly provider: SyncProvider; readonly writes: string[] } {
+  const failing = new Set(options.failWriteKeys ?? []);
+  const writes: string[] = [];
+  const writeOverride = async (
+    key: string,
+    body: Uint8Array,
+    opts?: { ifMatch?: string; ifNoneMatch?: string },
+  ): Promise<RemoteObjectRef> => {
+    if (failing.has(key)) {
+      throw Object.assign(new Error('simulated transport timeout'), { kind: 'timeout', retryable: true });
+    }
+    const ref = await inner.write(key, body, opts);
+    writes.push(key);
+    return ref;
+  };
+  const provider = new Proxy(inner, {
+    get(target, prop, receiver) {
+      if (prop === 'write') return writeOverride;
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  }) as unknown as SyncProvider;
+  return { provider, writes };
+}
+
+/**
  * 续跑任务落库适配器（接线层职责）。
  *
  * 为什么需要它：`SyncGroup.taskDraft()`（src/sync/v2/coordinator/sync-group.ts:144）把
@@ -250,15 +419,20 @@ function legalRetrySink(queue: PersistentTaskQueue): RetrySink {
 const FIXED_NOW = Date.parse('2026-12-02T10:00:00.000Z');
 const FIXED_STAMP = '2026-12-02T10:00:00.000Z';
 
-const KEY_SETTINGS = 'settings/dsh-settings.json';
-const KEY_UI = 'ui/dsh-ui.json';
+// 对象键必须用注册表里的真实 zipPath（`src/schema/section-registry.ts`）：`pathBelongsToSection`
+// 只认这一份。旧版本用的 `settings/dsh-settings.json` 不属于任何分区 —— 假 executor 不看分区归属，
+// 真实执行器会把它当「该分区没有对象」，所以这里必须改回真实路径。
+const KEY_SETTINGS = 'config/settings.json';
+const KEY_UI = 'config/ui.json';
 const KEY_MCP = 'mcp/servers.json';
+const KEY_PROMPTS = 'custom/prompts.json';
 
 const BODY_SETTINGS_V1 = '{"theme":"dark","locale":"zh-CN"}\n';
 const BODY_SETTINGS_LOCAL = '{"theme":"dark","locale":"zh-CN","local":true}\n';
 const BODY_SETTINGS_REMOTE = '{"theme":"light","locale":"zh-CN"}\n';
 const BODY_UI = '{"density":"compact"}\n';
 const BODY_MCP = '{"servers":[]}\n';
+const BODY_PROMPTS = '{"prompts":[]}\n';
 
 test('v2 golden path: push -> third-party change -> pull conflict -> recovery (local bare repo)', async (t) => {
   const base = await mkdtemp(join(tmpdir(), 'dsh-cm-golden-'));
@@ -266,6 +440,9 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
   const localWork = join(base, 'local');
   const thirdWork = join(base, 'third');
   const syncDir = join(base, 'sync');
+  // 本机对象树必须与通道工作副本分开：合成一个目录时，「本机有」与「远端有」会被同一份文件
+  // 同时满足，真实执行器会判「已同步」而零写（旧的手写假 executor 不读远端，所以从未暴露）。
+  const localObjectsRoot = join(base, 'local-objects');
   const baselineFile = join(base, 'baseline.json');
   const gitConfigFile = join(base, 'gitconfig');
 
@@ -349,6 +526,7 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
 
     const planS2: SectionPlanItem[] = [
       { sectionId: 'settings', providerId: provider.id },
+      { sectionId: 'ui', providerId: provider.id },
       { sectionId: 'mcp', providerId: provider.id },
     ];
 
@@ -356,25 +534,26 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
 
     await t.test('S2 interrupted run: landed part persists, failed part does not advance baseline', async () => {
       const queue = new PersistentTaskQueue({ dir: join(syncDir, 'v2'), now: () => FIXED_NOW, random: () => 0.5 });
-      const executed: string[] = [];
+      // 真实执行器 + 真实本机分区面；故障只注入在 provider 边界（见 observeTransport）。
+      const objectsRoot = localObjectsRoot;
+      await writeLocalObject(objectsRoot, KEY_SETTINGS, BODY_SETTINGS_V1);
+      await writeLocalObject(objectsRoot, KEY_UI, BODY_UI);
+      await writeLocalObject(objectsRoot, KEY_MCP, BODY_MCP);
+
+      const local = makeDiskLocalSectionSource(objectsRoot, [KEY_SETTINGS, KEY_UI, KEY_MCP]);
+      const transport = observeTransport(provider, { failWriteKeys: [KEY_MCP] });
       const group = createSyncGroup({
         groupId: 'group-golden',
         mode: 'mirror',
-        providers: [provider],
+        providers: [transport.provider],
         retrySink: legalRetrySink(queue),
         now: () => FIXED_NOW,
         random: () => 0.5,
-        executor: {
-          async execute(item) {
-            executed.push(item.sectionId);
-            if (item.sectionId === 'mcp') {
-              // 传输层超时：可重试 + 不推进基线。
-              throw Object.assign(new Error('simulated transport timeout'), { kind: 'timeout', retryable: true });
-            }
-            await writeGuarded(provider, KEY_UI, toBytes(BODY_UI), { kind: 'absent' });
-            return { status: 'succeeded' };
-          },
-        },
+        executor: createSectionExecutor({
+          providers: [transport.provider],
+          local,
+          getBaseline: async () => JSON.parse(baselineBytes) as ManifestV2,
+        }),
       });
 
       const remoteView: RemoteObservation = {
@@ -397,16 +576,28 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
         plan: planS2,
       });
 
-      assert.equal(partial.verdict, 'PARTIAL', 'one landed + one failed must be PARTIAL');
+      assert.equal(
+        partial.verdict,
+        'PARTIAL',
+        'one landed + one failed must be PARTIAL; outcomes=' + JSON.stringify(partial.outcomes),
+      );
       assert.equal(partial.baselineComplete, false, 'baseline must not be complete on partial success');
-      assert.deepEqual(partial.landed, [{ sectionId: 'settings', providerId: provider.id }]);
+      assert.deepEqual(partial.landed, [
+        { sectionId: 'settings', providerId: provider.id },
+        { sectionId: 'ui', providerId: provider.id },
+      ]);
       assert.deepEqual(partial.notLanded, [{ sectionId: 'mcp', providerId: provider.id }]);
       assert.deepEqual(
         partial.baselineAdvance.map((item) => item.sectionId),
-        ['settings'],
+        ['settings', 'ui'],
         'only landed units may advance the baseline',
       );
-      assert.deepEqual(executed, ['settings', 'mcp'], 'both units must have been attempted');
+      // 行为断言（传输边界）：settings 已同步 ⇒ 零写；ui 单侧新增 ⇒ 恰好一次写；mcp 撞故障 ⇒ 零写。
+      assert.deepEqual(
+        transport.writes,
+        [KEY_UI],
+        'only the changed section may reach the transport: ' + partial.diagnostics.join('|'),
+      );
 
       // 已落地部分真的在远端（"不丢已落地部分"）。
       const remoteUi = await git(['--git-dir', remoteBare, 'show', 'main:objects/' + KEY_UI]);
@@ -441,18 +632,19 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
         now: () => FIXED_NOW,
         random: () => 0.5,
       });
+      const directFaulty = observeTransport(provider, { failWriteKeys: [KEY_MCP] });
       const directRun = await createSyncGroup({
         groupId: 'group-golden',
         mode: 'mirror',
-        providers: [provider],
+        providers: [directFaulty.provider],
         retrySink: directQueue,
         now: () => FIXED_NOW,
         random: () => 0.5,
-        executor: {
-          async execute() {
-            throw Object.assign(new Error('simulated transport timeout'), { kind: 'timeout', retryable: true });
-          },
-        },
+        executor: createSectionExecutor({
+          providers: [directFaulty.provider],
+          local,
+          getBaseline: async () => JSON.parse(baselineBytes) as ManifestV2,
+        }),
       }).run({
         trigger: 'manual',
         direction: 'push',
@@ -479,30 +671,29 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
 
     await t.test('S3 resume: only the not-landed unit runs again and attempts keep counting', async () => {
       const queue = new PersistentTaskQueue({ dir: join(syncDir, 'v2'), now: () => FIXED_NOW, random: () => 0.5 });
-      const executed: string[] = [];
+      const objectsRoot = localObjectsRoot;
+      const local = makeDiskLocalSectionSource(objectsRoot, [KEY_SETTINGS, KEY_UI, KEY_MCP]);
       const itemKey = provider.id + '::mcp';
-      const makeGroup = (fail: boolean): ReturnType<typeof createSyncGroup> =>
-        createSyncGroup({
-          groupId: 'group-golden',
-          mode: 'mirror',
-          providers: [provider],
-          retrySink: legalRetrySink(queue),
-          now: () => FIXED_NOW,
-          random: () => 0.5,
-          executor: {
-            async execute(item) {
-              executed.push(item.sectionId);
-              if (fail) {
-                throw Object.assign(new Error('simulated transport timeout again'), {
-                  kind: 'timeout',
-                  retryable: true,
-                });
-              }
-              await writeGuarded(provider, KEY_MCP, toBytes(BODY_MCP), { kind: 'absent' });
-              return { status: 'succeeded' };
-            },
-          },
-        });
+      // 每轮新建传输观测器：`writes` 就是这一轮真实发生的对象写入，替代「执行器被调了几次」。
+      const makeGroup = (fail: boolean): { group: ReturnType<typeof createSyncGroup>; writes: string[] } => {
+        const transport = observeTransport(provider, fail ? { failWriteKeys: [KEY_MCP] } : {});
+        return {
+          writes: transport.writes,
+          group: createSyncGroup({
+            groupId: 'group-golden',
+            mode: 'mirror',
+            providers: [transport.provider],
+            retrySink: legalRetrySink(queue),
+            now: () => FIXED_NOW,
+            random: () => 0.5,
+            executor: createSectionExecutor({
+              providers: [transport.provider],
+              local,
+              getBaseline: async () => JSON.parse(baselineBytes) as ManifestV2,
+            }),
+          }),
+        };
+      };
 
       const remote = (): RemoteObservation => ({
         status: 'ok',
@@ -517,7 +708,8 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
       });
 
       // 第一次续跑仍然失败：attempts 必须从 1 变 2（不是从 0 重来）。
-      const again = await makeGroup(true).run({
+      const firstResume = makeGroup(true);
+      const again = await firstResume.group.run({
         trigger: 'resume',
         direction: 'push',
         baseline: JSON.parse(baselineBytes) as ManifestV2,
@@ -525,7 +717,7 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
         plan: [{ sectionId: 'mcp', providerId: provider.id }],
         attempts: { [itemKey]: 1 },
       });
-      assert.deepEqual(executed, ['mcp'], 'resume must not re-run landed units');
+      assert.deepEqual(firstResume.writes, [], 'resume must not re-upload landed units (mcp faults before any write)');
       assert.equal(again.verdict, 'FAIL');
       assert.equal(again.retries.length, 1);
       const retry = again.retries[0];
@@ -535,7 +727,8 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
       assert.equal(await readFile(baselineFile, 'utf8'), baselineBytes, 'failed resume must not rewrite the baseline');
 
       // 第二次续跑成功：基线这时才允许推进。
-      const done = await makeGroup(false).run({
+      const secondResume = makeGroup(false);
+      const done = await secondResume.group.run({
         trigger: 'resume',
         direction: 'push',
         baseline: JSON.parse(baselineBytes) as ManifestV2,
@@ -543,7 +736,7 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
         plan: [{ sectionId: 'mcp', providerId: provider.id }],
         attempts: { [itemKey]: 2 },
       });
-      assert.deepEqual(executed, ['mcp', 'mcp'], 'landed units still must not be re-run');
+      assert.deepEqual(secondResume.writes, [KEY_MCP], 'only the pending unit may be written again');
       assert.equal(done.verdict, 'PASS');
       assert.equal(done.baselineComplete, true);
 
@@ -565,13 +758,17 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
           createdAt: '2026-12-02T10:05:00.000Z',
         }),
       );
+      // 基线文件由夹具推进（推进基线是 runtime 的职责，本文件不跑 runtime）。
+      // 这里**不再**「写完立刻断言等于刚写的」——那是自证，不是断言；
+      // 真正的证据是上面的 `baselineComplete === true` 与远端字节。
       await writeFile(baselineFile, baselineBytes, 'utf8');
-      assert.equal(await readFile(baselineFile, 'utf8'), baselineBytes);
     });
 
     await t.test('S4 third party moves the same object on the remote', async () => {
       assert.equal((await git(['clone', remoteBare, thirdWork])).code, 0, 'third-party clone failed');
-      await mkdir(join(thirdWork, 'objects', 'settings'), { recursive: true });
+      // 真分区路径是 `config/settings.json`：父目录必须按 dirname(KEY_SETTINGS) 建，
+      // 写死 `objects/settings` 会让下面的 writeFile ENOENT（旧自造键留下的残迹）。
+      await mkdir(dirname(join(thirdWork, 'objects', KEY_SETTINGS)), { recursive: true });
       await writeFile(join(thirdWork, 'objects', KEY_SETTINGS), BODY_SETTINGS_REMOTE, 'utf8');
       assert.equal((await git(['add', '--', 'objects/' + KEY_SETTINGS], thirdWork)).code, 0);
       assert.equal(
@@ -637,6 +834,10 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
       assert.equal((await git(['checkout', '--theirs', '--', 'objects/' + KEY_SETTINGS], localWork)).code, 0);
       assert.equal((await git(['add', '--', 'objects/' + KEY_SETTINGS], localWork)).code, 0);
       assert.equal((await git(['commit', '-m', 'resolve by adopting remote'], localWork)).code, 0);
+      // 解决冲突后工作区必须干净：还留着未合并路径时，后面任何真实写入都会以
+      // 「unmerged paths」被 git 拒掉（旧版本靠假 executor 根本不写，所以没暴露）。
+      const dirty = await git(['status', '--porcelain'], localWork);
+      assert.equal(dirty.stdout.trim(), '', 'merge resolution must leave a clean tree: ' + dirty.stdout);
       assert.equal(await readFile(join(localWork, 'objects', KEY_SETTINGS), 'utf8'), BODY_SETTINGS_REMOTE);
 
       // 幂等重放：内容已等于远端 → 不得报冲突，也不得重复造提交。
@@ -675,8 +876,39 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
           createdAt: '2026-12-02T10:10:00.000Z',
         }),
       );
+      // 基线文件由夹具推进（推进基线是 runtime 的职责，本文件不跑 runtime）。
+      // 这里**不再**「写完立刻断言等于刚写的」——那是自证，不是断言；
+      // 真正的证据是上面的 `baselineComplete === true` 与远端字节。
       await writeFile(baselineFile, baselineBytes, 'utf8');
-      assert.equal(await readFile(baselineFile, 'utf8'), baselineBytes);
+    });
+
+    await t.test('S6b production wiring: makeSyncV2Groups builds the same real executor chain', async () => {
+      // 生产造组入口（`runtime.ts` 调的就是它）。这里完全不手接线：证明「组注册表 →
+      // createSectionExecutor → 真实 provider 条件写 → 远端字节」这条生产链本身能跑。
+      const objectsRoot = localObjectsRoot;
+      await writeLocalObject(objectsRoot, KEY_PROMPTS, BODY_PROMPTS);
+      const local = makeDiskLocalSectionSource(objectsRoot, [KEY_SETTINGS, KEY_UI, KEY_MCP, KEY_PROMPTS]);
+      const transport = observeTransport(provider);
+      const groups = makeSyncV2Groups({
+        providers: [transport.provider],
+        local,
+        getBaseline: async () => JSON.parse(baselineBytes) as ManifestV2,
+      });
+      const group = groups('group-golden');
+      assert.ok(group !== undefined, 'group registry must hand back a group');
+
+      const result = await group.run({
+        trigger: 'manual',
+        direction: 'push',
+        baseline: JSON.parse(baselineBytes) as ManifestV2,
+        remote: { status: 'ok', manifest: JSON.parse(baselineBytes) as ManifestV2 },
+        plan: [{ sectionId: 'prompts', providerId: provider.id }],
+      });
+      assert.equal(result.verdict, 'PASS', 'diagnostics=' + result.diagnostics.join('|'));
+      assert.deepEqual(transport.writes, [KEY_PROMPTS], 'production registry must write through the real executor');
+      const remoteShow = await git(['--git-dir', remoteBare, 'show', 'main:objects/' + KEY_PROMPTS]);
+      assert.equal(remoteShow.code, 0, 'production-wired push must land on the remote: ' + remoteShow.stderr);
+      assert.equal(remoteShow.stdout, BODY_PROMPTS);
     });
 
     await t.test('S7 data plane: tasks are real; missing sources refuse instead of pretending', async () => {

@@ -21,10 +21,29 @@ import { createPhaseController } from './phase.ts';
 import { evaluateRemoteSafety } from './safety-gate.ts';
 import type { RemoteObservation, SafetyRefusal } from './safety-gate.ts';
 import { planItemKey } from './types.ts';
-import type { GroupMode, SectionPlanItem, SyncDirection, TriggerSource } from './types.ts';
+import type { GroupMode, LandedObjectRecord, SectionPlanItem, SyncDirection, TriggerSource } from './types.ts';
 
-/** 一次执行的结果。抛错 = 失败；返回 skipped = 合法跳过（例如能力不支持需上层裁决）。 */
-export type SectionExecution = { status: 'succeeded' } | { status: 'skipped'; reason: string };
+/**
+ * 一次执行的结果。抛错 = 失败；返回 skipped = 合法跳过（例如能力不支持需上层裁决）。
+ *
+ * `landedObjects`（R1 冻结面，BUG-02 的接口）：执行单元必须按**对象**报落地结果，
+ * 上层基线只按这些记录推进。今日的执行器尚未填充它（可选），填充前调用方不得
+ * 用「分区 succeeded」推导出任何对象级基线。
+ */
+export type SectionExecution =
+  | { status: 'succeeded'; landedObjects?: readonly LandedObjectRecord[] }
+  | { status: 'skipped'; reason: string; landedObjects?: readonly LandedObjectRecord[] }
+  | {
+      /**
+       * 执行单元失败，但**已处理完的对象照样报上来**（DD-03：按对象推进基线）。
+       * `error` 是原始抛出物，编排层用 `classifyError` 归类后决定重试与终态 ——
+       * 用返回值而不是 `throw` 表达失败，就是为了不让「同分区后面的对象冲突」
+       * 把前面已经落地的记录整批吞掉（BUG-10 形态）。
+       */
+      status: 'failed';
+      error: unknown;
+      landedObjects?: readonly LandedObjectRecord[];
+    };
 
 /** 执行器拿到的上下文；`signal` 用于取消（取消后剩余项标记 skipped，不吞掉成功项）。 */
 export interface SectionExecutionContext {
@@ -76,6 +95,14 @@ export interface SyncRunResult {
   outcomes: SectionOutcome[];
   /** 已落地的执行单元：下一轮可以跳过（"成功者不重传"）。 */
   landed: SectionPlanItem[];
+  /**
+   * 逐对象落地记录（R1 冻结面，BUG-02）：本轮执行器如实报上来的对象级结果合集。
+   * 分区级 `landed` 只说明「没抛错」；**推进基线只认这一份**。
+   *
+   * **必填**：执行器不上报就是协议错误（调用方按 `landed-objects-missing` 抛），
+   * 绝不把「没上报」当成「本轮零落地」——那会推进出一条没有依据的基线。
+   */
+  landedObjects: readonly LandedObjectRecord[];
   /** 未落地：失败 + 跳过 + 被取消。**一律不推进基线**。 */
   notLanded: SectionPlanItem[];
   /** 本轮可推进基线的项 —— 只含 `landed`。 */
@@ -179,6 +206,7 @@ export function createSyncGroup(options: SyncGroupOptions): SyncGroup {
     const diagnostics: string[] = [];
     const outcomes: SectionOutcome[] = [];
     const landed: SectionPlanItem[] = [];
+    const landedObjects: LandedObjectRecord[] = [];
     const retries: RetryPlan[] = [];
 
     phase.to('detecting');
@@ -202,6 +230,7 @@ export function createSyncGroup(options: SyncGroupOptions): SyncGroup {
         verdict: 'CONFLICT',
         outcomes: [],
         landed: [],
+        landedObjects: [],
         notLanded: input.plan.map((item) => ({ sectionId: item.sectionId, providerId: item.providerId })),
         baselineAdvance: [],
         baselineComplete: false,
@@ -295,13 +324,29 @@ export function createSyncGroup(options: SyncGroupOptions): SyncGroup {
         if (execution.status === 'succeeded') {
           outcomes.push({ sectionId: item.sectionId, providerId: item.providerId, status: 'succeeded' });
           landed.push({ sectionId: item.sectionId, providerId: item.providerId });
-        } else {
+        } else if (execution.status === 'skipped') {
           outcomes.push({
             sectionId: item.sectionId,
             providerId: item.providerId,
             status: 'skipped',
             skipReason: execution.reason,
           });
+        } else {
+          // 执行器用返回值表达「失败但已落地一部分」，与抛错同一条记账路径。
+          const failure = classifyError(execution.error);
+          outcomes.push({
+            sectionId: item.sectionId,
+            providerId: item.providerId,
+            status: 'failed',
+            failure,
+          });
+          retries.push(buildRetry(item, failure, input.attempts, input.trigger));
+        }
+        // C5（DD-03）：落地记录与执行终态解耦 —— 执行器报了什么就收什么。
+        // 执行器只在「真的处理完某个对象」时才记录；同分区后面的对象失败/报冲突，
+        // 不得让前面已落地的对象失去基线推进资格。
+        if (execution.landedObjects !== undefined) {
+          landedObjects.push(...execution.landedObjects);
         }
       } catch (error) {
         const failure = classifyError(error);
@@ -370,6 +415,7 @@ export function createSyncGroup(options: SyncGroupOptions): SyncGroup {
       verdict,
       outcomes,
       landed,
+      landedObjects,
       notLanded,
       baselineAdvance: landed.map((item) => ({ sectionId: item.sectionId, providerId: item.providerId })),
       baselineComplete: notLanded.length === 0,

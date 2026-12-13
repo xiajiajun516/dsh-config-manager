@@ -20,33 +20,34 @@
 import { randomUUID } from 'node:crypto'
 import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
 import type { SectionId } from '../../../schema/types.ts'
-import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
-import type { ManifestV2, ObjectEntry, SealedBlob, SyncProvider, SyncTask } from '../contracts.ts'
+import type { ManifestV2, SealedBlob, SyncProvider, SyncTask } from '../contracts.ts'
+import type { LandedObjectRecord } from '../coordinator/types.ts'
+import { advanceLocalBaseline, buildRemoteManifest, tombstoneFloorOf } from './landed-baseline.ts'
+import type { SectionDigest } from './landed-baseline.ts'
 import type { RemoteObservation as OrchestratorObservation } from '../coordinator/safety-gate.ts'
 import type { SyncRunInput, SyncGroup, SyncRunResult } from '../coordinator/sync-group.ts'
 import type { SyncDirection, TriggerSource } from '../coordinator/types.ts'
 import { SyncTransportError } from '../../transport.ts'
-import { enforceTombstoneLimit, mergeTombstones2Way, validateManifestV2, writeManifestV2 } from '../model/manifest.ts'
+import { classifyError, toTaskError } from '../coordinator/errors.ts'
+import { writeManifestV2 } from '../model/manifest.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
-import { createGitObserver } from '../providers/observe-git.ts'
-import { createS3Observer } from '../providers/observe-s3.ts'
-import { createWebDavObserver } from '../providers/observe-webdav.ts'
 import { createGistObserver } from '../providers/observe-gist.ts'
-import { SYNC_V2_MANIFEST_KEY } from '../providers/observe.ts'
+import { SYNC_V2_MANIFEST_KEY, observeRemote, observerCapabilitiesOf } from '../providers/observe.ts'
 import type { CapabilityAwareObserver } from '../providers/observe.ts'
+import type { DetailedListing } from '../providers/listing.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
 import { writeGuarded } from '../providers/write-guard.ts'
 import type { ExpectedCurrent } from '../providers/write-guard.ts'
 import { isHostChannelEncrypted, resolveHostChannelCipher, resolveHostProviderSpec } from './host-diff.ts'
-import { wrapEncryptedProvider } from '../security/encrypted-provider.ts'
-import { wrapChunkedProvider } from '../providers/chunked-provider.ts'
+import { composeProviderStack } from '../security/provider-stack.ts'
+import type { ProviderStackEncryption } from '../security/provider-stack.ts'
 import { createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
 import type { BaselineStore } from './baseline-store.ts'
-import { makeAdapterSectionSource, pathBelongsToSection } from './executor.ts'
-import type { LocalObjectChangeEvent, LocalSectionSource, SectionProgressEvent } from './executor.ts'
+import { makeAdapterSectionSource } from './executor.ts'
+import type { LocalObjectChangeEvent, LocalSectionSource, SectionProgressEvent, RemoteTombstoneFacts } from './executor.ts'
 import type { ScanScopeProvider } from './section-scan.ts'
 import { makeSyncV2Groups } from './groups.ts'
 import { createSyncV2LocalReaders } from './local-readers.ts'
@@ -57,6 +58,10 @@ import { directionOfTask, enqueueSyncTask, runPending, sectionOfTask, triggerOfT
 import type { RunPendingReport } from './runner.ts'
 import type { PersistentTaskQueue } from '../state/task-queue.ts'
 import type { SyncV2HostDiffOptions } from './host-diff.ts'
+import type { LocalBaselineAdvanceInput, RemoteManifestBuildInput } from './landed-baseline.ts'
+
+/** 远端清单 CAS 的最大尝试次数（BUG-08）：首写 + 至多两次「重观测后重算」。 */
+const MANIFEST_CAS_MAX_ATTEMPTS = 3
 
 export interface SyncV2RuntimeOptions {
   readonly syncDir: string
@@ -89,6 +94,20 @@ export interface SyncV2RuntimeIntent {
   readonly priority?: 0 | 1 | 2
 }
 
+/**
+ * 本轮一次提交的**两段调用形状**（R1 冻结面；BUG-02 / BUG-05 / BUG-07 的接口）。
+ *
+ * 分家的判据就一句话：本机基线只按「本轮逐对象落地记录」推进（`baselineAdvance`），
+ * 远端新清单只按「执行前捕获的远端 + 本轮已提交对象」构造（`manifestBuild`）。
+ * 两段共用同一批对象记录，但**输入的历史来源互不相交** —— 混用正是三条 P0 的来源。
+ * 本体在 `landed-baseline.ts`；在 BUG-02/05/07 把 `computeNextBaseline` 拆掉之前，
+ * 本接口只声明形状，不接线。
+ */
+export interface SyncV2CommitShape {
+  readonly baselineAdvance: LocalBaselineAdvanceInput
+  readonly manifestBuild: RemoteManifestBuildInput
+}
+
 export interface SyncV2Runtime {
   readonly engine: SyncV2Engine
   readonly queue: PersistentTaskQueue
@@ -104,27 +123,62 @@ export interface SyncV2Runtime {
   baseline(): Promise<ManifestV2 | null>
 }
 
-/** 按通道 kind 选 observer；没有 observer 的通道返回 `undefined`（如实缺失）。 */
+/**
+ * 按通道 kind 选 observer；没有 observer 的通道返回 `undefined`（如实缺失）。
+ *
+ * BUG-14：观测必须吃**同一个** provider 栈（`stack.provider`）。原先 git/webdav/s3 三个
+ * `createXxxObserver` 各自 `new` 一个裸 provider —— 那套没有分块层，`chunks/*` 会被当成
+ * 逻辑对象列进清单；加密通道下也没有解密层，只能靠 `openSealed` 旁路。层序与块命名空间
+ * 只允许 `composeProviderStack` 决定一次，所以这里改成在已建好的栈上装观测。
+ */
 function observerFor(
   spec: ProviderSpec,
+  provider: SyncProvider & DetailedListing,
   objectsPrefix: string | undefined,
   openSealed?: (blob: SealedBlob) => Promise<Uint8Array>,
 ): CapabilityAwareObserver | undefined {
-  const extra = {
-    ...(objectsPrefix === undefined ? {} : { objectsPrefix }),
-    ...(openSealed === undefined ? {} : { openSealed }),
-  }
   switch (spec.kind) {
     case 'git':
-      return createGitObserver({ ...spec, ...extra })
     case 'webdav':
-      return createWebDavObserver({ ...spec, ...extra })
     case 's3':
-      return createS3Observer({ ...spec, ...extra })
+      return observerOverProvider(provider, objectsPrefix, openSealed)
     case 'gist':
+      // gist 没有对象级清单，观测恒 `unsupported`；但仍要构造 provider，让「gistId 非法 /
+      // 令牌缺失」这类配置错误在装配期就暴露，而不是等用户点了同步才报。
       return createGistObserver({ ...spec, ...(openSealed === undefined ? {} : { openSealed }) })
     default:
       return undefined
+  }
+}
+
+/**
+ * 在已建好的 provider 栈上装观测器。
+ *
+ * `connect` 惰性一次（与通道 observer 原来的时序一致：真正可达性由三态观测自己证明）；
+ * 能力位由**实例**派生而不是手写，避免「provider 声明了什么」与「观测报了什么」不一致。
+ */
+function observerOverProvider(
+  provider: SyncProvider & DetailedListing,
+  objectsPrefix: string | undefined,
+  openSealed?: (blob: SealedBlob) => Promise<Uint8Array>,
+): CapabilityAwareObserver {
+  const capabilities = observerCapabilitiesOf(provider)
+  let connected = false
+  return {
+    capabilities: () => [...capabilities],
+    async observe() {
+      if (!connected) {
+        await provider.connect()
+        connected = true
+      }
+      return await observeRemote({
+        source: provider,
+        capabilities,
+        manifestKey: SYNC_V2_MANIFEST_KEY,
+        objectsPrefix: objectsPrefix ?? '',
+        ...(openSealed === undefined ? {} : { openSealed }),
+      })
+    },
   }
 }
 
@@ -152,6 +206,25 @@ function toOrchestratorObservation(
  * 未配置通道 ⇒ 抛 `channel-unconfigured`：这是配置错误，不是「暂时没有可同步的东西」。
  * 用一个默认通道跑起来，等于往用户没配的地方写数据。
  */
+/**
+ * C3：`landedObjects` 是协议必填项。
+ *
+ * 为什么不能默认成 `[]`：「执行器没上报」与「本轮确实一个对象都没落地」是两件完全不同的事。
+ * 前者意味着协议被破坏（旧执行器 / 桩实现漏填），把它当零落地会让基线在毫无依据的情况下
+ * 升一个代次，并让后续的清单提交基于一份空增量。宁可在这里显式失败。
+ */
+function requireLandedObjects(result: SyncRunResult, taskId: string): readonly LandedObjectRecord[] {
+  const landed = result.landedObjects
+  if (!Array.isArray(landed)) {
+    throw new SyncTransportError(`sync run reported no landedObjects: ${taskId}`, {
+      kind: 'protocol',
+      retryable: false,
+      code: 'landed-objects-missing',
+    })
+  }
+  return landed
+}
+
 export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<SyncV2Runtime> {
   const providerSpec = await resolveHostProviderSpec({
     syncDir: options.syncDir,
@@ -166,15 +239,8 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       code: 'channel-unconfigured',
     })
   }
-  // P0-04 红线（SYNC-BUSY-07）。**不变量是「配了加密密码就绝不明文同步」，不是「配了就一律拒绝」**：
-  //  · 加密能力**就绪**（密码可取 + cipher 可建）→ 走真加密通道（`wrapEncryptedProvider`），**不抛**；
-  //  · 加密能力**不可用**（密码槽位空 / cipher 初始化失败）→ **必须 fail-closed 拒绝**，绝不允许把
-  //    用户期望加密的内容明文推送到远端或落盘明文账本。
-  //
-  // 错误码映射（不许静默变普通失败）：接上真加密通道后，原 `encrypted-channel-unsupported`
-  // （含义是「v2 还没有加密能力」）已不成立；不可用分支改用更精确的 `credential-missing`
-  // —— 它指明「是凭据槽位的问题」，而不是「通道不支持加密」。两个都是 `SyncTransportError.code`
-  // 上的稳定机器码，调用方可判别。
+  // P0-04 红线：v2 尚未接入端到端对象加密，检测到通道已配置加密密码时必须 fail-closed 拒绝，
+  // 绝不允许把用户期望加密的配置明文推送到远端或落盘明文账本。
   const encrypted = await isHostChannelEncrypted({
     syncDir: options.syncDir,
     credentials: options.credentials,
@@ -183,7 +249,9 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
   // 收窄一次、之后一律用 `spec`：闭包里对 `providerSpec` 的收窄不可靠（会被判 possibly null）。
   const spec = providerSpec
   let openSealed: ((blob: SealedBlob) => Promise<Uint8Array>) | undefined
-  let provider = (options.providerFactory ?? createProvider)(spec)
+  // BUG-14：provider 栈只允许**一处**装配（`chunked → encrypted → inner`）。
+  // 今天 executor / observer / remoteReader 各自拼一遍，导致 chunks/* 进清单、密文哈希域错配。
+  let encryption: ProviderStackEncryption | undefined
   if (encrypted) {
     const resolvedCipher = await resolveHostChannelCipher({
       syncDir: options.syncDir,
@@ -191,8 +259,6 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
     })
     if (resolvedCipher === null) {
-      // 加密能力不可用 ⇒ 拒绝明文（P0-04 红线）。`credential-missing` 是稳定机器码：
-      // 见上方映射说明，原码 `encrypted-channel-unsupported` 的语义（「没有加密能力」）已被真加密通道取代。
       throw new SyncTransportError('encrypted sync channel requires password in credentials slot', {
         kind: 'auth',
         retryable: false,
@@ -200,13 +266,17 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       })
     }
     openSealed = (blob) => resolvedCipher.cipher.open(blob)
-    provider = wrapEncryptedProvider(provider, resolvedCipher.cipher, resolvedCipher.keyId)
+    encryption = { cipher: resolvedCipher.cipher, keyId: resolvedCipher.keyId }
   }
-  // Phase 4：在加密层外侧叠加 16 MiB 分块（先分块、再加密），避免超大对象触发 64 MiB 内存峰值
-  provider = wrapChunkedProvider(provider)
+  const stack = composeProviderStack((options.providerFactory ?? createProvider)(spec), {
+    ...(options.objectsPrefix === undefined ? {} : { objectsPrefix: options.objectsPrefix }),
+    ...(encryption === undefined ? {} : { encryption }),
+    chunking: true,
+  })
+  const provider = stack.provider
   const observer =
     options.observerFactory === undefined
-      ? observerFor(spec, options.objectsPrefix, openSealed)
+      ? observerFor(spec, provider, options.objectsPrefix, openSealed)
       : options.observerFactory(spec, options.objectsPrefix ?? '')
   const groupId = options.groupId ?? DEFAULT_BASELINE_GROUP
   const store: BaselineStore = createBaselineStore({
@@ -220,6 +290,9 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       host: options.host,
       ...(options.scope === undefined ? {} : { scope: options.scope }),
       ...(options.now === undefined ? {} : { now: options.now }),
+      // BUG-12：通道加密态必须进分区扫描，否则 `manifest.sections[id].encrypted` 说假话
+      // （撤销账本 `activeLocalChange` 的 `event.encrypted` 正是从分区摘要取的）。
+      encrypted,
     })
   // 执行器只认识一个 onProgress 回调；「它现在在跑哪条任务」由 runOnce 在每次 claim 后绑定。
   let activeProgress: ((event: SectionProgressEvent) => void) | undefined
@@ -233,7 +306,9 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     syncDir: options.syncDir,
     ...(options.now === undefined ? {} : { now: options.now }),
   })
-  const groups = makeSyncV2Groups({
+/** 执行前捕获的远端墓碑事实：`buildRequest` 里绑一次，整个任务期间由执行器按需读取。 */
+let activeRemoteTombstones: RemoteTombstoneFacts | undefined
+const groups = makeSyncV2Groups({
     providers: [provider],
     local,
     ...(options.objectsPrefix === undefined ? {} : { objectsPrefix: options.objectsPrefix }),
@@ -253,76 +328,52 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       await conflictStore.resolve(path)
     },
     onProgress: (event) => activeProgress?.(event),
+    // BUG-04：删除判定的事实来源只能是「执行前捕获的已提交远端清单」（DD-05）。
+    // 用 getter 而不是值：组/执行器在装配期就建好，而事实是**每轮**才有的。
+    remoteTombstones: () => activeRemoteTombstones,
   })
-  const engine = createSyncV2Engine({ queue: getSyncV2Queue(options.syncDir), groups })
-  const queue = getSyncV2Queue(options.syncDir)
+  // BUG-09：队列首开要回收崩溃残留；端口用 getter —— host.mutationLock 比 v2 引擎更晚赋值
+  const queue = getSyncV2Queue(options.syncDir, { mutationLock: () => options.host.mutationLock })
+  const engine = createSyncV2Engine({ queue, groups })
   const nowIso = (): string => new Date((options.now ?? Date.now)()).toISOString()
 
   async function computeNextBaseline(
     prev: ManifestV2 | null,
     targetGroupId: string,
     sectionId: SectionId,
+    landed: readonly LandedObjectRecord[],
     remoteObservation: OrchestratorObservation | undefined,
-  ): Promise<ManifestV2> {
+  ): Promise<{ manifest: ManifestV2; digest?: SectionDigest; deviceId: string }> {
+    // BUG-02：对象真相**只**来自本轮逐对象落地记录。这里的 `local.scan()` 只剩一个用途——
+    // 取本分区摘要（hash/objectCount/encrypted）；它产出的 `objects` 一个都不许进基线。
     const after = await local.scan(sectionId)
-    const baseManifest = prev ?? (remoteObservation?.status === 'ok' ? remoteObservation.manifest : null)
-    const nextGeneration = (baseManifest?.generation ?? 0) + 1
-    const parentGeneration = baseManifest?.generation ?? null
-    const at = nowIso()
     const deviceId = (await localReaders.currentDeviceId()) ?? after.manifest.deviceId ?? 'local-device'
-
-    const mergedObjects: Record<string, ObjectEntry> = {}
-    if (baseManifest !== null) {
-      for (const [path, entry] of Object.entries(baseManifest.objects)) {
-        if (!pathBelongsToSection(path, sectionId)) {
-          mergedObjects[path] = entry
-        }
-      }
-    }
-    for (const [path, entry] of Object.entries(after.manifest.objects)) {
-      mergedObjects[path] = entry
-    }
-
-    const addedTombstones: ManifestV2['tombstones'] = {}
-    if (baseManifest !== null) {
-      for (const prevPath of Object.keys(baseManifest.objects)) {
-        if (pathBelongsToSection(prevPath, sectionId) && mergedObjects[prevPath] === undefined) {
-          addedTombstones[prevPath] = { at, deviceId, generation: nextGeneration }
-        }
-      }
-    }
-    const existingTombstones: ManifestV2['tombstones'] = {}
-    if (baseManifest !== null) {
-      for (const [path, tomb] of Object.entries(baseManifest.tombstones)) {
-        // 路径重新出现 ⇒ 撤销旧墓碑
-        if (mergedObjects[path] === undefined) {
-          existingTombstones[path] = tomb
-        }
-      }
-    }
-    const combinedTombstones = enforceTombstoneLimit(
-      mergeTombstones2Way(existingTombstones, addedTombstones),
-    ).kept
-
-    const mergedSections: Record<string, { hash: string; objectCount: number; encrypted: boolean }> = {
-      ...(baseManifest?.sections ?? {}),
-      ...(after.manifest.sections ?? {}),
-    }
-
-    return validateManifestV2({
-      schema: MANIFEST_V2_SCHEMA,
-      schemaVersion: MANIFEST_V2_VERSION,
+    const sectionDigest = after.manifest.sections[sectionId]
+    // BUG-05：首次配对（`prev === null`）绝不拿远端清单的 objects 当历史——那会把本机本轮
+    // 没参与的分区写进基线，下一轮就按「本机全删、远端未改」把远端清空。
+    // 但**代次链**仍然要接上：远端已提交清单就是本轮基线的祖先，只借它的 generation，不借条目。
+    const chainBase =
+      prev ??
+      (remoteObservation?.status === 'ok'
+        ? {
+            ...remoteObservation.manifest,
+            objects: {},
+            tombstones: {},
+            sections: {} as ManifestV2['sections'],
+          }
+        : null)
+    const manifest = advanceLocalBaseline({
       groupId: targetGroupId,
-      generation: nextGeneration,
-      parentGeneration,
-      createdAt: at,
+      previous: chainBase,
+      landed,
       deviceId,
       providerId: provider.id,
-      objects: mergedObjects,
-      tombstones: combinedTombstones,
-      sections: mergedSections,
       capabilitiesUsed: [...provider.capabilities],
+      at: nowIso(),
+      ...(sectionDigest === undefined ? {} : { sections: { [sectionId]: sectionDigest } }),
     })
+    // 分区摘要一并交出：`buildRemoteManifest` 要用它，避免收尾再扫一次本机（BUG-08）。
+    return { manifest, ...(sectionDigest === undefined ? {} : { digest: sectionDigest }), deviceId }
   }
 
   async function observe(): Promise<OrchestratorObservation> {
@@ -333,7 +384,11 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
         code: 'remote-observer-unavailable',
       })
     }
-    return toOrchestratorObservation(await observer.observe())
+    const observed = toOrchestratorObservation(await observer.observe())
+    // BUG-07：CAS 期望值在**执行前**这次观测上捕获。收尾再读一次远端算 hash 就是 TOCTOU ——
+    // 执行期间别人推进了远端，那次重读会把「别人的新值」当成「我该覆盖的旧值」。
+    if (observed.status !== 'ok') return observed
+    return { ...observed, manifestHash: hashBytes(writeManifestV2(observed.manifest)) }
   }
 
   async function buildRequest(task: SyncTask): Promise<SyncRunInput & { groupId: string; runKey: string }> {
@@ -347,6 +402,16 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     }
     // 观测先于基线：观测失败就别去读基线，避免「观测不可用」被后续步骤掩盖。
     const remote = await observe()
+    // BUG-04：把**执行前**这份已提交远端清单的墓碑事实绑给执行器（DD-05）。
+    // 观测不是 ok（missing / corrupt）就不给事实 —— 执行器按「无法证明删除」保守拒绝。
+    activeRemoteTombstones =
+      remote.status === 'ok'
+        ? {
+            tombstones: remote.manifest.tombstones,
+            // 读侧口径：字段缺失 ⇒ null = 水位未知（保守）；0 ⇒ 0 = 从未淘汰。
+            minTombstoneGeneration: tombstoneFloorOf(remote.manifest),
+          }
+        : undefined
     const baseline = await store.read(task.groupId)
     // 触发档的解析**只有一处**（`runner.ts` 的 `triggerOfTask`）：队列 payload 的形状由那个文件
     // 定义（写入方 `enqueueSyncTask` 也在这里），在运行时再写一份就等于两份口径，缺省值迟早漂。
@@ -360,6 +425,9 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       direction,
       baseline,
       remote,
+      // BUG-12：加密通道必须原样透传给编排层（`evaluateRemoteSafety` 的 R-02 sections
+      // 空集检查靠它生效），绝不缺省成 false 让密文通道按明文规则放行。
+      encrypted,
       plan: [{ sectionId, providerId: task.providerId ?? provider.id }],
     }
   }
@@ -379,10 +447,21 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       })
     },
     async runOnce(runOptions = {}): Promise<RunPendingReport> {
-      const pendingByGroup = new Map<
-        string,
-        { manifest: ManifestV2; wroteRemote: boolean; initialManifestExpected: ExpectedCurrent }
-      >()
+      interface PendingGroup {
+        /** 本机基线（收尾 `store.write` 的那份）。 */
+        localManifest: ManifestV2
+        /** 本轮真正写成功的对象记录；412 重算时**原样复用**，不重建。 */
+        committed: LandedObjectRecord[]
+        /** 执行前的本机基线；只用于墓碑/分区比较，重试期间**不许变**。 */
+        baseline: ManifestV2 | null
+        /** 执行前捕获的远端观测（含 `manifestHash`）；冲突重试时换新，committed 不换。 */
+        observed: OrchestratorObservation | undefined
+        /** 本轮已提交对象的分区摘要。 */
+        sections: ManifestV2['sections']
+        deviceId: string
+        wroteRemote: boolean
+      }
+      const pendingByGroup = new Map<string, PendingGroup>()
       const lastRemoteByTask = new Map<string, OrchestratorObservation>()
       let sawPullRemoteMissing = false
       let sawAnyNonPullOrRemoteOk = false
@@ -396,16 +475,61 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
         remoteObs: OrchestratorObservation | undefined,
       ): Promise<ExpectedCurrent> => {
         if (remoteObs?.status !== 'ok') return { kind: 'absent' }
-        if (provider.capabilities.has('read')) {
+        // BUG-07：只用**执行前**捕获的 hash。这里绝不再 `provider.read` —— 那次重读会把
+        // 「执行期间别人推进的远端」读成新的期望值，CAS 于是永远成立，等于无条件覆盖。
+        // 观测没带 hash 时（外部构造的观测）退回对**同一份已捕获对象**重算，仍不是重读。
+        const hash = remoteObs.manifestHash ?? hashBytes(writeManifestV2(remoteObs.manifest))
+        return { kind: 'hash', hash }
+      }
+
+      /**
+       * 按组提交远端清单（BUG-08）。返回实际尝试次数（供 R4 崩溃注入观测）。
+       *
+       * 收敛点**只有这一处**：`kind === 'conflict'` 且未到上限 ⇒ 重新观测取新期望值，
+       * 用**同一批 committed + 同一份 baseline** 重算清单再试。`baseline` 在重试期间不许变
+       * （它是本机真相，不因远端推进而改）。三次仍冲突就原样抛，绝不降级成无条件写。
+       */
+      const commitRemoteManifest = async (
+        targetGroupId: string,
+        entry: {
+          committed: readonly LandedObjectRecord[]
+          baseline: ManifestV2 | null
+          observed: OrchestratorObservation | undefined
+          sections: ManifestV2['sections']
+          deviceId: string
+        },
+      ): Promise<number> => {
+        let observed = entry.observed
+        for (let attempt = 1; attempt <= MANIFEST_CAS_MAX_ATTEMPTS; attempt += 1) {
+          const expected = await resolveInitialManifestExpected(observed)
+          const next = buildRemoteManifest({
+            groupId: targetGroupId,
+            observed: observed?.status === 'ok' ? observed.manifest : null,
+            baseline: entry.baseline,
+            committed: entry.committed,
+            deviceId: entry.deviceId,
+            providerId: provider.id,
+            capabilitiesUsed: [...provider.capabilities],
+            at: nowIso(),
+            sections: entry.sections,
+          })
           try {
-            const raw = await provider.read({ key: manifestKey })
-            return { kind: 'hash', hash: hashBytes(raw) }
-          } catch (err) {
-            if (err instanceof SyncTransportError && err.kind === 'notfound') return { kind: 'absent' }
-            throw err
+            await writeGuarded(provider, manifestKey, writeManifestV2(next), expected)
+            return attempt
+          } catch (error) {
+            const conflict = error instanceof SyncTransportError && error.kind === 'conflict'
+            if (!conflict || attempt === MANIFEST_CAS_MAX_ATTEMPTS) throw error
+            // 重观测：拿新 hash 与新清单，但 committed / baseline 一律不动。
+            const fresh = await observe()
+            if (fresh.status === 'corrupt') throw error
+            observed = fresh
           }
         }
-        return { kind: 'hash', hash: hashBytes(writeManifestV2(remoteObs.manifest)) }
+        throw new SyncTransportError(`manifest CAS retries exhausted for group ${targetGroupId}`, {
+          kind: 'conflict',
+          retryable: false,
+          code: 'conflict',
+        })
       }
 
       activeLocalChange = async (event) => {
@@ -435,8 +559,11 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
         })
         currentTaskLedger.records += 1
       }
+      // BUG-08：PASS 任务先不 complete，等远端清单 CAS 提交成功后再落 done。
+      const deferredTaskIds: string[] = []
       try {
         const report = await runPending(queue, engine, {
+          deferCompletion: (taskId) => deferredTaskIds.push(taskId),
           buildRequest: async (task) => {
             currentTaskLedger = undefined
             const req = await buildRequest(task)
@@ -464,14 +591,27 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
             const sectionId = sectionOfTask(task)
             if (sectionId === null) return
             const existingGroup = pendingByGroup.get(task.groupId)
-            const current = existingGroup?.manifest ?? (await store.read(task.groupId))
-            const updated = await computeNextBaseline(current, task.groupId, sectionId, remoteObs)
-            const initialManifestExpected =
-              existingGroup?.initialManifestExpected ?? (await resolveInitialManifestExpected(remoteObs))
+            const current = existingGroup?.localManifest ?? (await store.read(task.groupId))
+            // C3：执行器没上报落地记录 = 协议错误，绝不当成「本轮零落地」。
+            const landed = requireLandedObjects(result, task.id)
+            const computed = await computeNextBaseline(
+              current,
+              task.groupId,
+              sectionId,
+              landed,
+              remoteObs,
+            )
+            const sections = { ...(existingGroup?.sections ?? {}) } as ManifestV2['sections']
+            if (computed.digest !== undefined) sections[sectionId] = computed.digest
             pendingByGroup.set(task.groupId, {
-              manifest: updated,
+              localManifest: computed.manifest,
+              // BUG-08：同一批落地记录必须原样留到收尾（412 重算要用它，不能拿清单反推）。
+              committed: [...(existingGroup?.committed ?? []), ...landed],
+              baseline: existingGroup?.baseline ?? (await store.read(task.groupId)),
+              observed: existingGroup?.observed ?? remoteObs,
+              sections,
+              deviceId: computed.deviceId,
               wroteRemote: (existingGroup?.wroteRemote === true) || result.direction !== 'pull',
-              initialManifestExpected,
             })
           },
           // 绑定「当前任务」的进度通道：执行器回调只会打到当前这条任务上（串行消费）。
@@ -484,19 +624,34 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
           ...(runOptions.maxTasks === undefined ? {} : { maxTasks: runOptions.maxTasks }),
           ...(runOptions.signal === undefined ? {} : { signal: runOptions.signal }),
         })
-        // 收尾顺序：先条件写远端 manifest.json（P0-07：走 writeGuarded 绝不裸写覆盖并发更新），再落本机 baseline
+        // 收尾顺序（BUG-08）：按组算远端新清单 → 条件写（CAS）→ 成功才落本机基线。
+        // 写失败就不许 `store.write`：否则基线推进了、远端却没接受，下一轮按「远端未改」误判。
+        let casAttempts = 1
         for (const [targetGroupId, entry] of pendingByGroup.entries()) {
           if (entry.wroteRemote && provider.capabilities.has('write')) {
-            await writeGuarded(provider, manifestKey, writeManifestV2(entry.manifest), entry.initialManifestExpected)
+            casAttempts = Math.max(casAttempts, await commitRemoteManifest(targetGroupId, entry))
           }
-          await store.write(targetGroupId, entry.manifest)
+          await store.write(targetGroupId, entry.localManifest)
+        }
+        const withAttempts = casAttempts > 1 ? { manifestCasAttempts: casAttempts } : {}
+        // 清单已提交成功，才把本轮 PASS 的任务落 done（BUG-08 的提交闭环）。
+        for (const taskId of deferredTaskIds) {
+          await queue.complete(taskId)
         }
         if (sawPullRemoteMissing && !sawAnyNonPullOrRemoteOk && report.failed === 0 && report.retried === 0) {
-          return { ...report, remoteMissing: true }
+          return { ...report, remoteMissing: true, ...withAttempts }
         }
-        return report
+        return { ...report, ...withAttempts }
+      } catch (error) {
+        // 收尾失败（含 CAS 三次仍冲突）：这些任务绝不能留在 claimed 态，也不能记成成功。
+        for (const taskId of deferredTaskIds) {
+          await queue.fail(taskId, toTaskError(classifyError(error)))
+        }
+        throw error
       } finally {
         activeLocalChange = undefined
+        // 墓碑事实只在「本轮执行前那份观测」有效：留着会被下一轮误当成当前远端。
+        activeRemoteTombstones = undefined
       }
     },
     observe,

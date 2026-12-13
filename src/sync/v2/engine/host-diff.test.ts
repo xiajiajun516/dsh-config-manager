@@ -9,8 +9,13 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import type { SyncProvider } from '../contracts.ts';
+import { SyncTransportError } from '../../transport.ts';
 import { makeManifest } from '../coordinator/test-fixtures.ts';
+import { hashBytes } from '../core/handlers/conflict.ts';
+import { wrapChunkedProvider } from '../providers/chunked-provider.ts';
+import { defaultChunkKeyDomainId } from '../security/provider-stack.ts';
 import {
+  createHostRemoteReader,
   deriveS3V2Prefix,
   deriveWebDavV2BaseUrl,
   makeHostDiffDeps,
@@ -151,6 +156,71 @@ test('git 通道配置了 subdir ⇒ objectsRoot 自动落入 <subdir>/objects�
     assert.ok(spec !== null && spec.kind === 'git');
     assert.equal(spec.objectsRoot, 'backup/dsh/objects');
     assert.equal(spec.branch, GIT_V2_DEFAULT_BRANCH);
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
+});
+
+test('BUG-14：远端读取走同一个 provider 栈（分块对象能读回，块不进逻辑清单）', async () => {
+  const syncDir = await makeSyncDir();
+  try {
+    await writeFile(
+      join(syncDir, 'sync-config.json'),
+      JSON.stringify({ schemaVersion: 2, transport: 'webdav', webdav: { url: 'https://dav.example.com/dsh', username: 'u' } }),
+      'utf8',
+    );
+    // 底层通道：扁平 KV，无摘要、无条件写 —— 等价于「没有分块层」的真实远端。
+    const store = new Map<string, Uint8Array>();
+    const inner = {
+      id: 'fake',
+      kind: 'webdav',
+      capabilities: new Set(['list', 'read', 'write', 'delete']),
+      connect: async () => undefined,
+      test: async () => ({ ok: true, message: 'ok', capabilities: new Set(['list', 'read']) }),
+      list: async (prefix: string) => [...store.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key })),
+      listDetailed: async (prefix: string) => ({
+        kind: 'ok',
+        objects: [...store.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key })),
+      }),
+      read: async (ref: { key: string }) => {
+        const bytes = store.get(ref.key);
+        if (bytes === undefined) {
+          throw new SyncTransportError(`not found: ${ref.key}`, { kind: 'notfound', retryable: false });
+        }
+        return bytes;
+      },
+      write: async (key: string, body: Uint8Array) => {
+        store.set(key, body);
+        return { key };
+      },
+      remove: async (key: string) => {
+        store.delete(key);
+      },
+      getVersion: async () => undefined,
+      checkIntegrity: async () => 'ok',
+    } as unknown as SyncProvider;
+
+    // 远端已经存在一个「分块」对象：小块上限写出指针 + chunks/*。
+    // 块键的域按 `defaultChunkKeyDomainId(通道身份, 观测前缀)` 派生 —— 读侧必须同域才命中。
+    const plaintext = new TextEncoder().encode('0123456789abcdefghij');
+    const domain = defaultChunkKeyDomainId({ id: 'fake' }, '');
+    await wrapChunkedProvider(inner, { chunkSizeBytes: 8, keyDomain: { id: domain } }).write(
+      'skills/a.md',
+      plaintext,
+    );
+    assert.ok([...store.keys()].some((key) => key.startsWith('chunks/')), '前置：确实写下了分块物理块');
+
+    const reader = createHostRemoteReader({
+      syncDir,
+      credentials: credentials({ DSH_CONFIG_MANAGER_SYNC_WEBDAV_PASSWORD: 'pw' }),
+      providerFactory: () => inner,
+    });
+    assert.equal(
+      await reader.hasObject('skills/a.md', hashBytes(plaintext)),
+      true,
+      '读取侧缺分块层时会拿指针字节去比明文哈希，恒判 false（>16 MiB 的对象永远读不回来）',
+    );
+    assert.deepEqual(await reader.readObjectBytes('skills/a.md', hashBytes(plaintext)), plaintext);
   } finally {
     await rm(syncDir, { recursive: true, force: true });
   }

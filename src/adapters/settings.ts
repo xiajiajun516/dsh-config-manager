@@ -240,7 +240,9 @@ export class SettingsAdapter implements ConfigAdapter<SettingsSection> {
             issues.push({ path: `namespaces.${name}`, message: msg('adapter.validate.recordObject', { subject: 'namespace' }), severity: 'error' });
             continue;
           }
-          if (typeof rec.revision !== 'number') {
+          // `revision` 缺失 = 未知（v2 身份字节已剥离该单机易变字段，见 docs 的 BUG-16）：
+          // 不填默认值、不据此推断任何东西；存在则仍必须是数字（别把字符串版本号当锁混进来）。
+          if (rec.revision !== undefined && typeof rec.revision !== 'number') {
             issues.push({ path: `namespaces.${name}.revision`, message: msg('adapter.validate.number', { subject: 'revision' }), severity: 'error' });
           }
           if (!('value' in rec)) {

@@ -1000,3 +1000,37 @@ deviceId 不同；34 条快照历史里 `plugins/plugins.json` 被反复压小�
 3. 全量 `npm test` 有一条**与本次无关**的既有失败：`src/client/common/primitives/section-title-action.test.ts`
    的 P-05（恢复页 SectionTitle action 槽）——工作区里 `src/client/recovery/RecoveryPanel.tsx` 是他人未提交改动
    （HEAD 该文件含 3 处 `SectionTitle`，工作区版本 0 处），本轮不碰。
+
+## v2 R1 收口：四条「不报错但做错事」的缺陷与证据（2026-12）
+
+v2 引擎 R1 的 13 项里，下面四条的共同特征是**没有异常、没有告警，但结果错**。每条都记「怎么发现的 / 判据 / 正面证据」，供后人复现。
+
+### BUG-01 文件分区扫描恒为 0 文件
+
+- **现场**：文件类分区（`pluginData` / `pluginAssets` / `extras` / `attachments` 等）在 v2 扫描结果里 `objects` 为空，而远端明明有对象。因为「本机 0 个对象」在 diff 里表现为「本机没改」，链路继续往下走。
+- **根因**：对象提取没读 `section.data.files`，改读之前那个字段在这些分区上恒为空（`src/adapters/file-collection.ts:678`、`:740`）。
+- **判据**：扫描出的对象数必须等于 `data.files` 条数；对 10 个文件分区逐一比对。
+- **证据**：`src/adapters/file-collection.test.ts` 的文件分区用例；`aaca15e3`。
+
+### BUG-05 基线事后重扫本机
+
+- **现场**：一轮同步只处理了部分对象，基线却把**全部本机对象**记成「已同步」。
+- **根因**：基线推进走「执行完再扫一遍本机，用扫描结果当新基线」，而不是「按本轮逐对象落地记录推进」。重扫把未参与本轮的对象也写进基线，等于替对端宣称它们已经同步过；下一轮 diff 就不会再提它们。
+- **判据**：`baselineAdvance` 只吃 `landedObjects`；未落地的对象不得出现在新基线里。
+- **证据**：`e33ed86f`；`src/sync/v2/engine/runtime.test.ts` 的落地记录用例、`tests/integration/sync-v2-golden-path.test.ts`。
+
+### BUG-09 崩溃残留的 `running` 任务让分区永久空转
+
+- **现场**：进程崩在任务执行中，重启后该分区**永远不再同步**，而队列看起来「正常空闲」（`claimed: 0, idle`），没有任何错误。
+- **根因**：`recover()` 只在单测里被调用过。生产里残留的 `running` 任务没人回收：`enqueue()` 撞同 `idempotencyKey` 的 `running` 会合并并保持 `running`，`claim()` 只认 `queued` ⇒ 死循环式空转。
+- **修法**：首次读盘结束自动回收一次（`src/sync/v2/state/task-queue.ts:33-36`、`:402`），并把回收放进宿主跨进程锁：`withRecoveryLock` / `attachRecoveryLock`（`:220-239`、`:334`），生产装配见 `e14bc8ad`。同时修掉 journal 尾行缺换行导致整份账本判损坏的问题。
+- **判据**：僵尸 `running` 必须变回可调度；已持锁时直通不重抢；尾行完整但缺换行不得判损坏。
+- **证据**：`src/sync/v2/state/task-queue.test.ts`（含 `9928de42` 补的两条分支）；`d75b348a`、`e14bc8ad`。
+
+### BUG-17 落盘根错位与 symlink / 保留路径围栏缺口
+
+- **现场**：`pluginData` / `pluginAssets` 的对象被写进 `$DSH_HOME` 而不是系统 home（恢复时同理），且目标路径上的 symlink / junction 可以被穿过去，保留内部路径也没被挡。
+- **根因**：落盘根只按一个 `fs` 取，没有「按分区选根」这一步；`symlink: 'reject'` 只挡目标自身那一段，祖先目录被换成链接时照样穿。
+- **修法**：根由分区决定（`osHome` 分区 → 系统 home，其余 → `$DSH_HOME`），取最长前缀避免 home 嵌在 osHome 里判错（`src/sync/v2/engine/executor.ts:1052-1054`）；门面缺 `homeFs` 时**显式抛错**而不是退回 `ctx.fs`（`:1071`）；目标自身与祖先的 symlink/junction 一律拒绝，保留内部路径拒绝（`:871`、`:1072`、`:1182-1190`）；恢复侧同源（`src/sync/v2/engine/host-restore.ts:53-54`、`:102`）。
+- **判据**：同一相对路径在两个分区必须落到两个不同的根；symlink 目标与祖先链接都必须被拒；保留路径必须被拒。
+- **证据**：`src/sync/v2/engine/executor.test.ts`、`host-restore.test.ts`；`68dcfed1`。
