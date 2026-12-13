@@ -268,7 +268,7 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 > **类型：澄清**。这四个客户端方法都**已接**，属「环境 › 回滚点卡片」，不在同步页范围。
 
 - **什么时候会遇到**：体检把 `rollbackPointStorage` / `rollbackPrefs` / `setRollbackEnabled` / `purgeRollbackPoints` 判成「无调用方」，于是有人打算在同步页补一个入口。
-- **症状 / 事实**：`rollbackPointStorage` 在 `src/client/index.ts:177` 有调用；`rollbackPrefs` 与 `setRollbackEnabled` 在 `src/client/recovery/RollbackCard.tsx:123`（`typeof` 守卫）、`:331` 与 `:334`（写开关）都接了；`purgeRollbackPoints` 在 `:124`（守卫）、`:353` 接了。
+- **症状 / 事实**：`rollbackPointStorage` 在 `src/client/index.ts:177` 有调用；`rollbackPrefs`、`setRollbackEnabled` 与 `purgeRollbackPoints` 在 `src/client/recovery/use-rollback-ledger.ts` 均有 `typeof` 守卫与调用接线。
 - **为什么写进限制**：按「断线」去补，会在已经能用的回滚点卡片旁边再长一个**重复入口**，两处各写一次状态、互相打架。
 - **判据**：上面五个 file:line（`typeof` 守卫意味着宿主没提供该能力时卡片自动降级，而不是留着死按钮）。
 - **将来怎么办**：这四个方法要改就在回滚点卡片里改；同步页不碰。
