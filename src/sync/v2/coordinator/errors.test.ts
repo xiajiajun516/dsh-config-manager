@@ -78,6 +78,13 @@ test('classifyError: 传输层 kind（network / server）判 transient，不靠 
   assert.equal(classifyError({ kind: 'weird', message: 'boom' }).class, 'permanent');
 });
 
+test('classifyError: provider-aborted（用户取消）恒归 permanent 且不可重试，即使 kind=timeout', () => {
+  const aborted = classifyError({ kind: 'timeout', code: 'provider-aborted', message: 'execution cancelled' });
+  assert.equal(aborted.class, 'permanent');
+  assert.equal(aborted.retryable, false);
+  assert.equal(aborted.kind, 'provider-aborted');
+});
+
 test('classifyError: 404 与完全未知的错误都落 permanent（未知不重试）', () => {
   const missing = classifyError({ status: 404, message: 'gone' });
   assert.equal(missing.class, 'permanent');

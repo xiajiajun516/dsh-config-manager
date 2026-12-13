@@ -41,7 +41,7 @@ import type { SyncV2ConflictFacts } from './sources.ts'
 import type { ChangeRecord, ContentHash, ObjectPath } from '../contracts.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
-import { createLazyHostDiffSource } from './host-diff.ts'
+import { createHostRemoteReader, createLazyHostDiffSource } from './host-diff.ts'
 import type { HostCredentialPort } from './host-diff.ts'
 import { getSyncV2Queue } from './queue-registry.ts'
 
@@ -76,6 +76,8 @@ export interface SyncV2AssembleOptions {
   readonly readConflict?: (path: ObjectPath) => Promise<SyncV2ConflictFacts | null>
   /** 版本写路径（恢复某一版）；缺省时 `versions.restore` 报 `version-restore-unavailable`。 */
   readonly restoreVersion?: (path: ObjectPath, hash: ContentHash) => Promise<SyncV2RestoreResult>
+  /** 精确撤销删除写路径；缺省时撤销仅允许不含 deletions 的计划。 */
+  readonly removeLocalObject?: (path: ObjectPath, expectedHash: ContentHash) => Promise<void>
   /** 与路由同一道写门；缺省时 `restore` 不可用（读侧不受影响）。 */
   readonly withMutationGate?: <T>(operation: string, run: () => Promise<T>) => Promise<T>
   /** 撤销账本：该 tx 的变更记录；缺省时 `undo` 报 `capability-missing`。 */
@@ -137,10 +139,38 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     }
     return readers.readConflict(path)
   }
+  const remoteReader = options.credentials !== undefined
+    ? createHostRemoteReader({
+        syncDir,
+        credentials: options.credentials,
+        gitWorkdir: options.gitWorkdir ?? join(syncDir, 'work'),
+      })
+    : null
+  const defaultResolveVersion = async (path: ObjectPath, hash: ContentHash): Promise<boolean> => {
+    if (await readers.resolveVersion(path, hash)) return true
+    if ((await ledger.readBlob(hash)) !== null) return true
+    if (remoteReader !== null) {
+      try {
+        if (await remoteReader.hasObject(path, hash)) return true
+      } catch {
+        // 远端不可达时不覆盖本机已确认的 false，避免断网导致本机快照恢复不可用。
+      }
+    }
+    return false
+  }
   const defaultReadObjectBytes = async (path: ObjectPath, hash: ContentHash): Promise<Uint8Array | null> => {
     const fromLedger = await ledger.readBlob(hash)
     if (fromLedger !== null) return fromLedger
-    return readers.readObjectBytes(path, hash)
+    const fromLocal = await readers.readObjectBytes(path, hash)
+    if (fromLocal !== null) return fromLocal
+    if (remoteReader !== null) {
+      try {
+        return await remoteReader.readObjectBytes(path, hash)
+      } catch {
+        return null
+      }
+    }
+    return null
   }
   const defaultReadChangeRecords = async (txId: string): Promise<readonly ChangeRecord[]> => {
     const records = await ledger.readRecords(txId)
@@ -151,10 +181,10 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     countActiveDevices: readers.countActiveDevices,
     // 惰性：`sync-state.json` 要异步读，装配期同步函数拿不到值（见 `sources.ts` 该字段注释）。
     localDeviceId: readers.currentDeviceId,
-    resolveVersion: readers.resolveVersion,
+    resolveVersion: defaultResolveVersion,
     // 对象级冲突优先读 v2 conflict-store，回退 v1 分区级 pendingMerge；
     // 当前 hash 有 scanLocal 时走实时扫描，否则回退最近可读快照；
-    // 字节优先读 ledger 对象库，回退快照副本。
+    // 字节优先读 ledger 对象库，回退快照副本与远端 provider.read。
     readConflict: options.readConflict ?? defaultReadConflict,
     readCurrentHashes: options.readCurrentHashes ?? liveCurrentHashes ?? readers.readCurrentHashes,
     readObjectBytes: options.readObjectBytes ?? defaultReadObjectBytes,
@@ -165,6 +195,7 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
   })
   const engine = createSyncV2Engine({
     queue: getSyncV2Queue(syncDir),
+    ...(options.removeLocalObject === undefined ? {} : { removeLocalObject: options.removeLocalObject }),
     ...(options.groups === undefined ? {} : { groups: options.groups }),
     ...sources,
   })

@@ -2736,7 +2736,7 @@ function makeRoutes(deps: RoutesDeps): {
       syncDir,
       syncRootDir,
       syncScope,
-      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir }) }),
+      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'work') }) }),
       syncV2Run: createSyncV2RunHost({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }),
       // issue #79：工作副本自检（只读，挂在 /sync/status）与显式重建（写动作，走 mutation gate）。
       // 路由只传 repoUrl/mode —— 路径、凭据与 git 调用口径都留在宿主这一处。

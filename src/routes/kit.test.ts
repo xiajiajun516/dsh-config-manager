@@ -15,9 +15,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
-import type { IncomingMessage } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import { requireJsonObject, RouteError } from './kit.ts'
+import { requireJsonObject, RouteError, writeJson } from './kit.ts'
 
 /** 最小 IncomingMessage 替身：requireJsonObject 只对 req 做异步迭代（readJsonBody）。 */
 function requestWithBody(raw: string): IncomingMessage {
@@ -52,4 +52,16 @@ test('require-json-object-rejects-array：普通对象原样放行（守卫不�
     await requireJsonObject(requestWithBody('{"installPlugins":false}')),
     { installPlugins: false },
   )
+})
+
+test('writeJson：headersSent 或 writableEnded 时跳过写出，防止二次写头抛 ERR_HTTP_HEADERS_SENT', () => {
+  let calls = 0
+  const fakeRes = {
+    headersSent: true,
+    writableEnded: false,
+    writeHead: () => { calls += 1 },
+    end: () => { calls += 1 },
+  } as unknown as ServerResponse
+  writeJson(fakeRes, 423, { error: 'locked', code: 'mutation-locked' })
+  assert.equal(calls, 0)
 })

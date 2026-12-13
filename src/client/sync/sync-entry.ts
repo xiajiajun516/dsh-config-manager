@@ -10,6 +10,7 @@ import { decideSyncEntry, hasMergeBaseline } from './merge-view.ts'
 import type { MergePreviewResponse, SyncApi, SyncPushPayload, SyncV2RunResponse } from './sync-api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import type { SectionId } from '../../schema/types.ts'
+import { unavailableReasonKey } from './v2/v2-labels.ts'
 
 export interface SmartSyncDeps {
   api: SyncApi
@@ -71,7 +72,7 @@ export async function resolveSmartSync(deps: SmartSyncDeps): Promise<SmartSyncOu
 export type SyncV2RunSummary =
   | { kind: 'empty-sections' }
   | { kind: 'not-wired' }
-  | { kind: 'unavailable'; reason: string }
+  | { kind: 'unavailable'; reason: string; detail?: string }
   | { kind: 'busy' }
   | { kind: 'idle' }
   | { kind: 'remote-missing' }
@@ -92,6 +93,7 @@ export type SyncV2RunSummary =
 export interface SyncV2RunSignal {
   readonly available: boolean
   readonly reason?: string
+  readonly detail?: string
   readonly data?: SyncV2RunResponse | null
   readonly taskErrorKinds?: readonly string[]
 }
@@ -109,7 +111,11 @@ export function summarizeSyncV2Run(signal: SyncV2RunSignal): SyncV2RunSummary {
   if (!signal.available) {
     return signal.reason === 'engine-not-implemented'
       ? { kind: 'not-wired' }
-      : { kind: 'unavailable', reason: signal.reason ?? 'unknown' }
+      : {
+          kind: 'unavailable',
+          reason: signal.reason ?? 'unknown',
+          ...(signal.detail !== undefined && signal.detail !== '' ? { detail: signal.detail } : {}),
+        }
   }
   const data = signal.data ?? null
   if (data === null) return { kind: 'unavailable', reason: 'no-data' }
@@ -181,7 +187,14 @@ export async function runV2SyncAndClassify(
 
   const answer = options === undefined ? await api.runSyncV2(sections) : await api.runSyncV2(sections, options)
   if (!answer.available) {
-    return { summary: summarizeSyncV2Run({ available: false, reason: answer.reason }), enqueued: [] }
+    return {
+      summary: summarizeSyncV2Run({
+        available: false,
+        reason: answer.reason,
+        ...(answer.detail !== undefined ? { detail: answer.detail } : {}),
+      }),
+      enqueued: [],
+    }
   }
 
   const data = answer.data
@@ -210,9 +223,14 @@ export function describeSyncV2Run(
       return { tone: 'error', text: t('mode.atLeastOne') }
     case 'not-wired':
       return { tone: 'error', text: t('toast.syncV2NotWired') }
-    case 'unavailable':
-      // 原因码是 ASCII 机器碎片：附在后面让用户/日志能对上，人话仍由字典给。
-      return { tone: 'error', text: t('toast.syncV2Unavailable', { reason: summary.reason }) }
+    case 'unavailable': {
+      // 原因码经 unavailableReasonKey 映射成人话，不向用户直出裸机器码（SYNC-DATA-C4）。
+      const reasonKey = unavailableReasonKey(summary.reason, summary.detail)
+      const localizedReason = summary.detail !== undefined
+        ? t(reasonKey, { code: summary.detail })
+        : t(reasonKey)
+      return { tone: 'error', text: t('toast.syncV2Unavailable', { reason: localizedReason }) }
+    }
     case 'busy':
       return { tone: 'info', text: t('toast.syncV2Busy') }
     case 'idle':

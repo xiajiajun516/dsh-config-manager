@@ -7,8 +7,10 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import type { ConfigAdapter, HostContext } from '../../../core/types.ts';
 import type { MutationLockPort } from '../../../utils/env-lock.ts';
 import { runWithMutationLock } from '../../../utils/env-lock.ts';
+import { canonicalJsonBytes } from './section-scan.ts';
 import {
   makeHostRestoreVersion,
   makeTempDirForTest,
@@ -155,4 +157,111 @@ test('A9 真锁下不死锁：外层 runWithMutationLock 持锁后调用 restore
   } finally {
     /* noop */
   }
+});
+
+test('A9 JSON 分区恢复：通过适配器结构化写回 + 安全副本 + 同内容 noop', async () => {
+  const { home, syncDir } = await makeDirs();
+  const desiredObj = { theme: 'dark', fontSize: 14 };
+  const desiredBytes = canonicalJsonBytes(desiredObj);
+  const desiredHash = `sha256:${createHash('sha256').update(desiredBytes).digest('hex')}` as const;
+
+  let currentObj: Record<string, unknown> = { theme: 'light', fontSize: 12 };
+  const snap = join(syncDir, 'snapshots', 'sync-1');
+  await mkdir(join(snap, 'config'), { recursive: true });
+  await writeFile(join(snap, 'config', 'settings.json'), desiredBytes);
+
+  const settingsAdapter = {
+    id: 'settings',
+    export: async () => ({ sectionId: 'settings', data: currentObj, count: 1 }),
+    validate: async () => ({ valid: true, issues: [] }),
+    analyzeImport: async (data: Record<string, unknown>) => [
+      { id: 'settings:root', sectionId: 'settings', kind: 'Update', description: 'update settings', payload: data },
+    ],
+    applyItem: async (item: { payload?: Record<string, unknown> }) => {
+      if (item.payload !== undefined) currentObj = { ...item.payload };
+      return { ok: true };
+    },
+  } as unknown as ConfigAdapter<unknown>;
+
+  const fakeHost = {
+    fs: homeFs(home),
+    homeDir: home,
+    profile: 'web',
+    platform: 'win32',
+    log: { warn: () => undefined, info: () => undefined, error: () => undefined, debug: () => undefined },
+  } as unknown as HostContext;
+
+  const restore = makeHostRestoreVersion({
+    fs: homeFs(home),
+    homeDir: home,
+    profile: 'web',
+    syncDir,
+    adapters: [settingsAdapter],
+    host: fakeHost,
+  });
+
+  const first = await restore.restoreVersion('config/settings.json', desiredHash);
+  assert.equal(first.action, 'restored');
+  assert.deepEqual(currentObj, desiredObj);
+  assert.ok(first.safetyCopy?.token.startsWith('pre-restore/'));
+
+  const second = await restore.restoreVersion('config/settings.json', desiredHash);
+  assert.equal(second.action, 'noop');
+  assert.equal(second.safetyCopy, null);
+});
+
+test('A9 远端 provider.read 第二字节源：本机无快照时从远端拉取并校验 sha256；篡改字节硬拒', async () => {
+  const home = await makeTempDirForTest('dcm-restore-remote-home-');
+  const syncDir = await makeTempDirForTest('dcm-restore-remote-sync-');
+  await seedHome(home, OLD);
+
+  const restore = makeHostRestoreVersion({
+    fs: homeFs(home),
+    homeDir: home,
+    profile: 'web',
+    syncDir,
+    readRemoteObjectBytes: async (path, hash) => (path === REL && hash === DESIRED_HASH ? DESIRED : null),
+  });
+  const ok = await restore.restoreVersion(REL, DESIRED_HASH);
+  assert.equal(ok.action, 'restored');
+  assert.equal((await readFile(join(home, REL))).toString('utf8'), DESIRED.toString('utf8'));
+
+  // 远端返回被篡改的字节 → 必须硬拒且不覆写本机
+  const tamperedRestore = makeHostRestoreVersion({
+    fs: homeFs(home),
+    homeDir: home,
+    profile: 'web',
+    syncDir,
+    readRemoteObjectBytes: async () => Buffer.from('tampered!\n', 'utf8'),
+  });
+  await assert.rejects(
+    () => tamperedRestore.restoreVersion(REL, DESIRED_HASH),
+    (error: unknown) => (error as { code?: string }).code === 'object-bytes-unusable',
+  );
+  assert.equal((await readFile(join(home, REL))).toString('utf8'), DESIRED.toString('utf8'));
+});
+
+test('A10 removeLocalObject：hash 匹配时留安全副本并删文件；hash 变更（moved-on）直接拒删', async () => {
+  const home = await makeTempDirForTest('dcm-restore-del-home-');
+  const syncDir = await makeTempDirForTest('dcm-restore-del-sync-');
+  await seedHome(home, OLD);
+  let removedPath: string | null = null;
+  const fs = homeFs(home, {
+    remove: async (rel) => {
+      removedPath = rel;
+    },
+  });
+  const restore = makeHostRestoreVersion({ fs, homeDir: home, profile: 'web', syncDir });
+
+  // hash 不匹配 → 拒删
+  await assert.rejects(
+    () => restore.removeLocalObject(REL, DESIRED_HASH),
+    (error: unknown) => (error as { code?: string }).code === 'version-precondition-failed',
+  );
+  assert.equal(removedPath, null);
+
+  // hash 匹配 → 删除
+  const oldHash = `sha256:${createHash('sha256').update(OLD).digest('hex')}` as const;
+  await restore.removeLocalObject(REL, oldHash);
+  assert.equal(removedPath, REL);
 });

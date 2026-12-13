@@ -79,6 +79,7 @@ import {
   projectRestoreResult,
   projectTaskRow,
   projectTaskRows,
+  projectUndoApplyResult,
   projectUndoPlan,
 } from '../ui/sync-v2/read-models.ts'
 import { listSnapshotObjects } from '../sync/v2/engine/snapshot-objects.ts'
@@ -623,10 +624,10 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
       writeJson(res, answer.status, answer.body)
     }),
 
-    /* ------------------------------------------------ 7. 撤销计划（只读预览） */
+    /* ------------------------------------------------ 7. 撤销计划与三段式执行 */
     /**
-     * `planUndo` 只**算**不**做**（计划 §10 A10：先给计划，执行是另一步），
-     * 因此不过写入门。
+     * - 缺省或 `action === 'preview'`：只算不做，产出带 `planId` 的 `SyncV2UndoView`，不过写入门；
+     * - `action === 'apply'`：必带 `planId`，过写入门并在锁内重算比对；盘面变更返 HTTP 409 (`plan-changed`)。
      */
     endpoint({ path: '/api/dsh-config-manager/sync/v2/undo', methods: ['POST'] }, async (req, res) => {
       const body = await requireJsonObject(req)
@@ -635,11 +636,52 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         rejectInvalid(res, 'txId is required')
         return
       }
-      const answer = await runDataPlane(env, {
-        timeoutMs: DATA_READ_TIMEOUT_MS,
-        call: async (port) => projectUndoPlan(await port.planUndo(txId.trim())),
-      })
-      writeJson(res, answer.status, answer.body)
+      const rawAction = body['action']
+      if (rawAction !== undefined && rawAction !== 'preview' && rawAction !== 'apply') {
+        rejectInvalid(res, 'action must be preview or apply')
+        return
+      }
+      const action = rawAction ?? 'preview'
+      if (action === 'preview') {
+        const answer = await runDataPlane(env, {
+          timeoutMs: DATA_READ_TIMEOUT_MS,
+          call: async (port) => projectUndoPlan(await port.planUndo(txId.trim())),
+        })
+        writeJson(res, answer.status, answer.body)
+        return
+      }
+
+      const planId = body['planId']
+      if (!isNonEmptyText(planId)) {
+        rejectInvalid(res, 'planId is required when action is apply')
+        return
+      }
+      const engine = resolveSyncV2Engine(env)
+      await withMutationGate('sync-v2-undo-apply', async (_gatedReq, gatedRes) => {
+        if (engine === undefined || typeof engine.applyUndo !== 'function') {
+          const out = failure('engine-not-implemented', undefined, 'undo-apply-not-wired')
+          writeJson(gatedRes, out.status, out.body)
+          return
+        }
+        try {
+          const result = await engine.applyUndo(txId.trim(), planId.trim())
+          writeJson(gatedRes, 200, available(projectUndoApplyResult(result)))
+        } catch (error) {
+          if (error instanceof SyncV2NotFoundError) {
+            const out = failure('not-found')
+            writeJson(gatedRes, out.status, out.body)
+            return
+          }
+          const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
+          if (code === 'undo-plan-changed') {
+            writeJson(gatedRes, 409, unavailable('invalid-request', { detail: 'plan-changed' }))
+            return
+          }
+          const reason = reasonFromError(error)
+          const out = failure(reason, undefined, composeEngineDetail(error))
+          writeJson(gatedRes, out.status, out.body)
+        }
+      }, { journaled: engine !== undefined && typeof engine.applyUndo === 'function' })(req, res)
     }),
 
     /* ------------------------------------------------ 8. 入队 / 跑一轮（写） */

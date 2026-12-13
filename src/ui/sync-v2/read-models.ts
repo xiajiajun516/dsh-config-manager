@@ -15,7 +15,8 @@
  */
 
 import type { ContentHash, DeviceId, ObjectPath, SyncPhase, SyncTask, UndoPlan } from '../../sync/v2/contracts.ts'
-import { SYNC_V2_DIFF_CLASSES } from '../../sync/v2/view-types.ts'
+import { SYNC_V2_DIFF_CLASSES, computeUndoPlanId } from '../../sync/v2/view-types.ts'
+export { computeUndoPlanId }
 import type {
   SyncV2ConflictSide,
   SyncV2ConflictTriple,
@@ -24,6 +25,7 @@ import type {
   SyncV2DiffEntry,
   SyncV2Device,
   SyncV2RestoreResult,
+  SyncV2UndoApplyResult,
 } from '../../sync/v2/view-types.ts'
 
 // 这些形状已搬到零依赖的 `src/sync/v2/view-types.ts`（引擎层不得 import 界面层）；
@@ -314,9 +316,10 @@ export interface SyncV2UndoRestore {
   bytes: number | null
 }
 
-/** 审计 §3.3 第 7 项：`planUndo(txId)` 的只读视图（`UndoPlan` 的 `bytes` 换成长度）。 */
+/** 审计 §3.3 第 7 项：`planUndo(txId)` 的只读视图（`UndoPlan` 的 `bytes` 换成长度，并附带写前确认指纹 `planId`）。 */
 export interface SyncV2UndoView {
   txId: string
+  planId: string
   restores: SyncV2UndoRestore[]
   deletions: Array<{ path: ObjectPath; expectedCurrentHash: ContentHash | null }>
   /** `not-recreatable` = 该事务删除了此文件，但内容版本已不在本地 —— 撤不了，不是文件丢了。 */
@@ -335,10 +338,23 @@ export function projectUndoPlan(plan: UndoPlan): SyncV2UndoView {
   const skipped = plan.skipped.map((entry) => ({ path: entry.path, reason: entry.reason }))
   return {
     txId: plan.txId,
+    planId: computeUndoPlanId(plan),
     restores,
     deletions,
     skipped,
     counts: { restore: restores.length, delete: deletions.length, skipped: skipped.length },
+  }
+}
+
+/** 撤销执行结果 → 视图（白名单重建）。 */
+export function projectUndoApplyResult(result: SyncV2UndoApplyResult): SyncV2UndoApplyResult {
+  return {
+    txId: result.txId,
+    planId: result.planId,
+    restored: result.restored.map(projectRestoreResult),
+    deleted: [...result.deleted],
+    skipped: result.skipped.map((entry) => ({ path: entry.path, reason: entry.reason })),
+    failed: result.failed.map((entry) => ({ path: entry.path, reason: entry.reason })),
   }
 }
 

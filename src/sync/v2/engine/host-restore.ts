@@ -22,13 +22,20 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 
-import type { HostContext } from '../../../core/types.ts'
+import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
 import { SECTION_JSON_PATHS } from '../../../schema/section-registry.ts'
+import type { SectionId } from '../../../schema/types.ts'
 import type { ContentHash, ObjectPath } from '../contracts.ts'
 import type { SyncV2RestoreResult } from '../view-types.ts'
+import { hashBytes } from '../core/handlers/conflict.ts'
+import { createSyncV2Ledger } from '../state/ledger.ts'
+import { applyJsonSectionPayload } from './executor.ts'
+import { createHostRemoteReader } from './host-diff.ts'
+import type { HostCredentialPort } from './host-diff.ts'
 import { createSyncV2LocalReaders } from './local-readers.ts'
 import { SyncV2SourceError } from './sources.ts'
 import { executeRestorePlan, makeRestoreExecutor } from '../../../routes/route-support.ts'
+import { canonicalJsonBytes } from './section-scan.ts'
 
 /** 只依赖 `host.fs` 的这四个方法（home-relative）；其余字段不碰。 */
 export interface HostRestoreFs {
@@ -43,13 +50,24 @@ export interface HostRestoreOptions {
   /** `$DSH_HOME` 绝对路径（`makeRestoreExecutor` 的 `absPath` 与 profile 目录推导用）。 */
   readonly homeDir: string
   readonly profile: string
-  /** 同步根：只从 `<syncDir>/snapshots/*` 取字节；事务目录落 `<syncDir>/v2/restore-tx/`。 */
+  /** 同步根：优先从 `<syncDir>/snapshots/*` 与 ledger 对象库取字节；事务目录落 `<syncDir>/v2/restore-tx/`。 */
   readonly syncDir: string
   readonly now?: () => number
+  /** 可选：注入后支持 JSON 分区对象（如 `settings.json`）结构化恢复。 */
+  readonly adapters?: readonly ConfigAdapter<unknown>[]
+  /** 可选：配合 `adapters` 执行 JSON 分区导出与写回。 */
+  readonly host?: HostContext
+  /** 可选：注入后支持远端 `provider.read` 作为本机快照与 ledger 之后的第二字节来源。 */
+  readonly credentials?: HostCredentialPort
+  readonly gitWorkdir?: string
+  /** 测试/自定义注入：远端对象字节读取器（优先级高于基于 credentials 的默认远端读源）。 */
+  readonly readRemoteObjectBytes?: (path: ObjectPath, hash: ContentHash) => Promise<Uint8Array | null>
 }
 
 export interface HostRestore {
   restoreVersion(path: ObjectPath, hash: ContentHash): Promise<SyncV2RestoreResult>
+  /** 精确撤销删除：校验本机当前字节精确匹配 `expectedHash`，留存安全副本后删除。 */
+  removeLocalObject(path: ObjectPath, expectedHash: ContentHash): Promise<void>
   /**
    * 直通门：锁已由路由层持有（见文件头）。保留这个成员是为了满足
    * `SyncV2SourcesInput.withMutationGate` 的注入要求，**不会**再 acquire。
@@ -63,6 +81,25 @@ function sha256Hex(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex')
 }
 
+function jsonSectionOf(path: ObjectPath): SectionId | null {
+  for (const [sectionId, rel] of Object.entries(SECTION_JSON_PATHS)) {
+    if (rel === path) return sectionId as SectionId
+  }
+  return null
+}
+
+function assertSafePath(path: ObjectPath): void {
+  if (
+    path === ''
+    || path.startsWith('/')
+    || path.includes('\\')
+    || /^[A-Za-z]:/.test(path)
+    || path.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')
+  ) {
+    throw new SyncV2SourceError('version-record-invalid', `unsafe object path: ${path}`)
+  }
+}
+
 /**
  * 构造 host 恢复执行器。依赖收窄到 `fs` 四个方法 + 三个路径字段，不 import
  * `ConfigManagerHostContext`；`makeRestoreExecutor` 需要的其余宿主字段在 fileRestore 分支
@@ -71,6 +108,20 @@ function sha256Hex(bytes: Uint8Array): string {
 export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore {
   const now = options.now ?? Date.now
   const readers = createSyncV2LocalReaders({ syncDir: options.syncDir, ...(options.now === undefined ? {} : { now: options.now }) })
+  const ledger = createSyncV2Ledger({ syncDir: options.syncDir })
+  const adapterById = new Map<SectionId, ConfigAdapter<unknown>>()
+  for (const adapter of options.adapters ?? []) adapterById.set(adapter.id, adapter)
+
+  const remoteRead: ((path: ObjectPath, hash: ContentHash) => Promise<Uint8Array | null>) | null =
+    options.readRemoteObjectBytes
+    ?? (options.credentials !== undefined
+      ? createHostRemoteReader({
+          syncDir: options.syncDir,
+          credentials: options.credentials,
+          ...(options.gitWorkdir === undefined ? {} : { gitWorkdir: options.gitWorkdir }),
+        }).readObjectBytes
+      : null)
+
   // 只给 fileRestore 分支用得到的那一小块；其余字段缺失不会在该分支被读取。
   const restoreHost = {
     fs: options.fs,
@@ -78,6 +129,23 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
     profile: options.profile,
     msg: () => '',
   } as unknown as HostContext
+
+  async function resolveBytes(path: ObjectPath, hash: ContentHash): Promise<Uint8Array | null> {
+    const local = await readers.readObjectBytes(path, hash)
+    if (local !== null) return local
+    const fromLedger = await ledger.readBlob(hash)
+    if (fromLedger !== null) return fromLedger
+    if (remoteRead !== null) {
+      const fromRemote = await remoteRead(path, hash)
+      if (fromRemote !== null) {
+        if (sha256Hex(fromRemote) !== hash.slice('sha256:'.length)) {
+          throw new SyncV2SourceError('object-bytes-unusable', `${path}@${hash}: remote bytes checksum mismatch`)
+        }
+        return fromRemote
+      }
+    }
+    return null
+  }
 
   async function rollback(path: ObjectPath, previous: Uint8Array | null): Promise<void> {
     if (previous === null) {
@@ -87,26 +155,69 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
     await options.fs.writeFile(path, previous)
   }
 
+  async function restoreJsonSection(
+    section: SectionId,
+    path: ObjectPath,
+    hash: ContentHash,
+    bytes: Uint8Array,
+  ): Promise<SyncV2RestoreResult> {
+    const adapter = adapterById.get(section)
+    if (adapter === undefined || options.host === undefined) {
+      throw new SyncV2SourceError('restore-write-failed', `json section object cannot be restored without adapter/host: ${path}`)
+    }
+    const currentExported = await adapter.export(options.host, { includeSecrets: false })
+    const currentBytes = currentExported.data === undefined ? null : canonicalJsonBytes(currentExported.data)
+    const currentHash = currentBytes === null ? null : hashBytes(currentBytes)
+
+    // 同时按原始字节与规范化 JSON 判定 noop（快照 JSON 与导出规范 JSON 可能仅空白不同）。
+    let targetCanonicalHash: ContentHash | null = null
+    try {
+      targetCanonicalHash = hashBytes(canonicalJsonBytes(JSON.parse(new TextDecoder().decode(bytes))))
+    } catch {
+      targetCanonicalHash = null
+    }
+    if (currentHash !== null && (currentHash === hash || (targetCanonicalHash !== null && currentHash === targetCanonicalHash))) {
+      return { path, hash, action: 'noop', safetyCopy: null }
+    }
+
+    const tokenId = `${now()}-${randomUUID()}`
+    const preDir = join(options.syncDir, 'v2', 'restore-tx', tokenId, 'pre-restore')
+    let safetyCopy: SyncV2RestoreResult['safetyCopy'] = null
+    if (currentBytes !== null) {
+      await mkdir(preDir, { recursive: true })
+      await writeFile(join(preDir, `${section}.json`), currentBytes)
+      safetyCopy = { token: `pre-restore/${tokenId}`, createdAt: new Date(now()).toISOString() }
+    }
+
+    try {
+      await applyJsonSectionPayload(adapter, options.host, section, bytes, currentHash)
+    } catch (error) {
+      throw new SyncV2SourceError(
+        'restore-write-failed',
+        `${path}: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    return { path, hash, action: 'restored', safetyCopy }
+  }
+
   async function restoreVersion(path: ObjectPath, hash: ContentHash): Promise<SyncV2RestoreResult> {
-    if (
-      path === ''
-      || path.startsWith('/')
-      || path.includes('\\')
-      || /^[A-Za-z]:/.test(path)
-      || path.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')
-    ) {
-      throw new SyncV2SourceError('version-record-invalid', `unsafe object path: ${path}`)
-    }
-    if (Object.values(SECTION_JSON_PATHS).includes(path)) {
-      throw new SyncV2SourceError('restore-write-failed', `json section object cannot be restored as raw file: ${path}`)
-    }
+    assertSafePath(path)
     if (!HASH_SHAPE.test(hash)) {
       throw new SyncV2SourceError('version-record-invalid', `${hash} is not a content hash`)
     }
-    const bytes = await readers.readObjectBytes(path, hash)
+    const jsonSection = jsonSectionOf(path)
+    if (jsonSection !== null && (adapterById.get(jsonSection) === undefined || options.host === undefined)) {
+      throw new SyncV2SourceError('restore-write-failed', `json section object cannot be restored as raw file: ${path}`)
+    }
+
+    const bytes = await resolveBytes(path, hash)
     if (bytes === null) {
       // resolveVersion 已经说过「有这一版」，这里取不到就是不一致：如实报读不出，绝不写空。
       throw new SyncV2SourceError('object-bytes-undetermined', `${path}@${hash}`)
+    }
+
+    if (jsonSection !== null) {
+      return await restoreJsonSection(jsonSection, path, hash, bytes)
     }
 
     const existed = await options.fs.exists(path)
@@ -170,8 +281,34 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
     }
   }
 
+  async function removeLocalObject(path: ObjectPath, expectedHash: ContentHash): Promise<void> {
+    assertSafePath(path)
+    if (!HASH_SHAPE.test(expectedHash)) {
+      throw new SyncV2SourceError('version-record-invalid', `${expectedHash} is not a content hash`)
+    }
+    if (jsonSectionOf(path) !== null) {
+      throw new SyncV2SourceError('restore-write-failed', `json section object cannot be deleted as raw file: ${path}`)
+    }
+    const exists = await options.fs.exists(path)
+    if (!exists) {
+      throw new SyncV2SourceError('version-precondition-failed', `${path} expected ${expectedHash}, found absent`)
+    }
+    const current = new Uint8Array(await options.fs.readFile(path))
+    const currentHash: ContentHash = `sha256:${sha256Hex(current)}`
+    if (currentHash !== expectedHash) {
+      throw new SyncV2SourceError('version-precondition-failed', `${path} expected ${expectedHash}, found ${currentHash}`)
+    }
+    // 删除前留安全副本，避免不可逆丢失。
+    const tokenId = `${now()}-${randomUUID()}`
+    const preDir = join(options.syncDir, 'v2', 'restore-tx', tokenId, 'pre-restore')
+    await mkdir(preDir, { recursive: true })
+    await writeFile(join(preDir, basename(path)), current)
+    await options.fs.remove(path)
+  }
+
   return {
     restoreVersion,
+    removeLocalObject,
     // 见文件头：锁由路由层持有，本层只执行，不 acquire。
     withMutationGate: async <T>(_operation: string, run: () => Promise<T>): Promise<T> => await run(),
   }

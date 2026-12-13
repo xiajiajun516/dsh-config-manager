@@ -57,7 +57,8 @@ import type {
 } from '../../ui/sync-v2/read-models.ts'
 // 快照对象清单的形状在零依赖的 `src/sync/v2/view-types.ts`（与 `restore` 的入参同一份契约）；
 // type-only 引用打包时被擦除，不会把引擎实现带进浏览器产物。
-import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts';
+import type { SyncV2SnapshotObjects, SyncV2UndoApplyResult } from '../../sync/v2/view-types.ts';
+export type { SyncV2UndoApplyResult };
 import type { SyncV2TaskAction } from '../../ui/sync-v2/task-actions.ts';
 import type { ExportPreviewResponse } from '../api.ts';
 import type { UiT } from '../../ui/i18n.ts';
@@ -1553,10 +1554,9 @@ export class SyncApi {  readonly t: UiT
       // 与其余 9 处同口径注入 `syncT`（SYNC-LOCK-04）：差异预览撞 SAFE MODE 时也要给出分档建议。
       return { stage: 'answer', answer: syncV2Answer<SyncV2DiffView>(raw, this.t, this.syncT) };
     } catch (error) {
-      // 宿主结构化拒绝（423 写入门家族等）不是「形状不对」：把它混进 shape-mismatch，
-      // 弹窗就会说「应答不像数据面」，而真因（锁被占 / 保护中）明明就在 body 里。
-      if (error instanceof ConfigManagerApiError && error.status !== undefined && error.status >= 400
-        && error.code !== undefined) {
+      // 宿主结构化拒绝（423 写入门家族、400 invalid JSON body、405 method not allowed 等）不是「形状不对」：
+      // 只要是 4xx/5xx 的业务错误对象（`syncV2Answer` 已过滤非对象与 2xx），就归入 request-failed。
+      if (error instanceof ConfigManagerApiError && error.status !== undefined && error.status >= 400) {
         return { stage: 'request-failed', detail: error.message };
       }
       return { stage: 'shape-mismatch', status: raw.status };
@@ -1603,10 +1603,19 @@ export class SyncApi {  readonly t: UiT
     );
   }
 
-  /** Sync 2.0：生成指定事务的精确撤销计划（`POST /sync/v2/undo`，只算不做）。 */
+  /** Sync 2.0：生成指定事务的精确撤销计划（`POST /sync/v2/undo`，只算不做，产出 `planId`）。 */
   async planSyncV2Undo(txId: string): Promise<SyncV2Result<SyncV2UndoView>> {
     return syncV2Answer<SyncV2UndoView>(
       await postJsonAnswer<unknown>(SYNC_V2_API.undo, { txId }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：三段式精确撤销执行（`POST /sync/v2/undo { action: 'apply', txId, planId }`，过写门）。 */
+  async applySyncV2Undo(txId: string, planId: string): Promise<SyncV2Result<SyncV2UndoApplyResult>> {
+    return syncV2Answer<SyncV2UndoApplyResult>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.undo, { action: 'apply', txId, planId }, this.t, SYNC_OPTS),
       this.t,
       this.syncT,
     );

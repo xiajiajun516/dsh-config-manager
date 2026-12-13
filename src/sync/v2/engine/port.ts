@@ -19,14 +19,16 @@ import type { ContentHash, ManifestV2, ObjectPath, SyncTask, UndoPlan } from '..
 import type { SyncGroup, SyncRunInput, SyncRunResult } from '../coordinator/sync-group.ts';
 import { evaluateRemoteSafety } from '../coordinator/safety-gate.ts';
 import type { RemoteObservation } from '../coordinator/safety-gate.ts';
-import { SyncV2NotFoundError } from '../view-types.ts';
+import { SyncV2NotFoundError, computeUndoPlanId } from '../view-types.ts';
 import type {
   SyncV2ConflictTriple,
   SyncV2DashboardCounts,
   SyncV2DiffEntry,
   SyncV2Device,
   SyncV2RestoreResult,
+  SyncV2UndoApplyResult,
 } from '../view-types.ts';
+import { hashBytes } from '../core/handlers/conflict.ts';
 
 /* -------------------------------------------------- 引擎端口（唯一接线点） */
 
@@ -67,6 +69,8 @@ export interface SyncV2EnginePort {
   restoreVersion(path: ObjectPath, hash: ContentHash): Promise<SyncV2RestoreResult>
   /** 计划 §10 A10 `planUndo`；tx 不存在抛 `SyncV2NotFoundError`。 */
   planUndo(txId: string): Promise<UndoPlan>
+  /** 精确撤销执行（三段式：锁内按当前盘面重算 planId 比对，不符即拒）。 */
+  applyUndo?(txId: string, planId: string): Promise<SyncV2UndoApplyResult>
 }
 
 /** 端口自身的失败码。安全门拒绝时直接用 `SafetyRefusal.code`（远程清空/骤降/加密等）。 */
@@ -78,6 +82,8 @@ export type SyncV2EngineErrorCode =
   | 'device-source-failed'
   | 'conflict-source-failed'
   | 'undo-source-failed'
+  | 'undo-plan-changed'
+  | 'undo-apply-unavailable'
   | 'restore-aborted'
   | 'restore-source-failed'
   | 'task-pause-unsupported'
@@ -172,6 +178,8 @@ export interface SyncV2EngineOptions {
   readonly conflicts?: SyncV2ConflictSource;
   readonly versions?: SyncV2VersionSource;
   readonly undo?: SyncV2UndoSource;
+  /** 撤销删除写路径（校验 expectedCurrentHash 后删除）；缺省时仅允许不含 deletions 的撤销。 */
+  readonly removeLocalObject?: (path: ObjectPath, expectedHash: ContentHash) => Promise<void>;
   /** groupId → SyncGroup（`createSyncGroup` 的产物）；只给 runSync 用。 */
   readonly groups?: (groupId: string) => SyncGroup | undefined;
 }
@@ -440,6 +448,67 @@ export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
       }
       if (plan === null) throw new SyncV2NotFoundError(`sync-v2-engine:undo-not-found: ${txId}`);
       return plan;
+    },
+
+    async applyUndo(txId, planId) {
+      const undo = requireSource(options.undo, 'undo');
+      const versions = requireSource(options.versions, 'versions');
+      let plan: UndoPlan | null;
+      try {
+        plan = await undo.plan(txId);
+      } catch (error) {
+        wrapSourceError(error, 'undo-source-failed', 'plan');
+      }
+      if (plan === null) throw new SyncV2NotFoundError(`sync-v2-engine:undo-not-found: ${txId}`);
+
+      const currentPlanId = computeUndoPlanId(plan);
+      if (currentPlanId !== planId) {
+        throw new SyncV2EngineError('undo-plan-changed', `${txId}: expected ${planId}, actual ${currentPlanId}`);
+      }
+
+      const restored: SyncV2RestoreResult[] = [];
+      const deleted: ObjectPath[] = [];
+      const failed: Array<{ path: ObjectPath; reason: string }> = [];
+
+      for (const item of plan.restores) {
+        if (item.bytes === undefined) {
+          failed.push({ path: item.path, reason: 'missing-bytes' });
+          continue;
+        }
+        const targetHash = hashBytes(item.bytes);
+        try {
+          const res = await versions.restore(item.path, targetHash);
+          restored.push(res);
+        } catch (error) {
+          failed.push({ path: item.path, reason: describeError(error) });
+        }
+      }
+
+      for (const item of plan.deletions) {
+        if (item.expectedCurrentHash === null) {
+          failed.push({ path: item.path, reason: 'missing-expected-hash' });
+          continue;
+        }
+        if (options.removeLocalObject === undefined) {
+          failed.push({ path: item.path, reason: 'delete-unavailable' });
+          continue;
+        }
+        try {
+          await options.removeLocalObject(item.path, item.expectedCurrentHash);
+          deleted.push(item.path);
+        } catch (error) {
+          failed.push({ path: item.path, reason: describeError(error) });
+        }
+      }
+
+      return {
+        txId,
+        planId: currentPlanId,
+        restored,
+        deleted,
+        skipped: plan.skipped.map((entry) => ({ path: entry.path, reason: entry.reason })),
+        failed,
+      };
     },
 
     async runSync(request) {

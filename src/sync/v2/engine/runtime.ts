@@ -513,7 +513,10 @@ export function makeLazySyncV2Groups(options: SyncV2RuntimeOptions): (groupId: s
       groupId,
       mode: 'independent',
       async run(input: SyncRunInput & { readonly groupId: string; readonly runKey: string }): Promise<SyncRunResult> {
-        initialised ??= makeSyncV2Runtime(options)
+        initialised ??= makeSyncV2Runtime(options).catch((error) => {
+          initialised = undefined
+          throw error
+        })
         const runtime = await initialised
         const group = runtime.group(input.groupId)
         const result = await group.run(input)

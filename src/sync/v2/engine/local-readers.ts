@@ -185,13 +185,19 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
   const now = options.now ?? ((): number => Date.now())
   const snapshotsRoot = options.snapshotsDir ?? join(syncDir, SYNC_V2_LOCAL_SNAPSHOTS_DIR)
 
-  /** 身份只读一次：同一进程内 `sync-state.json` 不会中途换 deviceId（换设备是换档案）。 */
+  /** 身份只读一次：同一进程内 `sync-state.json` 不会中途换 deviceId（换设备是换档案）；读失败时清缓存允许后续恢复。 */
   let identityOnce: Promise<{ deviceId: string | undefined; deviceName: string | undefined }> | null = null
   const identity = (): Promise<{ deviceId: string | undefined; deviceName: string | undefined }> => {
-    identityOnce ??= loadSyncState(syncDir).then((state) => ({
-      deviceId: asNonEmptyString(state.deviceId) ?? undefined,
-      deviceName: asNonEmptyString(state.deviceName) ?? undefined,
-    }))
+    identityOnce ??= loadSyncState(syncDir).then(
+      (state) => ({
+        deviceId: asNonEmptyString(state.deviceId) ?? undefined,
+        deviceName: asNonEmptyString(state.deviceName) ?? undefined,
+      }),
+      (error) => {
+        identityOnce = null
+        throw error
+      },
+    )
     return identityOnce
   }
 
@@ -252,11 +258,36 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
     // 装配期是同步的，身份只能异步读：优先用已读到的值；还没读过就返回 undefined
     // （`sources.ts` 支持惰性取值，list() 时才问一次，那时 readDeviceRecords 已经跑过）。
     if (deviceIdResolved) return cachedDeviceId
-    void identity().then((self) => {
-      cachedDeviceId = self.deviceId
-      deviceIdResolved = true
-    })
+    void identity().then(
+      (self) => {
+        cachedDeviceId = self.deviceId
+        deviceIdResolved = true
+      },
+      () => undefined,
+    )
     return undefined
+  }
+
+  const jsonSectionOfPath = (path: ObjectPath): SectionId | null => {
+    for (const [sectionId, rel] of Object.entries(SECTION_JSON_PATHS)) {
+      if (rel === path) return sectionId as SectionId
+    }
+    return null
+  }
+
+  const readJsonFileFromSnapshot = async (
+    snapshotDir: string,
+    path: ObjectPath,
+    expectedHex: string,
+  ): Promise<Uint8Array | null> => {
+    let bytes: Uint8Array
+    try {
+      bytes = new Uint8Array(await readFile(join(snapshotDir, path)))
+    } catch (error) {
+      if (isENOENT(error)) return null
+      throw error
+    }
+    return sha256HexOf(bytes) === expectedHex ? bytes : null
   }
 
   const resolveVersion = async (path: ObjectPath, hash: ContentHash): Promise<boolean> => {
@@ -267,6 +298,8 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
     // 新的先看：常见情形是「刚才那一版」，命中即停。
     summaries.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || a.id.localeCompare(b.id))
 
+    const jsonSection = jsonSectionOfPath(path)
+    const expectedHex = hash.slice('sha256:'.length)
     let undetermined = 0
     let firstUndetermined: string | null = null
     for (const summary of summaries) {
@@ -278,6 +311,16 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
           undetermined += 1
           firstUndetermined ??= `${summary.id}: ${facts.status}`
         }
+        continue
+      }
+      if (jsonSection !== null) {
+        if (facts.encrypted) {
+          undetermined += 1
+          firstUndetermined ??= `${summary.id}: encrypted`
+          continue
+        }
+        const matched = await readJsonFileFromSnapshot(summary.dir, path, expectedHex)
+        if (matched !== null) return true
         continue
       }
       for (const file of facts.files) {
@@ -407,11 +450,30 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
     if (!SHA256_PREFIXED.test(hash)) {
       throw new SyncV2SourceError('object-bytes-undetermined', `${hash} is not a content hash`)
     }
+    const expectedHex = hash.slice('sha256:'.length)
+    const jsonSection = jsonSectionOfPath(path)
+    if (jsonSection !== null) {
+      const summaries = await sortedSnapshotSummaries()
+      let firstProblem: string | null = null
+      for (const summary of summaries) {
+        const facts = await readSnapshotFacts(summary.dir)
+        if (facts.status === 'missing') continue
+        if (facts.status !== 'ok' || facts.encrypted) {
+          firstProblem ??= `${summary.id}: ${facts.status === 'ok' ? 'encrypted' : facts.status}`
+          continue
+        }
+        const matched = await readJsonFileFromSnapshot(summary.dir, path, expectedHex)
+        if (matched !== null) return matched
+      }
+      if (firstProblem !== null) {
+        throw new SyncV2SourceError('object-bytes-undetermined', `local snapshots unreadable (${firstProblem})`)
+      }
+      return null
+    }
     const location = locateObject(path)
     if (location === null) return null
     const prefix = SECTION_FILE_PREFIXES[location.section]
     if (prefix === undefined) return null
-    const expectedHex = hash.slice('sha256:'.length)
     const summaries = await sortedSnapshotSummaries()
     let firstProblem: string | null = null
     for (const summary of summaries) {

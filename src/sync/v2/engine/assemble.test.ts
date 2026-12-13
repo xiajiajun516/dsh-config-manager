@@ -17,6 +17,8 @@ import { SYNC_STATE_SCHEMA_VERSION } from '../../sync-state.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
 import { makeSyncV2Engine } from './assemble.ts'
+import { SyncV2EngineError } from './port.ts'
+import { computeUndoPlanId } from '../view-types.ts'
 import type { ContentHash, ObjectPath } from '../contracts.ts'
 
 const SKILL_CONTENT = '# foo skill\n'
@@ -174,4 +176,48 @@ test('undo 与对象级冲突端到端接线：已提交账本产出 UndoPlan，
   assert.equal(triple.reason, 'both-modified-same-region')
   assert.equal(triple.ancestor?.hash, prevHash)
   assert.equal(triple.local?.hash, SKILL_HASH)
+})
+
+test('applyUndo 三段式端到端：planId 匹配时执行恢复，过期 planId 抛 undo-plan-changed', async (t) => {
+  const syncDir = await makeSyncDir(t)
+  await seedDisk(syncDir)
+
+  const ledger = createSyncV2Ledger({ syncDir })
+  const prevBytes = new TextEncoder().encode('# old skill\n')
+  const prevHash = await ledger.putBlob(prevBytes)
+  await ledger.appendRecord('tx-apply-1', {
+    seq: 1,
+    txId: 'tx-apply-1',
+    at: '2026-12-12T10:00:00.000Z',
+    path: SKILL_PATH,
+    beforeHash: prevHash,
+    afterHash: SKILL_HASH,
+    source: 'remote',
+  })
+  await ledger.commitTx('tx-apply-1')
+
+  const restoredCalls: Array<{ path: string; hash: string }> = []
+  const engine = makeSyncV2Engine(syncDir, {
+    restoreVersion: async (path, hash) => {
+      restoredCalls.push({ path, hash })
+      return { path, hash, action: 'restored', safetyCopy: { token: 'pre-restore/t1', createdAt: '2026-12-12T10:02:00.000Z' } }
+    },
+    withMutationGate: async (_op, run) => await run(),
+  })
+
+  const plan = await engine.planUndo('tx-apply-1')
+  const planId = computeUndoPlanId(plan)
+
+  await assert.rejects(
+    () => engine.applyUndo!('tx-apply-1', 'undo-deadbeefdeadbeef'),
+    (error: unknown) => error instanceof SyncV2EngineError && error.code === 'undo-plan-changed',
+  )
+  assert.equal(restoredCalls.length, 0)
+
+  const applied = await engine.applyUndo!('tx-apply-1', planId)
+  assert.equal(applied.txId, 'tx-apply-1')
+  assert.equal(applied.planId, planId)
+  assert.equal(applied.restored.length, 1)
+  assert.equal(applied.failed.length, 0)
+  assert.deepEqual(restoredCalls, [{ path: SKILL_PATH, hash: prevHash }])
 })

@@ -1004,6 +1004,42 @@ test('S-53 previewDiff 与 syncV2Answer 同口径：同一 423 的 message 逐�
   assert.ok(detail.trim() !== '', '不得为空白');
 });
 
+test('SYNC-DATA-C1 api.previewDiff()：400/405 无 code 的宿主拒绝归 request-failed（不误报 shape-mismatch）', async () => {
+  installFetchMock(() => jsonResponse(400, { error: 'invalid JSON body' }));
+  const result = await new SyncApi(zhUiT, zhSyncT).previewDiff();
+  assert.equal(result.stage, 'request-failed');
+  if (result.stage !== 'request-failed') throw new Error('unreachable');
+  assert.match(result.detail, /invalid JSON body/);
+});
+
+test('api.applySyncV2Undo()：三段式 POST /sync/v2/undo { action: apply, txId, planId }，支持 200 与 409 plan-changed', async () => {
+  const calls: Array<{ url: string; body: string }> = [];
+  installFetchMock((call) => {
+    calls.push({ url: call.url, body: typeof call.init?.body === 'string' ? call.init.body : '' });
+    return jsonResponse(200, {
+      available: true,
+      data: { txId: 'tx-1', planId: 'undo-0123456789abcdef', restored: [], deleted: [], skipped: [], failed: [] },
+    });
+  });
+  const api = new SyncApi(zhUiT, zhSyncT);
+  const ok = await api.applySyncV2Undo('tx-1', 'undo-0123456789abcdef');
+  assert.equal(ok.available, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]?.url, SYNC_V2_API.undo);
+  assert.deepEqual(JSON.parse(calls[0]?.body ?? '{}'), {
+    action: 'apply',
+    txId: 'tx-1',
+    planId: 'undo-0123456789abcdef',
+  });
+
+  installFetchMock(() => jsonResponse(409, { available: false, reason: 'invalid-request', detail: 'plan-changed' }));
+  const stale = await api.applySyncV2Undo('tx-1', 'undo-0000000000000000');
+  assert.equal(stale.available, false);
+  if (!stale.available) {
+    assert.equal(stale.detail, 'plan-changed');
+  }
+});
+
 /* ---------------------------------- 工作副本忙 = 状态（SYNC-DIAG-05） ---------------------------------- */
 
 /** 一份完整的占用者描述（宿主 #W220 的只读字段形状）。 */

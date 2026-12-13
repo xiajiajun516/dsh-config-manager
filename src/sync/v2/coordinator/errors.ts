@@ -125,8 +125,14 @@ export function classifyError(error: unknown): ClassifiedFailure {
       ? (typeof error === 'string' ? error : String(error))
       : (readString(record, 'message') ?? (typeof error === 'string' ? error : 'unknown-error'));
   const status = record === null ? undefined : (readNumber(record, 'status') ?? readNumber(record, 'statusCode'));
+  const code = record === null ? '' : (readString(record, 'code') ?? '');
   const kindText = kind.toLowerCase();
   const messageText = message.toLowerCase();
+
+  // 用户主动取消不是瞬时超时，绝不进入重试队列（SYNC-DATA-E4）。
+  if (code.toLowerCase() === 'provider-aborted' || kindText === 'provider-aborted') {
+    return makeFailure('permanent', 'provider-aborted', message || 'execution cancelled');
+  }
 
   if (status === 401 || status === 403) {
     return makeFailure('auth', kind || `http-${status}`, message || 'invalid credentials or insufficient permission', status);
