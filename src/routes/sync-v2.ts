@@ -43,9 +43,16 @@ import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import { endpoint, errorMessage, requireJsonObject, writeJson } from './kit.ts'
+import { endpoint, requireJsonObject, writeJson } from './kit.ts'
 import type { WebRoute } from './kit.ts'
 import { withTimeout } from './route-support.ts'
+// SYNC-DATA-02：判据与预算的**单一真相**在 sync-v2-reason.ts（纯函数、可单测）。
+// 这里只做接线，不在本文件重新实现阈值或 reason 判定。
+import {
+  classifyUnavailableReason,
+  describeUnreadableDetail,
+  PROVIDER_READ_TIMEOUT_TARGET_MS,
+} from './sync-v2-reason.ts'
 import { isSectionId, SECTION_REGISTRY } from '../schema/section-registry.ts'
 import { redact } from '../security/redaction.ts'
 import type { ContentHash, ObjectPath, SyncTask } from '../sync/v2/contracts.ts'
@@ -119,8 +126,14 @@ const PROBE_TIMEOUT_MS = 2_000
 /** 本地状态读取上限（队列 / 设备表 / 冲突三方：都只读本机）。 */
 const DATA_READ_TIMEOUT_MS = 30_000
 
-/** 远端差异上限（`previewDiff` 要访问 provider，按网络故障的可判定窗口给）。 */
-const PROVIDER_READ_TIMEOUT_MS = 120_000
+/**
+ * 远端差异上限（`previewDiff` 要访问 provider，按网络故障的可判定窗口给）。
+ *
+ * 值取 `sync-v2-reason.ts` 的 `PROVIDER_READ_TIMEOUT_TARGET_MS`（150 s）：它必须**严格大于**
+ * 内层 `DEFAULT_SYNC_TIMEOUT_MS`（120 s），否则外层与内层同刻到点、谁先 reject 是竞态，
+ * 内层的 `AbortError` 冒上来就会被判成「读不出」而不是「太慢」。
+ */
+const PROVIDER_READ_TIMEOUT_MS = PROVIDER_READ_TIMEOUT_TARGET_MS
 
 /** 超时错误消息：`withTimeout` 抛的是普通 `Error`，只能按消息识别 → 集中在这里，只此三处。 */
 const PROBE_TIMEOUT_MESSAGE = 'sync-v2-state-probe-timeout'
@@ -242,9 +255,9 @@ export function resolveSyncV2RunHost(env: SyncV2RouteEnv): SyncV2RunHostPort | u
  * `channel-unconfigured` / `sections-required` / `run-already-active` 这类码是界面要分支的依据；
  * 只把一句英文人话塞进 detail，前端就只能拿它做正则。
  */
-function runFailureDetail(error: unknown): string {
-  const code = (error as { code?: unknown } | null)?.code
-  return typeof code === 'string' ? redact(code) : redact(errorMessage(error))
+/** `/run` 失败的 detail：只取机器可读码，**绝不拼 message 原文**（它可能带出绝对路径或 JSON 片段）。 */
+function runFailureDetail(error: unknown): string | undefined {
+  return describeUnreadableDetail(error) ?? undefined
 }
 
 /* ------------------------------------------------------------ 盘面探测 */
@@ -292,8 +305,9 @@ async function probeState(env: SyncV2RouteEnv): Promise<SyncV2StateProbe> {
  * 「读不出」—— 一条都不会退化成「没有状态文件」。
  */
 export function reasonFromError(error: unknown): SyncV2UnavailableReason {
-  if (error instanceof Error && TIMEOUT_MESSAGES.includes(error.message)) return 'timeout'
-  return 'state-unreadable'
+  // 判据搬到 `sync-v2-reason.ts`：按类型 / code / name / kind / **cause 链**认超时，
+  // message 白名单只作兼容兜底（传进去保持单一真相，不在两处各存一份）。
+  return classifyUnavailableReason(error, TIMEOUT_MESSAGES)
 }
 
 /* -------------------------------------------------------- 统一取值出口 */
@@ -338,7 +352,7 @@ async function runDataPlane<T>(
     return { status: 200, body: available(data, request.state) }
   } catch (error) {
     if (error instanceof SyncV2NotFoundError) return failure('not-found', request.state, redact(error.message))
-    return failure(reasonFromError(error), request.state, redact(errorMessage(error)))
+    return failure(reasonFromError(error), request.state, (describeUnreadableDetail(error) ?? undefined))
   }
 }
 
@@ -347,7 +361,7 @@ async function probeOrFail(res: ServerResponse, env: SyncV2RouteEnv): Promise<Sy
   try {
     return await probeState(env)
   } catch (error) {
-    const answer = failure(reasonFromError(error), undefined, redact(errorMessage(error)))
+    const answer = failure(reasonFromError(error), undefined, (describeUnreadableDetail(error) ?? undefined))
     writeJson(res, answer.status, answer.body)
     return undefined
   }
@@ -755,7 +769,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         )
         writeJson(res, answer.status, answer.body)
       } catch (error) {
-        const answer = failure(reasonFromError(error), undefined, redact(errorMessage(error)))
+        const answer = failure(reasonFromError(error), undefined, (describeUnreadableDetail(error) ?? undefined))
         writeJson(res, answer.status, answer.body)
       }
     }),
