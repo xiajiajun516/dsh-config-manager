@@ -15,7 +15,7 @@ import {
   rebuildWorkdirChecked,
   type WorkdirRebuildMode,
   type WorkdirRebuildTransport,
-} from '../../src/sync/workdir-rebuild-guard.ts'
+} from '../../src/sync/workdir/rebuild-guard.ts'
 import { GitTransportError, type GitWorkDirFacts } from '../../src/sync/git/git-transport.ts'
 
 /** 一份「什么都没读到」的 facts 底座（busy 时 all-null 是刻意的，见 GitWorkDirFacts 注释）。 */
